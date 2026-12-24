@@ -27,10 +27,11 @@
 //
 // The steps:
 // - `startPipe(kind, sender)`: `pattern::pipe_to` (or `pipe_to_selection` for an `ActorSelection`
-//   of the replier's path) of a future the replay completes later, with the sender. The replay
-//   polls it once: it must stay pending and send nothing, not even to the dead letters.
+//   of the replier's path) of a future the replay completes later, with the sender. The call polls
+//   the future once: it must stay pending, and the pipe send nothing, not even to the dead letters.
 // - `completePipeSuccessWith`, `completePipeFailureWith`: the future completes with the value or
-//   the error, and the replay polls the pipe to its end.
+//   the error and wakes the pipe. Its execution context runs each task where it comes from, so the
+//   result is sent when the wake returns.
 // - `sendTellChain(origin)`, `sendAskChain`: the chain message, told to the first forwarder from
 //   the origin or asked of it.
 // - `forwardHopWith`, `replierReply`: `ActorSystem::run_one`, which hands the chain message to the
@@ -60,23 +61,19 @@
 // delivery the mutant expects against the one the system makes.
 
 use core::{
-  cell::RefCell,
   error::Error,
   fmt,
-  future::{poll_fn, Future},
-  pin::Pin,
-  task::{Context, Poll, Waker},
+  future::poll_fn,
+  task::{Poll, Waker},
   time::Duration,
 };
-use std::{
-  rc::Rc,
-  sync::{Arc, Mutex},
-};
+use std::sync::{Arc, Mutex};
 
 use fraktor_actor::adaptor::{attach_wait_driver, ChannelBoundary};
 use fraktor_actor_kernel::kernel::{
   actor::actor_ref::ActorRef,
   actor::actor_system::ActorSystem,
+  actor::scheduler::{InlineTaskExecutor, TaskExecutor},
   actor::{dead_letter::DeadLetter, Actor, ActorContext, Props, Status},
   event::EventClass,
   message::Message,
@@ -330,21 +327,12 @@ fn is_pipe_sender(sender: &ActorRef) -> bool {
   sender.path().to_string().contains("/temp/pipe")
 }
 
-/// The result a started pipe waits for; the replay sets it to complete the
-/// future.
-type Completion = Rc<RefCell<Option<Result<i32, Failed>>>>;
-
-/// A pipe `startPipe` started: the completion its future waits for and the
-/// pipe itself.
-struct Pipe {
-  completion: Completion,
-  piping: Pin<Box<dyn Future<Output = ()>>>,
-}
-
-impl Pipe {
-  fn poll(&mut self) -> Poll<()> {
-    self.piping.as_mut().poll(&mut Context::from_waker(Waker::noop()))
-  }
+/// The future of a pipe `startPipe` started: the result it waits for, which the replay
+/// sets, and the waker of the pipe meanwhile.
+#[derive(Default)]
+struct Awaited {
+  result: Option<Result<i32, Failed>>,
+  waker: Option<Waker>,
 }
 
 struct World {
@@ -353,7 +341,7 @@ struct World {
   replier: ActorRef,
   first: ActorRef,
   /// The pipe `startPipe` started.
-  pipe: Option<Pipe>,
+  pipe: Option<Arc<Mutex<Awaited>>>,
   ask: Option<AskFuture>,
   /// Whether the chain message in flight was asked rather than told.
   asked: bool,
@@ -404,21 +392,23 @@ impl World {
 
   fn start_pipe(&mut self, route: &str, sender: i64) {
     let sender = self.actor(sender);
-    let completion: Completion = Rc::new(RefCell::new(None));
+    let pipe = Arc::new(Mutex::new(Awaited::default()));
     let future = {
-      let completion = Rc::clone(&completion);
-      poll_fn(move |_| completion.borrow_mut().take().map_or(Poll::Pending, Poll::Ready))
+      let pipe = Arc::clone(&pipe);
+      poll_fn(move |context| {
+        let mut awaited = pipe.lock().unwrap();
+        awaited.waker = Some(context.waker().clone());
+        awaited.result.take().map_or(Poll::Pending, Poll::Ready)
+      })
     };
-    let piping: Pin<Box<dyn Future<Output = ()>>> = if route == "ActorSelection" {
-      let selection = self.system.actor_selection(&self.replier.path());
-      Box::pin(async move { pipe_to_selection(future, &selection, sender).await })
-    } else {
-      let replier = self.replier.clone();
-      Box::pin(async move { pipe_to(future, &replier, sender).await })
-    };
-    let mut pipe = Pipe { completion, piping };
+    let here: Arc<dyn TaskExecutor> = Arc::new(InlineTaskExecutor::new());
     let before = (self.deliveries(), self.shared.dead_letters.lock().unwrap().len());
-    assert_eq!(pipe.poll(), Poll::Pending, "a pipe waits for its future");
+    if route == "ActorSelection" {
+      pipe_to_selection(future, &self.system.actor_selection(&self.replier.path()), sender, here);
+    } else {
+      pipe_to(future, &self.replier, sender, here);
+    }
+    assert!(pipe.lock().unwrap().waker.is_some(), "a pipe waits for its future");
     self.system.run_until_idle();
     let after = (self.deliveries(), self.shared.dead_letters.lock().unwrap().len());
     assert_eq!(after, before, "a pipe sends nothing, not even to the dead letters, before its future completes");
@@ -426,10 +416,15 @@ impl World {
   }
 
   fn complete_pipe(&mut self, failure: bool) {
-    let mut pipe = self.pipe.take().expect("a pipe was started");
+    let pipe = self.pipe.take().expect("a pipe was started");
     let before = self.deliveries();
-    *pipe.completion.borrow_mut() = Some(if failure { Err(Failed) } else { Ok(VALUE) });
-    assert_eq!(pipe.poll(), Poll::Ready(()), "a completed future pipes at once");
+    let waker = {
+      let mut awaited = pipe.lock().unwrap();
+      awaited.result = Some(if failure { Err(Failed) } else { Ok(VALUE) });
+      awaited.waker.take()
+    };
+    waker.expect("a pipe waits for its future").wake();
+    assert_eq!(Arc::strong_count(&pipe), 1, "a completed future pipes at once");
     self.system.run_until_idle();
     self.last_delivery = self.made_since(before).unwrap_or(EMPTY);
   }

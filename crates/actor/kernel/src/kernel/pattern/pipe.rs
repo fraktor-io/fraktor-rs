@@ -20,44 +20,73 @@ use core::any::Any;
 use core::error::Error;
 use core::future::Future;
 
+use super::detached::DetachedFuture;
 use crate::kernel::actor::actor_ref::ActorRef;
+use crate::kernel::actor::scheduler::TaskExecutor;
 use crate::kernel::actor::{actor_selection::ActorSelection, Status};
 use crate::kernel::message::Message;
+use crate::kernel::sync::Arc;
 
-/// Awaits `future` and sends its value or a [`Status::failure`] to `recipient`.
+/// Runs `future` to its end on `dispatcher`, which then sends its value or a
+/// [`Status::failure`] to `recipient`.
 ///
-/// Pass the system's dead letters as `sender` when there is no reply address.
-/// This future completes once the send returns.
-pub async fn pipe_to<T, E>(future: impl Future<Output = Result<T, E>>, recipient: &ActorRef, sender: ActorRef)
-where
-  T: Any + Send + Sync,
-  E: Error + Send + Sync + 'static,
-{
-  recipient.send_message(pipe_message(future.await), sender);
-}
-
-/// Awaits `future` and sends its value or a [`Status::failure`] to a selection.
+/// `dispatcher` is the `ExecutionContext` of Pekko's `pipeTo`
+/// (`PipeToSupport.scala:30-36, 99`), such as [`ActorContext::dispatcher`]. An actor may
+/// name another one, so that the result does not wait behind the actor
+/// (`SplitBrainResolver.scala:379-388`). The caller polls the future once, and
+/// [`DetachedFuture`] says how it goes on. A panic of the future arrives as a failure. A
+/// `dispatcher` that refuses the send reports that, and nothing arrives.
 ///
-/// The selection resolves when the result is ready. Pass the system's dead
-/// letters as `sender` when there is no reply address.
-pub async fn pipe_to_selection<T, E>(
-  future: impl Future<Output = Result<T, E>>,
-  recipient: &ActorSelection,
+/// Pekko's `pipeTo` also returns the future (`:31-36`). Here the value moves into the
+/// message, so nothing is returned.
+///
+/// Pass `recipient.no_sender()` as `sender` when there is no reply address.
+///
+/// [`ActorContext::dispatcher`]: crate::kernel::actor::ActorContext::dispatcher
+pub fn pipe_to<T, E>(
+  future: impl Future<Output = Result<T, E>> + Send + 'static,
+  recipient: &ActorRef,
   sender: ActorRef,
+  dispatcher: Arc<dyn TaskExecutor>,
 ) where
   T: Any + Send + Sync,
   E: Error + Send + Sync + 'static,
 {
-  recipient.send_message(pipe_message(future.await), sender);
+  let recipient = recipient.clone();
+  pipe(future, dispatcher, move |message| recipient.send_message(message, sender));
 }
 
-fn pipe_message<T, E>(result: Result<T, E>) -> Message
-where
+/// Does what [`pipe_to`] does, for a selection.
+///
+/// The selection resolves when the result is ready. Pass [`ActorRef::no_sender`] of a
+/// reference in the same system as `sender` when there is no reply address.
+pub fn pipe_to_selection<T, E>(
+  future: impl Future<Output = Result<T, E>> + Send + 'static,
+  recipient: &ActorSelection,
+  sender: ActorRef,
+  dispatcher: Arc<dyn TaskExecutor>,
+) where
   T: Any + Send + Sync,
   E: Error + Send + Sync + 'static,
 {
-  match result {
-    | Ok(value) => Message::new(value),
-    | Err(cause) => Message::new(Status::failure(cause)),
-  }
+  let recipient = recipient.clone();
+  pipe(future, dispatcher, move |message| recipient.send_message(message, sender));
+}
+
+fn pipe<T, E>(
+  future: impl Future<Output = Result<T, E>> + Send + 'static,
+  dispatcher: Arc<dyn TaskExecutor>,
+  send: impl FnOnce(Message) + Send + 'static,
+) where
+  T: Any + Send + Sync,
+  E: Error + Send + Sync + 'static,
+{
+  let piped = move |outcome| {
+    send(match outcome {
+      | Ok(Ok(value)) => Message::new(value),
+      | Ok(Err(cause)) => Message::new(Status::failure(cause)),
+      | Err(failure) => Message::new(Status::failed_with(failure)),
+    });
+  };
+  DetachedFuture::start(future, Arc::clone(&dispatcher)).on_complete(piped, dispatcher);
 }

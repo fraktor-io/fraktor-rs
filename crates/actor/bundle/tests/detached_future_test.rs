@@ -29,7 +29,7 @@
 
 use std::cell::Cell;
 use std::error::Error;
-use std::future::Future;
+use std::future::{poll_fn, Future};
 use std::num::NonZeroUsize;
 use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -46,7 +46,7 @@ use fraktor_actor_kernel::kernel::actor::dispatch_settings::DispatchSettings;
 use fraktor_actor_kernel::kernel::actor::scheduler::{FnSchedulerTask, InlineTaskExecutor, TaskExecutor};
 use fraktor_actor_kernel::kernel::actor::setup::{ActorSystemSetup, BootstrapSetup};
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
-use fraktor_actor_kernel::kernel::actor::{Actor, ActorContext, Props};
+use fraktor_actor_kernel::kernel::actor::{Actor, ActorContext, Props, Status};
 use fraktor_actor_kernel::kernel::dispatch::{
   DispatcherConfig, DispatcherKind, Dispatchers, Throughput, DEFAULT_DISPATCHER_ID, INTERNAL_DISPATCHER_ID,
 };
@@ -55,6 +55,7 @@ use fraktor_actor_kernel::kernel::pattern::circuit_breaker::{
   CircuitBreaker, CircuitBreakerError, CircuitBreakerSettings,
 };
 use fraktor_actor_kernel::kernel::pattern::detached::DetachedFuture;
+use fraktor_actor_kernel::kernel::pattern::pipe_to;
 use fraktor_actor_kernel::kernel::routing::TimeoutException;
 use fraktor_actor_port::{DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable};
 use fraktor_testkit::test_actor_ref::CALLING_THREAD_DISPATCHER_ID;
@@ -581,4 +582,70 @@ fn a_store_wakes_a_read_whose_dispatcher_refuses() {
   let waker = answer_in(&store);
   in_store(move || waker.wake());
   expect_steps(&steps, &["drop", "failure"], &host.threads(host.ends));
+}
+
+/// Pipes the outcome of its read to itself, and notes where the answer arrives.
+struct Piper {
+  read: Option<Read>,
+  steps: Steps,
+  dispatcher: Arc<dyn TaskExecutor>,
+}
+
+impl Actor for Piper {
+  fn pre_start(&mut self, context: &mut ActorContext<'_>) -> Result<(), ActorError> {
+    let (myself, mut read) = (context.self_ref(), self.read.take().expect("one start"));
+    let read = poll_fn(move |context| Pin::new(&mut read).poll(context).map(Ok::<_, TimeoutException>));
+    pipe_to(read, &myself, myself.no_sender(), Arc::clone(&self.dispatcher));
+    Ok(())
+  }
+
+  fn receive(&mut self, _context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
+    self.steps.note(if message.is::<u32>() { "answer" } else { "failure" });
+    Ok(())
+  }
+}
+
+/// An actor may pipe on another dispatcher than its own, so that a result does not wait
+/// behind it (`SplitBrainResolver.scala:379-388`).
+#[test]
+fn a_pipe_runs_on_the_dispatcher_it_is_given() {
+  let mut system = system("PipeOnInternal", on_threads());
+  let internal = system.dispatcher_execution_context(INTERNAL_DISPATCHER_ID).expect("each system has one");
+  let store = Store::default();
+  let (steps, stepped) = channel();
+  let read = Mutex::new(Some(Read { store: store.clone(), steps: Steps(steps.clone()) }));
+  let steps = Steps(steps);
+  let _piper = system.actor_of(Props::new(move || {
+    let read = read.lock().unwrap().take();
+    Piper { read, steps: steps.clone(), dispatcher: Arc::clone(&internal) }
+  }));
+  expect_steps(&stepped, &["poll"], "PipeOnInternal-pekko.actor.default-dispatcher-");
+  let waker = answer_in(&store);
+  in_store(move || waker.wake());
+  expect_steps(&stepped, &["poll", "drop"], "PipeOnInternal-pekko.actor.internal-dispatcher-");
+  expect_steps(&stepped, &["answer"], "PipeOnInternal-pekko.actor.default-dispatcher-");
+}
+
+/// A Scala `Future` whose body throws has failed, and the exception arrives.
+#[test]
+fn a_pipe_sends_the_panic_of_its_future_as_a_failure() {
+  let mut system = system("PipePanic", on_threads());
+  let (send, received) = channel();
+  let props = Props::new(move || Receiving(send.clone()));
+  let recipient = system.actor_of(props);
+  let broken = async { panic!("the read broke") };
+  let dispatcher = system.execution_context();
+  pipe_to::<u32, TimeoutException>(broken, &recipient, recipient.no_sender(), dispatcher);
+  assert_eq!(arrives(&received, "the failure"), "the read broke");
+}
+
+/// Reports the text of each failure it gets.
+struct Receiving(Sender<String>);
+
+impl Actor for Receiving {
+  fn receive(&mut self, _context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
+    let failure = message.downcast_ref::<Status>().and_then(Status::cause).map(ToString::to_string);
+    self.0.send(failure.unwrap_or_default()).ok();
+    Ok(())
+  }
 }

@@ -3,8 +3,6 @@ pub async fn fraktor_actor::adaptor::SpawnedActorSystem::shutdown(mut self) -> R
 pub async fn fraktor_actor_adaptor_tokio::TokioTickDriver::shutdown(&self) -> Result<(), Arc<JoinError>>	tokio-tick-driver
 pub async fn fraktor_actor_kernel::kernel::pattern::StatusReply::flatten_status_future(future: impl Future<Output = Result<Self, Arc<dyn Error + Send + Sync>>>) -> Result<Message, Arc<dyn Error + Send + Sync>>	gap-actor-time
 pub async fn fraktor_actor_kernel::kernel::pattern::after<F, W>(duration: Duration, wait_for: impl FnOnce(Duration) -> W, value: impl FnOnce() -> F) -> F::Output where F: Future, W: Future<Output = ()>	gap-actor-time
-pub async fn fraktor_actor_kernel::kernel::pattern::pipe_to<T, E>(future: impl Future<Output = Result<T, E>>, recipient: &ActorRef, sender: ActorRef) where T: Any + Send + Sync, E: Error + Send + Sync + 'static	gap-actor-time
-pub async fn fraktor_actor_kernel::kernel::pattern::pipe_to_selection<T, E>(future: impl Future<Output = Result<T, E>>, recipient: &ActorSelection, sender: ActorRef) where T: Any + Send + Sync, E: Error + Send + Sync + 'static	gap-actor-time
 pub async fn fraktor_actor_kernel::kernel::pattern::retry<T, E, F>(attempt: impl FnMut() -> Result<F, E>, additional_attempts: usize) -> Result<T, E> where F: Future<Output = Result<T, E>>	gap-actor-time
 pub async fn fraktor_actor_kernel::kernel::pattern::retry_with<T, E, F, W>(mut attempt: impl FnMut() -> Result<F, E>, additional_attempts: usize, mut should_retry: impl FnMut(&Result<T, E>) -> bool, mut wait_before_retry: impl FnMut(NonZeroUsize) -> W) -> Result<T, E> where F: Future<Output = Result<T, E>>, W: Future<Output = ()>	gap-actor-time
 pub async fn fraktor_actor_kernel::kernel::pattern::timeout<F, W>(duration: Duration, wait_for: impl FnOnce(Duration) -> W, value: impl FnOnce() -> F) -> Result<F::Output, TimeoutException> where F: Future, W: Future<Output = ()>	gap-actor-time
@@ -3583,6 +3581,8 @@ pub fn fraktor_actor_kernel::kernel::pattern::detached::DetachedFuture::on_compl
 pub fn fraktor_actor_kernel::kernel::pattern::detached::DetachedFuture::start(work: impl Future<Output = T> + Send + 'static, dispatcher: Arc<dyn TaskExecutor>) -> Self	detached-future
 pub fn fraktor_actor_kernel::kernel::pattern::graceful_stop(target: &ActorRef, timeout: Duration) -> GracefulStopFuture	gap-actor-time
 pub fn fraktor_actor_kernel::kernel::pattern::graceful_stop_with(target: &ActorRef, timeout: Duration, stop_message: Message) -> GracefulStopFuture	gap-actor-time
+pub fn fraktor_actor_kernel::kernel::pattern::pipe_to<T, E>(future: impl Future<Output = Result<T, E>> + Send + 'static, recipient: &ActorRef, sender: ActorRef, dispatcher: Arc<dyn TaskExecutor>) where T: Any + Send + Sync, E: Error + Send + Sync + 'static	classic-pipe-to
+pub fn fraktor_actor_kernel::kernel::pattern::pipe_to_selection<T, E>(future: impl Future<Output = Result<T, E>> + Send + 'static, recipient: &ActorSelection, sender: ActorRef, dispatcher: Arc<dyn TaskExecutor>) where T: Any + Send + Sync, E: Error + Send + Sync + 'static	classic-pipe-to
 pub fn fraktor_actor_kernel::kernel::pattern::seed_calculate_delay(seed: u64)	backoff-supervisor
 pub fn fraktor_actor_kernel::kernel::routing::AskTimeoutException::message(&self) -> &str	gap-actor-routing
 pub fn fraktor_actor_kernel::kernel::routing::AskTimeoutException::new(message: impl Into<String>) -> Self	gap-actor-routing

@@ -16,12 +16,9 @@
 
 //! Ported from Pekko's `org.apache.pekko.pattern.PipeToSpec`.
 
-use core::cell::Cell;
 use core::error::Error;
 use core::fmt;
-use core::future::{poll_fn, ready, Future, Ready};
-use core::pin::{pin, Pin};
-use core::task::{Context, Poll, Waker};
+use core::future::{ready, Future, Ready};
 use core::time::Duration;
 
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
@@ -29,6 +26,7 @@ use fraktor_actor_kernel::kernel::actor::{Actor, ActorContext, Props, Status};
 use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_actor_kernel::kernel::pattern::{pipe_to, pipe_to_selection};
 use fraktor_testkit::{fraktorspec::FraktorSpec, test_kit::TestProbe};
+use tokio::sync::oneshot;
 
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 const VALUE: i32 = 42;
@@ -63,16 +61,13 @@ fn completed_value() -> Ready<Result<i32, Failed>> {
   ready(Ok(VALUE))
 }
 
-fn controlled_value(complete: &Cell<bool>) -> impl Future<Output = Result<i32, Failed>> + '_ {
-  poll_fn(|_| if complete.get() { Poll::Ready(Ok(VALUE)) } else { Poll::Pending })
+/// A future that ends once the test sends it a value.
+async fn controlled_value(completed: oneshot::Receiver<i32>) -> Result<i32, Failed> {
+  completed.await.map_err(|_| Failed)
 }
 
-fn poll<T>(future: Pin<&mut impl Future<Output = T>>) -> Poll<T> {
-  future.poll(&mut Context::from_waker(Waker::noop()))
-}
-
-fn finish(future: impl Future<Output = ()>) {
-  assert_eq!(poll(pin!(future)), Poll::Ready(()));
+fn failed() -> impl Future<Output = Result<i32, Failed>> + Send {
+  ready(Err(Failed))
 }
 
 fn expect_failure(probe: &mut TestProbe) {
@@ -86,16 +81,13 @@ fn expect_failure(probe: &mut TestProbe) {
 #[test]
 fn pipe_to_actor_sends_value() {
   let (mut spec, mut probe) = probe();
-  let actor = probe.ref_handle();
-  let complete = Cell::new(false);
-  let mut delivery = pin!(pipe_to(controlled_value(&complete), &actor, spec.system().dead_letters()));
+  let (complete, completed) = oneshot::channel();
+  let (sender, dispatcher) = (spec.system().dead_letters(), spec.system().execution_context());
+  pipe_to(controlled_value(completed), &probe.ref_handle(), sender, dispatcher);
 
-  assert_eq!(poll(delivery.as_mut()), Poll::Pending);
   spec.system_mut().run_until_idle();
   probe.expect_no_message(Duration::ZERO);
-  complete.set(true);
-  assert_eq!(poll(delivery.as_mut()), Poll::Ready(()));
-  spec.system_mut().run_until_idle();
+  complete.send(VALUE).expect("the pipe waits for its future");
   assert_eq!(probe.expect_msg_type::<i32>(), VALUE);
   probe.expect_no_message(Duration::ZERO);
 }
@@ -104,7 +96,7 @@ fn pipe_to_actor_sends_value() {
 #[test]
 fn pipe_to_actor_sends_failure() {
   let (spec, mut probe) = probe();
-  finish(pipe_to(ready(Err::<i32, _>(Failed)), &probe.ref_handle(), spec.system().dead_letters()));
+  pipe_to(failed(), &probe.ref_handle(), spec.system().dead_letters(), spec.system().execution_context());
   expect_failure(&mut probe);
 }
 
@@ -113,7 +105,7 @@ fn pipe_to_actor_sends_failure() {
 fn pipe_to_actor_keeps_sender() {
   let (spec, mut probe) = probe();
   let sender = spec.test_actor();
-  finish(pipe_to(completed_value(), &probe.ref_handle(), sender.clone()));
+  pipe_to(completed_value(), &probe.ref_handle(), sender.clone(), spec.system().execution_context());
   assert_eq!(probe.expect_msg_type::<i32>(), VALUE);
   assert_eq!(probe.last_message().sender(), &sender);
 }
@@ -123,7 +115,7 @@ fn pipe_to_actor_keeps_sender() {
 fn java_form_pipes_to_actor() {
   let (spec, mut probe) = probe();
   let sender = spec.system().dead_letters();
-  finish(pipe_to(completed_value(), &probe.ref_handle(), sender.clone()));
+  pipe_to(completed_value(), &probe.ref_handle(), sender.clone(), spec.system().execution_context());
   assert_eq!(probe.expect_msg_type::<i32>(), VALUE);
   assert_eq!(probe.last_message().sender(), &sender);
 }
@@ -132,7 +124,7 @@ fn java_form_pipes_to_actor() {
 #[test]
 fn java_form_pipes_to_actor_with_sender() {
   let (spec, mut probe) = probe();
-  finish(pipe_to(completed_value(), &probe.ref_handle(), spec.test_actor()));
+  pipe_to(completed_value(), &probe.ref_handle(), spec.test_actor(), spec.system().execution_context());
   assert_eq!(probe.expect_msg_type::<i32>(), VALUE);
   assert_eq!(probe.last_message().sender(), &spec.test_actor());
 }
@@ -140,18 +132,16 @@ fn java_form_pipes_to_actor_with_sender() {
 // PipeToSelection must: work
 #[test]
 fn pipe_to_selection_sends_value() {
-  let (mut spec, mut probe) = probe();
+  let (spec, mut probe) = probe();
   let target = probe.ref_handle();
   let child_path = target.path().with_child("forwarder");
   let selection = spec.system().actor_selection(&child_path);
-  let complete = Cell::new(false);
-  let mut delivery = pin!(pipe_to_selection(controlled_value(&complete), &selection, spec.system().dead_letters()));
+  let (complete, completed) = oneshot::channel();
+  let (sender, dispatcher) = (spec.system().dead_letters(), spec.system().execution_context());
+  pipe_to_selection(controlled_value(completed), &selection, sender, dispatcher);
 
-  assert_eq!(poll(delivery.as_mut()), Poll::Pending);
   probe.child_actor_of_named(Props::new(move || ForwardTo(target.clone())), "forwarder");
-  complete.set(true);
-  assert_eq!(poll(delivery.as_mut()), Poll::Ready(()));
-  spec.system_mut().run_until_idle();
+  complete.send(VALUE).expect("the pipe waits for its future");
   assert_eq!(probe.expect_msg_type::<i32>(), VALUE);
   probe.expect_no_message(Duration::ZERO);
 }
@@ -161,7 +151,7 @@ fn pipe_to_selection_sends_value() {
 fn pipe_to_selection_sends_failure() {
   let (spec, mut probe) = probe();
   let selection = spec.system().actor_selection(&probe.ref_handle().path());
-  finish(pipe_to_selection(ready(Err::<i32, _>(Failed)), &selection, spec.system().dead_letters()));
+  pipe_to_selection(failed(), &selection, spec.system().dead_letters(), spec.system().execution_context());
   expect_failure(&mut probe);
 }
 
@@ -171,7 +161,7 @@ fn pipe_to_selection_keeps_sender() {
   let (spec, mut probe) = probe();
   let selection = spec.system().actor_selection(&probe.ref_handle().path());
   let sender = spec.test_actor();
-  finish(pipe_to_selection(completed_value(), &selection, sender.clone()));
+  pipe_to_selection(completed_value(), &selection, sender.clone(), spec.system().execution_context());
   assert_eq!(probe.expect_msg_type::<i32>(), VALUE);
   assert_eq!(probe.last_message().sender(), &sender);
 }
@@ -182,7 +172,7 @@ fn java_form_pipes_to_selection() {
   let (spec, mut probe) = probe();
   let selection = spec.system().actor_selection(&probe.ref_handle().path());
   let sender = spec.system().dead_letters();
-  finish(pipe_to_selection(completed_value(), &selection, sender.clone()));
+  pipe_to_selection(completed_value(), &selection, sender.clone(), spec.system().execution_context());
   assert_eq!(probe.expect_msg_type::<i32>(), VALUE);
   assert_eq!(probe.last_message().sender(), &sender);
 }
@@ -192,7 +182,7 @@ fn java_form_pipes_to_selection() {
 fn java_form_pipes_to_selection_with_sender() {
   let (spec, mut probe) = probe();
   let selection = spec.system().actor_selection(&probe.ref_handle().path());
-  finish(pipe_to_selection(completed_value(), &selection, spec.test_actor()));
+  pipe_to_selection(completed_value(), &selection, spec.test_actor(), spec.system().execution_context());
   assert_eq!(probe.expect_msg_type::<i32>(), VALUE);
   assert_eq!(probe.last_message().sender(), &spec.test_actor());
 }

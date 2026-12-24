@@ -324,7 +324,7 @@ fn use_pipe() {
   let mut spec = FraktorSpec::new("JavaAPI");
   let mut probe = TestProbe::new(spec.system_mut());
   let recipient = probe.ref_handle();
-  finish(pipe_to(ready(Ok::<_, Failure>("ho!")), &recipient, recipient.no_sender()));
+  pipe_to(ready(Ok::<_, Failure>("ho!")), &recipient, recipient.no_sender(), spec.system().execution_context());
   probe.expect_msg(&"ho!");
   spec.terminate();
 }
@@ -335,7 +335,8 @@ fn use_pipe_with_actor_selection() {
   let mut spec = FraktorSpec::new("JavaAPI");
   let mut probe = TestProbe::new(spec.system_mut());
   let selection = spec.system().actor_selection(&probe.ref_handle().path());
-  finish(pipe_to_selection(ready(Ok::<_, Failure>("hi!")), &selection, probe.ref_handle().no_sender()));
+  let (sender, dispatcher) = (probe.ref_handle().no_sender(), spec.system().execution_context());
+  pipe_to_selection(ready(Ok::<_, Failure>("hi!")), &selection, sender, dispatcher);
   probe.expect_msg(&"hi!");
   spec.terminate();
 }
