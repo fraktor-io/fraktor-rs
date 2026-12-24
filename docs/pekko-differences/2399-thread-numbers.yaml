@@ -2,20 +2,15 @@ category: 一時的（原典どおりに戻す）
 topic: Which threads take the numbers in their names from one sequence
 pekko_source: >-
   actor/src/main/scala/org/apache/pekko/dispatch/ThreadPoolBuilder.scala:235-253,
-  actor/src/main/scala/org/apache/pekko/dispatch/AbstractDispatcher.scala:517-520,
-  actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala:926-927 and
-  actor/src/main/scala/org/apache/pekko/actor/CoordinatedShutdown.scala:254-261
+  actor/src/main/scala/org/apache/pekko/dispatch/AbstractDispatcher.scala:517-520 and
+  actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala:926-927
 current_behavior: >-
   Pekko counts the threads of every executor of a system with the counter of the system's thread factory,
   because MonitorableThreadFactory.withName hands the counter on to the renamed copy. In fraktor the
   scheduler and the users of ActorSystem::thread_factory share that counter, but each executor still
-  counts its own threads from 1. The form of the name, <name>-<n>, is the same. The thread that ends the
-  process when a coordinated shutdown takes too long comes from the system's factory in fraktor, so it is
-  called <system>-<n> and takes a number. Pekko makes it without the factory and calls it
-  CoordinatedShutdown-exit. The counter is a usize where Pekko has a Long
-  (docs/pekko-differences/2399-thread-name-and-number.yaml).
+  counts its own threads from 1. The form of the name, <name>-<n>, is the same. The counter is a usize
+  where Pekko has a Long (docs/pekko-differences/2399-thread-name-and-number.yaml).
 issue: '#2399'
 resolution_plan: >-
-  #2399 lets the executors of a system count their threads together, and starts the thread that ends the
-  process under Pekko's name.
+  #2399 lets the executors of a system count their threads together.
 status: open

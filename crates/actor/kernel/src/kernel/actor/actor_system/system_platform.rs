@@ -24,6 +24,8 @@ use crate::kernel::dispatch::thread_pool_builder::MonitorableThreadFactory;
 use crate::kernel::executor::ShardBoundary;
 use crate::kernel::sync::{Arc, Weak};
 use fraktor_actor_port::shutdown_hook::ShutdownHooks;
+#[cfg(feature = "blocking-api")]
+use fraktor_actor_port::thread::ThreadSpawner;
 use fraktor_actor_port::{thread::ThreadFactory, ProcessExit};
 
 /// What an actor system takes from its shard boundary when it starts: the
@@ -41,6 +43,9 @@ pub(crate) struct SystemPlatform {
   system_name: String,
   started_at: Option<Duration>,
   thread_factory: MonitorableThreadFactory,
+  /// What starts a thread that the factory of the system does not make.
+  #[cfg(feature = "blocking-api")]
+  thread_spawner: Option<Arc<dyn ThreadSpawner>>,
   shutdown_hooks: Option<Arc<dyn ShutdownHooks>>,
   process_exit: Option<Arc<dyn ProcessExit>>,
 }
@@ -56,6 +61,8 @@ impl SystemPlatform {
     Self {
       system_name: String::from(name),
       started_at: boundary.as_ref().and_then(|boundary| boundary.monotonic_time()),
+      #[cfg(feature = "blocking-api")]
+      thread_spawner: threads.clone(),
       thread_factory: MonitorableThreadFactory::new(name, threads),
       shutdown_hooks: boundary.as_ref().and_then(|boundary| boundary.shutdown_hooks()),
       process_exit: boundary.and_then(|boundary| boundary.process_exit()),
@@ -79,6 +86,12 @@ impl SystemPlatform {
   /// Returns the factory of the system's threads as users see it.
   pub(crate) fn shared_thread_factory(&self) -> Arc<dyn ThreadFactory> {
     Arc::from(Box::new(self.thread_factory.clone()) as Box<dyn ThreadFactory>)
+  }
+
+  /// Returns what starts a thread of the platform, when it has threads.
+  #[cfg(feature = "blocking-api")]
+  pub(crate) fn thread_spawner(&self) -> Option<Arc<dyn ThreadSpawner>> {
+    self.thread_spawner.clone()
   }
 
   /// Returns the process-exit port of the system's platform, when available.

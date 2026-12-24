@@ -205,7 +205,7 @@ impl CoordinatedShutdown {
           phase_timeout: s.phases().get(PHASE_ACTOR_SYSTEM_TERMINATE).map_or(Duration::ZERO, ShutdownPhase::timeout),
           process_exit: shared.platform.process_exit(),
           #[cfg(feature = "blocking-api")]
-          thread_factory: shared.platform.thread_factory().clone(),
+          threads: shared.platform.thread_spawner(),
           exited: Arc::new(AtomicBool::new(false)),
         };
         (s.terminate_actor_system(r), s.exit_process(r), exit)
