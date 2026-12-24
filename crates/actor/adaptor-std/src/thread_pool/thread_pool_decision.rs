@@ -19,7 +19,7 @@
 //!
 //! Mirrors `growWith`, `runsTask`, `looks`, `panics`, `startsThread`,
 //! `mayExpire`, and `isFull` in
-//! `crates/actor/adaptor-std/specs/std_thread_pool.qnt`.
+//! `crates/actor/adaptor-std/specs/interface/std_thread_pool_contract.qnt`.
 
 /// The threads of a pool, and how many of them are vacant. A vacant thread runs
 /// no task: it has just started, or it waits for a task.

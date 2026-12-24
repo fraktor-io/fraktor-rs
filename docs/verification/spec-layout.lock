@@ -11,14 +11,11 @@ crates/actor/adaptor-std/specs/std_condvar_queue.qnt
 crates/actor/adaptor-std/specs/std_dead_letter_trampoline.qnt
 crates/actor/adaptor-std/specs/std_deadline_queue.qnt
 crates/actor/adaptor-std/specs/std_deadline_timer.qnt
-crates/actor/adaptor-std/specs/std_fork_join_executor.qnt
 crates/actor/adaptor-std/specs/std_raw_lock.qnt
 crates/actor/adaptor-std/specs/std_retry_jitter_seed.qnt
 crates/actor/adaptor-std/specs/std_scheduler_driver.qnt
 crates/actor/adaptor-std/specs/std_shutdown_hooks.qnt
 crates/actor/adaptor-std/specs/std_thread_context.qnt
-crates/actor/adaptor-std/specs/std_thread_pool.qnt
-crates/actor/adaptor-std/specs/std_thread_pool_factory.qnt
 crates/actor/adaptor-std/specs/std_tracing_callsites.qnt
 crates/actor/adaptor-std/specs/unix_shutdown_installer.qnt
 crates/actor/adaptor-tokio/specs/tokio_channel.qnt

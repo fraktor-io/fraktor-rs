@@ -45,7 +45,7 @@ struct Slot {
 }
 
 /// The state of a [`ForkJoinExecutor`](super::ForkJoinExecutor). Each method
-/// is one step of `crates/actor/adaptor-std/specs/std_fork_join_executor.qnt`
+/// is one step of `crates/actor/adaptor-std/specs/impl/std_fork_join_executor_impl.qnt`
 /// and runs under the executor's lock.
 pub(super) struct ForkJoinState {
   slots: Vec<Slot>,

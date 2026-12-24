@@ -331,13 +331,15 @@ impl ExecutorSettings {
   /// Returns the maximum number of threads of a `thread-pool-executor`: its
   /// `fixed-pool-size`, or what `scaled` computes from the `max-pool-size` keys
   /// when that is `off` or not set (`AbstractDispatcher.scala:582-593`,
-  /// `reference.conf:560-571`).
+  /// `reference.conf:560-571`). When `core-pool-size-*` is set without
+  /// `max-pool-size-*` and `fixed-pool-size` is off or unset, scales Pekko's
+  /// `reference.conf` defaults (`8`, `3.0`, `64`).
   ///
   /// Returns `None` when `self` names another executor, or names none and has none
   /// of these keys. The factory then keeps its own number.
   #[must_use]
   pub fn resolve_max_pool_size(&self, scaled: impl FnOnce(usize, f64, usize) -> usize) -> Option<usize> {
-    match CoreSizeSource::select(self.executor, self.fixed_pool_size, self.has_max_bounds()) {
+    match CoreSizeSource::select(self.executor, self.fixed_pool_size, self.has_core_bounds() || self.has_max_bounds()) {
       | CoreSizeSource::Factory => None,
       | CoreSizeSource::Fixed(threads) => Some(threads),
       | CoreSizeSource::Bounds => Some(scaled(

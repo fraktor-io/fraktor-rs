@@ -2,7 +2,7 @@
 domain: std_fork_join_executor
 domain_code: FJE
 quint:
-  spec: crates/actor/adaptor-std/specs/std_fork_join_executor.qnt
+  spec: crates/actor/adaptor-std/specs/impl/std_fork_join_executor_impl.qnt
   invariant_root: invariant
   step_action: step
   model_internal: [init, step]

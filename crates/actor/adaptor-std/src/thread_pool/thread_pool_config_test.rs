@@ -91,3 +91,25 @@ fn a_fixed_size_of_zero_is_refused() {
 
   ThreadPoolConfig::new(3).with_settings(&zero);
 }
+
+#[test]
+#[should_panic(expected = "a thread pool needs a maximum pool size above zero")]
+fn a_maximum_pool_size_of_zero_is_refused_on_check() {
+  ThreadPoolConfig::new(0).with_max_pool_size(0).check();
+}
+
+#[test]
+#[should_panic(expected = "a thread pool needs a maximum pool size above zero")]
+fn zero_core_and_zero_max_bounds_are_refused_on_check() {
+  let zero_bounds = ExecutorSettings::empty().with_core_pool_size_max(0).with_max_pool_size_max(0);
+  ThreadPoolConfig::new(3).with_settings(&zero_bounds).check();
+}
+
+#[test]
+fn core_bounds_without_max_bounds_scale_reference_defaults() {
+  let core_only = ExecutorSettings::empty().with_core_pool_size_min(0).with_core_pool_size_max(0);
+  let config = ThreadPoolConfig::new(3).with_settings(&core_only);
+  assert_eq!(config.core(), 0);
+  assert_eq!(config.effective_max_pool_size(), scaled_pool_size(8, 3.0, 64));
+  config.check();
+}

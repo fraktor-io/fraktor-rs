@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/adaptor-std/specs/std_fork_join_executor.qnt",
+  "spec": "crates/actor/adaptor-std/specs/impl/std_fork_join_executor_impl.qnt",
   "main": "std_fork_join_executor",
   "invariant": "invariant",
   "max_steps": 2,
