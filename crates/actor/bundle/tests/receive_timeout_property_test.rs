@@ -47,6 +47,7 @@
 // the ledger.
 
 use core::time::Duration;
+use fraktor_actor_kernel::kernel::actor::logging::{LoggerSpec, LoggersSetup};
 use fraktor_actor_kernel::kernel::actor::setup::{ActorSystemSetup, ClockSetup};
 
 use std::collections::VecDeque;
@@ -284,7 +285,9 @@ struct Harness {
 impl Harness {
   fn start(initial: Option<ReceiveTimeoutSetting>, clock_start: Duration) -> Self {
     let clock = ControlledClock::new(clock_start);
-    let setup = ActorSystemSetup::empty().with_setup(ClockSetup::new(Arc::new(clock.clone())));
+    let setup = ActorSystemSetup::empty()
+      .with_setup(ClockSetup::new(Arc::new(clock.clone())))
+      .with_setup(LoggersSetup::defaults().with_loggers(vec![LoggerSpec::standard_out_logger()]));
     let mut spec = FraktorSpec::with_setup(SPEC_SYSTEM_NAME, setup);
     spec.system().register_not_influence_receive_timeout::<Transparent>();
     let deliveries: Deliveries = Arc::new(Mutex::new(Vec::new()));

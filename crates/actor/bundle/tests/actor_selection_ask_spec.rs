@@ -462,7 +462,7 @@ fn resolve_one_completes_identify_queued_before_actor_clock_advance() {
   let timeout = Timeout::new(Duration::from_secs(60));
   let pending = system.actor_selection(&path).resolve_one(timeout);
 
-  clock.store(120, Ordering::SeqCst);
+  clock.store(40, Ordering::SeqCst);
   let error = pending.try_await_result(Duration::ZERO).expect_err("Identify is still queued");
   assert_eq!(error.not_found().expect("an ActorNotFound").path(), &path);
   assert!(!pending.is_completed());

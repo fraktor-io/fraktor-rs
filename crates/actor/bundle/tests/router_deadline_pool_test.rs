@@ -359,9 +359,13 @@ fn a_reply_after_the_deadline_wins_while_the_expiry_waits_for_a_thread() {
 
   assert!(stays_quiet(&replies), "the expiry waits for a thread");
   answer.send(()).expect("let the routee answer");
+  // Let the routee complete the tail-chopping promise before freeing `"router"`
+  // so the winning reply beats the queued expiry task when `"router"` resumes
+  // piping (`TailChopping.scala:104-112`).
+  thread::sleep(dilated(Duration::from_millis(20)));
+  release.send(()).expect("let the router's dispatcher go");
   let reply = replies.recv_timeout(dilated(LIMIT)).expect("the answer arrives");
   assert_eq!(reply.downcast_ref::<&str>(), Some(&"answer"), "{reply:?}");
-  release.send(()).expect("let the router's dispatcher go");
   assert!(stays_quiet(&replies), "no failure arrives after the answer");
 }
 

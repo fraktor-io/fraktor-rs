@@ -24,7 +24,6 @@ use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_adaptor_std::UnwindCatcher;
 use fraktor_actor_kernel::kernel::actor::actor_path::ActorPath;
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
-use fraktor_actor_kernel::kernel::actor::actor_system::configuration::FatalErrorSettings;
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
 use fraktor_actor_kernel::kernel::actor::fsm::FSM_TIMER_MAX_DELAY;
 use fraktor_actor_kernel::kernel::actor::logging::{Error as LogError, LogEvent};
@@ -37,8 +36,9 @@ use fraktor_actor_kernel::kernel::actor::Actor;
 use fraktor_actor_kernel::kernel::actor::ActorContext;
 use fraktor_actor_kernel::kernel::actor::Props;
 use fraktor_actor_kernel::kernel::event::EventClass;
-use fraktor_actor_kernel::kernel::message::Message;
-use fraktor_actor_port::Clock;
+use fraktor_actor_kernel::kernel::executor::ShardBoundary;
+use fraktor_actor_kernel::kernel::message::{Envelope, Message};
+use fraktor_actor_port::{supervision::FailureCatcher, Clock};
 
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 const SYSTEM_NAME: &str = "ReceiveTimeoutMaxDelayTest";
@@ -76,15 +76,47 @@ struct World {
   tester: ActorRef,
 }
 
+struct CatcherlessBoundary(ChannelBoundary);
+
+impl ShardBoundary for CatcherlessBoundary {
+  fn post(&self, envelope: Envelope) {
+    self.0.post(envelope);
+  }
+
+  fn poll(&self) -> Option<Envelope> {
+    self.0.poll()
+  }
+
+  fn poll_within(&self, max: Duration) -> Option<Envelope> {
+    self.0.poll_within(max)
+  }
+
+  fn has_pending(&self) -> bool {
+    self.0.has_pending()
+  }
+
+  fn close(&self) {
+    self.0.close();
+  }
+
+  fn failure_catcher(&self) -> Option<Arc<dyn FailureCatcher>> {
+    None
+  }
+}
+
 impl World {
   fn new(catcher: bool) -> Self {
-    let boundary = Arc::new(ChannelBoundary::new());
     let clock = ManualClock::new();
     let setup = ActorSystemSetup::empty().with_setup(ClockSetup::new(Arc::new(clock.clone())));
     let mut system = if catcher {
-      ActorSystem::with_setup_and_failure_catcher(SYSTEM_NAME, boundary, setup, Arc::new(UnwindCatcher))
+      ActorSystem::with_setup_and_failure_catcher(
+        SYSTEM_NAME,
+        Arc::new(ChannelBoundary::new()),
+        setup,
+        Arc::new(UnwindCatcher),
+      )
     } else {
-      ActorSystem::with_setup(SYSTEM_NAME, boundary, setup.with_setup(FatalErrorSettings::new(false)))
+      ActorSystem::with_setup(SYSTEM_NAME, Arc::new(CatcherlessBoundary(ChannelBoundary::new())), setup)
     };
     let errors: ErrorLog = Arc::new(Mutex::new(Vec::new()));
     let captured = errors.clone();

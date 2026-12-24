@@ -300,7 +300,7 @@ fn dispatch_on_target(target: &ActorRef, fallback: Option<&Weak<SharedTables>>, 
   let tables = target.system_tables().or_else(|| fallback.and_then(Weak::upgrade));
   match tables {
     | Some(tables) => {
-      let executor = tables.execution_context();
+      let executor = tables.default_task_executor();
       ignore_unwind(|| executor.execute(Box::new(job)));
     },
     | None => ignore_unwind(job),
@@ -547,8 +547,14 @@ impl AskHandle {
   /// expiring the ask itself (#2475).
   #[cfg(feature = "blocking-api")]
   pub(crate) fn try_await_until(&self, limit: WaitDeadline) -> Result<Message, AskFailure> {
+    if let Some(result) = self.slot.with(|state| state.final_result()) {
+      return result;
+    }
     if let Some(wait_drivers) = &self.wait_drivers {
       wait_drivers.drive_until(limit, || self.is_completed());
+      if limit.passed() {
+        return Err(AskFailure::WaitTimedOut);
+      }
     }
     let sleeper = execution_host().new_wait_signal().map(|signal| Arc::new(SignalWaker::new(signal)));
     let waker = sleeper.as_ref().map_or_else(|| Waker::noop().clone(), |sleeper| Waker::from(Arc::clone(sleeper)));

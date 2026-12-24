@@ -226,6 +226,8 @@ pub(super) const SUITES: &[Suite] = &[
       "--test",
       "thread_names_mbt_test",
       "--test",
+      "scheduler_task_hand_over_mbt_test",
+      "--test",
       "scheduler_thread_mbt_test",
       "--test",
       "guardian_delivery_mbt_test",

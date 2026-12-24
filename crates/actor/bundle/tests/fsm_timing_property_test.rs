@@ -14,6 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
+use fraktor_actor_kernel::kernel::actor::logging::{LoggerSpec, LoggersSetup};
 use fraktor_actor_kernel::kernel::actor::setup::{ActorSystemSetup, ClockSetup};
 use std::{
   sync::{
@@ -71,7 +72,9 @@ impl World {
   fn new(factory: impl Fn(&mut ActorContext<'_>, ManualClock, Trace) -> Fsm<u8, ()> + Send + Sync + 'static) -> Self {
     let clock = ManualClock::default();
     let trace = Trace::default();
-    let setup = ActorSystemSetup::empty().with_setup(ClockSetup::new(Arc::new(clock.clone())));
+    let setup = ActorSystemSetup::empty()
+      .with_setup(ClockSetup::new(Arc::new(clock.clone())))
+      .with_setup(LoggersSetup::defaults().with_loggers(vec![LoggerSpec::standard_out_logger()]));
     let mut system = ActorSystem::with_setup_and_failure_catcher(
       "Timing",
       Arc::new(ChannelBoundary::new()),
