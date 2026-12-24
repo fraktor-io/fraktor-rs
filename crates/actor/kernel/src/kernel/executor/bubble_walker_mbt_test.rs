@@ -11,7 +11,7 @@
 // This file has been modified from the Apache Pekko original.
 
 //! How the parent of `/` decides whether the termination of a system completes
-//! (#2688), and the replay of `specs/bubble_walker.qnt` on a real [`Executor`].
+//! (#2688), and the replay of `specs/impl/bubble_walker_impl.qnt` on a real [`Executor`].
 //!
 //! The system runs on a pool whose tickets the test hands out, and the actor below
 //! `/system` has a pool of its own. In the replay the pool of the system runs after
@@ -41,7 +41,7 @@ use crate::kernel::tests::{
   SectionLocks, TraceMutant,
 };
 
-const SPEC: &str = "../../crates/actor/bundle/specs/bubble_walker.qnt";
+const SPEC: &str = "../../crates/actor/kernel/specs/impl/bubble_walker_impl.qnt";
 const SEED: &str = "0x2688";
 const SAMPLES: usize = 400;
 const STEPS: usize = 10;

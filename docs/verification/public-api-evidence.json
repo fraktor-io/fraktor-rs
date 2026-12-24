@@ -84,7 +84,7 @@
     ],
     "quint": [
       "crates/actor/bundle/specs/actor_system_lifecycle_status.qnt#invariant",
-      "crates/actor/bundle/specs/system_termination.qnt#completesUnlessTheRootHasFailed"
+      "crates/actor/bundle/specs/interface/system_termination_contract.qnt#completesUnlessTheRootHasFailed"
     ],
     "scope": "停止開始と停止完了を区別し、公開状態と終了 Future を各ステップで照合する。ルートガーディアンが失敗した後は終了 Future が完了せず、停止した後は完了することも、終了の契約のモデルと照合する（#2688）。"
   },
@@ -265,8 +265,8 @@
       "bubble-walker"
     ],
     "quint": [
-      "crates/actor/bundle/specs/bubble_walker.qnt#invariant",
-      "crates/actor/bundle/specs/bubble_walker.qnt#receive"
+      "crates/actor/kernel/specs/impl/bubble_walker_impl.qnt#invariant",
+      "crates/actor/kernel/specs/impl/bubble_walker_impl.qnt#receive"
     ],
     "scope": "The parent of / decides once: the end of / completes the termination of the system, and a failure of / stops / and leaves the termination open for good (#2688). The Lean proofs cover BubbleWalkerState::receive and is_walking as extracted from the crate, and the replay compares a real system with the model after every step."
   },
@@ -1524,9 +1524,9 @@
   },
   "last-messages": {
     "quint": [
-      "crates/actor/bundle/specs/last_messages.qnt#invariant"
+      "crates/actor/bundle/specs/interface/last_messages_contract.qnt#invariant"
     ],
-    "scope": "Actor::post_stop_with_context runs during actor stop (stop, PoisonPill, Kill, system terminate, and stop-and-reply) with the actor context lent out before function references are stopped and watchers receive Terminated. Verified by Quint invariant checking in last_messages.qnt (with quint-connect replay in last_messages_mbt_test.rs)."
+    "scope": "Actor::post_stop_with_context runs during actor stop (stop, PoisonPill, Kill, system terminate, and stop-and-reply) with the actor context lent out before function references are stopped and watchers receive Terminated. Verified by Quint invariant checking in last_messages_contract.qnt (with quint-connect replay in last_messages_mbt_test.rs)."
   },
   "lend-cell": {
     "mbt": [

@@ -31,14 +31,14 @@ quint:
     model_internal:
     - init
     - step
-  - spec: crates/actor/bundle/specs/system_termination.qnt
+  - spec: crates/actor/bundle/specs/interface/system_termination_contract.qnt
     invariant_root: invariant
     step_action: step
     model_internal:
     - init
     - step
     - idle
-  - spec: crates/actor/bundle/specs/last_messages.qnt
+  - spec: crates/actor/bundle/specs/interface/last_messages_contract.qnt
     invariant_root: invariant
     step_action: step
     model_internal:

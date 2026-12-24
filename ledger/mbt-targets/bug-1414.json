@@ -1,7 +1,7 @@
 {
   "issue": 1414,
   "behavior": "閉じた後の登録で断った終了 callback を、系が executor を手放してから落とし、capture の Drop からの呼び返しが戻る",
-  "spec": "crates/actor/bundle/specs/system_termination.qnt",
+  "spec": "crates/actor/bundle/specs/interface/system_termination_contract.qnt",
   "module": "system_termination",
   "run": "aCallbackIsRefusedAfterTheEndTest",
   "replay": "system-termination",
