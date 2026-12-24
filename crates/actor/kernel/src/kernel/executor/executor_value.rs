@@ -7328,9 +7328,21 @@ impl SharedTables {
     if self.is_debug_lifecycle() {
       self.publish_debug(&target, "restarting");
     }
-    self.unstash_cell(cell);
     let reason = Self::restart_reason(&target, &cause);
     let catcher = self.failure_catcher();
+    // Pekko's `UnrestrictedStash.preRestart` runs `try unstashAll() finally
+    // super.preRestart(reason, message)` (`actor/Stash.scala:88-91`) inside
+    // `faultRecreate`'s `try` (`actor/dungeon/FaultHandling.scala:102-111`),
+    // so an error while returning the stash is logged as a `PreRestartException`
+    // and the restart continues.
+    let unstash_failed = if cell.is_failed_fatally() {
+      HookOutcome::Completed
+    } else {
+      run_actor_hook(catcher, false, || {
+        self.unstash_cell(cell);
+        Ok(())
+      })
+    };
     let mut old_stack = cell.take_stack();
     let mut local = cell.take_local_state();
     local.cancel_all_timers();
@@ -7341,7 +7353,8 @@ impl SharedTables {
       HookOutcome::Completed
     } else {
       let mut context = ActorContext::new(&target, hook_sender, self, &mut old_stack, &mut local);
-      run_actor_hook(catcher, false, || cell.pre_restart(&mut context, &reason, failed_message.as_ref()))
+      let hook = run_actor_hook(catcher, false, || cell.pre_restart(&mut context, &reason, failed_message.as_ref()));
+      if matches!(hook, HookOutcome::Failed { .. }) { hook } else { unstash_failed }
     };
     cell.restore_local_state(local);
     drop(frame);

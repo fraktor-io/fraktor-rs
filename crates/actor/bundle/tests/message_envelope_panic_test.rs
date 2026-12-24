@@ -45,7 +45,7 @@ use fraktor_actor_kernel::kernel::{
     logging::{EventSink, LogEvent, LogLevel},
     receive_timeout::ReceiveTimeoutSetting,
     setup::ActorSystemSetup,
-    supervision::ActorError,
+    supervision::{ActorError, FailureCause},
     Actor, ActorContext, PoisonPill, Props, Terminated,
   },
   event::EventClass,
@@ -339,4 +339,85 @@ fn the_run_of_a_mailbox_ends_at_an_envelope_that_panics() {
   };
   assert_eq!(order(|| Message::new("handled")), ["handled", "first", "second"], "one run takes both messages");
   assert_eq!(order(|| Message::from_envelope(Timeless)), ["second", "first"]);
+}
+
+// #2619: Pekko's `UnrestrictedStash.preRestart` runs `unstashAll()` inside
+// `faultRecreate`'s `try` (`actor/Stash.scala:88-91`,
+// `actor/dungeon/FaultHandling.scala:102-111`). A panicking envelope that
+// overflows to dead letters while a restart returns the stash is logged as an
+// Error for the actor and the restart continues without ending the system.
+#[test]
+fn an_envelope_that_panics_while_restart_returns_stash_restarts_without_ending_system() {
+  struct StashRestartActor {
+    record: Record,
+  }
+
+  impl Actor for StashRestartActor {
+    fn pre_start(&mut self, _context: &mut ActorContext<'_>) -> Result<(), ActorError> {
+      note(&self.record, "pre_start");
+      Ok(())
+    }
+
+    fn post_restart(&mut self, _context: &mut ActorContext<'_>, _reason: &FailureCause) -> Result<(), ActorError> {
+      note(&self.record, "post_restart");
+      Ok(())
+    }
+
+    fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
+      if message.is::<Nameless>() {
+        note(&self.record, "stashed");
+        context.stash();
+      } else if message.downcast_ref::<&'static str>() == Some(&"fail") {
+        // Fill the 1-slot bounded mailbox so returning the stash overflows
+        // `Nameless` to dead letters during `fault_recreate`.
+        context.self_ref().tell("fill", context.self_ref().no_sender());
+        panic!("boom");
+      } else {
+        note(&self.record, message.downcast_ref::<&'static str>().copied().unwrap_or("envelope"));
+      }
+      Ok(())
+    }
+  }
+
+  let mut settings = DispatchSettings::new();
+  settings.define_dispatcher("bounded-1", MailboxDefinition::bounded(1, 10));
+  let setup = ActorSystemSetup::empty().with_setup(FatalErrorSettings::new(false)).with_setup(settings);
+  let mut system = ActorSystem::with_setup("EnvelopePanicTest", Arc::new(ChannelBoundary::new()), setup);
+  let errors = Arc::new(Errors::default());
+  system.set_event_sink(Arc::clone(&errors) as Arc<dyn EventSink>);
+  let record = Record::default();
+  let actor = system
+    .actor_of_named(
+      Props::new({
+        let record = Arc::clone(&record);
+        move || StashRestartActor { record: Arc::clone(&record) }
+      })
+      .with_dispatcher("bounded-1"),
+      "restarting",
+    )
+    .expect("free name");
+  system.run_until_idle();
+
+  actor.tell(Message::from_envelope(Nameless), actor.no_sender());
+  system.run_until_idle();
+  actor.tell("fail", actor.no_sender());
+  let unwound = catch_unwind(AssertUnwindSafe(|| system.run_until_idle())).is_err();
+
+  assert!(!unwound, "unstash panic during restart must not unwind out of system run");
+  assert!(!system.is_terminated(), "actor system must stay alive after restart unstash panic");
+  actor.tell("after", actor.no_sender());
+  system.run_until_idle();
+
+  assert_eq!(noted(&record), ["pre_start", "stashed", "post_restart", "fill", "after"]);
+  let logged = noted(&errors.0);
+  assert!(
+    logged.iter().any(|entry| entry.contains("fraktor://EnvelopePanicTest/user/restarting")
+      && entry.contains("no message type")
+      && entry.contains("exception in preRestart")),
+    "expected PreRestartException Error event for actor, got: {logged:?}"
+  );
+  assert!(
+    !logged.iter().any(|entry| entry.contains("Uncaught error from thread")),
+    "must not log Uncaught error from thread: {logged:?}"
+  );
 }
