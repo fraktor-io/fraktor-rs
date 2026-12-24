@@ -282,12 +282,7 @@ impl Readers {
     Self::of_with(executor, boundary, pool, [false, false])
   }
 
-  fn of_with(
-    executor: Arc<Executor>,
-    boundary: Arc<SteppedBoundary>,
-    pool: HeldPool,
-    prefer_await: [bool; 2],
-  ) -> Self {
+  fn of_with(executor: Arc<Executor>, boundary: Arc<SteppedBoundary>, pool: HeldPool, prefer_await: [bool; 2]) -> Self {
     let reports = Arc::new(AtomicUsize::new(0));
     executor.set_event_sink(Arc::new(SteppedSink(Arc::clone(&reports))));
     let readers = [Reader::spawn(&executor, prefer_await[0]), Reader::spawn(&executor, prefer_await[1])];

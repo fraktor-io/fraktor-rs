@@ -880,10 +880,9 @@ impl SharedTables {
     );
     let control = Arc::clone(&self.control_messages);
     let locks = Arc::clone(&self.locks);
-    let build: Arc<dyn Fn() -> Arc<dyn MessageQueue> + Send + Sync> = Arc::from(Box::new(move || {
-      Self::new_queue(&kind, bounded_capacity, push_timeout, &control, &*locks)
-    })
-      as Box<dyn Fn() -> Arc<dyn MessageQueue> + Send + Sync>);
+    let build: Arc<dyn Fn() -> Arc<dyn MessageQueue> + Send + Sync> =
+      Arc::from(Box::new(move || Self::new_queue(&kind, bounded_capacity, push_timeout, &control, &*locks))
+        as Box<dyn Fn() -> Arc<dyn MessageQueue> + Send + Sync>);
     let queue_locks = Arc::clone(&self.locks);
     let boundary = Arc::clone(&self.boundary);
     let wrap_calling_thread = move |initial: Arc<dyn MessageQueue>,
@@ -896,7 +895,8 @@ impl SharedTables {
           .or_else(|| boundary.reentry_context_id())
           .filter(|context| *context != usize::MAX)
           .unwrap_or(0)
-      }) as Box<dyn Fn() -> usize + Send + Sync>);
+      })
+        as Box<dyn Fn() -> usize + Send + Sync>);
       Arc::from(Box::new(CallingThreadQueue::with_initial(
         initial,
         Box::new(move || factory()),

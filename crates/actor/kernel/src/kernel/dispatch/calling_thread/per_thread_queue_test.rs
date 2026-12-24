@@ -137,9 +137,8 @@ fn resume_on_suspended_calling_thread_actor_handles_all_senders_on_resuming_thre
   let mut system = calling_system("CallingPerThreadResume");
   let handled = AllocArc::new(StdMutex::new(Vec::new()));
   let handled_actor = AllocArc::clone(&handled);
-  let actor = system.actor_of(
-    Props::new(move || Recorder { handled: AllocArc::clone(&handled_actor) }).with_dispatcher(CALLING_ID),
-  );
+  let actor = system
+    .actor_of(Props::new(move || Recorder { handled: AllocArc::clone(&handled_actor) }).with_dispatcher(CALLING_ID));
   system.run_until_idle();
 
   let mailbox = actor.mailbox_endpoint().expect("mailbox endpoint");
@@ -161,7 +160,10 @@ fn resume_on_suspended_calling_thread_actor_handles_all_senders_on_resuming_thre
 
   let seen = handled.lock().unwrap().clone();
   assert_eq!(seen.len(), 2, "resume must handle messages from all senders: {seen:?}");
-  assert!(seen.iter().all(|&(_, tid)| tid == resume_tid), "all gathered messages must run on resuming thread: {seen:?}");
+  assert!(
+    seen.iter().all(|&(_, tid)| tid == resume_tid),
+    "all gathered messages must run on resuming thread: {seen:?}"
+  );
   assert!(seen.iter().any(|&(label, _)| label == "from-a"));
   assert!(seen.iter().any(|&(label, _)| label == "from-b"));
 }
