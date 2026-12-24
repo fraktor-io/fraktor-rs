@@ -95,6 +95,12 @@ Shared セレクタの変更は `"both"`（Product + Tools CI）へルーティ�
   - `extra: <package> <name> (proc-macro, build)`（`missing` や、使い手の `extra` も一緒に出ます）: この分割は、workspace の中の手続きマクロに対応していません。今は 1 つもありません。Cargo は手続きマクロを、使い手のために作るときはデバッグ情報なしで、シャード 1 が名指しで作るときはデバッグ情報ありで組み立てます。CI と手元で `CARGO_PROFILE_TEST_DEBUG` が違うので、`Cargo.toml` の設定では直せません。最初の 1 つを足す PR で、シャード 1 がライブラリを組み立てる方法（`xtask/src/merge_group_split.rs` の `EXAMPLES`）を直します。
 - 判定と突き合わせは `check-domain::merge_group_split` が持ちます。`tools/lean/tooling/MergeGroupSplit.lean` が証明するのは `place` と `split_verdict` だけで、突き合わせ（欠け・余り・重なり）と target の選び方は試験で確かめます。`tests/merge_group_split_mbt.rs` は、本物の `place`・突き合わせ・`split_verdict` を使って `specs/merge_group_split.qnt` を再生します。2 つのジョブの進み方とゲートは、この試験の中のモデルです。検査に落ちた本物の命令が何も組み立てないことは、`tests/merge_group_split_cli.rs` が確かめます。`xtask/src/merge_group_split_test.rs` は、小さな workspace の分割を既知の壊し方で 1 つずつ壊し、本物の Cargo で確かめます。
 
+## Quint MBT のシャード
+
+- `xtask replay-pool`: `quint` ジョブの MBT 部分のうち 1 シャード（`QUINT_SHARDS` 個のうちの `QUINT_SHARD`）を流します（#2164）。シャードの suite を順に組み立て、それぞれのテスト一覧を `$RUNNER_TEMP/mbt-test-lists` に書いてから、全部のテストを 1 つのプールで、テストごとに別のプロセスで流します。同時に動くプロセスは、ジョブが使える CPU の数までです。組み立てに失敗したら、そのシャードはすぐに止まります。テストが失敗しても残りは最後まで流し、最初に失敗したテストの終了コードで終わります。
+- `xtask replay-pool --check-selection`: 記録した一覧が、そのシャードの登録済みの再生をすべて選んでいるかを `scripts/mbt_test_selection.py` で調べます。
+- suite とシャードの割り当ては `xtask/src/replay_pool/suites.rs` の表にあります。同じ package は 1 つのシャードに置き、actor kernel のテストだけは全シャードに分けます。登録済みの再生を流す suite が無い場合や 2 つある場合は、`xtask/src/replay_pool_test.rs` が落ちます。新しいテスト target に `quint` の再生を足すときは、この表にも足します。
+
 ## リトライ・バックオフ
 
 - `xtask retry-backoff plan --initial-ms N --max-ms N --multiplier N --max-attempts N --attempt N [--max-total-ms N] [--waited-ms N] [--remaining-ms N]`: 共通の有界指数バックオフスケジュールを 1 ステップ評価し、`wait=<ms>` または `stop` を出力します（#2090）。

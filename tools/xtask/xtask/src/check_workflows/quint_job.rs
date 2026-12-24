@@ -13,9 +13,9 @@ const RUN_FIXTURES_CMD: &str = "python3 scripts/quint_fixture_checks.py";
 const DECLARED_FIXTURES_CMD: &str = "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- quint-fixtures --check \"--shard=$QUINT_SHARD/$QUINT_SHARDS\"";
 const INSTALL_SHIM_CMD: &str =
   "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask --bin quint-shim -- --install node_modules/.bin";
-const TYPED_DELIVERY_CMD: &str = "PATH=\"$PWD/node_modules/.bin:$PATH\" python3 scripts/mbt_test_selection.py --job quint run --step \"Typed delivery MBT\" -- cargo test --locked -p fraktor-testkit-typed --test reliable_delivery_spec -- --ignored";
-const QUINT_MBT_CMD: &str = "PATH=\"$PWD/node_modules/.bin:$PATH\" python3 scripts/quint_mbt_checks.py";
-const SELECTION_CHECK_CMD: &str = "python3 scripts/quint_mbt_checks.py --check-selection";
+const QUINT_MBT_CMD: &str = "PATH=\"$PWD/node_modules/.bin:$PATH\" cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- replay-pool";
+const SELECTION_CHECK_CMD: &str =
+  "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- replay-pool --check-selection";
 const VERIFY_EVIDENCE_CMD: &str = "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- mbt-trace-evidence --evidence \"$RUNNER_TEMP/mbt-trace-evidence.jsonl\" --root . --job quint --shard \"$QUINT_SHARD/$QUINT_SHARDS\" --lists \"$RUNNER_TEMP/mbt-test-lists\"";
 const RAN_OUTPUT_CMD: &str = "echo \"ran=true\" | tee -a \"$GITHUB_OUTPUT\"";
 
@@ -120,12 +120,6 @@ fn mbt_steps_ok(steps: &[Value]) -> bool {
       && s["if"] == "${{ matrix.part == 'mbt' }}"
       && exact_single_command(s, INSTALL_SHIM_CMD)
   });
-  let delivery_idx = steps.iter().position(|s| {
-    s["name"] == "Typed delivery MBT"
-      && s["if"] == "${{ matrix.part == 'mbt' && matrix.shard == 1 }}"
-      && has_trace_evidence_env(s)
-      && exact_single_command(s, TYPED_DELIVERY_CMD)
-  });
   let mbt_idx = steps.iter().position(|s| {
     s["name"] == "quint-connect MBT"
       && s["if"] == "${{ matrix.part == 'mbt' }}"
@@ -147,8 +141,8 @@ fn mbt_steps_ok(steps: &[Value]) -> bool {
       && exact_single_command(s, VERIFY_EVIDENCE_CMD)
   });
   matches!(
-    (shim_idx, delivery_idx, mbt_idx, selection_idx, evidence_idx),
-    (Some(s), Some(d), Some(m), Some(sel), Some(ev)) if s < d && d < m && m < sel && m < ev && ev + 1 < steps.len()
+    (shim_idx, mbt_idx, selection_idx, evidence_idx),
+    (Some(s), Some(m), Some(sel), Some(ev)) if s < m && m < sel && m < ev && ev + 1 < steps.len()
   )
 }
 

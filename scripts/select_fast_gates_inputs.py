@@ -149,7 +149,6 @@ GATE_INPUTS = {
         "scripts/ci_quint_parts.py",
         "scripts/merge_*.py",
         "scripts/quint_fixture_checks*.py",
-        "scripts/quint_mbt_checks*.py",
         "scripts/quint_run_fixtures.py",
         "scripts/quint_fixtures/*",
         "scripts/retry_backoff*.py",

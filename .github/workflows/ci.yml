@@ -1185,12 +1185,6 @@ jobs:
       - name: Install the quint shim for the MBT part
         if: ${{ matrix.part == 'mbt' }}
         run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask --bin quint-shim -- --install node_modules/.bin
-      - name: Typed delivery MBT
-        if: ${{ matrix.part == 'mbt' && matrix.shard == 1 }}
-        env:
-          FRAKTOR_MBT_TRACE_EVIDENCE: ${{ runner.temp }}/mbt-trace-evidence.jsonl
-          FRAKTOR_REPO_ROOT: ${{ github.workspace }}
-        run: PATH="$PWD/node_modules/.bin:$PATH" python3 scripts/mbt_test_selection.py --job quint run --step "Typed delivery MBT" -- cargo test --locked -p fraktor-testkit-typed --test reliable_delivery_spec -- --ignored
       - name: quint-connect MBT
         if: ${{ matrix.part == 'mbt' }}
         env:
@@ -1198,13 +1192,13 @@ jobs:
           QUINT_SHARDS: ${{ matrix.shards }}
           FRAKTOR_MBT_TRACE_EVIDENCE: ${{ runner.temp }}/mbt-trace-evidence.jsonl
           FRAKTOR_REPO_ROOT: ${{ github.workspace }}
-        run: PATH="$PWD/node_modules/.bin:$PATH" python3 scripts/quint_mbt_checks.py
+        run: PATH="$PWD/node_modules/.bin:$PATH" cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- replay-pool
       - name: MBT replays are selected
         if: ${{ !cancelled() && matrix.part == 'mbt' }}
         env:
           QUINT_SHARD: ${{ matrix.shard }}
           QUINT_SHARDS: ${{ matrix.shards }}
-        run: python3 scripts/quint_mbt_checks.py --check-selection
+        run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- replay-pool --check-selection
       - name: Verify MBT trace evidence (#1982)
         if: ${{ matrix.part == 'mbt' }}
         env:
