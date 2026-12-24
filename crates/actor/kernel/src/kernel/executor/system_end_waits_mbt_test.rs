@@ -88,7 +88,7 @@ use crate::kernel::actor::system_guardian::TerminationHookDone;
 use crate::kernel::actor::{Actor, ActorContext, Props};
 use crate::kernel::dispatch::{DispatcherPrerequisites, Dispatchers, Throughput, DEFAULT_DISPATCHER_ID};
 use crate::kernel::executor::end_stage::EndStage;
-use crate::kernel::executor::executor_value::Executor;
+use crate::kernel::executor::executor_value::{Executor, SharedTables};
 use crate::kernel::executor::ShardBoundary;
 use crate::kernel::message::{Envelope, Message};
 use crate::kernel::sync::{Arc, Weak};
@@ -481,6 +481,20 @@ impl Replay {
     let channel = Arc::new(ChannelBoundary::new());
     let boundary = Boundary { channel: Arc::clone(&channel), world: Arc::clone(&world) };
     let mut system = ActorSystem::with_setup("SystemEndWaits", Arc::new(boundary), setup);
+    // Stop `/system` children (e.g. `/system/eventStreamUnsubscriber-*`, #2446)
+    // before the replay starts so `EndStage::SystemBranch` has no unmodeled actor
+    // runs beyond the single user actor in `system_end_waits.qnt`.
+    let guardian = system.system_guardian();
+    let system_children: Vec<ActorRef> = system.executor_for_test().inner.with(|s| {
+      s.actors
+        .values()
+        .filter(|entry| SharedTables::path_under(&entry.self_ref.path(), &guardian))
+        .map(|entry| entry.self_ref.clone())
+        .collect()
+    });
+    for child in system_children {
+      system.stop(&child);
+    }
     let actor = system.actor_of(Props::new({
       let world = Arc::clone(&world);
       move || StoppingActor(Arc::clone(&world))
@@ -504,7 +518,7 @@ impl Replay {
         ((c, context), thread)
       })
       .unzip();
-    let (guardian, end) = (system.system_guardian(), system.when_terminated());
+    let end = system.when_terminated();
     let (contexts, handle) = (seats.into_iter().collect(), Arc::new(Mutex::new(system)));
     let transport = over_a_transport.then_some(channel);
     Self { contexts, threads, world, handle, actor, guardian, hook, transport, end, outside, steps }
