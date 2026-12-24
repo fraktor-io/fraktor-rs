@@ -2605,6 +2605,7 @@ pub fn fraktor_actor_kernel::kernel::actor::actor_system::DriveControl::new(work
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::DriveControl::request_shutdown(&self)	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::InvalidActorSystemNameException::name(&self) -> &str	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::RejectedExecutionException::actor_system_already_terminated() -> Self	gap-actor-executor
+pub fn fraktor_actor_kernel::kernel::actor::actor_system::RejectedExecutionException::execution_rejected() -> Self	data-value
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::assert_initialized(&self)	typed-system-view
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::await_envelope(&self, max: Duration) -> bool	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::dead_letters(&self) -> ActorRef	gap-actor-executor
@@ -7262,6 +7263,7 @@ pub fraktor_actor_kernel::kernel::actor::dispatch_settings::PushTimeout::Infinit
 pub fraktor_actor_kernel::kernel::actor::error::ActorCreationError::Configuration(ConfigurationException)	data-value
 pub fraktor_actor_kernel::kernel::actor::error::ActorCreationError::IllegalState(IllegalStateException)	data-value
 pub fraktor_actor_kernel::kernel::actor::error::ActorCreationError::InvalidName(InvalidActorNameException)	data-value
+pub fraktor_actor_kernel::kernel::actor::error::ActorCreationError::RejectedExecution(RejectedExecutionException)	data-value
 pub fraktor_actor_kernel::kernel::actor::error::ActorCreationError::UnsupportedOperation(UnsupportedOperationException)	data-value
 pub fraktor_actor_kernel::kernel::actor::fsm::CurrentState::fsm: ActorRef	data-value
 pub fraktor_actor_kernel::kernel::actor::fsm::CurrentState::state: S	data-value

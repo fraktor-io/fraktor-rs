@@ -156,10 +156,8 @@ impl SharedTables {
         },
         | None => {},
       }
-      let mut attached = true;
-      child.open_routing_if_empty_after(|| {
-        attached = FailStartOnUnwind::guard(&mailbox, Mailbox::point_and_enqueue_create);
-      });
+      let attached =
+        child.open_routing_if_empty_after(|| FailStartOnUnwind::guard(&mailbox, Mailbox::point_and_enqueue_create));
       if !attached {
         return Err(RejectedExecutionException::execution_rejected());
       }
