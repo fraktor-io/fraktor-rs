@@ -1,0 +1,9 @@
+{
+  "spec": "tools/xtask/specs/merge_group_split.qnt",
+  "main": "merge_group_split",
+  "invariant": "safe",
+  "max_steps": 5,
+  "timeout_sec": 60,
+  "full_max_steps": 6,
+  "full_timeout_sec": 180
+}

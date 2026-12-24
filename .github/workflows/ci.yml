@@ -766,8 +766,8 @@ jobs:
   # Runs in parallel with fast-gates on merge_group (non-docs-only): verifies merge_group
   # parents, checks ignored-test issue closures, computes affected crates + transitive
   # reverse dependents, runs syn-check, and runs xtask workflow replays. Workspace test
-  # compilation is owned by merge-group-tests (via `cargo nextest run --locked --workspace`)
-  # rather than running a throwaway `--no-run` build here.
+  # compilation is owned by merge-group-tests (each shard builds its own half, #2177) rather
+  # than running a throwaway `--no-run` build here.
   merge-group-preflight:
     needs: pr-ci-jobs
     if: ${{ !cancelled() && github.event_name == 'merge_group' && needs.pr-ci-jobs.outputs.docs-only != 'true' }}
@@ -856,9 +856,12 @@ jobs:
   # Stage 2 of the two-stage fail-fast merge_group pipeline (#2070, #2151).
   # Starts as soon as merge-group-preflight succeeds (running in parallel with fast-gates,
   # while Fraktor CI Gate still requires fast-gates, merge-group-preflight, and
-  # merge-group-tests to all succeed). Compiles the full workspace with feature unification
-  # (`--workspace`) and runs sharded nextest with --fail-fast and strategy.fail-fast: true
-  # over affected crates + transitive reverse dependents (or full workspace when fail-closed).
+  # merge-group-tests to all succeed). Each shard builds its own half of the test executables with
+  # the features of the whole workspace (`--workspace`), and shard 1 also builds the libraries
+  # without their unit tests and the examples. A shard first asks Cargo whether both halves
+  # together are what `cargo test --workspace` builds, and fails without a fallback if not
+  # (#2177). It runs its half with --fail-fast and strategy.fail-fast: true over affected crates +
+  # transitive reverse dependents (or all of its half when fail-closed).
   merge-group-tests:
     needs: [pr-ci-jobs, merge-group-preflight]
     if: ${{ !cancelled() && github.event_name == 'merge_group' && needs.pr-ci-jobs.outputs.docs-only != 'true' && needs.merge-group-preflight.result == 'success' }}
