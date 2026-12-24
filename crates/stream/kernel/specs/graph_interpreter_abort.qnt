@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-// spec-kind: protocol
+// spec-kind: impl
 // What an abrupt termination does to the stages of one island: `source ~> recover ~> output`.
 //
 // Pekko v2.0.0: `impl/fusing/ActorGraphInterpreter.scala:887-942` (`tryAbort`), `:259-272`

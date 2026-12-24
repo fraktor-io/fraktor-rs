@@ -6,7 +6,7 @@ Issues #1191 and #2745, two steps of #1190. Every Quint spec says which contract
 cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- spec-kind <repository root> [--list]
 ```
 
-CI does not run the command yet.
+`scripts/check_fast_gates.sh` runs the command on every diff, and `xtask check-workflows` fails when it no longer does.
 
 ## 1. Kinds
 
