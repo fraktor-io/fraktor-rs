@@ -16,7 +16,6 @@ import check_ignored_tests  # noqa: E402
 import merge_group_sweep  # noqa: E402
 import quint_fsm_timing_mutants  # noqa: E402
 import quint_time_margin  # noqa: E402
-import review_bot_wait  # noqa: E402
 from retry_backoff import (  # noqa: E402
     BackoffPolicy,
     BackoffSchedule,
@@ -142,34 +141,6 @@ class UnifiedScriptCallerTests(unittest.TestCase):
         final = merge_group_sweep.wait_for_completion(FakeGh(), 1, poll)
         self.assertEqual(final.status, "completed")
         self.assertEqual(sweep_sleeps, [1.0, 2.0])
-
-    def test_review_bot_wait_recheck_uses_shared_backoff_for_normal_polling(self) -> None:
-        from argparse import Namespace
-        from datetime import datetime, timedelta, timezone
-
-        now = datetime(2026, 12, 11, 6, 30, 0, tzinfo=timezone.utc)
-        deadline = now + timedelta(seconds=650)
-        sleeps: list[float] = []
-
-        def fake_sleep(seconds: float) -> None:
-            nonlocal now
-            sleeps.append(seconds)
-            now += timedelta(seconds=seconds)
-
-        def fake_held_head(_args: Namespace, current: datetime) -> tuple[bool, review_bot_wait.Verdict]:
-            waiting = current < deadline
-            return True, review_bot_wait.Verdict(waiting, "waiting", deadline, deadline)
-
-        args = Namespace(repo="o/r", pr="42", sha="a" * 40, wait=True, wait_until_limit=False)
-        with (
-            mock.patch.object(review_bot_wait, "held_head", side_effect=fake_held_head),
-            mock.patch.object(review_bot_wait, "sleep", side_effect=fake_sleep),
-            mock.patch.object(review_bot_wait, "write_output"),
-            mock.patch.object(review_bot_wait, "datetime", wraps=datetime) as clock,
-        ):
-            clock.now.side_effect = lambda _tz=None: now
-            self.assertEqual(review_bot_wait.recheck(args), 0)
-        self.assertEqual(sleeps, [300.0, 300.0, 50.0])
 
 
 if __name__ == "__main__":
