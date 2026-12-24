@@ -347,6 +347,7 @@ version = "0.0.0"
 dependencies = [
  "fraktor-actor-port",
  "itf",
+ "quint-connect",
  "serde",
  "serde_json",
  "tokio",

@@ -13,7 +13,8 @@
 //   2. `TickTask::Running -> TickTask::Finished(Result<(), Arc<JoinError>>)` idempotency
 //      so repeated `shutdown()` calls observe the cached outcome.
 //   3. Concurrent and cancelled `shutdown()` retries preserving the `JoinHandle`.
-//   4. Panic propagation from `spawn_blocking` via `resume_unwind` into `JoinError`.
+//   4. Panic recovery from `spawn_blocking`: a panicking step is reported and
+//      the driver continues to run later steps (`LightArrayRevolverScheduler.scala:307-329`, #2594).
 //
 // Rust-specific transitions (#2176):
 //   (1) in-flight : `shutdown()` begun, cancelled or raced while a step runs
@@ -29,7 +30,7 @@ module tokio_tick_driver {
   type DriverPhase = Idle | InStep | Sleeping | Exited
   type TaskOutcome = Pending | CompletedOk | CompletedPanic
   type TaskSlot = Running | FinishedOk | FinishedPanic
-  type FaultMode = Clean | LoseJoinOnCancel | SwallowPanic | MutateCachedOutcome | DropKeepsOpen | StepAfterReentrantClose
+  type FaultMode = Clean | LoseJoinOnCancel | PanicEndsDriver | DropKeepsOpen | StepAfterReentrantClose
 
   type State = {
     mode: FaultMode,
@@ -71,8 +72,7 @@ module tokio_tick_driver {
 
   action init = initWith(Clean)
   action initLoseJoinOnCancel = initWith(LoseJoinOnCancel)
-  action initSwallowPanic = initWith(SwallowPanic)
-  action initMutateCachedOutcome = initWith(MutateCachedOutcome)
+  action initPanicEndsDriver = initWith(PanicEndsDriver)
   action initDropKeepsOpen = initWith(DropKeepsOpen)
   action initStepAfterReentrantClose = initWith(StepAfterReentrantClose)
 
@@ -121,12 +121,20 @@ module tokio_tick_driver {
 
   action stepPanics = all {
     s.driverPhase == InStep,
-    s' = {
-      ...s,
-      driverPhase: Exited,
-      stepPanicked: true,
-      taskOutcome: if (s.mode == SwallowPanic) CompletedOk else CompletedPanic,
-    },
+    if (s.mode == PanicEndsDriver)
+      s' = {
+        ...s,
+        driverPhase: Exited,
+        stepPanicked: true,
+        taskOutcome: CompletedPanic,
+      }
+    else
+      s' = {
+        ...s,
+        driverPhase: Idle,
+        stepPanicked: true,
+        stepsCompleted: s.stepsCompleted + 1,
+      },
   }
 
   action sleepElapsed = all {
@@ -208,19 +216,10 @@ module tokio_tick_driver {
         }
       }
     } else if (s.taskSlot == FinishedPanic) {
-      if (s.mode == MutateCachedOutcome) {
-        s' = {
-          ...s,
-          activeShutdowns: s.activeShutdowns - 1,
-          taskSlot: FinishedOk,
-          shutdownOkCount: s.shutdownOkCount + 1,
-        }
-      } else {
-        s' = {
-          ...s,
-          activeShutdowns: s.activeShutdowns - 1,
-          shutdownPanicCount: s.shutdownPanicCount + 1,
-        }
+      s' = {
+        ...s,
+        activeShutdowns: s.activeShutdowns - 1,
+        shutdownPanicCount: s.shutdownPanicCount + 1,
       }
     } else {
       s' = {
@@ -231,14 +230,18 @@ module tokio_tick_driver {
     },
   }
 
-  action step = any {
+  action stutter = all {
+    (s.driverPhase == Exited and s.activeShutdowns == 0) or (s.dropped and not(s.schedulerClosed)),
+    s' = s,
+  }
+
+  action replayStep = any {
     beginStep,
     stepAdvanced,
     stepClosesDriver,
     stepSleeps,
     stepStopped,
     stepPanics,
-    sleepElapsed,
     closeDriver,
     dropDriver,
     exitOnClosedIdle,
@@ -246,13 +249,24 @@ module tokio_tick_driver {
     beginShutdown,
     cancelShutdown,
     completeShutdown,
-    all { s.driverPhase == Exited, s.activeShutdowns == 0, s' = s },
+    stutter,
+  }
+
+  action stepStepAfterReentrantClose = any {
+    beginStep,
+    stepClosesDriver,
+    stutter,
+  }
+
+  action step = any {
+    replayStep,
+    sleepElapsed,
   }
 
   val joinedImpliesExited = (s.taskSlot != Running) implies (s.driverPhase == Exited)
   val closeWakesSleep = (s.driverPhase == Sleeping and s.schedulerClosed) implies s.stopNotified
-  val panicPropagated =
-    s.stepPanicked implies (s.taskOutcome != CompletedOk and s.taskSlot != FinishedOk and s.shutdownOkCount == 0)
+  val panicRecovers =
+    s.stepPanicked implies (s.taskOutcome != CompletedPanic and s.taskSlot != FinishedPanic and s.shutdownPanicCount == 0)
   val finishedOutcomeIdempotent =
     (s.taskSlot == FinishedOk implies (s.taskOutcome == CompletedOk and s.shutdownPanicCount == 0))
       and (s.taskSlot == FinishedPanic implies (s.taskOutcome == CompletedPanic and s.shutdownOkCount == 0))
@@ -262,7 +276,7 @@ module tokio_tick_driver {
   val invariant =
     joinedImpliesExited
       and closeWakesSleep
-      and panicPropagated
+      and panicRecovers
       and finishedOutcomeIdempotent
       and cancelPreservesJoin
       and dropClosesScheduler
@@ -305,15 +319,16 @@ module tokio_tick_driver {
       .then(completeShutdown)
       .expect(invariant and s.taskSlot == FinishedOk and s.shutdownOkCount == 2)
 
-  run panicPropagatesIdempotentlyTest =
+  run panicRecoversAndContinuesTest =
     init
       .then(beginStep)
       .then(stepPanics)
+      .then(beginStep)
+      .then(stepAdvanced)
       .then(beginShutdown)
+      .then(exitOnClosedIdle)
       .then(completeShutdown)
-      .then(beginShutdown)
-      .then(completeShutdown)
-      .expect(invariant and s.taskSlot == FinishedPanic and s.shutdownPanicCount == 2)
+      .expect(invariant and s.stepPanicked and s.stepsCompleted == 2 and s.taskSlot == FinishedOk and s.shutdownOkCount == 1)
 
   run dropClosesSleepingDriverTest =
     init
@@ -342,23 +357,13 @@ module tokio_tick_driver {
       .then(completeShutdown)
       .expect(not(cancelPreservesJoin) and not(invariant))
 
-  run swallowPanicControlTest =
-    initSwallowPanic
+  run panicEndsDriverControlTest =
+    initPanicEndsDriver
       .then(beginStep)
       .then(stepPanics)
       .then(beginShutdown)
       .then(completeShutdown)
-      .expect(not(panicPropagated) and not(invariant))
-
-  run mutateCachedOutcomeControlTest =
-    initMutateCachedOutcome
-      .then(beginStep)
-      .then(stepPanics)
-      .then(beginShutdown)
-      .then(completeShutdown)
-      .then(beginShutdown)
-      .then(completeShutdown)
-      .expect(not(finishedOutcomeIdempotent) and not(invariant))
+      .expect(not(panicRecovers) and not(invariant))
 
   run dropKeepsOpenControlTest =
     initDropKeepsOpen
