@@ -1,5 +1,5 @@
 {
-  "spec": "crates/persistence/kernel/specs/persistence_recovery_permitter.qnt",
+  "spec": "crates/persistence/kernel/specs/interface/persistence_recovery_permitter_contract.qnt",
   "source": "crates/persistence/kernel/tests/quint_replays/recovery_permitter_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-persistence-kernel",

@@ -1,5 +1,5 @@
 {
-  "spec": "crates/persistence/kernel/specs/persistence_snapshot_store.qnt",
+  "spec": "crates/persistence/kernel/specs/interface/persistence_snapshot_store_contract.qnt",
   "source": "crates/persistence/kernel/tests/quint_replays/snapshot_store_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-persistence-kernel",

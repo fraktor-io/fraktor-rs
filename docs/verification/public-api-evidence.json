@@ -2049,7 +2049,7 @@
       "persistence-recovery-permitter"
     ],
     "quint": [
-      "crates/persistence/kernel/specs/persistence_recovery_permitter.qnt#invariant"
+      "crates/persistence/kernel/specs/interface/persistence_recovery_permitter_contract.qnt#invariant"
     ],
     "scope": "Clean-room interface model and real-path quint-connect MBT replay (with negative-control mutants) verify RecoveryPermitter permit bounds, FIFO pending queue, watch/unwatch lifecycle, premature termination cleanup, and negative-permit error handling, backed by the ported RecoveryPermitterSpec."
   },
@@ -2123,7 +2123,7 @@
       "persistence-snapshot-store"
     ],
     "quint": [
-      "crates/persistence/kernel/specs/persistence_snapshot_store.qnt#invariant"
+      "crates/persistence/kernel/specs/interface/persistence_snapshot_store_contract.qnt#invariant"
     ],
     "scope": "Clean-room interface model and real-path quint-connect MBT replay (with negative-control mutants) verify SnapshotStore actor load/save/delete protocol, None-criteria bypass, circuit breaker protection, failed-save cleanup, receivePluginInternal forwarding, publish-plugin-commands, NoSnapshotStore fallback, and snapshot-is-optional recovery fallback, backed by the ported OptionalSnapshotStoreSpec and SnapshotStore tests."
   },

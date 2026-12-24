@@ -1,5 +1,5 @@
 {
-  "spec": "crates/persistence/kernel/specs/persistence_snapshot_store.qnt",
+  "spec": "crates/persistence/kernel/specs/interface/persistence_snapshot_store_contract.qnt",
   "main": "persistence_snapshot_store",
   "invariant": "invariant",
   "max_steps": 5,
