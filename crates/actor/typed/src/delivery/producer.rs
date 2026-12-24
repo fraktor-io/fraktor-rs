@@ -22,7 +22,7 @@ use fraktor_actor_kernel::kernel::actor::{error::IllegalStateException, supervis
 use fraktor_actor_typed_domain::DeliveryDemand;
 
 use super::{
-  ConsumerCommand, ConsumerController, MessageWithConfirmation, NotLocalException, ProducerCommand, ProducerConnection,
+  enforce_local, ConsumerCommand, ConsumerController, MessageWithConfirmation, ProducerCommand, ProducerConnection,
   ProducerController, RequestNext, SequencedMessage,
 };
 use crate::{
@@ -66,7 +66,7 @@ impl<T: Clone + Send + Sync + 'static> Producer<T> {
       let mut state = self.clone();
       match command.0 {
         | ProducerCommand::Start(producer) => {
-          NotLocalException::check(&producer)?;
+          enforce_local(&producer)?;
           state.producer = producer;
           if state.demand.requested {
             state.request_next(state.demand.confirmed);

@@ -25,7 +25,9 @@
 //! new one arrives. Recovery after transport loss and durable queues are outside
 //! this protocol.
 
-use alloc::string::String;
+use alloc::{format, string::String};
+
+use fraktor_actor_kernel::kernel::actor::error::IllegalArgumentException;
 
 use crate::actor_ref::ActorRef;
 
@@ -34,7 +36,6 @@ mod consumer;
 mod consumer_command;
 mod consumer_controller;
 mod message_with_confirmation;
-mod not_local_exception;
 mod producer;
 mod producer_command;
 mod producer_connection;
@@ -47,13 +48,24 @@ use consumer::Consumer;
 use consumer_command::ConsumerCommand;
 pub use consumer_controller::ConsumerController;
 pub use message_with_confirmation::MessageWithConfirmation;
-pub use not_local_exception::NotLocalException;
 use producer::Producer;
 use producer_command::ProducerCommand;
 use producer_connection::ProducerConnection;
 pub use producer_controller::ProducerController;
 pub use request_next::RequestNext;
 use sequenced_message::SequencedMessage;
+
+/// Fails with [`IllegalArgumentException`] when the address of `actor` has a
+/// host. The text says `Consumer` for a producer too, matching
+/// `ConsumerControllerImpl.scala:228-231` and
+/// `ProducerControllerImpl.scala:346-349`.
+pub(super) fn enforce_local<T>(actor: &ActorRef<T>) -> Result<(), IllegalArgumentException> {
+  if actor.path().root().address().has_global_scope() {
+    Err(IllegalArgumentException::new(format!("Consumer [{actor:?}] should be local.")))
+  } else {
+    Ok(())
+  }
+}
 
 /// A single message awaiting confirmation. Send exactly one [`Confirmed`]
 /// to [`Self::confirm_to`] before processing the next delivery.
