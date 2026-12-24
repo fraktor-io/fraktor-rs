@@ -173,6 +173,19 @@ pub trait MessageQueue: Send + Sync {
     0
   }
 
+  /// Returns whether `context` is already inside a calling-thread enqueue
+  /// admission on this queue, so nested reentrant sends on the same thread do
+  /// not block behind a concurrent `resume`.
+  fn is_calling_context_admitted(&self, _context: usize) -> bool {
+    false
+  }
+
+  /// Records entry of `context` into a calling-thread enqueue admission.
+  fn enter_calling_admission(&self, _context: usize) {}
+
+  /// Records exit of `context` from a calling-thread enqueue admission.
+  fn leave_calling_admission(&self, _context: usize) {}
+
   /// Returns how many envelopes the queue holds.
   fn number_of_messages(&self) -> usize;
 
@@ -258,6 +271,18 @@ impl<T: MessageQueue + ?Sized> MessageQueue for Arc<T> {
 
   fn calling_context_key(&self) -> usize {
     (**self).calling_context_key()
+  }
+
+  fn is_calling_context_admitted(&self, context: usize) -> bool {
+    (**self).is_calling_context_admitted(context)
+  }
+
+  fn enter_calling_admission(&self, context: usize) {
+    (**self).enter_calling_admission(context);
+  }
+
+  fn leave_calling_admission(&self, context: usize) {
+    (**self).leave_calling_admission(context);
   }
 
   fn number_of_messages(&self) -> usize {

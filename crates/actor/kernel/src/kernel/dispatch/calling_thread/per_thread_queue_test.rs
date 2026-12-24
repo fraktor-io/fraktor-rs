@@ -707,3 +707,128 @@ fn live_send_during_resume_gather_executes_on_sending_thread_not_resuming_thread
     "live send arriving during resume gather must execute on sending thread: {seen:?}"
   );
 }
+
+/// If a custom queue's `enqueue_classified()` reenters the same actor with
+/// `tell()` while another thread starts `resume()`, the already-admitted
+/// sender context must be allowed to reenter without deadlocking on
+/// `resume_owner`.
+#[test]
+fn reentrant_enqueue_classified_during_concurrent_resume_does_not_deadlock() {
+  struct ReentrantEnqueueQueue {
+    inner: Arc<dyn MessageQueue>,
+    target: AllocArc<StdMutex<Option<(ActorRef, ActorRef)>>>,
+    trigger: AllocArc<AtomicBool>,
+    entered_enqueue: AllocArc<StdMutex<Option<mpsc::Sender<()>>>>,
+  }
+
+  impl MessageQueue for ReentrantEnqueueQueue {
+    fn enqueue_classified(&self, envelope: ClassifiedEnvelope) -> Result<(), Envelope> {
+      let priority = envelope.priority();
+      let raw = envelope.into_envelope();
+      let is_outer = raw.message().downcast_ref::<&'static str>().is_some_and(|&label| label == "outer");
+      if is_outer && self.trigger.swap(false, Ordering::SeqCst) {
+        if let Some(tx) = self.entered_enqueue.lock().unwrap().take() {
+          let _ = tx.send(());
+        }
+        // Give the resuming thread time to set `resume_owner` and wait on `calling_enqueues`.
+        thread::sleep(dilated(Duration::from_millis(30)));
+        if let Some((actor, sender)) = self.target.lock().unwrap().clone() {
+          actor.tell("inner-reentrant", sender);
+        }
+      }
+      self.inner.enqueue_classified(ClassifiedEnvelope::new(raw, priority))
+    }
+
+    fn dequeue(&self) -> Option<Envelope> {
+      self.inner.dequeue()
+    }
+
+    fn has_messages(&self) -> bool {
+      self.inner.has_messages()
+    }
+
+    fn number_of_messages(&self) -> usize {
+      self.inner.number_of_messages()
+    }
+
+    fn drain(&self) -> Vec<Envelope> {
+      self.inner.drain()
+    }
+  }
+
+  struct ReentrantEnqueueFactory {
+    target: AllocArc<StdMutex<Option<(ActorRef, ActorRef)>>>,
+    trigger: AllocArc<AtomicBool>,
+    entered_enqueue: AllocArc<StdMutex<Option<mpsc::Sender<()>>>>,
+  }
+
+  impl MessageQueueFactory for ReentrantEnqueueFactory {
+    fn create_queue(&self, locks: &dyn LockFactory) -> Arc<dyn MessageQueue> {
+      Arc::from(Box::new(ReentrantEnqueueQueue {
+        inner: Arc::from(Box::new(UnboundedQueue::new(locks)) as Box<dyn MessageQueue>),
+        target: AllocArc::clone(&self.target),
+        trigger: AllocArc::clone(&self.trigger),
+        entered_enqueue: AllocArc::clone(&self.entered_enqueue),
+      }) as Box<dyn MessageQueue>)
+    }
+  }
+
+  struct Recorder {
+    handled: AllocArc<StdMutex<Vec<&'static str>>>,
+  }
+  impl Actor for Recorder {
+    fn receive(&mut self, _context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
+      let label = *message.downcast_ref::<&'static str>().expect("str label");
+      self.handled.lock().unwrap().push(label);
+      Ok(())
+    }
+  }
+
+  const REENTRANT_MAILBOX: &str = "reentrant-enqueue-mailbox";
+  let target = AllocArc::new(StdMutex::new(None));
+  let trigger = AllocArc::new(AtomicBool::new(false));
+  let (entered_tx, entered_rx) = mpsc::channel();
+  let entered_enqueue = AllocArc::new(StdMutex::new(Some(entered_tx)));
+  let factory = Arc::new(ReentrantEnqueueFactory {
+    target: AllocArc::clone(&target),
+    trigger: AllocArc::clone(&trigger),
+    entered_enqueue,
+  });
+  let dispatchers = Dispatchers::with_defaults()
+    .with_config_if_absent(DispatcherConfig { id: String::from(CALLING_ID), kind: DispatcherKind::CallingThread });
+  let mut mailboxes = DispatchSettings::default();
+  mailboxes.set_mailbox_kind(REENTRANT_MAILBOX, MailboxKind::Custom(factory, MailboxSemantics::Unbounded));
+  let setup = ActorSystemSetup::empty().with_setup(dispatchers).with_setup(mailboxes);
+  let mut system = ActorSystem::with_setup("CallingPerThreadReentrantEnqueue", Arc::new(ChannelBoundary::new()), setup);
+
+  let handled = AllocArc::new(StdMutex::new(Vec::new()));
+  let handled_actor = AllocArc::clone(&handled);
+  let actor = system.actor_of(
+    Props::new(move || Recorder { handled: AllocArc::clone(&handled_actor) })
+      .with_dispatcher(CALLING_ID)
+      .with_mailbox(REENTRANT_MAILBOX),
+  );
+  system.run_until_idle();
+
+  let mailbox = actor.mailbox_endpoint().expect("mailbox endpoint");
+  let no_sender = system.dead_letters();
+  *target.lock().unwrap() = Some((actor.clone(), no_sender.clone()));
+  assert!(mailbox.suspend(), "suspend actor");
+
+  trigger.store(true, Ordering::SeqCst);
+  let actor_s = actor.clone();
+  let sender_s = no_sender;
+  let sender_thread = thread::spawn(move || {
+    actor_s.tell("outer", sender_s);
+  });
+
+  entered_rx.recv_timeout(dilated(Duration::from_secs(5))).expect("outer entered enqueue_classified");
+  assert!(mailbox.resume(), "resume actor");
+  assert!(Mailbox::schedule(mailbox));
+  sender_thread.join().unwrap();
+
+  let seen = handled.lock().unwrap().clone();
+  assert!(seen.contains(&"outer"), "outer message must be delivered: {seen:?}");
+  assert!(seen.contains(&"inner-reentrant"), "inner reentrant message must be delivered: {seen:?}");
+  assert_eq!(seen.len(), 2, "expected both outer and inner messages: {seen:?}");
+}

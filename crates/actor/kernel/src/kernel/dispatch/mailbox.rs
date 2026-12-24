@@ -463,17 +463,21 @@ impl<C: MailboxCell> Mailbox<C> {
 
   /// Runs `work` inside calling-thread enqueue admission, waiting while another
   /// thread is gathering suspended queues in [`resume`](Self::resume), while
-  /// allowing same-thread reentrant sends (for example from a priority
-  /// classifier callback during gather).
+  /// allowing same-thread reentrant sends both from the resuming context and
+  /// from an already-admitted sender context.
   pub(super) fn with_calling_enqueue_admission<R>(&self, work: impl FnOnce() -> R) -> R {
     let context = self.queue.calling_context_key();
+    if self.queue.is_calling_context_admitted(context) {
+      let _guard = CallingEnqueueGuard::enter(&self.calling_enqueues, &*self.queue, context);
+      return work();
+    }
     loop {
       let owner = self.resume_owner.load(Ordering::Acquire);
       if owner != usize::MAX && owner != context {
         hint::spin_loop();
         continue;
       }
-      let guard = CallingEnqueueGuard::enter(&self.calling_enqueues);
+      let guard = CallingEnqueueGuard::enter(&self.calling_enqueues, &*self.queue, context);
       let owner = self.resume_owner.load(Ordering::SeqCst);
       if owner != usize::MAX && owner != context {
         drop(guard);
@@ -1021,19 +1025,27 @@ impl Drop for UnstartOnUnwind<'_> {
   }
 }
 
-/// Tracks one calling-thread sender inside `offer_classified` + `is_suspended`.
-struct CallingEnqueueGuard<'a>(&'a AtomicUsize);
+/// Tracks one calling-thread sender inside `offer_classified` + `is_suspended`,
+/// recording its context so nested reentrant sends on the same thread bypass
+/// waiting on `resume_owner`.
+struct CallingEnqueueGuard<'a> {
+  counter: &'a AtomicUsize,
+  queue: &'a dyn MessageQueue,
+  context: usize,
+}
 
 impl<'a> CallingEnqueueGuard<'a> {
-  fn enter(counter: &'a AtomicUsize) -> Self {
+  fn enter(counter: &'a AtomicUsize, queue: &'a dyn MessageQueue, context: usize) -> Self {
     counter.fetch_add(1, Ordering::SeqCst);
-    Self(counter)
+    queue.enter_calling_admission(context);
+    Self { counter, queue, context }
   }
 }
 
 impl Drop for CallingEnqueueGuard<'_> {
   fn drop(&mut self) {
-    self.0.fetch_sub(1, Ordering::Release);
+    self.queue.leave_calling_admission(self.context);
+    self.counter.fetch_sub(1, Ordering::Release);
   }
 }
 
