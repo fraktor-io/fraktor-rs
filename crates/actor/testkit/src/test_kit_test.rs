@@ -18,6 +18,7 @@
 
 use std::panic::catch_unwind;
 use std::panic::AssertUnwindSafe;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::sync::Mutex;
 use std::time::Duration;
@@ -47,11 +48,12 @@ fn test_kit() -> TestKit {
 
 struct SlowBoundary {
   inner: ChannelBoundary,
+  released: AtomicBool,
 }
 
 impl SlowBoundary {
   fn new() -> Self {
-    Self { inner: ChannelBoundary::new() }
+    Self { inner: ChannelBoundary::new(), released: AtomicBool::new(false) }
   }
 }
 
@@ -61,16 +63,21 @@ impl ShardBoundary for SlowBoundary {
   }
 
   fn poll(&self) -> Option<Envelope> {
-    None
+    if self.released.load(Ordering::Acquire) {
+      self.inner.poll()
+    } else {
+      None
+    }
   }
 
   fn poll_within(&self, max: Duration) -> Option<Envelope> {
     thread::sleep(max);
+    self.released.store(true, Ordering::Release);
     self.inner.poll()
   }
 
   fn has_pending(&self) -> bool {
-    self.inner.has_pending()
+    self.released.load(Ordering::Acquire) && self.inner.has_pending()
   }
 
   fn close(&self) {

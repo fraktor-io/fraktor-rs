@@ -21,6 +21,7 @@ use crate::kernel::actor::ActorContext;
 use crate::kernel::dispatch::message_queue::{ClassifiedEnvelope, MessageQueue, MessageQueueFactory, UnboundedQueue};
 use crate::kernel::dispatch::Throughput;
 use crate::kernel::executor::end_stage::EndStage;
+use crate::kernel::executor::NoOpBoundary;
 use crate::kernel::tests::StdLockFactory;
 use fraktor_actor_port::WakeSignal;
 use std::sync::mpsc::channel;
@@ -71,6 +72,55 @@ fn a_stage_waits_for_work_that_another_context_has_in_hand() {
   Executor::lend(&executor, |_| ());
   while pool.run_next() {}
   assert!(executor.is_terminated(), "the end goes on once the work is over");
+}
+
+/// `/system` takes the end of `/user` as a message (`ActorRefProvider.scala:346`), and
+/// then stops the actors below it. A thread goes on with the end here before the pool
+/// runs such an actor, which has a message.
+#[test]
+fn system_takes_the_end_of_user_behind_the_work_that_was_there() {
+  let (executor, pool) = system_on_a_pool("TurnOfSystem");
+  let handled = Arc::new(AtomicUsize::new(0));
+  let count = Arc::clone(&handled);
+  let actor = executor.try_spawn_system_actor(Props::new(move || Counter(Arc::clone(&count))), "actor").unwrap();
+  while pool.run_next() {}
+  actor.tell("message", actor.no_sender());
+
+  executor.begin_termination();
+  Executor::lend(&executor, |_| ());
+  assert_eq!(stage_of(&executor), Some(EndStage::UserNotices), "the end of `/user` waits behind the actor");
+  while pool.run_next() {}
+
+  assert!(executor.is_terminated());
+  assert_eq!(handled.load(Ordering::SeqCst), 1, "the actor takes its message before it stops");
+}
+
+/// Sends itself another message whenever it takes one, so it always has work.
+struct NeverIdle;
+
+impl Actor for NeverIdle {
+  fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
+    let own = context.self_ref();
+    own.send_message(message, own.no_sender());
+    Ok(())
+  }
+}
+
+/// A boundary with a limit, as that of Embassy, drops what it is sent while it is
+/// full. The end of `/user` may be such a message, and `/system` never takes it then.
+#[test]
+fn the_end_goes_on_when_the_boundary_drops_the_end_of_user() {
+  let executor = hand_driven_executor_on("DroppedEndOfUser", Arc::new(NoOpBoundary));
+  let actor = executor.try_spawn_system_actor(Props::new(|| NeverIdle), "actor").unwrap();
+  executor.run_until_idle();
+  actor.tell("message", actor.no_sender());
+
+  executor.begin_termination();
+  for _ in 0..100 {
+    Executor::lend(&executor, |executor| executor.run_one());
+  }
+
+  assert!(executor.is_terminated(), "the system ends beside an actor that always has work");
 }
 
 /// The signal of a caller that has driven the end and waits for others now.

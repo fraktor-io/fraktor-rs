@@ -17,6 +17,7 @@
 use fraktor_actor_kernel_domain::executor::FatalDeliveryState;
 
 use crate::kernel::executor::{end_stage::EndStage, settle_attention::SettleAttention};
+use crate::kernel::message::Message;
 use crate::kernel::sync::Arc;
 
 /// One of the three built-in guardians.
@@ -83,6 +84,8 @@ pub(in super::super) struct SystemLifecycle {
   system_guardian_down: bool,
   root_guardian_down: bool,
   system_guardian_phase: SystemGuardianPhase,
+  // The end of `/user`, while `/system` has yet to take that message.
+  user_end: Option<Message>,
   termination_order: TerminationOrder,
   termination_reserved: bool,
   end_requested: bool,
@@ -126,6 +129,7 @@ impl SystemLifecycle {
       system_guardian_down: false,
       root_guardian_down: false,
       system_guardian_phase: SystemGuardianPhase::Active,
+      user_end: None,
       termination_order: TerminationOrder::UserFirst,
       termination_reserved: false,
       end_requested: false,
@@ -226,6 +230,19 @@ impl SystemLifecycle {
   /// Moves the system guardian to `phase`.
   pub(in super::super) const fn set_system_guardian_phase(&mut self, phase: SystemGuardianPhase) {
     self.system_guardian_phase = phase;
+  }
+
+  /// Keeps `end`, the message that brings the system guardian the end of
+  /// `/user`, or nothing once the guardian has taken it. Returns what it kept
+  /// before, for the caller to drop outside the lock.
+  pub(in super::super) const fn keep_user_end(&mut self, end: Option<Message>) -> Option<Message> {
+    mem::replace(&mut self.user_end, end)
+  }
+
+  /// Returns whether the end of `/user` is on its way to the system guardian.
+  /// A full boundary drops the message, and then nobody else holds it.
+  pub(in super::super) fn is_user_end_queued(&self) -> bool {
+    self.user_end.as_ref().is_some_and(Message::is_shared)
   }
 
   /// Returns the order in which the branches stop.

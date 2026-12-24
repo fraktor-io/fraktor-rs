@@ -23,9 +23,12 @@
 // (`ActorRefProvider.scala:346-357`, `:620-627`), and the root guardian stops
 // a failed `/user` (`ActorRefProvider.scala:525-529`).
 
+use std::num::NonZeroUsize;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
-use fraktor_actor::adaptor::ChannelBoundary;
+use fraktor_actor::adaptor::{std_dispatcher_prerequisites, ChannelBoundary};
+use fraktor_actor_adaptor_std::thread_pool::ThreadPoolExecutorFactory;
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
 use fraktor_actor_kernel::kernel::actor::dead_letter::SuppressedDeadLetter;
@@ -40,9 +43,11 @@ use fraktor_actor_kernel::kernel::actor::Kill;
 use fraktor_actor_kernel::kernel::actor::PoisonPill;
 use fraktor_actor_kernel::kernel::actor::Props;
 use fraktor_actor_kernel::kernel::actor::Terminated;
+use fraktor_actor_kernel::kernel::dispatch::{Dispatchers, Throughput, DEFAULT_DISPATCHER_ID};
 use fraktor_actor_kernel::kernel::event::EventClass;
 use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_actor_kernel::kernel::routing::router_config::FromConfig;
+use fraktor_testkit::test_kit_extension::TestTimeFactor;
 
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 use std::panic;
@@ -240,6 +245,46 @@ fn terminate_stops_the_guardian_after_its_children_and_before_system_actors() {
 
   assert!(system.is_terminated());
   assert_eq!(post_stops(&log), vec!["child:post_stop", "guardian:post_stop", "service:post_stop"]);
+}
+
+/// A guardian that tells the actor it is given its last words, asks for the end of the
+/// system and stops, all in one message.
+struct LastWords;
+
+impl Actor for LastWords {
+  fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
+    let me = context.self_ref();
+    message.downcast_ref::<ActorRef>().expect("the listener").tell("last words", me.clone());
+    drop(context.system().terminate());
+    context.stop(&me);
+    Ok(())
+  }
+}
+
+// `/system` gets the end of `/user` as a message (`dungeon/DeathWatch.scala:100-116`)
+// and stops its children in the turn in which it takes that message
+// (`ActorRefProvider.scala:346-377`). One thread runs the listener before.
+#[test]
+fn an_actor_of_system_hears_the_last_words_of_the_guardian() {
+  let one = Arc::new(ThreadPoolExecutorFactory::new(NonZeroUsize::MIN));
+  let dispatchers = Dispatchers::with_defaults().with_executor(DEFAULT_DISPATCHER_ID, one, Throughput::new(5));
+  let one_thread = ActorSystemSetup::empty().with_setup(std_dispatcher_prerequisites()).with_setup(dispatchers);
+  for (how, setup) in [("by hand", ActorSystemSetup::empty()), ("on one thread", one_thread)] {
+    let log = Log::default();
+    let listens = log.clone();
+    let boundary = Arc::new(ChannelBoundary::new());
+    let mut system = ActorSystem::with_guardian("customGuardianLastWords", boundary, setup, Props::new(|| LastWords));
+    let listener = Props::new(move || Leaf { name: "listener", log: listens.clone() });
+    let listener = system.system_actor_of(listener, "listener").expect("a free name below /system");
+    system.run_until_idle();
+
+    system.guardian().tell(listener, system.dead_letters());
+    system.run_until_idle();
+
+    let end = system.when_terminated().try_await_result(TestTimeFactor::from_env().dilated(Duration::from_secs(10)));
+    assert!(matches!(end, Ok(Ok(_))), "the system ends {how}");
+    assert_eq!(log.entries(), ["listener:pre_start", "listener:last words", "listener:post_stop"], "{how}");
+  }
 }
 
 /// What ends a system.

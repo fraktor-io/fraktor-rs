@@ -3081,6 +3081,12 @@ impl SharedTables {
       }
       return GuardianReceipt::Discarded;
     }
+    if guardian == &self.system_guardian
+      && message.downcast_ref::<Terminated>().is_some_and(|terminated| terminated.target() == self.user_guardian())
+    {
+      // Also when `/system` is down itself, because the end waits until it has taken this message.
+      drop(self.inner.with(|s| s.lifecycle.keep_user_end(None)));
+    }
     if self.guardian_is_down(guardian) {
       self.route_undeliverable(message, sender, guardian.clone());
       return GuardianReceipt::Discarded;
@@ -6107,9 +6113,8 @@ impl SharedTables {
       | EndStage::UserBranch => self.branch_complete(&self.user_guardian().clone()),
       | EndStage::SystemBranch(_) => self.branch_complete(&self.system_guardian.clone()),
       | EndStage::RootBranch => self.branch_complete(&self.root_guardian.clone()),
-      | EndStage::UserNotices | EndStage::SystemNotices(_) => {
-        self.queued_notices.load(Ordering::Relaxed) == 0 && self.manual.pending_dwms() == 0
-      },
+      | EndStage::UserNotices => self.are_notices_delivered() && !self.inner.with(|s| s.lifecycle.is_user_end_queued()),
+      | EndStage::SystemNotices(_) => self.are_notices_delivered(),
       | EndStage::Hooks => self.inner.with(|s| {
         if !s.termination_hooks.is_empty() {
           return false;
@@ -6121,16 +6126,38 @@ impl SharedTables {
     }
   }
 
+  /// Returns whether no actor has a notice of a death left to take.
+  fn are_notices_delivered(&self) -> bool {
+    self.queued_notices.load(Ordering::Relaxed) == 0 && self.manual.pending_dwms() == 0
+  }
+
   /// Ends `stage`: a branch that has stopped tells its guardian's watchers,
   /// and the ordinary end hands `/user`'s end to the system guardian.
   fn leave_end_stage(&self, stage: EndStage, order: TerminationOrder) {
     match stage {
-      | EndStage::UserBranch => self.tell_guardian(&self.user_guardian().clone()),
+      | EndStage::UserBranch => {
+        self.tell_guardian(&self.user_guardian().clone());
+        // With no work left, `/system` would take the message at once.
+        if order == TerminationOrder::UserFirst && !self.end_has_no_work() {
+          self.tell_system_guardian_of_user();
+        }
+      },
       | EndStage::SystemBranch(_) => self.tell_guardian(&self.system_guardian.clone()),
       | EndStage::RootBranch => self.tell_guardian(&self.root_guardian.clone()),
       | EndStage::UserNotices if order == TerminationOrder::UserFirst => self.begin_system_guardian_terminating(),
       | EndStage::UserNotices | EndStage::Hooks | EndStage::SystemNotices(_) | EndStage::Finish => {},
     }
+  }
+
+  /// Sends `/system` the end of `/user`, which it watches
+  /// (`ActorRefProvider.scala:346`, `:622-625`). It takes this message after
+  /// the work that was there before, and only then stops what is below it. If
+  /// a full boundary drops the message, the end goes on without this turn.
+  fn tell_system_guardian_of_user(&self) {
+    let user = self.user_guardian().clone();
+    let notice = Message::new(Terminated::new(user.clone(), true, false));
+    drop(self.inner.with(|s| s.lifecycle.keep_user_end(Some(notice.clone()))));
+    self.send_terminated_to_non_cell(&self.system_guardian, notice, user);
   }
 
   /// Moves the runs that wait in their mailboxes into the list, once the end

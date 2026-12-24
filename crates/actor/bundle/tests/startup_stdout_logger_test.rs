@@ -128,18 +128,19 @@ const AFTER_START: &str = "a warning published after the system has started";
 const AFTER_TERMINATION: &str = "a warning published while the system shuts down";
 
 // `startDefaultLoggers` unsubscribes `StandardOutLogger` once the system has
-// started (`event/Logging.scala:173-175`): a warning published then is not
-// printed by it.
+// started (`event/Logging.scala:173-175`). A warning published then is printed
+// once, by the default logger (`:1155-1160`).
 #[test]
 fn the_standard_out_logger_leaves_once_the_system_has_started() {
   if env::var_os(CHILD_ENV).is_some() {
-    let system = ActorSystem::new("StdoutAfterStart", Arc::new(ChannelBoundary::new()));
+    let mut system = ActorSystem::new("StdoutAfterStart", Arc::new(ChannelBoundary::new()));
     system.event_stream().publish(Warning::new("test".to_string(), 0, AFTER_START));
+    system.run_until_idle();
     drop(system.terminate());
     return;
   }
   let stdout = stdout_of("the_standard_out_logger_leaves_once_the_system_has_started", "1");
-  assert!(!stdout.contains(AFTER_START), "got stdout: {stdout:?}");
+  assert_eq!(stdout.matches(AFTER_START).count(), 1, "got stdout: {stdout:?}");
 }
 
 // `stopDefaultLoggers` sets `StandardOutLogger` up again while the system shuts

@@ -143,7 +143,7 @@ MBT：`system_termination.qnt` の `systemChild` は、`/system` の子の終わ
 ### 4.5 終わり方
 
 - `terminate()`：`/user` の cell を止める。cell は子を止めてから止まる。cell の終わりで `/user` を下ろしたとみなし、`/system` の終了の段へ進む。順は既定の系と同じ（`/user` の枝、`/system` の枝、root）。
-- guardian が自分で止まる（`context.stop(self)`・`PoisonPill`）：原典では `/system` が `Terminated(/user)` を受けて終了の段に入る。fraktor では、cell の終わりの処理で `/user` の cell だったときに終了を予約する。
+- guardian が自分で止まる（`context.stop(self)`・`PoisonPill`）：原典では `/system` が `Terminated(/user)` を受けて終了の段に入る。fraktor では、cell の終わりの処理で `/user` の cell だったときに終了を予約する。`/system` はその終わりをメッセージとしても受け取り、それを処理する順番で自分の下の actor を止める。そのため、`/system` の下の actor は、先に送られたものを処理してから止まる。原典の dispatcher を 1 本のスレッドで動かしたときと同じである（#2722）。仕事が残っていなければ待つものが無いので、終わりはすぐに進む。呼び手が動かす系では、このメッセージは shard boundary を通る。boundary が満杯だと（Embassy の boundary には上限がある）メッセージは失われ、終わりはこの順番を待たずに進む。
 - guardian の失敗：親の root の strategy は Stop。fraktor の root は擬似の guardian で、cell の親が root のときの失敗は、Stop として扱う。`when_terminated` は `Ok` で終わる。
 - `/system` か `/` から始まる終わり（停止・`PoisonPill`・`Kill`、#2686）：原典の root は `/system` を watch していて、その後に止まる（`ActorRefProvider.scala:327`、`:625`）。止まる actor は、自分の子のそれぞれに停止を頼む（`dungeon/FaultHandling.scala:188`）。だから cell にも停止を頼む。fraktor では `system_guardian_ended` が、root を止まるものとして記し、`/system` の watcher に知らせ、`stop_user_guardian` を呼ぶ。メッセージを処理している cell は、それを終えてから止まり、その間は子も作れる。その子は cell とともに止まる。
 - `when_terminated` がエラーで終わるのは、root 自身が失敗したときだけである。原典の `whenTerminated` は、このとき完了しない。失敗の後は、root の終わりの知らせを誰も受け取らないためである（`ActorRefProvider.scala:462`、`:482-491`）。この差は #2688 でなくす。`/system` が終わった後の root は止まっているので、その後の `Kill` は受けず（dead letter になる）、失敗の判断もしない（`dungeon/FaultHandling.scala:200-203`）。
