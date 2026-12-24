@@ -180,13 +180,22 @@ impl World {
   /// The system of every case, with the failure catcher that its
   /// `ChannelBoundary` supplies.
   fn new() -> Self {
-    let setup = ActorSystemSetup::empty()
-      .with_setup(LoggingSettings::defaults().with_stdout_log_level(LogLevel::Off))
-      .with_setup(
-        LoggersSetup::defaults()
-          .with_loggers(vec![fraktor_actor_kernel::kernel::actor::logging::LoggerSpec::standard_out_logger()]),
-      );
-    let system = ActorSystem::with_setup(SYSTEM_NAME, Arc::new(ChannelBoundary::new()), setup);
+    Self::of(ActorSystem::with_setup(SYSTEM_NAME, Arc::new(ChannelBoundary::new()), Self::setup()))
+  }
+
+  /// The same with `guardian` as `/user`.
+  fn under(guardian: Props) -> Self {
+    Self::of(ActorSystem::with_guardian(SYSTEM_NAME, Arc::new(ChannelBoundary::new()), Self::setup(), guardian))
+  }
+
+  fn setup() -> ActorSystemSetup {
+    ActorSystemSetup::empty().with_setup(LoggingSettings::defaults().with_stdout_log_level(LogLevel::Off)).with_setup(
+      LoggersSetup::defaults()
+        .with_loggers(vec![fraktor_actor_kernel::kernel::actor::logging::LoggerSpec::standard_out_logger()]),
+    )
+  }
+
+  fn of(system: ActorSystem) -> Self {
     let sink = Arc::new(ErrorSink::default());
     system.set_event_sink(Arc::clone(&sink) as Arc<dyn EventSink>);
     Self { system, sink, log: Arc::new(Mutex::new(Vec::new())) }
@@ -727,6 +736,33 @@ fn a_poison_pill_to_the_root_guardian_stops_the_system_branch_before_the_user_br
   assert!(world.errors().is_empty(), "a stopped root guardian publishes no error");
 }
 
+// `/` watches `/system` and stops with it (`ActorRefProvider.scala:327`, `:625`), and
+// asks the actors below `/user` to stop only then. It is suspended by that time
+// (`dungeon/FaultHandling.scala:200-203`), so a `Kill` to it is no failure. It ends in
+// the dead letters (`dispatch/Mailbox.scala:354-369`).
+#[test]
+fn a_kill_to_the_root_guardian_after_the_end_of_the_system_guardian_is_a_dead_letter() {
+  let (mut world, mut outside) = world_with_both_branches();
+  let letters = record_dead_letters(&world.system, &mut outside);
+  let outcome = world.system.when_terminated();
+  let root = world.root_guardian();
+  let killer = outside.function_ref("killer", move |_: Option<&ActorRef>, message: Message| {
+    if message.is::<Terminated>() {
+      root.tell(Kill, root.no_sender());
+    }
+  });
+  let system_guardian = world.system_guardian();
+  world.system.watch(&killer, &system_guardian);
+
+  world.tell_guardian(&["system"], PoisonPill);
+  world.system.run_until_idle();
+
+  assert_eq!(world.log(), SYSTEM_FIRST_ORDER);
+  assert_eq!(world.errors(), Vec::<ErrorEvent>::new());
+  assert_eq!(*letters.lock().unwrap(), [Message::new(Kill).display_text()]);
+  assert!(outcome.result().expect("completed").is_ok(), "the root guardian did not fail");
+}
+
 #[test]
 fn a_kill_to_the_user_guardian_stops_the_user_branch_before_the_system_branch() {
   let (mut world, _outside) = world_with_both_branches();
@@ -1000,6 +1036,9 @@ impl Actor for Escalating {
   }
 }
 
+/// Starts a system that has an [`Escalating`] actor.
+type Start = fn() -> World;
+
 // Pekko suspends a guardian that stops (`dungeon/FaultHandling.scala:200-203`), and
 // a suspended guardian keeps a failure aside (`ActorCell.scala:501-519`) until its end
 // discards it (`dungeon/FaultHandling.scala:274`, `ActorCell.scala:741-742`). So nobody
@@ -1007,28 +1046,38 @@ impl Actor for Escalating {
 // letter tells of it.
 #[test]
 fn a_failure_that_comes_after_the_stop_of_the_guardian_is_not_reported() {
-  for guardian in ["user", "system"] {
+  let below_user: Start = || {
     let mut world = World::new();
+    world.system.actor_of_named(Props::new(|| Escalating), "service").unwrap();
+    world
+  };
+  let below_system: Start = || {
+    let mut world = World::new();
+    world.system.system_actor_of(Props::new(|| Escalating), "service").unwrap();
+    world
+  };
+  let as_user: Start = || World::under(Props::new(|| Escalating));
+  let cases: [(&[&str], &[&str], Start); 3] = [
+    (&["user"], &["user", "service", "leaf"], below_user),
+    (&["system"], &["system", "service", "leaf"], below_system),
+    (&[], &["user", "leaf"], as_user),
+  ];
+  for (guardian, leaf, start) in cases {
+    let mut world = start();
     let mut outside = ActorSystem::new("Outside", Arc::new(ChannelBoundary::new()));
     let letters = record_dead_letters(&world.system, &mut outside);
     world.system.dead_letters().tell("control", world.system.dead_letters());
-    let service = Props::new(|| Escalating);
-    if guardian == "system" {
-      world.system.system_actor_of(service, "service").unwrap();
-    } else {
-      world.system.actor_of_named(service, "service").unwrap();
-    }
     world.system.run_until_idle();
 
-    let leaf = world.system.resolve_actor_ref(&World::path(&[guardian, "service", "leaf"]));
-    leaf.tell("die", world.system.dead_letters());
+    world.system.resolve_actor_ref(&World::path(leaf)).tell("die", world.system.dead_letters());
     assert!(world.system.run_one(), "the leaf fails, and its parent has not heard of it");
-    world.system.stop(&world.system.resolve_actor_ref(&World::path(&[guardian])));
+    world.system.stop(&world.system.resolve_actor_ref(&World::path(guardian)));
     world.system.run_until_idle();
 
-    assert!(world.system.is_terminated(), "the system did not end: /{guardian}");
-    assert_eq!(world.errors(), Vec::<ErrorEvent>::new(), "/{guardian}");
-    assert_eq!(*letters.lock().unwrap(), ["control"], "/{guardian}");
+    let when = format!("{leaf:?} fails before {guardian:?} stops");
+    assert!(world.system.is_terminated(), "the system did not end: {when}");
+    assert_eq!(world.errors(), Vec::<ErrorEvent>::new(), "{when}");
+    assert_eq!(*letters.lock().unwrap(), ["control"], "{when}");
   }
 }
 

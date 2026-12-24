@@ -6,7 +6,8 @@
   "role": "positive",
   "mode": "quint-connect",
   "negative_controls": [
-    "custom-guardian-threads-mutants"
+    "custom-guardian-threads-mutants",
+    "custom-guardian-busy-mutants"
   ],
   "package": "fraktor-actor",
   "target": "custom_guardian_mbt_test",
