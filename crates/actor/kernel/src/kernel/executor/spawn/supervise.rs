@@ -23,6 +23,7 @@
 //! Child supervision and delayed pointing for [`SharedTables`].
 
 use alloc::{boxed::Box, format, string::ToString};
+use core::any::type_name;
 
 use super::{
   super::{
@@ -126,7 +127,7 @@ impl SharedTables {
           kind: FailureKind::MessageHandling,
           cause_name: "RejectedExecutionException",
           message: Some(message),
-          cause_type: core::any::type_name::<RejectedExecutionException>(),
+          cause_type: type_name::<RejectedExecutionException>(),
           cause_payload: Some(ErrorCause::from_payload(Box::new(rejected))),
           original_actor: None,
           initialization_path: None,

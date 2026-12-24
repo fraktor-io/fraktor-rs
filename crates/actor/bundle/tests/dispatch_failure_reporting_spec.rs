@@ -46,7 +46,7 @@ use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
 use fraktor_actor_kernel::kernel::actor::actor_system::{
   configuration::LoggingSettings, ActorSystem, RejectedExecutionException,
 };
-use fraktor_actor_kernel::kernel::actor::deploy::GroupKind;
+use fraktor_actor_kernel::kernel::actor::deploy::{DefaultResizer, GroupKind};
 use fraktor_actor_kernel::kernel::actor::error::ActorCreationError;
 use fraktor_actor_kernel::kernel::actor::logging::{Error, LogEvent, LogLevel, LoggerSpec, LoggersSetup};
 use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
@@ -909,6 +909,72 @@ fn issue2483_router_context_actor_of_returns_configuration_error_with_rejection_
     assert!(has_rejection_cause, "{kind}: ConfigurationException must carry RejectedExecutionException as cause");
     assert!(name_free, "{kind}: router name must be free after rejected start");
     assert!(retry_ok, "{kind}: retrying with the freed router name must succeed");
+  }
+}
+
+// #2483 AC3: a pool router whose router dispatcher accepts while its routee
+// dispatcher rejects (both fixed-size and resizable initial resize, Pekko
+// `Resizer.scala:294-299,312-319`) rolls back cleanly, returns
+// `ConfigurationException` with `RejectedExecutionException` as cause, and
+// frees the router name.
+#[test]
+fn issue2483_pool_router_with_accepting_head_and_rejecting_routee_returns_configuration_error_and_frees_name() {
+  type PoolOutcome = Arc<Mutex<Option<(Result<ActorRef, ActorCreationError>, bool, bool)>>>;
+
+  struct PoolSpawner {
+    resizable: bool,
+    outcome: PoolOutcome,
+  }
+
+  impl Actor for PoolSpawner {
+    fn receive(&mut self, context: &mut ActorContext<'_>, _message: Message) -> Result<(), ActorError> {
+      let received = Arc::new(AtomicUsize::new(0));
+      let config = if self.resizable {
+        RouterConfig::new(PoolKind::RoundRobin, 0)
+          .with_router_dispatcher(DEFAULT_DISPATCHER_ID)
+          .with_resizer(DefaultResizer::defaults())
+      } else {
+        RouterConfig::new(PoolKind::RoundRobin, 1).with_router_dispatcher(DEFAULT_DISPATCHER_ID)
+      };
+      let router_props = Props::new(move || Counting { received: Arc::clone(&received) })
+        .with_dispatcher(REJECTING_DISPATCHER)
+        .with_router(config);
+      let result = context.actor_of(router_props, "router");
+      let name_free = context.child("router").is_none();
+      let retry_ok =
+        context.actor_of(Props::new(|| Counting { received: Arc::new(AtomicUsize::new(0)) }), "router").is_ok();
+      *self.outcome.lock().unwrap() = Some((result, name_free, retry_ok));
+      Ok(())
+    }
+  }
+
+  for resizable in [false, true] {
+    let label = if resizable { "resizable" } else { "fixed" };
+    let rejecting = Rejecting::default();
+    rejecting.set(true);
+    let dispatchers = Dispatchers::with_defaults()
+      .with_executor(DEFAULT_DISPATCHER_ID, Arc::new(pool(2)), Throughput::new(5))
+      .with_executor(REJECTING_DISPATCHER, Arc::new(rejecting.clone()), Throughput::new(5));
+    let mut system = pooled_system(dispatchers, Directive::Restart);
+    let outcome = Arc::new(Mutex::new(None));
+    let parent = system.actor_of(Props::new({
+      let outcome = Arc::clone(&outcome);
+      move || PoolSpawner { resizable, outcome: Arc::clone(&outcome) }
+    }));
+
+    parent.tell("spawn", system.dead_letters());
+    assert!(wait_until(|| outcome.lock().unwrap().is_some()), "{label}: parent must finish spawn attempt");
+    rejecting.set(false);
+
+    let (result, name_free, retry_ok) = outcome.lock().unwrap().take().unwrap();
+    let Err(ActorCreationError::Configuration(config_err)) = result else {
+      panic!("{label}: expected ConfigurationException, got: {result:?}");
+    };
+    let has_rejection_cause =
+      config_err.with_cause_ref::<RejectedExecutionException, _>(|_| ()).expect("cause lock free").is_some();
+    assert!(has_rejection_cause, "{label}: ConfigurationException must carry RejectedExecutionException as cause");
+    assert!(name_free, "{label}: router name must be free after rejected routee start");
+    assert!(retry_ok, "{label}: retrying with the freed router name must succeed");
   }
 }
 

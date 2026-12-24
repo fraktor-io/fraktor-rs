@@ -456,15 +456,15 @@ impl SharedTables {
     self.try_spawn_pool_routee(head, props).unwrap_or_else(|error| panic!("{error}"))
   }
 
-  /// Starts a routee of the pool `head`, or returns the configuration
-  /// problem that refuses it.
-  fn try_spawn_pool_routee(&self, head: &ActorRef, props: Props) -> Result<ActorRef, ConfigurationException> {
+  /// Starts a routee of the pool `head`, or returns the configuration or
+  /// dispatch error that refuses it.
+  fn try_spawn_pool_routee(&self, head: &ActorRef, props: Props) -> Result<ActorRef, ActorCreationError> {
     let drafted = self.draft_unnamed_child(head, props, Some(SupervisorStrategy::default_strategy()));
     let created =
       drafted.and_then(|(draft, strategy)| self.spawn_child_at(head, draft, strategy, SpawnOrigin::Inherited, false));
     match created {
       | Ok(routee) => Ok(routee),
-      | Err(ActorCreationError::Configuration(error)) => Err(error),
+      | Err(error @ (ActorCreationError::Configuration(_) | ActorCreationError::RejectedExecution(_))) => Err(error),
       | Err(error) => panic!("spawn cannot conflict on child name: {error:?}"),
     }
   }
@@ -838,7 +838,11 @@ impl SharedTables {
               pool.restore_exploring_record(record);
             }
             self.abandon_initial_routees(head, endpoint);
-            return Err(error);
+            return Err(match error {
+              | ActorCreationError::Configuration(error) => error,
+              | ActorCreationError::RejectedExecution(rejected) => Self::refuse_queue(problem, Box::new(rejected)),
+              | other => panic!("spawn cannot conflict on child name: {other:?}"),
+            });
           },
         }
       }
