@@ -20,13 +20,14 @@
 
 use std::{
   convert::Infallible,
+  error::Error,
   fmt,
   panic::{self, AssertUnwindSafe},
   sync::{Arc, OnceLock},
   time::Duration,
 };
 
-use fraktor_actor_kernel::kernel::{actor::scheduler::Cancellable, routing::TimeoutException};
+use fraktor_actor_kernel::kernel::actor::scheduler::Cancellable;
 use fraktor_actor_kernel_domain::actor::Address;
 use fraktor_actor_typed::{
   actor_ref::ActorRef,
@@ -194,9 +195,9 @@ fn parent_init() -> Behavior<Command> {
               &distributor,
               Duration::from_secs(10),
               move |reply_to| CookieDistributorCommand::GiveMeCookies { nr_cookies, reply_to },
-              |result: Result<CookiesForYou, TimeoutException>| match result {
+              |result: Result<CookiesForYou, Arc<dyn Error + Send + Sync>>| match result {
                 | Ok(cfy) => Command::Log(format!("Got {} cookies from distributor", cfy.nr_cookies)),
-                | Err(ex) => Command::Log(format!("Failed to get cookies: {}", ex.message())),
+                | Err(ex) => Command::Log(format!("Failed to get cookies: {ex}")),
               },
             );
           },

@@ -20,8 +20,8 @@ use alloc::format;
 use alloc::string::String;
 use core::fmt;
 
-use crate::kernel::actor::actor_ref::ActorRef;
-use crate::kernel::pattern::AskMessagePart;
+#[cfg(feature = "blocking-api")]
+use crate::kernel::{actor::actor_ref::ActorRef, pattern::AskMessagePart};
 
 /// The failure of an ask with a zero timeout, which is not sent.
 ///
@@ -37,8 +37,9 @@ pub struct NonPositiveAskTimeoutError {
 }
 
 impl NonPositiveAskTimeoutError {
-  /// The failure of an ask to `recipient` with a message of type
+  /// The failure of a classic ask to `recipient` with a message of type
   /// `message_type`, asked from `sender` (`None` for no sender).
+  #[cfg(feature = "blocking-api")]
   pub(crate) fn new(recipient: &dyn fmt::Display, message_type: &str, sender: Option<&ActorRef>) -> Self {
     Self {
       message: format!(
@@ -50,7 +51,7 @@ impl NonPositiveAskTimeoutError {
 
   /// The failure of a typed `AskPattern` ask to `recipient` with a zero
   /// timeout, whose text names no message type (`AskPattern.scala:155-158`).
-  pub(crate) fn typed(recipient: &dyn fmt::Display) -> Self {
+  pub fn typed(recipient: &dyn fmt::Display) -> Self {
     Self { message: format!("Timeout length must be positive, question not sent to [{recipient}]") }
   }
 

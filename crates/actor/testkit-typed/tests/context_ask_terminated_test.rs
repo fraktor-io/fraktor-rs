@@ -20,9 +20,8 @@
 //! (`AskPattern.scala:144-183`), so the request shows up as a dead letter.
 //! `ActorContextAskSpec.scala:128-146` checks only the failure.
 
-use std::time::Duration;
+use std::{error::Error, sync::Arc, time::Duration};
 
-use fraktor_actor_kernel::kernel::routing::TimeoutException;
 use fraktor_actor_typed::{actor_ref::ActorRef, behavior::Behaviors, context::ActorContext};
 use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, test_probe::TestProbe};
 
@@ -39,9 +38,9 @@ fn ask(kit: &ActorTestKit, target: &ActorRef<Question>, timeout: Duration, outco
       &target,
       timeout,
       |reply_to| Question { reply_to },
-      |result: Result<u32, TimeoutException>| match result {
+      |result: Result<u32, Arc<dyn Error + Send + Sync>>| match result {
         | Ok(answer) => format!("answer {answer}"),
-        | Err(error) => error.message().to_owned(),
+        | Err(error) => error.to_string(),
       },
     );
     let outcome = outcome.clone();

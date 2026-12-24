@@ -1,0 +1,18 @@
+{
+  "issue": 2521,
+  "behavior": "The function of a context ask gets whatever failed the ask: a TimeoutException for a recipient that has ended or does not answer, an illegal argument for a timeout of zero, and, in a build with blocking-api, the cause of a failure that the recipient sent (Pekko v2.0.0 AskPattern.scala:140-158, ActorContextImpl.scala:230-243).",
+  "spec": "crates/actor/typed/specs/context_ask_start.qnt",
+  "module": "context_ask_start",
+  "run": "anAskWithoutTimeoutIsSentTest",
+  "replay": "typed-context-ask-start",
+  "evidence": {
+    "operation": "Ask a running or stopped recipient with and without a timeout, and let it reply or let the timeout pass.",
+    "observation": "The type and the reason of every outcome agree with 100 random walks of the spec, each of at most 10 steps, on each of two kinds of dispatcher. A failure that the recipient sent is checked by context_ask_failure_test, not by the spec. Both run with blocking-api; a build without it ignores that failure (#2475).",
+    "pending": {
+      "reach": "The positive replay asserts that the walks take every action. Its run is pending.",
+      "quint": "The negative control brokenTimeoutForBothTest shows that invariant rejects a TimeoutException for both. A CI record is pending.",
+      "rust": "The negative replay names the divergence of initTimeoutForBoth. The run of the quint job is pending.",
+      "before_fix": "A local run of the new tests at dc48c177e, which has them but not the fix, failed in a_timeout_of_zero_is_an_illegal_argument_and_the_request_is_sent and a_failure_that_the_recipient_sends_reaches_the_asker_as_it_is of context_ask_failure_test. The other two tests are controls. There is no CI record."
+    }
+  }
+}

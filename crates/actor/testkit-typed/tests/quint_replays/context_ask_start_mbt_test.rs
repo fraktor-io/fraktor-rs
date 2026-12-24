@@ -25,6 +25,7 @@
 
 use std::{
   collections::BTreeSet,
+  error::Error,
   io,
   panic::panic_any,
   result::Result as StdResult,
@@ -46,6 +47,7 @@ use fraktor_actor_kernel::kernel::{
     setup::{ActorSystemSetup, BootstrapSetup},
   },
   event::EventClass,
+  pattern::NonPositiveAskTimeoutError,
   routing::TimeoutException,
 };
 use fraktor_actor_typed::{
@@ -76,11 +78,18 @@ const PATIENCE: Duration = Duration::from_secs(10);
 /// ask brings it.
 const GRACE: Duration = Duration::from_secs(1);
 
+/// The type of what the asker got, and why it got it.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+struct Outcome {
+  kind: String,
+  reason: String,
+}
+
 /// Fields of the spec's state that the asker, the recipient, the system, and
 /// the reply address show.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
 struct Observed {
-  outcomes: Vec<String>,
+  outcomes: Vec<Outcome>,
   received: Vec<String>,
   dead: Vec<String>,
   open: bool,
@@ -95,7 +104,7 @@ enum ToRecipient {
 #[derive(Clone, Debug)]
 enum ToAsker {
   Ask(Duration),
-  Outcome(String),
+  Outcome(Outcome),
 }
 
 /// How a request function ends.
@@ -203,14 +212,29 @@ impl SharedRecord {
   }
 }
 
-fn outcome(result: StdResult<u32, TimeoutException>) -> ToAsker {
-  let outcome = match &result {
-    | Ok(_) => "reply",
-    | Err(error) if error.message().contains("had already been terminated") => "recipientEnded",
-    | Err(error) if error.message().contains("must be positive") => "noTimeout",
-    | Err(_) => "timeout",
+fn outcome(result: StdResult<u32, Arc<dyn Error + Send + Sync>>) -> ToAsker {
+  let (kind, reason) = match &result {
+    | Ok(_) => ("reply", "reply"),
+    | Err(failure) => {
+      let kind = if failure.is::<TimeoutException>() {
+        "timeoutException"
+      } else if failure.is::<NonPositiveAskTimeoutError>() {
+        "illegalArgument"
+      } else {
+        "another failure"
+      };
+      let text = failure.to_string();
+      let reason = if text.contains("had already been terminated") {
+        "recipientEnded"
+      } else if text.contains("must be positive") {
+        "noTimeout"
+      } else {
+        "timeout"
+      };
+      (kind, reason)
+    },
   };
-  ToAsker::Outcome(outcome.to_owned())
+  ToAsker::Outcome(Outcome { kind: kind.to_owned(), reason: reason.to_owned() })
 }
 
 /// Runs what is left to run in `system`, without a tick of its scheduler.
@@ -478,6 +502,7 @@ fn context_ask_start_rejects_each_mutant() {
   let mutants = [
     ("initKeepsTheRequest", BTreeSet::from([way("sendRequest", "dead")])),
     ("initKeepsTheUntimedRequest", BTreeSet::from([way("sendRequest", "received"), way("sendRequest", "dead")])),
+    ("initTimeoutForBoth", BTreeSet::from([way("sendRequest", "outcomes")])),
     ("initTimeoutFirst", BTreeSet::from([way("sendRequest", "outcomes")])),
     (
       "initPipesFirst",

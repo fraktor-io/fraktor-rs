@@ -24,7 +24,7 @@
 
 use std::{error::Error, sync::Arc, time::Duration};
 
-use fraktor_actor_kernel::kernel::{pattern::ErrorMessage, routing::TimeoutException};
+use fraktor_actor_kernel::kernel::pattern::ErrorMessage;
 use fraktor_actor_typed::{
   actor_ref::ActorRef,
   behavior::{Behavior, Behaviors},
@@ -94,10 +94,10 @@ fn provide_a_safe_ask() {
     message.reply_to.tell(Pong);
     Behaviors::same()
   }));
-  let probe = kit.create_test_probe::<Result<Pong, TimeoutException>>();
+  let probe = kit.create_test_probe::<Result<Pong, Throwable>>();
   let probe_ref = probe.actor_ref().clone();
 
-  kit.spawn(Behaviors::setup(move |context: &mut dyn ActorContext<Result<Pong, TimeoutException>>| {
+  kit.spawn(Behaviors::setup(move |context: &mut dyn ActorContext<Result<Pong, Throwable>>| {
     context.ask(&ping_pong, response_timeout(), |reply_to| Ping { reply_to }, |outcome| outcome);
 
     let probe_ref = probe_ref.clone();

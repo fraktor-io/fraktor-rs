@@ -40,7 +40,7 @@ fn ask_rejects_zero_timeout() {
   let target = TestInbox::<Ping>::new();
   let target_ref = target.actor_ref().clone();
   let mut testkit = BehaviorTestKit::new(Behaviors::receive(move |context, (): ()| {
-    context.ask(&target_ref, Duration::ZERO, Ping, |res: Result<String, TimeoutException>| match res {
+    context.ask(&target_ref, Duration::ZERO, Ping, |res: Result<String, Arc<dyn Error + Send + Sync>>| match res {
       | Ok(_) | Err(_) => (),
     });
     Behaviors::same()

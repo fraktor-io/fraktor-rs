@@ -22,9 +22,7 @@
 
 use std::{error::Error, fmt, panic::panic_any, sync::Arc, time::Duration};
 
-use fraktor_actor_kernel::kernel::{
-  actor::supervision::FailureDescriptions, pattern::ErrorMessage, routing::TimeoutException,
-};
+use fraktor_actor_kernel::kernel::{actor::supervision::FailureDescriptions, pattern::ErrorMessage};
 use fraktor_actor_typed::{
   actor_ref::ActorRef,
   behavior::{Behaviors, Signal},
@@ -91,7 +89,7 @@ fn actor_context_ask_must_provide_a_safe_ask() {
       &ping_pong,
       TestKitSettings::new().dilated(Duration::from_secs(3)),
       |reply_to| Ping { sender: reply_to },
-      move |res: Result<Pong, TimeoutException>| match res {
+      move |res: Result<Pong, Arc<dyn Error + Send + Sync>>| match res {
         | Ok(_) => Pong { self_name: format!("{self_name}1"), thread_name: thread_name() },
         | Err(ex) => panic!("unexpected ask failure: {ex}"),
       },
@@ -137,9 +135,9 @@ fn actor_context_ask_must_fail_actor_when_mapping_does_not_match_response() {
       &ping_pong,
       TestKitSettings::new().dilated(Duration::from_secs(3)),
       |reply_to| Ping { respond_to: reply_to },
-      |res: Result<Pong, TimeoutException>| match res {
+      |res: Result<Pong, Arc<dyn Error + Send + Sync>>| match res {
         | Ok(message) => panic_any(NotImplementedError(format!("{message:?}"))),
-        | Err(ex) => ex.message().to_owned(),
+        | Err(ex) => ex.to_string(),
       },
     );
 
@@ -182,9 +180,9 @@ fn actor_context_ask_must_deal_with_timeouts_in_ask() {
       &dead_letters,
       Duration::from_millis(10),
       |_reply_to: ActorRef<String>| "boo".to_owned(),
-      |res: Result<String, TimeoutException>| match res {
+      |res: Result<String, Arc<dyn Error + Send + Sync>>| match res {
         | Ok(m) => m,
-        | Err(ex) => ex.message().to_owned(),
+        | Err(ex) => ex.to_string(),
       },
     );
 
@@ -216,9 +214,9 @@ fn actor_context_ask_must_timeout_if_recipient_does_not_reply_in_time() {
       &target,
       Duration::from_millis(10),
       |_reply_to: ActorRef<String>| "bar".to_owned(),
-      |res: Result<String, TimeoutException>| match res {
+      |res: Result<String, Arc<dyn Error + Send + Sync>>| match res {
         | Ok(m) => m,
-        | Err(ex) => ex.message().to_owned(),
+        | Err(ex) => ex.to_string(),
       },
     );
 
@@ -269,7 +267,7 @@ fn actor_context_ask_must_receive_replies_in_same_order_as_sent() {
         &ping_pong,
         Duration::from_secs(3),
         move |reply_to| Ping { n, reply_to },
-        |res: Result<Pong, TimeoutException>| match res {
+        |res: Result<Pong, Arc<dyn Error + Send + Sync>>| match res {
           | Ok(pong) => pong,
           | Err(ex) => panic!("unexpected ask failure: {ex}"),
         },
@@ -327,9 +325,12 @@ fn actor_context_ask_must_reach_live_target_in_another_actor_system_and_fail_aft
 
   let caller = local_kit.spawn(Behaviors::receive(move |context: &mut dyn ActorContext<CallerCmd>, cmd| match cmd {
     | CallerCmd::Ask => {
-      context.ask(&target, Duration::from_secs(3), RemoteMsg::Ping, |res: Result<String, TimeoutException>| {
-        CallerCmd::Got(res.map_err(|ex| ex.message().to_owned()))
-      });
+      context.ask(
+        &target,
+        Duration::from_secs(3),
+        RemoteMsg::Ping,
+        |res: Result<String, Arc<dyn Error + Send + Sync>>| CallerCmd::Got(res.map_err(|ex| ex.to_string())),
+      );
       Behaviors::same()
     },
     | CallerCmd::Sync(reply_to) => {

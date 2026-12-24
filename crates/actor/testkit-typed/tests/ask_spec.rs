@@ -21,13 +21,12 @@
 //! (`AskSpec.scala:103-107`, `AskPattern.Askable.?`) has no Rust equivalent
 //! because `?` is a reserved language operator.
 
-use std::{thread, time::Duration};
+use std::{error::Error, sync::Arc, thread, time::Duration};
 
 use fraktor_actor_kernel::kernel::{
   actor::{supervision::ActorError, Actor, ActorContext as ClassicActorContext, Props as ClassicProps, Status},
   message::Message,
   pattern::{AskError, ErrorMessage, NonPositiveAskTimeoutError, StatusAskError},
-  routing::TimeoutException,
 };
 use fraktor_actor_typed::{
   actor_ref::{ActorRef, ActorRefResolver},
@@ -188,7 +187,7 @@ fn publish_dead_letter_if_context_ask_has_completed_on_timeout() {
         &target,
         ask_timeout,
         move |reply_to| Msg::Bar { duration: reply_delay, reply_to },
-        |res: Result<String, TimeoutException>| match res {
+        |res: Result<String, Arc<dyn Error + Send + Sync>>| match res {
           | Ok(result) => Proxy::ProxyReply(result),
           | Err(ex) => panic!("{ex}"),
         },
@@ -288,9 +287,11 @@ fn fail_asking_actor_if_responder_function_throws() {
   let actor_ref =
     kit.spawn(Behaviors::receive(move |context: &mut dyn ActorContext<String>, msg: String| match msg.as_str() {
       | "start-ask" => {
-        context.ask(&probe_ref, timeout, ProbeEvent::Question, |res: Result<i64, TimeoutException>| match res {
-          | Ok(42) => panic!("Unsupported number"),
-          | _ => "test".to_owned(),
+        context.ask(&probe_ref, timeout, ProbeEvent::Question, |res: Result<i64, Arc<dyn Error + Send + Sync>>| {
+          match res {
+            | Ok(42) => panic!("Unsupported number"),
+            | _ => "test".to_owned(),
+          }
         });
         Behaviors::same()
       },

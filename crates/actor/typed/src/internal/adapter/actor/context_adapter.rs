@@ -23,6 +23,7 @@ use core::{
   any::{Any, TypeId},
   cell::OnceCell,
   convert::Infallible,
+  error::Error,
   fmt, mem,
   sync::atomic::{AtomicBool, Ordering},
   time::Duration,
@@ -34,11 +35,15 @@ use fraktor_actor_kernel::kernel::actor::error::ActorCreationError;
 use fraktor_actor_kernel::kernel::actor::receive_timeout::ReceiveTimeoutSetting;
 use fraktor_actor_kernel::kernel::actor::scheduler::Cancellable;
 use fraktor_actor_kernel::kernel::actor::scheduler::FnSchedulerTask;
+#[cfg(feature = "blocking-api")]
+use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 use fraktor_actor_kernel::kernel::actor::ActorContext as ClassicActorContext;
 use fraktor_actor_kernel::kernel::actor::Dropped;
 use fraktor_actor_kernel::kernel::actor::Props as ClassicProps;
 use fraktor_actor_kernel::kernel::message::Message;
-use fraktor_actor_kernel::kernel::pattern::AskStart;
+#[cfg(feature = "blocking-api")]
+use fraktor_actor_kernel::kernel::pattern::AskError;
+use fraktor_actor_kernel::kernel::pattern::{AskStart, NonPositiveAskTimeoutError};
 use fraktor_actor_kernel::kernel::routing::TimeoutException;
 #[cfg(feature = "blocking-api")]
 use fraktor_actor_kernel::kernel::timing::timeout::Timeout;
@@ -105,7 +110,7 @@ impl<'a, 'k, T: Send + 'static> ActorContextAdapter<'a, 'k, T> {
     &mut self,
     request: AskRequest<Box<dyn Any + Send>>,
     timeout: Duration,
-    on_complete: impl FnOnce(Result<Box<dyn Any + Send>, TimeoutException>) + Send + 'static,
+    on_complete: impl FnOnce(Result<Box<dyn Any + Send>, Arc<dyn Error + Send + Sync>>) + Send + 'static,
   ) {
     let no_sender = self.classic.dead_letters();
     let anchor = request.target().classic_ref().unwrap_or_else(|| self.classic.self_ref());
@@ -120,8 +125,11 @@ impl<'a, 'k, T: Send + 'static> ActorContextAdapter<'a, 'k, T> {
         | Ok(reply) => reply
           .downcast_ref::<CarriedMessage<Box<dyn Any + Send>>>()
           .and_then(CarriedMessage::take)
-          .ok_or_else(|| TimeoutException::new("unexpected ask reply payload")),
-        | Err(error) => Err(TimeoutException::new(error.to_string())),
+          .ok_or_else(|| Arc::from(ActorError::message("unexpected ask reply payload").into_boxed_error())),
+        // A failure that the recipient sent stays what it is. The typed ask
+        // names its timeout a `TimeoutException` (`AskPattern.scala:142`).
+        | Err(AskError::Failed(cause)) => Err(cause),
+        | Err(timeout) => Err(Self::ask_failure(TimeoutException::new(timeout.to_string()))),
       });
     });
   }
@@ -135,7 +143,7 @@ impl<'a, 'k, T: Send + 'static> ActorContextAdapter<'a, 'k, T> {
     &mut self,
     request: AskRequest<Box<dyn Any + Send>>,
     timeout: Duration,
-    on_complete: impl FnOnce(Result<Box<dyn Any + Send>, TimeoutException>) + Send + 'static,
+    on_complete: impl FnOnce(Result<Box<dyn Any + Send>, Arc<dyn Error + Send + Sync>>) + Send + 'static,
   ) {
     let no_sender = self.classic.dead_letters();
     let question_type = request.request_type_name();
@@ -145,7 +153,7 @@ impl<'a, 'k, T: Send + 'static> ActorContextAdapter<'a, 'k, T> {
       promise.name_question(question_type);
       drop(send());
     }
-    promise.on_complete(on_complete);
+    promise.on_complete(move |outcome| on_complete(outcome.map_err(Self::ask_failure)));
   }
 
   /// Wraps `classic` for an actor that runs `current`, keeps the behavior of a
@@ -160,6 +168,12 @@ impl<'a, 'k, T: Send + 'static> ActorContextAdapter<'a, 'k, T> {
     logger: &'a mut OnceCell<KernelActorLogger>,
   ) -> Self {
     Self { classic, current, on_failure, state, logger, system: OnceCell::new() }
+  }
+
+  /// `cause` as the failure that the function of an ask gets.
+  fn ask_failure(cause: impl Error + Send + Sync + 'static) -> Arc<dyn Error + Send + Sync> {
+    let cause: Box<dyn Error + Send + Sync> = Box::new(cause);
+    Arc::from(cause)
   }
 
   /// Lazily initializes and returns the actor system view for this delivery.
@@ -803,10 +817,12 @@ impl<T: Send + 'static> ErasedActorContext for ActorContextAdapter<'_, '_, T> {
       let (asker, no_sender) = (self.classic.self_ref(), no_sender.clone());
       move |outcome| asker.tell(AdaptMessage::new(move || mapper(outcome)), no_sender)
     };
-    let msg = match AskStart::decide(target_terminated, timeout.is_zero()) {
-      | AskStart::RecipientTerminated => format!("Recipient[{target:?}] had already been terminated."),
+    let failure = match AskStart::decide(target_terminated, timeout.is_zero()) {
+      | AskStart::RecipientTerminated => {
+        Self::ask_failure(TimeoutException::new(format!("Recipient[{target:?}] had already been terminated.")))
+      },
       | AskStart::NonPositiveTimeout => {
-        format!("Timeout length must be positive, question not sent to [{target:?}]")
+        Self::ask_failure(NonPositiveAskTimeoutError::typed(&format_args!("{target:?}")))
       },
       | AskStart::Send => {
         self.ask_then(request, timeout, outcome_to_self);
@@ -823,7 +839,7 @@ impl<T: Send + 'static> ErasedActorContext for ActorContextAdapter<'_, '_, T> {
       .unwrap_or(no_sender);
     let reply_to = ActorRef::new(Arc::new(ClassicRef::new(dead.clone(), dead)));
     drop(request.create(reply_to)());
-    outcome_to_self(Err(TimeoutException::new(msg)));
+    outcome_to_self(Err(failure));
   }
 
   fn pipe_to_self_erased(&mut self, request: PipeToSelfRequest<Box<dyn Any + Send>>) {

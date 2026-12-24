@@ -20,9 +20,8 @@
 //! Upstream only compiles `compileOnlySpec`. The port runs the same calls on
 //! a real system; probes stand in for the temporary actors of `ask`.
 
-use std::time::Duration;
+use std::{error::Error, sync::Arc, time::Duration};
 
-use fraktor_actor_kernel::kernel::routing::TimeoutException;
 use fraktor_actor_typed::{
   actor_ref::ActorRef,
   behavior::{Behavior, Behaviors, PartialReceive},
@@ -36,14 +35,14 @@ use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, test_probe::TestProbe,
 #[derive(Debug)]
 enum Command {
   Service(String),
-  Asked(Result<Listing, TimeoutException>),
+  Asked(Result<Listing, Arc<dyn Error + Send + Sync>>),
   Listing(&'static str, Listing),
   Registered(Registered),
 }
 
 fn api_user(
   key: ServiceKey<String>,
-  asked: ActorRef<Result<Listing, TimeoutException>>,
+  asked: ActorRef<Result<Listing, Arc<dyn Error + Send + Sync>>>,
   delivered: ActorRef<String>,
 ) -> Behavior<Command> {
   Behaviors::setup(move |context: &mut dyn ActorContext<Command>| {

@@ -8,13 +8,17 @@
 //   a timeout that is not positive does, and both take dead letters as the
 //   reference that a reply goes to. Any other ask has its reply address, and
 //   the timeout runs, before it has its request.
+// - `scaladsl/AskPattern.scala:140-158`: an ended recipient and an ask that
+//   expires fail with a `TimeoutException`, a timeout that is not positive with
+//   an `IllegalArgumentException`.
 // - `scaladsl/AskPattern.scala:171-183`: the request is built and sent in every
 //   case, also when the ask has already failed. A request function that throws
 //   ends the call there.
 // - `internal/ActorContextImpl.scala:230-234`: an ask is piped to the asker after
 //   its request was sent.
 // - `internal/ActorContextImpl.scala:281-283`: whatever ends the ask sends the
-//   outcome to the asker, on the same thread.
+//   outcome to the asker, on the same thread, with whatever failed the ask as
+//   the `Failure` of its `Try`.
 // `actor/src/main/scala/org/apache/pekko/pattern/AskSupport.scala:615-630,
 // 725-745`: the first reply or the timeout ends the ask and its reply address.
 //
@@ -28,7 +32,9 @@
 // that ends before its request is sent. Those steps follow the lines above.
 // Late replies (`AskSpec.scala:145-202`) are in `typed_ask_pattern.qnt`.
 //
-// Deliberate differences: none.
+// Deliberate differences: none in a build with `blocking-api`, which the replay
+// uses. `docs/pekko-differences/2475-context-ask-without-blocking-api.yaml` has
+// those of a build without it.
 //
 // One asker and one recipient, with at most one ask under way. The asker
 // resumes when its request function fails. A second ask while one waits, message
@@ -38,6 +44,9 @@
 // `rule` is "pekko" for the model. The other values break it; the runs that
 // start with their `init*` action show that `invariant` rejects them.
 module context_ask_start {
+  // `kind` is the type of what the asker got, `reason` why it got it.
+  type Outcome = { kind: str, reason: str }
+
   var rule: str
   var alive: bool
   // The last ask is "making" while its request function runs, "waiting" while
@@ -53,11 +62,19 @@ module context_ask_start {
   // The asks whose request function failed.
   var failed: int
   // The outcomes that the asker got.
-  var outcomes: List[str]
+  var outcomes: List[Outcome]
   // Where a reply to each request goes, "asker" or "nobody": for the requests
   // that the recipient got, and for those that became dead letters.
   var received: List[str]
   var dead: List[str]
+
+  pure def outcomeOf(reason: str): Outcome = {
+    reason: reason,
+    kind:
+      if (reason == "reply") "reply"
+      else if (reason == "noTimeout") "illegalArgument"
+      else "timeoutException",
+  }
 
   action initWith(broken: str): bool = all {
     rule' = broken,
@@ -78,6 +95,8 @@ module context_ask_start {
   action initKeepsTheRequest = initWith("keepsTheRequest")
   // An ask without a timeout sends nothing.
   action initKeepsTheUntimedRequest = initWith("keepsTheUntimedRequest")
+  // Before the fix of #2521: an ask without a timeout fails as one that expired.
+  action initTimeoutForBoth = initWith("timeoutForBoth")
   // The timeout is looked at before the recipient.
   action initTimeoutFirst = initWith("timeoutFirst")
   // Before the fix of #2489: the ask was piped before its request was made.
@@ -113,11 +132,14 @@ module context_ask_start {
       rule == "keepsTheRequest" and cause == "recipientEnded",
       rule == "keepsTheUntimedRequest" and cause == "noTimeout",
     })
+    val outcome =
+      if (rule == "timeoutForBoth" and cause == "noTimeout") { kind: "timeoutException", reason: cause }
+      else outcomeOf(cause)
     val replyTo = if (cause == "recipientEnded" or cause == "noTimeout") "nobody" else "asker"
     all {
       stage == "making",
       stage' = if (cause == "none") "waiting" else "over",
-      outcomes' = if (cause == "none") outcomes else outcomes.append(cause),
+      outcomes' = if (cause == "none") outcomes else outcomes.append(outcome),
       received' = if (sends and alive) received.append(replyTo) else received,
       dead' = if (sends and not(alive)) dead.append(replyTo) else dead,
       rule' = rule, alive' = alive, cause' = cause, open' = open, overtook' = overtook, asks' = asks, failed' = failed,
@@ -131,7 +153,7 @@ module context_ask_start {
     all {
       stage == "making",
       stage' = if (piped and cause == "none") "waiting" else "over",
-      outcomes' = if (piped and cause != "none") outcomes.append(cause) else outcomes,
+      outcomes' = if (piped and cause != "none") outcomes.append(outcomeOf(cause)) else outcomes,
       open' = (open and rule != "closesTheAddress"),
       failed' = failed + 1,
       rule' = rule, alive' = alive, cause' = cause, overtook' = overtook, asks' = asks,
@@ -149,7 +171,7 @@ module context_ask_start {
       open' = false,
       cause' = reason,
       stage' = if (told) "over" else stage,
-      outcomes' = if (told) outcomes.append(reason) else outcomes,
+      outcomes' = if (told) outcomes.append(outcomeOf(reason)) else outcomes,
       rule' = rule, alive' = alive, overtook' = overtook, asks' = asks, failed' = failed,
       received' = received, dead' = dead,
     }
@@ -192,49 +214,52 @@ module context_ask_start {
   // which is then the outcome and names no asker, or because it ended while the
   // request was made.
   val endedRecipientIsTheReason = {
-    val overtaken = dead.length() - outcomes.select(o => o == "recipientEnded").length()
+    val overtaken = dead.length() - outcomes.select(o => o.reason == "recipientEnded").length()
     all {
       overtaken == 0 or (overtook and overtaken == 1),
       dead.select(name => name == "asker").length() <= overtaken,
     }
   }
+  // The asker can tell an ask that can never succeed from one that expired.
+  val theKindNamesTheReason = outcomes.select(o => o != outcomeOf(o.reason)).length() == 0
   val invariant = all {
     everyRequestIsSent, everyAskEndsOnce, outcomesAreNotLate, addressStaysUntilTheEnd, endedRecipientIsTheReason,
+    theKindNamesTheReason,
   }
 
   run anEndedRecipientStillGetsTheRequestTest =
     init.then(stopRecipient).then(ask).then(sendRequest).expect(all {
-      outcomes == ["recipientEnded"], dead == ["nobody"], invariant,
+      outcomes == [outcomeOf("recipientEnded")], dead == ["nobody"], invariant,
     })
 
   run theEndedRecipientComesBeforeTheTimeoutTest =
     init.then(stopRecipient).then(askWithoutTimeout).then(sendRequest).expect(all {
-      outcomes == ["recipientEnded"], dead == ["nobody"], invariant,
+      outcomes == [outcomeOf("recipientEnded")], dead == ["nobody"], invariant,
     })
 
   run anAskWithoutTimeoutIsSentTest =
     init.then(askWithoutTimeout).then(sendRequest).expect(all {
-      outcomes == ["noTimeout"], received == ["nobody"], invariant,
+      outcomes == [outcomeOf("noTimeout")], received == ["nobody"], invariant,
     })
 
   run aWaitingAskOutlivesItsRecipientTest =
     init.then(ask).then(sendRequest).then(stopRecipient).then(timePasses).expect(all {
-      outcomes == ["timeout"], received == ["asker"], invariant,
+      outcomes == [outcomeOf("timeout")], received == ["asker"], invariant,
     })
 
   run aRequestCanMissItsRecipientTest =
     init.then(ask).then(stopRecipient).then(sendRequest).expect(all {
       outcomes == [], dead == ["asker"], open, invariant,
-    }).then(timePasses).expect(all { outcomes == ["timeout"], invariant })
+    }).then(timePasses).expect(all { outcomes == [outcomeOf("timeout")], invariant })
 
   run aReplyIsTheOutcomeAtOnceTest =
-    init.then(ask).then(sendRequest).then(reply).expect(all { outcomes == ["reply"], not(open), invariant })
+    init.then(ask).then(sendRequest).then(reply).expect(all { outcomes == [outcomeOf("reply")], not(open), invariant })
 
   run anAskCanEndBeforeItsRequestIsSentTest =
     init.then(ask).then(timePassesWhileMaking).expect(all { outcomes == [], not(open), invariant })
-      .then(sendRequest).expect(all { outcomes == ["timeout"], received == ["asker"], invariant })
+      .then(sendRequest).expect(all { outcomes == [outcomeOf("timeout")], received == ["asker"], invariant })
       .then(ask).then(replyWhileMaking).then(sendRequest).expect(all {
-        outcomes == ["timeout", "reply"], received == ["asker", "asker"], invariant,
+        outcomes == [outcomeOf("timeout"), outcomeOf("reply")], received == ["asker", "asker"], invariant,
       })
 
   run aFailedRequestHasNoOutcomeTest =
@@ -255,17 +280,22 @@ module context_ask_start {
 
   run brokenTimeoutFirstTest =
     initTimeoutFirst.then(stopRecipient).then(askWithoutTimeout).then(sendRequest).expect(all {
-      outcomes == ["noTimeout"], not(invariant),
+      outcomes == [outcomeOf("noTimeout")], not(invariant),
+    })
+
+  run brokenTimeoutForBothTest =
+    initTimeoutForBoth.then(askWithoutTimeout).then(sendRequest).expect(all {
+      received == ["nobody"], not(invariant),
     })
 
   run brokenPipesFirstTest =
     initPipesFirst.then(ask).then(failRequest).then(timePasses).expect(all {
-      outcomes == ["timeout"], not(invariant),
+      outcomes == [outcomeOf("timeout")], not(invariant),
     })
 
   run brokenPipesFirstTellsAnEarlyEndTest =
     initPipesFirst.then(stopRecipient).then(ask).then(failRequest).expect(all {
-      outcomes == ["recipientEnded"], not(invariant),
+      outcomes == [outcomeOf("recipientEnded")], not(invariant),
     })
 
   run brokenClosesTheAddressTest =

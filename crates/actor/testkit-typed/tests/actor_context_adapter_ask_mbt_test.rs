@@ -21,12 +21,12 @@
 
 use std::{
   collections::BTreeMap,
+  error::Error,
   panic::{self, AssertUnwindSafe},
   sync::{Arc, Mutex},
   time::Duration,
 };
 
-use fraktor_actor_kernel::kernel::routing::TimeoutException;
 use fraktor_actor_typed::{
   actor_ref::ActorRef,
   behavior::{Behavior, Behaviors},
@@ -133,7 +133,7 @@ impl Harness {
             &target,
             Duration::from_secs(5),
             |reply_to: ActorRef<u32>| AskReq { _reply_to: reply_to },
-            |res: Result<u32, TimeoutException>| {
+            |res: Result<u32, Arc<dyn Error + Send + Sync>>| {
               let _ = res;
               Command::AskDone
             },
@@ -144,7 +144,7 @@ impl Harness {
             &target,
             Duration::ZERO,
             |reply_to: ActorRef<u32>| AskReq { _reply_to: reply_to },
-            |res: Result<u32, TimeoutException>| {
+            |res: Result<u32, Arc<dyn Error + Send + Sync>>| {
               let _ = res;
               Command::AskDone
             },
