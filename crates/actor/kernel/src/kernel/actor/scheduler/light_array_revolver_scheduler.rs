@@ -1017,6 +1017,10 @@ impl Scheduler for LightArrayRevolverScheduler {
     LightArrayRevolverScheduler::close(self);
   }
 
+  fn is_ticking_here(&self) -> bool {
+    LightArrayRevolverScheduler::is_ticking_here(self)
+  }
+
   fn max_frequency(&self) -> f64 {
     1.0 / self.inner.tick_duration.as_secs_f64()
   }

@@ -37,12 +37,11 @@ impl WeakScheduler {
     Self::Custom(weak)
   }
 
-  /// Returns whether the caller is the wheel's own thread, running a task.
-  /// Nothing tells it of a supplied scheduler.
+  /// Returns whether the caller is the scheduler's own thread, running a task.
   pub(crate) fn is_ticking_here(&self) -> bool {
     match self {
       | Self::Wheel(wheel) => wheel.upgrade().is_some_and(|scheduler| scheduler.is_ticking_here()),
-      | Self::Custom(_) => false,
+      | Self::Custom(custom) => custom.upgrade().is_some_and(|scheduler| scheduler.is_ticking_here()),
     }
   }
 

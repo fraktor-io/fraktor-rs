@@ -125,6 +125,16 @@ pub trait Scheduler: Any + Send + Sync {
   /// Schedulers without a shutdown lifecycle need no action.
   fn close(&self) {}
 
+  /// Returns `true` when the caller is running on this scheduler's own
+  /// background tick thread.
+  ///
+  /// Hand-driven schedulers return `false` (the default) so that tasks
+  /// submitted to the system's default task executor run inline before the
+  /// manual drive returns.
+  fn is_ticking_here(&self) -> bool {
+    false
+  }
+
   /// Returns the maximum scheduling frequency in Hz (`1.0 / tick_duration`).
   fn max_frequency(&self) -> f64;
 }
