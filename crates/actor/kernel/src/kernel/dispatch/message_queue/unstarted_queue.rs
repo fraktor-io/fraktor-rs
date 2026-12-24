@@ -434,6 +434,18 @@ impl MessageQueue for UnstartedQueue {
     self.current().calling_context_key()
   }
 
+  fn is_calling_context_admitted(&self, context: usize) -> bool {
+    self.current().is_calling_context_admitted(context)
+  }
+
+  fn enter_calling_admission(&self, context: usize) {
+    self.current().enter_calling_admission(context);
+  }
+
+  fn leave_calling_admission(&self, context: usize) {
+    self.current().leave_calling_admission(context);
+  }
+
   fn number_of_messages(&self) -> usize {
     let in_real = self.real.get().map_or(0, |real| real.number_of_messages());
     in_real + self.buffer.number_of_messages() + self.late.with(|late| late.len())

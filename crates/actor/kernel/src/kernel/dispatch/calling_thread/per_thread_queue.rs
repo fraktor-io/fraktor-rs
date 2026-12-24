@@ -55,6 +55,7 @@ pub(crate) struct CallingThreadQueue {
   context_key: ContextKeyFn,
   queues: LockCell<BTreeMap<usize, Arc<dyn MessageQueue>>>,
   overflow: LockCell<BTreeMap<usize, VecDeque<Envelope>>>,
+  admitted: LockCell<BTreeMap<usize, usize>>,
 }
 
 impl CallingThreadQueue {
@@ -73,6 +74,7 @@ impl CallingThreadQueue {
       context_key,
       queues: LockCell::new(locks.new_lock(), "CallingThreadQueue::queues", initial_map),
       overflow: LockCell::new(locks.new_lock(), "CallingThreadQueue::overflow", BTreeMap::new()),
+      admitted: LockCell::new(locks.new_lock(), "CallingThreadQueue::admitted", BTreeMap::new()),
     }
   }
 
@@ -227,6 +229,27 @@ impl MessageQueue for CallingThreadQueue {
 
   fn calling_context_key(&self) -> usize {
     (self.context_key)()
+  }
+
+  fn is_calling_context_admitted(&self, context: usize) -> bool {
+    self.admitted.with(|map| map.contains_key(&context))
+  }
+
+  fn enter_calling_admission(&self, context: usize) {
+    self.admitted.with(|map| {
+      *map.entry(context).or_insert(0) += 1;
+    });
+  }
+
+  fn leave_calling_admission(&self, context: usize) {
+    self.admitted.with(|map| {
+      if let Some(depth) = map.get_mut(&context) {
+        *depth -= 1;
+        if *depth == 0 {
+          map.remove(&context);
+        }
+      }
+    });
   }
 
   fn number_of_messages(&self) -> usize {
