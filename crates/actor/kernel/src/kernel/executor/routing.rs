@@ -606,6 +606,7 @@ impl SharedTables {
     let head_ref = ActorRef::for_routed(Self::spawn_actor_id(&self.inner, &path), path, Arc::clone(&routed));
     let head_key = head_ref.key();
     self.inner.with(|s| s.entryless_child_names.insert(head_key, ChildNames::after(first_routees)));
+    let parent_for_cleanup = parent.clone();
     let head = NewActor::new(name, head_ref, ActorRefKind::RouterHead, head_props, (setup, mailbox)).with_pool(waiting);
     let head_ref = match self.install_actor(head, parent, strategy, origin, recheck_parent) {
       | Ok(head_ref) => head_ref,
@@ -619,11 +620,23 @@ impl SharedTables {
     };
     if let Some(first) = first {
       if let Err(error) = self.start_pool_routees(&head_ref, first) {
+        // `RepointableActorRef.point` drains held messages inside the `try` of
+        // `ActorRefProvider.scala:745-762`, so `Children.makeChild` unreserves
+        // the name before throwing to the caller (`Children.scala:335-337`).
+        self.free_failed_router_name(parent_for_cleanup.as_ref(), &head_ref);
         self.stop(&head_ref);
         return Err(error.into());
       }
     }
     Ok(head_ref)
+  }
+
+  /// Frees the name of a synchronously started router whose initial routees or
+  /// held-message resize failed, before returning the `ConfigurationException`
+  /// to the caller (`Children.scala:335-337`, `ActorRefProvider.scala:745-762`).
+  fn free_failed_router_name(&self, parent: Option<&ActorRef>, head: &ActorRef) {
+    let parent = parent.unwrap_or_else(|| self.user_guardian());
+    self.child_ended_under(parent, head);
   }
 
   /// Dynamically registers `BalancingPool-<deployPath>` when not already

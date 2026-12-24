@@ -1,0 +1,13 @@
+{
+  "spec": "crates/actor/bundle/specs/router_resizer_start.qnt",
+  "source": "crates/actor/bundle/tests/router_resizer_start_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-kernel",
+  "role": "negative",
+  "mode": "quint-connect",
+  "package": "fraktor-actor",
+  "target": "router_resizer_start_mbt_test",
+  "test": "router_resizer_start_mbt_rejects_each_mutant",
+  "job": "quint",
+  "step": "Actor bundle MBT"
+}

@@ -4383,8 +4383,8 @@ impl SharedTables {
     self.check_guardian_branch_progress();
   }
 
-  /// Frees the name of `child` under `parent`, a parent without a mailbox.
-  fn child_ended_under(&self, parent: &ActorRef, child: &ActorRef) {
+  /// Frees the name of `child` under `parent`.
+  pub(super) fn child_ended_under(&self, parent: &ActorRef, child: &ActorRef) {
     let removed = self.inner.with(|s| s.parent_entry_mut(parent).and_then(|entry| entry.remove_child(child)));
     self.tree.remove_cell(child);
     drop(removed);
