@@ -122,9 +122,7 @@ impl<'a, 'k, T: Send + 'static> ActorContextAdapter<'a, 'k, T> {
       if let Poll::Ready(Err(AskError::Failed(cause))) =
         Pin::new(&mut ask).poll(&mut Context::from_waker(Waker::noop()))
       {
-        if cause.is::<ScheduleError>() {
-          panic!("{cause}");
-        }
+        assert!(!cause.is::<ScheduleError>(), "{cause}");
       }
     }
     ask.on_complete(move |outcome| {
