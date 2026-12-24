@@ -39,7 +39,7 @@ mod waiting_run;
 use alloc::{boxed::Box, vec::Vec};
 use core::{cell::Cell, hint, mem};
 
-use portable_atomic::{fence, AtomicBool, Ordering};
+use portable_atomic::{fence, AtomicBool, AtomicUsize, Ordering};
 
 use crate::kernel::{
   actor::actor_ref::{ActorRef, CreatorKey},
@@ -136,6 +136,12 @@ pub(crate) struct Mailbox<C> {
   processing: AtomicBool,
   started: AtomicBool,
   pub(crate) ctd_lock: super::calling_thread::CallingThreadLock,
+  /// Calling-thread context currently running `resume` gather + status transition,
+  /// or `usize::MAX` when idle (`CallingThreadDispatcher.scala:209-218`).
+  resume_owner: AtomicUsize,
+  /// Count of calling-thread senders currently inside `offer_classified` +
+  /// `is_suspended` observation.
+  calling_enqueues: AtomicUsize,
   /// Lock-free atomic slot owning the actor cell while no run holds it.
   cell: CellSlot<C>,
   /// Lock-free startup cutover state for a router head mailbox.
@@ -213,6 +219,8 @@ impl<C: MailboxCell> Mailbox<C> {
       processing: AtomicBool::new(false),
       started: AtomicBool::new(true),
       ctd_lock: super::calling_thread::CallingThreadLock::new(),
+      resume_owner: AtomicUsize::new(usize::MAX),
+      calling_enqueues: AtomicUsize::new(0),
       cell: CellSlot::new(cell),
       routing: RoutingStartup::open(),
       drained: AtomicBool::new(false),
@@ -365,10 +373,14 @@ impl<C: MailboxCell> Mailbox<C> {
   ///
   /// Hands back what [`enqueue`](Self::enqueue) turned away.
   pub(crate) fn send(mailbox: &Arc<Self>, envelope: Envelope) -> Result<bool, Refused> {
-    mailbox.enqueue(envelope)?;
     if mailbox.runs_on_calling_thread() {
+      let suspended = mailbox.enqueue_calling_thread(envelope)?;
+      if suspended {
+        return Ok(true);
+      }
       return Ok(Self::dispatch_calling_thread(mailbox, false));
     }
+    mailbox.enqueue(envelope)?;
     Ok(Self::reserve_for_message(mailbox).is_none_or(|run| mailbox.hand_over(ManualTask::Run(run))))
   }
 
@@ -449,6 +461,29 @@ impl<C: MailboxCell> Mailbox<C> {
     Ok(Self::schedule(mailbox))
   }
 
+  /// Runs `work` inside calling-thread enqueue admission, waiting while another
+  /// thread is gathering suspended queues in [`resume`](Self::resume), while
+  /// allowing same-thread reentrant sends (for example from a priority
+  /// classifier callback during gather).
+  pub(super) fn with_calling_enqueue_admission<R>(&self, work: impl FnOnce() -> R) -> R {
+    let context = self.queue.calling_context_key();
+    loop {
+      let owner = self.resume_owner.load(Ordering::Acquire);
+      if owner != usize::MAX && owner != context {
+        hint::spin_loop();
+        continue;
+      }
+      let guard = CallingEnqueueGuard::enter(&self.calling_enqueues);
+      let owner = self.resume_owner.load(Ordering::SeqCst);
+      if owner != usize::MAX && owner != context {
+        drop(guard);
+        hint::spin_loop();
+        continue;
+      }
+      return work();
+    }
+  }
+
   /// Dispatches a calling-thread mailbox on the sending thread, waiting for
   /// `ctd_lock` or any reserved in-flight calling-thread run before returning
   /// (`CallingThreadDispatcher.scala:232-246`, `:286-338`, #2613).
@@ -461,10 +496,6 @@ impl<C: MailboxCell> Mailbox<C> {
         Self::reserve_for_message(mailbox).is_none_or(|run| mailbox.hand_over(ManualTask::Run(run)))
       };
     }
-    // Pairs with the `SeqCst` fence in `resume` between `status.resume()` and
-    // `gather_other_threads()`: either this sender's enqueue is visible to
-    // `gather_other_threads()`, or this sender observes `is_suspended() == false`.
-    fence(Ordering::SeqCst);
     if !is_system && mailbox.is_suspended() {
       return true;
     }
@@ -472,17 +503,9 @@ impl<C: MailboxCell> Mailbox<C> {
     if mailbox.ctd_lock.is_held_by(context) {
       return true;
     }
-    if !mailbox.has_cell() && !mailbox.ctd_lock.is_held_by_other(context) {
-      return if is_system {
-        Self::schedule_once(mailbox)
-      } else {
-        Self::reserve_for_message(mailbox).is_none_or(|run| mailbox.hand_over(ManualTask::Run(run)))
-      };
-    }
     loop {
       if mailbox.is_closed()
         || (!is_system && mailbox.is_suspended())
-        || (!mailbox.has_cell() && !mailbox.ctd_lock.is_held_by_other(context))
         || mailbox.reservations.as_ref().is_some_and(|reservations| reservations.is_closed())
       {
         return true;
@@ -735,16 +758,19 @@ impl<C: MailboxCell> Mailbox<C> {
   /// Takes one from the suspend count, stopping at zero, and returns whether
   /// the mailbox is no longer suspended. Only the actor's running thread calls it.
   pub(crate) fn resume(&self) -> bool {
-    let resumed = self.status.resume();
-    if resumed && self.runs_on_calling_thread() {
-      // Ordered after `status.resume()` and outside every mailbox lock so
-      // `MessageQueue::classify` / custom queue callbacks never run under a
-      // mailbox lock (invariant I16, #2528), while guaranteeing that any
-      // concurrent sender either enqueued before this gather or observes
-      // `is_suspended() == false`.
-      fence(Ordering::SeqCst);
+    let resumed = if self.runs_on_calling_thread() && self.status.suspend_count() == 1 {
+      // Serialize other threads' enqueue-and-suspension decision with
+      // `gather_other_threads()` + `status.resume()` without holding any lock
+      // across user callbacks (`CallingThreadDispatcher.scala:209-218`).
+      let _guard = ResumeGatherGuard::enter(&self.resume_owner, self.queue.calling_context_key());
+      while self.calling_enqueues.load(Ordering::SeqCst) > 0 {
+        hint::spin_loop();
+      }
       self.queue.gather_other_threads();
-    }
+      self.status.resume()
+    } else {
+      self.status.resume()
+    };
     self.observer.resume();
     resumed
   }
@@ -992,5 +1018,38 @@ struct UnstartOnUnwind<'a>(&'a AtomicBool);
 impl Drop for UnstartOnUnwind<'_> {
   fn drop(&mut self) {
     self.0.store(false, Ordering::Release);
+  }
+}
+
+/// Tracks one calling-thread sender inside `offer_classified` + `is_suspended`.
+struct CallingEnqueueGuard<'a>(&'a AtomicUsize);
+
+impl<'a> CallingEnqueueGuard<'a> {
+  fn enter(counter: &'a AtomicUsize) -> Self {
+    counter.fetch_add(1, Ordering::SeqCst);
+    Self(counter)
+  }
+}
+
+impl Drop for CallingEnqueueGuard<'_> {
+  fn drop(&mut self) {
+    self.0.fetch_sub(1, Ordering::Release);
+  }
+}
+
+/// Announces that `owner` is gathering suspended queues in `Mailbox::resume`,
+/// clearing `resume_owner` on return or unwind.
+struct ResumeGatherGuard<'a>(&'a AtomicUsize);
+
+impl<'a> ResumeGatherGuard<'a> {
+  fn enter(slot: &'a AtomicUsize, owner: usize) -> Self {
+    slot.store(owner, Ordering::SeqCst);
+    Self(slot)
+  }
+}
+
+impl Drop for ResumeGatherGuard<'_> {
+  fn drop(&mut self) {
+    self.0.store(usize::MAX, Ordering::Release);
   }
 }
