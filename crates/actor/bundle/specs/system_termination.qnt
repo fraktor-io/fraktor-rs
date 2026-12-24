@@ -65,8 +65,6 @@ module system_termination {
     | End({ way: str })
     | Idle
 
-  type Callback = { name: str, registers: bool }
-
   type State = {
     // What happens, in this order. The leaf takes its message ("receive") and returns
     // from it ("returned"). An actor runs its `postStop` (its name). The hooks are told
@@ -85,8 +83,10 @@ module system_termination {
     outcome: str,
 
     // The rest is known to the model alone.
-    // The accepted callbacks, the last one first.
-    callbacks: List[Callback],
+    // How many callbacks have been accepted (0..3), and how many of them register
+    // another callback when they run.
+    callbackCount: int,
+    registeringCallbacks: int,
     // The hooks that have registered and have neither answered nor stopped.
     hooks: Set[str],
     // The hooks that `/system` had to tell.
@@ -105,7 +105,6 @@ module system_termination {
 
   pure val HOOKS = Set("hookA", "hookB")
   pure val ACTORS = Set("leaf", "parent", "daemon")
-  pure val CALLBACKS = ["first", "second", "third"]
 
   // Somebody calls `terminate`, or tells a guardian a `Kill` or a `PoisonPill`.
   pure val USER_WAYS = Set("terminate", "killUser")
@@ -113,8 +112,9 @@ module system_termination {
   pure val ALL_WAYS = USER_WAYS.union(Set("killSystem")).union(ROOT_WAYS)
 
   pure def accept(s: State, registers: bool): State = {
-    val callback = { name: CALLBACKS[s.callbacks.length()], registers: registers }
-    { ...s, callbacks: [callback].concat(s.callbacks) }
+    ...s,
+    callbackCount: s.callbackCount + 1,
+    registeringCallbacks: if (registers) s.registeringCallbacks + 1 else s.registeringCallbacks,
   }
 
   pure def stop(s: State, actor: str): State =
@@ -124,9 +124,15 @@ module system_termination {
   pure def begin(s: State, guardian: str): State =
     if (s.first != "") s else { ...s, first: guardian, begun: s.log.length() }
 
+  pure def userTail(s: State): List[str] =
+    if (s.stopped.contains("parent")) []
+    else if (s.stopped.contains("leaf")) ["parent"]
+    else ["leaf", "parent"]
+
   pure def stopUser(s: State): State = {
-    val below = stop(stop(s, "leaf"), "parent")
-    { ...below, stopped: below.stopped.union(Set("user")) }
+    ...s,
+    log: s.log.concat(userTail(s)),
+    stopped: s.stopped.union(Set("leaf", "parent", "user")),
   }
 
   pure def stopSystem(s: State): State = {
@@ -134,11 +140,11 @@ module system_termination {
     { ...below, stopped: below.stopped.union(HOOKS).union(Set("system")), hooks: Set() }
   }
 
-  pure def names(callbacks: List[Callback]): List[str] =
-    callbacks.foldl([], (ran, callback) => ran.append(callback.name))
-
-  pure def count(callbacks: List[Callback]): int =
-    callbacks.foldl(0, (sum, callback) => if (callback.registers) sum + 1 else sum)
+  pure def callbackTail(n: int): List[str] =
+    if (n == 0) ["whenTerminated"]
+    else if (n == 1) ["first", "whenTerminated"]
+    else if (n == 2) ["second", "first", "whenTerminated"]
+    else ["third", "second", "first", "whenTerminated"]
 
   // `/` has stopped. Its parent runs the callbacks, which are refused if they register
   // another one, and completes the end, unless `/` has failed.
@@ -147,9 +153,9 @@ module system_termination {
     if (s.rootFailed) ended
     else {
       ...ended,
-      log: s.log.concat(names(s.callbacks)).append("whenTerminated"),
-      refused: count(s.callbacks),
-      dropped: count(s.callbacks),
+      log: s.log.concat(callbackTail(s.callbackCount)),
+      refused: s.registeringCallbacks,
+      dropped: s.registeringCallbacks,
       outcome: "ok",
     }
   }
@@ -176,10 +182,16 @@ module system_termination {
 
   // `/` asks both branches at once. So the place of `daemon` is open, unless `/user`
   // has stopped before.
-  pure def endRoot(s: State): State = {
-    val both = stopUser(stopSystem(s))
-    stopRoot(if (s.stopped.contains("user")) both else { ...both, log: stopUser(s).log })
-  }
+  pure def endRoot(s: State): State =
+    if (s.stopped.contains("user")) stopRoot(stopSystem(s))
+    else {
+      val userStopped = stopUser(s)
+      stopRoot({
+        ...userStopped,
+        stopped: userStopped.stopped.union(HOOKS).union(Set("daemon", "system")),
+        hooks: Set(),
+      })
+    }
 
   // A guardian that has stopped takes nothing any more.
   pure def endBy(s: State, way: str): State =
@@ -204,7 +216,8 @@ module system_termination {
     refused: 0,
     dropped: 0,
     outcome: "",
-    callbacks: [],
+    callbackCount: 0,
+    registeringCallbacks: 0,
     hooks: Set(),
     toTell: Set(),
     first: "",
@@ -213,7 +226,7 @@ module system_termination {
     rootFailed: false,
   })
 
-  val canRegister = now.callbacks.length() < CALLBACKS.length()
+  val canRegister = now.callbackCount < 3
 
   action registerCallback(registers: bool): bool =
     if (now.outcome == "ok") all {
@@ -315,7 +328,7 @@ module system_termination {
 
   // The places grow, so nothing happens twice either.
   val endsInOrder = now.first != "" implies entries.forall(i =>
-    (i > now.begun and entries.contains(i)) implies
+    i > now.begun implies
       place(now.first, now.log[i - 1]) < place(now.first, now.log[i]))
   val runsEveryPostStop = and {
     now.stopped.contains("leaf") implies logged(now.log, "leaf"),
@@ -349,12 +362,14 @@ module system_termination {
     (now.outcome == "ok") == (now.stopped.contains("root") and not(now.rootFailed))
   // Every callback runs then, and none runs otherwise.
   val runsTheCallbacksAtTheEnd = and {
-    now.callbacks.indices().forall(i => logged(now.log, now.callbacks[i].name) == (now.outcome == "ok")),
+    now.callbackCount >= 1 implies (logged(now.log, "first") == (now.outcome == "ok")),
+    now.callbackCount >= 2 implies (logged(now.log, "second") == (now.outcome == "ok")),
+    now.callbackCount >= 3 implies (logged(now.log, "third") == (now.outcome == "ok")),
     logged(now.log, "whenTerminated") == (now.outcome == "ok"),
   }
   val refusesCallbacksFromTheEndOn = and {
     now.refused > 0 implies now.outcome == "ok",
-    now.outcome == "ok" implies now.refused >= count(now.callbacks),
+    now.outcome == "ok" implies now.refused >= now.registeringCallbacks,
   }
   val dropsWhatItRefuses = now.dropped == now.refused
   val invariant = and {

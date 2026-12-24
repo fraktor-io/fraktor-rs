@@ -46,10 +46,13 @@ module last_messages {
     // Who has sent the reply: "" while there is none, "actor", or "receiver".
     replySender: str,
     // The rest is known to the model alone: how many messages the reference got, whether
-    // the actor has removed it, and whether the actor has left a reply.
+    // the actor has removed it, whether the actor has left a reply, and whether the
+    // reference or the actor has stopped.
     told: int,
     removed: bool,
     asked: bool,
+    refStopped: bool,
+    stopped: bool,
   }
 
   var now: State
@@ -63,29 +66,48 @@ module last_messages {
 
   // The reference gets a message.
   pure def tell(s: State): State =
-    if (logged(s.log, "referenceStopped")) { ...s, told: s.told + 1, lost: s.lost + 1 }
+    if (s.refStopped) { ...s, told: s.told + 1, lost: s.lost + 1 }
     else { ...s, told: s.told + 1, log: s.log.append("function") }
 
   pure def endReference(s: State): State =
-    if (logged(s.log, "referenceStopped")) s else { ...s, log: s.log.append("referenceStopped") }
+    if (s.refStopped) s else { ...s, log: s.log.append("referenceStopped"), refStopped: true }
 
-  pure def runPostStop(s: State): State = {
-    val told = tell({ ...s, log: s.log.append("postStop") })
-    { ...told, log: told.log.append("returned") }
-  }
-
-  pure def reply(s: State): State = { ...s, log: s.log.append("reply"), replySender: "actor", asked: true }
+  pure def stopTail(refStopped: bool, isReply: bool): List[str] =
+    if (refStopped) {
+      if (isReply) ["postStop", "returned", "stopped", "reply"]
+      else ["postStop", "returned", "stopped"]
+    } else {
+      if (isReply) ["postStop", "function", "returned", "referenceStopped", "stopped", "reply"]
+      else ["postStop", "function", "returned", "referenceStopped", "stopped"]
+    }
 
   pure def stop(s: State, way: str): State = {
-    val ended = endReference(runPostStop(s))
-    val told = { ...ended, log: ended.log.append("stopped") }
-    if (way == "reply") reply(told) else told
+    val isReply = way == "reply"
+    {
+      ...s,
+      log: s.log.concat(stopTail(s.refStopped, isReply)),
+      told: s.told + 1,
+      lost: if (s.refStopped) s.lost + 1 else s.lost,
+      replySender: if (isReply) "actor" else s.replySender,
+      asked: s.asked or isReply,
+      refStopped: true,
+      stopped: true,
+    }
   }
 
   action take(taken: Input, state: State): bool = all { input' = taken, now' = state }
 
   action init =
-    take(Start, { log: [], lost: 0, replySender: "", told: 0, removed: false, asked: false })
+    take(Start, {
+      log: [],
+      lost: 0,
+      replySender: "",
+      told: 0,
+      removed: false,
+      asked: false,
+      refStopped: false,
+      stopped: false,
+    })
 
   val hasStopped = logged(now.log, "stopped")
 
@@ -98,12 +120,12 @@ module last_messages {
   }
 
   action remove = all {
-    not(hasStopped),
+    not(now.stopped),
     not(now.removed),
     take(Remove, { ...endReference(now), removed: true }),
   }
 
-  action stopBy(way: str): bool = all { not(hasStopped), take(Stop({ way: way }), stop(now, way)) }
+  action stopBy(way: str): bool = all { not(now.stopped), take(Stop({ way: way }), stop(now, way)) }
 
   action step = any {
     tellFromOutside,
@@ -111,21 +133,22 @@ module last_messages {
     { nondet way = WAYS.oneOf() stopBy(way) },
   }
 
-  // Where `entry` comes last in `log`, or -1.
-  pure def place(log: List[str], entry: str): int =
-    log.indices().fold(-1, (found, i) => if (log[i] == entry and found < i) i else found)
   pure def comesBefore(log: List[str], one: str, other: str): bool =
-    logged(log, one) and place(log, one) < place(log, other)
+    log.indices().exists(i => log[i] == one and log.indices().exists(j => j > i and log[j] == other))
 
   // The function runs within `postStop`, unless the actor has removed its reference.
-  val hearsPostStop = logged(now.log, "postStop") implies
-    (now.log[place(now.log, "postStop") + 1] == "function") == not(now.removed)
+  val hearsPostStop = now.log.indices().forall(i =>
+    now.log[i] == "postStop" implies
+      (i + 1 < now.log.length() and (now.log[i + 1] == "function") == not(now.removed))
+  )
   // What the reference gets runs its function, or it reaches the dead letters once the
   // reference has ended.
   val losesOnlyAfterItsEnd = and {
     now.log.indices().filter(i => now.log[i] == "function").size() + now.lost == now.told,
-    logged(now.log, "referenceStopped") implies
-      place(now.log, "function") < place(now.log, "referenceStopped"),
+    now.log.indices().forall(i =>
+      now.log[i] == "referenceStopped" implies
+        now.log.indices().forall(j => j > i implies now.log[j] != "function")
+    ),
     now.lost > 0 implies logged(now.log, "referenceStopped"),
   }
   val tellsItsWatchersLast = hasStopped implies and {
