@@ -71,6 +71,12 @@ pub(super) const SUITES: &[Suite] = &[
     filter: None,
   },
   Suite {
+    shards: Shards::One(4),
+    step:   "Stream bundle MBT",
+    args:   &["-p", "fraktor-stream", "--test", "hub_contract"],
+    filter: None,
+  },
+  Suite {
     shards: Shards::One(3),
     step:   "Edge session and gateway proxy MBT",
     args:   &["-p", "fraktor-edge-kernel", "--test", "edge_kernel"],

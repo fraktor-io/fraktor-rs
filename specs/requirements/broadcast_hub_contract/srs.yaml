@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: broadcast_hub_contract
+domain_code: SBH
+requirements:
+- id: SRS-SBH-000
+  parent: null
+  title: "Public contract of the BroadcastHub: one producer, and every consumer gets its elements"
+  description: "What a user can rely on is what the code of Apache Pekko v2.0.0 does. Every consumer gets every element from its first one on, the slowest consumer holds the producer back, and every consumer sees the end of the hub."
+  status: reverse-draft
+  sources:
+  - docs/src/main/paradox/stream/stream-dynamic.md:118-134
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:455-506
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:538-992

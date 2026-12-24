@@ -1,0 +1,72 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: broadcast_hub_contract
+domain_code: SBH
+requirements:
+- id: EARS-SBH-001
+  parent: SRS-SBH-000
+  pattern: ubiquitous
+  text: The BroadcastHub shall give a consumer every element from its first one on, once and in the order of the producer.
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:455-459
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:940-963
+- id: EARS-SBH-002
+  parent: SRS-SBH-000
+  pattern: event_driven
+  text: When it attaches a consumer, the BroadcastHub shall start it at the oldest element that it keeps for the others, or where the last consumer stopped if nobody is attached.
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:655-674
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:679-687
+- id: EARS-SBH-003
+  parent: SRS-SBH-000
+  pattern: event_driven
+  text: When a consumer joins, the BroadcastHub shall attach it together with everybody who joined before it, also one that has left before the hub answered.
+  status: reverse-draft
+  sources:
+  - docs/src/main/paradox/stream/stream-dynamic.md:129
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:458-459
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:655-674
+- id: EARS-SBH-004
+  parent: SRS-SBH-000
+  pattern: state_driven
+  text: While a consumer has asked for more elements than it has got, the BroadcastHub shall give it the next one as soon as there is one, and none that it has not asked for.
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:644-653
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:854-861
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:940-985
+- id: EARS-SBH-005
+  parent: SRS-SBH-000
+  pattern: ubiquitous
+  text: The BroadcastHub shall ask its producer if and only if startAfterNrOfConsumers consumers have been attached once and fewer than bufferSize elements wait for the slowest consumer that it knows of.
+  status: reverse-draft
+  sources:
+  - docs/src/main/paradox/stream/stream-dynamic.md:118-119
+  - docs/src/main/paradox/stream/stream-dynamic.md:129-131
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:483-485
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:504-506
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:557-558
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:615-632
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:671-674
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:707-710
+- id: EARS-SBH-006
+  parent: SRS-SBH-000
+  pattern: event_driven
+  text: When a consumer cancels, fails, or has completed, the BroadcastHub shall hold nobody back for it and shall not cancel its producer.
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:480-481
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:676-688
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:965-973
+- id: EARS-SBH-007
+  parent: SRS-SBH-000
+  pattern: event_driven
+  text: When its producer completes or fails or its own stream is stopped, the BroadcastHub shall end every consumer accordingly, after a completion only behind the last element, and also a consumer that joins later.
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:477-480
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:620-621
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:712-723
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:801-852
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:917-927

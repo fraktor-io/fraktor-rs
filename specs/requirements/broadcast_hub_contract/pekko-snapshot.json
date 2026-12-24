@@ -1,0 +1,12 @@
+{
+  "commit": "9fbd2283b1cf701c90a1223bf621942c191db61f",
+  "files": {
+    "docs/src/main/paradox/stream/stream-dynamic.md": {
+      "lines": 252
+    },
+    "stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala": {
+      "lines": 1575
+    }
+  },
+  "ref": "v2.0.0"
+}
