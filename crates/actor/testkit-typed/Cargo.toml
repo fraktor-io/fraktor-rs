@@ -56,10 +56,6 @@ name = "classic_actor_system_to_typed_mbt_test"
 path = "tests/classic_actor_system_to_typed_mbt_test.rs"
 
 [[test]]
-name = "failure_description_mbt_test"
-path = "tests/failure_description_mbt_test.rs"
-
-[[test]]
 name = "local_pubsub_mbt_test"
 path = "tests/local_pubsub_mbt_test.rs"
 
