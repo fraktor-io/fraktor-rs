@@ -16,15 +16,15 @@
 
 //! The tasks and the threads of a [`ThreadPoolExecutor`](super::ThreadPoolExecutor).
 
-use std::collections::{BTreeMap, VecDeque};
-use std::io;
-use std::time::Duration;
+use std::{
+  collections::{BTreeMap, VecDeque},
+  fmt, io,
+  time::Duration,
+};
 
 use fraktor_actor_port::RejectedExecution;
 
-use super::thread_pool_config::ThreadPoolConfig;
-use super::thread_pool_decision::ThreadCount;
-use super::worker_loop::Task;
+use super::{thread_pool_config::ThreadPoolConfig, thread_pool_decision::ThreadCount, worker_loop::Task};
 
 #[cfg(test)]
 #[path = "thread_pool_state_test.rs"]
@@ -38,6 +38,28 @@ pub(super) enum Next {
   End,
 }
 
+/// What happened to a submitted task under the pool's lock.
+pub(super) enum SubmitOutcome {
+  /// A new worker thread was started with this task handed to it.
+  Started,
+  /// The task was pushed to the queue; one sleeping worker should be notified.
+  Queued,
+  /// The bounded queue and maximum pool size are both full; the caller runs
+  /// the task directly (`SaneRejectedExecutionHandler`,
+  /// `ThreadPoolBuilder.scala:316-321`).
+  RunOnCaller(Task),
+}
+
+impl fmt::Debug for SubmitOutcome {
+  fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    match self {
+      | Self::Started => f.write_str("Started"),
+      | Self::Queued => f.write_str("Queued"),
+      | Self::RunOnCaller(_) => f.write_str("RunOnCaller(..)"),
+    }
+  }
+}
+
 /// The state of a pool. Each method is one step under the pool's lock.
 ///
 /// A thread is known by its number, the `<n>` of its name.
@@ -47,6 +69,7 @@ pub(super) struct ThreadPoolState {
   handed: BTreeMap<u64, Task>,
   queue: VecDeque<Task>,
   threads: ThreadCount,
+  live_threads: usize,
   /// The number of the newest thread.
   newest: u64,
   shutdown: bool,
@@ -59,6 +82,7 @@ impl ThreadPoolState {
       handed: BTreeMap::new(),
       queue: VecDeque::new(),
       threads: ThreadCount::NONE,
+      live_threads: 0,
       newest: 0,
       shutdown: false,
     }
@@ -72,8 +96,12 @@ impl ThreadPoolState {
     self.threads.is_full()
   }
 
-  /// Takes `task`. While the pool grows, the task gets a thread of its own, also
-  /// beside an idle one. After that it waits in the queue. Returns whether it waits.
+  /// Takes `task`. While the pool grows up to its core, the task gets a thread
+  /// of its own, also beside an idle one. After that it waits in the queue when
+  /// room remains. When a bounded queue is full, the pool grows up to
+  /// `max-pool-size` (`AbstractDispatcher.scala:567-593`), and once full it
+  /// hands the task back to run on the calling thread
+  /// (`SaneRejectedExecutionHandler`, `ThreadPoolBuilder.scala:316-321`).
   ///
   /// `start` starts the thread with the number it gets. When the operating system
   /// refuses that thread, the task goes back with the reason, also when the pool has
@@ -82,21 +110,37 @@ impl ThreadPoolState {
     &mut self,
     task: Task,
     start: impl FnOnce(u64) -> io::Result<()>,
-  ) -> Result<bool, RejectedExecution> {
+  ) -> Result<SubmitOutcome, RejectedExecution> {
     if self.shutdown {
       return Err(RejectedExecution::new(task));
     }
-    if !self.threads.starts_thread(self.config.core()) {
-      self.queue.push_back(task);
-      return Ok(true);
+    if self.threads.starts_thread(self.config.core()) {
+      return self.spawn_with_task(task, start);
     }
+    let queue_full = self.config.task_queue_size().is_some_and(|cap| self.queue.len() >= cap.get());
+    if !queue_full {
+      self.queue.push_back(task);
+      return Ok(SubmitOutcome::Queued);
+    }
+    if self.live_threads < self.config.effective_max_pool_size() {
+      return self.spawn_with_task(task, start);
+    }
+    Ok(SubmitOutcome::RunOnCaller(task))
+  }
+
+  fn spawn_with_task(
+    &mut self,
+    task: Task,
+    start: impl FnOnce(u64) -> io::Result<()>,
+  ) -> Result<SubmitOutcome, RejectedExecution> {
     let number = self.next_number();
     if let Err(error) = start(number) {
       return Err(RejectedExecution::new(task).with_cause(Box::new(error)));
     }
     self.threads = self.threads.added();
+    self.live_threads += 1;
     self.handed.insert(number, task);
-    Ok(false)
+    Ok(SubmitOutcome::Started)
   }
 
   /// Gives the next thread its number. A thread that does not start uses one up too,
@@ -130,6 +174,7 @@ impl ThreadPoolState {
     let may_expire = self.threads.may_expire(self.config.core(), self.config.allows_core_timeout());
     if self.shutdown || (timed_out && may_expire) {
       self.threads = self.threads.removed();
+      self.live_threads -= 1;
       return Next::End;
     }
     Next::Sleep(may_expire.then(|| self.config.keep_alive_time()))
@@ -152,11 +197,13 @@ impl ThreadPoolState {
     self.threads = self.threads.vacated();
     if self.shutdown && self.queue.is_empty() {
       self.threads = self.threads.removed();
+      self.live_threads -= 1;
       return Ok(());
     }
     let started = start(self.next_number());
     if started.is_err() {
       self.threads = self.threads.removed();
+      self.live_threads -= 1;
     }
     started
   }
