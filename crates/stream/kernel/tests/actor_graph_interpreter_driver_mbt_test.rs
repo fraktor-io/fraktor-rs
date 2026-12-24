@@ -1371,12 +1371,13 @@ fn hosted_connections(mat: &StreamMaterializer) -> Vec<Vec<ConnectionSnapshotSta
 
 #[test]
 fn hosted_graph_snapshot_reports_the_interpreter_topology() {
-  let (_sys, sup) = start_pooled("DriverSnapshot");
+  let (sys, sup) = start_pooled("DriverSnapshot");
   let mat = StreamMaterializer::defaults().with_supervisor(&sup);
   mat.materialize_interpreter(GraphInterpreter::new(vec![keep_going()], vec![]), None).expect("zero-port graph");
   assert_eq!(hosted_connections(&mat), vec![Vec::new()], "a zero-port graph has no connections");
   mat.shutdown();
-  let mat = StreamMaterializer::defaults().with_supervisor(&sup);
+  let sup2 = StreamSupervisor::start(&sys).expect("second supervisor");
+  let mat = StreamMaterializer::defaults().with_supervisor(&sup2);
   let (m, bnd) = (Arc::new(Metrics::default()), ActorOutputBoundary::<i32>::new());
   let (gi, _cb, _sub, _rx) = wire_graph(&bnd, None, None, &m);
   mat.materialize_interpreter(gi, None).expect("one-edge graph");

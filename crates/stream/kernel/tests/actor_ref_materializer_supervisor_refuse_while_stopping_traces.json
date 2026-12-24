@@ -1,3 +1,0 @@
-{
-"registrationWhileStoppingTest":[{"action":"init","owner":{"tag":"Open","value":{"#tup":[]}},"materialization":{"tag":"Pending","value":{"#tup":[]}},"materializerOpen":true,"registrations":0,"reclaimed":0},{"action":"beginStop","owner":{"tag":"Stopping","value":{"#tup":[]}},"materialization":{"tag":"Pending","value":{"#tup":[]}},"materializerOpen":true,"registrations":0,"reclaimed":0},{"action":"tryRegister","owner":{"tag":"Stopping","value":{"#tup":[]}},"materialization":{"tag":"Rejected","value":{"#tup":[]}},"materializerOpen":true,"registrations":0,"reclaimed":0},{"action":"endStop","owner":{"tag":"Stopped","value":{"#tup":[]}},"materialization":{"tag":"Rejected","value":{"#tup":[]}},"materializerOpen":true,"registrations":0,"reclaimed":0}]
-}

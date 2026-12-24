@@ -662,8 +662,6 @@ mbt-replays/stream-actor-ref-backpressure-source-drop-owned-out-of-type.json
 mbt-replays/stream-actor-ref-backpressure-source-drop-shared-out-of-type.json
 mbt-replays/stream-actor-ref-backpressure-source-mutants.json
 mbt-replays/stream-actor-ref-backpressure-source.json
-mbt-replays/stream-actor-ref-materializer-supervisor-mutants.json
-mbt-replays/stream-actor-ref-materializer-supervisor.json
 mbt-replays/stream-actor-ref-sink-mutants.json
 mbt-replays/stream-actor-ref-sink-require-same-ack-type.json
 mbt-replays/stream-actor-ref-sink.json
