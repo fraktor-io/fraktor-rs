@@ -5647,6 +5647,15 @@
     ],
     "scope": "WildcardIndex: one run per case of Pekko's WildcardIndexSpec, plus runs for the order of precedence without backtracking, the fallback to the double-wildcard tree, and the port's own rules (a suffix pattern inserted again keeps its subtree, the root emptiness counts suffix children, and the first matching suffix in key order wins). After every step the replay compares what the operation returned (the value find answers, or the element DoubleWildcardAsSuffix names) and is_empty. FindBefore looks into the index each insert was called on, which stays unchanged."
   },
+  "persistence-event-adapters": {
+    "mbt": [
+      "persistence-event-adapters"
+    ],
+    "quint": [
+      "crates/persistence/kernel/specs/event_adapters.qnt#invariant"
+    ],
+    "scope": "The internal model covers which adapter EventAdapters finds for an event of a declared or undeclared type, and what an adapter with both halves, one half, or several readers does to it. InmemEventAdaptersSpec and the failures of incomplete settings are in crates/persistence/kernel/tests/event_adapters_spec.rs."
+  },
   "persistence-write-failure": {
     "mbt": [
       "persistence-write-failure"

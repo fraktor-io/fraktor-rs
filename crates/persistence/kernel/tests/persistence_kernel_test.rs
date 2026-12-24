@@ -15,7 +15,7 @@
 // This file has been modified from the Apache Pekko original.
 
 //! Integration tests for `fraktor-persistence-kernel` covering writer filter,
-//! paged replay, snapshot recovery, event adapter, retention, write coordination,
+//! paged replay, snapshot recovery, retention, write coordination,
 //! and plugin registry resolution.
 
 use std::{
@@ -42,7 +42,7 @@ use fraktor_persistence_domain::{
   journal_failure::{JournalFailureBackoff, JournalFailurePolicy, PendingRestart},
 };
 use fraktor_persistence_kernel::{
-  adapter::{EventAdapter, PersistentRepr},
+  adapter::PersistentRepr,
   dispatch_load_snapshot, dispatch_read_highest, dispatch_replay_messages, dispatch_write_messages,
   lifecycle::{
     PersistenceCommand, PersistenceConfig, PersistenceOutcome, PersistentActor, RestartError, WriteCoordinator,
@@ -363,24 +363,7 @@ fn default_stash_holds_4096_commands() {
 }
 
 #[test]
-fn stash_unstash_retention_and_event_adapter_work_end_to_end() {
-  struct TagAdapter;
-  impl EventAdapter<String> for TagAdapter {
-    fn manifest(&self, _event: &String) -> String {
-      "v1".into()
-    }
-    fn adapt_to_journal(&self, event: String) -> (String, Vec<String>) {
-      (event, vec!["tag-a".into()])
-    }
-    fn adapt_from_journal(&self, event: String, _manifest: &str) -> Vec<String> {
-      vec![event.clone(), event]
-    }
-  }
-  let adapter = TagAdapter;
-  assert_eq!(adapter.manifest(&"e".into()), "v1");
-  assert_eq!(adapter.adapt_to_journal("e".into()), ("e".into(), vec!["tag-a".into()]));
-  assert_eq!(adapter.adapt_from_journal("e".into(), "v1"), vec!["e".to_string(), "e".to_string()]);
-
+fn stash_unstash_and_retention_work_end_to_end() {
   let mut config = PersistenceConfig::new("p1".into());
   config.recovery = Recovery::None;
   config.retention = RetentionCriteria::snapshot_every(2, 1, true).unwrap();

@@ -21481,7 +21481,7 @@ nodes:
     module: persistence
     class: InmemEventAdaptersSpec
     test_cases_approx: 6
-  status: unported
+  status: green
   triage:
     kind: pending
     reason: null
@@ -21492,14 +21492,37 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 6
+    ported: 6
+    passing: 6
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-persistence-kernel
+    test_file: crates/persistence/kernel/tests/event_adapters_spec.rs
+    tests_not_counted:
+    - test: several_adapters_of_one_type_write_nothing_and_a_write_only_one_passes_the_event_on
+      kind: auxiliary
+      reason: 'EventAdapters.scala:104-115, 137-148 (docs/decisions/ledger-schema-draft.md).'
+    - test: a_binding_of_a_supertype_that_comes_later_does_not_hide_the_specific_one
+      kind: auxiliary
+      reason: 'EventAdapters.scala:163-171 (docs/decisions/ledger-schema-draft.md).'
+    - test: an_event_without_a_registered_type_is_not_adapted
+      kind: auxiliary
+      reason: 'A Rust type without a registered name has no class to look up (docs/decisions/ledger-schema-draft.md).'
+    - test: a_binding_to_an_unknown_type_fails
+      kind: auxiliary
+      reason: 'EventAdapters.scala:104-115 (getClassFor fails) (docs/decisions/ledger-schema-draft.md).'
+    - test: every_adapter_is_created_once_with_the_table_even_when_nothing_is_bound_to_it
+      kind: auxiliary
+      reason: 'EventAdapters.scala:98-101 (docs/decisions/ledger-schema-draft.md).'
+    - test: an_adapter_that_cannot_be_created_fails_the_table
+      kind: auxiliary
+      reason: 'EventAdapters.scala:98-101 (Try.get) (docs/decisions/ledger-schema-draft.md).'
+    - test: a_failure_of_an_adapter_reaches_the_journal
+      kind: auxiliary
+      reason: 'AsyncWriteJournal.scala:189-193 (docs/decisions/ledger-schema-draft.md).'
   goal: null
+  verified_against: v2.0.0
 - id: persistence/src/test/scala/org/apache/pekko/persistence/journal/inmem/InmemJournalSpec.scala
   name: persistence:InmemJournalSpec
   kind: test

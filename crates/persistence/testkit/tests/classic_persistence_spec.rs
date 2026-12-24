@@ -30,6 +30,7 @@ use std::{
   time::Duration,
 };
 
+use fraktor_actor_kernel::kernel::{actor::supervision::ActorError, message::Message};
 use fraktor_persistence_domain::{
   at_least_once_delivery::RedeliveryPolicy,
   effector::EffectorPhase,
@@ -37,7 +38,7 @@ use fraktor_persistence_domain::{
   journal_failure::{JournalFailureBackoff, JournalFailurePolicy},
 };
 use fraktor_persistence_kernel::{
-  adapter::EventAdapter,
+  adapter::{EventAdapter, ReadEventAdapter, WriteEventAdapter},
   delivery::{AtLeastOnceDelivery, DeliveryError, DeliverySnapshot, UnconfirmedDelivery},
   dispatch_load_snapshot, dispatch_read_highest, dispatch_replay_messages, dispatch_write_messages, drive,
   durable_state::{DurableStateCoordinator, DurableStateOutcome},
@@ -260,22 +261,27 @@ fn stale_and_duplicate_attempts_use_deterministic_pending_futures_and_explicit_w
 #[test]
 fn fault_injection_event_adapter_and_retention_work_end_to_end() {
   struct DoublingAdapter;
-  impl EventAdapter<String> for DoublingAdapter {
-    fn manifest(&self, _: &String) -> String {
-      "v2".into()
+  impl WriteEventAdapter for DoublingAdapter {
+    fn manifest(&self, _: &Message) -> Result<String, ActorError> {
+      Ok("v2".into())
     }
-    fn adapt_to_journal(&self, event: String) -> (String, Vec<String>) {
-      (event, vec!["orders".into()])
-    }
-    fn adapt_from_journal(&self, event: String, manifest: &str) -> Vec<String> {
-      if manifest == "v2" {
-        vec![format!("{event}:a"), format!("{event}:b")]
-      } else {
-        Vec::new()
-      }
+    fn to_journal(&self, event: &Message) -> Result<Message, ActorError> {
+      Ok(event.clone())
     }
   }
-  let adapter = DoublingAdapter;
+  impl ReadEventAdapter for DoublingAdapter {
+    fn from_journal(&self, event: &Message, manifest: &str) -> Result<Vec<Message>, ActorError> {
+      if manifest != "v2" {
+        return Err(ActorError::message(format!("unknown manifest [{manifest}]")));
+      }
+      let event = text(event);
+      Ok(vec![Message::new(format!("{event}:a")), Message::new(format!("{event}:b"))])
+    }
+  }
+  fn text(event: &Message) -> String {
+    event.downcast_ref::<String>().expect("a string").clone()
+  }
+  let adapter = EventAdapter::new(DoublingAdapter);
   let (journal, snaps) = (InMemoryJournal::new(), InMemorySnapshotStore::new());
   let mut cfg = PersistenceConfig::new("ret".into());
   cfg.journal_failure_policy = restart_with_backoff();
@@ -308,11 +314,9 @@ fn fault_injection_event_adapter_and_retention_work_end_to_end() {
   let rows: Vec<_> = ["e1", "e2"]
     .into_iter()
     .map(|ev| {
-      let manifest = adapter.manifest(&ev.into());
-      let (adapted, tags) = adapter.adapt_to_journal(ev.into());
-      let mut r = j_rec("ret", 0, "w1", adapted.as_bytes());
-      r.adapter_manifest = manifest;
-      r.tags = tags;
+      let event = Message::new(String::from(ev));
+      let mut r = j_rec("ret", 0, "w1", text(&adapter.to_journal(&event).unwrap()).as_bytes());
+      r.adapter_manifest = adapter.manifest(&event).unwrap();
       r
     })
     .collect();
@@ -350,10 +354,9 @@ fn fault_injection_event_adapter_and_retention_work_end_to_end() {
   let replayed = dispatch_replay_messages(&journal, read, Waker::noop(), || Ok::<(), ()>(())).unwrap().unwrap();
   assert_eq!(replayed.len(), 2);
   assert!(replayed.iter().all(|r| r.deleted));
-  assert_eq!(
-    adapter.adapt_from_journal(String::from_utf8(replayed[0].payload.clone()).unwrap(), &replayed[0].adapter_manifest),
-    vec!["e1:a".to_string(), "e1:b".to_string()]
-  );
+  let stored = Message::new(String::from_utf8(replayed[0].payload.clone()).unwrap());
+  let read = adapter.from_journal(&stored, &replayed[0].adapter_manifest).unwrap();
+  assert_eq!(read.iter().map(text).collect::<Vec<_>>(), ["e1:a", "e1:b"]);
 
   journal.inject_fault(JournalFault::WriteFail(JournalError::IoFailure("disk".into())));
   let PersistenceCommand::WriteBatch { session_id, batch_id, batches } =

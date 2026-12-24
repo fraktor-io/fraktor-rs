@@ -1,0 +1,13 @@
+{
+  "spec": "crates/persistence/kernel/specs/event_adapters.qnt",
+  "source": "crates/persistence/kernel/tests/quint_replays/event_adapters_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-persistence-kernel",
+  "role": "negative",
+  "mode": "quint-connect",
+  "package": "fraktor-persistence-kernel",
+  "target": "quint_replays",
+  "job": "quint",
+  "step": "Persistence kernel MBT",
+  "test": "event_adapters_mbt_test::event_adapters_reject_broken_traces"
+}

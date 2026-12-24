@@ -3693,6 +3693,7 @@ pub fn fraktor_actor_kernel::kernel::serialization::SerializableType::name(&self
 pub fn fraktor_actor_kernel::kernel::serialization::SerializableTypes::by_name(&self, name: &str) -> Option<&SerializableType>	serialization-type-names
 pub fn fraktor_actor_kernel::kernel::serialization::SerializableTypes::by_type_id(&self, type_id: TypeId) -> Option<&SerializableType>	serialization-type-names
 pub fn fraktor_actor_kernel::kernel::serialization::SerializableTypes::declare_subclass(&mut self, child: &str, parent: &str)	serialization-type-names
+pub fn fraktor_actor_kernel::kernel::serialization::SerializableTypes::for_message(&self, message: &Message) -> Option<&SerializableType>	serialization-type-names
 pub fn fraktor_actor_kernel::kernel::serialization::SerializableTypes::is_assignable_from(&self, parent: &SerializableType, child: &SerializableType) -> bool	serialization-type-names
 pub fn fraktor_actor_kernel::kernel::serialization::SerializableTypes::register<T: Any>(&mut self, name: &str) -> SerializableType	serialization-type-names
 pub fn fraktor_actor_kernel::kernel::serialization::SerializableTypes::register_abstract(&mut self, name: &str) -> SerializableType	serialization-type-names
@@ -4710,11 +4711,24 @@ pub fn fraktor_persistence_adaptor_tokio::supervisor::TokioTaskSupervisor::new(r
 pub fn fraktor_persistence_adaptor_tokio::supervisor::TokioTaskSupervisor::restart(&mut self) -> u64	persistence-adaptor-tokio-supervisor
 pub fn fraktor_persistence_adaptor_tokio::supervisor::TokioTaskSupervisor::spawn_request(&mut self, request: TokioPersistenceRequest) -> (u64, u64)	persistence-adaptor-tokio-supervisor
 pub fn fraktor_persistence_adaptor_tokio::supervisor::TokioTaskSupervisor::spawn_request_with_timeout(&mut self, request: TokioPersistenceRequest, timeout: Duration) -> (u64, u64)	persistence-adaptor-tokio-supervisor
-pub fn fraktor_persistence_kernel::adapter::EventAdapter::adapt_from_journal(&self, event: E, _manifest: &str) -> Vec<E>	persistence-recovery-and-journal
-pub fn fraktor_persistence_kernel::adapter::EventAdapter::adapt_to_journal(&self, event: E) -> (E, Vec<String>)	persistence-recovery-and-journal
-pub fn fraktor_persistence_kernel::adapter::EventAdapter::manifest(&self, _event: &E) -> String	persistence-recovery-and-journal
+pub fn fraktor_persistence_kernel::adapter::EventAdapter::from_journal(&self, event: &Message, manifest: &str) -> Result<Vec<Message>, ActorError>	persistence-event-adapters
+pub fn fraktor_persistence_kernel::adapter::EventAdapter::identity() -> Self	persistence-event-adapters
+pub fn fraktor_persistence_kernel::adapter::EventAdapter::manifest(&self, event: &Message) -> Result<String, ActorError>	persistence-event-adapters
+pub fn fraktor_persistence_kernel::adapter::EventAdapter::new<A: WriteEventAdapter + ReadEventAdapter>(adapter: A) -> Self	persistence-event-adapters
+pub fn fraktor_persistence_kernel::adapter::EventAdapter::read_only(adapter: impl ReadEventAdapter) -> Self	persistence-event-adapters
+pub fn fraktor_persistence_kernel::adapter::EventAdapter::to_journal(&self, event: &Message) -> Result<Message, ActorError>	persistence-event-adapters
+pub fn fraktor_persistence_kernel::adapter::EventAdapter::write_only(adapter: impl WriteEventAdapter) -> Self	persistence-event-adapters
+pub fn fraktor_persistence_kernel::adapter::EventAdapterSettings::new() -> Self	persistence-event-adapters
+pub fn fraktor_persistence_kernel::adapter::EventAdapterSettings::with_adapter(mut self, name: &str, create: impl Fn(&WeakActorSystem) -> Result<EventAdapter, ExtensionError> + Send + Sync + 'static) -> Self	persistence-event-adapters
+pub fn fraktor_persistence_kernel::adapter::EventAdapterSettings::with_binding<'a>(mut self, type_name: &str, adapters: impl IntoIterator<Item = &'a str>) -> Self	persistence-event-adapters
+pub fn fraktor_persistence_kernel::adapter::EventAdapters::for_event(&self, event: &Message) -> EventAdapter	persistence-event-adapters
+pub fn fraktor_persistence_kernel::adapter::EventAdapters::get(&self, event_type: &SerializableType) -> EventAdapter	persistence-event-adapters
+pub fn fraktor_persistence_kernel::adapter::EventAdapters::new(system: &WeakActorSystem, settings: &EventAdapterSettings) -> Result<Self, ExtensionError>	persistence-event-adapters
 pub fn fraktor_persistence_kernel::adapter::PersistentRepr::from_journal_record(record: &JournalRecord, serialization: &Serialization) -> Result<Self, SerializationError>	persistence-recovery-and-journal
 pub fn fraktor_persistence_kernel::adapter::PersistentRepr::to_journal_record(&self, serialization: &Serialization) -> Result<JournalRecord, SerializationError>	persistence-recovery-and-journal
+pub fn fraktor_persistence_kernel::adapter::ReadEventAdapter::from_journal(&self, event: &Message, manifest: &str) -> Result<Vec<Message>, ActorError>	persistence-event-adapters
+pub fn fraktor_persistence_kernel::adapter::WriteEventAdapter::manifest(&self, event: &Message) -> Result<String, ActorError>	persistence-event-adapters
+pub fn fraktor_persistence_kernel::adapter::WriteEventAdapter::to_journal(&self, event: &Message) -> Result<Message, ActorError>	persistence-event-adapters
 pub fn fraktor_persistence_kernel::delivery::AtLeastOnceDelivery::complete_recovery(&mut self, now: u64) -> RedeliveryTick<D, M> where D: Clone, M: Clone	persistence-state-and-delivery
 pub fn fraktor_persistence_kernel::delivery::AtLeastOnceDelivery::confirm_delivery(&mut self, delivery_id: u64) -> bool	persistence-state-and-delivery
 pub fn fraktor_persistence_kernel::delivery::AtLeastOnceDelivery::deliver(&mut self, destination: D, build_message: impl FnOnce(u64) -> M, now: u64) -> Result<Option<UnconfirmedDelivery<D, M>>, DeliveryError> where D: Clone, M: Clone	persistence-state-and-delivery
@@ -9801,6 +9815,9 @@ pub struct fraktor_persistence_domain::event_sourcing::SnapshotSelectionCriteria
 pub struct fraktor_persistence_domain::journal_failure::JournalFailureBackoff	persistence-failure-backoff
 pub struct fraktor_persistence_domain::journal_failure::PendingRestart	data-value
 pub struct fraktor_persistence_kernel::OperationTimeouts	persistence-operation-timeouts
+pub struct fraktor_persistence_kernel::adapter::EventAdapter	persistence-event-adapters
+pub struct fraktor_persistence_kernel::adapter::EventAdapterSettings	persistence-event-adapters
+pub struct fraktor_persistence_kernel::adapter::EventAdapters	persistence-event-adapters
 pub struct fraktor_persistence_kernel::adapter::PersistentRepr	data-value
 pub struct fraktor_persistence_kernel::delivery::AtLeastOnceDelivery<D, M>	persistence-state-and-delivery
 pub struct fraktor_persistence_kernel::delivery::DeliverySnapshot<D, M>	data-value
@@ -10507,7 +10524,8 @@ pub trait fraktor_edge_port::EdgeClockPort	edge-port-dto
 pub trait fraktor_edge_port::EdgeCodecPort	edge-port-dto
 pub trait fraktor_edge_port::EdgeLinkPort	edge-port-dto
 pub trait fraktor_edge_port::EdgeTimerPort	edge-port-dto
-pub trait fraktor_persistence_kernel::adapter::EventAdapter<E>: Send + Sync + 'static	persistence-recovery-and-journal
+pub trait fraktor_persistence_kernel::adapter::ReadEventAdapter: Send + Sync + 'static	persistence-event-adapters
+pub trait fraktor_persistence_kernel::adapter::WriteEventAdapter: Send + Sync + 'static	persistence-event-adapters
 pub trait fraktor_persistence_port::PersistencePluginRegistry: Send + Sync + 'static	persistence-plugin-registry
 pub trait fraktor_persistence_port::PortFuture: Future	persistence-port-future
 pub trait fraktor_persistence_port::PortFuture: Future + Send	persistence-port-future
