@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Replays `specs/user_boundary_end.qnt` against a hand-driven `ActorSystem`
+//! Replays `specs/interface/user_boundary_end_contract.qnt` against a hand-driven `ActorSystem`
 //! (#2611).
 
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -33,7 +33,7 @@ use quint_connect::runner::{run_test, Config, RunConfig};
 use quint_connect::{Driver, Result, State, Step};
 use serde::Deserialize;
 
-const SPEC: &str = "specs/impl/user_boundary_end.qnt";
+const SPEC: &str = "specs/interface/user_boundary_end_contract.qnt";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(tag = "tag")]

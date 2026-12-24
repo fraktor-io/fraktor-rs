@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Replays `specs/calling_thread_sender_panic.qnt` against a real `ActorSystem`
+//! Replays `specs/interface/calling_thread_sender_panic_contract.qnt` against a real `ActorSystem`
 //! without a failure catcher (#2658).
 
 use std::panic::{self, AssertUnwindSafe};
@@ -35,7 +35,7 @@ use quint_connect::runner::{run_test, Config, RunConfig};
 use quint_connect::{Driver, Result, State, Step};
 use serde::Deserialize;
 
-const SPEC: &str = "specs/impl/calling_thread_sender_panic.qnt";
+const SPEC: &str = "specs/interface/calling_thread_sender_panic_contract.qnt";
 const CALLING_THREAD: &str = "calling-thread-mbt";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
@@ -68,9 +68,7 @@ struct PanicOnce {
 
 impl Actor for PanicOnce {
   fn receive(&mut self, _: &mut ActorContext<'_>, _: Message) -> std::result::Result<(), ActorError> {
-    if self.should_panic.swap(false, Ordering::AcqRel) {
-      panic!("calling-thread panic");
-    }
+    assert!(!self.should_panic.swap(false, Ordering::AcqRel), "calling-thread panic");
     self.received.fetch_add(1, Ordering::AcqRel);
     Ok(())
   }

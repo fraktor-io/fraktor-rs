@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Replays `specs/fatal_run_end.qnt` against the real `ActorSystem` and
+//! Replays `specs/interface/fatal_run_end_contract.qnt` against the real `ActorSystem` and
 //! verifies the unwind order (`turn` -> `fatal` -> `in_run`) (#2639).
 
 use std::panic::{self, AssertUnwindSafe};
@@ -31,7 +31,7 @@ use quint_connect::runner::{run_test, Config, RunConfig};
 use quint_connect::{Driver, Result, State, Step};
 use serde::Deserialize;
 
-const SPEC: &str = "specs/impl/fatal_run_end.qnt";
+const SPEC: &str = "specs/interface/fatal_run_end_contract.qnt";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(tag = "tag")]

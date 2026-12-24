@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Replays `specs/coordinated_shutdown_dispatcher.qnt` against the real
+//! Replays `specs/interface/coordinated_shutdown_dispatcher_contract.qnt` against the real
 //! `CoordinatedShutdown` + `ActorSystem` pool (#2608).
 
 use std::future;
@@ -42,7 +42,7 @@ use quint_connect::runner::{run_test, Config, RunConfig};
 use quint_connect::{Driver, Result, State, Step};
 use serde::Deserialize;
 
-const SPEC: &str = "specs/impl/coordinated_shutdown_dispatcher.qnt";
+const SPEC: &str = "specs/interface/coordinated_shutdown_dispatcher_contract.qnt";
 const SYSTEM_NAME: &str = "ShutdownDispatcherMbt";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
