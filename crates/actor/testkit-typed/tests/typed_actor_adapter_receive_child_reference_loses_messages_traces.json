@@ -1,3 +1,0 @@
-{
-"childReceivesTest":[{"action":"init","behaviorVersion":{"#bigint":"1"},"lastHandledBy":{"#bigint":"0"},"lastOrder":"","unhandledCount":{"#bigint":"0"},"lastLogger":"","childDelivered":{"#bigint":"0"},"payload":"none"},{"action":"tellChild","behaviorVersion":{"#bigint":"1"},"lastHandledBy":{"#bigint":"0"},"lastOrder":"","unhandledCount":{"#bigint":"0"},"lastLogger":"","childDelivered":{"#bigint":"0"},"payload":"none"},{"action":"tellChild","behaviorVersion":{"#bigint":"1"},"lastHandledBy":{"#bigint":"0"},"lastOrder":"","unhandledCount":{"#bigint":"0"},"lastLogger":"","childDelivered":{"#bigint":"0"},"payload":"none"}]
-}

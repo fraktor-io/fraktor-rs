@@ -398,14 +398,6 @@ impl<T: Send + 'static> ActorAdapter<T> {
       || message.downcast_ref::<Box<dyn Any + Send>>().is_some_and(|inner| inner.is::<PoisonPill>())
   }
 
-  fn drain_pending_supervisor_signals(&mut self, classic: &mut ClassicActorContext<'_>) -> Result<(), ActorError> {
-    let signals = self.state.pending_supervisor_signals.take();
-    for signal in signals {
-      self.handle_supervisor_signal(classic, signal)?;
-    }
-    Ok(())
-  }
-
   fn terminated(&self, classic: &ClassicActorContext<'_>, terminated: &ClassicTerminated) -> Signal {
     let actor_ref: ActorRef<Infallible> =
       ActorRef::new(Arc::new(ClassicRef::new(terminated.target().clone(), classic.dead_letters())));
@@ -454,13 +446,12 @@ impl<T: Send + 'static> Actor for ActorAdapter<T> {
     Ok(())
   }
 
-  /// Handles the supervisor signals that wait, then `message`.
+  /// Handles `message`.
   ///
   /// Mirrors `ActorAdapter.aroundReceive`. A typed message is tried first:
   /// every other kind of input is a type of its own, so the order in which
   /// the kinds are tried does not change which branch takes an input.
   fn receive(&mut self, classic: &mut ClassicActorContext<'_>, message: Message) -> Result<(), ActorError> {
-    self.drain_pending_supervisor_signals(classic)?;
     if let Some(carried) = message.downcast_ref::<CarriedMessage<T>>() {
       // `ActorAdapter.aroundReceive` takes a signal before a protocol message.
       match carried.take() {
@@ -471,8 +462,8 @@ impl<T: Send + 'static> Actor for ActorAdapter<T> {
     } else if let Some(terminated) = message.downcast_ref::<ClassicTerminated>() {
       let signal = self.terminated(classic, terminated);
       self.handle_signal(classic, &signal)?;
-    } else if message.downcast_ref::<SupervisorSignal>().is_some() {
-      // Already drained above via `drain_pending_supervisor_signals`.
+    } else if let Some(signal) = message.downcast_ref::<SupervisorSignal>() {
+      self.handle_supervisor_signal(classic, *signal)?;
     } else if let Some(timer) = message.downcast_ref::<TimerMsg>() {
       // Mirrors `ActorAdapter.handleMessage`, which asks the timers before the
       // behavior sees a `TimerMsg` and drops one they no longer stand for.

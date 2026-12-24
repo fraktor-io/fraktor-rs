@@ -1,0 +1,182 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+//! The signals of a supervisor's timers reach its actor as messages do.
+//!
+//! Pekko sends `ScheduledRestart` and `ResetRestartCount` with `scheduleOnce`
+//! and drops the handle (`Supervision.scala:386,403`), so they wait in the
+//! mailbox behind the messages that came before, and none is cancelled.
+//! Pekko's `SupervisionSpec` has no case for either.
+
+use std::{
+  mem,
+  sync::{Arc, Mutex},
+  time::Duration,
+};
+
+use fraktor_actor_kernel::kernel::{
+  actor::{actor_ref::ActorRef as ClassicActorRef, dead_letter::SuppressedDeadLetter, supervision::ActorError},
+  event::EventClass,
+  message::Message,
+};
+use fraktor_actor_typed::{
+  actor_ref::ActorRef,
+  behavior::{BackoffSupervisorStrategy, Behavior, Behaviors, SupervisorStrategy},
+  context::ActorContext,
+};
+use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, ManualTime, TestException};
+
+const BACKOFF: Duration = Duration::from_millis(100);
+/// Shortly before a timer that is set at the same time and lasts `BACKOFF`.
+const AHEAD: Duration = Duration::from_millis(99);
+
+type Log = Arc<Mutex<Vec<&'static str>>>;
+
+fn taken(log: &Log) -> Vec<&'static str> {
+  mem::take(&mut *log.lock().expect("log"))
+}
+
+fn backoff() -> BackoffSupervisorStrategy {
+  SupervisorStrategy::restart_with_backoff(BACKOFF, BACKOFF, 0.0).with_reset_backoff_after(BACKOFF)
+}
+
+/// Logs its starts and its messages, fails at `fail`, and has the scheduler
+/// send it the word behind `later ` shortly before the next timer of its
+/// supervisor ends.
+fn logging(log: &Log, strategy: BackoffSupervisorStrategy, timeout: Option<Duration>) -> Behavior<&'static str> {
+  let log = Arc::clone(log);
+  Behaviors::setup(move |ctx: &mut dyn ActorContext<&'static str>| {
+    log.lock().expect("log").push("started");
+    if let Some(timeout) = timeout {
+      ctx.set_receive_timeout(timeout, "timeout");
+    }
+    let log = Arc::clone(&log);
+    Behaviors::try_receive(move |ctx: &mut dyn ActorContext<&'static str>, message: &'static str| {
+      log.lock().expect("log").push(message);
+      if let Some(word) = message.strip_prefix("later ") {
+        let own = ctx.self_ref();
+        drop(ctx.schedule_once(AHEAD, &own, word));
+      }
+      if message == "fail" {
+        return Err(ActorError::from(TestException::new("fail")));
+      }
+      Ok(Behaviors::same())
+    })
+  })
+  .on_failure::<TestException>(strategy)
+}
+
+struct Run {
+  kit: ActorTestKit,
+  time: ManualTime,
+  log: Log,
+  actor: ActorRef<&'static str>,
+}
+
+impl Run {
+  fn start(name: &str, strategy: BackoffSupervisorStrategy, timeout: Option<Duration>) -> Self {
+    let kit = ActorTestKit::with_setup(name, ManualTime::config());
+    let time = ManualTime::from_system(kit.system());
+    let log = Log::default();
+    let actor = kit.spawn(logging(&log, strategy, timeout));
+    let run = Self { kit, time, log, actor };
+    run.pass(Duration::ZERO);
+    assert_eq!(taken(&run.log), ["started"]);
+    run
+  }
+
+  /// Moves the clock, which puts what is due into the mailbox in the order of
+  /// time, and then runs the actor.
+  fn pass(&self, amount: Duration) {
+    self.time.time_passes(amount);
+    self.time.time_passes(Duration::ZERO);
+  }
+
+  /// Sends the messages, and returns what the actor logged.
+  fn tell(&self, messages: &[&'static str]) -> Vec<&'static str> {
+    for message in messages {
+      self.actor.tell(message);
+    }
+    self.pass(Duration::ZERO);
+    taken(&self.log)
+  }
+}
+
+// `Supervision.scala:282-296`
+#[test]
+fn a_message_ahead_of_the_end_of_the_backoff_is_dropped_when_the_stash_is_full() {
+  let run = Run::start("ahead-of-restart", backoff().with_stash_capacity(1), None);
+  let dropped = run.kit.create_dropped_message_probe();
+  assert_eq!(run.tell(&["later second", "fail", "first"]), ["later second", "fail"]);
+
+  run.pass(BACKOFF);
+
+  assert_eq!(taken(&run.log), ["started", "first"]);
+  assert_eq!(dropped.receive_message().with_message(|word: &&'static str| *word), Some("second"));
+}
+
+// `Supervision.scala:245-250,336-347`
+#[test]
+fn a_failure_ahead_of_the_reset_counts_with_the_old_restart_count() {
+  let run = Run::start("ahead-of-reset", backoff().with_max_restarts(1), None);
+  assert_eq!(run.tell(&["fail"]), ["fail"]);
+  run.pass(BACKOFF);
+  assert_eq!(run.tell(&["later fail"]), ["started", "later fail"]);
+
+  run.pass(BACKOFF);
+  run.pass(BACKOFF);
+
+  assert_eq!(taken(&run.log), ["fail"], "the supervisor gives up at the second failure");
+}
+
+// `Supervision.scala:202-207,386,403`
+#[test]
+fn a_stop_during_the_second_backoff_leaves_the_signals_of_both_timers_to_the_dead_letters() {
+  let run = Run::start("both-signals", backoff(), None);
+  run.tell(&["fail"]);
+  run.pass(BACKOFF);
+  run.tell(&["fail"]);
+  let suppressed = Log::default();
+  let written = Arc::clone(&suppressed);
+  let system = run.kit.system().classic();
+  let listener = system.downgrade().function_ref("suppressed", move |_: Option<&ClassicActorRef>, _: Message| {
+    written.lock().expect("log").push("suppressed");
+  });
+  assert!(system.event_stream().subscribe(Some(listener), EventClass::of::<SuppressedDeadLetter>()));
+
+  run.kit.stop(&run.actor);
+  run.pass(BACKOFF);
+
+  assert_eq!(taken(&suppressed), ["suppressed", "suppressed"]);
+}
+
+// `ResetRestartCount` does not have `NotInfluenceReceiveTimeout`
+// (`Supervision.scala:205-207`), so also an outdated one starts the timeout again.
+#[test]
+fn an_outdated_reset_starts_the_receive_timeout_again() {
+  let run = Run::start("outdated-reset", backoff().with_reset_backoff_after(BACKOFF * 5 / 2), Some(BACKOFF * 2));
+  run.tell(&["fail"]);
+  run.pass(BACKOFF);
+  // This start sets a reset that ends at 3.5 backoffs.
+  assert_eq!(run.tell(&["fail"]), ["started", "fail"]);
+  run.pass(BACKOFF);
+  assert_eq!(taken(&run.log), ["started"], "at 2 backoffs, with a timeout that ends at 4");
+
+  run.pass(BACKOFF * 8 / 5);
+  run.pass(BACKOFF * 3 / 5);
+
+  assert_eq!(taken(&run.log), Vec::<&str>::new(), "at 4.2 backoffs");
+}

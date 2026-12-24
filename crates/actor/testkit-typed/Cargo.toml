@@ -112,10 +112,6 @@ name = "system_actor_supervision_mbt_test"
 path = "tests/system_actor_supervision_mbt_test.rs"
 
 [[test]]
-name = "typed_actor_adapter_receive_mbt_test"
-path = "tests/typed_actor_adapter_receive_mbt_test.rs"
-
-[[test]]
 name = "typed_ask_pattern_mbt_test"
 path = "tests/typed_ask_pattern_mbt_test.rs"
 
