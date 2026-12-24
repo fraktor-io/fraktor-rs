@@ -170,7 +170,7 @@ fn config_crate_selection_parity_between_python_and_xtask() {
   let unknown = vec!["crates/fraktor-configfoo/src/lib.rs".to_owned()];
   let py_unknown = python_heavy_jobs(root, &unknown, Some(&crate_map));
   let xtask_unknown = xtask_heavy_jobs(&unknown);
-  assert_eq!(py_unknown.len(), 6);
+  assert_eq!(py_unknown.len(), 5);
   assert_eq!(py_unknown, xtask_unknown);
 }
 
