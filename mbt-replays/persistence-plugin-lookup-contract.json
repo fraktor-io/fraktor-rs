@@ -1,0 +1,16 @@
+{
+  "spec": "crates/persistence/bundle/specs/persistence_plugin_lookup_contract.qnt",
+  "source": "crates/persistence/kernel/tests/quint_replays/persistence_plugin_lookup_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-persistence-kernel",
+  "role": "positive",
+  "mode": "quint-connect",
+  "negative_controls": [
+    "persistence-plugin-lookup-contract-mutants"
+  ],
+  "package": "fraktor-persistence-kernel",
+  "target": "quint_replays",
+  "job": "quint",
+  "step": "Persistence kernel MBT",
+  "test": "persistence_plugin_lookup_mbt_test::plugins_are_looked_up_as_the_contract_says"
+}
