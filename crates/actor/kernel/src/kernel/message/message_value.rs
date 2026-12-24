@@ -407,6 +407,11 @@ impl Message {
     Arc::ptr_eq(&self.payload, &other.payload)
   }
 
+  /// Returns whether another handle shares the payload.
+  pub(crate) fn is_shared(&self) -> bool {
+    Arc::strong_count(&self.payload) > 1
+  }
+
   /// Returns the type of the payload it carries.
   ///
   /// A publisher that receives a `Message` needs this to route the message by
