@@ -1,0 +1,13 @@
+{
+  "spec": "crates/persistence/kernel/specs/persistence_recovery_permitter.qnt",
+  "source": "crates/persistence/kernel/tests/quint_replays/recovery_permitter_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-persistence-kernel",
+  "role": "negative",
+  "mode": "quint-connect",
+  "package": "fraktor-persistence-kernel",
+  "target": "quint_replays",
+  "job": "quint",
+  "step": "Persistence kernel MBT",
+  "test": "recovery_permitter_mbt_test::recovery_permitter_rejects_each_broken_model"
+}

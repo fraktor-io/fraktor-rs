@@ -22,18 +22,17 @@
 //! there, the two about the fallback sections among them. `lookupBugCreatesASecond`
 //! is left out, too: the extension cannot be made to create a second plugin.
 //!
-//! The test stands in for two things that the configuration of Pekko brings:
+//! The test stands in for:
 //!
-//! - The section of `pekko.persistence.no-snapshot-store` (`reference.conf:53-55`).
-//!   The extension does not register it by itself until `NoSnapshotStore` is ported,
-//!   so [`SECTIONS`] supplies a plugin at that path
-//!   (`docs/pekko-differences/2587-no-snapshot-store.yaml`).
-//! - The fallback sections. `Plugin.property` is the value that a plugin gets after
-//!   the fallback. [`SECTIONS`] has that value, so the replay shows that the plugin
-//!   of the right path is created, and not how a fallback is merged.
+//! - The fallback sections. `Plugin.property` is the value that a plugin gets after the fallback.
+//!   [`SECTIONS`] has that value, so the replay shows that the plugin of the right path is created,
+//!   and not how a fallback is merged. (`NO_STORE` is overridden in [`SECTIONS`] so the probe actor
+//!   reports `property = 6`.)
 
-use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::{
+  sync::{Arc, Mutex},
+  time::Duration,
+};
 
 use fraktor_actor_kernel::kernel::{
   actor::{
