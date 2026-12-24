@@ -45,13 +45,17 @@ use crate::kernel::{
 
 use super::cell::{CellActivity, CellFrame, CellSetup, CreationFailure};
 use super::timing::NotInfluenceSnapshot;
-use fraktor_actor_port::supervision::FailureCatcher;
-use fraktor_actor_port::PanicPayload;
-
-/// A reply to send to `reply_to` after the actor it was registered on stops.
 use alloc::collections::btree_map::Entry;
 use alloc::vec;
 use core::mem;
+use fraktor_actor_port::supervision::FailureCatcher;
+use fraktor_actor_port::PanicPayload;
+
+#[cfg(test)]
+#[path = "actor_cell_test.rs"]
+mod tests;
+
+/// A reply to send to `reply_to` after the actor it was registered on stops.
 pub(crate) struct DeferredReply {
   pub(crate) reply_to: ActorRef,
   pub(crate) message: Message,
@@ -407,12 +411,6 @@ impl ActorCell {
   /// Returns the DeathWatch state of this cell to change.
   pub(crate) fn death_watch_mut(&mut self) -> &mut DeathWatch {
     &mut self.local.death_watch
-  }
-
-  /// Returns the stash and mailbox capacity limits of this cell.
-  #[cfg(test)]
-  pub(crate) fn capacities(&self) -> (CapacityLimit, CapacityLimit) {
-    self.local.capacities
   }
 
   /// Takes every stashed envelope out of this cell.
