@@ -20,19 +20,25 @@
 mod per_thread_queue_mbt_test;
 
 use alloc::{boxed::Box, string::String, sync::Arc as AllocArc, vec::Vec};
-use core::sync::atomic::{AtomicUsize, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use core::time::Duration;
 use std::sync::{mpsc, Barrier, Mutex as StdMutex};
 use std::thread::{self, ThreadId};
 
+use fraktor_actor_port::sync::LockFactory;
+
 use super::CallingThreadQueue;
+use crate::kernel::actor::actor_ref::ActorRef;
 use crate::kernel::actor::actor_system::ActorSystem;
+use crate::kernel::actor::dispatch_settings::{DispatchSettings, MailboxKind, MailboxSemantics};
 use crate::kernel::actor::setup::ActorSystemSetup;
 use crate::kernel::actor::supervision::ActorError;
 use crate::kernel::actor::{Actor, ActorContext, Props};
 use crate::kernel::dispatch::calling_thread::ManualTask;
 use crate::kernel::dispatch::mailbox::Mailbox;
-use crate::kernel::dispatch::message_queue::{BoundedQueue, MessageQueue};
+use crate::kernel::dispatch::message_queue::{
+  BoundedQueue, MessagePriority, MessageQueue, MessageQueueFactory, PriorityQueue,
+};
 use crate::kernel::dispatch::{DispatcherConfig, DispatcherKind, Dispatchers};
 use crate::kernel::message::{Envelope, Message};
 use crate::kernel::sync::{Arc, SpinLockFactory};
@@ -312,4 +318,90 @@ fn concurrent_send_racing_with_resume_never_strands_messages() {
     assert_eq!(seen.len(), round + 1, "message from round {round} was stranded: {seen:?}");
     assert_eq!(seen[round], round);
   }
+}
+
+/// During `resume`, `gather_other_threads` must invoke user-defined
+/// `MessageQueue::classify` callbacks outside any mailbox lock so a reentrant
+/// send back to the same actor cannot deadlock (invariant I16, #2528).
+#[test]
+fn resume_with_reentrant_priority_classify_callback_does_not_deadlock() {
+  struct ReentrantPriorityFactory {
+    target: AllocArc<StdMutex<Option<(ActorRef, ActorRef)>>>,
+    trigger_on_resume: AllocArc<AtomicBool>,
+  }
+
+  impl MessageQueueFactory for ReentrantPriorityFactory {
+    fn create_queue(&self, locks: &dyn LockFactory) -> Arc<dyn MessageQueue> {
+      let target = AllocArc::clone(&self.target);
+      let trigger = AllocArc::clone(&self.trigger_on_resume);
+      Arc::from(Box::new(PriorityQueue::new(
+        move |message| {
+          if let Some(&label) = message.downcast_ref::<&'static str>() {
+            if label == "from-other" && trigger.swap(false, Ordering::SeqCst) {
+              if let Some((actor, sender)) = target.lock().unwrap().clone() {
+                actor.tell("reentrant-from-classify", sender);
+              }
+            }
+          }
+          MessagePriority::new(0)
+        },
+        false,
+        locks,
+      )) as Box<dyn MessageQueue>)
+    }
+  }
+
+  struct Recorder {
+    handled: AllocArc<StdMutex<Vec<&'static str>>>,
+  }
+  impl Actor for Recorder {
+    fn receive(&mut self, _context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
+      let label = *message.downcast_ref::<&'static str>().expect("str label");
+      self.handled.lock().unwrap().push(label);
+      Ok(())
+    }
+  }
+
+  const PRIORITY_MAILBOX: &str = "reentrant-priority-mailbox";
+  let target = AllocArc::new(StdMutex::new(None));
+  let trigger_on_resume = AllocArc::new(AtomicBool::new(false));
+  let factory = Arc::new(ReentrantPriorityFactory {
+    target: AllocArc::clone(&target),
+    trigger_on_resume: AllocArc::clone(&trigger_on_resume),
+  });
+  let dispatchers = Dispatchers::with_defaults()
+    .with_config_if_absent(DispatcherConfig { id: String::from(CALLING_ID), kind: DispatcherKind::CallingThread });
+  let mut mailboxes = DispatchSettings::default();
+  mailboxes.set_mailbox_kind(PRIORITY_MAILBOX, MailboxKind::Custom(factory, MailboxSemantics::Unbounded));
+  let setup = ActorSystemSetup::empty().with_setup(dispatchers).with_setup(mailboxes);
+  let mut system =
+    ActorSystem::with_setup("CallingPerThreadReentrantClassify", Arc::new(ChannelBoundary::new()), setup);
+
+  let handled = AllocArc::new(StdMutex::new(Vec::new()));
+  let handled_actor = AllocArc::clone(&handled);
+  let actor = system.actor_of(
+    Props::new(move || Recorder { handled: AllocArc::clone(&handled_actor) })
+      .with_dispatcher(CALLING_ID)
+      .with_mailbox(PRIORITY_MAILBOX),
+  );
+  system.run_until_idle();
+
+  let no_sender = system.dead_letters();
+  *target.lock().unwrap() = Some((actor.clone(), no_sender.clone()));
+
+  let mailbox = actor.mailbox_endpoint().expect("mailbox endpoint");
+  assert!(mailbox.suspend(), "suspend actor");
+
+  let actor_other = actor.clone();
+  let sender_other = no_sender;
+  thread::spawn(move || actor_other.tell("from-other", sender_other)).join().unwrap();
+
+  trigger_on_resume.store(true, Ordering::SeqCst);
+  assert!(mailbox.resume(), "resume actor");
+  assert!(Mailbox::schedule(&mailbox));
+
+  let seen = handled.lock().unwrap().clone();
+  assert!(seen.contains(&"from-other"), "gathered message must be delivered: {seen:?}");
+  assert!(seen.contains(&"reentrant-from-classify"), "reentrant classify message must be delivered: {seen:?}");
+  assert_eq!(seen.len(), 2, "expected exactly 2 delivered messages: {seen:?}");
 }
