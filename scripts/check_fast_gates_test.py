@@ -129,7 +129,7 @@ class FastGatesTest(unittest.TestCase):
 
     def test_python_code_no_slow_test_declares_runs_every_python_test(self) -> None:
         everything = [test.path for test in PYTHON_TESTS]
-        for path in ("tools/merge-gate/review_threads_gate.py", "scripts/mbt_registry_test.py"):
+        for path in ("scripts/gha_expr.py", "scripts/mbt_registry_test.py"):
             with self.subTest(path=path):
                 self.git("reset", "-q", "--hard", "HEAD")
                 self.git("clean", "-qfd", "--exclude=node_modules")

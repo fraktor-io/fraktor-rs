@@ -61,7 +61,6 @@ GATE_INPUTS = {
         "tools/license-headers/*",
         "tools/pekko-source/*",
         "tools/syn-check/*",
-        "tools/merge-gate/*",
         "tools/lean/*",
         ".github/workflows/*",
         ".github/actions/*",
