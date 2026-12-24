@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // spec-kind: impl
 //
-// How a function reference of an actor ends (#2370, #2508). The thread that ends
-// it goes through several sections of locks. Other threads come in between any
+// How a function reference of an actor ends (#2370, #2508, #2721). The thread that
+// ends it goes through several sections of locks. Other threads come in between any
 // two of them.
 //
 // Pekko v2.0.0:
@@ -33,6 +33,10 @@
 //   that takes the sets also takes the reference off the table. So a second thread
 //   can still find a reference whose function is gone. It swaps nothing, and one
 //   of the two gets the sets.
+// - In Pekko an actor that takes a reference has its cell. Here it takes them from
+//   the moment its parent has made it. A parent that stops before it supervises the
+//   actor gives it up. The actor never starts, and its references end as those of
+//   any other actor do.
 //
 // The model follows one reference, which watches one actor. It leaves out the
 // callbacks that run when a reference has ended, and the functions directly below
@@ -40,12 +44,15 @@
 module function_ref_end {
   // The steps of `stop_function_ref`: the close of its boundary, the section that
   // takes it off the table, `release_non_cell_watches` and `tell_non_cell_watchers`.
-  // Then a thread that ends the owner tells those who watch the owner. `Watch` and
+  // Then a thread that ends the owner, in `finish_terminate` or, if it never starts,
+  // in `abort_unstarted_child`, tells those who watch the owner. `Watch` and
   // `Unwatch` are `non_cell_add_watcher` and `non_cell_rem_watcher`. `EndSystem`
   // is `begin_termination` and what the pools do then: the owner ends, and after
   // it the system.
   type Section = Swap | Take | Release | Tell | Leave | Watch | Unwatch | EndSystem | Over
 
+  // The owner has started.
+  var started: bool
   // A message to the reference runs its function.
   var open: bool
   // The reference is in the table.
@@ -69,7 +76,8 @@ module function_ref_end {
   // `first`, or ends the system.
   var places: str -> Section
 
-  action initWith(visit: Section): bool = all {
+  action initWith(visit: Section, starts: bool): bool = all {
+    started' = starts,
     open' = true,
     listed' = true,
     holds' = true,
@@ -84,7 +92,8 @@ module function_ref_end {
 
   action init = {
     nondet visit = Set(Swap, Watch, Unwatch, EndSystem).oneOf()
-    initWith(visit)
+    nondet starts = Set(true, false).oneOf()
+    initWith(visit, starts)
   }
 
   // What the thread does next. It has nothing to do in a section that another
@@ -121,6 +130,7 @@ module function_ref_end {
     nondet isLast = Set(after == Over).oneOf()
     all {
       now != Over,
+      started' = started,
       open' = (open and now != Swap and not(endsAll)),
       listed' = (listed and not(takes)),
       holds' = (holds and now != Release and not(endsAll)),
@@ -148,6 +158,7 @@ module function_ref_end {
   // Whatever has been left ends with the system.
   action shutDown = all {
     over,
+    started' = started,
     open' = open,
     listed' = listed,
     holds' = holds,
@@ -187,7 +198,7 @@ module function_ref_end {
   val invariant = and { closedFirst, letsGoFirst, toldOnce, listIsRight, ownerLast, endsAtLast }
 
   // The owner ends the reference that another thread has begun to remove.
-  run ownerEndsInsideTheRemovalTest = initWith(Swap)
+  run ownerEndsInsideTheRemovalTest = initWith(Swap, true)
     .then(goOnWith("stop"))
     .then(3.reps(_ => goOnWith("visitor")))
     .expect(told.get("first") == 1 and not(ownerTold))
@@ -197,15 +208,24 @@ module function_ref_end {
     .expect(ownerTold and over and invariant)
 
   // The removal has taken the reference, and the owner does not wait for it.
-  run ownerDoesNotWaitForTheRemovalTest = initWith(Swap)
+  run ownerDoesNotWaitForTheRemovalTest = initWith(Swap, true)
     .then(2.reps(_ => goOnWith("stop")))
     .then(goOnWith("visitor"))
     .expect(ownerTold and told.get("first") == 0)
     .then(2.reps(_ => goOnWith("stop")))
     .expect(told.get("first") == 1 and over and invariant)
 
+  // The parent gives up an owner that has a reference already.
+  run ownerThatNeverStartsEndsItsReferenceTest = initWith(Swap, false)
+    .then(4.reps(_ => goOnWith("visitor")))
+    .expect(not(listed or holds or ownerTold) and told.get("first") == 1)
+    .then(goOnWith("visitor"))
+    .expect(ownerTold)
+    .then(goOnWith("stop"))
+    .expect(over and invariant)
+
   // `late` comes when the function is gone and the list is not.
-  run watcherComesInsideTheStopTest = initWith(Watch)
+  run watcherComesInsideTheStopTest = initWith(Watch, true)
     .then(goOnWith("stop"))
     .then(goOnWith("visitor"))
     .expect(told.get("late") == 0)
@@ -213,7 +233,7 @@ module function_ref_end {
     .expect(told == Map("first" -> 1, "late" -> 1))
 
   // `late` comes when the list has been taken, and hears of the end before `first`.
-  run watcherComesAfterTheListIsTakenTest = initWith(Watch)
+  run watcherComesAfterTheListIsTakenTest = initWith(Watch, true)
     .then(2.reps(_ => goOnWith("stop")))
     .then(goOnWith("visitor"))
     .expect(told == Map("first" -> 0, "late" -> 1))
@@ -221,7 +241,7 @@ module function_ref_end {
     .expect(told == Map("first" -> 1, "late" -> 1))
 
   // The system ends while a thread still has to tell `first`, and does not wait.
-  run systemEndsInsideTheStopTest = initWith(EndSystem)
+  run systemEndsInsideTheStopTest = initWith(EndSystem, true)
     .then(2.reps(_ => goOnWith("stop")))
     .then(goOnWith("visitor"))
     .expect(down and told.get("first") == 0)

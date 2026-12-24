@@ -3738,6 +3738,8 @@ impl SharedTables {
       pool.abandon();
     }
     let child = &entry.self_ref;
+    // Nobody can register one any more, because the child has left the table.
+    self.close_and_stop_function_refs_of(child);
     let mut drain = entry.mailbox.close();
     let parent = drain.cell.as_ref().and_then(|cell| cell.parent());
     if let Some(parent) = parent {
