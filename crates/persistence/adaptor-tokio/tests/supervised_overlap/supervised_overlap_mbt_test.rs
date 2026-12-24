@@ -19,8 +19,7 @@
 use std::{
   collections::{BTreeMap, BTreeSet},
   sync::mpsc::Sender,
-  thread::sleep,
-  time::{Duration, Instant},
+  time::Duration,
 };
 
 use fraktor_persistence_adaptor_tokio::{
@@ -38,12 +37,11 @@ use tokio::{
 
 use crate::{
   gated_store::GatedStore,
-  mbt_support_test::{assert_rejects_mutants, pick, replay_mbt, Mutant},
+  mbt_support_test::{assert_rejects_mutants, pick, replay_mbt, Mutant, Threaded},
   overlap_test::request,
 };
 
 const SPEC: &str = "specs/persistence_supervised_overlap.qnt";
-const SETTLE_LIMIT: Duration = Duration::from_millis(100);
 const KINDS: [&str; 3] = ["write", "replay", "saveSnapshot"];
 
 #[derive(Debug, Deserialize, PartialEq, Serialize)]
@@ -121,38 +119,6 @@ impl Overlap {
     self.calls.insert(id, Call { kind, pid, request_id, ended: false, outcome: None });
   }
 
-  /// Takes the replies until every call has reached a state that does not depend on another call.
-  /// A held reply, a call behind a blocked one, and every step after the runtime has stopped take the whole
-  /// `SETTLE_LIMIT`.
-  fn settle(&mut self) {
-    let deadline = Instant::now() + dilated(SETTLE_LIMIT);
-    while Instant::now() < deadline && !self.is_settled() {
-      let Self { receiver, supervisor, calls, .. } = self;
-      let reply =
-        receiver.block_on(async { timeout(dilated(Duration::from_millis(1)), supervisor.recv_reply()).await });
-      let Ok(reply) = reply else { continue };
-      let reply = reply.expect("the supervisor keeps its sender");
-      let (id, call) =
-        calls.iter_mut().find(|(_, call)| call.request_id == reply.request_id).expect("a submitted call");
-      assert_eq!(call.outcome, None, "one reply for each call");
-      call.outcome = Some(match reply.outcome {
-        | Ok(_) => "answered",
-        | Err(TokioDriverError::Cancelled) => "cancelled",
-        | Err(TokioDriverError::RuntimeStopped) => "stopped",
-        | Err(other) => panic!("unexpected end {other}"),
-      });
-      if self.is_ordered && call.kind == "write" {
-        self.replied.push(id.clone());
-      }
-    }
-  }
-
-  fn is_settled(&self) -> bool {
-    self.runtime.is_some()
-      && self.received().len() == self.calls.len()
-      && self.calls.values().all(|call| call.phase() != "held")
-  }
-
   /// The IDs of the calls that the store has received, with their ends. The calls of one kind for one
   /// persistence ID arrive in the order of their requests.
   fn received(&self) -> Vec<(String, bool)> {
@@ -187,10 +153,6 @@ impl Driver for Overlap {
         let call = self.calls.get_mut(&id).expect("a submitted call");
         self.store.answer(call.kind, &call.pid);
         call.ended = true;
-        let deadline = Instant::now() + dilated(SETTLE_LIMIT);
-        while Instant::now() < deadline && !self.received().contains(&(id.clone(), true)) {
-          sleep(dilated(Duration::from_millis(1)));
-        }
       },
       | "Cancel" => {
         let call = self.calls.get_mut(&pick::<String>(step, "id")).expect("a submitted call");
@@ -208,8 +170,35 @@ impl Driver for Overlap {
       },
       | other => panic!("unknown action {other}"),
     }
-    self.settle();
     Ok(())
+  }
+}
+
+impl Threaded for Overlap {
+  /// Takes a reply, if one arrives within a millisecond.
+  fn observe(&mut self) {
+    let Self { receiver, supervisor, calls, .. } = self;
+    let reply = receiver.block_on(async { timeout(dilated(Duration::from_millis(1)), supervisor.recv_reply()).await });
+    let Ok(reply) = reply else { return };
+    let reply = reply.expect("the supervisor keeps its sender");
+    let (id, call) = calls.iter_mut().find(|(_, call)| call.request_id == reply.request_id).expect("a submitted call");
+    assert_eq!(call.outcome, None, "one reply for each call");
+    call.outcome = Some(match reply.outcome {
+      | Ok(_) => "answered",
+      | Err(TokioDriverError::Cancelled) => "cancelled",
+      | Err(TokioDriverError::RuntimeStopped) => "stopped",
+      | Err(other) => panic!("unexpected end {other}"),
+    });
+    if self.is_ordered && call.kind == "write" {
+      self.replied.push(id.clone());
+    }
+  }
+
+  /// Whether a reply is held, a call is behind a blocked one, or the runtime has stopped.
+  fn has_to_wait(&self) -> bool {
+    self.runtime.is_none()
+      || self.received().len() < self.calls.len()
+      || self.calls.values().any(|call| call.phase() == "held")
   }
 }
 
@@ -239,6 +228,8 @@ fn supervised_overlap_replays_all_runs() {
     ("differentPluginsTest", 7),
     ("cancelTest", 8),
     ("blockedWriteTest", 9),
+    ("blockedOneAfterAnotherTest", 7),
+    ("answeredBesideBlockedTest", 7),
     ("stoppedRuntimeTest", 5),
     ("stoppedRuntimeWithHeldReplyTest", 7),
   ];
@@ -308,7 +299,7 @@ fn supervised_overlap_rejects_broken_traces() {
         "if (isOrdered and isEnded(ends.get(id)) and waitsForWrite(kindOf, ends, id)) \"held\"",
         "if (isEnded(ends.get(id)) and waitsForWrite(kindOf, ends, id)) \"held\"",
       )],
-      violates: ("onlyOrderedWritesAreHeld", "answer"),
+      violates: ("onlyOrderedWritesAreHeld", "cancel"),
       diverges: concat!(
         r#"unorderedRepliesTest step 3 Answer.phases: expected {"a":"running","b":"held","c":"none"}, "#,
         r#"got {"a":"running","b":"answered","c":"none"}"#
@@ -362,6 +353,16 @@ fn supervised_overlap_rejects_broken_traces() {
         r#"blockedWriteTest step 4 Submit.handed: expected {"a":0,"b":0,"c":0}, "#,
         r#"got {"a":0,"b":0,"c":1}"#
       ),
+    },
+    Mutant {
+      name: "BugBlockedCallStopsEarlierCalls",
+      run: "answeredBesideBlockedTest",
+      edits: &[(
+        "finished' = finished.union(Set(id))",
+        "finished' = if (some(o => o.in(blocked) and samePlugin(o, kinds.get(id)))) finished else finished.union(Set(id))",
+      )],
+      violates: ("answeredCallsFinish", "answer"),
+      diverges: r#"answeredBesideBlockedTest step 6 Answer.finished: expected [], got ["b"]"#,
     },
     Mutant {
       name: "BugStoppedRuntimeSendsNoReply",

@@ -24,8 +24,10 @@ use std::{
   path::{Path, PathBuf},
   process::{self, Command},
   rc::Rc,
+  time::{Duration, Instant},
 };
 
+use fraktor_persistence_testkit::dilated;
 use quint_connect::{
   runner::{run_test, Config as Replay, TestConfig},
   Config, Driver, Result as QuintResult, State, Step,
@@ -34,6 +36,10 @@ use serde::{de::DeserializeOwned, Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 
 const SEED: &str = "0x739";
+/// How long the implementation gets for one step. Only a replay with an unexpected outcome takes that long.
+const STEP_LIMIT: Duration = Duration::from_secs(10);
+/// How long the implementation is watched while a part of it has to wait. A slow machine cannot fail a replay here.
+const WATCH: Duration = Duration::from_millis(100);
 
 /// A spec with `edits` applied, whose `run` the production code must leave as `diverges` says.
 pub(crate) struct Mutant<'a> {
@@ -47,25 +53,45 @@ pub(crate) struct Mutant<'a> {
 
 #[derive(Default)]
 struct Progress {
+  /// The divergence that a mutant has to cause.
+  expected: Option<String>,
   steps: Cell<usize>,
   action: RefCell<String>,
   divergence: RefCell<Option<String>>,
 }
 
+/// A driver whose implementation has threads of its own, so that it is not done when `step` returns.
+pub(crate) trait Threaded: Driver {
+  /// Takes in what the implementation does within a moment.
+  fn observe(&mut self);
+
+  /// Whether a part of the implementation has to wait for a later step.
+  fn has_to_wait(&self) -> bool;
+}
+
 struct Observed<D> {
-  driver: D,
+  driver: Rc<RefCell<D>>,
   progress: Rc<Progress>,
 }
 
-#[derive(Debug)]
-struct ObservedState<S> {
-  state: S,
-  progress: Option<Rc<Progress>>,
+/// The two sides of a comparison.
+enum ObservedState<D: Driver> {
+  Model(D::State),
+  Implementation(Observed<D>),
 }
 
-impl<'de, S: Deserialize<'de>> Deserialize<'de> for ObservedState<S> {
+impl<'de, D: Driver> Deserialize<'de> for ObservedState<D> {
   fn deserialize<De: Deserializer<'de>>(deserializer: De) -> Result<Self, De::Error> {
-    S::deserialize(deserializer).map(|state| Self { state, progress: None })
+    D::State::deserialize(deserializer).map(Self::Model)
+  }
+}
+
+impl<D: Driver> fmt::Debug for ObservedState<D> {
+  fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    match self {
+      | Self::Model(state) => state.fmt(f),
+      | Self::Implementation(observed) => D::State::from_driver(&observed.driver.borrow()).fmt(f),
+    }
   }
 }
 
@@ -75,18 +101,37 @@ impl fmt::Debug for Progress {
   }
 }
 
-impl<S: Serialize> PartialEq for ObservedState<S> {
+impl<D> PartialEq for ObservedState<D>
+where
+  D: Threaded,
+  D::State: Serialize,
+{
   /// `quint-connect` compares the model's state, on the left, with the implementation's.
+  ///
+  /// The outcome counts once it is the one that the test expects for this step, so no fixed time decides it.
   fn eq(&self, implementation: &Self) -> bool {
-    let progress = implementation.progress.as_ref().expect("the implementation's state is on the right");
-    let model = serde_json::to_value(&self.state).expect("model state");
-    let actual = serde_json::to_value(&implementation.state).expect("implementation state");
-    let Err(difference) = compare(&model, &actual) else {
-      return true;
+    let (Self::Model(model), Self::Implementation(Observed { driver, progress })) = (self, implementation) else {
+      panic!("the implementation's state is on the right");
     };
-    let step = progress.steps.get() - 1;
-    *progress.divergence.borrow_mut() = Some(format!("step {step} {}.{difference}", progress.action.borrow()));
-    false
+    let model = serde_json::to_value(model).expect("model state");
+    let step = format!("step {} {}.", progress.steps.get() - 1, progress.action.borrow());
+    let divergence = |driver: &D| {
+      let state = D::State::from_driver(driver).expect("implementation state");
+      let difference = compare(&model, &serde_json::to_value(state).expect("implementation state")).err()?;
+      Some(format!("{step}{difference}"))
+    };
+    let expected = progress.expected.clone().filter(|expected| expected.starts_with(&step));
+    let mut driver = driver.borrow_mut();
+    let started = Instant::now();
+    while divergence(&driver) != expected && started.elapsed() < dilated(STEP_LIMIT) {
+      driver.observe();
+    }
+    let started = Instant::now();
+    while driver.has_to_wait() && started.elapsed() < dilated(WATCH) {
+      driver.observe();
+    }
+    *progress.divergence.borrow_mut() = divergence(&driver);
+    progress.divergence.borrow().is_none()
   }
 }
 
@@ -102,27 +147,27 @@ pub(crate) fn compare(model: &Value, implementation: &Value) -> Result<(), Strin
   Ok(())
 }
 
-impl<D> State<Observed<D>> for ObservedState<D::State>
+impl<D> State<Observed<D>> for ObservedState<D>
 where
-  D: Driver,
-  D::State: Serialize + DeserializeOwned,
+  D: Threaded,
+  D::State: Serialize,
 {
-  fn from_driver(observed: &Observed<D>) -> QuintResult<Self> {
-    Ok(Self { state: D::State::from_driver(&observed.driver)?, progress: Some(Rc::clone(&observed.progress)) })
+  fn from_driver(Observed { driver, progress }: &Observed<D>) -> QuintResult<Self> {
+    Ok(Self::Implementation(Observed { driver: Rc::clone(driver), progress: Rc::clone(progress) }))
   }
 }
 
 impl<D> Driver for Observed<D>
 where
-  D: Driver,
-  D::State: Serialize + DeserializeOwned,
+  D: Threaded,
+  D::State: Serialize,
 {
-  type State = ObservedState<D::State>;
+  type State = ObservedState<D>;
 
   fn step(&mut self, step: &Step) -> QuintResult {
     self.progress.steps.set(self.progress.steps.get() + 1);
     self.progress.action.replace(step.action_taken.clone());
-    self.driver.step(step)
+    self.driver.borrow_mut().step(step)
   }
 
   fn config() -> Config {
@@ -137,16 +182,19 @@ pub(crate) fn pick<T: DeserializeOwned>(step: &Step, name: &str) -> T {
 }
 
 /// Replays `run` of `spec` over `driver`; a rejection names the step, action, field and values.
-fn replay<D>(spec: &str, run: &str, driver: D) -> Result<usize, String>
+/// A test that expects one gives it as `diverges`.
+fn replay<D>(spec: &str, run: &str, driver: D, diverges: Option<&str>) -> Result<usize, String>
 where
-  D: Driver,
-  D::State: Serialize + DeserializeOwned,
+  D: Threaded,
+  D::State: Serialize,
 {
-  let progress = Rc::new(Progress::default());
+  let expected = diverges.map(|diverges| diverges.trim_start_matches(run).trim_start().to_owned());
+  let progress = Rc::new(Progress { expected, ..Progress::default() });
   let config = Replay {
     test_name: run.into(),
     gen_config: TestConfig { spec: spec.into(), main: None, test: run.into(), max_samples: Some(1), seed: SEED.into() },
   };
+  let driver = Rc::new(RefCell::new(driver));
   let result = run_test(Observed { driver, progress: Rc::clone(&progress) }, config);
   let divergence = progress.divergence.take();
   match (result, divergence) {
@@ -159,20 +207,20 @@ where
 /// Asserts that the production code follows each run, given with its number of states.
 pub(crate) fn replay_mbt<D>(spec: &str, runs: &[(&str, usize)], driver: impl Fn() -> D)
 where
-  D: Driver,
-  D::State: Serialize + DeserializeOwned,
+  D: Threaded,
+  D::State: Serialize,
 {
   assert!(!runs.is_empty(), "no run to replay");
   for (run, states) in runs {
-    assert_eq!(replay(spec, run, driver()), Ok(*states), "{run}");
+    assert_eq!(replay(spec, run, driver(), None), Ok(*states), "{run}");
   }
 }
 
 /// Asserts that each mutant breaks its invariant term and that the production code rejects its run.
 pub(crate) fn assert_rejects_mutants<D>(spec: &str, mutants: &[Mutant<'_>], driver: impl Fn() -> D)
 where
-  D: Driver,
-  D::State: Serialize + DeserializeOwned,
+  D: Threaded,
+  D::State: Serialize,
 {
   assert!(!mutants.is_empty(), "no mutant to reject");
   let source = fs::read_to_string(spec).expect("read the spec");
@@ -180,7 +228,7 @@ where
   assert_eq!(fixed.violation("invariant"), None, "the invariant holds without a mutation");
   let unexpecting = SpecCopy::new(spec, "fixed", &without_expects(&source));
   for Mutant { name, run, edits, violates: (term, action), diverges } in mutants {
-    let unmutated = replay(unexpecting.path(), run, driver());
+    let unmutated = replay(unexpecting.path(), run, driver(), None);
     assert!(unmutated.is_ok(), "{name}: {run} diverges without the mutation: {unmutated:?}");
     let mut edited = source.clone();
     for (before, after) in *edits {
@@ -193,7 +241,7 @@ where
     assert_eq!(by_term.last().expect("a state")["mbt::actionTaken"], **action, "{name}: {term}");
     assert_eq!(by_term, by_invariant, "{name}: {term} and the invariant fail on the same trace");
     let replayed = SpecCopy::new(spec, name, &without_expects(&edited));
-    assert_eq!(replay(replayed.path(), run, driver()), Err((*diverges).into()), "{name}");
+    assert_eq!(replay(replayed.path(), run, driver(), Some(diverges)), Err((*diverges).into()), "{name}");
   }
 }
 
