@@ -144,6 +144,10 @@ fn record_reports(system: &mut ActorSystem) -> Arc<Mutex<Vec<(String, String)>>>
   recorded
 }
 
+fn count_rejection_reports(reports: &Arc<Mutex<Vec<(String, String)>>>) -> i64 {
+  reports.lock().unwrap().iter().filter(|(src, msg)| src == DISPATCHER_SRC && msg == REJECTED_TWICE).count() as i64
+}
+
 struct CountingActor;
 
 impl Actor for CountingActor {
@@ -239,10 +243,8 @@ impl Harness {
     assert!(wait_until(|| outcome.lock().unwrap().is_some()));
     rejecting.set(false);
     let (result, registered) = outcome.lock().unwrap().take().unwrap();
-    let count =
-      reports.lock().unwrap().iter().filter(|(src, msg)| src == DISPATCHER_SRC && msg == REJECTED_TWICE).count();
     self.state.child_registered = registered;
-    self.state.last_error_count = count as i64;
+    self.state.last_error_count = count_rejection_reports(&reports);
     self.state.last_outcome = if matches!(result, Err(ActorCreationError::RejectedExecution(_))) {
       String::from("plain_rejected_retained")
     } else {
@@ -282,6 +284,7 @@ impl Harness {
       .with_executor(DEFAULT_DISPATCHER_ID, Arc::new(pool(2)), Throughput::new(5))
       .with_executor(REJECTING_DISPATCHER, Arc::new(rejecting.clone()), Throughput::new(5));
     let mut system = pooled_system(dispatchers);
+    let reports = record_reports(&mut system);
     let restarts = Arc::new(AtomicUsize::new(0));
     let parent = system.actor_of(Props::new({
       let restarts = Arc::clone(&restarts);
@@ -291,7 +294,7 @@ impl Harness {
     assert!(wait_until(|| restarts.load(Ordering::SeqCst) == 1));
     rejecting.set(false);
     self.state.parent_restarts += restarts.load(Ordering::SeqCst) as i64;
-    self.state.last_error_count = 1;
+    self.state.last_error_count = count_rejection_reports(&reports);
     self.state.last_outcome = String::from("unhandled_parent_restarted");
     self.state.system_alive = !system.is_terminated();
   }
@@ -334,6 +337,7 @@ impl Harness {
       .with_executor(DEFAULT_DISPATCHER_ID, Arc::new(pool(2)), Throughput::new(5))
       .with_executor(REJECTING_DISPATCHER, Arc::new(rejecting.clone()), Throughput::new(5));
     let mut system = pooled_system(dispatchers);
+    let reports = record_reports(&mut system);
     let outcome = Arc::new(Mutex::new(None));
     let parent = system.actor_of(Props::new({
       let outcome = Arc::clone(&outcome);
@@ -350,7 +354,7 @@ impl Harness {
       | _ => false,
     };
     self.state.router_name_free = name_free && retry_ok;
-    self.state.last_error_count = 1;
+    self.state.last_error_count = count_rejection_reports(&reports);
     self.state.last_outcome =
       if has_config_rejection { String::from(expected_outcome) } else { String::from("unexpected") };
     self.state.system_alive = !system.is_terminated();
@@ -414,11 +418,12 @@ impl Harness {
       .with_executor(DEFAULT_DISPATCHER_ID, Arc::new(pool(2)), Throughput::new(5))
       .with_executor(REJECTING_DISPATCHER, Arc::new(rejecting.clone()), Throughput::new(5));
     let mut system = pooled_system(dispatchers);
+    let reports = record_reports(&mut system);
     let _actor = system.actor_of(Props::new(|| CountingActor).with_dispatcher(REJECTING_DISPATCHER));
     let terminated = wait_until(|| system.is_terminated());
     rejecting.set(false);
     self.state.system_alive = !terminated;
-    self.state.last_error_count = 1;
+    self.state.last_error_count = count_rejection_reports(&reports);
     self.state.last_outcome = String::from("system_actor_of_terminated");
   }
 

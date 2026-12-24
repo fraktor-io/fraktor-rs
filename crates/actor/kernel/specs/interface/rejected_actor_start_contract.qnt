@@ -39,7 +39,9 @@ module rejected_actor_start_contract {
     lastErrorCount' = 1,
   }
 
-  // Unhandled rejection from context.actor_of fails the parent to its supervisor.
+  // Unhandled rejection from context.actor_of fails the parent to its supervisor;
+  // restarting the parent with the surviving child on the rejecting dispatcher
+  // emits 1 attach rejection + 2 supervision system-message rejections (3 total).
   action spawnPlainUnhandled = all {
     systemAlive,
     parentRestarts < 2,
@@ -48,7 +50,7 @@ module rejected_actor_start_contract {
     routerNameFree' = routerNameFree,
     parentRestarts' = parentRestarts + 1,
     lastOutcome' = "unhandled_parent_restarted",
-    lastErrorCount' = 1,
+    lastErrorCount' = 3,
   }
 
   // Pool router whose router dispatcher rejects returns ConfigurationException
@@ -76,7 +78,8 @@ module rejected_actor_start_contract {
   }
 
   // Fixed pool router with accepting head dispatcher and rejecting routee
-  // dispatcher rolls back, returns ConfigurationException, and frees the name.
+  // dispatcher rolls back, returns ConfigurationException, and frees the name
+  // (1 routee attach rejection + 1 rollback stop rejection = 2).
   action spawnFixedPoolRouteeRejected = all {
     systemAlive,
     systemAlive' = true,
@@ -84,11 +87,12 @@ module rejected_actor_start_contract {
     routerNameFree' = true,
     parentRestarts' = parentRestarts,
     lastOutcome' = "fixed_pool_routee_rejected_config_err",
-    lastErrorCount' = 1,
+    lastErrorCount' = 2,
   }
 
   // Resizable pool router whose initial_resize routee dispatcher rejects rolls
-  // back, returns ConfigurationException, and frees the router name.
+  // back, returns ConfigurationException, and frees the router name
+  // (1 routee attach rejection + 1 rollback stop rejection = 2).
   action spawnResizablePoolRouteeRejected = all {
     systemAlive,
     systemAlive' = true,
@@ -96,7 +100,7 @@ module rejected_actor_start_contract {
     routerNameFree' = true,
     parentRestarts' = parentRestarts,
     lastOutcome' = "resizable_pool_routee_rejected_config_err",
-    lastErrorCount' = 1,
+    lastErrorCount' = 2,
   }
 
   // Parent suspended N = 1 time spawning a child on a rejecting dispatcher
@@ -164,7 +168,7 @@ module rejected_actor_start_contract {
     routerNameFree' = false,
     parentRestarts' = parentRestarts,
     lastOutcome' = "resizable_pool_routee_rejected_config_err",
-    lastErrorCount' = 1,
+    lastErrorCount' = 2,
   }
 
   action mutantSuspendedWrongErrorCount = all {
