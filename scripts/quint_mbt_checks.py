@@ -163,6 +163,8 @@ UNSHARDED_SUITES: tuple[tuple[int, str, tuple[str, ...]], ...] = (
             "--test",
             "persistence_tokio_driver_mbt_test",
             "--test",
+            "failed_snapshot_save",
+            "--test",
             "runtime_stop",
             "--test",
             "supervised_overlap",

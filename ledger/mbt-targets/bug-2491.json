@@ -1,0 +1,18 @@
+{
+  "issue": 2491,
+  "behavior": "When the save of a snapshot fails or exceeds its limit, the supervisor deletes every snapshot with that sequence number before the caller gets the failure. The deletion has no reply.",
+  "spec": "crates/persistence/adaptor-tokio/specs/persistence_failed_snapshot_save.qnt",
+  "module": "persistence_failed_snapshot_save",
+  "run": "failedSaveTest",
+  "replay": "persistence-failed-snapshot-save",
+  "evidence": {
+    "operation": "Save a snapshot with number 1. Save another one with number 2 in a store that keeps the data and answers with an error. Load the latest snapshot.",
+    "observation": "The store receives one deletion of number 2, and the recovery loads the snapshot with number 1.",
+    "pending": {
+      "reach": "The CI job for failed_snapshot_save_replays_all_runs is known once the pull request is open.",
+      "quint": "The CI job for the invariant eachFailureDeletesOnce is known once the pull request is open.",
+      "rust": "The CI job for failed_snapshot_save_rejects_broken_traces is known once the pull request is open.",
+      "before_fix": "On main, the store receives no deletion, and the recovery loads the snapshot with number 2 whose save has failed."
+    }
+  }
+}

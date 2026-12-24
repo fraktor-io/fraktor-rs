@@ -230,6 +230,9 @@ fn supervised_overlap_replays_all_runs() {
     ("blockedWriteTest", 9),
     ("blockedOneAfterAnotherTest", 7),
     ("answeredBesideBlockedTest", 7),
+    ("endOfASaveBehindABlockedOneTest", 7),
+    ("endOfASaveBehindTwoBlockedOnesTest", 8),
+    ("cancelledSaveBehindABlockedOneTest", 6),
     ("stoppedRuntimeTest", 5),
     ("stoppedRuntimeWithHeldReplyTest", 7),
   ];
@@ -299,7 +302,7 @@ fn supervised_overlap_rejects_broken_traces() {
         "if (isOrdered and isEnded(ends.get(id)) and waitsForWrite(kindOf, ends, id)) \"held\"",
         "if (isEnded(ends.get(id)) and waitsForWrite(kindOf, ends, id)) \"held\"",
       )],
-      violates: ("onlyOrderedWritesAreHeld", "cancel"),
+      violates: ("repliesAreHeldForAReason", "cancel"),
       diverges: concat!(
         r#"unorderedRepliesTest step 3 Answer.phases: expected {"a":"running","b":"held","c":"none"}, "#,
         r#"got {"a":"running","b":"answered","c":"none"}"#
@@ -312,7 +315,7 @@ fn supervised_overlap_rejects_broken_traces() {
         "if (isOrdered and isEnded(ends.get(id)) and waitsForWrite(kindOf, ends, id)) \"held\"",
         "if (isOrdered and isEnded(ends.get(id)) and some(o => isRunningWrite(kindOf, ends, o))) \"held\"",
       )],
-      violates: ("onlyOrderedWritesAreHeld", "submit"),
+      violates: ("repliesAreHeldForAReason", "submit"),
       diverges: concat!(
         r#"differentPluginsTest step 4 Answer.phases: expected {"a":"running","b":"running","c":"held"}, "#,
         r#"got {"a":"running","b":"running","c":"answered"}"#
@@ -363,6 +366,16 @@ fn supervised_overlap_rejects_broken_traces() {
       )],
       violates: ("answeredCallsFinish", "answer"),
       diverges: r#"answeredBesideBlockedTest step 6 Answer.finished: expected [], got ["b"]"#,
+    },
+    Mutant {
+      name: "BugEndOfASaveOvertakesABlockedOne",
+      run: "endOfASaveBehindABlockedOneTest",
+      edits: &[("if (before != Set()) outcomes else", "if (false) outcomes else")],
+      violates: ("saveEndsKeepTheirPlace", "answer"),
+      diverges: concat!(
+        r#"endOfASaveBehindABlockedOneTest step 3 Answer.phases: expected {"a":"answered","b":"running","c":"none"}, "#,
+        r#"got {"a":"held","b":"running","c":"none"}"#
+      ),
     },
     Mutant {
       name: "BugStoppedRuntimeSendsNoReply",
