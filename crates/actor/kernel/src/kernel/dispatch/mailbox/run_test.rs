@@ -1084,16 +1084,16 @@ mod close_cell_race {
     assert_eq!(tracker.live(), 1, "a failed try_schedule must not leak a reservation");
 
     let report = run.run(&mut (), None);
-    let RunOutcome::Again(again) = report.outcome else {
-      unreachable!("second message must keep the reservation via Again move");
-    };
-    assert_eq!(report.delivered, 1);
-    assert_eq!(tracker.live(), 1, "Again moves the existing reservation without changing the count");
+    assert!(matches!(report.outcome, RunOutcome::Again(_)), "second message must keep the reservation via Again move");
+    if let RunOutcome::Again(again) = report.outcome {
+      assert_eq!(report.delivered, 1);
+      assert_eq!(tracker.live(), 1, "Again moves the existing reservation without changing the count");
 
-    let final_report = again.run(&mut (), None);
-    assert!(matches!(final_report.outcome, RunOutcome::Idle));
-    assert_eq!(final_report.delivered, 1);
-    assert_eq!(tracker.live(), 0, "Idle drops the reservation and returns count to zero");
+      let final_report = again.run(&mut (), None);
+      assert!(matches!(final_report.outcome, RunOutcome::Idle));
+      assert_eq!(final_report.delivered, 1);
+      assert_eq!(tracker.live(), 0, "Idle drops the reservation and returns count to zero");
+    }
   }
 }
 
