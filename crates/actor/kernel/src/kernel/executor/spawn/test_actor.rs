@@ -26,7 +26,7 @@ use alloc::string::ToString;
 #[cfg(target_has_atomic = "64")]
 use portable_atomic::{AtomicU64, Ordering};
 
-use super::{super::executor_value::SharedTables, validate_actor_name, Draft, SpawnOrigin};
+use super::{super::executor_value::SharedTables, validate_actor_name, Draft, NewActor, SpawnOrigin};
 #[cfg(not(target_has_atomic = "64"))]
 use crate::kernel::id_allocator::IdAllocator;
 use crate::kernel::{
@@ -77,7 +77,6 @@ impl SharedTables {
   }
 
   #[cfg(feature = "test-support")]
-  #[allow(clippy::too_many_arguments)]
   fn try_spawn_test_at(
     &self,
     draft: Draft<'_>,
@@ -89,28 +88,16 @@ impl SharedTables {
   ) -> Result<ActorRef, ActorCreationError> {
     let Draft { name, props, mailbox: plan } = draft;
     let path = name.path().clone();
-    let built = self.build_spawn_mailbox(plan, origin);
-    let (setup, mailbox) = match built {
+    let mailbox = match self.build_spawn_mailbox(plan, origin) {
       | Ok(built) => built,
       | Err(payload) => {
         let problem = Self::queue_problem(&path, &props);
         return Err(Self::refuse_queue(problem, payload).into());
       },
     };
-    let self_ref = ActorRef::for_mailbox(Self::spawn_actor_id(&self.inner, &path), path, Arc::clone(&mailbox));
-    self.install_actor_inner(
-      self_ref,
-      mailbox,
-      name,
-      props,
-      parent,
-      strategy,
-      origin,
-      ActorRefKind::TestActor,
-      recheck_parent,
-      setup,
-      Some(handle),
-    )
+    let self_ref = ActorRef::for_mailbox(Self::spawn_actor_id(&self.inner, &path), path, Arc::clone(&mailbox.1));
+    let actor = NewActor::new(name, self_ref, ActorRefKind::TestActor, props, mailbox).with_handle(handle);
+    self.install_actor(actor, parent, strategy, origin, recheck_parent)
   }
 
   /// Starts an actor a test wraps, attaching `handle` to its cell.

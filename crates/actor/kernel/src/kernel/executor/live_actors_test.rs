@@ -46,7 +46,7 @@ impl ActorTree {
   /// Registers the cell `actor` as a creation does that nobody disturbs: it
   /// reserves the name, and puts the cell in the place of the reservation.
   pub(crate) fn try_insert_cell(&self, actor: ActorRef) -> Result<(), ActorRef> {
-    let Ok(mut name) = self.reserve_child(actor.path()) else { return Err(actor) };
+    let Ok(name) = self.reserve_child(actor.path()) else { return Err(actor) };
     name.init_child(actor);
     Ok(())
   }
@@ -184,19 +184,63 @@ fn a_reserved_name_is_taken_but_belongs_to_no_child() {
 fn a_finished_child_takes_the_place_of_its_reservation() {
   let system = System::new();
   let actor = handle_at(system.user.path().with_child("a"));
-  let Ok(mut name) = system.tree.reserve_child(actor.path()) else { panic!("the name is free") };
+  let Ok(name) = system.tree.reserve_child(actor.path()) else { panic!("the name is free") };
 
   name.init_child(actor.clone());
   assert_eq!(system.children(&system.user), slice::from_ref(&actor));
   assert!(system.tree.has_cell_children(&system.user.path()));
 
-  // The child ends, and another creation takes its name, before the first one is over.
   system.tree.remove_cell(&actor);
-  assert!(!system.tree.has_cell_children(&system.user.path()));
-  let Ok(later) = system.tree.reserve_child(actor.path()) else { panic!("the reservation went with the child") };
-  drop(name);
-  assert!(system.tree.has_child_name(&system.user.path(), "a"), "the name belongs to the later creation");
-  drop(later);
+  assert!(!system.tree.has_child_name(&system.user.path(), "a"), "the reservation went with the child");
+}
+
+/// A child may run before others can find it by its name, and what it asks for
+/// its own children is looked up below its path.
+#[test]
+fn a_child_noted_in_its_reservation_has_children_but_no_name_yet() {
+  let system = System::new();
+  let user = system.user.path();
+  let actor = handle_at(user.with_child("a"));
+  let Ok(name) = system.tree.reserve_child(actor.path()) else { panic!("the name is free") };
+
+  name.note_child(actor.clone());
+  let grandchild = system.cell(&actor, "b");
+  assert_eq!(system.tree.current_children_of(&actor), slice::from_ref(&grandchild));
+  assert!(system.tree.has_child_name(&user, "a"), "no other creation gets the name");
+  assert_eq!(system.single_child(&system.user, "a"), None);
+  assert_eq!(system.children(&system.user), []);
+  assert!(!system.tree.has_cell_children(&user));
+
+  // The parent and the creator both put the child in its place.
+  for _ in 0..2 {
+    system.tree.init_child(&actor);
+    assert_eq!(system.single_child(&system.user, "a"), Some(actor.clone()));
+    assert_eq!(system.children(&system.user), slice::from_ref(&actor));
+  }
+  system.tree.remove_cell(&actor);
+  assert!(!system.tree.has_cell_children(&user), "the child counts once");
+}
+
+/// A creator that comes back after the end of its child finds the name free, or
+/// in the hands of another creation.
+#[test]
+fn a_child_that_has_ended_takes_no_place_any_more() {
+  let system = System::new();
+  let user = system.user.path();
+  let [actor, later] = [(); 2].map(|()| handle_at(user.with_child("a")));
+  let Ok(name) = system.tree.reserve_child(actor.path()) else { panic!("the name is free") };
+  name.note_child(actor.clone());
+
+  system.tree.remove_cell(&actor);
+  system.tree.init_child(&actor);
+  assert!(!system.tree.has_child_name(&user, "a"), "the reservation went with the child");
+
+  let Ok(name) = system.tree.reserve_child(later.path()) else { panic!("the name is free again") };
+  system.tree.init_child(&actor);
+  assert_eq!(system.children(&system.user), [], "the reservation belongs to the later creation");
+  name.init_child(later.clone());
+  system.tree.remove_cell(&actor);
+  assert_eq!(system.children(&system.user), [later]);
 }
 
 /// Pekko's `initChild` changes nothing without the reservation
@@ -205,11 +249,10 @@ fn a_finished_child_takes_the_place_of_its_reservation() {
 fn a_child_whose_reservation_is_gone_is_not_registered() {
   let system = System::new();
   let actor = handle_at(system.user.path().with_child("a"));
-  let Ok(mut name) = system.tree.reserve_child(actor.path()) else { panic!("the name is free") };
+  let Ok(name) = system.tree.reserve_child(actor.path()) else { panic!("the name is free") };
 
   system.tree.clear();
   name.init_child(actor);
-  drop(name);
   assert!(system.tree.holds_no_path());
 }
 

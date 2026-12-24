@@ -22,13 +22,14 @@
 use super::pooled_ticket_test::{executor_under, executor_with, pooled_executor, Counter, Handling, HeldPool};
 use super::*;
 use crate::kernel::actor::dead_letter::{AnyDeadLetter, SuppressedDeadLetter};
+use crate::kernel::actor::deploy::GroupKind;
 use crate::kernel::actor::logging::{EventSink, LogEvent};
 #[cfg(feature = "test-support")]
 use crate::kernel::actor::test_support::ActorHandle;
 use crate::kernel::dispatch::{Dispatchers, MessageDispatcherInterceptor, Throughput, DEFAULT_DISPATCHER_ID};
 use crate::kernel::event::{EventClass, EventStreamBus};
 use crate::kernel::executor::dispatcher_execution_context::DISPATCHER_LOG_SOURCE;
-use crate::kernel::routing::router_config::{PoolKind, RouterConfig};
+use crate::kernel::routing::router_config::{GroupRouterConfig, PoolKind, RouterConfig};
 use crate::kernel::tests::{Rival, RivalLocks, StdLockFactory};
 use alloc::boxed::Box;
 use core::any::Any;
@@ -60,6 +61,87 @@ fn a_message_sent_while_the_actor_is_being_created_arrives() {
   while pool.run_next() {}
 
   assert_eq!(received.load(Ordering::SeqCst), 1, "the actor gets the message once it has started");
+}
+
+/// The parent has got the `Supervise` of its child when others can find the
+/// child (`RepointableActorRef.scala:95-104`, `dungeon/Children.scala:348`). One of
+/// them stops the parent at once, and the child still starts before it stops.
+#[test]
+fn a_child_that_others_find_starts_before_its_parent_stops() {
+  let (rival, pool) = (Rival::default(), HeldPool::default());
+  let locks = Arc::new(RivalLocks(Arc::clone(&rival)));
+  let executor = pooled_executor("FoundChild", &Arc::new(ChannelBoundary::new()), &pool, locks);
+  let parent = executor.try_spawn_user(Props::new(|| Guardian), None).unwrap();
+  while pool.run_next() {}
+  let (system, above, threads) = (Arc::downgrade(&executor), parent.clone(), pool.clone());
+  *rival.lock().unwrap() = Some(Box::new(move || {
+    let system = system.upgrade().expect("the creator runs its system");
+    if system.actor_tree().child_of(&above.path(), "child").is_none() {
+      return false;
+    }
+    let (above, threads) = (above.clone(), threads.clone());
+    let stop_and_run = move || {
+      system.stop(&above);
+      while threads.run_next() {}
+    };
+    thread::spawn(stop_and_run).join().expect("the other thread stops the parent");
+    true
+  }));
+  let created = Arc::new(AtomicUsize::new(0));
+  let counter = Arc::clone(&created);
+  let props = Props::new(move || {
+    counter.fetch_add(1, Ordering::SeqCst);
+    Guardian
+  });
+
+  let strategy = SupervisorStrategy::default_strategy();
+  let child = executor.try_spawn_child_from_weak(&parent, props, Some("child"), strategy).unwrap();
+  assert!(rival.lock().unwrap().is_none(), "the parent stops before the creator is done");
+  while pool.run_next() {}
+
+  assert_eq!(created.load(Ordering::SeqCst), 1, "the child has started");
+  assert!(!executor.has_entry(&child), "the child has stopped with its parent");
+}
+
+/// A router has its routees before it starts (`routing/RoutedActorCell.scala:114-128`).
+/// Its parent may start it, and others may use it, before its creator goes on.
+#[test]
+fn a_router_that_its_parent_starts_at_once_has_its_routees() {
+  for is_pool in [false, true] {
+    let (rival, pool, received) = (Rival::default(), HeldPool::default(), Arc::new(AtomicUsize::new(0)));
+    let locks = Arc::new(RivalLocks(Arc::clone(&rival)));
+    let executor = pooled_executor("EarlyRouter", &Arc::new(ChannelBoundary::new()), &pool, locks);
+    let counter = Arc::clone(&received);
+    let routee = Props::new(move || Counter(Arc::clone(&counter)));
+    let router = if is_pool {
+      routee.with_router(RouterConfig::new(PoolKind::RoundRobin, 1))
+    } else {
+      executor.try_spawn_user(routee, Some("routee")).unwrap();
+      let paths = vec![String::from("/user/routee")];
+      Props::empty().with_group_router(GroupRouterConfig::new(GroupKind::RoundRobin, paths))
+    };
+    let parent = executor.try_spawn_user(Props::new(|| Guardian), None).unwrap();
+    while pool.run_next() {}
+    let (tree, above, threads) = (executor.actor_tree(), parent.path(), pool.clone());
+    *rival.lock().unwrap() = Some(Box::new(move || {
+      if threads.held() == 0 {
+        return false;
+      }
+      let threads = threads.clone();
+      let supervise = move || threads.run_next();
+      assert!(thread::spawn(supervise).join().expect("the parent starts the router"));
+      let router = tree.child_of(&above, "router").expect("the parent has put the router in its place");
+      router.tell("message", router.no_sender());
+      true
+    }));
+
+    let strategy = SupervisorStrategy::default_strategy();
+    executor.try_spawn_child_from_weak(&parent, router, Some("router"), strategy).unwrap();
+    assert!(rival.lock().unwrap().is_none(), "the router starts before its creator is done");
+    while pool.run_next() {}
+
+    assert_eq!(received.load(Ordering::SeqCst), 1, "the routee gets the message, of a pool: {is_pool}");
+  }
 }
 
 /// Whoever runs a test actor first starts it with its handle, so nobody finds
@@ -426,9 +508,9 @@ fn a_pool_that_panics_for_an_inherited_suspend_does_not_fail_the_creator() {
 /// Creates an actor through each entry of `/user`, one started at once and one
 /// that waits for the turn of `/user`, each with and without another child of
 /// `/user`. Another thread stops `/user` as soon as `now` finds the time right
-/// and the creator holds no lock, and runs what that brings. Returns whether the
-/// actor was created.
-fn create_while_user_stops(now: fn(&SharedTables, &ActorPath) -> bool) -> [bool; 4] {
+/// and the creator holds no lock, and runs what that brings if it `goes_on`.
+/// Returns whether the actor was created.
+fn create_while_user_stops(now: fn(&SharedTables, &ActorPath) -> bool, goes_on: bool) -> [bool; 4] {
   type Entry = fn(&Executor, Props) -> Result<ActorRef, ActorCreationError>;
   let start: Entry = |executor, props| executor.try_spawn_user(props, Some("latecomer"));
   let attach: Entry = |executor, props| executor.try_attach_user(props, Some("latecomer"));
@@ -450,7 +532,7 @@ fn create_while_user_stops(now: fn(&SharedTables, &ActorPath) -> bool) -> [bool;
       let threads = threads.clone();
       let stop_and_run = move || {
         system.stop(&user);
-        while threads.run_next() {}
+        while goes_on && threads.run_next() {}
       };
       thread::spawn(stop_and_run).join().expect("the other thread stops `/user`");
       true
@@ -465,18 +547,30 @@ fn create_while_user_stops(now: fn(&SharedTables, &ActorPath) -> bool) -> [bool;
   })
 }
 
+fn is_reserved(system: &SharedTables, user: &ActorPath) -> bool {
+  system.actor_tree().has_child_name(user, "latecomer")
+}
+
 /// A reserved name is no child (`dungeon/ChildrenContainer.scala:62-74`), so a
-/// parent that stops does not wait for it. The creation is refused.
+/// parent that stops does not wait for it. The system has ended when the creation
+/// goes on, and refuses it.
 #[test]
 fn a_parent_that_stops_does_not_wait_for_a_reserved_name() {
-  let is_reserved = |system: &SharedTables, user: &ActorPath| system.actor_tree().has_child_name(user, "latecomer");
-  assert_eq!(create_while_user_stops(is_reserved), [false; 4]);
+  assert_eq!(create_while_user_stops(is_reserved, true), [false; 4]);
+}
+
+/// Pekko refuses nobody once the name is reserved (`dungeon/Children.scala:316-350`),
+/// and `/user` leaves an actor unstarted when it stops (`ActorCell.scala:712-733`). A named
+/// actor that starts at once is still refused.
+#[test]
+fn a_parent_that_has_only_begun_to_stop_takes_an_actor_it_would_start_later() {
+  assert_eq!(create_while_user_stops(is_reserved, false), [false, false, true, true]);
 }
 
 #[test]
 fn a_parent_that_stops_takes_a_child_with_it_that_has_not_started_yet() {
   let is_found = |system: &SharedTables, user: &ActorPath| system.actor_tree().child_of(user, "latecomer").is_some();
-  assert_eq!(create_while_user_stops(is_found), [true; 4]);
+  assert_eq!(create_while_user_stops(is_found, true), [true; 4]);
 }
 
 /// Pekko makes the cell with its `Create` when the parent starts the child, and

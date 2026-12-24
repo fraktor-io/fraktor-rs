@@ -45,29 +45,49 @@ const TEMP_SWEEP_MIN: usize = 64;
 enum Registration {
   /// The name of a child that is being created (Pekko's `ChildNameReserved`,
   /// `FaultHandling.scala:41`). It keeps the name from every other creation,
-  /// and no look-up finds it.
-  Reserved,
+  /// and no look-up by name finds it.
+  ///
+  /// The child is noted here from the moment it is in the table of all actors:
+  /// it may run from then on, and what it asks for its own children is looked
+  /// up below its path in this tree.
+  Reserved(Option<ActorRef>),
   /// A cell, or a guardian without one.
   Cell(ActorRef),
   FunctionRef(ActorRef),
 }
 
 impl Registration {
+  /// Returns whether a child is being created for the name.
   fn is_reserved(&self) -> bool {
-    matches!(self, Self::Reserved)
+    matches!(self, Self::Reserved(_))
   }
 
+  /// Returns whether the name is reserved, and nobody knows for whom yet.
+  fn is_unclaimed(&self) -> bool {
+    matches!(self, Self::Reserved(None))
+  }
+
+  /// Returns the cell that a look-up by name finds.
   fn cell(&self) -> Option<&ActorRef> {
     match self {
       | Self::Cell(actor) => Some(actor),
-      | Self::Reserved | Self::FunctionRef(_) => None,
+      | Self::Reserved(_) | Self::FunctionRef(_) => None,
+    }
+  }
+
+  /// Returns the cell this place belongs to, also while its name is reserved.
+  fn owner(&self) -> Option<&ActorRef> {
+    match self {
+      | Self::Reserved(child) => child.as_ref(),
+      | Self::Cell(actor) => Some(actor),
+      | Self::FunctionRef(_) => None,
     }
   }
 
   fn function_ref(&self) -> Option<&ActorRef> {
     match self {
       | Self::FunctionRef(actor) => Some(actor),
-      | Self::Reserved | Self::Cell(_) => None,
+      | Self::Reserved(_) | Self::Cell(_) => None,
     }
   }
 }
@@ -108,9 +128,10 @@ impl TreeNode {
     self.here.iter().find_map(Registration::function_ref)
   }
 
-  /// Returns the handle registered at this path that has `key`.
+  /// Returns the handle registered at this path that has `key`, also of a child
+  /// whose name is still reserved.
   fn keyed(&self, key: (u64, u32)) -> Option<&ActorRef> {
-    self.here.iter().filter_map(|entry| entry.cell().or_else(|| entry.function_ref())).find(|actor| actor.key() == key)
+    self.here.iter().filter_map(|entry| entry.owner().or_else(|| entry.function_ref())).find(|actor| actor.key() == key)
   }
 
   /// Returns whether a cell has this path, or a child being created for it.
@@ -129,7 +150,7 @@ impl TreeNode {
   fn reserve(&mut self) -> bool {
     let free = !self.name_is_taken();
     if free {
-      self.register(Registration::Reserved);
+      self.register(Registration::Reserved(None));
     }
     free
   }
@@ -235,16 +256,15 @@ impl ActorTreeState {
     Some(taken)
   }
 
-  /// Puts the cell `actor` in the place of the reservation at its path, when
-  /// there is one.
-  fn init_child(&mut self, actor: ActorRef) {
-    let path = actor.path();
+  /// Puts `now` in the place of the reservation at `path` that `is_meant` picks
+  /// out, when there is one.
+  fn replace_reservation(&mut self, path: &ActorPath, is_meant: impl Fn(&Registration) -> bool, now: Registration) {
     let Some((parent, name)) = path.parent_and_name() else { return };
     let Some(above) = self.node_mut(parent) else { return };
-    let here = above.below.get_mut(name).and_then(|node| node.here.iter_mut().find(|entry| entry.is_reserved()));
+    let here = above.below.get_mut(name).and_then(|node| node.here.iter_mut().find(|entry| is_meant(entry)));
     if let Some(reserved) = here {
-      *reserved = Registration::Cell(actor);
-      above.cells_below += 1;
+      above.cells_below += usize::from(now.cell().is_some());
+      *reserved = now;
     }
   }
 
@@ -315,7 +335,7 @@ impl ActorTree {
   ///
   /// Mirrors `Children.reserveChild` (`dungeon/Children.scala:159-162`): from
   /// here on nobody else gets the name, and no look-up finds a child under it
-  /// before [`ReservedName::init_child`].
+  /// before [`init_child`](Self::init_child).
   pub(crate) fn reserve_child(&self, path: ActorPath) -> Result<ReservedName<'_>, ActorPath> {
     if self.state.with(|state| state.node_or_new(&path).reserve()) {
       Ok(ReservedName { tree: self, path, used: false })
@@ -329,10 +349,16 @@ impl ActorTree {
     self.state.with(|state| state.unregister(path, Registration::is_reserved));
   }
 
-  /// Puts the finished child `actor` in the place of its reservation. It does
-  /// nothing when the reservation is gone (`dungeon/Children.scala:169-179`).
-  fn init_child(&self, actor: ActorRef) {
-    self.state.with(|state| state.init_child(actor));
+  /// Puts `child` in the place of the reservation it is noted in, which lets
+  /// others find it by its name.
+  ///
+  /// Mirrors `Children.initChild` (`dungeon/Children.scala:169-179`): the
+  /// creator of the child calls it, and so does the parent when it handles the
+  /// child's `Supervise` (`ActorCell.scala:713`). Whoever comes second changes
+  /// nothing, and neither does a creator whose child has ended meanwhile.
+  pub(crate) fn init_child(&self, child: &ActorRef) {
+    let is_its_own = |entry: &Registration| entry.is_reserved() && entry.owner() == Some(child);
+    self.state.with(|state| state.replace_reservation(&child.path(), is_its_own, Registration::Cell(child.clone())));
   }
 
   /// Registers `actor` as the temporary actor `name` under `/temp`, and
@@ -379,7 +405,7 @@ impl ActorTree {
   /// Takes the cell `actor` out of the tree once its parent has handled its
   /// termination, which frees its name.
   pub(crate) fn remove_cell(&self, actor: &ActorRef) {
-    let is_actor = |entry: &Registration| entry.cell().is_some_and(|cell| cell.key() == actor.key());
+    let is_actor = |entry: &Registration| entry.owner().is_some_and(|cell| cell.key() == actor.key());
     let removed = self.state.with(|state| state.unregister(&actor.path(), is_actor));
     drop(removed);
   }
@@ -492,7 +518,7 @@ impl ActorTree {
 pub(crate) struct ReservedName<'t> {
   tree: &'t ActorTree,
   path: ActorPath,
-  /// Whether the child has taken the place of the reservation.
+  /// Whether the place belongs to the child, and goes when the child ends.
   used: bool,
 }
 
@@ -504,9 +530,19 @@ impl ReservedName<'_> {
 
   /// Puts `child` in the place of the reservation, which lets others find it.
   /// Everything `child` has to handle before their messages is queued by then.
-  pub(crate) fn init_child(&mut self, child: ActorRef) {
+  pub(crate) fn init_child(self, child: ActorRef) {
+    self.give(Registration::Cell(child));
+  }
+
+  /// Notes `child` in its reservation. `child` may run from here on, but others
+  /// find it by its name only after [`ActorTree::init_child`].
+  pub(crate) fn note_child(self, child: ActorRef) {
+    self.give(Registration::Reserved(Some(child)));
+  }
+
+  fn give(mut self, now: Registration) {
     self.used = true;
-    self.tree.init_child(child);
+    self.tree.state.with(|state| state.replace_reservation(&self.path, Registration::is_unclaimed, now));
   }
 }
 

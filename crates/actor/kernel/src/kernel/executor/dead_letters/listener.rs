@@ -154,8 +154,7 @@ impl SharedTables {
     self.assert_running();
     let capacities = (CapacityLimit::Unlimited, CapacityLimit::Unlimited);
     let place = self.default_place();
-    let (setup, mailbox) = match self.build_mailbox_for(capacities, MailboxKind::Unbounded, false, false, place, false)
-    {
+    let mailbox = match self.build_mailbox_for(capacities, MailboxKind::Unbounded, false, false, place, false) {
       | Ok(built) => built,
       | Err(payload) => {
         if let Some((slot, _, true)) = place {
@@ -166,11 +165,11 @@ impl SharedTables {
         execution_host::resume_panic(payload)
       },
     };
-    let self_ref = ActorRef::for_mailbox(Self::spawn_actor_id(&self.inner, &path), path, Arc::clone(&mailbox));
+    let self_ref = ActorRef::for_mailbox(Self::spawn_actor_id(&self.inner, &path), path, Arc::clone(&mailbox.1));
     // The strategy of `/system`, which every `systemActorOf` gets
     // (`ActorSystem.scala:1100`).
     let strategy = SupervisorStrategy::default_strategy();
-    let listener = self.install_system_actor(self_ref, mailbox, parent, strategy, SpawnOrigin::Inherited, props, setup);
+    let listener = self.install_system_actor(self_ref, mailbox, parent, strategy, SpawnOrigin::Inherited, props);
     let previous = self.inner.with(|s| s.dead_letter_listener.replace(listener.clone()));
     drop(previous);
     listener
