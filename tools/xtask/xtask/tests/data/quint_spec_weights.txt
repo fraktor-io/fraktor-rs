@@ -301,7 +301,7 @@ crates/stream/kernel/specs/stream_typed_actor_flow.qnt 27000
 crates/stream/kernel/specs/stream_typed_actor_source_sink.qnt 26000
 crates/stream/kernel/specs/stream_typed_materializer_pubsub.qnt 12000
 crates/stream/kernel/specs/subgraph_attributes.qnt 13000
-crates/stream/kernel/specs/substream_flatten_concat.qnt 14000
+crates/stream/kernel/specs/interface/substream_flatten_concat_contract.qnt 14000
 crates/stream/kernel/specs/substream_groupby_split.qnt 16000
 crates/stream/kernel/specs/substream_lifecycle.qnt 12000
 crates/stream/kernel/specs/substream_prefix_tail.qnt 17000

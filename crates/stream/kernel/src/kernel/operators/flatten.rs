@@ -17,7 +17,5 @@
 //! `FlattenMerge` and `FlattenConcat` (`StreamOfStreams.scala`, `FlattenConcat.scala`).
 
 mod flatten_stage;
-mod source_demand;
 
-pub use flatten_stage::{FlattenSource, FlattenStage};
-pub use source_demand::SourceDemand;
+pub use flatten_stage::{FlattenStage, FlattenSubSource};

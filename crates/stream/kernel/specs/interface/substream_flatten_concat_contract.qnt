@@ -14,8 +14,7 @@
 //   - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Flow.scala:2802-2863, 3521-3532, 3718-3735
 //
 // Deliberate difference from Pekko: none in when an inner source is asked. The model does not have the
-// value-presented sources that Pekko reads without materializing them. The Rust stage receives poll
-// functions instead of SubSinkInlets (#2601, docs/pekko-differences/2601-flatten-poller.yaml).
+// value-presented sources that Pekko reads without materializing them.
 module substream_flatten_concat {
   // The action that led to this state. The replay reads its name, because `quint test` records no
   // action for a run.
@@ -31,6 +30,8 @@ module substream_flatten_concat {
     | StopOrFailCancelsAllInflight
     | DropQueuedInflightOnCancel
     | Idle
+    | HeadHoldsElement
+    | HeadFailsWhileHoldingElement
     | BugExceedCapacity
     | BugConcatEmitsOutOfOrder
     | BugPushNullOnFutureNull
@@ -44,6 +45,7 @@ module substream_flatten_concat {
     | BugConcatReleasesEndedSourceEarly
     | BugConcatFailsForWaitingSource
     | BugConcatForgetsPromotedSource
+    | BugFailAfterEmittingHeldElement
 
   pure val CAPACITY = 2
 
@@ -114,6 +116,10 @@ module substream_flatten_concat {
   var headPromoted: bool
   // A source that ended while it waited was removed without a request from downstream.
   var endedLeftEarly: bool
+  // The head SubSinkInlet holds an element delivered without downstream demand.
+  var headHeld: bool
+  // Bug flag: a held element was emitted even though the head source failed before downstream pulled.
+  var emittedAfterFail: bool
   var lastAction: Action
 
   action init: bool = all {
@@ -135,6 +141,8 @@ module substream_flatten_concat {
     requested1' = false,
     headPromoted' = false,
     endedLeftEarly' = false,
+    headHeld' = false,
+    emittedAfterFail' = false,
     lastAction' = Init,
   }
 
@@ -164,6 +172,8 @@ module substream_flatten_concat {
     requested1' = requested1,
     headPromoted' = headPromoted,
     endedLeftEarly' = endedLeftEarly,
+    headHeld' = headHeld,
+    emittedAfterFail' = emittedAfterFail,
     lastAction' = SelectConcatOrderMode,
   }
 
@@ -172,11 +182,14 @@ module substream_flatten_concat {
     not(stageCompleted),
     not(stageFailed),
     not(downstreamAvailable),
-    val fails = failureReached(slot0, slot1, true)
-    val slots = if (fails) (SLOT_EMPTY, SLOT_EMPTY) else releaseEnded(slot0, slot1, true)
+    val fails = not(headHeld) and failureReached(slot0, slot1, true)
+    val slots =
+      if (headHeld) (slot0, slot1)
+      else if (fails) (SLOT_EMPTY, SLOT_EMPTY)
+      else releaseEnded(slot0, slot1, true)
     val active = slotOccupancy(slots._1, slots._2)
-    val released = active < slotOccupancy(slot0, slot1)
-    val done = not(fails) and released and shouldCompleteOnDrain(upstreamClosed, active)
+    val released = not(headHeld) and active < slotOccupancy(slot0, slot1)
+    val done = not(headHeld) and not(fails) and released and shouldCompleteOnDrain(upstreamClosed, active)
     all {
       concatOrderMode' = concatOrderMode,
       slot0' = slots._1,
@@ -184,18 +197,22 @@ module substream_flatten_concat {
       extraOverflowSlots' = extraOverflowSlots,
       upstreamPulled' = (not(fails) and (upstreamPulled or (not(upstreamClosed) and active < CAPACITY))),
       upstreamClosed' = (upstreamClosed or fails),
-      downstreamAvailable' = not(done or fails),
+      downstreamAvailable' = (not(headHeld) and not(done or fails)),
       stageCompleted' = done,
       stageFailed' = fails,
       droppedBeforeExecution' = droppedBeforeExecution,
-      emittedCount' = emittedCount,
+      emittedCount' = if (headHeld) (emittedCount + 1) else emittedCount,
       outOfOrderEmitCount' = outOfOrderEmitCount,
       nullPushCount' = nullPushCount,
       pushWithoutDemandCount' = pushWithoutDemandCount,
-      requested0' = (requested0 or canBeAsked(slots._1)),
+      requested0' =
+        if (headHeld) (concatOrderMode == 0 and canBeAsked(slots._1))
+        else (requested0 or canBeAsked(slots._1)),
       requested1' = (requested1 and canBeAsked(slots._2)),
-      headPromoted' = (active > 0 and (headPromoted or released)),
+      headPromoted' = (not(headHeld) and active > 0 and (headPromoted or released)),
       endedLeftEarly' = endedLeftEarly,
+      headHeld' = false,
+      emittedAfterFail' = emittedAfterFail,
       lastAction' = DownstreamPull,
     }
   }
@@ -231,6 +248,8 @@ module substream_flatten_concat {
       requested1' = (requested1 or (slot0 != SLOT_EMPTY and concatOrderMode == 0)),
       headPromoted' = headPromoted,
       endedLeftEarly' = endedLeftEarly,
+      headHeld' = headHeld,
+      emittedAfterFail' = emittedAfterFail,
       lastAction' = AttachSubSinkSource,
     }
   }
@@ -264,6 +283,8 @@ module substream_flatten_concat {
       requested1' = (requested1 or (slot0 != SLOT_EMPTY and concatOrderMode == 0)),
       headPromoted' = headPromoted,
       endedLeftEarly' = endedLeftEarly,
+      headHeld' = headHeld,
+      emittedAfterFail' = emittedAfterFail,
       lastAction' = AddPendingFutureSource,
     }
   }
@@ -275,6 +296,7 @@ module substream_flatten_concat {
   action inflightFutureSuccessNullCompletesSlot: bool = all {
     not(stageCompleted),
     not(stageFailed),
+    not(headHeld),
     (slot0 == SLOT_PENDING_FUTURE or (concatOrderMode == 0 and slot1 == SLOT_PENDING_FUTURE)),
     val clearHead = (slot0 == SLOT_PENDING_FUTURE)
     val activeBefore = slotOccupancy(slot0, slot1)
@@ -306,6 +328,8 @@ module substream_flatten_concat {
       headPromoted' = (concatOrderMode == 1 and activeAfter > 0),
       endedLeftEarly' =
         (endedLeftEarly or (not(downstreamAvailable) and follower == SLOT_ENDED and nextS0 != SLOT_ENDED)),
+      headHeld' = headHeld,
+      emittedAfterFail' = emittedAfterFail,
       lastAction' = InflightFutureSuccessNullCompletesSlot,
     }
   }
@@ -356,6 +380,8 @@ module substream_flatten_concat {
       requested1' = false,
       headPromoted' = (concatOrderMode == 1 and activeAfter > 0),
       endedLeftEarly' = (endedLeftEarly or (follower == SLOT_ENDED and nextS0 != SLOT_ENDED)),
+      headHeld' = headHeld,
+      emittedAfterFail' = emittedAfterFail,
       lastAction' = EmitFromActiveSource,
     }
   }
@@ -386,6 +412,8 @@ module substream_flatten_concat {
     requested1' = requested1,
     headPromoted' = false,
     endedLeftEarly' = endedLeftEarly,
+    headHeld' = headHeld,
+    emittedAfterFail' = emittedAfterFail,
     lastAction' = EmitAndKeepSource,
   }
 
@@ -413,6 +441,8 @@ module substream_flatten_concat {
     requested1' = requested1,
     headPromoted' = headPromoted,
     endedLeftEarly' = endedLeftEarly,
+    headHeld' = headHeld,
+    emittedAfterFail' = emittedAfterFail,
     lastAction' = WaitingSourceEnds,
   }
 
@@ -440,6 +470,8 @@ module substream_flatten_concat {
     requested1' = requested1,
     headPromoted' = headPromoted,
     endedLeftEarly' = endedLeftEarly,
+    headHeld' = headHeld,
+    emittedAfterFail' = emittedAfterFail,
     lastAction' = WaitingSourceFails,
   }
 
@@ -468,6 +500,8 @@ module substream_flatten_concat {
       requested1' = requested1,
       headPromoted' = headPromoted,
       endedLeftEarly' = endedLeftEarly,
+      headHeld' = headHeld,
+      emittedAfterFail' = emittedAfterFail,
       lastAction' = OnUpstreamFinish,
     }
   }
@@ -497,6 +531,8 @@ module substream_flatten_concat {
     requested1' = false,
     headPromoted' = false,
     endedLeftEarly' = endedLeftEarly,
+    headHeld' = false,
+    emittedAfterFail' = emittedAfterFail,
     lastAction' = StopOrFailCancelsAllInflight,
   }
 
@@ -524,7 +560,72 @@ module substream_flatten_concat {
     requested1' = false,
     headPromoted' = false,
     endedLeftEarly' = endedLeftEarly,
+    headHeld' = false,
+    emittedAfterFail' = emittedAfterFail,
     lastAction' = DropQueuedInflightOnCancel,
+  }
+
+  // FlattenConcat.scala:226-233, GraphStage.scala:1722-1725 — head SubSinkInlet receives an element
+  // while downstream has no demand and holds it in the inlet.
+  action headHoldsElement: bool = all {
+    not(stageCompleted),
+    not(stageFailed),
+    not(downstreamAvailable),
+    requested0,
+    canBeAsked(slot0),
+    not(headHeld),
+    emittedCount < 3,
+    concatOrderMode' = concatOrderMode,
+    slot0' = slot0,
+    slot1' = slot1,
+    extraOverflowSlots' = extraOverflowSlots,
+    upstreamPulled' = upstreamPulled,
+    upstreamClosed' = upstreamClosed,
+    downstreamAvailable' = false,
+    stageCompleted' = stageCompleted,
+    stageFailed' = stageFailed,
+    droppedBeforeExecution' = droppedBeforeExecution,
+    emittedCount' = emittedCount,
+    outOfOrderEmitCount' = outOfOrderEmitCount,
+    nullPushCount' = nullPushCount,
+    pushWithoutDemandCount' = pushWithoutDemandCount,
+    requested0' = false,
+    requested1' = requested1,
+    headPromoted' = false,
+    endedLeftEarly' = endedLeftEarly,
+    headHeld' = true,
+    emittedAfterFail' = emittedAfterFail,
+    lastAction' = HeadHoldsElement,
+  }
+
+  // FlattenConcat.scala:235-241, GraphStage.scala:1722-1725 — head SubSinkInlet fails while holding
+  // an element: the stage fails at once without emitting the held element.
+  action headFailsWhileHoldingElement: bool = all {
+    not(stageCompleted),
+    not(stageFailed),
+    headHeld,
+    canBeAsked(slot0),
+    concatOrderMode' = concatOrderMode,
+    slot0' = SLOT_EMPTY,
+    slot1' = SLOT_EMPTY,
+    extraOverflowSlots' = 0,
+    upstreamPulled' = false,
+    upstreamClosed' = true,
+    downstreamAvailable' = false,
+    stageCompleted' = false,
+    stageFailed' = true,
+    droppedBeforeExecution' = droppedBeforeExecution,
+    emittedCount' = emittedCount,
+    outOfOrderEmitCount' = outOfOrderEmitCount,
+    nullPushCount' = nullPushCount,
+    pushWithoutDemandCount' = pushWithoutDemandCount,
+    requested0' = false,
+    requested1' = false,
+    headPromoted' = false,
+    endedLeftEarly' = endedLeftEarly,
+    headHeld' = false,
+    emittedAfterFail' = emittedAfterFail,
+    lastAction' = HeadFailsWhileHoldingElement,
   }
 
   action idle: bool = all {
@@ -546,6 +647,8 @@ module substream_flatten_concat {
     requested1' = requested1,
     headPromoted' = headPromoted,
     endedLeftEarly' = endedLeftEarly,
+    headHeld' = headHeld,
+    emittedAfterFail' = emittedAfterFail,
     lastAction' = Idle,
   }
 
@@ -557,6 +660,8 @@ module substream_flatten_concat {
     inflightFutureSuccessNullCompletesSlot,
     emitFromActiveSource,
     emitAndKeepSource,
+    headHoldsElement,
+    headFailsWhileHoldingElement,
     waitingSourceEnds,
     waitingSourceFails,
     onUpstreamFinish,
@@ -602,6 +707,12 @@ module substream_flatten_concat {
   val promotedSourceIsAsked =
     (headPromoted and canBeAsked(slot0)) implies requested0
 
+  // GraphStage.scala:1722-1725 — a held element is never emitted once its source failed.
+  val noEmitAfterHeadFailure = not(emittedAfterFail)
+
+  val headHeldConsistent =
+    headHeld implies (canBeAsked(slot0) and not(downstreamAvailable))
+
   val invariant = and {
     activeSourcesWithinCapacity,
     concatPreservesHeadOrder,
@@ -614,6 +725,8 @@ module substream_flatten_concat {
     endedSourceWaitsOnlyWithoutRequest,
     endedSourceLeavesOnRequest,
     promotedSourceIsAsked,
+    noEmitAfterHeadFailure,
+    headHeldConsistent,
   }
 
   // --- Negative-control bug actions ---
@@ -638,6 +751,8 @@ module substream_flatten_concat {
     requested1' = requested1,
     headPromoted' = headPromoted,
     endedLeftEarly' = endedLeftEarly,
+    headHeld' = headHeld,
+    emittedAfterFail' = emittedAfterFail,
     lastAction' = BugExceedCapacity,
   }
 
@@ -665,6 +780,8 @@ module substream_flatten_concat {
     requested1' = requested1,
     headPromoted' = headPromoted,
     endedLeftEarly' = endedLeftEarly,
+    headHeld' = headHeld,
+    emittedAfterFail' = emittedAfterFail,
     lastAction' = BugConcatEmitsOutOfOrder,
   }
 
@@ -690,6 +807,8 @@ module substream_flatten_concat {
     requested1' = false,
     headPromoted' = headPromoted,
     endedLeftEarly' = endedLeftEarly,
+    headHeld' = headHeld,
+    emittedAfterFail' = emittedAfterFail,
     lastAction' = BugPushNullOnFutureNull,
   }
 
@@ -716,6 +835,8 @@ module substream_flatten_concat {
     requested1' = requested1,
     headPromoted' = headPromoted,
     endedLeftEarly' = endedLeftEarly,
+    headHeld' = headHeld,
+    emittedAfterFail' = emittedAfterFail,
     lastAction' = BugStopLeaksInflight,
   }
 
@@ -741,6 +862,8 @@ module substream_flatten_concat {
     requested1' = requested1,
     headPromoted' = headPromoted,
     endedLeftEarly' = endedLeftEarly,
+    headHeld' = headHeld,
+    emittedAfterFail' = emittedAfterFail,
     lastAction' = BugReentrantDoublePush,
   }
 
@@ -767,6 +890,8 @@ module substream_flatten_concat {
     requested1' = requested1,
     headPromoted' = false,
     endedLeftEarly' = endedLeftEarly,
+    headHeld' = headHeld,
+    emittedAfterFail' = emittedAfterFail,
     lastAction' = BugConcatReadsAhead,
   }
 
@@ -794,6 +919,8 @@ module substream_flatten_concat {
     requested1' = true,
     headPromoted' = headPromoted,
     endedLeftEarly' = endedLeftEarly,
+    headHeld' = headHeld,
+    emittedAfterFail' = emittedAfterFail,
     lastAction' = BugConcatAsksWaitingSource,
   }
 
@@ -822,6 +949,8 @@ module substream_flatten_concat {
     requested1' = false,
     headPromoted' = false,
     endedLeftEarly' = true,
+    headHeld' = headHeld,
+    emittedAfterFail' = emittedAfterFail,
     lastAction' = BugConcatReleasesEndedSourceEarly,
   }
 
@@ -848,6 +977,8 @@ module substream_flatten_concat {
     requested1' = false,
     headPromoted' = false,
     endedLeftEarly' = true,
+    headHeld' = headHeld,
+    emittedAfterFail' = emittedAfterFail,
     lastAction' = BugConcatFailsForWaitingSource,
   }
 
@@ -892,8 +1023,39 @@ module substream_flatten_concat {
       requested1' = false,
       headPromoted' = (concatOrderMode == 1 and activeAfter > 0),
       endedLeftEarly' = (endedLeftEarly or (follower == SLOT_ENDED and nextS0 != SLOT_ENDED)),
+      headHeld' = headHeld,
+      emittedAfterFail' = emittedAfterFail,
       lastAction' = BugConcatForgetsPromotedSource,
     }
+  }
+
+  // Bug: head fails while holding an element, yet the stage emits the held element instead of failing at once.
+  action bugFailAfterEmittingHeldElement: bool = all {
+    not(stageCompleted),
+    not(stageFailed),
+    headHeld,
+    canBeAsked(slot0),
+    concatOrderMode' = concatOrderMode,
+    slot0' = SLOT_EMPTY,
+    slot1' = SLOT_EMPTY,
+    extraOverflowSlots' = 0,
+    upstreamPulled' = false,
+    upstreamClosed' = true,
+    downstreamAvailable' = false,
+    stageCompleted' = false,
+    stageFailed' = true,
+    droppedBeforeExecution' = droppedBeforeExecution,
+    emittedCount' = emittedCount + 1,
+    outOfOrderEmitCount' = outOfOrderEmitCount,
+    nullPushCount' = nullPushCount,
+    pushWithoutDemandCount' = pushWithoutDemandCount,
+    requested0' = false,
+    requested1' = false,
+    headPromoted' = false,
+    endedLeftEarly' = endedLeftEarly,
+    headHeld' = false,
+    emittedAfterFail' = true,
+    lastAction' = BugFailAfterEmittingHeldElement,
   }
 
   action mutantStep: bool = any { step, bugStopLeaksInflight }
@@ -1121,4 +1283,28 @@ module substream_flatten_concat {
       .then(attachSubSinkSource)
       .then(bugConcatForgetsPromotedSource)
       .expect(not(promotedSourceIsAsked) and not(invariant))
+
+  // Head source holds an element without downstream demand and fails: stage fails at once without emitting.
+  run flattenConcatHeadFailsWhileHoldingElementTest =
+    init
+      .then(selectConcatOrderMode)
+      .then(downstreamPull)
+      .then(attachSubSinkSource)
+      .then(attachSubSinkSource)
+      .then(emitFromActiveSource)
+      .then(headHoldsElement)
+      .expect(and { invariant, headHeld, not(downstreamAvailable), emittedCount == 1 })
+      .then(headFailsWhileHoldingElement)
+      .expect(and { invariant, stageFailed, not(headHeld), emittedCount == 1, slotOccupancy(slot0, slot1) == 0 })
+
+  run bugFailAfterEmittingHeldElementTest =
+    init
+      .then(selectConcatOrderMode)
+      .then(downstreamPull)
+      .then(attachSubSinkSource)
+      .then(attachSubSinkSource)
+      .then(emitFromActiveSource)
+      .then(headHoldsElement)
+      .then(bugFailAfterEmittingHeldElement)
+      .expect(not(noEmitAfterHeadFailure) and not(invariant))
 }
