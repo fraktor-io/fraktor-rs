@@ -14,9 +14,10 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! The stream supervisor a materializer runs its stages under (`Materializer.supervisor`).
+//! The stream supervisor a materializer runs its stages under (`Materializer.supervisor`,
+//! `ActorMaterializerImpl.scala:73-81,196-251`).
 
-use alloc::{boxed::Box, format, string::String};
+use alloc::{format, string::String};
 
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
@@ -25,20 +26,23 @@ use fraktor_actor_kernel::kernel::actor::error::ActorCreationError;
 use fraktor_actor_kernel::kernel::actor::logging::LogClass;
 use fraktor_actor_kernel::kernel::actor::logging::LogLevel;
 use fraktor_actor_kernel::kernel::actor::logging::LogPublisher;
+use fraktor_actor_kernel::kernel::actor::supervision::SupervisorStrategy;
+use fraktor_actor_kernel::kernel::actor::ActorContext;
 use fraktor_actor_kernel::kernel::actor::FunctionRef;
 use fraktor_actor_kernel::kernel::actor::Props;
 use fraktor_actor_kernel::kernel::event::EventStream;
 use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_actor_kernel::kernel::sync::SharedU64;
-use portable_atomic::Ordering;
+use portable_atomic::{AtomicBool, Ordering};
 
-use super::{AbortHook, IgnoredControl, StreamSupervisorActor, SupervisorAborts};
+use super::{AbortHook, IgnoredControl, StreamSupervisorActor, SupervisorAborts, UnstartedInterpreterSlot};
 use crate::{
   async_time::SharedClock,
   kernel::{
-    attributes::DispatcherAttribute,
+    attributes::{Attributes, DispatcherAttribute},
     error::StreamError,
-    fusing::{ActorGraphInterpreter, ActorGraphInterpreterCommand, GraphInterpreterShell},
+    fusing::{ActorGraphInterpreter, GraphInterpreterShell},
+    materializer::RetainedRegistry,
     sync::{Arc, LockCell},
   },
 };
@@ -47,10 +51,10 @@ use crate::{
 const DEFAULT_DRAIN_BATCH: usize = 16;
 
 static SUPERVISOR_COUNTER: SharedU64 = SharedU64::new(0);
-static INTERPRETER_COUNTER: SharedU64 = SharedU64::new(0);
 
-/// The supervisor actor of a materializer: stage actors are function references on its cell, and
-/// its system's event stream receives their warnings.
+/// The supervisor actor of a materializer: island actors are spawned as its children with
+/// [`SupervisorStrategy::stopping_strategy`], stage actors are function references on its cell,
+/// and its system's event stream receives their warnings.
 #[derive(Clone)]
 pub struct StreamSupervisor {
   system: WeakActorSystem,
@@ -59,24 +63,44 @@ pub struct StreamSupervisor {
   clock: Option<SharedClock>,
   drain_batch: usize,
   aborts: Arc<LockCell<SupervisorAborts>>,
+  have_shut_down: Arc<AtomicBool>,
+  flow_counter: Arc<SharedU64>,
+  retained_registry: Arc<RetainedRegistry>,
 }
 
 impl StreamSupervisor {
-  /// Starts the supervisor actor below `/system` of `system`.
+  /// Returns the next unique supervisor actor name (`StreamSupervisor-N`,
+  /// `ActorMaterializerImpl.scala:201-203`).
+  #[must_use]
+  pub fn next_name() -> String {
+    format!("StreamSupervisor-{}", SUPERVISOR_COUNTER.fetch_add(1, Ordering::Relaxed))
+  }
+
+  /// Starts the supervisor actor below `/system` of `system` with default attributes.
   ///
   /// # Errors
   ///
   /// Returns [`ActorCreationError`] when the system refuses the actor, for example once it
   /// terminated.
   pub fn start(system: &ActorSystem) -> Result<Self, ActorCreationError> {
+    Self::start_with_attributes(system, &Attributes::defaults())
+  }
+
+  /// Starts the supervisor actor below `/system` of `system` using the dispatcher from `attributes`
+  /// and [`DispatcherAttribute::STREAM_MAILBOX_CONFIG_NAME`]
+  /// (`ActorMaterializerImpl.scala:197-200`).
+  ///
+  /// # Errors
+  ///
+  /// Returns [`ActorCreationError`] when the system refuses the actor or rejects its dispatcher
+  /// or mailbox configuration.
+  pub fn start_with_attributes(system: &ActorSystem, attributes: &Attributes) -> Result<Self, ActorCreationError> {
     let weak = system.downgrade();
-    let index = SUPERVISOR_COUNTER.fetch_add(1, Ordering::Relaxed);
     let aborts = Arc::new(LockCell::new(SupervisorAborts::new()));
-    let actor_aborts = aborts.clone();
-    let actor = weak.system_actor_of(
-      Props::new(move || StreamSupervisorActor::new(actor_aborts.clone())),
-      format!("StreamSupervisor-{index}").as_str(),
-    )?;
+    let have_shut_down = Arc::new(AtomicBool::new(false));
+    let retained_registry = Arc::new(RetainedRegistry::new());
+    let props = Self::supervisor_props(attributes, aborts.clone(), have_shut_down.clone(), retained_registry.clone());
+    let actor = weak.system_actor_of(props, Self::next_name().as_str())?;
     let clock = system.monotonic_clock().map(SharedClock::new);
     Ok(Self {
       system: weak,
@@ -85,7 +109,57 @@ impl StreamSupervisor {
       clock,
       drain_batch: DEFAULT_DRAIN_BATCH,
       aborts,
+      have_shut_down,
+      flow_counter: Arc::new(SharedU64::new(0)),
+      retained_registry,
     })
+  }
+
+  /// Starts the supervisor actor as a child of the actor owning `context`
+  /// (`PhasedFusingActorMaterializer.scala:111-133`).
+  ///
+  /// # Errors
+  ///
+  /// Returns [`ActorCreationError`] when `context` refuses the child actor or rejects its
+  /// dispatcher or mailbox configuration.
+  pub fn start_in_context(
+    context: &mut ActorContext<'_>,
+    attributes: &Attributes,
+    have_shut_down: Arc<AtomicBool>,
+  ) -> Result<Self, ActorCreationError> {
+    let weak = context.system();
+    let aborts = Arc::new(LockCell::new(SupervisorAborts::new()));
+    let retained_registry = Arc::new(RetainedRegistry::new());
+    let props = Self::supervisor_props(attributes, aborts.clone(), have_shut_down.clone(), retained_registry.clone());
+    let actor = context.actor_of(props, Self::next_name().as_str())?;
+    let event_stream =
+      context.event_stream().or_else(|| weak.event_stream()).unwrap_or_else(|| EventStream::new(weak.clone(), false));
+    let clock = weak.monotonic_clock().map(SharedClock::new);
+    Ok(Self {
+      system: weak,
+      actor,
+      event_stream,
+      clock,
+      drain_batch: DEFAULT_DRAIN_BATCH,
+      aborts,
+      have_shut_down,
+      flow_counter: Arc::new(SharedU64::new(0)),
+      retained_registry,
+    })
+  }
+
+  fn supervisor_props(
+    attributes: &Attributes,
+    aborts: Arc<LockCell<SupervisorAborts>>,
+    have_shut_down: Arc<AtomicBool>,
+    retained_registry: Arc<RetainedRegistry>,
+  ) -> Props {
+    let dispatcher = attributes
+      .get::<DispatcherAttribute>()
+      .map_or(DispatcherAttribute::DEFAULT_DISPATCHER, DispatcherAttribute::dispatcher);
+    Props::new(move || StreamSupervisorActor::new(aborts.clone(), have_shut_down.clone(), retained_registry.clone()))
+      .with_dispatcher(dispatcher)
+      .with_mailbox(DispatcherAttribute::STREAM_MAILBOX_CONFIG_NAME)
   }
 
   /// Returns a supervisor whose stage actors drain at most `batch` messages per turn
@@ -120,63 +194,66 @@ impl StreamSupervisor {
     self.clock.clone()
   }
 
-  /// Returns a new name for an island actor, which [`Self::spawn_interpreter`] takes.
-  pub(crate) fn next_interpreter_name() -> String {
-    format!("ActorGraphInterpreter-{}", INTERPRETER_COUNTER.fetch_add(1, Ordering::Relaxed))
+  /// Returns the shared shutdown flag set when the supervisor stops (`ActorMaterializerImpl.scala:250`).
+  #[must_use]
+  pub const fn have_shut_down(&self) -> &Arc<AtomicBool> {
+    &self.have_shut_down
   }
 
-  /// Returns the path that the island actor named `name` has once it is spawned: it starts beside
-  /// this supervisor, below `/system`.
+  /// Returns the shared flow sequence counter for child island actor names (`FlowNames`,
+  /// `ActorMaterializerImpl.scala:185-190`).
+  #[must_use]
+  pub(crate) fn flow_counter(&self) -> Arc<SharedU64> {
+    self.flow_counter.clone()
+  }
+
+  /// Returns the shared boundary retention registry tied to this supervisor's lifecycle
+  /// (`PhasedFusingActorMaterializer.scala:411-414`).
+  #[must_use]
+  pub(crate) fn retained_registry(&self) -> Arc<RetainedRegistry> {
+    self.retained_registry.clone()
+  }
+
+  /// Spawns a child actor directly under this supervisor using
+  /// [`SupervisorStrategy::stopping_strategy`] (`ExtendedActorMaterializer.actorOf`,
+  /// `ActorMaterializerImpl.scala:73-81`).
+  ///
+  /// # Errors
+  ///
+  /// Returns [`ActorCreationError`] when the supervisor is stopping or terminated, when `name` is
+  /// invalid or already taken, or when the configuration is refused.
+  pub fn actor_of(&self, props: Props, name: &str) -> Result<ActorRef, ActorCreationError> {
+    self.system.try_spawn_child(&self.actor, props, Some(name), SupervisorStrategy::stopping_strategy())
+  }
+
+  /// Returns the path that a child island actor named `name` has below this supervisor.
   pub(crate) fn interpreter_path(&self, name: &str) -> String {
-    format!("{}/{name}", self.actor.path().parent())
+    format!("{}/{name}", self.actor.path())
   }
 
-  /// Spawns an [`ActorGraphInterpreter`] island actor named `name` and supervised by this stream supervisor
-  /// (`PhasedFusingActorMaterializer.scala:829-875`) and returns it with the key of its shutdown
-  /// hook. Fails when the supervisor stopped before it could take ownership of the island: its
-  /// stop already sent the island `Shutdown`.
+  /// Spawns an [`ActorGraphInterpreter`] island actor named `name` as a child of this supervisor
+  /// (`PhasedFusingActorMaterializer.scala:829-875`).
+  ///
+  /// Uses [`UnstartedInterpreterSlot`] so that if spawning fails or the supervisor terminates
+  /// before `Supervise` runs (`abort_unstarted_child`), dropping the unstarted cell still invokes
+  /// [`ActorGraphInterpreter::tear_down`].
   pub(crate) fn spawn_interpreter(
     &self,
     name: &str,
-    actor: ActorGraphInterpreter,
-  ) -> Result<(ActorRef, u64), StreamError> {
-    let dispatcher =
-      (actor.dispatcher() != DispatcherAttribute::DEFAULT_DISPATCHER).then(|| String::from(actor.dispatcher()));
-    let slot = Arc::new(LockCell::new(Some(actor)));
-    let spawned = self.spawn_interpreter_actor(name, slot.clone(), dispatcher.as_deref());
-    if spawned.is_err() {
-      if let Some(mut unstarted) = slot.with(Option::take) {
-        unstarted.tear_down();
-      }
-    }
-    let actor_ref = spawned?;
-    let stop_ref = actor_ref.clone();
-    let abort_id = self.hold_abort(Box::new(move || {
-      stop_ref.tell(ActorGraphInterpreterCommand::Shutdown, stop_ref.no_sender());
-    }));
-    let abort_id = abort_id.ok_or_else(|| {
-      StreamError::from_message("IllegalStateException: StreamSupervisor stopped before it owned the interpreter")
-    })?;
-    Ok((actor_ref, abort_id))
-  }
-
-  fn spawn_interpreter_actor(
-    &self,
-    name: &str,
-    slot: Arc<LockCell<Option<ActorGraphInterpreter>>>,
-    dispatcher: Option<&str>,
+    mut actor: ActorGraphInterpreter,
   ) -> Result<ActorRef, StreamError> {
-    if self.actor.is_terminated() {
+    if self.actor.is_terminated() || self.have_shut_down.load(Ordering::Acquire) {
+      actor.tear_down();
       return Err(StreamError::from_message("IllegalStateException: Materializer has been shut down"));
     }
-    let mut props = Props::new(move || {
-      let maybe_actor = slot.with(Option::take);
-      maybe_actor.unwrap_or_else(|| ActorGraphInterpreter::new("default", 1, GraphInterpreterShell::new(0, "empty")))
-    });
-    if let Some(dispatcher) = dispatcher {
-      props = props.with_dispatcher(dispatcher);
-    }
-    self.system.system_actor_of(props, name).map_err(StreamError::from_error)
+    let dispatcher = String::from(actor.dispatcher());
+    let slot = Arc::new(UnstartedInterpreterSlot::new(actor));
+    let props = Props::new(move || {
+      slot.take().unwrap_or_else(|| ActorGraphInterpreter::new("default", 1, GraphInterpreterShell::new(0, "empty")))
+    })
+    .with_dispatcher(&dispatcher)
+    .with_mailbox(DispatcherAttribute::STREAM_MAILBOX_CONFIG_NAME);
+    self.actor_of(props, name).map_err(StreamError::from_error)
   }
 
   pub(crate) const fn drain_batch(&self) -> usize {

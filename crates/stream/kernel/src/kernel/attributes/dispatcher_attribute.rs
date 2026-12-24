@@ -19,6 +19,7 @@
 use alloc::string::String;
 use core::any::Any;
 
+use fraktor_actor_kernel::kernel::dispatch::DEFAULT_DISPATCHER_ID;
 use fraktor_stream_kernel_domain::attributes::AttributeKind;
 
 use super::Attribute;
@@ -30,8 +31,12 @@ pub struct DispatcherAttribute {
 }
 
 impl DispatcherAttribute {
-  /// Default dispatcher identifier.
-  pub const DEFAULT_DISPATCHER: &'static str = "fraktor.actor.default-dispatcher";
+  /// Default dispatcher identifier (`pekko.actor.default-dispatcher`, `reference.conf:22`).
+  pub const DEFAULT_DISPATCHER: &'static str = DEFAULT_DISPATCHER_ID;
+
+  /// Default mailbox configuration name for stream supervisor and interpreter actors
+  /// (`PhasedFusingActorMaterializer.scala:62`, `reference.conf:28-30`).
+  pub const STREAM_MAILBOX_CONFIG_NAME: &'static str = "pekko.stream.materializer.mailbox";
 
   /// Creates a dispatcher attribute for `dispatcher`.
   #[must_use]
