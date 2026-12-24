@@ -19,11 +19,12 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use fraktor_stream_kernel::kernel::hub::{HubPeerStatus, HubPoll, MergeHub, MergeHubProducer};
-use quint_connect::runner::run_test;
+use quint_connect::{runner::run_test, Config, Driver, Result, Step};
 use serde::Deserialize;
 
 use crate::replay::{
-  assert_each_is_caught, Broken, Defect, Observation, Outcome, Picks, Replay, SharedLog, Stage, Walks, AT_REST,
+  assert_each_is_caught, observed, Broken, Compared, Defect, Observation, Outcome, Picks, Replay, SharedLog, Stage,
+  Walks, AT_REST,
 };
 
 /// The `nth` element of the producer `from`.
@@ -263,6 +264,18 @@ impl Stage for MergeStage {
 
   fn observation(&self) -> Seen {
     self.merge.as_ref().expect("the walk has started").seen.clone()
+  }
+}
+
+impl Driver for Replay<MergeStage> {
+  type State = Compared<Seen>;
+
+  fn config() -> Config {
+    observed()
+  }
+
+  fn step(&mut self, step: &Step) -> Result {
+    self.play(step)
   }
 }
 

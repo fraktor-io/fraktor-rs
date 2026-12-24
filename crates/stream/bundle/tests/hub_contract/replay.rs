@@ -26,7 +26,7 @@ use std::{
 
 use quint_connect::{
   runner::{Config as TestRun, RunConfig},
-  Config, Driver, Result, State, Step,
+  Config, Result, State, Step,
 };
 use serde::{de::DeserializeOwned, Deserialize, Deserializer};
 
@@ -158,19 +158,20 @@ impl<S: Stage> Replay<S> {
   }
 }
 
+/// An observation that notes each difference in the log when it is compared.
 #[derive(Debug)]
-pub(crate) struct Seen<O> {
+pub(crate) struct Compared<O> {
   observation: O,
   log: Option<SharedLog<O>>,
 }
 
-impl<'de, O: Deserialize<'de>> Deserialize<'de> for Seen<O> {
+impl<'de, O: Deserialize<'de>> Deserialize<'de> for Compared<O> {
   fn deserialize<D: Deserializer<'de>>(deserializer: D) -> result::Result<Self, D::Error> {
     O::deserialize(deserializer).map(|observation| Self { observation, log: None })
   }
 }
 
-impl<O: Observation> PartialEq for Seen<O> {
+impl<O: Observation> PartialEq for Compared<O> {
   /// Records a difference and reports agreement, so that the replay reaches every walk.
   fn eq(&self, other: &Self) -> bool {
     let (log, expected, seen) = match (&self.log, &other.log) {
@@ -185,23 +186,22 @@ impl<O: Observation> PartialEq for Seen<O> {
   }
 }
 
-impl<S: Stage> State<Replay<S>> for Seen<S::Observation> {
+impl<S: Stage> State<Replay<S>> for Compared<S::Observation> {
   fn from_driver(driver: &Replay<S>) -> Result<Self> {
     Ok(Self { observation: driver.stage.observation(), log: Some(driver.log.clone()) })
   }
 }
 
-impl<S: Stage> Driver for Replay<S> {
-  type State = Seen<S::Observation>;
+/// Where all three specs keep what can be seen from outside.
+pub(crate) fn observed() -> Config {
+  Config { state: &["s", "observed"], nondet: &[] }
+}
 
-  fn config() -> Config {
-    Config { state: &["s", "observed"], nondet: &[] }
-  }
-
-  fn step(&mut self, step: &Step) -> Result {
+impl<S: Stage> Replay<S> {
+  /// Plays one step of a walk. At rest it first looks whether the hub has something left to do.
+  pub(crate) fn play(&mut self, step: &Step) -> Result {
     let action = step.action_taken.as_str();
-    // A walk starts with `init`, or with the action that a test names instead of it.
-    let starts = ["init", "opened"].contains(&action);
+    let starts = action == "init";
     let mut log = self.log.0.borrow_mut();
     log.actions.insert(action.to_owned());
     if starts {

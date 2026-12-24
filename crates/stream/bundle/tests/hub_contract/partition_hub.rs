@@ -27,12 +27,14 @@ use fraktor_stream_kernel::kernel::{
   error::StreamError,
   hub::{HubPeerStatus, HubPoll, PartitionHub, PartitionHubConsumer, PartitionHubSource},
 };
-use quint_connect::runner::run_test;
+use quint_connect::{runner::run_test, Config, Driver, Result, Step};
 use serde::Deserialize;
 
 use crate::{
   audience::{Audience, Call, Hub, Reader, Seen, Shown},
-  replay::{assert_each_is_caught, Broken, Defect, Outcome, Picks, Replay, SharedLog, Stage, Walks, AT_REST},
+  replay::{
+    assert_each_is_caught, observed, Broken, Compared, Defect, Outcome, Picks, Replay, SharedLog, Stage, Walks, AT_REST,
+  },
   test_time::TestTime,
 };
 
@@ -278,6 +280,18 @@ impl Stage for Partition {
 
   fn observation(&self) -> Seen {
     self.audience().seen.clone()
+  }
+}
+
+impl Driver for Replay<Partition> {
+  type State = Compared<Seen>;
+
+  fn config() -> Config {
+    observed()
+  }
+
+  fn step(&mut self, step: &Step) -> Result {
+    self.play(step)
   }
 }
 
