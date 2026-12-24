@@ -35,7 +35,7 @@ use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_actor_kernel::kernel::sync::SharedU64;
 use portable_atomic::{AtomicBool, Ordering};
 
-use super::{AbortHook, IgnoredControl, StreamSupervisorActor, SupervisorAborts, UnstartedInterpreterSlot};
+use super::{AbortHook, IgnoredControl, SupervisorAborts, UnstartedInterpreterSlot, UnstartedSupervisorGuard};
 use crate::{
   async_time::SharedClock,
   kernel::{
@@ -115,6 +115,43 @@ impl StreamSupervisor {
     })
   }
 
+  /// Starts the supervisor actor as a child of `guardian` (`/system/Materializers`,
+  /// `MaterializerGuardian.scala:58-85`).
+  ///
+  /// # Errors
+  ///
+  /// Returns [`ActorCreationError`] when `guardian` refuses the child actor or rejects its
+  /// dispatcher or mailbox configuration.
+  pub(crate) fn start_under_guardian(
+    system: &WeakActorSystem,
+    guardian: &ActorRef,
+    attributes: &Attributes,
+  ) -> Result<Self, ActorCreationError> {
+    let aborts = Arc::new(LockCell::new(SupervisorAborts::new()));
+    let have_shut_down = Arc::new(AtomicBool::new(false));
+    let retained_registry = Arc::new(RetainedRegistry::new());
+    let props = Self::supervisor_props(attributes, aborts.clone(), have_shut_down.clone(), retained_registry.clone());
+    let actor = system.try_spawn_child(
+      guardian,
+      props,
+      Some(Self::next_name().as_str()),
+      SupervisorStrategy::default_strategy(),
+    )?;
+    let event_stream = system.event_stream().unwrap_or_else(|| EventStream::new(system.clone(), false));
+    let clock = system.monotonic_clock().map(SharedClock::new);
+    Ok(Self {
+      system: system.clone(),
+      actor,
+      event_stream,
+      clock,
+      drain_batch: DEFAULT_DRAIN_BATCH,
+      aborts,
+      have_shut_down,
+      flow_counter: Arc::new(SharedU64::new(0)),
+      retained_registry,
+    })
+  }
+
   /// Starts the supervisor actor as a child of the actor owning `context`
   /// (`PhasedFusingActorMaterializer.scala:111-133`).
   ///
@@ -157,7 +194,8 @@ impl StreamSupervisor {
     let dispatcher = attributes
       .get::<DispatcherAttribute>()
       .map_or(DispatcherAttribute::DEFAULT_DISPATCHER, DispatcherAttribute::dispatcher);
-    Props::new(move || StreamSupervisorActor::new(aborts.clone(), have_shut_down.clone(), retained_registry.clone()))
+    let guard = UnstartedSupervisorGuard::new(aborts, have_shut_down, retained_registry);
+    Props::new(move || guard.start_actor())
       .with_dispatcher(dispatcher)
       .with_mailbox(DispatcherAttribute::STREAM_MAILBOX_CONFIG_NAME)
   }

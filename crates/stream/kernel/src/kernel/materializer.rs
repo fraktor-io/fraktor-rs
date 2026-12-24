@@ -19,15 +19,21 @@
 mod flow_names;
 mod interpreter_snapshot;
 mod logic_snapshot;
+mod materializer_guardian;
 mod materializer_state;
 mod retained_registry;
 mod stream_materializer;
 mod stream_snapshot;
+mod system_materializer;
+mod system_materializer_id;
 
 pub(crate) use flow_names::FlowNames;
 pub use interpreter_snapshot::InterpreterSnapshot;
 pub use logic_snapshot::LogicSnapshot;
+use materializer_guardian::MaterializerGuardian;
 pub use materializer_state::MaterializerState;
 pub(crate) use retained_registry::RetainedRegistry;
 pub use stream_materializer::StreamMaterializer;
 pub use stream_snapshot::StreamSnapshot;
+pub use system_materializer::{SystemMaterializer, SYSTEM_MATERIALIZER};
+pub use system_materializer_id::SystemMaterializerId;

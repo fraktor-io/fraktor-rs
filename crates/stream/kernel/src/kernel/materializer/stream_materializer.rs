@@ -19,7 +19,7 @@
 use alloc::{boxed::Box, collections::BTreeMap, format, string::String, vec, vec::Vec};
 use core::{any::Any, mem};
 
-use fraktor_actor_kernel::kernel::actor::{actor_ref::ActorRef, PoisonPill};
+use fraktor_actor_kernel::kernel::actor::{actor_ref::ActorRef, error::ActorCreationError, ActorContext, PoisonPill};
 use fraktor_stream_kernel_domain::traversal::{MatOpKind, MatStackDelta};
 use portable_atomic::{AtomicBool, AtomicUsize, Ordering};
 
@@ -110,6 +110,23 @@ impl StreamMaterializer {
       snapshots: Arc::new(LockCell::new(SnapshotRegistry { next_id: 1, entries: BTreeMap::new() })),
       flow_names: FlowNames::defaults(),
     }
+  }
+
+  /// Creates a materializer whose lifecycle and [`StreamSupervisor`] are bound as a child of the
+  /// actor owning `context` (`PhasedFusingActorMaterializer.scala:111-133`, `Materializer.scala:228-235`).
+  ///
+  /// # Errors
+  ///
+  /// Returns [`ActorCreationError`] when `context` refuses the child supervisor actor or rejects
+  /// its dispatcher or mailbox configuration.
+  pub fn from_context_with_attributes(
+    context: &mut ActorContext<'_>,
+    default_attributes: Attributes,
+  ) -> Result<Self, ActorCreationError> {
+    let merged = Attributes::defaults().and(&default_attributes);
+    let have_shut_down = Arc::new(AtomicBool::new(false));
+    let supervisor = StreamSupervisor::start_in_context(context, &merged, have_shut_down)?;
+    Ok(Self::from_attributes(merged).with_supervisor(&supervisor))
   }
 
   /// Creates a materializer with Pekko v2.0.0 default attributes.

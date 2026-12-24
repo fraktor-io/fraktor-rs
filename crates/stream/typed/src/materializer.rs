@@ -14,13 +14,9 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Typed `SystemMaterializer` and actor-context-bound `TypedMaterializer`
-//! (`Materializer.scala:200-290`, `SystemMaterializer.scala`).
+//! Typed actor-context-bound and system-level `TypedMaterializer`
+//! (`Materializer.scala:200-295`).
 
-mod bound_materializer_actor;
-mod system_materializer;
-mod system_materializer_id;
 mod typed_materializer;
 
-pub use system_materializer::SystemMaterializer;
 pub use typed_materializer::TypedMaterializer;
