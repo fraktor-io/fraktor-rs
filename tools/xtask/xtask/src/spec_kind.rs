@@ -4,6 +4,7 @@
 //! the ones that do not yet. Reading the files is tested; every decision on what they yield is in
 //! `spec-kind-domain` (docs/design/spec-kind.md).
 
+mod layout;
 mod list;
 mod text;
 
@@ -52,12 +53,13 @@ struct Target {
 }
 
 struct Replay {
-  id:     String,
-  source: String,
+  id:           String,
+  target_crate: String,
+  source:       String,
   /// The text of `source` without its comments.
-  code:   String,
+  code:         String,
   /// Every package the replay names, with its class.
-  named:  BTreeMap<String, Package>,
+  named:        BTreeMap<String, Package>,
 }
 
 impl Replay {
@@ -184,14 +186,23 @@ fn files(root: &Path, directory: &str, extension: &str) -> Result<BTreeMap<Strin
   Ok(found)
 }
 
-/// Every `.qnt` under `crates/` and every `tools/*/specs/*.qnt` that git tracks or would add, and
-/// one error for each file under `crates/` that lies in no `specs/` directory.
+/// Whether `parts` has a `specs` directory segment followed by one or more non-hidden segments.
+fn is_in_specs_dir(parts: &[&str]) -> bool {
+  let Some(pos) = parts.iter().position(|&part| part == "specs") else {
+    return false;
+  };
+  let rest = &parts[pos + 1..];
+  !rest.is_empty() && rest.iter().all(|seg| !seg.is_empty() && !seg.starts_with('.'))
+}
+
+/// Every `.qnt` under `crates/` and every `tools/*/specs/**/*.qnt` that git tracks or would add,
+/// and one error for each file under `crates/` that lies in no `specs/` directory.
 fn specs(root: &Path) -> Result<(BTreeMap<String, Spec>, Vec<String>), String> {
   let (mut found, mut errors) = (BTreeMap::new(), vec![]);
   for path in git_paths(root, &["ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", "*.qnt"])? {
     let parts: Vec<&str> = path.split('/').collect();
-    let in_specs = parts.iter().nth_back(1) == Some(&"specs");
-    if parts[0] != "crates" && !(parts[0] == "tools" && parts.len() == 4 && in_specs) {
+    let in_specs = is_in_specs_dir(&parts);
+    if parts[0] != "crates" && !(parts[0] == "tools" && parts.len() >= 4 && parts[2] == "specs" && in_specs) {
       continue;
     }
     let text = match fs::read_to_string(root.join(&path)) {
@@ -306,7 +317,8 @@ fn replays(root: &Path, workspace: &Workspace) -> Result<BTreeMap<String, Vec<Re
     }
     let source = field(&entry, "source", &file)?;
     let code = fs::read_to_string(root.join(source)).map_err(|err| input(source, err))?;
-    let mut named: BTreeSet<&str> = BTreeSet::from([field(&entry, "target_crate", &file)?]);
+    let target_crate = field(&entry, "target_crate", &file)?;
+    let mut named: BTreeSet<&str> = BTreeSet::from([target_crate]);
     named
       .extend(workspace.imported.iter().filter(|(lib, _)| mentions(&code, lib)).map(|(_, package)| package.as_str()));
     let named: BTreeMap<String, Package> = named
@@ -316,7 +328,13 @@ fn replays(root: &Path, workspace: &Workspace) -> Result<BTreeMap<String, Vec<Re
         (package.to_owned(), class)
       })
       .collect();
-    let replay = Replay { id, source: source.to_owned(), code: without_comments(&code), named };
+    let replay = Replay {
+      id,
+      target_crate: target_crate.to_owned(),
+      source: source.to_owned(),
+      code: without_comments(&code),
+      named,
+    };
     by_spec.entry(field(&entry, "spec", &file)?.to_owned()).or_default().push(replay);
   }
   Ok(by_spec)
@@ -598,11 +616,18 @@ fn news(
 }
 
 pub fn execute(args: &[String]) -> Result<(), String> {
-  let (root, list) = match args {
-    | [root] => (root, false),
-    | [root, flag] if flag == "--list" => (root, true),
-    | _ => return Err("usage: xtask spec-kind <repository root> [--list]".into()),
+  let Some((root, flags)) = args.split_first() else {
+    return Err("usage: xtask spec-kind <repository root> [--list] [--check-layout]".into());
   };
+  let mut list = false;
+  let mut check_layout = false;
+  for flag in flags {
+    match flag.as_str() {
+      | "--list" => list = true,
+      | "--check-layout" => check_layout = true,
+      | _ => return Err("usage: xtask spec-kind <repository root> [--list] [--check-layout]".into()),
+    }
+  }
   let root = Path::new(root);
   let product_crates = load_product_crates(root).map_err(|err| input("workspace-crates", err))?;
   let (specs, stray) = specs(root)?;
@@ -629,6 +654,11 @@ pub fn execute(args: &[String]) -> Result<(), String> {
     let row = here.rows.get(path).map_or(Row::Absent, |entry| entry.row);
     report.judge(path, found, row, base.as_ref().map_or(Base::NotCompared, |base| base.of(path)));
   }
+  let declared_map: BTreeMap<String, Declared> =
+    specs.iter().map(|(path, spec)| (path.clone(), spec.declared)).collect();
+  let replay_targets: BTreeMap<String, BTreeSet<String>> =
+    replays.iter().map(|(spec, list)| (spec.clone(), list.iter().map(|r| r.target_crate.clone()).collect())).collect();
+  report.errors.extend(layout::evaluate_layout(root, check_layout, &declared_map, &replay_targets, &product_crates)?);
   let news = base.map_or(Ok(vec![]), |base| news(root, &base, &here, &report.listed, &specs))?;
   report.print(visible_differences(root)?, news);
   if report.errors.is_empty() {
