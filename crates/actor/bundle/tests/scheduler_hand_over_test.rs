@@ -43,8 +43,10 @@ use fraktor_actor_kernel::kernel::actor::fsm::{Fsm, FsmState, FsmView};
 use fraktor_actor_kernel::kernel::actor::receive_timeout::{
   NotInfluenceReceiveTimeout, ReceiveTimeout, ReceiveTimeoutSetting,
 };
-use fraktor_actor_kernel::kernel::actor::scheduler::{FnSchedulerTask, InlineTaskExecutor};
-use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
+use fraktor_actor_kernel::kernel::actor::scheduler::{
+  Cancellable, FnSchedulerTask, InlineTaskExecutor, ScheduleError, Scheduler, SchedulerTask, TaskExecutor,
+};
+use fraktor_actor_kernel::kernel::actor::setup::{ActorSystemSetup, SchedulerSetup};
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 use fraktor_actor_kernel::kernel::actor::{Actor, ActorContext, Props};
 use fraktor_actor_kernel::kernel::dispatch::message_queue::{
@@ -520,4 +522,186 @@ fn default_task_executor_logs_one_error_with_cause_on_panic() {
     rx.recv_timeout(dilated(Duration::from_millis(150))).is_err(),
     "expected exactly one Error log event for a panicking scheduled task"
   );
+}
+
+struct DummyCancellable;
+
+impl Cancellable for DummyCancellable {
+  fn cancel(&self) -> bool {
+    false
+  }
+
+  fn is_cancelled(&self) -> bool {
+    false
+  }
+}
+
+struct SharedThreadedScheduler {
+  tick_thread: Arc<Mutex<Option<ThreadId>>>,
+}
+
+impl SharedThreadedScheduler {
+  fn new() -> Self {
+    Self { tick_thread: Arc::new(Mutex::new(None)) }
+  }
+}
+
+impl Scheduler for SharedThreadedScheduler {
+  fn schedule_once(
+    &self,
+    _delay: Duration,
+    task: Arc<dyn SchedulerTask>,
+    executor: Arc<dyn TaskExecutor>,
+  ) -> Result<Arc<dyn Cancellable>, ScheduleError> {
+    let tick_thread = Arc::clone(&self.tick_thread);
+    thread::spawn(move || {
+      *tick_thread.lock().expect("lock tick_thread") = Some(thread::current().id());
+      executor.execute(Box::new(move || task.run()));
+      *tick_thread.lock().expect("lock tick_thread") = None;
+    });
+    Ok(Arc::new(DummyCancellable))
+  }
+
+  fn schedule_with_fixed_delay(
+    &self,
+    initial_delay: Duration,
+    _delay: Duration,
+    task: Arc<dyn SchedulerTask>,
+    executor: Arc<dyn TaskExecutor>,
+  ) -> Result<Arc<dyn Cancellable>, ScheduleError> {
+    self.schedule_once(initial_delay, task, executor)
+  }
+
+  fn schedule_at_fixed_rate(
+    &self,
+    initial_delay: Duration,
+    _interval: Duration,
+    task: Arc<dyn SchedulerTask>,
+    executor: Arc<dyn TaskExecutor>,
+  ) -> Result<Arc<dyn Cancellable>, ScheduleError> {
+    self.schedule_once(initial_delay, task, executor)
+  }
+
+  fn is_ticking_here(&self) -> bool {
+    *self.tick_thread.lock().expect("lock tick_thread") == Some(thread::current().id())
+  }
+
+  fn max_frequency(&self) -> f64 {
+    1_000.0
+  }
+}
+
+/// Regression test for #2632: when the default dispatcher has no thread pool
+/// and `SchedulerSetup` supplies a scheduler with its own thread, tasks submitted
+/// to `default_task_executor()` are handed off to a boundary thread.
+#[test]
+fn supplied_threaded_scheduler_hands_off_tasks_without_default_pool() {
+  let scheduler = Arc::new(SharedThreadedScheduler::new());
+  let scheduler_for_setup = Arc::clone(&scheduler);
+  let setup = ActorSystemSetup::empty()
+    .with_setup(std_dispatcher_prerequisites())
+    .with_setup(SchedulerSetup::new(move |_, _, _| scheduler_for_setup.clone() as Arc<dyn Scheduler>));
+  let system = ActorSystem::with_setup("SuppliedThreadedScheduler", Arc::new(ChannelBoundary::new()), setup);
+
+  let (tx, rx) = channel();
+  let tick_thread_ref = Arc::clone(&scheduler.tick_thread);
+  let task = Arc::new(FnSchedulerTask::new(move || {
+    let ran_on = thread::current().id();
+    let tick_tid = *tick_thread_ref.lock().expect("lock tick_thread");
+    tx.send((ran_on, tick_tid)).unwrap_or(());
+  }));
+  drop(
+    system
+      .scheduler()
+      .schedule_once(Duration::from_millis(10), task, system.default_task_executor())
+      .expect("schedule task"),
+  );
+
+  let (ran_on, tick_tid) = wait(&rx);
+  assert_ne!(
+    Some(ran_on),
+    tick_tid,
+    "supplied threaded scheduler task must run on boundary executor, not on the scheduler's own thread"
+  );
+}
+
+struct HandDrivenSuppliedScheduler {
+  pending: Mutex<Vec<(Arc<dyn SchedulerTask>, Arc<dyn TaskExecutor>)>>,
+}
+
+impl HandDrivenSuppliedScheduler {
+  fn new() -> Self {
+    Self { pending: Mutex::new(Vec::new()) }
+  }
+
+  fn drive(&self) {
+    let tasks: Vec<_> = self.pending.lock().expect("lock pending").drain(..).collect();
+    for (task, executor) in tasks {
+      executor.execute(Box::new(move || task.run()));
+    }
+  }
+}
+
+impl Scheduler for HandDrivenSuppliedScheduler {
+  fn schedule_once(
+    &self,
+    _delay: Duration,
+    task: Arc<dyn SchedulerTask>,
+    executor: Arc<dyn TaskExecutor>,
+  ) -> Result<Arc<dyn Cancellable>, ScheduleError> {
+    self.pending.lock().expect("lock pending").push((task, executor));
+    Ok(Arc::new(DummyCancellable))
+  }
+
+  fn schedule_with_fixed_delay(
+    &self,
+    initial_delay: Duration,
+    _delay: Duration,
+    task: Arc<dyn SchedulerTask>,
+    executor: Arc<dyn TaskExecutor>,
+  ) -> Result<Arc<dyn Cancellable>, ScheduleError> {
+    self.schedule_once(initial_delay, task, executor)
+  }
+
+  fn schedule_at_fixed_rate(
+    &self,
+    initial_delay: Duration,
+    _interval: Duration,
+    task: Arc<dyn SchedulerTask>,
+    executor: Arc<dyn TaskExecutor>,
+  ) -> Result<Arc<dyn Cancellable>, ScheduleError> {
+    self.schedule_once(initial_delay, task, executor)
+  }
+
+  fn max_frequency(&self) -> f64 {
+    1_000.0
+  }
+}
+
+/// Regression test for #2632: a supplied scheduler driven by hand still runs its
+/// tasks inline before the drive returns.
+#[test]
+fn supplied_hand_driven_scheduler_runs_tasks_before_drive_returns() {
+  let scheduler = Arc::new(HandDrivenSuppliedScheduler::new());
+  let scheduler_for_setup = Arc::clone(&scheduler);
+  let setup = ActorSystemSetup::empty()
+    .with_setup(std_dispatcher_prerequisites())
+    .with_setup(SchedulerSetup::new(move |_, _, _| scheduler_for_setup.clone() as Arc<dyn Scheduler>));
+  let system = ActorSystem::with_setup("SuppliedHandDrivenScheduler", Arc::new(ChannelBoundary::new()), setup);
+
+  let ran = Arc::new(AtomicBool::new(false));
+  let ran_clone = Arc::clone(&ran);
+  let task = Arc::new(FnSchedulerTask::new(move || {
+    ran_clone.store(true, Ordering::SeqCst);
+  }));
+  drop(
+    system
+      .scheduler()
+      .schedule_once(Duration::from_millis(10), task, system.default_task_executor())
+      .expect("schedule task"),
+  );
+
+  assert!(!ran.load(Ordering::SeqCst));
+  scheduler.drive();
+  assert!(ran.load(Ordering::SeqCst), "hand-driven supplied scheduler must run tasks before drive returns");
 }

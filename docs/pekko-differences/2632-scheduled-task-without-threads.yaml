@@ -1,7 +1,14 @@
-category: 一時的（原典どおりに戻す）
-topic: 既定の dispatcher がスレッドを持たない系で、scheduler に予約した処理が動くスレッド
-pekko_source: '`actor/src/main/scala/org/apache/pekko/actor/LightArrayRevolverScheduler.scala:403-413`（scheduler のスレッドは `executionContext.execute` を呼ぶだけで、処理は既定の dispatcher のスレッドで動く）'
-current_behavior: '既定の dispatcher がスレッドを持たず、さらに次のどれかのときは、`default_task_executor()` に渡した処理が scheduler を動かすスレッドの上で動く（`dispatcher_task_executor.rs`）。(1) 境界が `default_dispatcher_executor_factory()` で `None` を返す。(2) 利用者が `SchedulerSetup` で scheduler を渡した。(3) プラットフォームが実行中のスレッドを区別できない（`ExecutionHost::context_id()` が `None`）。その処理が満杯の有界メールボックスの空きを待つと、scheduler の後の処理も遅れる。既定の dispatcher がスレッドを持つ系と、`ChannelBoundary`・`TokioBoundary` で組み込みの scheduler を使う系は、原典と同じく scheduler のスレッドを空ける。系を手で回すスレッドが取り出した処理は、そのスレッドで動かす（#938）'
+category: Environment (threadless boundary or host without context_id)
+topic: Scheduled task execution thread when the default dispatcher has no threads and the boundary/host cannot hand off
+pekko_source: '`actor/src/main/scala/org/apache/pekko/actor/LightArrayRevolverScheduler.scala:403-413` (the timer thread only calls `executionContext.execute` and the default dispatcher always has threads)'
+current_behavior: >-
+  When the default dispatcher has no thread pool, the built-in wheel and any supplied scheduler whose
+  `Scheduler::is_ticking_here()` returns `true` hand scheduled tasks off to the boundary's
+  `default_dispatcher_executor_factory()` (`ChannelBoundary` and `TokioBoundary` both supply one).
+  Only two environment-constrained cases remain inline on the calling thread (`dispatcher_task_executor.rs`):
+  (1) a `no_std` or custom boundary whose `default_dispatcher_executor_factory()` returns `None` (no worker threads exist), and
+  (2) a host whose `ExecutionHost::context_id()` returns `None`, so the kernel cannot distinguish a scheduler thread from a manual drive thread (`#938`).
+  Hand-driven schedulers return `false` from `is_ticking_here()` and keep running their tasks inline before the drive returns.
 issue: '#2632'
-resolution_plan: '#2632 で、スレッドへ渡せる系では原典どおりに渡し、渡す先が無い系は環境の差として扱うかを決める'
-status: open
+resolution_plan: None. Permanent environment difference for threadless boundaries and hosts without `ExecutionHost::context_id()`.
+status: —
