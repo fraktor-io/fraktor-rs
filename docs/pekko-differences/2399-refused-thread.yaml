@@ -1,9 +1,12 @@
 category: 一時的（原典どおりに戻す）
-topic: What follows when the operating system refuses a thread of a `thread-pool-executor`
+topic: >-
+  What follows when the operating system refuses a thread of a `thread-pool-executor`, or the thread that
+  ends the process after a coordinated shutdown
 pekko_source: >-
   actor/src/main/scala/org/apache/pekko/dispatch/AbstractDispatcher.scala:527-537,
   actor/src/main/scala/org/apache/pekko/dispatch/Dispatcher.scala:103-118,146-171,
-  actor/src/main/scala/org/apache/pekko/actor/dungeon/Dispatch.scala:136-148,172-179 and
+  actor/src/main/scala/org/apache/pekko/actor/dungeon/Dispatch.scala:136-148,172-179,
+  actor/src/main/scala/org/apache/pekko/actor/CoordinatedShutdown.scala:248-265 and
   actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala:875-898
 current_behavior: >-
   In Pekko the start of the thread throws an OutOfMemoryError. Dispatcher catches only
@@ -13,7 +16,12 @@ current_behavior: >-
   fraktor the pool hands the task back with the io::Error as its cause, and the kernel does not look at
   the cause. It tries once more, which takes another thread number, lets the mailbox go idle, and
   publishes an Error event. tell returns, and the actor system goes on. When the thread after a panic is
-  refused, the panic hook hears of it.
+  refused, the panic hook hears of it. The error is fatal in Pekko too when it comes from the thread that
+  ends the process if the system takes too long to end: neither the recovery of the phase nor that of the
+  task takes it, so the JVM ends with exit code -1, or the coordinated shutdown never completes when
+  jvm-exit-on-fatal-error is off. In fraktor that task fails with the NoThread as any other task of a
+  phase does, before the system begins to end: the shutdown logs a Warning and completes when the phase
+  recovers, and fails when it does not.
 issue: '#2647'
 resolution_plan: >-
   #2647 makes a refused thread a fatal failure in the kernel, which ends the actor system as

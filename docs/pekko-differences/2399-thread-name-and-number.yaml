@@ -1,0 +1,14 @@
+category: Environment (the name and the number of a thread in Rust; approved on 2026-12-24)
+topic: The bytes of a thread's name, and the width of its number
+pekko_source: actor/src/main/scala/org/apache/pekko/dispatch/ThreadPoolBuilder.scala:235-253
+current_behavior: >-
+  MonitorableThreadFactory calls a thread <name>-<number> and does not look at the bytes of <name>. In
+  fraktor the std adaptor leaves NUL bytes out of that name: the operating system takes the name of a
+  thread as a C string, and std::thread refuses a name with a NUL byte. Pekko counts the threads with an
+  AtomicLong. The counter in fraktor is as wide as a pointer, because some targets of the kernel, such as
+  thumbv7em-none-eabihf, have no 64-bit atomics. Where a pointer has 32 bits, the thread after number
+  4,294,967,295 has the number 0.
+issue: '#2399'
+resolution_plan: >-
+  None, as long as std::thread refuses such a name and the kernel has targets without 64-bit atomics.
+status: —

@@ -204,8 +204,8 @@ fn has_a_working_thread_factory() {
   let sys = new_system("thread", Behaviors::empty::<String>());
   let timeout = TestKitSettings::new().dilated(Duration::from_secs(3));
   let (sender, receiver) = mpsc::channel();
-  let factory = sys.thread_factory().expect("the standard boundary has threads");
-  factory.spawn(Box::new(move || sender.send(42).expect("the test waits for the value")));
+  let task = move || sender.send(42).expect("the test waits for the value");
+  sys.thread_factory().new_thread(Box::new(task)).start().expect("the platform starts a thread");
   assert_eq!(receiver.recv_timeout(timeout), Ok(42));
   let _termination = sys.terminate();
   sys.classic().downgrade().run_until_idle();

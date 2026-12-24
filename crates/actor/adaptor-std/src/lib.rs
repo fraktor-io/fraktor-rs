@@ -42,7 +42,7 @@ pub mod shutdown_hooks;
 mod std_execution_host;
 mod std_lock_factory;
 mod std_process_exit;
-mod std_thread_factory;
+mod std_thread_spawner;
 mod system_clock;
 #[cfg(test)]
 mod tests;
@@ -59,6 +59,6 @@ pub use sender_thread_trampoline::SenderThreadTrampoline;
 pub use std_execution_host::StdExecutionHost;
 pub use std_lock_factory::StdLockFactory;
 pub use std_process_exit::StdProcessExit;
-pub use std_thread_factory::StdThreadFactory;
+pub use std_thread_spawner::StdThreadSpawner;
 pub use system_clock::SystemClock;
 pub use unwind_catcher::UnwindCatcher;

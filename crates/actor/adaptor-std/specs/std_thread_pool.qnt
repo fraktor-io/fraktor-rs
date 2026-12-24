@@ -2,9 +2,7 @@
 // spec-kind: interface
 // The threads of `ThreadPoolExecutor`
 // (`crates/actor/adaptor-std/src/thread_pool/thread_pool_executor.rs`), which
-// grow with the tasks and end while they are idle, and the names that
-// `StdThreadFactory` (`crates/actor/adaptor-std/src/std_thread_factory.rs`)
-// gives its threads (#2176, #2399).
+// grow with the tasks and end while they are idle (#2176, #2399).
 //
 // Pekko v2.0.0, actor/src/main/scala/org/apache/pekko, and
 // actor/src/main/resources/reference.conf:
@@ -16,7 +14,6 @@
 //   - dispatch/PinnedDispatcher.scala:39-41 makes the pool of one thread.
 //   - dispatch/Dispatcher.scala:135-139 shuts a pool down, and 103-118 and
 //     146-171 hand a refused task over once more.
-//   - actor/ActorSystem.scala:926-927 makes the thread factory of a system.
 //   - reference.conf:535-581 has `keep-alive-time` and `allow-core-timeout`.
 //
 // Pekko leaves the threads to the `ThreadPoolExecutor` of its platform. The
@@ -36,7 +33,7 @@
 //   - When it refuses the thread after an exception, the pool has one thread less. A
 //     task that waits runs on another thread, or once the next task has brought one.
 //
-// Contract (from the ports `DispatcherExecutor` and `ThreadFactory`):
+// Contract (from the port `DispatcherExecutor`):
 //   - A pool starts without a thread. Each task starts one until the core is there;
 //     then the tasks wait, first in, first out.
 //   - An idle thread ends after the keep-alive time when it is above the core or the
@@ -48,8 +45,7 @@
 //   - A task that panics ends its thread, and a new one takes its place.
 //   - When the operating system refuses a thread, `execute` hands the task back.
 //     When it refuses the one after a panic, the pool has one thread less.
-//   - A pool and a thread factory name their `n`-th thread `<name>-<n>`, counting
-//     from 1.
+//   - A pool names its `n`-th thread `<name>-<n>`, counting from 1.
 //
 // No counterpart in Pekko's sources: the count `vacant`, the notices of the
 // condition variable, and `Drop`, which closes a pool as `shutdown` does. A thread
@@ -62,8 +58,9 @@
 //     (#2647). In Pekko it is an `OutOfMemoryError`, which `Dispatcher` does not catch,
 //     and which is fatal on a thread of the system (actor/ActorSystem.scala:875-898).
 //   - A core of 0 hands a refused task back too, and does not keep it (#2629).
-//   - Each pool and each thread factory counts its threads from 1. In Pekko the
-//     pools and the thread factory of one system share a counter.
+//   - Each pool counts its threads from 1. In Pekko the pools of a system count
+//     with the thread factory of the system
+//     (crates/actor/bundle/specs/thread_names.qnt).
 //   - The queue has no limit. Pekko limits it with `task-queue-size`, lets the
 //     pool grow up to `max-pool-size` when the queue is full, and runs a task that
 //     still does not fit on the thread that submits it
@@ -71,6 +68,15 @@
 //     dispatch/ThreadPoolBuilder.scala:319).
 //   - A pinned dispatcher keeps its thread whatever its settings say
 //     (dispatch/Dispatchers.scala:383-393).
+//
+// A walk of `std_thread_pool_replay` that closes its pool early shows little of the
+// idle threads and the panics. So a pool closes after three tasks at the earliest.
+// Only the pool with a core of 0 that keeps its threads may also close before its
+// first task (`mayClose`); no walk waits any more until a thread factory has named
+// its threads, because that is now the contract of
+// crates/actor/bundle/specs/thread_names.qnt. This chooses walks for the replay
+// and nothing else: in `std_thread_pool`, which the proof is about, each pool may
+// close at any time.
 //
 // One action is one section of the pool's lock, in which a thread may start, or a
 // notice, which the pool sends after it has let the lock go. A task is handed to
@@ -81,8 +87,7 @@
 //   (1) in-flight / deferred : a thread that is started and has not taken the
 //       lock, a notice under way, and the queue a panicked thread leaves.
 //   (2) shutdown / Drop before completion : `closePool` while tasks wait.
-//   (3) re-entry : a running task calls `execute` on its own pool; a thread
-//       of the factory spawns through the same factory.
+//   (3) re-entry : a running task calls `execute` on its own pool.
 module std_thread_pool {
   // The broken modes are the negative controls. (1) to (3) name the transitions
   // above that they break.
@@ -92,7 +97,6 @@ module std_thread_pool {
     | AcceptAfterShutdown     // (2) execute after shutdown takes the task
     | NoReplacementAfterPanic // (1) a panicking thread leaves its queue alone
     | ReentrantExecuteBlocks  // (3) a task's own execute blocks on the lock
-    | FactoryCountsFromZero   // the factory names its first thread <name>-0
     | ExpireWithoutLook       // (1) a thread times out beside a queued task
     | SilentQueue             // a task is queued without a notice
     | CoreExpires             // the core times out although it must not
@@ -128,7 +132,7 @@ module std_thread_pool {
     poolSize: int, vacant: int, newest: int, threads: int -> Thread,
     queue: List[int], notices: int, next: int, ranOn: int -> int,
     accepted: Set[int], done: Set[int], panicked: Set[int], rejected: Set[int],
-    blocked: bool, factoryNext: int, factoryNames: Set[int],
+    blocked: bool,
     // Ghosts: whether tasks wait since the system refused the thread after a panic,
     // whether a task was taken after the shutdown, and whether a timeout ended a
     // thread of the core.
@@ -165,7 +169,6 @@ module std_thread_pool {
     queue: List(), notices: 0, next: busy + idle,
     ranOn: TASKS.mapBy(t => if (t <= busy + idle) t else 0), accepted: TASKS.filter(t => t <= busy + idle),
     done: TASKS.filter(t => busy < t and t <= busy + idle), panicked: Set(), rejected: Set(), blocked: false,
-    factoryNext: if (mode == FactoryCountsFromZero) 0 else 1, factoryNames: Set(),
     leftBehind: false, lateAccepted: false, undercut: false,
   }
 
@@ -306,23 +309,14 @@ module std_thread_pool {
   action closePool = all { not(s.closed), s' = close(s) }
   action dropPool = all { not(s.dropped), s' = { ...close(s), dropped: true } }
 
-  // The factory names its next `n` threads. The second one is spawned by the
-  // first, through the same factory.
-  pure def namedNext(st: State, n: int): State =
-    { ...st, factoryNext: st.factoryNext + n,
-      factoryNames: st.factoryNames.union(Set(st.factoryNext, st.factoryNext + n - 1)) }
-  action factorySpawn = all { s.factoryNext < 4, s' = namedNext(s, 1) }
-  action factorySpawnNested = all { s.factoryNext < 3, s' = namedNext(s, 2) }
-
   // `dropPool` closes as `closePool` does and only removes the handle, so its
-  // states are among those of `closePool`; the nested spawn takes the transition
-  // of two spawns. The search leaves both to the runs, and `refuseLate` too, which
-  // only a broken pool has.
+  // states are among those of `closePool`. The search leaves it to the runs, and
+  // `refuseLate` too, which only a broken pool has.
   action step = {
     nondet w = SEATS.oneOf()
     any {
       submit, submitRefused, reenter(w), wake(w), wakeNobody, finish(w), panicIn(w),
-      panicRefused(w), timeOut(w), look(w), closePool, factorySpawn,
+      panicRefused(w), timeOut(w), look(w), closePool,
     }
   }
 
@@ -359,12 +353,11 @@ module std_thread_pool {
   // (1) a panicked thread runs no other task.
   val panickedThreadEnds =
     SEATS.forall(w => runs(w) implies s.panicked.forall(p => s.ranOn.get(p) != s.threads.get(w).number))
-  val factoryCountsFromOne = s.factoryNames.forall(n => n >= 1)
 
   val invariant = and {
     acceptedIsNeverLost, lateTaskIsRejected, queueHasThread, noMissedWake, withinLimits,
     growsBeforeQueueing, floorIsKept, countsMatch, throttleMatches, quietPoolShrinks,
-    closedPoolEnds, reentryDoesNotBlock, panickedThreadEnds, factoryCountsFromOne,
+    closedPoolEnds, reentryDoesNotBlock, panickedThreadEnds,
   }
 
   // ---- Runs
@@ -466,10 +459,6 @@ module std_thread_pool {
     initPool(Fixed, 1, true).then(submitTo(1)).then(reenter(1)).then(finish(1))
       .expect(onThread(2, 1) and invariant)
 
-  run factoryNamesThreadsFromOneTest =
-    initPool(Fixed, 1, true).then(factorySpawn).then(factorySpawnNested)
-      .expect(s.factoryNames == Set(1, 2, 3) and invariant)
-
   // Negative controls
 
   run dropQueuedOnShutdownViolatesTest =
@@ -484,9 +473,6 @@ module std_thread_pool {
   run reentrantExecuteBlocksViolatesTest =
     initPool(ReentrantExecuteBlocks, 1, true).then(submitTo(1)).then(reenter(1))
       .expect(not(reentryDoesNotBlock) and not(invariant))
-  run factoryCountsFromZeroViolatesTest =
-    initPool(FactoryCountsFromZero, 1, true).then(factorySpawn)
-      .expect(s.factoryNames == Set(0) and not(factoryCountsFromOne) and not(invariant))
   run expireWithoutLookViolatesTest =
     initPool(ExpireWithoutLook, 1, true).then(submitTo(1)).then(finish(1)).then(timeOut(1)).then(submit)
       .then(look(1)).expect(s.queue == List(2) and not(queueHasThread) and not(invariant))
@@ -544,7 +530,6 @@ module std_thread_pool_replay {
     threads: Set[int], ended: int,
     // The answer of `is_at_full_throttle`, which nobody can ask after a drop.
     full: bool,
-    factoryNames: Set[int],
   }
 
   // Whether the keep-alive time is over before the next input comes.
@@ -559,7 +544,7 @@ module std_thread_pool_replay {
     running: SEATS.filter(w => phaseOf(st, w) == Busy).map(w => st.threads.get(w).task),
     taken: st.accepted.size(), done: st.done, panicked: st.panicked, rejected: st.rejected,
     threads: ranBy(st), ended: ranBy(st).exclude(SEATS.map(w => st.threads.get(w).number)).size(),
-    full: st.dropped or atFullThrottle(st), factoryNames: st.factoryNames,
+    full: st.dropped or atFullThrottle(st),
   }
 
   pure def goesOn(st: State, w: int, timesOut: bool): State =
@@ -586,7 +571,7 @@ module std_thread_pool_replay {
   action startBroken = {
     nondet mode = Set(
       DropQueuedOnShutdown, AcceptAfterShutdown, NoReplacementAfterPanic, ReentrantExecuteBlocks,
-      FactoryCountsFromZero, SilentQueue, CoreExpires, NeverExpires, CountAfterStart,
+      SilentQueue, CoreExpires, NeverExpires, CountAfterStart,
       SleepersMissShutdown, ReuseIdleBelowCore, PanicKeepsBusy, PanicCountsTwice, EmptyIsFree,
     ).oneOf()
     startMode(mode)
@@ -630,16 +615,13 @@ module std_thread_pool_replay {
   }
   // The keep-alive time passes several times, and the core stays.
   action replayStay = all { passes, count(s, Waiting) > 0, becomes(s) }
-  // Most walks close the pool after some tasks, so that they get to the idle
-  // threads and the panics first.
-  def mayClose: bool = s.next > 3 or (s.next == 0 and s.factoryNext == 4)
+  // Which walks close their pool early: see the head of this file.
+  def mayClose: bool = s.next > 3 or (s.next == 0 and s.core == 0 and not(s.coreTimeout))
   action replayClose = all { mayClose, not(s.closed), becomes(close(s)) }
   action replayDrop = all { mayClose, not(s.dropped), becomes({ ...close(s), dropped: true }) }
-  action replayFactory = all { s.factoryNext < 4, becomes(namedNext(s, 1)) }
-  action replayFactoryNested = all { s.factoryNext < 3, becomes(namedNext(s, 2)) }
 
   action replayStep = any {
     replaySubmit, replayBurst, replayReenter, replayRepeat, replayFinish, replayPanic,
-    replayStay, replayClose, replayDrop, replayFactory, replayFactoryNested,
+    replayStay, replayClose, replayDrop,
   }
 }

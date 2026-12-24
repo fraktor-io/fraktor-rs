@@ -36,6 +36,7 @@ pub mod message_queue;
 pub(crate) mod pool;
 mod run_limits;
 mod system_message;
+pub mod thread_pool_builder;
 mod throughput;
 mod throughput_deadline;
 

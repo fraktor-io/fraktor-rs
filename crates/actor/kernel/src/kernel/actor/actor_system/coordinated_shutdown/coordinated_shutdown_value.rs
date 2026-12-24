@@ -205,7 +205,7 @@ impl CoordinatedShutdown {
           phase_timeout: s.phases().get(PHASE_ACTOR_SYSTEM_TERMINATE).map_or(Duration::ZERO, ShutdownPhase::timeout),
           process_exit: shared.platform.process_exit(),
           #[cfg(feature = "blocking-api")]
-          thread_factory: shared.platform.thread_factory(),
+          thread_factory: shared.platform.thread_factory().clone(),
           exited: Arc::new(AtomicBool::new(false)),
         };
         (s.terminate_actor_system(r), s.exit_process(r), exit)
@@ -225,8 +225,11 @@ impl CoordinatedShutdown {
           },
           | SystemTerminateDecision::TerminateOnly => terminate_system(&system, &shared, when_terminated).await,
           | SystemTerminateDecision::TerminateAndExit => {
+            // A refused thread fails the task before the system begins to end, as
+            // `t.start()` throws in front of `finalTerminate`. What follows is
+            // fatal in Pekko (docs/pekko-differences/2399-refused-thread.yaml).
             #[cfg(feature = "blocking-api")]
-            exit.spawn_timeout_exit_waiter(&when_terminated, wait_time());
+            exit.spawn_timeout_exit_waiter(&when_terminated, wait_time())?;
             let outcome = terminate_system(&system, &shared, when_terminated).await;
             if outcome.is_ok() && SystemTerminateDecision::should_exit_now(true, is_running_jvm_hook()) {
               exit.exit_now();

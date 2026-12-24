@@ -16,12 +16,10 @@
 
 //! Unit tests for the thread pool.
 
-use crate::tests::dilated;
+use crate::tests::{dilated, in_a_process_without_threads};
 use std::cell::RefCell;
-use std::env;
 use std::io;
 use std::panic;
-use std::process::Command;
 use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant};
@@ -316,30 +314,12 @@ fn every_task_runs_while_the_threads_come_and_go() {
   }
 }
 
-/// Runs the test `name` again in a process that starts no thread, because it asks
-/// for stacks that no operating system gives. There the test runs on the main
-/// thread: the test harness does that when the system refuses a thread with
-/// `WouldBlock`, as Unix systems do. Returns whether this is that process.
-fn in_a_process_without_threads(name: &str) -> bool {
-  const CHILD: &str = "FRAKTOR_TEST_THREAD_POOL_WITHOUT_THREADS";
-  if env::var_os(CHILD).is_some() {
-    return true;
-  }
-  let child = Command::new(env::current_exe().unwrap())
-    .env(CHILD, "1")
-    .env("RUST_MIN_STACK", (usize::MAX / 2).to_string())
-    .args(["--exact", &format!("thread_pool::thread_pool_executor::tests::{name}"), "--test-threads=1", "--nocapture"])
-    .output()
-    .unwrap();
-  let (stdout, stderr) = (String::from_utf8_lossy(&child.stdout), String::from_utf8_lossy(&child.stderr));
-  assert!(child.status.success() && stdout.contains("1 passed"), "stdout:\n{stdout}\nstderr:\n{stderr}");
-  false
-}
-
 #[test]
 #[cfg_attr(not(unix), ignore = "the test harness has no thread for the test in the second process")]
 fn a_task_comes_back_with_the_reason_when_no_thread_starts() {
-  if !in_a_process_without_threads("a_task_comes_back_with_the_reason_when_no_thread_starts") {
+  if !in_a_process_without_threads(
+    "thread_pool::thread_pool_executor::tests::a_task_comes_back_with_the_reason_when_no_thread_starts",
+  ) {
     return;
   }
   let pool = pool_of(2);
@@ -359,7 +339,9 @@ fn a_task_comes_back_with_the_reason_when_no_thread_starts() {
 #[test]
 #[cfg_attr(not(unix), ignore = "the test harness has no thread for the test in the second process")]
 fn the_panic_hook_hears_of_a_refused_thread_after_a_panic() {
-  if !in_a_process_without_threads("the_panic_hook_hears_of_a_refused_thread_after_a_panic") {
+  if !in_a_process_without_threads(
+    "thread_pool::thread_pool_executor::tests::the_panic_hook_hears_of_a_refused_thread_after_a_panic",
+  ) {
     return;
   }
   let pool = pool_of(1);

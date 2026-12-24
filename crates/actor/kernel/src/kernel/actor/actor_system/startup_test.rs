@@ -16,12 +16,15 @@
 
 //! Regression tests for [`ActorSystem`] startup initialization state.
 
-use alloc::string::ToString;
+use alloc::boxed::Box;
+use alloc::string::{String, ToString};
+use alloc::vec::Vec;
 use core::time::Duration;
 
 use fraktor_actor_port::scheduler::TickOutcome;
+use fraktor_actor_port::thread::{NoThread, ThreadSpawner};
 use fraktor_actor_port::Clock;
-use portable_atomic::{AtomicI32, AtomicU32, Ordering};
+use portable_atomic::{AtomicBool, AtomicI32, AtomicU32, Ordering};
 
 use crate::kernel::{
   actor::{
@@ -30,6 +33,8 @@ use crate::kernel::{
     scheduler::{FnSchedulerTask, InlineTaskExecutor, LightArrayRevolverScheduler, Scheduler},
     setup::{ActorProtocol, ActorSystemSetup, BootstrapSetup, SchedulerSetup},
   },
+  executor::ShardBoundary,
+  message::Envelope,
   sync::Arc,
   tests::ChannelBoundary,
 };
@@ -129,4 +134,83 @@ fn a_task_that_comes_due_while_a_system_starts_leaves_no_work_behind() {
     reads += 1;
   }
   assert!(reads > 0, "the start read no clock");
+}
+
+/// Refuses every thread, and notes its name.
+#[derive(Default)]
+struct RefusedThreads(spin::Mutex<Vec<String>>);
+
+impl ThreadSpawner for RefusedThreads {
+  fn spawn(&self, name: &str, _task: Box<dyn FnOnce() + Send>) -> Result<(), NoThread> {
+    self.0.lock().push(String::from(name));
+    Err(NoThread::new("no thread is left".into()))
+  }
+}
+
+/// A boundary whose platform has no thread left.
+struct ExhaustedBoundary {
+  channel: ChannelBoundary,
+  threads: Arc<RefusedThreads>,
+  is_closed: AtomicBool,
+}
+
+impl ExhaustedBoundary {
+  fn new() -> Self {
+    Self { channel: ChannelBoundary::new(), threads: Arc::default(), is_closed: AtomicBool::new(false) }
+  }
+}
+
+impl ShardBoundary for ExhaustedBoundary {
+  fn monotonic_time(&self) -> Option<Duration> {
+    self.channel.monotonic_time()
+  }
+
+  fn thread_spawner(&self) -> Option<Arc<dyn ThreadSpawner>> {
+    Some(Arc::<RefusedThreads>::clone(&self.threads))
+  }
+
+  fn post(&self, envelope: Envelope) {
+    self.channel.post(envelope);
+  }
+
+  fn poll(&self) -> Option<Envelope> {
+    self.channel.poll()
+  }
+
+  fn poll_within(&self, max: Duration) -> Option<Envelope> {
+    self.channel.poll_within(max)
+  }
+
+  fn has_pending(&self) -> bool {
+    self.channel.has_pending()
+  }
+
+  fn close(&self) {
+    self.is_closed.store(true, Ordering::SeqCst);
+    self.channel.close();
+  }
+}
+
+/// `ActorSystem.scala:996`: the scheduler starts its thread while it is made
+/// (`LightArrayRevolverScheduler.scala:373`), and an error of that start leaves
+/// the constructor of the system.
+#[test]
+fn a_refused_scheduler_thread_fails_the_start_and_ends_the_system() {
+  let boundary = Arc::new(ExhaustedBoundary::new());
+
+  let failure =
+    ActorSystem::try_with_setup("refused", Arc::<ExhaustedBoundary>::clone(&boundary), ActorSystemSetup::empty())
+      .expect_err("the scheduler has no thread");
+
+  assert_eq!(failure.to_string(), "unable to start the thread of the scheduler: no thread is left");
+  let cause = failure.with_cause_ref::<NoThread, _>(|refused| refused.cause().to_string());
+  assert_eq!(cause, Ok(Some(String::from("no thread is left"))));
+  assert_eq!(*boundary.threads.0.lock(), ["refused-scheduler-1"], "nobody else asks for a thread");
+  assert!(boundary.is_closed.load(Ordering::SeqCst), "the half-started system goes on");
+}
+
+#[test]
+#[should_panic(expected = "unable to start the thread of the scheduler: no thread is left")]
+fn a_refused_scheduler_thread_panics_out_of_a_constructor_without_a_result() {
+  ActorSystem::new("refused", Arc::new(ExhaustedBoundary::new()));
 }

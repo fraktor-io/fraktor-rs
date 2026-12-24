@@ -10,8 +10,7 @@
     "crates/actor/adaptor-std/src/thread_pool/thread_pool_state.rs",
     "crates/actor/adaptor-std/src/thread_pool/thread_pool_decision.rs",
     "crates/actor/adaptor-std/src/thread_pool/thread_pool_config.rs",
-    "crates/actor/adaptor-std/src/thread_pool/worker_loop.rs",
-    "crates/actor/adaptor-std/src/std_thread_factory.rs"
+    "crates/actor/adaptor-std/src/thread_pool/worker_loop.rs"
   ],
   "package": "fraktor-actor-adaptor-std",
   "target": "std_thread_pool_mbt_test",

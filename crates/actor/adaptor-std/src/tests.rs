@@ -16,6 +16,7 @@
 
 use core::time::Duration;
 use std::env;
+use std::process::Command;
 
 pub(crate) fn dilated(duration: Duration) -> Duration {
   let factor = env::var("FRAKTOR_TEST_TIME_FACTOR")
@@ -27,4 +28,24 @@ pub(crate) fn dilated(duration: Duration) -> Duration {
     return Duration::ZERO;
   }
   Duration::try_from_secs_f64(duration.as_secs_f64() * factor).unwrap_or(Duration::MAX)
+}
+
+/// Runs the test with the path `test` again in a process that starts no thread,
+/// because it asks for stacks that no operating system gives. There the test runs
+/// on the main thread: the test harness does that when the system refuses a thread
+/// with `WouldBlock`, as Unix systems do. Returns whether this is that process.
+pub(crate) fn in_a_process_without_threads(test: &str) -> bool {
+  const CHILD: &str = "FRAKTOR_TEST_WITHOUT_THREADS";
+  if env::var_os(CHILD).is_some() {
+    return true;
+  }
+  let child = Command::new(env::current_exe().unwrap())
+    .env(CHILD, "1")
+    .env("RUST_MIN_STACK", (usize::MAX / 2).to_string())
+    .args(["--exact", test, "--test-threads=1", "--nocapture"])
+    .output()
+    .unwrap();
+  let (stdout, stderr) = (String::from_utf8_lossy(&child.stdout), String::from_utf8_lossy(&child.stderr));
+  assert!(child.status.success() && stdout.contains("1 passed"), "stdout:\n{stdout}\nstderr:\n{stderr}");
+  false
 }

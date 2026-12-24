@@ -18,25 +18,31 @@
 
 use alloc::boxed::Box;
 use alloc::string::String;
+use alloc::vec::Vec;
+use core::error::Error;
 use core::time::Duration;
 
 use crate::kernel::actor::actor_system::ActorSystem;
+use crate::kernel::actor::error::UnsupportedOperationException;
 use crate::kernel::executor::ShardBoundary;
 use crate::kernel::message::Envelope;
 use crate::kernel::sync::Arc;
-use fraktor_actor_port::ThreadFactory;
+use fraktor_actor_port::thread::{NoThread, ThreadSpawner};
 
-/// A boundary whose platform time the test sets, and whose factory records
-/// the name of the system that asked for it.
+/// A boundary whose platform time the test sets.
 struct PlatformBoundary {
   now: spin::Mutex<Option<Duration>>,
-  factory_for: spin::Mutex<Option<String>>,
-  has_threads: bool,
+  threads: Option<Arc<NotedThreads>>,
 }
 
 impl PlatformBoundary {
-  fn new(now: Option<Duration>, has_threads: bool) -> Self {
-    Self { now: spin::Mutex::new(now), factory_for: spin::Mutex::new(None), has_threads }
+  fn new(now: Option<Duration>) -> Self {
+    Self { now: spin::Mutex::new(now), threads: None }
+  }
+
+  fn with_threads(now: Option<Duration>) -> (Arc<Self>, Arc<NotedThreads>) {
+    let threads = Arc::new(NotedThreads::default());
+    (Arc::new(Self { threads: Some(threads.clone()), ..Self::new(now) }), threads)
   }
 
   fn set_now(&self, now: Duration) {
@@ -44,11 +50,14 @@ impl PlatformBoundary {
   }
 }
 
-struct NamedFactory;
+/// Notes the name of each thread, and never runs its task.
+#[derive(Default)]
+struct NotedThreads(spin::Mutex<Vec<String>>);
 
-impl ThreadFactory for NamedFactory {
-  fn spawn(&self, task: Box<dyn FnOnce() + Send>) {
-    task();
+impl ThreadSpawner for NotedThreads {
+  fn spawn(&self, name: &str, _task: Box<dyn FnOnce() + Send>) -> Result<(), NoThread> {
+    self.0.lock().push(String::from(name));
+    Ok(())
   }
 }
 
@@ -57,9 +66,8 @@ impl ShardBoundary for PlatformBoundary {
     *self.now.lock()
   }
 
-  fn thread_factory(&self, system_name: &str) -> Option<Arc<dyn ThreadFactory>> {
-    *self.factory_for.lock() = Some(String::from(system_name));
-    self.has_threads.then(|| Arc::new(NamedFactory) as Arc<dyn ThreadFactory>)
+  fn thread_spawner(&self) -> Option<Arc<dyn ThreadSpawner>> {
+    self.threads.clone().map(|threads| threads as Arc<dyn ThreadSpawner>)
   }
 
   fn post(&self, _envelope: Envelope) {}
@@ -81,7 +89,7 @@ impl ShardBoundary for PlatformBoundary {
 
 #[test]
 fn uptime_counts_whole_seconds_from_the_start_of_the_system() {
-  let boundary = Arc::new(PlatformBoundary::new(Some(Duration::from_secs(100)), false));
+  let boundary = Arc::new(PlatformBoundary::new(Some(Duration::from_secs(100))));
   let system = ActorSystem::new("uptime", boundary.clone());
   assert_eq!(system.uptime(), 0);
   boundary.set_now(Duration::from_millis(100_999));
@@ -94,26 +102,41 @@ fn uptime_counts_whole_seconds_from_the_start_of_the_system() {
 
 #[test]
 fn uptime_stays_zero_without_platform_time() {
-  let boundary = Arc::new(PlatformBoundary::new(None, false));
+  let boundary = Arc::new(PlatformBoundary::new(None));
   let system = ActorSystem::new("uptime", boundary);
   assert_eq!(system.uptime(), 0);
 }
 
 #[test]
-fn the_thread_factory_is_the_one_the_boundary_gives_for_the_system_name() {
-  let boundary = Arc::new(PlatformBoundary::new(None, true));
-  let system = ActorSystem::new("threads", boundary.clone());
-  assert_eq!(boundary.factory_for.lock().as_deref(), Some("threads"));
-  let factory = system.thread_factory().expect("the boundary has threads");
-  let ran = Arc::new(spin::Mutex::new(false));
-  let flag = ran.clone();
-  factory.spawn(Box::new(move || *flag.lock() = true));
-  assert!(*ran.lock());
+fn the_threads_of_a_system_have_its_name() {
+  let (boundary, threads) = PlatformBoundary::with_threads(None);
+  let system = ActorSystem::new("threads", boundary);
+
+  for _ in 0..2 {
+    system.thread_factory().new_thread(Box::new(|| {})).start().expect("a thread starts");
+  }
+
+  assert_eq!(*threads.0.lock(), ["threads-1", "threads-2"]);
+}
+
+/// `ActorSystem.scala:996, 1177-1185`: the system makes its scheduler before
+/// anybody else has the factory, and gives it a copy with a name of its own.
+#[test]
+fn the_scheduler_of_a_system_has_the_first_thread() {
+  let (boundary, threads) = PlatformBoundary::with_threads(Some(Duration::ZERO));
+  let system = ActorSystem::new("threads", boundary);
+
+  system.thread_factory().new_thread(Box::new(|| {})).start().expect("a thread starts");
+
+  assert_eq!(*threads.0.lock(), ["threads-scheduler-1", "threads-2"]);
 }
 
 #[test]
-fn a_boundary_without_threads_gives_no_thread_factory() {
-  let boundary = Arc::new(PlatformBoundary::new(None, false));
-  let system = ActorSystem::new("no-threads", boundary);
-  assert!(system.thread_factory().is_none());
+fn a_platform_without_threads_refuses_every_start() {
+  let system = ActorSystem::new("no-threads", Arc::new(PlatformBoundary::new(None)));
+
+  let refused = system.thread_factory().new_thread(Box::new(|| panic!("the task runs"))).start().unwrap_err();
+
+  let cause = refused.source().and_then(|cause| cause.downcast_ref::<UnsupportedOperationException>());
+  assert!(cause.is_some(), "{refused:?}");
 }

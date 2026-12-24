@@ -26,12 +26,14 @@ use portable_atomic::{AtomicBool, Ordering};
 use crate::kernel::actor::actor_system::coordinated_shutdown::coordinated_shutdown_value::is_running_jvm_hook;
 #[cfg(feature = "blocking-api")]
 use crate::kernel::actor::actor_system::termination::TerminationFuture;
+#[cfg(feature = "blocking-api")]
+use crate::kernel::dispatch::thread_pool_builder::MonitorableThreadFactory;
 use crate::kernel::sync::Arc;
 #[cfg(feature = "blocking-api")]
 use fraktor_actor_kernel_domain::actor::SystemTerminateDecision;
-use fraktor_actor_port::ProcessExit;
 #[cfg(feature = "blocking-api")]
-use fraktor_actor_port::ThreadFactory;
+use fraktor_actor_port::thread::{NoThread, ThreadFactory};
+use fraktor_actor_port::ProcessExit;
 
 /// The exit code and the exit the run uses, shared by the run and its timeout
 /// waiter so that the process exits at most once.
@@ -42,7 +44,7 @@ pub(super) struct ProcessExitContext {
   pub(super) phase_timeout: Duration,
   pub(super) process_exit: Option<Arc<dyn ProcessExit>>,
   #[cfg(feature = "blocking-api")]
-  pub(super) thread_factory: Option<Arc<dyn ThreadFactory>>,
+  pub(super) thread_factory: MonitorableThreadFactory,
   pub(super) exited: Arc<AtomicBool>,
 }
 
@@ -53,19 +55,32 @@ impl ProcessExitContext {
     }
   }
 
+  /// Starts the thread that exits the process when the system has not ended
+  /// within the timeout of the phase (`CoordinatedShutdown.scala:248-263`).
+  ///
+  /// Starts no waiter without a wait clock, which the phase timeout needs, and
+  /// none on a platform without threads.
+  ///
+  /// # Errors
+  ///
+  /// Returns [`NoThread`] when the platform refuses the thread.
   #[cfg(feature = "blocking-api")]
-  /// Starts no waiter without a wait clock, which the phase timeout needs.
-  pub(super) fn spawn_timeout_exit_waiter(&self, when_terminated: &TerminationFuture, wait_clock: Option<Duration>) {
-    let Some(thread_factory) = wait_clock.and(self.process_exit.as_ref()).and(self.thread_factory.clone()) else {
-      return;
-    };
+  pub(super) fn spawn_timeout_exit_waiter(
+    &self,
+    when_terminated: &TerminationFuture,
+    wait_clock: Option<Duration>,
+  ) -> Result<(), NoThread> {
+    if wait_clock.is_none() || self.process_exit.is_none() || !self.thread_factory.has_threads() {
+      return Ok(());
+    }
     let (exit, when_terminated) = (self.clone(), when_terminated.clone());
-    thread_factory.spawn(Box::new(move || {
+    let thread = self.thread_factory.new_thread(Box::new(move || {
       if when_terminated.try_await_result(exit.phase_timeout).is_err()
         && SystemTerminateDecision::should_exit_now(true, is_running_jvm_hook())
       {
         exit.exit_now();
       }
     }));
+    thread.start()
   }
 }

@@ -33,7 +33,7 @@ Out of scope for `#765`: threaded dispatchers, network transports, production pa
   - Returns `None` in `context_id()` (`crates/actor/bundle/src/lib.rs:68-70`), refusing reentrant calls unless `ShardBoundary::reentry_context_id()` returns `Some(...)`.
   - Declares `links = "fraktor_actor_execution_host"` (`crates/actor/bundle/Cargo.toml:22`), so a Wasm binary assembling its own host must depend on `fraktor-actor-kernel` (with `default-features = false`) and `fraktor-actor-port`, not the `fraktor-actor` bundle.
 - **Per-system `ShardBoundary`**: `ShardBoundary` (`crates/actor/kernel/src/kernel/executor/shard_boundary.rs:36-228`) already defaults all threaded/OS hooks to `None`:
-  - `thread_factory` (`shard_boundary.rs:86-88`) -> `None` prevents `LightArrayRevolverScheduler::start_background` from spawning any thread (`crates/actor/kernel/src/kernel/actor/actor_system/startup.rs:309-312`).
+  - `thread_spawner` (`shard_boundary.rs:89-91`) -> `None` leaves the system without threads, so that `LightArrayRevolverScheduler::start_background` is not called (`crates/actor/kernel/src/kernel/actor/actor_system/startup.rs:335-337`).
   - `default_dispatcher_executor_factory`, `internal_dispatcher_executor_factory`, `blocking_io_dispatcher_executor_factory` (`shard_boundary.rs:98-112`) -> `None` keeps all mailbox execution on the manual single-threaded dispatcher (`ManualExecutor`).
   - `reentry_context_id` (`shard_boundary.rs:188-190`) -> returning `Some(1)` on a single-threaded host permits actor `receive` callbacks to re-enter the same `ActorSystem`.
   - `wake_signal` (`shard_boundary.rs:208-210`) -> notified whenever `ManualExecutor` transitions from non-drivable to drivable (`crates/actor/kernel/src/kernel/dispatch/manual_executor.rs:270-272, 482-487`) and whenever a timer is scheduled (`crates/actor/kernel/src/kernel/actor/scheduler/light_array_revolver_scheduler.rs:124-130, 305`).
@@ -144,7 +144,7 @@ Out of scope for `#765`: threaded dispatchers, network transports, production pa
    - `monotonic_time()` -> `Some(self.clock.monotonic())`.
    - `reentry_context_id()` -> `Some(1)`.
    - `wake_signal()` -> `Some(Arc::clone(&self.wake))`.
-   - `thread_factory()` and all dispatcher executor factories -> `None`.
+   - `thread_spawner()` and all dispatcher executor factories -> `None`.
 
 5. **`InstanceSlot` Generation State Machine**:
    ```text

@@ -35,7 +35,7 @@ The actor and stream kernels (`fraktor-actor-kernel`, `fraktor-actor-typed`, `fr
 
 This separation keeps the same kernel code portable across standard-library servers, Tokio applications, and bare-metal embedded targets such as `thumbv7em-none-eabihf`. Concrete runtime capabilities live in adaptor crates:
 
-- `fraktor-actor-port` defines environment traits including `ExecutionHost`, `Clock`, `TaskSpawner`, `ThreadFactory`, `DispatcherExecutor`, and `DeadlineTimer`.
+- `fraktor-actor-port` defines environment traits including `ExecutionHost`, `Clock`, `TaskSpawner`, `ThreadSpawner`, `DispatcherExecutor`, and `DeadlineTimer`.
 - `fraktor-actor-adaptor-std` implements those traits on the Rust standard library (`StdExecutionHost`, `SystemClock`, `ChannelBoundary`).
 - `fraktor-actor-adaptor-tokio` integrates with Tokio (`TokioClock`, `TokioSpawner`, `TokioChannel`).
 - `fraktor-actor-adaptor-wasm` runs actors on a single-threaded browser or Node event loop.

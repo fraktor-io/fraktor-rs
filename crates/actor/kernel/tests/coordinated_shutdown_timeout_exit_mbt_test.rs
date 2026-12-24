@@ -42,9 +42,9 @@ use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
 use fraktor_actor_kernel::kernel::executor::ShardBoundary;
 use fraktor_actor_kernel::kernel::message::{Envelope, Message};
 use fraktor_actor_port::shutdown_hook::{ShutdownHookError, ShutdownHookId, ShutdownHooks};
+use fraktor_actor_port::thread::{NoThread, ThreadSpawner};
 use fraktor_actor_port::{
   define_execution_host, DeadlineDecision, DeadlineJob, DeadlineTimer, ExecutionHost, PanicPayload, ProcessExit,
-  ThreadFactory,
 };
 use serde::Deserialize;
 
@@ -252,11 +252,12 @@ impl ProcessExit for OrderedProcessExit {
 }
 
 /// Runs each thread's task on the caller, before the caller goes on.
-struct InlineThreadFactory;
+struct InlineThreads;
 
-impl ThreadFactory for InlineThreadFactory {
-  fn spawn(&self, task: Box<dyn FnOnce() + Send>) {
+impl ThreadSpawner for InlineThreads {
+  fn spawn(&self, _name: &str, task: Box<dyn FnOnce() + Send>) -> Result<(), NoThread> {
     task();
+    Ok(())
   }
 }
 
@@ -267,8 +268,8 @@ struct ReplayBoundary {
 }
 
 impl ShardBoundary for ReplayBoundary {
-  fn thread_factory(&self, _system_name: &str) -> Option<Arc<dyn ThreadFactory>> {
-    Some(Arc::new(InlineThreadFactory))
+  fn thread_spawner(&self) -> Option<Arc<dyn ThreadSpawner>> {
+    Some(Arc::new(InlineThreads))
   }
 
   fn shutdown_hooks(&self) -> Option<Arc<dyn ShutdownHooks>> {

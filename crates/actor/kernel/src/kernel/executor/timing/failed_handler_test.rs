@@ -29,9 +29,9 @@ use std::sync::{Arc as StdArc, Mutex};
 use std::time::Duration;
 use std::vec::Vec;
 
+use fraktor_actor_port::thread::{NoThread, ThreadSpawner};
 use fraktor_actor_port::{
-  DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable, ThreadFactory, WakeSignal,
-  WakeSignalFactory,
+  DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable, WakeSignal, WakeSignalFactory,
 };
 
 use crate::kernel::actor::actor_system::ActorSystem;
@@ -130,10 +130,12 @@ impl WakeSignalFactory for Platform {
 }
 
 /// Never runs the scheduler's thread, so that no deadline is looked at.
-struct NoThreads;
+struct HeldThreads;
 
-impl ThreadFactory for NoThreads {
-  fn spawn(&self, _body: Box<dyn FnOnce() + Send>) {}
+impl ThreadSpawner for HeldThreads {
+  fn spawn(&self, _name: &str, _body: Box<dyn FnOnce() + Send>) -> Result<(), NoThread> {
+    Ok(())
+  }
 }
 
 struct StillBoundary(ChannelBoundary);
@@ -143,8 +145,8 @@ impl ShardBoundary for StillBoundary {
     Some(Duration::ZERO)
   }
 
-  fn thread_factory(&self, _system_name: &str) -> Option<Arc<dyn ThreadFactory>> {
-    Some(Arc::new(NoThreads))
+  fn thread_spawner(&self) -> Option<Arc<dyn ThreadSpawner>> {
+    Some(Arc::new(HeldThreads))
   }
 
   fn post(&self, envelope: Envelope) {

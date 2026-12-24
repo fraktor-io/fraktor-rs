@@ -15,10 +15,10 @@
 // This file has been modified from the Apache Pekko original.
 
 //! 1:1 `quint-connect` model-based tests that replay `specs/std_thread_pool.qnt`
-//! on a real `ThreadPoolExecutor` and a real `StdThreadFactory`, with negative
-//! controls that name the first divergence of every walk of the broken models
-//! (#2176, #2399). `quint-connect` 0.1.2 reads the walks in the order of the file
-//! system, so the walk that comes first differs between machines.
+//! on a real `ThreadPoolExecutor`, with negative controls that name the first
+//! divergence of every walk of the broken models (#2176, #2399). `quint-connect`
+//! 0.1.2 reads the walks in the order of the file system, so the walk that comes
+//! first differs between machines.
 //!
 //! Each task reports the thread that runs it, and then does what the replay tells
 //! it at its gate: it submits the next task to its own pool, returns, or panics.
@@ -45,11 +45,8 @@ use std::{
   time::{Duration, Instant},
 };
 
-use fraktor_actor_adaptor_std::{
-  thread_pool::{ThreadPoolConfig, ThreadPoolExecutor},
-  StdThreadFactory,
-};
-use fraktor_actor_port::{DispatcherExecutor, Runnable, ThreadFactory};
+use fraktor_actor_adaptor_std::thread_pool::{ThreadPoolConfig, ThreadPoolExecutor};
+use fraktor_actor_port::{DispatcherExecutor, Runnable};
 use quint_connect::{
   runner::{run_test, Config, RunConfig},
   Config as DriverConfig, Driver, Result, State, Step,
@@ -69,8 +66,8 @@ const SHORT: Duration = Duration::from_millis(1);
 /// That of a walk in which it is never over.
 const LONG: Duration = Duration::from_secs(3600);
 
-/// What the replay sees of the pool and of the factory, as `Observed` in the model.
-/// A thread that ran no task shows only in `full`.
+/// What the replay sees of the pool, as `Observed` in the model. A thread that ran
+/// no task shows only in `full`.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Observed {
@@ -83,7 +80,6 @@ struct Observed {
   threads: BTreeSet<i64>,
   ended: usize,
   full: bool,
-  factory_names: BTreeSet<i64>,
 }
 
 impl Observed {
@@ -121,7 +117,6 @@ enum Event {
   Panicked(i64),
   /// A pool thread that ran a task has ended.
   ThreadEnded,
-  FactoryThread(i64),
 }
 
 struct EndNotice(Sender<Event>);
@@ -212,17 +207,14 @@ impl Setup {
 struct Replay {
   setup: Setup,
   pool: Option<Arc<ThreadPoolExecutor>>,
-  factory: Arc<StdThreadFactory>,
   events: Receiver<Event>,
   sender: Sender<Event>,
   /// The gates of the tasks that run.
   gates: BTreeMap<i64, Sender<Order>>,
   observed: Observed,
-  /// How many tasks were submitted and told to end, and how many threads the
-  /// factory was asked for.
+  /// How many tasks were submitted, and how many were told to end.
   submitted: usize,
   released: usize,
-  factory_threads: usize,
   closed: bool,
 }
 
@@ -232,14 +224,12 @@ impl Replay {
     Self {
       setup,
       pool: Some(Arc::new(ThreadPoolExecutor::new("mbt-pool", setup.config()))),
-      factory: Arc::new(StdThreadFactory::new("mbt-factory")),
       events,
       sender,
       gates: BTreeMap::new(),
       observed: Observed::default(),
       submitted: 0,
       released: 0,
-      factory_threads: 0,
       closed: false,
     }
   }
@@ -286,17 +276,6 @@ impl Replay {
     Ok(gate.send(order)?)
   }
 
-  fn start_factory_thread(&mut self, nested: bool) {
-    self.factory_threads += if nested { 2 } else { 1 };
-    let (factory, events) = (Arc::clone(&self.factory), self.sender.clone());
-    self.factory.spawn(Box::new(move || {
-      events.send(Event::FactoryThread(thread_number())).unwrap_or(());
-      if nested {
-        factory.spawn(Box::new(move || events.send(Event::FactoryThread(thread_number())).unwrap_or(())));
-      }
-    }));
-  }
-
   fn note(&mut self, event: Event) {
     match event {
       | Event::Started { task, thread, gate } => {
@@ -316,9 +295,6 @@ impl Replay {
         self.observed.panicked.insert(task);
       },
       | Event::ThreadEnded => self.observed.ended += 1,
-      | Event::FactoryThread(number) => {
-        self.observed.factory_names.insert(number);
-      },
     }
   }
 
@@ -329,7 +305,7 @@ impl Replay {
 
   /// Whether every report that the inputs so far lead to has come.
   fn is_settled(&self) -> bool {
-    let Observed { running, taken, done, panicked, rejected, threads, ended, factory_names, .. } = &self.observed;
+    let Observed { running, taken, done, panicked, rejected, threads, ended, .. } = &self.observed;
     let released = done.len() + panicked.len();
     // A thread whose task panicked ends in any case.
     let gone = if self.keeps_idle_threads() { panicked.len() } else { threads.len().saturating_sub(running.len()) };
@@ -337,7 +313,6 @@ impl Replay {
       && released == self.released
       && running.len() == self.setup.limit().min(taken.saturating_sub(released))
       && *ended == gone
-      && factory_names.len() == self.factory_threads
   }
 
   /// Waits for the reports, up to the limit, and returns whether all of them came.
@@ -397,8 +372,6 @@ impl Replay {
         self.pool = None;
         self.closed = true;
       },
-      | "replayFactory" => self.start_factory_thread(false),
-      | "replayFactoryNested" => self.start_factory_thread(true),
       | other => return Err(io::Error::other(format!("unexpected action `{other}`")).into()),
     }
     Ok(self.settle())
@@ -422,7 +395,6 @@ impl Divergence {
     let Self { model, real, .. } = self;
     let answers = |side: &Observed| side.taken + side.rejected.len();
     let differences = [
-      (model.factory_names != real.factory_names, "the threads of the factory have other numbers"),
       (answers(model) < answers(real), "a task that submits gets no answer"),
       (model.taken > real.taken, "a late task is taken"),
       (model.running.len() < real.running.len(), "a task that was taken does not run"),
@@ -578,8 +550,6 @@ fn std_thread_pool_matches_quint_spec() {
     "Burst",
     "Close",
     "Drop",
-    "Factory",
-    "FactoryNested",
     "Finish",
     "Panic",
     "Reenter",
@@ -606,7 +576,6 @@ const MUTANTS: &[(&str, &str, &str)] = &[
   ("CountAfterStart", "a task gets another thread", "Burst"),
   ("DropQueuedOnShutdown", "a task that was taken does not run", "Finish Panic Repeat"),
   ("EmptyIsFree", "a pool without a vacant thread is not full", "startBroken"),
-  ("FactoryCountsFromZero", "the threads of the factory have other numbers", "Factory FactoryNested"),
   ("NeverExpires", "a thread stays that has to end", "Finish Repeat"),
   ("NeverExpires", "a pool without a vacant thread is not full", "Panic"),
   ("NoReplacementAfterPanic", "a task that was taken does not run", "Panic"),

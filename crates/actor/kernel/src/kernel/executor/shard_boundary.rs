@@ -23,7 +23,8 @@ use crate::kernel::message::Envelope;
 use crate::kernel::sync::Arc;
 use fraktor_actor_port::shutdown_hook::ShutdownHooks;
 use fraktor_actor_port::supervision::FailureCatcher;
-use fraktor_actor_port::{DispatcherExecutorFactory, ProcessExit, ThreadFactory, WakeSignal};
+use fraktor_actor_port::thread::ThreadSpawner;
+use fraktor_actor_port::{DispatcherExecutorFactory, ProcessExit, WakeSignal};
 
 /// The transport that carries the messages that have no mailbox to go to.
 ///
@@ -78,14 +79,14 @@ pub trait ShardBoundary: Send + Sync {
     None
   }
 
-  /// Returns the factory of the threads of the system named `system_name`,
-  /// when the platform has threads.
+  /// Returns what starts a thread of the platform, when the platform has
+  /// threads.
   ///
-  /// Mirrors the `threadFactory` that Pekko's `ActorSystemImpl` builds from
-  /// the system's name (`ActorSystem.scala:926-927`). The system asks once,
-  /// when it starts, and keeps what it gets. A boundary without threads, as
-  /// on a bare-metal target, returns `None`.
-  fn thread_factory(&self, _system_name: &str) -> Option<Arc<dyn ThreadFactory>> {
+  /// The system asks once, when it starts, and builds the factory of its
+  /// threads on it, as Pekko's `ActorSystemImpl` does
+  /// (`ActorSystem.scala:926-927`). A boundary without threads, as on a
+  /// bare-metal target, returns `None`.
+  fn thread_spawner(&self) -> Option<Arc<dyn ThreadSpawner>> {
     None
   }
 

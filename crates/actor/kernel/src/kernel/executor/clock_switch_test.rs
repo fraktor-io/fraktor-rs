@@ -33,7 +33,8 @@ use std::sync::mpsc;
 use std::thread::{self, JoinHandle};
 use std::thread_local;
 
-use fraktor_actor_port::{Clock, ThreadFactory};
+use fraktor_actor_port::thread::{NoThread, ThreadSpawner};
+use fraktor_actor_port::Clock;
 use portable_atomic::{AtomicU32, Ordering};
 use spin::Mutex;
 
@@ -44,6 +45,7 @@ use crate::kernel::actor::receive_timeout::{ReceiveTimeout, ReceiveTimeoutSettin
 use crate::kernel::actor::scheduler::{FnSchedulerTask, InlineTaskExecutor, LightArrayRevolverScheduler, Scheduler};
 use crate::kernel::actor::supervision::ActorError;
 use crate::kernel::actor::{Actor, ActorContext, Props};
+use crate::kernel::dispatch::thread_pool_builder::MonitorableThreadFactory;
 use crate::kernel::message::Message;
 use crate::kernel::sync::Arc;
 use crate::kernel::tests::dilated;
@@ -417,8 +419,10 @@ fn a_clock_switch_while_a_machine_starts_its_timer_keeps_the_delay() {
 /// A thread that has not come to its first look at the wheel.
 struct NotRunYet;
 
-impl ThreadFactory for NotRunYet {
-  fn spawn(&self, _body: Box<dyn FnOnce() + Send>) {}
+impl ThreadSpawner for NotRunYet {
+  fn spawn(&self, _name: &str, _body: Box<dyn FnOnce() + Send>) -> Result<(), NoThread> {
+    Ok(())
+  }
 }
 
 /// A clock ends the thread that moves the wheel by the platform's clock. The
@@ -428,7 +432,9 @@ impl ThreadFactory for NotRunYet {
 fn a_task_that_waits_for_the_thread_is_filed_when_a_clock_ends_the_thread() {
   for offset in [0, 1_000] {
     let world = ClockSwitchWorld::without_clock();
-    LightArrayRevolverScheduler::start_background(&world.executor.revolver_scheduler(), &NotRunYet, None);
+    let threads = MonitorableThreadFactory::new("wheel", Some(Arc::new(NotRunYet)));
+    LightArrayRevolverScheduler::start_background(&world.executor.revolver_scheduler(), &threads, None)
+      .expect("the thread starts");
     let switch = world.start_switch(offset);
     world.elapsed.fetch_add(5, Ordering::SeqCst);
     world.schedule(TICK * 50);

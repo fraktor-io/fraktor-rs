@@ -46,9 +46,8 @@ use fraktor_actor_kernel::kernel::message::{Envelope, Message};
 use fraktor_actor_kernel::kernel::routing::router_config::PoolKind;
 use fraktor_actor_kernel::kernel::routing::router_config::RouterConfig;
 use fraktor_actor_port::supervision::FailureCatcher;
-use fraktor_actor_port::{
-  DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable, ThreadFactory, WakeSignal,
-};
+use fraktor_actor_port::thread::ThreadSpawner;
+use fraktor_actor_port::{DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable, WakeSignal};
 
 use std::thread;
 const SYSTEM_NAME: &str = "BuiltinDispatcherSpec";
@@ -292,8 +291,8 @@ fn blocking_io_mailbox_processes_one_message_per_run_while_internal_processes_fi
     fn failure_catcher(&self) -> Option<Arc<dyn FailureCatcher>> {
       self.inner.failure_catcher()
     }
-    fn thread_factory(&self, system_name: &str) -> Option<Arc<dyn ThreadFactory>> {
-      self.inner.thread_factory(system_name)
+    fn thread_spawner(&self) -> Option<Arc<dyn ThreadSpawner>> {
+      self.inner.thread_spawner()
     }
     fn default_dispatcher_executor_factory(&self) -> Option<Arc<dyn DispatcherExecutorFactory>> {
       self.inner.default_dispatcher_executor_factory()

@@ -1,0 +1,16 @@
+{
+  "spec": "crates/actor/bundle/specs/thread_names.qnt",
+  "source": "crates/actor/bundle/tests/thread_names_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor",
+  "role": "positive",
+  "mode": "quint-connect",
+  "negative_controls": [
+    "thread-names-mutants"
+  ],
+  "package": "fraktor-actor",
+  "target": "thread_names_mbt_test",
+  "test": "the_threads_of_a_system_keep_the_contract",
+  "job": "quint",
+  "step": "Actor bundle MBT"
+}

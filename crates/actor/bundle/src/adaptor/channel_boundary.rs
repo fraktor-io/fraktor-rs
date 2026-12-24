@@ -23,14 +23,15 @@ use fraktor_actor_adaptor_std::shutdown_hooks::StdShutdownHooks;
 use fraktor_actor_adaptor_std::{
   seed_retry_jitter,
   thread_pool::{ForkJoinExecutorFactory, ThreadPoolExecutorFactory},
-  user_name, ChannelBoundary as StdChannelBoundary, StdProcessExit, StdThreadFactory, UnwindCatcher,
+  user_name, ChannelBoundary as StdChannelBoundary, StdProcessExit, StdThreadSpawner, UnwindCatcher,
 };
 use fraktor_actor_kernel::kernel::executor::ShardBoundary;
 use fraktor_actor_kernel::kernel::message::Envelope;
 use fraktor_actor_kernel::kernel::pattern::seed_calculate_delay;
 use fraktor_actor_port::shutdown_hook::ShutdownHooks;
 use fraktor_actor_port::supervision::FailureCatcher;
-use fraktor_actor_port::{DispatcherExecutorFactory, ProcessExit, ThreadFactory, Transport, WakeSignal};
+use fraktor_actor_port::thread::ThreadSpawner;
+use fraktor_actor_port::{DispatcherExecutorFactory, ProcessExit, Transport, WakeSignal};
 
 /// Carries the messages that have no mailbox to go to over a
 /// standard-library channel.
@@ -81,8 +82,8 @@ impl ShardBoundary for ChannelBoundary {
     Some(StdShutdownHooks::shared())
   }
 
-  fn thread_factory(&self, system_name: &str) -> Option<Arc<dyn ThreadFactory>> {
-    Some(Arc::new(StdThreadFactory::new(system_name)))
+  fn thread_spawner(&self) -> Option<Arc<dyn ThreadSpawner>> {
+    Some(Arc::new(StdThreadSpawner))
   }
 
   fn default_dispatcher_executor_factory(&self) -> Option<Arc<dyn DispatcherExecutorFactory>> {
