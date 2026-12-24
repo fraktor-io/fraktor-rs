@@ -2866,10 +2866,22 @@ fn issue2657_panicking_function_watcher_keeps_system_running_and_completes_termi
 
   let log = Log::default();
   let first = system
-    .actor_of_named(Props::new({ let log = log.clone(); move || StopSelfOrLog(log.clone()) }), "first")
+    .actor_of_named(
+      Props::new({
+        let log = log.clone();
+        move || StopSelfOrLog(log.clone())
+      }),
+      "first",
+    )
     .expect("free name");
   let second = system
-    .actor_of_named(Props::new({ let log = log.clone(); move || StopSelfOrLog(log.clone()) }), "second")
+    .actor_of_named(
+      Props::new({
+        let log = log.clone();
+        move || StopSelfOrLog(log.clone())
+      }),
+      "second",
+    )
     .expect("free name");
   let panicking_watcher = system.function_ref("panicking-watcher", |_: Option<&ActorRef>, _: Message| {
     panic!("watcher boom");
@@ -2885,7 +2897,9 @@ fn issue2657_panicking_function_watcher_keeps_system_running_and_completes_termi
 
   let debugs = debug_sink.0.entries();
   assert!(
-    debugs.iter().any(|entry| entry.contains("dropping Failed(&str: watcher boom) from unknown child Actor[fraktor://WatchPanicCatcher/user/first#")),
+    debugs.iter().any(|entry| entry.contains(
+      "dropping Failed(&str: watcher boom) from unknown child Actor[fraktor://WatchPanicCatcher/user/first#"
+    )),
     "parent must drop Failed from unknown child at debug level, got: {debugs:?}"
   );
 
