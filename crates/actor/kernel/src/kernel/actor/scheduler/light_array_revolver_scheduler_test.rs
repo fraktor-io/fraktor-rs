@@ -15,6 +15,8 @@
 // This file has been modified from the Apache Pekko original.
 
 use crate::kernel::tests::dilated;
+mod driver_restart_mbt_test;
+
 use alloc::boxed::Box;
 use alloc::collections::VecDeque;
 use alloc::format;
@@ -1514,6 +1516,9 @@ fn kind(event: &SchedulerLogEvent) -> String {
       format!("driver failed: {}", message.as_deref().unwrap_or(""))
     },
     | SchedulerLogEvent::DriverGoesOn => String::from("driver goes on"),
+    | SchedulerLogEvent::DriverRestartFailed { message, .. } => {
+      format!("driver restart failed: {}", message.as_deref().unwrap_or(""))
+    },
     | SchedulerLogEvent::CloseTimedOut { timeout } => format!("close timed out after {timeout:?}"),
   }
 }
@@ -1571,7 +1576,7 @@ fn the_background_driver_outlives_a_log_that_panics_and_reports_it_once() {
     )
     .expect("the next task is scheduled");
 
-  LightArrayRevolverScheduler::start_background(&scheduler, &std_threads(), Some(&CondvarSignals))
+  LightArrayRevolverScheduler::start_background(&scheduler, Arc::new(std_threads()), Some(&CondvarSignals))
     .expect("the thread starts");
 
   later.recv_timeout(dilated(Duration::from_secs(5))).expect("the driver runs the next task after the log failed");
@@ -1637,7 +1642,7 @@ fn failed_execute_on_background_thread_reports_to_executor() {
     )
     .expect("schedule follow-up task");
 
-  LightArrayRevolverScheduler::start_background(&scheduler, &std_threads(), Some(&CondvarSignals))
+  LightArrayRevolverScheduler::start_background(&scheduler, Arc::new(std_threads()), Some(&CondvarSignals))
     .expect("start background");
   done_rx.recv_timeout(dilated(Duration::from_secs(5))).expect("follow-up task ran");
   scheduler.close();
@@ -1773,7 +1778,7 @@ fn the_background_driver_outlives_a_task_executor_whose_drop_panics() {
     )
     .expect("the next task is scheduled");
 
-  LightArrayRevolverScheduler::start_background(&scheduler, &std_threads(), Some(&CondvarSignals))
+  LightArrayRevolverScheduler::start_background(&scheduler, Arc::new(std_threads()), Some(&CondvarSignals))
     .expect("the thread starts");
 
   later.recv_timeout(dilated(Duration::from_secs(5))).expect("the driver runs the next task after the drop failed");
@@ -1827,7 +1832,7 @@ impl BlockedTick {
         executor,
       )
       .expect("the task run on close is scheduled");
-    LightArrayRevolverScheduler::start_background(&scheduler, &std_threads(), Some(&CondvarSignals))
+    LightArrayRevolverScheduler::start_background(&scheduler, Arc::new(std_threads()), Some(&CondvarSignals))
       .expect("the thread starts");
     in_tick.recv_timeout(dilated(Duration::from_secs(5))).expect("the driver runs the blocking task");
     Self { scheduler, order, logged, release }
@@ -1876,4 +1881,236 @@ fn close_gives_up_after_the_shutdown_timeout_and_runs_nothing_on_close() {
   blocked.release.send(()).unwrap();
   assert_eq!(*blocked.logged.lock(), [format!("close timed out after {timeout:?}")]);
   assert!(blocked.order.lock().iter().all(|entry| *entry != "run on close"), "{:?}", blocked.order.lock());
+}
+
+/// Pekko's timer thread logs a failure that leaves a tick, starts a new thread
+/// from the thread factory, and rethrows so the uncaught handler logs it with
+/// the old thread's name (`LightArrayRevolverScheduler.scala:307-329`, #2723).
+#[test]
+fn driver_failure_starts_new_thread_and_rethrows_on_old_thread() {
+  use core::sync::atomic::AtomicUsize;
+  use fraktor_actor_port::thread::{NewThread, NoThread, ThreadFactory};
+
+  struct NumberedFactory {
+    next: Arc<AtomicUsize>,
+    uncaught: Arc<Mutex<Vec<(String, String)>>>,
+    max_threads: Option<usize>,
+  }
+
+  impl ThreadFactory for NumberedFactory {
+    fn new_thread(&self, task: Box<dyn FnOnce() + Send>) -> NewThread {
+      let n = self.next.fetch_add(1, Ordering::SeqCst) + 1;
+      let refuse = self.max_threads.is_some_and(|limit| n > limit);
+      let uncaught = Arc::clone(&self.uncaught);
+      NewThread::new(format!("lars-scheduler-{n}"), move |name| {
+        if refuse {
+          return Err(NoThread::new("refused replacement thread".into()));
+        }
+        let thread_name = String::from(name);
+        thread::Builder::new()
+          .name(thread_name.clone())
+          .spawn(move || {
+            if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(task)) {
+              let msg = payload
+                .downcast_ref::<&str>()
+                .map(|s| String::from(*s))
+                .or_else(|| payload.downcast_ref::<String>().cloned())
+                .unwrap_or_else(|| String::from("panic"));
+              uncaught.lock().push((thread_name, msg));
+            }
+          })
+          .map(|_| ())
+          .map_err(|_| NoThread::new("os refused".into()))
+      })
+    }
+  }
+
+  struct PanickingReportExecutor;
+  impl TaskExecutor for PanickingReportExecutor {
+    fn execute(&self, task: Box<dyn FnOnce() + Send>) {
+      task();
+    }
+    fn report_failure_with_cause(
+      &self,
+      _message: Option<&str>,
+      _cause_type: &'static str,
+      _cause: Option<Box<dyn Any + Send>>,
+    ) {
+      panic!("report failure exploded");
+    }
+  }
+
+  let clock = Arc::new(RealClock { origin: Instant::now() });
+  let scheduler = Arc::new(LightArrayRevolverScheduler::new(
+    SchedulerSettings::new(Duration::from_millis(10)),
+    clock as Arc<dyn Clock>,
+  ));
+  scheduler.set_failure_catcher(Some(Arc::new(UnwindCatcher)));
+  let logged = Arc::new(Mutex::new(Vec::new()));
+  let log_target = Arc::clone(&logged);
+  scheduler.set_timer_task_log(Arc::new(move |event| log_target.lock().push(kind(&event))));
+
+  let seen_threads = Arc::new(Mutex::new(Vec::new()));
+  let t1 = Arc::clone(&seen_threads);
+  let executor: Arc<dyn TaskExecutor> = Arc::new(PanickingReportExecutor);
+  scheduler
+    .schedule_once(
+      Duration::from_millis(10),
+      Arc::new(FnSchedulerTask::new(move || {
+        t1.lock().push(String::from(thread::current().name().unwrap_or("")));
+        panic!("boom");
+      })),
+      executor,
+    )
+    .expect("schedule first");
+
+  let (done_tx, done_rx) = mpsc::channel();
+  let done_tx = StdMutex::new(done_tx);
+  let t2 = Arc::clone(&seen_threads);
+  scheduler
+    .schedule_once(
+      Duration::from_millis(60),
+      Arc::new(FnSchedulerTask::new(move || {
+        t2.lock().push(String::from(thread::current().name().unwrap_or("")));
+        done_tx.lock().unwrap().send(()).unwrap();
+      })),
+      Arc::new(InlineTaskExecutor::new()),
+    )
+    .expect("schedule second");
+
+  let uncaught = Arc::new(Mutex::new(Vec::new()));
+  let factory = Arc::new(NumberedFactory {
+    next: Arc::new(AtomicUsize::new(0)),
+    uncaught: Arc::clone(&uncaught),
+    max_threads: None,
+  });
+  LightArrayRevolverScheduler::start_background(&scheduler, factory, Some(&CondvarSignals)).expect("start");
+
+  done_rx.recv_timeout(dilated(Duration::from_secs(5))).expect("second task ran on replacement thread");
+  scheduler.close();
+
+  let deadline = Instant::now() + dilated(Duration::from_secs(2));
+  while uncaught.lock().is_empty() && Instant::now() < deadline {
+    thread::sleep(dilated(Duration::from_millis(5)));
+  }
+
+  assert_eq!(*seen_threads.lock(), [String::from("lars-scheduler-1"), String::from("lars-scheduler-2")]);
+  assert_eq!(*uncaught.lock(), [(String::from("lars-scheduler-1"), String::from("report failure exploded"))]);
+  assert_eq!(
+    *logged.lock(),
+    [String::from("driver failed: report failure exploded"), String::from("driver goes on")]
+  );
+}
+
+/// When the replacement LARS thread cannot start, Pekko logs
+/// `"LARS cannot start new thread, ship’s going down!"`, drops remaining tasks,
+/// and refuses later schedules (`LightArrayRevolverScheduler.scala:322-327`, #2723).
+#[test]
+fn driver_failure_when_new_thread_cannot_start_logs_clears_and_closes() {
+  use core::sync::atomic::AtomicUsize;
+  use fraktor_actor_port::thread::{NewThread, NoThread, ThreadFactory};
+
+  struct OneShotFactory {
+    next: Arc<AtomicUsize>,
+    uncaught: Arc<Mutex<Vec<String>>>,
+  }
+
+  impl ThreadFactory for OneShotFactory {
+    fn new_thread(&self, task: Box<dyn FnOnce() + Send>) -> NewThread {
+      let n = self.next.fetch_add(1, Ordering::SeqCst) + 1;
+      let allow = n == 1;
+      let uncaught = Arc::clone(&self.uncaught);
+      NewThread::new(format!("lars-oneshot-{n}"), move |name| {
+        if !allow {
+          return Err(NoThread::new("no more threads".into()));
+        }
+        let thread_name = String::from(name);
+        thread::Builder::new()
+          .name(thread_name.clone())
+          .spawn(move || {
+            if std::panic::catch_unwind(std::panic::AssertUnwindSafe(task)).is_err() {
+              uncaught.lock().push(thread_name);
+            }
+          })
+          .map(|_| ())
+          .map_err(|_| NoThread::new("os refused".into()))
+      })
+    }
+  }
+
+  struct PanickingReportExecutor;
+  impl TaskExecutor for PanickingReportExecutor {
+    fn execute(&self, task: Box<dyn FnOnce() + Send>) {
+      task();
+    }
+    fn report_failure_with_cause(
+      &self,
+      _message: Option<&str>,
+      _cause_type: &'static str,
+      _cause: Option<Box<dyn Any + Send>>,
+    ) {
+      panic!("report exploded");
+    }
+  }
+
+  let clock = Arc::new(RealClock { origin: Instant::now() });
+  let scheduler = Arc::new(LightArrayRevolverScheduler::new(
+    SchedulerSettings::new(Duration::from_millis(10)),
+    clock as Arc<dyn Clock>,
+  ));
+  scheduler.set_failure_catcher(Some(Arc::new(UnwindCatcher)));
+  let logged = Arc::new(Mutex::new(Vec::new()));
+  let log_target = Arc::clone(&logged);
+  scheduler.set_timer_task_log(Arc::new(move |event| log_target.lock().push(kind(&event))));
+
+  let dropped = Arc::new(AtomicBool::new(false));
+  struct DropTask(Arc<AtomicBool>);
+  impl Drop for DropTask {
+    fn drop(&mut self) {
+      self.0.store(true, Ordering::SeqCst);
+    }
+  }
+  impl SchedulerTask for DropTask {
+    fn run(&self) {}
+  }
+
+  scheduler
+    .schedule_once(
+      Duration::from_millis(10),
+      Arc::new(FnSchedulerTask::new(|| panic!("boom"))),
+      Arc::new(PanickingReportExecutor),
+    )
+    .expect("schedule failing");
+  scheduler
+    .schedule_once(
+      Duration::from_secs(60),
+      Arc::new(DropTask(Arc::clone(&dropped))),
+      Arc::new(InlineTaskExecutor::new()),
+    )
+    .expect("schedule remaining");
+
+  let uncaught = Arc::new(Mutex::new(Vec::new()));
+  let factory = Arc::new(OneShotFactory { next: Arc::new(AtomicUsize::new(0)), uncaught: Arc::clone(&uncaught) });
+  LightArrayRevolverScheduler::start_background(&scheduler, factory, Some(&CondvarSignals)).expect("start");
+
+  let deadline = Instant::now() + dilated(Duration::from_secs(5));
+  while !scheduler.is_closed() && Instant::now() < deadline {
+    thread::sleep(dilated(Duration::from_millis(5)));
+  }
+  assert!(scheduler.is_closed(), "scheduler must close when replacement thread cannot start");
+  assert!(dropped.load(Ordering::SeqCst), "remaining tasks must be dropped");
+  let late = scheduler.schedule_once(
+    Duration::from_millis(10),
+    Arc::new(FnSchedulerTask::new(|| {})),
+    Arc::new(InlineTaskExecutor::new()),
+  );
+  assert!(matches!(late, Err(ScheduleError::SchedulerShutDown(_))), "later schedule must be refused");
+  assert_eq!(
+    *logged.lock(),
+    [
+      String::from("driver failed: report exploded"),
+      String::from("driver goes on"),
+      String::from("driver restart failed: no more threads"),
+    ]
+  );
 }

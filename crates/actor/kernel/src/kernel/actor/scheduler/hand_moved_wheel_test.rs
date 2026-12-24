@@ -205,7 +205,7 @@ impl WakeSignalFactory for HeldThread {
 fn no_drive_is_needed_where_a_thread_moves_the_wheel() {
   let wheel = SystemWheel::at(0);
   let threads = MonitorableThreadFactory::new("wheel", Some(Arc::new(HeldThread)));
-  LightArrayRevolverScheduler::start_background(&wheel.scheduler, &threads, Some(&HeldThread))
+  LightArrayRevolverScheduler::start_background(&wheel.scheduler, Arc::new(threads), Some(&HeldThread))
     .expect("the thread starts");
   let fired = schedule(&wheel.scheduler, TICK);
   wheel.clock.advance(TICK * 3);
@@ -226,7 +226,7 @@ impl ThreadSpawner for NoThreadLeft {
 fn a_wheel_whose_thread_was_refused_still_moves_by_hand() {
   let wheel = SystemWheel::at(0);
   let threads = MonitorableThreadFactory::new("wheel", Some(Arc::new(NoThreadLeft)));
-  LightArrayRevolverScheduler::start_background(&wheel.scheduler, &threads, Some(&HeldThread))
+  LightArrayRevolverScheduler::start_background(&wheel.scheduler, Arc::new(threads), Some(&HeldThread))
     .expect_err("the platform refuses the thread");
   let fired = schedule(&wheel.scheduler, TICK);
   wheel.clock.advance(TICK);

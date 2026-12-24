@@ -1,0 +1,9 @@
+{
+  "spec": "crates/actor/kernel/specs/impl/scheduler_driver_restart_impl.qnt",
+  "main": "scheduler_driver_restart_impl",
+  "invariant": "invariant",
+  "max_steps": 6,
+  "timeout_sec": 60,
+  "full_max_steps": 9,
+  "full_timeout_sec": 120
+}

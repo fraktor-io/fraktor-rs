@@ -27,6 +27,7 @@ use alloc::format;
 use alloc::string::ToString;
 #[cfg(feature = "blocking-api")]
 use fraktor_actor_port::deadline_timer;
+use fraktor_actor_port::thread::ThreadFactory;
 use fraktor_actor_port::{supervision::FailureCatcher, DeadLetterTrampoline};
 
 use crate::kernel::actor::actor_path::ActorPath;
@@ -389,7 +390,8 @@ impl ActorSystem {
       return Ok(());
     }
     let (threads, release_log) = threads.for_managed_thread(&format!("{name}-scheduler"));
-    match LightArrayRevolverScheduler::start_background(scheduler, &threads, signals) {
+    let threads: Arc<dyn ThreadFactory> = Arc::from(Box::new(threads) as Box<dyn ThreadFactory>);
+    match LightArrayRevolverScheduler::start_background(scheduler, threads, signals) {
       | Ok(()) => {
         if let Some(release) = release_log {
           scheduler.set_driver_log_release(release);

@@ -59,6 +59,9 @@ impl SharedTables {
         let info = Info::new(self.root_guardian.path().to_string(), ACTOR_LOG_CLASS, "starting new LARS thread");
         self.publish_scheduler_info(info);
       },
+      | SchedulerLogEvent::DriverRestartFailed { message, cause_type, payload } => {
+        self.publish_timer_failure("LARS cannot start new thread, ship’s going down!", message, cause_type, payload);
+      },
       | SchedulerLogEvent::CloseTimedOut { timeout } => {
         let millis = timeout.as_millis();
         let unit = if millis == 1 { "millisecond" } else { "milliseconds" };

@@ -177,7 +177,7 @@ impl Rig {
         Arc::clone(&executor),
       )
       .expect("the task run on close is scheduled");
-    LightArrayRevolverScheduler::start_background(&scheduler, &std_threads(), Some(&CondvarSignals))
+    LightArrayRevolverScheduler::start_background(&scheduler, Arc::new(std_threads()), Some(&CondvarSignals))
       .expect("the thread starts");
     Self {
       scheduler,

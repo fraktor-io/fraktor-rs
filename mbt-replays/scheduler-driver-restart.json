@@ -1,0 +1,16 @@
+{
+  "spec": "crates/actor/kernel/specs/impl/scheduler_driver_restart_impl.qnt",
+  "source": "crates/actor/kernel/src/kernel/actor/scheduler/driver_restart_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-kernel",
+  "role": "positive",
+  "mode": "quint-connect",
+  "negative_controls": [
+    "scheduler-driver-restart-mutants"
+  ],
+  "manifest": "tools/kernel-source-tests/Cargo.toml",
+  "target": "kernel_source_tests",
+  "test": "kernel_crate::kernel::actor::scheduler::light_array_revolver_scheduler::tests::driver_restart_mbt_test::scheduler_driver_restart_matches_quint_spec",
+  "job": "quint",
+  "step": "quint-connect MBT"
+}

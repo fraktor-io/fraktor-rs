@@ -437,7 +437,7 @@ fn a_task_that_waits_for_the_thread_is_filed_when_a_clock_ends_the_thread() {
   for offset in [0, 1_000] {
     let world = ClockSwitchWorld::without_clock();
     let threads = MonitorableThreadFactory::new("wheel", Some(Arc::new(NotRunYet)));
-    LightArrayRevolverScheduler::start_background(&world.executor.revolver_scheduler(), &threads, None)
+    LightArrayRevolverScheduler::start_background(&world.executor.revolver_scheduler(), Arc::new(threads), None)
       .expect("the thread starts");
     let switch = world.start_switch(offset);
     world.elapsed.fetch_add(5, Ordering::SeqCst);
