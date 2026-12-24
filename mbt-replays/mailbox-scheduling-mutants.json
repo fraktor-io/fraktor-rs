@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/bundle/specs/mailbox_scheduling.qnt",
+  "spec": "crates/actor/kernel/specs/impl/mailbox_scheduling_impl.qnt",
   "source": "crates/actor/kernel/src/kernel/dispatch/mailbox/scheduling_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor-kernel",

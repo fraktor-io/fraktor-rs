@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Model-based tests that replay `specs/mailbox_scheduling.qnt` traces against
+//! Model-based tests that replay `specs/impl/mailbox_scheduling_impl.qnt` traces against
 //! [`MailboxStatus`] via `quint-connect` (#739).
 //!
 //! The traces are random `quint run` traces of the fixed mailbox (`init`).
@@ -23,8 +23,8 @@
 //! `can_be_scheduled` and then call `set_as_scheduled`, the run applies
 //! `Suspend`, `Resume`, and `Terminate`, and ends with `set_as_idle`. System
 //! messages lie on the list of a real [`Mailbox`], which takes them or turns
-//! them away; the run takes them off through its [`SystemBatchGuard`], whose
-//! drop leaves the rest on the list, as it does when a run unwinds. The rest
+//! them away; the run takes them into a local batch and drops the remaining
+//! taken batch on unwind, matching Pekko (`Mailbox.scala:303-347`). The rest
 //! of the model (the normal queue, and where each sender, controller, and
 //! worker is in its steps) is kept by the driver as the model keeps it, and it
 //! moves on the answers the mailbox gives: whether a reservation may go on,
@@ -81,7 +81,7 @@ use crate::kernel::{
   actor::actor_ref::next_actor_ref,
   dispatch::{
     calling_thread::{ManualExecutor, ManualTask},
-    mailbox::{AcquireCell, Mailbox, MailboxCell, MailboxRun, MailboxStatus, Next, SystemBatchGuard},
+    mailbox::{AcquireCell, Mailbox, MailboxCell, MailboxRun, MailboxStatus, Next},
     message_queue::UnboundedQueue,
     pool::{DispatcherPool, Ticket},
     RunLimits, SystemMessage, Throughput,
@@ -98,7 +98,7 @@ use alloc::vec;
 use core::result;
 use std::env;
 use std::io;
-const SPEC: &str = "../../crates/actor/bundle/specs/mailbox_scheduling.qnt";
+const SPEC: &str = "../../crates/actor/kernel/specs/impl/mailbox_scheduling_impl.qnt";
 const SEED: &str = "0x2a07";
 const SAMPLES: usize = 300;
 // The default Rust backend of quint can fail on this spec past about 25
@@ -381,6 +381,8 @@ struct SchedulingDriver {
   run_cell: Option<Box<Probe>>,
   owed: Option<Box<Probe>>,
   dropping: Option<Box<Probe>>,
+  // Local system-message batch currently held by an active drain.
+  draining: Vec<SystemMessage>,
   // How many reservations the status let through, so the test can tell that
   // the traces reached the status from every caller.
   wins: Arc<AtomicUsize>,
@@ -407,6 +409,7 @@ impl Default for SchedulingDriver {
       run_cell: None,
       owed: None,
       dropping: None,
+      draining: Vec::new(),
       wins: Arc::new(AtomicUsize::new(0)),
       drops: Arc::new(AtomicUsize::new(0)),
       refusals: Arc::new(AtomicUsize::new(0)),
@@ -428,6 +431,7 @@ impl SchedulingDriver {
     self.run_cell = None;
     self.owed = None;
     self.dropping = None;
+    self.draining.clear();
     self.pool = Pool::new();
     (self.mailbox, self.log) = probed_mailbox(&self.pool);
   }
@@ -465,7 +469,9 @@ impl SchedulingDriver {
   /// scheduled bit that settles a reservation without the queues (#2325).
   fn may_schedule(&self) -> bool {
     !self.status().is_scheduled()
-      && self.status().can_be_scheduled(|| self.queue > 0, || self.mailbox.has_system_messages())
+      && self
+        .status()
+        .can_be_scheduled(|| self.queue > 0, || !self.draining.is_empty() || self.mailbox.has_system_messages())
   }
 
   /// The `fetch_or` of a reservation.
@@ -514,17 +520,22 @@ impl SchedulingDriver {
   /// `Mailbox::close` turns the status word closed.
   fn close(&mut self) {
     self.queue = 0;
+    self.draining.clear();
     if let Some(cell) = self.mailbox.close().cell {
       self.owed = Some(cell);
     }
   }
 
-  /// Takes the first system message, and leaves the rest of the batch on the
-  /// list.
+  /// Takes the next system message from the local drain batch, refilling from
+  /// the mailbox's system list when the batch is empty.
   fn take_system(&mut self) -> Result<Kind> {
-    let mut batch = SystemBatchGuard::new(&self.mailbox);
-    batch.refill();
-    let message = batch.next_message().ok_or_else(|| io::Error::other("no system message waits"))?;
+    if self.draining.is_empty() {
+      self.draining = self.mailbox.system.take().reversed().collect();
+    }
+    if self.draining.is_empty() {
+      return Err(io::Error::other("no system message waits").into());
+    }
+    let message = self.draining.remove(0);
     Ok(Kind::of(&message))
   }
 
@@ -547,7 +558,12 @@ impl State<SchedulingDriver> for SchedulingState {
         suspend_count: i64::try_from(driver.status().suspend_count()).expect("a small suspend count"),
       }),
       queue: driver.queue,
-      sys: driver.mailbox.queued_system_messages().iter().map(Kind::of).collect(),
+      sys: driver
+        .draining
+        .iter()
+        .map(Kind::of)
+        .chain(driver.mailbox.queued_system_messages().iter().map(Kind::of))
+        .collect(),
       submitted: driver.submitted,
       rejected: driver.pool.rejected.load(Ordering::Relaxed),
       senders: driver.senders.clone(),
@@ -621,7 +637,8 @@ impl Driver for SchedulingDriver {
       // The run finds a message on the list, and later finds the list empty.
       | "beginDrain" | "drainDone" => {
         let waits = step.action_taken == "beginDrain";
-        if self.mailbox.has_system_messages() != waits {
+        let has_system = !self.draining.is_empty() || self.mailbox.has_system_messages();
+        if has_system != waits {
           return Err(io::Error::other("the run and the model differ on whether a system message waits").into());
         }
       },
@@ -657,7 +674,9 @@ impl Driver for SchedulingDriver {
       },
       | "panicInvoke" => self.unwind(&who("w")?),
       | "panicSystem" => {
-        self.take_system()?;
+        let _ = self.take_system()?;
+        self.draining.clear();
+        drop(self.mailbox.system.take());
         self.unwind(&who("w")?);
       },
       | "failSystem" => {
