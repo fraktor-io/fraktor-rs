@@ -301,7 +301,8 @@ fn a_message_hands_over_the_ticket_the_pool_refused_the_guardian() {
   let bench = Bench::new("RefusedGuardian");
   let actor = bench.idle_actor();
   bench.pool.next.lock().unwrap().extend([Handling::Refuse, Handling::Refuse]);
-  let late = bench.spawn();
+  let received = Arc::clone(&bench.received);
+  let late = bench.executor.try_attach_user(Props::new(move || Counter(Arc::clone(&received))), None).unwrap();
   assert!(!bench.pool.run_next(), "the guardian's turn has no ticket");
   send(&late);
 

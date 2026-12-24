@@ -7040,7 +7040,11 @@ impl SharedTables {
       SupervisionContext::new(self.non_cell_is_watching(&parent, &failure.child), self.actor_kind_of(&failure.child));
     match self.choose_decision(supervision_context, &failure, &inputs) {
       | Decision::Apply(directive, strategy, all_for_one) => {
-        if Self::same_watch_target(&parent, &self.root_guardian) {
+        if Self::same_watch_target(&parent, &self.root_guardian)
+          && self.has_provided_user_guardian()
+          && Self::same_watch_target(&failure.child, self.user_guardian())
+          && !matches!(directive, Directive::Escalate)
+        {
           // `LocalActorRefProvider.rootGuardianStrategy` logs this notice in
           // its decider before `SupervisorStrategy.logFailure` logs the
           // guardian's own failure (ActorRefProvider.scala:525-529,

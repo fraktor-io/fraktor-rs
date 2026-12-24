@@ -465,7 +465,9 @@ fn every_inherited_suspend_asks_for_a_run_before_the_start() {
   // The dispatcher offers each run twice.
   pool.next.lock().unwrap().extend((0..6).map(|_| Handling::Refuse));
 
-  let child = executor.spawn_named_child(&parent, Props::new(|| Counter(Arc::default())), "child").unwrap();
+  let result = executor.spawn_named_child(&parent, Props::new(|| Counter(Arc::default())), "child");
+  assert!(matches!(result, Err(ActorCreationError::RejectedExecution(_))), "expected RejectedExecution: {result:?}");
+  let child = executor.actor_tree().child_of(&parent.path(), "child").expect("child stays registered");
 
   let (dispatcher, child) = (DISPATCHER_LOG_SOURCE, child.path().to_string());
   assert_eq!(*reports.lock().unwrap(), [dispatcher, &child, dispatcher, &child, dispatcher]);
