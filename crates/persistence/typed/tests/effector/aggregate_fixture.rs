@@ -37,7 +37,7 @@ use fraktor_actor_typed::{
   stash::StashBuffer,
 };
 use fraktor_persistence_port::{
-  journal::{JournalError, JournalPort, JournalRecord, JournalWriteBatch, ReplayRead, ReplayResult, WriteResult},
+  journal::{JournalError, JournalPort, JournalRecord, JournalWriteBatch, RecoveryCallback, WriteResult},
   PersistencePluginId,
 };
 use fraktor_persistence_testkit::memory::InMemoryPluginRegistry;
@@ -385,7 +385,7 @@ impl HeldJournal {
 impl JournalPort for HeldJournal {
   type DeleteFuture<'a> = Ready<Result<(), JournalError>>;
   type HighestSeqNrFuture<'a> = HeldFuture<Result<u64, JournalError>>;
-  type ReplayFuture<'a> = Ready<ReplayResult>;
+  type ReplayFuture<'a> = Ready<Result<(), JournalError>>;
   type WriteFuture<'a> = HeldFuture<WriteResult>;
 
   fn write_messages(&self, batches: Vec<JournalWriteBatch>) -> Self::WriteFuture<'_> {
@@ -408,10 +408,16 @@ impl JournalPort for HeldJournal {
     })
   }
 
-  fn replay_messages<'a>(&'a self, read: ReplayRead<'a>) -> Self::ReplayFuture<'a> {
-    let in_range = |row: &JournalRecord| (read.from_sequence_nr..=read.to_sequence_nr).contains(&row.sequence_nr);
-    let rows = self.rows().into_iter().filter(in_range);
-    ready(Ok(rows.skip(read.raw_offset as usize).take(read.max as usize).collect()))
+  fn replay_messages<'a>(
+    &'a self,
+    _: &'a str,
+    from_sequence_nr: u64,
+    to_sequence_nr: u64,
+    max: u64,
+    recovery_callback: RecoveryCallback,
+  ) -> Self::ReplayFuture<'a> {
+    let in_range = |row: &JournalRecord| (from_sequence_nr..=to_sequence_nr).contains(&row.sequence_nr);
+    ready(self.rows().into_iter().filter(in_range).take(max as usize).try_for_each(recovery_callback))
   }
 
   fn delete_messages_to<'a>(&'a self, _: &'a str, _: u64) -> Self::DeleteFuture<'a> {

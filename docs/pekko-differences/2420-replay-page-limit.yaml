@@ -4,14 +4,14 @@ pekko_source: 'persistence/src/main/scala/org/apache/pekko/persistence/Eventsour
 current_behavior: >-
   Pekko starts one timer when it requests the replay, before the read of the highest sequence number. Every
   recovery-event-timeout (30 s) it checks if an event or a finished batch has arrived since the last check. A
-  replay without any event fails after 30 s, and a later stop of the events is noticed after 30 to 60 s. A
-  JournalPort returns a whole page of events at once, so fraktor cannot see single events. It gives the read
-  of the highest sequence number and each page a limit of 30 s from their own requests, and the read also the
-  10 s of the journal. It fails up to 30 s later than Pekko when the first page never arrives, and earlier
-  when the events of one page take longer than 30 s in total. replay_page_size sets the size of a page.
+  replay without any event fails after 30 s, and a later stop of the events is noticed after 30 to 60 s. The
+  drivers of fraktor collect the events of a batch before the actor sees them. They give the read
+  of the highest sequence number and each batch a limit of 30 s from their own requests, and the read also the
+  10 s of the journal. It fails up to 30 s later than Pekko when the first batch never arrives, and earlier
+  when the events of one batch take longer than 30 s in total. replay_page_size sets the size of a batch.
 issue: '#2674'
 resolution_plan: >-
-  #2674 replaces the limit of each page with one repeating timer that starts at the request of the replay and
+  #2674 replaces the limit of each batch with one repeating timer that starts at the request of the replay and
   checks for new events, as in Pekko. Delete this entry when that timer also covers the read of the highest
   sequence number.
 status: open

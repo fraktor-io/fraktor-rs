@@ -39,9 +39,11 @@ use fraktor_persistence_adaptor_tokio::{
   supervisor::{TokioPersistenceRequest, TokioPersistenceResponse, TokioTaskReply, TokioTaskSupervisor},
   TokioPluginRegistry,
 };
+use fraktor_persistence_kernel::replay::collect_replay;
 use fraktor_persistence_port::{
-  journal::{JournalError, JournalPort, JournalRecord, JournalWriteBatch, ReplayRead, ReplayResult, WriteResult},
-  PersistencePluginId,
+  journal::{JournalError, JournalPort, JournalRecord, JournalWriteBatch, RecoveryCallback, WriteResult},
+  registry::ErasedJournal,
+  PersistencePluginId, PersistencePluginRegistry,
 };
 use fraktor_persistence_testkit::dilated;
 use quint_connect::{
@@ -174,7 +176,7 @@ impl MbtJournal {
 impl JournalPort for MbtJournal {
   type DeleteFuture<'a> = Ready<Result<(), JournalError>>;
   type HighestSeqNrFuture<'a> = GatedFuture<Result<u64, JournalError>>;
-  type ReplayFuture<'a> = GatedFuture<ReplayResult>;
+  type ReplayFuture<'a> = GatedFuture<Result<(), JournalError>>;
   type WriteFuture<'a> = GatedFuture<WriteResult>;
 
   fn write_messages(&self, batches: Vec<JournalWriteBatch>) -> Self::WriteFuture<'_> {
@@ -191,30 +193,24 @@ impl JournalPort for MbtJournal {
     }
   }
 
-  fn replay_messages<'a>(&'a self, read: ReplayRead<'a>) -> Self::ReplayFuture<'a> {
-    let (pid, from, to, offset, max) =
-      (read.persistence_id.to_owned(), read.from_sequence_nr, read.to_sequence_nr, read.raw_offset, read.max);
+  fn replay_messages<'a>(
+    &'a self,
+    persistence_id: &'a str,
+    from_sequence_nr: u64,
+    to_sequence_nr: u64,
+    max: u64,
+    recovery_callback: RecoveryCallback,
+  ) -> Self::ReplayFuture<'a> {
+    let pid = persistence_id.to_owned();
     let rows = Arc::clone(&self.rows);
     GatedFuture::Lazy {
       handle: self.handle.clone(),
       gate: None,
       panic_flag: Arc::new(AtomicBool::new(false)),
       work: Some(Box::new(move || {
-        if max == 0 || from > to {
-          return Ok(Vec::new());
-        }
-        let guard = rows.lock().expect("rows");
-        Ok(
-          guard
-            .get(&pid)
-            .into_iter()
-            .flatten()
-            .filter(|r| r.sequence_nr >= from && r.sequence_nr <= to)
-            .skip(offset as usize)
-            .take(max as usize)
-            .cloned()
-            .collect(),
-        )
+        let mut events = rows.lock().expect("rows").get(&pid).cloned().unwrap_or_default();
+        events.retain(|r| (from_sequence_nr..=to_sequence_nr).contains(&r.sequence_nr));
+        events.into_iter().take(max as usize).try_for_each(recovery_callback)
       })),
     }
   }
@@ -254,9 +250,9 @@ struct TokioDriverState {
   has_stale_write: bool,
   accepted_late_writes: i64,
   rejected_late_writes: i64,
-  raw_offset: i64,
+  next_number: i64,
   delivered_rows: i64,
-  last_page: String,
+  last_batch: String,
   saw_boundary_writer: bool,
 }
 
@@ -277,9 +273,9 @@ struct TokioDriverMbt {
   has_stale_write: bool,
   accepted_late_writes: i64,
   rejected_late_writes: i64,
-  raw_offset: i64,
+  next_number: i64,
   delivered_rows: i64,
-  last_page: String,
+  last_batch: String,
   saw_boundary_writer: bool,
 }
 
@@ -322,9 +318,9 @@ impl TokioDriverMbt {
       has_stale_write: false,
       accepted_late_writes: 0,
       rejected_late_writes: 0,
-      raw_offset: 0,
+      next_number: 1,
       delivered_rows: 0,
-      last_page: String::new(),
+      last_batch: String::new(),
       saw_boundary_writer: false,
     }
   }
@@ -352,9 +348,9 @@ impl TokioDriverMbt {
     self.has_stale_write = false;
     self.accepted_late_writes = 0;
     self.rejected_late_writes = 0;
-    self.raw_offset = 0;
+    self.next_number = 1;
     self.delivered_rows = 0;
-    self.last_page = String::new();
+    self.last_batch = String::new();
     self.saw_boundary_writer = false;
   }
 
@@ -367,9 +363,9 @@ impl TokioDriverMbt {
       has_stale_write: self.has_stale_write,
       accepted_late_writes: self.accepted_late_writes,
       rejected_late_writes: self.rejected_late_writes,
-      raw_offset: self.raw_offset,
+      next_number: self.next_number,
       delivered_rows: self.delivered_rows,
-      last_page: self.last_page.clone(),
+      last_batch: self.last_batch.clone(),
       saw_boundary_writer: self.saw_boundary_writer,
     }
   }
@@ -523,36 +519,22 @@ impl TokioDriverMbt {
     }
   }
 
-  fn do_read_page(&mut self) {
-    let req = ReplayRead {
-      persistence_id: "orders",
-      session_id: self.supervisor.session_id(),
-      batch_id: 1,
-      from_sequence_nr: 1,
-      to_sequence_nr: 3,
-      raw_offset: self.raw_offset as u64,
-      max: 2,
+  fn do_read_batch(&mut self) {
+    let journal: &dyn ErasedJournal = match self.route {
+      | Route::Direct => &self.journal,
+      | Route::Registry => self.registry.journal(&self.plugin_id).expect("registered journal"),
     };
-    let rows = match self.route {
-      | Route::Direct => self
-        .runtime
-        .block_on(self.direct_driver.drive(self.journal.replay_messages(req)))
-        .expect("direct drive")
-        .expect("direct page"),
-      | Route::Registry => self
-        .runtime
-        .block_on(
-          self
-            .direct_driver
-            .drive_journal_replay(&self.registry, Some(&self.plugin_id), |j| j.replay_messages_erased(req)),
-        )
-        .expect("registry drive")
-        .expect("registry page"),
-    };
-    self.raw_offset += rows.len() as i64;
+    let from = self.next_number as u64;
+    let end = (from + 1).min(3);
+    let rows = self
+      .runtime
+      .block_on(self.direct_driver.drive(collect_replay(journal, "orders", from, end, u64::MAX)))
+      .expect("drive")
+      .expect("batch");
+    self.next_number = end as i64 + 1;
     self.delivered_rows += rows.len() as i64;
     self.saw_boundary_writer |= rows.iter().any(|r| r.sequence_nr == 2 && r.writer_uuid == "B");
-    self.last_page = rows.iter().map(|r| format!("{}/{}", r.sequence_nr, r.writer_uuid)).collect::<Vec<_>>().join(",");
+    self.last_batch = rows.iter().map(|r| format!("{}/{}", r.sequence_nr, r.writer_uuid)).collect::<Vec<_>>().join(",");
   }
 }
 
@@ -577,7 +559,7 @@ impl Driver for TokioDriverMbt {
       | "postShutdownRejected" => self.do_post_shutdown_rejected(),
       | "restartSession" => self.do_restart_session(),
       | "lateWriteReply" => self.do_late_write_reply(),
-      | "readPage" => self.do_read_page(),
+      | "readBatch" => self.do_read_batch(),
       | unknown => return Err(io::Error::other(format!("unexpected Quint action `{unknown}`")).into()),
     }
     Ok(())
@@ -783,7 +765,7 @@ fn persistence_tokio_driver_rejects_mutants() {
     for skip in replay_mutant("skipped-boundary-writer", "initSkippedBoundaryWriter", route) {
       assert_eq!(
         (skip.action.as_str(), skip.field, skip.model.as_str(), skip.rust.as_str()),
-        ("readPage", "deliveredRows", "3", "4"),
+        ("readBatch", "deliveredRows", "2", "3"),
         "skipped boundary writer mutant mismatch for {route:?}"
       );
     }

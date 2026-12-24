@@ -19,7 +19,7 @@
 use alloc::vec::Vec;
 
 use crate::{
-  journal::{JournalError, JournalPort, JournalWriteBatch, ReplayRead, ReplayResult, WriteResult},
+  journal::{JournalError, JournalPort, JournalWriteBatch, RecoveryCallback, WriteResult},
   registry::RegistryFuture,
 };
 
@@ -28,7 +28,14 @@ pub trait ErasedJournal: Send + Sync + 'static {
   /// Dispatches [`JournalPort::write_messages`].
   fn write_messages_erased(&self, batches: Vec<JournalWriteBatch>) -> RegistryFuture<'_, WriteResult>;
   /// Dispatches [`JournalPort::replay_messages`].
-  fn replay_messages_erased<'a>(&'a self, read: ReplayRead<'a>) -> RegistryFuture<'a, ReplayResult>;
+  fn replay_messages_erased<'a>(
+    &'a self,
+    persistence_id: &'a str,
+    from_sequence_nr: u64,
+    to_sequence_nr: u64,
+    max: u64,
+    recovery_callback: RecoveryCallback,
+  ) -> RegistryFuture<'a, Result<(), JournalError>>;
   /// Dispatches [`JournalPort::delete_messages_to`].
   fn delete_messages_to_erased<'a>(
     &'a self,
@@ -48,8 +55,21 @@ impl<J: JournalPort> ErasedJournal for J {
     RegistryFuture::erase(self.write_messages(batches))
   }
 
-  fn replay_messages_erased<'a>(&'a self, read: ReplayRead<'a>) -> RegistryFuture<'a, ReplayResult> {
-    RegistryFuture::erase(self.replay_messages(read))
+  fn replay_messages_erased<'a>(
+    &'a self,
+    persistence_id: &'a str,
+    from_sequence_nr: u64,
+    to_sequence_nr: u64,
+    max: u64,
+    recovery_callback: RecoveryCallback,
+  ) -> RegistryFuture<'a, Result<(), JournalError>> {
+    RegistryFuture::erase(self.replay_messages(
+      persistence_id,
+      from_sequence_nr,
+      to_sequence_nr,
+      max,
+      recovery_callback,
+    ))
   }
 
   fn delete_messages_to_erased<'a>(

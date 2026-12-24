@@ -41,7 +41,7 @@ use fraktor_persistence_kernel::lifecycle::{
   PersistenceCommand, PersistenceConfig, PersistenceOutcome, PersistentActor,
 };
 use fraktor_persistence_port::{
-  journal::{JournalError, JournalPort, JournalWriteBatch, ReplayRead, ReplayResult, WriteResult, WriterUuid},
+  journal::{JournalError, JournalPort, JournalWriteBatch, RecoveryCallback, WriteResult, WriterUuid},
   snapshot::{SnapshotError, SnapshotRecord, SnapshotSelection, SnapshotStorePort},
   PersistencePluginId,
 };
@@ -93,15 +93,22 @@ struct StallingJournal(InMemoryJournal, Stalled);
 impl JournalPort for StallingJournal {
   type DeleteFuture<'a> = Answer<'a, Result<(), JournalError>>;
   type HighestSeqNrFuture<'a> = Answer<'a, Result<u64, JournalError>>;
-  type ReplayFuture<'a> = Answer<'a, ReplayResult>;
+  type ReplayFuture<'a> = Answer<'a, Result<(), JournalError>>;
   type WriteFuture<'a> = Answer<'a, WriteResult>;
 
   fn write_messages(&self, batches: Vec<JournalWriteBatch>) -> Self::WriteFuture<'_> {
     self.1.or(WRITE, self.0.write_messages(batches))
   }
 
-  fn replay_messages<'a>(&'a self, read: ReplayRead<'a>) -> Self::ReplayFuture<'a> {
-    self.1.or(REPLAY, self.0.replay_messages(read))
+  fn replay_messages<'a>(
+    &'a self,
+    persistence_id: &'a str,
+    from_sequence_nr: u64,
+    to_sequence_nr: u64,
+    max: u64,
+    recovery_callback: RecoveryCallback,
+  ) -> Self::ReplayFuture<'a> {
+    self.1.or(REPLAY, self.0.replay_messages(persistence_id, from_sequence_nr, to_sequence_nr, max, recovery_callback))
   }
 
   fn delete_messages_to<'a>(&'a self, persistence_id: &'a str, to_sequence_nr: u64) -> Self::DeleteFuture<'a> {

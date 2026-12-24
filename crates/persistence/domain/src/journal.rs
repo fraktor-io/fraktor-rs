@@ -16,6 +16,12 @@
 
 //! Judgments of the actor that runs a journal.
 
+#[cfg(test)]
+#[path = "journal_test.rs"]
+mod tests;
+
+mod replay_session;
 mod response_order;
 
+pub use replay_session::ReplaySession;
 pub use response_order::ResponseOrder;

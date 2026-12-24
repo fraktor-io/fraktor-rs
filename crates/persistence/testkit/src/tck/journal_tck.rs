@@ -16,9 +16,11 @@
 
 //! Reusable third-party Plugin TCK conformance suite for [`JournalPort`].
 
+use std::sync::{Arc, Mutex, PoisonError};
+
 use fraktor_persistence_kernel::resolve_journal;
 use fraktor_persistence_port::{
-  journal::{JournalError, JournalPort, JournalRecord, JournalWriteBatch, ReplayRead, ReplayResult, WriteResult},
+  journal::{JournalError, JournalPort, JournalRecord, JournalWriteBatch, RecoveryCallback, WriteResult},
   PersistencePluginId,
 };
 
@@ -29,6 +31,11 @@ use crate::{
     TckMode,
   },
 };
+
+/// The lowest and the highest sequence number of a replay, and its limit.
+type Window = (u64, u64, u64);
+
+const ALL: Window = (1, u64::MAX, u64::MAX);
 
 enum JournalTarget<J> {
   Direct(J),
@@ -57,14 +64,50 @@ impl<J: JournalPort> JournalTarget<J> {
     }
   }
 
-  fn replay(&self, mode: TckMode, read: ReplayRead<'_>) -> ReplayResult {
+  fn replay_with(
+    &self,
+    mode: TckMode,
+    pid: &str,
+    (from, to, max): Window,
+    callback: RecoveryCallback,
+  ) -> Result<(), JournalError> {
     match self {
-      | Self::Direct(j) => drive_mode(mode, j.replay_messages(read)),
+      | Self::Direct(j) => drive_mode(mode, j.replay_messages(pid, from, to, max, callback)),
       | Self::Registry { registry, id } => {
         let erased = resolve_journal(registry.as_ref(), Some(id)).expect("registered journal");
-        drive_mode(mode, erased.replay_messages_erased(read))
+        drive_mode(mode, erased.replay_messages_erased(pid, from, to, max, callback))
       },
     }
+  }
+
+  /// Replays with a callback that wants `wanted` events and refuses the next one. Returns the
+  /// events that the journal handed over, the refused one included, and how the replay ended.
+  fn replay_some(
+    &self,
+    mode: TckMode,
+    pid: &str,
+    window: Window,
+    wanted: usize,
+  ) -> (Vec<JournalRecord>, Result<(), JournalError>) {
+    let shown = Arc::new(Mutex::new(Vec::new()));
+    let events = Arc::clone(&shown);
+    let callback = Box::new(move |event| {
+      let mut events = events.lock().unwrap_or_else(PoisonError::into_inner);
+      events.push(event);
+      if events.len() > wanted {
+        Err(refusal())
+      } else {
+        Ok(())
+      }
+    });
+    let ended = self.replay_with(mode, pid, window, callback);
+    let events = shown.lock().unwrap_or_else(PoisonError::into_inner).clone();
+    (events, ended)
+  }
+
+  fn expect_events(&self, mode: TckMode, pid: &str, window: Window, expected: &[JournalRecord]) {
+    let replayed = self.replay_some(mode, pid, window, usize::MAX);
+    assert_eq!(replayed, (expected.to_vec(), Ok(())), "replay of `{pid}` in {window:?}");
   }
 
   fn delete_to(&self, mode: TckMode, pid: &str, to_seq: u64) -> Result<(), JournalError> {
@@ -121,26 +164,27 @@ impl JournalTck {
   /// Panics if the supplied [`JournalPort`] violates any conformance invariant.
   pub fn run_mode<J: JournalPort>(mode: TckMode, mut factory: impl FnMut() -> J) {
     Self::check_lazy_and_writes(mode, factory());
-    Self::check_overlap_markers_and_delete(mode, factory());
+    Self::check_replay_windows(mode, factory());
+    Self::check_overlap_and_delete(mode, factory());
+    Self::check_refused_event(mode, factory());
   }
 
-  /// Verifies that a failing replay returns a same-read prefix bounded by `read.max`
-  /// that matches `expected_prefix` before its failure cause.
+  /// Verifies that a replay of all events of `persistence_id` hands over `expected_prefix` and then
+  /// fails. Returns the failure.
   ///
   /// # Panics
   ///
-  /// Panics if the replay succeeds, exceeds `read.max`, or delivers a mismatched prefix.
-  pub fn verify_replay_failure_prefix<J: JournalPort>(
+  /// Panics if the replay succeeds or hands over other events.
+  pub fn verify_replay_failure<J: JournalPort>(
     journal: J,
     mode: TckMode,
-    read: ReplayRead<'_>,
+    persistence_id: &str,
     expected_prefix: &[JournalRecord],
   ) -> JournalError {
     let target = JournalTarget::new(mode, journal);
-    let failure = target.replay(mode, read).expect_err("expected ReplayFailure");
-    assert!((failure.prefix.len() as u64) <= read.max, "ReplayFailure prefix exceeded read.max");
-    assert_eq!(failure.prefix, expected_prefix, "same-read prefix must precede failure");
-    failure.cause
+    let (events, ended) = target.replay_some(mode, persistence_id, ALL, usize::MAX);
+    assert_eq!(events, expected_prefix, "events before the failure");
+    ended.expect_err("the replay must fail")
   }
 
   fn check_lazy_and_writes<J: JournalPort>(mode: TckMode, journal: J) {
@@ -148,7 +192,7 @@ impl JournalTck {
     target.drop_unpolled_write(vec![batch("lazy", vec![rec("lazy", 1, "w1", false)])]);
     assert_eq!(target.read_highest(mode, "lazy", 0).expect("read highest"), 0);
     assert_eq!(target.read_highest(mode, "lazy", 50).expect("read highest with hint"), 0);
-    assert!(target.replay(mode, read_req("lazy", 1, 10, 0, 5)).expect("empty replay").is_empty());
+    target.expect_events(mode, "lazy", (0, u64::MAX, u64::MAX), &[]);
 
     let rows_a = vec![rec("a", 1, "w1", false), rec("a", 2, "w1", false), rec("a", 3, "w1", false)];
     let rows_b = vec![rec("b", 1, "w2", false)];
@@ -163,87 +207,84 @@ impl JournalTck {
       (3, 3)
     );
     assert_eq!(target.read_highest(mode, "b", 0).expect("highest b"), 1);
-    assert!(target.replay(mode, read_req("a", 1, 3, 0, 0)).expect("zero max replay").is_empty());
-    assert!(target.replay(mode, read_req("a", 3, 1, 0, 5)).expect("inverted range replay").is_empty());
-    assert!(target.replay(mode, read_req("a", 1, 3, 10, 5)).expect("past end replay").is_empty());
-    let replayed_a = collect_pages(&target, mode, read_req("a", 1, 3, 0, 1), 3);
-    assert_eq!(replayed_a, rows_a);
-    let replayed_b = collect_pages(&target, mode, read_req("b", 1, 1, 0, 1), 1);
-    assert_eq!(replayed_b, rows_b);
+    target.expect_events(mode, "a", ALL, &rows_a);
+    target.expect_events(mode, "b", ALL, &rows_b);
   }
 
-  fn check_overlap_markers_and_delete<J: JournalPort>(mode: TckMode, journal: J) {
+  /// The windows of `JournalSpec.scala:135-220, 264-291, 405-415`. The highest sequence number of
+  /// its answers is read separately here.
+  fn check_replay_windows<J: JournalPort>(mode: TckMode, journal: J) {
+    const NONE: u64 = u64::MAX;
     let target = JournalTarget::new(mode, journal);
-    let rows = vec![
-      rec("ov", 1, "a", false),
-      rec("ov", 2, "a", false),
-      rec("ov", 2, "b", false),
-      rec("ov", 3, "b", true),
-      rec("ov", 4, "b", false),
-    ];
+    let rows: Vec<JournalRecord> = (1..=5).map(|number| rec("a", number, "w", false)).collect();
+    let mut batches: Vec<JournalWriteBatch> = rows[..3].iter().map(|row| batch("a", vec![row.clone()])).collect();
+    batches.push(batch("a", rows[3..].to_vec()));
+    assert_eq!(target.write(mode, batches).expect("write"), vec![Ok(()); 4]);
+
+    let check = |window: Window, expected: &[JournalRecord]| {
+      target.expect_events(mode, "a", window, expected);
+      assert_eq!(target.read_highest(mode, "a", 0), Ok(5));
+    };
+    check((1, NONE, NONE), &rows);
+    check((3, NONE, NONE), &rows[2..]);
+    check((1, 3, NONE), &rows[..3]);
+    check((1, NONE, 3), &rows[..3]);
+    check((2, 3, NONE), &rows[1..3]);
+    check((2, 5, 2), &rows[1..3]);
+    check((2, 2, NONE), &rows[1..2]);
+    check((2, 4, 1), &rows[1..2]);
+    check((2, 4, 0), &[]);
+    check((3, 2, NONE), &[]);
+    target.expect_events(mode, "other", (0, NONE, NONE), &[]);
+    assert_eq!(target.read_highest(mode, "other", 0), Ok(0));
+
+    target.delete_to(mode, "a", 3).expect("delete to 3");
+    check((0, NONE, NONE), &rows[3..]);
+    check((3, NONE, NONE), &rows[3..]);
+    check((4, NONE, NONE), &rows[3..]);
+    check((1, 2, NONE), &[]);
+    check((1, 3, NONE), &[]);
+    check((1, 4, NONE), &rows[3..4]);
+    // A deleted event does not count towards the limit.
+    check((1, NONE, 1), &rows[3..4]);
+    target.delete_to(mode, "a", NONE).expect("delete all");
+    check((0, NONE, NONE), &[]);
+  }
+
+  fn check_overlap_and_delete<J: JournalPort>(mode: TckMode, journal: J) {
+    let target = JournalTarget::new(mode, journal);
+    let rows = vec![rec("ov", 1, "a", false), rec("ov", 2, "a", false), rec("ov", 2, "b", false)];
     let keep_rows = vec![rec("keep", 1, "a", false)];
     let keep = batch("keep", keep_rows.clone());
     assert_eq!(target.write(mode, vec![batch("ov", rows.clone()), keep]).expect("write overlap"), vec![Ok(()), Ok(())]);
+    target.expect_events(mode, "ov", ALL, &rows);
+    target.expect_events(mode, "ov", (2, 2, u64::MAX), &rows[1..]);
 
-    let all = collect_pages(&target, mode, read_req("ov", 1, 4, 0, 2), 5);
-    assert_eq!(all, rows);
-    let cap_rows = collect_pages(&target, mode, read_req("ov", 1, 2, 0, 1), 3);
-    assert_eq!(cap_rows, rows[..3]);
-
-    target.delete_to(mode, "ov", 2).expect("delete to 2");
-    assert!(target.read_highest(mode, "ov", 0).expect("highest after delete") >= 4);
-    let live: Vec<JournalRecord> =
-      collect_pages(&target, mode, read_req("ov", 1, 4, 0, 2), 5).into_iter().filter(|r| !r.deleted).collect();
-    assert_eq!(live, vec![rows[4].clone()]);
-    target.delete_to(mode, "ov", 4).expect("delete all");
-    assert!(target.read_highest(mode, "ov", 0).expect("highest after delete all") >= 4);
-    assert_eq!(target.read_highest(mode, "keep", 0).expect("highest keep"), 1);
-    assert_eq!(collect_pages(&target, mode, read_req("keep", 1, 1, 0, 1), 1), keep_rows);
+    target.delete_to(mode, "ov", 1).expect("delete to 1");
+    target.expect_events(mode, "ov", ALL, &rows[1..]);
+    target.delete_to(mode, "ov", 2).expect("delete all");
+    target.expect_events(mode, "ov", ALL, &[]);
+    assert_eq!(target.read_highest(mode, "ov", 0), Ok(2));
+    assert_eq!(target.read_highest(mode, "keep", 0), Ok(1));
+    target.expect_events(mode, "keep", ALL, &keep_rows);
   }
-}
 
-fn collect_pages<J: JournalPort>(
-  target: &JournalTarget<J>,
-  mode: TckMode,
-  base: ReplayRead<'_>,
-  max_records: usize,
-) -> Vec<JournalRecord> {
-  let mut out = Vec::new();
-  let mut offset = base.raw_offset;
-  let max_pages = max_records.saturating_add(1);
-  for _ in 0..max_pages {
-    let mut req = base;
-    req.raw_offset = offset;
-    let page = target.replay(mode, req).expect("replay page");
-    assert!((page.len() as u64) <= base.max, "replay page exceeded max");
-    if page.is_empty() {
-      return out;
-    }
-    let next_len = out.len().saturating_add(page.len());
-    assert!(
-      next_len <= max_records,
-      "replay pagination exceeded expected bound ({max_records}) at raw_offset={offset}; journal may be ignoring raw_offset"
+  /// A caller that refuses an event gets no further one, and its error ends the replay.
+  fn check_refused_event<J: JournalPort>(mode: TckMode, journal: J) {
+    let target = JournalTarget::new(mode, journal);
+    let rows: Vec<JournalRecord> = (1..=3).map(|number| rec("a", number, "w", false)).collect();
+    assert_eq!(target.write(mode, vec![batch("a", rows.clone())]).expect("write"), vec![Ok(())]);
+    assert_eq!(
+      target.replay_some(mode, "a", ALL, 1),
+      (rows[..2].to_vec(), Err(refusal())),
+      "a refused event ends the replay"
     );
-    offset = offset.saturating_add(page.len() as u64);
-    out.extend(page);
+    target.expect_events(mode, "a", ALL, &rows);
   }
-  panic!(
-    "replay pagination did not terminate within {max_pages} pages for persistence_id `{}` (collected {} records)",
-    base.persistence_id,
-    out.len()
-  );
 }
 
-fn read_req(pid: &str, from: u64, to: u64, raw_offset: u64, max: u64) -> ReplayRead<'_> {
-  ReplayRead {
-    persistence_id: pid,
-    session_id: 7,
-    batch_id: 11,
-    from_sequence_nr: from,
-    to_sequence_nr: to,
-    raw_offset,
-    max,
-  }
+fn refusal() -> JournalError {
+  JournalError::Serialization("the caller refuses this event".into())
 }
 
 fn batch(pid: &str, rows: Vec<JournalRecord>) -> JournalWriteBatch {

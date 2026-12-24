@@ -15,9 +15,9 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-// Models PersistentActor recovery (default snapshot + paged replay with writer
-// filter flush, empty-journal skip, Recovery::None high-water mark read,
-// same-page failure), command stashing across write-failure backoff, stale/late
+// Models PersistentActor recovery (default snapshot + replay in batches with
+// writer filter flush, empty-journal skip, Recovery::None high-water mark read,
+// failure within a batch), command stashing across write-failure backoff, stale/late
 // replies, timeouts, pending stop deferral, and write rejection vs uncertain
 // storage failure (#942).
 //
@@ -27,6 +27,8 @@
 // - `Eventsourced.scala:756-843` (`recovering`): commands wait, each batch of a replay is
 //   acknowledged, and the actor continues from the larger of its own and the journal's highest number.
 // - `Eventsourced.scala:256-258`: the reply of an older replay changes nothing.
+// - `journal/AsyncWriteJournal.scala:155-224, 378-418`: a batch covers a range of sequence numbers,
+//   and the one that reaches the highest number ends the replay.
 // - `journal/ReplayFilter.scala:167-179`: the end of the replay flushes the filter.
 // - `journal/AsyncWriteJournal.scala:264-277`: an empty answer stores every batch, and any other
 //   wrong number of decisions fails the write.
@@ -54,10 +56,9 @@ module persistence_recovery_and_journal {
     | AcceptSnapshot({ seq: int })
     | IgnoreSnapshot
     | ReceiveHighest({ h: int })
-    | ReceiveReplayPage({ page: int })
+    | ReceiveReplayBatch
     | AckReplayBatch
-    | FinishReplayPage
-    | SamePageFailure({ prefixSeq: int })
+    | FailReplayBatch
     | StashCommand({ cmd: str })
     | PopStashed
     | RequestStop
@@ -84,8 +85,9 @@ module persistence_recovery_and_journal {
   // The number of the latest write since the actor last read the journal.
   var usedSeq: int
   var replayFrom: int
-  var pagesRead: int
-  var page2Read: bool
+  var batchesRead: int
+  // The first number of the next batch of the replay.
+  var nextFrom: int
   var awaitingAck: bool
   var stopPending: bool
   var staleAccepted: bool
@@ -114,8 +116,8 @@ module persistence_recovery_and_journal {
     lastSeq' = 0,
     usedSeq' = 0,
     replayFrom' = 1,
-    pagesRead' = 0,
-    page2Read' = false,
+    batchesRead' = 0,
+    nextFrom' = 1,
     awaitingAck' = false,
     stopPending' = false,
     staleAccepted' = false,
@@ -148,8 +150,8 @@ module persistence_recovery_and_journal {
     lastSeq' = 0,
     usedSeq' = 0,
     replayFrom' = 1,
-    pagesRead' = 0,
-    page2Read' = false,
+    batchesRead' = 0,
+    nextFrom' = 1,
     awaitingAck' = false,
     stopPending' = false,
     staleAccepted' = false,
@@ -166,7 +168,7 @@ module persistence_recovery_and_journal {
     lastOutcome' = if (noneMode) "readHighest" else "loadSnapshot",
   }
 
-  // Handled snapshot at seq 4 starts replay at 5; at 4711 with empty journal reads no page.
+  // Handled snapshot at seq 4 starts replay at 5; at 4711 with empty journal reads no batch.
   action acceptSnapshot(seq: int): bool = all {
     lastAction' = AcceptSnapshot({ seq: seq }),
     phase == "recovering",
@@ -182,8 +184,8 @@ module persistence_recovery_and_journal {
     lastSeq' = seq,
     usedSeq' = usedSeq,
     replayFrom' = seq + 1,
-    pagesRead' = pagesRead,
-    page2Read' = page2Read,
+    batchesRead' = batchesRead,
+    nextFrom' = seq + 1,
     awaitingAck' = awaitingAck,
     stopPending' = stopPending,
     staleAccepted' = staleAccepted,
@@ -216,8 +218,8 @@ module persistence_recovery_and_journal {
     lastSeq' = 0,
     usedSeq' = 0,
     replayFrom' = 1,
-    pagesRead' = pagesRead,
-    page2Read' = page2Read,
+    batchesRead' = batchesRead,
+    nextFrom' = 1,
     awaitingAck' = awaitingAck,
     stopPending' = stopPending,
     staleAccepted' = staleAccepted,
@@ -240,7 +242,7 @@ module persistence_recovery_and_journal {
     phase == "recovering",
     not(awaitingSnapshot),
     not(highestRead),
-    pagesRead == 0,
+    batchesRead == 0,
     not(awaitingAck),
     val skipReplay = recoveryNone or replayFrom > h
     val nextPos = if (h > lastSeq) h else lastSeq
@@ -256,8 +258,8 @@ module persistence_recovery_and_journal {
       lastSeq' = if (skipReplay) nextPos else lastSeq,
       usedSeq' = usedSeq,
       replayFrom' = replayFrom,
-      pagesRead' = pagesRead,
-      page2Read' = page2Read,
+      batchesRead' = batchesRead,
+      nextFrom' = nextFrom,
       awaitingAck' = false,
       stopPending' = stopPending,
       staleAccepted' = staleAccepted,
@@ -275,20 +277,30 @@ module persistence_recovery_and_journal {
     }
   }
 
-  // Receive a non-empty replay page buffered in the ReplayFilter sliding window.
-  // Page 1 carries [13/writer-a, 14/writer-a]; page 2 carries [15/writer-a, 15/writer-b]
-  // where RepairByDiscardOld discards 15/writer-a and keeps 15/writer-b.
-  action receiveReplayPage(page: int): bool = all {
-    lastAction' = ReceiveReplayPage({ page: page }),
+  // A batch covers ten numbers at most.
+  def batchEnd: int = if (nextFrom + 9 < journalHighest) nextFrom + 9 else journalHighest
+  // The journal has 13/writer-a, 14/writer-a, 15/writer-a and 15/writer-b, and nothing below 13.
+  // RepairByDiscardOld discards 15/writer-a. A batch here starts at 1, 5, 11 or 15. Naming the starts
+  // keeps the check fast, because a slice with moving ends is slow.
+  def batchEvents: List[str] =
+    if (nextFrom == 5) ["13/writer-a", "14/writer-a"]
+    else if (nextFrom == 11) ["13/writer-a", "14/writer-a", "15/writer-b"]
+    else if (nextFrom == 15) ["15/writer-b"]
+    else []
+
+  // The events of a batch wait in the window of the ReplayFilter. The last batch hands them over and
+  // ends the recovery.
+  action receiveReplayBatch = all {
+    lastAction' = ReceiveReplayBatch,
     phase == "recovering",
     highestRead,
     not(awaitingAck),
     not(recoveryNone),
     replayFrom <= journalHighest,
-    (page == 1 and pagesRead == 0 and not(page2Read)) or (page == 2 and not(page2Read)),
-    val added = if (page == 1) ["13/writer-a", "14/writer-a"] else ["15/writer-b"]
+    val added = batchEvents
+    val last = batchEnd == journalHighest
     all {
-      phase' = "recovering",
+      phase' = if (not(last)) "recovering" else if (stopPending) "stopping" else "ready",
       recoveryNone' = recoveryNone,
       awaitingSnapshot' = false,
       highestRead' = highestRead,
@@ -296,16 +308,16 @@ module persistence_recovery_and_journal {
       batchId' = batchId,
       snapshotAccepted' = snapshotAccepted,
       journalHighest' = journalHighest,
-      lastSeq' = lastSeq,
+      lastSeq' = if (last and journalHighest > lastSeq) journalHighest else lastSeq,
       usedSeq' = usedSeq,
       replayFrom' = replayFrom,
-      pagesRead' = pagesRead + 1,
-      page2Read' = if (page == 2) true else page2Read,
-      awaitingAck' = true,
+      batchesRead' = batchesRead + 1,
+      nextFrom' = batchEnd + 1,
+      awaitingAck' = not(last),
       stopPending' = stopPending,
       staleAccepted' = staleAccepted,
-      bufferedEvents' = bufferedEvents.concat(added),
-      recoveredEvents' = recoveredEvents,
+      bufferedEvents' = if (last) [] else if (added.length() == 0) bufferedEvents else added,
+      recoveredEvents' = if (last) recoveredEvents.concat(bufferedEvents).concat(added) else recoveredEvents,
       survivingCount' = survivingCount + added.length(),
       stashedCommands' = stashedCommands,
       stashedCount' = stashedCount,
@@ -314,7 +326,7 @@ module persistence_recovery_and_journal {
       lastRecommendedSeq' = lastRecommendedSeq,
       lastSavedSnapshotSeq' = lastSavedSnapshotSeq,
       snapshotRecommended' = snapshotRecommended,
-      lastOutcome' = "pageReceived",
+      lastOutcome' = if (last) "recoveryCompleted" else "batchReceived",
     }
   }
 
@@ -333,8 +345,8 @@ module persistence_recovery_and_journal {
     lastSeq' = lastSeq,
     usedSeq' = usedSeq,
     replayFrom' = replayFrom,
-    pagesRead' = pagesRead,
-    page2Read' = page2Read,
+    batchesRead' = batchesRead,
+    nextFrom' = nextFrom,
     awaitingAck' = false,
     stopPending' = stopPending,
     staleAccepted' = staleAccepted,
@@ -351,57 +363,15 @@ module persistence_recovery_and_journal {
     lastOutcome' = "batchAcked",
   }
 
-  // Final empty page closes the pager, flushes surviving filter entries, and finishes recovery.
-  action finishReplayPage = all {
-    lastAction' = FinishReplayPage,
+  // The journal fails after the events of a batch. The filter hands them over, and the actor stops.
+  action failReplayBatch = all {
+    lastAction' = FailReplayBatch,
     phase == "recovering",
     highestRead,
     not(awaitingAck),
     not(recoveryNone),
     replayFrom <= journalHighest,
-    val nextPos = if (journalHighest > lastSeq) journalHighest else lastSeq
-    all {
-      phase' = if (stopPending) "stopping" else "ready",
-      recoveryNone' = recoveryNone,
-      awaitingSnapshot' = false,
-      highestRead' = highestRead,
-      sessionId' = sessionId,
-      batchId' = batchId,
-      snapshotAccepted' = snapshotAccepted,
-      journalHighest' = journalHighest,
-      lastSeq' = nextPos,
-      usedSeq' = usedSeq,
-      replayFrom' = replayFrom,
-      pagesRead' = pagesRead + 1,
-      page2Read' = page2Read,
-      awaitingAck' = false,
-      stopPending' = stopPending,
-      staleAccepted' = staleAccepted,
-      bufferedEvents' = [],
-      recoveredEvents' = recoveredEvents.concat(bufferedEvents),
-      survivingCount' = survivingCount,
-      stashedCommands' = stashedCommands,
-      stashedCount' = stashedCount,
-      totalStashed' = totalStashed,
-      deliveredCommands' = deliveredCommands,
-      lastRecommendedSeq' = lastRecommendedSeq,
-      lastSavedSnapshotSeq' = lastSavedSnapshotSeq,
-      snapshotRecommended' = snapshotRecommended,
-      lastOutcome' = "recoveryCompleted",
-    }
-  }
-
-  // Same-page failure flushes surviving prefix (advancing lastSeq) then stops.
-  action samePageFailure(prefixSeq: int): bool = all {
-    lastAction' = SamePageFailure({ prefixSeq: prefixSeq }),
-    phase == "recovering",
-    highestRead,
-    not(awaitingAck),
-    not(recoveryNone),
-    replayFrom <= journalHighest,
-    pagesRead == 0,
-    not(page2Read),
-    val entry = if (prefixSeq == 14) "14/writer-a" else "13/writer-a"
+    val added = batchEvents
     all {
       phase' = "stopped",
       recoveryNone' = recoveryNone,
@@ -411,17 +381,17 @@ module persistence_recovery_and_journal {
       batchId' = batchId,
       snapshotAccepted' = snapshotAccepted,
       journalHighest' = journalHighest,
-      lastSeq' = if (prefixSeq > lastSeq) prefixSeq else lastSeq,
+      lastSeq' = if (added.length() > 0) batchEnd else lastSeq,
       usedSeq' = usedSeq,
       replayFrom' = replayFrom,
-      pagesRead' = pagesRead + 1,
-      page2Read' = page2Read,
+      batchesRead' = batchesRead + 1,
+      nextFrom' = nextFrom,
       awaitingAck' = false,
       stopPending' = stopPending,
       staleAccepted' = staleAccepted,
       bufferedEvents' = [],
-      recoveredEvents' = recoveredEvents.concat(bufferedEvents).append(entry),
-      survivingCount' = survivingCount + 1,
+      recoveredEvents' = if (bufferedEvents.length() == 0) added else bufferedEvents.concat(added),
+      survivingCount' = survivingCount + added.length(),
       stashedCommands' = stashedCommands,
       stashedCount' = stashedCount,
       totalStashed' = totalStashed,
@@ -450,8 +420,8 @@ module persistence_recovery_and_journal {
     lastSeq' = lastSeq,
     usedSeq' = usedSeq,
     replayFrom' = replayFrom,
-    pagesRead' = pagesRead,
-    page2Read' = page2Read,
+    batchesRead' = batchesRead,
+    nextFrom' = nextFrom,
     awaitingAck' = awaitingAck,
     stopPending' = stopPending,
     staleAccepted' = staleAccepted,
@@ -484,8 +454,8 @@ module persistence_recovery_and_journal {
     lastSeq' = lastSeq,
     usedSeq' = usedSeq,
     replayFrom' = replayFrom,
-    pagesRead' = pagesRead,
-    page2Read' = page2Read,
+    batchesRead' = batchesRead,
+    nextFrom' = nextFrom,
     awaitingAck' = awaitingAck,
     stopPending' = stopPending,
     staleAccepted' = staleAccepted,
@@ -517,8 +487,8 @@ module persistence_recovery_and_journal {
     lastSeq' = lastSeq,
     usedSeq' = usedSeq,
     replayFrom' = replayFrom,
-    pagesRead' = pagesRead,
-    page2Read' = page2Read,
+    batchesRead' = batchesRead,
+    nextFrom' = nextFrom,
     awaitingAck' = awaitingAck,
     stopPending' = true,
     staleAccepted' = staleAccepted,
@@ -550,8 +520,8 @@ module persistence_recovery_and_journal {
     lastSeq' = lastSeq,
     usedSeq' = lastSeq + 1,
     replayFrom' = replayFrom,
-    pagesRead' = pagesRead,
-    page2Read' = page2Read,
+    batchesRead' = batchesRead,
+    nextFrom' = nextFrom,
     awaitingAck' = false,
     stopPending' = stopPending,
     staleAccepted' = staleAccepted,
@@ -589,8 +559,8 @@ module persistence_recovery_and_journal {
       lastSeq' = nextSeq,
       usedSeq' = usedSeq,
       replayFrom' = replayFrom,
-      pagesRead' = pagesRead,
-      page2Read' = page2Read,
+      batchesRead' = batchesRead,
+      nextFrom' = nextFrom,
       awaitingAck' = false,
       stopPending' = stopPending,
       staleAccepted' = staleAccepted,
@@ -625,8 +595,8 @@ module persistence_recovery_and_journal {
     lastSeq' = lastSeq + 1,
     usedSeq' = usedSeq,
     replayFrom' = replayFrom,
-    pagesRead' = pagesRead,
-    page2Read' = page2Read,
+    batchesRead' = batchesRead,
+    nextFrom' = nextFrom,
     awaitingAck' = false,
     stopPending' = stopPending,
     staleAccepted' = staleAccepted,
@@ -658,8 +628,8 @@ module persistence_recovery_and_journal {
     lastSeq' = lastSeq,
     usedSeq' = usedSeq,
     replayFrom' = replayFrom,
-    pagesRead' = pagesRead,
-    page2Read' = page2Read,
+    batchesRead' = batchesRead,
+    nextFrom' = nextFrom,
     awaitingAck' = false,
     stopPending' = stopPending,
     staleAccepted' = staleAccepted,
@@ -691,8 +661,8 @@ module persistence_recovery_and_journal {
     lastSeq' = lastSeq,
     usedSeq' = usedSeq,
     replayFrom' = replayFrom,
-    pagesRead' = pagesRead,
-    page2Read' = page2Read,
+    batchesRead' = batchesRead,
+    nextFrom' = nextFrom,
     awaitingAck' = false,
     stopPending' = stopPending,
     staleAccepted' = staleAccepted,
@@ -724,8 +694,8 @@ module persistence_recovery_and_journal {
     lastSeq' = 0,
     usedSeq' = 0,
     replayFrom' = 1,
-    pagesRead' = 0,
-    page2Read' = false,
+    batchesRead' = 0,
+    nextFrom' = 1,
     awaitingAck' = false,
     stopPending' = false,
     staleAccepted' = false,
@@ -762,8 +732,8 @@ module persistence_recovery_and_journal {
       lastSeq' = lastSeq,
       usedSeq' = usedSeq,
       replayFrom' = replayFrom,
-      pagesRead' = pagesRead,
-      page2Read' = page2Read,
+      batchesRead' = batchesRead,
+      nextFrom' = nextFrom,
       awaitingAck' = awaitingAck,
       stopPending' = stopPending,
       staleAccepted' = staleAccepted,
@@ -798,8 +768,8 @@ module persistence_recovery_and_journal {
     lastSeq' = lastSeq,
     usedSeq' = usedSeq,
     replayFrom' = replayFrom,
-    pagesRead' = pagesRead,
-    page2Read' = page2Read,
+    batchesRead' = batchesRead,
+    nextFrom' = nextFrom,
     awaitingAck' = awaitingAck,
     stopPending' = stopPending,
     staleAccepted' = staleAccepted,
@@ -835,8 +805,8 @@ module persistence_recovery_and_journal {
     lastSeq' = lastSeq,
     usedSeq' = usedSeq,
     replayFrom' = replayFrom,
-    pagesRead' = pagesRead,
-    page2Read' = page2Read,
+    batchesRead' = batchesRead,
+    nextFrom' = nextFrom,
     awaitingAck' = awaitingAck,
     stopPending' = stopPending,
     staleAccepted' = false,
@@ -854,44 +824,67 @@ module persistence_recovery_and_journal {
   }
 
   action step = any {
-    start(false),
-    start(true),
-    acceptSnapshot(4),
-    acceptSnapshot(4711),
+    all {
+      phase == "idle",
+      nondet noneMode = Set(false, true).oneOf()
+      start(noneMode),
+    },
+    all {
+      phase == "recovering",
+      awaitingSnapshot,
+      nondet seq = Set(4, 4711).oneOf()
+      acceptSnapshot(seq),
+    },
     ignoreSnapshot,
-    receiveHighest(0),
-    receiveHighest(15),
-    receiveReplayPage(1),
-    receiveReplayPage(2),
+    all {
+      phase == "recovering",
+      not(awaitingSnapshot),
+      not(highestRead),
+      batchesRead == 0,
+      not(awaitingAck),
+      nondet h = Set(0, 15).oneOf()
+      receiveHighest(h),
+    },
+    receiveReplayBatch,
     ackReplayBatch,
-    finishReplayPage,
-    samePageFailure(14),
-    stashCommand("c1"),
-    stashCommand("c2"),
+    failReplayBatch,
+    all {
+      phase == "recovering" or phase == "persisting",
+      not(stopPending),
+      stashedCount < 2,
+      nondet cmd = Set("c1", "c2").oneOf()
+      stashCommand(cmd),
+    },
     popStashed,
     requestStop,
     startPersist,
-    commitWrite(0),
-    commitWrite(1),
-    rejectWrite("rejected"),
-    rejectWrite("ioFailure"),
-    rejectWrite("invalidSequence"),
-    rejectWrite("serialization"),
-    rejectWrite("unavailable"),
+    all {
+      phase == "persisting",
+      nondet decisions = Set(0, 1).oneOf()
+      commitWrite(decisions),
+    },
+    all {
+      phase == "persisting",
+      nondet cause = Set("rejected", "ioFailure", "invalidSequence", "serialization", "unavailable").oneOf()
+      rejectWrite(cause),
+    },
     timeoutWrite,
     miscountWrite(2),
     backoffElapsed,
-    snapshotSavedOk(2),
-    snapshotSavedOk(4),
-    snapshotSavedOk(16),
+    all {
+      phase != "idle",
+      lastSeq >= 2,
+      nondet saved = Set(2, 4, 16).oneOf()
+      snapshotSavedOk(saved),
+    },
     snapshotSavedFailed(16),
     staleOrLateReply,
   }
 
   val positionAtLeastHighest =
     (phase == "ready" or phase == "persisting") implies lastSeq >= journalHighest
-  val noPageOnEmptySnapshot =
-    (snapshotAccepted and journalHighest == 0) implies pagesRead == 0
+  val noBatchOnEmptySnapshot =
+    (snapshotAccepted and journalHighest == 0) implies batchesRead == 0
   val recoveryNoneReadsHighest =
     (recoveryNone and (phase == "ready" or phase == "persisting")) implies highestRead
   val flushedOnRecoveryComplete =
@@ -909,7 +902,7 @@ module persistence_recovery_and_journal {
     snapshotRecommended == (lastRecommendedSeq > lastSavedSnapshotSeq)
   val invariant =
     positionAtLeastHighest
-      and noPageOnEmptySnapshot
+      and noBatchOnEmptySnapshot
       and recoveryNoneReadsHighest
       and flushedOnRecoveryComplete
       and stashConserved
@@ -923,27 +916,27 @@ module persistence_recovery_and_journal {
 
   run snapshotFourReplayTest =
     init.then(start(false)).then(acceptSnapshot(4)).then(receiveHighest(15))
-      .then(receiveReplayPage(1)).then(ackReplayBatch)
-      .then(receiveReplayPage(2)).then(ackReplayBatch)
-      .then(finishReplayPage)
+      .then(receiveReplayBatch).then(ackReplayBatch)
+      .then(receiveReplayBatch)
       .then(startPersist).then(commitWrite(1))
       .expect(
         invariant
           and lastSeq == 16
-          and pagesRead == 3
+          and batchesRead == 2
           and recoveredEvents == ["13/writer-a", "14/writer-a", "15/writer-b"]
       )
 
   run snapshotEmptyJournalTest =
     init.then(start(false)).then(acceptSnapshot(4711)).then(receiveHighest(0))
       .then(startPersist).then(commitWrite(1))
-      .expect(invariant and pagesRead == 0 and lastSeq == 4712 and recoveredEvents == [])
+      .expect(invariant and batchesRead == 0 and lastSeq == 4712 and recoveredEvents == [])
 
   run ignoredSnapshotRejectionTest =
     init.then(start(false)).then(ignoreSnapshot).then(receiveHighest(15))
-      .then(receiveReplayPage(2)).then(ackReplayBatch).then(finishReplayPage)
+      .then(receiveReplayBatch).then(ackReplayBatch).then(receiveReplayBatch)
       .then(startPersist).then(rejectWrite("rejected"))
-      .expect(invariant and phase == "ready" and lastSeq == 16 and recoveredEvents == ["15/writer-b"])
+      .expect(invariant and phase == "ready" and lastSeq == 16
+        and recoveredEvents == ["13/writer-a", "14/writer-a", "15/writer-b"])
 
   run rejectionOfAnyCauseTest =
     init.then(start(false)).then(ignoreSnapshot).then(receiveHighest(0))
@@ -969,10 +962,16 @@ module persistence_recovery_and_journal {
       .then(startPersist).then(miscountWrite(2))
       .expect(invariant and phase == "backoff" and lastSeq == 1)
 
-  run samePageFailureTest =
+  run batchFailureTest =
+    init.then(start(false)).then(acceptSnapshot(4)).then(receiveHighest(15))
+      .then(failReplayBatch)
+      .expect(invariant and phase == "stopped" and lastSeq == 14 and recoveredEvents == ["13/writer-a", "14/writer-a"])
+
+  run lastBatchFailureTest =
     init.then(start(false)).then(ignoreSnapshot).then(receiveHighest(15))
-      .then(samePageFailure(14))
-      .expect(invariant and phase == "stopped" and lastSeq == 14 and recoveredEvents == ["14/writer-a"])
+      .then(receiveReplayBatch).then(ackReplayBatch).then(failReplayBatch)
+      .expect(invariant and phase == "stopped" and lastSeq == 15
+        and recoveredEvents == ["13/writer-a", "14/writer-a", "15/writer-b"])
 
   run timeoutLateCommitTest =
     init.then(start(false)).then(acceptSnapshot(4711)).then(receiveHighest(0))
@@ -1005,7 +1004,7 @@ module persistence_recovery_and_journal {
       .then(startPersist).then(timeoutWrite).then(backoffElapsed)
       .then(receiveHighest(16))
       .then(startPersist).then(commitWrite(1))
-      .expect(invariant and recoveryNone and phase == "ready" and sessionId == 2 and pagesRead == 0 and lastSeq == 17)
+      .expect(invariant and recoveryNone and phase == "ready" and sessionId == 2 and batchesRead == 0 and lastSeq == 17)
 
   run backoffPreservesStashTest =
     init.then(start(true)).then(receiveHighest(15))

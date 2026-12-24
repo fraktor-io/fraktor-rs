@@ -28,7 +28,7 @@ use std::{
 use fraktor_persistence_adaptor_tokio::TokioPluginRegistry;
 use fraktor_persistence_port::{
   durable_state::{DurableStateError, DurableStateRecord, DurableStateStorePort},
-  journal::{JournalError, JournalPort, JournalWriteBatch, ReplayRead, ReplayResult, WriteResult},
+  journal::{JournalError, JournalPort, JournalWriteBatch, RecoveryCallback, WriteResult},
   snapshot::{SnapshotError, SnapshotRecord, SnapshotSelection, SnapshotStorePort},
   PersistencePluginId,
 };
@@ -136,7 +136,7 @@ impl ReceivedCall {
 impl JournalPort for GatedStore {
   type DeleteFuture<'a> = Operation<'a, Result<(), JournalError>>;
   type HighestSeqNrFuture<'a> = Operation<'a, Result<u64, JournalError>>;
-  type ReplayFuture<'a> = Operation<'a, ReplayResult>;
+  type ReplayFuture<'a> = Operation<'a, Result<(), JournalError>>;
   type WriteFuture<'a> = Operation<'a, WriteResult>;
 
   fn write_messages(&self, batches: Vec<JournalWriteBatch>) -> Self::WriteFuture<'_> {
@@ -149,10 +149,17 @@ impl JournalPort for GatedStore {
     })
   }
 
-  fn replay_messages<'a>(&'a self, read: ReplayRead<'a>) -> Self::ReplayFuture<'a> {
+  fn replay_messages<'a>(
+    &'a self,
+    persistence_id: &'a str,
+    _: u64,
+    _: u64,
+    _: u64,
+    _: RecoveryCallback,
+  ) -> Self::ReplayFuture<'a> {
     Box::pin(async move {
-      self.wait("replay", read.persistence_id).await;
-      Ok(Vec::new())
+      self.wait("replay", persistence_id).await;
+      Ok(())
     })
   }
 

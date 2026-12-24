@@ -29,7 +29,7 @@ use core::{
 
 use fraktor_persistence_port::{
   durable_state::{DurableStateError, DurableStateRecord, DurableStateStorePort},
-  journal::{JournalError, JournalPort, JournalWriteBatch, ReplayRead, ReplayResult, WriteResult},
+  journal::{JournalError, JournalPort, JournalWriteBatch, WriteResult},
   registry::{ErasedDurableStateStore, ErasedJournal, ErasedSnapshotStore},
   snapshot::{SnapshotError, SnapshotRecord, SnapshotSelection, SnapshotStorePort},
   PersistencePluginId, PersistencePluginRegistry, PortFuture,
@@ -44,6 +44,8 @@ pub mod lifecycle;
 mod operation_timeout;
 mod operation_timeouts;
 pub mod replay;
+
+use replay::{collect_replay, ReplayResult};
 
 pub use operation_timeout::OperationTimeout;
 pub use operation_timeouts::OperationTimeouts;
@@ -200,18 +202,20 @@ pub fn dispatch_write_messages<J: JournalPort, E>(
   drive(journal.write_messages(batches), waker, wait)
 }
 
-/// Drives a [`JournalPort::replay_messages`] GAT future on a synchronous worker.
+/// Replays one batch of a journal on a synchronous worker and returns its events.
 ///
 /// # Errors
 ///
 /// Returns the host wait error on shutdown or timeout.
 pub fn dispatch_replay_messages<J: JournalPort, E>(
   journal: &J,
-  read: ReplayRead<'_>,
+  persistence_id: &str,
+  (from_sequence_nr, to_sequence_nr): (u64, u64),
+  max: u64,
   waker: &Waker,
   wait: impl FnMut() -> Result<(), E>,
 ) -> Result<ReplayResult, E> {
-  drive(journal.replay_messages(read), waker, wait)
+  drive(collect_replay(journal, persistence_id, from_sequence_nr, to_sequence_nr, max), waker, wait)
 }
 
 /// Drives a [`JournalPort::read_highest_sequence_nr`] GAT future on a synchronous worker.

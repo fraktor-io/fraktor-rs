@@ -37,9 +37,11 @@ use fraktor_persistence_adaptor_std::{
   storage::FileJournal,
   StdPluginRegistry,
 };
+use fraktor_persistence_kernel::replay::collect_replay;
 use fraktor_persistence_port::{
-  journal::{JournalPort, JournalRecord, JournalWriteBatch, ReplayRead},
-  PersistencePluginId,
+  journal::{JournalPort, JournalRecord, JournalWriteBatch},
+  registry::ErasedJournal,
+  PersistencePluginId, PersistencePluginRegistry,
 };
 use fraktor_persistence_testkit::dilated;
 use quint_connect::{Config, Driver, Result as QuintResult, State, Step};
@@ -83,9 +85,9 @@ struct Frame {
   notified: bool,
   wake_issued: bool,
   deliveries: usize,
-  raw_offset: u64,
+  next_number: u64,
   delivered_rows: u64,
-  last_page: String,
+  last_batch: String,
   saw_boundary_writer: bool,
 }
 
@@ -180,7 +182,7 @@ impl Future for ScriptedFuture {
 /// Runs the driver once over `actions` and gives the state after the last one. When no action is
 /// left, the operation must complete without a record, or time out if nothing has woken it.
 fn observe(route: Route, actions: &[String]) -> Frame {
-  let frames = Arc::new(Mutex::new(vec![Frame { phase: "pollable".into(), ..Frame::default() }]));
+  let frames = Arc::new(Mutex::new(vec![Frame { phase: "pollable".into(), next_number: 1, ..Frame::default() }]));
   let parked = Arc::new(AtomicBool::new(false));
   let shutdown = DriverShutdown::new();
   let timeout = if actions.iter().any(|a| a == "wake" || a == "interruptShutdown") {
@@ -224,10 +226,10 @@ fn observe(route: Route, actions: &[String]) -> Frame {
     },
   }
 
-  let page_steps = actions.iter().filter(|a| a.as_str() == "readPage").count();
-  if page_steps > 0 {
-    let (temp, page_driver) = (TempDir::new(), SyncDriver::new().with_timeout(dilated(Duration::from_secs(5))));
-    let journal = seed_journal(&temp.0, &page_driver);
+  let batch_steps = actions.iter().filter(|a| a.as_str() == "readBatch").count();
+  if batch_steps > 0 {
+    let (temp, batch_driver) = (TempDir::new(), SyncDriver::new().with_timeout(dilated(Duration::from_secs(5))));
+    let journal = seed_journal(&temp.0, &batch_driver);
     let plugin_id = PersistencePluginId::new("std.journal.mbt").expect("valid id");
     let mut registry = StdPluginRegistry::new();
     let direct_journal = match route {
@@ -238,34 +240,24 @@ fn observe(route: Route, actions: &[String]) -> Frame {
         None
       },
     };
-    let (mut raw_offset, mut delivered_rows, mut saw_boundary) = (0u64, 0u64, false);
-    for _ in 0..page_steps {
-      let req = ReplayRead {
-        persistence_id: "orders",
-        session_id: 1,
-        batch_id: 1,
-        from_sequence_nr: 1,
-        to_sequence_nr: 3,
-        raw_offset,
-        max: 2,
+    let (mut next_number, mut delivered_rows, mut saw_boundary) = (1u64, 0u64, false);
+    for _ in 0..batch_steps {
+      let journal: &dyn ErasedJournal = match &direct_journal {
+        | Some(journal) => journal,
+        | None => registry.journal(&plugin_id).expect("registered journal"),
       };
-      let rows = match route {
-        | Route::Direct => page_driver
-          .drive(direct_journal.as_ref().expect("journal").replay_messages(req))
-          .expect("driver")
-          .expect("page"),
-        | Route::Registry => page_driver
-          .drive_journal_replay(&registry, Some(&plugin_id), |j| j.replay_messages_erased(req))
-          .expect("driver")
-          .expect("page"),
-      };
-      raw_offset = raw_offset.saturating_add(rows.len() as u64);
+      let end = (next_number + 1).min(3);
+      let rows = batch_driver
+        .drive(collect_replay(journal, "orders", next_number, end, u64::MAX))
+        .expect("driver")
+        .expect("batch");
+      next_number = end + 1;
       delivered_rows = delivered_rows.saturating_add(rows.len() as u64);
       saw_boundary |= rows.iter().any(|r| r.sequence_nr == 2 && r.writer_uuid == "B");
-      let page_text = rows.iter().map(|r| format!("{}/{}", r.sequence_nr, r.writer_uuid)).collect::<Vec<_>>().join(",");
+      let text = rows.iter().map(|r| format!("{}/{}", r.sequence_nr, r.writer_uuid)).collect::<Vec<_>>().join(",");
       push_frame(&frames, |f| {
-        (f.raw_offset, f.delivered_rows, f.last_page, f.saw_boundary_writer) =
-          (raw_offset, delivered_rows, page_text, saw_boundary);
+        (f.next_number, f.delivered_rows, f.last_batch, f.saw_boundary_writer) =
+          (next_number, delivered_rows, text, saw_boundary);
       });
     }
   }
@@ -297,7 +289,7 @@ impl Driver for Replayed {
       | "EnterWait" => "enterWait".into(),
       | "ResumeWait" => "resumeWait".into(),
       | "PollReady" => "pollReady".into(),
-      | "ReadPage" => "readPage".into(),
+      | "ReadBatch" => "readBatch".into(),
       | "Interrupt" => match pick::<String>(step, "reason").as_str() {
         | "timeout" => "interruptTimeout".into(),
         | "shutdown" => "interruptShutdown".into(),
@@ -324,7 +316,7 @@ fn std_driver_and_file_journal_replay_all_runs() {
   let runs: [(&str, usize); 5] = [
     ("immediateDeliveryTest", 2),
     ("wakeBeforeWaitLatchTest", 4),
-    ("coalescedWakeAndPagedBoundaryTest", 9),
+    ("coalescedWakeAndBatchBoundaryTest", 9),
     ("timeoutInterruptTest", 4),
     ("shutdownInterruptTest", 4),
   ];
@@ -351,10 +343,10 @@ fn std_driver_and_file_journal_reject_broken_traces() {
     },
     Mutant {
       name: "BugSkippedBoundaryWriter",
-      run: "coalescedWakeAndPagedBoundaryTest",
+      run: "coalescedWakeAndBatchBoundaryTest",
       edits: &[(r#"pure val BUG: str = "Fixed""#, r#"pure val BUG: str = "BugSkippedBoundaryWriter""#)],
-      violates: ("noSkippedBoundaryWriter", "readPage"),
-      diverges: "coalescedWakeAndPagedBoundaryTest step 8 ReadPage.deliveredRows: expected 3, got 4",
+      violates: ("noSkippedBoundaryWriter", "readBatch"),
+      diverges: "coalescedWakeAndBatchBoundaryTest step 7 ReadBatch.deliveredRows: expected 2, got 3",
     },
   ];
   assert_rejects_mutants(SPEC, &mutants, Replayed::default);

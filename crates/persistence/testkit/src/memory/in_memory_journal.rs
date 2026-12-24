@@ -18,12 +18,12 @@
 
 use std::{
   collections::BTreeMap,
-  num::NonZeroUsize,
+  ops::RangeInclusive,
   sync::{Mutex, MutexGuard},
 };
 
 use fraktor_persistence_port::journal::{
-  JournalError, JournalPort, JournalRecord, JournalWriteBatch, ReplayFailure, ReplayRead, ReplayResult, WriteResult,
+  JournalError, JournalPort, JournalRecord, JournalWriteBatch, RecoveryCallback, WriteResult,
 };
 
 use crate::{
@@ -35,12 +35,11 @@ use crate::{
 struct JournalState {
   records: BTreeMap<String, Vec<JournalRecord>>,
   highest: BTreeMap<String, u64>,
-  short_read_limit: Option<NonZeroUsize>,
   control: StoreControl<JournalFault>,
 }
 
-/// Deterministic in-memory [`JournalPort`] preserving raw replay order, overlapping writers,
-/// deletion markers, stable offsets across short reads, and injected faults.
+/// Deterministic in-memory [`JournalPort`] that replays the events of several
+/// writers in the order of their writes, with injected faults.
 #[derive(Default)]
 pub struct InMemoryJournal {
   state: Mutex<JournalState>,
@@ -63,14 +62,6 @@ impl InMemoryJournal {
   /// Updates the number of auto-waking pending polls before each operation completes.
   pub fn set_pending_polls(&self, polls: usize) {
     self.lock_state().control.set_pending_polls(polls);
-  }
-
-  /// Caps each `replay_messages` page to at most `limit` raw rows to test short-read pagination.
-  ///
-  /// Passing `None` disables the cap; requiring [`NonZeroUsize`] prevents a zero cap from
-  /// returning an empty success page while matching records remain.
-  pub fn set_short_read_limit(&self, limit: Option<NonZeroUsize>) {
-    self.lock_state().short_read_limit = limit;
   }
 
   /// Arms a manual [`WakeGate`] for the next constructed journal future.
@@ -123,30 +114,28 @@ impl InMemoryJournal {
     Ok(decisions)
   }
 
-  fn exec_replay(&self, read: ReplayRead<'_>) -> ReplayResult {
-    if read.max == 0 || read.from_sequence_nr > read.to_sequence_nr {
-      return Ok(Vec::new());
-    }
-    let mut state = self.lock_state();
-    let max_limit = usize::try_from(read.max).unwrap_or(usize::MAX);
-    let limit = state.short_read_limit.map_or(max_limit, |cap| max_limit.min(cap.get()));
-    let skip = usize::try_from(read.raw_offset).unwrap_or(usize::MAX);
-    let page: Vec<JournalRecord> = state
-      .records
-      .get(read.persistence_id)
-      .into_iter()
-      .flat_map(|rows| rows.iter())
-      .filter(|r| r.sequence_nr >= read.from_sequence_nr && r.sequence_nr <= read.to_sequence_nr)
-      .skip(skip)
-      .take(limit)
-      .cloned()
-      .collect();
-    if let Some(JournalFault::ReplayFailAfter { prefix_len, cause }) =
-      state.control.pop_fault(|f| matches!(f, JournalFault::ReplayFailAfter { .. }))
-    {
-      return Err(ReplayFailure { prefix: page.into_iter().take(prefix_len).collect(), cause });
-    }
-    Ok(page)
+  fn exec_replay(
+    &self,
+    persistence_id: &str,
+    window: RangeInclusive<u64>,
+    max: u64,
+    mut recovery_callback: RecoveryCallback,
+  ) -> Result<(), JournalError> {
+    let (events, fault) = {
+      let mut state = self.lock_state();
+      let stored = state.records.get(persistence_id).into_iter().flatten();
+      let events: Vec<JournalRecord> = stored
+        .filter(|event| !event.deleted && window.contains(&event.sequence_nr))
+        .take(usize::try_from(max).unwrap_or(usize::MAX))
+        .cloned()
+        .collect();
+      (events, state.control.pop_fault(|fault| matches!(fault, JournalFault::ReplayFailAfter { .. })))
+    };
+    let Some(JournalFault::ReplayFailAfter { prefix_len, cause }) = fault else {
+      return events.into_iter().try_for_each(recovery_callback);
+    };
+    events.into_iter().take(prefix_len).try_for_each(&mut recovery_callback)?;
+    Err(cause)
   }
 
   fn exec_delete(&self, pid: &str, to_seq: u64) -> Result<(), JournalError> {
@@ -175,7 +164,7 @@ impl InMemoryJournal {
 
 impl JournalPort for InMemoryJournal {
   type WriteFuture<'a> = PendingPortFuture<'a, WriteResult>;
-  type ReplayFuture<'a> = PendingPortFuture<'a, ReplayResult>;
+  type ReplayFuture<'a> = PendingPortFuture<'a, Result<(), JournalError>>;
   type DeleteFuture<'a> = PendingPortFuture<'a, Result<(), JournalError>>;
   type HighestSeqNrFuture<'a> = PendingPortFuture<'a, Result<u64, JournalError>>;
 
@@ -184,9 +173,18 @@ impl JournalPort for InMemoryJournal {
     PendingPortFuture::new(polls, gate, move || self.exec_write(batches))
   }
 
-  fn replay_messages<'a>(&'a self, read: ReplayRead<'a>) -> Self::ReplayFuture<'a> {
+  fn replay_messages<'a>(
+    &'a self,
+    persistence_id: &'a str,
+    from_sequence_nr: u64,
+    to_sequence_nr: u64,
+    max: u64,
+    recovery_callback: RecoveryCallback,
+  ) -> Self::ReplayFuture<'a> {
     let (polls, gate) = self.lock_state().control.take_schedule();
-    PendingPortFuture::new(polls, gate, move || self.exec_replay(read))
+    PendingPortFuture::new(polls, gate, move || {
+      self.exec_replay(persistence_id, from_sequence_nr..=to_sequence_nr, max, recovery_callback)
+    })
   }
 
   fn delete_messages_to<'a>(&'a self, persistence_id: &'a str, to_sequence_nr: u64) -> Self::DeleteFuture<'a> {

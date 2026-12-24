@@ -80,9 +80,8 @@ impl Journal {
     self.rows.push(record);
   }
 
-  fn page(&self, from: u64, to: u64, offset: u64) -> Vec<JournalRecord> {
-    let in_range = self.rows.iter().filter(|row| (from..=to).contains(&row.sequence_nr));
-    in_range.skip(offset.try_into().expect("a small offset")).cloned().collect()
+  fn page(&self, from: u64, to: u64) -> Vec<JournalRecord> {
+    self.rows.iter().filter(|row| (from..=to).contains(&row.sequence_nr)).cloned().collect()
   }
 }
 
@@ -148,10 +147,8 @@ fn finish_recovery(actor: &mut PersistentActor<u64>, journal: &Journal, started:
       | PersistenceCommand::ReadHighestSequenceNr { session_id, .. } => {
         actor.on_highest_sequence_nr(session_id, Ok(journal.highest))
       },
-      | PersistenceCommand::ReplayPage {
-        session_id, batch_id, from_sequence_nr, to_sequence_nr, raw_offset, ..
-      } => {
-        let page = journal.page(from_sequence_nr, to_sequence_nr, raw_offset);
+      | PersistenceCommand::ReplayPage { session_id, batch_id, from_sequence_nr, to_sequence_nr, .. } => {
+        let page = journal.page(from_sequence_nr, to_sequence_nr);
         let (replayed, mut next) = actor.on_replay_page(session_id, batch_id, Ok(page));
         next.extend(actor.ack_replay_batch(session_id, batch_id));
         (replayed, next)

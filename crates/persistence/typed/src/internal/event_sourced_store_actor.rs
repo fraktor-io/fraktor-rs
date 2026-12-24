@@ -38,10 +38,11 @@ use fraktor_actor_typed::{
 use fraktor_persistence_kernel::{
   adapter::PersistentRepr,
   lifecycle::{PersistenceCommand, PersistenceOutcome, PersistentActor},
+  replay::{collect_replay, ReplayFailure},
   resolve_journal,
 };
 use fraktor_persistence_port::{
-  journal::{JournalRecord, ReplayFailure, ReplayRead, WriterUuid},
+  journal::{JournalRecord, WriterUuid},
   PersistencePluginRegistry, PortFuture,
 };
 use spin::Mutex;
@@ -199,15 +200,11 @@ impl<S: Send + 'static, E: Send + 'static> EventSourcedStoreActor<S, E> {
           persistence_id,
           from_sequence_nr,
           to_sequence_nr,
-          raw_offset,
           max,
         } => {
           let call = async move {
-            let persistence_id = &*persistence_id;
-            let read =
-              ReplayRead { persistence_id, session_id, batch_id, from_sequence_nr, to_sequence_nr, raw_offset, max };
             let result = match resolve_journal(&*plugins, journal_id.as_ref()) {
-              | Ok(journal) => journal.replay_messages_erased(read).await,
+              | Ok(journal) => collect_replay(journal, &persistence_id, from_sequence_nr, to_sequence_nr, max).await,
               | Err(cause) => Err(ReplayFailure { prefix: Vec::new(), cause }),
             };
             StoreMessage::PageRead { plugins, session_id, batch_id, result }

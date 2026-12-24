@@ -27,7 +27,7 @@ use fraktor_persistence_adaptor_tokio::{
   TokioPluginRegistry,
 };
 use fraktor_persistence_port::{
-  journal::{JournalError, JournalPort, JournalWriteBatch, ReplayRead, ReplayResult, WriteResult},
+  journal::{JournalError, JournalPort, JournalWriteBatch, RecoveryCallback, WriteResult},
   PersistencePluginId,
 };
 use tokio::sync::watch;
@@ -54,7 +54,7 @@ pub(crate) fn write() -> TokioPersistenceRequest {
 impl JournalPort for OpenJournal {
   type DeleteFuture<'a> = Ready<Result<(), JournalError>>;
   type HighestSeqNrFuture<'a> = Ready<Result<u64, JournalError>>;
-  type ReplayFuture<'a> = Ready<ReplayResult>;
+  type ReplayFuture<'a> = Ready<Result<(), JournalError>>;
   type WriteFuture<'a> = Pin<Box<dyn Future<Output = WriteResult> + Send + 'a>>;
 
   fn write_messages(&self, batches: Vec<JournalWriteBatch>) -> Self::WriteFuture<'_> {
@@ -65,8 +65,8 @@ impl JournalPort for OpenJournal {
     })
   }
 
-  fn replay_messages<'a>(&'a self, _: ReplayRead<'a>) -> Self::ReplayFuture<'a> {
-    ready(Ok(Vec::new()))
+  fn replay_messages<'a>(&'a self, _: &'a str, _: u64, _: u64, _: u64, _: RecoveryCallback) -> Self::ReplayFuture<'a> {
+    ready(Ok(()))
   }
 
   fn delete_messages_to<'a>(&'a self, _: &'a str, _: u64) -> Self::DeleteFuture<'a> {

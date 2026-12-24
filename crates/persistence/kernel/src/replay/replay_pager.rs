@@ -14,38 +14,36 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Paged replay cursor over a fixed inclusive sequence range using stable raw offsets.
+//! Replay in batches of sequence numbers (`AsyncWriteJournal.scala:155-224, 378-418`).
 
-use alloc::{string::String, vec::Vec};
+use alloc::string::String;
 
-use fraktor_persistence_port::journal::{JournalRecord, ReplayFailure, ReplayRead, ReplayResult};
+use fraktor_persistence_domain::journal::ReplaySession;
 
-/// Tracks a fixed inclusive replay range across bounded [`ReplayRead`] pages.
+use crate::{lifecycle::PersistenceCommand, replay::ReplayResult};
+
+/// Tracks how far the replay of an inclusive range of sequence numbers has come.
 ///
-/// Counts only rows that are not deleted towards the event limit, before event adaptation,
-/// continues at the next raw offset even after reaching `to_sequence_nr`, closes on empty
-/// success or a reached limit, rejects stale attempts, and requires a matching batch
-/// acknowledgement before issuing the next page.
+/// Each batch covers `page_size` sequence numbers. Ignores the results of other recoveries, and
+/// asks for the next batch only after the last one was acknowledged.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ReplayPager {
   persistence_id: String,
   session_id: u64,
   batch_id: u64,
-  from_sequence_nr: u64,
-  to_sequence_nr: u64,
-  raw_offset: u64,
-  remaining_budget: u64,
   page_size: u64,
-  awaiting_ack: bool,
-  closed: bool,
+  /// `None` when the replay has ended.
+  session: Option<ReplaySession>,
 }
 
 impl ReplayPager {
   /// Constructs a pager for `[from_sequence_nr, to_sequence_nr]` that replays at most
-  /// `max_events` rows that are not deleted. The result is that of a Pekko journal, which removes
-  /// its deleted rows (`InmemJournal.scala:128-137, 187-190`); the journals here mark them until #2570.
+  /// `max_events` events.
+  ///
+  /// The replay asks for every batch up to `to_sequence_nr`, so this must not be above the highest
+  /// sequence number of the journal.
   #[must_use]
-  pub fn new(
+  pub const fn new(
     persistence_id: String,
     session_id: u64,
     batch_id: u64,
@@ -54,122 +52,65 @@ impl ReplayPager {
     max_events: u64,
     page_size: u64,
   ) -> Self {
-    let closed = from_sequence_nr > to_sequence_nr || max_events == 0 || page_size == 0;
-    Self {
-      persistence_id,
-      session_id,
-      batch_id,
-      from_sequence_nr,
-      to_sequence_nr,
-      raw_offset: 0,
-      remaining_budget: max_events,
-      page_size,
-      awaiting_ack: false,
-      closed,
-    }
+    let session = ReplaySession::new(from_sequence_nr, to_sequence_nr, max_events, to_sequence_nr);
+    Self { persistence_id, session_id, batch_id, page_size, session }
   }
 
-  /// Returns `true` when the replay range is exhausted, failed, or empty.
+  /// Returns `true` when the replay is complete, failed, or had nothing to read.
   #[must_use]
   pub const fn is_closed(&self) -> bool {
-    self.closed
+    self.session.is_none()
   }
 
-  /// Returns `true` when the pager is waiting for [`Self::ack_batch`] before issuing another page.
+  /// Returns `true` when the pager is waiting for [`Self::ack_batch`] before issuing another batch.
   #[must_use]
-  pub const fn is_awaiting_ack(&self) -> bool {
-    self.awaiting_ack
+  pub fn is_awaiting_ack(&self) -> bool {
+    self.session.is_some_and(|session| session.acknowledge().is_some())
   }
 
-  /// Returns the current raw row offset within the fixed range.
+  /// Returns how many more events this replay may read.
   #[must_use]
-  pub const fn raw_offset(&self) -> u64 {
-    self.raw_offset
+  pub fn remaining_budget(&self) -> u64 {
+    self.session.map_or(0, ReplaySession::remaining)
   }
 
-  /// Returns how many more events this batch may replay.
+  /// Returns the request for the next batch, or `None` if closed or awaiting acknowledgement.
   #[must_use]
-  pub const fn remaining_budget(&self) -> u64 {
-    self.remaining_budget
-  }
-
-  /// Returns the next bounded [`ReplayRead`] request, or `None` if closed or awaiting acknowledgement.
-  ///
-  /// It asks for a whole page even when fewer events are left, so that a long run of deleted rows
-  /// does not need one read for each row.
-  #[must_use]
-  pub fn next_read(&self) -> Option<ReplayRead<'_>> {
-    if self.closed || self.awaiting_ack {
-      return None;
-    }
-    Some(ReplayRead {
-      persistence_id: &self.persistence_id,
+  pub fn next_read(&self) -> Option<PersistenceCommand> {
+    let session = self.session.filter(|session| session.acknowledge().is_none())?;
+    Some(PersistenceCommand::ReplayPage {
       session_id: self.session_id,
       batch_id: self.batch_id,
-      from_sequence_nr: self.from_sequence_nr,
-      to_sequence_nr: self.to_sequence_nr,
-      raw_offset: self.raw_offset,
-      max: self.page_size,
+      persistence_id: self.persistence_id.clone(),
+      from_sequence_nr: session.next(),
+      to_sequence_nr: session.batch_end(self.page_size),
+      max: session.remaining(),
     })
   }
 
-  /// Processes a page result for `(session_id, batch_id)`.
+  /// Takes the result of the requested batch and returns it.
   ///
-  /// Returns `None` if the attempt is stale, the pager is closed, or a previous page is still
-  /// unacknowledged. Drops the rows after the event limit, and with them a failure that comes only
-  /// after the limit was reached.
-  pub fn accept_page(
-    &mut self,
-    session_id: u64,
-    batch_id: u64,
-    result: ReplayResult,
-  ) -> Option<Result<Vec<JournalRecord>, ReplayFailure>> {
-    if self.closed || self.awaiting_ack || session_id != self.session_id || batch_id != self.batch_id {
+  /// Returns `None` if it belongs to another recovery, or if no batch was requested.
+  pub fn accept_page(&mut self, session_id: u64, batch_id: u64, result: ReplayResult) -> Option<ReplayResult> {
+    if session_id != self.session_id || batch_id != self.batch_id || self.is_awaiting_ack() {
       return None;
     }
-    match result {
-      | Ok(rows) => {
-        let raw_count = rows.len() as u64;
-        self.raw_offset = self.raw_offset.saturating_add(raw_count);
-        let rows = self.take_within_limit(rows);
-        if raw_count == 0 || self.remaining_budget == 0 {
-          self.closed = true;
-        } else {
-          self.awaiting_ack = true;
-        }
-        Some(Ok(rows))
-      },
-      | Err(ReplayFailure { prefix, cause }) => {
-        self.raw_offset = self.raw_offset.saturating_add(prefix.len() as u64);
-        self.closed = true;
-        let prefix = self.take_within_limit(prefix);
-        Some(if self.remaining_budget == 0 { Ok(prefix) } else { Err(ReplayFailure { prefix, cause }) })
-      },
+    let session = self.session.take()?;
+    if let Ok(events) = &result {
+      self.session = session.complete_batch(session.batch_end(self.page_size), events.len() as u64);
     }
+    Some(result)
   }
 
-  fn take_within_limit(&mut self, mut rows: Vec<JournalRecord>) -> Vec<JournalRecord> {
-    let mut kept = 0;
-    for row in &rows {
-      if self.remaining_budget == 0 {
-        break;
-      }
-      self.remaining_budget -= u64::from(!row.deleted);
-      kept += 1;
-    }
-    rows.truncate(kept);
-    rows
-  }
-
-  /// Acknowledges the last delivered page so the pager may emit the next [`ReplayRead`].
+  /// Acknowledges the last batch so that the pager may ask for the next one.
   ///
-  /// Returns `false` if `(session_id, batch_id)` does not match or no page is awaiting acknowledgement.
-  pub const fn ack_batch(&mut self, session_id: u64, batch_id: u64) -> bool {
-    if self.awaiting_ack && session_id == self.session_id && batch_id == self.batch_id {
-      self.awaiting_ack = false;
-      true
-    } else {
-      false
+  /// Returns `false` if `(session_id, batch_id)` does not match or no batch awaits it.
+  pub fn ack_batch(&mut self, session_id: u64, batch_id: u64) -> bool {
+    let acknowledged = self.session.and_then(ReplaySession::acknowledge);
+    if acknowledged.is_none() || session_id != self.session_id || batch_id != self.batch_id {
+      return false;
     }
+    self.session = acknowledged;
+    true
   }
 }

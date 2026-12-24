@@ -18,7 +18,6 @@
 
 use std::{
   future::{ready, Future, Ready},
-  num::NonZeroUsize,
   panic::{catch_unwind, AssertUnwindSafe},
   pin::{pin, Pin},
   sync::{
@@ -33,7 +32,7 @@ use std::{
 use fraktor_persistence_kernel::drive;
 use fraktor_persistence_port::{
   durable_state::{DurableStateError, DurableStateRecord, DurableStateStorePort},
-  journal::{JournalError, JournalPort, JournalRecord, JournalWriteBatch, ReplayRead, ReplayResult, WriteResult},
+  journal::{JournalError, JournalPort, JournalRecord, JournalWriteBatch, RecoveryCallback, WriteResult},
   read_journal::{ReadJournalChange, ReadJournalEnvelope, ReadJournalError, ReadJournalOffset, ReadJournalPort},
   snapshot::{SnapshotError, SnapshotRecord, SnapshotSelection, SnapshotStorePort},
   PersistencePluginId, PersistencePluginRegistry, PortFuture,
@@ -59,14 +58,21 @@ impl Wake for WakeCount {
 struct ThirdPartyJournal(InMemoryJournal);
 impl JournalPort for ThirdPartyJournal {
   type WriteFuture<'a> = PendingPortFuture<'a, WriteResult>;
-  type ReplayFuture<'a> = PendingPortFuture<'a, ReplayResult>;
+  type ReplayFuture<'a> = PendingPortFuture<'a, Result<(), JournalError>>;
   type DeleteFuture<'a> = PendingPortFuture<'a, Result<(), JournalError>>;
   type HighestSeqNrFuture<'a> = PendingPortFuture<'a, Result<u64, JournalError>>;
   fn write_messages(&self, batches: Vec<JournalWriteBatch>) -> Self::WriteFuture<'_> {
     self.0.write_messages(batches)
   }
-  fn replay_messages<'a>(&'a self, read: ReplayRead<'a>) -> Self::ReplayFuture<'a> {
-    self.0.replay_messages(read)
+  fn replay_messages<'a>(
+    &'a self,
+    persistence_id: &'a str,
+    from_sequence_nr: u64,
+    to_sequence_nr: u64,
+    max: u64,
+    recovery_callback: RecoveryCallback,
+  ) -> Self::ReplayFuture<'a> {
+    self.0.replay_messages(persistence_id, from_sequence_nr, to_sequence_nr, max, recovery_callback)
   }
   fn delete_messages_to<'a>(&'a self, pid: &'a str, to: u64) -> Self::DeleteFuture<'a> {
     self.0.delete_messages_to(pid, to)
@@ -116,13 +122,9 @@ fn record(pid: &str, seq: u64) -> JournalRecord {
 }
 
 #[test]
-fn in_memory_plugins_pass_full_tck_across_immediate_deferred_and_short_reads() {
+fn in_memory_plugins_pass_full_tck_across_immediate_and_deferred_answers() {
   for polls in [0usize, 1, 2] {
-    JournalTck::run(|| {
-      let j = InMemoryJournal::new().with_pending_polls(polls);
-      j.set_short_read_limit(NonZeroUsize::new(1));
-      j
-    });
+    JournalTck::run(|| InMemoryJournal::new().with_pending_polls(polls));
     SnapshotStoreTck::run(|| InMemorySnapshotStore::new().with_pending_polls(polls));
     DurableStateStoreTck::run(|| InMemoryDurableStateStore::new().with_pending_polls(polls));
     assert!(polls <= 2);
@@ -131,7 +133,7 @@ fn in_memory_plugins_pass_full_tck_across_immediate_deferred_and_short_reads() {
 }
 
 #[test]
-fn replay_failure_prefix_precedes_cause_and_respects_max_bound_across_all_modes() {
+fn replay_hands_over_events_before_its_failure_across_all_modes() {
   for mode in TckMode::all() {
     let journal = InMemoryJournal::new().with_pending_polls(1);
     let rows = vec![record("p1", 1), record("p1", 2), record("p1", 3)];
@@ -140,17 +142,8 @@ fn replay_failure_prefix_precedes_cause_and_respects_max_bound_across_all_modes(
     assert_eq!(drive(journal.write_messages(vec![batch]), &waker, || Ok::<(), ()>(())).unwrap(), Ok(vec![Ok(())]));
     assert_eq!(journal.raw_record_count("p1"), 3);
 
-    journal.inject_fault(JournalFault::ReplayFailAfter { prefix_len: 5, cause: JournalError::IoFailure("io".into()) });
-    let read = ReplayRead {
-      persistence_id: "p1",
-      session_id: 1,
-      batch_id: 1,
-      from_sequence_nr: 1,
-      to_sequence_nr: 3,
-      raw_offset: 0,
-      max: 2,
-    };
-    let cause = JournalTck::verify_replay_failure_prefix(journal, mode, read, &rows[..2]);
+    journal.inject_fault(JournalFault::ReplayFailAfter { prefix_len: 2, cause: JournalError::IoFailure("io".into()) });
+    let cause = JournalTck::verify_replay_failure(journal, mode, "p1", &rows[..2]);
     assert_eq!(cause, JournalError::IoFailure("io".into()));
     assert_eq!(mode.uses_registry(), matches!(mode, TckMode::RegistrySync | TckMode::RegistryAsync));
     assert_eq!(mode.uses_async_await(), matches!(mode, TckMode::DirectAsync | TckMode::RegistryAsync));
@@ -321,7 +314,7 @@ impl Drop for AsyncWakeJournal {
 
 impl JournalPort for AsyncWakeJournal {
   type WriteFuture<'a> = AsyncWakeFuture<'a, WriteResult>;
-  type ReplayFuture<'a> = AsyncWakeFuture<'a, ReplayResult>;
+  type ReplayFuture<'a> = AsyncWakeFuture<'a, Result<(), JournalError>>;
   type DeleteFuture<'a> = AsyncWakeFuture<'a, Result<(), JournalError>>;
   type HighestSeqNrFuture<'a> = AsyncWakeFuture<'a, Result<u64, JournalError>>;
 
@@ -335,8 +328,15 @@ impl JournalPort for AsyncWakeJournal {
     }
   }
 
-  fn replay_messages<'a>(&'a self, read: ReplayRead<'a>) -> Self::ReplayFuture<'a> {
-    self.wrap(self.inner.replay_messages(read))
+  fn replay_messages<'a>(
+    &'a self,
+    persistence_id: &'a str,
+    from_sequence_nr: u64,
+    to_sequence_nr: u64,
+    max: u64,
+    recovery_callback: RecoveryCallback,
+  ) -> Self::ReplayFuture<'a> {
+    self.wrap(self.inner.replay_messages(persistence_id, from_sequence_nr, to_sequence_nr, max, recovery_callback))
   }
 
   fn delete_messages_to<'a>(&'a self, pid: &'a str, to: u64) -> Self::DeleteFuture<'a> {
@@ -371,7 +371,7 @@ struct ExtraWakeJournal(InMemoryJournal);
 
 impl JournalPort for ExtraWakeJournal {
   type WriteFuture<'a> = ExtraWakeFuture<PendingPortFuture<'a, WriteResult>>;
-  type ReplayFuture<'a> = ExtraWakeFuture<PendingPortFuture<'a, ReplayResult>>;
+  type ReplayFuture<'a> = ExtraWakeFuture<PendingPortFuture<'a, Result<(), JournalError>>>;
   type DeleteFuture<'a> = ExtraWakeFuture<PendingPortFuture<'a, Result<(), JournalError>>>;
   type HighestSeqNrFuture<'a> = ExtraWakeFuture<PendingPortFuture<'a, Result<u64, JournalError>>>;
 
@@ -379,8 +379,15 @@ impl JournalPort for ExtraWakeJournal {
     ExtraWakeFuture(self.0.write_messages(batches))
   }
 
-  fn replay_messages<'a>(&'a self, read: ReplayRead<'a>) -> Self::ReplayFuture<'a> {
-    ExtraWakeFuture(self.0.replay_messages(read))
+  fn replay_messages<'a>(
+    &'a self,
+    persistence_id: &'a str,
+    from_sequence_nr: u64,
+    to_sequence_nr: u64,
+    max: u64,
+    recovery_callback: RecoveryCallback,
+  ) -> Self::ReplayFuture<'a> {
+    ExtraWakeFuture(self.0.replay_messages(persistence_id, from_sequence_nr, to_sequence_nr, max, recovery_callback))
   }
 
   fn delete_messages_to<'a>(&'a self, pid: &'a str, to: u64) -> Self::DeleteFuture<'a> {
@@ -392,11 +399,20 @@ impl JournalPort for ExtraWakeJournal {
   }
 }
 
-struct IgnoringOffsetJournal(InMemoryJournal);
+/// A journal that breaks one rule of a replay.
+struct BrokenJournal(InMemoryJournal, Breakage);
 
-impl JournalPort for IgnoringOffsetJournal {
+#[derive(Clone, Copy)]
+enum Breakage {
+  ExceedsTheLimit,
+  LeavesTheWindow,
+  RepeatsTheLastEvent,
+  IgnoresTheRefusal,
+}
+
+impl JournalPort for BrokenJournal {
   type WriteFuture<'a> = PendingPortFuture<'a, WriteResult>;
-  type ReplayFuture<'a> = PendingPortFuture<'a, ReplayResult>;
+  type ReplayFuture<'a> = PendingPortFuture<'a, Result<(), JournalError>>;
   type DeleteFuture<'a> = PendingPortFuture<'a, Result<(), JournalError>>;
   type HighestSeqNrFuture<'a> = PendingPortFuture<'a, Result<u64, JournalError>>;
 
@@ -404,11 +420,35 @@ impl JournalPort for IgnoringOffsetJournal {
     self.0.write_messages(batches)
   }
 
-  fn replay_messages<'a>(&'a self, mut read: ReplayRead<'a>) -> Self::ReplayFuture<'a> {
-    if read.max == 1 {
-      read.raw_offset = 0;
-    }
-    self.0.replay_messages(read)
+  fn replay_messages<'a>(
+    &'a self,
+    persistence_id: &'a str,
+    from_sequence_nr: u64,
+    to_sequence_nr: u64,
+    max: u64,
+    mut recovery_callback: RecoveryCallback,
+  ) -> Self::ReplayFuture<'a> {
+    let (mut to, mut limit) = (to_sequence_nr, max);
+    let callback: RecoveryCallback = match self.1 {
+      | Breakage::ExceedsTheLimit => {
+        limit = max.saturating_add(1);
+        recovery_callback
+      },
+      | Breakage::LeavesTheWindow => {
+        to = to_sequence_nr.saturating_add(1);
+        recovery_callback
+      },
+      | Breakage::RepeatsTheLastEvent => Box::new(move |event| {
+        recovery_callback(event.clone())?;
+        if event.sequence_nr == 3 {
+          recovery_callback(event)
+        } else {
+          Ok(())
+        }
+      }),
+      | Breakage::IgnoresTheRefusal => Box::new(move |event| recovery_callback(event).or(Ok(()))),
+    };
+    self.0.replay_messages(persistence_id, from_sequence_nr, to, limit, callback)
   }
 
   fn delete_messages_to<'a>(&'a self, pid: &'a str, to: u64) -> Self::DeleteFuture<'a> {
@@ -433,71 +473,18 @@ fn tck_async_modes_accept_legal_extra_wakes_on_completion() {
 }
 
 #[test]
-fn journal_tck_fails_fast_when_replay_ignores_raw_offset() {
-  let err = catch_unwind(AssertUnwindSafe(|| {
-    JournalTck::run_mode(TckMode::DirectSync, || IgnoringOffsetJournal(InMemoryJournal::new()));
-  }))
-  .expect_err("journal ignoring raw_offset must fail pagination bound instead of hanging");
-  let message = err
-    .downcast_ref::<String>()
-    .map(String::as_str)
-    .or_else(|| err.downcast_ref::<&str>().copied())
-    .unwrap_or_default();
-  assert!(message.contains("raw_offset"), "unexpected panic message: {message}");
-}
-
-#[test]
-fn in_memory_journal_short_read_limit_prevents_zero_cap_early_termination() {
-  let journal = InMemoryJournal::new();
-  let rows = vec![record("sr", 1), record("sr", 2), record("sr", 3)];
-  let batch = JournalWriteBatch::new("sr".into(), rows).unwrap();
-  assert_eq!(sync_run(journal.write_messages(vec![batch])), Ok(vec![Ok(())]));
-
-  journal.set_short_read_limit(NonZeroUsize::new(0));
-  let full = sync_run(journal.replay_messages(ReplayRead {
-    persistence_id: "sr",
-    session_id: 1,
-    batch_id: 1,
-    from_sequence_nr: 1,
-    to_sequence_nr: 3,
-    raw_offset: 0,
-    max: 10,
-  }))
-  .unwrap();
-  assert_eq!(full.iter().map(|r| r.sequence_nr).collect::<Vec<_>>(), vec![1, 2, 3]);
-
-  journal.set_short_read_limit(NonZeroUsize::new(2));
-  let page1 = sync_run(journal.replay_messages(ReplayRead {
-    persistence_id: "sr",
-    session_id: 1,
-    batch_id: 2,
-    from_sequence_nr: 1,
-    to_sequence_nr: 3,
-    raw_offset: 0,
-    max: 10,
-  }))
-  .unwrap();
-  let page2 = sync_run(journal.replay_messages(ReplayRead {
-    persistence_id: "sr",
-    session_id: 1,
-    batch_id: 3,
-    from_sequence_nr: 1,
-    to_sequence_nr: 3,
-    raw_offset: 2,
-    max: 10,
-  }))
-  .unwrap();
-  let page3 = sync_run(journal.replay_messages(ReplayRead {
-    persistence_id: "sr",
-    session_id: 1,
-    batch_id: 4,
-    from_sequence_nr: 1,
-    to_sequence_nr: 3,
-    raw_offset: 3,
-    max: 10,
-  }))
-  .unwrap();
-  assert_eq!(page1.iter().map(|r| r.sequence_nr).collect::<Vec<_>>(), vec![1, 2]);
-  assert_eq!(page2.iter().map(|r| r.sequence_nr).collect::<Vec<_>>(), vec![3]);
-  assert!(page3.is_empty());
+fn journal_tck_names_the_broken_rule_of_a_replay() {
+  for (breakage, reason) in [
+    (Breakage::ExceedsTheLimit, "replay of `a` in (1, 18446744073709551615, 3)"),
+    (Breakage::LeavesTheWindow, "replay of `a` in (1, 3, 18446744073709551615)"),
+    (Breakage::RepeatsTheLastEvent, "replay of `a` in (1, 18446744073709551615, 18446744073709551615)"),
+    (Breakage::IgnoresTheRefusal, "a refused event ends the replay"),
+  ] {
+    let err = catch_unwind(AssertUnwindSafe(|| {
+      JournalTck::run_mode(TckMode::DirectSync, || BrokenJournal(InMemoryJournal::new(), breakage));
+    }))
+    .expect_err("the journal is broken");
+    let message = err.downcast_ref::<String>().map(String::as_str).unwrap_or_default();
+    assert!(message.contains(reason), "expected `{reason}` in: {message}");
+  }
 }

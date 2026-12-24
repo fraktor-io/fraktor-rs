@@ -47,14 +47,11 @@ use fraktor_persistence_kernel::{
   lifecycle::{
     PersistenceCommand, PersistenceConfig, PersistenceOutcome, PersistentActor, RestartError, WriteCoordinator,
   },
-  replay::{ReplayFilter, ReplayFilterMode, ReplayPager},
+  replay::{ReplayFailure, ReplayFilter, ReplayFilterMode, ReplayPager},
   resolve_journal, resolve_snapshot_store,
 };
 use fraktor_persistence_port::{
-  journal::{
-    JournalError, JournalPort, JournalRecord, JournalWriteBatch, ReplayFailure, ReplayRead, ReplayResult, WriteResult,
-    WriterUuid,
-  },
+  journal::{JournalError, JournalPort, JournalRecord, JournalWriteBatch, RecoveryCallback, WriteResult, WriterUuid},
   registry::{ErasedDurableStateStore, ErasedJournal, ErasedReadJournal, ErasedSnapshotStore},
   snapshot::{SnapshotError, SnapshotRecord, SnapshotSelection, SnapshotStorePort},
   PersistencePluginId, PersistencePluginRegistry,
@@ -270,27 +267,56 @@ fn recovery_discards_every_sequence_number_that_goes_back_and_counts_it() {
   }
 }
 
+fn batch_of(pager: &ReplayPager) -> (u64, u64, u64) {
+  match pager.next_read() {
+    | Some(PersistenceCommand::ReplayPage { from_sequence_nr, to_sequence_nr, max, .. }) => {
+      (from_sequence_nr, to_sequence_nr, max)
+    },
+    | other => panic!("expected a batch, got {other:?}"),
+  }
+}
+
+/// The batches of `AsyncWriteJournal.scala:155-224, 378-418`.
 #[test]
-fn replay_pager_counts_live_rows_continues_at_upper_and_rejects_stale() {
-  let mut pager = ReplayPager::new("p1".into(), 1, 7, 1, 15, 3, 2);
-  let r1 = pager.next_read().unwrap();
-  assert_eq!((r1.raw_offset, r1.max), (0, 2));
-  assert!(pager.accept_page(99, 7, Ok(Vec::new())).is_none());
-  assert!(pager.accept_page(1, 99, Ok(Vec::new())).is_none());
-  let p1 = pager.accept_page(1, 7, Ok(vec![rec("p1", 15, "A", true), rec("p1", 15, "A", false)])).unwrap().unwrap();
-  assert_eq!(p1.len(), 2);
+fn replay_pager_covers_the_range_in_batches_and_ignores_other_recoveries() {
+  let mut pager = ReplayPager::new("p1".into(), 1, 7, 1, 5, 4, 2);
+  assert_eq!(batch_of(&pager), (1, 2, 4));
+  assert_eq!(pager.accept_page(99, 7, Ok(Vec::new())), None);
+  assert_eq!(pager.accept_page(1, 99, Ok(Vec::new())), None);
+  let events = vec![rec("p1", 2, "A", false), rec("p1", 2, "B", false)];
+  assert_eq!(pager.accept_page(1, 7, Ok(events.clone())), Some(Ok(events)));
   assert!(pager.is_awaiting_ack());
-  assert!(pager.next_read().is_none());
+  assert_eq!(pager.next_read(), None);
+  assert_eq!(pager.accept_page(1, 7, Ok(Vec::new())), None);
   assert!(!pager.ack_batch(1, 99));
   assert!(pager.ack_batch(1, 7));
+  assert!(!pager.ack_batch(1, 7));
 
-  let r2 = pager.next_read().unwrap();
-  assert_eq!((r2.raw_offset, r2.max), (2, 2));
-  assert_eq!(pager.remaining_budget(), 2, "the deleted row does not count");
-  let p2 = pager.accept_page(1, 7, Ok(vec![rec("p1", 15, "B", false), rec("p1", 15, "C", false)])).unwrap().unwrap();
-  assert_eq!(p2.len(), 2);
+  // A batch without events does not end the replay. The last batch does.
+  assert_eq!(batch_of(&pager), (3, 4, 2));
+  assert_eq!(pager.accept_page(1, 7, Ok(Vec::new())), Some(Ok(Vec::new())));
+  assert!(pager.ack_batch(1, 7));
+  assert_eq!(batch_of(&pager), (5, 5, 2));
+  assert_eq!(pager.accept_page(1, 7, Ok(Vec::new())), Some(Ok(Vec::new())));
   assert!(pager.is_closed());
-  assert_eq!(pager.remaining_budget(), 0);
+}
+
+#[test]
+fn replay_pager_ends_at_the_limit_and_at_the_highest_number() {
+  let mut limited = ReplayPager::new("p1".into(), 1, 7, 1, 5, 1, 2);
+  assert!(limited.accept_page(1, 7, Ok(vec![rec("p1", 1, "A", false)])).is_some());
+  assert!(limited.is_closed());
+  assert_eq!(limited.remaining_budget(), 0);
+
+  let mut last = ReplayPager::new("p1".into(), 1, 7, u64::MAX - 1, u64::MAX, u64::MAX, 10);
+  assert_eq!(batch_of(&last), (u64::MAX - 1, u64::MAX, u64::MAX));
+  assert!(last.accept_page(1, 7, Ok(Vec::new())).is_some());
+  assert!(last.is_closed());
+
+  let failure = ReplayFailure { prefix: vec![rec("p1", 1, "A", false)], cause: JournalError::IoFailure("disk".into()) };
+  let mut failed = ReplayPager::new("p1".into(), 1, 7, 1, 5, 1, 2);
+  assert_eq!(failed.accept_page(1, 7, Err(failure.clone())), Some(Err(failure)));
+  assert!(failed.is_closed());
 }
 
 #[test]
@@ -398,15 +424,15 @@ fn stash_unstash_and_retention_work_end_to_end() {
 struct StubJournal;
 impl JournalPort for StubJournal {
   type WriteFuture<'a> = Ready<WriteResult>;
-  type ReplayFuture<'a> = Ready<ReplayResult>;
+  type ReplayFuture<'a> = Ready<Result<(), JournalError>>;
   type DeleteFuture<'a> = Ready<Result<(), JournalError>>;
   type HighestSeqNrFuture<'a> = Ready<Result<u64, JournalError>>;
 
   fn write_messages(&self, batches: Vec<JournalWriteBatch>) -> Self::WriteFuture<'_> {
     ready(Ok(batches.into_iter().map(|_| Ok(())).collect()))
   }
-  fn replay_messages<'a>(&'a self, _read: ReplayRead<'a>) -> Self::ReplayFuture<'a> {
-    ready(Err(ReplayFailure { prefix: Vec::new(), cause: JournalError::Unavailable("stub".into()) }))
+  fn replay_messages<'a>(&'a self, _: &'a str, _: u64, _: u64, _: u64, _: RecoveryCallback) -> Self::ReplayFuture<'a> {
+    ready(Err(JournalError::Unavailable("stub".into())))
   }
   fn delete_messages_to<'a>(&'a self, _pid: &'a str, _to: u64) -> Self::DeleteFuture<'a> {
     ready(Ok(()))
@@ -473,16 +499,7 @@ fn gat_dispatch_and_plugin_registry_resolution_work() {
   assert_eq!(dispatch_read_highest(&journal, "p1", 0, w, || Ok::<(), ()>(())).unwrap(), Ok(5));
   let batch = JournalWriteBatch::new("p1".into(), vec![rec("p1", 1, "w", false)]).unwrap();
   assert_eq!(dispatch_write_messages(&journal, vec![batch], w, || Ok::<(), ()>(())).unwrap(), Ok(vec![Ok(())]));
-  let read = ReplayRead {
-    persistence_id: "p1",
-    session_id: 1,
-    batch_id: 1,
-    from_sequence_nr: 1,
-    to_sequence_nr: 5,
-    raw_offset: 0,
-    max: 10,
-  };
-  assert!(dispatch_replay_messages(&journal, read, w, || Ok::<(), ()>(())).unwrap().is_err());
+  assert!(dispatch_replay_messages(&journal, "p1", (1, 5), 10, w, || Ok::<(), ()>(())).unwrap().is_err());
   assert_eq!(
     dispatch_load_snapshot(&store, "p1", SnapshotSelection::latest(), w, || Ok::<(), ()>(())).unwrap(),
     Ok(None)
@@ -989,17 +1006,18 @@ fn zero_replay_page_size_clamps_and_completes_recovery() {
   let mut actor: PersistentActor<String> = PersistentActor::new(config, writer("w1"));
   let _ = actor.start();
   let _ = actor.on_snapshot_loaded(1, Ok(None));
-  let (_, cmds) = actor.on_highest_sequence_nr(1, Ok(1));
-  let [PersistenceCommand::ReplayPage { session_id, batch_id, max, .. }] = cmds.as_slice() else {
-    panic!("expected ReplayPage, got {cmds:?}");
+  let (_, cmds) = actor.on_highest_sequence_nr(1, Ok(2));
+  let [PersistenceCommand::ReplayPage { session_id, batch_id, from_sequence_nr: 1, to_sequence_nr: 1, .. }] =
+    cmds.as_slice()
+  else {
+    panic!("expected a batch of one number, got {cmds:?}");
   };
-  assert_eq!(*max, 1);
   let (o1, _) = actor.on_replay_page(*session_id, *batch_id, Ok(vec![rec("p1", 1, "w1", false)]));
   assert!(o1.is_empty());
   let next = actor.ack_replay_batch(*session_id, *batch_id);
-  assert!(matches!(next, Some(PersistenceCommand::ReplayPage { max: 1, raw_offset: 1, .. })));
+  assert!(matches!(next, Some(PersistenceCommand::ReplayPage { from_sequence_nr: 2, to_sequence_nr: 2, .. })));
   let (o2, _) = actor.on_replay_page(*session_id, *batch_id, Ok(Vec::new()));
-  assert!(o2.iter().any(|o| matches!(o, PersistenceOutcome::RecoveryCompleted { last_sequence_nr: 1, .. })));
+  assert!(o2.iter().any(|o| matches!(o, PersistenceOutcome::RecoveryCompleted { last_sequence_nr: 2, .. })));
 }
 
 #[test]

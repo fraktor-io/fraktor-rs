@@ -26,7 +26,7 @@ use std::{
 
 use fraktor_persistence_port::{
   durable_state::{DurableStateError, DurableStateRecord, DurableStateStorePort},
-  journal::{JournalError, JournalPort, JournalRecord, JournalWriteBatch, ReplayRead, ReplayResult, WriteResult},
+  journal::{JournalError, JournalPort, JournalRecord, JournalWriteBatch, RecoveryCallback, WriteResult},
   snapshot::{SnapshotError, SnapshotRecord, SnapshotSelection, SnapshotStorePort},
   PersistencePluginId,
 };
@@ -122,7 +122,7 @@ impl SilentStore {
 impl JournalPort for SilentStore {
   type DeleteFuture<'a> = Answer<Result<(), JournalError>>;
   type HighestSeqNrFuture<'a> = Answer<Result<u64, JournalError>>;
-  type ReplayFuture<'a> = Answer<ReplayResult>;
+  type ReplayFuture<'a> = Answer<Result<(), JournalError>>;
   type WriteFuture<'a> = Answer<WriteResult>;
 
   fn write_messages(&self, batches: Vec<JournalWriteBatch>) -> Self::WriteFuture<'_> {
@@ -130,9 +130,15 @@ impl JournalPort for SilentStore {
     self.answer(Call::Write, batches[0].persistence_id(), stored)
   }
 
-  fn replay_messages<'a>(&'a self, read: ReplayRead<'a>) -> Self::ReplayFuture<'a> {
-    let events = if read.raw_offset == 0 { vec![event(read.persistence_id)] } else { Vec::new() };
-    self.answer(Call::Replay, read.persistence_id, Ok(events))
+  fn replay_messages<'a>(
+    &'a self,
+    persistence_id: &'a str,
+    _: u64,
+    _: u64,
+    _: u64,
+    mut recovery_callback: RecoveryCallback,
+  ) -> Self::ReplayFuture<'a> {
+    self.answer(Call::Replay, persistence_id, recovery_callback(event(persistence_id)))
   }
 
   fn delete_messages_to<'a>(&'a self, persistence_id: &'a str, _: u64) -> Self::DeleteFuture<'a> {

@@ -47,7 +47,7 @@ pub struct PersistenceConfig {
   pub replay_filter_mode: ReplayFilterMode,
   /// Sliding window size for [`crate::replay::ReplayFilter`].
   pub replay_window_size: usize,
-  /// Maximum number of raw rows requested per [`fraktor_persistence_port::journal::ReplayRead`] page.
+  /// Number of sequence numbers that one request of a replay covers.
   pub replay_page_size: u64,
   /// Optional explicit journal plugin identifier; falls back to registry default when `None`.
   pub journal_plugin_id: Option<PersistencePluginId>,

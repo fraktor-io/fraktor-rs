@@ -381,5 +381,5 @@ fn a_journal_behind_a_path_that_cannot_be_created_stops() {
   let journal = persistence.journal_for(JOURNAL).expect("the lookup itself succeeds");
   let kit = spec.spec.test_kit_mut();
   kit.watch(&journal);
-  assert_eq!(kit.expect_msg_terminated(Duration::from_secs(3)).actor, journal);
+  assert_eq!(kit.expect_msg_terminated(Duration::from_secs(3)).target(), &journal);
 }

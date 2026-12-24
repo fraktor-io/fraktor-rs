@@ -16,9 +16,10 @@
 
 //! Owned `Send + 'static` storage responses returned from supervised Tokio tasks.
 
+use fraktor_persistence_kernel::replay::ReplayResult;
 use fraktor_persistence_port::{
   durable_state::{DurableStateError, DurableStateRecord},
-  journal::{JournalError, ReplayResult, WriteResult},
+  journal::{JournalError, WriteResult},
   snapshot::{SnapshotError, SnapshotRecord},
 };
 

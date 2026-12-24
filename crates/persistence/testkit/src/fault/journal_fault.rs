@@ -30,11 +30,11 @@ pub enum JournalFault {
   },
   /// Fails the entire next `write_messages` call with an outer [`JournalError`].
   WriteFail(JournalError),
-  /// Returns up to `prefix_len` rows read in the current page followed by `cause` as a `ReplayFailure`.
+  /// Fails the next `replay_messages` call after it has handed over up to `prefix_len` events.
   ReplayFailAfter {
-    /// Maximum prefix length delivered before failing (still bounded by `ReplayRead::max`).
+    /// Number of events handed over before the failure, at most the limit of the call.
     prefix_len: usize,
-    /// Underlying error terminating the replay call.
+    /// Underlying error that ends the replay.
     cause: JournalError,
   },
   /// Fails the next `read_highest_sequence_nr` call with the supplied error.

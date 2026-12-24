@@ -22,7 +22,7 @@ use std::{
   env,
   future::Future,
   panic::{catch_unwind, AssertUnwindSafe},
-  pin::{pin, Pin},
+  pin::pin,
   process::Command,
   sync::{
     atomic::{AtomicUsize, Ordering},
@@ -33,7 +33,7 @@ use std::{
 };
 
 use fraktor_persistence_port::{
-  journal::{JournalError, JournalPort, JournalRecord, JournalWriteBatch, ReplayRead, ReplayResult, WriteResult},
+  journal::{JournalError, JournalPort, JournalRecord, JournalWriteBatch, RecoveryCallback, WriteResult},
   snapshot::{SnapshotSelection, SnapshotStorePort},
 };
 use fraktor_persistence_testkit::{
@@ -80,29 +80,6 @@ impl Drop for ReentrantDropWake {
   }
 }
 
-struct CorruptingReplayFuture<'a> {
-  inner: PendingPortFuture<'a, ReplayResult>,
-  corrupt: RecordCorruptor,
-}
-
-impl Future for CorruptingReplayFuture<'_> {
-  type Output = ReplayResult;
-
-  fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
-    let this = self.get_mut();
-    match Pin::new(&mut this.inner).poll(cx) {
-      | Poll::Pending => Poll::Pending,
-      | Poll::Ready(Ok(mut rows)) => {
-        for row in &mut rows {
-          (this.corrupt)(row);
-        }
-        Poll::Ready(Ok(rows))
-      },
-      | Poll::Ready(Err(err)) => Poll::Ready(Err(err)),
-    }
-  }
-}
-
 struct CorruptingJournal {
   inner: InMemoryJournal,
   corrupt: RecordCorruptor,
@@ -110,7 +87,7 @@ struct CorruptingJournal {
 
 impl JournalPort for CorruptingJournal {
   type WriteFuture<'a> = PendingPortFuture<'a, WriteResult>;
-  type ReplayFuture<'a> = CorruptingReplayFuture<'a>;
+  type ReplayFuture<'a> = PendingPortFuture<'a, Result<(), JournalError>>;
   type DeleteFuture<'a> = PendingPortFuture<'a, Result<(), JournalError>>;
   type HighestSeqNrFuture<'a> = PendingPortFuture<'a, Result<u64, JournalError>>;
 
@@ -118,8 +95,20 @@ impl JournalPort for CorruptingJournal {
     self.inner.write_messages(batches)
   }
 
-  fn replay_messages<'a>(&'a self, read: ReplayRead<'a>) -> Self::ReplayFuture<'a> {
-    CorruptingReplayFuture { inner: self.inner.replay_messages(read), corrupt: self.corrupt }
+  fn replay_messages<'a>(
+    &'a self,
+    persistence_id: &'a str,
+    from_sequence_nr: u64,
+    to_sequence_nr: u64,
+    max: u64,
+    mut recovery_callback: RecoveryCallback,
+  ) -> Self::ReplayFuture<'a> {
+    let corrupt = self.corrupt;
+    let callback = Box::new(move |mut event| {
+      corrupt(&mut event);
+      recovery_callback(event)
+    });
+    self.inner.replay_messages(persistence_id, from_sequence_nr, to_sequence_nr, max, callback)
   }
 
   fn delete_messages_to<'a>(&'a self, pid: &'a str, to: u64) -> Self::DeleteFuture<'a> {
