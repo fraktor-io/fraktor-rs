@@ -351,7 +351,7 @@ impl ModelThread {
           },
           | Command::DriveEmptyList => drive_an_empty_list(&executor),
           | Command::FailDelivery => {
-            fail_a_delivery(&failing);
+            fail_a_delivery(&executor, &failing);
             Doing::Idle
           },
           | command => panic!("{command:?} comes while the thread runs a task"),

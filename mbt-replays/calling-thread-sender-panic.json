@@ -1,0 +1,16 @@
+{
+  "spec": "crates/actor/bundle/specs/calling_thread_sender_panic.qnt",
+  "source": "crates/actor/bundle/tests/calling_thread_sender_panic_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-kernel",
+  "mode": "quint-connect",
+  "package": "fraktor-actor",
+  "target": "calling_thread_sender_panic_mbt_test",
+  "job": "quint",
+  "step": "Actor bundle MBT",
+  "role": "positive",
+  "negative_controls": [
+    "calling-thread-sender-panic-mutants"
+  ],
+  "test": "calling_thread_sender_panic_matches_quint_spec"
+}

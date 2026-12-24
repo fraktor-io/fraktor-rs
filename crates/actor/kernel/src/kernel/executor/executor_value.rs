@@ -1922,6 +1922,8 @@ impl SharedTables {
   /// again here instead of waiting for a driver (`process`,
   /// `CallingThreadDispatcher.scala:279-306`).
   fn drain_calling_thread(&self, run: MailboxRun<ActorCell>) {
+    let context = self.effective_context_id();
+    let inside_system_run = self.inner.with(|s| s.has_run_frame(context));
     let mut next = Some(run);
     while let Some(run) = next.take() {
       let Some(in_run) = InRunGuard::try_enter(self) else {
@@ -1929,8 +1931,13 @@ impl SharedTables {
         return;
       };
       // Declared after `in_run` so an unwind marks the system while the run
-      // frame is still active, then leaves the frame (#2639).
-      let fatal = FatalOnUnwind::delivery(self);
+      // frame is still active, then leaves the frame (#2639). Only a sender
+      // already inside a system run escalates an uncaught panic to fatal
+      // system termination; an external sender receives the panic after
+      // `ctdLock` is released and the system stays open (#2658;
+      // `CallingThreadDispatcher.scala:258-338`,
+      // `ActorSystem.scala:875-898,926-927`).
+      let fatal = inside_system_run.then(|| FatalOnUnwind::delivery(self));
       let mut env = self;
       let report = run.run(&mut env, None);
       if let MailboxOutcome::Again(again) = report.outcome {
@@ -1942,7 +1949,9 @@ impl SharedTables {
       if run_ready && !self.is_terminated() {
         self.manual.notify();
       }
-      fatal.disarm();
+      if let Some(fatal) = fatal {
+        fatal.disarm();
+      }
     }
   }
 
