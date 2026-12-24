@@ -20,6 +20,7 @@
 use alloc::collections::VecDeque;
 use alloc::vec::Vec;
 
+use crate::kernel::actor::logging::std_out::{StandardOutLogger, StdOutLogger};
 use crate::kernel::actor::logging::{Debug, Error, EventSink, Info, LogEvent, LogLevel, Warning};
 use crate::kernel::dispatch::message_queue::ClassifiedEnvelope;
 use crate::kernel::dispatch::message_queue::MessageQueue;
@@ -33,8 +34,10 @@ use fraktor_actor_port::sync::LockFactory;
 /// Mirrors `org.apache.pekko.event.LoggerMailbox`: normal operation is an
 /// unbounded FIFO queue without deque support, and [`clean_up`](Self::clean_up)
 /// drains every remaining message and forwards each [`LogEvent`] whose level
-/// is within the active [`LogLevel`] to the configured [`EventSink`], skipping
-/// out-of-level and non-log messages rather than routing them to dead letters.
+/// is within the active [`LogLevel`] to the configured [`EventSink`], or to
+/// [`StandardOutLogger`] when no sink is installed, skipping out-of-level and
+/// non-log messages rather than routing them to dead letters
+/// (`LoggerMailbox.scala:52-74`, `reference.conf:775-776`).
 use core::mem;
 pub struct LoggerQueue {
   envelopes: LockCell<VecDeque<Envelope>>,
@@ -47,25 +50,30 @@ impl LoggerQueue {
   }
 
   /// Drains all remaining envelopes and emits every [`LogEvent`] with
-  /// `event.level() <= log_level` to `sink`.
+  /// `event.level() <= log_level` to `sink`, or to [`StandardOutLogger`] when
+  /// `sink` is `None`.
   ///
-  /// Mirrors `LoggerMailbox.cleanUp`: when `log_level` is `None` (logging off)
-  /// or no `sink` is installed, queued envelopes are still drained and
-  /// discarded.
+  /// Mirrors `LoggerMailbox.cleanUp` (`LoggerMailbox.scala:52-74`): when
+  /// `log_level` is `None` or [`LogLevel::Off`], queued envelopes are still
+  /// drained and discarded.
   pub fn clean_up(&self, log_level: Option<LogLevel>, sink: Option<&dyn EventSink>) {
     Self::flush_envelopes(self.drain(), log_level, sink);
   }
 
   /// Emits every [`LogEvent`] in `envelopes` with `event.level() <= log_level`
-  /// to `sink` outside any queue or mailbox lock.
+  /// to `sink`, or to [`StandardOutLogger`] when `sink` is `None`, outside any
+  /// queue or mailbox lock (`LoggerMailbox.scala:52-74`).
   pub(crate) fn flush_envelopes(envelopes: Vec<Envelope>, log_level: Option<LogLevel>, sink: Option<&dyn EventSink>) {
-    let (Some(max_level), Some(sink)) = (log_level, sink) else {
+    let Some(max_level) = log_level.filter(|level| *level != LogLevel::Off) else {
       return;
     };
     for envelope in envelopes {
       if let Some(event) = as_log_event(envelope.message()) {
         if event.level() <= max_level {
-          sink.publish(event);
+          match sink {
+            | Some(sink) => sink.publish(event),
+            | None => StandardOutLogger.print(event),
+          }
         }
       }
     }
