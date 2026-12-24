@@ -16,9 +16,8 @@
 `--crate` と `--response` のどちらも指定されていない場合だけである。
 `--crate` の値欠落も 2 以降へ進まずに失敗する。
 
-workflow が渡す `.fraktor-state/port-test-response.txt` が今回のノードの応答であることは、
-`save_port_test_response.py` が保証する。port-test のたびに古い内容を消してから
-書き直し、転記に失敗したときは消したままにする。
+`--response` のファイルが今回のノードの応答であることは、呼ぶ側が保証する。
+verify_green は、ファイルがいつ、どのノードについて書かれたかを確かめない。
 
 選ばれた crate の解決元は、JSON の `crate_source` に
 `crate`／`response`／previous_response／ledger のいずれかで載る。応答由来か
