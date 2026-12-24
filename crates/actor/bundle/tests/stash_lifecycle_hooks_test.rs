@@ -134,11 +134,7 @@ impl Actor for HookParent {
     let received = Arc::clone(&self.received);
     let child = context
       .actor_of(
-        Props::new(move || StashHookActor {
-          mode,
-          restarted: Arc::clone(&restarted),
-          received: Arc::clone(&received),
-        }),
+        Props::new(move || StashHookActor { mode, restarted: Arc::clone(&restarted), received: Arc::clone(&received) }),
         "child",
       )
       .unwrap();

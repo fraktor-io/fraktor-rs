@@ -108,11 +108,7 @@ impl Drop for SharedGuard<'_> {
       return;
     }
     let queued = self.state.with(|state| {
-      state
-        .active
-        .iter()
-        .position(|(id, _)| *id == self.context)
-        .map(|index| state.active.swap_remove(index).1)
+      state.active.iter().position(|(id, _)| *id == self.context).map(|index| state.active.swap_remove(index).1)
     });
     drop(queued);
   }
