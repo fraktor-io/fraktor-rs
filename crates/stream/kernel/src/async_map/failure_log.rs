@@ -18,9 +18,11 @@
 
 use alloc::string::ToString;
 
-use fraktor_actor_kernel::kernel::actor::logging::{LogLevel, LogPublisher};
+use fraktor_actor_kernel::kernel::actor::logging::{LogClass, LogLevel, LogPublisher};
 
-use crate::kernel::{error::StreamError, sync::Arc};
+use crate::kernel::{
+  attributes::LogLevelsAttribute, error::StreamError, stage::CreateContext, stage_actor::StreamSupervisor, sync::Arc,
+};
 
 /// Logs, at the stage's `onFailure` level, each failure that the decider resumed.
 ///
@@ -30,13 +32,13 @@ use crate::kernel::{error::StreamError, sync::Arc};
 #[derive(Clone)]
 pub(crate) struct FailureLog {
   log: Option<LogPublisher>,
-  level: LogLevel,
+  level: Option<LogLevel>,
   stage: &'static str,
 }
 
 impl FailureLog {
   pub(crate) const fn new(stage: &'static str) -> Self {
-    Self { log: None, level: LogLevel::Error, stage }
+    Self { log: None, level: None, stage }
   }
 
   pub(crate) fn set_logger(&mut self, log: LogPublisher) {
@@ -44,7 +46,22 @@ impl FailureLog {
   }
 
   pub(crate) fn set_level(&mut self, level: LogLevel) {
-    self.level = level;
+    self.level = Some(level);
+  }
+
+  /// Resolves the logger and effective `onFailure` log level from `cx`:
+  /// explicit stage builder level -> inherited `LogLevels` attribute -> system
+  /// `pekko.stream.materializer.stage-errors-default-log-level` -> `LogLevel::Error`.
+  pub(crate) fn resolve(&self, cx: &CreateContext<'_>) -> Self {
+    let level = self
+      .level
+      .or_else(|| cx.inherited().get::<LogLevelsAttribute>().map(LogLevelsAttribute::on_failure))
+      .or_else(|| cx.env().supervisor().map(StreamSupervisor::stage_errors_default_log_level))
+      .unwrap_or(LogLevel::Error);
+    let log = self.log.clone().or_else(|| {
+      cx.env().supervisor().map(|supervisor| LogPublisher::new(supervisor.event_stream(), self.stage, LogClass::new(0)))
+    });
+    Self { log, level: Some(level), stage: self.stage }
   }
 
   /// Logs that the supervision resumed after `error`.
@@ -52,12 +69,13 @@ impl FailureLog {
     let Some(log) = &self.log else {
       return;
     };
+    let level = self.level.unwrap_or(LogLevel::Error);
     // As `LoggingAdapter`, the error is formatted only for a level that is logged.
-    if self.level == LogLevel::Off || !log.is_enabled(self.level) {
+    if level == LogLevel::Off || !log.is_enabled(level) {
       return;
     }
     let message = error.to_string();
-    match self.level {
+    match level {
       | LogLevel::Off => {},
       | LogLevel::Error => log.error(
         Arc::new(error.clone()),

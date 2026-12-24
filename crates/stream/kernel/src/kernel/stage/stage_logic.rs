@@ -55,7 +55,9 @@ pub(crate) type StagePartsMut<'a> = (
 /// Holds handlers, connection indices, deferred emit queues, and lifecycle state for one stage.
 pub struct StageLogic {
   label: Option<String>,
-  /// The `onFailure` level of the attributes, or `None` until the attributes are set.
+  /// Whether `set_attributes` was called on this stage.
+  has_attributes: bool,
+  /// The `onFailure` level of the stage's `LogLevels` attribute, or `None` when none was set.
   on_failure_level: Option<LogLevel>,
   attribute_name: Option<String>,
   in_connections: Vec<usize>,
@@ -93,6 +95,7 @@ impl StageLogic {
     let emit_iters = (0..out_connections.len()).map(|_| VecDeque::new()).collect();
     Self {
       label: None,
+      has_attributes: false,
       on_failure_level: None,
       attribute_name: None,
       in_connections,
@@ -189,16 +192,16 @@ impl StageLogic {
   /// A stage with attributes of its own calls this. For any other stage the materializer sets the
   /// attributes that the stage inherits.
   pub fn set_attributes(&mut self, effective: &Attributes) {
+    self.has_attributes = true;
     self.cancellation_strategy = effective.effective_cancellation_strategy();
-    let level = effective.get::<LogLevelsAttribute>().map_or(LogLevel::Error, LogLevelsAttribute::on_failure);
-    self.on_failure_level = Some(level);
+    self.on_failure_level = effective.get::<LogLevelsAttribute>().map(LogLevelsAttribute::on_failure);
     self.attribute_name = effective.get::<NameAttribute>().map(|name| String::from(name.name()));
   }
 
   /// Fills in what a stage of type `stage_type` left unset when it was created with `inherited`.
   /// The innermost wrapper of a stage comes first and has the most specific attributes.
   pub(crate) fn complete_with(&mut self, stage_type: &str, inherited: &Attributes) {
-    if self.on_failure_level.is_none() {
+    if !self.has_attributes {
       self.set_attributes(inherited);
     }
     if self.label.is_none() {
@@ -206,10 +209,10 @@ impl StageLogic {
     }
   }
 
-  /// The level at which an error of this stage is logged; without a `LogLevels` attribute it is
-  /// `Error`, the default of `pekko.stream.materializer.stage-errors-default-log-level`.
-  pub(crate) fn error_log_level(&self) -> LogLevel {
-    self.on_failure_level.unwrap_or(LogLevel::Error)
+  /// The level at which an error of this stage is logged; without a `LogLevels` attribute it falls
+  /// back to `default_level` (`pekko.stream.materializer.stage-errors-default-log-level`).
+  pub(crate) fn error_log_level(&self, default_level: LogLevel) -> LogLevel {
+    self.on_failure_level.unwrap_or(default_level)
   }
 
   /// The stage in a log: the label, which stands for the class name, and the most specific name of

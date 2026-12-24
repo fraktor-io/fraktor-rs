@@ -75,6 +75,7 @@ pub struct GraphInterpreter {
   deferred_stage_drains: Vec<usize>,
   supervisor: Option<StreamSupervisor>,
   error_log: StageErrorLog,
+  stage_errors_default_log_level: LogLevel,
   supervisor_abort: Option<(StreamSupervisor, u64)>,
   output_boundaries: Vec<Box<dyn FnOnce(StreamError) + Send>>,
   abort_limit: usize,
@@ -106,6 +107,7 @@ impl GraphInterpreter {
       deferred_stage_drains: Vec::new(),
       supervisor: None,
       error_log: StageErrorLog::default(),
+      stage_errors_default_log_level: LogLevel::Error,
       supervisor_abort: None,
       output_boundaries: Vec::new(),
       abort_limit: abort_limit(DEFAULT_INPUT_BUFFER_MAX),
@@ -130,6 +132,7 @@ impl GraphInterpreter {
       self.supervisor_abort = Some((supervisor.clone(), id));
     }
     self.error_log = StageErrorLog::of(&supervisor, supervisor.actor_ref().path());
+    self.stage_errors_default_log_level = supervisor.stage_errors_default_log_level();
     self.supervisor = Some(supervisor);
     self
   }
@@ -139,6 +142,7 @@ impl GraphInterpreter {
   #[must_use]
   pub(crate) fn with_error_log_of(mut self, supervisor: &StreamSupervisor, source: impl Display) -> Self {
     self.error_log = StageErrorLog::of(supervisor, source);
+    self.stage_errors_default_log_level = supervisor.stage_errors_default_log_level();
     self
   }
 
@@ -827,7 +831,8 @@ impl GraphInterpreter {
   /// (`reportStageError`, `GraphInterpreter.scala:454-485`).
   fn report_stage_error(&mut self, stage_id: usize, error: StreamError) {
     let stage = &self.stages[stage_id];
-    self.error_log.report(StageMoment::Running, &stage.log_name(), stage.error_log_level(), &error);
+    let level = stage.error_log_level(self.stage_errors_default_log_level);
+    self.error_log.report(StageMoment::Running, &stage.log_name(), level, &error);
     self.fail_active_stage(stage_id, error);
   }
 

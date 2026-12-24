@@ -23,6 +23,7 @@ use core::{
   task::{Context, Poll, Waker},
 };
 
+use fraktor_actor_kernel::kernel::actor::logging::{LogLevel, LogPublisher};
 use fraktor_stream_kernel_domain::{
   async_slots::{InFlightBudget, MapAsyncParallelism},
   supervision::SupervisionDirective,
@@ -30,7 +31,7 @@ use fraktor_stream_kernel_domain::{
 
 use super::PartitionOrder;
 use crate::{
-  async_map::StageFuture,
+  async_map::{FailureLog, StageFuture},
   async_time::protocol_failure,
   kernel::{
     error::StreamError,
@@ -55,6 +56,19 @@ pub struct MapAsyncPartitionedStage<I, K, O> {
   order: PartitionOrder,
   partition: Arc<Partition<I, K>>,
   map: Arc<Map<I, K, O>>,
+  failure_log: FailureLog,
+}
+
+impl<I, K, O> Clone for MapAsyncPartitionedStage<I, K, O> {
+  fn clone(&self) -> Self {
+    Self {
+      parallelism: self.parallelism,
+      order: self.order,
+      partition: Arc::clone(&self.partition),
+      map: Arc::clone(&self.map),
+      failure_log: self.failure_log.clone(),
+    }
+  }
 }
 
 impl<I: Send + 'static, K: Clone + Eq + Send + 'static, O: Send + 'static> MapAsyncPartitionedStage<I, K, O> {
@@ -73,7 +87,27 @@ impl<I: Send + 'static, K: Clone + Eq + Send + 'static, O: Send + 'static> MapAs
   ) -> Self {
     let Ok(parallelism) = MapAsyncParallelism::validate(parallelism) else { panic!("parallelism must be at least 1") };
     let map: Box<Map<I, K, O>> = Box::new(move |i, k| map(i, k).map(|f| Box::pin(f) as StageFuture<Option<O>>));
-    Self { parallelism, order, partition: Arc::from(Box::new(partition) as Box<Partition<I, K>>), map: Arc::from(map) }
+    Self {
+      parallelism,
+      order,
+      partition: Arc::from(Box::new(partition) as Box<Partition<I, K>>),
+      map: Arc::from(map),
+      failure_log: FailureLog::new("MapAsyncPartitioned"),
+    }
+  }
+
+  /// Logs failures that the decider resumes with `log` (`StageLogging`).
+  #[must_use]
+  pub fn with_logger(mut self, log: LogPublisher) -> Self {
+    self.failure_log.set_logger(log);
+    self
+  }
+
+  /// Sets the level of the log of a resumed failure (`Attributes.logLevels(onFailure = level)`).
+  #[must_use]
+  pub fn with_failure_log_level(mut self, level: LogLevel) -> Self {
+    self.failure_log.set_level(level);
+    self
   }
 }
 
@@ -99,6 +133,7 @@ struct Buffer<I, K, O> {
   order: PartitionOrder,
   map: Arc<Map<I, K, O>>,
   decider: SupervisionDecider,
+  failure_log: FailureLog,
 }
 
 impl<I, K: Clone + Eq, O> Buffer<I, K, O> {
@@ -144,7 +179,10 @@ impl<I, K: Clone + Eq, O> Buffer<I, K, O> {
     let value = match result {
       | Ok(value) => value,
       | Err(error) if self.decider.decide(&error) == SupervisionDirective::Stop => return Err(error),
-      | Err(_) => None,
+      | Err(error) => {
+        self.failure_log.resumed(&error);
+        None
+      },
     };
     let slot = &mut self.slots[index];
     slot.work = Work::Ready(value);
@@ -233,7 +271,10 @@ impl<I: Send + 'static, K: Clone + Eq + Send + 'static, O: Send + 'static> InHan
     handle(&self.shared, cx, |buffer| match (self.partition)(&element) {
       | Ok(key) => buffer.submit(element, key, &self.callback),
       | Err(error) if buffer.decider.decide(&error) == SupervisionDirective::Stop => Err(error),
-      | Err(_) => Ok(()),
+      | Err(error) => {
+        buffer.failure_log.resumed(&error);
+        Ok(())
+      },
     });
     Ok(())
   }
@@ -270,6 +311,7 @@ impl<I: Send + 'static, K: Clone + Eq + Send + 'static, O: Send + 'static> FlowS
     cx: &CreateContext<'_>,
   ) -> Result<(StageLogic, NotUsed), StreamError> {
     let decider = cx.inherited().supervision_decider();
+    let failure_log = self.failure_log.resolve(cx);
     let shared = Arc::new(LockCell::new(Some(Buffer {
       slots: VecDeque::new(),
       completed: VecDeque::new(),
@@ -278,6 +320,7 @@ impl<I: Send + 'static, K: Clone + Eq + Send + 'static, O: Send + 'static> FlowS
       order: self.order,
       map: self.map.clone(),
       decider,
+      failure_log,
     })));
     let mut logic = StageLogic::new(vec![i], vec![o]);
     logic.set_label("MapAsyncPartitioned");

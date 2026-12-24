@@ -374,14 +374,15 @@ impl<In: Send + 'static, Out: Send + 'static> MapAsyncStage<In, Out> {
   /// callback.
   #[must_use]
   pub fn build_stage_logic(&self, in_conn: usize, out_conn: usize) -> (StageLogic, MapAsyncStatus) {
-    self.build_stage_logic_with_decider(in_conn, out_conn, self.decider.clone())
+    self.build_stage_logic_with(in_conn, out_conn, self.decider.clone(), self.failure_log.clone())
   }
 
-  fn build_stage_logic_with_decider(
+  fn build_stage_logic_with(
     &self,
     in_conn: usize,
     out_conn: usize,
     decider: SupervisionDecider,
+    failure_log: FailureLog,
   ) -> (StageLogic, MapAsyncStatus) {
     let buffer = Arc::new(LockCell::new(OrderedBuffer {
       holders: VecDeque::new(),
@@ -395,7 +396,7 @@ impl<In: Send + 'static, Out: Send + 'static> MapAsyncStage<In, Out> {
         .upgrade()
         .map_or_else(Vec::new, |buffer| buffer.with(|buffer| buffer.holders.iter().map(MapAsyncHolder::slot).collect()))
     });
-    let core = Arc::new(OrderedCore { buffer, decider, failure_log: self.failure_log.clone() });
+    let core = Arc::new(OrderedCore { buffer, decider, failure_log });
     let mut logic = StageLogic::new(vec![in_conn], vec![out_conn]);
     logic.set_label("MapAsync");
     let callback_core = core.clone();
@@ -424,7 +425,8 @@ impl<In: Send + 'static, Out: Send + 'static> FlowStage for MapAsyncStage<In, Ou
       .inherited()
       .get::<SupervisionStrategyAttribute>()
       .map_or_else(|| self.decider.clone(), |attr| attr.decider().clone());
-    let (mut logic, status) = self.build_stage_logic_with_decider(in_conn, out_conn, decider);
+    let failure_log = self.failure_log.resolve(cx);
+    let (mut logic, status) = self.build_stage_logic_with(in_conn, out_conn, decider, failure_log);
     logic.set_attributes(cx.inherited());
     Ok((logic, status))
   }

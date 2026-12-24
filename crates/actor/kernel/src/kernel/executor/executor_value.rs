@@ -737,6 +737,7 @@ pub(crate) struct SharedTables {
   pub(super) scheduler: Arc<LightArrayRevolverScheduler>,
   pub(super) custom_scheduler: Option<Arc<dyn Scheduler>>,
   pub(super) default_task_executor: Arc<dyn TaskExecutor>,
+  pub(super) setup: LockCell<ActorSystemSetup>,
   pub(super) dispatcher_task_executor: Arc<DispatcherTaskExecutor>,
   pub(super) dispatcher_execution_context: Arc<DispatcherExecutionContext>,
   pub(super) internal_task_executor: Arc<InternalTaskExecutor>,
@@ -1095,6 +1096,7 @@ impl Executor {
         scheduler,
         custom_scheduler,
         default_task_executor,
+        setup: LockCell::new(SpinLockFactory.new_lock(), "Executor::setup", ActorSystemSetup::empty()),
         dispatcher_task_executor,
         dispatcher_execution_context,
         internal_task_executor,
@@ -1950,6 +1952,10 @@ impl SharedTables {
     self.system_uid.value()
   }
 
+  pub(crate) fn set_setup(&self, setup: ActorSystemSetup) {
+    self.setup.with(|slot| *slot = setup);
+  }
+
   /// Returns a non-owning handle to the system this executor runs.
   pub(crate) fn weak_system(&self) -> WeakActorSystem {
     WeakActorSystem::new(
@@ -1961,6 +1967,7 @@ impl SharedTables {
       self.default_task_executor_weak(),
     )
     .with_custom_scheduler(self.custom_scheduler.as_ref().map(Arc::downgrade))
+    .with_setup(self.setup.with(|s| s.clone()))
   }
 
   /// Routes an envelope that the terminated system turned away or still held

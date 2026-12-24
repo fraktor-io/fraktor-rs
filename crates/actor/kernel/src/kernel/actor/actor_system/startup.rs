@@ -266,7 +266,9 @@ impl ActorSystem {
       Arc::downgrade(&scheduler),
       Arc::downgrade(&default_task_executor),
     )
-    .with_custom_scheduler(custom_scheduler.as_ref().map(Arc::downgrade));
+    .with_custom_scheduler(custom_scheduler.as_ref().map(Arc::downgrade))
+    .with_setup(setup.clone());
+    Executor::lend(&executor, |executor| executor.set_setup(setup.clone()));
     event_stream.join_system(system);
     Executor::lend(&executor, |executor| executor.set_event_stream(event_stream.clone()));
     Executor::lend(&executor, |executor| executor.set_dead_letter_bus(event_stream.downgrade()));
