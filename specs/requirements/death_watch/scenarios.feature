@@ -134,3 +134,23 @@ Feature: DeathWatch registration, cancellation, termination notices, routing to 
     Given "w"'s normal queue holds termination notices for "c" UID 1 and UID 2
     When "w" unwatches UID 1 and processes its normal queue
     Then "w" receives the termination notice for UID 2 exactly 1 time
+
+  @SCN-DW-021 @EARS-DW-019 @status:reverse-draft
+  Scenario: An unwatch and a watch requested from outside reach the target in the order they were requested
+    Given the watcher "w" is watching the child actor "c"
+    When an unwatch and then a watch of "c" are requested for "w" from outside, and "w" and "c" process their messages
+    Then "c"'s list of watchers contains "w"
+    When "c" completes stopping and "w" processes its termination notice
+    Then "w" receives the termination notice for "c" exactly 1 time and the notice confirms that "c" existed
+
+  @SCN-DW-022 @EARS-DW-020 @status:reverse-draft
+  Scenario: A watch that waits behind the stop message of its target is answered without confirming that the target existed
+    Given the child actor "c" has a stop message in its mailbox
+    When a watch of "c" is requested for "w" from outside and "c" then processes its mailbox
+    Then "w" receives the termination notice for "c" exactly 1 time and the notice does not confirm that "c" existed
+
+  @SCN-DW-023 @EARS-DW-004 @status:reverse-draft
+  Scenario: A parent that is asked to watch while it waits for its child to stop takes the watch back when it completes stopping
+    Given the parent actor "p" has begun to stop and waits for its child actor "c"
+    When a watch of "w" is requested for "p" from outside, and then "c" and "p" complete stopping
+    Then the watch list of "p" and "w"'s list of watchers are empty

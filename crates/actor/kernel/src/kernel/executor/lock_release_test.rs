@@ -173,6 +173,7 @@ fn unwatching_releases_a_refused_watch_value_outside_the_watchers_mailbox_lock()
 
       assert!(retained.upgrade().is_some());
       weak.unwatch(&refused, &watchee);
+      executor.run_until_idle();
       assert!(retained.upgrade().is_none());
       assert_eq!(executor.queued_notices.load(Ordering::Relaxed), 1);
     });

@@ -19,6 +19,7 @@
 
 use fraktor_actor_port::PanicPayload;
 
+#[cfg(feature = "test-support")]
 use crate::kernel::actor::actor_ref::ActorRef;
 #[cfg(feature = "test-support")]
 use crate::kernel::actor::supervision::SupervisorStrategy;
@@ -28,13 +29,6 @@ use crate::kernel::dispatch::mailbox::Mailbox;
 #[cfg(feature = "test-support")]
 use crate::kernel::dispatch::DispatcherKind;
 use crate::kernel::executor::ActorCell;
-use crate::kernel::executor::TerminatedNotice;
-use crate::kernel::executor::WatchKey;
-use crate::kernel::message::Message;
-
-/// What an actor keeps for one actor it watches: the reference and the
-/// message to send in place of `Terminated`.
-type WatchingEntry = (ActorRef, Option<Message>);
 
 // What the executor reads and changes on the actor while it is in its slot.
 // Each method answers `None` when the actor is out or closed. Values that
@@ -101,47 +95,5 @@ impl Mailbox<ActorCell> {
       },
       | None => Some(payload),
     })
-  }
-
-  /// The entry the actor in the slot keeps for watching `key`.
-  pub(crate) fn watching_entry(&self, key: &WatchKey) -> Option<Option<WatchingEntry>> {
-    self.gate.with(|gate| gate.cell().map(|cell| cell.death_watch().watching_entry(key).cloned()))
-  }
-
-  /// Whether the actor in the slot watches `key`.
-  pub(crate) fn is_watching(&self, key: &WatchKey) -> Option<bool> {
-    self.gate.with(|gate| gate.cell().map(|cell| cell.death_watch().is_watching(key)))
-  }
-
-  /// Records that the actor in the slot watches `target` under `key`.
-  pub(crate) fn insert_watching(&self, key: WatchKey, target: &ActorRef) {
-    self.gate.with(|gate| {
-      if let Some(cell) = gate.cell_mut() {
-        cell.death_watch_mut().insert_watching(key, target.clone(), None);
-      }
-    });
-  }
-
-  /// Removes what the actor in the slot keeps for watching `key`: the
-  /// entry and the termination notice it has not handled yet.
-  pub(crate) fn remove_watching(&self, key: &WatchKey) -> Option<(Option<WatchingEntry>, Option<TerminatedNotice>)> {
-    self.gate.with(|gate| {
-      gate.cell_mut().map(|cell| {
-        let watching = cell.death_watch_mut().remove_watching(key);
-        let notice = cell.death_watch_mut().take_terminated(key);
-        (watching, notice)
-      })
-    })
-  }
-
-  /// Records `watcher` as watching the actor in the slot under `key`, and
-  /// returns the watcher it replaced.
-  pub(crate) fn insert_watched_by(&self, key: WatchKey, watcher: &ActorRef) -> Option<Option<ActorRef>> {
-    self.gate.with(|gate| gate.cell_mut().map(|cell| cell.death_watch_mut().insert_watched_by(key, watcher.clone())))
-  }
-
-  /// Removes the watcher recorded under `key` from the actor in the slot.
-  pub(crate) fn remove_watched_by(&self, key: &WatchKey) -> Option<Option<ActorRef>> {
-    self.gate.with(|gate| gate.cell_mut().map(|cell| cell.death_watch_mut().remove_watched_by(key)))
   }
 }

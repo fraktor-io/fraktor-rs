@@ -45,6 +45,9 @@ use fraktor_actor_kernel::kernel::event::EventClass;
 use fraktor_actor_kernel::kernel::message::Message;
 
 use super::TestProbe;
+use crate::test_actors::echo_actor_props;
+use crate::test_kit::un_watch::UnWatch;
+use crate::test_kit::watch::Watch;
 use crate::test_kit::AutoPilot;
 use crate::test_kit::AutoPilotControl;
 use crate::test_kit::ReceiveWhile;
@@ -338,14 +341,15 @@ fn a_probe_that_subscribes_to_dead_letters_does_not_receive_its_own_after_the_po
   assert_eq!(*terminated.target(), target_ref);
 }
 
-struct StopOwnProbe {
+/// Stops `target` while the probe handles its next message.
+struct StopOnMessage {
   system: WeakActorSystem,
-  probe: ActorRef,
+  target: ActorRef,
 }
 
-impl AutoPilot for StopOwnProbe {
+impl AutoPilot for StopOnMessage {
   fn run(&mut self, _sender: &ActorRef, _message: Message) -> AutoPilotControl {
-    self.system.stop(&self.probe);
+    self.system.stop(&self.target);
     AutoPilotControl::NoAutoPilot
   }
 }
@@ -357,7 +361,7 @@ fn a_message_in_hand_when_the_probe_stops_goes_to_dead_letters() {
   let mut listener = TestProbe::with_name(&mut system, "listener");
   system.event_stream().subscribe(Some(listener.ref_handle()), EventClass::of::<DeadLetter>());
   let target_ref = target.ref_handle();
-  target.set_auto_pilot(StopOwnProbe { system: system.downgrade(), probe: target_ref.clone() });
+  target.set_auto_pilot(StopOnMessage { system: system.downgrade(), target: target_ref.clone() });
 
   target_ref.tell("in hand", listener.ref_handle());
 
@@ -365,6 +369,102 @@ fn a_message_in_hand_when_the_probe_stops_goes_to_dead_letters() {
   assert!(*letter.message() == "in hand", "the dead letter carries {:?}", letter.message());
   assert_eq!(*letter.recipient(), target_ref);
   assert_eq!(*letter.sender(), listener.ref_handle());
+}
+
+#[test]
+fn a_watch_waits_behind_the_messages_sent_to_the_probe_before_it() {
+  let mut system = ActorSystem::new("TestProbeTest", Arc::new(ChannelBoundary::new()));
+  // `stop` reaches the child of a probe at once. The guardian would stop a probe in a later turn.
+  let target = TestProbe::with_name(&mut system, "parent").child_actor_of(echo_actor_props());
+  let mut watcher = TestProbe::with_name(&mut system, "watcher");
+  watcher.set_auto_pilot(StopOnMessage { system: system.downgrade(), target: target.clone() });
+  system.run_until_idle();
+
+  watcher.ref_handle().tell("stop the target", system.dead_letters());
+  watcher.watch(&target);
+
+  watcher.expect_msg(&"stop the target");
+  let terminated = watcher.expect_msg_terminated_within(Duration::from_secs(1));
+  assert_eq!(terminated.target(), &target);
+  assert!(!terminated.existence_confirmed(), "the watch overtook the message that stops the target");
+}
+
+#[test]
+fn an_unwatch_withdraws_the_watch_asked_before_it() {
+  let mut system = ActorSystem::new("TestProbeTest", Arc::new(ChannelBoundary::new()));
+  let target = TestProbe::with_name(&mut system, "target").ref_handle();
+  let mut watcher = TestProbe::with_name(&mut system, "watcher");
+  let mut control = TestProbe::with_name(&mut system, "control");
+  watcher.watch(&target);
+  control.watch(&target);
+  system.run_until_idle();
+
+  watcher.unwatch(&target);
+  system.run_until_idle();
+  system.stop(&target);
+
+  let terminated = control.expect_msg_terminated_within(Duration::from_secs(1));
+  assert_eq!(terminated.target(), &target);
+  watcher.expect_no_message(Duration::ZERO);
+}
+
+#[test]
+fn a_watch_and_an_unwatch_asked_of_a_stopped_probe_go_to_dead_letters() {
+  let mut system = ActorSystem::new("TestProbeTest", Arc::new(ChannelBoundary::new()));
+  let target = TestProbe::with_name(&mut system, "target").ref_handle();
+  let mut stopped = TestProbe::with_name(&mut system, "stopped");
+  let mut listener = TestProbe::with_name(&mut system, "listener");
+  system.stop(&stopped.ref_handle());
+  system.run_until_idle();
+  system.event_stream().subscribe(Some(listener.ref_handle()), EventClass::of::<AllDeadLetters>());
+
+  stopped.watch(&target);
+  stopped.unwatch(&target);
+
+  let watch = listener.expect_msg_type::<DeadLetter>();
+  assert_eq!(watch.recipient(), &stopped.ref_handle());
+  assert_eq!(watch.message().downcast_ref::<Watch>().map(Watch::target), Some(&target));
+  let unwatch = listener.expect_msg_type::<DeadLetter>();
+  assert_eq!(unwatch.recipient(), &stopped.ref_handle());
+  assert_eq!(unwatch.message().downcast_ref::<UnWatch>().map(UnWatch::target), Some(&target));
+  listener.expect_no_message(Duration::ZERO);
+}
+
+struct CountRuns {
+  runs: Arc<AtomicUsize>,
+}
+
+impl AutoPilot for CountRuns {
+  fn run(&mut self, _sender: &ActorRef, _message: Message) -> AutoPilotControl {
+    self.runs.fetch_add(1, Ordering::SeqCst);
+    AutoPilotControl::KeepRunning
+  }
+}
+
+#[test]
+fn a_watch_and_an_unwatch_reach_neither_the_pilot_nor_the_filter_nor_the_queue() {
+  let mut system = ActorSystem::new("TestProbeTest", Arc::new(ChannelBoundary::new()));
+  let target = TestProbe::with_name(&mut system, "target").ref_handle();
+  let mut probe = TestProbe::new(&mut system);
+  let piloted = Arc::new(AtomicUsize::new(0));
+  let judged = Arc::new(AtomicUsize::new(0));
+  probe.set_auto_pilot(CountRuns { runs: Arc::clone(&piloted) });
+  probe.ignore_msg({
+    let judged = Arc::clone(&judged);
+    move |_| {
+      judged.fetch_add(1, Ordering::SeqCst);
+      false
+    }
+  });
+
+  probe.watch(&target);
+  probe.unwatch(&target);
+  probe.expect_no_message(Duration::ZERO);
+  assert_eq!((piloted.load(Ordering::SeqCst), judged.load(Ordering::SeqCst)), (0, 0));
+
+  probe.ref_handle().tell("a message", system.dead_letters());
+  probe.expect_msg(&"a message");
+  assert_eq!((piloted.load(Ordering::SeqCst), judged.load(Ordering::SeqCst)), (1, 1));
 }
 
 struct FromAnotherThread {

@@ -33,7 +33,7 @@ scenarios:
   SCN-DW-002:
     quint_runs: [crossSystemWatchWitnessTest]
     quint_invariants: [noticeOnlyAfterStop]
-    quint_actions: [watch, deliverWatchRequest, beginStop, finishStop, deliverDWN, receiveTerminatedWith]
+    quint_actions: [watch, deliverWatchRequest, beginStop, finishStop, deliverDwnWith, receiveTerminatedWith]
     mbt_replays: [mbt-replays/death-watch.json]
     rust_tests:
       - crates/actor/bundle/tests/cross_system_death_watch_test.rs::r5_cross_system_normal_actors_watch_watch_with_and_unwatch
@@ -54,7 +54,7 @@ scenarios:
   SCN-DW-004:
     quint_runs: [allActionsWitnessTest]
     quint_invariants: [noTerminatedWithoutWatch]
-    quint_actions: [unwatch, routeClosed, deliverDWN, receiveTerminatedWith]
+    quint_actions: [unwatch, routeClosedWith, deliverDwnWith, receiveTerminatedWith]
     mbt_excluded_reason: allActionsWitnessTest is in excluded_runs of mbt-replays/death-watch.json. quint test checks it
     rust_tests:
       - crates/actor/bundle/tests/death_watch_spec.rs::discard_terminated_when_unwatched_between_sysmsg_and_processing
@@ -72,7 +72,7 @@ scenarios:
   SCN-DW-006:
     quint_runs: [parentNotWatchingWitnessTest]
     quint_invariants: [noTerminatedWithoutWatch, parentBeforeWatchers]
-    quint_actions: [beginStop, finishStop, deliverDWN]
+    quint_actions: [beginStop, finishStop, deliverDwnWith]
     mbt_replays: [mbt-replays/death-watch.json]
     rust_tests:
       - crates/actor/bundle/tests/death_watch_spec.rs::only_notify_when_watching
@@ -82,7 +82,7 @@ scenarios:
   SCN-DW-007:
     quint_runs: [parentT4WitnessTest, externalWatcherNotifiedOnStopTest, normalMailboxFifoWitnessTest, stoppingWatcherNotifiedOnStopWitnessTest, duplicateUidKeepsHeadPermissionWitnessTest, rewatchAfterUnwatchOrderWitnessTest]
     quint_invariants: [parentBeforeWatchers, noDuplicateNotice, noticeOnlyAfterStop, allWatchersNotifiedOnStop, stoppedWatcherReceivesTerminated]
-    quint_actions: [watch, deliverWatchRequest, beginStop, finishStop, deliverDWN, receiveTerminatedWith]
+    quint_actions: [watch, deliverWatchRequest, beginStop, finishStop, deliverDwnWith, receiveTerminatedWith]
     mbt_replays: [mbt-replays/death-watch.json]
     mbt_excluded_reason: normalMailboxFifoWitnessTest, stoppingWatcherNotifiedOnStopWitnessTest, duplicateUidKeepsHeadPermissionWitnessTest, and rewatchAfterUnwatchOrderWitnessTest interleave inputs during delivery or normal processing, so quint test checks them
     rust_tests:
@@ -95,7 +95,7 @@ scenarios:
   SCN-DW-008:
     quint_runs: [preRestartWitnessTest]
     quint_invariants: [preRestartUnwatches]
-    quint_actions: [restart, deliverWatchRequest, finishStop, deliverDWN]
+    quint_actions: [restart, deliverWatchRequest, finishStop, deliverDwnWith]
     mbt_replays: [mbt-replays/death-watch.json]
     rust_tests:
       - crates/actor/bundle/tests/uid_clash_test.rs::the_terminated_message_for_an_old_child_stopped_in_pre_restart_does_not_arrive_after_restart
@@ -105,7 +105,7 @@ scenarios:
   SCN-DW-009:
     quint_runs: [closedWatchWitnessTest, rewatchBeforeReceiveTerminatedWitnessTest]
     quint_invariants: [closedWatchAnswered, noDuplicateNotice]
-    quint_actions: [watch, routeClosed, deliverDWN, receiveTerminatedWith]
+    quint_actions: [watch, routeClosedWith, deliverDwnWith, receiveTerminatedWith]
     mbt_replays: [mbt-replays/death-watch.json]
     mbt_excluded_reason: rewatchBeforeReceiveTerminatedWitnessTest interleaves a re-watch before receiving the earlier notice, so quint test checks it
     rust_tests:
@@ -116,7 +116,7 @@ scenarios:
   SCN-DW-010:
     quint_runs: [allActionsWitnessTest]
     quint_invariants: [closedUnwatchSilent]
-    quint_actions: [unwatch, routeClosed]
+    quint_actions: [unwatch, routeClosedWith]
     mbt_excluded_reason: allActionsWitnessTest is in excluded_runs of mbt-replays/death-watch.json. quint test checks it
     rust_tests: []
     pekko_sources:
@@ -125,7 +125,7 @@ scenarios:
   SCN-DW-011:
     quint_runs: [watchDeadLettersSilentTest]
     quint_invariants: [closedWatchAnswered]
-    quint_actions: [watch, routeClosed]
+    quint_actions: [watch, routeClosedWith]
     mbt_replays: [mbt-replays/death-watch.json]
     rust_tests: []
     pekko_sources:
@@ -133,7 +133,7 @@ scenarios:
   SCN-DW-012:
     quint_runs: [allActionsWitnessTest]
     quint_invariants: [dwnSuppressed]
-    quint_actions: [beginStop, finishStop, routeClosed]
+    quint_actions: [beginStop, finishStop, routeClosedWith]
     mbt_excluded_reason: allActionsWitnessTest is in excluded_runs of mbt-replays/death-watch.json. quint test checks it
     rust_tests: []
     pekko_sources:
@@ -141,7 +141,7 @@ scenarios:
   SCN-DW-013:
     quint_runs: [uidClashPreRestartWitnessTest, cancelledHeadPreservesNewerObligationWitnessTest]
     quint_invariants: [noStaleUidTerminated, noticeOnlyAfterStop]
-    quint_actions: [restart, recreateChild, unwatch, deliverWatchRequest, watch, deliverDWN]
+    quint_actions: [restart, recreateChild, unwatch, deliverWatchRequest, watch, deliverDwnWith]
     mbt_replays: [mbt-replays/death-watch.json]
     mbt_excluded_reason: cancelledHeadPreservesNewerObligationWitnessTest interleaves inputs between delivery and processing, so quint test checks it
     rust_tests:
@@ -160,7 +160,7 @@ scenarios:
   SCN-DW-015:
     quint_runs: [externalDwnIgnoredWhenNotWatchingTest]
     quint_invariants: [noTerminatedWithoutWatch]
-    quint_actions: [injectExternalDWN, deliverDWN]
+    quint_actions: [injectExternalDWN, deliverDwnWith]
     mbt_replays: [mbt-replays/death-watch.json]
     rust_tests:
       - crates/actor/bundle/tests/death_watch_spec.rs::only_notify_when_watching
@@ -169,7 +169,7 @@ scenarios:
   SCN-DW-016:
     quint_runs: [externalDwnIgnoredWhileTerminatedQueuedTest]
     quint_invariants: [noTerminatedWithoutWatch]
-    quint_actions: [watch, routeClosed, deliverDWN, injectExternalDWN, receiveTerminatedWith]
+    quint_actions: [watch, routeClosedWith, deliverDwnWith, injectExternalDWN, receiveTerminatedWith]
     mbt_replays: [mbt-replays/death-watch.json]
     rust_tests: []
     pekko_sources:
@@ -177,7 +177,7 @@ scenarios:
   SCN-DW-017:
     quint_runs: [restartSilentUntilRetryLimitTest, supervisorRestartSilentUntilRetryLimitTest]
     quint_invariants: [noticeOnlyAfterStop, noDuplicateNotice, parentBeforeWatchers, stoppedWatcherReceivesTerminated]
-    quint_actions: [watch, deliverWatchRequest, beginStop, finishStop, deliverDWN, receiveTerminatedWith]
+    quint_actions: [watch, deliverWatchRequest, beginStop, finishStop, deliverDwnWith, receiveTerminatedWith]
     mbt_replays: [mbt-replays/death-watch.json]
     rust_tests:
       - crates/actor/bundle/tests/death_watch_spec.rs::notify_with_a_terminated_message_once_when_an_actor_is_stopped_but_not_when_restarted
@@ -188,7 +188,7 @@ scenarios:
   SCN-DW-018:
     quint_runs: [recreatedChildTerminatesTest]
     quint_invariants: [noDuplicateNotice, parentBeforeWatchers, stoppedWatcherReceivesTerminated]
-    quint_actions: [watch, deliverWatchRequest, beginStop, finishStop, deliverDWN, receiveTerminatedWith, recreateChild]
+    quint_actions: [watch, deliverWatchRequest, beginStop, finishStop, deliverDwnWith, receiveTerminatedWith, recreateChild]
     mbt_replays: [mbt-replays/death-watch.json]
     rust_tests:
       - crates/actor/bundle/tests/death_watch_spec.rs::be_able_to_watch_a_child_with_the_same_name_after_the_old_died
@@ -198,7 +198,7 @@ scenarios:
   SCN-DW-019:
     quint_runs: [queuedChildIncarnationsBothDeliverTest]
     quint_invariants: [noDuplicateNotice, stoppedWatcherReceivesTerminated]
-    quint_actions: [watch, deliverWatchRequest, beginStop, finishStop, deliverDWN, recreateChild, receiveTerminatedWith]
+    quint_actions: [watch, deliverWatchRequest, beginStop, finishStop, deliverDwnWith, recreateChild, receiveTerminatedWith]
     mbt_replays: [mbt-replays/death-watch.json]
     rust_tests: []
     pekko_sources:
@@ -207,11 +207,41 @@ scenarios:
   SCN-DW-020:
     quint_runs: [queuedChildIncarnationsUnwatchOldTest]
     quint_invariants: [noTerminatedWithoutWatch, stoppedWatcherReceivesTerminated]
-    quint_actions: [watch, deliverWatchRequest, beginStop, finishStop, deliverDWN, recreateChild, unwatch, receiveTerminatedWith]
+    quint_actions: [watch, deliverWatchRequest, beginStop, finishStop, deliverDwnWith, recreateChild, unwatch, receiveTerminatedWith]
     mbt_replays: [mbt-replays/death-watch.json]
     rust_tests: []
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/actor/dungeon/DeathWatch.scala:68-95
+  SCN-DW-021:
+    quint_runs: [askedWatchBehindUnwatchTest, askedAgainTest, queuedRequestsKeepTheInvariantTest]
+    quint_invariants: [stoppedWatcherReceivesTerminated, noTerminatedWithoutWatch]
+    quint_actions: [watch, unwatch, deliverWatchRequest, beginStop, finishStop, deliverDwnWith, receiveTerminatedWith]
+    mbt_replays: [mbt-replays/death-watch-outside.json]
+    rust_tests:
+      - crates/actor/bundle/tests/outside_watch_test.rs::a_watch_behind_an_unwatch_is_told_of_the_end
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/actor/ActorRefProvider.scala:620-627
+      - actor/src/main/scala/org/apache/pekko/actor/dungeon/DeathWatch.scala:183-216
+  SCN-DW-022:
+    quint_runs: [askedWatchBehindStopTest, askedOfClosedWatcherTest]
+    quint_invariants: [closedWatchAnswered, dwnSuppressed]
+    quint_actions: [watch, beginStop, finishStop, routeClosedWith, deliverDwnWith, receiveTerminatedWith]
+    mbt_replays: [mbt-replays/death-watch-outside.json]
+    rust_tests:
+      - crates/actor/bundle/tests/outside_watch_test.rs::a_watch_behind_a_stop_does_not_confirm_that_the_actor_existed
+      - crates/actor/bundle/tests/outside_watch_test.rs::a_watcher_from_before_the_stop_hears_of_it_first
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:303-368
+      - actor/src/main/scala/org/apache/pekko/actor/ActorRef.scala:717-724
+  SCN-DW-023:
+    quint_runs: [askedWatchWhileStoppingTest]
+    quint_invariants: [stoppingWatcherUnwatches]
+    quint_actions: [watch, beginStop, finishStop, deliverWatchRequest]
+    mbt_replays: [mbt-replays/death-watch-outside.json]
+    rust_tests: []
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:247-276
+      - actor/src/main/scala/org/apache/pekko/actor/dungeon/DeathWatch.scala:166-198
 
 # Runs in which a mutated version (FaultMode) breaks an invariant. They are not scenarios and are linked directly to EARS.
 negative_control_runs:
@@ -314,6 +344,18 @@ negative_control_runs:
     ears_ids: [EARS-DW-012]
     breaks: [closedWatchAnswered]
     mbt_replays: [mbt-replays/death-watch-dead-letters-watch-answer.json]
+  finishStopKeepsAskedWatchTest:
+    ears_ids: [EARS-DW-004]
+    breaks: [stoppingWatcherUnwatches]
+    mbt_replays: [mbt-replays/death-watch-outside-mutants.json]
+  closedWatchConfirmsExistenceTest:
+    ears_ids: [EARS-DW-020]
+    breaks: [closedWatchAnswered]
+    mbt_replays: [mbt-replays/death-watch-outside-mutants.json]
+  watchWrittenAheadOfUnwatchTest:
+    ears_ids: [EARS-DW-017, EARS-DW-019]
+    breaks: [stoppedWatcherReceivesTerminated]
+    mbt_replays: [mbt-replays/death-watch-outside-mutants.json]
 
 # Original cases. Named by the ledger node id and the case name (the ledger is not split in two).
 source_cases:

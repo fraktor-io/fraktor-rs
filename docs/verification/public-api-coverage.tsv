@@ -6747,7 +6747,8 @@ pub fn fraktor_testkit::test_kit::TestKit::system(&self) -> &ActorSystem	gap-tes
 pub fn fraktor_testkit::test_kit::TestKit::system_mut(&mut self) -> &mut ActorSystem	gap-testkit-state
 pub fn fraktor_testkit::test_kit::TestKit::test_actor(&self) -> ActorRef	gap-testkit-state
 pub fn fraktor_testkit::test_kit::TestKit::test_kit_settings(&self) -> TestKitSettings	gap-testkit-state
-pub fn fraktor_testkit::test_kit::TestKit::watch(&mut self, target: &ActorRef)	gap-testkit-state
+pub fn fraktor_testkit::test_kit::TestKit::unwatch(&mut self, target: &ActorRef)	testkit-watch-requests
+pub fn fraktor_testkit::test_kit::TestKit::watch(&mut self, target: &ActorRef)	testkit-watch-requests
 pub fn fraktor_testkit::test_kit::TestLatch::count_down(&self)	gap-testkit-state
 pub fn fraktor_testkit::test_kit::TestLatch::is_open(&self) -> bool	gap-testkit-state
 pub fn fraktor_testkit::test_kit::TestLatch::new(count: usize, settings: TestKitSettings) -> Self	gap-testkit-state
@@ -6775,7 +6776,8 @@ pub fn fraktor_testkit::test_kit::TestProbe::receive_while<T>(&mut self, limits:
 pub fn fraktor_testkit::test_kit::TestProbe::ref_handle(&self) -> ActorRef	gap-testkit-state
 pub fn fraktor_testkit::test_kit::TestProbe::send(&self, target: &ActorRef, message: impl Any + Send + Sync)	gap-testkit-state
 pub fn fraktor_testkit::test_kit::TestProbe::set_auto_pilot<P: AutoPilot + 'static>(&self, pilot: P)	gap-testkit-state
-pub fn fraktor_testkit::test_kit::TestProbe::watch(&mut self, target: &ActorRef)	gap-testkit-state
+pub fn fraktor_testkit::test_kit::TestProbe::unwatch(&mut self, target: &ActorRef)	testkit-watch-requests
+pub fn fraktor_testkit::test_kit::TestProbe::watch(&mut self, target: &ActorRef)	testkit-watch-requests
 pub fn fraktor_testkit::test_kit::TestProbe::with_name(system: &mut ActorSystem, name: &str) -> Self	gap-testkit-state
 pub fn fraktor_testkit::test_kit::TestProbe::with_settings(system: &mut ActorSystem, settings: TestKitSettings) -> Self	gap-testkit-state
 pub fn fraktor_testkit::test_kit::expected_messages::ClassOf::matches(&self, message: &Message) -> bool	gap-testkit-state

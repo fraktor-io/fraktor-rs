@@ -29,6 +29,8 @@ mod test_kit_base;
 mod test_kit_impl;
 mod test_latch;
 mod test_probe;
+mod un_watch;
+mod watch;
 
 pub(crate) use actor::TestActor;
 pub(crate) use actor_queue::TestActorQueue;

@@ -338,6 +338,11 @@ name = "optimal_size_exploring_resizer_mbt_test"
 path = "tests/optimal_size_exploring_resizer_mbt_test.rs"
 
 [[test]]
+name = "outside_watch_threads_mbt_test"
+path = "tests/outside_watch_threads_mbt_test.rs"
+required-features = ["std"]
+
+[[test]]
 name = "parallel_executor_lifecycle_mbt_test"
 path = "tests/parallel_executor_lifecycle_mbt_test.rs"
 

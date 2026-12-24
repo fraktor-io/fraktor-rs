@@ -746,14 +746,17 @@ impl WeakActorSystem {
     self.executor.upgrade().map(|executor| executor.boundary_gate())
   }
 
-  /// Registers `watcher` to receive the `Terminated` notice of `target`.
+  /// Asks `watcher` to watch `target` and to receive its `Terminated` notice.
+  ///
+  /// `watcher` does so in its own turn, like
+  /// [`ActorSystem::watch`](crate::kernel::actor::actor_system::ActorSystem::watch).
   pub fn watch(&self, watcher: &ActorRef, target: &ActorRef) {
     Executor::lend(&self.upgrade(), |executor| executor.watch(watcher, target));
   }
 
-  /// Stops `watcher` from receiving the notice of `target`.
+  /// Asks `watcher` to stop watching `target` and to drop its notice.
   ///
-  /// Mirrors `ActorContext.unwatch` reached through a non-owning handle.
+  /// `watcher` does in its own turn what `ActorContext.unwatch` does.
   pub fn unwatch(&self, watcher: &ActorRef, target: &ActorRef) {
     Executor::lend(&self.upgrade(), |executor| executor.unwatch(watcher, target));
   }

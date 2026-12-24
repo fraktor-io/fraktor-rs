@@ -1,0 +1,16 @@
+{
+  "spec": "crates/actor/bundle/specs/death_watch.qnt",
+  "source": "crates/actor/kernel/src/kernel/executor/outside_watch_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-kernel",
+  "role": "positive",
+  "mode": "quint-connect",
+  "negative_controls": [
+    "death-watch-outside-mutants"
+  ],
+  "manifest": "tools/kernel-source-tests/Cargo.toml",
+  "target": "kernel_source_tests",
+  "job": "quint",
+  "step": "quint-connect MBT",
+  "test": "kernel_crate::kernel::executor::executor_value::tests::outside_watch_mbt_test::watch_from_outside_mbt"
+}

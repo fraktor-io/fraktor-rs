@@ -1,7 +1,7 @@
 {
   "spec": "crates/actor/bundle/specs/death_watch.qnt",
   "main": "death_watch",
-  "invariant": "invariant",
+  "invariant": "allButDelivery",
   "max_steps": 5,
   "timeout_sec": 60,
   "full_max_steps": 6,

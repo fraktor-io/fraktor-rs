@@ -18,8 +18,7 @@ current_behavior: >-
   code runs inside either lock, and children are listed by name as in Pekko, so
   only the time an operation takes differs. No counted case observes this
   difference, because none measures that time and the tables are private to the
-  kernel. This entry does not cover timers or deadlines held per system, nor
-  watches registered from outside an actor (#2410).
+  kernel. This entry does not cover timers or deadlines held per system.
 issue: '#2440'
 resolution_plan: >-
   Keep the children, the strategy and the children a parent waits for in that

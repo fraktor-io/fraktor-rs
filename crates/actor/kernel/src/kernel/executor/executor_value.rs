@@ -1697,11 +1697,11 @@ impl SharedTables {
   fn route_non_cell_system_message(&self, target: &ActorRef, message: SystemMessage) {
     match message {
       | SystemMessage::Watch { watchee, watcher } if target == &watcher && target != &watchee && self.owns(target) => {
-        self.add_external_watch(target, &watchee);
+        self.non_cell_watch(target, &watchee);
       },
       | SystemMessage::Unwatch { watchee, watcher } if target == &watcher && target != &watchee && self.owns(target) =>
       {
-        self.unwatch(target, &watchee);
+        self.non_cell_unwatch(target, &watchee);
       },
       | SystemMessage::Watch { watchee, watcher } => self.non_cell_add_watcher(target, watchee, watcher),
       | SystemMessage::Unwatch { watchee, watcher } => self.non_cell_rem_watcher(target, watchee, watcher),
@@ -1833,32 +1833,34 @@ impl SharedTables {
 
   /// Holds the watch beyond this invocation of the guardian's hook.
   ///
-  /// # Panics
+  /// # Errors
   ///
-  /// Panics, as Pekko's `checkWatchingSame` throws, when the guardian
+  /// Returns what Pekko's `checkWatchingSame` throws when the guardian
   /// already watches `target` with a different notice. The comparison runs
   /// the message type's own `PartialEq`, so it runs after the lock is
   /// released; the decision is then taken only if the registration it read
   /// is still the one in the table, and otherwise the registration is read
   /// again.
-  pub(crate) fn watch_as_user_guardian(&self, target: &ActorRef, mut notice: Option<WatchNotice>) {
+  pub(crate) fn watch_as_user_guardian(
+    &self,
+    target: &ActorRef,
+    mut notice: Option<WatchNotice>,
+  ) -> Result<(), IllegalStateException> {
     if self.is_user_guardian(target) {
-      return;
+      return Ok(());
     }
     loop {
       let Some(previous) = self.register_as_user_guardian(target, &mut notice) else {
         break;
       };
-      let same = WatchNotice::is_same(previous.as_ref(), notice.as_ref());
-      if !self.user_guardian_registration_is(target, previous.as_ref()) {
-        continue;
+      let same = WatchNotice::check_watching_same(self.user_guardian(), target, previous.as_ref(), notice.as_ref());
+      if self.user_guardian_registration_is(target, previous.as_ref()) {
+        same?;
+        break;
       }
-      if !same {
-        WatchNotice::fail_watching_same(self.user_guardian(), target, previous.as_ref(), notice.as_ref());
-      }
-      break;
     }
     self.drain_user_guardian_watch_commands();
+    Ok(())
   }
 
   /// Registers the guardian's watch of `target` with `notice`, or returns
@@ -1895,13 +1897,18 @@ impl SharedTables {
     })
   }
 
+  /// Returns whether the built-in user guardian watches `target`.
+  pub(crate) fn user_guardian_is_watching(&self, target: &ActorRef) -> bool {
+    self.inner.with(|s| self.user_guardian_registration(s, target).is_some())
+  }
+
   fn user_guardian_registration<'a>(&self, s: &'a ExecutorState, target: &ActorRef) -> Option<&'a NonCellWatch> {
     s.non_cell_watching
       .iter()
       .find(|entry| self.is_user_guardian(&entry.watcher) && Self::same_watch_target(&entry.watchee, target))
   }
 
-  fn unwatch_as_user_guardian(&self, target: &ActorRef) {
+  pub(crate) fn unwatch_as_user_guardian(&self, target: &ActorRef) {
     let detached = self.inner.with(|s| {
       let pending = s.user_guardian_pending_watches.remove(&target.watch_key());
       let position = s
@@ -3627,7 +3634,7 @@ impl SharedTables {
       | SystemMessage::Failed(failure) => self.handle_failed(cell, mailbox, *failure),
       | SystemMessage::Terminate => self.handle_terminate(cell, mailbox),
       | SystemMessage::Supervise { child } => self.handle_supervise(&cell.self_ref(), &child),
-      | SystemMessage::Watch { watchee, watcher } => self.add_watcher(cell, watchee, watcher),
+      | SystemMessage::Watch { watchee, watcher } => self.add_watcher(cell, mailbox, watchee, watcher),
       | SystemMessage::Unwatch { watchee, watcher } => self.rem_watcher(cell, watchee, watcher),
       | SystemMessage::DeathWatchNotification { actor, existence_confirmed, address_terminated } => {
         self.watched_actor_terminated(cell, mailbox, actor, existence_confirmed, address_terminated);
@@ -3678,7 +3685,7 @@ impl SharedTables {
   }
 
   /// Handles `Watch` in the run of `cell` (Pekko's `DeathWatch.addWatcher`).
-  fn add_watcher(&self, cell: &mut ActorCell, watchee: ActorRef, watcher: ActorRef) {
+  fn add_watcher(&self, cell: &mut ActorCell, mailbox: &Mailbox<ActorCell>, watchee: ActorRef, watcher: ActorRef) {
     let self_ref = cell.self_ref();
     let watchee_self = watchee == self_ref;
     let watcher_self = watcher == self_ref;
@@ -3688,7 +3695,7 @@ impl SharedTables {
         self.publish_debug(&self_ref, &format!("now watched by {watcher}"));
       }
     } else if !watchee_self && watcher_self {
-      self.cell_watch(cell, &watchee);
+      self.cell_watch(cell, mailbox, &watchee);
     }
   }
 
@@ -3709,22 +3716,35 @@ impl SharedTables {
 
   /// Registers `cell` as a watcher of `watchee` and sends the `Watch`.
   ///
-  /// # Panics
-  ///
-  /// Panics, as Pekko's `checkWatchingSame` throws, when `cell` already
-  /// watches `watchee` with a custom notice.
-  fn cell_watch(&self, cell: &mut ActorCell, watchee: &ActorRef) {
+  /// Fails `cell` when it already watches `watchee` with a message of its
+  /// own: what Pekko's `checkWatchingSame` throws fails the actor that handles
+  /// the `Watch` (`ActorCell.scala:542-543`).
+  fn cell_watch(&self, cell: &mut ActorCell, mailbox: &Mailbox<ActorCell>, watchee: &ActorRef) {
     let self_ref = cell.self_ref();
-    if watchee == &self_ref {
-      return;
-    }
     let key = watchee.watch_key();
-    if let Some((_, previous)) = cell.death_watch_mut().watching_entry(&key) {
-      WatchNotice::check_watching_same(&self_ref, watchee, previous.as_ref(), None);
+    let Some((_, previous)) = cell.death_watch_mut().watching_entry(&key) else {
+      cell.death_watch_mut().insert_watching(key, watchee.clone(), None);
+      self.send_system_message(watchee, SystemMessage::Watch { watchee: watchee.clone(), watcher: self_ref });
       return;
-    }
-    cell.death_watch_mut().insert_watching(key, watchee.clone(), None);
-    self.send_system_message(watchee, SystemMessage::Watch { watchee: watchee.clone(), watcher: self_ref });
+    };
+    let Err(error) = WatchNotice::check_watching_same(&self_ref, watchee, previous.as_ref(), None) else {
+      return;
+    };
+    let error = ActorError::from(error);
+    let cause_type = error.cause_type();
+    let failure = Failure {
+      child: self_ref,
+      kind: FailureKind::MessageHandling,
+      cause_name: cause_type,
+      message: Some(error.to_string()),
+      cause_type,
+      cause_payload: Some(ErrorCause::from_actor_error(error)),
+      original_actor: None,
+      initialization_path: None,
+      restart_cause: None,
+      escalation: false,
+    };
+    self.handle_invoke_failure(cell, mailbox, failure, &[]);
   }
 
   /// Removes `cell`'s watch on `watchee` and sends the `Unwatch`.
@@ -4565,22 +4585,16 @@ impl SharedTables {
     drop(notices);
   }
 
-  /// Releases the target-side registration shared by both watch APIs. The
-  /// `Unwatch` of a function reference follows a `Watch` that its target has not
-  /// handled yet, so it goes first and ends both watches of that target.
+  /// Sends one `Unwatch` to each target that either watch API holds for a watcher,
+  /// as a `FunctionRef` that stops does (`ActorRef.scala:899-922`).
   pub(super) fn release_non_cell_watches(&self, ordinary: Vec<NonCellWatch>, functions: Vec<(ActorRef, ActorRef)>) {
     let mut released = BTreeSet::new();
-    for (watcher, watchee) in functions {
+    let ordinary = ordinary.into_iter().map(|watch| (watch.watcher, watch.watchee));
+    for (watcher, watchee) in ordinary.chain(functions) {
       if released.insert((watcher.watch_key(), watchee.watch_key())) {
         let target = watchee.clone();
         self.send_system_message(&target, SystemMessage::Unwatch { watchee, watcher });
       }
-    }
-    for NonCellWatch { watcher, watchee, message } in ordinary {
-      if released.insert((watcher.watch_key(), watchee.watch_key())) {
-        self.remove_target_side_now(&watchee, &watcher);
-      }
-      drop(message);
     }
   }
 
@@ -4725,42 +4739,30 @@ impl SharedTables {
     let _leaked = ManuallyDrop::new(later);
   }
 
-  /// Registers `watcher` to receive the `Terminated` notice of `target`.
+  /// Asks `watcher` to watch `target`.
+  ///
+  /// The `Watch` goes to the watcher, as Pekko sends the watch it asks for
+  /// on behalf of the system guardian (`ActorRefProvider.scala:624`): the
+  /// watcher registers it in its own run and sends the `Watch` of the watched
+  /// actor from there (the second branch of `DeathWatch.addWatcher`).
   pub(crate) fn watch(&self, watcher: &ActorRef, target: &ActorRef) {
-    if watcher != target && !self.owns(watcher) {
+    if watcher != target {
       self.send_system_message(watcher, SystemMessage::Watch { watchee: target.clone(), watcher: watcher.clone() });
-      return;
     }
-    self.add_external_watch(watcher, target);
   }
 
-  fn add_external_watch(&self, watcher: &ActorRef, target: &ActorRef) {
+  /// Registers `watcher`, a reference without a mailbox, as a watcher of
+  /// `target` and sends the `Watch`. Fails the guardian, as
+  /// [`cell_watch`](Self::cell_watch) fails an actor, when it already watches
+  /// `target` with a message of its own.
+  fn non_cell_watch(&self, watcher: &ActorRef, target: &ActorRef) {
     if self.is_user_guardian(watcher) {
-      self.watch_as_user_guardian(target, None);
-      return;
-    }
-    if watcher == target {
-      return;
-    }
-    if self.is_local(watcher) {
-      if let Some(mailbox) = watcher.mailbox_endpoint() {
-        let mailbox = Arc::clone(mailbox);
-        let key = target.watch_key();
-        let existing = mailbox.watching_entry(&key);
-        let Some(existing) = existing else {
-          self.send_system_message(watcher, SystemMessage::Watch { watchee: target.clone(), watcher: watcher.clone() });
-          return;
-        };
-        if let Some((_, previous)) = existing {
-          WatchNotice::check_watching_same(watcher, target, previous.as_ref(), None);
-          return;
-        }
-        mailbox.insert_watching(key, target);
-        if !self.register_target_side_now(target, watcher) {
-          self.send_system_message(target, SystemMessage::Watch { watchee: target.clone(), watcher: watcher.clone() });
-        }
-        return;
+      if let Err(error) = self.watch_as_user_guardian(target, None) {
+        let error = ActorError::from(error);
+        let message = error.to_string();
+        self.guardian_failed(watcher, error.cause_type(), Some(&message), Some(ErrorCause::from_actor_error(error)));
       }
+      return;
     }
     let registered = self.inner.with(|s| {
       if self.is_stopped_own_function(s, watcher)
@@ -4774,58 +4776,9 @@ impl SharedTables {
       s.non_cell_watching.push(NonCellWatch { watcher: watcher.clone(), watchee: target.clone(), message: None });
       true
     });
-    if !registered {
-      return;
-    }
-    if !self.register_target_side_now(target, watcher) {
+    if registered {
       self.send_system_message(target, SystemMessage::Watch { watchee: target.clone(), watcher: watcher.clone() });
     }
-  }
-
-  /// Records `watcher` in the `watched_by` table of `target` when that table
-  /// can be written now, and returns whether it did.
-  fn register_target_side_now(&self, target: &ActorRef, watcher: &ActorRef) -> bool {
-    if self.is_local(target) {
-      if let Some(mailbox) = target.mailbox_endpoint() {
-        if mailbox.is_closed() || !mailbox.is_started() {
-          return false;
-        }
-        let mailbox = Arc::clone(mailbox);
-        let previous = mailbox.insert_watched_by(watcher.watch_key(), watcher);
-        if let Some(previous) = previous {
-          if previous.is_none() && self.is_debug_lifecycle() {
-            self.publish_debug(target, &format!("now watched by {watcher}"));
-          }
-          return true;
-        }
-        return false;
-      }
-    }
-    if target.is_detached() {
-      return true;
-    }
-    self.inner.with(|s| {
-      let live_function = s.function_refs.contains(target);
-      let untold_guardian = [
-        (self.user_guardian(), s.lifecycle.is_told(Guardian::User) || self.has_provided_user_guardian()),
-        (&self.system_guardian, s.lifecycle.is_told(Guardian::System)),
-        (&self.root_guardian, s.lifecycle.is_told(Guardian::Root)),
-      ]
-      .iter()
-      .any(|(guardian, told)| !*told && Self::same_watch_target(target, guardian));
-      if live_function || untold_guardian {
-        if watcher != target
-          && !s
-            .non_cell_watched_by
-            .iter()
-            .any(|(held, held_watcher)| Self::same_watch_target(held, target) && held_watcher == watcher)
-        {
-          s.non_cell_watched_by.push((target.clone(), watcher.clone()));
-        }
-        return true;
-      }
-      false
-    })
   }
 
   /// Returns whether `target` is one of this executor's three guardians and
@@ -4864,43 +4817,20 @@ impl SharedTables {
     self.notify_non_cell_watchers(guardian, true, false);
   }
 
-  /// Returns whether `watcher` watches `target`, reading the watcher's own
-  /// `watching` table.
-  pub(crate) fn is_watching(&self, watcher: &ActorRef, target: &ActorRef) -> bool {
-    if let Some(watching) = watcher.mailbox_endpoint().and_then(|mailbox| mailbox.is_watching(&target.watch_key())) {
-      return watching;
+  /// Asks `watcher` to stop watching `target`, in the watcher's own run as
+  /// [`watch`](Self::watch) does.
+  pub(crate) fn unwatch(&self, watcher: &ActorRef, target: &ActorRef) {
+    if watcher != target {
+      self.send_system_message(watcher, SystemMessage::Unwatch { watchee: target.clone(), watcher: watcher.clone() });
     }
-    self.inner.with(|s| {
-      s.non_cell_watching
-        .iter()
-        .any(|entry| &entry.watcher == watcher && Self::same_watch_target(&entry.watchee, target))
-    })
   }
 
-  /// Stops `watcher` from receiving the notice of `target`.
-  pub(crate) fn unwatch(&self, watcher: &ActorRef, target: &ActorRef) {
-    if watcher != target && !self.owns(watcher) {
-      self.send_system_message(watcher, SystemMessage::Unwatch { watchee: target.clone(), watcher: watcher.clone() });
-      return;
-    }
+  /// Removes the watch of `target` by `watcher`, a reference without a
+  /// mailbox, and sends the `Unwatch`.
+  fn non_cell_unwatch(&self, watcher: &ActorRef, target: &ActorRef) {
     if self.is_user_guardian(watcher) {
       self.unwatch_as_user_guardian(target);
       return;
-    }
-    if self.is_local(watcher) {
-      if let Some(mailbox) = watcher.mailbox_endpoint() {
-        let mailbox = Arc::clone(mailbox);
-        let key = target.watch_key();
-        let removed = mailbox.remove_watching(&key);
-        if let Some((watching, notice)) = removed {
-          self.account_for_removed_notice(notice.as_ref());
-          self.remove_target_side_now(target, watcher);
-          drop((watching, notice));
-          return;
-        }
-        self.send_system_message(watcher, SystemMessage::Unwatch { watchee: target.clone(), watcher: watcher.clone() });
-        return;
-      }
     }
     let (dropped, still_watched) = self.inner.with(|s| {
       let mut kept = Vec::with_capacity(s.non_cell_watching.len());
@@ -4919,60 +4849,8 @@ impl SharedTables {
     });
     drop(dropped);
     if !still_watched {
-      self.remove_target_side_now(target, watcher);
+      self.send_system_message(target, SystemMessage::Unwatch { watchee: target.clone(), watcher: watcher.clone() });
     }
-  }
-
-  /// Removes `watcher` from the `watched_by` table of `target` when it can be
-  /// written now, and otherwise sends the `Unwatch` so the target removes it.
-  fn remove_target_side_now(&self, target: &ActorRef, watcher: &ActorRef) {
-    if self.is_local(target) {
-      if let Some(mailbox) = target.mailbox_endpoint() {
-        if !mailbox.is_closed() {
-          let mailbox = Arc::clone(mailbox);
-          let removed = mailbox.remove_watched_by(&watcher.watch_key());
-          if let Some(removed) = removed {
-            if removed.is_some() && self.is_debug_lifecycle() {
-              self.publish_debug(target, &format!("no longer watched by {watcher}"));
-            }
-            return;
-          }
-        }
-      }
-    }
-    if target.is_detached() {
-      return;
-    }
-    let (handled, dropped) = self.inner.with(|s| {
-      let live_function = s.function_refs.contains(target);
-      let untold_guardian = [
-        (self.user_guardian(), s.lifecycle.is_told(Guardian::User) || self.has_provided_user_guardian()),
-        (&self.system_guardian, s.lifecycle.is_told(Guardian::System)),
-        (&self.root_guardian, s.lifecycle.is_told(Guardian::Root)),
-      ]
-      .iter()
-      .any(|(guardian, told)| !*told && Self::same_watch_target(target, guardian));
-      if live_function || untold_guardian {
-        let mut kept = Vec::with_capacity(s.non_cell_watched_by.len());
-        let mut dropped = Vec::new();
-        for pair in mem::take(&mut s.non_cell_watched_by) {
-          if Self::same_watch_target(&pair.0, target) && &pair.1 == watcher {
-            dropped.push(pair);
-          } else {
-            kept.push(pair);
-          }
-        }
-        s.non_cell_watched_by = kept;
-        (true, dropped)
-      } else {
-        (false, Vec::new())
-      }
-    });
-    drop(dropped);
-    if handled {
-      return;
-    }
-    self.send_system_message(target, SystemMessage::Unwatch { watchee: target.clone(), watcher: watcher.clone() });
   }
 
   /// Runs every mailbox that has work, and delivers every envelope that is

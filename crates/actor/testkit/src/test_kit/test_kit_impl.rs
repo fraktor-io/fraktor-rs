@@ -259,9 +259,21 @@ impl TestKit {
     self.base.child_actor_of(props, name, strategy)
   }
 
-  /// Watches `target` from the test actor.
+  /// Has the test actor watch `target`.
+  ///
+  /// Mirrors `TestKitBase.watch`: the request is a message to the test actor,
+  /// so it waits behind the messages sent before it, and a stopped test actor
+  /// leaves it to dead letters.
   pub fn watch(&mut self, target: &ActorRef) {
     self.base.watch(target);
+  }
+
+  /// Has the test actor stop watching `target`.
+  ///
+  /// Mirrors `TestKitBase.unwatch`: the request is a message to the test actor,
+  /// as that of [`watch`](Self::watch) is.
+  pub fn unwatch(&mut self, target: &ActorRef) {
+    self.base.unwatch(target);
   }
 
   /// Waits at most `max` for the next message and returns it when it is a

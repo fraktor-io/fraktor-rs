@@ -286,11 +286,15 @@ impl ActorSystem {
     Executor::lend(&self.executor, |executor| executor.stop_from_system(target));
   }
 
-  /// Registers `watcher` to receive the `Terminated` notice of `target`.
+  /// Asks `watcher` to watch `target` and to receive its `Terminated` notice.
   ///
-  /// Mirrors `ActorContext.watch`. The target can be an actor from another
-  /// system in the same process, a function reference, or an `ask` reply
-  /// address.
+  /// `watcher` gets a `Watch` system message, as the provider sends one to the
+  /// system guardian (`ActorRefProvider.scala:624-625`), and does in its own
+  /// turn what `ActorContext.watch` does. So this method returns before the
+  /// watch is in place, and a `watcher` that already watches `target` with a
+  /// message of its own (`watch_with`) fails in that turn. The target can be an
+  /// actor from another system in the same process, a function reference, or an
+  /// `ask` reply address.
   pub fn watch(&mut self, watcher: &ActorRef, target: &ActorRef) {
     Executor::lend(&self.executor, |executor| executor.watch(watcher, target));
   }

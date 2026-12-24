@@ -27,6 +27,8 @@ use fraktor_actor_kernel::kernel::message::Message;
 use crate::test_kit::actor_queue::TestActorQueue;
 use crate::test_kit::set_auto_pilot::SetAutoPilot;
 use crate::test_kit::set_ignore::SetIgnore;
+use crate::test_kit::un_watch::UnWatch;
+use crate::test_kit::watch::Watch;
 use crate::test_kit::AutoPilot;
 use crate::test_kit::AutoPilotControl;
 
@@ -53,6 +55,9 @@ pub(crate) type Ignore = Box<dyn Fn(&Message) -> bool + Send>;
 /// [`SetIgnore`] and [`SetAutoPilot`], so a change applies from its place in
 /// the mailbox on. Both belong to one incarnation, as the fields of Pekko's
 /// `TestActor` do, so a restart clears them; the queue outlives the restart.
+/// [`Watch`] and [`UnWatch`] start and end a watch from their place in the
+/// mailbox on. Neither the pilot nor the filter sees any of these four
+/// messages, and none of them is queued.
 pub(crate) struct TestActor {
   queue: Arc<TestActorQueue>,
   ignore: Option<Ignore>,
@@ -87,6 +92,14 @@ impl Actor for TestActor {
   fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
     if let Some(set) = message.downcast_ref::<SetIgnore>() {
       self.ignore = set.take();
+      return Ok(());
+    }
+    if let Some(watch) = message.downcast_ref::<Watch>() {
+      context.watch(watch.target());
+      return Ok(());
+    }
+    if let Some(unwatch) = message.downcast_ref::<UnWatch>() {
+      context.unwatch(unwatch.target());
       return Ok(());
     }
     if let Some(set) = message.downcast_ref::<SetAutoPilot>() {

@@ -73,6 +73,7 @@ mod guardian_stop_mbt_test;
 mod lock_release_test;
 mod mailbox_place_test;
 mod non_user_guardian_failure_test;
+mod outside_watch_mbt_test;
 mod pool_drain_idle_mbt_test;
 mod pooled_boundary_delivery_mbt_test;
 mod pooled_ticket_test;
@@ -166,6 +167,22 @@ impl SharedTables {
 
   fn with_parent_entry<R>(&self, parent: &ActorRef, f: impl FnOnce(&ParentEntry) -> R) -> Option<R> {
     self.inner.with(|s| s.parent_entry(parent).map(f))
+  }
+
+  /// Returns whether `watcher` watches `target`, by the table of the actor in
+  /// its slot or by the table of the references without a mailbox.
+  pub(crate) fn is_watching(&self, watcher: &ActorRef, target: &ActorRef) -> bool {
+    let key = target.watch_key();
+    watcher
+      .mailbox_endpoint()
+      .and_then(|mailbox| mailbox.with_cell_mut(|cell| cell.death_watch_mut().is_watching(&key)))
+      .unwrap_or_else(|| {
+        self.inner.with(|s| {
+          s.non_cell_watching
+            .iter()
+            .any(|entry| &entry.watcher == watcher && Self::same_watch_target(&entry.watchee, target))
+        })
+      })
   }
 
   fn put_cell(&self, cell: Box<ActorCell>) {
@@ -1453,7 +1470,14 @@ fn external_child_releases_its_pending_death_watch_notification_on_start_or_abor
         SupervisorStrategy::default_strategy(),
       )
       .unwrap();
-    executor.watch(&child, &watchee);
+    executor.send_system_message(
+      &child,
+      SystemMessage::DeathWatchNotification {
+        actor: watchee.clone(),
+        existence_confirmed: false,
+        address_terminated: false,
+      },
+    );
     assert_eq!(executor.manual.pending_dwms(), 1);
 
     // Keep a second notice pending without scheduling its mailbox. It makes
@@ -1568,6 +1592,21 @@ fn stale_register_does_not_watch_a_live_actor_without_channels() {
   assert!(!executor.is_watching(&pair.0, &pair.1));
   deliver_subscription_notice(&mut executor, &watcher, &target, true, &bus);
   assert!(!executor.is_watching(&pair.0, &pair.1));
+}
+
+// Pekko's `FunctionRef` reports a `Watch` or an `Unwatch` that names it on both
+// sides as a bug and changes nothing (ActorRef.scala:985-987, 1019-1021).
+#[test]
+fn a_function_reference_ignores_a_watch_of_itself() {
+  let executor = death_watch_executor();
+  let reference = executor.function_ref("self", |_, _| panic!("a reference does not hear of itself"));
+  for message in [
+    SystemMessage::Watch { watchee: reference.clone(), watcher: reference.clone() },
+    SystemMessage::Unwatch { watchee: reference.clone(), watcher: reference.clone() },
+  ] {
+    executor.send_system_message(&reference, message);
+    assert!(!executor.is_watching(&reference, &reference));
+  }
 }
 
 struct TerminationRecorder(Arc<Mutex<Vec<ActorRef>>>);
@@ -2018,25 +2057,32 @@ impl Executor {
     Self::new_with_scheduler(root, boundary, SchedulerSettings::defaults(), None, FatalErrorSettings::defaults(), false)
   }
 
-  /// Registers `watcher` for `target` with `message` as the notice, by
-  /// running the watcher's own `ActorContext::watch_with` on its cell's
-  /// lent state, as a lifecycle hook does. The user guardian's watches do
-  /// not read the cell's state.
-  pub(crate) fn watch_with<M: Any + Send + Sync + PartialEq>(&self, watcher: &ActorRef, target: &ActorRef, message: M) {
-    let mailbox = self.mailbox_of(watcher);
+  /// Runs `act` with the own `ActorContext` of `actor` on its cell's lent
+  /// state, as a lifecycle hook does. The user guardian's watches do not read
+  /// the cell's state.
+  pub(crate) fn in_context_of(&self, actor: &ActorRef, act: impl FnOnce(&mut ActorContext<'_>)) {
+    let mailbox = self.mailbox_of(actor);
     let lent =
       mailbox.as_ref().and_then(|mailbox| mailbox.with_cell_mut(|cell| (cell.take_stack(), cell.take_local_state())));
     let (mut stack, mut local) = lent.unwrap_or_else(|| {
-      assert!(self.is_user_guardian(watcher), "watch_with needs the watcher's cell");
+      assert!(self.is_user_guardian(actor), "the context of an actor needs its cell");
       (BehaviorStack::new(), CellLocalState::unlimited())
     });
-    ActorContext::new(watcher, self.dead_letters(), self, &mut stack, &mut local).watch_with(target, message);
+    act(&mut ActorContext::new(actor, self.dead_letters(), self, &mut stack, &mut local));
     if let Some(mailbox) = mailbox {
       mailbox.with_cell_mut(|cell| {
         cell.restore_stack(stack);
         cell.restore_local_state(local);
       });
     }
+  }
+
+  /// Registers `watcher` for `target` with `message` as the notice, in the
+  /// watcher's own context.
+  pub(crate) fn watch_with<M: Any + Send + Sync + PartialEq>(&self, watcher: &ActorRef, target: &ActorRef, message: M) {
+    self.in_context_of(watcher, |context| {
+      context.watch_with(target, message);
+    });
   }
 }
 

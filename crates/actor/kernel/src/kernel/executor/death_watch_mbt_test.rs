@@ -457,7 +457,9 @@ impl World {
     let args = Self::arguments(action);
     match action.split('(').next().unwrap_or(action) {
       | "watch" | "watchForeignClosedFault" => {
-        self.executor_of(args[0]).watch(self.actor(args[0]), self.actor(args[1]))
+        self.executor_of(args[0]).in_context_of(self.actor(args[0]), |context| {
+          context.watch(self.actor(args[1]));
+        });
       },
       | "unwatch" => {
         let target = if args[1] == "c" {
@@ -467,7 +469,9 @@ impl World {
         } else {
           self.actor(args[1])
         };
-        self.executor_of(args[0]).unwatch(self.actor(args[0]), target);
+        self.executor_of(args[0]).in_context_of(self.actor(args[0]), |context| {
+          context.unwatch(target);
+        });
       },
       | "beginStop" => self.executor_of(args[0]).stop(self.actor(args[0])),
       | "restart" | "restartKeepWatchFault" => self.actor(args[0]).tell(FAIL, self.actor("d").clone()),

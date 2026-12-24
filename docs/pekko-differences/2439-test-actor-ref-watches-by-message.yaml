@@ -1,0 +1,22 @@
+category: Temporary
+topic: TestActorRef asks its actor by message to watch and unwatch
+pekko_source: >-
+  testkit/src/main/scala/org/apache/pekko/testkit/TestActorRef.scala:142,151,
+  actor/src/main/scala/org/apache/pekko/actor/dungeon/DeathWatch.scala:36-50,68-80,126-132
+current_behavior: >-
+  In Pekko, TestActorRef.watch and unwatch call the cell of the actor on the
+  thread of the test. In fraktor, they send the actor a Watch or an Unwatch system
+  message, because only the run of an actor reads and writes its tables. An idle
+  actor on the calling-thread dispatcher handles the message before the call
+  returns, so the watch is in place at the same moment as in Pekko. Two things
+  differ. If the actor already watches the subject with a message of its own
+  (watch_with), the plain watch fails the actor, where Pekko throws the
+  IllegalStateException in the test. If the actor is not idle, or if the test gave
+  it another dispatcher, it registers the watch in its next run, so a stop that
+  the test sends right after the call can reach the subject first. No counted case
+  observes this difference.
+issue: '#2439'
+resolution_plan: >-
+  Let the test take the turn of the actor and call its cell, once #2439 makes the
+  turn a mark in the status of the mailbox that keeps every other run out.
+status: open

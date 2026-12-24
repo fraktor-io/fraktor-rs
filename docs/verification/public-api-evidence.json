@@ -4794,6 +4794,15 @@
     ],
     "scope": "倍率ごとに試験の時間を倍率どおりに伸縮し、actor system の設定と同じ値になることを、複数の倍率と長さで照合する。"
   },
+  "testkit-watch-requests": {
+    "mbt": [
+      "test-actor-watch"
+    ],
+    "quint": [
+      "crates/actor/testkit/specs/test_actor_watch.qnt#invariant"
+    ],
+    "scope": "TestKit and TestProbe tell the test actor a message for each watch and unwatch. The test actor acts on the requests in the order of the messages sent to it, an unwatch withdraws the watch asked before it, and a stopped test actor leaves the requests to dead letters."
+  },
   "timeout-cancel-task": {
     "lean": [
       "tools/lean/product/ReceiveTimeout/Proofs.lean#cancel_task_refines"

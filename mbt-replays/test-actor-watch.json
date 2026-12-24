@@ -1,0 +1,16 @@
+{
+  "spec": "crates/actor/testkit/specs/test_actor_watch.qnt",
+  "source": "crates/actor/testkit/src/test_kit/test_actor_watch_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-testkit",
+  "mode": "quint-connect",
+  "package": "fraktor-testkit",
+  "target": "fraktor_testkit",
+  "job": "quint",
+  "step": "quint-connect MBT",
+  "role": "positive",
+  "negative_controls": [
+    "test-actor-watch-mutants"
+  ],
+  "test": "test_kit::test_kit_base::tests::test_actor_watch_mbt_test::test_actor_watch_matches_quint_spec"
+}

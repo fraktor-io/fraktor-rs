@@ -5,7 +5,7 @@
 // pair and of one parent that starts children.
 // Watch and unwatch drive a system to idle. Their log delta belongs to
 // the watchee, as in Pekko dungeon/DeathWatch.scala:184–209 and
-// SharedTables::{add_watcher,rem_watcher,register_target_side_now,remove_target_side_now}.
+// SharedTables::{add_watcher,rem_watcher}.
 // System-message dispatch, stopped cells, and cross-system routing are in
 // death_watch.qnt.
 // A child's init puts Create on its own queue and Supervise on its parent's

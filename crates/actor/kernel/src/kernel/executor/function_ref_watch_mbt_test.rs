@@ -280,6 +280,25 @@ fn a_reference_that_watches_twice_hears_once_until_both_watches_are_over() {
   }
 }
 
+/// What both watches of a reference send reaches the target in the order of the calls.
+#[test]
+fn a_watch_from_outside_keeps_its_place_among_the_calls_of_the_reference() {
+  let own: fn(&Pair) = |pair| pair.call(Call::Watch)();
+  let own_ends: fn(&Pair) = |pair| pair.call(Call::Unwatch)();
+  let outside: fn(&Pair) = |pair| pair.executor.watch(&pair.watcher.as_actor_ref(), &pair.target);
+  let outside_ends: fn(&Pair) = |pair| pair.executor.unwatch(&pair.watcher.as_actor_ref(), &pair.target);
+  for kind in KINDS {
+    for (calls, notices) in [(vec![own, own_ends, outside], 1), (vec![outside, own, own_ends, outside_ends], 0)] {
+      let pair = Pair::new(kind);
+      calls.iter().for_each(|call| call(&pair));
+      pair.run()();
+      assert_eq!(pair.is_listed(), notices == 1, "{kind:?}: the target has handled {} calls", calls.len());
+      pair.end()();
+      assert_eq!(pair.told().len(), notices, "{kind:?}: the target ended after {} calls", calls.len());
+    }
+  }
+}
+
 /// A reference that watches itself is on no list. Its `Unwatch` comes back to it and
 /// changes nothing, also when it has ended (`ActorRef.scala:985-988`, `:1019-1024`).
 #[test]
