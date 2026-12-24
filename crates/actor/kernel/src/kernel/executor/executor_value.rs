@@ -671,8 +671,11 @@ pub(super) struct ExecutorState {
   drained_system_callbacks: Vec<SystemTerminationCallback>,
   /// Self-reference held when `ActorSystem::drop` times out on a pooled
   /// system, keeping the runtime alive until background threads finish
-  /// termination (`FinishOnDrop::drop` clears it).
+  /// termination (`CompleteOnDrop::drop` clears it).
   self_keep_alive: Option<Arc<Executor>>,
+  /// Set once `CompleteOnDrop` arms termination completion so a concurrent
+  /// `keep_alive_until_terminated` cannot store a self-reference afterwards.
+  keep_alive_closed: bool,
   pub(super) dead_letter_listener: Option<ActorRef>,
   /// Parents whose `child_terminated` hook attempted to spawn a child while
   /// terminating, keyed per parent actor so concurrent hooks never interfere (C1).
@@ -1201,6 +1204,7 @@ impl Executor {
       pending_stop_callbacks: Vec::new(),
       drained_system_callbacks: Vec::new(),
       self_keep_alive: None,
+      keep_alive_closed: false,
       dead_letter_listener: None,
       hook_child_creation_refused: BTreeSet::new(),
       clock_generation: ClockGeneration::initial(),
@@ -3965,6 +3969,7 @@ impl SharedTables {
     let mut stack = cell.take_stack();
     let mut local = cell.take_local_state();
     local.reset_incarnation();
+    local.stash.clear();
     let frame = cell.enter_hook_frame();
     let dead_letters = self.dead_letters();
     let creation_failure = cell.take_creation_failure();
@@ -5263,21 +5268,18 @@ impl SharedTables {
   /// system has to follow (#2317, #2543). An executor that runs the task
   /// inline leaves it to the caller's drive (#1229), and without a pool that
   /// drive is all there is.
-  /// Returns whether the system's default dispatcher is backed by a pool.
-  pub(crate) fn has_pool(&self) -> bool {
-    self.manual.pool().is_some()
+  /// Tries to hand deferred end-of-system work to the default pool thread.
+  /// Returns `true` only when the default dispatcher has a pool executor that
+  /// accepted the ticket for asynchronous execution (not inline on the caller).
+  pub(crate) fn try_hand_end_to_pool(&self) -> bool {
+    self.manual.pool().is_some_and(|pool| pool.has_default_executor())
+      && self.internal_task_executor.try_execute_async(Box::new(|| {}))
   }
 
   fn hand_end_to_pool(&self) {
     if self.manual.pool().is_some() {
       self.internal_task_executor.execute(Box::new(|| {}));
     }
-  }
-
-  /// Tries to hand deferred end-of-system work to a pool thread. Returns
-  /// `true` when the pool accepted the ticket for asynchronous execution.
-  fn try_hand_end_to_pool(&self) -> bool {
-    self.manual.pool().is_some() && self.internal_task_executor.try_execute_async(Box::new(|| {}))
   }
 
   /// Lets the end of the system go on, once a place in the count of the live work
@@ -7579,9 +7581,10 @@ impl SharedTables {
     } else {
       let mut context =
         ActorContext::with_current_message(&target, hook_sender, self, &mut old_stack, &mut local, failed_current);
-      run_actor_hook(catcher, false, || cell.pre_restart(&mut context, &reason, failed_message.as_ref()))
+      let outcome = run_actor_hook(catcher, false, || cell.pre_restart(&mut context, &reason, failed_message.as_ref()));
+      local.stash.clear();
+      outcome
     };
-    local.stash.clear();
     cell.restore_local_state(local);
     drop(frame);
     if let HookOutcome::Failed { message, cause: pre_cause, .. } = pre_restart_failed {
@@ -7670,6 +7673,7 @@ impl SharedTables {
     let old_stack = cell.take_stack();
     let mut local = cell.take_local_state();
     local.reset_incarnation();
+    local.stash.clear();
     let catcher = self.failure_catcher();
     let mut stack = BehaviorStack::new();
     let frame = cell.enter_hook_frame();
@@ -8200,14 +8204,23 @@ impl Executor {
     // On a pooled system, termination callbacks must execute on the default
     // dispatcher rather than inline on an arbitrary caller thread
     // (`ActorSystem.scala:1031,1335-1363`). If a pool thread accepts the
-    // handoff, leave deferred end work for `settle_on_pool`.
-    if !on_pool_thread && executor.has_deferred_end() && executor.try_hand_end_to_pool() {
-      return match result {
-        | Ok(value) => value,
-        | Err(payload) => execution_host::resume_panic(payload),
-      };
-    }
-    let (callbacks, pending_completion) = executor.take_deferred_end();
+    // handoff, leave deferred end work for `settle_on_pool`. When no deferred
+    // end is waiting on a non-pool caller, do not call `take_deferred_end`
+    // afterwards so a concurrent termination cannot be stolen inline.
+    let (callbacks, pending_completion) = if !on_pool_thread {
+      if !executor.has_deferred_end() {
+        (Vec::new(), false)
+      } else if executor.try_hand_end_to_pool() {
+        return match result {
+          | Ok(value) => value,
+          | Err(payload) => execution_host::resume_panic(payload),
+        };
+      } else {
+        executor.take_deferred_end()
+      }
+    } else {
+      executor.take_deferred_end()
+    };
     let pending_completion = pending_completion.then(|| executor.pending_completion());
     let has_deferred = pending_completion.is_some() || !callbacks.is_empty();
     let deferred_completion =
@@ -8274,13 +8287,10 @@ impl Executor {
   /// Moves the end of the system on where a thread of the pools has drained
   /// the internal tasks, as it does where a run returns (#2317).
   /// Keeps `this` alive until background termination completes and
-  /// `FinishOnDrop` clears the self-reference.
+  /// `CompleteOnDrop` clears the self-reference.
   pub(crate) fn keep_alive_until_terminated(this: &Arc<Executor>) {
-    if this.is_terminated() {
-      return;
-    }
     this.inner.with(|s| {
-      if !this.is_terminated() {
+      if !s.keep_alive_closed {
         s.self_keep_alive = Some(Arc::clone(this));
       }
     });
@@ -8591,23 +8601,29 @@ struct FinishOnDrop<'a> {
 
 impl Drop for FinishOnDrop<'_> {
   fn drop(&mut self) {
-    let completion = CompleteOnDrop(self.pending.take());
-    if completion.0.is_some() {
+    let completion = CompleteOnDrop { shared: self.shared, pending: self.pending.take() };
+    if completion.pending.is_some() {
       self.shared.stop_scheduler();
     }
-    let keep_alive = self.shared.inner.with(|s| s.self_keep_alive.take());
-    drop(keep_alive);
   }
 }
 
 // Completes the end also when the scheduler of a user panics while it closes
 // on a host that cannot catch the panic.
-struct CompleteOnDrop(Option<PendingCompletion>);
+struct CompleteOnDrop<'a> {
+  shared: &'a SharedTables,
+  pending: Option<PendingCompletion>,
+}
 
-impl Drop for CompleteOnDrop {
+impl Drop for CompleteOnDrop<'_> {
   fn drop(&mut self) {
-    if let Some((reservations, completion)) = self.0.take() {
+    if let Some((reservations, completion)) = self.pending.take() {
       reservations.arm_completion(completion);
+      let keep_alive = self.shared.inner.with(|s| {
+        s.keep_alive_closed = true;
+        s.self_keep_alive.take()
+      });
+      drop(keep_alive);
     }
   }
 }
