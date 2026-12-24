@@ -7,12 +7,12 @@
 #![cfg(loom)]
 
 use std::panic::{self, AssertUnwindSafe};
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use fraktor_actor_port::{define_execution_host, ExecutionHost, PanicPayload, WakeSignal};
-use kernel_loom_tests::bounded_wait::{self, Version};
+use kernel_loom_tests::atomics::LeftOut;
+use kernel_loom_tests::bounded_wait::{self, Version, WATCHED};
+use kernel_loom_tests::explore;
 use kernel_loom_tests::loom_wait_signal::LoomWaitSignal;
 
 /// The host of the models: its wait clock never moves, so a wait ends only
@@ -47,26 +47,11 @@ impl ExecutionHost for LoomHost {
 
 define_execution_host!(LoomHost);
 
-/// Runs `model` under loom, prints how many interleavings it tried and how
-/// long that took, and returns the message of the failure it found, if any.
+/// Runs `model` under loom with `WATCHED` atomics visible, prints how many
+/// interleavings it tried and how long that took, and returns the message of
+/// the failure it found, if any.
 fn explore(name: &str, model: fn()) -> Option<String> {
-  let started = Instant::now();
-  let iterations = Arc::new(AtomicUsize::new(0));
-  let counted = Arc::clone(&iterations);
-  let outcome = panic::catch_unwind(AssertUnwindSafe(|| {
-    loom::model(move || {
-      counted.fetch_add(1, Ordering::Relaxed);
-      model();
-    });
-  }));
-  println!("{name}: {} interleavings, {:?}", iterations.load(Ordering::Relaxed), started.elapsed());
-  outcome.err().map(|payload| {
-    payload
-      .downcast_ref::<String>()
-      .cloned()
-      .or_else(|| payload.downcast_ref::<&str>().map(|message| (*message).to_owned()))
-      .unwrap_or_default()
-  })
+  explore::explore(name, WATCHED, LeftOut::Nothing, model)
 }
 
 #[test]

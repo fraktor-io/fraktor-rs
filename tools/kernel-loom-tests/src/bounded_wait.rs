@@ -3,12 +3,12 @@
 //! A sender that waits for room in a full bounded mailbox, with the mailbox
 //! closing and its queue taken from on other threads (#1223, #1264).
 //!
-//! The mailbox is the kernel's own, with its gate and its queue on
-//! [`LoomLockFactory`], so loom tries every order of the sender's offer and
-//! wait against the other threads. A wait ends only when its signal is
-//! raised: the host of the models has no clock that runs out, so a sender
-//! that nothing wakes shows up as a deadlock, where the product would sleep
-//! until its push time-out.
+//! The mailbox is the kernel's own, with its status, drain flag, and queue on
+//! loom (`WATCHED` and [`LoomLockFactory`]), so loom tries every order of the
+//! sender's offer and wait against the other threads. A wait ends only when its
+//! signal is raised: the host of the models has no clock that runs out, so a
+//! sender that nothing wakes shows up as a deadlock, where the product would
+//! sleep until its push time-out.
 
 use alloc::boxed::Box;
 use alloc::vec::Vec;
@@ -28,6 +28,9 @@ use crate::kernel::message::{Envelope, Message};
 use crate::kernel::sync::{Arc, Weak};
 use crate::loom_lock_factory::LoomLockFactory;
 use fraktor_actor_kernel_domain::actor::Address;
+
+/// The files whose atomics loom sees in these models.
+pub const WATCHED: &[&str] = &["mailbox/status.rs", "dispatch/mailbox.rs"];
 
 /// A push time-out no model runs out: the host's wait clock does not move.
 use loom::thread;
@@ -59,6 +62,9 @@ pub fn queue(capacity: usize, version: Version) -> Arc<dyn MessageQueue> {
 /// The sender's envelope must come back to it, refused.
 pub fn close_while_a_sender_offers(version: Version) {
   let mailbox = Arc::new(mailbox(queue(0, version)));
+  // Touch watched atomics before spawning so loom orders their initialization
+  // before both threads (`atomics.rs`).
+  assert!(!mailbox.is_closed());
   let sender = {
     let mailbox = Arc::clone(&mailbox);
     thread::spawn(move || mailbox.enqueue(envelope(1)).is_err())
