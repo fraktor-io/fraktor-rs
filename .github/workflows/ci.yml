@@ -47,11 +47,11 @@ on:
         description: Outcome of the docs-check job's fast gates step
         value: ${{ jobs.docs-check.outputs.last-step-result }}
       merge-group-preflight-result:
-        description: Outcome of the merge-group-preflight Stage 1 job's last step (empty when skipped)
+        description: Outcome of the merge-group-preflight job's last step (empty when skipped)
         value: ${{ jobs.merge-group-preflight.outputs.last-step-result }}
       merge-group-tests-result:
-        description: Outcome of the merge-group-tests Stage 2 job's last step (empty when skipped)
-        value: ${{ jobs.merge-group-tests.outputs.last-step-result }}
+        description: Outcome of the last step of both merge-group-tests shards (each shard by name when they differ, empty when skipped)
+        value: ${{ jobs.merge-group-tests.outputs.shard-1-result != jobs.merge-group-tests.outputs.shard-2-result && format('shard 1 {0}, shard 2 {1}', jobs.merge-group-tests.outputs.shard-1-result, jobs.merge-group-tests.outputs.shard-2-result) || jobs.merge-group-tests.outputs.shard-1-result }}
   # Runs the jobs on a branch without a PR, e.g. to see a test fail before
   # its fix: `gh workflow run ci.yml --ref <branch> -f jobs=check`. Such a
   # run reports no required check. Usage: docs/design/ci-branch-run.md.
@@ -110,7 +110,7 @@ jobs:
     # the hourly run, runs the check. A Draft PR skips this job and
     # every other job that takes a self-hosted runner, so Drafts leave those
     # runners to the merge queue; marking the PR ready runs them (#640).
-    # merge_group runs the two-stage fail-fast pipeline instead (#2070).
+    # merge_group runs merge-group-preflight and merge-group-tests instead (#2070).
     needs: [pr-ci-jobs, check-tests-workspace]
     if: ${{ !cancelled() && github.event_name != 'merge_group' && needs.check-tests-workspace.result == 'success' && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'check') && needs.pr-ci-jobs.outputs.docs-only != 'true' && !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}
     # Merge groups run on the ephemeral self-hosted runners (`fraktor-mq`),
@@ -367,7 +367,7 @@ jobs:
     # the hourly run, runs the check. A Draft PR skips this job and
     # every other job that takes a self-hosted runner, so Drafts leave those
     # runners to the merge queue; marking the PR ready runs them (#640).
-    # merge_group runs the two-stage fail-fast pipeline instead (#2070).
+    # merge_group runs merge-group-preflight and merge-group-tests instead (#2070).
     needs: [pr-ci-jobs, schedule-gate]
     if: ${{ !cancelled() && github.event_name != 'merge_group' && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'check') && needs.pr-ci-jobs.outputs.docs-only != 'true' && (github.event_name != 'schedule' || github.event.schedule == '17 3 * * *' || (needs.schedule-gate.result == 'success' && needs.schedule-gate.outputs.defer != 'true')) && !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}
     # Merge groups run on the ephemeral self-hosted runners (`fraktor-mq`),
@@ -762,12 +762,10 @@ jobs:
           FULL_CHECK: ${{ steps.verify.outputs.full-check }}
         run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- check-workflows --publish
 
-  # Stage 1 of the two-stage fail-fast merge_group pipeline (#2070, #2151).
-  # Runs in parallel with fast-gates on merge_group (non-docs-only): verifies merge_group
-  # parents, checks ignored-test issue closures, computes affected crates + transitive
-  # reverse dependents, runs syn-check, and runs xtask workflow replays. Workspace test
-  # compilation is owned by merge-group-tests (each shard builds its own half, #2177) rather
-  # than running a throwaway `--no-run` build here.
+  # Runs beside fast-gates and merge-group-tests on merge_group (non-docs-only, #2070, #2151):
+  # verifies merge_group parents, checks ignored-test issue closures, runs syn-check, and runs
+  # xtask workflow replays. Workspace test compilation is owned by merge-group-tests (each shard
+  # builds its own half, #2177) rather than running a throwaway `--no-run` build here.
   merge-group-preflight:
     needs: pr-ci-jobs
     if: ${{ !cancelled() && github.event_name == 'merge_group' && needs.pr-ci-jobs.outputs.docs-only != 'true' }}
@@ -790,8 +788,6 @@ jobs:
     env:
       CARGO_PROFILE_TEST_DEBUG: line-tables-only
     outputs:
-      scope-mode: ${{ steps.scope.outputs.scope-mode }}
-      scope-packages: ${{ steps.scope.outputs.scope-packages }}
       last-step-result: ${{ steps.workflow_replays.outcome }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -822,13 +818,6 @@ jobs:
             tools/lean/correspondence
             tools/ledger-domain
             tools/module-file-domain
-      - name: Compute merge group test scope
-        id: scope
-        shell: bash
-        env:
-          BASE_SHA: ${{ github.event.merge_group.base_sha }}
-          HEAD_SHA: ${{ github.event.merge_group.head_sha }}
-        run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- merge-group-scope --base "$BASE_SHA" --head "$HEAD_SHA" --github-output "$GITHUB_OUTPUT"
       - name: syn checker
         shell: bash
         env:
@@ -853,18 +842,18 @@ jobs:
           cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- xtask-tests
           PATH="$PWD/node_modules/.bin:$PATH" cargo test --locked --manifest-path tools/xtask/Cargo.toml --test workflows_policy_mbt --test merge_group_gate_mbt
 
-  # Stage 2 of the two-stage fail-fast merge_group pipeline (#2070, #2151).
-  # Starts as soon as merge-group-preflight succeeds (running in parallel with fast-gates,
-  # while Fraktor CI Gate still requires fast-gates, merge-group-preflight, and
-  # merge-group-tests to all succeed). Each shard builds its own half of the test executables with
-  # the features of the whole workspace (`--workspace`), and shard 1 also builds the libraries
-  # without their unit tests and the examples. A shard first asks Cargo whether both halves
-  # together are what `cargo test --workspace` builds, and fails without a fallback if not
-  # (#2177). It runs its half with --fail-fast and strategy.fail-fast: true over affected crates +
-  # transitive reverse dependents (or all of its half when fail-closed).
+  # Starts beside merge-group-preflight and fast-gates and waits for neither; Fraktor CI Gate
+  # requires all three to succeed (#2070, #2151). A failed preflight does not stop these jobs:
+  # cancelling them would need a token that may write actions. Each shard builds its own half of
+  # the test executables with the features of the whole workspace (`--workspace`), and shard 1
+  # also builds the libraries without their unit tests and the examples. A shard first asks Cargo
+  # whether both halves together are what `cargo test --workspace` builds, and fails without a
+  # fallback if not (#2177). It runs its half with --fail-fast and strategy.fail-fast: true over
+  # affected crates + transitive reverse dependents (or all of its half when fail-closed). Each
+  # shard computes that scope from the same base and head.
   merge-group-tests:
-    needs: [pr-ci-jobs, merge-group-preflight]
-    if: ${{ !cancelled() && github.event_name == 'merge_group' && needs.pr-ci-jobs.outputs.docs-only != 'true' && needs.merge-group-preflight.result == 'success' }}
+    needs: pr-ci-jobs
+    if: ${{ !cancelled() && github.event_name == 'merge_group' && needs.pr-ci-jobs.outputs.docs-only != 'true' }}
     strategy:
       fail-fast: true
       matrix:
@@ -886,14 +875,18 @@ jobs:
     env:
       NEXTEST_TEST_THREADS: "8"
       CARGO_PROFILE_TEST_DEBUG: line-tables-only
+    # One name per shard: the last shard to end would overwrite an output that both set.
     outputs:
-      last-step-result: ${{ steps.run.outcome }}
+      shard-1-result: ${{ matrix.shard == 1 && steps.run.outcome || '' }}
+      shard-2-result: ${{ matrix.shard == 2 && steps.run.outcome || '' }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
       - uses: ./.github/actions/workspace-rust
       - uses: ./.github/actions/cargo-build-jobs
         with:
           divisor: '3'
+      # Fetches the group's base too: without it the scope step reads no diff and runs every test.
+      - *verify_group
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           key: check-tests-${{ runner.arch }}
@@ -905,11 +898,18 @@ jobs:
         run: makers ci-check-workflows-download
       - name: install-nextest
         run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- install-nextest "$RUNNER_TEMP/nextest.tar.gz" "$RUNNER_TEMP/nextest-bin"
+      - name: Compute merge group test scope
+        id: scope
+        shell: bash
+        env:
+          BASE_SHA: ${{ github.event.merge_group.base_sha }}
+          HEAD_SHA: ${{ github.event.merge_group.head_sha }}
+        run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- merge-group-scope --base "$BASE_SHA" --head "$HEAD_SHA" --github-output "$GITHUB_OUTPUT"
       - name: Run merge group test shard
         id: run
         env:
-          SCOPE_MODE: ${{ needs.merge-group-preflight.outputs.scope-mode }}
-          SCOPE_PACKAGES: ${{ needs.merge-group-preflight.outputs.scope-packages }}
+          SCOPE_MODE: ${{ steps.scope.outputs.scope-mode }}
+          SCOPE_PACKAGES: ${{ steps.scope.outputs.scope-packages }}
         run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- check-run --merge-group-shard "${{ matrix.shard }}/2" --scope-mode "$SCOPE_MODE" --packages "$SCOPE_PACKAGES"
 
   # The fast gates run beside the Rust steps of check (#2704). In one job

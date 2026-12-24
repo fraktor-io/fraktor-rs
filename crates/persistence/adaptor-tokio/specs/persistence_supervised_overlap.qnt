@@ -20,6 +20,11 @@
 // Pekko v2.0.0 sources (persistence/src/main):
 // - scala/org/apache/pekko/persistence/journal/AsyncWriteJournal.scala:242-271, 489 (the journal actor
 //   hands the requests to the store one by one in the order of its mailbox, and does not wait for their ends)
+// - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:262-294, Dispatcher.scala:146-171 and
+//   actor/src/main/resources/reference.conf:622 (one run of a mailbox takes up to five requests on one thread of the
+//   dispatcher, so a request that blocks this thread delays the requests behind it)
+// - AsyncWriteJournal.scala:80, 230-236, 271, 366-372, 427-435 (the ends of earlier journal requests run on the other
+//   threads of the dispatcher and do not pass through the journal actor, so a blocked request does not delay them)
 // - AsyncWriteJournal.scala:86-99 and actor/src/main/scala/org/apache/pekko/pattern/CircuitBreaker.scala:804-857
 //   (a call that exceeds its limit fails for the caller, goes on in the store, and its late result is dropped)
 // - AsyncWriteJournal.scala:230-244, 579-600 and resources/reference.conf:160-173 (by default the replies
@@ -37,6 +42,13 @@
 //   the caller at once, and the store can lose the calls that it has not finished. Pekko runs the plugins on a
 //   dispatcher that it owns and that does not shut down while it has work
 //   (actor/src/main/scala/org/apache/pekko/dispatch/AbstractDispatcher.scala:208-305, 597-626).
+// - A blocked save does not delay the replies to earlier saves. In Pekko it does, because the end of a save is a
+//   message to the snapshot store actor (snapshot/SnapshotStore.scala:65-84). The change for #2491 adds this message.
+//
+// A run of the mailbox takes one of the threads that Tokio has for work that blocks. On a worker, the plugin could also
+// hold back the replies to earlier calls, because a worker does not share the task that it woke last (#2706).
+// A runtime with a single thread runs the mailbox on that thread, so everything waits for a plugin that blocks, as on a
+// dispatcher of Pekko with one thread. The model does not cover that.
 //
 // The model has no clock. persistence_operation_timeouts.qnt has one (#2420). For a call that has started, "cancel" also stands for a call that exceeds its limit:
 // both fail for the caller at once and go on in the store. As in Pekko, the limit of a write, a deletion, a read of
@@ -50,7 +62,8 @@
 module persistence_supervised_overlap {
   type Action =
     | Init({ ordered: bool })
-    // A call that "blocks" keeps its thread in its first poll until the release.
+    // A call that "blocks" keeps its thread in its first poll until the release. Behind another such call, it does so
+    // as soon as it is its turn.
     | Submit({ id: str, kind: str, pid: str, blocks: bool })
     | Release({ id: str })
     | Answer({ id: str })
@@ -67,6 +80,7 @@ module persistence_supervised_overlap {
   var handed: str -> int
   // The number of calls that the stores have received.
   var received: int
+  // The calls that block a thread, or that will block it when they start.
   var blocked: Set[str]
   // The calls that ended in the store, also when nobody waits for them.
   var finished: Set[str]
@@ -166,7 +180,7 @@ module persistence_supervised_overlap {
     all {
       id == nextId and not(isSubmitted(id)),
       actorIsFree(kind, pid),
-      not(blocks and (stopped or isBehind)),
+      not(blocks and stopped),
       lastAction' = Submit({ id: id, kind: kind, pid: pid, blocks: blocks }),
       ordered' = ordered,
       kinds' = nextKinds,
@@ -184,12 +198,18 @@ module persistence_supervised_overlap {
     }
   }
 
-  // The first poll of a blocked call ends, and the calls behind it start in the order of their requests.
-  // This also holds on a stopped runtime, because the same poll of the mailbox hands them over.
+  // The first poll of the call that blocks the thread of its plugin ends. The calls behind it start in the order of
+  // their requests, up to the next one that blocks.
+  // This also holds on a stopped runtime, because the same run of the mailbox hands them over.
   action release(id: str): bool = {
-    val starting = IDS.filter(o => isPending(o) and samePlugin(o, kinds.get(id)))
+    def sharesPlugin(o) = samePlugin(o, kinds.get(id))
+    def blocksToo(o) = o != id and o.in(blocked) and sharesPlugin(o)
+    val starting = IDS.filter(o =>
+      isPending(o) and sharesPlugin(o) and not(blocksToo(o)) and not(some(p => isEarlier(p, o) and blocksToo(p)))
+    )
     all {
       id.in(blocked),
+      not(some(o => isEarlier(o, id) and blocksToo(o))),
       lastAction' = Release({ id: id }),
       ordered' = ordered, kinds' = kinds, pids' = pids,
       handed' = mapIds(o =>
@@ -370,6 +390,24 @@ module persistence_supervised_overlap {
     .expect(handed == Map("a" -> 2, "b" -> 3, "c" -> 1))
     .then(answer("b")).then(answer("c")).then(answer("a"))
     .expect(open == Set() and finished == IDS)
+
+  // The caller of "b" waits for its reply when "b" starts, and "b" starts in the same run of the mailbox as "a" ends.
+  run blockedOneAfterAnotherTest = initWith(true)
+    .then(submit("a", "write", "account-1", true)).then(submit("b", "replay", "account-1", true))
+    .then(submit("c", "replay", "account-2", false)).then(release("a"))
+    .expect(handed == Map("a" -> 1, "b" -> 0, "c" -> 0))
+    .then(cancel("b"))
+    .expect(phases.get("b") == "cancelled")
+    .then(release("b"))
+    .expect(handed == Map("a" -> 1, "b" -> 2, "c" -> 3))
+
+  // "b" starts just before "c" blocks the thread, and nobody waits for "c".
+  run answeredBesideBlockedTest = initWith(true)
+    .then(submit("a", "write", "account-1", true)).then(submit("b", "replay", "account-1", false))
+    .then(submit("c", "replay", "account-2", true)).then(cancel("c")).then(release("a"))
+    .expect(handed == Map("a" -> 1, "b" -> 2, "c" -> 0))
+    .then(answer("b"))
+    .expect(phases.get("b") == "answered" and finished == Set("b"))
 
   run stoppedRuntimeTest = initWith(true)
     .then(submit("a", "write", "account-1", false)).then(submit("b", "replay", "account-1", false))

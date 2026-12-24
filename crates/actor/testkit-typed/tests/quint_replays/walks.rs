@@ -22,7 +22,7 @@
 
 use std::{cell::RefCell, collections::BTreeSet, rc::Rc, result};
 
-use quint_connect::{Driver, Result, State, Step};
+use quint_connect::{Config, Driver, Result, State, Step};
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 
@@ -113,6 +113,10 @@ where
   D::State: State<D> + Serialize,
 {
   type State = Recorded<D::State>;
+
+  fn config() -> Config {
+    D::config()
+  }
 
   fn step(&mut self, step: &Step) -> Result {
     let mut walks = self.walks.0.borrow_mut();

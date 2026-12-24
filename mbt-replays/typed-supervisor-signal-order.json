@@ -1,0 +1,16 @@
+{
+  "spec": "crates/actor/typed/specs/supervisor_signal_order.qnt",
+  "source": "crates/actor/testkit-typed/tests/quint_replays/supervisor_signal_order_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-typed",
+  "role": "positive",
+  "mode": "quint-connect",
+  "negative_controls": [
+    "typed-supervisor-signal-order-mutants"
+  ],
+  "package": "fraktor-testkit-typed",
+  "target": "quint_replays",
+  "test": "supervisor_signal_order_mbt_test::supervisor_signal_order_matches_quint_spec",
+  "job": "quint",
+  "step": "Typed actor MBT"
+}

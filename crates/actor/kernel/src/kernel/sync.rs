@@ -30,20 +30,26 @@
 
 #[cfg(not(target_has_atomic = "64"))]
 mod critical_u64;
+mod lend_cell;
+mod lent;
 mod lock_cell;
 mod owner_record;
 mod reentrant_cell;
 mod set_once;
 mod spin_lock_factory;
 pub mod switch;
+mod waiter_list;
 
 #[cfg(not(target_has_atomic = "64"))]
 pub use critical_u64::CriticalU64;
+pub use lend_cell::LendCell;
+pub use lent::Lent;
 pub(crate) use lock_cell::{LockCell, StaticLockCell};
 pub(crate) use owner_record::OwnerRecord;
 pub(crate) use reentrant_cell::{Entered, ReentrantCell, Suspended};
 pub(crate) use set_once::SetOnce;
 pub use spin_lock_factory::SpinLockFactory;
+pub(crate) use waiter_list::WaiterList;
 
 use core::mem::ManuallyDrop;
 use core::task::{RawWaker, RawWakerVTable, Waker};

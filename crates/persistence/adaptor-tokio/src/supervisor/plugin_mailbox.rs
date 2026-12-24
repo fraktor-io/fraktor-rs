@@ -20,13 +20,14 @@ use std::{
   future::{poll_fn, Future},
   panic::{catch_unwind, AssertUnwindSafe},
   pin::{pin, Pin},
-  task::{ready, Poll},
+  task::{ready, Context, Poll, Waker},
 };
 
 use tokio::{
+  runtime::{Handle, RuntimeFlavor},
   spawn,
   sync::{mpsc, oneshot},
-  task::unconstrained,
+  task::{spawn_blocking, unconstrained},
   time::Instant,
 };
 
@@ -35,6 +36,9 @@ use crate::driver::TokioDriverError;
 use super::TokioPersistenceResponse;
 
 type Call = Pin<Box<dyn Future<Output = ()> + Send>>;
+
+/// How many calls one run of a mailbox starts at most, as on the default dispatcher of Pekko.
+const THROUGHPUT: usize = 5;
 
 /// What a caller can wait for after it has made a call. Both fail when the runtime drops the call.
 pub(super) struct PluginAnswer {
@@ -76,7 +80,7 @@ impl PluginMailbox {
 /// Starts a call at once, whatever other calls do.
 pub(super) fn start_now(operation: impl Future<Output = TokioPersistenceResponse> + Send + 'static) -> PluginAnswer {
   let (call, answer) = call(operation);
-  drop(spawn(call));
+  drop(spawn(off_worker(|| start(call))));
   answer
 }
 
@@ -104,17 +108,39 @@ async fn catch_panic<T>(operation: impl Future<Output = T>) -> Result<T, TokioDr
 }
 
 async fn start_calls(mut queued: mpsc::UnboundedReceiver<Call>) {
-  while let Some(mut call) = queued.recv().await {
-    // Without `unconstrained`, a spent task budget could end the first poll before the plugin has the request.
-    let is_running = poll_fn(|cx| {
-      let first = catch_unwind(AssertUnwindSafe(|| pin!(unconstrained(call.as_mut())).poll(cx)));
-      Poll::Ready(matches!(first, Ok(Poll::Pending)))
-    })
-    .await;
-    if is_running {
-      drop(spawn(call));
-    } else {
-      drop(catch_unwind(AssertUnwindSafe(|| drop(call))));
-    }
+  while let Some(call) = queued.recv().await {
+    let run = off_worker(move || {
+      start(call);
+      (1..THROUGHPUT).map_while(|_| queued.try_recv().ok()).for_each(start);
+      queued
+    });
+    let Some(rest) = run.await else { return };
+    queued = rest;
+  }
+}
+
+/// Runs the first polls of calls, in which a plugin can block its thread. Returns `None` when the runtime stops before.
+///
+/// In Pekko such a plugin costs its dispatcher one thread. A worker of a Tokio runtime keeps some of its tasks to
+/// itself, so there the plugin could also stop the reply to its own call. The polls therefore run on the threads that
+/// the runtime has for work that blocks. A runtime with a single thread runs them on that thread, like a dispatcher
+/// of Pekko with one thread.
+async fn off_worker<T: Send + 'static>(polls: impl FnOnce() -> T + Send + 'static) -> Option<T> {
+  if Handle::current().runtime_flavor() == RuntimeFlavor::CurrentThread {
+    return Some(polls());
+  }
+  spawn_blocking(polls).await.ok()
+}
+
+/// Hands the request of `call` to the plugin, and leaves the rest of the call to a task of its own.
+fn start(mut call: Call) {
+  // That task polls the call again at once, so nothing has to wake this poll.
+  let mut cx = Context::from_waker(Waker::noop());
+  // Without `unconstrained`, a spent task budget could end the poll before the plugin has the request.
+  let first = catch_unwind(AssertUnwindSafe(|| pin!(unconstrained(call.as_mut())).poll(&mut cx)));
+  if matches!(first, Ok(Poll::Pending)) {
+    drop(spawn(call));
+  } else {
+    drop(catch_unwind(AssertUnwindSafe(|| drop(call))));
   }
 }

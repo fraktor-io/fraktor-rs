@@ -61,6 +61,9 @@ impl<T: Clone + Send + Sync + 'static> ConsumerController<T> {
   /// second one for the same message, or a late one from the previous
   /// consumer, confirms the message in flight at that time. The producer then
   /// does not send that message again, also when this controller stops.
+  ///
+  /// The destination must run on this node. Otherwise the controller fails with
+  /// [`NotLocalException`](super::NotLocalException).
   #[must_use]
   pub const fn start(consumer: ActorRef<Delivery<T>>) -> Self {
     Self(ConsumerCommand::Start(consumer))

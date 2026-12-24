@@ -14,11 +14,14 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::panic;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Barrier};
 use std::thread;
 
-use super::seed_retry_jitter;
+use super::{seed_retry_jitter, seed_unless_seeded};
+
+mod retry_jitter_mbt_test;
 
 const THREADS: usize = 8;
 
@@ -30,7 +33,7 @@ fn count(_seed: u64) {
 }
 
 #[test]
-fn threads_seeding_at_once_all_return_after_one_seed() {
+fn threads_seeding_at_once_all_return_after_a_seed_and_later_calls_seed_no_more() {
   let barrier = Arc::new(Barrier::new(THREADS));
   let handles: Vec<_> = (0..THREADS)
     .map(|_| {
@@ -43,6 +46,21 @@ fn threads_seeding_at_once_all_return_after_one_seed() {
     })
     .collect();
   let seen: Vec<usize> = handles.into_iter().map(|handle| handle.join().expect("no panic")).collect();
+  assert!(seen.iter().all(|&seeds| seeds > 0), "a call returned before there was a seed: {seen:?}");
 
-  assert_eq!(seen, [1; THREADS]);
+  let seeds = SEEDED.load(Ordering::SeqCst);
+  seed_retry_jitter(count);
+  assert_eq!(SEEDED.load(Ordering::SeqCst), seeds);
+}
+
+#[test]
+fn the_call_after_a_seed_that_panicked_seeds() {
+  let seeded = AtomicBool::new(false);
+  panic::catch_unwind(|| seed_unless_seeded(&seeded, |_| panic::resume_unwind(Box::new("the seed is not stored"))))
+    .expect_err("the panic reaches the caller");
+
+  let mut seeds = 0;
+  seed_unless_seeded(&seeded, |_| seeds += 1);
+  seed_unless_seeded(&seeded, |_| seeds += 1);
+  assert_eq!(seeds, 1);
 }

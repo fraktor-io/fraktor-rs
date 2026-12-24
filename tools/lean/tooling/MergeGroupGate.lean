@@ -30,17 +30,17 @@ theorem merge_group_fraktor_gate_requires_core
   cases ci <;> cases fg <;> cases pre <;> cases mgt <;>
     simp [fraktor_ci_gate] at h ⊢
 
-theorem merge_group_stage2_requires_preflight
-    (e : TriggerEvent) (docs_only : Bool) (pre : JobOutcome) :
-    merge_group_stage2_runs e docs_only pre = ok true ↔
-      e = .MergeGroup ∧ docs_only = false ∧ pre = .Success := by
-  cases e <;> cases docs_only <;> cases pre <;>
-    simp [merge_group_stage2_runs]
+theorem merge_group_tests_run_iff (e : TriggerEvent) (docs_only : Bool) :
+    merge_group_tests_run e docs_only = ok true ↔ e = .MergeGroup ∧ docs_only = false := by
+  cases e <;> cases docs_only <;> simp [merge_group_tests_run]
 
-theorem merge_group_preflight_failure_blocks_stage2
-    (pre : JobOutcome) (h : pre ≠ .Success) :
-    merge_group_stage2_runs .MergeGroup false pre = ok false := by
-  cases pre <;> simp [merge_group_stage2_runs] at h ⊢
+/-- The tests start whatever the preflight ends as, so the gate alone stops a group whose preflight
+did not succeed, even when every other job did. -/
+theorem merge_group_preflight_failure_fails_gate
+    (draft : Bool) (ci chk fg dc pre mgt : JobOutcome) (fc qr qs : Bool)
+    (h : pre ≠ .Success) :
+    fraktor_ci_gate ⟨.MergeGroup, false, draft, ci, chk, fg, dc, fc, qr, qs, pre, mgt⟩ = ok .Fail := by
+  cases ci <;> cases fg <;> cases pre <;> cases mgt <;> simp [fraktor_ci_gate] at h ⊢
 
 theorem merge_group_fast_gates_failure_fails_gate
     (draft : Bool) (ci chk fg dc pre mgt : JobOutcome) (fc qr qs : Bool)
@@ -48,7 +48,7 @@ theorem merge_group_fast_gates_failure_fails_gate
     fraktor_ci_gate ⟨.MergeGroup, false, draft, ci, chk, fg, dc, fc, qr, qs, pre, mgt⟩ = ok .Fail := by
   cases ci <;> cases fg <;> cases pre <;> cases mgt <;> simp [fraktor_ci_gate] at h ⊢
 
-theorem merge_group_skipped_stage2_fails_gate
+theorem merge_group_skipped_tests_fail_gate
     (draft : Bool) (ci chk fg dc pre : JobOutcome) (fc qr qs : Bool) :
     fraktor_ci_gate ⟨.MergeGroup, false, draft, ci, chk, fg, dc, fc, qr, qs, pre, .Skipped⟩ = ok .Fail := by
   cases ci <;> cases fg <;> cases pre <;> simp [fraktor_ci_gate]

@@ -16,33 +16,39 @@
 
 use std::hash::{BuildHasher, RandomState};
 use std::process;
-use std::sync::Once;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 #[cfg(test)]
 #[path = "retry_jitter_test.rs"]
 mod tests;
 
-/// Hands `seed` a value that differs between processes, once per process.
+/// Set once a seed is in its place.
+static SEEDED: AtomicBool = AtomicBool::new(false);
+
+/// Hands `seed` a value that differs between processes, unless this process
+/// has a seed already.
 ///
 /// The value comes from the standard library's per-process random keys, as
 /// Pekko's `ThreadLocalRandom` differs between processes. `seed` stores it as
 /// the seed of the kernel's back-off jitter, which this crate cannot name.
-/// A later call does nothing, and a concurrent one returns after the first
-/// has stored the seed.
 ///
-/// Only the `seed` of the first call in the process runs. It runs inside a
-/// [`Once`], while concurrent callers wait, so it must:
+/// When this function returns, a seed is in its place, and a call that begins
+/// after that does nothing. Nobody waits for that: calls that begin before the
+/// first one has returned may each run their `seed`, and the last value stays.
+/// So an application that wants a seed of its own sets it when no first
+/// boundary is being made at the same time.
 ///
-/// - return at once, as a single atomic store does;
-/// - take no lock;
-/// - not call `seed_retry_jitter`, which would enter the same `Once` again and
-///   deadlock or panic.
-///
-/// # Panics
-///
-/// Panics when `seed` panics. The `Once` is then poisoned, and every later
-/// call panics too.
+/// When `seed` panics, the process counts as not seeded, and the next call
+/// runs its own.
 pub fn seed_retry_jitter(seed: fn(u64)) {
-  static SEED_JITTER: Once = Once::new();
-  SEED_JITTER.call_once(|| seed(RandomState::new().hash_one(process::id())));
+  seed_unless_seeded(&SEEDED, seed);
+}
+
+fn seed_unless_seeded(seeded: &AtomicBool, seed: impl FnOnce(u64)) {
+  // `Acquire` belongs to the `Release` below: who finds the mark finds the
+  // seed as well.
+  if !seeded.load(Ordering::Acquire) {
+    seed(RandomState::new().hash_one(process::id()));
+    seeded.store(true, Ordering::Release);
+  }
 }

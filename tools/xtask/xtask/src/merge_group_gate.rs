@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 use check_domain::merge_group_gate::{
-  ci_quint_runs, downstream_workflow_run_triggered, fraktor_ci_gate, lean_verify_gate, merge_group_stage2_runs,
+  ci_quint_runs, downstream_workflow_run_triggered, fraktor_ci_gate, lean_verify_gate, merge_group_tests_run,
   nextest_shards_complete, quint_verify_full_schedule_runs, quint_verify_gate, quint_verify_pr_runs,
   DownstreamWorkflow, FraktorGateInput, GateVerdict, JobOutcome, LeanVerifyGateInput, QuintVerifyGateInput,
   TriggerEvent,
@@ -113,9 +113,7 @@ pub fn execute(args: &[String]) -> Result<(), String> {
     | ["merge-group-gate", "downstream", wf, e] => {
       downstream_workflow_run_triggered(parse_downstream(wf)?, parse_event(e)?).to_string()
     },
-    | ["merge-group-gate", "stage2-runs", e, d, pre] => {
-      merge_group_stage2_runs(parse_event(e)?, parse_bool(d)?, parse_outcome(pre)?).to_string()
-    },
+    | ["merge-group-gate", "tests-run", e, d] => merge_group_tests_run(parse_event(e)?, parse_bool(d)?).to_string(),
     | ["merge-group-gate", "shards-complete", s1, s2, all_ok] => {
       nextest_shards_complete(parse_outcome(s1)?, parse_outcome(s2)?, parse_bool(all_ok)?).to_string()
     },

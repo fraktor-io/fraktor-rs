@@ -10,13 +10,11 @@
     "tools/xtask/xtask/src/check_workflows.rs"
   ],
   "role": "negative",
-  "mode": "fixture",
+  "mode": "quint-connect",
   "negative_controls": [],
   "manifest": "tools/xtask/Cargo.toml",
   "target": "workflow_routing_mbt",
   "test": "rejects_an_hourly_route_that_trusts_any_actor",
   "job": "check",
-  "step": "Workflow replays",
-  "fixture": "tools/xtask/xtask/tests/data/workflow_routing.json",
-  "generator": "tools/xtask/examples/workflow_routing_trace.rs"
+  "step": "Workflow replays"
 }

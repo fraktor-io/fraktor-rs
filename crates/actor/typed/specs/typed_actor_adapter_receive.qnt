@@ -18,11 +18,9 @@
 //   `UnhandledMessage`).
 // - `messageReplace` / `messageDeferred`: the behavior returns another
 //   behavior, or a deferred one the actor builds; either replaces it.
-// - `signalBehindMessage`: a supervisor signal the actor's timers sent is
-//   waiting when the actor takes a message whose notice of the signal lies
-//   behind it in the mailbox. The actor handles the waiting signals before
-//   the message (fraktor's drain before every input; Pekko's timers deliver
-//   the signal as its own message).
+// - `signalBehindMessage`: a timer sends the actor a supervisor signal while a
+//   message waits. The actor takes both from its mailbox in the order in which
+//   they came (`ActorAdapter.scala:117-118`: a signal is one more message).
 // - `setLoggerName` / `logInfo`: the logger is made on first use and keeps a
 //   name set before that use. Whether the logger exists is not observable
 //   through the public API, so only the name it reports is checked.
@@ -32,11 +30,13 @@
 //   after publication without nesting a second borrow.
 // - `tellChild`: a message sent to a spawned child reaches the child.
 //
+// Deliberate differences: none in the behavior. The model leaves out when the
+// logger is made, because the public API does not show it.
+//
 // Rust-specific abnormal transitions checked for this model (#2254):
-// - in-flight: the signal waits in the actor's list between the timer's
-//   push and the actor's next input (`signalBehindMessage`); the list is
-//   drained under the lock before the input is handled.
-// - un-run `Drop`: a signal whose notice is dropped with the mailbox is not
+// - in-flight: the signal waits in the mailbox behind the message
+//   (`signalBehindMessage`).
+// - un-run `Drop`: a signal that is dropped with the mailbox is not
 //   handled; nothing here depends on it (the actor stops with it).
 // - re-entry: a behavior that sends to itself only enqueues; the actor
 //   handles the message in a later input (`signalBehindMessage` sends `M`
@@ -45,6 +45,8 @@
 // Check size: every action is reachable from `init`; `max_steps = 6` in
 // `quint-verify/typed_actor_adapter_receive.json`.
 module typed_actor_adapter_receive {
+  // A rule that is broken on purpose, or "none".
+  var broken: str
   // The version of the behavior the actor runs.
   var behaviorVersion: int
   // The version of the behavior that handled the last message (0 = none yet).
@@ -116,7 +118,12 @@ module typed_actor_adapter_receive {
   pure def nextVersion(version: int, result: str): int =
     if (keepsCurrent(result)) version else version + 1
 
-  action init = all {
+  // Whether the broken rule replaces the behavior on `result`.
+  pure def wronglyReplaces(rule: str, result: str): bool =
+    (rule == "sameReplaces" and result == "same") or (rule == "unhandledReplaces" and result == "unhandled")
+
+  action start(rule: str): bool = all {
+    broken' = rule,
     behaviorVersion' = 1,
     lastHandledBy' = 0,
     lastResult' = "",
@@ -132,8 +139,29 @@ module typed_actor_adapter_receive {
     childDelivered' = 0,
   }
 
+  action init = start("none")
+
+  // A declined message loses its payload.
+  action initEmptyDecline = start("emptyDecline")
+
+  // The signals of the timers overtake the messages that wait.
+  action initSignalsFirst = start("signalsFirst")
+
+  // `same` moves the actor on instead of keeping its behavior.
+  action initSameReplaces = start("sameReplaces")
+
+  // `unhandled` moves the actor on instead of keeping its behavior.
+  action initUnhandledReplaces = start("unhandledReplaces")
+
+  // The logger made on first use drops a name set before that use.
+  action initLoggerDropsName = start("loggerDropsName")
+
+  // The reference `spawn` returns loses the messages of the child.
+  action initChildLosesMessages = start("childLosesMessages")
+
   action handle(result: str): bool = all {
-    behaviorVersion' = nextVersion(behaviorVersion, result),
+    broken' = broken,
+    behaviorVersion' = if (wronglyReplaces(broken, result)) behaviorVersion + 1 else nextVersion(behaviorVersion, result),
     lastHandledBy' = behaviorVersion,
     lastResult' = result,
     lastOrder' = lastOrder,
@@ -157,46 +185,41 @@ module typed_actor_adapter_receive {
   action messageDeferred = handle("deferred")
 
   action signalBehindMessage = all {
-    // The timer pushes the signal (and raises the flag) before the actor
-    // takes `M`; its notice lies behind `M` in the mailbox.
-    val drainsBeforeMessage = true
-    all {
-      behaviorVersion' = behaviorVersion,
-      lastHandledBy' = behaviorVersion,
-      lastResult' = "same",
-      lastOrder' = if (drainsBeforeMessage) "signal,message" else "message,signal",
-      unhandledCount' = unhandledCount,
-      delivery' = delivery,
-      payload' = payload,
-      loggerName' = loggerName,
-      lastLogger' = lastLogger,
-      loggerMade' = loggerMade,
-      customNameSet' = customNameSet,
-      childSent' = childSent,
-      childDelivered' = childDelivered,
-    },
+    broken' = broken,
+    behaviorVersion' = behaviorVersion,
+    lastHandledBy' = behaviorVersion,
+    lastResult' = "same",
+    lastOrder' = if (broken == "signalsFirst") "signal,message" else "message,signal",
+    unhandledCount' = unhandledCount,
+    delivery' = delivery,
+    payload' = payload,
+    loggerName' = loggerName,
+    lastLogger' = lastLogger,
+    loggerMade' = loggerMade,
+    customNameSet' = customNameSet,
+    childSent' = childSent,
+    childDelivered' = childDelivered,
   }
 
   action setLoggerName = all {
-    val keepsNameOnFirstUse = true
-    all {
-      behaviorVersion' = behaviorVersion,
-      lastHandledBy' = lastHandledBy,
-      lastResult' = lastResult,
-      lastOrder' = lastOrder,
-      unhandledCount' = unhandledCount,
-      delivery' = delivery,
-      payload' = payload,
-      loggerName' = if (loggerMade or keepsNameOnFirstUse) "custom" else loggerName,
-      lastLogger' = "",
-      loggerMade' = true,
-      customNameSet' = true,
-      childSent' = childSent,
-      childDelivered' = childDelivered,
-    },
+    broken' = broken,
+    behaviorVersion' = behaviorVersion,
+    lastHandledBy' = lastHandledBy,
+    lastResult' = lastResult,
+    lastOrder' = lastOrder,
+    unhandledCount' = unhandledCount,
+    delivery' = delivery,
+    payload' = payload,
+    loggerName' = if (loggerMade or broken != "loggerDropsName") "custom" else loggerName,
+    lastLogger' = "",
+    loggerMade' = true,
+    customNameSet' = true,
+    childSent' = childSent,
+    childDelivered' = childDelivered,
   }
 
   action logInfo = all {
+    broken' = broken,
     behaviorVersion' = behaviorVersion,
     lastHandledBy' = lastHandledBy,
     lastResult' = lastResult,
@@ -213,43 +236,39 @@ module typed_actor_adapter_receive {
   }
 
   action tellChild = all {
-    val childGetsMessage = true
-    all {
-      behaviorVersion' = behaviorVersion,
-      lastHandledBy' = lastHandledBy,
-      lastResult' = lastResult,
-      lastOrder' = lastOrder,
-      unhandledCount' = unhandledCount,
-      delivery' = delivery,
-      payload' = payload,
-      loggerName' = loggerName,
-      lastLogger' = lastLogger,
-      loggerMade' = loggerMade,
-      customNameSet' = customNameSet,
-      childSent' = childSent + 1,
-      childDelivered' = if (childGetsMessage) childDelivered + 1 else childDelivered,
-    },
+    broken' = broken,
+    behaviorVersion' = behaviorVersion,
+    lastHandledBy' = lastHandledBy,
+    lastResult' = lastResult,
+    lastOrder' = lastOrder,
+    unhandledCount' = unhandledCount,
+    delivery' = delivery,
+    payload' = payload,
+    loggerName' = loggerName,
+    lastLogger' = lastLogger,
+    loggerMade' = loggerMade,
+    customNameSet' = customNameSet,
+    childSent' = childSent + 1,
+    childDelivered' = if (broken != "childLosesMessages") childDelivered + 1 else childDelivered,
   }
 
   action deliver(kind: str, value: str): bool = all {
-    val preserveDecline = true
-    all {
-      delivery' = kind,
-      payload' = if (kind == "handled") "none"
-        else if (kind == "consumed" or not(preserveDecline)) "empty"
-        else value,
-      unhandledCount' = if (kind == "handled") unhandledCount else unhandledCount + 1,
-      behaviorVersion' = behaviorVersion,
-      lastHandledBy' = lastHandledBy,
-      lastResult' = lastResult,
-      lastOrder' = lastOrder,
-      loggerName' = loggerName,
-      lastLogger' = lastLogger,
-      loggerMade' = loggerMade,
-      customNameSet' = customNameSet,
-      childSent' = childSent,
-      childDelivered' = childDelivered,
-    },
+    delivery' = kind,
+    payload' = if (kind == "handled") "none"
+      else if (kind == "consumed" or broken == "emptyDecline") "empty"
+      else value,
+    unhandledCount' = if (kind == "handled") unhandledCount else unhandledCount + 1,
+    broken' = broken,
+    behaviorVersion' = behaviorVersion,
+    lastHandledBy' = lastHandledBy,
+    lastResult' = lastResult,
+    lastOrder' = lastOrder,
+    loggerName' = loggerName,
+    lastLogger' = lastLogger,
+    loggerMade' = loggerMade,
+    customNameSet' = customNameSet,
+    childSent' = childSent,
+    childDelivered' = childDelivered,
   }
 
   action handleErased = deliver("handled", "handle")
@@ -279,8 +298,8 @@ module typed_actor_adapter_receive {
       or (keepsCurrent(lastResult) and behaviorVersion == lastHandledBy)
       or (not(keepsCurrent(lastResult)) and behaviorVersion == lastHandledBy + 1)
 
-  // A signal waiting when the actor takes a message is handled first.
-  val signalsBeforeTheNextMessage = lastOrder != "message,signal"
+  // The actor takes its inputs in the order in which they came.
+  val signalsWaitBehindMessages = lastOrder != "signal,message"
 
   // A name set before the first log stays on the logger made for it, and on
   // every log after it.
@@ -311,7 +330,7 @@ module typed_actor_adapter_receive {
   val invariant =
     declinedPayloadPreserved
       and sameAndUnhandledKeepBehavior
-      and signalsBeforeTheNextMessage
+      and signalsWaitBehindMessages
       and loggerNameSurvivesFirstUse
       and childReceivesEveryMessage
       and nextStepAgreesWithCanonicalize
@@ -349,11 +368,11 @@ module typed_actor_adapter_receive {
       .then(messageSame)
       .expect(behaviorVersion == 2 and lastHandledBy == 2 and invariant)
 
-  run signalBeforeTheNextMessageTest =
+  run signalBehindTheMessageTest =
     init
       .then(signalBehindMessage)
       .then(messageSame)
-      .expect(lastOrder == "signal,message" and behaviorVersion == 1 and invariant)
+      .expect(lastOrder == "message,signal" and behaviorVersion == 1 and invariant)
 
   run loggerNameBeforeFirstLogTest =
     init
@@ -373,4 +392,22 @@ module typed_actor_adapter_receive {
       .then(tellChild)
       .then(tellChild)
       .expect(childDelivered == 2 and invariant)
+
+  run emptyDeclineTest =
+    initEmptyDecline.then(declineUpcast).expect(not(declinedPayloadPreserved))
+
+  run signalsFirstTest =
+    initSignalsFirst.then(signalBehindMessage).expect(not(signalsWaitBehindMessages))
+
+  run sameReplacesTest =
+    initSameReplaces.then(messageSame).expect(not(sameAndUnhandledKeepBehavior))
+
+  run unhandledReplacesTest =
+    initUnhandledReplaces.then(messageUnhandled).expect(not(sameAndUnhandledKeepBehavior))
+
+  run loggerDropsNameTest =
+    initLoggerDropsName.then(setLoggerName).then(logInfo).expect(not(loggerNameSurvivesFirstUse))
+
+  run childLosesMessagesTest =
+    initChildLosesMessages.then(tellChild).expect(not(childReceivesEveryMessage))
 }

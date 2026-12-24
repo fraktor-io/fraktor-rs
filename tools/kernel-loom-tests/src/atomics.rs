@@ -43,7 +43,19 @@ use std::thread;
 use std::thread_local;
 use std::vec::Vec;
 
-pub use plain_portable_atomic::{AtomicI32, AtomicI64, AtomicU64, AtomicU8, Ordering};
+pub use plain_portable_atomic::{AtomicI32, AtomicI64, AtomicU64, Ordering};
+
+/// The files where an exchange may also fail on an older value.
+///
+/// An exchange that fails is a load, so it may return one. loom's exchange
+/// reads only the newest value, which hides a wake that gets lost because of
+/// a missing order. A file is here only when its models need this: it makes
+/// the models of the unlocked send four times as slow.
+///
+/// The exchanges of such a file fail with `Relaxed`. With `Acquire`, the look
+/// before an exchange that then succeeds could order more than the exchange
+/// alone does, and hide a race.
+const FAILS_ON_OLDER_VALUES: &[&str] = &["sync/lend_cell.rs"];
 
 /// The order that a model leaves out of what it watches.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -315,6 +327,12 @@ macro_rules! atomic_that_loom_can_see {
         match self.seen() {
           | None => self.plain.$exchange(current, new, success, failure),
           | Some((seen, newest, left_out)) => {
+            if FAILS_ON_OLDER_VALUES.iter().any(|file| self.made_in.ends_with(file)) {
+              let found = self.load(failure);
+              if found != current {
+                return Err(found);
+              }
+            }
             let changed = seen.$exchange(
               $into(current),
               $into(new),
@@ -355,6 +373,10 @@ atomic_that_loom_can_see!(
   AtomicBool, bool, loom::sync::atomic::AtomicU8, u8::from, is_true, u8::MAX, swap, fetch_or, fetch_and
 );
 atomic_that_loom_can_see!(
+  AtomicU8, u8, loom::sync::atomic::AtomicU8, identity, identity, u8::MAX, swap, fetch_add, fetch_sub, fetch_or,
+  fetch_and
+);
+atomic_that_loom_can_see!(
   AtomicU32, u32, loom::sync::atomic::AtomicU32, identity, identity, u32::MAX, swap, fetch_add, fetch_sub, fetch_or,
   fetch_and
 );
@@ -366,3 +388,10 @@ atomic_that_loom_can_see!(
   AtomicPtr<T>, *mut T, loom::sync::atomic::AtomicPtr<T>, identity, identity, ptr::without_provenance_mut(usize::MAX),
   swap
 );
+
+impl Default for AtomicU8 {
+  #[track_caller]
+  fn default() -> Self {
+    Self::new(0)
+  }
+}

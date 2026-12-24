@@ -145,16 +145,29 @@ pub(super) fn executor_with<B: ShardBoundary + 'static>(
   dispatchers: Dispatchers,
   locks: Arc<dyn LockFactory>,
 ) -> Arc<Executor> {
+  executor_under(None, name, boundary, dispatchers, locks)
+}
+
+/// The same with `guardian` as `/user`, if there is one.
+pub(super) fn executor_under<B: ShardBoundary + 'static>(
+  guardian: Option<Props>,
+  name: &str,
+  boundary: &Arc<B>,
+  dispatchers: Dispatchers,
+  locks: Arc<dyn LockFactory>,
+) -> Arc<Executor> {
   let prerequisites = DispatcherPrerequisites::new(Arc::new(CondvarSignals)).with_lock_factory(locks);
   let setup = ActorSystemSetup::empty().with_setup(prerequisites).with_setup(dispatchers);
   let root = ActorPath::from_root(RootActorPath::new(Address::new("pekko", name)));
   let shard = Arc::clone(boundary) as Arc<dyn ShardBoundary>;
   let catcher: Arc<dyn FailureCatcher> = Arc::new(UnwindCatcher);
   let scheduler = SystemScheduler::new(&setup, &shard, Some(Arc::clone(&catcher)));
-  Arc::new_cyclic(|own| {
+  let executor = Arc::new_cyclic(|own| {
     let fatal = FatalErrorSettings::new(false);
-    Executor::new_for_system(root, shard, scheduler, Some(catcher), fatal, &setup, None, own.clone(), None)
-  })
+    Executor::new_for_system(root, shard, scheduler, Some(catcher), fatal, &setup, guardian, own.clone(), None)
+  });
+  executor.start_user_guardian();
+  executor
 }
 
 /// While nobody has asked for the end of the system, a ticket that delivers a

@@ -33,11 +33,7 @@ use crate::{
   actor_ref::ActorRef,
   context::{EffectorScope, ErasedMessageAdapter},
   internal::{
-    adapter::{
-      pipe::PipeToSelfPoller,
-      supervision::{PendingSupervisorSignals, SupervisionRecords},
-      TypedChildren,
-    },
+    adapter::{pipe::PipeToSelfPoller, supervision::SupervisionRecords, TypedChildren},
     supervision::TypedActorFailedError,
     timer::{
       actor::{ActorTimers, ActorTimersHandle},
@@ -61,7 +57,6 @@ pub(crate) struct ActorAdapterState<T: 'static> {
   /// until it cancels the timeout, as `ActorContextAdapter.receiveTimeoutMsg`.
   pub(crate) receive_timeout_message: Option<ErasedTimerPayload>,
   pub(crate) watched_refs: Arc<Mutex<Vec<ClassicActorRef>>>,
-  pub(crate) pending_supervisor_signals: Arc<PendingSupervisorSignals>,
   pub(crate) child_failures: Arc<Mutex<Vec<(ClassicActorRef, FailureCause)>>>,
   typed_children: Arc<Mutex<TypedChildren>>,
   pub(crate) nested_on_failure: Vec<(usize, Box<dyn Any + Send>)>,
@@ -81,7 +76,6 @@ impl<T: 'static> ActorAdapterState<T> {
       timers: None,
       receive_timeout_message: None,
       watched_refs: records.watched_refs,
-      pending_supervisor_signals: Arc::new(PendingSupervisorSignals::new()),
       child_failures: records.child_failures,
       typed_children: records.typed_children,
       nested_on_failure: Vec::new(),

@@ -242,12 +242,11 @@ async fn the_timeout_of_a_call_counts_from_the_moment_when_the_store_receives_it
 
   let early = timeout(limit + limit / 2, supervisor.recv_reply()).await;
   assert!(early.is_err(), "the store does not have the second write yet, but its reply is {early:?}");
+  let released = Instant::now();
   drop(release);
-  reached(|| store.is_open("write", "account-2")).await;
-  let received = Instant::now();
   let reply = supervisor.recv_reply().await.expect("reply");
   assert_eq!((reply.request_id, reply.outcome), (second, Err(TokioDriverError::TimedOut)));
-  assert!(received.elapsed() > limit / 2, "the wait for the first write used up the limit");
+  assert!(released.elapsed() >= limit, "the wait for the first write used up the limit");
 
   store.answer("write", "account-1");
   assert_eq!(supervisor.recv_reply().await.expect("reply").request_id, first);
@@ -365,6 +364,34 @@ fn a_runtime_that_stops_ends_every_open_call_and_keeps_the_order_of_the_writes()
   let (states, ordered): (Vec<u64>, Vec<u64>) = replies.iter().map(|(id, _)| *id).partition(|id| *id == state);
   assert_eq!((states, ordered), (vec![state], writes));
   drop(release);
+}
+
+/// A worker that waits for a plugin runs no other task, and the other workers cannot take over every task from it.
+/// With one worker, that shows each time.
+#[test]
+fn a_plugin_that_blocks_its_thread_holds_no_worker_of_the_runtime() {
+  let runtime = Builder::new_multi_thread().worker_threads(1).enable_time().build().expect("runtime");
+  let store = GatedStore::default();
+  let mut supervisor = TokioTaskSupervisor::new(store.registry(), TokioDriver::new());
+  // The test waits on a runtime of its own, so it also ends when a plugin holds the worker.
+  let receiver = Builder::new_current_thread().enable_time().build().expect("runtime");
+  let _entered = runtime.enter();
+  for kind in ["write", "saveSnapshot", "getState"] {
+    let release = store.block_next(kind, "account-1");
+    let (_, id) = supervisor.spawn_request(request(kind, "account-1"));
+    receiver.block_on(reached(|| store.has_reached_block()));
+    assert!(supervisor.cancel(id));
+    assert_eq!(replies_without_the_runtime(&mut supervisor, 1), [(id, Err(TokioDriverError::Cancelled))], "{kind}");
+    drop(release);
+  }
+  // Not for a save. In Pekko its end waits for the block, as a message to the store (`SnapshotStore.scala:65-84`).
+  for kind in ["write", "getState"] {
+    let release = store.block_next(kind, "account-1");
+    let limit = dilated(Duration::from_millis(20));
+    let (_, id) = supervisor.spawn_request_with_timeout(request(kind, "account-1"), limit);
+    assert_eq!(replies_without_the_runtime(&mut supervisor, 1), [(id, Err(TokioDriverError::TimedOut))], "{kind}");
+    drop(release);
+  }
 }
 
 #[test]
