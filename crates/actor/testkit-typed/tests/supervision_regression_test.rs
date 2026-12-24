@@ -915,3 +915,48 @@ fn live_restart_waits_for_the_child_a_failed_setup_spawned() {
   assert_eq!(events.receive_message(), SetupChildEvent::ChildStopped(2), "the child stops before the next start");
   assert_eq!(events.receive_message(), SetupChildEvent::Started(3));
 }
+
+/// When a setup running inside `restart_completed` fails during `unstash_all`,
+/// `handle_restart_start_failure` signals `PreRestart` to the failed behavior
+/// before preparing the next restart (`Supervision.scala:337-355,425-433`).
+#[test]
+fn live_chained_restart_setup_unstash_failure_signals_pre_restart() {
+  let kit = ActorTestKit::new("supervision-chained-start-unstash-prerestart");
+  let events = kit.create_test_probe::<&'static str>();
+  let reply = events.actor_ref().clone();
+  let starts = Arc::new(AtomicUsize::new(0));
+  let starts_c = Arc::clone(&starts);
+
+  let actor = kit.spawn(
+    Behaviors::supervise(Behaviors::with_stash::<(), _>(4, move |stash| {
+      let reply = reply.clone();
+      let starts_c = Arc::clone(&starts_c);
+      Behaviors::try_setup(move |ctx| {
+        let generation = starts_c.fetch_add(1, Ordering::SeqCst) + 1;
+        if generation == 2 {
+          let pre_reply = reply.clone();
+          let inner = Behaviors::try_receive_with_signal(
+            |_ctx, _: ()| Err(ActorError::from(Exc1("unstash-fails-in-restart-setup"))),
+            move |_ctx, signal| {
+              if matches!(signal, Signal::PreRestart) {
+                pre_reply.tell("pre-restart-from-setup-unstash");
+              }
+              Ok(Behaviors::same())
+            },
+          );
+          stash.stash(());
+          return stash.unstash_all(ctx, inner);
+        }
+        if generation == 3 {
+          reply.tell("recovered");
+        }
+        Ok(Behaviors::try_receive(|_ctx, _: ()| Err(ActorError::from(Exc1("message-fails")))))
+      })
+    }))
+    .on_failure::<Exc1>(SupervisorStrategy::restart().with_limit(5, Duration::from_secs(10))),
+  );
+
+  actor.tell(());
+  assert_eq!(events.receive_message(), "pre-restart-from-setup-unstash");
+  assert_eq!(events.receive_message(), "recovered");
+}
