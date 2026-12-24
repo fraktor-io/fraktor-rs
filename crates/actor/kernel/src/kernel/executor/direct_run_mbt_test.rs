@@ -31,7 +31,8 @@
 //! | `RunBox`, `RunTicket` | a thread of the executor runs a ticket, up to `receive` |
 //! | `Finish`, `StopInRun` | `receive` returns; the actor closes its mailbox first in `StopInRun` |
 //! | `Close` | `Mailbox::close` and `ManualExecutor::take_runs_of`, as a stop calls them |
-//! | `RequestEnd`, `Settle` | `reserve_termination`, `settle_after_run` |
+//! | `RequestEnd` | `reserve_termination`; the executor loses the ticket that lets the pool go on with the end |
+//! | `Settle` | `settle_after_run` |
 //! | `Shut` | a fatal close of the system while no run is active |
 //! | `Die` | the executor loses every ticket it holds |
 //!
@@ -586,6 +587,18 @@ impl Replay {
     Ok(())
   }
 
+  /// Lets `c` reserve the end. Outside every run the call also hands the pool
+  /// a ticket that names no run, so that a thread goes on with the end (#2543).
+  /// The model leaves out who drives the end (`guardian_stop.qnt` has that
+  /// ticket), so the executor loses it.
+  fn request_end(&mut self, c: i64) -> Result {
+    self.call_system(c, None, |system| system.reserve_termination())?;
+    if self.contexts[&c].place != (Place::InExecute { named: None, again: false }) {
+      return Err(missing("ticket for the end").into());
+    }
+    self.answer(c, Answer::Lose)
+  }
+
   fn send(&mut self, c: i64, index: usize) -> Result {
     let mailbox = &self.system.mailboxes[index].0;
     mailbox.enqueue(self.system.message()).map_err(|_| missing("open mailbox"))?;
@@ -668,7 +681,7 @@ impl Replay {
         self.answer(c, Answer::Return(Some(self.system.closes(index))))
       },
       | "Close" => self.call(c, None, self.system.closes(mailbox()?)),
-      | "RequestEnd" => self.call_system(c, None, |system| system.reserve_termination()),
+      | "RequestEnd" => self.request_end(c),
       | "Settle" => self.call_system(c, None, |system| system.settle_after_run()),
       | "Shut" => self.call_system(c, None, |system| {
         system.mark_fatal();

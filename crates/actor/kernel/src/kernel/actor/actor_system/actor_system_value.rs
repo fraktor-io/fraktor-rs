@@ -317,9 +317,11 @@ impl ActorSystem {
   /// runs the handler before the sender returns. The path is
   /// `<root>/system/<name>`, mirroring `systemActorOf`.
   ///
-  /// Panics once the system has been terminated, as `actor_of` does: Pekko's
-  /// `systemActorOf` asks the guardian for a child, so a defunct system refuses
-  /// it with the same cause.
+  /// # Panics
+  ///
+  /// Panics while `/system` stops and once the system has ended, as `actor_of`
+  /// does: Pekko's `systemActorOf` asks the guardian for a child, and a guardian
+  /// that stops takes none.
   pub fn function_ref<H>(&mut self, name: &str, handler: H) -> ActorRef
   where
     H: Fn(Option<&ActorRef>, Message) + Send + Sync + 'static,

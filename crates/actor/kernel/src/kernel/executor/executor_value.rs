@@ -2744,7 +2744,7 @@ impl SharedTables {
   /// complete, and the end of the system is reserved once the user branch
   /// is empty. Nothing is decided while the ordinary termination already
   /// drives the branches itself.
-  pub(super) fn check_guardian_branch_progress(&self) {
+  fn check_guardian_branch_progress(&self) {
     let (ending, system_ready, user_stopping) = self.inner.with(|s| {
       (
         s.lifecycle.end().is_some(),
@@ -5345,14 +5345,13 @@ impl SharedTables {
     }
   }
 
-  /// Lets a thread of the pool go on with the end of the system, once
-  /// something that a stage of it may have waited for has ended (#2370).
-  ///
-  /// A run goes on with the end where it returns, but a call into the system
-  /// does so only before its own work. Without a pool the end is left to the
-  /// caller's drive, as in [`begin_termination`](Self::begin_termination).
-  pub(super) fn hand_end_to_pool(&self) {
-    if self.settle_attention.needs_settle() && self.manual.pool().is_some() && !self.has_own_active_run() {
+  /// Lets a thread of the pool drive the end of the system, as Pekko's
+  /// dispatcher threads complete `terminate`: no further run or call into the
+  /// system has to follow (#2317, #2543). An executor that runs the task
+  /// inline leaves it to the caller's drive (#1229), and without a pool that
+  /// drive is all there is.
+  fn hand_end_to_pool(&self) {
+    if self.manual.pool().is_some() {
       self.internal_task_executor.execute(Box::new(|| {}));
     }
   }
@@ -5842,19 +5841,20 @@ impl SharedTables {
       return;
     }
     self.inner.with(|s| s.lifecycle.request_end());
-    // With a pool, a thread of the pool drives the end from here, as Pekko's
-    // dispatcher threads complete `terminate`; without a further run or call
-    // into the system nothing else would (#2317). An executor that runs the
-    // task inline leaves it to the caller's drive (#1229).
-    if self.manual.pool().is_some() {
-      self.internal_task_executor.execute(Box::new(|| {}));
-    }
+    self.hand_end_to_pool();
   }
 
   /// Reserves the end of the system once a guardian has stopped: it starts
   /// after the work queued before it has run.
+  ///
+  /// A run goes on with the end where it returns. Whoever has stopped the
+  /// guardian from outside every run may not call into the system again, so a
+  /// thread of the pool goes on with it (#2543).
   fn reserve_termination(&self) {
     self.inner.with(|s| s.lifecycle.reserve());
+    if !self.has_own_active_run() {
+      self.hand_end_to_pool();
+    }
   }
 
   /// Moves the ordinary end on as far as it can go without driving any work:
@@ -5969,10 +5969,10 @@ impl SharedTables {
         // so with no work left it does not hold back the branches after it.
         let undeliverable = idle && matches!(end.stage, EndStage::UserNotices | EndStage::SystemNotices(_));
         if !undeliverable {
-          // With no work left the branch must still stop what has not been
-          // asked to: a reference made after the stage began, or an actor
-          // whose stop a recreation took back. A reference stops at once, and
-          // no other drive may come to see that the stage is complete then.
+          // With no work left the branch must still stop an actor whose stop
+          // a recreation took back. One of the calling-thread dispatcher stops
+          // at once, inside this call, and no other drive may come to see that
+          // the stage is complete then.
           if idle {
             self.stop_again(end.stage);
           }
@@ -6076,7 +6076,6 @@ impl SharedTables {
     for actor in actors.iter().filter(|actor| !self.is_terminating(actor)) {
       self.stop(actor);
     }
-    self.stop_branch_references(&guardian);
   }
 
   /// Returns whether `stage` is complete: its branch has stopped, the
@@ -6242,6 +6241,8 @@ impl SharedTables {
       if s.actors.values().any(|entry| Self::path_under(&entry.self_ref.path(), guardian)) {
         return false;
       }
+      // Another thread can ask between the mark of a stop and its last section.
+      // The thread that stops the branch asks again when it has ended them all.
       if s
         .function_refs
         .iter()
@@ -7091,7 +7092,19 @@ impl SharedTables {
   /// parent run to fail in: the panic is published, and a child with an
   /// instance is resumed with the cause of its failure, while a child whose
   /// start failed is left as it is.
+  ///
+  /// `/system` decides nothing more once it has failed or stops. In Pekko it
+  /// is suspended then (`dungeon/FaultHandling.scala:200-203`, `:215-218`), so
+  /// it keeps the `Failed` aside (`ActorCell.scala:501-519`). Its end discards
+  /// what it has kept (`dungeon/FaultHandling.scala:274`,
+  /// `ActorCell.scala:741-742`) before `:548-550` sends the rest to the dead
+  /// letters, so no dead letter tells of the failure either.
   fn inline_decide(&self, cell: &mut ActorCell, failure: Failure, parent: ActorRef) {
+    let is_suspended = parent == self.system_guardian
+      && self.inner.with(|s| s.system_guardian_failure_claimed || s.lifecycle.is_down(Guardian::System));
+    if is_suspended {
+      return;
+    }
     let inputs = self.decision_inputs(&parent, &failure, false);
     match self.choose_decision(&failure, &inputs) {
       | Decision::Apply(directive, strategy, all_for_one) => {

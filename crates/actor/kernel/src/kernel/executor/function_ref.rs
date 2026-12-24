@@ -24,7 +24,11 @@
 
 use alloc::{boxed::Box, format, string::String, vec::Vec};
 
-use super::{executor_value::SharedTables, FunctionBoundary, ShardBoundary};
+use super::{
+  executor_value::{SharedTables, TERMINATED_MESSAGE},
+  guardian::Guardian,
+  FunctionBoundary, ShardBoundary,
+};
 use crate::kernel::{
   actor::{
     actor_ref::{next_actor_ref, next_actor_uid, ActorRef, ActorRefKind},
@@ -46,11 +50,21 @@ impl SharedTables {
     }
   }
 
+  /// Registers a function below `/system`, running `handler` for each message
+  /// it receives.
+  ///
+  /// The section that registers it also asks whether `/system` still takes
+  /// children. So the guardian stops every function it has, and none comes
+  /// after that (#2656).
+  ///
+  /// # Panics
+  ///
+  /// Panics when `/system` is going down or the system has ended, as Pekko's
+  /// `systemActorOf` throws then (`dungeon/Children.scala:313-314`).
   pub(crate) fn function_ref<H>(&self, name: &str, handler: H) -> ActorRef
   where
     H: Fn(Option<&ActorRef>, Message) + Send + Sync + 'static,
   {
-    self.assert_running();
     let path = self.root.with_child("system").with_child(name);
     let dead_letters = self.dead_letters();
     let boundary = self.function_boundary(FunctionBoundary::new_naming_recipient(
@@ -63,8 +77,15 @@ impl SharedTables {
       .with_system_route(self.non_cell_system_route())
       .with_owner_tables(self.self_shared())
       .with_parent(&self.system_guardian);
-    self.inner.with(|s| s.function_refs.push(reference.clone()));
-    self.tree.insert_function_ref(reference.clone());
+    let is_taken = self.inner.with(|s| {
+      if s.lifecycle.is_down(Guardian::System) || self.is_terminated() {
+        return false;
+      }
+      s.function_refs.push(reference.clone());
+      self.tree.insert_function_ref(reference.clone());
+      true
+    });
+    assert!(is_taken, "{TERMINATED_MESSAGE}");
     reference
   }
 
@@ -197,8 +218,6 @@ impl SharedTables {
     self.release_non_cell_watches(ordinary, functions);
     self.tell_non_cell_watchers(reference, watched_by, true, false);
     self.run_termination_callbacks(reference);
-    self.check_guardian_branch_progress();
-    self.hand_end_to_pool();
     true
   }
 

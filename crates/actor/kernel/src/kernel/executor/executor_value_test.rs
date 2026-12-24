@@ -69,6 +69,7 @@ mod function_ref_end_mbt_test;
 #[cfg(feature = "blocking-api")]
 mod function_ref_mbt_test;
 mod function_ref_watch_mbt_test;
+mod guardian_stop_mbt_test;
 mod lock_release_test;
 mod mailbox_place_test;
 mod non_user_guardian_failure_test;

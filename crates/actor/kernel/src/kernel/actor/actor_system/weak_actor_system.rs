@@ -553,6 +553,12 @@ impl WeakActorSystem {
   }
 
   /// Starts a handle whose shard runs `handler` for each delivered message.
+  ///
+  /// # Panics
+  ///
+  /// Panics while `/system` stops and once the system has ended, as
+  /// [`ActorSystem::function_ref`](crate::kernel::actor::actor_system::ActorSystem::function_ref)
+  /// does.
   pub fn function_ref<H>(&self, name: &str, handler: H) -> ActorRef
   where
     H: Fn(Option<&ActorRef>, Message) + Send + Sync + 'static,

@@ -20,7 +20,7 @@ use crate::kernel::actor::dispatch_settings::{MailboxKind, MailboxSemantics};
 use crate::kernel::actor::ActorContext;
 use crate::kernel::dispatch::message_queue::{ClassifiedEnvelope, MessageQueue, MessageQueueFactory, UnboundedQueue};
 use crate::kernel::dispatch::Throughput;
-use crate::kernel::executor::end_stage::{EndStage, SystemDown};
+use crate::kernel::executor::end_stage::EndStage;
 use crate::kernel::tests::StdLockFactory;
 use std::sync::mpsc::channel;
 
@@ -72,22 +72,26 @@ fn a_stage_waits_for_work_that_another_context_has_in_hand() {
   assert!(executor.is_terminated(), "the end goes on once the work is over");
 }
 
-/// A function reference made after its branch was asked to stop holds the branch
-/// back. The last run of the branch stops it, and nobody settles after that run.
+/// An actor of the calling-thread dispatcher stops inside the call that asks it.
+/// The drive of the end that makes this call has no other sign of the stop, so it
+/// looks at the stage once more. Here nobody has asked the actor before.
 #[test]
-fn the_last_settle_passes_a_reference_made_while_its_branch_stops() {
-  let (executor, pool) = system_on_a_pool("LateReference");
-  executor.try_spawn_system_actor(Props::new(|| Counter(Arc::default())), "child").unwrap();
-  while pool.run_next() {}
+fn a_stage_sees_an_actor_that_stops_inside_its_drive() {
+  let executor = hand_driven_executor("StopsInside");
+  executor.try_spawn_user(Props::new(|| Counter(Arc::default())).with_dispatcher("calling-thread"), None).unwrap();
+  executor.run_until_idle();
 
   executor.begin_termination();
-  while stage_of(&executor) != Some(EndStage::SystemBranch(SystemDown::AfterHooks)) {
-    assert!(pool.run_next(), "the end reaches the branch of `/system`");
-  }
-  executor.function_ref("late", |_, _| {});
-  while pool.run_next() {}
+  executor.inner.with(|s| {
+    let order = s.lifecycle.termination_order();
+    s.lifecycle.start_end(EndStage::UserBranch, order);
+    s.lifecycle.enter_stage();
+  });
+  executor.advance_termination();
+  assert_eq!(stage_of(&executor), Some(EndStage::Finish), "the drive goes on past the branch");
 
-  assert!(executor.is_terminated(), "the end goes on past the reference");
+  Executor::lend(&executor, |_| ());
+  assert!(executor.is_terminated());
 }
 
 /// Each piece of work counts from its place in the list until its frame is
