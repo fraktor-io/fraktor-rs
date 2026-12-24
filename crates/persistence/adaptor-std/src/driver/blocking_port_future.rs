@@ -17,8 +17,10 @@
 //! Lazy blocking-I/O future isolating file storage work onto a dedicated background worker.
 
 use std::{
+  any::Any,
   future::Future,
   io,
+  panic::{self, AssertUnwindSafe},
   pin::Pin,
   sync::{
     mpsc::{self, Sender},
@@ -33,6 +35,7 @@ use std::{
 mod tests;
 
 type Job = Box<dyn FnOnce() + Send + 'static>;
+type PanicHandler<T> = Box<dyn FnOnce(String) -> T + Send + 'static>;
 
 pub(crate) struct IoExecutor {
   sender: Option<Sender<Job>>,
@@ -43,7 +46,7 @@ impl IoExecutor {
     let (tx, rx) = mpsc::channel::<Job>();
     thread::Builder::new().name(name.into()).spawn(move || {
       while let Ok(task) = rx.recv() {
-        task();
+        let _outcome = panic::catch_unwind(AssertUnwindSafe(task));
       }
     })?;
     Ok(Self { sender: Some(tx) })
@@ -107,8 +110,15 @@ impl<T> Slot<T> {
 }
 
 enum FuturePhase<T> {
-  Idle { executor: Arc<IoExecutor>, action: Option<Box<dyn FnOnce() -> T + Send + 'static>> },
-  InFlight { _executor: Arc<IoExecutor>, slot: Arc<Slot<T>> },
+  Idle {
+    executor: Arc<IoExecutor>,
+    action: Option<Box<dyn FnOnce() -> T + Send + 'static>>,
+    on_panic: Option<PanicHandler<T>>,
+  },
+  InFlight {
+    _executor: Arc<IoExecutor>,
+    slot: Arc<Slot<T>>,
+  },
   Completed,
 }
 
@@ -122,8 +132,22 @@ pub struct BlockingPortFuture<T> {
 }
 
 impl<T: Send + 'static> BlockingPortFuture<T> {
-  pub(crate) fn new(executor: Arc<IoExecutor>, action: impl FnOnce() -> T + Send + 'static) -> Self {
-    Self { phase: FuturePhase::Idle { executor, action: Some(Box::new(action)) } }
+  pub(crate) fn new(
+    executor: Arc<IoExecutor>,
+    action: impl FnOnce() -> T + Send + 'static,
+    on_panic: impl FnOnce(String) -> T + Send + 'static,
+  ) -> Self {
+    Self { phase: FuturePhase::Idle { executor, action: Some(Box::new(action)), on_panic: Some(Box::new(on_panic)) } }
+  }
+}
+
+fn panic_message(payload: Box<dyn Any + Send>) -> String {
+  if let Some(msg) = payload.downcast_ref::<&str>() {
+    (*msg).to_owned()
+  } else if let Some(msg) = payload.downcast_ref::<String>() {
+    msg.clone()
+  } else {
+    "blocking I/O worker panicked".to_owned()
   }
 }
 
@@ -133,13 +157,17 @@ impl<T: Send + 'static> Future for BlockingPortFuture<T> {
   fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
     let this = self.get_mut();
     match &mut this.phase {
-      | FuturePhase::Idle { executor, action } => {
+      | FuturePhase::Idle { executor, action, on_panic } => {
         let job_action = action.take().expect("idle BlockingPortFuture missing action");
+        let panic_handler = on_panic.take().expect("idle BlockingPortFuture missing panic handler");
         let exec = Arc::clone(executor);
         let slot = Arc::new(Slot::new(cx.waker().clone()));
         let worker_slot = Arc::clone(&slot);
         exec.submit(Box::new(move || {
-          let output = job_action();
+          let output = match panic::catch_unwind(AssertUnwindSafe(job_action)) {
+            | Ok(value) => value,
+            | Err(payload) => panic_handler(panic_message(payload)),
+          };
           worker_slot.complete(output);
         }));
         this.phase = FuturePhase::InFlight { _executor: exec, slot };

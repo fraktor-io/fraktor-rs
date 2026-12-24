@@ -190,17 +190,29 @@ impl DurableStateStorePort for FileDurableStateStore {
 
   fn get_object<'a>(&'a self, pid: &'a str) -> Self::GetFuture<'a> {
     let (pid, core) = (pid.to_owned(), Arc::clone(&self.core));
-    BlockingPortFuture::new(Arc::clone(&self.executor), move || core.exec_get(&pid))
+    BlockingPortFuture::new(
+      Arc::clone(&self.executor),
+      move || core.exec_get(&pid),
+      |msg| Err(DurableStateError::IoFailure(msg.into_boxed_str())),
+    )
   }
 
   fn upsert_object(&self, record: DurableStateRecord) -> Self::UpsertFuture<'_> {
     let core = Arc::clone(&self.core);
-    BlockingPortFuture::new(Arc::clone(&self.executor), move || core.exec_upsert(record))
+    BlockingPortFuture::new(
+      Arc::clone(&self.executor),
+      move || core.exec_upsert(record),
+      |msg| Err(DurableStateError::IoFailure(msg.into_boxed_str())),
+    )
   }
 
   fn delete_object<'a>(&'a self, pid: &'a str, expected_rev: Option<u64>) -> Self::DeleteFuture<'a> {
     let (pid, core) = (pid.to_owned(), Arc::clone(&self.core));
-    BlockingPortFuture::new(Arc::clone(&self.executor), move || core.exec_delete(&pid, expected_rev))
+    BlockingPortFuture::new(
+      Arc::clone(&self.executor),
+      move || core.exec_delete(&pid, expected_rev),
+      |msg| Err(DurableStateError::IoFailure(msg.into_boxed_str())),
+    )
   }
 }
 

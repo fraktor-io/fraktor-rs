@@ -308,7 +308,11 @@ impl JournalPort for FileJournal {
 
   fn write_messages(&self, batches: Vec<JournalWriteBatch>) -> Self::WriteFuture<'_> {
     let core = Arc::clone(&self.core);
-    BlockingPortFuture::new(Arc::clone(&self.executor), move || core.exec_write(batches))
+    BlockingPortFuture::new(
+      Arc::clone(&self.executor),
+      move || core.exec_write(batches),
+      |msg| Err(JournalError::IoFailure(msg.into_boxed_str())),
+    )
   }
 
   fn replay_messages<'a>(
@@ -321,17 +325,29 @@ impl JournalPort for FileJournal {
   ) -> Self::ReplayFuture<'a> {
     let read = OwnedRead { pid: persistence_id.to_owned(), from: from_sequence_nr, to: to_sequence_nr, max };
     let core = Arc::clone(&self.core);
-    BlockingPortFuture::new(Arc::clone(&self.executor), move || core.exec_replay(&read, recovery_callback))
+    BlockingPortFuture::new(
+      Arc::clone(&self.executor),
+      move || core.exec_replay(&read, recovery_callback),
+      |msg| Err(JournalError::IoFailure(msg.into_boxed_str())),
+    )
   }
 
   fn delete_messages_to<'a>(&'a self, pid: &'a str, to_seq: u64) -> Self::DeleteFuture<'a> {
     let (pid, core) = (pid.to_owned(), Arc::clone(&self.core));
-    BlockingPortFuture::new(Arc::clone(&self.executor), move || core.exec_delete(&pid, to_seq))
+    BlockingPortFuture::new(
+      Arc::clone(&self.executor),
+      move || core.exec_delete(&pid, to_seq),
+      |msg| Err(JournalError::IoFailure(msg.into_boxed_str())),
+    )
   }
 
   fn read_highest_sequence_nr<'a>(&'a self, pid: &'a str, _from_seq: u64) -> Self::HighestSeqNrFuture<'a> {
     let (pid, core) = (pid.to_owned(), Arc::clone(&self.core));
-    BlockingPortFuture::new(Arc::clone(&self.executor), move || Ok(core.exec_read_highest(&pid)))
+    BlockingPortFuture::new(
+      Arc::clone(&self.executor),
+      move || Ok(core.exec_read_highest(&pid)),
+      |msg| Err(JournalError::IoFailure(msg.into_boxed_str())),
+    )
   }
 }
 

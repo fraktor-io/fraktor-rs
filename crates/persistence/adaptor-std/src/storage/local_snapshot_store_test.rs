@@ -427,3 +427,34 @@ fn a_load_failure_reads_like_the_line_in_the_log_of_pekko() {
   };
   assert_eq!(failure.to_string(), "Error loading snapshot [orders, 5, 7], remaining attempts: [2]: disk full");
 }
+
+#[test]
+fn panic_in_load_failure_hook_returns_error_and_keeps_store_usable() {
+  let dir = TempDir::new("panic-hook");
+  let attempts = NonZeroUsize::new(2).expect("not zero");
+  let store = LocalSnapshotStore::open_with(dir.path(), attempts, |_| panic!("hook boom")).expect("open");
+  for seq in [1, 2] {
+    driver().drive(store.save_snapshot(snapshot("orders", seq, seq))).expect("driver").expect("save");
+  }
+  damage(&store.core.snapshot_path("orders", 2, 2), 0);
+
+  let timeout = dilated(Duration::from_secs(2));
+  let load_result = driver()
+    .drive_with_timeout(store.load_snapshot("orders", SnapshotSelection::latest()), timeout)
+    .expect("load must complete rather than time out");
+  assert!(
+    matches!(load_result, Err(SnapshotError::IoFailure(ref msg)) if msg.contains("hook boom")),
+    "expected IoFailure containing panic message, got {load_result:?}"
+  );
+
+  driver()
+    .drive_with_timeout(store.save_snapshot(snapshot("accounts", 1, 1)), timeout)
+    .expect("subsequent save must complete")
+    .expect("subsequent save must succeed");
+  let loaded_other = driver()
+    .drive_with_timeout(store.load_snapshot("accounts", SnapshotSelection::latest()), timeout)
+    .expect("subsequent load must complete")
+    .expect("subsequent load must succeed")
+    .expect("snapshot exists");
+  assert_eq!(loaded_other.sequence_nr, 1);
+}
