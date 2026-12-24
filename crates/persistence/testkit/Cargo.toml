@@ -20,3 +20,6 @@ workspace = true
 fraktor-persistence-domain.workspace = true
 fraktor-persistence-kernel.workspace = true
 fraktor-persistence-port.workspace = true
+
+[dev-dependencies]
+fraktor-actor-kernel.workspace = true

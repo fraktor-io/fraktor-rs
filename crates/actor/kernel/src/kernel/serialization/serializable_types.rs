@@ -175,7 +175,8 @@ impl SerializableTypes {
   /// For [`ByteString`], derives the upstream Pekko representation class name
   /// (`ByteString1C`, `ByteString1`, `ByteString2`, or `ByteStrings`) so
   /// per-representation bindings and abstract-class fallback match Pekko.
-  pub(super) fn for_message(&self, message: &Message) -> Option<&SerializableType> {
+  /// Returns `None` for a payload whose type is not registered.
+  pub fn for_message(&self, message: &Message) -> Option<&SerializableType> {
     if let Some(ty) =
       message.downcast_ref::<ByteString>().and_then(|bytes| self.by_name(Self::byte_string_class_name(bytes)))
     {

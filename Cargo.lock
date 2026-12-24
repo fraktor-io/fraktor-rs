@@ -546,6 +546,7 @@ version = "0.0.0"
 name = "fraktor-persistence-testkit"
 version = "0.0.0"
 dependencies = [
+ "fraktor-actor-kernel",
  "fraktor-persistence-domain",
  "fraktor-persistence-kernel",
  "fraktor-persistence-port",

@@ -14,28 +14,110 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Read and write event transformation pipeline (`EventAdapter.scala`).
+//! An event adapter as a journal has it, whichever halves its author wrote.
 
-use alloc::{string::String, vec, vec::Vec};
+use alloc::{boxed::Box, string::String, vec, vec::Vec};
+use core::{any::type_name, fmt};
 
-/// Transforms domain events to and from journal representations.
+use fraktor_actor_kernel::kernel::{actor::supervision::ActorError, message::Message, sync::Arc};
+
+use super::{ReadEventAdapter, WriteEventAdapter};
+
+/// Both directions of the adaptation between an actor's events and the ones
+/// the journal stores.
 ///
-/// Mirrors Apache Pekko's `EventAdapter` (`ReadEventAdapter` + `WriteEventAdapter`):
-/// writes produce an adapted event, query tags, and an optional manifest; reads expand
-/// one persisted event into zero, one, or multiple domain events.
-pub trait EventAdapter<E>: Send + Sync + 'static {
-  /// Returns the manifest string recorded alongside `event` in the journal.
-  fn manifest(&self, _event: &E) -> String {
-    String::new()
+/// Mirrors `EventAdapter` (`EventAdapter.scala`) together with the adapters
+/// Pekko builds around a class that implements one direction only
+/// (`NoopReadEventAdapter`, `NoopWriteEventAdapter`). Clones share the adapter.
+#[derive(Clone)]
+pub struct EventAdapter {
+  name: &'static str,
+  write: Option<Arc<dyn WriteEventAdapter>>,
+  /// The adapters that read one stored event, one after the other. `None`
+  /// passes the event on as it is.
+  read: Vec<Option<Arc<dyn ReadEventAdapter>>>,
+}
+
+impl EventAdapter {
+  /// Uses `adapter` in both directions.
+  pub fn new<A: WriteEventAdapter + ReadEventAdapter>(adapter: A) -> Self {
+    let adapter = Arc::new(adapter);
+    Self {
+      name: type_name::<A>(),
+      write: Some(erase_write(Arc::clone(&adapter))),
+      read: vec![Some(erase_read(adapter))],
+    }
   }
 
-  /// Adapts a domain event before writing, returning `(adapted_event, tags)`.
-  fn adapt_to_journal(&self, event: E) -> (E, Vec<String>) {
-    (event, Vec::new())
+  /// Uses `adapter` for reading and stores events as they are.
+  pub fn read_only(adapter: impl ReadEventAdapter) -> Self {
+    Self { name: "NoopWriteEventAdapter", write: None, read: vec![Some(erase_read(adapter))] }
   }
 
-  /// Adapts a journal event back into zero, one, or multiple domain events on replay.
-  fn adapt_from_journal(&self, event: E, _manifest: &str) -> Vec<E> {
-    vec![event]
+  /// Uses `adapter` for writing and passes on what was read as it is.
+  pub fn write_only(adapter: impl WriteEventAdapter) -> Self {
+    Self { name: "NoopReadEventAdapter", write: Some(erase_write(adapter)), read: vec![None] }
   }
+
+  /// The adapter of an event type that none is bound to: it changes nothing.
+  #[must_use]
+  pub fn identity() -> Self {
+    Self { name: "IdentityEventAdapter", write: None, read: vec![None] }
+  }
+
+  /// Reads with each of `adapters` and stores events as they are, as Pekko's
+  /// `NoopWriteEventAdapter(CombinedReadEventAdapter(adapters))` does.
+  pub(super) fn combined_read<'a>(adapters: impl Iterator<Item = &'a Self>) -> Self {
+    let read = adapters.flat_map(|adapter| adapter.read.iter().cloned()).collect();
+    Self { name: "NoopWriteEventAdapter", write: None, read }
+  }
+
+  /// Returns the manifest to store with `event`, which is empty when nothing
+  /// adapts the event on its way to the journal.
+  ///
+  /// # Errors
+  ///
+  /// Returns the failure of the adapter.
+  pub fn manifest(&self, event: &Message) -> Result<String, ActorError> {
+    self.write.as_ref().map_or_else(|| Ok(String::new()), |write| write.manifest(event))
+  }
+
+  /// Returns the event to store for `event`.
+  ///
+  /// # Errors
+  ///
+  /// Returns the failure of the adapter.
+  pub fn to_journal(&self, event: &Message) -> Result<Message, ActorError> {
+    self.write.as_ref().map_or_else(|| Ok(event.clone()), |write| write.to_journal(event))
+  }
+
+  /// Returns the events that the actor gets for the stored `event`.
+  ///
+  /// # Errors
+  ///
+  /// Returns the first failure of an adapter.
+  pub fn from_journal(&self, event: &Message, manifest: &str) -> Result<Vec<Message>, ActorError> {
+    let mut events = Vec::new();
+    for read in &self.read {
+      match read {
+        | Some(read) => events.extend(read.from_journal(event, manifest)?),
+        | None => events.push(event.clone()),
+      }
+    }
+    Ok(events)
+  }
+}
+
+impl fmt::Debug for EventAdapter {
+  fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+    formatter.write_str(self.name)
+  }
+}
+
+fn erase_write(adapter: impl WriteEventAdapter) -> Arc<dyn WriteEventAdapter> {
+  Arc::from(Box::new(adapter) as Box<dyn WriteEventAdapter>)
+}
+
+fn erase_read(adapter: impl ReadEventAdapter) -> Arc<dyn ReadEventAdapter> {
+  Arc::from(Box::new(adapter) as Box<dyn ReadEventAdapter>)
 }

@@ -19,6 +19,7 @@
 mod all_routes;
 mod all_routes_test;
 mod compare_test;
+mod event_adapters_mbt_test;
 mod mbt_support_test;
 mod persistence_effector_mbt_test;
 mod persistence_journal_port_mbt_test;
