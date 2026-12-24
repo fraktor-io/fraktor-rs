@@ -25,7 +25,7 @@ use std::{
 };
 
 use fraktor_persistence_port::journal::{
-  JournalError, JournalPort, JournalRecord, JournalWriteBatch, ReplayFailure, ReplayRead, ReplayResult, WriteResult,
+  JournalError, JournalPort, JournalRecord, JournalWriteBatch, RecoveryCallback, WriteResult,
 };
 
 use crate::{
@@ -48,7 +48,6 @@ struct OwnedRead {
   pid: String,
   from: u64,
   to: u64,
-  raw_offset: u64,
   max: u64,
 }
 
@@ -235,24 +234,27 @@ impl FileJournalCore {
     Ok(decisions)
   }
 
-  fn exec_replay(&self, read: &OwnedRead) -> ReplayResult {
-    self.exec_replay_with(read, sync_dir)
+  fn exec_replay(&self, read: &OwnedRead, recovery_callback: RecoveryCallback) -> Result<(), JournalError> {
+    self.exec_replay_with(read, recovery_callback, sync_dir)
   }
 
-  fn exec_replay_with(&self, read: &OwnedRead, sync_parent: impl FnOnce(&Path) -> io::Result<()>) -> ReplayResult {
+  fn exec_replay_with(
+    &self,
+    read: &OwnedRead,
+    recovery_callback: RecoveryCallback,
+    sync_parent: impl FnOnce(&Path) -> io::Result<()>,
+  ) -> Result<(), JournalError> {
     if read.max == 0 || read.from > read.to {
-      return Ok(Vec::new());
+      return Ok(());
     }
     if self.has_pending_dir_sync(&read.pid) {
-      sync_parent(self.root()).map_err(|err| ReplayFailure { prefix: Vec::new(), cause: io_err(err) })?;
+      sync_parent(self.root()).map_err(io_err)?;
       self.clear_pending_dir_sync(&read.pid);
     }
-    let Some(data) =
-      read_optional(&self.log_path(&read.pid)).map_err(|cause| ReplayFailure { prefix: Vec::new(), cause })?
-    else {
-      return Ok(Vec::new());
-    };
-    collect_replay_page(&data, read)
+    match read_optional(&self.log_path(&read.pid))? {
+      | Some(data) => replay_events(&data, read, recovery_callback),
+      | None => Ok(()),
+    }
   }
 
   fn exec_delete(&self, pid: &str, to_seq: u64) -> Result<(), JournalError> {
@@ -301,7 +303,7 @@ impl FileJournalCore {
 impl JournalPort for FileJournal {
   type DeleteFuture<'a> = BlockingPortFuture<Result<(), JournalError>>;
   type HighestSeqNrFuture<'a> = BlockingPortFuture<Result<u64, JournalError>>;
-  type ReplayFuture<'a> = BlockingPortFuture<ReplayResult>;
+  type ReplayFuture<'a> = BlockingPortFuture<Result<(), JournalError>>;
   type WriteFuture<'a> = BlockingPortFuture<WriteResult>;
 
   fn write_messages(&self, batches: Vec<JournalWriteBatch>) -> Self::WriteFuture<'_> {
@@ -309,16 +311,17 @@ impl JournalPort for FileJournal {
     BlockingPortFuture::new(Arc::clone(&self.executor), move || core.exec_write(batches))
   }
 
-  fn replay_messages<'a>(&'a self, read: ReplayRead<'a>) -> Self::ReplayFuture<'a> {
-    let owned = OwnedRead {
-      pid: read.persistence_id.to_owned(),
-      from: read.from_sequence_nr,
-      to: read.to_sequence_nr,
-      raw_offset: read.raw_offset,
-      max: read.max,
-    };
+  fn replay_messages<'a>(
+    &'a self,
+    persistence_id: &'a str,
+    from_sequence_nr: u64,
+    to_sequence_nr: u64,
+    max: u64,
+    recovery_callback: RecoveryCallback,
+  ) -> Self::ReplayFuture<'a> {
+    let read = OwnedRead { pid: persistence_id.to_owned(), from: from_sequence_nr, to: to_sequence_nr, max };
     let core = Arc::clone(&self.core);
-    BlockingPortFuture::new(Arc::clone(&self.executor), move || core.exec_replay(&owned))
+    BlockingPortFuture::new(Arc::clone(&self.executor), move || core.exec_replay(&read, recovery_callback))
   }
 
   fn delete_messages_to<'a>(&'a self, pid: &'a str, to_seq: u64) -> Self::DeleteFuture<'a> {
@@ -411,45 +414,25 @@ fn rewrite_frame(frame: JournalFrame, pid: &str, to_seq: u64, out: &mut Vec<u8>)
   Ok(())
 }
 
-fn collect_replay_page(data: &[u8], read: &OwnedRead) -> ReplayResult {
-  let (mut collected, mut skipped, mut offset) = (Vec::new(), 0u64, 0usize);
-  while offset < data.len() {
-    let Some((body, next)) = decode_next_log_frame(JOURNAL_MAGIC, data, offset)
-      .map_err(|e| ReplayFailure { prefix: collected.clone(), cause: io_err(e) })?
-    else {
-      break;
-    };
+fn replay_events(data: &[u8], read: &OwnedRead, mut recovery_callback: RecoveryCallback) -> Result<(), JournalError> {
+  let (mut left, mut offset) = (read.max, 0usize);
+  while let Some((body, next)) = decode_next_log_frame(JOURNAL_MAGIC, data, offset).map_err(io_err)? {
     offset = next;
-    let frame = decode_frame_body(&body).map_err(|e| ReplayFailure { prefix: collected.clone(), cause: io_err(e) })?;
-    if let JournalFrame::Batch(records) = frame {
-      if push_matching(records, read, &mut skipped, &mut collected) {
-        return Ok(collected);
+    let JournalFrame::Batch(records) = decode_frame_body(&body).map_err(io_err)? else {
+      continue;
+    };
+    for event in records {
+      if event.deleted || event.persistence_id != read.pid || !(read.from..=read.to).contains(&event.sequence_nr) {
+        continue;
+      }
+      recovery_callback(event)?;
+      left -= 1;
+      if left == 0 {
+        return Ok(());
       }
     }
   }
-  Ok(collected)
-}
-
-fn push_matching(
-  records: Vec<JournalRecord>,
-  read: &OwnedRead,
-  skipped: &mut u64,
-  out: &mut Vec<JournalRecord>,
-) -> bool {
-  for r in records {
-    if r.persistence_id != read.pid || r.sequence_nr < read.from || r.sequence_nr > read.to {
-      continue;
-    }
-    if *skipped < read.raw_offset {
-      *skipped = skipped.saturating_add(1);
-      continue;
-    }
-    out.push(r);
-    if (out.len() as u64) >= read.max {
-      return true;
-    }
-  }
-  false
+  Ok(())
 }
 
 fn encode_batch_frame(records: &[JournalRecord]) -> io::Result<Vec<u8>> {

@@ -19,14 +19,13 @@
 use std::{
   future::{ready, Future, Ready},
   pin::pin,
+  sync::{Arc, Mutex},
   task::{Context, Poll, Waker},
 };
 
 use fraktor_persistence_port::{
   durable_state::{DurableStateError, DurableStateRecord, DurableStateStorePort},
-  journal::{
-    JournalError, JournalPort, JournalRecord, JournalWriteBatch, ReplayFailure, ReplayRead, ReplayResult, WriteResult,
-  },
+  journal::{JournalError, JournalPort, JournalRecord, JournalWriteBatch, RecoveryCallback, WriteResult},
   read_journal::{ReadJournalChange, ReadJournalEnvelope, ReadJournalError, ReadJournalOffset, ReadJournalPort},
   registry::{ErasedDurableStateStore, ErasedJournal, ErasedReadJournal, ErasedSnapshotStore},
   snapshot::{SnapshotError, SnapshotRecord, SnapshotSelection, SnapshotStorePort},
@@ -52,7 +51,7 @@ fn sample_record(id: &str, sequence_nr: u64) -> JournalRecord {
 
 impl JournalPort for StubPlugins {
   type WriteFuture<'a> = Ready<WriteResult>;
-  type ReplayFuture<'a> = Ready<ReplayResult>;
+  type ReplayFuture<'a> = Ready<Result<(), JournalError>>;
   type DeleteFuture<'a> = Ready<Result<(), JournalError>>;
   type HighestSeqNrFuture<'a> = Ready<Result<u64, JournalError>>;
 
@@ -65,15 +64,19 @@ impl JournalPort for StubPlugins {
     ))
   }
 
-  fn replay_messages<'a>(&'a self, read: ReplayRead<'a>) -> Self::ReplayFuture<'a> {
-    if read.max == 0 || read.from_sequence_nr > read.to_sequence_nr {
-      return ready(Ok(Vec::new()));
+  fn replay_messages<'a>(
+    &'a self,
+    persistence_id: &'a str,
+    from_sequence_nr: u64,
+    to_sequence_nr: u64,
+    max: u64,
+    mut recovery_callback: RecoveryCallback,
+  ) -> Self::ReplayFuture<'a> {
+    if max == 0 || from_sequence_nr > to_sequence_nr {
+      return ready(Ok(()));
     }
-    let prefix = (read.raw_offset == 0).then(|| sample_record(read.persistence_id, read.from_sequence_nr));
-    ready(Err(ReplayFailure {
-      prefix: prefix.into_iter().collect(),
-      cause: JournalError::IoFailure("read error".into()),
-    }))
+    let shown = recovery_callback(sample_record(persistence_id, from_sequence_nr));
+    ready(shown.and(Err(JournalError::IoFailure("read error".into()))))
   }
 
   fn delete_messages_to<'a>(&'a self, _: &'a str, _: u64) -> Self::DeleteFuture<'a> {
@@ -161,7 +164,7 @@ struct Offline;
 
 impl JournalPort for Offline {
   type WriteFuture<'a> = Ready<WriteResult>;
-  type ReplayFuture<'a> = Ready<ReplayResult>;
+  type ReplayFuture<'a> = Ready<Result<(), JournalError>>;
   type DeleteFuture<'a> = Ready<Result<(), JournalError>>;
   type HighestSeqNrFuture<'a> = Ready<Result<u64, JournalError>>;
 
@@ -169,8 +172,8 @@ impl JournalPort for Offline {
     ready(Err(JournalError::Unavailable("offline".into())))
   }
 
-  fn replay_messages<'a>(&'a self, _: ReplayRead<'a>) -> Self::ReplayFuture<'a> {
-    ready(Err(ReplayFailure { prefix: vec![], cause: JournalError::Unavailable("offline".into()) }))
+  fn replay_messages<'a>(&'a self, _: &'a str, _: u64, _: u64, _: u64, _: RecoveryCallback) -> Self::ReplayFuture<'a> {
+    ready(Err(JournalError::Unavailable("offline".into())))
   }
 
   fn delete_messages_to<'a>(&'a self, _: &'a str, _: u64) -> Self::DeleteFuture<'a> {
@@ -300,20 +303,24 @@ fn registry_selects_journals_and_preserves_partial_failures() {
   assert!(batch.is_empty() && batch.persistence_id() == "p-1" && batch.lowest_sequence_nr().is_none());
   let result = immediate(journal.write_messages_erased(vec![batch])).unwrap();
   assert!(matches!(result[0], Err(JournalError::Rejected(_))));
-  let read = ReplayRead {
-    persistence_id: "p-1",
-    session_id: 3,
-    batch_id: 4,
-    from_sequence_nr: 1,
-    to_sequence_nr: 10,
-    raw_offset: 0,
-    max: 10,
+  let shown = Arc::new(Mutex::new(Vec::new()));
+  let replay = |from, refuses: bool| {
+    let events = Arc::clone(&shown);
+    let callback = Box::new(move |event| {
+      events.lock().expect("events").push(event);
+      if refuses {
+        Err(JournalError::Serialization("refused".into()))
+      } else {
+        Ok(())
+      }
+    });
+    immediate(journal.replay_messages_erased("p-1", from, 10, 10, callback))
   };
-  let failure = immediate(journal.replay_messages_erased(read)).unwrap_err();
-  assert_eq!(failure.prefix, [sample_record("p-1", 1)]);
-  assert_eq!(failure.cause, JournalError::IoFailure("read error".into()));
-  let inverted = ReplayRead { from_sequence_nr: 11, ..read };
-  assert_eq!(immediate(journal.replay_messages_erased(inverted)), Ok(vec![]));
+  assert_eq!(replay(11, false), Ok(()));
+  assert_eq!(*shown.lock().expect("events"), []);
+  assert_eq!(replay(1, false), Err(JournalError::IoFailure("read error".into())));
+  assert_eq!(replay(2, true), Err(JournalError::Serialization("refused".into())));
+  assert_eq!(*shown.lock().expect("events"), [sample_record("p-1", 1), sample_record("p-1", 2)]);
 }
 
 #[test]

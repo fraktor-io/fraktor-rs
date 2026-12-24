@@ -26,8 +26,9 @@ use fraktor_persistence_domain::{
 use fraktor_persistence_kernel::lifecycle::{
   PersistenceCommand, PersistenceConfig, PersistenceOutcome, PersistentActor,
 };
+use fraktor_persistence_kernel::replay::ReplayFailure;
 use fraktor_persistence_port::{
-  journal::{JournalError, JournalRecord, ReplayFailure, WriterUuid},
+  journal::{JournalError, JournalRecord, WriterUuid},
   snapshot::{SnapshotError, SnapshotRecord},
 };
 use quint_connect::{Config, Driver as QuintDriver, Result as QuintResult, State, Step};
@@ -48,7 +49,7 @@ struct Observation {
   journal_highest: u64,
   last_seq: u64,
   replay_from: u64,
-  pages_read: u64,
+  batches_read: u64,
   awaiting_ack: bool,
   stop_pending: bool,
   stale_accepted: bool,
@@ -66,7 +67,9 @@ struct Driver {
   batch_id: u64,
   snapshot_accepted: bool,
   replay_from: u64,
-  pages_read: u64,
+  /// The range of the batch that the actor has asked for.
+  requested: (u64, u64),
+  batches_read: u64,
   awaiting_ack: bool,
   stop_pending: bool,
   in_backoff: bool,
@@ -139,7 +142,7 @@ fn observe(driver: &Driver) -> Observation {
       journal_highest: 0,
       last_seq: 0,
       replay_from: driver.replay_from,
-      pages_read: driver.pages_read,
+      batches_read: driver.batches_read,
       awaiting_ack: driver.awaiting_ack,
       stop_pending: driver.stop_pending,
       stale_accepted: driver.stale_accepted,
@@ -158,7 +161,7 @@ fn observe(driver: &Driver) -> Observation {
       journal_highest: actor.journal_highest_sequence_nr(),
       last_seq: actor.last_sequence_nr(),
       replay_from: driver.replay_from,
-      pages_read: driver.pages_read,
+      batches_read: driver.batches_read,
       awaiting_ack: driver.awaiting_ack,
       stop_pending: driver.stop_pending,
       stale_accepted: driver.stale_accepted,
@@ -184,14 +187,14 @@ fn record_replay_outcomes(driver: &mut Driver, outcomes: &[PersistenceOutcome<St
       | _ => {},
     }
   }
-  driver.pages_read += 1;
+  driver.batches_read += 1;
   driver.awaiting_ack = !completed && !failed;
   if failed {
     "recoveryFailed".into()
   } else if completed {
     "recoveryCompleted".into()
   } else {
-    "pageReceived".into()
+    "batchReceived".into()
   }
 }
 
@@ -199,7 +202,7 @@ fn step_start(driver: &mut Driver, recovery_none: bool) -> String {
   let mut config = PersistenceConfig::new("p-1".into());
   config.recovery = if recovery_none { Recovery::None } else { Recovery::Default };
   config.retention = RetentionCriteria::snapshot_every(2, 1, true).unwrap();
-  config.replay_page_size = 2;
+  config.replay_page_size = 10;
   config.stash_capacity = NonZeroU64::new(2).unwrap();
   let backoff = JournalFailureBackoff::new(Duration::from_millis(1), Duration::from_millis(1)).unwrap();
   config.journal_failure_policy = JournalFailurePolicy::RestartWithBackoff(backoff);
@@ -245,8 +248,9 @@ fn step_snapshot_decision(driver: &mut Driver, seq: u64, accept: bool) -> String
 fn step_receive_highest(driver: &mut Driver, highest: u64) -> String {
   let session = actor_mut(driver).session_id();
   let (outcomes, cmds) = actor_mut(driver).on_highest_sequence_nr(session, Ok(highest));
-  if let Some(PersistenceCommand::ReplayPage { batch_id, from_sequence_nr, .. }) = cmds.first() {
+  if let Some(PersistenceCommand::ReplayPage { batch_id, from_sequence_nr, to_sequence_nr, .. }) = cmds.first() {
     driver.batch_id = *batch_id;
+    driver.requested = (*from_sequence_nr, *to_sequence_nr);
     driver.replay_from = *from_sequence_nr;
     "replayStarted".into()
   } else if outcomes.iter().any(|o| matches!(o, PersistenceOutcome::RecoveryCompleted { .. })) {
@@ -256,7 +260,16 @@ fn step_receive_highest(driver: &mut Driver, highest: u64) -> String {
   }
 }
 
-fn step_replay_page(driver: &mut Driver, rows: Vec<JournalRecord>) -> String {
+/// The events that the journal has in the range of the requested batch.
+fn requested_events(driver: &Driver) -> Vec<JournalRecord> {
+  let (from, to) = driver.requested;
+  let stored = [(13, "writer-a"), (14, "writer-a"), (15, "writer-a"), (15, "writer-b")];
+  let requested = stored.into_iter().filter(|(seq, _)| (from..=to).contains(seq));
+  requested.map(|(seq, writer)| make_record(seq, writer)).collect()
+}
+
+fn step_replay_batch(driver: &mut Driver) -> String {
+  let rows = requested_events(driver);
   let session = actor_mut(driver).session_id();
   let batch_id = driver.batch_id;
   let (outcomes, _cmds) = actor_mut(driver).on_replay_page(session, batch_id, Ok(rows));
@@ -267,7 +280,8 @@ fn step_ack_replay_batch(driver: &mut Driver) -> String {
   let session = actor_mut(driver).session_id();
   let batch_id = driver.batch_id;
   let next = actor_mut(driver).ack_replay_batch(session, batch_id);
-  if matches!(next, Some(PersistenceCommand::ReplayPage { .. })) {
+  if let Some(PersistenceCommand::ReplayPage { from_sequence_nr, to_sequence_nr, .. }) = next {
+    driver.requested = (from_sequence_nr, to_sequence_nr);
     driver.awaiting_ack = false;
     "batchAcked".into()
   } else {
@@ -275,11 +289,8 @@ fn step_ack_replay_batch(driver: &mut Driver) -> String {
   }
 }
 
-fn step_same_page_failure(driver: &mut Driver, prefix_seq: u64) -> String {
-  let failure = ReplayFailure {
-    prefix: vec![make_record(prefix_seq, "writer-a")],
-    cause: JournalError::IoFailure("disk error".into()),
-  };
+fn step_batch_failure(driver: &mut Driver) -> String {
+  let failure = ReplayFailure { prefix: requested_events(driver), cause: JournalError::IoFailure("disk error".into()) };
   let session = actor_mut(driver).session_id();
   let batch_id = driver.batch_id;
   let (outcomes, cmds) = actor_mut(driver).on_replay_page(session, batch_id, Err(failure));
@@ -368,7 +379,7 @@ fn step_backoff_elapsed(driver: &mut Driver) -> String {
   };
   driver.snapshot_accepted = false;
   driver.replay_from = 1;
-  driver.pages_read = 0;
+  driver.batches_read = 0;
   driver.awaiting_ack = false;
   driver.stop_pending = false;
   driver.in_backoff = false;
@@ -411,17 +422,9 @@ fn apply_action(driver: &mut Driver, step: &Step) {
     | "AcceptSnapshot" => step_snapshot_decision(driver, pick(step, "seq"), true),
     | "IgnoreSnapshot" => step_snapshot_decision(driver, 4, false),
     | "ReceiveHighest" => step_receive_highest(driver, pick(step, "h")),
-    | "ReceiveReplayPage" => {
-      let rows = match pick::<u64>(step, "page") {
-        | 1 => vec![make_record(13, "writer-a"), make_record(14, "writer-a")],
-        | 2 => vec![make_record(15, "writer-a"), make_record(15, "writer-b")],
-        | other => panic!("unexpected replay page {other}"),
-      };
-      step_replay_page(driver, rows)
-    },
-    | "FinishReplayPage" => step_replay_page(driver, Vec::new()),
+    | "ReceiveReplayBatch" => step_replay_batch(driver),
     | "AckReplayBatch" => step_ack_replay_batch(driver),
-    | "SamePageFailure" => step_same_page_failure(driver, pick(step, "prefixSeq")),
+    | "FailReplayBatch" => step_batch_failure(driver),
     | "StashCommand" | "PopStashed" | "RequestStop" => step_command_and_stop(driver, step),
     | "StartPersist" | "CommitWrite" | "RejectWrite" | "TimeoutWrite" | "MiscountWrite" => {
       step_write_phase(driver, step, name)
@@ -477,14 +480,15 @@ impl State<Driver> for Observation {
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn persistent_actor_replays_all_runs() {
   let runs = [
-    ("snapshotFourReplayTest", 11),
+    ("snapshotFourReplayTest", 9),
     ("snapshotEmptyJournalTest", 6),
     ("ignoredSnapshotRejectionTest", 9),
     ("rejectionOfAnyCauseTest", 13),
     ("journalAnswerSizeTest", 8),
     ("rejectionOfIoFailureTest", 6),
     ("emptyAnswerTest", 6),
-    ("samePageFailureTest", 5),
+    ("batchFailureTest", 5),
+    ("lastBatchFailureTest", 7),
     ("timeoutLateCommitTest", 7),
     ("pendingStopDeferredTest", 5),
     ("backoffRestartRetryTest", 11),
@@ -588,9 +592,12 @@ fn persistent_actor_rejects_broken_traces() {
     Mutant {
       name: "BugDroppedFinalFlush",
       run: "snapshotFourReplayTest",
-      edits: &[("recoveredEvents' = recoveredEvents.concat(bufferedEvents),", "recoveredEvents' = recoveredEvents,")],
-      violates: ("flushedOnRecoveryComplete", "finishReplayPage"),
-      diverges: r#"snapshotFourReplayTest step 8 FinishReplayPage.recoveredEvents: expected [], got ["13/writer-a","14/writer-a","15/writer-b"]"#,
+      edits: &[(
+        "recoveredEvents' = if (last) recoveredEvents.concat(bufferedEvents).concat(added) else recoveredEvents,",
+        "recoveredEvents' = recoveredEvents,",
+      )],
+      violates: ("flushedOnRecoveryComplete", "receiveReplayBatch"),
+      diverges: r#"snapshotFourReplayTest step 6 ReceiveReplayBatch.recoveredEvents: expected [], got ["13/writer-a","14/writer-a","15/writer-b"]"#,
     },
     Mutant {
       name: "BugRecoveryNoneSkipsHighest",

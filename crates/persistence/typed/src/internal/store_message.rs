@@ -19,8 +19,9 @@
 use alloc::{boxed::Box, vec::Vec};
 
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
+use fraktor_persistence_kernel::replay::ReplayResult;
 use fraktor_persistence_port::{
-  journal::{JournalError, ReplayResult, WriteResult},
+  journal::{JournalError, WriteResult},
   PersistencePluginRegistry,
 };
 

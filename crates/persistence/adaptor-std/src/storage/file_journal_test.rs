@@ -27,9 +27,10 @@ use std::{
   time::Duration,
 };
 
+use fraktor_persistence_kernel::replay::{collect_replay, ReplayResult};
 use fraktor_persistence_port::{
   durable_state::{DurableStateRecord, DurableStateStorePort},
-  journal::{JournalError, JournalPort, JournalRecord, JournalWriteBatch, ReplayRead},
+  journal::{JournalError, JournalPort, JournalRecord, JournalWriteBatch},
   snapshot::{SnapshotRecord, SnapshotSelection, SnapshotStorePort},
 };
 use fraktor_persistence_testkit::dilated;
@@ -85,16 +86,8 @@ fn record(pid: &str, seq: u64) -> JournalRecord {
   }
 }
 
-fn replay_all(pid: &str) -> ReplayRead<'_> {
-  ReplayRead {
-    persistence_id: pid,
-    session_id: 1,
-    batch_id: 1,
-    from_sequence_nr: 1,
-    to_sequence_nr: 100,
-    raw_offset: 0,
-    max: 100,
-  }
+fn replay_all(journal: &FileJournal, pid: &str) -> ReplayResult {
+  driver().drive(collect_replay(journal, pid, 1, u64::MAX, u64::MAX)).expect("driver")
 }
 
 #[test]
@@ -132,14 +125,13 @@ fn failed_append_rolls_back_partial_write_and_allows_subsequent_append() {
   let b3 = JournalWriteBatch::new("orders".into(), vec![r3.clone()]).expect("b3");
   drv.drive(journal.write_messages(vec![b3])).expect("driver").expect("write b3");
 
-  let live_rows = drv.drive(journal.replay_messages(replay_all("orders"))).expect("driver").expect("replay live");
+  let live_rows = replay_all(&journal, "orders").expect("replay live");
   assert_eq!(live_rows, vec![r1.clone(), r3.clone()]);
   drop(journal);
 
   let reopened = FileJournal::open(dir.path()).expect("reopen after rolled-back append");
   assert_eq!(drv.drive(reopened.read_highest_sequence_nr("orders", 0)).expect("driver").expect("highest"), 3);
-  let reopened_rows =
-    drv.drive(reopened.replay_messages(replay_all("orders"))).expect("driver").expect("replay reopened");
+  let reopened_rows = replay_all(&reopened, "orders").expect("replay reopened");
   assert_eq!(reopened_rows, vec![r1, r3]);
 }
 
@@ -177,7 +169,7 @@ fn failed_sync_rolls_back_unacknowledged_frame_and_allows_subsequent_append() {
   let b3 = JournalWriteBatch::new("orders".into(), vec![r3.clone()]).expect("b3");
   drv.drive(journal.write_messages(vec![b3])).expect("driver").expect("write b3");
 
-  let rows = drv.drive(journal.replay_messages(replay_all("orders"))).expect("driver").expect("replay");
+  let rows = replay_all(&journal, "orders").expect("replay");
   assert_eq!(rows, vec![r1, r3]);
 }
 
@@ -202,7 +194,7 @@ fn pending_truncate_repairs_unrolled_tail_before_next_append() {
   let b2 = JournalWriteBatch::new("orders".into(), vec![r2.clone()]).expect("b2");
   drv.drive(journal.write_messages(vec![b2])).expect("driver").expect("write b2 after repair");
 
-  let rows = drv.drive(journal.replay_messages(replay_all("orders"))).expect("driver").expect("replay");
+  let rows = replay_all(&journal, "orders").expect("replay");
   assert_eq!(rows, vec![r1, r2]);
 }
 
@@ -299,7 +291,7 @@ fn open_recovers_genuine_truncated_eof_crash_tails_at_header_and_payload() {
 
     let recovered = FileJournal::open(dir.path()).expect("truncated EOF tail must recover");
     assert_eq!(fs::read(&log_path).expect("read recovered log"), valid_bytes);
-    let rows = drv.drive(recovered.replay_messages(replay_all("orders"))).expect("driver").expect("replay");
+    let rows = replay_all(&recovered, "orders").expect("replay");
     assert_eq!(rows, vec![r1.clone()]);
   }
 }
@@ -342,7 +334,7 @@ fn open_recovers_truncated_batch_whose_payload_contains_encoded_journal_frames()
       let recovered = FileJournal::open(dir.path()).expect("incomplete batch with embedded frame must recover");
       assert_eq!(fs::read(&log_path).expect("read recovered log"), valid_bytes);
       assert_eq!(drv.drive(recovered.read_highest_sequence_nr("orders", 0)).expect("driver").expect("highest"), 1);
-      let rows = drv.drive(recovered.replay_messages(replay_all("orders"))).expect("driver").expect("replay");
+      let rows = replay_all(&recovered, "orders").expect("replay");
       assert_eq!(rows, vec![r1.clone()]);
 
       let b2 = JournalWriteBatch::new("orders".into(), vec![r2.clone()]).expect("b2");
@@ -350,8 +342,7 @@ fn open_recovers_truncated_batch_whose_payload_contains_encoded_journal_frames()
       drop(recovered);
 
       let reopened = FileJournal::open(dir.path()).expect("reopen after full embedded batch");
-      let reopened_rows =
-        drv.drive(reopened.replay_messages(replay_all("orders"))).expect("driver").expect("replay reopened");
+      let reopened_rows = replay_all(&reopened, "orders").expect("replay reopened");
       assert_eq!(reopened_rows, vec![r1.clone(), r2.clone()]);
     }
   }
@@ -443,7 +434,6 @@ fn write_and_sync(file: &mut File, bytes: &[u8]) -> io::Result<()> {
 #[test]
 fn failed_first_append_preserves_dir_sync_until_sync_succeeds() {
   let dir = TempDir::new("first-append-dir-sync");
-  let drv = driver();
   let journal = FileJournal::open(dir.path()).expect("open journal");
   let (r1, r2) = (record("orders", 1), record("orders", 2));
   let (frame1, frame2) =
@@ -504,14 +494,13 @@ fn failed_first_append_preserves_dir_sync_until_sync_succeeds() {
   drop(journal);
 
   let reopened = FileJournal::open(dir.path()).expect("reopen journal");
-  let rows = drv.drive(reopened.replay_messages(replay_all("orders"))).expect("driver").expect("replay");
+  let rows = replay_all(&reopened, "orders").expect("replay");
   assert_eq!(rows, vec![r1, r2]);
 }
 
 #[test]
 fn failed_first_dir_sync_removes_new_file_and_requires_sync_on_retry() {
   let dir = TempDir::new("first-dir-sync-fail");
-  let drv = driver();
   let journal = FileJournal::open(dir.path()).expect("open journal");
   let r1 = record("payments", 1);
   let frame1 = encode_batch_frame(slice::from_ref(&r1)).expect("f1");
@@ -541,7 +530,7 @@ fn failed_first_dir_sync_removes_new_file_and_requires_sync_on_retry() {
   drop(journal);
 
   let reopened = FileJournal::open(dir.path()).expect("reopen journal");
-  let rows = drv.drive(reopened.replay_messages(replay_all("payments"))).expect("driver").expect("replay");
+  let rows = replay_all(&reopened, "payments").expect("replay");
   assert_eq!(rows, vec![r1]);
 }
 
@@ -567,15 +556,15 @@ fn failed_rewrite_dir_sync_preserves_pending_sync_until_next_append_succeeds() {
   assert_eq!(sync_calls.load(Ordering::Relaxed), 1);
   assert!(journal.core.has_pending_dir_sync("orders"));
 
-  let read = OwnedRead { pid: "orders".into(), from: 1, to: 100, raw_offset: 0, max: 100 };
+  let read = OwnedRead { pid: "orders".into(), from: 1, to: 100, max: 100 };
   let replay_err = journal
     .core
-    .exec_replay_with(&read, |_| {
+    .exec_replay_with(&read, Box::new(|event| panic!("unexpected {event:?}")), |_| {
       sync_calls.fetch_add(1, Ordering::Relaxed);
       Err(io::Error::other("simulated replay sync_dir failure"))
     })
     .expect_err("replay must fail while rewrite dir sync is pending");
-  assert!(matches!(replay_err.cause, JournalError::IoFailure(_)));
+  assert!(matches!(replay_err, JournalError::IoFailure(_)));
   assert_eq!(sync_calls.load(Ordering::Relaxed), 2);
   assert!(journal.core.has_pending_dir_sync("orders"));
 
@@ -617,10 +606,8 @@ fn failed_rewrite_dir_sync_preserves_pending_sync_until_next_append_succeeds() {
   drop(journal);
 
   let reopened = FileJournal::open(dir.path()).expect("reopen journal");
-  let rows = drv.drive(reopened.replay_messages(replay_all("orders"))).expect("driver").expect("replay");
-  assert_eq!(rows.len(), 3);
-  assert!(rows[0].deleted && rows[0].sequence_nr == 1);
-  assert_eq!(&rows[1..], &[r2, r3]);
+  let rows = replay_all(&reopened, "orders").expect("replay");
+  assert_eq!(rows, [r2, r3]);
 }
 
 #[test]
@@ -647,10 +634,7 @@ fn relative_root_anchors_all_storage_plugins_to_canonical_locked_directory() {
   let r1 = record("anchored", 1);
   let batch = JournalWriteBatch::new("anchored".into(), vec![r1.clone()]).expect("batch");
   drv.drive(journal.write_messages(vec![batch])).expect("driver").expect("write journal");
-  assert_eq!(
-    drv.drive(journal.replay_messages(replay_all("anchored"))).expect("driver").expect("replay"),
-    vec![r1.clone()]
-  );
+  assert_eq!(replay_all(&journal, "anchored").expect("replay"), vec![r1.clone()]);
 
   let snap = SnapshotRecord {
     persistence_id: "anchored".into(),
@@ -686,7 +670,7 @@ fn relative_root_anchors_all_storage_plugins_to_canonical_locked_directory() {
   let reopened_j = FileJournal::open(&expected_j).expect("reopen journal from canonical dir_a");
   let reopened_s = LocalSnapshotStore::open(&expected_s).expect("reopen snaps from canonical dir_a");
   let reopened_d = FileDurableStateStore::open(&expected_d).expect("reopen states from canonical dir_a");
-  assert_eq!(drv.drive(reopened_j.replay_messages(replay_all("anchored"))).expect("driver").expect("replay"), vec![r1]);
+  assert_eq!(replay_all(&reopened_j, "anchored").expect("replay"), vec![r1]);
   assert_eq!(
     drv.drive(reopened_s.load_snapshot("anchored", SnapshotSelection::latest())).expect("driver").expect("load"),
     Some(snap)

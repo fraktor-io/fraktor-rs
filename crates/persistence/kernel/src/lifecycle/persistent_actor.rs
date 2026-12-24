@@ -24,11 +24,11 @@ use fraktor_persistence_domain::{
   journal_failure::PendingRestart,
 };
 use fraktor_persistence_port::{
-  journal::{JournalError, JournalRecord, JournalWriteBatch, ReplayRead, ReplayResult, WriteResult, WriterUuid},
+  journal::{JournalError, JournalRecord, JournalWriteBatch, WriteResult, WriterUuid},
   snapshot::{SnapshotError, SnapshotRecord, SnapshotSelection},
 };
 
-use crate::replay::{ReplayFilter, ReplayPager};
+use crate::replay::{ReplayFilter, ReplayPager, ReplayResult};
 
 use super::{
   write_decisions::decisions_per_batch, PersistenceCommand, PersistenceConfig, PersistenceOutcome, RestartError,
@@ -293,10 +293,9 @@ impl<M> PersistentActor<M> {
       self.config.recovery.replay_max(),
       page_size,
     );
-    let Some(read) = pager.next_read() else {
+    let Some(next_cmd) = pager.next_read() else {
       return self.finish_recovery();
     };
-    let next_cmd = Self::replay_cmd(read.session_id, read.batch_id, &read);
     self.active_recovery_batch_id = Some(batch_id);
     self.pager = Some(pager);
     self.recovery_stage = RecoveryStage::Replaying;
@@ -337,8 +336,7 @@ impl<M> PersistentActor<M> {
     if !pager.ack_batch(session_id, batch_id) {
       return None;
     }
-    let read = pager.next_read()?;
-    Some(Self::replay_cmd(read.session_id, read.batch_id, &read))
+    pager.next_read()
   }
 
   /// Routes an incoming command according to [`EffectorPhase::on_command`].
@@ -776,18 +774,6 @@ impl<M> PersistentActor<M> {
       batch_id,
       persistence_id: self.config.persistence_id.clone(),
       from_sequence_nr: self.last_sequence_nr.value(),
-    }
-  }
-
-  fn replay_cmd(session_id: u64, batch_id: u64, read: &ReplayRead<'_>) -> PersistenceCommand {
-    PersistenceCommand::ReplayPage {
-      session_id,
-      batch_id,
-      persistence_id: read.persistence_id.into(),
-      from_sequence_nr: read.from_sequence_nr,
-      to_sequence_nr: read.to_sequence_nr,
-      raw_offset: read.raw_offset,
-      max: read.max,
     }
   }
 

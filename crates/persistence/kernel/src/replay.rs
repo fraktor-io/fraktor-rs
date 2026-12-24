@@ -16,10 +16,14 @@
 
 //! Paged journal replay and writer-overlap filtering (`ReplayFilter.scala`).
 
+mod collect_replay;
+mod replay_failure;
 mod replay_filter;
 mod replay_filter_mode;
 mod replay_pager;
 
+pub use collect_replay::{collect_replay, ReplayResult};
+pub use replay_failure::ReplayFailure;
 pub use replay_filter::ReplayFilter;
 pub use replay_filter_mode::ReplayFilterMode;
 pub use replay_pager::ReplayPager;

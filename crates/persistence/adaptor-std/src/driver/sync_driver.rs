@@ -26,7 +26,7 @@ use std::{
 use fraktor_persistence_kernel::{drive, resolve_durable_state_store, resolve_journal, resolve_snapshot_store};
 use fraktor_persistence_port::{
   durable_state::DurableStateError,
-  journal::{JournalError, ReplayFailure, ReplayResult},
+  journal::JournalError,
   registry::{ErasedDurableStateStore, ErasedJournal, ErasedSnapshotStore, RegistryFuture},
   snapshot::SnapshotError,
   PersistencePluginId, PersistencePluginRegistry, PortFuture,
@@ -145,28 +145,6 @@ impl SyncDriver {
     let journal = match resolve_journal(registry, plugin_id) {
       | Ok(journal) => journal,
       | Err(err) => return Ok(Err(err)),
-    };
-    self.drive(op(journal))
-  }
-
-  /// Resolves a journal by `plugin_id` (or registry default) and drives an erased replay read.
-  ///
-  /// # Errors
-  ///
-  /// Returns [`DriverError`] if the wait is interrupted by shutdown or timeout.
-  pub fn drive_journal_replay<R, F>(
-    &self,
-    registry: &R,
-    plugin_id: Option<&PersistencePluginId>,
-    op: F,
-  ) -> Result<ReplayResult, DriverError>
-  where
-    R: PersistencePluginRegistry + ?Sized,
-    F: for<'a> FnOnce(&'a dyn ErasedJournal) -> RegistryFuture<'a, ReplayResult>,
-  {
-    let journal = match resolve_journal(registry, plugin_id) {
-      | Ok(journal) => journal,
-      | Err(err) => return Ok(Err(ReplayFailure { prefix: Vec::new(), cause: err })),
     };
     self.drive(op(journal))
   }

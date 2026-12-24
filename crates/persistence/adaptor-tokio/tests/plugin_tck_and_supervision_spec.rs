@@ -34,12 +34,10 @@ use fraktor_persistence_adaptor_tokio::{
   supervisor::{TokioPersistenceRequest, TokioPersistenceResponse, TokioTaskReply, TokioTaskSupervisor},
   TokioPluginRegistry,
 };
-use fraktor_persistence_kernel::lifecycle::PersistenceCommand;
+use fraktor_persistence_kernel::{lifecycle::PersistenceCommand, replay::collect_replay};
 use fraktor_persistence_port::{
   durable_state::{DurableStateError, DurableStateRecord, DurableStateStorePort},
-  journal::{
-    JournalError, JournalPort, JournalRecord, JournalWriteBatch, ReplayFailure, ReplayRead, ReplayResult, WriteResult,
-  },
+  journal::{JournalError, JournalPort, JournalRecord, JournalWriteBatch, RecoveryCallback, WriteResult},
   read_journal::{ReadJournalChange, ReadJournalEnvelope, ReadJournalError, ReadJournalOffset, ReadJournalPort},
   snapshot::{SnapshotError, SnapshotRecord, SnapshotSelection, SnapshotStorePort},
   PersistencePluginId, PersistencePluginRegistry,
@@ -170,7 +168,7 @@ impl AsyncMockJournal {
 impl JournalPort for AsyncMockJournal {
   type DeleteFuture<'a> = AsyncMockFuture<Result<(), JournalError>>;
   type HighestSeqNrFuture<'a> = AsyncMockFuture<Result<u64, JournalError>>;
-  type ReplayFuture<'a> = AsyncMockFuture<ReplayResult>;
+  type ReplayFuture<'a> = AsyncMockFuture<Result<(), JournalError>>;
   type WriteFuture<'a> = AsyncMockFuture<WriteResult>;
 
   fn write_messages(&self, batches: Vec<JournalWriteBatch>) -> Self::WriteFuture<'_> {
@@ -194,33 +192,30 @@ impl JournalPort for AsyncMockJournal {
     })
   }
 
-  fn replay_messages<'a>(&'a self, read: ReplayRead<'a>) -> Self::ReplayFuture<'a> {
-    let pid = read.persistence_id.to_owned();
-    let (from, to, offset, max) = (read.from_sequence_nr, read.to_sequence_nr, read.raw_offset, read.max);
+  fn replay_messages<'a>(
+    &'a self,
+    persistence_id: &'a str,
+    from_sequence_nr: u64,
+    to_sequence_nr: u64,
+    max: u64,
+    recovery_callback: RecoveryCallback,
+  ) -> Self::ReplayFuture<'a> {
+    let pid = persistence_id.to_owned();
     let (rows, fail_after) = (Arc::clone(&self.rows), Arc::clone(&self.fail_replay_after));
     let (gate, panics) = self.take_faults();
     AsyncMockFuture::new(self.handle.clone(), gate, panics, move || {
-      if max == 0 || from > to {
-        return Ok(Vec::new());
+      let in_window =
+        |r: &JournalRecord| !r.deleted && r.sequence_nr >= from_sequence_nr && r.sequence_nr <= to_sequence_nr;
+      let mut events = rows.lock().expect("rows").get(&pid).cloned().unwrap_or_default();
+      events.retain(in_window);
+      events.truncate(usize::try_from(max).unwrap_or(usize::MAX));
+      let fail_after = *fail_after.lock().expect("fail");
+      events.truncate(fail_after.unwrap_or(usize::MAX));
+      events.into_iter().try_for_each(recovery_callback)?;
+      match fail_after {
+        | Some(_) => Err(JournalError::IoFailure("injected async replay failure".into())),
+        | None => Ok(()),
       }
-      let all = rows.lock().expect("rows");
-      let matching: Vec<JournalRecord> = all
-        .get(&pid)
-        .into_iter()
-        .flatten()
-        .filter(|r| r.sequence_nr >= from && r.sequence_nr <= to)
-        .skip(offset as usize)
-        .take(max as usize)
-        .cloned()
-        .collect();
-      if let Some(limit) = *fail_after.lock().expect("fail") {
-        let bound = limit.min(max as usize).min(matching.len());
-        return Err(ReplayFailure {
-          prefix: matching[..bound].to_vec(),
-          cause: JournalError::IoFailure("injected async replay failure".into()),
-        });
-      }
-      Ok(matching)
     })
   }
 
@@ -462,18 +457,6 @@ fn state_rec(pid: &str, rev: u64, tag: &str) -> DurableStateRecord {
   }
 }
 
-fn replay_req(pid: &str, from: u64, to: u64, max: u64) -> ReplayRead<'_> {
-  ReplayRead {
-    persistence_id: pid,
-    session_id: 1,
-    batch_id: 1,
-    from_sequence_nr: from,
-    to_sequence_nr: to,
-    raw_offset: 0,
-    max,
-  }
-}
-
 fn assert_send<F: Future + Send>(_: &F) {}
 
 #[test]
@@ -495,7 +478,7 @@ fn async_mock_plugins_pass_full_plugin_tck_and_replay_failure_prefix() {
       vec![Ok(())]
     );
     journal.set_replay_failure_after(Some(2));
-    let cause = JournalTck::verify_replay_failure_prefix(journal, mode, replay_req("orders", 1, 3, 2), &[r1, r2a]);
+    let cause = JournalTck::verify_replay_failure(journal, mode, "orders", &[r1, r2a]);
     assert!(matches!(cause, JournalError::IoFailure(_)), "expected IoFailure, got {cause:?}");
   }
 }
@@ -521,7 +504,7 @@ async fn tokio_driver_awaits_direct_gat_futures_as_send_and_dispatches_registry_
     let write_fut = direct_journal.write_messages(vec![b]);
     assert_send(&write_fut);
     assert_eq!(driver.drive(write_fut).await.expect("drive").expect("write"), vec![Ok(())]);
-    let replay_fut = direct_journal.replay_messages(replay_req(pid, 1, seq, 4));
+    let replay_fut = collect_replay(&direct_journal, pid, 1, seq, 4);
     assert_send(&replay_fut);
     assert_eq!(driver.drive(replay_fut).await.expect("drive").expect("replay").len(), 1);
     driver.drive(direct_snaps.save_snapshot(snap_rec(pid, seq, 10))).await.expect("drive").expect("save");
@@ -559,15 +542,8 @@ async fn tokio_driver_awaits_direct_gat_futures_as_send_and_dispatches_registry_
     driver.drive_journal(&reg, None, |j| j.write_messages_erased(vec![batch])).await.expect("drive").expect("write"),
     vec![Ok(())]
   );
-  assert_eq!(
-    driver
-      .drive_journal_replay(&reg, Some(&j_id), |j| j.replay_messages_erased(replay_req("orders", 1, 1, 2)))
-      .await
-      .expect("drive")
-      .expect("replay")
-      .len(),
-    1
-  );
+  let journal = reg.journal(&j_id).expect("registered journal");
+  assert_eq!(driver.drive(collect_replay(journal, "orders", 1, 1, 2)).await.expect("drive").expect("replay").len(), 1);
   driver
     .drive_snapshot_store(&reg, None, |s| s.save_snapshot_erased(snap_rec("orders", 1, 9)))
     .await
@@ -587,9 +563,6 @@ async fn tokio_driver_awaits_direct_gat_futures_as_send_and_dispatches_registry_
     driver.drive_journal(&reg, Some(&missing), |j| j.write_messages_erased(Vec::new())).await.expect("drive"),
     Err(JournalError::Unavailable(_))
   ));
-  assert!(
-    matches!(driver.drive_journal_replay(&reg, Some(&missing), |j| j.replay_messages_erased(replay_req("o", 1, 1, 2))).await.expect("drive"), Err(err) if matches!(err.cause, JournalError::Unavailable(_)))
-  );
   assert!(matches!(
     driver
       .drive_snapshot_store(&reg, Some(&missing), |s| s.load_snapshot_erased("o", SnapshotSelection::latest()))

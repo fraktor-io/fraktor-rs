@@ -143,7 +143,6 @@ pub(crate) fn request(call: Call, id: &str) -> TokioPersistenceRequest {
       batch_id: 1,
       from_sequence_nr: 1,
       to_sequence_nr: 1,
-      raw_offset: 0,
       max: 1,
     },
     | Call::Write => {

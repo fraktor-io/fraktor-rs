@@ -15,40 +15,36 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-// The limit `replay_max` of a recovery, over a journal that keeps deleted rows (#2424).
+// The limit `replay_max` of a recovery that replays in batches (#2424).
 //
-// Apache Pekko v2.0.0: InmemJournal.scala:128-137, 187-190
-// (persistence/src/main/scala/org/apache/pekko/persistence/journal/inmem) removes a
-// deleted row, as LeveldbStore.scala:125-148 (journal/leveldb) does, and a replay takes
-// the first `max` rows that are left. AsyncWriteJournal.scala:176-199, 389-420 (journal)
-// reads in batches and ends the replay at the limit or at the first failure.
+// Apache Pekko v2.0.0, persistence/src/main/scala/org/apache/pekko/persistence/journal:
+// AsyncWriteJournal.scala:155-224, 378-418 reads one range of sequence numbers after the other, each
+// with the rest of the limit, and ends at the limit, at the highest number or at the first failure.
+// inmem/InmemJournal.scala:128-137, 187-190 and leveldb/LeveldbStore.scala:125-148 do not return
+// deleted events, so a batch can be empty before the last one.
 //
-// Temporary differences until #2570, because a fraktor journal marks a deleted row and keeps it:
-// - The recovery skips a marked row and does not count it. Pekko counts every row that the
-//   journal returns, marked or not (AsyncWriteJournal.scala:186-188).
-// - Pekko asks for at most as many rows as the limit still allows (:178). fraktor asks
-//   for a whole page of PAGE rows and drops the rows after the limit.
-// - A failure after the limit was reached does not fail the recovery. In Pekko every failure
-//   of the journal does (:195-198), but InmemJournal.scala:118-125 stops at the limit and
-//   does not see a later row. LeveldbRecovery.scala:57-65 decodes one more row.
+// Deliberate differences:
+// - The actor of the recovery sends the request for each batch itself. In Pekko the journal continues
+//   when the actor has acknowledged the last batch (:378-418). The order of the reads is the same.
 module persistence_replay_budget {
   type Action =
     | Start({ deleted: int, limit: int })
-    | ReadPage({ fails: bool })
+    | ReadBatch({ fails: bool })
     | Rest
 
   pure val LIVE = 3
-  pure val PAGE = 2
+  pure val BATCH = 2
   pure def min(a: int, b: int): int = if (a < b) a else b
   pure def max(a: int, b: int): int = if (a > b) a else b
 
   var lastAction: Action
-  // The journal has the rows 1 to deleted + LIVE. The first ones, up to deleted, are deleted.
-  var deletedRows: int
+  // The journal had the events 1 to deleted + LIVE. The first ones, up to deleted, are deleted.
+  var deletedEvents: int
   var limit: int
+  // How many events the next read may return, or 0 when there is no next read.
   var remaining: int
   var replayed: List[int]
-  // The number of rows that the next read skips, or -1 when there is no next read.
+  // The first number of the next read, or -1 when there is no next read.
   var nextRead: int
   var status: str
   // The events that the actor got. The replay filter hands them over when the replay ends.
@@ -56,12 +52,12 @@ module persistence_replay_budget {
 
   action start(deleted: int, max_events: int): bool = all {
     lastAction' = Start({ deleted: deleted, limit: max_events }),
-    deletedRows' = deleted,
+    deletedEvents' = deleted,
     limit' = max_events,
     remaining' = max_events,
     replayed' = [],
     // Without a limit left there is nothing to read (AsyncWriteJournal.scala:383-384).
-    nextRead' = if (max_events == 0) -1 else 0,
+    nextRead' = if (max_events == 0) -1 else 1,
     status' = if (max_events == 0) "completed" else "replaying",
     recovered' = [],
   }
@@ -72,29 +68,30 @@ module persistence_replay_budget {
     start(deleted, max_events)
   }
 
-  // Reads the next page. If fails is true, the journal reports an error after these rows.
-  action readPage(fails: bool): bool = all {
-    lastAction' = ReadPage({ fails: fails }),
+  // Reads the next batch. If fails is true, the journal reports an error after these events.
+  action readBatch(fails: bool): bool = all {
+    lastAction' = ReadBatch({ fails: fails }),
     status == "replaying",
-    val end = min(nextRead + PAGE, deletedRows + LIVE)
-    val rows = end - nextRead
-    val firstLive = max(nextRead, deletedRows)
-    val taken = min(max(end - firstLive, 0), remaining)
+    val highest = deletedEvents + LIVE
+    val end = min(nextRead + BATCH - 1, highest)
+    val firstLive = max(nextRead, deletedEvents + 1)
+    val taken = min(max(end - firstLive + 1, 0), remaining)
     val counted = taken
     val events =
       if (taken == 0) replayed
-      else if (taken == 1) replayed.append(firstLive + 1)
-      else replayed.append(firstLive + 1).append(firstLive + 2)
+      else if (taken == 1) replayed.append(firstLive)
+      else replayed.append(firstLive).append(firstLive + 1)
     val reached = remaining - counted <= 0
-    val failed = fails and not(reached)
-    val ended = rows == 0
+    val ended = end == highest
+    val failed = fails
     val completed = not(failed) and (reached or ended)
+    val following = end + 1
     all {
-      deletedRows' = deletedRows,
+      deletedEvents' = deletedEvents,
       limit' = limit,
-      remaining' = remaining - counted,
+      remaining' = if (failed or completed) 0 else remaining - counted,
       replayed' = events,
-      nextRead' = if (failed or completed) -1 else end,
+      nextRead' = if (failed or completed) -1 else following,
       status' = if (failed) "failed" else if (completed) "completed" else "replaying",
       recovered' = if (failed or completed) events else [],
     }
@@ -103,7 +100,7 @@ module persistence_replay_budget {
   action rest = all {
     lastAction' = Rest,
     status != "replaying",
-    deletedRows' = deletedRows,
+    deletedEvents' = deletedEvents,
     limit' = limit,
     remaining' = remaining,
     replayed' = replayed,
@@ -113,46 +110,47 @@ module persistence_replay_budget {
   }
 
   action step = any {
-    { nondet fails = Set(false, true).oneOf(); readPage(fails) },
+    { nondet fails = Set(false, true).oneOf(); readBatch(fails) },
     rest,
   }
 
   val limitCountsLiveEvents =
     status == "completed" implies
       (recovered.length() == min(limit, LIVE)
-        and recovered.indices().forall(i => recovered[i] == deletedRows + 1 + i))
-  val failureAfterLimitIsIgnored =
-    status == "failed" implies recovered.length() < limit
-  val invariant = limitCountsLiveEvents and failureAfterLimitIsIgnored
+        and recovered.indices().forall(i => recovered[i] == deletedEvents + 1 + i))
+  val failureFailsTheRecovery = match lastAction {
+    | ReadBatch(read) => read.fails implies status == "failed"
+    | _ => true
+  }
+  val invariant = limitCountsLiveEvents and failureFailsTheRecovery
 
   run limitOfZeroTest =
     start(1, 0).expect(invariant and status == "completed" and recovered == [])
 
-  run partlyDeletedPageStepTest =
+  run partlyDeletedBatchStepTest =
     start(1, 2)
-      .then(readPage(false)).expect(invariant and nextRead == 2 and remaining == 1)
+      .then(readBatch(false)).expect(invariant and nextRead == 3 and remaining == 1)
 
-  run deletedPageStepTest =
+  run deletedBatchStepTest =
     start(3, 4)
-      .then(readPage(false)).expect(invariant and nextRead == 2 and remaining == 4)
+      .then(readBatch(false)).expect(invariant and nextRead == 3 and remaining == 4)
 
-  run deletedRowsDoNotCountTest =
+  run deletedEventsDoNotCountTest =
     start(3, 2)
-      .then(readPage(false)).expect(invariant and nextRead == 2 and remaining == 2)
-      .then(readPage(false)).expect(invariant and nextRead == 4 and remaining == 1)
-      .then(readPage(false)).expect(invariant and status == "completed" and recovered == [4, 5])
+      .then(readBatch(false)).expect(invariant and nextRead == 3 and remaining == 2)
+      .then(readBatch(false)).expect(invariant and nextRead == 5 and remaining == 1)
+      .then(readBatch(false)).expect(invariant and status == "completed" and recovered == [4, 5])
 
   run limitAboveTheLiveEventsTest =
     start(1, 4)
-      .then(readPage(false))
-      .then(readPage(false)).expect(invariant and nextRead == 4)
-      .then(readPage(false)).expect(invariant and status == "completed" and recovered == [2, 3, 4])
+      .then(readBatch(false)).expect(invariant and nextRead == 3 and remaining == 3)
+      .then(readBatch(false)).expect(invariant and status == "completed" and recovered == [2, 3, 4])
 
-  run failureAfterTheLimitTest =
+  run failureAtTheLimitTest =
     start(0, 1)
-      .then(readPage(true)).expect(invariant and status == "completed" and recovered == [1])
+      .then(readBatch(true)).expect(invariant and status == "failed" and recovered == [1])
 
   run failureBeforeTheLimitTest =
     start(1, 2)
-      .then(readPage(true)).expect(invariant and status == "failed" and recovered == [2])
+      .then(readBatch(true)).expect(invariant and status == "failed" and recovered == [2])
 }

@@ -30,9 +30,7 @@ use fraktor_persistence_kernel::{
   adapter::PersistentRepr,
   journal::protocol::{AtomicWrite, PersistentEnvelope},
 };
-use fraktor_persistence_port::journal::{
-  JournalError, JournalPort, JournalWriteBatch, ReplayRead, ReplayResult, WriteResult,
-};
+use fraktor_persistence_port::journal::{JournalError, JournalPort, JournalWriteBatch, RecoveryCallback, WriteResult};
 
 type Boxed<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 type Deletion = Result<(), JournalError>;
@@ -112,7 +110,7 @@ impl ControlledJournal {
 
 impl JournalPort for ControlledJournal {
   type WriteFuture<'a> = Boxed<'a, WriteResult>;
-  type ReplayFuture<'a> = Ready<ReplayResult>;
+  type ReplayFuture<'a> = Ready<Result<(), JournalError>>;
   type DeleteFuture<'a> = Boxed<'a, Deletion>;
   type HighestSeqNrFuture<'a> = Ready<Result<u64, JournalError>>;
 
@@ -122,7 +120,7 @@ impl JournalPort for ControlledJournal {
     Box::pin(poll_fn(move |context| self.with(|store| store.writes.poll(&id, context.waker()))))
   }
 
-  fn replay_messages<'a>(&'a self, _: ReplayRead<'a>) -> Self::ReplayFuture<'a> {
+  fn replay_messages<'a>(&'a self, _: &'a str, _: u64, _: u64, _: u64, _: RecoveryCallback) -> Self::ReplayFuture<'a> {
     panic!("no test replays")
   }
 

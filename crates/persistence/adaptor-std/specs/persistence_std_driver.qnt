@@ -16,7 +16,7 @@
 // This file has been modified from the Apache Pekko original.
 
 // Synchronous persistence future driver wake/wait latch, single-delivery completion,
-// and paged raw-offset journal replay across overlapping writers at a page boundary.
+// and journal replay in batches of sequence numbers with overlapping writers at the edge of a batch.
 //
 // Pekko v2.0.0 source, under persistence/src/main/scala/org/apache/pekko/persistence/journal:
 // - AsyncRecovery.scala:57-58 replays the events of a sequence number range, at most `max`.
@@ -30,9 +30,8 @@
 //   thread sleeps for a future. Pekko limits the time elsewhere: the plugin has to complete a replay
 //   in time (AsyncRecovery.scala:42-46), and the actor stops when it sees no event for one interval
 //   (../Eventsourced.scala:810-817).
-// - `rawOffset` and `lastPage` have no Pekko origin. Pekko pushes each event through a callback;
-//   the port returns pages, and a sequence number alone cannot continue a page that ends between
-//   two writers with the same number.
+// - `lastBatch` holds the events that Pekko pushes one by one through a callback. The replay collects
+//   them, because it can observe a batch only after it has completed.
 module persistence_std_driver {
   pure val BUG: str = "Fixed"
 
@@ -45,7 +44,7 @@ module persistence_std_driver {
     | ResumeWait
     | PollReady
     | Interrupt({ reason: str })
-    | ReadPage
+    | ReadBatch
 
   var lastAction: Action
   var phase: str
@@ -54,16 +53,16 @@ module persistence_std_driver {
   var notified: bool
   var wakeIssued: bool
   var deliveries: int
-  var rawOffset: int
+  var nextNumber: int
   var deliveredRows: int
-  var lastPage: str
+  var lastBatch: str
   var sawBoundaryWriter: bool
 
   action init = all {
     lastAction' = Init,
     phase' = "pollable", polls' = 0, waits' = 0,
     notified' = false, wakeIssued' = false, deliveries' = 0,
-    rawOffset' = 0, deliveredRows' = 0, lastPage' = "", sawBoundaryWriter' = false,
+    nextNumber' = 1, deliveredRows' = 0, lastBatch' = "", sawBoundaryWriter' = false,
   }
 
   action pollPending = all {
@@ -71,7 +70,7 @@ module persistence_std_driver {
     phase == "pollable",
     phase' = "pending", polls' = polls + 1, waits' = waits,
     notified' = notified, wakeIssued' = wakeIssued, deliveries' = deliveries,
-    rawOffset' = rawOffset, deliveredRows' = deliveredRows, lastPage' = lastPage, sawBoundaryWriter' = sawBoundaryWriter,
+    nextNumber' = nextNumber, deliveredRows' = deliveredRows, lastBatch' = lastBatch, sawBoundaryWriter' = sawBoundaryWriter,
   }
 
   action wake = {
@@ -81,7 +80,7 @@ module persistence_std_driver {
       phase == "pending" or phase == "waiting",
       phase' = phase, polls' = polls, waits' = waits,
       notified' = nextNotified, wakeIssued' = true, deliveries' = deliveries,
-      rawOffset' = rawOffset, deliveredRows' = deliveredRows, lastPage' = lastPage, sawBoundaryWriter' = sawBoundaryWriter,
+      nextNumber' = nextNumber, deliveredRows' = deliveredRows, lastBatch' = lastBatch, sawBoundaryWriter' = sawBoundaryWriter,
     }
   }
 
@@ -90,7 +89,7 @@ module persistence_std_driver {
     phase == "pending",
     phase' = "waiting", polls' = polls, waits' = waits + 1,
     notified' = notified, wakeIssued' = wakeIssued, deliveries' = deliveries,
-    rawOffset' = rawOffset, deliveredRows' = deliveredRows, lastPage' = lastPage, sawBoundaryWriter' = sawBoundaryWriter,
+    nextNumber' = nextNumber, deliveredRows' = deliveredRows, lastBatch' = lastBatch, sawBoundaryWriter' = sawBoundaryWriter,
   }
 
   action resumeWait = all {
@@ -98,7 +97,7 @@ module persistence_std_driver {
     phase == "waiting" and notified,
     phase' = "pollable", polls' = polls, waits' = waits,
     notified' = false, wakeIssued' = false, deliveries' = deliveries,
-    rawOffset' = rawOffset, deliveredRows' = deliveredRows, lastPage' = lastPage, sawBoundaryWriter' = sawBoundaryWriter,
+    nextNumber' = nextNumber, deliveredRows' = deliveredRows, lastBatch' = lastBatch, sawBoundaryWriter' = sawBoundaryWriter,
   }
 
   action pollReady = {
@@ -108,7 +107,7 @@ module persistence_std_driver {
       phase == "pollable",
       phase' = "ready", polls' = polls + 1, waits' = waits,
       notified' = false, wakeIssued' = false, deliveries' = deliveries + delta,
-      rawOffset' = rawOffset, deliveredRows' = deliveredRows, lastPage' = lastPage, sawBoundaryWriter' = sawBoundaryWriter,
+      nextNumber' = nextNumber, deliveredRows' = deliveredRows, lastBatch' = lastBatch, sawBoundaryWriter' = sawBoundaryWriter,
     }
   }
 
@@ -117,39 +116,39 @@ module persistence_std_driver {
     phase == "waiting",
     phase' = reason, polls' = polls, waits' = waits,
     notified' = false, wakeIssued' = false, deliveries' = deliveries,
-    rawOffset' = rawOffset, deliveredRows' = deliveredRows, lastPage' = lastPage, sawBoundaryWriter' = sawBoundaryWriter,
+    nextNumber' = nextNumber, deliveredRows' = deliveredRows, lastBatch' = lastBatch, sawBoundaryWriter' = sawBoundaryWriter,
   }
 
   action interruptTimeout = interrupt("timeout")
   action interruptShutdown = interrupt("shutdown")
 
-  action readPage = {
-    val skip = BUG == "BugSkippedBoundaryWriter" and rawOffset == 2
-    val nextOffset = if (rawOffset == 0) 2 else 4
-    val nextRows = if (rawOffset == 0) 2 else if (skip) 3 else 4
-    val pageText = if (rawOffset == 0) "1/A,2/A" else if (skip) "3/B" else "2/B,3/B"
-    val boundarySeen = sawBoundaryWriter or (rawOffset == 2 and not(skip))
+  action readBatch = {
+    val skip = BUG == "BugSkippedBoundaryWriter" and nextNumber == 1
+    val following = if (nextNumber == 1) 3 else 4
+    val nextRows = if (nextNumber == 3) deliveredRows + 1 else if (skip) 2 else 3
+    val batchText = if (nextNumber == 3) "3/B" else if (skip) "1/A,2/A" else "1/A,2/A,2/B"
+    val boundarySeen = sawBoundaryWriter or (nextNumber == 1 and not(skip))
     all {
-      lastAction' = ReadPage,
-      phase == "ready" and rawOffset < 4,
+      lastAction' = ReadBatch,
+      phase == "ready" and nextNumber < 4,
       phase' = phase, polls' = polls, waits' = waits,
       notified' = notified, wakeIssued' = wakeIssued, deliveries' = deliveries,
-      rawOffset' = nextOffset, deliveredRows' = nextRows, lastPage' = pageText, sawBoundaryWriter' = boundarySeen,
+      nextNumber' = following, deliveredRows' = nextRows, lastBatch' = batchText, sawBoundaryWriter' = boundarySeen,
     }
   }
 
-  action step = any { pollPending, wake, enterWait, resumeWait, pollReady, interruptTimeout, interruptShutdown, readPage }
+  action step = any { pollPending, wake, enterWait, resumeWait, pollReady, interruptTimeout, interruptShutdown, readBatch }
 
   val singleDelivery = deliveries == (if (phase == "ready") 1 else 0)
   val wakeNeverMissed = wakeIssued implies notified
   val oneWaitPerPending = polls == waits + (if (phase == "pending" or phase == "ready") 1 else 0)
-  val noSkippedBoundaryWriter = (rawOffset >= 3) implies (sawBoundaryWriter and deliveredRows == rawOffset)
+  val noSkippedBoundaryWriter = (nextNumber >= 3) implies (sawBoundaryWriter and deliveredRows == nextNumber)
   val invariant = singleDelivery and wakeNeverMissed and oneWaitPerPending and noSkippedBoundaryWriter
 
   run immediateDeliveryTest = init.then(pollReady).expect(invariant and polls == 1 and deliveries == 1)
   run wakeBeforeWaitLatchTest = init.then(pollPending).then(wake).then(enterWait).expect(invariant and notified and wakeIssued and waits == 1)
-  run coalescedWakeAndPagedBoundaryTest = init.then(pollPending).then(wake).then(wake).then(enterWait).then(resumeWait)
-    .then(pollReady).then(readPage).then(readPage)
+  run coalescedWakeAndBatchBoundaryTest = init.then(pollPending).then(wake).then(wake).then(enterWait).then(resumeWait)
+    .then(pollReady).then(readBatch).then(readBatch)
     .expect(invariant and polls == 2 and waits == 1 and deliveries == 1 and deliveredRows == 4 and sawBoundaryWriter)
   run timeoutInterruptTest = init.then(pollPending).then(enterWait).then(interruptTimeout).expect(invariant and phase == "timeout" and deliveries == 0)
   run shutdownInterruptTest = init.then(pollPending).then(enterWait).then(interruptShutdown).expect(invariant and phase == "shutdown" and deliveries == 0)

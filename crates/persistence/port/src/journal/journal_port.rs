@@ -16,18 +16,21 @@
 
 //! Non-blocking journal operations.
 
-use alloc::vec::Vec;
+use alloc::{boxed::Box, vec::Vec};
 
 use crate::{
-  journal::{JournalError, JournalRecord, JournalWriteBatch, ReplayFailure, ReplayRead},
+  journal::{JournalError, JournalRecord, JournalWriteBatch},
   PortFuture,
 };
 
 /// Ordered batch decisions on success, or a failure of the entire write.
 pub type WriteResult = Result<Vec<Result<(), JournalError>>, JournalError>;
 
-/// One raw page, or the prefix read before the store failed.
-pub type ReplayResult = Result<Vec<JournalRecord>, ReplayFailure>;
+/// Takes the events of a replay, one at a time.
+///
+/// A journal may call it on any thread, before the replay completes
+/// (`AsyncRecovery.scala:33-35, 52-53`). An error means that the caller wants no more events.
+pub type RecoveryCallback = Box<dyn FnMut(JournalRecord) -> Result<(), JournalError> + Send>;
 
 /// Non-blocking journal plugin contract for persisting, replaying, and deleting events.
 ///
@@ -43,7 +46,7 @@ pub trait JournalPort: Send + Sync + 'static {
   where
     Self: 'a;
   /// Operation borrowing the journal and the replay identifier.
-  type ReplayFuture<'a>: PortFuture<Output = ReplayResult> + 'a
+  type ReplayFuture<'a>: PortFuture<Output = Result<(), JournalError>> + 'a
   where
     Self: 'a;
   /// Operation deleting records through an inclusive sequence number.
@@ -66,17 +69,26 @@ pub trait JournalPort: Send + Sync + 'static {
   /// - Any other number of decisions fails the write.
   fn write_messages(&self, batches: Vec<JournalWriteBatch>) -> Self::WriteFuture<'_>;
 
-  /// Reads at most `read.max` raw records in storage replay order within the inclusive range.
+  /// Hands the events of `persistence_id` from `from_sequence_nr` to `to_sequence_nr`, both
+  /// included, to `recovery_callback`, one at a time and in the order of their sequence numbers
+  /// (`AsyncRecovery.scala:26-56`).
   ///
-  /// Return an empty page without reading for zero capacity or an inverted range.
-  /// Otherwise an empty success means exhaustion. Stay pending while waiting for the
-  /// first row. Return a ready prefix promptly if the next row would block.
-  /// Continue a short page at the next raw offset, even at the upper sequence number.
-  /// Preserve deletion markers and all writers. Keep positions stable for the session and
-  /// batch across repeated reads, or fail if the view expires. Never allocate directly
-  /// from an unchecked limit. On failure return the records already read in this
-  /// call (also bounded by `max`) with the cause, even when the last record filled the page.
-  fn replay_messages<'a>(&'a self, read: ReplayRead<'a>) -> Self::ReplayFuture<'a>;
+  /// - Complete only when every event was handed over. After that, do not use the callback again.
+  /// - Hand over at most `max` events, the first ones. Any of the numbers may be `u64::MAX`, so do
+  ///   not allocate for them.
+  /// - Leave out the events that were deleted.
+  /// - Events of several writers can have the same sequence number. Hand over all that are stored,
+  ///   because the replay filter chooses between them.
+  /// - Fail when an event cannot be read. The events before it may have been handed over.
+  /// - When the callback returns an error, stop and fail with that error.
+  fn replay_messages<'a>(
+    &'a self,
+    persistence_id: &'a str,
+    from_sequence_nr: u64,
+    to_sequence_nr: u64,
+    max: u64,
+    recovery_callback: RecoveryCallback,
+  ) -> Self::ReplayFuture<'a>;
 
   /// Deletes all persisted records for `persistence_id` up to and including `to_sequence_nr`.
   fn delete_messages_to<'a>(&'a self, persistence_id: &'a str, to_sequence_nr: u64) -> Self::DeleteFuture<'a>;

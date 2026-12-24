@@ -66,7 +66,6 @@ pub(crate) fn request(kind: &str, persistence_id: &str) -> TokioPersistenceReque
       batch_id: 1,
       from_sequence_nr: 1,
       to_sequence_nr: 1,
-      raw_offset: 0,
       max: 1,
     },
     | "saveSnapshot" => TokioPersistenceRequest::SaveSnapshot {

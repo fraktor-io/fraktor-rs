@@ -16,8 +16,7 @@
   "fidelity": {
     "operations": [
       "drive",
-      "replay_messages",
-      "drive_journal_replay"
+      "collect_replay"
     ],
     "comparators": [
       "compare"

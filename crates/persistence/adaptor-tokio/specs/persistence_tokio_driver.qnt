@@ -17,7 +17,7 @@
 
 // Tokio asynchronous persistence driver supervision (completion, cancellation, panic,
 // timeout, shutdown), single terminal reply guarantee, restart stale-write fencing, and
-// paged raw-offset journal replay across overlapping writers at a page boundary (#946).
+// journal replay in batches of sequence numbers with overlapping writers at the edge of a batch (#946).
 module persistence_tokio_driver {
   var mode: str
   var sessionId: int
@@ -27,9 +27,9 @@ module persistence_tokio_driver {
   var hasStaleWrite: bool
   var acceptedLateWrites: int
   var rejectedLateWrites: int
-  var rawOffset: int
+  var nextNumber: int
   var deliveredRows: int
-  var lastPage: str
+  var lastBatch: str
   var sawBoundaryWriter: bool
 
   action initWith(m: str): bool = all {
@@ -41,9 +41,9 @@ module persistence_tokio_driver {
     hasStaleWrite' = false,
     acceptedLateWrites' = 0,
     rejectedLateWrites' = 0,
-    rawOffset' = 0,
+    nextNumber' = 1,
     deliveredRows' = 0,
-    lastPage' = "",
+    lastBatch' = "",
     sawBoundaryWriter' = false,
   }
 
@@ -62,9 +62,9 @@ module persistence_tokio_driver {
     hasStaleWrite' = hasStaleWrite,
     acceptedLateWrites' = acceptedLateWrites,
     rejectedLateWrites' = rejectedLateWrites,
-    rawOffset' = rawOffset,
+    nextNumber' = nextNumber,
     deliveredRows' = deliveredRows,
-    lastPage' = lastPage,
+    lastBatch' = lastBatch,
     sawBoundaryWriter' = sawBoundaryWriter,
   }
 
@@ -80,9 +80,9 @@ module persistence_tokio_driver {
       hasStaleWrite' = hasStaleWrite,
       acceptedLateWrites' = acceptedLateWrites,
       rejectedLateWrites' = rejectedLateWrites,
-      rawOffset' = rawOffset,
+      nextNumber' = nextNumber,
       deliveredRows' = deliveredRows,
-      lastPage' = lastPage,
+      lastBatch' = lastBatch,
       sawBoundaryWriter' = sawBoundaryWriter,
     }
   }
@@ -97,9 +97,9 @@ module persistence_tokio_driver {
     hasStaleWrite' = hasStaleWrite,
     acceptedLateWrites' = acceptedLateWrites,
     rejectedLateWrites' = rejectedLateWrites,
-    rawOffset' = rawOffset,
+    nextNumber' = nextNumber,
     deliveredRows' = deliveredRows,
-    lastPage' = lastPage,
+    lastBatch' = lastBatch,
     sawBoundaryWriter' = sawBoundaryWriter,
   }
 
@@ -118,9 +118,9 @@ module persistence_tokio_driver {
     hasStaleWrite' = hasStaleWrite,
     acceptedLateWrites' = acceptedLateWrites,
     rejectedLateWrites' = rejectedLateWrites,
-    rawOffset' = rawOffset,
+    nextNumber' = nextNumber,
     deliveredRows' = deliveredRows,
-    lastPage' = lastPage,
+    lastBatch' = lastBatch,
     sawBoundaryWriter' = sawBoundaryWriter,
   }
 
@@ -134,9 +134,9 @@ module persistence_tokio_driver {
     hasStaleWrite' = true,
     acceptedLateWrites' = acceptedLateWrites,
     rejectedLateWrites' = rejectedLateWrites,
-    rawOffset' = rawOffset,
+    nextNumber' = nextNumber,
     deliveredRows' = deliveredRows,
-    lastPage' = lastPage,
+    lastBatch' = lastBatch,
     sawBoundaryWriter' = sawBoundaryWriter,
   }
 
@@ -152,21 +152,21 @@ module persistence_tokio_driver {
       hasStaleWrite' = false,
       acceptedLateWrites' = if (accept) acceptedLateWrites + 1 else acceptedLateWrites,
       rejectedLateWrites' = if (accept) rejectedLateWrites else rejectedLateWrites + 1,
-      rawOffset' = rawOffset,
+      nextNumber' = nextNumber,
       deliveredRows' = deliveredRows,
-      lastPage' = lastPage,
+      lastBatch' = lastBatch,
       sawBoundaryWriter' = sawBoundaryWriter,
     }
   }
 
-  action readPage = {
-    val skip = mode == "skippedBoundaryWriter" and rawOffset == 2
-    val nextOffset = if (rawOffset == 0) 2 else 4
-    val nextRows = if (rawOffset == 0) 2 else if (skip) 3 else 4
-    val pageText = if (rawOffset == 0) "1/A,2/A" else if (skip) "3/B" else "2/B,3/B"
-    val boundarySeen = sawBoundaryWriter or (rawOffset == 2 and not(skip))
+  action readBatch = {
+    val skip = mode == "skippedBoundaryWriter" and nextNumber == 1
+    val following = if (nextNumber == 1) 3 else 4
+    val nextRows = if (nextNumber == 3) deliveredRows + 1 else if (skip) 2 else 3
+    val batchText = if (nextNumber == 3) "3/B" else if (skip) "1/A,2/A" else "1/A,2/A,2/B"
+    val boundarySeen = sawBoundaryWriter or (nextNumber == 1 and not(skip))
     all {
-      taskPhase != "shutdown" and rawOffset < 4,
+      taskPhase != "shutdown" and nextNumber < 4,
       mode' = mode,
       sessionId' = sessionId,
       taskPhase' = taskPhase,
@@ -175,9 +175,9 @@ module persistence_tokio_driver {
       hasStaleWrite' = hasStaleWrite,
       acceptedLateWrites' = acceptedLateWrites,
       rejectedLateWrites' = rejectedLateWrites,
-      rawOffset' = nextOffset,
+      nextNumber' = following,
       deliveredRows' = nextRows,
-      lastPage' = pageText,
+      lastBatch' = batchText,
       sawBoundaryWriter' = boundarySeen,
     }
   }
@@ -192,7 +192,7 @@ module persistence_tokio_driver {
     postShutdownRejected,
     restartSession,
     lateWriteReply,
-    readPage,
+    readBatch,
   }
 
   val singleTerminalResult =
@@ -202,7 +202,7 @@ module persistence_tokio_driver {
   val noLateWriteAccepted = acceptedLateWrites == 0
 
   val noSkippedBoundaryWriter =
-    (rawOffset >= 3) implies (sawBoundaryWriter and deliveredRows == rawOffset)
+    (nextNumber >= 3) implies (sawBoundaryWriter and deliveredRows == nextNumber)
 
   val invariant = singleTerminalResult and noLateWriteAccepted and noSkippedBoundaryWriter
 
@@ -213,7 +213,7 @@ module persistence_tokio_driver {
       .then(startTask).then(panicTask)
       .then(startTask).then(timeoutTask)
       .then(startTask).then(restartSession).then(lateWriteReply)
-      .then(readPage).then(readPage)
+      .then(readBatch).then(readBatch)
       .then(startTask).then(shutdownDriver)
       .expect(
         invariant
@@ -240,7 +240,7 @@ module persistence_tokio_driver {
 
   run skippedBoundaryWriterMutantViolatesTest =
     initWith("skippedBoundaryWriter")
-      .then(readPage)
-      .then(readPage)
+      .then(readBatch)
+      .then(readBatch)
       .expect(not(invariant))
 }

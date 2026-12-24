@@ -39,9 +39,10 @@ use fraktor_persistence_adaptor_std::{
   storage::{FileDurableStateStore, FileJournal, LocalSnapshotStore},
   StdPluginRegistry,
 };
+use fraktor_persistence_kernel::replay::collect_replay;
 use fraktor_persistence_port::{
   durable_state::{DurableStateError, DurableStateRecord, DurableStateStorePort},
-  journal::{JournalError, JournalPort, JournalRecord, JournalWriteBatch, ReplayRead},
+  journal::{JournalError, JournalPort, JournalRecord, JournalWriteBatch},
   read_journal::{ReadJournalChange, ReadJournalEnvelope, ReadJournalError, ReadJournalOffset, ReadJournalPort},
   snapshot::{SnapshotError, SnapshotRecord, SnapshotSelection, SnapshotStorePort},
   PersistencePluginId, PersistencePluginRegistry,
@@ -115,18 +116,6 @@ fn state_rec(pid: &str, rev: u64, tag: &str) -> DurableStateRecord {
     manifest: "state".into(),
     tag: tag.into(),
     timestamp_millis: rev * 50,
-  }
-}
-
-fn replay_req(pid: &str, from: u64, to: u64, max: u64) -> ReplayRead<'_> {
-  ReplayRead {
-    persistence_id: pid,
-    session_id: 1,
-    batch_id: 1,
-    from_sequence_nr: from,
-    to_sequence_nr: to,
-    raw_offset: 0,
-    max,
   }
 }
 
@@ -219,14 +208,8 @@ fn sync_driver_covers_direct_and_registry_paths_and_missing_plugin_errors() {
         .expect("high"),
       seq
     );
-    assert_eq!(
-      driver
-        .drive_journal_replay(&reg, None, |j| j.replay_messages_erased(replay_req(pid, 1, seq, 5)))
-        .expect("driver")
-        .expect("replay")
-        .len(),
-      1
-    );
+    let journal = reg.journal(&j_id).expect("registered journal");
+    assert_eq!(driver.drive(collect_replay(journal, pid, 1, seq, 5)).expect("driver").expect("replay").len(), 1);
     driver.drive_journal(&reg, None, |j| j.delete_messages_to_erased(pid, seq)).expect("driver").expect("delete");
 
     let snap = snap_rec(pid, seq, 100);
@@ -263,10 +246,6 @@ fn sync_driver_covers_direct_and_registry_paths_and_missing_plugin_errors() {
     Err(JournalError::Unavailable(_))
   ));
   assert!(matches!(
-    driver.drive_journal_replay(&reg, Some(&missing), |j| j.replay_messages_erased(replay_req("o", 1, 1, 5))).expect("driver"),
-    Err(err) if matches!(err.cause, JournalError::Unavailable(_))
-  ));
-  assert!(matches!(
     driver
       .drive_snapshot_store(&reg, Some(&missing), |s| s.load_snapshot_erased("o", SnapshotSelection::latest()))
       .expect("driver"),
@@ -292,10 +271,7 @@ fn sync_driver_covers_direct_and_registry_paths_and_missing_plugin_errors() {
   let b = JournalWriteBatch::new("e".into(), vec![journal_rec("e", 1, "w", false)]).expect("batch");
   driver.drive(journal.write_messages(vec![b])).expect("driver").expect("write");
   assert_eq!(driver.drive(journal.read_highest_sequence_nr("e", 0)).expect("driver").expect("high"), 1);
-  assert_eq!(
-    driver.drive(journal.replay_messages(replay_req("e", 1, 1, 5))).expect("driver").expect("replay").len(),
-    1
-  );
+  assert_eq!(driver.drive(collect_replay(&journal, "e", 1, 1, 5)).expect("driver").expect("replay").len(), 1);
   driver.drive(snaps.save_snapshot(snap_rec("e", 1, 10))).expect("driver").expect("save");
   assert!(driver
     .drive(snaps.load_snapshot("e", SnapshotSelection::latest()))
@@ -446,16 +422,15 @@ fn crash_recovery_recovers_truncated_journal_leftover_tmps_and_replay_failure_pr
     let recovered = FileJournal::open(&journal_dir).expect("recover journal");
     assert!(!tmp_file.exists(), "leftover .tmp must be removed on open");
     assert_eq!(driver.drive(recovered.read_highest_sequence_nr("orders", 0)).expect("driver").expect("high"), 3);
-    let rows =
-      driver.drive(recovered.replay_messages(replay_req("orders", 1, 3, 10))).expect("driver").expect("replay");
+    let rows = driver.drive(collect_replay(&recovered, "orders", 1, 3, 10)).expect("driver").expect("replay");
     assert_eq!(rows, vec![r1.clone(), r2a.clone(), r2b.clone(), r3.clone()]);
     driver.drive(recovered.delete_messages_to("orders", 2)).expect("driver").expect("delete");
   }
   {
     let reopened = FileJournal::open(&journal_dir).expect("reopen after delete");
     assert_eq!(driver.drive(reopened.read_highest_sequence_nr("orders", 0)).expect("driver").expect("high"), 3);
-    let rows = driver.drive(reopened.replay_messages(replay_req("orders", 1, 3, 10))).expect("driver").expect("replay");
-    assert_eq!(rows.iter().filter(|r| !r.deleted).cloned().collect::<Vec<_>>(), vec![r3.clone()]);
+    let rows = driver.drive(collect_replay(&reopened, "orders", 1, 3, 10)).expect("driver").expect("replay");
+    assert_eq!(rows, vec![r3.clone()]);
   }
 
   for mode in TckMode::all() {
@@ -470,12 +445,7 @@ fn crash_recovery_recovers_truncated_journal_leftover_tmps_and_replay_failure_pr
     let mut bytes = fs::read(&path).expect("read log");
     bytes[first_len + 14] ^= 0xFF;
     fs::write(&path, bytes).expect("corrupt second frame");
-    let cause = JournalTck::verify_replay_failure_prefix(
-      journal,
-      mode,
-      replay_req("orders", 1, 3, 4),
-      &[r1.clone(), r2a.clone()],
-    );
+    let cause = JournalTck::verify_replay_failure(journal, mode, "orders", &[r1.clone(), r2a.clone()]);
     assert!(matches!(cause, JournalError::IoFailure(_)), "expected IoFailure, got {cause:?}");
   }
 

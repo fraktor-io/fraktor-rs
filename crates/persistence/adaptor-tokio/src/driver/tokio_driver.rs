@@ -21,7 +21,7 @@ use std::time::Duration;
 use fraktor_persistence_kernel::{resolve_durable_state_store, resolve_journal, resolve_snapshot_store};
 use fraktor_persistence_port::{
   durable_state::DurableStateError,
-  journal::{JournalError, ReplayFailure, ReplayResult},
+  journal::JournalError,
   read_journal::ReadJournalError,
   registry::{ErasedDurableStateStore, ErasedJournal, ErasedReadJournal, ErasedSnapshotStore, RegistryFuture},
   snapshot::SnapshotError,
@@ -147,28 +147,6 @@ impl TokioDriver {
     let journal = match resolve_journal(registry, plugin_id) {
       | Ok(journal) => journal,
       | Err(err) => return Ok(Err(err)),
-    };
-    self.drive(op(journal)).await
-  }
-
-  /// Resolves a journal by `plugin_id` (or registry default) and awaits an erased replay read.
-  ///
-  /// # Errors
-  ///
-  /// Returns [`TokioDriverError`] if awaiting is interrupted by shutdown or timeout.
-  pub async fn drive_journal_replay<R, F>(
-    &self,
-    registry: &R,
-    plugin_id: Option<&PersistencePluginId>,
-    op: F,
-  ) -> Result<ReplayResult, TokioDriverError>
-  where
-    R: PersistencePluginRegistry + ?Sized,
-    F: for<'a> FnOnce(&'a dyn ErasedJournal) -> RegistryFuture<'a, ReplayResult>,
-  {
-    let journal = match resolve_journal(registry, plugin_id) {
-      | Ok(journal) => journal,
-      | Err(err) => return Ok(Err(ReplayFailure { prefix: Vec::new(), cause: err })),
     };
     self.drive(op(journal)).await
   }

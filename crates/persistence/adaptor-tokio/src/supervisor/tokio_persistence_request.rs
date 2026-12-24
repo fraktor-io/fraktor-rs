@@ -28,7 +28,7 @@ use fraktor_persistence_port::{
 
 /// Owned persistence operation moved into a spawned `Send + 'static` Tokio worker task.
 ///
-/// Borrowed views such as `&str` and [`fraktor_persistence_port::journal::ReplayRead`] are
+/// Borrowed views such as `&str` are
 /// constructed inside the spawned task while it holds the registry lock.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum TokioPersistenceRequest {
@@ -39,7 +39,7 @@ pub enum TokioPersistenceRequest {
     /// Ordered atomic write batches.
     batches: Vec<JournalWriteBatch>,
   },
-  /// Reads one bounded raw replay page through a journal plugin.
+  /// Reads one batch of events through a journal plugin.
   ReplayMessages {
     /// Explicit journal plugin identifier, or `None` for the registry default.
     plugin_id: Option<PersistencePluginId>,
@@ -53,9 +53,7 @@ pub enum TokioPersistenceRequest {
     from_sequence_nr: u64,
     /// Inclusive upper sequence bound.
     to_sequence_nr: u64,
-    /// Stable raw row offset within the fixed range.
-    raw_offset: u64,
-    /// Maximum number of raw records to return in this page.
+    /// Maximum number of events.
     max: u64,
   },
   /// Deletes persisted journal records up to and including `to_sequence_nr`.
@@ -192,7 +190,6 @@ impl TokioPersistenceRequest {
         persistence_id,
         from_sequence_nr,
         to_sequence_nr,
-        raw_offset,
         max,
       } => Some(Self::ReplayMessages {
         plugin_id: journal_plugin_id,
@@ -201,7 +198,6 @@ impl TokioPersistenceRequest {
         batch_id,
         from_sequence_nr,
         to_sequence_nr,
-        raw_offset,
         max,
       }),
       | PersistenceCommand::WriteBatch { batches, .. } => {

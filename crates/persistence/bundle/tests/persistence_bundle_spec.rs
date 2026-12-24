@@ -57,9 +57,7 @@ use fraktor_persistence_kernel::{
 };
 use fraktor_persistence_port::{
   durable_state::DurableStateRecord,
-  journal::{
-    JournalError, JournalPort, JournalRecord, JournalWriteBatch, ReplayRead, ReplayResult, WriteResult, WriterUuid,
-  },
+  journal::{JournalError, JournalPort, JournalRecord, JournalWriteBatch, RecoveryCallback, WriteResult, WriterUuid},
   snapshot::{SnapshotError, SnapshotRecord, SnapshotSelection, SnapshotStorePort},
   PersistencePluginId,
 };
@@ -345,7 +343,7 @@ impl FaultyJournal {
 impl JournalPort for FaultyJournal {
   type DeleteFuture<'a> = ToggleFuture<Result<(), JournalError>>;
   type HighestSeqNrFuture<'a> = ToggleFuture<Result<u64, JournalError>>;
-  type ReplayFuture<'a> = ToggleFuture<ReplayResult>;
+  type ReplayFuture<'a> = ToggleFuture<Result<(), JournalError>>;
   type WriteFuture<'a> = ToggleFuture<WriteResult>;
 
   fn write_messages(&self, batches: Vec<JournalWriteBatch>) -> Self::WriteFuture<'_> {
@@ -363,12 +361,21 @@ impl JournalPort for FaultyJournal {
     ToggleFuture::Ready(Some(out))
   }
 
-  fn replay_messages<'a>(&'a self, read: ReplayRead<'a>) -> Self::ReplayFuture<'a> {
+  fn replay_messages<'a>(
+    &'a self,
+    persistence_id: &'a str,
+    from_sequence_nr: u64,
+    to_sequence_nr: u64,
+    max: u64,
+    recovery_callback: RecoveryCallback,
+  ) -> Self::ReplayFuture<'a> {
     #[cfg(feature = "tokio")]
     if self.stall_replay.load(Ordering::SeqCst) {
       return ToggleFuture::Pending;
     }
-    let out = StdPersistenceBundle::sync_driver().drive(self.inner.replay_messages(read)).expect("in-memory replay");
+    let out = StdPersistenceBundle::sync_driver()
+      .drive(self.inner.replay_messages(persistence_id, from_sequence_nr, to_sequence_nr, max, recovery_callback))
+      .expect("in-memory replay");
     ToggleFuture::Ready(Some(out))
   }
 

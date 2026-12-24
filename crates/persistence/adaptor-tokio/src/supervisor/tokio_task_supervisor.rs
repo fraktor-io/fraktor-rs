@@ -25,11 +25,12 @@ use std::{
 };
 
 use fraktor_persistence_kernel::{
+  replay::{collect_replay, ReplayFailure},
   resolve_durable_state_store, resolve_journal, resolve_snapshot_store, OperationTimeout, OperationTimeouts,
 };
 use fraktor_persistence_port::{
   durable_state::DurableStateRecord,
-  journal::{JournalWriteBatch, ReplayFailure, ReplayRead},
+  journal::JournalWriteBatch,
   snapshot::{SnapshotRecord, SnapshotSelection},
   PersistencePluginId, PersistencePluginRegistry,
 };
@@ -450,23 +451,16 @@ async fn execute_request<R: PersistencePluginRegistry>(
     | TokioPersistenceRequest::ReplayMessages {
       plugin_id,
       persistence_id,
-      session_id,
-      batch_id,
       from_sequence_nr,
       to_sequence_nr,
-      raw_offset,
       max,
+      ..
     } => {
-      let read = ReplayRead {
-        persistence_id: &persistence_id,
-        session_id,
-        batch_id,
-        from_sequence_nr,
-        to_sequence_nr,
-        raw_offset,
-        max,
+      let result = match resolve_journal(registry, plugin_id.as_ref()) {
+        | Ok(journal) => collect_replay(journal, &persistence_id, from_sequence_nr, to_sequence_nr, max).await,
+        | Err(cause) => Err(ReplayFailure { prefix: Vec::new(), cause }),
       };
-      exec_replay(registry, plugin_id.as_ref(), read).await
+      TokioPersistenceResponse::ReplayMessages(result)
     },
     | TokioPersistenceRequest::DeleteMessagesTo { plugin_id, persistence_id, to_sequence_nr } => {
       exec_delete_messages(registry, plugin_id.as_ref(), &persistence_id, to_sequence_nr).await
@@ -506,17 +500,6 @@ async fn exec_write<R: PersistencePluginRegistry>(
   match resolve_journal(registry, plugin_id) {
     | Ok(journal) => TokioPersistenceResponse::WriteMessages(journal.write_messages_erased(batches).await),
     | Err(err) => TokioPersistenceResponse::WriteMessages(Err(err)),
-  }
-}
-
-async fn exec_replay<R: PersistencePluginRegistry>(
-  registry: &R,
-  plugin_id: Option<&PersistencePluginId>,
-  read: ReplayRead<'_>,
-) -> TokioPersistenceResponse {
-  match resolve_journal(registry, plugin_id) {
-    | Ok(journal) => TokioPersistenceResponse::ReplayMessages(journal.replay_messages_erased(read).await),
-    | Err(err) => TokioPersistenceResponse::ReplayMessages(Err(ReplayFailure { prefix: Vec::new(), cause: err })),
   }
 }
 

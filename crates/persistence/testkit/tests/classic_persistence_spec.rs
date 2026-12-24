@@ -47,7 +47,7 @@ use fraktor_persistence_kernel::{
 };
 use fraktor_persistence_port::{
   durable_state::{DurableStateRecord, DurableStateStorePort},
-  journal::{JournalError, JournalPort, JournalRecord, JournalWriteBatch, ReplayRead, WriterUuid},
+  journal::{JournalError, JournalPort, JournalRecord, JournalWriteBatch, WriterUuid},
   snapshot::{SnapshotError, SnapshotRecord, SnapshotSelection, SnapshotStorePort},
   PersistencePluginId, PortFuture,
 };
@@ -126,7 +126,7 @@ fn run_snapshot_case(
   snaps: &InMemorySnapshotStore,
   pid: &str,
   accept: bool,
-) -> (Option<(u64, u64, u64)>, Vec<u64>, u64) {
+) -> (Option<(u64, u64)>, Vec<u64>, u64) {
   let mut cfg = PersistenceConfig::new(pid.into());
   cfg.replay_page_size = 2;
   let mut actor: PersistentActor<String> = PersistentActor::new(cfg, writer("w1"));
@@ -160,23 +160,21 @@ fn run_snapshot_case(
       persistence_id,
       from_sequence_nr,
       to_sequence_nr,
-      raw_offset,
       max,
     }) = cmds.pop()
     else {
       break;
     };
-    first_replay.get_or_insert((from_sequence_nr, to_sequence_nr, raw_offset));
-    let read = ReplayRead {
-      persistence_id: &persistence_id,
-      session_id,
-      batch_id,
-      from_sequence_nr,
-      to_sequence_nr,
-      raw_offset,
+    first_replay.get_or_insert((from_sequence_nr, to_sequence_nr));
+    let page = dispatch_replay_messages(
+      journal,
+      &persistence_id,
+      (from_sequence_nr, to_sequence_nr),
       max,
-    };
-    let page = dispatch_replay_messages(journal, read, Waker::noop(), || Ok::<(), ()>(())).unwrap();
+      Waker::noop(),
+      || Ok::<(), ()>(()),
+    )
+    .unwrap();
     let (po, pc) = actor.on_replay_page(session_id, batch_id, page);
     outcomes.extend(po);
     cmds.extend(pc);
@@ -200,8 +198,8 @@ fn run_snapshot_case(
 #[test]
 fn snapshot_handled_ignored_and_ahead_of_journal_compare_first_replay_and_first_write() {
   for (pid, seeded, snap_seq, accept, expected_replay, expected_seqs, expected_write) in [
-    ("o1", 5u64, 3u64, true, Some((4, 5, 0)), vec![4, 5], 6),
-    ("o2", 5, 3, false, Some((1, 5, 0)), vec![1, 2, 3, 4, 5], 6),
+    ("o1", 5u64, 3u64, true, Some((4, 5)), vec![4, 5], 6),
+    ("o2", 5, 3, false, Some((1, 2)), vec![1, 2, 3, 4, 5], 6),
     ("o3", 0, 4711, true, None, Vec::new(), 4712),
   ] {
     let journal = InMemoryJournal::new();
@@ -342,21 +340,8 @@ fn fault_injection_event_adapter_and_retention_work_end_to_end() {
     actor.on_snapshot_saved(session_id, 3, sf, true).0.as_slice(),
     [PersistenceOutcome::SnapshotSaveFailed(_)]
   ));
-  let read = ReplayRead {
-    persistence_id: "ret",
-    session_id: 1,
-    batch_id: 1,
-    from_sequence_nr: 1,
-    to_sequence_nr: 3,
-    raw_offset: 0,
-    max: 10,
-  };
-  let replayed = dispatch_replay_messages(&journal, read, Waker::noop(), || Ok::<(), ()>(())).unwrap().unwrap();
-  assert_eq!(replayed.len(), 2);
-  assert!(replayed.iter().all(|r| r.deleted));
-  let stored = Message::new(String::from_utf8(replayed[0].payload.clone()).unwrap());
-  let read = adapter.from_journal(&stored, &replayed[0].adapter_manifest).unwrap();
-  assert_eq!(read.iter().map(text).collect::<Vec<_>>(), ["e1:a", "e1:b"]);
+  let replayed = dispatch_replay_messages(&journal, "ret", (1, 3), 10, Waker::noop(), || Ok::<(), ()>(())).unwrap();
+  assert_eq!(replayed, Ok(Vec::new()), "every event was deleted");
 
   journal.inject_fault(JournalFault::WriteFail(JournalError::IoFailure("disk".into())));
   let PersistenceCommand::WriteBatch { session_id, batch_id, batches } =

@@ -26,10 +26,11 @@ use fraktor_persistence_adaptor_tokio::{
 use fraktor_persistence_kernel::{
   durable_state::DurableStateCoordinator,
   lifecycle::{PersistenceCommand, PersistenceConfig, PersistenceOutcome, PersistentActor},
+  replay::{collect_replay, ReplayFailure},
   resolve_journal, resolve_snapshot_store,
 };
 use fraktor_persistence_port::{
-  journal::{JournalError, JournalRecord, ReplayFailure, ReplayRead, WriterUuid},
+  journal::{JournalError, JournalRecord, WriterUuid},
   snapshot::SnapshotSelection,
   PersistencePluginRegistry,
 };
@@ -253,20 +254,8 @@ impl<M, R: PersistencePluginRegistry + ?Sized> TokioRecoveryCtx<'_, M, R> {
         persistence_id,
         from_sequence_nr,
         to_sequence_nr,
-        raw_offset,
         max,
-      } => {
-        let read = ReplayRead {
-          persistence_id: &persistence_id,
-          session_id,
-          batch_id,
-          from_sequence_nr,
-          to_sequence_nr,
-          raw_offset,
-          max,
-        };
-        self.step_replay_page(read).await
-      },
+      } => self.step_replay_page(session_id, batch_id, &persistence_id, (from_sequence_nr, to_sequence_nr), max).await,
       | _ => Ok(()),
     }
   }
@@ -321,11 +310,17 @@ impl<M, R: PersistencePluginRegistry + ?Sized> TokioRecoveryCtx<'_, M, R> {
     Ok(())
   }
 
-  async fn step_replay_page(&mut self, read: ReplayRead<'_>) -> Result<(), BundleError<M, TokioDriverError>> {
-    let (session_id, batch_id) = (read.session_id, read.batch_id);
+  async fn step_replay_page(
+    &mut self,
+    session_id: u64,
+    batch_id: u64,
+    persistence_id: &str,
+    (from, to): (u64, u64),
+    max: u64,
+  ) -> Result<(), BundleError<M, TokioDriverError>> {
     let guard = InFlightCancelGuard::new(self.actor, session_id, batch_id);
     let page = match resolve_journal(self.registry, self.config.journal_plugin_id.as_ref()) {
-      | Ok(journal) => match self.driver.drive(journal.replay_messages_erased(read)).await {
+      | Ok(journal) => match self.driver.drive(collect_replay(journal, persistence_id, from, to, max)).await {
         | Ok(answer) => answer,
         | Err(cause) => return Err(guard.interrupt(cause)),
       },

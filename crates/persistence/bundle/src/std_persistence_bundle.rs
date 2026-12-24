@@ -25,10 +25,11 @@ use fraktor_persistence_adaptor_std::{
 use fraktor_persistence_kernel::{
   durable_state::DurableStateCoordinator,
   lifecycle::{PersistenceCommand, PersistenceConfig, PersistenceOutcome, PersistentActor},
+  replay::{collect_replay, ReplayFailure},
   resolve_journal, resolve_snapshot_store,
 };
 use fraktor_persistence_port::{
-  journal::{JournalError, JournalRecord, ReplayFailure, ReplayRead, WriterUuid},
+  journal::{JournalError, JournalRecord, WriterUuid},
   snapshot::SnapshotSelection,
   PersistencePluginId, PersistencePluginRegistry,
 };
@@ -204,20 +205,8 @@ impl<M, R: PersistencePluginRegistry + ?Sized> StdRecoveryCtx<'_, M, R> {
         persistence_id,
         from_sequence_nr,
         to_sequence_nr,
-        raw_offset,
         max,
-      } => {
-        let read = ReplayRead {
-          persistence_id: &persistence_id,
-          session_id,
-          batch_id,
-          from_sequence_nr,
-          to_sequence_nr,
-          raw_offset,
-          max,
-        };
-        self.step_replay_page(read)
-      },
+      } => self.step_replay_page(session_id, batch_id, &persistence_id, (from_sequence_nr, to_sequence_nr), max),
       | _ => Ok(()),
     }
   }
@@ -268,10 +257,16 @@ impl<M, R: PersistencePluginRegistry + ?Sized> StdRecoveryCtx<'_, M, R> {
     Ok(())
   }
 
-  fn step_replay_page(&mut self, read: ReplayRead<'_>) -> Result<(), BundleError<M, DriverError>> {
-    let (session_id, batch_id) = (read.session_id, read.batch_id);
+  fn step_replay_page(
+    &mut self,
+    session_id: u64,
+    batch_id: u64,
+    persistence_id: &str,
+    (from, to): (u64, u64),
+    max: u64,
+  ) -> Result<(), BundleError<M, DriverError>> {
     let page = match resolve_journal(self.registry, self.config.journal_plugin_id.as_ref()) {
-      | Ok(journal) => match self.driver.drive(journal.replay_messages_erased(read)) {
+      | Ok(journal) => match self.driver.drive(collect_replay(journal, persistence_id, from, to, max)) {
         | Ok(res) => res,
         | Err(cause) => return Err(BundleError::interrupt(self.actor, session_id, batch_id, cause)),
       },

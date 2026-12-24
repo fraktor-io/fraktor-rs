@@ -18,12 +18,12 @@
 
 use alloc::vec::Vec;
 
-use crate::journal::{JournalError, JournalRecord};
+use fraktor_persistence_port::journal::{JournalError, JournalRecord};
 
-/// Failure after reading zero or more records of the requested page.
+/// Failure after reading zero or more events of the requested batch.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ReplayFailure {
-  /// Raw records read by this call before the failure, in replay order.
+  /// Events read before the failure, in replay order.
   pub prefix: Vec<JournalRecord>,
   /// Error that terminated the read.
   pub cause: JournalError,

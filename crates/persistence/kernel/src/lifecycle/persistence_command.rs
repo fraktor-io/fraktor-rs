@@ -49,7 +49,7 @@ pub enum PersistenceCommand {
     /// Advisory lower-bound search hint.
     from_sequence_nr: u64,
   },
-  /// Read one bounded raw page of journal records.
+  /// Read one batch of events.
   ReplayPage {
     /// Active recovery session identifier.
     session_id: u64,
@@ -61,9 +61,7 @@ pub enum PersistenceCommand {
     from_sequence_nr: u64,
     /// Inclusive upper sequence number.
     to_sequence_nr: u64,
-    /// Raw row offset within the fixed range.
-    raw_offset: u64,
-    /// Maximum raw rows for this page.
+    /// Maximum number of events.
     max: u64,
   },
   /// Persist one or more atomic write batches to the journal.

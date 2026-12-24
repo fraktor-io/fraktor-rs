@@ -22,7 +22,7 @@ use std::{
 };
 
 use fraktor_persistence_port::{
-  journal::{JournalError, JournalPort, JournalWriteBatch, ReplayRead, ReplayResult, WriteResult},
+  journal::{JournalError, JournalPort, JournalWriteBatch, RecoveryCallback, WriteResult},
   PersistencePluginId,
 };
 use tokio::{
@@ -44,15 +44,15 @@ struct ReadyJournal;
 impl JournalPort for ReadyJournal {
   type DeleteFuture<'a> = Ready<Result<(), JournalError>>;
   type HighestSeqNrFuture<'a> = Ready<Result<u64, JournalError>>;
-  type ReplayFuture<'a> = Ready<ReplayResult>;
+  type ReplayFuture<'a> = Ready<Result<(), JournalError>>;
   type WriteFuture<'a> = Ready<WriteResult>;
 
   fn write_messages(&self, batches: Vec<JournalWriteBatch>) -> Self::WriteFuture<'_> {
     ready(Ok(vec![Ok(()); batches.len()]))
   }
 
-  fn replay_messages<'a>(&'a self, _read: ReplayRead<'a>) -> Self::ReplayFuture<'a> {
-    ready(Ok(Vec::new()))
+  fn replay_messages<'a>(&'a self, _: &'a str, _: u64, _: u64, _: u64, _: RecoveryCallback) -> Self::ReplayFuture<'a> {
+    ready(Ok(()))
   }
 
   fn delete_messages_to<'a>(&'a self, _persistence_id: &'a str, _to_sequence_nr: u64) -> Self::DeleteFuture<'a> {

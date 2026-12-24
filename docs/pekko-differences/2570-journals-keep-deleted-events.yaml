@@ -1,17 +1,11 @@
 category: 一時的（原典どおりに戻す）
 topic: A deletion marks the events in the journal instead of removing them
-pekko_source: 'persistence/src/main/scala/org/apache/pekko/persistence/journal/inmem/InmemJournal.scala:128-137,187-190, journal/leveldb/LeveldbStore.scala:125-148 and journal/AsyncWriteJournal.scala:176-199'
+pekko_source: 'persistence/src/main/scala/org/apache/pekko/persistence/journal/inmem/InmemJournal.scala:128-137,187-190 and persistence/src/main/scala/org/apache/pekko/persistence/journal/leveldb/LeveldbStore.scala:125-148'
 current_behavior: >-
   Pekko removes the events that delete_messages_to covers. FileJournal and InMemoryJournal keep them
-  and set the deleted flag, so FileJournal keeps their payload in its file. ReplayPager therefore
-  differs in three points. It does not count a marked row towards replay_max (Pekko counts every row
-  that the journal returns, AsyncWriteJournal.scala:186-188). It always asks for a whole page (Pekko
-  asks for at most the rest of the limit, line 178). A failure after the limit was reached counts as a
-  success (in Pekko every failure of the journal fails the recovery, lines 195-198). The recovered
-  events and the highest sequence number are the same as with the journals of Pekko.
+  and set the deleted flag, so FileJournal keeps their payload in its file. A replay leaves them out,
+  so the recovered events and the highest sequence number are the same as with the journals of Pekko.
 issue: '#2570'
 resolution_plan: >-
-  Remove the events from the journal on a deletion and return ReplayPager to the counting, read size
-  and failure handling of AsyncWriteJournal. A deletion during a replay must not shift raw_offset.
-  Then delete this entry.
+  Remove the events from the journal on a deletion. Then delete this entry.
 status: open

@@ -330,7 +330,6 @@ crates/persistence/kernel/specs/persistence_replay_filter.qnt
 crates/persistence/kernel/specs/persistence_retention.qnt
 crates/persistence/kernel/specs/persistence_stash_capacity.qnt
 crates/persistence/kernel/specs/persistence_state_and_delivery.qnt
-crates/persistence/port/specs/persistence_journal_port.qnt
 crates/persistence/port/specs/persistence_read_journal_port.qnt
 crates/persistence/port/specs/persistence_snapshot_port.qnt
 crates/persistence/port/specs/persistence_state_error.qnt
