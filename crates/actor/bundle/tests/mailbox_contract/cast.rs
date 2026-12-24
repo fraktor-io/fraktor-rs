@@ -209,7 +209,7 @@ impl Actor for Watcher {
 /// A system whose threads run its actors, with a watcher and a listener for dead letters.
 pub(crate) struct House {
   events: Receiver<(ThreadId, Event)>,
-  /// Events that arrived before the replay asked for them.
+  /// What arrived before the replay asked for it.
   early: VecDeque<Event>,
   notes: Receiver<Note>,
   decisions: Receiver<Decision>,
