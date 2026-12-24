@@ -47,15 +47,6 @@ impl Mailbox<ActorCell> {
     self.cell.with_cell_mut(|cell| cell.strategy().clone())
   }
 
-  /// Records that the actor in the slot could not be started, so that no later
-  /// run creates it. An actor that is there already stays as it is.
-  pub(crate) fn fail_start(&self) {
-    self.cell.with_cell_mut(|cell| {
-      if !cell.is_created() {
-        cell.record_start_failure();
-      }
-    });
-  }
 
   /// Attaches `handle` to the actor in the slot, or hands it back when the
   /// actor is out or closed.

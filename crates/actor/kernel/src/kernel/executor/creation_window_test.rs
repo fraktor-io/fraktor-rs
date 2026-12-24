@@ -476,9 +476,9 @@ fn every_inherited_suspend_asks_for_a_run_before_the_start() {
 
 /// The cell of the child catches what its suspend throws
 /// (`dungeon/Dispatch.scala:151-153`), so the creator goes on. The mailbox stays
-/// scheduled (`dispatch/Dispatcher.scala:146-171`), and nothing ever runs it.
-/// Here the start asks the pool once more, and that run does not create the
-/// actor either (#2568).
+/// scheduled (`dispatch/Dispatcher.scala:146-171`), so the subsequent `start()`
+/// asks the pool for nothing (even if another panic is queued on the pool) and
+/// nothing ever runs the child (#2440, #2568).
 #[test]
 fn a_pool_that_panics_for_an_inherited_suspend_does_not_fail_the_creator() {
   let pool = HeldPool::default();
@@ -489,6 +489,9 @@ fn a_pool_that_panics_for_an_inherited_suspend_does_not_fail_the_creator() {
   let reports = Arc::new(Mutex::new(Vec::new()));
   executor.set_event_sink(Arc::new(Sources(Arc::clone(&reports))));
   executor.mailbox_of(&parent).unwrap().suspend();
+  panic_at_the_next_run(&pool);
+  // Queue a second panic to prove `start()` / `Mailbox::attach` does not ask
+  // the pool again once the inherited suspend left the mailbox scheduled.
   panic_at_the_next_run(&pool);
   let created = Arc::new(AtomicUsize::new(0));
   let counter = Arc::clone(&created);
@@ -501,19 +504,26 @@ fn a_pool_that_panics_for_an_inherited_suspend_does_not_fail_the_creator() {
     executor.spawn_named_child(&parent, props, "child").expect("a free name")
   }));
 
-  let child = child.expect("the panic stays with the child");
+  let child = child.expect("the panic stays with the child and start() asks the pool for nothing");
   assert_eq!(*reports.lock().unwrap(), [child.path().to_string()]);
+  assert_eq!(pool.next.lock().unwrap().len(), 1, "start() must not consume the second queued pool action");
+  assert!(
+    executor.mailbox_of(&child).unwrap().status_for_replay().is_scheduled(),
+    "mailbox must remain scheduled after executor panic"
+  );
+  pool.next.lock().unwrap().clear();
   while pool.run_next() {}
+  assert_eq!(created.load(Ordering::SeqCst), 0, "nothing creates the actor");
   executor.begin_termination();
   while pool.run_next() {}
-  assert!(executor.is_terminated(), "the system ends with the child");
+  assert!(!executor.is_terminated(), "the permanently scheduled child keeps its parent waiting as in Pekko");
   assert_eq!(created.load(Ordering::SeqCst), 0, "nothing creates the actor");
 }
 
 /// What the pool throws leaves the start of the guardian, and there is no system
-/// then (`ActorRefProvider.scala:589`, `dungeon/Dispatch.scala:130-134`). In Pekko
-/// nothing ever runs the mailbox (`dispatch/Dispatcher.scala:146-171`). Here the
-/// end of the system runs it, and does not create the guardian.
+/// then (`ActorRefProvider.scala:589`, `dungeon/Dispatch.scala:130-134`). The
+/// mailbox stays scheduled (`dispatch/Dispatcher.scala:146-171`), so nothing ever
+/// runs or creates the guardian (#2440).
 #[test]
 fn a_guardian_that_its_dispatcher_cannot_start_is_never_created() {
   let (pool, created) = (HeldPool::default(), Arc::new(AtomicUsize::new(0)));
@@ -533,9 +543,11 @@ fn a_guardian_that_its_dispatcher_cannot_start_is_never_created() {
   let started = std_panic::catch_unwind(std_panic::AssertUnwindSafe(|| executor.start_user_guardian()));
 
   assert!(started.is_err(), "the panic reaches whoever starts the system");
+  let guardian_mailbox = executor.mailbox_of(executor.user_guardian()).expect("guardian mailbox exists");
+  assert!(guardian_mailbox.status_for_replay().is_scheduled(), "guardian mailbox stays scheduled after panic");
   executor.begin_termination();
   while pool.run_next() {}
-  assert!(executor.is_terminated(), "the system ends with its guardian");
+  assert!(!executor.is_terminated(), "nothing ever runs the permanently scheduled guardian");
   assert_eq!(created.load(Ordering::SeqCst), 0, "nothing creates the guardian");
 }
 

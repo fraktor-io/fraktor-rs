@@ -25,10 +25,7 @@
 use alloc::{boxed::Box, format, string::ToString};
 use core::any::type_name;
 
-use super::{
-  super::{executor_value::SharedTables, guardian::Guardian, routing::DeferredPool, ActorCell},
-  FailStartOnUnwind,
-};
+use super::super::{executor_value::SharedTables, guardian::Guardian, routing::DeferredPool, ActorCell};
 use crate::kernel::{
   actor::{
     actor_ref::ActorRef,
@@ -167,7 +164,7 @@ impl SharedTables {
       Self::hold_creation_failure(mailbox, Some(failure));
       drop(pool);
       child.clear_routed_routees();
-      if !FailStartOnUnwind::guard(mailbox, Mailbox::point_and_enqueue_create) {
+      if !Mailbox::point_and_enqueue_create(mailbox) {
         return Err(RejectedExecutionException::execution_rejected());
       }
       return Ok(());
@@ -200,8 +197,7 @@ impl SharedTables {
       },
       | None => {},
     }
-    let attached =
-      child.open_routing_if_empty_after(|| FailStartOnUnwind::guard(mailbox, Mailbox::point_and_enqueue_create));
+    let attached = child.open_routing_if_empty_after(|| Mailbox::point_and_enqueue_create(mailbox));
     if !attached {
       return Err(RejectedExecutionException::execution_rejected());
     }
