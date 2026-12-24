@@ -91,12 +91,6 @@ impl AskFuture {
     self.handle.is_completed()
   }
 
-  /// Returns the scheduler refusal message if this ask failed at start because
-  /// the asked system's scheduler rejected the timeout reservation (#2475).
-  pub fn scheduler_refusal(&self) -> Option<String> {
-    self.handle.scheduler_refusal()
-  }
-
   /// Waits for the reply using `max` as the waiting limit.
   ///
   /// # Panics

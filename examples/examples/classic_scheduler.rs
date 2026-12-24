@@ -8,7 +8,7 @@
 //! - Scheduling a recurring fixed-delay message with `Scheduler::schedule_with_fixed_delay_message`
 //! - Scheduling a recurring fixed-rate message with `Scheduler::schedule_at_fixed_rate_message`
 //! - Cancelling recurring schedules with `Cancellable::cancel` and `is_cancelled`
-//! - Driving time deterministically via a manual `Clock` and `ActorSystem::set_clock`
+//! - Driving time deterministically via a manual `Clock` and `ClockSetup`
 //!
 //! Pekko v2.0.0 reference:
 //! - `docs/src/test/scala/docs/actor/SchedulerDocSpec.scala` (`#schedule-one-off-message`,
@@ -33,7 +33,7 @@ use fraktor_actor_kernel::kernel::actor::actor_system::configuration::SchedulerS
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
 use fraktor_actor_kernel::kernel::actor::logging::LogLevel;
 use fraktor_actor_kernel::kernel::actor::scheduler::FnSchedulerTask;
-use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
+use fraktor_actor_kernel::kernel::actor::setup::{ActorSystemSetup, ClockSetup};
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 use fraktor_actor_kernel::kernel::actor::Actor;
 use fraktor_actor_kernel::kernel::actor::ActorContext;
@@ -198,9 +198,9 @@ fn run(out: &mut dyn Write) -> io::Result<()> {
 
   let setup = ActorSystemSetup::empty()
     .with_setup(SchedulerSettings::new(TICK_STEP).with_ticks_per_wheel(64))
+    .with_setup(ClockSetup::new(Arc::clone(&clock) as Arc<dyn Clock>))
     .and(LoggingSettings::defaults().with_log_level(LogLevel::Off));
   let mut system = ActorSystem::with_setup("classic-scheduler", Arc::new(ChannelBoundary::new()), setup);
-  system.set_clock(Arc::clone(&clock) as Arc<dyn Clock>);
 
   let actor_clock = Arc::clone(&clock);
   let actor_log = Arc::clone(&log);

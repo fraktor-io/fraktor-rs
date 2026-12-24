@@ -4,9 +4,9 @@
 // resolveOne with ActorNotFound (Pekko ActorSelectionSpec.scala:331) at once,
 // with no drive of the system: the empty reference answers the Identify on the
 // sender's thread (ActorSelection.scala:232-235, ActorRef.scala:676-681, #1748).
-// Replacing the actor clock past the timeout does not expire a timed ask on the
-// host monotonic clock; only host deadline elapse reaches DeadlineExpired
-// (Pekko AskSpec.scala:153,169).
+// Advancing the actor clock past the timeout without ticking the scheduler does
+// not expire a timed ask on poll; only the scheduler tick at the deadline reaches
+// DeadlineExpired (Pekko AskSupport.scala:725-747, AskSpec.scala:153,169).
 module actor_selection_ask {
   type AskResult = NoAsk | AwaitingReply | WaitLimit | DeadlineExpired | Reply(str)
   type ResolveResult = NoResolve | IdentifyQueued | WaitLimitWithIdentifyQueued | IdentifiedTarget | ActorNotFound

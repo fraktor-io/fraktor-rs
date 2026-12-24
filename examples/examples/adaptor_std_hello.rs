@@ -23,16 +23,17 @@ use fraktor_actor_adaptor_std::SystemClock;
 use fraktor_actor_kernel::kernel::actor::actor_system::configuration::LoggingSettings;
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
 use fraktor_actor_kernel::kernel::actor::logging::LogLevel;
-use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
+use fraktor_actor_kernel::kernel::actor::setup::{ActorSystemSetup, ClockSetup};
 use fraktor_examples::{
   adaptor_greeter::{AdaptorGreeterActor, GreeterCommand, GreeterReply},
   run_example,
 };
 
 fn run(out: &mut dyn Write) -> io::Result<()> {
-  let setup = ActorSystemSetup::empty().and(LoggingSettings::defaults().with_log_level(LogLevel::Off));
+  let setup = ActorSystemSetup::empty()
+    .and(LoggingSettings::defaults().with_log_level(LogLevel::Off))
+    .with_setup(ClockSetup::new(Arc::new(SystemClock::new())));
   let mut system = ActorSystem::with_setup("adaptor-std-hello", Arc::new(ChannelBoundary::new()), setup);
-  system.set_clock(Arc::new(SystemClock::new()));
   system.attach_wait_driver();
 
   let greeter = system.actor_of(AdaptorGreeterActor::props());

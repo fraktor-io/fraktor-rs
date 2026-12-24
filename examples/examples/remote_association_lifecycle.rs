@@ -38,7 +38,7 @@ use fraktor_actor_kernel::kernel::actor::actor_system::configuration::LoggingSet
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
 use fraktor_actor_kernel::kernel::actor::address::AddressFromUriString;
 use fraktor_actor_kernel::kernel::actor::logging::LogLevel;
-use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
+use fraktor_actor_kernel::kernel::actor::setup::{ActorSystemSetup, ClockSetup};
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 use fraktor_actor_kernel::kernel::actor::Actor;
 use fraktor_actor_kernel::kernel::actor::ActorContext;
@@ -157,9 +157,10 @@ struct LifecycleNode {
 }
 
 fn create_actor_system(name: &str) -> ActorSystem {
-  let setup = ActorSystemSetup::empty().and(LoggingSettings::defaults().with_log_level(LogLevel::Off));
+  let setup = ActorSystemSetup::empty()
+    .and(LoggingSettings::defaults().with_log_level(LogLevel::Off))
+    .with_setup(ClockSetup::new(Arc::new(SystemClock::new())));
   let system = ActorSystem::with_setup(name, Arc::new(ChannelBoundary::new()), setup);
-  system.set_clock(Arc::new(SystemClock::new()));
   system.attach_wait_driver();
   system
 }

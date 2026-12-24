@@ -7,7 +7,6 @@
 //! `spin::Mutex`, boundary close semantics, and `Result`/`ActorError`
 //! supervision recovery under `panic = "abort"`.
 
-use fraktor_actor_kernel::kernel::actor::setup::{ActorSystemSetup, ClockSetup};
 use std::{
   cell::RefCell,
   collections::{BTreeMap, VecDeque},
@@ -39,7 +38,7 @@ use fraktor_actor_kernel::kernel::{
     actor_system::{ActorSystem, DriveControl},
     dispatch_settings::PushTimeout,
     scheduler::{Cancellable, ScheduleError, Scheduler, SchedulerTask, TaskExecutor},
-    setup::{ActorSystemSetup, SchedulerSetup},
+    setup::{ActorSystemSetup, ClockSetup, SchedulerSetup},
     supervision::{ActorError, Directive, FailureCause, SupervisorStrategy},
     Actor, ActorContext, Props,
   },

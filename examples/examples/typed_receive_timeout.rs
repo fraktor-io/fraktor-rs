@@ -24,7 +24,7 @@ use std::{
 use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_kernel::kernel::actor::actor_system::configuration::LoggingSettings;
 use fraktor_actor_kernel::kernel::actor::logging::LogLevel;
-use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
+use fraktor_actor_kernel::kernel::actor::setup::{ActorSystemSetup, ClockSetup};
 use fraktor_actor_port::Clock;
 use fraktor_actor_typed::{actor_system::ActorSystem, behavior::Behaviors};
 use fraktor_examples::{
@@ -35,11 +35,12 @@ use fraktor_examples::{
 
 fn run(out: &mut dyn Write) -> io::Result<()> {
   let log: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
-  let setup = ActorSystemSetup::empty().and(LoggingSettings::defaults().with_log_level(LogLevel::Off));
+  let clock = Arc::new(ManualClock::new());
+  let setup = ActorSystemSetup::empty()
+    .and(LoggingSettings::defaults().with_log_level(LogLevel::Off))
+    .with_setup(ClockSetup::new(Arc::clone(&clock) as Arc<dyn Clock>));
   let mut system =
     ActorSystem::with_setup(Behaviors::empty::<()>(), "typed-receive-timeout", Arc::new(ChannelBoundary::new()), setup);
-  let clock = Arc::new(ManualClock::new());
-  system.classic().set_clock(Arc::clone(&clock) as Arc<dyn Clock>);
 
   let observer_log = Arc::clone(&log);
   let observer = system

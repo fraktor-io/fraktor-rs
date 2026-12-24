@@ -18,7 +18,7 @@ use fraktor_actor_kernel::kernel::actor::actor_system::configuration::LoggingSet
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
 use fraktor_actor_kernel::kernel::actor::address::AddressFromUriString;
 use fraktor_actor_kernel::kernel::actor::logging::LogLevel;
-use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
+use fraktor_actor_kernel::kernel::actor::setup::{ActorSystemSetup, ClockSetup};
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 use fraktor_actor_kernel::kernel::actor::Actor;
 use fraktor_actor_kernel::kernel::actor::ActorContext;
@@ -416,9 +416,10 @@ fn selection_envelope_resolves_and_delivers_between_two_artery_tcp_nodes() {
   assert!(client.recv(timeout).is_empty());
   assert!(server.recv(timeout).is_empty());
 
-  let setup = ActorSystemSetup::empty().and(LoggingSettings::defaults().with_log_level(LogLevel::Off));
+  let setup = ActorSystemSetup::empty()
+    .and(LoggingSettings::defaults().with_log_level(LogLevel::Off))
+    .with_setup(ClockSetup::new(Arc::new(SystemClock::new())));
   let mut server_sys = ActorSystem::with_setup("remote-selection-server", Arc::new(ChannelBoundary::new()), setup);
-  server_sys.set_clock(Arc::new(SystemClock::new()));
   server_sys.attach_wait_driver();
   let _greeter = server_sys.actor_of_named(Props::new(|| EchoGreeter), "greeter").expect("spawn greeter");
   server_sys.run_until_idle();

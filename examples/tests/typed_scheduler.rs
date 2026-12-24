@@ -13,7 +13,7 @@ use fraktor_actor_kernel::kernel::actor::actor_system::configuration::SchedulerS
 use fraktor_actor_kernel::kernel::actor::logging::LogLevel;
 use fraktor_actor_kernel::kernel::actor::scheduler::FnSchedulerTask;
 use fraktor_actor_kernel::kernel::actor::scheduler::ScheduleError;
-use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
+use fraktor_actor_kernel::kernel::actor::setup::{ActorSystemSetup, ClockSetup};
 use fraktor_actor_port::Clock;
 use fraktor_actor_typed::actor_system::ActorSystem;
 use fraktor_examples::typed_scheduler::{drive_for, tick_actor, ManualClock, TickCommand, TICK_STEP};
@@ -24,6 +24,7 @@ fn build_system(name: &str) -> (ActorSystem<TickCommand>, Arc<ManualClock>, Arc<
   let log = Arc::new(Mutex::new(Vec::new()));
   let setup = ActorSystemSetup::empty()
     .with_setup(SchedulerSettings::new(TICK_STEP).with_ticks_per_wheel(64))
+    .with_setup(ClockSetup::new(Arc::clone(&clock) as Arc<dyn Clock>))
     .and(LoggingSettings::defaults().with_log_level(LogLevel::Off));
   let mut system = ActorSystem::with_setup(
     tick_actor(Arc::clone(&clock), Arc::clone(&log)),
@@ -31,7 +32,6 @@ fn build_system(name: &str) -> (ActorSystem<TickCommand>, Arc<ManualClock>, Arc<
     Arc::new(ChannelBoundary::new()),
     setup,
   );
-  system.classic().set_clock(Arc::clone(&clock) as Arc<dyn Clock>);
   system.run_until_idle();
   (system, clock, log)
 }

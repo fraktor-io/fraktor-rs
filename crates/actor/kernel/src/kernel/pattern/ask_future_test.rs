@@ -42,11 +42,7 @@ mod ask_on_complete_test;
 mod ask_pipe_timeout_mbt_test;
 mod ask_start_mbt_test;
 
-use crate::kernel::actor::dead_letter::DeadLetter;
-use crate::kernel::actor::supervision::ActorError;
-use crate::kernel::event::EventClass;
-use crate::kernel::executor::ShardBoundary;
-use crate::kernel::message::Envelope;
+use alloc::boxed::Box;
 use alloc::string::String;
 use alloc::string::ToString;
 use core::mem;
@@ -55,6 +51,18 @@ use std::sync::atomic::AtomicBool;
 use std::sync::atomic::Ordering;
 use std::thread;
 use std::time;
+
+use crate::kernel::actor::actor_system::configuration::SchedulerSettings;
+use crate::kernel::actor::dead_letter::DeadLetter;
+use crate::kernel::actor::scheduler::ScheduleError;
+use crate::kernel::actor::setup::ActorSystemSetup;
+use crate::kernel::actor::supervision::ActorError;
+use crate::kernel::event::EventClass;
+use crate::kernel::executor::ShardBoundary;
+use crate::kernel::message::Envelope;
+use fraktor_actor_port::supervision::FailureCatcher;
+use fraktor_actor_port::thread::{NoThread, ThreadSpawner};
+use fraktor_actor_port::{DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable, WakeSignal};
 
 /// An actor that ignores every message, so an `ask` it receives never replies.
 struct SilentActor;
@@ -102,8 +110,105 @@ impl AskSender {
   }
 }
 
+struct StdThreadSpawner;
+
+impl ThreadSpawner for StdThreadSpawner {
+  fn spawn(&self, name: &str, body: Box<dyn FnOnce() + Send>) -> Result<(), NoThread> {
+    thread::Builder::new()
+      .name(String::from(name))
+      .spawn(body)
+      .map(|_| ())
+      .map_err(|error| NoThread::new(Box::new(error)))
+  }
+}
+
+struct SpawningExecutor;
+
+impl DispatcherExecutor for SpawningExecutor {
+  fn execute(&self, task: Runnable) -> Result<(), RejectedExecution> {
+    thread::spawn(move || task.run());
+    Ok(())
+  }
+
+  fn shutdown(&self) {}
+}
+
+struct SpawningDispatcher;
+
+impl DispatcherExecutorFactory for SpawningDispatcher {
+  fn create(&self, _name: &str) -> Box<dyn DispatcherExecutor> {
+    Box::new(SpawningExecutor)
+  }
+
+  fn create_pinned(&self, _name: &str) -> Box<dyn DispatcherExecutor> {
+    Box::new(SpawningExecutor)
+  }
+}
+
+struct ThreadedBoundary {
+  inner: ChannelBoundary,
+  with_dispatcher: bool,
+}
+
+impl ThreadedBoundary {
+  fn new(with_dispatcher: bool) -> Self {
+    Self { inner: ChannelBoundary::new(), with_dispatcher }
+  }
+}
+
+impl ShardBoundary for ThreadedBoundary {
+  fn failure_catcher(&self) -> Option<Arc<dyn FailureCatcher>> {
+    self.inner.failure_catcher()
+  }
+
+  fn exit_on_fatal_error(&self) {
+    self.inner.exit_on_fatal_error();
+  }
+
+  fn monotonic_time(&self) -> Option<Duration> {
+    self.inner.monotonic_time()
+  }
+
+  fn thread_spawner(&self) -> Option<Arc<dyn ThreadSpawner>> {
+    Some(Arc::new(StdThreadSpawner))
+  }
+
+  fn default_dispatcher_executor_factory(&self) -> Option<Arc<dyn DispatcherExecutorFactory>> {
+    self.with_dispatcher.then(|| Arc::new(SpawningDispatcher) as Arc<dyn DispatcherExecutorFactory>)
+  }
+
+  fn post(&self, envelope: Envelope) {
+    self.inner.post(envelope);
+  }
+
+  fn poll(&self) -> Option<Envelope> {
+    self.inner.poll()
+  }
+
+  fn poll_within(&self, max: Duration) -> Option<Envelope> {
+    self.inner.poll_within(max)
+  }
+
+  fn has_pending(&self) -> bool {
+    self.inner.has_pending()
+  }
+
+  fn wake_signal(&self) -> Option<Arc<dyn WakeSignal>> {
+    self.inner.wake_signal()
+  }
+
+  fn close(&self) {
+    self.inner.close();
+  }
+}
+
 fn system() -> ActorSystem {
   ActorSystem::new("AskFutureSpec", Arc::new(ChannelBoundary::new()))
+}
+
+fn threaded_system() -> ActorSystem {
+  let setup = ActorSystemSetup::empty().with_setup(SchedulerSettings::new(Duration::from_millis(10)));
+  ActorSystem::with_setup("AskFutureThreadedSpec", Arc::new(ThreadedBoundary::new(true)), setup)
 }
 
 #[test]
@@ -139,7 +244,7 @@ fn a_panicking_ask_watcher_does_not_stop_other_notices_or_the_reply_pipe() {
 
 #[test]
 fn a_blocked_ask_watcher_does_not_delay_another_ask_deadline() {
-  let mut system = system();
+  let mut system = threaded_system();
   let ask_sender = AskSender::default();
   let captured = ask_sender.clone();
   let responder = system.function_ref("responder", move |sender: Option<&ActorRef>, _: Message| captured.set(sender));
@@ -299,50 +404,54 @@ fn an_unanswered_ask_on_a_registered_driver_times_out_within_max() {
   assert!(elapsed < max + dilated(Duration::from_millis(250)), "waited {elapsed:?}, more than about one {max:?}");
 }
 
-struct DelayedReply;
-
-impl Actor for DelayedReply {
-  fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
+#[test]
+fn a_reply_after_the_wait_limit_is_available_to_a_later_wait() {
+  let mut system = threaded_system();
+  let ask_sender = AskSender::default();
+  let captured = ask_sender.clone();
+  let responder = system.function_ref("responder", move |sender: Option<&ActorRef>, _: Message| captured.set(sender));
+  let ask = responder.ask_with_timeout("question", Timeout::new(dilated(Duration::from_secs(2))));
+  let replier = ask_sender.take();
+  let reply_thread = thread::spawn(move || {
     thread::sleep(dilated(Duration::from_millis(150)));
-    context.sender().tell(message, context.self_ref());
-    Ok(())
-  }
-}
+    replier.tell("question", responder);
+  });
 
-fn check_delayed_reply(timeout: Duration) {
-  let mut system = system();
-  system.attach_wait_driver();
-  let actor = system.actor_of(Props::new(|| DelayedReply));
-  let ask = actor.ask_with_timeout("question", Timeout::new(timeout));
-
-  let first = ask.try_await_result(dilated(Duration::from_millis(100)));
+  let first = ask.try_await_result(dilated(Duration::from_millis(50)));
   assert!(matches!(first, Err(AskError::WaitTimedOut)), "{first:?}");
-  assert!(ask.is_completed(), "the actor should have replied during the first wait");
+  reply_thread.join().expect("reply thread finishes");
+  assert!(ask.is_completed(), "the reply arrived after the first wait limit");
   assert_eq!(ask.try_await_result(Duration::ZERO).expect("the reply arrived within the ask deadline"), "question");
 }
 
 #[test]
-fn a_reply_after_the_wait_limit_is_available_to_a_later_wait() {
-  check_delayed_reply(dilated(Duration::from_secs(2)));
-}
-
-#[test]
 fn an_explicit_ask_deadline_is_used_instead_of_a_fixed_timeout() {
-  let mut system = system();
+  let mut system = threaded_system();
   system.attach_wait_driver();
   let actor = system.actor_of(Props::new(|| SilentActor));
   let timeout = dilated(Duration::from_millis(40));
   let started = Instant::now();
   let ask = actor.ask_with_timeout("question", Timeout::new(timeout));
 
-  let outcome = ask.try_await_result(dilated(Duration::from_millis(150)));
+  let outcome = ask.try_await_result(dilated(Duration::from_millis(300)));
   assert!(matches!(outcome, Err(AskError::AskTimedOut(_))), "{outcome:?}");
   assert!(started.elapsed() >= timeout);
 }
 
 #[test]
-fn a_timeout_beyond_the_clock_range_still_sends_the_question() {
-  check_delayed_reply(Duration::MAX);
+fn a_timeout_beyond_the_clock_range_fails_at_start_without_sending() {
+  let mut system = system();
+  let received = Sink::default();
+  let sink = received.clone();
+  let responder = system.function_ref("responder", move |_: Option<&ActorRef>, message: Message| sink.record(message));
+  let ask = responder.ask_with_timeout("question", Timeout::new(Duration::MAX));
+
+  let outcome = ask.try_await_result(Duration::ZERO);
+  assert!(
+    matches!(&outcome, Err(AskError::Failed(cause)) if matches!(cause.downcast_ref::<ScheduleError>(), Some(ScheduleError::DelayTooLong(_)))),
+    "expected ScheduleError::DelayTooLong, got {outcome:?}"
+  );
+  assert!(received.take().is_empty(), "a refused timeout must not send the question");
 }
 
 // The acceptance conditions of #948 (#931 S8): the notice that a watcher of an
@@ -422,7 +531,7 @@ fn wait_for_notices(notices: &Sink, count: usize, max: Duration) -> usize {
 
 #[test]
 fn a_watcher_gets_its_notice_at_the_deadline_without_a_drive() {
-  let mut system = system();
+  let mut system = threaded_system();
   let timeout = dilated(Duration::from_millis(50));
   let (_future, _replier, _responder, notices, started) = watched_ask(&mut system, Timeout::new(timeout));
 
@@ -433,21 +542,26 @@ fn a_watcher_gets_its_notice_at_the_deadline_without_a_drive() {
 }
 
 #[test]
-fn a_clockless_system_gets_the_notice_in_real_time_without_reading_its_clock() {
+fn a_clockless_system_refuses_a_timed_ask_without_sending() {
   let boundary = Arc::new(ClocklessBoundary { transport: ChannelBoundary::new(), armed: AtomicBool::new(false) });
   let mut system = ActorSystem::new("AskFutureClockless", boundary.clone());
-  boundary.armed.store(true, Ordering::SeqCst);
-  let (_future, _replier, _responder, notices, _started) =
-    watched_ask(&mut system, Timeout::new(dilated(Duration::from_millis(50))));
+  let received = Sink::default();
+  let sink = received.clone();
+  let responder = system.function_ref("responder", move |_: Option<&ActorRef>, message: Message| sink.record(message));
+  let future = responder.ask_with_timeout("question", Timeout::new(dilated(Duration::from_millis(50))));
 
-  assert_eq!(wait_for_notices(&notices, 1, Duration::from_secs(2)), 1, "the notice came in real time");
-  boundary.armed.store(false, Ordering::SeqCst);
+  let outcome = future.try_await_result(Duration::ZERO);
+  assert!(
+    matches!(&outcome, Err(AskError::Failed(cause)) if matches!(cause.downcast_ref::<ScheduleError>(), Some(ScheduleError::SchedulerShutDown(_)))),
+    "expected ScheduleError::SchedulerShutDown on clockless system, got {outcome:?}"
+  );
+  assert!(received.take().is_empty(), "a refused timed ask must not send the question");
 }
 
 #[test]
 fn a_reply_racing_the_deadline_gives_the_watcher_one_notice() {
   for _ in 0..5 {
-    let mut system = system();
+    let mut system = threaded_system();
     let timeout = dilated(Duration::from_millis(20));
     let (future, replier, responder, notices, _started) = watched_ask(&mut system, Timeout::new(timeout));
     let racer = thread::spawn(move || {
@@ -465,7 +579,7 @@ fn a_reply_racing_the_deadline_gives_the_watcher_one_notice() {
 
 #[test]
 fn a_reply_before_a_long_deadline_gives_one_notice_and_cancels_the_deadline() {
-  let mut system = system();
+  let mut system = threaded_system();
   let (future, replier, responder, notices, _started) =
     watched_ask(&mut system, Timeout::new(dilated(Duration::from_millis(300))));
   replier.tell("answer", responder);
@@ -477,14 +591,19 @@ fn a_reply_before_a_long_deadline_gives_one_notice_and_cancels_the_deadline() {
 }
 
 #[test]
-fn a_deadline_beyond_the_clock_s_range_gives_no_notice_until_the_reply() {
-  let mut system = system();
-  let (_future, replier, responder, notices, _started) = watched_ask(&mut system, Timeout::new(Duration::MAX));
+fn a_deadline_beyond_the_clock_s_range_is_refused_without_sending() {
+  let mut system = threaded_system();
+  let received = Sink::default();
+  let sink = received.clone();
+  let responder = system.function_ref("responder", move |_: Option<&ActorRef>, message: Message| sink.record(message));
+  let future = responder.ask_with_timeout("question", Timeout::new(Duration::MAX));
 
-  thread::sleep(dilated(Duration::from_millis(100)));
-  assert!(notices.take().is_empty(), "a deadline beyond the clock's range never comes");
-  replier.tell("answer", responder);
-  assert_eq!(wait_for_notices(&notices, 1, Duration::from_secs(1)), 1, "the reply ended the ask");
+  let outcome = future.try_await_result(Duration::ZERO);
+  assert!(
+    matches!(&outcome, Err(AskError::Failed(cause)) if matches!(cause.downcast_ref::<ScheduleError>(), Some(ScheduleError::DelayTooLong(_)))),
+    "expected ScheduleError::DelayTooLong, got {outcome:?}"
+  );
+  assert!(received.take().is_empty(), "a refused deadline must not send the question");
 }
 
 #[test]

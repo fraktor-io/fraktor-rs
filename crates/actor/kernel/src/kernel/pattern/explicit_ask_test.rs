@@ -16,8 +16,9 @@
 
 //! Unit tests for the explicit ask (`ask_with_reply_to`).
 
+use alloc::boxed::Box;
 use alloc::format;
-use alloc::string::ToString;
+use alloc::string::{String, ToString};
 use core::any::type_name;
 use core::time::Duration;
 use std::panic::{catch_unwind, AssertUnwindSafe};
@@ -27,14 +28,20 @@ use std::time::Instant;
 
 use crate::kernel::actor::actor_path::ActorPath;
 use crate::kernel::actor::actor_ref::ActorRef;
+use crate::kernel::actor::actor_system::configuration::SchedulerSettings;
 use crate::kernel::actor::actor_system::ActorSystem;
+use crate::kernel::actor::setup::ActorSystemSetup;
 use crate::kernel::actor::supervision::ActorError;
 use crate::kernel::actor::{Actor, ActorContext, Props, Status};
-use crate::kernel::message::Message;
+use crate::kernel::executor::ShardBoundary;
+use crate::kernel::message::{Envelope, Message};
 use crate::kernel::pattern::{AskError, AskFuture, NonPositiveAskTimeoutError};
 use crate::kernel::routing::AskTimeoutException;
 use crate::kernel::tests::{dilated, ChannelBoundary};
 use crate::kernel::timing::timeout::Timeout;
+use fraktor_actor_port::supervision::FailureCatcher;
+use fraktor_actor_port::thread::{NoThread, ThreadSpawner};
+use fraktor_actor_port::WakeSignal;
 
 mod explicit_ask_mbt_test;
 
@@ -71,8 +78,73 @@ impl Actor for Silent {
   }
 }
 
+struct StdThreadSpawner;
+
+impl ThreadSpawner for StdThreadSpawner {
+  fn spawn(&self, name: &str, body: Box<dyn FnOnce() + Send>) -> Result<(), NoThread> {
+    thread::Builder::new()
+      .name(String::from(name))
+      .spawn(body)
+      .map(|_| ())
+      .map_err(|error| NoThread::new(Box::new(error)))
+  }
+}
+
+struct ThreadedBoundary(ChannelBoundary);
+
+impl ShardBoundary for ThreadedBoundary {
+  fn failure_catcher(&self) -> Option<Arc<dyn FailureCatcher>> {
+    self.0.failure_catcher()
+  }
+
+  fn exit_on_fatal_error(&self) {
+    self.0.exit_on_fatal_error();
+  }
+
+  fn monotonic_time(&self) -> Option<Duration> {
+    self.0.monotonic_time()
+  }
+
+  fn thread_spawner(&self) -> Option<Arc<dyn ThreadSpawner>> {
+    Some(Arc::new(StdThreadSpawner))
+  }
+
+  fn post(&self, envelope: Envelope) {
+    self.0.post(envelope);
+  }
+
+  fn poll(&self) -> Option<Envelope> {
+    self.0.poll()
+  }
+
+  fn poll_within(&self, max: Duration) -> Option<Envelope> {
+    self.0.poll_within(max)
+  }
+
+  fn has_pending(&self) -> bool {
+    self.0.has_pending()
+  }
+
+  fn wake_signal(&self) -> Option<Arc<dyn WakeSignal>> {
+    self.0.wake_signal()
+  }
+
+  fn close(&self) {
+    self.0.close();
+  }
+}
+
 fn system() -> ActorSystem {
-  ActorSystem::new("ExplicitAskSpec", Arc::new(ChannelBoundary::new()))
+  let setup = ActorSystemSetup::empty().with_setup(SchedulerSettings::new(Duration::from_millis(10)));
+  ActorSystem::with_setup("ExplicitAskSpec", Arc::new(ThreadedBoundary(ChannelBoundary::new())), setup)
+}
+
+fn wait_until_temp_unregistered(target: &ActorRef, path: &ActorPath) {
+  let began = Instant::now();
+  while target.actor_tree().and_then(|tree| tree.temp_actor(path.name())).is_some() {
+    assert!(began.elapsed() < dilated(POSITIVE), "the temporary address {path} outlived its deadline");
+    thread::sleep(dilated(Duration::from_millis(2)));
+  }
 }
 
 fn echo(system: &mut ActorSystem) -> (ActorRef, Arc<Mutex<usize>>) {
@@ -319,33 +391,34 @@ fn a_reply_the_factory_sends_itself_completes_the_ask_and_the_question_is_still_
 }
 
 #[test]
-fn a_panicking_factory_sends_nothing_and_leaves_no_temporary_address() {
+fn a_panicking_factory_sends_nothing_and_leaves_temporary_address_to_deadline() {
   let mut system = system();
   let (target, received) = silent(&mut system);
   let seen = Arc::new(Mutex::new(None));
   let recorded = seen.clone();
+  let timeout = dilated(Duration::from_millis(50));
   let result = catch_unwind(AssertUnwindSafe(|| {
     target.ask_with_reply_to(
       move |reply_to: ActorRef| -> Request {
         *recorded.lock().unwrap() = Some(reply_to.path());
         panic!("the factory fails")
       },
-      Timeout::new(dilated(POSITIVE)),
+      Timeout::new(timeout),
     )
   }));
   assert!(result.is_err(), "the factory's panic reaches the caller, as Pekko's messageFactory throws");
   system.run_until_idle();
   assert_eq!(*received.lock().unwrap(), 0);
   let path = seen.lock().unwrap().clone().expect("the factory ran");
-  let registered = target.actor_tree().and_then(|tree| tree.temp_actor(path.name()));
-  assert!(registered.is_none(), "the temporary address {path} stays registered");
+  wait_until_temp_unregistered(&target, &path);
 }
 
 #[test]
-fn a_panicking_factory_that_keeps_the_address_still_closes_it() {
+fn a_panicking_factory_that_keeps_the_address_closes_it_at_deadline() {
   let mut system = system();
   let (target, received) = silent(&mut system);
   let selection = system.actor_selection(&target.path());
+  let timeout = dilated(Duration::from_millis(50));
   for asked_through_selection in [false, true] {
     let kept = Arc::new(Mutex::new(None));
     let keeping = kept.clone();
@@ -355,42 +428,41 @@ fn a_panicking_factory_that_keeps_the_address_still_closes_it() {
     };
     let result = catch_unwind(AssertUnwindSafe(|| {
       if asked_through_selection {
-        selection.ask_with_reply_to(factory, Timeout::new(dilated(POSITIVE)))
+        selection.ask_with_reply_to(factory, Timeout::new(timeout))
       } else {
-        target.ask_with_reply_to(factory, Timeout::new(dilated(POSITIVE)))
+        target.ask_with_reply_to(factory, Timeout::new(timeout))
       }
     }));
     assert!(result.is_err(), "the factory's panic reaches the caller");
     system.run_until_idle();
     let reply_to = kept.lock().unwrap().clone().expect("the factory kept the address");
     let path = reply_to.path();
-    let registered = target.actor_tree().and_then(|tree| tree.temp_actor(path.name()));
-    assert!(registered.is_none(), "the kept temporary address {path} stays registered");
+    wait_until_temp_unregistered(&target, &path);
   }
   assert_eq!(*received.lock().unwrap(), 0);
 }
 
 #[test]
-fn a_recipient_that_panics_on_the_question_closes_the_kept_address() {
+fn a_recipient_that_panics_on_the_question_closes_the_kept_address_at_deadline() {
   let mut system = system();
   let target = system.function_ref("panicking", |_: Option<&ActorRef>, _: Message| panic!("the recipient fails"));
   let kept = Arc::new(Mutex::new(None));
   let keeping = kept.clone();
+  let timeout = dilated(Duration::from_millis(50));
   let result = catch_unwind(AssertUnwindSafe(|| {
     target.ask_with_reply_to(
       move |reply_to: ActorRef| {
         *keeping.lock().unwrap() = Some(reply_to.clone());
         Request { text: "hello", reply_to }
       },
-      Timeout::new(dilated(POSITIVE)),
+      Timeout::new(timeout),
     )
   }));
   assert!(result.is_err(), "the recipient's panic reaches the caller through tell");
   system.run_until_idle();
   let reply_to = kept.lock().unwrap().clone().expect("the factory kept the address");
   let path = reply_to.path();
-  let registered = system.dead_letters().actor_tree().and_then(|tree| tree.temp_actor(path.name()));
-  assert!(registered.is_none(), "the kept temporary address {path} stays registered");
+  wait_until_temp_unregistered(&system.dead_letters(), &path);
 }
 
 #[test]

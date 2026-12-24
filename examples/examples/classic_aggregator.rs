@@ -31,7 +31,7 @@ use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
 use fraktor_actor_kernel::kernel::actor::actor_system::configuration::LoggingSettings;
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
 use fraktor_actor_kernel::kernel::actor::logging::LogLevel;
-use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
+use fraktor_actor_kernel::kernel::actor::setup::{ActorSystemSetup, ClockSetup};
 use fraktor_actor_kernel::kernel::actor::Props;
 use fraktor_examples::{
   classic_aggregator::{AggregatedQuotes, Aggregator, Quote, RequestQuote},
@@ -49,10 +49,11 @@ fn hotel(system: &mut ActorSystem, name: &'static str, price: u32) -> ActorRef {
 }
 
 fn run(out: &mut dyn Write) -> io::Result<()> {
-  let setup = ActorSystemSetup::empty().and(LoggingSettings::defaults().with_log_level(LogLevel::Off));
-  let mut system = ActorSystem::with_setup("classic-aggregator", Arc::new(ChannelBoundary::new()), setup);
   let clock = NoStdClock::new();
-  system.set_clock(Arc::new(clock.clone()));
+  let setup = ActorSystemSetup::empty()
+    .and(LoggingSettings::defaults().with_log_level(LogLevel::Off))
+    .with_setup(ClockSetup::new(Arc::new(clock.clone())));
+  let mut system = ActorSystem::with_setup("classic-aggregator", Arc::new(ChannelBoundary::new()), setup);
   let first = hotel(&mut system, "Hotel1", 100);
   let second = hotel(&mut system, "Hotel2", 95);
   let silent = system.function_ref("silent", |_, _| {});

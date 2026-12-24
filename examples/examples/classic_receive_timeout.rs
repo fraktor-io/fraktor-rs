@@ -30,7 +30,7 @@ use fraktor_actor_kernel::kernel::actor::logging::LogLevel;
 use fraktor_actor_kernel::kernel::actor::receive_timeout::NotInfluenceReceiveTimeout;
 use fraktor_actor_kernel::kernel::actor::receive_timeout::ReceiveTimeout;
 use fraktor_actor_kernel::kernel::actor::receive_timeout::ReceiveTimeoutSetting;
-use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
+use fraktor_actor_kernel::kernel::actor::setup::{ActorSystemSetup, ClockSetup};
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 use fraktor_actor_kernel::kernel::actor::Actor;
 use fraktor_actor_kernel::kernel::actor::ActorContext;
@@ -98,10 +98,11 @@ fn run(out: &mut dyn Write) -> io::Result<()> {
   let (tx, rx) = mpsc::channel();
   let log = Arc::new(Mutex::new(tx));
 
-  let setup = ActorSystemSetup::empty().and(LoggingSettings::defaults().with_log_level(LogLevel::Off));
-  let mut system = ActorSystem::with_setup("classic-receive-timeout", Arc::new(ChannelBoundary::new()), setup);
   let clock = ControlledClock::new();
-  system.set_clock(Arc::new(clock.clone()));
+  let setup = ActorSystemSetup::empty()
+    .and(LoggingSettings::defaults().with_log_level(LogLevel::Off))
+    .with_setup(ClockSetup::new(Arc::new(clock.clone())));
+  let mut system = ActorSystem::with_setup("classic-receive-timeout", Arc::new(ChannelBoundary::new()), setup);
   system.register_not_influence_receive_timeout::<Heartbeat>();
 
   let actor_log = Arc::clone(&log);

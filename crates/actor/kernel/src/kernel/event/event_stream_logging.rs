@@ -366,6 +366,9 @@ impl EventStream {
     let Some(started) = execution_host::wait_time() else {
       return self.ask_logger_without_blocking(logger, timeout);
     };
+    if self.system().monotonic_clock().is_none() {
+      return self.ask_logger_without_blocking(logger, timeout);
+    }
     let limit = WaitDeadline::At(started.saturating_add(timeout));
     let ask = logger.ask_with_timeout(InitializeLogger::new(self.bus.clone()), Timeout::new(timeout));
     let system = self.system();

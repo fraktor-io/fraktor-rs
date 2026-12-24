@@ -15,7 +15,7 @@ use std::{
 use fraktor_actor_kernel::kernel::actor::actor_system::configuration::LoggingSettings;
 use fraktor_actor_kernel::kernel::actor::actor_system::configuration::SchedulerSettings;
 use fraktor_actor_kernel::kernel::actor::logging::LogLevel;
-use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
+use fraktor_actor_kernel::kernel::actor::setup::{ActorSystemSetup, ClockSetup};
 use fraktor_actor_port::{scheduler::TickOutcome, Clock};
 use fraktor_actor_typed::{actor_ref::ActorRef, behavior::Behaviors};
 use fraktor_examples::{
@@ -51,12 +51,12 @@ struct System {
 
 impl System {
   fn new() -> Self {
+    let clock = ReplayClock::default();
     let setup = ActorSystemSetup::empty()
       .with_setup(SchedulerSettings::new(TICK).with_ticks_per_wheel(64))
+      .with_setup(ClockSetup::new(Arc::new(clock.clone())))
       .and(LoggingSettings::defaults().with_log_level(LogLevel::Off));
     let kit = ActorTestKit::with_setup("TimerExampleReplay", setup);
-    let clock = ReplayClock::default();
-    kit.system().classic().set_clock(Arc::new(clock.clone()));
     Self { kit, clock }
   }
 

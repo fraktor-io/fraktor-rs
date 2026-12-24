@@ -95,13 +95,17 @@ impl SchedulerClock {
     }
   }
 
-  /// Shares the clock used for timers.
-  pub(crate) fn monotonic_clock(&self) -> Option<Arc<dyn Clock>> {
-    let available = self.installed.is_some()
+  /// Returns whether a monotonic clock is available.
+  pub(crate) fn has_clock(&self) -> bool {
+    self.installed.is_some()
       || match &self.base {
         | ClockBase::Standalone(_) => true,
         | ClockBase::System(boundary) => boundary.monotonic_time().is_some(),
-      };
-    available.then(|| Arc::from(Box::new(self.clone()) as Box<dyn Clock>))
+      }
+  }
+
+  /// Shares the clock used for timers.
+  pub(crate) fn monotonic_clock(&self) -> Option<Arc<dyn Clock>> {
+    self.has_clock().then(|| Arc::from(Box::new(self.clone()) as Box<dyn Clock>))
   }
 }

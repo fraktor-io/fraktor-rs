@@ -31,7 +31,6 @@
 
 use alloc::boxed::Box;
 use alloc::format;
-use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 use core::error::Error;
 use core::fmt;
@@ -313,36 +312,23 @@ struct AskSink {
   asked_system: Option<Weak<SharedTables>>,
 }
 
+type SettledAsk = (
+  bool,
+  CompletedAsk,
+  Option<Weak<FunctionBoundary>>,
+  Option<TempActorRegistration>,
+  Option<TimerCancel>,
+  Vec<Waker>,
+  Option<(Vec<AskSettle>, Result<Message, AskFailure>)>,
+);
+
 impl AskSink {
   fn timeout_cause(&self) -> Option<AskTimeoutException> {
     self.slot.with(|state| state.timeout_cause())
   }
-}
 
-impl ReplySink for AskSink {
-  fn deliver(&self, outcome: ReplyOutcome, watchers: ReplyWatchers) {
-    let settled = self.slot.with(|state| {
-      let timed_out = matches!(outcome, ReplyOutcome::TimedOut(_));
-      let completed = match outcome {
-        | ReplyOutcome::Reply(message) => state.complete(message),
-        // Pekko's PromiseActorRef.stop completes the ask with
-        // ActorKilledException("Stopped") (`pattern/AskSupport.scala` L711).
-        | ReplyOutcome::Stopped => state.complete(Message::new(Status::failure(ActorKilledException::new("Stopped")))),
-        | ReplyOutcome::TimedOut(cause) => state.time_out(cause),
-      }?;
-      Some((
-        timed_out,
-        completed,
-        state.boundary.take(),
-        state.temp.take(),
-        state.reservation.take(),
-        state.take_wakers(),
-        state.take_settles(),
-      ))
-    });
-    let Some((timed_out, (pending, forwarded), boundary, temp, reservation, wakers, settles)) = settled else {
-      return;
-    };
+  fn finish_delivery(&self, settled: SettledAsk, watchers: ReplyWatchers) {
+    let (timed_out, (pending, forwarded), boundary, temp, reservation, wakers, settles) = settled;
     let (sync_watchers, async_watchers) = if timed_out {
       let upgraded: Vec<(ActorRef, ActorRef)> = watchers
         .into_iter()
@@ -381,6 +367,59 @@ impl ReplySink for AskSink {
     }
     run_settles(settles);
   }
+}
+
+impl ReplySink for AskSink {
+  fn deliver(&self, outcome: ReplyOutcome, watchers: ReplyWatchers) {
+    let mut watchers = Some(watchers);
+    drop(self.try_deliver(outcome, &mut || watchers.take()));
+  }
+
+  fn try_deliver(
+    &self,
+    outcome: ReplyOutcome,
+    take_watchers: &mut dyn FnMut() -> Option<ReplyWatchers>,
+  ) -> Result<(), ReplyOutcome> {
+    let settled = self.slot.with(|state| {
+      let timed_out = matches!(outcome, ReplyOutcome::TimedOut(_));
+      let completed = match outcome {
+        | ReplyOutcome::Reply(message) => {
+          if state.lifecycle.is_completed() {
+            return Err(ReplyOutcome::Reply(message));
+          }
+          state.complete(message).expect("pending ask accepts reply")
+        },
+        // Pekko's PromiseActorRef.stop completes the ask with
+        // ActorKilledException("Stopped") (`pattern/AskSupport.scala` L711).
+        | ReplyOutcome::Stopped => {
+          if state.lifecycle.is_completed() {
+            return Err(ReplyOutcome::Stopped);
+          }
+          state
+            .complete(Message::new(Status::failure(ActorKilledException::new("Stopped"))))
+            .expect("pending ask accepts stop")
+        },
+        | ReplyOutcome::TimedOut(cause) => {
+          if !state.lifecycle.can_expire() {
+            return Err(ReplyOutcome::TimedOut(cause));
+          }
+          state.time_out(cause).expect("expirable ask accepts timeout")
+        },
+      };
+      Ok((
+        timed_out,
+        completed,
+        state.boundary.take(),
+        state.temp.take(),
+        state.reservation.take(),
+        state.take_wakers(),
+        state.take_settles(),
+      ))
+    })?;
+    let watchers = take_watchers().unwrap_or_default();
+    self.finish_delivery(settled, watchers);
+    Ok(())
+  }
 
   fn guard(&self, notice: &mut dyn FnMut()) {
     ignore_unwind(notice);
@@ -408,13 +447,6 @@ fn keep_reservation(slot: &AskSlot, reservation: TimerCancel) {
   });
   if let Some(cancel) = cancel {
     cancel();
-  }
-}
-
-fn release_temp(slot: &AskSlot) {
-  let temp = slot.with(|state| state.temp.take());
-  if let Some(temp) = temp {
-    temp.release();
   }
 }
 
@@ -478,17 +510,6 @@ impl AskHandle {
       _address: None,
       asked_system: None,
     }
-  }
-
-  /// Returns the error message if this ask was refused at creation by the
-  /// scheduler (`ScheduleError`), so typed `ctx.ask` and `AskPattern::ask` can
-  /// fail at the call site as Pekko's `PromiseActorRef.apply` throws
-  /// (`AskSupport.scala:728`, `LightArrayRevolverScheduler.scala:188-210`).
-  pub(crate) fn scheduler_refusal(&self) -> Option<String> {
-    self.slot.with(|state| match state.outcome.as_ref() {
-      | Some(AskOutcome::Failed { cause }) if cause.is::<ScheduleError>() => Some(cause.to_string()),
-      | _ => None,
-    })
   }
 
   pub(crate) fn name_question(
@@ -611,8 +632,12 @@ impl ActorRef {
     send: impl FnOnce(ActorRef) -> R,
   ) -> (AskHandle, Option<R>) {
     let timeout = deadline.timeout();
-    let slot = Arc::new(new_slot(AskState::new(deadline)));
     let system_tables = self.system_tables();
+    if timeout.is_some() && system_tables.is_none() {
+      let cause = IllegalStateException::new(format!("Unsupported recipient [{self}] for ask"));
+      return (AskHandle::not_sent(Arc::new(cause)), None);
+    }
+    let slot = Arc::new(new_slot(AskState::new(deadline)));
     let asked_system = system_tables.as_ref().map(Arc::downgrade);
     let reply = Arc::new(TemporaryReply::new(AskSink { slot: slot.clone(), asked_system: asked_system.clone() }));
     let dead_letters = system_tables.as_ref().map(|system| system.dead_letters());
@@ -645,20 +670,9 @@ impl ActorRef {
     drop(replaced);
 
     let replier = ActorRef::for_temporary_reply(next_actor_id(), path, fn_boundary, system_route);
-    let temp = self.actor_tree().map(|tree| TempActorRegistration::register(&tree, name, &replier));
-    keep_temp(&slot, temp);
 
     if let Some(timeout) = timeout {
-      let Some(system) = system_tables.as_ref() else {
-        release_temp(&slot);
-        let cause = IllegalStateException::new(format!("Unsupported recipient [{self}] for ask"));
-        return (AskHandle::not_sent(Arc::new(cause)), None);
-      };
-      if system.now_opt().is_none() && system.custom_scheduler().is_none() {
-        release_temp(&slot);
-        let cause = ScheduleError::SchedulerShutDown(String::from("Ask timeout requires a monotonic clock"));
-        return (AskHandle::refused(cause), None);
-      }
+      let system = system_tables.as_ref().expect("validated system_tables for timed ask");
       let scheduler = system.scheduler();
       let reply_for_task = Arc::clone(&reply);
       let address_for_task = replier.clone();
@@ -679,10 +693,14 @@ impl ActorRef {
           );
         },
         | Err(cause) => {
-          release_temp(&slot);
           return (AskHandle::refused(cause), None);
         },
       }
+    }
+
+    if !slot.with(|state| state.lifecycle.is_completed()) {
+      let temp = self.actor_tree().map(|tree| TempActorRegistration::register(&tree, name, &replier));
+      keep_temp(&slot, temp);
     }
 
     #[cfg(feature = "blocking-api")]

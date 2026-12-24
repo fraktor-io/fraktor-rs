@@ -12,7 +12,7 @@
 //! - Queueing requests in FIFO order while tokens are exhausted, and rejecting
 //!   excess or interrupted callers via `Status::failure`
 //! - Driving the actor system deterministically with a manual `Clock`,
-//!   `ActorSystem::set_clock`, and `ActorSystem::run_until_idle`
+//!   `ClockSetup`, and `ActorSystem::run_until_idle`
 //!
 //! Upstream reference (Apache Pekko v2.0.0):
 //! - `docs/src/test/scala/docs/stream/cookbook/RecipeGlobalRateLimit.scala`
@@ -39,7 +39,7 @@ use fraktor_actor_kernel::kernel::actor::actor_system::configuration::LoggingSet
 use fraktor_actor_kernel::kernel::actor::actor_system::configuration::SchedulerSettings;
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
 use fraktor_actor_kernel::kernel::actor::logging::LogLevel;
-use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
+use fraktor_actor_kernel::kernel::actor::setup::{ActorSystemSetup, ClockSetup};
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 use fraktor_actor_kernel::kernel::actor::Actor;
 use fraktor_actor_kernel::kernel::actor::ActorContext;
@@ -206,12 +206,12 @@ impl Clock for ManualClock {
 }
 
 fn create_deterministic_system(name: &str) -> (ActorSystem, Arc<ManualClock>) {
+  let clock = Arc::new(ManualClock::new());
   let setup = ActorSystemSetup::empty()
     .with_setup(SchedulerSettings::new(TICK_DURATION).with_ticks_per_wheel(32))
+    .with_setup(ClockSetup::new(Arc::clone(&clock) as Arc<dyn Clock>))
     .and(LoggingSettings::defaults().with_log_level(LogLevel::Off));
   let system = ActorSystem::with_setup(name, Arc::new(ChannelBoundary::new()), setup);
-  let clock = Arc::new(ManualClock::new());
-  system.set_clock(Arc::clone(&clock) as Arc<dyn Clock>);
   (system, clock)
 }
 
