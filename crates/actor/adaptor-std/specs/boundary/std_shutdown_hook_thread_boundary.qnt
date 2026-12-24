@@ -10,7 +10,22 @@
 // Broken mode (negative control):
 //   FirstHookOnCaller: runs the first registered hook on the calling thread,
 //                      leaving `ranOnCaller` true.
+module std_shutdown_hook_thread_rules {
+  type Contract = {
+    registered: int,
+    triggered: bool,
+    ranOnOwnThread: int,
+    ranOnCaller: int,
+  }
+
+  pure def contractHolds(c: Contract): bool = all {
+    c.ranOnCaller == 0,
+    c.triggered implies (c.ranOnOwnThread + c.ranOnCaller == c.registered),
+  }
+}
+
 module std_shutdown_hook_thread_boundary {
+  import std_shutdown_hook_thread_rules.*
   type Mode =
     | Fixed
     | FirstHookOnCaller
@@ -75,7 +90,9 @@ module std_shutdown_hook_thread_boundary {
   val noHookRunsOnCaller = s.ranOnCaller == 0
   val allRegisteredHooksRun =
     s.triggered implies (s.ranOnOwnThread + s.ranOnCaller == s.registered)
+  val contractKept = contractHolds({ registered: s.registered, triggered: s.triggered, ranOnOwnThread: s.ranOnOwnThread, ranOnCaller: s.ranOnCaller })
   val invariant = all {
+    contractKept,
     noHookRunsOnCaller,
     allRegisteredHooksRun,
   }

@@ -17,6 +17,8 @@
 //   - `ReuseSameThread`: logs `DriverFailed` and `DriverGoesOn` but keeps
 //     running on the same thread without rethrowing or starting a new thread.
 module scheduler_driver_restart_impl {
+  import scheduler_driver_restart_rules as contract from "../boundary/scheduler_driver_restart_boundary"
+
   type Mode = Fixed | ReuseSameThread
 
   type State = {
@@ -32,8 +34,9 @@ module scheduler_driver_restart_impl {
   }
 
   var s: State
+  var seen: contract::Contract
 
-  action initWith(mode: Mode): bool =
+  action initWith(mode: Mode): bool = all {
     s' = {
       mode: mode,
       threadNumber: 1,
@@ -44,7 +47,9 @@ module scheduler_driver_restart_impl {
       restartFailedLogs: 0,
       uncaughtOnOldThread: 0,
       lateScheduleRejected: false,
-    }
+    },
+    seen' = contract::fresh,
+  }
 
   action init = initWith(Fixed)
 
@@ -54,18 +59,24 @@ module scheduler_driver_restart_impl {
     not(s.closed),
     s.driverFailedLogs < 2,
     if (s.mode == ReuseSameThread) {
-      s' = {
-        ...s,
-        driverFailedLogs: s.driverFailedLogs + 1,
-        goesOnLogs: s.goesOnLogs + 1,
+      all {
+        s' = {
+          ...s,
+          driverFailedLogs: s.driverFailedLogs + 1,
+          goesOnLogs: s.goesOnLogs + 1,
+        },
+        seen' = contract::observe(seen, s.threadNumber, s.closed, s.pendingTasks, s.driverFailedLogs + 1, s.uncaughtOnOldThread),
       }
     } else {
-      s' = {
-        ...s,
-        threadNumber: s.threadNumber + 1,
-        driverFailedLogs: s.driverFailedLogs + 1,
-        goesOnLogs: s.goesOnLogs + 1,
-        uncaughtOnOldThread: s.uncaughtOnOldThread + 1,
+      all {
+        s' = {
+          ...s,
+          threadNumber: s.threadNumber + 1,
+          driverFailedLogs: s.driverFailedLogs + 1,
+          goesOnLogs: s.goesOnLogs + 1,
+          uncaughtOnOldThread: s.uncaughtOnOldThread + 1,
+        },
+        seen' = contract::observe(seen, s.threadNumber + 1, s.closed, s.pendingTasks, s.driverFailedLogs + 1, s.uncaughtOnOldThread + 1),
       }
     },
   }
@@ -74,20 +85,26 @@ module scheduler_driver_restart_impl {
     not(s.closed),
     s.driverFailedLogs < 2,
     if (s.mode == ReuseSameThread) {
-      s' = {
-        ...s,
-        driverFailedLogs: s.driverFailedLogs + 1,
-        goesOnLogs: s.goesOnLogs + 1,
+      all {
+        s' = {
+          ...s,
+          driverFailedLogs: s.driverFailedLogs + 1,
+          goesOnLogs: s.goesOnLogs + 1,
+        },
+        seen' = contract::observe(seen, s.threadNumber, s.closed, s.pendingTasks, s.driverFailedLogs + 1, s.uncaughtOnOldThread),
       }
     } else {
-      s' = {
-        ...s,
-        closed: true,
-        pendingTasks: 0,
-        driverFailedLogs: s.driverFailedLogs + 1,
-        goesOnLogs: s.goesOnLogs + 1,
-        restartFailedLogs: s.restartFailedLogs + 1,
-        uncaughtOnOldThread: s.uncaughtOnOldThread + 1,
+      all {
+        s' = {
+          ...s,
+          closed: true,
+          pendingTasks: 0,
+          driverFailedLogs: s.driverFailedLogs + 1,
+          goesOnLogs: s.goesOnLogs + 1,
+          restartFailedLogs: s.restartFailedLogs + 1,
+          uncaughtOnOldThread: s.uncaughtOnOldThread + 1,
+        },
+        seen' = contract::observe(seen, s.threadNumber, true, 0, s.driverFailedLogs + 1, s.uncaughtOnOldThread + 1),
       }
     },
   }
@@ -95,9 +112,13 @@ module scheduler_driver_restart_impl {
   action scheduleAfterClose: bool = all {
     s.closed,
     s' = { ...s, lateScheduleRejected: true },
+    seen' = seen,
   }
 
-  action idle: bool = s' = s
+  action idle: bool = all {
+    s' = s,
+    seen' = seen,
+  }
 
   action step = any {
     failTickRestartOk,
@@ -106,11 +127,13 @@ module scheduler_driver_restart_impl {
     idle,
   }
 
+  invariant contractKept = contract::contractHolds(seen)
   val uncaughtMatchesFailures = s.uncaughtOnOldThread == s.driverFailedLogs
   val threadAdvancesOnSuccess =
     not(s.closed) implies (s.threadNumber == 1 + s.driverFailedLogs)
   val closedDropsRemaining = s.closed implies s.pendingTasks == 0
   val invariant = all {
+    contractKept,
     uncaughtMatchesFailures,
     threadAdvancesOnSuccess,
     closedDropsRemaining,

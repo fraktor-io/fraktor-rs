@@ -19,18 +19,21 @@
 
 mod per_thread_queue_mbt_test;
 
-use alloc::{string::String, sync::Arc as AllocArc, vec::Vec};
+use alloc::{boxed::Box, string::String, sync::Arc as AllocArc, vec::Vec};
+use core::sync::atomic::{AtomicUsize, Ordering};
 use core::time::Duration;
 use std::sync::{mpsc, Mutex as StdMutex};
 use std::thread::{self, ThreadId};
 
+use super::CallingThreadQueue;
 use crate::kernel::actor::actor_system::ActorSystem;
 use crate::kernel::actor::setup::ActorSystemSetup;
 use crate::kernel::actor::supervision::ActorError;
 use crate::kernel::actor::{Actor, ActorContext, Props};
+use crate::kernel::dispatch::message_queue::{BoundedQueue, MessageQueue};
 use crate::kernel::dispatch::{DispatcherConfig, DispatcherKind, Dispatchers};
-use crate::kernel::message::Message;
-use crate::kernel::sync::Arc;
+use crate::kernel::message::{Envelope, Message};
+use crate::kernel::sync::{Arc, SpinLockFactory};
 use crate::kernel::tests::{dilated, ChannelBoundary};
 
 const CALLING_ID: &str = "calling-thread-dispatcher";
@@ -166,4 +169,37 @@ fn resume_on_suspended_calling_thread_actor_handles_all_senders_on_resuming_thre
   );
   assert!(seen.iter().any(|&(label, _)| label == "from-a"));
   assert!(seen.iter().any(|&(label, _)| label == "from-b"));
+}
+
+#[test]
+fn gather_other_threads_preserves_messages_when_bounded_own_queue_is_full() {
+  let system = calling_system("CallingPerThreadBoundedGather");
+  let sender = system.dead_letters();
+  let current_key = AllocArc::new(AtomicUsize::new(1));
+  let key_fn_ref = AllocArc::clone(&current_key);
+  let locks = SpinLockFactory;
+  let make_bounded = || -> Arc<dyn MessageQueue> {
+    Arc::from(Box::new(BoundedQueue::new(1, &SpinLockFactory)) as Box<dyn MessageQueue>)
+  };
+  let queue = CallingThreadQueue::with_initial(
+    make_bounded(),
+    Box::new(make_bounded),
+    Arc::from(Box::new(move || key_fn_ref.load(Ordering::Relaxed)) as Box<dyn Fn() -> usize + Send + Sync>),
+    &locks,
+  );
+
+  current_key.store(1, Ordering::Relaxed);
+  assert!(queue.enqueue(Envelope::new(sender.clone(), Message::new("t1-msg"), sender.clone())).is_ok());
+  current_key.store(2, Ordering::Relaxed);
+  assert!(queue.enqueue(Envelope::new(sender.clone(), Message::new("t2-msg"), sender)).is_ok());
+
+  current_key.store(1, Ordering::Relaxed);
+  queue.gather_other_threads();
+
+  assert_eq!(queue.number_of_messages(), 2);
+  let first = queue.dequeue().expect("first dequeued");
+  let second = queue.dequeue().expect("second dequeued from overflow");
+  assert_eq!(*first.message().downcast_ref::<&'static str>().unwrap(), "t1-msg");
+  assert_eq!(*second.message().downcast_ref::<&'static str>().unwrap(), "t2-msg");
+  assert!(!queue.has_messages());
 }

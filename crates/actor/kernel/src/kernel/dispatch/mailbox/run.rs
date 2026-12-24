@@ -159,6 +159,12 @@ impl<C: MailboxCell> MailboxRun<C> {
       | AcquireCell::Acquired(cell) => {
         let mut guard = RunGuard { mailbox: &self.mailbox, cell: ManuallyDrop::new(cell), finished: false };
         mailbox.process_all_system_messages(&mut guard.cell, env);
+        if mailbox.runs_on_calling_thread()
+          && !mailbox.is_suspended()
+          && !mailbox.ctd_lock.is_held_by(mailbox.queue.calling_context_key())
+        {
+          mailbox.queue.gather_other_threads();
+        }
         delivered = mailbox.process_mailbox(&mut guard.cell, env, budget);
         guard.finished = true;
       },

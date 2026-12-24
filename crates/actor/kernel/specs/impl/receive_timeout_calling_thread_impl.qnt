@@ -14,6 +14,8 @@
 // - `SkipCallingThread`: omits calling-thread actors from `runs_without_driving`,
 //   so no scheduler look is booked when `drivesItself` is true.
 module receive_timeout_calling_thread_impl {
+  import receive_timeout_calling_thread_rules as contract from "../boundary/receive_timeout_calling_thread_boundary"
+
   type Mode = Fixed | SkipCallingThread
 
   type State = {
@@ -25,40 +27,56 @@ module receive_timeout_calling_thread_impl {
   }
 
   var s: State
+  var seen: contract::Contract
 
-  action initWith(mode: Mode, drivesItself: bool): bool =
+  action initWith(mode: Mode, drivesItself: bool): bool = all {
     s' = {
       mode: mode,
       drivesItself: drivesItself,
       timeoutSet: false,
       lookBooked: false,
       fired: false,
-    }
+    },
+    seen' = contract::fresh(drivesItself),
+  }
 
   action init = initWith(Fixed, true)
 
   action initSkipCallingThread = initWith(SkipCallingThread, true)
 
-  action setTimeout: bool = all {
-    not(s.timeoutSet),
-    s' = {
-      ...s,
-      timeoutSet: true,
-      lookBooked: s.drivesItself and s.mode != SkipCallingThread,
-    },
+  action setTimeout: bool = {
+    val nextLookBooked = s.drivesItself and s.mode != SkipCallingThread
+    all {
+      not(s.timeoutSet),
+      s' = {
+        ...s,
+        timeoutSet: true,
+        lookBooked: nextLookBooked,
+      },
+      seen' = contract::observe(seen, true, nextLookBooked, s.fired),
+    }
   }
 
   action tick: bool = all {
     s.timeoutSet,
     not(s.fired),
     if (s.lookBooked) {
-      s' = { ...s, lookBooked: false, fired: true }
+      all {
+        s' = { ...s, lookBooked: false, fired: true },
+        seen' = contract::observe(seen, s.timeoutSet, false, true),
+      }
     } else {
-      s' = s
+      all {
+        s' = s,
+        seen' = seen,
+      }
     },
   }
 
-  action idle: bool = s' = s
+  action idle: bool = all {
+    s' = s,
+    seen' = seen,
+  }
 
   action step = any {
     setTimeout,
@@ -66,11 +84,13 @@ module receive_timeout_calling_thread_impl {
     idle,
   }
 
+  invariant contractKept = contract::contractHolds(seen)
   val bookedWhenSelfDriving =
     (s.drivesItself and s.timeoutSet and not(s.fired)) implies s.lookBooked
   val neverBookedWithoutThreads =
     not(s.drivesItself) implies not(s.lookBooked)
   val invariant = all {
+    contractKept,
     bookedWhenSelfDriving,
     neverBookedWithoutThreads,
   }
