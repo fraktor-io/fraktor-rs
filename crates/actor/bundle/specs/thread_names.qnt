@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // spec-kind: interface
 
-// How the threads that an actor system asks for are named and numbered, and what the one who asks
-// hears.
+// How the threads that an actor system asks for are named and numbered, what the one who asks hears,
+// and what the log says when a task fails.
 //
 // Pekko v2.0.0 (commit 9fbd2283b1cf701c90a1223bf621942c191db61f). Scala paths are below
 // actor/src/main/scala/org/apache/pekko/ unless they name another module.
@@ -41,6 +41,10 @@
 // - `theExitThreadIsNotOfTheFactory`. A system that ends the process after itself starts one thread more
 //   when it ends, for the case that its end takes too long. It does not ask its factory for this thread,
 //   which is called `CoordinatedShutdown-exit` and has no number: actor/CoordinatedShutdown.scala:248-263.
+// - `oneLinePerFailure`. When a task fails, its thread writes one line to the log of the system and ends:
+//   `Uncaught error from thread [<name>]`, actor/ActorSystem.scala:875-880. A task that returns leaves no
+//   line. The factory of the system gives this handler to each thread, and so does every copy:
+//   actor/ActorSystem.scala:926-927, dispatch/ThreadPoolBuilder.scala:253 and 255-260.
 //
 // Only the first promise, and the names of the pools, have a test in Pekko. The others follow from the
 // lines above.
@@ -53,7 +57,8 @@
 // - A pool may ask at any time, so the threads of a user need not have numbers next to each other.
 // - The scheduler that a user has given to the system gets the copy called `<system>-scheduler` as well
 //   (actor/ActorSystem.scala:1184). What it does with it is up to that user.
-// - The factory does not know whether its system still runs. It works after the end of the system.
+// - The factory does not know whether its system still runs. It works after the end of the system, and so
+//   does the log.
 //
 // A request here is two calls in Pekko: `newThread`, and the `start` that follows it. It gets its place
 // and its number with the first. What the platform does with it comes later, and others may ask in
@@ -63,20 +68,22 @@
 //
 // - a thread that is made and never started. It keeps its number, as a refused one does:
 //   dispatch/ThreadPoolBuilder.scala:251;
-// - a task that fails, and what is logged then: dispatch/ThreadPoolBuilder.scala:256,
-//   actor/ActorSystem.scala:875-924;
+// - a failure that is fatal, which ends the process or the system: actor/ActorSystem.scala:881-899,
+//   docs/pekko-differences/1397-fatal-error.yaml and 2399-refused-thread.yaml;
+// - the level of the log and its filter, which may drop the line: actor/ActorSystem.scala:987-994;
 // - a start of the system that fails for another reason than a refused thread;
 // - a system that does not end the process after itself, as is the default. It starts no thread for that:
 //   actor/CoordinatedShutdown.scala:248;
 // - the exit of the process, and a refused thread for it: docs/pekko-differences/2399-refused-thread.yaml;
 // - whether a thread keeps the process alive: docs/pekko-differences/2399-process-ends-with-main.yaml;
 // - when the scheduler starts during the start of the system: scheduler_thread.qnt;
-// - what replaces a scheduler's thread that has failed: actor/LightArrayRevolverScheduler.scala:307-329;
+// - a failure on the thread of the default scheduler, which another thread replaces:
+//   actor/LightArrayRevolverScheduler.scala:307-329;
 // - virtual threads: dispatch/AbstractDispatcher.scala:456-466.
 //
-// The replay is crates/actor/bundle/tests/thread_names_mbt_test.rs. It runs `stepWithoutPools` on real
-// systems whose platform starts, refuses and holds back each thread as the walk says. It leaves out
-// `poolAsks`, because each pool of fraktor still counts its own threads:
+// The replay is crates/actor/bundle/tests/thread_names_mbt_test.rs. It runs the walks on real systems
+// whose platform starts, refuses and holds back each thread as the walk says. It leaves out `poolAsks`,
+// because each pool of fraktor still counts its own threads:
 // docs/pekko-differences/2399-thread-numbers.yaml.
 
 // The contract as pure functions. This is the module to import.
@@ -130,6 +137,9 @@ module thread_names_rules {
     ranOn: int -> ThreadName,
     // The thread that the system has started when it ended.
     exitThread: str,
+    // The requests whose task has failed, and how many lines of the log say so of their threads.
+    failed: Set[int],
+    lines: int -> int,
   }
 
   pure def fresh(scheduler: Scheduler): Contract = {
@@ -137,11 +147,13 @@ module thread_names_rules {
     asked: 0, by: Places.mapBy(_ => User), factory: Places.mapBy(_ => ""),
     platform: Places.mapBy(_ => Open), answer: Places.mapBy(_ => Open),
     runs: Places.mapBy(_ => 0), ranOn: Places.mapBy(_ => Nowhere), exitThread: NoThread,
+    failed: Set(), lines: Places.mapBy(_ => 0),
   }
 
   // What users and the system do. The request gets its place when it takes its number.
   pure def ask(c: Contract, by: Asker, factory: str): Contract =
     { ...c, asked: c.asked + 1, by: c.by.set(c.asked + 1, by), factory: c.factory.set(c.asked + 1, factory) }
+  pure def endInFailure(c: Contract, n: int): Contract = { ...c, failed: c.failed.union(Set(n)) }
 
   // What the platform does.
   pure def decide(c: Contract, n: int, outcome: Outcome): Contract =
@@ -154,6 +166,7 @@ module thread_names_rules {
     { ...c, runs: c.runs.setBy(n, times => times + 1), ranOn: c.ranOn.set(n, thread) }
   pure def handOver(c: Contract): Contract = { ...c, isUp: true }
   pure def endWith(c: Contract, thread: str): Contract = { ...c, exitThread: thread }
+  pure def addLine(c: Contract, n: int): Contract = { ...c, lines: c.lines.setBy(n, lines => lines + 1) }
 
   // The promises.
   pure def everyRequest(c: Contract, holds: int => bool): bool =
@@ -193,6 +206,9 @@ module thread_names_rules {
   // That it takes no number follows from `numberedInTurn`.
   pure def theExitThreadIsNotOfTheFactory(c: Contract): bool = c.exitThread.in(Set(NoThread, ExitThread))
 
+  pure def oneLinePerFailure(c: Contract): bool =
+    everyRequest(c, n => c.lines.get(n) == (if (n.in(c.failed)) 1 else 0))
+
   pure def contractHolds(c: Contract, quiet: bool): bool = and {
     runsOnce(c, quiet),
     answersAreTrue(c, quiet),
@@ -201,6 +217,7 @@ module thread_names_rules {
     theSchedulerIsFirst(c),
     noSystemWithoutItsScheduler(c, quiet),
     theExitThreadIsNotOfTheFactory(c),
+    oneLinePerFailure(c),
   }
 }
 
@@ -294,9 +311,12 @@ module thread_names {
   action askFrom(n: int): bool = all { n.in(active), askOf(s.factory.get(n), n) }
   action taskAsks = { nondet n = active.oneOf() askFrom(n) }
 
-  action returnOf(n: int): bool =
-    all { n.in(active), go(s, { ...system, running: system.running.exclude(Set(n)) }) }
-  action taskReturns = { nondet n = active.oneOf() returnOf(n) }
+  action endTask(n: int, c: Contract): bool =
+    all { n.in(active), go(c, { ...system, running: system.running.exclude(Set(n)) }) }
+  action taskReturns = { nondet n = active.oneOf() endTask(n, s) }
+  // The thread writes the line before it ends.
+  action failureOf(n: int): bool = endTask(n, s.endInFailure(n).addLine(n))
+  action taskFails = { nondet n = active.oneOf() failureOf(n) }
 
   // The user gets a copy of `factory` with another name.
   action renameOf(factory: str, name: str): bool = all {
@@ -307,6 +327,12 @@ module thread_names {
     nondet factory = system.held.oneOf()
     nondet name = NewNames.oneOf()
     renameOf(factory, name)
+  }
+
+  // The system has given a copy to the user's scheduler when it made it. The user takes it from there.
+  action userTakesTheSchedulersFactory = all {
+    s.scheduler == UsersScheduler, system.held != Set(), not(SchedulerName.in(system.held)),
+    go(s, { ...system, held: system.held.union(Set(SchedulerName)) }),
   }
 
   // The user ends the system and keeps the factories.
@@ -347,7 +373,7 @@ module thread_names {
     userAsks, taskAsks, taskReturns, userRenames, userEndsSystem, userLetsGo,
     platformStarts, platformRefuses, askReturns, taskBegins,
   }
-  action step = any { stepWithoutPools, poolAsks }
+  action step = any { stepWithoutPools, taskFails, userTakesTheSchedulersFactory, poolAsks }
 
   val invariant = contractHolds(s, quiet)
 
@@ -360,6 +386,8 @@ module thread_names {
     sys.held.subseteq(Names),
     sys.running.subseteq(Places),
     sys.running.forall(n => c.runs.get(n) > 0),
+    c.failed.subseteq(Places),
+    c.failed.forall(n => c.runs.get(n) > 0 and not(n.in(sys.running))),
     sys.abandoned == Set(),
     // The start is one step here.
     c.scheduler == DefaultScheduler implies c.platform.get(1) != Open,
@@ -371,12 +399,19 @@ module thread_names {
       c.runs.get(n) >= 0,
       if (c.runs.get(n) == 0) c.ranOn.get(n) == Nowhere else n <= c.asked,
       if (n <= c.asked) sys.number.get(n) == n
-      else sys.number.get(n) == 0 and c.platform.get(n) == Open and c.answer.get(n) == Open,
+      else sys.number.get(n) == 0 and c.platform.get(n) == Open and c.answer.get(n) == Open and c.lines.get(n) == 0,
       c.platform.get(n).in(Set(Open, Started, Refused)),
       sys.askedBy.get(n).in(NoTask.to(MaxRequests)),
     }),
   }
   val isGood = invariant and looksRight(s, system)
+
+  pure def isQuiet(c: Contract, sys: System): bool =
+    Places.forall(n => n <= c.asked and not(n.in(sys.abandoned)) implies and {
+      c.platform.get(n) != Open,
+      c.answer.get(n) != Open,
+      c.platform.get(n) == Started implies c.runs.get(n) != 0,
+    })
 
   action anyRecords = {
     nondet scheduler = Set(DefaultScheduler, UsersScheduler).oneOf()
@@ -390,20 +425,21 @@ module thread_names {
     nondet askedBy = Places.setOfMaps(NoTask.to(MaxRequests)).oneOf()
     nondet held = Names.powerset().oneOf()
     nondet hasEnded = Bool.oneOf()
+    nondet failed = Places.powerset().oneOf()
     // `looksRight` leaves no other value.
     val isUp = scheduler == UsersScheduler or platform.get(1) != Refused
-    start(
-      {
-        scheduler: scheduler, isUp: isUp, exitThread: if (isUp and hasEnded) ExitThread else NoThread,
-        asked: asked, by: by, factory: factory, platform: platform, answer: heard,
-        runs: Places.mapBy(n => if (n.in(begun)) 1 else 0),
-        ranOn: Places.mapBy(n => if (n.in(begun)) { factory: factory.get(n), number: n } else Nowhere),
-      },
-      {
-        given: asked, held: held, number: Places.mapBy(n => if (n <= asked) n else 0), askedBy: askedBy,
-        running: running, hasEnded: hasEnded, abandoned: Set(),
-      },
-    )
+    val c = {
+      scheduler: scheduler, isUp: isUp, exitThread: if (isUp and hasEnded) ExitThread else NoThread,
+      asked: asked, by: by, factory: factory, platform: platform, answer: heard,
+      runs: Places.mapBy(n => if (n.in(begun)) 1 else 0),
+      ranOn: Places.mapBy(n => if (n.in(begun)) { factory: factory.get(n), number: n } else Nowhere),
+      failed: failed, lines: Places.mapBy(n => if (n.in(failed)) 1 else 0),
+    }
+    val sys = {
+      given: asked, held: held, number: Places.mapBy(n => if (n <= asked) n else 0), askedBy: askedBy,
+      running: running, hasEnded: hasEnded, abandoned: Set(),
+    }
+    all { contractHolds(c, isQuiet(c, sys)), looksRight(c, sys), start(c, sys) }
   }
 
   // Broken versions. None is part of `step`; each run below names what catches it.
@@ -467,6 +503,13 @@ module thread_names {
     nondet n = notBegun.filter(k => s.factory.get(k) != SystemName).oneOf()
     beginAs(n, { ...threadOf(n), factory: SystemName })
   }
+
+  // Only the standard error stream of the process hears of the failure.
+  action failBugIsNotLogged = { nondet n = active.oneOf() endTask(n, s.endInFailure(n)) }
+  // The one who catches the failure logs it, and so does the handler of the thread.
+  action failBugIsLoggedTwice = { nondet n = active.oneOf() endTask(n, s.endInFailure(n).addLine(n).addLine(n)) }
+  // The handler takes the end of every thread for a failure.
+  action returnBugIsLogged = { nondet n = active.oneOf() endTask(n, s.addLine(n)) }
 
   def ranAs(n: int, factory: str, number: int): bool =
     s.runs.get(n) == 1 and s.ranOn.get(n) == { factory: factory, number: number }
@@ -533,6 +576,27 @@ module thread_names {
       .then(startOf(2)).then(answerOf(2)).then(beginOf(2))
       .expect(invariant and quiet and ranAs(2, "sys", 2))
 
+  run aFailureLeavesOneLineTest =
+    initWith(DefaultScheduler, 0)
+      .then(askOf("sys", NoTask)).then(startOf(2)).then(answerOf(2)).then(beginOf(2)).then(failureOf(2))
+      .expect(invariant and quiet and active == Set() and s.lines.get(1) == 0 and s.lines.get(2) == 1)
+
+  run copiesHaveTheHandlerTooTest =
+    initWith(UsersScheduler, 0).then(renameOf("sys", "sys-a"))
+      .then(askOf("sys-a", NoTask)).then(startOf(1)).then(beginOf(1)).then(failureOf(1))
+      .expect(invariant and s.lines.get(1) == 1 and s.answer.get(1) == Open)
+
+  run aFailureAfterTheEndIsLoggedTest =
+    initWith(UsersScheduler, 0).then(askOf("sys", NoTask)).then(startOf(1)).then(answerOf(1)).then(beginOf(1))
+      .then(userLetsGo).then(failureOf(1))
+      .expect(invariant and quiet and s.lines.get(1) == 1)
+
+  run aUsersSchedulerHasItsOwnNameTest =
+    initWith(UsersScheduler, 0).then(userTakesTheSchedulersFactory)
+      .then(askOf("sys-scheduler", NoTask)).then(startOf(1)).then(answerOf(1)).then(beginOf(1))
+      .then(askOf("sys", NoTask)).then(startOf(2)).then(answerOf(2)).then(beginOf(2))
+      .expect(invariant and quiet and ranAs(1, "sys-scheduler", 1) and ranAs(2, "sys", 2))
+
   run poolsTakeNumbersTooTest =
     initWith(DefaultScheduler, 0)
       .then(askOf("sys", NoTask)).then(startOf(2)).then(answerOf(2)).then(beginOf(2))
@@ -591,6 +655,21 @@ module thread_names {
     initWith(DefaultScheduler, 0).then(renameOf("sys", "sys-a")).then(askOf("sys-a", NoTask)).then(startOf(2))
       .then(beginBugIgnoresTheNewName)
       .expect(numberedInTurn(s) and not(namedAfterTheFactory(s)))
+
+  run failBugIsNotLoggedTest =
+    initWith(DefaultScheduler, 0).then(askOf("sys", NoTask)).then(startOf(2)).then(answerOf(2)).then(beginOf(2))
+      .then(failBugIsNotLogged)
+      .expect(runsOnce(s, quiet) and not(oneLinePerFailure(s)))
+
+  run failBugIsLoggedTwiceTest =
+    initWith(DefaultScheduler, 0).then(askOf("sys", NoTask)).then(startOf(2)).then(answerOf(2)).then(beginOf(2))
+      .then(failBugIsLoggedTwice)
+      .expect(runsOnce(s, quiet) and not(oneLinePerFailure(s)))
+
+  run returnBugIsLoggedTest =
+    initWith(DefaultScheduler, 0).then(askOf("sys", NoTask)).then(startOf(2)).then(answerOf(2)).then(beginOf(2))
+      .then(returnBugIsLogged)
+      .expect(runsOnce(s, quiet) and not(oneLinePerFailure(s)))
 }
 
 // The proof: `isGood` holds at the start, and each step from any state in which it holds keeps it. So the
@@ -604,7 +683,7 @@ module thread_names_induction {
     all { isAnywhere' = false, names::init },
     all { isAnywhere' = true, names::anyRecords },
   }
-  action step = all { isAnywhere, names::isGood, isAnywhere' = false, names::step }
+  action step = all { isAnywhere, isAnywhere' = false, names::step }
   // The checker takes the parts of a `forall` one by one.
   val invariant = (if (isAnywhere) Set() else Set(true)).forall(_ => names::isGood)
 }
