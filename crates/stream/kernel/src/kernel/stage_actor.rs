@@ -39,7 +39,10 @@ mod stage_actor_mailbox_state;
 mod stage_actor_receive;
 mod stream_supervisor;
 mod stream_supervisor_actor;
+mod stream_supervisor_command;
+mod stream_supervisor_reply;
 mod supervisor_aborts;
+mod unstarted_interpreter_slot;
 
 pub(crate) use actor_ref_name::ActorRefName;
 pub(crate) use ignored_control::IgnoredControl;
@@ -49,7 +52,10 @@ use stage_actor_mailbox_state::StageActorMailboxState;
 pub use stage_actor_receive::StageActorReceive;
 pub use stream_supervisor::StreamSupervisor;
 use stream_supervisor_actor::StreamSupervisorActor;
+pub use stream_supervisor_command::StreamSupervisorCommand;
+pub use stream_supervisor_reply::StreamSupervisorReply;
 pub(crate) use supervisor_aborts::{AbortHook, SupervisorAborts};
+pub(crate) use unstarted_interpreter_slot::UnstartedInterpreterSlot;
 
 /// The `ActorRef` a stage answers to, with `become`, `watch`, and `unwatch`.
 ///

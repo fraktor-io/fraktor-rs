@@ -16,6 +16,7 @@
 
 //! Stream materializer and snapshot inspection (`Materializer.scala`, `MaterializerState.scala`).
 
+mod flow_names;
 mod interpreter_snapshot;
 mod logic_snapshot;
 mod materializer_state;
@@ -23,6 +24,7 @@ mod retained_registry;
 mod stream_materializer;
 mod stream_snapshot;
 
+pub(crate) use flow_names::FlowNames;
 pub use interpreter_snapshot::InterpreterSnapshot;
 pub use logic_snapshot::LogicSnapshot;
 pub use materializer_state::MaterializerState;

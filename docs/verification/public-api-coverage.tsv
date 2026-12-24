@@ -1349,6 +1349,7 @@ pub const fn fraktor_stream_kernel::kernel::stage::StageLogic::pre_start_count(&
 pub const fn fraktor_stream_kernel::kernel::stage::StageLogic::shutdown_counter(&self) -> ShutdownCounter	gap-stream-runtime
 pub const fn fraktor_stream_kernel::kernel::stage_actor::StreamSupervisor::actor_ref(&self) -> &ActorRef	stream-stage-actor
 pub const fn fraktor_stream_kernel::kernel::stage_actor::StreamSupervisor::event_stream(&self) -> &EventStream	stream-stage-actor
+pub const fn fraktor_stream_kernel::kernel::stage_actor::StreamSupervisor::have_shut_down(&self) -> &Arc<AtomicBool>	stream-stage-actor
 pub const fn fraktor_stream_kernel::kernel::stage_actor::StreamSupervisor::system(&self) -> &WeakActorSystem	stream-stage-actor
 pub const fn fraktor_stream_kernel::kernel::stream_ref::MaterializationClaim::new() -> Self	stream-ref-pairing
 pub const fn fraktor_stream_kernel::kernel::stream_ref::StreamRefResolver::new(default_root: RootActorPath) -> Self	stream-ref-pairing
@@ -1821,6 +1822,7 @@ pub const fraktor_stream::dsl::Compression::ZSTD_MIN_COMPRESSION_LEVEL: i32	data
 pub const fraktor_stream::dsl::Compression::ZSTD_MIN_WINDOW_LOG: i32	data-value
 pub const fraktor_stream_kernel::async_time::TimerKey::STAGE: Self	gap-stream-runtime
 pub const fraktor_stream_kernel::kernel::attributes::DispatcherAttribute::DEFAULT_DISPATCHER: &'static str	gap-stream-runtime
+pub const fraktor_stream_kernel::kernel::attributes::DispatcherAttribute::STREAM_MAILBOX_CONFIG_NAME: &'static str	stored-value
 pub const fraktor_stream_kernel::kernel::attributes::LogLevelsAttribute::OFF: LogLevel	stream-log
 pub const fraktor_stream_kernel::kernel::attributes::MaxFixedBufferSizeAttribute::DEFAULT_SIZE: u32	gap-stream-runtime
 pub const fraktor_stream_kernel::kernel::attributes::SubscriptionTimeoutAttribute::DEFAULT_TIMEOUT_MILLIS: u64	gap-stream-runtime
@@ -2135,6 +2137,8 @@ pub enum fraktor_stream_kernel::kernel::materializer::InterpreterSnapshot	gap-st
 pub enum fraktor_stream_kernel::kernel::operators::OverflowStrategy	gap-stream-runtime
 pub enum fraktor_stream_kernel::kernel::operators::flatten::SourceDemand	stream-substream-flatten-concat
 pub enum fraktor_stream_kernel::kernel::stage::CancellationStrategy	gap-stream-runtime
+pub enum fraktor_stream_kernel::kernel::stage_actor::StreamSupervisorCommand	stream-stage-actor
+pub enum fraktor_stream_kernel::kernel::stage_actor::StreamSupervisorReply	stream-stage-actor
 pub enum fraktor_stream_kernel::kernel::stream_ref::DownstreamFinish	stream-ref-source-stage
 pub enum fraktor_stream_kernel::kernel::stream_ref::SinkRefState	stream-ref-pairing
 pub enum fraktor_stream_kernel::kernel::stream_ref::SourceRefState	stream-ref-pairing
@@ -2567,6 +2571,7 @@ pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::funct
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::function_ref_watch(&self, watcher: &FunctionRef, target: &ActorRef) -> ActorRef	stream-stage-actor
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::is_actor_terminated(&self, target: &ActorRef) -> bool	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::is_initialized(&self) -> bool	typed-system-view
+pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::monotonic_clock(&self) -> Option<Arc<dyn Clock>>	stored-value
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::on_termination<F>(&self, callback: F) where F: Fn(&ActorRef) + Send + 'static	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::read_failed_directly(&self, target: &ActorRef) -> bool	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::read_setup<R>(&self, read: impl FnOnce(&ActorSystemSetup) -> R) -> Option<R>	restart-stash-capacity-setting
@@ -6060,6 +6065,7 @@ pub fn fraktor_stream_kernel::kernel::materializer::StreamMaterializer::supervis
 pub fn fraktor_stream_kernel::kernel::materializer::StreamMaterializer::unregister_stream_snapshot(&self, id: u64)	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::materializer::StreamMaterializer::with_attributes(&self, attributes: Attributes) -> Self	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::materializer::StreamMaterializer::with_clock(mut self, clock: SharedClock) -> Self	stream-actor-graph-interpreter-driver
+pub fn fraktor_stream_kernel::kernel::materializer::StreamMaterializer::with_name_prefix(&self, name: &str) -> Self	stream-stage-actor
 pub fn fraktor_stream_kernel::kernel::materializer::StreamMaterializer::with_supervisor(mut self, supervisor: &StreamSupervisor) -> Self	stream-materializer-supervisor
 pub fn fraktor_stream_kernel::kernel::materializer::StreamSnapshot::active_interpreters(&self) -> &[InterpreterSnapshot]	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::materializer::StreamSnapshot::new(stream_name: impl Into<String>, active_interpreters: Vec<InterpreterSnapshot>, new_interpreters: Vec<InterpreterSnapshot>) -> Self	gap-stream-runtime
@@ -6225,8 +6231,12 @@ pub fn fraktor_stream_kernel::kernel::stage_actor::StageActor::actor_ref(&self) 
 pub fn fraktor_stream_kernel::kernel::stage_actor::StageActor::unwatch(&self, target: &ActorRef)	stream-stage-actor
 pub fn fraktor_stream_kernel::kernel::stage_actor::StageActor::watch(&self, target: &ActorRef)	stream-stage-actor
 pub fn fraktor_stream_kernel::kernel::stage_actor::StageActorReceive::new(receive: impl FnMut(&mut StageContext<'_>, ActorRef, Message) -> Result<(), StreamError> + Send + 'static) -> Self	stream-stage-actor
+pub fn fraktor_stream_kernel::kernel::stage_actor::StreamSupervisor::actor_of(&self, props: Props, name: &str) -> Result<ActorRef, ActorCreationError>	stream-stage-actor
 pub fn fraktor_stream_kernel::kernel::stage_actor::StreamSupervisor::clock(&self) -> Option<SharedClock>	stream-actor-graph-interpreter-driver
+pub fn fraktor_stream_kernel::kernel::stage_actor::StreamSupervisor::next_name() -> String	stream-stage-actor
 pub fn fraktor_stream_kernel::kernel::stage_actor::StreamSupervisor::start(system: &ActorSystem) -> Result<Self, ActorCreationError>	stream-stage-actor
+pub fn fraktor_stream_kernel::kernel::stage_actor::StreamSupervisor::start_in_context(context: &mut ActorContext<'_>, attributes: &Attributes, have_shut_down: Arc<AtomicBool>) -> Result<Self, ActorCreationError>	stream-stage-actor
+pub fn fraktor_stream_kernel::kernel::stage_actor::StreamSupervisor::start_with_attributes(system: &ActorSystem, attributes: &Attributes) -> Result<Self, ActorCreationError>	stream-stage-actor
 pub fn fraktor_stream_kernel::kernel::stage_actor::StreamSupervisor::with_drain_batch(mut self, batch: usize) -> Self	stream-stage-actor
 pub fn fraktor_stream_kernel::kernel::stream_ref::MaterializationClaim::try_claim(&self) -> bool	stream-ref-pairing
 pub fn fraktor_stream_kernel::kernel::stream_ref::SinkRefStage::on_cumulative_demand(&mut self, demand: NonZeroU64) -> Vec<StreamRefCommand>	stream-ref-sink-stage
@@ -8525,6 +8535,11 @@ pub fraktor_stream_kernel::kernel::stage::CancellationStrategy::AfterDelay { del
 pub fraktor_stream_kernel::kernel::stage::CancellationStrategy::CompleteStage	gap-stream-runtime
 pub fraktor_stream_kernel::kernel::stage::CancellationStrategy::FailStage	gap-stream-runtime
 pub fraktor_stream_kernel::kernel::stage::CancellationStrategy::PropagateFailure	gap-stream-runtime
+pub fraktor_stream_kernel::kernel::stage_actor::StreamSupervisorCommand::GetChildren	stream-stage-actor
+pub fraktor_stream_kernel::kernel::stage_actor::StreamSupervisorCommand::Materialize { props: Box<Props>, name: String }	stream-stage-actor
+pub fraktor_stream_kernel::kernel::stage_actor::StreamSupervisorCommand::StopChildren	stream-stage-actor
+pub fraktor_stream_kernel::kernel::stage_actor::StreamSupervisorReply::Children(Vec<ActorRef>)	stream-stage-actor
+pub fraktor_stream_kernel::kernel::stage_actor::StreamSupervisorReply::StoppedChildren	stream-stage-actor
 pub fraktor_stream_kernel::kernel::stream_ref::DownstreamFinish::Cancelled	stream-ref-source-stage
 pub fraktor_stream_kernel::kernel::stream_ref::DownstreamFinish::Failed	stream-ref-source-stage
 pub fraktor_stream_kernel::kernel::stream_ref::SinkRefState::AwaitingPartnerTermination(UpstreamFinish)	stream-ref-sink-stage

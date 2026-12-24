@@ -16,16 +16,16 @@
 
 //! Phased-fusing stream materializer (`PhasedFusingActorMaterializer.scala:431-661`).
 
-use alloc::{boxed::Box, collections::BTreeMap, string::String, vec, vec::Vec};
+use alloc::{boxed::Box, collections::BTreeMap, format, string::String, vec, vec::Vec};
 use core::{any::Any, mem};
 
-use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
+use fraktor_actor_kernel::kernel::actor::{actor_ref::ActorRef, PoisonPill};
 use fraktor_stream_kernel_domain::traversal::{MatOpKind, MatStackDelta};
 use portable_atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use super::{
   retained_registry::{CleanupFn, TimeoutFn},
-  InterpreterSnapshot, LogicSnapshot, RetainedRegistry, StreamSnapshot,
+  FlowNames, InterpreterSnapshot, LogicSnapshot, RetainedRegistry, StreamSnapshot,
 };
 use crate::{
   async_time::{SharedClock, StageTimerRegistry},
@@ -40,7 +40,7 @@ use crate::{
     graph_ops::ClosedGraph,
     interpreter::{ConnectionSnapshotState, GraphInterpreter},
     stage::MaterializationEnv,
-    stage_actor::{AbortHook, StreamSupervisor, SupervisorAborts},
+    stage_actor::{AbortHook, ActorRefName, StreamSupervisor, SupervisorAborts},
     sync::{Arc, LockCell, Weak},
     traversal::{IslandTracking, MatValue, Traversal, TraversalStep},
   },
@@ -64,6 +64,7 @@ pub struct StreamMaterializer {
   supervisor_stopped: Option<Arc<dyn Fn() -> bool + Send + Sync>>,
   clock: Option<SharedClock>,
   snapshots: Arc<LockCell<SnapshotRegistry>>,
+  flow_names: FlowNames,
 }
 
 impl StreamMaterializer {
@@ -88,6 +89,7 @@ impl StreamMaterializer {
       supervisor_stopped: None,
       clock: None,
       snapshots: Arc::new(LockCell::new(SnapshotRegistry { next_id: 1, entries: BTreeMap::new() })),
+      flow_names: FlowNames::defaults(),
     }
   }
 
@@ -106,6 +108,7 @@ impl StreamMaterializer {
       supervisor_stopped: None,
       clock: None,
       snapshots: Arc::new(LockCell::new(SnapshotRegistry { next_id: 1, entries: BTreeMap::new() })),
+      flow_names: FlowNames::defaults(),
     }
   }
 
@@ -130,6 +133,25 @@ impl StreamMaterializer {
       supervisor_stopped: self.supervisor_stopped.clone(),
       clock: self.clock.clone(),
       snapshots: self.snapshots.clone(),
+      flow_names: self.flow_names.clone(),
+    }
+  }
+
+  /// Returns a derived materializer whose spawned flow actors use `name` as their sequential
+  /// prefix while sharing the underlying sequence counter
+  /// (`PhasedFusingActorMaterializer.scala:452`).
+  #[must_use]
+  pub fn with_name_prefix(&self, name: &str) -> Self {
+    Self {
+      attributes: self.attributes,
+      default_attributes: self.default_attributes.clone(),
+      registry: self.registry.clone(),
+      shutdown_flag: self.shutdown_flag.clone(),
+      supervisor: self.supervisor.clone(),
+      supervisor_stopped: self.supervisor_stopped.clone(),
+      clock: self.clock.clone(),
+      snapshots: self.snapshots.clone(),
+      flow_names: self.flow_names.with_prefix(name),
     }
   }
 
@@ -170,6 +192,9 @@ impl StreamMaterializer {
     let actor = supervisor.actor_ref().clone();
     let stopped: Box<dyn Fn() -> bool + Send + Sync> = Box::new(move || actor.is_terminated());
     self.supervisor_stopped = Some(Arc::from(stopped));
+    self.shutdown_flag = supervisor.have_shut_down().clone();
+    self.registry = supervisor.retained_registry();
+    self.flow_names = self.flow_names.with_shared_counter(supervisor.flow_counter());
     self.supervisor = Some(supervisor.clone());
     self
   }
@@ -200,18 +225,19 @@ impl StreamMaterializer {
     let base_env =
       MaterializationEnv::empty().with_supervisor(supervisor.clone()).with_defaults(self.default_attributes.clone());
     let (islands, mat) = graph.materialize_hosted_islands(&base_env, clock.as_ref())?;
+    let flow_prefix = self.flow_names.next_name();
     let mut spawned: Vec<(ActorRef, Option<StageTimerRegistry>)> = Vec::with_capacity(islands.len());
-    let mut iter = islands.into_iter();
-    while let Some((interpreter, island_attrs, timers)) = iter.next() {
+    let mut iter = islands.into_iter().enumerate();
+    while let Some((island_idx, (interpreter, island_attrs, timers))) = iter.next() {
       let merged = self.default_attributes.and(&island_attrs);
       let rollback_timers = timers.clone();
-      match self.host_interpreter(interpreter, timers, &merged) {
+      match self.host_interpreter(interpreter, timers, &merged, &flow_prefix, island_idx) {
         | Ok(actor_ref) => spawned.push((actor_ref, rollback_timers)),
         | Err(err) => {
           if let Some(timers) = rollback_timers {
             timers.clear_all();
           }
-          rollback_spawned_islands(spawned, iter, &err);
+          rollback_spawned_islands(spawned, iter.map(|(_, island)| island), &err);
           return Err(err);
         },
       }
@@ -232,7 +258,8 @@ impl StreamMaterializer {
     interpreter: GraphInterpreter,
     timers: Option<StageTimerRegistry>,
   ) -> Result<ActorRef, StreamError> {
-    self.host_interpreter(interpreter, timers, &self.default_attributes)
+    let flow_prefix = self.flow_names.next_name();
+    self.host_interpreter(interpreter, timers, &self.default_attributes, &flow_prefix, 0)
   }
 
   fn host_interpreter(
@@ -240,6 +267,8 @@ impl StreamMaterializer {
     mut interpreter: GraphInterpreter,
     timers: Option<StageTimerRegistry>,
     attributes: &Attributes,
+    flow_prefix: &str,
+    island_idx: usize,
   ) -> Result<ActorRef, StreamError> {
     let (supervisor, effective_clock) = self.validate_interpreter_host(&mut interpreter, timers.as_ref())?;
     let stream_name = attributes.name_lifted().unwrap_or_else(|| String::from("stream-island"));
@@ -254,7 +283,8 @@ impl StreamMaterializer {
     }
     let topology = hosted_topology(&interpreter);
     let shell_id = SHELL_COUNTER.fetch_add(1, Ordering::Relaxed) as u64;
-    let actor_name = StreamSupervisor::next_interpreter_name();
+    let encoded_name = ActorRefName::for_actor_ref(attributes.name_lifted().as_deref(), "anonymous");
+    let actor_name = format!("{flow_prefix}-{island_idx}-{encoded_name}");
     let interpreter = interpreter
       .with_supervisor(supervisor.clone())
       .with_error_log_of(supervisor, supervisor.interpreter_path(&actor_name));
@@ -273,7 +303,7 @@ impl StreamMaterializer {
         release();
       }
     }));
-    let (actor_ref, abort_id) = match supervisor.spawn_interpreter(&actor_name, actor) {
+    let actor_ref = match supervisor.spawn_interpreter(&actor_name, actor) {
       | Ok(spawned) => spawned,
       | Err(err) => {
         if let Some(timers) = rollback_timers.as_ref() {
@@ -282,8 +312,6 @@ impl StreamMaterializer {
         return Err(err);
       },
     };
-    let supervisor = supervisor.clone();
-    release_on_stop(&stop_releases, Box::new(move || supervisor.release_abort(abort_id)));
     let stop_ref = actor_ref.clone();
     let on_shutdown: CleanupFn =
       Box::new(move || stop_ref.tell(ActorGraphInterpreterCommand::Shutdown, stop_ref.no_sender()));
@@ -364,10 +392,15 @@ impl StreamMaterializer {
     &self.default_attributes
   }
 
-  /// Shuts down this materializer, aborting all active retained boundaries and clearing
-  /// registered snapshots (`PhasedFusingActorMaterializer.scala:447`).
+  /// Shuts down this materializer, stopping its [`StreamSupervisor`] via `PoisonPill`, aborting
+  /// all active retained boundaries, and clearing registered snapshots
+  /// (`PhasedFusingActorMaterializer.scala:447-448`).
   pub fn shutdown(&self) {
-    self.shutdown_flag.store(true, Ordering::Release);
+    if self.shutdown_flag.compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire).is_ok() {
+      if let Some(supervisor) = &self.supervisor {
+        supervisor.actor_ref().tell(PoisonPill, supervisor.actor_ref().no_sender());
+      }
+    }
     self.registry.shutdown_all();
     let cleared = self.snapshots.with(|reg| mem::take(&mut reg.entries));
     drop(cleared);
