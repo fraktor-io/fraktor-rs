@@ -1,0 +1,9 @@
+{
+  "spec": "crates/actor/adaptor-std/specs/std_retry_jitter_seed.qnt",
+  "main": "std_retry_jitter_seed",
+  "invariant": "invariant",
+  "max_steps": 6,
+  "timeout_sec": 60,
+  "full_max_steps": 9,
+  "full_timeout_sec": 120
+}

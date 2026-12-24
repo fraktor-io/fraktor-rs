@@ -30,7 +30,6 @@ use crate::kernel::actor::fsm::FsmStopReason;
 use crate::kernel::actor::test_support::fsm::FsmControl;
 use crate::kernel::actor::test_support::fsm::FsmStateTimerRecord;
 use crate::kernel::actor::test_support::fsm::FsmSyncProbe;
-use crate::kernel::actor::test_support::fsm::FsmTimerRecord;
 use crate::kernel::actor::test_support::fsm::SyncSetState;
 use crate::kernel::actor::test_support::fsm::SyncSetStateReply;
 use crate::kernel::message::Message;
@@ -64,7 +63,8 @@ struct FsmShared<S, D> {
   /// empty only once the actor's mailbox has closed.
   snapshot_released: bool,
   data_cloner: Option<FsmDataCloner<D>>,
-  timers: Vec<(String, FsmTimerRecord)>,
+  /// The names of the timers that run.
+  timers: Vec<String>,
   state_timer: Option<FsmStateTimerRecord>,
   state_timer_active: bool,
   processed_sequence: u64,
@@ -78,14 +78,15 @@ struct FsmShared<S, D> {
 /// The handle a test and a state machine hold between them.
 ///
 /// The machine writes its current state name and data here when it is
-/// attached and after every move it makes, mirrors the timers it holds,
+/// attached and after every move it makes, notes the names of the timers
+/// that run,
 /// and reports the control messages it has processed; the test reads the
 /// same values back, which is the grip `TestFSMRef` has on the machine
 /// in place of the actor itself. One handle serves one machine for its
 /// whole life: when the machine restarts, the fresh instance attaches to
 /// the same handle again, so the sequence numbers and the generation
-/// counter run on across the restart while the snapshot and the timer
-/// records start over.
+/// counter run on across the restart while the snapshot and the timers
+/// start over.
 ///
 /// Mirrors the state `org.apache.pekko.testkit.TestFSMRef` reads from the
 /// actor it wraps.
@@ -164,7 +165,7 @@ impl<S, D> FsmHandle<S, D> {
 
   /// Returns whether a timer of `name` stands in the machine's table.
   pub fn is_timer_active(&self, name: &str) -> bool {
-    self.shared.with(|shared| shared.timers.iter().any(|(used, _)| used == name))
+    self.shared.with(|shared| shared.timers.iter().any(|used| used == name))
   }
 
   /// Returns whether the state timer reads as active. As in Pekko, the
@@ -172,11 +173,6 @@ impl<S, D> FsmHandle<S, D> {
   /// next ordinary message the machine receives cancels it.
   pub fn is_state_timer_active(&self) -> bool {
     self.shared.with(|shared| shared.state_timer_active)
-  }
-
-  /// Returns the timer records the firing side works from.
-  pub fn timer_records(&self) -> Vec<(String, FsmTimerRecord)> {
-    self.shared.with(|shared| shared.timers.clone())
   }
 
   /// Returns the record of the armed state timer, if one is armed.
@@ -253,10 +249,8 @@ impl<S, D> FsmHandle<S, D> {
     self.shared.with(|shared| shared.actor_ref.clone())
   }
 
-  /// Hands out the next generation. One counter serves the named timers
-  /// and the machine's own generation, so a generation is never reused:
-  /// a mark struck for an older timer or an older arming of the state
-  /// timer can never match again, across restarts included.
+  /// Hands out the next generation of the state timer. A generation is
+  /// never reused, across restarts included.
   pub fn next_generation(&self) -> u64 {
     self.shared.with(|shared| {
       shared.generation += 1;
@@ -270,7 +264,7 @@ impl<S, D> FsmHandle<S, D> {
   }
 
   /// Starts the handle over for a new instance of the machine: the
-  /// snapshot becomes the instance's starting state, the timer records
+  /// snapshot becomes the instance's starting state, the timers
   /// and the state timer are emptied, and the sequence numbers and the
   /// generation counter run on. The machine calls this when it attaches,
   /// with the way to copy its data.
@@ -308,8 +302,8 @@ impl<S, D> FsmHandle<S, D> {
     drop(replaced);
   }
 
-  /// Empties the snapshot only, as a stop does: the timer records
-  /// follow `terminate` (the named records it cancels are dropped
+  /// Empties the snapshot only, as a stop does: the timers
+  /// follow `terminate` (the named ones it cancels are dropped
   /// there, and the state timer's record is left as it stands), and
   /// the sequence numbers and the generation counter run on.
   ///
@@ -342,18 +336,14 @@ impl<S, D> FsmHandle<S, D> {
     names.iter().any(|name| name == state)
   }
 
-  /// Records a named timer the machine started, replacing the record of
-  /// the same name.
-  pub fn set_timer_record(&self, name: &str, record: FsmTimerRecord) {
+  /// Notes whether a timer runs under `name`.
+  pub fn set_timer_active(&self, name: &str, active: bool) {
     self.shared.with(|shared| {
-      shared.timers.retain(|(used, _)| used != name);
-      shared.timers.push((name.into(), record));
-    })
-  }
-
-  /// Drops the record of a named timer.
-  pub fn remove_timer_record(&self, name: &str) {
-    self.shared.with(|shared| shared.timers.retain(|(used, _)| used != name));
+      shared.timers.retain(|used| used != name);
+      if active {
+        shared.timers.push(name.into());
+      }
+    });
   }
 
   /// Records the state timer the machine armed, or clears the record,
@@ -373,8 +363,8 @@ impl<S, D> FsmHandle<S, D> {
   /// Unlike the queued [`FsmControl::SetState`], this path keeps the
   /// state timer that already stands: a finite `timeout` is armed as
   /// one more reservation beside it, and only a timeout over the
-  /// limit is reported back, as `Ok(Some(delay))`, once the move and
-  /// the timer flush have succeeded. A timeout of exactly
+  /// limit is reported back, as `Ok(Some(delay))`, once the move
+  /// has succeeded. A timeout of exactly
   /// `i64::MAX` nanoseconds arms nothing new and selects no default.
   /// An omitted timeout selects the timeout the state the move
   /// actually entered was registered with, if it has one, and that

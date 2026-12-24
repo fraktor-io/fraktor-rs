@@ -32,6 +32,7 @@ def suite_coverage(shards: int, unsharded_suites) -> tuple[list[str], list[str]]
         "fraktor-stream-kernel",
         "fraktor-stream",
         "fraktor-actor",
+        "fraktor-actor-kernel",
         *(f"kernel:{k}/{shards}" for k in range(1, shards + 1)),
     }
     counts = {name: 0 for name in expected}

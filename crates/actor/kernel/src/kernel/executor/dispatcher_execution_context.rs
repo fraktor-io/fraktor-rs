@@ -314,23 +314,17 @@ impl DispatcherExecutionContext {
     ResolvedExecutor::Boundary(chosen)
   }
 
-  fn reject_twice(&self) -> ! {
-    let error = Error::new(String::from(DISPATCHER_LOG_SOURCE), ACTOR_LOG_CLASS, EXECUTE_TASK_REJECTED_TWICE);
-    publish_error(&self.event_stream, &self.event_sink, error);
-    panic!("{EXECUTE_TASK_REJECTED_TWICE}");
-  }
-}
-
-impl TaskExecutor for DispatcherExecutionContext {
-  fn execute(&self, task: Box<dyn FnOnce() + Send>) {
+  /// Wraps `task` as `TaskInvocation.run` does (`AbstractDispatcher.scala:58-63`):
+  /// a panic is logged and goes no further. `keep_alive` is released once the task
+  /// has ended.
+  pub(super) fn invocation(
+    &self,
+    task: Box<dyn FnOnce() + Send>,
+    keep_alive: Option<Arc<LazyDispatcherExecutor>>,
+  ) -> Runnable {
     let event_stream = Arc::clone(&self.event_stream);
     let event_sink = Arc::clone(&self.event_sink);
-    let resolved = self.resolve_executor();
-    let keep_alive = match (&self.bound, &resolved) {
-      | (Some(Bound::Dedicated(_)), ResolvedExecutor::Boundary(dispatcher)) => Some(Arc::clone(dispatcher)),
-      | _ => None,
-    };
-    let invocation = Runnable::new(move || {
+    Runnable::new(move || {
       let keep_alive = keep_alive;
       if let Err(payload) = catch_unwind(task) {
         let (cause_type, message) = describe_panic_payload(payload.as_ref());
@@ -347,7 +341,26 @@ impl TaskExecutor for DispatcherExecutionContext {
         publish_error(&event_stream, &event_sink, error);
       }
       drop(keep_alive);
-    });
+    })
+  }
+
+  /// Logs that an executor refused a task twice and panics, as
+  /// `Dispatcher.executeTask` logs and throws (`Dispatcher.scala:111-115`).
+  pub(super) fn reject_twice(&self) -> ! {
+    let error = Error::new(String::from(DISPATCHER_LOG_SOURCE), ACTOR_LOG_CLASS, EXECUTE_TASK_REJECTED_TWICE);
+    publish_error(&self.event_stream, &self.event_sink, error);
+    panic!("{EXECUTE_TASK_REJECTED_TWICE}");
+  }
+}
+
+impl TaskExecutor for DispatcherExecutionContext {
+  fn execute(&self, task: Box<dyn FnOnce() + Send>) {
+    let resolved = self.resolve_executor();
+    let keep_alive = match (&self.bound, &resolved) {
+      | (Some(Bound::Dedicated(_)), ResolvedExecutor::Boundary(dispatcher)) => Some(Arc::clone(dispatcher)),
+      | _ => None,
+    };
+    let invocation = self.invocation(task, keep_alive);
     let refused = match resolved {
       | ResolvedExecutor::PoolDefault(manual) => match manual.pool() {
         | Some(pool) => pool.execute_default(invocation).err(),

@@ -18,10 +18,12 @@
 
 use alloc::{collections::VecDeque, sync::Arc};
 
+use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 use fraktor_actor_typed_domain::{DeliveryArrival, DeliveryWindow};
 
 use super::{
-  Confirmed, ConsumerCommand, ConsumerController, Delivery, ProducerCommand, ProducerController, SequencedMessage,
+  Confirmed, ConsumerCommand, ConsumerController, Delivery, NotLocalException, ProducerCommand, ProducerController,
+  SequencedMessage,
 };
 use crate::{
   actor_ref::ActorRef,
@@ -66,11 +68,11 @@ impl<T: Clone + Send + Sync + 'static> Consumer<T> {
   pub(super) fn behavior(self) -> Behavior<ConsumerController<T>> {
     let watched_destination = self.destination.clone();
     let (producer, confirmed) = (self.producer.clone(), self.confirmed);
-    Behaviors::receive_with_signal(
+    Behaviors::try_receive_with_signal(
       move |ctx, command: ConsumerController<T>| {
         let mut state = self.clone();
         match command.0 {
-          | ConsumerCommand::Start(destination) => state.start(ctx, destination),
+          | ConsumerCommand::Start(destination) => state.start(ctx, destination)?,
           | ConsumerCommand::Register(producer) if state.producer.as_ref() != Some(&producer) => {
             producer.tell(ProducerController(ProducerCommand::Register(ctx.self_ref())));
             state.registering = Some(producer);
@@ -81,12 +83,12 @@ impl<T: Clone + Send + Sync + 'static> Consumer<T> {
           },
           | ConsumerCommand::Confirm if state.in_flight.is_none() => {
             ctx.log().warn("Received unexpected Confirmed from consumer.");
-            return Behaviors::unhandled();
+            return Ok(Behaviors::unhandled());
           },
           | ConsumerCommand::Confirm => state.confirm(),
-          | _ => return Behaviors::same(),
+          | _ => return Ok(Behaviors::same()),
         }
-        state.behavior()
+        Ok(state.behavior())
       },
       move |_, signal| match signal {
         | Signal::Terminated(terminated)
@@ -94,13 +96,13 @@ impl<T: Clone + Send + Sync + 'static> Consumer<T> {
             .as_ref()
             .is_some_and(|destination| terminated.actor_ref() == &destination.to_nothing()) =>
         {
-          Behaviors::stopped()
+          Ok(Behaviors::stopped())
         },
         | Signal::PostStop => {
           acknowledge(producer.as_ref(), confirmed);
-          Behaviors::same()
+          Ok(Behaviors::same())
         },
-        | _ => Behaviors::unhandled(),
+        | _ => Ok(Behaviors::unhandled()),
       },
     )
   }
@@ -112,11 +114,16 @@ impl<T: Clone + Send + Sync + 'static> Consumer<T> {
   }
 
   /// A consumer that starts again does not know the delivery in flight any more, so it
-  /// receives that one again.
-  fn start(&mut self, ctx: &mut dyn ActorContext<ConsumerController<T>>, destination: ActorRef<Delivery<T>>) {
+  /// receives that one again. A consumer on another node fails the controller.
+  fn start(
+    &mut self,
+    ctx: &mut dyn ActorContext<ConsumerController<T>>,
+    destination: ActorRef<Delivery<T>>,
+  ) -> Result<(), ActorError> {
     if let Some(in_flight) = &self.in_flight {
       destination.tell(self.delivery(in_flight));
     }
+    NotLocalException::check(&destination)?;
     if self.destination.as_ref() != Some(&destination) {
       if let Some(previous) = &self.destination {
         ctx.unwatch(previous);
@@ -125,6 +132,7 @@ impl<T: Clone + Send + Sync + 'static> Consumer<T> {
       self.destination = Some(destination);
     }
     self.deliver();
+    Ok(())
   }
 
   fn delivery(&self, sequenced: &SequencedMessage<T>) -> Delivery<T> {

@@ -290,7 +290,7 @@ fn layout(ci: &Value, kind: Layout) -> bool {
     && outputs["full-check"]["value"] == "${{ jobs.check.outputs.full-check }}"
     && outputs["fast-gates-result"]["value"] == "${{ jobs.fast-gates.outputs.last-step-result }}"
     && outputs["merge-group-preflight-result"]["value"] == "${{ jobs.merge-group-preflight.outputs.last-step-result }}"
-    && outputs["merge-group-tests-result"]["value"] == "${{ jobs.merge-group-tests.outputs.last-step-result }}"
+    && outputs["merge-group-tests-result"]["value"] == structural::MERGE_GROUP_TESTS_RESULT
     && outputs["quint-ran"]["value"] == "${{ jobs.quint.outputs.ran }}"
     && outputs["quint-specs"]["value"] == "${{ jobs.quint-parts.outputs.specs }}"
     && outputs["docs-only"]["value"] == "${{ jobs.pr-ci-jobs.outputs.docs-only }}"

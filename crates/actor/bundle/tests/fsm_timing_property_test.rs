@@ -148,7 +148,6 @@ fn timers(clock: ManualClock, trace: Trace) -> Fsm<u8, ()> {
 }
 
 const DEFAULT_TICK_MS: u64 = 10;
-const NANOS_PER_MS: u64 = 1_000_000;
 
 fn wheel_deadline_ms(origin: &mut Option<u64>, at: u64, delay: u64) -> u64 {
   let start = *origin.get_or_insert(at);
@@ -161,42 +160,86 @@ fn wheel_deadline_ms(origin: &mut Option<u64>, at: u64, delay: u64) -> u64 {
   start + (base_tick + ticks) * DEFAULT_TICK_MS
 }
 
-fn fixed_rate_next_nanos(origin: &mut Option<u64>, now: u64, period: u64, prev_expected_ms: u64) -> (u64, u64) {
-  let start = *origin.get_or_insert(now);
-  let next_expected_ms = prev_expected_ms + period;
-  if period < DEFAULT_TICK_MS {
-    let first_later_reading = now * NANOS_PER_MS + 1;
-    return ((next_expected_ms * NANOS_PER_MS).max(first_later_reading), next_expected_ms);
-  }
-  let remaining_ms = next_expected_ms.saturating_sub(now);
-  let ticks = remaining_ms / DEFAULT_TICK_MS;
-  let due = if ticks == 0 {
-    now
-  } else {
-    let elapsed = now - start;
-    let base_tick = elapsed.div_ceil(DEFAULT_TICK_MS);
-    start + (base_tick + ticks) * DEFAULT_TICK_MS
-  };
-  (due * NANOS_PER_MS, next_expected_ms)
+/// When the wheel runs a timer next. With less than a tick left it waits for the
+/// next look at the wheel's queue, which comes after the ticks of a drive
+/// (`nextTick` 331-369 and `checkQueue` 285-305 of
+/// `LightArrayRevolverScheduler.scala`).
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Next {
+  Tick(u64),
+  Look,
 }
 
 #[derive(Clone, Copy)]
 struct Reservation {
-  due_nanos: u64,
+  next: Next,
   expected_run: u64,
   seq: usize,
   period: u64,
   mode: Mode,
   id: u32,
 }
+
+/// The timers of the machine as tasks of the wheel, one for each name.
+#[derive(Default)]
+struct Wheel {
+  rows: [Option<Reservation>; 4],
+  origin: Option<u64>,
+  seq: usize,
+}
+
+impl Wheel {
+  fn tick_after(&mut self, now: u64, delay: u64) -> Next {
+    Next::Tick(wheel_deadline_ms(&mut self.origin, now, delay))
+  }
+
+  fn start(&mut self, slot: usize, mode: Mode, now: u64, period: u64, id: u32) {
+    self.seq += 1;
+    let next = self.tick_after(now, period);
+    self.rows[slot] = Some(Reservation { next, expected_run: now + period, seq: self.seq, period, mode, id });
+  }
+
+  fn first(&self, waits: impl Fn(&Reservation) -> bool) -> Option<(usize, Reservation)> {
+    let rows = self.rows.iter().enumerate().filter_map(|(slot, row)| row.map(|row| (slot, row)));
+    rows.filter(|(_, row)| waits(row)).min_by_key(|(_, row)| (row.next, row.seq))
+  }
+
+  /// Runs a timer at `now`. A fixed rate cuts the time that is left down to whole
+  /// ticks (`LightArrayRevolverScheduler.scala:143-170, 223-240`).
+  fn run(&mut self, slot: usize, row: Reservation, now: u64) -> (usize, u32) {
+    self.seq += 1;
+    let expected_run = row.expected_run + row.period;
+    let ticks_left = expected_run.saturating_sub(now) / DEFAULT_TICK_MS;
+    let next = match row.mode {
+      | Mode::Single => None,
+      | Mode::Delay => Some(self.tick_after(now, row.period)),
+      | Mode::Rate if ticks_left == 0 => Some(Next::Look),
+      | Mode::Rate => Some(self.tick_after(now, ticks_left * DEFAULT_TICK_MS)),
+    };
+    self.rows[slot] = next.map(|next| Reservation { next, expected_run, seq: self.seq, ..row });
+    (slot, row.id)
+  }
+
+  /// Returns the timers whose message a drive at `now` sends, in that order.
+  fn drive(&mut self, now: u64) -> Vec<(usize, u32)> {
+    let mut sent = Vec::new();
+    while let Some((slot, row)) = self.first(|row| matches!(row.next, Next::Tick(due) if due <= now)) {
+      sent.push(self.run(slot, row, now));
+    }
+    let looked = self.seq;
+    while let Some((slot, row)) = self.first(|row| row.next == Next::Look && row.seq <= looked) {
+      sent.push(self.run(slot, row, now));
+    }
+    sent
+  }
+}
+
 #[test]
 fn named_timer_deliveries_follow_due_time_then_reservation_order() {
   for seed in 1..=16 {
     let mut rng = SplitMix64::new(seed);
     let mut world = World::new(timers);
-    let mut rows: [Option<Reservation>; 4] = [None; 4];
-    let mut origin: Option<u64> = None;
-    let mut seq = 0;
+    let mut wheel = Wheel::default();
     let mut expected = Vec::new();
     for step in 0..128 {
       let slot = rng.below(4) as usize;
@@ -207,45 +250,29 @@ fn named_timer_deliveries_follow_due_time_then_reservation_order() {
         | 3..=4 => TimerOp::Ping,
         | n => TimerOp::Start(slot, [Mode::Single, Mode::Delay, Mode::Rate][n as usize % 3], delay, step),
       };
+      let now = world.clock.now();
       world.queue(op);
       world.advance(0);
+      // The drive sends its messages behind `op`, so those of a timer that `op`
+      // ends do not count any more.
+      let sent = wheel.drive(now);
       match op {
-        | TimerOp::Crash => rows.fill(None),
-        | TimerOp::Cancel(slot) => rows[slot] = None,
-        | TimerOp::Start(slot, mode, period, id) => {
-          seq += 1;
-          let at = world.clock.now();
-          let due_nanos = wheel_deadline_ms(&mut origin, at, period) * NANOS_PER_MS;
-          rows[slot] = Some(Reservation { due_nanos, expected_run: at + period, seq, mode, period, id });
-        },
+        | TimerOp::Crash => wheel.rows.fill(None),
+        | TimerOp::Cancel(slot) => wheel.rows[slot] = None,
+        | TimerOp::Start(slot, mode, period, id) => wheel.start(slot, mode, now, period, id),
         | TimerOp::Ping => {},
       }
+      let active = |&(slot, id): &(usize, u32)| wheel.rows[slot].is_some_and(|row| row.id == id);
+      expected.extend(sent.into_iter().filter(active).map(|(_, id)| (now, id)));
+
       let by = rng.below(12);
-      let now = world.clock.now() + by;
-      while let Some((slot, row)) = rows
-        .iter()
-        .enumerate()
-        .filter_map(|(i, r)| r.map(|r| (i, r)))
-        .filter(|(_, r)| r.due_nanos <= now * NANOS_PER_MS)
-        .min_by_key(|(_, r)| (r.due_nanos, r.seq))
-      {
-        expected.push((now, row.id));
-        seq += 1;
-        rows[slot] = match row.mode {
-          | Mode::Single => None,
-          | Mode::Delay => {
-            let due_nanos = wheel_deadline_ms(&mut origin, now, row.period) * NANOS_PER_MS;
-            Some(Reservation { due_nanos, seq, ..row })
-          },
-          | Mode::Rate => {
-            let (due_nanos, expected_run) = fixed_rate_next_nanos(&mut origin, now, row.period, row.expected_run);
-            Some(Reservation { due_nanos, expected_run, seq, ..row })
-          },
-        };
-      }
+      expected.extend(wheel.drive(now + by).into_iter().map(|(_, id)| (now + by, id)));
       world.advance(by);
       assert_eq!(*world.trace.lock().unwrap(), expected, "seed {seed} step {step} {op:?}");
     }
+    // The machine handles what this drive sends before its guardian stops it.
+    let now = world.clock.now();
+    expected.extend(wheel.drive(now).into_iter().map(|(_, id)| (now, id)));
     world.system.stop(&world.actor);
     world.system.run_until_idle();
     let before = world.dead.load(Ordering::SeqCst);
@@ -299,6 +326,8 @@ fn all_timer_modes_fire_at_the_default_scheduler_limit() {
   assert_eq!(*w.trace.lock().unwrap(), [(first, 0), (first, 1), (first, 2), (second, 1), (second, 2)]);
 }
 
+// Pekko sends the message at the call (`FSM.scala:603-604`), so it is ahead of
+// what the handler sends later.
 #[test]
 fn zero_delay_appends_one_mark_and_cancel_invalidates_it() {
   for cancel in [false, true] {
@@ -309,8 +338,8 @@ fn zero_delay_appends_one_mark_and_cancel_invalidates_it() {
         let id = *msg.downcast_ref::<u32>()?;
         trace.lock().unwrap().push((clock.now(), id));
         if id == 0 {
-          view.start_single_timer("zero", Message::new(3u32), Duration::ZERO);
-          ctx.tell(&ctx.self_ref(), 2u32);
+          view.start_single_timer("zero", Message::new(2u32), Duration::ZERO);
+          ctx.tell(&ctx.self_ref(), 3u32);
           if cancel {
             view.cancel_timer("zero");
           }
@@ -323,7 +352,8 @@ fn zero_delay_appends_one_mark_and_cancel_invalidates_it() {
     w.queue(1u32);
     w.advance(0);
     w.advance(1);
-    let expected: Vec<_> = (0..if cancel { 3 } else { 4 }).map(|id| (0, id)).collect();
+    let ids: &[u32] = if cancel { &[0, 1, 3] } else { &[0, 1, 2, 3] };
+    let expected: Vec<_> = ids.iter().map(|&id| (0, id)).collect();
     assert_eq!(*w.trace.lock().unwrap(), expected);
   }
 }
@@ -636,11 +666,11 @@ fn issue368_r10_fsm_state_stop_ending_follows_recorded_stop_reason() {
   }
 }
 
-// Substitute for upstream FSMTimingSpec case 7 ("correctly cancel a named timer"):
-// arms a named timer, queues its mark in the mailbox before cancelling without
-// immediate replacement so cancellation itself must drop the queued mark, then
-// re-arms the same name with a longer delay and verifies only the re-armed
-// timer fires.
+// FSMTimingSpec case 7 ("correctly cancel a named timer") on a manual clock,
+// beside its port in fsm_timing_spec.rs: arms a named timer, queues its mark in
+// the mailbox before cancelling without immediate replacement so cancellation
+// itself must drop the queued mark, then re-arms the same name with a longer
+// delay and verifies only the re-armed timer fires.
 #[test]
 fn named_timer_cancel_discards_queued_mark_and_resubmits() {
   let mut w = World::new(move |clock, trace| {
@@ -748,12 +778,13 @@ fn named_and_state_timeout_fsm(arm_named: bool, clock: ManualClock, trace: Trace
   fsm
 }
 
-// Substitute for upstream FSMTimingSpec case 8 ("not get confused between named
-// and state timers"): verifies `.for_max(20ms)` fires `StateTimeout` on its own,
-// then queues both the named timer mark and the state timeout mark before
-// processing, steps one message at a time via `run_one()` to prove both marks
-// were queued and the stale `StateTimeout` mark is dropped after transitioning
-// to state 2, and confirms state 2 still receives `12`.
+// FSMTimingSpec case 8 ("not get confused between named and state timers") on a
+// manual clock, beside its port in fsm_timing_spec.rs: verifies
+// `.for_max(20ms)` fires `StateTimeout` on its own, then queues both the named
+// timer mark and the state timeout mark before processing, steps one message at
+// a time via `run_one()` to prove both marks were queued and the stale
+// `StateTimeout` mark is dropped after transitioning to state 2, and confirms
+// state 2 still receives `12`.
 #[test]
 fn named_timer_cancels_queued_state_timeout_without_confusion() {
   let mut control = World::new(|c, t| named_and_state_timeout_fsm(false, c, t));

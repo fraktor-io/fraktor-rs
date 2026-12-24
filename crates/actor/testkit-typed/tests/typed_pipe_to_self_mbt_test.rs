@@ -43,7 +43,7 @@ use std::task::{Context, Poll, Waker};
 use fraktor_actor::adaptor::std_dispatcher_prerequisites;
 use fraktor_actor_kernel::kernel::actor::actor_path::ActorPath;
 use fraktor_actor_kernel::kernel::actor::scheduler::{InlineTaskExecutor, TaskExecutor};
-use fraktor_actor_kernel::kernel::actor::setup::{ActorSystemSetup, BootstrapSetup};
+use fraktor_actor_kernel::kernel::actor::setup::BootstrapSetup;
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 use fraktor_actor_kernel::kernel::actor::{
   dead_letter::DeadLetter, Actor, ActorContext as ClassicActorContext, Props as ClassicProps,
@@ -56,7 +56,7 @@ use fraktor_actor_typed::behavior::{Behavior, Behaviors, Signal, SupervisorStrat
 use fraktor_actor_typed::context::{ActorContext, PipedFailure};
 use fraktor_actor_typed::props::Props;
 use fraktor_testkit::fraktorspec::FraktorSpec;
-use fraktor_testkit_typed::TestException;
+use fraktor_testkit_typed::{ManualTime, TestException};
 use serde::Deserialize;
 
 #[derive(Debug, PartialEq, Eq)]
@@ -308,7 +308,8 @@ impl Harness {
   fn new(inline: bool) -> Self {
     let mut spec = if inline {
       let executor: Arc<dyn TaskExecutor> = Arc::new(InlineTaskExecutor);
-      let setup = ActorSystemSetup::empty()
+      // The clock stands still, so no tick runs the woken poll before the step ends the system.
+      let setup = ManualTime::config()
         .with_setup(std_dispatcher_prerequisites())
         .with_setup(BootstrapSetup::new().with_default_execution_context(executor));
       FraktorSpec::with_setup("TypedPipeToSelfMbt", setup)

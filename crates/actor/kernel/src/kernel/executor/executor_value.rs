@@ -2322,9 +2322,8 @@ impl SharedTables {
         let (old_clock, _) = self.clock.with(|slot| mem::replace(slot, installed));
         let mut dropped = Vec::new();
         if let Some(previous_now) = previous_now.filter(|_| self.custom_scheduler.is_none()) {
-          let delta_nanos = (installed_now.as_nanos() as i128).saturating_sub(previous_now.as_nanos() as i128);
           s.rebase_receive_timeouts(previous_now, installed_now);
-          s.rebase_fsm_timers(previous_now, installed_now, delta_nanos, &mut dropped);
+          s.rebase_fsm_timers(previous_now, installed_now, &mut dropped);
           s.rebase_scatter_gather_timeouts(previous_now, installed_now);
         }
         Some((old_clock, old_scheduler_clock, dropped))
@@ -2347,7 +2346,7 @@ impl SharedTables {
 
   /// Returns the monotonic time of the installed clock, or of the
   /// boundary when no clock is installed, or `None` when neither exists.
-  pub(super) fn now_opt(&self) -> Option<Duration> {
+  pub(crate) fn now_opt(&self) -> Option<Duration> {
     self.now_with_generation().map(|(now, _)| now)
   }
 
@@ -2435,7 +2434,7 @@ impl SharedTables {
             self.fire_one_receive_timeout(latest, generation);
           },
           | ExecutorTimer::Fsm => {
-            self.fire_one_fsm_timer(now, latest, generation);
+            self.fire_one_fsm_timer(latest, generation);
           },
           | ExecutorTimer::ScatterGather(key) => {
             let expire = self.inner.with(|state| state.remove_scatter_gather_timeout((deadline, key)));
@@ -2776,6 +2775,18 @@ impl SharedTables {
     })
   }
 
+  /// Returns whether `guardian` is `/system` or `/` and has failed or stops.
+  fn is_suspended_guardian(&self, guardian: &ActorRef) -> bool {
+    self.inner.with(|s| {
+      if guardian == &self.root_guardian {
+        s.root_guardian_failure_claimed || s.lifecycle.is_down(Guardian::Root)
+      } else {
+        guardian == &self.system_guardian
+          && (s.system_guardian_failure_claimed || s.lifecycle.is_down(Guardian::System))
+      }
+    })
+  }
+
   /// Returns every top-level actor, in name order, from the unified
   /// [`ActorTree`].
   fn top_level_actors(&self) -> Vec<ActorRef> {
@@ -2784,12 +2795,20 @@ impl SharedTables {
 
   /// Stops the user guardian: every top-level actor is asked to stop the
   /// ordinary way, and the end of the system is reserved when none is left.
+  ///
+  /// A guardian of the user is an actor, so `/` asks it alone
+  /// (`dungeon/FaultHandling.scala:188`). It stops its children and then itself.
   fn stop_user_guardian(&self) {
     let already = self.inner.with(|s| !s.lifecycle.begin_stopping_user_guardian());
     if already {
       return;
     }
     self.close_user_guardian_watch();
+    let guardian = self.user_guardian();
+    if self.has_provided_user_guardian() && self.is_live(guardian) {
+      self.stop(guardian);
+      return;
+    }
     let actors = self.top_level_actors();
     if actors.is_empty() {
       self.reserve_termination();
@@ -2817,9 +2836,7 @@ impl SharedTables {
       return;
     }
     if system_ready && self.branch_complete(&self.system_guardian) {
-      let system = self.system_guardian.clone();
-      self.tell_guardian(&system);
-      self.stop_user_guardian();
+      self.system_guardian_ended();
       return;
     }
     if user_stopping && !self.tree.has_cell_children(&self.user_guardian().path()) {
@@ -2884,9 +2901,17 @@ impl SharedTables {
     let system = self.system_guardian.clone();
     self.stop_branch(&system);
     if self.branch_complete(&system) {
-      self.tell_guardian(&system);
-      self.stop_user_guardian();
+      self.system_guardian_ended();
     }
+  }
+
+  /// Goes on once everything below `/system` has stopped. `/` watches `/system`,
+  /// so it stops too and asks `/user` to stop (`ActorRefProvider.scala:327`,
+  /// `:625`). Whoever is told of the end of `/system` finds `/` stopping.
+  fn system_guardian_ended(&self) {
+    self.inner.with(|s| s.lifecycle.mark_down(Guardian::Root));
+    self.tell_guardian(&self.system_guardian);
+    self.stop_user_guardian();
   }
 
   /// Claims a non-user guardian failure before publishing to reentrant sinks.
@@ -7048,16 +7073,14 @@ impl SharedTables {
   /// instance is resumed with the cause of its failure, while a child whose
   /// start failed is left as it is.
   ///
-  /// `/system` decides nothing more once it has failed or stops. In Pekko it
+  /// A guardian decides nothing more once it has failed or stops. In Pekko it
   /// is suspended then (`dungeon/FaultHandling.scala:200-203`, `:215-218`), so
   /// it keeps the `Failed` aside (`ActorCell.scala:501-519`). Its end discards
   /// what it has kept (`dungeon/FaultHandling.scala:274`,
   /// `ActorCell.scala:741-742`) before `:548-550` sends the rest to the dead
   /// letters, so no dead letter tells of the failure either.
   fn inline_decide(&self, cell: &mut ActorCell, failure: Failure, parent: ActorRef) {
-    let is_suspended = parent == self.system_guardian
-      && self.inner.with(|s| s.system_guardian_failure_claimed || s.lifecycle.is_down(Guardian::System));
-    if is_suspended {
+    if self.is_suspended_guardian(&parent) {
       return;
     }
     let inputs = self.decision_inputs(&parent, &failure, false);

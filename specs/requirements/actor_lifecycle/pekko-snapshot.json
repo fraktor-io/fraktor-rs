@@ -248,6 +248,9 @@
       ],
       "lines": 809
     },
+    "actor/src/main/scala/org/apache/pekko/actor/ActorRefProvider.scala": {
+      "lines": 802
+    },
     "actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala": {
       "lines": 1368
     },

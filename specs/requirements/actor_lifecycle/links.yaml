@@ -399,25 +399,47 @@ scenarios:
     - custom_guardian::guardianTakesAPoisonPillTest
     - custom_guardian::guardianFailsTest
     - custom_guardian::terminateStopsTheGuardianTest
+    - custom_guardian::endOfSystemReachesTheGuardianTest
+    - custom_guardian::endOfRootReachesTheGuardianTest
+    - custom_guardian::killedRootFailsTheSystemTest
+    - custom_guardian::busyGuardianReturnsTest
+    - custom_guardian::busyGuardianFailsTest
+    - custom_guardian::busyGuardianIsAskedToStopTest
+    - custom_guardian::lateKillOfRootTest
     quint_invariants:
+    - custom_guardian::childrenStopWithTheGuardian
+    - custom_guardian::endWaitsOnlyForABusyGuardian
     - custom_guardian::endsInOrder
     - custom_guardian::endsWithTheGuardian
+    - custom_guardian::failsOnlyWithTheRoot
     - custom_guardian::neverAccepted
-    - custom_guardian::rootNeverFails
+    - custom_guardian::neverDenied
+    - custom_guardian::nothingRunsAfterTheEnd
     quint_actions:
+    - custom_guardian::createChild
     - custom_guardian::createOutside
-    - custom_guardian::failGuardian
-    - custom_guardian::poisonGuardian
-    - custom_guardian::stopGuardian
+    - custom_guardian::end
+    - custom_guardian::finishWork
+    - custom_guardian::startWork
     - custom_guardian::tellGuardian
-    - custom_guardian::terminate
     mbt_replays:
     - mbt-replays/custom-guardian.json
+    - mbt-replays/custom-guardian-threads.json
     rust_tests:
-    - crates/actor/bundle/tests/custom_guardian_mbt_test.rs::custom_guardian_runs_replay_on_the_system
+    - crates/actor/bundle/tests/custom_guardian_mbt_test.rs::walks_agree_when_driven_by_hand
+    - crates/actor/bundle/tests/custom_guardian_mbt_test.rs::walks_agree_on_threads_that_nobody_drives
+    - crates/actor/bundle/tests/custom_guardian_test.rs::the_guardian_stops_with_the_other_guardians
+    - crates/actor/bundle/tests/custom_guardian_test.rs::the_guardian_starts_children_in_the_receive_that_ends_the_system
+    - crates/actor/bundle/tests/custom_guardian_test.rs::a_guardian_that_has_stopped_is_not_asked_to_stop
     - crates/actor/bundle/tests/actor_system_spec.rs::does_not_allow_top_level_actor_creation_with_custom_guardian
     pekko_sources:
-    - actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala:944-965
+    - actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala:944-968
+    - actor/src/main/scala/org/apache/pekko/actor/ActorRefProvider.scala:322-377
+    - actor/src/main/scala/org/apache/pekko/actor/ActorRefProvider.scala:470-492
+    - actor/src/main/scala/org/apache/pekko/actor/ActorRefProvider.scala:565-591
+    - actor/src/main/scala/org/apache/pekko/actor/ActorRefProvider.scala:620-627
+    - actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:180-212
+    - actor/src/main/scala/org/apache/pekko/actor/dungeon/Children.scala:313-314
     - actor-tests/src/test/scala/org/apache/pekko/actor/ActorSystemSpec.scala:331-337
     - actor-tests/src/test/scala/org/apache/pekko/actor/ActorSystemSpec.scala:394-411
   SCN-LC-013:
@@ -1227,6 +1249,7 @@ negative_control_runs:
     - custom_guardian::neverAccepted
     mbt_replays:
     - mbt-replays/custom-guardian-mutants.json
+    - mbt-replays/custom-guardian-threads-mutants.json
     pekko_sources:
     - actor-tests/src/test/scala/org/apache/pekko/actor/ActorSystemSpec.scala:394-411
   custom_guardian::bugReversedEndOrderTest:
@@ -1236,6 +1259,7 @@ negative_control_runs:
     - custom_guardian::endsInOrder
     mbt_replays:
     - mbt-replays/custom-guardian-mutants.json
+    - mbt-replays/custom-guardian-threads-mutants.json
     pekko_sources:
     - actor-tests/src/test/scala/org/apache/pekko/actor/ActorSystemSpec.scala:331-337
   custom_guardian::bugGuardianEndKeepsSystemRunningTest:
@@ -1245,17 +1269,77 @@ negative_control_runs:
     - custom_guardian::endsWithTheGuardian
     mbt_replays:
     - mbt-replays/custom-guardian-mutants.json
+    - mbt-replays/custom-guardian-threads-mutants.json
     pekko_sources:
     - actor-tests/src/test/scala/org/apache/pekko/actor/ActorSystemSpec.scala:331-337
+  custom_guardian::bugSystemStopsLastTest:
+    ears_ids:
+    - EARS-LC-010
+    breaks:
+    - custom_guardian::endsInOrder
+    mbt_replays:
+    - mbt-replays/custom-guardian-mutants.json
+    - mbt-replays/custom-guardian-threads-mutants.json
+    pekko_sources:
+    - actor/src/main/scala/org/apache/pekko/actor/ActorRefProvider.scala:327
+    - actor/src/main/scala/org/apache/pekko/actor/ActorRefProvider.scala:620-627
   custom_guardian::bugRootGuardianFailsTest:
     ears_ids:
     - EARS-LC-010
     breaks:
-    - custom_guardian::rootNeverFails
+    - custom_guardian::failsOnlyWithTheRoot
     mbt_replays:
     - mbt-replays/custom-guardian-mutants.json
+    - mbt-replays/custom-guardian-threads-mutants.json
     pekko_sources:
     - actor-tests/src/test/scala/org/apache/pekko/actor/ActorSystemSpec.scala:331-337
+  custom_guardian::bugRootFailureIsLostTest:
+    ears_ids:
+    - EARS-LC-010
+    breaks:
+    - custom_guardian::failsOnlyWithTheRoot
+    mbt_replays:
+    - mbt-replays/custom-guardian-mutants.json
+    - mbt-replays/custom-guardian-threads-mutants.json
+    pekko_sources:
+    - actor/src/main/scala/org/apache/pekko/actor/ActorRefProvider.scala:470-492
+  custom_guardian::bugGuardianIsLeftOutTest:
+    ears_ids:
+    - EARS-LC-010
+    breaks:
+    - custom_guardian::endWaitsOnlyForABusyGuardian
+    mbt_replays:
+    - mbt-replays/custom-guardian-mutants.json
+    - mbt-replays/custom-guardian-threads-mutants.json
+    pekko_sources:
+    - actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:180-212
+  custom_guardian::bugBusyGuardianIsLeftOutTest:
+    ears_ids:
+    - EARS-LC-010
+    breaks:
+    - custom_guardian::childrenStopWithTheGuardian
+    mbt_replays:
+    - mbt-replays/custom-guardian-busy-mutants.json
+    pekko_sources:
+    - actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:180-212
+  custom_guardian::bugBusyGuardianGetsNoChildTest:
+    ears_ids:
+    - EARS-LC-010
+    breaks:
+    - custom_guardian::neverDenied
+    mbt_replays:
+    - mbt-replays/custom-guardian-busy-mutants.json
+    pekko_sources:
+    - actor/src/main/scala/org/apache/pekko/actor/dungeon/Children.scala:313-314
+  custom_guardian::bugBusyGuardianAndLateKillTest:
+    ears_ids:
+    - EARS-LC-010
+    breaks:
+    - custom_guardian::failsOnlyWithTheRoot
+    mbt_replays:
+    - mbt-replays/custom-guardian-busy-mutants.json
+    pekko_sources:
+    - actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:200-203
   coordinated_shutdown_dag::allowCycleBreaksInvariantTest:
     ears_ids:
     - EARS-LC-011

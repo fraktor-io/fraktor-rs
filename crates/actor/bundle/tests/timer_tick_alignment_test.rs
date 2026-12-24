@@ -15,8 +15,8 @@
 // This file has been modified from the Apache Pekko original.
 
 // Regression tests for #526 (tick roundUp), #587 (wheel tick phase boundary),
-// and #588 (FixedRate sub-tick drift compensation) on Executor-driven
-// ReceiveTimeout and FSM timer paths.
+// and #588 (FixedRate sub-tick drift compensation) on the paths of receive
+// timeouts and FSM timers.
 
 use core::time::Duration;
 
@@ -452,8 +452,11 @@ fn fsm_fixed_rate_sub_tick_remaining_delay_catches_up_immediately() {
 }
 
 // RED-6b (#588): FSM FixedRate(20 ms) when clock jumps to 55 ms (drift = 35 ms
-// > interval -> max(20 - 35, 1 ns) = 1 ns -> ticks == 0) catches up through
-// 55 ms (3 firings) and schedules the 4th firing at 80 ms.
+// > interval -> max(20 - 35, 1 ns) = 1 ns -> ticks == 0) catches up at 55 ms
+// (3 firings) and schedules the 4th firing at 80 ms. A run with no tick left
+// waits for the next look at the wheel's queue (`checkQueue`,
+// `LightArrayRevolverScheduler.scala:285-305`), and a drive looks once: after
+// the first run the 2nd one follows in the same drive, and the 3rd in the next.
 #[test]
 fn fsm_fixed_rate_large_drift_clamps_to_one_nano_and_catches_up() {
   let (mut system, clock) = new_system(Duration::ZERO);
@@ -491,8 +494,15 @@ fn fsm_fixed_rate_large_drift_clamps_to_one_nano_and_catches_up() {
   system.run_until_idle();
   assert_eq!(
     fires.lock().unwrap().as_slice(),
+    &[Duration::from_millis(55), Duration::from_millis(55)],
+    "drift=35 ms -> 1 ns (ticks=0): the 2nd run catches up in the same drive"
+  );
+
+  system.run_until_idle();
+  assert_eq!(
+    fires.lock().unwrap().as_slice(),
     &[Duration::from_millis(55), Duration::from_millis(55), Duration::from_millis(55)],
-    "drift=35 ms -> 1 ns (ticks=0), drift=15 ms -> 5 ms (ticks=0), then drift=-5 ms -> 25 ms (ticks=2 -> 80 ms)"
+    "drift=15 ms -> 5 ms (ticks=0): the 3rd run catches up in the next drive; then drift=-5 ms -> 25 ms (ticks=2 -> 80 ms)"
   );
 
   clock.advance(Duration::from_millis(24)); // now = 79 ms
@@ -653,15 +663,20 @@ fn observe_short_fixed_rate(bounded: bool, stop_on_first: bool) -> ([u64; 5], us
   (counts, rejected)
 }
 
+// The first drive that reaches the tick of the timer runs it there and once more
+// from the wheel's queue. Every later drive looks at the queue once, whatever the
+// clock reads.
 #[test]
-fn sub_tick_fixed_rate_needs_a_later_clock_reading_to_deliver_again() {
+fn sub_tick_fixed_rate_is_delivered_once_in_every_drive_after_its_first_tick() {
   let bounded = observe_short_fixed_rate(true, false);
   let unbounded = observe_short_fixed_rate(false, false);
-  let expected = ([0, 1, 1, 2, 3], 0);
+  let expected = ([0, 2, 3, 4, 5], 0);
   assert_eq!((bounded, unbounded), (expected, expected));
 }
 
+// The second message of that drive waits in the mailbox when the machine cancels
+// the timer and stops, so it is a dead letter. The timer sends no more.
 #[test]
-fn sub_tick_fixed_rate_can_be_cancelled_on_its_first_delivery_without_dead_letters() {
-  assert_eq!(observe_short_fixed_rate(false, true), ([0, 1, 1, 1, 1], 0));
+fn sub_tick_fixed_rate_cancelled_on_its_first_delivery_sends_no_more() {
+  assert_eq!(observe_short_fixed_rate(false, true), ([0, 1, 1, 1, 1], 1));
 }

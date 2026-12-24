@@ -122,7 +122,7 @@ jobs:
                 "${CI_RESULT:-<missing>}" "${FAST_GATES_RESULT:-<missing>}" "${MERGE_GROUP_PREFLIGHT_RESULT:-<missing>}" "${MERGE_GROUP_TESTS_RESULT:-<missing>}" >&2
               exit 1
             fi
-            reason='merge_group ran two-stage fail-fast pipeline (Stage 1: fast-gates + merge-group-preflight; Stage 2: sharded fail-fast merge-group-tests) and skipped Quint/platform jobs (#959, #2070).'
+            reason='merge_group ran fast-gates, merge-group-preflight and sharded fail-fast merge-group-tests side by side and skipped Quint/platform jobs (#959, #2070).'
             printf '::notice::%s\n' "$reason"
             if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then printf '%s\n' "$reason" >> "$GITHUB_STEP_SUMMARY"; fi
             printf 'event=%s docs-only=%s fast-gates=%s merge-group-preflight=%s merge-group-tests=%s quint-specs=skipped quint-ran=skipped\n' \

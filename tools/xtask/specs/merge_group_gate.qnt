@@ -33,7 +33,7 @@ module merge_group_gate {
   var lastCiQuintRuns: bool
   var lastQvRuns: bool
   var lastScheduleFull: bool
-  var lastStage2Runs: bool
+  var lastTestsRun: bool
   var lastShardsComplete: bool
   var lastFraktorGate: str
   var lastQuintGate: str
@@ -117,8 +117,14 @@ module merge_group_gate {
     last: reported
   }
 
-  pure def mergeGroupStage2Runs(event: str, docsOnly: bool, preflight: str): bool =
-    event == "merge_group" and not(docsOnly) and preflight == "success"
+  // merge-group-tests waits for neither merge-group-preflight nor fast-gates.
+  pure def mergeGroupTestsRun(event: str, docsOnly: bool): bool =
+    event == "merge_group" and not(docsOnly)
+
+  // The value ci.yml hands to the gate for the two shards. Each shard has its own output, because an
+  // output that both set keeps only the value of the last shard to end.
+  pure def mergeGroupTestsResult(shard1: str, shard2: str): str =
+    if (shard1 != shard2) "mixed" else shard1
 
   pure def nextestShardsComplete(s1: str, s2: str, allAccounted: bool): bool =
     s1 == "success" and s2 == "success" and allAccounted
@@ -152,7 +158,7 @@ module merge_group_gate {
     else if (s.leanVerify == "success" or s.leanVerify == "skipped") "pass"
     else "fail"
 
-  // 0: merge_group happy path (Stage 1 fast-gates + preflight pass, Stage 2 merge-group-tests pass, Quint skipped)
+  // 0: merge_group happy path (fast-gates, preflight and merge-group-tests pass side by side, Quint skipped)
   pure val scenario0: Scenario =
     { event: "merge_group", docsOnly: false, draft: false, dispatchQuint: false, due: true,
       ci: "success", check: "skipped", fastGates: "success", docsCheck: "skipped",
@@ -168,14 +174,14 @@ module merge_group_gate {
       changes: "success", shouldRun: false, fullNeeded: false, verifyPr: "skipped", verifyFull: "skipped",
       leanShouldRun: false, leanVerify: "skipped",
       mgPreflight: "skipped", mgTests: "skipped", shard1: "skipped", shard2: "skipped", allAccounted: false }
-  // 2: merge_group fails closed when Stage 1 preflight fails -> Stage 2 skipped and gate fails
+  // 2: merge_group fails closed when the preflight fails although the tests beside it passed
   pure val scenario2: Scenario =
     { event: "merge_group", docsOnly: false, draft: false, dispatchQuint: false, due: true,
       ci: "success", check: "skipped", fastGates: "success", docsCheck: "skipped",
       fullCheck: false, quintRan: false, quintSpecs: false,
       changes: "success", shouldRun: true, fullNeeded: false, verifyPr: "skipped", verifyFull: "skipped",
       leanShouldRun: false, leanVerify: "skipped",
-      mgPreflight: "failure", mgTests: "skipped", shard1: "skipped", shard2: "skipped", allAccounted: false }
+      mgPreflight: "failure", mgTests: "success", shard1: "success", shard2: "success", allAccounted: true }
   // 3: merge_group fails closed when Quint Verify unexpectedly ran or failed
   pure val scenario3: Scenario =
     { event: "merge_group", docsOnly: false, draft: false, dispatchQuint: false, due: true,
@@ -256,7 +262,7 @@ module merge_group_gate {
     lastCiQuintRuns' = false,
     lastQvRuns' = false,
     lastScheduleFull' = false,
-    lastStage2Runs' = false,
+    lastTestsRun' = false,
     lastShardsComplete' = false,
     lastFraktorGate' = "pass",
     lastQuintGate' = "pass",
@@ -278,7 +284,7 @@ module merge_group_gate {
     ciQuintRuns: bool,
     qvRuns: bool,
     scheduleFull: bool,
-    stage2Runs: bool,
+    testsRun: bool,
     shardsComplete: bool,
     fraktorGate: str,
     quintGate: str,
@@ -293,7 +299,7 @@ module merge_group_gate {
     ciQuintRuns: ciQuintRuns(s.event, s.docsOnly, s.draft, s.dispatchQuint),
     qvRuns: qvPrRuns(s.event, s.due, s.draft),
     scheduleFull: qvScheduleFullRuns(s.event),
-    stage2Runs: mergeGroupStage2Runs(s.event, s.docsOnly, s.mgPreflight),
+    testsRun: mergeGroupTestsRun(s.event, s.docsOnly),
     shardsComplete: nextestShardsComplete(s.shard1, s.shard2, s.allAccounted),
     fraktorGate: fraktorCiGate(s),
     quintGate: quintVerifyGate(s),
@@ -337,7 +343,7 @@ module merge_group_gate {
     lastCiQuintRuns' = ev.ciQuintRuns,
     lastQvRuns' = ev.qvRuns,
     lastScheduleFull' = ev.scheduleFull,
-    lastStage2Runs' = ev.stage2Runs,
+    lastTestsRun' = ev.testsRun,
     lastShardsComplete' = ev.shardsComplete,
     lastFraktorGate' = ev.fraktorGate,
     lastQuintGate' = ev.quintGate,
@@ -411,16 +417,25 @@ module merge_group_gate {
       and scenarios.indices().forall(i => scenarios[i].event != "merge_group"
         or fraktorCiGate(scenarios[i].with("draft", true)) == fraktorCiGate(scenarios[i])))
 
-  // Preflight failure blocks Stage 2 and fails Fraktor CI Gate (#2070, #2151).
-  run stage1FailureBlocksStage2Test =
+  // The tests start beside the preflight, and their success never makes up for its failure.
+  run preflightFailureFailsGateBesidePassedTestsTest =
     init.then(apply(scenarios[2], true, "quint", "success"))
-      .expect(lastEvent == "merge_group" and not(lastStage2Runs) and lastFraktorGate == "fail")
+      .expect(lastEvent == "merge_group" and lastTestsRun and lastShardsComplete and lastFraktorGate == "fail")
 
-  // Stage 2 runs in parallel with fast-gates once preflight succeeds, while a fast-gates failure
-  // still fails Fraktor CI Gate closed (#2151).
+  // Whatever the three parallel jobs end as, and even if the workflow result misses it, the gate
+  // passes only when all of them succeeded, the tests with both of their shards.
+  run mergeGroupGateRequiresEveryParallelJobTest =
+    init.then(apply(scenarios[0], true, "quint", "success"))
+      .expect(lastFraktorGate == "pass"
+        and outcomeSet.forall(preflight => outcomeSet.forall(fast => outcomeSet.forall(one => outcomeSet.forall(two =>
+          fraktorCiGate({ ...scenario0, mgPreflight: preflight, fastGates: fast, mgTests: mergeGroupTestsResult(one, two) })
+            == (if (Set(preflight, fast, one, two) == Set("success")) "pass" else "fail"))))))
+
+  // The tests start beside fast-gates, while a fast-gates failure still fails Fraktor CI Gate
+  // closed (#2151).
   run fastGatesFailureStillFailsGateTest =
     init.then(apply(scenarios[0].with("fastGates", "failure"), true, "quint", "success"))
-      .expect(lastEvent == "merge_group" and lastStage2Runs and lastFraktorGate == "fail")
+      .expect(lastEvent == "merge_group" and lastTestsRun and lastFraktorGate == "fail")
 
   // Nextest shard completeness rejects a skipped shard (#2070).
   run skippedShardFailsCompletenessTest =

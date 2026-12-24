@@ -22,17 +22,21 @@
 //! (`Drop` terminates the typed `ActorSystem` automatically, mirroring Scala's
 //! `Using`).
 
-use std::sync::Arc;
+use std::sync::{mpsc, Arc};
 use std::time::Duration;
 
 use fraktor_actor::adaptor::{std_dispatcher_prerequisites, ChannelBoundary};
+use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef as ClassicActorRef;
 use fraktor_actor_kernel::kernel::actor::setup::{ActorSystemSetup, Setup};
 use fraktor_actor_kernel::kernel::dispatch::Dispatchers;
 use fraktor_actor_kernel::kernel::executor::ShardBoundary;
 use fraktor_actor_kernel::kernel::message::Envelope;
 use fraktor_actor_port::supervision::FailureCatcher;
 use fraktor_actor_port::WakeSignal;
-use fraktor_actor_typed::{actor_system::ActorSystem, behavior::Behaviors, context::ActorContext, props::Props};
+use fraktor_actor_typed::{
+  actor_system::ActorSystem, adapter::typed::TypedActorContextOps, behavior::Behaviors, context::ActorContext,
+  props::Props,
+};
 
 /// The setup that stands for the original's
 /// `pekko.test.java.property.home = "${user.home}"`.
@@ -145,6 +149,32 @@ fn drop_automatically_terminates_actor_system() {
   };
 
   assert!(when_terminated.is_completed(), "dropping ActorSystem must terminate it");
+}
+
+// Not in the original (#2686): the guardian of a typed system is an actor. `/` stops once
+// `/system` has stopped (`ActorRefProvider.scala:327`), and asks the guardian to stop
+// (`dungeon/FaultHandling.scala:188`). The guardian starts children until its `receive` is over.
+#[test]
+fn guardian_stops_with_its_children_after_the_end_of_the_system_guardian() {
+  let (children, started) = mpsc::channel();
+  let guardian = Behaviors::setup(move |context: &mut dyn ActorContext<ClassicActorRef>| {
+    context.spawn(Behaviors::empty::<()>(), "child");
+    let children = children.clone();
+    Behaviors::receive(move |context: &mut dyn ActorContext<ClassicActorRef>, to_stop: ClassicActorRef| {
+      context.to_classic(|classic| classic.stop(&to_stop)).expect("a kernel actor runs the behavior");
+      children.send(context.spawn(Behaviors::empty::<()>(), "late")).expect("the test listens");
+      children.send(context.spawn_anonymous(Behaviors::empty::<()>())).expect("the test listens");
+      Behaviors::same()
+    })
+  });
+  let mut system = ActorSystem::new(guardian, "end-of-system-guardian", Arc::new(ChannelBoundary::new()));
+  system.run_until_idle();
+
+  system.tell(system.classic().system_guardian());
+  system.run_until_idle();
+
+  assert_eq!(started.try_iter().count(), 2, "the guardian starts both children");
+  assert!(system.when_terminated().is_completed(), "the system waits for its guardian");
 }
 
 // ActorSystemSpec.scala L50-54, with children still stopping on a pinned dispatcher.

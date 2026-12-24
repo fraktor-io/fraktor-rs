@@ -1,0 +1,17 @@
+{
+  "id": "2026-12-23-issue-2706-replies-behind-a-blocked-plugin",
+  "detected_at": "2026-12-23",
+  "summary": "A storage plugin that blocked its thread in the first poll of a call also held back the reply to that call and the replies to earlier calls, because the poll ran on a worker of the Tokio runtime. The replay of the model on the real supervisor failed in some CI runs after the change was on main.",
+  "detection_stage": "post-merge",
+  "detection_method": "mbt",
+  "target": "crates/persistence/adaptor-tokio/specs/persistence_supervised_overlap.qnt",
+  "prevented_before_merge": false,
+  "is_negative_control": false,
+  "issue": 2706,
+  "pr": null,
+  "evidence": {
+    "detail": "blockedWriteTest step 2 Cancel.phases: expected \"a\":\"cancelled\", got \"a\":\"held\". The model did not allow a call that blocks behind another one that blocks, which fails every time.",
+    "test": "supervised_overlap_mbt_test::supervised_overlap_rejects_broken_traces",
+    "url": "https://github.com/fraktor-io/fraktor-rs/actions/runs/51421942241/job/158901553441"
+  }
+}

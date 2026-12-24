@@ -18,10 +18,12 @@
 
 use core::cmp::Ordering;
 
-use portable_atomic::{AtomicU64, Ordering as AtomicOrdering};
+use portable_atomic::Ordering as AtomicOrdering;
+
+use crate::kernel::sync::SharedU64;
 
 /// The serials handed out so far. Each new [`Tagged`] takes the next.
-static NEXT_SERIAL: AtomicU64 = AtomicU64::new(0);
+static NEXT_SERIAL: SharedU64 = SharedU64::new(0);
 
 /// An element as a [`BoundedBlockingQueue`](super::BoundedBlockingQueue)
 /// keeps it in its backing queue, with a serial of its own (#1768).

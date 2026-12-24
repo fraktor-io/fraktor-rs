@@ -12,7 +12,7 @@
   "axioms_file": "tooling/MergeGroupGate/Axioms.lean",
   "extract": {
     "crate_dir": "tools/xtask/check-domain",
-    "start_from": "crate::merge_group_gate::ci_quint_runs,crate::merge_group_gate::quint_verify_pr_runs,crate::merge_group_gate::quint_verify_full_schedule_runs,crate::merge_group_gate::downstream_workflow_run_triggered,crate::merge_group_gate::report_hourly_quint,crate::merge_group_gate::merge_group_stage2_runs,crate::merge_group_gate::nextest_shards_complete,crate::merge_group_gate::fraktor_ci_gate,crate::merge_group_gate::quint_verify_gate,crate::merge_group_gate::lean_verify_gate,crate::merge_group_gate::wait_for_first,crate::merge_group_gate::hourly_source,crate::merge_group_gate::reports_job,crate::merge_group_gate::reports_run,crate::merge_group_gate::issue_action",
+    "start_from": "crate::merge_group_gate::ci_quint_runs,crate::merge_group_gate::quint_verify_pr_runs,crate::merge_group_gate::quint_verify_full_schedule_runs,crate::merge_group_gate::downstream_workflow_run_triggered,crate::merge_group_gate::report_hourly_quint,crate::merge_group_gate::merge_group_tests_run,crate::merge_group_gate::nextest_shards_complete,crate::merge_group_gate::fraktor_ci_gate,crate::merge_group_gate::quint_verify_gate,crate::merge_group_gate::lean_verify_gate,crate::merge_group_gate::wait_for_first,crate::merge_group_gate::hourly_source,crate::merge_group_gate::reports_job,crate::merge_group_gate::reports_run,crate::merge_group_gate::issue_action",
     "rustc_cap_lints": true,
     "cargo_args": [
       "--lib"

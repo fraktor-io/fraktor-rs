@@ -141,6 +141,7 @@ fn only_xtask_checkers_run_as_cargo() {
   let domain_primitives =
     "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- domain-primitives check";
   let lean_layout = "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- lean-layout";
+  let merge_group_split = "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- merge-group-split";
   let mbt_replay_policy = "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- mbt-replay-policy";
   let public_api = "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- public-api-coverage";
   let goal_complete_gate =
@@ -160,6 +161,7 @@ fn only_xtask_checkers_run_as_cargo() {
     veil,
     domain_primitives,
     lean_layout,
+    merge_group_split,
     mbt_replay_policy,
     goal_complete_gate,
     &format!(r#"queue_task "public-api" "xtask public-api-coverage" {public_api}"#),
@@ -167,6 +169,7 @@ fn only_xtask_checkers_run_as_cargo() {
     &format!(r#"queue_task "veil" "xtask veil check" {veil}"#),
     &format!(r#"queue_task "domain-primitives" "xtask domain-primitives check" {domain_primitives}"#),
     &format!(r#"queue_task "lean-layout" "xtask lean-layout" {lean_layout}"#),
+    &format!(r#"queue_task "merge-group-split" "xtask merge-group-split" {merge_group_split}"#),
     &format!(r#"queue_task "mbt" "xtask mbt-replay-policy" {mbt_replay_policy}"#),
     &format!(r#"queue_task "workflows" "xtask check-workflows" {invocation}"#),
     "cargo test --locked --manifest-path tools/xtask/Cargo.toml -p xtask --test ledger_scala_cases_corpus -- --ignored",
@@ -2169,14 +2172,77 @@ fn workflow_and_local_drift_are_rejected() {
     ),
     (
       ci,
-      "  merge-group-tests:\n    needs: [pr-ci-jobs, merge-group-preflight]\n",
-      "  merge-group-tests:\n    needs: [pr-ci-jobs, fast-gates, merge-group-preflight]\n",
+      "  merge-group-tests:\n    needs: pr-ci-jobs\n",
+      "  merge-group-tests:\n    needs: [pr-ci-jobs, fast-gates]\n",
       "layout=false",
     ),
     (
       ci,
-      " && needs.merge-group-preflight.result == 'success' }}\n    strategy:\n      fail-fast: true\n",
+      "  merge-group-tests:\n    needs: pr-ci-jobs\n",
+      "  merge-group-tests:\n    needs: [pr-ci-jobs, merge-group-preflight]\n",
+      "layout=false",
+    ),
+    (
+      ci,
       " }}\n    strategy:\n      fail-fast: true\n",
+      " && needs.merge-group-preflight.result == 'success' }}\n    strategy:\n      fail-fast: true\n",
+      "layout=false",
+    ),
+    // A failure of a job that runs beside the others in a merge group must reach the gate.
+    (
+      ci,
+      "  merge-group-tests:\n    needs: pr-ci-jobs\n",
+      "  merge-group-tests:\n    needs: pr-ci-jobs\n    continue-on-error: true\n",
+      "ci.yml: job merge-group-tests must not set continue-on-error",
+    ),
+    (
+      ci,
+      "  merge-group-preflight:\n    needs: pr-ci-jobs\n",
+      "  merge-group-preflight:\n    needs: pr-ci-jobs\n    continue-on-error: true\n",
+      "ci.yml: job merge-group-preflight must not set continue-on-error",
+    ),
+    (
+      ci,
+      "  fast-gates:\n    needs: [pr-ci-jobs, schedule-gate]\n",
+      "  fast-gates:\n    needs: [pr-ci-jobs, schedule-gate]\n    continue-on-error: true\n",
+      "ci.yml: job fast-gates must not set continue-on-error",
+    ),
+    (
+      ci,
+      "      - *verify_group\n      - name: Ignored tests name no issue this PR closes (#1557)\n",
+      "      - *verify_group\n      - name: Ignored tests name no issue this PR closes (#1557)\n        continue-on-error: true\n",
+      "layout=false",
+    ),
+    // One output that both shards set keeps the value of the last one to end, so it hides a failed shard.
+    (
+      ci,
+      "      shard-1-result: ${{ matrix.shard == 1 && steps.run.outcome || '' }}\n      shard-2-result: ${{ matrix.shard == 2 && steps.run.outcome || '' }}\n",
+      "      shard-1-result: ${{ steps.run.outcome }}\n      shard-2-result: ${{ steps.run.outcome }}\n",
+      "layout=false",
+    ),
+    (
+      ci,
+      "        value: ${{ jobs.merge-group-tests.outputs.shard-1-result != jobs.merge-group-tests.outputs.shard-2-result && format('shard 1 {0}, shard 2 {1}', jobs.merge-group-tests.outputs.shard-1-result, jobs.merge-group-tests.outputs.shard-2-result) || jobs.merge-group-tests.outputs.shard-1-result }}\n",
+      "        value: ${{ jobs.merge-group-tests.outputs.shard-1-result }}\n",
+      "layout=false",
+    ),
+    // Without the base commit the scope step cannot read the diff and always answers `full`.
+    (
+      ci,
+      "      - *verify_group\n      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2\n        with:\n          key: check-tests-",
+      "      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2\n        with:\n          key: check-tests-",
+      "layout=false",
+    ),
+    (
+      ci,
+      "          SCOPE_MODE: ${{ steps.scope.outputs.scope-mode }}\n",
+      "          SCOPE_MODE: ${{ needs.merge-group-preflight.outputs.scope-mode }}\n",
+      "layout=false",
+    ),
+    (
+      ci,
+      "      - name: Compute merge group test scope\n        id: scope\n",
+      "      - name: Compute merge group test scope\n        id: scope\n        continue-on-error: true\n",
       "layout=false",
     ),
     (
@@ -2500,7 +2566,8 @@ PY
       printf '%s\n' '#!/bin/sh' '[ "$1" = --list ] && { echo "    run"; exit 0; }' '[ "$#" -eq 1 ] && [ "$1" = --version ] && exit 0' \
         '[ "$1" = install ] && exit 0' '[ "$1" = metadata ] && exec "$REAL_CARGO" "$@"' '[ "$1" = run ] || exit 1' \
         'while [ "$1" != -- ]; do shift; done' 'shift' '[ "$1" = public-api-coverage ] && exit 0' \
-        '[ "$1" = goal-complete-gate ] && exit 0' '[ "$1" = src-hygiene ] && exit 0' 'exec "$XTASK" "$@"' > .git/bin/cargo
+        '[ "$1" = goal-complete-gate ] && exit 0' '[ "$1" = src-hygiene ] && exit 0' \
+        '[ "$1" = merge-group-split ] && exit 0' 'exec "$XTASK" "$@"' > .git/bin/cargo
       printf '%s\n' '#!/bin/sh' 'exit 0' > .git/bin/uv
       chmod +x .git/bin/{cargo,uv}
       # Only a real validation of the malformed fixture can produce this diagnostic.

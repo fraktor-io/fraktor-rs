@@ -18,7 +18,8 @@
 
 use std::{
   cell::{Cell, RefCell},
-  env, fmt, fs,
+  env, fmt,
+  fs::{self, File},
   io::ErrorKind,
   path::{Path, PathBuf},
   process::{self, Command},
@@ -292,7 +293,12 @@ impl SpecCopy {
   /// The states of a trace that breaks `invariant`, or `None` when no sample breaks it.
   fn violation(&self, invariant: &str) -> Option<Vec<Value>> {
     let itf = self.dir.join(format!("{invariant}.itf.json"));
-    let output = Command::new(if cfg!(windows) { "quint.cmd" } else { "quint" })
+    // Quint exits right after printing, and Node then drops what a full pipe has not taken yet. A
+    // regular file takes every write at once.
+    let printed = self.dir.join(format!("{invariant}.out"));
+    let stdout = File::create(&printed).expect("create the file for quint's output");
+    let stderr = stdout.try_clone().expect("share the file for quint's output");
+    let status = Command::new(if cfg!(windows) { "quint.cmd" } else { "quint" })
       .args(["run", "--mbt", "--max-steps=20", "--max-samples=200000"])
       .arg(format!("--seed={SEED}"))
       .arg(format!("--invariant={invariant}"))
@@ -300,14 +306,19 @@ impl SpecCopy {
       .arg(&self.spec)
       .env_remove("FORCE_COLOR")
       .env("NO_COLOR", "1")
-      .output()
+      .stdout(stdout)
+      .stderr(stderr)
+      .status()
       .expect("run quint");
-    let text = String::from_utf8_lossy(&output.stdout) + String::from_utf8_lossy(&output.stderr);
-    if output.status.success() && text.contains("[ok]") {
+    let text = fs::read(&printed).expect("read quint's output");
+    let text = String::from_utf8_lossy(&text);
+    let ended = format!("quint run --invariant={invariant} ended with {status}, stdout and stderr:\n{text}");
+    if status.success() && text.contains("[ok]") {
       return None;
     }
-    assert!(text.contains("[violation]"), "quint run --invariant={invariant} gave no result:\n{text}");
-    let trace: Value = serde_json::from_slice(&fs::read(&itf).expect("read the trace")).expect("an ITF trace");
+    assert!(text.contains("[violation]"), "no result: {ended}");
+    let trace = fs::read(&itf).unwrap_or_else(|error| panic!("no trace: {error}: {ended}"));
+    let trace: Value = serde_json::from_slice(&trace).unwrap_or_else(|error| panic!("no ITF trace: {error}: {ended}"));
     Some(trace["states"].as_array().expect("states").clone())
   }
 }

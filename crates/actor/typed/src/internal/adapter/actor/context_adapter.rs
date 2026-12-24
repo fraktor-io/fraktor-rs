@@ -611,11 +611,7 @@ impl<T: Send + 'static> ActorContext<T> for ActorContextAdapter<'_, '_, T> {
     self.classic.system().register_dead_letter_suppression::<SupervisorSignal>();
     let self_classic = self.classic.self_ref();
     let no_sender = self.classic.dead_letters();
-    let pending = Arc::clone(&self.state.pending_supervisor_signals);
-    let task = Arc::new(FnSchedulerTask::new(move || {
-      pending.push(signal);
-      self_classic.tell(signal, no_sender.clone());
-    }));
+    let task = Arc::new(FnSchedulerTask::new(move || self_classic.tell(signal, no_sender.clone())));
     let scheduler = self.classic.scheduler();
     match scheduler.schedule_once(delay, task, self.classic.default_task_executor()) {
       | Ok(cancellable) => cancellable,

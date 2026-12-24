@@ -22,10 +22,12 @@ use std::sync::{
   Arc,
 };
 
+use fraktor_actor_kernel::kernel::actor::{actor_path::ActorPath, actor_ref::ActorRef as ClassicActorRef};
 use fraktor_actor_typed::{
   actor_ref::ActorRef,
+  adapter::classic::ClassicActorRefOps,
   behavior::{Behavior, Behaviors, SupervisorStrategy},
-  delivery::{Confirmed, ConsumerController, Delivery, ProducerController, RequestNext},
+  delivery::{Confirmed, ConsumerController, Delivery, NotLocalException, ProducerController, RequestNext},
 };
 use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, logging_test_kit::LoggingTestKit, test_probe::TestProbe};
 
@@ -237,4 +239,60 @@ fn a_confirmation_with_no_message_in_flight_is_unhandled() {
   });
   pair.send(2);
   receive(&deliveries, 2);
+}
+
+const REMOTE: &str = "pekko://other@example.org:7355/user/remote#7";
+
+fn remote<T: Send + Sync + 'static>() -> ActorRef<T> {
+  ClassicActorRef::for_remote_path(ActorPath::from_string(REMOTE).expect("remote path")).to_typed()
+}
+
+fn fails_as_remote<T: 'static>(pair: &Pair, controller: &ActorRef<T>, start: impl FnOnce()) {
+  LoggingTestKit::error_cause::<NotLocalException>()
+    .with_message_contains(format!("Consumer [Actor[{REMOTE}]] should be local."))
+    .expect(pair.kit.system(), || {
+      start();
+      pair.requests.expect_terminated(controller);
+    });
+}
+
+// ConsumerControllerImpl.scala L147: the first Start.
+#[test]
+fn a_consumer_on_another_node_fails_the_consumer_controller() {
+  let pair = Pair::register("ReliableDeliveryRemoteConsumer");
+  fails_as_remote(&pair, &pair.consumer, || pair.consumer.tell(ConsumerController::start(remote())));
+}
+
+// ConsumerControllerImpl.scala L672: a later Start, with a message in flight. That the message is sent to
+// the new destination first (L635-637) is not visible here, because a remote reference drops it.
+#[test]
+fn a_running_consumer_controller_fails_when_a_consumer_on_another_node_starts() {
+  let pair = Pair::register("ReliableDeliveryLaterRemoteConsumer");
+  let deliveries = pair.start();
+  pair.send(1);
+  receive(&deliveries, 1);
+  fails_as_remote(&pair, &pair.consumer, || pair.consumer.tell(ConsumerController::start(remote())));
+}
+
+// ProducerControllerImpl.scala L687: the controller has both sides, so Start checks the producer.
+#[test]
+fn a_running_producer_controller_fails_when_a_producer_on_another_node_starts() {
+  let pair = Pair::register("ReliableDeliveryLaterRemoteProducer");
+  pair.start();
+  pair.send(1);
+  fails_as_remote(&pair, &pair.producer, || pair.producer.tell(ProducerController::start(remote())));
+}
+
+// ProducerControllerImpl.scala L281-293: the first Start of a producer has no check.
+#[test]
+fn a_producer_on_another_node_may_start_first_as_in_pekko() {
+  let mut kit = ActorTestKit::new("ReliableDeliveryFirstRemoteProducer");
+  let requests = kit.create_test_probe();
+  let producer = kit.spawn(ProducerController::<u64>::create("p"));
+  producer.tell(ProducerController::start(remote()));
+  let consumer = kit.spawn(ConsumerController::with_window(20));
+  consumer.tell(ConsumerController::register_to_producer_controller(producer.clone()));
+  producer.tell(ProducerController::start(requests.actor_ref().clone()));
+  assert_eq!(requests.receive_message().current_seq_nr, 1, "the controller still runs");
+  kit.shutdown_test_kit();
 }

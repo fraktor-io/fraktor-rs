@@ -1,0 +1,19 @@
+{
+  "spec": "crates/actor/adaptor-std/specs/std_retry_jitter_seed.qnt",
+  "source": "crates/actor/adaptor-std/src/retry_jitter_mbt_test.rs",
+  "layer": "io-adaptor",
+  "target_crate": "fraktor-actor-adaptor-std",
+  "target_files": [
+    "crates/actor/adaptor-std/src/retry_jitter.rs"
+  ],
+  "role": "positive",
+  "negative_controls": [
+    "std-retry-jitter-seed-mutants"
+  ],
+  "mode": "quint-connect",
+  "package": "fraktor-actor-adaptor-std",
+  "target": "fraktor_actor_adaptor_std",
+  "job": "quint",
+  "step": "Std adaptor MBT",
+  "test": "retry_jitter::tests::retry_jitter_mbt_test::std_retry_jitter_seed_matches_quint_spec"
+}

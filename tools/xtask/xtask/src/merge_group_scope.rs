@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-//! `xtask merge-group-scope`: compute the fail-closed test scope for `merge_group` Stage 2 (#2070).
+//! `xtask merge-group-scope`: compute the fail-closed test scope for `merge-group-tests` (#2070).
 //!
 //! Reads the changed paths between `base` and `head` and the Cargo workspace graph,
 //! delegates the fail-closed decision and transitive reverse-dependency propagation to

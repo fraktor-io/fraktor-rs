@@ -2009,7 +2009,7 @@ def runner_label_gaps(workflows: dict[str, dict]) -> list[str]:
                         gaps.append(f"{name}: ARM64-only job does not ask for ARM64")
                     if side == INDEPENDENT and "ARM64" in labels:
                         gaps.append(f"{name}: architecture-independent job asks for ARM64")
-                    if event == "merge_group" and workflow != "lean-verify.yml" and "fraktor-mq" not in labels:
+                    if event == "merge_group" and "fraktor-mq" not in labels:
                         gaps.append(f"{name}: missing fraktor-mq")
                     if event != "merge_group" and "fraktor-mq" in labels:
                         gaps.append(f"{name}: unexpected fraktor-mq")
@@ -2044,10 +2044,9 @@ class SelfHostedJobsPickAnArchitecture(unittest.TestCase):
                 continue
             key = RUNNER_ROWS[(workflow, job_id)][0] if (workflow, job_id) in RUNNER_ROWS else None
             matrix = {key: row} if key else {}
-            expected_merge = LEAN_LABELS if workflow == "lean-verify.yml" else MQ_LABELS
             expected_pr = LEAN_LABELS if workflow == "lean-verify.yml" else COMMON_PR_LABELS
             with self.subTest(workflow=workflow, job=job_id, row=row):
-                self.assertEqual(evaluate(runs_on, {**ci_context("merge_group"), "matrix": matrix}), expected_merge)
+                self.assertEqual(evaluate(runs_on, {**ci_context("merge_group"), "matrix": matrix}), MQ_LABELS)
                 pr = {**ci_context("pull_request"), "matrix": matrix}
                 self.assertEqual(evaluate(runs_on, pr), expected_pr)
 

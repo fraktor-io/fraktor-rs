@@ -16,10 +16,8 @@
 
 //! The supervision state a typed actor keeps about itself.
 
-mod pending_supervisor_signals;
 mod records;
 mod registry;
 
-pub(crate) use pending_supervisor_signals::PendingSupervisorSignals;
 pub(crate) use records::SupervisionRecords;
 pub(crate) use registry::SupervisionRegistry;

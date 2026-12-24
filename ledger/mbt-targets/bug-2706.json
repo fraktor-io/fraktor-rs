@@ -1,0 +1,23 @@
+{
+  "issue": 2706,
+  "behavior": "A plugin that blocks its thread in the first poll of a call delays only the start of later calls to the same plugin. The replies to that call and to earlier calls still arrive.",
+  "spec": "crates/persistence/adaptor-tokio/specs/persistence_supervised_overlap.qnt",
+  "module": "persistence_supervised_overlap",
+  "run": "answeredBesideBlockedTest",
+  "replay": "persistence-supervised-overlap",
+  "evidence": {
+    "operation": "Send a write, a replay and a second replay to one journal. The write and the second replay block their thread. Cancel the second replay, release the write, and answer the first replay while the second one blocks.",
+    "observation": "The store finishes the first replay and its caller gets the answer, although the second replay still blocks its thread.",
+    "before_fix": {
+      "target": "bug-2706",
+      "commit": "e308b490925d4e68f1e4e4c7b0e395fca9d5fef3",
+      "detail": "The job failed at blockedWriteTest step 2 Cancel.phases: expected \"a\":\"cancelled\", got \"a\":\"held\". That run fails only sometimes. The two new runs failed on the code of main in 3 of 3 local replays each: blockedOneAfterAnotherTest at step 5 Cancel.phases, and answeredBesideBlockedTest at step 6 Answer.finished.",
+      "url": "https://github.com/fraktor-io/fraktor-rs/actions/runs/51421942241/job/158901553441"
+    },
+    "pending": {
+      "reach": "The CI job for supervised_overlap_replays_all_runs is known once the pull request is open.",
+      "quint": "The CI job for the invariant is known once the pull request is open.",
+      "rust": "The CI job for supervised_overlap_rejects_broken_traces is known once the pull request is open."
+    }
+  }
+}

@@ -179,6 +179,8 @@ Production line numbers in this section (`executor_value.rs:1605-1624`, `fraktor
 
 ### 1.4 Cases depending on `#234` Stage 6 (`#257`): FSMTimingSpec cases 7 and 8
 
+> **Both cases are ported since #2486.** A named timer reaches the mailbox while the state function still runs, as in Pekko, because the machine reserves it on the system's scheduler itself. The ports run on threads and keep the waits of the original. The test looks into the message queue that it gives the machine through `MessageQueueFactory`, and it suspends the machine by letting the parent fail and the supervisor answer `Resume`. Both ways are public API, so no mailbox inspection API was needed. The rest of this section, decisions 5 and 6 in §1.5, and the rows of the two cases in §1.2 record why they waited.
+
 Per decisions 5 and 6 in `pr288-decisions.md`, **both** FSMTimingSpec case 7 and case 8 are deferred until after `#257`, using the same policy for both:
 
 - **Case 8** (`FSMTimingSpec.scala:115-129`, `:262-277`): suspends the FSM externally while both a named timer (1ms) and a state timer (`forMax(1ms)`) expire and enqueue into the mailbox; after `resume`, named timer `Tock` is processed first, cancels the state timer, and the stale `StateTimeout` mark arriving next is dropped. External `suspend` / `resume` and `mailbox.hasMessages` inspection belong to [Issue #234](https://github.com/fraktor-io/fraktor-rs/issues/234) Stage 6 ([Issue #257](https://github.com/fraktor-io/fraktor-rs/issues/257)).
@@ -296,6 +298,8 @@ Verified directly against `main` (`53014ed`), which already includes [PR #275](h
 Following syn-check's type-per-file and flat-module rules, place new types directly under `crates/actor/bundle/src/kernel/actor/` (no nested subdirectories). Additions live in the `crates/actor/bundle` kernel and `crates/actor/testkit` `event_filter` (plus removing the duplicate driver in `TestFsmRef`). Do not break existing public API signatures or generic bounds.
 
 ### 3.1 FSM timers, state timeouts, and firing delivery (Option C adopted)
+
+> **Named timers since #2486.** A named timer has no row in the deadline index of (c) any more. The machine reserves it on the system's scheduler at the call that starts it and keeps the handle that cancels it, as Pekko does (`FSM.scala:134-157, 596-618`). What (a) to (c) say about `FsmTimerState`, `pending_ops`, `instance_id` and the index holds for the state timeout only, until that moves to the scheduler as well. The records of named timers in §11 describe the machine as it was then.
 
 #### (a) Correspondence with upstream `FSM.scala:511-513, 615-644, 755-763, 768-772, 817-914`
 

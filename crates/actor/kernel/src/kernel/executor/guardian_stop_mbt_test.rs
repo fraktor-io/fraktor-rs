@@ -15,7 +15,8 @@
 //!
 //! The system runs on a pool whose tickets the test hands out, and the actor below
 //! `/system` has a pool of its own. The locks are [`SectionLocks`], so a thread of a
-//! test can wait before every section. In the replay:
+//! test can wait before every section. The tests with every place of the end also have
+//! `/user` as an actor, the guardian that a user gives to the system. In the replay:
 //!
 //! - `goOn` lets a thread go on until the system looks different, or to its end if that
 //!   was the last step of the thread (`isLast`). The thread `caller` begins the end, and
@@ -39,7 +40,7 @@ use std::{
 use quint_connect::{Driver, Result as ReplayResult, State, Step};
 use serde::Deserialize;
 
-use super::pooled_ticket_test::{executor_with, HeldPool};
+use super::pooled_ticket_test::{executor_under, HeldPool};
 use super::*;
 use crate::kernel::actor::FunctionRef;
 use crate::kernel::dispatch::{Dispatchers, Throughput, DEFAULT_DISPATCHER_ID};
@@ -64,10 +65,19 @@ const BEGINS: [(&str, Work); 7] = [
   ("/user is stopped", |system| system.stop(&system.user_guardian().clone())),
   ("/system is stopped", |system| system.stop(&system.system_guardian.clone())),
   ("/ is stopped", |system| system.stop(&system.root_guardian.clone())),
-  ("/user fails", |system| system.guardian_failed(&system.user_guardian().clone(), "Failure", None, None)),
+  ("/user fails", |system| fail_user(system, &system.user_guardian().clone())),
   ("/system fails", |system| system.guardian_failed(&system.system_guardian.clone(), "Failure", None, None)),
   ("/ fails", |system| system.guardian_failed(&system.root_guardian.clone(), "Failure", None, None)),
 ];
+
+/// A guardian of the user is an actor, so it fails in its own run.
+fn fail_user(system: &Executor, user: &ActorRef) {
+  if system.has_provided_user_guardian() {
+    user.tell(Kill, user.no_sender());
+  } else {
+    system.guardian_failed(user, "Failure", None, None);
+  }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
 #[serde(tag = "tag")]
@@ -112,16 +122,26 @@ struct ModelState {
   down: bool,
 }
 
-/// Fails on every message.
-struct Fragile;
+/// Fails on every message. One with a child starts it first.
+struct Fragile {
+  has_child: bool,
+}
 
 impl Actor for Fragile {
+  fn pre_start(&mut self, context: &mut ActorContext<'_>) -> Result<(), ActorError> {
+    if self.has_child {
+      context.actor_of_anonymous(Props::empty());
+    }
+    Ok(())
+  }
+
   fn receive(&mut self, _: &mut ActorContext<'_>, _: Message) -> Result<(), ActorError> {
     panic!("the actor fails")
   }
 }
 
-/// A system with or without an actor below `/system`, and with nothing below `/user`.
+/// A system with at most one actor of the test: below `/system`, or as `/user` with a
+/// child. Nothing is below the built-in `/user`.
 struct Scene {
   system: Arc<Executor>,
   /// Runs the system, except for `actor`.
@@ -138,6 +158,12 @@ struct Scene {
 
 impl Scene {
   fn new(has_actor: bool) -> Self {
+    Self::with_actor_below(has_actor.then_some(Guardian::System))
+  }
+
+  /// The actor below `/` is `/user`.
+  fn with_actor_below(parent: Option<Guardian>) -> Self {
+    let is_user = parent == Some(Guardian::Root);
     let (pool, actor_pool) = (HeldPool::default(), HeldPool::default());
     let dispatchers = Dispatchers::with_defaults()
       .with_executor(DEFAULT_DISPATCHER_ID, Arc::new(pool.clone()), Throughput::new(5))
@@ -147,11 +173,18 @@ impl Scene {
     let count = Arc::clone(&instances);
     let props = Props::new(move || {
       count.fetch_add(1, Ordering::SeqCst);
-      Fragile
+      Fragile { has_child: is_user }
     })
     .with_dispatcher("actor");
-    let system = executor_with("Home", &Arc::new(ChannelBoundary::new()), dispatchers, locks);
-    let actor = has_actor.then(|| system.try_spawn_system_actor(props, "actor").unwrap());
+    let guardian = is_user.then(|| props.clone());
+    let system = executor_under(guardian, "Home", &Arc::new(ChannelBoundary::new()), dispatchers, locks);
+    let actor = parent.map(|_| {
+      if is_user {
+        system.user_guardian().clone()
+      } else {
+        system.try_spawn_system_actor(props, "actor").unwrap()
+      }
+    });
     let scene = Self { system, pool, actor, actor_pool, instances, has_failed: false, function: None };
     scene.run_all();
     scene
@@ -187,17 +220,27 @@ impl Scene {
     self.has_failed = true;
   }
 
-  /// Has `/system` restart the actor, and writes down for every decision whether
-  /// `/system` was up.
-  fn decisions(&self) -> Arc<Mutex<Vec<bool>>> {
+  /// Has `guardian` stop the actor when it fails, and writes down for every decision
+  /// whether `guardian` was up. `/` goes down with the end of `/system`.
+  fn decisions_of(&self, guardian: Guardian) -> Arc<Mutex<Vec<bool>>> {
     let (system, decisions) = (Arc::downgrade(&self.system), Arc::new(Mutex::new(Vec::new())));
     let log = Arc::clone(&decisions);
     let strategy = SupervisorStrategy::one_for_one(1).with_decider(move |_, _| {
-      let is_up = |s: &mut ExecutorState| !s.system_guardian_failure_claimed && !s.lifecycle.is_down(Guardian::System);
+      let is_up = |s: &mut ExecutorState| {
+        let has_failed = match guardian {
+          | Guardian::Root => s.root_guardian_failure_claimed,
+          | _ => s.system_guardian_failure_claimed,
+        };
+        !has_failed && !s.lifecycle.is_down(guardian) && !s.lifecycle.is_told(Guardian::System)
+      };
       log.lock().unwrap().push(system.upgrade().unwrap().inner.with(is_up));
-      Directive::Restart
+      Directive::Stop
     });
-    self.system.register_parent_strategy(self.system.system_guardian.clone(), strategy);
+    let parent = match guardian {
+      | Guardian::Root => &self.system.root_guardian,
+      | _ => &self.system.system_guardian,
+    };
+    self.system.register_parent_strategy(parent.clone(), strategy);
     decisions
   }
 
@@ -280,6 +323,13 @@ impl Watcher {
     self.other.function_ref_watch(&self.reference, target);
   }
 
+  /// Has `reaction` run when somebody else is told of the end of `target`.
+  fn react(&self, target: &ActorRef, reaction: impl Fn() + Send + Sync + 'static) {
+    let owner = self.other.try_spawn_user(Props::empty(), None).unwrap();
+    let reference = self.other.add_function_ref(&owner, move |_, _| reaction());
+    self.other.function_ref_watch(&reference, target);
+  }
+
   fn told(&self) -> Vec<ActorRef> {
     self.told.lock().unwrap().clone()
   }
@@ -291,12 +341,12 @@ impl Watcher {
 #[test]
 fn a_system_ends_without_another_call_whatever_begins_its_end() {
   for (way, begin) in BEGINS {
-    for has_actor in [false, true] {
+    for parent in [None, Some(Guardian::System), Some(Guardian::Root)] {
       at_every_place(|place| {
-        let scene = Scene::new(has_actor);
+        let scene = Scene::with_actor_below(parent);
         let is_inside = step_by_step(scene.begin(begin)).run_around(place, || scene.run_all());
         scene.run_all();
-        let when = format!("{way}, an actor: {has_actor}, the pools run before section {place}");
+        let when = format!("{way}, an actor below {parent:?}, the pools run before section {place}");
         assert!(scene.system.is_terminated(), "the system waits for another call: {when}");
         is_inside
       });
@@ -383,13 +433,9 @@ fn the_system_guardian_ends_after_the_function_that_it_has_taken() {
     at_every_place(|place| {
       let scene = Scene::new(true);
       let function = scene.system.function_ref("function", |_, _| {});
-      let (other, is_open) = (Watcher::new(), Arc::new(Mutex::new(Vec::new())));
+      let (watcher, is_open) = (Watcher::new(), Arc::new(Mutex::new(Vec::new())));
       let answers = Arc::clone(&is_open);
-      let owner = other.other.try_spawn_user(Props::empty(), None).unwrap();
-      let of_the_guardian = other.other.add_function_ref(&owner, move |_, _| {
-        answers.lock().unwrap().push(!function.is_terminated());
-      });
-      other.other.function_ref_watch(&of_the_guardian, &scene.system.system_guardian);
+      watcher.react(&scene.system.system_guardian, move || answers.lock().unwrap().push(!function.is_terminated()));
       let (begin, run_pool) = (scene.begin(begin), scene.run_pool());
       let end = step_by_step(move || {
         begin();
@@ -405,26 +451,49 @@ fn the_system_guardian_ends_after_the_function_that_it_has_taken() {
   }
 }
 
-/// Pekko suspends `/system` as soon as it fails or stops (`dungeon/FaultHandling.scala:200-203`,
+/// Pekko suspends a guardian as soon as it fails or stops (`dungeon/FaultHandling.scala:200-203`,
 /// `:215-218`), so its strategy hears of no failure after that.
 #[test]
-fn the_system_guardian_decides_only_until_it_fails_or_stops() {
-  for (way, begin) in BEGINS {
-    at_every_place(|place| {
-      let mut scene = Scene::new(true);
-      let decisions = scene.decisions();
-      let (begin, run_pool) = (scene.begin(begin), scene.run_pool());
-      let end = step_by_step(move || {
-        begin();
-        run_pool();
+fn a_guardian_decides_only_until_it_fails_or_stops() {
+  for guardian in [Guardian::System, Guardian::Root] {
+    for (way, begin) in BEGINS {
+      at_every_place(|place| {
+        let mut scene = Scene::with_actor_below(Some(guardian));
+        let decisions = scene.decisions_of(guardian);
+        let (begin, run_pool) = (scene.begin(begin), scene.run_pool());
+        let end = step_by_step(move || {
+          begin();
+          run_pool();
+        });
+        let is_inside = end.run_around(place, || scene.fail_actor());
+        scene.run_all();
+        let when = format!("{way}, the actor below {guardian:?} fails before section {place}");
+        let decisions = decisions.lock().unwrap();
+        assert!(!decisions.contains(&false), "the guardian decides after its failure or its stop: {when}");
+        assert!(place > 0 || *decisions == [true], "the guardian decides before that: {when}");
+        assert!(scene.system.is_terminated(), "the system waits: {when}");
+        is_inside
       });
-      let is_inside = end.run_around(place, || scene.fail_actor());
+    }
+  }
+}
+
+/// `/` watches `/system` and stops with it (`ActorRefProvider.scala:327`, `:625`). So a
+/// `Kill` from somebody who has heard of the end of `/system` comes too late for `/`.
+#[test]
+fn the_root_guardian_takes_nothing_from_who_has_heard_of_the_end_of_the_system_guardian() {
+  for (way, begin) in [BEGINS[2], BEGINS[5]] {
+    at_every_place(|place| {
+      let (scene, watcher) = (Scene::new(true), Watcher::new());
+      let root = scene.system.root_guardian.clone();
+      watcher.react(&scene.system.system_guardian, move || root.tell(Kill, root.no_sender()));
+      scene.begin(begin)();
+      scene.run_pool()();
+      let is_inside = step_by_step(scene.run_actor()).run_around(place, scene.run_pool());
       scene.run_all();
-      let when = format!("{way}, the actor fails before section {place}");
-      let decisions = decisions.lock().unwrap();
-      assert!(!decisions.contains(&false), "/system decides after its failure or its stop: {when}");
-      assert!(place > 0 || *decisions == [true], "/system decides before that: {when}");
+      let when = format!("{way}, the pool runs before section {place} of the last actor");
       assert!(scene.system.is_terminated(), "the system waits: {when}");
+      assert!(scene.system.inner.with(|s| s.termination_cause.is_none()), "/ fails: {when}");
       is_inside
     });
   }
