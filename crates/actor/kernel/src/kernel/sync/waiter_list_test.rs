@@ -36,7 +36,7 @@ impl WakeSignal for Raises {
   }
 
   fn wait(&self, _max: Duration) -> bool {
-    unreachable!("the list raises signals and waits on none")
+    panic!("the list raises signals and waits on none")
   }
 }
 
