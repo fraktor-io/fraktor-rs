@@ -18,7 +18,7 @@ use super::{
 
 const ZERO_SHA: &str = "0000000000000000000000000000000000000000";
 
-fn git_cmd(root: &Path, args: &[&str]) -> Result<std::process::Output, String> {
+pub(crate) fn git_cmd(root: &Path, args: &[&str]) -> Result<std::process::Output, String> {
   Command::new("git")
     .arg("-C")
     .arg(root)
@@ -66,7 +66,7 @@ fn merge_base(root: &Path, target: &str) -> Option<String> {
 }
 
 /// Resolve the git base commit for diff-based checks (non-increasing lock + migrate-on-touch).
-pub(super) fn resolve_base(root: &Path, explicit: Option<&str>, no_base: bool) -> Result<Option<String>, String> {
+pub(crate) fn resolve_base(root: &Path, explicit: Option<&str>, no_base: bool) -> Result<Option<String>, String> {
   if no_base {
     return Ok(None);
   }
@@ -100,7 +100,7 @@ pub(super) fn resolve_base(root: &Path, explicit: Option<&str>, no_base: bool) -
 }
 
 /// Read a repository-relative blob at `<base>`, returning `Ok(None)` if absent at `<base>`.
-pub(super) fn git_show(root: &Path, base: &str, rel_path: &str) -> Result<Option<String>, String> {
+pub(crate) fn git_show(root: &Path, base: &str, rel_path: &str) -> Result<Option<String>, String> {
   let Some(bytes) = git_show_bytes(root, base, rel_path)? else {
     return Ok(None);
   };

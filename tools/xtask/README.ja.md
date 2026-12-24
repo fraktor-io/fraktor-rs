@@ -63,8 +63,8 @@ Shared セレクタの変更は `"both"`（Product + Tools CI）へルーティ�
 - `wasm32-check-domain`: 判定（`verdict`）、名前の役割（`role`）、原因（`cause`）を持つ、外部依存ゼロの `#![no_std]` ライブラリです。`tools/lean/tooling/Wasm32Check.lean` で判定を証明し、`xtask/tests/wasm32_check_mbt.rs` が `specs/wasm32_check.qnt` を CLI 経由で再生します。単体試験は CI の workflow replay のパッケージが流す `tests/wasm32_check_domain.rs` にあります。`role` は Lean の抽出の外にあり、単体試験と再生で覆います（#1824）。
 ## 仕様の種別
 
-- `xtask spec-kind <root> [--list]`: `crates/*/specs/*.qnt` と `tools/*/specs/*.qnt` の `// spec-kind: interface | boundary | impl` 行を検査します（#1191）。`interface` の仕様は、`mbt-replays/` の正の再生が `src/` の下で動くとき、または `crates/` 配下のライブラリクレート以外のパッケージを名指すときに拒否されます。この行のない仕様は拒否されます。`--list` は仕様ごとの種別と再生ごとのホストを表示します。詳細は [docs/design/spec-kind.md](../../docs/design/spec-kind.md) を参照してください。
-- `spec-kind-domain`: 判定を持つ、外部依存ゼロの `#![no_std]` ライブラリです。`tools/lean/tooling/SpecKind.lean` で証明し、`tests/spec_kind_mbt.rs` が `specs/spec_kind.qnt` を CLI 経由で再生します。
+- `xtask spec-kind <root> [--list]`: `crates/` の下のすべての `.qnt` と `tools/*/specs/*.qnt` について、`// spec-kind: interface | boundary | impl` 行を検査します（#1191）。`crates/` の仕様では、利用者に見えることと内部のことを分けているかも調べます（#2745）。`interface` の仕様には公開の API を通した正の再生が要り、`boundary` の仕様は契約を述べ、`impl` の仕様は契約に結びます。まだ分けていない仕様は `docs/verification/spec-separation.lock` に載せます。その行は毎回警告になり、`main` にすでにある仕様の行は増やせません。`--list` は仕様ごとの種別と指摘、再生ごとのホストを表示します。詳細は [docs/design/spec-kind.md](../../docs/design/spec-kind.md) を参照してください。
+- `spec-kind-domain`: 判定を持つ、外部依存ゼロの `#![no_std]` ライブラリです。`tools/lean/tooling/SpecKind.lean` で証明します。`tests/spec_kind_mbt.rs` が `specs/spec_kind.qnt` を、`tests/spec_separation_mbt.rs` が `specs/spec_separation.qnt` を、どちらも CLI 経由で再生します。
 
 ## xtask の試験対象
 

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! `xtask goal-complete-gate`: Rust port of `ledger/tools/goal_complete_gate.py` (#2150).
 
-mod approval;
+pub(crate) mod approval;
 mod conditional_exclusion;
 mod domain;
 mod lineage;

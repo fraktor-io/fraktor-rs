@@ -1,12 +1,16 @@
 // SPDX-License-Identifier: Apache-2.0
-//! `spec-kind <root> [--list]` (#1191): every Quint spec declares its kind, and an `interface`
-//! spec is replayed only from an external test crate that names library crates under `crates/`.
-//! Reading the files is tested; every decision on what they yield is in `spec-kind-domain`
-//! (docs/design/spec-kind.md).
+//! `spec-kind <root> [--list]` (#1191, #2745): every Quint spec declares its kind, a spec of a
+//! crate keeps API and internals apart, and the list `docs/verification/spec-separation.lock` names
+//! the ones that do not yet. Reading the files is tested; every decision on what they yield is in
+//! `spec-kind-domain` (docs/design/spec-kind.md).
+
+mod list;
+mod text;
 
 use std::{
   collections::{BTreeMap, BTreeSet},
-  fs,
+  env, fs,
+  io::ErrorKind,
   path::{Path, PathBuf},
   process::Command,
 };
@@ -14,10 +18,19 @@ use std::{
 use serde::Deserialize;
 use serde_json::Value;
 use spec_kind_domain::{
-  header_verdict, hint, package_surface, replay_surface, replay_verdict, Declared, Host, Kind, Package, Remedy, Verdict,
+  finding_weight, header_verdict, hint, package_surface, replay_surface, replay_verdict, sign_verdict, spec_verdict,
+  spec_weight, Base, Declared, Host, Kind, Package, Remedy, Row, RowVerdict, Sign, Verdict, Weight,
 };
 
+use self::{
+  list::{git_paths, BaseTree, List, LIST},
+  text::{cites_pekko, has_unapproved_caution, names_state, without_comments, words, QuintText, Registered},
+};
 use crate::workspace_crates::{load_product_crates, WorkspaceCrate};
+
+const DIFFERENCES: &str = "docs/pekko-differences";
+/// Pekko has no edge module, so a spec there has no line to cite.
+const WITHOUT_PEKKO: &str = "crates/edge/";
 
 #[derive(Deserialize)]
 struct Metadata {
@@ -40,11 +53,39 @@ struct Target {
 
 struct Replay {
   id:     String,
-  host:   Host,
-  /// Why the replay is in-crate, the rest of `replay <id> ...` when it is.
-  inside: String,
+  source: String,
+  /// The text of `source` without its comments.
+  code:   String,
   /// Every package the replay names, with its class.
   named:  BTreeMap<String, Package>,
+}
+
+impl Replay {
+  fn host(&self) -> Host {
+    if under_src(&self.source) {
+      Host::InCrate
+    } else {
+      Host::External
+    }
+  }
+}
+
+struct Spec {
+  declared: Declared,
+  /// What is wrong with the header when it declares no kind.
+  fault:    String,
+  text:     String,
+  quint:    QuintText,
+}
+
+/// A finding on one spec and the rest of its line in the report.
+type Finding = (Verdict, String);
+
+/// The fields of an entry in `docs/pekko-differences/` that say whether a user can see it.
+#[derive(Deserialize)]
+struct Difference {
+  status:      String,
+  api_visible: Option<bool>,
 }
 
 /// The library crates under `crates/` with their repository-relative directories, and the
@@ -63,7 +104,14 @@ fn code(verdict: Verdict) -> &'static str {
     | Verdict::Allowed => "ALLOWED",
     | Verdict::InterfaceReplayInCrate => "INTERFACE_REPLAY_IN_CRATE",
     | Verdict::InterfaceReplayOffSurface => "INTERFACE_REPLAY_OFF_SURFACE",
+    | Verdict::HiddenItem => "HIDDEN_ITEM",
+    | Verdict::NoContractForm => "NO_CONTRACT_FORM",
+    | Verdict::NoContractAbove => "NO_CONTRACT_ABOVE",
+    | Verdict::StateNotSeen => "STATE_NOT_SEEN",
+    | Verdict::NoPekkoLines => "NO_PEKKO_LINES",
+    | Verdict::CautionNotApproved => "CAUTION_NOT_APPROVED",
     | Verdict::KindUndeclared => "KIND_UNDECLARED",
+    | Verdict::KindUnreadable => "SPEC_KIND_INPUT",
   }
 }
 
@@ -76,8 +124,20 @@ fn advice(remedy: Remedy) -> &'static str {
     | Remedy::ReplayThroughLibraries => {
       "replay through library crates under crates/ only: a tool or the examples package is not public API"
     },
+    | Remedy::ReplayWithoutHiddenItems => {
+      "drive the subject through public API only; when the public API cannot drive a step of the model, follow \
+       docs/design/spec-kind.md section 3.3"
+    },
+    | Remedy::StateContract => "state the contract in the form of docs/design/spec-kind.md section 4.1",
+    | Remedy::KeepContract => "tie the model to the contract it has to keep, docs/design/spec-kind.md section 4.2",
+    | Remedy::SplitInternals => "leave what no user can see to an internal spec, docs/design/spec-kind.md section 3.3",
+    | Remedy::CitePekko => "cite the Pekko v2.0.0 source as `<file>:<line>`, docs/design/spec-kind.md section 1.1",
+    | Remedy::AskOwner => {
+      "state Pekko's behaviour, and take the difference to the owner; when the owner has approved it, cite the \
+       approval behind `CAUTION` as `(YYYY-MM-DD, #<issue>)`, docs/design/spec-kind.md section 1.1"
+    },
     | Remedy::DeclareKind => {
-      "add `// spec-kind: interface`, `boundary` or `impl` before the first `module` of the file"
+      "write one line `// spec-kind: interface`, `boundary` or `impl` before the first `module` of the file"
     },
   }
 }
@@ -88,11 +148,12 @@ fn label(declared: Declared) -> &'static str {
     | Declared::Kind(Kind::Boundary) => "boundary",
     | Declared::Kind(Kind::Impl) => "impl",
     | Declared::Undeclared => "undeclared",
+    | Declared::Unreadable => "unreadable",
   }
 }
 
-/// The `// spec-kind:` line before the first `module`, if any.
-fn header(path: &str, text: &str) -> Result<Declared, String> {
+/// The `// spec-kind:` line before the first `module`, and what is wrong with it.
+fn header(text: &str) -> (Declared, String) {
   let values: Vec<&str> = text
     .lines()
     .take_while(|line| !line.trim_start().starts_with("module "))
@@ -100,49 +161,51 @@ fn header(path: &str, text: &str) -> Result<Declared, String> {
     .map(str::trim)
     .collect();
   match values.as_slice() {
-    | [] => Ok(Declared::Undeclared),
-    | ["interface"] => Ok(Declared::Kind(Kind::Interface)),
-    | ["boundary"] => Ok(Declared::Kind(Kind::Boundary)),
-    | ["impl"] => Ok(Declared::Kind(Kind::Impl)),
-    | [other] => Err(input(path, format!("unknown kind `{other}`"))),
-    | _ => Err(input(path, "more than one `// spec-kind:` line")),
+    | [] => (Declared::Undeclared, "has no `// spec-kind:` line before its first `module`".into()),
+    | ["interface"] => (Declared::Kind(Kind::Interface), String::new()),
+    | ["boundary"] => (Declared::Kind(Kind::Boundary), String::new()),
+    | ["impl"] => (Declared::Kind(Kind::Impl), String::new()),
+    | [other] => (Declared::Unreadable, format!("unknown kind `{other}`")),
+    | _ => (Declared::Unreadable, "more than one `// spec-kind:` line".into()),
   }
 }
 
-/// The entries of `directory`: none when it does not exist, an input error when it cannot be read.
-fn entries(directory: &Path) -> Result<Vec<fs::DirEntry>, String> {
-  match fs::read_dir(directory) {
-    | Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(vec![]),
-    | listing => listing.and_then(Iterator::collect).map_err(|err| input(directory.display(), err)),
-  }
-}
-
-/// Every workspace crate `specs/*.qnt` under `crates/` and every `tools/*/specs/*.qnt` with its header.
-fn specs(root: &Path, product_crates: &[WorkspaceCrate]) -> Result<BTreeMap<String, Declared>, String> {
+/// The files of `directory` with this extension, by repository-relative path.
+fn files(root: &Path, directory: &str, extension: &str) -> Result<BTreeMap<String, String>, String> {
   let mut found = BTreeMap::new();
-  for krate in product_crates {
-    for file in entries(&root.join(&krate.rel_dir).join("specs"))? {
-      let name = file.file_name().to_string_lossy().into_owned();
-      if !name.ends_with(".qnt") {
-        continue;
-      }
-      let path = format!("{}/specs/{name}", krate.rel_dir);
-      let text = fs::read_to_string(file.path()).map_err(|err| input(&path, err))?;
-      found.insert(path.clone(), header(&path, &text)?);
-    }
-  }
-  for package in entries(&root.join("tools"))?.into_iter().filter(|entry| entry.path().is_dir()) {
-    for file in entries(&package.path().join("specs"))? {
-      let name = file.file_name().to_string_lossy().into_owned();
-      if !name.ends_with(".qnt") {
-        continue;
-      }
-      let path = format!("tools/{}/specs/{name}", package.file_name().to_string_lossy());
-      let text = fs::read_to_string(file.path()).map_err(|err| input(&path, err))?;
-      found.insert(path.clone(), header(&path, &text)?);
+  for entry in fs::read_dir(root.join(directory)).map_err(|err| input(directory, err))? {
+    let path = entry.map_err(|err| input(directory, err))?.path();
+    if path.extension().is_some_and(|found| found == extension) {
+      let shown = format!("{directory}/{}", path.file_name().unwrap_or_default().to_string_lossy());
+      let text = fs::read_to_string(&path).map_err(|err| input(&shown, err))?;
+      found.insert(shown, text);
     }
   }
   Ok(found)
+}
+
+/// Every `.qnt` under `crates/` and every `tools/*/specs/*.qnt` that git tracks or would add, and
+/// one error for each file under `crates/` that lies in no `specs/` directory.
+fn specs(root: &Path) -> Result<(BTreeMap<String, Spec>, Vec<String>), String> {
+  let (mut found, mut errors) = (BTreeMap::new(), vec![]);
+  for path in git_paths(root, &["ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", "*.qnt"])? {
+    let parts: Vec<&str> = path.split('/').collect();
+    let in_specs = parts.iter().nth_back(1) == Some(&"specs");
+    if parts[0] != "crates" && !(parts[0] == "tools" && parts.len() == 4 && in_specs) {
+      continue;
+    }
+    let text = match fs::read_to_string(root.join(&path)) {
+      | Err(err) if err.kind() == ErrorKind::NotFound => continue,
+      | read => read.map_err(|err| input(&path, err))?,
+    };
+    if !in_specs {
+      errors.push(input(&path, "lies in no `specs/` directory, so no check would find it"));
+      continue;
+    }
+    let (declared, fault) = header(&text);
+    found.insert(path, Spec { declared, fault, quint: QuintText::parse(&text), text });
+  }
+  Ok((found, errors))
 }
 
 /// The root workspace from `cargo metadata`, and every other manifest with a library.
@@ -234,13 +297,9 @@ fn field<'a>(entry: &'a Value, name: &str, file: &str) -> Result<&'a str, String
 
 /// The positive replays of `mbt-replays/*.json`, by spec.
 fn replays(root: &Path, workspace: &Workspace) -> Result<BTreeMap<String, Vec<Replay>>, String> {
-  let directory = fs::read_dir(root.join("mbt-replays")).map_err(|err| input("mbt-replays", err))?;
   let mut by_spec: BTreeMap<String, Vec<Replay>> = BTreeMap::new();
-  for file in directory.flatten() {
-    let name = file.file_name().to_string_lossy().into_owned();
-    let Some(id) = name.strip_suffix(".json") else { continue };
-    let file = format!("mbt-replays/{name}");
-    let text = fs::read_to_string(root.join(&file)).map_err(|err| input(&file, err))?;
+  for (file, text) in files(root, "mbt-replays", "json")? {
+    let id = file.trim_start_matches("mbt-replays/").trim_end_matches(".json").to_owned();
     let entry: Value = serde_json::from_str(&text).map_err(|err| input(&file, err))?;
     if entry["role"] != "positive" {
       continue;
@@ -257,42 +316,157 @@ fn replays(root: &Path, workspace: &Workspace) -> Result<BTreeMap<String, Vec<Re
         (package.to_owned(), class)
       })
       .collect();
-    let host = if under_src(source) { Host::InCrate } else { Host::External };
-    let replay = Replay { id: id.to_owned(), host, inside: format!("runs from {source}"), named };
+    let replay = Replay { id, source: source.to_owned(), code: without_comments(&code), named };
     by_spec.entry(field(&entry, "spec", &file)?.to_owned()).or_default().push(replay);
   }
   Ok(by_spec)
+}
+
+/// What `quint-verify/*.json` checks, by spec.
+fn registrations(root: &Path) -> Result<BTreeMap<String, Registered>, String> {
+  let mut by_spec = BTreeMap::new();
+  for (file, text) in files(root, "quint-verify", "json")? {
+    let entry: Value = serde_json::from_str(&text).map_err(|err| input(&file, err))?;
+    let registered = Registered {
+      main:      field(&entry, "main", &file)?.into(),
+      invariant: field(&entry, "invariant", &file)?.into(),
+    };
+    by_spec.insert(field(&entry, "spec", &file)?.to_owned(), registered);
+  }
+  Ok(by_spec)
+}
+
+/// The lasting differences from Pekko that a user can see.
+fn visible_differences(root: &Path) -> Result<usize, String> {
+  let mut visible = 0;
+  for (file, text) in files(root, DIFFERENCES, "yaml")? {
+    let entry: Difference = serde_saphyr::from_str(&text).map_err(|err| input(file, err))?;
+    visible += usize::from(entry.status != "open" && entry.api_visible != Some(false));
+  }
+  Ok(visible)
 }
 
 fn off_surface(replay: &Replay) -> Vec<&str> {
   replay.named.iter().filter(|(_, class)| **class == Package::Other).map(|(name, _)| name.as_str()).collect()
 }
 
-fn replay_findings(declared: Declared, replays: &[Replay]) -> Vec<(Verdict, String)> {
-  let Declared::Kind(claim) = declared else { return vec![] };
-  replays
-    .iter()
-    .filter_map(|replay| {
-      let exposure = replay_surface(&replay.named.values().map(|class| package_surface(*class)).collect::<Vec<_>>());
-      let verdict = replay_verdict(claim, replay.host, exposure);
-      let detail = match verdict {
-        | Verdict::Allowed => return None,
-        | Verdict::InterfaceReplayInCrate => replay.inside.clone(),
-        | Verdict::InterfaceReplayOffSurface | Verdict::KindUndeclared => {
-          format!("names {}", off_surface(replay).join(", "))
-        },
-      };
-      Some((verdict, format!("replay {} {detail}", replay.id)))
-    })
-    .collect()
+fn replay_findings(claim: Kind, replays: &[Replay]) -> Vec<Finding> {
+  let finding = |replay: &Replay| {
+    let exposure = replay_surface(&replay.named.values().map(|class| package_surface(*class)).collect::<Vec<_>>());
+    let verdict = replay_verdict(claim, replay.host(), exposure);
+    let detail = match replay.host() {
+      | Host::InCrate => format!("runs from {}", replay.source),
+      | Host::External => format!("names {}", off_surface(replay).join(", ")),
+    };
+    (verdict, format!("replay {} {detail}", replay.id))
+  };
+  replays.iter().map(finding).collect()
 }
 
-fn listing(specs: &BTreeMap<String, Declared>, replays: &BTreeMap<String, Vec<Replay>>) -> String {
+/// The contract file that each `impl` spec keeps, or why it keeps none.
+fn ties<'a>(
+  specs: &'a BTreeMap<String, Spec>,
+  registered: &BTreeMap<String, Registered>,
+) -> BTreeMap<&'a str, Result<String, String>> {
+  let tie = |path: &str, spec: &Spec| {
+    let Some((rules, file)) = spec.quint.contract_import() else {
+      return Err("has not one line `import <x>_rules as contract from \"<file>\"`".into());
+    };
+    let above = beside(path, &format!("{file}.qnt"));
+    let stated = specs.get(&above).filter(|above| above.quint.has_rules(rules)).map(|above| above.declared);
+    if !matches!(stated, Some(Declared::Kind(Kind::Interface | Kind::Boundary))) {
+      return Err(format!(
+        "imports `{rules}` from {above}, which is no `interface` or `boundary` spec with that contract"
+      ));
+    }
+    spec.quint.keeps_its_contract(registered.get(path)).map(|()| above)
+  };
+  let models = specs.iter().filter(|(_, spec)| spec.declared == Declared::Kind(Kind::Impl));
+  models.map(|(path, spec)| (path.as_str(), tie(path, spec))).collect()
+}
+
+/// The repository-relative path of `file`, which the spec at `path` names from its own directory.
+fn beside(path: &str, file: &str) -> String {
+  let mut parts: Vec<&str> = path.split('/').collect();
+  parts.pop();
+  for part in file.split('/') {
+    match part {
+      | "." => {},
+      | ".." => drop(parts.pop()),
+      | _ => parts.push(part),
+    }
+  }
+  parts.join("/")
+}
+
+fn signs(path: &str, spec: &Spec, replays: &[Replay], contract: Result<(), String>) -> Vec<(Sign, String)> {
+  let mut seen = vec![];
+  if let Some(replay) = replays.iter().find(|replay| words(&replay.code).any(|word| word == "test_support")) {
+    seen.push((Sign::HiddenItem, format!("replay {} uses `test_support`", replay.id)));
+  }
+  let named: BTreeSet<&str> = replays.iter().flat_map(|replay| words(&replay.code)).collect();
+  let unseen: Vec<&str> = spec.quint.state().into_iter().filter(|name| !names_state(&named, name)).collect();
+  if !unseen.is_empty() {
+    seen.push((Sign::StateNotSeen, format!("no replay names {}", unseen.join(", "))));
+  }
+  if !path.starts_with(WITHOUT_PEKKO) && !cites_pekko(&spec.text) {
+    seen.push((Sign::NoPekkoLines, "cites no line of Pekko".into()));
+  }
+  if has_unapproved_caution(&spec.text) {
+    seen.push((Sign::Caution, "says CAUTION and cites no `(YYYY-MM-DD, #<issue>)` behind it in that paragraph".into()));
+  }
+  seen.extend(contract.err().map(|missing| (Sign::NoContract, missing)));
+  seen
+}
+
+/// The findings on every spec. A spec of a tool, or of the examples alone, only declares its kind.
+fn findings<'a>(
+  specs: &'a BTreeMap<String, Spec>,
+  replays: &BTreeMap<String, Vec<Replay>>,
+  registered: &BTreeMap<String, Registered>,
+) -> BTreeMap<&'a str, Vec<Finding>> {
+  let ties = ties(specs, registered);
+  let is_kept = |path: &str| ties.values().flatten().any(|above| above == path);
+  let contract = |path: &str, spec: &Spec| match ties.get(path) {
+    | Some(tie) => tie.clone().map(drop),
+    | None if spec.quint.is_library() && is_kept(path) => Ok(()),
+    | None if spec.quint.is_library() => Err("no `impl` spec keeps the contract of this file of rules".into()),
+    | None => spec.quint.checks_its_contract(registered.get(path)),
+  };
+  let judge = |path: &str, spec: &Spec| {
+    let mut found = vec![(header_verdict(spec.declared), spec.fault.clone())];
+    let Declared::Kind(claim) = spec.declared else { return found };
+    let mine = replays.get(path).map(Vec::as_slice).unwrap_or_default();
+    found.extend(replay_findings(claim, mine));
+    let of_examples = !mine.is_empty() && mine.iter().all(|replay| replay.source.starts_with("examples/"));
+    if path.starts_with("crates/") && !of_examples {
+      let signs = signs(path, spec, mine, contract(path, spec));
+      found.extend(signs.into_iter().map(|(sign, detail)| (sign_verdict(claim, sign), detail)));
+    }
+    found.retain(|(verdict, _)| *verdict != Verdict::Allowed);
+    found
+  };
+  specs.iter().map(|(path, spec)| (path.as_str(), judge(path, spec))).collect()
+}
+
+fn codes(found: &[Finding]) -> String {
+  let mut codes: Vec<&str> = found.iter().map(|(verdict, _)| code(*verdict)).collect();
+  codes.dedup();
+  codes.join(", ")
+}
+
+fn listing(
+  specs: &BTreeMap<String, Spec>,
+  replays: &BTreeMap<String, Vec<Replay>>,
+  found: &BTreeMap<&str, Vec<Finding>>,
+) -> String {
   let mut out = String::new();
-  for (path, declared) in specs {
-    out.push_str(&format!("{path} {}\n", label(*declared)));
+  for (path, spec) in specs {
+    let codes = codes(&found[path.as_str()]).replace(' ', "");
+    let codes = if codes.is_empty() { "-" } else { &codes };
+    out.push_str(&format!("{path} {} {codes}\n", label(spec.declared)));
     for replay in replays.get(path).into_iter().flatten() {
-      let host = if replay.host == Host::External { "external" } else { "in-crate" };
+      let host = if replay.host() == Host::External { "external" } else { "in-crate" };
       let off = off_surface(replay);
       let off = if off.is_empty() { "-".to_owned() } else { off.join(",") };
       out.push_str(&format!("  {} {host} non-library:{off}\n", replay.id));
@@ -301,24 +475,126 @@ fn listing(specs: &BTreeMap<String, Declared>, replays: &BTreeMap<String, Vec<Re
   out
 }
 
-/// The report: `[CODE] <path>: <detail>` and its `fix:` line, one pair per finding.
-fn findings(specs: &BTreeMap<String, Declared>, replays: &BTreeMap<String, Vec<Replay>>) -> Vec<String> {
-  let mut found: Vec<(String, Verdict, String)> = vec![];
-  for (path, declared) in specs {
-    let mine = replays.get(path).map(Vec::as_slice).unwrap_or_default();
-    found.extend(replay_findings(*declared, mine).into_iter().map(|(verdict, detail)| (path.clone(), verdict, detail)));
-    found.push((
-      path.clone(),
-      header_verdict(*declared),
-      "has no `// spec-kind:` line before its first `module`".to_owned(),
-    ));
+/// What the list lets pass and what it does not.
+#[derive(Default)]
+struct Report {
+  /// The specs behind an accepted row, each with its codes.
+  listed:   Vec<(String, String)>,
+  errors:   Vec<String>,
+  certain:  usize,
+  reasoned: usize,
+  /// The list is there and has no row left.
+  is_empty: bool,
+}
+
+impl Report {
+  fn judge(&mut self, path: &str, found: &[Finding], row: Row, base: Base) {
+    let verdicts: Vec<Verdict> = found.iter().map(|(verdict, _)| *verdict).collect();
+    let left = if found.is_empty() { "nothing".to_owned() } else { codes(found) };
+    let (code, detail, fix) = match spec_verdict(&verdicts, row, base) {
+      | RowVerdict::Clear | RowVerdict::RowBroken => return,
+      | RowVerdict::Listed => {
+        self.listed.push((path.to_owned(), left));
+        self.certain += usize::from(spec_weight(&verdicts) == Weight::Certain);
+        self.reasoned += usize::from(row == Row::Reasoned);
+        return;
+      },
+      | RowVerdict::Stopped => {
+        let stops = |weight| weight == Weight::Fatal || (weight == Weight::Certain && row == Row::Absent);
+        for (verdict, detail) in found.iter().filter(|(verdict, _)| stops(finding_weight(*verdict))) {
+          let fix = hint(*verdict).map_or("", advice);
+          self.errors.push(format!("[{}] {path}: {detail}\n  fix: {fix}", code(*verdict)));
+        }
+        return;
+      },
+      | RowVerdict::RowUnused => {
+        ("ROW_UNUSED", "has a row, and there is nothing left to separate".to_owned(), "delete the row")
+      },
+      | RowVerdict::RowAdded => (
+        "ROW_ADDED",
+        format!("has a new row for {left}, but the base has the spec without one"),
+        "separate the spec; only a spec that the base does not have may get a row",
+      ),
+      | RowVerdict::RowRemoved => {
+        ("ROW_REMOVED", format!("has lost its row and still shows {left}"), "separate the spec, or put the row back")
+      },
+      | RowVerdict::ReasonMissing => (
+        "REASON_MISSING",
+        format!("has a row without a reason for {left}"),
+        "write `<path>  # <reason>`, and keep the reason as long as the row; docs/design/spec-kind.md section 5 names \
+         the reasons that count",
+      ),
+    };
+    self.errors.push(format!("[{code}] {path}: {detail}\n  fix: {fix}, in {LIST}"));
   }
-  found
-    .into_iter()
-    .filter_map(|(path, verdict, detail)| {
-      hint(verdict).map(|remedy| format!("[{}] {path}: {detail}\n  fix: {}", code(verdict), advice(remedy)))
-    })
-    .collect()
+
+  /// The rows, their number, the visible differences and what is new here. A line with nothing to
+  /// say is left out. All but the rows are annotations in GitHub Actions as well.
+  fn print(&self, visible_differences: usize, news: Vec<String>) {
+    for (path, codes) in &self.listed {
+      eprintln!("warning[unseparated-spec]: {path}: {codes}");
+    }
+    let in_ci = env::var("GITHUB_ACTIONS").as_deref() == Ok("true");
+    let warn = |code: &str, line: &str| {
+      eprintln!("warning[{code}]: {line}");
+      if in_ci {
+        println!("::warning title=spec-kind::{line}");
+      }
+    };
+    let rows = self.listed.len();
+    if rows > 0 {
+      let (certain, hints, reasoned) = (self.certain, rows - self.certain, self.reasoned);
+      let kinds = format!("{certain} by a certain finding, {hints} by hints only, {reasoned} with a reason");
+      warn("spec-kind", &format!("specs not separated yet: {rows} ({kinds}), see {LIST}"));
+    }
+    if self.is_empty {
+      let retire = format!("{LIST} has no row left; delete it and remove its rules from `xtask spec-kind`");
+      warn("empty-spec-separation-lock", &retire);
+    }
+    if visible_differences > 0 {
+      let seen = format!("lasting differences from Pekko that users can see: {visible_differences}");
+      warn("spec-kind", &format!("{seen}, see {DIFFERENCES}/"));
+    }
+    for line in news {
+      warn("spec-kind", &line);
+    }
+  }
+}
+
+/// What this tree adds to the list, changes behind a row, and adds of internal specs.
+fn news(
+  root: &Path,
+  base: &BaseTree,
+  here: &List,
+  listed: &[(String, String)],
+  specs: &BTreeMap<String, Spec>,
+) -> Result<Vec<String>, String> {
+  let rows = here.rows.iter().filter(|(path, _)| base.of(path) == Base::NewSpec);
+  let added: Vec<String> = rows.map(|(path, entry)| format!("{path} ({})", entry.reason)).collect();
+  let mut changed = vec![];
+  for (path, _) in listed {
+    if base.is_changed(root, path, &specs[path].text)? {
+      changed.push(path.clone());
+    }
+  }
+  let is_new_internal = |path: &str, spec: &Spec| {
+    path.starts_with("crates/")
+      && !base.has_spec(path)
+      && matches!(spec.declared, Declared::Kind(Kind::Boundary | Kind::Impl))
+  };
+  let internal: Vec<String> = specs
+    .iter()
+    .filter(|(path, spec)| is_new_internal(path, spec))
+    .map(|(path, spec)| format!("{path} ({} lines)", spec.text.lines().count()))
+    .collect();
+  let news = [("new rows", added), ("changed here and still not separated", changed), ("new internal specs", internal)];
+  Ok(
+    news
+      .into_iter()
+      .filter(|(_, names)| !names.is_empty())
+      .map(|(what, names)| format!("{what}: {}", names.join(", ")))
+      .collect(),
+  )
 }
 
 pub fn execute(args: &[String]) -> Result<(), String> {
@@ -329,16 +605,36 @@ pub fn execute(args: &[String]) -> Result<(), String> {
   };
   let root = Path::new(root);
   let product_crates = load_product_crates(root).map_err(|err| input("workspace-crates", err))?;
-  let specs = specs(root, &product_crates)?;
+  let (specs, stray) = specs(root)?;
   let replays = replays(root, &workspace(root, &product_crates)?)?;
+  let found = findings(&specs, &replays, &registrations(root)?);
   if list {
-    print!("{}", listing(&specs, &replays));
+    print!("{}", listing(&specs, &replays, &found));
   }
-  let found = findings(&specs, &replays);
-  if found.is_empty() {
+  let base = BaseTree::read(root)?;
+  let here = List::read(root)?;
+  let mut report = Report { errors: stray, ..Report::default() };
+  if base.as_ref().is_some_and(BaseTree::has_list) && here.is_none() {
+    report.errors.push(format!(
+      "[LIST_GONE] {LIST}: the base has the list and this tree has none\n  fix: put it back, empty when no row is \
+       left; a change that retires the list removes its rules from `xtask spec-kind` as well"
+    ));
+  }
+  report.is_empty = here.as_ref().is_some_and(|list| list.rows.is_empty() && list.errors.is_empty());
+  let here = here.unwrap_or_default();
+  report.errors.extend(here.errors.iter().cloned());
+  let paths: BTreeSet<&str> = found.keys().copied().chain(here.rows.keys().map(String::as_str)).collect();
+  for path in paths {
+    let found = found.get(path).map(Vec::as_slice).unwrap_or_default();
+    let row = here.rows.get(path).map_or(Row::Absent, |entry| entry.row);
+    report.judge(path, found, row, base.as_ref().map_or(Base::NotCompared, |base| base.of(path)));
+  }
+  let news = base.map_or(Ok(vec![]), |base| news(root, &base, &here, &report.listed, &specs))?;
+  report.print(visible_differences(root)?, news);
+  if report.errors.is_empty() {
     println!("spec-kind: ok ({} specs)", specs.len());
     Ok(())
   } else {
-    Err(found.join("\n"))
+    Err(report.errors.join("\n"))
   }
 }

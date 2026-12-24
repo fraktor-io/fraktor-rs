@@ -2,7 +2,8 @@
   "rust_paths": [
     "tools/xtask/spec-kind-domain/Cargo.toml",
     "tools/xtask/spec-kind-domain/src/*",
-    "tools/xtask/specs/spec_kind.qnt"
+    "tools/xtask/specs/spec_kind.qnt",
+    "tools/xtask/specs/spec_separation.qnt"
   ],
   "src_dir": "tooling",
   "lean_paths": [
@@ -12,7 +13,7 @@
   "axioms_file": "tooling/SpecKind/Axioms.lean",
   "extract": {
     "crate_dir": "tools/xtask/spec-kind-domain",
-    "start_from": "crate::package_surface,crate::replay_surface,crate::replay_verdict,crate::header_verdict,crate::hint",
+    "start_from": "crate::package_surface,crate::replay_surface,crate::replay_verdict,crate::header_verdict,crate::sign_verdict,crate::hint,crate::finding_weight,crate::heavier,crate::spec_weight,crate::list_verdict,crate::spec_verdict",
     "rustc_cap_lints": true,
     "cargo_args": ["--lib"],
     "llbc_name": "SpecKind.llbc",

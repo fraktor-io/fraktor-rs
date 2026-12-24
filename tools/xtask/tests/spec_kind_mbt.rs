@@ -3,8 +3,9 @@
 //! becomes a repository on disk (a Cargo workspace with two library crates under
 //! `crates/` and an examples package, a tool in its own workspace under `tools/`,
 //! the spec files and `mbt-replays/`), and the report the command prints is
-//! compared with the model's. The tests after the replay pin how the command reads
-//! replay sources, which the model abstracts to a host and the packages named.
+//! compared with the model's. The model is older than the rules for contracts, so every
+//! `boundary` and `impl` spec has a row in the list. The tests after the replay pin how the
+//! command reads replay sources, which the model abstracts to a host and the packages named.
 use std::{
   collections::{BTreeMap, BTreeSet},
   env, fs,
@@ -15,7 +16,10 @@ use std::{
 
 use serde_json::Value;
 use spec_kind_domain::Verdict;
-use workflow_verify::xtask_cli;
+
+#[path = "spec_kind/repository.rs"]
+mod repository;
+use repository::{create, manifest, run_cli, spec_kind, write, LIST};
 
 const TRACES: &str = include_str!("spec_kind_traces.json");
 /// The root workspace members; `tools/demo-tool` is a workspace of its own, as the real tools are.
@@ -44,39 +48,35 @@ fn text(value: &Value) -> &str {
   value.as_str().expect("a string")
 }
 
-fn write(root: &Path, path: &str, body: &str) {
-  let file = root.join(path);
-  fs::create_dir_all(file.parent().unwrap()).unwrap();
-  fs::write(file, body).unwrap();
+fn fresh_root() -> PathBuf {
+  root_with(&MEMBERS)
 }
 
-fn fresh_root() -> PathBuf {
+fn root_with(members: &[(&str, &str)]) -> PathBuf {
   let root = env::temp_dir().join(format!("spec-kind-{}-{}", id(), TREES.fetch_add(1, Ordering::Relaxed)));
-  let package = |name: &str| format!("[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2021\"\n");
-  for (name, dir) in MEMBERS {
-    write(&root, &format!("{dir}/Cargo.toml"), &package(name));
-    write(&root, &format!("{dir}/src/lib.rs"), "");
-  }
-  write(&root, "tools/demo-tool/Cargo.toml", &(package("demo-tool") + "\n[workspace]\n"));
-  write(&root, "tools/demo-tool/src/lib.rs", "");
-  let list: Vec<String> = MEMBERS.iter().map(|(_, dir)| format!("\"{dir}\"")).collect();
-  write(&root, "Cargo.toml", &format!("[workspace]\nmembers = [{}]\nresolver = \"2\"\n", list.join(", ")));
-  fs::create_dir_all(root.join("mbt-replays")).unwrap();
+  create(&root, members);
   root
 }
 
-/// Write one trace state as a repository: specs with their headers, and each replay
-/// with `target_crate` `lib-a` and a source that names its `extra` package by `use` only. An
-/// in-crate source sits directly in `src/`, two directories down, or in `src/tests/`.
+/// Write one trace state as a repository: specs with their headers, a row for each spec that
+/// declares a weaker kind, and each replay with `target_crate` `lib-a` and a source that names its
+/// `extra` package by `use` only. An in-crate source sits directly in `src/`, two directories down,
+/// or in `src/tests/`.
 fn write_state(root: &Path, state: &Value) {
+  let mut rows = BTreeSet::new();
   for pair in state["specs"]["#map"].as_array().expect("an ITF map") {
-    let header = match text(&pair[1]) {
+    let (path, declared) = (text(&pair[0]), text(&pair[1]));
+    let header = match declared {
       | "absent" => continue,
       | "none" => String::new(),
       | kind => format!("// spec-kind: {kind}\n"),
     };
-    write(root, text(&pair[0]), &format!("// SPDX-License-Identifier: Apache-2.0\n{header}module m {{}}\n"));
+    write(root, path, &format!("// SPDX-License-Identifier: Apache-2.0\n{header}module m {{}}\n"));
+    if ["boundary", "impl"].contains(&declared) {
+      rows.insert(format!("{path}\n"));
+    }
   }
+  write(root, LIST, &rows.into_iter().collect::<String>());
   for (n, replay) in members(&state["replays"]).iter().enumerate() {
     let extra = text(&replay["extra"]);
     let uses = if extra.is_empty() { String::new() } else { format!("use {}::Probe;\n", extra.replace('-', "_")) };
@@ -92,10 +92,6 @@ fn write_state(root: &Path, state: &Value) {
     });
     write(root, &format!("mbt-replays/replay-{n}.json"), &entry.to_string());
   }
-}
-
-fn run_cli(root: &Path) -> Output {
-  xtask_cli().arg("spec-kind").arg(root).output().unwrap()
 }
 
 /// What the command reported: whether it passed, and every `[CODE] <path>:` line.
@@ -171,12 +167,21 @@ fn undeclared_accepted() {
   assert_eq!(replay("undeclared_accepted"), Err(expected));
 }
 
+/// The code of a verdict that this model has.
 fn code(verdict: Verdict) -> Option<&'static str> {
   match verdict {
     | Verdict::Allowed => None,
     | Verdict::InterfaceReplayInCrate => Some("INTERFACE_REPLAY_IN_CRATE"),
     | Verdict::InterfaceReplayOffSurface => Some("INTERFACE_REPLAY_OFF_SURFACE"),
     | Verdict::KindUndeclared => Some("KIND_UNDECLARED"),
+    // `spec_separation_mbt.rs` replays the codes of these.
+    | Verdict::HiddenItem
+    | Verdict::NoContractForm
+    | Verdict::NoContractAbove
+    | Verdict::StateNotSeen
+    | Verdict::NoPekkoLines
+    | Verdict::CautionNotApproved
+    | Verdict::KindUnreadable => None,
   }
 }
 
@@ -194,26 +199,31 @@ fn spec_kind_traces_cover_every_verdict() {
   }
 }
 
-/// The header reader outside the model: a line after `module` is no header, and a kind must be
-/// known.
+/// The header reader outside the model: a line after `module` is no header, a kind must be known,
+/// and there is one. A header that cannot be read does not hide the next one.
 #[test]
 fn spec_kind_reads_headers_and_kinds() {
   let root = fresh_root();
   write(&root, "crates/lib-a/specs/late.qnt", "module m {}\n// spec-kind: interface\n");
-  let stderr = String::from_utf8(run_cli(&root).stderr).unwrap();
-  assert!(stderr.starts_with("[KIND_UNDECLARED] crates/lib-a/specs/late.qnt: "), "{stderr}");
   write(&root, "crates/lib-b/specs/odd.qnt", "// spec-kind: contract\nmodule m {}\n");
+  write(&root, "crates/lib-b/specs/twice.qnt", "// spec-kind: impl\n// spec-kind: interface\nmodule m {}\n");
   let output = run_cli(&root);
   fs::remove_dir_all(&root).unwrap();
   assert_eq!(output.status.code(), Some(1));
+  let fix =
+    "  fix: write one line `// spec-kind: interface`, `boundary` or `impl` before the first `module` of the file";
   assert_eq!(
     String::from_utf8(output.stderr).unwrap(),
-    "[SPEC_KIND_INPUT] crates/lib-b/specs/odd.qnt: unknown kind `contract`\n"
+    format!(
+      "[KIND_UNDECLARED] crates/lib-a/specs/late.qnt: has no `// spec-kind:` line before its first `module`\n{fix}\n\
+       [SPEC_KIND_INPUT] crates/lib-b/specs/odd.qnt: unknown kind `contract`\n{fix}\n\
+       [SPEC_KIND_INPUT] crates/lib-b/specs/twice.qnt: more than one `// spec-kind:` line\n{fix}\n"
+    )
   );
 }
 
-/// The exact report lines outside the `(code, path)` pairs the replay compares: the detail naming
-/// the package, the `fix:` line, and `--list`.
+/// The exact lines outside the `(code, path)` pairs the replay compares: the detail naming the
+/// package, the `fix:` line and `--list`. A tree without a list and without records has no totals.
 #[test]
 fn spec_kind_prints_details_hints_and_listing() {
   let root = fresh_root();
@@ -221,12 +231,13 @@ fn spec_kind_prints_details_hints_and_listing() {
   write(&root, "crates/lib-a/tests/r.rs", "");
   let entry = r#"{"spec": "crates/lib-a/specs/a.qnt", "source": "crates/lib-a/tests/r.rs", "target_crate": "demo-examples", "role": "positive"}"#;
   write(&root, "mbt-replays/r.json", entry);
-  let output = xtask_cli().arg("spec-kind").arg(&root).arg("--list").output().unwrap();
+  let output = spec_kind(&root).arg("--list").output().unwrap();
   fs::remove_dir_all(&root).unwrap();
   assert_eq!(output.status.code(), Some(1));
   assert_eq!(
     String::from_utf8(output.stdout).unwrap(),
-    "crates/lib-a/specs/a.qnt interface\n  r external non-library:demo-examples\n"
+    "crates/lib-a/specs/a.qnt interface INTERFACE_REPLAY_OFF_SURFACE,NO_PEKKO_LINES\n  r external \
+     non-library:demo-examples\n"
   );
   assert_eq!(
     String::from_utf8(output.stderr).unwrap(),
@@ -300,53 +311,38 @@ fn spec_kind_skips_negative_registrations() {
   assert_eq!((output.status.code(), String::from_utf8(output.stderr).unwrap()), (Some(0), String::new()));
 }
 
-/// Specs under `tools/*/specs` are read, two header lines are an input error, and a repository
-/// without `mbt-replays/` cannot be checked.
+/// Specs under `tools/*/specs` only declare a kind.
 #[test]
-fn spec_kind_reads_tools_specs_and_rejects_bad_inputs() {
+fn spec_kind_reads_the_header_of_a_tool() {
   let root = fresh_root();
   write(&root, "tools/demo-tool/specs/t.qnt", "module m {}\n");
   let stderr = String::from_utf8(run_cli(&root).stderr).unwrap();
   assert!(stderr.starts_with("[KIND_UNDECLARED] tools/demo-tool/specs/t.qnt: "), "{stderr}");
-  write(&root, "tools/demo-tool/specs/t.qnt", "// spec-kind: impl\n// spec-kind: interface\nmodule m {}\n");
-  let stderr = String::from_utf8(run_cli(&root).stderr).unwrap();
-  assert_eq!(stderr, "[SPEC_KIND_INPUT] tools/demo-tool/specs/t.qnt: more than one `// spec-kind:` line\n");
   write(&root, "tools/demo-tool/specs/t.qnt", "// spec-kind: impl\nmodule m {}\n");
-  fs::remove_dir_all(root.join("mbt-replays")).unwrap();
   let output = run_cli(&root);
   fs::remove_dir_all(&root).unwrap();
-  assert_eq!(output.status.code(), Some(1));
-  assert!(String::from_utf8(output.stderr).unwrap().starts_with("[SPEC_KIND_INPUT] mbt-replays: "));
+  assert_eq!((output.status.code(), String::from_utf8(output.stderr).unwrap()), (Some(0), String::new()));
 }
 
-/// A `specs` entry the command cannot list is an input error, not an empty directory.
+/// A repository without one of the directories, or without git, cannot be checked.
 #[test]
-fn spec_kind_fails_closed_on_an_unreadable_specs_directory() {
-  let root = fresh_root();
-  write(&root, "crates/lib-a/specs", "");
-  let output = run_cli(&root);
-  fs::remove_dir_all(&root).unwrap();
-  assert_eq!(output.status.code(), Some(1));
-  let stderr = String::from_utf8(output.stderr).unwrap();
-  let shown = root.join("crates/lib-a/specs").display().to_string();
-  assert!(stderr.starts_with(&format!("[SPEC_KIND_INPUT] {shown}: ")), "{stderr}");
+fn spec_kind_fails_closed_on_a_missing_input() {
+  for missing in ["mbt-replays", "quint-verify", "docs/pekko-differences", ".git"] {
+    let root = fresh_root();
+    fs::remove_dir_all(root.join(missing)).unwrap();
+    let output = run_cli(&root);
+    fs::remove_dir_all(&root).unwrap();
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    let shown = if missing == ".git" { "git ls-files" } else { missing };
+    assert_eq!(output.status.code(), Some(1), "{missing}");
+    assert!(stderr.starts_with(&format!("[SPEC_KIND_INPUT] {shown}")), "{stderr}");
+  }
 }
 
 #[test]
 fn spec_kind_grouped_layout_matches_flat_layout_and_fails_on_hidden_or_zero_crates() {
-  let root = env::temp_dir().join(format!("spec-kind-grouped-{}-{}", id(), TREES.fetch_add(1, Ordering::Relaxed)));
-  let package = |name: &str| format!("[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2021\"\n");
-  for (name, dir) in [("lib-a", "crates/actor/lib-a"), ("lib-b", "crates/stream/lib-b"), ("demo-examples", "examples")]
-  {
-    write(&root, &format!("{dir}/Cargo.toml"), &package(name));
-    write(&root, &format!("{dir}/src/lib.rs"), "");
-  }
-  write(
-    &root,
-    "Cargo.toml",
-    "[workspace]\nmembers = [\"crates/actor/lib-a\", \"crates/stream/lib-b\", \"examples\"]\nresolver = \"2\"\n",
-  );
-  fs::create_dir_all(root.join("mbt-replays")).unwrap();
+  let root =
+    root_with(&[("lib-a", "crates/actor/lib-a"), ("lib-b", "crates/stream/lib-b"), ("demo-examples", "examples")]);
   write(&root, "crates/actor/lib-a/specs/a.qnt", "// spec-kind: interface\nmodule m {}\n");
   write(&root, "crates/stream/lib-b/specs/b.qnt", "module m {}\n");
   write(&root, "crates/actor/lib-a/tests/r.rs", "use lib_b::Probe;\n");
@@ -365,7 +361,7 @@ fn spec_kind_grouped_layout_matches_flat_layout_and_fails_on_hidden_or_zero_crat
   assert!(!stderr.contains("INTERFACE_REPLAY_OFF_SURFACE"), "grouped library lib-b must be recognized:\n{stderr}");
 
   // Hiding a crate (unregistered Cargo.toml under crates/) fails naming its manifest.
-  write(&root, "crates/actor/rogue/Cargo.toml", &package("lib-rogue"));
+  write(&root, "crates/actor/rogue/Cargo.toml", &manifest("lib-rogue"));
   write(&root, "crates/actor/rogue/src/lib.rs", "");
   let hidden = run_cli(&root);
   fs::remove_dir_all(&root).unwrap();
@@ -374,11 +370,7 @@ fn spec_kind_grouped_layout_matches_flat_layout_and_fails_on_hidden_or_zero_crat
   assert!(hidden_err.contains("crates/actor/rogue/Cargo.toml"), "{hidden_err}");
 
   // Zero workspace crates under crates/ fails.
-  let empty = env::temp_dir().join(format!("spec-kind-empty-{}-{}", id(), TREES.fetch_add(1, Ordering::Relaxed)));
-  write(&empty, "examples/Cargo.toml", &package("demo-examples"));
-  write(&empty, "examples/src/lib.rs", "");
-  write(&empty, "Cargo.toml", "[workspace]\nmembers = [\"examples\"]\nresolver = \"2\"\n");
-  fs::create_dir_all(empty.join("mbt-replays")).unwrap();
+  let empty = root_with(&[("demo-examples", "examples")]);
   let empty_out = run_cli(&empty);
   fs::remove_dir_all(&empty).unwrap();
   assert_eq!(empty_out.status.code(), Some(1));
