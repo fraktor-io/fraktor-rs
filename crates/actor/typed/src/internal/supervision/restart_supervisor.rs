@@ -17,7 +17,7 @@
 //! `BehaviorInterceptor` implementing `SupervisorStrategy::restart` and
 //! `SupervisorStrategy::restart_with_backoff`.
 
-use alloc::{boxed::Box, collections::VecDeque, vec::Vec};
+use alloc::{boxed::Box, collections::VecDeque, string::String, vec::Vec};
 use core::{
   any::{Any, TypeId},
   convert::Infallible,
@@ -25,7 +25,10 @@ use core::{
   time::Duration,
 };
 
-use fraktor_actor_kernel::kernel::actor::supervision::{ActorError, FailureCause};
+use fraktor_actor_kernel::kernel::actor::{
+  error::IllegalStateException,
+  supervision::{ActorError, FailureCause},
+};
 use spin::Mutex;
 
 use crate::{
@@ -681,9 +684,6 @@ impl<T: Send + 'static> BehaviorInterceptor<T> for RestartSupervisor<T> {
     target: &SignalTarget<'_, T>,
   ) -> Result<Behavior<T>, ActorError> {
     if self.is_restarting() {
-      if matches!(signal, Signal::PostStop | Signal::PreRestart) {
-        return target.apply(ctx, signal);
-      }
       if let Some(terminated) = signal.terminated() {
         let ready_to_restart = {
           let mut guard = self.state.lock();
@@ -725,15 +725,17 @@ impl<T: Send + 'static> BehaviorInterceptor<T> for RestartSupervisor<T> {
           let mut guard = self.state.lock();
           if let Some(progress) = guard.in_progress.as_mut() {
             progress.got_scheduled_restart = true;
-            progress.waiting_children.is_empty()
+            Some(progress.waiting_children.is_empty())
           } else {
-            false
+            None
           }
         };
-        if ready {
-          self.restart_completed(ctx, false)
-        } else {
-          Ok(Behaviors::same())
+        match ready {
+          | Some(true) => self.restart_completed(ctx, false),
+          | Some(false) => Ok(Behaviors::same()),
+          | None => Err(ActorError::from(IllegalStateException::new(String::from(
+            "Unexpected ScheduledRestart when restart not in progress",
+          )))),
         }
       },
       | SupervisorSignal::ResetRestartCount { current, owner_id } if owner_id == self.owner_id => {
