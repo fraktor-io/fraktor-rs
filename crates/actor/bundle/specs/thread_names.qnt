@@ -38,6 +38,9 @@
 //   of the system fails with that error, so the user gets no system, and nobody asks for another thread.
 //   The scheduler starts its thread in its constructor (actor/LightArrayRevolverScheduler.scala:373), and
 //   the constructor of the system calls that one (actor/ActorSystem.scala:996).
+// - `theExitThreadIsNotOfTheFactory`. A system that ends the process after itself starts one thread more
+//   when it ends, for the case that its end takes too long. It does not ask its factory for this thread,
+//   which is called `CoordinatedShutdown-exit` and has no number: actor/CoordinatedShutdown.scala:248-263.
 //
 // Only the first promise, and the names of the pools, have a test in Pekko. The others follow from the
 // lines above.
@@ -63,9 +66,12 @@
 // - a task that fails, and what is logged then: dispatch/ThreadPoolBuilder.scala:256,
 //   actor/ActorSystem.scala:875-924;
 // - a start of the system that fails for another reason than a refused thread;
+// - a system that does not end the process after itself, as is the default. It starts no thread for that:
+//   actor/CoordinatedShutdown.scala:248;
+// - the exit of the process, and a refused thread for it: docs/pekko-differences/2399-refused-thread.yaml;
 // - whether a thread keeps the process alive: docs/pekko-differences/2399-process-ends-with-main.yaml;
-// - when the scheduler starts during the start of the system, and what replaces a scheduler's thread that
-//   has failed: actor/LightArrayRevolverScheduler.scala:307-329;
+// - when the scheduler starts during the start of the system: scheduler_thread.qnt;
+// - what replaces a scheduler's thread that has failed: actor/LightArrayRevolverScheduler.scala:307-329;
 // - virtual threads: dispatch/AbstractDispatcher.scala:456-466.
 //
 // The replay is crates/actor/bundle/tests/thread_names_mbt_test.rs. It runs `stepWithoutPools` on real
@@ -82,6 +88,10 @@ module thread_names_rules {
   // The thread called `<factory>-<number>`.
   type ThreadName = { factory: str, number: int }
   pure val Nowhere: ThreadName = { factory: "", number: 0 }
+
+  // The thread that ends the process when the end of the system takes too long.
+  pure val ExitThread = "CoordinatedShutdown-exit"
+  pure val NoThread = ""
 
   // Which scheduler the system has.
   type Scheduler = str
@@ -118,13 +128,15 @@ module thread_names_rules {
     // How often the task has begun, and the name of the thread on which it began last.
     runs: int -> int,
     ranOn: int -> ThreadName,
+    // The thread that the system has started when it ended.
+    exitThread: str,
   }
 
   pure def fresh(scheduler: Scheduler): Contract = {
     scheduler: scheduler, isUp: false,
     asked: 0, by: Places.mapBy(_ => User), factory: Places.mapBy(_ => ""),
     platform: Places.mapBy(_ => Open), answer: Places.mapBy(_ => Open),
-    runs: Places.mapBy(_ => 0), ranOn: Places.mapBy(_ => Nowhere),
+    runs: Places.mapBy(_ => 0), ranOn: Places.mapBy(_ => Nowhere), exitThread: NoThread,
   }
 
   // What users and the system do. The request gets its place when it takes its number.
@@ -141,6 +153,7 @@ module thread_names_rules {
   pure def begin(c: Contract, n: int, thread: ThreadName): Contract =
     { ...c, runs: c.runs.setBy(n, times => times + 1), ranOn: c.ranOn.set(n, thread) }
   pure def handOver(c: Contract): Contract = { ...c, isUp: true }
+  pure def endWith(c: Contract, thread: str): Contract = { ...c, exitThread: thread }
 
   // The promises.
   pure def everyRequest(c: Contract, holds: int => bool): bool =
@@ -177,6 +190,9 @@ module thread_names_rules {
     quiet implies c.isUp != startIsRefused(c),
   }
 
+  // That it takes no number follows from `numberedInTurn`.
+  pure def theExitThreadIsNotOfTheFactory(c: Contract): bool = c.exitThread.in(Set(NoThread, ExitThread))
+
   pure def contractHolds(c: Contract, quiet: bool): bool = and {
     runsOnce(c, quiet),
     answersAreTrue(c, quiet),
@@ -184,6 +200,7 @@ module thread_names_rules {
     namedAfterTheFactory(c),
     theSchedulerIsFirst(c),
     noSystemWithoutItsScheduler(c, quiet),
+    theExitThreadIsNotOfTheFactory(c),
   }
 }
 
@@ -293,12 +310,12 @@ module thread_names {
   }
 
   // The user ends the system and keeps the factories.
-  action userEndsSystem = all { not(system.hasEnded), go(s, { ...system, hasEnded: true }) }
-  // The user drops the factories and the system while something is under way. Otherwise nothing is left
-  // to see.
+  action userEndsSystem = all { not(system.hasEnded), go(endWith(s, ExitThread), { ...system, hasEnded: true }) }
+  // The user ends the system, and drops it and the factories, while something is under way. Otherwise
+  // nothing is left to see.
   action userLetsGo = all {
     system.held != Set(), not(quiet) or active != Set(),
-    go(s, { ...system, held: Set(), hasEnded: true }),
+    go(endWith(s, ExitThread), { ...system, held: Set(), hasEnded: true }),
   }
 
   // What the platform does.
@@ -347,6 +364,7 @@ module thread_names {
     // The start is one step here.
     c.scheduler == DefaultScheduler implies c.platform.get(1) != Open,
     if (startIsRefused(c)) not(c.isUp) and sys.held == Set() and sys.hasEnded else c.isUp,
+    c.exitThread == (if (c.isUp and sys.hasEnded) ExitThread else NoThread),
     Places.forall(n => and {
       c.by.get(n).in(Set(User, TheScheduler, Pool)),
       c.factory.get(n).in(Names),
@@ -372,10 +390,11 @@ module thread_names {
     nondet askedBy = Places.setOfMaps(NoTask.to(MaxRequests)).oneOf()
     nondet held = Names.powerset().oneOf()
     nondet hasEnded = Bool.oneOf()
+    // `looksRight` leaves no other value.
+    val isUp = scheduler == UsersScheduler or platform.get(1) != Refused
     start(
       {
-        // `looksRight` leaves no other value.
-        scheduler: scheduler, isUp: scheduler == UsersScheduler or platform.get(1) != Refused,
+        scheduler: scheduler, isUp: isUp, exitThread: if (isUp and hasEnded) ExitThread else NoThread,
         asked: asked, by: by, factory: factory, platform: platform, answer: heard,
         runs: Places.mapBy(n => if (n.in(begun)) 1 else 0),
         ranOn: Places.mapBy(n => if (n.in(begun)) { factory: factory.get(n), number: n } else Nowhere),
@@ -435,6 +454,12 @@ module thread_names {
   action answerBugSaysStarted = {
     nondet n = unanswered.filter(k => s.platform.get(k) == Refused).oneOf()
     go(answer(s, n, Started), system)
+  }
+
+  // The system asks its factory for the thread that ends the process.
+  action endBugAsksTheFactory = all {
+    not(system.hasEnded),
+    go(endWith(s, SystemName), { ...system, given: system.given + 1, hasEnded: true }),
   }
 
   // The thread that a renamed factory starts still has the old name.
@@ -497,6 +522,7 @@ module thread_names {
 
   run theFactoryOutlivesItsSystemTest =
     initWith(DefaultScheduler, 0).then(userEndsSystem)
+      .expect(invariant and s.exitThread == "CoordinatedShutdown-exit")
       .then(askOf("sys", NoTask)).then(startOf(2)).then(answerOf(2)).then(beginOf(2))
       .expect(invariant and quiet and ranAs(2, "sys", 2))
 
@@ -554,6 +580,12 @@ module thread_names {
   run answerBugSaysStartedTest =
     initWith(DefaultScheduler, 0).then(askOf("sys", NoTask)).then(refusalOf(2)).then(answerBugSaysStarted)
       .expect(not(answersAreTrue(s, quiet)))
+
+  run endBugAsksTheFactoryTest =
+    initWith(DefaultScheduler, 0).then(endBugAsksTheFactory)
+      .expect(numberedInTurn(s) and not(theExitThreadIsNotOfTheFactory(s)))
+      .then(askOf("sys", NoTask)).then(startOf(2)).then(answerOf(2)).then(beginOf(2))
+      .expect(ranAs(2, "sys", 3) and not(numberedInTurn(s)))
 
   run beginBugIgnoresTheNewNameTest =
     initWith(DefaultScheduler, 0).then(renameOf("sys", "sys-a")).then(askOf("sys-a", NoTask)).then(startOf(2))
