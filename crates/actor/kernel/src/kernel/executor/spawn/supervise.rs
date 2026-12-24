@@ -51,7 +51,7 @@ impl SharedTables {
   /// (Pekko's `ActorCell.supervise`, `ActorCell.scala:712-733`): a guardian that
   /// has begun to stop leaves the child unstarted. Any other puts it in its
   /// place, starts it and logs `now supervising`.
-  pub(in crate::kernel::executor) fn supervise_attached(&self, guardian: &ActorRef, child: &ActorRef) {
+  pub(in super::super) fn supervise_attached(&self, guardian: &ActorRef, child: &ActorRef) {
     let which = if guardian == self.user_guardian() { Guardian::User } else { Guardian::System };
     // One section, because a guardian that begins to stop finds the children it
     // has to wait for in the tree.
@@ -106,7 +106,7 @@ impl SharedTables {
   /// A start that panics fails the parent (`ActorCell.scala:541-544`). The child
   /// then keeps its name and never starts, and the parent does not wait for it
   /// (`dungeon/Children.scala:132-146`).
-  pub(in crate::kernel::executor) fn handle_supervise(
+  pub(in super::super) fn handle_supervise(
     &self,
     cell: &mut ActorCell,
     mailbox: &Mailbox<ActorCell>,
@@ -148,7 +148,7 @@ impl SharedTables {
     }
   }
 
-  pub(in crate::kernel::executor) fn point_child(&self, child: ActorKey) -> Result<(), RejectedExecutionException> {
+  pub(in super::super) fn point_child(&self, child: ActorKey) -> Result<(), RejectedExecutionException> {
     let pending = self.inner.with(|s| {
       let entry = s.actors.get_mut(&child)?;
       Some((entry.self_ref.clone(), Arc::clone(&entry.mailbox), entry.deferred_pool.take()))
