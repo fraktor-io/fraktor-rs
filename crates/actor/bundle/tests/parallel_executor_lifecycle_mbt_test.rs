@@ -42,9 +42,10 @@ use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
 use fraktor_actor_kernel::kernel::actor::actor_system::{
   configuration::FatalErrorSettings, termination::TerminationFuture, ActorSystem, WeakActorSystem,
 };
+use fraktor_actor_kernel::kernel::actor::dispatch_settings::DispatchSettings;
 use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
 use fraktor_actor_kernel::kernel::actor::{Actor, ActorContext, Props};
-use fraktor_actor_kernel::kernel::dispatch::DispatcherPrerequisites;
+use fraktor_actor_kernel::kernel::dispatch::{DispatcherPrerequisites, DEFAULT_DISPATCHER_ID, INTERNAL_DISPATCHER_ID};
 use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_actor_port::supervision::{FailureCatcher, RunOutcome};
 use serde::Deserialize;
@@ -209,9 +210,12 @@ struct Replay {
 impl Replay {
   fn new() -> Self {
     let boundary = Arc::new(ChannelBoundary::new());
+    let mut dispatch_settings = DispatchSettings::new();
+    dispatch_settings.alias_dispatcher(INTERNAL_DISPATCHER_ID, DEFAULT_DISPATCHER_ID);
     let setup = ActorSystemSetup::empty()
       .with_setup(FatalErrorSettings::new(false))
-      .with_setup(DispatcherPrerequisites::new(Arc::new(CondvarSignalFactory)));
+      .with_setup(DispatcherPrerequisites::new(Arc::new(CondvarSignalFactory)))
+      .with_setup(dispatch_settings);
     let mut system = ActorSystem::with_setup_and_failure_catcher(
       "ParallelExecutorLifecycleMbt",
       boundary,

@@ -30,10 +30,13 @@ use fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::{
   ShutdownPhaseConfig, ShutdownReasonOverride, UnknownReason,
 };
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
+use fraktor_actor_kernel::kernel::actor::dispatch_settings::DispatchSettings;
 use fraktor_actor_kernel::kernel::actor::scheduler::{InlineTaskExecutor, TaskExecutor};
 use fraktor_actor_kernel::kernel::actor::setup::{ActorSystemSetup, BootstrapSetup};
 use fraktor_actor_kernel::kernel::actor::{Actor, ActorContext, Props};
-use fraktor_actor_kernel::kernel::dispatch::{DispatcherPrerequisites, Dispatchers, Throughput, DEFAULT_DISPATCHER_ID};
+use fraktor_actor_kernel::kernel::dispatch::{
+  DispatcherPrerequisites, Dispatchers, Throughput, DEFAULT_DISPATCHER_ID, INTERNAL_DISPATCHER_ID,
+};
 use fraktor_actor_kernel::kernel::executor::ShardBoundary;
 use fraktor_actor_kernel::kernel::message::{Envelope, Message};
 use fraktor_actor_port::{DispatcherExecutor, DispatcherExecutorFactory, ProcessExit, RejectedExecution, Runnable};
@@ -427,9 +430,12 @@ fn coordinated_shutdown_waker_does_not_deadlock_with_inline_bootstrap_execution_
 
   let (done_tx, done_rx) = mpsc::channel();
   let worker = thread::spawn(move || {
+    let mut dispatch_settings = DispatchSettings::new();
+    dispatch_settings.alias_dispatcher(INTERNAL_DISPATCHER_ID, DEFAULT_DISPATCHER_ID);
     let setup = ActorSystemSetup::empty()
       .with_setup(DispatcherPrerequisites::new(Arc::new(CondvarSignalFactory)))
-      .with_setup(BootstrapSetup::new().with_default_execution_context(Arc::new(InlineTaskExecutor::new())));
+      .with_setup(BootstrapSetup::new().with_default_execution_context(Arc::new(InlineTaskExecutor::new())))
+      .with_setup(dispatch_settings);
     let mut system =
       ActorSystem::with_setup("CoordinatedShutdownInlineBootstrap", Arc::new(ChannelBoundary::new()), setup);
     let co = system.register_extension(&CoordinatedShutdownId).expect("the extension is created");
@@ -704,9 +710,12 @@ fn coordinated_shutdown_nested_tell_wake_does_not_deadlock_with_inline_bootstrap
 
   let (done_tx, done_rx) = mpsc::channel();
   let worker = thread::spawn(move || {
+    let mut dispatch_settings = DispatchSettings::new();
+    dispatch_settings.alias_dispatcher(INTERNAL_DISPATCHER_ID, DEFAULT_DISPATCHER_ID);
     let setup = ActorSystemSetup::empty()
       .with_setup(DispatcherPrerequisites::new(Arc::new(CondvarSignalFactory)))
-      .with_setup(BootstrapSetup::new().with_default_execution_context(Arc::new(InlineTaskExecutor::new())));
+      .with_setup(BootstrapSetup::new().with_default_execution_context(Arc::new(InlineTaskExecutor::new())))
+      .with_setup(dispatch_settings);
     let mut system =
       ActorSystem::with_setup("CoordinatedShutdownNestedInlineTell", Arc::new(ChannelBoundary::new()), setup);
     let co = system.register_extension(&CoordinatedShutdownId).expect("the extension is created");

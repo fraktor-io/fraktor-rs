@@ -167,6 +167,9 @@ fn a_message_to_a_guardian_of_a_failed_system_is_a_dead_letter() {
     }
   });
   system.event_stream().subscribe(Some(listener), EventClass::of::<DeadLetter>());
+  // Drain the `DeadLetter` emitted when `subscribe` sends `Register` to the
+  // already-terminated `/system/eventStreamUnsubscriber-*` actor.
+  for _ in heard.try_iter() {}
 
   let guardian = system.guardian();
   guardian.tell("late", system.dead_letters());
