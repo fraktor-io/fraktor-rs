@@ -239,7 +239,7 @@ module dispatcher_creation {
   // The factory panics. A current creation's reservation is released and its
   // waiter woken; finding no executor and no creation, the waiter makes it.
   // When a task submission's factory panics, `CreationReservation::drop` wakes
-  // waiters before `TaskCleanup::drop` detaches the task's inhabitant; if it
+  // waiters before `SubmitGuard::drop` detaches the task's inhabitant; if it
   // was the last inhabitant, the generation ends and a woken waiter either
   // enters the factory as `STALE` or is `REFUSED` before re-entering.
   action factoryPanics(caller: str, other: str, isFirst: bool): bool = {
@@ -507,7 +507,7 @@ module dispatcher_creation {
 
   // When a task submission's factory panics and its inhabitant was the last,
   // the woken waiter either enters the factory as stale (and shuts down its
-  // unused executor) or is refused directly once `TaskCleanup` detaches.
+  // unused executor) or is refused directly once `SubmitGuard` detaches.
   run taskPanicRetiresWokenWaiterTest =
     initWaitingHost.then(firstSubmits).then(secondJoins).then(firstPanics)
       .expect(

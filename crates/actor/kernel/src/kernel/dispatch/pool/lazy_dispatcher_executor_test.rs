@@ -420,8 +420,9 @@ fn a_twice_refused_task_leaves_no_inhabitant() {
   executor.shutdown();
   let refused = rig.dispatcher.execute(Runnable::new(|| {}));
   assert!(refused.is_err(), "a shut down executor refuses twice");
+  assert_eq!(rig.dispatcher.inhabitants(), 1, "refusal detaches before Err is returned");
   drop(refused);
-  assert_eq!(rig.dispatcher.inhabitants(), 1, "only the attached mailbox is left");
+  assert_eq!(rig.dispatcher.inhabitants(), 1, "dropping RejectedExecution does not detach again");
   drop(attachment);
 }
 
@@ -444,20 +445,147 @@ fn a_scheduled_shutdown_does_not_keep_the_dispatcher_alive() {
   scheduler.fire_due_tasks(&|| {});
 }
 
-// Drop re-entry: shutting an executor down drops the tasks it still held,
-// and each task's inhabitant leaves from inside that drop. The dispatcher
-// shuts the executor down outside its lock, so the re-entrant detach takes
-// the lock again without deadlock and schedules the next shutdown.
+// Pekko alignment (#2630, AbstractDispatcher.scala:55-64, 208-218):
+// When a custom executor drops accepted tasks without calling `run()`,
+// the dispatcher does not decrement its inhabitant count via a drop hook.
 #[test]
-fn tasks_dropped_by_a_shutdown_leave_from_inside_the_drop() {
+fn tasks_dropped_without_running_do_not_decrement_inhabitants() {
   let rig = Rig::new();
-  rig.dispatcher.execute(Runnable::new(|| {})).expect("the task is taken");
-  rig.dispatcher.execute(Runnable::new(|| {})).expect("the task is taken");
+  rig.dispatcher.execute(Runnable::new(|| {})).expect("the first task is taken");
+  rig.dispatcher.execute(Runnable::new(|| {})).expect("the second task is taken");
   assert_eq!(rig.dispatcher.inhabitants(), 2);
   rig.dispatcher.terminate();
-  assert_eq!(rig.dispatcher.inhabitants(), 0, "the dropped tasks left");
-  assert!(rig.dispatcher.lifecycle().schedule() == ShutdownSchedule::Scheduled);
+  assert_eq!(rig.dispatcher.inhabitants(), 2, "unrun dropped tasks must not decrement inhabitants");
+  assert!(rig.dispatcher.lifecycle().schedule() == ShutdownSchedule::Unscheduled);
   assert_eq!(rig.factory.shutdowns(), 1);
+}
+
+#[test]
+fn a_panicking_task_still_decrements_inhabitants_once() {
+  let rig = Rig::new();
+  rig.dispatcher.execute(Runnable::new(|| panic!("task panic"))).expect("the task is taken");
+  assert_eq!(rig.dispatcher.inhabitants(), 1);
+  let outcome = catch_unwind(AssertUnwindSafe(|| rig.factory.latest().run_all()));
+  assert!(outcome.is_err(), "the task panic propagates");
+  assert_eq!(rig.dispatcher.inhabitants(), 0, "RunCleanup detaches even when task.run() panics");
+  assert!(rig.dispatcher.lifecycle().schedule() == ShutdownSchedule::Scheduled);
+}
+
+// Regression test (#2630): when an inline/caller-runs executor runs
+// `invocation.run()` synchronously inside `execute()` and `task.run()` panics,
+// `RunCleanup::drop` detaches once and `SubmitGuard::drop` must not detach a
+// second time during unwind.
+#[test]
+fn an_inline_executor_panicking_task_detaches_only_once() {
+  struct InlineExecutor;
+  impl DispatcherExecutor for InlineExecutor {
+    fn execute(&self, task: Runnable) -> Result<(), RejectedExecution> {
+      task.run();
+      Ok(())
+    }
+
+    fn shutdown(&self) {}
+  }
+  struct InlineFactory;
+  impl DispatcherExecutorFactory for InlineFactory {
+    fn create(&self, _name: &str) -> Box<dyn DispatcherExecutor> {
+      Box::new(InlineExecutor)
+    }
+
+    fn create_pinned(&self, name: &str) -> Box<dyn DispatcherExecutor> {
+      self.create(name)
+    }
+  }
+
+  let clock = Arc::new(HandClock { nanos: AtomicU64::new(0) });
+  let scheduler =
+    Arc::new(LightArrayRevolverScheduler::new(SchedulerSettings::new(TICK), Arc::clone(&clock) as Arc<dyn Clock>));
+  let dispatcher = LazyDispatcherExecutor::new(
+    String::from("inline-panic"),
+    Arc::new(InlineFactory) as Arc<dyn DispatcherExecutorFactory>,
+    DEFAULT_SHUTDOWN_TIMEOUT,
+    WeakScheduler::wheel(Arc::downgrade(&scheduler)),
+  );
+  let attachment = PoolAttachment::shared(&dispatcher);
+  assert_eq!(dispatcher.inhabitants(), 1);
+
+  let outcome = catch_unwind(AssertUnwindSafe(|| dispatcher.execute(Runnable::new(|| panic!("inline panic")))));
+  assert!(outcome.is_err(), "the inline task panic propagates");
+  assert_eq!(dispatcher.inhabitants(), 1, "existing inhabitant must remain intact after single detach");
+  drop(attachment);
+  assert_eq!(dispatcher.inhabitants(), 0);
+}
+
+// Regression test (#2630, AbstractDispatcher.scala:208-218): when
+// `DispatcherExecutor::execute` itself panics before calling `task.run()`,
+// `SubmitGuard::drop` must still detach the inhabitant so it does not leak.
+#[test]
+fn an_executor_that_panics_before_running_task_detaches_once() {
+  struct PanickingExecutor;
+  impl DispatcherExecutor for PanickingExecutor {
+    fn execute(&self, _task: Runnable) -> Result<(), RejectedExecution> {
+      panic!("executor.execute panicked before running task");
+    }
+
+    fn shutdown(&self) {}
+  }
+  struct PanickingFactory;
+  impl DispatcherExecutorFactory for PanickingFactory {
+    fn create(&self, _name: &str) -> Box<dyn DispatcherExecutor> {
+      Box::new(PanickingExecutor)
+    }
+
+    fn create_pinned(&self, name: &str) -> Box<dyn DispatcherExecutor> {
+      self.create(name)
+    }
+  }
+
+  let clock = Arc::new(HandClock { nanos: AtomicU64::new(0) });
+  let scheduler =
+    Arc::new(LightArrayRevolverScheduler::new(SchedulerSettings::new(TICK), Arc::clone(&clock) as Arc<dyn Clock>));
+  let dispatcher = LazyDispatcherExecutor::new(
+    String::from("executor-panic"),
+    Arc::new(PanickingFactory) as Arc<dyn DispatcherExecutorFactory>,
+    DEFAULT_SHUTDOWN_TIMEOUT,
+    WeakScheduler::wheel(Arc::downgrade(&scheduler)),
+  );
+  let attachment = PoolAttachment::shared(&dispatcher);
+  assert_eq!(dispatcher.inhabitants(), 1);
+
+  let outcome = catch_unwind(AssertUnwindSafe(|| dispatcher.execute(Runnable::new(|| {}))));
+  assert!(outcome.is_err(), "the executor panic propagates");
+  assert_eq!(dispatcher.inhabitants(), 1, "SubmitGuard detaches when execute panics before running task");
+  drop(attachment);
+  assert_eq!(dispatcher.inhabitants(), 0);
+  assert!(dispatcher.lifecycle().schedule() == ShutdownSchedule::Scheduled);
+}
+
+// Regression test (#2630): when `execute` returns `Err(refused)` (already
+// detached by `SubmitGuard`) and the caller runs `refused.into_task().run()`
+// as a fallback (as `PoolSlotExecutor` does), `run_invocation` must not detach
+// a second time or corrupt the inhabitant count.
+#[test]
+fn running_a_refused_task_after_err_does_not_detach_twice() {
+  let rig = Rig::new();
+  let attachment = PoolAttachment::shared(&rig.dispatcher);
+  let executor = rig.dispatcher.executor().expect("an executor");
+  executor.shutdown();
+
+  let ran = Arc::new(AtomicBool::new(false));
+  let ran_flag = Arc::clone(&ran);
+  let refused = rig
+    .dispatcher
+    .execute(Runnable::new(move || {
+      ran_flag.store(true, Ordering::Release);
+    }))
+    .expect_err("a shut down executor refuses twice");
+  assert_eq!(rig.dispatcher.inhabitants(), 1, "refusal detaches once before Err is returned");
+
+  refused.into_task().run();
+  assert!(ran.load(Ordering::Acquire), "fallback run executes the refused task");
+  assert_eq!(rig.dispatcher.inhabitants(), 1, "running refused task must not detach a second time");
+  drop(attachment);
+  assert_eq!(rig.dispatcher.inhabitants(), 0);
 }
 
 // A timer the scheduler drops unrun counts as refused.

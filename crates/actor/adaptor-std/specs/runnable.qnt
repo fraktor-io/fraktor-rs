@@ -21,10 +21,8 @@
 //   Pekko leaves it to the garbage collector.
 //
 // docs/pekko-differences/2480-runnable-one-run.yaml records the three with the
-// reason. Two related differences are temporary and not in this model:
+// reason. One related difference is temporary and not in this model:
 // - Every run of a mailbox is a ticket of its own (2480-executor-ticket.yaml).
-// - A dropped task leaves the count of its dispatcher, as if it had run
-//   (2630-dropped-task-inhabitant.yaml).
 //
 // Pekko has no counterpart for:
 // - `takeApart`, `putTogether` and the place `Apart`. A reference of the JVM

@@ -23,9 +23,6 @@ current_behavior: >-
   ownership model leaves no room for it (docs/design/issue-234-multithread-executor.md, section 11.11.7).
   So the task moves. The caller then has nothing else to hand over again, and the last owner has to
   release the task.
-  This entry is about the task itself. That a dropped task also leaves the count of a dispatcher's
-  inhabitants does not follow from ownership, and docs/pekko-differences/2630-dropped-task-inhabitant.yaml
-  records it as temporary.
 issue: '#2480'
 resolution_plan: >-
   Kept. The reason ends when Rust can share a value between the caller and the executor without a
