@@ -174,7 +174,7 @@ requirements:
 - id: EARS-SHB-024
   parent: SRS-SHB-003
   pattern: event_driven
-  text: 満杯になった後に、消費者が読んで残りの合計がバッファの半分になったか、読む要素がなくなったか、消費者が登録されたか、ほかの消費者を残して離脱したとき、PartitionHub は空きがあれば上流へ次の要素を求めなければならない。
+  text: 満杯になった後に、消費者が読む前の合計がバッファの半分（切り上げ）だったか、読む要素がなくなったか、消費者が登録されたか、ほかの消費者を残して離脱したとき、PartitionHub は空きがあれば上流へ次の要素を求めなければならない。
   status: reverse-draft
   sources:
   - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:1383-1429

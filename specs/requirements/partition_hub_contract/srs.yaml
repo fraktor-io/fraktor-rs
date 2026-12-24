@@ -4,8 +4,8 @@ domain_code: SPH
 requirements:
 - id: SRS-SPH-000
   parent: null
-  title: "Public contract of the PartitionHub: one producer, and one consumer for each element"
-  description: "What a user can rely on is what the code of Apache Pekko v2.0.0 does. The partitioner names the consumer of each element, one buffer limits the producer, and every consumer that is attached when the hub ends sees that end."
+  title: "Public contract of the PartitionHub: one producer, and at most one consumer for each element"
+  description: "What a user can rely on is what the code of Apache Pekko v2.0.0 does. The partitioner names at most one consumer for each element (or drops it), one buffer limits the producer, and every consumer that is attached when the hub ends sees that end."
   status: reverse-draft
   sources:
   - docs/src/main/paradox/stream/stream-dynamic.md:191-252
