@@ -9,6 +9,7 @@
 mod crate_moves;
 pub(crate) mod git_diff;
 mod inventory;
+mod qnt_moves;
 mod registry;
 
 use std::{
@@ -24,9 +25,9 @@ const USAGE: &str =
   "usage: xtask mbt-replay-policy [ROOT | --root <path>] [--base <git-ref>] [--no-base] [--write-lock]";
 
 struct Options {
-  root: PathBuf,
-  base: Option<String>,
-  no_base: bool,
+  root:       PathBuf,
+  base:       Option<String>,
+  no_base:    bool,
   write_lock: bool,
 }
 

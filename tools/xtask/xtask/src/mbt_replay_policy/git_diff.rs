@@ -9,12 +9,12 @@ use std::{
 
 use serde_json::Value;
 
-use crate::crate_moves::{detect_crate_moves, git_blob_mode, git_show_bytes, rewrite_path};
-
 use super::{
   crate_moves::{fixtures_match_after_move, rewrite_replay_record},
+  qnt_moves::QntMoveChecker,
   registry::{normalize_rel_path, parse_lock_text, parse_replay_value, ReplayRecord, LOCK_REL},
 };
+use crate::crate_moves::{detect_crate_moves, git_blob_mode, git_show_bytes, rewrite_path};
 
 const ZERO_SHA: &str = "0000000000000000000000000000000000000000";
 
@@ -209,6 +209,29 @@ fn push_registration_touched(violations: &mut Vec<String>, entry: &str, modified
   ));
 }
 
+fn check_registration_changes(
+  qnt_moves: &mut QntMoveChecker<'_>,
+  entry: &str,
+  previous: &ReplayRecord,
+  expected_rec: &ReplayRecord,
+  head_rec: &ReplayRecord,
+  base: &str,
+  violations: &mut Vec<String>,
+) -> Result<(), String> {
+  let mut modified = semantic_changes(expected_rec, head_rec);
+  if modified.contains(&"spec") {
+    if let (Some(base_spec), Some(head_spec)) = (previous.spec.as_deref(), head_rec.spec.as_deref()) {
+      if qnt_moves.is_pure_spec_move(base_spec, head_spec)? {
+        modified.retain(|&field| field != "spec");
+      }
+    }
+  }
+  if !modified.is_empty() {
+    push_registration_touched(violations, entry, &modified, base);
+  }
+  Ok(())
+}
+
 fn check_migrate_on_touch(
   root: &Path,
   base: &str,
@@ -217,6 +240,7 @@ fn check_migrate_on_touch(
   changed: &BTreeSet<String>,
   violations: &mut Vec<String>,
 ) -> Result<(), String> {
+  let mut qnt_moves = QntMoveChecker::new(root, base);
   for entry in current_lock {
     let Some(head_rec) = replays.get(entry) else {
       continue;
@@ -234,24 +258,22 @@ fn check_migrate_on_touch(
       }
     }
     if let Some(ref previous) = base_rec {
-      let modified = semantic_changes(previous, head_rec);
-      if !modified.is_empty() {
-        push_registration_touched(violations, entry, &modified, base);
-      }
+      check_registration_changes(&mut qnt_moves, entry, previous, previous, head_rec, base, violations)?;
     }
   }
   Ok(())
 }
 
 struct MoveCheckCtx<'a> {
-  root: &'a Path,
-  base: &'a str,
-  changed: &'a BTreeSet<String>,
-  moves: &'a BTreeMap<String, String>,
+  root:          &'a Path,
+  base:          &'a str,
+  changed:       &'a BTreeSet<String>,
+  moves:         &'a BTreeMap<String, String>,
   fixture_cache: BTreeMap<(String, String), bool>,
+  qnt_moves:     QntMoveChecker<'a>,
 }
 
-fn worktree_file_mode(path: &Path) -> Option<&'static str> {
+pub(super) fn worktree_file_mode(path: &Path) -> Option<&'static str> {
   let meta = fs::symlink_metadata(path).ok()?;
   if !meta.file_type().is_file() {
     return None;
@@ -314,10 +336,7 @@ fn check_moved_entry(
     }
   }
   let expected_rec = rewrite_replay_record(previous, ctx.moves);
-  let modified = semantic_changes(&expected_rec, head_rec);
-  if !modified.is_empty() {
-    push_registration_touched(violations, entry, &modified, ctx.base);
-  }
+  check_registration_changes(&mut ctx.qnt_moves, entry, previous, &expected_rec, head_rec, ctx.base, violations)?;
   Ok(())
 }
 
@@ -359,6 +378,13 @@ pub(super) fn check_against_base(
   if moves.is_empty() {
     return check_migrate_on_touch(root, base, replays, current_lock, &changed, violations);
   }
-  let mut ctx = MoveCheckCtx { root, base, changed: &changed, moves: &moves, fixture_cache: BTreeMap::new() };
+  let mut ctx = MoveCheckCtx {
+    root,
+    base,
+    changed: &changed,
+    moves: &moves,
+    fixture_cache: BTreeMap::new(),
+    qnt_moves: QntMoveChecker::new(root, base),
+  };
   check_migrate_on_touch_with_moves(&mut ctx, replays, current_lock, violations)
 }
