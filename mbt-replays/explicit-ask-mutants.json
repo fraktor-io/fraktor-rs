@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/bundle/specs/explicit_ask.qnt",
+  "spec": "crates/actor/bundle/specs/interface/explicit_ask_contract.qnt",
   "source": "crates/actor/kernel/src/kernel/pattern/explicit_ask_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor-kernel",

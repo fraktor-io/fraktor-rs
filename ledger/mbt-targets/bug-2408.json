@@ -1,7 +1,7 @@
 {
   "issue": 2408,
   "behavior": "期限つきの ask は、質問を作って送る前に、始めるときに期限を1つ予約する。誰も ask を見なくても、future を捨てても、期限で AskTimedOut に決まり、その後の返事は dead letter に1回届く。返事・停止・期限切れ・ask 先の system の終了のどれでも予約は消える（Pekko v2.0.0 AskSupport.scala:717-747 の scheduleOnce と onComplete の cancel、LightArrayRevolverScheduler.scala:188-210）",
-  "spec": "crates/actor/bundle/specs/ask_await.qnt",
+  "spec": "crates/actor/bundle/specs/interface/ask_await_contract.qnt",
   "module": "ask_await",
   "run": "unseenExpiryTest",
   "replay": "ask-await",

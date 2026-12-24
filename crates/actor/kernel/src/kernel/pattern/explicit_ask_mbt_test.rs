@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Replays the runs of `specs/explicit_ask.qnt` against the real explicit ask
+//! Replays the runs of `specs/interface/explicit_ask_contract.qnt` against the real explicit ask
 //! (`ask_with_reply_to`) of an actor reference and of a selection (#1776),
 //! and against the explicit ask on behalf of a sender
 //! (`ask_with_reply_to_and_sender`), whose failures name the sender (#1304).
@@ -56,7 +56,7 @@ use crate::kernel::sync::Arc;
 use crate::kernel::tests::{assert_rejects_run_mutants, dilated, ChannelBoundary, RunMutant};
 use crate::kernel::timing::timeout::Timeout;
 
-const SPEC: &str = "../../crates/actor/bundle/specs/explicit_ask.qnt";
+const SPEC: &str = "../../crates/actor/bundle/specs/interface/explicit_ask_contract.qnt";
 const SEED: &str = "0x1776";
 const RUNS: [&str; 22] = [
   "refRepliedTest",
