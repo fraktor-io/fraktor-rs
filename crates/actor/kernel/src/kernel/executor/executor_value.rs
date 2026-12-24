@@ -2650,7 +2650,7 @@ impl SharedTables {
   /// Returns whether nothing more comes of the end: the termination is
   /// complete, or the system has closed after a failure of `/`, so that the
   /// termination never completes.
-  fn end_is_over(&self) -> bool {
+  pub(crate) fn end_is_over(&self) -> bool {
     self.termination.is_completed() || (self.bubble_walker.has_failed() && self.reservations.is_closed())
   }
 

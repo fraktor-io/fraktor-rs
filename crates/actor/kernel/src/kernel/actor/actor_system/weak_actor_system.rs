@@ -819,7 +819,7 @@ impl WeakActorSystem {
       match coordinated.filter(|coordinated| coordinated.terminates_system()) {
         | Some(coordinated) => {
           let (_future, started) = coordinated.run_from_reporting_start(ActorSystemTerminateReason, None);
-          if started {
+          if started && !executor.try_hand_end_to_pool() {
             executor.drain_internal_tasks();
           }
         },
