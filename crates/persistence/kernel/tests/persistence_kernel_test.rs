@@ -379,21 +379,46 @@ fn write_coordinator_serializes_per_id_and_preserves_order_across_ids() {
 }
 
 #[test]
-fn default_stash_holds_4096_commands() {
-  let mut actor: PersistentActor<u64> = PersistentActor::new(PersistenceConfig::new("p1".into()), writer("w1"));
-  actor.start();
-  for command in 1..=4096 {
+fn classic_default_stash_is_unbounded_and_preserves_order() {
+  let mut config = PersistenceConfig::new("p1".into());
+  config.recovery = Recovery::None;
+  let mut actor: PersistentActor<u64> = PersistentActor::new(config, writer("w1"));
+  let (_outcomes, cmds) = actor.start();
+  let [PersistenceCommand::ReadHighestSequenceNr { session_id, .. }] = cmds.as_slice() else {
+    panic!("expected ReadHighestSequenceNr, got {cmds:?}");
+  };
+  for command in 1..=4097 {
     assert_eq!(actor.on_command(command), PersistenceOutcome::CommandStashed, "command {command}");
   }
-  assert_eq!(actor.on_command(4097), PersistenceOutcome::StashOverflow(4097));
+  let _ = actor.on_highest_sequence_nr(*session_id, Ok(0));
+  assert_eq!(actor.phase(), EffectorPhase::Ready);
+  for expected in 1..=4097 {
+    assert_eq!(actor.pop_stashed(), Some(expected));
+  }
+  assert_eq!(actor.pop_stashed(), None);
+}
+
+#[test]
+fn classic_bounded_stash_overflow_fails_actor_by_default() {
+  let mut config = PersistenceConfig::new("p1".into());
+  config.stash_capacity = PersistenceConfig::classic_stash_capacity(1);
+  assert_eq!(config.stash_capacity, Some(NonZeroU64::MIN));
+  assert_eq!(PersistenceConfig::classic_stash_capacity(0), None);
+  assert_eq!(PersistenceConfig::classic_stash_capacity(-1), None);
+  let mut actor: PersistentActor<String> = PersistentActor::new(config, writer("w1"));
+  assert_eq!(actor.on_command("c1".into()), PersistenceOutcome::CommandStashed);
+  assert_eq!(actor.on_command("c2".into()), PersistenceOutcome::StashOverflow("c2".into()));
+  assert_eq!(actor.phase(), EffectorPhase::Stopped);
+  assert_eq!(actor.on_command("c3".into()), PersistenceOutcome::CommandDiscarded("c3".into()));
+  assert_eq!(actor.take_unhandled(), vec![String::from("c1")]);
 }
 
 #[test]
 fn stash_unstash_and_retention_work_end_to_end() {
-  let mut config = PersistenceConfig::new("p1".into());
+  let mut config = PersistenceConfig::typed("p1".into());
   config.recovery = Recovery::None;
   config.retention = RetentionCriteria::snapshot_every(2, 1, true).unwrap();
-  config.stash_capacity = NonZeroU64::MIN;
+  config.stash_capacity = Some(NonZeroU64::MIN);
   let mut actor: PersistentActor<String> = PersistentActor::new(config, writer("w1"));
   assert_eq!(actor.on_command("c1".into()), PersistenceOutcome::CommandStashed);
   assert_eq!(actor.on_command("c2".into()), PersistenceOutcome::StashOverflow("c2".into()));
@@ -423,9 +448,9 @@ fn stash_unstash_and_retention_work_end_to_end() {
 
 #[test]
 fn ready_actor_with_stashed_command_does_not_deliver_newer_command_first() {
-  let mut config = PersistenceConfig::new("p1".into());
+  let mut config = PersistenceConfig::typed("p1".into());
   config.recovery = Recovery::None;
-  config.stash_capacity = NonZeroU64::new(2).unwrap();
+  config.stash_capacity = Some(NonZeroU64::new(2).unwrap());
   let mut actor: PersistentActor<String> = PersistentActor::new(config, writer("w1"));
   assert_eq!(actor.on_command("A".into()), PersistenceOutcome::CommandStashed);
 
@@ -1157,10 +1182,10 @@ fn recovery_none_reads_highest_sequence_nr_including_after_backoff() {
 
 #[test]
 fn write_failure_backoff_preserves_stashed_commands_in_fifo_order() {
-  let mut config = PersistenceConfig::new("p1".into());
+  let mut config = PersistenceConfig::typed("p1".into());
   config.recovery = Recovery::None;
   config.journal_failure_policy = restart_with_backoff(100, 30_000);
-  config.stash_capacity = NonZeroU64::new(3).unwrap();
+  config.stash_capacity = Some(NonZeroU64::new(3).unwrap());
   let mut actor: PersistentActor<String> = PersistentActor::new(config, writer("w1"));
   let (_, start_cmds) = actor.start();
   let [PersistenceCommand::ReadHighestSequenceNr { session_id: s1, .. }] = start_cmds.as_slice() else {

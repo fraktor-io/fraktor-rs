@@ -27,8 +27,7 @@ use fraktor_persistence_port::PersistencePluginId;
 
 use crate::replay::ReplayFilterMode;
 
-/// `stash-capacity` in the `reference.conf:29` of Pekko's `persistence-typed`.
-const DEFAULT_STASH_CAPACITY: NonZeroU64 = NonZeroU64::new(4096).expect("not zero");
+use super::StashOverflowStrategy;
 
 /// Configuration governing recovery, replay filtering, stashing, retention, and write failures.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -39,10 +38,16 @@ pub struct PersistenceConfig {
   pub recovery: Recovery,
   /// Automatic snapshot and deletion retention policy.
   pub retention: RetentionCriteria,
-  /// Maximum number of commands stashed during recovery or persistence, `4096` by default.
+  /// Maximum number of commands stashed during recovery or persistence.
   ///
-  /// Never zero, which would refuse each of these commands (`EventSourcedSettings.scala:64-65`).
-  pub stash_capacity: NonZeroU64,
+  /// `None` means unbounded, which is the default for classic persistent actors
+  /// (`actor/src/main/resources/reference.conf:696-700`, `Stash.scala:148-186`).
+  /// Typed persistence sets `Some(Self::TYPED_DEFAULT_STASH_CAPACITY)` (`4096`,
+  /// `persistence-typed/src/main/resources/reference.conf:29`, `EventSourcedSettings.scala:64-65`).
+  pub stash_capacity: Option<NonZeroU64>,
+  /// What happens when a bounded stash is full (`Eventsourced.scala:222-235`,
+  /// `persistence/src/main/resources/reference.conf:20-23`).
+  pub stash_overflow_strategy: StashOverflowStrategy,
   /// Policy for overlapping writers detected during replay.
   pub replay_filter_mode: ReplayFilterMode,
   /// Sliding window size for [`crate::replay::ReplayFilter`].
@@ -61,14 +66,19 @@ pub struct PersistenceConfig {
 }
 
 impl PersistenceConfig {
-  /// Constructs a configuration with Pekko-aligned defaults for `persistence_id`.
+  /// `stash-capacity` in `reference.conf:29` of Pekko's `persistence-typed`.
+  pub const TYPED_DEFAULT_STASH_CAPACITY: NonZeroU64 = NonZeroU64::new(4096).expect("not zero");
+
+  /// Constructs a classic configuration with Pekko-aligned defaults for `persistence_id`
+  /// (unbounded stash, failing on bounded overflow).
   #[must_use]
   pub fn new(persistence_id: String) -> Self {
     Self {
       persistence_id,
       recovery: Recovery::Default,
       retention: RetentionCriteria::Disabled,
-      stash_capacity: DEFAULT_STASH_CAPACITY,
+      stash_capacity: None,
+      stash_overflow_strategy: StashOverflowStrategy::Fail,
       replay_filter_mode: ReplayFilterMode::RepairByDiscardOld,
       replay_window_size: 100,
       replay_page_size: 128,
@@ -76,6 +86,27 @@ impl PersistenceConfig {
       snapshot_plugin_id: None,
       journal_failure_policy: JournalFailurePolicy::Stop,
       snapshot_is_optional: false,
+    }
+  }
+
+  /// Constructs a typed-persistence configuration (`stash_capacity = Some(4096)`,
+  /// `stash_overflow_strategy = StashOverflowStrategy::Discard`).
+  #[must_use]
+  pub fn typed(persistence_id: String) -> Self {
+    let mut config = Self::new(persistence_id);
+    config.stash_capacity = Some(Self::TYPED_DEFAULT_STASH_CAPACITY);
+    config.stash_overflow_strategy = StashOverflowStrategy::Discard;
+    config
+  }
+
+  /// Interprets a classic `stash-capacity` integer setting (`<= 0` means unbounded,
+  /// `actor/src/main/scala/org/apache/pekko/actor/Stash.scala:148-186`).
+  #[must_use]
+  pub const fn classic_stash_capacity(limit: i64) -> Option<NonZeroU64> {
+    if limit <= 0 {
+      None
+    } else {
+      NonZeroU64::new(limit.cast_unsigned())
     }
   }
 }
