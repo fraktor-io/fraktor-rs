@@ -50,6 +50,7 @@ use fraktor_actor_kernel::kernel::{
   },
   dispatch::{
     DispatcherConfig, DispatcherKind, DispatcherPrerequisites, Dispatchers, Throughput, DEFAULT_DISPATCHER_ID,
+    INTERNAL_DISPATCHER_ID,
   },
   event::{EventClass, EventStream},
   message::Message,
@@ -1381,11 +1382,9 @@ impl DispatcherExecutorFactory for QueuingFactory {
 /// actor that has run, the tasks taken over by the test with none left, and
 /// a termination callback that sets the returned flag.
 fn queued_system(name: &str, tasks: &Arc<QueuedTasks>, setup: ActorSystemSetup) -> (ActorSystem, Arc<AtomicBool>) {
-  let dispatchers = Dispatchers::with_defaults().with_executor(
-    DEFAULT_DISPATCHER_ID,
-    Arc::new(QueuingFactory(Arc::clone(tasks))),
-    Throughput::new(5),
-  );
+  let dispatchers = Dispatchers::with_defaults()
+    .with_executor(DEFAULT_DISPATCHER_ID, Arc::new(QueuingFactory(Arc::clone(tasks))), Throughput::new(5))
+    .with_executor(INTERNAL_DISPATCHER_ID, Arc::new(QueuingFactory(Arc::clone(tasks))), Throughput::new(5));
   let setup = setup.with_setup(DispatcherPrerequisites::new(Arc::new(CondvarSignalFactory))).with_setup(dispatchers);
   tasks.start_helper();
   let mut system = ActorSystem::with_setup(name, Arc::new(ChannelBoundary::new()), setup);

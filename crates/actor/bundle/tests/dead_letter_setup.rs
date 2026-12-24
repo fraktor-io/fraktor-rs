@@ -156,6 +156,9 @@ impl ListenerRestart {
 fn pending_stop_preserves_replacement() {
   let mut test = ListenerRestart::new();
   test.start_listener();
+  // Drain the unsubscriber's `Register` for the new listener before triggering
+  // the limit so `run_one()` steps the listener's own delivery.
+  test.kit.system_mut().run_until_idle();
   // Reach the limit but leave the stop pending, so the replacement is
   // installed while the old listener's `Terminate` still waits: the stop
   // must not clear the new listener when it finishes.

@@ -224,7 +224,7 @@ impl EventStreamInitDriver {
     }
     self.winners.insert(t);
     let world = self.world()?;
-    world.stream.register_initial_subscribers(world.unsubscriber(t)?, world.stream.bus.subscribers());
+    EventStream::register_initial_subscribers(world.unsubscriber(t)?, world.stream.bus.subscribers());
     self.take_registrations(true)
   }
 
