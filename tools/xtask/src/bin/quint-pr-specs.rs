@@ -2,9 +2,9 @@
 //! Selects and checks pull-request Quint specs by content (Refs #1352, #2184, #2228).
 //!
 //! Default mode (`quint-pr-specs --base <rev>`, used by `ci.yml`):
-//! - Runs `./node_modules/.bin/quint typecheck` directly for workspace crate `specs/*.qnt` files
+//! - Runs `./node_modules/.bin/quint typecheck` directly for workspace crate `specs/**/*.qnt` files
 //!   whose comment-stripped content, transitive imports, and registration (excluding `spec` path)
-//!   match a same-filename spec on `<rev>`.
+//!   match a spec on `<rev>` (including pure moves and renames).
 //! - Runs `scripts/quint-check-specs.sh` for specs whose content, transitive imports, or
 //!   registration changed, or that cannot be read or compared.
 //!
@@ -360,11 +360,41 @@ fn changed(root: &Path, base: &str, head: &str) -> Result<BTreeSet<String>, Stri
   Ok(text.split('\0').filter(|path| !path.is_empty()).map(str::to_string).collect())
 }
 
-fn is_direct_spec(rest: &str) -> bool {
-  let Some(name) = rest.strip_prefix("specs/") else {
+fn is_valid_spec_rel_path(rel: &str) -> bool {
+  !rel.is_empty() && rel.ends_with(".qnt") && rel.split('/').all(|seg| !seg.is_empty() && !seg.starts_with('.'))
+}
+
+fn is_spec_under_specs(rest: &str) -> bool {
+  let Some(rel) = rest.strip_prefix("specs/") else {
     return false;
   };
-  !name.is_empty() && !name.contains('/') && !name.starts_with('.') && name.ends_with(".qnt")
+  is_valid_spec_rel_path(rel)
+}
+
+fn collect_worktree_specs(specs_dir: &Path, dir: &Path, prefix: &str, out: &mut Vec<String>) -> Result<(), String> {
+  let entries = fs::read_dir(dir).map_err(|err| format!("cannot read {}: {err}", dir.display()))?;
+  for entry in entries {
+    let entry = entry.map_err(|err| format!("cannot read entry in {}: {err}", dir.display()))?;
+    let name = entry.file_name().to_string_lossy().into_owned();
+    if name.is_empty() || name.starts_with('.') {
+      continue;
+    }
+    let path = entry.path();
+    let file_type = entry.file_type().map_err(|err| format!("cannot stat {}: {err}", path.display()))?;
+    if file_type.is_dir() {
+      collect_worktree_specs(specs_dir, &path, prefix, out)?;
+    } else if file_type.is_file() && name.ends_with(".qnt") {
+      let rel = path
+        .strip_prefix(specs_dir)
+        .map_err(|err| format!("strip_prefix failed for {}: {err}", path.display()))?
+        .to_string_lossy()
+        .replace('\\', "/");
+      if is_valid_spec_rel_path(&rel) {
+        out.push(format!("{prefix}/specs/{rel}"));
+      }
+    }
+  }
+  Ok(())
 }
 
 fn discover_worktree_crate_specs(root: &Path, crates: &[WorkspaceCrate]) -> Result<Vec<String>, String> {
@@ -374,18 +404,7 @@ fn discover_worktree_crate_specs(root: &Path, crates: &[WorkspaceCrate]) -> Resu
     if !specs_dir.is_dir() {
       continue;
     }
-    let entries = fs::read_dir(&specs_dir).map_err(|err| format!("cannot read {}: {err}", specs_dir.display()))?;
-    for entry in entries {
-      let entry = entry.map_err(|err| format!("cannot read entry in {}: {err}", specs_dir.display()))?;
-      let path = entry.path();
-      if !path.is_file() {
-        continue;
-      }
-      let name = entry.file_name().to_string_lossy().into_owned();
-      if !name.is_empty() && !name.starts_with('.') && name.ends_with(".qnt") {
-        specs.push(format!("{}/specs/{name}", krate.rel_dir));
-      }
-    }
+    collect_worktree_specs(&specs_dir, &specs_dir, &krate.rel_dir, &mut specs)?;
   }
   specs.sort();
   Ok(specs)
@@ -395,15 +414,10 @@ fn is_git_crate_spec(tree: &mut GitTree, path: &str) -> Result<bool, String> {
   if !path.starts_with("crates/") {
     return Ok(false);
   }
-  let Some((crate_dir, name)) = path.rsplit_once("/specs/") else {
+  let Some((crate_dir, rel)) = path.rsplit_once("/specs/") else {
     return Ok(false);
   };
-  if !crate_dir.starts_with("crates/")
-    || name.is_empty()
-    || name.contains('/')
-    || name.starts_with('.')
-    || !name.ends_with(".qnt")
-  {
+  if !crate_dir.starts_with("crates/") || !is_valid_spec_rel_path(rel) {
     return Ok(false);
   }
   Ok(tree.read_file(&format!("{crate_dir}/Cargo.toml"))?.is_some())
@@ -421,27 +435,22 @@ fn discover_git_crate_specs(tree: &mut GitTree) -> Result<Vec<String>, String> {
   Ok(specs)
 }
 
-/// Whether `path` is `<crate>/specs/<name>.qnt` for a workspace crate under `crates/`.
+/// Whether `path` is `<crate>/specs/<rel>.qnt` for a workspace crate under `crates/`.
 /// When `present` is false and the crate moved or was removed since `base` (e.g. a flat-to-grouped
 /// layout migration PR), checks whether `base` had `<crate_dir>/Cargo.toml`.
 fn crate_spec(root: &Path, base: &str, path: &str, present: bool, crates: &[WorkspaceCrate]) -> bool {
   if let Some((_, rest)) = find_crate_for_path(crates, path) {
-    if is_direct_spec(rest) {
+    if is_spec_under_specs(rest) {
       return true;
     }
   }
   if present || !path.starts_with("crates/") {
     return false;
   }
-  let Some((crate_dir, name)) = path.rsplit_once("/specs/") else {
+  let Some((crate_dir, rel)) = path.rsplit_once("/specs/") else {
     return false;
   };
-  if !crate_dir.starts_with("crates/")
-    || name.is_empty()
-    || name.contains('/')
-    || name.starts_with('.')
-    || !name.ends_with(".qnt")
-  {
+  if !crate_dir.starts_with("crates/") || !is_valid_spec_rel_path(rel) {
     return false;
   }
   Command::new("git")

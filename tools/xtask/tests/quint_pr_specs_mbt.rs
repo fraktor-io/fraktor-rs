@@ -237,7 +237,7 @@ struct View {
 fn path_of(place: &str, id: i64) -> String {
   match place {
     | "spec" => format!("crates/c{id}/specs/s{id}.qnt"),
-    | "nested" => format!("crates/c{id}/specs/sub/s{id}.qnt"),
+    | "nested" => format!("crates/c{id}/other/sub/s{id}.qnt"),
     | "tools" => format!("tools/t{id}/specs/s{id}.qnt"),
     | "hidden" => format!("crates/c{id}/specs/.s{id}.qnt"),
     | "other" => format!("crates/c{id}/specs/s{id}.json"),
@@ -1377,10 +1377,10 @@ fn scenario_base_candidate_must_be_covered_by_same_check_on_base() {
     &json!({"spec": "tools/t/specs/moved.qnt", "main": "moved", "invariant": "inv", "max_steps": 5, "timeout_sec": 30})
       .to_string(),
   );
-  write(root, "crates/a/specs/draft/wip.qnt", "module wip { val x = 1 }\n");
+  write(root, "crates/a/draft/wip.qnt", "module wip { val x = 1 }\n");
   commit(root, "base");
 
-  // Move tools spec into crates/, and copy nested draft spec into crates/a/specs/.
+  // Move tools spec into crates/, and copy outside-specs draft into crates/a/specs/.
   fs::remove_file(root.join("tools/t/specs/moved.qnt")).unwrap();
   write(root, "crates/a/specs/moved.qnt", "module moved { val x = 1 }\n");
   write(
@@ -1532,4 +1532,141 @@ fn fails_closed_on_hidden_crate_and_zero_crates() {
   assert_eq!(out.status.code(), Some(1));
   let stderr = String::from_utf8_lossy(&out.stderr);
   assert!(stderr.contains("no workspace crates found under crates/"), "{stderr}");
+}
+
+#[test]
+fn recursive_specs_and_content_preserving_move_rename_skip_full_verify() {
+  let dir = tempfile::tempdir().unwrap();
+  let root = dir.path();
+  setup_workspace_repo(root, &["crates/actor/bundle", "crates/actor/kernel"]);
+  write(root, "crates/actor/bundle/specs/shared.qnt", "module shared { val base_k = 1 }\n");
+  write(
+    root,
+    "crates/actor/bundle/specs/foo.qnt",
+    "module foo {\n  import shared.* from \"./shared\"\n  val x = base_k\n}\n",
+  );
+  write(
+    root,
+    "quint-verify/foo.json",
+    r#"{"spec": "crates/actor/bundle/specs/foo.qnt", "main": "foo", "invariants": ["inv"], "max_steps": 5, "timeout_sec": 30}"#,
+  );
+  commit(root, "base flat specs");
+
+  // Pure move + rename into owning crate specs/{interface,impl}/ with updated import & spec path.
+  fs::remove_file(root.join("crates/actor/bundle/specs/shared.qnt")).unwrap();
+  fs::remove_file(root.join("crates/actor/bundle/specs/foo.qnt")).unwrap();
+  fs::remove_file(root.join("quint-verify/foo.json")).unwrap();
+  write(root, "crates/actor/kernel/specs/impl/shared_impl.qnt", "// moved\nmodule shared { val base_k = 1 }\n");
+  write(
+    root,
+    "crates/actor/kernel/specs/interface/foo_contract.qnt",
+    "// renamed\nmodule foo {\n  import shared.* from \"../impl/shared_impl\"\n  val x = base_k\n}\n",
+  );
+  write(
+    root,
+    "quint-verify/foo_contract.json",
+    r#"{"spec": "crates/actor/kernel/specs/interface/foo_contract.qnt", "main": "foo", "invariants": ["inv"], "max_steps": 5, "timeout_sec": 30}"#,
+  );
+  commit(root, "move and rename specs without semantic change");
+
+  // Crate-spec mode: both nested specs are typecheck-only, nothing in full.
+  let crate_out = run_bin(root, &["--base", "HEAD^1", "--select-crate-specs"]);
+  assert!(crate_out.status.success(), "{}", String::from_utf8_lossy(&crate_out.stderr));
+  let crate_sel: Value = serde_json::from_slice(&crate_out.stdout).unwrap();
+  assert!(json_strings(&crate_sel, "full").is_empty(), "expected no full check: {crate_sel}");
+  assert_eq!(json_strings(&crate_sel, "typecheck"), vec![
+    "crates/actor/kernel/specs/impl/shared_impl.qnt",
+    "crates/actor/kernel/specs/interface/foo_contract.qnt",
+  ]);
+
+  // Registered mode (quint-verify-pr): Apalache full list is empty; moved+renamed spec is
+  // typecheck-only.
+  let reg_out = run_bin(root, &["--base", "HEAD^1", "--select-registered"]);
+  assert!(reg_out.status.success(), "{}", String::from_utf8_lossy(&reg_out.stderr));
+  let reg_sel: Value = serde_json::from_slice(&reg_out.stdout).unwrap();
+  assert!(json_strings(&reg_sel, "full").is_empty(), "expected Apalache skip: {reg_sel}");
+  assert_eq!(json_strings(&reg_sel, "typecheck"), vec!["crates/actor/kernel/specs/interface/foo_contract.qnt"]);
+}
+
+#[test]
+fn move_rename_with_semantic_edit_or_reg_change_still_runs_full_verify() {
+  let dir = tempfile::tempdir().unwrap();
+  let root = dir.path();
+  setup_workspace_repo(root, &["crates/actor/bundle", "crates/actor/kernel"]);
+  write(root, "crates/actor/bundle/specs/foo.qnt", "module foo {\n  val x = 1\n}\n");
+  write(root, "crates/actor/bundle/specs/bar.qnt", "module bar {\n  val y = 1\n}\n");
+  write(
+    root,
+    "quint-verify/foo.json",
+    r#"{"spec": "crates/actor/bundle/specs/foo.qnt", "invariants": ["inv"], "max_steps": 5, "timeout_sec": 30}"#,
+  );
+  write(
+    root,
+    "quint-verify/bar.json",
+    r#"{"spec": "crates/actor/bundle/specs/bar.qnt", "invariants": ["inv"], "max_steps": 5, "timeout_sec": 30}"#,
+  );
+  commit(root, "base");
+
+  // foo: moved + renamed + 1-line semantic edit (1 -> 2).
+  // bar: moved + renamed + registration max_steps changed (5 -> 6).
+  fs::remove_file(root.join("crates/actor/bundle/specs/foo.qnt")).unwrap();
+  fs::remove_file(root.join("crates/actor/bundle/specs/bar.qnt")).unwrap();
+  fs::remove_file(root.join("quint-verify/foo.json")).unwrap();
+  fs::remove_file(root.join("quint-verify/bar.json")).unwrap();
+  write(root, "crates/actor/kernel/specs/interface/foo_contract.qnt", "module foo {\n  val x = 2\n}\n");
+  write(root, "crates/actor/kernel/specs/impl/bar_impl.qnt", "module bar {\n  val y = 1\n}\n");
+  write(
+    root,
+    "quint-verify/foo_contract.json",
+    r#"{"spec": "crates/actor/kernel/specs/interface/foo_contract.qnt", "invariants": ["inv"], "max_steps": 5, "timeout_sec": 30}"#,
+  );
+  write(
+    root,
+    "quint-verify/bar_impl.json",
+    r#"{"spec": "crates/actor/kernel/specs/impl/bar_impl.qnt", "invariants": ["inv"], "max_steps": 6, "timeout_sec": 30}"#,
+  );
+  commit(root, "move rename with semantic and reg edits");
+
+  let reg_out = run_bin(root, &["--base", "HEAD^1", "--select-registered"]);
+  assert!(reg_out.status.success(), "{}", String::from_utf8_lossy(&reg_out.stderr));
+  let reg_sel: Value = serde_json::from_slice(&reg_out.stdout).unwrap();
+  assert_eq!(json_strings(&reg_sel, "full"), vec![
+    "crates/actor/kernel/specs/impl/bar_impl.qnt",
+    "crates/actor/kernel/specs/interface/foo_contract.qnt"
+  ]);
+  assert!(json_strings(&reg_sel, "typecheck").is_empty());
+}
+
+#[test]
+fn renamed_registered_spec_without_explicit_main_still_runs_full_verify() {
+  let dir = tempfile::tempdir().unwrap();
+  let root = dir.path();
+  setup_workspace_repo(root, &["crates/actor/bundle", "crates/actor/kernel"]);
+  write(root, "crates/actor/bundle/specs/foo.qnt", "module helper { val k = 1 }\nmodule foo { val x = 1 }\n");
+  write(
+    root,
+    "quint-verify/foo.json",
+    r#"{"spec": "crates/actor/bundle/specs/foo.qnt", "invariants": ["inv"], "max_steps": 5, "timeout_sec": 30}"#,
+  );
+  commit(root, "base without explicit main");
+
+  fs::remove_file(root.join("crates/actor/bundle/specs/foo.qnt")).unwrap();
+  fs::remove_file(root.join("quint-verify/foo.json")).unwrap();
+  write(
+    root,
+    "crates/actor/kernel/specs/interface/foo_contract.qnt",
+    "module helper { val k = 1 }\nmodule foo { val x = 1 }\n",
+  );
+  write(
+    root,
+    "quint-verify/foo_contract.json",
+    r#"{"spec": "crates/actor/kernel/specs/interface/foo_contract.qnt", "invariants": ["inv"], "max_steps": 5, "timeout_sec": 30}"#,
+  );
+  commit(root, "rename without explicit main");
+
+  let reg_out = run_bin(root, &["--base", "HEAD^1", "--select-registered"]);
+  assert!(reg_out.status.success(), "{}", String::from_utf8_lossy(&reg_out.stderr));
+  let reg_sel: Value = serde_json::from_slice(&reg_out.stdout).unwrap();
+  assert_eq!(json_strings(&reg_sel, "full"), vec!["crates/actor/kernel/specs/interface/foo_contract.qnt"]);
+  assert!(json_strings(&reg_sel, "typecheck").is_empty());
 }

@@ -79,20 +79,47 @@ def fake_quint(command, *args):
         return 0
     if command == "parse":
         name = "example" if mode == "bad name" else "exampleTest"
-        modules = [{"name": Path(spec).stem, "declarations": [{"qualifier": "run", "name": name}]}]
+        if mode.startswith("multi:"):
+            mod_names = mode.removeprefix("multi:").split(",")
+            modules = [{"name": m, "declarations": [{"qualifier": "run", "name": name}]} for m in mod_names]
+        elif mode.startswith("induction:"):
+            sim_mod, ind_mod = mode.removeprefix("induction:").split(",", 1)
+            modules = [
+                {"name": sim_mod, "declarations": [{"qualifier": "run", "name": name}]},
+                {"name": ind_mod, "declarations": []},
+            ]
+        else:
+            modules = [{"name": Path(spec).stem, "declarations": [{"qualifier": "run", "name": name}]}]
         # A second parse writing the same path is a collision even if it wins the race.
         with Path(options[0].removeprefix("--out=")).open("x") as ir:
             json.dump({"modules": modules}, ir)
         return 0
     if command == "test":
+        if mode.startswith("multi:"):
+            main_opts = [o for o in options if o.startswith("--main=")]
+            if not main_opts:
+                sys.exit("multi-module spec requires --main on quint test")
+            print(f"test {main_opts[0]}", flush=True)
+        elif mode.startswith("induction:"):
+            main_opts = [o for o in options if o.startswith("--main=")]
+            if main_opts:
+                print(f"test {main_opts[0]}", flush=True)
         print("  1 passing")
         return 0
     samples = next((SAMPLES.fullmatch(o) for o in options if SAMPLES.fullmatch(o)), None)
+    main_opts = [o for o in options if o.startswith("--main=")]
+    filtered_run_opts = [o for o in options if o != (samples.group(0) if samples else None) and not o.startswith("--main=")]
     if (
         command == "run"
         and samples
-        and [o for o in options if o != samples.group(0)] == [o for o in RUN_OPTIONS if not SAMPLES.fullmatch(o)]
+        and filtered_run_opts == [o for o in RUN_OPTIONS if not SAMPLES.fullmatch(o)]
     ):
+        if mode.startswith("multi:"):
+            if not main_opts:
+                sys.exit("multi-module spec requires --main on quint run")
+            print(f"run {main_opts[0]}", flush=True)
+        elif mode.startswith("induction:") and main_opts:
+            print(f"run {main_opts[0]}", flush=True)
         print(f"samples {samples.group(1)}")
         if mode == "broken invariant":
             sys.exit("Invariant violated")
@@ -524,6 +551,95 @@ class QuintCheckSpecsTest(unittest.TestCase):
         looped = self.check()
         self.assertEqual(looped.returncode, 1, looped.stdout + looped.stderr)
         self.assertIn("Failed to scan crates/ for Cargo.toml manifests", looped.stdout)
+
+    def test_discovers_nested_spec_kind_subdirectories_and_skips_hidden(self):
+        self.add_crate("crates/demo", pkg_name="fraktor-demo")
+        nested_dir = self.root / "crates" / "demo" / "specs" / "interface"
+        nested_dir.mkdir(parents=True, exist_ok=True)
+        (nested_dir / "nested_contract.qnt").write_text("// ok\n", encoding="utf-8")
+        hidden_dir = self.root / "crates" / "demo" / "specs" / ".hidden"
+        hidden_dir.mkdir(parents=True, exist_ok=True)
+        (hidden_dir / "ignored.qnt").write_text("// type error\n", encoding="utf-8")
+        result = self.check()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("crates/demo/specs/interface/nested_contract.qnt", result.stdout)
+        self.assertNotIn("ignored.qnt", result.stdout)
+
+    def test_renamed_multi_module_spec_resolves_main_and_rejects_ambiguous(self):
+        self.add_crate("crates/demo", pkg_name="fraktor-demo")
+        iface = self.root / "crates" / "demo" / "specs" / "interface"
+        iface.mkdir(parents=True, exist_ok=True)
+
+        # 1. Suffix-stripped match (`foo_contract.qnt` -> module `foo` alongside imported `shared`).
+        (iface / "foo_contract.qnt").write_text("// multi:shared,foo\n", encoding="utf-8")
+        ok_suffix = self.check()
+        self.assertEqual(ok_suffix.returncode, 0, ok_suffix.stdout + ok_suffix.stderr)
+        self.assertIn("test --main=foo", ok_suffix.stdout)
+        self.assertIn("run --main=foo", ok_suffix.stdout)
+
+        # 2. Registered `quint-verify/<stem>.json` `main` match (`custom_contract.qnt` -> `bar_main`).
+        (iface / "custom_contract.qnt").write_text("// multi:shared,bar_main\n", encoding="utf-8")
+        reg_dir = self.root / "quint-verify"
+        reg_dir.mkdir(parents=True, exist_ok=True)
+        (reg_dir / "custom_contract.json").write_text(
+            json.dumps({"spec": "crates/demo/specs/interface/custom_contract.qnt", "main": "bar_main"}),
+            encoding="utf-8",
+        )
+        ok_reg = self.check()
+        self.assertEqual(ok_reg.returncode, 0, ok_reg.stdout + ok_reg.stderr)
+        self.assertIn("test --main=bar_main", ok_reg.stdout)
+        self.assertIn("run --main=bar_main", ok_reg.stdout)
+
+        # 3. Negative control: ambiguous renamed multi-module spec with no matching registration fails.
+        (iface / "ambiguous_contract.qnt").write_text("// multi:shared,unrelated_mod\n", encoding="utf-8")
+        bad = self.check()
+        self.assertEqual(bad.returncode, 1, bad.stdout + bad.stderr)
+        self.assertIn("cannot tell the main module", bad.stdout)
+
+    def test_filename_matching_module_takes_precedence_over_induction_registration(self):
+        self.add_crate("crates/demo", pkg_name="fraktor-demo")
+        specs_dir = self.root / "crates" / "demo" / "specs"
+        specs_dir.mkdir(parents=True, exist_ok=True)
+        reg_dir = self.root / "quint-verify"
+        reg_dir.mkdir(parents=True, exist_ok=True)
+
+        # Flat spec whose Apalache registration points at a run-less induction module:
+        # filename-matching `system_message_list` must win over `system_message_list_induction`.
+        (specs_dir / "system_message_list.qnt").write_text(
+            "// induction:system_message_list,system_message_list_induction\n", encoding="utf-8"
+        )
+        (reg_dir / "system_message_list.json").write_text(
+            json.dumps({
+                "spec": "crates/demo/specs/system_message_list.qnt",
+                "main": "system_message_list_induction",
+            }),
+            encoding="utf-8",
+        )
+        ok_flat = self.check()
+        self.assertEqual(ok_flat.returncode, 0, ok_flat.stdout + ok_flat.stderr)
+        self.assertNotIn("--main=system_message_list_induction", ok_flat.stdout)
+
+        # Suffix-renamed spec with the same induction registration:
+        # suffix-stripped `system_message_list` must also win over `system_message_list_induction`.
+        (specs_dir / "system_message_list.qnt").unlink()
+        (reg_dir / "system_message_list.json").unlink()
+        impl_dir = specs_dir / "impl"
+        impl_dir.mkdir(parents=True, exist_ok=True)
+        (impl_dir / "system_message_list_impl.qnt").write_text(
+            "// induction:system_message_list,system_message_list_induction\n", encoding="utf-8"
+        )
+        (reg_dir / "system_message_list_impl.json").write_text(
+            json.dumps({
+                "spec": "crates/demo/specs/impl/system_message_list_impl.qnt",
+                "main": "system_message_list_induction",
+            }),
+            encoding="utf-8",
+        )
+        ok_renamed = self.check()
+        self.assertEqual(ok_renamed.returncode, 0, ok_renamed.stdout + ok_renamed.stderr)
+        self.assertIn("test --main=system_message_list", ok_renamed.stdout)
+        self.assertIn("run --main=system_message_list", ok_renamed.stdout)
+        self.assertNotIn("--main=system_message_list_induction", ok_renamed.stdout)
 
     def wait_for(self, path):
         deadline = time.monotonic() + 10

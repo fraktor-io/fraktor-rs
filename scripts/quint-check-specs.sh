@@ -23,16 +23,28 @@ fail() {
   return 1
 }
 
-# The module quint treats as main when no --main is given: the file's only
-# module, else the one named after the file. `quint parse` also lists imported
-# modules, so a file whose single module is named otherwise and that imports
-# another file is not resolved here and fails instead of being guessed.
+# The module quint treats as main: the module named after the file (or its
+# kind-suffix-stripped stem for `*_contract`/`*_boundary`/`*_impl` renames),
+# else the file's only module, else the `main` field in `quint-verify/<base>.json`
+# when it matches `$spec` and exists in `$ir`. Keeping filename-matching modules
+# ahead of `quint-verify/` ensures specs whose Apalache registration targets a
+# separate induction module without `run` declarations still test and simulate
+# their filename-matching module.
 main_module() {
-  jq -r --arg base "$2" '
+  local ir=$1 base=$2 spec=$3 reg="quint-verify/$2.json" reg_main=""
+  if [ -f "$reg" ]; then
+    reg_main=$(jq -r --arg spec "$spec" '
+      if .spec == $spec and (.main | type == "string") and (.main | length > 0)
+      then .main else empty end' "$reg" 2>/dev/null || true)
+  fi
+  jq -r --arg base "$base" --arg reg_main "$reg_main" '
     [.modules[].name] as $names
+    | ($base | sub("_(contract|boundary|impl)$"; "")) as $stripped
     | if ($names | index($base)) != null then $base
+      elif ($stripped != $base and ($names | index($stripped)) != null) then $stripped
       elif ($names | length) == 1 then $names[0]
-      else empty end' "$1"
+      elif ($reg_main != "" and ($names | index($reg_main)) != null) then $reg_main
+      else empty end' "$ir"
 }
 
 # Runs quint with stdout in the regular file $1, then copies it to the log.
@@ -69,7 +81,7 @@ lap() {
 }
 
 check_spec() {
-  local spec=$1 dir=$2 base ir out max lap_at
+  local spec=$1 dir=$2 base ir out max lap_at main="" main_args=()
   base=$(basename "$spec" .qnt)
   ir=$dir/ir.json
   out=$dir/out
@@ -81,7 +93,7 @@ check_spec() {
   # 10000 traces (quint's default) per spec on its owning shard. The seed is
   # random on each run; a violation prints the seed that reproduces it.
   # The worker pool shares CPUs across specs. Each simulation uses one thread.
-  quint_to "$out" run --invariant=invariant --max-steps=20 --max-samples="$samples" --verbosity=2 --n-threads=1 "$spec" || return 1
+  quint_to "$out" run "${main_args[@]+"${main_args[@]}"}" --invariant=invariant --max-steps=20 --max-samples="$samples" --verbosity=2 --n-threads=1 "$spec" || return 1
   # max=1 means no trace took a step, so `invariant` was checked on initial states only.
   max=$(sed -nE 's/^Trace length statistics: max=([0-9]+),.*/\1/p' "$out")
   [ -n "$max" ] || fail "$spec" "quint run printed no trace length statistics" || return 1
@@ -92,12 +104,16 @@ check_spec() {
 # The typecheck and the tests, which one shard runs for each spec. The typecheck
 # phase ends once the parsed run names pass their rules; the test phase follows.
 check_definitions() {
-  local spec=$1 dir=$2 base=$3 ir=$4 out=$5 main runs=() bad=() name passing
+  local spec=$1 dir=$2 base=$3 ir=$4 out=$5 module_count runs=() bad=() name passing
 
   "$quint" typecheck "$spec" || return 1
   "$quint" parse --out="$ir" "$spec" >/dev/null || return 1
-  main=$(main_module "$ir" "$base")
+  main=$(main_module "$ir" "$base" "$spec")
   [ -n "$main" ] || fail "$spec" "cannot tell the main module: none is named $base and the file has more than one" || return 1
+  module_count=$(jq -r '.modules | length' "$ir")
+  if [ "$module_count" -gt 1 ] && [ "$main" != "$base" ]; then
+    main_args=("--main=$main")
+  fi
 
   # quint test, without --match, runs only definitions whose name ends in Test.
   # Every run must be one of them, so a run is never left out silently.
@@ -109,7 +125,7 @@ check_definitions() {
   [ ${#bad[@]} -eq 0 ] || fail "$spec" "quint test skips these runs because their names do not end in Test: ${bad[*]}" || return 1
   lap "$dir" typecheck
 
-  quint_to "$out" test "$spec" || return 1
+  quint_to "$out" test "${main_args[@]+"${main_args[@]}"}" "$spec" || return 1
   passing=$(sed -nE 's/^ *([0-9]+) passing.*/\1/p' "$out")
   [ "$passing" = "${#runs[@]}" ] || fail "$spec" "quint test passed ${passing:-0} test(s) but module $main defines ${#runs[@]} run(s)" || return 1
   lap "$dir" test
@@ -181,16 +197,17 @@ discover_specs() {
     exit 1
   fi
   for crate_dir in "${crate_dirs[@]}"; do
-    for spec in "$crate_dir"/specs/*.qnt; do
-      specs+=("$spec")
-    done
+    [ -d "$crate_dir/specs" ] || continue
+    while IFS= read -r spec; do
+      [ -n "$spec" ] && specs+=("$spec")
+    done < <(find "$crate_dir/specs" -type f -name '*.qnt' ! -path '*/.*' | sort)
   done
 }
 
 specs=("$@")
 [ $# -gt 0 ] || discover_specs
 if [ ${#specs[@]} -eq 0 ]; then
-  echo '::error::No Quint spec found under workspace crates specs/*.qnt'
+  echo '::error::No Quint spec found under workspace crates specs/**/*.qnt'
   exit 1
 fi
 

@@ -36,6 +36,12 @@ class ClassifyTests(unittest.TestCase):
     def test_a_spec_runs_without_the_registration(self):
         self.assertEqual(quint_changes.classify({"crates/a/specs/a.qnt"}), (True, False))
 
+    def test_nested_spec_kind_subdirs_run_without_the_registration(self):
+        for subdir, suffix in (("interface", "_contract"), ("boundary", "_boundary"), ("impl", "_impl")):
+            path = f"crates/actor/kernel/specs/{subdir}/sample{suffix}.qnt"
+            with self.subTest(path=path):
+                self.assertEqual(quint_changes.classify({path}), (True, False))
+
     def test_the_recorded_pass_files_and_workflows_disable_the_recorded_passes(self):
         """Code from the tested tree decides what a recorded pass skips, so its change runs every spec (#597)."""
         for path in (

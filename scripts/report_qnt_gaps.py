@@ -164,7 +164,8 @@ def baseline_checks(root, commit):
         candidate_specs = {
             row["spec"]
             for row in targets.values()
-            if re.fullmatch(r"crates/(?:[^/]+/)*specs/[^/]+\.qnt", row["spec"]) and (dest / row["spec"]).is_file()
+            if re.fullmatch(r"crates/(?:[^/]+/)*specs/(?:[^/.][^/]*/)*[^/.][^/]*\.qnt", row["spec"])
+            and (dest / row["spec"]).is_file()
         }
         manifest_candidates = {f"{spec.rsplit('/specs/', 1)[0]}/Cargo.toml" for spec in candidate_specs}
         existing_manifests = set(snapshot_paths(root, commit, manifest_candidates)) if manifest_candidates else set()
@@ -278,7 +279,7 @@ def target_gap(root, specs, replays, target):
 
 
 def discover_crate_specs(root: Path) -> dict[str, Path]:
-    """Collect `specs/*.qnt` across all workspace crates under `crates/`, failing on 0 or unregistered crates."""
+    """Collect `specs/**/*.qnt` across all workspace crates under `crates/`, failing on 0 or unregistered crates."""
     from workspace_crates import load_workspace_crates
 
     resolved_root = root.resolve()
@@ -287,8 +288,9 @@ def discover_crate_specs(root: Path) -> dict[str, Path]:
         specs_dir = resolved_root / crate.rel_dir / "specs"
         if not specs_dir.is_dir():
             continue
-        for path in sorted(specs_dir.glob("*.qnt")):
-            if path.is_file():
+        for path in sorted(specs_dir.rglob("*.qnt")):
+            rel_parts = path.relative_to(specs_dir).parts
+            if path.is_file() and not any(part.startswith(".") for part in rel_parts):
                 specs[path.relative_to(resolved_root).as_posix()] = path
     return specs
 

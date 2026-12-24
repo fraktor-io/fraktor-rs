@@ -857,6 +857,24 @@ class EvidencePolicyTests(unittest.TestCase):
         self.assertEqual(merged.returncode, 0, merged.stdout + merged.stderr)
         self.assertIn(main_with_gap, merged.stdout)
 
+    def test_discover_crate_specs_finds_nested_kind_subdirs_and_skips_hidden(self):
+        import report_qnt_gaps
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            write_minimal_workspace(root, members=(("fraktor-actor-kernel", "crates/actor/kernel"),))
+            write_text(root, "crates/actor/kernel/specs/interface/a_contract.qnt", "module a {}\n")
+            write_text(root, "crates/actor/kernel/specs/impl/b_impl.qnt", "module b {}\n")
+            write_text(root, "crates/actor/kernel/specs/.hidden/skip.qnt", "module s {}\n")
+            discovered = report_qnt_gaps.discover_crate_specs(root)
+            self.assertEqual(
+                sorted(discovered.keys()),
+                [
+                    "crates/actor/kernel/specs/impl/b_impl.qnt",
+                    "crates/actor/kernel/specs/interface/a_contract.qnt",
+                ],
+            )
+
 
 if __name__ == "__main__":
     unittest.main()

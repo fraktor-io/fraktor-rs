@@ -61,6 +61,7 @@ def _init_repo(repo: Path) -> str:
         json.dumps(
             {
                 "spec": "crates/demo/specs/direct.qnt",
+                "main": "direct",
                 "invariants": ["inv"],
                 "max_steps": 5,
                 "timeout_sec": 30,
@@ -275,6 +276,7 @@ class QuintPrChangedTests(unittest.TestCase):
                 json.dumps(
                     {
                         "spec": "crates/moved/specs/direct.qnt",
+                        "main": "direct",
                         "invariants": ["inv"],
                         "max_steps": 5,
                         "timeout_sec": 30,
@@ -313,6 +315,7 @@ class QuintPrChangedTests(unittest.TestCase):
                 json.dumps(
                     {
                         "spec": "crates/moved/specs/direct.qnt",
+                        "main": "direct",
                         "invariants": ["inv"],
                         "max_steps": 5,
                         "timeout_sec": 30,
@@ -326,6 +329,72 @@ class QuintPrChangedTests(unittest.TestCase):
 
             specs = quint_pr_changed.build_pr_manifest(repo, base, cutoff_sec=120)
             self.assertEqual([s["spec"] for s in specs], ["crates/moved/specs/direct.qnt"])
+
+    def test_move_and_rename_into_spec_kind_subdir_skips_apalache(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp) / "repo"
+            repo.mkdir()
+            base = _init_repo(repo)
+            (repo / "crates/demo/specs/direct.qnt").unlink()
+            (repo / "quint-verify/direct.json").unlink()
+            _write(
+                repo,
+                "crates/demo/specs/interface/direct_contract.qnt",
+                "// spec-kind: interface\nmodule direct {\n  var s: int\n  action init = s' = 0\n  action step = s' = s\n}\n",
+            )
+            _write(
+                repo,
+                "quint-verify/direct_contract.json",
+                json.dumps(
+                    {
+                        "spec": "crates/demo/specs/interface/direct_contract.qnt",
+                        "main": "direct",
+                        "invariants": ["inv"],
+                        "max_steps": 5,
+                        "timeout_sec": 30,
+                        "full_max_steps": 10,
+                        "full_timeout_sec": 120,
+                    }
+                )
+                + "\n",
+            )
+            _commit(repo, "move and rename without semantic change")
+
+            specs = quint_pr_changed.build_pr_manifest(repo, base, cutoff_sec=120)
+            self.assertEqual(specs, [])
+
+    def test_move_and_rename_with_semantic_edit_selects_spec(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp) / "repo"
+            repo.mkdir()
+            base = _init_repo(repo)
+            (repo / "crates/demo/specs/direct.qnt").unlink()
+            (repo / "quint-verify/direct.json").unlink()
+            _write(
+                repo,
+                "crates/demo/specs/interface/direct_contract.qnt",
+                "// spec-kind: interface\nmodule direct {\n  var s: int\n  action init = s' = 99\n  action step = s' = s\n}\n",
+            )
+            _write(
+                repo,
+                "quint-verify/direct_contract.json",
+                json.dumps(
+                    {
+                        "spec": "crates/demo/specs/interface/direct_contract.qnt",
+                        "main": "direct",
+                        "invariants": ["inv"],
+                        "max_steps": 5,
+                        "timeout_sec": 30,
+                        "full_max_steps": 10,
+                        "full_timeout_sec": 120,
+                    }
+                )
+                + "\n",
+            )
+            _commit(repo, "move and rename with semantic change")
+
+            specs = quint_pr_changed.build_pr_manifest(repo, base, cutoff_sec=120)
+            self.assertEqual([s["spec"] for s in specs], ["crates/demo/specs/interface/direct_contract.qnt"])
 
     def test_manifest_mode_shards_preselected_specs_without_reselecting(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

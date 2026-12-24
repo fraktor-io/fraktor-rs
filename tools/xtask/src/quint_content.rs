@@ -25,12 +25,12 @@ pub enum Token {
 /// Canonical representation of a `.qnt` spec and its transitive `import`/`export ... from` closure.
 ///
 /// The raw import path string is replaced by a positional placeholder (`#0`, `#1`, ...) and paired
-/// with the resolved target's `(filename, CanonicalSpec)`. Moving a spec and its imported files
+/// with the resolved target's `CanonicalSpec`. Moving or renaming a spec and its imported files
 /// therefore produces an identical `CanonicalSpec` as long as non-comment content is unchanged.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct CanonicalSpec {
   pub tokens:  String,
-  pub imports: Vec<(String, CanonicalSpec)>,
+  pub imports: Vec<CanonicalSpec>,
 }
 
 /// Classification result for one PR diff.
@@ -335,7 +335,7 @@ impl CanonicalCache {
         let (target_canonical, target_transitive) = self.canonicalize_inner(tree, &target_path, visiting)?;
         transitive.insert(target_path.clone());
         transitive.extend(target_transitive);
-        resolved_imports.push((basename(&target_path).to_string(), target_canonical));
+        resolved_imports.push(target_canonical);
         import_site_map.insert(tok_idx, slot);
       }
 
@@ -433,6 +433,29 @@ fn insert_registration(
   Ok(())
 }
 
+fn registration_matches_for_path(
+  base_path: &str,
+  base_reg_val: Option<&Value>,
+  head_path: &str,
+  head_reg_val: Option<&Value>,
+) -> bool {
+  if base_reg_val != head_reg_val {
+    return false;
+  }
+  // When a registered spec is renamed (filename stem changes) and its registration omits `main`,
+  // Quint resolves the default main module from the filename stem, so the effective main changes.
+  // Fail closed to full verification unless an explicit non-empty `main` is pinned.
+  if basename(base_path) != basename(head_path) {
+    if let Some(reg) = head_reg_val {
+      let has_explicit_main = reg.get("main").and_then(Value::as_str).is_some_and(|m| !m.is_empty());
+      if !has_explicit_main {
+        return false;
+      }
+    }
+  }
+  true
+}
+
 /// Evaluates `target_specs` (present at HEAD) against `base_tree` and `head_tree` using
 /// `quint_pr_specs_domain::verdict`.
 ///
@@ -479,6 +502,7 @@ pub fn select_specs(
 
   let mut head_cache = CanonicalCache::default();
   let mut base_cache = CanonicalCache::default();
+  let mut changed_base_by_sig: Option<HashMap<CanonicalSpec, Vec<String>>> = None;
 
   for spec_path in target_specs {
     let tc_covered = typecheck_covered.contains(spec_path);
@@ -538,6 +562,31 @@ pub fn select_specs(
                 found_content = true;
                 let base_reg_val = base_regs_map.by_spec.get(base_path).map(|(_, v)| v);
                 if base_reg_val == head_reg_val {
+                  found_content_and_reg = true;
+                  break;
+                }
+              }
+            }
+          }
+
+          if !found_content_and_reg {
+            let by_sig = changed_base_by_sig.get_or_insert_with(|| {
+              let mut index: HashMap<CanonicalSpec, Vec<String>> = HashMap::new();
+              for base_path in base_candidates {
+                if !changed_paths.contains(base_path) {
+                  continue;
+                }
+                if let Ok((base_sig, _)) = base_cache.canonicalize(base_tree, base_path) {
+                  index.entry(base_sig).or_default().push(base_path.clone());
+                }
+              }
+              index
+            });
+            if let Some(renamed_candidates) = by_sig.get(&head_sig) {
+              found_content = true;
+              for base_path in renamed_candidates {
+                let base_reg_val = base_regs_map.by_spec.get(base_path).map(|(_, v)| v);
+                if registration_matches_for_path(base_path, base_reg_val, spec_path, head_reg_val) {
                   found_content_and_reg = true;
                   break;
                 }
