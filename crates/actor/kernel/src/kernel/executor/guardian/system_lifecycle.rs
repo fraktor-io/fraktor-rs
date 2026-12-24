@@ -497,6 +497,12 @@ impl SystemLifecycle {
     taken
   }
 
+  /// Returns whether a fatal delivery is still unwinding, being handled, or
+  /// driving its fatal shutdown (#2612).
+  pub(in super::super) const fn has_active_fatal_delivery(&self) -> bool {
+    !matches!(self.fatal_delivery, FatalDeliveryState::Idle)
+  }
+
   /// Forgets the fatal delivery.
   pub(in super::super) const fn reset_fatal_delivery(&mut self) {
     self.fatal_delivery = FatalDeliveryState::Idle;

@@ -25,6 +25,8 @@ module fatal_run_end {
   var fatalMarked: bool
   var inFrame: bool
   var secondChildDecided: bool
+  var otherCalledBetween: bool
+  var postStops: int
   var callbacksRan: int
   var systemClosed: bool
 
@@ -34,6 +36,8 @@ module fatal_run_end {
     fatalMarked' = false,
     inFrame' = true,
     secondChildDecided' = false,
+    otherCalledBetween' = false,
+    postStops' = 0,
     callbacksRan' = 0,
     systemClosed' = false,
   }
@@ -45,6 +49,8 @@ module fatal_run_end {
     fatalMarked' = fatalMarked,
     inFrame' = inFrame,
     secondChildDecided' = secondChildDecided,
+    otherCalledBetween' = otherCalledBetween,
+    postStops' = postStops,
     callbacksRan' = callbacksRan,
     systemClosed' = systemClosed,
   }
@@ -58,6 +64,8 @@ module fatal_run_end {
     fatalMarked' = fatalMarked,
     inFrame' = inFrame,
     secondChildDecided' = true,
+    otherCalledBetween' = otherCalledBetween,
+    postStops' = postStops,
     callbacksRan' = callbacksRan,
     systemClosed' = systemClosed,
   }
@@ -69,6 +77,8 @@ module fatal_run_end {
     fatalMarked' = true,
     inFrame' = inFrame,
     secondChildDecided' = secondChildDecided,
+    otherCalledBetween' = otherCalledBetween,
+    postStops' = postStops,
     callbacksRan' = callbacksRan,
     systemClosed' = systemClosed,
   }
@@ -80,8 +90,27 @@ module fatal_run_end {
     fatalMarked' = fatalMarked,
     inFrame' = false,
     secondChildDecided' = secondChildDecided,
+    otherCalledBetween' = otherCalledBetween,
+    postStops' = postStops,
     callbacksRan' = callbacksRan,
     systemClosed' = systemClosed,
+  }
+
+  // #2612: Another thread calls into the system between `leaveFrame` and
+  // `handleError`. Because `fatal_delivery` is `Escaped`, it must not close
+  // the system early without `post_stop` and termination callbacks.
+  action otherThreadCalls = all {
+    phase == FrameLeft,
+    not(otherCalledBetween),
+    phase' = phase,
+    userTurnHeld' = userTurnHeld,
+    fatalMarked' = fatalMarked,
+    inFrame' = false,
+    secondChildDecided' = secondChildDecided,
+    otherCalledBetween' = true,
+    postStops' = postStops,
+    callbacksRan' = callbacksRan,
+    systemClosed' = false,
   }
 
   action handleError = all {
@@ -91,6 +120,8 @@ module fatal_run_end {
     fatalMarked' = fatalMarked,
     inFrame' = false,
     secondChildDecided' = secondChildDecided,
+    otherCalledBetween' = otherCalledBetween,
+    postStops' = if (systemClosed) postStops else postStops + 1,
     callbacksRan' = if (systemClosed) callbacksRan else callbacksRan + 1,
     systemClosed' = true,
   }
@@ -100,6 +131,7 @@ module fatal_run_end {
     otherDecidesSecondChild,
     markFatal,
     leaveFrame,
+    otherThreadCalls,
     handleError,
   }
 
@@ -109,13 +141,13 @@ module fatal_run_end {
   val fatalMarkedBeforeFrameLeft =
     not(inFrame) implies fatalMarked
 
-  val callbacksRunOnceWhenHandled =
-    phase == Handled implies callbacksRan == 1
+  val callbacksAndPostStopRunOnceWhenHandled =
+    phase == Handled implies (callbacksRan == 1 and postStops == 1)
 
   val invariant = all {
     turnReleasedBeforeFatalMark,
     fatalMarkedBeforeFrameLeft,
-    callbacksRunOnceWhenHandled,
+    callbacksAndPostStopRunOnceWhenHandled,
   }
 
   run orderedFatalRunEndTest =
@@ -124,5 +156,6 @@ module fatal_run_end {
       .then(otherDecidesSecondChild).expect(secondChildDecided and invariant)
       .then(markFatal).expect(fatalMarked and inFrame and invariant)
       .then(leaveFrame).expect(not(inFrame) and fatalMarked and invariant)
-      .then(handleError).expect(systemClosed and callbacksRan == 1 and invariant)
+      .then(otherThreadCalls).expect(otherCalledBetween and not(systemClosed) and invariant)
+      .then(handleError).expect(systemClosed and postStops == 1 and callbacksRan == 1 and invariant)
 }

@@ -51,8 +51,21 @@ struct ModelState {
   fatal_marked: bool,
   in_frame: bool,
   second_child_decided: bool,
+  other_called_between: bool,
+  post_stops: i64,
   callbacks_ran: i64,
   system_closed: bool,
+}
+
+struct PostStopCounter(Arc<AtomicUsize>);
+impl Actor for PostStopCounter {
+  fn receive(&mut self, _: &mut ActorContext<'_>, _: Message) -> std::result::Result<(), ActorError> {
+    Ok(())
+  }
+  fn post_stop(&mut self) -> std::result::Result<(), ActorError> {
+    self.0.fetch_add(1, Ordering::AcqRel);
+    Ok(())
+  }
 }
 
 struct PanickingDropActor;
@@ -73,11 +86,13 @@ struct FatalRunEndDriver {
   system: Option<ActorSystem>,
   actor: Option<fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef>,
   callbacks: Arc<AtomicUsize>,
+  post_stops: Arc<AtomicUsize>,
   phase: ModelStep,
   user_turn_held: bool,
   fatal_marked: bool,
   in_frame: bool,
   second_child_decided: bool,
+  other_called_between: bool,
   system_closed: bool,
 }
 
@@ -88,11 +103,13 @@ impl FatalRunEndDriver {
       system: None,
       actor: None,
       callbacks: Arc::new(AtomicUsize::new(0)),
+      post_stops: Arc::new(AtomicUsize::new(0)),
       phase: ModelStep::InRun,
       user_turn_held: true,
       fatal_marked: false,
       in_frame: true,
       second_child_decided: false,
+      other_called_between: false,
       system_closed: false,
     }
   }
@@ -104,12 +121,15 @@ impl FatalRunEndDriver {
       ActorSystemSetup::empty(),
     );
     self.callbacks = Arc::new(AtomicUsize::new(0));
+    self.post_stops = Arc::new(AtomicUsize::new(0));
     let cb = Arc::clone(&self.callbacks);
     system
       .register_on_termination(move || {
         cb.fetch_add(1, Ordering::AcqRel);
       })
       .expect("callback registered");
+    let ps = Arc::clone(&self.post_stops);
+    let _other = system.actor_of(Props::new(move || PostStopCounter(Arc::clone(&ps))));
     let actor = system.actor_of(Props::new(|| PanickingDropActor));
     system.run_until_idle();
     self.actor = Some(actor);
@@ -119,6 +139,7 @@ impl FatalRunEndDriver {
     self.fatal_marked = false;
     self.in_frame = true;
     self.second_child_decided = false;
+    self.other_called_between = false;
     self.system_closed = false;
   }
 }
@@ -130,12 +151,19 @@ impl State<FatalRunEndDriver> for ModelState {
     } else {
       driver.callbacks.load(Ordering::Acquire) as i64
     };
+    let post_stops = if driver.drop_callbacks_mutant {
+      0
+    } else {
+      driver.post_stops.load(Ordering::Acquire) as i64
+    };
     Ok(Self {
       phase: driver.phase,
       user_turn_held: driver.user_turn_held,
       fatal_marked: driver.fatal_marked,
       in_frame: driver.in_frame,
       second_child_decided: driver.second_child_decided,
+      other_called_between: driver.other_called_between,
+      post_stops,
       callbacks_ran,
       system_closed: driver.system_closed,
     })
@@ -162,6 +190,9 @@ impl Driver for FatalRunEndDriver {
       | "leaveFrame" => {
         self.phase = ModelStep::FrameLeft;
         self.in_frame = false;
+      },
+      | "otherThreadCalls" => {
+        self.other_called_between = true;
       },
       | "handleError" => {
         let system = self.system.as_mut().expect("initialized");

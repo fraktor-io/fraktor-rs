@@ -6284,9 +6284,20 @@ impl SharedTables {
 
   /// Finishes a fatal shutdown once no actor run is active (`active_runs == 0`),
   /// ensuring only one driver enters `finish_termination`.
+  ///
+  /// When an escaped delivery is still waiting for its handler
+  /// (`has_active_fatal_delivery`) or a shutdown is already driving
+  /// (`is_terminating`), another thread must not shortcut-close routes without
+  /// `post_stop` and termination callbacks (#2612; `ActorSystem.scala:875-898`,
+  /// `:1120-1135`, `:1335-1363`).
   fn finish_fatal_if_idle(&self) {
     let claimed = self.inner.with(|s| {
-      if s.active_runs == 0 && !s.fatal_cleanup_in_progress && self.fatal.load(Ordering::Acquire) {
+      if s.active_runs == 0
+        && !s.fatal_cleanup_in_progress
+        && self.fatal.load(Ordering::Acquire)
+        && !s.lifecycle.has_active_fatal_delivery()
+        && !s.lifecycle.is_terminating()
+      {
         s.fatal_cleanup_in_progress = true;
         Some(self.close_routes(s))
       } else {
