@@ -14,6 +14,10 @@ Write all reviews in English. The authoritative repository rules live in `AGENTS
 - Flag divergences even when public API signatures match. Look for global actor or mailbox tables replacing per-actor ownership, kernel code bypassing synchronization ports with direct locks or `spin::Once`, and differences in actor hierarchy, dispatcher-to-executor handoff, scheduling, default executor behavior, supervision, stopping, or error handling.
 - Require fixes for divergences even if they improve performance or simplify the implementation. Retain a divergence only for an unavoidable Rust or `no_std` platform constraint with approval and a record in `docs/pekko-differences/` giving the rationale and removal conditions.
 
+## Quint Specs
+
+- For every new or changed `.qnt` file under `crates/`, ask the review questions for its kind (its `// spec-kind:` line) in `docs/guides/testing-and-verification.md` §3, "Review Questions for a Quint Spec".
+
 ## Clean-Room and GPL / OpenJDK Prohibition
 
 Criteria: `docs/guides/porting-and-design.md` §9 and `docs/guides/coding-rules.md`.

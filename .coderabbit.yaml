@@ -73,6 +73,7 @@ reviews:
         - Verify that state transitions and invariants match upstream Apache Pekko v2.0.0 (`file:line`) semantics.
         - Verify that invariants and negative controls (mutants failing with `[violation]`) are defined and that Rust-specific abnormal transitions (in-flight / deferred callbacks, unrun `Drop`, callback reentrancy) are covered.
         - Verify that model size and state space keep Apalache exploration within the ~48-second budget.
+        - Ask the review questions for the kind of the spec (its `// spec-kind:` line) in `docs/guides/testing-and-verification.md` §3, "Review Questions for a Quint Spec".
     - path: "tools/lean/**/*.lean"
       instructions: |-
         - Outside Aeneas-generated files (`Generated.lean`, `Types.lean`, `Funs.lean`, `*_Template.lean`, `SynCheck/Judge.lean`), forbid `sorry`, `omega`, and ad-hoc non-standard `axiom` declarations (use `scalar_tac` or `agrind` for machine integers and array lengths).
