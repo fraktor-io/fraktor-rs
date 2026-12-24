@@ -194,7 +194,7 @@ impl<T: Send + 'static, K: Ord + Clone + Send + 'static> Core<T, K> {
   }
   fn on_push(&mut self, cx: &mut StageContext<'_>, shared: &SharedCore<Self>) -> Result<(), StreamError> {
     let elem = cx.grab::<T>(IN)?;
-    let key = match (self.key_for)(&elem) {
+    let key = match StreamError::catching(|| (self.key_for)(&elem)).unwrap_or_else(Err) {
       | Ok(key) => key,
       | Err(error) => return self.supervise(cx, error),
     };

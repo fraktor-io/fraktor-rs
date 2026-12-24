@@ -155,7 +155,7 @@ impl<T: Send + 'static> Core<T> {
   }
 
   fn eval_pred(&mut self, cx: &mut StageContext<'_>, elem: &T) -> Result<Option<bool>, StreamError> {
-    match (self.predicate)(elem) {
+    match StreamError::catching(|| (self.predicate)(elem)).unwrap_or_else(Err) {
       | Ok(m) => Ok(Some(m)),
       | Err(e) if self.decider.decide(&e) == SupervisionDirective::Resume => {
         pull_in(cx, IN)?;

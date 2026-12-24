@@ -20,7 +20,7 @@ use alloc::{boxed::Box, collections::VecDeque, vec};
 use core::{
   future::Future,
   mem,
-  task::{Context, Poll, Waker},
+  task::{Poll, Waker},
 };
 
 use fraktor_actor_kernel::kernel::actor::logging::{LogLevel, LogPublisher};
@@ -31,7 +31,7 @@ use fraktor_stream_kernel_domain::{
 
 use super::PartitionOrder;
 use crate::{
-  async_map::{FailureLog, StageFuture},
+  async_map::{call_user, poll_user, FailureLog, StageFuture},
   async_time::protocol_failure,
   kernel::{
     error::StreamError,
@@ -145,22 +145,30 @@ impl<I, K: Clone + Eq, O> Buffer<I, K, O> {
     self.slots.push_back(Slot { id: self.next_id, key, waker, gate, work: Work::Waiting(element) });
     self.next_id += 1;
     if start {
-      self.start(index)?;
+      self.start(index, true)?;
     }
     Ok(())
   }
 
-  fn start(&mut self, index: usize) -> Result<(), StreamError> {
+  /// Starts the waiting slot at `index`.
+  ///
+  /// When `supervise_call` is `true` (called from `onPush`, `MapAsyncPartitioned.scala:157-180`),
+  /// a synchronous error or panic of `f` goes through the supervision decider. When `false`
+  /// (called from `drainQueue` / `advance`, `MapAsyncPartitioned.scala:283-301`), it escapes
+  /// outside `onPush`'s `try/catch` and fails the stage directly as in Pekko.
+  fn start(&mut self, index: usize, supervise_call: bool) -> Result<(), StreamError> {
     let slot = &mut self.slots[index];
     let Work::Waiting(element) = mem::replace(&mut slot.work, Work::Ready(None)) else {
       return Err(StreamError::from_message("partition already started"));
     };
-    match (self.map)(element, slot.key.clone()) {
+    let key = slot.key.clone();
+    match call_user(|| (self.map)(element, key)) {
       | Ok(future) => {
-        slot.work = Work::Running(future);
+        self.slots[index].work = Work::Running(future);
         self.poll(index)
       },
-      | Err(error) => self.finish(index, Err(error)),
+      | Err(error) if supervise_call => self.finish(index, Err(error)),
+      | Err(error) => Err(error),
     }
   }
 
@@ -168,7 +176,7 @@ impl<I, K: Clone + Eq, O> Buffer<I, K, O> {
     let Slot { work, waker, gate, .. } = &mut self.slots[index];
     if let Work::Running(future) = work {
       gate.reopen();
-      if let Poll::Ready(result) = future.as_mut().poll(&mut Context::from_waker(waker)) {
+      if let Poll::Ready(result) = poll_user(future, waker) {
         self.finish(index, result)?;
       }
     }
@@ -229,7 +237,7 @@ impl<I, K: Clone + Eq, O> Buffer<I, K, O> {
         cx.push(OUT, value).map_err(protocol_failure)?;
       }
       if let Some(next) = self.slots.iter().position(|s| s.key == slot.key) {
-        self.start(next)?;
+        self.start(next, false)?;
       }
     }
     if self.slots.is_empty() && cx.is_closed_in(IN) {
@@ -268,7 +276,7 @@ fn handle<I, K: Clone + Eq, O: Send + 'static>(
 impl<I: Send + 'static, K: Clone + Eq + Send + 'static, O: Send + 'static> InHandler for Ports<I, K, O> {
   fn on_push(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
     let element = cx.grab(IN)?;
-    handle(&self.shared, cx, |buffer| match (self.partition)(&element) {
+    handle(&self.shared, cx, |buffer| match call_user(|| (self.partition)(&element)) {
       | Ok(key) => buffer.submit(element, key, &self.callback),
       | Err(error) if buffer.decider.decide(&error) == SupervisionDirective::Stop => Err(error),
       | Err(error) => {
