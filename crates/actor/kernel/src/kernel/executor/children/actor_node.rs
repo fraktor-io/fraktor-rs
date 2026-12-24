@@ -179,9 +179,17 @@ impl ActorNode {
     })
   }
 
-  /// Stores `pool` in this node, dropping any displaced pool outside the lock.
+  /// Stores `pool` in this node, abandoning any displaced pool outside the lock.
+  /// If the node is already inactive, the pool is abandoned instead of retained.
   pub(in super::super) fn replace_deferred_pool(&self, pool: DeferredPool) {
     let displaced = self.deferred_pool.with(|slot| slot.replace(pool));
-    drop(displaced);
+    if let Some(previous) = displaced {
+      previous.abandon();
+    }
+    if !self.is_active() {
+      if let Some(stranded) = self.take_deferred_pool() {
+        stranded.abandon();
+      }
+    }
   }
 }
