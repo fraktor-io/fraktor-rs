@@ -45,6 +45,8 @@ pub(super) struct Consumer<T: 'static> {
   retry_interval: Duration,
   /// The associated producer, whose messages are delivered.
   producer: Option<ActorRef<ProducerController<T>>>,
+  /// Registration generation echoed back in `Request`, `Ack`, and `Resend`.
+  registration_id: u64,
   /// The producer this controller registered to and waits for.
   registering: Option<ActorRef<ProducerController<T>>>,
   destination: Option<ActorRef<Delivery<T>>>,
@@ -76,6 +78,7 @@ impl<T: Clone + Send + Sync + 'static> Consumer<T> {
       retry_max,
       retry_interval: retry_min,
       producer: None,
+      registration_id: 0,
       registering: None,
       destination: None,
       window: DeliveryWindow::open(size),
@@ -120,7 +123,7 @@ impl<T: Clone + Send + Sync + 'static> Consumer<T> {
 
   pub(super) fn behavior(self) -> Behavior<ConsumerController<T>> {
     let watched_destination = self.destination.clone();
-    let (producer, confirmed) = (self.producer.clone(), self.confirmed);
+    let (producer, registration_id, confirmed) = (self.producer.clone(), self.registration_id, self.confirmed);
     Behaviors::try_receive_with_signal(
       move |ctx, command: ConsumerController<T>| {
         let mut state = self.clone();
@@ -152,7 +155,7 @@ impl<T: Clone + Send + Sync + 'static> Consumer<T> {
           Ok(Behaviors::stopped())
         },
         | Signal::PostStop => {
-          acknowledge(producer.as_ref(), confirmed);
+          acknowledge(producer.as_ref(), registration_id, confirmed);
           Ok(Behaviors::same())
         },
         | _ => Ok(Behaviors::unhandled()),
@@ -162,7 +165,11 @@ impl<T: Clone + Send + Sync + 'static> Consumer<T> {
 
   fn advertise(&self, via_timeout: bool) {
     if let Some(producer) = &self.producer {
-      producer.tell(ProducerController(ProducerCommand::Request { window: self.window, via_timeout }));
+      producer.tell(ProducerController(ProducerCommand::Request {
+        registration_id: self.registration_id,
+        window: self.window,
+        via_timeout,
+      }));
     }
   }
 
@@ -179,7 +186,10 @@ impl<T: Clone + Send + Sync + 'static> Consumer<T> {
       reg.tell(ProducerController(ProducerCommand::Register(ctx.self_ref())));
     } else if self.resending {
       if let Some(producer) = &self.producer {
-        producer.tell(ProducerController(ProducerCommand::Resend(self.received.saturating_add(1))));
+        producer.tell(ProducerController(ProducerCommand::Resend {
+          registration_id: self.registration_id,
+          from_seq_nr: self.received.saturating_add(1),
+        }));
       }
     } else {
       self.retry_request();
@@ -301,7 +311,10 @@ impl<T: Clone + Send + Sync + 'static> Consumer<T> {
         if associated && !registering {
           let expected = self.received.saturating_add(1);
           if sequenced.seq_nr > expected {
-            sequenced.producer_controller.tell(ProducerController(ProducerCommand::Resend(expected)));
+            sequenced.producer_controller.tell(ProducerController(ProducerCommand::Resend {
+              registration_id: self.registration_id,
+              from_seq_nr: expected,
+            }));
             self.stash.clear();
             self.start_retry_timer();
             self.resending = true;
@@ -318,6 +331,7 @@ impl<T: Clone + Send + Sync + 'static> Consumer<T> {
       self.registering = None;
     }
     self.producer = Some(sequenced.producer_controller.clone());
+    self.registration_id = sequenced.registration_id;
     self.window = DeliveryWindow::open_at(sequenced.seq_nr, self.size);
     self.confirmed = 0;
     self.advertise(false);
@@ -331,18 +345,18 @@ impl<T: Clone + Send + Sync + 'static> Consumer<T> {
         self.window = window;
         self.advertise(false);
       } else if sequenced.ack {
-        acknowledge(self.producer.as_ref(), sequenced.seq_nr);
+        acknowledge(self.producer.as_ref(), self.registration_id, sequenced.seq_nr);
       }
       self.deliver_stashed();
     }
   }
 }
 
-fn acknowledge<T>(producer: Option<&ActorRef<ProducerController<T>>>, seq_nr: u64)
+fn acknowledge<T>(producer: Option<&ActorRef<ProducerController<T>>>, registration_id: u64, seq_nr: u64)
 where
   T: Clone + Send + Sync + 'static,
 {
   if let Some(producer) = producer {
-    producer.tell(ProducerController(ProducerCommand::Ack(seq_nr)));
+    producer.tell(ProducerController(ProducerCommand::Ack { registration_id, seq_nr }));
   }
 }

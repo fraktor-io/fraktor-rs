@@ -96,10 +96,12 @@ module typed_delivery_retry {
     val confirmedFirst = n == first
     val nextHolding = if (confirmedFirst) false else holding
     val nextUnconfirmed = if (unconfirmedFrom <= n) n + 1 else unconfirmedFrom
-    // If a gap is ahead (lost == n + 1), consumer cannot deliver n + 1 yet.
+    // If a gap is ahead (lost == n + 1) and a later message was already stashed
+    // (sent > lost), deliver_stashed detects the gap and triggers Resend(n + 1).
+    val triggersGap = lost == n + 1 and sent > lost
     val hasNext = n < sent and lost != n + 1
-    val nextDelivered = if (hasNext) n + 1 else 0
-    val nextReceived = if (hasNext) n + 1 else received
+    val nextDelivered = if (hasNext or triggersGap) n + 1 else 0
+    val nextReceived = if (hasNext or triggersGap) n + 1 else received
     all {
       sent' = sent,
       delivered' = nextDelivered,
@@ -108,8 +110,8 @@ module typed_delivery_retry {
       first' = first,
       unconfirmedFrom' = nextUnconfirmed,
       holding' = nextHolding,
-      lost' = lost,
-      resending' = if (lost == n + 1 and sent > lost) true else false,
+      lost' = if (triggersGap) 0 else lost,
+      resending' = false,
     },
   }
 

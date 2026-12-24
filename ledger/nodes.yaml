@@ -10869,9 +10869,9 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: 13
-    ported: 13
-    passing: 13
+    total: 14
+    ported: 14
+    passing: 14
     excluded: []
   rust:
     crate: fraktor-testkit-typed
