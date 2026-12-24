@@ -1,0 +1,250 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: merge_hub_contract
+domain_code: SMH
+quint:
+  specs:
+  - spec: crates/stream/bundle/specs/merge_hub_contract.qnt
+    model_internal: [init, step, settledStep, nobodyActs]
+pekko:
+  ref: v2.0.0
+  commit: 9fbd2283b1cf701c90a1223bf621942c191db61f
+scenarios:
+  SCN-SMH-001:
+    quint_runs:
+    - merge_hub_contract::elementsArriveInTheirOrderTest
+    - merge_hub_contract::producersComeAndGoTest
+    - merge_hub_contract::elementsOfAFailedProducerArriveTest
+    quint_invariants: [merge_hub_contract::invariant]
+    quint_actions:
+    - merge_hub_contract::producerJoins
+    - merge_hub_contract::hubTakesOn
+    - merge_hub_contract::producerGives
+    - merge_hub_contract::consumerAsks
+    - merge_hub_contract::hubDelivers
+    - merge_hub_contract::producerCompletes
+    - merge_hub_contract::producerFails
+    mbt_replays: [mbt-replays/stream-merge-hub-contract.json]
+    rust_tests: [crates/stream/bundle/tests/hub_contract/merge_hub.rs::a_merge_hub_keeps_the_contract]
+    pekko_sources:
+    - docs/src/main/paradox/stream/stream-dynamic.md:100-101
+    - docs/src/main/paradox/stream/stream-dynamic.md:112-114
+    - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:228-234
+    - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:265-281
+    - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:401-404
+    - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:417-423
+    - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:263-299
+  SCN-SMH-002:
+    quint_runs:
+    - merge_hub_contract::portionsOfHalfTheBufferTest
+    quint_invariants: [merge_hub_contract::invariant]
+    quint_actions:
+    - merge_hub_contract::hubAsks
+    - merge_hub_contract::producerGives
+    - merge_hub_contract::consumerAsks
+    - merge_hub_contract::hubDelivers
+    mbt_replays: [mbt-replays/stream-merge-hub-contract.json]
+    rust_tests: [crates/stream/bundle/tests/hub_contract/merge_hub.rs::a_merge_hub_keeps_the_contract]
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:263-299
+    - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:75
+    - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:200-225
+    - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:379-382
+    - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:406-431
+  SCN-SMH-003:
+    quint_runs:
+    - merge_hub_contract::fullHubRefusesNewcomersTest
+    - merge_hub_contract::drainRefusesNewcomersTest
+    - merge_hub_contract::newcomerDuringTheCallTest
+    quint_invariants: [merge_hub_contract::invariant]
+    quint_actions:
+    - merge_hub_contract::hubRefuses
+    - merge_hub_contract::drainIsCalled
+    - merge_hub_contract::drainBegins
+    mbt_replays: [mbt-replays/stream-merge-hub-contract.json]
+    mbt_excluded_reason: "The replay takes only the walks of settledStep. merge_hub_contract::newcomerDuringTheCallTest lets a producer join before the hub has handled the call. So quint test alone checks this."
+    rust_tests: [crates/stream/bundle/tests/hub_contract/merge_hub.rs::a_merge_hub_keeps_the_contract]
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:57-61
+    - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:72-73
+    - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:92-95
+    - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:303
+    - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:384-400
+  SCN-SMH-004:
+    quint_runs:
+    - merge_hub_contract::drainWaitsForEverythingTest
+    - merge_hub_contract::unusedHubCompletesAtOnceTest
+    quint_invariants: [merge_hub_contract::invariant]
+    quint_actions:
+    - merge_hub_contract::hubCompletes
+    mbt_replays: [mbt-replays/stream-merge-hub-contract.json]
+    rust_tests: [crates/stream/bundle/tests/hub_contract/merge_hub.rs::a_merge_hub_keeps_the_contract]
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:57-61
+    - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:72
+    - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:245-261
+    - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:60
+    - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:228-261
+    - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:283-298
+  SCN-SMH-005:
+    quint_runs:
+    - merge_hub_contract::newcomerAfterTheLastLookTest
+    - merge_hub_contract::newcomerWhileTheConsumerWaitsTest
+    - merge_hub_contract::newcomerBeforeTheEndTest
+    - merge_hub_contract::producerSeesTheEndFirstTest
+    quint_invariants: [merge_hub_contract::invariant]
+    quint_actions:
+    - merge_hub_contract::hubCloses
+    - merge_hub_contract::hubCancels
+    mbt_replays: [mbt-replays/stream-merge-hub-contract.json]
+    mbt_excluded_reason: "The replay takes only the walks of settledStep. merge_hub_contract::newcomerAfterTheLastLookTest lets a producer join while the hub still has something to do; merge_hub_contract::newcomerWhileTheConsumerWaitsTest lets a producer join while the hub still has something to do; merge_hub_contract::newcomerBeforeTheEndTest lets a producer join while the hub still has something to do; merge_hub_contract::producerSeesTheEndFirstTest lets a producer join while the hub still has something to do. So quint test alone checks this."
+    rust_tests: [crates/stream/bundle/tests/hub_contract/merge_hub.rs::a_merge_hub_keeps_the_contract]
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:57-61
+    - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:72-73
+    - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:92-95
+    - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:303
+    - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:384-400
+    - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:72
+    - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:245-261
+    - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:346-364
+  SCN-SMH-006:
+    quint_runs:
+    - merge_hub_contract::endReleasesEveryProducerTest
+    quint_invariants: [merge_hub_contract::invariant]
+    quint_actions:
+    - merge_hub_contract::consumerCancels
+    - merge_hub_contract::consumerFails
+    - merge_hub_contract::hubIsStopped
+    - merge_hub_contract::hubCloses
+    - merge_hub_contract::hubCancels
+    mbt_replays: [mbt-replays/stream-merge-hub-contract.json]
+    rust_tests: [crates/stream/bundle/tests/hub_contract/merge_hub.rs::a_merge_hub_keeps_the_contract]
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:72-73
+    - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:346-364
+    - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:384-400
+negative_control_runs:
+  merge_hub_contract::deliverBugNewestFirstTest:
+    ears_ids: [EARS-SMH-001]
+    breaks: [merge_hub_contract::invariant]
+    mbt_replays: [mbt-replays/stream-merge-hub-contract-mutants.json]
+    rust_tests: [crates/stream/bundle/tests/hub_contract/merge_hub.rs::a_merge_hub_differs_from_each_broken_contract]
+  merge_hub_contract::deliverBugTwiceTest:
+    ears_ids: [EARS-SMH-001]
+    breaks: [merge_hub_contract::invariant]
+    mbt_replays: [mbt-replays/stream-merge-hub-contract-mutants.json]
+    rust_tests: [crates/stream/bundle/tests/hub_contract/merge_hub.rs::a_merge_hub_differs_from_each_broken_contract]
+  merge_hub_contract::deliverBugUnaskedTest:
+    ears_ids: [EARS-SMH-002]
+    breaks: [merge_hub_contract::invariant]
+    mbt_excluded_reason: "The consumer of fraktor's hub pulls, so nothing comes unasked. So quint test alone checks this."
+  merge_hub_contract::askBugWithoutRoomTest:
+    ears_ids: [EARS-SMH-003]
+    breaks: [merge_hub_contract::invariant]
+    mbt_replays: [mbt-replays/stream-merge-hub-contract-mutants.json]
+    rust_tests: [crates/stream/bundle/tests/hub_contract/merge_hub.rs::a_merge_hub_differs_from_each_broken_contract]
+  merge_hub_contract::askBugForgetsProducerTest:
+    ears_ids: [EARS-SMH-003]
+    breaks: [merge_hub_contract::invariant]
+    mbt_replays: [mbt-replays/stream-merge-hub-contract-mutants.json]
+    rust_tests: [crates/stream/bundle/tests/hub_contract/merge_hub.rs::a_merge_hub_differs_from_each_broken_contract]
+  merge_hub_contract::failBugDropsWhatWaitsTest:
+    ears_ids: [EARS-SMH-002]
+    breaks: [merge_hub_contract::invariant]
+    mbt_replays: [mbt-replays/stream-merge-hub-contract-mutants.json]
+    rust_tests: [crates/stream/bundle/tests/hub_contract/merge_hub.rs::a_merge_hub_differs_from_each_broken_contract]
+  merge_hub_contract::failBugIsNotNoticedTest:
+    ears_ids: [EARS-SMH-006]
+    breaks: [merge_hub_contract::invariant]
+    mbt_replays: [mbt-replays/stream-merge-hub-contract-mutants.json]
+    rust_tests: [crates/stream/bundle/tests/hub_contract/merge_hub.rs::a_merge_hub_differs_from_each_broken_contract]
+  merge_hub_contract::failBugReachesConsumerTest:
+    ears_ids: [EARS-SMH-005]
+    breaks: [merge_hub_contract::invariant]
+    mbt_replays: [mbt-replays/stream-merge-hub-contract-mutants.json]
+    rust_tests: [crates/stream/bundle/tests/hub_contract/merge_hub.rs::a_merge_hub_differs_from_each_broken_contract]
+  merge_hub_contract::joinBugRefusedWithoutReasonTest:
+    ears_ids: [EARS-SMH-004]
+    breaks: [merge_hub_contract::invariant]
+    mbt_replays: [mbt-replays/stream-merge-hub-contract-mutants.json]
+    rust_tests: [crates/stream/bundle/tests/hub_contract/merge_hub.rs::a_merge_hub_differs_from_each_broken_contract]
+  merge_hub_contract::joinBugTakenOnDuringTheDrainTest:
+    ears_ids: [EARS-SMH-004]
+    breaks: [merge_hub_contract::invariant]
+    mbt_replays: [mbt-replays/stream-merge-hub-contract-mutants.json]
+    rust_tests: [crates/stream/bundle/tests/hub_contract/merge_hub.rs::a_merge_hub_differs_from_each_broken_contract]
+  merge_hub_contract::joinBugTakenOnAfterTheEndTest:
+    ears_ids: [EARS-SMH-004]
+    breaks: [merge_hub_contract::invariant]
+    mbt_replays: [mbt-replays/stream-merge-hub-contract-mutants.json]
+    rust_tests: [crates/stream/bundle/tests/hub_contract/merge_hub.rs::a_merge_hub_differs_from_each_broken_contract]
+  merge_hub_contract::joinBugIgnoresTotalTest:
+    ears_ids: [EARS-SMH-004]
+    breaks: [merge_hub_contract::invariant]
+    mbt_replays: [mbt-replays/stream-merge-hub-contract-mutants.json]
+    rust_tests: [crates/stream/bundle/tests/hub_contract/merge_hub.rs::a_merge_hub_differs_from_each_broken_contract]
+  merge_hub_contract::joinBugIsNotNoticedTest:
+    ears_ids: [EARS-SMH-004]
+    breaks: [merge_hub_contract::invariant]
+    mbt_replays: [mbt-replays/stream-merge-hub-contract-mutants.json]
+    rust_tests: [crates/stream/bundle/tests/hub_contract/merge_hub.rs::a_merge_hub_differs_from_each_broken_contract]
+  merge_hub_contract::totalBugCancelsConnectedTest:
+    ears_ids: [EARS-SMH-004]
+    breaks: [merge_hub_contract::invariant]
+    mbt_replays: [mbt-replays/stream-merge-hub-contract-mutants.json]
+    rust_tests: [crates/stream/bundle/tests/hub_contract/merge_hub.rs::a_merge_hub_differs_from_each_broken_contract]
+  merge_hub_contract::completeBugWithoutDrainTest:
+    ears_ids: [EARS-SMH-005]
+    breaks: [merge_hub_contract::invariant]
+    mbt_replays: [mbt-replays/stream-merge-hub-contract-mutants.json]
+    rust_tests: [crates/stream/bundle/tests/hub_contract/merge_hub.rs::a_merge_hub_differs_from_each_broken_contract]
+  merge_hub_contract::drainBugIsNotNoticedTest:
+    ears_ids: [EARS-SMH-006]
+    breaks: [merge_hub_contract::invariant]
+    mbt_replays: [mbt-replays/stream-merge-hub-contract-mutants.json]
+    rust_tests: [crates/stream/bundle/tests/hub_contract/merge_hub.rs::a_merge_hub_differs_from_each_broken_contract]
+  merge_hub_contract::drainBugIgnoresConnectedTest:
+    ears_ids: [EARS-SMH-005]
+    breaks: [merge_hub_contract::invariant]
+    mbt_replays: [mbt-replays/stream-merge-hub-contract-mutants.json]
+    rust_tests: [crates/stream/bundle/tests/hub_contract/merge_hub.rs::a_merge_hub_differs_from_each_broken_contract]
+  merge_hub_contract::drainBugDropsWhatWaitsTest:
+    ears_ids: [EARS-SMH-005]
+    breaks: [merge_hub_contract::invariant]
+    mbt_replays: [mbt-replays/stream-merge-hub-contract-mutants.json]
+    rust_tests: [crates/stream/bundle/tests/hub_contract/merge_hub.rs::a_merge_hub_differs_from_each_broken_contract]
+  merge_hub_contract::drainBugCompletesUnaskedTest:
+    ears_ids: [EARS-SMH-005]
+    breaks: [merge_hub_contract::invariant]
+    mbt_replays: [mbt-replays/stream-merge-hub-contract-mutants.json]
+    rust_tests: [crates/stream/bundle/tests/hub_contract/merge_hub.rs::a_merge_hub_differs_from_each_broken_contract]
+  merge_hub_contract::drainBugOverlooksNewcomerTest:
+    ears_ids: [EARS-SMH-005]
+    breaks: [merge_hub_contract::invariant]
+    mbt_replays: [mbt-replays/stream-merge-hub-contract-mutants.json]
+    rust_tests: [crates/stream/bundle/tests/hub_contract/merge_hub.rs::a_merge_hub_differs_from_each_broken_contract]
+  merge_hub_contract::drainBugForgetsNewcomerTest:
+    ears_ids: [EARS-SMH-005]
+    breaks: [merge_hub_contract::invariant]
+    mbt_replays: [mbt-replays/stream-merge-hub-contract-mutants.json]
+    rust_tests: [crates/stream/bundle/tests/hub_contract/merge_hub.rs::a_merge_hub_differs_from_each_broken_contract]
+  merge_hub_contract::completeBugIsNotToldTest:
+    ears_ids: [EARS-SMH-006]
+    breaks: [merge_hub_contract::invariant]
+    mbt_replays: [mbt-replays/stream-merge-hub-contract-mutants.json]
+    rust_tests: [crates/stream/bundle/tests/hub_contract/merge_hub.rs::a_merge_hub_differs_from_each_broken_contract]
+  merge_hub_contract::closeBugWithoutReasonTest:
+    ears_ids: [EARS-SMH-005]
+    breaks: [merge_hub_contract::invariant]
+    mbt_replays: [mbt-replays/stream-merge-hub-contract-mutants.json]
+    rust_tests: [crates/stream/bundle/tests/hub_contract/merge_hub.rs::a_merge_hub_differs_from_each_broken_contract]
+  merge_hub_contract::closeBugIsNotNoticedTest:
+    ears_ids: [EARS-SMH-007]
+    breaks: [merge_hub_contract::invariant]
+    mbt_replays: [mbt-replays/stream-merge-hub-contract-mutants.json]
+    rust_tests: [crates/stream/bundle/tests/hub_contract/merge_hub.rs::a_merge_hub_differs_from_each_broken_contract]
+  merge_hub_contract::endBugForgetsProducerTest:
+    ears_ids: [EARS-SMH-007]
+    breaks: [merge_hub_contract::invariant]
+    mbt_replays: [mbt-replays/stream-merge-hub-contract-mutants.json]
+    rust_tests: [crates/stream/bundle/tests/hub_contract/merge_hub.rs::a_merge_hub_differs_from_each_broken_contract]

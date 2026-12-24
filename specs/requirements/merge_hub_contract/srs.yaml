@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: merge_hub_contract
+domain_code: SMH
+requirements:
+- id: SRS-SMH-000
+  parent: null
+  title: "Public contract of the MergeHub: many producers, one consumer"
+  description: "What a user can rely on is what the code of Apache Pekko v2.0.0 does. The consumer gets what its producers give in the order in which the hub takes it, each producer fills only its own buffer, and the hub ends only through a drain or because its consumer has left."
+  status: reverse-draft
+  sources:
+  - docs/src/main/paradox/stream/stream-dynamic.md:92-114
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:57-139
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:189-448
