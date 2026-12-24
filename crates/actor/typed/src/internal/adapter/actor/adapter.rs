@@ -161,13 +161,14 @@ impl<T: Send + 'static> ActorAdapter<T> {
   /// `behavior` as `props` choose once [`GuardianStart`] tells it that the
   /// system has started.
   ///
-  /// Mirrors the `PropsAdapter` of `ActorSystem.createInternal`
-  /// (`ActorSystem.scala:318-319`).
+  /// Mirrors the `PropsAdapter` of `ActorSystem.createInternal` with
+  /// `rethrowTypedFailure = false` (`ActorSystem.scala:318-319`): a guardian
+  /// that its supervisor has failed stops by itself, and `/` sees no failure.
   ///
   /// [`GuardianStart`]: crate::internal::adapter::guardian::GuardianStart
   pub(crate) fn guardian_props(behavior: Behavior<T>, props: &TypedProps) -> Props {
     let waiting = move || GuardianStartupBehavior::waiting_for_start(behavior.clone());
-    Self::apply_typed_props(Self::props_from(waiting, None, true), props)
+    Self::apply_typed_props(Self::props_from(waiting, None, false), props)
   }
 
   fn apply_typed_props(classic: Props, props: &TypedProps) -> Props {

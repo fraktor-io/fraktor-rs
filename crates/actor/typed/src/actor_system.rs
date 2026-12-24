@@ -69,7 +69,9 @@ use crate::{
 /// Mirrors `org.apache.pekko.actor.typed.ActorSystem` as
 /// `ActorSystemAdapter` implements it: a kernel system created around the
 /// guardian, which is the actor the system's own reference sends to. The
-/// system ends once the guardian stops.
+/// system ends once the guardian stops. A guardian that stops on a message or on
+/// a signal ends it like [`terminate`](Self::terminate) does, with the
+/// coordinated shutdown.
 pub struct ActorSystem<T: 'static> {
   classic: ClassicActorSystem,
   guardian: ActorRef<T>,

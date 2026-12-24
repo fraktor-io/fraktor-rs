@@ -27,7 +27,8 @@
 // The model leaves out:
 // - a throughput above 1, so a run handles one message;
 // - a guardian that stops or fails by itself, and everything between the end of the
-//   guardian and the end of the system, which `custom_guardian.qnt` has;
+//   guardian and the end of the system, which `guardian_end.qnt` and
+//   `custom_guardian.qnt` have;
 // - the 1000 messages that the guardian holds back at most, for which
 //   `guardian_startup_test.rs` has a test.
 //

@@ -21,12 +21,15 @@
 //! L155, L165, L172, L180, L187). L137 is `pending` in Pekko and stays
 //! unported.
 
+use std::any::Any;
 use std::sync::{mpsc, Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 
 use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef as ClassicActorRef;
+use fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::ActorSystemTerminateReason;
+use fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::CoordinatedShutdownId;
 use fraktor_actor_kernel::kernel::actor::dead_letter::DeadLetter;
 use fraktor_actor_kernel::kernel::actor::error::InvalidMessageException;
 use fraktor_actor_kernel::kernel::event::EventClass;
@@ -39,7 +42,7 @@ use fraktor_actor_typed::{
   behavior::{Behavior, Behaviors, Signal},
   props::{MailboxSelector, Props},
 };
-use fraktor_testkit_typed::{test_probe::TestProbe, TestKitSettings};
+use fraktor_testkit_typed::{behavior_test_kit::TestInbox, TestKitSettings};
 
 const SUITE: &str = "adapter";
 
@@ -50,6 +53,14 @@ struct Probe {
 
 fn new_system<T: Send + 'static>(name: &str, behavior: Behavior<T>) -> ActorSystem<T> {
   ActorSystem::new(behavior, &format!("{SUITE}-{name}"), Arc::new(ChannelBoundary::new()))
+}
+
+/// Asserts that the coordinated shutdown of `sys` ran because the system was
+/// terminated.
+fn assert_shut_down_by_terminate<T: Send + 'static>(sys: &ActorSystem<T>) {
+  let shutdown = sys.classic().extension(&CoordinatedShutdownId).expect("the coordinated shutdown has run");
+  let reason: Arc<dyn Any> = shutdown.shutdown_reason().expect("the coordinated shutdown has a reason");
+  assert!(reason.is::<ActorSystemTerminateReason>(), "the system was terminated");
 }
 
 // internal/ActorSystemSpec.scala L74-89:
@@ -63,16 +74,17 @@ fn starts_the_guardian_actor_and_terminates_when_it_terminates() {
       Behaviors::stopped()
     }),
   );
-  let probe = TestProbe::<String>::new(&sys);
+  let inbox = TestInbox::<String>::named("a");
 
-  sys.tell(Probe { message: String::from("hello"), reply_to: probe.actor_ref().clone() });
+  sys.tell(Probe { message: String::from("hello"), reply_to: inbox.actor_ref().clone() });
   sys.classic().downgrade().run_until_idle();
 
-  assert_eq!(probe.receive_message(), "hello");
+  assert_eq!(inbox.receive_all(), ["hello"]);
   assert!(
     matches!(sys.when_terminated().result(), Some(Ok(_))),
     "system must terminate normally when its guardian stops"
   );
+  assert_shut_down_by_terminate(&sys);
 }
 
 // internal/ActorSystemSpec.scala L92-101:
@@ -116,6 +128,7 @@ fn terminates_the_guardian_actor() {
   let terminated = sys.terminate();
   sys.classic().downgrade().run_until_idle();
   assert!(matches!(terminated.result(), Some(Ok(_))), "system must complete termination normally");
+  assert_shut_down_by_terminate(&sys);
   assert_eq!(*log.lock().expect("lock log"), vec!["started", "done"]);
 }
 

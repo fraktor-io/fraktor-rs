@@ -21,6 +21,8 @@
 
 mod guardian_start;
 mod guardian_startup_behavior;
+mod guardian_stop_interceptor;
 
 pub(crate) use guardian_start::GuardianStart;
 pub(crate) use guardian_startup_behavior::GuardianStartupBehavior;
+pub(crate) use guardian_stop_interceptor::GuardianStopInterceptor;
