@@ -543,10 +543,19 @@ impl SharedTables {
     if !origin.is_deferred() {
       self.queue_create(&mailbox, Some(&parent), &self_ref);
     }
-    self.inner.with(|s| {
+    let refused = self.inner.with(|s| {
+      if self.is_terminated() || s.lifecycle.is_down(Guardian::System) {
+        return Some(entry);
+      }
       Self::commit_actor_entry(s, Some(&parent), &self_ref, &strategy, origin, entry);
       self.tree.insert_cell(self_ref.clone());
+      None
     });
+    if let Some(entry) = refused {
+      drop(mailbox.close());
+      drop(entry);
+      panic!("{TERMINATED_MESSAGE}");
+    }
     if !origin.is_deferred() {
       self.start_installed_actor(&mailbox, Some(&parent), &self_ref);
     }
