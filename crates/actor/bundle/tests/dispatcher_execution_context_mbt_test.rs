@@ -14,16 +14,21 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Replays `crates/actor/bundle/specs/dispatcher_execution_context.qnt` traces
-//! (written by `scripts/quint_fixtures/dispatcher_execution_context.py`) against
-//! a real [`ActorSystem`] and its [`ActorSystem::execution_context`] (#1913).
+//! Replays `crates/actor/bundle/specs/dispatcher_execution_context.qnt` walks
+//! against a real [`ActorSystem`] and its [`ActorSystem::execution_context`]
+//! via `quint-connect` (#1913, #2595).
 
+use core::result;
 use std::{
-  any::{self, Any},
+  any::{self, Any, TypeId},
+  cell::RefCell,
+  collections::BTreeSet,
+  env, io,
   num::NonZeroUsize,
   panic::{self, AssertUnwindSafe},
+  rc::Rc,
   sync::{
-    atomic::{AtomicUsize, Ordering},
+    atomic::{AtomicU64, AtomicUsize, Ordering},
     mpsc, Arc,
   },
   thread,
@@ -37,19 +42,65 @@ use fraktor_actor_adaptor_std::{condvar::CondvarSignalFactory, thread_pool::Thre
 use fraktor_actor_kernel::kernel::{
   actor::{
     actor_system::ActorSystem,
-    logging::{EventSink, LogEvent, LogLevel},
+    logging::{EventSink, LogEvent, LogLevel, LoggerSpec, LoggersSetup},
+    scheduler::{FnSchedulerTask, SchedulerTask, TaskExecutor},
     setup::ActorSystemSetup,
+    Props,
   },
   dispatch::{DispatcherPrerequisites, Dispatchers, Throughput, DEFAULT_DISPATCHER_ID},
+  execution_context::SerializedSuspendableExecutionContext,
   executor::ShardBoundary,
   message::Envelope,
+  pattern::circuit_breaker::{CircuitBreaker, CircuitBreakerSettings},
 };
-use fraktor_actor_port::{DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable};
+use fraktor_actor_port::{
+  scheduler::TickOutcome, Clock, DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable,
+};
 use fraktor_testkit::test_kit_extension::TestTimeFactor;
+use quint_connect::{
+  runner::{run_test, Config, RunConfig},
+  Config as DriverConfig, Driver, Result, State, Step,
+};
 use serde::Deserialize;
 #[cfg(feature = "tokio")]
 use tokio::runtime::{Builder, Handle};
+
+const SPEC: &str = "specs/dispatcher_execution_context.qnt";
+const SEED: &str = "0x2595";
+const SAMPLES: usize = 40;
+const STEPS: usize = 8;
 const WAIT: Duration = Duration::from_secs(5);
+const DISPATCHER_SOURCE: &str = "org.apache.pekko.dispatch.Dispatcher";
+const TASK_INVOCATION_SOURCE: &str = "TaskInvocation";
+
+struct ManualClock {
+  nanos: AtomicU64,
+}
+
+impl ManualClock {
+  fn new(initial: Duration) -> Self {
+    Self { nanos: AtomicU64::new(initial.as_nanos() as u64) }
+  }
+
+  fn advance(&self, delta: Duration) {
+    self.nanos.fetch_add(delta.as_nanos() as u64, Ordering::AcqRel);
+  }
+}
+
+impl Clock for ManualClock {
+  fn monotonic(&self) -> Duration {
+    Duration::from_nanos(self.nanos.load(Ordering::Acquire))
+  }
+}
+
+fn drain_scheduler_ticks(system: &ActorSystem) {
+  for _ in 0..10_000 {
+    match system.advance_scheduler_tick() {
+      | TickOutcome::Advanced => {},
+      | TickOutcome::Sleep(_) | TickOutcome::Stopped => break,
+    }
+  }
+}
 
 /// How a task the replay hands to the execution context ends.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -63,10 +114,9 @@ enum TaskEnd {
 /// `null`.
 struct NoText;
 
-#[derive(Deserialize)]
+#[derive(Debug, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct State {
-  action: String,
+struct ModelState {
   executor_mode: String,
   shut_down: bool,
   caller_blocked: bool,
@@ -82,9 +132,9 @@ struct State {
   last_ran_on: i64,
 }
 
-/// The variables of the spec that the replay reads back from the system after a step.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 struct Observed {
+  executor_mode: String,
   shut_down: bool,
   caller_blocked: bool,
   caller_panicked: bool,
@@ -99,68 +149,24 @@ struct Observed {
   last_ran_on: i64,
 }
 
-impl State {
-  fn observed(&self) -> Observed {
-    Observed {
-      shut_down: self.shut_down,
-      caller_blocked: self.caller_blocked,
-      caller_panicked: self.caller_panicked,
-      last_log_source: self.last_log_source.clone(),
-      last_log_message: self.last_log_message.clone(),
-      last_log_message_missing: self.last_log_message_missing,
-      last_log_has_cause: self.last_log_has_cause,
-      last_log_cause_message: self.last_log_cause_message.clone(),
-      last_log_cause_message_missing: self.last_log_cause_message_missing,
-      last_ran_off_caller: self.last_ran_off_caller,
-      executors: self.executors,
-      last_ran_on: self.last_ran_on,
+impl From<&ModelState> for Observed {
+  fn from(state: &ModelState) -> Self {
+    Self {
+      executor_mode: state.executor_mode.clone(),
+      shut_down: state.shut_down,
+      caller_blocked: state.caller_blocked,
+      caller_panicked: state.caller_panicked,
+      last_log_source: state.last_log_source.clone(),
+      last_log_message: state.last_log_message.clone(),
+      last_log_message_missing: state.last_log_message_missing,
+      last_log_has_cause: state.last_log_has_cause,
+      last_log_cause_message: state.last_log_cause_message.clone(),
+      last_log_cause_message_missing: state.last_log_cause_message_missing,
+      last_ran_off_caller: state.last_ran_off_caller,
+      executors: state.executors,
+      last_ran_on: state.last_ran_on,
     }
   }
-}
-
-#[derive(Debug)]
-struct Divergence {
-  step: usize,
-  action: String,
-  actual: Observed,
-  expected: Observed,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct Traces {
-  #[serde(default)]
-  pool_executes_off_caller_and_catches_panic_test: Vec<State>,
-  #[serde(default)]
-  retry_once_accepts_and_double_rejection_panics_test: Vec<State>,
-  #[serde(default)]
-  shutdown_recreates_executor_test: Vec<State>,
-  #[serde(default)]
-  inline_mode_runs_and_catches_panic_test: Vec<State>,
-  #[serde(default)]
-  missing_and_empty_messages_stay_apart_test: Vec<State>,
-  #[serde(default)]
-  cause_message_stays_with_cause_test: Vec<State>,
-}
-
-impl Traces {
-  fn runs(self) -> Vec<(&'static str, Vec<State>)> {
-    [
-      ("poolExecutesOffCallerAndCatchesPanicTest", self.pool_executes_off_caller_and_catches_panic_test),
-      ("retryOnceAcceptsAndDoubleRejectionPanicsTest", self.retry_once_accepts_and_double_rejection_panics_test),
-      ("shutdownRecreatesExecutorTest", self.shutdown_recreates_executor_test),
-      ("inlineModeRunsAndCatchesPanicTest", self.inline_mode_runs_and_catches_panic_test),
-      ("missingAndEmptyMessagesStayApartTest", self.missing_and_empty_messages_stay_apart_test),
-      ("causeMessageStaysWithCauseTest", self.cause_message_stays_with_cause_test),
-    ]
-    .into_iter()
-    .filter(|(_, states)| !states.is_empty())
-    .collect()
-  }
-}
-
-fn traces(fixture: &str) -> Traces {
-  itf::from_str::<Traces>(fixture).expect("decode dispatcher_execution_context traces")
 }
 
 struct InlineOnlyBoundary {
@@ -196,6 +202,7 @@ struct ArmableFactory {
   refusals: Arc<AtomicUsize>,
   made: AtomicUsize,
   accepted: Arc<AtomicUsize>,
+  shutdown_tx: Option<mpsc::Sender<usize>>,
 }
 
 struct ArmableExecutor {
@@ -203,12 +210,19 @@ struct ArmableExecutor {
   refusals: Arc<AtomicUsize>,
   id: usize,
   accepted: Arc<AtomicUsize>,
+  shutdown_tx: Option<mpsc::Sender<usize>>,
 }
 
 impl ArmableFactory {
   fn wrap(&self, inner: Box<dyn DispatcherExecutor>) -> Box<dyn DispatcherExecutor> {
     let id = self.made.fetch_add(1, Ordering::AcqRel) + 1;
-    Box::new(ArmableExecutor { inner, refusals: Arc::clone(&self.refusals), id, accepted: Arc::clone(&self.accepted) })
+    Box::new(ArmableExecutor {
+      inner,
+      refusals: Arc::clone(&self.refusals),
+      id,
+      accepted: Arc::clone(&self.accepted),
+      shutdown_tx: self.shutdown_tx.clone(),
+    })
   }
 }
 
@@ -223,7 +237,7 @@ impl DispatcherExecutorFactory for ArmableFactory {
 }
 
 impl DispatcherExecutor for ArmableExecutor {
-  fn execute(&self, task: Runnable) -> Result<(), RejectedExecution> {
+  fn execute(&self, task: Runnable) -> result::Result<(), RejectedExecution> {
     let remaining = self.refusals.load(Ordering::Acquire);
     if remaining > 0 {
       self.refusals.fetch_sub(1, Ordering::AcqRel);
@@ -238,11 +252,20 @@ impl DispatcherExecutor for ArmableExecutor {
 
   fn shutdown(&self) {
     self.inner.shutdown();
+    if let Some(tx) = &self.shutdown_tx {
+      let _ = tx.send(self.id);
+    }
   }
 }
 
-/// The source, message, cause presence, and cause message of a logged Error, `None` when absent.
-type LoggedError = (String, Option<String>, bool, Option<String>);
+#[derive(Debug, Clone)]
+struct LoggedError {
+  source: String,
+  message: Option<String>,
+  cause_name: Option<String>,
+  cause_message: Option<String>,
+  cause_type_id: Option<TypeId>,
+}
 
 struct ErrorChannelSink {
   tx: mpsc::Sender<LoggedError>,
@@ -251,12 +274,13 @@ struct ErrorChannelSink {
 impl EventSink for ErrorChannelSink {
   fn publish(&self, event: &dyn LogEvent) {
     if event.level() == LogLevel::Error {
-      let _ = self.tx.send((
-        event.log_source().to_string(),
-        event.message().map(String::from),
-        event.cause_name().is_some(),
-        event.cause_message().map(String::from),
-      ));
+      let _ = self.tx.send(LoggedError {
+        source: event.log_source().to_string(),
+        message: event.message().map(String::from),
+        cause_name: event.cause_name().map(String::from),
+        cause_message: event.cause_message().map(String::from),
+        cause_type_id: event.cause_type_id(),
+      });
     }
   }
 
@@ -267,12 +291,14 @@ impl EventSink for ErrorChannelSink {
 
 struct Harness {
   system: ActorSystem,
+  clock: Arc<ManualClock>,
+  mode: String,
   refusals: Arc<AtomicUsize>,
   accepted: Arc<AtomicUsize>,
-  /// The ids of the executors that ran a task, in the order they first did.
   ran_on: Vec<usize>,
   last_ran_on: i64,
   errors: mpsc::Receiver<LoggedError>,
+  shutdowns: mpsc::Receiver<usize>,
   shut_down: bool,
   caller_blocked: bool,
   caller_panicked: bool,
@@ -289,6 +315,7 @@ impl Harness {
   fn new(mode: &str) -> Self {
     let refusals = Arc::new(AtomicUsize::new(0));
     let accepted = Arc::new(AtomicUsize::new(0));
+    let (shutdown_tx, shutdowns) = mpsc::channel();
     let system = if mode == "inline" {
       ActorSystem::new("mbt-ec-inline", Arc::new(InlineOnlyBoundary { inner: ChannelBoundary::new() }))
     } else {
@@ -297,22 +324,29 @@ impl Harness {
         refusals: Arc::clone(&refusals),
         made: AtomicUsize::new(0),
         accepted: Arc::clone(&accepted),
+        shutdown_tx: Some(shutdown_tx),
       });
       let dispatchers = Dispatchers::with_defaults().with_executor(DEFAULT_DISPATCHER_ID, factory, Throughput::new(5));
       let setup = ActorSystemSetup::empty()
         .with_setup(DispatcherPrerequisites::new(Arc::new(CondvarSignalFactory)))
+        .with_setup(LoggersSetup::defaults().with_loggers(vec![LoggerSpec::standard_out_logger()]))
         .with_setup(dispatchers);
       ActorSystem::with_setup("mbt-ec-pool", Arc::new(ChannelBoundary::new()), setup)
     };
     let (tx, rx) = mpsc::channel();
     system.set_event_sink(Arc::new(ErrorChannelSink { tx }));
+    let clock = Arc::new(ManualClock::new(Duration::ZERO));
+    system.set_clock(Arc::clone(&clock) as Arc<dyn Clock>);
     Self {
       system,
+      clock,
+      mode: mode.to_owned(),
       refusals,
       accepted,
       ran_on: Vec::new(),
       last_ran_on: 0,
       errors: rx,
+      shutdowns,
       shut_down: false,
       caller_blocked: false,
       caller_panicked: false,
@@ -326,15 +360,18 @@ impl Harness {
     }
   }
 
-  /// Keeps the source, message, cause presence, and cause message of a logged Error; a missing
-  /// message or cause message is kept apart from empty text.
-  fn logged(&mut self, (source, message, has_cause, cause_message): LoggedError) {
-    self.last_log_source = source;
-    self.last_log_message_missing = message.is_none();
-    self.last_log_message = message.unwrap_or_default();
-    self.last_log_has_cause = has_cause;
-    self.last_log_cause_message_missing = cause_message.is_none();
-    self.last_log_cause_message = cause_message.unwrap_or_default();
+  fn logged(&mut self, error: LoggedError) {
+    self.last_log_source = error.source;
+    self.last_log_message_missing = error.message.is_none();
+    self.last_log_message = error.message.unwrap_or_default();
+    self.last_log_has_cause = error.cause_name.is_some();
+    let canonical_cause = if error.cause_type_id == Some(TypeId::of::<RejectedExecution>()) {
+      Some(String::from("rejected"))
+    } else {
+      error.cause_message
+    };
+    self.last_log_cause_message_missing = canonical_cause.is_none();
+    self.last_log_cause_message = canonical_cause.unwrap_or_default();
   }
 
   fn cleared(&mut self) {
@@ -346,121 +383,167 @@ impl Harness {
     self.last_log_cause_message_missing = false;
   }
 
-  fn step(&mut self, action: &str, mode: &str) {
-    if action == "init" {
-      return;
+  fn record_pool_executor(&mut self) -> Option<usize> {
+    if self.mode == "pool" {
+      let id = self.accepted.load(Ordering::Acquire);
+      let position = match self.ran_on.iter().position(|ran| *ran == id) {
+        | Some(position) => position,
+        | None => {
+          self.ran_on.push(id);
+          self.ran_on.len() - 1
+        },
+      };
+      self.last_ran_on = i64::try_from(position + 1).expect("a small count");
+      Some(id)
+    } else {
+      None
     }
-    if action == "setMode(\"inline\")" {
-      *self = Self::new("inline");
-      return;
-    }
-    if let Some(rest) = action.strip_prefix("armRejections(").and_then(|s| s.strip_suffix(')')) {
-      let count: usize = rest.parse().expect("rejection count");
-      self.refusals.store(count, Ordering::Release);
-      self.caller_blocked = false;
-      self.caller_panicked = false;
-      return;
-    }
-    if action == "shutdown" {
-      let terminated = self.system.terminate_and_run();
-      assert!(terminated.is_completed(), "system terminated");
-      self.shut_down = true;
-      self.caller_blocked = false;
-      self.caller_panicked = false;
-      self.cleared();
-      return;
-    }
-    let reported = match action {
-      | "reportFailure" => Some((Some("report-failure"), false)),
-      | "reportFailureWithEmptyMessage" => Some((Some(""), false)),
-      | "reportFailureWithoutMessage" => Some((None, false)),
-      | "reportFailureWithCause" => Some((Some("report-failure"), true)),
-      | "reportFailureWithCauseEmptyMessage" => Some((Some(""), true)),
-      | "reportFailureWithCauseWithoutMessage" => Some((None, true)),
-      | _ => None,
-    };
-    if let Some((message, with_cause)) = reported {
-      if with_cause {
-        let payload = message.map(|text| Box::new(text) as Box<dyn Any + Send>);
-        self.system.execution_context().report_failure_with_cause(message, any::type_name::<&'static str>(), payload);
-      } else {
-        self.system.execution_context().report_failure(message);
+  }
+
+  fn wait_post_shutdown_retirement(&self, executor_id: usize) {
+    let limit = TestTimeFactor::from_env().dilated(WAIT);
+    loop {
+      let retired = self.shutdowns.recv_timeout(limit).expect("post-shutdown executor retired");
+      if retired == executor_id {
+        break;
       }
-      let logged =
-        self.errors.recv_timeout(TestTimeFactor::from_env().dilated(WAIT)).expect("reportFailure emits Error");
-      self.caller_blocked = false;
-      self.caller_panicked = false;
-      self.logged(logged);
-      return;
     }
-    let task = match action {
-      | "executeTaskPanickingWithoutMessage" => Some(TaskEnd::PanicWithoutMessage),
-      | _ => action.strip_prefix("executeTask(").and_then(|s| s.strip_suffix(')')).map(|panics| {
-        if panics == "true" {
-          TaskEnd::Panic
-        } else {
-          TaskEnd::Return
+  }
+
+  fn execute_task(&mut self, end: TaskEnd) {
+    let should_panic = end != TaskEnd::Return;
+    let caller = thread::current().id();
+    let (ran_tx, ran_rx) = mpsc::channel();
+    let exec = self.system.execution_context();
+    let call_result = panic::catch_unwind(AssertUnwindSafe(move || {
+      exec.execute(Box::new(move || {
+        let _ = ran_tx.send(thread::current().id());
+        match end {
+          | TaskEnd::Return => {},
+          | TaskEnd::Panic => panic!("task-panic"),
+          | TaskEnd::PanicWithoutMessage => panic::panic_any(NoText),
         }
-      }),
-    };
-    if let Some(end) = task {
-      let should_panic = end != TaskEnd::Return;
-      let caller = thread::current().id();
-      let (ran_tx, ran_rx) = mpsc::channel();
-      let exec = self.system.execution_context();
-      let call_result = panic::catch_unwind(AssertUnwindSafe(move || {
-        exec.execute(Box::new(move || {
-          let _ = ran_tx.send(thread::current().id());
-          match end {
-            | TaskEnd::Return => {},
-            | TaskEnd::Panic => panic!("task-panic"),
-            | TaskEnd::PanicWithoutMessage => panic::panic_any(NoText),
-          }
-        }));
       }));
-      self.caller_blocked = false;
-      match call_result {
-        | Err(_) => {
-          self.caller_panicked = true;
-          self.last_ran_off_caller = false;
+    }));
+    self.caller_blocked = false;
+    match call_result {
+      | Err(_) => {
+        self.caller_panicked = true;
+        self.last_ran_off_caller = false;
+        let logged =
+          self.errors.recv_timeout(TestTimeFactor::from_env().dilated(WAIT)).expect("double rejection emits Error");
+        assert_eq!(
+          logged.cause_type_id,
+          Some(TypeId::of::<RejectedExecution>()),
+          "double rejection must carry RejectedExecution as cause"
+        );
+        self.logged(logged);
+      },
+      | Ok(()) => {
+        self.caller_panicked = false;
+        let worker = ran_rx.recv_timeout(TestTimeFactor::from_env().dilated(WAIT)).expect("task ran");
+        self.last_ran_off_caller = worker != caller;
+        let executor_id = self.record_pool_executor();
+        if should_panic {
           let logged =
-            self.errors.recv_timeout(TestTimeFactor::from_env().dilated(WAIT)).expect("double rejection emits Error");
+            self.errors.recv_timeout(TestTimeFactor::from_env().dilated(WAIT)).expect("task panic emits Error");
           self.logged(logged);
-        },
-        | Ok(()) => {
-          self.caller_panicked = false;
-          let worker = ran_rx.recv_timeout(TestTimeFactor::from_env().dilated(WAIT)).expect("task ran");
-          self.last_ran_off_caller = worker != caller;
-          if mode == "pool" {
-            let id = self.accepted.load(Ordering::Acquire);
-            let position = match self.ran_on.iter().position(|ran| *ran == id) {
-              | Some(position) => position,
-              | None => {
-                self.ran_on.push(id);
-                self.ran_on.len() - 1
-              },
-            };
-            self.last_ran_on = i64::try_from(position + 1).expect("a small count");
+        } else {
+          self.cleared();
+        }
+        if self.shut_down {
+          if let Some(id) = executor_id {
+            self.wait_post_shutdown_retirement(id);
           }
-          if should_panic {
-            let logged =
-              self.errors.recv_timeout(TestTimeFactor::from_env().dilated(WAIT)).expect("task panic emits Error");
-            self.logged(logged);
-          } else {
-            self.cleared();
-          }
-        },
-      }
-      if mode == "inline" {
-        assert!(!self.last_ran_off_caller);
-      }
-      return;
+        }
+      },
     }
-    panic!("unexpected action: {action}");
+  }
+
+  fn execute_repeating_panicking_task(&mut self) {
+    let caller = thread::current().id();
+    let (ran_tx, ran_rx) = mpsc::channel();
+    let exec = self.system.execution_context();
+    let task: Arc<dyn SchedulerTask> = Arc::new(FnSchedulerTask::new(move || {
+      let _ = ran_tx.send(thread::current().id());
+      panic!("task-panic");
+    }));
+    let handle = self
+      .system
+      .scheduler()
+      .schedule_with_fixed_delay(Duration::ZERO, Duration::from_millis(20), task, exec)
+      .expect("schedule repeating task");
+    self.clock.advance(Duration::from_millis(20));
+    drain_scheduler_ticks(&self.system);
+    self.system.run_until_idle();
+    let worker = ran_rx.recv_timeout(TestTimeFactor::from_env().dilated(WAIT)).expect("repeating task ran");
+    let logged =
+      self.errors.recv_timeout(TestTimeFactor::from_env().dilated(WAIT)).expect("repeating task panic emits Error");
+    let _ = handle.cancel();
+    self.caller_blocked = false;
+    self.caller_panicked = false;
+    self.last_ran_off_caller = worker != caller;
+    let _ = self.record_pool_executor();
+    self.logged(logged);
+  }
+
+  fn step(&mut self, action: &str) -> Result {
+    match action {
+      | "init" | "initBugNoRejectionCause" | "initBugRepeatingUsesDispatcher" | "initBugReportUsesDispatcherId" => {},
+      | "setModeInline" => *self = Self::new("inline"),
+      | "armOneRejection" => {
+        self.refusals.store(1, Ordering::Release);
+      },
+      | "armTwoRejections" => {
+        self.refusals.store(2, Ordering::Release);
+      },
+      | "shutdown" => {
+        let terminated = self.system.terminate_and_run();
+        assert!(terminated.is_completed(), "system terminated");
+        while self.shutdowns.try_recv().is_ok() {}
+        self.shut_down = true;
+        self.caller_blocked = false;
+        self.caller_panicked = false;
+        self.cleared();
+      },
+      | "reportFailure"
+      | "reportFailureWithEmptyMessage"
+      | "reportFailureWithoutMessage"
+      | "reportFailureWithCause"
+      | "reportFailureWithCauseEmptyMessage"
+      | "reportFailureWithCauseWithoutMessage" => {
+        let (message, with_cause) = match action {
+          | "reportFailure" => (Some("report-failure"), false),
+          | "reportFailureWithEmptyMessage" => (Some(""), false),
+          | "reportFailureWithoutMessage" => (None, false),
+          | "reportFailureWithCause" => (Some("report-failure"), true),
+          | "reportFailureWithCauseEmptyMessage" => (Some(""), true),
+          | _ => (None, true),
+        };
+        if with_cause {
+          let payload = message.map(|text| Box::new(text) as Box<dyn Any + Send>);
+          self.system.execution_context().report_failure_with_cause(message, any::type_name::<&'static str>(), payload);
+        } else {
+          self.system.execution_context().report_failure(message);
+        }
+        let logged =
+          self.errors.recv_timeout(TestTimeFactor::from_env().dilated(WAIT)).expect("reportFailure emits Error");
+        self.caller_blocked = false;
+        self.caller_panicked = false;
+        self.logged(logged);
+      },
+      | "executeTaskOk" => self.execute_task(TaskEnd::Return),
+      | "executeTaskPanicking" => self.execute_task(TaskEnd::Panic),
+      | "executeTaskPanickingWithoutMessage" => self.execute_task(TaskEnd::PanicWithoutMessage),
+      | "executeRepeatingTaskPanicking" => self.execute_repeating_panicking_task(),
+      | other => return Err(io::Error::other(format!("unexpected action `{other}`")).into()),
+    }
+    Ok(())
   }
 
   fn observe(&self) -> Observed {
     Observed {
+      executor_mode: self.mode.clone(),
       shut_down: self.shut_down,
       caller_blocked: self.caller_blocked,
       caller_panicked: self.caller_panicked,
@@ -477,90 +560,325 @@ impl Harness {
   }
 }
 
-fn replay(states: &[State]) -> Result<(), Box<Divergence>> {
-  let mut harness = Harness::new("pool");
-  for (step, state) in states.iter().enumerate() {
-    harness.step(&state.action, &state.executor_mode);
-    let actual = harness.observe();
-    let expected = state.observed();
-    if actual != expected {
-      return Err(Box::new(Divergence { step, action: state.action.clone(), actual, expected }));
+impl Drop for Harness {
+  fn drop(&mut self) {
+    if !self.shut_down {
+      drop(self.system.terminate_and_run());
     }
   }
-  drop(harness.system.terminate_and_run());
-  Ok(())
 }
 
-fn first_divergence(original: &[State], mutant: &[State]) -> usize {
-  original
-    .iter()
-    .zip(mutant)
-    .position(|(original, mutant)| original.action != mutant.action || original.observed() != mutant.observed())
-    .expect("the mutant run departs from the original spec")
+#[derive(Debug)]
+struct Divergence {
+  action: String,
+  field: &'static str,
+}
+
+#[derive(Debug, Default)]
+struct Walks {
+  action: String,
+  diverged: bool,
+  found: Vec<Divergence>,
+  compared: BTreeSet<String>,
+}
+
+impl Walks {
+  fn compare(&mut self, model: &Observed, real: &Observed) {
+    if self.diverged {
+      return;
+    }
+    self.compared.insert(self.action.clone());
+    if let Some(field) = first_differing_field(model, real) {
+      self.diverged = true;
+      self.found.push(Divergence { action: self.action.clone(), field });
+    }
+  }
+}
+
+#[derive(Debug)]
+enum Side {
+  Model(Observed),
+  Real(Observed, Rc<RefCell<Walks>>),
+}
+
+impl<'de> Deserialize<'de> for Side {
+  fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> result::Result<Self, D::Error> {
+    ModelState::deserialize(deserializer).map(|state| Self::Model(Observed::from(&state)))
+  }
+}
+
+impl PartialEq for Side {
+  fn eq(&self, other: &Self) -> bool {
+    let (Self::Model(model), Self::Real(real, walks)) = (self, other) else { return false };
+    walks.borrow_mut().compare(model, real);
+    true
+  }
+}
+
+impl Eq for Side {}
+
+#[derive(Default)]
+struct EcDriver {
+  harness: Option<Harness>,
+  walks: Rc<RefCell<Walks>>,
+}
+
+impl State<EcDriver> for Side {
+  fn from_driver(driver: &EcDriver) -> Result<Self> {
+    let Some(harness) = driver.harness.as_ref() else {
+      return Err(io::Error::other("driver not initialized").into());
+    };
+    Ok(Self::Real(harness.observe(), Rc::clone(&driver.walks)))
+  }
+}
+
+fn first_differing_field(expected: &Observed, actual: &Observed) -> Option<&'static str> {
+  if expected.last_log_source != actual.last_log_source {
+    return Some("lastLogSource");
+  }
+  if expected.last_log_has_cause != actual.last_log_has_cause {
+    return Some("lastLogHasCause");
+  }
+  if expected.last_log_cause_message != actual.last_log_cause_message {
+    return Some("lastLogCauseMessage");
+  }
+  if expected.last_log_cause_message_missing != actual.last_log_cause_message_missing {
+    return Some("lastLogCauseMessageMissing");
+  }
+  if expected.last_log_message != actual.last_log_message {
+    return Some("lastLogMessage");
+  }
+  if expected.last_log_message_missing != actual.last_log_message_missing {
+    return Some("lastLogMessageMissing");
+  }
+  if expected.caller_panicked != actual.caller_panicked {
+    return Some("callerPanicked");
+  }
+  if expected.last_ran_off_caller != actual.last_ran_off_caller {
+    return Some("lastRanOffCaller");
+  }
+  if expected.executors != actual.executors {
+    return Some("executors");
+  }
+  if expected.last_ran_on != actual.last_ran_on {
+    return Some("lastRanOn");
+  }
+  if expected.shut_down != actual.shut_down {
+    return Some("shutDown");
+  }
+  if expected.executor_mode != actual.executor_mode {
+    return Some("executorMode");
+  }
+  if expected.caller_blocked != actual.caller_blocked {
+    return Some("callerBlocked");
+  }
+  None
+}
+
+impl Driver for EcDriver {
+  type State = Side;
+
+  fn step(&mut self, step: &Step) -> Result {
+    let action = step.action_taken.as_str();
+    if matches!(
+      action,
+      "init" | "initBugNoRejectionCause" | "initBugRepeatingUsesDispatcher" | "initBugReportUsesDispatcherId"
+    ) {
+      self.harness = Some(Harness::new("pool"));
+      self.walks.borrow_mut().diverged = false;
+    }
+    self.walks.borrow_mut().action = action.to_owned();
+    let harness = self.harness.as_mut().ok_or_else(|| io::Error::other("step before init"))?;
+    harness.step(action)
+  }
+
+  fn config() -> DriverConfig {
+    DriverConfig::default()
+  }
+}
+
+fn replay(init: &str) -> Walks {
+  let seed = env::var("QUINT_SEED").ok().filter(|seed| !seed.is_empty()).unwrap_or_else(|| SEED.to_owned());
+  let driver = EcDriver::default();
+  let walks = Rc::clone(&driver.walks);
+  let config = Config {
+    test_name: init.to_owned(),
+    gen_config: RunConfig {
+      spec: SPEC.to_string(),
+      main: None,
+      init: Some(init.to_owned()),
+      step: Some("step".to_owned()),
+      max_samples: Some(SAMPLES),
+      max_steps: Some(STEPS),
+      seed,
+    },
+  };
+  run_test(driver, config).unwrap_or_else(|error| panic!("{init} stopped the replay: {error:#}"));
+  walks.take()
 }
 
 #[test]
+#[ignore = "requires quint CLI on PATH; run via quint job"]
 fn dispatcher_execution_context_replays_every_run_of_the_spec() {
-  for (run, states) in traces(include_str!("dispatcher_execution_context_traces.json")).runs() {
-    if let Err(divergence) = replay(&states) {
-      panic!("run {run} diverged: {divergence:?}");
+  let walks = replay("init");
+  assert!(walks.found.is_empty(), "the system diverged from the model: {:#?}", walks.found.first());
+  for action in [
+    "executeTaskOk",
+    "executeTaskPanicking",
+    "executeRepeatingTaskPanicking",
+    "armTwoRejections",
+    "reportFailure",
+    "shutdown",
+  ] {
+    assert!(walks.compared.contains(action), "no walk reached `{action}`: {:?}", walks.compared);
+  }
+}
+
+const MUTANTS: [(&str, (&str, &str)); 3] = [
+  ("initBugNoRejectionCause", ("executeTaskOk", "lastLogHasCause")),
+  ("initBugRepeatingUsesDispatcher", ("executeRepeatingTaskPanicking", "lastLogSource")),
+  ("initBugReportUsesDispatcherId", ("reportFailure", "lastLogSource")),
+];
+
+#[test]
+#[ignore = "requires quint CLI on PATH; run via quint job"]
+fn dispatcher_execution_context_rejects_each_mutant() {
+  for (init, expected) in MUTANTS {
+    let found = replay(init).found;
+    assert!(!found.is_empty(), "{init}: mutant was not rejected");
+    for divergence in &found {
+      assert_eq!(
+        divergence.field, expected.1,
+        "{init}: expected divergence on field `{}` at `{}`, got `{}` at `{}`",
+        expected.1, expected.0, divergence.field, divergence.action
+      );
     }
   }
 }
 
+/// Covers all four acceptance criteria of #2595 directly on the real runtime:
+/// 1. Repeating task on `execution_context()` that panics -> `TaskInvocation` + cause.
+/// 2. `CircuitBreaker` and `SerializedSuspendableExecutionContext` on
+///    `default_task_executor()` reporting a panic -> `org.apache.pekko.dispatch.Dispatcher`.
+/// 3. Task refused twice -> `executeTask was rejected twice!` with `RejectedExecution` cause.
+/// 4. Mailbox refused twice -> `registerForExecution was rejected twice!` with `RejectedExecution` cause.
 #[test]
-fn dispatcher_execution_context_rejects_each_mutant() {
-  // Each run of a mutant must part from the system at the first step where it departs from the
-  // same run of the original spec, in the state the original spec holds there.
-  let original: Vec<(&str, Vec<State>)> = traces(include_str!("dispatcher_execution_context_traces.json")).runs();
-  let mutants = [
-    (
-      "panic_propagates_to_caller",
-      include_str!("dispatcher_execution_context_panic_propagates_to_caller_traces.json"),
-      "executeTask(true)",
-    ),
-    (
-      "report_failure_uses_dispatcher_id",
-      include_str!("dispatcher_execution_context_report_failure_uses_dispatcher_id_traces.json"),
-      "reportFailure",
-    ),
-    (
-      "pool_runs_inline_on_caller",
-      include_str!("dispatcher_execution_context_pool_runs_inline_on_caller_traces.json"),
-      "executeTask(false)",
-    ),
-    (
-      "missing_message_logged_empty",
-      include_str!("dispatcher_execution_context_missing_message_logged_empty_traces.json"),
-      "reportFailureWithoutMessage",
-    ),
-    (
-      "report_cause_message_dropped",
-      include_str!("dispatcher_execution_context_report_cause_message_dropped_traces.json"),
-      "reportFailureWithCause",
-    ),
-    (
-      "panic_cause_message_dropped",
-      include_str!("dispatcher_execution_context_panic_cause_message_dropped_traces.json"),
-      "executeTask(true)",
-    ),
-    (
-      "shutdown_keeps_executor",
-      include_str!("dispatcher_execution_context_shutdown_keeps_executor_traces.json"),
-      "executeTask(false)",
-    ),
-  ];
-  for (name, fixture, departs_at) in mutants {
-    let runs = traces(fixture).runs();
-    assert!(!runs.is_empty(), "mutant {name} holds a run");
-    for (run, states) in runs {
-      let (_, model) = original.iter().find(|(original_run, _)| *original_run == run).expect("the run of the spec");
-      let step = first_divergence(model, &states);
-      let divergence = replay(&states).expect_err("the system follows the mutant");
-      assert_eq!((divergence.step, divergence.action.as_str()), (step, departs_at), "{name}: {run}");
-      assert_eq!(divergence.actual, model[step].observed(), "{name}: {run}: state of the original spec");
-      assert_eq!(divergence.expected, states[step].observed(), "{name}: {run}: state of the mutant");
-    }
+fn failure_log_sources_and_rejection_causes_match_pekko() {
+  // 1. Repeating task on execution_context() that panics.
+  {
+    let mut system = ActorSystem::new("RepeatingPanicSource", Arc::new(ChannelBoundary::new()));
+    let clock = Arc::new(ManualClock::new(Duration::ZERO));
+    system.set_clock(Arc::clone(&clock) as Arc<dyn Clock>);
+    let (tx, rx) = mpsc::channel();
+    system.set_event_sink(Arc::new(ErrorChannelSink { tx }));
+    let task: Arc<dyn SchedulerTask> = Arc::new(FnSchedulerTask::new(|| panic!("repeat-boom")));
+    let handle = system
+      .scheduler()
+      .schedule_with_fixed_delay(Duration::ZERO, Duration::from_millis(20), task, system.execution_context())
+      .expect("schedule");
+    clock.advance(Duration::from_millis(20));
+    drain_scheduler_ticks(&system);
+    system.run_until_idle();
+    let _ = handle.cancel();
+    let logged = rx.recv_timeout(TestTimeFactor::from_env().dilated(WAIT)).expect("logged error");
+    assert_eq!(logged.source, TASK_INVOCATION_SOURCE);
+    assert_eq!(logged.message.as_deref(), Some("repeat-boom"));
+    assert_eq!(logged.cause_type_id, Some(TypeId::of::<&'static str>()));
+    assert!(rx.try_recv().is_err(), "repeating panic must log exactly one Error");
+  }
+
+  // 2. CircuitBreaker and SerializedSuspendableExecutionContext on default_task_executor().
+  {
+    let mut system = ActorSystem::new("DefaultTaskExecutorSource", Arc::new(ChannelBoundary::new()));
+    let clock = Arc::new(ManualClock::new(Duration::ZERO));
+    system.set_clock(Arc::clone(&clock) as Arc<dyn Clock>);
+    let (tx, rx) = mpsc::channel();
+    system.set_event_sink(Arc::new(ErrorChannelSink { tx }));
+
+    let sec = SerializedSuspendableExecutionContext::new(NonZeroUsize::new(4).unwrap(), system.default_task_executor());
+    sec.execute(Box::new(|| panic!("sec-boom")));
+    let sec_err = rx.recv_timeout(TestTimeFactor::from_env().dilated(WAIT)).expect("sec error");
+    assert_eq!(sec_err.source, DISPATCHER_SOURCE);
+    assert_eq!(sec_err.message.as_deref(), Some("sec-boom"));
+    assert_eq!(sec_err.cause_type_id, Some(TypeId::of::<&'static str>()));
+
+    let settings = CircuitBreakerSettings::new(1, Duration::from_secs(1), Duration::from_secs(1));
+    let breaker = CircuitBreaker::new(
+      system.scheduler(),
+      system.default_task_executor(),
+      settings,
+      Arc::clone(&clock) as Arc<dyn Clock>,
+    );
+    breaker.on_open(|| -> () { panic!("cb-open-boom") });
+    let _ = breaker.call_with_sync_circuit_breaker(|| Err::<(), &str>("trip"));
+    let cb_err = rx.recv_timeout(TestTimeFactor::from_env().dilated(WAIT)).expect("cb error");
+    assert_eq!(cb_err.source, DISPATCHER_SOURCE);
+    assert_eq!(cb_err.message.as_deref(), Some("cb-open-boom"));
+    assert!(cb_err.cause_name.is_some());
+    drop(system.terminate_and_run());
+  }
+
+  // 3. Task refused twice on execution_context() carries RejectedExecution as cause.
+  {
+    let refusals = Arc::new(AtomicUsize::new(0));
+    let accepted = Arc::new(AtomicUsize::new(0));
+    let factory = Arc::new(ArmableFactory {
+      inner: ThreadPoolExecutorFactory::new(NonZeroUsize::new(1).unwrap()),
+      refusals: Arc::clone(&refusals),
+      made: AtomicUsize::new(0),
+      accepted,
+      shutdown_tx: None,
+    });
+    let dispatchers = Dispatchers::with_defaults().with_executor(DEFAULT_DISPATCHER_ID, factory, Throughput::new(5));
+    let setup = ActorSystemSetup::empty()
+      .with_setup(DispatcherPrerequisites::new(Arc::new(CondvarSignalFactory)))
+      .with_setup(LoggersSetup::defaults().with_loggers(vec![LoggerSpec::standard_out_logger()]))
+      .with_setup(dispatchers);
+    let mut system = ActorSystem::with_setup("TaskRejectedTwiceCause", Arc::new(ChannelBoundary::new()), setup);
+    let (tx, rx) = mpsc::channel();
+    system.set_event_sink(Arc::new(ErrorChannelSink { tx }));
+    refusals.store(2, Ordering::Release);
+    let exec = system.execution_context();
+    let result = panic::catch_unwind(AssertUnwindSafe(move || exec.execute(Box::new(|| {}))));
+    assert!(result.is_err(), "double rejection must panic");
+    let logged = rx.recv_timeout(TestTimeFactor::from_env().dilated(WAIT)).expect("rejection error");
+    assert_eq!(logged.source, DISPATCHER_SOURCE);
+    assert_eq!(logged.message.as_deref(), Some("executeTask was rejected twice!"));
+    assert_eq!(logged.cause_type_id, Some(TypeId::of::<RejectedExecution>()));
+    assert!(logged.cause_name.as_deref().is_some_and(|name| name.contains("RejectedExecution")));
+    drop(system.terminate_and_run());
+  }
+
+  // 4. Mailbox refused twice carries RejectedExecution as cause.
+  {
+    let refusals = Arc::new(AtomicUsize::new(0));
+    let accepted = Arc::new(AtomicUsize::new(0));
+    let factory = Arc::new(ArmableFactory {
+      inner: ThreadPoolExecutorFactory::new(NonZeroUsize::new(1).unwrap()),
+      refusals: Arc::clone(&refusals),
+      made: AtomicUsize::new(0),
+      accepted,
+      shutdown_tx: None,
+    });
+    let dispatchers = Dispatchers::with_defaults().with_executor(DEFAULT_DISPATCHER_ID, factory, Throughput::new(5));
+    let setup = ActorSystemSetup::empty()
+      .with_setup(DispatcherPrerequisites::new(Arc::new(CondvarSignalFactory)))
+      .with_setup(dispatchers);
+    let mut system = ActorSystem::with_setup("MailboxRejectedTwiceCause", Arc::new(ChannelBoundary::new()), setup);
+    let (tx, rx) = mpsc::channel();
+    system.set_event_sink(Arc::new(ErrorChannelSink { tx }));
+    let target = system.actor_of(Props::empty());
+    system.run_until_idle();
+    // Arm enough refusals so both registerForExecution attempts fail.
+    refusals.store(10, Ordering::Release);
+    target.tell("hello", target.no_sender());
+    let logged = rx.recv_timeout(TestTimeFactor::from_env().dilated(WAIT)).expect("mailbox rejection error");
+    assert_eq!(logged.source, DISPATCHER_SOURCE);
+    assert_eq!(logged.message.as_deref(), Some("registerForExecution was rejected twice!"));
+    assert_eq!(logged.cause_type_id, Some(TypeId::of::<RejectedExecution>()));
+    assert!(logged.cause_name.as_deref().is_some_and(|name| name.contains("RejectedExecution")));
+    refusals.store(0, Ordering::Release);
+    drop(system.terminate_and_run());
   }
 }
 

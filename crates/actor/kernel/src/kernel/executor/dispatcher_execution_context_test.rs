@@ -274,7 +274,10 @@ fn a_refused_task_is_reported_to_its_dispatcher_without_unwinding() {
   let events = sink.events.lock();
   let reported: Vec<_> = events.iter().map(|event| (event.source.as_str(), event.message.as_deref())).collect();
   assert_eq!(reported, [(DISPATCHER_LOG_SOURCE, Some(EXECUTE_TASK_REJECTED_TWICE)); 2]);
-  assert_eq!((events[0].cause_name.is_some(), events[1].cause_name.is_some()), (false, true));
+  assert_eq!(
+    (events[0].cause_name.as_deref(), events[1].cause_name.is_some()),
+    (Some(any::type_name::<RejectedExecution>()), true)
+  );
 }
 
 #[test]

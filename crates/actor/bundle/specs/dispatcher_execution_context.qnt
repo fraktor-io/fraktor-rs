@@ -48,8 +48,9 @@ module dispatcher_execution_context {
   var lastRanOn: int
   // The executors up to this one were shut down.
   var retired: int
+  var bug: str
 
-  action init = all {
+  action initWith(modeBug: str): bool = all {
     executorMode' = "pool",
     shutDown' = false,
     pendingRejections' = 0,
@@ -67,7 +68,13 @@ module dispatcher_execution_context {
     executors' = 0,
     lastRanOn' = 0,
     retired' = 0,
+    bug' = modeBug,
   }
+
+  action init = initWith("none")
+  action initBugNoRejectionCause = initWith("no-rejection-cause")
+  action initBugRepeatingUsesDispatcher = initWith("repeating-uses-dispatcher")
+  action initBugReportUsesDispatcherId = initWith("report-uses-dispatcher-id")
 
   action setMode(mode: str): bool = all {
     lastOutcome == "",
@@ -89,7 +96,10 @@ module dispatcher_execution_context {
     executors' = executors,
     lastRanOn' = lastRanOn,
     retired' = retired,
+    bug' = bug,
   }
+
+  action setModeInline: bool = setMode("inline")
 
   action armRejections(count: int): bool = all {
     executorMode == "pool",
@@ -112,12 +122,43 @@ module dispatcher_execution_context {
     executors' = executors,
     lastRanOn' = lastRanOn,
     retired' = retired,
+    bug' = bug,
   }
+
+  action armOneRejection: bool = armRejections(1)
+  action armTwoRejections: bool = armRejections(2)
 
   // The executor a task runs on: the live one, or a new one.
   pure def runsOn(live: bool, count: int): int = if (live) count else count + 1
 
   action executeTask(panics: bool): bool = runTask(panics, false)
+  action executeTaskOk: bool = executeTask(false)
+  action executeTaskPanicking: bool = executeTask(true)
+
+  // A repeating scheduled task on `ActorSystem::execution_context()` that
+  // panics (`dispatch/AbstractDispatcher.scala:55-64`, #2595).
+  action executeRepeatingTaskPanicking: bool = all {
+    not(shutDown),
+    pendingRejections == 0,
+    executorMode' = executorMode,
+    shutDown' = shutDown,
+    pendingRejections' = 0,
+    callerBlocked' = false,
+    callerPanicked' = false,
+    lastLogSource' = if (bug == "repeating-uses-dispatcher") "org.apache.pekko.dispatch.Dispatcher" else "TaskInvocation",
+    lastLogMessage' = "task-panic",
+    lastLogMessageMissing' = false,
+    lastLogHasCause' = true,
+    lastLogCauseMessage' = "task-panic",
+    lastLogCauseMessageMissing' = false,
+    lastRanOffCaller' = executorMode == "pool",
+    lastOutcome' = "task-panic",
+    executorLive' = (executorMode == "pool" and not(shutDown)),
+    executors' = if (executorMode == "pool") runsOn(executorLive, executors) else executors,
+    lastRanOn' = if (executorMode == "pool") runsOn(executorLive, executors) else lastRanOn,
+    retired' = retired,
+    bug' = bug,
+  }
 
   // A task that panics with a value that has no text, as a `Throwable` whose
   // `getMessage` is `null` (`AbstractDispatcher.scala:62`).
@@ -134,15 +175,16 @@ module dispatcher_execution_context {
       lastLogSource' = "org.apache.pekko.dispatch.Dispatcher",
       lastLogMessage' = "executeTask was rejected twice!",
       lastLogMessageMissing' = false,
-      lastLogHasCause' = false,
-      lastLogCauseMessage' = "",
-      lastLogCauseMessageMissing' = true,
+      lastLogHasCause' = bug != "no-rejection-cause",
+      lastLogCauseMessage' = if (bug == "no-rejection-cause") "" else "rejected",
+      lastLogCauseMessageMissing' = bug == "no-rejection-cause",
       lastRanOffCaller' = false,
       lastOutcome' = "rejected-twice",
       executorLive' = executorLive,
       executors' = executors,
       lastRanOn' = lastRanOn,
       retired' = retired,
+      bug' = bug,
     } else all {
       executorMode' = executorMode,
       shutDown' = shutDown,
@@ -161,6 +203,7 @@ module dispatcher_execution_context {
       executors' = if (executorMode == "pool") runsOn(executorLive, executors) else executors,
       lastRanOn' = if (executorMode == "pool") runsOn(executorLive, executors) else lastRanOn,
       retired' = retired,
+      bug' = bug,
     }
   }
 
@@ -180,7 +223,7 @@ module dispatcher_execution_context {
     pendingRejections' = pendingRejections,
     callerBlocked' = false,
     callerPanicked' = false,
-    lastLogSource' = "org.apache.pekko.dispatch.Dispatcher",
+    lastLogSource' = if (bug == "report-uses-dispatcher-id") "pekko.actor.default-dispatcher" else "org.apache.pekko.dispatch.Dispatcher",
     lastLogMessage' = text,
     lastLogMessageMissing' = withoutMessage,
     lastLogHasCause' = withCause,
@@ -192,6 +235,7 @@ module dispatcher_execution_context {
     executors' = executors,
     lastRanOn' = lastRanOn,
     retired' = retired,
+    bug' = bug,
   }
 
   action shutdown: bool = all {
@@ -212,15 +256,17 @@ module dispatcher_execution_context {
     executors' = executors,
     lastRanOn' = lastRanOn,
     retired' = if (executorLive) executors else retired,
+    bug' = bug,
   }
 
   action step = any {
-    setMode("inline"),
-    armRejections(1),
-    armRejections(2),
-    executeTask(false),
-    executeTask(true),
+    setModeInline,
+    armOneRejection,
+    armTwoRejections,
+    executeTaskOk,
+    executeTaskPanicking,
     executeTaskPanickingWithoutMessage,
+    executeRepeatingTaskPanicking,
     reportFailure,
     reportFailureWithEmptyMessage,
     reportFailureWithoutMessage,
@@ -243,7 +289,7 @@ module dispatcher_execution_context {
   // A missing cause message is logged as missing, never as text.
   val missingCauseMessageIsNotText: bool = lastLogCauseMessageMissing implies all {
     lastLogCauseMessage == "",
-    lastOutcome == "report-failure" or lastOutcome == "task-panic" or lastOutcome == "rejected-twice",
+    lastOutcome == "report-failure" or lastOutcome == "task-panic",
   }
 
   // When a logged Error carries a cause, its cause message agrees with the
@@ -254,6 +300,11 @@ module dispatcher_execution_context {
       lastLogHasCause,
       lastLogCauseMessageMissing == lastLogMessageMissing,
       lastLogCauseMessage == lastLogMessage,
+    },
+    lastOutcome == "rejected-twice" implies all {
+      lastLogHasCause,
+      not(lastLogCauseMessageMissing),
+      lastLogCauseMessage == "rejected",
     },
     lastOutcome == "report-failure" implies (
       if (lastLogHasCause) all {
@@ -305,7 +356,17 @@ module dispatcher_execution_context {
     .then(executeTask(false))
     .then(armRejections(2))
     .then(executeTask(false))
-    .expect(invariant and callerPanicked and lastLogSource == "org.apache.pekko.dispatch.Dispatcher")
+    .expect(
+      invariant
+        and callerPanicked
+        and lastLogSource == "org.apache.pekko.dispatch.Dispatcher"
+        and lastLogHasCause
+        and lastLogCauseMessage == "rejected"
+    )
+
+  run repeatingTaskPanicUsesTaskInvocationTest = init
+    .then(executeRepeatingTaskPanicking)
+    .expect(invariant and not(callerPanicked) and lastLogSource == "TaskInvocation" and lastLogHasCause)
 
   run shutdownRecreatesExecutorTest = init
     .then(executeTask(false))

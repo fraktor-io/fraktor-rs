@@ -369,4 +369,10 @@ impl TaskExecutor for InternalTaskExecutor {
       failures.report_failure_with_cause(message, cause_type, cause);
     }
   }
+
+  fn report_task_failure(&self, message: Option<&str>, cause_type: &'static str, cause: Option<Box<dyn Any + Send>>) {
+    if let Some(failures) = self.failures.upgrade() {
+      failures.report_task_failure(message, cause_type, cause);
+    }
+  }
 }

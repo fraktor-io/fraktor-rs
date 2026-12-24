@@ -224,8 +224,6 @@ mbt-replays/dispatcher-creation-mutants.json
 mbt-replays/dispatcher-creation-racing-host-mutants.json
 mbt-replays/dispatcher-creation-racing-host.json
 mbt-replays/dispatcher-creation.json
-mbt-replays/dispatcher-execution-context-mutants.json
-mbt-replays/dispatcher-execution-context.json
 mbt-replays/dispatcher-fallback-executor-ignores-own-executor-settings.json
 mbt-replays/dispatcher-fallback-executor-no-fallback-for-balancing.json
 mbt-replays/dispatcher-fallback-executor-pool-dispatcher-not-configured.json

@@ -46,6 +46,16 @@ pub trait TaskExecutor: Send + Sync {
     self.report_failure(message);
   }
 
+  /// Reports a failure that escaped a running task (such as a repeating
+  /// scheduler task caught to stop rescheduling), matching
+  /// `TaskInvocation.run` (`dispatch/AbstractDispatcher.scala:55-64`).
+  ///
+  /// The default forwards to
+  /// [`report_failure_with_cause`](Self::report_failure_with_cause).
+  fn report_task_failure(&self, message: Option<&str>, cause_type: &'static str, cause: Option<Box<dyn Any + Send>>) {
+    self.report_failure_with_cause(message, cause_type, cause);
+  }
+
   /// Returns where a task goes that must not run on the stack of the caller, for an
   /// executor whose [`execute`](Self::execute) may run it there.
   ///
@@ -73,6 +83,10 @@ impl<T: TaskExecutor + ?Sized> TaskExecutor for Arc<T> {
     cause: Option<Box<dyn Any + Send>>,
   ) {
     (**self).report_failure_with_cause(message, cause_type, cause);
+  }
+
+  fn report_task_failure(&self, message: Option<&str>, cause_type: &'static str, cause: Option<Box<dyn Any + Send>>) {
+    (**self).report_task_failure(message, cause_type, cause);
   }
 
   fn detour(&self) -> Option<&Detour> {
