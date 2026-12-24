@@ -3127,6 +3127,9 @@ nodes:
     - test: issue2483_router_context_actor_of_returns_configuration_error_with_rejection_cause_and_frees_name
       kind: auxiliary
       reason: "#2483 で追加した、ルーターの開始を断られたときに ConfigurationException と原因を返し名前を解放することを確かめる補助試験（ActorRefProvider.scala:752-762、Children.scala:322-335）。原典のケースではない。"
+    - test: issue2483_pool_router_with_accepting_head_and_rejecting_routee_returns_configuration_error_and_frees_name
+      kind: auxiliary
+      reason: "#2483 で追加した、router dispatcher が受理し routee dispatcher が拒否する固定・resizable プールルーターで initial_resize を巻き戻し ConfigurationException と原因を返して名前を解放することを確かめる補助試験（Resizer.scala:294-299・312-319、ActorRefProvider.scala:752-762）。原典のケースではない。"
     - test: issue2483_system_actor_of_returns_ref_fails_guardian_and_terminates_system
       kind: auxiliary
       reason: "#2483 で追加した、system.actor_of で開始を断られたときに参照を返しつつ guardian が失敗して系が終了することを確かめる補助試験（ActorSystem.scala:1022-1044）。原典のケースではない。"

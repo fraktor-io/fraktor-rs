@@ -3742,8 +3742,12 @@ impl SharedTables {
       self.unwatch_watched_actors(&mut cell);
     }
     let children = entry.supervision.iter().flat_map(|family| family.children.iter()).map(|record| &record.child);
-    for routee in children.filter(|child| Self::has_started(child)) {
-      self.stop(routee);
+    for routee in children {
+      if Self::has_started(routee) {
+        self.stop(routee);
+      } else {
+        self.abort_unstarted_child(routee.key());
+      }
     }
     for message in drain.system.into_iter().filter(|message| !matches!(message, SystemMessage::Create)) {
       self.route_drained_system_message(message, head.clone());
