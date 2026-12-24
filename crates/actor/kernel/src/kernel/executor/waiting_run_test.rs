@@ -334,8 +334,11 @@ impl Actor for WaitsForHours {
   }
 }
 
+/// A hook invoked whenever [`WatchedClock`] is read.
+type ClockHook = Arc<Mutex<Option<Box<dyn Fn() + Send + Sync>>>>;
+
 /// A clock that stands still and calls the test hook whenever it is read.
-struct WatchedClock(Arc<Mutex<Option<Box<dyn Fn() + Send + Sync>>>>);
+struct WatchedClock(ClockHook);
 
 impl Clock for WatchedClock {
   fn monotonic(&self) -> Duration {
@@ -351,7 +354,7 @@ impl Clock for WatchedClock {
 /// between, which lets the test look there.
 #[test]
 fn a_ticket_takes_its_run_inside_its_run_frame() {
-  let hook: Arc<Mutex<Option<Box<dyn Fn() + Send + Sync>>>> = Arc::new(Mutex::new(None));
+  let hook: ClockHook = Arc::new(Mutex::new(None));
   let bench = Bench::with_clock("FrameFirst", Arc::new(WatchedClock(Arc::clone(&hook))));
   bench.executor.try_spawn_user(Props::new(|| WaitsForHours), None).unwrap();
   let actor = bench.idle_actor();

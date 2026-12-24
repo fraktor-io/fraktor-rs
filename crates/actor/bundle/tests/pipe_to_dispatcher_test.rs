@@ -21,7 +21,7 @@
 use std::num::NonZeroUsize;
 use std::sync::{mpsc, Arc, Mutex};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use fraktor_actor::adaptor::{std_dispatcher_prerequisites, ChannelBoundary};
 use fraktor_actor_adaptor_std::thread_pool::ThreadPoolExecutorFactory;
@@ -150,12 +150,12 @@ fn tail_chopping_winning_result_is_sent_on_router_dispatcher() {
   let router = system.actor_of(props);
   router.tell("question", asker_ref);
 
-  let deadline = std::time::Instant::now() + dilated(2_000);
+  let deadline = Instant::now() + dilated(2_000);
   loop {
     if routee_asker.lock().expect("lock routee asker").is_some() {
       break;
     }
-    assert!(std::time::Instant::now() < deadline, "routee did not receive question");
+    assert!(Instant::now() < deadline, "routee did not receive question");
     thread::sleep(dilated(5));
   }
 

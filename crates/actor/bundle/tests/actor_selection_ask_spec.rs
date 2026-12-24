@@ -27,6 +27,7 @@ use core::any::type_name;
 use core::time::Duration;
 use fraktor_testkit::test_kit_extension::TestTimeFactor;
 use std::num::NonZeroUsize;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -413,11 +414,11 @@ fn actor_ref_ask_after_system_termination_fails_at_once_as_recipient_terminated(
 
 #[test]
 fn selection_ask_keeps_each_reply_address_across_actor_clock_advance() {
-  let clock = Arc::new(std::sync::atomic::AtomicU64::new(10));
-  struct AtomicSecondsClock(Arc<std::sync::atomic::AtomicU64>);
+  let clock = Arc::new(AtomicU64::new(10));
+  struct AtomicSecondsClock(Arc<AtomicU64>);
   impl Clock for AtomicSecondsClock {
     fn monotonic(&self) -> Duration {
-      Duration::from_secs(self.0.load(std::sync::atomic::Ordering::SeqCst))
+      Duration::from_secs(self.0.load(Ordering::SeqCst))
     }
   }
   let setup = ActorSystemSetup::empty().with_setup(ClockSetup::new(Arc::new(AtomicSecondsClock(Arc::clone(&clock)))));
@@ -434,7 +435,7 @@ fn selection_ask_keeps_each_reply_address_across_actor_clock_advance() {
   let untimed_replier = target.last_message().sender().clone();
   assert_ne!(timed_replier, untimed_replier);
 
-  clock.store(120, std::sync::atomic::Ordering::SeqCst);
+  clock.store(120, Ordering::SeqCst);
 
   target.send(&untimed_replier, "untimed reply");
   assert_eq!(untimed.try_await_result(Duration::ZERO).expect("untimed reply"), "untimed reply");
@@ -447,11 +448,11 @@ fn selection_ask_keeps_each_reply_address_across_actor_clock_advance() {
 
 #[test]
 fn resolve_one_completes_identify_queued_before_actor_clock_advance() {
-  let clock = Arc::new(std::sync::atomic::AtomicU64::new(10));
-  struct AtomicSecondsClock(Arc<std::sync::atomic::AtomicU64>);
+  let clock = Arc::new(AtomicU64::new(10));
+  struct AtomicSecondsClock(Arc<AtomicU64>);
   impl Clock for AtomicSecondsClock {
     fn monotonic(&self) -> Duration {
-      Duration::from_secs(self.0.load(std::sync::atomic::Ordering::SeqCst))
+      Duration::from_secs(self.0.load(Ordering::SeqCst))
     }
   }
   let setup = ActorSystemSetup::empty().with_setup(ClockSetup::new(Arc::new(AtomicSecondsClock(Arc::clone(&clock)))));
@@ -461,7 +462,7 @@ fn resolve_one_completes_identify_queued_before_actor_clock_advance() {
   let timeout = Timeout::new(Duration::from_secs(60));
   let pending = system.actor_selection(&path).resolve_one(timeout);
 
-  clock.store(120, std::sync::atomic::Ordering::SeqCst);
+  clock.store(120, Ordering::SeqCst);
   let error = pending.try_await_result(Duration::ZERO).expect_err("Identify is still queued");
   assert_eq!(error.not_found().expect("an ActorNotFound").path(), &path);
   assert!(!pending.is_completed());

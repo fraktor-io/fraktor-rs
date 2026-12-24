@@ -16,6 +16,7 @@
 
 //! Real-path `quint-connect` replay of `specs/interface/scheduler_task_hand_over_contract.qnt` (#2396).
 
+use std::io::Error as IoError;
 use std::num::NonZeroUsize;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
@@ -208,7 +209,7 @@ impl Driver for HandOverDriver {
         self.actual.slow_released = true;
         Ok(())
       },
-      | other => Err(std::io::Error::other(format!("unexpected action {other}")).into()),
+      | other => Err(IoError::other(format!("unexpected action {other}")).into()),
     }
   }
 }

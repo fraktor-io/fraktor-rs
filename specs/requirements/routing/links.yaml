@@ -670,7 +670,7 @@ source_cases:
     case: without routees should reply immediately
     other_domain:
       domain: ask
-      spec: crates/actor/bundle/specs/temporary_reply.qnt
+      spec: crates/actor/bundle/specs/interface/temporary_reply_contract.qnt
       reason: ask's SCN-ASK-020 links immediate failure on an empty list to a Rust test. temporary_reply.qnt's onlyNoRouteeTest and onlySeveralRouteesTest handle non-empty lists.
 
   # ListenerSpec.scala (1 case)

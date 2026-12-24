@@ -544,7 +544,7 @@ fn a_watcher_gets_its_notice_at_the_deadline_without_a_drive() {
 #[test]
 fn a_clockless_system_refuses_a_timed_ask_without_sending() {
   let boundary = Arc::new(ClocklessBoundary { transport: ChannelBoundary::new(), armed: AtomicBool::new(false) });
-  let mut system = ActorSystem::new("AskFutureClockless", boundary.clone());
+  let mut system = ActorSystem::new("AskFutureClockless", boundary);
   let received = Sink::default();
   let sink = received.clone();
   let responder = system.function_ref("responder", move |_: Option<&ActorRef>, message: Message| sink.record(message));

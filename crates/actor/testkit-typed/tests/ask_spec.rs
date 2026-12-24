@@ -21,7 +21,13 @@
 //! (`AskSpec.scala:103-107`, `AskPattern.Askable.?`) has no Rust equivalent
 //! because `?` is a reserved language operator.
 
-use std::{error::Error, sync::Arc, thread, time::Duration};
+use std::{
+  error::Error,
+  panic::{catch_unwind, AssertUnwindSafe},
+  sync::Arc,
+  thread,
+  time::Duration,
+};
 
 use fraktor_actor_kernel::kernel::{
   actor::{supervision::ActorError, Actor, ActorContext as ClassicActorContext, Props as ClassicProps, Status},
@@ -425,8 +431,8 @@ fn ask_pattern_fails_at_call_when_asked_system_scheduler_is_closed() {
   let target_ref = target.actor_ref().clone();
   kit.system().classic().scheduler().close();
 
-  let panicked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-    let _ = ask_foo(&target_ref, Duration::from_secs(5), scheduler.as_ref(), "closed");
+  let panicked = catch_unwind(AssertUnwindSafe(|| {
+    drop(ask_foo(&target_ref, Duration::from_secs(5), scheduler.as_ref(), "closed"));
   }));
   assert!(panicked.is_err(), "AskPattern::ask must fail at call when the scheduler is shut down");
   kit.shutdown_test_kit();
