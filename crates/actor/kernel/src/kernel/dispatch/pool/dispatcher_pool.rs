@@ -157,6 +157,9 @@ pub(crate) struct DispatcherPool {
   /// concurrently (C6).
   reporting: LockCell<Vec<usize>>,
   default_slot: Option<usize>,
+  /// The slot of `pekko.actor.internal-dispatcher` when materialized in the
+  /// pool (`CoordinatedShutdown.scala:715-717`, `reference.conf:638-651`).
+  internal_slot: Option<usize>,
   /// Whether the system still holds its inhabitant of the default slot's
   /// dispatcher. The system's guardians run on that dispatcher, so it stays
   /// up while the system runs, as the guardian actors attached to Pekko's
@@ -209,6 +212,7 @@ impl DispatcherPool {
       parked_total: AtomicUsize::new(0),
       reporting: LockCell::new(SpinLockFactory.new_lock(), "DispatcherPool::reporting", Vec::new()),
       default_slot,
+      internal_slot: None,
       system_attached: AtomicBool::new(system_attached),
       default_execution_context: LockCell::new(
         SpinLockFactory.new_lock(),
@@ -217,6 +221,25 @@ impl DispatcherPool {
       ),
       rejected,
     }
+  }
+
+  /// Records the slot of `pekko.actor.internal-dispatcher` (or appends a
+  /// dedicated lazy executor when the internal dispatcher is pinned and
+  /// distinct from the default dispatcher).
+  pub(crate) fn with_internal_dispatcher(
+    mut self,
+    slot: Option<usize>,
+    pinned_internal: Option<Arc<LazyDispatcherExecutor>>,
+  ) -> Self {
+    self.internal_slot = slot.or_else(|| {
+      let dispatcher = pinned_internal?;
+      let new_slot = self.next_slot.fetch_add(1, Ordering::AcqRel);
+      self.slots.with(|slots| {
+        slots.executors.insert(new_slot, PoolSlot::Lazy(dispatcher));
+      });
+      Some(new_slot)
+    });
+    self
   }
 
   /// Returns whether the executor of `slot` has no thread to spare. It is
@@ -405,15 +428,23 @@ impl DispatcherPool {
     self.default_slot == Some(slot)
   }
 
+  /// Returns whether the pool has a slot for internal dispatcher work
+  /// (`internal_slot` or fallback `default_slot`).
+  pub(crate) fn has_internal_executor(&self) -> bool {
+    self.internal_slot.or(self.default_slot).is_some_and(|slot| self.has_executor(slot))
+  }
+
   /// Returns whether `slot` has an executor. A pinned actor's leaves the pool
   /// when the actor stops.
   pub(crate) fn has_executor(&self, slot: usize) -> bool {
     self.slots.with(|slots| slots.executors.contains_key(&slot))
   }
 
-  /// Hands `task` directly to the executor of `default_slot`, without taking
-  /// the system's permit first, as Pekko's `internalDispatcher` runs
-  /// `CoordinatedShutdown` continuations (`CoordinatedShutdown.scala:717`).
+  /// Hands `task` directly to the executor of `internal_slot` (falling back to
+  /// `default_slot` when no separate internal dispatcher executor exists),
+  /// without taking the system's permit first, as Pekko's `internalDispatcher`
+  /// runs `CoordinatedShutdown` phases and timeouts
+  /// (`CoordinatedShutdown.scala:715-717,741-766`, `reference.conf:638-651`).
   /// The task is an inhabitant of the dispatcher until it ends
   /// (`unbatchedExecute`), and makes its executor again after a shutdown, as
   /// after the system terminated (#1513). A refused task is tried once more
@@ -421,10 +452,10 @@ impl DispatcherPool {
   ///
   /// # Errors
   ///
-  /// Returns `task` inside [`RejectedExecution`] when no default pool
-  /// executor exists, or the executor refused it twice.
-  pub(crate) fn execute_default(&self, task: Runnable) -> Result<(), RejectedExecution> {
-    match self.default_slot {
+  /// Returns `task` inside [`RejectedExecution`] when neither an internal nor
+  /// a default pool executor exists, or the executor refused it twice.
+  pub(crate) fn execute_internal(&self, task: Runnable) -> Result<(), RejectedExecution> {
+    match self.internal_slot.or(self.default_slot) {
       | Some(slot) => self.execute_on(slot, task),
       | None => Err(RejectedExecution::new(task)),
     }

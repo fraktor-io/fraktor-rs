@@ -230,6 +230,10 @@ name = "coordinated_shutdown_dag_mbt_test"
 path = "tests/coordinated_shutdown_dag_mbt_test.rs"
 
 [[test]]
+name = "coordinated_shutdown_dispatcher_mbt_test"
+path = "tests/coordinated_shutdown_dispatcher_mbt_test.rs"
+
+[[test]]
 name = "coordinated_shutdown_duplicate_drop_mbt_test"
 path = "tests/coordinated_shutdown_duplicate_drop_mbt_test.rs"
 
