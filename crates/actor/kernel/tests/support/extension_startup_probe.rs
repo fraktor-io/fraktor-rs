@@ -55,7 +55,7 @@ impl StartupProbe {
   }
 
   pub(crate) fn terminated(&self) -> bool {
-    self.termination.get().and_then(TerminationFuture::result).is_some_and(|outcome| outcome.is_ok())
+    self.termination.get().is_some_and(TerminationFuture::is_completed)
   }
 
   pub(crate) fn assert_membership(&self, system: &ActorSystem, attempts: &[u8]) {

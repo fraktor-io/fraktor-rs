@@ -76,6 +76,6 @@ impl Probe {
   }
 
   pub(crate) async fn stop(self) {
-    assert!(matches!(self.system.shutdown().await, Ok(Ok(_))), "the actor system stops cleanly");
+    assert!(self.system.shutdown().await.is_ok(), "the actor system stops cleanly");
   }
 }

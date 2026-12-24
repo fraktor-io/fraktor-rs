@@ -1,5 +1,5 @@
 api	profile
-pub async fn fraktor_actor::adaptor::SpawnedActorSystem::shutdown(mut self) -> Result<Result<Terminated, TerminationFailure>, JoinError>	gap-host-sync
+pub async fn fraktor_actor::adaptor::SpawnedActorSystem::shutdown(mut self) -> Result<Terminated, JoinError>	tokio-spawned-system-end
 pub async fn fraktor_actor_adaptor_tokio::TokioTickDriver::shutdown(&self) -> Result<(), Arc<JoinError>>	tokio-tick-driver
 pub async fn fraktor_actor_kernel::kernel::pattern::StatusReply::flatten_status_future(future: impl Future<Output = Result<Self, Arc<dyn Error + Send + Sync>>>) -> Result<Message, Arc<dyn Error + Send + Sync>>	gap-actor-time
 pub async fn fraktor_actor_kernel::kernel::pattern::after<F, W>(duration: Duration, wait_for: impl FnOnce(Duration) -> W, value: impl FnOnce() -> F) -> F::Output where F: Future, W: Future<Output = ()>	gap-actor-time
@@ -245,6 +245,8 @@ pub const fn fraktor_actor_kernel_domain::actor::WheelSlot::bucket_of(tick: i32,
 pub const fn fraktor_actor_kernel_domain::actor::WheelSlot::for_task(elapsed_nanos: i64, tick_nanos: i64, delay_ticks: i32, wheel_tick: i32, wheel_mask: usize) -> Self	scheduler-clock-read
 pub const fn fraktor_actor_kernel_domain::actor::WheelSlot::offset(&self) -> i32	stored-value
 pub const fn fraktor_actor_kernel_domain::actor::WheelSlot::reaches(behind: u64, delay_ticks: i32) -> bool	scheduler-clock-read
+pub const fn fraktor_actor_kernel_domain::actor::actor_ref_provider::BubbleWalkerState::is_walking(self) -> bool	bubble-walker
+pub const fn fraktor_actor_kernel_domain::actor::actor_ref_provider::BubbleWalkerState::receive(self, kind: ClosedSystemMessageKind) -> (Self, BubbleWalkerAction)	bubble-walker
 pub const fn fraktor_actor_kernel_domain::actor::idle_ticks(behind: u64, turn: u64, soonest: Option<u64>) -> u64	scheduler-catch-up-budget
 pub const fn fraktor_actor_kernel_domain::actor::sleep_before_tick(until_tick_nanos: i64, tick_nanos: i64) -> i64	scheduler-clock-read
 pub const fn fraktor_actor_kernel_domain::actor::tasks_to_file(scheduled: u64, noted: u64, waiting: usize) -> usize	scheduler-clock-read
@@ -1912,6 +1914,8 @@ pub enum fraktor_actor_kernel::kernel::timing::pretty_duration::PrettyDurationIn
 pub enum fraktor_actor_kernel_domain::actor::DeploySetting<T>	deploy-setting
 pub enum fraktor_actor_kernel_domain::actor::SelectionAnchor	selection-anchor
 pub enum fraktor_actor_kernel_domain::actor::SystemTerminateDecision	coordinated-shutdown-process-exit
+pub enum fraktor_actor_kernel_domain::actor::actor_ref_provider::BubbleWalkerAction	bubble-walker
+pub enum fraktor_actor_kernel_domain::actor::actor_ref_provider::BubbleWalkerState	bubble-walker
 pub enum fraktor_actor_kernel_domain::dispatch::ActorExecutorPlacement	gap-actor-domain
 pub enum fraktor_actor_kernel_domain::dispatch::CreationJoin	dispatcher-creation-join
 pub enum fraktor_actor_kernel_domain::dispatch::DispatcherKindTag	gap-actor-domain
@@ -2247,7 +2251,7 @@ pub fn fraktor_actor_adaptor_embassy::EmbassyBoundary::new(host: Arc<dyn Embassy
 pub fn fraktor_actor_adaptor_embassy::EmbassyBoundary::try_post(&self, envelope: Envelope) -> Result<(), Envelope>	embassy-host-signal
 pub fn fraktor_actor_adaptor_embassy::EmbassyBoundary::with_capacity(host: Arc<dyn EmbassyHost>, signal: Arc<EmbassyWakeSignal>, capacity: usize) -> Self	embassy-host-signal
 pub fn fraktor_actor_adaptor_embassy::EmbassyClock::new(host: Arc<dyn EmbassyHost>) -> Self	embassy-host-signal
-pub fn fraktor_actor_adaptor_embassy::EmbassyDriver::pump(&mut self) -> Poll<Outcome>	embassy-driver
+pub fn fraktor_actor_adaptor_embassy::EmbassyDriver::pump(&mut self) -> Poll<Terminated>	embassy-driver
 pub fn fraktor_actor_adaptor_embassy::EmbassyDriver::start(system: ActorSystem, control: Arc<DriveControl<EmbassyWakeSignal>>, host: Arc<dyn EmbassyHost>) -> Self	embassy-driver
 pub fn fraktor_actor_adaptor_embassy::EmbassyExecutionHost::install_embassy_time_clock()	embassy-time-clock
 pub fn fraktor_actor_adaptor_embassy::EmbassyExecutionHost::monotonic_now() -> Option<Duration>	embassy-execution-host
@@ -2296,7 +2300,7 @@ pub fn fraktor_actor_adaptor_tokio::TokioSignal::new() -> Self	tokio-signal
 pub fn fraktor_actor_adaptor_tokio::TokioSpawner::new(handle: &Handle) -> Self	tokio-spawner
 pub fn fraktor_actor_adaptor_tokio::TokioTickDriver::close(&self)	tokio-tick-driver
 pub fn fraktor_actor_adaptor_tokio::TokioTickDriver::start<S: SchedulerTick + 'static>(handle: &Handle, scheduler: Arc<S>) -> Self	tokio-tick-driver
-pub fn fraktor_actor_adaptor_wasm::Driver::pump(&mut self) -> Poll<Outcome>	wasm-browser-host-adapter
+pub fn fraktor_actor_adaptor_wasm::Driver::pump(&mut self) -> Poll<Terminated>	wasm-browser-host-adapter
 pub fn fraktor_actor_adaptor_wasm::Driver::start(system: ActorSystem, control: Arc<DriveControl<HostWakeSignal>>, host: Arc<dyn Host>) -> Self	wasm-browser-host-adapter
 pub fn fraktor_actor_adaptor_wasm::Host::clear_timer(&self, token: u32)	wasm-browser-host-signal
 pub fn fraktor_actor_adaptor_wasm::Host::now(&self) -> Duration	wasm-browser-host-signal
@@ -2494,7 +2498,7 @@ pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::default_t
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::dispatcher(&self) -> MessageDispatcher	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::dispatcher_execution_context(&self, id: &str) -> Result<Arc<dyn TaskExecutor>, ConfigurationException>	dispatcher-lifecycle
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::downgrade(&self) -> WeakActorSystem	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::drive_async<S: AsyncWakeSignal, P: TaskSpawner>(self, control: Arc<DriveControl<S>>, tasks: P) -> impl Future<Output = Result<Result<Terminated, TerminationFailure>, P::Error>>	gap-actor-executor
+pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::drive_async<S: AsyncWakeSignal, P: TaskSpawner>(self, control: Arc<DriveControl<S>>, tasks: P) -> impl Future<Output = Result<Terminated, P::Error>>	actor-drive-async
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::event_sink(&self) -> Option<Arc<dyn EventSink>>	event-sink-replacement
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::event_stream(&self) -> EventStream	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::execution_context(&self) -> Arc<dyn TaskExecutor>	gap-actor-executor
@@ -2636,12 +2640,10 @@ pub fn fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::CoordinatedShutdownSettings::run_by_shutdown_hook(&self) -> bool	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::CoordinatedShutdownSettings::terminate_actor_system(&self, reason: Option<&dyn Reason>) -> bool	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::CoordinatedShutdownSettings::with_close_actor_system_timeout(mut self, timeout: Duration) -> Self	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::actor::actor_system::termination::TerminationFailure::cause_name(&self) -> &str	stored-value
-pub fn fraktor_actor_kernel::kernel::actor::actor_system::termination::TerminationFailure::message(&self) -> Option<&str>	stored-value
-pub fn fraktor_actor_kernel::kernel::actor::actor_system::termination::TerminationFuture::await_result(&self, max: Duration) -> Result<Terminated, TerminationFailure>	termination-future-await
+pub fn fraktor_actor_kernel::kernel::actor::actor_system::termination::TerminationFuture::await_result(&self, max: Duration) -> Terminated	termination-future-await
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::termination::TerminationFuture::is_completed(&self) -> bool	actor-termination-state
-pub fn fraktor_actor_kernel::kernel::actor::actor_system::termination::TerminationFuture::result(&self) -> Option<TerminationOutcome>	actor-termination-state
-pub fn fraktor_actor_kernel::kernel::actor::actor_system::termination::TerminationFuture::try_await_result(&self, max: Duration) -> Result<Result<Terminated, TerminationFailure>, TerminationWaitError>	termination-future-await
+pub fn fraktor_actor_kernel::kernel::actor::actor_system::termination::TerminationFuture::result(&self) -> Option<Terminated>	actor-termination-state
+pub fn fraktor_actor_kernel::kernel::actor::actor_system::termination::TerminationFuture::try_await_result(&self, max: Duration) -> Result<Terminated, TerminationWaitError>	termination-future-await
 pub fn fraktor_actor_kernel::kernel::actor::address::AddressDisplay::host_port(&self) -> String	actor-address
 pub fn fraktor_actor_kernel::kernel::actor::address::AddressFromUriString::apply(addr: &str) -> Address	actor-address
 pub fn fraktor_actor_kernel::kernel::actor::address::AddressFromUriString::try_apply(addr: &str) -> Option<Address>	actor-address
@@ -7376,6 +7378,13 @@ pub fraktor_actor_kernel_domain::actor::SystemTerminateDecision::DoNothing	coord
 pub fraktor_actor_kernel_domain::actor::SystemTerminateDecision::ExitImmediately	coordinated-shutdown-process-exit
 pub fraktor_actor_kernel_domain::actor::SystemTerminateDecision::TerminateAndExit	coordinated-shutdown-process-exit
 pub fraktor_actor_kernel_domain::actor::SystemTerminateDecision::TerminateOnly	coordinated-shutdown-process-exit
+pub fraktor_actor_kernel_domain::actor::actor_ref_provider::BubbleWalkerAction::CompleteTermination	bubble-walker
+pub fraktor_actor_kernel_domain::actor::actor_ref_provider::BubbleWalkerAction::Ignore	bubble-walker
+pub fraktor_actor_kernel_domain::actor::actor_ref_provider::BubbleWalkerAction::ReportUnexpected	bubble-walker
+pub fraktor_actor_kernel_domain::actor::actor_ref_provider::BubbleWalkerAction::StopRoot	bubble-walker
+pub fraktor_actor_kernel_domain::actor::actor_ref_provider::BubbleWalkerState::Ended	bubble-walker
+pub fraktor_actor_kernel_domain::actor::actor_ref_provider::BubbleWalkerState::Failed	bubble-walker
+pub fraktor_actor_kernel_domain::actor::actor_ref_provider::BubbleWalkerState::Walking	bubble-walker
 pub fraktor_actor_kernel_domain::dispatch::ActorExecutorPlacement::DedicatedPinnedExecutor	gap-actor-domain
 pub fraktor_actor_kernel_domain::dispatch::ActorExecutorPlacement::Manual	gap-actor-domain
 pub fraktor_actor_kernel_domain::dispatch::ActorExecutorPlacement::SharedPoolSlot	gap-actor-domain
@@ -9083,6 +9092,7 @@ pub mod fraktor_actor_kernel::kernel::timing::pretty_duration	namespace
 pub mod fraktor_actor_kernel::kernel::timing::timeout	namespace
 pub mod fraktor_actor_kernel::kernel::timing::token_bucket	namespace
 pub mod fraktor_actor_kernel_domain::actor	namespace
+pub mod fraktor_actor_kernel_domain::actor::actor_ref_provider	namespace
 pub mod fraktor_actor_kernel_domain::dispatch	namespace
 pub mod fraktor_actor_kernel_domain::dispatch::mailbox	mailbox-routing
 pub mod fraktor_actor_kernel_domain::event	namespace
@@ -9415,7 +9425,6 @@ pub struct fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdo
 pub struct fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::ShutdownPhaseConfig	gap-actor-executor
 pub struct fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::ShutdownReasonOverride	gap-actor-executor
 pub struct fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::UnknownReason	gap-actor-executor
-pub struct fraktor_actor_kernel::kernel::actor::actor_system::termination::TerminationFailure	data-value
 pub struct fraktor_actor_kernel::kernel::actor::actor_system::termination::TerminationFuture	actor-termination-state
 pub struct fraktor_actor_kernel::kernel::actor::address::AddressDisplay<'a>	actor-address
 pub struct fraktor_actor_kernel::kernel::actor::address::AddressFromUriString	actor-address

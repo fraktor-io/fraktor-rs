@@ -472,5 +472,5 @@ fn selection_envelope_resolves_and_delivers_between_two_artery_tcp_nodes() {
   listener_s.close(&rec_s);
   let terminated = server_sys.terminate();
   server_sys.run_until_idle();
-  terminated.await_result(timeout).expect("clean termination");
+  terminated.await_result(timeout);
 }

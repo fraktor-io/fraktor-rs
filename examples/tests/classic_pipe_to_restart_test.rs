@@ -58,7 +58,7 @@ pub(super) fn spawn(system: &mut ActorSystem, store: ActorRef, restart: bool) ->
 pub(super) fn shutdown(system: &mut ActorSystem) {
   let terminated = system.terminate();
   system.run_until_idle();
-  terminated.await_result(TestTimeFactor::from_env().dilated(Duration::from_secs(5))).unwrap();
+  terminated.await_result(TestTimeFactor::from_env().dilated(Duration::from_secs(5)));
 }
 
 #[test]

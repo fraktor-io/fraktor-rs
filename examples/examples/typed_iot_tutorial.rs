@@ -60,13 +60,10 @@ fn quiet_system<T: Send + 'static>(guardian: Behavior<T>, name: &str) -> ActorSy
   ActorSystem::with_setup(guardian, name, Arc::new(ChannelBoundary::new()), setup)
 }
 
-fn terminate_typed<T: Send + 'static>(system: ActorSystem<T>) -> io::Result<()> {
+fn terminate_typed<T: Send + 'static>(system: ActorSystem<T>) {
   let terminated = system.terminate();
   system.classic().downgrade().run_until_idle();
-  terminated
-    .await_result(Duration::from_secs(5))
-    .map_err(|err| io::Error::other(format!("typed actor system termination failed: {err:?}")))?;
-  Ok(())
+  terminated.await_result(Duration::from_secs(5));
 }
 
 fn await_reply<T>(system: &ActorSystem<impl Send + 'static>, rx: &mpsc::Receiver<T>, max: Duration) -> io::Result<T> {
@@ -119,7 +116,7 @@ fn run_tutorial_1(out: &mut dyn Write) -> io::Result<()> {
   system.classic().downgrade().run_until_idle();
   system.tell(String::from("start-stop"));
   system.classic().downgrade().run_until_idle();
-  terminate_typed(system)?;
+  terminate_typed(system);
 
   for event in drain_events(&log) {
     writeln!(out, "  {event}")?;
@@ -132,7 +129,7 @@ fn run_tutorial_2(out: &mut dyn Write) -> io::Result<()> {
   let log: EventLog = Arc::default();
   let system = quiet_system(IotSupervisor::behavior(Arc::clone(&log)), "iot-system");
   system.classic().downgrade().run_until_idle();
-  terminate_typed(system)?;
+  terminate_typed(system);
 
   for event in drain_events(&log) {
     writeln!(out, "  {event}")?;
@@ -215,7 +212,8 @@ fn run_tutorial_3_and_4(out: &mut dyn Write) -> io::Result<()> {
   let list_after = await_reply(&system, &list_rx, Duration::from_secs(2))?;
   writeln!(out, "  devices after passivate (req={}): {:?}", list_after.request_id, list_after.ids)?;
 
-  terminate_typed(system)
+  terminate_typed(system);
+  Ok(())
 }
 
 fn run_tutorial_5(out: &mut dyn Write) -> io::Result<()> {
@@ -263,7 +261,8 @@ fn run_tutorial_5(out: &mut dyn Write) -> io::Result<()> {
   system.tell(String::from("run-query"));
   let response = await_reply(&system, &all_rx, Duration::from_secs(2))?;
   write_readings(out, "timeout aggregation", &response)?;
-  terminate_typed(system)
+  terminate_typed(system);
+  Ok(())
 }
 
 fn write_readings(out: &mut dyn Write, label: &str, response: &RespondAllTemperatures) -> io::Result<()> {

@@ -72,7 +72,7 @@ fn contain_a_sample_for_fire_and_forget() {
 
   let terminated = system.terminate();
   system.classic().downgrade().run_until_idle();
-  assert!(matches!(terminated.result(), Some(Ok(_))), "system must terminate cleanly");
+  assert!(terminated.is_completed(), "system must terminate cleanly");
 }
 
 // --- Request-Response ---

@@ -56,7 +56,7 @@ fn main() -> std::io::Result<()> {
     (answer, shutdown)
   });
   executor.shutdown_timeout(limit);
-  shutdown.expect("shutdown timed out").expect("driver failed").expect("termination failed");
+  shutdown.expect("shutdown timed out").expect("driver failed");
   let message = answer.expect("ask timed out").expect("ask failed");
   let reply = message.downcast_ref::<GreeterReply>().expect("unexpected reply");
   println!("adaptor=tokio");
@@ -77,7 +77,7 @@ Rust のプロセスは、アクターシステムが自分のスレッドでま
 ```rust
 use std::time::Duration;
 
-system.when_terminated().await_result(Duration::MAX).expect("the root guardian failed");
+system.when_terminated().await_result(Duration::MAX);
 ```
 
 この待機がシステムを駆動するのは、`attach_wait_driver` を呼んだ場合だけです。それ以外では、`ForkJoinExecutorFactory` などで、ディスパッチャーに自分のスレッドを持たせておく必要があります。Tokio では、代わりに `executor.block_on(running.when_terminated())` を使います。

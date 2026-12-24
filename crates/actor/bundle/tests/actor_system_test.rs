@@ -45,10 +45,9 @@ fn test_get_when_terminated() {
   let limit = TestTimeFactor::from_env().dilated(LIMIT);
   let started = Instant::now();
   system.terminate();
-  let outcome = terminated
+  terminated
     .try_await_result(limit.saturating_sub(started.elapsed()))
     .expect("the system ends within 2 seconds of terminate");
-  assert!(outcome.is_ok(), "{outcome:?}");
   assert!(started.elapsed() <= limit, "the termination took {:?}", started.elapsed());
 }
 

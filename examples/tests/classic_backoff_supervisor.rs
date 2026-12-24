@@ -151,7 +151,7 @@ impl BackoffWorld {
     let terminated = self.system.terminate();
     self.system.run_until_idle();
     let timeout = TestTimeFactor::from_env().dilated(Duration::from_secs(5));
-    terminated.await_result(timeout).expect("actor system terminates");
+    terminated.await_result(timeout);
   }
 }
 

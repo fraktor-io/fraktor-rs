@@ -223,18 +223,21 @@ impl CoordinatedShutdown {
             exit.exit_now();
             Ok(())
           },
-          | SystemTerminateDecision::TerminateOnly => terminate_system(&system, &shared, when_terminated).await,
+          | SystemTerminateDecision::TerminateOnly => {
+            terminate_system(&system, &shared, when_terminated).await;
+            Ok(())
+          },
           | SystemTerminateDecision::TerminateAndExit => {
             // A refused thread fails the task before the system begins to end, as
             // `t.start()` throws in front of `finalTerminate`. What follows is
             // fatal in Pekko (docs/pekko-differences/2399-refused-thread.yaml).
             #[cfg(feature = "blocking-api")]
             exit.spawn_timeout_exit_waiter(&when_terminated, wait_time())?;
-            let outcome = terminate_system(&system, &shared, when_terminated).await;
-            if outcome.is_ok() && SystemTerminateDecision::should_exit_now(true, is_running_jvm_hook()) {
+            terminate_system(&system, &shared, when_terminated).await;
+            if SystemTerminateDecision::should_exit_now(true, is_running_jvm_hook()) {
               exit.exit_now();
             }
-            outcome
+            Ok(())
           },
         }
       }
@@ -1071,16 +1074,12 @@ fn finite_duration(duration: Duration) -> String {
 
 /// Calls `final_terminate` on `system` and awaits `when_terminated`, recording
 /// any unwind payload for the driving call to resume.
-async fn terminate_system(
-  system: &WeakActorSystem,
-  shared: &Weak<Shared>,
-  when_terminated: TerminationFuture,
-) -> Result<(), Box<dyn Error + Send + Sync>> {
+async fn terminate_system(system: &WeakActorSystem, shared: &Weak<Shared>, when_terminated: TerminationFuture) {
   if let Err(payload) = catch_unwind(|| system.final_terminate()) {
     if let Some(shared) = shared.upgrade() {
       let replaced = shared.termination_panic.with(|slot| slot.replace(payload));
       drop(replaced);
     }
   }
-  when_terminated.await.map(drop).map_err(|failure| Box::new(failure) as Box<dyn Error + Send + Sync>)
+  when_terminated.await;
 }

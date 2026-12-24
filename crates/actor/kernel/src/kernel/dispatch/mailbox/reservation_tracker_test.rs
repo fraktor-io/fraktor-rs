@@ -27,7 +27,7 @@ use portable_atomic::{AtomicBool, AtomicUsize, Ordering};
 use super::ReservationTracker;
 use crate::kernel::actor::actor_path::{ActorPath, RootActorPath};
 use crate::kernel::actor::actor_ref::next_actor_ref;
-use crate::kernel::actor::actor_system::termination::{TerminationFuture, TerminationOutcome};
+use crate::kernel::actor::actor_system::termination::TerminationFuture;
 use crate::kernel::actor::Terminated;
 use crate::kernel::executor::{NoOpBoundary, SettleAttention, ShardBoundary};
 use crate::kernel::sync::{Arc, SpinLockFactory};
@@ -71,10 +71,10 @@ fn register(tracker: &ReservationTracker, raised: &Arc<Raised>) {
   tracker.register(&(Arc::clone(raised) as Arc<dyn WakeSignal>));
 }
 
-fn outcome() -> TerminationOutcome {
+fn outcome() -> Terminated {
   let root = ActorPath::from_root(RootActorPath::new(Address::new("pekko", "Home")));
   let root = next_actor_ref(root, Arc::from(Box::new(NoOpBoundary) as Box<dyn ShardBoundary>));
-  Ok(Terminated::new(root, true, true))
+  Terminated::new(root, true, true)
 }
 
 #[test]

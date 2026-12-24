@@ -123,10 +123,7 @@ fn spawn_behavior_must_be_possible_to_use_as_guardian_behavior() {
 
   sys.terminate();
   sys.classic().downgrade().run_until_idle();
-  assert!(
-    matches!(sys.when_terminated().result(), Some(Ok(_))),
-    "guardian system must terminate cleanly after SpawnProtocol test"
-  );
+  assert!(sys.when_terminated().is_completed(), "guardian system must terminate cleanly after SpawnProtocol test");
 }
 
 // SpawnProtocolSpec.scala L86-107: "spawn with unique name when given name is taken"

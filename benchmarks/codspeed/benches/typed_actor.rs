@@ -100,7 +100,7 @@ fn tell(c: &mut Criterion) {
   if let Some((mut system, _)) = fixture {
     let terminated = system.terminate();
     system.run_until_idle();
-    terminated.await_result(WAIT).expect("typed tell system terminates");
+    terminated.await_result(WAIT);
   }
 }
 
@@ -126,7 +126,7 @@ fn ask(c: &mut Criterion) {
   if let Some((mut system, _)) = fixture {
     let terminated = system.terminate();
     system.run_until_idle();
-    terminated.await_result(WAIT).expect("typed ask system terminates");
+    terminated.await_result(WAIT);
   }
 }
 
@@ -216,7 +216,7 @@ fn spawn_stop(c: &mut Criterion) {
   if let Some((mut system, _, _)) = fixture {
     let terminated = system.terminate();
     system.run_until_idle();
-    terminated.await_result(WAIT).expect("typed spawn_stop system terminates");
+    terminated.await_result(WAIT);
   }
 }
 
@@ -243,7 +243,7 @@ fn ping_pong(c: &mut Criterion) {
   if let Some((mut system, _)) = fixture {
     let terminated = system.terminate();
     system.run_until_idle();
-    terminated.await_result(WAIT).expect("typed ping_pong system terminates");
+    terminated.await_result(WAIT);
   }
 }
 

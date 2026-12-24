@@ -56,10 +56,7 @@ fn run(out: &mut dyn Write) -> io::Result<()> {
   let system =
     ActorSystem::with_setup(main_behavior(Arc::clone(&log)), "ChatRoomDemo", Arc::new(ChannelBoundary::new()), setup);
   system.classic().downgrade().run_until_idle();
-  system
-    .when_terminated()
-    .await_result(Duration::from_secs(5))
-    .map_err(|err| io::Error::other(format!("chat room system termination failed: {err:?}")))?;
+  system.when_terminated().await_result(Duration::from_secs(5));
 
   let lines = log.lock().map_err(|_| io::Error::other("chat room log lock poisoned"))?;
   for line in lines.iter() {

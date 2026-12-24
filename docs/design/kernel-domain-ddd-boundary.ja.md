@@ -395,7 +395,7 @@ kernel の中に、抽出で証明済みのターゲットが4つある。Frakto
 | `crates/actor/kernel/src/kernel/actor/actor_ref/uid_selector.rs:29` | `UidSelector` | VO | 要オーナー判断 6.2（W2） | `fraktor_actor_kernel_domain::actor_ref::uid_selector` | fraktor-actor-kernel、tools/lean | ChildSelection：`from_raw_eq`・`any_eq`・`hash_zero_is_any` | 丸ごと（crate 内）。`SingleChild` と一緒に 6.2 を待つ |
 | `crates/actor/kernel/src/kernel/actor/actor_ref/weak_actor_ref.rs:37` | `WeakActorRef` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`actor_ref`、`endpoint` |
 
-### 8.5 `kernel/actor/actor_system`（47 ファイル）
+### 8.5 `kernel/actor/actor_system`（46 ファイル）
 
 | ファイル:行 | 型 | 分類 | 判定 | 移設先 | 影響 crate | Lean | 理由 |
 |---|---|---|---|---|---|---|---|
@@ -440,8 +440,7 @@ kernel の中に、抽出で証明済みのターゲットが4つある。Frakto
 | `crates/actor/kernel/src/kernel/actor/actor_system/system_platform.rs:32` | `SystemPlatform` | ランタイム機構 | kernel 残置 | — | — | — | 共有所有（Arc/Weak）、トレイトオブジェクト |
 | `crates/actor/kernel/src/kernel/actor/actor_system/system_uid.rs:32` | `SystemUid` | ランタイム機構 | kernel 残置 | — | — | — | `draw` が乱数源を読む（外部環境）。値そのものは `i64` の包みで判定を持たない |
 | `crates/actor/kernel/src/kernel/actor/actor_system/termination/terminate_and_run.rs:1` | — | 配線 | kernel 残置 | — | — | — | 項目を持たない |
-| `crates/actor/kernel/src/kernel/actor/actor_system/termination/termination_failure.rs:32` | `TerminationFailure` | 失敗の値 | kernel 残置 | — | — | — | 判定を持たない失敗の値（alloc 依存） |
-| `crates/actor/kernel/src/kernel/actor/actor_system/termination/termination_future.rs:44` | `TerminationOutcome`、`TerminationSlot`、`TerminationFuture` | ランタイム機構 | kernel 残置 | — | — | — | 内部可変性・ロック・一度だけの初期化、共有所有（Arc/Weak）、Future/Waker |
+| `crates/actor/kernel/src/kernel/actor/actor_system/termination/termination_future.rs:44` | `TerminationSlot`、`TerminationFuture` | ランタイム機構 | kernel 残置 | — | — | — | 内部可変性・ロック・一度だけの初期化、共有所有（Arc/Weak）、Future/Waker |
 | `crates/actor/kernel/src/kernel/actor/actor_system/blocking/termination_wait_error.rs:36` | `TerminationWaitError` | 失敗の値 | kernel 残置 | — | — | — | 判定を持たない失敗の値 |
 | `crates/actor/kernel/src/kernel/actor/actor_system/blocking/deadline.rs:42` | `WaitDeadline` | ランタイム機構 | kernel 残置 | — | — | — | トレイトオブジェクト |
 | `crates/actor/kernel/src/kernel/actor/actor_system/blocking/drivers.rs:50` | `WaitDrivers` | ランタイム機構 | kernel 残置 | — | — | — | 内部可変性・ロック・一度だけの初期化 |

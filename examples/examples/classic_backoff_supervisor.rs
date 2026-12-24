@@ -228,9 +228,7 @@ fn run(out: &mut dyn Write) -> io::Result<()> {
 
   let terminated = system.terminate();
   system.run_until_idle();
-  terminated
-    .await_result(TERMINATE_TIMEOUT)
-    .map_err(|err| io::Error::other(format!("actor system termination failed: {err:?}")))?;
+  terminated.await_result(TERMINATE_TIMEOUT);
   Ok(())
 }
 

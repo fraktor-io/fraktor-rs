@@ -122,10 +122,7 @@ fn run(out: &mut dyn Write) -> io::Result<()> {
     setup,
   );
   system.classic().downgrade().run_until_idle();
-  system
-    .when_terminated()
-    .await_result(Duration::from_secs(5))
-    .map_err(|err| io::Error::other(format!("bank account system termination failed: {err:?}")))?;
+  system.when_terminated().await_result(Duration::from_secs(5));
 
   let lines = log.lock().map_err(|_| io::Error::other("bank account log lock poisoned"))?;
   for line in lines.iter() {

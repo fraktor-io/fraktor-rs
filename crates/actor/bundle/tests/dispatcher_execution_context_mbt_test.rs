@@ -627,6 +627,6 @@ fn tokio_spawn_system_with_empty_setup_runs_execution_context_off_caller() {
     );
     release_tx.send(()).expect("release worker");
     done_rx.recv_timeout(TestTimeFactor::from_env().dilated(WAIT)).expect("task finished");
-    spawned.shutdown().await.expect("driver joined").expect("system terminated");
+    spawned.shutdown().await.expect("driver joined");
   });
 }

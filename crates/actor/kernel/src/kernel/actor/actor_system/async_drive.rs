@@ -23,7 +23,6 @@ use core::time::Duration;
 use fraktor_actor_port::{AsyncWakeSignal, TaskSpawner};
 use portable_atomic::{AtomicBool, Ordering};
 
-use super::termination::{TerminationFailure, TerminationOutcome};
 use super::ActorSystem;
 use crate::kernel::actor::Terminated;
 use crate::kernel::sync::Arc;
@@ -74,7 +73,7 @@ impl ActorSystem {
     self,
     control: Arc<DriveControl<S>>,
     tasks: P,
-  ) -> impl Future<Output = Result<Result<Terminated, TerminationFailure>, P::Error>> {
+  ) -> impl Future<Output = Result<Terminated, P::Error>> {
     let mut terminated = self.when_terminated();
     let mut system = DrivenSystem::new(self, tasks.detached_dropper());
     async move {
@@ -101,7 +100,7 @@ impl ActorSystem {
 }
 
 enum DriveTurn<D: FnOnce(ActorSystem)> {
-  Finished(TerminationOutcome),
+  Finished(Terminated),
   Ready(DrivenSystem<D>),
   Idle(DrivenSystem<D>),
 }

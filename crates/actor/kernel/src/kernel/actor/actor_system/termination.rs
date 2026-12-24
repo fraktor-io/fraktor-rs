@@ -14,13 +14,10 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Actor system termination outcome, future, and synchronous drain helper.
+//! Actor system termination future and synchronous drain helper.
 
 mod end_wait;
 mod terminate_and_run;
-mod termination_failure;
 mod termination_future;
 
-pub use termination_failure::TerminationFailure;
 pub use termination_future::TerminationFuture;
-pub(crate) use termination_future::TerminationOutcome;

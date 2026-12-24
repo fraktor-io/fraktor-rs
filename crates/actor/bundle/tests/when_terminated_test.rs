@@ -139,9 +139,9 @@ fn terminate_and_when_terminated_complete_with_root_guardian_terminated() {
   assert!(returned.is_completed());
   assert!(after.is_completed());
 
-  let from_before = before.result().expect("completed").expect("normal termination succeeds");
-  let from_returned = returned.result().expect("completed").expect("normal termination succeeds");
-  let from_after = after.result().expect("completed").expect("normal termination succeeds");
+  let from_before = before.result().expect("completed");
+  let from_returned = returned.result().expect("completed");
+  let from_after = after.result().expect("completed");
 
   assert_root_terminated(&from_before);
   assert_root_terminated(&from_returned);
@@ -156,8 +156,8 @@ fn second_terminate_call_is_idempotent_and_returns_same_terminated() {
   let first = system.terminate_and_run();
   let second = system.terminate_and_run();
 
-  let first_result = first.result().expect("first completed").expect("first succeeds");
-  let second_result = second.result().expect("second completed").expect("second succeeds");
+  let first_result = first.result().expect("first completed");
+  let second_result = second.result().expect("second completed");
 
   assert_root_terminated(&first_result);
   assert_root_terminated(&second_result);
@@ -174,7 +174,7 @@ fn drop_completes_when_terminated_acquired_before_scope_exit() {
   };
 
   assert!(future.is_completed());
-  let terminated = future.result().expect("completed on drop").expect("drop terminates cleanly");
+  let terminated = future.result().expect("completed on drop");
   assert_root_terminated(&terminated);
 }
 
@@ -188,7 +188,7 @@ fn user_guardian_kill_completes_when_terminated_with_ok() {
 
   assert!(system.is_terminated());
   assert!(future.is_completed());
-  let terminated = future.result().expect("completed").expect("/user Kill completes with Ok(Terminated)");
+  let terminated = future.result().expect("completed");
   assert_root_terminated(&terminated);
 }
 
@@ -206,7 +206,7 @@ fn user_guardian_escalation_completes_when_terminated_with_ok() {
 
   assert!(system.is_terminated());
   assert!(future.is_completed());
-  let terminated = future.result().expect("completed").expect("/user escalation completes with Ok(Terminated)");
+  let terminated = future.result().expect("completed");
   assert_root_terminated(&terminated);
 }
 
@@ -216,24 +216,21 @@ fn system_guardian_kill_and_guardian_poison_pills_complete_with_ok() {
   let future_system_kill = system_kill.when_terminated();
   tell_guardian(&system_kill, &["system"], Kill);
   system_kill.run_until_idle();
-  let terminated_system_kill =
-    future_system_kill.result().expect("completed").expect("/system Kill completes with Ok(Terminated)");
+  let terminated_system_kill = future_system_kill.result().expect("completed");
   assert_root_terminated(&terminated_system_kill);
 
   let mut user_pill = new_system(ActorSystemSetup::empty());
   let future_user_pill = user_pill.when_terminated();
   tell_guardian(&user_pill, &["user"], PoisonPill);
   user_pill.run_until_idle();
-  let terminated_user_pill =
-    future_user_pill.result().expect("completed").expect("/user PoisonPill completes with Ok(Terminated)");
+  let terminated_user_pill = future_user_pill.result().expect("completed");
   assert_root_terminated(&terminated_user_pill);
 
   let mut root_pill = new_system(ActorSystemSetup::empty());
   let future_root_pill = root_pill.when_terminated();
   tell_guardian(&root_pill, &[], PoisonPill);
   root_pill.run_until_idle();
-  let terminated_root_pill =
-    future_root_pill.result().expect("completed").expect("root PoisonPill completes with Ok(Terminated)");
+  let terminated_root_pill = future_root_pill.result().expect("completed");
   assert_root_terminated(&terminated_root_pill);
 }
 
@@ -301,8 +298,7 @@ fn future_poll_registers_waker_and_wakes_on_completion() {
 
   assert!(counter.wakes.load(Ordering::SeqCst) >= 1, "registered waker must be woken on completion");
   match Pin::new(&mut future).poll(&mut cx) {
-    | Poll::Ready(Ok(terminated)) => assert_root_terminated(&terminated),
-    | Poll::Ready(Err(failure)) => panic!("unexpected termination failure: {failure}"),
+    | Poll::Ready(terminated) => assert_root_terminated(&terminated),
     | Poll::Pending => panic!("completed future must return Poll::Ready"),
   }
 }
@@ -327,7 +323,7 @@ fn blocking_wait_times_out_when_running_and_completes_across_threads() {
   ready_rx.recv_timeout(TestTimeFactor::from_env().dilated(Duration::from_secs(1))).expect("waiter thread started");
   system.terminate_and_run();
 
-  let terminated = handle.join().expect("waiter thread joined").expect("normal termination succeeds");
+  let terminated = handle.join().expect("waiter thread joined");
   assert_root_terminated(&terminated);
 }
 
@@ -340,8 +336,7 @@ fn blocking_wait_drives_system_via_wait_driver() {
 
   let ok_terminated = ok_future
     .try_await_result(TestTimeFactor::from_env().dilated(Duration::from_secs(2)))
-    .expect("wait driver drives termination within limit")
-    .expect("/user Kill completes with Ok");
+    .expect("wait driver drives termination within limit");
   assert_root_terminated(&ok_terminated);
 }
 
@@ -370,7 +365,7 @@ fn when_terminated_completes_even_when_termination_callback_panics_without_catch
 
   assert!(outcome.is_err(), "panic must propagate when no FailureCatcher is installed");
   assert!(future.is_completed(), "when_terminated must still complete after callback unwind");
-  let terminated = future.result().expect("completed after unwind").expect("normal termination succeeds");
+  let terminated = future.result().expect("completed after unwind");
   assert_root_terminated(&terminated);
 }
 
@@ -413,7 +408,7 @@ fn uncaught_delivery_completes_system_termination_when_exit_is_disabled() {
   let panic = panic::catch_unwind(AssertUnwindSafe(|| system.run_until_idle())).expect_err("actor panic propagated");
 
   assert_eq!(panic.downcast_ref::<&str>(), Some(&"hello"));
-  let terminated = future.result().expect("the failing drive must terminate the system").expect("system terminated");
+  let terminated = future.result().expect("the failing drive must terminate the system");
   assert_root_terminated(&terminated);
 }
 
@@ -510,7 +505,7 @@ fn a_fatal_error_hook_that_returns_leaves_the_system_terminated() {
 
   assert_eq!(panic.downcast_ref::<&str>(), Some(&"hello"));
   assert_eq!(exits.load(Ordering::SeqCst), 1);
-  let terminated = future.result().expect("the failing drive must terminate the system").expect("system terminated");
+  let terminated = future.result().expect("the failing drive must terminate the system");
   assert_root_terminated(&terminated);
 }
 

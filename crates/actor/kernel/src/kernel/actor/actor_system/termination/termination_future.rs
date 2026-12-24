@@ -19,6 +19,7 @@
 use alloc::vec::Vec;
 use core::fmt;
 use core::future::Future;
+use core::mem;
 use core::pin::Pin;
 use core::task::{Context, Poll, Waker};
 
@@ -28,7 +29,6 @@ use core::time::Duration;
 #[cfg(feature = "blocking-api")]
 use fraktor_actor_port::execution_host;
 
-use super::termination_failure::TerminationFailure;
 #[cfg(feature = "blocking-api")]
 use crate::kernel::actor::actor_system::blocking::{SignalWaker, TerminationWaitError, WaitDeadline, WaitDrivers};
 use crate::kernel::actor::Terminated;
@@ -39,17 +39,13 @@ use fraktor_actor_port::sync::LockFactory;
 #[path = "termination_future_test.rs"]
 mod tests;
 
-/// The outcome a terminated system reports: its root guardian.
-use core::mem;
-pub(crate) type TerminationOutcome = Result<Terminated, TerminationFailure>;
-
 /// The state a [`TerminationFuture`] reads and the executor completes.
 ///
 /// A completion keeps the first outcome, as Pekko's `Promise` does, and
 /// hands out the wakers that were waiting so the caller can wake them
 /// after the lock is released.
 pub(crate) struct TerminationSlot {
-  outcome: Option<TerminationOutcome>,
+  outcome: Option<Terminated>,
   wakers: Vec<Waker>,
 }
 
@@ -58,11 +54,11 @@ impl TerminationSlot {
     Self { outcome: None, wakers: Vec::new() }
   }
 
-  fn outcome(&self) -> Option<TerminationOutcome> {
+  fn outcome(&self) -> Option<Terminated> {
     self.outcome.clone()
   }
 
-  fn complete(&mut self, outcome: TerminationOutcome) -> Vec<Waker> {
+  fn complete(&mut self, outcome: Terminated) -> Vec<Waker> {
     if self.outcome.is_some() {
       return Vec::new();
     }
@@ -70,7 +66,7 @@ impl TerminationSlot {
     mem::take(&mut self.wakers)
   }
 
-  fn register(&mut self, waker: &Waker) -> Option<TerminationOutcome> {
+  fn register(&mut self, waker: &Waker) -> Option<Terminated> {
     if let Some(outcome) = &self.outcome {
       return Some(outcome.clone());
     }
@@ -126,14 +122,14 @@ impl TerminationFuture {
   /// `/user` or `/system` still ends the system normally, as the original's root
   /// guardian strategy stops it without a failure of its own. After a failure of
   /// the root guardian itself the answer stays `None`.
-  pub fn result(&self) -> Option<TerminationOutcome> {
+  pub fn result(&self) -> Option<Terminated> {
     self.slot.with(|slot| slot.outcome())
   }
 
   /// Records that the system has ended and returns the wakers to wake.
   ///
   /// Idempotent: a second call keeps the outcome recorded first.
-  pub(crate) fn complete(&self, outcome: TerminationOutcome) -> Vec<Waker> {
+  pub(crate) fn complete(&self, outcome: Terminated) -> Vec<Waker> {
     self.slot.with(|slot| slot.complete(outcome))
   }
 
@@ -153,7 +149,7 @@ impl TerminationFuture {
   /// Panics when the wait limit elapses before the system terminates, as
   /// `AskFuture::await_result` does. After a failure of the root guardian the
   /// system never terminates.
-  pub fn await_result(&self, max: Duration) -> Result<Terminated, TerminationFailure> {
+  pub fn await_result(&self, max: Duration) -> Terminated {
     match self.try_await_result(max) {
       | Ok(outcome) => outcome,
       | Err(TerminationWaitError::WaitTimedOut) => {
@@ -174,10 +170,7 @@ impl TerminationFuture {
   /// own system. Otherwise it only sleeps until the future is woken, so
   /// another context has to end the system. The limit is measured on the
   /// execution host's wait clock.
-  pub fn try_await_result(
-    &self,
-    max: Duration,
-  ) -> Result<Result<Terminated, TerminationFailure>, TerminationWaitError> {
+  pub fn try_await_result(&self, max: Duration) -> Result<Terminated, TerminationWaitError> {
     let deadline = WaitDeadline::after(max);
     let sleeper = execution_host().new_wait_signal().map(|signal| Arc::new(SignalWaker::new(signal)));
     let waker = sleeper.as_ref().map_or_else(|| Waker::noop().clone(), |sleeper| Waker::from(Arc::clone(sleeper)));
@@ -205,7 +198,7 @@ impl TerminationFuture {
 }
 
 impl Future for TerminationFuture {
-  type Output = TerminationOutcome;
+  type Output = Terminated;
 
   fn poll(self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<Self::Output> {
     match self.slot.with(|slot| slot.register(context.waker())) {

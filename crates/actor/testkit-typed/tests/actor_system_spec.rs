@@ -80,10 +80,7 @@ fn starts_the_guardian_actor_and_terminates_when_it_terminates() {
   sys.classic().downgrade().run_until_idle();
 
   assert_eq!(inbox.receive_all(), ["hello"]);
-  assert!(
-    matches!(sys.when_terminated().result(), Some(Ok(_))),
-    "system must terminate normally when its guardian stops"
-  );
+  assert!(sys.when_terminated().is_completed(), "system must terminate normally when its guardian stops");
   assert_shut_down_by_terminate(&sys);
 }
 
@@ -96,10 +93,7 @@ fn shuts_down_if_guardian_shuts_down_immediately() {
   sys.tell(());
   sys.classic().downgrade().run_until_idle();
 
-  assert!(
-    matches!(sys.when_terminated().result(), Some(Ok(_))),
-    "system must terminate normally when guardian stops immediately"
-  );
+  assert!(sys.when_terminated().is_completed(), "system must terminate normally when guardian stops immediately");
 }
 
 // internal/ActorSystemSpec.scala L103-124:
@@ -127,7 +121,7 @@ fn terminates_the_guardian_actor() {
 
   let terminated = sys.terminate();
   sys.classic().downgrade().run_until_idle();
-  assert!(matches!(terminated.result(), Some(Ok(_))), "system must complete termination normally");
+  assert!(terminated.is_completed(), "system must complete termination normally");
   assert_shut_down_by_terminate(&sys);
   assert_eq!(*log.lock().expect("lock log"), vec!["started", "done"]);
 }
@@ -140,7 +134,7 @@ fn terminates_immediately() {
 
   let terminated = sys.terminate();
   sys.classic().downgrade().run_until_idle();
-  assert!(matches!(terminated.result(), Some(Ok(_))), "system must be able to terminate immediately and normally");
+  assert!(terminated.is_completed(), "system must be able to terminate immediately and normally");
 }
 
 // internal/ActorSystemSpec.scala L141-145:

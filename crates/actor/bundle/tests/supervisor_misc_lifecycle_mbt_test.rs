@@ -1004,7 +1004,7 @@ impl Harness {
 
   fn finish(mut self) {
     let end = self.disp_system.terminate_and_run();
-    end.await_result(TestTimeFactor::from_env().dilated(TIMEOUT)).expect("dispatcher system must terminate cleanly");
+    end.await_result(TestTimeFactor::from_env().dilated(TIMEOUT));
     self.pre_creation_spec.terminate();
     self.spec.terminate();
   }

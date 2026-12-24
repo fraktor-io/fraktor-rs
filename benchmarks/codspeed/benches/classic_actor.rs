@@ -69,7 +69,7 @@ fn tell(c: &mut Criterion) {
     });
   });
   group.finish();
-  system.terminate_and_run().await_result(WAIT).expect("classic tell system terminates");
+  system.terminate_and_run().await_result(WAIT);
 }
 
 fn ask(c: &mut Criterion) {
@@ -83,7 +83,7 @@ fn ask(c: &mut Criterion) {
       assert_eq!(answer, 42, "echo replied");
     });
   });
-  system.terminate_and_run().await_result(WAIT).expect("classic ask system terminates");
+  system.terminate_and_run().await_result(WAIT);
 }
 
 struct LifecycleCounter {
@@ -158,7 +158,7 @@ fn spawn_stop(c: &mut Criterion) {
     });
   });
   group.finish();
-  system.terminate_and_run().await_result(WAIT).expect("classic spawn_stop system terminates");
+  system.terminate_and_run().await_result(WAIT);
 }
 
 /// Starts two actors on `dispatcher` and returns the one that begins a game, with the number of games it has finished.
@@ -185,7 +185,7 @@ fn ping_pong(c: &mut Criterion) {
     });
   });
   group.finish();
-  system.terminate_and_run().await_result(WAIT).expect("classic ping_pong system terminates");
+  system.terminate_and_run().await_result(WAIT);
 }
 
 /// An executor whose tasks the calling thread runs. A dispatcher treats it like a thread pool, and no second thread
@@ -246,7 +246,7 @@ fn ping_pong_on_executor(c: &mut Criterion) {
     });
   });
   group.finish();
-  system.terminate_and_run().await_result(WAIT).expect("classic executor ping_pong system terminates");
+  system.terminate_and_run().await_result(WAIT);
 }
 
 fn router_round_robin(c: &mut Criterion) {
@@ -279,7 +279,7 @@ fn router_round_robin(c: &mut Criterion) {
     });
   });
   group.finish();
-  system.terminate_and_run().await_result(WAIT).expect("classic router system terminates");
+  system.terminate_and_run().await_result(WAIT);
 }
 
 criterion_group!(benches, tell, ask, spawn_stop, ping_pong, ping_pong_on_executor, router_round_robin);

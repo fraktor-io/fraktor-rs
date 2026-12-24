@@ -56,7 +56,7 @@ fn main() -> std::io::Result<()> {
     (answer, shutdown)
   });
   executor.shutdown_timeout(limit);
-  shutdown.expect("shutdown timed out").expect("driver failed").expect("termination failed");
+  shutdown.expect("shutdown timed out").expect("driver failed");
   let message = answer.expect("ask timed out").expect("ask failed");
   let reply = message.downcast_ref::<GreeterReply>().expect("unexpected reply");
   println!("adaptor=tokio");
@@ -77,7 +77,7 @@ To run until the system ends by itself, for example because its guardian stops, 
 ```rust
 use std::time::Duration;
 
-system.when_terminated().await_result(Duration::MAX).expect("the root guardian failed");
+system.when_terminated().await_result(Duration::MAX);
 ```
 
 The dispatchers need their own threads, such as those of a `ForkJoinExecutorFactory`, because this wait drives the system only after `attach_wait_driver`. On Tokio, use `executor.block_on(running.when_terminated())` instead.

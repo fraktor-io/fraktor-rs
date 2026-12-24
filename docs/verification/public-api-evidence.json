@@ -26,6 +26,17 @@
     ],
     "scope": "協調終了タスク、監視通知、境界の停止がそろうまで駆動する。待ち時間切れの経路も再生する。"
   },
+  "actor-drive-async": {
+    "mbt": [
+      "tokio-tick-shutdown",
+      "wasm-browser-instance-slot"
+    ],
+    "quint": [
+      "crates/actor/adaptor-tokio/specs/tokio_tick_shutdown.qnt#cancellationKeepsWorkerFree",
+      "tools/wasm-browser-prototype/specs/wasm_instance_slot.qnt#invariant"
+    ],
+    "scope": "ActorSystem::drive_async drives a system for a host that must not block, until the system has terminated. The replays drive real systems. One system ends on request, between the timers of its host. Another one ends on a thread of its own when the runtime cancels the idle drive."
+  },
   "actor-event-bus-notifications": {
     "lean": [
       "tools/lean/product/NotificationSequence/Proofs.lean#dissociation_refines",
@@ -59,12 +70,14 @@
   },
   "actor-termination-state": {
     "mbt": [
-      "actor-system-lifecycle-status"
+      "actor-system-lifecycle-status",
+      "system-termination"
     ],
     "quint": [
-      "crates/actor/bundle/specs/actor_system_lifecycle_status.qnt#invariant"
+      "crates/actor/bundle/specs/actor_system_lifecycle_status.qnt#invariant",
+      "crates/actor/bundle/specs/system_termination.qnt#completesUnlessTheRootHasFailed"
     ],
-    "scope": "停止開始と停止完了を区別し、公開状態と終了 Future を各ステップで照合する。"
+    "scope": "停止開始と停止完了を区別し、公開状態と終了 Future を各ステップで照合する。ルートガーディアンが失敗した後は終了 Future が完了せず、停止した後は完了することも、終了の契約のモデルと照合する（#2688）。"
   },
   "ask-awaiter": {
     "lean": [
@@ -228,6 +241,25 @@
       "mailbox-selection"
     ],
     "scope": "Mailbox selection builds a BoundedQueue through new and checks FIFO delivery and the first message sent to dead letters when the queue fills."
+  },
+  "bubble-walker": {
+    "lean": [
+      "tools/lean/product/BubbleWalker/Proofs.lean#receive_refines",
+      "tools/lean/product/BubbleWalker/Proofs.lean#is_walking_refines",
+      "tools/lean/product/BubbleWalker/Proofs.lean#the_first_decision_stays",
+      "tools/lean/product/BubbleWalker/Proofs.lean#completes_only_with_the_end",
+      "tools/lean/product/BubbleWalker/Proofs.lean#stops_the_root_only_for_its_failure",
+      "tools/lean/product/BubbleWalker/Proofs.lean#a_failed_root_stays_failed",
+      "tools/lean/product/BubbleWalker/Proofs.lean#nothing_completes_after_a_failure"
+    ],
+    "mbt": [
+      "bubble-walker"
+    ],
+    "quint": [
+      "crates/actor/bundle/specs/bubble_walker.qnt#invariant",
+      "crates/actor/bundle/specs/bubble_walker.qnt#receive"
+    ],
+    "scope": "The parent of / decides once: the end of / completes the termination of the system, and a failure of / stops / and leaves the termination open for good (#2688). The Lean proofs cover BubbleWalkerState::receive and is_walking as extracted from the crate, and the replay compares a real system with the model after every step."
   },
   "calling-thread-lock": {
     "lean": [
@@ -5034,6 +5066,12 @@
       "crates/actor/adaptor-tokio/specs/tokio_signal.qnt#invariant"
     ],
     "scope": "初期化したシグナルの通知と消費を、登録前後の wake を含むトレースで照合する。"
+  },
+  "tokio-spawned-system-end": {
+    "pbt": [
+      "crates/actor/bundle/tests/port_contract/spawned_system.rs#shutdown_answers_with_the_end_of_the_root_guardian_once_every_actor_has_stopped"
+    ],
+    "scope": "SpawnedActorSystem::shutdown answers with the end of the root guardian, the same one that when_terminated gives, once every actor has stopped. The cases are systems with no actor, one actor and four actors, and a system whose termination was asked for before."
   },
   "tokio-spawner": {
     "mbt": [

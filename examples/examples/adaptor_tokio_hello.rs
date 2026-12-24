@@ -55,10 +55,7 @@ fn run(out: &mut dyn Write) -> io::Result<()> {
     let shutdown_result = timeout(OPERATION_TIMEOUT, running.shutdown())
       .await
       .map_err(|_| io::Error::other("tokio actor system shutdown timed out"))
-      .and_then(|joined| joined.map_err(|err| io::Error::other(format!("tokio driver join failed: {err}"))))
-      .and_then(|terminated| {
-        terminated.map_err(|err| io::Error::other(format!("actor system termination failed: {err:?}")))
-      });
+      .and_then(|joined| joined.map_err(|err| io::Error::other(format!("tokio driver join failed: {err}"))));
     let reply = ask_result?;
     shutdown_result?;
     Ok::<_, io::Error>(reply)

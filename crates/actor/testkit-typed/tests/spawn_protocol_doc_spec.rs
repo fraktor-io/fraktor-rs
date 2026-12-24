@@ -116,8 +116,5 @@ fn actor_system_with_spawn_protocol_must_be_able_to_spawn_actors() {
 
   system.terminate();
   system.classic().downgrade().run_until_idle();
-  assert!(
-    matches!(system.when_terminated().result(), Some(Ok(_))),
-    "SpawnProtocolDocSpec system must terminate cleanly"
-  );
+  assert!(system.when_terminated().is_completed(), "SpawnProtocolDocSpec system must terminate cleanly");
 }

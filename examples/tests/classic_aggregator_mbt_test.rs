@@ -107,7 +107,7 @@ fn replay(steps: &[Step]) -> Vec<Vec<Vec<String>>> {
   }
   let terminated = system.terminate();
   system.run_until_idle();
-  terminated.await_result(TestTimeFactor::from_env().dilated(Duration::from_secs(5))).unwrap();
+  terminated.await_result(TestTimeFactor::from_env().dilated(Duration::from_secs(5)));
   states
 }
 
@@ -189,6 +189,6 @@ fn classic_aggregator_preserves_arrival_order_until_the_count_or_timeout() {
     assert!(rx.try_recv().is_err());
     let terminated = system.terminate();
     system.run_until_idle();
-    terminated.await_result(TestTimeFactor::from_env().dilated(Duration::from_secs(5))).unwrap();
+    terminated.await_result(TestTimeFactor::from_env().dilated(Duration::from_secs(5)));
   }
 }

@@ -49,7 +49,7 @@ DS41F の下調べ（`null-option-survey.tsv`、105 行）は内部の番兵が�
 | N23 | `ActorSystem::actor_of_named` などの名前（`ActorNameArg::into_option`、`crates/actor/kernel/src/kernel/actor_system/actor_name_arg.rs`） | はい。null の名前を `InvalidActorNameException` で拒む（`actor/dungeon/Children.scala:271`）。 | 拒む | `Option<&str>` で受け、`None` を `ActorCreationError` で返す。 | null の側は J1 の決定で残す。拒み方は J2 の決定で `Result` のまま。 | なし |
 | N24 | `ActorRef::ask(message)`・`ActorSelection::ask(message)` | はい。`sender` の既定は `Actor.noSender`（`pattern/AskSupport.scala:345`、365）。 | 無い（送り手無し） | 送り手の引数が無い（いつも `noSender` と同じ）。 | 対象外 | 引数を持たないので null の代用は無い。原典で `sender` が出るのは失敗の文面だけ（同 371-374）。 |
 | N25 | `FailureCause::message() -> &str`（`crates/actor/kernel/src/kernel/supervision/failure_cause.rs:89`、decider が読む原因） | はい。`Throwable.getMessage` は null になり得る（N13 と同じ根）。 | 無い（メッセージ無し） | `&str`。メッセージの無い失敗は `""`。 | 原則外 | G3（#1405）：`Option<&str>`。 |
-| N26 | `TerminationFailure::message() -> &str`（`crates/actor/kernel/src/kernel/actor_system/termination_failure.rs:49`） | はい。根の guardian を止めた `Throwable` の `getMessage`（`actor/ActorRefProvider.scala:483-488`）。 | 無い（メッセージ無し） | `&str` | 原則外 | G3（#1405）：`Option<&str>`。 |
+| N26 | `TerminationFailure::message() -> &str`（`crates/actor/kernel/src/kernel/actor_system/termination_failure.rs:49`） | はい。根の guardian を止めた `Throwable` の `getMessage`（`actor/ActorRefProvider.scala:483-488`）。 | 無い（メッセージ無し） | 型が無い（#2688 で `TerminationFailure` を削除）。根の guardian が失敗した後は、原典と同じく終了が完了しない。 | 原則内 | 済（#2688） |
 | N27 | `TaskExecutor::report_failure(message: &str)`・`report_failure_with_cause(message: &str, …)`（`crates/actor/kernel/src/kernel/scheduler/task_executor.rs:30`、36） | はい。原典の `ExecutionContext.reportFailure(t: Throwable)` の `t.getMessage` は null になり得る。 | 無い（メッセージ無し） | `&str` | 原則外 | G3（#1405）：`Option<&str>`。 |
 
 ## 2. 失敗の返し方（Result と panic）の表
@@ -68,7 +68,7 @@ DS41F の下調べ（`null-option-survey.tsv`、105 行）は内部の番兵が�
 | R10 | `Ttl::from_positive` の `NonPositiveTtlError`（`crates/actor/kernel/src/kernel/io/dns/ttl.rs:43`） | `IllegalArgumentException`（誤りの型の文書が名指す） | `Result` | 原則外 | G4：panic。設定の文字列から作る経路（`DnsSettingsValues::new`）は J2 の決定で `Result` のまま。 |
 | R11 | `ActorSystem::try_new` の `InvalidActorSystemNameException`（`crates/actor/kernel/src/kernel/actor_system/actor_system_value.rs:158`） | `IllegalArgumentException`（誤りの型の文書が名指す `ActorSystem.scala` の構築子） | `Result`（`ActorSystem::new` は panic） | 原則内 | J2 の決定で `Result` のまま（名前は外から来る入力の検証）。panic する `ActorSystem::new` は R18。 |
 | R12 | `AskFuture::await_result`・`TerminationFuture::await_result`（`crates/actor/kernel/src/kernel/pattern/ask_future.rs:63`、`crates/actor/kernel/src/kernel/actor_system/termination_future.rs:154`） | Future の失敗（`AskTimeoutException`）と `Await.result` の `TimeoutException` | 期限切れで panic。`try_await_result` は `Result`。どちらも本番の API。 | 原則外 | G5：J3 の決定で panic する形を消し、`try_await_result` だけにする。 |
-| R13 | `EndOfStreamError`・`MarkNotSupportedError`（`java.io.EOFException`・`IOException`）、`ActorNotFound`・`AskError`・`StatusAskError`（Future の失敗）、`TerminationFailure`・`TerminationWaitError`、`RejectedExecution`（原典が受けて再試行する）、`RejectedExecutionException`、`IdGenerationError`、`UnsupportedFraktorVersion`、`MessageQueue::enqueue` の `Err(Envelope)`、`retry`・`retry_with`、`StatusReply::flatten_status_future` | 回復可能（検査例外・Future の失敗・戻り値） | `Result` | 原則内 | なし |
+| R13 | `EndOfStreamError`・`MarkNotSupportedError`（`java.io.EOFException`・`IOException`）、`ActorNotFound`・`AskError`・`StatusAskError`（Future の失敗）、`TerminationWaitError`、`RejectedExecution`（原典が受けて再試行する）、`RejectedExecutionException`、`IdGenerationError`、`UnsupportedFraktorVersion`、`MessageQueue::enqueue` の `Err(Envelope)`、`retry`・`retry_with`、`StatusReply::flatten_status_future` | 回復可能（検査例外・Future の失敗・戻り値） | `Result` | 原則内 | なし |
 | R14 | `DeployError`・`DispatchResolutionError`（`ConfigurationException`）、`DnsSettingsError`・`NameserverAddressError`・`ResolvConfParseError`・`WireFormatError`（設定・ファイル・網から来た文字列やバイト列の読み取り）、`VersionParseError` | 原典は `ConfigurationException`・`IllegalArgumentException`・`NumberFormatException` で投げる | `Result` | 原則内 | J2 の決定で `Result` のまま（外から来た入力の検証）。 |
 | R15 | `ActorCreationError`（`actor_of`・`actor_of_named`・`try_actor_of`・`system_actor_of`）、`ActorPath::validate_path_element*` の `Result<_, String>` | `InvalidActorNameException`・`IllegalStateException`・`ConfigurationException` を `actorOf` から同期で投げる | `Result` | 原則内 | J2 の決定で `Result` のまま。この行にあった `RootActorPath::with_name`（原典 `actor/ActorPath.scala:308-312` の `require`）は #1613、`Address::check_host_characters`（原典 `actor/Address.scala:115-116` の `require`）は #1617 で、運用判断により原典と同じ文面の panic にした（R17 に移った）。 |
 | R16 | `ActorSystem::extension`・`register_extension`・`with_extensions` の `ExtensionError`（`crates/actor/kernel/src/kernel/actor_system/actor_system_value.rs:601`） | 未登録の取り出しは `IllegalArgumentException`（`actor/ActorSystem.scala:1255`）。拡張の生成の失敗は、生成が投げた例外を何度でも投げ直す。 | `Result` | 原則外（未登録の取り出し） | G4：J5 の決定で、未登録の取り出しは panic、生成の失敗は `Result` に分ける。 |
@@ -83,7 +83,7 @@ DS41F の下調べ（`null-option-survey.tsv`、105 行）は内部の番兵が�
 
 | 原典 | fraktor | 判定 |
 |---|---|---|
-| `ActorSystem.terminate`・`whenTerminated`（`actor/ActorSystem.scala:680`、710、1120） | `TerminationFuture::try_await_result -> Result<Result<Terminated, TerminationFailure>, TerminationWaitError>`、`await_result`（panic） | `try_` は原則内。`await_result` は R12。 |
+| `ActorSystem.terminate`・`whenTerminated`（`actor/ActorSystem.scala:680`、710、1120） | `TerminationFuture::try_await_result -> Result<Terminated, TerminationWaitError>`、`await_result`（panic） | `try_` は原則内。`await_result` は R12。 |
 | `ActorSelection.resolveOne`（`actor/ActorSelection.scala:75`、95） | `ResolveOneFuture::try_await_result -> Result<ActorRef, ActorNotFound>` | 原則内 |
 | `ask`・`?`・`askWithStatus`（`pattern/AskSupport.scala:94-112`、160-162、345-365、440-449） | `AskFuture::try_await_result -> Result<Message, AskError>`、`StatusAskFuture::try_await_result`、`AskFuture::await_result`（panic） | `try_` は原則内。`await_result` は R12。 |
 | `CoordinatedShutdown.run`（`actor/CoordinatedShutdown.scala:697`、715） | `CoordinatedShutdownFuture`（`Future<Output = Result<(), Arc<dyn Error + Send + Sync>>>`、`result() -> Option<Result<…>>`） | 原則内（`result` の `None` は「まだ終わっていない」） |
@@ -123,7 +123,7 @@ DS41F の下調べ（`null-option-survey.tsv`、105 行）は内部の番兵が�
 境界のまとまりごとに小さい PR で出す。各 PR に `None` の場面の試験と、直す前の振る舞いを退ける負の対照を入れる。
 
 1. G1 デッドレターの送り手（N10、N11）。#1403。kernel の `Dropped` と `AnyDeadLetter` と listener。呼び元は 7 か所（試験を含む）。
-2. G3 失敗のメッセージ（N12、N13）。port の `RunOutcome`、std と kernel の試験用の catcher、kernel の再起動の原因、`FailureCause::message`、`TerminationFailure::message`、`TaskExecutor::report_failure`。#1405。ログの事象のメッセージ（N12 の残り）は #1408。
+2. G3 失敗のメッセージ（N12、N13）。port の `RunOutcome`、std と kernel の試験用の catcher、kernel の再起動の原因、`FailureCause::message`、`TerminationFailure::message`（#2688 で型ごと削除）、`TaskExecutor::report_failure`。#1405。ログの事象のメッセージ（N12 の残り）は #1408。
 3. G4 前提条件の違反を panic に（R1〜R3、R5〜R10、R16）。#1406。
 4. G5 回復可能な失敗を panic にする本番の便利の形を消す（R12、R18、R19）。#1407。
 5. G2 送り手の引数（N1〜N9）。#1404。呼び元が最も多い（`.tell(` だけで 2193 か所）。kernel、testkit、typed の順に分ける。

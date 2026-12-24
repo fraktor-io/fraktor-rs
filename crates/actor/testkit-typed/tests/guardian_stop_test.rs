@@ -85,7 +85,7 @@ fn ends_with<T: Send + 'static>(name: &str, log: &Log, guardian: Behavior<T>, me
     system.classic().downgrade().run_until_idle();
     thread::yield_now();
   }
-  assert!(matches!(system.when_terminated().result(), Some(Ok(_))), "the system ends normally: {:?}", log.0);
+  assert!(system.when_terminated().is_completed(), "the system ends normally: {:?}", log.0);
   system
 }
 
@@ -256,7 +256,7 @@ fn an_actor_of_system_hears_the_last_words_of_a_guardian_that_stops() {
     system.tell(listener);
     system.run_until_idle();
 
-    assert!(matches!(system.when_terminated().try_await_result(limit), Ok(Ok(_))), "the system ends {how}");
+    assert!(system.when_terminated().try_await_result(limit).is_ok(), "the system ends {how}");
     assert_eq!(heard.try_iter().collect::<Vec<_>>(), ["last words"], "{how}");
   }
 }

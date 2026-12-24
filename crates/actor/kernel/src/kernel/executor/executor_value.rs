@@ -89,7 +89,6 @@ use crate::kernel::actor::actor_system::configuration::FatalErrorSettings;
 use crate::kernel::actor::actor_system::configuration::ShutdownHooksSettings;
 use crate::kernel::actor::actor_system::coordinated_shutdown::CoordinatedShutdownSettings;
 use crate::kernel::actor::actor_system::termination::TerminationFuture;
-use crate::kernel::actor::actor_system::termination::TerminationOutcome;
 use crate::kernel::actor::actor_system::RejectedExecutionException;
 use crate::kernel::actor::actor_system::SystemParts;
 use crate::kernel::actor::actor_system::SystemPlatform;
@@ -6649,10 +6648,10 @@ impl SharedTables {
   /// completes with the end of `/` (`ActorRefProvider.scala:464-468`). After a
   /// failure of `/` it never does.
   fn pending_completion(&self) -> PendingCompletion {
-    let completion = self.bubble_walker.has_ended().then(|| {
-      let outcome = Ok(Terminated::new(self.root_guardian.clone(), true, true));
-      (self.termination.clone(), outcome)
-    });
+    let completion = self
+      .bubble_walker
+      .has_ended()
+      .then(|| (self.termination.clone(), Terminated::new(self.root_guardian.clone(), true, true)));
     (Arc::clone(&self.reservations), completion)
   }
 
@@ -8699,7 +8698,7 @@ impl Drop for FatalOnUnwind<'_> {
   }
 }
 
-type PendingCompletion = (Arc<ReservationTracker>, Option<(TerminationFuture, TerminationOutcome)>);
+type PendingCompletion = (Arc<ReservationTracker>, Option<(TerminationFuture, Terminated)>);
 
 // Stops the scheduler and completes the system's termination future on both
 // normal return and unwind from `register_on_termination` callbacks.

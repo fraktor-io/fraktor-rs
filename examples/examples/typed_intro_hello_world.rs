@@ -125,9 +125,7 @@ fn run(out: &mut dyn Write) -> io::Result<()> {
 
   let terminated = system.terminate();
   system.classic().downgrade().run_until_idle();
-  terminated
-    .await_result(Duration::from_secs(5))
-    .map_err(|err| io::Error::other(format!("typed actor system termination failed: {err:?}")))?;
+  terminated.await_result(Duration::from_secs(5));
 
   let lines = transcript.lock().map_err(|_| io::Error::other("transcript lock poisoned"))?;
   for line in lines.iter() {

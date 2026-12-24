@@ -481,8 +481,7 @@ fn returns_is_terminated_status_correctly() {
   // Original: `Await.result(wt, 10.seconds)`.
   let terminated = wt
     .try_await_result(TestTimeFactor::from_env().dilated(Duration::from_secs(10)))
-    .expect("the system did not end in time")
-    .expect("a normal end");
+    .expect("the system did not end in time");
   assert!(system.when_terminated().is_completed());
   assert_eq!(terminated.target().path(), root);
   assert!(terminated.address_terminated());
@@ -490,8 +489,7 @@ fn returns_is_terminated_status_correctly() {
   // Original: `Await.result(f, 10.seconds)`.
   let from_terminate = f
     .try_await_result(TestTimeFactor::from_env().dilated(Duration::from_secs(10)))
-    .expect("terminate answers the same end")
-    .expect("a normal end");
+    .expect("terminate answers the same end");
   assert_eq!(terminated, from_terminate);
 }
 
