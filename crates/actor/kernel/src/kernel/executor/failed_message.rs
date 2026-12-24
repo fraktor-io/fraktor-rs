@@ -32,6 +32,10 @@ pub(crate) struct FailedMessage {
   pub(crate) sender: ActorRef,
   /// The message whose handling failed, when retained for `pre_restart`.
   pub(crate) message: Option<Message>,
+  /// The delivery identifier assigned when the message was handed to the
+  /// behaviour, so `stash()` inside `pre_restart` or `post_stop_with_context`
+  /// detects double-stashing of a message already stashed during `receive`.
+  pub(crate) delivery: u64,
   /// The payload type name of the failed message, always recorded for
   /// `PreRestartException` diagnostics even when `message` was not retained.
   pub(crate) message_type: &'static str,
@@ -41,7 +45,13 @@ pub(crate) struct FailedMessage {
 
 impl FailedMessage {
   /// Records `message` from `sender`, which the cell itself handled.
-  pub(crate) fn new(sender: ActorRef, message: Message) -> Self {
-    Self { sender, message_type: message.payload_type_name(), message: Some(message), is_child_failure: false }
+  pub(crate) fn new(sender: ActorRef, message: Message, delivery: u64) -> Self {
+    Self {
+      sender,
+      message_type: message.payload_type_name(),
+      message: Some(message),
+      delivery,
+      is_child_failure: false,
+    }
   }
 }

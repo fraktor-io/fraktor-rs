@@ -97,7 +97,21 @@ impl<'a> ActorContext<'a> {
     stack: &'a mut BehaviorStack,
     local: &'a mut CellLocalState,
   ) -> Self {
-    Self { self_ref, sender, shared, stack, local, current_message: None, delivery_mdc: None, death_pact: None }
+    Self::with_current_message(self_ref, sender, shared, stack, local, None)
+  }
+
+  /// Creates a context with an already-active current message, used for
+  /// `pre_restart` and `post_stop_with_context` so `stash()` can put aside the
+  /// message whose handling failed (`ActorCell.scala:578`, `Stash.scala:181-189`).
+  pub(crate) fn with_current_message(
+    self_ref: &'a ActorRef,
+    sender: ActorRef,
+    shared: &'a SharedTables,
+    stack: &'a mut BehaviorStack,
+    local: &'a mut CellLocalState,
+    current_message: Option<(Message, u64)>,
+  ) -> Self {
+    Self { self_ref, sender, shared, stack, local, current_message, delivery_mdc: None, death_pact: None }
   }
 
   /// Ends the context and gives back the sender it was lent together with any
@@ -331,10 +345,11 @@ impl<'a> ActorContext<'a> {
     initial: &mut dyn Actor,
     message: Message,
     current: Option<Message>,
+    delivery: u64,
   ) -> Result<(), ActorError> {
     if initial.retains_message_during_receive() {
       let current = current.unwrap_or_else(|| message.clone());
-      self.current_message = Some((current, self.shared.next_delivery_id()));
+      self.current_message = Some((current, delivery));
     }
     if let Err(error) = initial.enter_delivery(self, &message, DeliveryToken::new()) {
       self.current_message = None;
@@ -365,13 +380,17 @@ impl<'a> ActorContext<'a> {
   /// of `AbstractFSMWithStash` provide. The stash belongs to the actor, not to
   /// the behaviour, so it survives `change_behavior` and a state change.
   ///
-  /// A restart returns the stash to the front of the mailbox before the old
-  /// instance's `pre_restart`, so the new instance handles it, as
-  /// `UnrestrictedStash.preRestart` does. A stop sends the stash to dead
-  /// letters with each message's original sender, as Pekko's mailbox clean-up
-  /// does after `UnrestrictedStash.postStop`; so does a stash that the stop
-  /// hook or a restart whose replacement fails returned to the mailbox. The
-  /// executor publishes a `DeadLetter` event for those messages.
+  /// The default `Actor::pre_restart` and `Actor::post_stop_with_context`
+  /// return the stash to the front of the mailbox via `unstash_all()`,
+  /// matching Pekko's `UnrestrictedStash.preRestart` and `postStop`
+  /// (`Stash.scala:88-101`). An override of `pre_restart` or
+  /// `post_stop_with_context` decides whether and when that happens: to keep
+  /// the stash (so a restarted instance receives it, or a stopped actor
+  /// forwards it to dead letters), the override must call `context.unstash_all()`
+  /// (or delegate to the default hook); otherwise any remaining stashed
+  /// messages are discarded. During `pre_restart` and `post_stop_with_context`
+  /// triggered by a message failure, the failed message remains the current
+  /// message so `stash()` may put it aside before `unstash_all()`.
   /// Terminating the system releases every stash with the other queues.
   /// The stash capacity comes from the actor's dispatcher and mailbox
   /// definitions in the system's

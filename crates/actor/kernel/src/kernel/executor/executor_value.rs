@@ -4619,20 +4619,24 @@ impl SharedTables {
   fn run_post_stop(&self, cell: &mut ActorCell, sender: Option<ActorRef>) {
     let self_ref = cell.self_ref();
     let hook_sender = sender.unwrap_or_else(|| self.dead_letters());
+    let current_message = cell.failed_current_message();
     let mut stack = BehaviorStack::new();
     let mut local = cell.take_local_state();
     local.cancel_all_timers();
     let frame = cell.enter_hook_frame();
     let catcher = self.failure_catcher();
     let ran = {
-      let mut context = ActorContext::new(&self_ref, hook_sender, self, &mut stack, &mut local);
+      let mut context =
+        ActorContext::with_current_message(&self_ref, hook_sender, self, &mut stack, &mut local, current_message);
       run_actor_hook(catcher, false, || cell.post_stop_with_context(&mut context))
     };
     if let HookOutcome::Failed { message, cause_type, cause, .. } = ran {
       self.publish_cell_failure(&self_ref, cause_type, message.as_deref(), cause);
     }
+    local.stash.clear();
     local.reset_incarnation();
     cell.restore_local_state(local);
+    cell.set_failed_message(None);
     drop(frame);
   }
 
@@ -4686,31 +4690,9 @@ impl SharedTables {
     let Some(mailbox) = self.mailbox_of(&target) else {
       return;
     };
-    let backlog = mailbox.number_of_messages();
-    let stash = cell.take_stash();
-    let (overflow, remaining) = Self::split_stash_overflow(cell.capacities(), stash, backlog);
-    if !overflow.is_empty() {
-      // `Stash.postStop` returns the stash inside `finishTerminate`'s `try`
-      // around `aroundPostStop` (`actor/Stash.scala:99-101`,
-      // `actor/dungeon/FaultHandling.scala:252-255`), so an overflow error is
-      // logged for the actor and cleanup continues.
-      let catcher = self.failure_catcher();
-      let mut overflow = Some(overflow);
-      let outcome = run_actor_hook(catcher, false, || {
-        if let Some(overflow) = overflow.take() {
-          self.publish_envelopes_to_dead_letters(overflow, &target);
-        }
-        Ok(())
-      });
-      if let HookOutcome::Failed { message, cause_type, cause, .. } = outcome {
-        self.publish_cell_failure(&target, cause_type, message.as_deref(), cause);
-      }
-    }
-    // The stash goes back to the queue before the actor leaves it, as
-    // `Stash.postStop` does (`Stash.scala:99-101`). The queue of a balancing
-    // team keeps it for the others; any other queue ends as dead letters here.
-    let remaining =
-      if mailbox.has_team() { Mailbox::send_first(&mailbox, remaining).err().unwrap_or_default() } else { remaining };
+    // Any stash the actor chose to keep was returned to the mailbox by
+    // `post_stop_with_context` (`Stash.scala:99-101`); discard anything left.
+    drop(cell.take_stash());
     let drain = mailbox.close();
     let runs = self.manual.take_runs_of(&mailbox);
     drop(runs);
@@ -4720,12 +4702,11 @@ impl SharedTables {
       self.route_drained_system_message(message, target.clone());
     }
     if mailbox.is_logger_queue() {
-      self.publish_envelopes_to_dead_letters(remaining, &target);
       let log_level = self.inner.with(|s| s.event_stream.clone()).and_then(|stream| stream.log_level());
       let sink = self.event_sink();
       LoggerQueue::flush_envelopes(drain.messages, log_level, sink.as_deref());
     } else {
-      self.publish_envelopes_to_dead_letters(remaining.into_iter().chain(drain.messages), &target);
+      self.publish_envelopes_to_dead_letters(drain.messages, &target);
     }
   }
 
@@ -4778,14 +4759,6 @@ impl SharedTables {
         self.record_queued_notice(death_watch, &mailbox, key, &mut None);
       }
     }
-  }
-
-  /// Returns `cell`'s stash to the front of its mailbox queue.
-  fn unstash_cell(&self, cell: &mut ActorCell) {
-    let owner = cell.self_ref();
-    let capacities = cell.capacities();
-    let stash = cell.take_stash();
-    self.unstash_envelopes(&owner, cell.death_watch_mut(), capacities, stash);
   }
 
   /// Sends the replies that `cell` deferred when it stopped.
@@ -5591,12 +5564,16 @@ impl SharedTables {
     }
     if let Some(identify) = message.downcast_ref::<Identify>() {
       let outcome = Self::invoke_identify(cell, identify, &sender, self.failure_catcher());
-      return Some((outcome, None, FailedMessage::new(sender, timer_msg.unwrap_or(message))));
+      return Some((outcome, None, FailedMessage::new(sender, timer_msg.unwrap_or(message), self.next_delivery_id())));
     }
     if message.is::<PoisonPill>() {
       mailbox.system_enqueue(SystemMessage::Terminate).ok();
     } else if message.is::<Kill>() {
-      self.invoke_kill(cell, mailbox, FailedMessage::new(sender, timer_msg.unwrap_or(message)));
+      self.invoke_kill(
+        cell,
+        mailbox,
+        FailedMessage::new(sender, timer_msg.unwrap_or(message), self.next_delivery_id()),
+      );
     }
     None
   }
@@ -6976,6 +6953,7 @@ impl SharedTables {
     cell.set_failed_message(Some(FailedMessage {
       sender: failure.child.clone(),
       message: Some(failed_msg),
+      delivery: self.next_delivery_id(),
       message_type,
       is_child_failure: true,
     }));
@@ -7565,36 +7543,21 @@ impl SharedTables {
     }
     let reason = Self::restart_reason(&target, &cause);
     let catcher = self.failure_catcher();
-    // Pekko's `UnrestrictedStash.preRestart` runs `try unstashAll() finally
-    // super.preRestart(reason, message)` (`actor/Stash.scala:88-91`) inside
-    // `faultRecreate`'s `try` (`actor/dungeon/FaultHandling.scala:102-111`),
-    // so an error while returning the stash is logged as a `PreRestartException`
-    // and the restart continues.
-    let unstash_failed = if cell.is_failed_fatally() {
-      HookOutcome::Completed
-    } else {
-      run_actor_hook(catcher, false, || {
-        self.unstash_cell(cell);
-        Ok(())
-      })
-    };
     let mut old_stack = cell.take_stack();
     let mut local = cell.take_local_state();
     local.cancel_all_timers();
     let frame = cell.enter_hook_frame();
     let hook_sender = cell.failed_sender().unwrap_or_else(|| self.dead_letters());
     let failed_message = cell.failed_message();
+    let failed_current = cell.failed_current_message();
     let pre_restart_failed = if cell.is_failed_fatally() {
       HookOutcome::Completed
     } else {
-      let mut context = ActorContext::new(&target, hook_sender, self, &mut old_stack, &mut local);
-      let hook = run_actor_hook(catcher, false, || cell.pre_restart(&mut context, &reason, failed_message.as_ref()));
-      if matches!(hook, HookOutcome::Failed { .. }) {
-        hook
-      } else {
-        unstash_failed
-      }
+      let mut context =
+        ActorContext::with_current_message(&target, hook_sender, self, &mut old_stack, &mut local, failed_current);
+      run_actor_hook(catcher, false, || cell.pre_restart(&mut context, &reason, failed_message.as_ref()))
     };
+    local.stash.clear();
     cell.restore_local_state(local);
     drop(frame);
     if let HookOutcome::Failed { message, cause: pre_cause, .. } = pre_restart_failed {

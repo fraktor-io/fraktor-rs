@@ -208,7 +208,8 @@ pub trait Actor: Send {
   /// the failing message. During an ordinary stop, and when the actor stops
   /// while its restart waits for children, it carries dead letters.
   /// When the default `pre_restart` calls this hook, it passes its own context.
-  fn post_stop_with_context(&mut self, _context: &mut ActorContext<'_>) -> Result<(), ActorError> {
+  fn post_stop_with_context(&mut self, context: &mut ActorContext<'_>) -> Result<(), ActorError> {
+    context.unstash_all();
     self.post_stop()
   }
 
@@ -227,6 +228,7 @@ pub trait Actor: Send {
     _reason: &FailureCause,
     _message: Option<&Message>,
   ) -> Result<(), ActorError> {
+    context.unstash_all();
     for child in context.children() {
       context.unwatch(&child);
       context.stop(&child);

@@ -409,11 +409,6 @@ impl ActorCell {
     &mut self.local.death_watch
   }
 
-  /// Returns the stash and mailbox capacity limits of this cell.
-  pub(crate) fn capacities(&self) -> (CapacityLimit, CapacityLimit) {
-    self.local.capacities
-  }
-
   /// Takes every stashed envelope out of this cell.
   pub(crate) fn take_stash(&mut self) -> Vec<(u64, Envelope)> {
     mem::take(&mut self.local.stash)
@@ -521,12 +516,13 @@ impl ActorCell {
     let retained_from = current.as_ref().unwrap_or(&message);
     let message_type = retained_from.payload_type_name();
     let retained = Self::retains_message(behavior.as_deref()).then(|| retained_from.clone());
+    let delivery = shared.next_delivery_id();
     let mut context = ActorContext::new(self_ref, sender, shared, stack, local);
     let outcome = match behavior.as_mut() {
       | Some(behavior) => {
         let mut message = Some((message, current));
         run_actor_hook(catcher, false, || match message.take() {
-          | Some((message, current)) => context.run_behavior(behavior.as_mut(), message, current),
+          | Some((message, current)) => context.run_behavior(behavior.as_mut(), message, current, delivery),
           | None => Ok(()),
         })
       },
@@ -536,7 +532,7 @@ impl ActorCell {
       behavior.leave_delivery(DeliveryToken::new());
     }
     let (sender, death_pact) = context.into_outcome_parts();
-    (outcome, death_pact, FailedMessage { sender, message: retained, message_type, is_child_failure: false })
+    (outcome, death_pact, FailedMessage { sender, message: retained, delivery, message_type, is_child_failure: false })
   }
 
   /// Runs `pre_restart` on the current behaviour.
@@ -670,6 +666,13 @@ impl ActorCell {
   /// as its `message` argument (Pekko's `optionalMessage` of `faultRecreate`).
   pub(crate) fn failed_message(&self) -> Option<Message> {
     self.failed_message.as_ref().and_then(|failed| failed.message.clone())
+  }
+
+  /// Returns the failed message paired with its original delivery ID, so
+  /// `pre_restart` and `post_stop_with_context` keep it as the current
+  /// message for `ActorContext::stash`.
+  pub(crate) fn failed_current_message(&self) -> Option<(Message, u64)> {
+    self.failed_message.as_ref().and_then(|failed| failed.message.clone().map(|message| (message, failed.delivery)))
   }
 
   /// Returns the name of the type of the message whose handling failed,
