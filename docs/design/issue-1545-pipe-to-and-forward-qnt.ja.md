@@ -84,7 +84,7 @@
 
 - 中継と受け手は、親のアクターの子にする。子の停止は system message として子のメールボックスに入り、待っているメッセージより先に処理されて、待つメッセージは dead letters へ行く。最上位のアクターの `ActorSystem::stop` は守護者を通るので、待つメッセージのほうが先に処理される（原典も同じ）。
 - `forwardHopWith`・`replierReply` は `ActorSystem::run_one` で、持ち手にメッセージを1通ずつ渡す。系を空になるまで回すのは、モデルで転送中のメッセージが無い段だけ。転送中に持ち手でないアクターを止める段は、空になるまで回すと連鎖も進んでしまうので、再生しない（再生する run には無く、来たら再生が止まる）。
-- `startPipe` は、試験が後で完了させる future で `pipe_to`・`pipe_to_selection` を始め、1度 poll して、待ちのままで何も送らないことを確かめる。`completePipe*` で future を完了させ、もう1度 poll する。
+- `startPipe` は、試験が後で完了させる future で `pipe_to`・`pipe_to_selection` を呼ぶ。future はその呼び出しの中で1度 poll される。再生では、pipe が待ちのままで何も送らないことを確かめる。`completePipe*` は future を完了させて pipe を起こし、pipe が結果を送る。
 - `ask` の返信の段では、`AskFuture` の結果が連鎖のメッセージそのものであることを確かめてから、返信の配送として数える。`pipeAskReply` は `AskFuture::pipe_to` で、fraktor は `noSender` の代わりに何もしない一時の参照から送る。再生ではそれを送り手 0 と数える。
 
 モデルで転送中のメッセージと実行中の pipe が無い段で、最後の配送（種類・送り手・宛先）、dead letters の数と最後の送り手、元の送り手が受けた返信の数、`ask` の完了を比べる。`via` は、どちらの道で送ったかを手が決めるので、比べない。

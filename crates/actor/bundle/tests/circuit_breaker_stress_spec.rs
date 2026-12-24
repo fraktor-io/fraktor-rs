@@ -32,7 +32,6 @@ use fraktor_actor_kernel::kernel::pattern::pipe_to;
 use fraktor_actor_port::{execution_host, Clock};
 use fraktor_testkit::event_filter::EventFilter;
 use fraktor_testkit::fraktorspec::FraktorSpec;
-use tokio::runtime::{Builder, Handle};
 use tokio::sync::oneshot;
 
 const ACTOR_COUNT: usize = 3;
@@ -54,7 +53,6 @@ struct Counts {
 
 struct StressActor {
   breaker: CircuitBreaker,
-  runtime: Handle,
   counts: Counts,
 }
 
@@ -80,7 +78,7 @@ impl StressActor {
         Ok::<_, ScheduleError>(finished.await.expect("the scheduler completes the job"))
       }
     });
-    drop(self.runtime.spawn(async move { pipe_to(call, &recipient, sender).await }));
+    pipe_to(call, &recipient, sender, ctx.dispatcher());
   }
 
   fn record_failure(&mut self, status: &Status) {
@@ -117,13 +115,12 @@ impl Clock for StressClock {
 
 #[test]
 fn circuit_breaker_stress_spec() {
-  let runtime = Builder::new_multi_thread().worker_threads(2).build().unwrap();
   let mut spec = FraktorSpec::new("CircuitBreakerStressSpec");
   let mute_dead_letters = EventFilter::warning().pattern("^received dead letter");
-  spec.filter_events(&[mute_dead_letters], |spec| stress(spec, runtime.handle()));
+  spec.filter_events(&[mute_dead_letters], stress);
 }
 
-fn stress(spec: &mut FraktorSpec, runtime: &Handle) {
+fn stress(spec: &mut FraktorSpec) {
   let breaker = CircuitBreaker::new(
     spec.system().scheduler(),
     spec.system().execution_context(),
@@ -133,12 +130,9 @@ fn stress(spec: &mut FraktorSpec, runtime: &Handle) {
   let actors = (0..ACTOR_COUNT)
     .map(|_| {
       let breaker = breaker.clone();
-      let runtime = runtime.clone();
-      spec.system_mut().actor_of(Props::new(move || StressActor {
-        breaker: breaker.clone(),
-        runtime: runtime.clone(),
-        counts: Counts::default(),
-      }))
+      spec
+        .system_mut()
+        .actor_of(Props::new(move || StressActor { breaker: breaker.clone(), counts: Counts::default() }))
     })
     .collect::<Vec<_>>();
   let sender = spec.test_actor();

@@ -21,6 +21,7 @@ use core::any::Any;
 use core::error::Error;
 use core::fmt;
 
+use crate::kernel::actor::supervision::ActorError;
 use crate::kernel::message::Message;
 use crate::kernel::sync::Arc;
 
@@ -57,6 +58,11 @@ impl Status {
   pub fn failure<E: Error + Send + Sync + 'static>(cause: E) -> Self {
     let cause: Box<dyn Error + Send + Sync> = Box::new(cause);
     Self { repr: StatusRepr::Failure(Arc::from(cause)) }
+  }
+
+  /// Creates a failure from the `failure` of work that panicked or was refused.
+  pub(crate) fn failed_with(failure: ActorError) -> Self {
+    Self { repr: StatusRepr::Failure(Arc::from(failure.into_boxed_error())) }
   }
 
   /// Returns whether this status reports a value.
