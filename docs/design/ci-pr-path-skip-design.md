@@ -14,7 +14,7 @@
   2. `kernel-no-std`
   3. `embedded-link-check`
   4. `execution-host-link-check`
-  5. `fsm-timer-scan-coverage`
+  5. `fsm-timer-scan-coverage`（数える相手だった FSM のタイマーの表が無くなるので削除した、#2486。以下の表と実測は 2026-12-10 時点の 6 ジョブのまま残す）
   6. `condition-one-coverage`
 
 ## 2. 依存グラフ一次確認（`Cargo.toml`・symlink・`include_str!`・`mbt-replays`）

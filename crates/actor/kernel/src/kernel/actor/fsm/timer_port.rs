@@ -48,6 +48,9 @@ impl fmt::Display for TimerRefusal {
 }
 
 /// The actor of a machine and the system it runs in.
+///
+/// A named timer may be started without the context of the actor, so the named
+/// timers keep this.
 pub(crate) struct TimerPort {
   shared: Weak<SharedTables>,
   machine: ActorRef,
@@ -58,7 +61,8 @@ impl TimerPort {
     Self { shared, machine }
   }
 
-  /// Has the scheduler send `message` to the machine.
+  /// Has the scheduler send `message` to the machine. It has no sender
+  /// (`FSM.scala:138-150`).
   pub(super) fn schedule(
     &self,
     message: Message,
@@ -66,7 +70,7 @@ impl TimerPort {
     mode: FsmTimerMode,
   ) -> Result<Arc<dyn Cancellable>, TimerRefusal> {
     match self.shared.upgrade() {
-      | Some(shared) => shared.schedule_fsm_message(&self.machine, message, delay, mode),
+      | Some(shared) => shared.schedule_fsm_message(&self.machine, message, shared.dead_letters(), delay, mode),
       | None => Err(TimerRefusal::Scheduler(ScheduleError::SchedulerShutDown(String::from(
         "cannot enqueue after timer shutdown",
       )))),

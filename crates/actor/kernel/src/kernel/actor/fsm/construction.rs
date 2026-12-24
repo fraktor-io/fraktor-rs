@@ -56,12 +56,12 @@ where
   /// in `preStart` and `postRestart`. What the original decides at the call
   /// is decided here at the call: when the initial state has no state
   /// function, the machine records the failure `Next state ... does not
-  /// exist` now, ends the named timers started before this call (a timer
-  /// started after it stands, as in the original), and keeps the
-  /// termination handler registered before this call as the one that hears
-  /// the failure. A handler registered after this call never hears it, and
-  /// since the reason stays recorded, the stop that follows does not call
-  /// it either (`FSM.scala:933-946`).
+  /// exist` now, ends the state timer and the named timers started before
+  /// this call (a timer started after it stands, as in the original), and
+  /// keeps the termination handler registered before this call as the one
+  /// that hears the failure. A handler registered after this call never
+  /// hears it, and since the reason stays recorded, the stop that follows
+  /// does not call it either (`FSM.scala:933-946`).
   ///
   /// What needs the actor's context runs at the first point the machine has
   /// one: `pre_start` for a call in the constructor, and the next message or
@@ -103,6 +103,7 @@ where
     }
     self.stop_reason = Some(self.missing_state_reason(state));
     self.timers.get_mut().end_for_missing_initial_state();
+    self.state_timer.cancel();
     self.initial_termination = Some(self.termination_handler.take());
   }
 
@@ -219,11 +220,6 @@ where
     if let Some(message) = message {
       context.publish_error(&message);
     }
-    // `terminate` cancels the state timer: one an earlier initial
-    // transition armed, when `initialize` ran after the start, never
-    // reaches the state with no state function, and its mark already in the
-    // mailbox no longer matches the generation.
-    self.cancel_state_timer_with_context(context);
     let registered_later = mem::replace(&mut self.termination_handler, handler_at_initialize);
     if let (Some(handler), Some(reason), Some((state, data))) =
       (self.termination_handler.as_mut(), self.stop_reason.as_ref(), self.current.as_ref())

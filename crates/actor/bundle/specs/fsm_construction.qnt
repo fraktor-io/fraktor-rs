@@ -19,6 +19,9 @@
 // constructor's timers reached the scheduler, so `terminate` takes them back
 // at that call. The port calls the handler at the next message or the stop.
 //
+// `terminate` cancels the state timer and leaves `timeoutFuture` as it is
+// (939), so `isStateTimerActive` answers the same after it.
+//
 // The building phase has no actor. `start` creates it (the constructor
 // runs, then `preStart`); `message` sends it an ordinary message; `stop`
 // stops it. The compared state is the phase, the handler calls as
@@ -423,7 +426,7 @@ module fsm_construction {
     initState' = initState,
     observedInitHandlers' = observedInitHandlers,
     observedInitState' = observedInitState,
-    stateTimerActive' = if (lateFailurePending) false else stateTimerActive,
+    stateTimerActive' = stateTimerActive,
     observedState' = observedState,
   }
 
@@ -455,7 +458,7 @@ module fsm_construction {
     initState' = initState,
     observedInitHandlers' = observedInitHandlers,
     observedInitState' = observedInitState,
-    stateTimerActive' = if (lateFailurePending) false else stateTimerActive,
+    stateTimerActive' = stateTimerActive,
     observedState' = 0,
   }
 
@@ -606,7 +609,7 @@ module fsm_construction {
     initState' = initState,
     observedInitHandlers' = observedInitHandlers,
     observedInitState' = observedInitState,
-    stateTimerActive' = if (lateFailurePending) false else stateTimerActive,
+    stateTimerActive' = stateTimerActive,
     observedState' = 0,
   }
 
@@ -634,7 +637,7 @@ module fsm_construction {
     initState' = initState,
     observedInitHandlers' = observedInitHandlers,
     observedInitState' = observedInitState,
-    stateTimerActive' = if (lateFailurePending) false else stateTimerActive,
+    stateTimerActive' = stateTimerActive,
     observedState' = observedState,
   }
 

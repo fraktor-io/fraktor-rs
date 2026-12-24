@@ -490,9 +490,9 @@ if in_job kernel-no-std; then
   mbt_check kernel-no-std
 fi
 
-# condition-one-coverage and fsm-timer-scan-coverage read the same test
-# binary, built once with coverage. A failure to add llvm-tools fails the stage.
-if in_job condition-one-coverage || in_job fsm-timer-scan-coverage; then
+# condition-one-coverage reads a test binary built with coverage. A failure to
+# add llvm-tools fails the stage.
+if in_job condition-one-coverage; then
   stage "[jobs] kernel-source-tests with coverage (build)"
   if ! command -v jq >/dev/null 2>&1; then
     echo "error: 'jq' is required to find the test binary built with coverage. Install it and rerun: bash scripts/check_pr.sh" >&2
@@ -505,14 +505,8 @@ if in_job condition-one-coverage || in_job fsm-timer-scan-coverage; then
   coverage_binary="$(RUSTFLAGS="-C instrument-coverage" RUSTC_WRAPPER="" CARGO_BUILD_RUSTC_WRAPPER="" KACHE_DISABLED=1 CARGO_TARGET_DIR="$coverage_dir" cargo test -j "$jobs" --locked --manifest-path tools/kernel-source-tests/Cargo.toml --lib --no-default-features --features test-support,blocking-api --no-run --message-format=json \
     | jq -r 'select(.reason == "compiler-artifact" and .profile.test == true and .target.name == "kernel_source_tests") | .executable')"
   test -x "$coverage_binary"
-fi
-if in_job condition-one-coverage; then
   stage "[jobs] condition-one-coverage (#985)"
   python3 scripts/condition_one_coverage.py --binary "$coverage_binary" --out "$coverage_profiles/condition-one"
-fi
-if in_job fsm-timer-scan-coverage; then
-  stage "[jobs] fsm-timer-scan-coverage"
-  cargo run -j "$jobs" --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- fsm-timer-scan-coverage --binary "$coverage_binary" --out "$coverage_profiles/fsm-timer"
 fi
 
 if in_job id-allocator; then
@@ -695,7 +689,7 @@ PATH="$repo_root/node_modules/.bin:$PATH" cargo test -j "$jobs" --locked --manif
 cargo test -j "$jobs" --locked --manifest-path tools/xtask/Cargo.toml -p xtask --bin xtask --bin clippy-public-docs --bin coverage --bin pr-readiness --bin release --bin signal-policy --bin quint-shim --bin mbt-evidence
 cargo test -j "$jobs" --locked --manifest-path tools/xtask/Cargo.toml -p ledger-scala-cases-domain
 cargo test -j "$jobs" --locked --manifest-path tools/xtask/Cargo.toml -p xtask --test quint_shim --test trace_evidence
-cargo test -j "$jobs" --locked --manifest-path tools/xtask/Cargo.toml -p check-domain -p claude-review-domain -p coverage-badge-domain -p coverage-domain -p crate-boundary-domain -p domain-primitives-domain -p forward-trace-domain -p fsm-timer-scan-domain -p gha-expr-domain -p issue-labeler-domain -p lean-layer1 -p lean-layer1-domain -p loc-badges-domain -p md-links-domain -p merge-line-domain -p mq-concurrency-domain -p pr-readiness-domain -p pr-signal-yaml -p public-api-coverage-domain -p quint-fixtures-domain -p quint-pr-specs-domain -p retry-backoff-domain -p selection-scope-domain -p signal-policy-domain -p spec-kind-domain -p tools-check-domain -p trace-read-domain -p veil-domain -p wasm-deps-domain -p wasm-report-domain -p wasm32-check-domain -p workflows-domain -p xtask-domain -p xtask-release-domain
+cargo test -j "$jobs" --locked --manifest-path tools/xtask/Cargo.toml -p check-domain -p claude-review-domain -p coverage-badge-domain -p coverage-domain -p crate-boundary-domain -p domain-primitives-domain -p forward-trace-domain -p gha-expr-domain -p issue-labeler-domain -p lean-layer1 -p lean-layer1-domain -p loc-badges-domain -p md-links-domain -p merge-line-domain -p mq-concurrency-domain -p pr-readiness-domain -p pr-signal-yaml -p public-api-coverage-domain -p quint-fixtures-domain -p quint-pr-specs-domain -p retry-backoff-domain -p selection-scope-domain -p signal-policy-domain -p spec-kind-domain -p tools-check-domain -p trace-read-domain -p veil-domain -p wasm-deps-domain -p wasm-report-domain -p wasm32-check-domain -p workflows-domain -p xtask-domain -p xtask-release-domain
 cargo test -j "$jobs" --locked --manifest-path tools/xtask/draft-ready-domain/Cargo.toml
 cargo test -j "$jobs" --locked --manifest-path tools/lean/correspondence/Cargo.toml
 cargo test -j "$jobs" --locked --manifest-path tools/ledger-domain/Cargo.toml

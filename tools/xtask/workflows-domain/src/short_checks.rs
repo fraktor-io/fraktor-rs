@@ -14,13 +14,12 @@ pub enum StepOutcome {
   Missing,
 }
 
-/// Which of the five short checks `pr-ci-jobs` selected for the run.
+/// Which of the four short checks `pr-ci-jobs` selected for the run.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct ShortCheckSelection {
   pub kernel_no_std:       bool,
   pub execution_host_link: bool,
   pub embedded_link:       bool,
-  pub fsm_timer_scan:      bool,
   pub condition_one:       bool,
 }
 
@@ -34,7 +33,6 @@ pub struct ShortCheckOutcomes {
   pub execution_host_link:   StepOutcome,
   pub embedded_link:         StepOutcome,
   pub coverage_build:        StepOutcome,
-  pub fsm_timer_scan:        StepOutcome,
   pub condition_one:         StepOutcome,
 }
 
@@ -46,19 +44,13 @@ pub enum ShortChecksVerdict {
   ExecutionHostLinkIncomplete,
   EmbeddedLinkIncomplete,
   CoverageBuildIncomplete,
-  FsmTimerScanIncomplete,
   ConditionOneIncomplete,
   UnexpectedStepFailure,
 }
 
 /// Whether the consolidated `kernel-no-std` job should run for `sel`.
 pub fn short_checks_job_runs(sel: ShortCheckSelection) -> bool {
-  sel.kernel_no_std || sel.execution_host_link || sel.embedded_link || sel.fsm_timer_scan || sel.condition_one
-}
-
-/// Whether the shared coverage test binary build step is needed for `sel`.
-pub fn coverage_build_needed(sel: ShortCheckSelection) -> bool {
-  sel.fsm_timer_scan || sel.condition_one
+  sel.kernel_no_std || sel.execution_host_link || sel.embedded_link || sel.condition_one
 }
 
 /// Evaluate a single step against whether its check was selected.
@@ -101,10 +93,7 @@ pub fn short_checks_complete(sel: ShortCheckSelection, out: ShortCheckOutcomes) 
   if let Some(v) = check_step_outcome(sel.embedded_link, out.embedded_link, ShortChecksVerdict::EmbeddedLinkIncomplete) {
     return v;
   }
-  if let Some(v) = check_step_outcome(coverage_build_needed(sel), out.coverage_build, ShortChecksVerdict::CoverageBuildIncomplete) {
-    return v;
-  }
-  if let Some(v) = check_step_outcome(sel.fsm_timer_scan, out.fsm_timer_scan, ShortChecksVerdict::FsmTimerScanIncomplete) {
+  if let Some(v) = check_step_outcome(sel.condition_one, out.coverage_build, ShortChecksVerdict::CoverageBuildIncomplete) {
     return v;
   }
   if let Some(v) = check_step_outcome(sel.condition_one, out.condition_one, ShortChecksVerdict::ConditionOneIncomplete) {

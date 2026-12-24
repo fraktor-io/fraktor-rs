@@ -7,7 +7,7 @@
 # - `xtask` depends on `xtask-domain` for read-only CLI scanning and routing.
 
 [workspace]
-members = ["xtask", "crate-boundary-domain", "domain-primitives-domain", "forward-trace-domain", "issue-labeler-domain", "xtask-domain", "md-links-domain", "ledger-scala-cases-domain", "xtask-release-domain", "pr-readiness-domain", "check-domain", "claude-review-domain", "coverage-domain", "coverage-badge-domain", "gha-expr-domain", "workflows-domain", "loc-badges-domain", "fsm-timer-scan-domain", "trace-read-domain", "lean-layer1-domain", "lean-layer1", "merge-line-domain", "mq-concurrency-domain", "public-api-coverage-domain", "quint-pr-specs-domain", "veil-domain", "quint-fixtures-domain", "retry-backoff-domain", "selection-scope-domain", "tools-check-domain", "wasm-deps-domain", "wasm-report-domain", "spec-kind-domain", "wasm32-check-domain", "ci-speed-domain"]
+members = ["xtask", "crate-boundary-domain", "domain-primitives-domain", "forward-trace-domain", "issue-labeler-domain", "xtask-domain", "md-links-domain", "ledger-scala-cases-domain", "xtask-release-domain", "pr-readiness-domain", "check-domain", "claude-review-domain", "coverage-domain", "coverage-badge-domain", "gha-expr-domain", "workflows-domain", "loc-badges-domain", "trace-read-domain", "lean-layer1-domain", "lean-layer1", "merge-line-domain", "mq-concurrency-domain", "public-api-coverage-domain", "quint-pr-specs-domain", "veil-domain", "quint-fixtures-domain", "retry-backoff-domain", "selection-scope-domain", "tools-check-domain", "wasm-deps-domain", "wasm-report-domain", "spec-kind-domain", "wasm32-check-domain", "ci-speed-domain"]
 exclude = ["draft-ready", "draft-ready-domain"]
 resolver = "2"
 
@@ -160,7 +160,6 @@ claude-review-domain = { path = "claude-review-domain" }
 crate-boundary-domain = { path = "crate-boundary-domain" }
 domain-primitives-domain = { path = "domain-primitives-domain" }
 ledger-scala-cases-domain = { path = "ledger-scala-cases-domain" }
-fsm-timer-scan-domain = { path = "fsm-timer-scan-domain" }
 gha-expr-domain = { path = "gha-expr-domain" }
 forward-trace-domain = { path = "forward-trace-domain" }
 md-links-domain = { path = "md-links-domain" }

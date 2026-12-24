@@ -31,17 +31,17 @@ impl SharedTables {
     TimerPort::new(self.self_shared(), machine)
   }
 
-  /// Has the system's scheduler send `message` to `machine` after `delay`, and
-  /// again after each `delay` when `mode` repeats it.
+  /// Has the system's scheduler send `message` from `sender` to `machine` after
+  /// `delay`, and again after each `delay` when `mode` repeats it.
   ///
-  /// The message has no sender, and it is sent on the dispatcher of the actor
-  /// (`FSM.scala:138-150`). The wheel of a system without a monotonic clock
-  /// never moves, so the timer is refused there
-  /// (`docs/pekko-differences/390-no-clock-timer.yaml`).
+  /// It is sent on the dispatcher of the actor (`FSM.scala:139`, `902`). The
+  /// wheel of a system without a monotonic clock never moves, so the timer is
+  /// refused there (`docs/pekko-differences/390-no-clock-timer.yaml`).
   pub(crate) fn schedule_fsm_message(
     &self,
     machine: &ActorRef,
     message: Message,
+    sender: ActorRef,
     delay: Duration,
     mode: FsmTimerMode,
   ) -> Result<Arc<dyn Cancellable>, TimerRefusal> {
@@ -49,7 +49,7 @@ impl SharedTables {
       return Err(TimerRefusal::NoClock);
     }
     let scheduler = self.scheduler();
-    let (receiver, sender, dispatcher) = (machine.clone(), self.dead_letters(), self.task_executor_of(machine));
+    let (receiver, dispatcher) = (machine.clone(), self.task_executor_of(machine));
     let scheduled = match mode {
       | FsmTimerMode::Single => scheduler.schedule_once_message(delay, receiver, message, sender, dispatcher),
       | FsmTimerMode::FixedDelay => {

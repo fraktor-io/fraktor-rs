@@ -139,7 +139,6 @@ fn verify_short_checks() -> Check {
     kernel_no_std:       selected_from_env("SEL_KERNEL_NO_STD"),
     execution_host_link: selected_from_env("SEL_EXECUTION_HOST_LINK"),
     embedded_link:       selected_from_env("SEL_EMBEDDED_LINK"),
-    fsm_timer_scan:      selected_from_env("SEL_FSM_TIMER_SCAN"),
     condition_one:       selected_from_env("SEL_CONDITION_ONE"),
   };
   let out = ShortCheckOutcomes {
@@ -150,7 +149,6 @@ fn verify_short_checks() -> Check {
     execution_host_link:   parse_step_outcome(&steps, "execution_host_link"),
     embedded_link:         parse_step_outcome(&steps, "embedded_link"),
     coverage_build:        parse_step_outcome(&steps, "coverage_build"),
-    fsm_timer_scan:        parse_step_outcome(&steps, "fsm_timer_scan"),
     condition_one:         parse_step_outcome(&steps, "condition_one"),
   };
   match short_checks_complete(sel, out) {
@@ -165,10 +163,7 @@ fn verify_short_checks() -> Check {
       Err("short-checks incomplete: embedded-link-check selected but step did not succeed".into())
     },
     | ShortChecksVerdict::CoverageBuildIncomplete => {
-      Err("short-checks incomplete: coverage build required by selected coverage checks did not succeed".into())
-    },
-    | ShortChecksVerdict::FsmTimerScanIncomplete => {
-      Err("short-checks incomplete: fsm-timer-scan-coverage selected but step did not succeed".into())
+      Err("short-checks incomplete: coverage build required by condition-one-coverage did not succeed".into())
     },
     | ShortChecksVerdict::ConditionOneIncomplete => {
       Err("short-checks incomplete: condition-one-coverage selected but step did not succeed".into())

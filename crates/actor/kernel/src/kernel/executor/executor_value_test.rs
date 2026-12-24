@@ -29,7 +29,6 @@ use crate::kernel::actor::dispatch_settings::{
   MailboxKind, MailboxSemantics, DEFAULT_BOUNDED_MAILBOX_CAPACITY, DEFAULT_MAILBOX_ID,
 };
 use crate::kernel::actor::error::{ActorCreationError, InvalidActorNameException, StashOverflowException};
-use crate::kernel::actor::fsm::FsmTimerMode;
 use crate::kernel::actor::receive_timeout::ReceiveTimeoutSetting;
 use crate::kernel::actor::supervision::FailureCause;
 use crate::kernel::actor::Actor;
@@ -55,6 +54,7 @@ mod child_creation_test;
 mod child_name_reservation_mbt_test;
 mod clock_switch_mbt_test;
 mod clock_switch_test;
+mod clock_switch_timer_start_mbt_test;
 mod constructor_children_mbt_test;
 mod deadline_order_test;
 mod death_watch_mbt_test;
@@ -112,7 +112,6 @@ use core::any::Any;
 use core::mem;
 use fraktor_actor_kernel_domain::actor::Address;
 use fraktor_actor_port::sync::LockFactory;
-use std::env;
 use std::eprintln;
 use std::panic as std_panic;
 use std::sync::atomic;
@@ -8268,117 +8267,6 @@ fn function_ref_removal_checks_the_parent_incarnation() {
   assert!(executor.is_actor_terminated(&target_ref));
 }
 
-fn assert_state_timer_cancellation(
-  arm: impl FnOnce(&mut Executor, ActorKey),
-  [other_states, own_names, other_names]: [usize; 3],
-  cancel: bool,
-) {
-  let mut executor = death_watch_executor();
-  let [target_ref, peer] = [(); 2].map(|()| executor.try_spawn_user(Props::new(|| Guardian), None).unwrap());
-  let target = target_ref.key();
-  arm(&mut executor, target);
-  let newest = executor.inner.with(|s| s.fsm_timer_index.keys().max_by_key(|(_, seq)| *seq).copied());
-  let delay = Duration::from_secs(60);
-  for _ in 0..other_states {
-    let other = executor.try_spawn_user(Props::new(|| Guardian), None).unwrap().key();
-    executor.schedule_fsm_state_timer(other, 1, delay).unwrap();
-  }
-  for (owner, count) in [(&target_ref, own_names), (&peer, other_names)] {
-    for _ in 0..count {
-      executor.schedule_fsm_message(owner, Message::new(()), delay, FsmTimerMode::Single).unwrap();
-    }
-  }
-  if !cancel {
-    return;
-  }
-  let mut expected = executor.inner.with(|s| s.fsm_timer_index.clone());
-  if let Some(newest) = newest {
-    expected.remove(&newest);
-  }
-  executor.cancel_fsm_state_timer(target);
-  executor.inner.with(|s| {
-    assert!(s.fsm_timer_index == expected, "cancel must remove only the newest state reservation for the target");
-    assert_eq!(s.fsm_timers.len(), expected.len());
-    for ((deadline, seq), key) in expected {
-      let timer = s.fsm_timers.get(&key).expect("the surviving reservation is still scheduled");
-      assert_eq!((timer.deadline, timer.seq, timer.generation), (deadline, seq, 1));
-    }
-  });
-}
-
-fn assert_state_timer_cancellation_samples(arm: fn(&mut Executor, ActorKey)) {
-  if let Ok(group) = env::var("FRAKTOR_FSM_TIMER_SCAN_GROUP") {
-    let size = env::var("FRAKTOR_FSM_TIMER_SCAN_SIZE").unwrap().parse::<usize>().unwrap();
-    let unrelated = match group.as_str() {
-      | "none" => [0, 0, 0],
-      | "peer-state" => [size, 0, 0],
-      | "own-named" => [0, size, 0],
-      | "peer-named" => [0, 0, size],
-      | _ => panic!("unknown FSM timer coverage group: {group}"),
-    };
-    let cancel = env::var_os("FRAKTOR_FSM_TIMER_SCAN_SETUP_ONLY").is_none();
-    assert_state_timer_cancellation(arm, unrelated, cancel);
-  } else {
-    for unrelated in [[0; 3], [8, 0, 0], [0, 8, 0], [0, 0, 8]] {
-      assert_state_timer_cancellation(arm, unrelated, true);
-    }
-  }
-}
-
-#[test]
-fn cancelling_an_absent_state_timer_needs_no_scan() {
-  assert_state_timer_cancellation_samples(|_, _| {});
-}
-
-#[test]
-fn cancelling_the_ordinary_state_slot_needs_no_scan() {
-  assert_state_timer_cancellation_samples(|executor, target| {
-    executor.schedule_fsm_state_timer(target, 1, Duration::from_millis(50)).unwrap();
-  });
-}
-
-#[cfg(feature = "test-support")]
-#[test]
-fn cancelling_the_latest_extra_state_timer_only_considers_local_state_reservations() {
-  assert_state_timer_cancellation_samples(|executor, target| {
-    executor.schedule_fsm_state_timer(target, 1, Duration::from_millis(50)).unwrap();
-    // Registration order, not deadline order, decides which reservation is cancelled.
-    for millis in [200, 100] {
-      executor.schedule_fsm_state_timer_additional(target, 1, Duration::from_millis(millis)).unwrap();
-    }
-  });
-}
-
-#[cfg(feature = "test-support")]
-#[test]
-fn cancelling_a_newer_ordinary_state_slot_preserves_the_older_additional_reservation() {
-  assert_state_timer_cancellation(
-    |executor, target| {
-      executor.schedule_fsm_state_timer_additional(target, 1, Duration::from_millis(200)).unwrap();
-      executor.schedule_fsm_state_timer(target, 1, Duration::from_millis(50)).unwrap();
-    },
-    [1, 1, 1],
-    true,
-  );
-}
-
-#[cfg(feature = "test-support")]
-#[test]
-fn cancelling_after_the_newest_state_deadline_fires_removes_the_newest_survivor() {
-  let executor = death_watch_executor();
-  executor.set_clock(Arc::new(ControlledClock(Mutex::new(Duration::ZERO))));
-  let target = executor.try_spawn_user(Props::new(|| Guardian), None).unwrap().key();
-  executor.schedule_fsm_state_timer(target, 1, Duration::from_millis(200)).unwrap();
-  for millis in [150, 50] {
-    executor.schedule_fsm_state_timer_additional(target, 1, Duration::from_millis(millis)).unwrap();
-  }
-  let survivor = executor.inner.with(|s| *s.fsm_timer_index.keys().next_back().unwrap());
-  assert_eq!(survivor.0, Duration::from_millis(200));
-  assert!(executor.fire_one_fsm_timer(Duration::from_millis(50), executor.clock_sample().1));
-  executor.cancel_fsm_state_timer(target);
-  assert_eq!(executor.inner.with(|s| s.fsm_timer_index.keys().copied().collect::<Vec<_>>()), [survivor]);
-}
-
 mod actor_creation_configuration {
   use super::*;
   use crate::kernel::actor::dispatch_settings::MailboxDefinition;
@@ -11681,27 +11569,6 @@ mod active_runs_termination_c7_tests {
   }
 }
 
-/// Regression (review of PR #2405): a time read before the clock is
-/// replaced is not compared with the deadlines the replacement moved, so a
-/// single FSM timer does not fire before its moved deadline.
-#[cfg(feature = "test-support")]
-#[test]
-fn a_time_read_before_a_clock_switch_does_not_fire_a_moved_fsm_timer() {
-  let executor = death_watch_executor();
-  executor.set_clock(Arc::new(ControlledClock(Mutex::new(Duration::from_millis(100)))));
-  let target = executor.try_spawn_user(Props::new(|| Guardian), None).unwrap().key();
-  executor.schedule_fsm_state_timer(target, 1, Duration::from_millis(10)).unwrap();
-  let (stale_now, stale_generation) = executor.now_with_generation().unwrap();
-
-  executor.set_clock(Arc::new(ControlledClock(Mutex::new(Duration::ZERO))));
-
-  let moved = executor.inner.with(|s| s.fsm_timer_index.keys().next().unwrap().0);
-  assert!(moved <= stale_now, "the switch moves the deadline below the stale time");
-  assert!(!executor.fire_one_fsm_timer(stale_now, stale_generation));
-  executor.fire_due_timers();
-  assert_eq!(executor.inner.with(|s| s.fsm_timer_index.len()), 1);
-}
-
 /// Regression (review of PR #2405): the actor reads as running while it
 /// answers `retains_message_during_receive`, before its `receive`.
 #[test]
@@ -11747,8 +11614,9 @@ fn an_actor_reads_as_running_while_it_answers_whether_to_retain_the_message() {
   assert!(observed.iter().all(|terminated| !terminated), "{observed:?}");
 }
 
-/// Regression (review of PR #2405): the receive timeout twin of
-/// `a_time_read_before_a_clock_switch_does_not_fire_a_moved_fsm_timer`.
+/// Regression (review of PR #2405): a time read before the clock is
+/// replaced is not compared with the deadlines the replacement moved, so a
+/// receive timeout does not fire before its moved deadline.
 #[test]
 fn a_time_read_before_a_clock_switch_does_not_fire_a_moved_receive_timeout() {
   struct SetsTimeout;

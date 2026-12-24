@@ -1420,11 +1420,9 @@ fn workflow_and_local_drift_are_rejected() {
       ci,
       "(needs.pr-ci-jobs.outputs.kernel-no-std != 'false' || needs.pr-ci-jobs.outputs.execution-host-link-check != \
        'false' || needs.pr-ci-jobs.outputs.embedded-link-check != 'false' || \
-       needs.pr-ci-jobs.outputs.fsm-timer-scan-coverage != 'false' || \
        needs.pr-ci-jobs.outputs.condition-one-coverage != 'false')",
       "(needs.pr-ci-jobs.outputs.kernel-no-std != 'false' && needs.pr-ci-jobs.outputs.execution-host-link-check != \
        'false' && needs.pr-ci-jobs.outputs.embedded-link-check != 'false' && \
-       needs.pr-ci-jobs.outputs.fsm-timer-scan-coverage != 'false' && \
        needs.pr-ci-jobs.outputs.condition-one-coverage != 'false')",
       "layout=false",
     ),
@@ -1475,8 +1473,8 @@ fn workflow_and_local_drift_are_rejected() {
     ),
     (
       ci,
-      "      - name: Check FSM timer cancellation with coverage\n",
-      "      - name: Check FSM timer cancellation\n",
+      "      - name: Count the clones per message with coverage\n",
+      "      - name: Count the clones per message\n",
       "layout=false",
     ),
     (ci, "    - cron: '17 3 * * *'\n", "", "ci.yml: the heavy checks lack the hourly HEAVY_SCHEDULE and the daily PLATFORM_SCHEDULE (#1217)"),

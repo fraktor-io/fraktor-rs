@@ -20,8 +20,7 @@ use quint_connect::{
 use serde::Deserialize;
 use serde_json::{json, Value};
 use workflows_domain::{
-  coverage_build_needed, short_checks_complete, ShortCheckOutcomes, ShortCheckSelection, ShortChecksVerdict,
-  StepOutcome,
+  short_checks_complete, ShortCheckOutcomes, ShortCheckSelection, ShortChecksVerdict, StepOutcome,
 };
 
 fn spec_path() -> String {
@@ -64,7 +63,6 @@ const ALL_SELECTED: ShortCheckSelection = ShortCheckSelection {
   kernel_no_std:       true,
   execution_host_link: true,
   embedded_link:       true,
-  fsm_timer_scan:      true,
   condition_one:       true,
 };
 
@@ -72,7 +70,6 @@ const NONE_SELECTED: ShortCheckSelection = ShortCheckSelection {
   kernel_no_std:       false,
   execution_host_link: false,
   embedded_link:       false,
-  fsm_timer_scan:      false,
   condition_one:       false,
 };
 
@@ -84,7 +81,6 @@ const ALL_SUCCESS: ShortCheckOutcomes = ShortCheckOutcomes {
   execution_host_link:   StepOutcome::Success,
   embedded_link:         StepOutcome::Success,
   coverage_build:        StepOutcome::Success,
-  fsm_timer_scan:        StepOutcome::Success,
   condition_one:         StepOutcome::Success,
 };
 
@@ -96,11 +92,10 @@ const ALL_SKIPPED: ShortCheckOutcomes = ShortCheckOutcomes {
   execution_host_link:   StepOutcome::Skipped,
   embedded_link:         StepOutcome::Skipped,
   coverage_build:        StepOutcome::Skipped,
-  fsm_timer_scan:        StepOutcome::Skipped,
   condition_one:         StepOutcome::Skipped,
 };
 
-const CASES: [CaseInput; 15] = [
+const CASES: [CaseInput; 14] = [
   CaseInput { sel: ALL_SELECTED, out: ALL_SUCCESS },
   CaseInput {
     sel: ShortCheckSelection { embedded_link: true, ..NONE_SELECTED },
@@ -119,12 +114,8 @@ const CASES: [CaseInput; 15] = [
     out: ShortCheckOutcomes { embedded_link: StepOutcome::Skipped, ..ALL_SUCCESS },
   },
   CaseInput {
-    sel: ShortCheckSelection { fsm_timer_scan: true, condition_one: true, ..NONE_SELECTED },
+    sel: ShortCheckSelection { condition_one: true, ..NONE_SELECTED },
     out: ShortCheckOutcomes { coverage_build: StepOutcome::Failure, ..ALL_SKIPPED },
-  },
-  CaseInput {
-    sel: ALL_SELECTED,
-    out: ShortCheckOutcomes { fsm_timer_scan: StepOutcome::Cancelled, ..ALL_SUCCESS },
   },
   CaseInput {
     sel: ALL_SELECTED,
@@ -159,18 +150,18 @@ const CASES: [CaseInput; 15] = [
     out: ShortCheckOutcomes { kernel_mbt_replays: StepOutcome::Cancelled, ..ALL_SUCCESS },
   },
   CaseInput {
-    sel: ShortCheckSelection { fsm_timer_scan: true, ..NONE_SELECTED },
+    sel: ShortCheckSelection { condition_one: true, ..NONE_SELECTED },
     out: ShortCheckOutcomes {
       coverage_build: StepOutcome::Skipped,
-      fsm_timer_scan: StepOutcome::Success,
+      condition_one: StepOutcome::Success,
       ..ALL_SKIPPED
     },
   },
   CaseInput {
-    sel: ShortCheckSelection { fsm_timer_scan: true, ..NONE_SELECTED },
+    sel: ShortCheckSelection { condition_one: true, ..NONE_SELECTED },
     out: ShortCheckOutcomes {
       coverage_build: StepOutcome::Success,
-      fsm_timer_scan: StepOutcome::Success,
+      condition_one: StepOutcome::Success,
       ..ALL_SKIPPED
     },
   },
@@ -193,7 +184,6 @@ fn verdict_label(v: ShortChecksVerdict) -> &'static str {
     | ShortChecksVerdict::ExecutionHostLinkIncomplete => "execution-host-link-incomplete",
     | ShortChecksVerdict::EmbeddedLinkIncomplete => "embedded-link-incomplete",
     | ShortChecksVerdict::CoverageBuildIncomplete => "coverage-build-incomplete",
-    | ShortChecksVerdict::FsmTimerScanIncomplete => "fsm-timer-scan-incomplete",
     | ShortChecksVerdict::ConditionOneIncomplete => "condition-one-incomplete",
     | ShortChecksVerdict::UnexpectedStepFailure => "unexpected-step-failure",
   }
@@ -205,7 +195,6 @@ struct SelectionView {
   kernel_no_std:       bool,
   execution_host_link: bool,
   embedded_link:       bool,
-  fsm_timer_scan:      bool,
   condition_one:       bool,
 }
 
@@ -215,7 +204,6 @@ impl From<ShortCheckSelection> for SelectionView {
       kernel_no_std:       s.kernel_no_std,
       execution_host_link: s.execution_host_link,
       embedded_link:       s.embedded_link,
-      fsm_timer_scan:      s.fsm_timer_scan,
       condition_one:       s.condition_one,
     }
   }
@@ -231,7 +219,6 @@ struct OutcomesView {
   execution_host_link:   String,
   embedded_link:         String,
   coverage_build:        String,
-  fsm_timer_scan:        String,
   condition_one:         String,
 }
 
@@ -245,7 +232,6 @@ impl From<ShortCheckOutcomes> for OutcomesView {
       execution_host_link:   outcome_label(o.execution_host_link).into(),
       embedded_link:         outcome_label(o.embedded_link).into(),
       coverage_build:        outcome_label(o.coverage_build).into(),
-      fsm_timer_scan:        outcome_label(o.fsm_timer_scan).into(),
       condition_one:         outcome_label(o.condition_one).into(),
     }
   }
@@ -286,7 +272,7 @@ fn evaluate_with_mutant(sel: ShortCheckSelection, out: ShortCheckOutcomes, mutan
     },
     | Some(Mutant::IgnoreCoverageBuildFailure) => {
       let mut patched = out;
-      if coverage_build_needed(sel) && patched.coverage_build != StepOutcome::Success {
+      if sel.condition_one && patched.coverage_build != StepOutcome::Success {
         patched.coverage_build = StepOutcome::Success;
       }
       short_checks_complete(sel, patched)
@@ -304,7 +290,6 @@ fn run_cli_verify(sel: ShortCheckSelection, out: ShortCheckOutcomes) -> bool {
     ("execution_host_link", out.execution_host_link),
     ("embedded_link", out.embedded_link),
     ("coverage_build", out.coverage_build),
-    ("fsm_timer_scan", out.fsm_timer_scan),
     ("condition_one", out.condition_one),
   ] {
     if outcome != StepOutcome::Missing {
@@ -318,7 +303,6 @@ fn run_cli_verify(sel: ShortCheckSelection, out: ShortCheckOutcomes) -> bool {
     .env("SEL_KERNEL_NO_STD", flag(sel.kernel_no_std))
     .env("SEL_EXECUTION_HOST_LINK", flag(sel.execution_host_link))
     .env("SEL_EMBEDDED_LINK", flag(sel.embedded_link))
-    .env("SEL_FSM_TIMER_SCAN", flag(sel.fsm_timer_scan))
     .env("SEL_CONDITION_ONE", flag(sel.condition_one))
     .output()
     .expect("spawn xtask check-workflows --verify-short-checks");
@@ -425,16 +409,16 @@ fn skipped_selected_check_treated_as_pass_diverges() {
 
 #[test]
 fn unselected_failure_ignored_diverges() {
-  assert_mutant_diverges(Mutant::IgnoreUnselectedFailure, 8, "step", "pass");
+  assert_mutant_diverges(Mutant::IgnoreUnselectedFailure, 7, "step", "pass");
 }
 
 #[test]
 fn coverage_build_failure_ignored_diverges() {
-  assert_mutant_diverges(Mutant::IgnoreCoverageBuildFailure, 5, "step", "fsm-timer-scan-incomplete");
+  assert_mutant_diverges(Mutant::IgnoreCoverageBuildFailure, 5, "step", "condition-one-incomplete");
 }
 
 #[test]
-fn cli_treats_missing_or_empty_selection_as_selected_and_keeps_fsm_and_condition_one_distinct() {
+fn cli_treats_missing_or_empty_selection_as_selected_and_passes_condition_one_alone() {
   let skipped_steps = json!({
     "kernel_no_std_tests": { "outcome": "skipped" },
     "kernel_test_host": { "outcome": "skipped" },
@@ -443,7 +427,6 @@ fn cli_treats_missing_or_empty_selection_as_selected_and_keeps_fsm_and_condition
     "execution_host_link": { "outcome": "skipped" },
     "embedded_link": { "outcome": "skipped" },
     "coverage_build": { "outcome": "skipped" },
-    "fsm_timer_scan": { "outcome": "skipped" },
     "condition_one": { "outcome": "skipped" },
   })
   .to_string();
@@ -455,7 +438,6 @@ fn cli_treats_missing_or_empty_selection_as_selected_and_keeps_fsm_and_condition
       .env("CHECK_STEPS", &skipped_steps)
       .env("SEL_KERNEL_NO_STD", "false")
       .env("SEL_EXECUTION_HOST_LINK", "false")
-      .env("SEL_FSM_TIMER_SCAN", "false")
       .env("SEL_CONDITION_ONE", "false");
     match value {
       | None => {
@@ -479,7 +461,6 @@ fn cli_treats_missing_or_empty_selection_as_selected_and_keeps_fsm_and_condition
     "execution_host_link": { "outcome": "skipped" },
     "embedded_link": { "outcome": "skipped" },
     "coverage_build": { "outcome": "success" },
-    "fsm_timer_scan": { "outcome": "skipped" },
     "condition_one": { "outcome": "success" },
   })
   .to_string();
@@ -489,7 +470,6 @@ fn cli_treats_missing_or_empty_selection_as_selected_and_keeps_fsm_and_condition
     .env("SEL_KERNEL_NO_STD", "false")
     .env("SEL_EXECUTION_HOST_LINK", "false")
     .env("SEL_EMBEDDED_LINK", "false")
-    .env("SEL_FSM_TIMER_SCAN", "false")
     .env("SEL_CONDITION_ONE", "true")
     .output()
     .expect("spawn xtask check-workflows --verify-short-checks");

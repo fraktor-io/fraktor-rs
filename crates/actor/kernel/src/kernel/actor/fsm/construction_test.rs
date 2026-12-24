@@ -34,7 +34,9 @@ use crate::kernel::actor::actor_system::ActorSystem;
 use crate::kernel::actor::fsm::Fsm;
 use crate::kernel::actor::fsm::FsmState;
 use crate::kernel::actor::fsm::FsmStopReason;
+use crate::kernel::actor::fsm::FsmTimeout;
 use crate::kernel::actor::fsm::FsmView;
+use crate::kernel::actor::fsm::StateTimeout;
 use crate::kernel::actor::fsm::SubscribeTransitionCallBack;
 use crate::kernel::actor::fsm::FSM_TIMER_MAX_DELAY;
 use crate::kernel::actor::logging::{Debug, LogEvent, LogLevel};
@@ -49,6 +51,8 @@ use crate::kernel::sync::Arc;
 use crate::kernel::tests::{ChannelBoundary, HeldPayloads};
 
 use crate::kernel::actor::supervision::ActorError;
+use fraktor_actor_port::Clock;
+
 const LONG: Duration = Duration::from_secs(60);
 const NOWHERE: i32 = 9;
 
@@ -356,39 +360,76 @@ fn a_cancel_before_a_late_failed_initialize_takes_back_the_reservation() {
   drop(system.terminate());
 }
 
-// A failed `initialize()` after the start ends the state timer the earlier
-// initial transition armed, as Pekko's `terminate` cancels `timeoutFuture`,
-// so its timeout never reaches a state with no state function.
-#[test]
-fn a_late_failed_initialize_ends_the_state_timer() {
-  let mut system = ActorSystem::new("FsmConstruction", Arc::new(ChannelBoundary::new()));
-  let (log, handle) = (Log::default(), FsmHandle::new());
-  let actor = spawn_with(
-    &mut system,
-    |log| {
-      let mut fsm: Fsm<i32, i32> = Fsm::new();
-      fsm.start_with(1, 0);
-      fsm.when_with_state_timeout(
-        1,
-        Some(LONG),
-        |_context: &mut ActorContext<'_>, _view: &FsmView<i32>, _event: &Message, _: &i32| Some(FsmState::stay()),
-      );
-      let log = log.clone();
-      fsm.on_termination(move |_context, reason, _state, _data| log.lock().push(String::from(reason_name(reason))));
-      fsm.initialize();
-      fsm
+#[derive(Default)]
+struct HandClock(Mutex<Duration>);
+
+impl Clock for HandClock {
+  fn monotonic(&self) -> Duration {
+    *self.0.lock()
+  }
+}
+
+/// A machine whose initial state times out after `LONG`. It logs each timeout
+/// that it hears and arms no other timer then.
+fn timed_machine(log: &Log) -> Fsm<i32, i32> {
+  let mut fsm: Fsm<i32, i32> = Fsm::new();
+  fsm.start_with(1, 0);
+  let heard = log.clone();
+  fsm.when_with_state_timeout(
+    1,
+    Some(LONG),
+    move |_context: &mut ActorContext<'_>, _view: &FsmView<i32>, event: &Message, _: &i32| {
+      if event.is::<StateTimeout>() {
+        heard.lock().push(String::from("StateTimeout"));
+      }
+      Some(FsmState::stay().for_max(FsmTimeout::Infinite))
     },
-    |fsm| {
-      fsm.start_with(NOWHERE, 0);
-      fsm.initialize();
-    },
-    &log,
-    &handle,
   );
+  let log = log.clone();
+  fsm.on_termination(move |_context, reason, _state, _data| log.lock().push(String::from(reason_name(reason))));
+  fsm.initialize();
+  fsm
+}
+
+// Each `initialize()` runs `makeTransition`, which puts its reservation in the
+// place of the one before and does not cancel that one (`FSM.scala:901-911`).
+// No message came between the two, so both timeouts count.
+#[test]
+fn a_second_initialize_arms_beside_the_first() {
+  let mut system = ActorSystem::new("FsmConstruction", Arc::new(ChannelBoundary::new()));
+  let clock = Arc::new(HandClock::default());
+  system.set_clock(clock.clone());
+  let log = Log::default();
+  let actor = spawn_with(&mut system, timed_machine, Fsm::initialize, &log, &FsmHandle::new());
+  actor.tell(SubscribeTransitionCallBack(system.dead_letters()), system.dead_letters());
+  system.run_until_idle();
+  *clock.0.lock() += LONG * 2;
+  system.run_until_idle();
+  assert_eq!(*log.lock(), ["StateTimeout", "StateTimeout"]);
+  drop(system.terminate());
+}
+
+// A failed `initialize()` after the start cancels the state timer that the
+// earlier initial transition armed, as Pekko's `terminate` does at the call
+// (`FSM.scala:939`). The slot of the timer stays as it is.
+#[test]
+fn a_late_failed_initialize_cancels_the_state_timer() {
+  let mut system = ActorSystem::new("FsmConstruction", Arc::new(ChannelBoundary::new()));
+  let clock = Arc::new(HandClock::default());
+  system.set_clock(clock.clone());
+  let (log, handle) = (Log::default(), FsmHandle::new());
+  let fails_again = |fsm: &mut Fsm<i32, i32>| {
+    fsm.start_with(NOWHERE, 0);
+    fsm.initialize();
+  };
+  let actor = spawn_with(&mut system, timed_machine, fails_again, &log, &handle);
   assert!(handle.is_state_timer_active(), "the initial transition armed the state timer");
+  *clock.0.lock() += LONG * 2;
+  system.run_until_idle();
+  assert!(log.lock().is_empty(), "the first message to the machine reports the failure, so none has come");
   actor.tell(SubscribeTransitionCallBack(system.dead_letters()), system.dead_letters());
   system.run_until_idle();
   assert_eq!(*log.lock(), ["Failure"]);
-  assert!(!handle.is_state_timer_active(), "the failure ended the state timer");
+  assert!(handle.is_state_timer_active(), "`terminate` leaves `timeoutFuture` as it is");
   drop(system.terminate());
 }

@@ -21,7 +21,7 @@ from select_check_pr_jobs import JOBS, Inputs, select_jobs  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 CHECK_PR = ROOT / "scripts" / "check_pr.sh"
-KERNEL_JOBS = ["kernel-no-std", "condition-one-coverage", "fsm-timer-scan-coverage"]
+KERNEL_JOBS = ["kernel-no-std", "condition-one-coverage"]
 # The paths #1976 changed, but for its fix of scripts/condition_one_coverage.py:
 # the change to the sender of publish that moved condition 1's counts and
 # reached merge_group, where condition-one-coverage failed.
@@ -42,7 +42,6 @@ PR_1976 = (
 TOOL_MANIFESTS = {
     "kernel-no-std": ("tools/kernel-source-tests", "tools/kernel-test-host"),
     "condition-one-coverage": ("tools/kernel-source-tests", "tools/kernel-test-host"),
-    "fsm-timer-scan-coverage": ("tools/kernel-source-tests", "tools/kernel-test-host"),
     "id-allocator": ("scripts/issue-263/irq-model",),
     "execution-host-link-check": ("tools/execution-host-link-check",),
     "embedded-link-check": ("tools/embedded-link-check",),
@@ -107,7 +106,8 @@ class SelectJobsTest(unittest.TestCase):
         self.assertNotIn("id-allocator", jobs_for(["crates/actor/kernel/src/kernel/event/event_stream_bus.rs"]))
 
     def test_traces_the_kernel_reads_select_the_kernel_jobs(self):
-        self.assertEqual(jobs_for(["crates/actor/bundle/tests/retry_traces.json"])[:3], KERNEL_JOBS)
+        jobs = jobs_for(["crates/actor/bundle/tests/retry_traces.json"])
+        self.assertEqual(jobs[: len(KERNEL_JOBS)], KERNEL_JOBS)
 
     def test_the_whole_workspace_selects_every_job(self):
         self.assertEqual(select_jobs([], select_rust_scope.ALL), list(JOBS))

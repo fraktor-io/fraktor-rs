@@ -406,17 +406,16 @@ inductive short_checks.StepOutcome where
 | Missing : short_checks.StepOutcome
 
 /-- [workflows_domain::short_checks::ShortCheckSelection]
-    Source: 'workflows-domain/src/short_checks.rs', lines 19:0-25:1
+    Source: 'workflows-domain/src/short_checks.rs', lines 19:0-24:1
     Visibility: public -/
 structure short_checks.ShortCheckSelection where
   kernel_no_std : Bool
   execution_host_link : Bool
   embedded_link : Bool
-  fsm_timer_scan : Bool
   condition_one : Bool
 
 /-- [workflows_domain::short_checks::ShortCheckOutcomes]
-    Source: 'workflows-domain/src/short_checks.rs', lines 29:0-39:1
+    Source: 'workflows-domain/src/short_checks.rs', lines 28:0-37:1
     Visibility: public -/
 structure short_checks.ShortCheckOutcomes where
   kernel_no_std_tests : short_checks.StepOutcome
@@ -426,11 +425,10 @@ structure short_checks.ShortCheckOutcomes where
   execution_host_link : short_checks.StepOutcome
   embedded_link : short_checks.StepOutcome
   coverage_build : short_checks.StepOutcome
-  fsm_timer_scan : short_checks.StepOutcome
   condition_one : short_checks.StepOutcome
 
 /-- [workflows_domain::short_checks::ShortChecksVerdict]
-    Source: 'workflows-domain/src/short_checks.rs', lines 43:0-52:1
+    Source: 'workflows-domain/src/short_checks.rs', lines 41:0-49:1
     Visibility: public -/
 @[discriminant isize]
 inductive short_checks.ShortChecksVerdict where
@@ -439,7 +437,6 @@ inductive short_checks.ShortChecksVerdict where
 | ExecutionHostLinkIncomplete : short_checks.ShortChecksVerdict
 | EmbeddedLinkIncomplete : short_checks.ShortChecksVerdict
 | CoverageBuildIncomplete : short_checks.ShortChecksVerdict
-| FsmTimerScanIncomplete : short_checks.ShortChecksVerdict
 | ConditionOneIncomplete : short_checks.ShortChecksVerdict
 | UnexpectedStepFailure : short_checks.ShortChecksVerdict
 

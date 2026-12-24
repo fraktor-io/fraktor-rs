@@ -18,6 +18,8 @@ Pekko の TestFSMRef.setState は省略された期限を Option(null) として
 
 ## #370 が提供する経路
 
+> **#2486 からの予約。** 下に出る `StateExtra` と `fsm_state_extra_slots` はもう無い。状態の期限は系の scheduler に予約し、FSM は最新の予約の取っ手だけを持つ（`FSM.scala:739-741, 901-904`）。取り消しはその取っ手 1 つにだけ働くので、「他 actor・名前付きタイマを走査しない」は作りで守られる。
+
 `TestFsmRef::set_state` → `FsmHandle::set_state_on_caller` → 私有 FIFO 確認 → `WeakActorSystem::run_sync_set_state` → `Executor::receive_sync_set_state` → `Fsm::handle_sync_set_state`。返信は呼び出しごとに作る。executor は同じ貸出内で元の失敗、停止、処理済み返信の順に確定する。testkit は貸出後に自分の Ok(Some(d)) だけを checkMaxDelay の panic に変換する。遷移失敗、flush 失敗、unwind の優先順を維持する。公開 sequence や遷移後の共有スナップショットで結果を照合しない。
 
 有限の既定値で追加予約する場合も、現在の StateExtra と actor ごとの fsm_state_extra_slots を使う。旧予約の世代を進めない。取消は対象 actor の通常枠と追加予約から現存する最新の seq を選び、他 actor・名前付きタイマを走査しない。失敗・既定値なし・超過の場合は取消索引に何も足さない。保存版の fsm_state_latest や共有返信欄を移植する必要はない。公開 SetState の sequence・state・data・timeout の4欄、公開キューと汎用直接受信の事前取消・同枠置換を維持する。この2経路では省略しても既定値を選ばず、汎用直接受信の正常な遷移は Completed を返す。

@@ -20,6 +20,8 @@ Apache Pekko v2.0.0 の `FSM.scala:141–151` で、`Timer.schedule` は通常�
 
 ## 3. 直したあとの形
 
+> **#2486 からの予約。** 下に出る `schedule_fsm_named_timer`・`FsmTimerRequest`・`FsmScheduledTimer`・`FsmTimerSlot`・`insert_fsm_timer`・`fire_one_fsm_timer` はもう無い。予約は FSM 自身が系の scheduler に頼み、その時に送り手を渡す。送り手は変わらず、名前付きの印は dead letters、状態タイマの印は FSM 自身である。
+
 - `ActorContext::schedule_fsm_named_timer` から予約元の取得を外し、`FsmTimerRequest` と `FsmScheduledTimer` から `sender` を除く。`Executor::insert_fsm_timer` と `Executor::fire_one_fsm_timer` では、稼働中の名前付きの印には `self.dead_letters()`、状態タイマの印には原典の暗黙の self に当たる `target.clone()` を使う。`FsmTimerSlot` を借用して選べば、遅延ゼロ・期限到達・再登録のいずれも予約者の参照を必要としない。停止後の期限と PoisonPill・Kill の既存の直接配送は既に dead letters を使っている。
 - `Fsm::receive` の Named 分岐は既存の照合・単発の消費・状態タイマ取消の後、`self.offer_event(context, &timer_message, false)` を呼ぶ。`offer_event_forwarding` の本体を `offer_event` に戻し、転送引数、取消を探すロック、518行の送信を外す。`apply_event`、未処理時の `apply_unhandled`、`apply_next` に渡す受信時の送り手、操作反映の順を保つ。名前付きの印だけ再提示を無効にする。内容が遷移先の状態名と一致しても、遷移先の関数を同じイベントで呼び直さない（現行の再提示は fsm.rs:455–468,523–542）。通常受信と状態タイムアウトの呼出しは従来のままとする。通常のメッセージへの返信は従来の送り手に届く。
 - #234 の所有境界を守る。期限行・再予約は Executor が所有し、状態関数・タイマ登録は FSM が所有する。両者は既存のメールボックスと値の印で連絡する。tester の参照はテスト用の機械が持つ。共有可変状態やロックを足す必要はない。
