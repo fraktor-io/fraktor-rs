@@ -1,0 +1,18 @@
+{
+  "issue": 2558,
+  "behavior": "A BroadcastHub that waits for a number of consumers asks its producer for the first element when that many consumers have attached, and not before",
+  "spec": "crates/stream/bundle/specs/broadcast_hub_internals.qnt",
+  "module": "broadcast_hub_internals",
+  "run": "startsAfterTwoConsumersTest",
+  "replay": "stream-broadcast-hub",
+  "evidence": {
+    "operation": "Run a hub that waits for two consumers, attach one that already asks for an element, and then attach the second one",
+    "observation": "The producer is not asked while one consumer is attached, and is asked in the step in which the hub attaches the second one",
+    "pending": {
+      "quint": "Locally, quint test passes the 13 runs and the 12 broken versions, and quint run --invariant=invariant found no violation. The CI job URL is filled in after the merge (docs/design/qnt-gap-check.md)",
+      "reach": "The CI job URL of the positive replay is filled in after the merge (docs/design/qnt-gap-check.md)",
+      "rust": "The negative control bugStartsAtOnceTest (stream-broadcast-hub-mutants) names the step and the field in which the broken version differs. The CI job URL is filled in after the merge (docs/design/qnt-gap-check.md)",
+      "before_fix": "The old BroadcastHub had no parameter for the number of consumers, so the run could not be written against it"
+    }
+  }
+}

@@ -1,0 +1,18 @@
+{
+  "issue": 2512,
+  "behavior": "A BroadcastHub ends when its producer has completed and no consumer is attached, or when its last consumer has read everything or left. A consumer that comes later completes at once and gets no element",
+  "spec": "crates/stream/bundle/specs/broadcast_hub_internals.qnt",
+  "module": "broadcast_hub_internals",
+  "run": "completesWithoutConsumersTest",
+  "replay": "stream-broadcast-hub",
+  "evidence": {
+    "operation": "Run a hub without consumers, give one element, complete the producer, and then run a consumer on the source of the hub",
+    "observation": "The consumer completes in the step in which it joins and gets nothing",
+    "pending": {
+      "quint": "Locally, quint test passes the 13 runs and the 12 broken versions, and quint run --invariant=invariant found no violation. The CI job URL is filled in after the merge (docs/design/qnt-gap-check.md)",
+      "reach": "The CI job URL of the positive replay is filled in after the merge (docs/design/qnt-gap-check.md)",
+      "rust": "The negative controls bugStaysOpenWithoutConsumersTest and bugStaysOpenAfterTheLastConsumerTest (stream-broadcast-hub-mutants) name the step and the field in which each broken version differs. The CI job URL is filled in after the merge (docs/design/qnt-gap-check.md)",
+      "before_fix": "The old BroadcastHub had no stages to replay the run on. A probe of its own API failed locally before the change in both situations: with and without a consumer, the hub stayed open after complete. There is no CI record of it"
+    }
+  }
+}

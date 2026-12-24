@@ -1,0 +1,13 @@
+{
+  "spec": "crates/stream/bundle/specs/broadcast_hub_internals.qnt",
+  "source": "crates/stream/kernel/tests/quint_replays/broadcast_hub_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-stream-kernel",
+  "role": "negative",
+  "mode": "quint-connect",
+  "package": "fraktor-stream-kernel",
+  "target": "quint_replays",
+  "job": "quint",
+  "step": "Stream kernel MBT",
+  "test": "broadcast_hub_mbt_test::broadcast_hub_rejects_each_broken_hub"
+}

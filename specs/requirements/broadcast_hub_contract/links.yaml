@@ -129,7 +129,8 @@ negative_control_runs:
   broadcast_hub_contract::deliverBugUnaskedTest:
     ears_ids: [EARS-SBH-004]
     breaks: [broadcast_hub_contract::invariant]
-    mbt_excluded_reason: "A consumer of fraktor's hub polls, so nothing comes unasked. So quint test alone checks this."
+    mbt_replays: [mbt-replays/stream-broadcast-hub-contract-mutants.json]
+    rust_tests: [crates/stream/bundle/tests/hub_contract/broadcast_hub.rs::a_broadcast_hub_differs_from_each_broken_contract]
   broadcast_hub_contract::deliverBugForgetsConsumerTest:
     ears_ids: [EARS-SBH-004]
     breaks: [broadcast_hub_contract::invariant]
@@ -148,7 +149,8 @@ negative_control_runs:
   broadcast_hub_contract::attachBugPassesOverTest:
     ears_ids: [EARS-SBH-003]
     breaks: [broadcast_hub_contract::invariant]
-    mbt_excluded_reason: "fraktor's hub removes a cancelled newcomer at once, so no user sees whether it was attached."
+    mbt_replays: [mbt-replays/stream-broadcast-hub-contract-mutants.json]
+    rust_tests: [crates/stream/bundle/tests/hub_contract/broadcast_hub.rs::a_broadcast_hub_differs_from_each_broken_contract]
   broadcast_hub_contract::attachBugForgetsNewcomerTest:
     ears_ids: [EARS-SBH-003]
     breaks: [broadcast_hub_contract::invariant]
@@ -157,11 +159,12 @@ negative_control_runs:
   broadcast_hub_contract::completeBugKeepsWhatWaitsTest:
     ears_ids: [EARS-SBH-002]
     breaks: [broadcast_hub_contract::invariant]
-    mbt_excluded_reason: "The walks stop when somebody joins a hub that has ended without consumers (#2512)."
+    mbt_excluded_reason: "The random walks hardly ever come to this state. So quint test alone checks this."
   broadcast_hub_contract::completeBugWhileFullTest:
     ears_ids: [EARS-SBH-007]
     breaks: [broadcast_hub_contract::invariant]
-    mbt_excluded_reason: "fraktor's hub behaves like this, so the replay cannot tell the two apart yet."
+    mbt_replays: [mbt-replays/stream-broadcast-hub-contract-mutants.json]
+    rust_tests: [crates/stream/bundle/tests/hub_contract/broadcast_hub.rs::a_broadcast_hub_differs_from_each_broken_contract]
   broadcast_hub_contract::completeBugDropsTheRestTest:
     ears_ids: [EARS-SBH-007]
     breaks: [broadcast_hub_contract::invariant]
@@ -190,7 +193,8 @@ negative_control_runs:
   broadcast_hub_contract::askBugBeforeTheStartTest:
     ears_ids: [EARS-SBH-005]
     breaks: [broadcast_hub_contract::invariant]
-    mbt_excluded_reason: "fraktor's hub behaves like this (#2558), so the replay cannot tell the two apart yet."
+    mbt_replays: [mbt-replays/stream-broadcast-hub-contract-mutants.json]
+    rust_tests: [crates/stream/bundle/tests/hub_contract/broadcast_hub.rs::a_broadcast_hub_differs_from_each_broken_contract]
   broadcast_hub_contract::askBugIgnoresTheSlowestTest:
     ears_ids: [EARS-SBH-005]
     breaks: [broadcast_hub_contract::invariant]

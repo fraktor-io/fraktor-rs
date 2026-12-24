@@ -56,7 +56,7 @@ requirements:
 - id: EARS-SHB-006
   parent: SRS-SHB-002
   pattern: event_driven
-  text: BroadcastHub が完了か失敗か materializer の停止で閉じたとき、BroadcastHub は登録待ちを含むすべての消費者と閉じた後に
+  text: 上流が完了して最後の消費者が読み終えたか離脱したとき、上流が失敗したとき、または materializer が止まったとき、BroadcastHub は登録待ちを含むすべての消費者と閉じた後に
     materialize された消費者へ同じ終わりを知らせなければならない。
   status: reverse-draft
   sources:
@@ -65,12 +65,23 @@ requirements:
   - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:917-921
 - id: EARS-SHB-007
   parent: SRS-SHB-002
-  pattern: ubiquitous
-  text: BroadcastHub は、常に消費者の Initialize の callback を登録の一覧を守るロックの外で呼ばなければならない。
+  pattern: event_driven
+  text: BroadcastHub の消費者がバッファの半分（端数切り上げ）を読んだか、読む要素がなくなったか、離脱したとき、その消費者はハブへ知らせ、ハブは消費者の知らせによってだけ先頭を進め、それで空きができれば止めていた上流へ次の要素を求めなければならない。
   status: reverse-draft
   sources:
-  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:655-670
-  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:905-927
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:636-652
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:676-688
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:749-768
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:940-973
+- id: EARS-SHB-018
+  parent: SRS-SHB-002
+  pattern: state_driven
+  text: 登録された消費者の数が一度も startAfterNrOfConsumers に届いていない状態の間、BroadcastHub は上流から要素を受け取らないようにしなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:612-618
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:655-674
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:761-768
 - id: EARS-SHB-008
   parent: SRS-SHB-003
   pattern: ubiquitous

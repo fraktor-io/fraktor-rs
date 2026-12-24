@@ -18,6 +18,7 @@
 
 extern crate fraktor_actor;
 
+mod broadcast_hub_mbt_test;
 mod compare_test;
 mod flatten_stage_mbt_test;
 mod graph_interpreter_abort_mbt_test;

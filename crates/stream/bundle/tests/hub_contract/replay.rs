@@ -247,15 +247,6 @@ impl<S: Stage> Replay<S> {
 /// An action or `AT_REST`, and the parts of the observation in which the hub differs then.
 pub(crate) type Place = (&'static str, &'static [&'static str]);
 
-/// A known difference between the hub and its spec.
-#[derive(Clone, Copy)]
-pub(crate) struct Defect {
-  /// When this holds, the next steps would show the difference.
-  pub(crate) met: &'static str,
-  /// The places where the walks that go on first differ from the hub.
-  pub(crate) shown: &'static [Place],
-}
-
 /// A broken action of a spec, which its walks may take besides the correct ones.
 #[derive(Clone, Copy)]
 pub(crate) struct Broken {
@@ -280,11 +271,6 @@ impl Broken {
 pub(crate) struct Walks {
   /// File name without its ending, which is also the name of the main module.
   pub(crate) spec: &'static str,
-  /// A walk stops before it meets one of these, except for `goes_into`.
-  pub(crate) known: &'static [Defect],
-  pub(crate) goes_into: Option<Defect>,
-  /// At most so many walks stop there. More of them mean that a condition holds in too many states.
-  pub(crate) stopped: usize,
   pub(crate) broken: Option<Broken>,
   pub(crate) count: usize,
   /// A walk ends as soon as the spec is at rest after so many steps.
@@ -294,31 +280,34 @@ pub(crate) struct Walks {
 /// So many more steps are enough for the hub to come to rest.
 const STEPS_TO_REST: usize = 10;
 
+/// Quint keeps all walks of a run in memory, a thousand of them take 3 GB. So it makes this many at a time.
+const WALKS_AT_ONCE: usize = 250;
+
+/// So many broken versions are played at the same time, each with a Quint of its own.
+const VERSIONS_AT_ONCE: usize = 4;
+
 impl Walks {
   fn step(self) -> String {
-    let relation = match self.broken {
+    match self.broken {
       | Some(broken) => format!("any {{ settledStep, {} }}", broken.call),
       | None => "settledStep".to_owned(),
-    };
-    let goes_into = self.goes_into.map(|defect| defect.met);
-    let others = self.known.iter().filter(|defect| goes_into != Some(defect.met));
-    let guards: String = others.map(|defect| format!("not({}), ", defect.met)).collect();
-    format!("all {{ {guards}{relation} }}")
+    }
   }
 
-  pub(crate) fn config(self) -> TestRun<RunConfig> {
-    TestRun {
+  /// The runs that make all walks together. Each one has a seed of its own.
+  pub(crate) fn runs(self) -> impl Iterator<Item = TestRun<RunConfig>> {
+    (0..self.count).step_by(WALKS_AT_ONCE).enumerate().map(move |(nth, made)| TestRun {
       test_name: format!("{} by {}", self.spec, self.step()),
       gen_config: RunConfig {
         spec: format!("specs/{}.qnt", self.spec),
         main: Some(self.spec.to_owned()),
         init: Some("init".to_owned()),
         step: Some(self.step()),
-        max_samples: Some(self.count),
+        max_samples: Some(WALKS_AT_ONCE.min(self.count - made)),
         max_steps: Some(self.steps + STEPS_TO_REST),
-        seed: "0x2403".to_owned(),
+        seed: format!("{:#x}", 0x2403 + nth),
       },
-    }
+    })
   }
 }
 
@@ -338,15 +327,14 @@ impl<O: Observation> Outcome<O> {
     Self { walks, log }
   }
 
-  /// Checks that the hub does what every walk says, and that the walks take all `actions` and are long
-  /// enough.
+  /// Checks that the hub does what every walk says, and that the walks take all `actions` and come
+  /// to their end.
   pub(crate) fn assert_agreement(&self, actions: &[&str]) {
     let places: Vec<_> = self.log.divergences.iter().map(|(place, walk)| format!("{place:?}{walk}")).collect();
     assert!(places.is_empty(), "the hub differs from the spec at {} places\n{}", places.len(), places.join("\n"));
     let taken: BTreeSet<&str> = self.log.actions.iter().map(String::as_str).collect();
     assert_eq!(taken, actions.iter().copied().collect());
-    let stopped = self.walks.count - self.log.whole_walks;
-    assert!(stopped <= self.walks.stopped, "{stopped} walks stop before a known difference");
+    assert_eq!(self.log.whole_walks, self.walks.count, "some walks stop before their end");
   }
 
   /// Checks that some walk differs from the hub, and that each one does so first at a place in `caught`.
@@ -370,10 +358,21 @@ pub(crate) fn assert_each_is_caught<O: Observation>(
   versions: &[Broken],
   replay: impl Fn(Walks) -> Outcome<O> + Sync,
 ) {
-  thread::scope(|scope| {
-    for version in versions {
-      let replay = &replay;
-      scope.spawn(move || replay(Walks { broken: Some(*version), ..walks }).assert_divergence(version.caught));
-    }
-  });
+  let failed: Vec<&str> = versions
+    .chunks(VERSIONS_AT_ONCE)
+    .flat_map(|chunk| {
+      thread::scope(|scope| {
+        let replay = &replay;
+        let running: Vec<_> = chunk
+          .iter()
+          .map(|version| {
+            let walks = Walks { broken: Some(*version), ..walks };
+            (version.call, scope.spawn(move || replay(walks).assert_divergence(version.caught)))
+          })
+          .collect();
+        running.into_iter().filter_map(|(call, played)| played.join().is_err().then_some(call)).collect::<Vec<_>>()
+      })
+    })
+    .collect();
+  assert!(failed.is_empty(), "these broken versions are not caught where they should be: {failed:?}");
 }

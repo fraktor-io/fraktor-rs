@@ -35128,10 +35128,10 @@ nodes:
     module: stream-tests
     class: HubSpec
     test_cases_approx: 55
-  status: unported
+  status: red
   triage:
     kind: pending
-    reason: null
+    reason: "原典 55 件のうち BroadcastHub の 22 件（HubSpec.scala:421-795）を hub_spec.rs へ移植・緑化済み（#2512、#2556、#2558、#2559）。MergeHub の 18 件と PartitionHub の 15 件は、両ハブを stage で作り直すとき（#2545、#2474、#2557）に移植する。"
   needs:
     testkit: ['extends-stream-spec', 'test-actor', 'expect-msg', 'expect-no-message', 'event-filter', 'stream-testkit']
     premise_flags: ['thread-sleep']
@@ -35139,13 +35139,20 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 55
+    ported: 22
+    passing: 22
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-stream-testkit
+    test_file: crates/stream/testkit/tests/hub_spec.rs
+    tests_not_counted:
+    - test: a_full_hub_completes_nobody_before_the_slowest_consumer_goes_on
+      kind: auxiliary
+      reason: "#2512: バッファがちょうど満杯で上流が完了したときの原典の実装（Hub.scala:620-621, 749-754）を確かめる自前の試験。原典の HubSpec に対応するケースは無いので件数に含めない。"
+    - test: a_late_consumer_starts_at_the_offset_that_the_hub_was_told_last
+      kind: auxiliary
+      reason: "#2556: 後から来た消費者がハブへ最後に知らされた位置から読む原典の実装（Hub.scala:655-657, 940-960）を確かめる自前の試験。原典の HubSpec に対応するケースは無いので件数に含めない。"
   goal: null
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/io/InputStreamSinkSpec.scala
   name: stream-tests:InputStreamSinkSpec

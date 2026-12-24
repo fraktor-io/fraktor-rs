@@ -16,8 +16,8 @@
 
 //! Replays the contracts of the stream hubs against the real hubs, through the public API only.
 //!
-//! fraktor has no `Source` or `Sink` for its hubs yet. A hub is an object that an operator drives, so
-//! the replay does what Pekko's operators do with theirs: it registers, polls, offers and cancels.
+//! Each hub and each of its users is a stage on an interpreter of its own, as Pekko's materializer
+//! would run them.
 
 extern crate fraktor_actor;
 

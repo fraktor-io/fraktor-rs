@@ -23,8 +23,7 @@ requirements:
 - id: SRS-SHB-002
   parent: SRS-SHB-000
   title: BroadcastHub の配信と終わり
-  description: 最も遅い消費者が速さを決め、各消費者は隙間なく受け取り、ハブの終わりは登録待ちを含むすべての消費者に届き、消費者の callback
-    はロックの外で呼ぶこと。
+  description: 指定した数の消費者がそろってから始まり、最も遅い消費者が速さを決め、各消費者は隙間なく受け取り、ハブの終わりは登録待ちを含むすべての消費者に届くこと。
   status: reverse-draft
   sources:
   - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:576-871
