@@ -7,7 +7,7 @@
   "package": "fraktor-actor",
   "target": "rejected_actor_start_mbt_test",
   "job": "quint",
-  "step": "quint-connect MBT",
+  "step": "Actor bundle MBT",
   "role": "negative",
   "test": "rejected_actor_start_rejects_mutants"
 }
