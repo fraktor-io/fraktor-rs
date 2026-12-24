@@ -48,6 +48,7 @@ mod boundary_turn_test;
 #[cfg(feature = "test-support")]
 mod bounded_death_watch_mbt_test;
 mod bounded_stash_mbt_test;
+mod bubble_walker_mbt_test;
 #[cfg(feature = "test-support")]
 mod child_announcement_mbt_test;
 mod child_creation_test;

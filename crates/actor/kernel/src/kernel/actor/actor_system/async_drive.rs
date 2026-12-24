@@ -59,7 +59,9 @@ impl ActorSystem {
   /// joins it before starting another. While idle, it waits on the boundary's
   /// work signal and the earliest timer deadline. The caller supplies the
   /// signal through `control`. A shutdown request starts termination and the
-  /// driver continues until the system is done.
+  /// driver continues until the system is done. After a failure of the root
+  /// guardian the system never terminates, so the driver goes on until its
+  /// future is dropped.
   ///
   /// Dropping the future hands off the system for destruction outside the
   /// async executor. A cancelled driver's join can finish before termination.

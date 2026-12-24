@@ -27,6 +27,49 @@ namespace fraktor_actor_kernel_domain
 structure actor.actor_path_uid.ActorPathUid where
   value : Std.I32
 
+/-- [fraktor_actor_kernel_domain::actor::actor_ref_provider::bubble_walker_action::BubbleWalkerAction]
+    Source: 'crates/actor/kernel-domain/src/actor/actor_ref_provider/bubble_walker_action.rs', lines 25:0-34:1
+    Visibility: public -/
+@[discriminant isize]
+inductive actor.actor_ref_provider.bubble_walker_action.BubbleWalkerAction
+  where
+| Ignore : actor.actor_ref_provider.bubble_walker_action.BubbleWalkerAction
+| CompleteTermination :
+  actor.actor_ref_provider.bubble_walker_action.BubbleWalkerAction
+| StopRoot : actor.actor_ref_provider.bubble_walker_action.BubbleWalkerAction
+| ReportUnexpected :
+  actor.actor_ref_provider.bubble_walker_action.BubbleWalkerAction
+
+/-- [fraktor_actor_kernel_domain::actor::actor_ref_provider::bubble_walker_state::BubbleWalkerState]
+    Source: 'crates/actor/kernel-domain/src/actor/actor_ref_provider/bubble_walker_state.rs', lines 35:0-42:1
+    Visibility: public -/
+@[discriminant isize]
+inductive actor.actor_ref_provider.bubble_walker_state.BubbleWalkerState where
+| Walking : actor.actor_ref_provider.bubble_walker_state.BubbleWalkerState
+| Ended : actor.actor_ref_provider.bubble_walker_state.BubbleWalkerState
+| Failed : actor.actor_ref_provider.bubble_walker_state.BubbleWalkerState
+
+/-- [fraktor_actor_kernel_domain::dispatch::mailbox::closed_system_message_kind::ClosedSystemMessageKind]
+    Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/closed_system_message_kind.rs', lines 26:0-47:1
+    Visibility: public -/
+@[discriminant isize]
+inductive dispatch.mailbox.closed_system_message_kind.ClosedSystemMessageKind
+  where
+| Create : dispatch.mailbox.closed_system_message_kind.ClosedSystemMessageKind
+| Suspend : dispatch.mailbox.closed_system_message_kind.ClosedSystemMessageKind
+| Resume : dispatch.mailbox.closed_system_message_kind.ClosedSystemMessageKind
+| Recreate :
+  dispatch.mailbox.closed_system_message_kind.ClosedSystemMessageKind
+| Failed : dispatch.mailbox.closed_system_message_kind.ClosedSystemMessageKind
+| Terminate :
+  dispatch.mailbox.closed_system_message_kind.ClosedSystemMessageKind
+| Supervise :
+  dispatch.mailbox.closed_system_message_kind.ClosedSystemMessageKind
+| Watch : dispatch.mailbox.closed_system_message_kind.ClosedSystemMessageKind
+| Unwatch : dispatch.mailbox.closed_system_message_kind.ClosedSystemMessageKind
+| DeathWatchNotification :
+  dispatch.mailbox.closed_system_message_kind.ClosedSystemMessageKind
+
 /-- [fraktor_actor_kernel_domain::actor::address::Address]
     Source: 'crates/actor/kernel-domain/src/actor/address.rs', lines 31:0-36:1
     Visibility: public -/
@@ -213,27 +256,6 @@ inductive dispatch.dispatcher_selection.DispatcherSelection where
 inductive dispatch.fifo_policy.FifoPolicy where
 | SingleConsumerUnbounded : dispatch.fifo_policy.FifoPolicy
 | Bounded : dispatch.fifo_policy.FifoPolicy
-
-/-- [fraktor_actor_kernel_domain::dispatch::mailbox::closed_system_message_kind::ClosedSystemMessageKind]
-    Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/closed_system_message_kind.rs', lines 26:0-47:1
-    Visibility: public -/
-@[discriminant isize]
-inductive dispatch.mailbox.closed_system_message_kind.ClosedSystemMessageKind
-  where
-| Create : dispatch.mailbox.closed_system_message_kind.ClosedSystemMessageKind
-| Suspend : dispatch.mailbox.closed_system_message_kind.ClosedSystemMessageKind
-| Resume : dispatch.mailbox.closed_system_message_kind.ClosedSystemMessageKind
-| Recreate :
-  dispatch.mailbox.closed_system_message_kind.ClosedSystemMessageKind
-| Failed : dispatch.mailbox.closed_system_message_kind.ClosedSystemMessageKind
-| Terminate :
-  dispatch.mailbox.closed_system_message_kind.ClosedSystemMessageKind
-| Supervise :
-  dispatch.mailbox.closed_system_message_kind.ClosedSystemMessageKind
-| Watch : dispatch.mailbox.closed_system_message_kind.ClosedSystemMessageKind
-| Unwatch : dispatch.mailbox.closed_system_message_kind.ClosedSystemMessageKind
-| DeathWatchNotification :
-  dispatch.mailbox.closed_system_message_kind.ClosedSystemMessageKind
 
 /-- [fraktor_actor_kernel_domain::dispatch::mailbox::closed_system_message_route::ClosedSystemMessageRoute]
     Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/closed_system_message_route.rs', lines 35:0-49:1

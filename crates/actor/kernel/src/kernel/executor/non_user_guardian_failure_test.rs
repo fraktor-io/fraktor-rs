@@ -18,7 +18,7 @@ use super::*;
 use crate::kernel::tests::dilated;
 
 #[cfg(test)]
-use std::{eprintln, sync::mpsc, thread};
+use std::{sync::mpsc, thread};
 
 use crate::kernel::actor::actor_system::WeakActorSystem;
 use crate::kernel::actor::logging::LogEvent;
@@ -29,6 +29,8 @@ use core::any::Any;
 #[derive(Default)]
 struct ProviderTrace {
   messages: Mutex<Vec<Option<String>>>,
+  /// The messages of the causes.
+  causes: Mutex<Vec<Option<String>>>,
   on_first: Option<Box<dyn Fn() + Send + Sync>>,
 }
 
@@ -37,6 +39,7 @@ impl EventSink for ProviderTrace {
     if event.log_source() != "LocalActorRefProvider" {
       return;
     }
+    self.causes.lock().unwrap().push(event.cause_message().map(String::from));
     let first = {
       let mut messages = self.messages.lock().unwrap();
       messages.push(event.message().map(String::from));
@@ -73,8 +76,11 @@ fn drain_shutdown(executor: &Executor) {
   Executor::lend(executor, |executor| executor.run_until_idle());
 }
 
+/// A failure of `/system` ends the system normally. A failure of `/` that comes
+/// before the end keeps the termination open for good, and the first one alone is
+/// logged (`ActorRefProvider.scala:483-488`).
 #[test]
-fn non_user_guardian_failure_system_then_root_sets_only_the_root_cause() {
+fn non_user_guardian_failure_system_then_root_leaves_the_termination_open() {
   let executor = death_watch_executor();
   let trace = Arc::new(ProviderTrace::default());
   executor.set_event_sink(trace.clone());
@@ -105,27 +111,27 @@ fn non_user_guardian_failure_system_then_root_sets_only_the_root_cause() {
   let future = executor.termination_future();
 
   executor.guardian_failed_with_failure(&executor.system_guardian, &failure(&system_child, "system first", None));
-  assert!(executor.inner.with(|s| s.lifecycle.is_system_guardian_stopping() && s.termination_cause.is_none()));
+  assert!(executor.inner.with(|s| s.lifecycle.is_system_guardian_stopping()));
+  assert!(!executor.bubble_walker.has_failed());
   assert!(!executor.guardian_is_down(&executor.root_guardian));
   assert!(!executor.is_actor_terminated(&system_child));
   assert!(future.result().is_none());
-  eprintln!("system stopping, root live, completion pending, termination cause empty");
 
   executor.guardian_failed_with_failure(&executor.root_guardian, &failure(&root_child, "root cause", None));
-  assert_eq!(executor.inner.with(|s| s.termination_cause.clone()).unwrap().message(), Some("root cause"));
+  assert!(executor.bubble_walker.has_failed());
   executor.guardian_failed_with_failure(&executor.root_guardian, &failure(&root_child, "too late", None));
   drain_shutdown(&executor);
   let late = executor.termination_future();
-  assert_eq!(future.result().unwrap().unwrap_err().message(), Some("root cause"));
-  assert_eq!(late.result(), future.result());
-  assert_eq!(completions.load(Ordering::Relaxed), 1);
+  assert!(future.result().is_none() && late.result().is_none());
+  assert_eq!(completions.load(Ordering::Relaxed), 0);
+  assert!(!executor.is_terminated());
   assert!(executor.is_actor_terminated(&system_child));
   assert!(executor.is_actor_terminated(&root_child));
   let messages = trace.messages.lock().unwrap();
-  eprintln!("provider={messages:?}, outcome={:?}, callbacks={}", future.result(), completions.load(Ordering::Relaxed));
   assert_eq!(messages.len(), 2);
   assert_eq!(messages[0].as_deref(), Some("guardian failed, shutting down system"));
   assert!(messages[1].as_deref().is_some_and(|text| text.contains("failed, shutting down!")));
+  assert!(trace.causes.lock().unwrap()[1].as_deref().is_some_and(|cause| cause.ends_with("root cause")));
 }
 
 fn assert_reentry_is_claimed(under_system: bool) {
@@ -145,7 +151,7 @@ fn assert_reentry_is_claimed(under_system: bool) {
   executor.guardian_failed_with_failure(guardian, &failure(guardian, "selected", None));
   drain_shutdown(&executor);
   assert_eq!(trace.messages.lock().unwrap().len(), 1, "the upper failure was already claimed before publishing");
-  assert_eq!(executor.termination_future().result().unwrap().is_ok(), under_system);
+  assert_eq!(executor.termination_future().is_completed(), under_system);
 }
 
 #[test]
@@ -183,8 +189,9 @@ fn non_user_guardian_failure_root_blocks_a_second_thread_during_notification() {
   release.send(()).unwrap();
   thread.join().unwrap();
   drain_shutdown(&executor);
-  assert_eq!(trace.messages.lock().unwrap().len(), 1);
-  assert_eq!(executor.termination_future().result().unwrap().unwrap_err().message(), Some("first root"));
+  let causes = trace.causes.lock().unwrap();
+  assert!(matches!(&causes[..], [Some(cause)] if cause.ends_with("first root")), "{causes:?}");
+  assert!(!executor.termination_future().is_completed());
 }
 
 fn post_restart_events(executor: &Executor, handle: &Arc<Executor>) -> Arc<Mutex<Vec<Error>>> {
@@ -234,42 +241,53 @@ fn non_user_guardian_failure_root_post_restart_retains_its_origin_and_value() {
   assert!(provider.cause_message().is_some_and(|text| text.contains(&origin.to_string())));
 }
 
+/// The first of the end and the failure of `/` decides (`ActorRefProvider.scala:462-493`),
+/// also while a piece of work still holds the completion back.
 #[test]
-fn non_user_guardian_failure_after_arm_cannot_replace_the_pending_completion() {
+fn non_user_guardian_failure_after_the_end_of_the_root_changes_nothing() {
   let executor = death_watch_executor();
+  let trace = Arc::new(ProviderTrace::default());
+  executor.set_event_sink(trace.clone());
   let future = executor.termination_future();
   assert!(executor.reservations.try_acquire());
+  executor.tell_parent_of_root();
   executor.complete_termination();
   assert!(!executor.reservations.try_acquire(), "publication has already been armed");
   assert!(future.result().is_none(), "the active reservation still defers publication");
 
-  executor.publish_guardian_failure(&executor.root_guardian, "EscalationProbe", Some("after arm"), None, None);
-  assert_eq!(executor.termination_outcome().unwrap_err().message(), Some("after arm"));
+  executor
+    .guardian_failed_with_failure(&executor.root_guardian, &failure(&executor.root_guardian, "after the end", None));
+  assert!(!executor.bubble_walker.has_failed() && trace.messages.lock().unwrap().is_empty());
   assert!(future.result().is_none());
   executor.reservations.release();
-  eprintln!("armed before root cause: cause={:?}, published={:?}", executor.termination_outcome(), future.result());
   assert!(future.result().unwrap().is_ok());
 }
 
+/// A system that is closed by force ends `/` as well, but not one that has failed.
 #[test]
-fn non_user_guardian_failure_between_cause_read_and_arm_does_not_replace_the_snapshot() {
-  let executor = death_watch_executor();
-  let future = executor.termination_future();
-  assert!(executor.reservations.try_acquire());
-  // Split complete_termination's two calls to put the root cause at their boundary.
-  let outcome = executor.termination_outcome();
-  assert!(outcome.is_ok());
-  executor.publish_guardian_failure(&executor.root_guardian, "EscalationProbe", Some("after snapshot"), None, None);
-  assert_eq!(executor.termination_outcome().unwrap_err().message(), Some("after snapshot"));
-  executor.reservations.arm_completion(future.clone(), outcome);
-  assert!(future.result().is_none());
-  executor.reservations.release();
-  eprintln!(
-    "root cause after snapshot before arm: cause={:?}, published={:?}",
-    executor.termination_outcome(),
-    future.result()
-  );
-  assert!(future.result().unwrap().is_ok());
+fn non_user_guardian_failure_before_a_close_by_force_leaves_the_termination_open() {
+  for root_fails in [false, true] {
+    let executor = death_watch_executor();
+    let runs = Arc::new(AtomicUsize::new(0));
+    let count = Arc::clone(&runs);
+    let callback = move || {
+      count.fetch_add(1, Ordering::Relaxed);
+    };
+    assert!(executor.register_system_termination(callback).is_ok());
+    if root_fails {
+      executor.guardian_failed_with_failure(
+        &executor.root_guardian,
+        &failure(&executor.root_guardian, "before the close", None),
+      );
+    }
+
+    Executor::lend(&executor, |executor| executor.finish_termination());
+    assert!(executor.is_terminated());
+    assert_eq!(executor.termination_future().is_completed(), !root_fails, "/ fails: {root_fails}");
+    assert_eq!(runs.load(Ordering::Relaxed), usize::from(!root_fails), "/ fails: {root_fails}");
+    assert_eq!(Arc::strong_count(&runs), 1, "the callback is gone");
+    assert!(executor.end_is_over(), "nothing more comes");
+  }
 }
 
 #[test]

@@ -17,6 +17,7 @@
 //! Value objects of the actor system and its paths.
 
 mod actor_path_uid;
+pub mod actor_ref_provider;
 mod address;
 mod catch_up_tick_budget;
 mod catch_up_turn;

@@ -14,20 +14,20 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! The failure a root guardian reports when it terminates the system.
+//! The failure that the termination of a system could report.
 
 use alloc::string::String;
 use core::fmt;
 
-/// The failure that ended a root guardian, carried by a terminated system.
+/// The failure that the termination of a system could report. No system reports
+/// one.
 ///
-/// Mirrors the `Throwable` Pekko stores in `causeOfTermination` when
-/// `theOneWhoWalksTheBubblesOfSpaceTime` receives `Failed`
-/// (`ActorRefProvider.scala:483-488`). The port records the two facts the
-/// executor already knows at that point: the cause name and the message it
-/// publishes with the failure event. A failure of `/user` or `/system` is
-/// handled by the root guardian's `SupervisorStrategy.Stop` and is not
-/// reported here, as in the original (`ActorRefProvider.scala:525-529`).
+/// A failure of `/user` or `/system` ends the system without a failure: the
+/// strategy of `/` stops the guardian (`ActorRefProvider.scala:525-529`). After
+/// a failure of `/` the termination never completes. Pekko breaks
+/// `causeOfTermination` then, and nothing hands it on to `whenTerminated`
+/// (`ActorRefProvider.scala:483-488`). The event that the failure logs carries
+/// its cause.
 use core::error;
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct TerminationFailure {
@@ -36,10 +36,6 @@ pub struct TerminationFailure {
 }
 
 impl TerminationFailure {
-  pub(crate) fn new(cause_name: impl Into<String>, message: Option<&str>) -> Self {
-    Self { cause_name: cause_name.into(), message: message.map(String::from) }
-  }
-
   /// Returns the name of the failure's cause, such as `ActorKilledException`.
   pub fn cause_name(&self) -> &str {
     &self.cause_name

@@ -82,6 +82,8 @@ system.when_terminated().await_result(Duration::MAX).expect("the root guardian f
 
 The dispatchers need their own threads, such as those of a `ForkJoinExecutorFactory`, because this wait drives the system only after `attach_wait_driver`. On Tokio, use `executor.block_on(running.when_terminated())` instead.
 
+A failure of the root guardian `/` itself, such as a `Kill` sent to it, stops every actor, but `when_terminated` never completes, as in Pekko. A failure of your own guardian or of any other actor does not have this effect.
+
 To end the system when `main` returns, let `main` own the `ActorSystem`. Dropping the value terminates the system and waits for its end.
 
 Do not keep the only `ActorSystem` value in a `static`. Nothing drops it, so the process ends while the system still runs, and its actors do not receive `PostStop`.

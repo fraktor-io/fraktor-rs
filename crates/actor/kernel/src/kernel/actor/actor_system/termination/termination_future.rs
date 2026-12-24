@@ -39,8 +39,7 @@ use fraktor_actor_port::sync::LockFactory;
 #[path = "termination_future_test.rs"]
 mod tests;
 
-/// The outcome a terminated system reports: its root guardian, or the
-/// failure that ended it.
+/// The outcome a terminated system reports: its root guardian.
 use core::mem;
 pub(crate) type TerminationOutcome = Result<Terminated, TerminationFailure>;
 
@@ -86,10 +85,12 @@ impl TerminationSlot {
 ///
 /// Mirrors `ActorSystem.whenTerminated` (`ActorSystem.scala:710`), which is a
 /// `Future[Terminated]` that completes with the root guardian when the system
-/// ends and fails with the reason that ended it when its root guardian fails
-/// (`ActorRefProvider.scala:464-468` and `:483-488`). The value is a handle into
-/// shared state, so a copy taken before the system ends observes the outcome
-/// afterwards, and the call to take it never borrows the executor.
+/// ends (`ActorRefProvider.scala:464-468`). After a failure of the root guardian
+/// it never completes: the failure breaks `causeOfTermination`, and the end that
+/// follows is ignored (`:462`, `:483-491`). So a wait for the end of a system
+/// may need a limit. The value is a handle into shared state, so a copy taken
+/// before the system ends observes the outcome afterwards, and the call to take
+/// it never borrows the executor.
 ///
 /// [`result`](Self::result) reads the outcome without waiting. The `Future`
 /// implementation lets a caller await it. A build on the standard library
@@ -121,18 +122,17 @@ impl TerminationFuture {
 
   /// Returns the outcome once the system has terminated, or `None` before.
   ///
-  /// A normal end answers `Ok` with the root guardian's [`Terminated`], and
-  /// a root guardian failure answers `Err` with its [`TerminationFailure`].
-  /// A failure of `/user` or `/system` still ends the system normally, as the
-  /// original's root guardian strategy stops it without a failure of its own.
+  /// The end answers with the root guardian's [`Terminated`]. A failure of
+  /// `/user` or `/system` still ends the system normally, as the original's root
+  /// guardian strategy stops it without a failure of its own. After a failure of
+  /// the root guardian itself the answer stays `None`.
   pub fn result(&self) -> Option<TerminationOutcome> {
     self.slot.with(|slot| slot.outcome())
   }
 
   /// Records that the system has ended and returns the wakers to wake.
   ///
-  /// Idempotent: a second call keeps the outcome recorded first, so a
-  /// failure reported before a later `terminate` is never overwritten.
+  /// Idempotent: a second call keeps the outcome recorded first.
   pub(crate) fn complete(&self, outcome: TerminationOutcome) -> Vec<Waker> {
     self.slot.with(|slot| slot.complete(outcome))
   }
@@ -151,8 +151,8 @@ impl TerminationFuture {
   /// # Panics
   ///
   /// Panics when the wait limit elapses before the system terminates, as
-  /// `AskFuture::await_result` does. A system that ended because its root
-  /// guardian failed answers `Err(TerminationFailure)` instead.
+  /// `AskFuture::await_result` does. After a failure of the root guardian the
+  /// system never terminates.
   pub fn await_result(&self, max: Duration) -> Result<Terminated, TerminationFailure> {
     match self.try_await_result(max) {
       | Ok(outcome) => outcome,
@@ -165,9 +165,8 @@ impl TerminationFuture {
   /// Waits at most `max` for the system to terminate.
   ///
   /// Returns `Err(TerminationWaitError::WaitTimedOut)` when the wait limit
-  /// elapses first. Otherwise the system's outcome is returned: a normal end
-  /// as `Ok(Terminated)` and a root guardian failure as
-  /// `Err(TerminationFailure)`.
+  /// elapses first, as it always does after a failure of the root guardian.
+  /// Otherwise the system's outcome is returned.
   ///
   /// When the calling context was attached with
   /// `ActorSystem::attach_wait_driver`, the wait drives the system the way

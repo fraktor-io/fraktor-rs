@@ -654,3 +654,55 @@ module system_termination {
       .then(endWrongly("killSystem", { ...endBy(now, "killSystem"), told: Map("hookA" -> 1, "hookB" -> 1) }))
       .expect(not(tellsEachHookOnce) and not(invariant))
 }
+
+// Contract rules for `bubble_walker.qnt` (#2688): a failure of `/` never completes
+// termination, callbacks run only when termination completes without a forced close,
+// and a closed system never completes after a root failure.
+module bubble_walker_rules {
+  type Contract = {
+    rootFailed: bool,
+    rootEnded: bool,
+    isClosed: bool,
+    isComplete: bool,
+    isForced: bool,
+    callbackRan: bool,
+    callbackDropped: bool,
+  }
+
+  pure val fresh: Contract = {
+    rootFailed: false,
+    rootEnded: false,
+    isClosed: false,
+    isComplete: false,
+    isForced: false,
+    callbackRan: false,
+    callbackDropped: false,
+  }
+
+  pure def observe(
+    c: Contract,
+    rootFailed: bool,
+    rootEnded: bool,
+    isClosed: bool,
+    isComplete: bool,
+    isForced: bool,
+    callbackRan: bool,
+    callbackDropped: bool,
+  ): Contract = {
+    rootFailed: c.rootFailed or rootFailed,
+    rootEnded: c.rootEnded or rootEnded,
+    isClosed: isClosed,
+    isComplete: isComplete,
+    isForced: isForced,
+    callbackRan: callbackRan,
+    callbackDropped: callbackDropped,
+  }
+
+  pure def contractHolds(c: Contract): bool = and {
+    c.isComplete == (c.isClosed and c.rootEnded and not(c.rootFailed)),
+    c.rootFailed implies not(c.isComplete),
+    c.callbackRan implies (c.isComplete and not(c.isForced)),
+    not(c.callbackRan and c.callbackDropped),
+    c.isClosed implies (c.rootEnded or c.rootFailed),
+  }
+}

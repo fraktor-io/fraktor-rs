@@ -580,6 +580,261 @@ def actor.actor_path_uid.ActorPathUid.parse
   let s ← core.str.Str.as_bytes text
   actor.actor_path_uid.ActorPathUid.parse_bytes s
 
+/-- [fraktor_actor_kernel_domain::actor::actor_ref_provider::bubble_walker_action::{impl core::clone::Clone for fraktor_actor_kernel_domain::actor::actor_ref_provider::bubble_walker_action::BubbleWalkerAction}::clone]:
+    Source: 'crates/actor/kernel-domain/src/actor/actor_ref_provider/bubble_walker_action.rs', lines 23:9-23:14
+    Visibility: public -/
+def
+  actor.actor_ref_provider.bubble_walker_action.BubbleWalkerAction.Insts.CoreCloneClone.clone
+  (self : actor.actor_ref_provider.bubble_walker_action.BubbleWalkerAction) :
+  Result actor.actor_ref_provider.bubble_walker_action.BubbleWalkerAction
+  := do
+  ok self
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::actor::actor_ref_provider::bubble_walker_action::{impl core::clone::Clone for fraktor_actor_kernel_domain::actor::actor_ref_provider::bubble_walker_action::BubbleWalkerAction}]
+    Source: 'crates/actor/kernel-domain/src/actor/actor_ref_provider/bubble_walker_action.rs', lines 23:9-23:14 -/
+@[reducible]
+def
+  actor.actor_ref_provider.bubble_walker_action.BubbleWalkerAction.Insts.CoreCloneClone
+  : core.clone.Clone
+  actor.actor_ref_provider.bubble_walker_action.BubbleWalkerAction := {
+  clone :=
+    actor.actor_ref_provider.bubble_walker_action.BubbleWalkerAction.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::actor::actor_ref_provider::bubble_walker_action::{impl core::marker::Copy for fraktor_actor_kernel_domain::actor::actor_ref_provider::bubble_walker_action::BubbleWalkerAction}]
+    Source: 'crates/actor/kernel-domain/src/actor/actor_ref_provider/bubble_walker_action.rs', lines 23:16-23:20 -/
+@[reducible]
+def
+  actor.actor_ref_provider.bubble_walker_action.BubbleWalkerAction.Insts.CoreMarkerCopy
+  : core.marker.Copy
+  actor.actor_ref_provider.bubble_walker_action.BubbleWalkerAction := {
+  cloneInst :=
+    actor.actor_ref_provider.bubble_walker_action.BubbleWalkerAction.Insts.CoreCloneClone
+}
+
+/-- [fraktor_actor_kernel_domain::actor::actor_ref_provider::bubble_walker_action::{impl core::cmp::PartialEq<fraktor_actor_kernel_domain::actor::actor_ref_provider::bubble_walker_action::BubbleWalkerAction> for fraktor_actor_kernel_domain::actor::actor_ref_provider::bubble_walker_action::BubbleWalkerAction}::eq]:
+    Source: 'crates/actor/kernel-domain/src/actor/actor_ref_provider/bubble_walker_action.rs', lines 23:22-23:31
+    Visibility: public -/
+def
+  actor.actor_ref_provider.bubble_walker_action.BubbleWalkerAction.Insts.CoreCmpPartialEqBubbleWalkerAction.eq
+  (self : actor.actor_ref_provider.bubble_walker_action.BubbleWalkerAction)
+  (other : actor.actor_ref_provider.bubble_walker_action.BubbleWalkerAction) :
+  Result Bool
+  := do
+  let self1 := read_discriminant self
+  let other1 := read_discriminant other
+  ok (self1 = other1)
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::actor::actor_ref_provider::bubble_walker_action::{impl core::cmp::PartialEq<fraktor_actor_kernel_domain::actor::actor_ref_provider::bubble_walker_action::BubbleWalkerAction> for fraktor_actor_kernel_domain::actor::actor_ref_provider::bubble_walker_action::BubbleWalkerAction}]
+    Source: 'crates/actor/kernel-domain/src/actor/actor_ref_provider/bubble_walker_action.rs', lines 23:22-23:31 -/
+@[reducible]
+impl_def
+  actor.actor_ref_provider.bubble_walker_action.BubbleWalkerAction.Insts.CoreCmpPartialEqBubbleWalkerAction
+  : core.cmp.PartialEq
+  actor.actor_ref_provider.bubble_walker_action.BubbleWalkerAction
+  actor.actor_ref_provider.bubble_walker_action.BubbleWalkerAction := {
+  eq :=
+    actor.actor_ref_provider.bubble_walker_action.BubbleWalkerAction.Insts.CoreCmpPartialEqBubbleWalkerAction.eq
+  ne := core.cmp.PartialEq.ne.trait_default
+    actor.actor_ref_provider.bubble_walker_action.BubbleWalkerAction.Insts.CoreCmpPartialEqBubbleWalkerAction
+}
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::actor::actor_ref_provider::bubble_walker_action::{impl core::marker::StructuralPartialEq for fraktor_actor_kernel_domain::actor::actor_ref_provider::bubble_walker_action::BubbleWalkerAction}]
+    Source: 'crates/actor/kernel-domain/src/actor/actor_ref_provider/bubble_walker_action.rs', lines 23:22-23:31 -/
+@[reducible]
+def
+  actor.actor_ref_provider.bubble_walker_action.BubbleWalkerAction.Insts.CoreMarkerStructuralPartialEq
+  : core.marker.StructuralPartialEq
+  actor.actor_ref_provider.bubble_walker_action.BubbleWalkerAction := {
+}
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::actor::actor_ref_provider::bubble_walker_action::{impl core::cmp::Eq for fraktor_actor_kernel_domain::actor::actor_ref_provider::bubble_walker_action::BubbleWalkerAction}]
+    Source: 'crates/actor/kernel-domain/src/actor/actor_ref_provider/bubble_walker_action.rs', lines 23:33-23:35 -/
+@[reducible]
+impl_def
+  actor.actor_ref_provider.bubble_walker_action.BubbleWalkerAction.Insts.CoreCmpEq
+  : core.cmp.Eq
+  actor.actor_ref_provider.bubble_walker_action.BubbleWalkerAction := {
+  partialEqInst :=
+    actor.actor_ref_provider.bubble_walker_action.BubbleWalkerAction.Insts.CoreCmpPartialEqBubbleWalkerAction
+  assert_fields_are_eq := core.cmp.Eq.assert_fields_are_eq.default
+    actor.actor_ref_provider.bubble_walker_action.BubbleWalkerAction.Insts.CoreCmpEq
+}
+
+/-- [fraktor_actor_kernel_domain::actor::actor_ref_provider::bubble_walker_state::{impl core::clone::Clone for fraktor_actor_kernel_domain::actor::actor_ref_provider::bubble_walker_state::BubbleWalkerState}::clone]:
+    Source: 'crates/actor/kernel-domain/src/actor/actor_ref_provider/bubble_walker_state.rs', lines 33:9-33:14
+    Visibility: public -/
+def
+  actor.actor_ref_provider.bubble_walker_state.BubbleWalkerState.Insts.CoreCloneClone.clone
+  (self : actor.actor_ref_provider.bubble_walker_state.BubbleWalkerState) :
+  Result actor.actor_ref_provider.bubble_walker_state.BubbleWalkerState
+  := do
+  ok self
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::actor::actor_ref_provider::bubble_walker_state::{impl core::clone::Clone for fraktor_actor_kernel_domain::actor::actor_ref_provider::bubble_walker_state::BubbleWalkerState}]
+    Source: 'crates/actor/kernel-domain/src/actor/actor_ref_provider/bubble_walker_state.rs', lines 33:9-33:14 -/
+@[reducible]
+def
+  actor.actor_ref_provider.bubble_walker_state.BubbleWalkerState.Insts.CoreCloneClone
+  : core.clone.Clone
+  actor.actor_ref_provider.bubble_walker_state.BubbleWalkerState := {
+  clone :=
+    actor.actor_ref_provider.bubble_walker_state.BubbleWalkerState.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::actor::actor_ref_provider::bubble_walker_state::{impl core::marker::Copy for fraktor_actor_kernel_domain::actor::actor_ref_provider::bubble_walker_state::BubbleWalkerState}]
+    Source: 'crates/actor/kernel-domain/src/actor/actor_ref_provider/bubble_walker_state.rs', lines 33:16-33:20 -/
+@[reducible]
+def
+  actor.actor_ref_provider.bubble_walker_state.BubbleWalkerState.Insts.CoreMarkerCopy
+  : core.marker.Copy
+  actor.actor_ref_provider.bubble_walker_state.BubbleWalkerState := {
+  cloneInst :=
+    actor.actor_ref_provider.bubble_walker_state.BubbleWalkerState.Insts.CoreCloneClone
+}
+
+/-- [fraktor_actor_kernel_domain::actor::actor_ref_provider::bubble_walker_state::{impl core::cmp::PartialEq<fraktor_actor_kernel_domain::actor::actor_ref_provider::bubble_walker_state::BubbleWalkerState> for fraktor_actor_kernel_domain::actor::actor_ref_provider::bubble_walker_state::BubbleWalkerState}::eq]:
+    Source: 'crates/actor/kernel-domain/src/actor/actor_ref_provider/bubble_walker_state.rs', lines 33:22-33:31
+    Visibility: public -/
+def
+  actor.actor_ref_provider.bubble_walker_state.BubbleWalkerState.Insts.CoreCmpPartialEqBubbleWalkerState.eq
+  (self : actor.actor_ref_provider.bubble_walker_state.BubbleWalkerState)
+  (other : actor.actor_ref_provider.bubble_walker_state.BubbleWalkerState) :
+  Result Bool
+  := do
+  let self1 := read_discriminant self
+  let other1 := read_discriminant other
+  ok (self1 = other1)
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::actor::actor_ref_provider::bubble_walker_state::{impl core::cmp::PartialEq<fraktor_actor_kernel_domain::actor::actor_ref_provider::bubble_walker_state::BubbleWalkerState> for fraktor_actor_kernel_domain::actor::actor_ref_provider::bubble_walker_state::BubbleWalkerState}]
+    Source: 'crates/actor/kernel-domain/src/actor/actor_ref_provider/bubble_walker_state.rs', lines 33:22-33:31 -/
+@[reducible]
+impl_def
+  actor.actor_ref_provider.bubble_walker_state.BubbleWalkerState.Insts.CoreCmpPartialEqBubbleWalkerState
+  : core.cmp.PartialEq
+  actor.actor_ref_provider.bubble_walker_state.BubbleWalkerState
+  actor.actor_ref_provider.bubble_walker_state.BubbleWalkerState := {
+  eq :=
+    actor.actor_ref_provider.bubble_walker_state.BubbleWalkerState.Insts.CoreCmpPartialEqBubbleWalkerState.eq
+  ne := core.cmp.PartialEq.ne.trait_default
+    actor.actor_ref_provider.bubble_walker_state.BubbleWalkerState.Insts.CoreCmpPartialEqBubbleWalkerState
+}
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::actor::actor_ref_provider::bubble_walker_state::{impl core::marker::StructuralPartialEq for fraktor_actor_kernel_domain::actor::actor_ref_provider::bubble_walker_state::BubbleWalkerState}]
+    Source: 'crates/actor/kernel-domain/src/actor/actor_ref_provider/bubble_walker_state.rs', lines 33:22-33:31 -/
+@[reducible]
+def
+  actor.actor_ref_provider.bubble_walker_state.BubbleWalkerState.Insts.CoreMarkerStructuralPartialEq
+  : core.marker.StructuralPartialEq
+  actor.actor_ref_provider.bubble_walker_state.BubbleWalkerState := {
+}
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::actor::actor_ref_provider::bubble_walker_state::{impl core::cmp::Eq for fraktor_actor_kernel_domain::actor::actor_ref_provider::bubble_walker_state::BubbleWalkerState}]
+    Source: 'crates/actor/kernel-domain/src/actor/actor_ref_provider/bubble_walker_state.rs', lines 33:33-33:35 -/
+@[reducible]
+impl_def
+  actor.actor_ref_provider.bubble_walker_state.BubbleWalkerState.Insts.CoreCmpEq
+  : core.cmp.Eq actor.actor_ref_provider.bubble_walker_state.BubbleWalkerState
+  := {
+  partialEqInst :=
+    actor.actor_ref_provider.bubble_walker_state.BubbleWalkerState.Insts.CoreCmpPartialEqBubbleWalkerState
+  assert_fields_are_eq := core.cmp.Eq.assert_fields_are_eq.default
+    actor.actor_ref_provider.bubble_walker_state.BubbleWalkerState.Insts.CoreCmpEq
+}
+
+/-- [fraktor_actor_kernel_domain::actor::actor_ref_provider::bubble_walker_state::{fraktor_actor_kernel_domain::actor::actor_ref_provider::bubble_walker_state::BubbleWalkerState}::receive]:
+    Source: 'crates/actor/kernel-domain/src/actor/actor_ref_provider/bubble_walker_state.rs', lines 51:2-67:3
+    Visibility: public -/
+def actor.actor_ref_provider.bubble_walker_state.BubbleWalkerState.receive
+  (self : actor.actor_ref_provider.bubble_walker_state.BubbleWalkerState)
+  (kind : dispatch.mailbox.closed_system_message_kind.ClosedSystemMessageKind)
+  :
+  Result (actor.actor_ref_provider.bubble_walker_state.BubbleWalkerState ×
+    actor.actor_ref_provider.bubble_walker_action.BubbleWalkerAction)
+  := do
+  match self with
+  | actor.actor_ref_provider.bubble_walker_state.BubbleWalkerState.Walking =>
+    match kind with
+    |
+      dispatch.mailbox.closed_system_message_kind.ClosedSystemMessageKind.Create
+      =>
+      ok
+        (actor.actor_ref_provider.bubble_walker_state.BubbleWalkerState.Walking,
+        actor.actor_ref_provider.bubble_walker_action.BubbleWalkerAction.ReportUnexpected)
+    |
+      dispatch.mailbox.closed_system_message_kind.ClosedSystemMessageKind.Suspend
+      =>
+      ok
+        (actor.actor_ref_provider.bubble_walker_state.BubbleWalkerState.Walking,
+        actor.actor_ref_provider.bubble_walker_action.BubbleWalkerAction.ReportUnexpected)
+    |
+      dispatch.mailbox.closed_system_message_kind.ClosedSystemMessageKind.Resume
+      =>
+      ok
+        (actor.actor_ref_provider.bubble_walker_state.BubbleWalkerState.Walking,
+        actor.actor_ref_provider.bubble_walker_action.BubbleWalkerAction.ReportUnexpected)
+    |
+      dispatch.mailbox.closed_system_message_kind.ClosedSystemMessageKind.Recreate
+      =>
+      ok
+        (actor.actor_ref_provider.bubble_walker_state.BubbleWalkerState.Walking,
+        actor.actor_ref_provider.bubble_walker_action.BubbleWalkerAction.ReportUnexpected)
+    |
+      dispatch.mailbox.closed_system_message_kind.ClosedSystemMessageKind.Failed
+      =>
+      ok
+        (actor.actor_ref_provider.bubble_walker_state.BubbleWalkerState.Failed,
+        actor.actor_ref_provider.bubble_walker_action.BubbleWalkerAction.StopRoot)
+    |
+      dispatch.mailbox.closed_system_message_kind.ClosedSystemMessageKind.Terminate
+      =>
+      ok
+        (actor.actor_ref_provider.bubble_walker_state.BubbleWalkerState.Walking,
+        actor.actor_ref_provider.bubble_walker_action.BubbleWalkerAction.ReportUnexpected)
+    |
+      dispatch.mailbox.closed_system_message_kind.ClosedSystemMessageKind.Supervise
+      =>
+      ok
+        (actor.actor_ref_provider.bubble_walker_state.BubbleWalkerState.Walking,
+        actor.actor_ref_provider.bubble_walker_action.BubbleWalkerAction.Ignore)
+    | dispatch.mailbox.closed_system_message_kind.ClosedSystemMessageKind.Watch
+      =>
+      ok
+        (actor.actor_ref_provider.bubble_walker_state.BubbleWalkerState.Walking,
+        actor.actor_ref_provider.bubble_walker_action.BubbleWalkerAction.ReportUnexpected)
+    |
+      dispatch.mailbox.closed_system_message_kind.ClosedSystemMessageKind.Unwatch
+      =>
+      ok
+        (actor.actor_ref_provider.bubble_walker_state.BubbleWalkerState.Walking,
+        actor.actor_ref_provider.bubble_walker_action.BubbleWalkerAction.ReportUnexpected)
+    |
+      dispatch.mailbox.closed_system_message_kind.ClosedSystemMessageKind.DeathWatchNotification
+      =>
+      ok (actor.actor_ref_provider.bubble_walker_state.BubbleWalkerState.Ended,
+        actor.actor_ref_provider.bubble_walker_action.BubbleWalkerAction.CompleteTermination)
+  | actor.actor_ref_provider.bubble_walker_state.BubbleWalkerState.Ended =>
+    ok (actor.actor_ref_provider.bubble_walker_state.BubbleWalkerState.Ended,
+      actor.actor_ref_provider.bubble_walker_action.BubbleWalkerAction.Ignore)
+  | actor.actor_ref_provider.bubble_walker_state.BubbleWalkerState.Failed =>
+    ok (actor.actor_ref_provider.bubble_walker_state.BubbleWalkerState.Failed,
+      actor.actor_ref_provider.bubble_walker_action.BubbleWalkerAction.Ignore)
+
+/-- [fraktor_actor_kernel_domain::actor::actor_ref_provider::bubble_walker_state::{fraktor_actor_kernel_domain::actor::actor_ref_provider::bubble_walker_state::BubbleWalkerState}::is_walking]:
+    Source: 'crates/actor/kernel-domain/src/actor/actor_ref_provider/bubble_walker_state.rs', lines 71:2-73:3
+    Visibility: public -/
+def actor.actor_ref_provider.bubble_walker_state.BubbleWalkerState.is_walking
+  (self : actor.actor_ref_provider.bubble_walker_state.BubbleWalkerState) :
+  Result Bool
+  := do
+  match self with
+  | actor.actor_ref_provider.bubble_walker_state.BubbleWalkerState.Walking =>
+    ok true
+  | actor.actor_ref_provider.bubble_walker_state.BubbleWalkerState.Ended =>
+    ok false
+  | actor.actor_ref_provider.bubble_walker_state.BubbleWalkerState.Failed =>
+    ok false
+
 /-- [fraktor_actor_kernel_domain::actor::address::{impl core::clone::Clone for fraktor_actor_kernel_domain::actor::address::Address}::clone]:
     Source: 'crates/actor/kernel-domain/src/actor/address.rs', lines 30:9-30:14
     Visibility: public -/

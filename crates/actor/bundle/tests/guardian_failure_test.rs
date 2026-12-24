@@ -32,7 +32,8 @@
 //   source (`actor/FaultHandling.scala:381-383`, `:416-418`). The failure of
 //   the root goes to the bubble walker, which logs "guardian {} failed,
 //   shutting down!" with `Actor[<root path>]` (`ActorRefProvider.scala:485-488`,
-//   `ActorRef.scala:186-188`).
+//   `ActorRef.scala:186-188`). Every actor stops then, but the walker ignores the
+//   end of the root, so the termination never completes (`:462-468`, `:483-490`).
 // - A `PoisonPill` stops the guardian without an event (`ActorCell.scala:595`).
 // - When `/user` stops, it stops every top-level actor the ordinary way, so
 //   `post_stop` runs from the deepest actor up, and the system ends after the
@@ -288,14 +289,14 @@ fn a_poison_pill_to_the_user_guardian_stops_every_actor_and_ends_the_system() {
 
 // T5 (1): a `Kill` to the root guardian is logged once, by the bubble walker.
 #[test]
-fn a_kill_to_the_root_guardian_is_logged_by_the_bubble_walker_and_ends_the_system() {
+fn a_kill_to_the_root_guardian_is_logged_by_the_bubble_walker_and_stops_every_actor() {
   let mut world = World::with_a();
   world.tell_guardian(&[], Kill);
   world.system.run_until_idle();
 
-  assert!(world.system.is_terminated(), "the system did not end after the root guardian failed");
   assert_eq!(world.log(), ["a:post_stop"]);
   assert_eq!(world.errors(), [root_failed()]);
+  assert!(!world.system.is_terminated(), "a failure of the root guardian completes nothing");
 }
 
 // T5 (2): a `Kill` to `/system` is decided by the root guardian's strategy.
@@ -551,7 +552,8 @@ fn a_second_kill_to_the_root_guardian_going_down_is_not_logged() {
   assert!(!world.system.is_terminated(), "the system ended before the top-level actors stopped");
   world.system.run_until_idle();
 
-  assert!(world.system.is_terminated(), "the system did not end after the root guardian failed");
+  assert_eq!(world.log(), ["b:post_stop", "a:post_stop"]);
+  assert!(!world.system.is_terminated(), "a failure of the root guardian completes nothing");
   assert_eq!(world.errors(), [root_failed()], "the errors are not those of one failure of the root guardian");
 }
 
@@ -585,7 +587,8 @@ fn a_kill_to_the_root_guardian_while_the_user_guardian_is_going_down_is_logged()
   assert!(!world.system.is_terminated(), "the system ended before the top-level actors stopped");
   world.system.run_until_idle();
 
-  assert!(world.system.is_terminated(), "the system did not end");
+  assert_eq!(world.log(), ["b:post_stop", "a:post_stop"]);
+  assert!(!world.system.is_terminated(), "a failure of the root guardian completes nothing");
   let [first, second] = guardian_failed("user");
   assert_eq!(world.errors(), [first, second, root_failed()]);
 }
@@ -717,7 +720,7 @@ fn a_kill_to_the_root_guardian_stops_the_system_branch_before_the_user_branch() 
   world.tell_guardian(&[], Kill);
   world.system.run_until_idle();
 
-  assert!(world.system.is_terminated(), "the system did not end after the root guardian failed");
+  assert!(!world.system.is_terminated(), "a failure of the root guardian completes nothing");
   assert_eq!(world.log(), SYSTEM_FIRST_ORDER);
   assert_eq!(world.errors(), [root_failed()]);
 }
@@ -779,7 +782,7 @@ fn explicit_terminate_after_root_kill_keeps_the_system_branch_before_the_user_br
   assert!(!world.system.is_terminated(), "the system ended before explicit terminate");
   world.system.terminate_and_run();
 
-  assert!(world.system.is_terminated(), "the system did not end after explicit terminate");
+  assert!(!world.system.is_terminated(), "a failure of the root guardian completes nothing");
   assert_eq!(world.log(), SYSTEM_FIRST_ORDER);
   assert_eq!(world.errors(), [root_failed()]);
 }
@@ -792,7 +795,7 @@ fn a_kill_to_the_root_guardian_with_empty_user_branch_waits_for_the_system_branc
   assert!(!world.system.is_terminated(), "the system ended before the /system branch stopped");
   world.system.run_until_idle();
 
-  assert!(world.system.is_terminated(), "the system did not end after the /system branch stopped");
+  assert!(!world.system.is_terminated(), "a failure of the root guardian completes nothing");
   assert_eq!(world.log(), ["post_stop:system_kept", "terminated:system", "terminated:user", "terminated:root"]);
   assert_eq!(world.errors(), [root_failed()]);
 }
@@ -1116,12 +1119,15 @@ fn a_function_is_refused_while_the_system_guardian_is_going_down() {
     let log = Arc::clone(&world.log);
     world.system.system_actor_of(Props::new(move || LateFunction(Arc::clone(&log))), "service").unwrap();
     world.system.run_until_idle();
+    let _outside = watch_guardians_from_outside(&mut world.system, &world.log);
 
     end(&mut world);
     world.system.run_until_idle();
 
-    assert_eq!(world.log(), ["cannot create children while terminating or terminated"], "{way}");
-    assert!(world.system.is_terminated(), "the system waits: {way}");
+    let (stops, answers): (Vec<_>, Vec<_>) =
+      world.log().into_iter().partition(|entry| entry.starts_with("terminated:"));
+    assert_eq!(answers, ["cannot create children while terminating or terminated"], "{way}");
+    assert_eq!(stops.last().map(String::as_str), Some("terminated:root"), "the system waits: {way}");
   }
 }
 

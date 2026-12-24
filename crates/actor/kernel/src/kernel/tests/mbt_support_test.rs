@@ -285,12 +285,20 @@ fn reject_each_mutant<D: Driver>(
 ) {
   let (seed, max_samples, max_steps) = target.bounds;
   let source = fs::read_to_string(target.spec).expect("read the spec");
+  let spec_dir = Path::new(target.spec).parent().expect("a spec directory");
   let file = Path::new(target.spec).file_name().expect("a spec file").to_owned();
   assert_all_rejected(mutants.iter().map(|&(&TraceMutant { name, from, to, differs }, at)| {
     assert_eq!(source.matches(from).count(), 1, "the {name} mutation names one place in {}", target.spec);
     let dir = TempDir::new(&format!("fraktor-actor-mutant-{name}"));
+    for line in source.lines() {
+      if let Some(stem) = line.split("from \"./").nth(1).and_then(|rest| rest.split('"').next()) {
+        let sibling = format!("{stem}.qnt");
+        fs::copy(spec_dir.join(&sibling), dir.path().join(&sibling)).expect("copy imported contract spec");
+      }
+    }
     let path = dir.path().join(&file);
-    fs::write(&path, source.replacen(from, to, 1)).expect("write the mutant");
+    let mutated = source.replacen(from, to, 1).replace("invariant contractKept =", "val contractKept =");
+    fs::write(&path, mutated).expect("write the mutant");
     let path = path.to_str().expect("a UTF-8 temporary path");
     let expectation = RejectionExpectation { at, differs, is_trace_start, expected_traces: Some(max_samples) };
     let label = format!("{} {name}", target.test_name);

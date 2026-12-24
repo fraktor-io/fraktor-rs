@@ -107,6 +107,8 @@ pub(in super::super) struct SystemLifecycle {
   pending_termination_completion: bool,
   end: Option<EndProgress>,
   finish_ready: bool,
+  // Whether the last handle of the system is dropped.
+  abandoned: bool,
   // Set before the system first asks its boundary to close, so the
   // boundary's `close` is tried once and an unwind out of it is not fatal.
   boundary_close_attempted: bool,
@@ -143,6 +145,7 @@ impl SystemLifecycle {
       pending_termination_completion: false,
       end: None,
       finish_ready: false,
+      abandoned: false,
       boundary_close_attempted: false,
       scheduler_stopped: false,
       attention,
@@ -499,6 +502,16 @@ impl SystemLifecycle {
       end.stage = stage;
       end.entered = false;
     }
+  }
+
+  /// Records that the last handle of the system is dropped.
+  pub(in super::super) const fn abandon(&mut self) {
+    self.abandoned = true;
+  }
+
+  /// Returns whether the last handle of the system is dropped.
+  pub(in super::super) const fn is_abandoned(&self) -> bool {
+    self.abandoned
   }
 
   /// Records that every stage is done and the system may close.

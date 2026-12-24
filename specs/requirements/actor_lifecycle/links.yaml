@@ -929,6 +929,20 @@ scenarios:
     rust_tests:
     - crates/actor/bundle/tests/system_termination_mbt_test.rs::walks_agree_when_driven_by_hand
     - crates/actor/bundle/tests/system_termination_mbt_test.rs::walks_agree_on_a_thread_that_nobody_drives
+    - crates/actor/bundle/tests/when_terminated_test.rs::a_failure_of_the_root_guardian_leaves_when_terminated_open
+    - crates/actor/bundle/tests/when_terminated_test.rs::terminate_after_a_failure_of_the_root_guardian_leaves_when_terminated_open
+    - crates/actor/bundle/tests/when_terminated_test.rs::close_after_a_failure_of_the_root_guardian_times_out
+    - crates/actor/bundle/tests/when_terminated_test.rs::blocking_wait_times_out_after_a_failure_of_the_root_guardian
+    - crates/actor/bundle/tests/when_terminated_test.rs::drop_after_a_failure_of_the_root_guardian_leaves_when_terminated_open
+    - crates/actor/bundle/tests/guardian_failure_test.rs::a_kill_to_the_root_guardian_is_logged_by_the_bubble_walker_and_stops_every_actor
+    - crates/actor/bundle/tests/failed_root_guardian_test.rs::a_failed_system_keeps_its_scheduler_and_its_dispatcher
+    - crates/actor/bundle/tests/failed_root_guardian_test.rs::a_failed_system_takes_no_more_actors
+    - crates/actor/bundle/tests/failed_root_guardian_test.rs::a_message_to_a_guardian_of_a_failed_system_is_a_dead_letter
+    - crates/actor/bundle/tests/failed_root_guardian_test.rs::dropping_a_failed_system_ends_the_threads_of_its_dispatchers
+    - crates/actor/bundle/tests/failed_root_guardian_test.rs::dropping_a_system_before_its_root_guardian_has_failed_ends_the_threads_of_its_dispatchers
+    - crates/actor/bundle/tests/failed_root_guardian_test.rs::dropping_a_failed_system_frees_it
+    - crates/actor/bundle/tests/failed_root_guardian_test.rs::dropping_a_failed_system_drops_its_termination_callbacks_without_running_them
+    - crates/actor/bundle/tests/failed_root_guardian_test.rs::a_failed_system_that_its_actor_drops_closes_once_the_actor_has_stopped
     pekko_sources:
     - actor/src/main/scala/org/apache/pekko/actor/ActorRefProvider.scala:455-494
     - actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala:1339-1357

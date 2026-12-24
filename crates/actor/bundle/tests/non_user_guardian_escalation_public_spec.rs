@@ -203,8 +203,12 @@ fn exercise(system_branch: bool, relay: bool, initialize: bool) {
   for actor in [&sibling, &unrelated, &subject, &failing].into_iter().chain(inner_sibling.as_ref()) {
     assert_eq!(count(&format!("start {}", actor.path())), 1, "no actor is restarted");
   }
-  assert!(system_done && subject_done && failing_done, "the selected escalation must reach an upper stop");
-  assert_eq!(count("system stopped"), 1);
+  assert!(subject_done && failing_done, "the selected escalation must reach an upper stop");
+  // The escalation makes the guardian itself fail. A failure of `/system` ends the system. One
+  // of `/` stops every actor, but nothing completes the termination, so no callback runs
+  // (`ActorRefProvider.scala:462-468`, `:483-490`, `ActorSystem.scala:1340-1342`).
+  assert_eq!(system_done, system_branch);
+  assert_eq!(count("system stopped"), usize::from(system_branch));
   assert_eq!(count(&format!("ping {}", subject.path())), 0, "a stopped supervisor target must not resume");
   assert_eq!(count(&format!("ping {}", failing.path())), 0, "the original child must not resume either");
   let upper_notice = entries
@@ -220,8 +224,8 @@ fn exercise(system_branch: bool, relay: bool, initialize: bool) {
     assert_eq!(count(&stopped), 1);
     assert!(upper_notice < entries.iter().position(|entry| entry == &stopped).unwrap());
   }
-  let completion = system.when_terminated().result().expect("the future completed");
-  assert_eq!(completion.is_ok(), system_branch, "the root anchor alone reports failed completion");
+  let completion = system.when_terminated().result();
+  assert_eq!(completion.map(|outcome| outcome.is_ok()), system_branch.then_some(true));
   let provider_error =
     captured.iter().find(|error| error.log_source() == "LocalActorRefProvider").expect("upper failure notification");
   assert_eq!(
@@ -358,7 +362,7 @@ fn exercise_post_restart(system_branch: bool) {
     assert!(!system.is_terminated(), "the child of /system stops alone");
     assert_eq!(provider.len(), 0, "no guardian has failed");
   } else {
-    assert!(system.when_terminated().result().expect("upper stop finished").is_err());
+    assert_eq!(system.when_terminated().result(), None, "a failure of / completes nothing");
     assert_eq!(provider.len(), 1);
     assert_eq!(
       provider[0].with_cause_ref::<FailureSentinel, _>(|failure| Arc::ptr_eq(&token.0, &failure.0)),

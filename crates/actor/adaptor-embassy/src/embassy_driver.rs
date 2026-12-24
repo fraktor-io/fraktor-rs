@@ -93,7 +93,8 @@ impl EmbassyDriver {
   }
 
   /// Polls the system driver for one cooperative turn, returning the
-  /// termination outcome once the system has shut down.
+  /// termination outcome once the system has shut down. After a failure of the
+  /// root guardian it never does, as in Pekko.
   pub fn pump(&mut self) -> Poll<Outcome> {
     self.request.requested.store(false, Ordering::Release);
     let waker = PumpRequest::into_waker(Arc::clone(&self.request));
