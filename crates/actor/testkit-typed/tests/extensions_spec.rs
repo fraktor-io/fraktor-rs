@@ -104,7 +104,7 @@ struct CountingBridgeId;
 impl ClassicExtensionId for CountingBridgeId {
   type Ext = CountingBridge;
   fn create_extension(&self, sys: &mut ClassicActorSystem) -> Result<CountingBridge, ExtensionError> {
-    let _ = CountingId.get(&sys.to_typed())?;
+    let _ = CountingId.get(&*sys.to_typed()?)?;
     Ok(CountingBridge)
   }
 }
@@ -140,8 +140,11 @@ fn return_the_same_instance_for_the_same_id() {
 fn return_the_same_instance_for_the_same_id_concurrently() {
   let delay = TestKitSettings::default().dilated(Duration::from_millis(25));
   let mut sys = new_sys("ExtensionsSpec02", ActorSystemSetup::empty());
-  let (shared, id, barrier) =
-    (sys.classic().to_typed(), Arc::new(SlowExtId(Arc::default(), delay)), Arc::new(Barrier::new(16)));
+  let (shared, id, barrier) = (
+    sys.classic().to_typed().expect("the system has a typed view"),
+    Arc::new(SlowExtId(Arc::default(), delay)),
+    Arc::new(Barrier::new(16)),
+  );
   let handles: Vec<_> = (0..16)
     .map(|_| {
       let (t, ext, b) = (Arc::clone(&shared), Arc::clone(&id), Arc::clone(&barrier));
@@ -221,7 +224,7 @@ fn load_registered_extensions_eagerly_even_for_classic_system() {
   let before_creation = CountingId::count(name);
   let mut classic = ClassicActorSystem::new(name, Arc::new(ChannelBoundary::new()));
   let before = CountingId::count(name);
-  let _ = CountingId.apply(&classic.to_typed()).expect("registered");
+  let _ = CountingId.apply(&classic.to_typed().expect("the system has a typed view")).expect("registered");
   assert_eq!((before, CountingId::count(name)), (before_creation + 1, before));
   classic.close().expect("close");
 }
@@ -229,8 +232,8 @@ fn load_registered_extensions_eagerly_even_for_classic_system() {
 fn not_create_an_extension_multiple_times_when_using_the_actor_system_adapter() {
   let mut classic = ClassicActorSystem::new("ExtensionsSpecAdapter", Arc::new(ChannelBoundary::new()));
   assert!(Arc::ptr_eq(
-    &DummyExtId.apply(&classic.to_typed()).expect("1"),
-    &DummyExtId.apply(&classic.to_typed()).expect("2")
+    &DummyExtId.apply(&classic.to_typed().expect("the system has a typed view")).expect("1"),
+    &DummyExtId.apply(&classic.to_typed().expect("the system has a typed view")).expect("2")
   ));
   classic.close().expect("close");
 }

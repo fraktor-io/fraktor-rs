@@ -2478,7 +2478,7 @@ pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::actor_sel
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::advance_scheduler_tick(&self) -> TickOutcome	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::attach_wait_driver(&self)	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::await_envelope(&mut self, max: Duration) -> bool	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::cached_adapter<A: Any + Send + Sync>(&self, create: impl FnOnce(Self) -> A) -> Arc<A>	classic-cached-adapter
+pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::cached_adapter<A: Any + Send + Sync>(&self, create: impl FnOnce(Self) -> A) -> Result<Arc<A>, ExtensionError>	classic-cached-adapter
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::close(&mut self) -> Result<(), TerminationWaitError>	actor-close
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::dead_letters(&self) -> ActorRef	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::default_task_executor(&self) -> Arc<dyn TaskExecutor>	gap-actor-executor
@@ -2737,7 +2737,7 @@ pub fn fraktor_actor_kernel::kernel::actor::extension::ExtensionId::create_exten
 pub fn fraktor_actor_kernel::kernel::actor::extension::ExtensionId::fail_on_creation_access(&self) -> Option<ExtensionError>	serialization-extension-creation
 pub fn fraktor_actor_kernel::kernel::actor::extension::ExtensionId::get(&self, system: &mut dyn ClassicActorSystemProvider) -> Result<Arc<Self::Ext>, ExtensionError> where Self: Sized	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::extension::ExtensionId::instance_name(&self) -> &str	persistence-plugins
-pub fn fraktor_actor_kernel::kernel::actor::extension::ExtensionPreparation::new<E: ExtensionId>(prepare: fn (&WeakActorSystem) -> Result<(), ExtensionError>) -> Self	typed-extension-initialization
+pub fn fraktor_actor_kernel::kernel::actor::extension::ExtensionPreparation::new<E: ExtensionId>(prepare: fn (&ActorSystem) -> Result<(), ExtensionError>) -> Self	typed-extension-initialization
 pub fn fraktor_actor_kernel::kernel::actor::extension::ExtensionPreparation::prepend_to(self, setup: ActorSystemSetup) -> ActorSystemSetup	typed-extension-initialization
 pub fn fraktor_actor_kernel::kernel::actor::extension::ExtensionPreparation::then(self, later: Self) -> Self	typed-extension-initialization
 pub fn fraktor_actor_kernel::kernel::actor::extension::ExtensionStartup::extension<E: ExtensionId>(mut self, id: E) -> Self	gap-actor-executor
@@ -4032,7 +4032,7 @@ pub fn fraktor_actor_typed::adapter::classic::ClassicActorContextOps::watch_type
 pub fn fraktor_actor_typed::adapter::classic::ClassicActorRefOps::to_typed<T: Send + Sync + 'static>(&self) -> ActorRef<T>	typed-classic-adapter-ops
 pub fn fraktor_actor_typed::adapter::classic::ClassicActorSystemOps::spawn<T: Clone + Send + Sync + 'static>(&mut self, behavior: Behavior<T>, name: &str, props: &Props) -> Result<ActorRef<T>, ActorCreationError>	typed-classic-adapter-ops
 pub fn fraktor_actor_typed::adapter::classic::ClassicActorSystemOps::spawn_anonymous<T: Clone + Send + Sync + 'static>(&mut self, behavior: Behavior<T>, props: &Props) -> ActorRef<T>	typed-classic-adapter-ops
-pub fn fraktor_actor_typed::adapter::classic::ClassicActorSystemOps::to_typed(&self) -> Arc<ActorSystem<Infallible>>	classic-typed-adapter
+pub fn fraktor_actor_typed::adapter::classic::ClassicActorSystemOps::to_typed(&self) -> Result<Arc<ActorSystem<Infallible>>, ExtensionError>	classic-typed-adapter
 pub fn fraktor_actor_typed::adapter::scheduler::TypedSchedulerOps::to_classic(&self) -> Arc<dyn ClassicScheduler>	gap-typed-runtime
 pub fn fraktor_actor_typed::adapter::typed::TypedActorContextOps::actor_of(&mut self, props: ClassicProps) -> Option<ClassicActorRef>	typed-classic-adapter-ops
 pub fn fraktor_actor_typed::adapter::typed::TypedActorContextOps::actor_of_named(&mut self, props: ClassicProps, name: &str) -> Option<Result<ClassicActorRef, ActorCreationError>>	typed-classic-named-spawn

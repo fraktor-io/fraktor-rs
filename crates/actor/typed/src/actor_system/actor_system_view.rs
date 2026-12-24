@@ -92,7 +92,8 @@ pub trait ActorSystemView {
   }
 
   /// Returns a handle to the live typed [`ActorSystem`] backing this view, or
-  /// `None` when backed by a stubbed test system.
+  /// `None` when backed by a stubbed test system or by a classic system whose
+  /// typed adapter does not exist.
   fn as_typed_system(&self) -> Option<Arc<ActorSystem<Infallible>>> {
     None
   }

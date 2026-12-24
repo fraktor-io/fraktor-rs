@@ -34,4 +34,8 @@ impl ExtensionKey {
   pub(crate) fn of<E: ExtensionId>(id: &E) -> Self {
     Self { id_type: TypeId::of::<E>(), instance_name: id.instance_name().to_string() }
   }
+
+  pub(crate) fn of_type<T: 'static>() -> Self {
+    Self { id_type: TypeId::of::<T>(), instance_name: String::new() }
+  }
 }

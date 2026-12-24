@@ -20,7 +20,7 @@ use alloc::{string::ToString, sync::Arc};
 
 use fraktor_actor_kernel::kernel::{
   actor::{
-    actor_system::WeakActorSystem,
+    actor_system::{ActorSystem as ClassicActorSystem, WeakActorSystem},
     extension::{Extension, ExtensionError, ExtensionPreparation},
     ClassicActorSystemProvider,
   },
@@ -29,7 +29,7 @@ use fraktor_actor_kernel::kernel::{
 
 use crate::{
   actor_ref::ActorRef,
-  adapter::PropsAdapter,
+  adapter::{classic::ClassicActorSystemOps, PropsAdapter},
   internal::{adapter::classic::ClassicRef, receptionist::LocalReceptionist},
   props::Props,
   receptionist::{id::ReceptionistId, CommandKind, Deregistered, Listing, ReceptionistCommand, Registered, ServiceKey},
@@ -71,23 +71,30 @@ impl Receptionist {
     system.register_typed_extension_with(&ReceptionistId, Self::create).unwrap_or_else(|error| panic!("{error}"))
   }
 
-  /// Returns the setup that makes a system start its receptionist while it
-  /// starts, as the typed constructors do.
+  /// Returns the setup that makes a system create its typed adapter and start
+  /// its receptionist while it starts, as the typed constructors do.
   ///
   /// A classic system that will be adapted with `to_typed` on an execution
-  /// host that cannot wait selects it, so that concurrent first accesses
-  /// share the receptionist. Join it with the system's other preparations
-  /// through [`ExtensionPreparation::prepend_to`] or
-  /// [`ExtensionPreparation::then`]; the receptionist is prepared once.
+  /// host that cannot wait selects it, so that concurrent first conversions
+  /// and accesses share the adapter and the receptionist. Join it with the
+  /// system's other preparations through [`ExtensionPreparation::prepend_to`]
+  /// or [`ExtensionPreparation::then`]; the receptionist is prepared once.
   #[must_use]
   pub fn preparation() -> ExtensionPreparation {
     ExtensionPreparation::new::<ReceptionistId>(Self::prepare)
   }
 
-  /// Starts the receptionist of a system whose typed use is fixed at its
-  /// creation, before its loggers, library extensions and user guardian.
-  pub(crate) fn prepare(system: &WeakActorSystem) -> Result<(), ExtensionError> {
-    system.register_typed_extension_with(&ReceptionistId, Self::create).map(drop)
+  /// Creates the typed adapter and starts the receptionist of a system whose
+  /// typed use is fixed at its creation, before its loggers, library extensions
+  /// and user guardian.
+  ///
+  /// Mirrors `LoadTypedExtensions` (`ActorSystemAdapter.scala:180-182`), which
+  /// Pekko lists in `pekko.library-extensions` (actor-typed
+  /// `reference.conf:36`): it creates the adapter and then loads the typed
+  /// extensions, of which the receptionist is one (`reference.conf:21`).
+  pub(crate) fn prepare(system: &ClassicActorSystem) -> Result<(), ExtensionError> {
+    system.to_typed()?;
+    system.downgrade().register_typed_extension_with(&ReceptionistId, Self::create).map(drop)
   }
 
   /// Starts the local receptionist below `/system`.

@@ -187,8 +187,8 @@ pub(super) const SUITES: &[Suite] = &[
   },
   Suite {
     shards: Shards::One(3),
-    step:   "Lend cell MBT",
-    args:   &["-p", "fraktor-actor-kernel", "--test", "lend_cell_mbt_test"],
+    step:   "Actor kernel MBT",
+    args:   &["-p", "fraktor-actor-kernel", "--test", "lend_cell_mbt_test", "--test", "adapter_creation_mbt_test"],
     filter: None,
   },
   Suite {

@@ -289,8 +289,8 @@ library_extension!(SeamlessExtensionId);
 #[test]
 fn actor_system_adaption_only_happens_once_for_a_given_actor_system() {
   let spec = new_spec();
-  let first = spec.system().to_typed();
-  let second = spec.system().to_typed();
+  let first = spec.system().to_typed().expect("the system has a typed view");
+  let second = spec.system().to_typed().expect("the system has a typed view");
   assert!(Arc::ptr_eq(&first, &second));
 }
 
@@ -349,7 +349,12 @@ fn actor_system_adaption_allows_seamless_access_to_untyped_extensions() {
   let spec = new_spec();
   let classic = spec.system();
   let extension = classic.extension(&SeamlessExtensionId).expect("the library extension is loaded at startup");
-  let adapted = classic.to_typed().to_classic().extension(&SeamlessExtensionId).expect("the same registry is visible");
+  let adapted = classic
+    .to_typed()
+    .expect("the system has a typed view")
+    .to_classic()
+    .extension(&SeamlessExtensionId)
+    .expect("the same registry is visible");
   assert!(Arc::ptr_eq(&extension, &adapted));
 }
 

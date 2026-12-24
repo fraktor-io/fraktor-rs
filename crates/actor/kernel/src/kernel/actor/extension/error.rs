@@ -72,6 +72,12 @@ impl ExtensionError {
     Self { cause_name: "ExtensionNotRegistered", message: String::from("extension is not registered") }
   }
 
+  /// The failure of a request that reaches the system through a view that
+  /// outlived it.
+  pub(crate) fn system_gone() -> Self {
+    Self::new("ActorSystemGone", "the actor system is gone, and its extensions with it")
+  }
+
   /// Returns the name of the cause this failure stands for.
   pub fn cause_name(&self) -> &'static str {
     self.cause_name

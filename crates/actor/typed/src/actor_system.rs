@@ -187,7 +187,7 @@ impl<T: Send + 'static> ActorSystem<T> {
     let setup = Self::typed_serialization_setup().prepend_to(setup);
     let guardian = ActorAdapter::props_with(guardian_behavior, &guardian_props.into());
     let classic = ClassicActorSystem::try_with_guardian_init(name, boundary, setup, guardian, |classic| {
-      let untyped = classic.to_typed();
+      let untyped = classic.to_typed()?;
       if let Some(ext_setup) = untyped.settings().setup().get::<TypedExtensionsSetup>() {
         ext_setup.load_into(&untyped)?;
       }
@@ -461,7 +461,7 @@ impl<T: Send + 'static> ActorSystem<T> {
 
   /// Registers `id` and returns its shared extension instance (`Extensions.registerExtension`).
   pub fn register_extension<E: ExtensionId>(&self, id: &E) -> Result<Arc<E::Ext>, ExtensionError> {
-    let untyped = self.classic.to_typed();
+    let untyped = self.classic.to_typed()?;
     TypedExtensionRegistry::try_for_weak(&self.classic.downgrade())?.register_extension(id, &untyped)
   }
 

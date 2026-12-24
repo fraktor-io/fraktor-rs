@@ -1,0 +1,13 @@
+{
+  "spec": "crates/actor/bundle/specs/adapter_creation.qnt",
+  "source": "crates/actor/kernel/tests/adapter_creation_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-kernel",
+  "role": "negative",
+  "mode": "quint-connect",
+  "package": "fraktor-actor-kernel",
+  "target": "adapter_creation_mbt_test",
+  "job": "quint",
+  "step": "Actor kernel MBT",
+  "test": "adapter_creation_mbt_rejects_each_mutant"
+}
