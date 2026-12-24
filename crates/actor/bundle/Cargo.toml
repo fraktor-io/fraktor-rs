@@ -379,6 +379,10 @@ name = "router_resizer_start_mbt_test"
 path = "tests/router_resizer_start_mbt_test.rs"
 
 [[test]]
+name = "scheduler_task_hand_over_mbt_test"
+path = "tests/scheduler_task_hand_over_mbt_test.rs"
+
+[[test]]
 name = "scheduler_thread_mbt_test"
 path = "tests/scheduler_thread_mbt_test.rs"
 
