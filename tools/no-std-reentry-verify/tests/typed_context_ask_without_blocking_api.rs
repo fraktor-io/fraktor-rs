@@ -20,7 +20,6 @@
 
 extern crate alloc;
 
-use fraktor_actor_kernel::kernel::actor::setup::{ActorSystemSetup, ClockSetup};
 use alloc::{format, string::String, sync::Arc, vec::Vec};
 use core::{
   hint, mem,
@@ -37,7 +36,7 @@ use fraktor_actor_kernel::kernel::{
     actor_ref::ActorRef as ClassicActorRef,
     dead_letter::DeadLetter,
     scheduler::{Cancellable, ScheduleError, Scheduler, SchedulerTask, TaskExecutor},
-    setup::{ActorSystemSetup, SchedulerSetup},
+    setup::{ActorSystemSetup, ClockSetup, SchedulerSetup},
   },
   event::EventClass,
 };

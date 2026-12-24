@@ -111,7 +111,11 @@ struct World {
 impl World {
   fn new(rate: bool) -> Self {
     let clock = Arc::new(PeriodClock::default());
-    let mut system = ActorSystem::with_setup("RepeatingMessage", Arc::new(ChannelBoundary::new()), ActorSystemSetup::empty().with_setup(ClockSetup::new(Arc::clone(&clock) as Arc<dyn Clock>)));
+    let mut system = ActorSystem::with_setup(
+      "RepeatingMessage",
+      Arc::new(ChannelBoundary::new()),
+      ActorSystemSetup::empty().with_setup(ClockSetup::new(Arc::clone(&clock) as Arc<dyn Clock>)),
+    );
     let deliveries = Arc::new(Mutex::new(Deliveries::default()));
     let observed = Arc::clone(&deliveries);
     let props = Props::new(move || ObserveDeliveries(Arc::clone(&observed)));

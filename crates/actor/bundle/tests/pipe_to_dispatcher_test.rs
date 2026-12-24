@@ -145,9 +145,8 @@ fn tail_chopping_winning_result_is_sent_on_router_dispatcher() {
   let routee_asker = Asker::default();
   let captured = Arc::clone(&routee_asker);
   let config = RouterConfig::new(PoolKind::TailChopping { within: dilated(2_000), interval: dilated(200) }, 1);
-  let props = Props::new(move || CapturingRoutee(Arc::clone(&captured)))
-    .with_router(config)
-    .with_dispatcher(ROUTER_DISPATCHER);
+  let props =
+    Props::new(move || CapturingRoutee(Arc::clone(&captured))).with_router(config).with_dispatcher(ROUTER_DISPATCHER);
   let router = system.actor_of(props);
   router.tell("question", asker_ref);
 

@@ -23,8 +23,6 @@
 pub(crate) mod actor;
 mod adapt_message;
 mod adapt_with_registered_message_adapter;
-#[cfg(not(feature = "blocking-api"))]
-pub(crate) mod ask;
 pub(crate) mod carried;
 pub(crate) mod classic;
 mod erased_watch_message;

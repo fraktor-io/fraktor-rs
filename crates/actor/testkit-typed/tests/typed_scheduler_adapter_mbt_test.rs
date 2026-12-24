@@ -170,7 +170,8 @@ impl World {
   fn new(view: impl FnOnce(&ActorSystem<()>) -> View) -> Self {
     let clock = Arc::new(ManualClock::default());
     let setup = ActorSystemSetup::empty().with_setup(ClockSetup::new(clock.clone()));
-    let mut system = ActorSystem::with_setup(Behaviors::empty(), "TypedSchedulerAdapter", Arc::new(ChannelBoundary::new()), setup);
+    let mut system =
+      ActorSystem::with_setup(Behaviors::empty(), "TypedSchedulerAdapter", Arc::new(ChannelBoundary::new()), setup);
     system.run_until_idle();
     Self {
       view: view(&system),

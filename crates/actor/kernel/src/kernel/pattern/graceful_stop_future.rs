@@ -20,6 +20,7 @@ use core::fmt;
 use core::future::Future;
 use core::pin::Pin;
 use core::task::{Context, Poll};
+#[cfg(feature = "blocking-api")]
 use core::time::Duration;
 
 use crate::kernel::actor::actor_ref::ActorRef;
@@ -62,6 +63,7 @@ impl GracefulStopFuture {
   ///
   /// Panics if the wait or the stop's own timeout expires first, or if the
   /// stop failed.
+  #[cfg(feature = "blocking-api")]
   pub fn await_result(&self, max: Duration) -> bool {
     match self.try_await_result(max) {
       | Ok(stopped) => stopped,
@@ -82,8 +84,10 @@ impl GracefulStopFuture {
   /// [`AskError::AskTimedOut`] when the target did not stop within the
   /// timeout given to `graceful_stop`, and [`AskError::Failed`] when the
   /// temporary watcher completed with a failure.
+  #[cfg(feature = "blocking-api")]
   pub fn try_await_result(&self, max: Duration) -> Result<bool, AskError> {
     match self.handle.try_await_result(max) {
+      #[cfg(feature = "blocking-api")]
       | Err(AskFailure::WaitTimedOut) => Err(AskError::WaitTimedOut),
       | settled => stopped(&self.target, settled),
     }
@@ -99,6 +103,7 @@ pub(crate) fn stopped(target: &ActorRef, outcome: Result<Message, AskFailure>) -
       Ok(message.downcast_ref::<Terminated>().is_some_and(|terminated| terminated.target().path() == target.path()))
     },
     | Err(AskFailure::AskTimedOut(cause)) => Err(AskError::AskTimedOut(cause)),
+    #[cfg(feature = "blocking-api")]
     | Err(AskFailure::WaitTimedOut) => Err(AskError::WaitTimedOut),
     | Err(AskFailure::Failed(cause)) => Err(AskError::Failed(cause)),
   }

@@ -76,7 +76,11 @@ impl Clock for ControlledClock {
 fn new_system(start: Duration) -> (ActorSystem, ControlledClock) {
   let setup = ActorSystemSetup::empty().with_setup(SchedulerSettings::new(TICK));
   let clock = ControlledClock::new(start);
-  let system = ActorSystem::with_setup("TimerTickAlignmentTest", Arc::new(ChannelBoundary::new()), (setup).with_setup(ClockSetup::new(Arc::new(clock.clone()))));
+  let system = ActorSystem::with_setup(
+    "TimerTickAlignmentTest",
+    Arc::new(ChannelBoundary::new()),
+    (setup).with_setup(ClockSetup::new(Arc::new(clock.clone()))),
+  );
   (system, clock)
 }
 
@@ -570,7 +574,11 @@ fn observe_short_fixed_rate(bounded: bool, stop_on_first: bool) -> ([u64; 5], us
   settings.define_mailbox(mailbox, MailboxDefinition::bounded(2, 2).with_push_timeout(PushTimeout::ZERO));
   let setup = ActorSystemSetup::empty().with_setup(SchedulerSettings::new(TICK)).with_setup(settings);
   let clock = ControlledClock::new(Duration::ZERO);
-  let mut system = ActorSystem::with_setup("ShortFixedRate", Arc::new(ChannelBoundary::new()), (setup).with_setup(ClockSetup::new(Arc::new(clock.clone()))));
+  let mut system = ActorSystem::with_setup(
+    "ShortFixedRate",
+    Arc::new(ChannelBoundary::new()),
+    (setup).with_setup(ClockSetup::new(Arc::new(clock.clone()))),
+  );
   let dead = Arc::new(Mutex::new(Vec::new()));
   let listener = system.function_ref("dead-letter-observer", {
     let dead = Arc::clone(&dead);

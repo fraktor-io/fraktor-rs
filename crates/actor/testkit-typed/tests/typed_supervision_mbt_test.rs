@@ -1386,7 +1386,10 @@ fn dilated(duration: Duration) -> Duration {
 fn replay_on_real_system(run_name: &str, rows: &[Row]) {
   let first = &rows.first().unwrap_or_else(|| panic!("{run_name}: empty trace")).state;
   let clock = Arc::new(ManualClock::default());
-  let kit = ActorTestKit::with_setup("TypedSupervisionRealSystemMbt", ActorSystemSetup::empty().with_setup(ClockSetup::new(clock.clone())));
+  let kit = ActorTestKit::with_setup(
+    "TypedSupervisionRealSystemMbt",
+    ActorSystemSetup::empty().with_setup(ClockSetup::new(clock.clone())),
+  );
   let system = kit.system().classic().downgrade();
   let events = kit.create_test_probe::<LiveEvent>();
   let dropped = kit.create_dropped_message_probe();

@@ -69,7 +69,10 @@ fn system(name: &str, dispatchers: Dispatchers) -> ActorSystem {
 }
 
 fn system_with_clock(name: &str, dispatchers: Dispatchers, clock: Arc<dyn Clock>) -> ActorSystem {
-  let setup = ActorSystemSetup::empty().with_setup(std_dispatcher_prerequisites()).with_setup(dispatchers).with_setup(ClockSetup::new(clock));
+  let setup = ActorSystemSetup::empty()
+    .with_setup(std_dispatcher_prerequisites())
+    .with_setup(dispatchers)
+    .with_setup(ClockSetup::new(clock));
   ActorSystem::with_setup(name, Arc::new(ChannelBoundary::new()), setup)
 }
 
@@ -288,7 +291,8 @@ impl Pinned {
     let order = Arc::new(Order::default());
     let pinned = Arc::new(PinnedThreads(Arc::clone(&order)));
     let clock = HeldClock::default();
-    let mut system = system_with_clock(name, on_threads(DEFAULT_DISPATCHER_ID).with_pinned(PINNED, pinned), Arc::new(clock.clone()));
+    let mut system =
+      system_with_clock(name, on_threads(DEFAULT_DISPATCHER_ID).with_pinned(PINNED, pinned), Arc::new(clock.clone()));
     let ((sent, arrivals), of_machine) = (channel(), Arc::clone(&order));
     let made = move |context: &mut ActorContext<'_>| KeepsTimers {
       machine: machine(context, start, sent.clone()),

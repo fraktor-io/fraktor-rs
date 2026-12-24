@@ -78,7 +78,11 @@ impl Clock for ManualClock {
 fn new_manual_clock_system(name: &str) -> (ActorSystem, Arc<ManualClock>) {
   let setup = ActorSystemSetup::empty().with_setup(SchedulerSettings::new(TICK).with_ticks_per_wheel(64));
   let clock = Arc::new(ManualClock { nanos: AtomicU64::new(0) });
-  let system = ActorSystem::with_setup(name, Arc::new(ChannelBoundary::new()), (setup).with_setup(ClockSetup::new(Arc::clone(&clock) as Arc<dyn Clock>)));
+  let system = ActorSystem::with_setup(
+    name,
+    Arc::new(ChannelBoundary::new()),
+    (setup).with_setup(ClockSetup::new(Arc::clone(&clock) as Arc<dyn Clock>)),
+  );
   (system, clock)
 }
 

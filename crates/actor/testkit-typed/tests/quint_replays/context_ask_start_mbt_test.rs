@@ -19,9 +19,9 @@
 //!
 //! Between two steps the request function of an ask may be running, so the
 //! asker has its turn on another thread. Nothing but `timePasses` moves the
-//! scheduler of the system, so an outcome that needs a tick is late. An ask
-//! expires in real time, which the manual clock does not move until #2475 is
-//! fixed, so these steps also wait for the timeout.
+//! scheduler of the system, so an outcome that needs a tick is late. The ask's
+//! deadline rides on the asked system's scheduler (#2475), so advancing the
+//! manual clock drives its timeout directly with no real-time wait.
 
 use std::{
   collections::BTreeSet,
@@ -254,8 +254,6 @@ struct Run {
   turn: Option<JoinHandle<()>>,
   /// Whether the asker waits for the outcome of the last ask.
   waits: bool,
-  /// When the reply address that is open ends.
-  expires: Option<Instant>,
   timeout: Duration,
   patience: Duration,
   grace: Duration,
@@ -273,21 +271,7 @@ impl Run {
     let asker = kit.spawn(record.asker(recipient.clone(), runs, decided));
     let settings = kit.test_kit_settings();
     let [timeout, patience, grace] = [TIMEOUT, PATIENCE, GRACE].map(|duration| settings.dilated(duration));
-    Self {
-      kit,
-      time,
-      asker,
-      recipient,
-      record,
-      running,
-      requests,
-      turn: None,
-      waits: false,
-      expires: None,
-      timeout,
-      patience,
-      grace,
-    }
+    Self { kit, time, asker, recipient, record, running, requests, turn: None, waits: false, timeout, patience, grace }
   }
 
   fn system(&self) -> WeakActorSystem {
@@ -296,13 +280,12 @@ impl Run {
 
   /// Lets the asker ask, and returns while the request function runs.
   fn ask(&mut self, timeout: Duration) -> Result {
-    let (asker, system, begins) = (self.asker.clone(), self.system(), Instant::now());
+    let (asker, system) = (self.asker.clone(), self.system());
     self.turn = Some(thread::spawn(move || {
       asker.tell(ToAsker::Ask(timeout));
       settle(&system);
     }));
     self.running.recv_timeout(self.patience)?;
-    self.expires = self.record.is_open().then_some(begins + timeout);
     Ok(())
   }
 
@@ -319,19 +302,15 @@ impl Run {
   fn reply(&mut self) -> Result {
     let reply_to = self.record.lock().reply_to.clone();
     reply_to.ok_or_else(|| io::Error::other("no request function got a reply address"))?.tell(42);
-    self.check_pace()?;
-    self.expires = None;
     self.waits = false;
     Ok(())
   }
 
-  /// Waits for the end of the reply address, and then for the outcome if the
-  /// asker waits for one.
+  /// Advances the manual clock past the ask's timeout, then settles the system
+  /// until the reply address closes and any waiting asker receives its outcome.
   fn await_timeout(&mut self) -> Result {
     let before = self.record.outcomes();
-    let expires = self.expires.take().ok_or_else(|| io::Error::other("no ask can time out"))?;
-    self.time.time_passes(self.timeout);
-    thread::sleep(expires.saturating_duration_since(Instant::now()));
+    self.time.time_passes(self.timeout + Duration::from_millis(200));
     if !self.runs_until(self.patience, || !self.record.is_open()) {
       return Err(io::Error::other("the ask did not time out").into());
     }
@@ -354,17 +333,6 @@ impl Run {
       settle(&system);
     }
     true
-  }
-
-  /// Fails when the machine paused for so long that an ask expired before the
-  /// walk said so, which is no divergence of the ask.
-  fn check_pace(&self) -> Result {
-    match self.expires {
-      | Some(expires) if Instant::now() >= expires => {
-        Err(io::Error::other("the steps took longer than the timeout of the ask").into())
-      },
-      | _ => Ok(()),
-    }
   }
 }
 
@@ -441,7 +409,7 @@ impl Driver for ContextAsk {
     let run = self.run.as_ref().expect("the step ran");
     settle(&run.system());
     self.observed = Observed { open: run.record.is_open(), ..run.record.lock().observed.clone() };
-    run.check_pace()
+    Ok(())
   }
 }
 

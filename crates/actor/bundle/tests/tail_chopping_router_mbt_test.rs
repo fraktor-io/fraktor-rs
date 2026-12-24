@@ -17,8 +17,8 @@
 //! 1:1 MBT replay of `specs/tail_chopping_router.qnt` (#1254) against
 //! `ActorSystem` + `TailChoppingGroup`.
 
-use fraktor_actor_kernel::kernel::actor::setup::{ActorSystemSetup, ClockSetup};
 use core::time::Duration;
+use fraktor_actor_kernel::kernel::actor::setup::{ActorSystemSetup, ClockSetup};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -107,7 +107,11 @@ fn replay_trace(steps: &[Step]) -> Result<(), Box<Departure>> {
   let routee_count = steps[0].req.routee_count;
 
   let clock = Arc::new(ManualClock::default());
-  let mut system = ActorSystem::with_setup("TailChoppingMbt", Arc::new(ChannelBoundary::new()), ActorSystemSetup::empty().with_setup(ClockSetup::new(clock.clone())));
+  let mut system = ActorSystem::with_setup(
+    "TailChoppingMbt",
+    Arc::new(ChannelBoundary::new()),
+    ActorSystemSetup::empty().with_setup(ClockSetup::new(clock.clone())),
+  );
 
   let asked = Arc::new(AtomicUsize::new(0));
   let reply_senders: Arc<Mutex<Vec<ActorRef>>> = Arc::default();

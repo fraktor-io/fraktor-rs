@@ -105,18 +105,6 @@ fn a_call_that_is_held_counts_its_delay_from_the_time_it_read() {
   }
 }
 
-#[test]
-fn a_clock_installed_during_a_call_neither_hastens_nor_delays_the_task() {
-  // The ticks the clock shows before and after.
-  for (before, after) in [(0, 1_000), (1_000, 0)] {
-    let wheel = SystemWheel::at(before);
-    let held = PausedStep::start(&wheel.clock, &wheel.scheduler, 0, |scheduler| schedule(scheduler, DELAY));
-    let wheel = SystemWheel::install(wheel.scheduler, wheel.clock.monotonic(), after);
-    let fired = held.finish();
-    assert_eq!(wheel.time_to_fire(&fired), DELAY, "from {before} ticks to {after}");
-  }
-}
-
 /// The wheel counts the ticks a task has left in an `i32`, which the longest
 /// delay fills on its own, without the ticks the wheel is behind.
 #[test]

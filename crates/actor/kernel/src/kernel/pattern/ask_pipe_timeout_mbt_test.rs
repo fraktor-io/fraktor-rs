@@ -16,31 +16,31 @@
 
 //! Replays the runs of `specs/ask_pipe_timeout.qnt` against a real ask with a
 //! deadline whose result is piped to two recipients, before and after it
-//! replies or expires (#1455, #164).
+//! replies or expires (#1455, #164, #2609, #2475).
 //!
-//! The ask's clock and deadline timer are the manual ones, so `Expire` moves
-//! the clock past the deadline and runs the timer's decision, and `Look` moves
-//! the clock past the deadline and inspects the ask on the observer thread
-//! (`is_completed`), verifying that timeout deliveries are queued on each
-//! recipient's dispatcher rather than run synchronously on the observer thread
-//! (`observerDeliveries == 0`). `Dispatch` drains each recipient's dispatcher
-//! queue. The ask's result is read from one more recipient on an inline
-//! observer system, piped to at the start, so `outcome()` does not look at the
-//! ask itself. The recipients live in separate observer systems so they
-//! outlive the termination of the asked recipient's system (#1452).
+//! The asked system's scheduler runs on a manual clock supplied through
+//! `ClockSetup`: `Expire` moves the clock past the deadline and drives the
+//! asked system's scheduler, while `Look` moves the clock past the deadline
+//! without driving the scheduler and calls `is_completed`, verifying that a
+//! look never expires the ask (#2475) and never delivers piped messages on the
+//! observer thread (`observerDeliveries == 0`). `Dispatch` drains each
+//! recipient's dispatcher queue. The ask's result is read from one more
+//! recipient on an inline observer system, piped to at the start, so
+//! `outcome()` does not look at the ask itself. The recipients live in
+//! separate observer systems so they outlive the termination of the asked
+//! recipient's system (#1452).
 
 use alloc::boxed::Box;
 use alloc::collections::VecDeque;
 use alloc::format;
 use alloc::string::ToString;
 use alloc::vec::Vec;
-use core::any::type_name;
 use core::result::Result as CoreResult;
-use core::sync::atomic::{AtomicBool, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use core::time::Duration;
 
 use fraktor_actor_port::{
-  DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable, WakeSignal, WakeSignalFactory,
+  Clock, DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable, WakeSignal, WakeSignalFactory,
 };
 use quint_connect::{
   runner::{run_test, Config as TestRunner, TestConfig},
@@ -52,16 +52,14 @@ use spin::Mutex;
 use crate::kernel::actor::actor_ref::ActorRef;
 use crate::kernel::actor::actor_system::ActorSystem;
 use crate::kernel::actor::error::IllegalStateException;
-use crate::kernel::actor::setup::ActorSystemSetup;
+use crate::kernel::actor::setup::{ActorSystemSetup, ClockSetup};
 use crate::kernel::actor::Status;
 use crate::kernel::dispatch::{DispatcherPrerequisites, Dispatchers, Throughput, DEFAULT_DISPATCHER_ID};
 use crate::kernel::message::Message;
 use crate::kernel::routing::AskTimeoutException;
 use crate::kernel::sync::Arc;
-use crate::kernel::tests::{
-  advance_manual_clock, assert_rejects_run_mutants, manual_deadline, run_due_decisions, ChannelBoundary, RunMutant,
-  MANUAL_ASK_TIMER,
-};
+use crate::kernel::tests::{assert_rejects_run_mutants, ChannelBoundary, RunMutant};
+use crate::kernel::timing::timeout::Timeout;
 
 use super::super::AskFuture;
 
@@ -82,6 +80,25 @@ const RUNS: [&str; 11] = [
 ];
 /// The ask's timeout on the manual clock.
 const TIMEOUT: Duration = Duration::from_secs(1);
+/// How far `Expire` moves the manual clock past `TIMEOUT` so the wheel ticks
+/// past the scheduled slot.
+const EXPIRE_ADVANCE: Duration = Duration::from_millis(1200);
+
+#[derive(Default)]
+struct ManualClock(AtomicU64);
+
+impl ManualClock {
+  fn advance(&self, by: Duration) {
+    let nanos = u64::try_from(by.as_nanos()).expect("advance fits in u64 nanos");
+    self.0.fetch_add(nanos, Ordering::SeqCst);
+  }
+}
+
+impl Clock for ManualClock {
+  fn monotonic(&self) -> Duration {
+    Duration::from_nanos(self.0.load(Ordering::SeqCst))
+  }
+}
 
 struct NoOpSignal;
 
@@ -220,6 +237,7 @@ fn is_reply_failure(message: &Message) -> bool {
 struct Fixture {
   /// The system of the asked recipient, which `Terminate` ends.
   system: ActorSystem,
+  clock: Arc<ManualClock>,
   /// Inline observer system for the outcome probe (does not look at `future`).
   result_observer: ActorSystem,
   replier: Arc<Mutex<Option<ActorRef>>>,
@@ -234,17 +252,16 @@ struct Fixture {
 
 impl Fixture {
   fn start() -> Self {
-    let mut system = ActorSystem::new("AskPipeTimeoutMBT", Arc::new(ChannelBoundary::new()));
+    let clock = Arc::new(ManualClock::default());
+    let setup = ActorSystemSetup::empty().with_setup(ClockSetup::new(clock.clone() as Arc<dyn Clock>));
+    let mut system = ActorSystem::with_setup("AskPipeTimeoutMBT", Arc::new(ChannelBoundary::new()), setup);
     let mut result_observer = ActorSystem::new("AskPipeTimeoutMBTResult", Arc::new(ChannelBoundary::new()));
     let replier = Arc::new(Mutex::new(None));
     let captured = replier.clone();
     let responder = system.function_ref("responder", move |sender: Option<&ActorRef>, _message: Message| {
       *captured.lock() = sender.cloned();
     });
-    let deadline = manual_deadline(TIMEOUT, &responder, type_name::<&str>());
-    let future = AskFuture::new(
-      responder.start_ask_with("responder", deadline, MANUAL_ASK_TIMER, |replier| responder.tell("question", replier)),
-    );
+    let future = responder.ask_with_timeout("question", Timeout::new(TIMEOUT));
     let result = Arc::new(Mutex::new(Vec::new()));
     let recorded = result.clone();
     future.pipe_to(
@@ -255,6 +272,7 @@ impl Fixture {
     result_observer.run_until_idle();
     Self {
       system,
+      clock,
       result_observer,
       replier,
       responder,
@@ -291,16 +309,16 @@ impl Fixture {
         let replier = replier.ok_or_else(|| IllegalStateException::new("the question has no sender".into()))?;
         replier.tell(Status::failure(IllegalStateException::new("failed".into())), self.responder.clone());
       },
-      // Moves the clock past the deadline and runs the timer's decision, as
-      // the deadline timer does at the deadline.
+      // Moves the clock past the deadline and drives the asked system's
+      // scheduler, which runs the reserved timeout task.
       | "Expire" => {
-        advance_manual_clock(TIMEOUT);
-        run_due_decisions();
+        self.clock.advance(EXPIRE_ADVANCE);
       },
-      // Moves the clock past the deadline and inspects the ask from the
-      // observer thread (`is_completed`), recording any synchronous delivery.
+      // Moves the clock past the deadline without driving the scheduler and
+      // inspects the ask (`is_completed`), verifying that a look neither
+      // expires the ask (#2475) nor delivers piped messages synchronously.
       | "Look" => {
-        advance_manual_clock(TIMEOUT);
+        self.clock.advance(EXPIRE_ADVANCE);
         let before = self.first.total_received() + self.second.total_received();
         let _completed = self.future.is_completed();
         let after = self.first.total_received() + self.second.total_received();
@@ -313,7 +331,7 @@ impl Fixture {
       | "Terminate" => drop(self.system.terminate()),
       | other => return Err(IllegalStateException::new(format!("unexpected ask action {other}")).into()),
     }
-    if !self.system.is_terminated() {
+    if action != "Look" && !self.system.is_terminated() {
       self.system.run_until_idle();
     }
     self.result_observer.run_until_idle();
@@ -492,12 +510,12 @@ fn an_ask_rejects_each_mutant_of_its_pipe() {
       at: "Expire",
       differs: failures,
     },
-    // #164: looking at an expired ask delivers synchronously on the observer
-    // thread instead of queueing on the dispatcher.
+    // #2475: looking at an ask past its deadline expires it instead of
+    // leaving it pending until the asked system's scheduler runs.
     RunMutant {
-      name: "look-delivers-on-observer",
-      from: "transition(if (s.systemTerminated) s else complete(s, TimedOut), Look)",
-      to: "transition(if (s.systemTerminated or s.outcome != Pending) s else { ...s, outcome: TimedOut, first: if (s.first.piped) { ...s.first, failures: s.first.failures + 1 } else s.first, observerDeliveries: s.observerDeliveries + (if (s.first.piped) 1 else 0) }, Look)",
+      name: "look-expires-ask",
+      from: "transition(s, Look)",
+      to: "transition(if (s.systemTerminated) s else complete(s, TimedOut), Look)",
       run: "pipeThenLookThenDispatchTest",
       at: "Look",
       differs: observer,

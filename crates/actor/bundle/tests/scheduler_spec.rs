@@ -85,7 +85,11 @@ impl Clock for ManualClock {
 fn system_with_clock(settings: SchedulerSettings) -> (ActorSystem, Arc<ManualClock>) {
   let setup = ActorSystemSetup::empty().with_setup(settings);
   let clock = Arc::new(ManualClock::new(Duration::ZERO));
-  let system = ActorSystem::with_setup("SchedulerSpec", Arc::new(ChannelBoundary::new()), (setup).with_setup(ClockSetup::new(Arc::clone(&clock) as Arc<dyn Clock>)));
+  let system = ActorSystem::with_setup(
+    "SchedulerSpec",
+    Arc::new(ChannelBoundary::new()),
+    (setup).with_setup(ClockSetup::new(Arc::clone(&clock) as Arc<dyn Clock>)),
+  );
   (system, clock)
 }
 

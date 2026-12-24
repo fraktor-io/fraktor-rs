@@ -66,6 +66,9 @@ impl AskPattern {
       },
       |request| target.tell(request),
     );
+    if let Some(refusal) = ask.scheduler_refusal() {
+      panic!("{refusal}");
+    }
     TypedAskFuture::new(ask)
   }
 

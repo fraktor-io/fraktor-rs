@@ -99,7 +99,8 @@ fn run_cases() -> IdentifiedCases {
   };
   let setup = ActorSystemSetup::empty().with_setup(CircuitBreakersConfig::default().with_section("identified", config));
   let clock = Arc::new(SpecClock::default());
-  let mut spec = FraktorSpec::with_setup("IdentifiedCircuitBreakerSpec", (setup).with_setup(ClockSetup::new(clock.clone())));
+  let mut spec =
+    FraktorSpec::with_setup("IdentifiedCircuitBreakerSpec", (setup).with_setup(ClockSetup::new(clock.clone())));
   let cb = CircuitBreaker::lookup("identified", spec.system_mut()).unwrap();
   let observed = listen(&cb);
   let wait = spec.test_kit_settings().dilated(Duration::from_secs(2));

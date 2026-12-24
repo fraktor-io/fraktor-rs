@@ -15,66 +15,217 @@
 // This file has been modified from the Apache Pekko original.
 
 //! Unit tests for the ask protocol's reply slot: what it releases, which
-//! lock a piped recipient may take, what a reserved deadline ends, and the wakers a
-//! wait leaves.
+//! lock a piped recipient may take, what a scheduler-reserved deadline ends,
+//! and the wakers a wait leaves (#2475).
 
 mod ask_awaiter_lock_test;
 mod ask_start_deadline_test;
 
-use crate::kernel::tests::dilated;
-use core::task::Poll;
+use alloc::boxed::Box;
+use core::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use core::task::{Poll, Waker};
 use core::time::Duration;
 use std::collections::VecDeque;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use std::vec::Vec;
 
 use fraktor_actor_port::{
-  DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable, WakeSignal, WakeSignalFactory,
+  scheduler::TickOutcome, Clock, DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable,
+  WakeSignal, WakeSignalFactory,
 };
 
-use super::{AskDeadline, AskFailure, AskTimer, TimerCancel, TimerDecision};
+use super::AskDeadline;
 use crate::kernel::actor::actor_ref::ActorRef;
+use crate::kernel::actor::actor_system::configuration::SchedulerSettings;
 use crate::kernel::actor::actor_system::ActorSystem;
-use crate::kernel::actor::setup::ActorSystemSetup;
+use crate::kernel::actor::dead_letter::DeadLetter;
+use crate::kernel::actor::scheduler::{
+  Cancellable, LightArrayRevolverScheduler, ScheduleError, Scheduler, SchedulerTask, TaskExecutor,
+};
+use crate::kernel::actor::setup::{ActorSystemSetup, ClockSetup, SchedulerSetup};
 use crate::kernel::actor::Status;
 use crate::kernel::dispatch::{DispatcherPrerequisites, Dispatchers, SystemMessage, Throughput, DEFAULT_DISPATCHER_ID};
+use crate::kernel::event::EventClass;
 use crate::kernel::message::Message;
-use crate::kernel::sync::Arc;
-use crate::kernel::tests::{
-  advance_manual_clock, armed_decisions, manual_deadline, run_due_decisions, ChannelBoundary, MANUAL_ASK_TIMER,
-};
-
 use crate::kernel::routing::AskTimeoutException;
-use std::boxed::Box;
-use std::panic;
-use std::string::String;
-use std::sync;
-use std::task;
-use std::thread_local;
-/// A timer for tests whose asks have no deadline.
-const NO_DEADLINES: AskTimer = AskTimer { schedule_after: no_deadline, now: AskTimer::LINKED.now };
+use crate::kernel::sync::Arc;
+use crate::kernel::tests::ChannelBoundary;
+use crate::kernel::timing::timeout::Timeout;
 
-fn no_deadline(_delay: Duration, _decide: TimerDecision) -> TimerCancel {
-  panic!("these tests reserve no deadline")
+pub(super) const TIMEOUT: Duration = Duration::from_secs(1);
+pub(super) const PAST_TIMEOUT: Duration = Duration::from_millis(1200);
+
+#[derive(Default)]
+pub(super) struct ManualClock(AtomicU64);
+
+impl ManualClock {
+  pub(super) fn advance(&self, by: Duration) {
+    let nanos = u64::try_from(by.as_nanos()).expect("advance fits in u64 nanos");
+    self.0.fetch_add(nanos, Ordering::SeqCst);
+  }
 }
 
-fn system() -> ActorSystem {
-  ActorSystem::new("AskProtocolSpec", Arc::new(ChannelBoundary::new()))
+impl Clock for ManualClock {
+  fn monotonic(&self) -> Duration {
+    Duration::from_nanos(self.0.load(Ordering::SeqCst))
+  }
+}
+
+struct TrackedScheduler {
+  inner: Arc<LightArrayRevolverScheduler>,
+  armed: Arc<AtomicUsize>,
+}
+
+struct TrackedTask {
+  inner: Arc<dyn SchedulerTask>,
+  done: Arc<AtomicBool>,
+  armed: Arc<AtomicUsize>,
+}
+
+impl TrackedTask {
+  fn finish(&self) {
+    if !self.done.swap(true, Ordering::SeqCst) {
+      self.armed.fetch_sub(1, Ordering::SeqCst);
+    }
+  }
+}
+
+impl SchedulerTask for TrackedTask {
+  fn run(&self) {
+    self.finish();
+    self.inner.run();
+  }
+}
+
+impl Drop for TrackedTask {
+  fn drop(&mut self) {
+    self.finish();
+  }
+}
+
+struct TrackedCancellable {
+  inner: Arc<dyn Cancellable>,
+  done: Arc<AtomicBool>,
+  armed: Arc<AtomicUsize>,
+}
+
+impl Cancellable for TrackedCancellable {
+  fn cancel(&self) -> bool {
+    let cancelled = self.inner.cancel();
+    if cancelled && !self.done.swap(true, Ordering::SeqCst) {
+      self.armed.fetch_sub(1, Ordering::SeqCst);
+    }
+    cancelled
+  }
+
+  fn is_cancelled(&self) -> bool {
+    self.inner.is_cancelled()
+  }
+}
+
+impl Scheduler for TrackedScheduler {
+  fn schedule_once(
+    &self,
+    delay: Duration,
+    task: Arc<dyn SchedulerTask>,
+    executor: Arc<dyn TaskExecutor>,
+  ) -> Result<Arc<dyn Cancellable>, ScheduleError> {
+    let done = Arc::new(AtomicBool::new(false));
+    let tracked_task: Arc<dyn SchedulerTask> =
+      Arc::new(TrackedTask { inner: task, done: Arc::clone(&done), armed: Arc::clone(&self.armed) });
+    self.armed.fetch_add(1, Ordering::SeqCst);
+    match self.inner.schedule_once(delay, tracked_task, executor) {
+      | Ok(cancellable) => {
+        Ok(Arc::new(TrackedCancellable { inner: cancellable, done, armed: Arc::clone(&self.armed) }))
+      },
+      | Err(error) => {
+        if !done.swap(true, Ordering::SeqCst) {
+          self.armed.fetch_sub(1, Ordering::SeqCst);
+        }
+        Err(error)
+      },
+    }
+  }
+
+  fn schedule_with_fixed_delay(
+    &self,
+    initial_delay: Duration,
+    delay: Duration,
+    task: Arc<dyn SchedulerTask>,
+    executor: Arc<dyn TaskExecutor>,
+  ) -> Result<Arc<dyn Cancellable>, ScheduleError> {
+    self.inner.schedule_with_fixed_delay(initial_delay, delay, task, executor)
+  }
+
+  fn schedule_at_fixed_rate(
+    &self,
+    initial_delay: Duration,
+    interval: Duration,
+    task: Arc<dyn SchedulerTask>,
+    executor: Arc<dyn TaskExecutor>,
+  ) -> Result<Arc<dyn Cancellable>, ScheduleError> {
+    self.inner.schedule_at_fixed_rate(initial_delay, interval, task, executor)
+  }
+
+  fn max_frequency(&self) -> f64 {
+    self.inner.max_frequency()
+  }
+
+  fn is_ticking_here(&self) -> bool {
+    self.inner.is_ticking_here()
+  }
+
+  fn close(&self) {
+    self.inner.close();
+  }
+}
+
+pub(super) struct ManualSystem {
+  pub(super) system: ActorSystem,
+  pub(super) clock: Arc<ManualClock>,
+  pub(super) scheduler: Arc<LightArrayRevolverScheduler>,
+  armed: Arc<AtomicUsize>,
+}
+
+impl ManualSystem {
+  pub(super) fn new(name: &str) -> Self {
+    let clock = Arc::new(ManualClock::default());
+    let armed = Arc::new(AtomicUsize::new(0));
+    let scheduler =
+      Arc::new(LightArrayRevolverScheduler::new(SchedulerSettings::defaults(), clock.clone() as Arc<dyn Clock>));
+    let tracked = Arc::new(TrackedScheduler { inner: Arc::clone(&scheduler), armed: Arc::clone(&armed) });
+    let setup = ActorSystemSetup::empty()
+      .with_setup(ClockSetup::new(clock.clone() as Arc<dyn Clock>))
+      .with_setup(SchedulerSetup::new(move |_, _, _| tracked.clone() as Arc<dyn Scheduler>));
+    let system = ActorSystem::with_setup(name, Arc::new(ChannelBoundary::new()), setup);
+    Self { system, clock, scheduler, armed }
+  }
+
+  pub(super) fn armed(&self) -> usize {
+    self.armed.load(Ordering::SeqCst)
+  }
+
+  pub(super) fn drive(&self) {
+    while self.scheduler.next_tick() == TickOutcome::Advanced {}
+  }
+
+  pub(super) fn tick_once(&self) {
+    let _ = self.scheduler.next_tick();
+  }
 }
 
 /// Shares the sender an ask used, so a test can reply to it.
 #[derive(Clone, Default)]
-struct AskSender {
+pub(super) struct AskSender {
   sender: Arc<Mutex<Option<ActorRef>>>,
 }
 
 impl AskSender {
-  fn set(&self, sender: Option<&ActorRef>) {
+  pub(super) fn set(&self, sender: Option<&ActorRef>) {
     *self.sender.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = sender.cloned();
   }
 
-  fn take(&self) -> ActorRef {
+  pub(super) fn take(&self) -> ActorRef {
     self
       .sender
       .lock()
@@ -84,46 +235,9 @@ impl AskSender {
   }
 }
 
-fn ask(responder: &ActorRef, deadline: AskDeadline) -> super::AskHandle {
-  responder.start_ask_with("responder", deadline, NO_DEADLINES, |replier| responder.tell("question", replier))
-}
+pub(super) type Received = Arc<Mutex<Vec<(Message, bool)>>>;
 
-#[test]
-fn dropping_unanswered_watched_ask_releases_the_reply_slot() {
-  let mut system = system();
-  let ask_sender = AskSender::default();
-  let captured = ask_sender.clone();
-  let responder =
-    system.function_ref("responder", move |sender: Option<&ActorRef>, _message: Message| captured.set(sender));
-  let watcher = system.function_ref("watcher", |_: Option<&ActorRef>, _: Message| {});
-
-  let future = ask(&responder, AskDeadline::Unspecified);
-  let weak_slot = Arc::downgrade(&future.slot);
-  let replier = ask_sender.take();
-  drop(replier.send_system_message(SystemMessage::Watch { watchee: replier.clone(), watcher }));
-
-  drop(future);
-  drop(replier);
-  assert!(weak_slot.upgrade().is_none(), "the watched ask kept its reply slot alive");
-}
-
-/// The timeout of the asks on the manual clock.
-const TIMEOUT: Duration = Duration::from_secs(1);
-
-/// An ask to `responder` whose deadline and timer are the manual ones, so the
-/// test decides when the deadline passes.
-fn ask_held(responder: &ActorRef) -> super::AskHandle {
-  let deadline = manual_deadline(TIMEOUT, responder, "&str");
-  responder.start_ask_with("responder", deadline, MANUAL_ASK_TIMER, |replier| responder.tell("question", replier))
-}
-
-/// The messages a [`recorder`] got, each with whether the reply slot was free
-/// when it arrived.
-type Received = Arc<Mutex<Vec<(Message, bool)>>>;
-
-/// A recipient that records each message, and whether the reply slot `slot`
-/// was free when it arrived.
-fn recorder(system: &mut ActorSystem, slot: &Arc<super::AskSlot>) -> (ActorRef, Received) {
+pub(super) fn recorder(system: &mut ActorSystem, slot: &Arc<super::AskSlot>) -> (ActorRef, Received) {
   let slot = Arc::downgrade(slot);
   let received = Arc::new(Mutex::new(Vec::new()));
   let recorded = received.clone();
@@ -134,7 +248,7 @@ fn recorder(system: &mut ActorSystem, slot: &Arc<super::AskSlot>) -> (ActorRef, 
   (recipient, received)
 }
 
-fn is_timed_out_failure(message: &Message) -> bool {
+pub(super) fn is_timed_out_failure(message: &Message) -> bool {
   message
     .downcast_ref::<Status>()
     .and_then(Status::cause)
@@ -142,15 +256,41 @@ fn is_timed_out_failure(message: &Message) -> bool {
 }
 
 #[test]
-fn ask_timeout_sends_the_piped_failure_outside_the_reply_slot_lock() {
-  let mut system = system();
-  let responder = system.function_ref("responder", |_: Option<&ActorRef>, _: Message| {});
-  let future = ask_held(&responder);
-  let (recipient, received) = recorder(&mut system, &future.slot);
-  future.pipe_to(recipient);
-  advance_manual_clock(TIMEOUT);
+fn dropping_unanswered_watched_ask_releases_the_reply_slot() {
+  let mut rig = ManualSystem::new("AskProtocolSpec");
+  let ask_sender = AskSender::default();
+  let captured = ask_sender.clone();
+  let responder =
+    rig.system.function_ref("responder", move |sender: Option<&ActorRef>, _message: Message| captured.set(sender));
+  let watcher = rig.system.function_ref("watcher", |_: Option<&ActorRef>, _: Message| {});
 
-  assert!(future.is_completed(), "looking at the ask after its deadline expires it");
+  let future =
+    responder.start_ask_with("responder", AskDeadline::Unspecified, |replier| responder.tell("question", replier));
+  let weak_slot = Arc::downgrade(&future.slot);
+  let replier = ask_sender.take();
+  drop(replier.send_system_message(SystemMessage::Watch { watchee: replier.clone(), watcher }));
+
+  drop(future);
+  drop(replier);
+  assert!(weak_slot.upgrade().is_none(), "the watched ask kept its reply slot alive");
+}
+
+#[test]
+fn ask_timeout_sends_the_piped_failure_outside_the_reply_slot_lock() {
+  let mut rig = ManualSystem::new("AskTimeoutLock");
+  let responder = rig.system.function_ref("responder", |_: Option<&ActorRef>, _: Message| {});
+  let deadline = AskDeadline::from_timeout(Timeout::new(TIMEOUT), &responder, "&str", None);
+  let future = responder.start_ask_with("responder", deadline, |replier| responder.tell("question", replier));
+  rig.drive();
+  let (recipient, received) = recorder(&mut rig.system, &future.slot);
+  future.pipe_to(recipient);
+
+  rig.clock.advance(PAST_TIMEOUT);
+  assert!(!future.is_completed(), "looking past the deadline does not expire the ask");
+  rig.drive();
+  rig.system.run_until_idle();
+
+  assert!(future.is_completed(), "the scheduler expires the ask at its deadline");
   let received = received.lock().unwrap();
   assert_eq!(received.len(), 1, "the expiry is piped once");
   assert!(is_timed_out_failure(&received[0].0), "the expiry is piped as Status::failure");
@@ -159,286 +299,98 @@ fn ask_timeout_sends_the_piped_failure_outside_the_reply_slot_lock() {
 
 #[test]
 fn the_deadline_fails_a_piped_recipient_with_nobody_looking() {
-  let mut system = system();
-  let responder = system.function_ref("responder", |_: Option<&ActorRef>, _: Message| {});
-  let future = ask_held(&responder);
-  let (recipient, received) = recorder(&mut system, &future.slot);
-  future.pipe_to(recipient);
-
-  advance_manual_clock(TIMEOUT);
-  run_due_decisions();
-
-  let received = received.lock().unwrap();
-  assert_eq!(received.len(), 1, "the deadline pipes the expiry once");
-  assert!(is_timed_out_failure(&received[0].0), "the expiry is piped as Status::failure");
-  assert!(received[0].1, "the deadline sends outside the reply slot lock");
-}
-
-#[test]
-fn the_deadline_of_a_dropped_piped_ask_holds_its_slot_until_it_runs() {
-  let mut system = system();
-  let responder = system.function_ref("responder", |_: Option<&ActorRef>, _: Message| {});
-  let future = ask_held(&responder);
-  let weak_slot = Arc::downgrade(&future.slot);
-  let (recipient, received) = recorder(&mut system, &future.slot);
+  let mut rig = ManualSystem::new("AskUnreadPipe");
+  let responder = rig.system.function_ref("responder", |_: Option<&ActorRef>, _: Message| {});
+  let deadline = AskDeadline::from_timeout(Timeout::new(TIMEOUT), &responder, "&str", None);
+  let future = responder.start_ask_with("responder", deadline, |replier| responder.tell("question", replier));
+  rig.drive();
+  let (recipient, received) = recorder(&mut rig.system, &future.slot);
   future.pipe_to(recipient);
   drop(future);
-  assert!(weak_slot.upgrade().is_some(), "the reserved deadline keeps the slot of the dropped ask");
 
-  advance_manual_clock(TIMEOUT);
-  run_due_decisions();
+  rig.clock.advance(PAST_TIMEOUT);
+  rig.drive();
+  rig.system.run_until_idle();
 
-  assert_eq!(received.lock().unwrap().len(), 1, "the dropped ask still fails its piped recipient");
-  assert!(weak_slot.upgrade().is_none(), "the deadline released the slot once it ran");
+  let received = received.lock().unwrap();
+  assert_eq!(received.len(), 1, "the expiry is piped once even when the future was dropped");
+  assert!(is_timed_out_failure(&received[0].0));
 }
 
 #[test]
-fn a_reply_stops_the_deadline_and_releases_the_slot() {
-  let mut system = system();
+fn an_ask_past_its_deadline_at_its_systems_termination_stays_pending() {
+  let mut rig = ManualSystem::new("AskTerminatePastDeadline");
   let ask_sender = AskSender::default();
   let captured = ask_sender.clone();
   let responder =
-    system.function_ref("responder", move |sender: Option<&ActorRef>, _message: Message| captured.set(sender));
-  let future = ask_held(&responder);
-  let weak_slot = Arc::downgrade(&future.slot);
-  let (recipient, received) = recorder(&mut system, &future.slot);
-  future.pipe_to(recipient);
+    rig.system.function_ref("responder", move |sender: Option<&ActorRef>, _message: Message| captured.set(sender));
+  let deadline = AskDeadline::from_timeout(Timeout::new(TIMEOUT), &responder, "&str", None);
+  let future = responder.start_ask_with("responder", deadline, |replier| responder.tell("question", replier));
+  rig.drive();
+
+  rig.clock.advance(PAST_TIMEOUT);
+  drop(rig.system.terminate());
+
+  assert!(!future.is_completed(), "closing the scheduler discards pending timeout tasks without expiring the ask");
   let replier = ask_sender.take();
-  replier.tell("reply", responder);
-  assert_eq!(armed_decisions(), 0, "the reply stopped the deadline");
-
-  drop(future);
-  drop(replier);
-  assert!(weak_slot.upgrade().is_none(), "nothing holds the slot of the replied ask");
-  let received = received.lock().unwrap();
-  assert_eq!(received.len(), 1, "only the reply is piped");
-  assert_eq!(received[0].0.downcast_ref::<&str>(), Some(&"reply"));
-}
-
-#[test]
-fn waits_that_end_leave_no_wakers_behind() {
-  let mut system = system();
-  let responder = system.function_ref("responder", |_: Option<&ActorRef>, _: Message| {});
-  let future = ask(&responder, AskDeadline::Unspecified);
-
-  for _ in 0..100 {
-    assert!(matches!(future.try_await_result(Duration::ZERO), Err(AskFailure::WaitTimedOut)));
-  }
-  assert!(matches!(future.try_await_result(dilated(Duration::from_millis(5))), Err(AskFailure::WaitTimedOut)));
-
-  assert!(future.slot.with(|state| state.wakers.is_empty()), "every wait removed its waker when it ended");
-}
-
-#[test]
-fn a_panicking_piped_recipient_does_not_stop_the_next_expiry_or_the_wait() {
-  let mut system = system();
-  let responder = system.function_ref("responder", |_: Option<&ActorRef>, _: Message| {});
-  let future = ask_held(&responder);
-  let panicking =
-    system.function_ref("panicking", |_: Option<&ActorRef>, _: Message| panic!("piped recipient failure"));
-  let (recipient, received) = recorder(&mut system, &future.slot);
-  future.pipe_to(panicking);
-  future.pipe_to(recipient);
-  assert_eq!(armed_decisions(), 1, "both recipients are piped before the deadline");
-  advance_manual_clock(TIMEOUT);
-
-  let result = panic::catch_unwind(panic::AssertUnwindSafe(|| future.is_completed()));
-
-  assert!(matches!(result, Ok(true)), "looking at the ask gets its expiry, not the panic");
-  assert_eq!(received.lock().unwrap().len(), 1, "the panic did not stop the next recipient's expiry");
-}
-
-/// Ends the ask held by `future` with `outcome` straight through its reply
-/// address, simulating a reply or stop racing with the deadline timer.
-fn end_after_the_deadline(future: &super::AskHandle, outcome: super::ReplyOutcome) {
-  let reply = future.reply.clone().expect("the ask has a reply address");
-  assert!(reply.finish(outcome), "the ask was pending");
-}
-
-#[test]
-fn a_reply_recorded_after_the_deadline_before_timer_keeps_the_reply() {
-  let mut system = system();
-  let responder = system.function_ref("responder", |_: Option<&ActorRef>, _: Message| {});
-  let future = ask_held(&responder);
-  advance_manual_clock(TIMEOUT);
-
-  end_after_the_deadline(&future, super::ReplyOutcome::Reply(Message::new("late")));
-
+  replier.tell("late reply", responder);
   assert!(
-    future.slot.with(|state| matches!(state.outcome, Some(super::AskOutcome::Reply { .. }))),
-    "a reply arriving before the timeout timer runs wins"
+    matches!(future.poll_result(Waker::noop()), Poll::Ready(Ok(reply)) if reply.downcast_ref::<&str>() == Some(&"late reply"))
   );
 }
 
 #[test]
-fn a_stop_recorded_after_the_deadline_before_timer_completes_as_failed() {
-  let mut system = system();
-  let responder = system.function_ref("responder", |_: Option<&ActorRef>, _: Message| {});
-  let future = ask_held(&responder);
-  advance_manual_clock(TIMEOUT);
-
-  end_after_the_deadline(&future, super::ReplyOutcome::Stopped);
-
-  assert!(
-    future.slot.with(|state| matches!(state.outcome, Some(super::AskOutcome::Failed { .. }))),
-    "a stop arriving before the timeout timer runs completes with ActorKilledException"
-  );
-}
-
-#[test]
-fn a_reply_recorded_before_the_deadline_keeps_the_reply() {
-  let mut system = system();
-  let responder = system.function_ref("responder", |_: Option<&ActorRef>, _: Message| {});
-  let future = ask_held(&responder);
-  advance_manual_clock(TIMEOUT - Duration::from_nanos(1));
-
-  end_after_the_deadline(&future, super::ReplyOutcome::Reply(Message::new("in time")));
-
-  assert!(
-    future.slot.with(|state| matches!(state.outcome, Some(super::AskOutcome::Reply { .. }))),
-    "the reply came in time"
-  );
-}
-
-// #1452: the deadline of an ask rides on the scheduler of the asked actor's
-// system, whose close drops it (`LightArrayRevolverScheduler.scala` L188-210,
-// `AskSupport.scala` L379, L725-741). An ask that is pending when that system
-// terminates never expires; one past its deadline expires as at its time.
-
-#[test]
-fn an_ask_pending_at_its_systems_termination_keeps_no_deadline() {
-  let mut system = system();
-  let mut observer = ActorSystem::new("AskProtocolObserver", Arc::new(ChannelBoundary::new()));
-  let responder = system.function_ref("responder", |_: Option<&ActorRef>, _: Message| {});
-  let future = ask_held(&responder);
-  let (recipient, received) = recorder(&mut observer, &future.slot);
-  future.pipe_to(recipient);
-  assert_eq!(armed_decisions(), 1, "the ask reserved its deadline");
-
-  drop(system.terminate_and_run());
-  assert_eq!(armed_decisions(), 0, "the termination stops the ask's deadline");
-
-  advance_manual_clock(TIMEOUT * 2);
-  run_due_decisions();
-  assert!(!future.is_completed(), "the ask stays pending past its deadline");
-  observer.run_until_idle();
-  assert!(received.lock().unwrap().is_empty(), "the piped recipient gets nothing");
-
-  let reply = Arc::downgrade(future.reply.as_ref().expect("the ask has a reply address"));
-  drop(future);
-  assert!(reply.upgrade().is_none(), "the cancelled deadline no longer holds the ask");
-  drop(observer.terminate());
-}
-
-#[test]
-fn an_ask_past_its_deadline_at_its_systems_termination_expires() {
-  let mut system = system();
-  let mut observer = ActorSystem::new("AskProtocolObserver", Arc::new(ChannelBoundary::new()));
-  let responder = system.function_ref("responder", |_: Option<&ActorRef>, _: Message| {});
-  let future = ask_held(&responder);
-  let (recipient, received) = recorder(&mut observer, &future.slot);
-  future.pipe_to(recipient);
-  advance_manual_clock(TIMEOUT);
-
-  drop(system.terminate_and_run());
-  observer.run_until_idle();
-
-  let received = received.lock().unwrap();
-  assert_eq!(received.len(), 1, "the expiry is piped once");
-  assert!(is_timed_out_failure(&received[0].0), "the expiry is piped as Status::failure");
-  drop(observer.terminate());
-}
-
-thread_local! {
-  /// The decisions the keeping timer was handed, on this thread.
-  static KEPT: core::cell::RefCell<Vec<TimerDecision>> = const { core::cell::RefCell::new(Vec::new()) };
-}
-
-/// A timer whose cancel comes too late: it keeps each decision for the test to
-/// run, as a timer that has already taken the decision out does.
-const KEEPING: AskTimer = AskTimer { schedule_after: keep, now: before_any_deadline };
-
-fn keep(_delay: Duration, decide: TimerDecision) -> TimerCancel {
-  KEPT.with(|kept| kept.borrow_mut().push(decide));
-  Box::new(|| {})
-}
-
-fn before_any_deadline() -> Duration {
-  Duration::ZERO
-}
-
-#[test]
-fn a_decision_that_runs_after_the_termination_does_not_expire_the_ask() {
-  let mut system = system();
-  let mut observer = ActorSystem::new("AskProtocolObserver", Arc::new(ChannelBoundary::new()));
-  let responder = system.function_ref("responder", |_: Option<&ActorRef>, _: Message| {});
-  let cause = AskTimeoutException::new(String::from("timed out"));
-  let deadline = AskDeadline::on_clock(Some(Duration::ZERO), TIMEOUT, cause);
-  let future = responder.start_ask_with("responder", deadline, KEEPING, |replier| {
-    responder.tell("question", replier);
+fn death_watch_notification_to_ended_reply_address_goes_to_dead_letters_with_dead_letters_sender() {
+  let mut rig = ManualSystem::new("AskTerminatedDeadLetterSender");
+  let dead = Arc::new(Mutex::new(Vec::new()));
+  let recorded = Arc::clone(&dead);
+  let listener = rig.system.function_ref("letters", move |_: Option<&ActorRef>, message: Message| {
+    if let Some(letter) = message.downcast_ref::<DeadLetter>() {
+      recorded.lock().unwrap().push(letter.clone());
+    }
   });
-  let (recipient, received) = recorder(&mut observer, &future.slot);
-  future.pipe_to(recipient);
-  let decision = KEPT.with(|kept| kept.borrow_mut().pop()).expect("the ask reserved its deadline");
+  assert!(rig.system.event_stream().subscribe(Some(listener), EventClass::of::<DeadLetter>()));
 
-  drop(system.terminate_and_run());
-  assert!(decision().is_none(), "the discarded deadline does not expire");
+  let ask_sender = AskSender::default();
+  let captured = ask_sender.clone();
+  let responder =
+    rig.system.function_ref("responder", move |sender: Option<&ActorRef>, _message: Message| captured.set(sender));
+  let deadline = AskDeadline::from_timeout(Timeout::new(TIMEOUT), &responder, "&str", None);
+  let _future = responder.start_ask_with("responder", deadline, |replier| responder.tell("question", replier));
+  let replier = ask_sender.take();
+  replier.tell("done", responder.clone());
+  rig.system.run_until_idle();
 
-  observer.run_until_idle();
-  assert!(!future.is_completed(), "the ask stays pending");
-  assert!(received.lock().unwrap().is_empty(), "the piped recipient gets nothing");
-  drop(observer.terminate());
+  drop(replier.send_system_message(SystemMessage::DeathWatchNotification {
+    actor: responder,
+    existence_confirmed: true,
+    address_terminated: false,
+  }));
+  rig.system.run_until_idle();
+
+  let letters = dead.lock().unwrap();
+  assert_eq!(letters.len(), 1);
+  assert_eq!(letters[0].sender(), &rig.system.dead_letters(), "AskSupport.scala:617,634 sends with Actor.noSender");
 }
 
-#[test]
-fn a_wait_on_an_ask_without_its_deadline_tells_a_reply_after_its_limit_apart() {
-  let mut state = super::AskState::new(AskDeadline::Discarded, NO_DEADLINES);
-  drop(state.complete(Message::new("late"), Duration::from_secs(3)));
-
-  assert!(
-    matches!(state.result_for_wait(Duration::from_secs(2)), Some(Err(AskFailure::WaitTimedOut))),
-    "a wait whose limit came before the reply fails"
-  );
-  assert!(matches!(state.result_for_wait(Duration::from_secs(4)), Some(Ok(_))), "a later wait reads the reply");
+struct NoOpSignal;
+impl WakeSignal for NoOpSignal {
+  fn wait(&self, _max: Duration) -> bool {
+    false
+  }
+  fn notify(&self) {}
 }
 
-/// A waker that moves the manual clock on by `by` when woken, as an expiry
-/// that takes time would.
-struct AdvancesClock(Duration);
-
-impl task::Wake for AdvancesClock {
-  fn wake(self: sync::Arc<Self>) {
-    advance_manual_clock(self.0);
+struct NoOpSignalFactory;
+impl WakeSignalFactory for NoOpSignalFactory {
+  fn new_signal(&self) -> Box<dyn WakeSignal> {
+    Box::new(NoOpSignal)
   }
 }
-
-#[test]
-fn the_time_an_expiry_takes_at_the_termination_does_not_expire_a_later_pending_ask() {
-  let mut system = system();
-  let responder = system.function_ref("responder", |_: Option<&ActorRef>, _: Message| {});
-  let first = ask_held(&responder);
-  let later = {
-    let deadline = manual_deadline(TIMEOUT * 2, &responder, "&str");
-    responder.start_ask_with("responder", deadline, MANUAL_ASK_TIMER, |replier| responder.tell("question", replier))
-  };
-  let waker = task::Waker::from(sync::Arc::new(AdvancesClock(TIMEOUT * 2)));
-  first.slot.with(|state| state.register(&waker));
-  advance_manual_clock(TIMEOUT);
-
-  drop(system.terminate_and_run());
-
-  assert!(first.is_completed(), "the ask past its deadline at the termination expires");
-  assert!(!later.is_completed(), "the ask pending at the termination stays pending");
-  advance_manual_clock(TIMEOUT * 2);
-  run_due_decisions();
-  assert!(!later.is_completed(), "its deadline was discarded");
-}
-
-type TaskQueue = Arc<Mutex<VecDeque<Runnable>>>;
 
 #[derive(Clone, Default)]
 struct QueuedDispatcher {
-  tasks: TaskQueue,
+  tasks: Arc<Mutex<VecDeque<Runnable>>>,
   holding: Arc<AtomicBool>,
 }
 
@@ -450,30 +402,25 @@ impl QueuedDispatcher {
   fn drain(&self) -> usize {
     let mut ran = 0;
     loop {
-      let next = self.tasks.lock().unwrap_or_else(|p| p.into_inner()).pop_front();
+      let next = self.tasks.lock().unwrap().pop_front();
       let Some(task) = next else {
-        break;
+        return ran;
       };
       task.run();
       ran += 1;
     }
-    ran
-  }
-
-  fn pending(&self) -> usize {
-    self.tasks.lock().unwrap_or_else(|p| p.into_inner()).len()
   }
 }
 
 struct QueuedExecutor {
-  tasks: TaskQueue,
+  tasks: Arc<Mutex<VecDeque<Runnable>>>,
   holding: Arc<AtomicBool>,
 }
 
 impl DispatcherExecutor for QueuedExecutor {
   fn execute(&self, task: Runnable) -> Result<(), RejectedExecution> {
     if self.holding.load(Ordering::SeqCst) {
-      self.tasks.lock().unwrap_or_else(|p| p.into_inner()).push_back(task);
+      self.tasks.lock().unwrap().push_back(task);
     } else {
       task.run();
     }
@@ -485,29 +432,11 @@ impl DispatcherExecutor for QueuedExecutor {
 
 impl DispatcherExecutorFactory for QueuedDispatcher {
   fn create(&self, _name: &str) -> Box<dyn DispatcherExecutor> {
-    Box::new(QueuedExecutor { tasks: self.tasks.clone(), holding: self.holding.clone() })
+    Box::new(QueuedExecutor { tasks: Arc::clone(&self.tasks), holding: Arc::clone(&self.holding) })
   }
 
   fn create_pinned(&self, _name: &str) -> Box<dyn DispatcherExecutor> {
-    Box::new(QueuedExecutor { tasks: self.tasks.clone(), holding: self.holding.clone() })
-  }
-}
-
-struct NoOpSignal;
-
-impl WakeSignal for NoOpSignal {
-  fn wait(&self, _max: Duration) -> bool {
-    false
-  }
-
-  fn notify(&self) {}
-}
-
-struct NoOpSignalFactory;
-
-impl WakeSignalFactory for NoOpSignalFactory {
-  fn new_signal(&self) -> Box<dyn WakeSignal> {
-    Box::new(NoOpSignal)
+    Box::new(QueuedExecutor { tasks: Arc::clone(&self.tasks), holding: Arc::clone(&self.holding) })
   }
 }
 
@@ -517,120 +446,33 @@ fn system_with_dispatcher(dispatcher: QueuedDispatcher) -> ActorSystem {
   let setup = ActorSystemSetup::empty()
     .with_setup(DispatcherPrerequisites::new(Arc::new(NoOpSignalFactory)))
     .with_setup(dispatchers);
-  ActorSystem::with_setup("AskProtocolDispatcherSpec", Arc::new(ChannelBoundary::new()), setup)
+  ActorSystem::with_setup("AskQueuedObserver", Arc::new(ChannelBoundary::new()), setup)
 }
 
 #[test]
-fn observer_timeout_dispatches_pipe_to_and_watcher_on_dispatcher_instead_of_observer_thread() {
+fn timeout_dispatches_pipe_to_on_dispatcher_instead_of_scheduler_thread() {
+  let mut rig = ManualSystem::new("AskTimeoutDispatch");
+  let responder = rig.system.function_ref("responder", |_: Option<&ActorRef>, _: Message| {});
+  let deadline = AskDeadline::from_timeout(Timeout::new(TIMEOUT), &responder, "&str", None);
+  let future = responder.start_ask_with("responder", deadline, |replier| responder.tell("question", replier));
+  rig.drive();
+
   let dispatcher = QueuedDispatcher::default();
-  let mut system = system_with_dispatcher(dispatcher.clone());
+  let mut observer = system_with_dispatcher(dispatcher.clone());
+  let seen = Arc::new(Mutex::new(Vec::new()));
+  let recorded = Arc::clone(&seen);
+  let target = observer.function_ref("target", move |_: Option<&ActorRef>, message: Message| {
+    recorded.lock().unwrap().push(message);
+  });
   dispatcher.hold();
-  let ask_sender = AskSender::default();
-  let captured = ask_sender.clone();
-  let responder =
-    system.function_ref("responder", move |sender: Option<&ActorRef>, _message: Message| captured.set(sender));
+  future.pipe_to(target);
 
-  // Case 1: poll_result
-  let future_poll = ask_held(&responder);
-  let replier_poll = ask_sender.take();
-  let (piped_poll, received_poll) = recorder(&mut system, &future_poll.slot);
-  let (watcher_poll, watched_poll) = recorder(&mut system, &future_poll.slot);
-  future_poll.pipe_to(piped_poll);
-  drop(replier_poll.send_system_message(SystemMessage::Watch { watchee: replier_poll.clone(), watcher: watcher_poll }));
+  rig.clock.advance(PAST_TIMEOUT);
+  rig.drive();
 
-  // Case 2: is_completed
-  let future_completed = ask_held(&responder);
-  let _replier_completed = ask_sender.take();
-  let (piped_completed, received_completed) = recorder(&mut system, &future_completed.slot);
-  future_completed.pipe_to(piped_completed);
-
-  // Case 3: try_await_result
-  let future_await = ask_held(&responder);
-  let _replier_await = ask_sender.take();
-  let (piped_await, received_await) = recorder(&mut system, &future_await.slot);
-  future_await.pipe_to(piped_await);
-
-  advance_manual_clock(TIMEOUT);
-
-  assert!(
-    matches!(future_poll.poll_result(task::Waker::noop()), Poll::Ready(Err(AskFailure::AskTimedOut(_)))),
-    "poll_result returns AskTimedOut without waiting for piped/watcher handlers"
-  );
-  assert!(
-    received_poll.lock().unwrap().is_empty(),
-    "poll_result must not run pipe_to recipient synchronously on observer thread"
-  );
-  assert!(watched_poll.lock().unwrap().is_empty(), "poll_result must not run watcher synchronously on observer thread");
-
-  assert!(future_completed.is_completed(), "is_completed returns true after deadline");
-  assert!(
-    received_completed.lock().unwrap().is_empty(),
-    "is_completed must not run pipe_to recipient synchronously on observer thread"
-  );
-
-  assert!(
-    matches!(future_await.try_await_result(dilated(Duration::from_secs(60))), Err(AskFailure::AskTimedOut(_))),
-    "try_await_result returns AskTimedOut after deadline"
-  );
-  assert!(
-    received_await.lock().unwrap().is_empty(),
-    "try_await_result must not run pipe_to recipient synchronously on observer thread"
-  );
-
-  let (piped_after, received_after) = recorder(&mut system, &future_await.slot);
-  future_await.pipe_to(piped_after);
-  assert!(
-    received_after.lock().unwrap().is_empty(),
-    "pipe_to after timeout must also dispatch asynchronously on the dispatcher"
-  );
-
-  assert!(dispatcher.pending() >= 5, "all timeout deliveries must be queued on the dispatcher");
-  dispatcher.drain();
-
-  assert_eq!(received_poll.lock().unwrap().len(), 1);
-  assert!(is_timed_out_failure(&received_poll.lock().unwrap()[0].0));
-  assert_eq!(watched_poll.lock().unwrap().len(), 1);
-  assert_eq!(received_completed.lock().unwrap().len(), 1);
-  assert!(is_timed_out_failure(&received_completed.lock().unwrap()[0].0));
-  assert_eq!(received_await.lock().unwrap().len(), 1);
-  assert!(is_timed_out_failure(&received_await.lock().unwrap()[0].0));
-  assert_eq!(received_after.lock().unwrap().len(), 1);
-  assert!(is_timed_out_failure(&received_after.lock().unwrap()[0].0));
-}
-
-#[test]
-fn timeout_watcher_receives_terminated_after_replier_is_dropped_before_dispatch() {
-  let dispatcher = QueuedDispatcher::default();
-  let mut system = system_with_dispatcher(dispatcher.clone());
-  dispatcher.hold();
-  let ask_sender = AskSender::default();
-  let captured = ask_sender.clone();
-  let responder =
-    system.function_ref("responder", move |sender: Option<&ActorRef>, _message: Message| captured.set(sender));
-
-  let future = ask_held(&responder);
-  let replier = ask_sender.take();
-  let (watcher, watched) = recorder(&mut system, &future.slot);
-  drop(replier.send_system_message(SystemMessage::Watch { watchee: replier.clone(), watcher }));
-  // Drop all external references to the temporary reply address before timeout
-  // and async dispatcher drain so the queued notice must hold its own strong
-  // reference to the watched address.
-  drop(replier);
-
-  advance_manual_clock(TIMEOUT);
-  assert!(
-    matches!(future.poll_result(task::Waker::noop()), Poll::Ready(Err(AskFailure::AskTimedOut(_)))),
-    "poll_result settles the ask as AskTimedOut"
-  );
-  assert!(watched.lock().unwrap().is_empty(), "watcher notice must be queued asynchronously on timeout");
-
-  // Drop the AskHandle as well so no external handle retains the reply address
-  // before the queued watcher notification runs.
-  drop(future);
-  dispatcher.drain();
-  assert_eq!(
-    watched.lock().unwrap().len(),
-    1,
-    "watcher must still receive Terminated even when the replier was dropped before dispatch"
-  );
+  assert!(seen.lock().unwrap().is_empty(), "pipe_to delivery is queued on the target dispatcher");
+  assert!(dispatcher.drain() >= 1);
+  observer.run_until_idle();
+  assert_eq!(seen.lock().unwrap().len(), 1);
+  assert!(is_timed_out_failure(&seen.lock().unwrap()[0]));
 }

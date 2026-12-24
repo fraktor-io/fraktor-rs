@@ -1,7 +1,0 @@
-category: 一時的（原典どおりに戻す）
-topic: 期限を過ぎ、期限のタイマがまだ走っていない ask を見たときの扱い
-pekko_source: '`actor/src/main/scala/org/apache/pekko/pattern/AskSupport.scala:717-747`（期限切れにするのは :728 で予約した処理だけで、`Future` を見ても期限は調べない）、`LightArrayRevolverScheduler.scala:188-210`（系が終わると、まだ走っていない期限は捨てられる）'
-current_behavior: '期限の予約、返事での取り消し、誰も見ない ask の期限切れは原典と同じである。fraktor では、`AskFuture` を見る操作（`is_completed`・ブロックする待ち・poll・`pipe_to`）、返信用の宛先への watch、ask 先の system の終了も待ち時計を読み、期限を過ぎていればその場で期限切れに決めて予約を消す。このとき後始末（waker と、終わりに走る処理）は、見た側のスレッドで走る。watcher と pipe の相手への知らせは dispatcher を通る。ブロックする待ちは、タイマのスレッドが遅れても期限より長く待たない。`.await` は起こされるまで poll されないので、タイマが遅れた分だけ待つ。期限を過ぎてからタイマが走る前に来た返事は、見る操作が先に無ければ、原典と同じく採用する（:615-630）。待ち時計の無いホストでは、タイマが判定するまで、見ても決まらず、system の終了は期限を捨てる。タイマが判定したあとは、見る操作も system の終了も期限切れに決める'
-issue: '#2475'
-resolution_plan: '次の PR で直す。期限切れを scheduler の処理だけが決めるようにし、見る操作と system の終了から期限の判定を外して、この項目を消す'
-status: open

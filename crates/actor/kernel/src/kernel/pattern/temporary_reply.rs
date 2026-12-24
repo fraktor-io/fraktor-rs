@@ -57,7 +57,6 @@ impl<S: ReplySink> TemporaryReply<S> {
   }
 
   /// Where the address hands its outcome.
-  #[cfg(feature = "blocking-api")]
   pub(crate) fn sink(&self) -> &S {
     &self.sink
   }
@@ -117,8 +116,11 @@ impl<S: ReplySink> TemporaryReply<S> {
         }
       },
       | SystemMessage::DeathWatchNotification { actor, existence_confirmed, address_terminated } => {
+        // `PromiseActorRef.sendSystemMessage` sends `Terminated` with `noSender`
+        // (`AskSupport.scala:617, 634`).
+        let no_sender = recipient.no_sender();
         recipient
-          .send_message(Message::new(Terminated::new(actor.clone(), existence_confirmed, address_terminated)), actor);
+          .send_message(Message::new(Terminated::new(actor, existence_confirmed, address_terminated)), no_sender);
       },
       | _ => {},
     }

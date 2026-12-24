@@ -30,13 +30,12 @@ use portable_atomic::{AtomicU32, AtomicUsize, Ordering};
 use spin::Mutex;
 
 use super::pooled_ticket_test::{executor_set_up, pooled_executor_with_clock, Counter, HeldPool};
-use crate::kernel::actor::setup::{ActorSystemSetup, ClockSetup};
 use crate::kernel::actor::actor_ref::ActorRef;
 use crate::kernel::actor::actor_system::configuration::SchedulerSettings;
 use crate::kernel::actor::actor_system::ActorSystem;
 use crate::kernel::actor::receive_timeout::{ReceiveTimeout, ReceiveTimeoutSetting};
 use crate::kernel::actor::scheduler::{FnSchedulerTask, InlineTaskExecutor, Scheduler};
-use crate::kernel::actor::setup::ActorSystemSetup;
+use crate::kernel::actor::setup::{ActorSystemSetup, ClockSetup};
 use crate::kernel::actor::supervision::ActorError;
 use crate::kernel::actor::{Actor, ActorContext, Props};
 use crate::kernel::dispatch::{DispatcherConfig, DispatcherKind, Dispatchers};
@@ -125,7 +124,11 @@ struct World {
 impl World {
   fn new(setup: ActorSystemSetup) -> Self {
     let clock = TickClock::default();
-    let system = ActorSystem::with_setup("DeadlineOrder", Arc::new(ChannelBoundary::new()), (setup).with_setup(ClockSetup::new(Arc::new(clock.clone()))));
+    let system = ActorSystem::with_setup(
+      "DeadlineOrder",
+      Arc::new(ChannelBoundary::new()),
+      (setup).with_setup(ClockSetup::new(Arc::new(clock.clone()))),
+    );
     Self { system, clock, ran: Ran::default() }
   }
 
@@ -254,7 +257,7 @@ fn a_deadline_later_than_the_drive_has_come_does_not_fire() {
     let driven = Arc::clone(&executor);
     let drive = step_by_step(move || driven.fire_timers_due_by(&|_| Some(TICK * 7)));
     let is_inside = drive.run_around(place, || {
-      executor.fire_one_receive_timeout(TICK * 5, executor.clock_sample().1);
+      executor.fire_one_receive_timeout(TICK * 5);
     });
     assert_eq!((waiting(&early), waiting(&late)), (1, 0), "the other thread came in at place {place}");
     is_inside

@@ -183,7 +183,6 @@ impl WeakEndpoint {
 
   /// Returns whether no strong handle keeps the endpoint any more, without
   /// making a strong one.
-  #[cfg(feature = "blocking-api")]
   pub(crate) fn is_gone(&self) -> bool {
     let strong = match self {
       | Self::Mailbox(mailbox) => mailbox.strong_count(),

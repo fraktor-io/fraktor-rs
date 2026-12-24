@@ -72,8 +72,12 @@ impl World {
     let clock = ManualClock::default();
     let trace = Trace::default();
     let setup = ActorSystemSetup::empty().with_setup(ClockSetup::new(Arc::new(clock.clone())));
-    let mut system =
-      ActorSystem::with_setup_and_failure_catcher("Timing", Arc::new(ChannelBoundary::new()), setup, Arc::new(UnwindCatcher));
+    let mut system = ActorSystem::with_setup_and_failure_catcher(
+      "Timing",
+      Arc::new(ChannelBoundary::new()),
+      setup,
+      Arc::new(UnwindCatcher),
+    );
     let (c, t) = (clock.clone(), trace.clone());
     let actor = system.actor_of(Props::with_context(move |context| factory(context, c.clone(), t.clone())));
     let dead = Arc::<AtomicU64>::default();

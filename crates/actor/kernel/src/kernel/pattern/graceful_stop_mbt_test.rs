@@ -46,10 +46,11 @@ use alloc::task::Wake;
 use alloc::vec::Vec;
 use core::future::Future;
 use core::pin::Pin;
+use core::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use core::task::{Context, Poll, Waker};
 use core::time::Duration;
-use std::sync::atomic::{AtomicUsize, Ordering};
 
+use fraktor_actor_port::{scheduler::TickOutcome, Clock};
 use quint_connect::{
   runner::{run_test, Config as TestRunner, TestConfig},
   Config, Driver, Result as MbtResult, State, Step,
@@ -59,11 +60,14 @@ use spin::Mutex;
 
 use crate::kernel::actor::actor_path::ActorPath;
 use crate::kernel::actor::actor_ref::ActorRef;
-use crate::kernel::actor::actor_system::configuration::DebugSettings;
+use crate::kernel::actor::actor_system::configuration::{DebugSettings, SchedulerSettings};
 use crate::kernel::actor::actor_system::ActorSystem;
 use crate::kernel::actor::error::IllegalStateException;
 use crate::kernel::actor::logging::{Debug, LogEvent};
-use crate::kernel::actor::setup::ActorSystemSetup;
+use crate::kernel::actor::scheduler::{
+  Cancellable, LightArrayRevolverScheduler, ScheduleError, Scheduler, SchedulerTask, TaskExecutor,
+};
+use crate::kernel::actor::setup::{ActorSystemSetup, ClockSetup, SchedulerSetup};
 use crate::kernel::actor::supervision::ActorError;
 use crate::kernel::actor::Actor;
 use crate::kernel::actor::ActorContext;
@@ -73,13 +77,10 @@ use crate::kernel::actor::Terminated;
 use crate::kernel::dispatch::SystemMessage;
 use crate::kernel::event::EventClass;
 use crate::kernel::message::Message;
-use crate::kernel::pattern::graceful_stop::graceful_stop_on;
+use crate::kernel::pattern::graceful_stop::graceful_stop_with;
 use crate::kernel::pattern::{AskError, GracefulStopFuture};
 use crate::kernel::sync::Arc;
-use crate::kernel::tests::{
-  advance_manual_clock, armed_decisions, assert_rejects_run_mutants, retire_manual_decisions, run_due_decisions,
-  sync_manual_clock_to_host, ChannelBoundary, RunMutant, MANUAL_ASK_TIMER,
-};
+use crate::kernel::tests::{assert_rejects_run_mutants, ChannelBoundary, RunMutant};
 
 const SPEC: &str = "../../crates/actor/bundle/specs/graceful_stop.qnt";
 const SEED: &str = "0x1649";
@@ -165,8 +166,136 @@ struct WatchLog {
   unwatched: usize,
 }
 
+#[derive(Default)]
+struct ManualClock(AtomicU64);
+
+impl ManualClock {
+  fn advance(&self, by: Duration) {
+    let nanos = u64::try_from(by.as_nanos()).expect("advance fits in u64 nanos");
+    self.0.fetch_add(nanos, Ordering::SeqCst);
+  }
+}
+
+impl Clock for ManualClock {
+  fn monotonic(&self) -> Duration {
+    Duration::from_nanos(self.0.load(Ordering::SeqCst))
+  }
+}
+
+struct TrackedScheduler {
+  inner: Arc<LightArrayRevolverScheduler>,
+  armed: Arc<AtomicUsize>,
+}
+
+struct TrackedTask {
+  inner: Arc<dyn SchedulerTask>,
+  done: Arc<AtomicBool>,
+  armed: Arc<AtomicUsize>,
+}
+
+impl TrackedTask {
+  fn finish(&self) {
+    if !self.done.swap(true, Ordering::SeqCst) {
+      self.armed.fetch_sub(1, Ordering::SeqCst);
+    }
+  }
+}
+
+impl SchedulerTask for TrackedTask {
+  fn run(&self) {
+    self.finish();
+    self.inner.run();
+  }
+}
+
+impl Drop for TrackedTask {
+  fn drop(&mut self) {
+    self.finish();
+  }
+}
+
+struct TrackedCancellable {
+  inner: Arc<dyn Cancellable>,
+  done: Arc<AtomicBool>,
+  armed: Arc<AtomicUsize>,
+}
+
+impl Cancellable for TrackedCancellable {
+  fn cancel(&self) -> bool {
+    let cancelled = self.inner.cancel();
+    if cancelled && !self.done.swap(true, Ordering::SeqCst) {
+      self.armed.fetch_sub(1, Ordering::SeqCst);
+    }
+    cancelled
+  }
+
+  fn is_cancelled(&self) -> bool {
+    self.inner.is_cancelled()
+  }
+}
+
+impl Scheduler for TrackedScheduler {
+  fn schedule_once(
+    &self,
+    delay: Duration,
+    task: Arc<dyn SchedulerTask>,
+    executor: Arc<dyn TaskExecutor>,
+  ) -> Result<Arc<dyn Cancellable>, ScheduleError> {
+    let done = Arc::new(AtomicBool::new(false));
+    let tracked_task: Arc<dyn SchedulerTask> =
+      Arc::new(TrackedTask { inner: task, done: Arc::clone(&done), armed: Arc::clone(&self.armed) });
+    self.armed.fetch_add(1, Ordering::SeqCst);
+    match self.inner.schedule_once(delay, tracked_task, executor) {
+      | Ok(cancellable) => {
+        Ok(Arc::new(TrackedCancellable { inner: cancellable, done, armed: Arc::clone(&self.armed) }))
+      },
+      | Err(error) => {
+        if !done.swap(true, Ordering::SeqCst) {
+          self.armed.fetch_sub(1, Ordering::SeqCst);
+        }
+        Err(error)
+      },
+    }
+  }
+
+  fn schedule_with_fixed_delay(
+    &self,
+    initial_delay: Duration,
+    delay: Duration,
+    task: Arc<dyn SchedulerTask>,
+    executor: Arc<dyn TaskExecutor>,
+  ) -> Result<Arc<dyn Cancellable>, ScheduleError> {
+    self.inner.schedule_with_fixed_delay(initial_delay, delay, task, executor)
+  }
+
+  fn schedule_at_fixed_rate(
+    &self,
+    initial_delay: Duration,
+    interval: Duration,
+    task: Arc<dyn SchedulerTask>,
+    executor: Arc<dyn TaskExecutor>,
+  ) -> Result<Arc<dyn Cancellable>, ScheduleError> {
+    self.inner.schedule_at_fixed_rate(initial_delay, interval, task, executor)
+  }
+
+  fn max_frequency(&self) -> f64 {
+    self.inner.max_frequency()
+  }
+
+  fn is_ticking_here(&self) -> bool {
+    self.inner.is_ticking_here()
+  }
+
+  fn close(&self) {
+    self.inner.close();
+  }
+}
+
 struct Fixture {
   system: ActorSystem,
+  clock: Arc<ManualClock>,
+  scheduler: Arc<LightArrayRevolverScheduler>,
+  armed: Arc<AtomicUsize>,
   target: ActorRef,
   target_log: Arc<Mutex<TargetLog>>,
   watch_log: Arc<Mutex<WatchLog>>,
@@ -184,9 +313,15 @@ struct Fixture {
 
 impl Fixture {
   fn new(read: Read) -> Self {
-    retire_manual_decisions();
-    sync_manual_clock_to_host();
-    let setup = ActorSystemSetup::empty().and(DebugSettings::defaults().with_lifecycle(true));
+    let clock = Arc::new(ManualClock::default());
+    let armed = Arc::new(AtomicUsize::new(0));
+    let scheduler =
+      Arc::new(LightArrayRevolverScheduler::new(SchedulerSettings::defaults(), clock.clone() as Arc<dyn Clock>));
+    let tracked = Arc::new(TrackedScheduler { inner: Arc::clone(&scheduler), armed: Arc::clone(&armed) });
+    let setup = ActorSystemSetup::empty()
+      .and(DebugSettings::defaults().with_lifecycle(true))
+      .with_setup(ClockSetup::new(clock.clone() as Arc<dyn Clock>))
+      .with_setup(SchedulerSetup::new(move |_, _, _| tracked.clone() as Arc<dyn Scheduler>));
     let mut system = ActorSystem::with_setup("GracefulStopMBT", Arc::new(ChannelBoundary::new()), setup);
     let target_log = Arc::new(Mutex::new(TargetLog::default()));
     let log = target_log.clone();
@@ -211,6 +346,9 @@ impl Fixture {
     system.run_until_idle();
     Self {
       system,
+      clock,
+      scheduler,
+      armed,
       target,
       target_log,
       watch_log,
@@ -225,7 +363,8 @@ impl Fixture {
   }
 
   fn start(&mut self) {
-    self.stop = Some(graceful_stop_on(&self.target, TIMEOUT, Message::new(Linger), MANUAL_ASK_TIMER));
+    self.stop = Some(graceful_stop_with(&self.target, TIMEOUT, Message::new(Linger)));
+    let _ = self.scheduler.next_tick();
   }
 
   /// Watches the temporary watcher from another reference, which gets the
@@ -278,8 +417,8 @@ impl Fixture {
         self.watcher()?.tell(Terminated::new(other, true, false), self.target.no_sender());
       },
       | "Expire" => {
-        advance_manual_clock(EXPIRE_BY);
-        run_due_decisions();
+        self.clock.advance(EXPIRE_BY);
+        while self.scheduler.next_tick() == TickOutcome::Advanced {}
       },
       | "DropFuture" => {
         drop(self.stop.take());
@@ -344,7 +483,7 @@ impl Fixture {
       let log = self.watch_log.lock();
       (log.watched.len(), log.unwatched)
     };
-    let deadline_armed = armed_decisions() > 0;
+    let deadline_armed = self.armed.load(Ordering::SeqCst) > 0;
     let outcome = match (&self.stop, self.dropped, self.read) {
       | (_, true, _) => Outcome::Unread,
       | (None, false, _) => Outcome::Pending,

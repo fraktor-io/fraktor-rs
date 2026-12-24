@@ -267,7 +267,11 @@ impl World {
     let setup = ActorSystemSetup::empty()
       .with_setup(SchedulerSettings::new(TICK))
       .with_setup(Dispatchers::with_defaults().with_executor_settings(DEFAULT_DISPATCHER_ID, one_message));
-    let mut system = ActorSystem::with_setup("SystemSchedulerDrive", Arc::new(boundary), (setup).with_setup(ClockSetup::new(Arc::clone(&clock) as Arc<dyn Clock>)));
+    let mut system = ActorSystem::with_setup(
+      "SystemSchedulerDrive",
+      Arc::new(boundary),
+      (setup).with_setup(ClockSetup::new(Arc::clone(&clock) as Arc<dyn Clock>)),
+    );
     system.register_not_influence_receive_timeout::<Payload>();
     system.register_not_influence_receive_timeout::<StartTimer>();
     system.register_not_influence_receive_timeout::<Work>();

@@ -385,7 +385,11 @@ impl Shutdown {
     let setup =
       ActorSystemSetup::empty().with_setup(settings).with_setup(SchedulerSettings::new(TICK).with_ticks_per_wheel(32));
     let clock = Arc::new(ManualClock { nanos: AtomicU64::new(0) });
-    let mut system = ActorSystem::with_setup("CoordinatedShutdownSpec", Arc::new(ChannelBoundary::new()), (setup).with_setup(ClockSetup::new(Arc::clone(&clock) as Arc<dyn Clock>)));
+    let mut system = ActorSystem::with_setup(
+      "CoordinatedShutdownSpec",
+      Arc::new(ChannelBoundary::new()),
+      (setup).with_setup(ClockSetup::new(Arc::clone(&clock) as Arc<dyn Clock>)),
+    );
     let logs = Arc::new(Mutex::new(Vec::new()));
     let recorded = Arc::clone(&logs);
     let collector = system.function_ref("coordinatedShutdownLogs", move |_: Option<&ActorRef>, message: Message| {

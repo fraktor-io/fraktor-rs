@@ -151,7 +151,11 @@ impl Harness {
   fn start(name: &str, initial_count: usize) -> Self {
     let setup = ActorSystemSetup::empty().with_setup(SchedulerSettings::new(TICK).with_ticks_per_wheel(64));
     let clock = Arc::new(ManualClock { nanos: AtomicU64::new(0) });
-    let mut system = ActorSystem::with_setup(name, Arc::new(ChannelBoundary::new()), (setup).with_setup(ClockSetup::new(Arc::clone(&clock) as Arc<dyn Clock>)));
+    let mut system = ActorSystem::with_setup(
+      name,
+      Arc::new(ChannelBoundary::new()),
+      (setup).with_setup(ClockSetup::new(Arc::clone(&clock) as Arc<dyn Clock>)),
+    );
 
     let stopped_paths = Arc::new(Mutex::new(BTreeSet::new()));
     let head_alive = Arc::new(AtomicBool::new(true));

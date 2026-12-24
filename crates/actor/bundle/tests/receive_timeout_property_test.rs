@@ -46,8 +46,8 @@
 // These properties are outside the original suite and are not counted in
 // the ledger.
 
-use fraktor_actor_kernel::kernel::actor::setup::{ActorSystemSetup, ClockSetup};
 use core::time::Duration;
+use fraktor_actor_kernel::kernel::actor::setup::{ActorSystemSetup, ClockSetup};
 
 use std::collections::VecDeque;
 use std::panic::{self, AssertUnwindSafe};

@@ -99,12 +99,13 @@ module ask_pipe_timeout {
     s.outcome != TimedOut,
     transition(if (s.systemTerminated) s else complete(s, TimedOut), Expire),
   }
-  // An observer (`is_completed`, `poll`, `try_await_result`) observes a passed
-  // deadline: settles as TimedOut and queues timeout deliveries on the
-  // dispatcher without running them on the observer thread (#164).
+  // An observer (`is_completed`, `poll`, `try_await_result`) looks at the ask
+  // after the clock has passed the deadline, before the asked system's
+  // scheduler ticks: a look never expires the ask (#2475). Only the scheduler
+  // of the asked recipient's system ends the ask at its deadline.
   action look: bool = all {
     s.outcome != TimedOut,
-    transition(if (s.systemTerminated) s else complete(s, TimedOut), Look),
+    transition(s, Look),
   }
   // The dispatcher runs all queued deliveries.
   action dispatch: bool =
@@ -212,11 +213,13 @@ module ask_pipe_timeout {
 
   run pipeThenLookThenDispatchTest = init
     .then(pipeFirst).expect(s.outcome == Pending and s.first.queued == 0 and invariant)
-    .then(look).expect(s.outcome == TimedOut and s.first.queued == 1 and s.first.failures == 0 and s.observerDeliveries == 0 and invariant)
+    .then(look).expect(s.outcome == Pending and s.first.queued == 0 and s.first.failures == 0 and s.observerDeliveries == 0 and invariant)
+    .then(expire).expect(s.outcome == TimedOut and s.first.queued == 1 and s.first.failures == 0 and s.observerDeliveries == 0 and invariant)
     .then(dispatch).expect(s.outcome == TimedOut and s.first.queued == 0 and s.first.failures == 1 and s.observerDeliveries == 0 and invariant)
 
   run lookThenPipeThenDispatchTest = init
-    .then(look).expect(s.outcome == TimedOut and s.observerDeliveries == 0 and invariant)
+    .then(look).expect(s.outcome == Pending and s.observerDeliveries == 0 and invariant)
+    .then(expire).expect(s.outcome == TimedOut and s.observerDeliveries == 0 and invariant)
     .then(pipeFirst).expect(s.first.queued == 1 and s.first.failures == 0 and invariant)
     .then(dispatch).expect(s.first.queued == 0 and s.first.failures == 1 and invariant)
 

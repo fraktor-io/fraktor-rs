@@ -14,8 +14,8 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-use fraktor_actor_kernel::kernel::actor::setup::{ActorSystemSetup, ClockSetup};
 use core::time::Duration;
+use fraktor_actor_kernel::kernel::actor::setup::{ActorSystemSetup, ClockSetup};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -52,7 +52,11 @@ fn system(name: &str) -> ActorSystem {
 }
 
 fn system_with_clock(name: &str, clock: Arc<ManualClock>) -> ActorSystem {
-  ActorSystem::with_setup(name, Arc::new(ChannelBoundary::new()), ActorSystemSetup::empty().with_setup(ClockSetup::new(clock)))
+  ActorSystem::with_setup(
+    name,
+    Arc::new(ChannelBoundary::new()),
+    ActorSystemSetup::empty().with_setup(ClockSetup::new(clock)),
+  )
 }
 
 #[test]

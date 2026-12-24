@@ -56,8 +56,8 @@ use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_kernel::kernel::actor::actor_path::ActorPath;
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
 use fraktor_actor_kernel::kernel::actor::actor_selection::{ResolveOneError, ResolveOneFuture};
-use fraktor_actor_kernel::kernel::actor::setup::{ActorSystemSetup, ClockSetup};
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
+use fraktor_actor_kernel::kernel::actor::setup::{ActorSystemSetup, ClockSetup};
 use fraktor_actor_kernel::kernel::pattern::{AskError, AskFuture};
 use fraktor_actor_kernel::kernel::timing::timeout::Timeout;
 use fraktor_actor_port::Clock;
@@ -193,7 +193,8 @@ impl Clock for MutableSecondsClock {
 impl SelectionAskDriver {
   fn new(read: Read) -> Self {
     let clock_secs = Arc::new(std::sync::atomic::AtomicU64::new(10));
-    let setup = ActorSystemSetup::empty().with_setup(ClockSetup::new(Arc::new(MutableSecondsClock(Arc::clone(&clock_secs)))));
+    let setup =
+      ActorSystemSetup::empty().with_setup(ClockSetup::new(Arc::new(MutableSecondsClock(Arc::clone(&clock_secs)))));
     let mut system = ActorSystem::with_setup("SelectionAskModel", Arc::new(ChannelBoundary::new()), setup);
     let probe = TestProbe::new(&mut system);
     let target = system.actor_of_named(echo_actor_props(), "identify-target").expect("spawn identify target");

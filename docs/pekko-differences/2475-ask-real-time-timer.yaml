@@ -1,7 +1,0 @@
-category: 一時的（原典どおりに戻す）
-topic: ask の期限を持つタイマ
-pekko_source: '`actor/src/main/scala/org/apache/pekko/pattern/AskSupport.scala:725-728`（ask 先の system の scheduler に予約する）、`actor/src/main/scala/org/apache/pekko/actor/LightArrayRevolverScheduler.scala:188-210`（system の終了で捨てる）'
-current_behavior: 'fraktor の ask の期限は、system の scheduler ではなく、実行ホストが結ぶ実時間のタイマ（`DeadlineTimer`。プロセスに 1 つ）に予約する。そのため、期限は tick に切り上げられず、`pekko.scheduler.*` の設定に従わず、手で進める scheduler（`ManualTime`）でも進まない。手で回す system でも、誰も回さなくても期限で終わる。system が終わると期限を捨てることと、終わった system への期限つきの ask を断ることは、原典と同じである。ただし、期限を捨てる時点と断る時点は system の終了で、原典はスケジューラを閉じる時点（終了コールバックの後）である'
-issue: '#2475'
-resolution_plan: '次の PR で直す。期限を ask 先の system の scheduler に予約し（`scheduleOnce`）、この項目を消す'
-status: open

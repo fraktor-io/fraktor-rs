@@ -22,8 +22,8 @@
 // `ManualClock(Mutex<Duration>)` so no test sleeps or depends on wall-clock
 // timing.
 
-use fraktor_actor_kernel::kernel::actor::setup::{ActorSystemSetup, ClockSetup};
 use core::time::Duration;
+use fraktor_actor_kernel::kernel::actor::setup::{ActorSystemSetup, ClockSetup};
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -140,7 +140,8 @@ fn worker_under(spec: &FraktorSpec, boss: &ActorRef) -> (ActorRef, Arc<AtomicUsi
 #[test]
 fn one_for_one_submillisecond_window_reopens_at_1ms_plus_1ns() {
   let clock = Arc::new(ManualClock::new(Duration::ZERO));
-  let mut spec = FraktorSpec::with_setup(SPEC_SYSTEM_NAME, ActorSystemSetup::empty().with_setup(ClockSetup::new(clock.clone())));
+  let mut spec =
+    FraktorSpec::with_setup(SPEC_SYSTEM_NAME, ActorSystemSetup::empty().with_setup(ClockSetup::new(clock.clone())));
   let strategy = SupervisorStrategy::one_for_one_with_window(
     RestartLimit::new(1),
     RestartWindow::Within(Duration::from_micros(1_500)),
@@ -170,7 +171,8 @@ fn one_for_one_submillisecond_window_reopens_at_1ms_plus_1ns() {
 #[test]
 fn one_for_one_submillisecond_window_stops_at_1ms_inclusive_boundary() {
   let clock = Arc::new(ManualClock::new(Duration::ZERO));
-  let mut spec = FraktorSpec::with_setup(SPEC_SYSTEM_NAME, ActorSystemSetup::empty().with_setup(ClockSetup::new(clock.clone())));
+  let mut spec =
+    FraktorSpec::with_setup(SPEC_SYSTEM_NAME, ActorSystemSetup::empty().with_setup(ClockSetup::new(clock.clone())));
   let strategy = SupervisorStrategy::one_for_one_with_window(
     RestartLimit::new(1),
     RestartWindow::Within(Duration::from_micros(1_500)),
@@ -196,7 +198,8 @@ fn one_for_one_submillisecond_window_stops_at_1ms_inclusive_boundary() {
 #[test]
 fn all_for_one_submillisecond_window_reopens_for_all_siblings_at_1200us() {
   let clock = Arc::new(ManualClock::new(Duration::ZERO));
-  let mut spec = FraktorSpec::with_setup(SPEC_SYSTEM_NAME, ActorSystemSetup::empty().with_setup(ClockSetup::new(clock.clone())));
+  let mut spec =
+    FraktorSpec::with_setup(SPEC_SYSTEM_NAME, ActorSystemSetup::empty().with_setup(ClockSetup::new(clock.clone())));
   let strategy = SupervisorStrategy::all_for_one(1, RestartWindow::Within(Duration::from_micros(1_500)));
   let boss = supervisor(&mut spec, strategy);
   let (first, first_pings, first_restarts) = worker_under(&spec, &boss);
@@ -229,7 +232,8 @@ fn all_for_one_submillisecond_window_reopens_for_all_siblings_at_1200us() {
 #[test]
 fn one_for_one_thirty_day_window_reopens_after_int_max_millis_plus_1ns() {
   let clock = Arc::new(ManualClock::new(Duration::ZERO));
-  let mut spec = FraktorSpec::with_setup(SPEC_SYSTEM_NAME, ActorSystemSetup::empty().with_setup(ClockSetup::new(clock.clone())));
+  let mut spec =
+    FraktorSpec::with_setup(SPEC_SYSTEM_NAME, ActorSystemSetup::empty().with_setup(ClockSetup::new(clock.clone())));
   let strategy = SupervisorStrategy::one_for_one_with_window(RestartLimit::new(1), RestartWindow::Within(THIRTY_DAYS))
     .with_decider(restart_on_throwable);
   let boss = supervisor(&mut spec, strategy);
@@ -255,7 +259,8 @@ fn one_for_one_thirty_day_window_reopens_after_int_max_millis_plus_1ns() {
 #[test]
 fn one_for_one_thirty_day_window_stops_at_int_max_millis_inclusive_boundary() {
   let clock = Arc::new(ManualClock::new(Duration::ZERO));
-  let mut spec = FraktorSpec::with_setup(SPEC_SYSTEM_NAME, ActorSystemSetup::empty().with_setup(ClockSetup::new(clock.clone())));
+  let mut spec =
+    FraktorSpec::with_setup(SPEC_SYSTEM_NAME, ActorSystemSetup::empty().with_setup(ClockSetup::new(clock.clone())));
   let strategy = SupervisorStrategy::one_for_one_with_window(RestartLimit::new(1), RestartWindow::Within(THIRTY_DAYS))
     .with_decider(restart_on_throwable);
   let boss = supervisor(&mut spec, strategy);
@@ -277,7 +282,8 @@ fn one_for_one_thirty_day_window_stops_at_int_max_millis_inclusive_boundary() {
 #[test]
 fn all_for_one_thirty_day_window_reopens_for_all_siblings_at_25_days() {
   let clock = Arc::new(ManualClock::new(Duration::ZERO));
-  let mut spec = FraktorSpec::with_setup(SPEC_SYSTEM_NAME, ActorSystemSetup::empty().with_setup(ClockSetup::new(clock.clone())));
+  let mut spec =
+    FraktorSpec::with_setup(SPEC_SYSTEM_NAME, ActorSystemSetup::empty().with_setup(ClockSetup::new(clock.clone())));
   let strategy = SupervisorStrategy::all_for_one(1, RestartWindow::Within(THIRTY_DAYS));
   let boss = supervisor(&mut spec, strategy);
   let (first, first_pings, first_restarts) = worker_under(&spec, &boss);
@@ -314,7 +320,8 @@ fn all_for_one_thirty_day_window_reopens_for_all_siblings_at_25_days() {
 #[test]
 fn one_for_one_thirty_day_window_stops_on_third_failure_within_window() {
   let clock = Arc::new(ManualClock::new(Duration::ZERO));
-  let mut spec = FraktorSpec::with_setup(SPEC_SYSTEM_NAME, ActorSystemSetup::empty().with_setup(ClockSetup::new(clock)));
+  let mut spec =
+    FraktorSpec::with_setup(SPEC_SYSTEM_NAME, ActorSystemSetup::empty().with_setup(ClockSetup::new(clock)));
   let strategy = SupervisorStrategy::one_for_one_with_window(RestartLimit::new(2), RestartWindow::Within(THIRTY_DAYS))
     .with_decider(restart_on_throwable);
   let boss = supervisor(&mut spec, strategy);
@@ -347,7 +354,8 @@ fn one_for_one_thirty_day_window_stops_on_third_failure_within_window() {
 #[test]
 fn all_for_one_thirty_day_window_stops_on_third_failure_within_window() {
   let clock = Arc::new(ManualClock::new(Duration::ZERO));
-  let mut spec = FraktorSpec::with_setup(SPEC_SYSTEM_NAME, ActorSystemSetup::empty().with_setup(ClockSetup::new(clock)));
+  let mut spec =
+    FraktorSpec::with_setup(SPEC_SYSTEM_NAME, ActorSystemSetup::empty().with_setup(ClockSetup::new(clock)));
   let strategy = SupervisorStrategy::all_for_one(2, RestartWindow::Within(THIRTY_DAYS));
   let boss = supervisor(&mut spec, strategy);
   let (first, first_pings, first_restarts) = worker_under(&spec, &boss);

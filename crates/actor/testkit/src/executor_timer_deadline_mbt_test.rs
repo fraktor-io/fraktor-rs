@@ -307,7 +307,11 @@ impl World {
   fn new(tick: Duration) -> Self {
     let setup = ActorSystemSetup::empty().with_setup(SchedulerSettings::new(tick));
     let clock = ControlledClock::at(0);
-    let mut system = ActorSystem::with_setup("ExecutorTimerDeadlineMbt", Arc::new(ChannelBoundary::new()), (setup).with_setup(ClockSetup::new(Arc::new(clock.clone()))));
+    let mut system = ActorSystem::with_setup(
+      "ExecutorTimerDeadlineMbt",
+      Arc::new(ChannelBoundary::new()),
+      (setup).with_setup(ClockSetup::new(Arc::new(clock.clone()))),
+    );
     let receive_fired = Arc::new(AtomicU64::new(0));
     let fired = Arc::clone(&receive_fired);
     let receiver = system.actor_of(Props::new(move || ReceiveTimeoutCounter { fired: Arc::clone(&fired) }));

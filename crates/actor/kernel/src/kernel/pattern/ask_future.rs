@@ -28,6 +28,7 @@ use core::fmt;
 use core::future::Future;
 use core::pin::Pin;
 use core::task::{Context, Poll};
+#[cfg(feature = "blocking-api")]
 use core::time::Duration;
 
 use crate::kernel::actor::actor_ref::ActorRef;
@@ -36,14 +37,13 @@ use crate::kernel::actor::actor_selection::ActorSelection;
 use crate::kernel::actor::actor_system::blocking::WaitDeadline;
 use crate::kernel::message::Message;
 use crate::kernel::pattern::{
-  AskDeadline, AskError, AskFailure, AskHandle, AskStart, AskTimer, NonPositiveAskTimeoutError, StopOnUnwind,
-  UNBUILT_QUESTION_TYPE,
+  AskDeadline, AskError, AskFailure, AskHandle, AskStart, NonPositiveAskTimeoutError, UNBUILT_QUESTION_TYPE,
 };
 use crate::kernel::routing::AskTimeoutException;
 use crate::kernel::sync::Arc;
 use crate::kernel::timing::timeout::Timeout;
 
-#[cfg(test)]
+#[cfg(all(test, feature = "blocking-api"))]
 #[path = "ask_future_test.rs"]
 mod tests;
 
@@ -91,11 +91,18 @@ impl AskFuture {
     self.handle.is_completed()
   }
 
+  /// Returns the scheduler refusal message if this ask failed at start because
+  /// the asked system's scheduler rejected the timeout reservation (#2475).
+  pub fn scheduler_refusal(&self) -> Option<String> {
+    self.handle.scheduler_refusal()
+  }
+
   /// Waits for the reply using `max` as the waiting limit.
   ///
   /// # Panics
   ///
   /// Panics if the wait or the ask expires before a reply is returned.
+  #[cfg(feature = "blocking-api")]
   pub fn await_result(&self, max: Duration) -> Message {
     match self.try_await_result(max) {
       | Ok(message) => message,
@@ -116,6 +123,7 @@ impl AskFuture {
   /// Returns [`AskError::WaitTimedOut`] when this wait's limit passes first,
   /// [`AskError::AskTimedOut`] when the ask's own deadline passed, and
   /// [`AskError::Failed`] when the ask completed with a failure.
+  #[cfg(feature = "blocking-api")]
   pub fn try_await_result(&self, max: Duration) -> Result<Message, AskError> {
     self.handle.try_await_result(max).map_err(ask_error)
   }
@@ -179,6 +187,7 @@ impl Drop for AskFuture {
 fn ask_error(failure: AskFailure) -> AskError {
   match failure {
     | AskFailure::AskTimedOut(cause) => AskError::AskTimedOut(cause),
+    #[cfg(feature = "blocking-api")]
     | AskFailure::WaitTimedOut => AskError::WaitTimedOut,
     | AskFailure::Failed(cause) => AskError::Failed(cause),
   }
@@ -275,15 +284,12 @@ impl ActorRef {
     }
     let prefix = self.path().name().replace('/', "_");
     let deadline = AskDeadline::from_timeout(timeout, self, deadline_type, sender);
-    let (handle, built) =
-      self.start_ask_returning(&prefix, deadline, AskTimer::LINKED, |replier| (build(replier.clone()), replier));
+    let (handle, built) = self.start_ask_returning(&prefix, deadline, |replier| (build(replier.clone()), replier));
     if let Some((message, replier)) = built {
-      let unwind = StopOnUnwind::new(replier.clone());
       if message.payload_type_name() != deadline_type {
         handle.name_question(self, timeout, message.payload_type_name(), sender);
       }
       self.tell(message, replier);
-      unwind.disarm();
     }
     AskFuture::new(handle)
   }
@@ -320,7 +326,7 @@ impl ActorRef {
       | AskStart::Send => {
         let prefix = self.path().name().replace('/', "_");
         let deadline = AskDeadline::from_timeout(timeout, self, UNBUILT_QUESTION_TYPE, None);
-        self.start_ask_returning(&prefix, deadline, AskTimer::LINKED, |reply_to| reply_to)
+        self.start_ask_returning(&prefix, deadline, |reply_to| reply_to)
       },
     };
     // A refused deadline has no reply address and builds nothing, as
@@ -349,7 +355,7 @@ impl ActorRef {
 
   fn start_ask(&self, message: Message, deadline: AskDeadline) -> AskFuture {
     let prefix = self.path().name().replace('/', "_");
-    AskFuture::new(self.start_ask_with(&prefix, deadline, AskTimer::LINKED, |replier| self.tell(message, replier)))
+    AskFuture::new(self.start_ask_with(&prefix, deadline, |replier| self.tell(message, replier)))
   }
 }
 
@@ -361,12 +367,11 @@ impl ActorSelection {
   /// reply handle is passed as the sender to [`ActorSelection::tell`], and the
   /// returned future completes when the first matching actor replies.
   pub fn ask<M: Any + Send + Sync>(&self, message: M) -> AskFuture {
-    AskFuture::new(self.anchor().start_ask_with(
-      &self.temp_name_prefix(),
-      AskDeadline::Unspecified,
-      AskTimer::LINKED,
-      |replier| self.tell(message, replier),
-    ))
+    AskFuture::new(
+      self
+        .anchor()
+        .start_ask_with(&self.temp_name_prefix(), AskDeadline::Unspecified, |replier| self.tell(message, replier)),
+    )
   }
 
   /// Sends a question to this selection whose result expires after `timeout`,
@@ -429,17 +434,14 @@ impl ActorSelection {
       return AskFuture::new(AskHandle::not_sent(Arc::new(cause)));
     }
     let deadline = AskDeadline::from_timeout(timeout, self, deadline_type, sender);
-    let (handle, built) =
-      self.anchor().start_ask_returning(&self.temp_name_prefix(), deadline, AskTimer::LINKED, |replier| {
-        (build(replier.clone()), replier)
-      });
+    let (handle, built) = self
+      .anchor()
+      .start_ask_returning(&self.temp_name_prefix(), deadline, |replier| (build(replier.clone()), replier));
     if let Some((message, replier)) = built {
-      let unwind = StopOnUnwind::new(replier.clone());
       if message.payload_type_name() != deadline_type {
         handle.name_question(self, timeout, message.payload_type_name(), sender);
       }
       self.tell(message, replier);
-      unwind.disarm();
     }
     AskFuture::new(handle)
   }

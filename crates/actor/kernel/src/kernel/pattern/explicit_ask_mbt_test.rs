@@ -70,7 +70,7 @@ const RUNS: [&str; 22] = [
   "reentrantReplyCompletesBeforeTheQuestionTest",
   "reentrantReplyAfterTheDeadlineIsADeadLetterTest",
   "slowFactoryTimesOutUnnamedTest",
-  "panickingFactoryClosesTheAddressTest",
+  "panickingFactoryLeavesAddressForSchedulerTest",
   "selectionAfterTerminationSkipsTheFactoryTest",
   "namedSenderExpiryNamesItTest",
   "namedSenderSlowFactoryNamesItTest",
@@ -578,12 +578,13 @@ fn an_explicit_ask_rejects_each_mutant_of_its_spec() {
       at: "Expire",
       differs: outcome,
     },
-    // A panicking factory leaves the temporary address registered.
+    // #2475: a panicking factory closes the temporary address on unwind
+    // instead of leaving it to the scheduler's timeout (AskSupport.scala L411-416).
     RunMutant {
-      name: "panicking-factory-leaks-the-address",
-      from: "{ ...r, outcome: FactoryPanicked, builtFor: TempAddress, factoryCalls: r.factoryCalls + 1 }",
-      to: "{ ...r, outcome: FactoryPanicked, builtFor: TempAddress, factoryCalls: r.factoryCalls + 1, tempOpen: true }",
-      run: "panickingFactoryClosesTheAddressTest",
+      name: "panicking-factory-closes-the-address",
+      from: "{ ...r, outcome: FactoryPanicked, builtFor: TempAddress, factoryCalls: r.factoryCalls + 1, tempOpen: true }",
+      to: "{ ...r, outcome: FactoryPanicked, builtFor: TempAddress, factoryCalls: r.factoryCalls + 1, tempOpen: false }",
+      run: "panickingFactoryLeavesAddressForSchedulerTest",
       at: "AskPanicking",
       differs: temp,
     },

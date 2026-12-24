@@ -174,7 +174,11 @@ impl World {
   fn new(tick_ms: u64) -> Self {
     let settings = SchedulerSettings::new(Duration::from_millis(tick_ms));
     let clock = Arc::new(ManualClock::default());
-    let mut system = TracedSystem::new("FsmTimingClock", (ActorSystemSetup::empty().with_setup(settings)).with_setup(ClockSetup::new(Arc::clone(&clock) as Arc<dyn Clock>)));
+    let mut system = TracedSystem::new(
+      "FsmTimingClock",
+      (ActorSystemSetup::empty().with_setup(settings))
+        .with_setup(ClockSetup::new(Arc::clone(&clock) as Arc<dyn Clock>)),
+    );
     let on_transition = OnTransition::default();
     let (of_machine, handler) = (Arc::clone(&clock), Arc::clone(&on_transition));
     let fsm = TestFsmRef::new(&mut system, move |context| machine(context, &of_machine, &handler));

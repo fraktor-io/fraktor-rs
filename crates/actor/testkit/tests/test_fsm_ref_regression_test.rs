@@ -805,7 +805,10 @@ fn transition_timer(context: &mut ActorContext<'_>, deliveries: TimerDeliveries,
 
 fn check_transition_timer(fail: bool, settle_before_read: bool) {
   let clock = ManualClock::new();
-  let mut spec = FraktorSpec::with_setup(SPEC_SYSTEM_NAME, ActorSystemSetup::empty().with_setup(ClockSetup::new(Arc::new(clock.clone()))));
+  let mut spec = FraktorSpec::with_setup(
+    SPEC_SYSTEM_NAME,
+    ActorSystemSetup::empty().with_setup(ClockSetup::new(Arc::new(clock.clone()))),
+  );
   let system = spec.system_mut();
   let deliveries = TimerDeliveries::default();
   let log = deliveries.clone();
@@ -896,7 +899,10 @@ fn write_during_receive(
   initial: StateSnapshot,
   requests: impl IntoIterator<Item = StateSnapshot>,
 ) -> Vec<StateObservation> {
-  let mut spec = FraktorSpec::with_setup(SPEC_SYSTEM_NAME, ActorSystemSetup::empty().with_setup(ClockSetup::new(Arc::new(ManualClock::new()))));
+  let mut spec = FraktorSpec::with_setup(
+    SPEC_SYSTEM_NAME,
+    ActorSystemSetup::empty().with_setup(ClockSetup::new(Arc::new(ManualClock::new()))),
+  );
   let target = Arc::new(TestFsmRef::new(spec.system_mut(), |context| {
     clock_machine(context, Log::default(), Some(Duration::from_secs(60)))
   }));
@@ -1342,7 +1348,10 @@ fn clockless_default_failure_precedes_the_same_frames_self_stop() {
 
 fn check_set_state_transition_timer_deadline_from_call_site(fail: bool) {
   let clock = ManualClock::new();
-  let mut spec = FraktorSpec::with_setup(SPEC_SYSTEM_NAME, ActorSystemSetup::empty().with_setup(ClockSetup::new(Arc::new(clock.clone()))));
+  let mut spec = FraktorSpec::with_setup(
+    SPEC_SYSTEM_NAME,
+    ActorSystemSetup::empty().with_setup(ClockSetup::new(Arc::new(clock.clone()))),
+  );
   let system = spec.system_mut();
   let deliveries = TimerDeliveries::default();
   let log = deliveries.clone();
@@ -1798,7 +1807,10 @@ struct StoppedFsmStateTimers {
 // `DeadLetter.sender` (`FSM.scala:901-904`, `Actor.scala:518`).
 fn stop_fsm_with_pending_state_timers() -> StoppedFsmStateTimers {
   let clock = ManualClock::new();
-  let mut spec = FraktorSpec::with_setup(SPEC_SYSTEM_NAME, ActorSystemSetup::empty().with_setup(ClockSetup::new(Arc::new(clock.clone()))));
+  let mut spec = FraktorSpec::with_setup(
+    SPEC_SYSTEM_NAME,
+    ActorSystemSetup::empty().with_setup(ClockSetup::new(Arc::new(clock.clone()))),
+  );
 
   let dead_letters: Arc<Mutex<Vec<DeadLetter>>> = Arc::new(Mutex::new(Vec::new()));
   let sink = dead_letters.clone();
