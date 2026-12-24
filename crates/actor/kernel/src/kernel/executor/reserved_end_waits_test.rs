@@ -623,3 +623,62 @@ fn hand_driven_user_boundary_messages_reach_system_dead_letter_subscriber() {
   flood.join().expect("flood thread stops");
   assert!(system.when_terminated().is_completed(), "system must terminate even under continuous boundary sends");
 }
+
+// #2639: All three execution paths (`run_task`, `run_ticket_task`,
+// `drain_calling_thread`) must unwind in the order: release `/user` turn ->
+// mark system fatal -> leave run frame, so neither `/user`'s next decision nor
+// termination callbacks are lost.
+#[test]
+fn fatal_run_end_orders_turn_mark_and_frame_across_all_paths() {
+  let source = include_str!("executor_value.rs");
+
+  // 1. `run_task`: `in_run` declared before `fatal`, `turn` bound after `fatal`.
+  let run_task_start = source.find("pub(super) fn run_task(").expect("run_task");
+  let run_task_body = &source[run_task_start..run_task_start + source[run_task_start..].find("\n  }\n").unwrap()];
+  let rt_in_run = run_task_body.find("InRunGuard::try_enter").expect("run_task in_run");
+  let rt_fatal = run_task_body.find("FatalOnUnwind::delivery").expect("run_task fatal");
+  let rt_turn = run_task_body.find("let turn = turn;").expect("run_task turn binding after fatal");
+  assert!(rt_in_run < rt_fatal && rt_fatal < rt_turn, "run_task unwind must be turn -> fatal -> in_run");
+
+  // 2. `run_ticket_task`: `in_run` is parameter, `turn` bound after `fatal`.
+  let ticket_start = source.find("pub(super) fn run_ticket_task(").expect("run_ticket_task");
+  let ticket_body = &source[ticket_start..ticket_start + source[ticket_start..].find("\n  }\n").unwrap()];
+  let tk_fatal = ticket_body.find("FatalOnUnwind::delivery").expect("run_ticket_task fatal");
+  let tk_turn = ticket_body.find("let turn = turn;").expect("run_ticket_task turn binding after fatal");
+  assert!(tk_fatal < tk_turn, "run_ticket_task unwind must be turn -> fatal -> in_run");
+
+  // 3. `drain_calling_thread`: `in_run` declared before `fatal`.
+  let ctd_start = source.find("fn drain_calling_thread(").expect("drain_calling_thread");
+  let ctd_body = &source[ctd_start..ctd_start + source[ctd_start..].find("\n  }\n").unwrap()];
+  let ctd_in_run = ctd_body.find("InRunGuard::try_enter").expect("drain_calling_thread in_run");
+  let ctd_fatal = ctd_body.find("FatalOnUnwind::delivery").expect("drain_calling_thread fatal");
+  assert!(ctd_in_run < ctd_fatal, "drain_calling_thread unwind must be fatal -> in_run");
+
+  // 4. Runtime verification: fatal Drop unwind runs termination callback once.
+  struct PanicOnDrop;
+  impl Actor for PanicOnDrop {
+    fn receive(&mut self, _: &mut ActorContext<'_>, _: Message) -> Result<(), ActorError> {
+      Ok(())
+    }
+  }
+  impl Drop for PanicOnDrop {
+    fn drop(&mut self) {
+      panic!("fatal drop");
+    }
+  }
+  let bench = Bench::new("FatalRunEndCallbacks");
+  let callbacks = Arc::new(AtomicUsize::new(0));
+  let cb = Arc::clone(&callbacks);
+  Executor::register_on_termination(&bench.executor, move || {
+    cb.fetch_add(1, Ordering::AcqRel);
+  })
+  .expect("callback registered");
+  let actor = bench.executor.try_spawn_user(Props::new(|| PanicOnDrop), None).unwrap();
+  bench.executor.run_until_idle();
+  Executor::lend(&bench.executor, |e| e.stop(&actor));
+  let _ = panic::catch_unwind(AssertUnwindSafe(|| {
+    Executor::drain(&bench.executor, |e| e.run_until_idle());
+  }));
+  assert!(bench.executor.is_terminated(), "system terminated after fatal drop");
+  assert_eq!(callbacks.load(Ordering::Acquire), 1, "termination callback must run exactly once");
+}
