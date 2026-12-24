@@ -1,0 +1,18 @@
+{
+  "issue": 2483,
+  "behavior": "Rejected actor start propagates RejectedExecution on context.actor_of (retaining plain children, rolling back and freeing router names including fixed/resizable pool initial_resize, reporting 2N + 1 errors when parent is suspended N times) and fails the guardian on system.actor_of",
+  "spec": "crates/actor/kernel/specs/interface/rejected_actor_start_contract.qnt",
+  "module": "rejected_actor_start_contract",
+  "run": "rejectedStartLifecycleTest",
+  "replay": "rejected-actor-start",
+  "evidence": {
+    "operation": "Spawn plain actors, pool/group routers (head and routee rejection including resizable initial_resize), suspended-parent child, and system.actor_of against a rejecting executor",
+    "observation": "Plain child remains registered with RejectedExecution; routers roll back and free their name with ConfigurationException carrying RejectedExecutionException; suspended parent reports 2N + 1 = 3 errors; system.actor_of fails the guardian and terminates the system",
+    "pending": {
+      "quint": "Locally, quint typecheck and quint test pass rejectedStartLifecycleTest and all 4 mutant runs. CI Apalache job URL is filled in after merge.",
+      "reach": "Locally, cargo test -p fraktor-actor --test rejected_actor_start_mbt_test -- --ignored passes rejected_actor_start_matches_quint. CI job URL is filled in after merge.",
+      "rust": "Locally, rejected_actor_start_rejects_mutants (rejected-actor-start-mutants) asserts exact (step, action, field) divergences for all 4 mutants. CI job URL is filled in after merge.",
+      "before_fix": "Before #2483, double executor rejection on start was swallowed instead of propagating to context.actor_of or failing the guardian."
+    }
+  }
+}

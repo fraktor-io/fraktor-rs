@@ -1,0 +1,18 @@
+{
+  "issue": 2619,
+  "behavior": "A panicking envelope that overflows to dead letters during restart unstashing in fault_recreate is caught, logged as PreRestartException for the actor, and the restart completes without terminating the actor system",
+  "spec": "crates/actor/kernel/specs/interface/restart_stash_overflow_contract.qnt",
+  "module": "restart_stash_overflow_contract",
+  "run": "restartStashOverflowRecoveryTest",
+  "replay": "restart-stash-overflow",
+  "evidence": {
+    "operation": "Stash a panicking envelope on a 1-slot bounded mailbox, fill the mailbox and fail receive to trigger restart unstashing overflow, then send a post-restart message",
+    "observation": "The system stays alive with zero uncaught thread errors, logs PreRestartException for the actor, completes post_restart, and handles subsequent messages",
+    "pending": {
+      "quint": "Locally, quint typecheck and quint test pass restartStashOverflowRecoveryTest and both mutant runs. CI Apalache job URL is filled in after merge.",
+      "reach": "Locally, cargo test -p fraktor-actor --test restart_stash_overflow_mbt_test -- --ignored passes restart_stash_overflow_matches_quint. CI job URL is filled in after merge.",
+      "rust": "Locally, restart_stash_overflow_rejects_mutants (restart-stash-overflow-mutants) asserts exact (step, action, field) divergences for both mutants. CI job URL is filled in after merge.",
+      "before_fix": "Before #2619, unstash_cell overflow panics escaped fault_recreate and terminated the actor system."
+    }
+  }
+}

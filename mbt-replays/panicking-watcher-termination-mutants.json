@@ -1,0 +1,13 @@
+{
+  "spec": "crates/actor/kernel/specs/interface/panicking_watcher_termination_contract.qnt",
+  "source": "crates/actor/bundle/tests/panicking_watcher_termination_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-kernel",
+  "mode": "quint-connect",
+  "package": "fraktor-actor",
+  "target": "panicking_watcher_termination_mbt_test",
+  "job": "quint",
+  "step": "quint-connect MBT",
+  "role": "negative",
+  "test": "panicking_watcher_termination_rejects_mutants"
+}
