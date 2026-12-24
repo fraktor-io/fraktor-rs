@@ -105,7 +105,8 @@ impl<C: MailboxCell> Mailbox<C> {
         | Offer::LateDrained(late) => return Err(Refused::from_vec(late)),
         | Offer::Repointed(again) => envelope = again,
         | Offer::Full(refused) => {
-          if self.status.is_closed() || !self.queue.wait_for_room(&mut spent) {
+          let closed = self.team.as_ref().map_or_else(|| self.status.is_closed(), |team| team.has_ended());
+          if closed || !self.queue.wait_for_room(&mut spent) {
             return Err(Refused::One(refused));
           }
           envelope = refused;
