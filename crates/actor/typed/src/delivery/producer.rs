@@ -39,10 +39,12 @@ pub(super) struct Producer<T: 'static> {
   consumer: ActorRef<ConsumerController<T>>,
   demand: DeliveryDemand,
   first_seq_nr: u64,
+  registration_id: u64,
   /// True after a new consumer controller registered while unconfirmed messages
-  /// existed, until that consumer confirms `first_seq_nr`. Late confirmations
-  /// from a replaced consumer must not drop unconfirmed messages before the
-  /// new consumer receives them (#2394).
+  /// existed, until that consumer confirms `first_seq_nr` (or higher). Late
+  /// confirmations from a replaced consumer are ignored via `registration_id`
+  /// so they cannot drop unconfirmed messages before the new consumer receives
+  /// them (#2394).
   holding_for_replacement: bool,
   unconfirmed: VecDeque<(u64, T, bool)>,
   replies: VecDeque<(u64, ActorRef<u64>)>,
@@ -61,6 +63,7 @@ impl<T: Clone + Send + Sync + 'static> Producer<T> {
       consumer,
       demand: DeliveryDemand::INITIAL,
       first_seq_nr: 1,
+      registration_id: 0,
       holding_for_replacement: false,
       unconfirmed: VecDeque::new(),
       replies: VecDeque::new(),
@@ -81,39 +84,58 @@ impl<T: Clone + Send + Sync + 'static> Producer<T> {
           }
         },
         | ProducerCommand::Register(consumer) => {
-          state.consumer = consumer;
-          state.first_seq_nr = state.unconfirmed.front().map_or(state.demand.sent + 1, |(seq_nr, ..)| *seq_nr);
-          state.holding_for_replacement = !state.unconfirmed.is_empty();
-          if state.holding_for_replacement {
-            state.start_resend_first_timer();
+          if state.consumer != consumer {
+            state.registration_id = state.registration_id.saturating_add(1);
+            state.consumer = consumer;
+            state.first_seq_nr = state.unconfirmed.front().map_or(state.demand.sent + 1, |(seq_nr, ..)| *seq_nr);
+            state.holding_for_replacement = !state.unconfirmed.is_empty();
+            if state.holding_for_replacement {
+              state.start_resend_first_timer();
+              state.resend_first();
+            } else {
+              state.connection.timers.cancel(RESEND_FIRST_TIMER_KEY);
+            }
+          } else if !state.unconfirmed.is_empty() {
             state.resend_first();
-          } else {
-            state.connection.timers.cancel(RESEND_FIRST_TIMER_KEY);
           }
         },
         | ProducerCommand::Send(message) => state.send(message, None)?,
         | ProducerCommand::SendWithConfirmation(MessageWithConfirmation { message, reply_to }) => {
           state.send(message, Some(reply_to))?;
         },
-        | ProducerCommand::Request { window, via_timeout } => {
+        | ProducerCommand::Request { registration_id, window, via_timeout } => {
+          if registration_id != state.registration_id {
+            return Ok(Behaviors::same());
+          }
           let requested = state.demand.requested;
+          let was_holding = state.holding_for_replacement;
           state.demand = state.demand.request(window.confirmed, window.through);
           state.on_confirmed(window.confirmed);
-          if via_timeout || window.confirmed == state.first_seq_nr {
+          if !state.holding_for_replacement && (via_timeout || was_holding || window.confirmed == state.first_seq_nr) {
             state.resend_unconfirmed();
           }
           if state.demand.requested && !requested {
             state.request_next(window.confirmed);
           }
         },
-        | ProducerCommand::Ack(seq_nr) => {
+        | ProducerCommand::Ack { registration_id, seq_nr } => {
+          if registration_id != state.registration_id {
+            return Ok(Behaviors::same());
+          }
+          let was_holding = state.holding_for_replacement;
           state.demand = state.demand.acknowledge(seq_nr);
           state.on_confirmed(seq_nr);
-          if seq_nr == state.first_seq_nr && !state.unconfirmed.is_empty() {
+          if !state.holding_for_replacement
+            && (was_holding || seq_nr == state.first_seq_nr)
+            && !state.unconfirmed.is_empty()
+          {
             state.resend_unconfirmed();
           }
         },
-        | ProducerCommand::Resend(from_seq_nr) => {
+        | ProducerCommand::Resend { registration_id, from_seq_nr } => {
+          if registration_id != state.registration_id || state.holding_for_replacement {
+            return Ok(Behaviors::same());
+          }
           state.resend_from(from_seq_nr);
         },
         | ProducerCommand::ResendFirst => {
@@ -150,7 +172,9 @@ impl<T: Clone + Send + Sync + 'static> Producer<T> {
     if seq_nr == self.first_seq_nr {
       self.start_resend_first_timer();
     }
-    self.consumer.tell(self.sequenced(seq_nr, message, ack));
+    if !self.holding_for_replacement || seq_nr == self.first_seq_nr {
+      self.consumer.tell(self.sequenced(seq_nr, message, ack));
+    }
     self.demand = demand;
     if demand.requested {
       self.request_next(demand.confirmed);
@@ -213,6 +237,7 @@ impl<T: Clone + Send + Sync + 'static> Producer<T> {
       message,
       first: seq_nr == self.first_seq_nr,
       ack,
+      registration_id: self.registration_id,
       producer_controller: self.connection.self_ref.clone(),
     }))
   }
@@ -221,16 +246,11 @@ impl<T: Clone + Send + Sync + 'static> Producer<T> {
     while let Some((seq_nr, reply_to)) = self.replies.pop_front_if(|(seq_nr, _)| *seq_nr <= new_confirmed_seq_nr) {
       reply_to.tell(seq_nr);
     }
-    if new_confirmed_seq_nr == self.first_seq_nr {
+    if new_confirmed_seq_nr >= self.first_seq_nr {
       self.connection.timers.cancel(RESEND_FIRST_TIMER_KEY);
       self.holding_for_replacement = false;
-      while self.unconfirmed.front().is_some_and(|(seq_nr, ..)| *seq_nr <= new_confirmed_seq_nr) {
-        self.unconfirmed.pop_front();
-      }
-    } else if !self.holding_for_replacement {
-      if new_confirmed_seq_nr >= self.first_seq_nr {
-        self.connection.timers.cancel(RESEND_FIRST_TIMER_KEY);
-      }
+    }
+    if !self.holding_for_replacement {
       while self.unconfirmed.front().is_some_and(|(seq_nr, ..)| *seq_nr <= new_confirmed_seq_nr) {
         self.unconfirmed.pop_front();
       }

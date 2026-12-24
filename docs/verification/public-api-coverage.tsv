@@ -1686,7 +1686,12 @@ pub const fn fraktor_testkit::test_kit::ReceiveWhile::messages(mut self, message
 pub const fn fraktor_testkit::test_kit::ReceiveWhile::new() -> Self	gap-testkit-state
 pub const fn fraktor_testkit_typed::TestKitSettings::throw_on_shutdown_timeout(&self) -> bool	gap-testkit-state
 pub const fn fraktor_testkit_typed::TestKitSettings::time_factor(&self) -> f64	gap-testkit-state
+pub const fn fraktor_testkit_typed::TestKitSettings::with_default_actor_system_shutdown_timeout(mut self, timeout: Duration) -> Self	data-value
+pub const fn fraktor_testkit_typed::TestKitSettings::with_default_timeout(mut self, timeout: Duration) -> Self	data-value
 pub const fn fraktor_testkit_typed::TestKitSettings::with_expect_no_message_default_timeout(mut self, timeout: Duration) -> Self	data-value
+pub const fn fraktor_testkit_typed::TestKitSettings::with_filter_leeway(mut self, filter_leeway: Duration) -> Self	data-value
+pub const fn fraktor_testkit_typed::TestKitSettings::with_single_expect_default_timeout(mut self, timeout: Duration) -> Self	data-value
+pub const fn fraktor_testkit_typed::TestKitSettings::with_throw_on_shutdown_timeout(mut self, throw_on_shutdown_timeout: bool) -> Self	data-value
 pub const fn fraktor_testkit_typed::TestKitSettings::with_time_factor(time_factor: f64) -> Self	gap-testkit-state
 pub const fn fraktor_testkit_typed::logging_test_kit::LoggingEvent::cause_type_id(&self) -> Option<TypeId>	gap-testkit-state
 pub const fn fraktor_testkit_typed::logging_test_kit::LoggingEvent::level(&self) -> LogLevel	gap-testkit-state
@@ -2767,6 +2772,9 @@ pub fn fraktor_actor_kernel::kernel::actor::error::ActorKilledException::message
 pub fn fraktor_actor_kernel::kernel::actor::error::ConfigurationException::new(message: String) -> Self	data-value
 pub fn fraktor_actor_kernel::kernel::actor::error::ConfigurationException::with_cause_ref<T: 'static, R>(&self, f: impl FnOnce(&T) -> R) -> Result<Option<R>, CauseReadBusy>	stored-value
 pub fn fraktor_actor_kernel::kernel::actor::error::ConfigurationException::with_source(message: String, source: ConfigurationException) -> Self	data-value
+pub fn fraktor_actor_kernel::kernel::actor::error::IllegalArgumentException::is<T: Any>(&self) -> bool	data-value
+pub fn fraktor_actor_kernel::kernel::actor::error::IllegalArgumentException::message(&self) -> &str	stored-value
+pub fn fraktor_actor_kernel::kernel::actor::error::IllegalArgumentException::new(message: String) -> Self	data-value
 pub fn fraktor_actor_kernel::kernel::actor::error::IllegalStateException::is<T: Any>(&self) -> bool	data-value
 pub fn fraktor_actor_kernel::kernel::actor::error::IllegalStateException::new(message: String) -> Self	data-value
 pub fn fraktor_actor_kernel::kernel::actor::error::IllegalStateException::terminating() -> Self	data-value
@@ -4271,9 +4279,10 @@ pub fn fraktor_actor_typed::context::SentAsk::response_type(&self) -> TypeId	gap
 pub fn fraktor_actor_typed::context::SentAsk::response_type_name(&self) -> &'static str	gap-typed-runtime
 pub fn fraktor_actor_typed::context::SentAsk::target(&self) -> &ActorRef<Infallible>	gap-typed-runtime
 pub fn fraktor_actor_typed::delivery::ConsumerController::create() -> Behavior<Self>	typed-delivery
+pub fn fraktor_actor_typed::delivery::ConsumerController::with_retry_intervals(size: u32, resend_interval_min: Duration, resend_interval_max: Duration) -> Behavior<Self>	typed-delivery
 pub fn fraktor_actor_typed::delivery::ConsumerController::with_window(size: u32) -> Behavior<Self>	typed-delivery
-pub fn fraktor_actor_typed::delivery::NotLocalException::message(&self) -> &str	stored-value
 pub fn fraktor_actor_typed::delivery::ProducerController::create(producer_id: impl Into<String>) -> Behavior<Self>	typed-delivery
+pub fn fraktor_actor_typed::delivery::ProducerController::with_resend_first_interval(producer_id: impl Into<String>, resend_first_interval: Duration) -> Behavior<Self>	typed-delivery
 pub fn fraktor_actor_typed::eventstream::DeadLetter::classic(&self) -> &ClassicDeadLetter	gap-actor-event
 pub fn fraktor_actor_typed::eventstream::DeadLetter::from_classic(classic: ClassicDeadLetter) -> Self	gap-actor-event
 pub fn fraktor_actor_typed::eventstream::DeadLetter::recipient(&self) -> &ClassicActorRef	gap-actor-event
@@ -9537,6 +9546,7 @@ pub struct fraktor_actor_kernel::kernel::actor::dispatch_settings::DispatchSetti
 pub struct fraktor_actor_kernel::kernel::actor::dispatch_settings::MailboxDefinition	gap-actor-executor
 pub struct fraktor_actor_kernel::kernel::actor::error::ActorKilledException	data-value
 pub struct fraktor_actor_kernel::kernel::actor::error::ConfigurationException	data-value
+pub struct fraktor_actor_kernel::kernel::actor::error::IllegalArgumentException	data-value
 pub struct fraktor_actor_kernel::kernel::actor::error::IllegalStateException	data-value
 pub struct fraktor_actor_kernel::kernel::actor::error::InvalidActorNameException	data-value
 pub struct fraktor_actor_kernel::kernel::actor::error::InvalidMessageException	data-value
@@ -9842,7 +9852,6 @@ pub struct fraktor_actor_typed::delivery::Confirmed	typed-delivery
 pub struct fraktor_actor_typed::delivery::ConsumerController<T>	typed-delivery
 pub struct fraktor_actor_typed::delivery::Delivery<T>	typed-delivery
 pub struct fraktor_actor_typed::delivery::MessageWithConfirmation<T>	typed-delivery
-pub struct fraktor_actor_typed::delivery::NotLocalException	data-value
 pub struct fraktor_actor_typed::delivery::ProducerController<T>	typed-delivery
 pub struct fraktor_actor_typed::delivery::RequestNext<T>	typed-delivery
 pub struct fraktor_actor_typed::eventstream::DeadLetter	gap-actor-event

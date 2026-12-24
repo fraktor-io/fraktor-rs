@@ -30,5 +30,6 @@ pub(super) struct SequencedMessage<T> {
   pub(super) first: bool,
   /// The producer controller wants an `Ack` for this message.
   pub(super) ack: bool,
+  pub(super) registration_id: u64,
   pub(super) producer_controller: ActorRef<ProducerController<T>>,
 }

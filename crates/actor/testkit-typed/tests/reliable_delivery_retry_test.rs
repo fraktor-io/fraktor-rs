@@ -537,10 +537,14 @@ impl RetrySession {
     if n == self.first {
       self.holding = false;
     }
-    if n < self.sent && self.lost != n + 1 {
+    let triggers_gap = self.lost == n + 1 && self.sent > self.lost;
+    if (n < self.sent && self.lost != n + 1) || triggers_gap {
       let next = self.deliveries.receive_message();
       self.received = next.seq_nr;
       self.delivery = Some(next);
+      if triggers_gap {
+        self.lost = 0;
+      }
     } else {
       self.deliveries.expect_no_message_within(Duration::ZERO);
     }
@@ -633,18 +637,24 @@ fn replay_retry_mutant(seed: &str, max_steps: usize, from: &str, to: &str) -> Di
   fs::write(&path, source.replace(from, to)).expect("write retry mutant");
   let driver = RetryDriver::default();
   let mismatch = Rc::clone(&driver.mismatch);
-  let outcome = run_retry_mbt(&path, seed, max_steps, driver);
-  assert!(outcome.is_err(), "mutant `{from}` -> `{to}` must diverge from runtime");
+  let error = run_retry_mbt(&path, seed, max_steps, driver).expect_err("mutant must diverge from runtime");
+  assert_eq!(
+    error.to_string(),
+    "State invariant failed",
+    "mutant `{from}` -> `{to}` must fail state invariant: {error:#}"
+  );
   let recorded = mismatch.borrow_mut().take();
   recorded.expect("mutant must record a concrete state divergence")
 }
 
 #[test]
+#[ignore = "requires quint CLI on PATH, run by the quint job"]
 fn delivery_retry_matches_quint() {
   run_retry_mbt(SPEC, "0x2795", 20, RetryDriver::default()).expect("delivery retry matches typed_delivery_retry.qnt");
 }
 
 #[test]
+#[ignore = "requires quint CLI on PATH, run by the quint job"]
 fn rejects_missing_gap_resend() {
   let divergence = replay_retry_mutant(
     "0x2795",
@@ -659,6 +669,7 @@ fn rejects_missing_gap_resend() {
 }
 
 #[test]
+#[ignore = "requires quint CLI on PATH, run by the quint job"]
 fn rejects_dropped_unconfirmed_on_late_confirmation() {
   let divergence = replay_retry_mutant(
     "0x2795",
