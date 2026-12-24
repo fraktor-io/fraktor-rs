@@ -17,6 +17,7 @@
 //! Replays `specs/interface/user_boundary_end_contract.qnt` against a hand-driven `ActorSystem`
 //! (#2611).
 
+use std::io;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
@@ -30,7 +31,7 @@ use fraktor_actor_kernel::kernel::actor::{Actor, ActorContext, Props};
 use fraktor_actor_kernel::kernel::event::EventClass;
 use fraktor_actor_kernel::kernel::message::Message;
 use quint_connect::runner::{run_test, Config, RunConfig};
-use quint_connect::{Driver, Result, State, Step};
+use quint_connect::{Driver, Result as QuintResult, State, Step};
 use serde::Deserialize;
 
 const SPEC: &str = "specs/interface/user_boundary_end_contract.qnt";
@@ -55,7 +56,7 @@ struct ModelState {
 
 struct DeadLetterCounter(Arc<AtomicUsize>);
 impl Actor for DeadLetterCounter {
-  fn receive(&mut self, _: &mut ActorContext<'_>, message: Message) -> std::result::Result<(), ActorError> {
+  fn receive(&mut self, _: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
     if message.downcast_ref::<DeadLetter>().is_some() {
       self.0.fetch_add(1, Ordering::AcqRel);
     }
@@ -65,16 +66,11 @@ impl Actor for DeadLetterCounter {
 
 struct FailingChild(Arc<AtomicUsize>);
 impl Actor for FailingChild {
-  fn receive(&mut self, _: &mut ActorContext<'_>, _: Message) -> std::result::Result<(), ActorError> {
+  fn receive(&mut self, _: &mut ActorContext<'_>, _: Message) -> Result<(), ActorError> {
     Err(ActorError::message("boom"))
   }
 
-  fn pre_restart(
-    &mut self,
-    _: &mut ActorContext<'_>,
-    _: &FailureCause,
-    _: Option<&Message>,
-  ) -> std::result::Result<(), ActorError> {
+  fn pre_restart(&mut self, _: &mut ActorContext<'_>, _: &FailureCause, _: Option<&Message>) -> Result<(), ActorError> {
     self.0.fetch_add(1, Ordering::AcqRel);
     Ok(())
   }
@@ -122,7 +118,7 @@ impl UserBoundaryEndDriver {
 }
 
 impl State<UserBoundaryEndDriver> for ModelState {
-  fn from_driver(driver: &UserBoundaryEndDriver) -> Result<Self> {
+  fn from_driver(driver: &UserBoundaryEndDriver) -> QuintResult<Self> {
     let delivered =
       if driver.drop_dead_letters_mutant { 0 } else { driver.dead_letters.load(Ordering::Acquire) as i64 };
     Ok(Self {
@@ -137,7 +133,7 @@ impl State<UserBoundaryEndDriver> for ModelState {
 impl Driver for UserBoundaryEndDriver {
   type State = ModelState;
 
-  fn step(&mut self, step: &Step) -> Result {
+  fn step(&mut self, step: &Step) -> QuintResult {
     match step.action_taken.as_str() {
       | "init" => self.reset(),
       | "sendToUser" => {
@@ -182,11 +178,11 @@ impl Driver for UserBoundaryEndDriver {
         let system = self.system.as_mut().expect("initialized");
         system.run_until_idle();
         if !system.when_terminated().is_completed() {
-          return Err(std::io::Error::other("system did not complete termination").into());
+          return Err(io::Error::other("system did not complete termination").into());
         }
         self.phase = EndPhase::Closed;
       },
-      | other => return Err(std::io::Error::other(format!("unexpected action {other}")).into()),
+      | other => return Err(io::Error::other(format!("unexpected action {other}")).into()),
     }
     Ok(())
   }

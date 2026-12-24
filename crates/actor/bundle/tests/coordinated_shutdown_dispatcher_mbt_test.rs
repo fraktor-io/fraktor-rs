@@ -18,6 +18,7 @@
 //! `CoordinatedShutdown` + `ActorSystem` pool (#2608).
 
 use std::future;
+use std::io;
 use std::num::NonZeroUsize;
 use std::sync::{mpsc, Arc, Mutex};
 use std::thread;
@@ -39,7 +40,7 @@ use fraktor_actor_kernel::kernel::dispatch::{
 use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_testkit::test_kit_extension::TestTimeFactor;
 use quint_connect::runner::{run_test, Config, RunConfig};
-use quint_connect::{Driver, Result, State, Step};
+use quint_connect::{Driver, Result as QuintResult, State, Step};
 use serde::Deserialize;
 
 const SPEC: &str = "specs/interface/coordinated_shutdown_dispatcher_contract.qnt";
@@ -82,7 +83,7 @@ struct Blocker {
 }
 
 impl Actor for Blocker {
-  fn receive(&mut self, _context: &mut ActorContext<'_>, _message: Message) -> std::result::Result<(), ActorError> {
+  fn receive(&mut self, _context: &mut ActorContext<'_>, _message: Message) -> Result<(), ActorError> {
     let _ = self.entered.lock().unwrap().send(());
     let _ = self.release.lock().unwrap().recv();
     Ok(())
@@ -160,7 +161,7 @@ impl Drop for ShutdownDispatcherDriver {
 }
 
 impl State<ShutdownDispatcherDriver> for ModelState {
-  fn from_driver(driver: &ShutdownDispatcherDriver) -> Result<Self> {
+  fn from_driver(driver: &ShutdownDispatcherDriver) -> QuintResult<Self> {
     Ok(Self {
       default_blocked: driver.observed_blocked,
       phase_state: driver.observed_phase,
@@ -172,7 +173,7 @@ impl State<ShutdownDispatcherDriver> for ModelState {
 impl Driver for ShutdownDispatcherDriver {
   type State = ModelState;
 
-  fn step(&mut self, step: &Step) -> Result {
+  fn step(&mut self, step: &Step) -> QuintResult {
     match step.action_taken.as_str() {
       | "init" | "initWith" => self.reset(),
       | "blockDefault" => {
@@ -221,7 +222,7 @@ impl Driver for ShutdownDispatcherDriver {
           let rx = self.task_thread_rx.as_ref().expect("shutdown started");
           let name = rx
             .recv_timeout(TestTimeFactor::from_env().dilated(Duration::from_millis(500)))
-            .map_err(|_| std::io::Error::other("shutdown task stalled on blocked dispatcher"))?;
+            .map_err(|_| io::Error::other("shutdown task stalled on blocked dispatcher"))?;
           let internal_prefix = format!("{SYSTEM_NAME}-{INTERNAL_DISPATCHER_ID}-");
           self.observed_ran_on = if name.starts_with(&internal_prefix) {
             OptDispatcher::Some(Dispatcher::Internal)
@@ -232,14 +233,14 @@ impl Driver for ShutdownDispatcherDriver {
         } else if self.observed_phase == PhaseState::Running {
           let rx = self.after_timeout_rx.as_ref().expect("shutdown started");
           rx.recv_timeout(TestTimeFactor::from_env().dilated(Duration::from_secs(2)))
-            .map_err(|_| std::io::Error::other("phase timeout stalled on blocked dispatcher"))?;
+            .map_err(|_| io::Error::other("phase timeout stalled on blocked dispatcher"))?;
           self.observed_phase = PhaseState::TimedOut;
         }
       },
       | "completePhase" => {
         self.observed_phase = PhaseState::Done;
       },
-      | other => return Err(std::io::Error::other(format!("unexpected action {other}")).into()),
+      | other => return Err(io::Error::other(format!("unexpected action {other}")).into()),
     }
     Ok(())
   }
