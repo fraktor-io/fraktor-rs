@@ -1,0 +1,16 @@
+{
+  "spec": "crates/actor/bundle/specs/last_messages.qnt",
+  "source": "crates/actor/bundle/tests/last_messages_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor",
+  "role": "positive",
+  "mode": "quint-connect",
+  "negative_controls": [
+    "last-messages-mutants"
+  ],
+  "package": "fraktor-actor",
+  "target": "last_messages_mbt_test",
+  "test": "the_actor_follows_every_walk",
+  "job": "quint",
+  "step": "Actor bundle MBT"
+}

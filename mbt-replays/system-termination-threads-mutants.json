@@ -1,0 +1,13 @@
+{
+  "spec": "crates/actor/bundle/specs/system_termination.qnt",
+  "source": "crates/actor/bundle/tests/system_termination_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor",
+  "role": "negative",
+  "mode": "quint-connect",
+  "package": "fraktor-actor",
+  "target": "system_termination_mbt_test",
+  "test": "each_broken_run_differs_at_its_last_input_on_a_thread",
+  "job": "quint",
+  "step": "Actor bundle MBT"
+}

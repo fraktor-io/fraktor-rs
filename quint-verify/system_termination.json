@@ -1,9 +1,9 @@
 {
   "spec": "crates/actor/bundle/specs/system_termination.qnt",
   "main": "system_termination",
-  "invariant": "receiveReentryInvariant",
-  "max_steps": 6,
+  "invariant": "invariant",
+  "max_steps": 4,
   "timeout_sec": 60,
-  "full_max_steps": 8,
+  "full_max_steps": 6,
   "full_timeout_sec": 120
 }

@@ -87,6 +87,8 @@ For the implementer: remove the pre-hook `stop_function_refs_of` at E2542 and ma
 
 ## 6. Quint scope and review
 
+This section describes the first version of the model. Since #2688 `crates/actor/bundle/specs/system_termination.qnt` states the end of a system as its users see it, and `crates/actor/bundle/specs/last_messages.qnt` states what one actor still sends when it stops.
+
 `crates/actor/bundle/specs/system_termination.qnt` models the observation trace of normal termination. Individual stop and system termination both go through `postStop`, `closeRef`, and `finish` on the leaf. The observed leaf holds one live ref and sends one message from `postStop`. Because the send is synchronous, hook entry and handler execution are recorded in one step. Other cells remain collapsed into a single completion step.
 
 - (a) Removed each guard one at a time in a temporary copy (seed `0x1`, max 12 steps). Removing child waiting let `systemChild` complete before `user`; removing the once-only guard let `leaf` complete twice; allowing `closeRef` without waiting for the hook emitted `closeRef` right after an individual stop request. Each violated an invariant. The condition requiring handler observation before close reads the log independently of the `closeRef` guard.

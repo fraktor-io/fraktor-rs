@@ -893,11 +893,6 @@ mbt-replays/system-actor-supervision-no-stop-supervision.json
 mbt-replays/system-actor-supervision.json
 mbt-replays/system-replay-dropped-tail.json
 mbt-replays/system-replay-tail.json
-mbt-replays/system-termination-deferred-reply-recipient-as-sender.json
-mbt-replays/system-termination-refused-callback-dropped-in-the-lock.json
-mbt-replays/system-termination-register-from-a-callback.json
-mbt-replays/system-termination-terminate-at-once.json
-mbt-replays/system-termination.json
 mbt-replays/tail-chopping-router-mutants.json
 mbt-replays/tail-chopping-router.json
 mbt-replays/terminate-from-receive-mutants.json

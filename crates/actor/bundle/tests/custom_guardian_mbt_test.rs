@@ -22,10 +22,10 @@
 //! never driven by hand, so the system ends only if somebody starts each piece of
 //! the work. Its busy guardian waits in `receive` for what the walk does next.
 //!
-//! After an input the replay waits until the actors show that it has been carried
-//! out, and then it compares. An end that begins while the guardian is busy shows
-//! when `/system` stops, which the child of the guardian watches. If it does not
-//! reach `/system`, it shows together with the end of the work.
+//! After an input the replay waits until somebody has seen that it has been carried
+//! out, and then it compares. A listener in another system watches `/system` and `/`.
+//! An end that begins while the guardian is busy shows when `/system` stops. If it
+//! does not reach `/system`, it shows together with the end of the work.
 //!
 //! The negative controls replay the broken steps of the model. Each expected
 //! difference names the input that it follows and what the system shows then.
@@ -82,12 +82,12 @@ fn limit() -> Duration {
 #[derive(Default)]
 struct Facts {
   started: usize,
-  watching: bool,
   busy: bool,
   told: usize,
   children: Vec<&'static str>,
   denied: usize,
   system_stopped: bool,
+  root_stopped: bool,
   stops: Vec<&'static str>,
 }
 
@@ -109,8 +109,6 @@ impl Notes {
     !waited.1.timed_out()
   }
 }
-
-struct Watch(ActorRef);
 
 /// A child of the guardian or the actor of `/system`.
 struct Leaf {
@@ -136,13 +134,7 @@ impl Actor for Leaf {
     Ok(())
   }
 
-  fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> result::Result<(), ActorError> {
-    if let Some(Watch(target)) = message.downcast_ref::<Watch>() {
-      context.watch(target);
-      self.notes.note(|facts| facts.watching = true);
-    } else if message.downcast_ref::<Terminated>().is_some() {
-      self.notes.note(|facts| facts.system_stopped = true);
-    }
+  fn receive(&mut self, _context: &mut ActorContext<'_>, _message: Message) -> result::Result<(), ActorError> {
     Ok(())
   }
 }
@@ -250,8 +242,8 @@ struct Observed {
   children: BTreeMap<String, String>,
   service: String,
   system_stopped: bool,
+  root_stopped: bool,
   ended: bool,
-  outcome: String,
   stops: Vec<String>,
   refused: usize,
   accepted: usize,
@@ -268,8 +260,8 @@ impl Observed {
       format!("children={}", children.join(",")),
       format!("service={}", self.service),
       format!("systemStopped={}", self.system_stopped),
+      format!("rootStopped={}", self.root_stopped),
       format!("ended={}", self.ended),
-      format!("outcome={}", self.outcome),
       format!("stops={}", self.stops.join(",")),
       format!("refused={}", self.refused),
       format!("accepted={}", self.accepted),
@@ -290,6 +282,8 @@ impl Observed {
 struct Scene {
   host: Host,
   system: ActorSystem,
+  /// Has the listener, which goes on when `system` has ended.
+  _outside: ActorSystem,
   end: TerminationFuture,
   notes: Arc<Notes>,
   service: bool,
@@ -297,6 +291,7 @@ struct Scene {
   jobs: Option<Sender<Job>>,
   /// Whether somebody has asked for the end.
   asked: bool,
+  root_failed: bool,
   /// Whether the place of the actor of `/system` among the post stops is open.
   order_is_open: bool,
   refused: usize,
@@ -317,26 +312,43 @@ impl Scene {
       system.system_actor_of(Leaf::props("service", &notes), "service").expect("a free name");
     }
     let end = system.when_terminated();
+    let outside = Self::listen(&mut system, &notes);
     let mut scene = Self {
       host,
       system,
+      _outside: outside,
       end,
       notes,
       service,
       jobs: None,
       asked: false,
+      root_failed: false,
       order_is_open: false,
       refused: 0,
       accepted: 0,
       trail,
     };
     scene.settle(|facts| facts.started == 1 + usize::from(child) + usize::from(service));
-    if child {
-      let child = scene.system.resolve_actor_ref(&scene.system.guardian().path().with_child("child"));
-      child.tell(Watch(scene.system.system_guardian()), scene.system.dead_letters());
-      scene.settle(|facts| facts.watching);
-    }
     scene
+  }
+
+  /// Watches `/system` and `/` from another system, which it returns.
+  fn listen(system: &mut ActorSystem, notes: &Arc<Notes>) -> ActorSystem {
+    let mut outside = ActorSystem::new("outside", Arc::new(ChannelBoundary::new()));
+    let (notes, guardian) = (Arc::clone(notes), system.system_guardian());
+    let listener = outside.function_ref("listener", {
+      let guardian = guardian.clone();
+      move |_: Option<&ActorRef>, message: Message| {
+        if let Some(terminated) = message.downcast_ref::<Terminated>() {
+          let is_root = terminated.target() != &guardian;
+          notes.note(|facts| if is_root { facts.root_stopped = true } else { facts.system_stopped = true });
+        }
+      }
+    });
+    let root = system.resolve_actor_ref(&guardian.path().parent());
+    system.watch(&listener, &guardian);
+    system.watch(&listener, &root);
+    outside
   }
 
   /// Lets the system work until the actors have noted what `seen` looks for.
@@ -347,20 +359,27 @@ impl Scene {
     }
   }
 
+  /// Waits until everybody has stopped, and for the end. That never comes after a
+  /// failure of `/`.
   fn settle_end(&mut self) {
-    let limit = self.work();
-    if self.end.try_await_result(limit).is_err() && !self.end.is_completed() {
+    self.settle(|facts| facts.root_stopped);
+    if !self.root_failed && self.end.try_await_result(self.limit()).is_err() && !self.end.is_completed() {
       self.trail.note_unanswered();
     }
   }
 
   /// Drives the system if that is done by hand, and returns how long to wait for it.
   fn work(&mut self) -> Duration {
+    if matches!(self.host, Host::ByHand) {
+      self.system.run_until_idle();
+    }
+    self.limit()
+  }
+
+  /// A system that is driven by hand has nothing left to do that is worth a wait.
+  fn limit(&self) -> Duration {
     match self.host {
-      | Host::ByHand => {
-        self.system.run_until_idle();
-        Duration::ZERO
-      },
+      | Host::ByHand => Duration::ZERO,
       | Host::Threads => limit(),
     }
   }
@@ -409,6 +428,9 @@ impl Scene {
     let guardian = self.system.guardian();
     let system = self.system.system_guardian();
     let root = self.system.resolve_actor_ref(&nobody.path().parent());
+    let was_root_stopped = self.root_stopped();
+    // `/` stops when `/system` has, and then a `Kill` does nothing any more.
+    self.root_failed |= way == "killRoot" && !self.notes.facts.lock().expect("facts").system_stopped;
     match way {
       | "terminate" => drop(self.system.terminate()),
       | "stopGuardian" => guardian.tell(Order::Stop, nobody),
@@ -423,7 +445,10 @@ impl Scene {
       | other => panic!("the model has another way to end: {other}"),
     }
     self.asked = true;
-    if self.jobs.is_none() {
+    if was_root_stopped {
+      // Everybody has stopped after a failure of `/`, and nobody takes this any more.
+      self.work();
+    } else if self.jobs.is_none() {
       self.order_is_open = ROOT_WAYS.contains(&way);
       self.settle_end();
     } else if !USER_WAYS.contains(&way) {
@@ -431,8 +456,13 @@ impl Scene {
     }
   }
 
+  fn root_stopped(&self) -> bool {
+    self.notes.facts.lock().expect("facts").root_stopped
+  }
+
   fn observe(&self) -> Observed {
     let ended = self.system.is_terminated();
+    assert_eq!(self.end.is_completed(), ended, "the system and its end say the same");
     let facts = self.notes.facts.lock().expect("facts");
     let life = |name: &str| if facts.stops.contains(&name) { "stopped" } else { "running" }.to_owned();
     let mut stops: Vec<String> = Vec::new();
@@ -446,14 +476,9 @@ impl Scene {
       guardian: if facts.busy { "busy".to_owned() } else { life("guardian") },
       children: facts.children.iter().map(|child| ((*child).to_owned(), life(child))).collect(),
       service: if self.service { life("service") } else { "none".to_owned() },
-      system_stopped: facts.system_stopped || ended,
+      system_stopped: facts.system_stopped,
+      root_stopped: facts.root_stopped,
       ended,
-      outcome: match self.end.result() {
-        | None => "",
-        | Some(Ok(_)) => "ok",
-        | Some(Err(_)) => "failed",
-      }
-      .to_owned(),
       stops,
       refused: self.refused,
       accepted: self.accepted,
@@ -467,9 +492,11 @@ impl Drop for Scene {
   /// Ends the system of a walk that has not done so.
   fn drop(&mut self) {
     self.jobs = None;
-    self.system.terminate();
-    if !self.trail.gives_up(self.host) {
-      self.settle_end();
+    if !self.root_stopped() {
+      self.system.terminate();
+      if !self.trail.gives_up(self.host) {
+        self.settle_end();
+      }
     }
   }
 }
@@ -485,7 +512,8 @@ type Difference = (String, String);
 
 #[derive(Debug, Default)]
 struct Steps {
-  /// Each input, with the state of the guardian or the start that it came in.
+  /// Each input, with the start of its walk, or that the guardian is busy or `/` has
+  /// failed.
   inputs: BTreeSet<String>,
   current: String,
   /// Whether the rest of the walk says nothing more.
@@ -578,8 +606,11 @@ impl Replay {
     if steps.is_over {
       return false;
     }
-    let busy = input != "Start" && self.scene.as_ref().is_some_and(|scene| scene.jobs.is_some());
-    let place = if busy { "busy" } else { &self.start };
+    let place = match self.scene.as_ref().filter(|_| input != "Start") {
+      | Some(scene) if scene.jobs.is_some() => "busy",
+      | Some(scene) if scene.root_failed => "failed",
+      | _ => &self.start,
+    };
     steps.inputs.insert(format!("{place}: {input}"));
     steps.current = input.to_owned();
     true
@@ -672,12 +703,14 @@ fn with_every_end(inputs: &[&str]) -> Vec<String> {
   inputs.iter().map(|input| (*input).to_owned()).chain(ways.map(|way| format!("End {way}"))).collect()
 }
 
-/// Everything that can happen to a system before its end, from every start.
+/// Everything that can happen to a system before its end, from every start, and after a
+/// failure of `/`.
 fn every_input() -> BTreeSet<String> {
   let inputs = with_every_end(&["CreateOutside", "TellGuardian"]);
   let starts = [(true, true), (true, false), (false, true), (false, false)];
   let from = |(child, service)| inputs.iter().map(move |input| format!("child {child}, service {service}: {input}"));
-  starts.into_iter().flat_map(from).collect()
+  let failed = with_every_end(&["CreateOutside"]).into_iter().map(|input| format!("failed: {input}"));
+  starts.into_iter().flat_map(from).chain(failed).collect()
 }
 
 /// Everything that can happen to it while its guardian is busy.
@@ -716,19 +749,20 @@ fn differences_of_the_broken_steps() -> BTreeSet<Difference> {
   [
     vec![("CreateOutside".to_owned(), "refused=1 accepted=0".to_owned())],
     // The model has the system go on without its guardian.
-    ends(&USER_WAYS, "service=stopped systemStopped=true ended=true outcome=ok stops=children,guardian,service"),
+    ends(&USER_WAYS, "service=stopped systemStopped=true rootStopped=true ended=true stops=children,guardian,service"),
     // It has the post stops in the wrong order.
     ends(&USER_WAYS, "stops=children,guardian,service"),
     ends(&SYSTEM_WAYS, "stops=service,children,guardian"),
-    // It has the end as a failure although nobody has killed `/`, or the reverse.
-    ends(&USER_WAYS, "outcome=ok"),
-    ends(&SYSTEM_WAYS, "outcome=ok"),
-    ends(&root_stops, "outcome=ok"),
-    ends(&["killRoot"], "outcome=failed"),
+    // Its end never completes although nobody has killed `/`, or it completes although
+    // somebody has (#2688).
+    ends(&USER_WAYS, "ended=true"),
+    ends(&SYSTEM_WAYS, "ended=true"),
+    ends(&root_stops, "ended=true"),
+    ends(&["killRoot"], "ended=false"),
     // It has the guardian run on, and the system never end (#2686).
-    ends(&SYSTEM_WAYS, "guardian=stopped ended=true outcome=ok stops=service,children,guardian"),
-    ends(&root_stops, "guardian=stopped ended=true outcome=ok stops=children,guardian"),
-    ends(&["killRoot"], "guardian=stopped ended=true outcome=failed stops=children,guardian"),
+    ends(&SYSTEM_WAYS, "guardian=stopped rootStopped=true ended=true stops=service,children,guardian"),
+    ends(&root_stops, "guardian=stopped rootStopped=true ended=true stops=children,guardian"),
+    ends(&["killRoot"], "guardian=stopped rootStopped=true stops=children,guardian"),
   ]
   .concat()
   .into_iter()
@@ -757,8 +791,8 @@ fn each_broken_run_of_a_busy_guardian_differs_at_its_input() {
     ("End stopSystem", "children=child:running stops=service"),
     // It gives the busy guardian no child without a name (#2686).
     ("CreateChild unnamed", "children=child:running,unnamed:running denied=0"),
-    // It has `/` take a `Kill` after its stop, which shows at the end (#2686).
-    ("FinishWork", "outcome=ok"),
+    // It has `/` take a `Kill` after its stop, so nothing completes (#2686).
+    ("FinishWork", "ended=true"),
   ];
   let expected = expected.map(|(input, shown)| (input.to_owned(), shown.to_owned()));
   follow_runs(Host::Threads, "bugBusy.*Test").assert_differences(&expected.into());

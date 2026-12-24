@@ -15,13 +15,12 @@
 //   handles one, it goes on, and creates children too
 //   (`dungeon/Children.scala:313-314`).
 // - `/` stops a `/user` that fails (`ActorRefProvider.scala:525-529`), and then
-//   the system does not end with a failure. A guardian that stops takes no
-//   message any more, a `Kill` neither (`dungeon/FaultHandling.scala:200-203`).
-//
-// Different from Pekko until #2688: a failure of `/` itself makes
-// `whenTerminated` fail. In Pekko it never completes, because nobody takes the
-// notice of the end of `/` after that failure (`ActorRefProvider.scala:462`,
-// `:482-491`).
+//   the system ends as if somebody had stopped `/user`. A guardian that stops
+//   takes no message any more, a `Kill` neither
+//   (`dungeon/FaultHandling.scala:200-203`).
+// - When `/` itself fails, everybody stops, but `whenTerminated` never completes.
+//   The parent of `/` completes it when it hears that `/` has stopped, and after a
+//   failure it does not listen any more (`ActorRefProvider.scala:462`, `:482-491`).
 //
 // Left open, as in Pekko: a `/` that is stopped or killed asks `/system` and
 // `/user` at once (`dungeon/FaultHandling.scala:188`), so the actor of
@@ -56,11 +55,11 @@ module custom_guardian {
     children: str -> str,
     // The actor of `/system`: "none", "running" or "stopped".
     service: str,
-    // Whether `/system` has stopped.
+    // Whether `/system` has stopped, and `/` after it.
     systemStopped: bool,
+    rootStopped: bool,
+    // Whether `whenTerminated` has completed.
     ended: bool,
-    // How `whenTerminated` completes: "", "ok" or "failed".
-    outcome: str,
     // The post stops in their order.
     stops: List[str],
     // The top-level creations from outside.
@@ -74,7 +73,7 @@ module custom_guardian {
     // The rest is known to the model alone.
     // Whether a busy guardian has been asked to stop.
     asked: bool,
-    // `/`: "running", "stopped" or "failed".
+    // `/`: "running", "stopped" from the moment at which it stops, or "failed".
     root: str,
     // Which guardian stopped first: "", "/user", "/system", or "/" where
     // their order is open.
@@ -94,7 +93,7 @@ module custom_guardian {
 
   pure def stopped(actor: str): str = if (actor == "running") "stopped" else actor
 
-  // The post stops of a system that has ended, by the guardian that stopped first.
+  // The post stops of a system that has stopped, by the guardian that stopped first.
   pure def order(first: str, children: bool, service: bool): List[str] = {
     val ofUser = if (children) ["children", "guardian"] else ["guardian"]
     if (not(service) or first == "/") ofUser
@@ -102,7 +101,7 @@ module custom_guardian {
     else ["service"].concat(ofUser)
   }
 
-  // The guardian stops after its children, and the system ends.
+  // The guardian stops after its children, and `/` after it.
   pure def guardianStops(s: State): State = {
     val first = if (s.first == "") "/user" else s.first
     {
@@ -111,8 +110,8 @@ module custom_guardian {
       children: s.children.keys().mapBy(name => "stopped"),
       service: stopped(s.service),
       systemStopped: true,
-      ended: true,
-      outcome: if (s.root == "failed") "failed" else "ok",
+      rootStopped: true,
+      ended: s.root != "failed",
       stops: order(first, s.children.keys() != Set(), s.service != "none"),
       asked: false,
       root: stopped(s.root),
@@ -141,7 +140,7 @@ module custom_guardian {
 
   // A guardian that has stopped or failed takes nothing any more.
   pure def endsBy(s: State, way: str): State =
-    if (USER_WAYS.contains(way)) askGuardian(s)
+    if (USER_WAYS.contains(way)) { if (s.guardian == "stopped") s else askGuardian(s) }
     else if (if (SYSTEM_WAYS.contains(way)) s.systemStopped else s.root != "running") s
     else askGuardian(systemStops(s, way))
 
@@ -153,8 +152,8 @@ module custom_guardian {
       children: if (child) Map("child" -> "running") else Map(),
       service: if (service) "running" else "none",
       systemStopped: false,
+      rootStopped: false,
       ended: false,
-      outcome: "",
       stops: [],
       refused: 0,
       accepted: 0,
@@ -234,8 +233,8 @@ module custom_guardian {
 
   val neverAccepted = now.accepted == 0
   val neverDenied = now.denied == 0
-  val endsWithTheGuardian = (now.guardian == "stopped") == now.ended
-  val nothingRunsAfterTheEnd = now.ended implies and {
+  val rootStopsWithTheGuardian = (now.guardian == "stopped") == now.rootStopped
+  val nothingRunsBelowAStoppedRoot = now.rootStopped implies and {
     now.children.keys().forall(name => now.children.get(name) == "stopped"),
     now.service != "running",
     now.systemStopped,
@@ -244,19 +243,19 @@ module custom_guardian {
     now.guardian != "stopped" implies now.children.keys().forall(name => now.children.get(name) == "running")
   // An end that has begun waits for nothing but a busy guardian.
   val endWaitsOnlyForABusyGuardian =
-    (now.asked or now.systemStopped or now.root != "running") implies (now.ended or now.guardian == "busy")
+    (now.asked or now.systemStopped or now.root != "running") implies (now.rootStopped or now.guardian == "busy")
   val endsInOrder =
-    now.ended implies now.stops == order(now.first, now.children.keys() != Set(), now.service != "none")
-  val failsOnlyWithTheRoot = now.ended implies ((now.outcome == "failed") == (now.root == "failed"))
+    now.rootStopped implies now.stops == order(now.first, now.children.keys() != Set(), now.service != "none")
+  val completesUnlessTheRootHasFailed = now.ended == (now.rootStopped and now.root != "failed")
   val invariant = and {
     neverAccepted,
     neverDenied,
-    endsWithTheGuardian,
-    nothingRunsAfterTheEnd,
+    rootStopsWithTheGuardian,
+    nothingRunsBelowAStoppedRoot,
     childrenStopWithTheGuardian,
     endWaitsOnlyForABusyGuardian,
     endsInOrder,
-    failsOnlyWithTheRoot,
+    completesUnlessTheRootHasFailed,
   }
 
   run guardianStopsItselfTest =
@@ -264,19 +263,19 @@ module custom_guardian {
       .then(createOutside)
       .then(tellGuardian)
       .then(end("stopGuardian"))
-      .expect(now.ended and now.outcome == "ok" and now.refused == 1 and now.told == 1)
+      .expect(now.ended and now.refused == 1 and now.told == 1)
       .expect(now.stops == ["children", "guardian", "service"])
 
   run guardianTakesAPoisonPillTest =
     start(true, true)
       .then(end("poisonGuardian"))
-      .expect(now.ended and now.outcome == "ok" and now.stops == ["children", "guardian", "service"])
+      .expect(now.ended and now.stops == ["children", "guardian", "service"])
 
   run guardianFailsTest =
     start(true, true)
       .then(tellGuardian)
       .then(end("failGuardian"))
-      .expect(now.ended and now.outcome == "ok" and now.stops == ["children", "guardian", "service"])
+      .expect(now.ended and now.stops == ["children", "guardian", "service"])
 
   run terminateStopsTheGuardianTest =
     start(true, true)
@@ -289,17 +288,28 @@ module custom_guardian {
   run endOfSystemReachesTheGuardianTest =
     start(true, true)
       .then({ nondet way = oneOf(SYSTEM_WAYS) end(way) })
-      .expect(now.ended and now.outcome == "ok" and now.stops == ["service", "children", "guardian"])
+      .expect(now.ended and now.stops == ["service", "children", "guardian"])
 
   run endOfRootReachesTheGuardianTest =
     start(true, true)
       .then({ nondet way = oneOf(Set("stopRoot", "poisonRoot")) end(way) })
-      .expect(now.ended and now.outcome == "ok" and now.stops == ["children", "guardian"])
+      .expect(now.ended and now.stops == ["children", "guardian"])
 
-  run killedRootFailsTheSystemTest =
+  // Everybody stops, and nothing completes, whatever comes then.
+  run nothingCompletesAfterAKillOfTheRootTest =
     start(true, true)
       .then(end("killRoot"))
-      .expect(now.ended and now.outcome == "failed" and now.stops == ["children", "guardian"])
+      .then({ nondet way = oneOf(ALL_WAYS) end(way) })
+      .then(createOutside)
+      .expect(now.rootStopped and not(now.ended) and now.stops == ["children", "guardian"])
+
+  run aBusyGuardianStopsAfterAKillOfTheRootTest =
+    start(true, true)
+      .then(startWork)
+      .then(end("killRoot"))
+      .expect(now.systemStopped and not(now.rootStopped) and now.stops == ["service"])
+      .then(finishWork(false))
+      .expect(now.rootStopped and not(now.ended) and now.stops == ["service", "children", "guardian"])
 
   // Work that nobody has interrupted leaves the guardian as it was.
   run busyGuardianReturnsTest =
@@ -315,7 +325,7 @@ module custom_guardian {
     start(true, true)
       .then(startWork)
       .then(finishWork(true))
-      .expect(now.ended and now.outcome == "ok" and now.stops == ["children", "guardian", "service"])
+      .expect(now.ended and now.stops == ["children", "guardian", "service"])
 
   // The guardian creates children until it is done with its message.
   run busyGuardianIsAskedToStopTest =
@@ -326,7 +336,7 @@ module custom_guardian {
       .then(createChild("unnamed"))
       .then(createChild("named"))
       .then(finishWork(false))
-      .expect(now.ended and now.outcome == "ok" and now.stops == ["service", "children", "guardian"])
+      .expect(now.ended and now.stops == ["service", "children", "guardian"])
 
   // `/` stops when `/system` has. A `Kill` that comes later does not reach it.
   run lateKillOfRootTest =
@@ -335,7 +345,7 @@ module custom_guardian {
       .then(end("stopSystem"))
       .then(end("killRoot"))
       .then(finishWork(false))
-      .expect(now.ended and now.outcome == "ok")
+      .expect(now.ended)
 
   // --- Broken steps, for the negative controls. `step` takes none of them. ---
 
@@ -350,8 +360,8 @@ module custom_guardian {
     ...endsBy(now, way),
     service: "running",
     systemStopped: false,
+    rootStopped: false,
     ended: false,
-    outcome: "",
     stops: ["children", "guardian"],
   })
 
@@ -362,18 +372,20 @@ module custom_guardian {
   action stopsSystemLast(way: str): bool =
     endWrongly(way, { ...endsBy(now, way), stops: ["children", "guardian", "service"] })
 
-  // The system fails although nobody has killed `/`.
-  action failsTheRoot(way: str): bool = endWrongly(way, { ...endsBy(now, way), outcome: "failed" })
+  // Nothing completes although nobody has killed `/`.
+  action neverCompletes(way: str): bool = endWrongly(way, { ...endsBy(now, way), ended: false })
 
-  action losesTheFailureOfTheRoot = endWrongly("killRoot", { ...endsBy(now, "killRoot"), outcome: "ok" })
+  // `whenTerminated` completes although `/` has failed (#2688).
+  action completesAfterAFailureOfTheRoot =
+    endWrongly("killRoot", { ...endsBy(now, "killRoot"), ended: true })
 
   // `/` stops the child and leaves the guardian out. So the guardian runs on,
   // and the system never ends (#2686).
   action leavesTheGuardianOut(way: str): bool = endWrongly(way, {
     ...endsBy(now, way),
     guardian: "running",
+    rootStopped: false,
     ended: false,
-    outcome: "",
     stops: if (SYSTEM_WAYS.contains(way)) ["service", "children"] else ["children"],
   })
 
@@ -384,8 +396,8 @@ module custom_guardian {
     { nondet way = oneOf(USER_WAYS) keepsSystemRunning(way) },
     { nondet way = oneOf(USER_WAYS) reversesTheOrder(way) },
     { nondet way = oneOf(SYSTEM_WAYS) stopsSystemLast(way) },
-    { nondet way = oneOf(ALL_WAYS.exclude(Set("killRoot"))) failsTheRoot(way) },
-    losesTheFailureOfTheRoot,
+    { nondet way = oneOf(ALL_WAYS.exclude(Set("killRoot"))) neverCompletes(way) },
+    completesAfterAFailureOfTheRoot,
     { nondet way = oneOf(SYSTEM_WAYS.union(ROOT_WAYS)) leavesTheGuardianOut(way) },
   }
 
@@ -397,7 +409,7 @@ module custom_guardian {
   run bugGuardianEndKeepsSystemRunningTest =
     initComplete
       .then({ nondet way = oneOf(USER_WAYS) keepsSystemRunning(way) })
-      .expect(not(endsWithTheGuardian) and not(invariant))
+      .expect(not(rootStopsWithTheGuardian) and not(invariant))
 
   run bugReversedEndOrderTest =
     initComplete
@@ -409,15 +421,15 @@ module custom_guardian {
       .then({ nondet way = oneOf(SYSTEM_WAYS) stopsSystemLast(way) })
       .expect(not(endsInOrder) and not(invariant))
 
-  run bugRootGuardianFailsTest =
+  run bugNothingCompletesTest =
     initComplete
-      .then({ nondet way = oneOf(ALL_WAYS.exclude(Set("killRoot"))) failsTheRoot(way) })
-      .expect(not(failsOnlyWithTheRoot) and not(invariant))
+      .then({ nondet way = oneOf(ALL_WAYS.exclude(Set("killRoot"))) neverCompletes(way) })
+      .expect(not(completesUnlessTheRootHasFailed) and not(invariant))
 
-  run bugRootFailureIsLostTest =
+  run bugTheEndCompletesAfterAFailureOfTheRootTest =
     initComplete
-      .then(losesTheFailureOfTheRoot)
-      .expect(not(failsOnlyWithTheRoot) and not(invariant))
+      .then(completesAfterAFailureOfTheRoot)
+      .expect(not(completesUnlessTheRootHasFailed) and not(invariant))
 
   run bugGuardianIsLeftOutTest =
     initComplete
@@ -444,13 +456,13 @@ module custom_guardian {
       .then(take(CreateChild({ name: "unnamed" }), { ...now, denied: now.denied + 1 }))
       .expect(not(neverDenied) and not(invariant))
 
-  // `/` takes a `Kill` although it has stopped with `/system` (#2686). The
-  // failure shows when the system ends.
+  // `/` takes a `Kill` although it has stopped with `/system` (#2686). So nothing
+  // completes when the guardian has stopped.
   run bugBusyGuardianAndLateKillTest =
     initComplete
       .then(startWork)
       .then(end("stopSystem"))
       .then(end("killRoot"))
-      .then(take(FinishWork({ fails: false }), { ...guardianStops(now), outcome: "failed" }))
-      .expect(not(failsOnlyWithTheRoot) and not(invariant))
+      .then(take(FinishWork({ fails: false }), { ...guardianStops(now), ended: false }))
+      .expect(not(completesUnlessTheRootHasFailed) and not(invariant))
 }

@@ -318,6 +318,10 @@ name = "hot_swap_mbt_test"
 path = "tests/hot_swap_mbt_test.rs"
 
 [[test]]
+name = "last_messages_mbt_test"
+path = "tests/last_messages_mbt_test.rs"
+
+[[test]]
 name = "logging_filter_marker_mbt_test"
 path = "tests/logging_filter_marker_mbt_test.rs"
 
