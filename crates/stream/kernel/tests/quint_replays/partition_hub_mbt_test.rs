@@ -34,7 +34,7 @@ use fraktor_stream_kernel::kernel::{
   error::StreamError,
   hub::partition::{ConsumerInfo, PartitionHub, PartitionHubSource},
 };
-use fraktor_testkit_itf::replay::{ReplayDriver, ReplayMode, StepView};
+use fraktor_testkit_itf::replay::{ReplayConfig, ReplayDriver, ReplayMode, StepView};
 use quint_connect::{Config, Driver, Result as QuintResult, State, Step};
 use serde::{Deserialize, Serialize};
 
@@ -138,8 +138,8 @@ impl Harness {
 impl ReplayDriver for Harness {
   type State = Shown;
 
-  fn config() -> Config {
-    Config { state: &["shown"], nondet: &["lastAction"] }
+  fn config() -> ReplayConfig {
+    ReplayConfig { state: &["shown"], nondet: &["lastAction"] }
   }
 
   fn step(&mut self, step: &dyn StepView) -> QuintResult {
@@ -167,7 +167,7 @@ impl Driver for Harness {
   type State = Shown;
 
   fn config() -> Config {
-    <Self as ReplayDriver>::config()
+    <Self as ReplayDriver>::config().into()
   }
 
   fn step(&mut self, step: &Step) -> QuintResult {

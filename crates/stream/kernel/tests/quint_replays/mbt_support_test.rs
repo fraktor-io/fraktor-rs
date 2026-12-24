@@ -26,7 +26,7 @@ use std::{
   rc::Rc,
 };
 
-use fraktor_testkit_itf::replay::{ItfRunner, ReplayDriver, StepView};
+use fraktor_testkit_itf::replay::{ItfRunner, ReplayConfig, ReplayDriver, StepView};
 use quint_connect::{
   runner::{run_test, Config as Replay, TestConfig},
   Config, Driver, Result as QuintResult, State, Step,
@@ -148,7 +148,7 @@ where
     Ok(ObservedState { state: self.driver.observe_state()?, progress: Some(Rc::clone(&self.progress)) })
   }
 
-  fn config() -> Config {
+  fn config() -> ReplayConfig {
     D::config()
   }
 }

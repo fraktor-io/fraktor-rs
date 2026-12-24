@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use itf::value::{Record, Value};
-use quint_connect::Config;
 
-use super::{ItfStep, StepView};
+use super::{ItfStep, ReplayConfig, StepView};
 
 #[test]
 fn extracts_mbt_vars_and_unwraps_quint_options() {
@@ -23,7 +22,7 @@ fn extracts_mbt_vars_and_unwraps_quint_options() {
   rec.insert("mbt::nondetPicks".to_owned(), Value::Record(picks));
   rec.insert("taken".to_owned(), Value::Number(1));
 
-  let step = ItfStep::from_record(rec, &Config::default()).expect("extract mbt step");
+  let step = ItfStep::from_record(rec, &ReplayConfig::default()).expect("extract mbt step");
   assert_eq!(step.action_taken(), "sendFrame");
   assert_eq!(step.nondet_pick("payload"), Some(&Value::Number(7)));
   assert_eq!(step.nondet_pick("unused"), None);
@@ -51,7 +50,7 @@ fn extracts_custom_sum_type_nondet_and_nested_state_path() {
   rec.insert("lastAction".to_owned(), Value::Record(sum));
   rec.insert("shown".to_owned(), Value::Record(shown));
 
-  let config = Config { state: &["shown"], nondet: &["lastAction"] };
+  let config = ReplayConfig { state: &["shown"], nondet: &["lastAction"] };
   let step = ItfStep::from_record(rec, &config).expect("extract sum-type step");
   assert_eq!(step.action_taken(), "Began");
   assert_eq!(step.nondet_pick("name"), Some(&Value::String("opened".to_owned())));
