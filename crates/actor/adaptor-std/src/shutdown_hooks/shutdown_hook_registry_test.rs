@@ -15,6 +15,7 @@
 // This file has been modified from the Apache Pekko original.
 
 mod shutdown_hook_registry_mbt_test;
+mod shutdown_hook_thread_mbt_test;
 
 use alloc::boxed::Box;
 use core::time::Duration;
@@ -260,4 +261,36 @@ fn a_hook_payload_drops_once_and_what_its_drop_throws_is_leaked() {
   assert!(registry.run_hooks());
   assert_eq!(drops.load(Ordering::SeqCst), 2, "each caught payload drops once");
   assert_eq!(Arc::strong_count(&drops), 3, "the payloads their drops threw are leaked, not dropped");
+}
+
+#[test]
+fn every_hook_runs_on_a_dedicated_named_thread_not_the_caller() {
+  let registry = ShutdownHookRegistry::new();
+  let caller_id = thread::current().id();
+  let seen = Arc::new(Mutex::new(Vec::new()));
+
+  for name in ["hook-alpha", "hook-beta"] {
+    let seen = Arc::clone(&seen);
+    let expected_name = name.to_owned();
+    registry
+      .add_hook(
+        name,
+        Box::new(move || {
+          let current = thread::current();
+          seen.lock().unwrap().push((expected_name, current.id(), current.name().map(str::to_owned)));
+        }),
+      )
+      .unwrap();
+  }
+
+  assert!(registry.run_hooks());
+  let seen = seen.lock().unwrap();
+  assert_eq!(seen.len(), 2, "calling thread must wait for every hook to finish");
+  let mut ids = Vec::new();
+  for (expected_name, id, actual_name) in seen.iter() {
+    assert_ne!(*id, caller_id, "hook {expected_name} must not run on the calling thread");
+    assert_eq!(actual_name.as_deref(), Some(expected_name.as_str()));
+    ids.push(*id);
+  }
+  assert_ne!(ids[0], ids[1], "each hook must run on its own thread");
 }

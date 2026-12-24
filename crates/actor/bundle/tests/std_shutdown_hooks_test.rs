@@ -18,11 +18,12 @@ use std::{
   env,
   fs::{self, OpenOptions},
   io::{self, Write},
+  num::NonZeroUsize,
   path::PathBuf,
   process::{self, Command},
   sync::{
     atomic::{AtomicUsize, Ordering},
-    mpsc, Arc,
+    mpsc, Arc, Mutex, OnceLock,
   },
   thread,
   time::{Duration, Instant},
@@ -34,9 +35,14 @@ use std::{
   process::Stdio,
 };
 
-use fraktor_actor::adaptor::ChannelBoundary;
+use fraktor_actor::adaptor::{std_dispatcher_prerequisites, ChannelBoundary};
+use fraktor_actor_adaptor_std::thread_pool::ForkJoinExecutorFactory;
 use fraktor_actor_kernel::kernel::{
-  actor::actor_system::{coordinated_shutdown::CoordinatedShutdownId, ActorSystem},
+  actor::{
+    actor_system::{coordinated_shutdown::CoordinatedShutdownId, ActorSystem},
+    setup::ActorSystemSetup,
+  },
+  dispatch::{Dispatchers, Throughput, DEFAULT_DISPATCHER_ID, INTERNAL_DISPATCHER_ID},
   executor::ShardBoundary,
 };
 use fraktor_actor_port::shutdown_hook::ShutdownHookError;
@@ -169,6 +175,73 @@ fn atexit_runs_registered_hooks_and_rejects_late_registration() {
 }
 
 #[test]
+fn returning_from_main_runs_coordinated_shutdown_task_for_static_system() {
+  let unique = format!("fraktor-return-main-hook-{}-{}.log", process::id(), Instant::now().elapsed().as_nanos());
+  let marker_path = env::temp_dir().join(unique);
+  let _ = fs::remove_file(&marker_path);
+
+  let exe = env::current_exe().expect("current test executable path");
+  let output = Command::new(exe)
+    .arg("--exact")
+    .arg("std_shutdown_hooks_test::std_shutdown_hooks_child_helper")
+    .arg("--test-threads=1")
+    .arg("--nocapture")
+    .env(CHILD_MODE_ENV, "return_from_main")
+    .env(MARKER_PATH_ENV, &marker_path)
+    .output()
+    .expect("run return_from_main child test process");
+
+  assert!(
+    output.status.success(),
+    "return_from_main child process failed: status={:?}, stderr={}",
+    output.status,
+    String::from_utf8_lossy(&output.stderr)
+  );
+
+  let contents = fs::read_to_string(&marker_path).unwrap_or_default();
+  let _ = fs::remove_file(&marker_path);
+
+  assert!(
+    contents.lines().any(|line| line == "coordinated_task"),
+    "expected coordinated_task in marker file, got:\n{contents}"
+  );
+}
+
+#[test]
+fn process_exit_runs_coordinated_shutdown_task_and_preserves_exit_code() {
+  let unique = format!("fraktor-process-exit-hook-{}-{}.log", process::id(), Instant::now().elapsed().as_nanos());
+  let marker_path = env::temp_dir().join(unique);
+  let _ = fs::remove_file(&marker_path);
+
+  let exe = env::current_exe().expect("current test executable path");
+  let output = Command::new(exe)
+    .arg("--exact")
+    .arg("std_shutdown_hooks_test::std_shutdown_hooks_child_helper")
+    .arg("--test-threads=1")
+    .arg("--nocapture")
+    .env(CHILD_MODE_ENV, "process_exit")
+    .env(MARKER_PATH_ENV, &marker_path)
+    .output()
+    .expect("run process_exit child test process");
+
+  assert_eq!(
+    output.status.code(),
+    Some(3),
+    "process_exit child must exit with code 3, got status={:?}, stderr={}",
+    output.status,
+    String::from_utf8_lossy(&output.stderr)
+  );
+
+  let contents = fs::read_to_string(&marker_path).unwrap_or_default();
+  let _ = fs::remove_file(&marker_path);
+
+  assert!(
+    contents.lines().any(|line| line == "coordinated_task"),
+    "expected coordinated_task in marker file, got:\n{contents}"
+  );
+}
+
+#[test]
 fn std_shutdown_hooks_child_helper() {
   let Ok(mode) = env::var(CHILD_MODE_ENV) else {
     return;
@@ -177,7 +250,38 @@ fn std_shutdown_hooks_child_helper() {
   match mode.as_str() {
     | "sigterm" => run_sigterm_child(marker_path),
     | "atexit" => run_atexit_child(marker_path),
+    | "return_from_main" => run_static_system_child(marker_path, false),
+    | "process_exit" => run_static_system_child(marker_path, true),
     | _ => {},
+  }
+}
+
+static STATIC_CHILD_SYSTEM: OnceLock<Mutex<Option<ActorSystem>>> = OnceLock::new();
+
+fn run_static_system_child(marker_path: PathBuf, call_process_exit: bool) {
+  let threads = NonZeroUsize::new(2).expect("two threads");
+  let dispatchers = Dispatchers::with_defaults()
+    .with_executor(DEFAULT_DISPATCHER_ID, Arc::new(ForkJoinExecutorFactory::new(threads)), Throughput::new(5))
+    .with_executor(INTERNAL_DISPATCHER_ID, Arc::new(ForkJoinExecutorFactory::new(threads)), Throughput::new(5));
+  let setup = ActorSystemSetup::empty().with_setup(std_dispatcher_prerequisites()).with_setup(dispatchers);
+  let boundary = Arc::new(ChannelBoundary::new());
+  let mut system = ActorSystem::with_setup("static-exit-child-system", boundary, setup);
+  let cs = system.register_extension(&CoordinatedShutdownId).expect("CoordinatedShutdown extension");
+
+  cs.add_task("before-service-unbind", "write-marker", move || {
+    let marker = marker_path.clone();
+    async move {
+      append_marker(&marker, "coordinated_task");
+      Ok(())
+    }
+  })
+  .expect("register coordinated shutdown task");
+
+  let slot = STATIC_CHILD_SYSTEM.get_or_init(|| Mutex::new(None));
+  *slot.lock().expect("lock static system slot") = Some(system);
+
+  if call_process_exit {
+    process::exit(3);
   }
 }
 
