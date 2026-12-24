@@ -1,0 +1,18 @@
+{
+  "issue": 2568,
+  "behavior": "A panic while a message is put into a mailbox, or into the dead letters for a stopped actor, is logged with the path of the receiver and never fails the sender, and the mailbox takes further messages (Pekko v2.0.0 actor/dungeon/Dispatch.scala:136-148,172-179, dispatch/Mailboxes.scala:54-55,69-72).",
+  "spec": "crates/actor/bundle/specs/send_failure.qnt",
+  "module": "send_failure",
+  "run": "bugSendPanicReachesSenderTest",
+  "replay": "send-failure",
+  "evidence": {
+    "operation": "Send plain messages, messages for which the queue of the receiver panics, and envelopes that panic when asked for their type, from outside of the system and from another actor, to a living and to a stopped actor.",
+    "observation": "What the receiver handled, the dead letters, the Error events that name the receiver, and the failures of the sender match the spec over 400 random walks.",
+    "pending": {
+      "reach": "The positive replay asserts that the walks take every action, and it passed in a local run. A CI record is pending.",
+      "quint": "quint test shows that bugSendPanicReachesSenderTest, bugDeadLettersOutsideTest and bugMailboxStuckTest break invariant. A CI record is pending.",
+      "rust": "The run of the quint job is pending.",
+      "before_fix": "A local run of the new tests at 8d98d4b20, which has them but not the fix, failed in all six tests of send_panic_test. There is no CI record."
+    }
+  }
+}

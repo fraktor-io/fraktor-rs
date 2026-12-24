@@ -358,11 +358,12 @@ fn a_reserved_end_waits_for_the_next_run_that_a_calling_thread_has_in_hand() {
 
 /// Sends to `actor`, which is [`on the calling thread`](on_the_calling_thread),
 /// and lets its mailbox fail when the actor has handled the message. The failure
-/// comes back to this thread, and asks for a fatal shutdown.
+/// asks for a fatal shutdown, and the send catches it, as `sendMessage` does
+/// (`actor/dungeon/Dispatch.scala:136-148,172-179`).
 pub(super) fn fail_a_delivery(actor: &ActorRef) {
   after_the_last_look(|| panic::resume_unwind(Box::new("the mailbox fails on purpose")));
   let sent = panic::catch_unwind(AssertUnwindSafe(|| actor.tell("message", actor.no_sender())));
-  assert!(sent.is_err(), "the failure of the mailbox reaches the sender");
+  assert!(sent.is_ok(), "the failure of the mailbox does not reach the sender");
 }
 
 /// Lets another thread [fail a delivery](fail_a_delivery) to `actor`.

@@ -34,6 +34,7 @@ use super::super::{
   dispatcher_execution_context::DISPATCHER_LOG_SOURCE,
   executor_value::{SharedTables, ACTOR_LOG_CLASS},
 };
+use super::FAILED_SEND;
 use crate::kernel::{
   actor::{
     actor_ref::ActorRef,
@@ -61,9 +62,8 @@ impl SharedTables {
   /// own report (`Error(e, self.path.toString, clazz(actor), message)`,
   /// `actor/dungeon/Dispatch.scala:136-149`).
   pub(crate) fn report_rejected_send(&self, receiver: &ActorRef) {
-    let error =
-      Self::rejection(receiver.path().to_string(), ACTOR_LOG_CLASS, "swallowing exception during message send")
-        .with_diagnostics(empty_mdc(), self.actor_log_class(receiver));
+    let error = Self::rejection(receiver.path().to_string(), ACTOR_LOG_CLASS, FAILED_SEND)
+      .with_diagnostics(empty_mdc(), self.actor_log_class(receiver));
     self.report_rejection(error);
   }
 

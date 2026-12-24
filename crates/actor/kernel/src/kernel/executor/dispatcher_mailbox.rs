@@ -897,6 +897,7 @@ impl SharedTables {
       .with_deferred_start(deferred)
       .with_reservations(Arc::clone(&self.reservations))
       .with_refused_system_route(Arc::clone(&self.refused_system_route))
+      .with_failure_catcher(self.catcher.clone())
       .with_logger_queue(is_logger_queue)
       .with_bounded_deque(has_bounded_deque);
     Arc::new(mailbox)

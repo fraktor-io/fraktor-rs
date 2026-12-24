@@ -21,6 +21,7 @@ mod context_ask_start_mbt_test;
 mod failure_description_mbt_test;
 mod pipe_to_self_panic_mbt_test;
 mod restart_stash_mbt_test;
+mod send_failure_mbt_test;
 mod supervisor_signal_order_mbt_test;
 mod typed_actor_adapter_receive_mbt_test;
 mod walks;

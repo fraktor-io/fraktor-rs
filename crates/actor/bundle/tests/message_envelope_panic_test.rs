@@ -251,11 +251,7 @@ fn a_control_aware_mailbox_takes_messages_after_an_envelope_panicked_in_it() {
     let actor = system.actor_of(props.with_dispatcher(DISPATCHER));
     system.run_until_idle();
     actor.tell("before", actor.no_sender());
-    // Pekko swallows and logs an exception of a send (`Dispatch.scala:136-148`).
-    // Here it can reach the sender (#2568), which this test leaves open.
-    let _sent = catch_unwind(AssertUnwindSafe(|| {
-      actor.tell(Message::from_envelope(Nameless), actor.no_sender());
-    }));
+    actor.tell(Message::from_envelope(Nameless), actor.no_sender());
     actor.tell("after", actor.no_sender());
     system.run_until_idle();
     assert_eq!(noted(&record), ["started", "before", "after"], "{name}");

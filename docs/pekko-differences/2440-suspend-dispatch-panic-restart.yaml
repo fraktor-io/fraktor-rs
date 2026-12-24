@@ -1,0 +1,26 @@
+category: Temporary
+topic: The start of a child whose inherited suspend panicked in the executor
+pekko_source: >-
+  actor/src/main/scala/org/apache/pekko/actor/dungeon/Children.scala:339-349,
+  actor/src/main/scala/org/apache/pekko/actor/dungeon/Dispatch.scala:130-134,151-153,
+  actor/src/main/scala/org/apache/pekko/dispatch/Dispatcher.scala:146-171
+current_behavior: >-
+  A child that is created under a suspended parent gets one suspend for each of
+  its parent's, and each asks the executor for a run. When the executor throws
+  anything but a rejection there, the cell of the child catches and logs it in
+  both. In Pekko the mailbox stays scheduled. The next suspends and the start of
+  the child therefore ask the executor for nothing, the creator gets the child,
+  and nothing ever runs it, not even its stop, so its parent never ends. In
+  fraktor the reservation of the mailbox is given back when the executor panics
+  (RecoverHandOver in manual_executor.rs). The next suspends and the start
+  (Mailbox::attach in spawn.rs) therefore ask the executor again. If it takes the
+  run, the mark that FailStartOnUnwind has left (Mailbox::fail_start) keeps that
+  run from creating the actor, and the child and its parent can end. If it panics
+  again at the start, the panic reaches the creator of the child, where Pekko
+  throws nothing. The actor is never created in either.
+issue: '#2440'
+resolution_plan: >-
+  With #2440 the creation takes the steps of makeChild in the same order, on the
+  cells themselves. Leave the mailbox scheduled then when the executor panics, so
+  that the start asks for nothing, and delete this file.
+status: open

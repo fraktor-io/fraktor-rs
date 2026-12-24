@@ -1,0 +1,9 @@
+{
+  "spec": "crates/actor/bundle/specs/send_failure.qnt",
+  "main": "send_failure",
+  "invariant": "invariant",
+  "max_steps": 5,
+  "timeout_sec": 60,
+  "full_max_steps": 7,
+  "full_timeout_sec": 120
+}
