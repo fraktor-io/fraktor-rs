@@ -495,8 +495,6 @@ struct Observation {
   received: u64,
   confirmed: u64,
   first: u64,
-  #[serde(rename = "unconfirmedFrom")]
-  unconfirmed_from: u64,
   holding: bool,
   lost: u64,
 }
@@ -521,10 +519,10 @@ struct Divergence {
   action: String,
   model_delivered: u64,
   actual_delivered: u64,
+  model_received: u64,
+  actual_received: u64,
   model_lost: u64,
   actual_lost: u64,
-  model_unconfirmed_from: u64,
-  actual_unconfirmed_from: u64,
 }
 
 impl PartialEq for Snapshot {
@@ -538,10 +536,10 @@ impl PartialEq for Snapshot {
         action: action.clone(),
         model_delivered: model.state.delivered,
         actual_delivered: actual.state.delivered,
+        model_received: model.state.received,
+        actual_received: actual.state.received,
         model_lost: model.state.lost,
         actual_lost: actual.state.lost,
-        model_unconfirmed_from: model.state.unconfirmed_from,
-        actual_unconfirmed_from: actual.state.unconfirmed_from,
       });
     }
     false
@@ -558,7 +556,6 @@ impl State<RetryDriver> for Snapshot {
         received: session.received,
         confirmed: session.confirmed,
         first: session.first,
-        unconfirmed_from: session.unconfirmed_from,
         holding: session.holding,
         lost: session.lost,
       },
@@ -571,17 +568,19 @@ struct RetrySession {
   kit: ActorTestKit,
   clock: Arc<ManualClock>,
   producer: ActorRef<ProducerController<u64>>,
+  consumer: ActorRef<ConsumerController<u64>>,
   requests: TestProbe<RequestNext<u64>>,
   deliveries: TestProbe<Delivery<u64>>,
   drop_next: Arc<AtomicBool>,
   retired: Vec<TestProbe<Delivery<u64>>>,
+  retired_consumer: Option<ActorRef<ConsumerController<u64>>>,
+  retired_probe: Option<TestProbe<Delivery<u64>>>,
   retired_delivery: Option<Delivery<u64>>,
   delivery: Option<Delivery<u64>>,
   sent: u64,
   received: u64,
   confirmed: u64,
   first: u64,
-  unconfirmed_from: u64,
   holding: bool,
   lost: u64,
 }
@@ -603,17 +602,19 @@ impl RetrySession {
       kit,
       clock,
       producer,
+      consumer,
       requests,
       deliveries,
       drop_next,
       retired: Vec::new(),
+      retired_consumer: None,
+      retired_probe: None,
       retired_delivery: None,
       delivery: None,
       sent: 0,
       received: 0,
       confirmed: 0,
       first: 1,
-      unconfirmed_from: 1,
       holding: false,
       lost: 0,
     }
@@ -647,9 +648,6 @@ impl RetrySession {
     let n = held.seq_nr;
     held.confirm_to.tell(Confirmed);
     self.confirmed = n;
-    if self.unconfirmed_from <= n {
-      self.unconfirmed_from = n + 1;
-    }
     if n == self.first {
       self.holding = false;
     }
@@ -684,7 +682,10 @@ impl RetrySession {
     consumer.tell(ConsumerController::start(deliveries.actor_ref().clone()));
     self.producer.tell(ProducerController::register_consumer(proxy));
     self.drop_next = drop_next;
-    self.retired.push(mem::replace(&mut self.deliveries, deliveries));
+    self.retired_consumer = Some(mem::replace(&mut self.consumer, consumer));
+    if let Some(prev) = self.retired_probe.replace(mem::replace(&mut self.deliveries, deliveries)) {
+      self.retired.push(prev);
+    }
     let d = self.deliveries.receive_message();
     self.first = d.seq_nr;
     self.received = d.seq_nr;
@@ -694,9 +695,20 @@ impl RetrySession {
   }
 
   fn late_confirm_from_old_consumer(&mut self) {
-    if let Some(old) = self.retired_delivery.take() {
+    if let Some(mut old) = self.retired_delivery.take() {
       old.confirm_to.tell(Confirmed);
+      if let Some(probe) = &self.retired_probe {
+        while old.seq_nr < self.sent {
+          let next = probe.receive_message();
+          next.confirm_to.tell(Confirmed);
+          old = next;
+        }
+      }
     }
+    if let Some(old_consumer) = self.retired_consumer.take() {
+      self.kit.stop(&old_consumer);
+    }
+    self.deliveries.expect_no_message_within(Duration::ZERO);
   }
 }
 
@@ -795,11 +807,16 @@ fn rejects_dropped_unconfirmed_on_late_confirmation() {
     "val preservedUnconfirmedFrom = sent + 1",
   );
   assert_eq!(
-    divergence.action, "lateConfirmFromOldConsumer",
-    "dropped-unconfirmed mutant must diverge on lateConfirmFromOldConsumer"
+    divergence.action, "confirm",
+    "dropped-unconfirmed mutant must diverge when replacement consumer confirms first"
   );
-  assert_ne!(
-    divergence.model_unconfirmed_from, divergence.actual_unconfirmed_from,
-    "runtime preserves unconfirmedFrom across late confirmation from a replaced consumer"
+  assert_eq!(
+    divergence.model_delivered, 0,
+    "mutant expects no remaining delivery after late confirmation dropped unconfirmed"
+  );
+  assert_ne!(divergence.actual_delivered, 0, "runtime delivers remaining unconfirmed message to replacement consumer");
+  assert!(
+    divergence.actual_received > divergence.model_received,
+    "runtime advances received sequence beyond mutant expectation"
   );
 }
