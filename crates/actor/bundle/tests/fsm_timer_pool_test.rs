@@ -28,7 +28,7 @@
 use std::num::NonZeroUsize;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{channel, Receiver, Sender};
-use std::sync::{Arc, Condvar, Mutex, OnceLock};
+use std::sync::{Arc, OnceLock};
 use std::thread::{self, ThreadId};
 use std::time::{Duration, Instant};
 
@@ -51,6 +51,8 @@ use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_actor_port::{Clock, DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable};
 use fraktor_testkit::test_actor_ref::CALLING_THREAD_DISPATCHER_ID;
 use fraktor_testkit::test_kit_extension::TestTimeFactor;
+
+use crate::support::Signal;
 
 const DELAY: Duration = Duration::from_millis(50);
 const LIMIT: Duration = Duration::from_secs(5);
@@ -167,27 +169,6 @@ struct HeldClock(Arc<OnceLock<Instant>>);
 impl Clock for HeldClock {
   fn monotonic(&self) -> Duration {
     self.0.get().map_or(Duration::ZERO, Instant::elapsed)
-  }
-}
-
-/// What one thread tells another once.
-#[derive(Default)]
-struct Signal {
-  given: Mutex<bool>,
-  changed: Condvar,
-}
-
-impl Signal {
-  fn give(&self) {
-    *self.given.lock().expect("lock the signal") = true;
-    self.changed.notify_all();
-  }
-
-  /// Waits for the signal, and returns whether it came in time.
-  fn comes(&self) -> bool {
-    let given = self.given.lock().expect("lock the signal");
-    let limit = TestTimeFactor::from_env().dilated(LIMIT);
-    *self.changed.wait_timeout_while(given, limit, |given| !*given).expect("wait for the signal").0
   }
 }
 

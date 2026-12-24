@@ -203,6 +203,7 @@ scenarios:
     quint_actions: [fsm_timing::startNamedTimer, fsm_timing::cancelNamedTimer, fsm_timing::namedTimerDue, fsm_timing::receiveNamedMark]
     mbt_replays: [mbt-replays/fsm-timing-boundaries.json]
     rust_tests:
+      - crates/actor/bundle/tests/fsm_timing_spec.rs::correctly_cancels_a_named_timer
       - crates/actor/bundle/tests/fsm_timer_sender_test.rs::a_queued_mark_of_a_cancelled_named_timer_does_not_deliver_the_new_timer
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/actor/FSM.scala:611-618
@@ -211,8 +212,9 @@ scenarios:
     quint_runs: [fsm_timing::namedTimerDoesNotInvalidateStateTimerTest, fsm_timing::namedTimerMarkCancelsStateTimerTest, fsm_timing::namedMarkRearmDropsOldStateMarkTest]
     quint_invariants: [fsm_timing::staleStateNeverFires, fsm_timing::currentGenStateMarkIsLive]
     quint_actions: [fsm_timing::startNamedTimer, fsm_timing::namedTimerDue, fsm_timing::receiveNamedMark, fsm_timing::stateTimerDue, fsm_timing::receiveStateMark]
-    mbt_excluded_reason: The registered fsm_timing Rust replays (fsm-timing-fix-runs.json and fsm-timing-boundaries.json) do not replay this scenario's runs. The Rust tests below check only that the FSM discards a stale state timeout after a named timer triggers a transition. Only Quint checks that starting a named timer leaves the state timeout valid. As noted at the top of crates/actor/bundle/tests/fsm_timing_spec.rs, the upstream FSMTimingSpec case "not get confused between named and state timers" has not been ported.
+    mbt_excluded_reason: The registered fsm_timing Rust replays (fsm-timing-fix-runs.json and fsm-timing-boundaries.json) do not replay this scenario's runs. The Rust tests below check only that the FSM discards a stale state timeout after a named timer triggers a transition. Only Quint checks that starting a named timer leaves the state timeout valid.
     rust_tests:
+      - crates/actor/bundle/tests/fsm_timing_spec.rs::does_not_get_confused_between_named_and_state_timers
       - crates/actor/bundle/tests/fsm_test.rs::case_8_a_stale_state_timeout_is_dropped_when_the_next_state_arms_nothing
       - crates/actor/bundle/tests/fsm_test.rs::case_8_a_stale_state_timeout_is_dropped_and_the_new_one_fires_once
     pekko_sources:

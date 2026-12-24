@@ -179,6 +179,8 @@ Production line numbers in this section (`executor_value.rs:1605-1624`, `fraktor
 
 ### 1.4 Cases depending on `#234` Stage 6 (`#257`): FSMTimingSpec cases 7 and 8
 
+> **Both cases are ported since #2486.** A named timer reaches the mailbox while the state function still runs, as in Pekko, because the machine reserves it on the system's scheduler itself. The ports run on threads and keep the waits of the original. The test looks into the message queue that it gives the machine through `MessageQueueFactory`, and it suspends the machine by letting the parent fail and the supervisor answer `Resume`. Both ways are public API, so no mailbox inspection API was needed. The rest of this section, decisions 5 and 6 in §1.5, and the rows of the two cases in §1.2 record why they waited.
+
 Per decisions 5 and 6 in `pr288-decisions.md`, **both** FSMTimingSpec case 7 and case 8 are deferred until after `#257`, using the same policy for both:
 
 - **Case 8** (`FSMTimingSpec.scala:115-129`, `:262-277`): suspends the FSM externally while both a named timer (1ms) and a state timer (`forMax(1ms)`) expire and enqueue into the mailbox; after `resume`, named timer `Tock` is processed first, cancels the state timer, and the stale `StateTimeout` mark arriving next is dropped. External `suspend` / `resume` and `mailbox.hasMessages` inspection belong to [Issue #234](https://github.com/fraktor-io/fraktor-rs/issues/234) Stage 6 ([Issue #257](https://github.com/fraktor-io/fraktor-rs/issues/257)).

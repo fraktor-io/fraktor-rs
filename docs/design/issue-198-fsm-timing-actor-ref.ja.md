@@ -179,6 +179,8 @@ fn promise_intercept(tx: std::sync::mpsc::Sender<String>, make: impl FnOnce() ->
 
 ### 1.4 `#234` 段 6（`#257`）を前提にするケース（FSMTimingSpec ケース 7・8）
 
+> **2 件とも #2486 で移した。** FSM が名前付きタイマを自分で系のスケジューラへ頼むので、印は Pekko と同じく、状態関数がまだ動いている間にメールボックスへ届く。移した 2 件はスレッドの上で動き、原典の待ちを残している。テストは、`MessageQueueFactory` で FSM へ渡した待ち行列の長さを見る。FSM を止めるときは親を失敗させ、親の監督が `Resume` と答えると動き出す。どちらも公開 API なので、メールボックスを読む口は要らなかった。この節の残り、§1.5 の決定 5・6、§1.2 の 2 件の行は、待っていた理由の記録である。
+
 決定（`pr288-decisions.md` の 5・6）により、FSMTimingSpec のケース 7 とケース 8 は**どちらも `#257` の後へ延ばす**。扱いを両方で同じにする。
 
 - **ケース 8**（`FSMTimingSpec.scala:115-129`、`:262-277`）は、FSM を外部から `suspend` した間に名前付きタイマ（1ms）と状態タイマ（`forMax(1ms)`）の両方の期限が来てメールボックスへ積まれ、`resume` の後に名前付きタイマ `Tock` が先に処理されて状態タイマをキャンセルし、続いて届く古い `StateTimeout` の印が捨てられることを見る。テストが依存する「セルの外からの `suspend`／`resume`」と「`mailbox.hasMessages` の観測口」は [Issue #234](https://github.com/fraktor-io/fraktor-rs/issues/234) 段 6（[Issue #257](https://github.com/fraktor-io/fraktor-rs/issues/257)）の実装範囲である。

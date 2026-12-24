@@ -666,11 +666,11 @@ fn issue368_r10_fsm_state_stop_ending_follows_recorded_stop_reason() {
   }
 }
 
-// Substitute for upstream FSMTimingSpec case 7 ("correctly cancel a named timer"):
-// arms a named timer, queues its mark in the mailbox before cancelling without
-// immediate replacement so cancellation itself must drop the queued mark, then
-// re-arms the same name with a longer delay and verifies only the re-armed
-// timer fires.
+// FSMTimingSpec case 7 ("correctly cancel a named timer") on a manual clock,
+// beside its port in fsm_timing_spec.rs: arms a named timer, queues its mark in
+// the mailbox before cancelling without immediate replacement so cancellation
+// itself must drop the queued mark, then re-arms the same name with a longer
+// delay and verifies only the re-armed timer fires.
 #[test]
 fn named_timer_cancel_discards_queued_mark_and_resubmits() {
   let mut w = World::new(move |clock, trace| {
@@ -778,12 +778,13 @@ fn named_and_state_timeout_fsm(arm_named: bool, clock: ManualClock, trace: Trace
   fsm
 }
 
-// Substitute for upstream FSMTimingSpec case 8 ("not get confused between named
-// and state timers"): verifies `.for_max(20ms)` fires `StateTimeout` on its own,
-// then queues both the named timer mark and the state timeout mark before
-// processing, steps one message at a time via `run_one()` to prove both marks
-// were queued and the stale `StateTimeout` mark is dropped after transitioning
-// to state 2, and confirms state 2 still receives `12`.
+// FSMTimingSpec case 8 ("not get confused between named and state timers") on a
+// manual clock, beside its port in fsm_timing_spec.rs: verifies
+// `.for_max(20ms)` fires `StateTimeout` on its own, then queues both the named
+// timer mark and the state timeout mark before processing, steps one message at
+// a time via `run_one()` to prove both marks were queued and the stale
+// `StateTimeout` mark is dropped after transitioning to state 2, and confirms
+// state 2 still receives `12`.
 #[test]
 fn named_timer_cancels_queued_state_timeout_without_confusion() {
   let mut control = World::new(|c, t| named_and_state_timeout_fsm(false, c, t));
