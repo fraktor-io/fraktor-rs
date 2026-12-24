@@ -507,6 +507,9 @@ impl<C: MailboxCell> Mailbox<C> {
     if mailbox.ctd_lock.is_held_by(context) {
       return true;
     }
+    if mailbox.queue.is_calling_context_admitted(context) {
+      return if is_system { Self::schedule_once(mailbox) } else { true };
+    }
     loop {
       if mailbox.is_closed()
         || (!is_system && mailbox.is_suspended())

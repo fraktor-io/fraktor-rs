@@ -3445,9 +3445,12 @@ pub fn fraktor_actor_kernel::kernel::dispatch::message_queue::MessageQueue::drai
 pub fn fraktor_actor_kernel::kernel::dispatch::message_queue::MessageQueue::enqueue(&self, envelope: Envelope) -> Result<(), Envelope>	message-queue
 pub fn fraktor_actor_kernel::kernel::dispatch::message_queue::MessageQueue::enqueue_classified(&self, envelope: ClassifiedEnvelope) -> Result<(), Envelope>	message-queue
 pub fn fraktor_actor_kernel::kernel::dispatch::message_queue::MessageQueue::enqueue_first(&self, envelopes: Vec<Envelope>) -> Result<(), Vec<Envelope>>	message-queue-enqueue-first
+pub fn fraktor_actor_kernel::kernel::dispatch::message_queue::MessageQueue::enter_calling_admission(&self, _context: usize)	message-queue
 pub fn fraktor_actor_kernel::kernel::dispatch::message_queue::MessageQueue::gather_other_threads(&self)	message-queue
 pub fn fraktor_actor_kernel::kernel::dispatch::message_queue::MessageQueue::has_messages(&self) -> bool	message-queue
 pub fn fraktor_actor_kernel::kernel::dispatch::message_queue::MessageQueue::has_own_messages(&self) -> bool	message-queue
+pub fn fraktor_actor_kernel::kernel::dispatch::message_queue::MessageQueue::is_calling_context_admitted(&self, _context: usize) -> bool	message-queue
+pub fn fraktor_actor_kernel::kernel::dispatch::message_queue::MessageQueue::leave_calling_admission(&self, _context: usize)	message-queue
 pub fn fraktor_actor_kernel::kernel::dispatch::message_queue::MessageQueue::number_of_messages(&self) -> usize	message-queue
 pub fn fraktor_actor_kernel::kernel::dispatch::message_queue::MessageQueue::wait_for_room(&self, _spent: &mut Duration) -> bool	message-queue
 pub fn fraktor_actor_kernel::kernel::dispatch::message_queue::MessageQueue::wake_waiting_senders(&self)	message-queue
