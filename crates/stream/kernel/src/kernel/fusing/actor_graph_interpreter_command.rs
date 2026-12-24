@@ -16,6 +16,8 @@
 
 //! Control messages for [`ActorGraphInterpreter`](super::ActorGraphInterpreter) (`ActorGraphInterpreter.scala:61-152`).
 
+use fraktor_actor_kernel::kernel::actor::dead_letter::DeadLetterSuppression;
+
 /// Control messages waking the [`ActorGraphInterpreter`](super::ActorGraphInterpreter) island actor.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ActorGraphInterpreterCommand {
@@ -30,3 +32,5 @@ pub(crate) enum ActorGraphInterpreterCommand {
   /// Stop the island actor abruptly, invoking `post_stop` to abort any live shells.
   Shutdown,
 }
+
+impl DeadLetterSuppression for ActorGraphInterpreterCommand {}

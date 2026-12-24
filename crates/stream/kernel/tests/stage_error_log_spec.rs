@@ -489,6 +489,70 @@ impl Subscriber<i32> for Greedy {
   fn on_complete(&self) {}
 }
 
+/// `Source::via_stage` hosts its stage in an island actor below the stream supervisor, so every
+/// stage error log (`preStart`, `onPull`, `postStop`) names that actor as its source
+/// (`ActorGraphInterpreter.scala:691`, #2605).
+#[test]
+fn the_source_of_a_via_stage_log_is_the_actor_that_runs_the_stage() {
+  #[derive(Clone, Copy)]
+  struct ConfigurableFlow {
+    pre_start: Handler,
+    on_pull: Handler,
+    post_stop: fn() -> Result<(), StreamError>,
+  }
+  impl TypedFlowStage for ConfigurableFlow {
+    type In = i32;
+    type Out = i32;
+  }
+  impl FlowStage for ConfigurableFlow {
+    type Mat = NotUsed;
+
+    fn create_logic_and_materialized_value(
+      &self,
+      in_conn: usize,
+      out_conn: usize,
+      _cx: &CreateContext<'_>,
+    ) -> Result<(StageLogic, NotUsed), StreamError> {
+      let mut logic = StageLogic::new(vec![in_conn], vec![out_conn]);
+      logic.set_label("failing");
+      logic.set_pre_start(self.pre_start);
+      logic.set_in_handler(0, Box::new(NeverPushed));
+      logic.set_out_handler(0, Box::new(FailingOut(self.on_pull)));
+      logic.set_post_stop_fallible(self.post_stop);
+      Ok((logic, NotUsed))
+    }
+  }
+  let quiet = ConfigurableFlow {
+    pre_start: |_| Ok(()),
+    on_pull: |cx| {
+      cx.complete_stage();
+      Ok(())
+    },
+    post_stop: || Ok(()),
+  };
+  let cases = [
+    ConfigurableFlow { on_pull: boom, ..quiet },
+    ConfigurableFlow { pre_start: boom, ..quiet },
+    ConfigurableFlow { post_stop: || Err(StreamError::from_message("late")), ..quiet },
+  ];
+  for stage in cases {
+    let (mut system, supervisor) = TestSystem::start("StageErrorLog-ViaSource");
+    let probe = LogProbe::attach(&mut system);
+    let materializer = StreamMaterializer::defaults().with_supervisor(&supervisor);
+    let source = Source::from_vec(vec![1]).via_stage(stage);
+    let () = source.run_with(&Sink::from_subscriber(Arc::new(Greedy)), &materializer);
+    let logs = probe.wait_for(1);
+    let [log] = logs.as_slice() else { panic!("one log, got {logs:?}") };
+    let supervisor_path = supervisor.actor_ref().path().to_string();
+    assert_ne!(log.source, supervisor_path, "log source must be the island actor, not the supervisor");
+    assert!(
+      log.source.starts_with(&format!("{supervisor_path}/")),
+      "expected island actor path below {supervisor_path}, got {}",
+      log.source
+    );
+  }
+}
+
 /// `Source::via_stage` runs its stage in an interpreter of its own, which no supervisor hosts.
 #[test]
 fn a_stage_attached_by_via_stage_logs_at_its_level() {
