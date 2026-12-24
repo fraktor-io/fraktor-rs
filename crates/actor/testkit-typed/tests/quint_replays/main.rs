@@ -21,6 +21,7 @@ mod child_end_signal_mbt_test;
 mod context_ask_start_mbt_test;
 mod context_execution_context_mbt_test;
 mod failure_description_mbt_test;
+mod message_adaption_failure_mbt_test;
 mod pipe_to_self_panic_mbt_test;
 mod restart_stash_mbt_test;
 mod send_failure_mbt_test;

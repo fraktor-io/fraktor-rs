@@ -31,7 +31,7 @@ use crate::{
   behavior::{Behavior, ExtensibleBehavior, Signal},
   context::ActorContext,
   internal::{
-    adapter::carried::CarriedMessage,
+    adapter::{actor::TypeMismatchMessage, carried::CarriedMessage},
     routing::{RoutingLogic, RoutingLogicLoan},
   },
   receptionist::{Listing, ServiceKey},
@@ -175,6 +175,18 @@ impl<T: Send + 'static> ExtensibleBehavior<T> for GroupRouterImpl<T> {
   where
     T: Send + 'static,
   {
+    let message = match message.downcast::<TypeMismatchMessage>() {
+      | Ok(mismatch) => {
+        if let Some(listing) =
+          mismatch.downcast_ref::<Listing>().filter(|listing| listing.is_for_key(&self.service_key))
+        {
+          self.handle_listing(ctx, listing);
+          return Ok(Behavior::same());
+        }
+        return Err(mismatch.into_error());
+      },
+      | Err(message) => message,
+    };
     match message.downcast::<Listing>() {
       | Ok(listing) if listing.is_for_key(&self.service_key) => self.handle_listing(ctx, &listing),
       | Ok(listing) => self.receive_typed_any(ctx, listing as Box<dyn Any + Send>),

@@ -31,6 +31,7 @@ use crate::{
   },
   context::{ActorContext, EffectorTurn},
   internal::{
+    adapter::actor::TypeMismatchMessage,
     behavior::{ErasedInterceptorBehavior, InterceptorDecision},
     context::erased::ErasedContextView,
     supervision::SupervisorSignal,
@@ -169,7 +170,9 @@ impl<O: Send + 'static, I: Send + 'static> ErasedInterceptorBehavior<O> for Inte
     ctx: &mut dyn ActorContext<O>,
     message: Box<dyn Any + Send>,
   ) -> Result<PartialReceive<O>, ActorError> {
-    let accepts_any = TypeId::of::<O>() == TypeId::of::<Box<dyn Any + Send>>() && !message.is::<EffectorTurn>();
+    let accepts_any = TypeId::of::<O>() == TypeId::of::<Box<dyn Any + Send>>()
+      && !message.is::<EffectorTurn>()
+      && !message.is::<TypeMismatchMessage>();
     let type_matches = (*message).type_id() == TypeId::of::<O>();
     match InterceptorDecision::decide_message_routing(accepts_any, type_matches) {
       | InterceptorDecision::Intercept => {

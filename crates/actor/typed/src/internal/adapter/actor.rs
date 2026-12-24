@@ -22,8 +22,12 @@
 
 mod adapter;
 mod adapter_state;
+mod composed_stopping_behavior;
 mod context_adapter;
+mod type_mismatch_message;
 
 pub(crate) use adapter::ActorAdapter;
 pub(crate) use adapter_state::ActorAdapterState;
+pub(crate) use composed_stopping_behavior::ComposedStoppingBehavior;
 pub(crate) use context_adapter::ActorContextAdapter;
+pub(crate) use type_mismatch_message::TypeMismatchMessage;

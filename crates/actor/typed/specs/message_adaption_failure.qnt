@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 // spec-kind: interface
-// The failure to adapt a message (#2316), modeling the contract of Pekko v2.0.0:
+// The failure to adapt a message (#2316, #2793), modeling the contract of Pekko v2.0.0:
+// - `actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/adapter/ActorAdapter.scala:119-121`
+//   (`aroundReceive`: a message of another type fails directly inside message
+//   handling, NOT as `Signal::MessageAdaptionFailure`)
 // - `actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/adapter/ActorAdapter.scala:202-222`
 //   (`withSafelyAdapted`: a failing adapter function is handed to the
 //   behavior as the signal `MessageAdaptionFailure`, and the adapted message
@@ -23,8 +26,9 @@
 // consulted. The child's behavior leaves `MessageAdaptionFailure` unhandled
 // (`Default`), handles it and keeps running (`Handles`), or handles it by
 // telling itself a message from inside the signal (`Reenters`). A message of
-// another type sent to the child is a failure to adapt as well. Each action
-// is one delivery the system is driven through to rest.
+// another type sent to the child fails directly under supervision without
+// emitting `MessageAdaptionFailure`, so even a behavior that handles
+// `MessageAdaptionFailure` stops on a wrong-type message.
 //
 // Three Rust-specific abnormal transitions are part of the contract:
 // - in-flight/deferred (`failThenTell`): an adapted message queued behind
@@ -66,20 +70,20 @@ module message_adaption_failure {
   // The contract's bookkeeping.
   var origin: str
   var mode: str
-  var failures: int
+  var adapterFailures: int
+  var wrongTypeFailures: int
   var handledWhileStopped: int
+  // Mutant selector for quint-connect negative controls.
+  var broken: str
 
-  pure def signalOf(failure: str): str =
-    if (failure == AdapterFails) "MessageAdaptionFailure(adapter)" else "MessageAdaptionFailure(wrong-type)"
-
-  // Whether the behavior keeps running after it is signalled.
-  pure def survives(mode: str): bool = mode != Default
+  pure def survivesAdapterFailure(m: str): bool = m != Default
 
   // Whether a failure the behavior leaves unhandled reaches the parent: only
   // a child a typed parent started is not supervised through the adapter.
-  pure def failsToParent(origin: str): bool = origin == FromTyped
+  pure def failsToParent(o: str, b: str): bool =
+    o == FromTyped or (b == "namedFailsToParent" and o == Named)
 
-  action init = all {
+  action initWith(b: str): bool = all {
     status' = Absent,
     starts' = 0,
     consulted' = false,
@@ -87,9 +91,17 @@ module message_adaption_failure {
     signals' = [],
     origin' = NoOrigin,
     mode' = Default,
-    failures' = 0,
+    adapterFailures' = 0,
+    wrongTypeFailures' = 0,
     handledWhileStopped' = 0,
+    broken' = b,
   }
+
+  action init = initWith("none")
+  action initNamedFailsToParent = initWith("namedFailsToParent")
+  action initFailureSkipsBehavior = initWith("failureSkipsBehavior")
+  action initHandlesBehindStopped = initWith("handlesBehindStopped")
+  action initWrongTypeSignalsAdaptionFailure = initWith("wrongTypeSignalsAdaptionFailure")
 
   action spawn(from: str, behaving: str): bool = all {
     status == Absent,
@@ -102,9 +114,18 @@ module message_adaption_failure {
     consulted' = consulted,
     handled' = handled,
     signals' = signals,
-    failures' = failures,
+    adapterFailures' = adapterFailures,
+    wrongTypeFailures' = wrongTypeFailures,
     handledWhileStopped' = handledWhileStopped,
+    broken' = broken,
   }
+
+  action spawnAnonymousDefault = spawn(Anonymous, Default)
+  action spawnNamedDefault = spawn(Named, Default)
+  action spawnFromTypedDefault = spawn(FromTyped, Default)
+  action spawnNamedHandles = spawn(Named, Handles)
+  action spawnAnonymousReenters = spawn(Anonymous, Reenters)
+  action spawnNamedReenters = spawn(Named, Reenters)
 
   // The child's adapter adapts a message, which the behavior handles; a
   // stopped child's message goes to dead letters.
@@ -117,33 +138,46 @@ module message_adaption_failure {
     signals' = signals,
     origin' = origin,
     mode' = mode,
-    failures' = failures,
+    adapterFailures' = adapterFailures,
+    wrongTypeFailures' = wrongTypeFailures,
     handledWhileStopped' = handledWhileStopped,
+    broken' = broken,
   }
 
-  // One failure to adapt, followed by any adapted message already queued
-  // behind it, then any message the signal handler sent to itself.
+  // One failure to adapt (or a wrong-type message), followed by any adapted
+  // message already queued behind it, then any message the signal handler sent
+  // to itself.
   action deliverFailure(failure: str, queuedBehind: bool): bool = {
     val delivered = status == Running
-    val keeps = delivered and survives(mode)
+    val isAdapter = failure == AdapterFails
+    val wrongAsAdaption = not(isAdapter) and broken == "wrongTypeSignalsAdaptionFailure"
+    val emitsSignal = delivered and ((isAdapter and broken != "failureSkipsBehavior") or wrongAsAdaption)
+    val signalLabel = if (isAdapter) "MessageAdaptionFailure(adapter)" else "MessageAdaptionFailure(wrong-type)"
+    val keeps = delivered and (isAdapter or wrongAsAdaption) and survivesAdapterFailure(mode)
     val reentered = if (keeps and mode == Reenters) ["reentered"] else []
-    val behind = if (queuedBehind and keeps) ["adapted"] else []
+    val behind =
+      if (queuedBehind and (keeps or (delivered and broken == "handlesBehindStopped"))) ["adapted"]
+      else []
     all {
       status != Absent,
       Failures.contains(failure),
-      signals' = if (delivered) signals.append(signalOf(failure)) else signals,
-      failures' = if (delivered) failures + 1 else failures,
-      status' = if (delivered and not(survives(mode))) Stopped else status,
-      consulted' = (consulted or (delivered and not(survives(mode)) and failsToParent(origin))),
+      signals' = if (emitsSignal) signals.append(signalLabel) else signals,
+      adapterFailures' = if (delivered and isAdapter) adapterFailures + 1 else adapterFailures,
+      wrongTypeFailures' = if (delivered and not(isAdapter)) wrongTypeFailures + 1 else wrongTypeFailures,
+      status' = if (delivered and not(keeps)) Stopped else status,
+      consulted' = (consulted or (delivered and not(keeps) and failsToParent(origin, broken))),
       handled' = handled.concat(behind).concat(reentered),
       handledWhileStopped' = handledWhileStopped + (if (behind.length() > 0 and not(keeps)) 1 else 0),
       starts' = starts,
       origin' = origin,
       mode' = mode,
+      broken' = broken,
     }
   }
 
   action failAdapting(failure: str): bool = deliverFailure(failure, false)
+  action failAdapter = failAdapting(AdapterFails)
+  action failWrongType = failAdapting(WrongType)
 
   // The adapter fails on one message and adapts the next one, queued behind.
   action failThenTell: bool = deliverFailure(AdapterFails, true)
@@ -153,12 +187,15 @@ module message_adaption_failure {
   action failThroughDroppedRef: bool = deliverFailure(AdapterFails, false)
 
   action step = any {
-    nondet from = Origins.oneOf()
-    nondet behaving = Modes.oneOf()
-    spawn(from, behaving),
+    spawnAnonymousDefault,
+    spawnNamedDefault,
+    spawnFromTypedDefault,
+    spawnNamedHandles,
+    spawnAnonymousReenters,
+    spawnNamedReenters,
     tellAdapted,
-    nondet failure = Failures.oneOf()
-    failAdapting(failure),
+    failAdapter,
+    failWrongType,
     failThenTell,
     failThroughDroppedRef,
   }
@@ -167,15 +204,20 @@ module message_adaption_failure {
   val adaptedNeverConsultsParent = consulted implies origin == FromTyped
 
   // A behavior that leaves the signal unhandled stops at its first failure;
-  // one that handles it keeps running.
-  val defaultStopsOnFailure = (mode == Default and failures > 0) implies status == Stopped
-  val handlingKeepsRunning = (status != Absent and survives(mode)) implies status == Running
+  // one that handles it keeps running until a wrong-type message arrives.
+  val defaultStopsOnFailure = (mode == Default and (adapterFailures + wrongTypeFailures) > 0) implies status == Stopped
+  val handlingKeepsRunningOnAdapterFailure =
+    (status != Absent and survivesAdapterFailure(mode) and wrongTypeFailures == 0) implies status == Running
+  val wrongTypeAlwaysStops = (wrongTypeFailures > 0) implies status == Stopped
 
   // The child restarts nowhere in this contract: no failure restarts it.
   val neverRestarted = starts <= 1
 
-  // Every failure delivered is a signal the behavior saw.
-  val everyFailureSignalled = signals.length() == failures
+  // Every adapter failure delivered is a MessageAdaptionFailure signal; a
+  // wrong-type message never emits MessageAdaptionFailure.
+  val everyAdapterFailureSignalled = signals.length() == adapterFailures
+  val wrongTypeNeverSignalled =
+    signals.indices().forall(i => signals[i] == "MessageAdaptionFailure(adapter)")
 
   // A stopped child handles nothing more.
   val nothingHandledWhileStopped = handledWhileStopped == 0
@@ -183,9 +225,11 @@ module message_adaption_failure {
   val invariant = and {
     adaptedNeverConsultsParent,
     defaultStopsOnFailure,
-    handlingKeepsRunning,
+    handlingKeepsRunningOnAdapterFailure,
+    wrongTypeAlwaysStops,
     neverRestarted,
-    everyFailureSignalled,
+    everyAdapterFailureSignalled,
+    wrongTypeNeverSignalled,
     nothingHandledWhileStopped,
   }
 
@@ -208,13 +252,13 @@ module message_adaption_failure {
     init
       .then(spawn(Named, Default))
       .then(failAdapting(WrongType))
-      .expect(status == Stopped and not(consulted))
+      .expect(status == Stopped and not(consulted) and signals == [])
 
   run wrongTypeStopsAnonymousChildTest =
     init
       .then(spawn(Anonymous, Default))
       .then(failAdapting(WrongType))
-      .expect(status == Stopped and not(consulted))
+      .expect(status == Stopped and not(consulted) and signals == [])
 
   run typedParentStopsUnsupervisedChildTest =
     init
@@ -222,13 +266,13 @@ module message_adaption_failure {
       .then(failAdapting(AdapterFails))
       .expect(status == Stopped and consulted)
 
-  run handledFailureKeepsChildRunningTest =
+  run handledFailureStopsOnWrongTypeTest =
     init
       .then(spawn(Named, Handles))
       .then(failThenTell)
       .then(failAdapting(WrongType))
       .then(tellAdapted)
-      .expect(status == Running and handled == ["adapted", "adapted"] and signals.length() == 2)
+      .expect(status == Stopped and not(consulted) and handled == ["adapted"] and signals == ["MessageAdaptionFailure(adapter)"])
 
   run reenteringHandlerTellsItselfTest =
     init

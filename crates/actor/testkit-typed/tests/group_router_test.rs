@@ -21,14 +21,18 @@
 
 use std::{any::Any, collections::BTreeSet, sync::Arc};
 
-use fraktor_actor_kernel::kernel::actor::{
-  actor_path::{ActorPath, RootActorPath},
-  actor_ref::ActorRef as ClassicActorRef,
-  supervision::ActorError,
+use fraktor_actor_kernel::kernel::{
+  actor::{
+    actor_path::{ActorPath, RootActorPath},
+    actor_ref::ActorRef as ClassicActorRef,
+    supervision::ActorError,
+  },
+  message::Message,
 };
 use fraktor_actor_kernel_domain::actor::Address;
 use fraktor_actor_typed::{
   actor_ref::ActorRef,
+  adapter::typed::TypedActorRefOps,
   behavior::{Behavior, BehaviorInterceptor, Behaviors, PartialReceive, ReceiveTarget, SupervisorStrategy},
   context::ActorContext,
   internal::actor_ref::ActorRefImpl,
@@ -292,4 +296,41 @@ fn initial_group_router_resumes_cleanly_after_unstash_failure() {
   // resumes as active GroupRouterImpl and routes subsequent messages cleanly.
   group.tell("later".to_owned());
   probe.expect_message("later".to_owned());
+}
+
+#[test]
+fn group_router_accepts_raw_matching_listing_through_classic_delivery() {
+  let kit = ActorTestKit::new("GroupRouterRawListing");
+  let key = ServiceKey::<String>::new("raw-listing");
+  let probe1 = kit.create_test_probe::<String>();
+  let probe2 = kit.create_test_probe::<String>();
+  let reply1 = probe1.actor_ref().clone();
+  let reply2 = probe2.actor_ref().clone();
+
+  let routee1 = kit.spawn(Behaviors::receive_message(move |msg: String| {
+    reply1.tell(msg);
+    Behaviors::same()
+  }));
+  let routee2 = kit.spawn(Behaviors::receive_message(move |msg: String| {
+    reply2.tell(msg);
+    Behaviors::same()
+  }));
+
+  let group = kit.spawn(Routers::group(key.clone()).with_round_robin_routing().into());
+  // Synchronize after the router's own subscription so the receptionist's
+  // initial empty Listing is already queued ahead of our raw Listing updates.
+  let sync_probe = kit.create_test_probe::<Listing>();
+  kit.system().receptionist().tell(Receptionist::subscribe(&key, sync_probe.actor_ref().clone()));
+  let _initial = sync_probe.receive_message();
+
+  let classic_group = group.to_classic().expect("spawned group router has a classic ref");
+  let listing1 = Listing::new(&key, vec![routee1]);
+  classic_group.tell(Message::new(listing1), classic_group.no_sender());
+  group.tell("first".to_owned());
+  probe1.expect_message("first".to_owned());
+
+  let listing2 = Listing::new(&key, vec![routee2]);
+  classic_group.tell(Message::new(listing2), classic_group.no_sender());
+  group.tell("second".to_owned());
+  probe2.expect_message("second".to_owned());
 }
