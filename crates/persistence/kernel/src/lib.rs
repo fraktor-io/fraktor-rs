@@ -39,6 +39,7 @@ pub mod adapter;
 pub mod delivery;
 pub mod durable_state;
 pub mod extension;
+pub mod journal;
 pub mod lifecycle;
 mod operation_timeout;
 mod operation_timeouts;

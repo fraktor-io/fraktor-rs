@@ -16,6 +16,8 @@
 
 //! Time limits of supervised storage calls (#2420).
 
+extern crate fraktor_actor as _;
+
 mod mbt_support_test;
 mod operation_timeouts_mbt_test;
 mod silent_store;

@@ -1,0 +1,226 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+//! The actor of a journal.
+
+use alloc::{boxed::Box, vec::Vec};
+use core::future::ready;
+
+use fraktor_actor_kernel::kernel::{
+  actor::{
+    actor_ref::ActorRef,
+    extension::ExtensionError,
+    scheduler::{InlineTaskExecutor, TaskExecutor},
+    supervision::ActorError,
+    Actor, ActorContext, Props,
+  },
+  event::EventStream,
+  message::Message,
+  pattern::circuit_breaker::CircuitBreaker,
+  serialization::{Serialization, SerializationExtension},
+  sync::Arc,
+};
+use fraktor_persistence_port::{journal::JournalPort, registry::ErasedJournal};
+
+use super::{
+  call::{complete_on, protected, unprotected},
+  protocol::{DeleteMessagesFailure, DeleteMessagesSuccess, DeleteMessagesTo, WriteMessages},
+  resequencer::Resequencer,
+  write_request::{atomic_writes, prepare, store, Responses, Stored},
+  JournalSettings,
+};
+use crate::{adapter::EventAdapters, extension::Persistence};
+
+type ReceivePluginInternal =
+  Box<dyn FnMut(&mut ActorContext<'_>, Message) -> Result<Option<Message>, ActorError> + Send>;
+
+/// Runs a journal plugin as an actor of the system.
+///
+/// Mirrors the trait `AsyncWriteJournal` (`AsyncWriteJournal.scala`). The methods
+/// that a Pekko journal implements are those of [`JournalPort`]. This actor calls
+/// them in its turns, behind a circuit breaker, and the dispatcher of the actor
+/// runs what they return.
+///
+/// Replaying events is not part of this actor yet.
+pub struct AsyncWriteJournal {
+  journal: Arc<dyn ErasedJournal>,
+  receive_plugin_internal: ReceivePluginInternal,
+  adapters: Arc<EventAdapters>,
+  serialization: Arc<Serialization>,
+  settings: JournalSettings,
+  breaker: CircuitBreaker,
+  resequencer: ActorRef,
+  /// The place of the next response among all responses to writes.
+  next_response: u64,
+  /// Where to tell which commands were handled, for tests.
+  published_commands: Option<EventStream>,
+}
+
+impl AsyncWriteJournal {
+  /// Returns the recipe of the actor for a journal that `create` makes, once for
+  /// each start of the actor.
+  ///
+  /// Only the [`Persistence`] extension can start this actor, because that is
+  /// where the actor finds its settings.
+  pub fn props<J: JournalPort>(create: impl Fn() -> J + Send + Sync + 'static) -> Props {
+    Self::props_with_plugin_internal(create, |_, _, message| Ok(Some(message)))
+  }
+
+  /// Returns the recipe of an actor that hands other messages to `receive`, as
+  /// `receivePluginInternal` does.
+  ///
+  /// `receive` returns a message that it does not know. A failure restarts the
+  /// actor, and with it the journal.
+  pub fn props_with_plugin_internal<J: JournalPort>(
+    create: impl Fn() -> J + Send + Sync + 'static,
+    receive: impl Fn(&J, &mut ActorContext<'_>, Message) -> Result<Option<Message>, ActorError> + Send + Sync + 'static,
+  ) -> Props {
+    let receive = Arc::new(receive);
+    Props::with_context(move |context| {
+      let started = Self::start(context, || {
+        let journal = Arc::new(create());
+        let (receive, internal) = (Arc::clone(&receive), Arc::clone(&journal));
+        let receive: ReceivePluginInternal = Box::new(move |context, message| receive(&internal, context, message));
+        (journal as Arc<dyn ErasedJournal>, receive)
+      });
+      StartedJournal(started.map_err(Some))
+    })
+  }
+
+  /// Does what the constructor of a Pekko journal does, in the same order
+  /// (`WriteJournalBase.scala:24-25`, `AsyncWriteJournal.scala:42-68`).
+  fn start(
+    context: &mut ActorContext<'_>,
+    create: impl FnOnce() -> (Arc<dyn ErasedJournal>, ReceivePluginInternal),
+  ) -> Result<Self, ExtensionError> {
+    let system = context.system();
+    let persistence = Persistence::get(&system)?;
+    let plugin = persistence.plugin_of(&context.self_ref())?;
+    let settings = plugin.settings().journal().clone();
+    let clock = system
+      .monotonic_clock()
+      .ok_or_else(|| ExtensionError::new("MissingMonotonicClock", "a journal needs a clock for its circuit breaker"))?;
+    let parasitic: Arc<dyn TaskExecutor> = Arc::from(Box::new(InlineTaskExecutor::new()) as Box<dyn TaskExecutor>);
+    let breaker = CircuitBreaker::new(context.scheduler(), parasitic, settings.circuit_breaker(), clock);
+    let resequencer = context.actor_of_anonymous(Props::new(Resequencer::new));
+    let serialization = system.extension(&SerializationExtension)?;
+    let published_commands = if persistence.publishes_plugin_commands() { context.event_stream() } else { None };
+    let (journal, receive_plugin_internal) = create();
+    Ok(Self {
+      journal,
+      receive_plugin_internal,
+      adapters: plugin.adapters(),
+      serialization,
+      settings,
+      breaker,
+      resequencer,
+      next_response: 1,
+      published_commands,
+    })
+  }
+
+  /// Writes the events of a request and answers it on the dispatcher
+  /// (`AsyncWriteJournal.scala:238-326`). The responses do not go through the
+  /// mailbox of this actor.
+  fn write(&mut self, context: &ActorContext<'_>, request: Message) {
+    let Some(write) = request.downcast_ref::<WriteMessages>() else {
+      return;
+    };
+    let responses = Responses {
+      journal: context.self_ref(),
+      resequencer: self.settings.write_response_global_order().then(|| self.resequencer.clone()),
+      first_number: self.next_response,
+    };
+    self.next_response += 1 + write.messages.iter().map(|message| message.size() as u64).sum::<u64>();
+    let dispatcher = context.dispatcher();
+    let bypass = write.bypass_circuit_breaker;
+    let prepared = prepare(&write.messages, &self.adapters);
+    // Most plugins cannot write nothing. A failed adapter rejects every write.
+    let decided = match &prepared {
+      | Ok(writes) if writes.is_empty() => Some(Vec::new()),
+      | Ok(_) => None,
+      | Err(cause) => Some(atomic_writes(&write.messages).map(|_| Err(cause.clone())).collect()),
+    };
+    let respond = move |results| {
+      if let Some(write) = request.downcast_ref::<WriteMessages>() {
+        responses.send(write, results);
+      }
+    };
+    if let Some(results) = decided {
+      return complete_on(dispatcher, ready(Ok(results)), respond);
+    }
+    let writes = prepared.unwrap_or_default();
+    let call = store(Arc::clone(&self.journal), Arc::clone(&self.serialization), writes);
+    let respond = move |stored: Result<Stored, ActorError>| respond(stored.and_then(Stored::into_results));
+    if bypass {
+      let limit = self.settings.circuit_breaker().call_timeout();
+      let call = unprotected(limit, context.scheduler(), Arc::clone(&dispatcher), call);
+      complete_on(dispatcher, call, respond);
+    } else {
+      complete_on(Arc::clone(&dispatcher), protected(&self.breaker, dispatcher, call), respond);
+    }
+  }
+
+  /// Deletes events and answers on the dispatcher (`AsyncWriteJournal.scala:424-441`).
+  fn delete(&self, context: &ActorContext<'_>, request: &DeleteMessagesTo) {
+    let dispatcher: Arc<dyn TaskExecutor> = context.dispatcher();
+    let (journal, persistence_id) = (Arc::clone(&self.journal), request.persistence_id.clone());
+    let to_sequence_nr = request.to_sequence_nr;
+    let call = async move { Ok(journal.delete_messages_to_erased(&persistence_id, to_sequence_nr).await?) };
+    let call = protected(&self.breaker, Arc::clone(&dispatcher), call);
+    let (request, sender, stream) = (request.clone(), context.self_ref(), self.published_commands.clone());
+    complete_on(dispatcher, call, move |deleted| {
+      match deleted {
+        | Ok(()) => request.persistent_actor.tell(DeleteMessagesSuccess { to_sequence_nr }, sender),
+        | Err(cause) => request.persistent_actor.tell(DeleteMessagesFailure { cause, to_sequence_nr }, sender),
+      }
+      if let Some(stream) = stream {
+        stream.publish(request);
+      }
+    });
+  }
+
+  fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
+    if message.is::<WriteMessages>() {
+      self.write(context, message);
+    } else if let Some(request) = message.downcast_ref::<DeleteMessagesTo>() {
+      self.delete(context, request);
+    } else if let Some(unknown) = (self.receive_plugin_internal)(context, message)? {
+      context.unhandled(unknown);
+    }
+    Ok(())
+  }
+}
+
+/// A journal, or why it could not start.
+struct StartedJournal(Result<AsyncWriteJournal, Option<ExtensionError>>);
+
+impl Actor for StartedJournal {
+  /// Fails the start as an exception in the constructor of a Pekko journal does.
+  fn pre_start(&mut self, _: &mut ActorContext<'_>) -> Result<(), ActorError> {
+    match &mut self.0 {
+      | Ok(_) => Ok(()),
+      | Err(failure) => failure.take().map_or(Ok(()), |failure| Err(failure.into())),
+    }
+  }
+
+  fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
+    match &mut self.0 {
+      | Ok(journal) => journal.receive(context, message),
+      | Err(_) => Ok(()),
+    }
+  }
+}

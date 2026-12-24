@@ -254,6 +254,7 @@ impl<S: Send + 'static, E: Send + 'static> EventSourcedStoreActor<S, E> {
       tags: Vec::new(),
       deleted: false,
       payload: self.config.adapter.adapt_to_journal(event),
+      sender: None,
     };
     repr.to_journal_record(&self.serialization).map_err(|error| EffectorError::EventConversion(error.to_string()))
   }

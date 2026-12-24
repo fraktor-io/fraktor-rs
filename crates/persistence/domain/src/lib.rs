@@ -25,6 +25,7 @@ pub mod at_least_once_delivery;
 mod durable_state_revision;
 pub mod effector;
 pub mod event_sourcing;
+pub mod journal;
 pub mod journal_failure;
 mod persistence_mode;
 

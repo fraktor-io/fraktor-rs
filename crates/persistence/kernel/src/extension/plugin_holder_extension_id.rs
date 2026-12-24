@@ -39,6 +39,14 @@ impl PluginHolderExtensionId {
   pub(super) fn new(config_path: &str, settings: &PluginSettings) -> Self {
     Self { config_path: config_path.to_string(), settings: settings.clone() }
   }
+
+  pub(super) fn config_path(&self) -> &str {
+    &self.config_path
+  }
+
+  pub(super) const fn settings(&self) -> &PluginSettings {
+    &self.settings
+  }
 }
 
 impl ExtensionId for PluginHolderExtensionId {

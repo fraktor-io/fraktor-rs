@@ -1236,6 +1236,7 @@ fn persistent_repr_keeps_string_manifest_serializer_separate_from_adapter_manife
     tags: vec!["tag-1".into()],
     deleted: false,
     payload: Message::new(DomainEvent(String::from("order-created"))),
+    sender: None,
   };
   let record = repr.to_journal_record(serialization.as_ref()).expect("encode with string manifest");
   assert_eq!(record.serializer_id, 101);
