@@ -28,6 +28,7 @@ use crate::kernel::{
     message_queue::{ClassifiedEnvelope, UnstartedOffer},
   },
   message::Envelope,
+  sync::Arc,
 };
 
 /// What one offer of a normal message came to.
@@ -122,25 +123,28 @@ impl<C: MailboxCell> Mailbox<C> {
   ///
   /// Returns `Ok(true)` if the mailbox was suspended when the message was
   /// accepted, or `Ok(false)` if this send is live and should dispatch.
-  pub(super) fn enqueue_calling_thread(&self, envelope: Envelope) -> Result<bool, Refused> {
+  pub(super) fn enqueue_calling_thread(mailbox: &Arc<Self>, envelope: Envelope) -> Result<bool, Refused> {
     let mut spent = Duration::ZERO;
     let mut envelope = envelope;
     loop {
-      let pointed_before = self.is_pointed();
-      let classified = self.queue.classify(envelope);
-      let (outcome, suspended) = self.with_calling_enqueue_admission(|| {
-        let outcome = self.offer_classified(classified, pointed_before);
-        let suspended = self.is_suspended();
+      let pointed_before = mailbox.is_pointed();
+      let classified = mailbox.queue.classify(envelope);
+      let (outcome, suspended) = mailbox.with_calling_enqueue_admission(|| {
+        let outcome = mailbox.offer_classified(classified, pointed_before);
+        let suspended = mailbox.is_suspended();
         (outcome, suspended)
       });
+      if mailbox.has_system_messages() {
+        Self::dispatch_calling_thread(mailbox, true);
+      }
       match outcome {
         | Offer::Accepted => return Ok(suspended),
         | Offer::Closed(refused) => return Err(Refused::One(refused)),
         | Offer::LateDrained(late) => return Err(Refused::from_vec(late)),
         | Offer::Repointed(again) => envelope = again,
         | Offer::Full(refused) => {
-          let closed = self.team.as_ref().map_or_else(|| self.status.is_closed(), |team| team.has_ended());
-          if closed || !self.queue.wait_for_room(&mut spent) {
+          let closed = mailbox.team.as_ref().map_or_else(|| mailbox.status.is_closed(), |team| team.has_ended());
+          if closed || !mailbox.queue.wait_for_room(&mut spent) {
             return Err(Refused::One(refused));
           }
           envelope = refused;

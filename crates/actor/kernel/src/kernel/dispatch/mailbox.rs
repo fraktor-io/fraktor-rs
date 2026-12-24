@@ -374,7 +374,7 @@ impl<C: MailboxCell> Mailbox<C> {
   /// Hands back what [`enqueue`](Self::enqueue) turned away.
   pub(crate) fn send(mailbox: &Arc<Self>, envelope: Envelope) -> Result<bool, Refused> {
     if mailbox.runs_on_calling_thread() {
-      let suspended = mailbox.enqueue_calling_thread(envelope)?;
+      let suspended = Self::enqueue_calling_thread(mailbox, envelope)?;
       if suspended {
         return Ok(true);
       }
@@ -513,7 +513,7 @@ impl<C: MailboxCell> Mailbox<C> {
       return true;
     }
     if mailbox.queue.is_calling_context_admitted(context) {
-      return if is_system { Self::schedule_once(mailbox) } else { true };
+      return true;
     }
     loop {
       if mailbox.is_closed()
