@@ -74,8 +74,6 @@ use fraktor_testkit::test_actor_ref::CALLING_THREAD_DISPATCHER_ID;
 use fraktor_testkit::test_fsm_ref::TestFsmRef;
 use serde::Deserialize;
 
-use core::mem;
-use core::slice;
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 use fraktor_actor_kernel::kernel::executor::ShardBoundary;
 use std::any::Any;

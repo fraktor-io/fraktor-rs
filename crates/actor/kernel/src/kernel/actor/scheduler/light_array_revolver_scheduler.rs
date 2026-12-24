@@ -237,7 +237,7 @@ impl SchedulerInner {
     }
     self.clock.notify_scheduled();
     self.wake_driver();
-    Ok(Arc::from(Box::new(holder) as Box<dyn Cancellable>))
+    Ok(holder.cancellation_handle())
   }
 
   pub(super) fn drives_itself(&self) -> bool {
