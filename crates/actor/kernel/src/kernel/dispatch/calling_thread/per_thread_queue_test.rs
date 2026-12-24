@@ -944,3 +944,35 @@ fn reentrant_system_send_from_enqueue_classified_during_resume_does_not_deadlock
   sender_thread.join().unwrap();
   assert!(mailbox.is_closed(), "reentrant Terminate system message must close the actor without deadlocking");
 }
+
+/// A message sent from another thread to a calling-thread actor before
+/// `Mailbox::point()` marks it started must be gathered into the starting
+/// thread's queue rather than remaining stranded in the sender's queue.
+#[test]
+fn point_gathers_messages_enqueued_from_other_thread_before_start() {
+  struct Recorder {
+    handled: AllocArc<StdMutex<Vec<&'static str>>>,
+  }
+  impl Actor for Recorder {
+    fn receive(&mut self, _context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
+      let label = *message.downcast_ref::<&'static str>().expect("str label");
+      self.handled.lock().unwrap().push(label);
+      Ok(())
+    }
+  }
+
+  let mut system = calling_system("CallingPerThreadPointGather");
+  let handled = AllocArc::new(StdMutex::new(Vec::new()));
+  let handled_actor = AllocArc::clone(&handled);
+  // Do not call `run_until_idle()` yet: `/user` has not pointed the child actor.
+  let actor = system
+    .actor_of(Props::new(move || Recorder { handled: AllocArc::clone(&handled_actor) }).with_dispatcher(CALLING_ID));
+  let actor_other = actor.clone();
+  let no_sender = system.dead_letters();
+  thread::spawn(move || actor_other.tell("before-start", no_sender)).join().unwrap();
+
+  // Now `/user` runs on the main thread and points the calling-thread child.
+  system.run_until_idle();
+
+  assert_eq!(*handled.lock().unwrap(), alloc::vec!["before-start"]);
+}
