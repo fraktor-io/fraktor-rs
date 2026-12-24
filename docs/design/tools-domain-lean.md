@@ -20,7 +20,6 @@ heavy-queue（別の担当）と syn-check の lock-callback（legacy-1591、別
 | `scripts/report_qnt_gaps.py` | Quint の仕様と MBT の対応の欠け | （legacy-1383・legacy-1500 はパスと CI） | 中 |
 | `scripts/bug_pr_mbt.py`・`bug_pr_mbt_routes.py` | bug を閉じる PR が変えた MBT の経路 | legacy-1123（向け替え・別 mod の同名関数・長いフェンス） | 低い。Rust と Markdown の字句 |
 | `scripts/check_src_hygiene.py` | 禁止の語と属性 | legacy-625・legacy-651（コメントと文字列の読み飛ばし） | 低い。Rust の字句 |
-| `tools/merge-gate/*` | 未解決スレッドの数、キューの結果 | （まだ無い） | 高いが小さい |
 | `tools/license-headers/check_changed_origins.py` | 原典の帰属の比較 | legacy-1220・legacy-1416 | 中 |
 | `ledger/tools/verify_green.py`・`verify_red.py` | green・red の機械の関門 | legacy-1246（環境）・9ba5e9fcb | 中。プロセスの出力の解釈が多い |
 

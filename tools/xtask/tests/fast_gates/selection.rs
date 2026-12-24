@@ -16,7 +16,7 @@ fn affected_paths() {
     ("ledger/nodes.yaml", "ledger"),
     ("docs/baseline/v2.0.0-port-targets.tsv", "ledger"),
     ("tools/pekko-source/pekko-baseline.env", "python ledger"),
-    ("tools/merge-gate/merge_queue_gate.py", "python aislop"),
+    (".github/crates-io.py", "python aislop"),
     ("scripts/bug_pr_mbt.py", "python ledger hygiene aislop"),
     ("scripts/gha_expr.py", "python ledger aislop"),
     ("Cargo.toml", "public-api python hygiene aislop"),
@@ -112,10 +112,10 @@ fn registered_replays() {
 #[test]
 fn targeted_python_checks() {
   let db = Repo::new();
-  db.change("tools/merge-gate/review_threads_gate.py", |db| {
+  db.change(".github/crates-io.py", |db| {
     let log = db.expect(&[], "python aislop");
-    for name in ["review_threads_gate_test.py", "merge_queue_gate_test.py"] {
-      require_call(&log, &format!("uv run --with pyyaml python3 tools/merge-gate/{name}"));
+    for name in ["check_workflows_test.py", "retry_backoff_test.py"] {
+      require_call(&log, &format!("uv run --with pyyaml python3 scripts/{name}"));
     }
   });
   db.change("docs/goals/g0a.md", |db| {
