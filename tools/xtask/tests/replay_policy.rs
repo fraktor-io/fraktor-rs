@@ -298,7 +298,8 @@ fn negative_control_rejects_touching_frozen_registration_semantic_fields() {
 #[test]
 fn negative_control_rejects_exception_inventory_drift_both_directions() {
   let repo = init_base_repo();
-  // Direction 1: exception declared in mbt-replays/ but missing from docs/verification/mbt-fixture-exceptions.md.
+  // Direction 1: exception declared in mbt-replays/ but missing from
+  // docs/verification/mbt-fixture-exceptions.md.
   let mut entry = fixture_entry(
     "crates/demo/specs/sim.qnt",
     "replays_sim",
@@ -797,6 +798,183 @@ fn negative_control_rejects_mode_only_change_of_frozen_fixture_during_crate_move
     stderr.contains(
       "[FROZEN_FIXTURE_TOUCHED] mbt-replays/actor.json: frozen fixture `crates/actor/bundle/tests/actor_traces.json`"
     ),
+    "{stderr}"
+  );
+}
+
+fn init_qnt_move_repo() -> TempDir {
+  let dir = tempdir().unwrap();
+  let root = dir.path();
+  write_file(root, "scripts/quint_run_fixtures.py", "# generator\n");
+  write_file(root, "scripts/other_generator.py", "# other\n");
+  write_file(root, "crates/demo/specs/helper.qnt", "// spec-kind: interface\nmodule helper {\n  val k = 1\n}\n");
+  write_file(
+    root,
+    "crates/demo/specs/legacy.qnt",
+    "// spec-kind: impl\nmodule legacy {\n  import helper.* from \"./helper\"\n  val x = k\n}\n",
+  );
+  write_file(root, "crates/demo/specs/existing.qnt", "// spec-kind: impl\nmodule existing {\n  val y = 2\n}\n");
+  write_file(root, "crates/demo/tests/legacy_traces.json", "{\"states\":[1]}\n");
+  write_file(
+    root,
+    "mbt-replays/legacy.json",
+    &fixture_entry(
+      "crates/demo/specs/legacy.qnt",
+      "replays_legacy",
+      "crates/demo/tests/legacy_traces.json",
+      "scripts/quint_run_fixtures.py",
+    )
+    .to_string(),
+  );
+  write_file(root, "mbt-replays/frozen-fixtures.lock", "mbt-replays/legacy.json\n");
+  write_file(root, "docs/verification/mbt-fixture-exceptions.md", EMPTY_INVENTORY);
+  git(root, &["init", "-q", "-b", "main"]);
+  git(root, &["add", "-A"]);
+  git(root, &["commit", "-qm", "base"]);
+  git(root, &["switch", "-qc", "topic"]);
+  dir
+}
+
+fn apply_pure_qnt_move(root: &Path) {
+  fs::remove_file(root.join("crates/demo/specs/helper.qnt")).unwrap();
+  fs::remove_file(root.join("crates/demo/specs/legacy.qnt")).unwrap();
+  write_file(
+    root,
+    "crates/demo/specs/interface/helper_contract.qnt",
+    "// spec-kind: interface\nmodule helper {\n  val k = 1\n}\n",
+  );
+  write_file(
+    root,
+    "crates/demo/specs/impl/legacy_impl.qnt",
+    "// spec-kind: impl\nmodule legacy {\n  import helper.* from \"../interface/helper_contract\"\n  val x = k\n}\n",
+  );
+  write_file(
+    root,
+    "mbt-replays/legacy.json",
+    &fixture_entry(
+      "crates/demo/specs/impl/legacy_impl.qnt",
+      "replays_legacy",
+      "crates/demo/tests/legacy_traces.json",
+      "scripts/quint_run_fixtures.py",
+    )
+    .to_string(),
+  );
+}
+
+#[test]
+fn passes_when_qnt_spec_moves_with_identical_content_and_updated_import_path() {
+  let repo = init_qnt_move_repo();
+  apply_pure_qnt_move(repo.path());
+
+  let out = run_policy(repo.path(), &["--base", "main"]);
+  assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+}
+
+#[test]
+fn negative_control_rejects_qnt_move_with_modified_spec_content() {
+  let repo = init_qnt_move_repo();
+  apply_pure_qnt_move(repo.path());
+  write_file(
+    repo.path(),
+    "crates/demo/specs/impl/legacy_impl.qnt",
+    "// spec-kind: impl\nmodule legacy {\n  import helper.* from \"../interface/helper_contract\"\n  val x = k + 1\n}\n",
+  );
+
+  let out = run_policy(repo.path(), &["--base", "main"]);
+  let stderr = String::from_utf8_lossy(&out.stderr);
+  assert_eq!(out.status.code(), Some(1), "{stderr}");
+  assert!(stderr.contains("[FROZEN_REGISTRATION_TOUCHED] mbt-replays/legacy.json: modified spec"), "{stderr}");
+}
+
+#[test]
+fn negative_control_rejects_qnt_move_with_modified_imported_helper() {
+  let repo = init_qnt_move_repo();
+  apply_pure_qnt_move(repo.path());
+  write_file(
+    repo.path(),
+    "crates/demo/specs/interface/helper_contract.qnt",
+    "// spec-kind: interface\nmodule helper {\n  val k = 2\n}\n",
+  );
+
+  let out = run_policy(repo.path(), &["--base", "main"]);
+  let stderr = String::from_utf8_lossy(&out.stderr);
+  assert_eq!(out.status.code(), Some(1), "{stderr}");
+  assert!(stderr.contains("[FROZEN_REGISTRATION_TOUCHED] mbt-replays/legacy.json: modified spec"), "{stderr}");
+}
+
+#[test]
+fn negative_control_rejects_qnt_copy_or_retarget_to_existing_spec() {
+  // Copy: old spec path remains in the working tree.
+  let copy_repo = init_qnt_move_repo();
+  apply_pure_qnt_move(copy_repo.path());
+  write_file(
+    copy_repo.path(),
+    "crates/demo/specs/legacy.qnt",
+    "// spec-kind: impl\nmodule legacy {\n  import helper.* from \"./helper\"\n  val x = k\n}\n",
+  );
+  let out = run_policy(copy_repo.path(), &["--base", "main"]);
+  let stderr = String::from_utf8_lossy(&out.stderr);
+  assert_eq!(out.status.code(), Some(1), "{stderr}");
+  assert!(stderr.contains("[FROZEN_REGISTRATION_TOUCHED] mbt-replays/legacy.json: modified spec"), "{stderr}");
+
+  // Retarget: destination path already existed at base.
+  let retarget_repo = init_qnt_move_repo();
+  fs::remove_file(retarget_repo.path().join("crates/demo/specs/legacy.qnt")).unwrap();
+  write_file(
+    retarget_repo.path(),
+    "crates/demo/specs/existing.qnt",
+    "// spec-kind: impl\nmodule legacy {\n  import helper.* from \"./helper\"\n  val x = k\n}\n",
+  );
+  write_file(
+    retarget_repo.path(),
+    "mbt-replays/legacy.json",
+    &fixture_entry(
+      "crates/demo/specs/existing.qnt",
+      "replays_legacy",
+      "crates/demo/tests/legacy_traces.json",
+      "scripts/quint_run_fixtures.py",
+    )
+    .to_string(),
+  );
+  let out = run_policy(retarget_repo.path(), &["--base", "main"]);
+  let stderr = String::from_utf8_lossy(&out.stderr);
+  assert_eq!(out.status.code(), Some(1), "{stderr}");
+  assert!(stderr.contains("[FROZEN_REGISTRATION_TOUCHED] mbt-replays/legacy.json: modified spec"), "{stderr}");
+}
+
+#[test]
+fn negative_control_rejects_qnt_move_combined_with_fixture_or_test_edit() {
+  let fixture_repo = init_qnt_move_repo();
+  apply_pure_qnt_move(fixture_repo.path());
+  write_file(fixture_repo.path(), "crates/demo/tests/legacy_traces.json", "{\"states\":[9]}\n");
+  let out = run_policy(fixture_repo.path(), &["--base", "main"]);
+  let stderr = String::from_utf8_lossy(&out.stderr);
+  assert_eq!(out.status.code(), Some(1), "{stderr}");
+  assert!(
+    stderr.contains(
+      "[FROZEN_FIXTURE_TOUCHED] mbt-replays/legacy.json: frozen fixture `crates/demo/tests/legacy_traces.json`"
+    ),
+    "{stderr}"
+  );
+
+  let reg_repo = init_qnt_move_repo();
+  apply_pure_qnt_move(reg_repo.path());
+  write_file(
+    reg_repo.path(),
+    "mbt-replays/legacy.json",
+    &fixture_entry(
+      "crates/demo/specs/impl/legacy_impl.qnt",
+      "replays_legacy_renamed",
+      "crates/demo/tests/legacy_traces.json",
+      "scripts/other_generator.py",
+    )
+    .to_string(),
+  );
+  let out = run_policy(reg_repo.path(), &["--base", "main"]);
+  let stderr = String::from_utf8_lossy(&out.stderr);
+  assert_eq!(out.status.code(), Some(1), "{stderr}");
+  assert!(
+    stderr.contains("[FROZEN_REGISTRATION_TOUCHED] mbt-replays/legacy.json: modified test, generator"),
     "{stderr}"
   );
 }
