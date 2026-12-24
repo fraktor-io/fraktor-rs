@@ -4,7 +4,7 @@
 use std::{collections::BTreeMap, fs, io, path::Path, time::Instant};
 
 use super::{
-  domain::{verify_entry, Manifest, ObservedEntry, VerificationIssue, SCHEMA_VERSION},
+  domain::{validate_entry_schema, verify_entry, Manifest, ObservedEntry, VerificationIssue, SCHEMA_VERSION},
   qnt_closure::collect_qnt_closure,
 };
 
@@ -45,6 +45,11 @@ pub(crate) fn run_verify(root: &Path, manifest_rel: &str, selected_entries: &[St
 
   for entry_id in &target_ids {
     let entry = &manifest.entries[entry_id];
+    let schema_issues = validate_entry_schema(entry_id, entry, true);
+    if !schema_issues.is_empty() {
+      issues.extend(schema_issues);
+      continue;
+    }
     let qnt_closure =
       closure_cache.entry(entry.spec.clone()).or_insert_with(|| collect_qnt_closure(root, &entry.spec)).clone();
     let trace_bytes = match fs::read(root.join(&entry.trace)) {

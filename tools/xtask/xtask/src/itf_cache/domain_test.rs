@@ -170,3 +170,16 @@ fn sha256_validator_rejects_uppercase_and_short_digests() {
   assert!(!is_valid_sha256_hex(&valid.to_ascii_uppercase()));
   assert!(!is_valid_sha256_hex(&valid[..63]));
 }
+
+#[test]
+fn closure_hash_matches_golden_cross_crate_vector() {
+  // Mirrors `qnt_closure_test::closure_hash_matches_golden_cross_crate_vector` in
+  // `tools/fraktor-testkit-itf` so both implementations remain byte-for-byte identical.
+  let mut files = BTreeMap::new();
+  files.insert("crates/demo/specs/dep.qnt".to_owned(), b"module dep { pure val K = 1 }\n".to_vec());
+  files.insert("crates/demo/specs/root.qnt".to_owned(), b"module root { import dep.* from \"./dep\" }\n".to_vec());
+  assert_eq!(
+    compute_qnt_closure_hash(&files),
+    "1533cb13872d2edd75d27fa8c341d3aa3964da519b11168e852c3429a98aec04"
+  );
+}

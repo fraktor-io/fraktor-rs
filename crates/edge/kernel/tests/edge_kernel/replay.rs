@@ -17,7 +17,7 @@ use std::{
 };
 
 use fraktor_testkit_itf::replay::{ReplayDriver, StepView};
-use quint_connect::{Driver, Result, State, Step};
+use quint_connect::{Config, Driver, Result, State, Step};
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 
@@ -151,6 +151,10 @@ where
 
   fn observe_state(&self) -> Result<Self::State> {
     Ok(LoggedState { state: self.driver.observe_state()?, log: Some(self.log.clone()) })
+  }
+
+  fn config() -> Config {
+    D::config()
   }
 }
 

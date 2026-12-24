@@ -77,3 +77,16 @@ fn framing_prevents_boundary_shift_collisions() {
   right.insert("ab".to_owned(), b"c".to_vec());
   assert_ne!(QntClosure::from_files(left).sha256_hex(), QntClosure::from_files(right).sha256_hex());
 }
+
+#[test]
+fn closure_hash_matches_golden_cross_crate_vector() {
+  // Mirrors `domain_test::closure_hash_matches_golden_cross_crate_vector` in `tools/xtask`.
+  let dir = fresh_temp_dir("golden");
+  write(&dir, "crates/demo/specs/dep.qnt", "module dep { pure val K = 1 }\n");
+  write(&dir, "crates/demo/specs/root.qnt", "module root { import dep.* from \"./dep\" }\n");
+
+  let closure = QntClosure::collect(&dir, "demo/root", "crates/demo/specs/root.qnt").expect("collect golden closure");
+  assert_eq!(closure.sha256_hex(), "1533cb13872d2edd75d27fa8c341d3aa3964da519b11168e852c3429a98aec04");
+
+  drop(fs::remove_dir_all(&dir));
+}
