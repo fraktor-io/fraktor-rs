@@ -28,3 +28,10 @@ import PersistenceDomain
 #print axioms PersistenceDomain.Proofs.stopped_is_terminal
 #print axioms PersistenceDomain.Proofs.stop_request_is_kept
 #print axioms PersistenceDomain.Proofs.command_gate_spec
+#print axioms PersistenceDomain.Proofs.response_deliver_spec
+#print axioms PersistenceDomain.Proofs.response_order_starts_at_one
+#print axioms PersistenceDomain.Proofs.replay_session_new_spec
+#print axioms PersistenceDomain.Proofs.replay_batch_end_spec
+#print axioms PersistenceDomain.Proofs.replay_complete_batch_spec
+#print axioms PersistenceDomain.Proofs.replay_acknowledge_spec
+#print axioms PersistenceDomain.Proofs.replay_acknowledged_once

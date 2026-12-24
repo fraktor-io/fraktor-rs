@@ -1880,12 +1880,16 @@
   },
   "persistence-journal-port": {
     "mbt": [
-      "persistence-journal-port"
+      "persistence-journal-plugin-contract"
+    ],
+    "pbt": [
+      "crates/persistence/testkit/tests/plugin_tck_spec.rs#in_memory_plugins_pass_full_tck_across_immediate_and_deferred_answers",
+      "crates/persistence/testkit/tests/plugin_tck_spec.rs#replay_hands_over_events_before_its_failure_across_all_modes"
     ],
     "quint": [
-      "crates/persistence/port/specs/persistence_journal_port.qnt#invariant"
+      "crates/persistence/bundle/specs/persistence_journal_plugin_contract.qnt#invariant"
     ],
-    "scope": "Journal calls through concrete futures and plugin lookup preserve batch decisions, store errors, raw pages and partial failures. Deletion and highest-sequence requests check argument and result forwarding. Storage and recovery policy remain outside this interface test."
+    "scope": "The contract covers what a journal answers to writes, deletions, replays and reads of the highest sequence number. Its replay calls both bundled journals through the registry view, with answers in the same step as their calls. Overlapping calls and failures of the store are model-checked only; the TCK covers a replay that fails after some events."
   },
   "persistence-mode": {
     "lean": [
@@ -2041,8 +2045,8 @@
   },
   "persistence-testkit": {
     "pbt": [
-      "crates/persistence/testkit/tests/plugin_tck_spec.rs#in_memory_plugins_pass_full_tck_across_immediate_deferred_and_short_reads",
-      "crates/persistence/testkit/tests/plugin_tck_spec.rs#replay_failure_prefix_precedes_cause_and_respects_max_bound_across_all_modes",
+      "crates/persistence/testkit/tests/plugin_tck_spec.rs#in_memory_plugins_pass_full_tck_across_immediate_and_deferred_answers",
+      "crates/persistence/testkit/tests/plugin_tck_spec.rs#replay_hands_over_events_before_its_failure_across_all_modes",
       "crates/persistence/testkit/tests/plugin_tck_spec.rs#registry_fault_injection_wake_gate_and_time_dilation_behave_deterministically"
     ],
     "scope": "Verify fraktor-persistence-testkit in-memory plugins, deterministic pending futures and wake gates, fault injection, plugin registry, time dilation, and reusable Plugin TCK suites across direct/registry and sync/async routes."
@@ -5787,5 +5791,36 @@
       "crates/stream/bundle/specs/merge_hub_internals.qnt#invariant"
     ],
     "scope": "The messages between a MergeHub and its producers, one at a time: registration and elements in one queue, demand in portions of half a buffer, admission by the total buffer, wakeup, draining with and without producers, producers that complete or fail, a consumer that leaves, and stop."
+  },
+  "persistence-journal-actor": {
+    "mbt": [
+      "persistence-journal-writes",
+      "persistence-journal-replays"
+    ],
+    "pbt": [
+      "crates/persistence/kernel/tests/async_write_journal/response_order_spec.rs#write_responses_come_in_request_order_whichever_write_ends_first",
+      "crates/persistence/testkit/tests/journal_actor/replay_test.rs#a_replay_in_batches_of_any_size_sends_what_one_replay_sends"
+    ],
+    "quint": [
+      "crates/persistence/kernel/specs/persistence_journal_writes.qnt#invariant",
+      "crates/persistence/kernel/specs/persistence_journal_replays.qnt#invariant"
+    ],
+    "scope": "Two internal models cover overlapping writes, with their order, their call timeout and the circuit breaker, and replays in batches, with stale acknowledgements, cancelled replays and a restarted journal. Real journal actors answer writes in the order of their requests, whichever ends first, and replays in batches of any size with the events of one replay. The ported specifications of Pekko cover the other messages: deletions, rejected and failed writes, the circuit breaker, and the replay filter, which runs as a child actor."
+  },
+  "persistence-journal-domain": {
+    "lean": [
+      "tools/lean/product/PersistenceDomain/Proofs.lean#response_deliver_spec",
+      "tools/lean/product/PersistenceDomain/Proofs.lean#response_order_starts_at_one",
+      "tools/lean/product/PersistenceDomain/Proofs.lean#replay_session_new_spec",
+      "tools/lean/product/PersistenceDomain/Proofs.lean#replay_batch_end_spec",
+      "tools/lean/product/PersistenceDomain/Proofs.lean#replay_complete_batch_spec",
+      "tools/lean/product/PersistenceDomain/Proofs.lean#replay_acknowledge_spec",
+      "tools/lean/product/PersistenceDomain/Proofs.lean#replay_acknowledged_once"
+    ],
+    "pbt": [
+      "crates/persistence/domain/src/journal_test.rs#batches_of_any_size_read_what_one_replay_reads",
+      "crates/persistence/domain/src/journal_test.rs#responses_are_delivered_by_their_numbers_whatever_comes_first"
+    ],
+    "scope": "ResponseOrder delivers each response once and after all earlier ones. ReplaySession splits a replay into batches within its bounds and limit, and goes on only after the awaited acknowledgement."
   }
 }

@@ -1,0 +1,9 @@
+{
+  "spec": "crates/persistence/kernel/specs/persistence_journal_writes.qnt",
+  "main": "persistence_journal_writes",
+  "invariant": "invariant",
+  "max_steps": 4,
+  "timeout_sec": 180,
+  "full_max_steps": 6,
+  "full_timeout_sec": 600
+}

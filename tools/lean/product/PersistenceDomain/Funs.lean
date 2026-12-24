@@ -562,6 +562,121 @@ def
     else ok false
   else ok false
 
+/-- [fraktor_persistence_domain::journal::replay_session::{fraktor_persistence_domain::journal::replay_session::ReplaySession}::new]:
+    Source: 'crates/persistence/domain/src/journal/replay_session.rs', lines 35:2-42:3
+    Visibility: public -/
+def journal.replay_session.ReplaySession.new
+  («from» : Std.U64) («to» : Std.U64) (max : Std.U64) (highest : Std.U64) :
+  Result (Option journal.replay_session.ReplaySession)
+  := do
+  let to1 ← if «to» < highest
+              then ok «to»
+              else ok highest
+  if to1 = 0#u64
+  then ok none
+  else
+    if «from» > to1
+    then ok none
+    else
+      if max = 0#u64
+      then ok none
+      else
+        ok (some
+          {
+            next := «from»,
+            «to» := to1,
+            remaining := max,
+            awaiting_ack := false
+          })
+
+/-- [fraktor_persistence_domain::journal::replay_session::{fraktor_persistence_domain::journal::replay_session::ReplaySession}::next]:
+    Source: 'crates/persistence/domain/src/journal/replay_session.rs', lines 46:2-48:3
+    Visibility: public -/
+def journal.replay_session.ReplaySession.impl.next
+  (self : journal.replay_session.ReplaySession) : Result Std.U64 := do
+  ok self.next
+
+/-- [fraktor_persistence_domain::journal::replay_session::{fraktor_persistence_domain::journal::replay_session::ReplaySession}::remaining]:
+    Source: 'crates/persistence/domain/src/journal/replay_session.rs', lines 52:2-54:3
+    Visibility: public -/
+def journal.replay_session.ReplaySession.impl.remaining
+  (self : journal.replay_session.ReplaySession) : Result Std.U64 := do
+  ok self.remaining
+
+/-- [fraktor_persistence_domain::journal::replay_session::{fraktor_persistence_domain::journal::replay_session::ReplaySession}::batch_end]:
+    Source: 'crates/persistence/domain/src/journal/replay_session.rs', lines 59:2-66:3
+    Visibility: public -/
+def journal.replay_session.ReplaySession.batch_end
+  (self : journal.replay_session.ReplaySession) (batch_size : Std.U64) :
+  Result Std.U64
+  := do
+  let i ← lift (core.num.U64.saturating_sub batch_size 1#u64)
+  let «end» ← lift (core.num.U64.saturating_add self.next i)
+  if «end» < self.to
+  then ok «end»
+  else ok self.to
+
+/-- [fraktor_persistence_domain::journal::replay_session::{fraktor_persistence_domain::journal::replay_session::ReplaySession}::complete_batch]:
+    Source: 'crates/persistence/domain/src/journal/replay_session.rs', lines 71:2-80:3
+    Visibility: public -/
+def journal.replay_session.ReplaySession.complete_batch
+  (self : journal.replay_session.ReplaySession) (batch_end : Std.U64)
+  (replayed : Std.U64) :
+  Result (Option journal.replay_session.ReplaySession)
+  := do
+  let remaining ← lift (core.num.U64.saturating_sub self.remaining replayed)
+  if remaining = 0#u64
+  then ok none
+  else
+    if batch_end >= self.to
+    then ok none
+    else
+      let o ← lift (U64.checked_add batch_end 1#u64)
+      match o with
+      | none => ok none
+      | some next =>
+        ok (some { self with next, remaining, awaiting_ack := true })
+
+/-- [fraktor_persistence_domain::journal::replay_session::{fraktor_persistence_domain::journal::replay_session::ReplaySession}::acknowledge]:
+    Source: 'crates/persistence/domain/src/journal/replay_session.rs', lines 84:2-90:3
+    Visibility: public -/
+def journal.replay_session.ReplaySession.acknowledge
+  (self : journal.replay_session.ReplaySession) :
+  Result (Option journal.replay_session.ReplaySession)
+  := do
+  if self.awaiting_ack
+  then ok (some { self with awaiting_ack := false })
+  else ok none
+
+/-- [fraktor_persistence_domain::journal::response_order::{fraktor_persistence_domain::journal::response_order::ResponseOrder}::new]:
+    Source: 'crates/persistence/domain/src/journal/response_order.rs', lines 28:2-30:3
+    Visibility: public -/
+def journal.response_order.ResponseOrder.new
+  : Result journal.response_order.ResponseOrder := do
+  ok { delivered := 0#u64 }
+
+/-- [fraktor_persistence_domain::journal::response_order::{fraktor_persistence_domain::journal::response_order::ResponseOrder}::awaited]:
+    Source: 'crates/persistence/domain/src/journal/response_order.rs', lines 35:2-37:3
+    Visibility: public -/
+def journal.response_order.ResponseOrder.awaited
+  (self : journal.response_order.ResponseOrder) : Result (Option Std.U64) := do
+  ok (U64.checked_add self.delivered 1#u64)
+
+/-- [fraktor_persistence_domain::journal::response_order::{fraktor_persistence_domain::journal::response_order::ResponseOrder}::deliver]:
+    Source: 'crates/persistence/domain/src/journal/response_order.rs', lines 41:2-46:3
+    Visibility: public -/
+def journal.response_order.ResponseOrder.deliver
+  (self : journal.response_order.ResponseOrder) (number : Std.U64) :
+  Result (Option journal.response_order.ResponseOrder)
+  := do
+  let o ← journal.response_order.ResponseOrder.awaited self
+  match o with
+  | none => ok none
+  | some awaited =>
+    if awaited = number
+    then ok (some { delivered := number })
+    else ok none
+
 /-- [fraktor_persistence_domain::persistence_mode::{fraktor_persistence_domain::persistence_mode::PersistenceMode}::writes_journal]:
     Source: 'crates/persistence/domain/src/persistence_mode.rs', lines 38:2-40:3
     Visibility: public -/

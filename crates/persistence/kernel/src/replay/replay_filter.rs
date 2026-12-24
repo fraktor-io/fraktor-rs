@@ -16,12 +16,11 @@
 
 //! Sliding-window writer filter preserving Apache Pekko v2.0.0 `ReplayFilter` semantics.
 
-use alloc::{collections::VecDeque, string::String, vec, vec::Vec};
-use core::mem;
+use alloc::{collections::VecDeque, vec, vec::Vec};
 
 use fraktor_persistence_port::journal::{JournalError, JournalRecord};
 
-use super::ReplayFilterMode;
+use super::{Admission, ReplayFilterMode, WriterHistory};
 
 /// Detects and resolves overlapping writers and sequence numbers that go back, across replay
 /// pages and batch markers.
@@ -33,14 +32,8 @@ use super::ReplayFilterMode;
 pub struct ReplayFilter {
   mode: ReplayFilterMode,
   window_size: usize,
-  max_old_writers: usize,
   buffer: VecDeque<JournalRecord>,
-  /// Replaced writers, the one seen first at the front.
-  old_writers: VecDeque<String>,
-  /// Empty before the first record and while records carry no writer.
-  current_writer: String,
-  /// Last valid sequence number of the current writer.
-  current_seq_nr: u64,
+  history: WriterHistory,
   warnings: u64,
   failed: bool,
 }
@@ -52,11 +45,8 @@ impl ReplayFilter {
     Self {
       mode,
       window_size: window_size.max(1),
-      max_old_writers: max_old_writers.max(1),
       buffer: VecDeque::new(),
-      old_writers: VecDeque::new(),
-      current_writer: String::new(),
-      current_seq_nr: 0,
+      history: WriterHistory::new(max_old_writers.max(1)),
       warnings: 0,
       failed: false,
     }
@@ -84,24 +74,18 @@ impl ReplayFilter {
   pub fn push(&mut self, record: JournalRecord) -> Result<Vec<JournalRecord>, JournalError> {
     if self.failed {
       return Err(JournalError::InvalidSequence {
-        expected_min: self.current_seq_nr.saturating_add(1),
+        expected_min: self.history.sequence_nr().saturating_add(1),
         actual: record.sequence_nr,
       });
     }
     if self.mode == ReplayFilterMode::Off {
       return Ok(vec![record]);
     }
-    if record.writer_uuid == self.current_writer {
-      if record.sequence_nr < self.current_seq_nr {
-        self.handle_invalid(record, self.current_seq_nr)?;
-      } else {
-        self.current_seq_nr = record.sequence_nr;
-        self.buffer.push_back(record);
-      }
-    } else if self.old_writers.contains(&record.writer_uuid) {
-      self.handle_invalid(record, self.current_seq_nr.saturating_add(1))?;
-    } else {
-      self.switch_writer(record)?;
+    match self.history.admit(&record.writer_uuid, record.sequence_nr) {
+      | Admission::SameWriter => self.buffer.push_back(record),
+      | Admission::NewWriter => self.switch_writer(record)?,
+      | Admission::WentBack => self.handle_invalid(record, self.history.sequence_nr())?,
+      | Admission::OldWriter => self.handle_invalid(record, self.history.sequence_nr().saturating_add(1))?,
     }
     Ok(self.release_full_window())
   }
@@ -140,21 +124,8 @@ impl ReplayFilter {
       self.buffer.retain(|entry| entry.sequence_nr < record.sequence_nr);
     }
     self.warnings = self.warnings.saturating_add(count);
-    let previous = mem::replace(&mut self.current_writer, record.writer_uuid.clone());
-    self.remember_old_writer(previous);
-    self.current_seq_nr = record.sequence_nr;
     self.buffer.push_back(record);
     Ok(())
-  }
-
-  fn remember_old_writer(&mut self, writer: String) {
-    if writer.is_empty() || self.old_writers.contains(&writer) {
-      return;
-    }
-    self.old_writers.push_back(writer);
-    if self.old_writers.len() > self.max_old_writers {
-      self.old_writers.pop_front();
-    }
   }
 
   fn release_full_window(&mut self) -> Vec<JournalRecord> {

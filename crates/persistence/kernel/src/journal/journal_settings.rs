@@ -20,6 +20,8 @@ use core::time::Duration;
 
 use fraktor_actor_kernel::kernel::pattern::circuit_breaker::CircuitBreakerSettings;
 
+use super::ReplayFilterSettings;
+
 /// What the configuration of a journal holds for [`AsyncWriteJournal`].
 ///
 /// The defaults are those of `pekko.persistence.journal-plugin-fallback`
@@ -30,16 +32,24 @@ use fraktor_actor_kernel::kernel::pattern::circuit_breaker::CircuitBreakerSettin
 pub struct JournalSettings {
   circuit_breaker: CircuitBreakerSettings,
   write_response_global_order: bool,
+  replay_batch_size: u64,
+  replay_filter: ReplayFilterSettings,
 }
 
 impl JournalSettings {
   /// Creates the default settings: 10 failures open the circuit breaker, a call
-  /// times out after 10 seconds, the breaker tries again after 30 seconds, and
-  /// the responses to writes come in the order of the requests.
+  /// times out after 10 seconds, the breaker tries again after 30 seconds, the
+  /// responses to writes come in the order of the requests, and a replay waits
+  /// for the persistent actor after 1000 events.
   #[must_use]
   pub const fn new() -> Self {
     let circuit_breaker = CircuitBreakerSettings::new(10, Duration::from_secs(10), Duration::from_secs(30));
-    Self { circuit_breaker, write_response_global_order: true }
+    Self {
+      circuit_breaker,
+      write_response_global_order: true,
+      replay_batch_size: 1000,
+      replay_filter: ReplayFilterSettings::new(),
+    }
   }
 
   /// Uses `settings` for the breaker around the calls of the journal
@@ -60,12 +70,37 @@ impl JournalSettings {
     self
   }
 
+  /// Sets how many events a replay sends before it waits for the persistent
+  /// actor to have handled them (`replay-batch-size`). With 0, the journal does
+  /// not start.
+  #[must_use]
+  pub const fn with_replay_batch_size(mut self, events: u64) -> Self {
+    self.replay_batch_size = events;
+    self
+  }
+
+  /// Uses `settings` for the filter that checks replayed events
+  /// (`replay-filter`).
+  #[must_use]
+  pub const fn with_replay_filter(mut self, settings: ReplayFilterSettings) -> Self {
+    self.replay_filter = settings;
+    self
+  }
+
   pub(super) const fn circuit_breaker(&self) -> CircuitBreakerSettings {
     self.circuit_breaker
   }
 
   pub(super) const fn write_response_global_order(&self) -> bool {
     self.write_response_global_order
+  }
+
+  pub(super) const fn replay_batch_size(&self) -> u64 {
+    self.replay_batch_size
+  }
+
+  pub(super) const fn replay_filter(&self) -> ReplayFilterSettings {
+    self.replay_filter
   }
 }
 

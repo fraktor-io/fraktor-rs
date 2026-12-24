@@ -533,6 +533,7 @@ dependencies = [
  "fraktor-actor",
  "fraktor-actor-adaptor-std",
  "fraktor-actor-kernel",
+ "fraktor-actor-port",
  "fraktor-persistence-domain",
  "fraktor-persistence-port",
  "fraktor-testkit",
@@ -549,10 +550,12 @@ version = "0.0.0"
 name = "fraktor-persistence-testkit"
 version = "0.0.0"
 dependencies = [
+ "fraktor-actor",
  "fraktor-actor-kernel",
  "fraktor-persistence-domain",
  "fraktor-persistence-kernel",
  "fraktor-persistence-port",
+ "fraktor-testkit",
 ]
 
 [[package]]

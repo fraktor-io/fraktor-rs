@@ -115,6 +115,21 @@ inductive event_sourcing.retention_criteria.RetentionCriteria where
 structure event_sourcing.sequence_nr.SequenceNr where
   raw : Std.U64
 
+/-- [fraktor_persistence_domain::journal::replay_session::ReplaySession]
+    Source: 'crates/persistence/domain/src/journal/replay_session.rs', lines 24:0-29:1
+    Visibility: public -/
+structure journal.replay_session.ReplaySession where
+  next : Std.U64
+  «to» : Std.U64
+  remaining : Std.U64
+  awaiting_ack : Bool
+
+/-- [fraktor_persistence_domain::journal::response_order::ResponseOrder]
+    Source: 'crates/persistence/domain/src/journal/response_order.rs', lines 21:0-23:1
+    Visibility: public -/
+structure journal.response_order.ResponseOrder where
+  delivered : Std.U64
+
 /-- [fraktor_persistence_domain::persistence_mode::PersistenceMode]
     Source: 'crates/persistence/domain/src/persistence_mode.rs', lines 26:0-33:1
     Visibility: public -/

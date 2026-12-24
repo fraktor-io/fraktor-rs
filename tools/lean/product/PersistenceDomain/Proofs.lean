@@ -9,6 +9,7 @@ open event_sourcing.sequence_nr event_sourcing.snapshot_selection_criteria event
 open event_sourcing.retention_criteria durable_state_revision persistence_mode
 open at_least_once_delivery.delivery_window at_least_once_delivery.redelivery_policy
 open effector.effector_phase effector.effector_event effector.command_decision
+open journal.replay_session journal.response_order
 
 private theorem u64_saturating_sub_val (x y : U64) :
     (core.num.U64.saturating_sub x y).val = x.val - y.val := by
@@ -17,6 +18,14 @@ private theorem u64_saturating_sub_val (x y : U64) :
     Nat.max_eq_right (Nat.zero_le _)
   rw [hmax]
   exact Nat.mod_eq_of_lt (by scalar_tac)
+
+private theorem u64_saturating_add_val (x y : U64) :
+    (core.num.U64.saturating_add x y).val = min U64.max (x.val + y.val) := by
+  simp only [core.num.U64.saturating_add, UScalar.saturating_add, UScalar.val, BitVec.toNat_ofNat]
+  have hmax : UScalar.max .U64 = U64.max := by scalar_tac
+  rw [hmax]
+  have hlt : U64.max < 2 ^ UScalarTy.numBits .U64 := by scalar_tac
+  exact Nat.mod_eq_of_lt (lt_of_le_of_lt (Nat.min_le_left _ _) hlt)
 
 /- `SequenceNr::next` advances by exactly one and has no successor exactly at `u64::MAX`. -/
 theorem sequence_nr_next_spec (s : SequenceNr) :
@@ -436,5 +445,174 @@ theorem command_gate_spec (p : EffectorPhase) (n c : U64) :
       (d = CommandDecision.Overflow → c.val ≤ n.val) ∧
       (d = CommandDecision.Discard ↔ StopPending p) ⦄ := by
   cases p <;> simp only [EffectorPhase.on_command, StopPending] <;> (try split_ifs) <;> simp_all
+
+/- A response is delivered only right after its predecessor (`AsyncWriteJournal.scala:591-594`). So none is
+skipped, and none comes twice. -/
+theorem response_deliver_spec (o : ResponseOrder) (n : U64) :
+    ResponseOrder.deliver o n ⦃ r => (r = none ↔ n.val ≠ o.delivered.val + 1) ∧
+      ∀ o', r = some o' → o'.delivered = n ⦄ := by
+  unfold ResponseOrder.deliver ResponseOrder.awaited
+  simp only [bind_ok]
+  have hspec := U64.checked_add_bv_spec o.delivered 1#u64
+  cases h : U64.checked_add o.delivered 1#u64 with
+  | none =>
+    rw [h] at hspec
+    simp only [WP.spec_ok, true_iff, reduceCtorEq, false_imp_iff, implies_true, and_true]
+    scalar_tac
+  | some awaited =>
+    rw [h] at hspec
+    have hv : awaited.val = o.delivered.val + 1 := by scalar_tac
+    by_cases ha : awaited = n
+    · subst ha
+      simp only [↓reduceIte, WP.spec_ok, reduceCtorEq, false_iff, Option.some.injEq]
+      refine ⟨fun hn => hn hv, ?_⟩
+      intro o' ho
+      subst ho
+      rfl
+    · simp only [ha, ↓reduceIte, WP.spec_ok, true_iff, reduceCtorEq, false_imp_iff, implies_true, and_true]
+      exact fun hn => ha (UScalar.eq_of_val_eq (hv.trans hn.symm))
+
+/- The first response has the number 1 (`AsyncWriteJournal.scala:583`). -/
+theorem response_order_starts_at_one :
+    ResponseOrder.new ⦃ o => o.delivered.val = 0 ⦄ := by
+  simp [ResponseOrder.new]
+
+/- A replay in batches ends at the lower of the requested and the highest number. There is nothing to replay
+when that is 0 or below the first number, or when no event is asked for (`AsyncWriteJournal.scala:380-388`). -/
+theorem replay_session_new_spec (first last limit highest : U64) :
+    ReplaySession.new first last limit highest ⦃ r =>
+      (r = none ↔ (min last.val highest.val = 0 ∨ min last.val highest.val < first.val ∨ limit.val = 0)) ∧
+      ∀ s, r = some s → s.next = first ∧ s.to.val = min last.val highest.val ∧ s.remaining = limit ∧
+        s.awaiting_ack = false ⦄ := by
+  have hto : ∃ u : U64, u.val = min last.val highest.val ∧
+      (if last < highest then ok last else ok highest : Result U64) = ok u := by
+    by_cases hlt : last < highest
+    · exact ⟨last, by scalar_tac, by rw [if_pos hlt]⟩
+    · exact ⟨highest, by scalar_tac, by rw [if_neg hlt]⟩
+  obtain ⟨u, hu, he⟩ := hto
+  unfold ReplaySession.new
+  rw [he]
+  simp only [bind_ok]
+  rw [← hu]
+  by_cases h0 : u = 0#u64
+  · rw [if_pos h0]
+    have hv : u.val = 0 := by simp [h0]
+    simp only [WP.spec_ok, true_iff, reduceCtorEq, false_imp_iff, implies_true, and_true]
+    exact Or.inl hv
+  · rw [if_neg h0]
+    have hv : u.val ≠ 0 := fun h => h0 (UScalar.eq_of_val_eq (h.trans (by simp)))
+    by_cases h1 : first > u
+    · rw [if_pos h1]
+      have hf : u.val < first.val := by scalar_tac
+      simp only [WP.spec_ok, true_iff, reduceCtorEq, false_imp_iff, implies_true, and_true]
+      exact Or.inr (Or.inl hf)
+    · rw [if_neg h1]
+      have hf : ¬ u.val < first.val := by scalar_tac
+      by_cases h2 : limit = 0#u64
+      · rw [if_pos h2]
+        have hl : limit.val = 0 := by simp [h2]
+        simp only [WP.spec_ok, true_iff, reduceCtorEq, false_imp_iff, implies_true, and_true]
+        exact Or.inr (Or.inr hl)
+      · rw [if_neg h2]
+        have hl : limit.val ≠ 0 := fun h => h2 (UScalar.eq_of_val_eq (h.trans (by simp)))
+        simp only [WP.spec_ok, reduceCtorEq, false_iff, Option.some.injEq]
+        refine ⟨fun hc => hc.elim hv (fun hc => hc.elim hf hl), ?_⟩
+        intro s hs
+        subst hs
+        exact ⟨rfl, rfl, rfl, rfl⟩
+
+/- A batch covers `batch_size` numbers, but never goes beyond the replay, and its end does not overflow
+(`AsyncWriteJournal.scala:168-174`). -/
+theorem replay_batch_end_spec (s : ReplaySession) (batch_size : U64) :
+    ReplaySession.batch_end s batch_size ⦃ e =>
+      e.val = min s.to.val (s.next.val + (batch_size.val - 1)) ⦄ := by
+  unfold ReplaySession.batch_end
+  simp only [lift, bind_ok]
+  have hsub := u64_saturating_sub_val batch_size 1#u64
+  have hadd := u64_saturating_add_val s.next (core.num.U64.saturating_sub batch_size 1#u64)
+  have hone : (1#u64).val = 1 := by simp
+  have hmax : s.to.val ≤ U64.max := by scalar_tac
+  rw [hsub, hone] at hadd
+  by_cases h : core.num.U64.saturating_add s.next (core.num.U64.saturating_sub batch_size 1#u64) < s.to
+  · rw [if_pos h]
+    have hlt : (core.num.U64.saturating_add s.next (core.num.U64.saturating_sub batch_size 1#u64)).val
+        < s.to.val := by scalar_tac
+    simp only [WP.spec_ok]
+    rw [hadd] at hlt ⊢
+    scalar_tac
+  · rw [if_neg h]
+    have hge : s.to.val ≤
+        (core.num.U64.saturating_add s.next (core.num.U64.saturating_sub batch_size 1#u64)).val := by
+      scalar_tac
+    simp only [WP.spec_ok]
+    rw [hadd] at hge
+    scalar_tac
+
+/- The next batch begins right after the last one, so no number is skipped or read twice. It is within the
+replay, asks for no more events than are left, and waits for its acknowledgement. The replay is complete at its
+limit or at its last number (`AsyncWriteJournal.scala:391-404`). -/
+theorem replay_complete_batch_spec (s : ReplaySession) (batch_end replayed : U64) :
+    ReplaySession.complete_batch s batch_end replayed ⦃ r =>
+      (r = none ↔ (s.remaining.val ≤ replayed.val ∨ s.to.val ≤ batch_end.val)) ∧
+      ∀ s', r = some s' → s'.next.val = batch_end.val + 1 ∧ s'.next.val ≤ s'.to.val ∧ s'.to = s.to ∧
+        s'.remaining.val + replayed.val = s.remaining.val ∧ s'.awaiting_ack = true ⦄ := by
+  unfold ReplaySession.complete_batch
+  simp only [lift, bind_ok]
+  have hrem := u64_saturating_sub_val s.remaining replayed
+  by_cases h0 : core.num.U64.saturating_sub s.remaining replayed = 0#u64
+  · rw [if_pos h0]
+    have hv : (0#u64).val = s.remaining.val - replayed.val := by rw [← h0]; exact hrem
+    have hz : (0#u64).val = 0 := by simp
+    have hle : s.remaining.val ≤ replayed.val := Nat.le_of_sub_eq_zero (hv.symm.trans hz)
+    simp only [WP.spec_ok, true_iff, reduceCtorEq, false_imp_iff, implies_true, and_true]
+    exact Or.inl hle
+  · rw [if_neg h0]
+    have hv : ¬ s.remaining.val ≤ replayed.val := fun h =>
+      h0 (UScalar.eq_of_val_eq ((hrem.trans (Nat.sub_eq_zero_of_le h)).trans (by simp)))
+    by_cases h1 : batch_end ≥ s.to
+    · rw [if_pos h1]
+      have hle : s.to.val ≤ batch_end.val := by scalar_tac
+      simp only [WP.spec_ok, true_iff, reduceCtorEq, false_imp_iff, implies_true, and_true]
+      exact Or.inr hle
+    · rw [if_neg h1]
+      have hlt : batch_end.val < s.to.val := by scalar_tac
+      have hspec := U64.checked_add_bv_spec batch_end 1#u64
+      cases h : U64.checked_add batch_end 1#u64 with
+      | none =>
+        rw [h] at hspec
+        exfalso
+        scalar_tac
+      | some following =>
+        rw [h] at hspec
+        have hf : following.val = batch_end.val + 1 := by scalar_tac
+        simp only [WP.spec_ok, reduceCtorEq, false_iff, Option.some.injEq]
+        refine ⟨fun hc => hc.elim hv (Nat.not_le_of_lt hlt), ?_⟩
+        intro s' hs
+        subst hs
+        refine ⟨hf, ?_, rfl, ?_, rfl⟩
+        · show following.val ≤ s.to.val
+          rw [hf]
+          exact hlt
+        · show (core.num.U64.saturating_sub s.remaining replayed).val + replayed.val = s.remaining.val
+          rw [hrem]
+          exact Nat.sub_add_cancel (Nat.le_of_not_le hv)
+
+/- Only an awaited acknowledgement counts, and it changes nothing about what is left to replay
+(`AsyncWriteJournal.scala:406-413`). -/
+theorem replay_acknowledge_spec (s : ReplaySession) :
+    ReplaySession.acknowledge s ⦃ r => (r = none ↔ s.awaiting_ack = false) ∧
+      ∀ s', r = some s' → s'.next = s.next ∧ s'.to = s.to ∧ s'.remaining = s.remaining ∧
+        s'.awaiting_ack = false ⦄ := by
+  unfold ReplaySession.acknowledge
+  cases hb : s.awaiting_ack <;> simp
+
+/- A second acknowledgement of the same batch is stale. -/
+theorem replay_acknowledged_once (s s' : ReplaySession) (h : ReplaySession.acknowledge s = ok (some s')) :
+    ReplaySession.acknowledge s' = ok none := by
+  have hs := replay_acknowledge_spec s
+  rw [h] at hs
+  simp only [WP.spec_ok] at hs
+  have hw := (hs.2 s' rfl).2.2.2
+  simp [ReplaySession.acknowledge, hw]
 
 end PersistenceDomain.Proofs

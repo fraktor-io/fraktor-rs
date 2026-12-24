@@ -49,7 +49,7 @@ type Outcome<T> = Result<T, ActorError>;
 
 /// Starts `call` in the turn of the caller. It ends also when nobody waits for it
 /// any more, as the `Future` of a Pekko plugin does.
-fn start<T: Send + 'static>(
+pub(super) fn start<T: Send + 'static>(
   call: impl PortFuture<Output = Outcome<T>> + 'static,
   dispatcher: Arc<dyn TaskExecutor>,
 ) -> impl Future<Output = Outcome<T>> + Send + 'static {
@@ -128,7 +128,7 @@ pub(super) fn complete_on<T: Send + 'static>(
 }
 
 /// Goes on in the next poll, which it asks for.
-fn next_turn() -> impl Future<Output = ()> + Send {
+pub(super) fn next_turn() -> impl Future<Output = ()> + Send {
   let mut polled = false;
   poll_fn(move |context| {
     if polled {
