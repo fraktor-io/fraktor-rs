@@ -15,47 +15,38 @@
 // This file has been modified from the Apache Pekko original.
 
 //! Model-based tests that replay `specs/unstarted_queue.qnt` traces against
-//! the real mailbox of an attached actor via `quint-connect` (#95, #2528).
+//! the real mailbox of an attached actor via `quint-connect` (#95, #2528, #2439).
 //!
-//! The guardian's turn is one call of the real
-//! `Mailbox::build_unstarted_queue` on a thread of its own. The thread stops
-//! where it is about to enter the mailbox's gate, where the real queue
-//! classifies a message, and where the real queue is about to take one, until
-//! the trace lets it go on. The close is the real `Mailbox::close` on another
-//! thread, which stops where the queue is drained. So the trace puts a send, a
-//! step of the close or a step of the move between any two others.
-//!
-//! Where the guardian puts a message on the real queue, and where the close
-//! drains, the queue sends a system message to its own mailbox. It stays silent
-//! at the end of the move, which still calls it inside the gate (#2439).
-//!
-//! The queue that the guardian builds is the default one, which notes what it
-//! holds in the order it was given. After each step the driver compares that,
-//! what the mailbox has kept, what the guardian has in hand, what waits behind
-//! the move, what was handled, drained and refused, how far the guardian and
-//! the close are, whether sends go straight to the real queue, whether that
-//! queue is closed, and what the mailbox answered its queue with the model.
+//! The guardian's turn is one call of the real `Mailbox::build_unstarted_queue`
+//! on a thread of its own. On the blocking test host, `UnstartedQueue` holds
+//! its re-entrant `move_lock` across the move (matching Pekko's
+//! `UnstartedCell.lock`, `RepointableActorRef.scala:214,224-250,267-290`).
+//! Inside the real queue's `enqueue_classified`, the guardian pauses before
+//! (`At::Put`) and after putting each message, where the custom queue may send
+//! both system messages (`WayBack`) and re-entrant normal messages
+//! (`ReentrantSend`) to its own mailbox. External senders arriving during the
+//! move (`StartExternalSend`) run on another thread and wait on `move_lock`
+//! until the move finishes. The close runs `Mailbox::close` on another thread,
+//! never waiting on `move_lock`.
 
 use alloc::boxed::Box;
 use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::format;
 use alloc::vec::Vec;
-use core::cell::Cell;
 use core::mem;
 use core::result;
 use core::sync::atomic::{AtomicUsize, Ordering};
 use core::time::Duration;
 use std::env;
-use std::sync::Mutex;
-use std::thread;
-use std::thread_local;
+use std::sync::mpsc::{self, RecvTimeoutError};
+use std::sync::{Mutex, OnceLock};
 
-use fraktor_actor_port::sync::{LockFactory, RawLock};
 use quint_connect::{runner::run_test, Config, Driver, Result, State, Step};
 use serde::{Deserialize, Deserializer};
 
 use super::queue_stops_test::{mismatch, stop, Answer, At, CallingQueue, Stopping, WayBack};
 use super::{envelope, number, Keeper, Mailbox};
+use crate::kernel::dispatch::mailbox::Refused;
 use crate::kernel::dispatch::message_queue::{ClassifiedEnvelope, MessageQueue, UnboundedQueue, UnstartedQueue};
 use crate::kernel::dispatch::{RunLimits, Throughput};
 use crate::kernel::message::Envelope;
@@ -65,20 +56,21 @@ use crate::kernel::tests::{
   rejected_as_named, run_mbt, TraceMutant,
 };
 
-const SPEC: &str = "../../crates/actor/bundle/specs/unstarted_queue.qnt";
+const SPEC: &str = "../../crates/actor/kernel/specs/impl/unstarted_queue_impl.qnt";
 const SEED: &str = "0x95";
 const SAMPLES: usize = 3_000;
-const STEPS: usize = 14;
-// A guardian that never came to the gate would keep this thread waiting.
+const STEPS: usize = 16;
+// A deadlock on `move_lock` or `drain` would hang without this bound.
 const DEADLINE: Duration = Duration::from_secs(300);
 
 // The model's stages of a message.
-const QUEUED: i64 = 1;
+const IN_BUFFER: i64 = 1;
 const IN_HAND: i64 = 2;
-const BEHIND_THE_MOVE: i64 = 3;
-const HANDLED: i64 = 4;
-const DRAINED: i64 = 5;
-const REFUSED: i64 = 6;
+const WAITING_FOR_LOCK: i64 = 3;
+const QUEUED: i64 = 4;
+const HANDLED: i64 = 5;
+const DRAINED: i64 = 6;
+const REFUSED: i64 = 7;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Guardian {
@@ -96,20 +88,20 @@ enum Closer {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct MoveState {
-  queued: Vec<i64>,
+  in_buffer: Vec<i64>,
   in_hand: Vec<i64>,
-  behind: Vec<i64>,
+  waiting: Option<i64>,
+  queued: Vec<i64>,
   handled: Vec<i64>,
   drained: Vec<i64>,
   refused: BTreeSet<i64>,
   guardian: Guardian,
-  // Whether the guardian is about to put a message on the real queue.
-  admitted: bool,
+  at_put: bool,
   settled: bool,
   closer: Closer,
   closed: bool,
   answer: Answer,
-  // Whether the real queue is closed, once it takes the sends.
+  // Whether the real queue is closed, once it has been built.
   real_closed: Option<bool>,
 }
 
@@ -127,7 +119,7 @@ impl<'de> Deserialize<'de> for MoveState {
       m2: SpecMessage,
       m3: SpecMessage,
       guardian: i64,
-      admitted: bool,
+      at_put: bool,
       settled: bool,
       closer: i64,
       queue_closed: bool,
@@ -151,15 +143,17 @@ impl<'de> Deserialize<'de> for MoveState {
       | 2 => Closer::Closed,
       | other => panic!("unexpected phase {other} of the close"),
     };
+    let waiting = in_places(WAITING_FOR_LOCK).into_iter().next();
     Ok(Self {
-      queued: in_places(QUEUED),
+      in_buffer: in_places(IN_BUFFER),
       in_hand: in_places(IN_HAND),
-      behind: in_places(BEHIND_THE_MOVE),
+      waiting,
+      queued: in_places(QUEUED),
       handled: in_places(HANDLED),
       drained: in_places(DRAINED),
       refused: messages.iter().filter(|(_, message)| message.stage == REFUSED).map(|(number, _)| *number).collect(),
       guardian,
-      admitted: spec.admitted,
+      at_put: spec.at_put,
       settled: spec.settled,
       closer,
       closed: closer != Closer::Open,
@@ -169,45 +163,55 @@ impl<'de> Deserialize<'de> for MoveState {
   }
 }
 
-thread_local! {
-  // Whether this thread is inside the gate.
-  static IN_THE_GATE: Cell<bool> = const { Cell::new(false) };
+/// Command sent to the guardian thread while paused inside the custom queue
+/// right after putting a message.
+enum AfterPut {
+  ReentrantSend(i64),
+  Continue,
 }
 
-/// The gate of the mailbox, which stops the guardian before it enters.
-struct StoppingGate(Box<dyn RawLock>);
-
-fn inside(section: &mut dyn FnMut()) {
-  IN_THE_GATE.set(true);
-  section();
-  IN_THE_GATE.set(false);
+struct AfterPutGate {
+  arrived: mpsc::Sender<()>,
+  commands: Mutex<mpsc::Receiver<AfterPut>>,
+  results: mpsc::Sender<result::Result<(), i64>>,
+  mailbox: OnceLock<Weak<Mailbox<Keeper>>>,
 }
 
-// SAFETY: every section runs under the lock inside, which keeps the contract.
-unsafe impl RawLock for StoppingGate {
-  fn lock(&self, section: &mut dyn FnMut()) {
-    self.0.lock(&mut || inside(section));
+impl AfterPutGate {
+  fn wait_for_continue(&self) {
+    if self.arrived.send(()).is_err() {
+      return;
+    }
+    loop {
+      let command = {
+        let rx = self.commands.lock().unwrap();
+        rx.recv()
+      };
+      match command {
+        | Ok(AfterPut::ReentrantSend(message)) => {
+          let mailbox = self.mailbox.get().and_then(Weak::upgrade).expect("the mailbox of the queue");
+          let outcome = WayBack::without_stops(|| {
+            mailbox
+              .enqueue(envelope(u32::try_from(message).expect("small message id")))
+              .map_err(|refused| i64::from(number(&refused.into_one())))
+          });
+          if self.results.send(outcome).is_err() {
+            return;
+          }
+        },
+        | Ok(AfterPut::Continue) | Err(_) => return,
+      }
+    }
   }
-
-  fn try_lock(&self, section: &mut dyn FnMut()) -> bool {
-    stop(At::Gate);
-    self.0.try_lock(&mut || inside(section))
-  }
 }
 
-struct StoppingGates;
-
-impl LockFactory for StoppingGates {
-  fn new_lock(&self) -> Box<dyn RawLock> {
-    Box::new(StoppingGate(SpinLockFactory.new_lock()))
-  }
-}
-
-/// The default queue, which notes what it holds in the order it was given.
+/// The default queue, which notes what it holds in the order it was given and
+/// pauses the moving guardian thread inside `enqueue_classified`.
 struct NotedQueue {
   queue: UnboundedQueue,
   holds: Mutex<Vec<i64>>,
   way_back: Arc<WayBack>,
+  after_put: Arc<AfterPutGate>,
 }
 
 impl NotedQueue {
@@ -223,14 +227,17 @@ impl MessageQueue for NotedQueue {
   }
 
   fn enqueue_classified(&self, envelope: ClassifiedEnvelope) -> result::Result<(), Envelope> {
-    if !IN_THE_GATE.get() {
-      self.way_back.call_back(At::Put);
-    }
+    let is_mover = self.way_back.call_back(At::Put);
     let envelope = envelope.into_envelope();
     let given = i64::from(number(&envelope));
-    self.queue.enqueue(envelope)?;
-    self.holds.lock().unwrap().push(given);
-    Ok(())
+    let outcome = self.queue.enqueue(envelope);
+    if outcome.is_ok() {
+      self.holds.lock().unwrap().push(given);
+    }
+    if is_mover {
+      self.after_put.wait_for_continue();
+    }
+    outcome
   }
 
   fn dequeue(&self) -> Option<Envelope> {
@@ -260,68 +267,85 @@ impl MessageQueue for NotedQueue {
 /// What the replayed traces reached.
 #[derive(Default)]
 struct Reached {
-  sent_during_the_move: AtomicUsize,
+  external_waited: AtomicUsize,
+  reentrant_sent: AtomicUsize,
   closed_during_the_move: AtomicUsize,
+  drained_during_the_move: AtomicUsize,
   handed_back: AtomicUsize,
   closed_before_the_move: AtomicUsize,
   put_while_closing: AtomicUsize,
-  ended_while_closing: AtomicUsize,
 }
 
 struct MoveDriver {
+  // Drop `commands` and `turn` BEFORE `external` so `move_lock` is released
+  // before any blocked external sender thread is joined.
+  commands: Option<mpsc::Sender<AfterPut>>,
+  turn: Option<Stopping<Vec<i64>>>,
+  external: Option<(i64, Stopping<result::Result<(), Refused>>)>,
+  closing: Option<Stopping<Vec<Envelope>>>,
+  arrived: mpsc::Receiver<()>,
+  reentrant_results: mpsc::Receiver<result::Result<(), i64>>,
   reached: Arc<Reached>,
   mailbox: Arc<Mailbox<Keeper>>,
   real: Arc<NotedQueue>,
   way_back: Arc<WayBack>,
-  // The guardian's turn, which ends with what it hands to dead letters.
-  turn: Option<Stopping<Vec<i64>>>,
-  // Where the guardian has stopped.
-  at: Option<At>,
-  closing: Option<Stopping<Vec<Envelope>>>,
   closer: Closer,
-  kept: Vec<i64>,
+  in_buffer: Vec<i64>,
   in_hand: Vec<i64>,
-  behind: Vec<i64>,
   handled: Vec<i64>,
   drained: Vec<i64>,
   refused: BTreeSet<i64>,
-  // What the real queue did not get from the guardian.
   handed_back: Vec<i64>,
+  at_put: bool,
 }
 
 impl Default for MoveDriver {
   fn default() -> Self {
+    let (arrived_tx, arrived) = mpsc::channel();
+    let (commands_tx, commands_rx) = mpsc::channel();
+    let (results_tx, reentrant_results) = mpsc::channel();
+    let after_put = Arc::new(AfterPutGate {
+      arrived: arrived_tx,
+      commands: Mutex::new(commands_rx),
+      results: results_tx,
+      mailbox: OnceLock::new(),
+    });
     let way_back = Arc::<WayBack>::default();
     let real = Arc::new(NotedQueue {
       queue: UnboundedQueue::new(&SpinLockFactory),
       holds: Mutex::default(),
       way_back: Arc::clone(&way_back),
+      after_put: Arc::clone(&after_put),
     });
     let built: Arc<dyn MessageQueue> = Arc::clone(&real) as _;
-    let unstarted = Arc::new(UnstartedQueue::new(Box::new(move || Arc::clone(&built))));
+    let unstarted = Arc::new(UnstartedQueue::new(Box::new(move || Arc::clone(&built)), &SpinLockFactory));
     let queue: Arc<dyn MessageQueue> = Arc::new(Arc::clone(&unstarted));
     let queue = Arc::new(CallingQueue { way_back: Arc::clone(&way_back), ..CallingQueue::new(queue) });
     let limits = RunLimits::new(Throughput::new(5));
     let refused = Mailbox::<Keeper>::recording_refused_route();
-    let mailbox = Mailbox::for_actor(queue, limits, &StoppingGates, Weak::new(), refused);
+    let mailbox = Mailbox::for_actor(queue, limits, Weak::new(), refused);
     let mailbox = Arc::new(mailbox.with_unstarted_queue(unstarted).with_deferred_start(true));
     way_back.lead_to(&mailbox);
+    assert!(after_put.mailbox.set(Arc::downgrade(&mailbox)).is_ok());
     Self {
+      commands: Some(commands_tx),
+      turn: None,
+      external: None,
+      closing: None,
+      arrived,
+      reentrant_results,
       reached: Arc::default(),
       mailbox,
       real,
       way_back,
-      turn: None,
-      at: None,
-      closing: None,
       closer: Closer::Open,
-      kept: Vec::new(),
+      in_buffer: Vec::new(),
       in_hand: Vec::new(),
-      behind: Vec::new(),
       handled: Vec::new(),
       drained: Vec::new(),
       refused: BTreeSet::new(),
       handed_back: Vec::new(),
+      at_put: false,
     }
   }
 }
@@ -341,27 +365,59 @@ impl MoveDriver {
   }
 
   fn send(&mut self, message: i64) -> Result {
-    if let Err(refused) = self.mailbox.enqueue(envelope(u32::try_from(message)?)) {
-      if i64::from(number(&refused)) != message {
-        return Err(mismatch(format!("the sender of {message} got {} back", number(&refused))).into());
-      }
-      self.refused.insert(message);
-    } else if self.guardian() == Guardian::Waiting {
-      self.kept.push(message);
-    } else if !self.real.holds().contains(&message) {
-      self.reached.sent_during_the_move.fetch_add(1, Ordering::Relaxed);
-      self.behind.push(message);
+    match self.mailbox.enqueue(envelope(u32::try_from(message)?)) {
+      | Err(refused) => {
+        let refused = refused.into_one();
+        if i64::from(number(&refused)) != message {
+          return Err(mismatch(format!("the sender of {message} got {} back", number(&refused))).into());
+        }
+        self.refused.insert(message);
+      },
+      | Ok(()) => {
+        if self.guardian() == Guardian::Waiting {
+          self.in_buffer.push(message);
+        }
+      },
     }
     Ok(())
   }
 
-  /// Lets the guardian go on from `at` to its next stop.
-  fn guardian_goes_on_from(&mut self, at: At) -> Result {
-    if self.at != Some(at) {
-      return Err(mismatch(format!("the guardian is at {:?}, not at {at:?}", self.at)).into());
+  fn start_external_send(&mut self, message: i64) -> Result {
+    if self.external.is_some() {
+      return Err(mismatch("an external sender is already waiting".into()).into());
     }
-    let turn = self.turn.as_ref().ok_or_else(|| mismatch("the guardian has not begun".into()))?;
-    self.at = turn.goes_on()?;
+    let mailbox = Arc::clone(&self.mailbox);
+    let msg = u32::try_from(message)?;
+    let sending = Stopping::start(&[At::Classify], move || mailbox.enqueue(envelope(msg)));
+    if sending.next_stop()? != Some(At::Classify) {
+      return Err(mismatch(format!("external sender of {message} did not reach classify")).into());
+    }
+    // Let the external sender proceed into `move_lock.enter_within(...)` and block.
+    sending.resume()?;
+    self.reached.external_waited.fetch_add(1, Ordering::Relaxed);
+    self.external = Some((message, sending));
+    Ok(())
+  }
+
+  fn reentrant_send(&mut self, message: i64) -> Result {
+    let commands = self.commands.as_ref().ok_or_else(|| mismatch("the guardian gate is closed".into()))?;
+    commands.send(AfterPut::ReentrantSend(message))?;
+    let outcome = self
+      .reentrant_results
+      .recv_timeout(dilated(Duration::from_secs(5)))
+      .map_err(|_| mismatch("re-entrant send did not return".into()))?;
+    match outcome {
+      | Ok(()) => {
+        self.reached.reentrant_sent.fetch_add(1, Ordering::Relaxed);
+        self.in_buffer.push(message);
+      },
+      | Err(refused) => {
+        if refused != message {
+          return Err(mismatch(format!("re-entrant sender of {message} got {refused} back")).into());
+        }
+        self.refused.insert(message);
+      },
+    }
     Ok(())
   }
 
@@ -370,7 +426,7 @@ impl MoveDriver {
       self.reached.closed_before_the_move.fetch_add(1, Ordering::Relaxed);
     }
     let mailbox = Arc::clone(&self.mailbox);
-    let turn = Stopping::start(&[At::Gate, At::Classify, At::Put], move || {
+    let turn = Stopping::start(&[At::Put], move || {
       let mut refused = Vec::new();
       let thrown = mailbox.build_unstarted_queue(
         |envelope| refused.push(i64::from(number(&envelope))),
@@ -379,76 +435,132 @@ impl MoveDriver {
       assert!(thrown.is_none(), "the factory does not throw");
       refused
     });
-    self.at = turn.next_stop()?;
-    self.turn = Some(turn);
-    self.guardian_goes_on_from(At::Gate)?;
-    self.in_hand = mem::take(&mut self.kept);
-    Ok(())
-  }
-
-  /// The guardian takes the next message in hand to the admissions, which let
-  /// it on to the real queue or hand it back.
-  fn admit(&mut self) -> Result {
-    self.guardian_goes_on_from(At::Classify)?;
-    if self.at != Some(At::Put) {
-      let handed_back = self.in_hand.remove(0);
-      self.refused.insert(handed_back);
-      self.handed_back.push(handed_back);
+    match turn.next_stop()? {
+      | Some(At::Put) => {
+        let first = self.in_buffer.remove(0);
+        self.in_hand.push(first);
+        self.at_put = true;
+        self.turn = Some(turn);
+      },
+      | None => {
+        let handed_back = turn.ends()?;
+        let expected = if self.closer == Closer::Open { Vec::new() } else { mem::take(&mut self.in_buffer) };
+        if handed_back != expected {
+          return Err(
+            mismatch(format!("guardian handed {handed_back:?} to dead letters, expected {expected:?}")).into(),
+          );
+        }
+        self.reached.handed_back.fetch_add(handed_back.len(), Ordering::Relaxed);
+        self.refused.extend(handed_back);
+        self.at_put = false;
+      },
+      | Some(other) => return Err(mismatch(format!("guardian stopped unexpectedly at {other:?}")).into()),
     }
     Ok(())
   }
 
   fn put(&mut self) -> Result {
-    if self.closer == Closer::Closing {
+    if !self.at_put {
+      return Err(mismatch("put called when guardian is not at At::Put".into()).into());
+    }
+    if self.closer != Closer::Open {
       self.reached.put_while_closing.fetch_add(1, Ordering::Relaxed);
     }
-    self.guardian_goes_on_from(At::Put)?;
+    let turn = self.turn.as_ref().ok_or_else(|| mismatch("the guardian has not begun".into()))?;
+    turn.resume()?;
+    match self.arrived.recv_timeout(dilated(Duration::from_secs(5))) {
+      | Ok(()) => {},
+      | Err(RecvTimeoutError::Timeout) => return Err(mismatch("guardian did not reach after-put pause".into()).into()),
+      | Err(RecvTimeoutError::Disconnected) => {
+        return Err(mismatch("guardian ended before after-put pause".into()).into())
+      },
+    }
     let put = self.in_hand.remove(0);
     if !self.real.holds().contains(&put) {
-      return Err(mismatch(format!("the real queue did not take {put}")).into());
+      self.refused.insert(put);
+      self.handed_back.push(put);
     }
+    self.at_put = false;
     Ok(())
   }
 
-  fn end_move(&mut self) -> Result {
-    self.guardian_goes_on_from(At::Gate)?;
+  fn advance_move(&mut self) -> Result {
+    if self.at_put {
+      return Err(mismatch("advance_move called while guardian is still at At::Put".into()).into());
+    }
+    let commands = self.commands.as_ref().ok_or_else(|| mismatch("the guardian gate is closed".into()))?;
+    commands.send(AfterPut::Continue)?;
     let turn = self.turn.take().ok_or_else(|| mismatch("the guardian has not begun".into()))?;
-    if let Some(at) = self.at {
-      return Err(mismatch(format!("the move goes on, at {at:?}")).into());
+    match turn.next_stop()? {
+      | Some(At::Put) => {
+        let next = self.in_buffer.remove(0);
+        self.in_hand.push(next);
+        self.at_put = true;
+        self.turn = Some(turn);
+      },
+      | None => {
+        let handed_back = turn.ends()?;
+        let mut expected = mem::take(&mut self.handed_back);
+        if self.closer != Closer::Open {
+          let remaining = mem::take(&mut self.in_buffer);
+          self.refused.extend(remaining.iter().copied());
+          expected.extend(remaining);
+        }
+        if handed_back != expected {
+          return Err(
+            mismatch(format!("guardian handed {handed_back:?} to dead letters, expected {expected:?}")).into(),
+          );
+        }
+        self.reached.handed_back.fetch_add(handed_back.len(), Ordering::Relaxed);
+        if let Some((waiting_msg, external)) = self.external.take() {
+          match external.ends()? {
+            | Ok(()) => {
+              if !self.real.holds().contains(&waiting_msg) {
+                return Err(mismatch(format!("external waiter {waiting_msg} returned Ok but is not on real")).into());
+              }
+            },
+            | Err(refused) => {
+              let refused = refused.into_one();
+              if i64::from(number(&refused)) != waiting_msg {
+                return Err(mismatch(format!("external waiter {waiting_msg} got {} back", number(&refused))).into());
+              }
+              self.refused.insert(waiting_msg);
+            },
+          }
+        }
+      },
+      | Some(other) => return Err(mismatch(format!("guardian stopped unexpectedly at {other:?}")).into()),
     }
-    let handed_back = turn.ends()?;
-    if handed_back != self.handed_back {
-      let expected = &self.handed_back;
-      return Err(mismatch(format!("the guardian handed {handed_back:?} to dead letters, not {expected:?}")).into());
-    }
-    self.reached.handed_back.fetch_add(handed_back.len(), Ordering::Relaxed);
-    if self.closer == Closer::Closing {
-      self.reached.ended_while_closing.fetch_add(self.behind.len(), Ordering::Relaxed);
-    }
-    let holds = self.real.holds();
-    self.behind.retain(|message| !holds.contains(message));
     Ok(())
   }
 
-  /// Starts the close, and returns once it has left the gate.
-  fn close(&mut self) {
+  /// Starts `Mailbox::close` without waiting on `move_lock`, stopping right
+  /// before `drain`.
+  fn close(&mut self) -> Result {
     if self.guardian() == Guardian::Moving {
       self.reached.closed_during_the_move.fetch_add(1, Ordering::Relaxed);
     }
     let mailbox = Arc::clone(&self.mailbox);
-    self.closing = Some(Stopping::start(&[At::Drain], move || mailbox.close().messages));
-    while !self.mailbox.admissions.is_sealed() {
-      thread::yield_now();
+    let closing = Stopping::start(&[At::Drain], move || mailbox.close().messages);
+    if closing.next_stop()? != Some(At::Drain) {
+      return Err(mismatch("the close did not reach drain".into()).into());
     }
-    self.mailbox.gate.with(|_| {});
+    self.closing = Some(closing);
     self.closer = Closer::Closing;
+    Ok(())
   }
 
+  /// Runs `drain()` without waiting on `move_lock`.
   fn drain(&mut self) -> Result {
+    if self.guardian() == Guardian::Moving {
+      self.reached.drained_during_the_move.fetch_add(1, Ordering::Relaxed);
+    }
     let closing = self.closing.take().ok_or_else(|| mismatch("no close is on its way".into()))?;
-    self.drained = closing.ends_from(At::Drain)?.iter().map(|envelope| i64::from(number(envelope))).collect();
-    self.kept.retain(|message| !self.drained.contains(message));
-    self.behind.retain(|message| !self.drained.contains(message));
+    if let Some(at) = closing.goes_on()? {
+      return Err(mismatch(format!("the close stopped once more, at {at:?}")).into());
+    }
+    self.drained = closing.ends()?.iter().map(|envelope| i64::from(number(envelope))).collect();
+    self.in_buffer.retain(|message| !self.drained.contains(message));
     self.closer = Closer::Closed;
     Ok(())
   }
@@ -457,24 +569,23 @@ impl MoveDriver {
 impl State<MoveDriver> for MoveState {
   fn from_driver(driver: &MoveDriver) -> Result<Self> {
     let guardian = driver.guardian();
-    let queued = if guardian == Guardian::Waiting { driver.kept.clone() } else { driver.real.holds() };
+    let queued = if guardian == Guardian::Waiting { Vec::new() } else { driver.real.holds() };
     let counted = driver.mailbox.number_of_messages();
-    if counted != queued.len() + driver.behind.len() {
-      return Err(mismatch(format!("the mailbox counts {counted}, not {queued:?} and {:?}", driver.behind)).into());
-    }
-    let admitted = driver.at == Some(At::Put);
-    if admitted && driver.closing.as_ref().is_some_and(|closing| closing.has_stopped().is_some()) {
-      return Err(mismatch("the close drains while a message is on its way to the queue".into()).into());
+    if counted != queued.len() + driver.in_buffer.len() {
+      return Err(
+        mismatch(format!("the mailbox counts {counted}, not real {queued:?} and buffer {:?}", driver.in_buffer)).into(),
+      );
     }
     Ok(Self {
-      queued,
+      in_buffer: driver.in_buffer.clone(),
       in_hand: driver.in_hand.clone(),
-      behind: driver.behind.clone(),
+      waiting: driver.external.as_ref().map(|(message, _)| *message),
+      queued,
       handled: driver.handled.clone(),
       drained: driver.drained.clone(),
       refused: driver.refused.clone(),
       guardian,
-      admitted,
+      at_put: driver.at_put,
       settled: driver.is_settled(),
       closer: driver.closer,
       closed: driver.mailbox.is_closed(),
@@ -498,11 +609,12 @@ impl Driver for MoveDriver {
         *self = Self { reached, ..Self::default() };
       },
       | "Send" => self.send(pick_i64(step, "m")?)?,
+      | "StartExternalSend" => self.start_external_send(pick_i64(step, "m")?)?,
+      | "ReentrantSend" => self.reentrant_send(pick_i64(step, "m")?)?,
       | "BeginMove" => self.begin_move()?,
-      | "Admit" => self.admit()?,
       | "Put" => self.put()?,
-      | "EndMove" => self.end_move()?,
-      | "Close" => self.close(),
+      | "AdvanceMove" => self.advance_move()?,
+      | "Close" => self.close()?,
       | "Drain" => self.drain()?,
       | "Take" => {
         let taken = self.mailbox.queue.dequeue().ok_or_else(|| mismatch("the real queue is empty".into()))?;
@@ -519,11 +631,10 @@ impl Driver for MoveDriver {
 fn unstarted_queue_mbt() {
   finishes_within(dilated(DEADLINE), "the replay of unstarted_queue", || {
     for run in [
-      "aSendDuringTheMoveWaitsBehindItTest",
-      "aCloseDuringTheMoveTakesWhatWaitsTest",
+      "externalWaiterLandsBehindMovedAndReentrantTest",
+      "aCloseDuringTheMoveDoesNotWaitTest",
       "aMoveThatEndsDuringTheCloseTest",
       "aSendAfterACloseDuringTheMoveIsRefusedTest",
-      "aCloseWaitsForAnAdmittedMessageTest",
       "aCloseBeforeTheMoveLeavesNothingTest",
       "aMoveThatBeginsDuringTheCloseTest",
     ] {
@@ -533,14 +644,14 @@ fn unstarted_queue_mbt() {
     let reached = Arc::clone(&driver.reached);
     run_mbt("unstarted_queue_mbt", SPEC, None, SEED, SAMPLES, STEPS, driver);
     if env::var("QUINT_SEED").is_err() {
-      assert!(reached.sent_during_the_move.load(Ordering::Relaxed) > 0, "no trace sent during the move");
+      assert!(reached.external_waited.load(Ordering::Relaxed) > 0, "no trace blocked an external sender on move_lock");
+      assert!(reached.reentrant_sent.load(Ordering::Relaxed) > 0, "no trace sent re-entrantly from the custom queue");
       assert!(reached.closed_during_the_move.load(Ordering::Relaxed) > 0, "no trace closed during the move");
-      assert!(reached.handed_back.load(Ordering::Relaxed) > 0, "no guardian found the mailbox closed at an offer");
+      assert!(reached.drained_during_the_move.load(Ordering::Relaxed) > 0, "no trace drained while move held lock");
+      assert!(reached.handed_back.load(Ordering::Relaxed) > 0, "no guardian found the mailbox closed during the move");
       assert!(reached.closed_before_the_move.load(Ordering::Relaxed) > 0, "no trace closed before the move");
       let called_back = reached.put_while_closing.load(Ordering::Relaxed);
-      assert!(called_back > 0, "no queue called its mailbox back while the close waited for the guardian");
-      let left = reached.ended_while_closing.load(Ordering::Relaxed);
-      assert!(left > 0, "no move ended during a close with a message behind it");
+      assert!(called_back > 0, "no queue called its mailbox back while closing");
     }
   });
 }
@@ -557,27 +668,38 @@ fn unstarted_queue_mbt_rejects_each_mutant() {
     let controls = [
       (
         mutant("overtakeTheMoveTest", "pure val replayMode = OvertakeTheMove", |model, rust| {
-          rust.guardian == Guardian::Moving && model.behind.is_empty() && model.queued.ends_with(&rust.behind)
+          rust.guardian == Guardian::Moving
+            && model.waiting.is_none()
+            && rust.waiting.is_some()
+            && model.queued.len() == rust.queued.len() + 1
         }),
-        "Send",
+        "StartExternalSend",
       ),
       (
-        mutant("forgetWhatWaitsTest", "pure val replayMode = ForgetWhatWaits", |model, rust| {
-          rust.guardian == Guardian::Done && !model.behind.is_empty() && rust.queued.ends_with(&model.behind)
+        mutant("forgetWaitingExternalTest", "pure val replayMode = ForgetWaitingExternal", |model, rust| {
+          rust.guardian == Guardian::Done && model.waiting.is_some() && rust.waiting.is_none()
         }),
-        "EndMove",
+        "AdvanceMove",
       ),
       (
         mutant("settleOnceClosedTest", "pure val replayMode = SettleOnceClosed", |model, rust| {
           rust.closed && (model.settled, rust.settled) == (true, false)
         }),
-        "EndMove",
+        "BeginMove",
       ),
       (
         mutant("putInsideTheGateTest", "pure val replayMode = PutInsideTheGate", |model, rust| {
           model.answer == Answer::Never && matches!(rust.answer, Answer::Taken | Answer::TurnedAway)
         }),
         "Put",
+      ),
+      (
+        mutant("dropReentrantSendTest", "pure val replayMode = DropReentrantSend", |model, rust| {
+          rust.closer == Closer::Open
+            && model.refused.len() > rust.refused.len()
+            && rust.in_buffer.len() == model.in_buffer.len() + 1
+        }),
+        "ReentrantSend",
       ),
     ];
     assert_all_rejected(controls.iter().map(|(control, at)| {

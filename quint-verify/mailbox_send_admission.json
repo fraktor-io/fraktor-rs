@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/bundle/specs/mailbox_send_admission.qnt",
+  "spec": "crates/actor/kernel/specs/impl/mailbox_send_admission_impl.qnt",
   "main": "mailbox_send_admission",
   "invariant": "invariant",
   "max_steps": 8,

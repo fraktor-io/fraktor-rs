@@ -16,8 +16,8 @@
 //   (actor/ActorCell.scala:490-555 and :568-585).
 //
 // Changed on purpose:
-// - The mailbox has a lock, the gate. Pekko's has none
-//   (docs/pekko-differences/2439-mailbox-gate.yaml).
+// - The model keeps the earlier gate steps while #2439 removed the mailbox gate
+//   lock from the Rust mailbox.
 // - A reservation reads the queues. In Pekko a sender passes a hint that its
 //   message waits. A run may have handled the message by then, so that hint
 //   asks for more runs that find nothing to do (design section 3.10).

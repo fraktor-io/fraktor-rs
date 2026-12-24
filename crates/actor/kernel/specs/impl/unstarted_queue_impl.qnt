@@ -1,0 +1,593 @@
+// SPDX-License-Identifier: Apache-2.0
+// spec-kind: impl
+// #95, #2528, #2439: the mailbox of an attached actor moves what it kept to
+// the queue that its guardian has built, while senders send (both re-entrantly
+// from inside a custom queue and from external threads) and the mailbox may
+// close without waiting.
+//
+// Until the guardian takes its turn, the mailbox keeps what it is sent in an
+// unbounded buffer. The guardian builds the real queue and moves the kept
+// messages there (`UnstartedQueue::build_and_move`):
+//
+//   beginMove         : builds the real queue, enters the re-entrant move lock,
+//                       publishes the real queue, and pops the first kept
+//                       message (or finishes immediately if empty or closed).
+//   putOnTheQueue     : puts the message in hand onto the real queue. The
+//                       custom queue may send a system message or a normal
+//                       message to its own mailbox from here without
+//                       deadlocking.
+//   reentrantSend     : a normal message sent by the same guardian thread from
+//                       inside the custom queue re-enters the move lock
+//                       immediately and appends to the buffer in FIFO order.
+//   startExternalSend : a normal message sent from another thread while the
+//                       move holds the re-entrant lock waits for the move lock
+//                       to release, then delivers behind all moved messages
+//                       (or goes to dead letters if the mailbox closed).
+//   advanceMove       : loops to the next buffered message, or settles onto
+//                       the real queue and releases the move lock (leaving
+//                       `settled` false if the mailbox closed).
+//
+// A close is two steps (`close`, `drain`), and neither waits on the move lock
+// or any sender. What follows the move, when sends go straight to the real
+// queue, is in `mailbox_closing_queue.qnt`.
+//
+// Pekko v2.0.0 (commit 9fbd2283b1cf701c90a1223bf621942c191db61f):
+// - `UnstartedCell.replaceWith` moves the kept messages in FIFO order
+//   (`actor/src/main/scala/org/apache/pekko/actor/RepointableActorRef.scala:224-250`)
+//   under a `ReentrantLock` (`:214`) that `sendMessage` (`:267-290`) waits for
+//   up to `unstarted-push-timeout` (`actor/src/main/resources/reference.conf:145`).
+//   Because the lock is re-entrant, a custom queue calling back on the moving
+//   thread re-enters immediately and appends to the buffer.
+// - `Mailbox.cleanUp` drains a closed mailbox outside every lock
+//   (`actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:354-370`).
+//
+// Changed on purpose:
+// - `UnstartedQueue::drain` drains `real` and `buffer` without waiting on the
+//   re-entrant move lock, so `close` never blocks on a custom queue. On
+//   non-blocking (`no_std`) hosts without context IDs or wait signals, the
+//   move buffers concurrent sends without holding a lock across the real queue
+//   (no counterpart in Pekko).
+// - This model caps concurrent external waiting senders to one so wakeup order
+//   after releasing the move lock is deterministic during replay; the timeout
+//   branch is tested directly in `unstarted_queue_test.rs`.
+module unstarted_queue {
+  import mailbox_queue_rules as contract from "../boundary/mailbox_queue_boundary"
+
+  // Integers and one record per message, because Apalache is slow on tagged
+  // unions, maps and lists.
+
+  // Where a message is.
+  type Stage = int
+  pure val Unsent: Stage = 0
+  // Waiting in `UnstartedQueue::buffer`.
+  pure val InBuffer: Stage = 1
+  // Popped by the guardian and about to be offered to the real queue.
+  pure val InHand: Stage = 2
+  // Blocked on `move_lock` from an external sender thread during the move.
+  pure val WaitingForLock: Stage = 3
+  // On the real queue.
+  pure val Queued: Stage = 4
+  pure val Handled: Stage = 5
+  pure val Drained: Stage = 6
+  pure val Refused: Stage = 7
+
+  // A message, its position in its stage, and its acceptance order (0 until accepted).
+  type Message = { stage: Stage, place: int, order: int }
+
+  type Guardian = int
+  pure val Waiting: Guardian = 0
+  pure val Moving: Guardian = 1
+  pure val Done: Guardian = 2
+
+  type Closer = int
+  pure val Open: Closer = 0
+  // The status is closed and the queue is not drained yet.
+  pure val Closing: Closer = 1
+  pure val Closed: Closer = 2
+
+  // What the mailbox said to the last system message of its own queue.
+  type Answer = int
+  pure val NotAsked: Answer = 0
+  pure val Taken: Answer = 1
+  pure val TurnedAway: Answer = 2
+  // The queue waits for a lock that its caller holds.
+  pure val NoAnswer: Answer = 3
+
+  type Mode = int
+  pure val Normal: Mode = 0
+  pure val OvertakeTheMove: Mode = 1
+  pure val ForgetWaitingExternal: Mode = 2
+  pure val SettleOnceClosed: Mode = 3
+  pure val PutInsideTheGate: Mode = 4
+  pure val DropReentrantSend: Mode = 5
+  pure val replayMode = Normal
+
+  type Action =
+    | Init
+    | Send({ m: int })
+    | StartExternalSend({ m: int })
+    | ReentrantSend({ m: int })
+    | BeginMove
+    | Put
+    | AdvanceMove
+    | Close
+    | Drain
+    | Take
+
+  var lastAction: Action
+  var m1: Message
+  var m2: Message
+  var m3: Message
+  var accepted: int
+  var guardian: Guardian
+  // When `guardian == Moving`: true when paused before `real.enqueue`, false
+  // when paused right after `real.enqueue` (where re-entrant sends may occur).
+  var atPut: bool
+  // Whether sends go straight to the real queue without entering `move_lock`.
+  var settled: bool
+  var closer: Closer
+  // Whether the current target queue (`buffer` before move, `real` once built)
+  // has been closed by a drain.
+  var queueClosed: bool
+  var answer: Answer
+  var seen: contract::Contract
+
+  pure def countStage(e1: Message, e2: Message, e3: Message, stage: Stage): int =
+    (if (e1.stage == stage) 1 else 0) + (if (e2.stage == stage) 1 else 0) + (if (e3.stage == stage) 1 else 0)
+
+  def howMany(stage: Stage): int = countStage(m1, m2, m3, stage)
+
+  pure val unsent: Message = { stage: Unsent, place: 0, order: 0 }
+  pure def makeRefused(e: Message): Message = { stage: Refused, place: 0, order: e.order }
+
+  pure def pairInOrder(earlier: Message, later: Message): bool =
+    (earlier.order > 0 and earlier.order < later.order) implies and {
+      earlier.stage == later.stage and later.place > 0 implies earlier.place < later.place,
+      later.stage == Queued implies earlier.stage != InBuffer and earlier.stage != InHand,
+      later.stage == Handled implies earlier.stage == Handled,
+      later.stage == InHand implies earlier.stage != InBuffer,
+    }
+
+  pure def fifoHolds(e1: Message, e2: Message, e3: Message): bool = and {
+    pairInOrder(e1, e2), pairInOrder(e2, e1),
+    pairInOrder(e2, e3), pairInOrder(e3, e2),
+    pairInOrder(e1, e3), pairInOrder(e3, e1),
+  }
+
+  pure def track(
+    c: contract::Contract,
+    e1: Message,
+    e2: Message,
+    e3: Message,
+    nextGuardian: Guardian,
+    nextCloser: Closer,
+    nextAnswer: Answer,
+  ): contract::Contract = {
+    val queuedCount = countStage(e1, e2, e3, Queued) + countStage(e1, e2, e3, InBuffer)
+    val refusalOk = countStage(e1, e2, e3, Refused) > 0 implies nextCloser != Open
+    val drainEmptyOk = and {
+      nextGuardian == Done implies (
+        countStage(e1, e2, e3, InBuffer) == 0
+        and countStage(e1, e2, e3, InHand) == 0
+        and countStage(e1, e2, e3, WaitingForLock) == 0
+      ),
+      nextCloser == Closed implies (countStage(e1, e2, e3, Queued) == 0 and countStage(e1, e2, e3, InBuffer) == 0),
+    }
+    contract::observe(
+      c,
+      nextCloser != Open,
+      nextCloser == Closed and nextGuardian == Done,
+      queuedCount,
+      0,
+      nextAnswer == NoAnswer,
+      fifoHolds(e1, e2, e3),
+      refusalOk,
+      true,
+      drainEmptyOk,
+    )
+  }
+
+  action init = all {
+    lastAction' = Init,
+    m1' = unsent,
+    m2' = unsent,
+    m3' = unsent,
+    accepted' = 0,
+    guardian' = Waiting,
+    atPut' = false,
+    settled' = false,
+    closer' = Open,
+    queueClosed' = false,
+    answer' = NotAsked,
+    seen' = contract::fresh,
+  }
+
+  def nextUnsent(m: int): bool =
+    if (m == 1) m1.stage == Unsent
+    else if (m == 2) m1.stage != Unsent and m2.stage == Unsent
+    else m2.stage != Unsent and m3.stage == Unsent
+
+  // ---- senders -------------------------------------------------------------
+
+  // A send when the move is not actively holding `move_lock`, or when the
+  // mailbox is already closed (which refuses immediately without touching
+  // `move_lock`).
+  action send(m: int, mode: Mode): bool = {
+    val refuses = if (settled) queueClosed else closer != Open
+    val nextAccepted = if (refuses) accepted else accepted + 1
+    val sent =
+      if (refuses) { stage: Refused, place: 0, order: 0 }
+      else if (guardian == Waiting) { stage: InBuffer, place: howMany(InBuffer) + 1, order: nextAccepted }
+      else { stage: Queued, place: howMany(Queued) + 1, order: nextAccepted }
+    val e1 = if (m == 1) sent else m1
+    val e2 = if (m == 2) sent else m2
+    val e3 = if (m == 3) sent else m3
+    all {
+      guardian != Moving or closer != Open,
+      nextUnsent(m),
+      mode == mode,
+      lastAction' = Send({ m: m }),
+      m1' = e1, m2' = e2, m3' = e3,
+      accepted' = nextAccepted,
+      guardian' = guardian, atPut' = atPut, settled' = settled,
+      closer' = closer, queueClosed' = queueClosed, answer' = answer,
+      seen' = track(seen, e1, e2, e3, guardian, closer, answer),
+    }
+  }
+
+  // An external thread sends while the guardian holds `move_lock` on an open
+  // mailbox: it waits on `move_lock` until the move releases it.
+  action startExternalSend(m: int, mode: Mode): bool = {
+    val overtakes = mode == OvertakeTheMove
+    val nextAccepted = if (overtakes) accepted + 1 else accepted
+    val sent =
+      if (overtakes) { stage: Queued, place: howMany(Queued) + 1, order: nextAccepted }
+      else { stage: WaitingForLock, place: 1, order: 0 }
+    val e1 = if (m == 1) sent else m1
+    val e2 = if (m == 2) sent else m2
+    val e3 = if (m == 3) sent else m3
+    all {
+      guardian == Moving,
+      closer == Open,
+      howMany(WaitingForLock) == 0,
+      nextUnsent(m),
+      lastAction' = StartExternalSend({ m: m }),
+      m1' = e1, m2' = e2, m3' = e3,
+      accepted' = nextAccepted,
+      guardian' = guardian, atPut' = atPut, settled' = settled,
+      closer' = closer, queueClosed' = queueClosed, answer' = answer,
+      seen' = track(seen, e1, e2, e3, guardian, closer, answer),
+    }
+  }
+
+  // A custom queue sends a normal message to its own mailbox on the moving
+  // guardian thread: `move_lock` is re-entrant, so it enters immediately and
+  // appends to `buffer` in FIFO order.
+  action reentrantSend(m: int, mode: Mode): bool = {
+    val dropped = mode == DropReentrantSend
+    val nextAccepted = if (dropped) accepted else accepted + 1
+    val sent =
+      if (dropped) { stage: Refused, place: 0, order: 0 }
+      else { stage: InBuffer, place: howMany(InBuffer) + 1, order: nextAccepted }
+    val e1 = if (m == 1) sent else m1
+    val e2 = if (m == 2) sent else m2
+    val e3 = if (m == 3) sent else m3
+    all {
+      guardian == Moving,
+      not(atPut),
+      closer == Open,
+      nextUnsent(m),
+      lastAction' = ReentrantSend({ m: m }),
+      m1' = e1, m2' = e2, m3' = e3,
+      accepted' = nextAccepted,
+      guardian' = guardian, atPut' = atPut, settled' = settled,
+      closer' = closer, queueClosed' = queueClosed, answer' = answer,
+      seen' = track(seen, e1, e2, e3, guardian, closer, answer),
+    }
+  }
+
+  // ---- the guardian --------------------------------------------------------
+
+  pure def popBuffer(e: Message): Message =
+    if (e.stage != InBuffer) e
+    else if (e.place == 1) { ...e, stage: InHand, place: 1 }
+    else { ...e, place: e.place - 1 }
+
+  pure def refuseBuffer(e: Message): Message =
+    if (e.stage == InBuffer) makeRefused(e) else e
+
+  action beginMove(mode: Mode): bool = {
+    val buffered = howMany(InBuffer)
+    val staysOpen = closer == Open
+    val startsLoop = staysOpen and buffered > 0
+    val nextGuardian = if (startsLoop) Moving else Done
+    val nextAtPut = startsLoop
+    val nextSettled = if (startsLoop) false else (staysOpen or mode == SettleOnceClosed)
+    val e1 = if (startsLoop) popBuffer(m1) else if (staysOpen) m1 else refuseBuffer(m1)
+    val e2 = if (startsLoop) popBuffer(m2) else if (staysOpen) m2 else refuseBuffer(m2)
+    val e3 = if (startsLoop) popBuffer(m3) else if (staysOpen) m3 else refuseBuffer(m3)
+    all {
+      guardian == Waiting,
+      lastAction' = BeginMove,
+      m1' = e1, m2' = e2, m3' = e3,
+      accepted' = accepted,
+      guardian' = nextGuardian,
+      atPut' = nextAtPut,
+      settled' = nextSettled,
+      closer' = closer,
+      // Building the real queue installs a fresh open queue.
+      queueClosed' = false,
+      answer' = answer,
+      seen' = track(seen, e1, e2, e3, nextGuardian, closer, answer),
+    }
+  }
+
+  pure def putInHand(e: Message, qClosed: bool, nextPlace: int): Message =
+    if (e.stage != InHand) e
+    else if (qClosed) makeRefused(e)
+    else { ...e, stage: Queued, place: nextPlace }
+
+  action putOnTheQueue(mode: Mode): bool = {
+    val nextPlace = howMany(Queued) + 1
+    val e1 = putInHand(m1, queueClosed, nextPlace)
+    val e2 = putInHand(m2, queueClosed, nextPlace)
+    val e3 = putInHand(m3, queueClosed, nextPlace)
+    val nextAnswer = if (mode == PutInsideTheGate) NoAnswer else if (closer == Open) Taken else TurnedAway
+    all {
+      guardian == Moving,
+      atPut,
+      lastAction' = Put,
+      m1' = e1, m2' = e2, m3' = e3,
+      accepted' = accepted,
+      guardian' = Moving,
+      atPut' = false,
+      settled' = settled,
+      closer' = closer,
+      queueClosed' = queueClosed,
+      answer' = nextAnswer,
+      seen' = track(seen, e1, e2, e3, Moving, closer, nextAnswer),
+    }
+  }
+
+  pure def wakeWaiter(e: Message, staysOpen: bool, forgets: bool, nextPlace: int, nextOrder: int): Message =
+    if (e.stage != WaitingForLock or forgets) e
+    else if (staysOpen) { stage: Queued, place: nextPlace, order: nextOrder }
+    else { stage: Refused, place: 0, order: 0 }
+
+  // Continues the move loop after `putOnTheQueue`:
+  // - If closed, refuses remaining buffered messages and releases `move_lock`
+  //   (waking any waiting external sender to be refused), leaving `settled` false.
+  // - If open and more messages are in `buffer`, pops the next one into hand.
+  // - If open and `buffer` is empty, marks `settled` and releases `move_lock`,
+  //   letting any waiting external sender enqueue behind all moved messages.
+  action advanceMove(mode: Mode): bool = {
+    val staysOpen = closer == Open
+    val buffered = howMany(InBuffer)
+    val hasMore = staysOpen and buffered > 0
+    val finishes = not(hasMore)
+    val forgets = mode == ForgetWaitingExternal
+    val hasWaiter = howMany(WaitingForLock) > 0
+    val waiterAccepted = finishes and staysOpen and hasWaiter and not(forgets)
+    val nextAccepted = if (waiterAccepted) accepted + 1 else accepted
+    val nextPlace = howMany(Queued) + 1
+    val nextGuardian = if (hasMore) Moving else Done
+    val nextAtPut = hasMore
+    val nextSettled = if (hasMore) false else staysOpen
+    val e1 =
+      if (hasMore) popBuffer(m1)
+      else if (staysOpen) wakeWaiter(m1, true, forgets, nextPlace, nextAccepted)
+      else wakeWaiter(refuseBuffer(m1), false, forgets, nextPlace, nextAccepted)
+    val e2 =
+      if (hasMore) popBuffer(m2)
+      else if (staysOpen) wakeWaiter(m2, true, forgets, nextPlace, nextAccepted)
+      else wakeWaiter(refuseBuffer(m2), false, forgets, nextPlace, nextAccepted)
+    val e3 =
+      if (hasMore) popBuffer(m3)
+      else if (staysOpen) wakeWaiter(m3, true, forgets, nextPlace, nextAccepted)
+      else wakeWaiter(refuseBuffer(m3), false, forgets, nextPlace, nextAccepted)
+    all {
+      guardian == Moving,
+      not(atPut),
+      lastAction' = AdvanceMove,
+      m1' = e1, m2' = e2, m3' = e3,
+      accepted' = nextAccepted,
+      guardian' = nextGuardian,
+      atPut' = nextAtPut,
+      settled' = nextSettled,
+      closer' = closer,
+      queueClosed' = queueClosed,
+      answer' = answer,
+      seen' = track(seen, e1, e2, e3, nextGuardian, closer, answer),
+    }
+  }
+
+  // ---- the close and the run -----------------------------------------------
+
+  action close = all {
+    closer == Open,
+    lastAction' = Close,
+    m1' = m1, m2' = m2, m3' = m3,
+    accepted' = accepted,
+    guardian' = guardian, atPut' = atPut, settled' = settled,
+    closer' = Closing,
+    queueClosed' = queueClosed,
+    answer' = answer,
+    seen' = track(seen, m1, m2, m3, guardian, Closing, answer),
+  }
+
+  pure def drainedMsg(e: Message, realLen: int): Message =
+    if (e.stage == Queued) { ...e, stage: Drained }
+    else if (e.stage == InBuffer) { ...e, stage: Drained, place: realLen + e.place }
+    else e
+
+  // The drain never waits for `move_lock` or for an in-hand message.
+  action drain = {
+    val realLen = howMany(Queued)
+    val e1 = drainedMsg(m1, realLen)
+    val e2 = drainedMsg(m2, realLen)
+    val e3 = drainedMsg(m3, realLen)
+    all {
+      closer == Closing,
+      lastAction' = Drain,
+      m1' = e1, m2' = e2, m3' = e3,
+      accepted' = accepted,
+      guardian' = guardian, atPut' = atPut, settled' = settled,
+      closer' = Closed,
+      queueClosed' = true,
+      answer' = TurnedAway,
+      seen' = track(seen, e1, e2, e3, guardian, Closed, TurnedAway),
+    }
+  }
+
+  pure def taken(e: Message, nextHandled: int): Message =
+    if (e.stage != Queued) e
+    else if (e.place == 1) { ...e, stage: Handled, place: nextHandled }
+    else { ...e, place: e.place - 1 }
+
+  // The actor starts once the move has ended.
+  action takeFirst = {
+    val nextHandled = howMany(Handled) + 1
+    val e1 = taken(m1, nextHandled)
+    val e2 = taken(m2, nextHandled)
+    val e3 = taken(m3, nextHandled)
+    all {
+      guardian == Done,
+      howMany(Queued) > 0,
+      lastAction' = Take,
+      m1' = e1, m2' = e2, m3' = e3,
+      accepted' = accepted,
+      guardian' = guardian, atPut' = atPut, settled' = settled,
+      closer' = closer, queueClosed' = queueClosed, answer' = answer,
+      seen' = track(seen, e1, e2, e3, guardian, closer, answer),
+    }
+  }
+
+  action step = any {
+    {
+      nondet m = 1.to(3).oneOf()
+      if (guardian == Moving and closer == Open)
+        any {
+          startExternalSend(m, replayMode),
+          reentrantSend(m, replayMode),
+        }
+      else
+        send(m, replayMode)
+    },
+    if (guardian == Waiting) beginMove(replayMode)
+    else if (guardian == Moving and atPut) putOnTheQueue(replayMode)
+    else advanceMove(replayMode),
+    if (closer == Open) close else drain,
+    takeFirst,
+  }
+
+  // ---- invariants ----------------------------------------------------------
+
+  invariant contractKept = contract::contractHolds(seen)
+
+  // Messages accepted in order leave in order.
+  val firstInFirstOut = fifoHolds(m1, m2, m3)
+
+  // Nothing remains buffered, in hand, or waiting once the move finishes, and
+  // nothing remains queued once drained.
+  val nothingLeftBehind = and {
+    guardian == Done implies (
+      howMany(InBuffer) == 0 and howMany(InHand) == 0 and howMany(WaitingForLock) == 0
+    ),
+    closer == Closed implies (howMany(Queued) == 0 and howMany(InBuffer) == 0),
+  }
+
+  val refusedOnlyOnceClosed = howMany(Refused) > 0 implies closer != Open
+
+  // The mailbox answers its own queue, whoever called the queue.
+  val theQueueGetsAnAnswer = answer != NoAnswer
+
+  val invariant = all {
+    contractKept,
+    firstInFirstOut,
+    nothingLeftBehind,
+    refusedOnlyOnceClosed,
+    theQueueGetsAnAnswer,
+  }
+
+  // ---- runs ----------------------------------------------------------------
+
+  pure def isAt(e: Message, stage: Stage, place: int): bool = e.stage == stage and e.place == place
+
+  // An external send during the move waits on `move_lock` and lands behind
+  // all moved messages, including a re-entrant send from the custom queue.
+  run externalWaiterLandsBehindMovedAndReentrantTest =
+    init.then(send(1, Normal)).then(beginMove(Normal)).then(startExternalSend(2, Normal))
+      .then(putOnTheQueue(Normal)).then(reentrantSend(3, Normal))
+      .expect(isAt(m1, Queued, 1) and isAt(m2, WaitingForLock, 1) and isAt(m3, InBuffer, 1) and invariant)
+      .then(advanceMove(Normal)).then(putOnTheQueue(Normal)).then(advanceMove(Normal))
+      .expect(isAt(m1, Queued, 1) and isAt(m3, Queued, 2) and isAt(m2, Queued, 3) and settled and invariant)
+      .then(takeFirst).then(takeFirst).then(takeFirst)
+      .expect(isAt(m1, Handled, 1) and isAt(m3, Handled, 2) and isAt(m2, Handled, 3) and invariant)
+
+  // The drain never waits on `move_lock`: it drains what is on `real` and in
+  // `buffer` while the guardian holds `move_lock`, and the guardian refuses
+  // the in-hand message and wakes the waiting external sender to be refused.
+  run aCloseDuringTheMoveDoesNotWaitTest =
+    init.then(send(1, Normal)).then(send(2, Normal)).then(beginMove(Normal))
+      .then(startExternalSend(3, Normal)).then(close).then(drain)
+      .expect(isAt(m1, InHand, 1) and isAt(m2, Drained, 1) and isAt(m3, WaitingForLock, 1) and invariant)
+      .then(putOnTheQueue(Normal)).expect(answer == TurnedAway and m1.stage == Refused and invariant)
+      .then(advanceMove(Normal))
+      .expect(m1.stage == Refused and isAt(m2, Drained, 1) and m3.stage == Refused and not(settled) and invariant)
+
+  // A close starts between `put` and `advanceMove`: `advanceMove` sees closed,
+  // refuses what waits, and leaves `real` for `drain`.
+  run aMoveThatEndsDuringTheCloseTest =
+    init.then(send(1, Normal)).then(beginMove(Normal)).then(putOnTheQueue(Normal))
+      .then(reentrantSend(2, Normal)).then(close).then(advanceMove(Normal))
+      .expect(isAt(m1, Queued, 1) and m2.stage == Refused and not(settled) and invariant)
+      .then(send(3, Normal)).then(drain)
+      .expect(isAt(m1, Drained, 1) and m2.stage == Refused and m3.stage == Refused and invariant)
+
+  run aSendAfterACloseDuringTheMoveIsRefusedTest =
+    init.then(send(1, Normal)).then(beginMove(Normal)).then(close).then(send(2, Normal))
+      .expect(m2.stage == Refused and invariant)
+      .then(putOnTheQueue(Normal)).expect(answer == TurnedAway and isAt(m1, Queued, 1) and invariant)
+      .then(drain).then(advanceMove(Normal)).then(send(3, Normal))
+      .expect(isAt(m1, Drained, 1) and m2.stage == Refused and m3.stage == Refused and invariant)
+
+  // The mailbox closed before its queue was built, which never takes over.
+  run aCloseBeforeTheMoveLeavesNothingTest =
+    init.then(send(1, Normal)).then(close).then(drain).then(beginMove(Normal)).then(send(2, Normal))
+      .expect(isAt(m1, Drained, 1) and m2.stage == Refused and not(settled) and invariant)
+
+  // The guardian starts between `close` and `drain`: refuses buffered messages.
+  run aMoveThatBeginsDuringTheCloseTest =
+    init.then(send(1, Normal)).then(close).then(beginMove(Normal)).then(drain).then(send(2, Normal))
+      .expect(m1.stage == Refused and m2.stage == Refused and not(settled) and invariant)
+
+  // ---- negative-control runs ----------------------------------------------
+
+  run overtakeTheMoveTest =
+    init.then(send(1, Normal)).then(beginMove(Normal)).expect(invariant)
+      .then(startExternalSend(2, OvertakeTheMove))
+      .expect(not(firstInFirstOut) and isAt(m1, InHand, 1) and isAt(m2, Queued, 1))
+
+  run forgetWaitingExternalTest =
+    init.then(send(1, Normal)).then(beginMove(Normal)).then(startExternalSend(2, Normal))
+      .then(putOnTheQueue(Normal)).expect(invariant)
+      .then(advanceMove(ForgetWaitingExternal))
+      .expect(not(nothingLeftBehind) and isAt(m2, WaitingForLock, 1))
+
+  // Nobody drains the queue of a closed mailbox again.
+  run settleOnceClosedTest =
+    init.then(close).then(drain).then(beginMove(SettleOnceClosed)).expect(invariant)
+      .then(send(1, Normal)).expect(not(nothingLeftBehind) and isAt(m1, Queued, 1))
+
+  // Holding a non-reentrant lock across the queue would leave callbacks unanswered.
+  run putInsideTheGateTest =
+    init.then(send(1, Normal)).then(beginMove(Normal)).expect(invariant)
+      .then(putOnTheQueue(PutInsideTheGate))
+      .expect(not(theQueueGetsAnAnswer) and isAt(m1, Queued, 1))
+
+  // A non-reentrant lock would refuse or fail a re-entrant send from inside the custom queue.
+  run dropReentrantSendTest =
+    init.then(send(1, Normal)).then(beginMove(Normal)).then(putOnTheQueue(Normal)).expect(invariant)
+      .then(reentrantSend(2, DropReentrantSend))
+      .expect(not(refusedOnlyOnceClosed) and m2.stage == Refused)
+}

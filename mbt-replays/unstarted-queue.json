@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/bundle/specs/unstarted_queue.qnt",
+  "spec": "crates/actor/kernel/specs/impl/unstarted_queue_impl.qnt",
   "source": "crates/actor/kernel/src/kernel/dispatch/unstarted_queue_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor-kernel",
