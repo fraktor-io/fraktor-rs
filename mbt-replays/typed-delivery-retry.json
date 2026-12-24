@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/typed/specs/typed_delivery_retry.qnt",
+  "spec": "crates/actor/typed/specs/interface/typed_delivery_retry_contract.qnt",
   "source": "crates/actor/testkit-typed/tests/reliable_delivery_retry_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor-typed",

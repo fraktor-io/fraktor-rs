@@ -42,7 +42,7 @@ use quint_connect::{
 };
 use serde::Deserialize;
 
-const SPEC: &str = "../typed/specs/typed_delivery_retry.qnt";
+const SPEC: &str = "../typed/specs/interface/typed_delivery_retry_contract.qnt";
 const SCHEDULER_TICK: Duration = Duration::from_millis(10);
 const RESEND_FIRST: Duration = Duration::from_millis(100);
 const RETRY_MIN: Duration = Duration::from_millis(100);
@@ -382,7 +382,7 @@ fn stash_is_bounded_by_flow_control_window_and_recovers() {
   kit.shutdown_test_kit();
 }
 
-// --- quint-connect MBT replay & negative controls for typed_delivery_retry.qnt ---
+// --- quint-connect MBT replay & negative controls for typed_delivery_retry_contract.qnt ---
 
 #[derive(Debug, Deserialize, PartialEq, Eq)]
 struct Observation {
@@ -630,7 +630,7 @@ fn run_retry_mbt(spec: &str, seed: &str, max_steps: usize, driver: RetryDriver) 
 }
 
 fn replay_retry_mutant(seed: &str, max_steps: usize, from: &str, to: &str) -> Divergence {
-  let source = fs::read_to_string(SPEC).expect("read typed_delivery_retry.qnt");
+  let source = fs::read_to_string(SPEC).expect("read typed_delivery_retry_contract.qnt");
   assert!(source.contains(from), "mutant target `{from}` not found in {SPEC}");
   let temp = tempfile::Builder::new().suffix(".qnt").tempfile().expect("create temp spec");
   let path = temp.path().to_string_lossy().into_owned();
@@ -650,7 +650,8 @@ fn replay_retry_mutant(seed: &str, max_steps: usize, from: &str, to: &str) -> Di
 #[test]
 #[ignore = "requires quint CLI on PATH, run by the quint job"]
 fn delivery_retry_matches_quint() {
-  run_retry_mbt(SPEC, "0x2795", 20, RetryDriver::default()).expect("delivery retry matches typed_delivery_retry.qnt");
+  run_retry_mbt(SPEC, "0x2795", 20, RetryDriver::default())
+    .expect("delivery retry matches typed_delivery_retry_contract.qnt");
 }
 
 #[test]
