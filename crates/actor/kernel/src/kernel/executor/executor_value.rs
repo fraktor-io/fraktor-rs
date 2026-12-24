@@ -4234,6 +4234,30 @@ impl SharedTables {
       }
     };
 
+    struct FinishTerminateCleanup<'a> {
+      tables: &'a SharedTables,
+      target: ActorRef,
+    }
+
+    impl Drop for FinishTerminateCleanup<'_> {
+      fn drop(&mut self) {
+        let (removed_entry, removed_parents) = self.tables.inner.with(|s| {
+          s.hook_child_creation_refused.remove(&self.target.key());
+          (s.actors.remove(&self.target.key()), s.take_ref_parents(&self.target))
+        });
+        drop(removed_entry);
+        drop(removed_parents);
+        // A provided guardian is watched by `/system` in the original, which
+        // starts the end of the system once `/user` has terminated
+        // (`ActorRefProvider.scala:346-357`).
+        if self.tables.has_provided_user_guardian() && &self.target == self.tables.user_guardian() {
+          self.tables.guardian_stopped(&self.target);
+        }
+        self.tables.check_guardian_branch_progress();
+      }
+    }
+
+    let cleanup = FinishTerminateCleanup { tables: self, target: target.clone() };
     self.run_post_stop(cell, sender);
     run_step(&mut || {
       target.clear_routed_routees();
@@ -4303,19 +4327,7 @@ impl SharedTables {
     self.run_termination_callbacks(&target);
     Self::flush_deferred_replies(cell);
     self.clear_receive_timeout(cell);
-    let (removed_entry, removed_parents) = self.inner.with(|s| {
-      s.hook_child_creation_refused.remove(&target.key());
-      (s.actors.remove(&target.key()), s.take_ref_parents(&target))
-    });
-    drop(removed_entry);
-    drop(removed_parents);
-    // A provided guardian is watched by `/system` in the original, which
-    // starts the end of the system once `/user` has terminated
-    // (`ActorRefProvider.scala:346-357`).
-    if self.has_provided_user_guardian() && &target == self.user_guardian() {
-      self.guardian_stopped(&target);
-    }
-    self.check_guardian_branch_progress();
+    drop(cleanup);
 
     if let Some(RunOutcome::Failed { message, cause_type, payload }) = deferred_failure {
       let failure = Failure {
@@ -4956,7 +4968,35 @@ impl SharedTables {
     if already_told || (self.has_provided_user_guardian() && guardian == self.user_guardian()) {
       return;
     }
-    self.notify_non_cell_watchers(guardian, true, false);
+    if let Some(catcher) = self.failure_catcher() {
+      let outcome = catcher.run(&mut || {
+        self.notify_non_cell_watchers(guardian, true, false);
+      });
+      if let RunOutcome::Failed { message, cause_type, payload } = outcome {
+        let parent = if guardian == self.user_guardian() || guardian == &self.system_guardian {
+          Some(&self.root_guardian)
+        } else {
+          None
+        };
+        if let Some(parent) = parent {
+          let failure = Failure {
+            child: guardian.clone(),
+            kind: FailureKind::MessageHandling,
+            cause_name: cause_type,
+            message,
+            cause_type,
+            cause_payload: payload.map(ErrorCause::from_payload),
+            original_actor: None,
+            initialization_path: None,
+            restart_cause: None,
+            escalation: false,
+          };
+          self.publish_debug(parent, &Self::format_dropped_failed(&failure));
+        }
+      }
+    } else {
+      self.notify_non_cell_watchers(guardian, true, false);
+    }
     self.run_termination_callbacks(guardian);
   }
 
