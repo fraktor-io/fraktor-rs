@@ -65,7 +65,7 @@ fn bounds_that_an_int_cannot_hold_are_refused() {
 #[test]
 fn is_time_for_resize_every_messages_per_resize_from_the_initial_resize() {
   let resizer = DefaultResizer::new(1, 10, 1, 0.2, 0.3, 0.1, 3).unwrap();
-  let times: Vec<u64> = (0..10).filter(|counter| resizer.is_time_for_resize(*counter)).collect();
+  let times: Vec<u64> = (0..10).filter(|counter| resizer.is_time_for_resize(*counter).unwrap()).collect();
   assert_eq!(times, [0, 3, 6, 9]);
 }
 
@@ -81,12 +81,12 @@ fn clamp_keeps_the_proposed_size_between_the_bounds() {
 struct DefaultClamp;
 
 impl Resizer for DefaultClamp {
-  fn is_time_for_resize(&self, _message_counter: u64) -> bool {
-    false
+  fn is_time_for_resize(&self, _message_counter: u64) -> Result<bool, ActorError> {
+    Ok(false)
   }
 
-  fn resize(&self, _current_routees: &[Routee]) -> i32 {
-    0
+  fn resize(&self, _current_routees: &[Routee]) -> Result<i32, ActorError> {
+    Ok(0)
   }
 }
 

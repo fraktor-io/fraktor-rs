@@ -5943,6 +5943,9 @@ nodes:
     - test: a_deferred_pool_retried_under_restart_reinitializes_its_routees
       kind: auxiliary
       reason: "#1357 で追加した、遅延生成 Pool の初期 resize が失敗して親の Restart 監督戦略で再試行されたときに、Pool の初期化と初期 resize もやり直されて routee が揃うことを確かめる補助試験。"
+    - test: a_resizer_that_fails_for_a_later_message_fails_its_sender
+      kind: auxiliary
+      reason: "#2751 で追加した、起動後のメッセージ配送で is_time_for_resize が Err またはパニックで失敗したときに呼び手へ届き、そのメッセージが routee に配送されないことを確かめる補助試験（ResizablePoolCell.sendMessage・Resizer.scala:302-309）。"
   goal: null
   verified_against: v2.0.0
 - id: actor-tests/src/test/scala/org/apache/pekko/io/dns/internal/ResolvConfParserSpec.scala

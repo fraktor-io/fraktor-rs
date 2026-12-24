@@ -17,6 +17,7 @@
 //! Trait for resizers that collect routee utilization and throughput metrics.
 
 use super::{Resizer, Routee};
+use crate::kernel::actor::supervision::ActorError;
 
 /// A [`Resizer`] that collects routee message counts before each resize.
 ///
@@ -27,5 +28,10 @@ pub trait OptimalSizeExploringResizer: Resizer {
   /// utilization and throughput metrics.
   ///
   /// Mirrors `OptimalSizeExploringResizer.reportMessageCount`.
-  fn report_message_count(&self, current_routees: &[Routee], message_counter: u64);
+  ///
+  /// # Errors
+  ///
+  /// It is part of the resize that follows it, so an error is handled as one
+  /// of [`Resizer::resize`].
+  fn report_message_count(&self, current_routees: &[Routee], message_counter: u64) -> Result<(), ActorError>;
 }

@@ -477,12 +477,12 @@ struct ThrowingResizer {
 }
 
 impl Resizer for ThrowingResizer {
-  fn is_time_for_resize(&self, _message_counter: u64) -> bool {
+  fn is_time_for_resize(&self, _message_counter: u64) -> Result<bool, ActorError> {
     assert!(!self.on_time_check, "the resizer cannot tell the time");
-    true
+    Ok(true)
   }
 
-  fn resize(&self, _current_routees: &[Routee]) -> i32 {
+  fn resize(&self, _current_routees: &[Routee]) -> Result<i32, ActorError> {
     panic!("the resizer cannot resize")
   }
 }
@@ -537,15 +537,15 @@ struct SendingResizer {
 }
 
 impl Resizer for SendingResizer {
-  fn is_time_for_resize(&self, message_counter: u64) -> bool {
-    message_counter == 0
+  fn is_time_for_resize(&self, message_counter: u64) -> Result<bool, ActorError> {
+    Ok(message_counter == 0)
   }
 
-  fn resize(&self, current_routees: &[Routee]) -> i32 {
+  fn resize(&self, current_routees: &[Routee]) -> Result<i32, ActorError> {
     let path = ActorPath::from_string("fraktor://ResizerSpec/user/parent/router").expect("a valid path");
     let pool = self.system.resolve_actor_ref(&path);
     pool.tell(self.latch.clone(), pool.clone());
-    2 - i32::try_from(current_routees.len()).expect("a small pool")
+    Ok(2 - i32::try_from(current_routees.len()).expect("a small pool"))
   }
 }
 
@@ -595,16 +595,16 @@ struct ThrowingAfterHoldResizer {
 }
 
 impl Resizer for ThrowingAfterHoldResizer {
-  fn is_time_for_resize(&self, message_counter: u64) -> bool {
+  fn is_time_for_resize(&self, message_counter: u64) -> Result<bool, ActorError> {
     assert!(message_counter == 0, "is_time_for_resize failed while draining held messages");
-    true
+    Ok(true)
   }
 
-  fn resize(&self, current_routees: &[Routee]) -> i32 {
+  fn resize(&self, current_routees: &[Routee]) -> Result<i32, ActorError> {
     let path = ActorPath::from_string("fraktor://ResizerSpec/user/parent/router").expect("a valid path");
     let pool = self.system.resolve_actor_ref(&path);
     pool.tell(self.latch.clone(), pool.clone());
-    2 - i32::try_from(current_routees.len()).expect("a small pool")
+    Ok(2 - i32::try_from(current_routees.len()).expect("a small pool"))
   }
 }
 
@@ -658,13 +658,13 @@ struct CountingResizer {
 }
 
 impl Resizer for CountingResizer {
-  fn is_time_for_resize(&self, message_counter: u64) -> bool {
+  fn is_time_for_resize(&self, message_counter: u64) -> Result<bool, ActorError> {
     self.time_checks.fetch_add(1, Ordering::AcqRel);
-    message_counter == 0
+    Ok(message_counter == 0)
   }
 
-  fn resize(&self, current_routees: &[Routee]) -> i32 {
-    2 - i32::try_from(current_routees.len()).expect("a small pool")
+  fn resize(&self, current_routees: &[Routee]) -> Result<i32, ActorError> {
+    Ok(2 - i32::try_from(current_routees.len()).expect("a small pool"))
   }
 }
 
@@ -686,14 +686,14 @@ struct FlakyInitialResizer {
 }
 
 impl Resizer for FlakyInitialResizer {
-  fn is_time_for_resize(&self, message_counter: u64) -> bool {
-    message_counter == 0
+  fn is_time_for_resize(&self, message_counter: u64) -> Result<bool, ActorError> {
+    Ok(message_counter == 0)
   }
 
-  fn resize(&self, current_routees: &[Routee]) -> i32 {
+  fn resize(&self, current_routees: &[Routee]) -> Result<i32, ActorError> {
     let attempt = self.attempts.fetch_add(1, Ordering::AcqRel);
     assert!(attempt > 0, "first initial resize fails");
-    2 - i32::try_from(current_routees.len()).expect("a small pool")
+    Ok(2 - i32::try_from(current_routees.len()).expect("a small pool"))
   }
 }
 
@@ -716,4 +716,95 @@ fn a_deferred_pool_retried_under_restart_reinitializes_its_routees() {
   assert_eq!(attempts.load(Ordering::Acquire), 2, "Restart retries the initial resize");
   assert!(!system.is_actor_terminated(&router));
   assert_eq!(routee_size(&mut system, &router), 2, "retried deferred pool starts with its routees");
+}
+
+const LATE: &str = "the resizer cannot tell the time of a later message";
+
+/// A resizer that fails for the first message, by an error it returns or by a
+/// value it throws.
+struct LateFailingResizer {
+  throws: bool,
+}
+
+impl Resizer for LateFailingResizer {
+  fn is_time_for_resize(&self, message_counter: u64) -> Result<bool, ActorError> {
+    match message_counter {
+      | 0 => Ok(false),
+      | _ if self.throws => panic!("{}", String::from(LATE)),
+      | _ => Err(ActorError::custom(String::from(LATE))),
+    }
+  }
+
+  fn resize(&self, _current_routees: &[Routee]) -> Result<i32, ActorError> {
+    Ok(0)
+  }
+}
+
+/// Creates the actor that sends to `pool`, and keeps what it fails with.
+struct SendersParent {
+  pool: ActorRef,
+  latch: Latch,
+  failures: Arc<Mutex<Vec<String>>>,
+}
+
+struct Sender {
+  pool: ActorRef,
+  latch: Latch,
+}
+
+impl Actor for Sender {
+  fn receive(&mut self, _context: &mut ActorContext<'_>, _message: Message) -> Result<(), ActorError> {
+    self.pool.tell(self.latch.clone(), self.pool.no_sender());
+    Ok(())
+  }
+}
+
+impl Actor for SendersParent {
+  fn receive(&mut self, context: &mut ActorContext<'_>, _message: Message) -> Result<(), ActorError> {
+    let (pool, latch) = (self.pool.clone(), self.latch.clone());
+    let sender = context
+      .actor_of(Props::new(move || Sender { pool: pool.clone(), latch: latch.clone() }), "sender")
+      .expect("the sender is created");
+    context.tell(&sender, 1_u32);
+    Ok(())
+  }
+
+  fn supervisor_strategy(&self) -> SupervisorStrategy {
+    let failures = Arc::clone(&self.failures);
+    SupervisorStrategy::one_for_one(3).with_decider(move |_, cause| {
+      let text = cause.with_ref::<String, _>(String::clone).expect("the cause is readable");
+      failures.lock().unwrap().push(text.unwrap_or_else(|| "another failure".into()));
+      Directive::Stop
+    })
+  }
+}
+
+// `ResizablePoolCell.sendMessage` asks the resizer outside any `try`
+// (`Resizer.scala:302-309`), so the failure reaches the actor that sends and
+// the message is not routed.
+#[test]
+fn a_resizer_that_fails_for_a_later_message_fails_its_sender() {
+  for throws in [false, true] {
+    let mut system = system();
+    let latch = Latch::default();
+    let pool = RouterConfig::new(PoolKind::RoundRobin, 1).with_resizer(LateFailingResizer { throws });
+    let pool = system.actor_of_named(Props::new(|| TestActor).with_router(pool), "pool").unwrap();
+    system.run_until_idle();
+    let failures = Arc::new(Mutex::new(Vec::new()));
+    let parent = system
+      .actor_of_named(
+        Props::new({
+          let (pool, latch, failures) = (pool.clone(), latch.clone(), Arc::clone(&failures));
+          move || SendersParent { pool: pool.clone(), latch: latch.clone(), failures: Arc::clone(&failures) }
+        }),
+        "parent",
+      )
+      .unwrap();
+    system.run_until_idle();
+    parent.tell(1_u32, system.dead_letters());
+    system.run_until_idle();
+    assert_eq!(*failures.lock().unwrap(), [LATE], "throws: {throws}");
+    assert_eq!(latch.count(), 0, "the message is not routed (throws: {throws})");
+    assert!(!system.is_actor_terminated(&pool), "the pool goes on (throws: {throws})");
+  }
 }

@@ -1,0 +1,7 @@
+category: 環境の違い（`no_std`。写していないのではない）
+topic: '`no_std` で送信時の `Resizer::is_time_for_resize` が失敗したとき'
+pekko_source: '`routing/Resizer.scala:302-309`（`ResizablePoolCell.sendMessage` は `isTimeForResize` を `try` の外で呼ぶので、例外は `!` を呼んだ送り手に届き、そのメッセージは送られない）'
+current_behavior: std では原典どおり、始まったプールへの送信時に `is_time_for_resize` が `Err` を返すと、`tell` がその `ActorError` を運ぶ panic を起こして送り手に届け、送り手がアクターなら監督が扱う。メッセージは送らない。`tell` は値を返さないので、送り手を止める手段は巻き戻ししかない。panic を捕まえないホスト（`no_std` など）では、この panic はターゲットの panic の設定に従い、unwind の構成では呼び手まで巻き戻り、abort の構成では処理が終わる。最初の resize・始まる前に溜めたメッセージ・後の `resize`・`report_message_count` の `Err` は、どのホストでも原典どおり生成の失敗かルーター役のアクターの失敗になる。前例は `336-no-std-catcher.yaml` と同じ種類の環境の違い。
+issue: '#2751'
+resolution_plan: 直さない（環境の違い）
+status: —

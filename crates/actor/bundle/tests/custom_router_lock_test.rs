@@ -29,11 +29,13 @@ use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
 use fraktor_actor_kernel::kernel::actor::actor_ref::WeakActorRef;
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
 use fraktor_actor_kernel::kernel::actor::deploy::CustomRouterRegistry;
+use fraktor_actor_kernel::kernel::actor::deploy::DeployError;
 use fraktor_actor_kernel::kernel::actor::deploy::Deployer;
 use fraktor_actor_kernel::kernel::actor::deploy::DeploymentSection;
 use fraktor_actor_kernel::kernel::actor::deploy::RouterSelection;
 use fraktor_actor_kernel::kernel::actor::error::ActorCreationError;
 use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
+use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 use fraktor_actor_kernel::kernel::actor::Props;
 use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_actor_kernel::kernel::routing::router_config::CustomRouterConfig;
@@ -82,13 +84,13 @@ struct ReenteringRouter {
 }
 
 impl CustomRouterConfig for ReenteringRouter {
-  fn create_router(&self) -> Router {
+  fn create_router(&self) -> Result<Router, ActorError> {
     let logic = Reentering {
       router: Arc::clone(&self.router),
       sent: AtomicBool::new(false),
       recorder: Arc::clone(&self.recorder),
     };
-    Router::new(Arc::new(logic), Vec::new())
+    Ok(Router::new(Arc::new(logic), Vec::new()))
   }
 }
 
@@ -96,8 +98,8 @@ impl CustomRouterConfig for ReenteringRouter {
 struct PlainRouter(#[expect(dead_code, reason = "held only to be counted")] Arc<()>);
 
 impl CustomRouterConfig for PlainRouter {
-  fn create_router(&self) -> Router {
-    Router::new(Arc::new(NoSelection), Vec::new())
+  fn create_router(&self) -> Result<Router, ActorError> {
+    Ok(Router::new(Arc::new(NoSelection), Vec::new()))
   }
 }
 
@@ -177,7 +179,7 @@ fn the_users_router_is_freed_with_the_system() {
 struct PanickingRouter;
 
 impl CustomRouterConfig for PanickingRouter {
-  fn create_router(&self) -> Router {
+  fn create_router(&self) -> Result<Router, ActorError> {
     panic!("the user's router cannot be created")
   }
 }
@@ -197,4 +199,20 @@ fn a_router_whose_creation_panics_refuses_the_creation() {
   let mut system = ActorSystem::with_setup("CustomRouterLockTest", Arc::new(ChannelBoundary::new()), setup);
   let result = system.try_actor_of(Props::empty().with_from_config(FromConfig::default()), Some(PANICKING));
   assert!(matches!(result, Err(ActorCreationError::Configuration(_))), "{result:?}");
+}
+
+// `createInstanceFor` returns what a router's constructor throws, and
+// `Deployer.createRouterConfig` keeps it as the cause of its own exception
+// (`Deployer.scala:296-318`).
+#[test]
+fn a_router_factory_that_panics_refuses_the_deployment() {
+  let routers = CustomRouterRegistry::new()
+    .with_router(PANICKING, |_| -> Arc<dyn CustomRouterConfig> { panic!("the user's router has no class") });
+  let section =
+    DeploymentSection { router: RouterSelection::from_setting(PANICKING).into(), ..DeploymentSection::empty() };
+  let error = Deployer::from_sections_with_routers([(format!("/{PANICKING}"), section)], &routers).unwrap_err();
+  let DeployError::RouterInstantiation { cause, .. } = &error else {
+    panic!("expected RouterInstantiation, not {error:?}");
+  };
+  assert_eq!(cause.downcast_ref::<&'static str>(), Some(&"the user's router has no class"));
 }

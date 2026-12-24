@@ -37,6 +37,7 @@ use crate::kernel::actor::deploy::GroupKind;
 use crate::kernel::actor::deploy::NumberOfInstances;
 use crate::kernel::actor::deploy::ResizerSection;
 use crate::kernel::actor::deploy::RouterSelection;
+use crate::kernel::actor::supervision::ActorError;
 use crate::kernel::actor::supervision::Directive;
 use crate::kernel::actor::supervision::SupervisorStrategy;
 use crate::kernel::actor::Props;
@@ -317,8 +318,8 @@ impl RoutingLogic for NoRoutee {
 struct Recorded;
 
 impl CustomRouterConfig for Recorded {
-  fn create_router(&self) -> Router {
-    Router::new(Arc::new(NoRoutee), Vec::new())
+  fn create_router(&self) -> Result<Router, ActorError> {
+    Ok(Router::new(Arc::new(NoRoutee), Vec::new()))
   }
 }
 

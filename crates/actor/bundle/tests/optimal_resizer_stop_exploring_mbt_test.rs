@@ -245,7 +245,7 @@ impl Harness {
       },
       | Action::ReportIdle => {
         self.keep_busy(self.routees.len() - 1);
-        self.resizer().report_message_count(&self.routees, self.message_counter);
+        self.resizer().report_message_count(&self.routees, self.message_counter).unwrap();
         self.system.run_until_idle();
       },
       | Action::ResizeIdle => {

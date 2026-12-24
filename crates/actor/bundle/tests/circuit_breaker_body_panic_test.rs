@@ -17,13 +17,16 @@
 //! A body that panics is a failed call, as a body that throws is in Pekko
 //! (`CircuitBreaker.scala:399-408`, `:806-808`, `:843-853`; #2754).
 
-use std::future::{poll_fn, ready, Future, Pending};
+use std::fmt;
+use std::future::{pending, poll_fn, ready, Future, Pending};
 use std::pin::pin;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::task::{Context, Poll, Waker};
 use std::time::Duration;
 
 use fraktor_actor_kernel::kernel::actor::scheduler::InlineTaskExecutor;
+use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 use fraktor_actor_kernel::kernel::pattern::circuit_breaker::{
   CircuitBreaker, CircuitBreakerCall, CircuitBreakerError, CircuitBreakerSettings,
 };
@@ -107,4 +110,40 @@ fn a_panic_is_equal_to_itself_only() {
 
   assert_eq!(first, first.clone());
   assert_ne!(first, panicked(), "Pekko compares exceptions by reference");
+}
+
+#[derive(Debug)]
+struct PanickingDisplay;
+
+impl fmt::Display for PanickingDisplay {
+  fn fmt(&self, _formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+    panic!("display fails")
+  }
+}
+
+#[test]
+fn a_judgment_error_whose_display_panics_still_settles_a_timeout() {
+  let scheduler = SteppedScheduler::new();
+  let settings = CircuitBreakerSettings::new(1, CALL_TIMEOUT, Duration::from_secs(10));
+  let breaker =
+    CircuitBreaker::new(scheduler.clone(), Arc::new(InlineTaskExecutor::new()), settings, scheduler.clone());
+  let timeouts = Arc::new(AtomicUsize::new(0));
+  breaker.on_call_timeout({
+    let timeouts = Arc::clone(&timeouts);
+    move |_| {
+      timeouts.fetch_add(1, Ordering::SeqCst);
+    }
+  });
+  let mut call = pin!(breaker.call_with_circuit_breaker_defining_failure(
+    || Ok(pending::<Result<(), u8>>()),
+    |_| Err(ActorError::custom(PanickingDisplay)),
+  ));
+  let mut context = Context::from_waker(Waker::noop());
+  assert!(call.as_mut().poll(&mut context).is_pending());
+
+  scheduler.advance_until(CALL_TIMEOUT);
+
+  assert_eq!(timeouts.load(Ordering::SeqCst), 1);
+  assert!(breaker.is_closed());
+  assert!(matches!(call.as_mut().poll(&mut context), Poll::Ready(Err(error)) if error.is_timeout()));
 }

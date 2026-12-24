@@ -20,7 +20,7 @@ use alloc::boxed::Box;
 use core::{any::Any, fmt, ptr};
 
 use crate::kernel::{
-  actor::deploy::DefaultResizer,
+  actor::{deploy::DefaultResizer, supervision::ActorError},
   routing::{DefaultOptimalSizeExploringResizer, OptimalSizeExploringResizer, Routee},
   sync::Arc,
 };
@@ -38,7 +38,19 @@ pub trait Resizer: Any + Send + Sync {
   /// resize, which runs before the first message, and continues with 1 for
   /// the first message. It is called on the thread that sends to the pool,
   /// so it may be called concurrently.
-  fn is_time_for_resize(&self, message_counter: u64) -> bool;
+  ///
+  /// # Errors
+  ///
+  /// An error for the initial resize, or for a message held until the pool
+  /// started, refuses the pool with a `ConfigurationException`. An error for a
+  /// message the head buffered fails the head. An error for any later message
+  /// reaches the code that sends it, as the original's exception does
+  /// (`routing/Resizer.scala:302-309`): `tell` raises it as a panic that
+  /// carries the [`ActorError`], and the message is not delivered. On a host
+  /// that catches no panic, as a `no_std` host is, nothing stops this panic:
+  /// it takes the course the target sets for a panic, and an abort ends the
+  /// program. A resizer for such a host must not fail here.
+  fn is_time_for_resize(&self, message_counter: u64) -> Result<bool, ActorError>;
 
   /// Returns the number of routees to add (positive) or remove (negative);
   /// 0 keeps the pool as it is.
@@ -46,7 +58,13 @@ pub trait Resizer: Any + Send + Sync {
   /// Mirrors `Resizer.resize`. It is called only in the context of the
   /// router head, when [`Resizer::is_time_for_resize`] returned `true` and
   /// no other resize is in progress.
-  fn resize(&self, current_routees: &[Routee]) -> i32;
+  ///
+  /// # Errors
+  ///
+  /// An error in the initial resize refuses the pool with a
+  /// `ConfigurationException`; an error in a later resize fails the router
+  /// head, whose supervisor decides. Either way the resize has ended.
+  fn resize(&self, current_routees: &[Routee]) -> Result<i32, ActorError>;
 
   /// Constrains a proposed total pool size to the bounds of this resizer.
   ///

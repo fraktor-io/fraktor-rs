@@ -159,8 +159,8 @@ pub const fn fraktor_actor_kernel::kernel::io::dns::WireReader::position(&self) 
 pub const fn fraktor_actor_kernel::kernel::io::dns::WireReader::starting_at(message: &'a [u8], position: usize) -> Self	gap-host-sync
 pub const fn fraktor_actor_kernel::kernel::pattern::AskStart::decide(recipient_terminated: bool, timeout_is_zero: bool) -> Self	ask-start
 pub const fn fraktor_actor_kernel::kernel::pattern::circuit_breaker::CircuitBreakerError::as_failed(&self) -> Option<&E>	data-value
-pub const fn fraktor_actor_kernel::kernel::pattern::circuit_breaker::CircuitBreakerError::as_panicked(&self) -> Option<&ActorError>	data-value
 pub const fn fraktor_actor_kernel::kernel::pattern::circuit_breaker::CircuitBreakerError::as_open(&self) -> Option<&CircuitBreakerOpenException>	data-value
+pub const fn fraktor_actor_kernel::kernel::pattern::circuit_breaker::CircuitBreakerError::as_panicked(&self) -> Option<&ActorError>	data-value
 pub const fn fraktor_actor_kernel::kernel::pattern::circuit_breaker::CircuitBreakerError::is_timeout(&self) -> bool	data-value
 pub const fn fraktor_actor_kernel::kernel::pattern::circuit_breaker::CircuitBreakerOpenException::remaining_duration(&self) -> Duration	data-value
 pub const fn fraktor_actor_kernel::kernel::pattern::circuit_breaker::CircuitBreakerSettings::call_timeout(&self) -> Duration	data-value
@@ -2660,7 +2660,7 @@ pub fn fraktor_actor_kernel::kernel::actor::dead_letter::SuppressedDeadLetter::n
 pub fn fraktor_actor_kernel::kernel::actor::dead_letter::SuppressedDeadLetter::recipient(&self) -> &ActorRef	stored-value
 pub fn fraktor_actor_kernel::kernel::actor::dead_letter::SuppressedDeadLetter::sender(&self) -> &ActorRef	stored-value
 pub fn fraktor_actor_kernel::kernel::actor::deploy::CustomRouterRegistry::new() -> Self	gap-actor-config
-pub fn fraktor_actor_kernel::kernel::actor::deploy::CustomRouterRegistry::with_router<F>(mut self, name: &str, factory: F) -> Self where F: Fn(&DeploymentSection) -> Arc<dyn CustomRouterConfig> + Send + Sync + 'static	gap-actor-config
+pub fn fraktor_actor_kernel::kernel::actor::deploy::CustomRouterRegistry::with_router<F, R>(mut self, name: &str, factory: F) -> Self where F: Fn(&DeploymentSection) -> R + Send + Sync + 'static, R: IntoCallbackResult<Arc<dyn CustomRouterConfig>>	deploy-fallback
 pub fn fraktor_actor_kernel::kernel::actor::deploy::DefaultResizer::backoff(&self, pressure: i32, capacity: i32) -> i32	gap-actor-config
 pub fn fraktor_actor_kernel::kernel::actor::deploy::DefaultResizer::backoff_rate(&self) -> f64	gap-actor-config
 pub fn fraktor_actor_kernel::kernel::actor::deploy::DefaultResizer::backoff_threshold(&self) -> f64	gap-actor-config
@@ -3611,14 +3611,14 @@ pub fn fraktor_actor_kernel::kernel::routing::DefaultOptimalSizeExploringResizer
 pub fn fraktor_actor_kernel::kernel::routing::DefaultOptimalSizeExploringResizer::with_clock(mut self, clock: Arc<dyn Clock>) -> Self	optimal-resizer-replay
 pub fn fraktor_actor_kernel::kernel::routing::MurmurHash::array_hash(bytes: &[u8]) -> i32	gap-actor-routing
 pub fn fraktor_actor_kernel::kernel::routing::MurmurHash::string_hash(value: &str) -> i32	gap-actor-routing
-pub fn fraktor_actor_kernel::kernel::routing::OptimalSizeExploringResizer::report_message_count(&self, current_routees: &[Routee], message_counter: u64)	optimal-resizer-runtime
+pub fn fraktor_actor_kernel::kernel::routing::OptimalSizeExploringResizer::report_message_count(&self, current_routees: &[Routee], message_counter: u64) -> Result<(), ActorError>	optimal-resizer-runtime
 pub fn fraktor_actor_kernel::kernel::routing::RandomRoutingLogic::new() -> Self	gap-actor-routing
 pub fn fraktor_actor_kernel::kernel::routing::RandomRoutingLogic::select_index(&self, routee_count: usize) -> Option<usize>	typed-random-routing
 pub fn fraktor_actor_kernel::kernel::routing::Resizer::as_optimal_size_exploring(&self) -> Option<&dyn OptimalSizeExploringResizer>	resizer-variant-view
 pub fn fraktor_actor_kernel::kernel::routing::Resizer::clamp(&self, proposed_size: i32) -> i32	gap-actor-routing
 pub fn fraktor_actor_kernel::kernel::routing::Resizer::downcast_ref<T: Resizer>(&self) -> Option<&T>	gap-actor-routing
-pub fn fraktor_actor_kernel::kernel::routing::Resizer::is_time_for_resize(&self, message_counter: u64) -> bool	gap-actor-routing
-pub fn fraktor_actor_kernel::kernel::routing::Resizer::resize(&self, current_routees: &[Routee]) -> i32	gap-actor-routing
+pub fn fraktor_actor_kernel::kernel::routing::Resizer::is_time_for_resize(&self, message_counter: u64) -> Result<bool, ActorError>	resizable-pool
+pub fn fraktor_actor_kernel::kernel::routing::Resizer::resize(&self, current_routees: &[Routee]) -> Result<i32, ActorError>	resizable-pool
 pub fn fraktor_actor_kernel::kernel::routing::Routee::send(&self, message: Message, sender: ActorRef)	gap-actor-routing
 pub fn fraktor_actor_kernel::kernel::routing::Router::add_routee(&self, routee: Routee) -> Self	gap-actor-routing
 pub fn fraktor_actor_kernel::kernel::routing::Router::logic(&self) -> &Arc<dyn RoutingLogic>	gap-actor-routing
@@ -3660,7 +3660,7 @@ pub fn fraktor_actor_kernel::kernel::routing::management::RemoveRoutee::routee(&
 pub fn fraktor_actor_kernel::kernel::routing::management::Routees::into_routees(self) -> Vec<Routee>	stored-value
 pub fn fraktor_actor_kernel::kernel::routing::management::Routees::new(routees: Vec<Routee>) -> Self	stored-value
 pub fn fraktor_actor_kernel::kernel::routing::management::Routees::routees(&self) -> &[Routee]	stored-value
-pub fn fraktor_actor_kernel::kernel::routing::router_config::CustomRouterConfig::create_router(&self) -> Router	deploy-fallback
+pub fn fraktor_actor_kernel::kernel::routing::router_config::CustomRouterConfig::create_router(&self) -> Result<Router, ActorError>	deploy-fallback
 pub fn fraktor_actor_kernel::kernel::routing::router_config::FromConfig::resizer(&self) -> Option<&dyn Resizer>	stored-value
 pub fn fraktor_actor_kernel::kernel::routing::router_config::FromConfig::supervisor_strategy(&self) -> Option<&SupervisorStrategy>	stored-value
 pub fn fraktor_actor_kernel::kernel::routing::router_config::FromConfig::with_resizer(mut self, resizer: impl Resizer) -> Self	data-value
@@ -7101,6 +7101,7 @@ pub fraktor_actor_kernel::kernel::actor::deploy::DeployError::Index(WildcardInde
 pub fraktor_actor_kernel::kernel::actor::deploy::DeployError::InvalidName(InvalidActorNameException)	gap-actor-config
 pub fraktor_actor_kernel::kernel::actor::deploy::DeployError::InvalidResizer { reason: String }	gap-actor-config
 pub fraktor_actor_kernel::kernel::actor::deploy::DeployError::ResizerInitialization { reason: String }	gap-actor-config
+pub fraktor_actor_kernel::kernel::actor::deploy::DeployError::RouterInstantiation { selection: String, key: String, cause: ActorError }	data-value
 pub fraktor_actor_kernel::kernel::actor::deploy::DeployError::UnsupportedRouter { selection: String, key: String }	gap-actor-config
 pub fraktor_actor_kernel::kernel::actor::deploy::DeployError::WrongType { key: &'static str, value: String }	gap-actor-config
 pub fraktor_actor_kernel::kernel::actor::deploy::DeployedResizer::Default(DefaultResizer)	resizer-variant-view

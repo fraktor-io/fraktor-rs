@@ -128,7 +128,7 @@ fn is_time_for_resize_be_true_with_empty_history() {
   let clock = ManualClock::new(Duration::from_secs(100));
   let resizer = DefaultOptimalSizeExploringResizer::defaults().with_clock(clock);
   resizer.set_record(ResizeRecord::default().with_check_time(None));
-  assert!(resizer.is_time_for_resize(0));
+  assert!(resizer.is_time_for_resize(0).unwrap());
 }
 
 #[test]
@@ -141,7 +141,7 @@ fn is_time_for_resize_be_false_if_last_resize_is_too_close_within_action_interva
   .unwrap()
   .with_clock(Arc::clone(&clock) as Arc<dyn Clock>);
   resizer.set_record(ResizeRecord::default().with_check_time(Some(Duration::from_secs(92))));
-  assert!(!resizer.is_time_for_resize(100));
+  assert!(!resizer.is_time_for_resize(100).unwrap());
 }
 
 #[test]
@@ -154,7 +154,7 @@ fn is_time_for_resize_be_true_if_last_resize_is_before_action_interval_ago() {
   .unwrap()
   .with_clock(Arc::clone(&clock) as Arc<dyn Clock>);
   resizer.set_record(ResizeRecord::default().with_check_time(Some(Duration::from_secs(89))));
-  assert!(resizer.is_time_for_resize(100));
+  assert!(resizer.is_time_for_resize(100).unwrap());
 }
 
 // --- "MetricsBasedResizer reportMessageCount" ---
@@ -165,7 +165,7 @@ fn report_message_count_record_last_message_counter_correctly() {
   let clock = ManualClock::new(Duration::from_secs(10));
   let resizer = DefaultOptimalSizeExploringResizer::defaults().with_clock(clock);
   let routees = make_routees(&mut sys, 1);
-  resizer.report_message_count(&routees, 3);
+  resizer.report_message_count(&routees, 3).unwrap();
   assert_eq!(resizer.record().message_count(), 3);
 }
 
@@ -177,14 +177,14 @@ fn report_message_count_record_last_total_queue_length_correctly() {
   let routees = make_routees(&mut sys, 2);
   let dl = sys.dead_letters();
 
-  resizer.report_message_count(&routees, 0);
+  resizer.report_message_count(&routees, 0).unwrap();
   assert_eq!(resizer.record().total_queue_length(), 0);
 
   send_to(&routees[0], &dl);
   send_to(&routees[1], &dl);
   send_to(&routees[0], &dl);
 
-  resizer.report_message_count(&routees, 3);
+  resizer.report_message_count(&routees, 3).unwrap();
   assert_eq!(resizer.record().total_queue_length(), 3);
 }
 
@@ -195,7 +195,7 @@ fn report_message_count_start_an_underutilization_streak_when_not_fully_utilized
   let resizer = DefaultOptimalSizeExploringResizer::defaults().with_clock(Arc::clone(&clock) as Arc<dyn Clock>);
   let routees = make_routees(&mut sys, 2);
 
-  resizer.report_message_count(&routees, 0);
+  resizer.report_message_count(&routees, 0).unwrap();
   let streak = resizer.record().underutilization_streak().expect("underutilization streak started");
   assert_eq!(streak.start(), Duration::from_secs(50));
 }
@@ -214,7 +214,7 @@ fn report_message_count_stop_an_underutilization_streak_when_fully_utilized() {
   send_to(&routees[0], &dl);
   send_to(&routees[1], &dl);
 
-  resizer.report_message_count(&routees, 2);
+  resizer.report_message_count(&routees, 2).unwrap();
   assert_eq!(resizer.record().underutilization_streak(), None);
 }
 
@@ -227,7 +227,7 @@ fn report_message_count_leave_underutilization_streak_start_unchanged_when_not_f
   resizer.set_record(ResizeRecord::default().with_underutilization_streak(Some(UnderUtilizationStreak::new(start, 1))));
   let routees = make_routees(&mut sys, 2);
 
-  resizer.report_message_count(&routees, 0);
+  resizer.report_message_count(&routees, 0).unwrap();
   assert_eq!(resizer.record().underutilization_streak().unwrap().start(), start);
 }
 
@@ -244,7 +244,7 @@ fn report_message_count_leave_underutilization_streak_highest_utilization_unchan
   let dl = sys.dead_letters();
   send_to(&routees[0], &dl);
 
-  resizer.report_message_count(&routees, 1);
+  resizer.report_message_count(&routees, 1).unwrap();
   assert_eq!(resizer.record().underutilization_streak().unwrap().highest_utilization(), 2);
 }
 
@@ -262,7 +262,7 @@ fn report_message_count_update_underutilization_streak_highest_utilization_if_hi
   send_to(&routees[0], &dl);
   send_to(&routees[1], &dl);
 
-  resizer.report_message_count(&routees, 2);
+  resizer.report_message_count(&routees, 2).unwrap();
   assert_eq!(resizer.record().underutilization_streak().unwrap().highest_utilization(), 2);
 }
 
@@ -274,11 +274,11 @@ fn report_message_count_not_record_performance_log_when_not_fully_utilized_in_tw
   let routees = make_routees(&mut sys, 2);
   let dl = sys.dead_letters();
 
-  resizer.report_message_count(&routees, 0);
+  resizer.report_message_count(&routees, 0).unwrap();
   send_to(&routees[0], &dl);
   send_to(&routees[1], &dl);
   clock.advance(Duration::from_millis(100));
-  resizer.report_message_count(&routees, 2);
+  resizer.report_message_count(&routees, 2).unwrap();
 
   assert!(resizer.performance_log().is_empty());
 }
@@ -295,7 +295,7 @@ fn report_message_count_not_record_performance_log_when_no_message_is_processed(
   send_to(&routees[1], &dl);
 
   clock.advance(Duration::from_millis(100));
-  resizer.report_message_count(&routees, 2);
+  resizer.report_message_count(&routees, 2).unwrap();
 
   assert!(resizer.performance_log().is_empty());
 }
@@ -313,14 +313,14 @@ fn report_message_count_record_performance_log_with_correct_pool_size() {
   send_to(&routees[1], &dl);
   send_to(&routees[0], &dl);
   send_to(&routees[1], &dl);
-  resizer.report_message_count(&routees, 4);
+  resizer.report_message_count(&routees, 4).unwrap();
 
   // Process messages and keep both routees busy with 2 remaining (2 processed).
   sys.run_until_idle();
   send_to(&routees[0], &dl);
   send_to(&routees[1], &dl);
   clock.advance(Duration::from_millis(200));
-  resizer.report_message_count(&routees, 4);
+  resizer.report_message_count(&routees, 4).unwrap();
 
   assert!(resizer.performance_log().contains_key(&2));
 }
@@ -337,14 +337,14 @@ fn report_message_count_record_performance_log_with_correct_process_speed() {
   send_to(&routees[1], &dl);
   send_to(&routees[0], &dl);
   send_to(&routees[1], &dl);
-  resizer.report_message_count(&routees, 4);
+  resizer.report_message_count(&routees, 4).unwrap();
 
   // 2 messages processed over 300ms => 150ms per message.
   sys.run_until_idle();
   send_to(&routees[0], &dl);
   send_to(&routees[1], &dl);
   clock.advance(Duration::from_millis(300));
-  resizer.report_message_count(&routees, 4);
+  resizer.report_message_count(&routees, 4).unwrap();
 
   assert_eq!(resizer.performance_log().get(&2), Some(&Duration::from_millis(150)));
 }
@@ -371,14 +371,14 @@ fn report_message_count_update_old_performance_log_entry_with_updated_speed() {
   send_to(&routees[1], &dl);
   send_to(&routees[0], &dl);
   send_to(&routees[1], &dl);
-  resizer.report_message_count(&routees, 4);
+  resizer.report_message_count(&routees, 4).unwrap();
 
   // 2 messages processed over 300ms => new speed 150ms; EWMA(50ms, 150ms, 0.5) = 100ms.
   sys.run_until_idle();
   send_to(&routees[0], &dl);
   send_to(&routees[1], &dl);
   clock.advance(Duration::from_millis(300));
-  resizer.report_message_count(&routees, 4);
+  resizer.report_message_count(&routees, 4).unwrap();
 
   assert_eq!(resizer.performance_log().get(&2), Some(&Duration::from_millis(100)));
 }
@@ -402,7 +402,7 @@ fn resize_downsize_to_close_to_highest_retention_when_streak_started_downsize_af
     ResizeRecord::default().with_underutilization_streak(Some(UnderUtilizationStreak::new(streak_start, 8))),
   );
   let routees = make_routees(&mut sys, 20);
-  assert_eq!(resizer.resize(&routees), 4 - 20);
+  assert_eq!(resizer.resize(&routees).unwrap(), 4 - 20);
 }
 
 #[test]
@@ -410,7 +410,7 @@ fn resize_does_not_downsize_on_empty_history() {
   let mut sys = system();
   let resizer = DefaultOptimalSizeExploringResizer::defaults();
   let routees = make_routees(&mut sys, 10);
-  assert_eq!(resizer.resize(&routees), 0);
+  assert_eq!(resizer.resize(&routees).unwrap(), 0);
 }
 
 #[test]
@@ -423,7 +423,7 @@ fn resize_always_go_to_lower_bound_if_below_it() {
   })
   .unwrap();
   let routees = make_routees(&mut sys, 20);
-  assert_eq!(resizer.resize(&routees), 30);
+  assert_eq!(resizer.resize(&routees).unwrap(), 30);
 }
 
 #[test]
@@ -435,7 +435,7 @@ fn resize_always_go_to_upper_bound_if_above_it() {
   })
   .unwrap();
   let routees = make_routees(&mut sys, 80);
-  assert_eq!(resizer.resize(&routees), -30);
+  assert_eq!(resizer.resize(&routees).unwrap(), -30);
 }
 
 #[test]
@@ -455,7 +455,7 @@ fn resize_explore_when_performance_log_present_within_explore_step_size() {
 
   let routees = make_routees(&mut sys, 10);
   for _ in 0..100 {
-    let change = resizer.resize(&routees);
+    let change = resizer.resize(&routees).unwrap();
     assert!(change.abs() >= 1 && change.abs() <= 3, "explore change out of bounds: {change}");
   }
 }
@@ -477,9 +477,9 @@ fn optimize_towards_the_fastest_pool_size() {
   log.insert(12, Duration::from_millis(4));
   resizer.set_performance_log(log);
 
-  assert_eq!(resizer.resize(&make_routees(&mut sys, 10)), 1);
-  assert_eq!(resizer.resize(&make_routees(&mut sys, 12)), -1);
-  assert_eq!(resizer.resize(&make_routees(&mut sys, 7)), 2);
+  assert_eq!(resizer.resize(&make_routees(&mut sys, 10)).unwrap(), 1);
+  assert_eq!(resizer.resize(&make_routees(&mut sys, 12)).unwrap(), -1);
+  assert_eq!(resizer.resize(&make_routees(&mut sys, 7)).unwrap(), 2);
 }
 
 #[test]
@@ -500,7 +500,7 @@ fn optimize_ignore_further_away_sample_data_when_optimizing() {
   log.insert(13, Duration::from_millis(1));
   resizer.set_performance_log(log);
 
-  assert_eq!(resizer.resize(&make_routees(&mut sys, 10)), -1);
+  assert_eq!(resizer.resize(&make_routees(&mut sys, 10)).unwrap(), -1);
 }
 
 // --- "MetricsBasedResizer" ---

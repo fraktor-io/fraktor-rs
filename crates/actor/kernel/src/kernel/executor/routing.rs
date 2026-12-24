@@ -80,7 +80,6 @@ use crate::kernel::sync::Arc;
 use crate::kernel::actor::supervision::ActorError;
 use crate::kernel::actor::supervision::FailureCause;
 use crate::kernel::actor::Actor;
-use crate::kernel::execution_host::catch_unwind;
 /// Mode of a [`RouterHeadActor`]: pool routers own child routees and handle
 /// `AdjustPoolSize`; group routers reference external routees by selection.
 use alloc::format;
@@ -274,9 +273,10 @@ impl Actor for RouterHeadActor {
           pool
             .resize_in_progress(|resizer| {
               let current = routed.routees();
-              pool.try_report_message_count(&current);
-              let requested = resizer.resize(&current);
-              change_pool_size(context, routed, routee_props, requested)
+              pool.try_report_message_count(&current)?;
+              let requested = resizer.resize(&current)?;
+              change_pool_size(context, routed, routee_props, requested)?;
+              Ok::<(), ActorError>(())
             })
             .transpose()?;
           return Ok(());
@@ -297,8 +297,7 @@ impl Actor for RouterHeadActor {
         return Ok(());
       }
       if !RoutedEndpoint::is_management_message(&message) {
-        routed.route_buffered_message(&context.self_ref(), message, context.sender());
-        return Ok(());
+        return routed.route_buffered_message(&context.self_ref(), message, context.sender());
       }
     }
     context.unhandled(message);
@@ -500,8 +499,8 @@ impl SharedTables {
       Some((head_dispatcher, router, group_config.paths.clone()))
     } else if let Some(custom) = draft.props.custom_router() {
       // The original creates the router in `RoutedActorCell.start`, inside the
-      // `try` of `ActorRefProvider.scala:745-762`, so a throw refuses the creation.
-      let router = match catch_unwind(|| custom.create_router()) {
+      // `try` of `ActorRefProvider.scala:745-762`, so a failure refuses the creation.
+      let router = match ActorError::catch(|| custom.create_router()) {
         | Ok(router) => router,
         | Err(payload) => {
           return Err(Self::refuse_queue(Self::router_queue_problem(draft.name.path(), &draft.props), payload).into());
@@ -740,7 +739,7 @@ impl SharedTables {
       endpoint.abandon_holding();
       return Err(error);
     }
-    if let Err(payload) = catch_unwind(|| endpoint.started()) {
+    if let Err(payload) = ActorError::catch(|| endpoint.started()) {
       endpoint.abandon_holding();
       self.abandon_initial_routees(head, &endpoint);
       return Err(Self::refuse_queue(problem, payload));
@@ -800,10 +799,10 @@ impl SharedTables {
       return Ok(());
     }
     // The original's `start` runs `preSuperStart` inside the `try` of
-    // `ActorRefProvider.scala:745-762`, so a resizer that throws in
+    // `ActorRefProvider.scala:745-762`, so a resizer that fails in
     // `isTimeForResize(0)` or `resize`, or a routee it asks for that is
     // refused, refuses the router.
-    let due = match catch_unwind(|| pool.resizer().is_time_for_resize(0)) {
+    let due = match ActorError::catch(|| pool.resizer().is_time_for_resize(0)) {
       | Ok(due) => due,
       | Err(payload) => {
         self.abandon_initial_routees(head, endpoint);
@@ -815,8 +814,8 @@ impl SharedTables {
     }
     let current = endpoint.routees();
     let prior_record = pool.snapshot_exploring_record();
-    let requested = match catch_unwind(|| {
-      pool.try_report_message_count(&current);
+    let requested = match ActorError::catch(|| {
+      pool.try_report_message_count(&current)?;
       pool.resizer().resize(&current)
     }) {
       | Ok(requested) => requested,

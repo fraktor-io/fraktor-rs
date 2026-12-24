@@ -431,7 +431,9 @@ impl CircuitBreakerShared {
 /// Reports the failure a user callback returned, with the failure as its
 /// cause. A report that panics ends the report and not what made it.
 fn report_callback_failure(executor: &dyn TaskExecutor, error: ActorError) {
-  let message = error.text();
-  let cause_type = error.cause_type();
-  ignore_unwind(|| executor.report_failure_with_cause(message.as_deref(), cause_type, Some(Box::new(error))));
+  ignore_unwind(|| {
+    let message = error.text();
+    let cause_type = error.cause_type();
+    executor.report_failure_with_cause(message.as_deref(), cause_type, Some(Box::new(error)));
+  });
 }

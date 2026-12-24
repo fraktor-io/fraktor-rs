@@ -371,10 +371,13 @@ fn interpret(
     | RouterSelection::ConsistentHashingGroup => {
       Ok(group(GroupKind::ConsistentHashing { virtual_nodes_factor: 0 }, section))
     },
-    | RouterSelection::Custom(name) => routers
-      .create(name, section)
-      .map(DeployedRouter::Custom)
-      .ok_or_else(|| DeployError::UnsupportedRouter { selection: name.clone(), key: String::from(key) }),
+    | RouterSelection::Custom(name) => match routers.create(name, section) {
+      | Some(Ok(router)) => Ok(DeployedRouter::Custom(router)),
+      | Some(Err(cause)) => {
+        Err(DeployError::RouterInstantiation { selection: name.clone(), key: String::from(key), cause })
+      },
+      | None => Err(DeployError::UnsupportedRouter { selection: name.clone(), key: String::from(key) }),
+    },
   }
 }
 
