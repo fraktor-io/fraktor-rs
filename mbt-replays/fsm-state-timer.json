@@ -1,0 +1,16 @@
+{
+  "spec": "crates/actor/bundle/specs/fsm_state_timer.qnt",
+  "source": "crates/actor/kernel/src/kernel/actor/fsm/state_timer_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-kernel",
+  "role": "positive",
+  "mode": "quint-connect",
+  "negative_controls": [
+    "fsm-state-timer-mutants"
+  ],
+  "manifest": "tools/kernel-source-tests/Cargo.toml",
+  "target": "kernel_source_tests",
+  "job": "quint",
+  "step": "quint-connect MBT",
+  "test": "kernel_crate::kernel::actor::fsm::state_timer_mbt_test::the_state_timer_matches_quint_spec"
+}

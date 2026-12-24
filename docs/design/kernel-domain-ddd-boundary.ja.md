@@ -273,7 +273,7 @@ kernel の中に、抽出で証明済みのターゲットが4つある。Frakto
 | `crates/actor/kernel/src/kernel/timing.rs:1` | — | 配線 | kernel 残置 | — | — | — | `mod`・`use` の配線だけ。子が移る Wave で配線を直す |
 | `crates/actor/kernel/src/lib.rs:1` | — | 配線 | kernel 残置 | — | — | — | `mod`・`use` の配線だけ。子が移る Wave で配線を直す |
 
-### 8.2 `kernel/actor`（95 ファイル）
+### 8.2 `kernel/actor`（96 ファイル）
 
 | ファイル:行 | 型 | 分類 | 判定 | 移設先 | 影響 crate | Lean | 理由 |
 |---|---|---|---|---|---|---|---|
@@ -318,6 +318,7 @@ kernel の中に、抽出で証明済みのターゲットが4つある。Frakto
 | `crates/actor/kernel/src/kernel/actor/fsm/stop_reason.rs:29` | `FsmStopReason` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`message_value` |
 | `crates/actor/kernel/src/kernel/actor/fsm/timeout.rs:28` | `FsmTimeout` | VO（判定なし） | kernel 残置 | — | — | — | 時間の列挙で判定を持たない。使う判定は FSM のランタイム（`fsm.rs`）に埋まる。判定を切り出す Wave で一緒に移す |
 | `crates/actor/kernel/src/kernel/actor/fsm/named_timers.rs:48` | `TimerWatcher`、`NamedTimer`、`ConstructorCall`、`Stage`、`NamedTimers` | ランタイム機構 | kernel 残置 | — | — | — | 共有所有（Arc/Weak）、トレイトオブジェクト、閉包を保持 |
+| `crates/actor/kernel/src/kernel/actor/fsm/state_timer.rs:34` | `StateTimer` | ランタイム機構 | kernel 残置 | — | — | — | 共有所有（Arc/Weak）、トレイトオブジェクト |
 | `crates/actor/kernel/src/kernel/actor/fsm/timer_port.rs:32` | `TimerRefusal`、`TimerPort` | ランタイム機構 | kernel 残置 | — | — | — | 共有所有（Arc/Weak）、トレイトオブジェクト |
 | `crates/actor/kernel/src/kernel/actor/fsm/timer_mark.rs:23` | `FsmTimerMode`、`FsmTimerMark` | VO 候補（alloc） | 要オーナー判断 B | — | — | — | `String`・`Vec` などの alloc に依存。domain は今 alloc を使わない |
 | `crates/actor/kernel/src/kernel/actor/fsm/transform_helper.rs:33` | `FsmTransformHelper` | ランタイム機構 | kernel 残置 | — | — | — | 閉包を保持 |
@@ -575,7 +576,7 @@ kernel の中に、抽出で証明済みのターゲットが4つある。Frakto
 | `crates/actor/kernel/src/kernel/actor/supervision/restart_window.rs:30` | `RestartWindow` | VO | 移設対象 W3 | `fraktor_actor_kernel_domain::supervision::restart_window` | fraktor-actor-kernel、fraktor-actor、fraktor-testkit | RestartHistory に追加：`window_truncated_to_millis`・`window_capped_at_i32_max_millis`・`unbounded_has_no_window` | 核の切り出し（公開型） |
 | `crates/actor/kernel/src/kernel/actor/supervision/supervisor_strategy.rs:45` | `Decider`、`ChildTerminated`、`SupervisorStrategy`、`Policy` | ランタイム機構 | kernel 残置 | — | — | — | 共有所有（Arc/Weak）、トレイトオブジェクト、閉包を保持。ただし `:61` の `restart_on_exception` と `:69` の `default_directive` は純粋な判定で、W3 で `FailureKind` のメソッドとして domain へ移す |
 
-### 8.14 `kernel/actor/test_support`（8 ファイル）
+### 8.14 `kernel/actor/test_support`（7 ファイル）
 
 | ファイル:行 | 型 | 分類 | 判定 | 移設先 | 影響 crate | Lean | 理由 |
 |---|---|---|---|---|---|---|---|
@@ -585,7 +586,6 @@ kernel の中に、抽出で証明済みのターゲットが4つある。Frakto
 | `crates/actor/kernel/src/kernel/actor/test_support/fsm_control.rs:43` | `FsmControl`、`FsmSyncProbe`、`SyncSetStateReply`、`SyncSetState` | 試験支援 | kernel 残置 | — | — | — | 試験ハーネス |
 | `crates/actor/kernel/src/kernel/actor/test_support/fsm_data_slot.rs:36` | `FsmDataSlot` | 試験支援 | kernel 残置 | — | — | — | 試験ハーネス |
 | `crates/actor/kernel/src/kernel/actor/test_support/fsm_handle.rs:52` | `FsmDataCloner`、`FsmSnapshot`、`FsmShared`、`FsmHandle` | 試験支援 | kernel 残置 | — | — | — | 試験ハーネス |
-| `crates/actor/kernel/src/kernel/actor/test_support/fsm_state_timer_record.rs:25` | `FsmStateTimerRecord` | 試験支援 | kernel 残置 | — | — | — | 試験ハーネス |
 | `crates/actor/kernel/src/kernel/actor/test_support/fsm_timer_kind.rs:25` | `FsmTimerKind` | 試験支援 | kernel 残置 | — | — | — | 試験ハーネス |
 
 ### 8.15 `kernel/bytes`（13 ファイル）
@@ -716,7 +716,7 @@ kernel の中に、抽出で証明済みのターゲットが4つある。Frakto
 | `crates/actor/kernel/src/kernel/event/lookup_event_bus.rs:23` | `Deliver`、`LookupEventBus` | ランタイム機構 | kernel 残置 | — | — | — | トレイトオブジェクト、閉包を保持 |
 | `crates/actor/kernel/src/kernel/event/scanning_event_bus.rs:23` | `Matches`、`Deliver`、`ScanningEventBus` | ランタイム機構 | kernel 残置 | — | — | — | トレイトオブジェクト、閉包を保持 |
 
-### 8.19 `kernel/executor`（30 ファイル）
+### 8.19 `kernel/executor`（31 ファイル）
 
 | ファイル:行 | 型 | 分類 | 判定 | 移設先 | 影響 crate | Lean | 理由 |
 |---|---|---|---|---|---|---|---|
@@ -734,7 +734,6 @@ kernel の中に、抽出で証明済みのターゲットが4つある。Frakto
 | `crates/actor/kernel/src/kernel/executor/executor_id.rs:28` | `ExecutorId` | ランタイム機構 | kernel 残置 | — | — | — | アトミック |
 | `crates/actor/kernel/src/kernel/executor/executor_value.rs` の `ActorKey` | `ActorKey`、`ActorEntry`、`WaitReason`、`ParentEntry`、`DecisionInputs`、`AllForOne`、`Decision`、`GuardianReceipt`、`FailurePayload`、`HookFailure`、`DeciderFailure`、`LocalDirective`、`TerminationFunction`、`TerminationCallback`、`SystemTerminationCallback`、`SystemTerminationCallbacks`、`StopChild`、`DeadLetterListenerActor`、`NonCellWatch`、`UnsubscriberFollowUp`、`DebugRecipients`、`DebugLane`、`UnsubscriberDeaths`、`PendingUnsubscriberDebug`、`PublicationGuard`、`CtdLockGuard`、`SyncFrameEntry`、`ExecutorState`、`ExecutorTimer`、`SharedTables`、`Executor`、`TerminationCallbackDriver`、`ForgetFailureOnUnwind`、`TerminationCallbackFailureOnUnwind`、`TerminationCallbackLoan`、`DeathReleaseGuard`、`InRunGuard`、`FrameGuard`、`SyncFrameGuard`、`CompleteOnUnwind`、`FatalOnUnwind`、`FinishOnDrop` | ランタイム機構 | kernel 残置 | — | — | — | 内部可変性・ロック・一度だけの初期化、アトミック、共有所有（Arc/Weak）、トレイトオブジェクト、閉包を保持 |
 | `crates/actor/kernel/src/kernel/executor/failed_message.rs:30` | `FailedMessage` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`actor_ref`、`message_value` |
-| `crates/actor/kernel/src/kernel/executor/timing/fsm_timers.rs:47` | `FsmTimerSlot`、`FsmScheduledTimer`、`FsmSchedulerTask` | ランタイム機構 | kernel 残置 | — | — | — | 内部可変性・ロック・一度だけの初期化、共有所有（Arc/Weak）、トレイトオブジェクト |
 | `crates/actor/kernel/src/kernel/executor/function_boundary.rs:33` | `Handler`、`FunctionBoundary` | ランタイム機構 | kernel 残置 | — | — | — | アトミック、共有所有（Arc/Weak）、トレイトオブジェクト、閉包を保持 |
 | `crates/actor/kernel/src/kernel/executor/gated_executor.rs:78` | `GatedExecutor`、`CallingThreadContextGuard`、`CallingThreadRun`、`CallingThreadWaiter`、`Retake`、`ReuseRecord`、`WaitingPermit`、`WaitingState`、`Waiter`、`Permit`、`HolderRecord` | ランタイム機構 | kernel 残置 | — | — | — | 内部可変性・ロック・一度だけの初期化、アトミック、共有所有（Arc/Weak）、トレイトオブジェクト |
 | `crates/actor/kernel/src/kernel/executor/internal_task_executor.rs:47` | `ExecuteGuard`、`InternalTaskState`、`InFlightGuard`、`DeferredCompletionGuard`、`InternalTaskExecutor` | ランタイム機構 | kernel 残置 | — | — | — | 内部可変性・ロック・一度だけの初期化、アトミック、共有所有（Arc/Weak）、トレイトオブジェクト、閉包を保持 |

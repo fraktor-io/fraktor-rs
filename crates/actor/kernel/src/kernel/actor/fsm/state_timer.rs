@@ -14,87 +14,92 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! The state timer of a machine, which the executor holds.
+//! The state timer of a finite state machine.
+//!
+//! The machine holds it itself, as Pekko's `timeoutFuture` and `generation`
+//! (`FSM.scala:739-741`): the reservation on the system's scheduler, which it
+//! cancels, and the generation that tells the timeout of this state from the one
+//! of a state it has left.
 
-#[cfg(feature = "test-support")]
-use alloc::string::String;
 use core::time::Duration;
 
-use super::fsm_value::Fsm;
-use crate::kernel::actor::actor_system::configuration::check_max_delay;
+use crate::kernel::actor::fsm::{Fsm, FsmTimerMark, TimerRefusal};
+use crate::kernel::actor::scheduler::Cancellable;
 use crate::kernel::actor::ActorContext;
+use crate::kernel::message::Message;
+use crate::kernel::sync::Arc;
+
+/// The state timer of one instance of a machine.
+#[derive(Default)]
+pub(super) struct StateTimer {
+  generation: u64,
+  reservation: Option<Arc<dyn Cancellable>>,
+}
+
+impl StateTimer {
+  /// Has the scheduler send the timeout of the state to the machine.
+  ///
+  /// The reservation takes the slot of the one before it and does not cancel
+  /// it, as `makeTransition` assigns `timeoutFuture` (`FSM.scala:901-911`). Two
+  /// timeouts of one generation then arrive, which `TestFSMRef.setState` can
+  /// bring about.
+  fn arm(&mut self, context: &ActorContext<'_>, delay: Duration) -> Result<(), TimerRefusal> {
+    let marker = Message::new(FsmTimerMark::StateTimeout { generation: self.generation });
+    self.reservation = Some(context.schedule_state_timeout(marker, delay)?);
+    Ok(())
+  }
+
+  /// Ends the timer for a message the machine takes. A timeout that is on its
+  /// way already does not count any more (`FSM.scala:824-828`, `849-854`).
+  fn end(&mut self) {
+    if let Some(reservation) = self.reservation.take() {
+      reservation.cancel();
+    }
+    self.generation += 1;
+  }
+
+  /// Cancels the timer as `terminate` does (`FSM.scala:939`), which leaves
+  /// `timeoutFuture` and the generation as they are.
+  pub(super) fn cancel(&self) {
+    if let Some(reservation) = &self.reservation {
+      reservation.cancel();
+    }
+  }
+
+  /// Returns whether a timeout of `generation` still counts
+  /// (`FSM.scala:818-821`).
+  pub(super) fn counts(&self, generation: u64) -> bool {
+    self.generation == generation
+  }
+}
 
 impl<S, D> Fsm<S, D>
 where
   S: Clone + PartialEq + Send + Sync + 'static,
   D: Send + 'static,
 {
-  /// Cancels the state timer, in the executor and in the machine's own
-  /// record, and advances the state generation, as Pekko's `receive`
-  /// does for every ordinary message it takes.
-  pub(super) fn cancel_state_timer_with_context(&mut self, context: &mut ActorContext<'_>) {
-    self.state_generation += 1;
-    context.cancel_fsm_state_timer();
+  /// Arms the state timer for `timeout`, or returns why the scheduler refuses
+  /// it.
+  pub(super) fn arm_state_timer(&mut self, context: &ActorContext<'_>, timeout: Duration) -> Result<(), TimerRefusal> {
+    self.state_timer.arm(context, timeout)?;
     #[cfg(feature = "test-support")]
-    self.cancel_state_timer();
-  }
-
-  /// Arms the state timer for `timeout` with the current generation.
-  ///
-  /// # Panics
-  ///
-  /// Panics when `timeout` is over the limit of the scheduler's tick
-  /// duration, as Pekko's scheduler rejects such a delay when the
-  /// timeout is armed. The panic runs after the move that selected the
-  /// timeout, as Pekko's `scheduleTimeout` runs after `makeTransition`
-  /// has moved.
-  pub(super) fn arm_state_timer_with_context(&mut self, context: &mut ActorContext<'_>, timeout: Duration) {
-    match check_max_delay(context.scheduler_tick_duration(), timeout) {
-      | Ok(()) => {},
-      | Err(message) => panic!("{message}"),
-    }
-    let generation = self.state_generation;
-    match context.schedule_fsm_state_timer(generation, timeout) {
-      | Ok(()) => {},
-      | Err(message) => panic!("{message}"),
-    }
-    #[cfg(feature = "test-support")]
-    self.arm_state_timer(timeout);
-  }
-
-  /// Arms one more state timer for `timeout` beside the reservation
-  /// that already stands, with the current generation, for a
-  /// synchronous `set_state`. The standing reservation is neither
-  /// cancelled nor replaced, and the generation does not advance.
-  #[cfg(feature = "test-support")]
-  pub(super) fn arm_state_timer_additional_with_context(&mut self, context: &mut ActorContext<'_>, timeout: Duration) {
-    match check_max_delay(context.scheduler_tick_duration(), timeout) {
-      | Ok(()) => {},
-      | Err(message) => panic!("{message}"),
-    }
-    let generation = self.state_generation;
-    match context.schedule_fsm_state_timer_additional(generation, timeout) {
-      | Ok(()) => {},
-      | Err(message) => panic!("{message}"),
-    }
-    self.arm_state_timer(timeout);
-  }
-
-  /// Arms one more state timer for `timeout` beside the reservation
-  /// that already stands, with the current generation, for a
-  /// synchronous `set_state` that selected the destination's default
-  /// timeout. A registration failure is returned to the caller
-  /// instead of panicking, so the failure reaches that caller alone
-  /// and the machine keeps the state the move entered.
-  #[cfg(feature = "test-support")]
-  pub(super) fn arm_state_timer_additional_reporting(
-    &mut self,
-    context: &mut ActorContext<'_>,
-    timeout: Duration,
-  ) -> Result<(), String> {
-    let generation = self.state_generation;
-    context.schedule_fsm_state_timer_additional(generation, timeout)?;
-    self.arm_state_timer(timeout);
+    self.note_state_timer();
     Ok(())
+  }
+
+  /// Ends the state timer for a message the machine takes.
+  pub(super) fn end_state_timer(&mut self) {
+    self.state_timer.end();
+    #[cfg(feature = "test-support")]
+    self.note_state_timer();
+  }
+
+  /// Tells the test's handle whether the timer has its slot, which is what
+  /// Pekko's `isStateTimerActive` answers.
+  #[cfg(feature = "test-support")]
+  fn note_state_timer(&self) {
+    if let Some(handle) = &self.handle {
+      handle.set_state_timer_active(self.state_timer.reservation.is_some());
+    }
   }
 }

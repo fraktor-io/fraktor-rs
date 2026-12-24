@@ -20,6 +20,7 @@
 
 use super::*;
 use crate::kernel::actor::actor_path::RootActorPath;
+use crate::kernel::actor::fsm::{Fsm, FsmState, FsmView, StateTimeout};
 use crate::kernel::actor::setup::ActorSystemSetup;
 use crate::kernel::actor::ActorContext;
 use crate::kernel::dispatch::{DispatcherPrerequisites, Dispatchers, Throughput, DEFAULT_DISPATCHER_ID};
@@ -189,6 +190,80 @@ fn a_ticket_takes_the_lock_of_the_tables_only_for_its_run_frame() {
 
   assert_eq!(received.load(Ordering::SeqCst), 1, "the ticket delivers the message");
   assert_eq!(tables.count() - before, 2, "one section enters the run frame and one leaves it");
+}
+
+/// How often who heard what, by the time in milliseconds.
+type Heard = Arc<Mutex<BTreeMap<(u128, &'static str, &'static str), usize>>>;
+
+/// A machine that waits 50 ms for a message. Besides, `named` timers ring once
+/// after 90 ms. It takes a text as the name of a timer to cancel.
+fn timed_machine(who: &'static str, named: usize, clock: &Arc<ControlledClock>, heard: &Heard) -> Props {
+  let (clock, heard) = (Arc::clone(clock), Arc::clone(heard));
+  Props::new(move || {
+    let (clock, heard) = (Arc::clone(&clock), Arc::clone(&heard));
+    let mut machine = Fsm::new();
+    machine.start_with((), ());
+    machine.when_with_state_timeout(
+      (),
+      Some(Duration::from_millis(50)),
+      move |_: &mut ActorContext<'_>, view: &FsmView<'_, ()>, event: &Message, (): &()| {
+        let what = match event.downcast_ref::<&str>() {
+          | Some(name) => {
+            view.cancel_timer(name);
+            "text"
+          },
+          | None if event.is::<StateTimeout>() => "state timeout",
+          | None => "named timer",
+        };
+        *heard.lock().unwrap().entry((clock.monotonic().as_millis(), who, what)).or_default() += 1;
+        Some(FsmState::stay())
+      },
+    );
+    for name in 0..named {
+      machine.start_single_timer(&format!("{name}"), Message::new(()), Duration::from_millis(90));
+    }
+    machine.initialize();
+    machine
+  })
+}
+
+/// A machine holds its timers itself. A ticket that ends its state timer, arms
+/// the next one and cancels a named timer takes the lock of the tables no more
+/// often than any other ticket, so the timers of other actors cost it nothing
+/// (#1163).
+#[test]
+fn a_machine_ends_and_arms_its_timers_without_the_lock_of_the_tables() {
+  let (pool, locks) = (HeldPool::default(), Arc::new(SectionLocks::default()));
+  let factory = Arc::clone(&locks) as Arc<dyn LockFactory>;
+  let executor = pooled_executor("TimerLocks", &Arc::new(ChannelBoundary::new()), &pool, factory);
+  let clock = Arc::new(ControlledClock(Mutex::new(Duration::ZERO)));
+  executor.set_clock(Arc::clone(&clock) as Arc<dyn Clock>);
+  let drive_at = |millis: u64| {
+    *clock.0.lock().unwrap() = Duration::from_millis(millis);
+    executor.fire_due_tasks_around(|| while pool.run_next() {});
+  };
+  let heard = Heard::default();
+  let machine = executor.try_spawn_user(timed_machine("it", 8, &clock, &heard), None).unwrap();
+  for _ in 0..8 {
+    executor.try_spawn_user(timed_machine("another", 1, &clock, &heard), None).unwrap();
+  }
+  [0, 20].into_iter().for_each(drive_at);
+  let tables = locks.taken_by(|| executor.inner.with(|_| ()));
+
+  machine.tell("0", machine.no_sender());
+  let before = tables.count();
+  assert!(pool.run_next(), "the message hands the pool a ticket");
+  assert_eq!(tables.count() - before, 2, "one section enters the run frame and one leaves it");
+
+  [60, 80, 100].into_iter().for_each(drive_at);
+  let expected = BTreeMap::from([
+    ((20, "it", "text"), 1),
+    ((60, "another", "state timeout"), 8),
+    ((80, "it", "state timeout"), 1),
+    ((100, "another", "named timer"), 8),
+    ((100, "it", "named timer"), 7),
+  ]);
+  assert_eq!(*heard.lock().unwrap(), expected, "only the timers it ended are silent");
 }
 
 /// `/system` takes the `Supervise` of a child in its own turn. While a thread

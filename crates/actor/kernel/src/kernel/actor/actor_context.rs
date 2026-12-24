@@ -29,10 +29,10 @@ use crate::kernel::actor::actor_system::configuration::DebugSettings;
 use crate::kernel::actor::actor_system::WeakActorSystem;
 use crate::kernel::actor::error::ActorCreationError;
 use crate::kernel::actor::error::StashOverflowException;
-use crate::kernel::actor::fsm::TimerPort;
+use crate::kernel::actor::fsm::{FsmTimerMode, TimerPort, TimerRefusal};
 use crate::kernel::actor::logging::{ActorLogClass, Mdc};
 use crate::kernel::actor::receive_timeout::ReceiveTimeoutSetting;
-use crate::kernel::actor::scheduler::{Scheduler, TaskExecutor};
+use crate::kernel::actor::scheduler::{Cancellable, Scheduler, TaskExecutor};
 use crate::kernel::actor::supervision::{ActorError, DeathPactException, SupervisorStrategy};
 #[cfg(feature = "test-support")]
 use crate::kernel::actor::test_support::ActorHandle;
@@ -56,10 +56,14 @@ use alloc::boxed::Box;
 use alloc::collections::BTreeSet;
 use alloc::string::String;
 use alloc::vec::Vec;
+use core::any::Any;
 use core::fmt;
+use core::mem;
+use core::time::Duration;
 
 #[cfg(feature = "test-support")]
 use crate::kernel::actor::actor_path;
+
 /// What an actor may do while it handles a message: address itself, name its
 /// sender, send messages, start children, swap behaviour, and stop itself after
 /// a reply.
@@ -74,10 +78,6 @@ use crate::kernel::actor::actor_path;
 /// borrowing the actor table twice. The context also borrows the running
 /// actor's behaviour stack, which `change_behavior`, `push_behavior`, and
 /// `pop_behavior` update while a frame runs.
-use alloc::string;
-use core::any::Any;
-use core::mem;
-use core::time::Duration;
 pub struct ActorContext<'a> {
   self_ref: &'a ActorRef,
   sender: ActorRef,
@@ -675,38 +675,21 @@ impl<'a> ActorContext<'a> {
     self.shared.fsm_timer_port(self.self_ref())
   }
 
-  /// Returns the tick duration of the system's scheduler.
-  ///
-  /// The timers this actor arms are measured against it, as Pekko's
-  /// scheduler rejects a delay whose ticks do not fit in an `Int`.
+  /// Has the scheduler send `marker`, the timeout of an FSM state, to this
+  /// actor, which is the sender as well (`FSM.scala:901-904`).
+  pub(crate) fn schedule_state_timeout(
+    &self,
+    marker: Message,
+    delay: Duration,
+  ) -> Result<Arc<dyn Cancellable>, TimerRefusal> {
+    self.shared.schedule_fsm_message(self.self_ref, marker, self.self_ref(), delay, FsmTimerMode::Single)
+  }
+
+  /// Returns the tick duration of the system's scheduler, which rejects a
+  /// delay whose ticks do not fit in an `Int`, as Pekko's does.
+  #[cfg(feature = "test-support")]
   pub(crate) fn scheduler_tick_duration(&self) -> Duration {
     self.shared.scheduler_tick_duration()
-  }
-  /// Registers the state timer of this actor with the executor.
-  ///
-  /// Returns the registration failure (a system with no monotonic
-  /// clock) to the caller instead of panicking on it.
-  pub(crate) fn schedule_fsm_state_timer(&mut self, generation: u64, delay: Duration) -> Result<(), string::String> {
-    let key = self.self_ref.key();
-    self.shared.schedule_fsm_state_timer(key, generation, delay)
-  }
-
-  /// Registers one more state timer of this actor with the executor,
-  /// beside the reservation that already stands.
-  #[cfg(feature = "test-support")]
-  pub(crate) fn schedule_fsm_state_timer_additional(
-    &mut self,
-    generation: u64,
-    delay: Duration,
-  ) -> Result<(), string::String> {
-    let key = self.self_ref.key();
-    self.shared.schedule_fsm_state_timer_additional(key, generation, delay)
-  }
-
-  /// Cancels the state timer of this actor in the executor.
-  pub(crate) fn cancel_fsm_state_timer(&mut self) {
-    let key = self.self_ref.key();
-    self.shared.cancel_fsm_state_timer(key);
   }
 
   /// Registers this actor as a watcher of `target` and returns `target`'s

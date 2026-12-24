@@ -92,6 +92,10 @@
 //   (`namedTimerDue` only needs the row). Pekko's scheduler fires it once.
 //   This is wider than Pekko; the extra marks are dropped after the first
 //   acceptance.
+// - One reservation of the state timer stands at a time (`liveSid`). In Pekko a
+//   state timeout that arms again leaves a reservation that has not fired
+//   standing beside the new one (`FSM.scala:818-821, 901-911`). That takes a
+//   mark an earlier instance left in the mailbox. `fsm_state_timer.qnt` has it.
 // - Fixed traces also model named reservations across a failed handler,
 //   zero-period rejections, and the tick-based delay limit
 //   (`LightArrayRevolverScheduler.scala:243-253`). Elapsed time is explicit
@@ -219,11 +223,11 @@ module fsm_timing {
   var stGen: int
   var stSid: int
 
-  // The executor's state timer row for this actor (`executor_value.rs`
-  // `schedule_fsm_state_timer` / `cancel_fsm_state_timer`). `liveSid` is the
-  // deadline of the arming that has not been cancelled, -1 if there is none;
-  // `stIssued` says the executor already fired it. This is not a ghost:
-  // `stateTimerDue` is enabled by it.
+  // The reservation of this machine's state timer on the scheduler
+  // (`state_timer.rs` `StateTimer`). `liveSid` is the deadline of the arming
+  // that has not been cancelled, -1 if there is none; `stIssued` says the
+  // scheduler already fired it. This is not a ghost: `stateTimerDue` is
+  // enabled by it.
   var liveSid: int
   var stIssued: bool
 
@@ -579,10 +583,10 @@ module fsm_timing {
     // kept on that path as well (#344: the earlier model cleared it).
     val keepsSlot = fromStateTimeout and not(valid and needsDeadline)
     // A valid non-arming transition from a state timeout mark does not cancel
-    // a standing unfired executor row (`FSM.scala:818-821, 905-911`,
+    // a reservation that has not fired (`FSM.scala:818-821, 905-911`,
     // `fsm.rs:1002-1011, 457-467`), which can exist after #424 when a prior
     // instance's mark is accepted while `curInst` has its own armed deadline.
-    // A failed move cancels the row only if `terminate` runs its cleanup.
+    // A failed move cancels it only if `terminate` runs its cleanup.
     val keepsLiveDeadline = keepsSlot and (valid or not(canTerminate)) and not(keptIssued)
     all {
       state' = if (valid) effTarget else state,
@@ -865,10 +869,10 @@ module fsm_timing {
     clearStepExtras,
   }
 
-  // Executor deadline fires for the currently armed state timer and enqueues
-  // its mark. `once` is true: the executor consumes the row when it fires, so
-  // one arming fires once (`stIssued`). Only a negative control passes false.
-  // As in `namedTimerDue`, the row is the only guard.
+  // The scheduler fires the reservation of the currently armed state timer,
+  // which enqueues its mark. `once` is true: a reservation fires once
+  // (`stIssued`). Only a negative control passes false. As in `namedTimerDue`,
+  // the reservation is the only guard.
   action stateTimerDueWith(once: bool): bool = all {
     liveSid != -1,
     not(once) or not(stIssued),
@@ -1425,7 +1429,7 @@ module fsm_timing {
     acceptNamedWith(stateGen, m, kind, target, ov),
   }
 
-  // Defect 10 (#342, the M21 mutation): the executor fires one arming twice.
+  // Defect 10 (#342, the M21 mutation): the scheduler fires one arming twice.
   action bugStateTimerFiresTwice = stateTimerDueWith(false)
 
   // Defect 11 (#1890): `initialize()` drops the initial state's default timeout.
@@ -1582,7 +1586,7 @@ module fsm_timing {
   // reservations made after that failure in place.
   val stoppedNeverArms = (not(alive) and stopReason != MissingState) implies (liveSid == -1 and not(tAOn) and not(tBOn))
   val stoppedNeverFires = stopReason != MissingState implies not(firedAfterStop)
-  // I4 (#342): the executor fires each state timer deadline at most once.
+  // I4 (#342): the scheduler fires each state timer deadline at most once.
   val stateTimerFiresOnce = not(stateFiredTwice)
   // I3: a single-shot named timer leaves the table once its mark is accepted.
   // The marker persists until the next ordinary message, start, cancel or
@@ -1804,7 +1808,7 @@ module fsm_timing {
       .then(receiveStateMark({ inst: 0, gen: 1, sid: 0 }, Goto, SNoTimeout, NoOverride))
       .expect(state == SWithTimeoutB and liveSid == 1 and stateMarks == List() and lastAction == "dropState:gen" and invariant)
 
-  // #342: one arming fires once; the executor's row is gone after it fires.
+  // #342: one arming fires once; its reservation is gone after it fires.
   run stateTimerFiresOnceTest =
     init
       .then(receiveOrdinary(Goto, SWithTimeoutA, NoOverride))

@@ -69,8 +69,8 @@ use super::{
   spawn::SpawnOrigin,
   timer_floor::TimerFloor,
   timing::{
-    ClockGeneration, FsmScheduledTimer, FsmTimerSlot, NotInfluenceRegistry, ReceiveTimeoutBooking, ReceiveTimeoutIndex,
-    ReceiveTimeoutIndexed, ScatterGatherTimeout,
+    ClockGeneration, NotInfluenceRegistry, ReceiveTimeoutBooking, ReceiveTimeoutIndex, ReceiveTimeoutIndexed,
+    ScatterGatherTimeout,
   },
 };
 use crate::kernel::actor::actor_path::ActorPath;
@@ -873,17 +873,13 @@ pub(super) struct ExecutorState {
   pub(super) receive_timeout_indexed: ReceiveTimeoutIndexed,
   pub(super) receive_timeout_booking: ReceiveTimeoutBooking,
   pub(super) receive_timeout_tasks: BTreeMap<ActorKey, (u64, Option<Arc<dyn Cancellable>>)>,
-  pub(super) fsm_timers: BTreeMap<(ActorKey, FsmTimerSlot), FsmScheduledTimer>,
-  pub(super) fsm_timer_index: BTreeMap<(Duration, u64), (ActorKey, FsmTimerSlot)>,
-  #[cfg(feature = "test-support")]
-  pub(super) fsm_state_extra_slots: BTreeMap<ActorKey, Vec<FsmTimerSlot>>,
   pub(super) scatter_gather_timeouts: BTreeMap<(Duration, ScatterGatherTimeoutKey), ScatterGatherTimeout>,
   pub(super) scatter_gather_timeout_deadlines: BTreeMap<ScatterGatherTimeoutKey, Duration>,
   /// The deadlines that have a task of their own on the scheduler. Whoever takes
   /// one out of here ends it.
   pub(super) scheduled_router_deadlines: BTreeMap<ScatterGatherTimeoutKey, ScheduledRouterDeadline>,
-  /// Lowered by every timer put in `receive_timeout_index`,
-  /// `fsm_timer_index`, or `scatter_gather_timeouts`.
+  /// Lowered by every timer put in `receive_timeout_index` or
+  /// `scatter_gather_timeouts`.
   pub(super) timer_floor: Arc<TimerFloor>,
   /// The keys of the scatter-gather deadlines the system's termination
   /// discarded before they were due, which never run. Cancelling one still
@@ -899,8 +895,6 @@ pub(super) struct ExecutorState {
   #[cfg(feature = "blocking-api")]
   pub(super) system_bound_prune_at: usize,
   pub(super) timer_seq: u64,
-  #[cfg(feature = "test-support")]
-  pub(super) next_fsm_state_extra: u64,
   #[cfg(feature = "test-support")]
   sync_frame_seq: u64,
   #[cfg(feature = "test-support")]
@@ -929,7 +923,6 @@ struct EndLook {
 #[derive(Clone, Copy)]
 enum ExecutorTimer {
   ReceiveTimeout,
-  Fsm,
   ScatterGather(ScatterGatherTimeoutKey),
 }
 
@@ -1014,7 +1007,6 @@ impl ExecutorState {
   fn next_timer(&self) -> Option<(Duration, ExecutorTimer)> {
     [
       self.receive_timeout_index.keys().next().map(|&key| (key, ExecutorTimer::ReceiveTimeout)),
-      self.fsm_timer_index.keys().next().map(|&key| (key, ExecutorTimer::Fsm)),
       self
         .scatter_gather_timeouts
         .keys()
@@ -1393,10 +1385,6 @@ impl Executor {
       receive_timeout_indexed: BTreeMap::new(),
       receive_timeout_booking: ReceiveTimeoutBooking::default(),
       receive_timeout_tasks: BTreeMap::new(),
-      fsm_timers: Default::default(),
-      fsm_timer_index: BTreeMap::new(),
-      #[cfg(feature = "test-support")]
-      fsm_state_extra_slots: BTreeMap::new(),
       scatter_gather_timeouts: BTreeMap::new(),
       scatter_gather_timeout_deadlines: BTreeMap::new(),
       scheduled_router_deadlines: BTreeMap::new(),
@@ -1407,8 +1395,6 @@ impl Executor {
       #[cfg(feature = "blocking-api")]
       system_bound_prune_at: SYSTEM_BOUND_PRUNE_MIN,
       timer_seq: 0,
-      #[cfg(feature = "test-support")]
-      next_fsm_state_extra: 0,
       #[cfg(feature = "test-support")]
       sync_frame_seq: 0,
       #[cfg(feature = "test-support")]
@@ -2320,13 +2306,11 @@ impl SharedTables {
         s.clock_generation.advance();
         let installed = (Some(Arc::clone(&clock)), s.clock_generation);
         let (old_clock, _) = self.clock.with(|slot| mem::replace(slot, installed));
-        let mut dropped = Vec::new();
         if let Some(previous_now) = previous_now.filter(|_| self.custom_scheduler.is_none()) {
           s.rebase_receive_timeouts(previous_now, installed_now);
-          s.rebase_fsm_timers(previous_now, installed_now, &mut dropped);
           s.rebase_scatter_gather_timeouts(previous_now, installed_now);
         }
-        Some((old_clock, old_scheduler_clock, dropped))
+        Some((old_clock, old_scheduler_clock))
       });
       if let Some(retired) = switched {
         break retired;
@@ -2432,9 +2416,6 @@ impl SharedTables {
         match kind {
           | ExecutorTimer::ReceiveTimeout => {
             self.fire_one_receive_timeout(latest, generation);
-          },
-          | ExecutorTimer::Fsm => {
-            self.fire_one_fsm_timer(latest, generation);
           },
           | ExecutorTimer::ScatterGather(key) => {
             let expire = self.inner.with(|state| state.remove_scatter_gather_timeout((deadline, key)));
@@ -2593,6 +2574,7 @@ impl SharedTables {
   }
 
   /// Returns the scheduler tick duration the timers are measured against.
+  #[cfg(feature = "test-support")]
   pub(crate) fn scheduler_tick_duration(&self) -> Duration {
     self.inner.with(|s| s.scheduler_tick_duration)
   }
@@ -6318,7 +6300,7 @@ impl SharedTables {
     self.tree.clear();
     self.queued_notices.store(0, Ordering::Relaxed);
     self.manual.clear_pending_dwms();
-    let (dropped_rest, receive_timeout_tasks, mut fsm_timers, scheduled_router_deadlines) = self.inner.with(|s| {
+    let (dropped_rest, receive_timeout_tasks, scheduled_router_deadlines) = self.inner.with(|s| {
       let ref_parents = mem::take(&mut s.ref_parents);
       s.active_runs = 0;
       let nc_watched_by = mem::take(&mut s.non_cell_watched_by);
@@ -6326,27 +6308,13 @@ impl SharedTables {
       let receive_timeout_tasks = mem::take(&mut s.receive_timeout_tasks);
       s.receive_timeout_index.clear();
       s.receive_timeout_indexed.clear();
-      let fsm_timers = mem::take(&mut s.fsm_timers);
-      s.fsm_timer_index.clear();
-      #[cfg(feature = "test-support")]
-      s.fsm_state_extra_slots.clear();
       let scheduled_router_deadlines = mem::take(&mut s.scheduled_router_deadlines);
       s.running.clear();
       let callbacks = (mem::take(&mut s.termination_callbacks), mem::take(&mut s.termination_callback_queue));
-      (
-        (ref_parents, nc_watched_by, receive_timeouts, callbacks),
-        receive_timeout_tasks,
-        fsm_timers,
-        scheduled_router_deadlines,
-      )
+      ((ref_parents, nc_watched_by, receive_timeouts, callbacks), receive_timeout_tasks, scheduled_router_deadlines)
     });
     for (_, handle) in receive_timeout_tasks.into_values() {
       if let Some(handle) = handle {
-        handle.cancel();
-      }
-    }
-    for timer in fsm_timers.values_mut() {
-      if let Some(handle) = timer.take_cancellable() {
         handle.cancel();
       }
     }
@@ -6356,7 +6324,6 @@ impl SharedTables {
       }
       drop(expire);
     }
-    drop(fsm_timers);
     drop(dropped_rest);
     // The boundary's own code (`close`, `poll`, and the `Drop` of what
     // `poll` returns) and the subscribers of the dead letters below run last:

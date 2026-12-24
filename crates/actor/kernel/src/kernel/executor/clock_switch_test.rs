@@ -20,7 +20,7 @@
 //! without waiting on real time.
 //!
 //! #2486: a `set_clock` that comes between the clock read of a machine that
-//! starts its timer and the reservation of the timer.
+//! starts a timer, or enters a state with a timeout, and the reservation.
 
 use alloc::boxed::Box;
 use alloc::collections::BTreeMap;
@@ -37,9 +37,10 @@ use fraktor_actor_port::{Clock, ThreadFactory};
 use portable_atomic::{AtomicU32, Ordering};
 use spin::Mutex;
 
-use super::{death_watch_executor, ActorKey, Executor};
-use crate::kernel::actor::fsm::{Fsm, FsmState, FsmView};
-use crate::kernel::actor::receive_timeout::ReceiveTimeoutSetting;
+use super::{death_watch_executor, Executor};
+use crate::kernel::actor::actor_ref::ActorRef;
+use crate::kernel::actor::fsm::{Fsm, FsmState, FsmTimeout, FsmTimerMark, FsmTimerMode, FsmView};
+use crate::kernel::actor::receive_timeout::{ReceiveTimeout, ReceiveTimeoutSetting};
 use crate::kernel::actor::scheduler::{FnSchedulerTask, InlineTaskExecutor, LightArrayRevolverScheduler, Scheduler};
 use crate::kernel::actor::supervision::ActorError;
 use crate::kernel::actor::{Actor, ActorContext, Props};
@@ -140,17 +141,59 @@ impl HeldThread {
   }
 }
 
-/// Sets the receive timeout that a message carries.
-struct SetsReceiveTimeout;
+/// Sets the receive timeout that a message carries, and calls `0` for the
+/// timeout.
+struct SetsReceiveTimeout<F>(F);
 
-impl Actor for SetsReceiveTimeout {
+impl<F: Fn() + Send + 'static> Actor for SetsReceiveTimeout<F> {
   fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
     if let Some(timeout) = message.downcast_ref::<Duration>() {
       context.set_receive_timeout(ReceiveTimeoutSetting::Finite(*timeout));
-    };
+    } else if message.downcast_ref::<ReceiveTimeout>().is_some() {
+      (self.0)();
+    }
     Ok(())
   }
 }
+
+type StartsTimer = fn(&FsmView<'_, u8>, Duration) -> FsmState<u8, ()>;
+
+/// A machine that starts its timer when it is told a delay, and calls `arrived`
+/// for what the timer sends.
+fn timed_machine(start: StartsTimer, arrived: Arc<impl Fn() + Send + Sync + 'static>) -> Fsm<u8, ()> {
+  let mut machine = Fsm::new();
+  machine.start_with(0, ());
+  machine.when(0, move |_: &mut ActorContext<'_>, view: &FsmView<u8>, message: &Message, _: &()| {
+    Some(match message.downcast_ref::<Duration>() {
+      | Some(delay) => start(view, *delay),
+      | None => {
+        arrived();
+        FsmState::stay()
+      },
+    })
+  });
+  machine.initialize();
+  machine
+}
+
+const STARTS_STATE_TIMEOUT: StartsTimer = |_, delay| FsmState::stay().for_max(FsmTimeout::After(delay));
+
+/// The three ways to start a named timer, and the timeout of a state.
+const STARTS: [StartsTimer; 4] = [
+  |view, delay| {
+    view.start_single_timer("timer", Message::new("timer"), delay);
+    FsmState::stay()
+  },
+  |view, delay| {
+    view.start_timer_with_fixed_delay("timer", Message::new("timer"), delay);
+    FsmState::stay()
+  },
+  |view, delay| {
+    view.start_timer_at_fixed_rate("timer", Message::new("timer"), delay);
+    FsmState::stay()
+  },
+  STARTS_STATE_TIMEOUT,
+];
 
 type Fired = BTreeMap<&'static str, u32>;
 
@@ -158,7 +201,6 @@ type Fired = BTreeMap<&'static str, u32>;
 pub(super) struct ClockSwitchWorld {
   executor: Executor,
   elapsed: Arc<AtomicU32>,
-  armed: Option<ActorKey>,
   fired: Arc<Mutex<Fired>>,
 }
 
@@ -174,7 +216,6 @@ impl ClockSwitchWorld {
     Self {
       executor: death_watch_executor(),
       elapsed: Arc::new(AtomicU32::new(0)),
-      armed: None,
       fired: Arc::new(Mutex::new(BTreeMap::new())),
     }
   }
@@ -192,18 +233,31 @@ impl ClockSwitchWorld {
     }
   }
 
+  /// Starts a machine that calls `arrived` for what its timer sends.
+  fn spawn_machine(&self, start: StartsTimer, arrived: impl Fn() + Send + Sync + 'static) -> ActorRef {
+    let arrived = Arc::new(arrived);
+    let props = Props::new(move || timed_machine(start, Arc::clone(&arrived)));
+    let machine = self.executor.try_spawn_user(props, None).expect("spawn the machine");
+    self.executor.run_until_idle();
+    machine
+  }
+
   /// Reserves one timer of each kind that is due after `ticks`.
-  pub(super) fn arm(&mut self, ticks: u32) {
+  pub(super) fn arm(&self, ticks: u32) {
     let delay = TICK * ticks;
     let executor = &self.executor;
-    let target = executor.try_spawn_user(Props::new(|| SetsReceiveTimeout), None).expect("spawn the target");
-    target.tell(delay, executor.dead_letters());
+    let timed_out = Arc::new(self.recorder("receive"));
+    let props = Props::new(move || {
+      let timed_out = Arc::clone(&timed_out);
+      SetsReceiveTimeout(move || timed_out())
+    });
+    let receiver = executor.try_spawn_user(props, None).expect("spawn the receiver");
+    for target in [receiver, self.spawn_machine(STARTS_STATE_TIMEOUT, self.recorder("fsm"))] {
+      target.tell(delay, executor.dead_letters());
+    }
     executor.run_until_idle();
-    let key = target.key();
-    executor.schedule_fsm_state_timer(key, 1, delay).expect("reserve the state timer");
     executor.arm_scatter_gather_timeout(delay, Box::new(self.recorder("gather"))).expect("reserve the gather timeout");
     self.schedule(delay);
-    self.armed = Some(key);
     self.drive();
   }
 
@@ -213,6 +267,21 @@ impl ClockSwitchWorld {
       .revolver_scheduler()
       .schedule_once(delay, Arc::new(FnSchedulerTask::new(self.recorder("wheel"))), Arc::new(InlineTaskExecutor::new()))
       .expect("schedule a task");
+  }
+
+  /// Has a thread of its own reserve the state timeout of a machine, due after
+  /// `ticks`. Returns once the thread has read the clock for the wheel.
+  pub(super) fn start_timer(&self, ticks: u32) -> HeldThread {
+    let machine = self.spawn_machine(STARTS_STATE_TIMEOUT, self.recorder("timer"));
+    let executor = self.executor.shared_arc();
+    let start = HeldThread::start(move || {
+      let timeout = Message::new(FsmTimerMark::StateTimeout { generation: 0 });
+      let (sender, delay) = (machine.clone(), TICK * ticks);
+      let reserved = executor.schedule_fsm_message(&machine, timeout, sender, delay, FsmTimerMode::Single);
+      assert!(reserved.is_ok(), "the scheduler takes the timer");
+    });
+    assert_eq!(start.go_on(), Stop::Read, "the first read tells only that the system has a clock");
+    start
   }
 
   /// Starts to install a clock that shows the shared time plus `offset` and
@@ -229,21 +298,10 @@ impl ClockSwitchWorld {
     }
   }
 
-  /// Fires every reservation that is due by the installed clock.
+  /// Fires every reservation that is due by the installed clock, and delivers
+  /// what it sends.
   pub(super) fn drive(&self) {
-    self.executor.fire_due_tasks_around(|| self.executor.fire_due_timers());
-    let Some(key) = self.armed else {
-      return;
-    };
-    let (receive, fsm) = self.executor.inner.with(|state| {
-      let receive = state.receive_timeouts.get(&key).is_some_and(|timeout| timeout.scheduled().is_some());
-      (receive, !state.fsm_timers.is_empty())
-    });
-    for (kind, pending) in [("receive", receive), ("fsm", fsm)] {
-      if !pending {
-        self.recorder(kind)();
-      }
-    }
+    self.executor.fire_due_tasks_around(|| self.executor.run_until_idle());
   }
 
   /// Returns the time at which each reservation fired.
@@ -262,7 +320,7 @@ impl ClockSwitchWorld {
 fn overlapping_clock_switches_keep_the_delay_that_is_left() {
   // The offsets of the first clock and of the clocks the two switches install.
   for (first, a, b) in [(100, 0, 0), (0, 100, 100), (100, 0, 200)] {
-    let mut world = ClockSwitchWorld::new(first);
+    let world = ClockSwitchWorld::new(first);
     world.arm(50);
     let switch_a = world.start_switch(a);
     let switch_b = world.start_switch(b);
@@ -280,29 +338,35 @@ fn overlapping_clock_switches_keep_the_delay_that_is_left() {
   }
 }
 
-type StartsTimer = fn(&FsmView<'_, u8>, Duration);
+/// Installs a clock while a drive, one tick before the reservations are due, is
+/// held after `reads` more clock reads. Returns what fired by the end of the
+/// drive and what fires later. `None` means that the drive reads the clock less
+/// often.
+fn fires_after_a_switch([first, second]: [u32; 2], reads: usize) -> Option<[Fired; 2]> {
+  let world = ClockSwitchWorld::new(first);
+  world.arm(50);
+  world.advance(49);
+  let executor = world.executor.shared_arc();
+  let drive = HeldThread::start(move || executor.fire_due_tasks_around(|| executor.run_until_idle()));
+  if !drive.go_on_over(reads) {
+    return None;
+  }
+  world.start_switch(second).finish();
+  drive.finish();
+  let during = world.fired();
+  world.advance(200);
+  Some([during, world.fired()])
+}
 
-/// The three ways to start a named timer.
-const STARTS: [StartsTimer; 3] = [
-  |view, delay| view.start_single_timer("timer", Message::new("timer"), delay),
-  |view, delay| view.start_timer_with_fixed_delay("timer", Message::new("timer"), delay),
-  |view, delay| view.start_timer_at_fixed_rate("timer", Message::new("timer"), delay),
-];
-
-/// Starts its timer when it is told a delay, and calls `arrived` for the
-/// message of the timer.
-fn timed_machine(start: StartsTimer, arrived: Arc<impl Fn() + Send + Sync + 'static>) -> Fsm<u8, ()> {
-  let mut machine = Fsm::new();
-  machine.start_with(0, ());
-  machine.when(0, move |_: &mut ActorContext<'_>, view: &FsmView<u8>, message: &Message, _: &()| {
-    match message.downcast_ref::<Duration>() {
-      | Some(delay) => start(view, *delay),
-      | None => arrived(),
-    }
-    Some(FsmState::stay())
-  });
-  machine.initialize();
-  machine
+/// A drive reads the clock before it looks for what is due. It does not hold a
+/// time of the replaced clock against what the switch has moved.
+#[test]
+fn a_clock_switch_during_a_drive_neither_hastens_nor_delays_a_reservation() {
+  for clocks in [[100, 0], [0, 100]] {
+    let fired: Vec<[Fired; 2]> = (0..).map_while(|reads| fires_after_a_switch(clocks, reads)).collect();
+    let all_on_time = [Fired::new(), KINDS.map(|kind| (kind, 50)).into()];
+    assert_eq!(fired, vec![all_on_time; fired.len()], "for the offsets {clocks:?}");
+  }
 }
 
 /// Returns when the message of a machine's timer of 50 ticks arrives if another
@@ -316,10 +380,7 @@ fn arrives_after_a_switch(
   [reads, switch_reads]: [usize; 2],
 ) -> Option<Fired> {
   let world = ClockSwitchWorld::new(first);
-  let arrived = Arc::new(world.recorder("named"));
-  let props = Props::new(move || timed_machine(start, Arc::clone(&arrived)));
-  let machine = world.executor.try_spawn_user(props, None).expect("spawn the machine");
-  world.executor.run_until_idle();
+  let machine = world.spawn_machine(start, world.recorder("timer"));
   machine.tell(TICK * 50, world.executor.dead_letters());
   let executor = world.executor.shared_arc();
   let drive = HeldThread::start(move || executor.run_until_idle());
@@ -330,10 +391,7 @@ fn arrives_after_a_switch(
   switch.go_on_over(switch_reads);
   drive.finish();
   switch.finish();
-  for _ in 0..200 {
-    world.advance(1);
-    world.executor.run_until_idle();
-  }
+  world.advance(200);
   Some(world.fired())
 }
 
@@ -350,7 +408,7 @@ fn a_clock_switch_while_a_machine_starts_its_timer_keeps_the_delay() {
         let arrived: Vec<Fired> =
           (0..).map_while(|reads| arrives_after_a_switch(clocks, start, [reads, switch_reads])).collect();
         let case = format!("for the offsets {clocks:?}, way {way}, a switch held after {switch_reads} more reads");
-        assert_eq!(arrived, vec![[("named", 50)].into(); arrived.len()], "{case}");
+        assert_eq!(arrived, vec![[("timer", 50)].into(); arrived.len()], "{case}");
       }
     }
   }
