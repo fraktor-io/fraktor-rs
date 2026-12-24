@@ -36,7 +36,7 @@ use super::{
   cell::{CellActivity, ChildRecord},
   child_names::ChildNames,
   dispatcher_mailbox::{BuiltMailbox, MailboxPlan},
-  executor_value::{ActorEntry, ActorKey, ExecutorState, ParentEntry, SharedTables, TERMINATED_MESSAGE},
+  executor_value::{ActorEntry, ExecutorState, ParentEntry, SharedTables, TERMINATED_MESSAGE},
   guardian::Guardian,
   live_actors::ReservedName,
   routing::DeferredPool,
@@ -56,13 +56,13 @@ use crate::kernel::{
     supervision::{ErrorCause, SupervisorStrategy},
     Props,
   },
-  dispatch::{calling_thread::ManualTask, mailbox::Mailbox, SystemMessage, INTERNAL_DISPATCHER_ID},
-  event::{event_stream_unsubscriber::EventStreamUnsubscriber, EventStreamBusWeak},
+  dispatch::{calling_thread::ManualTask, mailbox::Mailbox, SystemMessage},
   execution_host::{catch_unwind, describe_panic_payload, resume_panic},
-  message::Envelope,
   sync::{Arc, LockCell},
 };
 
+mod supervise;
+mod system_actor;
 #[cfg(feature = "test-support")]
 mod test_actor;
 
@@ -970,129 +970,6 @@ impl SharedTables {
       self.publish_now_supervising(parent, &child);
     }
     Ok(child)
-  }
-
-  /// Starts a named actor below `/system`, as `systemActorOf` attaches a
-  /// child to the system guardian (`ActorSystem.scala:941-942`). The system
-  /// guardian supervises it with the default strategy, as Pekko's
-  /// `systemGuardianStrategy` does (`ActorRefProvider.scala:539`).
-  pub(crate) fn try_spawn_system_actor(&self, props: Props, name: &str) -> Result<ActorRef, ActorCreationError> {
-    let system_guardian = self.system_guardian.clone();
-    self.try_spawn_child_from_weak(&system_guardian, props, Some(name), SupervisorStrategy::default_strategy())
-  }
-
-  /// Starts an [`EventStreamUnsubscriber`] actor below `/system` on
-  /// `pekko.actor.internal-dispatcher` (`EventStreamUnsubscriber.scala:85-90`).
-  ///
-  /// Installed immediately via [`install_system_actor`](Self::install_system_actor)
-  /// like the dead letter listener so its mailbox is live before `/system`
-  /// itself becomes an actor in step 3 (#2446).
-  pub(crate) fn start_event_stream_unsubscriber(&self, name: &str, bus: EventStreamBusWeak, debug: bool) -> ActorRef {
-    self.assert_running();
-    assert!(!self.inner.with(|s| s.lifecycle.is_down(Guardian::System)), "{TERMINATED_MESSAGE}");
-    let props =
-      Props::new(move || EventStreamUnsubscriber::new(bus.clone(), debug)).with_dispatcher(INTERNAL_DISPATCHER_ID);
-    let plan = self.plan_mailbox_of(&props);
-    let mailbox = match self.build_mailbox(plan, false, false) {
-      | Ok(built) => built,
-      | Err(payload) => resume_panic(payload),
-    };
-    let path = self.root.with_child("system").with_child(name);
-    let self_ref = ActorRef::for_mailbox(Self::spawn_actor_id(&self.inner, &path), path, Arc::clone(&mailbox.1));
-    let parent = self.system_guardian.clone();
-    let strategy = SupervisorStrategy::default_strategy();
-    self.install_system_actor(self_ref, mailbox, parent, strategy, SpawnOrigin::Inherited, props)
-  }
-
-  /// Handles a child's `Supervise` in the run of its parent `cell`
-  /// (`ActorCell.scala:712-733`): a parent that stops leaves the child
-  /// unstarted. Any other puts it in its place, starts it and logs
-  /// `now supervising`.
-  ///
-  /// A start that panics fails the parent (`ActorCell.scala:541-544`). The child
-  /// then keeps its name and never starts, and the parent does not wait for it
-  /// (`dungeon/Children.scala:132-146`).
-  pub(super) fn handle_supervise(&self, cell: &mut ActorCell, mailbox: &Mailbox<ActorCell>, child: &ActorRef) {
-    let parent = cell.self_ref();
-    if self.is_terminating(&parent) {
-      self.abort_unstarted_child(child.key());
-      return;
-    }
-    self.tree.init_child(child);
-    match catch_unwind(|| self.point_child(child.key())) {
-      | Ok(()) => self.publish_now_supervising(&parent, child),
-      | Err(payload) => self.fail_with_panic(cell, mailbox, payload),
-    }
-  }
-
-  /// Publishes `now supervising` for `parent` when lifecycle debugging is on
-  /// (`ActorCell.supervise`).
-  fn publish_now_supervising(&self, parent: &ActorRef, child: &ActorRef) {
-    if self.is_debug_lifecycle() {
-      self.publish_debug(parent, &format!("now supervising {child}"));
-    }
-  }
-
-  pub(super) fn point_child(&self, child: ActorKey) {
-    let pending = self.inner.with(|s| {
-      let entry = s.actors.get_mut(&child)?;
-      Some((entry.self_ref.clone(), Arc::clone(&entry.mailbox), entry.deferred_pool.take()))
-    });
-    if let Some((child, mailbox, pool)) = pending {
-      // The guardian builds the queue before it starts the head's routees,
-      // as `newCell` runs before `cell.start()` (`RepointableActorRef.scala:112-131`).
-      // A queue that throws leaves the actor a plain cell whose `Create`
-      // fails (`initWithFailure`): a router head gets no routees and routes
-      // nothing, so what is sent to it dies with it.
-      let refused = |envelope: Envelope| {
-        let (_, message, sender) = envelope.into_parts();
-        self.route_undeliverable(message, sender, child.clone());
-      };
-      if let Some(failure) = mailbox.build_unstarted_queue(refused, || child.report_unless(false, &mailbox)) {
-        Self::hold_creation_failure(&mailbox, Some(failure));
-        drop(pool);
-        child.clear_routed_routees();
-        FailStartOnUnwind::guard(&mailbox, Mailbox::point_and_enqueue_create);
-        return;
-      }
-      match pool {
-        | Some(DeferredPool::Prepared(pool, retry)) => {
-          // A routee that the initial resize cannot create fails the head's
-          // creation, as a queue that throws does. Keep the plan so a parent's
-          // `Restart` retries pool initialization once the failed attempt's
-          // children have stopped.
-          if let Err(error) = self.start_pool_routees(&child, pool) {
-            Self::hold_creation_failure(&mailbox, Some(Box::new(error)));
-            child.clear_routed_routees();
-            let displaced = self.inner.with(|s| match s.actors.get_mut(&child.key()) {
-              | Some(entry) => entry.deferred_pool.replace(DeferredPool::Retry(retry)),
-              | None => Some(DeferredPool::Retry(retry)),
-            });
-            drop(displaced);
-            FailStartOnUnwind::guard(&mailbox, Mailbox::point_and_enqueue_create);
-            return;
-          }
-        },
-        | Some(DeferredPool::OnSupervise(plan)) => {
-          let guardian = plan.guardian.clone();
-          if let Err(error) = self.start_planned_pool(&child, *plan) {
-            self.fail_guardian_for_routees(&guardian, &child, error);
-            return;
-          }
-        },
-        | Some(DeferredPool::Retry(plan)) => {
-          let displaced = self.inner.with(|s| match s.actors.get_mut(&child.key()) {
-            | Some(entry) => entry.deferred_pool.replace(DeferredPool::Retry(plan)),
-            | None => Some(DeferredPool::Retry(plan)),
-          });
-          drop(displaced);
-        },
-        | None => {},
-      }
-      child.open_routing_if_empty_after(|| {
-        FailStartOnUnwind::guard(&mailbox, Mailbox::point_and_enqueue_create);
-      });
-    }
   }
 
   /// Returns the path for the next unnamed child of `parent`, under the name

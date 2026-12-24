@@ -398,7 +398,7 @@ impl EventStream {
           );
           self.publish(Debug::new(String::from(LOG_SOURCE), DEBUG_LOG_CLASS, &initialized));
         }
-        self.register_initial_subscribers(unsubscriber, subscribers);
+        Self::register_initial_subscribers(unsubscriber, subscribers);
         true
       },
       | Err(present) => {
@@ -457,7 +457,7 @@ impl EventStream {
   /// The table is already read when this is called, so no lock is held while
   /// sending. Registering a subscriber twice is harmless because `context.watch`
   /// is idempotent and `unsubscribe_all` removes it once on termination.
-  fn register_initial_subscribers(&self, unsubscriber: ActorRef, subscribers: Vec<ActorRef>) {
+  fn register_initial_subscribers(unsubscriber: ActorRef, subscribers: Vec<ActorRef>) {
     for subscriber in subscribers {
       unsubscriber.tell(Register::new(subscriber), unsubscriber.no_sender());
     }
