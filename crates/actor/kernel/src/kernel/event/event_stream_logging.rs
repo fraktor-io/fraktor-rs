@@ -366,11 +366,7 @@ impl EventStream {
     let limit = WaitDeadline::At(started.saturating_add(timeout));
     let ask = logger.ask_with_timeout(InitializeLogger::new(self.bus.clone()), Timeout::new(timeout));
     let system = self.system();
-    if system.has_default_pool() {
-      let _remaining = self.drive_until(Some(started), timeout, || ask.is_completed());
-    } else {
-      let _completed = limit.drive(|| system.run_one(), || ask.is_completed());
-    }
+    let _completed = limit.drive(|| system.run_one(), || ask.is_completed());
     match ask.try_await_until(limit) {
       | Ok(response) => Ok(response),
       | Err(AskError::WaitTimedOut | AskError::AskTimedOut(_)) => Err(None),

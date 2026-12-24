@@ -197,8 +197,17 @@ fn a_read_from_inside_an_element_equality_succeeds() {
   assert!(watched.contains(&Probe { value: 1, mutate: false }));
   assert!(watched.contains_all(&[Probe { value: 1, mutate: false }]));
   assert!(!watched.contains(&Probe { value: 2, mutate: false }));
+  assert!(watched.remove(&Probe { value: 1, mutate: false }));
+  assert!(watched.is_empty());
+
+  watched.put(Probe { value: 1, mutate: false });
+  assert!(watched.remove_all(&[Probe { value: 1, mutate: false }]));
+  assert!(watched.is_empty());
+
+  watched.put(Probe { value: 1, mutate: false });
+  assert!(watched.retain_all(&[Probe { value: 2, mutate: false }]));
   WATCHED.with(|slot| *slot.borrow_mut() = None);
-  assert_eq!(watched.len(), 1);
+  assert!(watched.is_empty());
 }
 
 // Pekko's `LinkedList.contains` walks the list while `equals` runs; an

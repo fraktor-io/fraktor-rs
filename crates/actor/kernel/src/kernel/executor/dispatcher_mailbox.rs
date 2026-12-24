@@ -201,10 +201,9 @@ impl SharedTables {
   /// it once `dispatchers` is installed.
   fn default_dispatcher_under(&self, dispatchers: &Dispatchers) -> String {
     self.inner.with(|s| {
-      match s
-        .dispatch_settings
-        .resolve_dispatcher_with_fallback(DEFAULT_DISPATCHER_ID, |target| dispatchers.has_dispatcher(target))
-      {
+      match s.dispatch_settings.resolve_dispatcher_with_fallback(DEFAULT_DISPATCHER_ID, |target| {
+        dispatchers.has_dispatcher(target) || s.deployer.has_pool_dispatcher(target)
+      }) {
         | Ok(Some((resolved, _))) => resolved.to_string(),
         | Ok(None) | Err(_) => DEFAULT_DISPATCHER_ID.to_string(),
       }
