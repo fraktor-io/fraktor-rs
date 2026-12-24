@@ -451,6 +451,32 @@ impl ActorTree {
     self.state.with(|state| state.node(parent_path)?.below.get(name)?.cell().cloned())
   }
 
+  /// Resolves `path` in the tree, matching a cell child first and falling back
+  /// to a function reference, subject to `requested`
+  /// (`ActorRefProvider.scala:636-655`, `ActorRef.scala:400-420`,
+  /// `dungeon/Children.scala:230-245`).
+  ///
+  /// Does not check whether the matched actor has closed its mailbox: a child
+  /// stays reachable until its parent handles its termination and removes its
+  /// name (`dungeon/FaultHandling.scala:327-328`).
+  pub(crate) fn resolve_path(&self, path: &ActorPath, requested: UidSelector) -> Option<ActorRef> {
+    self.state.with(|state| {
+      let node = state.node(path)?;
+      let picked = SingleChild::pick_from(
+        ParentCell::Current,
+        node.cell().map(ActorRef::actor_uid),
+        node.function_ref().map(ActorRef::actor_uid),
+        requested,
+      );
+      match picked {
+        | SingleChild::Cell => node.cell(),
+        | SingleChild::FunctionRef => node.function_ref(),
+        | SingleChild::Nobody => None,
+      }
+      .cloned()
+    })
+  }
+
   /// Returns the child of `parent` named `name` that `requested` admits,
   /// matching a cell child first and falling back to a function reference.
   ///

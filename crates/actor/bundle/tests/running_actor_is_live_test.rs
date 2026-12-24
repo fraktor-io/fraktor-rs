@@ -212,7 +212,7 @@ fn a_path_leads_to_an_actor_between_two_messages() {
   assert_eq!(running.system.resolve_actor_ref(&path), running.actor);
 
   running.end();
-  assert_ne!(running.system.resolve_actor_ref(&path), running.actor);
+  running.drive_until("the path leaves the tree", |running| running.system.resolve_actor_ref(&path) != running.actor);
 }
 
 #[test]

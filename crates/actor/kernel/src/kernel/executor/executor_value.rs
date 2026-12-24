@@ -79,6 +79,7 @@ use crate::kernel::actor::actor_ref::next_actor_ref;
 use crate::kernel::actor::actor_ref::ActorRef;
 use crate::kernel::actor::actor_ref::ActorRefKind;
 use crate::kernel::actor::actor_ref::SystemRoute;
+use crate::kernel::actor::actor_ref::UidSelector;
 use crate::kernel::actor::actor_ref_provider::BubbleWalker;
 use crate::kernel::actor::actor_selection::ActorSelection;
 use crate::kernel::actor::actor_selection::ActorSelectionMessage;
@@ -2556,12 +2557,7 @@ impl SharedTables {
     {
       return listener;
     }
-    if let Some(reference) = self.live_actor_at(path).filter(uid_matches) {
-      return reference;
-    }
-    if let Some(reference) =
-      self.inner.with(|s| s.function_refs.iter().find(|r| r.has_path(path) && uid_matches(r)).cloned())
-    {
+    if let Some(reference) = self.tree.resolve_path(path, UidSelector::from_raw(expected_uid)) {
       return reference;
     }
     // The root guardian answers `temp` with the container of the temporary
@@ -6830,14 +6826,6 @@ impl SharedTables {
   /// Returns whether `target` can still be watched for its end.
   pub(super) fn is_live(&self, target: &ActorRef) -> bool {
     self.inner.with(|s| s.has_live_actor(target.key()) || s.function_refs.contains(target))
-  }
-
-  /// Returns the handle of the live actor at `path`.
-  fn live_actor_at(&self, path: &ActorPath) -> Option<ActorRef> {
-    self.inner.with(|s| {
-      let mut at_path = s.actors.values().map(|entry| &entry.self_ref).filter(|self_ref| self_ref.has_path(path));
-      at_path.find(|self_ref| s.has_live_actor(self_ref.key())).cloned()
-    })
   }
 
   /// Returns whether `target` is one of the system's guardians.

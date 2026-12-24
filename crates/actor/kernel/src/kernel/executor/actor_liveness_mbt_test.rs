@@ -44,6 +44,7 @@ use core::result;
 use core::time::Duration;
 use std::io;
 use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::Mutex;
 use std::thread;
 use std::thread_local;
 
@@ -104,6 +105,7 @@ struct ActorState {
   queued: bool,
   mailbox_closed: bool,
   in_table: bool,
+  held_by_parent: bool,
   live: bool,
   found: bool,
 }
@@ -185,6 +187,28 @@ impl Actor for StoppingActor {
   }
 }
 
+struct HoldParentActor {
+  child_tx: Sender<ActorRef>,
+  entered_tx: Sender<()>,
+  release_rx: Arc<Mutex<Option<Receiver<()>>>>,
+}
+
+impl Actor for HoldParentActor {
+  fn pre_start(&mut self, ctx: &mut ActorContext<'_>) -> result::Result<(), ActorError> {
+    let child = ctx.actor_of(Props::new(|| StoppingActor).with_mailbox(MAILBOX), "asked-about").expect("spawn child");
+    self.child_tx.send(child).ok();
+    Ok(())
+  }
+
+  fn receive(&mut self, _ctx: &mut ActorContext<'_>, _message: Message) -> result::Result<(), ActorError> {
+    self.entered_tx.send(()).ok();
+    if let Some(rx) = self.release_rx.lock().unwrap().take() {
+      rx.recv().ok();
+    }
+    Ok(())
+  }
+}
+
 /// The thread that runs the actor.
 struct Worker {
   orders: Sender<()>,
@@ -220,12 +244,23 @@ type Reached = Rc<RefCell<BTreeSet<(String, &'static str, &'static str)>>>;
 struct LivenessDriver {
   // Dropped first, so that the worker passes the places that are left.
   worker: Worker,
+  parent_release: Option<Sender<()>>,
+  parent_done: Option<Receiver<()>>,
   question: Question,
   reached: Reached,
   executor: Executor,
+  parent: ActorRef,
   actor: ActorRef,
   mailbox: Arc<Mailbox<ActorCell>>,
   at: &'static str,
+}
+
+impl Drop for LivenessDriver {
+  fn drop(&mut self) {
+    if let Some(tx) = self.parent_release.take() {
+      tx.send(()).ok();
+    }
+  }
 }
 
 fn mismatch(message: String) -> io::Error {
@@ -239,14 +274,65 @@ impl LivenessDriver {
     let mut mailboxes = DispatchSettings::new();
     mailboxes.set_mailbox_kind(MAILBOX, MailboxKind::Custom(Arc::new(StoppingQueues), MailboxSemantics::Unbounded));
     executor.set_dispatch_settings(mailboxes);
-    executor.on_termination(|_| stop_at(TOLD));
-    let actor = executor
-      .try_spawn_user(Props::new(|| StoppingActor).with_mailbox(MAILBOX), Some("asked-about"))
-      .expect("the actor is created");
+    let (child_tx, child_rx) = mpsc::channel();
+    let (entered_tx, entered_rx) = mpsc::channel();
+    let (release_tx, release_rx) = mpsc::channel();
+    let release_rx = Arc::new(Mutex::new(Some(release_rx)));
+    let parent = executor
+      .try_spawn_user(
+        Props::new(move || HoldParentActor {
+          child_tx: child_tx.clone(),
+          entered_tx: entered_tx.clone(),
+          release_rx: Arc::clone(&release_rx),
+        }),
+        Some("parent"),
+      )
+      .expect("the parent is created");
     executor.run_until_idle();
+    let actor = child_rx.recv().expect("the child is created");
+    let asked_key = actor.key();
+    executor.on_termination(move |ended| {
+      if ended.key() == asked_key {
+        stop_at(TOLD);
+      }
+    });
+    // Hold parent inside `receive` on its own thread so DeathWatchNotification
+    // waits until `parentRemoves` (#2607).
+    parent.tell(1_u32, executor.dead_letters());
+    let shared_for_parent = executor.shared_arc();
+    let (done_tx, done_rx) = mpsc::channel();
+    thread::spawn(move || {
+      shared_for_parent.run_until_idle();
+      done_tx.send(()).ok();
+    });
+    entered_rx.recv_timeout(dilated(PATIENCE)).expect("parent entered receive");
     let mailbox = executor.mailbox_of(&actor).expect("a live actor has a mailbox");
     let worker = Worker::spawn(executor.shared_arc());
-    Self { worker, question, reached, executor, actor, mailbox, at: PARKED }
+    Self {
+      worker,
+      parent_release: Some(release_tx),
+      parent_done: Some(done_rx),
+      question,
+      reached,
+      executor,
+      parent,
+      actor,
+      mailbox,
+      at: PARKED,
+    }
+  }
+
+  /// Releases the parent so it handles `DeathWatchNotification` and removes the
+  /// child's name from its children container.
+  fn parent_removes(&mut self) -> Result {
+    if let Some(tx) = self.parent_release.take() {
+      tx.send(()).ok();
+    }
+    if let Some(rx) = self.parent_done.take() {
+      rx.recv_timeout(dilated(PATIENCE))
+        .map_err(|error| mismatch(format!("the parent worker did not finish: {error}")))?;
+    }
+    Ok(())
   }
 
   /// Lets the run go on to its next place.
@@ -275,6 +361,7 @@ impl State<LivenessDriver> for LivenessState {
         queued: driver.mailbox.has_messages(),
         mailbox_closed: driver.mailbox.is_closed(),
         in_table: executor.has_entry(actor),
+        held_by_parent: executor.child_of(&driver.parent, actor.path().name()).as_ref() == Some(actor),
         live: (driver.question)(executor, actor),
         found: executor.resolve_actor_ref(&actor.path()) == *actor,
       },
@@ -299,6 +386,7 @@ impl Driver for LivenessDriver {
         self.executor.mark_fatal();
         self.executor.stop_all();
       },
+      | "parentRemoves" => self.parent_removes()?,
       | "startsRun" | "takes" | "findsNothing" | "receiveReturns" | "postStopReturns" | "closes" | "leaves" => {
         self.go_on()?;
       },
@@ -320,7 +408,7 @@ fn actor_liveness_mbt() {
 
   // The traces are random; the replay counts only when it took each step at
   // each place and to each place that the model knows.
-  let wanted: [(&str, &[(&str, &str)]); 10] = [
+  let wanted: [(&str, &[(&str, &str)]); 11] = [
     ("sends", &[(PARKED, PARKED), (BETWEEN, BETWEEN), (MESSAGE, MESSAGE), (HOOK, HOOK), (STOPPED, STOPPED)]),
     ("asksToStop", &[(PARKED, PARKED), (BETWEEN, BETWEEN), (MESSAGE, MESSAGE)]),
     ("startsRun", &[(PARKED, BETWEEN), (PARKED, HOOK)]),
@@ -330,6 +418,7 @@ fn actor_liveness_mbt() {
     ("postStopReturns", &[(HOOK, STOPPED), (HOOK, OVER)]),
     ("closes", &[(STOPPED, TOLD), (STOPPED, OVER)]),
     ("leaves", &[(TOLD, OVER)]),
+    ("parentRemoves", &[(OVER, OVER)]),
     ("cutsOff", &[(PARKED, OVER), (BETWEEN, BETWEEN), (MESSAGE, MESSAGE), (HOOK, HOOK), (STOPPED, STOPPED)]),
   ];
   let reached = reached.borrow();
@@ -364,7 +453,7 @@ fn actor_liveness_mbt_rejects_each_mutant() {
       name: "lives-in-its-mailbox-or-a-frame",
       from: QUESTION,
       to: "pure def isLive(a: Actor): bool = a.at == Parked or runsAFrame(a)",
-      differs: |model, rust| !model.actor.live && !model.actor.found && rust.actor.live && rust.actor.found,
+      differs: |model, rust| !model.actor.live && rust.actor.live,
     }],
     driver,
   );
@@ -438,11 +527,21 @@ fn actor_liveness_mbt_rejects_each_mutant() {
       (
         Mutant {
           name: "a-forced-end-keeps-the-table",
-          from: "              inTable: false }),",
-          to: "              inTable: true }),",
+          from: "              inTable: false, heldByParent: false }),",
+          to: "              inTable: true, heldByParent: false }),",
           differs: |model, rust| model.actor.in_table && !rust.actor.in_table,
         },
         "cutsOff",
+      ),
+      // Lookup before #2607 asks for a live actor instead of the parent's container.
+      (
+        Mutant {
+          name: "lookup-asks-for-a-live-actor",
+          from: "found: after.heldByParent,",
+          to: "found: after.inTable and answer,",
+          differs: |model, rust| !model.actor.found && rust.actor.found && rust.actor.held_by_parent,
+        },
+        "closes",
       ),
     ],
     driver,
