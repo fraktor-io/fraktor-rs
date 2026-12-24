@@ -1,5 +1,5 @@
 {
-  "spec": "crates/persistence/kernel/specs/persistence_recovery_and_journal.qnt",
+  "spec": "crates/persistence/kernel/specs/interface/persistence_recovery_and_journal_contract.qnt",
   "main": "persistence_recovery_and_journal",
   "invariant": "invariant",
   "max_steps": 8,

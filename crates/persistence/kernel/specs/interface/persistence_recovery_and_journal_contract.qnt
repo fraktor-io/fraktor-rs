@@ -403,10 +403,11 @@ module persistence_recovery_and_journal {
     }
   }
 
-  // Stash an incoming command while recovering or persisting (within capacity 2).
+  // Stash an incoming command while recovering, persisting, or ready with waiting commands
+  // (within capacity 2, preserving FIFO order behind the stash: `Eventsourced.scala:280-313`).
   action stashCommand(cmd: str): bool = all {
     lastAction' = StashCommand({ cmd: cmd }),
-    (phase == "recovering" or phase == "persisting"),
+    (phase == "recovering" or phase == "persisting" or (phase == "ready" and stashedCount > 0)),
     not(stopPending),
     stashedCount < 2,
     phase' = phase,
@@ -849,7 +850,7 @@ module persistence_recovery_and_journal {
     ackReplayBatch,
     failReplayBatch,
     all {
-      phase == "recovering" or phase == "persisting",
+      phase == "recovering" or phase == "persisting" or (phase == "ready" and stashedCount > 0),
       not(stopPending),
       stashedCount < 2,
       nondet cmd = Set("c1", "c2").oneOf()
@@ -900,6 +901,7 @@ module persistence_recovery_and_journal {
   val numberIsNotReused = (phase == "ready") implies lastSeq >= usedSeq
   val snapshotRecommendationMatchesCoverage =
     snapshotRecommended == (lastRecommendedSeq > lastSavedSnapshotSeq)
+  val readyNeverJumpsStash = not(lastOutcome == "commandReady" and stashedCount > 0)
   val invariant =
     positionAtLeastHighest
       and noBatchOnEmptySnapshot
@@ -913,6 +915,7 @@ module persistence_recovery_and_journal {
       and wrongAnswerFailsWrite
       and numberIsNotReused
       and snapshotRecommendationMatchesCoverage
+      and readyNeverJumpsStash
 
   run snapshotFourReplayTest =
     init.then(start(false)).then(acceptSnapshot(4)).then(receiveHighest(15))
@@ -1011,6 +1014,17 @@ module persistence_recovery_and_journal {
       .then(startPersist).then(stashCommand("c1")).then(stashCommand("c2"))
       .then(timeoutWrite).then(backoffElapsed)
       .then(receiveHighest(15))
+      .then(popStashed).then(popStashed)
+      .expect(invariant and phase == "ready" and stashedCount == 0 and deliveredCommands == ["c1", "c2"])
+
+  run readyCommandStashesBehindWaitingTest =
+    init.then(start(true)).then(stashCommand("c1")).then(receiveHighest(0))
+      .then(stashCommand("c2"))
+      .expect(invariant and phase == "ready" and stashedCount == 2 and lastOutcome == "commandStashed")
+
+  run readyCommandWaitsBehindStashTest =
+    init.then(start(true)).then(stashCommand("c1")).then(receiveHighest(0))
+      .then(stashCommand("c2"))
       .then(popStashed).then(popStashed)
       .expect(invariant and phase == "ready" and stashedCount == 0 and deliveredCommands == ["c1", "c2"])
 

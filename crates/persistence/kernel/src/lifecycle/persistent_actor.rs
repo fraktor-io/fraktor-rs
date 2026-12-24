@@ -344,9 +344,18 @@ impl<M> PersistentActor<M> {
     pager.next_read()
   }
 
-  /// Routes an incoming command according to [`EffectorPhase::on_command`].
+  /// Routes an incoming command according to [`EffectorPhase::on_command`], keeping FIFO order
+  /// behind any commands still waiting in the stash.
   pub fn on_command(&mut self, command: M) -> PersistenceOutcome<M> {
     match self.phase.on_command(self.stash.len() as u64, self.config.stash_capacity.get()) {
+      | CommandDecision::Handle if !self.stash.is_empty() => {
+        if (self.stash.len() as u64) < self.config.stash_capacity.get() {
+          self.stash.push_back(command);
+          PersistenceOutcome::CommandStashed
+        } else {
+          PersistenceOutcome::StashOverflow(command)
+        }
+      },
       | CommandDecision::Handle => PersistenceOutcome::CommandReady(command),
       | CommandDecision::Stash => {
         self.stash.push_back(command);

@@ -421,6 +421,32 @@ fn stash_unstash_and_retention_work_end_to_end() {
   assert!(cmds.iter().any(|c| matches!(c, PersistenceCommand::DeleteMessages { to_sequence_nr: 2, .. })));
 }
 
+#[test]
+fn ready_actor_with_stashed_command_does_not_deliver_newer_command_first() {
+  let mut config = PersistenceConfig::new("p1".into());
+  config.recovery = Recovery::None;
+  config.stash_capacity = NonZeroU64::new(2).unwrap();
+  let mut actor: PersistentActor<String> = PersistentActor::new(config, writer("w1"));
+  assert_eq!(actor.on_command("A".into()), PersistenceOutcome::CommandStashed);
+
+  let (_outcomes, cmds) = actor.start();
+  let [PersistenceCommand::ReadHighestSequenceNr { session_id, .. }] = cmds.as_slice() else {
+    panic!("expected ReadHighestSequenceNr, got {cmds:?}");
+  };
+  let _ = actor.on_highest_sequence_nr(*session_id, Ok(0));
+  assert_eq!(actor.phase(), EffectorPhase::Ready);
+
+  // Command B arrives before A has been popped from the stash: B must wait behind A.
+  assert_eq!(actor.on_command("B".into()), PersistenceOutcome::CommandStashed);
+  // Stash is now at capacity 2; command C must overflow rather than jump ahead of A.
+  assert_eq!(actor.on_command("C".into()), PersistenceOutcome::StashOverflow("C".into()));
+  assert_eq!(actor.pop_stashed(), Some("A".into()));
+  assert_eq!(actor.pop_stashed(), Some("B".into()));
+  assert_eq!(actor.pop_stashed(), None);
+  // Once the stash is empty, a new command is immediately ready.
+  assert_eq!(actor.on_command("D".into()), PersistenceOutcome::CommandReady("D".into()));
+}
+
 struct StubJournal;
 impl JournalPort for StubJournal {
   type WriteFuture<'a> = Ready<WriteResult>;
