@@ -16,17 +16,18 @@
 
 //! Replays `broadcast_hub_contract.qnt` against a BroadcastHub.
 
-use crate::{
-  audience::{Audience, Hub, Reader, Seen},
-  replay::{
-    assert_each_is_caught, observed, Broken, Compared, Defect, Outcome, Picks, Replay, SharedLog, Stage, Walks, AT_REST,
-  },
-};
 use fraktor_stream_kernel::kernel::{
   error::StreamError,
   hub::{BroadcastHub, BroadcastHubConsumer, HubPeerStatus, HubPoll},
 };
 use quint_connect::{runner::run_test, Config, Driver, Result, Step};
+
+use super::{
+  audience::{Audience, Hub, Reader, Seen},
+  replay::{
+    assert_each_is_caught, observed, Broken, Compared, Defect, Outcome, Picks, Replay, SharedLog, Stage, Walks, AT_REST,
+  },
+};
 
 impl Reader for BroadcastHubConsumer<i64> {
   fn id(&self) -> usize {

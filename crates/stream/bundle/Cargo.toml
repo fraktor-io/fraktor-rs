@@ -21,7 +21,7 @@ path = "tests/integration.rs"
 
 [[test]]
 name = "hub_contract"
-path = "tests/hub_contract/main.rs"
+path = "tests/hub_contract_replays.rs"
 
 [lints]
 workspace = true

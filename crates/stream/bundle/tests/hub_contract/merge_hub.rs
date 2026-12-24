@@ -22,7 +22,7 @@ use fraktor_stream_kernel::kernel::hub::{HubPeerStatus, HubPoll, MergeHub, Merge
 use quint_connect::{runner::run_test, Config, Driver, Result, Step};
 use serde::Deserialize;
 
-use crate::replay::{
+use super::replay::{
   assert_each_is_caught, observed, Broken, Compared, Defect, Observation, Outcome, Picks, Replay, SharedLog, Stage,
   Walks, AT_REST,
 };

@@ -24,7 +24,7 @@ use fraktor_stream_kernel::kernel::{
 };
 use serde::Deserialize;
 
-use crate::replay::{Observation, Picks};
+use super::replay::{Observation, Picks};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
 #[serde(tag = "tag")]

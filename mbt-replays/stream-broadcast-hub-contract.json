@@ -10,7 +10,7 @@
   ],
   "package": "fraktor-stream",
   "target": "hub_contract",
-  "test": "broadcast_hub::a_broadcast_hub_keeps_the_contract",
+  "test": "hub_contract::broadcast_hub::a_broadcast_hub_keeps_the_contract",
   "job": "quint",
   "step": "Stream bundle MBT"
 }

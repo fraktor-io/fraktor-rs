@@ -30,13 +30,13 @@ use fraktor_stream_kernel::kernel::{
 use quint_connect::{runner::run_test, Config, Driver, Result, Step};
 use serde::Deserialize;
 
-use crate::{
+use super::{
   audience::{Audience, Call, Hub, Reader, Seen, Shown},
   replay::{
     assert_each_is_caught, observed, Broken, Compared, Defect, Outcome, Picks, Replay, SharedLog, Stage, Walks, AT_REST,
   },
-  test_time::TestTime,
 };
+use crate::support::TestTime;
 
 impl Reader for PartitionHubConsumer<i64> {
   fn id(&self) -> usize {

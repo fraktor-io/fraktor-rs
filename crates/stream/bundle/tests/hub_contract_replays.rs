@@ -21,10 +21,16 @@
 
 extern crate fraktor_actor;
 
-mod audience;
-mod broadcast_hub;
-mod merge_hub;
-mod partition_hub;
-mod replay;
-#[path = "../support/test_time.rs"]
-mod test_time;
+mod support {
+  mod test_time;
+
+  pub(super) use test_time::TestTime;
+}
+
+mod hub_contract {
+  mod audience;
+  mod broadcast_hub;
+  mod merge_hub;
+  mod partition_hub;
+  mod replay;
+}

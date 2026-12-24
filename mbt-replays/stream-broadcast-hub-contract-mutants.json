@@ -7,7 +7,7 @@
   "mode": "quint-connect",
   "package": "fraktor-stream",
   "target": "hub_contract",
-  "test": "broadcast_hub::a_broadcast_hub_differs_from_each_broken_contract",
+  "test": "hub_contract::broadcast_hub::a_broadcast_hub_differs_from_each_broken_contract",
   "job": "quint",
   "step": "Stream bundle MBT"
 }
