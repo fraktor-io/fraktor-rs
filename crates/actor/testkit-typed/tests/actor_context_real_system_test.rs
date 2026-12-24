@@ -28,6 +28,7 @@ use std::{
   time::Duration,
 };
 
+use crate::support::{dispatchers, setup, thread_name};
 use fraktor_actor_kernel::kernel::{
   actor::{
     actor_ref::ActorRef as ClassicActorRef,
@@ -44,7 +45,7 @@ use fraktor_actor_typed::{
   actor_ref::ActorRef,
   behavior::{
     poison_pill::{PoisonPill, PoisonPillInterceptor},
-    Behaviors, Signal,
+    Behavior, Behaviors, Signal,
   },
   props::{DispatcherSelector, Props},
 };
@@ -133,6 +134,24 @@ fn keep_and_forget_behavior_on_failure_tracks_outermost_slot_in_real_system() {
 
   actor.tell(probe.actor_ref().clone());
   assert_eq!(probe.expect_message((true, false, true)), (true, false, true));
+  kit.shutdown_test_kit();
+}
+
+#[test]
+fn execution_context_below_a_transformer_is_the_dispatcher_of_the_actor() {
+  let mut kit = ActorTestKit::with_setup("ActorContextExecutionContextRealSystem", setup(dispatchers()));
+  let probe = kit.create_test_probe::<String>();
+  let below: Behavior<ActorRef<String>> = Behaviors::receive(|ctx, reply_to: ActorRef<String>| {
+    ctx.execution_context().execute(Box::new(move || reply_to.tell(thread_name())));
+    Behaviors::same()
+  });
+  let behavior = below.transform_messages(|(reply_to,): (ActorRef<String>,)| Some(reply_to));
+  let actor = kit.spawn_with_props(behavior, DispatcherSelector::blocking());
+
+  actor.tell((probe.actor_ref().clone(),));
+  let thread = probe.receive_message();
+  let expected = "ActorContextExecutionContextRealSystem-pekko.actor.default-blocking-io-dispatcher-";
+  assert!(thread.starts_with(expected), "unexpected thread: {thread}");
   kit.shutdown_test_kit();
 }
 

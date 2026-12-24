@@ -8042,6 +8042,12 @@ nodes:
     crate: fraktor-testkit-typed
     test_file: crates/actor/testkit-typed/tests/actor_thread_spec.rs
     tests_not_counted:
+    - test: a_task_of_the_execution_context_runs_while_the_actor_processes_its_message
+      kind: auxiliary
+      reason: "Substitute runtime test for ActorThreadSpec case 2 (#426, docs/design/actor-typed-plan.md)."
+    - test: a_task_of_the_execution_context_runs_after_the_actor_has_stopped
+      kind: auxiliary
+      reason: "Substitute runtime test for ActorThreadSpec case 3 (#426, docs/design/actor-typed-plan.md)."
     - test: message_adapter_runs_mapper_on_target_actor_receive_thread_and_reads_children
       kind: auxiliary
       reason: "Substitute runtime test for ActorThreadSpec case 5 approved by owner (2026-12-15) in #426 (docs/design/actor-typed-plan.md)."

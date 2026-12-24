@@ -26,6 +26,7 @@ mod adapt_registered;
 mod any_inbox_ref;
 mod behavior_test_kit_impl;
 mod captured_log_event;
+mod controlled_executor;
 pub mod effect;
 mod effect_queue;
 mod function_ref;

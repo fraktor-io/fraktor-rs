@@ -23,7 +23,10 @@ use std::{
   time::Duration,
 };
 
-use fraktor_actor_kernel::kernel::actor::{actor_path::ActorPath, scheduler::Cancellable};
+use fraktor_actor_kernel::kernel::actor::{
+  actor_path::ActorPath,
+  scheduler::{Cancellable, TaskExecutor},
+};
 use fraktor_actor_typed::{
   actor_ref::ActorRef,
   actor_system::ActorSystemView,
@@ -114,6 +117,10 @@ impl ErasedActorContext for StartingChild {
 
   fn system(&self) -> &dyn ActorSystemView {
     self.context.system()
+  }
+
+  fn execution_context(&self) -> Arc<dyn TaskExecutor> {
+    ActorContext::execution_context(&self.context)
   }
 
   fn on_unhandled(&mut self, message: Box<dyn Any + Send>) {

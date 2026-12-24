@@ -5211,6 +5211,17 @@
     ],
     "scope": "Declare subclass links, keep the routes closed under transitivity, report the recipe of each added route, and answer whether a class reaches another."
   },
+  "typed-execution-context": {
+    "mbt": [
+      "typed-behavior-test-kit-tasks",
+      "typed-context-execution-context"
+    ],
+    "quint": [
+      "crates/actor/testkit-typed/specs/behavior_test_kit_tasks.qnt#invariant",
+      "crates/actor/typed/specs/context_execution_context.qnt#invariant"
+    ],
+    "scope": "An actor hands tasks to the execution context of its ActorContext. In a running system each task runs on the dispatcher of the actor, beside the turn that hands it over, and also after the actor has stopped. BehaviorTestKit runs the tasks after a start and after a message, in the order they came, and a child that starts hands over its tasks through ErasedActorContext."
+  },
   "typed-extension-initialization": {
     "mbt": [
       "extension-registry"

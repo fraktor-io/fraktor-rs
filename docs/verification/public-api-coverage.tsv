@@ -4139,6 +4139,7 @@ pub fn fraktor_actor_typed::context::ActorContext::classic_actor_of(&mut self, _
 pub fn fraktor_actor_typed::context::ActorContext::current_behavior(&self) -> Behavior<T>	gap-typed-runtime
 pub fn fraktor_actor_typed::context::ActorContext::delegate(&mut self, delegator: Behavior<T>, msg: T) -> Behavior<T>	typed-context-delegate
 pub fn fraktor_actor_typed::context::ActorContext::effector_scope(&mut self) -> Option<&mut EffectorScope>	persistence-typed-effector
+pub fn fraktor_actor_typed::context::ActorContext::execution_context(&self) -> Arc<dyn TaskExecutor>	typed-execution-context
 pub fn fraktor_actor_typed::context::ActorContext::forget_behavior_on_failure(&mut self)	gap-typed-runtime
 pub fn fraktor_actor_typed::context::ActorContext::keep_behavior_on_failure(&mut self, _behavior: &Behavior<T>) -> bool	gap-typed-runtime
 pub fn fraktor_actor_typed::context::ActorContext::lend_classic(&mut self, _use_classic: &mut dyn FnMut(&mut ClassicActorContext<'_>)) -> bool	gap-typed-runtime
@@ -4269,6 +4270,7 @@ pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::child
 pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::classic_actor_of(&mut self, _props: ClassicProps, _name: Option<&str>) -> Option<Result<ClassicActorRef, ActorCreationError>>	erased-actor-context-replayed
 pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::current_behavior_erased(&self) -> Option<Box<dyn Any>>	erased-context-stack
 pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::effector_scope(&mut self) -> Option<&mut EffectorScope>	persistence-typed-effector
+pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::execution_context(&self) -> Arc<dyn TaskExecutor>	typed-execution-context
 pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::forget_behavior_on_failure(&mut self)	erased-actor-context-replayed
 pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::has_heterogeneous_boundary(&self) -> bool	erased-context-access
 pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::keep_behavior_on_failure_erased(&mut self, _behavior: Box<dyn Any>) -> bool	erased-failure

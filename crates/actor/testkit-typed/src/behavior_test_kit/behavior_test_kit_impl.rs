@@ -82,15 +82,18 @@ impl<T: Send + 'static> BehaviorTestKit<T> {
         .validate_as_initial()
     };
     context.set_current_behavior(current.clone());
+    context.system().run_all_tasks();
     Self { context, current, returned: initial_behavior }
   }
 
-  /// Lets the behavior handle `message`.
+  /// Lets the behavior handle `message`, and then runs the tasks that it has
+  /// handed to its execution context.
   ///
   /// # Panics
   ///
   /// Panics with the behavior's own panic or error message, after the
-  /// behavior is sent `PostStop`, when it fails.
+  /// behavior is sent `PostStop`, when it fails. The panic of a task counts as
+  /// a failure of the behavior.
   pub fn run(&mut self, message: T) {
     if let Err(err) = self.try_run(message) {
       panic!("{err}");
@@ -107,7 +110,8 @@ impl<T: Send + 'static> BehaviorTestKit<T> {
   ///
   /// # Panics
   ///
-  /// Re-raises a panic after delivering `PostStop` when the behavior panics.
+  /// Re-raises a panic after delivering `PostStop` when the behavior or a task
+  /// panics.
   pub fn try_run(&mut self, message: T) -> Result<(), ActorError> {
     let outcome = panic::catch_unwind(AssertUnwindSafe(|| {
       let _guard = self.context.enter_actor_thread();
@@ -115,7 +119,7 @@ impl<T: Send + 'static> BehaviorTestKit<T> {
       let current = returned.clone().canonicalize(&self.current, &mut self.context)?;
       Ok((returned, current))
     }));
-    self.advance(outcome)
+    self.finish_run(outcome)
   }
 
   /// Lets the behavior handle `message` with its type erased, delivering
@@ -131,14 +135,16 @@ impl<T: Send + 'static> BehaviorTestKit<T> {
           let current = returned.clone().canonicalize(&self.current, &mut self.context)?;
           Ok((returned, current))
         }));
-        if let Err(err) = self.advance(outcome) {
+        if let Err(err) = self.finish_run(outcome) {
           panic!("{err}");
         }
       },
     }
   }
 
-  /// Lets the behavior handle the oldest message of its own inbox.
+  /// Lets the behavior handle the oldest message of its own inbox. Where that
+  /// is a wake of a piped future that stays pending, the tasks that its poll
+  /// has handed to the execution context run too.
   ///
   /// # Panics
   ///
@@ -158,7 +164,7 @@ impl<T: Send + 'static> BehaviorTestKit<T> {
           let current = returned.clone().canonicalize(&self.current, &mut self.context)?;
           Ok((returned, current))
         }));
-        if let Err(err) = self.advance(outcome) {
+        if let Err(err) = self.finish_run(outcome) {
           panic!("{err}");
         }
       },
@@ -168,6 +174,8 @@ impl<T: Send + 'static> BehaviorTestKit<T> {
           | Ok(envelope) => {
             if let Some(adapt) = envelope.poll() {
               self.run_adapted(AdaptPiped::new(adapt));
+            } else {
+              self.run_tasks();
             }
           },
           | Err(raw) => self.run_any(raw),
@@ -189,7 +197,7 @@ impl<T: Send + 'static> BehaviorTestKit<T> {
       let current = returned.clone().canonicalize(&self.current, &mut self.context)?;
       Ok((returned, current))
     }));
-    if let Err(err) = self.advance(outcome) {
+    if let Err(err) = self.finish_run(outcome) {
       panic!("{err}");
     }
   }
@@ -412,6 +420,23 @@ impl<T: Send + 'static> BehaviorTestKit<T> {
       }
     }));
     drop(stopped);
+  }
+
+  /// Ends the handling of a message. A signal runs no tasks
+  /// (`BehaviorTestKitImpl.scala:169-204`).
+  fn finish_run(&mut self, outcome: StepOutcome<T>) -> Result<(), ActorError> {
+    self.advance(outcome)?;
+    self.run_tasks();
+    Ok(())
+  }
+
+  /// Runs the tasks of the execution context. One that panics fails the
+  /// behavior.
+  fn run_tasks(&mut self) {
+    if let Err(payload) = panic::catch_unwind(AssertUnwindSafe(|| self.context.system().run_all_tasks())) {
+      self.send_post_stop_on_failure();
+      panic::resume_unwind(payload);
+    }
   }
 
   fn advance(&mut self, outcome: StepOutcome<T>) -> Result<(), ActorError> {

@@ -21,15 +21,19 @@
 //! kit's config with throughput 1. The port registers it in the test kit's
 //! `Dispatchers`, on the executors of the standard boundary, whose threads are
 //! named `<system name>-<dispatcher id>-<n>` as on the JVM. The original reads
-//! the id of the actor's `Dispatcher`; the port reads the dispatcher from the
-//! name of the thread the actor runs on. The port has no `SpawnProtocol` yet,
-//! so the test spawns through the test-local [`Spawn`](crate::support::Spawn).
+//! the id of the `Dispatcher` that an actor answers with. A [`TaskExecutor`]
+//! has no id, so the port runs a task on it and reads the dispatcher from the
+//! name of the thread. The port has no `SpawnProtocol` yet, so the test spawns
+//! through the test-local [`Spawn`](crate::support::Spawn).
+
+use std::{fmt, sync::Arc};
 
 use crate::support::{dispatchers, executors, setup, thread_name, Spawn};
-use fraktor_actor_kernel::kernel::dispatch::Throughput;
+use fraktor_actor_kernel::kernel::{actor::scheduler::TaskExecutor, dispatch::Throughput};
 use fraktor_actor_typed::{
   actor_ref::ActorRef,
   behavior::{Behavior, Behaviors},
+  context::ActorContext,
   props::{DispatcherSelector, Props},
 };
 use fraktor_testkit_typed::actor_test_kit::ActorTestKit;
@@ -37,26 +41,39 @@ use fraktor_testkit_typed::actor_test_kit::ActorTestKit;
 const SYSTEM_NAME: &str = "DispatchersDocSpec";
 const YOUR_DISPATCHER: &str = "your-dispatcher";
 
-/// `WhichDispatcher`, answered with the name of the actor's thread.
+/// `WhichDispatcher`, answered with the execution context of the actor.
 #[derive(Debug)]
-struct WhichDispatcher(ActorRef<String>);
+struct WhichDispatcher(ActorRef<Dispatcher>);
+
+/// The execution context of an actor.
+struct Dispatcher(Arc<dyn TaskExecutor>);
+
+impl fmt::Debug for Dispatcher {
+  fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+    formatter.write_str("Dispatcher")
+  }
+}
 
 /// `giveMeYourDispatcher`.
 fn give_me_your_dispatcher() -> Behavior<WhichDispatcher> {
-  Behaviors::receive_message(|WhichDispatcher(reply_to)| {
-    reply_to.tell(thread_name());
+  Behaviors::receive(|ctx: &mut dyn ActorContext<WhichDispatcher>, WhichDispatcher(reply_to)| {
+    reply_to.tell(Dispatcher(ctx.execution_context()));
     Behaviors::same()
   })
 }
 
-/// Spawns `give_me_your_dispatcher` through `spawner` with `props` and returns
-/// the name of the thread it answers on.
+/// Spawns `give_me_your_dispatcher` through `spawner` with `props`, and returns
+/// the name of a thread of the dispatcher that the child answers with.
 fn thread_of_child(kit: &ActorTestKit, spawner: &ActorRef<Spawn>, name: &str, props: impl Into<Props>) -> String {
   let spawned = kit.create_test_probe::<ActorRef<WhichDispatcher>>();
   spawner.tell(Spawn::new(give_me_your_dispatcher(), name, props, spawned.actor_ref().clone()));
-  let probe = kit.create_test_probe::<String>();
+  let probe = kit.create_test_probe::<Dispatcher>();
   spawned.receive_message().tell(WhichDispatcher(probe.actor_ref().clone()));
-  probe.receive_message()
+  let Dispatcher(dispatcher) = probe.receive_message();
+  let thread = kit.create_test_probe::<String>();
+  let reply_to = thread.actor_ref().clone();
+  dispatcher.execute(Box::new(move || reply_to.tell(thread_name())));
+  thread.receive_message()
 }
 
 fn assert_runs_on(thread: &str, dispatcher: &str) {

@@ -19,13 +19,18 @@
 //!
 //! Compile-time borrow-checker invariants (cases 1-4 and 7-9) are verified by
 //! `compile_fail` doctests on `Behaviors::setup`, `Behaviors::receive`, and
-//! `ExtensibleBehavior`. This file covers the runtime invariants for cases 5-6
-//! (message adapter and ask response mapper execution on the target actor's
-//! receive thread) and cases 7-9 (shared `ExtensibleBehavior` instances receive
-//! each actor's own `ActorContext`).
+//! `ExtensibleBehavior`. This file covers the runtime invariants for cases 2-3
+//! (a task of the actor's execution context runs while the actor is in its
+//! turn, and after the actor has stopped), cases 5-6 (message adapter and ask
+//! response mapper execution on the target actor's receive thread) and cases
+//! 7-9 (shared `ExtensibleBehavior` instances receive each actor's own
+//! `ActorContext`).
 
 use std::{
-  sync::Arc,
+  sync::{
+    mpsc::{self, Receiver},
+    Arc,
+  },
   thread::{self, ThreadId},
   time::Duration,
 };
@@ -49,6 +54,57 @@ fn echo_behavior() -> Behavior<EchoMsg> {
     msg.reply_to.tell(msg.value);
     Behaviors::same()
   })
+}
+
+// Substitute for ActorThreadSpec.scala:70-89 ("detect illegal access to
+// ActorContext from other thread when processing message"). A task cannot take
+// the context along here, so it tells the turn where it runs.
+#[test]
+fn a_task_of_the_execution_context_runs_while_the_actor_processes_its_message() {
+  let mut kit = ActorTestKit::new("ActorThreadSpecDuringMessage");
+  let probe = kit.create_test_probe::<(ThreadId, ThreadId)>();
+  let timeout = TestKitSettings::new().dilated(Duration::from_secs(5));
+
+  let actor = kit.spawn(Behaviors::receive(
+    move |ctx: &mut dyn ActorContext<ActorRef<(ThreadId, ThreadId)>>, reply_to: ActorRef<(ThreadId, ThreadId)>| {
+      let (started, task) = mpsc::channel();
+      ctx.execution_context().execute(Box::new(move || started.send(thread::current().id()).unwrap()));
+      let task_thread = task.recv_timeout(timeout).expect("the task runs while the actor waits for it");
+      reply_to.tell((thread::current().id(), task_thread));
+      Behaviors::same()
+    },
+  ));
+
+  actor.tell(probe.actor_ref().clone());
+  let (actor_thread, task_thread) = probe.receive_message();
+  assert_ne!(actor_thread, task_thread);
+  kit.shutdown_test_kit();
+}
+
+// Substitute for ActorThreadSpec.scala:91-117 ("detect illegal access to
+// ActorContext from other thread after processing message").
+#[test]
+fn a_task_of_the_execution_context_runs_after_the_actor_has_stopped() {
+  let mut kit = ActorTestKit::new("ActorThreadSpecAfterStop");
+  let probe = kit.create_test_probe::<&'static str>();
+  let probe_ref = probe.actor_ref().clone();
+  let timeout = TestKitSettings::new().dilated(Duration::from_secs(5));
+
+  let actor = kit.spawn(Behaviors::receive(move |ctx: &mut dyn ActorContext<Receiver<()>>, latch: Receiver<()>| {
+    let probe_ref = probe_ref.clone();
+    ctx.execution_context().execute(Box::new(move || {
+      latch.recv_timeout(timeout).expect("the test opens the latch");
+      probe_ref.tell("the task has run");
+    }));
+    Behaviors::stopped()
+  }));
+
+  let (latch, closed) = mpsc::channel();
+  actor.tell(closed);
+  probe.expect_terminated(&actor);
+  latch.send(()).expect("the task waits for the latch");
+  probe.expect_message("the task has run");
+  kit.shutdown_test_kit();
 }
 
 #[derive(Clone, Debug)]

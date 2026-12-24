@@ -27,7 +27,7 @@ use core::{
 
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef as ClassicActorRef;
 use fraktor_actor_kernel::kernel::actor::error::ActorCreationError;
-use fraktor_actor_kernel::kernel::actor::scheduler::Cancellable;
+use fraktor_actor_kernel::kernel::actor::scheduler::{Cancellable, TaskExecutor};
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 use fraktor_actor_kernel::kernel::actor::ActorContext as ClassicActorContext;
 use fraktor_actor_kernel::kernel::actor::Props as ClassicProps;
@@ -170,6 +170,10 @@ impl<U: Send + 'static> ActorContext<U> for ErasedContextView<'_, U> {
 
   fn system(&self) -> &dyn ActorSystemView {
     self.erased.system()
+  }
+
+  fn execution_context(&self) -> Arc<dyn TaskExecutor> {
+    self.erased.execution_context()
   }
 
   /// # Panics
@@ -399,6 +403,10 @@ impl<U: Send + 'static> ErasedActorContext for ErasedContextView<'_, U> {
 
   fn system(&self) -> &dyn ActorSystemView {
     self.erased.system()
+  }
+
+  fn execution_context(&self) -> Arc<dyn TaskExecutor> {
+    self.erased.execution_context()
   }
 
   fn on_unhandled(&mut self, message: Box<dyn Any + Send>) {
