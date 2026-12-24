@@ -97,3 +97,21 @@ fn dilated_saturates_to_duration_max_on_overflow() {
   assert_eq!(TestKitSettings::with_time_factor(1.0).dilated(Duration::MAX), Duration::MAX);
   assert_eq!(TestKitSettings::with_time_factor(f64::MIN_POSITIVE).dilated(Duration::from_secs(1)), Duration::ZERO);
 }
+
+#[test]
+fn custom_settings_are_preserved_and_dilated() {
+  let settings = TestKitSettings::with_time_factor(2.0)
+    .with_single_expect_default_timeout(Duration::from_secs(4))
+    .with_expect_no_message_default_timeout(Duration::from_millis(250))
+    .with_default_timeout(Duration::from_secs(6))
+    .with_default_actor_system_shutdown_timeout(Duration::from_secs(12))
+    .with_throw_on_shutdown_timeout(false)
+    .with_filter_leeway(Duration::from_secs(7));
+
+  assert_eq!(settings.single_expect_default_timeout(), Duration::from_secs(8));
+  assert_eq!(settings.expect_no_message_default_timeout(), Duration::from_millis(500));
+  assert_eq!(settings.default_timeout(), Duration::from_secs(12));
+  assert_eq!(settings.default_actor_system_shutdown_timeout(), Duration::from_secs(24));
+  assert!(!settings.throw_on_shutdown_timeout());
+  assert_eq!(settings.filter_leeway(), Duration::from_secs(14));
+}

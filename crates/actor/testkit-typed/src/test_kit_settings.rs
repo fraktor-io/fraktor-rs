@@ -36,7 +36,12 @@ const MIN_ENV_TIME_FACTOR: f64 = 1.0;
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TestKitSettings {
   time_factor: f64,
+  single_expect_default: Duration,
   expect_no_message_default: Duration,
+  default_timeout: Duration,
+  system_shutdown_default: Duration,
+  throw_on_shutdown_timeout: bool,
+  filter_leeway: Duration,
 }
 
 impl TestKitSettings {
@@ -63,7 +68,24 @@ impl TestKitSettings {
   /// Panics when `time_factor` is not finite and strictly positive.
   pub const fn with_time_factor(time_factor: f64) -> Self {
     assert!(time_factor > 0.0 && time_factor < f64::INFINITY, "the time factor must be a finite positive number");
-    Self { time_factor, expect_no_message_default: Duration::from_millis(100) }
+    Self {
+      time_factor,
+      single_expect_default: Duration::from_secs(3),
+      expect_no_message_default: Duration::from_millis(100),
+      default_timeout: Duration::from_secs(5),
+      system_shutdown_default: Duration::from_secs(10),
+      throw_on_shutdown_timeout: true,
+      filter_leeway: Duration::from_secs(3),
+    }
+  }
+
+  /// Returns a copy of these settings with `single-expect-default` set to
+  /// `timeout` (before dilation).
+  ///
+  /// Mirrors `pekko.actor.testkit.typed.single-expect-default`.
+  pub const fn with_single_expect_default_timeout(mut self, timeout: Duration) -> Self {
+    self.single_expect_default = timeout;
+    self
   }
 
   /// Returns a copy of these settings with `expect-no-message-default` set to
@@ -72,6 +94,42 @@ impl TestKitSettings {
   /// Mirrors `pekko.actor.testkit.typed.expect-no-message-default`.
   pub const fn with_expect_no_message_default_timeout(mut self, timeout: Duration) -> Self {
     self.expect_no_message_default = timeout;
+    self
+  }
+
+  /// Returns a copy of these settings with `default-timeout` set to `timeout`
+  /// (before dilation).
+  ///
+  /// Mirrors `pekko.actor.testkit.typed.default-timeout`.
+  pub const fn with_default_timeout(mut self, timeout: Duration) -> Self {
+    self.default_timeout = timeout;
+    self
+  }
+
+  /// Returns a copy of these settings with `system-shutdown-default` set to
+  /// `timeout` (before dilation).
+  ///
+  /// Mirrors `pekko.actor.testkit.typed.system-shutdown-default`.
+  pub const fn with_default_actor_system_shutdown_timeout(mut self, timeout: Duration) -> Self {
+    self.system_shutdown_default = timeout;
+    self
+  }
+
+  /// Returns a copy of these settings with `throw-on-shutdown-timeout` set to
+  /// `throw_on_shutdown_timeout`.
+  ///
+  /// Mirrors `pekko.actor.testkit.typed.throw-on-shutdown-timeout`.
+  pub const fn with_throw_on_shutdown_timeout(mut self, throw_on_shutdown_timeout: bool) -> Self {
+    self.throw_on_shutdown_timeout = throw_on_shutdown_timeout;
+    self
+  }
+
+  /// Returns a copy of these settings with `filter-leeway` set to
+  /// `filter_leeway` (before dilation).
+  ///
+  /// Mirrors `pekko.actor.testkit.typed.filter-leeway`.
+  pub const fn with_filter_leeway(mut self, filter_leeway: Duration) -> Self {
+    self.filter_leeway = filter_leeway;
     self
   }
 
@@ -93,7 +151,7 @@ impl TestKitSettings {
 
   /// Returns how long an expectation waits by default (`single-expect-default`).
   pub fn single_expect_default_timeout(&self) -> Duration {
-    self.dilated(Duration::from_secs(3))
+    self.dilated(self.single_expect_default)
   }
 
   /// Returns how long `expect_no_message` waits by default
@@ -105,24 +163,24 @@ impl TestKitSettings {
   /// Returns how long `LoggingTestKit::expect` waits for the events it
   /// expects (`filter-leeway`).
   pub fn filter_leeway(&self) -> Duration {
-    self.dilated(Duration::from_secs(3))
+    self.dilated(self.filter_leeway)
   }
 
   /// Returns how long the test kit waits for its guardian (`default-timeout`).
   pub fn default_timeout(&self) -> Duration {
-    self.dilated(Duration::from_secs(5))
+    self.dilated(self.default_timeout)
   }
 
   /// Returns how long shutting the test kit down waits for its system
   /// (`system-shutdown-default`).
   pub fn default_actor_system_shutdown_timeout(&self) -> Duration {
-    self.dilated(Duration::from_secs(10))
+    self.dilated(self.system_shutdown_default)
   }
 
   /// Returns whether a shutdown that times out fails
   /// (`throw-on-shutdown-timeout`).
   pub const fn throw_on_shutdown_timeout(&self) -> bool {
-    true
+    self.throw_on_shutdown_timeout
   }
 }
 

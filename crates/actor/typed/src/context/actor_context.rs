@@ -253,20 +253,11 @@ pub trait ActorContext<T: 'static> {
   ///
   /// Mirrors `ActorContext.log`. Must only be called from the actor's current
   /// message or signal processing execution.
-  ///
-  /// `BehaviorTestKit` captures emitted entries, whereas the runtime
-  /// `ActorContextAdapter` currently returns a no-op logger that discards all
-  /// entries (`is_enabled` returns `false`) because kernel logging wiring is
-  /// out of scope for now.
   fn log(&self) -> &dyn ActorLogger;
 
   /// Replaces the logger name for this actor.
   ///
   /// Mirrors `ActorContext.setLoggerName`.
-  ///
-  /// Both `BehaviorTestKit` and `ActorContextAdapter` currently ignore `name`
-  /// (with `BehaviorTestKit` still enforcing the actor-thread check) because
-  /// kernel logging wiring is out of scope for now.
   fn set_logger_name(&mut self, name: &str);
 
   /// Keeps `behavior` as the behavior of the actor should the message a
