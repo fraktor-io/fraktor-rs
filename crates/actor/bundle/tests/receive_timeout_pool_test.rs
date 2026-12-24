@@ -140,10 +140,8 @@ impl Actor for IdleLogger {
   }
 }
 
-// The system waits for the answer of its loggers before it starts the thread
-// of its scheduler, so this timeout is set while nothing can be booked.
 #[test]
-fn an_actor_that_is_idle_since_before_the_scheduler_ran_gets_its_receive_timeout() {
+fn an_actor_that_is_idle_since_the_start_of_the_system_gets_its_receive_timeout() {
   let (timeouts, received) = channel();
   let props = Props::new(move || IdleLogger(Idle { timeouts: timeouts.clone() }));
   let loggers = LoggersSetup::defaults().with_loggers(vec![LoggerSpec::new("Idle", props)]);

@@ -1,0 +1,8 @@
+{
+  "issue": 2725,
+  "behavior": "The start of a system creates the extensions of the libraries, once each, unless somebody has told the system to end before. A logger that starts, or a task that it has scheduled, can do that",
+  "spec": "crates/actor/bundle/specs/scheduler_thread.qnt",
+  "module": "scheduler_thread",
+  "run": "anEndingSystemMakesNoExtensionTest",
+  "replay": "scheduler-thread"
+}

@@ -376,6 +376,10 @@ name = "router_management_mbt_test"
 path = "tests/router_management_mbt_test.rs"
 
 [[test]]
+name = "scheduler_thread_mbt_test"
+path = "tests/scheduler_thread_mbt_test.rs"
+
+[[test]]
 name = "segmented_recency_list_mbt_test"
 path = "tests/segmented_recency_list_mbt_test.rs"
 

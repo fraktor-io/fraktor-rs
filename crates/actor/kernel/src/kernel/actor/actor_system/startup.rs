@@ -38,6 +38,7 @@ use crate::kernel::actor::actor_system::configuration::LoggingSettings;
 use crate::kernel::actor::actor_system::extensions::ExtensionAccess;
 use crate::kernel::actor::actor_system::weak_actor_system::WeakActorSystem;
 use crate::kernel::actor::actor_system::InvalidActorSystemNameException;
+use crate::kernel::actor::actor_system::SystemPlatform;
 use crate::kernel::actor::dead_letter::AllDeadLetters;
 use crate::kernel::actor::dead_letter::DeadLetter;
 use crate::kernel::actor::dead_letter::DeadLetterLogLimit;
@@ -98,9 +99,9 @@ impl ActorSystem {
   /// [`with_extensions`](Self::with_extensions) returns that failure
   /// instead.
   ///
-  /// Panics in the same way when the platform refuses the thread of the
-  /// scheduler, as `ActorSystem(name)` throws (`ActorSystem.scala:996`).
-  /// [`try_with_setup`](Self::try_with_setup) returns that failure instead.
+  /// Panics when the platform refuses the thread of the scheduler, as
+  /// `ActorSystem(name)` throws (`ActorSystem.scala:996`). No system is created
+  /// then. [`try_with_setup`](Self::try_with_setup) returns that failure instead.
   pub fn new(name: &str, boundary: Arc<dyn ShardBoundary>) -> Self {
     Self::with_setup(name, boundary, ActorSystemSetup::empty())
   }
@@ -134,11 +135,11 @@ impl ActorSystem {
   ///
   /// Panics when `name` is not made of word characters, as
   /// [`new`](Self::new) does, before anything of the system is created.
+  /// Panics in the same way on an invalid dispatcher shutdown timeout, and when
+  /// the platform refuses the thread of the scheduler (`ActorSystem.scala:996`).
   /// Panics, after terminating the half-started system, when a configured
-  /// logger fails to start (`ActorSystem.scala:1106-1110`), when the platform
-  /// refuses the thread of the scheduler (`ActorSystem.scala:996`) or when a
-  /// library extension fails. Also panics on an invalid dispatcher shutdown
-  /// timeout.
+  /// logger fails to start (`ActorSystem.scala:1106-1110`) or when a library
+  /// extension fails.
   /// Use [`try_with_setup`](Self::try_with_setup) to receive configuration errors.
   pub fn with_setup(name: &str, boundary: Arc<dyn ShardBoundary>, setup: ActorSystemSetup) -> Self {
     Self::start(name, boundary, setup, None).with_library_extensions()
@@ -158,9 +159,10 @@ impl ActorSystem {
   /// start within `pekko.logger-startup-timeout` or a dispatcher shutdown
   /// timeout exceeds the scheduler's range.
   ///
-  /// Returns it as well when the platform refuses the thread of the scheduler.
-  /// The [`NoThread`](fraktor_actor_port::thread::NoThread) is then the cause,
-  /// which [`with_cause_ref`](ConfigurationException::with_cause_ref) reads.
+  /// Returns it as well when the platform refuses the thread of the scheduler,
+  /// which leaves no system to terminate (`ActorSystem.scala:996`). The
+  /// [`NoThread`](fraktor_actor_port::thread::NoThread) is then the cause, which
+  /// [`with_cause_ref`](ConfigurationException::with_cause_ref) reads.
   ///
   /// # Panics
   ///
@@ -194,9 +196,9 @@ impl ActorSystem {
   }
 
   /// Starts the system without creating any extension, returning a
-  /// [`ConfigurationException`] after terminating the system if a configured
-  /// logger or the thread of the scheduler fails to start. The system keeps
-  /// `failure_catcher`, or none, for as long as it lives.
+  /// [`ConfigurationException`] if the thread of the scheduler fails to start,
+  /// or, after terminating the system, if a configured logger does. The system
+  /// keeps `failure_catcher`, or none, for as long as it lives.
   pub(super) fn try_start(
     name: &str,
     boundary: Arc<dyn ShardBoundary>,
@@ -270,6 +272,15 @@ impl ActorSystem {
     event_stream.declare_subclass::<Dropped, AllDeadLetters>();
     event_stream.declare_subclass::<UnhandledMessage, AllDeadLetters>();
     let platform = executor.platform().clone();
+    // Pekko makes the scheduler, and so starts its thread, before the guardians,
+    // the loggers, and the extensions (ActorSystem.scala:996,
+    // LightArrayRevolverScheduler.scala:267, 373). What they schedule runs while
+    // the system still starts, and the thread has the first number. A refusal
+    // throws out of the constructor, where no system can end yet. So the thread
+    // starts before the value whose drop ends the system.
+    if custom_scheduler.is_none() {
+      Self::start_scheduler_thread(name, &scheduler, &platform, &setup)?;
+    }
     let mut system = Self {
       name: name.to_string(),
       executor,
@@ -339,26 +350,30 @@ impl ActorSystem {
     // A logging filter factory that started the unsubscriber leaves the
     // listener's watch behind a debug publication, which this drain sends.
     system.run_until_idle();
-    // Pekko ActorSystem.scala:1177-1185 makes the scheduler that the settings
-    // name, and no other. It renames the factory for that scheduler.
-    //
-    // The scheduler is the first to ask the factory, as in Pekko
-    // (ActorSystem.scala:996), although extensions and loggers have started
-    // before it here: they have a `WeakActorSystem`, which does not give the
-    // factory away.
-    let signals = system.setup.get::<DispatcherPrerequisites>().map(|prerequisites| prerequisites.signals().as_ref());
-    let threads = system.platform.thread_factory();
-    let has_signal = signals.is_some() || system.platform.has_clock();
-    if system.custom_scheduler.is_none() && threads.has_threads() && has_signal {
-      let threads = threads.with_name(&format!("{name}-scheduler"));
-      if let Err(refused) = LightArrayRevolverScheduler::start_background(&system.scheduler, &threads, signals) {
-        system.terminate();
-        let message = format!("unable to start the thread of the scheduler: {}", refused.cause());
-        return Err(ConfigurationException::with_thrown(message, ErrorCause::from_payload(Box::new(refused))));
-      }
-      Executor::lend(&system.executor, |executor| executor.look_at_receive_timeouts());
-    }
     Ok(system)
+  }
+
+  /// Starts the thread of the default scheduler, if the platform has threads and
+  /// something to wait on.
+  ///
+  /// Pekko makes the scheduler that the settings name, and no other. It renames
+  /// the factory for that scheduler (`ActorSystem.scala:1177-1185`).
+  fn start_scheduler_thread(
+    name: &str,
+    scheduler: &Arc<LightArrayRevolverScheduler>,
+    platform: &SystemPlatform,
+    setup: &ActorSystemSetup,
+  ) -> Result<(), ConfigurationException> {
+    let signals = setup.get::<DispatcherPrerequisites>().map(|prerequisites| prerequisites.signals().as_ref());
+    let threads = platform.thread_factory();
+    if !threads.has_threads() || (signals.is_none() && !platform.has_clock()) {
+      return Ok(());
+    }
+    let threads = threads.with_name(&format!("{name}-scheduler"));
+    LightArrayRevolverScheduler::start_background(scheduler, &threads, signals).map_err(|refused| {
+      let message = format!("unable to start the thread of the scheduler: {}", refused.cause());
+      ConfigurationException::with_thrown(message, ErrorCause::from_payload(Box::new(refused)))
+    })
   }
 
   /// Creates the extensions libraries registered at link time, or

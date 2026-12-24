@@ -16,6 +16,7 @@
 
 //! The facts an actor system reads from its platform when it starts.
 
+use alloc::boxed::Box;
 use alloc::string::String;
 use core::time::Duration;
 
@@ -23,7 +24,7 @@ use crate::kernel::dispatch::thread_pool_builder::MonitorableThreadFactory;
 use crate::kernel::executor::ShardBoundary;
 use crate::kernel::sync::{Arc, Weak};
 use fraktor_actor_port::shutdown_hook::ShutdownHooks;
-use fraktor_actor_port::ProcessExit;
+use fraktor_actor_port::{thread::ThreadFactory, ProcessExit};
 
 /// What an actor system takes from its shard boundary when it starts: the
 /// monotonic time it started at, the factory of its threads, the process
@@ -73,6 +74,11 @@ impl SystemPlatform {
   /// Returns the factory of the system's threads.
   pub(crate) fn thread_factory(&self) -> &MonitorableThreadFactory {
     &self.thread_factory
+  }
+
+  /// Returns the factory of the system's threads as users see it.
+  pub(crate) fn shared_thread_factory(&self) -> Arc<dyn ThreadFactory> {
+    Arc::from(Box::new(self.thread_factory.clone()) as Box<dyn ThreadFactory>)
   }
 
   /// Returns the process-exit port of the system's platform, when available.

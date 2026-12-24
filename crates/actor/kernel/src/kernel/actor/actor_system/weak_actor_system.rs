@@ -168,7 +168,7 @@ impl WeakActorSystem {
     Executor::lend(&self.upgrade(), |executor| executor.register_dead_letter_suppression(any::TypeId::of::<T>()));
   }
 
-  fn upgrade(&self) -> Arc<Executor> {
+  pub(super) fn upgrade(&self) -> Arc<Executor> {
     self.executor.upgrade().unwrap_or_else(|| panic!("the actor system {} is gone", self.name))
   }
 
