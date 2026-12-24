@@ -46,7 +46,11 @@ fn stopping_a_subscriber_after_dropping_its_bus_does_not_publish_bus_debug() {
   });
   assert!(bus.subscribe(subscriber.clone(), classifier));
   system.run_until_idle();
-  assert!(received.lock().unwrap().iter().any(|(source, _)| source == "DroppedBusDebug.Bus"));
+  assert!(received
+    .lock()
+    .unwrap()
+    .iter()
+    .any(|(source, msg)| source == "ActorClassificationUnsubscriber" && msg.contains("DroppedBusDebug.Bus")));
   received.lock().unwrap().clear();
 
   drop(bus);
@@ -62,7 +66,9 @@ fn stopping_a_subscriber_after_dropping_its_bus_does_not_publish_bus_debug() {
   assert!(!system.is_actor_terminated(&observer));
   system.terminate();
   assert!(
-    events.iter().all(|(source, _)| source != "DroppedBusDebug.Bus"),
+    events
+      .iter()
+      .all(|(source, msg)| !(source == "ActorClassificationUnsubscriber" && msg.contains("DroppedBusDebug.Bus"))),
     "a dropped bus must not publish termination Debug events: {events:?}"
   );
 }

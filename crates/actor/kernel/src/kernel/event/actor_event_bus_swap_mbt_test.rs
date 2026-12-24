@@ -455,7 +455,7 @@ impl SwapDriver {
   fn observe(&mut self, name: Option<&str>) -> Result {
     let log = mem::take(&mut *self.log.lock().unwrap());
     let ends = (1..).zip(&self.actors).flat_map(|(s, subscriber)| {
-      let end = format!("actor {} has terminated, unsubscribing it from {BUS_NAME}", subscriber.path());
+      let end = format!("actor {subscriber} has terminated, unsubscribing it from {BUS_NAME}");
       log.lines.iter().filter(move |line| **line == end).map(move |_| s)
     });
     self.outcome.reported = each_once("logged the end of", ends)?;

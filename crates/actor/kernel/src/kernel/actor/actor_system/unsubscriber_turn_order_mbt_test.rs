@@ -102,12 +102,12 @@ impl World {
     let subscriber = system.function_ref("subscriber", |_: Option<&ActorRef>, _: Message| {});
     let records: Records = Arc::new(spin::Mutex::new(Vec::new()));
     let recorded = Arc::clone(&records);
-    let path = subscriber.path().to_string();
+    let rendered = subscriber.to_string();
     let recorder = system.function_ref("recorder", move |_: Option<&ActorRef>, message: Message| {
       let Some(debug) = message.downcast_ref::<Debug>() else {
         return;
       };
-      if let Some(tag) = debug.message().and_then(|text| tag_of(text, &path)) {
+      if let Some(tag) = debug.message().and_then(|text| tag_of(text, &rendered)) {
         recorded.lock().push(String::from(tag));
       }
     });

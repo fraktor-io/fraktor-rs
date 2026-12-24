@@ -6887,10 +6887,8 @@ impl SharedTables {
     if notice.register {
       if debug {
         if let Some(bus) = bus {
-          let watching = format!(
-            "watching {} in order to unsubscribe from EventStream when it terminates",
-            notice.subscriber.path()
-          );
+          let watching =
+            format!("watching {} in order to unsubscribe from EventStream when it terminates", notice.subscriber);
           let follow_up = UnsubscriberFollowUp {
             bus: bus.clone(),
             unsubscriber: notice.unsubscriber.clone(),
@@ -6905,7 +6903,7 @@ impl SharedTables {
     } else if !subscribed {
       if debug {
         if let Some(bus) = bus {
-          let unwatching = format!("unwatching {}, since has no subscriptions", notice.subscriber.path());
+          let unwatching = format!("unwatching {}, since has no subscriptions", notice.subscriber);
           let follow_up = UnsubscriberFollowUp {
             bus: bus.clone(),
             unsubscriber: notice.unsubscriber.clone(),
@@ -6937,7 +6935,7 @@ impl SharedTables {
       manual: Arc::downgrade(&self.manual),
       unsubscriber,
       recipients: recipients.clone(),
-      event: Message::new(Debug::new(String::from("eventStreamUnsubscriber"), 0, &text)),
+      event: Message::new(Debug::new(String::from("EventStreamUnsubscriber"), 0, &text)),
       in_motion: None,
     };
     self.inner.with(|s| {

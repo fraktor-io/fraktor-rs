@@ -86,7 +86,7 @@ fn partial_unsubscribe_emits_unregistered_watch_debug_immediately_as_in_pekko() 
   // Unsubscribe only from `a1`; `subs` is still subscribed to `a2`.
   assert!(bus.unsubscribe(&subs, &a1));
 
-  let expected = format!("unregistered watch of {} in {}", subs.path(), bus.name());
+  let expected = format!("unregistered watch of {subs} in {}", bus.name());
   let found = debug_probe.fish_for_message(Duration::from_millis(500), |message| {
     message.downcast_ref::<LoggingDebug>().is_some_and(|event| event.message() == Some(expected.as_str()))
   });
@@ -144,8 +144,8 @@ fn termination_after_partial_unsubscribe_leaves_remaining_subscription_and_dead_
   spec.test_kit_mut().watch(&control);
   control.tell(PoisonPill, ImplicitSender::self_actor_ref(&spec));
   spec.test_kit_mut().expect_msg_terminated(Duration::from_secs(3));
-  let control_detached = format!("actor {} has terminated, unsubscribing it from {}", control.path(), bus.name());
-  let subs_detached = format!("actor {} has terminated, unsubscribing it from {}", subs.path(), bus.name());
+  let control_detached = format!("actor {control} has terminated, unsubscribing it from {}", bus.name());
+  let subs_detached = format!("actor {subs} has terminated, unsubscribing it from {}", bus.name());
   let detached = debug_probe.fish_for_message(Duration::from_secs(3), |message| {
     message.downcast_ref::<LoggingDebug>().is_some_and(|event| {
       assert_ne!(

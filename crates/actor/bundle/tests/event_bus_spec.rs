@@ -869,10 +869,8 @@ fn actor_event_bus_must_cleanup_subscriber() {
 //
 // Original text of the expected debug event:
 //   s"actor $a has terminated, unsubscribing it from $bus"
-// The port spells the actor with `ActorPath`'s `Display` and the bus with the
-// name it was constructed with.
 fn expect_unsubscribed_by_unsubscriber(probe: &mut TestProbe, subscriber: &ActorRef, bus_name: &str) {
-  let expected = format!("actor {} has terminated, unsubscribing it from {}", subscriber.path(), bus_name);
+  let expected = format!("actor {subscriber} has terminated, unsubscribing it from {bus_name}");
   let found = probe.fish_for_message(default_timeout(), |message| {
     message.downcast_ref::<LoggingDebug>().is_some_and(|event| event.message() == Some(expected.as_str()))
   });
@@ -885,7 +883,7 @@ fn expect_unsubscribed_by_unsubscriber(probe: &mut TestProbe, subscriber: &Actor
 // Original text of the expected debug event:
 //   s"unregistered watch of $a in $bus"
 fn expect_unregistered_from_unsubscriber(probe: &mut TestProbe, subscriber: &ActorRef, bus_name: &str) {
-  let expected = format!("unregistered watch of {} in {}", subscriber.path(), bus_name);
+  let expected = format!("unregistered watch of {subscriber} in {bus_name}");
   let found = probe.fish_for_message(default_timeout(), |message| {
     message.downcast_ref::<LoggingDebug>().is_some_and(|event| event.message() == Some(expected.as_str()))
   });

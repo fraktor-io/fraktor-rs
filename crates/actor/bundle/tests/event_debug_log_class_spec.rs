@@ -211,9 +211,9 @@ fn subscription_debug_keeps_class_zero_and_explicit_debug_keeps_the_publishers_c
   assert!(stream.unsubscribe(Some(target.clone()), channel));
   stream.unsubscribe_all(Some(target.clone()));
   for text in [
-    format!("subscribing {} to channel {channel}", target.path()),
-    format!("unsubscribing {} from channel {channel}", target.path()),
-    format!("unsubscribing {} from all channels", target.path()),
+    format!("subscribing {target} to channel {channel}"),
+    format!("unsubscribing {target} from channel {channel}"),
+    format!("unsubscribing {target} from all channels"),
   ] {
     let debug: Debug = spec.expect_msg_type();
     assert_eq!(
@@ -269,12 +269,11 @@ fn stream_watch_unwatch_and_termination_debug_keep_class_zero() {
   stream.start_unsubscriber();
   let observer = spec.test_actor();
   let target = spec.system_mut().actor_of(Props::new(|| IgnoringActor));
-  let path = target.path();
   let watch =
-    |actor: &ActorRef| format!("watching {} in order to unsubscribe from EventStream when it terminates", actor.path());
-  let terminated = format!("unsubscribe {path} from EventStream, because it was terminated");
-  let unwatch = format!("unwatching {path}, since has no subscriptions");
-  let all = format!("unsubscribing {path} from all channels");
+    |actor: &ActorRef| format!("watching {actor} in order to unsubscribe from EventStream when it terminates");
+  let terminated = format!("unsubscribe {target} from EventStream, because it was terminated");
+  let unwatch = format!("unwatching {target}, since has no subscriptions");
+  let all = format!("unsubscribing {target} from all channels");
   let first = EventClass::of::<i32>();
   let second = EventClass::of::<bool>();
   stream.subscribe(Some(observer.clone()), EventClass::of::<Debug>());
@@ -282,27 +281,27 @@ fn stream_watch_unwatch_and_termination_debug_keep_class_zero() {
 
   for channel in [first, second] {
     stream.subscribe(Some(target.clone()), channel);
-    expect_zero_class_logs(&mut spec, &[&format!("subscribing {path} to channel {channel}"), &watch(&target)]);
+    expect_zero_class_logs(&mut spec, &[&format!("subscribing {target} to channel {channel}"), &watch(&target)]);
   }
   stream.unsubscribe(Some(target.clone()), first);
-  expect_zero_class_logs(&mut spec, &[&format!("unsubscribing {path} from channel {first}")]);
+  expect_zero_class_logs(&mut spec, &[&format!("unsubscribing {target} from channel {first}")]);
   stream.unsubscribe(Some(target.clone()), second);
-  expect_zero_class_logs(&mut spec, &[&format!("unsubscribing {path} from channel {second}"), &unwatch]);
+  expect_zero_class_logs(&mut spec, &[&format!("unsubscribing {target} from channel {second}"), &unwatch]);
 
   stream.subscribe(Some(target.clone()), first);
-  expect_zero_class_logs(&mut spec, &[&format!("subscribing {path} to channel {first}"), &watch(&target)]);
+  expect_zero_class_logs(&mut spec, &[&format!("subscribing {target} to channel {first}"), &watch(&target)]);
   stream.unsubscribe_all(Some(target.clone()));
   expect_zero_class_logs(&mut spec, &[&all, &unwatch]);
 
   stream.subscribe(Some(target.clone()), first);
-  expect_zero_class_logs(&mut spec, &[&format!("subscribing {path} to channel {first}"), &watch(&target)]);
+  expect_zero_class_logs(&mut spec, &[&format!("subscribing {target} to channel {first}"), &watch(&target)]);
   target.tell(PoisonPill, observer);
   expect_zero_class_logs(&mut spec, &[&terminated, &all, &unwatch]);
 
   stream.subscribe(Some(target.clone()), first);
   expect_zero_class_logs(
     &mut spec,
-    &[&format!("subscribing {path} to channel {first}"), &watch(&target), &terminated, &all, &unwatch],
+    &[&format!("subscribing {target} to channel {first}"), &watch(&target), &terminated, &all, &unwatch],
   );
   spec.terminate();
 }
@@ -313,11 +312,11 @@ fn actor_event_bus_watch_removal_and_termination_debug_keep_class_zero() {
   let stream = spec.system().event_stream();
   stream.subscribe(Some(spec.test_actor()), EventClass::of::<Debug>());
   let mut bus = ActorEventBus::new(spec.system().downgrade(), stream, "bus", true, ActorRef::clone);
+  expect_zero_class_logs(&mut spec, &["will monitor bus"]);
   let target = spec.system_mut().actor_of(Props::new(|| IgnoringActor));
-  let path = target.path();
   let classifier = spec.system().dead_letters();
-  let registered = format!("registered watch for {path} in bus");
-  let unregistered = format!("unregistered watch of {path} in bus");
+  let registered = format!("registered watch for {target} in bus");
+  let unregistered = format!("unregistered watch of {target} in bus");
 
   assert!(bus.subscribe(target.clone(), classifier.clone()));
   expect_zero_class_logs(&mut spec, &[&registered]);
@@ -328,13 +327,13 @@ fn actor_event_bus_watch_removal_and_termination_debug_keep_class_zero() {
   target.tell(PoisonPill, spec.test_actor());
   expect_zero_class_logs(
     &mut spec,
-    &[&format!("actor {path} has terminated, unsubscribing it from bus"), &unregistered],
+    &[&format!("actor {target} has terminated, unsubscribing it from bus"), &unregistered],
   );
   spec.terminate();
 }
 
 fn bus_debug(message: &str) -> (String, i32, String) {
-  (String::from("bus"), 0, String::from(message))
+  (String::from("ActorClassificationUnsubscriber"), 0, String::from(message))
 }
 
 // ActorClassificationUnsubscriber.scala:44-50: Register logs the watch first,
@@ -345,18 +344,18 @@ fn actor_event_bus_debug_tells_the_watch_and_then_the_end_of_a_subscriber_that_h
   let stream = spec.system().event_stream();
   stream.subscribe(Some(spec.test_actor()), EventClass::of::<Debug>());
   let mut bus = ActorEventBus::new(spec.system().downgrade(), stream, "bus", true, ActorRef::clone);
+  assert_eq!(take_queued_debug_events(&mut spec), [bus_debug("will monitor bus")]);
   let target = spec.system_mut().actor_of(Props::new(|| IgnoringActor));
-  let path = target.path();
   target.tell(PoisonPill, spec.test_actor());
   assert!(take_queued_debug_events(&mut spec).is_empty());
 
-  assert!(bus.subscribe(target, spec.system().dead_letters()));
+  assert!(bus.subscribe(target.clone(), spec.system().dead_letters()));
   assert_eq!(
     take_queued_debug_events(&mut spec),
     [
-      bus_debug(&format!("registered watch for {path} in bus")),
-      bus_debug(&format!("actor {path} has terminated, unsubscribing it from bus")),
-      bus_debug(&format!("unregistered watch of {path} in bus")),
+      bus_debug(&format!("registered watch for {target} in bus")),
+      bus_debug(&format!("actor {target} has terminated, unsubscribing it from bus")),
+      bus_debug(&format!("unregistered watch of {target} in bus")),
     ],
   );
   spec.terminate();
@@ -369,8 +368,7 @@ fn actor_event_bus_debug_tells_an_end_after_the_watch_that_a_listener_hears_of_f
   let mut spec = FraktorSpec::new("ActorBusEndDuringRegisterDebug");
   let stream = spec.system().event_stream();
   let target = spec.system_mut().function_ref("target", |_, _| {});
-  let path = target.path();
-  let registered = format!("registered watch for {path} in bus");
+  let registered = format!("registered watch for {target} in bus");
   let system = spec.system().downgrade();
   let ends_the_target = spec.system_mut().function_ref("endsTheTarget", {
     let (target, registered) = (target.clone(), registered.clone());
@@ -383,14 +381,15 @@ fn actor_event_bus_debug_tells_an_end_after_the_watch_that_a_listener_hears_of_f
   stream.subscribe(Some(ends_the_target), EventClass::of::<Debug>());
   stream.subscribe(Some(spec.test_actor()), EventClass::of::<Debug>());
   let mut bus = ActorEventBus::new(spec.system().downgrade(), stream, "bus", true, ActorRef::clone);
+  assert_eq!(take_queued_debug_events(&mut spec), [bus_debug("will monitor bus")]);
 
   assert!(bus.subscribe(target.clone(), spec.system().dead_letters()));
   assert_eq!(
     take_queued_debug_events(&mut spec),
     [
       bus_debug(&registered),
-      bus_debug(&format!("actor {path} has terminated, unsubscribing it from bus")),
-      bus_debug(&format!("unregistered watch of {path} in bus")),
+      bus_debug(&format!("actor {target} has terminated, unsubscribing it from bus")),
+      bus_debug(&format!("unregistered watch of {target} in bus")),
     ],
   );
   assert!(!bus.unsubscribe(&target, &spec.system().dead_letters()));
@@ -511,10 +510,10 @@ fn actor_event_bus_debug_tells_the_end_of_a_subscriber_once_and_each_unregister(
   let stream = spec.system().event_stream();
   stream.subscribe(Some(spec.test_actor()), EventClass::of::<Debug>());
   let mut bus = ActorEventBus::new(spec.system().downgrade(), stream, "bus", true, ActorRef::clone);
+  assert_eq!(take_queued_debug_events(&mut spec), [bus_debug("will monitor bus")]);
   let target = spec.system_mut().actor_of(Props::new(|| IgnoringActor));
-  let path = target.path();
-  let registered = bus_debug(&format!("registered watch for {path} in bus"));
-  let unregistered = bus_debug(&format!("unregistered watch of {path} in bus"));
+  let registered = bus_debug(&format!("registered watch for {target} in bus"));
+  let unregistered = bus_debug(&format!("unregistered watch of {target} in bus"));
   assert!(bus.subscribe(target.clone(), spec.system().dead_letters()));
   assert!(bus.subscribe(target.clone(), spec.test_actor()));
   assert_eq!(take_queued_debug_events(&mut spec), [registered.clone(), registered]);
@@ -522,13 +521,17 @@ fn actor_event_bus_debug_tells_the_end_of_a_subscriber_once_and_each_unregister(
   target.tell(PoisonPill, spec.test_actor());
   assert_eq!(
     take_queued_debug_events(&mut spec),
-    [bus_debug(&format!("actor {path} has terminated, unsubscribing it from bus")), unregistered.clone(), unregistered,],
+    [
+      bus_debug(&format!("actor {target} has terminated, unsubscribing it from bus")),
+      unregistered.clone(),
+      unregistered,
+    ],
   );
   spec.terminate();
 }
 
 fn watch_message(actor: &ActorRef) -> String {
-  format!("watching {} in order to unsubscribe from EventStream when it terminates", actor.path())
+  format!("watching {actor} in order to unsubscribe from EventStream when it terminates")
 }
 
 fn take_queued_debug_events(spec: &mut FraktorSpec) -> Vec<(String, i32, String)> {
@@ -553,13 +556,12 @@ fn terminated_subscriber_debug_reports_unsubscriber_then_event_stream_then_unwat
   stream.start_unsubscriber();
   let observer = spec.test_actor();
   let target = spec.system_mut().actor_of(Props::new(|| IgnoringActor));
-  let path = target.path();
   let channel = EventClass::of::<i32>();
 
   assert!(stream.subscribe(Some(observer.clone()), EventClass::of::<Debug>()));
   expect_zero_class_logs(&mut spec, &[&watch_message(&observer)]);
   assert!(stream.subscribe(Some(target.clone()), channel));
-  expect_zero_class_logs(&mut spec, &[&format!("subscribing {path} to channel {channel}"), &watch_message(&target)]);
+  expect_zero_class_logs(&mut spec, &[&format!("subscribing {target} to channel {channel}"), &watch_message(&target)]);
   spec.system_mut().run_until_idle();
   spec.test_kit_mut().expect_no_message(Duration::ZERO);
 
@@ -569,12 +571,12 @@ fn terminated_subscriber_debug_reports_unsubscriber_then_event_stream_then_unwat
     actual,
     vec![
       (
-        String::from("eventStreamUnsubscriber"),
+        String::from("EventStreamUnsubscriber"),
         0,
-        format!("unsubscribe {path} from EventStream, because it was terminated"),
+        format!("unsubscribe {target} from EventStream, because it was terminated"),
       ),
-      (String::from("EventStream"), 0, format!("unsubscribing {path} from all channels")),
-      (String::from("eventStreamUnsubscriber"), 0, format!("unwatching {path}, since has no subscriptions")),
+      (String::from("EventStream"), 0, format!("unsubscribing {target} from all channels")),
+      (String::from("EventStreamUnsubscriber"), 0, format!("unwatching {target}, since has no subscriptions")),
     ],
   );
   spec.terminate();
@@ -605,23 +607,22 @@ fn explicit_unsubscribe_all_with_unsubscriber_emits_event_stream_and_unwatching_
   stream.start_unsubscriber();
   let observer = spec.test_actor();
   let target = spec.system_mut().actor_of(Props::new(|| IgnoringActor));
-  let path = target.path();
   let channel = EventClass::of::<i32>();
 
   assert!(stream.subscribe(Some(observer.clone()), EventClass::of::<Debug>()));
   expect_zero_class_logs(&mut spec, &[&watch_message(&observer)]);
   assert!(stream.subscribe(Some(target.clone()), channel));
-  expect_zero_class_logs(&mut spec, &[&format!("subscribing {path} to channel {channel}"), &watch_message(&target)]);
+  expect_zero_class_logs(&mut spec, &[&format!("subscribing {target} to channel {channel}"), &watch_message(&target)]);
   spec.system_mut().run_until_idle();
   spec.test_kit_mut().expect_no_message(Duration::ZERO);
 
-  stream.unsubscribe_all(Some(target));
+  stream.unsubscribe_all(Some(target.clone()));
   let actual = take_queued_debug_events(&mut spec);
   assert_eq!(
     actual,
     vec![
-      (String::from("EventStream"), 0, format!("unsubscribing {path} from all channels")),
-      (String::from("eventStreamUnsubscriber"), 0, format!("unwatching {path}, since has no subscriptions")),
+      (String::from("EventStream"), 0, format!("unsubscribing {target} from all channels")),
+      (String::from("EventStreamUnsubscriber"), 0, format!("unwatching {target}, since has no subscriptions")),
     ],
   );
   spec.terminate();
@@ -633,15 +634,37 @@ fn explicit_unsubscribe_all_without_unsubscriber_or_subscriptions_emits_only_eve
   let stream = EventStream::new(spec.system().downgrade(), true);
   let observer = spec.test_actor();
   let target = spec.system_mut().actor_of(Props::new(|| IgnoringActor));
-  let path = target.path();
 
   assert!(stream.subscribe(Some(observer), EventClass::of::<Debug>()));
   assert!(take_queued_debug_events(&mut spec).is_empty());
 
-  stream.unsubscribe_all(Some(target));
+  stream.unsubscribe_all(Some(target.clone()));
   assert_eq!(
     take_queued_debug_events(&mut spec),
-    vec![(String::from("EventStream"), 0, format!("unsubscribing {path} from all channels"))],
+    vec![(String::from("EventStream"), 0, format!("unsubscribing {target} from all channels"))],
+  );
+  spec.terminate();
+}
+
+// #2525, Pekko v2.0.0 EventStreamUnsubscriber.scala:91-92 and
+// ActorClassificationUnsubscriber.scala:38-41: starting either unsubscriber
+// with debug enabled logs its startup Debug event with its class simple name.
+#[test]
+fn starting_event_stream_unsubscriber_with_debug_logs_registering_event() {
+  let mut spec = FraktorSpec::new("EventStreamUnsubscriberStartDebug");
+  let stream = EventStream::new(spec.system().downgrade(), true);
+  let observer = spec.test_actor();
+  assert!(stream.subscribe(Some(observer.clone()), EventClass::of::<Debug>()));
+  assert!(take_queued_debug_events(&mut spec).is_empty());
+
+  stream.start_unsubscriber();
+  let events = take_queued_debug_events(&mut spec);
+  assert_eq!(
+    events,
+    vec![
+      (String::from("EventStreamUnsubscriber"), 0, String::from("registering unsubscriber with EventStream")),
+      (String::from("EventStreamUnsubscriber"), 0, watch_message(&observer)),
+    ],
   );
   spec.terminate();
 }

@@ -148,7 +148,7 @@ fn a_bus_in_use_and_stopping_subscribers_do_not_hinder_each_other() {
   assert!(steady.iter().all(|subscriber| bus.unsubscribe(subscriber, &classifier)), "the others stay");
   let lines = debug_lines.lock().unwrap();
   for subscriber in &stopping {
-    let end = format!("actor {} has terminated, unsubscribing it from BusInUse.Bus", subscriber.path());
+    let end = format!("actor {subscriber} has terminated, unsubscribing it from BusInUse.Bus");
     assert_eq!(lines.iter().filter(|line| **line == end).count(), 1, "{end:?} is reported once");
   }
 }

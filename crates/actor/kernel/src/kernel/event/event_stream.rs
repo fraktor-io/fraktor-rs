@@ -63,6 +63,10 @@ pub(super) const DEBUG_LOG_CLASS: i32 = 0;
 /// The name of the handle that watches the subscribers of the stream.
 const UNSUBSCRIBER_NAME: &str = "eventStreamUnsubscriber";
 
+/// The source that the unsubscriber reports in its debug events
+/// (`event/EventStreamUnsubscriber.scala:44,56,63,92`).
+const UNSUBSCRIBER_LOG_SOURCE: &str = "EventStreamUnsubscriber";
+
 /// The interval that names one unsubscriber apart from the next.
 static UNSUBSCRIBER_ID: AtomicUsize = AtomicUsize::new(1);
 
@@ -305,7 +309,7 @@ impl EventStream {
   pub fn subscribe(&self, subscriber: Option<ActorRef>, event_class: EventClass) -> bool {
     let subscriber = EventStreamBus::require_subscriber(subscriber);
     if self.debug {
-      let subscribing = format!("subscribing {} to channel {}", subscriber.path(), event_class);
+      let subscribing = format!("subscribing {subscriber} to channel {event_class}");
       self.publish(Debug::new(String::from(LOG_SOURCE), DEBUG_LOG_CLASS, &subscribing));
     }
     let added = self.bus.subscribe(Some(subscriber.clone()), event_class);
@@ -329,7 +333,7 @@ impl EventStream {
     let changed = self.bus.unsubscribe(&subscriber, event_class);
     self.unregister_if_no_more_subscribed_channels(&subscriber);
     if self.debug {
-      let unsubscribing = format!("unsubscribing {} from channel {}", subscriber.path(), event_class);
+      let unsubscribing = format!("unsubscribing {subscriber} from channel {event_class}");
       self.publish(Debug::new(String::from(LOG_SOURCE), DEBUG_LOG_CLASS, &unsubscribing));
     }
     changed
@@ -384,6 +388,10 @@ impl EventStream {
     }
     let unsubscriber = self.make_unsubscriber_ref();
     if let Ok(subscribers) = self.install_unsubscriber_once(unsubscriber.clone()) {
+      if self.debug {
+        let registering = format!("registering unsubscriber with {LOG_SOURCE}");
+        self.publish(Debug::new(String::from(UNSUBSCRIBER_LOG_SOURCE), DEBUG_LOG_CLASS, &registering));
+      }
       self.register_initial_subscribers(unsubscriber, subscribers);
     }
   }
@@ -408,16 +416,16 @@ impl EventStream {
       };
       let target = terminated.target().clone();
       if debug {
-        let unsubscribe = format!("unsubscribe {} from {LOG_SOURCE}, because it was terminated", target.path());
-        bus.publish(Debug::new(String::from(UNSUBSCRIBER_NAME), DEBUG_LOG_CLASS, &unsubscribe));
+        let unsubscribe = format!("unsubscribe {target} from {LOG_SOURCE}, because it was terminated");
+        bus.publish(Debug::new(String::from(UNSUBSCRIBER_LOG_SOURCE), DEBUG_LOG_CLASS, &unsubscribe));
       }
       bus.unsubscribe_all(&target);
       if debug {
         publish_unsubscribing_from_all_channels(&bus, &target);
       }
       if debug && !bus.has_subscriptions(&target) {
-        let unwatching = format!("unwatching {}, since has no subscriptions", target.path());
-        bus.publish(Debug::new(String::from(UNSUBSCRIBER_NAME), DEBUG_LOG_CLASS, &unwatching));
+        let unwatching = format!("unwatching {target}, since has no subscriptions");
+        bus.publish(Debug::new(String::from(UNSUBSCRIBER_LOG_SOURCE), DEBUG_LOG_CLASS, &unwatching));
       }
     })
   }
@@ -435,9 +443,18 @@ impl EventStream {
   /// nothing then: the installed handle is returned with no subscribers, since
   /// that call registered them.
   pub(crate) fn start_unsubscriber_at_system_start(&self) -> (ActorRef, Vec<ActorRef>) {
+    if let Some(present) = self.setup.with(|setup| setup.unsubscriber.clone()) {
+      return (present, Vec::new());
+    }
     let unsubscriber = self.make_unsubscriber_ref();
     match self.install_unsubscriber_once(unsubscriber.clone()) {
-      | Ok(subscribers) => (unsubscriber, subscribers),
+      | Ok(subscribers) => {
+        if self.debug {
+          let registering = format!("registering unsubscriber with {LOG_SOURCE}");
+          self.publish(Debug::new(String::from(UNSUBSCRIBER_LOG_SOURCE), DEBUG_LOG_CLASS, &registering));
+        }
+        (unsubscriber, subscribers)
+      },
       | Err(present) => (present, Vec::new()),
     }
   }
@@ -461,8 +478,7 @@ impl EventStream {
       | Ok(subscribers) => {
         if self.debug {
           let initialized = format!(
-            "initialized unsubscriber to: {}, registering {} initial subscribers with it",
-            unsubscriber.path(),
+            "initialized unsubscriber to: {unsubscriber}, registering {} initial subscribers with it",
             subscribers.len()
           );
           self.publish(Debug::new(String::from(LOG_SOURCE), DEBUG_LOG_CLASS, &initialized));
@@ -472,11 +488,7 @@ impl EventStream {
       },
       | Err(present) => {
         if self.debug {
-          let ignored = format!(
-            "not using unsubscriber {}, because already initialized with {}",
-            unsubscriber.path(),
-            present.path()
-          );
+          let ignored = format!("not using unsubscriber {unsubscriber}, because already initialized with {present}");
           self.publish(Debug::new(String::from(LOG_SOURCE), DEBUG_LOG_CLASS, &ignored));
         }
         false
@@ -615,7 +627,7 @@ impl EventStream {
 /// unsubscriber so both report the removal the same way, as `EventStream.scala`
 /// does for every full unsubscribe.
 fn publish_unsubscribing_from_all_channels(bus: &EventStreamBus, subscriber: &ActorRef) {
-  let unsubscribing = format!("unsubscribing {} from all channels", subscriber.path());
+  let unsubscribing = format!("unsubscribing {subscriber} from all channels");
   bus.publish(Debug::new(String::from(LOG_SOURCE), DEBUG_LOG_CLASS, &unsubscribing));
 }
 

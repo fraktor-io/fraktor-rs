@@ -3184,7 +3184,7 @@ fn subscription_debug_texts(setup: ActorSystemSetup) -> Vec<String> {
   let stream = system.event_stream();
   let debug_channel = event::EventClass::of::<Debug>();
   assert!(stream.subscribe(Some(recorder), debug_channel));
-  let subscribing = format!("subscribing {} to channel", other.path());
+  let subscribing = format!("subscribing {other} to channel");
   assert!(stream.subscribe(Some(other), crate::kernel::event::EventClass::any()));
   system.run_until_idle();
   let texts = seen.lock().unwrap().iter().filter(|text| text.starts_with(&subscribing)).cloned().collect();
@@ -3244,9 +3244,8 @@ fn a_subscriber_watched_at_the_unsubscriber_start_dies_after_its_posted_register
   system.stop(&subscriber);
   system.run_until_idle();
 
-  let path = subscriber.path().to_string();
-  let watching = format!("watching {path} ");
-  let unsubscribe = format!("unsubscribe {path} ");
+  let watching = format!("watching {subscriber} ");
+  let unsubscribe = format!("unsubscribe {subscriber} ");
   let records = records.lock().unwrap();
   let position = |prefix: &str| records.iter().position(|record| record.starts_with(prefix));
   let (watching_at, unsubscribe_at) = (position(&watching), position(&unsubscribe));
@@ -3272,7 +3271,7 @@ fn a_panic_on_one_held_death_leaves_the_later_held_deaths_for_the_next_driver() 
   });
   let first = system.function_ref("first", |_sender: Option<&ActorRef>, _message: Message| {});
   let second = system.function_ref("second", |_sender: Option<&ActorRef>, _message: Message| {});
-  let trigger = format!("unsubscribe {} ", first.path());
+  let trigger = format!("unsubscribe {first} ");
   let panicker = system.function_ref("panicker", move |_sender: Option<&ActorRef>, message: Message| {
     if let Some(debug) = message.downcast_ref::<Debug>() {
       assert!(!debug.message().is_some_and(|text| text.starts_with(&trigger)), "debug recipient fails");
@@ -3293,7 +3292,7 @@ fn a_panic_on_one_held_death_leaves_the_later_held_deaths_for_the_next_driver() 
   assert!(unwound.is_err(), "the Debug subscriber did not panic");
   system.run_until_idle();
 
-  let unsubscribe = format!("unsubscribe {} ", second.path());
+  let unsubscribe = format!("unsubscribe {second} ");
   let records = records.lock().unwrap();
   assert!(
     records.iter().any(|record| record.starts_with(&unsubscribe)),
@@ -3324,7 +3323,7 @@ fn a_death_during_a_release_of_held_deaths_waits_behind_them() {
   assert!(stream.subscribe(Some(recorder), debug_channel));
   assert!(stream.subscribe(Some(third.clone()), crate::kernel::event::EventClass::of::<u16>()));
   let weak = system.downgrade();
-  let trigger = format!("unsubscribe {} ", first.path());
+  let trigger = format!("unsubscribe {first} ");
   let stopped = third.clone();
   let stopper = system.function_ref("stopper", move |_sender: Option<&ActorRef>, message: Message| {
     if let Some(debug) = message.downcast_ref::<Debug>() {
@@ -3343,16 +3342,15 @@ fn a_death_during_a_release_of_held_deaths_waits_behind_them() {
 
   let records = records.lock().unwrap();
   let naming = |actor: &ActorRef| {
-    let path = format!("{} ", actor.path());
-    records.iter().enumerate().filter(move |(_, record)| record.contains(&path)).map(|(at, _)| at)
+    let label = format!("{actor}");
+    records.iter().enumerate().filter(move |(_, record)| record.contains(&label)).map(|(at, _)| at)
   };
   let first_last = naming(&first).max();
   let second_first = naming(&second)
     .filter(|&at| !records[at].starts_with("subscribing"))
     .filter(|&at| !records[at].starts_with("watching"))
     .min();
-  let third_terminated =
-    records.iter().position(|record| record.starts_with(&format!("unsubscribe {} ", third.path())));
+  let third_terminated = records.iter().position(|record| record.starts_with(&format!("unsubscribe {third} ")));
   assert!(first_last.is_some() && second_first.is_some() && third_terminated.is_some(), "records: {records:?}");
   assert!(first_last < second_first, "the second death was handed over inside the first one's handling: {records:?}");
   assert!(second_first < third_terminated, "the later death overtook a held one: {records:?}");

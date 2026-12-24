@@ -128,7 +128,7 @@ impl World {
     let debug_channel = EventClass::of::<Debug>();
     stream.subscribe(Some(recorder), debug_channel);
     if failing {
-      let removal = format!("unsubscribing {} from", subscriber.path());
+      let removal = format!("unsubscribing {subscriber} from");
       let failing_recipient = system.function_ref("failingRecipient", move |_: Option<&ActorRef>, message: Message| {
         assert!(
           !message
@@ -155,8 +155,8 @@ impl World {
   }
 
   fn watched(&self) -> bool {
-    let watching = format!("watching {} ", self.subscriber.path());
-    let unwatching = format!("unwatching {},", self.subscriber.path());
+    let watching = format!("watching {} ", self.subscriber);
+    let unwatching = format!("unwatching {},", self.subscriber);
     let records = self.records.lock().expect("the records are not poisoned");
     records
       .iter()
