@@ -609,3 +609,101 @@ fn reentrant_queue_factory_drops_superseded_queue_outside_registry_lock() {
   assert!(seen.contains(&"from-superseded-drop"), "drop send must be delivered: {seen:?}");
   assert!(seen.contains(&"from-outer"), "outer send must be delivered: {seen:?}");
 }
+
+/// A live send arriving while `resume` is gathering suspended queues must wait
+/// for the gather + suspension transition to complete, and then execute on its
+/// own sending thread rather than being stolen by the resuming thread's gather
+/// (`CallingThreadDispatcher.scala:209-218`, `:232-243`).
+#[test]
+fn live_send_during_resume_gather_executes_on_sending_thread_not_resuming_thread() {
+  struct GatherHookFactory {
+    trigger: AllocArc<AtomicBool>,
+    gather_started: AllocArc<StdMutex<Option<mpsc::Sender<()>>>>,
+  }
+
+  impl MessageQueueFactory for GatherHookFactory {
+    fn create_queue(&self, locks: &dyn LockFactory) -> Arc<dyn MessageQueue> {
+      let trigger = AllocArc::clone(&self.trigger);
+      let gather_started = AllocArc::clone(&self.gather_started);
+      Arc::from(Box::new(PriorityQueue::new(
+        move |message| {
+          if let Some(&label) = message.downcast_ref::<&'static str>() {
+            if label == "while-suspended" && trigger.swap(false, Ordering::SeqCst) {
+              if let Some(tx) = gather_started.lock().unwrap().take() {
+                let _ = tx.send(());
+              }
+              thread::sleep(dilated(Duration::from_millis(30)));
+            }
+          }
+          MessagePriority::new(0)
+        },
+        false,
+        locks,
+      )) as Box<dyn MessageQueue>)
+    }
+  }
+
+  struct Recorder {
+    handled: AllocArc<StdMutex<Vec<(&'static str, ThreadId)>>>,
+  }
+  impl Actor for Recorder {
+    fn receive(&mut self, _context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
+      let label = *message.downcast_ref::<&'static str>().expect("str label");
+      self.handled.lock().unwrap().push((label, thread::current().id()));
+      Ok(())
+    }
+  }
+
+  const GATHER_MAILBOX: &str = "gather-hook-mailbox";
+  let trigger = AllocArc::new(AtomicBool::new(false));
+  let (gather_tx, gather_rx) = mpsc::channel();
+  let gather_started = AllocArc::new(StdMutex::new(Some(gather_tx)));
+  let factory = Arc::new(GatherHookFactory { trigger: AllocArc::clone(&trigger), gather_started });
+  let dispatchers = Dispatchers::with_defaults()
+    .with_config_if_absent(DispatcherConfig { id: String::from(CALLING_ID), kind: DispatcherKind::CallingThread });
+  let mut mailboxes = DispatchSettings::default();
+  mailboxes.set_mailbox_kind(GATHER_MAILBOX, MailboxKind::Custom(factory, MailboxSemantics::Unbounded));
+  let setup = ActorSystemSetup::empty().with_setup(dispatchers).with_setup(mailboxes);
+  let mut system =
+    ActorSystem::with_setup("CallingPerThreadLiveSendDuringGather", Arc::new(ChannelBoundary::new()), setup);
+
+  let handled = AllocArc::new(StdMutex::new(Vec::new()));
+  let handled_actor = AllocArc::clone(&handled);
+  let actor = system.actor_of(
+    Props::new(move || Recorder { handled: AllocArc::clone(&handled_actor) })
+      .with_dispatcher(CALLING_ID)
+      .with_mailbox(GATHER_MAILBOX),
+  );
+  system.run_until_idle();
+
+  let mailbox = actor.mailbox_endpoint().expect("mailbox endpoint");
+  let no_sender = system.dead_letters();
+  assert!(mailbox.suspend(), "suspend actor");
+
+  let actor_a = actor.clone();
+  let sender_a = no_sender.clone();
+  thread::spawn(move || actor_a.tell("while-suspended", sender_a)).join().unwrap();
+
+  let actor_b = actor.clone();
+  let sender_b = no_sender;
+  let live_sender = thread::spawn(move || {
+    let tid = thread::current().id();
+    gather_rx.recv_timeout(dilated(Duration::from_secs(5))).expect("gather started");
+    actor_b.tell("live-during-resume", sender_b);
+    tid
+  });
+
+  let resume_tid = thread::current().id();
+  trigger.store(true, Ordering::SeqCst);
+  assert!(mailbox.resume(), "resume actor");
+  assert!(Mailbox::schedule(mailbox));
+  let live_tid = live_sender.join().unwrap();
+
+  let seen = handled.lock().unwrap().clone();
+  assert_ne!(resume_tid, live_tid);
+  assert!(seen.contains(&("while-suspended", resume_tid)), "suspended message must run on resuming thread: {seen:?}");
+  assert!(
+    seen.contains(&("live-during-resume", live_tid)),
+    "live send arriving during resume gather must execute on sending thread: {seen:?}"
+  );
+}

@@ -115,6 +115,40 @@ impl<C: MailboxCell> Mailbox<C> {
     }
   }
 
+  /// Puts a normal message on a calling-thread mailbox while serializing the
+  /// enqueue-and-suspension observation against a concurrent `resume` gather
+  /// on another thread (`CallingThreadDispatcher.scala:209-218`, `:232-243`).
+  /// Classification and `wait_for_room` run outside the admission window.
+  ///
+  /// Returns `Ok(true)` if the mailbox was suspended when the message was
+  /// accepted, or `Ok(false)` if this send is live and should dispatch.
+  pub(super) fn enqueue_calling_thread(&self, envelope: Envelope) -> Result<bool, Refused> {
+    let mut spent = Duration::ZERO;
+    let mut envelope = envelope;
+    loop {
+      let pointed_before = self.is_pointed();
+      let classified = self.queue.classify(envelope);
+      let (outcome, suspended) = self.with_calling_enqueue_admission(|| {
+        let outcome = self.offer_classified(classified, pointed_before);
+        let suspended = self.is_suspended();
+        (outcome, suspended)
+      });
+      match outcome {
+        | Offer::Accepted => return Ok(suspended),
+        | Offer::Closed(refused) => return Err(Refused::One(refused)),
+        | Offer::LateDrained(late) => return Err(Refused::from_vec(late)),
+        | Offer::Repointed(again) => envelope = again,
+        | Offer::Full(refused) => {
+          let closed = self.team.as_ref().map_or_else(|| self.status.is_closed(), |team| team.has_ended());
+          if closed || !self.queue.wait_for_room(&mut spent) {
+            return Err(Refused::One(refused));
+          }
+          envelope = refused;
+        },
+      }
+    }
+  }
+
   /// Offers a normal message once without holding any mailbox lock: a closed
   /// mailbox turns it away, and an open one hands it directly to the queue.
   pub(super) fn offer(&self, envelope: Envelope) -> Offer {
@@ -124,6 +158,10 @@ impl<C: MailboxCell> Mailbox<C> {
     // The queue may run a function the user gave it; it runs here, outside
     // every lock (invariant I16).
     let envelope = self.queue.classify(envelope);
+    self.offer_classified(envelope, pointed_before)
+  }
+
+  fn offer_classified(&self, envelope: ClassifiedEnvelope, pointed_before: bool) -> Offer {
     if self.routing.is_open() {
       self.offer_classified_inside_buffering(envelope, pointed_before)
     } else {
