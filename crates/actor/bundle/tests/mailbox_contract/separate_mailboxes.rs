@@ -17,7 +17,7 @@
 //! Replays the ordinary actors of `mailbox_ownership.qnt`: two actors with bounded mailboxes on one
 //! dispatcher, each below a supervisor of its own.
 
-use std::{collections::BTreeMap, result, sync::mpsc::Sender, time::Duration};
+use std::{collections::BTreeMap, result, sync::Arc};
 
 use fraktor_actor_kernel::kernel::{
   actor::{
@@ -32,7 +32,8 @@ use quint_connect::{runner::run_test, Result};
 use serde::Deserialize;
 
 use crate::{
-  cast::{Command, Event, House, Note, Pool, Reports, Work, Worker, GENEROUS, SHORT},
+  activity::Activity,
+  cast::{Answers, Command, Event, House, Note, Pool, Reports, Work, Worker},
   replay::{assert_each_is_caught, Broken, Observation, Outcome, Picks, Replay, SharedLog, Stage, Walks},
 };
 
@@ -91,17 +92,18 @@ impl Actor for Supervisor {
 }
 
 struct Pair {
-  controls: BTreeMap<String, Sender<Command>>,
+  controls: BTreeMap<String, Answers<Command>>,
   sent: BTreeMap<String, i64>,
   actors: BTreeMap<String, ActorRef>,
   house: House,
 }
 
 impl Pair {
-  fn new(pool: Pool, limit: Duration) -> Result<Self> {
+  fn new(pool: Pool) -> Result<Self> {
     let mut settings = DispatchSettings::new();
     settings.define_mailbox(BOUNDED, MailboxDefinition::bounded(1, 0).with_push_timeout(PushTimeout::ZERO));
-    let mut house = House::open(pool.dispatchers(), settings, limit);
+    let activity = Arc::<Activity>::default();
+    let mut house = House::open(pool.dispatchers(&activity), settings, activity);
     let mut actors = BTreeMap::new();
     for name in ["a", "b"] {
       let reports = house.reports.clone();
@@ -114,24 +116,24 @@ impl Pair {
     Ok(Self { controls: BTreeMap::new(), sent: BTreeMap::new(), actors, house })
   }
 
-  fn record_letters(&mut self, seen: &mut Seen) {
-    for (recipient, work) in self.house.letters() {
+  fn record_letters(&mut self, seen: &mut Seen) -> Result<()> {
+    for (recipient, work) in self.house.letters()? {
       let (name, _) = self.actors.iter().find(|(_, actor)| **actor == recipient).expect("the recipient is known");
       seen.dead_letters.entry(name.clone()).or_default().push(Item::from(work));
     }
+    Ok(())
   }
 }
 
 struct SeparateMailboxes {
   pool: Pool,
-  limit: Duration,
   seen: Seen,
   pair: Option<Pair>,
 }
 
 impl SeparateMailboxes {
-  fn new(pool: Pool, limit: Duration) -> Self {
-    Self { pool, limit, seen: Seen::default(), pair: None }
+  fn new(pool: Pool) -> Self {
+    Self { pool, seen: Seen::default(), pair: None }
   }
 }
 
@@ -141,7 +143,7 @@ impl Stage for SeparateMailboxes {
   fn start(&mut self) -> Result<()> {
     self.seen = Seen::default();
     self.pair = None;
-    self.pair = Some(Pair::new(self.pool, self.limit)?);
+    self.pair = Some(Pair::new(self.pool)?);
     Ok(())
   }
 
@@ -151,7 +153,7 @@ impl Stage for SeparateMailboxes {
     let target = pair.actors[&name].clone();
     match action {
       | "beginMessage" => {
-        let began = pair.house.pick_event(|event| matches!(event, Event::Began { actor, .. } if *actor == target));
+        let began = pair.house.pick_event(|event| matches!(event, Event::Began { actor, .. } if *actor == target))?;
         if let Some(Event::Began { work, control, .. }) = began {
           self.seen.handled.entry(name.clone()).or_default().push(Item::from(work));
           pair.controls.insert(name, control);
@@ -161,7 +163,7 @@ impl Stage for SeparateMailboxes {
         let sent = pair.sent.entry(name.clone()).or_default();
         target.tell(Work { name, nth: *sent }, target.no_sender());
         *sent += 1;
-        pair.record_letters(&mut self.seen);
+        pair.record_letters(&mut self.seen)?;
       },
       | "returnFrom" => pair.controls.remove(&name).expect("the handler runs").send(Command::Return)?,
       | "failIn" => {
@@ -175,7 +177,7 @@ impl Stage for SeparateMailboxes {
         pair.house.done()?;
         control.send(Command::Return)?;
         pair.house.await_stop(&target)?;
-        pair.record_letters(&mut self.seen);
+        pair.record_letters(&mut self.seen)?;
       },
       | other => panic!("no actor performs `{other}`"),
     }
@@ -199,13 +201,13 @@ fn replay(stage: SeparateMailboxes, walks: Walks) -> Outcome {
 #[test]
 #[ignore = "requires the repository's pinned quint on PATH"]
 fn two_actors_on_a_fork_join_pool_have_mailboxes_of_their_own() {
-  replay(SeparateMailboxes::new(Pool::ForkJoin, GENEROUS), WALKS).assert_agreement(&ACTIONS);
+  replay(SeparateMailboxes::new(Pool::ForkJoin), WALKS).assert_agreement(&ACTIONS);
 }
 
 #[test]
 #[ignore = "requires the repository's pinned quint on PATH"]
 fn two_actors_on_a_thread_pool_have_mailboxes_of_their_own() {
-  replay(SeparateMailboxes::new(Pool::ThreadPool, GENEROUS), WALKS).assert_agreement(&ACTIONS);
+  replay(SeparateMailboxes::new(Pool::ThreadPool), WALKS).assert_agreement(&ACTIONS);
 }
 
 const SHARED: Broken = Broken {
@@ -218,5 +220,5 @@ const SHARED: Broken = Broken {
 #[test]
 #[ignore = "requires the repository's pinned quint on PATH"]
 fn two_actors_differ_from_actors_that_share_a_mailbox() {
-  assert_each_is_caught(WALKS, &[SHARED], |walks| replay(SeparateMailboxes::new(Pool::ForkJoin, SHORT), walks));
+  assert_each_is_caught(WALKS, &[SHARED], |walks| replay(SeparateMailboxes::new(Pool::ForkJoin), walks));
 }

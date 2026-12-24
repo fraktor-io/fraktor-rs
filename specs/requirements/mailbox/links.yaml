@@ -924,6 +924,11 @@ negative_control_runs:
     breaks: [mailbox_contract::invariant]
     mbt_replays: [mbt-replays/mailbox-contract-mutants.json]
     rust_tests: [crates/actor/bundle/tests/mailbox_contract/one_actor.rs::one_actor_differs_from_each_broken_contract]
+  mailbox_contract::sendBugAddsAMessageTest:
+    ears_ids: [EARS-MBX-031]
+    breaks: [mailbox_contract::invariant]
+    mbt_replays: [mbt-replays/mailbox-contract-mutants.json]
+    rust_tests: [crates/actor/bundle/tests/mailbox_contract/one_actor.rs::one_actor_differs_from_each_broken_contract]
   mailbox_contract::sendBugWaitsForHandlerTest:
     ears_ids: [EARS-MBX-032]
     breaks: [mailbox_contract::invariant]
@@ -1039,6 +1044,11 @@ negative_control_runs:
     mbt_replays: [mbt-replays/mailbox-ownership-team-mutants.json]
     rust_tests: [crates/actor/bundle/tests/mailbox_contract/balancing_team.rs::a_balancing_team_differs_from_each_broken_team]
   mailbox_ownership::beginBugLeavesTheMessageTest:
+    ears_ids: [EARS-MBX-037]
+    breaks: [mailbox_ownership::invariant]
+    mbt_replays: [mbt-replays/mailbox-ownership-team-mutants.json]
+    rust_tests: [crates/actor/bundle/tests/mailbox_contract/balancing_team.rs::a_balancing_team_differs_from_each_broken_team]
+  mailbox_ownership::beginBugChangesTheMessageTest:
     ears_ids: [EARS-MBX-037]
     breaks: [mailbox_ownership::invariant]
     mbt_replays: [mbt-replays/mailbox-ownership-team-mutants.json]

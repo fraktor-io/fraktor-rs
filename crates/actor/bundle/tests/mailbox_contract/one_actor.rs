@@ -19,8 +19,7 @@
 use std::{
   collections::{BTreeMap, BTreeSet},
   result,
-  sync::mpsc::Sender,
-  time::Duration,
+  sync::Arc,
 };
 
 use fraktor_actor_kernel::kernel::{
@@ -36,7 +35,8 @@ use quint_connect::{runner::run_test, Result};
 use serde::Deserialize;
 
 use crate::{
-  cast::{Command, Decision, Event, House, Note, Pool, Reports, Work, Worker, GENEROUS, SHORT},
+  activity::Activity,
+  cast::{Answers, Command, Decision, Event, House, Note, Pool, Reports, Work, Worker},
   replay::{assert_each_is_caught, Broken, Observation, Outcome, Picks, Place, Replay, SharedLog, Stage, Walks},
 };
 
@@ -150,7 +150,7 @@ impl Actor for SendingActor {
 
 struct Family {
   /// The handler that runs. Dropping it lets the handler return.
-  control: Option<Sender<Command>>,
+  control: Option<Answers<Command>>,
   /// The failure of the parent that is not decided yet.
   parent_failure: Option<Decision>,
   sent: BTreeMap<String, i64>,
@@ -161,8 +161,9 @@ struct Family {
 }
 
 impl Family {
-  fn new(pool: Pool, limit: Duration) -> Result<Self> {
-    let mut house = House::open(pool.dispatchers(), DispatchSettings::new(), limit);
+  fn new(pool: Pool) -> Result<Self> {
+    let activity = Arc::<Activity>::default();
+    let mut house = House::open(pool.dispatchers(&activity), DispatchSettings::new(), activity);
     let reports = house.reports.clone();
     let grandparent = house.system.actor_of(Props::new({
       let reports = reports.clone();
@@ -181,9 +182,9 @@ impl Family {
     Ok(Self { control: None, parent_failure: None, sent: BTreeMap::new(), senders, parent, child, house })
   }
 
-  /// Lets another actor send, and waits for the return of the send. A sender that is held back shows
-  /// as a send that has not returned.
-  fn send(&mut self, seen: &mut Seen, from: &str) {
+  /// Lets another actor send, and waits for the return of the send. A sender that is held back
+  /// shows as a send that has not returned.
+  fn send(&mut self, seen: &mut Seen, from: &str) -> Result<()> {
     let sent = self.sent.entry(from.to_owned()).or_default();
     let work = Work { name: from.to_owned(), nth: *sent };
     *sent += 1;
@@ -195,8 +196,9 @@ impl Family {
       seen.sending.remove(&item);
     }
     if seen.stopped {
-      self.watch_until(seen, |event| matches!(event, Event::Letter { .. }));
+      self.watch_until(seen, |event| matches!(event, Event::Letter { .. }))?;
     }
+    Ok(())
   }
 
   fn order_parent(&self, order: Order) {
@@ -207,24 +209,24 @@ impl Family {
     Ok(self.control.as_ref().expect("a handler runs").send(command)?)
   }
 
-  /// Records what is shown, in that order, until something that `last` accepts.
-  fn watch_until(&mut self, seen: &mut Seen, last: impl Fn(&Event) -> bool) {
-    let deadline = self.house.deadline();
-    while let Some(event) = self.house.next_event(deadline) {
+  /// Records what the system shows until it rests, in that order, but nothing after an event that
+  /// `last` accepts.
+  fn watch_until(&mut self, seen: &mut Seen, last: impl Fn(&Event) -> bool) -> Result<()> {
+    self.house.await_rest()?;
+    while let Some(event) = self.house.reported_event() {
       let is_last = last(&event);
       self.record(seen, event);
       if is_last {
-        return;
+        break;
       }
     }
+    Ok(())
   }
 
   /// Records what has been shown although the spec expects nothing, such as a message that begins
   /// before the supervisor has decided.
-  fn record_arrived(&mut self, seen: &mut Seen) {
-    while let Some(event) = self.house.arrived_event() {
-      self.record(seen, event);
-    }
+  fn record_unexpected(&mut self, seen: &mut Seen) -> Result<()> {
+    self.watch_until(seen, |_| false)
   }
 
   fn record(&mut self, seen: &mut Seen, event: Event) {
@@ -267,14 +269,13 @@ const SYSTEM_ACTIONS: [&str; 9] = [
 
 struct OneActor {
   pool: Pool,
-  limit: Duration,
   seen: Seen,
   family: Option<Family>,
 }
 
 impl OneActor {
-  fn new(pool: Pool, limit: Duration) -> Self {
-    Self { pool, limit, seen: Seen::default(), family: None }
+  fn new(pool: Pool) -> Self {
+    Self { pool, seen: Seen::default(), family: None }
   }
 }
 
@@ -284,7 +285,7 @@ impl Stage for OneActor {
   fn start(&mut self) -> Result<()> {
     self.seen = Seen::default();
     self.family = None;
-    self.family = Some(Family::new(self.pool, self.limit)?);
+    self.family = Some(Family::new(self.pool)?);
     Ok(())
   }
 
@@ -292,7 +293,7 @@ impl Stage for OneActor {
     let family = self.family.as_mut().expect("a walk starts with `init`");
     let seen = &mut self.seen;
     if !SYSTEM_ACTIONS.contains(&action) {
-      family.record_arrived(seen);
+      family.record_unexpected(seen)?;
     }
     let began = |event: &Event| matches!(event, Event::Began { .. });
     let ended = |event: &Event| matches!(event, Event::Ended);
@@ -302,20 +303,24 @@ impl Stage for OneActor {
       | "beginBugSecondHandler"
       | "beginBugNewestFirst"
       | "beginBugOtherSenderFirst"
-      | "beginBugIgnoresHold" => family.watch_until(seen, began),
+      | "beginBugIgnoresHold" => family.watch_until(seen, began)?,
       | "actorStops" | "stopBugDropsWaiting" | "stopBugReversesLetters" | "stopBugDuringHandler" => {
-        family.watch_until(seen, stopped)
+        family.watch_until(seen, stopped)?;
       },
-      | "sendMessage" | "sendBugWaitsForHandler" | "sendBugWaitsForSupervisor" | "sendBugToTheStoppedIsSilent" => {
-        family.send(seen, &picks.name("from"));
+      | "sendMessage"
+      | "sendBugAddsAMessage"
+      | "sendBugWaitsForHandler"
+      | "sendBugWaitsForSupervisor"
+      | "sendBugToTheStoppedIsSilent" => {
+        family.send(seen, &picks.name("from"))?;
       },
       | "handlerReturns" => {
         family.command(Command::Return)?;
-        family.watch_until(seen, ended);
+        family.watch_until(seen, ended)?;
       },
       | "handlerFails" | "failBugAllowsOneMore" => {
         family.command(Command::Fail)?;
-        family.watch_until(seen, ended);
+        family.watch_until(seen, ended)?;
       },
       | "supervisorResumes" | "resumeBugStaysAsleep" => family.house.decision()?.answer(Directive::Resume)?,
       | "supervisorRestarts" | "restartBugHandsOverAgain" | "restartBugEmptiesMailbox" => {
@@ -371,7 +376,7 @@ fn assert_the_contract_holds(pool: Pool) {
     "parentFails",
     "parentResumes",
   ];
-  replay(OneActor::new(pool, GENEROUS), WALKS).assert_agreement(&actions);
+  replay(OneActor::new(pool), WALKS).assert_agreement(&actions);
 }
 
 #[test]
@@ -390,14 +395,20 @@ const fn broken(step: &'static str, count: usize, caught: &'static [Place]) -> B
   Broken { init: "init", step, count, caught }
 }
 
-/// Walks for a version that differs rarely or at once, and for one that often waits for the limit.
+/// Walks for a version that differs rarely, and for one that differs often.
 const MANY: usize = 600;
 const FEW: usize = 150;
 
-/// The step relations add one broken action to the correct ones, so a walk can also begin correctly.
-const BROKEN: [Broken; 15] = [
+/// The step relations add one broken action to the correct ones, so a walk can also begin
+/// correctly.
+const BROKEN: [Broken; 16] = [
   broken("any { settledStep, sendBugWaitsForHandler }", MANY, &[("sendBugWaitsForHandler", &["sending"])]),
   broken("any { settledStep, sendBugWaitsForSupervisor }", MANY, &[("sendBugWaitsForSupervisor", &["sending"])]),
+  broken(
+    "any { settledStep, sendBugAddsAMessage }",
+    FEW,
+    &[("messageBegins", &["running", "handled"]), ("actorStops", &["deadLetters"])],
+  ),
   broken("any { settledStep, beginBugSecondHandler }", FEW, &[("beginBugSecondHandler", &["running", "handled"])]),
   broken("any { settledStep, beginBugNewestFirst }", MANY, &[("beginBugNewestFirst", &["running", "handled"])]),
   broken(
@@ -422,22 +433,12 @@ const BROKEN: [Broken; 15] = [
   broken(
     "any { settledStep, restartBugEmptiesMailbox }",
     MANY,
-    &[
-      ("messageBegins", &["running", "handled"]),
-      ("sendMessage", &["running", "handled"]),
-      ("parentStopsActor", &["running", "handled"]),
-      ("actorStops", &["deadLetters"]),
-      ("actorStops", &["running", "handled", "stopped"]),
-    ],
+    &[("sendMessage", &["running", "handled"]), ("parentStopsActor", &["running", "handled"])],
   ),
   broken(
     "any { settledStep, resumeBugStaysAsleep }",
     MANY,
-    &[
-      ("sendMessage", &["running", "handled"]),
-      ("parentStopsActor", &["running", "handled"]),
-      ("actorStops", &["running", "handled", "deadLetters", "stopped"]),
-    ],
+    &[("sendMessage", &["running", "handled"]), ("parentStopsActor", &["running", "handled"])],
   ),
   broken(
     "any { settledStep, parentResumesBugEndsBothReasons }",
@@ -462,7 +463,7 @@ const BROKEN: [Broken; 15] = [
 #[ignore = "requires the repository's pinned quint on PATH"]
 fn one_actor_differs_from_each_broken_contract() {
   let walks = Walks { steps: 14, ..WALKS };
-  assert_each_is_caught(walks, &BROKEN, |walks| replay(OneActor::new(Pool::ForkJoin, SHORT), walks));
+  assert_each_is_caught(walks, &BROKEN, |walks| replay(OneActor::new(Pool::ForkJoin), walks));
 }
 
 /// Shows that a send returns while the receiver is held: the replay has the only means to let the
@@ -470,23 +471,23 @@ fn one_actor_differs_from_each_broken_contract() {
 #[test]
 fn a_send_returns_while_the_handler_is_blocked_and_while_the_actor_is_suspended() {
   for pool in [Pool::ForkJoin, Pool::ThreadPool] {
-    let mut family = Family::new(pool, GENEROUS).expect("the actors start");
+    let mut family = Family::new(pool).expect("the actors start");
     let mut seen = Seen::default();
     let began = |event: &Event| matches!(event, Event::Began { .. });
 
-    family.send(&mut seen, "a");
-    family.watch_until(&mut seen, began);
-    family.send(&mut seen, "b");
+    family.send(&mut seen, "a").expect("the system rests");
+    family.watch_until(&mut seen, began).expect("the system rests");
+    family.send(&mut seen, "b").expect("the system rests");
     assert!(seen.sending.is_empty(), "a blocked handler holds back {:?}", seen.sending);
     assert_eq!(seen.running.len(), 1);
 
     family.command(Command::Fail).expect("the handler waits for a command");
     let decision = family.house.decision().expect("the supervisor asks for a decision");
-    family.send(&mut seen, "a");
+    family.send(&mut seen, "a").expect("the system rests");
     assert!(seen.sending.is_empty(), "a suspended actor holds back {:?}", seen.sending);
 
     decision.answer(Directive::Resume).expect("the supervisor waits for the decision");
-    family.watch_until(&mut seen, began);
+    family.watch_until(&mut seen, began).expect("the system rests");
     let handled: Vec<_> = seen.handled.iter().map(|item| (item.from.as_str(), item.nth)).collect();
     assert_eq!(handled, [("a", 0), ("b", 0)]);
   }

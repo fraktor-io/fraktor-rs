@@ -165,12 +165,15 @@ module mailbox_ownership_rules {
     }
   })
 
-  // A message to the team is handled at most once and is never a dead letter. When the system can do
+  // A message to the team is handled at most once and is never a dead letter, and nobody handles one that
+  // was not sent. When the system can do
   // nothing more by itself and a member is free, every message has been handled.
   pure def teamKeepsEveryMessage(c: Contract, quiet: bool): bool = {
     val taken = c.team.fold(List(), (all_, x) => all_.concat(c.observed.handled.get(x)))
     and {
       taken.indices().forall(i => taken.indices().forall(j => i != j implies taken[i] != taken[j])),
+      taken.indices().forall(i => c.team.exists(x =>
+        taken[i].recipient == x and 0 <= taken[i].nth and taken[i].nth < c.sends.get(x))),
       c.team.forall(x => c.observed.deadLetters.get(x) == List()),
       (quiet and c.team.exists(x => isFree(c, x))) implies
         taken.length() == c.team.fold(0, (n, x) => n + c.sends.get(x)),
@@ -313,6 +316,18 @@ module mailbox_ownership {
     all { canBegin(actor), change(begin(s, actor, mailbox(actor).head()), waiting) }
   }
 
+  // The member handles a message that nobody has sent instead of the one in the mailbox.
+  action beginBugChangesTheMessage = {
+    nondet actor = Team.oneOf()
+    all {
+      canBegin(actor),
+      change(
+        begin(s, actor, { ...mailbox(actor).head(), nth: 2 * MaxSends }),
+        waiting.setBy(mailboxOf.get(actor), items => items.tail()),
+      ),
+    }
+  }
+
   pure def message(recipient: str, n: int): Message = { recipient: recipient, nth: n }
 
   run backlogOfOneLeavesTheOtherTest =
@@ -377,4 +392,8 @@ module mailbox_ownership {
   run beginBugLeavesTheMessageTest =
     init.then(sendTo("p")).then(beginBugLeavesTheMessage).then(messageBegins)
       .expect(not(teamKeepsEveryMessage(s, quiet)))
+
+  run beginBugChangesTheMessageTest =
+    init.then(sendTo("p")).then(beginBugChangesTheMessage)
+      .expect(ownMessagesOnly(s) and not(teamKeepsEveryMessage(s, quiet)))
 }

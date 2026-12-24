@@ -22,11 +22,11 @@ use std::{
   num::NonZeroUsize,
   result,
   sync::{
-    mpsc::{self, Receiver, Sender},
+    mpsc::{self, Receiver, SendError, Sender},
     Arc,
   },
   thread::{self, ThreadId},
-  time::{Duration, Instant},
+  time::Duration,
 };
 
 use fraktor_actor::adaptor::ChannelBoundary;
@@ -45,7 +45,7 @@ use fraktor_actor_kernel::kernel::{
     supervision::{ActorError, Directive, SupervisorStrategy},
     Actor, ActorContext, Props, Terminated,
   },
-  dispatch::{DispatcherPrerequisites, Dispatchers, Throughput, DEFAULT_DISPATCHER_ID},
+  dispatch::{DispatcherPrerequisites, Dispatchers, Throughput, DEFAULT_DISPATCHER_ID, INTERNAL_DISPATCHER_ID},
   event::EventClass,
   message::Message,
 };
@@ -53,10 +53,11 @@ use fraktor_actor_port::DispatcherExecutorFactory;
 use fraktor_testkit::test_kit_extension::TestTimeFactor;
 use quint_connect::Result;
 
-/// The limit for something that has to happen. A replay that agrees never reaches it.
-pub(crate) const GENEROUS: Duration = Duration::from_secs(20);
-/// The limit for a broken spec, which waits for something that never happens.
-pub(crate) const SHORT: Duration = Duration::from_secs(2);
+use crate::activity::{Activity, CountingFactory};
+
+/// The limit for something that has to happen, also in the replay of a broken spec. It only ends a
+/// test that would hang, so it decides no result.
+const LIMIT: Duration = Duration::from_secs(60);
 
 /// Kind of threads that run the actors.
 #[derive(Clone, Copy)]
@@ -66,18 +67,22 @@ pub(crate) enum Pool {
 }
 
 impl Pool {
-  pub(crate) fn factory(self, threads: usize) -> Arc<dyn DispatcherExecutorFactory> {
-    let threads = NonZeroUsize::new(threads).expect("a pool has a thread");
-    match self {
-      | Self::ForkJoin => Arc::new(ForkJoinExecutorFactory::new(threads)),
-      | Self::ThreadPool => Arc::new(ThreadPoolExecutorFactory::new(threads)),
-    }
+  pub(crate) fn factory(self, threads: usize, activity: &Arc<Activity>) -> Arc<dyn DispatcherExecutorFactory> {
+    let size = NonZeroUsize::new(threads).expect("a pool has a thread");
+    let pool: Arc<dyn DispatcherExecutorFactory> = match self {
+      | Self::ForkJoin => Arc::new(ForkJoinExecutorFactory::new(size)),
+      | Self::ThreadPool => Arc::new(ThreadPoolExecutorFactory::new(size)),
+    };
+    Arc::new(CountingFactory { pool, threads, activity: activity.clone() })
   }
 
   /// A table whose default dispatcher has enough threads for every handler and decision that a
   /// replay holds back at the same time.
-  pub(crate) fn dispatchers(self) -> Dispatchers {
-    Dispatchers::with_defaults().with_executor(DEFAULT_DISPATCHER_ID, self.factory(6), Throughput::new(5))
+  pub(crate) fn dispatchers(self, activity: &Arc<Activity>) -> Dispatchers {
+    // The internal dispatcher would else get a pool that nobody counts.
+    Dispatchers::with_defaults()
+      .with_executor(DEFAULT_DISPATCHER_ID, self.factory(6, activity), Throughput::new(5))
+      .with_executor(INTERNAL_DISPATCHER_ID, self.factory(2, activity), Throughput::new(5))
   }
 }
 
@@ -95,10 +100,30 @@ pub(crate) enum Command {
   StopItself,
 }
 
+/// Answers one thread that waits for the replay.
+pub(crate) struct Answers<T> {
+  sender: Sender<T>,
+  thread: ThreadId,
+  activity: Arc<Activity>,
+}
+
+impl<T> Answers<T> {
+  /// Makes the way to answer the current thread.
+  fn channel(activity: &Arc<Activity>) -> (Self, Receiver<T>) {
+    let (sender, receiver) = mpsc::channel();
+    (Self { sender, thread: thread::current().id(), activity: activity.clone() }, receiver)
+  }
+
+  pub(crate) fn send(&self, answer: T) -> result::Result<(), SendError<T>> {
+    self.activity.answers(self.thread);
+    self.sender.send(answer)
+  }
+}
+
 /// Something an actor of the system has shown.
 pub(crate) enum Event {
   /// A handler has begun. It waits for `control`, and returns when that is dropped.
-  Began { actor: ActorRef, work: Work, control: Sender<Command> },
+  Began { actor: ActorRef, work: Work, control: Answers<Command> },
   /// A handler is about to return or to fail.
   Ended,
   /// A dead letter has been published.
@@ -116,7 +141,7 @@ pub(crate) enum Note {
 /// A supervisor that waits for the decision about `child`.
 pub(crate) struct Decision {
   child: ActorRef,
-  answer: Sender<Directive>,
+  answer: Answers<Directive>,
 }
 
 impl Decision {
@@ -128,6 +153,7 @@ impl Decision {
 /// Where the actors send their reports.
 #[derive(Clone)]
 pub(crate) struct Reports {
+  activity: Arc<Activity>,
   events: Sender<(ThreadId, Event)>,
   notes: Sender<Note>,
   decisions: Sender<Decision>,
@@ -147,8 +173,9 @@ impl Reports {
   pub(crate) fn asking_strategy(&self) -> SupervisorStrategy {
     let reports = self.clone();
     SupervisorStrategy::one_for_one(1_000).with_logging_enabled(false).with_decider(move |child, _| {
-      let (answer, decision) = mpsc::channel();
+      let (answer, decision) = Answers::channel(&reports.activity);
       reports.decisions.send(Decision { child: child.clone(), answer }).ok();
+      reports.activity.waits_for_answer();
       decision.recv().unwrap_or(Directive::Stop)
     })
   }
@@ -168,9 +195,10 @@ impl Actor for Worker {
   fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> result::Result<(), ActorError> {
     let Some(work) = message.downcast_ref::<Work>() else { return Ok(()) };
     let actor = context.self_ref();
-    let (control, commands) = mpsc::channel();
+    let (control, commands) = Answers::channel(&self.0.activity);
     self.0.event(Event::Began { actor: actor.clone(), work: work.clone(), control });
     loop {
+      self.0.activity.waits_for_answer();
       match commands.recv() {
         | Ok(Command::Return) => {
           self.0.event(Event::Ended);
@@ -215,6 +243,7 @@ pub(crate) struct House {
   notes: Receiver<Note>,
   decisions: Receiver<Decision>,
   open_decisions: Vec<Decision>,
+  activity: Arc<Activity>,
   limit: Duration,
   pub(crate) reports: Reports,
   watcher: ActorRef,
@@ -222,10 +251,11 @@ pub(crate) struct House {
 }
 
 impl House {
-  /// A system that publishes a dead letter on the thread that raises it, as Pekko does. A user has to
-  /// ask for that, see `dead_letter_order.rs`.
-  pub(crate) fn open(dispatchers: Dispatchers, settings: DispatchSettings, limit: Duration) -> Self {
-    let house = Self::with_default_publication(dispatchers, settings, limit);
+  /// A system that publishes a dead letter on the thread that raises it, as Pekko does. A user has
+  /// to ask for that, see `dead_letter_order.rs`.
+  /// `activity` counts the runs of the pools in `dispatchers`.
+  pub(crate) fn open(dispatchers: Dispatchers, settings: DispatchSettings, activity: Arc<Activity>) -> Self {
+    let house = Self::with_default_publication(dispatchers, settings, activity);
     house.system.set_dead_letter_trampoline(Arc::new(SenderThreadTrampoline::new()));
     house
   }
@@ -233,12 +263,13 @@ impl House {
   pub(crate) fn with_default_publication(
     dispatchers: Dispatchers,
     settings: DispatchSettings,
-    limit: Duration,
+    activity: Arc<Activity>,
   ) -> Self {
     let (event_sender, events) = mpsc::channel();
     let (note_sender, notes) = mpsc::channel();
     let (decision_sender, decisions) = mpsc::channel();
-    let reports = Reports { events: event_sender, notes: note_sender, decisions: decision_sender };
+    let reports =
+      Reports { activity: activity.clone(), events: event_sender, notes: note_sender, decisions: decision_sender };
     let setup = ActorSystemSetup::empty()
       .with_setup(DispatcherPrerequisites::new(Arc::new(CondvarSignalFactory)))
       .with_setup(dispatchers)
@@ -253,14 +284,14 @@ impl House {
     system.event_stream().subscribe(Some(listener), EventClass::of::<DeadLetter>());
     let watching = reports.clone();
     let watcher = system.actor_of(Props::new(move || Watcher(watching.clone())));
-    let limit = TestTimeFactor::from_env().dilated(limit);
     Self {
       events,
       early: VecDeque::new(),
       notes,
       decisions,
       open_decisions: Vec::new(),
-      limit,
+      activity,
+      limit: TestTimeFactor::from_env().dilated(LIMIT),
       reports,
       watcher,
       system,
@@ -273,60 +304,56 @@ impl House {
     self.done()
   }
 
-  /// Returns the next event, or `None` when the limit passes without one.
-  pub(crate) fn next_event(&self, deadline: Instant) -> Option<Event> {
-    let (thread, event) = self.events.recv_timeout(deadline.saturating_duration_since(Instant::now())).ok()?;
+  /// Returns once only the replay can make the system go on. What the system shows by itself has
+  /// been reported by then, so an event that has not come never comes.
+  pub(crate) fn await_rest(&self) -> Result<()> {
+    self.activity.await_rest(self.limit)
+  }
+
+  fn checked((thread, event): (ThreadId, Event)) -> Event {
     // A dead letter for a full mailbox is published by the sender, which can be the replay.
     let by_actor = !matches!(event, Event::Letter { .. });
     assert!(!by_actor || thread != thread::current().id(), "an actor ran on the thread of the replay");
-    Some(event)
+    event
   }
 
-  /// Returns an event that is there already, or `None` without waiting.
-  pub(crate) fn arrived_event(&self) -> Option<Event> {
-    self.next_event(Instant::now())
+  /// Waits for an event that has to come while the system is not at rest.
+  pub(crate) fn next_event(&self) -> Result<Event> {
+    Ok(Self::checked(self.events.recv_timeout(self.limit)?))
   }
 
-  pub(crate) fn deadline(&self) -> Instant {
-    Instant::now() + self.limit
+  /// Returns the next event that has been reported, or `None` without waiting.
+  pub(crate) fn reported_event(&self) -> Option<Event> {
+    self.events.try_recv().ok().map(Self::checked)
   }
 
-  /// Returns the first event that `wanted` accepts and keeps the others for later.
-  pub(crate) fn pick_event(&mut self, wanted: impl Fn(&Event) -> bool) -> Option<Event> {
-    if let Some(position) = self.early.iter().position(&wanted) {
-      return self.early.remove(position);
-    }
-    let deadline = self.deadline();
-    while let Some(event) = self.next_event(deadline) {
-      if wanted(&event) {
-        return Some(event);
-      }
+  /// Returns the first event of the system at rest that `wanted` accepts, and keeps the others.
+  pub(crate) fn pick_event(&mut self, wanted: impl Fn(&Event) -> bool) -> Result<Option<Event>> {
+    self.await_rest()?;
+    while let Some(event) = self.reported_event() {
       self.early.push_back(event);
     }
-    None
+    let position = self.early.iter().position(wanted);
+    Ok(position.and_then(|position| self.early.remove(position)))
   }
 
   /// Returns once the watcher has been told that `actor` stopped.
   pub(crate) fn await_stop(&mut self, actor: &ActorRef) -> Result<()> {
-    match self.pick_event(|event| matches!(event, Event::Stopped { actor: stopped } if stopped == actor)) {
+    match self.pick_event(|event| matches!(event, Event::Stopped { actor: stopped } if stopped == actor))? {
       | Some(_) => Ok(()),
       | None => Err(io::Error::other(format!("the watcher never heard that {actor:?} stopped")).into()),
     }
   }
 
-  /// Returns the letters that have been published so far.
-  pub(crate) fn letters(&mut self) -> Vec<(ActorRef, Work)> {
-    self.early.extend(self.events.try_iter().map(|(_, event)| event));
-    let (letters, early) = self.early.drain(..).partition(|event| matches!(event, Event::Letter { .. }));
-    self.early = early;
-    let letters: VecDeque<Event> = letters;
-    letters
-      .into_iter()
-      .filter_map(|event| match event {
-        | Event::Letter { recipient, work } => Some((recipient, work)),
-        | _ => None,
-      })
-      .collect()
+  /// Returns the letters that the system at rest has published since the last call.
+  pub(crate) fn letters(&mut self) -> Result<Vec<(ActorRef, Work)>> {
+    let mut letters = Vec::new();
+    while let Some(Event::Letter { recipient, work }) =
+      self.pick_event(|event| matches!(event, Event::Letter { .. }))?
+    {
+      letters.push((recipient, work));
+    }
+    Ok(letters)
   }
 
   pub(crate) fn done(&self) -> Result<()> {

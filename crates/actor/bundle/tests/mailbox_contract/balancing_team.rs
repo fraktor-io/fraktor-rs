@@ -16,7 +16,7 @@
 
 //! Replays the team of `mailbox_ownership.qnt` against the two members of a `BalancingPool`.
 
-use std::{collections::BTreeMap, sync::mpsc::Sender, time::Duration};
+use std::{collections::BTreeMap, sync::Arc};
 
 use fraktor_actor_kernel::kernel::{
   actor::{actor_ref::ActorRef, dispatch_settings::DispatchSettings, supervision::Directive},
@@ -29,7 +29,8 @@ use fraktor_actor_kernel::kernel::{
 use quint_connect::{runner::run_test, Result};
 
 use crate::{
-  cast::{Command, Event, House, Note, Pool, Work, Worker, GENEROUS, SHORT},
+  activity::Activity,
+  cast::{Answers, Command, Event, House, Note, Pool, Work, Worker},
   replay::{assert_each_is_caught, Broken, Outcome, Picks, Replay, SharedLog, Stage, Walks},
   separate_mailboxes::{Item, Seen},
 };
@@ -39,14 +40,15 @@ struct Members {
   /// known only when it begins.
   names: BTreeMap<String, ActorRef>,
   refs: Vec<ActorRef>,
-  controls: BTreeMap<String, Sender<Command>>,
+  controls: BTreeMap<String, Answers<Command>>,
   sent: BTreeMap<String, i64>,
   house: House,
 }
 
 impl Members {
-  fn new(pool: Pool, limit: Duration) -> Result<Self> {
-    let mut house = House::open(pool.dispatchers(), DispatchSettings::new(), limit);
+  fn new(pool: Pool) -> Result<Self> {
+    let activity = Arc::<Activity>::default();
+    let mut house = House::open(pool.dispatchers(&activity), DispatchSettings::new(), activity);
     let router = RouterConfig::new(PoolKind::Balancing, 2).with_supervisor_strategy(house.reports.asking_strategy());
     let team = house.system.actor_of(Worker::props(&house.reports).with_router(router));
     let reports = house.reports.clone();
@@ -80,14 +82,13 @@ impl Members {
 
 struct BalancingTeam {
   pool: Pool,
-  limit: Duration,
   seen: Seen,
   members: Option<Members>,
 }
 
 impl BalancingTeam {
-  fn new(pool: Pool, limit: Duration) -> Self {
-    Self { pool, limit, seen: Seen::default(), members: None }
+  fn new(pool: Pool) -> Self {
+    Self { pool, seen: Seen::default(), members: None }
   }
 }
 
@@ -97,7 +98,7 @@ impl Stage for BalancingTeam {
   fn start(&mut self) -> Result<()> {
     self.seen = Seen::default();
     self.members = None;
-    self.members = Some(Members::new(self.pool, self.limit)?);
+    self.members = Some(Members::new(self.pool)?);
     Ok(())
   }
 
@@ -106,10 +107,10 @@ impl Stage for BalancingTeam {
     let name = picks.name("actor");
     let target = team.target(&name);
     match action {
-      | "beginMessage" | "beginBugLeavesTheMessage" => {
+      | "beginMessage" | "beginBugLeavesTheMessage" | "beginBugChangesTheMessage" => {
         let unnamed = team.names.is_empty();
         let began =
-          team.house.pick_event(|event| matches!(event, Event::Began { actor, .. } if unnamed || *actor == target));
+          team.house.pick_event(|event| matches!(event, Event::Began { actor, .. } if unnamed || *actor == target))?;
         if let Some(Event::Began { actor, work, control }) = began {
           if unnamed {
             team.name_after_first_message(&name, &actor);
@@ -138,7 +139,7 @@ impl Stage for BalancingTeam {
       },
       | other => panic!("no actor performs `{other}`"),
     }
-    for (recipient, work) in team.house.letters() {
+    for (recipient, work) in team.house.letters()? {
       let (name, _) = team.names.iter().find(|(_, actor)| **actor == recipient).expect("the recipient is known");
       self.seen.dead_letters.entry(name.clone()).or_default().push(Item::from(work));
     }
@@ -162,16 +163,16 @@ fn replay(stage: BalancingTeam, walks: Walks) -> Outcome {
 #[test]
 #[ignore = "requires the repository's pinned quint on PATH"]
 fn a_balancing_team_on_a_fork_join_pool_shares_one_mailbox() {
-  replay(BalancingTeam::new(Pool::ForkJoin, GENEROUS), WALKS).assert_agreement(&ACTIONS);
+  replay(BalancingTeam::new(Pool::ForkJoin), WALKS).assert_agreement(&ACTIONS);
 }
 
 #[test]
 #[ignore = "requires the repository's pinned quint on PATH"]
 fn a_balancing_team_on_a_thread_pool_shares_one_mailbox() {
-  replay(BalancingTeam::new(Pool::ThreadPool, GENEROUS), WALKS).assert_agreement(&ACTIONS);
+  replay(BalancingTeam::new(Pool::ThreadPool), WALKS).assert_agreement(&ACTIONS);
 }
 
-const BROKEN: [Broken; 3] = [
+const BROKEN: [Broken; 4] = [
   Broken { init: "initBugMembersApart", step: "settledTeamStep", count: 60, caught: &[("beginMessage", &["handled"])] },
   Broken {
     init: "init",
@@ -185,10 +186,16 @@ const BROKEN: [Broken; 3] = [
     count: 30,
     caught: &[("beginMessage", &["handled"]), ("beginBugLeavesTheMessage", &["handled"])],
   },
+  Broken {
+    init: "init",
+    step: "any { settledTeamStep, beginBugChangesTheMessage }",
+    count: 60,
+    caught: &[("beginBugChangesTheMessage", &["handled"])],
+  },
 ];
 
 #[test]
 #[ignore = "requires the repository's pinned quint on PATH"]
 fn a_balancing_team_differs_from_each_broken_team() {
-  assert_each_is_caught(WALKS, &BROKEN, |walks| replay(BalancingTeam::new(Pool::ForkJoin, SHORT), walks));
+  assert_each_is_caught(WALKS, &BROKEN, |walks| replay(BalancingTeam::new(Pool::ForkJoin), walks));
 }

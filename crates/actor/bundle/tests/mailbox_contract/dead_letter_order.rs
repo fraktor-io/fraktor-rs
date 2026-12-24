@@ -22,7 +22,7 @@
 //! (`actor/dungeon/FaultHandling.scala:259-267`).
 
 use std::{
-  sync::{mpsc, Mutex},
+  sync::{mpsc, Arc, Mutex},
   thread,
 };
 
@@ -31,7 +31,10 @@ use fraktor_actor_kernel::kernel::{
   event::EventClass,
 };
 
-use crate::cast::{Command, Event, House, Pool, Work, Worker, GENEROUS};
+use crate::{
+  activity::Activity,
+  cast::{Command, Event, House, Pool, Work, Worker},
+};
 
 #[derive(Debug, PartialEq)]
 enum Shown {
@@ -63,7 +66,7 @@ fn stop_while_another_letter_is_published(mut house: House) -> (Vec<Shown>, Vec<
   has_entered.recv().expect("the other thread publishes");
 
   actor.tell(work("first"), actor.no_sender());
-  let Some(Event::Began { control, .. }) = house.pick_event(|event| matches!(event, Event::Began { .. })) else {
+  let Ok(Some(Event::Began { control, .. })) = house.pick_event(|event| matches!(event, Event::Began { .. })) else {
     panic!("the handler does not begin")
   };
   actor.tell(work("waits"), actor.no_sender());
@@ -77,15 +80,14 @@ fn stop_while_another_letter_is_published(mut house: House) -> (Vec<Shown>, Vec<
     | _ => None,
   };
   let mut before = Vec::new();
-  let deadline = house.deadline();
   while before.last() != Some(&Shown::Stop) {
-    before.extend(shown(house.next_event(deadline).expect("the actor stops")));
+    before.extend(shown(house.next_event().expect("the actor stops")));
   }
   drop(release);
   publisher.join().expect("the other thread publishes");
   let mut after = Vec::new();
   while before.len() + after.len() < 2 {
-    after.extend(shown(house.next_event(deadline).expect("the message is not lost")));
+    after.extend(shown(house.next_event().expect("the message is not lost")));
   }
   (before, after)
 }
@@ -93,7 +95,8 @@ fn stop_while_another_letter_is_published(mut house: House) -> (Vec<Shown>, Vec<
 #[test]
 fn a_watcher_hears_of_the_stop_after_the_letters_when_each_thread_publishes_its_own() {
   for pool in [Pool::ForkJoin, Pool::ThreadPool] {
-    let house = House::open(pool.dispatchers(), DispatchSettings::new(), GENEROUS);
+    let activity = Arc::<Activity>::default();
+    let house = House::open(pool.dispatchers(&activity), DispatchSettings::new(), activity);
     assert_eq!(stop_while_another_letter_is_published(house), (vec![Shown::Letter, Shown::Stop], vec![]));
   }
 }
@@ -105,7 +108,8 @@ fn a_watcher_hears_of_the_stop_after_the_letters_when_each_thread_publishes_its_
 #[test]
 fn known_defect_2663_a_watcher_hears_of_the_stop_before_the_letters_by_default() {
   for pool in [Pool::ForkJoin, Pool::ThreadPool] {
-    let house = House::with_default_publication(pool.dispatchers(), DispatchSettings::new(), GENEROUS);
+    let activity = Arc::<Activity>::default();
+    let house = House::with_default_publication(pool.dispatchers(&activity), DispatchSettings::new(), activity);
     assert_eq!(stop_while_another_letter_is_published(house), (vec![Shown::Stop], vec![Shown::Letter]));
   }
 }

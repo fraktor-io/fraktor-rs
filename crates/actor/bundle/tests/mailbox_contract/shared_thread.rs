@@ -17,7 +17,7 @@
 //! Replays `mailbox_throughput.qnt` against two actors on a dispatcher with one thread of a thread pool.
 //! The head of the spec says why no fork-join pool is replayed.
 
-use std::{sync::mpsc::Sender, time::Duration};
+use std::sync::Arc;
 
 use fraktor_actor_kernel::kernel::{
   actor::{actor_ref::ActorRef, dispatch_settings::DispatchSettings},
@@ -26,7 +26,8 @@ use fraktor_actor_kernel::kernel::{
 use quint_connect::{runner::run_test, Result};
 
 use crate::{
-  cast::{Command, Event, House, Pool, Work, Worker, GENEROUS, SHORT},
+  activity::Activity,
+  cast::{Answers, Command, Event, House, Pool, Work, Worker},
   replay::{assert_each_is_caught, Broken, Observation, Outcome, Picks, Replay, SharedLog, Stage, Walks},
 };
 
@@ -45,21 +46,15 @@ impl Observation for Vec<String> {
 }
 
 struct Pair {
-  control: Option<Sender<Command>>,
+  control: Option<Answers<Command>>,
   actors: [(&'static str, ActorRef); 2],
   house: House,
 }
 
+#[derive(Default)]
 struct SharedThread {
-  limit: Duration,
   began: Vec<String>,
   pair: Option<Pair>,
-}
-
-impl SharedThread {
-  fn new(limit: Duration) -> Self {
-    Self { limit, began: Vec::new(), pair: None }
-  }
 }
 
 impl Stage for SharedThread {
@@ -69,10 +64,15 @@ impl Stage for SharedThread {
     self.began.clear();
     self.pair = None;
     let pool = Pool::ThreadPool;
-    let dispatchers = pool.dispatchers().with_executor(ONE_THREAD, pool.factory(1), Throughput::new(THROUGHPUT));
-    let mut house = House::open(dispatchers, DispatchSettings::new(), self.limit);
+    let activity = Arc::<Activity>::default();
+    let one_thread = pool.factory(1, &activity);
+    let dispatchers = pool.dispatchers(&activity).with_executor(ONE_THREAD, one_thread, Throughput::new(THROUGHPUT));
+    let mut house = House::open(dispatchers, DispatchSettings::new(), activity);
     let props = Worker::props(&house.reports).with_dispatcher(ONE_THREAD);
     let actors = ["a", "b"].map(|name| (name, house.system.actor_of(props.clone())));
+    // `actor_of` returns before the actor has a mailbox (`actor/RepointableActorRef.scala:95-104`).
+    // An actor that starts later than the first messages are sent gets into the line later as well.
+    house.await_rest()?;
     self.pair = Some(Pair { control: None, actors, house });
     Ok(())
   }
@@ -86,7 +86,7 @@ impl Stage for SharedThread {
         actor.tell(Work { name, nth: 0 }, actor.no_sender());
       },
       | "messageBegins" | "turnBugHasNoLimit" => {
-        let began = pair.house.pick_event(|event| matches!(event, Event::Began { .. }));
+        let began = pair.house.pick_event(|event| matches!(event, Event::Began { .. }))?;
         if let Some(Event::Began { work, control, .. }) = began {
           self.began.push(work.name);
           pair.control = Some(control);
@@ -117,7 +117,7 @@ fn replay(stage: SharedThread, walks: Walks) -> Outcome {
 #[test]
 #[ignore = "requires the repository's pinned quint on PATH"]
 fn two_actors_on_one_pool_thread_take_turns() {
-  replay(SharedThread::new(GENEROUS), WALKS).assert_agreement(&ACTIONS);
+  replay(SharedThread::default(), WALKS).assert_agreement(&ACTIONS);
 }
 
 const BROKEN: [Broken; 2] = [
@@ -138,5 +138,5 @@ const BROKEN: [Broken; 2] = [
 #[test]
 #[ignore = "requires the repository's pinned quint on PATH"]
 fn two_actors_on_one_thread_differ_from_each_broken_turn() {
-  assert_each_is_caught(WALKS, &BROKEN, |walks| replay(SharedThread::new(SHORT), walks));
+  assert_each_is_caught(WALKS, &BROKEN, |walks| replay(SharedThread::default(), walks));
 }

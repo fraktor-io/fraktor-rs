@@ -219,14 +219,12 @@ pub(crate) type Place = (&'static str, &'static [&'static str]);
 pub(crate) struct Broken {
   pub(crate) init: &'static str,
   pub(crate) step: &'static str,
-  /// How many walks are replayed. A walk that differs can wait for the limit, so a version that does so
-  /// often has fewer of them.
+  /// How many walks are replayed. A version that differs rarely needs more of them.
   pub(crate) count: usize,
   pub(crate) caught: &'static [Place],
 }
 
-/// Replays each broken version on a stage of its own. The versions run side by side, because a walk
-/// that differs waits for something that never happens.
+/// Replays each broken version on a stage of its own. The versions run side by side.
 pub(crate) fn assert_each_is_caught(walks: Walks, versions: &[Broken], replay: impl Fn(Walks) -> Outcome + Sync) {
   thread::scope(|scope| {
     for version in versions {

@@ -30,6 +30,9 @@
 //   (dispatch/Mailbox.scala:559-562 and 677-688, actor/src/main/resources/reference.conf:682), the
 //   typed one an AbstractNodeQueue (dispatch/Mailbox.scala:412-420,
 //   actor-typed/src/main/resources/reference.conf:30-32).
+// - `onlySentMessages`. What is handled or becomes a dead letter has been sent. A send puts its message
+//   into the mailbox, and a run handles what it takes from there: dispatch/Dispatcher.scala:80-84,
+//   dispatch/Mailbox.scala:277-294.
 // - `localSendsAreAccepted`. A local send that has returned has been accepted:
 //   dispatch/Dispatcher.scala:80-84. A send to another node promises less
 //   (general/message-delivery-reliability.md:185-194), so a model of one leaves this promise out. The
@@ -242,6 +245,11 @@ module mailbox_rules {
     out.indices().forall(i => out.indices().forall(j => i != j implies out[i] != out[j]))
   }
 
+  pure def onlySentMessages(c: Contract): bool = {
+    val out = outcomes(c)
+    out.indices().forall(i => out[i].in(c.called))
+  }
+
   // Only the default mailbox promises this. A mailbox with priorities has `oneAtATime` alone.
   pure def sendOrderKept(c: Contract): bool = {
     val out = orderedOutcomes(c)
@@ -279,6 +287,7 @@ module mailbox_rules {
   pure def contractHolds(c: Contract, quiet: bool): bool = and {
     sequentialProcessing(c),
     atMostOneOutcome(c),
+    onlySentMessages(c),
     sendOrderKept(c),
     localSendsAreAccepted(c),
     fireAndForget(c, quiet),
@@ -406,6 +415,20 @@ module mailbox_contract {
     all {
       s.observed.stopped, maySend,
       change(returnSend(accept(callSend(s, message), message), message), waiting),
+    }
+  }
+
+  // The mailbox takes a second message, which nobody has sent.
+  action sendBugAddsAMessage = {
+    nondet from = Senders.oneOf()
+    val message = nextOf(s, from)
+    val added = { from: from, nth: MaxSends }
+    all {
+      maySend, not(canBegin), not(mayStop(s)), not(s.observed.stopped),
+      change(
+        returnSend(accept(accept(callSend(s, message), message), added), message),
+        waiting.append(message).append(added),
+      ),
     }
   }
 
@@ -558,6 +581,11 @@ module mailbox_contract {
   run beginBugOtherSenderFirstTest =
     init.then(sendFrom("a")).then(sendFrom("b")).then(beginBugOtherSenderFirst)
       .expect(sequentialProcessing(s) and not(sendOrderKept(s)))
+
+  run sendBugAddsAMessageTest =
+    init.then(sendBugAddsAMessage).then(messageBegins).then(handlerReturns).expect(invariant)
+      .then(messageBegins)
+      .expect(sequentialProcessing(s) and atMostOneOutcome(s) and sendOrderKept(s) and not(onlySentMessages(s)))
 
   run beginBugIgnoresFailureTest =
     init.then(sendFrom("a")).then(sendFrom("a")).then(messageBegins).then(handlerFails)
