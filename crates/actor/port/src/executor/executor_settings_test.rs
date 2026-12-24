@@ -183,3 +183,12 @@ fn bounded_queue_and_max_pool_size_settings_resolve_and_merge() {
   assert_eq!(unbounded.with_fallback(settings).task_queue_size, Some(-1));
   assert_eq!(unbounded.with_fallback(settings).task_queue_type, Some(TaskQueueType::Array));
 }
+
+#[test]
+fn core_bounds_without_max_bounds_scale_default_max_pool_size() {
+  let core_only = ExecutorSettings::empty().with_core_pool_size_min(2).with_core_pool_size_max(4);
+  assert_eq!(scaling(12, |scaled| core_only.resolve_max_pool_size(scaled)), (Some((8, 3.0, 64)), Some(12)));
+
+  let with_off = core_only.with_fixed_pool_size(FixedPoolSize::Off);
+  assert_eq!(scaling(12, |scaled| with_off.resolve_max_pool_size(scaled)), (Some((8, 3.0, 64)), Some(12)));
+}

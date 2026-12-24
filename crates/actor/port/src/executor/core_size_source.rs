@@ -20,7 +20,7 @@ use super::{ExecutorKind, FixedPoolSize};
 
 /// Where the number of core threads of a pool comes from (#2399).
 ///
-/// Mirrors `coreOf` in `crates/actor/adaptor-std/specs/std_thread_pool_factory.qnt`.
+/// Mirrors `coreOf` in `crates/actor/adaptor-std/specs/interface/std_thread_pool_factory_contract.qnt`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum CoreSizeSource {
   /// The settings do not ask for a thread pool of another size, so the factory keeps

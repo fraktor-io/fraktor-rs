@@ -35,11 +35,17 @@
 // `parallelism-min` and `parallelism-max` too, so that the number of processors of the
 // machine does not matter.
 //
-// Not yet as in Pekko (#2399, recorded in `docs/pekko-differences/`): there is no
-// `max-pool-size` and no `task-queue-size`, a pinned dispatcher keeps its thread
-// whatever its settings say, and a `ThreadPoolExecutorFactory` makes a thread pool also
-// for settings that name another executor. That pool has the size that the settings of
-// the other executor ask for, and its threads live as the factory's configuration says.
+// Not yet as in Pekko (#2399, recorded in `docs/pekko-differences/`): a pinned
+// dispatcher keeps its thread whatever its settings say, and a
+// `ThreadPoolExecutorFactory` makes a thread pool also for settings that name
+// another executor. That pool has the size that the settings of the other
+// executor ask for, and its threads live as the factory's configuration says.
+//
+// `max-pool-size-*`, `task-queue-size`, `task-queue-type`, scaling
+// `reference.conf` defaults (8, 3.0, 64) when `core-pool-size-*` is set without
+// `max-pool-size-*`, and rejecting `maximumPoolSize <= 0` are implemented in
+// `#2399` (`AbstractDispatcher.scala:527-537,567-593`,
+// `ThreadPoolBuilder.scala:175-185`) and checked by `effectiveMaxPoolSize` below.
 //
 // Rust-specific transitions:
 //   (1) unwinding : a refused setting unwinds out of the factory, and the next
@@ -104,6 +110,10 @@ module std_thread_pool_factory {
     | _ => otherwise
   }
   pure def capacityOf(core: int): int = if (core == 0) 1 else core
+  pure def effectiveMaxPoolSize(core: int, maxPool: int): int =
+    if (maxPool > core) maxPool else core
+  pure def refusesZeroMaxPool(core: int, maxPool: int): bool =
+    effectiveMaxPoolSize(core, maxPool) <= 0
 
   // ---- What the factories do
 
@@ -353,6 +363,14 @@ module std_thread_pool_factory {
     configured(Fixed, 3, 0, true).then(create).expect(s.made.refused and invariant)
       .then(byNumber(Fixed, 3))
       .then(createWith(Unnamed, { ...NOTHING, keepAlive: At(300) }, NOTHING)).expect(s.made.refused and invariant)
+
+  run zeroMaxPoolSizeIsRefusedTest =
+    byNumber(Fixed, 1).expect(and {
+      refusesZeroMaxPool(0, 0),
+      not(refusesZeroMaxPool(0, 8)),
+      effectiveMaxPoolSize(3, 1) == 3,
+      effectiveMaxPoolSize(1, 4) == 4,
+    })
 
   // Negative controls
 

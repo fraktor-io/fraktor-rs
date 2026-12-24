@@ -52,7 +52,7 @@ impl ThreadPoolConfig {
   pub const fn new(core: usize) -> Self {
     Self {
       core,
-      max_pool_size: core,
+      max_pool_size: if core == 0 { 1 } else { core },
       keep_alive_time: Duration::from_secs(60),
       allow_core_timeout: true,
       task_queue_size: None,
@@ -154,10 +154,11 @@ impl ThreadPoolConfig {
     self
   }
 
-  /// Panics when the core may end but would not be idle for any time before it
-  /// does, which the pool behind Pekko's dispatchers refuses too when it is made
-  /// (`AbstractDispatcher.scala:537`).
+  /// Panics when `maximumPoolSize <= 0` (`AbstractDispatcher.scala:527-537`,
+  /// `ThreadPoolBuilder.scala:175-185`), or when the core may end but would not
+  /// be idle for any time before it does (`AbstractDispatcher.scala:537`).
   pub(super) const fn check(self) {
+    assert!(self.effective_max_pool_size() > 0, "a thread pool needs a maximum pool size above zero");
     assert!(
       !(self.allow_core_timeout && self.keep_alive_time.is_zero()),
       "a thread pool whose core threads time out needs a keep-alive time above zero"
@@ -169,11 +170,10 @@ impl ThreadPoolConfig {
   }
 
   pub(super) const fn effective_max_pool_size(self) -> usize {
-    let bound = if self.max_pool_size > self.core { self.max_pool_size } else { self.core };
-    if bound == 0 {
-      1
+    if self.max_pool_size > self.core {
+      self.max_pool_size
     } else {
-      bound
+      self.core
     }
   }
 

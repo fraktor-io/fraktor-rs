@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! 1:1 `quint-connect` model-based tests that replay `specs/std_thread_pool.qnt`
+//! 1:1 `quint-connect` model-based tests that replay `specs/interface/std_thread_pool_contract.qnt`
 //! on a real `ThreadPoolExecutor`, with negative controls that name the first
 //! divergence of every walk of the broken models (#2176, #2399). `quint-connect`
 //! 0.1.2 reads the walks in the order of the file system, so the walk that comes
@@ -56,7 +56,7 @@ use serde::{de::DeserializeOwned, Deserialize, Deserializer};
 mod test_support;
 use test_support::dilated;
 
-const SPEC: &str = "specs/std_thread_pool.qnt";
+const SPEC: &str = "specs/interface/std_thread_pool_contract.qnt";
 const SEED: &str = "0x2399";
 const STEPS: usize = 24;
 /// How long the real threads get to report what an input leads to.

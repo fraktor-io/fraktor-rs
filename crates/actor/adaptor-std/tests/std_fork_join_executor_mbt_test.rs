@@ -15,7 +15,7 @@
 // This file has been modified from the Apache Pekko original.
 
 //! 1:1 `quint-connect` model-based tests that replay
-//! `specs/std_fork_join_executor.qnt` against a real two-thread
+//! `specs/impl/std_fork_join_executor_impl.qnt` against a real two-thread
 //! `ForkJoinExecutor`, with negative controls that name the first divergence
 //! of every walk of each broken model (#118). `quint-connect` 0.1.2 reads the
 //! walks in the order of the file system, so the walk that comes first differs
@@ -65,7 +65,7 @@ use serde::{Deserialize, Deserializer};
 mod test_support;
 use test_support::dilated;
 
-const SPEC: &str = "specs/std_fork_join_executor.qnt";
+const SPEC: &str = "specs/impl/std_fork_join_executor_impl.qnt";
 const MAIN: &str = "std_fork_join_executor_replay";
 const SEED: &str = "0x118";
 const SAMPLES: usize = 200;
@@ -177,12 +177,18 @@ struct HeldTask {
   commands: Sender<Command>,
 }
 
+fn thread_number(thread: &str) -> Option<usize> {
+  thread.rsplit('-').next().and_then(|digits| digits.parse::<usize>().ok())
+}
+
 struct Replay {
   pool: Option<Arc<dyn DispatcherExecutor>>,
   events: Receiver<Event>,
   sender: Sender<Event>,
   held: BTreeMap<i64, HeldTask>,
   threads: BTreeSet<String>,
+  next_thread_number: usize,
+  renewed_threads: BTreeSet<usize>,
   ended_threads: usize,
   next: i64,
   started: i64,
@@ -201,6 +207,8 @@ impl Replay {
       sender,
       held: BTreeMap::new(),
       threads: BTreeSet::new(),
+      next_thread_number: 1,
+      renewed_threads: BTreeSet::new(),
       ended_threads: 0,
       next: 1,
       started: 0,
@@ -255,8 +263,14 @@ impl Replay {
   }
 
   fn release(&mut self, worker: i64, command: Command) -> Result {
+    let is_panic = matches!(command, Command::Panic);
     self.command(worker, command)?;
     self.held.remove(&worker);
+    if is_panic && (!self.closed || self.waiting() > 0) {
+      let replacement = self.next_thread_number;
+      self.next_thread_number += 1;
+      self.renewed_threads.insert(replacement);
+    }
     Ok(())
   }
 
@@ -266,6 +280,9 @@ impl Replay {
     tasks.sort_by_key(|held| held.task);
     for held in tasks {
       self.started += 1;
+      if let Some(number) = thread_number(&held.thread) {
+        self.next_thread_number = self.next_thread_number.max(number + 1);
+      }
       self.threads.insert(held.thread.clone());
       let free = (1..).find(|worker| !self.held.contains_key(worker)).expect("a free worker number");
       self.held.insert(free, held);
@@ -355,11 +372,10 @@ impl Replay {
   }
 
   fn observe(&self) -> Observed {
-    let number = |thread: &str| thread.rsplit('-').next().and_then(|digits| digits.parse::<usize>().ok());
     Observed {
       running: self.held.iter().map(|(worker, held)| (*worker, held.task)).collect(),
       renewed: (self.held.iter())
-        .filter(|(_, held)| number(&held.thread) > Some(WORKERS))
+        .filter(|(_, held)| thread_number(&held.thread).is_some_and(|number| self.renewed_threads.contains(&number)))
         .map(|(worker, _)| *worker)
         .collect(),
       waiting: self.waiting(),
@@ -757,4 +773,30 @@ fn a_broken_model_that_never_diverges_is_reported() {
     one_signal().judge(&watched(&[start])),
     Err("the executor matched every walk of startOneSignal".to_owned())
   );
+}
+
+#[test]
+fn lazy_spawn_after_early_panic_tracks_renewed_slot_accurately() {
+  let mut replay = Replay::new();
+  replay.start(1).unwrap();
+  assert!(replay.observe().renewed.is_empty());
+
+  // Slot 0 panics before slot 1 has ever spawned: replacement gets thread 2.
+  replay.release(1, Command::Panic).unwrap();
+  replay.settle();
+
+  // Next task wakes the replaced slot 0 thread (thread 2) -> renewed = {1}.
+  replay.submit_outside().unwrap();
+  replay.settle();
+  assert_eq!(replay.observe().renewed, BTreeSet::from([1]));
+
+  // Next task lazily spawns slot 1 for the first time (thread 3) -> renewed stays {1}.
+  replay.submit_outside().unwrap();
+  replay.settle();
+  assert_eq!(replay.observe().renewed, BTreeSet::from([1]));
+
+  replay.release(1, Command::Return).unwrap();
+  replay.release(2, Command::Return).unwrap();
+  replay.close().unwrap();
+  replay.settle();
 }

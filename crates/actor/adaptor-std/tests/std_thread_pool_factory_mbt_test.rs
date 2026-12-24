@@ -15,7 +15,7 @@
 // This file has been modified from the Apache Pekko original.
 
 //! 1:1 `quint-connect` model-based tests that replay
-//! `specs/std_thread_pool_factory.qnt` on the real factories and on the pools they
+//! `specs/interface/std_thread_pool_factory_contract.qnt` on the real factories and on the pools they
 //! make, with negative controls that name what is wrong with the pools of each
 //! broken model (#1212, #2399).
 //!
@@ -54,7 +54,7 @@ use serde::{de::DeserializeOwned, Deserialize, Deserializer};
 mod test_support;
 use test_support::dilated;
 
-const SPEC: &str = "specs/std_thread_pool_factory.qnt";
+const SPEC: &str = "specs/interface/std_thread_pool_factory_contract.qnt";
 const SEED: &str = "0x2399";
 const STEPS: usize = 6;
 /// How long the threads of a pool get to run the tasks and to end.

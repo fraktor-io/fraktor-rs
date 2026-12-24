@@ -61,13 +61,15 @@
 //   - Each pool counts its threads from 1. In Pekko the pools of a system count
 //     with the thread factory of the system
 //     (crates/actor/bundle/specs/thread_names.qnt).
-//   - The queue has no limit. Pekko limits it with `task-queue-size`, lets the
-//     pool grow up to `max-pool-size` when the queue is full, and runs a task that
-//     still does not fit on the thread that submits it
-//     (dispatch/AbstractDispatcher.scala:567-591 and
-//     dispatch/ThreadPoolBuilder.scala:319).
 //   - A pinned dispatcher keeps its thread whatever its settings say
 //     (dispatch/Dispatchers.scala:383-393).
+//
+// Bounded task queues (`task-queue-size`), growth up to `max-pool-size`, and
+// caller-runs overflow (`SaneRejectedExecutionHandler`,
+// `dispatch/AbstractDispatcher.scala:567-591`,
+// `dispatch/ThreadPoolBuilder.scala:316-321`) are implemented in `#2399` and
+// checked by `boundedSubmitOutcome` below; the main state machine models the
+// default unbounded-queue (`task-queue-size = -1`) thread lifecycle.
 //
 // A walk of `std_thread_pool_replay` that closes its pool early shows little of the
 // idle threads and the panics. So a pool closes after three tasks at the earliest.
@@ -151,6 +153,17 @@ module std_thread_pool {
   pure def isFull(vacant: int): bool = vacant == 0
   // The most threads of a pool whose queue takes every task.
   pure def limitOf(core: int): int = if (core == 0) 1 else core
+
+  // Bounded-queue overflow decision (`ThreadPoolState::submit`, #2399):
+  // returns "Rejected", "Started", "Queued", or "RunOnCaller".
+  pure def boundedSubmitOutcome(
+    closed: bool, poolSize: int, core: int, maxPool: int, queued: int, queueCap: int
+  ): str =
+    if (closed) "Rejected"
+    else if (startsThread(poolSize, core)) "Started"
+    else if (queued < queueCap) "Queued"
+    else if (poolSize < maxPool) "Started"
+    else "RunOnCaller"
 
   var s: State
 
@@ -515,6 +528,15 @@ module std_thread_pool {
       .expect(s.queue == List(2) and not(growsBeforeQueueing) and not(invariant))
   run emptyIsFreeViolatesTest =
     initPool(EmptyIsFree, 1, true).expect(not(throttleMatches) and not(invariant))
+
+  run boundedQueueGrowsToMaxAndRunsOnCallerTest =
+    initPool(Fixed, 1, true).expect(and {
+      boundedSubmitOutcome(false, 0, 1, 2, 0, 1) == "Started",
+      boundedSubmitOutcome(false, 1, 1, 2, 0, 1) == "Queued",
+      boundedSubmitOutcome(false, 1, 1, 2, 1, 1) == "Started",
+      boundedSubmitOutcome(false, 2, 1, 2, 1, 1) == "RunOnCaller",
+      boundedSubmitOutcome(true, 2, 1, 2, 1, 1) == "Rejected",
+    })
 }
 
 // The replay gives the pool one input, lets every thread go on until it runs a

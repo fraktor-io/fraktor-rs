@@ -18,7 +18,7 @@
 //! (#118).
 //!
 //! Mirrors `wakesPeer`, `prefersLocal`, and `nextStreak` in
-//! `crates/actor/adaptor-std/specs/std_fork_join_executor.qnt`.
+//! `crates/actor/adaptor-std/specs/impl/std_fork_join_executor_impl.qnt`.
 
 /// The most tasks in a row a worker claims from its own queue while other
 /// work waits.

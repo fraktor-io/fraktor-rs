@@ -3,10 +3,14 @@
 // The scheduling of `ForkJoinExecutor`
 // (`crates/actor/adaptor-std/src/thread_pool/fork_join_executor.rs`) (#118).
 //
-// Pekko v2.0.0 names the fork-join executor and its FIFO peeking mode
-// (`reference.conf:388-400,476-490,643-653`), and asks that external tasks are
-// not starved by internal traffic (`ForkJoinPoolStarvationSpec.scala:60-80`).
-// It specifies neither a wake count, nor a local limit, nor what a panic does
+// Pekko v2.0.0 names the fork-join executor and its FIFO/LIFO peeking modes
+// (`reference.conf:388-400,476-490,643-653`), starts threads lazily and ends
+// idle threads after 60 s (`ForkJoinExecutorConfigurator.scala:50-59`,
+// `ForkJoinPoolConstants.scala:22`), and asks that external tasks are not
+// starved by internal traffic (`ForkJoinPoolStarvationSpec.scala:60-80`).
+// This model verifies the default FIFO peeking mode; `ForkJoinConfig` also
+// supports LIFO peeking and configurable keep-alive expiry (#2399). Pekko
+// specifies neither a wake count, nor a local limit, nor what a panic does
 // to a thread: the wake rule, the cap, `Drop`, and the replacement of a
 // thread after an unwind are Rust-specific paths with no upstream counterpart.
 // `isAtFullThrottle` is `PekkoForkJoinPool.atFullThrottle`
