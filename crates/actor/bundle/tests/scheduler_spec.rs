@@ -135,14 +135,14 @@ fn record_errors(system: &mut ActorSystem) -> Arc<Mutex<Vec<RecordedError>>> {
   errors
 }
 
-/// Returns the messages of the errors the default dispatcher reported, after
+/// Returns the messages of the errors `TaskInvocation` reported, after
 /// checking that each carries the type of the panic value as its cause.
 fn dispatcher_failures(errors: &Mutex<Vec<RecordedError>>) -> Vec<String> {
   errors
     .lock()
     .unwrap()
     .iter()
-    .filter(|error| error.source == DEFAULT_DISPATCHER_ID)
+    .filter(|error| error.source == "TaskInvocation")
     .map(|error| {
       assert_eq!(error.cause.as_deref(), Some(std::any::type_name::<&'static str>()), "{}", error.message);
       error.message.clone()

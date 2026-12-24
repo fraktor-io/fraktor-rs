@@ -1,0 +1,8 @@
+{
+  "issue": 2595,
+  "behavior": "A repeating task panic on execution_context logs one Error with source TaskInvocation and its cause, DispatcherTaskExecutor reportFailure logs with source org.apache.pekko.dispatch.Dispatcher, and double-rejected executeTask and registerForExecution errors carry RejectedExecution as their cause (AbstractDispatcher.scala:55-64, 220-224; Dispatcher.scala:103-118, 144-172)",
+  "spec": "crates/actor/bundle/specs/dispatcher_execution_context.qnt",
+  "module": "dispatcher_execution_context",
+  "run": "repeatingTaskPanicUsesTaskInvocationTest",
+  "replay": "dispatcher-execution-context"
+}

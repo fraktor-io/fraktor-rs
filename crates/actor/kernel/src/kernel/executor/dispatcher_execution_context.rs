@@ -18,9 +18,9 @@
 //! a `MessageDispatcher` used as an `ExecutionContext`).
 
 use alloc::boxed::Box;
-use alloc::string::String;
+use alloc::string::{String, ToString};
 use alloc::vec::Vec;
-use core::any::Any;
+use core::any::{self, Any};
 use core::time::Duration;
 
 use super::actor_cell::ActorCell;
@@ -364,9 +364,17 @@ impl DispatcherExecutionContext {
   }
 
   /// Logs that an executor refused a task twice and panics, as
-  /// `Dispatcher.executeTask` logs and throws (`Dispatcher.scala:111-115`).
+  /// `Dispatcher.executeTask` logs and throws (`Dispatcher.scala:103-118`).
   pub(super) fn reject_twice(&self) -> ! {
-    let error = Error::new(String::from(DISPATCHER_LOG_SOURCE), ACTOR_LOG_CLASS, EXECUTE_TASK_REJECTED_TWICE);
+    let refusal = RejectedExecution::new(Runnable::new(|| {}));
+    let error = Error::with_cause_and_message(
+      String::from(any::type_name::<RejectedExecution>()),
+      Some(refusal.to_string()),
+      String::from(DISPATCHER_LOG_SOURCE),
+      ACTOR_LOG_CLASS,
+      Some(EXECUTE_TASK_REJECTED_TWICE),
+    )
+    .with_captured_cause(ErrorCause::from_payload(Box::new(refusal)));
     publish_error(&self.event_stream, &self.event_sink, error);
     panic!("{EXECUTE_TASK_REJECTED_TWICE}");
   }
@@ -411,6 +419,22 @@ impl TaskExecutor for DispatcherExecutionContext {
       String::from(cause_type),
       message.map(String::from),
       String::from(DISPATCHER_LOG_SOURCE),
+      ACTOR_LOG_CLASS,
+      message,
+    );
+    if let Some(cause) = cause {
+      error = error.with_captured_cause(ErrorCause::from_payload(cause));
+    }
+    publish_error(&self.event_stream, &self.event_sink, error);
+  }
+
+  fn report_task_failure(&self, message: Option<&str>, cause_type: &'static str, cause: Option<Box<dyn Any + Send>>) {
+    // `TaskInvocation.run` logs with source `"TaskInvocation"`
+    // (`dispatch/AbstractDispatcher.scala:55-64`).
+    let mut error = Error::with_cause_and_message(
+      String::from(cause_type),
+      message.map(String::from),
+      String::from(TASK_INVOCATION_LOG_SOURCE),
       ACTOR_LOG_CLASS,
       message,
     );

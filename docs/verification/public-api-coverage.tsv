@@ -2955,6 +2955,7 @@ pub fn fraktor_actor_kernel::kernel::actor::scheduler::TaskExecutor::detour(&sel
 pub fn fraktor_actor_kernel::kernel::actor::scheduler::TaskExecutor::execute(&self, task: Box<dyn FnOnce() + Send>)	gap-actor-time
 pub fn fraktor_actor_kernel::kernel::actor::scheduler::TaskExecutor::report_failure(&self, _message: Option<&str>)	gap-actor-time
 pub fn fraktor_actor_kernel::kernel::actor::scheduler::TaskExecutor::report_failure_with_cause(&self, message: Option<&str>, _cause_type: &'static str, _cause: Option<Box<dyn Any + Send>>)	gap-actor-time
+pub fn fraktor_actor_kernel::kernel::actor::scheduler::TaskExecutor::report_task_failure(&self, message: Option<&str>, cause_type: &'static str, cause: Option<Box<dyn Any + Send>>)	dispatcher-execution-context
 pub fn fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup::and<T: Setup>(self, setup: T) -> Self	gap-actor-config
 pub fn fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup::empty() -> Self	gap-actor-config
 pub fn fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup::from_setups<I>(setups: I) -> Self where I: IntoIterator<Item = Arc<dyn Setup>>	gap-actor-config

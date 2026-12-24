@@ -206,6 +206,8 @@ pub(super) const SUITES: &[Suite] = &[
       "--test",
       "dispatcher_after_drop_mbt",
       "--test",
+      "dispatcher_execution_context_mbt_test",
+      "--test",
       "mailbox_contract",
       "--test",
       "outside_watch_threads_mbt_test",

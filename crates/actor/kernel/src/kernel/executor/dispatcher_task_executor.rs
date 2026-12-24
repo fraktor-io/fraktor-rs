@@ -21,12 +21,14 @@ use alloc::string::ToString;
 use core::any::Any;
 use core::time::Duration;
 
-use super::dispatcher_execution_context::DispatcherExecutionContext;
+use super::dispatcher_execution_context::{
+  DispatcherExecutionContext, DISPATCHER_LOG_SOURCE, TASK_INVOCATION_LOG_SOURCE,
+};
 use super::executor_value::ACTOR_LOG_CLASS;
 use crate::kernel::actor::logging::{Error, EventSink};
 use crate::kernel::actor::scheduler::{FnSchedulerTask, SchedulerTask, TaskExecutor};
 use crate::kernel::actor::supervision::ErrorCause;
-use crate::kernel::dispatch::{DispatchFailureReporting, DEFAULT_DISPATCHER_ID};
+use crate::kernel::dispatch::DispatchFailureReporting;
 use crate::kernel::event::EventStream;
 use crate::kernel::execution_context::Detour;
 use crate::kernel::sync::{Arc, LockCell, SpinLockFactory};
@@ -46,9 +48,10 @@ mod tests;
 /// makes for the system's execution context, so that the thread stays free.
 /// Any other thread, such as one that drives the system, runs it in place.
 ///
-/// The event names [`DEFAULT_DISPATCHER_ID`] as its source and goes to the
-/// system's event stream and to an installed sink, the path the system's own
-/// error events take.
+/// The event names [`DISPATCHER_LOG_SOURCE`] for `reportFailure` and
+/// [`TASK_INVOCATION_LOG_SOURCE`] for task-invocation failures, and goes to
+/// the system's event stream and to an installed sink, the path the system's
+/// own error events take.
 pub(crate) struct DispatcherTaskExecutor {
   dispatcher: Arc<DispatcherExecutionContext>,
   event_stream: LockCell<Option<EventStream>>,
@@ -102,7 +105,7 @@ impl TaskExecutor for DispatcherTaskExecutor {
   }
 
   fn report_failure(&self, message: Option<&str>) {
-    self.publish(Error::without_cause(DEFAULT_DISPATCHER_ID.to_string(), ACTOR_LOG_CLASS, message));
+    self.publish(Error::without_cause(DISPATCHER_LOG_SOURCE.to_string(), ACTOR_LOG_CLASS, message));
   }
 
   fn report_failure_with_cause(
@@ -111,12 +114,28 @@ impl TaskExecutor for DispatcherTaskExecutor {
     cause_type: &'static str,
     cause: Option<Box<dyn Any + Send>>,
   ) {
-    // `reportFailure` logs `t.getMessage`, which is also the cause's own
-    // message (AbstractDispatcher.scala:223).
+    // `reportFailure` logs `t.getMessage` with source `getClass.getName`
+    // (`dispatch/AbstractDispatcher.scala:220-224`).
     let mut error = Error::with_cause_and_message(
       cause_type.to_string(),
       message.map(ToString::to_string),
-      DEFAULT_DISPATCHER_ID.to_string(),
+      DISPATCHER_LOG_SOURCE.to_string(),
+      ACTOR_LOG_CLASS,
+      message,
+    );
+    if let Some(cause) = cause {
+      error = error.with_captured_cause(ErrorCause::from_payload(cause));
+    }
+    self.publish(error);
+  }
+
+  fn report_task_failure(&self, message: Option<&str>, cause_type: &'static str, cause: Option<Box<dyn Any + Send>>) {
+    // `TaskInvocation.run` logs with source `"TaskInvocation"`
+    // (`dispatch/AbstractDispatcher.scala:55-64`).
+    let mut error = Error::with_cause_and_message(
+      cause_type.to_string(),
+      message.map(ToString::to_string),
+      TASK_INVOCATION_LOG_SOURCE.to_string(),
       ACTOR_LOG_CLASS,
       message,
     );

@@ -23,6 +23,7 @@
 //! What the system publishes when an executor refuses a mailbox twice.
 
 use alloc::{
+  boxed::Box,
   format,
   string::{String, ToString},
 };
@@ -44,6 +45,7 @@ use crate::kernel::{
       std_out::{StandardOutLogger, StdOutLogger},
       Error,
     },
+    supervision::ErrorCause,
   },
   execution_host,
 };
@@ -98,6 +100,7 @@ impl SharedTables {
     let refusal = RejectedExecution::new(Runnable::new(|| {}));
     let cause = String::from(any::type_name::<RejectedExecution>());
     Error::with_cause_and_message(cause, Some(refusal.to_string()), source, log_class, Some(message))
+      .with_captured_cause(ErrorCause::from_payload(Box::new(refusal)))
   }
 
   /// Publishes a report of a refusal, or prints it when it is met while

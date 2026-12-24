@@ -24,7 +24,7 @@ use spin::Mutex;
 use super::{DispatcherExecutionContext, DispatcherTaskExecutor};
 use crate::kernel::actor::logging::{EventSink, LogEvent, LogLevel};
 use crate::kernel::actor::scheduler::{TaskExecutor, WeakScheduler};
-use crate::kernel::dispatch::DEFAULT_DISPATCHER_ID;
+use crate::kernel::executor::dispatcher_execution_context::{DISPATCHER_LOG_SOURCE, TASK_INVOCATION_LOG_SOURCE};
 use crate::kernel::sync::{Arc, LockCell, SpinLockFactory, Weak};
 use fraktor_actor_port::sync::LockFactory;
 
@@ -84,7 +84,7 @@ fn reports_a_failure_with_its_cause_as_one_error_from_the_default_dispatcher() {
   let events = sink.events.lock();
   assert_eq!(events.len(), 1);
   assert_eq!(events[0].level, LogLevel::Error);
-  assert_eq!(events[0].source, DEFAULT_DISPATCHER_ID);
+  assert_eq!(events[0].source, DISPATCHER_LOG_SOURCE);
   assert_eq!(events[0].message.as_deref(), Some("TEST"));
   assert_eq!(events[0].cause_name.as_deref(), Some(core::any::type_name::<&'static str>()));
   assert!(events[0].cause_is_str);
@@ -99,9 +99,25 @@ fn reports_a_failure_without_a_cause_as_an_error_without_a_cause() {
   let events = sink.events.lock();
   assert_eq!(events.len(), 1);
   assert_eq!(events[0].level, LogLevel::Error);
-  assert_eq!(events[0].source, DEFAULT_DISPATCHER_ID);
+  assert_eq!(events[0].source, DISPATCHER_LOG_SOURCE);
   assert_eq!(events[0].message.as_deref(), Some("TEST"));
   assert_eq!(events[0].cause_name, None);
+}
+
+#[test]
+fn reports_a_task_failure_as_one_error_from_task_invocation() {
+  let (executor, sink) = executor_with_sink();
+
+  let cause: Box<dyn Any + Send> = Box::new("TASK-BOOM");
+  executor.report_task_failure(Some("TASK-BOOM"), any::type_name::<&'static str>(), Some(cause));
+
+  let events = sink.events.lock();
+  assert_eq!(events.len(), 1);
+  assert_eq!(events[0].level, LogLevel::Error);
+  assert_eq!(events[0].source, TASK_INVOCATION_LOG_SOURCE);
+  assert_eq!(events[0].message.as_deref(), Some("TASK-BOOM"));
+  assert_eq!(events[0].cause_name.as_deref(), Some(core::any::type_name::<&'static str>()));
+  assert!(events[0].cause_is_str);
 }
 
 #[test]

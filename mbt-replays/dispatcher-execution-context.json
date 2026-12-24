@@ -2,17 +2,15 @@
   "spec": "crates/actor/bundle/specs/dispatcher_execution_context.qnt",
   "source": "crates/actor/bundle/tests/dispatcher_execution_context_mbt_test.rs",
   "layer": "runtime",
-  "target_crate": "fraktor-actor",
-  "mode": "fixture",
-  "package": "fraktor-actor",
-  "target": "dispatcher_execution_context_mbt_test",
-  "job": "check",
-  "step": "cargo test",
-  "generator": "scripts/quint_fixtures/dispatcher_execution_context.py",
+  "target_crate": "fraktor-actor-kernel",
   "role": "positive",
+  "mode": "quint-connect",
   "negative_controls": [
     "dispatcher-execution-context-mutants"
   ],
+  "package": "fraktor-actor",
+  "target": "dispatcher_execution_context_mbt_test",
   "test": "dispatcher_execution_context_replays_every_run_of_the_spec",
-  "fixture": "crates/actor/bundle/tests/dispatcher_execution_context_traces.json"
+  "job": "quint",
+  "step": "Actor bundle MBT"
 }

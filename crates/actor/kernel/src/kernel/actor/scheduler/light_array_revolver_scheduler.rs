@@ -270,7 +270,7 @@ impl SchedulerInner {
       match outcome {
         | RunOutcome::Completed => control,
         | RunOutcome::Failed { message, cause_type, payload } => {
-          executor.report_failure_with_cause(message.as_deref(), cause_type, payload);
+          executor.report_task_failure(message.as_deref(), cause_type, payload);
           RepeatControl::Stop
         },
       }

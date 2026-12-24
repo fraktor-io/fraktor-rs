@@ -124,6 +124,10 @@ impl TaskExecutor for PoolSlotExecutor {
     self.dispatcher.report_failure_with_cause(message, cause_type, cause);
   }
 
+  fn report_task_failure(&self, message: Option<&str>, cause_type: &'static str, cause: Option<Box<dyn Any + Send>>) {
+    self.dispatcher.report_task_failure(message, cause_type, cause);
+  }
+
   fn detour(&self) -> Option<&Detour> {
     self.dispatcher.detour()
   }
