@@ -42,9 +42,9 @@ use std::time::Duration;
 use std::vec::Vec;
 use std::{format, io, mem, result, thread_local};
 
+use fraktor_actor_port::thread::{NoThread, ThreadSpawner};
 use fraktor_actor_port::{
-  DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable, ThreadFactory, WakeSignal,
-  WakeSignalFactory,
+  DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable, WakeSignal, WakeSignalFactory,
 };
 use quint_connect::runner::run_test;
 use quint_connect::{Config, Driver, Result, State, Step};
@@ -263,13 +263,14 @@ impl WakeSignalFactory for StageSignals {
 /// Starts the scheduler's thread, which is held back in every booking.
 struct SchedulerThread(StdArc<Stage>);
 
-impl ThreadFactory for SchedulerThread {
-  fn spawn(&self, body: Box<dyn FnOnce() + Send>) {
+impl ThreadSpawner for SchedulerThread {
+  fn spawn(&self, _name: &str, body: Box<dyn FnOnce() + Send>) -> result::Result<(), NoThread> {
     self.0.with(|state| state.held_back.insert(SCHEDULER));
     thread::spawn(move || {
       THREAD.set(Some(SCHEDULER));
       body();
     });
+    Ok(())
   }
 }
 
@@ -283,7 +284,7 @@ impl ShardBoundary for StageBoundary {
     Some(Duration::from_millis(self.stage.with(|state| state.now)))
   }
 
-  fn thread_factory(&self, _system_name: &str) -> Option<Arc<dyn ThreadFactory>> {
+  fn thread_spawner(&self) -> Option<Arc<dyn ThreadSpawner>> {
     Some(Arc::new(SchedulerThread(StdArc::clone(&self.stage))))
   }
 

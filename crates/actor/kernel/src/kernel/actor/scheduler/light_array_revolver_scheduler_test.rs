@@ -37,6 +37,7 @@ use crate::kernel::actor::setup::{ActorSystemSetup, SchedulerSetup};
 use crate::kernel::actor::Actor;
 use crate::kernel::actor::ActorContext;
 use crate::kernel::actor::Props;
+use crate::kernel::dispatch::thread_pool_builder::MonitorableThreadFactory;
 use crate::kernel::event::EventClass;
 use crate::kernel::message::Message;
 use crate::kernel::sync::{Arc, Weak};
@@ -44,7 +45,8 @@ use crate::kernel::tests::{ChannelBoundary, CondvarSignal, UnwindCatcher};
 use fraktor_actor_kernel_domain::actor::CatchUpTickBudget;
 use fraktor_actor_port::scheduler::TickOutcome;
 use fraktor_actor_port::supervision::{FailureCatcher, RunOutcome};
-use fraktor_actor_port::{Clock, ThreadFactory, WakeSignal, WakeSignalFactory};
+use fraktor_actor_port::thread::{NoThread, ThreadSpawner};
+use fraktor_actor_port::{Clock, WakeSignal, WakeSignalFactory};
 
 mod failure_catcher_replacement_mbt_test;
 
@@ -1483,10 +1485,15 @@ impl Clock for RealClock {
 
 struct StdThreads;
 
-impl ThreadFactory for StdThreads {
-  fn spawn(&self, task: Box<dyn FnOnce() + Send>) {
+impl ThreadSpawner for StdThreads {
+  fn spawn(&self, _name: &str, task: Box<dyn FnOnce() + Send>) -> Result<(), NoThread> {
     thread::spawn(task);
+    Ok(())
   }
+}
+
+fn std_threads() -> MonitorableThreadFactory {
+  MonitorableThreadFactory::new("wheel", Some(Arc::new(StdThreads)))
 }
 
 struct CondvarSignals;
@@ -1545,7 +1552,8 @@ fn the_background_driver_outlives_a_log_that_panics_and_reports_it_once() {
     )
     .expect("the next task is scheduled");
 
-  LightArrayRevolverScheduler::start_background(&scheduler, &StdThreads, Some(&CondvarSignals));
+  LightArrayRevolverScheduler::start_background(&scheduler, &std_threads(), Some(&CondvarSignals))
+    .expect("the thread starts");
 
   later.recv_timeout(dilated(Duration::from_secs(5))).expect("the driver runs the next task after the log failed");
   scheduler.close();
@@ -1602,7 +1610,8 @@ fn the_background_driver_outlives_a_task_executor_whose_drop_panics() {
     )
     .expect("the next task is scheduled");
 
-  LightArrayRevolverScheduler::start_background(&scheduler, &StdThreads, Some(&CondvarSignals));
+  LightArrayRevolverScheduler::start_background(&scheduler, &std_threads(), Some(&CondvarSignals))
+    .expect("the thread starts");
 
   later.recv_timeout(dilated(Duration::from_secs(5))).expect("the driver runs the next task after the drop failed");
   scheduler.close();
@@ -1652,7 +1661,8 @@ impl BlockedTick {
         executor,
       )
       .expect("the task run on close is scheduled");
-    LightArrayRevolverScheduler::start_background(&scheduler, &StdThreads, Some(&CondvarSignals));
+    LightArrayRevolverScheduler::start_background(&scheduler, &std_threads(), Some(&CondvarSignals))
+      .expect("the thread starts");
     in_tick.recv_timeout(dilated(Duration::from_secs(5))).expect("the driver runs the blocking task");
     Self { scheduler, order, logged, release }
   }

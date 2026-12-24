@@ -19,7 +19,8 @@
 
 use crate::kernel::actor::actor_system::ActorSystem;
 use crate::kernel::sync::Arc;
-use fraktor_actor_port::ThreadFactory;
+use alloc::boxed::Box;
+use fraktor_actor_port::thread::ThreadFactory;
 
 #[cfg(test)]
 #[path = "platform_test.rs"]
@@ -39,14 +40,17 @@ impl ActorSystem {
     self.platform.uptime(now)
   }
 
-  /// Returns the factory of the system's threads, when its platform has
-  /// threads.
+  /// Returns the factory of the system's threads.
   ///
-  /// Mirrors `ActorSystem.threadFactory` (`ActorSystem.scala:783`), which
-  /// names the threads it starts after the system. The factory is the one
-  /// the shard boundary gave the system when it started; a boundary without
-  /// threads gives none.
-  pub fn thread_factory(&self) -> Option<Arc<dyn ThreadFactory>> {
-    self.platform.thread_factory()
+  /// Mirrors `ActorSystem.threadFactory` (`ActorSystem.scala:783`). The
+  /// factory is a [`MonitorableThreadFactory`] with the name of the system
+  /// (`ActorSystem.scala:926-927`), which a receiver finds out through
+  /// [`Any`](core::any::Any) when it wants a copy with a name of its own. It
+  /// works after the system has ended. On a platform without threads every
+  /// start is refused.
+  ///
+  /// [`MonitorableThreadFactory`]: crate::kernel::dispatch::thread_pool_builder::MonitorableThreadFactory
+  pub fn thread_factory(&self) -> Arc<dyn ThreadFactory> {
+    Arc::from(Box::new(self.platform.thread_factory().clone()) as Box<dyn ThreadFactory>)
   }
 }

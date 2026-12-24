@@ -19,10 +19,11 @@
 use alloc::string::String;
 use core::time::Duration;
 
+use crate::kernel::dispatch::thread_pool_builder::MonitorableThreadFactory;
 use crate::kernel::executor::ShardBoundary;
 use crate::kernel::sync::{Arc, Weak};
 use fraktor_actor_port::shutdown_hook::ShutdownHooks;
-use fraktor_actor_port::{ProcessExit, ThreadFactory};
+use fraktor_actor_port::ProcessExit;
 
 /// What an actor system takes from its shard boundary when it starts: the
 /// monotonic time it started at, the factory of its threads, the process
@@ -38,21 +39,23 @@ use fraktor_actor_port::{ProcessExit, ThreadFactory};
 pub(crate) struct SystemPlatform {
   system_name: String,
   started_at: Option<Duration>,
-  thread_factory: Option<Arc<dyn ThreadFactory>>,
+  thread_factory: MonitorableThreadFactory,
   shutdown_hooks: Option<Arc<dyn ShutdownHooks>>,
   process_exit: Option<Arc<dyn ProcessExit>>,
 }
 
 impl SystemPlatform {
-  /// Reads the start time, thread factory, shutdown hook registry, and
-  /// process-exit port of the system named `name` from `boundary`, and keeps
-  /// the name for the shutdown hooks it registers.
+  /// Reads the start time, what starts threads, the shutdown hook registry, and
+  /// the process-exit port of the system named `name` from `boundary`. The
+  /// factory of the system's threads and the shutdown hooks it registers have
+  /// its name.
   pub(crate) fn read(boundary: &Weak<dyn ShardBoundary>, name: &str) -> Self {
     let boundary = boundary.upgrade();
+    let threads = boundary.as_ref().and_then(|boundary| boundary.thread_spawner());
     Self {
       system_name: String::from(name),
       started_at: boundary.as_ref().and_then(|boundary| boundary.monotonic_time()),
-      thread_factory: boundary.as_ref().and_then(|boundary| boundary.thread_factory(name)),
+      thread_factory: MonitorableThreadFactory::new(name, threads),
       shutdown_hooks: boundary.as_ref().and_then(|boundary| boundary.shutdown_hooks()),
       process_exit: boundary.and_then(|boundary| boundary.process_exit()),
     }
@@ -67,10 +70,9 @@ impl SystemPlatform {
     }
   }
 
-  /// Returns the factory of the system's threads, when its platform has
-  /// threads.
-  pub(crate) fn thread_factory(&self) -> Option<Arc<dyn ThreadFactory>> {
-    self.thread_factory.clone()
+  /// Returns the factory of the system's threads.
+  pub(crate) fn thread_factory(&self) -> &MonitorableThreadFactory {
+    &self.thread_factory
   }
 
   /// Returns the process-exit port of the system's platform, when available.

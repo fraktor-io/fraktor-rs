@@ -158,6 +158,21 @@ fn run(handed: Vec<Booked>) {
   }
 }
 
+/// `actor/ActorSystem.scala:1177-1185`: the system makes the scheduler that its
+/// settings name, and no other. So the first number goes to the first thread that
+/// anybody asks for.
+#[test]
+fn a_system_with_a_supplied_scheduler_has_no_thread_of_its_own_scheduler() {
+  let (system, _held) = system("SuppliedSchedulerThreads", ActorSystemSetup::empty());
+  let (sender, receiver) = channel();
+
+  let task = move || sender.send(thread::current().name().map(String::from)).expect("the test waits for the name");
+  system.thread_factory().new_thread(Box::new(task)).start().expect("the platform starts a thread");
+
+  let name = receiver.recv_timeout(TestTimeFactor::from_env().dilated(LIMIT)).expect("the thread runs the task");
+  assert_eq!(name.as_deref(), Some("SuppliedSchedulerThreads-1"));
+}
+
 #[test]
 fn a_message_after_the_hand_over_does_not_take_a_receive_timeout_back() {
   let (mut system, held) = system("SuppliedSchedulerReset", ActorSystemSetup::empty());

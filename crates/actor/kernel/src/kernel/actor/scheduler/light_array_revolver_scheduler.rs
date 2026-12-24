@@ -42,7 +42,8 @@ use crate::kernel::sync::{Arc, LockCell, SpinLockFactory, Weak};
 use fraktor_actor_port::scheduler::TickOutcome;
 use fraktor_actor_port::supervision::{FailureCatcher, RunOutcome};
 use fraktor_actor_port::sync::LockFactory;
-use fraktor_actor_port::{execution_host, Clock, ThreadFactory, WakeSignal, WakeSignalFactory};
+use fraktor_actor_port::thread::{NoThread, ThreadFactory};
+use fraktor_actor_port::{execution_host, Clock, WakeSignal, WakeSignalFactory};
 
 #[cfg(test)]
 #[path = "light_array_revolver_scheduler_test.rs"]
@@ -751,11 +752,16 @@ impl LightArrayRevolverScheduler {
   /// difference (`docs/pekko-differences/1513-no-wait-signal-scheduler.yaml`).
   ///
   /// [`new_wait_signal`]: fraktor_actor_port::ExecutionHost::new_wait_signal
+  ///
+  /// # Errors
+  ///
+  /// Returns [`NoThread`] when the platform refuses the thread, as the start
+  /// of the thread throws in Pekko. The scheduler then still has no driver.
   pub(crate) fn start_background(
     scheduler: &Arc<Self>,
     threads: &dyn ThreadFactory,
     signals: Option<&dyn WakeSignalFactory>,
-  ) {
+  ) -> Result<(), NoThread> {
     let (signals, driver) = match signals {
       | Some(signals) => ((Some(signals.new_signal()), Some(signals.new_signal())), TickDriver::Background),
       | None => {
@@ -764,16 +770,17 @@ impl LightArrayRevolverScheduler {
       },
     };
     let (Some(signal), Some(done)) = signals else {
-      return;
+      return Ok(());
     };
+    // The thread needs both signals from its first tick on. Without a thread
+    // nobody waits for them.
     let signal = Arc::from(signal);
     let signal = Arc::clone(scheduler.inner.driver_wake.call_once(|| signal));
     let done: Arc<dyn WakeSignal> = Arc::from(done);
     scheduler.inner.tick_done.call_once(|| done);
-    scheduler.inner.driver.call_once(|| driver);
-    let scheduler = Arc::downgrade(scheduler);
-    threads.spawn(Box::new(move || {
-      while let Some(current) = scheduler.upgrade() {
+    let ticking = Arc::downgrade(scheduler);
+    let thread = threads.new_thread(Box::new(move || {
+      while let Some(current) = ticking.upgrade() {
         let outcome = current.inner.driver_tick(driver);
         drop(current);
         match outcome {
@@ -785,6 +792,10 @@ impl LightArrayRevolverScheduler {
         }
       }
     }));
+    thread.start()?;
+    // Only now does the wheel move without a drive.
+    scheduler.inner.driver.call_once(|| driver);
+    Ok(())
   }
 
   /// Returns whether a thread of the scheduler moves the wheel, so that a task

@@ -2264,7 +2264,6 @@ pub fn fraktor_actor_adaptor_std::ChannelBoundary::wake_signal(&self) -> Arc<dyn
 pub fn fraktor_actor_adaptor_std::RevolverSchedulerDriver::close(&self)	gap-host-sync
 pub fn fraktor_actor_adaptor_std::RevolverSchedulerDriver::start<S: SchedulerTick + 'static>(scheduler: StdArc<S>) -> Self	gap-host-sync
 pub fn fraktor_actor_adaptor_std::SenderThreadTrampoline::new() -> Self	gap-host-sync
-pub fn fraktor_actor_adaptor_std::StdThreadFactory::new(name: &str) -> Self	gap-host-sync
 pub fn fraktor_actor_adaptor_std::SystemClock::new() -> Self	gap-host-sync
 pub fn fraktor_actor_adaptor_std::condvar::CondvarQueueCondition::new() -> Self	std-condvar-queue-condition
 pub fn fraktor_actor_adaptor_std::condvar::CondvarSignal::new() -> Self	std-condvar-signal
@@ -2531,7 +2530,7 @@ pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::system_ac
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::system_guardian(&self) -> ActorRef	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::terminate(&self) -> TerminationFuture	actor-termination-state
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::terminate_and_run(&mut self) -> TerminationFuture	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::thread_factory(&self) -> Option<Arc<dyn ThreadFactory>>	gap-actor-executor
+pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::thread_factory(&self) -> Arc<dyn ThreadFactory>	thread-names
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::try_actor_of(&mut self, props: Props, name: Option<&str>) -> Result<ActorRef, ActorCreationError>	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::try_new(name: &str, boundary: Arc<dyn ShardBoundary>) -> Result<Self, InvalidActorSystemNameException>	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::try_run_one(&mut self) -> Option<bool>	gap-actor-executor
@@ -3389,6 +3388,8 @@ pub fn fraktor_actor_kernel::kernel::dispatch::message_queue::MessageQueue::wake
 pub fn fraktor_actor_kernel::kernel::dispatch::message_queue::MessageQueueFactory::create_queue(&self, locks: &dyn LockFactory) -> Arc<dyn MessageQueue>	message-queue-factory
 pub fn fraktor_actor_kernel::kernel::dispatch::message_queue::PriorityQueue::new(priority: impl Fn(&Message) -> MessagePriority + Send + Sync + 'static, stable: bool, locks: &dyn LockFactory) -> Self	priority-queue
 pub fn fraktor_actor_kernel::kernel::dispatch::message_queue::UnboundedQueue::new(locks: &dyn LockFactory) -> Self	unbounded-queue
+pub fn fraktor_actor_kernel::kernel::dispatch::thread_pool_builder::MonitorableThreadFactory::name(&self) -> &str	stored-value
+pub fn fraktor_actor_kernel::kernel::dispatch::thread_pool_builder::MonitorableThreadFactory::with_name(&self, name: &str) -> Self	thread-names
 pub fn fraktor_actor_kernel::kernel::event::ActorEventBus::name(&self) -> &str	gap-actor-event
 pub fn fraktor_actor_kernel::kernel::event::ActorEventBus::new<F>(system: WeakActorSystem, event_stream: EventStream, name: &str, debug: bool, classify: F) -> Self where F: Fn(&E) -> ActorRef + 'static	gap-actor-event
 pub fn fraktor_actor_kernel::kernel::event::ActorEventBus::publish(&mut self, event: &E)	gap-actor-event
@@ -3444,7 +3445,7 @@ pub fn fraktor_actor_kernel::kernel::executor::ShardBoundary::post(&self, envelo
 pub fn fraktor_actor_kernel::kernel::executor::ShardBoundary::process_exit(&self) -> Option<Arc<dyn ProcessExit>>	coordinated-shutdown-process-exit-port
 pub fn fraktor_actor_kernel::kernel::executor::ShardBoundary::reentry_context_id(&self) -> Option<usize>	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::executor::ShardBoundary::shutdown_hooks(&self) -> Option<Arc<dyn ShutdownHooks>>	coordinated-shutdown-hooks
-pub fn fraktor_actor_kernel::kernel::executor::ShardBoundary::thread_factory(&self, _system_name: &str) -> Option<Arc<dyn ThreadFactory>>	gap-actor-executor
+pub fn fraktor_actor_kernel::kernel::executor::ShardBoundary::thread_spawner(&self) -> Option<Arc<dyn ThreadSpawner>>	thread-names
 pub fn fraktor_actor_kernel::kernel::executor::ShardBoundary::user_name(&self) -> Option<String>	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::executor::ShardBoundary::wake_signal(&self) -> Option<Arc<dyn WakeSignal>>	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::io::dns::DomainName::as_str(&self) -> &str	gap-host-sync
@@ -3921,7 +3922,6 @@ pub fn fraktor_actor_port::Runnable::vtable(&self) -> &'static RunnableVTable	ru
 pub fn fraktor_actor_port::TaskSpawner::detached_dropper<T: Send + 'static>(&self) -> impl FnOnce(T) + Send + 'static + use<Self, T>	gap-ports
 pub fn fraktor_actor_port::TaskSpawner::spawn<T: Send + 'static>(&self, task: impl Future<Output = T> + Send + 'static) -> Self::Join<T>	gap-ports
 pub fn fraktor_actor_port::TaskSpawner::spawn_blocking<T: Send + 'static>(&self, work: impl FnOnce() -> T + Send + 'static) -> Self::Join<T>	gap-ports
-pub fn fraktor_actor_port::ThreadFactory::spawn(&self, task: Box<dyn FnOnce() + Send>)	gap-ports
 pub fn fraktor_actor_port::Transport::close(&self)	gap-ports
 pub fn fraktor_actor_port::Transport::has_pending(&self) -> bool	gap-ports
 pub fn fraktor_actor_port::Transport::poll(&self) -> Option<E>	gap-ports
@@ -3954,6 +3954,13 @@ pub fn fraktor_actor_port::sync::LockFactory::new_lock(&self) -> Box<dyn RawLock
 pub fn fraktor_actor_port::sync::RawLock::lock(&self, section: &mut dyn FnMut())	gap-ports
 pub fn fraktor_actor_port::sync::RawLock::try_acquire(&self) -> Result<(), AcquireRefusal>	raw-lock-take-release
 pub fn fraktor_actor_port::sync::RawLock::try_lock(&self, section: &mut dyn FnMut()) -> bool	gap-ports
+pub fn fraktor_actor_port::thread::NewThread::name(&self) -> &str	stored-value
+pub fn fraktor_actor_port::thread::NewThread::new<F>(name: String, start: F) -> Self where F: FnOnce(&str) -> Result<(), NoThread> + Send + 'static	thread-names
+pub fn fraktor_actor_port::thread::NewThread::start(self) -> Result<(), NoThread>	thread-names
+pub fn fraktor_actor_port::thread::NoThread::cause(&self) -> &(dyn Error + Send + Sync + 'static)	stored-value
+pub fn fraktor_actor_port::thread::NoThread::new(cause: Box<dyn Error + Send + Sync>) -> Self	thread-names
+pub fn fraktor_actor_port::thread::ThreadFactory::new_thread(&self, task: Box<dyn FnOnce() + Send>) -> NewThread	thread-names
+pub fn fraktor_actor_port::thread::ThreadSpawner::spawn(&self, name: &str, task: Box<dyn FnOnce() + Send>) -> Result<(), NoThread>	thread-names
 pub fn fraktor_actor_typed::actor_ref::ActorRef::classic_ref(&self) -> Option<ClassicActorRef>	gap-typed-runtime
 pub fn fraktor_actor_typed::actor_ref::ActorRef::ignore() -> Self	typed-actor-ref-ignore
 pub fn fraktor_actor_typed::actor_ref::ActorRef::narrow<U: 'static>(&self) -> ActorRef<U> where T: From<U>	typed-event-stream
@@ -3989,7 +3996,7 @@ pub fn fraktor_actor_typed::actor_system::ActorSystem::settings(&self) -> Settin
 pub fn fraktor_actor_typed::actor_system::ActorSystem::system_actor_of<U: Send + 'static>(&self, behavior: Behavior<U>, name: &str) -> Result<ActorRef<U>, ActorCreationError>	typed-system-actor-supervision
 pub fn fraktor_actor_typed::actor_system::ActorSystem::tell(&self, message: T)	gap-typed-runtime
 pub fn fraktor_actor_typed::actor_system::ActorSystem::terminate(&self) -> TerminationFuture	typed-adapter-terminate
-pub fn fraktor_actor_typed::actor_system::ActorSystem::thread_factory(&self) -> Option<Arc<dyn ThreadFactory>>	gap-typed-runtime
+pub fn fraktor_actor_typed::actor_system::ActorSystem::thread_factory(&self) -> Arc<dyn ThreadFactory>	stored-value
 pub fn fraktor_actor_typed::actor_system::ActorSystem::try_tell(&self, message: Option<T>) -> Result<(), InvalidMessageException>	gap-typed-runtime
 pub fn fraktor_actor_typed::actor_system::ActorSystem::try_with_setup(guardian_behavior: Behavior<T>, name: &str, boundary: Arc<dyn ShardBoundary>, setup: ActorSystemSetup) -> Result<Self, ExtensionError>	typed-extensions
 pub fn fraktor_actor_typed::actor_system::ActorSystem::uptime(&self) -> u64	gap-typed-runtime
@@ -9006,6 +9013,7 @@ pub mod fraktor_actor_kernel::kernel::collections::segmented_recency_list	namesp
 pub mod fraktor_actor_kernel::kernel::collections::wildcard_index	namespace
 pub mod fraktor_actor_kernel::kernel::dispatch	namespace
 pub mod fraktor_actor_kernel::kernel::dispatch::message_queue	namespace
+pub mod fraktor_actor_kernel::kernel::dispatch::thread_pool_builder	namespace
 pub mod fraktor_actor_kernel::kernel::event	namespace
 pub mod fraktor_actor_kernel::kernel::execution_context	namespace
 pub mod fraktor_actor_kernel::kernel::executor	namespace
@@ -9056,6 +9064,7 @@ pub mod fraktor_actor_port::scheduler	namespace
 pub mod fraktor_actor_port::shutdown_hook	namespace
 pub mod fraktor_actor_port::supervision	namespace
 pub mod fraktor_actor_port::sync	namespace
+pub mod fraktor_actor_port::thread	namespace
 pub mod fraktor_actor_typed::actor_ref	namespace
 pub mod fraktor_actor_typed::actor_system	namespace
 pub mod fraktor_actor_typed::adapter	namespace
@@ -9295,7 +9304,7 @@ pub struct fraktor_actor_adaptor_std::SenderThreadTrampoline	gap-host-sync
 pub struct fraktor_actor_adaptor_std::StdExecutionHost	gap-host-sync
 pub struct fraktor_actor_adaptor_std::StdLockFactory	gap-host-sync
 pub struct fraktor_actor_adaptor_std::StdProcessExit	coordinated-shutdown-process-exit-std
-pub struct fraktor_actor_adaptor_std::StdThreadFactory	gap-host-sync
+pub struct fraktor_actor_adaptor_std::StdThreadSpawner	thread-names
 pub struct fraktor_actor_adaptor_std::SystemClock	gap-host-sync
 pub struct fraktor_actor_adaptor_std::UnwindCatcher	gap-host-sync
 pub struct fraktor_actor_adaptor_std::condvar::CondvarQueueCondition	std-condvar-queue-condition
@@ -9499,6 +9508,7 @@ pub struct fraktor_actor_kernel::kernel::dispatch::message_queue::LoggerQueue	lo
 pub struct fraktor_actor_kernel::kernel::dispatch::message_queue::MessagePriority	data-value
 pub struct fraktor_actor_kernel::kernel::dispatch::message_queue::PriorityQueue	priority-queue
 pub struct fraktor_actor_kernel::kernel::dispatch::message_queue::UnboundedQueue	unbounded-queue
+pub struct fraktor_actor_kernel::kernel::dispatch::thread_pool_builder::MonitorableThreadFactory	thread-names
 pub struct fraktor_actor_kernel::kernel::event::ActorEventBus<E: Clone + Send + Sync + 'static>	gap-actor-event
 pub struct fraktor_actor_kernel::kernel::event::DeadLetterListener	gap-actor-event
 pub struct fraktor_actor_kernel::kernel::event::EventClass	gap-actor-event
@@ -9650,6 +9660,8 @@ pub struct fraktor_actor_port::dns::resolv_conf::ResolvConf	data-value
 pub struct fraktor_actor_port::dns::resolv_conf::ResolvConfParser	data-value
 pub struct fraktor_actor_port::executor::ExecutorSettings	data-value
 pub struct fraktor_actor_port::shutdown_hook::ShutdownHookId	coordinated-shutdown-hooks
+pub struct fraktor_actor_port::thread::NewThread	thread-names
+pub struct fraktor_actor_port::thread::NoThread	thread-names
 pub struct fraktor_actor_typed::actor_ref::ActorRef<T>	gap-typed-runtime
 pub struct fraktor_actor_typed::actor_ref::ActorRefResolver	typed-actor-ref-resolver
 pub struct fraktor_actor_typed::actor_system::ActorSystem<T: 'static>	gap-typed-runtime
@@ -10457,7 +10469,6 @@ pub trait fraktor_actor_port::ProcessExit: Send + Sync	coordinated-shutdown-proc
 pub trait fraktor_actor_port::QueueCondition: Send + Sync	gap-ports
 pub trait fraktor_actor_port::QueueConditionFactory: Send + Sync	gap-ports
 pub trait fraktor_actor_port::TaskSpawner	gap-ports
-pub trait fraktor_actor_port::ThreadFactory: Send + Sync	gap-ports
 pub trait fraktor_actor_port::Transport<E: Send>: Send + Sync	gap-ports
 pub trait fraktor_actor_port::WakeSignal: Send + Sync	gap-ports
 pub trait fraktor_actor_port::WakeSignalFactory: Send + Sync	gap-ports
@@ -10467,6 +10478,8 @@ pub trait fraktor_actor_port::scheduler::SchedulerTick: Send + Sync	gap-ports
 pub trait fraktor_actor_port::shutdown_hook::ShutdownHooks: Send + Sync	coordinated-shutdown-hooks
 pub trait fraktor_actor_port::supervision::FailureCatcher: Send + Sync	gap-ports
 pub trait fraktor_actor_port::sync::LockFactory: Send + Sync	gap-ports
+pub trait fraktor_actor_port::thread::ThreadFactory: Any + Send + Sync	thread-names
+pub trait fraktor_actor_port::thread::ThreadSpawner: Send + Sync	thread-names
 pub trait fraktor_actor_typed::actor_system::ActorSystemView	typed-system-view
 pub trait fraktor_actor_typed::adapter::ClassicSchedulerOps	gap-typed-runtime
 pub trait fraktor_actor_typed::adapter::classic::ClassicActorContextOps	data-value

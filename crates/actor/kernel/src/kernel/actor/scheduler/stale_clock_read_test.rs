@@ -31,11 +31,13 @@ use portable_atomic::{AtomicBool, Ordering};
 use super::ManualClock;
 use crate::kernel::actor::actor_system::configuration::SchedulerSettings;
 use crate::kernel::actor::scheduler::{FnSchedulerTask, InlineTaskExecutor, LightArrayRevolverScheduler, Scheduler};
+use crate::kernel::dispatch::thread_pool_builder::MonitorableThreadFactory;
 use crate::kernel::sync::Arc;
 use crate::kernel::tests::{dilated, CondvarSignal};
 use fraktor_actor_kernel_domain::actor::CatchUpTickBudget;
 use fraktor_actor_port::scheduler::TickOutcome;
-use fraktor_actor_port::{Clock, ThreadFactory, WakeSignal, WakeSignalFactory};
+use fraktor_actor_port::thread::{NoThread, ThreadSpawner};
+use fraktor_actor_port::{Clock, WakeSignal, WakeSignalFactory};
 
 const TICK: Duration = Duration::from_millis(10);
 const DELAY: Duration = Duration::from_millis(100);
@@ -294,14 +296,15 @@ struct HeldThread {
   pause: StdMutex<Option<Pause>>,
 }
 
-impl ThreadFactory for HeldThread {
-  fn spawn(&self, body: Box<dyn FnOnce() + Send>) {
+impl ThreadSpawner for HeldThread {
+  fn spawn(&self, _name: &str, body: Box<dyn FnOnce() + Send>) -> Result<(), NoThread> {
     let clock = Arc::clone(&self.clock);
     let pause = self.pause.lock().expect("lock the pause").take().expect("one thread");
     thread::spawn(move || {
       clock.pause_this_thread(pause);
       body();
     });
+    Ok(())
   }
 }
 
@@ -337,11 +340,13 @@ impl WakeSignalFactory for RaisedOnlySignals {
 fn the_background_driver_files_the_task_it_left_without_sleeping() {
   let fixture = Fixture::new(SchedulerSettings::new(TICK));
   let (pause, held) = pause(0);
-  let threads = HeldThread { clock: Arc::clone(&fixture.clock), pause: StdMutex::new(Some(pause)) };
+  let held_thread = HeldThread { clock: Arc::clone(&fixture.clock), pause: StdMutex::new(Some(pause)) };
+  let threads = MonitorableThreadFactory::new("wheel", Some(Arc::new(held_thread)));
   let (waits, waiting) = mpsc::channel();
   let signals = RaisedOnlySignals(StdMutex::new(waits));
   let next_wait = || waiting.recv_timeout(dilated(GIVE_UP / 2)).expect("the driver goes to sleep");
-  LightArrayRevolverScheduler::start_background(&fixture.scheduler, &threads, Some(&signals));
+  LightArrayRevolverScheduler::start_background(&fixture.scheduler, &threads, Some(&signals))
+    .expect("the thread starts");
   held.wait_for_the_read();
   fixture.clock.advance(TICK * 5);
   let fired = fixture.schedule(DELAY);

@@ -432,6 +432,10 @@ name = "test_fsm_ref_decision_mbt_test"
 path = "tests/test_fsm_ref_decision_mbt_test.rs"
 
 [[test]]
+name = "thread_names_mbt_test"
+path = "tests/thread_names_mbt_test.rs"
+
+[[test]]
 name = "top_level_attach_mbt_test"
 path = "tests/top_level_attach_mbt_test.rs"
 

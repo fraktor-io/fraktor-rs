@@ -31,9 +31,9 @@ use core::time::Duration;
 use portable_atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Mutex;
 
-#[cfg(feature = "blocking-api")]
-use super::ProcessExitContext;
 use super::{finite_duration, CoordinatedShutdown, ShutdownLog, RUNNING_JVM_HOOK};
+#[cfg(feature = "blocking-api")]
+use super::{CoordinatedShutdownFuture, ProcessExitContext};
 use crate::kernel::actor::actor_system::configuration::ShutdownHooksSettings;
 use crate::kernel::actor::actor_system::coordinated_shutdown::{
   CoordinatedShutdownConfig, CoordinatedShutdownSettings, ShutdownPhaseConfig, UnknownReason,
@@ -49,6 +49,8 @@ use crate::kernel::actor::scheduler::{
 use crate::kernel::actor::setup::ActorSystemSetup;
 use crate::kernel::actor::supervision::ActorError;
 use crate::kernel::actor::{Actor, ActorContext, Props};
+#[cfg(feature = "blocking-api")]
+use crate::kernel::dispatch::thread_pool_builder::MonitorableThreadFactory;
 use crate::kernel::executor::{NoOpBoundary, ShardBoundary};
 use crate::kernel::message::{Envelope, Message};
 use crate::kernel::sync::{Arc, SpinLockFactory, Weak};
@@ -57,9 +59,9 @@ use crate::kernel::tests::dilated;
 use alloc::collections::VecDeque;
 use core::future;
 use fraktor_actor_port::shutdown_hook::{ShutdownHookError, ShutdownHookId, ShutdownHooks};
-use fraktor_actor_port::ProcessExit;
 #[cfg(feature = "blocking-api")]
-use fraktor_actor_port::ThreadFactory;
+use fraktor_actor_port::thread::{NoThread, ThreadSpawner};
+use fraktor_actor_port::ProcessExit;
 use std::panic;
 #[cfg(feature = "blocking-api")]
 use std::sync::mpsc;
@@ -187,6 +189,13 @@ fn settings(enabled_b: bool, recover_b: bool, timeout: Duration) -> CoordinatedS
 
 type LogLines = Arc<Mutex<Vec<(LogLevel, String)>>>;
 
+/// A log, and the lines that it writes.
+fn recorded_log() -> (LogLines, ShutdownLog) {
+  let lines = LogLines::default();
+  let recorded = Arc::clone(&lines);
+  (lines, Arc::new(move |level, message| recorded.lock().unwrap().push((level, message))))
+}
+
 /// A [`TaskExecutor`] that queues submitted tasks until [`drain`](Self::drain)
 /// runs them outside the submitter's stack and locks (#1229).
 #[derive(Default)]
@@ -213,9 +222,7 @@ fn shutdown_with_executor(
   scheduler: &Arc<TestScheduler>,
   executor: Arc<dyn TaskExecutor>,
 ) -> (CoordinatedShutdown, LogLines) {
-  let lines: LogLines = Arc::new(Mutex::new(Vec::new()));
-  let recorded = Arc::clone(&lines);
-  let log: ShutdownLog = Arc::new(move |level, message| recorded.lock().unwrap().push((level, message)));
+  let (lines, log) = recorded_log();
   let scheduler: Arc<dyn Scheduler> = Arc::clone(scheduler) as Arc<dyn Scheduler>;
   let boundary: Arc<dyn ShardBoundary> = Arc::new(NoOpBoundary);
   let platform = SystemPlatform::read(&Arc::downgrade(&boundary), "test");
@@ -1001,23 +1008,25 @@ impl ProcessExit for RecordingProcessExit {
 }
 
 #[cfg(feature = "blocking-api")]
-struct StdSpawnThreadFactory;
+struct StdThreads;
 
 /// Runs each thread's task on the caller, before the caller goes on.
 #[cfg(feature = "blocking-api")]
-struct InlineThreadFactory;
+struct InlineThreads;
 
 #[cfg(feature = "blocking-api")]
-impl ThreadFactory for InlineThreadFactory {
-  fn spawn(&self, task: Box<dyn FnOnce() + Send>) {
+impl ThreadSpawner for InlineThreads {
+  fn spawn(&self, _name: &str, task: Box<dyn FnOnce() + Send>) -> Result<(), NoThread> {
     task();
+    Ok(())
   }
 }
 
 #[cfg(feature = "blocking-api")]
-impl ThreadFactory for StdSpawnThreadFactory {
-  fn spawn(&self, task: Box<dyn FnOnce() + Send>) {
+impl ThreadSpawner for StdThreads {
+  fn spawn(&self, _name: &str, task: Box<dyn FnOnce() + Send>) -> Result<(), NoThread> {
     let _handle = thread::spawn(task);
+    Ok(())
   }
 }
 
@@ -1026,7 +1035,7 @@ struct ExitRecordingBoundary {
   process_exit: Arc<dyn ProcessExit>,
   hooks: Option<Arc<RecordingShutdownHooks>>,
   #[cfg(feature = "blocking-api")]
-  thread_factory: Option<Arc<dyn ThreadFactory>>,
+  threads: Option<Arc<dyn ThreadSpawner>>,
 }
 
 impl ExitRecordingBoundary {
@@ -1036,7 +1045,7 @@ impl ExitRecordingBoundary {
       process_exit,
       hooks: None,
       #[cfg(feature = "blocking-api")]
-      thread_factory: None,
+      threads: None,
     }
   }
 
@@ -1045,8 +1054,8 @@ impl ExitRecordingBoundary {
   }
 
   #[cfg(feature = "blocking-api")]
-  fn with_thread_factory(process_exit: Arc<dyn ProcessExit>, factory: Arc<dyn ThreadFactory>) -> Self {
-    Self { thread_factory: Some(factory), ..Self::new(process_exit) }
+  fn with_threads(process_exit: Arc<dyn ProcessExit>, threads: Arc<dyn ThreadSpawner>) -> Self {
+    Self { threads: Some(threads), ..Self::new(process_exit) }
   }
 }
 
@@ -1056,8 +1065,8 @@ impl ShardBoundary for ExitRecordingBoundary {
   }
 
   #[cfg(feature = "blocking-api")]
-  fn thread_factory(&self, _system_name: &str) -> Option<Arc<dyn ThreadFactory>> {
-    self.thread_factory.clone()
+  fn thread_spawner(&self) -> Option<Arc<dyn ThreadSpawner>> {
+    self.threads.clone()
   }
 
   fn shutdown_hooks(&self) -> Option<Arc<dyn ShutdownHooks>> {
@@ -1085,8 +1094,15 @@ impl ShardBoundary for ExitRecordingBoundary {
   }
 }
 
+/// Runs a shutdown that ends the system and exits the process. Its last phase
+/// times out at once and recovers when `recovers` holds.
 #[cfg(feature = "blocking-api")]
-fn run_timeout_exit_case(name: &str, exit_code: i32, boundary: Arc<dyn ShardBoundary>) {
+fn run_timeout_exit_case(
+  name: &str,
+  exit_code: i32,
+  recovers: bool,
+  boundary: Arc<dyn ShardBoundary>,
+) -> (CoordinatedShutdownFuture, LogLines, ActorSystem) {
   let mut config = CoordinatedShutdownConfig {
     terminate_actor_system: true,
     exit_process: true,
@@ -1098,25 +1114,28 @@ fn run_timeout_exit_case(name: &str, exit_code: i32, boundary: Arc<dyn ShardBoun
     ShutdownPhaseConfig {
       depends_on: BTreeSet::new(),
       timeout: Some(Duration::ZERO),
-      recover: Some(true),
+      recover: Some(recovers),
       enabled: Some(true),
     },
   );
   let settings = CoordinatedShutdownSettings::try_from(config).unwrap();
   let platform = SystemPlatform::read(&Arc::downgrade(&boundary), name);
-  let system = ActorSystem::new(name, boundary);
+  let mut system = ActorSystem::new(name, boundary);
   let scheduler = Arc::new(TestScheduler::default());
+  let (lines, log) = recorded_log();
   let co = CoordinatedShutdown::new(
     settings,
     Arc::clone(&scheduler) as Arc<dyn Scheduler>,
     Arc::new(InlineTaskExecutor::new()),
-    Arc::new(|_, _| {}),
+    log,
     system.downgrade(),
     platform,
     &SpinLockFactory,
   );
   co.init_phase_actor_system_terminate(TerminationFuture::new());
-  let _run = co.run(UnknownReason);
+  let run = co.run(UnknownReason);
+  system.run_until_idle();
+  (run, lines, system)
 }
 
 #[test]
@@ -1202,11 +1221,9 @@ fn timeout_exit_waiter_exits_when_system_termination_exceeds_phase_timeout() {
       let _sent = self.0.lock().unwrap().send(exit_code);
     }
   }
-  let boundary: Arc<dyn ShardBoundary> = Arc::new(ExitRecordingBoundary::with_thread_factory(
-    Arc::new(ChannelProcessExit(Mutex::new(tx))),
-    Arc::new(StdSpawnThreadFactory),
-  ));
-  run_timeout_exit_case("timeoutExit", 99, boundary);
+  let boundary: Arc<dyn ShardBoundary> =
+    Arc::new(ExitRecordingBoundary::with_threads(Arc::new(ChannelProcessExit(Mutex::new(tx))), Arc::new(StdThreads)));
+  let _run = run_timeout_exit_case("timeoutExit", 99, true, boundary);
   let code = rx.recv().expect("timeout waiter thread must invoke ProcessExit::exit");
   assert_eq!(code, 99);
 }
@@ -1215,21 +1232,22 @@ fn timeout_exit_waiter_exits_when_system_termination_exceeds_phase_timeout() {
 #[test]
 fn timeout_exit_waiter_skips_exit_when_a_hook_starts_during_the_wait() {
   #[derive(Default)]
-  struct QueuedThreadFactory(Mutex<Vec<Box<dyn FnOnce() + Send>>>);
-  impl ThreadFactory for QueuedThreadFactory {
-    fn spawn(&self, task: Box<dyn FnOnce() + Send>) {
+  struct QueuedThreads(Mutex<Vec<Box<dyn FnOnce() + Send>>>);
+  impl ThreadSpawner for QueuedThreads {
+    fn spawn(&self, _name: &str, task: Box<dyn FnOnce() + Send>) -> Result<(), NoThread> {
       self.0.lock().unwrap().push(task);
+      Ok(())
     }
   }
   let _hook_guard = RunningJvmHookGuard::cleared();
   let exit_recorder = Arc::new(RecordingProcessExit::default());
-  let factory = Arc::new(QueuedThreadFactory::default());
-  let boundary: Arc<dyn ShardBoundary> = Arc::new(ExitRecordingBoundary::with_thread_factory(
+  let threads = Arc::new(QueuedThreads::default());
+  let boundary: Arc<dyn ShardBoundary> = Arc::new(ExitRecordingBoundary::with_threads(
     Arc::clone(&exit_recorder) as Arc<dyn ProcessExit>,
-    Arc::clone(&factory) as Arc<dyn ThreadFactory>,
+    Arc::clone(&threads) as Arc<dyn ThreadSpawner>,
   ));
-  run_timeout_exit_case("hookTimeout", 55, boundary);
-  let workers = mem::take(&mut *factory.0.lock().unwrap());
+  let _run = run_timeout_exit_case("hookTimeout", 55, true, boundary);
+  let workers = mem::take(&mut *threads.0.lock().unwrap());
   assert_eq!((workers.len(), exit_recorder.codes()), (1, Vec::new()), "the run started the waiter and has not exited");
   RUNNING_JVM_HOOK.store(true, Ordering::SeqCst);
   workers.into_iter().for_each(|worker| worker());
@@ -1245,11 +1263,45 @@ fn timeout_exit_waiter_does_not_exit_on_a_host_without_a_wait_clock() {
     exit_code: 42,
     phase_timeout: Duration::ZERO,
     process_exit: Some(Arc::clone(&exit_recorder) as Arc<dyn ProcessExit>),
-    thread_factory: Some(Arc::new(InlineThreadFactory)),
+    thread_factory: MonitorableThreadFactory::new("exit", Some(Arc::new(InlineThreads))),
     exited: Arc::new(AtomicBool::new(false)),
   };
-  exit.spawn_timeout_exit_waiter(&TerminationFuture::new(), None);
+  exit.spawn_timeout_exit_waiter(&TerminationFuture::new(), None).expect("nothing is refused");
   assert!(exit_recorder.codes().is_empty(), "a limit the host cannot measure is not a phase timeout");
+}
+
+/// `CoordinatedShutdown.scala:248-265`: the thread that exits the process starts
+/// before `finalTerminate()`, so the system goes on when it is refused.
+#[cfg(feature = "blocking-api")]
+#[test]
+fn a_refused_timeout_exit_waiter_fails_the_task_that_ends_the_system() {
+  struct NoThreadLeft;
+  impl ThreadSpawner for NoThreadLeft {
+    fn spawn(&self, _name: &str, _task: Box<dyn FnOnce() + Send>) -> Result<(), NoThread> {
+      Err(NoThread::new("no thread is left".into()))
+    }
+  }
+  let _hook_guard = RunningJvmHookGuard::cleared();
+  for recovers in [false, true] {
+    let exit_recorder = Arc::new(RecordingProcessExit::default());
+    let boundary =
+      ExitRecordingBoundary::with_threads(Arc::clone(&exit_recorder) as Arc<dyn ProcessExit>, Arc::new(NoThreadLeft));
+    let (run, lines, system) = run_timeout_exit_case("refusedWaiter", 7, recovers, Arc::new(boundary));
+
+    let failure = run.result().expect("the run ends at once").err();
+    let warnings = lines.lock().unwrap().iter().filter(|(level, _)| *level == LogLevel::Warning).count();
+    if recovers {
+      assert!(failure.is_none(), "{failure:?}");
+      let line = "Task [terminate-system] failed in phase [actor-system-terminate]: \
+                  unable to start a thread: no thread is left";
+      assert!(lines.lock().unwrap().contains(&(LogLevel::Warning, String::from(line))), "{:?}", lines.lock().unwrap());
+    } else {
+      assert!(failure.is_some_and(|error| error.is::<NoThread>()));
+    }
+    assert_eq!(warnings, usize::from(recovers));
+    assert!(!system.when_terminated().is_completed(), "the system has ended");
+    assert!(exit_recorder.codes().is_empty(), "the process has exited");
+  }
 }
 
 #[cfg(feature = "blocking-api")]
@@ -1258,7 +1310,7 @@ fn await_jvm_hook_run_waits_for_completion_and_bounds_timeout() {
   let scheduler = Arc::new(TestScheduler::default());
   let (shutdown, lines) = shutdown_with(settings(true, true, Duration::from_secs(1)), &scheduler);
 
-  let completion = super::CoordinatedShutdownFuture::new(&SpinLockFactory);
+  let completion = CoordinatedShutdownFuture::new(&SpinLockFactory);
   let finisher = completion.clone();
   let completed = Arc::new(AtomicBool::new(false));
   let completed_clone = Arc::clone(&completed);
@@ -1277,7 +1329,7 @@ fn await_jvm_hook_run_waits_for_completion_and_bounds_timeout() {
     "completed run must not log timeout warning"
   );
 
-  let pending = super::CoordinatedShutdownFuture::new(&SpinLockFactory);
+  let pending = CoordinatedShutdownFuture::new(&SpinLockFactory);
   let bound = dilated(Duration::from_millis(30));
   let started = Instant::now();
   shutdown.shared.await_jvm_hook_run(pending, bound);

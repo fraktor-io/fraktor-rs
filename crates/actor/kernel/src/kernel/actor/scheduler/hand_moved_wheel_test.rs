@@ -26,10 +26,12 @@ use portable_atomic::{AtomicBool, AtomicUsize, Ordering};
 use super::stale_clock_read_test::{PausedStep, PausingClock};
 use crate::kernel::actor::actor_system::configuration::SchedulerSettings;
 use crate::kernel::actor::scheduler::{FnSchedulerTask, InlineTaskExecutor, LightArrayRevolverScheduler, Scheduler};
+use crate::kernel::dispatch::thread_pool_builder::MonitorableThreadFactory;
 use crate::kernel::sync::Arc;
 use crate::kernel::tests::{ChannelBoundary, CondvarSignal};
 use fraktor_actor_port::scheduler::TickOutcome;
-use fraktor_actor_port::{Clock, ThreadFactory, WakeSignal, WakeSignalFactory};
+use fraktor_actor_port::thread::{NoThread, ThreadSpawner};
+use fraktor_actor_port::{Clock, WakeSignal, WakeSignalFactory};
 
 const TICK: Duration = Duration::from_millis(10);
 const DELAY: Duration = Duration::from_millis(100);
@@ -187,8 +189,10 @@ fn a_drive_is_needed_once_a_task_has_come_due() {
 /// A thread of the wheel that does not come to its next look.
 struct HeldThread;
 
-impl ThreadFactory for HeldThread {
-  fn spawn(&self, _body: Box<dyn FnOnce() + Send>) {}
+impl ThreadSpawner for HeldThread {
+  fn spawn(&self, _name: &str, _body: Box<dyn FnOnce() + Send>) -> Result<(), NoThread> {
+    Ok(())
+  }
 }
 
 impl WakeSignalFactory for HeldThread {
@@ -200,9 +204,33 @@ impl WakeSignalFactory for HeldThread {
 #[test]
 fn no_drive_is_needed_where_a_thread_moves_the_wheel() {
   let wheel = SystemWheel::at(0);
-  LightArrayRevolverScheduler::start_background(&wheel.scheduler, &HeldThread, Some(&HeldThread));
+  let threads = MonitorableThreadFactory::new("wheel", Some(Arc::new(HeldThread)));
+  LightArrayRevolverScheduler::start_background(&wheel.scheduler, &threads, Some(&HeldThread))
+    .expect("the thread starts");
   let fired = schedule(&wheel.scheduler, TICK);
   wheel.clock.advance(TICK * 3);
   assert!(!wheel.scheduler.needs_drive());
   assert!(!fired.load(Ordering::SeqCst));
+}
+
+/// A platform that has no thread left.
+struct NoThreadLeft;
+
+impl ThreadSpawner for NoThreadLeft {
+  fn spawn(&self, _name: &str, _body: Box<dyn FnOnce() + Send>) -> Result<(), NoThread> {
+    Err(NoThread::new("no thread is left".into()))
+  }
+}
+
+#[test]
+fn a_wheel_whose_thread_was_refused_still_moves_by_hand() {
+  let wheel = SystemWheel::at(0);
+  let threads = MonitorableThreadFactory::new("wheel", Some(Arc::new(NoThreadLeft)));
+  LightArrayRevolverScheduler::start_background(&wheel.scheduler, &threads, Some(&HeldThread))
+    .expect_err("the platform refuses the thread");
+  let fired = schedule(&wheel.scheduler, TICK);
+  wheel.clock.advance(TICK);
+  assert!(wheel.scheduler.needs_drive());
+  wheel.catch_up();
+  assert!(fired.load(Ordering::SeqCst));
 }

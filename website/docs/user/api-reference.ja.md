@@ -37,7 +37,7 @@ cargo doc --workspace --no-deps --features fraktor-actor/tokio,fraktor-actor/tra
 
 | クレート | `no_std` | 主な公開モジュール |
 | :--- | :--- | :--- |
-| `fraktor-actor-port` | 対応（`alloc`） | `ExecutionHost`、`Clock`、`Transport`、`TaskSpawner`、`ThreadFactory`、`DispatcherExecutor`、`Runnable`、`DeadlineTimer`、`dns`、`id`、`scheduler`、`supervision`、`sync` |
+| `fraktor-actor-port` | 対応（`alloc`） | `ExecutionHost`、`Clock`、`Transport`、`TaskSpawner`、`ThreadSpawner`、`ThreadFactory`、`DispatcherExecutor`、`Runnable`、`DeadlineTimer`、`dns`、`id`、`scheduler`、`supervision`、`sync` |
 | `fraktor-actor-kernel` | 対応（`alloc`） | `kernel`（クラシック `actor`、`executor`、`message`、`actor::scheduler`、`sync` ほか） |
 | `fraktor-actor-kernel-domain` | 対応（Cargo 依存なし、`alloc` 使用） | Lean 4 検証のために `fraktor-actor-kernel` から抽出した純粋ドメインモデルと判定ロジック |
 

@@ -33,7 +33,7 @@
   - `context_id()` が `None` を返す（`crates/actor/bundle/src/lib.rs:68-70`）ため、`ShardBoundary::reentry_context_id()` が `Some(...)` を返さない限り再入が拒否される。
   - `crates/actor/bundle/Cargo.toml:22` が `links = "fraktor_actor_execution_host"` を宣言しているため、独自の Wasm ホストを定義するバイナリは `fraktor-actor` バンドルではなく `fraktor-actor-kernel`（`default-features = false`）と `fraktor-actor-port` に直接依存する必要がある。
 - **システム単位の `ShardBoundary`**: `ShardBoundary`（`crates/actor/kernel/src/kernel/executor/shard_boundary.rs:36-228`）はスレッド・OS 系フックをすべて既定で `None` にしている。
-  - `thread_factory`（`shard_boundary.rs:86-88`）が `None` のとき、`LightArrayRevolverScheduler::start_background` はスレッドを起動しない（`crates/actor/kernel/src/kernel/actor/actor_system/startup.rs:309-312`）。
+  - `thread_spawner`（`shard_boundary.rs:89-91`）が `None` のとき、系はスレッドを持たず、`LightArrayRevolverScheduler::start_background` は呼ばれない（`crates/actor/kernel/src/kernel/actor/actor_system/startup.rs:335-337`）。
   - `default_dispatcher_executor_factory`、`internal_dispatcher_executor_factory`、`blocking_io_dispatcher_executor_factory`（`shard_boundary.rs:98-112`）が `None` のとき、すべてのメールボックス実行はシングルスレッドの手動ディスパッチャ（`ManualExecutor`）上に留まる。
   - `reentry_context_id`（`shard_boundary.rs:188-190`）で `Some(1)` を返せば、単一スレッドの `receive` からの再入が許可される。
   - `wake_signal`（`shard_boundary.rs:208-210`）は、`ManualExecutor` が実行可能状態へ遷移したとき（`crates/actor/kernel/src/kernel/dispatch/manual_executor.rs:270-272, 482-487`）とタイマー登録時（`crates/actor/kernel/src/kernel/actor/scheduler/light_array_revolver_scheduler.rs:124-130, 305`）に通知される。
@@ -144,7 +144,7 @@
    - `monotonic_time()` -> `Some(self.clock.monotonic())`。
    - `reentry_context_id()` -> `Some(1)`。
    - `wake_signal()` -> `Some(Arc::clone(&self.wake))`。
-   - `thread_factory()` とすべてのディスパッチャ用エグゼキュータ・ファクトリ -> `None`。
+   - `thread_spawner()` とすべてのディスパッチャ用エグゼキュータ・ファクトリ -> `None`。
 
 5. **`InstanceSlot` 世代ステートマシン**:
    ```text

@@ -36,7 +36,7 @@ use portable_atomic::{AtomicBool, AtomicUsize, Ordering};
 use serde::Deserialize;
 use spin::Mutex;
 
-use super::{dilated, CondvarSignals, RealClock, StdThreads};
+use super::{dilated, std_threads, CondvarSignals, RealClock};
 use crate::kernel::actor::actor_system::configuration::SchedulerSettings;
 use crate::kernel::actor::scheduler::{
   FnSchedulerTask, InlineTaskExecutor, LightArrayRevolverScheduler, Scheduler, SchedulerLogEvent, TaskExecutor,
@@ -153,7 +153,8 @@ impl Rig {
         Arc::clone(&executor),
       )
       .expect("the task run on close is scheduled");
-    LightArrayRevolverScheduler::start_background(&scheduler, &StdThreads, Some(&CondvarSignals));
+    LightArrayRevolverScheduler::start_background(&scheduler, &std_threads(), Some(&CondvarSignals))
+      .expect("the thread starts");
     Self {
       scheduler,
       executor,

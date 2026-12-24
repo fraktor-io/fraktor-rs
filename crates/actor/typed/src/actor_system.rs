@@ -44,7 +44,7 @@ use fraktor_actor_kernel::kernel::serialization::setup::SerializerDetails;
 use fraktor_actor_kernel::kernel::serialization::Serializer;
 use fraktor_actor_kernel::kernel::sync::Arc as KernelArc;
 use fraktor_actor_kernel_domain::actor::Address;
-use fraktor_actor_port::ThreadFactory;
+use fraktor_actor_port::thread::ThreadFactory;
 
 use crate::{
   actor_ref::ActorRef,
@@ -85,8 +85,9 @@ impl<T: Send + 'static> ActorSystem<T> {
   ///
   /// # Panics
   ///
-  /// Panics when `name` is not a valid system name, as the kernel's
-  /// constructor does.
+  /// Panics when `name` is not a valid system name, or when the kernel
+  /// cannot start the system, such as when the platform refuses the thread
+  /// of the scheduler, as Pekko's constructor throws.
   pub fn new(guardian_behavior: Behavior<T>, name: &str, boundary: Arc<dyn ShardBoundary>) -> Self {
     Self::with_setup(guardian_behavior, name, boundary, ActorSystemSetup::empty())
   }
@@ -101,8 +102,9 @@ impl<T: Send + 'static> ActorSystem<T> {
   ///
   /// # Panics
   ///
-  /// Panics when `name` is not a valid system name, as the kernel's
-  /// constructor does.
+  /// Panics when `name` is not a valid system name, or when the kernel
+  /// cannot start the system, such as when the platform refuses the thread
+  /// of the scheduler, as Pekko's constructor throws.
   pub fn with_setup(
     guardian_behavior: Behavior<T>,
     name: &str,
@@ -123,7 +125,8 @@ impl<T: Send + 'static> ActorSystem<T> {
   ///
   /// Panics when `name` is not a valid system name, or when the kernel
   /// refuses the guardian's props, such as a mailbox that is not
-  /// configured, as Pekko's constructor throws.
+  /// configured, or cannot start the system, such as when the platform
+  /// refuses the thread of the scheduler, as Pekko's constructor throws.
   pub fn with_props(
     guardian_behavior: Behavior<T>,
     name: &str,
@@ -143,7 +146,9 @@ impl<T: Send + 'static> ActorSystem<T> {
   /// # Panics
   ///
   /// Panics when `name` is not a valid system name, or when the kernel
-  /// refuses the guardian's props, as Pekko's constructor throws.
+  /// refuses the guardian's props or cannot start the system, such as when
+  /// the platform refuses the thread of the scheduler, as Pekko's
+  /// constructor throws.
   pub fn with_setup_and_props(
     guardian_behavior: Behavior<T>,
     name: &str,
@@ -156,6 +161,12 @@ impl<T: Send + 'static> ActorSystem<T> {
   }
 
   /// Fallible counterpart of [`with_setup`](Self::with_setup) returning [`ExtensionError`] on failure.
+  ///
+  /// # Panics
+  ///
+  /// The error stands for the extensions only. This panics when `name` is not
+  /// a valid system name, or when the kernel cannot start the system, such as
+  /// when the platform refuses the thread of the scheduler.
   pub fn try_with_setup(
     guardian_behavior: Behavior<T>,
     name: &str,
@@ -282,14 +293,12 @@ impl<T: Send + 'static> ActorSystem<T> {
     self.classic.uptime()
   }
 
-  /// Returns the factory of the system's threads, when its platform has
-  /// threads.
+  /// Returns the factory of the system's threads.
   ///
   /// Mirrors `ActorSystem.threadFactory` (`ActorSystem.scala:85`), which is
-  /// the classic system's. The kernel knows no threads: the factory comes
-  /// from the system's shard boundary, and a boundary without threads, as
-  /// on a bare-metal target, gives none.
-  pub fn thread_factory(&self) -> Option<Arc<dyn ThreadFactory>> {
+  /// the classic system's. On a platform without threads, such as a bare-metal
+  /// target, every start is refused.
+  pub fn thread_factory(&self) -> Arc<dyn ThreadFactory> {
     self.classic.thread_factory()
   }
 
