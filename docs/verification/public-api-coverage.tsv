@@ -665,8 +665,10 @@ pub const fn fraktor_persistence_kernel::durable_state::DurableStateCoordinator:
 pub const fn fraktor_persistence_kernel::durable_state::DurableStateCoordinator::is_write_completion_pending(&self) -> bool	persistence-state-and-delivery
 pub const fn fraktor_persistence_kernel::durable_state::DurableStateCoordinator::next_revision(&self) -> Option<u64>	persistence-state-and-delivery
 pub const fn fraktor_persistence_kernel::durable_state::DurableStateCoordinator::revision(&self) -> u64	persistence-state-and-delivery
+pub const fn fraktor_persistence_kernel::extension::PersistenceSetup::with_max_concurrent_recoveries(mut self, max_concurrent_recoveries: usize) -> Self	persistence-recovery-permitter
 pub const fn fraktor_persistence_kernel::extension::PersistenceSetup::with_published_plugin_commands(mut self) -> Self	persistence-journal-actor
 pub const fn fraktor_persistence_kernel::extension::PluginSettings::with_journal(mut self, journal: JournalSettings) -> Self	persistence-journal-actor
+pub const fn fraktor_persistence_kernel::extension::PluginSettings::with_snapshot_store(mut self, snapshot_store: SnapshotStoreSettings) -> Self	persistence-snapshot-store
 pub const fn fraktor_persistence_kernel::journal::JournalSettings::new() -> Self	persistence-journal-actor
 pub const fn fraktor_persistence_kernel::journal::JournalSettings::with_circuit_breaker(mut self, settings: CircuitBreakerSettings) -> Self	persistence-journal-actor
 pub const fn fraktor_persistence_kernel::journal::JournalSettings::with_replay_batch_size(mut self, events: u64) -> Self	persistence-journal-actor
@@ -690,6 +692,14 @@ pub const fn fraktor_persistence_kernel::replay::ReplayFilter::is_failed(&self) 
 pub const fn fraktor_persistence_kernel::replay::ReplayFilter::warnings(&self) -> u64	persistence-replay-filter
 pub const fn fraktor_persistence_kernel::replay::ReplayPager::is_closed(&self) -> bool	persistence-recovery-and-journal
 pub const fn fraktor_persistence_kernel::replay::ReplayPager::new(persistence_id: String, session_id: u64, batch_id: u64, from_sequence_nr: u64, to_sequence_nr: u64, max_events: u64, page_size: u64) -> Self	persistence-recovery-and-journal
+pub const fn fraktor_persistence_kernel::snapshot::NoSnapshotStore::new() -> Self	persistence-snapshot-store
+pub const fn fraktor_persistence_kernel::snapshot::SnapshotStoreSettings::circuit_breaker(&self) -> CircuitBreakerSettings	persistence-snapshot-store
+pub const fn fraktor_persistence_kernel::snapshot::SnapshotStoreSettings::new() -> Self	persistence-snapshot-store
+pub const fn fraktor_persistence_kernel::snapshot::SnapshotStoreSettings::only_one_snapshot(&self) -> bool	persistence-snapshot-store
+pub const fn fraktor_persistence_kernel::snapshot::SnapshotStoreSettings::snapshot_is_optional(&self) -> bool	persistence-snapshot-store
+pub const fn fraktor_persistence_kernel::snapshot::SnapshotStoreSettings::with_circuit_breaker(mut self, settings: CircuitBreakerSettings) -> Self	persistence-snapshot-store
+pub const fn fraktor_persistence_kernel::snapshot::SnapshotStoreSettings::with_only_one_snapshot(mut self, only_one: bool) -> Self	persistence-snapshot-store
+pub const fn fraktor_persistence_kernel::snapshot::SnapshotStoreSettings::with_snapshot_is_optional(mut self, optional: bool) -> Self	persistence-snapshot-store
 pub const fn fraktor_persistence_port::durable_state::DurableStateError::is_revision_conflict(&self) -> bool	persistence-durable-state-error
 pub const fn fraktor_persistence_port::snapshot::SnapshotError::is_rejected(&self) -> bool	data-value
 pub const fn fraktor_persistence_port::snapshot::SnapshotSelection::latest() -> Self	data-value
@@ -2068,6 +2078,7 @@ pub enum fraktor_persistence_kernel::lifecycle::PersistenceCommand	data-value
 pub enum fraktor_persistence_kernel::lifecycle::PersistenceOutcome<M>	data-value
 pub enum fraktor_persistence_kernel::lifecycle::RestartError	data-value
 pub enum fraktor_persistence_kernel::replay::ReplayFilterMode	data-value
+pub enum fraktor_persistence_kernel::snapshot::protocol::DeleteSnapshotsResponse	persistence-snapshot-store
 pub enum fraktor_persistence_port::durable_state::DurableStateError	data-value
 pub enum fraktor_persistence_port::journal::JournalError	data-value
 pub enum fraktor_persistence_port::read_journal::ReadJournalError	data-value
@@ -4814,6 +4825,7 @@ pub fn fraktor_persistence_kernel::durable_state::DurableStateCoordinator::prepa
 pub fn fraktor_persistence_kernel::extension::Persistence::adapters_for(&self, journal_plugin_id: &str) -> Result<Arc<EventAdapters>, ExtensionError>	persistence-plugins
 pub fn fraktor_persistence_kernel::extension::Persistence::get(system: &WeakActorSystem) -> Result<Arc<Self>, ExtensionError>	persistence-plugins
 pub fn fraktor_persistence_kernel::extension::Persistence::journal_for(&self, journal_plugin_id: &str) -> Result<ActorRef, ExtensionError>	persistence-plugins
+pub fn fraktor_persistence_kernel::extension::Persistence::recovery_permitter(&self) -> ActorRef	persistence-recovery-permitter
 pub fn fraktor_persistence_kernel::extension::Persistence::snapshot_store_for(&self, snapshot_plugin_id: &str) -> Result<ActorRef, ExtensionError>	persistence-plugins
 pub fn fraktor_persistence_kernel::extension::PersistenceSetup::new() -> Self	persistence-plugins
 pub fn fraktor_persistence_kernel::extension::PersistenceSetup::with_auto_start_journals<'a>(mut self, config_paths: impl IntoIterator<Item = &'a str>) -> Self	persistence-plugins
@@ -4857,6 +4869,7 @@ pub fn fraktor_persistence_kernel::lifecycle::WriteCoordinator::enqueue(&mut sel
 pub fn fraktor_persistence_kernel::lifecycle::WriteCoordinator::is_in_flight(&self, persistence_id: &str) -> bool	persistence-recovery-and-journal
 pub fn fraktor_persistence_kernel::lifecycle::WriteCoordinator::new() -> Self	persistence-recovery-and-journal
 pub fn fraktor_persistence_kernel::lifecycle::WriteCoordinator::take_ready_batches(&mut self, max_batches: usize) -> Vec<JournalWriteBatch>	persistence-recovery-and-journal
+pub fn fraktor_persistence_kernel::permitter::RecoveryPermitter::props(max_permits: usize) -> Props	persistence-recovery-permitter
 pub fn fraktor_persistence_kernel::replay::ReplayFilter::flush(&mut self) -> Vec<JournalRecord>	persistence-replay-filter
 pub fn fraktor_persistence_kernel::replay::ReplayFilter::new(mode: ReplayFilterMode, window_size: usize, max_old_writers: usize) -> Self	persistence-replay-filter
 pub fn fraktor_persistence_kernel::replay::ReplayFilter::push(&mut self, record: JournalRecord) -> Result<Vec<JournalRecord>, JournalError>	persistence-replay-filter
@@ -4868,6 +4881,8 @@ pub fn fraktor_persistence_kernel::replay::ReplayPager::remaining_budget(&self) 
 pub fn fraktor_persistence_kernel::resolve_durable_state_store<'a, R: PersistencePluginRegistry + ?Sized>(registry: &'a R, plugin_id: Option<&PersistencePluginId>) -> Result<&'a dyn ErasedDurableStateStore, DurableStateError>	persistence-state-and-delivery
 pub fn fraktor_persistence_kernel::resolve_journal<'a, R: PersistencePluginRegistry + ?Sized>(registry: &'a R, plugin_id: Option<&PersistencePluginId>) -> Result<&'a dyn ErasedJournal, JournalError>	persistence-recovery-and-journal
 pub fn fraktor_persistence_kernel::resolve_snapshot_store<'a, R: PersistencePluginRegistry + ?Sized>(registry: &'a R, plugin_id: Option<&PersistencePluginId>) -> Result<&'a dyn ErasedSnapshotStore, SnapshotError>	persistence-recovery-and-journal
+pub fn fraktor_persistence_kernel::snapshot::SnapshotStore::props<S: SnapshotStorePort>(create: impl Fn() -> S + Send + Sync + 'static) -> Props	persistence-snapshot-store
+pub fn fraktor_persistence_kernel::snapshot::SnapshotStore::props_with_plugin_internal<S: SnapshotStorePort>(create: impl Fn() -> S + Send + Sync + 'static, receive: impl Fn(&S, &mut ActorContext<'_>, Message) -> Result<Option<Message>, ActorError> + Send + Sync + 'static) -> Props	persistence-snapshot-store
 pub fn fraktor_persistence_port::PersistencePluginId::as_str(&self) -> &str	data-value
 pub fn fraktor_persistence_port::PersistencePluginId::new(raw: impl AsRef<str>) -> Option<Self>	persistence-plugin-registry
 pub fn fraktor_persistence_port::PersistencePluginRegistry::default_durable_state_store_id(&self) -> Option<&PersistencePluginId>	persistence-plugin-registry
@@ -8056,6 +8071,7 @@ pub fraktor_persistence_kernel::lifecycle::PersistenceConfig::replay_filter_mode
 pub fraktor_persistence_kernel::lifecycle::PersistenceConfig::replay_page_size: u64	data-value
 pub fraktor_persistence_kernel::lifecycle::PersistenceConfig::replay_window_size: usize	data-value
 pub fraktor_persistence_kernel::lifecycle::PersistenceConfig::retention: RetentionCriteria	data-value
+pub fraktor_persistence_kernel::lifecycle::PersistenceConfig::snapshot_is_optional: bool	persistence-snapshot-store
 pub fraktor_persistence_kernel::lifecycle::PersistenceConfig::snapshot_plugin_id: Option<PersistencePluginId>	data-value
 pub fraktor_persistence_kernel::lifecycle::PersistenceConfig::stash_capacity: NonZeroU64	data-value
 pub fraktor_persistence_kernel::lifecycle::PersistenceOutcome::CommandDiscarded(M)	data-value
@@ -8081,6 +8097,30 @@ pub fraktor_persistence_kernel::replay::ReplayFilterMode::Fail	data-value
 pub fraktor_persistence_kernel::replay::ReplayFilterMode::Off	data-value
 pub fraktor_persistence_kernel::replay::ReplayFilterMode::RepairByDiscardOld	data-value
 pub fraktor_persistence_kernel::replay::ReplayFilterMode::Warn	data-value
+pub fraktor_persistence_kernel::snapshot::protocol::DeleteSnapshot::metadata: SnapshotMetadata	persistence-snapshot-store
+pub fraktor_persistence_kernel::snapshot::protocol::DeleteSnapshotFailure::cause: ActorError	persistence-snapshot-store
+pub fraktor_persistence_kernel::snapshot::protocol::DeleteSnapshotFailure::metadata: SnapshotMetadata	persistence-snapshot-store
+pub fraktor_persistence_kernel::snapshot::protocol::DeleteSnapshotSuccess::metadata: SnapshotMetadata	persistence-snapshot-store
+pub fraktor_persistence_kernel::snapshot::protocol::DeleteSnapshots::criteria: SnapshotSelection	persistence-snapshot-store
+pub fraktor_persistence_kernel::snapshot::protocol::DeleteSnapshots::persistence_id: String	persistence-snapshot-store
+pub fraktor_persistence_kernel::snapshot::protocol::DeleteSnapshotsResponse::Failure { criteria: SnapshotSelection, cause: ActorError }	persistence-snapshot-store
+pub fraktor_persistence_kernel::snapshot::protocol::DeleteSnapshotsResponse::Success { criteria: SnapshotSelection }	persistence-snapshot-store
+pub fraktor_persistence_kernel::snapshot::protocol::LoadSnapshot::criteria: SnapshotSelection	persistence-snapshot-store
+pub fraktor_persistence_kernel::snapshot::protocol::LoadSnapshot::persistence_id: String	persistence-snapshot-store
+pub fraktor_persistence_kernel::snapshot::protocol::LoadSnapshot::to_sequence_nr: u64	persistence-snapshot-store
+pub fraktor_persistence_kernel::snapshot::protocol::LoadSnapshotFailed::cause: ActorError	persistence-snapshot-store
+pub fraktor_persistence_kernel::snapshot::protocol::LoadSnapshotResult::snapshot: Option<SelectedSnapshot>	persistence-snapshot-store
+pub fraktor_persistence_kernel::snapshot::protocol::LoadSnapshotResult::to_sequence_nr: u64	persistence-snapshot-store
+pub fraktor_persistence_kernel::snapshot::protocol::SaveSnapshot::metadata: SnapshotMetadata	persistence-snapshot-store
+pub fraktor_persistence_kernel::snapshot::protocol::SaveSnapshot::snapshot: Message	persistence-snapshot-store
+pub fraktor_persistence_kernel::snapshot::protocol::SaveSnapshotFailure::cause: ActorError	persistence-snapshot-store
+pub fraktor_persistence_kernel::snapshot::protocol::SaveSnapshotFailure::metadata: SnapshotMetadata	persistence-snapshot-store
+pub fraktor_persistence_kernel::snapshot::protocol::SaveSnapshotSuccess::metadata: SnapshotMetadata	persistence-snapshot-store
+pub fraktor_persistence_kernel::snapshot::protocol::SelectedSnapshot::metadata: SnapshotMetadata	persistence-snapshot-store
+pub fraktor_persistence_kernel::snapshot::protocol::SelectedSnapshot::snapshot: Message	persistence-snapshot-store
+pub fraktor_persistence_kernel::snapshot::protocol::SnapshotMetadata::persistence_id: String	persistence-snapshot-store
+pub fraktor_persistence_kernel::snapshot::protocol::SnapshotMetadata::sequence_nr: u64	persistence-snapshot-store
+pub fraktor_persistence_kernel::snapshot::protocol::SnapshotMetadata::timestamp_millis: u64	persistence-snapshot-store
 pub fraktor_persistence_port::durable_state::DurableStateError::IoFailure(Box<str>)	data-value
 pub fraktor_persistence_port::durable_state::DurableStateError::Rejected(Box<str>)	data-value
 pub fraktor_persistence_port::durable_state::DurableStateError::RevisionConflict { expected: u64, actual: u64 }	data-value
@@ -9221,7 +9261,10 @@ pub mod fraktor_persistence_kernel::extension	persistence-plugins
 pub mod fraktor_persistence_kernel::journal	persistence-journal-actor
 pub mod fraktor_persistence_kernel::journal::protocol	persistence-journal-actor
 pub mod fraktor_persistence_kernel::lifecycle	namespace
+pub mod fraktor_persistence_kernel::permitter	persistence-recovery-permitter
 pub mod fraktor_persistence_kernel::replay	namespace
+pub mod fraktor_persistence_kernel::snapshot	persistence-snapshot-store
+pub mod fraktor_persistence_kernel::snapshot::protocol	persistence-snapshot-store
 pub mod fraktor_persistence_port::durable_state	namespace
 pub mod fraktor_persistence_port::journal	namespace
 pub mod fraktor_persistence_port::read_journal	namespace
@@ -9932,9 +9975,28 @@ pub struct fraktor_persistence_kernel::journal::protocol::WriteMessages	persiste
 pub struct fraktor_persistence_kernel::lifecycle::PersistenceConfig	data-value
 pub struct fraktor_persistence_kernel::lifecycle::PersistentActor<M>	persistence-recovery-and-journal
 pub struct fraktor_persistence_kernel::lifecycle::WriteCoordinator	persistence-recovery-and-journal
+pub struct fraktor_persistence_kernel::permitter::RecoveryPermitGranted	persistence-recovery-permitter
+pub struct fraktor_persistence_kernel::permitter::RecoveryPermitter	persistence-recovery-permitter
+pub struct fraktor_persistence_kernel::permitter::RequestRecoveryPermit	persistence-recovery-permitter
+pub struct fraktor_persistence_kernel::permitter::ReturnRecoveryPermit	persistence-recovery-permitter
 pub struct fraktor_persistence_kernel::replay::ReplayFailure	persistence-port-future
 pub struct fraktor_persistence_kernel::replay::ReplayFilter	persistence-replay-filter
 pub struct fraktor_persistence_kernel::replay::ReplayPager	persistence-recovery-and-journal
+pub struct fraktor_persistence_kernel::snapshot::NoSnapshotStore	persistence-snapshot-store
+pub struct fraktor_persistence_kernel::snapshot::SnapshotStore	persistence-snapshot-store
+pub struct fraktor_persistence_kernel::snapshot::SnapshotStoreSettings	persistence-snapshot-store
+pub struct fraktor_persistence_kernel::snapshot::protocol::DeleteSnapshot	persistence-snapshot-store
+pub struct fraktor_persistence_kernel::snapshot::protocol::DeleteSnapshotFailure	persistence-snapshot-store
+pub struct fraktor_persistence_kernel::snapshot::protocol::DeleteSnapshotSuccess	persistence-snapshot-store
+pub struct fraktor_persistence_kernel::snapshot::protocol::DeleteSnapshots	persistence-snapshot-store
+pub struct fraktor_persistence_kernel::snapshot::protocol::LoadSnapshot	persistence-snapshot-store
+pub struct fraktor_persistence_kernel::snapshot::protocol::LoadSnapshotFailed	persistence-snapshot-store
+pub struct fraktor_persistence_kernel::snapshot::protocol::LoadSnapshotResult	persistence-snapshot-store
+pub struct fraktor_persistence_kernel::snapshot::protocol::SaveSnapshot	persistence-snapshot-store
+pub struct fraktor_persistence_kernel::snapshot::protocol::SaveSnapshotFailure	persistence-snapshot-store
+pub struct fraktor_persistence_kernel::snapshot::protocol::SaveSnapshotSuccess	persistence-snapshot-store
+pub struct fraktor_persistence_kernel::snapshot::protocol::SelectedSnapshot	persistence-snapshot-store
+pub struct fraktor_persistence_kernel::snapshot::protocol::SnapshotMetadata	persistence-snapshot-store
 pub struct fraktor_persistence_port::PersistencePluginId	data-value
 pub struct fraktor_persistence_port::durable_state::DurableStateRecord	data-value
 pub struct fraktor_persistence_port::journal::JournalRecord	data-value

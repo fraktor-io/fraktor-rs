@@ -15,7 +15,7 @@
 // This file has been modified from the Apache Pekko original.
 
 //! Port of Pekko v2.0.0 `OptionalSnapshotStoreSpec.scala`, `SnapshotStore.scala:45-160`,
-//! and `snapshot-is-optional` (`reference.conf:190-207`, `Eventsourced.scala:698-715`).
+//! and `snapshot-is-optional` (`reference.conf:190-207`).
 
 use std::{
   future::{ready, Ready},
