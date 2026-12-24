@@ -40,12 +40,16 @@ use crate::kernel::{
       Debug, Error, Info, LogEvent, LogLevel, Warning,
     },
     setup::ActorSystemSetup,
-    Terminated, UnhandledMessage,
+    UnhandledMessage,
   },
-  event::{event_stream_bus::EventStreamBusWeak, EventClass, EventStreamBus},
+  event::{
+    event_stream_bus::EventStreamBusWeak,
+    event_stream_unsubscriber::{Register, UnregisterIfNoMoreSubscribedChannels, UNSUBSCRIBER_LOG_SOURCE},
+    EventClass, EventStreamBus,
+  },
   execution_host,
   executor::{BoundaryGate, ShardBoundary},
-  message::{Envelope, Message},
+  message::Message,
   sync::{Arc, LockCell, ReentrantCell, SetOnce, SpinLockFactory},
 };
 
@@ -63,35 +67,11 @@ pub(super) const DEBUG_LOG_CLASS: i32 = 0;
 /// The name of the handle that watches the subscribers of the stream.
 const UNSUBSCRIBER_NAME: &str = "eventStreamUnsubscriber";
 
-/// The source that the unsubscriber reports in its debug events
-/// (`event/EventStreamUnsubscriber.scala:44,56,63,92`).
-const UNSUBSCRIBER_LOG_SOURCE: &str = "EventStreamUnsubscriber";
-
 /// The interval that names one unsubscriber apart from the next.
 static UNSUBSCRIBER_ID: AtomicUsize = AtomicUsize::new(1);
 
 /// The name of the handle that turns unhandled messages into debug events.
 const UNHANDLED_FORWARDER_NAME: &str = "UnhandledMessageForwarder";
-
-/// A notice that asks the executor to register or drop the watch on a
-/// subscriber, delivered through the shard boundary.
-///
-/// The stream posts this instead of watching at once, so subscribing
-/// never borrows the executor: a subscription made from inside an actor,
-/// or from another thread while the executor is lent, cannot panic on
-/// the borrow. The executor reads the subscription table again when the
-/// notice is delivered and only then watches or unwatches.
-pub(crate) struct UnsubscriberNotice {
-  /// The unsubscriber that watches the subscriber.
-  pub(crate) unsubscriber: ActorRef,
-  /// The subscriber the notice is about.
-  pub(crate) subscriber: ActorRef,
-  /// Whether the notice registers a subscription (`true`) or reports
-  /// one that may have ended (`false`).
-  pub(crate) register: bool,
-  /// The subscription table the executor rechecks at delivery.
-  pub(crate) bus: EventStreamBusWeak,
-}
 
 /// The event stream of an actor system.
 ///
@@ -129,14 +109,11 @@ pub struct EventStream {
 /// What a stream reaches its system by.
 struct StreamOwner {
   system: WeakActorSystem,
-  /// The gate of the system, or `None` when the system was gone already.
-  gate: Option<BoundaryGate>,
 }
 
 impl StreamOwner {
   fn new(system: WeakActorSystem) -> Self {
-    let gate = system.boundary_gate();
-    Self { system, gate }
+    Self { system }
   }
 }
 
@@ -159,8 +136,8 @@ impl EventStream {
     // whose system goes away keeps the boundary it took, whose posts
     // are discarded once the boundary is closed.
     let boundary = system.shard_boundary();
+    let guard_lock = system.boundary_gate().as_ref().and_then(BoundaryGate::new_lock);
     let owner = StreamOwner::new(system);
-    let guard_lock = owner.gate.as_ref().and_then(BoundaryGate::new_lock);
     let stream = Self::without_system(boundary, guard_lock.unwrap_or_else(|| SpinLockFactory.new_lock()), debug);
     stream.join(owner);
     stream
@@ -187,7 +164,6 @@ impl EventStream {
 
   fn without_system(boundary: Option<Arc<dyn ShardBoundary>>, guard_lock: Box<dyn RawLock>, debug: bool) -> Self {
     let bus = EventStreamBus::new();
-    bus.set_debug(debug);
     let setup = Arc::new(LockCell::new(SpinLockFactory.new_lock(), "EventStream::setup", StreamSetup::new()));
     let logging_guard = Arc::new(ReentrantCell::new(guard_lock, "the logging guard of the event stream", ()));
     let stream = Self {
@@ -320,10 +296,10 @@ impl EventStream {
   /// Removes the subscription of `subscriber` from `event_class`.
   ///
   /// Mirrors `EventStream.unsubscribe`: the call answers whether the table
-  /// changed, stops watching the subscriber when it no longer holds any
-  /// subscription, and then publishes the removal as a debug event. The
-  /// unregister goes out before the debug event, as in Pekko, so a debug
-  /// recipient that fails cannot keep the subscriber watched.
+  /// changed, asks the unsubscriber to drop its watch if no channels remain,
+  /// and then publishes the removal as a debug event. The unregister goes out
+  /// before the debug event, as in Pekko, so a debug recipient that fails
+  /// cannot keep the subscriber watched.
   ///
   /// # Panics
   ///
@@ -369,11 +345,14 @@ impl EventStream {
     self.bus.declare_subclass(EventClass::of::<Child>(), EventClass::of::<Parent>());
   }
 
-  /// Starts the handle that watches the subscribers of the stream.
+  /// Starts the `/system` actor that watches the subscribers of the stream.
   ///
-  /// Mirrors `EventStream.startUnsubscriber`: the handle receives a
-  /// `Terminated` for each subscriber it watches and removes that subscriber
-  /// from the stream. Starting it a second time changes nothing.
+  /// Mirrors `EventStream.startUnsubscriber` (`EventStream.scala:98-100`) and
+  /// `EventStreamUnsubscriber.start` (`EventStreamUnsubscriber.scala:87-95`):
+  /// spawns `eventStreamUnsubscriber-N` below `/system` on
+  /// `pekko.actor.internal-dispatcher`, logs `registering unsubscriber with
+  /// EventStream` when debugging is on, and installs it via
+  /// [`Self::init_unsubscriber`]. Starting it a second time changes nothing.
   ///
   /// # Panics
   ///
@@ -383,90 +362,26 @@ impl EventStream {
   /// there too, since it makes the provider after the filter
   /// (`ActorSystem.scala:987, 998`).
   pub fn start_unsubscriber(&self) {
-    if self.setup.with(|setup| setup.unsubscriber.is_some()) {
+    if self.setup.with(|setup| setup.unsubscriber.is_some()) || self.boundary.is_none() {
       return;
     }
-    let unsubscriber = self.make_unsubscriber_ref();
-    if let Ok(subscribers) = self.install_unsubscriber_once(unsubscriber.clone()) {
-      if self.debug {
-        let registering = format!("registering unsubscriber with {LOG_SOURCE}");
-        self.publish(Debug::new(String::from(UNSUBSCRIBER_LOG_SOURCE), DEBUG_LOG_CLASS, &registering));
-      }
-      self.register_initial_subscribers(unsubscriber, subscribers);
-    }
-  }
-
-  /// Creates the handle that watches the subscribers of the stream.
-  ///
-  /// The handle receives a `Terminated` for each subscriber it watches
-  /// and removes that subscriber from the stream. Creating it borrows
-  /// the executor, as creating any function reference does; installing
-  /// it and registering the subscribers already present do not.
-  ///
-  /// Following `EventStreamUnsubscriber.scala:60-64`, the record that names
-  /// the termination is published before the removal and the record of the
-  /// removal from all channels after it.
-  fn make_unsubscriber_ref(&self) -> ActorRef {
-    let bus = self.bus.clone();
-    let debug = self.debug;
     let name = format!("{UNSUBSCRIBER_NAME}-{}", UNSUBSCRIBER_ID.fetch_add(1, Ordering::Relaxed));
-    self.system().unsubscriber_ref(&name, &self.bus.downgrade(), move |_sender: Option<&ActorRef>, message: Message| {
-      let Some(terminated) = message.downcast_ref::<Terminated>() else {
-        return;
-      };
-      let target = terminated.target().clone();
-      if debug {
-        let unsubscribe = format!("unsubscribe {target} from {LOG_SOURCE}, because it was terminated");
-        bus.publish(Debug::new(String::from(UNSUBSCRIBER_LOG_SOURCE), DEBUG_LOG_CLASS, &unsubscribe));
-      }
-      bus.unsubscribe_all(&target);
-      if debug {
-        publish_unsubscribing_from_all_channels(&bus, &target);
-      }
-      if debug && !bus.has_subscriptions(&target) {
-        let unwatching = format!("unwatching {target}, since has no subscriptions");
-        bus.publish(Debug::new(String::from(UNSUBSCRIBER_LOG_SOURCE), DEBUG_LOG_CLASS, &unwatching));
-      }
-    })
+    let unsubscriber = self.system().start_event_stream_unsubscriber(&name, self.bus.downgrade(), self.debug);
+    if self.debug {
+      let registering = format!("registering unsubscriber with {LOG_SOURCE}");
+      self.publish(Debug::new(String::from(UNSUBSCRIBER_LOG_SOURCE), DEBUG_LOG_CLASS, &registering));
+    }
+    self.init_unsubscriber(unsubscriber);
   }
 
-  /// Starts the unsubscriber for the system's own start-up.
+  /// Uses `unsubscriber` as the actor that watches subscribers.
   ///
-  /// Creates and installs the handle and returns it with the
-  /// subscribers present at that moment. The caller registers the
-  /// watches itself, inside a borrow of the executor it already holds,
-  /// before the system is published, so a freshly created system has
-  /// no registration notice waiting at its boundary.
-  ///
-  /// The configured loggers start before this runs, and one of them may
-  /// already have called [`Self::start_unsubscriber`]. Starting again changes
-  /// nothing then: the installed handle is returned with no subscribers, since
-  /// that call registered them.
-  pub(crate) fn start_unsubscriber_at_system_start(&self) -> (ActorRef, Vec<ActorRef>) {
-    if let Some(present) = self.setup.with(|setup| setup.unsubscriber.clone()) {
-      return (present, Vec::new());
-    }
-    let unsubscriber = self.make_unsubscriber_ref();
-    match self.install_unsubscriber_once(unsubscriber.clone()) {
-      | Ok(subscribers) => {
-        if self.debug {
-          let registering = format!("registering unsubscriber with {LOG_SOURCE}");
-          self.publish(Debug::new(String::from(UNSUBSCRIBER_LOG_SOURCE), DEBUG_LOG_CLASS, &registering));
-        }
-        (unsubscriber, subscribers)
-      },
-      | Err(present) => (present, Vec::new()),
-    }
-  }
-
-  /// Uses `unsubscriber` as the handle that watches subscribers.
-  ///
-  /// Mirrors `EventStream.initUnsubscriber`: a handle the check installs
-  /// answers `true`, and a handle refused because another is already
-  /// installed answers `false`. Only the caller that installs publishes
-  /// the initial subscribers and the initialization Debug event; a
-  /// refused caller registers nothing and, with debugging on, publishes
-  /// one Debug event that names the installed handle instead.
+  /// Mirrors `EventStream.initUnsubscriber` (`EventStream.scala:105-136`): a
+  /// handle the check installs answers `true`, and a handle refused because
+  /// another is already installed answers `false`. Only the caller that
+  /// installs publishes the initialization Debug event and sends `Register`
+  /// for every initial subscriber; a refused caller registers nothing and,
+  /// with debugging on, publishes one Debug event naming the installed handle.
   pub fn init_unsubscriber(&self, unsubscriber: ActorRef) -> bool {
     // A stream made from the handle of a system that is already gone
     // has no system: Pekko answers `false` when `sys` is null
@@ -537,23 +452,18 @@ impl EventStream {
     self.bus.subscribe(Some(forwarder), EventClass::of::<UnhandledMessage>());
   }
 
-  /// Posts the registration notice for each of `subscribers` to
-  /// `unsubscriber`, one notice each.
+  /// Sends `Register` for each of `subscribers` to `unsubscriber`'s mailbox.
   ///
-  /// The table is already read when this is called, so no lock is held
-  /// while the notices are posted. A subscription that races the read
-  /// can post the same registration twice; registering a subscriber
-  /// twice is harmless, because the executor watches it once and
-  /// [`Self::unsubscribe_all`] removes it once whether the notice
-  /// arrives once or twice. A subscriber that has stopped before its
-  /// notice is delivered converges the same way.
+  /// The table is already read when this is called, so no lock is held while
+  /// sending. Registering a subscriber twice is harmless because `context.watch`
+  /// is idempotent and `unsubscribe_all` removes it once on termination.
   fn register_initial_subscribers(&self, unsubscriber: ActorRef, subscribers: Vec<ActorRef>) {
     for subscriber in subscribers {
-      self.notify_unsubscriber(unsubscriber.clone(), &subscriber, true);
+      unsubscriber.tell(Register::new(subscriber), unsubscriber.no_sender());
     }
   }
 
-  /// Installs `unsubscriber` as the handle that watches subscribers and
+  /// Installs `unsubscriber` as the actor that watches subscribers and
   /// returns the subscribers present at that moment.
   ///
   /// The check for an already installed handle and the write that
@@ -574,59 +484,29 @@ impl EventStream {
     Ok(self.bus.subscribers())
   }
 
-  /// Posts the registration notice for `subscriber` through the gate of the
-  /// system: to the pool when the default dispatcher has an executor, and to
-  /// the boundary otherwise.
-  ///
-  /// Posting never borrows the executor, so a subscription made from
-  /// inside an actor or from another thread cannot panic on the
-  /// borrow. A stream without a boundary posts nothing.
-  fn notify_unsubscriber(&self, unsubscriber: ActorRef, subscriber: &ActorRef, register: bool) {
-    let Some(boundary) = &self.boundary else {
-      return;
-    };
-    let notice = UnsubscriberNotice {
-      unsubscriber: unsubscriber.clone(),
-      subscriber: subscriber.clone(),
-      register,
-      bus: self.bus.downgrade(),
-    };
-    let envelope = Envelope::new(unsubscriber.clone(), Message::new(notice), unsubscriber);
-    // The executor holds a `Terminated` for the unsubscriber while a notice
-    // posted before it is not handled yet.
-    self.bus.notice_posted();
-    match self.owner.get().and_then(|owner| owner.gate.as_ref()) {
-      | Some(gate) => gate.post(&**boundary, envelope),
-      | None => boundary.post(envelope),
-    }
-  }
-
   pub(super) fn register_with_unsubscriber(&self, subscriber: &ActorRef) {
     let unsubscriber = self.setup.with(|setup| setup.unsubscriber.clone());
     let Some(unsubscriber) = unsubscriber else {
       return;
     };
-    self.notify_unsubscriber(unsubscriber, subscriber, true);
+    unsubscriber.tell(Register::new(subscriber.clone()), unsubscriber.no_sender());
   }
 
   pub(super) fn unregister_if_no_more_subscribed_channels(&self, subscriber: &ActorRef) {
-    if self.bus.has_subscriptions(subscriber) {
-      return;
-    }
     let unsubscriber = self.setup.with(|setup| setup.unsubscriber.clone());
     let Some(unsubscriber) = unsubscriber else {
       return;
     };
-    self.notify_unsubscriber(unsubscriber, subscriber, false);
+    unsubscriber.tell(UnregisterIfNoMoreSubscribedChannels::new(subscriber.clone()), unsubscriber.no_sender());
   }
 }
 
 /// Publishes the record that `subscriber` was unsubscribed from all channels.
 ///
-/// Shared by [`EventStream::unsubscribe_all`] and the `Terminated` handler of the
-/// unsubscriber so both report the removal the same way, as `EventStream.scala`
-/// does for every full unsubscribe.
-fn publish_unsubscribing_from_all_channels(bus: &EventStreamBus, subscriber: &ActorRef) {
+/// Shared by [`EventStream::unsubscribe_all`] and
+/// [`EventStreamUnsubscriber`](super::event_stream_unsubscriber::EventStreamUnsubscriber)
+/// so both report the removal the same way (`EventStream.scala:88-89`).
+pub(super) fn publish_unsubscribing_from_all_channels(bus: &EventStreamBus, subscriber: &ActorRef) {
   let unsubscribing = format!("unsubscribing {subscriber} from all channels");
   bus.publish(Debug::new(String::from(LOG_SOURCE), DEBUG_LOG_CLASS, &unsubscribing));
 }

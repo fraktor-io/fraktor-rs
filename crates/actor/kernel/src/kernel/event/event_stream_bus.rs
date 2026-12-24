@@ -21,6 +21,7 @@
 //! The subscription table that an event stream shares with the loggers it
 //! starts.
 
+use alloc::vec;
 use alloc::vec::Vec;
 use core::any::Any;
 use core::any::TypeId;
@@ -37,7 +38,6 @@ use fraktor_actor_port::sync::LockFactory;
 #[path = "event_stream_bus_test.rs"]
 mod tests;
 
-use crate::kernel::actor::logging::Debug;
 /// The subscription table of an event stream.
 ///
 /// Mirrors the `SubchannelClassification` part of
@@ -51,7 +51,6 @@ use crate::kernel::actor::logging::Debug;
 /// must be usable from another thread and cannot hold the actor system. It
 /// therefore owns only the channel data, while the stream that creates it adds
 /// the debug reporting and the watch on a subscriber's termination.
-use alloc::vec;
 #[derive(Clone)]
 pub struct EventStreamBus {
   state: Arc<LockCell<BusState>>,
@@ -61,39 +60,6 @@ impl EventStreamBus {
   /// Creates an empty subscription table.
   pub fn new() -> Self {
     Self { state: Arc::new(LockCell::new(SpinLockFactory.new_lock(), "EventStreamBus::state", BusState::new())) }
-  }
-
-  /// Records whether the stream that owns this table reports the life
-  /// cycle of its subscribers as debug events.
-  ///
-  /// The flag rides on the table because a registration notice carries
-  /// only the table: the executor that delivers the notice reads the
-  /// flag here when it publishes the `watching` and `unwatching` events
-  /// on the unsubscriber's behalf.
-  pub(crate) fn set_debug(&self, debug: bool) {
-    self.state.with(|state| state.debug = debug);
-  }
-
-  /// Returns whether the owning stream reports subscriber life cycle
-  /// events as debug events.
-  pub(crate) fn debug_enabled(&self) -> bool {
-    self.state.with(|state| state.debug)
-  }
-
-  /// Counts a notice the owning stream posted to its unsubscriber.
-  pub(crate) fn notice_posted(&self) {
-    self.state.with(|state| state.notices_in_flight += 1);
-  }
-
-  /// Counts off a notice the executor has handled for the unsubscriber.
-  pub(crate) fn notice_taken(&self) {
-    self.state.with(|state| state.notices_in_flight = state.notices_in_flight.saturating_sub(1));
-  }
-
-  /// Returns the notices posted to the unsubscriber that the executor has
-  /// not handled yet.
-  pub(crate) fn notices_in_flight(&self) -> usize {
-    self.state.with(|state| state.notices_in_flight)
   }
 
   /// Records that `child` is a subclass of `parent`.
@@ -184,13 +150,6 @@ impl EventStreamBus {
     }
   }
 
-  /// Returns the subscribers a debug event published on this bus
-  /// would reach, in the order publishing would reach them.
-  pub(crate) fn debug_recipients(&self) -> vec::Vec<ActorRef> {
-    let class = EventClass::of::<Debug>();
-    self.state.with(|state| state.recipients_of(class))
-  }
-
   /// Returns a weak handle to the shared state of this table.
   ///
   /// A subscriber that the table itself retains must not hold the table by a
@@ -269,13 +228,11 @@ type ChannelEntry = (EventClass, Vec<ActorRef>, InheritedBranches);
 struct BusState {
   channels: Vec<ChannelEntry>,
   subclass_links: Vec<(EventClass, EventClass)>,
-  debug: bool,
-  notices_in_flight: usize,
 }
 
 impl BusState {
   fn new() -> Self {
-    Self { channels: Vec::new(), subclass_links: Vec::new(), debug: false, notices_in_flight: 0 }
+    Self { channels: Vec::new(), subclass_links: Vec::new() }
   }
 
   fn declare_subclass(&mut self, child: EventClass, parent: EventClass) {

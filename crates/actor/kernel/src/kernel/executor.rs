@@ -48,7 +48,7 @@ pub(crate) use actor_cell::{ActorCell, CellLocalState, DeathWatch, DeferredReply
 pub(crate) use arrival_notice::ArrivalNotice;
 pub(crate) use boundary_gate::BoundaryGate;
 pub(crate) use executor_id::ExecutorId;
-pub(crate) use executor_value::{Executor, PendingUnsubscriberDebug, SharedTables, ACTOR_LOG_CLASS};
+pub(crate) use executor_value::{Executor, SharedTables, ACTOR_LOG_CLASS};
 pub(crate) use failed_message::FailedMessage;
 pub(crate) use function_boundary::FunctionBoundary;
 pub(crate) use internal_task_executor::InternalTaskExecutor;

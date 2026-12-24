@@ -274,7 +274,7 @@ impl<C: MailboxCell> ManualExecutor<C> {
       | (task, _) => task,
     };
     // A task that the list does not take is dropped, and no executor refused it.
-    self.enqueue(task, false).unwrap_or(true)
+    self.enqueue(task).unwrap_or(true)
   }
 
   /// Puts `envelope` at the end of the list, for a system whose default
@@ -289,7 +289,7 @@ impl<C: MailboxCell> ManualExecutor<C> {
   /// Returns the task when the system has terminated, so the caller can send
   /// the envelope to dead letters.
   pub(crate) fn submit_envelope(&self, envelope: Envelope) -> Result<(), ManualTask<C>> {
-    self.enqueue(ManualTask::Envelope(envelope), false).map(|_| ())
+    self.enqueue(ManualTask::Envelope(envelope)).map(|_| ())
   }
 
   /// Puts `task` at the end of the list as [`submit`](Self::submit) does,
@@ -302,19 +302,12 @@ impl<C: MailboxCell> ManualExecutor<C> {
   /// exception handler of the thread
   /// ([`SharedTables::report_uncaught_rejection`]).
   pub(crate) fn submit_queued(&self, task: ManualTask<C>) {
-    if self.enqueue(task, false).unwrap_or(true) {
+    if self.enqueue(task).unwrap_or(true) {
       return;
     }
     if let Some(shared) = self.system_tables() {
       shared.report_uncaught_rejection();
     }
-  }
-
-  /// Puts `task` at the front of the list, ahead of the work that
-  /// already waits. After the system has terminated, the task is
-  /// dropped, outside the lock.
-  pub(crate) fn prepend(&self, task: ManualTask<C>) {
-    drop(self.enqueue(task, true));
   }
 
   /// Gives `task` its place in the count of the system's live work, before it
@@ -341,7 +334,7 @@ impl<C: MailboxCell> ManualExecutor<C> {
   ///
   /// Returns `task` when the list does not take it. The caller drops it, or
   /// sends it elsewhere, outside the lock.
-  fn enqueue(&self, task: ManualTask<C>, first: bool) -> Result<bool, ManualTask<C>> {
+  fn enqueue(&self, task: ManualTask<C>) -> Result<bool, ManualTask<C>> {
     let slot = self.slot_of(&task);
     let (task, named) = match (task, slot) {
       | (ManualTask::Run(run), Some(slot)) => match self.keep_in_mailbox(run) {
@@ -355,7 +348,7 @@ impl<C: MailboxCell> ManualExecutor<C> {
       },
       | (task, _) => (task, None),
     };
-    let queued = self.queue(task, slot, first);
+    let queued = self.queue(task, slot);
     self.follow_up(queued, named.as_ref())
   }
 
@@ -367,10 +360,10 @@ impl<C: MailboxCell> ManualExecutor<C> {
   pub(crate) fn queue_envelope(&self, envelope: Envelope) -> Queued<C> {
     let task = ManualTask::Envelope(envelope);
     let slot = self.slot_of(&task);
-    self.queue(task, slot, false)
+    self.queue(task, slot)
   }
 
-  fn queue(&self, task: ManualTask<C>, slot: Option<usize>, first: bool) -> Queued<C> {
+  fn queue(&self, task: ManualTask<C>, slot: Option<usize>) -> Queued<C> {
     let task = match self.counted(task) {
       | Ok(task) => task,
       | Err(refused) => return Queued::Refused(CountedTask::new(None, refused)),
@@ -379,7 +372,7 @@ impl<C: MailboxCell> ManualExecutor<C> {
       | Some(_) if matches!(&*task, ManualTask::Run(run) if run.mailbox_is_closed()) => Queued::Refused(task),
       | Some(queue) => {
         let was_ready = slot.is_some() || self.drivable(queue);
-        queue.push(task, first);
+        queue.push(task);
         Queued::taken(slot, !was_ready && self.drivable(queue))
       },
       | None => Queued::Refused(task),
@@ -516,7 +509,7 @@ impl<C: MailboxCell> ManualExecutor<C> {
         let run = Mailbox::take_waiting_run(mailbox)?;
         match tasks {
           | Some(queue) if !run.mailbox_is_closed() => {
-            queue.push(run.into(), false);
+            queue.push(run.into());
             None
           },
           | _ => Some(run),
@@ -971,15 +964,10 @@ impl<C: MailboxCell> ManualQueue<C> {
     self.tasks.len() <= of_recipients + of_user
   }
 
-  /// Puts `task` at the front of the list when `first` holds, at the back
-  /// otherwise.
-  fn push(&mut self, task: CountedTask<C>, first: bool) {
+  /// Puts `task` at the back of the list.
+  fn push(&mut self, task: CountedTask<C>) {
     self.count_in(&task);
-    if first {
-      self.tasks.push_front(task);
-    } else {
-      self.tasks.push_back(task);
-    }
+    self.tasks.push_back(task);
   }
 
   /// Takes the task at `index` out of the list.

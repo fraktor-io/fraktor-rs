@@ -35,7 +35,6 @@ use crate::kernel::actor::supervision::ActorError;
 use crate::kernel::actor::Actor;
 use crate::kernel::actor::ActorContext;
 use crate::kernel::actor::Props;
-use crate::kernel::executor::Executor;
 use crate::kernel::message::Message;
 use crate::kernel::sync::Arc;
 use crate::kernel::tests::ChannelBoundary;
@@ -61,8 +60,8 @@ fn leaves_an_unsubscriber_record_waiting(starts_the_unsubscriber: bool) -> bool 
   let setup = ActorSystemSetup::empty()
     .with_setup(DebugSettings::defaults().with_event_stream(true))
     .with_setup(LoggersSetup::defaults().with_loggers(vec![logger]));
-  let system = ActorSystem::with_setup("LoggerStart", Arc::new(ChannelBoundary::new()), setup);
-  Executor::lend(&system.executor, |executor| executor.take_unsubscriber_debug()).is_some()
+  let mut system = ActorSystem::with_setup("LoggerStart", Arc::new(ChannelBoundary::new()), setup);
+  system.run_one()
 }
 
 #[test]

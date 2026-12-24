@@ -56,7 +56,8 @@ use crate::kernel::{
     supervision::{ErrorCause, SupervisorStrategy},
     Props,
   },
-  dispatch::{calling_thread::ManualTask, mailbox::Mailbox, SystemMessage},
+  dispatch::{calling_thread::ManualTask, mailbox::Mailbox, SystemMessage, INTERNAL_DISPATCHER_ID},
+  event::{event_stream_unsubscriber::EventStreamUnsubscriber, EventStreamBusWeak},
   execution_host::{catch_unwind, describe_panic_payload, resume_panic},
   message::Envelope,
   sync::{Arc, LockCell},
@@ -978,6 +979,29 @@ impl SharedTables {
   pub(crate) fn try_spawn_system_actor(&self, props: Props, name: &str) -> Result<ActorRef, ActorCreationError> {
     let system_guardian = self.system_guardian.clone();
     self.try_spawn_child_from_weak(&system_guardian, props, Some(name), SupervisorStrategy::default_strategy())
+  }
+
+  /// Starts an [`EventStreamUnsubscriber`] actor below `/system` on
+  /// `pekko.actor.internal-dispatcher` (`EventStreamUnsubscriber.scala:85-90`).
+  ///
+  /// Installed immediately via [`install_system_actor`](Self::install_system_actor)
+  /// like the dead letter listener so its mailbox is live before `/system`
+  /// itself becomes an actor in step 3 (#2446).
+  pub(crate) fn start_event_stream_unsubscriber(&self, name: &str, bus: EventStreamBusWeak, debug: bool) -> ActorRef {
+    self.assert_running();
+    assert!(!self.inner.with(|s| s.lifecycle.is_down(Guardian::System)), "{TERMINATED_MESSAGE}");
+    let props =
+      Props::new(move || EventStreamUnsubscriber::new(bus.clone(), debug)).with_dispatcher(INTERNAL_DISPATCHER_ID);
+    let plan = self.plan_mailbox_of(&props);
+    let mailbox = match self.build_mailbox(plan, false, false) {
+      | Ok(built) => built,
+      | Err(payload) => resume_panic(payload),
+    };
+    let path = self.root.with_child("system").with_child(name);
+    let self_ref = ActorRef::for_mailbox(Self::spawn_actor_id(&self.inner, &path), path, Arc::clone(&mailbox.1));
+    let parent = self.system_guardian.clone();
+    let strategy = SupervisorStrategy::default_strategy();
+    self.install_system_actor(self_ref, mailbox, parent, strategy, SpawnOrigin::Inherited, props)
   }
 
   /// Handles a child's `Supervise` in the run of its parent `cell`

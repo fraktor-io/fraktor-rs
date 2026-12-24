@@ -202,7 +202,7 @@ fn unlimited_stopped_info_subscriber_with_debug_stream_does_not_cycle() {
   );
   assert!(
     debug_stream.subscribe(Some(target.clone()), EventClass::of::<Debug>()),
-    "stopped Debug subscriber must be unsubscribed via CompleteDebug after convergence"
+    "stopped Debug subscriber must be unsubscribed by EventStreamUnsubscriber after convergence"
   );
   assert!(
     system_stream.subscribe(Some(target), EventClass::of::<Info>()),
@@ -263,7 +263,9 @@ fn count_limit_with_stopped_info_subscriber_converges_within_budget() {
 
   assert!(stream.subscribe(Some(target.clone()), EventClass::of::<Info>()));
 
-  target.tell("trigger", system.dead_letters());
+  for payload in ["trigger-1", "trigger-2", "trigger-3"] {
+    target.tell(payload, system.dead_letters());
+  }
   system.run_until_idle();
 
   assert!(
@@ -271,7 +273,8 @@ fn count_limit_with_stopped_info_subscriber_converges_within_budget() {
     "Count(2) must converge within budget of {MAX_JOBS} jobs (executed {})",
     trampoline.executed()
   );
-  assert_eq!(seen.lock().unwrap().len(), 2, "Count(2) must stop logging after two dead letters");
+  let logged = seen.lock().unwrap().len();
+  assert_eq!(logged, 2, "Count(2) must stop logging after two dead letters");
   assert!(
     stream.subscribe(Some(target), EventClass::of::<Info>()),
     "stopped Info subscriber must be unsubscribed once idle"

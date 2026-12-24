@@ -646,9 +646,10 @@ fn explicit_unsubscribe_all_without_unsubscriber_or_subscriptions_emits_only_eve
   spec.terminate();
 }
 
-// #2525, Pekko v2.0.0 EventStreamUnsubscriber.scala:91-92 and
-// ActorClassificationUnsubscriber.scala:38-41: starting either unsubscriber
-// with debug enabled logs its startup Debug event with its class simple name.
+// #2525, #2446, Pekko v2.0.0 EventStreamUnsubscriber.scala:91-93 and
+// EventStream.scala:111-118: starting EventStreamUnsubscriber with debug
+// enabled logs `registering unsubscriber with EventStream`, then
+// `initialized unsubscriber to: ...`, then `watching ...`.
 #[test]
 fn starting_event_stream_unsubscriber_with_debug_logs_registering_event() {
   let mut spec = FraktorSpec::new("EventStreamUnsubscriberStartDebug");
@@ -659,12 +660,20 @@ fn starting_event_stream_unsubscriber_with_debug_logs_registering_event() {
 
   stream.start_unsubscriber();
   let events = take_queued_debug_events(&mut spec);
+  assert_eq!(events.len(), 3, "expected registering, initialized, and watching Debug events: {events:?}");
   assert_eq!(
-    events,
-    vec![
-      (String::from("EventStreamUnsubscriber"), 0, String::from("registering unsubscriber with EventStream")),
-      (String::from("EventStreamUnsubscriber"), 0, watch_message(&observer)),
-    ],
+    events[0],
+    (String::from("EventStreamUnsubscriber"), 0, String::from("registering unsubscriber with EventStream")),
   );
+  assert_eq!(events[1].0, "EventStream");
+  assert_eq!(events[1].1, 0);
+  assert!(
+    events[1].2.starts_with(
+      "initialized unsubscriber to: Actor[fraktor://EventStreamUnsubscriberStartDebug/system/eventStreamUnsubscriber-"
+    ) && events[1].2.ends_with(", registering 1 initial subscribers with it"),
+    "unexpected initialized Debug line: {:?}",
+    events[1].2,
+  );
+  assert_eq!(events[2], (String::from("EventStreamUnsubscriber"), 0, watch_message(&observer)));
   spec.terminate();
 }

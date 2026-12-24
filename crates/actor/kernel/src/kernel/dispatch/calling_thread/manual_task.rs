@@ -27,8 +27,6 @@ use crate::kernel::message::Envelope;
 use crate::kernel::sync::Arc;
 
 /// What waits in a [`ManualExecutor`](super::ManualExecutor).
-use crate::kernel::actor::actor_ref;
-use crate::kernel::executor::PendingUnsubscriberDebug;
 pub(crate) enum ManualTask<C> {
   /// A run of a mailbox that won its scheduled bit.
   Run(MailboxRun<C>),
@@ -48,18 +46,6 @@ pub(crate) enum ManualTask<C> {
   /// A child's `Supervise` that the system guardian handles in its turn by
   /// starting the child, as `systemActorOf` attaches it.
   SystemGuardianSupervise(ActorRef),
-  /// The completion of an unsubscriber debug publication whose driver
-  /// could not finish it under a fresh borrow: the next driver applies
-  /// the publication's watch change and releases the subscription
-  /// notices that waited behind it.
-  CompleteDebug(actor_ref::ActorRef),
-  /// The unsent rest of an unsubscriber debug publication that a
-  /// subscriber's panic interrupted: the next driver sends it to the
-  /// recipients that remain and then completes it.
-  ResumeDebug(PendingUnsubscriberDebug),
-  /// The held `Terminated` notices of an unsubscriber whose release a
-  /// handler's panic interrupted: the next driver hands over the rest.
-  ReleaseDeaths(actor_ref::ActorRef),
 }
 
 impl<C> ManualTask<C> {

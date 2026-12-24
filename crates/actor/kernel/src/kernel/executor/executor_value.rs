@@ -102,7 +102,6 @@ use crate::kernel::actor::dispatch_settings::DispatchSettings;
 use crate::kernel::actor::error::ActorKilledException;
 use crate::kernel::actor::error::IllegalStateException;
 use crate::kernel::actor::logging::ActorLogClass;
-use crate::kernel::actor::logging::Debug;
 use crate::kernel::actor::logging::Error;
 use crate::kernel::actor::logging::EventSink;
 use crate::kernel::actor::logging::Warning;
@@ -175,8 +174,6 @@ use crate::kernel::dispatch::SystemMessage;
 use crate::kernel::dispatch::Throughput;
 use crate::kernel::dispatch::DEFAULT_DISPATCHER_ID;
 use crate::kernel::event::EventStream;
-use crate::kernel::event::EventStreamBus;
-use crate::kernel::event::EventStreamBusWeak;
 #[cfg(feature = "blocking-api")]
 use crate::kernel::executor::timing::SystemBoundDeadline;
 use crate::kernel::executor::ActorCell;
@@ -208,13 +205,11 @@ use crate::kernel::actor::actor_system::{ExtensionRegistry, SystemUid};
 use crate::kernel::actor::setup::ActorSystemSetup;
 use crate::kernel::actor::supervision::GuardianSupervisorStrategy;
 use crate::kernel::dispatch::DispatcherPrerequisites;
-use crate::kernel::event::UnsubscriberNotice;
 use crate::kernel::execution_host;
 use crate::kernel::execution_host::catch_unwind;
 use alloc::collections::btree_map::Entry;
 use alloc::format;
 use alloc::vec;
-use alloc::vec::IntoIter;
 use core::any;
 use core::any::Any;
 use core::any::TypeId;
@@ -612,106 +607,6 @@ pub(super) struct NonCellWatch {
 /// one fact here lets every entry that starts a new actor, including the ones
 /// that reach the executor through a weak handle, refuse the request with the
 /// same cause as Pekko.
-/// The watch change a published unsubscriber debug event carries,
-/// applied under a fresh borrow once the event has been published.
-///
-/// Whether the change still applies is read again from the bus at
-/// that moment: a subscription made after the notice was delivered
-/// keeps the watch its own register earned, and a registration whose
-/// subscription is already gone earns no watch.
-#[derive(Clone)]
-pub(crate) struct UnsubscriberFollowUp {
-  bus: EventStreamBus,
-  unsubscriber: ActorRef,
-  subscriber: ActorRef,
-  register: bool,
-}
-
-/// The debug recipients a publication still owes, shared between the
-/// executor's lane for the unsubscriber and the publication itself:
-/// emptying it from the executor's side (the system stops) ends a
-/// publication that is still being sent, without waiting for it.
-type DebugRecipients = Arc<LockCell<IntoIter<ActorRef>>>;
-
-/// One unsubscriber's debug publication in progress: the watch change
-/// it ends with, the notices of the same unsubscriber that wait
-/// behind it, and the recipients it still owes.
-struct DebugLane {
-  follow_up: UnsubscriberFollowUp,
-  waiting: Vec<Envelope>,
-  recipients: DebugRecipients,
-}
-
-/// The `Terminated` notices an unsubscriber, which has no cell, has not
-/// been handed yet, and the subscription table whose notices they wait
-/// for.
-///
-/// Pekko's `EventStream` tells its unsubscriber actor each Register and
-/// unregister at once, so the actor takes them in the order they were
-/// sent, and the death of a subscriber it watches reaches it after the
-/// notices sent before that death (EventStreamUnsubscriber.scala:39-65).
-/// The port posts the notices to the shard boundary instead, where they
-/// wait for a driver. A `Terminated` for the unsubscriber therefore waits
-/// here while a notice the stream has posted is not handled yet, or while
-/// a debug publication of the unsubscriber is open, and is handed over
-/// once neither holds.
-struct UnsubscriberDeaths {
-  unsubscriber: ActorRef,
-  bus: EventStreamBusWeak,
-  held: Vec<(Message, ActorRef)>,
-  /// Whether a driver is handing the held deaths over. Only that driver
-  /// takes them, so two drivers never hand them over out of order.
-  releasing: bool,
-}
-
-/// A `watching` or `unwatching` debug event one unsubscriber is
-/// publishing, recipient by recipient, outside any borrow of the
-/// executor.
-///
-/// Publishing delivers to the stream's subscribers at once, and a
-/// subscriber's handler can reach back into the same system - making
-/// a function reference, for one - which borrows the executor again.
-/// Sending the event outside the borrow keeps that re-entry outside
-/// it, the way Pekko's unsubscriber is a separate actor whose
-/// publication never runs inside the registration it answers. The
-/// recipients are the ones the bus would reach, taken when the
-/// notice was delivered; the dispatcher is held weakly, so a
-/// publication outlives neither the system nor its own sending.
-pub(crate) struct PendingUnsubscriberDebug {
-  manual: Weak<ManualExecutor<ActorCell>>,
-  unsubscriber: ActorRef,
-  recipients: DebugRecipients,
-  event: Message,
-  /// Shows the publication to a caller that waits for the end of the system,
-  /// from where a call takes it out of the executor's tables until it has
-  /// finished or is back in the list.
-  in_motion: Option<DeferredCompletionGuard>,
-}
-
-/// What a publication leaves behind when it cannot finish on the
-/// spot: an unwind out of a subscriber's handler, or an executor
-/// another driver holds, puts the remaining work at the head of the
-/// dispatcher - the completion when every recipient was sent, the
-/// unsent rest otherwise - for the next driver to take up.
-struct PublicationGuard(Option<PendingUnsubscriberDebug>);
-
-impl Drop for PublicationGuard {
-  fn drop(&mut self) {
-    let Some(mut work) = self.0.take() else {
-      return;
-    };
-    // Dropped after the list has the rest, so that one of the two always
-    // shows it.
-    let _in_motion = work.in_motion.take();
-    if let Some(manual) = work.manual.upgrade() {
-      if work.recipients.with(|recipients| recipients.len() == 0) {
-        manual.prepend(ManualTask::CompleteDebug(work.unsubscriber));
-      } else {
-        manual.prepend(ManualTask::ResumeDebug(work));
-      }
-    }
-  }
-}
 
 /// Releases a mailbox's per-actor `CallingThreadDispatcher` lock (`ctdLock`)
 /// when the calling-thread run returns or unwinds (#1224, #2224).
@@ -723,45 +618,6 @@ struct CtdLockGuard<'a> {
 impl Drop for CtdLockGuard<'_> {
   fn drop(&mut self) {
     self.mailbox.ctd_lock.release(self.context);
-  }
-}
-
-impl PendingUnsubscriberDebug {
-  /// Sends the event to the recipients that remain, one at a time,
-  /// holding no lock while a recipient's handler runs, and then
-  /// finishes the publication under a fresh borrow of `executor`
-  /// when it can be borrowed at once.
-  ///
-  /// The unsubscriber of the original publishes `watching` before it
-  /// watches (EventStreamUnsubscriber.scala:40-47), and a watch on a
-  /// target that has already ended tells the unsubscriber at once,
-  /// whose own publications would overtake this one if the watch went
-  /// first; the watch change therefore applies only after the last
-  /// recipient. Returns whether the publication finished here: when
-  /// another driver holds the executor, the guard above leaves the
-  /// completion at the head of the dispatcher and the caller stops
-  /// driving. A recipient that panics unwinds to the caller, with
-  /// the unsent recipients left for the next driver.
-  pub(crate) fn publish(self, executor: Option<&Executor>) -> bool {
-    let mut guard = PublicationGuard(Some(self));
-    if let Some(work) = guard.0.as_ref() {
-      loop {
-        let recipient = work.recipients.with(Iterator::next);
-        let Some(recipient) = recipient else {
-          break;
-        };
-        recipient.tell(work.event.clone(), recipient.no_sender());
-      }
-    }
-    if let Some(executor) = executor {
-      Executor::lend(executor, |lent| {
-        if let Some(work) = guard.0.take() {
-          lent.complete_debug(&work.unsubscriber);
-        }
-      });
-      return true;
-    }
-    false
   }
 }
 
@@ -855,9 +711,6 @@ pub(super) struct ExecutorState {
   /// child-terminated hooks read it as Pekko reads `currentMessage`.
   user_guardian_last_sender: Option<ActorRef>,
   user_guardian_sender_generation: UserGuardianSenderGeneration,
-  pending_unsubscriber_debug: VecDeque<PendingUnsubscriberDebug>,
-  debug_lanes: Vec<DebugLane>,
-  unsubscriber_deaths: Vec<UnsubscriberDeaths>,
   termination_hooks: Vec<ActorRef>,
   /// The numbers of the parents without an entry of their own: the built-in
   /// guardians, and a pool head until it is registered.
@@ -1152,9 +1005,6 @@ pub(crate) struct SharedTables {
   /// the sections of `inner` that ask for the end, so the end of a run
   /// settles without the lock while nothing is asked for.
   settle_attention: Arc<SettleAttention>,
-  /// Whether `pending_unsubscriber_debug` holds an event, set in the same
-  /// sections of `inner` that change it.
-  unsubscriber_debug_waiting: AtomicBool,
   fatal: AtomicBool,
   fatal_error_settings: FatalErrorSettings,
   platform: SystemPlatform,
@@ -1376,9 +1226,6 @@ impl Executor {
       draining_user_guardian_watch_commands: false,
       user_guardian_last_sender: None,
       user_guardian_sender_generation: UserGuardianSenderGeneration::initial(),
-      pending_unsubscriber_debug: VecDeque::new(),
-      debug_lanes: Vec::new(),
-      unsubscriber_deaths: Vec::new(),
       termination_hooks: Vec::new(),
       entryless_child_names: BTreeMap::new(),
       dispatchers: Dispatchers::with_defaults(),
@@ -1459,7 +1306,6 @@ impl Executor {
         catcher: failure_catcher,
         routes_closed,
         settle_attention,
-        unsubscriber_debug_waiting: AtomicBool::new(false),
         fatal: AtomicBool::new(false),
         fatal_error_settings,
         platform,
@@ -1926,7 +1772,7 @@ impl SharedTables {
       return;
     };
     let message = Message::new(Terminated::new(actor.clone(), existence_confirmed, address_terminated));
-    self.send_terminated_to_non_cell(target, message, actor.clone());
+    target.send_message(message, actor.clone());
   }
 
   /// Identifies the built-in /user handle by its identity and delivery
@@ -2197,16 +2043,12 @@ impl SharedTables {
           if mailbox.ctd_lock.try_acquire(context) {
             let ctd_guard = CtdLockGuard { mailbox: &mailbox, context };
             let slot = Cell::new(pending_run.take());
-            let publication = Executor::lend(&executor, |executor| {
+            Executor::lend(&executor, |executor| {
               if let Some(run) = slot.take() {
                 executor.drain_calling_thread(run);
               }
-              executor.take_unsubscriber_debug()
             });
             drop(ctd_guard);
-            if let Some(publication) = publication {
-              publication.publish(Some(&executor));
-            }
             return None;
           }
           hint::spin_loop();
@@ -2270,13 +2112,9 @@ impl SharedTables {
   /// through the dead letter rules on this thread, as a mailbox that has
   /// closed sends what it holds to dead letters. A selection resolves to an empty
   /// reference, and anything else is a dead letter addressed to its recipient
-  /// (#2017). The notices the event stream posts to its
-  /// unsubscriber are the system's own bookkeeping and end with it.
+  /// (#2017).
   pub(crate) fn route_to_dead_letters(&self, envelope: Envelope) {
     let (recipient, message, sender) = envelope.into_parts();
-    if message.downcast_ref::<UnsubscriberNotice>().is_some() {
-      return;
-    }
     if let Some(selection) = message.downcast_ref::<ActorSelectionMessage>() {
       self.deliver_selection(selection.clone());
       return;
@@ -2789,7 +2627,7 @@ impl SharedTables {
   /// `inner`, or has moved the epoch of the internal tasks, which come last.
   pub(crate) fn pool_drain_decision(&self, observed_epoch: u64) -> PoolDrainDecision {
     let context = self.effective_context_id();
-    let listed = self.manual.has_any_runnable() || self.has_unsubscriber_debug();
+    let listed = self.manual.has_any_runnable();
     let posted = !self.is_terminated() && self.boundary.has_pending();
     let poller = self.boundary_poll_owner.load(Ordering::Acquire);
     let polls_itself = poller == self.boundary_poller_key();
@@ -5171,184 +5009,6 @@ impl SharedTables {
         return;
       };
       self.run_task(task, None);
-      if self.has_unsubscriber_debug() {
-        return;
-      }
-    }
-  }
-
-  /// Takes the next unsubscriber debug event waiting to be published, if one is waiting.
-  pub(crate) fn take_unsubscriber_debug(&self) -> Option<PendingUnsubscriberDebug> {
-    if !self.has_unsubscriber_debug() {
-      return None;
-    }
-    let in_motion = self.enter_deferred_completion();
-    let next = self.inner.with(|s| {
-      let next = s.pending_unsubscriber_debug.pop_front();
-      self.unsubscriber_debug_waiting.store(!s.pending_unsubscriber_debug.is_empty(), Ordering::Release);
-      next
-    });
-    next.map(|pending| PendingUnsubscriberDebug { in_motion: Some(in_motion), ..pending })
-  }
-
-  /// Returns whether an unsubscriber debug event waits to be published.
-  fn has_unsubscriber_debug(&self) -> bool {
-    self.unsubscriber_debug_waiting.load(Ordering::Acquire)
-  }
-
-  /// Completes the debug publication of `unsubscriber`.
-  fn complete_debug(&self, unsubscriber: &ActorRef) {
-    // The lane stays open while the watch change is decided, so a death that
-    // arrives meanwhile is held rather than handed over before the change.
-    let follow_up = self.inner.with(|s| {
-      s.debug_lanes.iter().find(|lane| &lane.follow_up.unsubscriber == unsubscriber).map(|lane| lane.follow_up.clone())
-    });
-    let Some(follow_up) = follow_up else {
-      return;
-    };
-    if !self.is_terminated() {
-      let subscribed = follow_up.bus.has_subscriptions(&follow_up.subscriber);
-      if follow_up.register {
-        if subscribed && !self.holds_death_of(&follow_up.unsubscriber, &follow_up.subscriber) {
-          self.watch(&follow_up.unsubscriber, &follow_up.subscriber);
-        }
-      } else if !subscribed {
-        self.unwatch(&follow_up.unsubscriber, &follow_up.subscriber);
-      }
-    }
-    drop(follow_up);
-    let lane = self.inner.with(|s| {
-      s.debug_lanes
-        .iter()
-        .position(|lane| &lane.follow_up.unsubscriber == unsubscriber)
-        .map(|pos| s.debug_lanes.remove(pos))
-    });
-    let Some(lane) = lane else {
-      return;
-    };
-    let unsubscriber = lane.follow_up.unsubscriber.clone();
-    for envelope in lane.waiting.into_iter().rev() {
-      self.manual.prepend(ManualTask::Envelope(envelope));
-    }
-    self.release_deaths_when_idle(&unsubscriber);
-  }
-
-  /// Records the subscription table whose notices `unsubscriber` takes.
-  ///
-  /// The stream records its own unsubscriber when it creates it, before any
-  /// watch exists; an unsubscriber handed to `init_unsubscriber` is recorded
-  /// when the executor takes its first notice.
-  pub(crate) fn record_unsubscriber(&self, unsubscriber: &ActorRef, bus: &EventStreamBusWeak) {
-    self.inner.with(|s| {
-      if !s.unsubscriber_deaths.iter().any(|deaths| &deaths.unsubscriber == unsubscriber) {
-        s.unsubscriber_deaths.push(UnsubscriberDeaths {
-          unsubscriber: unsubscriber.clone(),
-          bus: bus.clone(),
-          held: Vec::new(),
-          releasing: false,
-        });
-      }
-    });
-  }
-
-  /// Returns whether `unsubscriber` has a `Terminated` of `subscriber` waiting.
-  fn holds_death_of(&self, unsubscriber: &ActorRef, subscriber: &ActorRef) -> bool {
-    self.inner.with(|s| {
-      s.unsubscriber_deaths.iter().filter(|deaths| &deaths.unsubscriber == unsubscriber).any(|deaths| {
-        deaths.held.iter().any(|(message, _)| {
-          message.downcast_ref::<Terminated>().is_some_and(|terminated| terminated.target() == subscriber)
-        })
-      })
-    })
-  }
-
-  /// Returns whether the unsubscriber of `deaths` is busy with notices sent
-  /// before now: a debug publication of it is open, or its stream has posted
-  /// a notice the executor has not handled yet.
-  ///
-  /// Read under the executor's state lock, so a death from another system's
-  /// executor, which holds no permit of this one, is held or handed over in
-  /// the same step as this decision, never between it and a release. The
-  /// table's own lock is a leaf: nothing takes the executor's lock under it.
-  fn busy_in(lanes: &[DebugLane], deaths: &UnsubscriberDeaths) -> (bool, Option<EventStreamBus>) {
-    let lane_open = lanes.iter().any(|lane| lane.follow_up.unsubscriber == deaths.unsubscriber);
-    let bus = deaths.bus.upgrade();
-    let in_flight = bus.as_ref().map_or(0, EventStreamBus::notices_in_flight);
-    (lane_open || in_flight > 0, bus)
-  }
-
-  /// Sends a `Terminated` to a watcher without a cell, unless the watcher is
-  /// an unsubscriber still busy with notices sent before the death: then the
-  /// notice waits until they are handled. A second death of the same target
-  /// held behind the first is dropped, as an actor is told of a death once.
-  pub(super) fn send_terminated_to_non_cell(&self, watcher: &ActorRef, message: Message, sender: ActorRef) {
-    let death = (message, sender);
-    // The death that is not kept and the table are returned and dropped
-    // after the lock is released.
-    let (unheld, repeated, bus) = self.inner.with(|s| {
-      let lanes = &s.debug_lanes;
-      let Some(deaths) = s.unsubscriber_deaths.iter_mut().find(|deaths| &deaths.unsubscriber == watcher) else {
-        return (Some(death), None, None);
-      };
-      let (busy, bus) = Self::busy_in(lanes, deaths);
-      // Deaths held, or one a release is handing over now, go first.
-      if !busy && deaths.held.is_empty() && !deaths.releasing {
-        return (Some(death), None, bus);
-      }
-      let target = death.0.downcast_ref::<Terminated>().map(Terminated::target);
-      let repeated =
-        deaths.held.iter().any(|(held, _)| held.downcast_ref::<Terminated>().map(Terminated::target) == target);
-      if repeated {
-        return (None, Some(death), bus);
-      }
-      deaths.held.push(death);
-      (None, None, bus)
-    });
-    drop((repeated, bus));
-    match unheld {
-      | Some((message, sender)) => watcher.send_message(message, sender),
-      | None => self.release_deaths_when_idle(watcher),
-    }
-  }
-
-  /// Hands the held `Terminated` notices of `unsubscriber` over, in the order
-  /// they arrived, once it is busy with no earlier notice. They go to the
-  /// unsubscriber at once, so no death waits between the hold and its handler
-  /// where a later Register could watch the stopped subscriber again.
-  ///
-  /// One driver at a time hands them over: a driver that finds another one
-  /// releasing leaves the deaths to it. Each death leaves the table only as
-  /// it is handed over, and when a handler unwinds, the rest stay held and
-  /// the next driver hands them over.
-  fn release_deaths_when_idle(&self, unsubscriber: &ActorRef) {
-    let mut resume: Option<DeathReleaseGuard<'_>> = None;
-    loop {
-      let owns = resume.is_some();
-      let (next, bus) = self.inner.with(|s| {
-        let lanes = &s.debug_lanes;
-        let Some(deaths) = s.unsubscriber_deaths.iter_mut().find(|deaths| &deaths.unsubscriber == unsubscriber) else {
-          return (None, None);
-        };
-        if deaths.releasing && !owns {
-          return (None, None);
-        }
-        let (busy, bus) = Self::busy_in(lanes, deaths);
-        if busy || deaths.held.is_empty() {
-          deaths.releasing = false;
-          return (None, bus);
-        }
-        deaths.releasing = true;
-        (Some(deaths.held.remove(0)), bus)
-      });
-      drop(bus);
-      let Some((message, sender)) = next else {
-        break;
-      };
-      resume.get_or_insert_with(|| DeathReleaseGuard { shared: self, unsubscriber: Some(unsubscriber.clone()) });
-      unsubscriber.send_message(message, sender);
-    }
-    if let Some(mut resume) = resume {
-      resume.unsubscriber = None;
     }
   }
 
@@ -5360,18 +5020,10 @@ impl SharedTables {
     self.run_one_ready()
   }
 
-  /// Tries the work that is already waiting without firing timers or polling.
-  pub(crate) fn run_one_without_poll(&self) -> bool {
-    self.run_one_ready()
-  }
-
   fn run_one_ready(&self) -> bool {
     while let Some(task) = ManualExecutor::pop(&self.manual) {
       if self.run_task(task, Some(Throughput::new(1))) {
         return true;
-      }
-      if self.has_unsubscriber_debug() {
-        return false;
       }
     }
     false
@@ -5583,21 +5235,6 @@ impl SharedTables {
       | ManualTask::SystemGuardianSupervise(child) => {
         let guardian = self.system_guardian.clone();
         self.supervise_attached(&guardian, &child);
-        false
-      },
-      | ManualTask::ResumeDebug(work) => {
-        self.inner.with(|s| {
-          s.pending_unsubscriber_debug.push_back(work);
-          self.unsubscriber_debug_waiting.store(true, Ordering::Release);
-        });
-        false
-      },
-      | ManualTask::CompleteDebug(unsubscriber) => {
-        self.complete_debug(&unsubscriber);
-        false
-      },
-      | ManualTask::ReleaseDeaths(unsubscriber) => {
-        self.release_deaths_when_idle(&unsubscriber);
         false
       },
     }
@@ -6305,7 +5942,7 @@ impl SharedTables {
     let user = self.user_guardian().clone();
     let notice = Message::new(Terminated::new(user.clone(), true, false));
     drop(self.inner.with(|s| s.lifecycle.keep_user_end(Some(notice.clone()))));
-    self.send_terminated_to_non_cell(&self.system_guardian, notice, user);
+    self.system_guardian.send_message(notice, user);
   }
 
   /// Moves the runs that wait in their mailboxes into the list, once the end
@@ -6495,9 +6132,7 @@ impl SharedTables {
     let drops_callbacks = was_fatal || !self.bubble_walker.has_ended();
     self.end_reply_deadlines_at_termination();
     self.close_user_guardian_watch();
-    let unsubscriber_deaths = self.inner.with(|s| mem::take(&mut s.unsubscriber_deaths));
-    drop(unsubscriber_deaths);
-    let (pending, mut lanes, fn_refs, fn_parents, watches, entries, teams) = self.inner.with(|s| {
+    let (pending, fn_refs, fn_parents, watches, entries, teams) = self.inner.with(|s| {
       s.lifecycle.end_terminating();
       let pending = s.system_termination_callbacks.close_and_take();
       let dropped_pending = if drops_callbacks {
@@ -6508,7 +6143,6 @@ impl SharedTables {
         }
         None
       };
-      let lanes = mem::take(&mut s.debug_lanes);
       s.lifecycle.clear_reservation();
       s.lifecycle.reset_fatal_delivery();
       let fn_refs = mem::take(&mut s.function_refs);
@@ -6520,12 +6154,8 @@ impl SharedTables {
       if s.active_runs > 0 {
         s.cut_off.extend(entries.iter().map(|(key, entry)| (*key, Arc::clone(&entry.activity))));
       }
-      (dropped_pending, lanes, fn_refs, fn_parents, (nc_watching, fn_watching), entries, teams)
+      (dropped_pending, fn_refs, fn_parents, (nc_watching, fn_watching), entries, teams)
     });
-    let mut unsent = Vec::with_capacity(lanes.len());
-    for lane in &mut lanes {
-      unsent.push(lane.recipients.with(|recipients| mem::replace(recipients, vec::Vec::new().into_iter())));
-    }
     for reference in fn_refs.iter().filter(|reference| *reference != self.dead_letters.as_ref()) {
       if let Some(boundary) = reference.boundary() {
         boundary.close();
@@ -6546,8 +6176,6 @@ impl SharedTables {
     drop(shared);
     drop(teams);
     drop(tasks);
-    drop(unsent);
-    drop(lanes);
     drop(entries);
     self.tree.clear();
     self.queued_notices.store(0, Ordering::Relaxed);
@@ -6937,101 +6565,7 @@ impl SharedTables {
       .cloned()
   }
 
-  /// Takes one subscription notice of an event stream.
-  fn take_unsubscriber_notice(
-    &self,
-    recipient: ActorRef,
-    message: &Message,
-    notice: &UnsubscriberNotice,
-    sender: ActorRef,
-  ) -> bool {
-    self.record_unsubscriber(&notice.unsubscriber, &notice.bus);
-    let bus = notice.bus.upgrade();
-    let subscribed = bus.as_ref().is_some_and(|bus| bus.has_subscriptions(&notice.subscriber));
-    let debug = bus.as_ref().is_some_and(|bus| bus.debug_enabled());
-    if debug {
-      let unsubscriber = notice.unsubscriber.clone();
-      let queued_in_lane = self.inner.with(|s| {
-        if let Some(lane) = s.debug_lanes.iter_mut().find(|lane| lane.follow_up.unsubscriber == unsubscriber) {
-          lane.waiting.push(Envelope::new(recipient.clone(), message.clone(), sender.clone()));
-          true
-        } else {
-          false
-        }
-      });
-      if queued_in_lane {
-        return false;
-      }
-    }
-    // The notice is counted off only once its lane is open or its watch
-    // change is made below, so the unsubscriber never looks idle between.
-    let taken = bus.clone();
-    let death_held = self.holds_death_of(&notice.unsubscriber, &notice.subscriber);
-    if notice.register {
-      if debug {
-        if let Some(bus) = bus {
-          let watching =
-            format!("watching {} in order to unsubscribe from EventStream when it terminates", notice.subscriber);
-          let follow_up = UnsubscriberFollowUp {
-            bus: bus.clone(),
-            unsubscriber: notice.unsubscriber.clone(),
-            subscriber: notice.subscriber.clone(),
-            register: true,
-          };
-          self.hold_unsubscriber_debug(bus, watching, follow_up);
-        }
-      } else if subscribed && !death_held {
-        self.watch(&notice.unsubscriber, &notice.subscriber);
-      }
-    } else if !subscribed {
-      if debug {
-        if let Some(bus) = bus {
-          let unwatching = format!("unwatching {}, since has no subscriptions", notice.subscriber);
-          let follow_up = UnsubscriberFollowUp {
-            bus: bus.clone(),
-            unsubscriber: notice.unsubscriber.clone(),
-            subscriber: notice.subscriber.clone(),
-            register: false,
-          };
-          self.hold_unsubscriber_debug(bus, unwatching, follow_up);
-        }
-      } else {
-        self.unwatch(&notice.unsubscriber, &notice.subscriber);
-      }
-    }
-    if let Some(bus) = taken {
-      bus.notice_taken();
-    }
-    self.release_deaths_when_idle(&notice.unsubscriber);
-    true
-  }
-
-  /// Holds one unsubscriber debug event for publication once the borrow ends.
-  fn hold_unsubscriber_debug(&self, bus: EventStreamBus, text: String, follow_up: UnsubscriberFollowUp) {
-    let recipients: DebugRecipients = Arc::new(LockCell::new(
-      SpinLockFactory.new_lock(),
-      "PendingUnsubscriberDebug::recipients",
-      bus.debug_recipients().into_iter(),
-    ));
-    let unsubscriber = follow_up.unsubscriber.clone();
-    let pending = PendingUnsubscriberDebug {
-      manual: Arc::downgrade(&self.manual),
-      unsubscriber,
-      recipients: recipients.clone(),
-      event: Message::new(Debug::new(String::from("EventStreamUnsubscriber"), 0, &text)),
-      in_motion: None,
-    };
-    self.inner.with(|s| {
-      s.debug_lanes.push(DebugLane { follow_up, waiting: Vec::new(), recipients });
-      s.pending_unsubscriber_debug.push_back(pending);
-      self.unsubscriber_debug_waiting.store(true, Ordering::Release);
-    });
-  }
-
   fn deliver(&self, recipient: ActorRef, message: Message, sender: ActorRef, budget: Option<Throughput>) -> bool {
-    if let Some(notice) = message.downcast_ref::<UnsubscriberNotice>() {
-      return self.take_unsubscriber_notice(recipient, &message, notice, sender);
-    }
     if let Some(selection) = message.downcast_ref::<ActorSelectionMessage>() {
       self.deliver_selection(selection.clone());
       return true;
@@ -8479,15 +8013,11 @@ impl Executor {
   /// Runs one pooled ticket for `slot`, which names the run `named` when it
   /// is for one, directly on the worker thread (#1224).
   fn run_pooled_ticket(executor: &Executor, slot: usize, named: Option<RunRef<ActorCell>>) {
-    let pending = Self::lend(executor, |executor| {
+    Self::lend(executor, |executor| {
       executor.run_ticket(slot, named);
       executor.settle_after_run();
       executor.hand_boundary_to_pool();
-      executor.take_unsubscriber_debug()
     });
-    if let Some(publication) = pending {
-      publication.publish(Some(executor));
-    }
   }
 
   /// Moves the end of the system on where a thread of the pools has drained
@@ -8504,22 +8034,10 @@ impl Executor {
   pub(crate) fn drain(executor: &Executor, run: impl Fn(&Executor)) {
     loop {
       executor.drain_internal_tasks();
-      Self::run_and_publish(executor, &run);
+      Self::lend(executor, &run);
       if !executor.has_internal_tasks() {
         return;
       }
-    }
-  }
-
-  /// Drives the system with `run`, and publishes each unsubscriber debug event
-  /// it stops for outside the system's permit before it goes on.
-  pub(crate) fn run_and_publish(executor: &Executor, run: impl Fn(&Executor)) {
-    let step = |executor: &Executor| {
-      run(executor);
-      executor.take_unsubscriber_debug()
-    };
-    while let Some(publication) = Self::lend(executor, step) {
-      publication.publish(Some(executor));
     }
   }
 
@@ -8644,29 +8162,6 @@ impl Drop for TerminationCallbackLoan<'_> {
   fn drop(&mut self) {
     let function = &mut self.function;
     self.slot.with(|slot| mem::swap(slot, function));
-  }
-}
-
-/// Gives up the release of held unsubscriber deaths when a handler unwinds
-/// out of it and puts a new release at the head of the dispatcher, so the
-/// deaths still held are handed over by the next driver, in order. A
-/// release that returns clears it.
-struct DeathReleaseGuard<'a> {
-  shared: &'a SharedTables,
-  unsubscriber: Option<ActorRef>,
-}
-
-impl Drop for DeathReleaseGuard<'_> {
-  fn drop(&mut self) {
-    let Some(unsubscriber) = self.unsubscriber.take() else {
-      return;
-    };
-    self.shared.inner.with(|s| {
-      if let Some(deaths) = s.unsubscriber_deaths.iter_mut().find(|deaths| deaths.unsubscriber == unsubscriber) {
-        deaths.releasing = false;
-      }
-    });
-    self.shared.manual.prepend(ManualTask::ReleaseDeaths(unsubscriber));
   }
 }
 

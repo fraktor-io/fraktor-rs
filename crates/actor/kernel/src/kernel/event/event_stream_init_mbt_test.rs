@@ -14,15 +14,14 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Model-based tests that replay `specs/event_stream_init.qnt` traces against
+//! Model-based tests that replay `specs/impl/event_stream_init_impl.qnt` traces against
 //! a real [`EventStream`] via `quint-connect`.
 //!
-//! Each trace gets a stream made from a system, three function references for
-//! the unsubscribers `u_1..u_3` of the init callers, and two for the
-//! subscribers. With `hasBoundary` false the system is dropped before the
-//! stream is made, so the stream has no boundary. The system never runs: the
-//! registration notices the stream posts stay on the boundary, and the driver
-//! takes them from there.
+//! Each trace gets a stream made from a system, three recording function
+//! references for the unsubscribers `u_1..u_3` of the init callers, and two for
+//! the subscribers. With `hasBoundary` false the system is dropped before the
+//! stream is made, so the stream has no boundary. Each candidate unsubscriber
+//! downcasts every `Register` sent to it via `tell` and records `(t, s)`.
 //!
 //! Every action calls the step of the stream the model names, from this module,
 //! which sits inside `event_stream`:
@@ -36,27 +35,17 @@
 //! - `subscribeAdd(c, s)`: `bus.subscribe`; `subscribeRegister(c)`:
 //!   `register_with_unsubscriber`, the two steps of `subscribe`.
 //!
-//! A single thread cannot stop `install_unsubscriber_once` between its guard and
-//! its read of the subscribers, so the driver reads them again at
-//! `initSnapshotAndRegister`, where the model reads them. That the read comes
-//! after the store inside `install_unsubscriber_once` is checked by the model
-//! (`stepBugReverseSnapshot`), not here.
-//!
 //! The compared state: `hasBoundary` (whether the stream took a boundary),
-//! `slot` (the installed unsubscriber),
-//! `busSubs` (the subscription table), `winners` (callers whose install the
-//! stream accepted, or whose `init_unsubscriber` answered `true`), and
-//! `registeredBy` and `registeredFromInit` (the `Register` notices on the
-//! boundary, by unsubscriber, the second only those posted by
-//! `initSnapshotAndRegister`). `callerState`, `subState`, `lastAction`, and
-//! the debug events (`initDebugs`, `loserDebugs`; the stream runs with debug
-//! off) are not compared.
+//! `slot` (the installed unsubscriber), `busSubs` (the subscription table),
+//! `winners` (callers whose install the stream accepted, or whose
+//! `init_unsubscriber` answered `true`), and `registeredBy` and
+//! `registeredFromInit` (the `Register` messages delivered to each unsubscriber,
+//! the second only those sent by `initSnapshotAndRegister`).
 //!
-//! The negative controls replay the spec's three broken steps against the same
-//! driver: a check and store split over two guards, a snapshot taken before
-//! the install, and an install before the boundary check. Each broken action
-//! runs the stream's own step at that point, so the model and the stream part
-//! where the broken step does something the stream does not.
+//! The negative controls replay the spec's three broken steps from a temporary
+//! copy whose `invariant contractKept =` is rewritten to `val contractKept =`
+//! so Quint produces the violating trace for Rust to reject on the diverging
+//! field.
 
 use alloc::{
   collections::{BTreeMap, BTreeSet},
@@ -64,26 +53,34 @@ use alloc::{
   string::String,
   vec::Vec,
 };
+use core::mem;
+use std::{
+  env, fs,
+  io::{self, ErrorKind},
+  path::PathBuf,
+  process,
+};
 
 use quint_connect::{
   runner::{run_test, Config, RunConfig},
   Driver, Result, State, Step,
 };
 use serde::Deserialize;
+use spin::Mutex;
 
-use super::super::{EventStream, UnsubscriberNotice};
+use super::super::EventStream;
+use crate::kernel::event::event_stream_unsubscriber::Register;
 use crate::kernel::{
   actor::actor_ref::ActorRef,
   actor::actor_system::ActorSystem,
   event::EventClass,
-  executor::ShardBoundary,
   message::Message,
   sync::Arc,
   tests::{assert_all_rejected, pick_bool, pick_i64, rejected_as_named_with_start, run_mbt, ChannelBoundary},
 };
 
-use std::io;
-const SPEC: &str = "../../crates/actor/bundle/specs/event_stream_init.qnt";
+const SPEC: &str = "../../crates/actor/kernel/specs/impl/event_stream_init_impl.qnt";
+const CONTRACT_SPEC: &str = "../../crates/actor/bundle/specs/interface/event_stream_unsubscriber_contract.qnt";
 const SEED: &str = "0x462";
 const SAMPLES: usize = 80;
 const STEPS: usize = 20;
@@ -104,7 +101,7 @@ struct EventStreamInitState {
 
 struct World {
   stream: EventStream,
-  boundary: Arc<ChannelBoundary>,
+  recorded: Arc<Mutex<Vec<(i64, i64)>>>,
   /// Kept while the stream should have a boundary.
   _system: Option<ActorSystem>,
   /// `u_1..u_3`, indexed by `t - 1`.
@@ -116,12 +113,23 @@ struct World {
 impl World {
   fn new(has_boundary: bool) -> Self {
     let boundary = Arc::new(ChannelBoundary::new());
-    let mut system = ActorSystem::new("EventStreamInitMbt", boundary.clone());
+    let mut system = ActorSystem::new("EventStreamInitMbt", boundary);
     let weak = system.downgrade();
-    let unsubscribers =
-      [1, 2, 3].map(|t| system.function_ref(&format!("unsubscriber-{t}"), |_: Option<&ActorRef>, _: Message| {}));
     let subscribers =
       [1, 2].map(|s| system.function_ref(&format!("subscriber-{s}"), |_: Option<&ActorRef>, _: Message| {}));
+    let recorded = Arc::new(Mutex::new(Vec::new()));
+    let unsubscribers = [1_i64, 2, 3].map(|t| {
+      let recorded = Arc::clone(&recorded);
+      let subscribers = subscribers.clone();
+      system.function_ref(&format!("unsubscriber-{t}"), move |_: Option<&ActorRef>, message: Message| {
+        let Some(register) = message.downcast_ref::<Register>() else {
+          return;
+        };
+        if let Some(s) = subscribers.iter().position(|candidate| candidate == register.actor()) {
+          recorded.lock().push((t, s as i64 + 1));
+        }
+      })
+    });
     let system = if has_boundary {
       Some(system)
     } else {
@@ -129,9 +137,7 @@ impl World {
       None
     };
     let stream = EventStream::new(weak, false);
-    // Notices the system posted while it started are not the stream's.
-    while boundary.poll().is_some() {}
-    Self { stream, boundary, _system: system, unsubscribers, subscribers }
+    Self { stream, recorded, _system: system, unsubscribers, subscribers }
   }
 
   fn unsubscriber(&self, t: i64) -> Result<ActorRef> {
@@ -150,21 +156,9 @@ impl World {
     self.subscribers.iter().position(|s| s == subscriber).map(|i| i as i64 + 1)
   }
 
-  /// The `Register` notices posted since the last call, as `(t, s)` pairs.
+  /// The `Register` messages sent since the last call, as `(t, s)` pairs.
   fn posted_registrations(&self) -> Vec<(i64, i64)> {
-    let mut posted = Vec::new();
-    while let Some(envelope) = self.boundary.poll() {
-      let Some(notice) = envelope.message().downcast_ref::<UnsubscriberNotice>() else {
-        continue;
-      };
-      if !notice.register {
-        continue;
-      }
-      if let (Some(t), Some(s)) = (self.caller_of(&notice.unsubscriber), self.subscriber_id(&notice.subscriber)) {
-        posted.push((t, s));
-      }
-    }
-    posted
+    mem::take(&mut *self.recorded.lock())
   }
 }
 
@@ -285,7 +279,7 @@ impl Driver for EventStreamInitDriver {
 
   fn step(&mut self, step: &Step) -> Result {
     // Only the initial state picks `b`. When a trace ends in a deadlock,
-    // quint 0.32 names that state after the step action instead of `init`.
+    // quint names that state after the step action instead of `init`.
     if step.nondet_picks.get("b").is_some() {
       self.init(pick_bool(step, "b")?);
       return Ok(());
@@ -313,13 +307,56 @@ impl Driver for EventStreamInitDriver {
   }
 }
 
+struct NegativeControlSpec {
+  dir: PathBuf,
+  spec_path: PathBuf,
+}
+
+impl NegativeControlSpec {
+  fn prepare(label: &str) -> Self {
+    let base = env::temp_dir();
+    let pid = process::id();
+    let mut attempt = 0_u32;
+    let dir = loop {
+      let candidate = base.join(format!("fraktor-init-neg-{label}-{pid}-{attempt}"));
+      match fs::create_dir(&candidate) {
+        | Ok(()) => break candidate,
+        | Err(err) if err.kind() == ErrorKind::AlreadyExists => attempt += 1,
+        | Err(err) => panic!("create temp dir {}: {err}", candidate.display()),
+      }
+    };
+    let source = fs::read_to_string(SPEC).expect("read event stream init spec");
+    fs::copy(CONTRACT_SPEC, dir.join("event_stream_unsubscriber_contract.qnt")).expect("copy contract spec");
+    let spec_path = dir.join("event_stream_init_impl.qnt");
+    let relaxed = source
+      .replace(
+        "../../../bundle/specs/interface/event_stream_unsubscriber_contract",
+        "./event_stream_unsubscriber_contract",
+      )
+      .replace("invariant contractKept =", "val contractKept =");
+    fs::write(&spec_path, relaxed).expect("write negative control spec copy");
+    Self { dir, spec_path }
+  }
+
+  fn path_str(&self) -> String {
+    self.spec_path.to_str().expect("UTF-8 temp spec path").into()
+  }
+}
+
+impl Drop for NegativeControlSpec {
+  fn drop(&mut self) {
+    drop(fs::remove_dir_all(&self.dir));
+  }
+}
+
 // The broken step `step` must be rejected where `differs(model, rust)` holds:
 // on what the rule it breaks decides (#979).
 fn assert_rust_rejects(step: &str, differs: fn(&EventStreamInitState, &EventStreamInitState) -> bool) {
+  let temp = NegativeControlSpec::prepare(step);
   let config = Config {
     test_name: format!("event_stream_init_{step}"),
     gen_config: RunConfig {
-      spec: String::from(SPEC),
+      spec: temp.path_str(),
       main: None,
       init: None,
       step: Some(String::from(step)),

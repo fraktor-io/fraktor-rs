@@ -14,16 +14,20 @@
 //
 // This file has been modified from the Apache Pekko original.
 
+use core::num::NonZeroUsize;
 use core::time::Duration;
 use fraktor_actor::adaptor::ChannelBoundary;
+use fraktor_actor_adaptor_std::{condvar::CondvarSignalFactory, thread_pool::ThreadPoolExecutorFactory};
 use fraktor_actor_kernel::kernel::actor::actor_path::ActorPath;
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
 use fraktor_actor_kernel::kernel::actor::logging::{Debug, Error, EventSink, Info, LogEvent};
+use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
 use fraktor_actor_kernel::kernel::actor::{
   dead_letter::{DeadLetterLogLimit, DeadLetterSettings},
   Actor, ActorContext, PoisonPill, Props, Terminated,
 };
+use fraktor_actor_kernel::kernel::dispatch::{DispatcherPrerequisites, Dispatchers, Throughput, DEFAULT_DISPATCHER_ID};
 use fraktor_actor_kernel::kernel::event::{EventClass, EventStream};
 use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_testkit::fraktorspec::FraktorSpec;
@@ -678,25 +682,41 @@ fn watching_debug_subscriber_can_create_a_function_ref_in_the_same_system() {
 
 #[test]
 fn debug_subscriber_panic_allows_later_system_stream_cleanup() {
-  use std::panic::{catch_unwind, AssertUnwindSafe};
-
   let mut system = ActorSystem::new("DebugSubscriberPanic", Arc::new(ChannelBoundary::new()));
   let debug_stream = EventStream::new(system.downgrade(), true);
   debug_stream.start_unsubscriber();
-  let collector = system.function_ref("collector", |_: Option<&ActorRef>, message: Message| {
-    assert!(
-      !message
-        .downcast_ref::<Debug>()
-        .is_some_and(|event| event.message().is_some_and(|text| text.starts_with("watching "))),
-      "watching subscriber failed"
-    );
+  let panics = Arc::new(AtomicUsize::new(0));
+  let count = panics.clone();
+  let collector = system.function_ref("collector", move |_: Option<&ActorRef>, message: Message| {
+    if message
+      .downcast_ref::<Debug>()
+      .is_some_and(|event| event.message().is_some_and(|text| text.starts_with("watching ")))
+    {
+      if count.fetch_add(1, Ordering::SeqCst) == 0 {
+        panic!("watching subscriber failed");
+      }
+    }
   });
   debug_stream.subscribe(Some(collector), EventClass::of::<Debug>());
-  let panic = catch_unwind(AssertUnwindSafe(|| system.run_until_idle())).unwrap_err();
-  assert_eq!(panic.downcast_ref::<&str>(), Some(&"watching subscriber failed"));
+  // Pekko publishes Debug from the EventStreamUnsubscriber actor below `/system`
+  // (`EventStreamUnsubscriber.scala:39-47`, `ActorSystem.scala:1100`).
+  // Under `/system`'s default supervisor strategy the actor restarts instead of
+  // terminating the system, leaving both the debug stream and the system stream
+  // able to watch and clean up later subscribers.
+  system.run_until_idle();
+  assert_eq!(panics.load(Ordering::SeqCst), 1, "the debug subscriber panicked inside the unsubscriber actor");
+  assert!(!system.is_terminated());
 
-  // Pekko publishes Debug from the unsubscriber actor (EventStreamUnsubscriber.scala:39-47).
-  // A subscriber's failure therefore leaves the unsubscriber able to watch later subscribers.
+  let later_debug = system.actor_of(echo_actor_props());
+  assert!(debug_stream.subscribe(Some(later_debug.clone()), EventClass::of::<i32>()));
+  system.run_until_idle();
+  system.stop(&later_debug);
+  system.run_until_idle();
+  assert!(
+    debug_stream.subscribe(Some(later_debug), EventClass::of::<i32>()),
+    "the restarted unsubscriber actor must still clean up later stopped subscribers"
+  );
+
   let stream = system.event_stream();
   let actor = system.actor_of(echo_actor_props());
   let class = EventClass::of::<i32>();
@@ -804,16 +824,15 @@ fn guardian_watch_made_while_its_child_stops_is_answered_after_the_child() {
 
 struct InitStream {
   initial: ActorRef,
-  observer: ActorRef,
-  result: Arc<Mutex<Option<(EventStream, bool)>>>,
+  result: Arc<Mutex<Option<EventStream>>>,
 }
 
 impl Actor for InitStream {
   fn receive(&mut self, context: &mut ActorContext<'_>, _: Message) -> Result<(), ActorError> {
     let stream = EventStream::new(context.system(), false);
     stream.subscribe(Some(self.initial.clone()), EventClass::of::<i32>());
-    let initialized = stream.init_unsubscriber(self.observer.clone());
-    *self.result.lock().unwrap() = Some((stream, initialized));
+    stream.start_unsubscriber();
+    *self.result.lock().unwrap() = Some(stream);
     Ok(())
   }
 }
@@ -822,29 +841,22 @@ impl Actor for InitStream {
 fn stream_initialized_inside_actor_watches_initial_and_later_subscribers() {
   let mut system = ActorSystem::new("ActorInitializedStream", Arc::new(ChannelBoundary::new()));
   let first = system.actor_of(echo_actor_props());
-  let (observer, targets) = termination_recorder(&mut system);
   let result = Arc::new(Mutex::new(None));
   let slot = result.clone();
   let initial = first.clone();
-  let builder = system.actor_of(Props::new(move || InitStream {
-    initial: initial.clone(),
-    observer: observer.clone(),
-    result: slot.clone(),
-  }));
+  let builder = system.actor_of(Props::new(move || InitStream { initial: initial.clone(), result: slot.clone() }));
   builder.tell("init", system.dead_letters());
   system.run_until_idle();
-  let (stream, initialized) = result.lock().unwrap().take().unwrap();
-  assert!(initialized);
+  let stream = result.lock().unwrap().take().unwrap();
   system.stop(&first);
   system.run_until_idle();
-  let initial_notifications = targets.lock().unwrap().clone();
+  assert!(stream.subscribe(Some(first), EventClass::of::<i32>()), "initial subscriber must be unsubscribed on stop");
   let later = system.actor_of(echo_actor_props());
-  stream.subscribe(Some(later.clone()), EventClass::of::<i32>());
+  assert!(stream.subscribe(Some(later.clone()), EventClass::of::<i32>()));
   system.run_until_idle();
   system.stop(&later);
   system.run_until_idle();
-  assert_eq!(initial_notifications.as_slice(), std::slice::from_ref(&first));
-  assert_eq!(*targets.lock().unwrap(), [first, later]);
+  assert!(stream.subscribe(Some(later), EventClass::of::<i32>()), "later subscriber must be unsubscribed on stop");
 }
 
 #[test]
@@ -878,11 +890,12 @@ fn run_one_counts_subscription_notice_and_ordinary_delivery() {
   }
 }
 
-// Pekko has no manually stepped dispatcher, so this fixes the port's own
-// `run_one` contract: a notice posted after the call has polled the boundary
-// waits for the next call.
+// Because `EventStreamUnsubscriber` is a real actor with a mailbox, a
+// `subscribe` inside `pre_start` enqueues `Register` directly into the
+// unsubscriber's mailbox, so `run_one` creates the actor and delivers that
+// `Register` in one step.
 #[test]
-fn run_one_leaves_a_notice_posted_during_the_call_for_the_next_one() {
+fn run_one_delivers_register_sent_from_pre_start_to_unsubscriber_mailbox() {
   for weak_entry in [false, true] {
     let mut system = ActorSystem::new("NoticeAfterPoll", Arc::new(ChannelBoundary::new()));
     system.run_until_idle();
@@ -893,11 +906,8 @@ fn run_one_leaves_a_notice_posted_during_the_call_for_the_next_one() {
     assert_eq!(starts.load(Ordering::SeqCst), 0);
     let weak = system.downgrade();
     let mut run = || if weak_entry { weak.run_one() } else { system.run_one() };
-    // The first call creates the actor, whose `pre_start` posts the notice, and
-    // delivers neither a message nor an envelope.
-    assert!(!run());
-    assert_eq!(starts.load(Ordering::SeqCst), 1);
     assert!(run());
+    assert_eq!(starts.load(Ordering::SeqCst), 1);
     assert!(!run());
   }
 }
@@ -965,8 +975,7 @@ fn concurrent_unregister_follows_register() {
   let mut system = ActorSystem::new("RegistrationOrder", Arc::new(ChannelBoundary::new()));
   let weak = system.downgrade();
   let stream = EventStream::new(weak.clone(), true);
-  let (observer, notices) = termination_recorder(&mut system);
-  assert!(stream.init_unsubscriber(observer));
+  stream.start_unsubscriber();
   let target = system.actor_of(echo_actor_props());
   let logs = Arc::new(Mutex::new(Vec::new()));
   let (arrival, resume) = pause_debug(&mut system, &stream, format!("watching {target} "), logs.clone());
@@ -979,8 +988,9 @@ fn concurrent_unregister_follows_register() {
   driver.join().unwrap();
   system.stop(&target);
   system.run_until_idle();
-  let count = notices.lock().unwrap().iter().filter(|actor| *actor == &target).count();
-  assert_eq!((watch_events(&logs, &target), count), (vec!["watching", "unwatching"], 0));
+  let term_prefix = format!("unsubscribe {target} ");
+  let terminated_logs = logs.lock().unwrap().iter().filter(|line| line.starts_with(&term_prefix)).count();
+  assert_eq!((watch_events(&logs, &target), terminated_logs), (vec!["watching", "unwatching"], 0));
 }
 
 #[test]
@@ -1002,9 +1012,11 @@ fn weak_drivers_return_when_the_system_drops_during_watching() {
       }
     });
     arrival.recv_timeout(TestTimeFactor::from_env().dilated(DEBUG_WAIT)).unwrap();
-    drop(system);
+    drop(system.terminate());
     resume.send(()).unwrap();
-    driver.join().is_ok()
+    let ok = driver.join().is_ok();
+    drop(system);
+    ok
   });
   assert_eq!(returned, [true, true], "run_one and run_until_idle should return");
 }
@@ -1149,211 +1161,143 @@ fn debug_publisher_returns_while_a_second_driver_holds_the_executor() {
   });
 }
 
-fn panic_on_first_watching<const N: usize>(
-  system: &mut ActorSystem,
-  stream: &EventStream,
-  target: &ActorRef,
-  names: [&str; N],
-  on_resume: impl Fn() + Send + Sync + 'static,
-) -> Arc<Mutex<[usize; N]>> {
-  let prefix = format!("watching {target} ");
-  let deliveries = Arc::new(Mutex::new([0; N]));
-  let on_resume = Arc::new(on_resume);
-  for (index, name) in names.into_iter().enumerate() {
-    let prefix = prefix.clone();
-    let counts = deliveries.clone();
-    let on_resume = on_resume.clone();
-    let recipient = system.function_ref(name, move |_: Option<&ActorRef>, message: Message| {
-      if message
-        .downcast_ref::<Debug>()
-        .is_some_and(|event| event.message().is_some_and(|text| text.starts_with(&prefix)))
-      {
-        let first = {
-          let mut counts = counts.lock().unwrap();
-          let first = *counts == [0; N];
-          counts[index] += 1;
-          first
-        };
-        assert!(!first, "first watching recipient failed");
-        on_resume();
-      }
-    });
-    stream.subscribe(Some(recipient), EventClass::of::<Debug>());
-  }
-  system.run_until_idle();
-  deliveries
-}
-
 #[test]
-fn watching_resumes_at_each_unsent_recipient_after_a_subscriber_panics() {
-  within_debug_deadline(|| {
-    let mut system = ActorSystem::new("ResumeWatching", Arc::new(ChannelBoundary::new()));
-    let stream = EventStream::new(system.downgrade(), true);
-    stream.start_unsubscriber();
-    let target = system.actor_of(echo_actor_props());
-    let deliveries = panic_on_first_watching(&mut system, &stream, &target, ["one", "two", "three"], || {});
-    let class = EventClass::of::<i32>();
-    stream.subscribe(Some(target.clone()), class);
-    let cause = panic::catch_unwind(panic::AssertUnwindSafe(|| system.run_until_idle())).unwrap_err();
-    assert_eq!(cause.downcast_ref::<&str>(), Some(&"first watching recipient failed"));
-    system.run_until_idle();
-    assert_eq!(*deliveries.lock().unwrap(), [1, 1, 1], "each recipient must be attempted exactly once");
-    system.stop(&target);
-    system.run_until_idle();
-    assert!(!stream.unsubscribe(Some(target), class));
-  });
-}
-
-#[test]
-fn terminating_during_watching_discards_later_registers() {
-  within_debug_deadline(|| {
-    for drain in [false, true] {
-      let mut system = ActorSystem::new("TerminateDuringWatching", Arc::new(ChannelBoundary::new()));
-      let first = PausedWatching::start(&mut system, drain);
-      let target = system.actor_of(echo_actor_props());
-      first.stream.subscribe(Some(target.clone()), EventClass::of::<i32>());
-      system.run_one();
-      system.terminate_and_run();
-      let logs = first.logs.clone();
-      first.release().unwrap();
-      assert!(!system.run_one());
-      assert!(watch_events(&logs, &target).is_empty(), "termination must discard the waiting Register");
-    }
-  });
-}
-
-#[test]
-fn terminate_closes_peer_before_dropping_held_function_ref() {
-  struct SendOnDrop {
-    peer: ActorRef,
-    dropped: Arc<AtomicBool>,
-  }
-
-  impl Drop for SendOnDrop {
-    fn drop(&mut self) {
-      self.dropped.store(true, Ordering::SeqCst);
-      self.peer.tell(1_i32, self.peer.clone());
-    }
-  }
-
-  within_debug_deadline(|| {
-    let mut system = ActorSystem::new("CloseBeforeDrop", Arc::new(ChannelBoundary::new()));
-    let first = PausedWatching::start(&mut system, false);
-    let deliveries = Arc::new(AtomicUsize::new(0));
-    let count = deliveries.clone();
-    let peer = system.function_ref("peer", move |_: Option<&ActorRef>, _: Message| {
-      count.fetch_add(1, Ordering::SeqCst);
-    });
-    let dropped = Arc::new(AtomicBool::new(false));
-    let captured = SendOnDrop { peer, dropped: dropped.clone() };
-    let held = system.function_ref("held", move |_: Option<&ActorRef>, _: Message| {
-      let _capture = &captured;
-    });
-    first.stream.subscribe(Some(held.clone()), EventClass::of::<i32>());
-    assert!(!system.run_one());
-    first.stream.unsubscribe_all(Some(held.clone()));
-    assert!(!system.run_one());
-    system.stop(&held);
-    drop(held);
-    assert!(!dropped.load(Ordering::SeqCst));
-    system.terminate_and_run();
-    assert!(system.is_terminated());
-    assert!(dropped.load(Ordering::SeqCst));
-    first.release().unwrap();
-    assert_eq!(deliveries.load(Ordering::SeqCst), 0, "peer received a message during termination");
-  });
-}
-
-fn step_after_watching_panic(use_weak: bool, queue_echo: bool) -> (bool, usize) {
-  let mut system = ActorSystem::new("ResumeStep", Arc::new(ChannelBoundary::new()));
-  let weak = system.downgrade();
-  let stream = EventStream::new(weak.clone(), true);
-  stream.start_unsubscriber();
+fn terminating_closes_unsubscriber_and_discards_later_registers() {
+  let mut system = ActorSystem::new("TerminateClosesUnsubscriber", Arc::new(ChannelBoundary::new()));
+  let (stream, logs) = recorded_debug_stream(&mut system);
   let target = system.actor_of(echo_actor_props());
-  let replies = Arc::new(AtomicUsize::new(0));
-  let count = replies.clone();
-  let reply = system.function_ref("reply", move |_: Option<&ActorRef>, _: Message| {
-    count.fetch_add(1, Ordering::SeqCst);
-  });
-  let attempts = panic_on_first_watching(&mut system, &stream, &target, ["one", "two"], || {});
+  system.terminate_and_run();
+  assert!(system.is_terminated());
+  logs.lock().unwrap().clear();
+
   stream.subscribe(Some(target.clone()), EventClass::of::<i32>());
-  let cause = panic::catch_unwind(panic::AssertUnwindSafe(|| system.run_one())).unwrap_err();
-  assert_eq!(cause.downcast_ref::<&str>(), Some(&"first watching recipient failed"));
-  if queue_echo {
-    target.tell(1_i32, reply);
-  }
-  let delivered = if use_weak { weak.run_one() } else { system.run_one() };
-  assert_eq!(*attempts.lock().unwrap(), [1, 1]);
-  (delivered, replies.load(Ordering::SeqCst))
+  assert!(!system.run_one());
+  assert!(watch_events(&logs, &target).is_empty(), "a closed unsubscriber mailbox must discard later Registers");
 }
 
+/// Step 1 acceptance test (#2446): `EventStreamUnsubscriber` runs on
+/// `pekko.actor.internal-dispatcher` when dispatcher pools are enabled.
 #[test]
-fn run_one_resuming_debug_only_reports_no_delivery() {
-  assert_eq!([false, true].map(|weak| step_after_watching_panic(weak, false)), [(false, 0); 2]);
-}
+fn event_stream_unsubscriber_runs_on_internal_dispatcher_pool() {
+  let setup = ActorSystemSetup::empty()
+    .with_setup(DispatcherPrerequisites::new(Arc::new(CondvarSignalFactory)))
+    .with_setup(Dispatchers::with_defaults().with_executor(
+      DEFAULT_DISPATCHER_ID,
+      Arc::new(ThreadPoolExecutorFactory::new(NonZeroUsize::new(2).unwrap())),
+      Throughput::new(5),
+    ));
+  let mut system = ActorSystem::with_setup("UnsubscriberInternalPool", Arc::new(ChannelBoundary::new()), setup);
+  let stream = EventStream::new(system.downgrade(), true);
+  stream.start_unsubscriber();
 
-#[test]
-fn run_one_resuming_debug_with_a_queued_message_delivers_it() {
-  assert_eq!([false, true].map(|weak| step_after_watching_panic(weak, true)), [(true, 1); 2]);
-}
-
-#[test]
-fn run_one_resuming_debug_returns_while_a_second_driver_holds_the_executor() {
-  within_debug_deadline(|| {
-    let results = [false, true].map(|use_weak| {
-      let mut system = ActorSystem::new("ResumeConcurrent", Arc::new(ChannelBoundary::new()));
-      let weak = system.downgrade();
-      let stream = EventStream::new(weak.clone(), true);
-      stream.start_unsubscriber();
-      let target = system.actor_of(echo_actor_props());
-      let (debug_entered, wait_for_debug) = mpsc::channel();
-      let (reply_entered, wait_for_reply) = mpsc::channel();
-      let (release_reply, wait_for_return) = mpsc::channel();
-      let wait_for_reply = Mutex::new(wait_for_reply);
-      let wait_for_return = Mutex::new(wait_for_return);
-      let reply = system.function_ref("blockingReply", move |_: Option<&ActorRef>, _: Message| {
-        reply_entered.send(()).unwrap();
-        wait_for_return
-          .lock()
-          .unwrap()
-          .recv_timeout(TestTimeFactor::from_env().dilated(DEBUG_WAIT))
-          .expect("resuming driver did not return");
-      });
-      let attempts = panic_on_first_watching(&mut system, &stream, &target, ["one", "two"], move || {
-        debug_entered.send(()).unwrap();
-        wait_for_reply
-          .lock()
-          .unwrap()
-          .recv_timeout(TestTimeFactor::from_env().dilated(DEBUG_WAIT))
-          .expect("second driver did not enter reply");
-      });
-      let class = EventClass::of::<i32>();
-      stream.subscribe(Some(target.clone()), class);
-      let cause = panic::catch_unwind(panic::AssertUnwindSafe(|| system.run_one())).unwrap_err();
-      assert_eq!(cause.downcast_ref::<&str>(), Some(&"first watching recipient failed"));
-
-      let echo = target.clone();
-      let second_driver = weak.clone();
-      let second = thread::spawn(move || {
-        wait_for_debug
-          .recv_timeout(TestTimeFactor::from_env().dilated(DEBUG_WAIT))
-          .expect("Debug publication did not resume");
-        echo.tell(1_i32, reply);
-        second_driver.run_one()
-      });
-      let result =
-        panic::catch_unwind(panic::AssertUnwindSafe(|| if use_weak { weak.run_one() } else { system.run_one() }));
-      release_reply.send(()).unwrap();
-      assert!(second.join().unwrap());
-      system.run_until_idle();
-      assert_eq!(*attempts.lock().unwrap(), [1, 1]);
-      system.stop(&target);
-      system.run_until_idle();
-      assert!(!stream.unsubscribe(Some(target), class));
-      result.ok()
-    });
-    assert_eq!(results, [Some(false); 2], "strong and weak run_one must return without a delivery");
+  let (tx, rx) = mpsc::channel();
+  let target = system.actor_of(echo_actor_props());
+  let watching_prefix = format!("watching {target} ");
+  let observer = system.function_ref("threadObserver", move |_: Option<&ActorRef>, message: Message| {
+    if message
+      .downcast_ref::<Debug>()
+      .is_some_and(|debug| debug.message().is_some_and(|text| text.starts_with(&watching_prefix)))
+    {
+      let thread_name = thread::current().name().unwrap_or_default().to_owned();
+      tx.send(thread_name).ok();
+    }
   });
+  assert!(stream.subscribe(Some(observer), EventClass::of::<Debug>()));
+  assert!(stream.subscribe(Some(target), EventClass::of::<i32>()));
+
+  let thread_name = rx
+    .recv_timeout(TestTimeFactor::from_env().dilated(DEBUG_WAIT))
+    .expect("EventStreamUnsubscriber must publish watching on its dispatcher thread");
+  assert!(
+    thread_name.starts_with("UnsubscriberInternalPool-pekko.actor.internal-dispatcher-"),
+    "expected EventStreamUnsubscriber to run on pekko.actor.internal-dispatcher, got thread {thread_name:?}"
+  );
+  system.terminate_and_run();
+}
+
+/// Step 1 acceptance test (#2446): even when every thread of
+/// `pekko.actor.default-dispatcher` is blocked, `EventStreamUnsubscriber` on
+/// `pekko.actor.internal-dispatcher` continues watching and unsubscribing
+/// terminated actors running on another dispatcher.
+#[test]
+fn event_stream_unsubscriber_unsubscribes_while_default_dispatcher_is_blocked() {
+  struct Blocker {
+    entered: mpsc::Sender<()>,
+    release: Arc<Mutex<mpsc::Receiver<()>>>,
+  }
+  impl Actor for Blocker {
+    fn receive(&mut self, _: &mut ActorContext<'_>, _: Message) -> Result<(), ActorError> {
+      self.entered.send(()).ok();
+      self
+        .release
+        .lock()
+        .unwrap()
+        .recv_timeout(TestTimeFactor::from_env().dilated(DEBUG_WAIT * 2))
+        .expect("blocker released");
+      Ok(())
+    }
+  }
+
+  let setup =
+    ActorSystemSetup::empty().with_setup(DispatcherPrerequisites::new(Arc::new(CondvarSignalFactory))).with_setup(
+      Dispatchers::with_defaults()
+        .with_executor(
+          DEFAULT_DISPATCHER_ID,
+          Arc::new(ThreadPoolExecutorFactory::new(NonZeroUsize::new(1).unwrap())),
+          Throughput::new(5),
+        )
+        .with_executor(
+          "worker-dispatcher",
+          Arc::new(ThreadPoolExecutorFactory::new(NonZeroUsize::new(1).unwrap())),
+          Throughput::new(5),
+        ),
+    );
+  let mut system = ActorSystem::with_setup("UnsubscriberBlockedDefault", Arc::new(ChannelBoundary::new()), setup);
+  let stream = EventStream::new(system.downgrade(), true);
+  stream.start_unsubscriber();
+
+  let (entered_tx, entered_rx) = mpsc::channel();
+  let (release_tx, release_rx) = mpsc::channel();
+  let release_rx = Arc::new(Mutex::new(release_rx));
+  let blocker =
+    system.actor_of(Props::new(move || Blocker { entered: entered_tx.clone(), release: Arc::clone(&release_rx) }));
+  let worker = system.actor_of(echo_actor_props().with_dispatcher("worker-dispatcher"));
+  let (unsubscribed_tx, unsubscribed_rx) = mpsc::channel();
+  let unsub_line = format!("unsubscribing {worker} from all channels");
+  let observer = system.function_ref("unsubObserver", move |_: Option<&ActorRef>, message: Message| {
+    if message.downcast_ref::<Debug>().and_then(Debug::message) == Some(unsub_line.as_str()) {
+      unsubscribed_tx.send(()).ok();
+    }
+  });
+  let (watched_tx, watched_rx) = mpsc::channel();
+  let watch_prefix = format!("watching {worker} ");
+  let watch_observer = system.function_ref("watchObserver", move |_: Option<&ActorRef>, message: Message| {
+    if message
+      .downcast_ref::<Debug>()
+      .is_some_and(|debug| debug.message().is_some_and(|text| text.starts_with(&watch_prefix)))
+    {
+      watched_tx.send(()).ok();
+    }
+  });
+  assert!(stream.subscribe(Some(observer), EventClass::of::<Debug>()));
+  assert!(stream.subscribe(Some(watch_observer), EventClass::of::<Debug>()));
+  assert!(stream.subscribe(Some(worker.clone()), EventClass::of::<i32>()));
+  watched_rx
+    .recv_timeout(TestTimeFactor::from_env().dilated(DEBUG_WAIT))
+    .expect("unsubscriber watched worker before blocking default dispatcher");
+
+  // Saturate the single thread of `pekko.actor.default-dispatcher`.
+  blocker.tell("block", system.dead_letters());
+  entered_rx.recv_timeout(TestTimeFactor::from_env().dilated(DEBUG_WAIT)).expect("blocker occupies default dispatcher");
+
+  // Stop the worker directly via PoisonPill (handled on `worker-dispatcher`, not default-dispatcher).
+  worker.tell(PoisonPill, system.dead_letters());
+  unsubscribed_rx.recv_timeout(TestTimeFactor::from_env().dilated(DEBUG_WAIT)).expect(
+    "EventStreamUnsubscriber on internal-dispatcher must unsubscribe worker while default-dispatcher is blocked",
+  );
+
+  release_tx.send(()).ok();
+  system.terminate_and_run();
 }
 
 type RecordedDebug = (String, i32, String);
@@ -1373,15 +1317,13 @@ fn debug_collector(system: &mut ActorSystem, name: &str) -> (ActorRef, Arc<Mutex
   (collector, events)
 }
 
-fn named_termination_recorder(system: &mut ActorSystem, name: &str) -> (ActorRef, Arc<Mutex<Vec<ActorRef>>>) {
-  let targets = Arc::new(Mutex::new(Vec::new()));
-  let recorded = targets.clone();
-  let observer = system.function_ref(name, move |_: Option<&ActorRef>, message: Message| {
-    if let Some(termination) = message.downcast_ref::<Terminated>() {
-      recorded.lock().unwrap().push(termination.target().clone());
-    }
+fn named_message_counter(system: &mut ActorSystem, name: &str) -> (ActorRef, Arc<AtomicUsize>) {
+  let received = Arc::new(AtomicUsize::new(0));
+  let counter = received.clone();
+  let observer = system.function_ref(name, move |_: Option<&ActorRef>, _: Message| {
+    counter.fetch_add(1, Ordering::SeqCst);
   });
-  (observer, targets)
+  (observer, received)
 }
 
 #[test]
@@ -1396,7 +1338,7 @@ fn init_unsubscriber_publishes_debug_before_watching_initial_subscribers() {
   system.run_until_idle();
   events.lock().unwrap().clear();
 
-  let (u1, u1_terminated) = named_termination_recorder(&mut system, "unsubscriber-1");
+  let (u1, u1_received) = named_message_counter(&mut system, "unsubscriber-1");
   assert!(stream.init_unsubscriber(u1.clone()));
   system.run_until_idle();
 
@@ -1407,32 +1349,14 @@ fn init_unsubscriber_publishes_debug_before_watching_initial_subscribers() {
     format!("initialized unsubscriber to: {u1}, registering 2 initial subscribers with it"),
   );
   assert_eq!(
-    observed.first(),
-    Some(&expected_init),
-    "init_unsubscriber must publish the initialization Debug event first (observed {} events: {observed:?})",
-    observed.len(),
+    observed,
+    vec![expected_init],
+    "init_unsubscriber must publish the initialization Debug event (observed: {observed:?})",
   );
-  assert_eq!(observed.len(), 3, "expected 1 initialization and 2 watching Debug events: {observed:?}");
-
-  let mut actual_watching = observed[1..].to_vec();
-  let mut expected_watching = vec![
-    (
-      String::from("EventStreamUnsubscriber"),
-      0,
-      format!("watching {collector} in order to unsubscribe from EventStream when it terminates"),
-    ),
-    (
-      String::from("EventStreamUnsubscriber"),
-      0,
-      format!("watching {actor} in order to unsubscribe from EventStream when it terminates"),
-    ),
-  ];
-  actual_watching.sort();
-  expected_watching.sort();
-  assert_eq!(actual_watching, expected_watching);
+  assert_eq!(u1_received.load(Ordering::SeqCst), 2, "u1 must receive Register for each of the 2 initial subscribers");
 
   events.lock().unwrap().clear();
-  let (u2, u2_terminated) = named_termination_recorder(&mut system, "unsubscriber-2");
+  let (u2, u2_received) = named_message_counter(&mut system, "unsubscriber-2");
   assert!(!stream.init_unsubscriber(u2));
   system.run_until_idle();
   let second_init_events = events.lock().unwrap().clone();
@@ -1442,11 +1366,7 @@ fn init_unsubscriber_publishes_debug_before_watching_initial_subscribers() {
       .any(|(_, _, message)| message.starts_with("initialized unsubscriber to:") || message.starts_with("watching ")),
     "second init_unsubscriber must not emit initialized or watching Debug events: {second_init_events:?}",
   );
-
-  system.stop(&actor);
-  system.run_until_idle();
-  assert_eq!(*u1_terminated.lock().unwrap(), [actor]);
-  assert!(u2_terminated.lock().unwrap().is_empty());
+  assert_eq!(u2_received.load(Ordering::SeqCst), 0, "rejected unsubscriber must receive no Register messages");
 }
 
 #[test]
@@ -1464,22 +1384,19 @@ fn init_unsubscriber_with_debug_disabled_emits_no_debug_events_and_watches_subsc
   assert_eq!(*events.lock().unwrap(), [(String::from("Probe"), 7, String::from("debug-channel-alive"))]);
   events.lock().unwrap().clear();
 
-  let (u1, u1_terminated) = named_termination_recorder(&mut system, "unsubscriber-1");
+  let (u1, u1_received) = named_message_counter(&mut system, "unsubscriber-1");
   assert!(stream.init_unsubscriber(u1));
   system.run_until_idle();
   assert!(events.lock().unwrap().is_empty());
-
-  system.stop(&actor);
-  system.run_until_idle();
-  assert_eq!(*u1_terminated.lock().unwrap(), [actor]);
+  assert_eq!(u1_received.load(Ordering::SeqCst), 2, "u1 must receive Register for both initial subscribers");
 }
 
 #[test]
 fn init_unsubscriber_on_empty_debug_stream_succeeds_once_without_panicking() {
   let mut system = ActorSystem::new("InitUnsubscriberEmptyDebug", Arc::new(ChannelBoundary::new()));
   let stream = EventStream::new(system.downgrade(), true);
-  let (u1, _) = named_termination_recorder(&mut system, "unsubscriber-1");
-  let (u2, _) = named_termination_recorder(&mut system, "unsubscriber-2");
+  let (u1, _) = named_message_counter(&mut system, "unsubscriber-1");
+  let (u2, _) = named_message_counter(&mut system, "unsubscriber-2");
   assert!(stream.init_unsubscriber(u1));
   system.run_until_idle();
   assert!(!stream.init_unsubscriber(u2));
@@ -1527,7 +1444,7 @@ fn concurrent_init_unsubscriber_elects_single_winner_and_reports_losers() {
     events.lock().unwrap().clear();
 
     let candidates: Vec<_> =
-      (0..THREADS).map(|index| named_termination_recorder(&mut system, &format!("unsubscriber-{index}"))).collect();
+      (0..THREADS).map(|index| named_message_counter(&mut system, &format!("unsubscriber-{index}"))).collect();
     let barrier = Barrier::new(THREADS);
     let outcomes: Vec<bool> = thread::scope(|scope| {
       let handles: Vec<_> = candidates
@@ -1566,10 +1483,8 @@ fn concurrent_init_unsubscriber_elects_single_winner_and_reports_losers() {
       format!("initialized unsubscriber to: {winner_ref}, registering 2 initial subscribers with it"),
     )];
     assert_eq!(
-      init_events,
-      expected_init,
-      "round {round}: expected exactly 1 initialization Debug event for winner {}",
-      winner_ref.path(),
+      init_events, expected_init,
+      "round {round}: expected exactly 1 initialization Debug event for winner {winner_ref}",
     );
 
     let mut loser_events: Vec<_> =
@@ -1591,45 +1506,18 @@ fn concurrent_init_unsubscriber_elects_single_winner_and_reports_losers() {
     assert_eq!(
       loser_events,
       expected_losers,
-      "round {round}: expected exactly {} loser Debug events naming winner {}",
+      "round {round}: expected exactly {} loser Debug events naming winner {winner_ref}",
       THREADS - 1,
-      winner_ref.path(),
     );
+    assert_eq!(observed.len(), THREADS, "round {round}: unexpected extra Debug events: {observed:?}");
 
-    let mut watching_events: Vec<_> =
-      observed.iter().filter(|(_, _, message)| message.starts_with("watching ")).cloned().collect();
-    let mut expected_watching = vec![
-      (
-        String::from("EventStreamUnsubscriber"),
-        0,
-        format!("watching {collector} in order to unsubscribe from EventStream when it terminates"),
-      ),
-      (
-        String::from("EventStreamUnsubscriber"),
-        0,
-        format!("watching {subject} in order to unsubscribe from EventStream when it terminates"),
-      ),
-    ];
-    watching_events.sort();
-    expected_watching.sort();
-    assert_eq!(
-      watching_events, expected_watching,
-      "round {round}: expected initial subscribers to be watched once each",
-    );
-    assert_eq!(observed.len(), THREADS + 2, "round {round}: unexpected extra Debug events: {observed:?}",);
-
-    system.stop(&subject);
-    system.run_until_idle();
-    for (index, (_, terminated)) in candidates.iter().enumerate() {
-      if index == winner_idx {
-        assert_eq!(
-          terminated.lock().unwrap().as_slice(),
-          std::slice::from_ref(&subject),
-          "round {round}: winner {index} must receive Terminated for subject once",
-        );
-      } else {
-        assert!(terminated.lock().unwrap().is_empty(), "round {round}: loser {index} must not receive Terminated",);
-      }
+    for (index, (_, received)) in candidates.iter().enumerate() {
+      let expected = if index == winner_idx { 2 } else { 0 };
+      assert_eq!(
+        received.load(Ordering::SeqCst),
+        expected,
+        "round {round}: candidate {index} expected {expected} Register deliveries",
+      );
     }
   }
 }
@@ -1641,16 +1529,16 @@ fn second_init_unsubscriber_publishes_not_using_debug_without_watching() {
   let (collector, events) = debug_collector(&mut system, "debugCollector");
   let subject = system.actor_of(echo_actor_props());
   assert!(stream.subscribe(Some(collector), EventClass::of::<Debug>()));
-  assert!(stream.subscribe(Some(subject.clone()), EventClass::of::<i32>()));
+  assert!(stream.subscribe(Some(subject), EventClass::of::<i32>()));
   system.run_until_idle();
   events.lock().unwrap().clear();
 
-  let (u1, u1_terminated) = named_termination_recorder(&mut system, "unsubscriber-1");
+  let (u1, u1_received) = named_message_counter(&mut system, "unsubscriber-1");
   assert!(stream.init_unsubscriber(u1.clone()));
   system.run_until_idle();
   events.lock().unwrap().clear();
 
-  let (u2, u2_terminated) = named_termination_recorder(&mut system, "unsubscriber-2");
+  let (u2, u2_received) = named_message_counter(&mut system, "unsubscriber-2");
   assert!(!stream.init_unsubscriber(u2.clone()));
   system.run_until_idle();
 
@@ -1664,11 +1552,8 @@ fn second_init_unsubscriber_publishes_not_using_debug_without_watching() {
     observed, expected,
     "second init_unsubscriber must emit exactly 1 loser Debug event and 0 watching Debug events",
   );
-
-  system.stop(&subject);
-  system.run_until_idle();
-  assert_eq!(*u1_terminated.lock().unwrap(), [subject]);
-  assert!(u2_terminated.lock().unwrap().is_empty());
+  assert_eq!(u1_received.load(Ordering::SeqCst), 2);
+  assert_eq!(u2_received.load(Ordering::SeqCst), 0);
 }
 
 #[test]
@@ -1687,7 +1572,7 @@ fn init_unsubscriber_after_start_unsubscriber_publishes_not_using_debug() {
   system.run_until_idle();
   events.lock().unwrap().clear();
 
-  let (u2, u2_terminated) = named_termination_recorder(&mut system, "unsubscriber-2");
+  let (u2, u2_received) = named_message_counter(&mut system, "unsubscriber-2");
   assert!(!stream.init_unsubscriber(u2.clone()));
   system.run_until_idle();
 
@@ -1713,13 +1598,13 @@ fn init_unsubscriber_after_start_unsubscriber_publishes_not_using_debug() {
     !id_part.is_empty()
       && id_part.bytes().all(|byte| byte.is_ascii_digit())
       && id_part.parse::<usize>().is_ok_and(|id| id >= 1)
-      && uid_part.parse::<i32>().is_ok_and(|uid| uid != 0),
+      && uid_part.parse::<i64>().is_ok_and(|uid| uid != 0),
     "expected positive numeric unsubscriber id and non-zero uid after {prefix:?}, got {message:?}",
   );
 
   system.stop(&subject);
   system.run_until_idle();
-  assert!(u2_terminated.lock().unwrap().is_empty());
+  assert_eq!(u2_received.load(Ordering::SeqCst), 0);
   assert!(
     stream.subscribe(Some(subject), EventClass::of::<i32>()),
     "the default unsubscriber must remove the stopped subscriber",

@@ -5,7 +5,7 @@ domain: event_stream
 domain_code: ES
 quint:
   specs:
-    - spec: crates/actor/bundle/specs/event_stream_init.qnt
+    - spec: crates/actor/kernel/specs/impl/event_stream_init_impl.qnt
       model_internal: [init, initWith, step]
     - spec: crates/actor/bundle/specs/event_stream_subscriptions.qnt
       model_internal: [init, step]
@@ -15,8 +15,10 @@ quint:
       model_internal: [init, initWith, step]
     - spec: crates/actor/bundle/specs/event_stream_unsubscribe_order.qnt
       model_internal: [init, initWith, step]
-    - spec: crates/actor/bundle/specs/event_stream_unsubscriber.qnt
-      model_internal: [init, step, lockToWatchBug, watchAndUnlockBug, deliverNoticeOwnedOnlyBug]
+    - spec: crates/actor/bundle/specs/interface/event_stream_unsubscriber_contract.qnt
+      model_internal: [init, step, take]
+    - spec: crates/actor/kernel/specs/impl/event_stream_unsubscriber_impl.qnt
+      model_internal: [init, step, postWatchesImmediatelyBug, drainOwnedOnlyBug]
     - spec: crates/actor/bundle/specs/actor_event_bus_order.qnt
       model_internal: [init, step]
     - spec: crates/actor/bundle/specs/actor_event_bus_swap.qnt
@@ -120,27 +122,27 @@ scenarios:
       - actor/src/main/scala/org/apache/pekko/event/Logging.scala:163-176
       - actor-tests/src/test/scala/org/apache/pekko/event/EventStreamSpec.scala:137-153
   SCN-ES-008:
-    quint_runs: [event_stream_init::singleWinnerAndTwoLosersTest]
-    quint_invariants: [event_stream_init::atMostOneWinner, event_stream_init::atMostOneInitDebug, event_stream_init::slotHoldsWinner, event_stream_init::onlyWinnerRegisters, event_stream_init::loserDebugMatchesSlot, event_stream_init::loserDebugCountMatchesLosers, event_stream_init::initDebugCountMatchesWinners]
-    quint_actions: [event_stream_init::initInstall, event_stream_init::initSnapshotAndRegister, event_stream_init::initReject, event_stream_init::subscribeAdd, event_stream_init::subscribeRegister]
-    mbt_excluded_reason: event_stream_init.qnt is a formal specification of concurrent lock separation, checked by quint test and quint run
+    quint_runs: [event_stream_init_impl::singleWinnerAndTwoLosersTest]
+    quint_invariants: [event_stream_init_impl::contractKept, event_stream_init_impl::atMostOneWinner, event_stream_init_impl::atMostOneInitDebug, event_stream_init_impl::slotHoldsWinner, event_stream_init_impl::onlyWinnerRegisters, event_stream_init_impl::loserDebugMatchesSlot, event_stream_init_impl::loserDebugCountMatchesLosers, event_stream_init_impl::initDebugCountMatchesWinners]
+    quint_actions: [event_stream_init_impl::initInstall, event_stream_init_impl::initSnapshotAndRegister, event_stream_init_impl::initReject, event_stream_init_impl::subscribeAdd, event_stream_init_impl::subscribeRegister]
+    mbt_replays: [mbt-replays/event-stream-init.json]
     rust_tests:
       - crates/actor/bundle/tests/event_stream_spec.rs::an_event_stream_must_not_allow_initializing_a_terminated_unsubscriber_twice
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/event/EventStream.scala:104-136
       - actor-tests/src/test/scala/org/apache/pekko/event/EventStreamSpec.scala:380-395
   SCN-ES-009:
-    quint_runs: [event_stream_init::concurrentSubscribeAroundInstallWindowTest]
-    quint_invariants: [event_stream_init::noLostRegistration]
-    quint_actions: [event_stream_init::initInstall, event_stream_init::initSnapshotAndRegister, event_stream_init::subscribeAdd, event_stream_init::subscribeRegister]
+    quint_runs: [event_stream_init_impl::concurrentSubscribeAroundInstallWindowTest]
+    quint_invariants: [event_stream_init_impl::noLostRegistration]
+    quint_actions: [event_stream_init_impl::initInstall, event_stream_init_impl::initSnapshotAndRegister, event_stream_init_impl::subscribeAdd, event_stream_init_impl::subscribeRegister]
     mbt_excluded_reason: event_stream_init.qnt is a formal specification of concurrent lock separation, checked by quint test and quint run
     rust_tests: []
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/event/EventStream.scala:104-136
   SCN-ES-010:
-    quint_runs: [event_stream_init::noBoundaryRejectsWithoutInstallOrDebugTest]
-    quint_invariants: [event_stream_init::noInstallWithoutBoundary]
-    quint_actions: [event_stream_init::initNoBoundary, event_stream_init::subscribeAdd, event_stream_init::subscribeRegister]
+    quint_runs: [event_stream_init_impl::noBoundaryRejectsWithoutInstallOrDebugTest]
+    quint_invariants: [event_stream_init_impl::noInstallWithoutBoundary]
+    quint_actions: [event_stream_init_impl::initNoBoundary, event_stream_init_impl::subscribeAdd, event_stream_init_impl::subscribeRegister]
     mbt_excluded_reason: event_stream_init.qnt is a formal specification of concurrent lock separation, checked by quint test and quint run
     rust_tests: []
     pekko_sources:
@@ -159,19 +161,19 @@ scenarios:
       - actor/src/main/scala/org/apache/pekko/event/EventStreamUnsubscriber.scala:49-55
       - actor-tests/src/test/scala/org/apache/pekko/event/EventStreamSpec.scala:397-452
   SCN-ES-012:
-    quint_runs: [event_stream_unsubscriber::listenerIsWatchedFromTheStartTest, event_stream_unsubscriber::systemStartsListenerAndRemovesStoppedSubscriberTest, event_stream_unsubscriber::systemStartsUnsubscriberWithLoggingOffTest]
-    quint_invariants: [event_stream_unsubscriber::noStoppedSubscriber, event_stream_unsubscriber::liveSubscribersAreWatched, event_stream_unsubscriber::watchedAreAlive, event_stream_unsubscriber::noRefusedLend]
-    quint_actions: [event_stream_unsubscriber::listenerSubscribesBeforeStart, event_stream_unsubscriber::startUnsubscriber, event_stream_unsubscriber::stop, event_stream_unsubscriber::deliverTerminated]
-    mbt_excluded_reason: The start and watch witnesses of event_stream_unsubscriber.qnt are checked by quint test and quint run
+    quint_runs: [event_stream_unsubscriber_impl::listenerIsWatchedFromTheStartTest, event_stream_unsubscriber_impl::systemStartsListenerAndRemovesStoppedSubscriberTest, event_stream_unsubscriber_impl::systemStartsUnsubscriberWithLoggingOffTest, event_stream_unsubscriber_contract::rejectDoubleInitTest]
+    quint_invariants: [event_stream_unsubscriber_impl::contractKept, event_stream_unsubscriber_impl::noStoppedSubscriber, event_stream_unsubscriber_impl::liveSubscribersAreWatched, event_stream_unsubscriber_impl::watchedAreAlive, event_stream_unsubscriber_contract::doubleInitRejected]
+    quint_actions: [event_stream_unsubscriber_impl::listenerSubscribesBeforeStart, event_stream_unsubscriber_impl::startUnsubscriber, event_stream_unsubscriber_impl::stop, event_stream_unsubscriber_contract::initSecond]
+    mbt_replays: [mbt-replays/event-stream-unsubscriber.json, mbt-replays/event-stream-unsubscriber-contract.json]
     rust_tests:
       - crates/actor/bundle/tests/event_stream_spec.rs::an_event_stream_must_manage_subscriptions
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/event/EventStreamUnsubscriber.scala:20-97
   SCN-ES-013:
-    quint_runs: [event_stream_unsubscriber::stoppedSubscriberIsRemovedTest, event_stream_unsubscriber::alreadyTerminatedSubscriberIsRemovedTest, event_stream_unsubscriber::stopBeforeTheRegisterIsDeliveredTest, event_stream_unsubscriber::foreignSubscriberIsWatchedAndRemovedTest]
-    quint_invariants: [event_stream_unsubscriber::noStoppedSubscriber, event_stream_unsubscriber::liveSubscribersAreWatched, event_stream_unsubscriber::watchedAreAlive]
-    quint_actions: [event_stream_unsubscriber::startUnsubscriber, event_stream_unsubscriber::subscribe, event_stream_unsubscriber::post, event_stream_unsubscriber::deliverNoticeWith, event_stream_unsubscriber::stop, event_stream_unsubscriber::deliverTerminated]
-    mbt_excluded_reason: quint test and quint run check the witnesses for automatic unsubscription on termination in event_stream_unsubscriber.qnt
+    quint_runs: [event_stream_unsubscriber_impl::stoppedSubscriberIsRemovedTest, event_stream_unsubscriber_impl::alreadyTerminatedSubscriberIsRemovedTest, event_stream_unsubscriber_impl::stopBeforeTheRegisterIsDeliveredTest, event_stream_unsubscriber_impl::foreignSubscriberIsWatchedAndRemovedTest, event_stream_unsubscriber_contract::unsubscribeOnTerminationTest, event_stream_unsubscriber_contract::subscribeAlreadyTerminatedTest]
+    quint_invariants: [event_stream_unsubscriber_impl::noStoppedSubscriber, event_stream_unsubscriber_impl::liveSubscribersAreWatched, event_stream_unsubscriber_impl::watchedAreAlive, event_stream_unsubscriber_contract::terminatedSubscribersRemoved, event_stream_unsubscriber_contract::liveSubscribersAreWatched, event_stream_unsubscriber_contract::watchesMatchSubscriptions, event_stream_unsubscriber_contract::deliveredMatchesLiveSubscribers]
+    quint_actions: [event_stream_unsubscriber_impl::startUnsubscriber, event_stream_unsubscriber_impl::subscribe, event_stream_unsubscriber_impl::post, event_stream_unsubscriber_impl::drainMailboxWith, event_stream_unsubscriber_impl::stop, event_stream_unsubscriber_contract::subscribe, event_stream_unsubscriber_contract::stop, event_stream_unsubscriber_contract::publish]
+    mbt_replays: [mbt-replays/event-stream-unsubscriber.json, mbt-replays/event-stream-unsubscriber-contract.json]
     rust_tests:
       - crates/actor/bundle/tests/event_stream_spec.rs::an_event_stream_must_unsubscribe_an_actor_on_its_termination
       - crates/actor/bundle/tests/event_stream_spec.rs::an_event_stream_must_unsubscribe_the_actor_when_it_subscribes_already_in_terminated_state
@@ -179,10 +181,10 @@ scenarios:
       - actor/src/main/scala/org/apache/pekko/event/EventStreamUnsubscriber.scala:20-97
       - actor-tests/src/test/scala/org/apache/pekko/event/EventStreamSpec.scala:320-378
   SCN-ES-014:
-    quint_runs: [event_stream_unsubscriber::crossedNoticesKeepTheWatchTest]
-    quint_invariants: [event_stream_unsubscriber::noStoppedSubscriber, event_stream_unsubscriber::noWatchWithoutSubscription, event_stream_unsubscriber::liveSubscribersAreWatched]
-    quint_actions: [event_stream_unsubscriber::startUnsubscriber, event_stream_unsubscriber::subscribe, event_stream_unsubscriber::unsubscribe, event_stream_unsubscriber::post, event_stream_unsubscriber::deliverNoticeWith]
-    mbt_excluded_reason: quint test and quint run check the witnesses for out-of-order notifications in event_stream_unsubscriber.qnt
+    quint_runs: [event_stream_unsubscriber_impl::crossedNoticesKeepTheWatchTest, event_stream_unsubscriber_impl::crossedRegisterAfterUnregisterWatchesHarmlesslyTest, event_stream_unsubscriber_contract::unwatchOnUnsubscribeAllTest, event_stream_unsubscriber_contract::unwatchAfterLastChannelTest]
+    quint_invariants: [event_stream_unsubscriber_impl::noStoppedSubscriber, event_stream_unsubscriber_impl::liveSubscribersAreWatched, event_stream_unsubscriber_contract::watchesMatchSubscriptions]
+    quint_actions: [event_stream_unsubscriber_impl::startUnsubscriber, event_stream_unsubscriber_impl::subscribe, event_stream_unsubscriber_impl::unsubscribe, event_stream_unsubscriber_impl::post, event_stream_unsubscriber_impl::drainMailboxWith, event_stream_unsubscriber_contract::unsubscribe, event_stream_unsubscriber_contract::unsubscribeAll]
+    mbt_replays: [mbt-replays/event-stream-unsubscriber.json, mbt-replays/event-stream-unsubscriber-contract.json]
     rust_tests: []
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/event/EventStreamUnsubscriber.scala:28-60
@@ -341,9 +343,9 @@ scenarios:
       - actor/src/main/scala/org/apache/pekko/event/Logging.scala:177-177
       - actor/src/main/scala/org/apache/pekko/event/Logging.scala:216-243
   SCN-ES-027:
-    quint_runs: [event_stream_init::debugDisabledSuppressesInitAndLoserDebugTest]
-    quint_invariants: [event_stream_init::noDebugWhenDisabled]
-    quint_actions: [event_stream_init::initInstall, event_stream_init::initSnapshotAndRegister, event_stream_init::initReject, event_stream_init::subscribeAdd, event_stream_init::subscribeRegister]
+    quint_runs: [event_stream_init_impl::debugDisabledSuppressesInitAndLoserDebugTest]
+    quint_invariants: [event_stream_init_impl::noDebugWhenDisabled]
+    quint_actions: [event_stream_init_impl::initInstall, event_stream_init_impl::initSnapshotAndRegister, event_stream_init_impl::initReject, event_stream_init_impl::subscribeAdd, event_stream_init_impl::subscribeRegister]
     mbt_excluded_reason: event_stream_init.qnt is a formal specification of concurrent lock separation, checked by quint test and quint run
     rust_tests: []
     pekko_sources:
@@ -563,17 +565,17 @@ negative_control_runs:
     ears_ids: [EARS-ES-007]
     breaks: [event_stream_logging::oneForwarder]
     mbt_replays: [mbt-replays/event-stream-logging-forwarder-split.json]
-  event_stream_init::bugCheckStoreSplitViolatesSingleWinnerTest:
+  event_stream_init_impl::bugCheckStoreSplitViolatesSingleWinnerTest:
     ears_ids: [EARS-ES-008]
-    breaks: [event_stream_init::atMostOneWinner, event_stream_init::atMostOneInitDebug, event_stream_init::onlyWinnerRegisters]
+    breaks: [event_stream_init_impl::atMostOneWinner, event_stream_init_impl::atMostOneInitDebug, event_stream_init_impl::onlyWinnerRegisters]
     mbt_excluded_reason: Broken mode. quint test observes the violation
-  event_stream_init::bugReverseSnapshotLosesSubscriberTest:
+  event_stream_init_impl::bugReverseSnapshotLosesSubscriberTest:
     ears_ids: [EARS-ES-009]
-    breaks: [event_stream_init::noLostRegistration]
+    breaks: [event_stream_init_impl::noLostRegistration]
     mbt_excluded_reason: Broken mode. quint test observes the violation
-  event_stream_init::bugInstallBeforeBoundaryCheckViolatesNoBoundaryTest:
+  event_stream_init_impl::bugInstallBeforeBoundaryCheckViolatesNoBoundaryTest:
     ears_ids: [EARS-ES-010]
-    breaks: [event_stream_init::noInstallWithoutBoundary]
+    breaks: [event_stream_init_impl::noInstallWithoutBoundary]
     mbt_excluded_reason: Broken mode. quint test observes the violation
   event_stream_unsubscribe_order::bugPublishFirstKeepsWatchTest:
     ears_ids: [EARS-ES-011]
@@ -583,34 +585,42 @@ negative_control_runs:
     ears_ids: [EARS-ES-011]
     breaks: [event_stream_unsubscribe_order::noWatchWithoutSubscription]
     mbt_replays: [mbt-replays/event-stream-unsubscribe-order-publish-first.json]
-  event_stream_unsubscriber::bugSystemWithoutUnsubscriberTest:
+  event_stream_unsubscriber_impl::bugSystemWithoutUnsubscriberTest:
     ears_ids: [EARS-ES-012]
-    breaks: [event_stream_unsubscriber::liveSubscribersAreWatched]
+    breaks: [event_stream_unsubscriber_impl::liveSubscribersAreWatched]
     mbt_excluded_reason: Broken mode. quint test observes the violation
-  event_stream_unsubscriber::bugSystemWithoutListenerTest:
+  event_stream_unsubscriber_impl::bugSystemWithoutListenerTest:
     ears_ids: [EARS-ES-012]
-    breaks: [event_stream_unsubscriber::liveSubscribersAreWatched]
+    breaks: [event_stream_unsubscriber_impl::liveSubscribersAreWatched]
     mbt_excluded_reason: Broken mode. quint test observes the violation
-  event_stream_unsubscriber::bugSystemKeepsStoppedSubscriberTest:
+  event_stream_unsubscriber_impl::bugSystemKeepsStoppedSubscriberTest:
     ears_ids: [EARS-ES-012]
-    breaks: [event_stream_unsubscriber::noStoppedSubscriber]
+    breaks: [event_stream_unsubscriber_impl::noStoppedSubscriber]
     mbt_excluded_reason: Broken mode. quint test observes the violation
-  event_stream_unsubscriber::bugLockToWatchRefusesTheDriverTest:
-    ears_ids: [EARS-ES-012]
-    breaks: [event_stream_unsubscriber::noRefusedLend]
-    mbt_excluded_reason: Broken mode. quint test observes the violation
-  event_stream_unsubscriber::bugOwnedOnlyKeepsAStoppedForeignSubscriberTest:
+  event_stream_unsubscriber_impl::bugOwnedOnlyKeepsAStoppedForeignSubscriberTest:
     ears_ids: [EARS-ES-013]
-    breaks: [event_stream_unsubscriber::liveSubscribersAreWatched, event_stream_unsubscriber::noStoppedSubscriber]
+    breaks: [event_stream_unsubscriber_impl::liveSubscribersAreWatched, event_stream_unsubscriber_impl::noStoppedSubscriber]
     mbt_excluded_reason: Broken mode. quint test observes the violation
-  event_stream_unsubscriber::bugNoUnregisterRecheckKeepsAStoppedSubscriberTest:
+  event_stream_unsubscriber_impl::bugNoUnregisterRecheckKeepsAStoppedSubscriberTest:
     ears_ids: [EARS-ES-014]
-    breaks: [event_stream_unsubscriber::noStoppedSubscriber]
+    breaks: [event_stream_unsubscriber_impl::noStoppedSubscriber]
     mbt_excluded_reason: Broken mode. quint test observes the violation
-  event_stream_unsubscriber::bugNoRegisterRecheckLeaksAWatchTest:
+  event_stream_unsubscriber_contract::bugStoppedSubscriberNotRemovedTest:
+    ears_ids: [EARS-ES-013]
+    breaks: [event_stream_unsubscriber_contract::terminatedSubscribersRemoved]
+    mbt_replays: [mbt-replays/event-stream-unsubscriber-contract-mutants.json]
+  event_stream_unsubscriber_contract::bugAlreadyTerminatedNotRemovedTest:
+    ears_ids: [EARS-ES-013]
+    breaks: [event_stream_unsubscriber_contract::terminatedSubscribersRemoved]
+    mbt_replays: [mbt-replays/event-stream-unsubscriber-contract-mutants.json]
+  event_stream_unsubscriber_contract::bugDoubleInitAcceptedTest:
+    ears_ids: [EARS-ES-012]
+    breaks: [event_stream_unsubscriber_contract::doubleInitRejected]
+    mbt_replays: [mbt-replays/event-stream-unsubscriber-contract-mutants.json]
+  event_stream_unsubscriber_contract::bugPartialUnsubscribeUnwatchesTest:
     ears_ids: [EARS-ES-014]
-    breaks: [event_stream_unsubscriber::noWatchWithoutSubscription]
-    mbt_excluded_reason: Broken mode. quint test observes the violation
+    breaks: [event_stream_unsubscriber_contract::liveSubscribersAreWatched]
+    mbt_replays: [mbt-replays/event-stream-unsubscriber-contract-mutants.json]
   actor_event_bus_order::bugSubscriptionOrderBreaksTheOrderTest:
     ears_ids: [EARS-ES-015]
     breaks: [actor_event_bus_order::publishFollowsTheOrder]
@@ -727,13 +737,13 @@ negative_control_runs:
     ears_ids: [EARS-ES-026]
     breaks: [event_stream_subscriptions::startedLoggersPublishStartDebug]
     mbt_excluded_reason: Broken mode. quint test observes the violation
-  event_stream_init::bugInitDebugEmittedWhenDisabledViolatesInvariantTest:
+  event_stream_init_impl::bugInitDebugEmittedWhenDisabledViolatesInvariantTest:
     ears_ids: [EARS-ES-027]
-    breaks: [event_stream_init::noDebugWhenDisabled]
+    breaks: [event_stream_init_impl::noDebugWhenDisabled]
     mbt_excluded_reason: Broken mode. quint test observes the violation
-  event_stream_init::bugRejectDebugEmittedWhenDisabledViolatesInvariantTest:
+  event_stream_init_impl::bugRejectDebugEmittedWhenDisabledViolatesInvariantTest:
     ears_ids: [EARS-ES-027]
-    breaks: [event_stream_init::noDebugWhenDisabled]
+    breaks: [event_stream_init_impl::noDebugWhenDisabled]
     mbt_excluded_reason: Broken mode. quint test observes the violation
   dead_letter_warning_subscription::bugDropDirectWarningTest:
     ears_ids: [EARS-ES-024]

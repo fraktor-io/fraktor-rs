@@ -423,7 +423,7 @@ fn a_message_that_a_run_leaves_at_the_boundary_during_a_look_is_work() {
   actor.tell("message", actor.no_sender());
 
   let other = Arc::clone(&executor);
-  let run_the_actor = move || assert!(other.run_one_without_poll(), "the actor passes its message on");
+  let run_the_actor = move || assert!(other.run_one_ready(), "the actor passes its message on");
   *boundary.behind_a_look.lock().unwrap() =
     Some(Box::new(move || thread::spawn(run_the_actor).join().expect("the other thread runs the actor")));
 

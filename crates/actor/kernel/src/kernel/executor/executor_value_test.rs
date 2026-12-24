@@ -37,6 +37,7 @@ use crate::kernel::dispatch::{
   mailbox::AcquireCell,
   message_queue::{BoundedQueue, MessageQueue},
 };
+use crate::kernel::event::EventStreamBus;
 use crate::kernel::tests::ChannelBoundary;
 use crate::kernel::tests::UnwindCatcher;
 
@@ -91,7 +92,6 @@ mod temporary_reply_mbt_test;
 mod termination_drive_handoff_mbt_test;
 mod tick_duration_warning_test;
 mod unnamed_child_names_test;
-mod unsubscriber_delivery_order_mbt_test;
 mod user_guardian_watch_test;
 mod waiting_run_test;
 
@@ -331,16 +331,11 @@ pub(super) fn observed_drain(executor: &Executor) {
     };
     run_popped_task(executor, task);
     observe_arrivals(executor);
-    assert!(
-      executor.inner.with(|s| s.pending_unsubscriber_debug.is_empty()),
-      "an unsubscriber debug event would leave the rest of the run unobserved"
-    );
   }
 }
 
 /// `ActorSystem::run_until_idle`, reading the queues after every task: the
-/// scheduler's due work first, then the executor's loop. The loop refuses to
-/// leave an unsubscriber debug event for the system to publish.
+/// scheduler's due work first, then the executor's loop.
 pub(super) fn observed_run_until_idle(system: &mut ActorSystem) {
   system.fire_due_scheduler_tasks_for_test();
   Executor::lend(system.executor_for_test(), observed_drain);
@@ -1550,50 +1545,6 @@ fn external_child_starts_under_a_suspended_parent_and_inherits_both_suspends() {
   executor.send_system(&parent, SystemMessage::Resume { cause: None });
   executor.run_until_idle();
   assert_eq!(*events.lock().unwrap(), ["started", "received"]);
-}
-
-fn deliver_subscription_notice(
-  executor: &mut Executor,
-  watcher: &ActorRef,
-  target: &ActorRef,
-  register: bool,
-  bus: &event::EventStreamBus,
-) {
-  let notice = event::UnsubscriberNotice {
-    unsubscriber: watcher.clone(),
-    subscriber: target.clone(),
-    register,
-    bus: bus.downgrade(),
-  };
-  executor.deliver(watcher.clone(), Message::new(notice), watcher.clone(), None);
-}
-
-#[test]
-fn stale_unregister_preserves_a_live_subscription_watch() {
-  let mut executor = death_watch_executor();
-  let watcher = executor.function_ref("unsubscriber", |_, _| panic!("notice reached the actor"));
-  let target = executor.try_spawn_user(Props::new(|| Guardian), None).unwrap();
-  let bus = event::EventStreamBus::new();
-  bus.subscribe(Some(target.clone()), event::EventClass::of::<i32>());
-  deliver_subscription_notice(&mut executor, &watcher, &target, true, &bus);
-  let pair = (watcher.clone(), target.clone());
-  assert!(executor.is_watching(&pair.0, &pair.1));
-  deliver_subscription_notice(&mut executor, &watcher, &target, false, &bus);
-  assert!(executor.is_watching(&pair.0, &pair.1));
-}
-
-#[test]
-fn stale_register_does_not_watch_a_live_actor_without_channels() {
-  let mut executor = death_watch_executor();
-  let watcher = executor.function_ref("unsubscriber", |_, _| panic!("notice reached the actor"));
-  let target = executor.try_spawn_user(Props::new(|| Guardian), None).unwrap();
-  let bus = event::EventStreamBus::new();
-  executor.watch(&watcher, &target);
-  let pair = (watcher.clone(), target.clone());
-  deliver_subscription_notice(&mut executor, &watcher, &target, false, &bus);
-  assert!(!executor.is_watching(&pair.0, &pair.1));
-  deliver_subscription_notice(&mut executor, &watcher, &target, true, &bus);
-  assert!(!executor.is_watching(&pair.0, &pair.1));
 }
 
 // Pekko's `FunctionRef` reports a `Watch` or an `Unwatch` that names it on both
@@ -8192,71 +8143,6 @@ mod full_bounded_mailbox {
   }
 }
 
-fn check_stop_releases_register_sender(same_stream: bool) {
-  let (finished, result) = mpsc::channel();
-  let driver = thread::spawn(move || {
-    stop_with_debug_in_flight(same_stream);
-    let _ = finished.send(());
-  });
-  assert!(
-    result.recv_timeout(dilated(Duration::from_secs(5))) != Err(mpsc::RecvTimeoutError::Timeout),
-    "stop_all waited for the Debug publication to return"
-  );
-  if let Err(cause) = driver.join() {
-    std_panic::resume_unwind(cause);
-  }
-}
-
-fn stop_with_debug_in_flight(same_stream: bool) {
-  use crate::kernel::event::{EventStreamBus, UnsubscriberNotice};
-
-  let executor = death_watch_executor();
-  let publishing_bus = EventStreamBus::new();
-  publishing_bus.set_debug(true);
-  let publishing_actor = executor.function_ref("publishing", |_: Option<&ActorRef>, _: Message| {});
-  let target = executor.dead_letters();
-  let register = |bus: &EventStreamBus, actor: &ActorRef, sender| {
-    let notice = UnsubscriberNotice {
-      bus: bus.downgrade(),
-      unsubscriber: actor.clone(),
-      subscriber: target.clone(),
-      register: true,
-    };
-    (actor.clone(), Message::new(notice), sender)
-  };
-  let (recipient, message, notice_sender) = register(&publishing_bus, &publishing_actor, target.clone());
-  executor.deliver(recipient, message, notice_sender, None);
-  let publication = executor.take_unsubscriber_debug().expect("the first Register produces watching");
-
-  // This sender is carried only by the second envelope once stop_all clears the
-  // executor's function refs. Its boundary lets us observe retention at shutdown.
-  let sender = executor.function_ref("registerSender", |_: Option<&ActorRef>, _: Message| {});
-  let boundary = Arc::downgrade(sender.boundary().unwrap());
-  if same_stream {
-    let (recipient, message, notice_sender) = register(&publishing_bus, &publishing_actor, sender);
-    executor.deliver(recipient, message, notice_sender, None);
-  } else {
-    let other_bus = EventStreamBus::new();
-    let other_actor = executor.function_ref("independent", |_: Option<&ActorRef>, _: Message| {});
-    let (recipient, message, notice_sender) = register(&other_bus, &other_actor, sender);
-    executor.deliver(recipient, message, notice_sender, None);
-  }
-  executor.stop_all();
-  assert!(boundary.upgrade().is_none(), "stop_all retained the sender of the second Register");
-  drop(publication);
-  assert!(!executor.run_one());
-}
-
-#[test]
-fn stop_all_releases_a_register_held_by_the_publishing_unsubscriber() {
-  check_stop_releases_register_sender(true);
-}
-
-#[test]
-fn stop_all_releases_another_streams_register_during_debug_publication() {
-  check_stop_releases_register_sender(false);
-}
-
 #[test]
 fn owns_recognizes_stopped_function_refs_and_rejects_foreign_dead_letters_and_dropped_system() {
   let executor = death_watch_executor();
@@ -10659,7 +10545,6 @@ fn stop_all_has_a_single_caller() {
 
 mod parallel_isolation_c1_to_c4_tests {
   use super::*;
-  use crate::kernel::event::EventStreamBus;
 
   struct IdleActor;
 
@@ -10729,39 +10614,6 @@ mod parallel_isolation_c1_to_c4_tests {
 
     let _a_released = guard_a.finish();
     assert!(flag_a.load(Ordering::Acquire), "thread A's own finish must mark its after_run flag");
-  }
-
-  /// C4 (#1224, #2197): `pending_unsubscriber_debug` is a FIFO `VecDeque` so
-  /// two consecutive holds/resumes preserve both events without overwriting.
-  #[test]
-  fn c4_pending_unsubscriber_debug_preserves_two_consecutive_items() {
-    let executor = new_executor("IsolationC4");
-    let actor_a = executor.try_spawn_user(Props::new(|| IdleActor), None).unwrap();
-    let actor_b = executor.try_spawn_user(Props::new(|| IdleActor), None).unwrap();
-    executor.run_until_idle();
-
-    let bus = EventStreamBus::new();
-    executor.hold_unsubscriber_debug(
-      bus.clone(),
-      String::from("first"),
-      UnsubscriberFollowUp {
-        unsubscriber: actor_a.clone(),
-        subscriber: actor_a.clone(),
-        bus: bus.clone(),
-        register: true,
-      },
-    );
-    executor.hold_unsubscriber_debug(
-      bus.clone(),
-      String::from("second"),
-      UnsubscriberFollowUp { unsubscriber: actor_b.clone(), subscriber: actor_b.clone(), bus, register: true },
-    );
-
-    let first = executor.take_unsubscriber_debug().expect("first debug item preserved");
-    let second = executor.take_unsubscriber_debug().expect("second debug item preserved");
-    assert_eq!(first.unsubscriber, actor_a);
-    assert_eq!(second.unsubscriber, actor_b);
-    assert!(executor.take_unsubscriber_debug().is_none(), "queue is empty after draining both items");
   }
 }
 

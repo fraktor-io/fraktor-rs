@@ -366,7 +366,7 @@ impl Bench {
       | "notice" => {
         let root = RootActorPath::new(Address::new("fraktor", "dispatcher-tickets-mbt"));
         let actor = next_actor_ref(ActorPath::from_root(root), Arc::new(NoOpBoundary));
-        return self.reserve(states, at, "g", ManualTask::CompleteDebug(actor));
+        return self.reserve(states, at, "g", ManualTask::UserGuardianSupervise(actor));
       },
       | "take" => {
         let ticket = self.keeper.kept.lock().pop_front().expect("the trace takes a ticket the executor kept");

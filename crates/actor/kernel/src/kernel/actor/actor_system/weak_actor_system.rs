@@ -658,19 +658,11 @@ impl WeakActorSystem {
       .is_some_and(|owner| Executor::lend(&owner, |executor| executor.function_ref_is_watching(watcher, target)))
   }
 
-  /// Starts the unsubscriber of the event stream whose table is `bus`, a
-  /// handle like [`function_ref`](Self::function_ref), and records the
-  /// table in the same borrow, so the executor knows which notices the
-  /// unsubscriber waits for before it watches any subscriber.
-  pub(crate) fn unsubscriber_ref<H>(&self, name: &str, bus: &EventStreamBusWeak, handler: H) -> ActorRef
-  where
-    H: Fn(Option<&ActorRef>, Message) + Send + Sync + 'static,
-  {
-    Executor::lend(&self.upgrade(), |executor| {
-      let unsubscriber = executor.function_ref(name, handler);
-      executor.record_unsubscriber(&unsubscriber, bus);
-      unsubscriber
-    })
+  /// Spawns the `/system` unsubscriber actor for the event stream whose
+  /// subscription table is `bus` on `pekko.actor.internal-dispatcher`
+  /// (`event/EventStreamUnsubscriber.scala:85-90`).
+  pub(crate) fn start_event_stream_unsubscriber(&self, name: &str, bus: EventStreamBusWeak, debug: bool) -> ActorRef {
+    Executor::lend(&self.upgrade(), |executor| executor.start_event_stream_unsubscriber(name, bus, debug))
   }
 
   /// Registers `callback` to run with the handle of every actor that stops.
@@ -884,28 +876,9 @@ impl WeakActorSystem {
   /// nothing is left. So the call does not end while the handling of a
   /// repeating timer's message takes longer than the period of the timer.
   pub fn run_until_idle(&self) {
-    // The upgraded executor is held for the whole call: a drain can
-    // leave an unsubscriber debug event waiting, and its publication
-    // can outlive the strong system handle, which the publisher is
-    // allowed to drop from a subscriber's handler.
     let executor = self.upgrade();
-    let drain = |executor: &Executor| {
-      executor.run_until_idle();
-      executor.take_unsubscriber_debug()
-    };
-    executor.fire_due_tasks_around(|| loop {
-      executor.drain_internal_tasks();
-      let mut pending = Executor::lend(&executor, drain);
-      while let Some(publication) = pending {
-        if !publication.publish(Some(&executor)) {
-          executor.drain_internal_tasks();
-          return;
-        }
-        pending = Executor::lend(&executor, drain);
-      }
-      if !executor.has_internal_tasks() {
-        return;
-      }
+    executor.fire_due_tasks_around(|| {
+      Executor::drain(&executor, |executor| executor.run_until_idle());
     });
   }
 
@@ -980,32 +953,7 @@ impl WeakActorSystem {
   }
 
   pub(super) fn drive_one(executor: &Arc<Executor>) -> bool {
-    let mut delivered = false;
-    let mut first = true;
-    loop {
-      let (step_delivered, publication) = if first {
-        Executor::lend(executor, |executor| {
-          let step_delivered = executor.run_one();
-          (step_delivered, executor.take_unsubscriber_debug())
-        })
-      } else {
-        Executor::lend(executor, |executor| {
-          let step_delivered = executor.run_one_without_poll();
-          (step_delivered, executor.take_unsubscriber_debug())
-        })
-      };
-      first = false;
-      delivered = delivered || step_delivered;
-      match publication {
-        | Some(publication) => {
-          publication.publish(Some(executor));
-          if delivered {
-            return true;
-          }
-        },
-        | None => return delivered,
-      }
-    }
+    Executor::lend(executor, |executor| executor.run_one())
   }
 
   /// Returns whether the actor system has finished startup initialization.
