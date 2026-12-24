@@ -11420,10 +11420,13 @@ mod active_runs_termination_c7_tests {
   fn a_waiting_caller_finds_the_end_due_after_a_termination_callback() {
     let executor = new_executor("DueAfterACallback");
     let reference = executor.function_ref("function", |_, _| {});
+    let target = reference.clone();
     let shared = Arc::downgrade(&executor.shared);
-    executor.on_termination(move |_| {
-      let executor = shared.upgrade().unwrap();
-      executor.stop(&executor.system_guardian);
+    executor.on_termination(move |terminated| {
+      if terminated == &target {
+        let executor = shared.upgrade().unwrap();
+        executor.stop(&executor.system_guardian);
+      }
     });
     end_that_waits_for_a_hook(&executor);
 

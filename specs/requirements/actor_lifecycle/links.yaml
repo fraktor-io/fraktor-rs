@@ -878,11 +878,14 @@ scenarios:
     - actor_liveness::aRequestToStopGoesFirstTest
     - actor_liveness::aFrameOutlivesTheEndOfTheSystemTest
     - actor_liveness::anActorThatIsCutOffBetweenTwoMessagesHasEndedTest
+    - actor_liveness::guardianLivesUntilItEndsTest
     quint_invariants:
     - actor_liveness::anOpenMailboxMeansLive
+    - actor_liveness::lookupMatchesParentContainer
     - actor_liveness::codeRunsInALiveActor
     - actor_liveness::whoIsToldFindsItEnded
     - actor_liveness::anEndIsFinal
+    - actor_liveness::guardianLivenessMatchesTold
     quint_actions:
     - actor_liveness::sends
     - actor_liveness::asksToStop
@@ -893,6 +896,7 @@ scenarios:
     - actor_liveness::postStopReturns
     - actor_liveness::closes
     - actor_liveness::leaves
+    - actor_liveness::parentRemoves
     - actor_liveness::cutsOff
     mbt_replays:
     - mbt-replays/actor-liveness.json
@@ -1001,6 +1005,23 @@ negative_control_runs:
     - mbt-replays/actor-liveness-mutants.json
     pekko_sources:
     - actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:247-276
+  actor_liveness::bugLookupAsksForLiveActorTest:
+    ears_ids:
+    - EARS-LC-023
+    breaks:
+    - actor_liveness::lookupMatchesParentContainer
+    mbt_replays:
+    - mbt-replays/actor-liveness-mutants.json
+    pekko_sources:
+    - actor/src/main/scala/org/apache/pekko/actor/ActorRefProvider.scala:636-661
+  actor_liveness::bugGuardianCalledEndedWhileRunningTest:
+    ears_ids:
+    - EARS-LC-023
+    breaks:
+    - actor_liveness::guardianLivenessMatchesTold
+    mbt_excluded_reason: Broken mode. quint test observes the violation
+    pekko_sources:
+    - actor/src/main/scala/org/apache/pekko/actor/ActorRefProvider.scala:545-605
   # The stop_frees_name mutant (scripts/quint_fixtures/child_name_reservation.py) loses the child before its termination.
   child_name_reservation::reservedNameTest:
     ears_ids:

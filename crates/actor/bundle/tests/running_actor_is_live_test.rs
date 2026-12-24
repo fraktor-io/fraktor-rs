@@ -286,7 +286,7 @@ fn the_coordinated_shutdown_waits_for_an_actor_between_two_messages() {
   running.drive_until("the shutdown goes on after the end of the actor", |_| is_in_next_phase.load(Ordering::SeqCst));
 }
 
-// These have no mailbox here, so their answers do not depend on a run.
+// These have no mailbox here, so their answers do not depend on a run (#2574).
 #[test]
 fn references_without_a_mailbox_keep_their_answers() {
   let mut system = ActorSystem::new("ReferencesAsked", Arc::new(ChannelBoundary::new()));
@@ -294,15 +294,126 @@ fn references_without_a_mailbox_keep_their_answers() {
   let elsewhere = other.actor_of(Props::new(|| Quiet));
   let function = system.function_ref("function", |_: Option<&ActorRef>, _: Message| {});
   let nobody = system.resolve_actor_ref(&function.path().with_child("nobody"));
-  let guardian = system.resolve_actor_ref(&function.path().parent());
+  let system_guardian = system.resolve_actor_ref(&function.path().parent());
+  let root_guardian = system.resolve_actor_ref(&system_guardian.path().parent());
+  let user_guardian = system.resolve_actor_ref(&root_guardian.path().with_child("user"));
 
   assert!(system.is_actor_terminated(&nobody));
   assert!(!system.is_actor_terminated(&function));
-  // Both are live, and their handles say so (#2574).
-  assert!(!elsewhere.is_terminated() && !guardian.is_terminated());
-  assert!(system.is_actor_terminated(&elsewhere) && system.is_actor_terminated(&guardian));
+  // Running guardians and a live actor of another system are not terminated (#2574).
+  assert!(!elsewhere.is_terminated() && !system_guardian.is_terminated());
+  assert!(!system.is_actor_terminated(&elsewhere));
+  assert!(!system.is_actor_terminated(&root_guardian));
+  assert!(!system.is_actor_terminated(&user_guardian));
+  assert!(!system.is_actor_terminated(&system_guardian));
+
+  // Once the other system's actor stops, is_actor_terminated answers true.
+  other.stop(&elsewhere);
+  other.run_until_idle();
+  assert!(system.is_actor_terminated(&elsewhere));
 
   // Nothing can be below it, so it waits for nobody (#2508).
   system.stop(&function);
   assert!(system.is_actor_terminated(&function));
+
+  // Once the system terminates, its guardians are terminated.
+  system.terminate();
+  system.run_until_idle();
+  assert!(system.is_actor_terminated(&user_guardian));
+  assert!(system.is_actor_terminated(&system_guardian));
+  assert!(system.is_actor_terminated(&root_guardian));
+  other.terminate();
+}
+
+#[test]
+fn ask_reply_address_is_not_terminated_until_ask_ends() {
+  struct HoldReply {
+    sender_tx: Mutex<Option<mpsc::Sender<ActorRef>>>,
+  }
+  impl Actor for HoldReply {
+    fn receive(&mut self, context: &mut ActorContext<'_>, _message: Message) -> Result<(), ActorError> {
+      let sender = context.sender();
+      if let Some(tx) = self.sender_tx.lock().unwrap().take() {
+        tx.send(sender).ok();
+      }
+      Ok(())
+    }
+  }
+
+  let mut system = ActorSystem::new("AskReplyLiveness", Arc::new(ChannelBoundary::new()));
+  let (tx, rx) = mpsc::channel();
+  let tx = Arc::new(Mutex::new(Some(tx)));
+  let responder = system.actor_of(Props::new({
+    let tx = Arc::clone(&tx);
+    move || HoldReply { sender_tx: Mutex::new(tx.lock().unwrap().take()) }
+  }));
+  let handle = responder.ask("ping");
+  system.run_until_idle();
+  let reply_ref = rx.recv().expect("responder received ask sender");
+
+  assert!(!system.is_actor_terminated(&reply_ref), "pending ask reply address must not be terminated");
+  reply_ref.tell("pong", reply_ref.no_sender());
+  system.run_until_idle();
+  assert!(system.is_actor_terminated(&reply_ref), "completed ask reply address must be terminated");
+  drop(handle);
+  system.terminate();
+}
+
+#[test]
+fn actor_event_bus_keeps_cross_system_actor_and_own_guardian_until_terminated() {
+  let mut system = ActorSystem::new("BusHome2574", Arc::new(ChannelBoundary::new()));
+  let mut other = ActorSystem::new("BusOther2574", Arc::new(ChannelBoundary::new()));
+  let received = Arc::new(AtomicUsize::new(0));
+  let received_for_actor = Arc::clone(&received);
+  let elsewhere = other.function_ref("elsewhere", move |_: Option<&ActorRef>, msg: Message| {
+    if msg.is::<u32>() {
+      received_for_actor.fetch_add(1, Ordering::SeqCst);
+    }
+  });
+  let classifier = system.dead_letters();
+  let mut bus = ActorEventBus::new(system.downgrade(), system.event_stream(), "CrossSystem.Bus", false, {
+    let classifier = classifier.clone();
+    move |_: &u32| classifier.clone()
+  });
+
+  assert!(bus.subscribe(elsewhere.clone(), classifier.clone()));
+  assert!(!bus.subscribe(elsewhere, classifier.clone()), "cross-system subscriber must stay subscribed");
+  bus.publish(&7_u32);
+  other.run_until_idle();
+  assert_eq!(received.load(Ordering::SeqCst), 1, "cross-system subscriber must receive published events");
+
+  let top = system.actor_of(Props::new(|| Quiet));
+  let user_guardian = system.resolve_actor_ref(&top.path().parent());
+  assert!(bus.subscribe(user_guardian.clone(), classifier.clone()));
+  assert!(!bus.subscribe(user_guardian.clone(), classifier.clone()), "own guardian must stay subscribed while running");
+
+  system.terminate();
+  system.run_until_idle();
+  assert!(!bus.unsubscribe(&user_guardian, &classifier), "guardian must be unsubscribed once it terminates");
+  other.terminate();
+}
+
+#[test]
+fn coordinated_shutdown_termination_task_waits_for_own_guardian() {
+  let mut system = ActorSystem::new("ShutdownGuardian2574", Arc::new(ChannelBoundary::new()));
+  let top = system.actor_of(Props::new(|| Quiet));
+  let user_guardian = system.resolve_actor_ref(&top.path().parent());
+  let shutdown = system.register_extension(&CoordinatedShutdownId).expect("shutdown extension");
+  shutdown.add_actor_termination_task("before-service-unbind", "wait-user-guardian", &user_guardian, None).unwrap();
+  let reached_next_phase = Arc::new(AtomicBool::new(false));
+  let next_flag = Arc::clone(&reached_next_phase);
+  shutdown
+    .add_task("service-unbind", "after-guardian", move || async move {
+      next_flag.store(true, Ordering::SeqCst);
+      Ok(())
+    })
+    .unwrap();
+
+  drop(shutdown.run(UnknownReason));
+  system.run_until_idle();
+  assert!(
+    !reached_next_phase.load(Ordering::SeqCst),
+    "coordinated shutdown must wait for a running guardian rather than ending immediately"
+  );
+  system.terminate();
 }

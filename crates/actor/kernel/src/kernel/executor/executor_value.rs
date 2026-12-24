@@ -5081,6 +5081,7 @@ impl SharedTables {
       return;
     }
     self.notify_non_cell_watchers(guardian, true, false);
+    self.run_termination_callbacks(guardian);
   }
 
   /// Asks `watcher` to stop watching `target`, in the watcher's own run as
@@ -6898,8 +6899,24 @@ impl SharedTables {
     );
   }
 
-  /// Returns whether `target` can still be watched for its end.
+  /// Returns whether `target` is live (has not terminated), as Pekko's
+  /// `ActorRef.isTerminated` asks the reference itself
+  /// (`ActorRef.scala:361`, `dungeon/Dispatch.scala:71`,
+  /// `ActorRefProvider.scala:545-605`, `pattern/AskSupport.scala:648`).
   pub(super) fn is_live(&self, target: &ActorRef) -> bool {
+    if self.owns(target) || self.is_guardian(target) {
+      return self.is_live_own(target);
+    }
+    if let Some(owner) = target.system_tables() {
+      return owner.is_live_own(target);
+    }
+    !target.is_terminated()
+  }
+
+  fn is_live_own(&self, target: &ActorRef) -> bool {
+    if self.is_guardian(target) {
+      return !self.is_terminated() && self.is_untold_guardian(target);
+    }
     self.inner.with(|s| s.has_live_actor(target.key()) || s.function_refs.contains(target))
   }
 
