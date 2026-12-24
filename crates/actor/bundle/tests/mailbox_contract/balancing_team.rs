@@ -31,7 +31,7 @@ use quint_connect::{runner::run_test, Result};
 use crate::{
   activity::Activity,
   cast::{Answers, Command, Event, House, Note, Pool, Work, Worker},
-  replay::{assert_each_is_caught, Broken, Outcome, Picks, Replay, SharedLog, Stage, Walks},
+  replay::{assert_each_is_caught, Broken, Outcome, Picks, Replay, SharedLog, Stage, Walks, UNASKED},
   separate_mailboxes::{Item, Seen},
 };
 
@@ -149,6 +149,10 @@ impl Stage for BalancingTeam {
   fn observation(&self) -> Seen {
     self.seen.clone()
   }
+
+  fn house(&mut self) -> &mut House {
+    &mut self.members.as_mut().expect("a walk starts with `init`").house
+  }
 }
 
 const WALKS: Walks = Walks { spec: "mailbox_ownership", init: "init", step: "settledTeamStep", count: 150, steps: 25 };
@@ -173,12 +177,22 @@ fn a_balancing_team_on_a_thread_pool_shares_one_mailbox() {
 }
 
 const BROKEN: [Broken; 4] = [
-  Broken { init: "initBugMembersApart", step: "settledTeamStep", count: 60, caught: &[("beginMessage", &["handled"])] },
+  Broken {
+    init: "initBugMembersApart",
+    step: "settledTeamStep",
+    count: 60,
+    caught: &[
+      ("beginMessage", &["handled"]),
+      ("sendTo", &[UNASKED]),
+      ("returnFrom", &[UNASKED]),
+      ("resumeActor", &[UNASKED]),
+    ],
+  },
   Broken {
     init: "init",
     step: "any { settledTeamStep, stopBugEmptiesTheTeam }",
-    count: 60,
-    caught: &[("beginMessage", &["handled"])],
+    count: 600,
+    caught: &[("beginMessage", &["handled"]), ("resumeActor", &[UNASKED])],
   },
   Broken {
     init: "init",

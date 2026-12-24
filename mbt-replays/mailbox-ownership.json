@@ -6,7 +6,8 @@
   "role": "positive",
   "mode": "quint-connect",
   "negative_controls": [
-    "mailbox-ownership-mutants"
+    "mailbox-ownership-mutants",
+    "mailbox-ownership-early-start"
   ],
   "package": "fraktor-actor",
   "target": "mailbox_contract",

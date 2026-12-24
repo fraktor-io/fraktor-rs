@@ -24,6 +24,8 @@ use quint_connect::{
 };
 use serde::{de::DeserializeOwned, Deserialize, Deserializer};
 
+use crate::cast::House;
+
 /// Real actors that perform the actions of a spec.
 pub(crate) trait Stage {
   type Observation: Observation;
@@ -35,10 +37,19 @@ pub(crate) trait Stage {
   fn perform(&mut self, action: &str, picks: Picks<'_>) -> Result<()>;
 
   fn observation(&self) -> Self::Observation;
+
+  /// Where the actors of the walk live.
+  fn house(&mut self) -> &mut House;
 }
 
 /// What the actors of a stage have shown so far.
-pub(crate) trait Observation: Clone + Debug + PartialEq + DeserializeOwned {
+pub(crate) trait Observation: Clone + Debug + PartialEq {
+  /// The variables of the spec.
+  type Model: DeserializeOwned;
+
+  /// Says what the actors of the spec have shown, and whether they show more before a user acts.
+  fn of_spec(model: Self::Model) -> (Self, bool);
+
   /// Names the parts in which the two differ.
   fn differences(&self, other: &Self) -> Vec<&'static str>;
 }
@@ -76,37 +87,48 @@ pub(crate) struct SharedLog(Rc<RefCell<Log>>);
 
 pub(crate) struct Replay<S> {
   stage: S,
+  /// The system at rest has shown something that no step of the spec has asked for yet.
+  has_more: bool,
   log: SharedLog,
 }
 
 impl<S: Stage> Replay<S> {
   pub(crate) fn new(stage: S, log: &SharedLog) -> Self {
-    Self { stage, log: log.clone() }
+    Self { stage, has_more: false, log: log.clone() }
   }
 }
 
 #[derive(Debug)]
 pub(crate) struct Seen<O> {
   observation: O,
+  /// More is to come in the spec, or has come from the system.
+  has_more: bool,
   log: Option<SharedLog>,
 }
 
-impl<'de, O: Deserialize<'de>> Deserialize<'de> for Seen<O> {
+impl<'de, O: Observation> Deserialize<'de> for Seen<O> {
   fn deserialize<D: Deserializer<'de>>(deserializer: D) -> result::Result<Self, D::Error> {
-    O::deserialize(deserializer).map(|observation| Self { observation, log: None })
+    let (observation, has_more) = O::of_spec(O::Model::deserialize(deserializer)?);
+    Ok(Self { observation, has_more, log: None })
   }
 }
+
+/// Names a difference that is no part of an observation: the spec has nothing more to show before a
+/// user acts, and the system has shown more.
+pub(crate) const UNASKED: &str = "unasked";
 
 impl<O: Observation> PartialEq for Seen<O> {
   /// Records a difference and reports agreement, so that the replay reaches every walk.
   fn eq(&self, other: &Self) -> bool {
-    let Some(log) = self.log.as_ref().or(other.log.as_ref()) else {
-      return self.observation == other.observation;
-    };
+    let (spec, system) = if self.log.is_none() { (self, other) } else { (other, self) };
+    let mut parts = spec.observation.differences(&system.observation);
+    if system.has_more && !spec.has_more {
+      parts.push(UNASKED);
+    }
+    let Some(log) = &system.log else { return parts.is_empty() };
     let mut log = log.0.borrow_mut();
-    if !log.diverged && self.observation != other.observation {
-      let divergence =
-        Divergence { action: log.current.clone(), parts: self.observation.differences(&other.observation) };
+    if !log.diverged && !parts.is_empty() {
+      let divergence = Divergence { action: log.current.clone(), parts };
       log.divergences.insert(divergence);
       log.diverged = true;
     }
@@ -116,7 +138,7 @@ impl<O: Observation> PartialEq for Seen<O> {
 
 impl<S: Stage> State<Replay<S>> for Seen<S::Observation> {
   fn from_driver(driver: &Replay<S>) -> Result<Self> {
-    Ok(Self { observation: driver.stage.observation(), log: Some(driver.log.clone()) })
+    Ok(Self { observation: driver.stage.observation(), has_more: driver.has_more, log: Some(driver.log.clone()) })
   }
 }
 
@@ -124,7 +146,7 @@ impl<S: Stage> Driver for Replay<S> {
   type State = Seen<S::Observation>;
 
   fn config() -> Config {
-    Config { state: &["s", "observed"], nondet: &[] }
+    Config { state: &[], nondet: &[] }
   }
 
   fn step(&mut self, step: &Step) -> Result {
@@ -138,10 +160,12 @@ impl<S: Stage> Driver for Replay<S> {
     let skipped = log.diverged;
     drop(log);
     match (skipped, starts) {
-      | (true, _) => Ok(()),
-      | (false, true) => self.stage.start(),
-      | (false, false) => self.stage.perform(&step.action_taken, Picks(step)),
+      | (true, _) => return Ok(()),
+      | (false, true) => self.stage.start()?,
+      | (false, false) => self.stage.perform(&step.action_taken, Picks(step))?,
     }
+    self.has_more = self.stage.house().has_unasked_events()?;
+    Ok(())
   }
 }
 
@@ -198,7 +222,7 @@ impl Outcome {
 
   /// Checks that some walk differs from the system, and that each one does so first at a place in
   /// `caught`.
-  fn assert_divergence(&self, caught: &[Place]) {
+  pub(crate) fn assert_divergence(&self, caught: &[Place]) {
     let found = &self.log.divergences;
     let broken = format!("`{}` from `{}`", self.walks.step, self.walks.init);
     assert!(!found.is_empty(), "{broken} agrees with the system");

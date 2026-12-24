@@ -17,25 +17,57 @@
 //! Replays `mailbox_throughput.qnt` against two actors on a dispatcher with one thread of a thread pool.
 //! The head of the spec says why no fork-join pool is replayed.
 
-use std::sync::Arc;
+use std::{
+  collections::{BTreeMap, BTreeSet},
+  sync::Arc,
+};
 
 use fraktor_actor_kernel::kernel::{
   actor::{actor_ref::ActorRef, dispatch_settings::DispatchSettings},
   dispatch::Throughput,
 };
 use quint_connect::{runner::run_test, Result};
+use serde::Deserialize;
 
 use crate::{
   activity::Activity,
   cast::{Answers, Command, Event, House, Pool, Work, Worker},
-  replay::{assert_each_is_caught, Broken, Observation, Outcome, Picks, Replay, SharedLog, Stage, Walks},
+  replay::{assert_each_is_caught, Broken, Observation, Outcome, Picks, Replay, SharedLog, Stage, Walks, UNASKED},
 };
 
 const ONE_THREAD: &str = "one-thread";
 const THROUGHPUT: u32 = 2;
 
+#[derive(Deserialize)]
+struct Contract {
+  observed: Vec<String>,
+  waiting: BTreeMap<String, i64>,
+  running: BTreeSet<String>,
+}
+
+#[derive(Deserialize)]
+struct Thread {
+  turn: String,
+  line: Vec<String>,
+}
+
+#[derive(Deserialize)]
+pub(crate) struct Model {
+  s: Contract,
+  thread: Thread,
+}
+
 /// The actors in the order in which they began to handle a message.
 impl Observation for Vec<String> {
+  type Model = Model;
+
+  /// The thread is free, and an actor that has it or waits for it has a message.
+  fn of_spec(Model { s, thread }: Model) -> (Self, bool) {
+    let has_message = |actor| s.waiting.get(actor).is_some_and(|count| *count > 0);
+    let has_more = s.running.is_empty() && thread.line.iter().chain([&thread.turn]).any(has_message);
+    (s.observed, has_more)
+  }
+
   fn differences(&self, other: &Self) -> Vec<&'static str> {
     if self == other {
       Vec::new()
@@ -103,6 +135,10 @@ impl Stage for SharedThread {
   fn observation(&self) -> Vec<String> {
     self.began.clone()
   }
+
+  fn house(&mut self) -> &mut House {
+    &mut self.pair.as_mut().expect("a walk starts with `init`").house
+  }
 }
 
 const WALKS: Walks = Walks { spec: "mailbox_throughput", init: "init", step: "settledStep", count: 150, steps: 30 };
@@ -131,7 +167,7 @@ const BROKEN: [Broken; 2] = [
     init: "init",
     step: "any { settledStep, turnBugForgetsActor }",
     count: 150,
-    caught: &[("messageBegins", &["began"])],
+    caught: &[("turnBugForgetsActor", &[UNASKED]), ("handlerReturns", &[UNASKED]), ("messageBegins", &["began"])],
   },
 ];
 

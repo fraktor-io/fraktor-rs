@@ -307,7 +307,10 @@ module mailbox_ownership {
 
   action stopBugEmptiesTheTeam = {
     nondet actor = Team.oneOf()
-    all { actor.in(s.running), change(stop(s, actor), waiting.set("team", List())) }
+    all {
+      actor.in(s.running), Team.forall(x => not(canBegin(x))),
+      change(stop(s, actor), waiting.set("team", List())),
+    }
   }
 
   // The member handles the message and leaves it in the mailbox.
@@ -386,7 +389,8 @@ module mailbox_ownership {
       .expect(not(canBegin("q")) and not(teamKeepsEveryMessage(s, quiet)))
 
   run stopBugEmptiesTheTeamTest =
-    init.then(sendTo("p")).then(beginMessage("p")).then(sendTo("q")).then(stopBugEmptiesTheTeam)
+    init.then(sendTo("p")).then(beginMessage("p")).then(sendTo("q")).then(beginMessage("q"))
+      .then(sendTo("q")).then(stopBugEmptiesTheTeam).then(handlerReturns)
       .expect(not(teamKeepsEveryMessage(s, quiet)))
 
   run beginBugLeavesTheMessageTest =

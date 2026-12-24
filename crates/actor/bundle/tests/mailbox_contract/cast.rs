@@ -318,21 +318,35 @@ impl House {
   }
 
   /// Waits for an event that has to come while the system is not at rest.
-  pub(crate) fn next_event(&self) -> Result<Event> {
+  pub(crate) fn next_event(&mut self) -> Result<Event> {
+    if let Some(event) = self.early.pop_front() {
+      return Ok(event);
+    }
     Ok(Self::checked(self.events.recv_timeout(self.limit)?))
   }
 
   /// Returns the next event that has been reported, or `None` without waiting.
-  pub(crate) fn reported_event(&self) -> Option<Event> {
-    self.events.try_recv().ok().map(Self::checked)
+  pub(crate) fn reported_event(&mut self) -> Option<Event> {
+    self.early.pop_front().or_else(|| self.events.try_recv().ok().map(Self::checked))
+  }
+
+  /// Keeps what the system at rest has reported.
+  fn collect_events(&mut self) -> Result<()> {
+    self.await_rest()?;
+    self.early.extend(self.events.try_iter().map(Self::checked));
+    Ok(())
+  }
+
+  /// Says whether the system at rest has shown something that the replay has not taken. The end of a
+  /// handler does not count, because the replay asks for each one.
+  pub(crate) fn has_unasked_events(&mut self) -> Result<bool> {
+    self.collect_events()?;
+    Ok(self.early.iter().any(|event| !matches!(event, Event::Ended)))
   }
 
   /// Returns the first event of the system at rest that `wanted` accepts, and keeps the others.
   pub(crate) fn pick_event(&mut self, wanted: impl Fn(&Event) -> bool) -> Result<Option<Event>> {
-    self.await_rest()?;
-    while let Some(event) = self.reported_event() {
-      self.early.push_back(event);
-    }
+    self.collect_events()?;
     let position = self.early.iter().position(wanted);
     Ok(position.and_then(|position| self.early.remove(position)))
   }

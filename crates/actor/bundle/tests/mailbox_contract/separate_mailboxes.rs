@@ -17,7 +17,11 @@
 //! Replays the ordinary actors of `mailbox_ownership.qnt`: two actors with bounded mailboxes on one
 //! dispatcher, each below a supervisor of its own.
 
-use std::{collections::BTreeMap, result, sync::Arc};
+use std::{
+  collections::{BTreeMap, BTreeSet},
+  result,
+  sync::Arc,
+};
 
 use fraktor_actor_kernel::kernel::{
   actor::{
@@ -34,7 +38,7 @@ use serde::Deserialize;
 use crate::{
   activity::Activity,
   cast::{Answers, Command, Event, House, Note, Pool, Reports, Work, Worker},
-  replay::{assert_each_is_caught, Broken, Observation, Outcome, Picks, Replay, SharedLog, Stage, Walks},
+  replay::{assert_each_is_caught, Broken, Observation, Outcome, Picks, Replay, SharedLog, Stage, Walks, UNASKED},
 };
 
 const BOUNDED: &str = "bounded-for-one";
@@ -66,7 +70,32 @@ impl Default for Seen {
   }
 }
 
+#[derive(Deserialize)]
+struct Contract {
+  observed: Seen,
+  running: BTreeSet<String>,
+  suspended: BTreeSet<String>,
+  stopped: BTreeSet<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct Model {
+  s: Contract,
+  mailbox_of: BTreeMap<String, String>,
+  waiting: BTreeMap<String, Vec<Item>>,
+}
+
 impl Observation for Seen {
+  type Model = Model;
+
+  /// `canBegin` of the spec for any actor.
+  fn of_spec(Model { s, mailbox_of, waiting }: Model) -> (Self, bool) {
+    let is_free = |actor| ![&s.running, &s.suspended, &s.stopped].iter().any(|held| held.contains(actor));
+    let has_more = mailbox_of.iter().any(|(actor, mailbox)| is_free(actor) && !waiting[mailbox].is_empty());
+    (s.observed, has_more)
+  }
+
   fn differences(&self, other: &Self) -> Vec<&'static str> {
     let parts = [("handled", self.handled != other.handled), ("deadLetters", self.dead_letters != other.dead_letters)];
     parts.into_iter().filter(|(_, differs)| *differs).map(|(name, _)| name).collect()
@@ -127,13 +156,15 @@ impl Pair {
 
 struct SeparateMailboxes {
   pool: Pool,
+  /// Makes the system break the contract: a failed actor goes on before the replay resumes it.
+  resumes_early: bool,
   seen: Seen,
   pair: Option<Pair>,
 }
 
 impl SeparateMailboxes {
   fn new(pool: Pool) -> Self {
-    Self { pool, seen: Seen::default(), pair: None }
+    Self { pool, resumes_early: false, seen: Seen::default(), pair: None }
   }
 }
 
@@ -169,7 +200,11 @@ impl Stage for SeparateMailboxes {
       | "failIn" => {
         pair.controls.remove(&name).expect("the handler runs").send(Command::Fail)?;
         pair.house.await_failure(&target)?;
+        if self.resumes_early {
+          pair.house.decide(&target, Directive::Resume)?;
+        }
       },
+      | "resumeActor" if self.resumes_early => {},
       | "resumeActor" => pair.house.decide(&target, Directive::Resume)?,
       | "stopIn" => {
         let control = pair.controls.remove(&name).expect("the handler runs");
@@ -186,6 +221,10 @@ impl Stage for SeparateMailboxes {
 
   fn observation(&self) -> Seen {
     self.seen.clone()
+  }
+
+  fn house(&mut self) -> &mut House {
+    &mut self.pair.as_mut().expect("a walk starts with `init`").house
   }
 }
 
@@ -214,11 +253,25 @@ const SHARED: Broken = Broken {
   init: "initBugOrdinaryActorsShare",
   step: "settledStep",
   count: 30,
-  caught: &[("beginMessage", &["handled"]), ("sendTo", &["deadLetters"]), ("stopIn", &["deadLetters"])],
+  caught: &[
+    ("beginMessage", &["handled"]),
+    ("beginMessage", &["handled", UNASKED]),
+    ("sendTo", &["deadLetters"]),
+    ("stopIn", &["deadLetters"]),
+  ],
 };
 
 #[test]
 #[ignore = "requires the repository's pinned quint on PATH"]
 fn two_actors_differ_from_actors_that_share_a_mailbox() {
   assert_each_is_caught(WALKS, &[SHARED], |walks| replay(SeparateMailboxes::new(Pool::ForkJoin), walks));
+}
+
+/// The actors begin the right messages in the right order, only too early. So the replay has to look at
+/// what the system shows before the spec asks for it.
+#[test]
+#[ignore = "requires the repository's pinned quint on PATH"]
+fn a_handler_that_begins_before_the_resume_is_noticed() {
+  let early = SeparateMailboxes { resumes_early: true, ..SeparateMailboxes::new(Pool::ForkJoin) };
+  replay(early, WALKS).assert_divergence(&[("failIn", &[UNASKED]), ("sendTo", &[UNASKED])]);
 }

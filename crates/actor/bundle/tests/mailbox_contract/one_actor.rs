@@ -37,7 +37,9 @@ use serde::Deserialize;
 use crate::{
   activity::Activity,
   cast::{Answers, Command, Decision, Event, House, Note, Pool, Reports, Work, Worker},
-  replay::{assert_each_is_caught, Broken, Observation, Outcome, Picks, Place, Replay, SharedLog, Stage, Walks},
+  replay::{
+    assert_each_is_caught, Broken, Observation, Outcome, Picks, Place, Replay, SharedLog, Stage, Walks, UNASKED,
+  },
 };
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Deserialize)]
@@ -63,7 +65,42 @@ struct Seen {
   stopped: bool,
 }
 
+/// How many messages may have begun in total.
+#[derive(Deserialize)]
+#[serde(tag = "tag", content = "value")]
+enum Allowance {
+  NoLimit,
+  UpTo(usize),
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Contract {
+  observed: Seen,
+  stop_asked: bool,
+  allowance: Allowance,
+}
+
+#[derive(Deserialize)]
+pub(crate) struct Model {
+  s: Contract,
+  waiting: Vec<Item>,
+}
+
 impl Observation for Seen {
+  type Model = Model;
+
+  /// `canBegin` and `mayStop` of the spec.
+  fn of_spec(Model { s, waiting }: Model) -> (Self, bool) {
+    let may_begin = match s.allowance {
+      | Allowance::NoLimit => true,
+      | Allowance::UpTo(limit) => s.observed.handled.len() < limit,
+    };
+    let is_free = s.observed.running.is_empty() && !s.observed.stopped;
+    let has_more = is_free && (s.stop_asked || may_begin && !waiting.is_empty());
+    (s.observed, has_more)
+  }
+
   fn differences(&self, other: &Self) -> Vec<&'static str> {
     let parts = [
       ("sending", self.sending != other.sending),
@@ -223,12 +260,6 @@ impl Family {
     Ok(())
   }
 
-  /// Records what has been shown although the spec expects nothing, such as a message that begins
-  /// before the supervisor has decided.
-  fn record_unexpected(&mut self, seen: &mut Seen) -> Result<()> {
-    self.watch_until(seen, |_| false)
-  }
-
   fn record(&mut self, seen: &mut Seen, event: Event) {
     match event {
       | Event::Began { actor, work, control } => {
@@ -253,19 +284,6 @@ impl Family {
     }
   }
 }
-
-/// What the system does by itself. Before anything else, the replay has seen all that the spec expects.
-const SYSTEM_ACTIONS: [&str; 9] = [
-  "messageBegins",
-  "beginBugSecondHandler",
-  "beginBugNewestFirst",
-  "beginBugOtherSenderFirst",
-  "beginBugIgnoresHold",
-  "actorStops",
-  "stopBugDropsWaiting",
-  "stopBugReversesLetters",
-  "stopBugDuringHandler",
-];
 
 struct OneActor {
   pool: Pool,
@@ -292,9 +310,6 @@ impl Stage for OneActor {
   fn perform(&mut self, action: &str, picks: Picks<'_>) -> Result<()> {
     let family = self.family.as_mut().expect("a walk starts with `init`");
     let seen = &mut self.seen;
-    if !SYSTEM_ACTIONS.contains(&action) {
-      family.record_unexpected(seen)?;
-    }
     let began = |event: &Event| matches!(event, Event::Began { .. });
     let ended = |event: &Event| matches!(event, Event::Ended);
     let stopped = |event: &Event| matches!(event, Event::Stopped { .. });
@@ -349,6 +364,10 @@ impl Stage for OneActor {
 
   fn observation(&self) -> Seen {
     self.seen.clone()
+  }
+
+  fn house(&mut self) -> &mut House {
+    &mut self.family.as_mut().expect("a walk starts with `init`").house
   }
 }
 
@@ -430,15 +449,11 @@ const BROKEN: [Broken; 16] = [
     &[("messageBegins", &["running", "handled"]), ("messageBegins", &["running", "handled", "deadLetters", "stopped"])],
   ),
   broken("any { settledStep, restartBugHandsOverAgain }", FEW, &[("messageBegins", &["running", "handled"])]),
-  broken(
-    "any { settledStep, restartBugEmptiesMailbox }",
-    MANY,
-    &[("sendMessage", &["running", "handled"]), ("parentStopsActor", &["running", "handled"])],
-  ),
+  broken("any { settledStep, restartBugEmptiesMailbox }", MANY, &[("restartBugEmptiesMailbox", &[UNASKED])]),
   broken(
     "any { settledStep, resumeBugStaysAsleep }",
     MANY,
-    &[("sendMessage", &["running", "handled"]), ("parentStopsActor", &["running", "handled"])],
+    &[("resumeBugStaysAsleep", &[UNASKED]), ("sendMessage", &[UNASKED])],
   ),
   broken(
     "any { settledStep, parentResumesBugEndsBothReasons }",
