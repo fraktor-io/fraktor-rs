@@ -26,7 +26,7 @@ function fixture(name, list = inventory, changes = {}) {
     target: "wasm32-unknown-unknown",
     scheme: "fraktor-loader/v1",
     mode,
-    count: list === empty ? 0 : 2,
+    count: list === empty ? 0 : 3,
     artifactSha256: hash(file),
     inventorySha256: hash(list),
     ...changes,
@@ -59,7 +59,9 @@ function run(instance, expected) {
   for (let attempt = 0; attempt < 2; attempt++) {
     events.length = 0;
     assert.equal(instance.exports.start(), 1, "serialization must be registered");
-    checkStream(instance);
+    if (typeof instance.exports.stream_frame === "function") {
+      checkStream(instance);
+    }
     assert.deepEqual(events.sort(), expected);
   }
 }
@@ -98,11 +100,11 @@ assert.deepEqual(events, []);
 run(initialized, [1, 2, 3, 4]);
 
 const reduced = path.join(dir, "one-name.json");
-fs.writeFileSync(reduced, '["first::ENTRY"]');
+fs.writeFileSync(reduced, '["first::ENTRY","fraktor_stream_kernel::kernel::materializer::SYSTEM_MATERIALIZER"]');
 refuse({ ...fixture("partial"), inventory: reduced }, /inventory digest/);
 refuse(fixture("partial", reduced), /count/);
 const malformed = path.join(dir, "duplicate.json");
-fs.writeFileSync(malformed, '["first::ENTRY","first::ENTRY"]');
+fs.writeFileSync(malformed, '["first::ENTRY","first::ENTRY","fraktor_stream_kernel::kernel::materializer::SYSTEM_MATERIALIZER"]');
 refuse(fixture("good", malformed), /duplicate/);
 
 // Two identical section names must not be treated as one. Append a second

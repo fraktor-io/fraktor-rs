@@ -10,33 +10,40 @@ use std::{
   time::Duration,
 };
 
+#[cfg(not(empty))]
+use fraktor_actor_kernel::kernel::bytes::byte_string::ByteString;
 use fraktor_actor_kernel::kernel::{
-  actor::actor_system::ActorSystem, bytes::byte_string::ByteString, executor::ShardBoundary, message::Envelope,
-  serialization::SerializationExtension,
+  actor::actor_system::ActorSystem, executor::ShardBoundary, message::Envelope, serialization::SerializationExtension,
 };
 #[cfg(any(good, reverse, partial, missing, duplicate, empty))]
 use fraktor_actor_kernel::wasm_library_extensions;
 use fraktor_actor_port::{
   define_execution_host, DeadlineDecision, DeadlineJob, DeadlineTimer, ExecutionHost, PanicPayload,
 };
-use fraktor_stream_kernel::kernel::framing::JsonObjectParser;
+#[cfg(not(empty))]
+use fraktor_stream_kernel::kernel::{framing::JsonObjectParser, materializer::SystemMaterializerId};
 
-// Simulate a broken final constructor that declares two addresses but only
-// collects the first. The second rlib also lacks its fallback constructor.
+// Simulate a broken final constructor that declares three addresses but only
+// collects the first and stream's SystemMaterializer. The second rlib also
+// lacks its fallback constructor.
 #[cfg(lost)]
 mod broken {
   use fraktor_actor_kernel::kernel::actor::extension::LibraryExtension;
 
   #[used]
   #[unsafe(link_section = "fraktor.extensions.v1")]
-  static NAMES: [u8; b"v1\nfirst::ENTRY\nsecond::ENTRY\n".len()] = *b"v1\nfirst::ENTRY\nsecond::ENTRY\n";
+  static NAMES: [u8;
+    b"v1\nfirst::ENTRY\nsecond::ENTRY\nfraktor_stream_kernel::kernel::materializer::SYSTEM_MATERIALIZER\n".len()] =
+    *b"v1\nfirst::ENTRY\nsecond::ENTRY\nfraktor_stream_kernel::kernel::materializer::SYSTEM_MATERIALIZER\n";
 
   #[used]
   #[unsafe(link_section = ".init_array")]
   static INIT: extern "C" fn() = {
     extern "C" fn collect() {
-      static LIST: [&LibraryExtension; 2] = [&first::ENTRY, &second::ENTRY];
+      static LIST: [&LibraryExtension; 3] =
+        [&first::ENTRY, &second::ENTRY, &fraktor_stream_kernel::kernel::materializer::SYSTEM_MATERIALIZER];
       first::ENTRY.collect();
+      fraktor_stream_kernel::kernel::materializer::SYSTEM_MATERIALIZER.collect();
       LibraryExtension::expect_entries(&LIST);
     }
     collect
@@ -44,15 +51,15 @@ mod broken {
 }
 
 #[cfg(good)]
-wasm_library_extensions!(2; first::ENTRY, second::ENTRY);
+wasm_library_extensions!(3; first::ENTRY, second::ENTRY, fraktor_stream_kernel::kernel::materializer::SYSTEM_MATERIALIZER);
 #[cfg(reverse)]
-wasm_library_extensions!(2; second::ENTRY, first::ENTRY);
+wasm_library_extensions!(3; fraktor_stream_kernel::kernel::materializer::SYSTEM_MATERIALIZER, second::ENTRY, first::ENTRY);
 #[cfg(partial)]
-wasm_library_extensions!(1; first::ENTRY);
+wasm_library_extensions!(2; first::ENTRY, fraktor_stream_kernel::kernel::materializer::SYSTEM_MATERIALIZER);
 #[cfg(missing)]
-wasm_library_extensions!(2; first::ENTRY);
+wasm_library_extensions!(3; first::ENTRY, fraktor_stream_kernel::kernel::materializer::SYSTEM_MATERIALIZER);
 #[cfg(duplicate)]
-wasm_library_extensions!(2; first::ENTRY, first::ENTRY);
+wasm_library_extensions!(3; first::ENTRY, first::ENTRY, fraktor_stream_kernel::kernel::materializer::SYSTEM_MATERIALIZER);
 #[cfg(empty)]
 wasm_library_extensions!(0;);
 
@@ -133,12 +140,16 @@ pub extern "C" fn initialize() {
 #[no_mangle]
 pub extern "C" fn start() -> bool {
   let system = ActorSystem::new("test", Arc::new(Boundary::default()));
+  #[cfg(not(empty))]
+  let loaded = system.has_extension(&SerializationExtension) && system.has_extension(&SystemMaterializerId);
+  #[cfg(empty)]
   let loaded = system.has_extension(&SerializationExtension);
   system.terminate();
   loaded
 }
 
 // Node supplies both chunks. Return the framed bytes or a distinct status.
+#[cfg(not(empty))]
 #[no_mangle]
 pub extern "C" fn stream_frame(first: u32, second: u32) -> i64 {
   let mut parser = JsonObjectParser::new(16);
