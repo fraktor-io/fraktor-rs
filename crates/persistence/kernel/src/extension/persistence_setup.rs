@@ -36,6 +36,7 @@ pub struct PersistenceSetup {
   pub(super) snapshot_store: String,
   pub(super) auto_start_journals: Vec<String>,
   pub(super) auto_start_snapshot_stores: Vec<String>,
+  pub(super) publish_plugin_commands: bool,
   pub(super) plugins: BTreeMap<String, PluginSettings>,
 }
 
@@ -84,6 +85,14 @@ impl PersistenceSetup {
   #[must_use]
   pub fn with_auto_start_snapshot_stores<'a>(mut self, config_paths: impl IntoIterator<Item = &'a str>) -> Self {
     self.auto_start_snapshot_stores = config_paths.into_iter().map(ToString::to_string).collect();
+    self
+  }
+
+  /// Publishes each command that a plugin has handled to the event stream, for
+  /// tests that wait for it (`publish-plugin-commands`).
+  #[must_use]
+  pub const fn with_published_plugin_commands(mut self) -> Self {
+    self.publish_plugin_commands = true;
     self
   }
 }

@@ -16,7 +16,8 @@
 
 //! The persistence plugins of one actor system.
 
-use alloc::{borrow::ToOwned, format, string::String};
+use alloc::{borrow::ToOwned, format, string::String, vec::Vec};
+use core::cell::RefCell;
 
 use fraktor_actor_kernel::kernel::{
   actor::{
@@ -25,7 +26,7 @@ use fraktor_actor_kernel::kernel::{
     extension::{Extension, ExtensionError},
     logging::{LogClass, LogLevel, LogPublisher},
   },
-  sync::Arc,
+  sync::{Arc, LendCell},
 };
 
 use crate::adapter::EventAdapters;
@@ -53,6 +54,8 @@ pub struct Persistence {
   system: WeakActorSystem,
   setup: PersistenceSetup,
   default_snapshot_store: LazyValue<String>,
+  /// Every path that was looked up, in the order of the first lookups.
+  looked_up: LendCell<RefCell<Vec<Arc<PluginHolderExtensionId>>>>,
   log: Option<LogPublisher>,
 }
 
@@ -78,8 +81,13 @@ impl Persistence {
 
   pub(super) fn create(system: &WeakActorSystem) -> Result<Self, ExtensionError> {
     let setup = system.read_setup(|setup| setup.get::<PersistenceSetup>().cloned()).flatten().unwrap_or_default();
-    let persistence =
-      Self { system: system.clone(), setup, default_snapshot_store: LazyValue::new(), log: publisher(system) };
+    let persistence = Self {
+      system: system.clone(),
+      setup,
+      default_snapshot_store: LazyValue::new(),
+      looked_up: LendCell::new(RefCell::new(Vec::new())),
+      log: publisher(system),
+    };
     for id in &persistence.setup.auto_start_journals {
       persistence.log(LogLevel::Info, "Auto-starting journal plugin `{}`", &[id]);
       persistence.journal_for(id)?;
@@ -177,16 +185,59 @@ impl Persistence {
   }
 
   fn actor_for(&self, config_path: &str, plugin_type: &str) -> Result<ActorRef, ExtensionError> {
-    let holder = self.holder_for(config_path, plugin_type)?;
+    self.start(&*self.holder_for(config_path, plugin_type)?, config_path)
+  }
+
+  fn start(&self, holder: &PluginHolder, config_path: &str) -> Result<ActorRef, ExtensionError> {
     holder.actor(&self.system, config_path, |factory| {
       self.log(LogLevel::Debug, "Create plugin: {} {}", &[config_path, factory]);
     })
   }
 
+  pub(crate) const fn publishes_plugin_commands(&self) -> bool {
+    self.setup.publish_plugin_commands
+  }
+
+  /// Returns what belongs to the plugin whose actor is `actor`.
+  ///
+  /// A plugin calls this while it starts (`adaptersFor` and `configFor` with an
+  /// actor, `Persistence.scala:319-326,346-352`). As in Pekko, the search goes
+  /// through the paths that were looked up before and starts their actors on
+  /// the way. So a plugin of which only the event adapters were asked for
+  /// starts, and one that cannot be created fails every plugin behind it.
+  /// Pekko walks more than four paths in the order of a hash table. Here the
+  /// order is always that of the lookups.
+  pub(crate) fn plugin_of(&self, actor: &ActorRef) -> Result<Arc<PluginHolder>, ExtensionError> {
+    for id in self.with_looked_up(|ids| ids.clone()) {
+      let holder = self.holder(&id)?;
+      if self.start(&holder, id.config_path())? == *actor {
+        return Ok(holder);
+      }
+    }
+    Err(illegal_argument(format!("Unknown plugin actor {actor}")))
+  }
+
   fn holder_for(&self, config_path: &str, plugin_type: &str) -> Result<Arc<PluginHolder>, ExtensionError> {
     let settings = self.plugin(config_path, plugin_type)?;
-    let id = PluginHolderExtensionId::new(config_path, settings);
-    self.system.register_extension_with(&id, |system| PluginHolder::new(system, settings))
+    let id = self.with_looked_up(|ids| {
+      let known = ids.iter().find(|id| id.config_path() == config_path).cloned();
+      known.unwrap_or_else(|| {
+        let id = Arc::new(PluginHolderExtensionId::new(config_path, settings));
+        ids.push(Arc::clone(&id));
+        id
+      })
+    });
+    self.holder(&id)
+  }
+
+  fn holder(&self, id: &PluginHolderExtensionId) -> Result<Arc<PluginHolder>, ExtensionError> {
+    self.system.register_extension_with(id, |system| PluginHolder::new(system, id.settings()))
+  }
+
+  fn with_looked_up<R>(&self, access: impl FnOnce(&mut Vec<Arc<PluginHolderExtensionId>>) -> R) -> R {
+    let ids = self.looked_up.lend().expect("nobody takes the paths out");
+    let mut ids = ids.borrow_mut();
+    access(&mut ids)
   }
 
   fn log(&self, level: LogLevel, template: &str, args: &[&str]) {

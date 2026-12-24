@@ -72,6 +72,11 @@ impl EventAdapter {
     Self { name: "NoopWriteEventAdapter", write: None, read }
   }
 
+  /// Returns whether an adapter changes events on their way to the journal.
+  pub(crate) const fn writes(&self) -> bool {
+    self.write.is_some()
+  }
+
   /// Returns the manifest to store with `event`, which is empty when nothing
   /// adapts the event on its way to the journal.
   ///

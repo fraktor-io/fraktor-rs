@@ -30,6 +30,7 @@ fraktor-persistence-kernel = { workspace = true }
 fraktor-persistence-port = { workspace = true }
 
 [dev-dependencies]
+fraktor-actor = { workspace = true }
 fraktor-persistence-testkit = { workspace = true }
 quint-connect = "0.1.2"
 serde = { version = "1.0", features = ["derive"] }

@@ -19,12 +19,14 @@
 use alloc::{string::String, vec::Vec};
 
 use fraktor_actor_kernel::kernel::{
+  actor::actor_ref::ActorRef,
   message::Message,
   serialization::{Serialization, SerializationError, SerializerId},
 };
 use fraktor_persistence_port::journal::JournalRecord;
 
 /// In-memory envelope for a persistent event before serialization or after deserialization.
+#[derive(Clone)]
 pub struct PersistentRepr {
   /// Persistence identifier of the owning entity.
   pub persistence_id: String,
@@ -42,6 +44,8 @@ pub struct PersistentRepr {
   pub deleted: bool,
   /// Domain event payload carried as an actor [`Message`].
   pub payload: Message,
+  /// The sender of the command that the event came from. A journal does not store it.
+  pub sender: Option<ActorRef>,
 }
 
 impl PersistentRepr {
@@ -100,6 +104,7 @@ impl PersistentRepr {
       tags: record.tags.clone(),
       deleted: record.deleted,
       payload,
+      sender: None,
     })
   }
 }

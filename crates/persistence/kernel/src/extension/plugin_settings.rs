@@ -28,7 +28,7 @@ use fraktor_actor_kernel::kernel::{
   sync::Arc,
 };
 
-use crate::adapter::EventAdapterSettings;
+use crate::{adapter::EventAdapterSettings, journal::JournalSettings};
 
 type PluginFactory = dyn Fn(&PluginSettings, &str) -> Result<Props, ExtensionError> + Send + Sync;
 
@@ -44,6 +44,7 @@ pub struct PluginSettings {
   factory_name: &'static str,
   dispatcher: String,
   event_adapters: EventAdapterSettings,
+  journal: JournalSettings,
 }
 
 impl PluginSettings {
@@ -62,6 +63,7 @@ impl PluginSettings {
       factory_name: type_name::<F>(),
       dispatcher: DEFAULT_DISPATCHER_ID.to_string(),
       event_adapters: EventAdapterSettings::new(),
+      journal: JournalSettings::new(),
     }
   }
 
@@ -78,6 +80,17 @@ impl PluginSettings {
   pub fn with_event_adapters(mut self, event_adapters: EventAdapterSettings) -> Self {
     self.event_adapters = event_adapters;
     self
+  }
+
+  /// Uses `journal` for the actor of a journal. A snapshot store ignores it.
+  #[must_use]
+  pub const fn with_journal(mut self, journal: JournalSettings) -> Self {
+    self.journal = journal;
+    self
+  }
+
+  pub(crate) const fn journal(&self) -> &JournalSettings {
+    &self.journal
   }
 
   pub(super) const fn event_adapters(&self) -> &EventAdapterSettings {
@@ -100,6 +113,7 @@ impl fmt::Debug for PluginSettings {
       .field("factory", &self.factory_name)
       .field("dispatcher", &self.dispatcher)
       .field("event_adapters", &self.event_adapters)
+      .field("journal", &self.journal)
       .finish()
   }
 }

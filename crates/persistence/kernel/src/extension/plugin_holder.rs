@@ -34,7 +34,7 @@ use super::{lazy_value::LazyValue, PluginSettings};
 /// The event adapters of a plugin, and its actor once somebody needs it.
 ///
 /// Mirrors `Persistence.PluginHolder` (`Persistence.scala:167-172`).
-pub(super) struct PluginHolder {
+pub(crate) struct PluginHolder {
   settings: PluginSettings,
   adapters: Arc<EventAdapters>,
   actor: LazyValue<ActorRef>,
@@ -49,7 +49,11 @@ impl PluginHolder {
     Ok(Self { settings: settings.clone(), adapters, actor: LazyValue::new() })
   }
 
-  pub(super) fn adapters(&self) -> Arc<EventAdapters> {
+  pub(crate) const fn settings(&self) -> &PluginSettings {
+    &self.settings
+  }
+
+  pub(crate) fn adapters(&self) -> Arc<EventAdapters> {
     Arc::clone(&self.adapters)
   }
 
