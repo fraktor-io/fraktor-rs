@@ -7,11 +7,10 @@
 // src/test, documentation paths below docs/src/main/paradox/. "Code only" marks what the code does and
 // no document promises. "On the jar" marks what was also seen on the published jar of 2.0.0.
 //
-// What a journal has to do when it is called is stated in persistence_journal_plugin_contract.qnt, what a
-// snapshot store has to do in persistence_snapshot_plugin_contract.qnt, and the recovery in
-// persistence_recovery_contract.qnt. Together they say that an event whose handler ran comes back: the
-// handler runs only after the journal said "stored" (here), the journal says so only when a replay shows
-// the event (plugin), and the actor is given all that a replay shows (recovery).
+// What a journal and a snapshot store have to do when they are called, which ones an actor gets, and how it
+// recovers is stated in contracts of their own. Together they say that an event whose handler ran comes
+// back: the handler runs only after the journal said "stored" (here), the journal says so only when a
+// replay shows the event (plugin), and the actor is given all that a replay shows (recovery).
 //
 // What another model imports: the module `persistence_write_rules`, and nothing else.
 //
@@ -136,7 +135,9 @@
 //   be in the stash, and no command follows one of them out of it (lines 834-843, 882-891 and 920-922, on
 //   the jar). The commands that are in there keep their order, but newer ones can overtake them, and
 //   without newer ones they stay there (`strays`). What was sent before the end of a turn that asks for a
-//   hold is in there when the hold ends (lines 822-823 and 975-977).
+//   hold is in there when the hold ends (lines 822-823 and 975-977). In the code that is also true of what
+//   is sent later, as long as the store has not answered. The contract does not state that: its rule
+//   `commandsInOrder` lets such a command pass.
 // - After such a restart the contract does not say with which request a deferred call goes, if the stored
 //   ones come from a later turn. It may then run its handler earlier than the code does. If only deferred
 //   calls wait, the journal actor gets a request and the plugin is not called
@@ -561,7 +562,7 @@ module persistence_write_rules {
       (if (isStored(c.asked[id])) entry.id == id else entry.write >= c.since.asked)
   })
 
-  // The end of a recovery is promised in persistence_recovery_contract.qnt. Only a late answer can leave
+  // The end of a recovery is promised in the contract of the recovery. Only a late answer can leave
   // commands in the stash of an actor that does not hold them, until it gets another one.
   pure def nothingWaitsForADriver(c: Contract, quiet: bool): bool = quiet implies (
     if (c.observed.stopped) c.waiting == Set()

@@ -10,8 +10,8 @@
 // persistence-tck/src/main/scala/org/apache/pekko/persistence/journal/JournalSpec.scala. "Code only"
 // marks what the code does and no document promises.
 //
-// What a persistent actor makes of the answers is stated in persistence_write_contract.qnt and
-// persistence_recovery_contract.qnt, and the other plugin in persistence_snapshot_plugin_contract.qnt.
+// What a persistent actor makes of the answers is stated in the contracts of its writes and of its
+// recovery, and the other plugin in that of the snapshot stores.
 //
 // What another model imports: the module `persistence_journal_plugin_rules`, and nothing else.
 //
@@ -108,10 +108,10 @@
 //   exception, and neither has the contract.
 // - A deletion of all events may take those with it that are written before it has ended.
 //
-// Do not copy this from Pekko's own journals. When the second event of an atomic write cannot be
-// serialized, they have stored the first: the one in memory fails (journal/inmem/InmemJournal.scala:92-112,
-// seen on the published jar of 2.0.0), the one for LevelDB rejects the write
-// (journal/leveldb/LeveldbStore.scala:91-113, read only).
+// Pekko's own journals do not keep this contract in one case. When the second event of an atomic write
+// cannot be serialized, they have stored the first: the one in memory fails (journal/inmem/
+// InmemJournal.scala:92-112, seen on the published jar of 2.0.0), the one for LevelDB rejects the write
+// (journal/leveldb/LeveldbStore.scala:91-113, read only). `settledStep` does not get there.
 //
 // The execution model, by its principles. Sequential processing: a journal is an actor on
 // `plugin-dispatcher` (reference.conf:107-108), and its methods run in its turns. They return at once and
