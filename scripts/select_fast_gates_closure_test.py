@@ -163,11 +163,11 @@ class FastGateImportClosureTest(unittest.TestCase):
         self.assertEqual(unused, [], f"stale entries in PYTHON_GATE_EXCLUDED_SLOW_TEST_INPUTS: {unused}")
 
     def test_negative_control_rejects_unexcluded_slow_test_input(self) -> None:
-        broken_gate_inputs = tuple(p for p in GATE_INPUTS["python"] if p != "tools/opencode-router/*")
+        broken_gate_inputs = tuple(p for p in GATE_INPUTS["python"] if p != "scripts/quint_fixtures/*")
         uncovered, _ = uncovered_slow_test_inputs(
             PYTHON_TESTS, broken_gate_inputs, PYTHON_GATE_EXCLUDED_SLOW_TEST_INPUTS
         )
-        self.assertIn(("tools/opencode-router/opencode_router_test.py", "tools/opencode-router/*"), uncovered)
+        self.assertIn(("scripts/quint_run_fixtures_test.py", "scripts/quint_fixtures/*"), uncovered)
 
     def test_hygiene_gate_covers_xtask_manifests_for_src_hygiene(self) -> None:
         for path in ("tools/xtask/Cargo.lock", "tools/xtask/Cargo.toml", "tools/xtask/xtask/Cargo.toml"):
