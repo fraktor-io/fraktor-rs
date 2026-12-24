@@ -184,7 +184,7 @@ fn stop_if_child(context: &ActorContext<'_>, routee: &Routee) -> Result<(), Sche
   if let Routee::ActorRef(actor_ref) = routee {
     if context.child(actor_ref.path().name()).as_ref() == Some(actor_ref) {
       let scheduler = context.scheduler();
-      let executor = context.default_task_executor();
+      let executor = context.task_executor();
       let no_sender = actor_ref.no_sender();
       scheduler
         .schedule_once_message(ROUTEE_STOP_DELAY, actor_ref.clone(), Message::new(PoisonPill), no_sender, executor)

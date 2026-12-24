@@ -59,7 +59,7 @@ impl BackoffOnRestartSupervisor {
 
 impl Actor for BackoffOnRestartSupervisor {
   fn pre_start(&mut self, context: &mut ActorContext<'_>) -> Result<(), ActorError> {
-    self.bridge.bind_context(context.self_ref(), context.system());
+    self.bridge.bind_context(context.self_ref(), context.system(), context.task_executor());
     self.core.start_child(context);
     Ok(())
   }
@@ -76,9 +76,9 @@ impl Actor for BackoffOnRestartSupervisor {
         match inner.decide_for_child_with_context(ctx, child_ref, cause) {
           | Directive::Restart => {
             let schedule_reset = bridge.on_restart_decision(child_ref, max_nr_of_retries, within_time_range.is_some());
-            if let (Some(window), Some((system, self_ref, seen_count))) = (within_time_range, schedule_reset) {
+            if let (Some(window), Some((system, self_ref, executor, seen_count))) = (within_time_range, schedule_reset)
+            {
               let scheduler = system.scheduler();
-              let executor = system.default_task_executor();
               let dead_letters = system.dead_letters();
               let scheduled = scheduler.schedule_once_message(
                 window,

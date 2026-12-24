@@ -87,3 +87,91 @@ fn typed_scheduler_accepts_fixed_delay_fixed_rate_and_once_closures() {
   assert!(fixed_rate.cancel());
   kit.shutdown_test_kit();
 }
+
+/// Regression test for #2633: typed `ActorContext::schedule_once` must send on
+/// the actor's own dispatcher (`ActorContextAdapter.scala:139-140`), so a
+/// blocked default dispatcher does not delay it.
+#[test]
+fn typed_schedule_once_delivers_on_actor_dispatcher_when_default_is_blocked() {
+  use std::sync::{mpsc, Mutex};
+  use std::thread;
+
+  use fraktor_actor::adaptor::std_dispatcher_prerequisites;
+  use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
+  use fraktor_actor_kernel::kernel::dispatch::{Dispatchers, Throughput, DEFAULT_DISPATCHER_ID};
+  use fraktor_actor_port::{DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable};
+  use fraktor_actor_typed::behavior::Behaviors;
+  use fraktor_actor_typed::props::Props;
+  use fraktor_testkit::test_kit_extension::TestTimeFactor;
+
+  struct SingleThreadExecutor {
+    tx: Mutex<Option<mpsc::Sender<Runnable>>>,
+  }
+
+  impl DispatcherExecutor for SingleThreadExecutor {
+    fn execute(&self, task: Runnable) -> Result<(), RejectedExecution> {
+      let guard = self.tx.lock().unwrap();
+      match &*guard {
+        | Some(tx) => tx.send(task).map_err(|err| RejectedExecution::new(err.0)),
+        | None => Err(RejectedExecution::new(task)),
+      }
+    }
+
+    fn shutdown(&self) {
+      self.tx.lock().unwrap().take();
+    }
+  }
+
+  struct SingleThreadFactory;
+
+  impl DispatcherExecutorFactory for SingleThreadFactory {
+    fn create(&self, _name: &str) -> Box<dyn DispatcherExecutor> {
+      let (tx, rx) = mpsc::channel::<Runnable>();
+      thread::spawn(move || {
+        while let Ok(task) = rx.recv() {
+          task.run();
+        }
+      });
+      Box::new(SingleThreadExecutor { tx: Mutex::new(Some(tx)) })
+    }
+
+    fn create_pinned(&self, name: &str) -> Box<dyn DispatcherExecutor> {
+      self.create(name)
+    }
+  }
+
+  const WORKER: &str = "typed-worker-dispatcher";
+  let limit = TestTimeFactor::from_env().dilated(Duration::from_secs(3));
+  let dispatchers = Dispatchers::with_defaults()
+    .with_executor(DEFAULT_DISPATCHER_ID, Arc::new(SingleThreadFactory), Throughput::new(5))
+    .with_executor(WORKER, Arc::new(SingleThreadFactory), Throughput::new(5));
+  let setup = ActorSystemSetup::empty().with_setup(std_dispatcher_prerequisites()).with_setup(dispatchers);
+  let mut kit = ActorTestKit::with_setup("TypedScheduleOnceBlockedDefault", setup);
+
+  let (fired_tx, fired_rx) = mpsc::channel();
+  let behavior = Behaviors::receive(move |ctx, msg: &'static str| {
+    if msg == "go" {
+      let self_ref = ctx.self_ref().clone();
+      drop(ctx.schedule_once(Duration::from_millis(20), &self_ref, "tick"));
+    } else if msg == "tick" {
+      fired_tx.send(()).ok();
+    }
+    Behaviors::same()
+  });
+  let actor = kit.spawn_with_props(behavior, Props::empty().with_dispatcher_from_config(WORKER));
+
+  let (entered_tx, entered_rx) = mpsc::channel();
+  let (release_tx, release_rx) = mpsc::channel::<()>();
+  kit.system().execution_context().execute(Box::new(move || {
+    entered_tx.send(()).ok();
+    release_rx.recv().ok();
+  }));
+  entered_rx.recv_timeout(limit).expect("default dispatcher thread must be occupied");
+
+  actor.tell("go");
+
+  let outcome = fired_rx.recv_timeout(limit);
+  release_tx.send(()).ok();
+  kit.shutdown_test_kit();
+  assert!(outcome.is_ok(), "typed schedule_once must deliver on actor dispatcher when default is blocked");
+}

@@ -850,6 +850,14 @@ impl<'a> ActorContext<'a> {
     self.shared.default_task_executor()
   }
 
+  /// Returns the executor for tasks this actor schedules: its own
+  /// [dispatcher](Self::dispatcher) when it runs on a dedicated dispatcher,
+  /// and [`default_task_executor`](Self::default_task_executor) when it runs
+  /// on the default dispatcher (so hand-driven systems still deliver in place).
+  pub fn task_executor(&self) -> Arc<dyn TaskExecutor> {
+    self.shared.task_executor_of(self.self_ref)
+  }
+
   /// Returns this actor's timer scheduler.
   ///
   /// Mirrors `org.apache.pekko.actor.Timers.timers`. Timers scheduled through
@@ -859,12 +867,13 @@ impl<'a> ActorContext<'a> {
   pub fn timers(&mut self) -> &mut dyn TimerScheduler {
     let self_ref = self.self_ref.clone();
     let shared = self.shared;
+    let executor = self.task_executor();
     self.local.timers.get_or_insert_with(|| {
       TimerSchedulerImpl::new(
         self_ref,
         shared.dead_letters(),
         shared.scheduler(),
-        shared.default_task_executor(),
+        executor,
         shared.not_influence_check(),
       )
     })

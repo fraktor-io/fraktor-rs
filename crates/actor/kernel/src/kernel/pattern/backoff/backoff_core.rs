@@ -196,7 +196,7 @@ impl BackoffCore {
 fn schedule_once_to_self(context: &ActorContext<'_>, delay: Duration, message: Message) -> Result<(), ScheduleError> {
   let system = context.system();
   let scheduler = system.scheduler();
-  let executor = system.default_task_executor();
+  let executor = context.task_executor();
   let self_ref = context.self_ref();
   let dead_letters = context.dead_letters();
   scheduler.schedule_once_message(delay, self_ref, message, dead_letters, executor).map(drop)

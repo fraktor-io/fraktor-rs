@@ -10411,6 +10411,10 @@ nodes:
   rust:
     crate: fraktor-testkit-typed
     test_file: crates/actor/testkit-typed/tests/scheduler_spec.rs
+    tests_not_counted:
+    - test: typed_schedule_once_delivers_on_actor_dispatcher_when_default_is_blocked
+      kind: auxiliary
+      reason: 'Regression test for #2633 verifying typed ActorContext::schedule_once uses the actor dispatcher when the default dispatcher is blocked (ActorContextAdapter.scala:139-140).'
   goal: null
   verified_against: v2.0.0
 - id: actor-typed-tests/src/test/java/org/apache/pekko/actor/typed/SchedulerTest.java

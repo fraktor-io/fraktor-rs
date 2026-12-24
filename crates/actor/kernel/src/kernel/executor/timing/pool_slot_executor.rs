@@ -46,7 +46,7 @@ impl SharedTables {
   /// [dispatcher](Self::dispatcher_of), and the default task executor of the
   /// system when that is the default dispatcher. An actor whose dispatcher has no
   /// threads is driven by hand, as the default dispatcher is then.
-  pub(super) fn task_executor_of(&self, actor: &ActorRef) -> Arc<dyn TaskExecutor> {
+  pub(crate) fn task_executor_of(&self, actor: &ActorRef) -> Arc<dyn TaskExecutor> {
     let default = self.default_task_executor();
     self.own_dispatcher_of(actor, &default).unwrap_or(default)
   }
