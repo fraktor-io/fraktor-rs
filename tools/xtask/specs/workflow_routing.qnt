@@ -2,6 +2,7 @@
 // spec-kind: boundary
 // The runner of each job of the contracted workflows that can take a self-hosted runner (#1319).
 // tools/xtask/workflows-domain/src/routing.rs is the Rust table; xtask workflow-route replays it 1:1.
+// Apache Pekko has no counterpart: this covers the repository's own CI workflows only.
 module workflow_routing {
   // One run of one job. A field the event does not carry keeps the value of `base`.
   type Run = { event: str, draft: str, origin: str, phase: str, dispatch: str, os: str, hourly: str, job: str }
@@ -90,7 +91,9 @@ module workflow_routing {
       else if (ready(r)) "fraktor-pr"
       else "ubuntu-latest"
     else
-      if (r.event != "pull_request" or ready(r)) "fraktor-lean" else "ubuntu-24.04"
+      if (r.event == "merge_group") "fraktor-mq"
+      else if (r.event != "pull_request" or ready(r)) "fraktor-lean"
+      else "ubuntu-24.04"
 
   pure def isPool(v: str): bool =
     v == "fraktor-pr" or v == "fraktor-mq" or v == "fraktor" or v == "fraktor-lean"
@@ -107,6 +110,8 @@ module workflow_routing {
       (r.event == "pull_request" and r.origin == "fork") implies not(isPool(runner)),
       (r.event == "pull_request" and r.draft == "draft") implies not(isPool(runner)),
       (ready(r) and isHeavyRequiredPath(r.job)) implies isPool(runner),
+      // A merge group never waits behind the pull request runners (#2616).
+      (r.event == "merge_group" and isPool(runner)) implies runner == "fraktor-mq",
       isLight(r.job) implies runner == "ubuntu-latest",
       runner == route({ ...r, phase: otherPhase }),
       // Only the trusted hourly dispatch sends a manual run to the PR pool, whatever the job.
@@ -139,6 +144,7 @@ module workflow_routing {
     route(caseFor(8, 2)) == "fraktor-mq",
     route(caseFor(9, 7)) == "fraktor",
     route(caseFor(4, 8)) == "fraktor-lean",
+    route(caseFor(8, 8)) == "fraktor-mq",
     route(caseFor(0, 0)) == "ubuntu-latest",
     route(caseFor(0, 8)) == "ubuntu-24.04",
     route(caseFor(0, 6)) == "matrix.os",

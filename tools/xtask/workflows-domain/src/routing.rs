@@ -193,6 +193,7 @@ pub fn route(run: Run, job: Job) -> Runner {
       | _ => Runner::SharedPool,
     },
     | Job::LeanProofs => match run.event {
+      | Event::MergeGroup => Runner::QueuePool,
       | Event::PullRequest => when_ready_same_repository!(run, Runner::LeanPool, Runner::Ubuntu2404),
       | _ => Runner::LeanPool,
     },
@@ -238,6 +239,7 @@ pub fn rules(job: Job) -> &'static [(When, Runner)] {
       (When::Otherwise, Runner::UbuntuLatest),
     ],
     | Job::LeanProofs => &[
+      (When::MergeGroup, Runner::QueuePool),
       (When::NotPullRequest, Runner::LeanPool),
       (When::ReadySameRepository, Runner::LeanPool),
       (When::Otherwise, Runner::Ubuntu2404),

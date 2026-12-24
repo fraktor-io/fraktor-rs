@@ -209,7 +209,7 @@ pub const DOCS_CHECK: &[(&str, &str)] = &[
 pub const EVENTS: &[(&str, &str)] = &[
   ("sonarqube-cloud.yml", "2db9d4418ad34bf773176bc213bca7077bd495a2454c23096478ba6ce9a68b28"),
   ("ci.yml", "8914459681577387580fca7622df87d3a6804ae2ee22317c2bf5a3e6f1c15962"),
-  ("lean-verify.yml", "39e46e51f3c70ab8697d0637258b4e0655a94e365541574d9197c63498068736"),
+  ("lean-verify.yml", "4d3fc5e52d32ee64b715cbea4b2e6903ac1b0037acc18846857ad724c1be443e"),
   ("main-pr-ci.yml", "ba861a59828d2d9c924c1667f22705c5931ee7d0a8a326a437cfe90f452b87a9"),
   ("quint-verify.yml", "d5bd487ec86dd997b455c1084fe1b1266bc5f0a4b4a311a3dbf1b6c39f44d904"),
 ];

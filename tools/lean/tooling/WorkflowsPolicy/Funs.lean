@@ -1051,7 +1051,7 @@ def publisher_queue.publisher_queue_fault
   else ok (some publisher_queue.PublisherQueueFault.SplitQueue)
 
 /-- [workflows_domain::routing::route]:
-    Source: 'workflows-domain/src/routing.rs', lines 151:0-200:1
+    Source: 'workflows-domain/src/routing.rs', lines 151:0-201:1
     Visibility: public -/
 def routing.route
   (run : routing.Run) (job : routing.Job) : Result routing.Runner := do
@@ -1150,7 +1150,7 @@ def routing.route
         match run.origin with
         | routing.Origin.SameRepository => ok routing.Runner.LeanPool
         | routing.Origin.Fork => ok routing.Runner.Ubuntu2404
-    | routing.Event.MergeGroup => ok routing.Runner.LeanPool
+    | routing.Event.MergeGroup => ok routing.Runner.QueuePool
     | routing.Event.Push => ok routing.Runner.LeanPool
     | routing.Event.Schedule => ok routing.Runner.LeanPool
     | routing.Event.Dispatch => ok routing.Runner.LeanPool
