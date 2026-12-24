@@ -19,6 +19,10 @@ autotests = false
 name = "integration"
 path = "tests/integration.rs"
 
+[[test]]
+name = "hub_contract"
+path = "tests/hub_contract/main.rs"
+
 [lints]
 workspace = true
 
@@ -32,6 +36,7 @@ fraktor-stream-kernel-domain = { workspace = true }
 fraktor-stream-port = { workspace = true }
 
 [dev-dependencies]
+quint-connect = "0.1.2"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 fraktor-actor = { path = "../../actor/bundle" }

@@ -668,8 +668,8 @@ module partition_hub_contract {
   }
 
   action completeBugDropsTheRest = {
-    nondet w = canDeliver.oneOf()
-    all { s.producerEnd == Completed, change(conclude(s, w.who, Completed)) }
+    nondet who = canDeliver.map(w => w.who).oneOf()
+    all { s.producerEnd == Completed, change(conclude(s, who, Completed)) }
   }
 
   // The consumer never hears of the end.

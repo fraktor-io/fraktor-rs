@@ -10,7 +10,7 @@ unsharded suites to specific shards:
   - Shard 1: kernel-source-tests 1/6 + fraktor-testkit + fraktor-testkit-typed + fraktor-persistence-adaptor-std + fraktor-actor-adaptor-embassy + fraktor-persistence-typed
   - Shard 2: kernel-source-tests 2/6 + fraktor-actor-adaptor-std + fraktor-edge-adaptor-tokio
   - Shard 3: kernel-source-tests 3/6 + fraktor-edge-kernel + fraktor-persistence-adaptor-tokio + fraktor-persistence
-  - Shard 4: kernel-source-tests 4/6 + fraktor-stream-kernel + fraktor-actor (actor_selection_ask_mbt, auto_receive, balancing_team_pool_mbt, outside_watch_threads_mbt_test)
+  - Shard 4: kernel-source-tests 4/6 + fraktor-stream-kernel + fraktor-stream + fraktor-actor (actor_selection_ask_mbt, auto_receive, balancing_team_pool_mbt, outside_watch_threads_mbt_test)
   - Shard 5: kernel-source-tests 5/6 + fraktor-persistence-kernel
   - Shard 6: kernel-source-tests 6/6 + fraktor-remote-kernel
 
@@ -35,6 +35,7 @@ UNIT_OWNERS: dict[str, int] = {
     "fraktor-testkit": 1,
     "fraktor-persistence-adaptor-std": 1,
     "fraktor-stream-kernel": 4,
+    "fraktor-stream": 4,
     "fraktor-actor-adaptor-embassy": 1,
     "fraktor-actor-adaptor-std": 2,
     "fraktor-edge-adaptor-tokio": 2,
@@ -79,6 +80,11 @@ UNSHARDED_SUITES: tuple[tuple[int, str, tuple[str, ...]], ...] = (
         4,
         "Stream kernel MBT",
         ("cargo", "test", "-p", "fraktor-stream-kernel", "--test", "quint_replays", "--", "--ignored"),
+    ),
+    (
+        4,
+        "Stream bundle MBT",
+        ("cargo", "test", "-p", "fraktor-stream", "--test", "hub_contract", "--", "--ignored"),
     ),
     (
         3,

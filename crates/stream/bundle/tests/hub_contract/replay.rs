@@ -1,0 +1,358 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+//! Replays random walks of a spec and records where each one first differs from the hub.
+
+use std::{
+  cell::RefCell,
+  collections::{BTreeMap, BTreeSet},
+  fmt::Debug,
+  rc::Rc,
+  result, thread,
+};
+
+use quint_connect::{
+  runner::{Config as TestRun, RunConfig},
+  Config, Driver, Result, State, Step,
+};
+use serde::{de::DeserializeOwned, Deserialize, Deserializer};
+
+/// A real hub with the users that perform the actions of a spec.
+pub(crate) trait Stage {
+  type Observation: Observation;
+
+  /// What the hub does by itself. All other actions are those of users.
+  const HUB_ACTIONS: &'static [&'static str];
+
+  /// Starts a walk with a fresh hub.
+  fn start(&mut self, picks: Picks<'_>);
+
+  /// Lets the hub do whatever it still can and lets every user look once more, because the spec says
+  /// that nothing is left to do. `expected` is what the spec shows.
+  fn settle(&mut self, expected: &Self::Observation);
+
+  /// Performs a user's action, or looks for what the hub does by itself.
+  fn perform(&mut self, action: &str, picks: Picks<'_>);
+
+  fn observation(&self) -> Self::Observation;
+}
+
+/// What the users of a hub have seen so far.
+pub(crate) trait Observation: Clone + Debug + PartialEq + DeserializeOwned {
+  /// Names the parts in which the two differ.
+  fn differences(&self, other: &Self) -> Vec<&'static str>;
+}
+
+/// Values that the spec picked for one step.
+#[derive(Clone, Copy)]
+pub(crate) struct Picks<'a>(&'a Step);
+
+impl Picks<'_> {
+  pub(crate) fn find<T: DeserializeOwned>(self, variable: &str) -> Option<T> {
+    let value = self.0.nondet_picks.get(variable)?;
+    Some(T::deserialize(value.clone()).unwrap_or_else(|error| panic!("`{variable}` has another type: {error}")))
+  }
+
+  pub(crate) fn get<T: DeserializeOwned>(self, variable: &str) -> T {
+    self.find(variable).unwrap_or_else(|| panic!("the step picks `{variable}`"))
+  }
+}
+
+/// In a place: the spec has nothing left to do, but the hub goes on.
+pub(crate) const AT_REST: &str = "at rest";
+
+/// Place where a walk stops agreeing with the hub.
+#[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]
+struct Divergence {
+  action: String,
+  parts: Vec<&'static str>,
+}
+
+#[derive(Debug)]
+struct Log<O> {
+  actions: BTreeSet<String>,
+  walk: Vec<String>,
+  current: String,
+  /// What the spec shows after the current action.
+  expected: Option<O>,
+  /// The places where walks have diverged, each with the first walk that did so there.
+  divergences: BTreeMap<Divergence, String>,
+  /// The current walk has diverged, so the rest of it says nothing more.
+  diverged: bool,
+}
+
+impl<O> Default for Log<O> {
+  fn default() -> Self {
+    Self {
+      actions: BTreeSet::new(),
+      walk: Vec::new(),
+      current: String::new(),
+      expected: None,
+      divergences: BTreeMap::new(),
+      diverged: false,
+    }
+  }
+}
+
+impl<O: Observation> Log<O> {
+  fn compare(&mut self, expected: &O, seen: &O) {
+    if self.diverged || expected == seen {
+      return;
+    }
+    self.diverged = true;
+    let divergence = Divergence { action: self.current.clone(), parts: expected.differences(seen) };
+    let walk = self.walk.join("\n  ");
+    self
+      .divergences
+      .entry(divergence)
+      .or_insert_with(|| format!("\n  {walk}\nthe spec shows {expected:?}\nthe hub shows  {seen:?}\n"));
+  }
+}
+
+/// Log that is read after the runner has consumed the replay.
+#[derive(Debug)]
+pub(crate) struct SharedLog<O>(Rc<RefCell<Log<O>>>);
+
+impl<O> Default for SharedLog<O> {
+  fn default() -> Self {
+    Self(Rc::default())
+  }
+}
+
+impl<O> Clone for SharedLog<O> {
+  fn clone(&self) -> Self {
+    Self(Rc::clone(&self.0))
+  }
+}
+
+pub(crate) struct Replay<S: Stage> {
+  stage: S,
+  broken: Option<Broken>,
+  log: SharedLog<S::Observation>,
+}
+
+impl<S: Stage> Replay<S> {
+  pub(crate) fn new(stage: S, walks: Walks, log: &SharedLog<S::Observation>) -> Self {
+    Self { stage, broken: walks.broken, log: log.clone() }
+  }
+
+  /// What the hub and its users do in a step that the spec calls `action`.
+  fn real_actions<'a>(&self, action: &'a str) -> Vec<&'a str> {
+    match self.broken {
+      | Some(broken) if broken.action == action => broken.really.to_vec(),
+      | _ => vec![action],
+    }
+  }
+}
+
+#[derive(Debug)]
+pub(crate) struct Seen<O> {
+  observation: O,
+  log: Option<SharedLog<O>>,
+}
+
+impl<'de, O: Deserialize<'de>> Deserialize<'de> for Seen<O> {
+  fn deserialize<D: Deserializer<'de>>(deserializer: D) -> result::Result<Self, D::Error> {
+    O::deserialize(deserializer).map(|observation| Self { observation, log: None })
+  }
+}
+
+impl<O: Observation> PartialEq for Seen<O> {
+  /// Records a difference and reports agreement, so that the replay reaches every walk.
+  fn eq(&self, other: &Self) -> bool {
+    let (log, expected, seen) = match (&self.log, &other.log) {
+      | (Some(log), _) => (log, &other.observation, &self.observation),
+      | (None, Some(log)) => (log, &self.observation, &other.observation),
+      | (None, None) => return self.observation == other.observation,
+    };
+    let mut log = log.0.borrow_mut();
+    log.compare(expected, seen);
+    log.expected = Some(expected.clone());
+    true
+  }
+}
+
+impl<S: Stage> State<Replay<S>> for Seen<S::Observation> {
+  fn from_driver(driver: &Replay<S>) -> Result<Self> {
+    Ok(Self { observation: driver.stage.observation(), log: Some(driver.log.clone()) })
+  }
+}
+
+impl<S: Stage> Driver for Replay<S> {
+  type State = Seen<S::Observation>;
+
+  fn config() -> Config {
+    Config { state: &["s", "observed"], nondet: &[] }
+  }
+
+  fn step(&mut self, step: &Step) -> Result {
+    let action = step.action_taken.as_str();
+    // A walk starts with `init`, or with the action that a test names instead of it.
+    let starts = ["init", "opened"].contains(&action);
+    let mut log = self.log.0.borrow_mut();
+    log.actions.insert(action.to_owned());
+    if starts {
+      log.diverged = false;
+      log.walk.clear();
+    } else if !log.diverged
+      && self.broken.is_none_or(|broken| broken.action != action)
+      && !S::HUB_ACTIONS.contains(&action)
+    {
+      let expected = log.expected.take().expect("the spec has shown its state");
+      AT_REST.clone_into(&mut log.current);
+      self.stage.settle(&expected);
+      log.compare(&expected, &self.stage.observation());
+    }
+    if log.diverged {
+      return Ok(());
+    }
+    log.current = action.to_owned();
+    log.walk.push(format!("{action} {}", step.nondet_picks).replace('\n', " "));
+    if starts {
+      self.stage.start(Picks(step));
+    } else {
+      for real in self.real_actions(action) {
+        self.stage.perform(real, Picks(step));
+      }
+    }
+    Ok(())
+  }
+}
+
+/// An action or `AT_REST`, and the parts of the observation in which the hub differs then.
+pub(crate) type Place = (&'static str, &'static [&'static str]);
+
+/// A known difference between the hub and its spec.
+#[derive(Clone, Copy)]
+pub(crate) struct Defect {
+  /// When this holds, the next steps would show the difference.
+  pub(crate) met: &'static str,
+  /// The places where the walks that go on first differ from the hub.
+  pub(crate) shown: &'static [Place],
+}
+
+/// A broken action of a spec, which its walks may take besides the correct ones.
+#[derive(Clone, Copy)]
+pub(crate) struct Broken {
+  pub(crate) action: &'static str,
+  /// How the step relation calls the action.
+  pub(crate) call: &'static str,
+  /// What is done instead. If this is empty, a later step shows what the hub has done.
+  pub(crate) really: &'static [&'static str],
+  /// The places where the walks may first differ from the hub.
+  pub(crate) caught: &'static [Place],
+}
+
+impl Broken {
+  /// A broken action without arguments.
+  pub(crate) const fn new(action: &'static str, really: &'static [&'static str], caught: &'static [Place]) -> Self {
+    Self { action, call: action, really, caught }
+  }
+}
+
+/// Random walks through a spec.
+#[derive(Clone, Copy)]
+pub(crate) struct Walks {
+  /// File name without its ending, which is also the name of the main module.
+  pub(crate) spec: &'static str,
+  /// A walk stops before it meets one of these, except for `goes_into`.
+  pub(crate) known: &'static [Defect],
+  pub(crate) goes_into: Option<Defect>,
+  pub(crate) broken: Option<Broken>,
+  pub(crate) count: usize,
+  pub(crate) steps: usize,
+}
+
+impl Walks {
+  fn step(self) -> String {
+    let relation = match self.broken {
+      | Some(broken) => format!("any {{ settledStep, {} }}", broken.call),
+      | None => "settledStep".to_owned(),
+    };
+    let goes_into = self.goes_into.map(|defect| defect.met);
+    let others = self.known.iter().filter(|defect| goes_into != Some(defect.met));
+    let guards: String = others.map(|defect| format!("not({}), ", defect.met)).collect();
+    format!("all {{ {guards}{relation} }}")
+  }
+
+  pub(crate) fn config(self) -> TestRun<RunConfig> {
+    TestRun {
+      test_name: format!("{} by {}", self.spec, self.step()),
+      gen_config: RunConfig {
+        spec: format!("specs/{}.qnt", self.spec),
+        main: Some(self.spec.to_owned()),
+        init: Some("init".to_owned()),
+        step: Some(self.step()),
+        max_samples: Some(self.count),
+        max_steps: Some(self.steps),
+        seed: "0x2403".to_owned(),
+      },
+    }
+  }
+}
+
+/// What the replay of some walks has shown.
+pub(crate) struct Outcome<O> {
+  walks: Walks,
+  log: Log<O>,
+}
+
+impl<O: Observation> Outcome<O> {
+  /// Fails if the replay stopped, because then it says nothing about the contract.
+  pub(crate) fn new(walks: Walks, replayed: Result<()>, log: &SharedLog<O>) -> Self {
+    let log = log.0.take();
+    if let Err(error) = replayed {
+      panic!("`{}` stopped the replay at `{}`: {error:#}", walks.step(), log.current);
+    }
+    Self { walks, log }
+  }
+
+  /// Checks that the hub does what every walk says, and that the walks take all `actions`.
+  pub(crate) fn assert_agreement(&self, actions: &[&str]) {
+    let places: Vec<_> = self.log.divergences.iter().map(|(place, walk)| format!("{place:?}{walk}")).collect();
+    assert!(places.is_empty(), "the hub differs from the spec at {} places\n{}", places.len(), places.join("\n"));
+    let taken: BTreeSet<&str> = self.log.actions.iter().map(String::as_str).collect();
+    assert_eq!(taken, actions.iter().copied().collect());
+  }
+
+  /// Checks that some walk differs from the hub, and that each one does so first at a place in `caught`.
+  pub(crate) fn assert_divergence(&self, caught: &[Place]) {
+    let step = self.walks.step();
+    assert!(!self.log.divergences.is_empty(), "`{step}` agrees with the hub");
+    let unexpected: Vec<_> = self
+      .log
+      .divergences
+      .iter()
+      .filter(|(found, _)| !caught.iter().any(|(action, parts)| found.action == *action && found.parts == *parts))
+      .map(|(place, walk)| format!("{place:?}{walk}"))
+      .collect();
+    assert!(unexpected.is_empty(), "`{step}` differs at other places than {caught:?}\n{}", unexpected.join("\n"));
+  }
+}
+
+/// Checks that each broken version differs from the hub, and only at the places that it names.
+pub(crate) fn assert_each_is_caught<O: Observation>(
+  walks: Walks,
+  versions: &[Broken],
+  replay: impl Fn(Walks) -> Outcome<O> + Sync,
+) {
+  thread::scope(|scope| {
+    for version in versions {
+      let replay = &replay;
+      scope.spawn(move || replay(Walks { broken: Some(*version), ..walks }).assert_divergence(version.caught));
+    }
+  });
+}

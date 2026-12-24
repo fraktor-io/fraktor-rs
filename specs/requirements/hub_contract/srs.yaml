@@ -1,0 +1,38 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: hub_contract
+domain_code: SHC
+requirements:
+- id: SRS-SHC-000
+  parent: null
+  title: "Public contract of the stream hubs"
+  description: "What a user can rely on from MergeHub, BroadcastHub, and PartitionHub is what the code of Apache Pekko v2.0.0 does."
+  status: reverse-draft
+  sources:
+  - docs/src/main/paradox/stream/stream-dynamic.md:91-250
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:57-139
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:455-506
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:996-1070
+- id: SRS-SHC-001
+  parent: SRS-SHC-000
+  title: "MergeHub: many producers, one consumer"
+  description: "The consumer gets what its producers give in the order in which the hub takes it, each producer fills only its own buffer, and the hub ends only through a drain or because its consumer has left."
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:57-139
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:189-448
+- id: SRS-SHC-002
+  parent: SRS-SHC-000
+  title: "BroadcastHub: one producer, and every consumer gets its elements"
+  description: "Every consumer gets every element from its first one on, the slowest consumer holds the producer back, and every consumer sees the end of the hub."
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:455-506
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:538-992
+- id: SRS-SHC-003
+  parent: SRS-SHC-000
+  title: "PartitionHub: one producer, and one consumer for each element"
+  description: "The partitioner names the consumer of each element, one buffer limits the producer, and every consumer that is attached when the hub ends sees that end."
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:996-1070
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:1275-1575
