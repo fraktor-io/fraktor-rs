@@ -2,13 +2,16 @@
 
 use std::{
   env,
+  fs::OpenOptions,
+  io::Write,
   path::{Path, PathBuf},
+  thread,
 };
 
-use anyhow::{bail, ensure, Context, Result};
+use anyhow::{anyhow, ensure, Context, Result};
 use itf::{Trace, Value};
 use serde::Deserialize;
-use serde_json::Value as JsonValue;
+use serde_json::{Map, Value as JsonValue};
 
 use super::{ItfStep, ReplayDriver, StepView};
 use crate::cache::CacheVerifier;
@@ -19,6 +22,8 @@ mod tests;
 
 const BUNDLE_FORMAT_V1: &str = "fraktor-itf-bundle-v1";
 const ROOT_ENV_VAR: &str = "FRAKTOR_ITF_CACHE_ROOT";
+const EVIDENCE_ENV_VAR: &str = "FRAKTOR_MBT_TRACE_EVIDENCE";
+const TEST_NAME_ENV_VAR: &str = "FRAKTOR_MBT_TEST_NAME";
 
 #[derive(Deserialize)]
 struct TraceBundle {
@@ -46,14 +51,42 @@ impl ItfRunner {
   /// Verifies BOTH `qnt_closure_hash` and `itf_json_hash` for `entry_id` inside `repo_root` and
   /// replays the verified ITF trace(s) directly in Rust with zero child processes.
   ///
+  /// When `FRAKTOR_MBT_TRACE_EVIDENCE` is set to a non-empty path, appends a JSONL trace-evidence
+  /// record matching `quint-shim` / `xtask mbt-trace-evidence` after verification and replay of at
+  /// least one step.
+  ///
   /// # Errors
   ///
-  /// Returns an error if verification fails, ITF parsing fails, or the driver state diverges.
+  /// Returns an error if verification fails, ITF parsing fails, evidence recording fails, or the
+  /// driver state diverges.
   pub fn replay_entry_in<D: ReplayDriver>(repo_root: &Path, entry_id: &str, driver: D) -> Result<()> {
+    let evidence_path = env::var_os(EVIDENCE_ENV_VAR).filter(|v| !v.is_empty()).map(PathBuf::from);
+    let test_name = resolve_test_name()?;
+    Self::replay_entry_with_evidence(repo_root, entry_id, driver, evidence_path.as_deref(), test_name.as_deref())
+  }
+
+  fn replay_entry_with_evidence<D: ReplayDriver>(
+    repo_root: &Path,
+    entry_id: &str,
+    driver: D,
+    evidence_path: Option<&Path>,
+    test_name: Option<&str>,
+  ) -> Result<()> {
     let verifier = CacheVerifier::open(repo_root)?;
     let trace_bytes = verifier.verify_and_load_trace(entry_id)?;
-    Self::replay_bytes(&trace_bytes, driver)
-      .with_context(|| format!("cached ITF replay failed for manifest entry `{entry_id}`"))
+    let spec = verifier
+      .manifest()
+      .entries
+      .get(entry_id)
+      .map(|entry| entry.spec.as_str())
+      .ok_or_else(|| anyhow!("verified manifest entry `{entry_id}` disappeared"))?;
+    let (steps_executed, replay_result) = replay_bytes_counting(&trace_bytes, driver);
+    if steps_executed > 0 {
+      if let Some(path) = evidence_path {
+        record_trace_evidence(path, spec, test_name, steps_executed)?;
+      }
+    }
+    replay_result.with_context(|| format!("cached ITF replay failed for manifest entry `{entry_id}`"))
   }
 
   /// Parses raw ITF JSON bytes (either a single ITF trace or a `fraktor-itf-bundle-v1` multi-trace
@@ -63,48 +96,111 @@ impl ItfRunner {
   ///
   /// Returns an error if the JSON is malformed, contains zero traces, has an anonymous action, or
   /// the implementation state diverges from the specification state.
-  pub fn replay_bytes<D: ReplayDriver>(trace_bytes: &[u8], mut driver: D) -> Result<()> {
-    let traces = parse_traces(trace_bytes)?;
-    ensure!(!traces.is_empty(), "cached ITF payload contains zero traces");
+  pub fn replay_bytes<D: ReplayDriver>(trace_bytes: &[u8], driver: D) -> Result<()> {
+    replay_bytes_counting(trace_bytes, driver).1
+  }
+}
 
-    let config = D::config();
-    for (trace_idx, trace) in traces.into_iter().enumerate() {
-      ensure!(!trace.states.is_empty(), "cached ITF trace {} contains zero states", trace_idx + 1);
-      for (step_idx, state) in trace.states.into_iter().enumerate() {
-        let Value::Record(record) = state.value else {
-          bail!("expected ITF state {} in trace {} to be a Record", step_idx, trace_idx + 1);
-        };
-        let step = ItfStep::from_record(record, &config)
-          .with_context(|| format!("decode step {step_idx} of trace {}", trace_idx + 1))?;
-        ensure!(
-          !step.action_taken().is_empty(),
-          "anonymous action found at step {step_idx} of trace {}",
-          trace_idx + 1
+fn replay_bytes_counting<D: ReplayDriver>(trace_bytes: &[u8], mut driver: D) -> (usize, Result<()>) {
+  let traces = match parse_traces(trace_bytes) {
+    | Ok(traces) => traces,
+    | Err(err) => return (0, Err(err)),
+  };
+  if traces.is_empty() {
+    return (0, Err(anyhow!("cached ITF payload contains zero traces")));
+  }
+
+  let config = D::config();
+  let mut steps_executed = 0_usize;
+  for (trace_idx, trace) in traces.into_iter().enumerate() {
+    if trace.states.is_empty() {
+      return (steps_executed, Err(anyhow!("cached ITF trace {} contains zero states", trace_idx + 1)));
+    }
+    for (step_idx, state) in trace.states.into_iter().enumerate() {
+      let Value::Record(record) = state.value else {
+        return (
+          steps_executed,
+          Err(anyhow!("expected ITF state {} in trace {} to be a Record", step_idx, trace_idx + 1)),
         );
+      };
+      let step = match ItfStep::from_record(record, &config)
+        .with_context(|| format!("decode step {step_idx} of trace {}", trace_idx + 1))
+      {
+        | Ok(step) => step,
+        | Err(err) => return (steps_executed, Err(err)),
+      };
+      if step.action_taken().is_empty() {
+        return (steps_executed, Err(anyhow!("anonymous action found at step {step_idx} of trace {}", trace_idx + 1)));
+      }
 
-        driver.step(&step).with_context(|| {
-          format!("driver failed on `{}` at step {step_idx} of trace {}", step.action_taken(), trace_idx + 1)
-        })?;
+      if let Err(err) = driver.step(&step).with_context(|| {
+        format!("driver failed on `{}` at step {step_idx} of trace {}", step.action_taken(), trace_idx + 1)
+      }) {
+        return (steps_executed, Err(err));
+      }
 
-        let spec_state = D::State::deserialize(step.into_state())
-          .with_context(|| format!("deserialize specification state at step {step_idx} of trace {}", trace_idx + 1))?;
-        let driver_state = driver
-          .observe_state()
-          .with_context(|| format!("observe driver state at step {step_idx} of trace {}", trace_idx + 1))?;
+      let spec_state = match D::State::deserialize(step.into_state())
+        .with_context(|| format!("deserialize specification state at step {step_idx} of trace {}", trace_idx + 1))
+      {
+        | Ok(state) => state,
+        | Err(err) => return (steps_executed, Err(err)),
+      };
+      let driver_state = match driver
+        .observe_state()
+        .with_context(|| format!("observe driver state at step {step_idx} of trace {}", trace_idx + 1))
+      {
+        | Ok(state) => state,
+        | Err(err) => return (steps_executed, Err(err)),
+      };
 
-        // Put `spec_state` on the left and `driver_state` on the right to match `quint-connect`.
-        if spec_state != driver_state {
-          bail!(
+      steps_executed += 1;
+
+      // Put `spec_state` on the left and `driver_state` on the right to match `quint-connect`.
+      if spec_state != driver_state {
+        return (
+          steps_executed,
+          Err(anyhow!(
             "state invariant failed at step {step_idx} of trace {}:\nspecification: {spec_state:#?}\nimplementation: \
              {driver_state:#?}",
             trace_idx + 1
-          );
-        }
+          )),
+        );
       }
     }
-
-    Ok(())
   }
+
+  (steps_executed, Ok(()))
+}
+
+fn resolve_test_name() -> Result<Option<String>> {
+  if let Some(raw) = env::var_os(TEST_NAME_ENV_VAR) {
+    let text = raw.into_string().map_err(|_| anyhow!("{TEST_NAME_ENV_VAR} is not valid UTF-8"))?;
+    let trimmed = text.trim();
+    if !trimmed.is_empty() {
+      return Ok(Some(trimmed.to_owned()));
+    }
+  }
+  let current = thread::current();
+  Ok(current.name().map(str::trim).filter(|name| !name.is_empty()).map(str::to_owned))
+}
+
+fn record_trace_evidence(path: &Path, spec: &str, test_name: Option<&str>, steps: usize) -> Result<()> {
+  let mut record = Map::new();
+  record.insert("spec".into(), JsonValue::String(spec.replace('\\', "/")));
+  if let Some(name) = test_name.map(str::trim).filter(|name| !name.is_empty()) {
+    record.insert("test".into(), JsonValue::String(name.to_owned()));
+  }
+  record.insert("steps".into(), JsonValue::from(steps));
+  record.insert("exit_code".into(), JsonValue::from(0));
+  record.insert("mode".into(), JsonValue::String("quint-connect".to_owned()));
+  let mut line = serde_json::to_string(&JsonValue::Object(record)).context("serialize cached ITF evidence record")?;
+  line.push('\n');
+  let mut file = OpenOptions::new()
+    .create(true)
+    .append(true)
+    .open(path)
+    .with_context(|| format!("open trace evidence file {}", path.display()))?;
+  file.write_all(line.as_bytes()).with_context(|| format!("write trace evidence file {}", path.display()))
 }
 
 fn resolve_repo_root(start_dir: &Path) -> Result<PathBuf> {
