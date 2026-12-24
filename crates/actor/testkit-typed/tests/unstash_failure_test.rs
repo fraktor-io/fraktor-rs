@@ -31,7 +31,9 @@ use fraktor_actor_kernel::kernel::actor::{
 };
 use fraktor_actor_typed::{
   actor_ref::ActorRef,
-  behavior::{Behavior, BehaviorInterceptor, Behaviors, PartialReceive, ReceiveTarget, Signal, SupervisorStrategy},
+  behavior::{
+    Behavior, BehaviorInterceptor, Behaviors, PartialReceive, ReceiveTarget, Signal, SignalTarget, SupervisorStrategy,
+  },
   context::ActorContext,
   receptionist::{Listing, Receptionist, Registered, ServiceKey},
   routing::Routers,
@@ -263,4 +265,102 @@ fn a_group_router_wraps_the_failure_of_a_message_it_stashed() {
   let inside = seen.receive_message();
   assert!(inside.contains("TestException: no key] when") && inside.matches(LAYER).count() == 1, "{inside}");
   assert_eq!(seen.receive_message(), "true:no key");
+}
+
+/// Homogeneous interceptor that records signals it observes.
+struct SignalRecorder(ActorRef<String>);
+
+impl BehaviorInterceptor<&'static str, &'static str> for SignalRecorder {
+  fn around_receive(
+    &self,
+    ctx: &mut dyn ActorContext<&'static str>,
+    message: &'static str,
+    target: &ReceiveTarget<'_, &'static str>,
+  ) -> Result<PartialReceive<&'static str>, ActorError> {
+    target.apply(ctx, message)
+  }
+
+  fn around_signal(
+    &self,
+    ctx: &mut dyn ActorContext<&'static str>,
+    signal: &Signal,
+    target: &SignalTarget<'_, &'static str>,
+  ) -> Result<Behavior<&'static str>, ActorError> {
+    match signal {
+      | Signal::PostStop => self.0.tell(String::from("outer-post-stop")),
+      | Signal::PreRestart => self.0.tell(String::from("outer-pre-restart")),
+      | _ => {},
+    }
+    target.apply(ctx, signal)
+  }
+}
+
+#[test]
+fn homogeneous_interceptor_receives_post_stop_after_unstash_panic_and_stop_supervisor() {
+  let kit = ActorTestKit::new("unstash-interceptor-rewrap");
+  for supervised in [false, true] {
+    let events = kit.create_test_probe::<String>();
+    let inner_probe = events.actor_ref().clone();
+    let outer_probe = events.actor_ref().clone();
+    let failing_inner = Behaviors::receive_with_signal(
+      |_ctx, _msg: &'static str| panic_any(TestException::new("unstash boom")),
+      move |_ctx, signal| {
+        if *signal == Signal::PostStop {
+          inner_probe.tell(String::from("inner-post-stop"));
+        }
+        Behaviors::same()
+      },
+    );
+    let stashing = Behaviors::with_stash(4, move |stash| {
+      let failing_inner = failing_inner.clone();
+      Behaviors::receive(move |ctx: &mut dyn ActorContext<&'static str>, msg: &'static str| {
+        stash.stash(msg);
+        stash.unstash_all(ctx, failing_inner.clone())
+      })
+    });
+    let core = if supervised {
+      Behaviors::supervise(stashing).on_failure::<TestException>(SupervisorStrategy::stop())
+    } else {
+      stashing
+    };
+    let actor = kit.spawn(Behaviors::intercept(move || SignalRecorder(outer_probe.clone()), core));
+    actor.tell("boom");
+    events.expect_message(String::from("outer-post-stop"));
+    events.expect_message(String::from("inner-post-stop"));
+    events.expect_terminated(&actor);
+  }
+}
+
+#[test]
+fn homogeneous_interceptor_preserves_pre_restart_with_restart_supervisor_on_unstash_failure() {
+  let kit = ActorTestKit::new("unstash-interceptor-restart");
+  let events = kit.create_test_probe::<String>();
+  let inner_probe = events.actor_ref().clone();
+  let outer_probe = events.actor_ref().clone();
+  let failing_inner = Behaviors::receive_with_signal(
+    |_ctx, _msg: &'static str| panic_any(TestException::new("unstash restart boom")),
+    move |_ctx, signal| {
+      if *signal == Signal::PreRestart {
+        inner_probe.tell(String::from("inner-pre-restart"));
+      }
+      Behaviors::same()
+    },
+  );
+  let stashing = Behaviors::with_stash(4, move |stash| {
+    let failing_inner = failing_inner.clone();
+    Behaviors::receive(move |ctx: &mut dyn ActorContext<&'static str>, msg: &'static str| {
+      if msg == "ping" {
+        return Behaviors::same();
+      }
+      stash.stash(msg);
+      stash.unstash_all(ctx, failing_inner.clone())
+    })
+  });
+  let supervised = Behaviors::supervise(stashing).on_failure::<TestException>(SupervisorStrategy::restart());
+  let actor = kit.spawn(Behaviors::intercept(move || SignalRecorder(outer_probe.clone()), supervised));
+  actor.tell("boom");
+  events.expect_message(String::from("inner-pre-restart"));
+  actor.tell("ping");
+  kit.stop(&actor);
+  events.expect_message(String::from("outer-post-stop"));
 }
