@@ -1,7 +1,9 @@
-category: 環境の違い（Rust の `panic = "abort"`。写していないのではない）
+category: Environment (a build with `panic = "abort"`; decided by the owner on 2026-12-12)
 topic: '`panic = "abort"` で作ったとき'
 pekko_source: '`dungeon/FaultHandling.scala:102-108`、`ActorCell.scala:579-581`'
 current_behavior: std では原典どおり捕まえる。`panic = "abort"` で作ると panic は捕まえられず、プロセスが終わる
 issue: '#336'
-resolution_plan: 直さない（環境の違い）
+resolution_plan: >-
+  None. The ruling of 2026-12-12 in docs/pekko-differences/1397-fatal-error.yaml covers it: with `panic =
+  "abort"` the process ends.
 status: —

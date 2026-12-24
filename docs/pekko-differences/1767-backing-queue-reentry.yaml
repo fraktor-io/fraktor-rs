@@ -1,7 +1,15 @@
-category: 原典でも `ConcurrentModificationException` になり得る
-topic: '`BoundedBlockingQueue` の背後のキューの呼び出しの中からの再入'
+category: Environment (the borrow rules of Rust; approved by the owner on 2026-12-24)
+topic: A change of a `BoundedBlockingQueue` from inside the comparison of its elements
 pekko_source: '`actor/src/main/scala/org/apache/pekko/util/BoundedBlockingQueue.scala:144-160・214-242・265-276`（ロックを持ったまま `backing.remove`・`contains`・`containsAll`・`removeAll`・`retainAll` と背後のキューの反復子を呼ぶ）'
-current_behavior: ロックを持つ呼び手は再入できるが、背後のキューの1回の呼び出しの中（背後のキュー自身の処理や要素の `equals`）から同じキューを呼ぶと panic する。原典では、背後のキューを反復している呼び出し（`removeAll`・`retainAll`・反復子の `remove`）の中で同じキューを変えると、`java.util` の反復子が `ConcurrentModificationException` を投げ得る。Rust では同じ背後のキューへの可変の参照を2つ同時に持てないので、変えるかどうかによらず拒む（`bounded_blocking_queue_reentry_test.rs` の `a_call_from_inside_an_element_equality_panics`）
+current_behavior: >-
+  The queue calls its backing queue while it holds its lock, and the caller that holds the lock may enter
+  again. A call that changes the queue from inside a call of the backing queue, for example from the `eq` of
+  an element, panics, because Rust does not lend the backing queue for a change while something reads it. In
+  Pekko such a change goes through. Where the outer call walks through the backing queue (`removeAll`,
+  `retainAll`, `remove` of the iterator), it can end in a `ConcurrentModificationException` of `java.util`.
+  The reason of the owner: a comparison reads, so it need not be allowed to write. A read from inside a
+  comparison panics as well, and docs/pekko-differences/2744-backing-queue-reentrant-read.yaml records that
+  as temporary.
 issue: '#1767'
-resolution_plan: 直さない（原典でも例外になり得る形）
+resolution_plan: None. Rust lends a value for a change to one caller at a time.
 status: —

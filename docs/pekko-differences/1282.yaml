@@ -1,7 +1,10 @@
-category: 環境の違い（呼び手の文脈を名付けない host。写していないのではない）
+category: Temporary (goes when every host names its callers)
 topic: '`Switch` の action・`fold` の枝・`locked` の中から同じ `Switch` のロックを取る操作を呼ぶ'
 pekko_source: '`util/LockUtil.scala`（`class Switch` の `transcend`・`whileOn`・`whileOff`・`whileOnYield`・`whileOffYield`・`fold`・`locked` は `synchronized` の中で action を呼ぶ。JVM のモニタは再入できる）'
 current_behavior: std では原典どおり再入できる。`Switch` は再入できるモニタ（`kernel/sync/reentrant_cell.rs` の `ReentrantCell`）に同期し、実行ホストの `context_id` が名付ける文脈が持ち主なら入り直し、ほかの文脈は外側の操作が戻るまで待つ。`context_id` が `None` の host（`no_std` の `NoopExecutionHost`）では、持ち主の入り直しとほかの文脈の取得を見分けられないので、入り直しは待ち続けて戻らない。その host では `locked` が渡す `LockedSwitch` の窓で状態を読み書きする
-issue: '#1282'
-resolution_plan: 直さない（環境の違い）。host が `ExecutionHost::context_id` で呼び手に名前を付ければ、その host では違いが無くなる
-status: —
+issue: '#2741'
+resolution_plan: >-
+  #2741 examines whether `ExecutionHost::context_id` can return a `usize` instead of an `Option<usize>` on
+  every target. Then no caller is without a name, a nested call enters again as in Pekko, and this entry is
+  deleted.
+status: open

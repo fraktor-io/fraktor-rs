@@ -1,4 +1,4 @@
-category: Environment (a system whose host gives no monotonic clock)
+category: Temporary (goes when every system has a clock)
 topic: A finite FSM timer on a system without a clock
 pekko_source: >-
   No system of Pekko is without a clock. A scheduler that refuses a task throws out of startTimer:
@@ -11,6 +11,8 @@ current_behavior: >-
   is not active. A state timeout is reserved after the transition, so its refusal leaves the machine in
   the new state. Section 10.7 of docs/design/issue-181-testfsmref.md, item 10, has the cases of
   TestFsmRef.set_state.
-issue: '#390'
-resolution_plan: None. It is a difference of the environment.
-status: —
+issue: '#2504'
+resolution_plan: >-
+  #2504 fixes the clock when the system is created. The creation then has to refuse a boundary without a
+  clock. No system is without one after that, as in Pekko, and this entry is deleted.
+status: open
