@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/bundle/specs/impl/calling_thread_sender_panic.qnt",
+  "spec": "crates/actor/bundle/specs/interface/calling_thread_sender_panic_contract.qnt",
   "source": "crates/actor/bundle/tests/calling_thread_sender_panic_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor-kernel",

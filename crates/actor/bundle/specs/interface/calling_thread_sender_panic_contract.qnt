@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// spec-kind: impl
+// spec-kind: interface
 //
 // Copyright (c) 2026 fraktor-rs contributors
 //
