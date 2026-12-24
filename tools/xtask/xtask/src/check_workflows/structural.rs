@@ -446,6 +446,55 @@ pub(super) fn check_tests_workspace_structural(job: &Value) -> bool {
     && job_uses_cargo_build_jobs("check-tests-workspace", job, None, None)
 }
 
+/// `success` only when both shards ended so. Different outcomes give a text that names each shard.
+pub(super) const MERGE_GROUP_TESTS_RESULT: &str = "${{ jobs.merge-group-tests.outputs.shard-1-result != jobs.merge-group-tests.outputs.shard-2-result && format('shard 1 {0}, shard 2 {1}', jobs.merge-group-tests.outputs.shard-1-result, jobs.merge-group-tests.outputs.shard-2-result) || jobs.merge-group-tests.outputs.shard-1-result }}";
+
+/// Each shard computes its own test scope: the parents step fetches the group's base first, because
+/// in a shallow checkout `merge-group-scope` cannot read the diff and always answers `full`, and
+/// the shard then reads the scope of the step before it.
+fn merge_group_tests_scope_themselves(tests: &Value) -> bool {
+  let Some(steps) = tests["steps"].as_array() else { return false };
+  let only = |found: &dyn Fn(&Value) -> bool| {
+    let mut hits = steps.iter().enumerate().filter(|(_, step)| found(step)).map(|(at, _)| at);
+    hits.next().filter(|_| hits.next().is_none())
+  };
+  let parents = only(&|step| {
+    step["name"] == "Verify merge group parents"
+      && step["run"].as_str().is_some_and(|run| run.contains("git fetch --no-tags --depth=100 origin"))
+  });
+  let scope = only(&|step| {
+    step["id"] == "scope"
+      && step.get("if").is_none()
+      && step["env"]
+        == json!({
+          "BASE_SHA": "${{ github.event.merge_group.base_sha }}",
+          "HEAD_SHA": "${{ github.event.merge_group.head_sha }}"
+        })
+      && step["run"].as_str()
+        == Some(
+          "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- merge-group-scope --base \"$BASE_SHA\" \
+           --head \"$HEAD_SHA\" --github-output \"$GITHUB_OUTPUT\"",
+        )
+  });
+  let shard = only(&|step| {
+    step["id"] == "run"
+      && step.get("if").is_none()
+      && step["env"]
+        == json!({
+          "SCOPE_MODE": "${{ steps.scope.outputs.scope-mode }}",
+          "SCOPE_PACKAGES": "${{ steps.scope.outputs.scope-packages }}"
+        })
+      && step["run"].as_str().is_some_and(|run| run.contains("check-run --merge-group-shard"))
+  });
+  matches!((parents, scope, shard), (Some(parents), Some(scope), Some(shard)) if parents < scope && scope < shard)
+    && no_step_continues_on_error(tests)
+}
+
+/// No step hides its failure from the result of its job.
+fn no_step_continues_on_error(job: &Value) -> bool {
+  job["steps"].as_array().is_some_and(|steps| steps.iter().all(|step| step.get("continue-on-error").is_none()))
+}
+
 pub(super) fn merge_group_pipeline_structural(jobs: &Value) -> bool {
   let pre = &jobs["merge-group-preflight"];
   let tests = &jobs["merge-group-tests"];
@@ -456,29 +505,31 @@ pub(super) fn merge_group_pipeline_structural(jobs: &Value) -> bool {
         && cond.contains("needs.pr-ci-jobs.outputs.docs-only != 'true'")
     })
     && pre["permissions"] == json!({"contents":"read","issues":"read","pull-requests":"read"})
-    && pre["outputs"]["scope-mode"] == "${{ steps.scope.outputs.scope-mode }}"
-    && pre["outputs"]["scope-packages"] == "${{ steps.scope.outputs.scope-packages }}"
     && pre["outputs"]["last-step-result"] == "${{ steps.workflow_replays.outcome }}"
     && has_step_run(pre, "scripts/check_ignored_tests.py")
-    && has_step_run(pre, "merge-group-scope")
     && !has_step_run(pre, "cargo test --locked --workspace --no-run")
     && has_step_run(pre, "scripts/syn_check.sh")
     && has_step_run(pre, "check-workflows")
     && has_step_run(pre, "xtask-tests")
+    && no_step_continues_on_error(pre)
     && job_uses_cargo_build_jobs("merge-group-preflight", pre, Some("3"), None);
-  let tests_ok = tests["needs"] == json!(["pr-ci-jobs", "merge-group-preflight"])
+  let tests_ok = tests["needs"] == "pr-ci-jobs"
     && tests["if"].as_str().is_some_and(|cond| {
       cond.contains("!cancelled()")
         && cond.contains("github.event_name == 'merge_group'")
         && cond.contains("needs.pr-ci-jobs.outputs.docs-only != 'true'")
-        && !cond.contains("needs.fast-gates.result")
-        && cond.contains("needs.merge-group-preflight.result == 'success'")
+        && !cond.contains("needs.fast-gates")
+        && !cond.contains("needs.merge-group-preflight")
     })
     && tests["permissions"] == json!({"contents":"read"})
     && tests["strategy"]["fail-fast"] == true
     && tests["strategy"]["matrix"]["shard"] == json!([1, 2])
-    && tests["outputs"]["last-step-result"] == "${{ steps.run.outcome }}"
-    && has_step_run(tests, "check-run --merge-group-shard")
+    && tests["outputs"]
+      == json!({
+        "shard-1-result": "${{ matrix.shard == 1 && steps.run.outcome || '' }}",
+        "shard-2-result": "${{ matrix.shard == 2 && steps.run.outcome || '' }}"
+      })
+    && merge_group_tests_scope_themselves(tests)
     && job_uses_cargo_build_jobs("merge-group-tests", tests, Some("3"), None);
   pre_ok && tests_ok
 }

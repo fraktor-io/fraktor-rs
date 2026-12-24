@@ -2172,14 +2172,77 @@ fn workflow_and_local_drift_are_rejected() {
     ),
     (
       ci,
-      "  merge-group-tests:\n    needs: [pr-ci-jobs, merge-group-preflight]\n",
-      "  merge-group-tests:\n    needs: [pr-ci-jobs, fast-gates, merge-group-preflight]\n",
+      "  merge-group-tests:\n    needs: pr-ci-jobs\n",
+      "  merge-group-tests:\n    needs: [pr-ci-jobs, fast-gates]\n",
       "layout=false",
     ),
     (
       ci,
-      " && needs.merge-group-preflight.result == 'success' }}\n    strategy:\n      fail-fast: true\n",
+      "  merge-group-tests:\n    needs: pr-ci-jobs\n",
+      "  merge-group-tests:\n    needs: [pr-ci-jobs, merge-group-preflight]\n",
+      "layout=false",
+    ),
+    (
+      ci,
       " }}\n    strategy:\n      fail-fast: true\n",
+      " && needs.merge-group-preflight.result == 'success' }}\n    strategy:\n      fail-fast: true\n",
+      "layout=false",
+    ),
+    // A failure of a job that runs beside the others in a merge group must reach the gate.
+    (
+      ci,
+      "  merge-group-tests:\n    needs: pr-ci-jobs\n",
+      "  merge-group-tests:\n    needs: pr-ci-jobs\n    continue-on-error: true\n",
+      "ci.yml: job merge-group-tests must not set continue-on-error",
+    ),
+    (
+      ci,
+      "  merge-group-preflight:\n    needs: pr-ci-jobs\n",
+      "  merge-group-preflight:\n    needs: pr-ci-jobs\n    continue-on-error: true\n",
+      "ci.yml: job merge-group-preflight must not set continue-on-error",
+    ),
+    (
+      ci,
+      "  fast-gates:\n    needs: [pr-ci-jobs, schedule-gate]\n",
+      "  fast-gates:\n    needs: [pr-ci-jobs, schedule-gate]\n    continue-on-error: true\n",
+      "ci.yml: job fast-gates must not set continue-on-error",
+    ),
+    (
+      ci,
+      "      - *verify_group\n      - name: Ignored tests name no issue this PR closes (#1557)\n",
+      "      - *verify_group\n      - name: Ignored tests name no issue this PR closes (#1557)\n        continue-on-error: true\n",
+      "layout=false",
+    ),
+    // One output that both shards set keeps the value of the last one to end, so it hides a failed shard.
+    (
+      ci,
+      "      shard-1-result: ${{ matrix.shard == 1 && steps.run.outcome || '' }}\n      shard-2-result: ${{ matrix.shard == 2 && steps.run.outcome || '' }}\n",
+      "      shard-1-result: ${{ steps.run.outcome }}\n      shard-2-result: ${{ steps.run.outcome }}\n",
+      "layout=false",
+    ),
+    (
+      ci,
+      "        value: ${{ jobs.merge-group-tests.outputs.shard-1-result != jobs.merge-group-tests.outputs.shard-2-result && format('shard 1 {0}, shard 2 {1}', jobs.merge-group-tests.outputs.shard-1-result, jobs.merge-group-tests.outputs.shard-2-result) || jobs.merge-group-tests.outputs.shard-1-result }}\n",
+      "        value: ${{ jobs.merge-group-tests.outputs.shard-1-result }}\n",
+      "layout=false",
+    ),
+    // Without the base commit the scope step cannot read the diff and always answers `full`.
+    (
+      ci,
+      "      - *verify_group\n      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2\n        with:\n          key: check-tests-",
+      "      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2\n        with:\n          key: check-tests-",
+      "layout=false",
+    ),
+    (
+      ci,
+      "          SCOPE_MODE: ${{ steps.scope.outputs.scope-mode }}\n",
+      "          SCOPE_MODE: ${{ needs.merge-group-preflight.outputs.scope-mode }}\n",
+      "layout=false",
+    ),
+    (
+      ci,
+      "      - name: Compute merge group test scope\n        id: scope\n",
+      "      - name: Compute merge group test scope\n        id: scope\n        continue-on-error: true\n",
       "layout=false",
     ),
     (

@@ -2,7 +2,7 @@
 use check_domain::{
   bind, cache_write_allowed, inventory_parity,
   merge_group_gate::{
-    downstream_workflow_run_triggered, fraktor_ci_gate, issue_action, merge_group_stage2_runs, nextest_shards_complete,
+    downstream_workflow_run_triggered, fraktor_ci_gate, issue_action, merge_group_tests_run, nextest_shards_complete,
     reports_job, reports_run, DownstreamWorkflow, FraktorGateInput, GateVerdict, IssueAction, JobOutcome, TriggerEvent,
   },
   release, Attempt, CheckPlan, CommitSha, EventKind, InventoryComparison, LaneAssignment, Platform, Presence, Run,
@@ -62,7 +62,7 @@ fn a_receipt_binds_only_to_a_run_of_its_own_event() {
 }
 
 #[test]
-fn merge_group_stage2_requires_merge_group_non_docs_and_preflight_success() {
+fn merge_group_tests_run_on_every_merge_group_that_is_not_docs_only() {
   let events = [
     TriggerEvent::PullRequest,
     TriggerEvent::MergeGroup,
@@ -70,17 +70,10 @@ fn merge_group_stage2_requires_merge_group_non_docs_and_preflight_success() {
     TriggerEvent::WorkflowDispatch,
     TriggerEvent::Schedule,
   ];
-  let outcomes = [JobOutcome::Success, JobOutcome::Failure, JobOutcome::Cancelled, JobOutcome::Skipped];
   for event in events {
     for docs_only in [false, true] {
-      for preflight in outcomes {
-        let expected = event == TriggerEvent::MergeGroup && !docs_only && preflight == JobOutcome::Success;
-        assert_eq!(
-          merge_group_stage2_runs(event, docs_only, preflight),
-          expected,
-          "{event:?} docs_only={docs_only} pre={preflight:?}"
-        );
-      }
+      let expected = event == TriggerEvent::MergeGroup && !docs_only;
+      assert_eq!(merge_group_tests_run(event, docs_only), expected, "{event:?} docs_only={docs_only}");
     }
   }
 }

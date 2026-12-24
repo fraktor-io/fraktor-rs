@@ -2011,6 +2011,9 @@ nodes:
     crate: fraktor-actor
     test_file: crates/actor/bundle/tests/bounded_queue_spec.rs
     tests_not_counted:
+    - test: bounded_blocking_queue::iterator_removes_the_element_it_returned_though_it_went_into_the_backing_queue_directly
+      kind: auxiliary
+      reason: "Auxiliary test of the iterator's remove with an element that went into the backing queue directly (BoundedBlockingQueue.scala:265-276, #2535). It is not a case of BoundedBlockingQueueSpec.scala."
     - test: offer_rejects_the_message_when_full
       kind: auxiliary
       reason: "BoundedBlockingQueueSpec の 21 件を、メールボックスのキュー（BoundedQueue・BlockingBoundedQueue）でも確かめる補助の試験（#189）。同じケースは mod bounded_blocking_queue で BoundedBlockingQueue に対して数える（#1385、docs/design/issue-189-bounded-queue-test-cases.md）。"

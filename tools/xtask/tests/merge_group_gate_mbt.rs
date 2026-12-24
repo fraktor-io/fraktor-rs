@@ -75,7 +75,7 @@ const SCENARIOS: [Row; 10] = [
     "merge_group", "false", "false", "false", "true",
     "success", "skipped", "success", "skipped", "false",
     "false", "false", "success", "true", "false", "skipped", "skipped",
-    "false", "skipped", "failure", "skipped", "skipped", "skipped", "false",
+    "false", "skipped", "failure", "success", "success", "success", "true",
   ),
   (
     "merge_group", "false", "false", "false", "true",
@@ -357,7 +357,7 @@ struct View {
   last_ci_quint_runs: bool,
   last_qv_runs: bool,
   last_schedule_full: bool,
-  last_stage2_runs: bool,
+  last_tests_run: bool,
   last_shards_complete: bool,
   last_fraktor_gate: String,
   last_quint_gate: String,
@@ -402,7 +402,7 @@ impl Replay {
       last_ci_quint_runs: false,
       last_qv_runs: false,
       last_schedule_full: false,
-      last_stage2_runs: false,
+      last_tests_run: false,
       last_shards_complete: false,
       last_fraktor_gate: "pass".to_owned(),
       last_quint_gate: "pass".to_owned(),
@@ -435,7 +435,8 @@ impl Replay {
     let s = &SCENARIOS[pick::<usize>(step, "idx")];
     let or = |name: &str, broken: &'static str, real: &'static str| if fault == name { broken } else { real };
     let ev = or("force_pr_event", "pull_request", or("force_mg_event", "merge_group", s.0));
-    let (preflight, tests) = (or("skip_mg_preflight", "skipped", s.19), or("skip_mg_tests", "skipped", s.20));
+    let preflight = or("skip_mg_preflight", "skipped", or("ignore_mg_preflight", "success", s.19));
+    let tests = or("skip_mg_tests", "skipped", s.20);
     let last_report = reports(&self.metadata(step, s.0, fault));
     self.delivery.advance(self.index);
     let failed: BTreeSet<String> = pick(step, "failed");
@@ -453,7 +454,7 @@ impl Replay {
       last_ci_quint_runs: domain(&["ci-quint", ev, s.1, s.2, s.3]),
       last_qv_runs: domain(&["quint-verify", ev, s.4, s.2]),
       last_schedule_full: domain(&["quint-schedule", ev]),
-      last_stage2_runs: domain(&["stage2-runs", ev, s.1, preflight]),
+      last_tests_run: domain(&["tests-run", ev, or("tests_wait", "true", s.1)]),
       last_shards_complete: domain(&["shards-complete", s.21, or("skip_shard2", "skipped", s.22), s.23]),
       last_fraktor_gate: gate(&[
         "fraktor-gate",
@@ -597,7 +598,9 @@ fn rejects_merge_group_gate_mutants() {
     ((6, "latest"), "/delivery/receipts", json!(0)),
     ((0, "force_pr_event"), "/lastDownstreamRecord", json!(true)),
     ((0, "fail_fast_gates"), "/lastFraktorGate", json!("fail")),
-    ((0, "skip_mg_preflight"), "/lastStage2Runs", json!(false)),
+    ((0, "skip_mg_preflight"), "/lastFraktorGate", json!("fail")),
+    ((2, "ignore_mg_preflight"), "/lastFraktorGate", json!("pass")),
+    ((2, "tests_wait"), "/lastTestsRun", json!(false)),
     ((0, "skip_mg_tests"), "/lastFraktorGate", json!("fail")),
     ((4, "skip_pr_quint"), "/lastFraktorGate", json!("fail")),
     ((4, "skip_pr_verify"), "/lastQuintGate", json!("fail")),
@@ -828,7 +831,7 @@ fn real_workflow_gate_scripts_match_domain() {
   let quint = extract_gate_script("quint-verify.yml", "Require Quint Verify success");
   let lean = extract_gate_script("lean-verify.yml", "Require Lean Verify success");
 
-  // 1. merge_group happy path: Stage 1 (fast-gates + preflight) + Stage 2 (merge-group-tests) pass, Quint skipped.
+  // 1. merge_group happy path: fast-gates, preflight and merge-group-tests pass, Quint skipped.
   assert!(bash_gate_ok(&fraktor, &[
     ("EVENT", "merge_group"),
     ("DRAFT", "false"),
@@ -937,6 +940,88 @@ fn real_workflow_gate_scripts_match_domain() {
   ],));
 }
 
+/// The three jobs that run side by side in a merge group, as the gate script names them. The value of
+/// the tests stands for both shards: `check-workflows` fixes the expression in `ci.yml` that gives
+/// `success` only when both ended so.
+const PARALLEL_JOBS: [&str; 3] = ["MERGE_GROUP_PREFLIGHT_RESULT", "FAST_GATES_RESULT", "MERGE_GROUP_TESTS_RESULT"];
+
+/// Runs a Fraktor CI Gate script on a merge group whose parallel jobs ended as `results`, in the
+/// order of `PARALLEL_JOBS`. The workflow result says `success`, so each job must count by itself.
+fn merge_group_gate_run(script: &str, results: [&str; 3]) -> GateRun {
+  let empty = tempfile::tempdir().unwrap();
+  let out = Command::new("/bin/bash")
+    .args(["-e", "-c", script])
+    .env("PATH", empty.path())
+    .env("GITHUB_STEP_SUMMARY", "")
+    .envs([("EVENT", "merge_group"), ("DRAFT", "false"), ("ATTEMPT", "1"), ("DOCS_ONLY", "false")])
+    .env("CI_RESULT", "success")
+    .envs(PARALLEL_JOBS.into_iter().zip(results))
+    .output()
+    .unwrap();
+  (out.status.code(), String::from_utf8_lossy(&out.stderr).lines().next().map(str::to_owned))
+}
+
+/// The tests no longer wait for the preflight, so any mix of results can reach the gate. The real
+/// script and `fraktor_ci_gate` pass only when all three jobs succeeded, and a script that lost any
+/// one of the three conditions passes a group that the real one stops.
+#[test]
+fn merge_group_gate_script_requires_every_parallel_job() {
+  let script = extract_gate_script("main-pr-ci.yml", "Require CI success");
+  let outcomes = ["success", "failure", "cancelled", "skipped", ""];
+  // What `ci.yml` hands over when only one shard succeeded, and when one never reported.
+  let one_shard =
+    ["shard 1 failure, shard 2 success", "shard 1 success, shard 2 cancelled", "shard 1 , shard 2 success"];
+  let shown = |result: &str| if result.is_empty() { "<missing>".to_owned() } else { result.to_owned() };
+  for preflight in outcomes {
+    for fast in outcomes {
+      for tests in outcomes.into_iter().chain(one_shard) {
+        let expected = if [preflight, fast, tests] == ["success"; 3] {
+          (Some(0), None)
+        } else {
+          let line = format!(
+            "Required merge_group CI returned workflow=success, fast-gates={}, merge-group-preflight={}, \
+             merge-group-tests={}",
+            shown(fast),
+            shown(preflight),
+            shown(tests)
+          );
+          (Some(1), Some(line))
+        };
+        assert_eq!(merge_group_gate_run(&script, [preflight, fast, tests]), expected);
+      }
+    }
+  }
+  for (at, job) in PARALLEL_JOBS.into_iter().enumerate() {
+    let broken = script.replacen(&format!(" || \"${job}\" != success"), "", 1);
+    assert_ne!(broken, script, "the merge group branch must read {job}");
+    for bad in &outcomes[1..] {
+      let mut results = ["success"; 3];
+      results[at] = bad;
+      assert_eq!(merge_group_gate_run(&broken, results), (Some(0), None), "{job}={bad:?} has no other guard");
+      if !bad.is_empty() {
+        let [preflight, fast, tests] = results;
+        let domain = run_cli(&[
+          "merge-group-gate",
+          "fraktor-gate",
+          "merge_group",
+          "false",
+          "false",
+          "success",
+          "skipped",
+          fast,
+          "skipped",
+          "false",
+          "false",
+          "false",
+          preflight,
+          tests,
+        ]);
+        assert_eq!(domain, "fail", "fraktor_ci_gate passed a merge group with {job}={bad}");
+      }
+    }
+  }
+}
+
 /// A merge group has no Draft, so a stray `DRAFT=true` must not let the real
 /// gate skip the core checks that `fraktor_ci_gate` requires (#1803).
 #[test]
@@ -961,7 +1046,7 @@ fn merge_group_gate_script_ignores_draft() {
       "skipped",
     ]),
     "fail",
-    "fraktor_ci_gate must fail a merge group whose Stage 1/2 jobs were skipped, Draft or not"
+    "fraktor_ci_gate must fail a merge group whose jobs were skipped, Draft or not"
   );
   for attempt in ["1", "2"] {
     let out = Command::new("/bin/bash")
