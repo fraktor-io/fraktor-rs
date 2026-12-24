@@ -1,0 +1,71 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: merge_hub_contract
+domain_code: SMH
+requirements:
+- id: EARS-SMH-001
+  parent: SRS-SMH-000
+  pattern: ubiquitous
+  text: The MergeHub shall hand what its producers give to its consumer once and in the order in which it took it, also after a producer has completed or failed.
+  status: reverse-draft
+  sources:
+  - docs/src/main/paradox/stream/stream-dynamic.md:100-101
+  - docs/src/main/paradox/stream/stream-dynamic.md:112-114
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:228-234
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:265-281
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:401-404
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:417-423
+- id: EARS-SMH-002
+  parent: SRS-SMH-000
+  pattern: state_driven
+  text: While its consumer has asked for more elements than it has got, the MergeHub shall hand over the oldest element that waits, and none that the consumer has not asked for.
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:263-299
+- id: EARS-SMH-003
+  parent: SRS-SMH-000
+  pattern: ubiquitous
+  text: The MergeHub shall ask a new producer for perProducerBufferSize elements, and for half as many again, rounded up, each time that many of its elements have been delivered.
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:75
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:200-225
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:379-382
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:406-431
+- id: EARS-SMH-004
+  parent: SRS-SMH-000
+  pattern: event_driven
+  text: When a producer joins, the MergeHub shall ask it for its first element, or cancel it because the drain has begun, the hub has ended, or maxTotalBufferSize elements wait.
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:57-61
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:72-73
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:92-95
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:303
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:384-400
+- id: EARS-SMH-005
+  parent: SRS-SMH-000
+  pattern: ubiquitous
+  text: The MergeHub shall never fail its consumer, and shall complete it only after drainAndComplete, when every connected producer has ended and every element has been delivered.
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:57-61
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:72
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:245-261
+- id: EARS-SMH-006
+  parent: SRS-SMH-000
+  pattern: event_driven
+  text: When a drain has nothing more to wait for and the consumer asks for an element or no producer has ever connected, the MergeHub shall complete its consumer.
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:60
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:228-261
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:283-298
+- id: EARS-SMH-007
+  parent: SRS-SMH-000
+  pattern: event_driven
+  text: When its consumer has left or a drain has ended it, the MergeHub shall cancel every producer that has not ended, also one that joins later.
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:72-73
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:346-364
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:384-400
