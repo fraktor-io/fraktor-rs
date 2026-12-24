@@ -54,7 +54,7 @@ use crate::kernel::actor::logging::{LoggerSpec, LoggersSetup};
 use crate::kernel::actor::scheduler::{
   FnSchedulerTask, LightArrayRevolverScheduler, ScheduleError, Scheduler, SchedulerTask, TaskExecutor,
 };
-use crate::kernel::actor::setup::ActorSystemSetup;
+use crate::kernel::actor::setup::{ActorSystemSetup, ClockSetup};
 use crate::kernel::dispatch::{DispatcherPrerequisites, Dispatchers, Throughput, DEFAULT_DISPATCHER_ID};
 use crate::kernel::sync::Arc;
 use crate::kernel::tests::{
@@ -250,14 +250,13 @@ impl Rig {
         .with_setup(DispatcherPrerequisites::new(Arc::new(Signals)))
         .with_setup(dispatchers)
         .with_setup(LoggersSetup::defaults().with_loggers(vec![LoggerSpec::standard_out_logger()]))
-        .with_setup(crate::kernel::actor::setup::ClockSetup::new(Arc::clone(&clock) as Arc<dyn Clock>));
+        .with_setup(ClockSetup::new(Arc::clone(&clock) as Arc<dyn Clock>));
       ActorSystem::with_setup("SchedulerCloseOrder", boundary, setup)
     } else {
       ActorSystem::with_setup(
         "SchedulerCloseOrder",
         boundary,
-        ActorSystemSetup::empty()
-          .with_setup(crate::kernel::actor::setup::ClockSetup::new(Arc::clone(&clock) as Arc<dyn Clock>)),
+        ActorSystemSetup::empty().with_setup(ClockSetup::new(Arc::clone(&clock) as Arc<dyn Clock>)),
       )
     };
     let (commands, listening) = mpsc::channel();

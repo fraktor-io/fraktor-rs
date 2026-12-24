@@ -30,7 +30,7 @@ use super::{DriveTurn, DrivenSystem};
 use crate::kernel::actor::actor_system::configuration::SchedulerSettings;
 use crate::kernel::actor::actor_system::ActorSystem;
 use crate::kernel::actor::scheduler::{FnSchedulerTask, InlineTaskExecutor, TaskExecutor};
-use crate::kernel::actor::setup::ActorSystemSetup;
+use crate::kernel::actor::setup::{ActorSystemSetup, ClockSetup};
 use crate::kernel::sync::Arc;
 use crate::kernel::tests::ChannelBoundary;
 use fraktor_actor_kernel_domain::actor::CatchUpTickBudget;
@@ -72,9 +72,7 @@ impl Jumped {
     let system = ActorSystem::with_setup(
       "SchedulerCatchUp",
       Arc::new(ChannelBoundary::new()),
-      ActorSystemSetup::empty()
-        .with_setup(settings)
-        .with_setup(crate::kernel::actor::setup::ClockSetup::new(Arc::clone(&clock) as Arc<dyn Clock>)),
+      ActorSystemSetup::empty().with_setup(settings).with_setup(ClockSetup::new(Arc::clone(&clock) as Arc<dyn Clock>)),
     );
     let fired = Arc::new(AtomicUsize::new(0));
     let counted = Arc::clone(&fired);

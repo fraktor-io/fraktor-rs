@@ -78,8 +78,7 @@ fn start(
   machine: impl Fn(&mut ActorContext<'_>) -> Fsm<u8, String> + Send + Sync + 'static,
 ) -> (ActorSystem, Arc<ManualClock>, ActorRef) {
   let clock = Arc::new(ManualClock::new());
-  let setup = crate::kernel::actor::setup::ActorSystemSetup::empty()
-    .with_setup(crate::kernel::actor::setup::ClockSetup::new(clock.clone()));
+  let setup = ActorSystemSetup::empty().with_setup(ClockSetup::new(clock.clone()));
   let mut system =
     ActorSystem::with_setup_and_failure_catcher(name, Arc::new(ChannelBoundary::new()), setup, Arc::new(UnwindCatcher));
   let attached = handle.clone();
