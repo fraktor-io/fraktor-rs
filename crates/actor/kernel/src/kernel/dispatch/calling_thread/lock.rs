@@ -46,6 +46,18 @@ impl CallingThreadLock {
     self.owner.compare_exchange(NO_CTD_OWNER, current_context, Ordering::AcqRel, Ordering::Acquire).is_ok()
   }
 
+  /// Returns whether `current_context` currently holds this actor's `ctdLock`.
+  pub(crate) fn is_held_by(&self, current_context: usize) -> bool {
+    self.owner.load(Ordering::Acquire) == current_context
+  }
+
+  /// Returns whether a context other than `current_context` holds this actor's
+  /// `ctdLock`.
+  pub(crate) fn is_held_by_other(&self, current_context: usize) -> bool {
+    let owner = self.owner.load(Ordering::Acquire);
+    owner != NO_CTD_OWNER && owner != current_context
+  }
+
   /// Releases this actor's `ctdLock` held by `current_context`.
   pub(crate) fn release(&self, current_context: usize) {
     if self.owner.compare_exchange(current_context, NO_CTD_OWNER, Ordering::Release, Ordering::Relaxed).is_err() {

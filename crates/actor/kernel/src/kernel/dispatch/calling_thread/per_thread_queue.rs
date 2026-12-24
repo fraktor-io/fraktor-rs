@@ -1,0 +1,164 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+//! Per-thread message queue for `CallingThreadDispatcher`
+//! (`CallingThreadDispatcher.scala:117-133`, `:209-221`, `:349-376`, #2613).
+
+use alloc::{boxed::Box, collections::BTreeMap, vec::Vec};
+use core::time::Duration;
+
+use fraktor_actor_port::sync::LockFactory;
+
+use crate::kernel::dispatch::message_queue::{ClassifiedEnvelope, MessageQueue};
+use crate::kernel::message::Envelope;
+use crate::kernel::sync::{Arc, LockCell};
+
+#[cfg(test)]
+#[path = "per_thread_queue_test.rs"]
+mod tests;
+
+/// Factory that creates one underlying queue per sending context.
+type QueueFactory = Box<dyn Fn() -> Arc<dyn MessageQueue> + Send + Sync>;
+
+/// Resolves the calling context key (OS thread ID on `std`, or execution
+/// context key in `no_std`).
+type ContextKeyFn = Arc<dyn Fn() -> usize + Send + Sync>;
+
+/// A [`MessageQueue`] that keeps one underlying queue per sending thread,
+/// mirroring Pekko's `CallingThreadMailbox.q`
+/// (`CallingThreadDispatcher.scala:355-376`, #2613).
+///
+/// Each sending thread enqueues into and dequeues from its own queue, so a
+/// thread running the actor never steals messages enqueued concurrently by
+/// another thread. On `resume`, [`gather_other_threads`](Self::gather_other_threads)
+/// moves all messages from every other thread's queue into the resuming
+/// thread's queue (`CallingThreadDispatcher.scala:117-133`, `:209-221`).
+pub(crate) struct CallingThreadQueue {
+  factory: QueueFactory,
+  context_key: ContextKeyFn,
+  queues: LockCell<BTreeMap<usize, Arc<dyn MessageQueue>>>,
+}
+
+impl CallingThreadQueue {
+  /// Creates a per-thread queue backed by `factory` and keyed by `context_key`,
+  /// seeding the calling context with `initial`.
+  pub(crate) fn with_initial(
+    initial: Arc<dyn MessageQueue>,
+    factory: QueueFactory,
+    context_key: ContextKeyFn,
+    locks: &dyn LockFactory,
+  ) -> Self {
+    let mut initial_map = BTreeMap::new();
+    initial_map.insert((context_key)(), initial);
+    Self {
+      factory,
+      context_key,
+      queues: LockCell::new(locks.new_lock(), "CallingThreadQueue::queues", initial_map),
+    }
+  }
+
+  fn own_queue(&self) -> Arc<dyn MessageQueue> {
+    let key = (self.context_key)();
+    if let Some(existing) = self.queues.with(|map| map.get(&key).cloned()) {
+      return existing;
+    }
+    let created = (self.factory)();
+    self.queues.with(|map| Arc::clone(map.entry(key).or_insert(created)))
+  }
+
+  fn existing_own_queue(&self) -> Option<Arc<dyn MessageQueue>> {
+    let key = (self.context_key)();
+    self.queues.with(|map| map.get(&key).cloned())
+  }
+
+  fn all_queues(&self) -> Vec<Arc<dyn MessageQueue>> {
+    self.queues.with(|map| map.values().cloned().collect())
+  }
+}
+
+impl MessageQueue for CallingThreadQueue {
+  fn classify(&self, envelope: Envelope) -> ClassifiedEnvelope {
+    self.own_queue().classify(envelope)
+  }
+
+  fn enqueue_classified(&self, envelope: ClassifiedEnvelope) -> Result<(), Envelope> {
+    self.own_queue().enqueue_classified(envelope)
+  }
+
+  fn wait_for_room(&self, spent: &mut Duration) -> bool {
+    self.own_queue().wait_for_room(spent)
+  }
+
+  fn wake_waiting_senders(&self) {
+    for queue in self.all_queues() {
+      queue.wake_waiting_senders();
+    }
+  }
+
+  fn dequeue(&self) -> Option<Envelope> {
+    self.existing_own_queue().and_then(|queue| queue.dequeue())
+  }
+
+  fn has_messages(&self) -> bool {
+    self.all_queues().iter().any(|queue| queue.has_messages())
+  }
+
+  fn has_own_messages(&self) -> bool {
+    self.existing_own_queue().is_some_and(|queue| queue.has_messages())
+  }
+
+  fn gather_other_threads(&self) {
+    let own_key = (self.context_key)();
+    let others: Vec<Arc<dyn MessageQueue>> = self
+      .queues
+      .with(|map| map.iter().filter(|&(&key, _)| key != own_key).map(|(_, queue)| Arc::clone(queue)).collect());
+    if others.is_empty() {
+      return;
+    }
+    let own = self.own_queue();
+    for other in others {
+      while let Some(envelope) = other.dequeue() {
+        if let Err(refused) = own.enqueue(envelope) {
+          drop(refused);
+        }
+      }
+    }
+  }
+
+  fn calling_context_key(&self) -> usize {
+    (self.context_key)()
+  }
+
+  fn number_of_messages(&self) -> usize {
+    self.all_queues().iter().map(|queue| queue.number_of_messages()).sum()
+  }
+
+  fn drain(&self) -> Vec<Envelope> {
+    let mut drained = Vec::new();
+    for queue in self.all_queues() {
+      drained.extend(queue.drain());
+    }
+    drained
+  }
+
+  fn closes_on_drain(&self) -> bool {
+    false
+  }
+
+  fn enqueue_first(&self, envelopes: Vec<Envelope>) -> Result<(), Vec<Envelope>> {
+    self.own_queue().enqueue_first(envelopes)
+  }
+}

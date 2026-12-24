@@ -33,7 +33,9 @@ use alloc::{
 use fraktor_actor_kernel_domain::dispatch::{
   DefaultDispatcherPolicy, DispatcherRef, DispatcherSelection, ExecutionContextTarget,
 };
-use fraktor_actor_port::{executor::ExecutorSettings, sync::LockFactory, DispatcherExecutorFactory, PanicPayload};
+use fraktor_actor_port::{
+  execution_host, executor::ExecutorSettings, sync::LockFactory, DispatcherExecutorFactory, PanicPayload,
+};
 
 use super::{
   actor_cell::ActorCell,
@@ -41,7 +43,7 @@ use super::{
   dispatcher_execution_context::DispatcherExecutionContext,
   executor_value::{Executor, ExecutorState, SharedTables, DEFAULT_THROUGHPUT, MANUAL_THROUGHPUT},
 };
-use crate::kernel::dispatch::calling_thread::ManualExecutor;
+use crate::kernel::dispatch::calling_thread::{CallingThreadQueue, ManualExecutor};
 use crate::kernel::message::Message;
 use crate::kernel::{
   actor::{
@@ -878,17 +880,57 @@ impl SharedTables {
     );
     let control = Arc::clone(&self.control_messages);
     let locks = Arc::clone(&self.locks);
-    let build = move || Self::new_queue(&kind, bounded_capacity, push_timeout, &control, &*locks);
+    let build: Arc<dyn Fn() -> Arc<dyn MessageQueue> + Send + Sync> = Arc::from(Box::new(move || {
+      Self::new_queue(&kind, bounded_capacity, push_timeout, &control, &*locks)
+    })
+      as Box<dyn Fn() -> Arc<dyn MessageQueue> + Send + Sync>);
+    let queue_locks = Arc::clone(&self.locks);
+    let boundary = Arc::clone(&self.boundary);
+    let wrap_calling_thread = move |initial: Arc<dyn MessageQueue>,
+                                    factory: Arc<dyn Fn() -> Arc<dyn MessageQueue> + Send + Sync>|
+          -> Arc<dyn MessageQueue> {
+      let boundary = Arc::clone(&boundary);
+      let context_key: Arc<dyn Fn() -> usize + Send + Sync> = Arc::from(Box::new(move || {
+        execution_host()
+          .context_id()
+          .or_else(|| boundary.reentry_context_id())
+          .filter(|context| *context != usize::MAX)
+          .unwrap_or(0)
+      }) as Box<dyn Fn() -> usize + Send + Sync>);
+      Arc::from(Box::new(CallingThreadQueue::with_initial(
+        initial,
+        Box::new(move || factory()),
+        context_key,
+        &*queue_locks,
+      )) as Box<dyn MessageQueue>)
+    };
     let (queue, unstarted) = if attached {
       let unstarted = Arc::new(match &team {
         | Some(team) => UnstartedQueue::shared(Arc::clone(team.queue()), &*self.locks),
-        | None => UnstartedQueue::new(Box::new(build), &*self.locks),
+        | None if calling_thread => {
+          let build_inner = Arc::clone(&build);
+          UnstartedQueue::new(
+            Box::new(move || {
+              let initial = build_inner();
+              wrap_calling_thread(initial, Arc::clone(&build_inner))
+            }),
+            &*self.locks,
+          )
+        },
+        | None => {
+          let build_inner = Arc::clone(&build);
+          UnstartedQueue::new(Box::new(move || build_inner()), &*self.locks)
+        },
       });
       (Arc::from(Box::new(Arc::clone(&unstarted)) as Box<dyn MessageQueue>), Some(unstarted))
     } else if let Some(team) = &team {
       (Arc::clone(team.queue()), None)
+    } else if calling_thread {
+      let build_first = Arc::clone(&build);
+      let initial = catch_unwind(move || build_first())?;
+      (wrap_calling_thread(initial, build), None)
     } else {
-      (catch_unwind(build)?, None)
+      (catch_unwind(move || build())?, None)
     };
     let limits = if calling_thread {
       RunLimits::calling_thread()

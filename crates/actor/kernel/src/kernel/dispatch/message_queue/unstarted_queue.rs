@@ -422,6 +422,18 @@ impl MessageQueue for UnstartedQueue {
     in_real || self.buffer.has_messages() || self.late.with(|late| !late.is_empty())
   }
 
+  fn has_own_messages(&self) -> bool {
+    self.current().has_own_messages() || !self.late.with(|late| late.is_empty())
+  }
+
+  fn gather_other_threads(&self) {
+    self.current().gather_other_threads();
+  }
+
+  fn calling_context_key(&self) -> usize {
+    self.current().calling_context_key()
+  }
+
   fn number_of_messages(&self) -> usize {
     let in_real = self.real.get().map_or(0, |real| real.number_of_messages());
     in_real + self.buffer.number_of_messages() + self.late.with(|late| late.len())
