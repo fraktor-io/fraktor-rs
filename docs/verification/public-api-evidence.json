@@ -4758,7 +4758,7 @@
       "stream-substream-flatten-concat-walks"
     ],
     "quint": [
-      "crates/stream/kernel/specs/substream_flatten_concat.qnt#invariant"
+      "crates/stream/kernel/specs/interface/substream_flatten_concat_contract.qnt#invariant"
     ],
     "scope": "Bounded merge and ordered concat of asynchronous inner sources, including empty completion, demand and cancellation with pending notifications."
   },

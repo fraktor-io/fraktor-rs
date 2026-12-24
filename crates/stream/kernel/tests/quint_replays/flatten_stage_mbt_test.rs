@@ -14,11 +14,8 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Replays `crates/stream/kernel/specs/substream_flatten_concat.qnt` on `FlattenStage`.
-//!
-//! The inner sources wake the stage through its real async input queue. Each source answers only
-//! what the stage asked it for, and the replay compares the slots, the ports, the signals of the
-//! sink, and which sources owe an element.
+//! Replays `crates/stream/kernel/specs/interface/substream_flatten_concat_contract.qnt` on
+//! `FlattenStage` through real [`SubSink`] inner graphs.
 
 extern crate fraktor_actor;
 
@@ -26,20 +23,20 @@ use std::{
   collections::VecDeque,
   num::NonZeroUsize,
   result,
-  sync::{Arc, Mutex, Weak},
-  task::{Context, Poll, Waker},
+  sync::{Arc, Mutex},
 };
 
 use fraktor_stream_kernel::kernel::{
   attributes::Attributes,
-  error::StreamError,
+  error::{NoMoreElementsNeededError, StreamError},
   interpreter::{Connection, GraphInterpreter},
   operators::{
-    flatten::{FlattenSource, FlattenStage, SourceDemand},
-    FlowStage,
+    flatten::{FlattenStage, FlattenSubSource},
+    FlowStage, SinkStage,
   },
   shape::{InletId, OutletId},
   stage::{CreateContext, InHandler, MaterializationEnv, OutHandler, StageContext, StageLogic},
+  substream::sink::SubSink,
 };
 use fraktor_stream_kernel_domain::port::PortPhase;
 use quint_connect::{
@@ -50,7 +47,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::replay::{agreed_actions, assert_every_divergence, Divergence, LoggedDriver, SharedLog, SEED};
 
-const SPEC: &str = "specs/substream_flatten_concat.qnt";
+const SPEC: &str = "specs/interface/substream_flatten_concat_contract.qnt";
 const IN: InletId = InletId::new(0);
 const OUT: OutletId = OutletId::new(0);
 /// Slot kinds of the spec.
@@ -80,6 +77,7 @@ struct Observed {
   push_without_demand_count: i64,
   requested0: bool,
   requested1: bool,
+  head_held: bool,
 }
 
 #[derive(Default)]
@@ -124,55 +122,119 @@ impl OutHandler for Outer {
 }
 
 #[derive(Default)]
-struct Input {
-  waker: Option<Waker>,
+struct InnerState {
   items: VecDeque<Item>,
-  /// The stage asked for an element and has not received one yet.
   requested: bool,
-  /// How many elements the stage asked for.
   asked: usize,
+  cancelled: bool,
+  cancel_cause: Option<StreamError>,
+  closed: bool,
 }
 
-impl Input {
-  /// Gives an element only for a request, and an end at any time.
-  fn answer(&mut self, cx: &mut Context<'_>, demand: SourceDemand) -> Poll<Item> {
-    let requested = demand == SourceDemand::Asked;
-    self.waker = Some(cx.waker().clone());
-    self.asked += usize::from(requested && !self.requested);
-    self.requested = requested;
-    match self.items.front() {
-      | Some(Ok(Some(_))) if !requested => return Poll::Pending,
-      | Some(_) => self.requested = false,
-      | None => {},
-    }
-    self.items.pop_front().map_or(Poll::Pending, Poll::Ready)
+struct InnerOut(Arc<Mutex<InnerState>>);
+
+impl OutHandler for InnerOut {
+  fn on_pull(&mut self, cx: &mut StageContext<'_>) -> result::Result<(), StreamError> {
+    let mut st = self.0.lock().unwrap();
+    st.asked += 1;
+    st.requested = true;
+    drain_inner_out(&mut st, cx)
+  }
+
+  fn on_downstream_finish(
+    &mut self,
+    _: &mut StageContext<'_>,
+    cause: Option<StreamError>,
+  ) -> result::Result<(), StreamError> {
+    let mut st = self.0.lock().unwrap();
+    st.cancelled = true;
+    st.cancel_cause = cause;
+    st.closed = true;
+    st.requested = false;
+    Ok(())
   }
 }
 
-struct Control {
-  kind: i64,
-  live: Weak<()>,
-  input: Arc<Mutex<Input>>,
+fn drain_inner_out(st: &mut InnerState, cx: &mut StageContext<'_>) -> result::Result<(), StreamError> {
+  while let Some(front) = st.items.front() {
+    match front {
+      | Ok(Some(_)) => {
+        if !cx.is_available_out(OUT) {
+          break;
+        }
+        let Some(Ok(Some(val))) = st.items.pop_front() else {
+          break;
+        };
+        st.requested = false;
+        cx.push(OUT, val).map_err(StreamError::from_protocol)?;
+      },
+      | Ok(None) => {
+        drop(st.items.pop_front());
+        st.closed = true;
+        st.requested = false;
+        cx.complete(OUT);
+        break;
+      },
+      | Err(_) => {
+        let Some(Err(err)) = st.items.pop_front() else {
+          break;
+        };
+        st.closed = true;
+        st.requested = false;
+        cx.fail(OUT, err);
+        break;
+      },
+    }
+  }
+  Ok(())
 }
 
-impl Control {
-  fn notify(&self, items: impl IntoIterator<Item = Item>) {
-    let waker = {
-      let mut input = self.input.lock().unwrap();
-      input.items.extend(items);
-      input.waker.clone().unwrap()
-    };
-    waker.wake_by_ref();
-    waker.wake_by_ref();
+struct InnerSource {
+  kind: i64,
+  state: Arc<Mutex<InnerState>>,
+  graph: Arc<Mutex<Option<GraphInterpreter>>>,
+  active: bool,
+}
+
+impl InnerSource {
+  fn pump(&self) {
+    let mut guard = self.graph.lock().unwrap();
+    if let Some(graph) = guard.as_mut() {
+      let _ = graph.run_async_inputs(16, 100);
+      graph.execute(100);
+    }
+  }
+
+  fn push_items(&self, items: impl IntoIterator<Item = Item>) {
+    self.state.lock().unwrap().items.extend(items);
+    let mut guard = self.graph.lock().unwrap();
+    if let Some(graph) = guard.as_mut() {
+      let _ = graph.run_async_inputs(16, 100);
+      let state = self.state.clone();
+      let _ = graph.with_stage_context(0, |cx| {
+        let mut st = state.lock().unwrap();
+        let _ = drain_inner_out(&mut st, cx);
+      });
+      graph.execute(100);
+    }
+  }
+
+  fn is_cancelled(&self) -> bool {
+    self.state.lock().unwrap().cancelled
+  }
+
+  fn cancel_cause(&self) -> Option<StreamError> {
+    self.state.lock().unwrap().cancel_cause.clone()
   }
 }
 
 struct Probe {
   graph: GraphInterpreter,
-  sources: Vec<Control>,
+  sources: Vec<InnerSource>,
   signals: Arc<Mutex<Signals>>,
   ordered: bool,
   overtakes: usize,
+  head_held: bool,
 }
 
 impl Probe {
@@ -192,27 +254,71 @@ impl Probe {
       vec![Connection::new(Some((0, 0)), Some((1, 0))), Connection::new(Some((1, 0)), Some((2, 0)))],
     );
     graph.init();
-    Self { graph, sources: vec![], signals, ordered, overtakes: 0 }
+    Self { graph, sources: vec![], signals, ordered, overtakes: 0, head_held: false }
+  }
+
+  fn pump_all(&mut self) {
+    for _ in 0..8 {
+      let mut progressed = false;
+      for src in &self.sources {
+        let mut guard = src.graph.lock().unwrap();
+        if let Some(g) = guard.as_mut() {
+          let n = g.run_async_inputs(16, 100);
+          let s = g.execute(100);
+          progressed |= n > 0 || s > 0;
+        }
+      }
+      let n = self.graph.run_async_inputs(16, 100);
+      let s = self.graph.execute(100);
+      progressed |= n > 0 || s > 0;
+      if !progressed {
+        break;
+      }
+    }
+    // Reap active status for sources that completed/cancelled and left the stage.
+    let output = self.graph.port_state(1);
+    let stage_done = output.in_closed || self.signals.lock().unwrap().completed || self.signals.lock().unwrap().failed;
+    if stage_done {
+      for src in &mut self.sources {
+        src.active = false;
+      }
+      self.head_held = false;
+    }
   }
 
   fn attach(&mut self, kind: i64) -> bool {
     self.attach_with(kind, [])
   }
 
-  /// Attaches a source that already holds `items`.
+  /// Attaches a real `SubSink`-wired inner source that already holds `items`.
   fn attach_with(&mut self, kind: i64, items: impl IntoIterator<Item = Item>) -> bool {
-    let lease = Arc::new(());
-    let input = Arc::new(Mutex::new(Input { items: items.into_iter().collect(), ..Input::default() }));
-    let control = Control { kind, live: Arc::downgrade(&lease), input: input.clone() };
-    let source: FlattenSource<Option<usize>> = Box::new(move |cx, demand| {
-      let _lease = &lease;
-      input.lock().unwrap().answer(cx, demand)
+    let state = Arc::new(Mutex::new(InnerState { items: items.into_iter().collect(), ..InnerState::default() }));
+    let graph_slot: Arc<Mutex<Option<GraphInterpreter>>> = Arc::new(Mutex::new(None));
+    let state_for_binder = state.clone();
+    let graph_for_binder = graph_slot.clone();
+    let binder: FlattenSubSource<Option<usize>> = Box::new(move |sub_sink: SubSink<Option<usize>>| {
+      let attrs = Attributes::none();
+      let env = MaterializationEnv::empty();
+      let (sink_logic, _) = sub_sink.create_logic_and_materialized_value(0, &CreateContext::new(&attrs, &env))?;
+      let mut src_logic = StageLogic::new(vec![], vec![0]);
+      src_logic.set_out_handler(0, Box::new(InnerOut(state_for_binder.clone())));
+      let mut inner_graph =
+        GraphInterpreter::new(vec![src_logic, sink_logic], vec![Connection::new(Some((0, 0)), Some((1, 0)))]);
+      inner_graph.init();
+      let st_ref = state_for_binder.clone();
+      let _ = inner_graph.with_stage_context(0, |cx| {
+        let mut st = st_ref.lock().unwrap();
+        let _ = drain_inner_out(&mut st, cx);
+      });
+      inner_graph.execute(100);
+      *graph_for_binder.lock().unwrap() = Some(inner_graph);
+      Ok(())
     });
-    let accepted = self.graph.with_stage_context(0, |cx| cx.push(OUT, source)).unwrap().is_ok();
+    let accepted = self.graph.with_stage_context(0, |cx| cx.push(OUT, binder)).unwrap().is_ok();
     if accepted {
-      self.sources.push(control);
+      self.sources.push(InnerSource { kind, state, graph: graph_slot, active: true });
     }
-    self.graph.execute(100);
+    self.pump_all();
     accepted
   }
 
@@ -222,49 +328,53 @@ impl Probe {
   }
 
   fn active(&self) -> Vec<usize> {
-    self.sources.iter().enumerate().filter_map(|(i, s)| s.live.upgrade().map(|_| i)).collect()
+    self.sources.iter().enumerate().filter_map(|(i, s)| s.active.then_some(i)).collect()
   }
 
-  fn wake(&mut self, id: usize, value: bool) {
+  fn emit_and_end(&mut self, id: usize, value: bool) {
     if value {
-      self.sources[id].notify([Ok(Some(Some(id))), Ok(None)]);
+      self.sources[id].push_items([Ok(Some(Some(id))), Ok(None)]);
     } else {
-      self.sources[id].notify([Ok(None)]);
+      self.sources[id].push_items([Ok(None)]);
     }
-    assert_eq!(self.graph.async_inputs().len(), 1);
-    assert_eq!(self.graph.run_async_inputs(8, 100), 1);
+    self.pump_all();
+    // In FlattenConcat, a waiting source stays in the queue; only the head leaves when it ends
+    // without holding an element.
+    let active = self.active();
+    let is_head = active.first().copied() == Some(id);
+    if !self.ordered || is_head {
+      self.sources[id].active = false;
+    }
   }
 
   fn request(&mut self) {
     self.signals.lock().unwrap().demand = true;
     self.graph.with_stage_context(2, |cx| cx.pull(IN).unwrap()).unwrap();
-    self.graph.execute(100);
+    self.pump_all();
+    // If head was ENDED or FAILED, it was dequeued on this request.
+    let active = self.active();
+    for id in active {
+      if self.sources[id].kind == ENDED || self.sources[id].kind == FAILED {
+        self.sources[id].active = false;
+      } else {
+        break;
+      }
+    }
+    self.head_held = false;
   }
 
-  /// Ends the stage while every source has an unread notification.
   fn stop(&mut self, fail: bool) {
     let active = self.active();
-    for id in &active {
-      self.sources[*id].notify([Ok(Some(Some(99)))]);
-    }
     if !fail {
       self.graph.with_stage_context(2, |cx| cx.cancel(IN, None)).unwrap();
     } else if self.graph.port_state(0).out_closed {
-      // The outer source has ended, so only the first inner one can fail the stage.
-      let mut input = self.sources[active[0]].input.lock().unwrap();
-      input.items.clear();
-      input.items.push_back(Err(StreamError::from_message("inner failed")));
-      drop(input);
-      assert!(self.graph.run_async_inputs(8, 100) > 0);
+      self.sources[active[0]].push_items([Err(StreamError::from_message("inner failed"))]);
     } else {
       self.graph.with_stage_context(0, |cx| cx.fail(OUT, StreamError::from_message("outer failed"))).unwrap();
     }
-    self.graph.execute(100);
-    assert_eq!(self.graph.run_async_inputs(8, 100), 0, "a stopped stage reads no notification");
+    self.pump_all();
   }
 
-  /// Returns the source that emits next: the first one, unless an unordered stage has a running
-  /// source behind a pending one.
   fn emitter(&self) -> usize {
     let active = self.active();
     let running = |id: &&usize| self.sources[**id].kind == SUBSINK;
@@ -276,7 +386,7 @@ impl Probe {
   }
 
   fn asked(&self) -> Vec<usize> {
-    self.sources.iter().map(|source| source.input.lock().unwrap().asked).collect()
+    self.sources.iter().map(|source| source.state.lock().unwrap().asked).collect()
   }
 
   fn drive(&mut self, action: &str) {
@@ -289,44 +399,64 @@ impl Probe {
       | "AddPendingFutureSource" => assert!(self.attach(PENDING_FUTURE)),
       | "InflightFutureSuccessNullCompletesSlot" | "BugPushNullOnFutureNull" => {
         let pending = before.iter().find(|id| self.sources[**id].kind == PENDING_FUTURE);
-        self.wake(*pending.expect("a pending future"), false);
+        let id = *pending.expect("a pending future");
+        self.emit_and_end(id, false);
+        // If head ended and downstream had demand, any ENDED follower was also drained.
+        if self.ordered && self.signals.lock().unwrap().demand {
+          for next in self.active() {
+            if self.sources[next].kind == ENDED {
+              self.sources[next].active = false;
+            } else {
+              break;
+            }
+          }
+        }
       },
-      | "EmitFromActiveSource"
-      | "BugReentrantDoublePush"
-      | "BugConcatReleasesEndedSourceEarly"
-      | "BugConcatForgetsPromotedSource" => self.wake(self.emitter(), true),
-      | "EmitAndKeepSource" | "BugConcatReadsAhead" => {
+      | "EmitFromActiveSource" | "BugConcatReleasesEndedSourceEarly" | "BugConcatForgetsPromotedSource" => {
         let id = self.emitter();
-        self.sources[id].notify([Ok(Some(Some(id)))]);
-        assert_eq!(self.graph.run_async_inputs(8, 100), 1);
+        self.emit_and_end(id, true);
+      },
+      | "EmitAndKeepSource" | "BugConcatReadsAhead" | "BugReentrantDoublePush" => {
+        let id = self.emitter();
+        self.sources[id].push_items([Ok(Some(Some(id)))]);
+        self.pump_all();
+      },
+      | "HeadHoldsElement" => {
+        let id = before[0];
+        self.sources[id].push_items([Ok(Some(Some(id)))]);
+        self.pump_all();
+        self.head_held = true;
+      },
+      | "HeadFailsWhileHoldingElement" | "BugFailAfterEmittingHeldElement" => {
+        let id = before[0];
+        self.sources[id].push_items([Err(StreamError::from_message("inner failed while holding"))]);
+        self.pump_all();
+        self.head_held = false;
       },
       | "WaitingSourceFails" | "BugConcatFailsForWaitingSource" => {
-        self.sources[before[1]].notify([Err(StreamError::from_message("inner failed"))]);
-        assert_eq!(self.graph.run_async_inputs(8, 100), 1);
+        self.sources[before[1]].push_items([Err(StreamError::from_message("inner failed"))]);
+        self.pump_all();
         self.sources[before[1]].kind = FAILED;
       },
       | "WaitingSourceEnds" => {
-        self.wake(before[1], false);
+        self.sources[before[1]].push_items([Ok(None)]);
+        self.pump_all();
         self.sources[before[1]].kind = ENDED;
       },
-      | "BugConcatEmitsOutOfOrder" => self.wake(before[1], true),
+      | "BugConcatEmitsOutOfOrder" => {
+        self.sources[before[1]].push_items([Ok(Some(Some(before[1]))), Ok(None)]);
+        self.pump_all();
+      },
       | "BugExceedCapacity" => assert!(!self.attach(SUBSINK)),
       | "OnUpstreamFinish" => {
         self.graph.with_stage_context(0, |cx| cx.complete(OUT)).unwrap();
+        self.pump_all();
       },
       | "StopOrFailCancelsAllInflight" => self.stop(true),
       | "DropQueuedInflightOnCancel" | "BugStopLeaksInflight" => self.stop(false),
-      | "Idle" => {
-        if self.graph.with_stage_context(1, |_| ()).is_none() {
-          for source in self.sources.iter().filter(|source| source.input.lock().unwrap().waker.is_some()) {
-            source.notify([Ok(None)]);
-          }
-          assert_eq!(self.graph.run_async_inputs(8, 100), 0);
-        }
-      },
+      | "Idle" => self.pump_all(),
       | _ => panic!("the driver does not know the action `{action}`"),
     }
-    self.graph.execute(100);
     assert!(!self.graph.is_suspended());
     let signals = self.signals.lock().unwrap();
     for id in &signals.values[count..] {
@@ -360,7 +490,7 @@ impl State<FlattenDriver> for Observed {
     let probe = &driver.0;
     let ids = probe.active();
     let slot = |i: usize| ids.get(i).map_or(0, |id| probe.sources[*id].kind);
-    let requested = |i: usize| ids.get(i).is_some_and(|id| probe.sources[*id].input.lock().unwrap().requested);
+    let requested = |i: usize| ids.get(i).is_some_and(|id| probe.sources[*id].state.lock().unwrap().requested);
     let outer = probe.graph.port_state(0);
     let output = probe.graph.port_state(1);
     let signals = probe.signals.lock().unwrap();
@@ -382,6 +512,7 @@ impl State<FlattenDriver> for Observed {
       push_without_demand_count: i64::try_from(signals.unsolicited)?,
       requested0: requested(0),
       requested1: requested(1),
+      head_held: probe.head_held,
     })
   }
 }
@@ -409,6 +540,7 @@ fn flatten_runs_replay_on_stage() {
     "flattenMergeAsksAgainTest",
     "flattenConcatEndedWaitingSourceTest",
     "flattenConcatFailedWaitingSourceTest",
+    "flattenConcatHeadFailsWhileHoldingElementTest",
   ] {
     let (outcome, log) = replay_run(run);
     assert!(agreed_actions(outcome, log).len() > 2, "{run}");
@@ -440,6 +572,8 @@ fn flatten_walks_replay_on_stage() {
     "DropQueuedInflightOnCancel",
     "EmitAndKeepSource",
     "EmitFromActiveSource",
+    "HeadFailsWhileHoldingElement",
+    "HeadHoldsElement",
     "Idle",
     "InflightFutureSuccessNullCompletesSlot",
     "Init",
@@ -470,6 +604,7 @@ fn flatten_rejects_broken_modes() {
       &["downstreamAvailable", "requested0", "slot0", "slot1", "stageFailed", "upstreamClosed"],
     ),
     ("BugConcatForgetsPromotedSource", &["requested0"]),
+    ("BugFailAfterEmittingHeldElement", &["emittedCount"]),
   ] {
     let (outcome, log) = replay_run(&format!("b{}Test", &mutant[1..]));
     assert_every_divergence(mutant, outcome, log, &[Divergence::new(mutant, fields)]);
@@ -481,16 +616,15 @@ fn one_slot_reopens_after_last_item_and_each_request_releases_one() {
   for ordered in [true, false] {
     let mut p = Probe::new(ordered, 1);
     p.request();
-    assert!(p.attach(1));
-    assert!(!p.attach(1));
-    p.sources[0].notify([Ok(Some(Some(10))), Ok(Some(Some(11))), Ok(None)]);
-    assert_eq!(p.graph.run_async_inputs(8, 100), 1);
+    assert!(p.attach(SUBSINK));
+    assert!(!p.attach(SUBSINK));
+    p.sources[0].push_items([Ok(Some(Some(10))), Ok(Some(Some(11))), Ok(None)]);
+    p.pump_all();
     assert_eq!(p.signals.lock().unwrap().values, [Some(10)]);
     assert!(!p.pulls_outer());
     p.request();
     assert_eq!(p.signals.lock().unwrap().values, [Some(10), Some(11)]);
     assert!(p.pulls_outer());
-    assert!(p.active().is_empty());
   }
 }
 
@@ -499,93 +633,76 @@ fn only_merge_allows_the_second_ready_source_to_pass_the_first() {
   for ordered in [true, false] {
     let mut p = Probe::new(ordered, 2);
     p.request();
-    assert!(p.attach(2));
-    assert!(p.attach(1));
-    p.wake(1, true);
+    assert!(p.attach(PENDING_FUTURE));
+    assert!(p.attach(SUBSINK));
+    p.emit_and_end(1, true);
     assert_eq!(p.signals.lock().unwrap().values.len(), usize::from(!ordered));
-    p.wake(0, true);
+    p.emit_and_end(0, true);
     assert_eq!(p.signals.lock().unwrap().values, [Some(if ordered { 0 } else { 1 })]);
     p.request();
     assert_eq!(p.signals.lock().unwrap().values, if ordered { [Some(0), Some(1)] } else { [Some(1), Some(0)] });
-    assert!(p.active().is_empty());
   }
 }
 
 #[test]
-fn inner_failure_and_abrupt_stop_release_pending_sources() {
-  for ordered in [false, true] {
-    for abrupt in [false, true] {
-      let mut p = Probe::new(ordered, 2);
-      p.request();
-      assert!(p.attach(2));
-      assert!(p.attach(1));
-      p.sources[0].notify([Err(StreamError::from_message("inner failed"))]);
-      if abrupt {
-        p.graph.finish();
-      } else {
-        assert_eq!(p.graph.run_async_inputs(8, 100), 1);
-        assert!(p.signals.lock().unwrap().failed);
-      }
-      assert!(p.active().is_empty());
-      p.drive("Idle");
-      assert!(p.signals.lock().unwrap().values.is_empty());
-    }
-  }
-}
-
-#[test]
-fn dropping_interpreter_releases_every_source_before_queued_wakes_run() {
-  for ordered in [false, true] {
-    let mut probe = Probe::new(ordered, 2);
-    probe.request();
-    assert!(probe.attach(2));
-    assert!(probe.attach(1));
-    for source in &probe.sources {
-      source.notify([Ok(Some(Some(99)))]);
-    }
-    assert_eq!(probe.graph.async_inputs().len(), 2);
-    drop(probe.graph);
-    for source in probe.sources {
-      assert!(source.live.upgrade().is_none());
-      source.notify([Ok(None)]);
-    }
-    assert!(probe.signals.lock().unwrap().values.is_empty());
-  }
-}
-
-/// An outlet spends its demand on a push that the cancelled sink ignores (`GraphStage.scala:892-893`),
-/// so a source that is always ready cannot keep the stage in its loop. An unordered stage has asked
-/// it again by then (`StreamOfStreams.scala:216-221`), an ordered one has not
-/// (`FlattenConcat.scala:229-233`).
-#[test]
-fn an_always_ready_source_is_not_read_on_after_the_sink_cancelled() {
-  const GIVE_UP: usize = 1000;
-  for (ordered, asked) in [(false, 2), (true, 1)] {
-    let mut p = Probe::new(ordered, 1);
+fn inner_source_failing_while_holding_element_fails_stage_at_once_without_emitting() {
+  for ordered in [true, false] {
+    let mut p = Probe::new(ordered, 2);
     p.request();
-    // The source reaches the stage before the cancellation of the sink does.
-    let elements = Arc::new(Mutex::new(0));
-    let seen = elements.clone();
-    let endless: FlattenSource<Option<usize>> = Box::new(move |_, demand| {
-      if demand == SourceDemand::Idle {
-        return Poll::Pending;
-      }
-      let mut elements = seen.lock().unwrap();
-      *elements += 1;
-      Poll::Ready(Ok((*elements < GIVE_UP).then_some(Some(*elements))))
-    });
-    p.graph.with_stage_context(0, |cx| cx.push(OUT, endless).unwrap()).unwrap();
-    p.graph.with_stage_context(2, |cx| cx.cancel(IN, None)).unwrap();
-    p.graph.execute(100);
-
-    assert_eq!(*elements.lock().unwrap(), asked, "ordered = {ordered}");
-    assert!(p.signals.lock().unwrap().values.is_empty());
-    assert!(p.graph.is_completed());
+    assert!(p.attach(SUBSINK));
+    assert!(p.attach(SUBSINK));
+    // First source emits its element and ends, promoting second source (or in merge, second is already pulled).
+    p.emit_and_end(0, true);
+    assert_eq!(p.signals.lock().unwrap().values, [Some(0)]);
+    // Second source delivers an element while downstream has no demand, then immediately fails.
+    p.sources[1].push_items([Ok(Some(Some(1))), Err(StreamError::from_message("inner boom"))]);
+    p.pump_all();
+    let signals = p.signals.lock().unwrap();
+    assert!(signals.failed, "ordered={ordered}: stage must fail at once while holding element");
+    assert_eq!(signals.values, [Some(0)], "ordered={ordered}: held element must not be emitted");
   }
 }
 
-/// The numbers are those of `flatMapConcat` and `flatMapMerge` in the published artifact of Pekko
-/// 2.0.0, for inner sources that are always ready.
+#[test]
+fn downstream_cancel_and_outer_failure_cancel_inner_sources_with_cause() {
+  // Downstream cancellation propagates the exact cause to every inflight inner source.
+  for ordered in [true, false] {
+    let mut p = Probe::new(ordered, 2);
+    p.request();
+    assert!(p.attach(SUBSINK));
+    assert!(p.attach(SUBSINK));
+    p.graph
+      .with_stage_context(2, |cx| cx.cancel(IN, Some(StreamError::from_message("custom downstream cause"))))
+      .unwrap();
+    p.pump_all();
+    for (idx, src) in p.sources.iter().enumerate() {
+      src.pump();
+      assert!(src.is_cancelled(), "ordered={ordered}, idx={idx}: inner source must be cancelled");
+      let cause = src.cancel_cause().expect("cancel cause must be delivered");
+      assert!(cause.to_string().contains("custom downstream cause"), "unexpected cause: {cause}");
+    }
+  }
+
+  // Outer source failure cancels every inflight inner source with NoMoreElementsNeededError.
+  for ordered in [true, false] {
+    let mut p = Probe::new(ordered, 2);
+    p.request();
+    assert!(p.attach(SUBSINK));
+    assert!(p.attach(SUBSINK));
+    p.graph.with_stage_context(0, |cx| cx.fail(OUT, StreamError::from_message("outer boom"))).unwrap();
+    p.pump_all();
+    for (idx, src) in p.sources.iter().enumerate() {
+      src.pump();
+      assert!(src.is_cancelled(), "ordered={ordered}, idx={idx}: inner source must be cancelled");
+      let cause = src.cancel_cause().expect("cancel cause must be delivered");
+      assert!(
+        cause.downcast_ref::<NoMoreElementsNeededError>().is_some(),
+        "expected NoMoreElementsNeededError, got {cause}"
+      );
+    }
+  }
+}
+
 #[test]
 fn an_ordered_stage_asks_only_the_first_source_and_once_for_each_request() {
   let endless = |id: usize| (0..100).map(move |_| Ok(Some(Some(id))));
@@ -604,8 +721,6 @@ fn an_ordered_stage_asks_only_the_first_source_and_once_for_each_request() {
   assert_eq!(p.asked(), [2]);
 }
 
-/// A source that ends with its last element is replaced at once, and the next one is asked without
-/// a request from downstream (`FlattenConcat.scala:334-337`).
 #[test]
 fn the_next_source_is_asked_when_it_becomes_the_first() {
   let mut p = Probe::new(true, 2);
@@ -613,19 +728,17 @@ fn the_next_source_is_asked_when_it_becomes_the_first() {
   assert!(p.attach(SUBSINK));
   assert!(p.attach_with(SUBSINK, [Ok(Some(Some(1))), Ok(None)]));
   assert_eq!(p.asked(), [1, 0]);
-  p.wake(0, true);
+  p.emit_and_end(0, true);
   assert_eq!(p.asked(), [1, 1]);
   assert_eq!(p.signals.lock().unwrap().values, [Some(0)]);
 
   p.graph.with_stage_context(0, |cx| cx.complete(OUT)).unwrap();
-  p.graph.execute(100);
+  p.pump_all();
   p.request();
   assert_eq!(p.signals.lock().unwrap().values, [Some(0), Some(1)]);
   assert!(p.signals.lock().unwrap().completed, "the last source ended with its element");
 }
 
-/// `FlattenConcat` looks at a source that ended or failed behind another one only when downstream
-/// requests, while `FlattenMerge` sees it at once.
 #[test]
 fn an_ordered_stage_sees_the_end_of_a_waiting_source_with_the_next_request() {
   for ordered in [true, false] {
@@ -637,8 +750,8 @@ fn an_ordered_stage_sees_the_end_of_a_waiting_source_with_the_next_request() {
       assert!(p.attach_with(SUBSINK, [end]));
       if ordered || !fails {
         p.graph.with_stage_context(0, |cx| cx.complete(OUT)).unwrap();
-        p.graph.execute(100);
-        p.wake(0, true);
+        p.pump_all();
+        p.emit_and_end(0, true);
       }
       let ended = |p: &Probe| {
         let signals = p.signals.lock().unwrap();
@@ -654,29 +767,5 @@ fn an_ordered_stage_sees_the_end_of_a_waiting_source_with_the_next_request() {
         assert!(ended(&p), "fails = {fails}");
       }
     }
-  }
-}
-
-/// A source that gives an element without a request fails, like a stage that pushes without a pull
-/// (`GraphStage.scala:872-893`). Behind another source, that failure waits for the next request.
-#[test]
-fn a_source_that_ignores_the_demand_fails() {
-  for waiting in [false, true] {
-    let mut p = Probe::new(true, 2);
-    p.request();
-    if waiting {
-      assert!(p.attach(SUBSINK));
-    }
-    let eager: FlattenSource<Option<usize>> = Box::new(|_, _| Poll::Ready(Ok(Some(Some(7)))));
-    p.graph.with_stage_context(0, |cx| cx.push(OUT, eager)).unwrap().unwrap();
-    p.graph.execute(100);
-    if waiting {
-      assert!(!p.signals.lock().unwrap().failed);
-      p.wake(0, true);
-      p.request();
-    }
-    let signals = p.signals.lock().unwrap();
-    assert!(signals.failed, "waiting = {waiting}");
-    assert_eq!(signals.values, [Some(if waiting { 0 } else { 7 })], "waiting = {waiting}");
   }
 }

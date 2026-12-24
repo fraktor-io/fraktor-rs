@@ -459,7 +459,6 @@ crates/stream/kernel/specs/stream_typed_actor_flow_ordering.qnt
 crates/stream/kernel/specs/stream_typed_actor_source_sink.qnt
 crates/stream/kernel/specs/stream_typed_materializer_pubsub.qnt
 crates/stream/kernel/specs/subgraph_attributes.qnt
-crates/stream/kernel/specs/substream_flatten_concat.qnt
 crates/stream/kernel/specs/substream_groupby_split.qnt
 crates/stream/kernel/specs/substream_lifecycle.qnt
 crates/stream/kernel/specs/substream_prefix_tail.qnt
