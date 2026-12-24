@@ -381,8 +381,8 @@ impl SharedTables {
         )
       });
       drop(previous);
-      if pool.has_default_executor() {
-        self.dispatcher_execution_context.mark_pool_backed();
+      if let Some(dispatcher) = pool.default_slot().and_then(|slot| pool.dispatcher(slot)) {
+        self.dispatcher_execution_context.install_default(dispatcher);
       }
       self.manual.install_pool(pool, Executor::ticket_maker(self.self_handle.clone()));
     }
@@ -461,9 +461,11 @@ impl SharedTables {
       }
     }
     let default_slot = instances.get(default_id.as_str()).and_then(|instance| instance.place).map(|(slot, _)| slot);
-    let pinned_default = pinned
-      .get(default_id.as_str())
-      .map(|factory| Arc::from(factory.create_pinned(&format!("{system}-{default_id}"))));
+    let pinned_default = pinned.get(default_id.as_str()).map(|factory| {
+      let name = format!("{system}-{default_id}");
+      let timeout = dispatchers.shutdown_timeout_of(&default_id);
+      LazyDispatcherExecutor::pinned(name, Arc::clone(factory), timeout, self.active_scheduler_weak())
+    });
     let default_fallback = registrations
       .iter()
       .find(|registration| !registration.pinned && registration.id == default_id)

@@ -3224,6 +3224,19 @@ nodes:
   rust:
     crate: fraktor-actor
     test_file: crates/actor/bundle/tests/dispatcher_shutdown_spec.rs
+    tests_not_counted:
+    - test: a_registered_dispatcher_runs_a_task_after_its_system_is_dropped
+      kind: auxiliary
+      reason: 'A registered dispatcher that a context keeps runs a task after its system is dropped (#2699). Not a case of the original, which keeps the system.'
+    - test: a_registered_default_dispatcher_runs_a_task_after_its_system_is_dropped
+      kind: auxiliary
+      reason: 'As above, for the default dispatcher on a registered executor (#2699). Not a case of the original.'
+    - test: a_pinned_default_dispatcher_runs_a_task_after_its_system_is_dropped
+      kind: auxiliary
+      reason: 'As above, for a pinned default dispatcher (#2699). Not a case of the original.'
+    - test: a_running_task_keeps_a_dispatcher_that_nobody_else_holds
+      kind: auxiliary
+      reason: 'A task keeps its dispatcher until it has ended (`AbstractDispatcher.scala:208-218,262`, #2699). Not a case of the original.'
   goal: null
   verified_against: v2.0.0
 - id: actor-tests/src/test/scala/org/apache/pekko/actor/dispatch/DispatchersSpec.scala

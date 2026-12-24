@@ -56,8 +56,8 @@ impl Drop for ReportDone<'_> {
 
 /// The executor of one slot.
 enum PoolSlot {
-  /// An executor made once and kept until its slot leaves, as a pinned
-  /// actor's.
+  /// The executor of a pinned actor, made once and kept until its slot
+  /// leaves.
   Fixed(Arc<dyn DispatcherExecutor>),
   /// The executor of a dispatcher's thread pool, shut down once it stays
   /// without inhabitants for its `shutdown-timeout` and made again when work
@@ -176,18 +176,18 @@ impl DispatcherPool {
   /// A pool of the thread pool `dispatchers`, each of which makes its
   /// executor when work first comes and shuts it down when idle (#1513).
   /// The system holds an inhabitant of the shared `default_slot` until
-  /// [`shutdown`](Self::shutdown). A pinned default has a fixed executor
-  /// for work that belongs to no mailbox.
+  /// [`shutdown`](Self::shutdown). The work of a pinned default that belongs
+  /// to no mailbox runs on the dispatcher `pinned_default`.
   pub(crate) fn with_dispatchers(
     dispatchers: Vec<Arc<LazyDispatcherExecutor>>,
     default_slot: Option<usize>,
-    pinned_default: Option<Arc<dyn DispatcherExecutor>>,
+    pinned_default: Option<Arc<LazyDispatcherExecutor>>,
     rejected: Box<dyn Fn(bool) + Send + Sync>,
   ) -> Self {
     let mut slots: Vec<PoolSlot> = dispatchers.into_iter().map(PoolSlot::Lazy).collect();
     let default_slot = default_slot.or_else(|| {
       let slot = slots.len();
-      slots.push(PoolSlot::Fixed(pinned_default?));
+      slots.push(PoolSlot::Lazy(pinned_default?));
       Some(slot)
     });
     Self::from_slots(slots, default_slot, rejected)
@@ -327,11 +327,17 @@ impl DispatcherPool {
   /// shuts down when idle: the mailbox is an inhabitant until the returned
   /// attachment is released or dropped (#1513).
   pub(crate) fn attach(&self, slot: usize) -> Option<PoolAttachment> {
-    let dispatcher = self.slots.with(|slots| match slots.executors.get(&slot) {
+    self.dispatcher(slot).map(|dispatcher| PoolAttachment::shared(&dispatcher))
+  }
+
+  /// Returns the thread pool dispatcher of `slot`, or `None` for the executor
+  /// of a pinned actor and for a slot that has left. Whoever holds the
+  /// dispatcher can use it after the pools are gone (#2699).
+  pub(crate) fn dispatcher(&self, slot: usize) -> Option<Arc<LazyDispatcherExecutor>> {
+    self.slots.with(|slots| match slots.executors.get(&slot) {
       | Some(PoolSlot::Lazy(dispatcher)) => Some(Arc::clone(dispatcher)),
       | Some(PoolSlot::Fixed(_)) | None => None,
-    });
-    dispatcher.map(|dispatcher| PoolAttachment::shared(&dispatcher))
+    })
   }
 
   /// Removes the executor of `slot` and shuts it down, as when a pinned

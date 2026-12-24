@@ -27,7 +27,7 @@ use std::{
     mpsc, Arc,
   },
   thread,
-  time::{Duration, Instant},
+  time::Duration,
 };
 
 #[cfg(feature = "tokio")]
@@ -564,14 +564,17 @@ fn dispatcher_execution_context_rejects_each_mutant() {
   }
 }
 
+/// The default dispatcher on a registered executor takes a task after its
+/// system is dropped, on a boundary that makes no executors itself (#2699).
+/// The task must never run inline on the caller.
 #[test]
-fn pool_backed_system_without_boundary_factory_rejects_after_drop() {
+fn pool_backed_system_without_boundary_factory_runs_tasks_off_the_caller_after_drop() {
   let factory = Arc::new(ThreadPoolExecutorFactory::new(NonZeroUsize::new(2).unwrap()));
   let dispatchers = Dispatchers::with_defaults().with_executor(DEFAULT_DISPATCHER_ID, factory, Throughput::new(5));
   let setup = ActorSystemSetup::empty()
     .with_setup(DispatcherPrerequisites::new(Arc::new(CondvarSignalFactory)))
     .with_setup(dispatchers);
-  let (tx, rx) = mpsc::channel();
+  let (tx, errors) = mpsc::channel();
   let exec = {
     let mut system = ActorSystem::with_setup(
       "pool-backed-drop",
@@ -585,36 +588,12 @@ fn pool_backed_system_without_boundary_factory_rejects_after_drop() {
     exec
   };
 
-  // A pool thread finishing its last ticket may keep the dropped system's
-  // dispatcher a moment longer. Until it lets go, a task still runs there,
-  // on an executor made again as after the system terminated (#1513); what
-  // must never happen is a task running inline on the caller.
-  let caller = thread::current().id();
-  let inline = Arc::new(AtomicUsize::new(0));
-  let deadline = Instant::now() + TestTimeFactor::from_env().dilated(WAIT);
-  let rejected = loop {
-    let flag = Arc::clone(&inline);
-    let exec = Arc::clone(&exec);
-    let result = panic::catch_unwind(AssertUnwindSafe(move || {
-      exec.execute(Box::new(move || {
-        if thread::current().id() == caller {
-          flag.fetch_add(1, Ordering::Relaxed);
-        }
-      }));
-    }));
-    if result.is_err() || Instant::now() >= deadline {
-      break result.is_err();
-    }
-    thread::sleep(TestTimeFactor::from_env().dilated(Duration::from_millis(10)));
-  };
-  assert!(rejected, "execution_context must reject once the pooled system is gone");
-  assert_eq!(inline.load(Ordering::Relaxed), 0, "task must not fall back to inline execution");
-  let (source, message, has_cause, cause_message) =
-    rx.recv_timeout(TestTimeFactor::from_env().dilated(WAIT)).expect("double rejection emits Error");
-  assert_eq!(source, "org.apache.pekko.dispatch.Dispatcher");
-  assert_eq!(message.as_deref(), Some("executeTask was rejected twice!"));
-  assert!(!has_cause);
-  assert_eq!(cause_message, None);
+  let (ran, ran_on) = mpsc::channel();
+  exec.execute(Box::new(move || ran.send(thread::current().id()).unwrap()));
+
+  let thread = ran_on.recv_timeout(TestTimeFactor::from_env().dilated(WAIT)).expect("the task runs");
+  assert_ne!(thread, thread::current().id(), "task must not fall back to inline execution");
+  assert!(errors.try_recv().is_err(), "the dispatcher refused nothing");
 }
 
 #[cfg(feature = "tokio")]

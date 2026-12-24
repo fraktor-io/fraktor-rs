@@ -10,7 +10,7 @@ unsharded suites to specific shards:
   - Shard 1: kernel-source-tests 1/6 + fraktor-testkit + fraktor-testkit-typed + fraktor-persistence-adaptor-std + fraktor-actor-adaptor-embassy + fraktor-persistence-typed
   - Shard 2: kernel-source-tests 2/6 + fraktor-actor-adaptor-std + fraktor-edge-adaptor-tokio
   - Shard 3: kernel-source-tests 3/6 + fraktor-edge-kernel + fraktor-persistence-adaptor-tokio + fraktor-persistence + fraktor-actor-kernel (lend_cell_mbt_test)
-  - Shard 4: kernel-source-tests 4/6 + fraktor-stream-kernel + fraktor-actor (actor_selection_ask_mbt, auto_receive, balancing_team_pool_mbt, outside_watch_threads_mbt_test, custom_guardian_mbt_test)
+  - Shard 4: kernel-source-tests 4/6 + fraktor-stream-kernel + fraktor-actor (actor_selection_ask_mbt, auto_receive, balancing_team_pool_mbt, dispatcher_after_drop_mbt, outside_watch_threads_mbt_test, custom_guardian_mbt_test)
   - Shard 5: kernel-source-tests 5/6 + fraktor-persistence-kernel
   - Shard 6: kernel-source-tests 6/6 + fraktor-remote-kernel
 
@@ -235,6 +235,8 @@ UNSHARDED_SUITES: tuple[tuple[int, str, tuple[str, ...]], ...] = (
             "auto_receive",
             "--test",
             "balancing_team_pool_mbt",
+            "--test",
+            "dispatcher_after_drop_mbt",
             "--test",
             "outside_watch_threads_mbt_test",
             "--test",

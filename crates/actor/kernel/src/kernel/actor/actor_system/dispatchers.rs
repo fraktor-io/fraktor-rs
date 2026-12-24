@@ -65,7 +65,8 @@ impl ActorSystem {
   /// Returns the execution context of the dispatcher `id` names, following
   /// aliases. A task handed to it runs on the dispatcher's executor and keeps
   /// the dispatcher from shutting its executor down until it ends; after a
-  /// shutdown the dispatcher makes its executor again.
+  /// shutdown the dispatcher makes its executor again. The context holds the
+  /// dispatcher, so it also runs tasks after the system is dropped.
   ///
   /// Mirrors a `MessageDispatcher` that `Dispatchers.lookup` returns, used as
   /// an `ExecutionContext` (`AbstractDispatcher.scala:142, 208-218`). The
