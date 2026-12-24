@@ -23,7 +23,7 @@ use crate::{
   substream_probe::{Item, Observation, Stage, SubstreamProbe},
 };
 
-const SPEC: &str = "specs/substream_groupby_split.qnt";
+const SPEC: &str = "specs/interface/substream_groupby_split_contract.qnt";
 
 struct Substreams(SubstreamProbe);
 
@@ -97,6 +97,8 @@ fn substream_groupby_split_replays_all_runs() {
     ("waitingSubstreamDoesNotKeepAnAbandonedStageTest", 7),
     ("finishedStreamClosesEachSubstreamTest", 6),
     ("cancelDropsTheHeldElementTest", 5),
+    ("splitWhenSubstreamTimeoutTest", 4),
+    ("splitAfterSubstreamTimeoutTest", 4),
     ("doublePullTest", 7),
     ("elementReachesItsSubstreamTest", 7),
   ];
@@ -111,14 +113,28 @@ fn substream_groupby_split_rejects_broken_traces() {
     Mutant {
       name: "BugHandleHasNoTimer",
       run: "doublePullTest",
-      edits: &[("if (g.opMode == 0) timerAppended(timerCancelled(g, i), i) else g", "g")],
+      edits: &[("timerAppended(timerCancelled(g, i), i)", "g")],
       violates: ("onlyAnUnusedHandleHasATimer", "openSubstream"),
       diverges: "doublePullTest step 1 OpenSubstream.booked: expected 0, got 1",
+    },
+    // What SplitStage did before #2576: no timer was booked for split substreams.
+    Mutant {
+      name: "BugSplitHasNoTimer",
+      run: "splitOpenAndPullTest",
+      edits: &[(
+        "timerAppended(timerCancelled(g, i), i)",
+        "if (g.opMode == 0) timerAppended(timerCancelled(g, i), i) else g",
+      )],
+      violates: ("onlyAnUnusedHandleHasATimer", "openSubstream"),
+      diverges: "splitOpenAndPullTest step 2 OpenSubstream.booked: expected 0, got 1",
     },
     Mutant {
       name: "BugTimerSurvivesThePull",
       run: "doublePullTest",
-      edits: &[("val open = timerCancelled(withSlot(g, i, SUB_ACTIVE), i)", "val open = withSlot(g, i, SUB_ACTIVE)")],
+      edits: &[(
+        "val othersStart = hasJustStarted(g, 1 - i)\n    val open = timerCancelled(withSlot(g, i, SUB_ACTIVE), i)",
+        "val othersStart = hasJustStarted(g, 1 - i)\n    val open = withSlot(g, i, SUB_ACTIVE)",
+      )],
       violates: ("onlyAnUnusedHandleHasATimer", "substreamPullDeliversPending"),
       diverges: "doublePullTest step 3 SubstreamPullDeliversPending.booked: expected 2, got 1",
     },
@@ -162,7 +178,7 @@ fn substream_groupby_split_rejects_broken_traces() {
       name: "BugReentrantDoublePull",
       run: "doublePullTest",
       edits: &[(" and not(g.upstreamClosed) and not(g.parentInPulled)", " and not(g.upstreamClosed)")],
-      violates: ("noReentrantDoublePull", "substreamPullDeliversPending"),
+      violates: ("noReentrantDoublePull", "substreamCancel"),
       diverges: "doublePullTest step 6 SubstreamPullDeliversPending.parentPullOverlapCount: expected 1, got 0",
     },
   ];

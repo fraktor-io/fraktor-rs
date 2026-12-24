@@ -59,6 +59,7 @@ pub const fn fraktor_actor_kernel::kernel::actor::Props::with_actor_kind(mut sel
 pub const fn fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef::is_no_sender(&self) -> bool	stored-value
 pub const fn fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef::uid(&self) -> i32	gap-actor-executor
 pub const fn fraktor_actor_kernel::kernel::actor::actor_selection::ResolveOneError::not_found(&self) -> Option<&ActorNotFound>	classic-actor-selection-ask
+pub const fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::setup(&self) -> &ActorSystemSetup	stored-value
 pub const fn fraktor_actor_kernel::kernel::actor::actor_system::configuration::DebugSettings::autoreceive(&self) -> bool	stored-value
 pub const fn fraktor_actor_kernel::kernel::actor::actor_system::configuration::DebugSettings::defaults() -> Self	data-value
 pub const fn fraktor_actor_kernel::kernel::actor::actor_system::configuration::DebugSettings::event_stream(&self) -> bool	stored-value
@@ -1351,6 +1352,9 @@ pub const fn fraktor_stream_kernel::kernel::io::tls::TlsClosing::ignore_cancel(s
 pub const fn fraktor_stream_kernel::kernel::io::tls::TlsClosing::ignore_complete(self) -> bool	stream-io-tls
 pub const fn fraktor_stream_kernel::kernel::materializer::LogicSnapshot::index(&self) -> usize	gap-stream-runtime
 pub const fn fraktor_stream_kernel::kernel::materializer::LogicSnapshot::is_stopped(&self) -> bool	gap-stream-runtime
+pub const fn fraktor_stream_kernel::kernel::materializer::MaterializerSettings::defaults() -> Self	stream-stage-error-log
+pub const fn fraktor_stream_kernel::kernel::materializer::MaterializerSettings::stage_errors_default_log_level(&self) -> LogLevel	stream-stage-error-log
+pub const fn fraktor_stream_kernel::kernel::materializer::MaterializerSettings::with_stage_errors_default_log_level(mut self, level: LogLevel) -> Self	stream-stage-error-log
 pub const fn fraktor_stream_kernel::kernel::materializer::StreamMaterializer::attributes(&self) -> &StreamAttributes	gap-stream-runtime
 pub const fn fraktor_stream_kernel::kernel::materializer::StreamMaterializer::default_attributes(&self) -> &Attributes	gap-stream-runtime
 pub const fn fraktor_stream_kernel::kernel::materializer::SystemMaterializer::materializer(&self) -> &StreamMaterializer	stream-typed-materializer
@@ -1414,6 +1418,7 @@ pub const fn fraktor_stream_kernel::kernel::stage::StageLogic::shutdown_counter(
 pub const fn fraktor_stream_kernel::kernel::stage_actor::StreamSupervisor::actor_ref(&self) -> &ActorRef	stream-stage-actor
 pub const fn fraktor_stream_kernel::kernel::stage_actor::StreamSupervisor::event_stream(&self) -> &EventStream	stream-stage-actor
 pub const fn fraktor_stream_kernel::kernel::stage_actor::StreamSupervisor::have_shut_down(&self) -> &Arc<AtomicBool>	stream-stage-actor
+pub const fn fraktor_stream_kernel::kernel::stage_actor::StreamSupervisor::stage_errors_default_log_level(&self) -> LogLevel	stream-stage-error-log
 pub const fn fraktor_stream_kernel::kernel::stage_actor::StreamSupervisor::system(&self) -> &WeakActorSystem	stream-stage-actor
 pub const fn fraktor_stream_kernel::kernel::stream_ref::MaterializationClaim::new() -> Self	stream-ref-pairing
 pub const fn fraktor_stream_kernel::kernel::stream_ref::StreamRefResolver::new(default_root: RootActorPath) -> Self	stream-ref-pairing
@@ -1421,7 +1426,6 @@ pub const fn fraktor_stream_kernel::kernel::substream::GroupByStage::allow_close
 pub const fn fraktor_stream_kernel::kernel::substream::GroupByStage::max_substreams(&self) -> NonZeroUsize	stream-substream-groupby-split
 pub const fn fraktor_stream_kernel::kernel::substream::GroupByStage::with_allow_closed_substream_recreation(mut self, allow: bool) -> Self	stream-substream-groupby-split
 pub const fn fraktor_stream_kernel::kernel::substream::SplitStage::decision(&self) -> SplitDecision	stream-substream-groupby-split
-pub const fn fraktor_stream_kernel::kernel::substream::SubstreamHandle::id(&self) -> u64	stream-substream-groupby-split
 pub const fn fraktor_stream_kernel::kernel::substream::TooManySubstreamsOpenError::max_substreams(&self) -> usize	stream-substream-groupby-split
 pub const fn fraktor_stream_kernel::kernel::substream::TooManySubstreamsOpenError::new(max_substreams: usize) -> Self	stream-substream-groupby-split
 pub const fn fraktor_stream_kernel::kernel::substream::prefix_and_tail::FlatMapPrefixStage::with_propagate_to_nested_materialization(mut self, propagate: bool) -> Self	stream-substream-prefix-tail
@@ -2216,7 +2220,6 @@ pub enum fraktor_stream_kernel::kernel::io::tls::TlsClosing	stream-io-tls
 pub enum fraktor_stream_kernel::kernel::io::tls::TlsInbound	stream-io-tls
 pub enum fraktor_stream_kernel::kernel::materializer::InterpreterSnapshot	gap-stream-runtime
 pub enum fraktor_stream_kernel::kernel::operators::OverflowStrategy	gap-stream-runtime
-pub enum fraktor_stream_kernel::kernel::operators::flatten::SourceDemand	stream-substream-flatten-concat
 pub enum fraktor_stream_kernel::kernel::stage::CancellationStrategy	gap-stream-runtime
 pub enum fraktor_stream_kernel::kernel::stage_actor::StreamSupervisorCommand	stream-stage-actor
 pub enum fraktor_stream_kernel::kernel::stage_actor::StreamSupervisorReply	stream-stage-actor
@@ -5536,6 +5539,8 @@ pub fn fraktor_stream_kernel::async_map::map_async::MapAsyncStage::with_supervis
 pub fn fraktor_stream_kernel::async_map::map_async::MapAsyncStatus::held(&self) -> usize	stream-map-async
 pub fn fraktor_stream_kernel::async_map::map_async::MapAsyncStatus::slots(&self) -> Vec<HeadSlot>	stream-map-async
 pub fn fraktor_stream_kernel::async_map::map_async_partitioned::MapAsyncPartitionedStage::new<F: Future<Output = Result<Option<O>, StreamError>> + Send + 'static>(parallelism: i32, order: PartitionOrder, partition: impl Fn(&I) -> Result<K, StreamError> + Send + Sync + 'static, map: impl Fn(I, K) -> Result<F, StreamError> + Send + Sync + 'static) -> Self	stream-map-async-partitioned
+pub fn fraktor_stream_kernel::async_map::map_async_partitioned::MapAsyncPartitionedStage::with_failure_log_level(mut self, level: LogLevel) -> Self	stream-map-async-partitioned
+pub fn fraktor_stream_kernel::async_map::map_async_partitioned::MapAsyncPartitionedStage::with_logger(mut self, log: LogPublisher) -> Self	stream-map-async-partitioned
 pub fn fraktor_stream_kernel::async_map::map_async_unordered::MapAsyncUnorderedStage::build_stage_logic(&self, in_conn: usize, out_conn: usize) -> (StageLogic, MapAsyncUnorderedStatus)	stream-blueprint-reuse
 pub fn fraktor_stream_kernel::async_map::map_async_unordered::MapAsyncUnorderedStage::new<Fut>(parallelism: i32, f: impl Fn(In) -> Result<Fut, StreamError> + Send + Sync + 'static) -> Self where Fut: Future<Output = Result<Out, StreamError>> + Send + 'static	stream-blueprint-reuse
 pub fn fraktor_stream_kernel::async_map::map_async_unordered::MapAsyncUnorderedStage::new_optional<Fut>(parallelism: i32, f: impl Fn(In) -> Result<Fut, StreamError> + Send + Sync + 'static) -> Self where Fut: Future<Output = Result<Option<Out>, StreamError>> + Send + 'static	stream-blueprint-reuse
@@ -6150,6 +6155,7 @@ pub fn fraktor_stream_kernel::kernel::io::tcp::TcpConnectionStage::with_write_bu
 pub fn fraktor_stream_kernel::kernel::io::tls::TlsStage::new(closing: TlsClosing, codec_factory: impl Fn() -> Result<Box<dyn TlsEnginePort>, PortIoError> + Send + Sync + 'static) -> Self	stream-io-tls
 pub fn fraktor_stream_kernel::kernel::materializer::LogicSnapshot::label(&self) -> &str	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::materializer::LogicSnapshot::new(index: usize, label: impl Into<String>, stopped: bool) -> Self	gap-stream-runtime
+pub fn fraktor_stream_kernel::kernel::materializer::MaterializerSettings::with_stage_errors_default_log_level_str(self, level: &str) -> Result<Self, StreamError>	stream-stage-error-log
 pub fn fraktor_stream_kernel::kernel::materializer::MaterializerState::stream_snapshots(materializer: &StreamMaterializer) -> Vec<StreamSnapshot>	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::materializer::StreamMaterializer::advance_subscription_timeouts(&self, elapsed_millis: u64)	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::materializer::StreamMaterializer::create_fanout_publisher<T: Clone + Send + Sync + 'static>(&self, attrs: &Attributes) -> Result<Arc<FanoutPublisherBridge<T>>, StreamError>	gap-stream-runtime
@@ -6380,12 +6386,8 @@ pub fn fraktor_stream_kernel::kernel::stream_ref::StreamRefResolver::to_serializ
 pub fn fraktor_stream_kernel::kernel::substream::GroupByStage::build_stage_logic(&self, stage_id: usize, in_conn: usize, out_conn: usize, registry: &StageTimerRegistry, inherited: &Attributes) -> Result<StageLogic, StreamError>	stream-substream-groupby-split
 pub fn fraktor_stream_kernel::kernel::substream::GroupByStage::new(max_substreams: NonZeroUsize, key_for: impl Fn(&T) -> Result<K, StreamError> + Send + Sync + 'static) -> Self	stream-substream-groupby-split
 pub fn fraktor_stream_kernel::kernel::substream::SplitStage::after(predicate: impl Fn(&T) -> Result<bool, StreamError> + Send + Sync + 'static) -> Self	stream-substream-groupby-split
+pub fn fraktor_stream_kernel::kernel::substream::SplitStage::build_stage_logic(&self, stage_id: usize, in_conn: usize, out_conn: usize, registry: &StageTimerRegistry, attributes: &Attributes) -> Result<StageLogic, StreamError>	stream-substream-groupby-split
 pub fn fraktor_stream_kernel::kernel::substream::SplitStage::when(predicate: impl Fn(&T) -> Result<bool, StreamError> + Send + Sync + 'static) -> Self	stream-substream-groupby-split
-pub fn fraktor_stream_kernel::kernel::substream::SubstreamHandle::cancel(&self, cause: Option<StreamError>)	stream-substream-groupby-split
-pub fn fraktor_stream_kernel::kernel::substream::SubstreamHandle::is_closed(&self) -> bool	stream-substream-groupby-split
-pub fn fraktor_stream_kernel::kernel::substream::SubstreamHandle::poll_event(&self) -> Option<SubstreamEvent<T>>	stream-substream-groupby-split
-pub fn fraktor_stream_kernel::kernel::substream::SubstreamHandle::pull(&self)	stream-substream-groupby-split
-pub fn fraktor_stream_kernel::kernel::substream::SubstreamHandle::timeout(&self)	stream-substream-groupby-split
 pub fn fraktor_stream_kernel::kernel::substream::prefix_and_tail::FlatMapPrefixStage::new(n: usize, factory: impl Fn(Vec<In>, SubSource<In>, SubSink<Out>) -> Result<M, StreamError> + Send + Sync + 'static) -> Self	stream-substream-prefix-tail
 pub fn fraktor_stream_kernel::kernel::substream::prefix_and_tail::PrefixAndTailStage::build_stage_logic(&self, stage_id: usize, in_conn: usize, out_conn: usize, registry: &StageTimerRegistry, inherited: &Attributes) -> Result<StageLogic, StreamError>	stream-substream-prefix-tail
 pub fn fraktor_stream_kernel::kernel::substream::sink::SubSinkInlet::cancel(&self, cause: Option<StreamError>)	stream-substream-lifecycle
@@ -8707,8 +8709,6 @@ pub fraktor_stream_kernel::kernel::operators::OverflowStrategy::DropBuffer	gap-s
 pub fraktor_stream_kernel::kernel::operators::OverflowStrategy::DropHead	gap-stream-runtime
 pub fraktor_stream_kernel::kernel::operators::OverflowStrategy::DropTail	gap-stream-runtime
 pub fraktor_stream_kernel::kernel::operators::OverflowStrategy::Fail	gap-stream-runtime
-pub fraktor_stream_kernel::kernel::operators::flatten::SourceDemand::Asked	stream-substream-flatten-concat
-pub fraktor_stream_kernel::kernel::operators::flatten::SourceDemand::Idle	stream-substream-flatten-concat
 pub fraktor_stream_kernel::kernel::stage::CancellationStrategy::AfterDelay { delay: Duration, and_then: CancellationStrategyKind }	gap-stream-runtime
 pub fraktor_stream_kernel::kernel::stage::CancellationStrategy::CompleteStage	gap-stream-runtime
 pub fraktor_stream_kernel::kernel::stage::CancellationStrategy::FailStage	gap-stream-runtime
@@ -10442,6 +10442,7 @@ pub struct fraktor_stream_kernel::kernel::io::tcp::TcpConnectionHandle	stream-io
 pub struct fraktor_stream_kernel::kernel::io::tcp::TcpConnectionStage	stream-io-tcp
 pub struct fraktor_stream_kernel::kernel::io::tls::TlsStage	stream-io-tls
 pub struct fraktor_stream_kernel::kernel::materializer::LogicSnapshot	gap-stream-runtime
+pub struct fraktor_stream_kernel::kernel::materializer::MaterializerSettings	stream-stage-error-log
 pub struct fraktor_stream_kernel::kernel::materializer::MaterializerState	gap-stream-runtime
 pub struct fraktor_stream_kernel::kernel::materializer::StreamMaterializer	gap-stream-runtime
 pub struct fraktor_stream_kernel::kernel::materializer::StreamSnapshot	gap-stream-runtime
@@ -10510,7 +10511,6 @@ pub struct fraktor_stream_kernel::kernel::stream_ref::SourceRefStage	stream-ref-
 pub struct fraktor_stream_kernel::kernel::stream_ref::StreamRefResolver	stream-ref-pairing
 pub struct fraktor_stream_kernel::kernel::substream::GroupByStage<T, K>	stream-substream-groupby-split
 pub struct fraktor_stream_kernel::kernel::substream::SplitStage<T>	stream-substream-groupby-split
-pub struct fraktor_stream_kernel::kernel::substream::SubstreamHandle<T>	stream-substream-groupby-split
 pub struct fraktor_stream_kernel::kernel::substream::SubstreamMaterializedTwiceError	stream-substream-lifecycle
 pub struct fraktor_stream_kernel::kernel::substream::TooManySubstreamsOpenError	stream-substream-groupby-split
 pub struct fraktor_stream_kernel::kernel::substream::prefix_and_tail::FlatMapPrefixStage<In, Out, M>	stream-substream-prefix-tail
@@ -10894,8 +10894,8 @@ pub type fraktor_stream_kernel::kernel::operators::SinkStage::Mat	stream-map-asy
 pub type fraktor_stream_kernel::kernel::operators::SourceStage::Mat	stream-map-async
 pub type fraktor_stream_kernel::kernel::operators::TypedFlowStage::In	stream-bidi-identity
 pub type fraktor_stream_kernel::kernel::operators::TypedFlowStage::Out	stream-bidi-identity
-pub type fraktor_stream_kernel::kernel::operators::flatten::FlattenSource<T> = Box<dyn FnMut(&mut Context<'_>, SourceDemand) -> Poll<Result<Option<T>, StreamError>> + Send>	stream-substream-flatten-concat
-pub type fraktor_stream_kernel::kernel::operators::lazy_future_unfold::EagerInnerSink<T, M> = Box<dyn FnOnce(SubstreamHandle<T>) -> M + Send>	stream-lazy-future-unfold
+pub type fraktor_stream_kernel::kernel::operators::flatten::FlattenSubSource<T> = Box<dyn FnOnce(SubSink<T>) -> Result<(), StreamError> + Send>	stream-substream-flatten-concat
+pub type fraktor_stream_kernel::kernel::operators::lazy_future_unfold::EagerInnerSink<T, M> = Box<dyn FnOnce(SubSource<T>) -> M + Send>	stream-lazy-future-unfold
 pub type fraktor_stream_kernel::kernel::operators::lazy_future_unfold::LazyInnerSource<T> = Box<dyn FnMut(&mut Context<'_>) -> Poll<Result<Option<T>, StreamError>> + Send>	stream-lazy-future-unfold
 pub type fraktor_stream_kernel::kernel::sync::Arc<T> = portable_atomic_util::Arc<T>	gap-stream-runtime
 pub type fraktor_stream_kernel::kernel::sync::Arc<T> = sync::Arc<T>	gap-stream-runtime

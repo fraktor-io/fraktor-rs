@@ -34,7 +34,7 @@
 //   the stage holds an element for a forgotten substream. `substream_edges_test.rs` tests both.
 // - While a substream waits for demand on `out`, only the timers, the abort, that demand and, once `out`
 //   is cancelled, the cancellation of the other substream are modelled.
-module substream_groupby_split {
+module substream_groupby_split_contract {
   pure val MAX_SUBSTREAMS = 2
 
   // A slot is closed, open with its first element not yet pulled, or open and pulled.
@@ -168,7 +168,7 @@ module substream_groupby_split {
   pure def timerBooked(raw: Stage, at: int): Stage =
     val g = raw
     val i = at
-    if (g.opMode == 0) timerAppended(timerCancelled(g, i), i) else g
+    timerAppended(timerCancelled(g, i), i)
   pure def retired(timer: int, i: int): int = if (timer == i) RETIRED else timer
 
   // `in` is pulled. A second pull before the element arrived is counted: it fails the real stage.
@@ -276,7 +276,7 @@ module substream_groupby_split {
     s.opMode != 0, not(s.upstreamClosed), not(s.downstreamClosed), s.sub0 == SUB_ACTIVE, s.nextElemOwner == -1,
     s.splitRolloverCount < 4,
     goesTo(SplitRolloverToNextSubstream,
-      { ...opened(s, 0), splitRolloverCount: s.splitRolloverCount + 1, outPulled: false }),
+      { ...timerBooked(opened(s, 0), 0), splitRolloverCount: s.splitRolloverCount + 1, outPulled: false }),
   }
 
   // `:484-493`: the key function or the predicate fails and the decider resumes.
@@ -379,7 +379,7 @@ module substream_groupby_split {
     val g = raw
     val i = at
     val takesFirst = slot(g, i) == SUB_FIRST_PENDING
-    val open = withSlot(g, i, SUB_ACTIVE)
+    val open = timerCancelled(withSlot(g, i, SUB_ACTIVE), i)
     val served =
       if (takesFirst) { ...open, keepGoing: g.upstreamClosed or g.downstreamClosed }
       else if (g.nextElemOwner == i) withoutHeldElement(open)
@@ -414,7 +414,7 @@ module substream_groupby_split {
   pure def splitCancelled(raw: Stage, at: int): Stage =
     val g = raw
     val i = at
-    val rest = withSlot(if (g.nextElemOwner == i) withoutHeldElement(g) else g, i, SUB_CLOSED)
+    val rest = timerCancelled(withSlot(if (g.nextElemOwner == i) withoutHeldElement(g) else g, i, SUB_CLOSED), i)
     if (g.eagerCancel or g.downstreamClosed or g.upstreamClosed) completed(rest) else rest
 
   // Slot 1 first, so that slot 0 can hold an element meanwhile.
@@ -433,7 +433,8 @@ module substream_groupby_split {
     val g = raw
     val i = g.timer0
     val rest = withTimers(g, g.timer1, g.timer2, NO_TIMER)
-    if (i == RETIRED or not(isActive(g, i))) rest
+    if (g.opMode != 0) withSlot(rest, i, SUB_CLOSED)
+    else if (i == RETIRED or not(isActive(g, i))) rest
     else if (g.upstreamClosed) triedToComplete(forgot(rest, i))
     else forgot(rest, i)
 
@@ -499,7 +500,7 @@ module substream_groupby_split {
     val i = at
     val booked = one(g.timer0 == i) + one(g.timer1 == i) + one(g.timer2 == i)
     and {
-      g.opMode == 0 and slot(g, i) == SUB_FIRST_PENDING and isActive(g, i) and g.waiting != i implies booked == 1,
+      slot(g, i) == SUB_FIRST_PENDING and isActive(g, i) and g.waiting != i implies booked == 1,
       slot(g, i) == SUB_ACTIVE implies booked == 0,
     }
   val onlyAnUnusedHandleHasATimer = timersAreRight(s, 0) and timersAreRight(s, 1)
@@ -735,6 +736,23 @@ module substream_groupby_split {
       .expect(not(s.parentInPulled))
       .then(substreamCancel).expect(invariant and s.sub0 == SUB_CLOSED and s.parentInPulled)
 
+  // SplitWhen / SplitAfter: unused substream times out and closes; pulled substream cancels its timer.
+  run splitWhenSubstreamTimeoutTest =
+    init.then(configureSplitEagerCancel).then(openSubstream)
+      .expect(invariant and s.booked == 1 and s.sub0 == SUB_FIRST_PENDING)
+      .then(subscriptionTimeout)
+      .expect(invariant and s.booked == 0 and s.sub0 == SUB_CLOSED)
+
+  run splitAfterSubstreamTimeoutTest =
+    init.then(configureSplitAfter).then(openSubstream)
+      .expect(invariant and s.booked == 1 and s.sub0 == SUB_FIRST_PENDING)
+      .then(subscriptionTimeout)
+      .expect(invariant and s.booked == 0 and s.sub0 == SUB_CLOSED)
+
+  // Witness for BugSplitHasNoTimer: opens a split substream and pulls it without intermediate expect.
+  run splitOpenAndPullTest =
+    init.then(configureSplitEagerCancel).then(openSubstream).then(substreamPullDeliversPending)
+
   // The demand of a second substream finds `in` already pulled.
   run doublePullTest =
     init.then(openSubstream).then(openSubstream)
@@ -751,7 +769,7 @@ module substream_groupby_split {
 
 // `quint verify` runs this module. One step from any sound stage covers traces of every length.
 module substream_groupby_split_induction {
-  import substream_groupby_split as stage
+  import substream_groupby_split_contract as stage
 
   action init = any { stage::init, stage::anySoundStage }
   action step = stage::step

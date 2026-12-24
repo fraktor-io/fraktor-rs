@@ -27,17 +27,17 @@ use crate::{
     error::StreamError,
     operators::{basic_sources_sinks::SinkValue, SinkStage},
     shape::InletId,
-    stage::{callback::AsyncCallback, CreateContext, InHandler, StageContext, StageLogic, WakeGate},
-    substream::{SubstreamControl, SubstreamHandle, SubstreamOutlet},
+    stage::{CreateContext, InHandler, StageContext, StageLogic, WakeGate},
+    substream::source::{SubSource, SubSourceOutlet, SubSourceOutletHandler},
     sync::{Arc, LockCell},
   },
 };
 
 const IN: InletId = InletId::new(0);
 
-/// The sink an [`EagerFutureSink`] future yields: it consumes the elements through the handle and
-/// returns its materialized value.
-pub type EagerInnerSink<T, M> = Box<dyn FnOnce(SubstreamHandle<T>) -> M + Send>;
+/// The sink an [`EagerFutureSink`] future yields: it consumes the elements through the
+/// [`SubSource`] and returns its materialized value.
+pub type EagerInnerSink<T, M> = Box<dyn FnOnce(SubSource<T>) -> M + Send>;
 
 type SinkFuture<T, M> = Arc<dyn Fn() -> StageFuture<EagerInnerSink<T, M>> + Send + Sync>;
 
@@ -58,8 +58,7 @@ impl<T, M> EagerFutureSink<T, M> {
 struct EagerState<T, M> {
   future: Option<StageFuture<EagerInnerSink<T, M>>>,
   wake: Option<(Waker, WakeGate)>,
-  control: Option<AsyncCallback<SubstreamControl>>,
-  outlet: Option<SubstreamOutlet<T>>,
+  outlet: Option<SubSourceOutlet<T>>,
   buffered: Option<T>,
   upstream_failed: Option<StreamError>,
   upstream_closed: bool,
@@ -71,7 +70,7 @@ struct EagerCore<T, M> {
 }
 
 impl<T: Send + 'static, M: Send + 'static> EagerCore<T, M> {
-  fn poll_future(&self, cx: &mut StageContext<'_>) {
+  fn poll_future(self: &Arc<Self>, cx: &mut StageContext<'_>) {
     let Some((mut future, waker)) = self.state.with(|state| {
       let (waker, gate) = state.wake.as_ref()?;
       gate.reopen();
@@ -91,100 +90,109 @@ impl<T: Send + 'static, M: Send + 'static> EagerCore<T, M> {
     }
   }
 
-  fn on_sink_ready(&self, cx: &mut StageContext<'_>, sink: EagerInnerSink<T, M>) {
-    let Some(control) = self.state.with(|state| state.control.clone()) else {
-      return;
-    };
+  fn on_sink_ready(self: &Arc<Self>, cx: &mut StageContext<'_>, sink: EagerInnerSink<T, M>) {
     if self.promise.is_completed() {
       return;
     }
-    let (mut outlet, handle) = SubstreamOutlet::pair(0, control);
-    self.promise.complete(Ok(sink(handle)));
+    let outlet = SubSourceOutlet::new(cx, EagerSubHandler(Arc::clone(self)));
+    let source = outlet.source();
+    self.put_outlet(outlet.clone());
+    self.promise.complete(Ok(sink(source)));
     let (failed, ended) =
       self.state.with(|state| (state.upstream_failed.take(), state.upstream_closed && state.buffered.is_none()));
     if let Some(error) = failed {
-      outlet.finish(Some(error.clone()));
+      outlet.fail(error.clone());
       cx.fail_stage(error);
     } else if ended {
-      outlet.finish(None);
+      outlet.complete();
       cx.set_keep_going(false);
     }
-    self.put_outlet(outlet);
   }
 
-  fn take_outlet(&self) -> Option<SubstreamOutlet<T>> {
+  fn take_outlet(&self) -> Option<SubSourceOutlet<T>> {
     self.state.with(|state| state.outlet.take())
   }
 
-  fn put_outlet(&self, outlet: SubstreamOutlet<T>) {
+  fn put_outlet(&self, outlet: SubSourceOutlet<T>) {
     drop(self.state.with(|state| state.outlet.replace(outlet)));
   }
 
   /// Passes the end of upstream to the materialized inner sink, or holds it until then.
   fn upstream_ended(&self, cx: &mut StageContext<'_>, failure: Option<StreamError>) {
-    let Some(mut outlet) = self.take_outlet() else {
+    let Some(outlet) = self.take_outlet() else {
       self.state.with(|state| {
         state.upstream_failed = failure;
         state.upstream_closed = true;
       });
       return;
     };
-    outlet.finish(failure.clone());
-    self.put_outlet(outlet);
     match failure {
-      | Some(error) => cx.fail_stage(error),
-      | None => cx.complete_stage(),
+      | Some(error) => {
+        outlet.fail(error.clone());
+        cx.fail_stage(error);
+      },
+      | None => {
+        outlet.complete();
+        cx.complete_stage();
+      },
     }
+    self.put_outlet(outlet);
   }
 
   /// Fails the stage and the inner sink with it (`failStage` and `cleanUpSubstreams`).
-  fn fail(cx: &mut StageContext<'_>, outlet: &mut SubstreamOutlet<T>, error: StreamError) {
-    outlet.finish(Some(error.clone()));
+  fn fail(cx: &mut StageContext<'_>, outlet: &SubSourceOutlet<T>, error: StreamError) {
+    outlet.fail(error.clone());
     cx.fail_stage(error);
   }
 
   /// Completes the inner sink the stage still holds when it stops (`afterPostStop`).
   fn stop(&self) {
-    if let Some(mut outlet) = self.take_outlet() {
-      outlet.finish(None);
+    if let Some(outlet) = self.take_outlet() {
+      outlet.complete();
       self.put_outlet(outlet);
     }
     self.promise.abort("EagerFutureSink");
   }
 
-  /// The inner sink's demand and cancellation (`subOutlet` handler). A timeout before the first
-  /// pull cancels, as it does for the substreams of `SplitStage`.
-  fn on_control(&self, cx: &mut StageContext<'_>, control: SubstreamControl) {
-    let Some(mut outlet) = self.take_outlet() else {
-      return;
-    };
-    match control {
-      | SubstreamControl::Pull(_) => {
-        outlet.mark_available();
-        let (buffered, closed) = self.state.with(|state| (state.buffered.take(), state.upstream_closed));
-        if let Some(element) = buffered {
-          outlet.push(element);
-        }
-        if closed {
-          outlet.finish(None);
-          cx.complete_stage();
-        } else if outlet.is_available() && !cx.is_closed_in(IN) {
-          if let Err(error) = cx.pull(IN) {
-            Self::fail(cx, &mut outlet, StreamError::from_protocol(error));
-          }
-        }
-      },
-      | SubstreamControl::Cancel(_, cause) => Self::cancel_upstream(cx, cause),
-      | SubstreamControl::Timeout(_) => Self::cancel_upstream(cx, None),
+  fn on_sub_pull(&self, cx: &mut StageContext<'_>, outlet: &SubSourceOutlet<T>) -> Result<(), StreamError> {
+    let (buffered, closed) = self.state.with(|state| (state.buffered.take(), state.upstream_closed));
+    if let Some(element) = buffered {
+      outlet.push(element)?;
     }
-    self.put_outlet(outlet);
+    if closed {
+      outlet.complete();
+      cx.complete_stage();
+    } else if outlet.is_available() && !cx.is_closed_in(IN) {
+      if let Err(error) = cx.pull(IN) {
+        Self::fail(cx, outlet, StreamError::from_protocol(error));
+      }
+    }
+    Ok(())
   }
 
-  fn cancel_upstream(cx: &mut StageContext<'_>, cause: Option<StreamError>) {
+  fn on_sub_cancel(cx: &mut StageContext<'_>, cause: Option<StreamError>) {
     if !cx.is_closed_in(IN) {
       cx.cancel(IN, cause);
     }
     cx.complete_stage();
+  }
+}
+
+struct EagerSubHandler<T, M>(Arc<EagerCore<T, M>>);
+
+impl<T: Send + 'static, M: Send + 'static> SubSourceOutletHandler<T> for EagerSubHandler<T, M> {
+  fn on_pull(&mut self, cx: &mut StageContext<'_>, outlet: &SubSourceOutlet<T>) -> Result<(), StreamError> {
+    self.0.on_sub_pull(cx, outlet)
+  }
+
+  fn on_downstream_finish(
+    &mut self,
+    cx: &mut StageContext<'_>,
+    _outlet: &SubSourceOutlet<T>,
+    cause: Option<StreamError>,
+  ) -> Result<(), StreamError> {
+    EagerCore::<T, M>::on_sub_cancel(cx, cause);
+    Ok(())
   }
 }
 
@@ -194,16 +202,14 @@ impl<T: Send + 'static, M: Send + 'static> InHandler for EagerIn<T, M> {
   fn on_push(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
     let element: T = cx.grab(IN)?;
     match self.0.take_outlet() {
-      | Some(mut outlet) => {
+      | Some(outlet) => {
         if outlet.is_available() {
-          outlet.push(element);
+          if let Err(error) = outlet.push(element) {
+            EagerCore::<T, M>::fail(cx, &outlet, error);
+          }
         } else {
           drop(element);
-          EagerCore::<T, M>::fail(
-            cx,
-            &mut outlet,
-            StreamError::from_protocol(PortProtocolError::CannotPushWithoutPull),
-          );
+          EagerCore::<T, M>::fail(cx, &outlet, StreamError::from_protocol(PortProtocolError::CannotPushWithoutPull));
         }
         self.0.put_outlet(outlet);
       },
@@ -242,7 +248,6 @@ impl<T: Send + 'static, M: Send + 'static> SinkStage for EagerFutureSink<T, M> {
       state: LockCell::new(EagerState {
         future: Some((self.future)()),
         wake: None,
-        control: None,
         outlet: None,
         buffered: None,
         upstream_failed: None,
@@ -258,14 +263,8 @@ impl<T: Send + 'static, M: Send + 'static> SinkStage for EagerFutureSink<T, M> {
         })
         .waker(()),
     );
-    let controlled = core.clone();
-    let control = Some(logic.async_callback(move |cx, control| {
-      controlled.on_control(cx, control);
-      Ok(())
-    }));
     core.state.with(|state| {
       state.wake = wake;
-      state.control = control;
     });
     let starting = core.clone();
     logic.set_pre_start(move |cx| {

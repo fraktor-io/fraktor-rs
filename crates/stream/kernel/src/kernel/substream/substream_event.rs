@@ -18,7 +18,7 @@
 
 use crate::kernel::error::StreamError;
 
-/// Event delivered by a substream to its [`SubstreamHandle`](super::SubstreamHandle).
+/// Event delivered by a substream to its consumer.
 #[derive(Debug)]
 pub enum SubstreamEvent<T> {
   /// Element pushed into the substream.

@@ -29,9 +29,8 @@ use fraktor_stream_kernel::{
     attributes::{Attributes, SubscriptionTimeoutAttribute, SubscriptionTimeoutMode, SupervisionStrategyAttribute},
     error::StreamError,
     interpreter::{Connection, GraphInterpreter},
-    operators::FlowStage,
     shape::{InletId, OutletId},
-    stage::{CreateContext, InHandler, MaterializationEnv, OutHandler, StageContext, StageLogic},
+    stage::{InHandler, OutHandler, StageContext, StageLogic},
     substream::{GroupByStage, SplitStage, SubstreamEvent},
     supervision::SupervisionDecider,
   },
@@ -90,7 +89,7 @@ struct IoLog {
   failure: Option<StreamError>,
 }
 
-struct Io(Arc<Mutex<IoLog>>, Stage);
+struct Io(Arc<Mutex<IoLog>>);
 
 impl OutHandler for Io {
   fn on_pull(&mut self, _cx: &mut StageContext<'_>) -> Result<(), StreamError> {
@@ -103,10 +102,7 @@ impl OutHandler for Io {
 
 impl InHandler for Io {
   fn on_push(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
-    let consumer = match self.1 {
-      | Stage::GroupBy { .. } => Consumer::of_source(cx.grab(IN)?),
-      | Stage::SplitWhen | Stage::SplitAfter => Consumer::Handle(cx.grab(IN)?),
-    };
+    let consumer = Consumer::of_source(cx.grab(IN)?);
     self.0.lock().expect("log").handles.push(consumer);
     Ok(())
   }
@@ -200,21 +196,22 @@ fn build(stage: Stage, registry: &StageTimerRegistry, alive: &Arc<()>) -> StageL
   let attributes =
     Attributes::from_attribute(SubscriptionTimeoutAttribute::new(SubscriptionTimeoutMode::Cancel, timeout))
       .and_attribute(SupervisionStrategyAttribute::new(SupervisionDecider::new(decide)));
-  let env = MaterializationEnv::empty();
-  let cx = CreateContext::new(&attributes, &env);
-  let split = match stage {
+  match stage {
     | Stage::GroupBy { recreation } => {
       let alive = Arc::downgrade(alive);
       let key = move |item: &Item| Ok((key_of(item)?, alive.upgrade().expect("a running probe")));
-      return GroupByStage::new(NonZeroUsize::new(2).expect("positive"), key)
+      GroupByStage::new(NonZeroUsize::new(2).expect("positive"), key)
         .with_allow_closed_substream_recreation(recreation)
         .build_stage_logic(STAGE, 0, 1, registry, &attributes)
-        .expect("groupBy");
+        .expect("groupBy")
     },
-    | Stage::SplitWhen => SplitStage::when(splits),
-    | Stage::SplitAfter => SplitStage::after(splits),
-  };
-  split.create_logic_and_materialized_value(0, 1, &cx).expect("split").0
+    | Stage::SplitWhen => {
+      SplitStage::when(splits).build_stage_logic(STAGE, 0, 1, registry, &attributes).expect("split")
+    },
+    | Stage::SplitAfter => {
+      SplitStage::after(splits).build_stage_logic(STAGE, 0, 1, registry, &attributes).expect("split")
+    },
+  }
 }
 
 impl SubstreamProbe {
@@ -225,9 +222,9 @@ impl SubstreamProbe {
     let logic = build(stage, &registry, &alive);
     let log: Arc<Mutex<IoLog>> = Arc::default();
     let mut source = StageLogic::new(vec![], vec![0]);
-    source.set_out_handler(0, Box::new(Io(log.clone(), stage)));
+    source.set_out_handler(0, Box::new(Io(log.clone())));
     let mut sink = StageLogic::new(vec![1], vec![]);
-    sink.set_in_handler(0, Box::new(Io(log.clone(), stage)));
+    sink.set_in_handler(0, Box::new(Io(log.clone())));
     let mut graph = GraphInterpreter::new(
       vec![source, logic, sink],
       vec![Connection::new(Some((0, 0)), Some((1, 0))), Connection::new(Some((1, 0)), Some((2, 0)))],
