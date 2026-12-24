@@ -47,7 +47,6 @@ impl Mailbox<ActorCell> {
     self.cell.with_cell_mut(|cell| cell.strategy().clone())
   }
 
-
   /// Attaches `handle` to the actor in the slot, or hands it back when the
   /// actor is out or closed.
   #[cfg(feature = "test-support")]

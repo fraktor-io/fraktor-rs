@@ -140,7 +140,6 @@ impl NewActor {
   }
 }
 
-
 impl SpawnOrigin {
   /// Returns whether the actor waits for its parent's `Supervise` before it starts.
   pub(super) fn is_deferred(self) -> bool {
@@ -221,7 +220,6 @@ impl SharedTables {
   pub(crate) fn try_attach_user(&self, props: Props, name: Option<&str>) -> Result<ActorRef, ActorCreationError> {
     self.try_start_user(props, name, SpawnOrigin::Attach)
   }
-
 
   fn try_start_user(
     &self,
@@ -919,8 +917,6 @@ impl SharedTables {
     }
     Ok(child)
   }
-
-
 
   /// Returns the path for the next unnamed child of `parent`, under the name
   /// Pekko's `randomName` gives it.
