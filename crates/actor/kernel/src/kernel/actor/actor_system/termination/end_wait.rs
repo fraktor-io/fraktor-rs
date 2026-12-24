@@ -16,6 +16,7 @@
 
 //! The wait of a caller for the end of a system.
 
+use core::hint;
 use core::time::Duration;
 
 use fraktor_actor_kernel_domain::executor::PoolDrainDecision;
@@ -75,6 +76,81 @@ impl<'a> EndWait<'a> {
       };
       // Whoever raises the signal has made a change that the next look finds.
       // Nobody does for a timer that has come due: a drive fires it.
+      if !raised {
+        self.drive();
+      }
+    }
+  }
+
+  /// Waits up to `limit` for a pooled system to finish terminating on its own
+  /// threads, without driving pool work on the calling thread.
+  ///
+  /// Returns `true` when `when_terminated` completed or the system has
+  /// terminated (e.g. after a root-guardian failure), and `false` if `limit`
+  /// elapsed first (or the host has no wait clock).
+  pub(super) fn wait_for_pooled_drop(mut self, limit: Duration) -> bool {
+    if self.system.when_terminated.is_completed() || self.system.executor.is_terminated() {
+      return true;
+    }
+    let Some(start) = execution_host().wait_time() else {
+      return false;
+    };
+    let deadline = start.checked_add(limit);
+    self.signal = self.new_signal();
+    loop {
+      if let Some(signal) = &self.signal {
+        self.system.executor.reservations().register(signal);
+      }
+      if self.system.when_terminated.is_completed() || self.system.executor.is_terminated() {
+        return true;
+      }
+      let remaining = match (deadline, execution_host().wait_time()) {
+        | (Some(deadline), Some(now)) => {
+          let Some(rem) = deadline.checked_sub(now) else {
+            return false;
+          };
+          if rem.is_zero() {
+            return false;
+          }
+          rem
+        },
+        | (None, Some(_)) => LONGEST_SLEEP,
+        | (_, None) => return false,
+      };
+      match &self.signal {
+        | Some(signal) => {
+          let _raised = signal.wait(remaining.min(LONGEST_SLEEP));
+        },
+        | None => hint::spin_loop(),
+      }
+    }
+  }
+
+  /// Drives a caller-driven system's end as far as it goes, up to `limit`
+  /// where the host has a wait clock. Returns `true` when `when_terminated`
+  /// completed or the system has terminated.
+  pub(super) fn run_bounded(mut self, limit: Duration) -> bool {
+    let deadline = execution_host().wait_time().and_then(|now| now.checked_add(limit));
+    self.drive();
+    loop {
+      if self.system.when_terminated.is_completed() || self.system.executor.is_terminated() {
+        return true;
+      }
+      let decision = self.look();
+      if decision == PoolDrainDecision::Idle {
+        return self.system.when_terminated.is_completed() || self.system.executor.is_terminated();
+      }
+      let Some(remaining) = (match (deadline, execution_host().wait_time()) {
+        | (Some(deadline), Some(now)) => deadline.checked_sub(now).filter(|rem| !rem.is_zero()),
+        | _ => None,
+      }) else {
+        return false;
+      };
+      let raised = match (decision, &self.signal) {
+        | (PoolDrainDecision::WaitForWorkers, Some(signal)) => signal.wait(remaining.min(self.longest_sleep())),
+        | (PoolDrainDecision::WaitForWorkers, None) => return false,
+        | _ => false,
+      };
       if !raised {
         self.drive();
       }

@@ -74,6 +74,7 @@ use super::{
   },
 };
 use crate::kernel::actor::actor_path::ActorPath;
+use crate::kernel::actor::actor_path::ElementName;
 use crate::kernel::actor::actor_ref::next_actor_id;
 use crate::kernel::actor::actor_ref::next_actor_ref;
 use crate::kernel::actor::actor_ref::ActorRef;
@@ -135,7 +136,6 @@ use crate::kernel::actor::test_support::fsm::SyncSetStateReply;
 use crate::kernel::actor::test_support::ActorControl;
 #[cfg(feature = "test-support")]
 use crate::kernel::actor::test_support::ActorHandle;
-use crate::kernel::actor::actor_path::ElementName;
 use crate::kernel::actor::timer::{TimerInterceptOutcome, TimerSchedulerImpl};
 use crate::kernel::actor::ActorContext;
 use crate::kernel::actor::ActorIdentity;
@@ -669,6 +669,10 @@ pub(super) struct ExecutorState {
   /// caught.
   pending_stop_callbacks: Vec<SystemTerminationCallback>,
   drained_system_callbacks: Vec<SystemTerminationCallback>,
+  /// Self-reference held when `ActorSystem::drop` times out on a pooled
+  /// system, keeping the runtime alive until background threads finish
+  /// termination (`FinishOnDrop::drop` clears it).
+  self_keep_alive: Option<Arc<Executor>>,
   pub(super) dead_letter_listener: Option<ActorRef>,
   /// Parents whose `child_terminated` hook attempted to spawn a child while
   /// terminating, keyed per parent actor so concurrent hooks never interfere (C1).
@@ -1196,6 +1200,7 @@ impl Executor {
       system_termination_callbacks: SystemTerminationCallbacks::new(),
       pending_stop_callbacks: Vec::new(),
       drained_system_callbacks: Vec::new(),
+      self_keep_alive: None,
       dead_letter_listener: None,
       hook_child_creation_refused: BTreeSet::new(),
       clock_generation: ClockGeneration::initial(),
@@ -8268,6 +8273,19 @@ impl Executor {
 
   /// Moves the end of the system on where a thread of the pools has drained
   /// the internal tasks, as it does where a run returns (#2317).
+  /// Keeps `this` alive until background termination completes and
+  /// `FinishOnDrop` clears the self-reference.
+  pub(crate) fn keep_alive_until_terminated(this: &Arc<Executor>) {
+    if this.is_terminated() {
+      return;
+    }
+    this.inner.with(|s| {
+      if !this.is_terminated() {
+        s.self_keep_alive = Some(Arc::clone(this));
+      }
+    });
+  }
+
   pub(super) fn settle_on_pool(executor: &Executor) {
     Self::lend_inner(
       executor,
@@ -8577,6 +8595,8 @@ impl Drop for FinishOnDrop<'_> {
     if completion.0.is_some() {
       self.shared.stop_scheduler();
     }
+    let keep_alive = self.shared.inner.with(|s| s.self_keep_alive.take());
+    drop(keep_alive);
   }
 }
 

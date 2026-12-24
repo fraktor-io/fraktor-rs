@@ -22,6 +22,7 @@
 
 //! An actor system and its lifecycle.
 
+use alloc::format;
 use alloc::string::String;
 use core::{
   any::{self, Any},
@@ -36,7 +37,9 @@ use fraktor_actor_port::{Clock, DeadLetterTrampoline};
 use crate::kernel::actor::actor_path::ActorPath;
 use crate::kernel::actor::actor_ref::ActorRef;
 use crate::kernel::actor::actor_system::actor_name_arg::ActorNameArg;
+use crate::kernel::actor::actor_system::configuration::{system_log_source, SYSTEM_LOG_CLASS};
 use crate::kernel::actor::actor_system::coordinated_shutdown::ActorSystemTerminateReason;
+use crate::kernel::actor::actor_system::coordinated_shutdown::CoordinatedShutdownSettings;
 use crate::kernel::actor::actor_system::extensions::ExtensionAccess;
 use crate::kernel::actor::actor_system::termination::TerminationFuture;
 use crate::kernel::actor::actor_system::weak_actor_system::WeakActorSystem;
@@ -49,6 +52,7 @@ use crate::kernel::actor::dead_letter::DeadLetterSuppression;
 use crate::kernel::actor::error::ActorCreationError;
 use crate::kernel::actor::error::InvalidActorNameException;
 use crate::kernel::actor::logging::EventSink;
+use crate::kernel::actor::logging::Warning;
 use crate::kernel::actor::receive_timeout::NotInfluenceReceiveTimeout;
 use crate::kernel::actor::scheduler::LightArrayRevolverScheduler;
 use crate::kernel::actor::scheduler::Scheduler;
@@ -706,24 +710,35 @@ impl Drop for ActorSystem {
     if matches!(self.extensions, ExtensionAccess::Adapter { .. }) {
       return;
     }
-    // A dropped system gets no later call, so when its end unwinds, the drop
-    // drives it once more after the unwinding has ended. The termination
-    // callbacks the end has taken run then, as the next drive would run them.
-    // A shutdown task that is still waiting would hold the end back, and
-    // nothing drives the system after the drop, so the drop then terminates
-    // the system directly. Such a task may still run on another thread and
-    // need what the caller holds, so the drop goes once the end is complete.
-    // After a failure of `/` the end never completes. `abandon` lets such a
-    // system close once no actor is left.
+    // Mirrors `ActorSystem.close` (`ActorSystem.scala:1137-1141`): start the
+    // end with `terminate()` (running every phase of `CoordinatedShutdown`)
+    // and wait up to `close-actor-system-timeout`. On a pooled system, only
+    // the pool threads drive the work; if the limit passes, log a warning and
+    // keep the executor alive until background threads finish termination. On
+    // a caller-driven system, drive as far as possible within the limit and
+    // release waiting work if it has not ended.
+    let limit = self.setup().get::<CoordinatedShutdownSettings>().map_or_else(
+      || CoordinatedShutdownSettings::defaults().close_actor_system_timeout(),
+      CoordinatedShutdownSettings::close_actor_system_timeout,
+    );
     let executor = Arc::clone(&self.executor);
     execution_host::settle_unwind(
       || {
         self.terminate();
-        self.final_terminate();
-        self.executor.abandon();
-        self.executor.clear_pending_internal_tasks();
-        self.wait_for_the_end(|| self.when_terminated.is_completed());
-        self.executor.release_waiting_work();
+        if self.executor.has_pool() {
+          if !self.wait_for_pooled_drop(limit) {
+            let message = format!(
+              "ActorSystem [{}] did not terminate within [{limit:?}] during drop; continuing termination on background threads",
+              self.name
+            );
+            self.event_stream().publish(Warning::new(system_log_source(&self.name), SYSTEM_LOG_CLASS, &message));
+            Executor::keep_alive_until_terminated(&self.executor);
+          }
+        } else if !self.wait_for_bounded_drop(limit) {
+          self.executor.abandon();
+          self.executor.clear_pending_internal_tasks();
+          self.executor.release_waiting_work();
+        }
       },
       || {
         executor.abandon();

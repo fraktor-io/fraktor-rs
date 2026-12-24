@@ -19,6 +19,7 @@ use super::TerminationFuture;
 use crate::kernel::actor::actor_system::ActorSystem;
 
 use core::hint;
+use core::time::Duration;
 
 impl ActorSystem {
   /// Starts the end of the system and drives it on the calling context until
@@ -49,5 +50,17 @@ impl ActorSystem {
     while !EndWait::new(self).run(&enough) {
       hint::spin_loop();
     }
+  }
+
+  /// Waits up to `limit` for a pooled system to finish terminating on its own
+  /// threads during `Drop`.
+  pub(crate) fn wait_for_pooled_drop(&self, limit: Duration) -> bool {
+    EndWait::new(self).wait_for_pooled_drop(limit)
+  }
+
+  /// Drives a caller-driven system's termination as far as it goes during
+  /// `Drop`, bounded by `limit` when the host has a wait clock.
+  pub(crate) fn wait_for_bounded_drop(&self, limit: Duration) -> bool {
+    EndWait::new(self).run_bounded(limit)
   }
 }
