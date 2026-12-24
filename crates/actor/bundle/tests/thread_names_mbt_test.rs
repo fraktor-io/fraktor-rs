@@ -19,55 +19,58 @@
 //! The platform of each system stands between the factory of the system and the
 //! threads of the standard library. It holds a request until the walk decides it,
 //! and a thread until the walk lets its task begin. A thread that no user of the
-//! walk has asked for is the scheduler's. Nothing holds it back, but a walk may
-//! begin with its refusal, and then the start of the system fails.
+//! walk has asked for is the scheduler's, or, once the walk ends the system, the
+//! one that ends the process. Nothing holds them back, but a walk may begin with
+//! the refusal of the first, and then the start of the system fails.
 //!
 //! The walks leave out the pools, whose threads still have numbers of their own:
 //! `docs/pekko-differences/2399-thread-numbers.yaml`.
 
+mod support {
+  mod spawner_boundary;
+  mod walk;
+
+  pub(super) use spawner_boundary::SpawnerBoundary;
+  pub(super) use walk::{pick, Board, Compared, Place, Seen, Trail};
+}
+
 use std::{
   any::Any,
-  cell::{Cell, RefCell},
+  cell::Cell,
   collections::{BTreeMap, BTreeSet, VecDeque},
   panic::{catch_unwind, AssertUnwindSafe},
-  rc::Rc,
   result,
-  sync::{Arc, Condvar, Mutex},
+  sync::Arc,
   thread::{self, JoinHandle},
   time::Duration,
 };
 
-use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_adaptor_std::StdThreadSpawner;
 use fraktor_actor_kernel::kernel::{
   actor::{
-    actor_system::ActorSystem,
+    actor_system::{
+      coordinated_shutdown::{CoordinatedShutdownConfig, CoordinatedShutdownSettings},
+      ActorSystem,
+    },
     scheduler::{Cancellable, ScheduleError, Scheduler, SchedulerTask, TaskExecutor},
     setup::{ActorSystemSetup, SchedulerSetup},
   },
   dispatch::thread_pool_builder::MonitorableThreadFactory,
-  executor::ShardBoundary,
-  message::Envelope,
 };
 use fraktor_actor_port::{
   thread::{NoThread, ThreadFactory, ThreadSpawner},
-  WakeSignal,
+  ProcessExit,
 };
-use fraktor_testkit::test_kit_extension::TestTimeFactor;
 use quint_connect::{
   runner::{run_test, Config, RunConfig},
   Config as DriverConfig, Driver, Result, State, Step,
 };
-use serde::{de::DeserializeOwned, Deserialize, Deserializer};
+use serde::Deserialize;
+use support::{pick, Board, Compared, Place, Seen, SpawnerBoundary, Trail};
 
 const SPEC: &str = "specs/thread_names.qnt";
 const SEED: &str = "0x2399";
 const STEPS: usize = 30;
-
-/// How long the threads get to show what a step of a walk leads to.
-fn limit() -> Duration {
-  TestTimeFactor::from_env().dilated(Duration::from_secs(5))
-}
 
 type Task = Box<dyn FnOnce() + Send>;
 type Factory = Arc<dyn ThreadFactory>;
@@ -87,17 +90,21 @@ struct Shown {
 }
 
 /// What one can see of a system, as `Contract` in the model has it.
-#[derive(Clone, Debug)]
-struct Seen {
+#[derive(Clone, Debug, Deserialize)]
+#[serde(from = "Contract")]
+struct Sight {
   is_up: bool,
+  exit_thread: String,
   requests: Vec<Shown>,
 }
 
-impl Seen {
-  /// Names the fields in which two of them differ.
+impl Seen for Sight {
   fn differences(model: &Self, system: &Self) -> Vec<&'static str> {
     if model.is_up != system.is_up {
       return vec!["isUp"];
+    }
+    if model.exit_thread != system.exit_thread {
+      return vec!["exitThread"];
     }
     let (model, system) = (&model.requests, &system.requests);
     if model.len() != system.len() {
@@ -140,6 +147,10 @@ struct Request {
 #[derive(Default)]
 struct Facts {
   requests: Vec<Request>,
+  /// The walk ends the system.
+  is_ending: bool,
+  /// The names of the threads that the system has started since then.
+  exit_threads: Vec<String>,
   /// The walk is over, and no thread waits for its word any more.
   is_over: bool,
 }
@@ -175,46 +186,16 @@ impl Facts {
   }
 }
 
-/// Where the walk and the threads of its system tell each other what happens.
-#[derive(Default)]
-struct Board {
-  facts: Mutex<Facts>,
-  changed: Condvar,
-}
+type SceneBoard = Arc<Board<Facts>>;
 
-impl Board {
-  fn change<T>(&self, change: impl FnOnce(&mut Facts) -> T) -> T {
-    let changed = change(&mut self.facts.lock().expect("facts"));
-    self.changed.notify_all();
-    changed
-  }
-
-  /// Holds a thread until the walk has said what `word` looks for.
-  fn hold<T>(&self, word: impl Fn(&mut Facts) -> Option<T>) -> T {
-    let mut facts = self.facts.lock().expect("facts");
-    loop {
-      if let Some(said) = word(&mut facts) {
-        return said;
-      }
-      facts = self.changed.wait(facts).expect("facts");
-    }
-  }
-
-  /// Waits for the threads, and returns whether they were in time.
-  fn wait_until(&self, shown: impl Fn(&mut Facts) -> bool) -> bool {
-    let facts = self.facts.lock().expect("facts");
-    let waited = self.changed.wait_timeout_while(facts, limit(), |facts| !shown(facts)).expect("facts");
-    !waited.1.timed_out()
-  }
-
-  fn note_begin(&self, n: usize) {
-    let name = thread::current().name().unwrap_or_default().to_owned();
-    self.change(|facts| {
-      let shown = &mut facts.request(n).shown;
-      shown.runs += 1;
-      shown.thread = name;
-    });
-  }
+/// Notes that the task of the request `n` begins on this thread.
+fn note_begin(board: &SceneBoard, n: usize) {
+  let name = thread::current().name().unwrap_or_default().to_owned();
+  board.change(|facts| {
+    let shown = &mut facts.request(n).shown;
+    shown.runs += 1;
+    shown.thread = name;
+  });
 }
 
 thread_local! {
@@ -228,7 +209,7 @@ fn word_for(answer: &result::Result<(), NoThread>) -> String {
 
 /// Asks `factory` for the thread of the request `n`. A factory that fails has told
 /// nothing.
-fn ask(board: &Arc<Board>, n: usize, factory: &Factory) {
+fn ask(board: &SceneBoard, n: usize, factory: &Factory) {
   let task = obedient_task(board, n, factory);
   ASKS.set(Some(n));
   let answer = catch_unwind(AssertUnwindSafe(|| factory.new_thread(task).start()));
@@ -243,10 +224,10 @@ fn ask(board: &Arc<Board>, n: usize, factory: &Factory) {
 }
 
 /// The task of the request `n`, which does what the walk says until it returns.
-fn obedient_task(board: &Arc<Board>, n: usize, factory: &Factory) -> Task {
+fn obedient_task(board: &SceneBoard, n: usize, factory: &Factory) -> Task {
   let (board, factory) = (Arc::clone(board), Arc::clone(factory));
   Box::new(move || {
-    board.note_begin(n);
+    note_begin(&board, n);
     let next =
       |facts: &mut Facts| if facts.is_over { Some(Order::Return) } else { facts.request(n).orders.pop_front() };
     while let Order::Ask(asked) = board.hold(next) {
@@ -261,18 +242,25 @@ fn refusal() -> result::Result<(), NoThread> {
 
 /// Threads of the standard library that start when the walk says so.
 struct Platform {
-  board: Arc<Board>,
+  board: SceneBoard,
   refuses_the_system: bool,
 }
 
 impl Platform {
   /// The system asks by itself.
   fn spawn_at_once(&self, name: &str, task: Task) -> result::Result<(), NoThread> {
+    let is_ending = self.board.change(|facts| {
+      facts.exit_threads.extend(facts.is_ending.then(|| name.to_owned()));
+      facts.is_ending
+    });
+    if is_ending {
+      return StdThreadSpawner.spawn(name, task);
+    }
     let (factory, _number) = name.rsplit_once('-').expect("the name ends in a number");
     let n = self.board.change(|facts| facts.add("TheScheduler", factory));
     let board = Arc::clone(&self.board);
     let begins = move || {
-      board.note_begin(n);
+      note_begin(&board, n);
       task();
       board.change(|facts| facts.request(n).has_ended = true);
     };
@@ -305,44 +293,11 @@ impl ThreadSpawner for Platform {
   }
 }
 
-/// The boundary of a system on the platform of the walk.
-struct WalkBoundary {
-  channel: ChannelBoundary,
-  platform: Arc<Platform>,
-}
+/// The end of the process, which the walks do without.
+struct NoExit;
 
-impl ShardBoundary for WalkBoundary {
-  fn monotonic_time(&self) -> Option<Duration> {
-    self.channel.monotonic_time()
-  }
-
-  fn thread_spawner(&self) -> Option<Arc<dyn ThreadSpawner>> {
-    Some(Arc::clone(&self.platform) as Arc<dyn ThreadSpawner>)
-  }
-
-  fn wake_signal(&self) -> Option<Arc<dyn WakeSignal>> {
-    self.channel.wake_signal()
-  }
-
-  fn post(&self, envelope: Envelope) {
-    self.channel.post(envelope);
-  }
-
-  fn poll(&self) -> Option<Envelope> {
-    self.channel.poll()
-  }
-
-  fn poll_within(&self, max: Duration) -> Option<Envelope> {
-    self.channel.poll_within(max)
-  }
-
-  fn has_pending(&self) -> bool {
-    self.channel.has_pending()
-  }
-
-  fn close(&self) {
-    self.channel.close();
-  }
+impl ProcessExit for NoExit {
+  fn exit(&self, _exit_code: i32) {}
 }
 
 /// The scheduler of a user. It runs nothing and asks for no thread.
@@ -403,7 +358,7 @@ fn monitorable(factory: &Factory) -> &MonitorableThreadFactory {
 
 /// One walk, on a system of its own.
 struct Scene {
-  board: Arc<Board>,
+  board: SceneBoard,
   /// Whether the user has got the system.
   is_up: bool,
   system: Option<ActorSystem>,
@@ -416,14 +371,16 @@ struct Scene {
 
 impl Scene {
   fn start(start: Start) -> Self {
-    let board = Arc::new(Board::default());
+    let board = SceneBoard::default();
     let platform = Arc::new(Platform { board: Arc::clone(&board), refuses_the_system: start.is_refused });
-    let setup = if start.scheduler == "UsersScheduler" {
-      ActorSystemSetup::empty().with_setup(SchedulerSetup::new(|| Arc::new(SilentScheduler) as Arc<dyn Scheduler>))
-    } else {
-      ActorSystemSetup::empty()
-    };
-    let boundary = Arc::new(WalkBoundary { channel: ChannelBoundary::new(), platform });
+    let config = CoordinatedShutdownConfig { exit_process: true, ..CoordinatedShutdownConfig::default() };
+    let shutdown = CoordinatedShutdownSettings::try_from(config).expect("the settings of the shutdown");
+    let mut setup = ActorSystemSetup::empty().with_setup(shutdown);
+    let has_users_scheduler = start.scheduler == "UsersScheduler";
+    if has_users_scheduler {
+      setup = setup.with_setup(SchedulerSetup::new(|| Arc::new(SilentScheduler) as Arc<dyn Scheduler>));
+    }
+    let boundary = Arc::new(SpawnerBoundary::new(platform, Some(Arc::new(NoExit))));
     let started = catch_unwind(AssertUnwindSafe(|| ActorSystem::try_with_setup("sys", boundary, setup)));
     let system = match started {
       | Ok(Ok(system)) => Some(system),
@@ -438,7 +395,15 @@ impl Scene {
         None
       },
     };
-    let held = system.iter().map(|system| (String::from("sys"), system.thread_factory())).collect();
+    // An actor gets the factory from the system of its context.
+    let factory_of = |system: &ActorSystem| {
+      if has_users_scheduler {
+        system.downgrade().thread_factory()
+      } else {
+        system.thread_factory()
+      }
+    };
+    let held = system.iter().map(|system| (String::from("sys"), factory_of(system))).collect();
     Self { board, is_up: system.is_some(), system, held, askers: Vec::new(), is_overdue: false }
   }
 
@@ -480,6 +445,7 @@ impl Scene {
 
   fn end_system(&mut self) {
     if let Some(system) = &mut self.system {
+      self.board.change(|facts| facts.is_ending = true);
       system.terminate();
       system.run_until_idle();
       self.is_overdue |= !system.is_terminated();
@@ -503,8 +469,9 @@ impl Scene {
         let copy = monitorable(&self.held[&factory()]).with_name(&name);
         self.held.insert(name, Arc::new(copy));
       },
-      | "userEndsSystem" => self.end_system(),
+      | "userEndsSystem" | "endBugAsksTheFactory" => self.end_system(),
       | "userLetsGo" => {
+        self.end_system();
         self.held.clear();
         self.system = None;
       },
@@ -523,9 +490,12 @@ impl Scene {
     }
   }
 
-  fn observe(&self) -> Seen {
-    let requests = self.board.change(|facts| facts.requests.iter().map(|request| request.shown.clone()).collect());
-    Seen { is_up: self.is_up, requests }
+  fn observe(&self) -> Sight {
+    self.board.change(|facts| Sight {
+      is_up: self.is_up,
+      exit_thread: facts.exit_threads.join(", "),
+      requests: facts.requests.iter().map(|request| request.shown.clone()).collect(),
+    })
   }
 }
 
@@ -556,6 +526,7 @@ struct Contract {
   answer: BTreeMap<usize, String>,
   runs: BTreeMap<usize, usize>,
   ran_on: BTreeMap<usize, ThreadName>,
+  exit_thread: String,
 }
 
 #[derive(Deserialize)]
@@ -579,68 +550,10 @@ impl Contract {
   }
 }
 
-/// Where the walks and the systems differ. `quint-connect` reads the walks in the
-/// order of the file system and stops at the first error, so a difference is noted
-/// here and the replay goes on with the next walk.
-#[derive(Clone, Debug, Default)]
-struct Trail(Rc<RefCell<Steps>>);
-
-#[derive(Debug, Default)]
-struct Steps {
-  /// Each step that was compared, with the scheduler of its walk.
-  taken: BTreeSet<String>,
-  current: String,
-  /// Whether the rest of the walk says nothing more.
-  is_over: bool,
-  /// Whether the threads were too slow once, so that no further walk is replayed.
-  gave_up: bool,
-  /// The first difference of each walk: the step, the fields, and an example.
-  differences: BTreeMap<Place, String>,
-}
-
-/// A step, and the fields in which the system differs after it.
-type Place = (String, Vec<&'static str>);
-
-impl Trail {
-  fn compare(&self, model: &Seen, system: &Seen) {
-    let mut steps = self.0.borrow_mut();
-    let fields = Seen::differences(model, system);
-    if !fields.is_empty() {
-      let place = (steps.current.clone(), fields);
-      steps.differences.entry(place).or_insert_with(|| format!("model {model:?}, system {system:?}"));
-      steps.is_over = true;
-    }
-  }
-
-  /// Fails when the threads were too slow once: no walk was replayed after that.
-  fn assert_replayed_to_the_end(&self) {
-    let steps = self.0.borrow();
-    assert!(!steps.gave_up, "the threads were too slow at {}, and no walk was replayed after it", steps.current);
-  }
-}
-
-/// A state of the model, or what the replay sees with the trail to note it in.
-#[derive(Debug)]
-struct Compared {
-  seen: Option<Seen>,
-  trail: Option<Trail>,
-}
-
-impl<'de> Deserialize<'de> for Compared {
-  fn deserialize<D: Deserializer<'de>>(deserializer: D) -> result::Result<Self, D::Error> {
-    let contract = Contract::deserialize(deserializer)?;
+impl From<Contract> for Sight {
+  fn from(contract: Contract) -> Self {
     let requests = (1..=contract.asked).map(|n| contract.request(n)).collect();
-    Ok(Self { seen: Some(Seen { is_up: contract.is_up, requests }), trail: None })
-  }
-}
-
-impl PartialEq for Compared {
-  fn eq(&self, other: &Self) -> bool {
-    let (model, system) = if self.trail.is_some() { (other, self) } else { (self, other) };
-    if let (Some(model), Some(seen), Some(trail)) = (&model.seen, &system.seen, &system.trail) {
-      trail.compare(model, seen);
-    }
-    true
+    Self { is_up: contract.is_up, exit_thread: contract.exit_thread, requests }
   }
 }
 
@@ -648,11 +561,6 @@ struct Replay {
   scene: Option<Scene>,
   start: Start,
   trail: Trail,
-}
-
-fn pick<T: DeserializeOwned>(step: &Step, name: &str) -> T {
-  let value = step.nondet_picks.get(name).unwrap_or_else(|| panic!("{} has no `{name}`", step.action_taken));
-  T::deserialize(value.clone()).expect("a value of the model")
 }
 
 /// How a walk starts its system.
@@ -677,33 +585,21 @@ impl Start {
   }
 }
 
-impl Replay {
-  /// Notes the step and returns whether the walk is still to be followed.
-  fn follows(&self, action: &str, starts: bool) -> bool {
-    let mut steps = self.trail.0.borrow_mut();
-    steps.is_over = steps.gave_up || (steps.is_over && !starts);
-    if steps.is_over {
-      return false;
-    }
-    steps.taken.insert(format!("{}: {action}", self.start.scheduler));
-    steps.current = action.to_owned();
-    true
-  }
-}
-
 impl Driver for Replay {
-  type State = Compared;
+  type State = Compared<Sight>;
 
   fn config() -> DriverConfig {
     DriverConfig { state: &["s"], nondet: &[] }
   }
 
   fn step(&mut self, step: &Step) -> Result {
-    let starts = step.action_taken.starts_with("init");
+    let action = &step.action_taken;
+    let starts = action.starts_with("init");
     if starts {
       self.start = Start::of(step);
+      self.trail.begins();
     }
-    if !self.follows(&step.action_taken, starts) {
+    if !self.trail.takes(action, format!("{}: {action}", self.start.scheduler)) {
       return Ok(());
     }
     if starts {
@@ -714,16 +610,17 @@ impl Driver for Replay {
     }
     let scene = self.scene.as_mut().expect("a walk begins with its start");
     scene.follow(step);
-    self.trail.0.borrow_mut().gave_up = scene.is_overdue;
+    if scene.is_overdue {
+      self.trail.gives_up();
+    }
     Ok(())
   }
 }
 
-impl State<Replay> for Compared {
+impl State<Replay> for Compared<Sight> {
   fn from_driver(replay: &Replay) -> Result<Self> {
-    let is_over = replay.trail.0.borrow().is_over;
-    let seen = replay.scene.as_ref().filter(|_| !is_over).map(Scene::observe);
-    Ok(Self { seen, trail: Some(replay.trail.clone()) })
+    let seen = replay.scene.as_ref().filter(|_| !replay.trail.is_over()).map(Scene::observe);
+    Ok(Self::of_system(seen, &replay.trail))
   }
 }
 
@@ -751,8 +648,8 @@ fn follow_walks(init: &str, step: &str, count: usize) -> Trail {
 fn the_threads_of_a_system_keep_the_contract() {
   let trail = follow_walks("init", "stepWithoutPools", 800);
   trail.assert_replayed_to_the_end();
-  let steps = trail.0.borrow();
-  assert!(steps.differences.is_empty(), "the system leaves the model: {:#?}", steps.differences);
+  let differences = trail.differences();
+  assert!(differences.is_empty(), "the system leaves the model: {differences:#?}");
   let actions = [
     "initUp",
     "userAsks",
@@ -771,13 +668,13 @@ fn the_threads_of_a_system_keep_the_contract() {
     .flat_map(|scheduler| actions.iter().map(move |action| format!("{scheduler}: {action}")))
     .chain([String::from("DefaultScheduler: initRefused")])
     .collect();
-  assert_eq!(steps.taken, every_step);
+  assert_eq!(trail.taken(), every_step);
 }
 
 /// A broken version of the contract, and where the system first differs from it.
 type Broken = (&'static str, &'static str, &'static [(&'static str, &'static [&'static str])]);
 
-const BROKEN: [Broken; 11] = [
+const BROKEN: [Broken; 12] = [
   ("initBugCountsFromZero", "stepWithoutPools", &[("initBugCountsFromZero", &["thread"]), ("taskBegins", &["thread"])]),
   (
     "initBugSchedulerHasTheSystemsName",
@@ -792,6 +689,7 @@ const BROKEN: [Broken; 11] = [
   ("init", "any { stepWithoutPools, refuseBugIsNotTold }", &[("refuseBugIsNotTold", &["answer"])]),
   ("init", "any { stepWithoutPools, refuseBugRunsTheTask }", &[("refuseBugRunsTheTask", &["runs", "thread"])]),
   ("init", "any { stepWithoutPools, answerBugSaysStarted }", &[("answerBugSaysStarted", &["answer"])]),
+  ("init", "any { stepWithoutPools, endBugAsksTheFactory }", &[("endBugAsksTheFactory", &["exitThread"])]),
   ("init", "any { stepWithoutPools, beginBugIgnoresTheNewName }", &[("beginBugIgnoresTheNewName", &["thread"])]),
 ];
 
@@ -801,7 +699,7 @@ fn the_threads_of_a_system_differ_from_each_broken_contract() {
   for (init, step, caught) in BROKEN {
     let trail = follow_walks(init, step, 200);
     trail.assert_replayed_to_the_end();
-    let found: BTreeSet<Place> = trail.0.borrow().differences.keys().cloned().collect();
+    let found: BTreeSet<Place> = trail.differences().into_keys().collect();
     let expected = caught.iter().map(|(action, fields)| ((*action).to_owned(), fields.to_vec())).collect();
     assert_eq!(found, expected, "`{step}` from `{init}`");
   }

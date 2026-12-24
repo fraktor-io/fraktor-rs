@@ -49,8 +49,6 @@ use crate::kernel::actor::scheduler::{
 use crate::kernel::actor::setup::ActorSystemSetup;
 use crate::kernel::actor::supervision::ActorError;
 use crate::kernel::actor::{Actor, ActorContext, Props};
-#[cfg(feature = "blocking-api")]
-use crate::kernel::dispatch::thread_pool_builder::MonitorableThreadFactory;
 use crate::kernel::executor::{NoOpBoundary, ShardBoundary};
 use crate::kernel::message::{Envelope, Message};
 use crate::kernel::sync::{Arc, SpinLockFactory, Weak};
@@ -1232,10 +1230,10 @@ fn timeout_exit_waiter_exits_when_system_termination_exceeds_phase_timeout() {
 #[test]
 fn timeout_exit_waiter_skips_exit_when_a_hook_starts_during_the_wait() {
   #[derive(Default)]
-  struct QueuedThreads(Mutex<Vec<Box<dyn FnOnce() + Send>>>);
+  struct QueuedThreads(Mutex<Vec<(String, Box<dyn FnOnce() + Send>)>>);
   impl ThreadSpawner for QueuedThreads {
-    fn spawn(&self, _name: &str, task: Box<dyn FnOnce() + Send>) -> Result<(), NoThread> {
-      self.0.lock().unwrap().push(task);
+    fn spawn(&self, name: &str, task: Box<dyn FnOnce() + Send>) -> Result<(), NoThread> {
+      self.0.lock().unwrap().push((String::from(name), task));
       Ok(())
     }
   }
@@ -1247,8 +1245,9 @@ fn timeout_exit_waiter_skips_exit_when_a_hook_starts_during_the_wait() {
     Arc::clone(&threads) as Arc<dyn ThreadSpawner>,
   ));
   let _run = run_timeout_exit_case("hookTimeout", 55, true, boundary);
-  let workers = mem::take(&mut *threads.0.lock().unwrap());
-  assert_eq!((workers.len(), exit_recorder.codes()), (1, Vec::new()), "the run started the waiter and has not exited");
+  let (names, workers): (Vec<_>, Vec<_>) = mem::take(&mut *threads.0.lock().unwrap()).into_iter().unzip();
+  assert_eq!(names, ["CoordinatedShutdown-exit"], "the run started the waiter");
+  assert!(exit_recorder.codes().is_empty(), "the run has not exited");
   RUNNING_JVM_HOOK.store(true, Ordering::SeqCst);
   workers.into_iter().for_each(|worker| worker());
   assert!(exit_recorder.codes().is_empty(), "the waiter re-checks the hook after the timeout");
@@ -1263,7 +1262,7 @@ fn timeout_exit_waiter_does_not_exit_on_a_host_without_a_wait_clock() {
     exit_code: 42,
     phase_timeout: Duration::ZERO,
     process_exit: Some(Arc::clone(&exit_recorder) as Arc<dyn ProcessExit>),
-    thread_factory: MonitorableThreadFactory::new("exit", Some(Arc::new(InlineThreads))),
+    threads: Some(Arc::new(InlineThreads)),
     exited: Arc::new(AtomicBool::new(false)),
   };
   exit.spawn_timeout_exit_waiter(&TerminationFuture::new(), None).expect("nothing is refused");
