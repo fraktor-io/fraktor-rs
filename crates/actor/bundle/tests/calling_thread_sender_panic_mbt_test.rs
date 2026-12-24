@@ -35,7 +35,7 @@ use quint_connect::runner::{run_test, Config, RunConfig};
 use quint_connect::{Driver, Result, State, Step};
 use serde::Deserialize;
 
-const SPEC: &str = "specs/calling_thread_sender_panic.qnt";
+const SPEC: &str = "specs/impl/calling_thread_sender_panic.qnt";
 const CALLING_THREAD: &str = "calling-thread-mbt";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
