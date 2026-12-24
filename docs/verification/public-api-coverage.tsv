@@ -2078,7 +2078,6 @@ pub enum fraktor_persistence_kernel::lifecycle::PersistenceCommand	data-value
 pub enum fraktor_persistence_kernel::lifecycle::PersistenceOutcome<M>	data-value
 pub enum fraktor_persistence_kernel::lifecycle::RestartError	data-value
 pub enum fraktor_persistence_kernel::replay::ReplayFilterMode	data-value
-pub enum fraktor_persistence_kernel::snapshot::protocol::DeleteSnapshotsResponse	persistence-snapshot-store
 pub enum fraktor_persistence_port::durable_state::DurableStateError	data-value
 pub enum fraktor_persistence_port::journal::JournalError	data-value
 pub enum fraktor_persistence_port::read_journal::ReadJournalError	data-value
@@ -8101,10 +8100,6 @@ pub fraktor_persistence_kernel::snapshot::protocol::DeleteSnapshot::metadata: Sn
 pub fraktor_persistence_kernel::snapshot::protocol::DeleteSnapshotFailure::cause: ActorError	persistence-snapshot-store
 pub fraktor_persistence_kernel::snapshot::protocol::DeleteSnapshotFailure::metadata: SnapshotMetadata	persistence-snapshot-store
 pub fraktor_persistence_kernel::snapshot::protocol::DeleteSnapshotSuccess::metadata: SnapshotMetadata	persistence-snapshot-store
-pub fraktor_persistence_kernel::snapshot::protocol::DeleteSnapshots::criteria: SnapshotSelection	persistence-snapshot-store
-pub fraktor_persistence_kernel::snapshot::protocol::DeleteSnapshots::persistence_id: String	persistence-snapshot-store
-pub fraktor_persistence_kernel::snapshot::protocol::DeleteSnapshotsResponse::Failure { criteria: SnapshotSelection, cause: ActorError }	persistence-snapshot-store
-pub fraktor_persistence_kernel::snapshot::protocol::DeleteSnapshotsResponse::Success { criteria: SnapshotSelection }	persistence-snapshot-store
 pub fraktor_persistence_kernel::snapshot::protocol::LoadSnapshot::criteria: SnapshotSelection	persistence-snapshot-store
 pub fraktor_persistence_kernel::snapshot::protocol::LoadSnapshot::persistence_id: String	persistence-snapshot-store
 pub fraktor_persistence_kernel::snapshot::protocol::LoadSnapshot::to_sequence_nr: u64	persistence-snapshot-store
@@ -8121,6 +8116,11 @@ pub fraktor_persistence_kernel::snapshot::protocol::SelectedSnapshot::snapshot: 
 pub fraktor_persistence_kernel::snapshot::protocol::SnapshotMetadata::persistence_id: String	persistence-snapshot-store
 pub fraktor_persistence_kernel::snapshot::protocol::SnapshotMetadata::sequence_nr: u64	persistence-snapshot-store
 pub fraktor_persistence_kernel::snapshot::protocol::SnapshotMetadata::timestamp_millis: u64	persistence-snapshot-store
+pub fraktor_persistence_kernel::snapshot::protocol::delete_many::DeleteSnapshots::criteria: SnapshotSelection	persistence-snapshot-store
+pub fraktor_persistence_kernel::snapshot::protocol::delete_many::DeleteSnapshots::persistence_id: String	persistence-snapshot-store
+pub fraktor_persistence_kernel::snapshot::protocol::delete_many::DeleteSnapshotsFailure::cause: ActorError	persistence-snapshot-store
+pub fraktor_persistence_kernel::snapshot::protocol::delete_many::DeleteSnapshotsFailure::criteria: SnapshotSelection	persistence-snapshot-store
+pub fraktor_persistence_kernel::snapshot::protocol::delete_many::DeleteSnapshotsSuccess::criteria: SnapshotSelection	persistence-snapshot-store
 pub fraktor_persistence_port::durable_state::DurableStateError::IoFailure(Box<str>)	data-value
 pub fraktor_persistence_port::durable_state::DurableStateError::Rejected(Box<str>)	data-value
 pub fraktor_persistence_port::durable_state::DurableStateError::RevisionConflict { expected: u64, actual: u64 }	data-value
@@ -9265,6 +9265,7 @@ pub mod fraktor_persistence_kernel::permitter	persistence-recovery-permitter
 pub mod fraktor_persistence_kernel::replay	namespace
 pub mod fraktor_persistence_kernel::snapshot	persistence-snapshot-store
 pub mod fraktor_persistence_kernel::snapshot::protocol	persistence-snapshot-store
+pub mod fraktor_persistence_kernel::snapshot::protocol::delete_many	persistence-snapshot-store
 pub mod fraktor_persistence_port::durable_state	namespace
 pub mod fraktor_persistence_port::journal	namespace
 pub mod fraktor_persistence_port::read_journal	namespace
@@ -9988,7 +9989,6 @@ pub struct fraktor_persistence_kernel::snapshot::SnapshotStoreSettings	persisten
 pub struct fraktor_persistence_kernel::snapshot::protocol::DeleteSnapshot	persistence-snapshot-store
 pub struct fraktor_persistence_kernel::snapshot::protocol::DeleteSnapshotFailure	persistence-snapshot-store
 pub struct fraktor_persistence_kernel::snapshot::protocol::DeleteSnapshotSuccess	persistence-snapshot-store
-pub struct fraktor_persistence_kernel::snapshot::protocol::DeleteSnapshots	persistence-snapshot-store
 pub struct fraktor_persistence_kernel::snapshot::protocol::LoadSnapshot	persistence-snapshot-store
 pub struct fraktor_persistence_kernel::snapshot::protocol::LoadSnapshotFailed	persistence-snapshot-store
 pub struct fraktor_persistence_kernel::snapshot::protocol::LoadSnapshotResult	persistence-snapshot-store
@@ -9997,6 +9997,9 @@ pub struct fraktor_persistence_kernel::snapshot::protocol::SaveSnapshotFailure	p
 pub struct fraktor_persistence_kernel::snapshot::protocol::SaveSnapshotSuccess	persistence-snapshot-store
 pub struct fraktor_persistence_kernel::snapshot::protocol::SelectedSnapshot	persistence-snapshot-store
 pub struct fraktor_persistence_kernel::snapshot::protocol::SnapshotMetadata	persistence-snapshot-store
+pub struct fraktor_persistence_kernel::snapshot::protocol::delete_many::DeleteSnapshots	persistence-snapshot-store
+pub struct fraktor_persistence_kernel::snapshot::protocol::delete_many::DeleteSnapshotsFailure	persistence-snapshot-store
+pub struct fraktor_persistence_kernel::snapshot::protocol::delete_many::DeleteSnapshotsSuccess	persistence-snapshot-store
 pub struct fraktor_persistence_port::PersistencePluginId	data-value
 pub struct fraktor_persistence_port::durable_state::DurableStateRecord	data-value
 pub struct fraktor_persistence_port::journal::JournalRecord	data-value

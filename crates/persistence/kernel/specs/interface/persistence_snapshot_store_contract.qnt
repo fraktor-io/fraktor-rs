@@ -27,7 +27,7 @@ module persistence_snapshot_store {
   type Action =
     | Init
     | Load({ noneCriteria: bool, succeeds: bool })
-    | Save({ succeeds: bool })
+    | Save({ succeeds: bool, cleanupSucceeds: bool })
     | Delete({ succeeds: bool })
 
   pure val MAX_FAILURES = 2
@@ -78,8 +78,8 @@ module persistence_snapshot_store {
     },
   }
 
-  action save(succeeds: bool): bool = all {
-    lastAction' = Save({ succeeds: succeeds }),
+  action save(succeeds: bool, cleanupSucceeds: bool): bool = all {
+    lastAction' = Save({ succeeds: succeeds, cleanupSucceeds: cleanupSucceeds }),
     if (isOpen(store))
       become({ ...store, outcomes: store.outcomes.append("save-open") })
     else {
@@ -89,12 +89,10 @@ module persistence_snapshot_store {
         become({ ...after, outcomes: after.outcomes.append("save-ok") })
       else if (isOpen(after))
         become({ ...after, outcomes: after.outcomes.append("save-err") })
-      else
-        become({
-          ...after,
-          cleanupDeletes: after.cleanupDeletes + 1,
-          outcomes: after.outcomes.append("save-err"),
-        })
+      else {
+        val afterCleanup = recordResult({ ...after, cleanupDeletes: after.cleanupDeletes + 1 }, cleanupSucceeds)
+        become({ ...afterCleanup, outcomes: afterCleanup.outcomes.append("save-err") })
+      }
     },
   }
 
@@ -113,9 +111,10 @@ module persistence_snapshot_store {
   action step = {
     nondet noneCriteria = oneOf(Set(true, false))
     nondet succeeds = oneOf(Set(true, false))
+    nondet cleanupSucceeds = oneOf(Set(true, false))
     any {
       load(noneCriteria, succeeds),
-      save(succeeds),
+      save(succeeds, cleanupSucceeds),
       deleteSnapshot(succeeds),
     }
   }
@@ -141,10 +140,10 @@ module persistence_snapshot_store {
 
   run failedSaveCleansUpAndOpensBreakerTest =
     init
-      .then(save(true))
-      .then(save(false))
-      .then(deleteSnapshot(false))
-      .then(save(true))
+      .then(save(true, true))
+      .then(save(false, true))
+      .then(save(false, false))
+      .then(save(true, true))
       .then(deleteSnapshot(true))
-      .expect(storeCalls == 3 and cleanupDeletes == 1 and outcomes == List("save-ok", "save-err", "delete-err", "save-open", "delete-open"))
+      .expect(storeCalls == 3 and cleanupDeletes == 2 and outcomes == List("save-ok", "save-err", "save-err", "save-open", "delete-open"))
 }
