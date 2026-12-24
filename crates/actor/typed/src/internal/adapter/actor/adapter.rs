@@ -506,7 +506,12 @@ impl<T: Send + 'static> Actor for ActorAdapter<T> {
     } else if let Some(timer) = message.downcast_ref::<TimerMsg>() {
       // Mirrors `ActorAdapter.handleMessage`, which asks the timers before the
       // behavior sees a `TimerMsg` and drops one they no longer stand for.
-      let payload = self.state.timers.as_ref().and_then(|timers| timers.intercept(timer));
+      let payload = if let Some(timers) = self.state.timers.as_ref() {
+        let logger = self.logger.get_or_init(|| KernelActorLogger::from_classic(classic));
+        timers.intercept(logger, timer)
+      } else {
+        None
+      };
       if let Some(payload) = payload {
         self.handle_any_message(classic, payload.into_boxed())?;
       }
