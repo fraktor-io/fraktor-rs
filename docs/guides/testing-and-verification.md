@@ -20,11 +20,11 @@ Apply `FRAKTOR_TEST_TIME_FACTOR` (for example via `TestKitSettings::dilated`) to
 
 When modifying time-dependent tests or speeding up tests, verify that the modified tests pass reliably under `FRAKTOR_TEST_TIME_FACTOR=2.0`. The fast-gates check [check_test_time_factor.py](../../scripts/check_test_time_factor.py) detects raw `Duration` values passed to undilated waits.
 
-The guaranteed range for `FRAKTOR_TEST_TIME_FACTOR` is `1.0` to `3.0` (default `1.0`, local verification `2.0`, CI `3.0`; #100):
+The guaranteed range for this repository's CI and local test runs is `1.0` to `3.0` (default `1.0`, local verification `2.0`, CI `3.0`; #100):
 
-- **Values below `1.0` are not guaranteed**: factors `< 1.0` shrink waits below the 10 ms timer-wheel tick and thread scheduling latency, causing test failures. Any positive value `< 1.0` read from `FRAKTOR_TEST_TIME_FACTOR` is clamped to `1.0`, and non-positive (`0`, negative), non-finite (`NaN`, `inf`), or unparseable values fall back to `1.0`.
+- **Values below `1.0` are not guaranteed by CI**: factors `< 1.0` shrink waits below the 10 ms timer-wheel tick and thread scheduling latency, which can cause timing-sensitive tests in this repository to fail.
+- **Pekko-compatible validation**: both `FRAKTOR_TEST_TIME_FACTOR` and explicit API overrides (`TestTimeFactor::new`, `TestKitSettings::with_time_factor`) follow Apache Pekko v2.0.0 (`TestKitExtension.scala:35-37`, `TestKitSettings.scala:69-71`): any finite positive value (`> 0.0`, including `< 1.0`) is accepted as-is, and non-positive (`0`, negative), non-finite (`NaN`, `inf`), or unparseable values panic.
 - **Upper bound and `Duration` overflow**: finite values `> 3.0` still scale timeouts, though full-suite completion is not guaranteed by CI. Whenever `dilated` multiplication exceeds `Duration::MAX` (for example `1e300` or multiplying `Duration::MAX`), it saturates to `Duration::MAX` instead of panicking.
-- **Explicit API overrides**: `TestTimeFactor::new` and `TestKitSettings::with_time_factor` preserve Apache Pekko v2.0.0 semantics by accepting any finite positive value (`> 0.0`, including `< 1.0`) and panicking on non-positive or non-finite values. The environment-variable lower-bound clamp and overflow saturation are recorded in [docs/pekko-differences/100-test-time-factor-range.yaml](../pekko-differences/100-test-time-factor-range.yaml).
 
 ### Manually Driving the Scheduler in Tests
 

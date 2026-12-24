@@ -18,6 +18,7 @@
 
 use core::time::Duration;
 
+use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::Arc;
 
 use fraktor_actor::adaptor::ChannelBoundary;
@@ -67,16 +68,19 @@ fn an_unset_time_factor_variable_gives_one() {
 }
 
 #[test]
-fn a_time_factor_variable_that_is_not_a_finite_positive_number_gives_one() {
+fn a_time_factor_variable_that_is_not_a_finite_positive_number_panics() {
   for text in ["", "three", "0", "-0", "-2", "NaN", "inf", "-inf", "infinity", "-infinity", "1.5x"] {
-    assert_eq!(TestTimeFactor::from_env_value(Some(text)), TestTimeFactor::new(1.0), "{text:?}");
+    let outcome = catch_unwind(AssertUnwindSafe(|| {
+      let _ = TestTimeFactor::from_env_value(Some(text));
+    }));
+    assert!(outcome.is_err(), "a time factor env value of {text:?} must be rejected");
   }
 }
 
 #[test]
-fn a_time_factor_variable_below_one_is_clamped_to_one() {
-  for text in ["0.001", "0.01", "0.5", "0.999", " 0.25 "] {
-    assert_eq!(TestTimeFactor::from_env_value(Some(text)), TestTimeFactor::new(1.0), "{text:?}");
+fn a_time_factor_variable_below_one_is_accepted_as_is() {
+  for (text, expected) in [("0.001", 0.001), ("0.01", 0.01), ("0.5", 0.5), ("0.999", 0.999), (" 0.25 ", 0.25)] {
+    assert_eq!(TestTimeFactor::from_env_value(Some(text)), TestTimeFactor::new(expected), "{text:?}");
   }
 }
 
