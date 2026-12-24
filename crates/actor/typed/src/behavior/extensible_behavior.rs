@@ -24,6 +24,7 @@ use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 use crate::{
   behavior::{Behavior, Signal},
   context::ActorContext,
+  internal::adapter::actor::TypeMismatchMessage,
 };
 
 /// A behavior that handles messages and signals with its own code.
@@ -93,6 +94,10 @@ pub trait ExtensibleBehavior<T: 'static>: Send + Sync {
   where
     T: Send + 'static,
   {
+    let message = match message.downcast::<TypeMismatchMessage>() {
+      | Ok(mismatch) => return Err(mismatch.into_error()),
+      | Err(message) => message,
+    };
     let typed = if TypeId::of::<T>() == TypeId::of::<Box<dyn Any + Send>>() {
       let wrapped: Box<dyn Any + Send> = Box::new(message);
       *wrapped.downcast::<T>().expect("T is Box<dyn Any + Send>")

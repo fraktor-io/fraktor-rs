@@ -24,6 +24,7 @@ use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 use crate::{
   behavior::{Behavior, ExtensibleBehavior, PartialReceive, Signal},
   context::ActorContext,
+  internal::adapter::actor::TypeMismatchMessage,
 };
 
 /// Handles a message with the given function, which may give it back.
@@ -69,6 +70,10 @@ impl<T: 'static> ReceiveBehavior<T> {
   where
     T: Send + 'static,
   {
+    let message = match message.downcast::<TypeMismatchMessage>() {
+      | Ok(mismatch) => return Err(mismatch.into_error()),
+      | Err(message) => message,
+    };
     let typed = if TypeId::of::<T>() == TypeId::of::<Box<dyn Any + Send>>() {
       let wrapped: Box<dyn Any + Send> = Box::new(message);
       *wrapped.downcast::<T>().expect("T is Box<dyn Any + Send>")

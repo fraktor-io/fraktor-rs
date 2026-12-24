@@ -394,10 +394,6 @@ mbt-replays/md-links-ignored-sibling.json
 mbt-replays/md-links.json
 mbt-replays/merge-group-scope-negative.json
 mbt-replays/merge-group-scope.json
-mbt-replays/message-adaption-failure-failure-skips-behavior.json
-mbt-replays/message-adaption-failure-handles-behind-stopped.json
-mbt-replays/message-adaption-failure-named-fails-to-parent.json
-mbt-replays/message-adaption-failure.json
 mbt-replays/message-buffer-mutants.json
 mbt-replays/message-buffer.json
 mbt-replays/metrics-kit-file-descriptor-mutants.json

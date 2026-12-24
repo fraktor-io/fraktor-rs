@@ -80,10 +80,6 @@ name = "manual_time_mbt_test"
 path = "tests/manual_time_mbt_test.rs"
 
 [[test]]
-name = "message_adaption_failure_mbt_test"
-path = "tests/message_adaption_failure_mbt_test.rs"
-
-[[test]]
 name = "nested_failure_mbt_test"
 path = "tests/nested_failure_mbt_test.rs"
 

@@ -1,14 +1,12 @@
 {
   "spec": "crates/actor/typed/specs/message_adaption_failure.qnt",
-  "source": "crates/actor/testkit-typed/tests/message_adaption_failure_mbt_test.rs",
+  "source": "crates/actor/testkit-typed/tests/quint_replays/message_adaption_failure_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor-typed",
   "role": "positive",
-  "mode": "fixture",
+  "mode": "quint-connect",
   "negative_controls": [
-    "message-adaption-failure-failure-skips-behavior",
-    "message-adaption-failure-handles-behind-stopped",
-    "message-adaption-failure-named-fails-to-parent"
+    "message-adaption-failure-mutants"
   ],
   "target_files": [
     "crates/actor/typed/src/internal/adapter/actor/adapter.rs",
@@ -20,10 +18,8 @@
     "crates/actor/kernel/src/kernel/dispatch/message_queue/unbounded_queue.rs"
   ],
   "package": "fraktor-testkit-typed",
-  "target": "message_adaption_failure_mbt_test",
-  "test": "message_adaption_failure_replays_the_runs",
-  "job": "check",
-  "step": "cargo test",
-  "fixture": "crates/actor/testkit-typed/tests/message_adaption_failure_traces.json",
-  "generator": "scripts/quint_run_fixtures.py"
+  "target": "quint_replays",
+  "test": "message_adaption_failure_mbt_test::message_adaption_failure_matches_quint_spec",
+  "job": "quint",
+  "step": "Typed actor MBT"
 }

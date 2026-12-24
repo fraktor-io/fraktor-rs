@@ -1,3 +1,0 @@
-{
-"droppedRefStillSignalsTest":[{"action":"init","status":"absent","starts":0,"consulted":false,"handled":[],"signals":[]},{"action":"spawn(Named, Default)","status":"running","starts":1,"consulted":false,"handled":[],"signals":[]},{"action":"failThroughDroppedRef","status":"stopped","starts":1,"consulted":false,"handled":[],"signals":[]}]
-}

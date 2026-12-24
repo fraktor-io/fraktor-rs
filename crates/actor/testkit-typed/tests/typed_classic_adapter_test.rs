@@ -28,9 +28,9 @@
 //!   `PostStop`.
 //! - A typed child a classic parent starts through the adapter, anonymous
 //!   or named, is stopped without consulting the parent when its message
-//!   adapter's function fails or it is sent a message of another type, as
-//!   Pekko hands that failure to the child's stopping supervision as
-//!   `MessageAdaptionFailure` (`ActorAdapter.scala:202-215`).
+//!   adapter's function fails (`MessageAdaptionFailure`,
+//!   `ActorAdapter.scala:202-215`) or when it is sent a message of another
+//!   type (type mismatch error under supervision, `ActorAdapter.scala:119-121`).
 //! - A classic child a typed parent watches through its classic context is
 //!   signalled with `ChildFailed` after a failure, as one watched through the
 //!   typed context is (`ActorAdapter.scala:272-277`).
@@ -41,15 +41,20 @@ use std::sync::{Arc, Mutex};
 
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef as ClassicActorRef;
 use fraktor_actor_kernel::kernel::actor::supervision::{ActorError, Directive, RestartWindow, SupervisorStrategy};
-use fraktor_actor_kernel::kernel::actor::{Actor, ActorContext as ClassicActorContext, Props as ClassicProps};
+use fraktor_actor_kernel::kernel::actor::{
+  Actor, ActorContext as ClassicActorContext, Props as ClassicProps, UnhandledMessage,
+};
+use fraktor_actor_kernel::kernel::event::EventClass;
 use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_actor_typed::actor_ref::ActorRef;
 use fraktor_actor_typed::adapter::{
   classic::{ClassicActorContextOps, ClassicActorRefOps, ClassicActorSystemOps},
   typed::{TypedActorContextOps, TypedActorRefOps},
 };
-use fraktor_actor_typed::behavior::{Behavior, Behaviors, Signal};
+use fraktor_actor_typed::behavior::{Behavior, Behaviors, Signal, SupervisorStrategy as TypedSupervisorStrategy};
 use fraktor_actor_typed::props::Props;
+use fraktor_actor_typed::receptionist::ServiceKey;
+use fraktor_actor_typed::routing::Routers;
 use fraktor_testkit::fraktorspec::FraktorSpec;
 use fraktor_testkit::test_kit::TestProbe;
 use fraktor_testkit_typed::TestException;
@@ -541,5 +546,169 @@ fn a_spawned_typed_actor_still_fails_on_a_raw_message_of_another_type() {
   child.to_classic().expect("the child runs in a kernel system").to_typed::<u32>().tell(99);
   spec.system_mut().run_until_idle();
   assert!(is_terminated(&child), "a raw message of another type fails the spawned typed child");
+  spec.terminate();
+}
+
+// `ActorAdapter.scala:119-121`: a message of another type fails directly with a
+// type mismatch error rather than being converted into `MessageAdaptionFailure`,
+// so a behavior handling `MessageAdaptionFailure` must not intercept it.
+#[test]
+fn a_wrong_type_message_is_not_delivered_as_message_adaption_failure() {
+  let mut spec = FraktorSpec::new("AdapterWrongTypeNotAdaptionFailure");
+  let adaption_failure_seen = Arc::new(AtomicBool::new(false));
+  let seen = Arc::clone(&adaption_failure_seen);
+  let child = spec.system_mut().spawn_anonymous(
+    Behaviors::receive_with_signal(
+      |_ctx, _msg: ChildMsg| Behaviors::same(),
+      move |_ctx, signal| {
+        if matches!(signal, Signal::MessageAdaptionFailure(_)) {
+          seen.store(true, Ordering::SeqCst);
+          return Behaviors::same();
+        }
+        Behaviors::unhandled()
+      },
+    ),
+    &Props::empty(),
+  );
+  child.to_classic().expect("the child runs in a kernel system").to_typed::<u32>().tell(7);
+  spec.system_mut().run_until_idle();
+  assert!(is_terminated(&child), "wrong-type message must fail the child even when MessageAdaptionFailure is handled");
+  assert!(
+    !adaption_failure_seen.load(Ordering::SeqCst),
+    "wrong-type message must not be converted into Signal::MessageAdaptionFailure"
+  );
+  spec.terminate();
+}
+
+#[test]
+fn a_wrong_type_message_is_caught_by_resume_supervision_without_message_adaption_failure() {
+  let mut spec = FraktorSpec::new("AdapterWrongTypeResumeSupervision");
+  let adaption_failure_seen = Arc::new(AtomicBool::new(false));
+  let seen = Arc::clone(&adaption_failure_seen);
+  let behavior = Behaviors::supervise(Behaviors::receive_with_signal(
+    |_ctx, _msg: ChildMsg| Behaviors::same(),
+    move |_ctx, signal| {
+      if matches!(signal, Signal::MessageAdaptionFailure(_)) {
+        seen.store(true, Ordering::SeqCst);
+      }
+      Behaviors::unhandled()
+    },
+  ))
+  .on_failure_any(TypedSupervisorStrategy::resume());
+  let child = spec.system_mut().spawn_anonymous(behavior, &Props::empty());
+  child.to_classic().expect("the child runs in a kernel system").to_typed::<u32>().tell(7);
+  spec.system_mut().run_until_idle();
+  assert!(!is_terminated(&child), "resume supervision must catch the type mismatch error");
+  assert!(
+    !adaption_failure_seen.load(Ordering::SeqCst),
+    "wrong-type message must not be delivered as Signal::MessageAdaptionFailure"
+  );
+  spec.terminate();
+}
+
+// `Behavior.scala:307-308`: `Behaviors::ignore` returns `same` without casting
+// the message, so a wrong-type message is silently ignored.
+#[test]
+fn a_wrong_type_message_is_ignored_by_behaviors_ignore() {
+  let mut spec = FraktorSpec::new("AdapterWrongTypeIgnore");
+  let unhandled_seen = Arc::new(AtomicBool::new(false));
+  let seen = Arc::clone(&unhandled_seen);
+  let listener = spec.system_mut().downgrade().function_ref("unhandled-listener", move |_, message: Message| {
+    if message.downcast_ref::<UnhandledMessage>().is_some() {
+      seen.store(true, Ordering::SeqCst);
+    }
+  });
+  let event_stream = spec.system_mut().event_stream();
+  assert!(event_stream.subscribe(Some(listener.clone()), EventClass::of::<UnhandledMessage>()));
+
+  let child = spec.system_mut().spawn_anonymous(Behaviors::ignore::<ChildMsg>(), &Props::empty());
+  child.to_classic().expect("the child runs in a kernel system").to_typed::<u32>().tell(7);
+  spec.system_mut().run_until_idle();
+
+  assert!(!is_terminated(&child), "Behaviors::ignore must stay alive on a wrong-type message");
+  assert!(!unhandled_seen.load(Ordering::SeqCst), "Behaviors::ignore must not publish UnhandledMessage");
+  event_stream.unsubscribe_all(Some(listener));
+  spec.terminate();
+}
+
+// `Behavior.scala:315-316`: `Behaviors::empty` returns `unhandled` without
+// casting the message, publishing the original payload as `UnhandledMessage`.
+#[test]
+fn a_wrong_type_message_is_published_as_unhandled_by_behaviors_empty() {
+  let mut spec = FraktorSpec::new("AdapterWrongTypeEmpty");
+  let unhandled_payload = Arc::new(Mutex::new(None));
+  let recorded = Arc::clone(&unhandled_payload);
+  let listener = spec.system_mut().downgrade().function_ref("unhandled-listener", move |_, message: Message| {
+    if let Some(unhandled) = message.downcast_ref::<UnhandledMessage>() {
+      *recorded.lock().unwrap() = unhandled.message().downcast_ref::<u32>().copied();
+    }
+  });
+  let event_stream = spec.system_mut().event_stream();
+  assert!(event_stream.subscribe(Some(listener.clone()), EventClass::of::<UnhandledMessage>()));
+
+  let child = spec.system_mut().spawn_anonymous(Behaviors::empty::<ChildMsg>(), &Props::empty());
+  child.to_classic().expect("the child runs in a kernel system").to_typed::<u32>().tell(7);
+  spec.system_mut().run_until_idle();
+
+  assert!(!is_terminated(&child), "Behaviors::empty must stay alive on a wrong-type message");
+  assert_eq!(
+    *unhandled_payload.lock().unwrap(),
+    Some(7),
+    "Behaviors::empty must publish the original wrong-type payload as UnhandledMessage"
+  );
+  event_stream.unsubscribe_all(Some(listener));
+  spec.terminate();
+}
+
+#[test]
+fn a_wrong_type_message_is_published_as_unhandled_by_unsupervised_behaviors_empty() {
+  let mut spec = FraktorSpec::new("AdapterWrongTypeEmptyUnsupervised");
+  let unhandled_payload = Arc::new(Mutex::new(None));
+  let recorded = Arc::clone(&unhandled_payload);
+  let listener = spec.system_mut().downgrade().function_ref("unhandled-listener", move |_, message: Message| {
+    if let Some(unhandled) = message.downcast_ref::<UnhandledMessage>() {
+      *recorded.lock().unwrap() = unhandled.message().downcast_ref::<u32>().copied();
+    }
+  });
+  let event_stream = spec.system_mut().event_stream();
+  assert!(event_stream.subscribe(Some(listener.clone()), EventClass::of::<UnhandledMessage>()));
+
+  let child_slot: Arc<Mutex<Option<ActorRef<ChildMsg>>>> = Arc::new(Mutex::new(None));
+  let slot = Arc::clone(&child_slot);
+  let parent = spec.system_mut().spawn_anonymous(
+    Behaviors::receive(move |ctx, ()| {
+      *slot.lock().unwrap() = Some(ctx.spawn_anonymous(Behaviors::empty::<ChildMsg>()));
+      Behaviors::same()
+    }),
+    &Props::empty(),
+  );
+  parent.tell(());
+  spec.system_mut().run_until_idle();
+
+  let child = child_slot.lock().unwrap().clone().expect("parent spawned unsupervised empty child");
+  child.to_classic().expect("the child runs in a kernel system").to_typed::<u32>().tell(7);
+  spec.system_mut().run_until_idle();
+
+  assert!(!is_terminated(&child), "unsupervised Behaviors::empty must stay alive on a wrong-type message");
+  assert_eq!(
+    *unhandled_payload.lock().unwrap(),
+    Some(7),
+    "unsupervised Behaviors::empty must publish the original wrong-type payload as UnhandledMessage"
+  );
+  event_stream.unsubscribe_all(Some(listener));
+  spec.terminate();
+}
+
+#[test]
+fn a_wrong_type_message_fails_group_router() {
+  let mut spec = FraktorSpec::new("AdapterWrongTypeGroupRouter");
+  let key = ServiceKey::<ChildMsg>::new("wrong-type-group-router");
+  let router = spec.system_mut().spawn_anonymous(Routers::group(key).into(), &Props::empty());
+  spec.system_mut().run_until_idle();
+
+  router.to_classic().expect("router runs in a kernel system").to_typed::<u32>().tell(7);
+  spec.system_mut().run_until_idle();
+
+  assert!(is_terminated(&router), "group router must fail on a wrong-type message instead of routing/stashing it");
   spec.terminate();
 }

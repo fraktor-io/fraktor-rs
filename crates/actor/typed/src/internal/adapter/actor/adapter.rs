@@ -44,7 +44,7 @@ use crate::{
   },
   internal::{
     adapter::{
-      actor::{ActorAdapterState, ActorContextAdapter},
+      actor::{ActorAdapterState, ActorContextAdapter, ComposedStoppingBehavior, TypeMismatchMessage},
       carried::CarriedMessage,
       classic::ClassicRef,
       logger::KernelActorLogger,
@@ -80,9 +80,11 @@ use crate::{
 /// failing to its parent, as Pekko's `ActorAdapter` does with
 /// `rethrowTypedFailure = false`.
 ///
-/// A message adapter's function that fails, and a message of another type,
-/// are handed to the behavior as [`MessageAdaptionFailure`], whose default
-/// handling fails the behavior under its own supervision.
+/// A message adapter's function that fails is handed to the behavior as
+/// [`MessageAdaptionFailure`], whose default handling fails the behavior
+/// under its own supervision. A message of another type fails directly with
+/// a type mismatch error inside message handling, matching
+/// `ActorAdapter.aroundReceive` (`ActorAdapter.scala:119-121`).
 pub(crate) struct ActorAdapter<T: 'static> {
   behavior: Behavior<T>,
   on_failure: Option<Behavior<T>>,
@@ -227,6 +229,31 @@ impl<T: Send + 'static> ActorAdapter<T> {
     }
   }
 
+  fn handle_type_mismatch(
+    &mut self,
+    classic: &mut ClassicActorContext<'_>,
+    message: Message,
+  ) -> Result<(), ActorError> {
+    UnstashException::unwrapping(|| self.interpret_type_mismatch(classic, message))
+  }
+
+  fn interpret_type_mismatch(
+    &mut self,
+    classic: &mut ClassicActorContext<'_>,
+    message: Message,
+  ) -> Result<(), ActorError> {
+    let mismatch = TypeMismatchMessage::new(message.clone());
+    let interpreted = {
+      let mut context =
+        ActorContextAdapter::new(classic, &self.behavior, &mut self.on_failure, &mut self.state, &mut self.logger);
+      self.behavior.interpret_any_message_partial(&mut context, Box::new(mismatch))?
+    };
+    match interpreted {
+      | PartialAnyReceive::Handled(next) => self.next(classic, next, || Some(message)),
+      | PartialAnyReceive::Unhandled(_) => self.next(classic, Behavior::unhandled(), || Some(message)),
+    }
+  }
+
   fn adapt_and_handle(
     &mut self,
     classic: &mut ClassicActorContext<'_>,
@@ -334,7 +361,7 @@ impl<T: Send + 'static> ActorAdapter<T> {
         }
         return Ok(());
       },
-      | NextBehaviorStep::Fail | NextBehaviorStep::Stop => {
+      | NextBehaviorStep::Fail => {
         if let Some(cause) = next.failed_cause() {
           if self.rethrow_typed_failure {
             let cause = UnstashException::unwrap(cause);
@@ -346,9 +373,13 @@ impl<T: Send + 'static> ActorAdapter<T> {
           // a failure installs it, and is sent `PostStop`.
           self.install_behavior_on_failure();
         }
-        if let Some(callback) = next.post_stop_callback() {
-          self.post_stop_callback = Some(callback);
-        }
+        classic.stop(&classic.self_ref());
+      },
+      | NextBehaviorStep::Stop => {
+        let stop_callback = next.post_stop_callback();
+        let last_behavior = self.behavior.clone();
+        self.behavior =
+          Behavior::from_extensible(Arc::new(ComposedStoppingBehavior::new(last_behavior, stop_callback)));
         classic.stop(&classic.self_ref());
       },
       | NextBehaviorStep::Resolve => {
@@ -519,13 +550,13 @@ impl<T: Send + 'static> Actor for ActorAdapter<T> {
           if let Some(message) = self.classic_message.and_then(|read| read(&message)) {
             self.handle_message(classic, message)?;
           } else {
-            // Pekko's cast of a message of another class fails inside the
-            // behavior, under its supervision.
-            let exception = ActorError::message(format!(
-              "a typed actor cannot handle a message of type {}",
-              message.payload_type_name()
-            ));
-            self.adaption_failed(classic, exception)?;
+            // Mirrors `ActorAdapter.aroundReceive` (`ActorAdapter.scala:119-121`):
+            // a message of another type flows through message handling so
+            // `Ignore`/`Empty` behave as in `Behavior.scala:307-308,315-316`
+            // (preserving the original payload even behind interceptors) and
+            // receiving behaviors fail directly under supervision rather than
+            // via `Signal::MessageAdaptionFailure`.
+            self.handle_type_mismatch(classic, message)?;
           }
         },
       }
