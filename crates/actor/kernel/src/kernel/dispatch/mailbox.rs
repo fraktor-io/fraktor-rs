@@ -529,9 +529,11 @@ impl<C: MailboxCell> Mailbox<C> {
       if let Some(run) = reserved {
         return mailbox.hand_over(ManualTask::Run(run));
       }
-      if !mailbox.ctd_lock.is_held_by_other(context)
-        && mailbox.executor().is_none_or(|executor| executor.has_queued_run_for(mailbox))
-      {
+      if mailbox.ctd_lock.is_held_by_other(context) {
+        mailbox.ctd_lock.wait_for_release(context);
+        continue;
+      }
+      if mailbox.executor().is_none_or(|executor| executor.has_queued_run_for(mailbox)) {
         return true;
       }
       hint::spin_loop();

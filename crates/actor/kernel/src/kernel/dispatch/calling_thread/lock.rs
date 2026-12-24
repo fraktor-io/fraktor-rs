@@ -42,7 +42,7 @@ const NO_CTD_OWNER: usize = usize::MAX;
 /// back to [`hint::spin_loop`].
 pub(crate) struct CallingThreadLock {
   owner: AtomicUsize,
-  has_waiters: AtomicBool,
+  pub(super) has_waiters: AtomicBool,
   waiters: StaticLockCell<Vec<Arc<dyn CompletionSignal>>>,
 }
 

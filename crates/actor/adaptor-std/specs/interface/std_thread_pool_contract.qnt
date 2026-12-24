@@ -416,11 +416,12 @@ module std_thread_pool {
   val countsMatch = s.poolSize == alive(s) and s.vacant == alive(s) - count(s, Busy)
   // The answer is `getActiveCount >= getPoolSize`, also without a thread.
   val throttleMatches = atFullThrottle(s) == (count(s, Busy) >= alive(s))
-  // An idle thread in a quiet pool that may end has a time limit, so the pool shrinks.
+  // In a quiet pool, at most `core` threads (0 when `coreTimeout` is set) wait without a time limit,
+  // so workers above the core floor carry a time limit and the pool can shrink back to `core`.
   val quietPoolShrinks =
     (s.queue.length() == 0 and s.notices == 0) implies
-      SEATS.forall(w => phaseOf(s, w) == Waiting and mayExpire(s.poolSize, s.core, s.coreTimeout)
-                          implies s.threads.get(w).timed)
+      SEATS.filter(w => phaseOf(s, w) == Waiting and not(s.threads.get(w).timed)).size()
+        <= (if (s.coreTimeout) 0 else s.core)
   // (2) nobody waits after the shutdown, so every thread ends.
   val closedPoolEnds = not(s.closed) or count(s, Waiting) == 0
   // (3) a re-entrant execute does not block the pool.

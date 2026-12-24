@@ -16,9 +16,14 @@
 
 //! Unit tests for [`CallingThreadLock`](super::CallingThreadLock).
 
-use std::{sync::mpsc, thread, time::Duration};
+use std::{
+  sync::mpsc,
+  thread,
+  time::{Duration, Instant},
+};
 
 use fraktor_actor_kernel_domain::executor::CallingThreadLockDecision;
+use portable_atomic::Ordering;
 
 use super::CallingThreadLock;
 use crate::kernel::{sync::Arc, tests::dilated};
@@ -60,7 +65,13 @@ fn contending_sender_wakes_when_owner_releases_lock() {
   });
 
   entered_rx.recv_timeout(dilated(Duration::from_secs(5))).expect("waiter thread entered");
+  let deadline = Instant::now() + dilated(Duration::from_secs(5));
+  while !lock.has_waiters.load(Ordering::SeqCst) && Instant::now() < deadline {
+    thread::sleep(dilated(Duration::from_millis(1)));
+  }
+  assert!(lock.has_waiters.load(Ordering::SeqCst), "waiter did not register a CompletionSignal");
   lock.release(1);
   acquired_rx.recv_timeout(dilated(Duration::from_secs(5))).expect("waiter woke and acquired lock");
   handle.join().unwrap();
+  assert!(!lock.has_waiters.load(Ordering::SeqCst), "waiter flag was not cleared after release");
 }
