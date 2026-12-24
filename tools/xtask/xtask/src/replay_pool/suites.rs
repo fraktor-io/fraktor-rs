@@ -215,6 +215,8 @@ pub(super) const SUITES: &[Suite] = &[
       "thread_names_mbt_test",
       "--test",
       "scheduler_thread_mbt_test",
+      "--test",
+      "guardian_delivery_mbt_test",
     ],
     filter: None,
   },

@@ -142,11 +142,6 @@ path = "tests/executor_task_allocation_test.rs"
 name = "message_allocation_test"
 path = "tests/message_allocation_test.rs"
 
-# Keeps its private companion support/guardian_shutdown_replay.rs crate-root items intact.
-[[test]]
-name = "guardian_failure_test"
-path = "tests/guardian_failure_test.rs"
-
 # Remaining MBT integration test targets stay standalone in this slice so
 # mbt-replays/*.json (194 files) can be migrated in bounded follow-up waves.
 
@@ -309,6 +304,10 @@ path = "tests/fatal_delivery_replay_test.rs"
 [[test]]
 name = "frequency_list_mbt_test"
 path = "tests/frequency_list_mbt_test.rs"
+
+[[test]]
+name = "guardian_delivery_mbt_test"
+path = "tests/guardian_delivery_mbt_test.rs"
 
 [[test]]
 name = "guardian_supervisor_strategy_test"

@@ -1,4 +1,4 @@
-"""Regenerates the guardian delivery and supervision fixtures (#681, #488).
+"""Regenerates the fixtures of the supervision by /user (#681, #488).
 
 Each fixture maps named runs in crates/actor/bundle/specs to their states,
 keeping the fields that the replay in crates/actor/bundle/tests reads.
@@ -22,7 +22,6 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 SEED = "0x417"
-SHUTDOWN = ("input", "systemTerminated", "errors", "rootKillLetters")
 SUPERVISION = (
     "input",
     "strategy",
@@ -35,51 +34,16 @@ SUPERVISION = (
     "userStopping",
     "systemTerminated",
 )
-STOP = ("input", "childStopped", "systemTerminated", "errors", "childLetters")
 RUNS_BY_SPEC = {
-    "guardian_delivery": {
-        "directUserTest": ("input", "childStopped", "hookSenders"),
-        "overlappingStopTest": SHUTDOWN,
-        "downRootTest": SHUTDOWN,
-        "userStopTest": STOP,
-        "topLevelStopTest": STOP,
-    },
     "user_guardian_supervision": {
         "deferredDecisionTest": SUPERVISION,
         "queuedKillTest": SUPERVISION,
         "configuredStopStrategyTest": SUPERVISION,
         "configuredEscalateStrategyTest": SUPERVISION,
-    },
+    }
 }
 
 MUTANTS_BY_SPEC = {
-    "guardian_delivery": {
-        # A Kill sent straight to /user does not stop the guardian (M1).
-        "no_user_stop": (
-            'take("kill_user_direct", s => { ...s, userStopping: true, pendingHookSenders: ["deadLetters"] })',
-            'take("kill_user_direct", s => { ...s, userStopping: false, pendingHookSenders: ["deadLetters"] })',
-        ),
-        # The root's stop leaves /system up, so its Kill is a failure of its own (M2).
-        "root_leaves_system": (
-            "else { ...s, rootDown: true, systemDown: true, userStopping: true, errors: s.errors.append(rootFailure) }",
-            "else { ...s, rootDown: true, systemDown: false, userStopping: true, errors: s.errors.append(rootFailure) }",
-        ),
-        # A Kill to the root that is down is dropped instead of dead-lettered (M14).
-        "down_root_drops": (
-            'if (s.rootDown) { ...s, rootKillLetters: s.rootKillLetters.append((sender, "root")) }',
-            "if (s.rootDown) s",
-        ),
-        # ActorSystem.stop on /user leaves the system up (#476).
-        "user_stop_leaves_system": (
-            'take("stop_user", s => { ...s, userStopping: true })',
-            'take("stop_user", s => s)',
-        ),
-        # ActorSystem.stop on a top-level actor sends it Terminate directly (#437).
-        "top_level_terminate_direct": (
-            'take("stop_child", s => { ...s, stopChildQueued: true })',
-            'take("stop_child", s => { ...s, childTerminate: true })',
-        ),
-    },
     "user_guardian_supervision": {
         # /user decides on the failure within the child's turn (#861).
         "decided_in_child_turn": (
@@ -111,7 +75,7 @@ MUTANTS_BY_SPEC = {
             '      input: "drain_escalate",\n      childStopped: true,\n      userStopping: true,\n      systemTerminated: true,',
             '      input: "drain_escalate",\n      childStopped: true,\n      userStopping: true,\n      systemTerminated: false,',
         ),
-    },
+    }
 }
 
 
