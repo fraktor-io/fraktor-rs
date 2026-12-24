@@ -1,0 +1,8 @@
+{
+  "issue": 2720,
+  "behavior": "A system whose start fails ends, also when /user is a guardian of the user: that guardian gets its first run while the system starts, and holds back what it is sent until the system has started. If that never happens, it stops like any other actor, and the behavior of the user has seen nothing",
+  "spec": "crates/actor/typed/specs/guardian_startup.qnt",
+  "module": "guardian_startup",
+  "run": "failedStartEndsTheSystemTest",
+  "replay": "typed-guardian-startup"
+}

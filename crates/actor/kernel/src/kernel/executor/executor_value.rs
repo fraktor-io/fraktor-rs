@@ -2242,11 +2242,10 @@ impl SharedTables {
   /// `LocalActorRefProvider.guardian` creates it from `guardianProps`
   /// (`ActorRefProvider.scala:565-591`): directly, without a deployment or a
   /// router, below the root guardian, whose strategy stops it on any failure
-  /// (`ActorRefProvider.scala:525-529`). The system calls this once while it
-  /// starts, before anything reaches `/user`. The guardian does not run yet:
-  /// [`start_user_guardian`](Self::start_user_guardian) starts it once the
-  /// system has been built, as Pekko's guardian starts on its dispatcher
-  /// apart from the construction of the system.
+  /// (`ActorRefProvider.scala:525-529`). The system calls this once while its
+  /// tables are built, before anything reaches `/user`. Nobody can run the
+  /// guardian until these tables are complete, so
+  /// [`start_user_guardian`](Self::start_user_guardian) starts it right after.
   fn install_user_guardian(&mut self, props: Props) {
     let props = Self::resolve_guardian_props(props);
     let path = self.root.with_child("user");
@@ -2274,24 +2273,44 @@ impl SharedTables {
     self.install_system_actor(guardian, mailbox, root, root_strategy, SpawnOrigin::External, props);
   }
 
-  /// Starts the guardian the system was given: its `Create` is queued, so the
-  /// next drive runs its `pre_start`. Does nothing for the built-in guardian.
+  /// Starts the guardian the system was given, as the last step of its creation
+  /// in Pekko (`ref.start()`, `ActorRefProvider.scala:589`). From here on it
+  /// handles what it is sent, so it can also be stopped if the rest of the start
+  /// fails. Does nothing for the built-in guardian.
   ///
   /// It is a `LocalActorRef` (`ActorRefProvider.scala:565-591`), so it has started
   /// even when its dispatcher fails to register or to run it, and can be stopped.
+  /// An executor of the pools runs the guardian at once. One that only callers
+  /// run stays unstarted until [`offer_user_guardian`](Self::offer_user_guardian)
+  /// so a message sent during startup cannot schedule the guardian inside the
+  /// constructor's `run_until_idle()` drain.
   pub(crate) fn start_user_guardian(&self) {
-    if let Some(mailbox) = self.provided_guardian_mailbox() {
-      if mailbox.point() {
-        mailbox.observer.notify_registered();
-        FailStartOnUnwind::guard(&mailbox, Mailbox::attach);
-      }
+    if let Some(mailbox) = self.provided_guardian_mailbox().filter(|mailbox| mailbox.pool_slot().is_some()) {
+      Self::start_provided_guardian(&mailbox);
+    }
+  }
+
+  /// Gives the guardian to the callers that drive the system, if no executor runs
+  /// it. The caller that builds the system drives it too, for its loggers, and
+  /// would not come back from a guardian that always has work. So the guardian
+  /// gets its first turn when the system has been built (or when startup fails
+  /// and stops it).
+  pub(crate) fn offer_user_guardian(&self) {
+    if let Some(mailbox) = self.provided_guardian_mailbox().filter(|mailbox| mailbox.pool_slot().is_none()) {
+      Self::start_provided_guardian(&mailbox);
+    }
+  }
+
+  fn start_provided_guardian(mailbox: &Arc<Mailbox<ActorCell>>) {
+    if mailbox.point() {
+      mailbox.observer.notify_registered();
+      FailStartOnUnwind::guard(mailbox, Mailbox::attach);
     }
   }
 
   fn provided_guardian_mailbox(&self) -> Option<Arc<Mailbox<ActorCell>>> {
     self.has_provided_user_guardian().then(|| self.mailbox_of(self.user_guardian())).flatten()
   }
-
   /// Returns the failure catcher the system started with.
   pub(crate) fn failure_catcher(&self) -> Option<&dyn FailureCatcher> {
     self.catcher.as_deref()
@@ -2809,6 +2828,7 @@ impl SharedTables {
     self.close_user_guardian_watch();
     let guardian = self.user_guardian();
     if self.has_provided_user_guardian() && self.is_live(guardian) {
+      self.offer_user_guardian();
       self.stop(guardian);
       return;
     }
@@ -6217,6 +6237,7 @@ impl SharedTables {
         .collect()
     });
     if guardian == self.user_guardian() {
+      self.offer_user_guardian();
       for actor in self.top_level_actors() {
         if !actors.contains(&actor) {
           actors.push(actor);

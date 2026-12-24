@@ -170,6 +170,7 @@ mod executor_order_test;
 mod explicit_ask_spec;
 mod extension_spec;
 mod external_child_spawn_regression_test;
+mod failed_start_test;
 mod fork_join_pool_starvation_spec;
 mod forward_actor_spec;
 mod fraktor_version_spec;

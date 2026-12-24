@@ -40,7 +40,6 @@ use crate::{
   context::{ActorContext, EffectorScope},
   internal::supervision::{FailureMatcher, StashedInput, SupervisorDecision, SupervisorSignal},
   logging::LogLevel,
-  stash::UnstashException,
 };
 
 use crate::internal::context::erased::ErasedContextView;
@@ -390,56 +389,26 @@ impl<T: Send + 'static> RestartSupervisor<T> {
     drop(inputs);
   }
 
-  /// Lets `started` handle the inputs that waited for the restart, oldest
-  /// first, and returns the behavior that results.
+  /// Lets `started` handle the inputs that waited for the restart, and returns
+  /// the behavior that results.
   ///
   /// Mirrors the `stashBuffer.unstashAll` of `restartCompleted`
-  /// (`Supervision.scala:407-416`), in the steps of
-  /// `StashBufferImpl.interpretUnstashedMessages`: the inputs behind one that
-  /// stops the actor go to the dead letters, and while a behavior handles an
-  /// input the context keeps it, so that a failure, which gets the layer of an
-  /// [`UnstashException`], signals `PreRestart` or `PostStop` to it. `StashBuffer` itself
-  /// needs messages of one type that are `Clone`, which the inputs of a
-  /// supervisor are not.
+  /// (`Supervision.scala:407-416`).
   fn replay_stashed(
     &self,
     ctx: &mut dyn ActorContext<T>,
     started: Behavior<T>,
     mut inputs: VecDeque<StashedInput<T>>,
   ) -> Result<Behavior<T>, ActorError> {
-    let mut behavior = started;
-    if !behavior.is_alive() {
-      Self::send_to_dead_letters(ctx, mem::take(&mut inputs));
-    }
-    while let Some(input) = inputs.pop_front() {
-      let current = behavior;
-      let kept = ctx.keep_behavior_on_failure(&current);
-      let next = match UnstashException::wrapping(ctx, &current, |ctx| input.interpret(ctx, &current)) {
-        | Ok(next) => next,
-        | Err(error) => {
-          self.restore_stash_front(inputs);
-          return self.handle_runtime_failure(ctx, error, None);
-        },
-      };
-      if kept {
-        ctx.forget_behavior_on_failure();
-      }
-      if !next.is_alive() {
-        Self::send_to_dead_letters(ctx, mem::take(&mut inputs));
-        behavior = next;
-        break;
-      }
-      // The behavior that handled an input has started what it answered, so
-      // this only resolves `same` and `unhandled`.
-      behavior = next.canonicalize(&current, ctx)?;
-    }
-    self.clear_in_progress();
-    Ok(behavior)
-  }
-
-  fn send_to_dead_letters(ctx: &mut dyn ActorContext<T>, inputs: VecDeque<StashedInput<T>>) {
-    for input in inputs {
-      input.send_to_dead_letters(ctx);
+    match StashedInput::unstash_all(ctx, started, &mut inputs) {
+      | Ok(behavior) => {
+        self.clear_in_progress();
+        Ok(behavior)
+      },
+      | Err(error) => {
+        self.restore_stash_front(inputs);
+        self.handle_runtime_failure(ctx, error, None)
+      },
     }
   }
 

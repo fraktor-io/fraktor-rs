@@ -168,18 +168,29 @@ pub(super) fn executor_set_up<B: ShardBoundary + 'static>(
   setup: ActorSystemSetup,
   locks: Arc<dyn LockFactory>,
 ) -> Arc<Executor> {
+  let executor = executor_not_started(guardian, name, boundary, setup, locks);
+  executor.start_user_guardian();
+  executor
+}
+
+/// The same before `guardian` starts.
+pub(super) fn executor_not_started<B: ShardBoundary + 'static>(
+  guardian: Option<Props>,
+  name: &str,
+  boundary: &Arc<B>,
+  setup: ActorSystemSetup,
+  locks: Arc<dyn LockFactory>,
+) -> Arc<Executor> {
   let prerequisites = DispatcherPrerequisites::new(Arc::new(CondvarSignals)).with_lock_factory(locks);
   let setup = setup.with_setup(prerequisites);
   let root = ActorPath::from_root(RootActorPath::new(Address::new("pekko", name)));
   let shard = Arc::clone(boundary) as Arc<dyn ShardBoundary>;
   let catcher: Arc<dyn FailureCatcher> = Arc::new(UnwindCatcher);
   let parts = SystemParts::new(name, &shard, &setup, Some(Arc::clone(&catcher)));
-  let executor = Arc::new_cyclic(|own| {
+  Arc::new_cyclic(|own| {
     let fatal = FatalErrorSettings::new(false);
     Executor::new_for_system(root, shard, parts, Some(catcher), fatal, &setup, guardian, own.clone(), None)
-  });
-  executor.start_user_guardian();
-  executor
+  })
 }
 
 /// While nobody has asked for the end of the system, a ticket that delivers a

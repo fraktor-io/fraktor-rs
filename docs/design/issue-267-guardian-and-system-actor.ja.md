@@ -130,7 +130,7 @@ MBT：`system_termination.qnt` の `systemChild` は、`/system` の子の終わ
 
 - cell は deployer を引かずに作り、router の Props も router にしない（原典の `new LocalActorRef` に合わせる）。
 - dispatcher は、Props が dispatcher を指していなければ既定の dispatcher にする。fraktor には internal dispatcher が無いので、既定の系と区別できる違いは今は無い。#256 の後に見直す。
-- guardian の cell は起動の中で据えるが、`Create` はまだ積まない。`with_guardian` がライブラリの拡張を作り終えてから `Create` を積む（`start_user_guardian`）。したがって guardian の `pre_start` は、系ができた後、利用者が系を最初に動かしたときに走る。原典では `provider.init` が guardian を始め、その `preStart` は dispatcher の上で系の生成とは別に走るので、系の生成は guardian の仕事の終わりを待たない。fraktor も、自分へ送り続ける guardian があっても `with_guardian` は戻る。typed の `GuardianStartupBehavior` は、系ができた後に届く `Start` を待ってから利用者の Behavior を始めるので、この順に頼らない。
+- guardian の cell は起動の中で据え、既定の logger と拡張より前に `Create` を積む（`start_user_guardian`）。原典の `provider.init` と同じ順である（`ActorRefProvider.scala:565-591`、`:620-627`）。guardian のメールボックスはその時からメッセージを受け取り、起動に失敗した系の guardian は、ほかの actor と同じように止まる（#2720）。スレッドを持つ dispatcher の上では、`pre_start` は系の生成と並んで走る。そのため、すぐに止まる guardian は、原典と同じく起動を失敗させることがある。呼び手が動かす系では、`with_guardian` が終わってから初めて、呼び手がメールボックスを動かせるようになる（`offer_user_guardian`）。`pre_start` は、利用者が系を最初に動かしたときに走る。どちらの系でも、自分へ送り続ける guardian があっても `with_guardian` は戻る。typed の `GuardianStartupBehavior` は、系ができた後に届く `Start` までどのメッセージも預かり、そこで初めて利用者の Behavior を始める。
 
 ### 4.4 外からの生成の拒否
 

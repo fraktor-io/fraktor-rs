@@ -47,6 +47,7 @@ use crate::{
       actor::{ActorAdapterState, ActorContextAdapter, ComposedStoppingBehavior, TypeMismatchMessage},
       carried::CarriedMessage,
       classic::ClassicRef,
+      guardian::GuardianStartupBehavior,
       logger::KernelActorLogger,
       supervision::SupervisionRegistry,
       AdaptMessage, AdaptWithRegisteredMessageAdapter, ErasedWatchMessage,
@@ -154,6 +155,19 @@ impl<T: Send + 'static> ActorAdapter<T> {
   /// An empty first set shadows later sets.
   pub(crate) fn props_with(behavior: Behavior<T>, props: &TypedProps) -> Props {
     Self::apply_typed_props(Self::props_from(move || behavior.clone(), None, true), props)
+  }
+
+  /// Returns the kernel recipe of the guardian of a typed system, which runs
+  /// `behavior` as `props` choose once [`GuardianStart`] tells it that the
+  /// system has started.
+  ///
+  /// Mirrors the `PropsAdapter` of `ActorSystem.createInternal`
+  /// (`ActorSystem.scala:318-319`).
+  ///
+  /// [`GuardianStart`]: crate::internal::adapter::guardian::GuardianStart
+  pub(crate) fn guardian_props(behavior: Behavior<T>, props: &TypedProps) -> Props {
+    let waiting = move || GuardianStartupBehavior::waiting_for_start(behavior.clone());
+    Self::apply_typed_props(Self::props_from(waiting, None, true), props)
   }
 
   fn apply_typed_props(classic: Props, props: &TypedProps) -> Props {

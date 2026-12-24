@@ -277,7 +277,7 @@ struct GuardianOutcome {
 }
 
 /// Starts a system whose guardian runs on `props` and records the number it
-/// is sent, sends it six numbers before it runs, and returns what it handled
+/// is sent, sends it six numbers before it runs again, and returns what it handled
 /// and how many messages went to dead letters meanwhile.
 fn outcome_of_a_guardian_on(name: &str, props: Props) -> GuardianOutcome {
   let handled: Arc<Mutex<Vec<u32>>> = Arc::new(Mutex::new(Vec::new()));
@@ -296,6 +296,8 @@ fn outcome_of_a_guardian_on(name: &str, props: Props) -> GuardianOutcome {
       }
     });
   assert!(sys.classic().event_stream().subscribe(Some(listener), EventClass::of::<DeadLetter>()));
+  // The message that starts the guardian takes a place in its mailbox too.
+  sys.classic().downgrade().run_until_idle();
   for number in 1..=6 {
     sys.tell(number);
   }
@@ -313,7 +315,7 @@ fn outcome_of_a_guardian_on(name: &str, props: Props) -> GuardianOutcome {
 // Pekko's guardian answers the class name of its message queue,
 // `BoundedMailbox$MessageQueue`. The port has no queue classes to name, so
 // the test observes what the bounded mailbox of capacity 5 does: of six
-// messages sent before the guardian runs, the sixth goes to dead letters.
+// messages sent while the guardian waits, the sixth goes to dead letters.
 // The guardian on the default mailbox handles all six.
 #[test]
 fn uses_a_custom_mailbox_type_for_the_user_guardian() {

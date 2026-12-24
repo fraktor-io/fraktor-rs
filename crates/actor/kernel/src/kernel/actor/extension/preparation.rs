@@ -35,10 +35,11 @@ type Prepare = fn(&ActorSystem) -> Result<(), ExtensionError>;
 /// this setup, as the typed constructors do for the receptionist; a classic
 /// system that does not select it keeps its lazy registration. The
 /// preparations run on every execution host, in order, after the logging
-/// filter and before the configured loggers, the library extensions and the
-/// user guardian, so no other caller can reach an extension while it is
-/// created. A preparation error terminates the system and fails its creation;
-/// a panicking factory unwinds out of the constructor.
+/// filter and before the configured loggers and the library extensions. Only a
+/// user guardian that was given to the system and runs on a dispatcher with
+/// threads can ask for an extension while it is created, and it then waits for
+/// it. A preparation error terminates the system and fails its creation; a
+/// panicking factory unwinds out of the constructor.
 ///
 /// Each extension is prepared at most once, with its first preparation:
 /// joining two setups keeps the first preparation of an extension and drops a
