@@ -19,6 +19,7 @@
 // `DefaultLoggingFilter` over the bus's level, and an actor's log asks the
 // system's filter, `pekko.logging-filter`.
 
+use std::panic::{self, AssertUnwindSafe};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -288,17 +289,21 @@ fn a_filter_that_keeps_the_stream_is_dropped_when_the_system_terminates_and_may_
   );
 }
 
+/// Pekko makes the filter before the provider (`ActorSystem.scala:987, 998`),
+/// so `startUnsubscriber` finds no guardian for its actor and throws.
 #[test]
-fn a_filter_factory_that_starts_the_unsubscriber_does_not_stop_the_system_start() {
+fn a_filter_factory_that_starts_the_unsubscriber_stops_the_start_of_the_system() {
   let setup = ActorSystemSetup::empty().with_setup(LoggingFilterSetup::new(|stream| {
     stream.start_unsubscriber();
     let filter: Arc<dyn LoggingFilter> = Arc::new(QuietFilter);
     filter
   }));
-  let mut spec = FraktorSpec::with_setup("LoggingFilterStartsUnsubscriber", setup);
-  let seen = record_info_and_warning(&mut spec);
-  publisher(&spec.system().event_stream()).log::<&str>(LogLevel::Info, "the system started", &[]);
+  let started =
+    panic::catch_unwind(AssertUnwindSafe(|| FraktorSpec::with_setup("LoggingFilterStartsUnsubscriber", setup)));
 
-  assert_eq!(await_seen(&mut spec, &seen, "info:the system started"), ["info:the system started"]);
-  spec.terminate();
+  let cause = started.err().expect("the system being made has no actors yet");
+  assert_eq!(
+    cause.downcast_ref::<&str>(),
+    Some(&"the actor system of the event stream is still being made and has no actors yet")
+  );
 }

@@ -91,6 +91,7 @@ use crate::kernel::actor::actor_system::termination::TerminationFailure;
 use crate::kernel::actor::actor_system::termination::TerminationFuture;
 use crate::kernel::actor::actor_system::termination::TerminationOutcome;
 use crate::kernel::actor::actor_system::RejectedExecutionException;
+use crate::kernel::actor::actor_system::SystemParts;
 use crate::kernel::actor::actor_system::SystemPlatform;
 use crate::kernel::actor::address::ActorPathExtractor;
 use crate::kernel::actor::address::RelativeActorPath;
@@ -1233,7 +1234,7 @@ impl Executor {
   pub(crate) fn new_for_system(
     root: ActorPath,
     boundary: Arc<dyn ShardBoundary>,
-    system_scheduler: SystemScheduler,
+    parts: SystemParts,
     failure_catcher: Option<Arc<dyn FailureCatcher>>,
     fatal_error_settings: FatalErrorSettings,
     setup: &ActorSystemSetup,
@@ -1242,6 +1243,7 @@ impl Executor {
     extensions: Option<Weak<dyn ExtensionRegistry>>,
   ) -> Self {
     let user_guardian_provided = guardian.is_some();
+    let SystemParts { platform, locks, scheduler: system_scheduler, .. } = parts;
     let SystemScheduler { wheel: scheduler, custom: custom_scheduler, tick_duration_warning } = system_scheduler;
     let dead_letters_shared = Arc::new(DeadLettersShared::new());
     dead_letters_shared
@@ -1289,10 +1291,6 @@ impl Executor {
       .with_system_route(guardian_route);
     let signal = boundary.wake_signal();
     let key = Arc::as_ptr(&boundary) as *const () as usize;
-    let locks = setup.get::<DispatcherPrerequisites>().map_or_else(
-      || Arc::from(Box::new(SpinLockFactory) as Box<dyn LockFactory>),
-      |prerequisites| Arc::clone(prerequisites.locks()),
-    );
     let manual = ManualExecutor::new(key, signal.clone(), &*locks);
     let manual = if user_guardian_provided { manual } else { manual.with_user_guardian(user_guardian.key()) };
     let manual = manual.with_owner(Arc::clone(&owner));
@@ -1417,7 +1415,6 @@ impl Executor {
     manual
       .install_calling_thread(CallingThreadRunner::new(move |run| SharedTables::run_on_calling_thread(&runner, run)));
     let waits = setup.get::<DispatcherPrerequisites>().is_some();
-    let platform = SystemPlatform::read(&Arc::downgrade(&boundary), root.root().address().system());
     let coordinated_shutdown_settings = setup.get::<CoordinatedShutdownSettings>().cloned();
     let jvm_shutdown_hooks = setup.get::<ShutdownHooksSettings>().copied().unwrap_or_default().jvm_shutdown_hooks();
     let shared = Arc::new_cyclic(|weak_shared| {

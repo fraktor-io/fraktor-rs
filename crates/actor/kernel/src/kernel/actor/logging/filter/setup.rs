@@ -41,6 +41,10 @@ pub struct LoggingFilterSetup {
 impl LoggingFilterSetup {
   /// Creates a setup whose filter `factory` builds from the system's event
   /// stream.
+  ///
+  /// The system calls `factory` before it has a scheduler or an actor, as
+  /// Pekko does (`ActorSystem.scala:987-998`), so `factory` can publish to the
+  /// stream and subscribe to it, but not start the stream's unsubscriber.
   pub fn new<F>(factory: F) -> Self
   where
     F: Fn(&EventStream) -> Arc<dyn LoggingFilter> + Send + Sync + 'static,

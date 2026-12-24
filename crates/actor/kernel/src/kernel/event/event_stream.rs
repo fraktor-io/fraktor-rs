@@ -31,7 +31,7 @@ use core::any::Any;
 use portable_atomic::{AtomicUsize, Ordering};
 
 use fraktor_actor_kernel_domain::event::{LoggerInitReply, LoggerInitVerdict};
-use fraktor_actor_port::sync::LockFactory;
+use fraktor_actor_port::sync::{LockFactory, RawLock};
 
 use crate::kernel::actor::actor_path::ActorPath;
 use crate::kernel::actor::actor_ref::{next_actor_id, next_actor_ref};
@@ -62,7 +62,7 @@ use crate::kernel::{
   execution_host,
   executor::{BoundaryGate, ShardBoundary},
   message::{Envelope, Message},
-  sync::{Arc, LockCell, ReentrantCell, SpinLockFactory},
+  sync::{Arc, LockCell, ReentrantCell, SetOnce, SpinLockFactory},
 };
 
 #[cfg(test)]
@@ -130,13 +130,28 @@ pub(crate) struct UnsubscriberNotice {
 /// them on.
 #[derive(Clone)]
 pub struct EventStream {
-  system: WeakActorSystem,
+  /// The system of the stream. The slot is empty while that system is being
+  /// made, since the stream is one of its first parts.
+  owner: Arc<SetOnce<StreamOwner>>,
   bus: EventStreamBus,
   debug: bool,
   boundary: Option<Arc<dyn ShardBoundary>>,
-  gate: Option<BoundaryGate>,
   setup: Arc<LockCell<StreamSetup>>,
   logging_guard: Arc<ReentrantCell<()>>,
+}
+
+/// What a stream reaches its system by.
+struct StreamOwner {
+  system: WeakActorSystem,
+  /// The gate of the system, or `None` when the system was gone already.
+  gate: Option<BoundaryGate>,
+}
+
+impl StreamOwner {
+  fn new(system: WeakActorSystem) -> Self {
+    let gate = system.boundary_gate();
+    Self { system, gate }
+  }
 }
 
 impl EventStream {
@@ -158,13 +173,38 @@ impl EventStream {
     // whose system goes away keeps the boundary it took, whose posts
     // are discarded once the boundary is closed.
     let boundary = system.shard_boundary();
-    let gate = system.boundary_gate();
+    let owner = StreamOwner::new(system);
+    let guard_lock = owner.gate.as_ref().and_then(BoundaryGate::new_lock);
+    let stream = Self::without_system(boundary, guard_lock.unwrap_or_else(|| SpinLockFactory.new_lock()), debug);
+    stream.join(owner);
+    stream
+  }
+
+  /// Creates the stream of a system that is still being made on `boundary`.
+  ///
+  /// Pekko's system makes its stream before anything that uses it
+  /// (`ActorSystem.scala:984`). One can publish and subscribe at once. What
+  /// needs an actor of the system panics until [`Self::join_system`], as it
+  /// throws in Pekko until the system has its provider (`:998`).
+  pub(crate) fn before_system(boundary: &Arc<dyn ShardBoundary>, guard_lock: Box<dyn RawLock>, debug: bool) -> Self {
+    Self::without_system(Some(Arc::clone(boundary)), guard_lock, debug)
+  }
+
+  /// Gives a stream made by [`Self::before_system`] its system.
+  pub(crate) fn join_system(&self, system: WeakActorSystem) {
+    self.join(StreamOwner::new(system));
+  }
+
+  fn join(&self, owner: StreamOwner) {
+    assert!(self.owner.set(Box::new(owner)).is_ok(), "the event stream has a system already");
+  }
+
+  fn without_system(boundary: Option<Arc<dyn ShardBoundary>>, guard_lock: Box<dyn RawLock>, debug: bool) -> Self {
     let bus = EventStreamBus::new();
     bus.set_debug(debug);
     let setup = Arc::new(LockCell::new(SpinLockFactory.new_lock(), "EventStream::setup", StreamSetup::new()));
-    let guard_lock = gate.as_ref().and_then(BoundaryGate::new_lock).unwrap_or_else(|| SpinLockFactory.new_lock());
     let logging_guard = Arc::new(ReentrantCell::new(guard_lock, "the logging guard of the event stream", ()));
-    let stream = Self { system, bus, debug, boundary, gate, setup, logging_guard };
+    let stream = Self { owner: Arc::new(SetOnce::new()), bus, debug, boundary, setup, logging_guard };
     // The four log levels are subclasses of the `dyn LogEvent` channel, as
     // Pekko's `Logging` class hierarchy declares. Registering them here gives
     // both a system-owned stream and a directly made one the same links before
@@ -174,6 +214,18 @@ impl EventStream {
     stream.declare_subclass::<Info, dyn LogEvent>();
     stream.declare_subclass::<Debug, dyn LogEvent>();
     stream
+  }
+
+  /// Returns the system of the stream.
+  ///
+  /// # Panics
+  ///
+  /// Panics while the system is still being made.
+  fn system(&self) -> &WeakActorSystem {
+    match self.owner.get() {
+      | Some(owner) => &owner.system,
+      | None => panic!("the actor system of the event stream is still being made and has no actors yet"),
+    }
   }
 
   /// Publishes `event` to every subscriber of the class of `E`.
@@ -195,25 +247,38 @@ impl EventStream {
     move || setup.upgrade().and_then(|setup| setup.with(|setup| setup.log_level))
   }
 
-  /// Builds the filter the system's actor logs ask from the
-  /// [`LoggingFilterSetup`] in `setup`, if there is one.
+  /// Makes the filter of the system's logs with the [`LoggingFilterSetup`] in
+  /// `setup`, or the default one when `setup` names none.
   ///
   /// Mirrors how `ActorSystemImpl` builds `logFilter` from
-  /// `pekko.logging-filter` with the settings and the event stream.
-  pub(crate) fn apply_logging_filter_setup(&self, setup: &ActorSystemSetup) {
-    if let Some(filter_setup) = setup.get::<LoggingFilterSetup>() {
-      let filter = filter_setup.create(self);
-      // The replaced filter may own this stream, so it drops outside the lock.
-      let replaced = self.setup.with(|setup| setup.logging_filter.replace(filter));
-      drop(replaced);
+  /// `pekko.logging-filter` with the settings and the event stream
+  /// (`ActorSystem.scala:987-990`).
+  pub(crate) fn make_logging_filter(&self, setup: &ActorSystemSetup) -> Arc<dyn LoggingFilter> {
+    match setup.get::<LoggingFilterSetup>() {
+      | Some(filter_setup) => filter_setup.create(self),
+      | None => self.default_logging_filter(),
     }
+  }
+
+  /// Makes `filter` the one that the system's actor logs ask.
+  ///
+  /// A filter of the user may own this stream, which then owns the filter too,
+  /// until [`Self::stop_default_loggers`] lets go of it. So this waits until
+  /// the system exists that will stop its loggers.
+  pub(crate) fn set_logging_filter(&self, filter: Arc<dyn LoggingFilter>) {
+    let replaced = self.setup.with(|setup| setup.logging_filter.replace(filter));
+    drop(replaced);
+  }
+
+  fn default_logging_filter(&self) -> Arc<dyn LoggingFilter> {
+    Arc::from(Box::new(DefaultLoggingFilter::new(self)) as Box<dyn LoggingFilter>)
   }
 
   /// Returns the filter the system's actor logs ask: the one the system set,
   /// or a [`DefaultLoggingFilter`] that follows this stream's level.
   pub fn logging_filter(&self) -> Arc<dyn LoggingFilter> {
     let configured = self.setup.with(|setup| setup.logging_filter.clone());
-    configured.unwrap_or_else(|| Arc::from(Box::new(DefaultLoggingFilter::new(self)) as Box<dyn LoggingFilter>))
+    configured.unwrap_or_else(|| self.default_logging_filter())
   }
 
   /// Keeps callbacks from extending the lifetime of this stream's subscribers.
@@ -302,6 +367,14 @@ impl EventStream {
   /// Mirrors `EventStream.startUnsubscriber`: the handle receives a
   /// `Terminated` for each subscriber it watches and removes that subscriber
   /// from the stream. Starting it a second time changes nothing.
+  ///
+  /// # Panics
+  ///
+  /// Panics when the factory of a
+  /// [`LoggingFilterSetup`](crate::kernel::actor::logging::filter::LoggingFilterSetup)
+  /// calls it: the system that makes the filter has no actors yet. Pekko throws
+  /// there too, since it makes the provider after the filter
+  /// (`ActorSystem.scala:987, 998`).
   pub fn start_unsubscriber(&self) {
     if self.setup.with(|setup| setup.unsubscriber.is_some()) {
       return;
@@ -326,7 +399,7 @@ impl EventStream {
     let bus = self.bus.clone();
     let debug = self.debug;
     let name = format!("{UNSUBSCRIBER_NAME}-{}", UNSUBSCRIBER_ID.fetch_add(1, Ordering::Relaxed));
-    self.system.unsubscriber_ref(&name, &self.bus.downgrade(), move |_sender: Option<&ActorRef>, message: Message| {
+    self.system().unsubscriber_ref(&name, &self.bus.downgrade(), move |_sender: Option<&ActorRef>, message: Message| {
       let Some(terminated) = message.downcast_ref::<Terminated>() else {
         return;
       };
@@ -354,11 +427,10 @@ impl EventStream {
   /// before the system is published, so a freshly created system has
   /// no registration notice waiting at its boundary.
   ///
-  /// The logging filter the system's setup builds gets the stream before
-  /// this runs and may already have called [`Self::start_unsubscriber`],
-  /// as Pekko's `logFilter` may before `_start`. Starting again changes
-  /// nothing then: the installed handle is returned with no subscribers,
-  /// since that call registered them.
+  /// The configured loggers start before this runs, and one of them may
+  /// already have called [`Self::start_unsubscriber`]. Starting again changes
+  /// nothing then: the installed handle is returned with no subscribers, since
+  /// that call registered them.
   pub(crate) fn start_unsubscriber_at_system_start(&self) -> (ActorRef, Vec<ActorRef>) {
     let unsubscriber = self.make_unsubscriber_ref();
     match self.install_unsubscriber_once(unsubscriber.clone()) {
@@ -488,7 +560,7 @@ impl EventStream {
         setup.next_logger_id
       });
       let name = format!("log{id}-{}", entry.name());
-      let actor = match self.system.system_actor_of(props.clone().with_dispatcher(dispatcher), name.as_str()) {
+      let actor = match self.system().system_actor_of(props.clone().with_dispatcher(dispatcher), name.as_str()) {
         | Ok(actor) => actor,
         | Err(error) => {
           let detail = error.to_string();
@@ -687,7 +759,7 @@ impl EventStream {
           return Duration::ZERO;
         }
       }
-      if !self.system.run_one() {
+      if !self.system().run_one() {
         break;
       }
     }
@@ -775,7 +847,7 @@ impl EventStream {
   /// loggers: `simpleName(this) + "(" + system + ")"`
   /// (`event/Logging.scala:124`).
   fn log_name(&self) -> String {
-    format!("{LOG_SOURCE}({})", AddressDisplay::new(self.system.dead_letters().path().root().address()))
+    format!("{LOG_SOURCE}({})", AddressDisplay::new(self.system().dead_letters().path().root().address()))
   }
 
   /// Sets how long [`EventStream::start_default_loggers`] waits for each
@@ -915,7 +987,7 @@ impl EventStream {
     }
     let bus = self.bus.downgrade();
     let forwarder =
-      self.system.function_ref(UNHANDLED_FORWARDER_NAME, move |_sender: Option<&ActorRef>, message: Message| {
+      self.system().function_ref(UNHANDLED_FORWARDER_NAME, move |_sender: Option<&ActorRef>, message: Message| {
         let Some(unhandled) = message.downcast_ref::<UnhandledMessage>() else {
           return;
         };
@@ -992,7 +1064,7 @@ impl EventStream {
     // The executor holds a `Terminated` for the unsubscriber while a notice
     // posted before it is not handled yet.
     self.bus.notice_posted();
-    match &self.gate {
+    match self.owner.get().and_then(|owner| owner.gate.as_ref()) {
       | Some(gate) => gate.post(&**boundary, envelope),
       | None => boundary.post(envelope),
     }

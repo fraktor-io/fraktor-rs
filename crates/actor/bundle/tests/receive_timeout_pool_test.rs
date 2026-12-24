@@ -151,6 +151,22 @@ fn an_actor_that_is_idle_since_the_start_of_the_system_gets_its_receive_timeout(
   assert_eq!(next(&received), Some(TIMEOUT));
 }
 
+#[test]
+fn a_supplied_user_guardian_that_is_idle_from_start_gets_its_receive_timeout() {
+  let threads = NonZeroUsize::new(2).expect("two threads");
+  let dispatchers = Dispatchers::with_defaults().with_executor(
+    DEFAULT_DISPATCHER_ID,
+    Arc::new(ForkJoinExecutorFactory::new(threads)),
+    Throughput::new(5),
+  );
+  let setup = ActorSystemSetup::empty().with_setup(std_dispatcher_prerequisites()).with_setup(dispatchers);
+  let (props, received) = idle();
+  let _system =
+    ActorSystem::with_guardian("ReceiveTimeoutPoolGuardian", Arc::new(ChannelBoundary::new()), setup, props);
+
+  assert_eq!(next(&received), Some(TIMEOUT));
+}
+
 /// A deadline that never comes during a test.
 const FAR: Duration = Duration::from_secs(3_600);
 

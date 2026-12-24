@@ -109,10 +109,10 @@ mod terminated_system_operations_mbt_test;
 #[cfg(test)]
 mod scheduler_close_order_mbt_test;
 
-/// A logging filter factory that starts the unsubscriber during the system's
-/// start (#1219). It reads the executor through the private `executor` field.
+/// A configured logger that starts the unsubscriber during the system's start
+/// (#1219). It reads the executor through the private `executor` field.
 #[cfg(test)]
-mod logging_filter_start_tests;
+mod logger_start_tests;
 
 struct QueueBoundary {
   queue: Mutex<VecDeque<Envelope>>,

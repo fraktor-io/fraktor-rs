@@ -173,10 +173,10 @@ pub(super) fn executor_set_up<B: ShardBoundary + 'static>(
   let root = ActorPath::from_root(RootActorPath::new(Address::new("pekko", name)));
   let shard = Arc::clone(boundary) as Arc<dyn ShardBoundary>;
   let catcher: Arc<dyn FailureCatcher> = Arc::new(UnwindCatcher);
-  let scheduler = SystemScheduler::new(&setup, &shard, Some(Arc::clone(&catcher)));
+  let parts = SystemParts::new(name, &shard, &setup, Some(Arc::clone(&catcher)));
   let executor = Arc::new_cyclic(|own| {
     let fatal = FatalErrorSettings::new(false);
-    Executor::new_for_system(root, shard, scheduler, Some(catcher), fatal, &setup, guardian, own.clone(), None)
+    Executor::new_for_system(root, shard, parts, Some(catcher), fatal, &setup, guardian, own.clone(), None)
   });
   executor.start_user_guardian();
   executor
