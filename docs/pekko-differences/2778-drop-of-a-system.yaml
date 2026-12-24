@@ -1,0 +1,23 @@
+category: Temporary
+topic: How the drop of an ActorSystem ends the system
+pekko_source: >-
+  actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala:1118-1148,
+  actor/src/main/resources/reference.conf:1303-1309
+current_behavior: >-
+  In Pekko a scope of Using calls close, which starts the end with terminate and
+  waits for whenTerminated up to close-actor-system-timeout, 60 seconds by
+  default. In fraktor the drop of an ActorSystem takes this part, and three things
+  differ. The wait has no limit, so the drop does not return while an actor on a
+  pool stays in its receive. The drop does not wait for a task of the coordinated
+  shutdown that has not answered. It ends the actors directly and drops the
+  internal tasks that have not started, so the phases behind such a task do not
+  run before the drop returns. While it waits, the drop also runs the work of the
+  pools on the calling thread, and in Pekko only the threads of the dispatchers do
+  that. ActorSystem::close waits up to the limit. No counted case observes these
+  differences.
+issue: '#2778'
+resolution_plan: >-
+  Let the drop run every phase of the coordinated shutdown and wait up to
+  close-actor-system-timeout, as described in #2778, after #2446 has moved the
+  guardians and the coordinated shutdown to the internal dispatcher.
+status: open

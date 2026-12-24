@@ -1,0 +1,24 @@
+category: Temporary
+topic: An actor that has not started takes function references
+pekko_source: >-
+  actor/src/main/scala/org/apache/pekko/actor/dungeon/Children.scala:81-95,
+  actor/src/main/scala/org/apache/pekko/actor/RepointableActorRef.scala:95-136,
+  stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:315-336,
+  stream/src/main/scala/org/apache/pekko/stream/impl/ActorRefSource.scala:70-90
+current_behavior: >-
+  In Pekko addFunctionRef is a method of ActorCell, so only an actor that has its
+  cell takes a function reference. An actor that is made from outside its parent
+  has none until the parent has handled its Supervise. A stage that needs a
+  reference asks its supervisor to identify itself, waits for the answer up to the
+  creation timeout, and fails with an IllegalStateException when there is still no
+  cell. In fraktor an actor has its entry in the table of the system from the
+  moment it is made. try_add_function_ref in weak_actor_system.rs succeeds at
+  once, and try_register_function_ref in stream_supervisor.rs relies on it. So an
+  actor can own references and end without ever having started. Its references end
+  with it (#2721), as those of an actor that ran do. No counted case observes this
+  difference.
+issue: '#2773'
+resolution_plan: >-
+  Let only an actor that has its cell take a function reference, and let a stage
+  wait for the cell of its supervisor, as described in #2773.
+status: open
