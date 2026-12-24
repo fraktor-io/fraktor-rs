@@ -29,7 +29,8 @@ use super::detached_outcome::DetachedOutcome;
 use super::hand_over::HandOver;
 use crate::kernel::actor::scheduler::TaskExecutor;
 use crate::kernel::actor::supervision::ActorError;
-use crate::kernel::execution_host::{catch_unwind, describe_panic_payload, ignore_unwind};
+use crate::kernel::execution_context::report_panic;
+use crate::kernel::execution_host::{catch_unwind, ignore_unwind};
 use crate::kernel::sync::{into_waker, Arc, ArcWake, LockCell, SpinLockFactory};
 
 /// Where the work stands between its polls.
@@ -158,8 +159,7 @@ where
     if let Some(work) = refused {
       return self.settle(work, Err(ActorError::from_panic_payload(payload)));
     }
-    let (cause_type, message) = describe_panic_payload(payload.as_ref());
-    ignore_unwind(|| self.dispatcher.report_failure_with_cause(message.as_deref(), cause_type, Some(payload)));
+    report_panic(payload, &self.dispatcher);
   }
 }
 

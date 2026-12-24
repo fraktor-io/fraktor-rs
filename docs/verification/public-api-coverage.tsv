@@ -3578,6 +3578,7 @@ pub fn fraktor_actor_kernel::kernel::pattern::circuit_breaker::CircuitBreakerSet
 pub fn fraktor_actor_kernel::kernel::pattern::circuit_breaker::CircuitBreakerSettings::with_random_factor(mut self, random_factor: f64) -> Self	data-value
 pub fn fraktor_actor_kernel::kernel::pattern::circuit_breaker::CircuitBreakersConfig::with_section(mut self, id: impl Into<String>, config: CircuitBreakerConfig) -> Self	circuit-breaker-registry-configuration
 pub fn fraktor_actor_kernel::kernel::pattern::circuit_breaker::WeakCircuitBreaker::upgrade(&self) -> Option<CircuitBreaker>	circuit-breaker-weak-handle
+pub fn fraktor_actor_kernel::kernel::pattern::detached::DetachedFuture::on_complete(self, callback: impl FnOnce(Result<T, ActorError>) + Send + 'static, executor: Arc<dyn TaskExecutor>)	detached-future
 pub fn fraktor_actor_kernel::kernel::pattern::detached::DetachedFuture::start(work: impl Future<Output = T> + Send + 'static, dispatcher: Arc<dyn TaskExecutor>) -> Self	detached-future
 pub fn fraktor_actor_kernel::kernel::pattern::graceful_stop(target: &ActorRef, timeout: Duration) -> GracefulStopFuture	gap-actor-time
 pub fn fraktor_actor_kernel::kernel::pattern::graceful_stop_with(target: &ActorRef, timeout: Duration, stop_message: Message) -> GracefulStopFuture	gap-actor-time
