@@ -174,7 +174,7 @@ impl Stage for SeparateMailboxes {
         control.send(Command::StopItself)?;
         pair.house.done()?;
         control.send(Command::Return)?;
-        pair.house.pick_event(|event| matches!(event, Event::Stopped { actor } if *actor == target));
+        pair.house.await_stop(&target)?;
         pair.record_letters(&mut self.seen);
       },
       | other => panic!("no actor performs `{other}`"),
@@ -211,13 +211,12 @@ fn two_actors_on_a_thread_pool_have_mailboxes_of_their_own() {
 const SHARED: Broken = Broken {
   init: "initBugOrdinaryActorsShare",
   step: "settledStep",
+  count: 30,
   caught: &[("beginMessage", &["handled"]), ("sendTo", &["deadLetters"]), ("stopIn", &["deadLetters"])],
 };
 
 #[test]
 #[ignore = "requires the repository's pinned quint on PATH"]
 fn two_actors_differ_from_actors_that_share_a_mailbox() {
-  assert_each_is_caught(Walks { count: 60, ..WALKS }, &[SHARED], |walks| {
-    replay(SeparateMailboxes::new(Pool::ForkJoin, SHORT), walks)
-  });
+  assert_each_is_caught(WALKS, &[SHARED], |walks| replay(SeparateMailboxes::new(Pool::ForkJoin, SHORT), walks));
 }

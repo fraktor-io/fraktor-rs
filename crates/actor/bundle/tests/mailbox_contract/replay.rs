@@ -24,9 +24,6 @@ use quint_connect::{
 };
 use serde::{de::DeserializeOwned, Deserialize, Deserializer};
 
-/// Divergent walks after which a replay skips the rest, because each of them waits for its limit.
-const ENOUGH: usize = 5;
-
 /// Real actors that perform the actions of a spec.
 pub(crate) trait Stage {
   type Observation: Observation;
@@ -69,7 +66,6 @@ struct Log {
   actions: BTreeSet<String>,
   current: String,
   divergences: BTreeSet<Divergence>,
-  divergent_walks: usize,
   /// The current walk has diverged, so the rest of it says nothing more.
   diverged: bool,
 }
@@ -112,7 +108,6 @@ impl<O: Observation> PartialEq for Seen<O> {
       let divergence =
         Divergence { action: log.current.clone(), parts: self.observation.differences(&other.observation) };
       log.divergences.insert(divergence);
-      log.divergent_walks += 1;
       log.diverged = true;
     }
     true
@@ -138,7 +133,7 @@ impl<S: Stage> Driver for Replay<S> {
     log.actions.insert(step.action_taken.clone());
     log.current.clone_from(&step.action_taken);
     if starts {
-      log.diverged = log.divergent_walks >= ENOUGH;
+      log.diverged = false;
     }
     let skipped = log.diverged;
     drop(log);
@@ -224,6 +219,9 @@ pub(crate) type Place = (&'static str, &'static [&'static str]);
 pub(crate) struct Broken {
   pub(crate) init: &'static str,
   pub(crate) step: &'static str,
+  /// How many walks are replayed. A walk that differs can wait for the limit, so a version that does so
+  /// often has fewer of them.
+  pub(crate) count: usize,
   pub(crate) caught: &'static [Place],
 }
 
@@ -233,7 +231,7 @@ pub(crate) fn assert_each_is_caught(walks: Walks, versions: &[Broken], replay: i
   thread::scope(|scope| {
     for version in versions {
       let replay = &replay;
-      let walks = Walks { init: version.init, step: version.step, ..walks };
+      let walks = Walks { init: version.init, step: version.step, count: version.count, ..walks };
       scope.spawn(move || replay(walks).assert_divergence(version.caught));
     }
   });

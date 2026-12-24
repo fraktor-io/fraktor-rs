@@ -386,19 +386,28 @@ fn one_actor_on_a_thread_pool_keeps_the_contract() {
   assert_the_contract_holds(Pool::ThreadPool);
 }
 
-const fn broken(step: &'static str, caught: &'static [Place]) -> Broken {
-  Broken { init: "init", step, caught }
+const fn broken(step: &'static str, count: usize, caught: &'static [Place]) -> Broken {
+  Broken { init: "init", step, count, caught }
 }
+
+/// Walks for a version that differs rarely or at once, and for one that often waits for the limit.
+const MANY: usize = 600;
+const FEW: usize = 150;
 
 /// The step relations add one broken action to the correct ones, so a walk can also begin correctly.
 const BROKEN: [Broken; 15] = [
-  broken("any { settledStep, sendBugWaitsForHandler }", &[("sendBugWaitsForHandler", &["sending"])]),
-  broken("any { settledStep, sendBugWaitsForSupervisor }", &[("sendBugWaitsForSupervisor", &["sending"])]),
-  broken("any { settledStep, beginBugSecondHandler }", &[("beginBugSecondHandler", &["running", "handled"])]),
-  broken("any { settledStep, beginBugNewestFirst }", &[("beginBugNewestFirst", &["running", "handled"])]),
-  broken("any { settledStep, beginBugOtherSenderFirst }", &[("beginBugOtherSenderFirst", &["running", "handled"])]),
+  broken("any { settledStep, sendBugWaitsForHandler }", MANY, &[("sendBugWaitsForHandler", &["sending"])]),
+  broken("any { settledStep, sendBugWaitsForSupervisor }", MANY, &[("sendBugWaitsForSupervisor", &["sending"])]),
+  broken("any { settledStep, beginBugSecondHandler }", FEW, &[("beginBugSecondHandler", &["running", "handled"])]),
+  broken("any { settledStep, beginBugNewestFirst }", MANY, &[("beginBugNewestFirst", &["running", "handled"])]),
+  broken(
+    "any { settledStep, beginBugOtherSenderFirst }",
+    MANY,
+    &[("beginBugOtherSenderFirst", &["running", "handled"])],
+  ),
   broken(
     "any { settledStep, beginBugIgnoresHold }",
+    FEW,
     &[
       ("beginBugIgnoresHold", &["running", "handled"]),
       ("beginBugIgnoresHold", &["running", "handled", "deadLetters", "stopped"]),
@@ -406,11 +415,13 @@ const BROKEN: [Broken; 15] = [
   ),
   broken(
     "any { settledStep, failBugAllowsOneMore }",
+    FEW,
     &[("messageBegins", &["running", "handled"]), ("messageBegins", &["running", "handled", "deadLetters", "stopped"])],
   ),
-  broken("any { settledStep, restartBugHandsOverAgain }", &[("messageBegins", &["running", "handled"])]),
+  broken("any { settledStep, restartBugHandsOverAgain }", FEW, &[("messageBegins", &["running", "handled"])]),
   broken(
     "any { settledStep, restartBugEmptiesMailbox }",
+    MANY,
     &[
       ("messageBegins", &["running", "handled"]),
       ("sendMessage", &["running", "handled"]),
@@ -421,6 +432,7 @@ const BROKEN: [Broken; 15] = [
   ),
   broken(
     "any { settledStep, resumeBugStaysAsleep }",
+    MANY,
     &[
       ("sendMessage", &["running", "handled"]),
       ("parentStopsActor", &["running", "handled"]),
@@ -429,13 +441,19 @@ const BROKEN: [Broken; 15] = [
   ),
   broken(
     "any { settledStep, parentResumesBugEndsBothReasons }",
+    MANY,
     &[("messageBegins", &["running", "handled"]), ("messageBegins", &["running", "handled", "deadLetters", "stopped"])],
   ),
-  broken("any { settledStep, stopBugDropsWaiting }", &[("stopBugDropsWaiting", &["deadLetters"])]),
-  broken("any { settledStep, stopBugReversesLetters }", &[("stopBugReversesLetters", &["deadLetters"])]),
-  broken("any { settledStep, sendBugToTheStoppedIsSilent }", &[("sendBugToTheStoppedIsSilent", &["deadLetters"])]),
+  broken("any { settledStep, stopBugDropsWaiting }", MANY, &[("stopBugDropsWaiting", &["deadLetters"])]),
+  broken("any { settledStep, stopBugReversesLetters }", MANY, &[("stopBugReversesLetters", &["deadLetters"])]),
+  broken(
+    "any { settledStep, sendBugToTheStoppedIsSilent }",
+    MANY,
+    &[("sendBugToTheStoppedIsSilent", &["deadLetters"])],
+  ),
   broken(
     "any { settledStep, stopBugDuringHandler }",
+    FEW,
     &[("stopBugDuringHandler", &["stopped"]), ("stopBugDuringHandler", &["deadLetters", "stopped"])],
   ),
 ];
@@ -443,7 +461,7 @@ const BROKEN: [Broken; 15] = [
 #[test]
 #[ignore = "requires the repository's pinned quint on PATH"]
 fn one_actor_differs_from_each_broken_contract() {
-  let walks = Walks { count: 600, steps: 14, ..WALKS };
+  let walks = Walks { steps: 14, ..WALKS };
   assert_each_is_caught(walks, &BROKEN, |walks| replay(OneActor::new(Pool::ForkJoin, SHORT), walks));
 }
 

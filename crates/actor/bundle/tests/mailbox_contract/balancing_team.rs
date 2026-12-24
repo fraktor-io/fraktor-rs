@@ -134,7 +134,7 @@ impl Stage for BalancingTeam {
         control.send(Command::StopItself)?;
         team.house.done()?;
         control.send(Command::Return)?;
-        team.house.pick_event(|event| matches!(event, Event::Stopped { actor } if *actor == target));
+        team.house.await_stop(&target)?;
       },
       | other => panic!("no actor performs `{other}`"),
     }
@@ -172,15 +172,17 @@ fn a_balancing_team_on_a_thread_pool_shares_one_mailbox() {
 }
 
 const BROKEN: [Broken; 3] = [
-  Broken { init: "initBugMembersApart", step: "settledTeamStep", caught: &[("beginMessage", &["handled"])] },
+  Broken { init: "initBugMembersApart", step: "settledTeamStep", count: 60, caught: &[("beginMessage", &["handled"])] },
   Broken {
     init: "init",
     step: "any { settledTeamStep, stopBugEmptiesTheTeam }",
+    count: 60,
     caught: &[("beginMessage", &["handled"])],
   },
   Broken {
     init: "init",
     step: "any { settledTeamStep, beginBugLeavesTheMessage }",
+    count: 30,
     caught: &[("beginMessage", &["handled"]), ("beginBugLeavesTheMessage", &["handled"])],
   },
 ];
@@ -188,7 +190,5 @@ const BROKEN: [Broken; 3] = [
 #[test]
 #[ignore = "requires the repository's pinned quint on PATH"]
 fn a_balancing_team_differs_from_each_broken_team() {
-  assert_each_is_caught(Walks { count: 60, ..WALKS }, &BROKEN, |walks| {
-    replay(BalancingTeam::new(Pool::ForkJoin, SHORT), walks)
-  });
+  assert_each_is_caught(WALKS, &BROKEN, |walks| replay(BalancingTeam::new(Pool::ForkJoin, SHORT), walks));
 }

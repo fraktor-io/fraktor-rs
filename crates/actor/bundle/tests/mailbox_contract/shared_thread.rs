@@ -121,8 +121,18 @@ fn two_actors_on_one_pool_thread_take_turns() {
 }
 
 const BROKEN: [Broken; 2] = [
-  Broken { init: "init", step: "any { settledStep, turnBugHasNoLimit }", caught: &[("turnBugHasNoLimit", &["began"])] },
-  Broken { init: "init", step: "any { settledStep, turnBugForgetsActor }", caught: &[("messageBegins", &["began"])] },
+  Broken {
+    init: "init",
+    step: "any { settledStep, turnBugHasNoLimit }",
+    count: 150,
+    caught: &[("turnBugHasNoLimit", &["began"])],
+  },
+  Broken {
+    init: "init",
+    step: "any { settledStep, turnBugForgetsActor }",
+    count: 150,
+    caught: &[("messageBegins", &["began"])],
+  },
 ];
 
 #[test]

@@ -18,6 +18,7 @@
 
 use std::{
   collections::VecDeque,
+  io,
   num::NonZeroUsize,
   result,
   sync::{
@@ -303,6 +304,14 @@ impl House {
       self.early.push_back(event);
     }
     None
+  }
+
+  /// Returns once the watcher has been told that `actor` stopped.
+  pub(crate) fn await_stop(&mut self, actor: &ActorRef) -> Result<()> {
+    match self.pick_event(|event| matches!(event, Event::Stopped { actor: stopped } if stopped == actor)) {
+      | Some(_) => Ok(()),
+      | None => Err(io::Error::other(format!("the watcher never heard that {actor:?} stopped")).into()),
+    }
   }
 
   /// Returns the letters that have been published so far.

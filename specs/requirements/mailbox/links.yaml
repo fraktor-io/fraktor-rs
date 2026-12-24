@@ -549,6 +549,7 @@ scenarios:
     quint_invariants: [mailbox_contract::invariant]
     quint_actions: [mailbox_contract::messageBegins, mailbox_contract::sendBegins, mailbox_contract::handlerReturns]
     mbt_replays: [mbt-replays/mailbox-contract.json, mbt-replays/mailbox-contract-thread-pool.json]
+    mbt_excluded_reason: 再生は settledStep の歩みだけを使う。mailbox_contract::handledInTheOrderOfTheSendsTest は処理が始まる前に続けて送るので、その歩みに無い。quint test が検査する。処理中に続けて送ったときの順は再生が比べる
     rust_tests:
       - crates/actor/bundle/tests/mailbox_contract/one_actor.rs::one_actor_on_a_fork_join_pool_keeps_the_contract
       - crates/actor/bundle/tests/mailbox_contract/one_actor.rs::one_actor_on_a_thread_pool_keeps_the_contract
@@ -562,6 +563,7 @@ scenarios:
     quint_invariants: [mailbox_contract::invariant]
     quint_actions: [mailbox_contract::sendBegins, mailbox_contract::sendReturns]
     mbt_replays: [mbt-replays/mailbox-contract.json, mbt-replays/mailbox-contract-thread-pool.json]
+    mbt_excluded_reason: 再生は settledStep の歩みだけを使う。mailbox_contract::sendReturnsInEveryStateTest は停止が始まれる間に送り、mailbox_contract::sendUnderWayReturnsInEveryStateTest は送信の呼び出しと戻りを分けるので、その歩みに無い。quint test が検査する。処理中・一時停止中・停止後の送信が戻ることは再生が比べる
     rust_tests:
       - crates/actor/bundle/tests/mailbox_contract/one_actor.rs::one_actor_on_a_fork_join_pool_keeps_the_contract
       - crates/actor/bundle/tests/mailbox_contract/one_actor.rs::one_actor_on_a_thread_pool_keeps_the_contract
@@ -590,6 +592,7 @@ scenarios:
     quint_invariants: [mailbox_contract::invariant]
     quint_actions: [mailbox_contract::supervisorStops, mailbox_contract::actorStopsItself, mailbox_contract::parentStopsActor, mailbox_contract::actorStops]
     mbt_replays: [mbt-replays/mailbox-contract.json, mbt-replays/mailbox-contract-thread-pool.json]
+    mbt_excluded_reason: 再生は結果が 1 つに決まる settledStep の歩みだけを使う。mailbox_contract::stopAtRestMayLetOneMoreBeginTest と mailbox_contract::stopAtRestMayTakeEffectAtOnceTest は休んでいて未処理のあるアクターに停止を求め、mailbox_contract::sendMayOverlapTheStopTest は送信を停止に重ねるので、その歩みに無い。quint test が検査する
     rust_tests:
       - crates/actor/bundle/tests/mailbox_contract/one_actor.rs::one_actor_on_a_fork_join_pool_keeps_the_contract
       - crates/actor/bundle/tests/mailbox_contract/one_actor.rs::one_actor_on_a_thread_pool_keeps_the_contract
@@ -603,6 +606,7 @@ scenarios:
     quint_invariants: [mailbox_throughput::everyExecutor, mailbox_throughput::inTheOrderOfTheRequests]
     quint_actions: [mailbox_throughput::sendMessage, mailbox_throughput::handlerReturns, mailbox_throughput::turnBegins, mailbox_throughput::messageBegins, mailbox_throughput::turnEnds]
     mbt_replays: [mbt-replays/mailbox-throughput-thread-pool.json]
+    mbt_excluded_reason: 再生は結果が 1 つに決まる settledStep の歩みだけを使う。mailbox_throughput::turnMayEndEarlyTest は番を早く終え、mailbox_throughput::otherActorMayWaitLongerTest は順番を約束しない executor を使うので、その歩みに無い。quint test が検査する
     rust_tests:
       - crates/actor/bundle/tests/mailbox_contract/shared_thread.rs::two_actors_on_one_pool_thread_take_turns
     pekko_sources:
@@ -625,6 +629,7 @@ scenarios:
     quint_invariants: [mailbox_ownership::invariant]
     quint_actions: [mailbox_ownership::messageBegins, mailbox_ownership::sendMessage, mailbox_ownership::handlerFails, mailbox_ownership::handlerStopsActor]
     mbt_replays: [mbt-replays/mailbox-ownership-team.json, mbt-replays/mailbox-ownership-team-thread-pool.json]
+    mbt_excluded_reason: 再生は settledTeamStep の歩みだけを使う。mailbox_ownership::teamMemberTakesTheMessageOfASuspendedOneTest と mailbox_ownership::teamMemberTakesTheMessageOfAStoppedOneTest は、空いている仲間が処理できるメッセージがあるうちに失敗か停止をさせるので、その歩みに無い。quint test が検査する。一時停止中の仲間への送信と、両方が処理中のときに一方が停止しても残るメッセージは再生が比べる
     rust_tests:
       - crates/actor/bundle/tests/mailbox_contract/balancing_team.rs::a_balancing_team_on_a_fork_join_pool_shares_one_mailbox
       - crates/actor/bundle/tests/mailbox_contract/balancing_team.rs::a_balancing_team_on_a_thread_pool_shares_one_mailbox
