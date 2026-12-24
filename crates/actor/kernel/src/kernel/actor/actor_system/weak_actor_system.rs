@@ -809,6 +809,7 @@ impl WeakActorSystem {
   /// answers the same handle.
   pub fn terminate(&self) -> TerminationFuture {
     let executor = self.upgrade();
+    executor.mark_told_to_end();
     if !executor.is_terminated() {
       let coordinated = if executor.run_by_actor_system_terminate() {
         executor.extension_registry().and_then(|extensions| {
