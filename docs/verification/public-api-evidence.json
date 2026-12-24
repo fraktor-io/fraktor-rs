@@ -706,6 +706,23 @@
     ],
     "scope": "生成した登録先に対して、ワイルドカード参照実装と文字列・要素列の検索結果を比較する。"
   },
+  "detached-future": {
+    "mbt": [
+      "detached-future"
+    ],
+    "quint": [
+      "crates/actor/bundle/specs/detached_future.qnt#oneTurnAtATime",
+      "crates/actor/bundle/specs/detached_future.qnt#noWakeIsLost",
+      "crates/actor/bundle/specs/detached_future.qnt#workGoesOnlyAtItsEnd",
+      "crates/actor/bundle/specs/detached_future.qnt#outcomeArrives",
+      "crates/actor/bundle/specs/detached_future.qnt#waiterIsWokenOnce",
+      "crates/actor/bundle/specs/detached_future.qnt#goneWorkKeepsNoWaiter",
+      "crates/actor/bundle/specs/detached_future.qnt#workOutlivesItsWaiterTest",
+      "crates/actor/bundle/specs/detached_future.qnt#workOutlivesItsSystemTest",
+      "crates/actor/bundle/specs/detached_future.qnt#refusedPollFailsTheWorkTest"
+    ],
+    "scope": "ActorContext::dispatcher gives the dispatcher of the actor, and DetachedFuture::start hands work to it. The detached-future MBT takes the dispatcher from an actor on a registered dispatcher of a real system and replays wakes before, during, and after a poll, a poll that the dispatcher drops, a poll that it refuses and that fails the work, a panic, a waiter that goes, work that nothing can wake any more, and the end of the system. The negative control detached-future-mutants rejects a lost wake, a second poll at the same time, work that ends with its waiter or with its system, work that goes and keeps the waker of its waiter, and work that waits on after a refused poll."
+  },
   "dispatcher-creation-join": {
     "lean": [
       "tools/lean/product/DispatcherLifecycle/Proofs.lean#creation_join_refines",

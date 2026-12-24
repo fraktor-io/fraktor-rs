@@ -16,6 +16,7 @@ mod condvar_signal;
 mod deadline;
 #[cfg(feature = "test-support")]
 mod held_payloads;
+mod lock_probe;
 #[cfg(feature = "blocking-api")]
 mod manual_ask_timer;
 mod mbt_support_test;
@@ -33,6 +34,7 @@ pub(crate) use condvar_signal::CondvarSignal;
 pub(crate) use deadline::finishes_within;
 #[cfg(feature = "test-support")]
 pub(crate) use held_payloads::{Held, HeldPayloads};
+pub(crate) use lock_probe::LockProbe;
 #[cfg(feature = "blocking-api")]
 pub(crate) use manual_ask_timer::{
   advance_manual_clock, armed_decisions, decide_due_decisions, manual_deadline, retire_manual_decisions,

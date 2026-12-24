@@ -41,37 +41,51 @@ struct PoolSlotExecutor {
 }
 
 impl SharedTables {
-  /// Returns the executor for the tasks `actor` schedules, the dispatcher it runs
-  /// on (`ActorContext.dispatcher`, `ActorCell.scala:177`).
+  /// Returns the executor for the tasks `actor` schedules: its
+  /// [dispatcher](Self::dispatcher_of), and the default task executor of the
+  /// system when that is the default dispatcher. An actor whose dispatcher has no
+  /// threads is driven by hand, as the default dispatcher is then.
+  pub(super) fn task_executor_of(&self, actor: &ActorRef) -> Arc<dyn TaskExecutor> {
+    let default = self.default_task_executor();
+    self.own_dispatcher_of(actor, &default).unwrap_or(default)
+  }
+
+  /// Returns the dispatcher `actor` runs on, as an execution context
+  /// (`ActorContext.dispatcher`, `ActorCell.scala:177`).
+  ///
+  /// The default dispatcher is the execution context of the system: a task runs
+  /// on the threads of that one, whichever thread brings it.
+  pub(crate) fn dispatcher_of(&self, actor: &ActorRef) -> Arc<dyn TaskExecutor> {
+    let default = self.execution_context();
+    self.own_dispatcher_of(actor, &default).unwrap_or(default)
+  }
+
+  /// Returns the dispatcher of `actor`, or `None` for the default one. Late tasks
+  /// of a pinned actor go to `default`.
   ///
   /// A calling-thread dispatcher runs a task on the thread that brings it
   /// (`CallingThreadDispatcher.scala:248`). A thread pool dispatcher is held, so
-  /// the task runs on it whenever it comes (`Dispatcher.scala:103-118`). An
-  /// actor whose dispatcher has no threads is driven by hand, as the default
-  /// dispatcher is then.
-  pub(super) fn task_executor_of(&self, actor: &ActorRef) -> Arc<dyn TaskExecutor> {
-    let default = self.default_task_executor();
-    let Some(mailbox) = actor.mailbox_endpoint() else {
-      return default;
-    };
+  /// the task runs on it whenever it comes (`Dispatcher.scala:103-118`).
+  fn own_dispatcher_of(&self, actor: &ActorRef, default: &Arc<dyn TaskExecutor>) -> Option<Arc<dyn TaskExecutor>> {
+    let mailbox = actor.mailbox_endpoint()?;
     let pool = self.manual.pool();
     let default_slot = pool.and_then(DispatcherPool::default_slot);
     let dispatcher = &self.dispatcher_execution_context;
     let executor: Box<dyn TaskExecutor> = match mailbox.pool_slot() {
-      | Some(slot) if Some(slot) == default_slot => return default,
+      | Some(slot) if Some(slot) == default_slot => return None,
       | Some(slot) => match pool.and_then(|pool| pool.dispatcher(slot)) {
         | Some(held) => Box::new(dispatcher.on_dispatcher(held)),
         | None => Box::new(PoolSlotExecutor {
           pools: Arc::downgrade(&self.manual),
           slot,
           dispatcher: Arc::clone(dispatcher),
-          default,
+          default: Arc::clone(default),
         }),
       },
       | None if mailbox.runs_on_calling_thread() => Box::new(dispatcher.on_calling_thread()),
-      | None => return default,
+      | None => return None,
     };
-    Arc::from(executor)
+    Some(Arc::from(executor))
   }
 }
 

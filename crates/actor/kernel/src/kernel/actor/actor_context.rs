@@ -825,6 +825,17 @@ impl<'a> ActorContext<'a> {
     self.shared.scheduler()
   }
 
+  /// Returns the dispatcher this actor runs on, as an execution context.
+  ///
+  /// Mirrors `ActorContext.dispatcher` (`ActorCell.scala:177`). A task runs on the
+  /// threads of the dispatcher, also after the actor has stopped or the system is
+  /// dropped, and never on the thread that hands it over, except when the
+  /// dispatcher has no threads. A task that comes after a pinned actor has stopped
+  /// runs on the default dispatcher.
+  pub fn dispatcher(&self) -> Arc<dyn TaskExecutor> {
+    self.shared.dispatcher_of(self.self_ref)
+  }
+
   /// Returns the default task executor for scheduled tasks on this system.
   ///
   /// It is the default dispatcher when that has threads. Otherwise a task that

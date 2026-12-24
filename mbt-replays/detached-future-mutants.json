@@ -1,0 +1,18 @@
+{
+  "spec": "crates/actor/bundle/specs/detached_future.qnt",
+  "source": "crates/actor/kernel/src/kernel/pattern/detached/detached_future_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-kernel",
+  "target_files": [
+    "crates/actor/kernel/src/kernel/pattern/detached/detached_run.rs",
+    "crates/actor/kernel/src/kernel/pattern/detached/detached_outcome.rs",
+    "crates/actor/kernel/src/kernel/pattern/detached/detached_future.rs"
+  ],
+  "role": "negative",
+  "mode": "quint-connect",
+  "manifest": "tools/kernel-source-tests/Cargo.toml",
+  "target": "kernel_source_tests",
+  "job": "quint",
+  "step": "quint-connect MBT",
+  "test": "kernel_crate::kernel::pattern::detached::detached_future_mbt_test::a_detached_future_leaves_each_broken_model_where_it_differs"
+}

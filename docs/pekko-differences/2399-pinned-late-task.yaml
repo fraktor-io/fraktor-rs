@@ -1,8 +1,10 @@
 category: Temporary (goes when a pinned dispatcher keeps Pekko's life of its executor)
-topic: The dispatcher of an FSM timer that comes due after its pinned actor has stopped
+topic: The dispatcher of a task that comes after its pinned actor has stopped, from an FSM timer or through `ActorContext::dispatcher`
 pekko_source: >-
   `actor/src/main/scala/org/apache/pekko/actor/FSM.scala:138-150, 901-904`
   (a timer is a task of the scheduler on `context.dispatcher`),
+  `actor/src/main/scala/org/apache/pekko/actor/ActorCell.scala:177`
+  (`ActorContext.dispatcher` is the `PinnedDispatcher` itself),
   `actor/src/main/scala/org/apache/pekko/dispatch/PinnedDispatcher.scala:28-60`
   (a pinned dispatcher is a `Dispatcher` with one thread),
   `actor/src/main/scala/org/apache/pekko/dispatch/Dispatcher.scala:52-66, 103-118, 135-139`
@@ -15,10 +17,14 @@ current_behavior: >-
   timer then (`timing/pool_slot_executor.rs`). In Pekko a new thread of the pinned
   dispatcher sends it. The message becomes a dead letter in both. No counted case
   observes the difference, because none compares the thread that sends it.
+  `ActorContext::dispatcher` hands out the same executor, so a task that somebody
+  gives it after the actor has stopped, such as a later poll of a `DetachedFuture`,
+  runs on the default dispatcher, too.
 issue: '#2399'
 resolution_plan: >-
   Give a pinned actor a dispatcher that makes its executor with the first task and
   shuts it down after the `shutdown-timeout` (`LazyDispatcherExecutor::pinned`), as
-  #2399 asks, let the executor of the actor's timers hold that dispatcher, and delete
+  #2399 asks, let the executor of the actor's timers and `ActorContext::dispatcher` hold that
+  dispatcher, and delete
   this entry.
 status: open
