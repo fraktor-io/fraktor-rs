@@ -31,13 +31,6 @@
 //   `watching` of all function references of a system (`function_watching`), and
 //   another one holds who watches them (`non_cell_watched_by`). Both are behind the
 //   lock of the actor table (`docs/pekko-differences/2440-actor-table-per-system.yaml`).
-// - The kernel refuses a watch of a reference that has stopped. Pekko sends the
-//   `Watch`, and the notice goes to the dead letters (958-964, 1038-1046).
-// - `ActorSystem::watch` can make a reference watch a target from outside. Pekko
-//   only logs a warning (979-984).
-//
-// The last two are to go, and the model leaves them out (#2624,
-// `docs/pekko-differences/2624-function-ref-watches.yaml`).
 //
 // The owner of the reference makes one call after the other. The model leaves out
 // an actor that waits for its children before it ends. Until then such an actor
@@ -147,7 +140,7 @@ module function_ref_watch {
       calls' = calls.tail(),
       queue' = if (waits) queue.append(message) else queue,
       target' = if (waits or target.ended) target else target.handle(message),
-      notices' = notices + (if (target.ended and message == AddWatcher) 1 else 0),
+      notices' = notices + (if (target.ended and message == AddWatcher and isLive) 1 else 0),
       isOffInTime' = (message == RemWatcher and not(isAsked) and not(target.ended)),
       isReference' = isReference,
       isElsewhere' = isElsewhere,
@@ -246,7 +239,7 @@ module function_ref_watch {
 
   // Whoever still watches hears of the end, and whoever has stopped does not.
   val hearsOfTheEnd = and {
-    over and target.ended and watching implies notices > before,
+    over and target.ended and watching and isLive implies notices > before,
     not(isLive) implies notices == before,
   }
 
@@ -272,4 +265,16 @@ module function_ref_watch {
     .expect(target.ended and target.owes == 0)
     .then(send)
     .expect(notices == 1 and over and invariant)
+
+  // #2624: a stopped function reference still sends Watch, and the notice goes
+  // to dead letters rather than the replaced function.
+  run stoppedReferenceWatchesTargetTest = initWith([Stop, Watch], false, false)
+    .then(note)
+    .then(send)
+    .then(note)
+    .then(send)
+    .then(askToEnd)
+    .then(runTarget)
+    .then(tell)
+    .expect(not(isLive) and notices == 0 and over and invariant)
 }

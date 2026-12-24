@@ -1723,10 +1723,13 @@ impl SharedTables {
   /// (`ActorRef.scala:973-988`, `:1007-1022`).
   fn route_non_cell_system_message(&self, target: &ActorRef, message: SystemMessage) {
     match message {
-      | SystemMessage::Watch { watchee, watcher } if target == &watcher && target != &watchee && self.owns(target) => {
+      | SystemMessage::Watch { watchee, watcher }
+        if !target.is_function_ref() && target == &watcher && target != &watchee && self.owns(target) =>
+      {
         self.non_cell_watch(target, &watchee);
       },
-      | SystemMessage::Unwatch { watchee, watcher } if target == &watcher && target != &watchee && self.owns(target) =>
+      | SystemMessage::Unwatch { watchee, watcher }
+        if !target.is_function_ref() && target == &watcher && target != &watchee && self.owns(target) =>
       {
         self.non_cell_unwatch(target, &watchee);
       },
@@ -1746,8 +1749,10 @@ impl SharedTables {
   ///
   /// A `Watch` that finds the target ended is answered at once. Pekko's
   /// `FunctionRef` answers for itself, with `existenceConfirmed = true`
-  /// (`ActorRef.scala:966-999`). For everything else the dead letters answer, as
-  /// for an actor that has gone, with `false` (`:717-724`).
+  /// (`ActorRef.scala:966-999`), rejects externally triggered watches with a
+  /// warning (`:979-984`), and logs an error on self-watch (`:985-988`). For
+  /// everything else the dead letters answer, as for an actor that has gone,
+  /// with `false` (`:717-724`).
   fn non_cell_add_watcher(&self, target: &ActorRef, watchee: ActorRef, watcher: ActorRef) {
     if watchee == *self.dead_letters {
       return;
@@ -1755,12 +1760,35 @@ impl SharedTables {
     if target.is_detached() {
       return;
     }
-    let answer_dwn = self.inner.with(|s| {
+    enum AddOutcome {
+      Done,
+      AnswerTerminated,
+      WarnExternal,
+      ErrorIllegal,
+    }
+    let outcome = self.inner.with(|s| {
       let live_function = s.function_refs.contains(target);
       let untold_guardian = (self.builtin_user_guardian() == Some(target) && !s.lifecycle.is_told(Guardian::User))
         || (target == &self.system_guardian && !s.lifecycle.is_told(Guardian::System))
         || (target == &self.root_guardian && !s.lifecycle.is_told(Guardian::Root));
-      if live_function || untold_guardian {
+      if live_function && target.is_function_ref() {
+        let watchee_self = &watchee == target;
+        let watcher_self = &watcher == target;
+        if watchee_self && !watcher_self {
+          if !s
+            .non_cell_watched_by
+            .iter()
+            .any(|(held, held_watcher)| Self::same_watch_target(held, &watchee) && held_watcher == &watcher)
+          {
+            s.non_cell_watched_by.push((watchee.clone(), watcher.clone()));
+          }
+          AddOutcome::Done
+        } else if !watchee_self && watcher_self {
+          AddOutcome::WarnExternal
+        } else {
+          AddOutcome::ErrorIllegal
+        }
+      } else if live_function || untold_guardian {
         if watchee != watcher
           && !s
             .non_cell_watched_by
@@ -1769,30 +1797,69 @@ impl SharedTables {
         {
           s.non_cell_watched_by.push((watchee.clone(), watcher.clone()));
         }
-        false
+        AddOutcome::Done
+      } else if watcher != *self.dead_letters {
+        AddOutcome::AnswerTerminated
       } else {
-        watcher != *self.dead_letters
+        AddOutcome::Done
       }
     });
-    if answer_dwn {
-      let existence_confirmed = target.is_function_ref();
-      self.send_system_message(
-        &watcher,
-        SystemMessage::DeathWatchNotification { actor: watchee, existence_confirmed, address_terminated: false },
-      );
+    match outcome {
+      | AddOutcome::Done => {},
+      | AddOutcome::WarnExternal => {
+        let message = format!("externally triggered watch from {watcher} to {watchee} is illegal on FunctionRef");
+        self.publish_warning(target, &message);
+      },
+      | AddOutcome::ErrorIllegal => {
+        let message = format!("BUG: illegal Watch({watchee},{watcher}) for {target}");
+        self.publish_error(target, &message);
+      },
+      | AddOutcome::AnswerTerminated => {
+        let existence_confirmed = target.is_function_ref();
+        let actor = if target.is_function_ref() { target.clone() } else { watchee };
+        self.send_system_message(
+          &watcher,
+          SystemMessage::DeathWatchNotification { actor, existence_confirmed, address_terminated: false },
+        );
+      },
     }
   }
 
   /// Handles an `Unwatch` for a target without a local mailbox: only a live
   /// function reference or an untold guardian holds a table to change, and
-  /// every other target ignores the message.
+  /// every other target ignores the message (`ActorRef.scala:1001-1026`).
   fn non_cell_rem_watcher(&self, target: &ActorRef, watchee: ActorRef, watcher: ActorRef) {
-    let removed: Vec<(ActorRef, ActorRef)> = self.inner.with(|s| {
+    enum RemOutcome {
+      Done,
+      WarnExternal,
+      ErrorIllegal,
+    }
+    let (removed, outcome): (Vec<(ActorRef, ActorRef)>, RemOutcome) = self.inner.with(|s| {
       let live_function = s.function_refs.contains(target);
       let untold_guardian = (self.builtin_user_guardian() == Some(target) && !s.lifecycle.is_told(Guardian::User))
         || (target == &self.system_guardian && !s.lifecycle.is_told(Guardian::System))
         || (target == &self.root_guardian && !s.lifecycle.is_told(Guardian::Root));
-      if live_function || untold_guardian {
+      if live_function && target.is_function_ref() {
+        let watchee_self = &watchee == target;
+        let watcher_self = &watcher == target;
+        if watchee_self && !watcher_self {
+          let mut kept = Vec::with_capacity(s.non_cell_watched_by.len());
+          let mut dropped = Vec::new();
+          for pair in mem::take(&mut s.non_cell_watched_by) {
+            if Self::same_watch_target(&pair.0, &watchee) && pair.1 == watcher {
+              dropped.push(pair);
+            } else {
+              kept.push(pair);
+            }
+          }
+          s.non_cell_watched_by = kept;
+          (dropped, RemOutcome::Done)
+        } else if !watchee_self && watcher_self {
+          (Vec::new(), RemOutcome::WarnExternal)
+        } else {
+          (Vec::new(), RemOutcome::ErrorIllegal)
+        }
+      } else if live_function || untold_guardian {
         let mut kept = Vec::with_capacity(s.non_cell_watched_by.len());
         let mut dropped = Vec::new();
         for pair in mem::take(&mut s.non_cell_watched_by) {
@@ -1803,12 +1870,23 @@ impl SharedTables {
           }
         }
         s.non_cell_watched_by = kept;
-        dropped
+        (dropped, RemOutcome::Done)
       } else {
-        Vec::new()
+        (Vec::new(), RemOutcome::Done)
       }
     });
     drop(removed);
+    match outcome {
+      | RemOutcome::Done => {},
+      | RemOutcome::WarnExternal => {
+        let message = format!("externally triggered unwatch from {watcher} to {watchee} is illegal on FunctionRef");
+        self.publish_warning(target, &message);
+      },
+      | RemOutcome::ErrorIllegal => {
+        let message = format!("BUG: illegal Unwatch({watchee},{watcher}) for {target}");
+        self.publish_error(target, &message);
+      },
+    }
   }
 
   /// Delivers a `DeathWatchNotification` to a watcher without a cell.
@@ -1840,7 +1918,7 @@ impl SharedTables {
     let (existence_confirmed, address_terminated) = if registration.is_some() && !through_function_table {
       // `ActorSystem::watch` alone set the watch, so `target` stands in for an actor.
       (existence_confirmed, address_terminated)
-    } else if through_function_table || is_live_function {
+    } else if through_function_table || is_live_function || target.is_function_ref() {
       // Pekko's `FunctionRef` hands every notice on with these flags, also one
       // that it no longer waits for, and goes on watching (`ActorRef.scala:879-880`).
       (true, false)
@@ -8227,7 +8305,8 @@ impl SharedTables {
   }
 
   /// Tells the end of `target` to `watched_by`, whom the caller took from its
-  /// watchers.
+  /// watchers: remote watchers first, then local watchers
+  /// (`ActorRef.scala:918-928`).
   pub(super) fn tell_non_cell_watchers(
     &self,
     target: &ActorRef,
@@ -8235,9 +8314,15 @@ impl SharedTables {
     existence_confirmed: bool,
     address_terminated: bool,
   ) {
-    for (_, watcher) in watched_by {
+    for (_, watcher) in watched_by.iter().filter(|(_, watcher)| !self.owns(watcher)) {
       self.send_system_message(
-        &watcher,
+        watcher,
+        SystemMessage::DeathWatchNotification { actor: target.clone(), existence_confirmed, address_terminated },
+      );
+    }
+    for (_, watcher) in watched_by.iter().filter(|(_, watcher)| self.owns(watcher)) {
+      self.send_system_message(
+        watcher,
         SystemMessage::DeathWatchNotification { actor: target.clone(), existence_confirmed, address_terminated },
       );
     }

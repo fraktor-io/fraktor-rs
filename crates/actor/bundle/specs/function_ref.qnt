@@ -362,12 +362,9 @@ module function_ref {
   }
 
   // A function ref registered in the delivery table as the watcher
-  // of another ref, as `ActorSystem::watch` with a function ref as
-  // the watcher does. Together with `watchByRef`, this is the state
-  // in which one watcher sits in both tables: `watchersOf` unions
-  // the two sets, so the end is told once, and the one notice is
-  // the function table's, whose sender is the ended ref itself
-  // (re-review 2, low 3 of #192).
+  // External `ActorSystem::watch` with a FunctionRef as the watcher is
+  // illegal on FunctionRef and ignored (`ActorRef.scala:985-989`, #2624):
+  // it logs a warning and does not add `(w, r)` to `deliveryWatchers`.
   action watchByRefDelivery(w: int, r: int): bool = all {
     keepStopVars,
     stopper == -1,
@@ -375,7 +372,7 @@ module function_ref {
     registered.contains(r),
     lastAction' = WatchByRefDelivery({ w: w, r: r }),
     keepSenderVars,
-    deliveryWatchers' = deliveryWatchers.union(Set((w, r))),
+    deliveryWatchers' = deliveryWatchers,
     registered' = registered,
     parentOf' = parentOf,
     ownedKeys' = ownedKeys,

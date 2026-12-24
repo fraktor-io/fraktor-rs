@@ -901,7 +901,10 @@ impl Driver for FunctionRefDriver {
         let target = self.frefs[r].1.as_actor_ref();
         self.executor().watch(&watcher, &target);
         self.executor().run_until_idle();
-        self.delivery_watchers.insert((w as i64, r as i64));
+        assert!(
+          !self.executor().is_watching(&watcher, &target),
+          "externally triggered watch on a FunctionRef is ignored (ActorRef.scala:985-989, #2624)"
+        );
       },
       | "UnwatchByRef" => {
         let w = pick_i64(step, "w")? as usize;
