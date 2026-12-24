@@ -437,9 +437,8 @@ fn calling_thread_router_head_enqueue_may_stop_its_actor() {
   in_a_child_process("calling_thread_router_head_enqueue_may_stop_its_actor", || {
     let mut stage = Stage::new();
     let (events, plan) = (Arc::clone(&stage.events), Arc::clone(&stage.plan));
-    let watcher_events = Arc::clone(&events);
-    let watcher = stage.system.actor_of(Props::new(move || Watcher(Arc::clone(&watcher_events))));
-    let router_props = Props::new(move || Child(Arc::clone(&events)))
+    let watcher = stage.system.actor_of(Props::new(move || Watcher(Arc::clone(&events))));
+    let router_props = Props::new(|| Bystander)
       .with_router(RouterConfig::new(PoolKind::RoundRobin, 1).with_router_dispatcher(ROUTER_HEAD_DISPATCHER));
     let start = plan.start.lock().unwrap();
     let router = stage.system.actor_of(router_props);
@@ -479,10 +478,9 @@ fn enqueue_of_a_kept_message_may_stop_its_actor() {
   in_a_child_process("enqueue_of_a_kept_message_may_stop_its_actor", || {
     let mut stage = Stage::new();
     let (events, plan) = (Arc::clone(&stage.events), Arc::clone(&stage.plan));
-    let watcher_events = Arc::clone(&events);
-    let watcher = stage.system.actor_of(Props::new(move || Watcher(Arc::clone(&watcher_events))));
+    let watcher = stage.system.actor_of(Props::new(move || Watcher(Arc::clone(&events))));
     let start = plan.start.lock().unwrap();
-    let actor = stage.system.actor_of(Props::new(move || Child(Arc::clone(&events))).with_mailbox(MAILBOX));
+    let actor = stage.system.actor_of(Props::new(|| Bystander).with_mailbox(MAILBOX));
     stage.plan.own.set(actor.clone()).ok().unwrap();
     watcher.tell(actor.clone(), stage.system.dead_letters());
     stage.expect("watching");
