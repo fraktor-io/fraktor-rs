@@ -1,0 +1,13 @@
+{
+  "spec": "crates/actor/bundle/specs/mailbox_throughput.qnt",
+  "source": "crates/actor/bundle/tests/mailbox_contract/shared_thread.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor",
+  "role": "negative",
+  "mode": "quint-connect",
+  "package": "fraktor-actor",
+  "target": "mailbox_contract",
+  "test": "shared_thread::two_actors_on_one_thread_differ_from_each_broken_turn",
+  "job": "quint",
+  "step": "Actor bundle MBT"
+}

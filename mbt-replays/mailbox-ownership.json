@@ -1,0 +1,17 @@
+{
+  "spec": "crates/actor/bundle/specs/mailbox_ownership.qnt",
+  "source": "crates/actor/bundle/tests/mailbox_contract/separate_mailboxes.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor",
+  "role": "positive",
+  "mode": "quint-connect",
+  "negative_controls": [
+    "mailbox-ownership-mutants",
+    "mailbox-ownership-early-start"
+  ],
+  "package": "fraktor-actor",
+  "target": "mailbox_contract",
+  "test": "separate_mailboxes::two_actors_on_a_fork_join_pool_have_mailboxes_of_their_own",
+  "job": "quint",
+  "step": "Actor bundle MBT"
+}

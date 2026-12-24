@@ -497,6 +497,9 @@
     "actor/src/main/scala/org/apache/pekko/dispatch/AbstractDispatcher.scala": {
       "lines": 626
     },
+    "actor/src/main/scala/org/apache/pekko/dispatch/BalancingDispatcher.scala": {
+      "lines": 125
+    },
     "actor/src/main/scala/org/apache/pekko/dispatch/Dispatcher.scala": {
       "lines": 195
     },
@@ -506,8 +509,29 @@
     "actor/src/main/scala/org/apache/pekko/dispatch/Mailboxes.scala": {
       "lines": 322
     },
+    "actor/src/main/scala/org/apache/pekko/dispatch/ThreadPoolBuilder.scala": {
+      "lines": 321
+    },
     "actor/src/main/scala/org/apache/pekko/util/BoundedBlockingQueue.scala": {
       "lines": 299
+    },
+    "docs/src/main/paradox/actors.md": {
+      "lines": 1262
+    },
+    "docs/src/main/paradox/general/actors.md": {
+      "lines": 177
+    },
+    "docs/src/main/paradox/general/message-delivery-reliability.md": {
+      "lines": 361
+    },
+    "docs/src/main/paradox/general/supervision.md": {
+      "lines": 135
+    },
+    "docs/src/main/paradox/routing.md": {
+      "lines": 1036
+    },
+    "docs/src/main/paradox/typed/interaction-patterns.md": {
+      "lines": 565
     }
   },
   "ref": "v2.0.0"

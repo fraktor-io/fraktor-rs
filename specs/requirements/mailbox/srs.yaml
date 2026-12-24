@@ -95,3 +95,14 @@ requirements:
     sources:
       - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:538-562
       - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:677-690
+  - id: SRS-MBX-011
+    parent: SRS-MBX-000
+    title: 利用者がメールボックスに頼れる契約
+    description: 1 つのアクターはメッセージを 1 度に 1 つずつ処理し、メッセージを並べ替えないメールボックスでは送り手ごとの送信の順に処理し、有界の待ちを持たないメールボックス（無界か、pushTimeOut が 0 の有界）への送信は受け手の状態によらずに戻り、失敗・再開・再起動・停止をまたいでも待っているメッセージの行き先が決まること。普通のアクターはメールボックスを 1 つずつ持ち、BalancingPool の仲間だけが 1 つを分け合うこと。
+    status: reverse-draft
+    sources:
+      - docs/src/main/paradox/general/actors.md:58-62
+      - docs/src/main/paradox/general/actors.md:128-139
+      - docs/src/main/paradox/general/message-delivery-reliability.md:108-131
+      - docs/src/main/paradox/typed/interaction-patterns.md:26-30
+      - docs/src/main/paradox/routing.md:341-353
