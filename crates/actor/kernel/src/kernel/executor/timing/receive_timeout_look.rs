@@ -14,17 +14,18 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Looks at the receive timeouts of actors that run on threads when a deadline
-//! comes, though no actor runs (#36).
+//! Looks at the receive timeouts of actors that can run without driving when a
+//! deadline comes, though no actor runs (#36, #2519).
 //!
 //! Pekko books a task on the scheduler for each actor that waits for a
 //! `ReceiveTimeout` (`ReceiveTimeout.scala:74-78`). Here the executor's index
 //! judges every deadline, because a system without threads has nothing else to
 //! judge them, and the scheduler holds one task that looks at the index at the
-//! earliest deadline. The task only hands each message to the dispatcher of its
-//! actor, which puts it in the mailbox (#2493). An actor of a calling-thread
-//! dispatcher is left out
-//! (`docs/pekko-differences/2519-receive-timeout-calling-thread.yaml`).
+//! earliest deadline. For pool actors the task hands each message to the
+//! dispatcher of its actor, which puts it in the mailbox (#2493); for
+//! calling-thread actors it sends the message inline on the scheduler's timer
+//! thread (`LightArrayRevolverScheduler.scala:403-414`,
+//! `CallingThreadDispatcher.scala:248`, #2519).
 
 use alloc::boxed::Box;
 use core::time::Duration;
@@ -59,9 +60,15 @@ enum LookStep {
 }
 
 impl ExecutorState {
-  /// Returns whether `key`'s actor runs on the threads of a dispatcher.
-  fn runs_on_threads(&self, key: ActorKey) -> bool {
-    self.actors.get(&key).is_some_and(|entry| entry.mailbox.pool_slot().is_some())
+  /// Returns whether `key`'s actor can run without somebody driving the system:
+  /// either on a dispatcher's thread pool or on a calling-thread dispatcher
+  /// (whose task runs inline on the scheduler's timer thread, matching
+  /// `CallingThreadDispatcher.executeTask`, `CallingThreadDispatcher.scala:248`).
+  fn runs_without_driving(&self, key: ActorKey) -> bool {
+    self
+      .actors
+      .get(&key)
+      .is_some_and(|entry| entry.mailbox.pool_slot().is_some() || entry.mailbox.runs_on_calling_thread())
   }
 
   fn request_look(
@@ -79,9 +86,10 @@ impl ExecutorState {
     Some(LookRequest { due, replaced, task: LookTask { shared: self.self_shared.clone(), token } })
   }
 
-  /// Takes the first deadline of an actor on threads if it has come by `now`.
+  /// Takes the first deadline of an actor that runs without driving if it has
+  /// come by `now`.
   fn look_step(&mut self, now: Duration, scheduler: &LightArrayRevolverScheduler) -> LookStep {
-    let first = self.receive_timeout_index.iter().find(|(_, &(key, _))| self.runs_on_threads(key));
+    let first = self.receive_timeout_index.iter().find(|(_, &(key, _))| self.runs_without_driving(key));
     let Some((&row, _)) = first else {
       return LookStep::Rest(None);
     };
@@ -104,7 +112,9 @@ impl SharedTables {
     now: Duration,
   ) -> Option<LookRequest> {
     let &(deadline, _) = state.receive_timeout_indexed.get(&key)?;
-    if state.receive_timeout_booking.covers(deadline) || !self.scheduler.drives_itself() || !state.runs_on_threads(key)
+    if state.receive_timeout_booking.covers(deadline)
+      || !self.scheduler.drives_itself()
+      || !state.runs_without_driving(key)
     {
       return None;
     }

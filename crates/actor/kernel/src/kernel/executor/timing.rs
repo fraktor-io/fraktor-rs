@@ -16,6 +16,8 @@
 
 //! Clocks, timers, and timeouts the executor tracks for its actors.
 
+#[cfg(test)]
+mod calling_thread_timeout_mbt_test;
 mod clock_generation;
 #[cfg(test)]
 mod failed_handler_test;
