@@ -84,8 +84,7 @@ fn name(envelope: &Envelope) -> String {
 fn bounded_mailbox(push_time_out: Duration) -> (Arc<BlockingBoundedQueue>, Arc<Mailbox<Keeper>>) {
   let queue = Arc::new(BlockingBoundedQueue::new(CAPACITY, push_time_out, &SpinLockFactory));
   let as_queue: Arc<dyn MessageQueue> = queue.clone();
-  let mailbox =
-    Arc::new(Mailbox::new(Keeper::default(), as_queue, RunLimits::new(Throughput::new(5)), &SpinLockFactory));
+  let mailbox = Arc::new(Mailbox::new(Keeper::default(), as_queue, RunLimits::new(Throughput::new(5))));
   (queue, mailbox)
 }
 
@@ -98,7 +97,7 @@ fn full_mailbox_with_sender_waiting() -> (Arc<BlockingBoundedQueue>, Arc<Mailbox
   assert!(mailbox.enqueue(envelope("a")).is_ok(), "the first envelope fits");
   let sender = {
     let mailbox = Arc::clone(&mailbox);
-    thread::spawn(move || mailbox.enqueue(envelope("b")).err().map(|refused| name(&refused)))
+    thread::spawn(move || mailbox.enqueue(envelope("b")).err().map(|refused| name(&refused.into_one())))
   };
   thread::sleep(dilated(SETTLE));
   (queue, mailbox, sender)
@@ -125,7 +124,7 @@ fn a_sender_waiting_on_a_full_mailbox_is_turned_away_once_it_closes() {
 fn a_sender_on_a_full_mailbox_gets_the_envelope_back_once_its_push_time_out_passed() {
   let (_queue, mailbox) = bounded_mailbox(Duration::from_millis(50));
   assert!(mailbox.enqueue(envelope("a")).is_ok(), "the first envelope fits");
-  let refused = mailbox.enqueue(envelope("b")).expect_err("the push time-out passed");
+  let refused = mailbox.enqueue(envelope("b")).expect_err("the push time-out passed").into_one();
   assert_eq!(name(&refused), "b");
 }
 
@@ -246,8 +245,7 @@ impl PushWaitDriver {
   fn with_timeout(timeout: PushTimeout) -> Self {
     let queue = Arc::new(BlockingBoundedQueue::with_push_timeout(CAPACITY, timeout, &SpinLockFactory));
     let as_queue: Arc<dyn MessageQueue> = queue.clone();
-    let mailbox =
-      Arc::new(Mailbox::new(Keeper::default(), as_queue, RunLimits::new(Throughput::new(5)), &SpinLockFactory));
+    let mailbox = Arc::new(Mailbox::new(Keeper::default(), as_queue, RunLimits::new(Throughput::new(5))));
     let senders = SENDERS
       .iter()
       .map(|w| ((*w).to_string(), Waiting { phase: Phase::Idle, envelope: None, signal: None }))
@@ -287,6 +285,12 @@ impl PushWaitDriver {
       },
       | Offer::Closed(refused) => {
         self.dead.push(name(&refused));
+        (Phase::Done, None)
+      },
+      | Offer::LateDrained(late) => {
+        for refused in late {
+          self.dead.push(name(&refused));
+        }
         (Phase::Done, None)
       },
       | Offer::Full(refused) => (Phase::Gap, Some(refused)),

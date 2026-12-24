@@ -106,7 +106,6 @@ fn member(team: &Arc<BalancingTeam<Worker>>) -> Arc<Mailbox<Worker>> {
   let mailbox = Mailbox::for_actor(
     Arc::clone(team.queue()),
     RunLimits::new(Throughput::new(1)),
-    &LoomLockFactory,
     Weak::new(),
     Arc::new(|_refused: Envelope| {}),
   )

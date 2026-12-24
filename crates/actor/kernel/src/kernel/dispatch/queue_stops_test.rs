@@ -47,8 +47,6 @@ pub(super) fn mismatch(what: String) -> io::Error {
 /// Where a thread of a replay stops.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum At {
-  /// About to enter the gate of the mailbox.
-  Gate,
   /// Inside `classify`.
   Classify,
   /// Inside the queue, which does not hold the message yet.
@@ -57,6 +55,8 @@ pub(super) enum At {
   HasPut,
   /// Inside `drain`, before the queue gives anything away.
   Drain,
+  /// Inside `drain`, after the queue emptied itself and before returning.
+  HasDrained,
 }
 
 struct Stops {
@@ -83,8 +83,17 @@ pub(super) fn stop(at: At) -> bool {
 /// A thread that works on the mailbox and stops on its way.
 pub(super) struct Stopping<T> {
   reached: mpsc::Receiver<At>,
-  go_on: mpsc::Sender<()>,
-  thread: JoinHandle<T>,
+  go_on: Option<mpsc::Sender<()>>,
+  thread: Option<JoinHandle<T>>,
+}
+
+impl<T> Drop for Stopping<T> {
+  fn drop(&mut self) {
+    drop(self.go_on.take());
+    if let Some(thread) = self.thread.take() {
+      drop(thread.join());
+    }
+  }
 }
 
 impl<T: Send + 'static> Stopping<T> {
@@ -97,7 +106,7 @@ impl<T: Send + 'static> Stopping<T> {
       drop(STOPS.take());
       done
     });
-    Self { reached, go_on, thread }
+    Self { reached, go_on: Some(go_on), thread: Some(thread) }
   }
 
   /// Waits for the next stop of the thread, or `None` once it has done its work.
@@ -111,13 +120,14 @@ impl<T: Send + 'static> Stopping<T> {
 
   /// Lets the thread go on to its next stop.
   pub(super) fn goes_on(&self) -> Result<Option<At>> {
-    self.go_on.send(())?;
+    self.resume()?;
     self.next_stop()
   }
 
-  /// Returns where the thread has stopped by now, without waiting for it.
-  pub(super) fn has_stopped(&self) -> Option<At> {
-    self.reached.try_recv().ok()
+  /// Lets the thread continue without waiting for its next stop or exit.
+  pub(super) fn resume(&self) -> Result {
+    self.go_on.as_ref().ok_or_else(|| mismatch("the thread has already ended".into()))?.send(())?;
+    Ok(())
   }
 
   /// Lets the thread go on from `at` to its end, and returns what it did.
@@ -133,8 +143,14 @@ impl<T: Send + 'static> Stopping<T> {
   }
 
   /// Returns what the thread did, once it has no stop left.
-  pub(super) fn ends(self) -> Result<T> {
-    self.thread.join().map_err(|_| mismatch("the thread panicked".into()).into())
+  pub(super) fn ends(mut self) -> Result<T> {
+    drop(self.go_on.take());
+    self
+      .thread
+      .take()
+      .ok_or_else(|| mismatch("the thread was already joined".into()))?
+      .join()
+      .map_err(|_| mismatch("the thread panicked".into()).into())
   }
 }
 
@@ -181,16 +197,16 @@ impl WayBack {
   /// message to the queue's own mailbox. An open mailbox takes it; it is
   /// taken off again, so that the run has only normal messages to look at.
   ///
-  /// The message takes no gate, but a run that it starts on the same thread
-  /// does, as on the calling-thread dispatcher. So the queue enters the gate
-  /// first, and gets no answer from a mailbox that holds it around the call.
-  pub(super) fn call_back(&self, at: At) {
+  /// The mailbox holds no lock around any call into its queue (#2439), so
+  /// probing the cell slot and sending a system message always returns.
+  /// Returns whether this thread stopped at `at`.
+  pub(super) fn call_back(&self, at: At) -> bool {
     if !stop(at) {
-      return;
+      return false;
     }
     let mailbox = self.mailbox.get().and_then(Weak::upgrade).expect("the mailbox of the queue");
     let stops = STOPS.take();
-    mailbox.gate.with(|_| {});
+    let _ = mailbox.has_cell();
     let answer = match mailbox.system_enqueue(SystemMessage::Suspend) {
       | Ok(()) => {
         drop(mailbox.system.take());
@@ -200,6 +216,16 @@ impl WayBack {
     };
     STOPS.set(stops);
     *self.answer.lock().unwrap() = answer;
+    true
+  }
+
+  /// Runs `body` with this thread's `STOPS` paused so re-entrant sends do not
+  /// trigger outer queue stops.
+  pub(super) fn without_stops<R>(body: impl FnOnce() -> R) -> R {
+    let stops = STOPS.take();
+    let result = body();
+    STOPS.set(stops);
+    result
   }
 }
 
@@ -261,7 +287,9 @@ impl MessageQueue for CallingQueue {
 
   fn drain(&self) -> Vec<Envelope> {
     self.way_back.call_back(At::Drain);
-    self.queue.drain()
+    let drained = self.queue.drain();
+    stop(At::HasDrained);
+    drained
   }
 
   fn closes_on_drain(&self) -> bool {

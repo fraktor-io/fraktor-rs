@@ -356,7 +356,6 @@ fn probed_mailbox(pool: &Pool) -> (Arc<Mailbox<Probe>>, Arc<DropLog>) {
     Mailbox::for_actor(
       Arc::new(UnboundedQueue::new(&SpinLockFactory)),
       RunLimits::new(Throughput::new(5)),
-      &SpinLockFactory,
       Arc::downgrade(&pool.manual),
       Mailbox::<Probe>::recording_refused_route(),
     )

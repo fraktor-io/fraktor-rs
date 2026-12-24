@@ -22,16 +22,16 @@ mod cell;
 mod cell_slot;
 mod close_drain;
 mod dispatcher_observer;
-mod gate;
 mod next;
 mod offer;
 mod processing_guard;
+mod refused;
 mod reservation_tracker;
+mod routing_startup;
 mod run;
 mod run_outcome;
 mod run_ref;
 mod run_report;
-mod sender_admissions;
 mod status;
 mod system_batch_guard;
 mod waiting_run;
@@ -53,11 +53,10 @@ use crate::kernel::{
   message::Envelope,
   sync::{
     atomic_list::{AtomicList, EarliestFirst},
-    Arc, LockCell, Weak,
+    Arc, Weak,
   },
 };
 use fraktor_actor_port::supervision::FailureCatcher;
-use fraktor_actor_port::sync::LockFactory;
 use fraktor_actor_port::PanicPayload;
 
 pub(crate) use acquire_cell::AcquireCell;
@@ -65,15 +64,16 @@ pub(crate) use cell::MailboxCell;
 pub(crate) use cell_slot::CellSlot;
 pub(crate) use close_drain::CloseDrain;
 use dispatcher_observer::DispatcherObserver;
-pub(crate) use gate::MailboxGate;
 pub(crate) use next::Next;
+use offer::Offer;
 use processing_guard::ProcessingGuard;
+pub(crate) use refused::Refused;
 pub(crate) use reservation_tracker::ReservationTracker;
+use routing_startup::RoutingStartup;
 pub(crate) use run::MailboxRun;
 pub(crate) use run_outcome::RunOutcome;
 pub(crate) use run_ref::RunRef;
 pub(crate) use run_report::RunReport;
-pub(crate) use sender_admissions::SenderAdmissions;
 pub(crate) use status::MailboxStatus;
 use system_batch_guard::SystemBatchGuard;
 use waiting_run::WaitingRun;
@@ -82,30 +82,32 @@ use waiting_run::WaitingRun;
 #[path = "mailbox_test.rs"]
 mod tests;
 
-/// The mailbox of one actor: its status, the gate, its queue of normal
-/// messages, its list of system messages, and the actor itself.
+/// The mailbox of one actor: its lock-free status word, its atomic cell slot,
+/// its queue of normal messages, its lock-free list of system messages, and its
+/// scheduling state.
 ///
-/// Mirrors `org.apache.pekko.dispatch.Mailbox`.
-/// The behaviour of the status and of scheduling is the fixed mailbox of
-/// `specs/mailbox_scheduling.qnt`.
+/// Mirrors `org.apache.pekko.dispatch.Mailbox` (`Mailbox.scala:77-370`): the
+/// mailbox itself holds no lock. Every state transition (status, system queue,
+/// actor cell slot, startup routing cutover, and waiting run) uses atomic
+/// operations, so a custom queue may call back into its own mailbox from any
+/// method without deadlocking.
 ///
-/// **The gate.** The status says whether the mailbox is closed, and the gate
-/// guards the close. A queue that [closes on its
-/// drain](MessageQueue::closes_on_drain), as the default one does, knows of the
-/// close too, because only a close drains it. No other queue does. A mailbox of
-/// a balancing team shares its queue with the team: a sender puts the message on
-/// the shared queue without looking at the gate, and closing leaves the shared
-/// queue to the rest of the team (Pekko's `BalancingDispatcher.scala:75-90` and
-/// `:106-109`). Until the guardian has started an attached member, a normal
-/// message for it waits in its own mailbox and goes through the gate, as for any
-/// other actor.
+/// **Closing without waiting.** [`close`](Self::close) atomically sets the
+/// closed bit, closes the system-message list and the cell slot, and drains
+/// the queue without waiting for senders inside a custom queue. A queue that
+/// [closes on its drain](MessageQueue::closes_on_drain), as the default one
+/// does, rejects late senders on its own. For any other queue, `close` marks
+/// `drained` with `SeqCst` and performs a conditional second drain if messages
+/// arrived in the gap; any sender whose enqueue finishes after `drained` drains
+/// the late envelopes and routes them to dead letters. A mailbox of a balancing
+/// team shares its queue with the team and leaves it to the rest of the team
+/// (`BalancingDispatcher.scala:75-90`, `:106-109`).
 ///
-/// **System messages.** They lie on a list whose senders take no lock, and
-/// whose front says whether one waits and whether the mailbox still takes
-/// them, as in Pekko's `DefaultSystemMessageQueue` (`Mailbox.scala:487-527`).
-/// The run of the mailbox takes them all at once, and the close leaves the
-/// mark there that turns later ones away. `specs/system_message_list.qnt`
-/// describes the steps.
+/// **System messages.** They lie on a lock-free list whose front says whether
+/// one waits and whether the mailbox still takes them, as in Pekko's
+/// `DefaultSystemMessageQueue` (`Mailbox.scala:487-527`). The run of the
+/// mailbox takes them all at once, and the close leaves the mark there that
+/// turns later ones away. `specs/system_message_list.qnt` describes the steps.
 ///
 /// **Scheduling.** [`try_schedule`](Self::try_schedule) reads whether a run
 /// would have work, then sets the scheduled bit with one `fetch_or`; only the
@@ -126,24 +128,6 @@ mod tests;
 // (docs/pekko-differences/2412-late-send-to-closing-mailbox.yaml). So this is
 // no promise to users, and it is written here and not in the rustdoc
 // (docs/guides/porting-rules.md).
-// A normal send to a mailbox with a settled queue of its own takes no gate,
-// as Pekko's `Mailbox.enqueue` takes no lock (#2325). A queue that closes on
-// its drain, as the default one does, takes the message or hands it back by
-// itself (#95). For any other, `admissions` lets the send on to the queue
-// while the mailbox is open, and `close` waits for it before draining. A
-// mailbox with a queue of its own takes the gate and then the queue's lock;
-// a queue takes the gate only from a call made outside it.
-//
-// A queue may be the user's, and Pekko lets it send any message to its own
-// actor from any call. A system message takes no gate, but a run that it starts
-// on the same thread does, as on the calling-thread dispatcher, and so may a
-// normal message. So the gate is left before the queue classifies an envelope
-// (invariant I16), puts one first, takes one that waited for the actor's start,
-// or is drained (#2528). Three calls of `enqueue_classified` still run inside
-// the gate: a send to a router's head that has not started routing, a send
-// while the queue of an attached actor is being built, and the end of
-// `UnstartedQueue::build_and_move`. A queue that needs the gate from inside one
-// of them panics or never returns. #2439 removes the gate.
 pub(crate) struct Mailbox<C> {
   status: MailboxStatus,
   /// The run that waits for a thread of the mailbox's executor (#105).
@@ -151,10 +135,14 @@ pub(crate) struct Mailbox<C> {
   processing: AtomicBool,
   started: AtomicBool,
   pub(crate) ctd_lock: super::calling_thread::CallingThreadLock,
-  gate: LockCell<MailboxGate<C>>,
-  admissions: SenderAdmissions,
+  /// Lock-free atomic slot owning the actor cell while no run holds it.
+  cell: CellSlot<C>,
+  /// Lock-free startup cutover state for a router head mailbox.
+  routing: RoutingStartup,
+  /// Set with `SeqCst` once [`close`](Self::close) has finished its first
+  /// queue drain, coordinating late senders on non-closing queues.
+  drained: AtomicBool,
   system: AtomicList<SystemMessage>,
-  routing_head: AtomicBool,
   queue: Arc<dyn MessageQueue>,
   /// The balancing team that `queue` belongs to.
   team: Option<Arc<BalancingTeam<C>>>,
@@ -204,11 +192,10 @@ impl<C: MailboxCell> Mailbox<C> {
   pub(crate) fn for_actor(
     queue: Arc<dyn MessageQueue>,
     limits: RunLimits,
-    locks: &dyn LockFactory,
     executor: Weak<ManualExecutor<C>>,
     refused_route: Arc<dyn Fn(Envelope) + Send + Sync>,
   ) -> Self {
-    Self::with_queue(None, queue, None, limits, locks, executor, refused_route)
+    Self::with_queue(None, queue, None, limits, executor, refused_route)
   }
 
   fn with_queue(
@@ -216,24 +203,19 @@ impl<C: MailboxCell> Mailbox<C> {
     queue: Arc<dyn MessageQueue>,
     team: Option<Arc<BalancingTeam<C>>>,
     limits: RunLimits,
-    locks: &dyn LockFactory,
     executor: Weak<ManualExecutor<C>>,
     refused_route: Arc<dyn Fn(Envelope) + Send + Sync>,
   ) -> Self {
-    let slot = match cell {
-      | Some(cell) => CellSlot::Present(cell),
-      | None => CellSlot::Empty,
-    };
     Self {
       status: MailboxStatus::new(),
       waiting: WaitingRun::new(),
       processing: AtomicBool::new(false),
       started: AtomicBool::new(true),
       ctd_lock: super::calling_thread::CallingThreadLock::new(),
-      gate: LockCell::new(locks.new_lock(), "Mailbox::gate", MailboxGate { cell: slot, startup_enqueues: None }),
-      admissions: SenderAdmissions::new(),
+      cell: CellSlot::new(cell),
+      routing: RoutingStartup::open(),
+      drained: AtomicBool::new(false),
       system: AtomicList::new(),
-      routing_head: AtomicBool::new(false),
       queue,
       team,
       is_logger_queue: false,
@@ -299,18 +281,12 @@ impl<C: MailboxCell> Mailbox<C> {
       moved.set(moved.get() + usize::from(put.is_ok()));
       put
     };
-    let offer = |real: &dyn MessageQueue, classified: ClassifiedEnvelope| {
-      // The queue of a team takes it for the others when this member is closed.
-      if self.team.is_some() {
-        return put(real, classified).err();
-      }
-      match self.admissions.admit(classified, |classified| put(real, classified)) {
-        | Ok(offered) => offered.err(),
-        | Err(closed) => Some(closed.into_envelope()),
-      }
-    };
-    let in_gate = |work: &mut dyn FnMut(bool)| self.gate.with(|_| work(self.status.is_closed()));
-    let failure = self.unstarted.as_ref()?.build_and_move(in_gate, offer, put, refused);
+    let failure = self.unstarted.as_ref()?.build_and_move(
+      || self.status.is_closed(),
+      || self.drained.load(Ordering::SeqCst),
+      put,
+      refused,
+    );
     for _ in 0..moved.get() {
       let Some(run) = self.reserve_teammate() else { break };
       if !self.hand_over(ManualTask::Run(run)) {
@@ -321,9 +297,9 @@ impl<C: MailboxCell> Mailbox<C> {
   }
 
   /// Marks a router's head before any sender reaches it: its normal sends
-  /// stay inside the gate, which counts the enqueues of its startup.
+  /// track startup buffering atomically until direct routing opens.
   pub(crate) fn mark_routing_head(&self) {
-    self.routing_head.store(true, Ordering::Release);
+    self.routing.begin_buffering();
   }
 
   /// Holds incoming messages without scheduling until the parent starts the mailbox.
@@ -364,6 +340,11 @@ impl<C: MailboxCell> Mailbox<C> {
     (self.refused_route)(envelope);
   }
 
+  /// Routes every refused envelope in `refused`, attaching `recipient` to each.
+  pub(crate) fn route_refused_all(&self, refused: Refused, recipient: &ActorRef) {
+    refused.for_each(|envelope| self.route_refused(envelope.with_recipient(recipient.clone())));
+  }
+
   /// Runs the refused system-message route on this (the sender's) thread when
   /// the mailbox is closed.
   pub(crate) fn route_refused_system(&self, message: SystemMessage, recipient: ActorRef) {
@@ -381,8 +362,8 @@ impl<C: MailboxCell> Mailbox<C> {
   ///
   /// # Errors
   ///
-  /// Hands the envelope back when [`enqueue`](Self::enqueue) does.
-  pub(crate) fn send(mailbox: &Arc<Self>, envelope: Envelope) -> Result<bool, Envelope> {
+  /// Hands back what [`enqueue`](Self::enqueue) turned away.
+  pub(crate) fn send(mailbox: &Arc<Self>, envelope: Envelope) -> Result<bool, Refused> {
     mailbox.enqueue(envelope)?;
     Ok(Self::reserve_for_message(mailbox).is_none_or(|run| mailbox.hand_over(ManualTask::Run(run))))
   }
@@ -395,11 +376,11 @@ impl<C: MailboxCell> Mailbox<C> {
     mailbox: &Arc<Self>,
     buffering: &AtomicBool,
     envelope: Envelope,
-  ) -> Result<(Option<Envelope>, bool), Envelope> {
+  ) -> Result<(Option<Envelope>, bool), Refused> {
     if !buffering.load(Ordering::Acquire)
       || mailbox.empty_routing_queue_at(buffering).is_some_and(|enqueues| mailbox.open_routing_at(buffering, enqueues))
     {
-      return if mailbox.is_closed() { Err(envelope) } else { Ok((Some(envelope), true)) };
+      return if mailbox.is_closed() { Err(Refused::One(envelope)) } else { Ok((Some(envelope), true)) };
     }
     Self::send_after_routing_check(mailbox, buffering, envelope)
   }
@@ -407,31 +388,44 @@ impl<C: MailboxCell> Mailbox<C> {
   fn send_after_routing_check(
     mailbox: &Arc<Self>,
     buffering: &AtomicBool,
-    envelope: Envelope,
-  ) -> Result<(Option<Envelope>, bool), Envelope> {
-    let mut envelope = envelope;
+    mut envelope: Envelope,
+  ) -> Result<(Option<Envelope>, bool), Refused> {
     let to_route = loop {
       let pointed_before = mailbox.is_pointed();
       let classified = mailbox.queue.classify(envelope);
-      let offered = mailbox.gate.with(|gate| {
-        if mailbox.is_closed() {
-          Err(classified.into_envelope())
-        } else if !buffering.load(Ordering::Relaxed) {
-          Ok(Ok(Some(classified.into_envelope())))
-        } else if mailbox.offers_again(pointed_before) {
-          Ok(Err(classified.into_envelope()))
-        } else {
-          gate.note_normal_enqueue();
-          mailbox.queue.enqueue_classified(classified).map(|()| Ok(None))
-        }
-      })?;
-      match offered {
-        | Ok(to_route) => break to_route,
-        | Err(again) => envelope = again,
+      match mailbox.routing.try_while_buffering(classified, |classified| {
+        mailbox.offer_while_buffering(buffering, classified, pointed_before)
+      }) {
+        | Err(classified) if mailbox.is_closed() => return Err(Refused::One(classified.into_envelope())),
+        | Err(classified) => break Some(classified.into_envelope()),
+        | Ok(result) => match result? {
+          | Ok(to_route) => break to_route,
+          | Err(again) => envelope = again,
+        },
       }
     };
     let dispatched = to_route.is_some() || Self::schedule(mailbox);
     Ok((to_route, dispatched))
+  }
+
+  fn offer_while_buffering(
+    &self,
+    buffering: &AtomicBool,
+    classified: ClassifiedEnvelope,
+    pointed_before: bool,
+  ) -> Result<Result<Option<Envelope>, Envelope>, Refused> {
+    if self.is_closed() {
+      return Err(Refused::One(classified.into_envelope()));
+    }
+    if !buffering.load(Ordering::Acquire) {
+      return Ok(Ok(Some(classified.into_envelope())));
+    }
+    match self.offer_classified_inside_buffering(classified, pointed_before) {
+      | Offer::Accepted => Ok(Ok(None)),
+      | Offer::Closed(refused) | Offer::Full(refused) => Err(Refused::One(refused)),
+      | Offer::LateDrained(late) => Err(Refused::from_vec(late)),
+      | Offer::Repointed(again) => Ok(Err(again)),
+    }
   }
 
   /// Puts a system message on its list and, when this send wins the scheduled
@@ -562,30 +556,26 @@ impl<C: MailboxCell> Mailbox<C> {
     self.started.load(Ordering::Acquire)
   }
 
-  // Observe a custom queue outside the gate. A later enqueue invalidates
-  // the observation, even if that sender has yet to schedule the head.
+  // Observe a custom queue without holding any lock. Any in-flight or later
+  // enqueue invalidates the observation atomically via `self.routing`.
   fn empty_routing_queue_at(&self, buffering: &AtomicBool) -> Option<u64> {
-    if !self.is_started() {
+    if !self.is_started() || !buffering.load(Ordering::Acquire) {
       return None;
     }
-    let enqueues =
-      self.gate.with(|gate| buffering.load(Ordering::Relaxed).then(|| *gate.startup_enqueues.get_or_insert(0)))?;
+    let enqueues = self.routing.snapshot_if_idle()?;
     (!self.has_messages()).then_some(enqueues)
   }
 
   fn open_routing_at(&self, buffering: &AtomicBool, enqueues: u64) -> bool {
-    self.gate.with(|gate| {
-      if gate.startup_enqueues != Some(enqueues)
-        || self.is_closed()
-        || self.has_system_messages()
-        || self.status.is_scheduled()
-      {
-        return false;
-      }
-      gate.startup_enqueues = None;
-      buffering.store(false, Ordering::Release);
-      true
-    })
+    fence(Ordering::SeqCst);
+    if self.is_closed() || self.has_system_messages() || self.status.is_scheduled() {
+      return false;
+    }
+    if !self.routing.try_open_at(enqueues) {
+      return false;
+    }
+    buffering.store(false, Ordering::Release);
+    true
   }
 
   /// Lets a router head that was pointed with nothing buffered route
@@ -593,9 +583,6 @@ impl<C: MailboxCell> Mailbox<C> {
   /// routed cell once `replaceWith` finds the unstarted queue empty
   /// (`RepointableActorRef.scala:224-250`). A head that holds messages keeps
   /// buffering until it has routed them.
-  ///
-  /// The queue is read outside the gate, and an enqueue counted after the
-  /// read keeps the head buffering (invariant I16).
   pub(crate) fn open_routing_if_empty(&self, buffering: &AtomicBool) {
     if let Some(enqueues) = self.prepare_routing_open(buffering) {
       self.finish_routing_open(buffering, enqueues);
@@ -605,21 +592,22 @@ impl<C: MailboxCell> Mailbox<C> {
   /// Snapshots whether the startup queue is empty before `point_and_enqueue_create`
   /// runs, while keeping `buffering` set until [`finish_routing_open`](Self::finish_routing_open).
   pub(crate) fn prepare_routing_open(&self, buffering: &AtomicBool) -> Option<u64> {
-    let enqueues =
-      self.gate.with(|gate| buffering.load(Ordering::Relaxed).then(|| *gate.startup_enqueues.get_or_insert(0)))?;
+    if !buffering.load(Ordering::Acquire) {
+      return None;
+    }
+    let enqueues = self.routing.snapshot_if_idle()?;
     (!self.has_messages()).then_some(enqueues)
   }
 
   /// Clears `buffering` after startup succeeds, unless a normal message arrived
   /// or the mailbox closed since `enqueues` was recorded.
   pub(crate) fn finish_routing_open(&self, buffering: &AtomicBool, enqueues: u64) {
-    self.gate.with(|gate| {
-      if gate.startup_enqueues != Some(enqueues) || self.is_closed() {
-        return;
-      }
-      gate.startup_enqueues = None;
+    if self.is_closed() {
+      return;
+    }
+    if self.routing.try_open_at(enqueues) {
       buffering.store(false, Ordering::Release);
-    });
+    }
   }
 
   /// Starts an actor that has waited for its parent, unless it has started
@@ -729,65 +717,53 @@ impl<C: MailboxCell> Mailbox<C> {
     self.has_bounded_deque
   }
 
-  /// Closes the mailbox and returns what it held: the normal messages (of a balancing team, only
-  /// those kept until the actor starts), the system messages in order, and the parked cell if it
-  /// was in its slot. The caller routes or drops them outside every lock. Closing a closed mailbox returns empty.
+  /// Closes the mailbox without holding any lock or waiting for senders inside
+  /// a custom queue, and returns what it held: the normal messages (of a
+  /// balancing team, only those kept until the actor starts), the system
+  /// messages in order, and the parked cell if it was in its slot. The caller
+  /// routes or drops them. Closing a closed mailbox returns empty.
   pub(crate) fn close(&self) -> CloseDrain<C> {
     // A member leaves its team before it closes, as `unregister` does
     // (`BalancingDispatcher.scala:100-104`).
     if let Some(team) = &self.team {
       team.leave(self);
     }
-    // The gate decides who closes the mailbox. The system messages go first,
-    // as in Pekko's `cleanUp` (`Mailbox.scala:354-368`): the closed bit is up
-    // when the mark replaces them, so whoever is turned away by the mark finds
-    // the mailbox closed. The queue is drained after the gate, as `cleanUp`
-    // runs outside every lock: the drain, and a sender that is still inside the
-    // queue, may call this mailbox back (#2528). Until the drain is over others
-    // see a closed mailbox that still has messages, as in Pekko, and a second
-    // `close` returns at once. Nothing is dropped inside the gate: what was
-    // held is moved out and returned.
-    let held = self.gate.with(|gate| {
-      if self.status.become_closed() {
-        let system = self.system.close();
-        self.admissions.seal();
-        let cell = match mem::replace(&mut gate.cell, CellSlot::Closed) {
-          | CellSlot::Present(cell) => Some(cell),
-          | CellSlot::Empty | CellSlot::Closed => None,
-        };
-        Some((system, cell))
-      } else {
-        None
-      }
-    });
-    match held {
-      | None => CloseDrain::empty(),
-      | Some((system, cell)) => {
-        let messages = if self.has_team() {
-          self.unstarted.as_ref().map_or_else(Vec::new, |unstarted| unstarted.drain())
-        } else {
-          self.admissions.await_retired();
-          self.queue.drain()
-        };
-        // The run goes after the closed bit is up, so a sender that leaves
-        // one later finds the mailbox closed and takes it back.
-        if self.waiting.take_any().is_some() {
-          self.release_reservation();
-        }
-        // An attach that came between the leave and the close put the mailbox
-        // back into the team.
-        if let Some(team) = &self.team {
-          team.leave(self);
-        }
-        // Each sender that waits for room in the drained queue finds the
-        // mailbox closed.
-        if !self.has_team() {
-          self.queue.wake_waiting_senders();
-        }
-        self.detach_from_pool();
-        CloseDrain { messages, system: system.reversed().collect(), cell }
-      },
+    // `become_closed` atomically picks the single closer (`Mailbox.scala:199-211`).
+    // The system messages close next (`Mailbox.scala:354-368`), then the cell slot
+    // closes atomically without waiting, and then the queue drains without waiting
+    // for any sender inside a custom queue.
+    if !self.status.become_closed() {
+      return CloseDrain::empty();
     }
+    let system = self.system.close();
+    let cell = self.cell.close();
+    let messages = if self.has_team() {
+      self.unstarted.as_ref().map_or_else(Vec::new, |unstarted| unstarted.drain())
+    } else {
+      let mut drained = self.queue.drain();
+      self.drained.store(true, Ordering::SeqCst);
+      if !self.queue.closes_on_drain() && self.queue.has_messages() {
+        drained.extend(self.queue.drain());
+      }
+      drained
+    };
+    // The run goes after the closed bit is up, so a sender that leaves
+    // one later finds the mailbox closed and takes it back.
+    if self.waiting.take_any().is_some() {
+      self.release_reservation();
+    }
+    // An attach that came between the leave and the close put the mailbox
+    // back into the team.
+    if let Some(team) = &self.team {
+      team.leave(self);
+    }
+    // Each sender that waits for room in the drained queue finds the
+    // mailbox closed.
+    if !self.has_team() {
+      self.queue.wake_waiting_senders();
+    }
+    self.detach_from_pool();
+    CloseDrain { messages, system: system.reversed().collect(), cell }
   }
 
   /// Detaches the closed mailbox from its dispatcher (`MessageDispatcher.detach`).
@@ -836,43 +812,28 @@ impl<C: MailboxCell> Mailbox<C> {
     self.queue.number_of_messages()
   }
 
-  /// Acquires the actor cell for a run under the same gate lock that decides
-  /// closure, distinguishing a closed mailbox from an invariant I1 collision.
+  /// Acquires the actor cell for a run atomically without a lock,
+  /// distinguishing a closed mailbox from an invariant I1 collision.
   pub(crate) fn acquire_cell_for_run(&self) -> AcquireCell<C> {
-    self.gate.with(|gate| match mem::replace(&mut gate.cell, CellSlot::Empty) {
-      | CellSlot::Present(cell) => AcquireCell::Acquired(cell),
-      | CellSlot::Closed => {
-        gate.cell = CellSlot::Closed;
-        AcquireCell::Closed
-      },
-      | CellSlot::Empty => AcquireCell::Occupied,
-    })
+    if self.status.is_closed() {
+      return AcquireCell::Closed;
+    }
+    self.cell.acquire()
   }
 
-  /// Returns the actor cell to its slot under the gate lock. If the mailbox
-  /// closed while the cell was out, leaves the slot closed and hands the cell
-  /// back so the caller drops it outside the lock.
+  /// Returns the actor cell to its atomic slot. If the mailbox closed while
+  /// the cell was out, leaves the slot closed and hands the cell back so the
+  /// caller drops it.
   pub(crate) fn release_cell(&self, cell: Box<C>) -> Option<Box<C>> {
-    self.gate.with(|gate| match gate.cell {
-      | CellSlot::Empty => {
-        gate.cell = CellSlot::Present(cell);
-        None
-      },
-      | CellSlot::Closed => Some(cell),
-      | CellSlot::Present(_) => {
-        debug_assert!(false, "the cell was put back twice");
-        Some(cell)
-      },
-    })
+    self.cell.release(cell)
   }
 
   /// Returns whether the actor is in its slot.
   pub(crate) fn has_cell(&self) -> bool {
-    self.gate.with(|gate| matches!(gate.cell, CellSlot::Present(_)))
+    self.cell.has_cell()
   }
 
-  /// Puts the actor back after a run, or drops it outside the lock if the
-  /// mailbox has closed.
+  /// Puts the actor back after a run, or drops it if the mailbox has closed.
   pub(crate) fn put_back_cell(&self, cell: Box<C>) {
     drop(self.release_cell(cell));
   }

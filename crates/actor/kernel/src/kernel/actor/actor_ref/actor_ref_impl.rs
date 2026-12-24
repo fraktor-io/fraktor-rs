@@ -569,7 +569,7 @@ impl ActorRef {
           mailbox.observer.dispatch(self);
           match Mailbox::send(mailbox, Envelope::without_recipient(message, sender)) {
             | Ok(dispatched) => self.report_unless(dispatched, mailbox),
-            | Err(refused) => mailbox.route_refused(refused.with_recipient(self.clone())),
+            | Err(refused) => mailbox.route_refused_all(refused, self),
           }
         });
       },

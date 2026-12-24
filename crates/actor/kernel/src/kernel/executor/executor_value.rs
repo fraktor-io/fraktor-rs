@@ -3879,7 +3879,7 @@ impl SharedTables {
           mailbox.observer.dispatch(&self_ref);
           match mailbox.enqueue(envelope) {
             | Ok(()) => queued = true,
-            | Err(refused) => mailbox.route_refused(refused.with_recipient(self_ref.clone())),
+            | Err(refused) => mailbox.route_refused_all(refused, &self_ref),
           }
         });
         if queued {
@@ -6571,7 +6571,7 @@ impl SharedTables {
         mailbox.observer.dispatch(&recipient);
         match mailbox.enqueue(Envelope::without_recipient(message, sender)) {
           | Ok(()) => queued = true,
-          | Err(refused) => mailbox.route_refused(refused.with_recipient(recipient.clone())),
+          | Err(refused) => mailbox.route_refused_all(refused, &recipient),
         }
       });
       let run = if queued { Mailbox::reserve_for_message(&mailbox) } else { None };

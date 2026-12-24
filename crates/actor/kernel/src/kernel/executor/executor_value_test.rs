@@ -8107,7 +8107,6 @@ mod full_bounded_mailbox {
     let mailbox = Arc::new(Mailbox::for_actor(
       queue.clone(),
       RunLimits::new(Throughput::new(super::MANUAL_THROUGHPUT)),
-      &SpinLockFactory,
       Arc::downgrade(&executor.manual),
       Arc::clone(&executor.refused_route),
     ));

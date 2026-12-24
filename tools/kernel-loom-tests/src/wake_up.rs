@@ -67,7 +67,13 @@ pub fn a_message_comes_while_the_mailbox_closes() {
   let mailbox = mailbox();
   let sender = {
     let mailbox = Arc::clone(&mailbox);
-    thread::spawn(move || mailbox.enqueue(numbered(1)).err().map(|refused| number(&refused)))
+    thread::spawn(move || {
+      let mut refused = Vec::new();
+      if let Err(back) = mailbox.enqueue(numbered(1)) {
+        back.for_each(|envelope| refused.push(number(&envelope)));
+      }
+      refused
+    })
   };
 
   let drained: Vec<u32> = mailbox.close().messages.iter().map(number).collect();
@@ -160,7 +166,6 @@ fn new_mailbox() -> Mailbox<Recorder> {
   let mailbox = Mailbox::for_actor(
     Arc::new(UnboundedQueue::new(&LoomLockFactory)),
     RunLimits::new(Throughput::new(1)),
-    &LoomLockFactory,
     Weak::new(),
     Arc::new(|_refused: Envelope| {}),
   );

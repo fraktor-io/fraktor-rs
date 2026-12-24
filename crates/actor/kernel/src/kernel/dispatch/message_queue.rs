@@ -31,6 +31,7 @@ mod priority_queue;
 mod push_wait_decision;
 mod single_consumer;
 mod unbounded_queue;
+mod unstarted_offer;
 mod unstarted_queue;
 
 use alloc::vec::Vec;
@@ -54,6 +55,7 @@ pub use priority_queue::PriorityQueue;
 pub(crate) use push_wait_decision::PushWaitDecision;
 pub(crate) use single_consumer::SingleConsumerQueue;
 pub use unbounded_queue::UnboundedQueue;
+pub(crate) use unstarted_offer::UnstartedOffer;
 pub(crate) use unstarted_queue::UnstartedQueue;
 
 #[cfg(test)]
@@ -73,19 +75,18 @@ mod tests;
 /// inside a lock (invariant I16): [`classify`](Self::classify) runs outside
 /// every lock and may call a function the user gave the queue;
 /// [`enqueue_classified`](Self::enqueue_classified) runs inside the queue's
-/// lock, where it has one. For a mailbox with a queue of its own it also runs
-/// inside the mailbox's gate or, once the queue has settled, without it: on a
-/// queue that [closes on its drain](Self::closes_on_drain) alone, and on any
-/// other between the sender's admission and its retirement, which a close
-/// waits for. So it only moves the envelope in and never drops one there.
+/// lock, where it has one. The mailbox holds no lock of its own around any
+/// call into a queue (matching Pekko's `Mailbox.scala:106`, `:354-368`): on a
+/// queue that [closes on its drain](Self::closes_on_drain) the queue itself
+/// rejects late senders, and on any other a sender that finishes after a
+/// concurrent close drains what arrived late and routes it to dead letters.
 ///
-/// The mailbox holds no lock of its own around any other call (#2528), so a
-/// queue may send any message to its own actor from there, a stop or a watch
-/// included. From `enqueue_classified` it may stop or watch its actor too, and
-/// it may send a normal message once the actor has started and, for a router,
-/// routes. On a calling-thread dispatcher a stop from there does not return
-/// yet, and the queue of a router may send nothing from there until the router
-/// routes (#2439).
+/// Two Pekko-aligned exceptions apply outside the mailbox itself: an unstarted
+/// actor moves kept envelopes under a re-entrant lock on blocking hosts
+/// (`RepointableActorRef.scala:224-250`, `:267-290`), and
+/// `CallingThreadDispatcher` runs the actor under its per-actor lock. A custom
+/// queue may send any message, including a stop or a watch, to its own actor
+/// from every method, including during that move.
 pub trait MessageQueue: Send + Sync {
   /// Gives `envelope` its place before it is queued. The default gives every
   /// envelope the same priority, for a queue that keeps arrival order.
@@ -174,10 +175,10 @@ pub trait MessageQueue: Send + Sync {
   /// was on its way when the drain ran.
   ///
   /// A closing mailbox must not leave an envelope behind on its queue. It
-  /// waits for the senders on their way to a queue that would still take
-  /// their envelopes after the drain, which is the default. A queue that
-  /// returns `true` turns them away by itself, so the mailbox neither counts
-  /// its senders nor waits for them.
+  /// never waits for senders inside a custom queue: a queue that returns
+  /// `true` turns late senders away on its own, and for any other queue a
+  /// sender that completes after the close drains any late envelopes to dead
+  /// letters.
   ///
   /// The mailbox cannot check the answer. If a queue returns `true` and
   /// still takes an envelope after its drain, the envelope is lost: nobody
