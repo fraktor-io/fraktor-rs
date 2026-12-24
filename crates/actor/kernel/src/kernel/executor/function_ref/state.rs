@@ -53,10 +53,21 @@ impl FunctionRefState {
   }
 
   /// Registers `target` under `FunctionRef::watch` (`ActorRef.scala:1032-1047`).
-  /// Even a stopped `FunctionRef` records and sends `Watch` so any `Terminated`
-  /// reply routes through its closed boundary to dead letters (#2624).
-  pub(in super::super) fn watch_own(&self, target: &ActorRef) {
+  ///
+  /// Skips recording into `watching` once stopped (`!state.live`, because
+  /// `take_on_stop` will never run again to drain it) or when `target` is
+  /// `watcher` itself (preventing a strong `RoutedBoundary -> FunctionRefState
+  /// -> watching -> RoutedBoundary` `Arc` cycle). The caller still sends
+  /// `Watch` so any `Terminated` reply routes through a closed boundary to
+  /// dead letters (#2624).
+  pub(in super::super) fn watch_own(&self, watcher: &ActorRef, target: &ActorRef) {
+    if SharedTables::same_watch_target(watcher, target) {
+      return;
+    }
     self.watch.with(|state| {
+      if !state.live {
+        return;
+      }
       if !state.watching.iter().any(|watched| SharedTables::same_watch_target(watched, target)) {
         state.watching.push(target.clone());
       }
