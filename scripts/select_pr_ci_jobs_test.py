@@ -276,6 +276,8 @@ class DocsOnlyTests(unittest.TestCase):
             ["README.md"],
             ["docs/design/ci-md-only-skip-design.md", "README.ja.md"],
             ["tools/syn-check/README.md"],
+            ["docs/assets/logo.png"],
+            ["README.ja.md", "README.md", "docs/assets/logo.png"],
             ["scripts/issue-263/README.md", "benchmarks/actor-compare/README.md", "docs/guides/coding-rules.md"],
             [
                 "website/zensical.toml",
@@ -388,6 +390,14 @@ class DocsOnlyTests(unittest.TestCase):
             "tools/license-headers/license_headers.py",
             "docs/foo.rs",
             "docs/design/x.tsv",
+            "docs/assets/logo.PNG",
+            "docs/assets/logo.jpg",
+            "docs/assets/logo.svg",
+            "docs/assets/logo.png.rs",
+            ".github/assets/logo.png",
+            "crates/actor/bundle/assets/logo.png",
+            "tools/syn-check/src/logo.png",
+            "tools/syn-check/tests/ui/logo.png",
             "tools/doc-semantic-verify/foo.qnt",
             "website/foo.qnt",
             "website/../Cargo.toml",
@@ -398,7 +408,7 @@ class DocsOnlyTests(unittest.TestCase):
         event_refs = (("pull_request", "main"), ("merge_group", "refs/heads/main"), ("push", "refs/heads/main"))
         for event, base_ref in event_refs:
             for bad_path in disallowed:
-                paths = ["README.md", "website/zensical.toml", bad_path]
+                paths = ["README.md", "docs/assets/logo.png", "website/zensical.toml", bad_path]
                 with self.subTest(event=event, bad_path=bad_path):
                     self.assertFalse(mod.docs_only(event, paths, base_ref=base_ref))
                     if event == "push":
@@ -494,6 +504,22 @@ class MarkdownEmbedProblemsTests(unittest.TestCase):
                 ],
             ],
         )
+
+    def test_an_embedded_png_fails_unless_it_is_excluded(self) -> None:
+        text = 'const LOGO: &[u8] = include_bytes!("../../../docs/assets/logo.png");\n'
+        self.assertEqual(
+            markdown_embed_problems("tools/x/src/m.rs", text),
+            (
+                1,
+                [
+                    "tools/x/src/m.rs:1: embeds docs/assets/logo.png; add it to DOCS_ONLY_EXCLUDED in scripts/select_pr_ci_jobs.py"
+                ],
+            ),
+        )
+        with mock.patch.object(mod, "DOCS_ONLY_EXCLUDED", (*mod.DOCS_ONLY_EXCLUDED, "docs/assets/logo.png")):
+            self.assertEqual(markdown_embed_problems("tools/x/src/m.rs", text), (1, []))
+        in_crate = 'const LOGO: &[u8] = include_bytes!("logo.png");\n'
+        self.assertEqual(markdown_embed_problems("crates/x/src/lib.rs", in_crate), (1, []))
 
     def test_unresolvable_arguments_fail(self) -> None:
         for argument in (
@@ -622,6 +648,31 @@ class SelectPrCiJobsCliTests(unittest.TestCase):
                         self.assertEqual(
                             json.loads(buf.getvalue()), {**ALL_TRUE, mod.DOCS_ONLY: False, mod.RUN_CHECK_TOOLS: True}
                         )
+
+    def test_cli_reads_both_sides_of_a_renamed_or_deleted_png(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            _init_temp_repo(repo)
+            (repo / "docs").mkdir()
+            (repo / "docs" / "logo.png").write_bytes(b"\x89PNG\r\n\x1a\n" + bytes(range(256)))
+            _run_git(repo, "add", "docs/logo.png")
+            _run_git(repo, "commit", "-q", "-m", "add image")
+            base_sha = _run_git(repo, "rev-parse", "HEAD")
+            for change, expected in (
+                (("rm", "-q", "docs/logo.png"), True),
+                (("mv", "docs/logo.png", "docs/mark.png"), True),
+                (("mv", "docs/logo.png", "docs/logo.rs"), False),
+                (("mv", "docs/logo.png", "docs/logo.PNG.bin"), False),
+            ):
+                with self.subTest(change=change):
+                    _run_git(repo, "checkout", "-q", "--detach", base_sha)
+                    _run_git(repo, *change)
+                    _run_git(repo, "commit", "-q", "-m", "change image")
+                    buf = io.StringIO()
+                    with redirect_stdout(buf):
+                        args = ["--event", "pull_request", "--base-ref", "main", "--base", base_sha]
+                        mod.main([*args, "--repo-root", str(repo), "--github-output", ""])
+                    self.assertEqual(json.loads(buf.getvalue())[mod.DOCS_ONLY], expected)
 
     def test_cli_git_diff_reads_mbt_replay_from_head_not_worktree(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

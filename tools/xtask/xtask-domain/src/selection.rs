@@ -63,6 +63,12 @@ fn product(path: &str) -> Option<u8> {
   })
 }
 
+/// Text and the images it shows: the file names that are documentation outside the excluded
+/// directories, as `DOCS_ONLY_SUFFIXES` in `scripts/select_pr_ci_jobs.py`.
+fn md_or_png(p: &str) -> bool {
+  p.ends_with(".md") || p.ends_with(".png")
+}
+
 /// True when `p` is a documentation path the Clippy selection may skip (#1656).
 pub fn docs_path(p: &str) -> bool {
   if p.starts_with("website/") || p.starts_with("tools/doc-semantic-verify/") {
@@ -76,7 +82,7 @@ pub fn docs_path(p: &str) -> bool {
       || p.ends_with(".md")
       || (p.starts_with(".github/ISSUE_TEMPLATE/") && (p.ends_with(".yaml") || p.ends_with(".yml")));
   }
-  p.ends_with(".md")
+  md_or_png(p)
     && !p.starts_with("crates/")
     && !(p.starts_with("tools/") && (p.contains("/src/") || p.contains("/tests/")))
 }
@@ -216,7 +222,7 @@ fn docs_targets(changes: &[Change<'_>], consumers: &[Change<'_>]) -> Vec<&'stati
     let meta = matches!(p, "scripts/detect_docs_ci_changes.py" | ".github/workflows/docs-ci.yml");
     site |= meta || p.starts_with("website/");
     semantic |= meta || p.starts_with("website/docs/") || p.starts_with("tools/doc-semantic-verify/");
-    hygiene |= site || semantic || p.starts_with("docs/") || p.ends_with(".md") || docs_path(p);
+    hygiene |= site || semantic || p.starts_with("docs/") || md_or_png(p) || docs_path(p);
   }
   if hygiene {
     targets.push("docs-ci/hygiene");
