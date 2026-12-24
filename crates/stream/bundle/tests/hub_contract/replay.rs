@@ -29,8 +29,8 @@ use std::{
 };
 
 use quint_connect::{
-  runner::{Config as TestRun, RunConfig},
-  Config, Result, State, Step,
+  runner::{run_test, Config as TestRun, RunConfig},
+  Config, Driver, Result, State, Step,
 };
 use serde::{de::DeserializeOwned, Deserialize, Deserializer};
 
@@ -144,6 +144,27 @@ impl<O> Clone for SharedLog<O> {
   fn clone(&self) -> Self {
     Self(Rc::clone(&self.0))
   }
+}
+
+impl<O> SharedLog<O> {
+  pub(crate) fn has_divergence(&self) -> bool {
+    !self.0.borrow().divergences.is_empty()
+  }
+}
+
+/// Runs `walks` against `S`, stopping early for negative controls once a chunk catches a divergence.
+pub(crate) fn run_walks<S: Stage + Default>(walks: Walks) -> Outcome<S::Observation>
+where
+  Replay<S>: Driver<State = Compared<S::Observation>>,
+{
+  let log = SharedLog::default();
+  let replayed = walks.runs().try_for_each(|run| {
+    if walks.broken.is_some() && log.has_divergence() {
+      return Ok(());
+    }
+    run_test(Replay::new(S::default(), walks, &log), run)
+  });
+  Outcome::new(walks, replayed, &log)
 }
 
 pub(crate) struct Replay<S: Stage> {
@@ -283,6 +304,10 @@ const STEPS_TO_REST: usize = 10;
 /// Quint keeps all walks of a run in memory, a thousand of them take 3 GB. So it makes this many at a time.
 const WALKS_AT_ONCE: usize = 250;
 
+/// Negative controls stop after the first chunk that catches the mutant, so smaller chunks avoid
+/// generating extra traces once the divergence is proven while still searching up to `Walks::count`.
+const BROKEN_WALKS_AT_ONCE: usize = 64;
+
 /// So many broken versions are played at the same time, each with a Quint of its own.
 const VERSIONS_AT_ONCE: usize = 4;
 
@@ -296,14 +321,15 @@ impl Walks {
 
   /// The runs that make all walks together. Each one has a seed of its own.
   pub(crate) fn runs(self) -> impl Iterator<Item = TestRun<RunConfig>> {
-    (0..self.count).step_by(WALKS_AT_ONCE).enumerate().map(move |(nth, made)| TestRun {
+    let chunk = if self.broken.is_some() { BROKEN_WALKS_AT_ONCE } else { WALKS_AT_ONCE };
+    (0..self.count).step_by(chunk).enumerate().map(move |(nth, made)| TestRun {
       test_name: format!("{} by {}", self.spec, self.step()),
       gen_config: RunConfig {
         spec: format!("specs/{}.qnt", self.spec),
         main: Some(self.spec.to_owned()),
         init: Some("init".to_owned()),
         step: Some(self.step()),
-        max_samples: Some(WALKS_AT_ONCE.min(self.count - made)),
+        max_samples: Some(chunk.min(self.count - made)),
         max_steps: Some(self.steps + STEPS_TO_REST),
         seed: format!("{:#x}", 0x2403 + nth),
       },
