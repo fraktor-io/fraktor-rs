@@ -69,6 +69,8 @@ pub(crate) use ask_protocol::{AskDeadline, AskFailure, AskHandle, AskTimer};
 pub use ask_start::AskStart;
 pub use error_message::ErrorMessage;
 #[cfg(feature = "blocking-api")]
+pub(crate) use explicit_ask::UNBUILT_QUESTION_TYPE;
+#[cfg(feature = "blocking-api")]
 pub use graceful_stop::{graceful_stop, graceful_stop_with};
 #[cfg(feature = "blocking-api")]
 pub use graceful_stop_future::GracefulStopFuture;

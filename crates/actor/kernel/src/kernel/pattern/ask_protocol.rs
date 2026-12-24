@@ -169,7 +169,7 @@ struct AskState {
   /// The task that awaits the ask through `.await`.
   awaiter: AskAwaiter<Waker>,
   /// What runs with the final outcome once the ask settles.
-  on_settle: Option<AskSettle>,
+  on_settle: Vec<AskSettle>,
 }
 
 /// When an ask expires, and the failure it expires with.
@@ -258,7 +258,7 @@ impl AskState {
       timer,
       wakers: Vec::new(),
       awaiter: AskAwaiter::Idle,
-      on_settle: None,
+      on_settle: Vec::new(),
     }
   }
 
@@ -310,6 +310,15 @@ impl AskState {
         (Poll::Ready(self.final_result().expect("an ask settles its awaiter with its outcome")), Some(unused))
       },
     }
+  }
+
+  /// Takes the callbacks of the ask, which has just settled, with the outcome
+  /// each of them gets, to run them once the lock is released.
+  fn take_settles(&mut self) -> Option<(Vec<AskSettle>, Result<Message, AskFailure>)> {
+    if self.on_settle.is_empty() {
+      return None;
+    }
+    self.final_result().map(|result| (mem::take(&mut self.on_settle), result))
   }
 
   /// Lets go of the waker of the task that awaited the ask, whose future was
@@ -473,7 +482,7 @@ struct AskSink {
 
 impl ReplySink for AskSink {
   fn deliver(&self, outcome: ReplyOutcome, watchers: ReplyWatchers) {
-    let (timed_out, (pending, forwarded), boundary, temp, reservation, wakers, settle) = self.slot.with(|state| {
+    let (timed_out, (pending, forwarded), boundary, temp, reservation, wakers, settles) = self.slot.with(|state| {
       // Match Pekko's `PromiseActorRef.!` (`pattern/AskSupport.scala:615-630`):
       // a reply or stop that wins completion before the timeout timer runs
       // completes the ask, even if the clock has passed the deadline instant.
@@ -488,7 +497,6 @@ impl ReplySink for AskSink {
         },
         | ReplyOutcome::TimedOut(cause) => state.time_out(cause),
       };
-      let settle = state.on_settle.take().zip(state.final_result());
       (
         timed_out,
         completed,
@@ -496,7 +504,7 @@ impl ReplySink for AskSink {
         state.temp.take(),
         state.reservation.take(),
         state.take_wakers(),
-        settle,
+        state.take_settles(),
       )
     });
     // Upgrade watched addresses before releasing the temporary registration and
@@ -546,9 +554,7 @@ impl ReplySink for AskSink {
         recipient.tell(forwarded.clone(), sender);
       }
     }
-    if let Some((settle, result)) = settle {
-      settle(result);
-    }
+    run_settles(settles);
   }
 
   fn guard(&self, notice: &mut dyn FnMut()) {
@@ -642,6 +648,24 @@ fn wake_all(wakers: Vec<Waker>) {
   for waker in wakers {
     ignore_unwind(|| waker.wake());
   }
+}
+
+/// Runs what [`AskState::take_settles`] took: each callback with the ask's
+/// final outcome, in the order in which they were given to the ask.
+fn run_settles(settles: Option<(Vec<AskSettle>, Result<Message, AskFailure>)>) {
+  let Some((settles, result)) = settles else {
+    return;
+  };
+  for settle in settles {
+    run_settle(settle, result.clone());
+  }
+}
+
+/// Runs `settle` with the ask's final outcome. It is code the ask does not own,
+/// so its panic reaches neither the caller nor the callbacks after it, as the
+/// execution context of a Scala callback keeps what the callback throws.
+fn run_settle(settle: AskSettle, result: Result<Message, AskFailure>) {
+  ignore_unwind(|| settle(result));
 }
 
 /// Reserves the end of the ask whose reply address is `reply` on `timer`,
@@ -842,18 +866,20 @@ impl AskHandle {
 
   /// Hands `settle` the ask's final outcome as soon as it settles: with the
   /// reply or failure when one arrives, or with the timeout at the deadline,
-  /// which the deadline timer enforces even when nobody reads the ask.
+  /// which the deadline timer enforces even when nobody reads the ask. An ask
+  /// that has settled hands it over at once. Every callback gets the outcome.
   /// Mirrors a callback on the future of Pekko's `PromiseActorRef`
   /// (`AskSupport.scala:728-744`, `PromiseActorRef.apply`).
   pub(crate) fn on_settle(&self, settle: AskSettle) {
-    let (settled, replaced) = self.slot.with(|state| match state.final_result() {
-      | Some(result) => (Some((settle, result)), None),
-      | None => (None, state.on_settle.replace(settle)),
+    let settled = self.slot.with(|state| {
+      let Some(result) = state.final_result() else {
+        state.on_settle.push(settle);
+        return None;
+      };
+      Some((settle, result))
     });
-    // A callback registered before is dropped here, after the lock is released.
-    drop(replaced);
     if let Some((settle, result)) = settled {
-      settle(result);
+      run_settle(settle, result);
     }
   }
 

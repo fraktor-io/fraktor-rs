@@ -14,22 +14,28 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Ports the `SerializedSuspendableExecutionContext` cases of Pekko v2.0.0
-//! `ExecutionContextSpec` (`ExecutionContextSpec.scala:259-338`).
+//! Ports the case of a callback on `ExecutionContext.parasitic` (`:190-202`) and
+//! the `SerializedSuspendableExecutionContext` cases (`:259-338`) of Pekko v2.0.0
+//! `ExecutionContextSpec.scala`.
 
 use core::{num::NonZeroUsize, time::Duration};
 use std::{
   sync::{
     atomic::{AtomicUsize, Ordering},
-    Arc,
+    mpsc, Arc,
   },
-  thread,
+  thread::{self, ThreadId},
   time::Instant,
 };
 
-use fraktor_actor_adaptor_std::thread_pool::{ThreadPoolConfig, ThreadPoolExecutor};
+use fraktor_actor::adaptor::{std_dispatcher_prerequisites, ChannelBoundary};
+use fraktor_actor_adaptor_std::thread_pool::{ThreadPoolConfig, ThreadPoolExecutor, ThreadPoolExecutorFactory};
 use fraktor_actor_kernel::kernel::{
-  actor::scheduler::TaskExecutor, execution_context::SerializedSuspendableExecutionContext,
+  actor::{actor_ref::ActorRef, actor_system::ActorSystem, scheduler::TaskExecutor, setup::ActorSystemSetup},
+  dispatch::{Dispatchers, Throughput, DEFAULT_DISPATCHER_ID},
+  execution_context::SerializedSuspendableExecutionContext,
+  message::Message,
+  timing::timeout::Timeout,
 };
 use fraktor_actor_port::{DispatcherExecutor, Runnable};
 use fraktor_testkit::test_kit_extension::TestTimeFactor;
@@ -75,6 +81,34 @@ fn await_cond(mut condition: impl FnMut() -> bool) {
     assert!(Instant::now() < deadline, "the condition did not hold in time");
     thread::sleep(TestTimeFactor::from_env().dilated(Duration::from_millis(1)));
   }
+}
+
+// The promise is an ask: a message to its reply address completes it, and
+// `AskFuture::on_complete` registers a callback on `ExecutionContext.parasitic`.
+#[test]
+fn run_parasitic_future_callbacks_on_the_dispatcher_thread_completing_the_promise() {
+  let limit = TestTimeFactor::from_env().dilated(Duration::from_secs(3));
+  let pool = Arc::new(ThreadPoolExecutorFactory::new(NonZeroUsize::new(4).expect("a positive number of threads")));
+  let dispatchers = Dispatchers::with_defaults().with_executor(DEFAULT_DISPATCHER_ID, pool, Throughput::new(5));
+  let setup = ActorSystemSetup::empty().with_setup(std_dispatcher_prerequisites()).with_setup(dispatchers);
+  let mut system = ActorSystem::with_setup("ExecutionContextSpec", Arc::new(ChannelBoundary::new()), setup);
+  let silent = system.function_ref("silent", |_: Option<&ActorRef>, _: Message| {});
+  let calling_thread = thread::current().id();
+  let mut promise = None;
+  let future = silent.ask_with_reply_to(|reply_to| promise = Some(reply_to), Timeout::new(limit));
+  let promise = promise.expect("the ask made its message");
+  let (threads, callback) = mpsc::channel();
+  // Registered before the completion, so it cannot run on the registering thread.
+  future.on_complete(move |completed| threads.send((completed, thread::current().id())).expect("the test waits"));
+
+  system.execution_context().execute(Box::new(move || promise.tell(thread::current().id(), promise.no_sender())));
+
+  let (completed, callback_thread) = callback.recv_timeout(limit).expect("the callback runs");
+  let completed = completed.expect("the promise succeeds");
+  let completing_thread = completed.downcast_ref::<ThreadId>().expect("the thread that completed the promise");
+  assert_ne!(*completing_thread, calling_thread);
+  assert_eq!(callback_thread, *completing_thread);
+  system.terminate().await_result(limit).expect("the system ends");
 }
 
 #[test]

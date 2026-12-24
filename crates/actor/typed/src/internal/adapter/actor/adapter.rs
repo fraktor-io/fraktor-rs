@@ -479,16 +479,10 @@ impl<T: Send + 'static> Actor for ActorAdapter<T> {
         self.handle_any_message(classic, payload.into_boxed())?;
       }
     } else if let Some(adapt) = message.downcast_ref::<AdaptMessage<T>>() {
-      if let Some(reply) = adapt.take_completed_reply() {
-        classic.remove_function_ref(&reply);
-      }
       if let Some(run) = adapt.take() {
         self.with_safely_adapted(classic, run, Self::handle_message)?;
       }
     } else if let Some(adapt) = message.downcast_ref::<AdaptMessage<Box<dyn Any + Send>>>() {
-      if let Some(reply) = adapt.take_completed_reply() {
-        classic.remove_function_ref(&reply);
-      }
       if let Some(run) = adapt.take() {
         self.with_safely_adapted(classic, run, Self::handle_any_message)?;
       }

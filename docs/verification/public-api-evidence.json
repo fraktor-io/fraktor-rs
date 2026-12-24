@@ -5037,6 +5037,15 @@
     "exclude": "test-harness",
     "reason": "BehaviorTestKit's count of messages a behavior left unhandled after consuming them by value (#514). actor_context_delegate_spec checks the recording path; typed-context-delegate covers the real system's empty UnhandledMessage."
   },
+  "typed-context-ask": {
+    "mbt": [
+      "typed-context-ask-start"
+    ],
+    "quint": [
+      "crates/actor/typed/specs/context_ask_start.qnt#invariant"
+    ],
+    "scope": "An ask from a typed actor's context makes its request with the reply address, names it, sends it, and then hands the outcome to the asker from the completion callback, without a tick. A request function that fails leaves no outcome, and the address ends at the timeout."
+  },
   "typed-context-delegate": {
     "mbt": [
       "typed-context-delegate-resolver"

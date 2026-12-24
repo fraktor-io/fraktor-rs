@@ -31,17 +31,23 @@ use crate::{actor_ref::ActorRef, context::SentAsk};
 use core::any;
 pub type ErasedAskResponseMapper<T> = Arc<dyn Fn(Result<Box<dyn Any + Send>, TimeoutException>) -> T + Send + Sync>;
 
+/// Erased ask request factory.
+///
+/// Receives an erased `reply_to` reference, makes the request with it, and
+/// returns what sends the request. An ask waits for its outcome only once both
+/// have run, as `AskPattern.askClassic` makes the request, sends it and then
+/// returns the future (`AskPattern.scala:178-183`).
+pub type ErasedAskRequestFactory = Box<dyn FnOnce(ActorRef<Box<dyn Any + Send>>) -> ErasedAskRequestSender + Send>;
+
 /// Erased ask request sender.
 ///
-/// Receives an erased `reply_to` reference, sends the request to the target,
-/// and optionally returns an `Arc` clone of the request message for
-/// `Effect::AskInitiated` inspection.
-pub type ErasedAskRequestSender =
-  Box<dyn FnOnce(ActorRef<Box<dyn Any + Send>>) -> Option<Arc<dyn Any + Send + Sync>> + Send>;
+/// Sends the request it was made with to the target, and optionally returns an
+/// `Arc` clone of the request message for `Effect::AskInitiated` inspection.
+pub type ErasedAskRequestSender = Box<dyn FnOnce() -> Option<Arc<dyn Any + Send + Sync>> + Send>;
 
 /// Type-erased description of an `ActorContext::ask` call.
 ///
-/// Bundles the target, timeout, type metadata, request sender, and response
+/// Bundles the target, timeout, type metadata, request factory, and response
 /// mapper so `ActorContext::ask_erased` remains object-safe.
 pub struct AskRequest<T: 'static> {
   target: ActorRef<Infallible>,
@@ -49,7 +55,7 @@ pub struct AskRequest<T: 'static> {
   response_type: TypeId,
   response_type_name: &'static str,
   request_type_name: &'static str,
-  send_request: ErasedAskRequestSender,
+  create_request: ErasedAskRequestFactory,
   map_response: ErasedAskResponseMapper<T>,
 }
 
@@ -63,11 +69,13 @@ impl<T: 'static> AskRequest<T> {
   ) -> Self {
     let target_ref = target.clone();
     let target_nothing = target.to_nothing();
-    let send_request: ErasedAskRequestSender = Box::new(move |reply_to_erased| {
+    let create_request: ErasedAskRequestFactory = Box::new(move |reply_to_erased| {
       let req = create_request(reply_to_erased.typed::<Res>());
-      let copy = req.clone();
-      target_ref.tell(req);
-      Some(Arc::new(copy) as Arc<dyn Any + Send + Sync>)
+      Box::new(move || {
+        let copy = req.clone();
+        target_ref.tell(req);
+        Some(Arc::new(copy) as Arc<dyn Any + Send + Sync>)
+      })
     });
     let mapper: ErasedAskResponseMapper<T> = Arc::new(move |res| {
       let typed = res.map(|boxed| *boxed.downcast::<Res>().expect("ask response type mismatch"));
@@ -79,7 +87,7 @@ impl<T: 'static> AskRequest<T> {
       response_type: TypeId::of::<Res>(),
       response_type_name: any::type_name::<Res>(),
       request_type_name: any::type_name::<Req>(),
-      send_request,
+      create_request,
       map_response: mapper,
     }
   }
@@ -124,15 +132,20 @@ impl<T: 'static> AskRequest<T> {
       response_type: self.response_type,
       response_type_name: self.response_type_name,
       request_type_name: self.request_type_name,
-      send_request: self.send_request,
+      create_request: self.create_request,
       map_response,
     }
   }
 
-  /// Executes the request sender with `reply_to` and returns the sent ask
+  /// Makes the request with `reply_to` and returns what sends it.
+  pub(crate) fn create(self, reply_to: ActorRef<Box<dyn Any + Send>>) -> ErasedAskRequestSender {
+    (self.create_request)(reply_to)
+  }
+
+  /// Makes the request with `reply_to`, sends it, and returns the sent ask
   /// metadata, captured request message, and response mapper.
   pub fn send(self, reply_to: ActorRef<Box<dyn Any + Send>>) -> SentAsk<T> {
-    let ask_message = (self.send_request)(reply_to);
+    let ask_message = (self.create_request)(reply_to)();
     SentAsk {
       target: self.target,
       response_timeout: self.response_timeout,

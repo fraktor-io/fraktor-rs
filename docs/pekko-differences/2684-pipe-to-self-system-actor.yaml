@@ -1,0 +1,10 @@
+category: 一時的（原典どおりに戻す）
+topic: '`pipe_to_self` に渡した `Future` を poll する system actor `/system/pipe-to-self`'
+pekko_source: '`actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/ActorContextImpl.scala:281-283`（`future.onComplete` のコールバックを `ExecutionContext.parasitic` で走らせる。future を完了させたスレッドが `AdaptMessage` を送る）、`:285-294`（Java の API）'
+current_behavior: >-
+  Rust の `Future` には完了のコールバックが無く、poll されて初めて結果が出る。fraktor の typed の system は、`pipe_to_self` に渡された `Future` を 1 つの system actor `/system/pipe-to-self` に預け、wake のたびにこのアクターが poll する。原典にこのアクターは無い。
+  そのため、(1) 1 つの system で渡された `Future` は 1 つずつ順に poll され、1 回の poll が長いと、ほかのアクターへの結果も遅れる。(2) どれかの `Future` の wake がこのアクターへ渡している最中に来た poll は、scheduler の次の tick に延びる。(3) deployment の設定がこのアクターの mailbox に上限を付けると、wake が空きを待ち、待ちきれないと結果を失う。
+  `ctx.ask` の結果はここを通らない。
+issue: '#2684'
+resolution_plan: '#2684 でこのアクターを無くす。渡された `Future` をそれぞれ独立したタスクとしてアクター自身の dispatcher で poll し、結果を見つけた poll がその場で `AdaptMessage` を送る。直したらこのファイルを消す'
+status: open

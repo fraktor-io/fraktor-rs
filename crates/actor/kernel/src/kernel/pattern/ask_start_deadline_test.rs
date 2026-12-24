@@ -26,6 +26,7 @@ use core::time::Duration;
 use std::boxed::Box;
 use std::panic;
 use std::string::String;
+use std::sync::mpsc::{self, TryRecvError};
 use std::sync::{Barrier, Mutex};
 use std::thread;
 use std::thread_local;
@@ -166,6 +167,45 @@ fn a_dropped_ask_ends_at_its_deadline() {
   ask.reply("late");
 
   assert_eq!(ask.dead.lock().unwrap().len(), 1, "the address of the dropped ask closed at the deadline");
+  ask.assert_released();
+}
+
+// The typed `ctx.ask` keeps no handle on its ask: the callback alone waits
+// for the outcome (`ActorContextImpl.scala:230-234, 281-283`).
+#[test]
+fn the_callback_of_a_dropped_ask_gets_its_timeout() {
+  let mut ask = Started::new();
+  let (outcome, given) = mpsc::channel();
+  let callback = Box::new(move |result| outcome.send(result).expect("the test waits for the outcome"));
+  ask.future.take().expect("the ask is held").on_settle(callback);
+
+  advance_manual_clock(TIMEOUT - TICK);
+  run_due_decisions();
+  assert!(given.try_recv().is_err(), "the deadline has not come");
+  advance_manual_clock(TICK);
+  run_due_decisions();
+
+  assert!(matches!(given.try_recv(), Ok(Err(AskFailure::AskTimedOut(_)))));
+  assert!(given.try_recv().is_err(), "the callback and what it holds are gone");
+  ask.assert_released();
+}
+
+// Pekko's scheduler drops the timeout at its close, and the promise stays
+// pending (`LightArrayRevolverScheduler.scala:188-210`).
+#[test]
+fn a_callback_without_an_outcome_goes_with_the_reply_address() {
+  let mut ask = Started::new();
+  let (outcome, given) = mpsc::channel();
+  let callback = Box::new(move |result| outcome.send(result).expect("the test waits for the outcome"));
+  ask.future.take().expect("the ask is held").on_settle(callback);
+
+  drop(ask.system.terminate_and_run());
+  advance_manual_clock(TIMEOUT);
+  run_due_decisions();
+  assert_eq!(given.try_recv().err(), Some(TryRecvError::Empty), "the recipient can still reply");
+  ask.replier = None;
+
+  assert_eq!(given.try_recv().err(), Some(TryRecvError::Disconnected), "nobody can reply any more");
   ask.assert_released();
 }
 

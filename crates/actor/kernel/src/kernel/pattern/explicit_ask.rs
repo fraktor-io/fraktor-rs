@@ -36,8 +36,8 @@ mod tests;
 
 /// The question's type in the deadline's failure until the factory has built
 /// the question, as Pekko's `PromiseActorRef` starts with `"unknown"`
-/// (`AskSupport.scala` L411, L490).
-const UNBUILT_QUESTION_TYPE: &str = "unknown";
+/// (`AskSupport.scala` L411, L490, `AskPattern.scala` L161).
+pub(crate) const UNBUILT_QUESTION_TYPE: &str = "unknown";
 
 impl ActorRef {
   /// Asks with the question `message_factory` builds from the reply address,
@@ -75,23 +75,24 @@ impl ActorRef {
     self.ask_question(timeout, UNBUILT_QUESTION_TYPE, Some(sender), |reply_to| Message::new(message_factory(reply_to)))
   }
 
-  /// Creates a temporary reply address for `self` and delegates question
-  /// delivery to `send`, preserving terminated-recipient, deadline,
-  /// watch/termination, and late-reply dead-letter semantics.
+  /// Asks with the question `build` makes from the temporary reply address,
+  /// which `send` then delivers, and expires after `timeout`.
   ///
-  /// Mirrors typed `AskPattern.askClassic` (`AskPattern.scala:144-183`): when
-  /// `self` has already terminated or `timeout` is zero, `send` still receives
-  /// the dead-letters reply address and the ask fails at once.
-  pub fn ask_with_reply_to_via(&self, timeout: Timeout, question_type: &str, send: impl FnOnce(ActorRef)) -> AskFuture {
-    self.ask_question_via(timeout, question_type, send)
-  }
-
-  /// Creates a temporary reply address and its [`AskFuture`] with the deadline
-  /// already armed, without sending the question yet.
-  ///
-  /// Mirrors `PromiseActorRef.apply` (`AskPattern.scala:161`).
-  pub fn promise_ask(&self, timeout: Timeout, question_type: &str) -> (ActorRef, AskFuture) {
-    self.promise_ask_pair(timeout, question_type)
+  /// Mirrors typed `AskPattern.askClassic` (`AskPattern.scala:144-183`): the
+  /// deadline runs before `build` does, the failure it ends the ask with names
+  /// `question_type` once the question is built, and `send` comes last. So a
+  /// `build` that panics sends nothing, its panic reaches the caller, and the
+  /// reply address it received ends at the deadline. When `self` has already
+  /// terminated or `timeout` is zero, the question is built for dead letters
+  /// and still sent, and the ask fails at once.
+  pub fn ask_with_reply_to_via<Q>(
+    &self,
+    timeout: Timeout,
+    question_type: &str,
+    build: impl FnOnce(ActorRef) -> Q,
+    send: impl FnOnce(Q),
+  ) -> AskFuture {
+    self.ask_question_via(timeout, question_type, build, send)
   }
 }
 
