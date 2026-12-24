@@ -1,0 +1,91 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+//! The persistence settings of an actor system.
+
+use alloc::{
+  collections::BTreeMap,
+  string::{String, ToString},
+  vec::Vec,
+};
+
+use fraktor_actor_kernel::kernel::actor::setup::Setup;
+
+use super::PluginSettings;
+
+/// The part of the system's setup that stands for the section
+/// `pekko.persistence` and for the sections of the plugins.
+///
+/// Without a default journal, only actors that name their journal can persist.
+#[derive(Clone, Debug, Default)]
+pub struct PersistenceSetup {
+  pub(super) journal: String,
+  pub(super) snapshot_store: String,
+  pub(super) auto_start_journals: Vec<String>,
+  pub(super) auto_start_snapshot_stores: Vec<String>,
+  pub(super) plugins: BTreeMap<String, PluginSettings>,
+}
+
+impl PersistenceSetup {
+  /// Creates a setup without plugins and without defaults.
+  #[must_use]
+  pub fn new() -> Self {
+    Self::default()
+  }
+
+  /// Stores the settings of a journal or a snapshot store under `config_path`,
+  /// in place of earlier ones. The path is also the name of the plugin's actor.
+  #[must_use]
+  pub fn with_plugin(mut self, config_path: &str, settings: PluginSettings) -> Self {
+    self.plugins.insert(config_path.to_string(), settings);
+    self
+  }
+
+  /// Uses the plugin at `config_path` where no journal is named
+  /// (`journal.plugin`).
+  #[must_use]
+  pub fn with_default_journal(mut self, config_path: &str) -> Self {
+    self.journal = config_path.to_string();
+    self
+  }
+
+  /// Uses the plugin at `config_path` where no snapshot store is named
+  /// (`snapshot-store.plugin`).
+  #[must_use]
+  pub fn with_default_snapshot_store(mut self, config_path: &str) -> Self {
+    self.snapshot_store = config_path.to_string();
+    self
+  }
+
+  /// Starts the journals at `config_paths` together with the extension
+  /// (`journal.auto-start-journals`). An empty path stands for the default.
+  #[must_use]
+  pub fn with_auto_start_journals<'a>(mut self, config_paths: impl IntoIterator<Item = &'a str>) -> Self {
+    self.auto_start_journals = config_paths.into_iter().map(ToString::to_string).collect();
+    self
+  }
+
+  /// Starts the snapshot stores at `config_paths` together with the extension
+  /// (`snapshot-store.auto-start-snapshot-stores`). An empty path stands for
+  /// the default.
+  #[must_use]
+  pub fn with_auto_start_snapshot_stores<'a>(mut self, config_paths: impl IntoIterator<Item = &'a str>) -> Self {
+    self.auto_start_snapshot_stores = config_paths.into_iter().map(ToString::to_string).collect();
+    self
+  }
+}
+
+impl Setup for PersistenceSetup {}

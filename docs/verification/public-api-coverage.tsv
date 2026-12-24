@@ -2498,13 +2498,13 @@ pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::event_sin
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::event_stream(&self) -> EventStream	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::execution_context(&self) -> Arc<dyn TaskExecutor>	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::exit_on_fatal_error(&self) -> bool	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::extension<E: ExtensionId>(&self, _id: &E) -> Result<Arc<E::Ext>, ExtensionError>	extension-registration
+pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::extension<E: ExtensionId>(&self, id: &E) -> Result<Arc<E::Ext>, ExtensionError>	extension-registration
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::function_ref<H>(&mut self, name: &str, handler: H) -> ActorRef where H: Fn(Option<&ActorRef>, Message) + Send + Sync + 'static	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::function_ref_is_watching(&self, watcher: &FunctionRef, target: &ActorRef) -> bool	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::function_ref_unwatch(&mut self, watcher: &FunctionRef, target: &ActorRef) -> ActorRef	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::function_ref_watch(&mut self, watcher: &FunctionRef, target: &ActorRef) -> ActorRef	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::guardian(&self) -> ActorRef	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::has_extension<E: ExtensionId>(&self, _id: &E) -> bool	gap-actor-executor
+pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::has_extension<E: ExtensionId>(&self, id: &E) -> bool	extension-registration
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::internal_dispatcher(&self) -> MessageDispatcher	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::is_actor_terminated(&self, target: &ActorRef) -> bool	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::is_not_influence_receive_timeout(&self, message: &Message) -> bool	gap-actor-executor
@@ -2562,7 +2562,7 @@ pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::dead_
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::default_task_executor(&self) -> Arc<dyn TaskExecutor>	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::describe_failure(&self, error: &ActorError) -> Option<ActorError>	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::event_stream(&self) -> Option<EventStream>	stored-value
-pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::extension<E: ExtensionId>(&self, _id: &E) -> Result<Arc<E::Ext>, ExtensionError>	extension-registration
+pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::extension<E: ExtensionId>(&self, id: &E) -> Result<Arc<E::Ext>, ExtensionError>	extension-registration
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::foreign_cell_origin_address(&self, reference: &ActorRef) -> Option<Address>	typed-actor-ref-resolver
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::function_ref<H>(&self, name: &str, handler: H) -> ActorRef where H: Fn(Option<&ActorRef>, Message) + Send + Sync + 'static	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::function_ref_is_watching(&self, watcher: &FunctionRef, target: &ActorRef) -> bool	stream-stage-actor
@@ -2744,6 +2744,7 @@ pub fn fraktor_actor_kernel::kernel::actor::extension::ExtensionError::new(cause
 pub fn fraktor_actor_kernel::kernel::actor::extension::ExtensionId::create_extension(&self, system: &mut ActorSystem) -> Result<Self::Ext, ExtensionError>	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::extension::ExtensionId::fail_on_creation_access(&self) -> Option<ExtensionError>	serialization-extension-creation
 pub fn fraktor_actor_kernel::kernel::actor::extension::ExtensionId::get(&self, system: &mut dyn ClassicActorSystemProvider) -> Result<Arc<Self::Ext>, ExtensionError> where Self: Sized	gap-actor-executor
+pub fn fraktor_actor_kernel::kernel::actor::extension::ExtensionId::instance_name(&self) -> &str	persistence-plugins
 pub fn fraktor_actor_kernel::kernel::actor::extension::ExtensionPreparation::new<E: ExtensionId>(prepare: fn (&WeakActorSystem) -> Result<(), ExtensionError>) -> Self	typed-extension-initialization
 pub fn fraktor_actor_kernel::kernel::actor::extension::ExtensionPreparation::prepend_to(self, setup: ActorSystemSetup) -> ActorSystemSetup	typed-extension-initialization
 pub fn fraktor_actor_kernel::kernel::actor::extension::ExtensionPreparation::then(self, later: Self) -> Self	typed-extension-initialization
@@ -4758,6 +4759,19 @@ pub fn fraktor_persistence_kernel::durable_state::DurableStateCoordinator::on_wr
 pub fn fraktor_persistence_kernel::durable_state::DurableStateCoordinator::persistence_id(&self) -> &str	persistence-state-and-delivery
 pub fn fraktor_persistence_kernel::durable_state::DurableStateCoordinator::prepare_delete(&mut self, expected_revision: Option<u64>) -> Result<(u64, u64, Option<u64>), DurableStateError>	persistence-state-and-delivery
 pub fn fraktor_persistence_kernel::durable_state::DurableStateCoordinator::prepare_upsert(&mut self, record: DurableStateRecord) -> Result<(u64, u64, DurableStateRecord), DurableStateError>	persistence-state-and-delivery
+pub fn fraktor_persistence_kernel::extension::Persistence::adapters_for(&self, journal_plugin_id: &str) -> Result<Arc<EventAdapters>, ExtensionError>	persistence-plugins
+pub fn fraktor_persistence_kernel::extension::Persistence::get(system: &WeakActorSystem) -> Result<Arc<Self>, ExtensionError>	persistence-plugins
+pub fn fraktor_persistence_kernel::extension::Persistence::journal_for(&self, journal_plugin_id: &str) -> Result<ActorRef, ExtensionError>	persistence-plugins
+pub fn fraktor_persistence_kernel::extension::Persistence::snapshot_store_for(&self, snapshot_plugin_id: &str) -> Result<ActorRef, ExtensionError>	persistence-plugins
+pub fn fraktor_persistence_kernel::extension::PersistenceSetup::new() -> Self	persistence-plugins
+pub fn fraktor_persistence_kernel::extension::PersistenceSetup::with_auto_start_journals<'a>(mut self, config_paths: impl IntoIterator<Item = &'a str>) -> Self	persistence-plugins
+pub fn fraktor_persistence_kernel::extension::PersistenceSetup::with_auto_start_snapshot_stores<'a>(mut self, config_paths: impl IntoIterator<Item = &'a str>) -> Self	persistence-plugins
+pub fn fraktor_persistence_kernel::extension::PersistenceSetup::with_default_journal(mut self, config_path: &str) -> Self	persistence-plugins
+pub fn fraktor_persistence_kernel::extension::PersistenceSetup::with_default_snapshot_store(mut self, config_path: &str) -> Self	persistence-plugins
+pub fn fraktor_persistence_kernel::extension::PersistenceSetup::with_plugin(mut self, config_path: &str, settings: PluginSettings) -> Self	persistence-plugins
+pub fn fraktor_persistence_kernel::extension::PluginSettings::new<F>(create: F) -> Self where F: Fn(&Self, &str) -> Result<Props, ExtensionError> + Send + Sync + 'static	persistence-plugins
+pub fn fraktor_persistence_kernel::extension::PluginSettings::with_dispatcher(mut self, dispatcher: &str) -> Self	persistence-plugins
+pub fn fraktor_persistence_kernel::extension::PluginSettings::with_event_adapters(mut self, event_adapters: EventAdapterSettings) -> Self	persistence-plugins
 pub fn fraktor_persistence_kernel::lifecycle::PersistenceConfig::new(persistence_id: String) -> Self	persistence-recovery-and-journal
 pub fn fraktor_persistence_kernel::lifecycle::PersistentActor::accept_snapshot(&mut self, accepted: bool) -> Vec<PersistenceCommand>	persistence-recovery-and-journal
 pub fn fraktor_persistence_kernel::lifecycle::PersistentActor::ack_replay_batch(&mut self, session_id: u64, batch_id: u64) -> Option<PersistenceCommand>	persistence-recovery-and-journal
@@ -9130,6 +9144,7 @@ pub mod fraktor_persistence_domain::journal_failure	namespace
 pub mod fraktor_persistence_kernel::adapter	namespace
 pub mod fraktor_persistence_kernel::delivery	namespace
 pub mod fraktor_persistence_kernel::durable_state	namespace
+pub mod fraktor_persistence_kernel::extension	persistence-plugins
 pub mod fraktor_persistence_kernel::lifecycle	namespace
 pub mod fraktor_persistence_kernel::replay	namespace
 pub mod fraktor_persistence_port::durable_state	namespace
@@ -9816,6 +9831,10 @@ pub struct fraktor_persistence_kernel::delivery::RedeliveryTick<D, M>	data-value
 pub struct fraktor_persistence_kernel::delivery::UnconfirmedDelivery<D, M>	data-value
 pub struct fraktor_persistence_kernel::durable_state::DurableStateChange	data-value
 pub struct fraktor_persistence_kernel::durable_state::DurableStateCoordinator	persistence-state-and-delivery
+pub struct fraktor_persistence_kernel::extension::Persistence	persistence-plugins
+pub struct fraktor_persistence_kernel::extension::PersistenceExtension	persistence-plugins
+pub struct fraktor_persistence_kernel::extension::PersistenceSetup	persistence-plugins
+pub struct fraktor_persistence_kernel::extension::PluginSettings	persistence-plugins
 pub struct fraktor_persistence_kernel::lifecycle::PersistenceConfig	data-value
 pub struct fraktor_persistence_kernel::lifecycle::PersistentActor<M>	persistence-recovery-and-journal
 pub struct fraktor_persistence_kernel::lifecycle::WriteCoordinator	persistence-recovery-and-journal

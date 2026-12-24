@@ -1,0 +1,276 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+//! What `LoadPluginSpec` leaves open about the plugins of a system, on real
+//! threads (#2587).
+//!
+//! Pekko v2.0.0: `persistence/src/main/scala/org/apache/pekko/persistence/Persistence.scala:230-253,268-316,362-425`.
+
+use std::{
+  num::NonZeroUsize,
+  sync::{
+    atomic::{AtomicUsize, Ordering},
+    mpsc::{channel, Receiver},
+    Arc, Barrier, Mutex,
+  },
+  thread,
+  time::Duration,
+};
+
+use fraktor_actor::adaptor::{std_dispatcher_prerequisites, ChannelBoundary};
+use fraktor_actor_adaptor_std::thread_pool::ForkJoinExecutorFactory;
+use fraktor_actor_kernel::kernel::{
+  actor::{
+    actor_system::ActorSystem, extension::ExtensionError, setup::ActorSystemSetup, supervision::ActorError, Actor,
+    ActorContext, Props,
+  },
+  dispatch::{Dispatchers, Throughput, DEFAULT_DISPATCHER_ID},
+  message::Message,
+};
+use fraktor_persistence_kernel::{
+  adapter::{EventAdapter, EventAdapterSettings, ReadEventAdapter},
+  extension::{Persistence, PersistenceExtension, PersistenceSetup, PluginSettings},
+};
+use fraktor_testkit::{event_filter::EventFilter, fraktorspec::FraktorSpec, test_kit_extension::TestTimeFactor};
+
+const PLUGIN: &str = "my.plugin";
+const NO_SNAPSHOT_STORE: &str = "pekko.persistence.no-snapshot-store";
+
+struct Idle;
+
+impl Actor for Idle {
+  fn receive(&mut self, _: &mut ActorContext<'_>, _: Message) -> Result<(), ActorError> {
+    Ok(())
+  }
+}
+
+struct Unread;
+
+impl ReadEventAdapter for Unread {
+  fn from_journal(&self, event: &Message, _: &str) -> Result<Vec<Message>, ActorError> {
+    Ok(vec![event.clone()])
+  }
+}
+
+fn arrives<T>(received: &Receiver<T>, what: &str) -> T {
+  let limit = TestTimeFactor::from_env().dilated(Duration::from_secs(5));
+  received.recv_timeout(limit).unwrap_or_else(|error| panic!("{what}: {error}"))
+}
+
+/// A system whose default dispatcher has `parallelism` threads of its own.
+fn system(parallelism: usize, dispatchers: Dispatchers, persistence: PersistenceSetup) -> ActorSystem {
+  let threads = Arc::new(ForkJoinExecutorFactory::new(NonZeroUsize::new(parallelism).expect("a thread")));
+  let setup = ActorSystemSetup::empty()
+    .with_setup(std_dispatcher_prerequisites())
+    .with_setup(dispatchers.with_executor(DEFAULT_DISPATCHER_ID, threads, Throughput::new(5)))
+    .with_setup(persistence);
+  ActorSystem::with_setup("Plugins", Arc::new(ChannelBoundary::new()), setup)
+}
+
+fn on_one_thread(persistence: PersistenceSetup) -> ActorSystem {
+  system(1, Dispatchers::with_defaults(), persistence)
+}
+
+fn idle() -> PluginSettings {
+  PluginSettings::new(|_, _| Ok(Props::new(|| Idle)))
+}
+
+/// A plugin that counts how often its actor is described.
+fn counted(count: &Arc<AtomicUsize>) -> PluginSettings {
+  let count = Arc::clone(count);
+  PluginSettings::new(move |_, _| {
+    count.fetch_add(1, Ordering::Relaxed);
+    Ok(Props::new(|| Idle))
+  })
+}
+
+fn persistence(system: &ActorSystem) -> Arc<Persistence> {
+  Persistence::get(&system.downgrade()).expect("the extension")
+}
+
+fn failure<T>(result: Result<T, ExtensionError>) -> String {
+  result.map_or_else(|error| error.message().to_owned(), |_| "no failure".to_owned())
+}
+
+/// Calls `start` in the turn in which an actor of `system` starts.
+fn in_a_turn(system: &mut ActorSystem, start: impl Fn(&ActorContext<'_>) + Send + Sync + 'static) {
+  let props = Props::with_context(move |context| {
+    start(context);
+    Idle
+  });
+  drop(system.actor_of(props));
+}
+
+#[test]
+fn threads_that_ask_at_the_same_time_share_one_actor() {
+  let count = Arc::new(AtomicUsize::new(0));
+  let system = on_one_thread(PersistenceSetup::new().with_plugin(PLUGIN, counted(&count)));
+  let together = Arc::new(Barrier::new(8));
+  let asking: Vec<_> = (0..8)
+    .map(|_| {
+      let (system, together) = (system.downgrade(), Arc::clone(&together));
+      thread::spawn(move || {
+        together.wait();
+        Persistence::get(&system).expect("the extension").journal_for(PLUGIN).expect("the journal")
+      })
+    })
+    .collect();
+  let journals: Vec<_> = asking.into_iter().map(|thread| thread.join().expect("the thread ends")).collect();
+  assert!(journals.iter().all(|journal| *journal == journals[0]));
+  assert_eq!(journals[0].path().to_string(), "fraktor://Plugins/system/my.plugin");
+  assert_eq!(count.load(Ordering::Relaxed), 1);
+}
+
+#[test]
+fn an_actor_starts_a_plugin_in_its_own_turn_on_the_only_thread() {
+  let (ask, asked) = channel();
+  let started = PluginSettings::new(move |_, _| {
+    let ask = ask.clone();
+    Ok(Props::with_context(move |context| {
+      ask.send(thread::current().name().map(str::to_owned)).expect("the test waits");
+      let persistence = Persistence::get(&context.system()).expect("the extension");
+      persistence.adapters_for(PLUGIN).expect("the adapters of the plugin itself");
+      assert_eq!(persistence.journal_for(PLUGIN).expect("the plugin itself"), context.self_ref());
+      Idle
+    }))
+  });
+  let mut system = on_one_thread(PersistenceSetup::new().with_plugin(PLUGIN, started));
+  let (answer, answered) = channel();
+  in_a_turn(&mut system, move |context| {
+    let journal = Persistence::get(&context.system()).and_then(|persistence| persistence.journal_for(PLUGIN));
+    answer.send(journal.expect("the journal")).expect("the test waits");
+  });
+  let journal = arrives(&answered, "the actor gets the journal");
+  let thread = arrives(&asked, "the journal starts").expect("a named thread");
+  assert!(thread.starts_with("Plugins-pekko.actor.default-dispatcher-"), "{thread}");
+  assert_eq!(persistence(&system).journal_for(PLUGIN).expect("the journal"), journal);
+}
+
+#[test]
+fn a_plugin_that_starts_with_the_extension_may_ask_for_it() {
+  let (ask, asked) = channel();
+  let started = PluginSettings::new(move |_, config_path| {
+    let (ask, config_path) = (ask.clone(), config_path.to_owned());
+    Ok(Props::with_context(move |context| {
+      let persistence = Persistence::get(&context.system()).expect("the extension");
+      let own = persistence.journal_for(&config_path).expect("the plugin itself");
+      ask.send((config_path.clone(), own == context.self_ref())).expect("the test waits");
+      Idle
+    }))
+  });
+  let setup = PersistenceSetup::new()
+    .with_plugin(PLUGIN, started.clone())
+    .with_plugin("my.snapshots", started)
+    .with_default_journal(PLUGIN)
+    .with_auto_start_journals([""])
+    .with_auto_start_snapshot_stores(["my.snapshots"]);
+  let mut system = on_one_thread(setup);
+  system.register_extension(&PersistenceExtension).expect("the extension");
+  let started = [arrives(&asked, "the journal starts"), arrives(&asked, "the snapshot store starts")];
+  assert_eq!(started, [(PLUGIN.to_owned(), true), ("my.snapshots".to_owned(), true)]);
+}
+
+#[test]
+fn an_auto_start_that_fails_fails_the_extension_for_good() {
+  let system = on_one_thread(PersistenceSetup::new().with_auto_start_journals(["unknown"]));
+  for _ in 0..2 {
+    let extension = Persistence::get(&system.downgrade());
+    assert_eq!(failure(extension), "Journal plugin [unknown] configuration doesn't exist.");
+  }
+}
+
+#[test]
+fn only_who_needs_the_default_journal_has_to_configure_it() {
+  let system = on_one_thread(PersistenceSetup::new().with_plugin(PLUGIN, idle()));
+  let persistence = persistence(&system);
+  persistence.journal_for(PLUGIN).expect("a journal that is named");
+  let missing = "Default journal plugin is not configured, see 'reference.conf'";
+  assert_eq!(failure(persistence.journal_for("")), missing);
+  assert_eq!(failure(persistence.adapters_for("")), missing);
+}
+
+#[test]
+fn a_plugin_without_settings_fails() {
+  let setup = PersistenceSetup::new().with_default_journal("gone").with_default_snapshot_store("lost");
+  let system = on_one_thread(setup);
+  let persistence = persistence(&system);
+  assert_eq!(failure(persistence.journal_for("")), "Journal plugin [gone] configuration doesn't exist.");
+  assert_eq!(failure(persistence.adapters_for("other")), "Journal plugin [other] configuration doesn't exist.");
+  assert_eq!(failure(persistence.snapshot_store_for("")), "Snapshot store plugin [lost] configuration doesn't exist.");
+}
+
+#[test]
+fn a_missing_default_snapshot_store_is_reported_once() {
+  let setup = PersistenceSetup::new().with_plugin(NO_SNAPSHOT_STORE, idle());
+  let mut spec = FraktorSpec::with_setup("NoSnapshotStore", ActorSystemSetup::empty().with_setup(setup));
+  let persistence = persistence(spec.system());
+  let warning = EventFilter::warning().start("No default snapshot store configured!").with_occurrences(1);
+  let stores = spec.intercept(&warning, |_| [(); 2].map(|()| persistence.snapshot_store_for("").expect("a store")));
+  assert_eq!(stores[0], stores[1]);
+  assert_eq!(stores[0].path().name(), NO_SNAPSHOT_STORE);
+}
+
+#[test]
+fn an_actor_that_could_not_start_is_tried_again() {
+  let count = Arc::new(AtomicUsize::new(0));
+  let counted = Arc::clone(&count);
+  let plugin = PluginSettings::new(move |_, _| match counted.fetch_add(1, Ordering::Relaxed) {
+    | 0 => Err(ExtensionError::new("TestException", "not yet")),
+    | _ => Ok(Props::new(|| Idle)),
+  });
+  let system = on_one_thread(PersistenceSetup::new().with_plugin(PLUGIN, plugin));
+  let persistence = persistence(&system);
+  assert_eq!(failure(persistence.journal_for(PLUGIN)), "not yet");
+  let journal = persistence.journal_for(PLUGIN).expect("the second try");
+  assert_eq!(persistence.journal_for(PLUGIN).expect("the same journal"), journal);
+  assert_eq!(count.load(Ordering::Relaxed), 2);
+}
+
+#[test]
+fn a_failure_of_the_event_adapters_is_kept() {
+  let count = Arc::new(AtomicUsize::new(0));
+  let counted = Arc::clone(&count);
+  let adapters =
+    EventAdapterSettings::new().with_adapter("late", move |_| match counted.fetch_add(1, Ordering::Relaxed) {
+      | 0 => Err(ExtensionError::new("TestException", "not yet")),
+      | _ => Ok(EventAdapter::read_only(Unread)),
+    });
+  let system = on_one_thread(PersistenceSetup::new().with_plugin(PLUGIN, idle().with_event_adapters(adapters)));
+  let persistence = persistence(&system);
+  assert_eq!(failure(persistence.adapters_for(PLUGIN)), "not yet");
+  assert_eq!(failure(persistence.journal_for(PLUGIN)), "not yet");
+  assert_eq!(count.load(Ordering::Relaxed), 1);
+}
+
+#[test]
+fn a_plugin_runs_on_the_dispatcher_of_its_settings() {
+  let (ask, asked) = channel();
+  let ask = Mutex::new(ask);
+  let plugin = PluginSettings::new(move |_, _| {
+    let ask = ask.lock().expect("no panic").clone();
+    Ok(Props::new(move || {
+      ask.send(thread::current().name().map(str::to_owned)).expect("the test waits");
+      Idle
+    }))
+  });
+  let threads = Arc::new(ForkJoinExecutorFactory::new(NonZeroUsize::MIN));
+  let dispatchers = Dispatchers::with_defaults().with_executor("plugin-dispatcher", threads, Throughput::new(1));
+  let setup = PersistenceSetup::new().with_plugin(PLUGIN, plugin.with_dispatcher("plugin-dispatcher"));
+  let system = system(1, dispatchers, setup);
+  persistence(&system).journal_for(PLUGIN).expect("the journal");
+  let thread = arrives(&asked, "the journal starts").expect("a named thread");
+  assert!(thread.starts_with("Plugins-plugin-dispatcher-"), "{thread}");
+}

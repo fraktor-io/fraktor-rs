@@ -38,6 +38,7 @@ use fraktor_persistence_port::{
 pub mod adapter;
 pub mod delivery;
 pub mod durable_state;
+pub mod extension;
 pub mod lifecycle;
 mod operation_timeout;
 mod operation_timeouts;
