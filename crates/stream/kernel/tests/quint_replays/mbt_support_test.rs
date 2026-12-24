@@ -18,7 +18,9 @@
 
 use std::{
   cell::{Cell, RefCell},
-  env, fmt,
+  env,
+  ffi::OsStr,
+  fmt,
   fs::{self, File},
   io::ErrorKind,
   path::{Path, PathBuf},
@@ -26,7 +28,7 @@ use std::{
   rc::Rc,
 };
 
-use fraktor_testkit_itf::replay::{ItfRunner, ReplayConfig, ReplayDriver, StepView};
+use fraktor_testkit_itf::replay::{ItfRunner, ReplayConfig, ReplayDriver, ReplayMode, StepView};
 use quint_connect::{
   runner::{run_test, Config as Replay, TestConfig},
   Config, Driver, Result as QuintResult, State, Step,
@@ -240,38 +242,71 @@ where
   }
 }
 
-/// Asserts that the production code follows each run, given with its number of states.
+fn cache_prefix_for(spec: &str) -> &str {
+  Path::new(spec).file_stem().and_then(OsStr::to_str).expect("UTF-8 spec stem")
+}
+
+/// Asserts that the production code follows each run, given with its number of states,
+/// using `FRAKTOR_MBT_MODE` (`cache` or `live`).
 pub(crate) fn replay_mbt<D>(spec: &str, runs: &[(&str, usize)], driver: impl Fn() -> D)
 where
-  D: Driver,
-  D::State: Serialize + DeserializeOwned,
+  D: Driver + ReplayDriver<State = <D as Driver>::State>,
+  <D as Driver>::State: Serialize + DeserializeOwned,
 {
-  assert!(!runs.is_empty(), "no run to replay");
-  for (run, states) in runs {
-    assert_eq!(replay(spec, run, driver()), Ok(*states), "{run}");
+  match ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") {
+    | ReplayMode::Cache => replay_cached_runs(cache_prefix_for(spec), runs, driver),
+    | ReplayMode::Live => {
+      assert!(!runs.is_empty(), "no run to replay");
+      for (run, states) in runs {
+        assert_eq!(replay(spec, run, driver()), Ok(*states), "{run}");
+      }
+    },
   }
 }
 
-/// Asserts that the production code leaves each run, given with its first divergence.
+/// Asserts that the production code leaves each run, given with its first divergence,
+/// using `FRAKTOR_MBT_MODE` (`cache` or `live`).
 pub(crate) fn assert_rejects_run_mutants<D>(spec: &str, mutants: &[(&str, &str)], driver: impl Fn() -> D)
 where
-  D: Driver,
-  D::State: Serialize + DeserializeOwned,
+  D: Driver + ReplayDriver<State = <D as Driver>::State>,
+  <D as Driver>::State: Serialize + DeserializeOwned,
 {
-  assert!(!mutants.is_empty(), "no mutant to reject");
-  let actual: Vec<_> = mutants.iter().map(|(run, _)| replay(spec, run, driver())).collect();
-  let expected: Vec<_> = mutants.iter().map(|(run, divergence)| Err(format!("{run} {divergence}"))).collect();
-  assert_eq!(actual, expected);
+  match ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") {
+    | ReplayMode::Cache => assert_rejects_cached_run_mutants(cache_prefix_for(spec), mutants, driver),
+    | ReplayMode::Live => {
+      assert!(!mutants.is_empty(), "no mutant to reject");
+      let actual: Vec<_> = mutants.iter().map(|(run, _)| replay(spec, run, driver())).collect();
+      let expected: Vec<_> = mutants.iter().map(|(run, divergence)| Err(format!("{run} {divergence}"))).collect();
+      assert_eq!(actual, expected);
+    },
+  }
 }
 
-/// Asserts that each mutant breaks its invariant term and that the production code rejects its run.
+/// Asserts that each mutant breaks its invariant term and that the production code rejects its run,
+/// using `FRAKTOR_MBT_MODE` (`cache` or `live`).
 pub(crate) fn assert_rejects_mutants<D>(spec: &str, mutants: &[Mutant<'_>], driver: impl Fn() -> D)
 where
-  D: Driver,
-  D::State: Serialize + DeserializeOwned,
+  D: Driver + ReplayDriver<State = <D as Driver>::State>,
+  <D as Driver>::State: Serialize + DeserializeOwned,
 {
   assert!(!mutants.is_empty(), "no mutant to reject");
   let source = fs::read_to_string(spec).expect("read the spec");
+  if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+    let prefix = cache_prefix_for(spec);
+    for Mutant { name, run, edits, diverges, .. } in mutants {
+      let mut edited = source.clone();
+      for (before, after) in *edits {
+        assert_eq!(edited.matches(before).count(), 1, "{name}: `{before}` names one place in {spec}");
+        edited = edited.replacen(before, after, 1);
+      }
+      let entry_suffix = format!("mutant/{name}");
+      let actual = replay_cached_entry(prefix, &entry_suffix, driver()).map_err(|err| {
+        err.strip_prefix(&format!("{entry_suffix} ")).map_or(err.clone(), |rest| format!("{run} {rest}"))
+      });
+      assert_eq!(actual, Err((*diverges).into()), "{name}");
+    }
+    return;
+  }
   let fixed = SpecCopy::new(spec, "fixed", &source);
   assert_eq!(fixed.violation("invariant"), None, "the invariant holds without a mutation");
   let unexpecting = SpecCopy::new(spec, "fixed", &without_expects(&source));

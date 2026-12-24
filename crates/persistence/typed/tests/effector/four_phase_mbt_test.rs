@@ -55,6 +55,7 @@ use fraktor_persistence_typed::{
   signal::{EffectorSignal, EventSourcedSignal},
   EventSourcedEffector, EventSourcedEffectorConfig, SnapshotAdapter,
 };
+use fraktor_testkit_itf::replay::{ReplayConfig, ReplayDriver as ItfReplayDriver, StepView};
 use fraktor_testkit_typed::ManualTime;
 use quint_connect::{Config, Driver, Result as QuintResult, State as QuintState, Step};
 use serde::{Deserialize, Serialize};
@@ -623,17 +624,15 @@ impl FourPhaseWorld {
   }
 }
 
-impl ReplayDriver for FourPhaseWorld {}
-
-impl Driver for FourPhaseWorld {
+impl ItfReplayDriver for FourPhaseWorld {
   type State = Observed;
 
-  fn config() -> Config {
-    Config { state: &[], nondet: &["lastAction"] }
+  fn config() -> ReplayConfig {
+    ReplayConfig { state: &[], nondet: &["lastAction"] }
   }
 
-  fn step(&mut self, step: &Step) -> QuintResult {
-    match step.action_taken.as_str() {
+  fn step(&mut self, step: &dyn StepView) -> QuintResult {
+    match step.action_taken() {
       | "Init" => {
         let opt = pick::<bool>(step, "optionalSnap");
         let bo = pick::<bool>(step, "backoff");
@@ -748,11 +747,9 @@ impl Driver for FourPhaseWorld {
     }
     Ok(())
   }
-}
 
-impl QuintState<FourPhaseWorld> for Observed {
-  fn from_driver(d: &FourPhaseWorld) -> QuintResult<Self> {
-    let phase = [d.entity_phase(0), d.entity_phase(1)];
+  fn observe_state(&self) -> QuintResult<Self::State> {
+    let phase = [self.entity_phase(0), self.entity_phase(1)];
     let permit_holder = if matches!(phase[0].as_str(), "LoadSnap" | "Replay") {
       0
     } else if matches!(phase[1].as_str(), "LoadSnap" | "Replay") {
@@ -761,7 +758,8 @@ impl QuintState<FourPhaseWorld> for Observed {
       -1
     };
     let snap_seq = [0, 1].map(|i| {
-      d.snaps
+      self
+        .snaps
         .snapshots
         .lock()
         .expect("snaps")
@@ -775,27 +773,47 @@ impl QuintState<FourPhaseWorld> for Observed {
       if phase[i] == "Stopped" {
         0
       } else {
-        d.sent_reads[i].saturating_sub(d.handled_reads[i].load(Ordering::SeqCst))
+        self.sent_reads[i].saturating_sub(self.handled_reads[i].load(Ordering::SeqCst))
       }
     });
-    Ok(Self {
-      optional_snap: d.optional_snap,
-      backoff: d.backoff,
-      seeded: d.seeded,
-      delete_events: d.delete_events,
+    Ok(Observed {
+      optional_snap: self.optional_snap,
+      backoff: self.backoff,
+      seeded: self.seeded,
+      delete_events: self.delete_events,
       phase,
       permit_holder,
-      state_len: [d.state_len[0].load(Ordering::SeqCst), d.state_len[1].load(Ordering::SeqCst)],
+      state_len: [self.state_len[0].load(Ordering::SeqCst), self.state_len[1].load(Ordering::SeqCst)],
       snap_seq,
-      deleted_events_to: *d.journal.deleted_to.lock().expect("deleted"),
+      deleted_events_to: *self.journal.deleted_to.lock().expect("deleted"),
       stashed_count,
-      post_rec_snap: d.post_rec_snap,
-      loaded_snap: *d.journal.replayed_after.lock().expect("replayed after"),
-      predicate_len: [0, 1].map(|i| d.predicate_len[i].load(Ordering::SeqCst)),
-      signal_len: [0, 1].map(|i| d.signal_len[i].load(Ordering::SeqCst)),
-      deleted_snaps_to: *d.snaps.deleted_to.lock().expect("deleted"),
-      signals: d.signals.lock().expect("sigs").clone(),
+      post_rec_snap: self.post_rec_snap,
+      loaded_snap: *self.journal.replayed_after.lock().expect("replayed after"),
+      predicate_len: [0, 1].map(|i| self.predicate_len[i].load(Ordering::SeqCst)),
+      signal_len: [0, 1].map(|i| self.signal_len[i].load(Ordering::SeqCst)),
+      deleted_snaps_to: *self.snaps.deleted_to.lock().expect("deleted"),
+      signals: self.signals.lock().expect("sigs").clone(),
     })
+  }
+}
+
+impl ReplayDriver for FourPhaseWorld {}
+
+impl Driver for FourPhaseWorld {
+  type State = Observed;
+
+  fn config() -> Config {
+    <Self as ItfReplayDriver>::config().into()
+  }
+
+  fn step(&mut self, step: &Step) -> QuintResult {
+    ItfReplayDriver::step(self, step)
+  }
+}
+
+impl QuintState<FourPhaseWorld> for Observed {
+  fn from_driver(d: &FourPhaseWorld) -> QuintResult<Self> {
+    d.observe_state()
   }
 }
 

@@ -19,7 +19,7 @@
 mod support {
   mod quint_replay;
 
-  pub(super) use quint_replay::{drive, Picks, Replayed};
+  pub(super) use quint_replay::{drive, is_cache_mode, replay_cached, Picks, Replayed};
 }
 
 use std::{
@@ -35,7 +35,7 @@ use fraktor_remote_kernel::kernel::{
 };
 use quint_connect::runner::{run_test, Config, RunConfig};
 use serde_json::{json, Value};
-use support::{drive, Picks, Replayed};
+use support::{drive, is_cache_mode, replay_cached, Picks, Replayed};
 
 /// Available until its node goes silent.
 struct NodeDetector {
@@ -210,7 +210,9 @@ fn config(init: &str) -> Config<RunConfig> {
 fn remote_watcher_matches_quint_spec() {
   let expected = ["answer", "expectFirstAnswer", "heartbeatTick", "init", "reap", "unwatch", "watch"];
   let (driver, log) = drive("init", Harness::new());
-  assert_eq!(log.assert_followed(run_test(driver, config("init"))), expected.map(str::to_owned).into());
+  let outcome =
+    if is_cache_mode() { replay_cached(driver, "remote_watcher/init") } else { run_test(driver, config("init")) };
+  assert_eq!(log.assert_followed(outcome), expected.map(str::to_owned).into());
 }
 
 /// Every walk below breaks one rule. The replay must stop at the action the rule is about, and only
@@ -228,6 +230,8 @@ fn remote_watcher_rejects_each_mutant() {
     ("initTakesLateAnswers", "answer", &["rewatched"]),
   ] {
     let (driver, log) = drive(init, Harness::new());
-    log.assert_rejected(run_test(driver, config(init)), &[action], governed);
+    let entry_id = format!("remote_watcher/{init}");
+    let outcome = if is_cache_mode() { replay_cached(driver, &entry_id) } else { run_test(driver, config(init)) };
+    log.assert_rejected(outcome, &[action], governed);
   }
 }

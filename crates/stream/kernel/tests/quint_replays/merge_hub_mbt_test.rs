@@ -36,6 +36,7 @@ use fraktor_stream_kernel::kernel::{
   shape::{InletId, OutletId},
   stage::{CreateContext, InHandler, MaterializationEnv, OutHandler, StageContext, StageLogic},
 };
+use fraktor_testkit_itf::replay::{ReplayConfig, ReplayDriver, StepView};
 use quint_connect::{Config, Driver, Result as QuintResult, State, Step};
 use serde::{Deserialize, Serialize};
 
@@ -271,24 +272,40 @@ impl Harness {
   }
 }
 
-impl Driver for Harness {
+impl ReplayDriver for Harness {
   type State = Shown;
 
-  fn config() -> Config {
-    Config { state: &["shown"], nondet: &["lastAction"] }
+  fn config() -> ReplayConfig {
+    ReplayConfig { state: &["shown"], nondet: &["lastAction"] }
   }
 
-  fn step(&mut self, step: &Step) -> QuintResult {
+  fn step(&mut self, step: &dyn StepView) -> QuintResult {
     let action: String = pick(step, "name");
     self
       .apply(&action, pick(step, "who"), pick(step, "count"), pick(step, "limit"))
       .map_err(|reason| Error::other(reason).into())
   }
+
+  fn observe_state(&self) -> QuintResult<Self::State> {
+    Ok(self.observe())
+  }
+}
+
+impl Driver for Harness {
+  type State = Shown;
+
+  fn config() -> Config {
+    <Self as ReplayDriver>::config().into()
+  }
+
+  fn step(&mut self, step: &Step) -> QuintResult {
+    ReplayDriver::step(self, step)
+  }
 }
 
 impl State<Harness> for Shown {
   fn from_driver(harness: &Harness) -> QuintResult<Self> {
-    Ok(harness.observe())
+    harness.observe_state()
   }
 }
 

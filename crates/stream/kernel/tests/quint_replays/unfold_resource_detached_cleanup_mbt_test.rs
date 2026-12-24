@@ -46,6 +46,7 @@ use fraktor_stream_kernel::kernel::{
   stage::{CreateContext, InHandler, MaterializationEnv, StageContext, StageLogic},
   stage_actor::StreamSupervisor,
 };
+use fraktor_testkit_itf::replay::{ReplayConfig, ReplayDriver, StepView};
 use quint_connect::{Config, Driver, Result as QuintResult, State, Step};
 use serde::{Deserialize, Serialize};
 
@@ -198,15 +199,15 @@ impl CleanupDriver {
   }
 }
 
-impl Driver for CleanupDriver {
+impl ReplayDriver for CleanupDriver {
   type State = Observation;
 
-  fn config() -> Config {
-    Config { state: &["s"], nondet: &["lastAction"] }
+  fn config() -> ReplayConfig {
+    ReplayConfig { state: &["s"], nondet: &["lastAction"] }
   }
 
-  fn step(&mut self, step: &Step) -> QuintResult {
-    match step.action_taken.as_str() {
+  fn step(&mut self, step: &dyn StepView) -> QuintResult {
+    match step.action_taken() {
       | "Init" => *self = Self::default(),
       | "CreateResource" => {
         self.start_stage();
@@ -259,17 +260,33 @@ impl Driver for CleanupDriver {
     }
     Ok(())
   }
+
+  fn observe_state(&self) -> QuintResult<Self::State> {
+    Ok(Observation {
+      res_open: self.res_open.load(Ordering::SeqCst),
+      read_pending: self.read_pending.load(Ordering::SeqCst),
+      stage_cancelled: self.stage_cancelled,
+      wake_reentrant: self.gate.reentrant.load(Ordering::SeqCst),
+      close_ran: self.close_ran.load(Ordering::SeqCst),
+    })
+  }
+}
+
+impl Driver for CleanupDriver {
+  type State = Observation;
+
+  fn config() -> Config {
+    <Self as ReplayDriver>::config().into()
+  }
+
+  fn step(&mut self, step: &Step) -> QuintResult {
+    ReplayDriver::step(self, step)
+  }
 }
 
 impl State<CleanupDriver> for Observation {
   fn from_driver(driver: &CleanupDriver) -> QuintResult<Self> {
-    Ok(Self {
-      res_open: driver.res_open.load(Ordering::SeqCst),
-      read_pending: driver.read_pending.load(Ordering::SeqCst),
-      stage_cancelled: driver.stage_cancelled,
-      wake_reentrant: driver.gate.reentrant.load(Ordering::SeqCst),
-      close_ran: driver.close_ran.load(Ordering::SeqCst),
-    })
+    driver.observe_state()
   }
 }
 

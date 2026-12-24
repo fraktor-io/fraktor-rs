@@ -23,6 +23,7 @@
 extern crate fraktor_actor;
 
 use std::{
+  path::Path,
   result,
   sync::{
     atomic::{AtomicI64, Ordering},
@@ -39,6 +40,7 @@ use fraktor_stream_kernel::kernel::{
   stage::{CancellationStrategy, InHandler, OutHandler, StageContext, StageLogic},
 };
 use fraktor_stream_kernel_domain::port::{PortChaseState, PortPhase, PortProtocolError};
+use fraktor_testkit_itf::replay::{ItfRunner, ReplayConfig, ReplayDriver, ReplayMode, StepView};
 use quint_connect::{
   runner::{run_test, Config, Config as TestRunner, RunConfig, TestConfig},
   Config as DriverConfig, Driver, Result, State, Step,
@@ -166,15 +168,15 @@ impl PortDriver {
   }
 }
 
-impl Driver for PortDriver {
+impl ReplayDriver for PortDriver {
   type State = Observed;
 
-  fn config() -> DriverConfig {
-    DriverConfig { state: &[], nondet: &["lastAction"] }
+  fn config() -> ReplayConfig {
+    ReplayConfig { state: &[], nondet: &["lastAction"] }
   }
 
-  fn step(&mut self, step: &Step) -> Result {
-    match step.action_taken.as_str() {
+  fn step(&mut self, step: &dyn StepView) -> Result {
+    match step.action_taken() {
       | "Init" => *self = Self::new(CancellationStrategy::CompleteStage),
       | "SelectDelayedCancel" => *self = Self::new(after_delay()),
       | "Idle" => {},
@@ -223,14 +225,12 @@ impl Driver for PortDriver {
     }
     Ok(())
   }
-}
 
-impl State<PortDriver> for Observed {
-  fn from_driver(driver: &PortDriver) -> Result<Self> {
-    let port = driver.interpreter.port_state(0);
-    let connection = driver.interpreter.connection(0);
+  fn observe_state(&self) -> Result<Self::State> {
+    let port = self.interpreter.port_state(0);
+    let connection = self.interpreter.connection(0);
     let count = |signals: &AtomicI64| signals.load(Ordering::SeqCst);
-    Ok(Self {
+    Ok(Observed {
       in_ready: port.phase == PortPhase::InReady,
       pulling: port.phase == PortPhase::Pulling,
       pushing: port.phase == PortPhase::Pushing,
@@ -240,25 +240,58 @@ impl State<PortDriver> for Observed {
       in_failed: port.in_failed,
       queued: connection.is_queued(),
       held: connection.has_available_element(),
-      cancel_deferred: !driver.interpreter.pending_cancellation_timers().is_empty(),
-      pulls_delivered: count(&driver.signals.pulls),
-      pushes_delivered: count(&driver.signals.pushes),
-      complete_delivered: count(&driver.signals.completions),
-      fail_delivered: count(&driver.signals.failures),
-      cancel_delivered: count(&driver.signals.cancellations),
+      cancel_deferred: !self.interpreter.pending_cancellation_timers().is_empty(),
+      pulls_delivered: count(&self.signals.pulls),
+      pushes_delivered: count(&self.signals.pushes),
+      complete_delivered: count(&self.signals.completions),
+      fail_delivered: count(&self.signals.failures),
+      cancel_delivered: count(&self.signals.cancellations),
     })
   }
 }
 
-/// Replays the named run of the spec.
+impl Driver for PortDriver {
+  type State = Observed;
+
+  fn config() -> DriverConfig {
+    <Self as ReplayDriver>::config().into()
+  }
+
+  fn step(&mut self, step: &Step) -> Result {
+    ReplayDriver::step(self, step)
+  }
+}
+
+impl State<PortDriver> for Observed {
+  fn from_driver(driver: &PortDriver) -> Result<Self> {
+    driver.observe_state()
+  }
+}
+
+/// Replays the named run of the spec using `FRAKTOR_MBT_MODE`.
 fn replay_run(run: &str) -> (Result<()>, SharedLog) {
   let log = SharedLog::default();
   let driver = LoggedDriver::over_every_walk(PortDriver::new(CancellationStrategy::CompleteStage), &log);
-  let config = TestRunner {
-    test_name: run.into(),
-    gen_config: TestConfig { spec: SPEC.into(), main: None, test: run.into(), max_samples: Some(1), seed: SEED.into() },
+  let outcome = match ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") {
+    | ReplayMode::Cache => {
+      let entry_id = format!("port_protocol/{run}");
+      ItfRunner::replay_entry(Path::new(env!("CARGO_MANIFEST_DIR")), &entry_id, driver)
+    },
+    | ReplayMode::Live => {
+      let config = TestRunner {
+        test_name: run.into(),
+        gen_config: TestConfig {
+          spec: SPEC.into(),
+          main: None,
+          test: run.into(),
+          max_samples: Some(1),
+          seed: SEED.into(),
+        },
+      };
+      run_test(driver, config)
+    },
   };
-  (run_test(driver, config), log)
+  (outcome, log)
 }
 
 #[test]
@@ -284,19 +317,26 @@ fn port_protocol_runs_replay_on_interpreter() {
 fn port_protocol_walks_replay_on_interpreter() {
   let log = SharedLog::default();
   let driver = LoggedDriver::over_every_walk(PortDriver::new(CancellationStrategy::CompleteStage), &log);
-  let config = Config {
-    test_name: "port_protocol queuedStep".into(),
-    gen_config: RunConfig {
-      spec: SPEC.into(),
-      main: None,
-      init: None,
-      step: Some("queuedStep".into()),
-      max_samples: Some(4000),
-      max_steps: Some(16),
-      seed: SEED.into(),
+  let outcome = match ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") {
+    | ReplayMode::Cache => {
+      ItfRunner::replay_entry(Path::new(env!("CARGO_MANIFEST_DIR")), "port_protocol/queuedStep", driver)
+    },
+    | ReplayMode::Live => {
+      let config = Config {
+        test_name: "port_protocol queuedStep".into(),
+        gen_config: RunConfig {
+          spec: SPEC.into(),
+          main: None,
+          init: None,
+          step: Some("queuedStep".into()),
+          max_samples: Some(4000),
+          max_steps: Some(16),
+          seed: SEED.into(),
+        },
+      };
+      run_test(driver, config)
     },
   };
-  let outcome = run_test(driver, config);
   let expected = [
     "CancelIn",
     "CompleteOut",

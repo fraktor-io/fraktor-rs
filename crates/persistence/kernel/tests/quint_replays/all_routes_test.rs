@@ -18,7 +18,7 @@
 
 use std::panic::{catch_unwind, AssertUnwindSafe};
 
-use quint_connect::Step;
+use fraktor_testkit_itf::replay::StepView;
 use serde::{Deserialize, Serialize};
 
 use crate::{
@@ -44,8 +44,8 @@ impl Subject for Classifier {
   type Output = Answer;
   type Route = Route;
 
-  fn call(&mut self, route: Route, step: &Step) -> Answer {
-    let conflict = step.action_taken == "ClassifyConflict";
+  fn call(&mut self, route: Route, step: &dyn StepView) -> Answer {
+    let conflict = step.action_taken() == "ClassifyConflict";
     Answer { conflict: conflict && self.liar != Some(route) }
   }
 }

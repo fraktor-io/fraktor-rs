@@ -37,6 +37,7 @@ use fraktor_persistence_kernel::{
   extension::{Persistence, PersistenceSetup},
   permitter::{RecoveryPermitGranted, RequestRecoveryPermit, ReturnRecoveryPermit},
 };
+use fraktor_testkit_itf::replay::{ReplayConfig, ReplayDriver, StepView};
 use quint_connect::{Config, Driver, Result as QuintResult, State, Step};
 use serde::{Deserialize, Serialize};
 
@@ -150,15 +151,15 @@ impl PermitterDriver {
   }
 }
 
-impl Driver for PermitterDriver {
+impl ReplayDriver for PermitterDriver {
   type State = ObservedGrants;
 
-  fn config() -> Config {
-    Config { state: &[], nondet: &["lastAction"] }
+  fn config() -> ReplayConfig {
+    ReplayConfig { state: &[], nondet: &["lastAction"] }
   }
 
-  fn step(&mut self, step: &Step) -> QuintResult {
-    match step.action_taken.as_str() {
+  fn step(&mut self, step: &dyn StepView) -> QuintResult {
+    match step.action_taken() {
       | "Init" => self.world = Some(PermitterWorld::new()),
       | "Request" => self.world().request(pick(step, "actor")),
       | "Return" => self.world().return_permit(pick(step, "actor")),
@@ -167,11 +168,27 @@ impl Driver for PermitterDriver {
     }
     Ok(())
   }
+
+  fn observe_state(&self) -> QuintResult<Self::State> {
+    Ok(self.world.as_ref().map_or_else(ObservedGrants::default, PermitterWorld::observed))
+  }
+}
+
+impl Driver for PermitterDriver {
+  type State = ObservedGrants;
+
+  fn config() -> Config {
+    <Self as ReplayDriver>::config().into()
+  }
+
+  fn step(&mut self, step: &Step) -> QuintResult {
+    ReplayDriver::step(self, step)
+  }
 }
 
 impl State<PermitterDriver> for ObservedGrants {
   fn from_driver(driver: &PermitterDriver) -> QuintResult<Self> {
-    Ok(driver.world.as_ref().map_or_else(Self::default, PermitterWorld::observed))
+    driver.observe_state()
   }
 }
 

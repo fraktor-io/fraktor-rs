@@ -50,6 +50,7 @@ use fraktor_persistence_kernel::{
   },
 };
 use fraktor_persistence_port::snapshot::{SnapshotError, SnapshotRecord, SnapshotSelection, SnapshotStorePort};
+use fraktor_testkit_itf::replay::{ReplayConfig, ReplayDriver, StepView};
 use quint_connect::{Config, Driver, Result as QuintResult, State, Step};
 use serde::{Deserialize, Serialize};
 
@@ -301,15 +302,15 @@ impl SnapshotDriver {
   }
 }
 
-impl Driver for SnapshotDriver {
+impl ReplayDriver for SnapshotDriver {
   type State = ObservedStore;
 
-  fn config() -> Config {
-    Config { state: &[], nondet: &["lastAction"] }
+  fn config() -> ReplayConfig {
+    ReplayConfig { state: &[], nondet: &["lastAction"] }
   }
 
-  fn step(&mut self, step: &Step) -> QuintResult {
-    match step.action_taken.as_str() {
+  fn step(&mut self, step: &dyn StepView) -> QuintResult {
+    match step.action_taken() {
       | "Init" => self.world = Some(SnapshotWorld::new()),
       | "Load" => self.world().load(pick(step, "noneCriteria"), pick(step, "succeeds")),
       | "Save" => self.world().save(pick(step, "succeeds"), pick(step, "cleanupSucceeds")),
@@ -318,11 +319,27 @@ impl Driver for SnapshotDriver {
     }
     Ok(())
   }
+
+  fn observe_state(&self) -> QuintResult<Self::State> {
+    Ok(self.world.as_ref().map_or_else(ObservedStore::default, SnapshotWorld::observed))
+  }
+}
+
+impl Driver for SnapshotDriver {
+  type State = ObservedStore;
+
+  fn config() -> Config {
+    <Self as ReplayDriver>::config().into()
+  }
+
+  fn step(&mut self, step: &Step) -> QuintResult {
+    ReplayDriver::step(self, step)
+  }
 }
 
 impl State<SnapshotDriver> for ObservedStore {
   fn from_driver(driver: &SnapshotDriver) -> QuintResult<Self> {
-    Ok(driver.world.as_ref().map_or_else(Self::default, SnapshotWorld::observed))
+    driver.observe_state()
   }
 }
 

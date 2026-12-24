@@ -28,6 +28,7 @@ use fraktor_stream_kernel::kernel::{
     callback::AsyncCallback, CreateContext, InHandler, MaterializationEnv, OutHandler, StageContext, StageLogic,
   },
 };
+use fraktor_testkit_itf::replay::{ReplayConfig, ReplayDriver, StepView};
 use quint_connect::{Config, Driver, Result as QuintResult, State, Step};
 use serde::{Deserialize, Serialize};
 
@@ -199,20 +200,20 @@ impl Island {
 #[derive(Default)]
 struct Abort(Option<Island>);
 
-impl Driver for Abort {
+impl ReplayDriver for Abort {
   type State = Observation;
 
-  fn config() -> Config {
-    Config { state: &[], nondet: &["lastAction"] }
+  fn config() -> ReplayConfig {
+    ReplayConfig { state: &[], nondet: &["lastAction"] }
   }
 
-  fn step(&mut self, step: &Step) -> QuintResult {
-    if step.action_taken == "Init" {
+  fn step(&mut self, step: &dyn StepView) -> QuintResult {
+    if step.action_taken() == "Init" {
       self.0 = Some(Island::new(pick(step, "boundary"), pick(step, "recovers")));
       return Ok(());
     }
     let island = self.0.as_mut().expect("Init comes first");
-    match step.action_taken.as_str() {
+    match step.action_taken() {
       | "Send" => island.send.invoke(Some(1)),
       | "Complete" => island.send.invoke(None),
       | "Ask" => island.ask.invoke(()),
@@ -222,11 +223,27 @@ impl Driver for Abort {
     island.run();
     Ok(())
   }
+
+  fn observe_state(&self) -> QuintResult<Self::State> {
+    Ok(self.0.as_ref().expect("Init comes first").seen.lock().expect("seen").clone())
+  }
+}
+
+impl Driver for Abort {
+  type State = Observation;
+
+  fn config() -> Config {
+    <Self as ReplayDriver>::config().into()
+  }
+
+  fn step(&mut self, step: &Step) -> QuintResult {
+    ReplayDriver::step(self, step)
+  }
 }
 
 impl State<Abort> for Observation {
   fn from_driver(driver: &Abort) -> QuintResult<Self> {
-    Ok(driver.0.as_ref().expect("Init comes first").seen.lock().expect("seen").clone())
+    driver.observe_state()
   }
 }
 

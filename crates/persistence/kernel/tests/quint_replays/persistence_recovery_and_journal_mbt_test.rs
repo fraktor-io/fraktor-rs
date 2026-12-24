@@ -31,6 +31,7 @@ use fraktor_persistence_port::{
   journal::{JournalError, JournalRecord, WriterUuid},
   snapshot::{SnapshotError, SnapshotRecord},
 };
+use fraktor_testkit_itf::replay::{ReplayConfig, ReplayDriver, StepView};
 use quint_connect::{Config, Driver as QuintDriver, Result as QuintResult, State, Step};
 use serde::{Deserialize, Serialize};
 
@@ -313,7 +314,7 @@ fn journal_error(cause: &str) -> JournalError {
   }
 }
 
-fn step_write_phase(driver: &mut Driver, step: &Step, name: &str) -> String {
+fn step_write_phase(driver: &mut Driver, step: &dyn StepView, name: &str) -> String {
   match name {
     | "PersistEmpty" => {
       let cmd = actor_mut(driver).persist(Vec::new()).expect("empty persist on ready actor must succeed");
@@ -408,8 +409,8 @@ fn step_backoff_elapsed(driver: &mut Driver) -> String {
   label.into()
 }
 
-fn step_command_and_stop(driver: &mut Driver, step: &Step) -> String {
-  match step.action_taken.as_str() {
+fn step_command_and_stop(driver: &mut Driver, step: &dyn StepView) -> String {
+  match step.action_taken() {
     | "StashCommand" => match actor_mut(driver).on_command(pick(step, "cmd")) {
       | PersistenceOutcome::CommandStashed => "commandStashed".into(),
       | PersistenceOutcome::CommandReady(_) => "commandReady".into(),
@@ -434,9 +435,9 @@ fn step_command_and_stop(driver: &mut Driver, step: &Step) -> String {
   }
 }
 
-fn apply_action(driver: &mut Driver, step: &Step) {
+fn apply_action(driver: &mut Driver, step: &dyn StepView) {
   driver.stale_accepted = false;
-  let name = step.action_taken.as_str();
+  let name = step.action_taken();
   driver.last_outcome = match name {
     | "Init" => "init".into(),
     | "Start" => step_start(driver, pick(step, "noneMode")),
@@ -477,22 +478,38 @@ fn apply_action(driver: &mut Driver, step: &Step) {
   };
 }
 
+impl ReplayDriver for Driver {
+  type State = Observation;
+
+  fn config() -> ReplayConfig {
+    ReplayConfig { state: &[], nondet: &["lastAction"] }
+  }
+
+  fn step(&mut self, step: &dyn StepView) -> QuintResult {
+    apply_action(self, step);
+    Ok(())
+  }
+
+  fn observe_state(&self) -> QuintResult<Self::State> {
+    Ok(observe(self))
+  }
+}
+
 impl QuintDriver for Driver {
   type State = Observation;
 
   fn config() -> Config {
-    Config { state: &[], nondet: &["lastAction"] }
+    <Self as ReplayDriver>::config().into()
   }
 
   fn step(&mut self, step: &Step) -> QuintResult {
-    apply_action(self, step);
-    Ok(())
+    ReplayDriver::step(self, step)
   }
 }
 
 impl State<Driver> for Observation {
   fn from_driver(driver: &Driver) -> QuintResult<Self> {
-    Ok(observe(driver))
+    driver.observe_state()
   }
 }
 

@@ -16,6 +16,7 @@
 
 //! Replays `specs/interface/substream_groupby_split_contract.qnt` over `GroupByStage` and `SplitStage`.
 
+use fraktor_testkit_itf::replay::{ReplayConfig, ReplayDriver, StepView};
 use quint_connect::{Config, Driver, Result as QuintResult, State, Step};
 
 use crate::{
@@ -33,15 +34,15 @@ impl Default for Substreams {
   }
 }
 
-impl Driver for Substreams {
+impl ReplayDriver for Substreams {
   type State = Observation;
 
-  fn config() -> Config {
-    Config { state: &["s"], nondet: &["lastAction"] }
+  fn config() -> ReplayConfig {
+    ReplayConfig { state: &["s"], nondet: &["lastAction"] }
   }
 
-  fn step(&mut self, step: &Step) -> QuintResult {
-    match step.action_taken.as_str() {
+  fn step(&mut self, step: &dyn StepView) -> QuintResult {
+    match step.action_taken() {
       | "Init" => *self = Self::default(),
       | "ConfigureSplitEagerCancel" => self.0 = SubstreamProbe::new(Stage::SplitWhen),
       | "ConfigureSplitAfter" => self.0 = SubstreamProbe::new(Stage::SplitAfter),
@@ -64,11 +65,27 @@ impl Driver for Substreams {
     }
     Ok(())
   }
+
+  fn observe_state(&self) -> QuintResult<Self::State> {
+    Ok(self.0.observe())
+  }
+}
+
+impl Driver for Substreams {
+  type State = Observation;
+
+  fn config() -> Config {
+    <Self as ReplayDriver>::config().into()
+  }
+
+  fn step(&mut self, step: &Step) -> QuintResult {
+    ReplayDriver::step(self, step)
+  }
 }
 
 impl State<Substreams> for Observation {
   fn from_driver(driver: &Substreams) -> QuintResult<Self> {
-    Ok(driver.0.observe())
+    driver.observe_state()
   }
 }
 

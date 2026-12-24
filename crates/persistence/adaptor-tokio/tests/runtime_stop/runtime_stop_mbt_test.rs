@@ -28,6 +28,7 @@ use fraktor_persistence_adaptor_tokio::{
   supervisor::{TokioTaskReply, TokioTaskSupervisor},
   TokioPluginRegistry,
 };
+use fraktor_testkit_itf::replay::{ReplayConfig, ReplayDriver, StepView};
 use quint_connect::{Config, Driver, Result as QuintResult, State, Step};
 use serde::{Deserialize, Serialize};
 use tokio::{
@@ -110,15 +111,15 @@ impl StoppableCalls {
   }
 }
 
-impl Driver for StoppableCalls {
+impl ReplayDriver for StoppableCalls {
   type State = Observation;
 
-  fn config() -> Config {
-    Config { state: &[], nondet: &["lastAction"] }
+  fn config() -> ReplayConfig {
+    ReplayConfig { state: &[], nondet: &["lastAction"] }
   }
 
-  fn step(&mut self, step: &Step) -> QuintResult {
-    match step.action_taken.as_str() {
+  fn step(&mut self, step: &dyn StepView) -> QuintResult {
+    match step.action_taken() {
       | "Init" => *self = Self::new(),
       | "Submit" => {
         let _entered = self.handle.enter();
@@ -136,16 +137,32 @@ impl Driver for StoppableCalls {
     self.take_replies();
     Ok(())
   }
+
+  fn observe_state(&self) -> QuintResult<Self::State> {
+    let call = |id: &str| self.calls.get(id).map_or(("none", 0), |call| (call.phase, call.replies));
+    let ids = ["a", "b", "c"];
+    Ok(Observation {
+      phases: ids.map(|id| (id.into(), call(id).0.into())).into(),
+      replies: ids.map(|id| (id.into(), call(id).1)).into(),
+    })
+  }
+}
+
+impl Driver for StoppableCalls {
+  type State = Observation;
+
+  fn config() -> Config {
+    <Self as ReplayDriver>::config().into()
+  }
+
+  fn step(&mut self, step: &Step) -> QuintResult {
+    ReplayDriver::step(self, step)
+  }
 }
 
 impl State<StoppableCalls> for Observation {
   fn from_driver(driver: &StoppableCalls) -> QuintResult<Self> {
-    let call = |id: &str| driver.calls.get(id).map_or(("none", 0), |call| (call.phase, call.replies));
-    let ids = ["a", "b", "c"];
-    Ok(Self {
-      phases: ids.map(|id| (id.into(), call(id).0.into())).into(),
-      replies: ids.map(|id| (id.into(), call(id).1)).into(),
-    })
+    driver.observe_state()
   }
 }
 

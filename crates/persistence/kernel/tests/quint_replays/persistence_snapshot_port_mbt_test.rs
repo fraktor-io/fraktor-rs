@@ -29,7 +29,7 @@ use fraktor_persistence_port::{
   snapshot::{SnapshotError, SnapshotRecord, SnapshotSelection, SnapshotStorePort},
   PersistencePluginId, PersistencePluginRegistry, PortFuture,
 };
-use quint_connect::Step;
+use fraktor_testkit_itf::replay::StepView;
 use serde::{Deserialize, Serialize};
 
 use crate::{
@@ -322,10 +322,10 @@ impl Subject for Subjected {
   type Output = Observation;
   type Route = Route;
 
-  fn call(&mut self, route: Route, step: &Step) -> Observation {
+  fn call(&mut self, route: Route, step: &dyn StepView) -> Observation {
     let id = String::from(ID);
     let store = &mut self.store;
-    let result = match step.action_taken.as_str() {
+    let result = match step.action_taken() {
       | "Init" => "idle".into(),
       | "Timeout" => return self.time_out(route, &id),
       | "Restart" => return self.restarted.take().expect("a restart follows a timeout"),

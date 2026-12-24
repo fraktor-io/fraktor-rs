@@ -26,6 +26,7 @@ use std::{
 
 use fraktor_persistence_kernel::drive;
 use fraktor_persistence_port::PortFuture;
+use fraktor_testkit_itf::replay::{ReplayConfig, ReplayDriver, StepView};
 use quint_connect::{Config, Driver, Result as QuintResult, State, Step};
 use serde::{Deserialize, Serialize};
 
@@ -155,26 +156,42 @@ struct Replayed {
   frame: Frame,
 }
 
-impl Driver for Replayed {
+impl ReplayDriver for Replayed {
   type State = Frame;
 
-  fn config() -> Config {
-    Config { state: &[], nondet: &["lastAction"] }
+  fn config() -> ReplayConfig {
+    ReplayConfig { state: &[], nondet: &["lastAction"] }
   }
 
-  fn step(&mut self, step: &Step) -> QuintResult {
-    self.actions.push(match step.action_taken.as_str() {
+  fn step(&mut self, step: &dyn StepView) -> QuintResult {
+    self.actions.push(match step.action_taken() {
       | "Interrupt" => pick(step, "reason"),
       | action => action.to_lowercase(),
     });
     self.frame = observe(&self.actions);
     Ok(())
   }
+
+  fn observe_state(&self) -> QuintResult<Self::State> {
+    Ok(self.frame.clone())
+  }
+}
+
+impl Driver for Replayed {
+  type State = Frame;
+
+  fn config() -> Config {
+    <Self as ReplayDriver>::config().into()
+  }
+
+  fn step(&mut self, step: &Step) -> QuintResult {
+    ReplayDriver::step(self, step)
+  }
 }
 
 impl State<Replayed> for Frame {
   fn from_driver(driver: &Replayed) -> QuintResult<Self> {
-    Ok(driver.frame.clone())
+    driver.observe_state()
   }
 }
 

@@ -40,6 +40,7 @@ use fraktor_persistence_port::{
   registry::{ErasedJournal, RegistryFuture},
 };
 use fraktor_persistence_testkit::{dilated, memory::InMemoryJournal};
+use fraktor_testkit_itf::replay::{ReplayConfig, ReplayDriver, ReplayMode, StepView};
 use quint_connect::{Config, Driver, Result as QuintResult, State, Step};
 use serde::{Deserialize, Serialize};
 
@@ -287,17 +288,17 @@ struct JournalPlugin {
   walk: Option<Walk>,
 }
 
-impl Driver for JournalPlugin {
+impl ReplayDriver for JournalPlugin {
   type State = Answers;
 
-  fn config() -> Config {
-    Config { state: &["s"], nondet: &[] }
+  fn config() -> ReplayConfig {
+    ReplayConfig { state: &["s"], nondet: &[] }
   }
 
   /// A broken version makes the call of the sound one. The names of the calls are told by their
   /// beginning.
-  fn step(&mut self, step: &Step) -> QuintResult {
-    let action = step.action_taken.as_str();
+  fn step(&mut self, step: &dyn StepView) -> QuintResult {
+    let action = step.action_taken();
     if action == "init" {
       self.walk = Some(Walk::start(self.open));
       return Ok(());
@@ -316,11 +317,27 @@ impl Driver for JournalPlugin {
     }
     Ok(())
   }
+
+  fn observe_state(&self) -> QuintResult<Self::State> {
+    Ok(self.walk.as_ref().expect("a walk begins with init").answers())
+  }
+}
+
+impl Driver for JournalPlugin {
+  type State = Answers;
+
+  fn config() -> Config {
+    <Self as ReplayDriver>::config().into()
+  }
+
+  fn step(&mut self, step: &Step) -> QuintResult {
+    ReplayDriver::step(self, step)
+  }
 }
 
 impl State<JournalPlugin> for Answers {
   fn from_driver(driver: &JournalPlugin) -> QuintResult<Self> {
-    Ok(driver.walk.as_ref().expect("a walk begins with init").answers())
+    driver.observe_state()
   }
 }
 
@@ -331,9 +348,10 @@ fn follow(open: fn() -> Opened, step: &str, count: usize) -> Result<usize, Strin
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn bundled_journals_keep_the_contract_of_a_journal_plugin() {
+  let min_states = if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Live { 300 } else { 1 };
   for (name, open) in JOURNALS {
     let states = follow(open, "settledStep", 300).unwrap_or_else(|difference| panic!("{name}: {difference}"));
-    assert!(states > 300, "{name}: the walks have no call");
+    assert!(states > min_states, "{name}: the walks have no call");
   }
 }
 

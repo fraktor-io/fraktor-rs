@@ -37,7 +37,8 @@ use super::{
   audience::{run_hub, Audience, Call, HubIsland, Seen, Shown},
   island::Peer,
   replay::{
-    assert_each_is_caught, observed, Broken, Compared, Outcome, Picks, Replay, SharedLog, Stage, Walks, AT_REST,
+    assert_each_is_caught, is_cache_mode, live_outcome, observed, replay_cached_walks, Broken, Compared, Outcome,
+    Picks, Replay, SharedLog, Stage, Walks, AT_REST,
   },
 };
 use crate::support::TestTime;
@@ -262,6 +263,9 @@ const WALKS: Walks = Walks {
 };
 
 fn replay(walks: Walks) -> Outcome<Seen> {
+  if is_cache_mode() {
+    return replay_cached_walks(walks, Partition::default);
+  }
   let log = SharedLog::default();
   let replayed = walks.runs().try_for_each(|run| {
     if walks.broken.is_some() && log.has_divergence() {
@@ -269,7 +273,7 @@ fn replay(walks: Walks) -> Outcome<Seen> {
     }
     run_test(Replay::new(Partition::default(), walks, &log), run)
   });
-  Outcome::new(walks, replayed, &log)
+  live_outcome(walks, replayed, &log)
 }
 
 #[test]

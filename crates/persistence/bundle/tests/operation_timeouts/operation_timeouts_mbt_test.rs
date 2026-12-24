@@ -25,6 +25,7 @@ use fraktor_persistence_adaptor_tokio::{
 };
 use fraktor_persistence_domain::effector::EffectorPhase;
 use fraktor_persistence_kernel::{OperationTimeout, OperationTimeouts};
+use fraktor_testkit_itf::replay::{ReplayConfig, ReplayDriver, StepView};
 use quint_connect::{Config, Driver, Result as QuintResult, State, Step};
 use serde::{Deserialize, Serialize};
 use tokio::{
@@ -177,15 +178,15 @@ fn clock(runtime: &Runtime) -> Instant {
   runtime.block_on(async { Instant::now() })
 }
 
-impl Driver for Limits {
+impl ReplayDriver for Limits {
   type State = Observation;
 
-  fn config() -> Config {
-    Config { state: &[], nondet: &["lastAction"] }
+  fn config() -> ReplayConfig {
+    ReplayConfig { state: &[], nondet: &["lastAction"] }
   }
 
-  fn step(&mut self, step: &Step) -> QuintResult {
-    match step.action_taken.as_str() {
+  fn step(&mut self, step: &dyn StepView) -> QuintResult {
+    match step.action_taken() {
       | "Init" => *self = Self::new(OperationTimeouts::default()),
       | "InitUnlimited" => *self = Self::new(OperationTimeouts::uniform(OperationTimeout::Unlimited)),
       | "BlockJournal" => self.journal_blocked = true,
@@ -203,14 +204,30 @@ impl Driver for Limits {
     self.settle();
     Ok(())
   }
+
+  fn observe_state(&self) -> QuintResult<Self::State> {
+    let now = clock(&self.runtime).duration_since(self.started);
+    let phase = |id: &str| self.calls.get(id).map_or("none", |call| self.phase(id, call));
+    let phases = ["a", "b", "c"].map(|id| (id.into(), phase(id).into()));
+    Ok(Observation { now: now.as_secs(), phases: phases.into(), actor: self.actor.into() })
+  }
+}
+
+impl Driver for Limits {
+  type State = Observation;
+
+  fn config() -> Config {
+    <Self as ReplayDriver>::config().into()
+  }
+
+  fn step(&mut self, step: &Step) -> QuintResult {
+    ReplayDriver::step(self, step)
+  }
 }
 
 impl State<Limits> for Observation {
   fn from_driver(driver: &Limits) -> QuintResult<Self> {
-    let now = clock(&driver.runtime).duration_since(driver.started);
-    let phase = |id: &str| driver.calls.get(id).map_or("none", |call| driver.phase(id, call));
-    let phases = ["a", "b", "c"].map(|id| (id.into(), phase(id).into()));
-    Ok(Self { now: now.as_secs(), phases: phases.into(), actor: driver.actor.into() })
+    driver.observe_state()
   }
 }
 

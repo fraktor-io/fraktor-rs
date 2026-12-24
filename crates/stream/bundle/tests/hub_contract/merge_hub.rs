@@ -34,8 +34,8 @@ use serde::Deserialize;
 use super::{
   island::{Island, Peer, IN, OUT},
   replay::{
-    assert_each_is_caught, observed, Broken, Compared, Observation, Outcome, Picks, Replay, SharedLog, Stage, Walks,
-    AT_REST,
+    assert_each_is_caught, is_cache_mode, live_outcome, observed, replay_cached_walks, Broken, Compared, Observation,
+    Outcome, Picks, Replay, SharedLog, Stage, Walks, AT_REST,
   },
 };
 
@@ -288,6 +288,9 @@ const WALKS: Walks =
   Walks { path: "specs/merge_hub_contract.qnt", spec: "merge_hub_contract", broken: None, count: 1_000, steps: 20 };
 
 fn replay(walks: Walks) -> Outcome<Seen> {
+  if is_cache_mode() {
+    return replay_cached_walks(walks, MergeStage::default);
+  }
   let log = SharedLog::default();
   let replayed = walks.runs().try_for_each(|run| {
     if walks.broken.is_some() && log.has_divergence() {
@@ -295,7 +298,7 @@ fn replay(walks: Walks) -> Outcome<Seen> {
     }
     run_test(Replay::new(MergeStage::default(), walks, &log), run)
   });
-  Outcome::new(walks, replayed, &log)
+  live_outcome(walks, replayed, &log)
 }
 
 #[test]

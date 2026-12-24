@@ -48,6 +48,7 @@ use fraktor_stream_kernel::kernel::{
   stage_actor::StreamSupervisor,
   traversal::{MatValue, TraversalBuilder},
 };
+use fraktor_testkit_itf::replay::{ReplayConfig, ReplayDriver, StepView};
 use quint_connect::{Config, Driver, Result as QuintResult, State, Step};
 use serde::{Deserialize, Serialize};
 
@@ -469,21 +470,15 @@ impl SupervisorDriver {
   }
 }
 
-impl State<SupervisorDriver> for SupervisorState {
-  fn from_driver(driver: &SupervisorDriver) -> QuintResult<Self> {
-    Ok(driver.world.as_ref().expect("initialized").observe())
-  }
-}
-
-impl Driver for SupervisorDriver {
+impl ReplayDriver for SupervisorDriver {
   type State = SupervisorState;
 
-  fn config() -> Config {
-    Config { state: &[], nondet: &["lastAction"] }
+  fn config() -> ReplayConfig {
+    ReplayConfig { state: &[], nondet: &["lastAction"] }
   }
 
-  fn step(&mut self, step: &Step) -> QuintResult {
-    match step.action_taken.as_str() {
+  fn step(&mut self, step: &dyn StepView) -> QuintResult {
+    match step.action_taken() {
       | "Init" => self.world = Some(World::start(self.path, self.reuse_name)),
       | "TryRegister" => self.world.as_mut().expect("initialized").try_register(),
       | "BeginStop" => self.world.as_mut().expect("initialized").begin_stop(),
@@ -496,6 +491,28 @@ impl Driver for SupervisorDriver {
       | other => panic!("unexpected action {other}"),
     }
     Ok(())
+  }
+
+  fn observe_state(&self) -> QuintResult<Self::State> {
+    Ok(self.world.as_ref().expect("initialized").observe())
+  }
+}
+
+impl State<SupervisorDriver> for SupervisorState {
+  fn from_driver(driver: &SupervisorDriver) -> QuintResult<Self> {
+    driver.observe_state()
+  }
+}
+
+impl Driver for SupervisorDriver {
+  type State = SupervisorState;
+
+  fn config() -> Config {
+    <Self as ReplayDriver>::config().into()
+  }
+
+  fn step(&mut self, step: &Step) -> QuintResult {
+    ReplayDriver::step(self, step)
   }
 }
 

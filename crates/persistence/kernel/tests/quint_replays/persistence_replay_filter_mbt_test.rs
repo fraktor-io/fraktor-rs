@@ -19,6 +19,7 @@
 use fraktor_persistence_domain::journal::ReplayFilterConfigError;
 use fraktor_persistence_kernel::replay::{ReplayFilter, ReplayFilterMode};
 use fraktor_persistence_port::journal::JournalRecord;
+use fraktor_testkit_itf::replay::{ReplayConfig, ReplayDriver, StepView};
 use quint_connect::{Config, Driver, Result, State, Step};
 use serde::{Deserialize, Serialize};
 
@@ -82,15 +83,15 @@ fn record(seq: u64, writer: String) -> JournalRecord {
   }
 }
 
-impl Driver for Filter {
+impl ReplayDriver for Filter {
   type State = Output;
 
-  fn config() -> Config {
-    Config { state: &[], nondet: &["lastAction"] }
+  fn config() -> ReplayConfig {
+    ReplayConfig { state: &[], nondet: &["lastAction"] }
   }
 
-  fn step(&mut self, step: &Step) -> Result {
-    match step.action_taken.as_str() {
+  fn step(&mut self, step: &dyn StepView) -> Result {
+    match step.action_taken() {
       | "Init" => *self = Self::default(),
       | "Configure" => {
         let name: String = pick(step, "mode");
@@ -122,17 +123,33 @@ impl Driver for Filter {
     }
     Ok(())
   }
+
+  fn observe_state(&self) -> Result<Self::State> {
+    let filter = self.filter.as_ref();
+    Ok(Output {
+      emitted: self.emitted.clone(),
+      warnings: filter.map_or(0, ReplayFilter::warnings),
+      failed: filter.is_some_and(ReplayFilter::is_failed),
+      config_error: self.config_error.clone(),
+    })
+  }
+}
+
+impl Driver for Filter {
+  type State = Output;
+
+  fn config() -> Config {
+    <Self as ReplayDriver>::config().into()
+  }
+
+  fn step(&mut self, step: &Step) -> Result {
+    ReplayDriver::step(self, step)
+  }
 }
 
 impl State<Filter> for Output {
   fn from_driver(driver: &Filter) -> Result<Self> {
-    let filter = driver.filter.as_ref();
-    Ok(Self {
-      emitted: driver.emitted.clone(),
-      warnings: filter.map_or(0, ReplayFilter::warnings),
-      failed: filter.is_some_and(ReplayFilter::is_failed),
-      config_error: driver.config_error.clone(),
-    })
+    driver.observe_state()
   }
 }
 

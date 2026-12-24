@@ -28,6 +28,7 @@ use fraktor_persistence_adaptor_tokio::{
   TokioPluginRegistry,
 };
 use fraktor_persistence_testkit::dilated;
+use fraktor_testkit_itf::replay::{ReplayConfig, ReplayDriver, StepView};
 use quint_connect::{Config, Driver, Result as QuintResult, State, Step};
 use serde::{Deserialize, Serialize};
 use tokio::{
@@ -135,15 +136,15 @@ impl Overlap {
   }
 }
 
-impl Driver for Overlap {
+impl ReplayDriver for Overlap {
   type State = Observation;
 
-  fn config() -> Config {
-    Config { state: &[], nondet: &["lastAction"] }
+  fn config() -> ReplayConfig {
+    ReplayConfig { state: &[], nondet: &["lastAction"] }
   }
 
-  fn step(&mut self, step: &Step) -> QuintResult {
-    match step.action_taken.as_str() {
+  fn step(&mut self, step: &dyn StepView) -> QuintResult {
+    match step.action_taken() {
       | "Init" => *self = Self::new(pick(step, "ordered")),
       | "Submit" => {
         self.submit(pick(step, "id"), &pick::<String>(step, "kind"), pick(step, "pid"), pick(step, "blocks"))
@@ -171,6 +172,33 @@ impl Driver for Overlap {
       | other => panic!("unknown action {other}"),
     }
     Ok(())
+  }
+
+  fn observe_state(&self) -> QuintResult<Self::State> {
+    let phase = |id: &str| self.calls.get(id).map_or("none", |call| call.phase());
+    let received = self.received();
+    let finished = received.iter().filter(|(_, is_finished)| *is_finished).map(|(id, _)| id.clone()).collect();
+    let place = |id: &str| (1..).zip(&received).find(|(_, (other, _))| other == id).map_or(0, |(place, _)| place);
+    let reply = |id: &str| (1..).zip(&self.replied).find(|(_, other)| *other == id).map_or(0, |(place, _)| place);
+    let ids = ["a", "b", "c"];
+    Ok(Observation {
+      finished,
+      handed: ids.map(|id| (id.into(), place(id))).into(),
+      phases: ids.map(|id| (id.into(), phase(id).into())).into(),
+      replied: ids.map(|id| (id.into(), reply(id))).into(),
+    })
+  }
+}
+
+impl Driver for Overlap {
+  type State = Observation;
+
+  fn config() -> Config {
+    <Self as ReplayDriver>::config().into()
+  }
+
+  fn step(&mut self, step: &Step) -> QuintResult {
+    ReplayDriver::step(self, step)
   }
 }
 
@@ -204,18 +232,7 @@ impl Threaded for Overlap {
 
 impl State<Overlap> for Observation {
   fn from_driver(driver: &Overlap) -> QuintResult<Self> {
-    let phase = |id: &str| driver.calls.get(id).map_or("none", |call| call.phase());
-    let received = driver.received();
-    let finished = received.iter().filter(|(_, is_finished)| *is_finished).map(|(id, _)| id.clone()).collect();
-    let place = |id: &str| (1..).zip(&received).find(|(_, (other, _))| other == id).map_or(0, |(place, _)| place);
-    let reply = |id: &str| (1..).zip(&driver.replied).find(|(_, other)| *other == id).map_or(0, |(place, _)| place);
-    let ids = ["a", "b", "c"];
-    Ok(Self {
-      finished,
-      handed: ids.map(|id| (id.into(), place(id))).into(),
-      phases: ids.map(|id| (id.into(), phase(id).into())).into(),
-      replied: ids.map(|id| (id.into(), reply(id))).into(),
-    })
+    driver.observe_state()
   }
 }
 

@@ -14,8 +14,9 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-use std::{cell::RefCell, collections::BTreeSet, rc::Rc};
+use std::{cell::RefCell, collections::BTreeSet, path::Path, rc::Rc};
 
+use fraktor_testkit_itf::replay::{ItfRunner, ReplayDriver as ItfReplayDriver, ReplayMode, StepView};
 use quint_connect::{Driver, Result as ReplayResult, State, Step};
 use serde::{de::DeserializeOwned, Deserialize};
 use serde_json::Value;
@@ -30,11 +31,11 @@ pub(crate) trait Replayed {
 }
 
 /// The values a step picked.
-pub(crate) struct Picks<'a>(&'a Step);
+pub(crate) struct Picks<'a>(&'a dyn StepView);
 
 impl Picks<'_> {
   pub(crate) fn get<T: DeserializeOwned>(&self, name: &str) -> T {
-    let value = self.0.nondet_picks.get(name).unwrap_or_else(|| panic!("the step picks no `{name}`"));
+    let value = self.0.nondet_pick(name).unwrap_or_else(|| panic!("the step picks no `{name}`"));
     T::deserialize(value.clone()).unwrap_or_else(|error| panic!("`{name}`: {error}"))
   }
 }
@@ -104,9 +105,25 @@ impl PartialEq for ComparedState {
   }
 }
 
+impl<T: Replayed> ItfReplayDriver for ReplayDriver<T> {
+  type State = ComparedState;
+
+  fn step(&mut self, step: &dyn StepView) -> ReplayResult {
+    let action = step.action_taken();
+    self.log.actions.borrow_mut().insert(action.to_owned());
+    action.clone_into(&mut self.log.action.borrow_mut());
+    self.target.apply(action, &Picks(step));
+    Ok(())
+  }
+
+  fn observe_state(&self) -> ReplayResult<Self::State> {
+    Ok(ComparedState { state: self.target.observe(), log: Some(self.log.clone()) })
+  }
+}
+
 impl<T: Replayed> State<ReplayDriver<T>> for ComparedState {
   fn from_driver(driver: &ReplayDriver<T>) -> ReplayResult<Self> {
-    Ok(Self { state: driver.target.observe(), log: Some(driver.log.clone()) })
+    driver.observe_state()
   }
 }
 
@@ -114,12 +131,18 @@ impl<T: Replayed> Driver for ReplayDriver<T> {
   type State = ComparedState;
 
   fn step(&mut self, step: &Step) -> ReplayResult {
-    let action = step.action_taken.as_str();
-    self.log.actions.borrow_mut().insert(action.to_owned());
-    action.clone_into(&mut self.log.action.borrow_mut());
-    self.target.apply(action, &Picks(step));
-    Ok(())
+    ItfReplayDriver::step(self, step)
   }
+}
+
+/// Returns `true` when `FRAKTOR_MBT_MODE` selects cached ITF replay.
+pub(crate) fn is_cache_mode() -> bool {
+  ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache
+}
+
+/// Replays `driver` against a cached ITF entry via `ItfRunner`.
+pub(crate) fn replay_cached<T: Replayed>(driver: ReplayDriver<T>, entry_id: &str) -> ReplayResult<()> {
+  ItfRunner::replay_entry(Path::new(env!("CARGO_MANIFEST_DIR")), entry_id, driver)
 }
 
 /// The driver that replays the walks called `walk` on `target`, and the log to judge the outcome with.
