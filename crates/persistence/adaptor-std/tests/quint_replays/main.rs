@@ -14,7 +14,8 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Replays of the standard-library persistence spec through `quint-connect`.
+//! Replays of the persistence specs on the standard-library driver and journals through `quint-connect`.
 
 mod mbt_support_test;
+mod persistence_journal_plugin_mbt_test;
 mod persistence_std_driver_mbt_test;
