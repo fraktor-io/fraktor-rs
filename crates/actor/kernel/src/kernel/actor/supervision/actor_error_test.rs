@@ -14,12 +14,12 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-use alloc::{format, string::ToString, vec};
+use alloc::{boxed::Box, format, string::ToString, vec};
 use core::{error::Error, fmt};
 
 use crate::kernel::actor::{
   actor_path::ActorPath,
-  supervision::{ActorError, CauseLink, ErrorCause, FailureCause, FailureKind},
+  supervision::{ActorError, CauseLink, ErrorCause, FailureCause, FailureDescriptions, FailureKind},
 };
 
 use crate::kernel::sync::Arc;
@@ -164,4 +164,43 @@ fn bridges_zero_copy_into_error_cause_shared_and_failure_cause_chain() {
   let inner = wrapped.cause().expect("wrapper carries original cause");
   assert!(inner.is::<OuterError>());
   assert_eq!(inner.message(), Some("outer failure 9"));
+}
+
+// `Throwable.getCause` leads to whatever was thrown, also through a parent's
+// view of the failure.
+#[test]
+fn a_failure_with_a_cause_leads_to_it_and_is_otherwise_the_same() {
+  let plain = ActorError::custom("above");
+  assert!(plain.cause().is_none());
+  assert!(FailureCause::from_actor_error(plain.clone()).cause().is_none());
+
+  let causes = [ActorError::custom(7_u32), ActorError::from_panic_payload(Box::new(7_u32))];
+  for cause in causes {
+    let failure = plain.clone().with_cause(cause);
+    assert_eq!((failure.to_string(), failure.cause_type()), (plain.to_string(), plain.cause_type()));
+    assert_eq!(failure.downcast_ref::<&'static str>(), Some(&"above"));
+    assert!(failure.cause().is_some_and(ActorError::is::<u32>));
+
+    let seen = FailureCause::from_actor_error(failure);
+    assert!(seen.is::<&'static str>() && seen.message() == Some("above"));
+    let below = seen.cause().expect("the cause");
+    assert_eq!(below.with_ref(|value: &u32| *value).ok().flatten(), Some(7));
+    assert!(below.cause().is_none());
+  }
+}
+
+#[test]
+fn a_new_cause_replaces_the_first() {
+  let failure = ActorError::custom("above").with_cause(ActorError::custom(1_u32)).with_cause(ActorError::custom(2_u32));
+  assert_eq!(failure.cause().and_then(ActorError::downcast_ref::<u32>), Some(&2));
+  assert_eq!(failure.downcast_ref::<&'static str>(), Some(&"above"));
+}
+
+#[test]
+fn a_description_of_a_panic_keeps_its_cause() {
+  let panic = ActorError::from_panic_payload(Box::new(7_u32)).with_cause(ActorError::custom("below"));
+  let described = panic.described_by(&FailureDescriptions::empty().with::<u32>()).expect("listed");
+  assert_eq!((described.to_string().as_str(), described.cause_type()), ("7", "u32"));
+  assert!(described.cause().is_some_and(ActorError::is::<&'static str>));
+  assert!(FailureCause::from_actor_error(described).cause().is_some());
 }

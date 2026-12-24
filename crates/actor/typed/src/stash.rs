@@ -25,4 +25,4 @@ mod unstash_exception;
 pub use effector_unstash::EffectorUnstash;
 pub use stash_buffer::StashBuffer;
 pub use stash_overflow_exception::StashOverflowException;
-pub use unstash_exception::UnstashException;
+pub(crate) use unstash_exception::UnstashException;

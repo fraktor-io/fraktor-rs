@@ -25,7 +25,7 @@ use core::{
 use fraktor_actor_port::sync::LockFactory;
 
 use crate::kernel::{
-  actor::supervision::{ActorError, CauseReadBusy},
+  actor::supervision::{ActorError, CauseReadBusy, FailureCause},
   sync::{Arc, LockCell, SpinLockFactory},
 };
 
@@ -56,6 +56,13 @@ pub(crate) enum ErrorCause {
     /// The slot the payload is kept in. It is empty only while one reader
     /// holds the value.
     slot: Arc<LockCell<Option<Payload>>>,
+  },
+  /// A value that was raised around another failure.
+  Caused {
+    /// The value itself, which is not a `Caused` one.
+    thrown: Arc<ErrorCause>,
+    /// The failure below it.
+    below: FailureCause,
   },
 }
 
@@ -117,6 +124,8 @@ impl ErrorCause {
         value.type_id()
       },
       | Self::Captured { type_id, .. } => *type_id,
+      // `Arc` has a `type_id` of its own, which would name the `Arc`.
+      | Self::Caused { thrown, .. } => thrown.as_ref().type_id(),
     }
   }
 
@@ -150,6 +159,7 @@ impl ErrorCause {
         drop(loan);
         Ok(Some(result))
       },
+      | Self::Caused { thrown, .. } => thrown.with_ref(f),
     }
   }
 
@@ -167,6 +177,7 @@ impl ErrorCause {
         drop(loan);
         result.ok_or(CauseReadBusy)
       },
+      | Self::Caused { thrown, .. } => thrown.with_any(f),
     }
   }
 
@@ -175,6 +186,7 @@ impl ErrorCause {
     match (self, other) {
       | (Self::Shared(left), Self::Shared(right)) => Arc::ptr_eq(left, right),
       | (Self::Captured { slot: left, .. }, Self::Captured { slot: right, .. }) => Arc::ptr_eq(left, right),
+      | (Self::Caused { thrown: left, .. }, Self::Caused { thrown: right, .. }) => left.same_value(right),
       | _ => false,
     }
   }
@@ -185,6 +197,15 @@ impl ErrorCause {
     match self {
       | Self::Shared(cause) => Some(Arc::clone(cause)),
       | Self::Captured { .. } => None,
+      | Self::Caused { thrown, .. } => thrown.shared(),
+    }
+  }
+
+  /// Returns the failure that the value was raised around.
+  pub(crate) fn below(&self) -> Option<&FailureCause> {
+    match self {
+      | Self::Caused { below, .. } => Some(below),
+      | Self::Shared(_) | Self::Captured { .. } => None,
     }
   }
 
@@ -204,6 +225,7 @@ impl ErrorCause {
         }
       },
       | Self::Captured { slot, .. } => slot.with(Option::take),
+      | Self::Caused { thrown, .. } => thrown.as_ref().clone().into_payload(),
     }
   }
 }

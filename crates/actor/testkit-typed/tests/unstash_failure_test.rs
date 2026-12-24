@@ -35,7 +35,7 @@ use fraktor_actor_typed::{
   context::ActorContext,
   receptionist::{Listing, Receptionist, Registered, ServiceKey},
   routing::Routers,
-  stash::{StashBuffer, UnstashException},
+  stash::StashBuffer,
 };
 use fraktor_testkit_typed::{
   actor_test_kit::ActorTestKit, logging_test_kit::LoggingTestKit, test_probe::TestProbe, TestException,
@@ -172,13 +172,15 @@ fn the_error_of_an_unstash_leads_to_its_cause() {
       let fails = Behaviors::try_receive(|_ctx, message| Err(ActorError::from(MyError(message))));
       if let Err(error) = stash.try_unstash_all(ctx, fails) {
         let source = error.as_error().and_then(Error::source).and_then(|source| source.downcast_ref::<MyError>());
-        report.tell(source.map_or_else(|| "no source".to_string(), MyError::to_string));
+        let cause = error.cause().and_then(ActorError::downcast_ref::<MyError>);
+        let text = |failure: Option<&MyError>| failure.map_or_else(|| "none".to_string(), MyError::to_string);
+        report.tell(format!("{}:{}", text(source), text(cause)));
       }
       Behaviors::same()
     })
   }));
   actor.tell("boom");
-  assert_eq!(seen.receive_message(), "boom");
+  assert_eq!(seen.receive_message(), "boom:boom");
 }
 
 #[test]
@@ -195,10 +197,11 @@ fn a_parent_reaches_the_failure_below_the_layer_it_sees() {
     let report = report.clone();
     Behaviors::receive_signal(move |_ctx, signal| {
       if let Signal::ChildFailed(failed) = signal {
-        let below = failed.cause().with_ref(|layer: &UnstashException| {
-          format!("{}:{}:{}", layer.cause().is::<Overheated>(), layer.cause(), layer.source().is_some())
+        let below = failed.cause().cause().map(|below| {
+          let text = below.message().unwrap_or("no text");
+          format!("{}:{text}:{}", below.is::<Overheated>(), below.cause().is_some())
         });
-        report.tell(below.ok().flatten().unwrap_or_else(|| "no layer".to_string()));
+        report.tell(below.unwrap_or_else(|| "no layer".to_string()));
       }
       Behaviors::same()
     })
