@@ -20,19 +20,45 @@
 //! Covers all 8 upstream cases (5 `context.ask` cases from #1942 and 3
 //! `context.askWithStatus` cases from #1981).
 
-use fraktor_testkit_typed::TestKitSettings;
-use std::{error::Error, fmt, sync::Arc, time::Duration};
+use std::{error::Error, fmt, panic::panic_any, sync::Arc, time::Duration};
 
-use fraktor_actor_kernel::kernel::{pattern::ErrorMessage, routing::TimeoutException};
+use fraktor_actor_kernel::kernel::{
+  actor::supervision::FailureDescriptions, pattern::ErrorMessage, routing::TimeoutException,
+};
 use fraktor_actor_typed::{
   actor_ref::ActorRef,
   behavior::{Behaviors, Signal},
   context::ActorContext,
   pattern::StatusReply,
+  props::Props,
 };
-use fraktor_testkit_typed::actor_test_kit::ActorTestKit;
+use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, logging_test_kit::LoggingTestKit, TestKitSettings};
 
-// The Scala DSL ActorContext must "provide a safe ask" (ActorContextAskSpec.scala:47-77).
+use crate::support::{dispatchers, executors, setup, thread_name};
+
+/// The pinned dispatchers of the spec's config (ActorContextAskSpec.scala:34-45).
+const PING_PONG_DISPATCHER: &str = "ping-pong-dispatcher";
+const SNITCH_DISPATCHER: &str = "snitch-dispatcher";
+
+/// The test kit with the config of the spec.
+fn spec_test_kit() -> ActorTestKit {
+  let dispatchers =
+    dispatchers().with_pinned(PING_PONG_DISPATCHER, executors()).with_pinned(SNITCH_DISPATCHER, executors());
+  let descriptions = FailureDescriptions::empty().with::<NotImplementedError>();
+  ActorTestKit::with_setup("ActorContextAskSpec", setup(dispatchers).with_setup(descriptions))
+}
+
+/// Scala's `NotImplementedError`.
+#[derive(Debug)]
+struct NotImplementedError(String);
+
+impl fmt::Display for NotImplementedError {
+  fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+    formatter.write_str(&self.0)
+  }
+}
+
+// The Scala DSL ActorContext must "provide a safe ask" (ActorContextAskSpec.scala:54-85).
 #[test]
 fn actor_context_ask_must_provide_a_safe_ask() {
   #[derive(Clone, Debug)]
@@ -40,18 +66,20 @@ fn actor_context_ask_must_provide_a_safe_ask() {
     sender: ActorRef<Pong>,
   }
 
-  #[derive(Clone, Debug, PartialEq, Eq)]
+  #[derive(Clone, Debug)]
   struct Pong {
     self_name: String,
+    thread_name: String,
   }
 
-  let kit = ActorTestKit::new("ActorContextAskSpec");
-  let ping_pong = kit.spawn_named(
+  let kit = spec_test_kit();
+  let ping_pong = kit.spawn_named_with_props(
     Behaviors::receive(|context, message: Ping| {
-      message.sender.tell(Pong { self_name: context.self_ref().path().name().to_owned() });
+      message.sender.tell(Pong { self_name: context.self_ref().path().name().to_owned(), thread_name: thread_name() });
       Behaviors::same()
     }),
     "ping-pong",
+    Props::empty().with_dispatcher_from_config(PING_PONG_DISPATCHER),
   );
 
   let probe = kit.create_test_probe::<Pong>();
@@ -61,10 +89,10 @@ fn actor_context_ask_must_provide_a_safe_ask() {
     let self_name = context.self_ref().path().name().to_owned();
     context.ask(
       &ping_pong,
-      Duration::from_secs(3),
+      TestKitSettings::new().dilated(Duration::from_secs(3)),
       |reply_to| Ping { sender: reply_to },
       move |res: Result<Pong, TimeoutException>| match res {
-        | Ok(_) => Pong { self_name: format!("{self_name}1") },
+        | Ok(_) => Pong { self_name: format!("{self_name}1"), thread_name: thread_name() },
         | Err(ex) => panic!("unexpected ask failure: {ex}"),
       },
     );
@@ -76,14 +104,15 @@ fn actor_context_ask_must_provide_a_safe_ask() {
     })
   });
 
-  kit.spawn_named(snitch, "snitch");
+  kit.spawn_named_with_props(snitch, "snitch", Props::empty().with_dispatcher_from_config(SNITCH_DISPATCHER));
 
   let pong = probe.receive_message();
   assert_eq!(pong.self_name, "snitch1");
+  assert!(pong.thread_name.starts_with("ActorContextAskSpec-snitch-dispatcher"), "{}", pong.thread_name);
 }
 
 // The Scala DSL ActorContext must "fail actor when mapping does not match response"
-// (ActorContextAskSpec.scala:79-119).
+// (ActorContextAskSpec.scala:87-126).
 #[test]
 fn actor_context_ask_must_fail_actor_when_mapping_does_not_match_response() {
   #[derive(Clone, Debug)]
@@ -94,7 +123,7 @@ fn actor_context_ask_must_fail_actor_when_mapping_does_not_match_response() {
   #[derive(Clone, Debug, PartialEq, Eq)]
   struct Pong;
 
-  let kit = ActorTestKit::new("ActorContextAskSpec");
+  let kit = spec_test_kit();
   let ping_pong = kit.spawn(Behaviors::receive_message(|ping: Ping| {
     ping.respond_to.tell(Pong);
     Behaviors::same()
@@ -106,10 +135,10 @@ fn actor_context_ask_must_fail_actor_when_mapping_does_not_match_response() {
   let snitch = Behaviors::setup(move |context: &mut dyn ActorContext<String>| {
     context.ask(
       &ping_pong,
-      Duration::from_secs(3),
+      TestKitSettings::new().dilated(Duration::from_secs(3)),
       |reply_to| Ping { respond_to: reply_to },
       |res: Result<Pong, TimeoutException>| match res {
-        | Ok(message) => panic!("NotImplementedError: {message:?}"),
+        | Ok(message) => panic_any(NotImplementedError(format!("{message:?}"))),
         | Err(ex) => ex.message().to_owned(),
       },
     );
@@ -132,13 +161,15 @@ fn actor_context_ask_must_fail_actor_when_mapping_does_not_match_response() {
     )
   });
 
-  let actor = kit.spawn(snitch);
+  let actor = LoggingTestKit::error_cause::<NotImplementedError>()
+    .with_message_contains("Pong")
+    .expect(kit.system(), || kit.spawn(snitch));
 
   probe.expect_message("stopped".to_owned());
   probe.expect_terminated(&actor);
 }
 
-// The Scala DSL ActorContext must "deal with timeouts in ask" (ActorContextAskSpec.scala:121-138).
+// The Scala DSL ActorContext must "deal with timeouts in ask" (ActorContextAskSpec.scala:128-146).
 #[test]
 fn actor_context_ask_must_deal_with_timeouts_in_ask() {
   let kit = ActorTestKit::new("ActorContextAskSpec");
@@ -171,7 +202,7 @@ fn actor_context_ask_must_deal_with_timeouts_in_ask() {
 }
 
 // The Scala DSL ActorContext must "must timeout if recipient doesn't reply in time"
-// (ActorContextAskSpec.scala:140-161).
+// (ActorContextAskSpec.scala:148-170).
 #[test]
 fn actor_context_ask_must_timeout_if_recipient_does_not_reply_in_time() {
   let kit = ActorTestKit::new("ActorContextAskSpec");
@@ -208,7 +239,7 @@ fn actor_context_ask_must_timeout_if_recipient_does_not_reply_in_time() {
 }
 
 // The Scala DSL ActorContext must "receive replies in same order as sent"
-// (ActorContextAskSpec.scala:163-190).
+// (ActorContextAskSpec.scala:172-201).
 #[test]
 fn actor_context_ask_must_receive_replies_in_same_order_as_sent() {
   #[derive(Clone, Debug)]

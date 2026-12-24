@@ -18,7 +18,7 @@
 //!
 //! Pekko builds the request and sends it although the ask has failed at once
 //! (`AskPattern.scala:144-183`), so the request shows up as a dead letter.
-//! `ActorContextAskSpec.scala:121-138` checks only the failure.
+//! `ActorContextAskSpec.scala:128-146` checks only the failure.
 
 use std::time::Duration;
 

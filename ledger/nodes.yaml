@@ -7469,10 +7469,12 @@ nodes:
     module: actor-typed-tests
     class: ActorContextAskTest
     test_cases_approx: 4
-  status: unported
+  status: green
   triage:
     kind: pending
-    reason: null
+    reason: >-
+      原典4件をすべて移し、4件が通る（#2682）。fraktor の ActorContext は1つなので、Java DSL の ask と askWithStatus も Scala と同じ
+      ask と ask_with_status で写した。
   needs:
     testkit: ['pekko-spec', 'test-probe', 'expect-message', 'receive-message', 'log-capturing']
     premise_flags: []
@@ -7482,14 +7484,15 @@ nodes:
     - actor-typed
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 4
+    ported: 4
+    passing: 4
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-testkit-typed
+    test_file: crates/actor/testkit-typed/tests/actor_context_ask_test.rs
   goal: null
+  verified_against: v2.0.0
 - id: actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/scaladsl/ActorContextDelegateSpec.scala
   name: actor-typed-tests:ActorContextDelegateSpec
   kind: test
