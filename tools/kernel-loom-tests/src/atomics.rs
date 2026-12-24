@@ -43,7 +43,7 @@ use std::thread;
 use std::thread_local;
 use std::vec::Vec;
 
-pub use plain_portable_atomic::{AtomicI32, AtomicI64, AtomicU64, Ordering};
+pub use plain_portable_atomic::{AtomicI32, AtomicI64, AtomicIsize, AtomicU64, Ordering};
 
 /// The files where an exchange may also fail on an older value.
 ///
