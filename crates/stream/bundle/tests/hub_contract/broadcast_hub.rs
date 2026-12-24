@@ -123,7 +123,8 @@ impl Driver for Replay<Broadcast> {
   }
 
   fn step(&mut self, step: &Step) -> Result {
-    self.play(step)
+    self.play(step);
+    Ok(())
   }
 }
 

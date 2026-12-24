@@ -291,7 +291,8 @@ impl Driver for Replay<Partition> {
   }
 
   fn step(&mut self, step: &Step) -> Result {
-    self.play(step)
+    self.play(step);
+    Ok(())
   }
 }
 

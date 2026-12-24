@@ -82,11 +82,7 @@ UNSHARDED_SUITES: tuple[tuple[int, str, tuple[str, ...]], ...] = (
         "Stream kernel MBT",
         ("cargo", "test", "-p", "fraktor-stream-kernel", "--test", "quint_replays", "--", "--ignored"),
     ),
-    (
-        4,
-        "Stream bundle MBT",
-        ("cargo", "test", "-p", "fraktor-stream", "--test", "hub_contract", "--", "--ignored"),
-    ),
+    (4, "Stream bundle MBT", ("cargo", "test", "-p", "fraktor-stream", "--test", "hub_contract", "--", "--ignored")),
     (
         3,
         "Edge session and gateway proxy MBT",

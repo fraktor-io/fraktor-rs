@@ -199,7 +199,7 @@ pub(crate) fn observed() -> Config {
 
 impl<S: Stage> Replay<S> {
   /// Plays one step of a walk. At rest it first looks whether the hub has something left to do.
-  pub(crate) fn play(&mut self, step: &Step) -> Result {
+  pub(crate) fn play(&mut self, step: &Step) {
     let action = step.action_taken.as_str();
     let starts = action == "init";
     let mut log = self.log.0.borrow_mut();
@@ -217,7 +217,7 @@ impl<S: Stage> Replay<S> {
       log.compare(&expected, &self.stage.observation());
     }
     if log.diverged {
-      return Ok(());
+      return;
     }
     log.current = action.to_owned();
     log.walk.push(format!("{action} {}", step.nondet_picks).replace('\n', " "));
@@ -228,7 +228,6 @@ impl<S: Stage> Replay<S> {
         self.stage.perform(real, Picks(step));
       }
     }
-    Ok(())
   }
 }
 

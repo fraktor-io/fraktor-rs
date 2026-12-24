@@ -275,7 +275,8 @@ impl Driver for Replay<MergeStage> {
   }
 
   fn step(&mut self, step: &Step) -> Result {
-    self.play(step)
+    self.play(step);
+    Ok(())
   }
 }
 
