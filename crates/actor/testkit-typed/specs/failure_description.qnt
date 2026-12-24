@@ -30,6 +30,10 @@
 // type name, "erased" no text and the name of the erased box, and
 // "placeholder" anything else.
 //
+// Deliberate differences: every Throwable has a message and a class, and a Rust
+// panic value of an arbitrary type gives neither. The types that a system lists
+// in FailureDescriptions stand for them, and an unlisted type is "erased".
+//
 // Rust-specific abnormal transitions (#2254): a value is described on the
 // thread that catches it, before the actor's next step, so nothing is in
 // flight; no Drop decides an outcome; a description runs no actor code.
