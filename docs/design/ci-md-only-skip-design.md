@@ -86,13 +86,15 @@ license の検査は、md の中の SPDX の行だけで落ちる。README や�
 
 判定ジョブは、変更したパスが全部次の条件を満たすときだけ `docs-only=true` を出す。
 
-- `.md` で終わる。
-- `.github/` の下でない。`select_pr_ci_jobs.py` は `.github/*` で既に全部流す側に倒しており、ISSUE_TEMPLATE も workflow の隣にあるので同じに扱う。
+- `.md` か `.png` で終わる（`.github/` の下は次の条件だけで決める）。
+- `.github/` の下では、`.md`、`CODEOWNERS`、`ISSUE_TEMPLATE/` の `.md`・`.yml`・`.yaml` だけを認める。`.github/actions/` と `.github/tests/` の下は、どれも認めない。`.png` は `.github/` のどこにあっても認めない。
 - `crates/` の下でない。今は md を読む crate は無いが、`include_str!` で読まれうる。
 - `tools/*/tests/` の下でない。syn-check の legacy_ui のように cargo の試験が読む。
 - `tools/*/src/` の下でない。上と同じ理由で、`include_str!` の対象になりうる。
 
-ほかは legacy-2281 と同じくフェイルクローズにする。`pull_request` 以外のイベント、`main` 以外への PR、base が無い、`git diff` が失敗した、変更が空、のどれでも `docs-only=false` を出す。判定の step が落ちたときは出力が空になり、後段は空を `false` と同じに扱う。
+`.png` は md と同じに扱う。上の除外も同じに当てる。README や設計書に載せる画像は文書の一部だが、md だけを見る規則では、画像を 1 枚足しただけの PR で全部の検査が流れるからである。広げるのは `.png` だけで、大文字の `.PNG`、`.jpg`、`.svg` などは、`website/` と `tools/doc-semantic-verify/` の外では今までどおり全部流す。この 2 つのディレクトリの下は上の条件によらず、`*.qnt` 以外のファイルを全部文書として扱う。2026-12-24 の時点で、画像を読むビルドと試験は無い。`include_bytes!` で画像を埋め込めば、5.2 節の試験が落ちる。`docs-check` では、公開衛生・license・旧 id・過去の基準の検査が UTF-8 で読めないファイルか `.png` を飛ばし、`xtask md-links` が Markdown 記法の画像の参照先を確かめる。同じ規則を `tools/xtask/xtask-domain/src/selection.rs` の `docs_path` と `scripts/detect_docs_ci_changes.py` も持つ。`security.yml` の脆弱性の走査は `.png` を除外しない。
+
+ほかは legacy-2281 と同じくフェイルクローズにする。`pull_request`・`merge_group`・`push` 以外のイベント、`main` 以外を対象にした変更、base が無い、`git diff` が失敗した、変更が空、のどれでも `docs-only=false` を出す。判定の step が落ちたときは出力が空になり、後段は空を `false` と同じに扱う。
 
 ## 4. 実測
 
@@ -186,7 +188,7 @@ merge_group・push: main：判定ジョブは流れない。出力は空なの�
 
 - `scripts/select_pr_ci_jobs.py` に `docs_only(paths) -> bool` を足し、`GITHUB_OUTPUT` に `docs-only=true|false` を書く。3 節の条件をそのまま表にする（`DOCS_ONLY_EXCLUDED = (".github/*", "crates/*", "tools/*/tests/*", "tools/*/src/*")`）。
 - `docs-only=true` のとき、`select_pr_ci_jobs` は 6 本の出力を明示して全部 `false` にする。今の `PATH_RULES` だけに任せると、`docs/` と最上位以外の md（`scripts/**/*.md`、`tools/syn-check/*.md`、`benchmarks/**/*.md`）で 6 本とも `true` になるからである（4.3 節）。判定を 1 か所にまとめるため、6 本の `if:` は変えない。
-- `tools/*/src/`・`tools/*/tests/` の除外では、crate の直下の README を `include_str!("../README.md")` で読む形を拾えない。そこで `select_pr_ci_jobs_test.py` に、追跡している `.rs` の `include_str!`・`include_bytes!` を全部読み、参照先を確かめる試験を 1 本足す。参照先は、マクロを書いた `.rs` の場所からの相対で解決する（引数が複数行にまたがってもよい）。コメントと文字列リテラルの中に書いたマクロの名前は、呼び出しに数えない。解決した参照先を `docs_only()` に渡し、`docs-only` の対象になる md を埋め込んでいれば落とす。除外に当たる md（`crates/*/README.md` など）は通す。引数が文字列リテラル 1 つでない形（`concat!`・`env!`・生文字列・エスケープ入り）と、リポジトリの外に出るパスは、参照先を確かめられないので落とす。今は落ちる箇所が 0 件である（2.1 節）。この試験が落ちたら、文言に出た参照先を `docs-only` の除外に足すか、引数を文字列リテラル 1 つに直す。
+- `tools/*/src/`・`tools/*/tests/` の除外では、crate の直下の README を `include_str!("../README.md")` で読む形を拾えない。そこで `select_pr_ci_jobs_test.py` に、追跡している `.rs` の `include_str!`・`include_bytes!` を全部読み、参照先を確かめる試験を 1 本足す。参照先は、マクロを書いた `.rs` の場所からの相対で解決する（引数が複数行にまたがってもよい）。コメントと文字列リテラルの中に書いたマクロの名前は、呼び出しに数えない。解決した参照先を `docs_only()` に渡し、`docs-only` の対象になる md や `.png` を埋め込んでいれば落とす。除外に当たる md（`crates/*/README.md` など）は通す。引数が文字列リテラル 1 つでない形（`concat!`・`env!`・生文字列・エスケープ入り）と、リポジトリの外に出るパスは、参照先を確かめられないので落とす。今は落ちる箇所が 0 件である（2.1 節）。この試験が落ちたら、文言に出た参照先を `docs-only` の除外に足すか、引数を文字列リテラル 1 つに直す。
 - 単体試験：`docs-only` が `true` になるのは `pull_request` かつ全部が md かつ除外に当たらないときだけ、を表で確かめる。`tools/syn-check/README.md` だけのときに 6 本の出力が全部 `false` になることも確かめる。負の対照として、`tools/syn-check/tests/ui/legacy/SUMMARY.md`、`.github/ISSUE_TEMPLATE/bug_report.md`、`crates/x/README.md`、md と `.rs` の混在、`merge_group`、空の変更で `false` になることを確かめる。
 
 ### 5.3 `docs-check` ジョブ（ci.yml）

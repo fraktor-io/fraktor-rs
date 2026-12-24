@@ -7,7 +7,7 @@ missing/zero base SHA, git diff error, empty file list, or path outside the
 explicitly proven dependency table enables all 5 heavy jobs.
 
 It also reports docs-only: a pull_request, merge_group, or push targeting main
-that changes only allowed Markdown, website/**, or tools/doc-semantic-verify/**
+that changes only allowed Markdown and PNG images, website/**, or tools/doc-semantic-verify/**
 files (excluding *.qnt and DOCS_ONLY_EXCLUDED) runs docs-check instead of
 check, fast-gates, quint, windows, id-allocator, and the 5 heavy jobs
 (docs/design/ci-md-only-skip-design.md).
@@ -52,8 +52,10 @@ GITHUB_DOCS_ONLY_EXACT: frozenset[str] = frozenset({".github/CODEOWNERS"})
 GITHUB_DOCS_ONLY_EXCLUDED_PREFIXES: tuple[str, ...] = (".github/actions/", ".github/tests/")
 GITHUB_ISSUE_TEMPLATE_PREFIX = ".github/ISSUE_TEMPLATE/"
 GITHUB_ISSUE_TEMPLATE_EXTENSIONS: tuple[str, ...] = (".md", ".yml", ".yaml")
-# Markdown that a build or a Rust test may read: crate or tool sources and
-# tests can read a file (tools/syn-check/tests/legacy_ui reads its RESULTS.md
+# A PNG is documentation as Markdown is; every other image format still runs everything.
+DOCS_ONLY_SUFFIXES: tuple[str, ...] = (".md", ".png")
+# Markdown or an image that a build or a Rust test may read: crate or tool sources
+# and tests can read a file (tools/syn-check/tests/legacy_ui reads its RESULTS.md
 # and SUMMARY.md).
 DOCS_ONLY_EXCLUDED: tuple[str, ...] = (".github/*", "crates/*", "tools/*/src/*", "tools/*/tests/*")
 
@@ -219,12 +221,12 @@ def _is_docs_only_path(raw_path: str) -> bool:
     # fixtures such as tools/doc-semantic-verify/tests/*.md) are verified by
     # docs-ci.yml and are never read by Rust/Cargo tests. Check these explicit
     # prefixes first so DOCS_ONLY_EXCLUDED ("tools/*/tests/*") applies only to
-    # general Markdown outside them.
+    # general Markdown and images outside them.
     if path.startswith(DOCS_ONLY_PREFIXES):
         return not path.endswith(".qnt")
     if path.startswith(".github/"):
         return _is_allowed_github_docs_path(path)
-    return path.endswith(".md") and not any(fnmatchcase(path, pattern) for pattern in DOCS_ONLY_EXCLUDED)
+    return path.endswith(DOCS_ONLY_SUFFIXES) and not any(fnmatchcase(path, pattern) for pattern in DOCS_ONLY_EXCLUDED)
 
 
 def docs_only(event: str, paths: Iterable[str] | None, *, base_ref: str = "main") -> bool:

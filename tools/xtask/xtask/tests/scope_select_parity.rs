@@ -69,6 +69,33 @@ fn the_local_documentation_rule_agrees_with_the_ci_rule_on_every_tracked_path() 
   );
 }
 
+/// No image need be tracked for the two rules to disagree about one, so the paths are written out.
+#[test]
+fn both_rules_treat_a_png_as_markdown() {
+  let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+    .ancestors()
+    .find(|dir| dir.join("scripts/select_pr_ci_jobs.py").is_file())
+    .expect("repository root");
+  let cases = [
+    ("docs/assets/logo.png", true),
+    ("logo.png", true),
+    ("tools/syn-check/logo.png", true),
+    ("website/docs/assets/logo.png", true),
+    ("docs/assets/logo.PNG", false),
+    ("docs/assets/logo.jpg", false),
+    ("docs/assets/logo.png.rs", false),
+    (".github/logo.png", false),
+    ("crates/actor/bundle/logo.png", false),
+    ("tools/syn-check/src/logo.png", false),
+    ("tools/syn-check/tests/ui/logo.png", false),
+  ];
+  let paths: Vec<String> = cases.iter().map(|(path, _)| (*path).to_owned()).collect();
+  let ci = python_rule(root, &paths);
+  for (path, expected) in cases {
+    assert_eq!((docs_path(path), ci[path]), (expected, expected), "{path}: (xtask, CI)");
+  }
+}
+
 #[test]
 fn the_paths_of_the_acceptance_examples_are_classified_as_documentation() {
   for path in ["README.md", "examples/README.md", "examples/README.ja.md", "website/package.json"] {

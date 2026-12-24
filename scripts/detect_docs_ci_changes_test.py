@@ -111,6 +111,28 @@ class DetectDocsCiChangesTests(unittest.TestCase):
                         },
                     )
 
+    def test_png_change_runs_docs_hygiene_and_other_images_do_not(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _create_targets(root)
+            for path, hygiene in (
+                ("docs/assets/logo.png", True),
+                ("benchmarks/chart.png", True),
+                ("benchmarks/chart.PNG", False),
+                ("benchmarks/chart.jpg", False),
+            ):
+                with self.subTest(path=path):
+                    result = mod.detect_docs_ci_changes("pull_request", [path], repo_root=root)
+                    self.assertEqual(
+                        result,
+                        {
+                            "run-website": False,
+                            "run-semantic-verify": False,
+                            "run_docs_hygiene": hygiene,
+                            "docs-changed": hygiene,
+                        },
+                    )
+
     def test_meta_paths_run_all_jobs_when_targets_exist(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

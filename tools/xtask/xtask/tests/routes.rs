@@ -157,6 +157,7 @@ fn docs_exceptions() {
     (".github/CODEOWNERS", "docs"),
     (".github/ISSUE_TEMPLATE/bug.yml", "docs"),
     (".github/foo.md", "docs"),
+    ("docs/assets/logo.png", "docs"),
     ("website/index.html", "docs"),
     ("tools/doc-semantic-verify/tests/example.md", "docs"),
     (".github/actions/x/a.md", "both"),
@@ -165,6 +166,9 @@ fn docs_exceptions() {
     ("website/model.qnt", "both"),
     ("tools/check/tests/a.md", "both"),
     ("tools/check/src/a.md", "both"),
+    ("tools/check/src/a.png", "both"),
+    (".github/foo.png", "both"),
+    ("docs/assets/logo.PNG", "both"),
     ("tools/xtask/xtask-domain/src/version_bump.rs", "both"),
     ("crates/fraktor-actor/tests/foo.md", "product"),
   ] {
@@ -199,6 +203,7 @@ fn docs_targets_are_independent() {
     ("website/index.html", true, false),
     ("tools/doc-semantic-verify/src/test.rs", false, true),
     ("crates/fraktor-actor/tests/foo.md", false, false),
+    ("crates/fraktor-actor/tests/foo.png", false, false),
     (".github/workflows/docs-ci.yml", true, true),
   ] {
     let mut diff = raw(&format!("A:{}:{p}", "b".repeat(40)));
