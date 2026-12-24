@@ -31,27 +31,29 @@
 //   to writes go through a resequencer, which holds a reply until every earlier write has its reply)
 // - AsyncWriteJournal.scala:330-376, 426-438 and snapshot/SnapshotStore.scala:50-125 (replays, deletions and
 //   snapshot calls do not go through the resequencer)
+// - snapshot/SnapshotStore.scala:65-84 (the end of a save is a message to the snapshot store actor, which then answers
+//   the caller, so a save that blocks the thread of this actor delays the replies to the saves before it)
 // - AsyncWriteJournal.scala:501-506 (a recovery does not wait for the end of an outstanding write)
 // - Eventsourced.scala:362-372, 920-922 (the actor waits for the reply to its previous write)
 //
 // Deliberate differences:
 // - A caller can cancel a call, also before the store has it. Pekko has no such request.
-// - A call that exceeds its limit while its first poll blocks the thread fails for the caller at once. In Pekko the
-//   journal actor replies only after the call to the plugin has returned (AsyncWriteJournal.scala:257-271).
+// - A journal call that exceeds its limit while its first poll blocks the thread fails for the caller at once. In Pekko
+//   the journal actor replies only after the call to the plugin has returned (AsyncWriteJournal.scala:257-271).
 // - The calls run on the runtime of the application, which can stop while they are open (#2586). They then fail for
 //   the caller at once, and the store can lose the calls that it has not finished. Pekko runs the plugins on a
 //   dispatcher that it owns and that does not shut down while it has work
 //   (actor/src/main/scala/org/apache/pekko/dispatch/AbstractDispatcher.scala:208-305, 597-626).
-// - A blocked save does not delay the replies to earlier saves. In Pekko it does, because the end of a save is a
-//   message to the snapshot store actor (snapshot/SnapshotStore.scala:65-84). The change for #2491 adds this message.
 //
 // A run of the mailbox takes one of the threads that Tokio has for work that blocks. On a worker, the plugin could also
 // hold back the replies to earlier calls, because a worker does not share the task that it woke last (#2706).
 // A runtime with a single thread runs the mailbox on that thread, so everything waits for a plugin that blocks, as on a
 // dispatcher of Pekko with one thread. The model does not cover that.
 //
-// The model has no clock. persistence_operation_timeouts.qnt has one (#2420). For a call that has started, "cancel" also stands for a call that exceeds its limit:
-// both fail for the caller at once and go on in the store. As in Pekko, the limit of a write, a deletion, a read of
+// The model has no clock. persistence_operation_timeouts.qnt has one (#2420). For a journal call that has started, "cancel" also stands for a call that
+// exceeds its limit: both fail for the caller at once and go on in the store. The failure of a save at its limit goes
+// through the snapshot store like its other ends, so "answer" stands for it. persistence_failed_snapshot_save.qnt has
+// these ends and the deletion that follows a failure (#2491). As in Pekko, the limit of a write, a deletion, a read of
 // the highest sequence number, or a snapshot call starts just before the call to the store
 // (AsyncWriteJournal.scala:257-258, 348-349, 426-428, SnapshotStore.scala:54-109). Such a call behind a blocked one
 // has no limit of its own yet. The test
@@ -86,11 +88,14 @@ module persistence_supervised_overlap {
   var finished: Set[str]
   // The end of each call for the supervisor.
   var outcomes: str -> str
-  // What the caller sees. A "held" call has ended, but its reply waits for an earlier write.
+  // What the caller sees. A "held" call has ended, but its reply waits for an earlier write, or, after a save, for the
+  // saves that block the thread of the snapshot store.
   var phases: str -> str
   // The calls that the store answered and the calls that the caller cancelled.
   var answers: Set[str]
   var cancels: Set[str]
+  // The blocking saves that the snapshot store takes before the end of each save, which is a message to it.
+  var behind: str -> Set[str]
   // Whether the runtime of the calls has stopped.
   var stopped: bool
   // The place of each reply to a write among these replies, or 0 before that. Always 0 when they have no order.
@@ -124,9 +129,11 @@ module persistence_supervised_overlap {
   pure def waitsForWrite(kindOf: str -> str, ends: str -> str, id: str): bool =
     kindOf.get(id) == "write" and some(o => isEarlier(o, id) and isRunningWrite(kindOf, ends, o))
 
-  pure def visible(isOrdered: bool, kindOf: str -> str, ends: str -> str): str -> str =
+  pure def visible(isOrdered: bool, kindOf: str -> str, ends: str -> str, before: str -> Set[str]): str -> str =
     mapIds(id =>
-      if (isOrdered and isEnded(ends.get(id)) and waitsForWrite(kindOf, ends, id)) "held" else ends.get(id)
+      if (isOrdered and isEnded(ends.get(id)) and waitsForWrite(kindOf, ends, id)) "held"
+      else if (ends.get(id) == "running" and before.get(id) != Set()) "held"
+      else ends.get(id)
     )
 
   // A write has its reply after every earlier write and before every later one, so its place is its rank.
@@ -163,6 +170,7 @@ module persistence_supervised_overlap {
     phases' = mapIds(_ => "none"),
     answers' = Set(),
     cancels' = Set(),
+    behind' = mapIds(_ => Set()),
     stopped' = false,
     replied' = mapIds(_ => 0),
   }
@@ -176,7 +184,7 @@ module persistence_supervised_overlap {
     val isBehind = some(o => isPending(o) and samePlugin(o, kind))
     val nextKinds = kinds.set(id, kind)
     val nextOutcomes = outcomes.set(id, if (stopped) "stopped" else "running")
-    val nextPhases = visible(ordered, nextKinds, nextOutcomes)
+    val nextPhases = visible(ordered, nextKinds, nextOutcomes, behind)
     all {
       id == nextId and not(isSubmitted(id)),
       actorIsFree(kind, pid),
@@ -193,6 +201,7 @@ module persistence_supervised_overlap {
       phases' = nextPhases,
       answers' = answers,
       cancels' = cancels,
+      behind' = behind,
       stopped' = stopped,
       replied' = reply(ordered, nextKinds, nextPhases),
     }
@@ -201,11 +210,16 @@ module persistence_supervised_overlap {
   // The first poll of the call that blocks the thread of its plugin ends. The calls behind it start in the order of
   // their requests, up to the next one that blocks.
   // This also holds on a stopped runtime, because the same run of the mailbox hands them over.
+  // The ends of earlier saves that the snapshot store gets behind this call only now reach their callers.
   action release(id: str): bool = {
     def sharesPlugin(o) = samePlugin(o, kinds.get(id))
     def blocksToo(o) = o != id and o.in(blocked) and sharesPlugin(o)
     val starting = IDS.filter(o =>
       isPending(o) and sharesPlugin(o) and not(blocksToo(o)) and not(some(p => isEarlier(p, o) and blocksToo(p)))
+    )
+    val nextBehind = mapIds(o => behind.get(o).exclude(Set(id)))
+    val nextOutcomes = mapIds(o =>
+      if (outcomes.get(o) == "running" and behind.get(o) == Set(id)) "answered" else outcomes.get(o)
     )
     all {
       id.in(blocked),
@@ -218,18 +232,23 @@ module persistence_supervised_overlap {
       received' = received + count(o => o.in(starting)),
       blocked' = blocked.exclude(Set(id)),
       finished' = finished,
-      outcomes' = outcomes,
-      phases' = phases,
+      outcomes' = nextOutcomes,
+      phases' = visible(ordered, kinds, nextOutcomes, nextBehind),
       answers' = answers,
       cancels' = cancels,
+      behind' = nextBehind,
       stopped' = stopped,
       replied' = replied,
     }
   }
 
   action answer(id: str): bool = {
-    val nextOutcomes = outcomes.set(id, if (outcomes.get(id) == "running") "answered" else outcomes.get(id))
-    val nextPhases = visible(ordered, kinds, nextOutcomes)
+    val before = if (kinds.get(id) == "saveSnapshot") IDS.filter(o => o.in(blocked) and samePlugin(o, kinds.get(id)))
+      else Set()
+    val nextBehind = behind.set(id, before)
+    val nextOutcomes = if (before != Set()) outcomes else
+      outcomes.set(id, if (outcomes.get(id) == "running") "answered" else outcomes.get(id))
+    val nextPhases = visible(ordered, kinds, nextOutcomes, nextBehind)
     all {
       not(stopped),
       handed.get(id) > 0,
@@ -244,6 +263,7 @@ module persistence_supervised_overlap {
       phases' = nextPhases,
       answers' = answers.union(Set(id)),
       cancels' = cancels,
+      behind' = nextBehind,
       stopped' = stopped,
       replied' = reply(ordered, kinds, nextPhases),
     }
@@ -251,7 +271,7 @@ module persistence_supervised_overlap {
 
   action cancel(id: str): bool = {
     val nextOutcomes = outcomes.set(id, "cancelled")
-    val nextPhases = visible(ordered, kinds, nextOutcomes)
+    val nextPhases = visible(ordered, kinds, nextOutcomes, behind)
     all {
       outcomes.get(id) == "running",
       lastAction' = Cancel({ id: id }),
@@ -264,6 +284,7 @@ module persistence_supervised_overlap {
       phases' = nextPhases,
       answers' = answers,
       cancels' = cancels.union(Set(id)),
+      behind' = behind,
       stopped' = stopped,
       replied' = reply(ordered, kinds, nextPhases),
     }
@@ -272,7 +293,7 @@ module persistence_supervised_overlap {
   // The runtime drops every task, also the calls that no store has received yet.
   action stopRuntime: bool = {
     val nextOutcomes = mapIds(id => if (outcomes.get(id) == "running") "stopped" else outcomes.get(id))
-    val nextPhases = visible(ordered, kinds, nextOutcomes)
+    val nextPhases = visible(ordered, kinds, nextOutcomes, behind)
     all {
       not(stopped),
       lastAction' = StopRuntime,
@@ -285,6 +306,7 @@ module persistence_supervised_overlap {
       phases' = nextPhases,
       answers' = answers,
       cancels' = cancels,
+      behind' = behind,
       stopped' = true,
       replied' = reply(ordered, kinds, nextPhases),
     }
@@ -335,17 +357,22 @@ module persistence_supervised_overlap {
       replied.get(o) < replied.get(id),
     }
   )
-  val onlyOrderedWritesAreHeld = every(id =>
-    phases.get(id) == "held" implies (ordered and waitsForWrite(kinds, outcomes, id))
+  val repliesAreHeldForAReason = every(id =>
+    phases.get(id) == "held" implies or {
+      ordered and waitsForWrite(kinds, outcomes, id),
+      kinds.get(id) == "saveSnapshot" and some(o => o.in(blocked) and o != id and samePlugin(o, kinds.get(id))),
+    }
   )
+  // The snapshot store reports the end of a save after the blocking saves that it got before this end.
+  val saveEndsKeepTheirPlace = every(id => phases.get(id) == "answered" implies behind.get(id) == Set())
 
   val stoppedRuntimeLeavesNoOpenCall = stopped implies every(id => not(isOpen(id)))
 
-  // One negated "or" in place of an "and", so that the model checker proves it in one query and not in eight.
+  // One negated "or" in place of an "and", so that the model checker proves it in one query and not in nine.
   val invariant = not(or {
     not(storeKeepsRequestOrder), not(onlyBlockedPluginsDelay), not(answeredCallsFinish),
     not(cancelledCallsStayCancelled), not(writesOfOneIdAreSerialized), not(repliesKeepOrder),
-    not(onlyOrderedWritesAreHeld), not(stoppedRuntimeLeavesNoOpenCall),
+    not(repliesAreHeldForAReason), not(saveEndsKeepTheirPlace), not(stoppedRuntimeLeavesNoOpenCall),
   })
 
   run orderedRepliesTest = initWith(true)
@@ -408,6 +435,30 @@ module persistence_supervised_overlap {
     .expect(handed == Map("a" -> 1, "b" -> 2, "c" -> 0))
     .then(answer("b"))
     .expect(phases.get("b") == "answered" and finished == Set("b"))
+
+  // "b" is the save of another actor. The end of "a" waits behind it, and the journal does not.
+  run endOfASaveBehindABlockedOneTest = initWith(true)
+    .then(submit("a", "saveSnapshot", "account-1", false)).then(submit("b", "saveSnapshot", "account-2", true))
+    .then(answer("a"))
+    .expect(phases.get("a") == "held" and finished == Set("a") and not(actorIsFree("saveSnapshot", "account-1")))
+    .then(submit("c", "replay", "account-1", false)).then(answer("c"))
+    .expect(phases == Map("a" -> "held", "b" -> "running", "c" -> "answered"))
+    .then(release("b"))
+    .expect(phases.get("a") == "answered" and handed == Map("a" -> 1, "b" -> 3, "c" -> 2))
+
+  run endOfASaveBehindTwoBlockedOnesTest = initWith(true)
+    .then(submit("a", "saveSnapshot", "account-1", false)).then(submit("b", "saveSnapshot", "account-2", true))
+    .then(cancel("b")).then(submit("c", "saveSnapshot", "account-2", true)).then(answer("a")).then(release("b"))
+    .expect(phases == Map("a" -> "held", "b" -> "cancelled", "c" -> "running"))
+    .then(release("c"))
+    .expect(phases.get("a") == "answered")
+
+  run cancelledSaveBehindABlockedOneTest = initWith(true)
+    .then(submit("a", "saveSnapshot", "account-1", false)).then(submit("b", "saveSnapshot", "account-2", true))
+    .then(answer("a")).then(cancel("a"))
+    .expect(phases.get("a") == "cancelled")
+    .then(release("b"))
+    .expect(phases.get("a") == "cancelled")
 
   run stoppedRuntimeTest = initWith(true)
     .then(submit("a", "write", "account-1", false)).then(submit("b", "replay", "account-1", false))

@@ -1,7 +1,0 @@
-category: Temporary (to follow Pekko)
-topic: Deletion of the snapshot of a failed save in the snapshot stores of `fraktor-persistence`
-pekko_source: '`SnapshotStore.scala:80-84`'
-current_behavior: In Pekko v2.0.0, `SnapshotStore` deletes the snapshot of a failed save, only at that sequence number, and does not wait for the result. fraktor deletes nothing. The bundled `LocalSnapshotStore` writes a temporary file first, but another store may keep a snapshot whose save was reported as failed.
-issue: '#2491'
-resolution_plan: Delete it where fraktor calls the snapshot store (#2491).
-status: open

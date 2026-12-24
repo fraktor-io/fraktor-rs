@@ -36,8 +36,9 @@ use super::{
   cell::{CellActivity, CellSetup, ChildRecord},
   child_names::ChildNames,
   dispatcher_mailbox::{BuiltMailbox, MailboxPlan},
-  executor_value::{ActorEntry, ActorKey, CtdLockGuard, ExecutorState, ParentEntry, SharedTables, TERMINATED_MESSAGE},
+  executor_value::{ActorEntry, ActorKey, ExecutorState, ParentEntry, SharedTables, TERMINATED_MESSAGE},
   guardian::Guardian,
+  live_actors::ReservedName,
   routing::DeferredPool,
   ActorCell,
 };
@@ -74,10 +75,11 @@ pub(super) enum SpawnOrigin {
   Attach,
 }
 
-/// An actor about to be created: its path, its recipe after the deployment for
-/// that path, and the mailbox the verification of the recipe chose for it.
-pub(super) struct Draft {
-  pub(super) path: ActorPath,
+/// An actor about to be created: the name reserved for it, its recipe after the
+/// deployment for its path, and the mailbox the verification of the recipe
+/// chose for it.
+pub(super) struct Draft<'t> {
+  pub(super) name: ReservedName<'t>,
   pub(super) props: Props,
   pub(super) mailbox: MailboxPlan,
 }
@@ -207,24 +209,28 @@ impl SharedTables {
       | Some(name) => guardian.path().with_child(name),
       | None => self.next_child_path(guardian),
     };
-    if let Some(name) = name.filter(|name| self.tree.has_child_name(&guardian.path(), name)) {
-      return Err(InvalidActorNameException::name_taken(name).into());
-    }
     let draft = self.draft(path, props, Some(guardian))?;
     self.try_spawn_router(draft, None, SupervisorStrategy::default_strategy(), origin, name.is_some())
   }
 
-  /// Drafts the actor at `path`: the deployment for it overrides `props`, `..`
-  /// takes the dispatcher of `parent` (`ActorRefProvider.scala:686-709`), and the
-  /// result is verified.
+  /// Reserves the name of `path` for a child that is about to be created
+  /// (`dungeon/Children.scala:316`).
+  pub(super) fn reserve_child(&self, path: ActorPath) -> Result<ReservedName<'_>, InvalidActorNameException> {
+    self.tree.reserve_child(path).map_err(|path| InvalidActorNameException::name_taken(path.name()))
+  }
+
+  /// Drafts the actor at `path`: its name is reserved, the deployment for it
+  /// overrides `props`, `..` takes the dispatcher of `parent`
+  /// (`ActorRefProvider.scala:686-709`), and the result is verified.
   pub(super) fn draft(
     &self,
     path: ActorPath,
     props: Props,
     parent: Option<&ActorRef>,
-  ) -> Result<Draft, ConfigurationException> {
-    let verdict = self.inner.with(|s| Self::judge_recipe(s, &props, &path, parent));
-    self.drafted(path, props, verdict)
+  ) -> Result<Draft<'_>, ActorCreationError> {
+    let name = self.reserve_child(path)?;
+    let verdict = self.inner.with(|s| Self::judge_recipe(s, &props, name.path(), parent));
+    Ok(self.drafted(name, props, verdict)?)
   }
 
   /// Looks up what overrides `props` at `path`, and verifies it when nothing does.
@@ -237,16 +243,21 @@ impl SharedTables {
     Verdict::Overridden(deploy.map(Box::new), entry.and_then(|entry| entry.dispatcher_id.clone()))
   }
 
-  fn drafted(&self, path: ActorPath, props: Props, verdict: Verdict) -> Result<Draft, ConfigurationException> {
+  fn drafted<'t>(
+    &self,
+    name: ReservedName<'t>,
+    props: Props,
+    verdict: Verdict,
+  ) -> Result<Draft<'t>, ConfigurationException> {
     let (props, mailbox) = match verdict {
       | Verdict::Unchanged(mailbox) => (props, mailbox?),
       | Verdict::Overridden(deploy, parent_dispatcher) => {
         let props = Self::overridden_props(props, deploy.map(|deploy| *deploy), parent_dispatcher.as_deref());
-        let mailbox = self.verify_configuration(&props, &path)?;
+        let mailbox = self.verify_configuration(&props, name.path())?;
         (props, mailbox)
       },
     };
-    Ok(Draft { path, props, mailbox })
+    Ok(Draft { name, props, mailbox })
   }
 
   /// Drafts the next unnamed child of `parent`, and returns the strategy it is
@@ -263,7 +274,7 @@ impl SharedTables {
     parent: &ActorRef,
     props: Props,
     strategy: Option<SupervisorStrategy>,
-  ) -> Result<(Draft, SupervisorStrategy), ConfigurationException> {
+  ) -> Result<(Draft<'_>, SupervisorStrategy), ActorCreationError> {
     self.assert_running();
     let inherits = strategy.is_none();
     let drafted = self.inner.with(|s| {
@@ -284,7 +295,8 @@ impl SharedTables {
     });
     let Some((inherited, path, verdict)) = drafted else { panic!("{TERMINATED_MESSAGE}") };
     let strategy = strategy.or(inherited).unwrap_or_else(SupervisorStrategy::default_strategy);
-    Ok((self.drafted(path, props, verdict)?, strategy))
+    let name = self.reserve_child(path)?;
+    Ok((self.drafted(name, props, verdict)?, strategy))
   }
 
   /// Returns the strategy a new child takes from the parent `family` belongs
@@ -328,13 +340,10 @@ impl SharedTables {
   fn spawn_drafted_child(
     &self,
     parent: &ActorRef,
-    drafted: Result<(Draft, SupervisorStrategy), ConfigurationException>,
+    drafted: Result<(Draft<'_>, SupervisorStrategy), ActorCreationError>,
     origin: SpawnOrigin,
   ) -> ActorRef {
-    let created = match drafted {
-      | Ok((draft, strategy)) => self.spawn_child_at(parent, draft, strategy, origin, false),
-      | Err(error) => panic!("{error}"),
-    };
+    let created = drafted.and_then(|(draft, strategy)| self.spawn_child_at(parent, draft, strategy, origin, false));
     match created {
       | Ok(child) => child,
       | Err(ActorCreationError::Configuration(error)) => panic!("{error}"),
@@ -356,32 +365,33 @@ impl SharedTables {
   pub(super) fn spawn_child_at(
     &self,
     parent: &ActorRef,
-    draft: Draft,
+    draft: Draft<'_>,
     strategy: SupervisorStrategy,
     origin: SpawnOrigin,
-    require_unique_name: bool,
+    recheck_parent: bool,
   ) -> Result<ActorRef, ActorCreationError> {
     self.require_restart_clock(&strategy);
-    self.try_spawn_router(draft, Some(parent.clone()), strategy, origin, require_unique_name)
+    self.try_spawn_router(draft, Some(parent.clone()), strategy, origin, recheck_parent)
   }
 
   /// Starts the actor `draft` describes, which is no router.
   pub(super) fn try_spawn_at(
     &self,
-    draft: Draft,
+    draft: Draft<'_>,
     parent: Option<ActorRef>,
     strategy: SupervisorStrategy,
     origin: SpawnOrigin,
     kind: ActorRefKind,
-    require_unique_name: bool,
+    recheck_parent: bool,
   ) -> Result<ActorRef, ActorCreationError> {
-    let Draft { path, props, mailbox: plan } = draft;
+    let Draft { name, props, mailbox: plan } = draft;
+    let path = name.path().clone();
     let (setup, mailbox) = match self.build_spawn_mailbox(plan, origin) {
       | Ok(built) => built,
       | Err(payload) => return Err(Self::refuse_queue(Self::queue_problem(&path, &props), payload).into()),
     };
-    let self_ref = ActorRef::for_mailbox(Self::spawn_actor_id(&self.inner, &path), path.clone(), Arc::clone(&mailbox));
-    self.install_actor(self_ref, mailbox, path, props, parent, strategy, origin, kind, require_unique_name, setup)
+    let self_ref = ActorRef::for_mailbox(Self::spawn_actor_id(&self.inner, &path), path, Arc::clone(&mailbox));
+    self.install_actor(self_ref, mailbox, name, props, parent, strategy, origin, kind, recheck_parent, setup)
   }
 
   /// Builds the mailbox `plan` chose for an actor created through `origin`.
@@ -427,8 +437,6 @@ impl SharedTables {
     setup: CellSetup,
   ) -> ActorRef {
     let self_ref = self_ref.with_kind(ActorRefKind::Child).with_parent(&parent);
-    let parent_path = parent.path();
-    let deferred = origin.is_deferred();
     let log_class = props.actor_log_class();
     let tags = props.tags().clone();
     let dispatcher_id = props.dispatcher().map(str::to_string);
@@ -438,6 +446,7 @@ impl SharedTables {
     let cell = cell.with_strategy(strategy.clone());
     mailbox.put_back_cell(Box::new(cell));
     mailbox.attach_observer(&self_ref);
+    let suspends = self.queue_before_messages(&mailbox, Some(&parent), &self_ref, origin);
     let entry = Box::new(ActorEntry {
       self_ref: self_ref.clone(),
       mailbox: Arc::clone(&mailbox),
@@ -451,14 +460,11 @@ impl SharedTables {
       dispatcher_id,
       activity,
     });
-    self.tree.insert_cell(self_ref.clone());
-    let parent_mailbox =
-      self.inner.with(|s| Self::commit_actor_entry(s, Some(&parent), &self_ref, &strategy, origin, entry));
-    if !deferred {
-      self.finish_installed_actor(&mailbox, Some(parent), parent_mailbox, &parent_path, &self_ref, None);
-    } else {
-      mailbox.observer.notify_registered();
-    }
+    self.inner.with(|s| {
+      Self::commit_actor_entry(s, Some(&parent), &self_ref, &strategy, origin, entry);
+      self.tree.insert_cell(self_ref.clone());
+    });
+    self.start_installed_actor(&mailbox, Some(&parent), &self_ref, origin, suspends);
     self_ref
   }
 
@@ -469,13 +475,13 @@ impl SharedTables {
     strategy: &SupervisorStrategy,
     origin: SpawnOrigin,
     mut entry: Box<ActorEntry>,
-  ) -> Option<Arc<Mailbox<ActorCell>>> {
+  ) {
     if let Some(names) = s.entryless_child_names.remove(&self_ref.key()) {
       entry.child_names = names;
     }
     entry.mailbox.enter_table();
     s.actors.insert(self_ref.key(), entry);
-    let parent = parent?;
+    let Some(parent) = parent else { return };
     let spawn_strategy = (origin != SpawnOrigin::Inherited).then(|| strategy.clone());
     let record = ChildRecord { child: self_ref.clone(), history: RestartHistory::new(), spawn_strategy };
     let Some(parent_actor) = s.actors.get_mut(&parent.key()) else {
@@ -485,82 +491,108 @@ impl SharedTables {
       if let Some(family) = s.parent_entry_mut(parent) {
         family.children.push(record);
       }
-      return None;
+      return;
     };
     let family = parent_actor.supervision.get_or_insert_with(|| ParentEntry::new(parent.clone(), strategy.clone()));
     family.children.push(record);
-    Some(Arc::clone(&parent_actor.mailbox))
   }
 
-  fn finish_installed_actor(
+  /// Queues what an actor has to handle before any message, while nobody can
+  /// find it yet: `Create`, unless its parent starts it later, and one suspend
+  /// for each of its parent's. Pekko's `makeChild` suspends the child before
+  /// `initChild`, too (`dungeon/Children.scala:339-348`). Returns how many
+  /// suspends the actor got.
+  fn queue_before_messages(
     &self,
-    mailbox: &Arc<Mailbox<ActorCell>>,
-    parent: Option<ActorRef>,
-    parent_mailbox: Option<Arc<Mailbox<ActorCell>>>,
-    parent_path: &ActorPath,
+    mailbox: &Mailbox<ActorCell>,
+    parent: Option<&ActorRef>,
     self_ref: &ActorRef,
-    spawn_ctd_guard: Option<CtdLockGuard<'_>>,
-  ) {
-    // The inherited suspends are queued behind `Create` before the mailbox
-    // is scheduled, as Pekko's `makeChild` suspends the child before
-    // `actor.start()` (`dungeon/Children.scala:339-349`): a calling-thread
-    // child runs on this thread at once, and must not take a message
-    // before it is suspended (#259).
-    mailbox.system_enqueue(SystemMessage::Create).ok();
-    let parent = parent.filter(|_| parent_mailbox.is_some());
-    if let Some(parent_mailbox) = parent_mailbox {
-      let inherited = parent_mailbox.suspend_count();
-      for _ in 0..inherited {
-        mailbox.system_enqueue(SystemMessage::Suspend).ok();
-      }
-    }
-    // Release the per-actor spawn ctdLock guard only after `ActorHandle`
-    // attachment and `Create` + inherited `Suspend` enqueues have completed.
-    drop(spawn_ctd_guard);
-    // Pekko's `ActorCell.init` queues `Supervise` at the parent before the
-    // child starts, so an open parent takes it ahead of the child's end. The
-    // child is pointed and in the table already, so all the parent does is to
-    // log it, and one that logs nothing is not told. A closed parent is, which
-    // makes `Supervise` the dead letter it is upstream.
-    if let Some(parent) = &parent {
-      if self.is_debug_lifecycle() || parent.mailbox_is_closed() {
+    origin: SpawnOrigin,
+  ) -> usize {
+    let parent = parent.and_then(|parent| Some((parent, parent.mailbox_endpoint()?)));
+    if !origin.is_deferred() {
+      mailbox.system_enqueue(SystemMessage::Create).ok();
+      // Pekko's `ActorCell.init` queues `Supervise` at the parent before the
+      // child starts (`dungeon/Dispatch.scala:108-113`), so an open parent
+      // takes it ahead of the child's end. This child waits for nothing from
+      // its parent, so all the parent does is to log it, and one that logs
+      // nothing is not told. A closed parent is, which makes `Supervise` the
+      // dead letter it is upstream.
+      if let Some((parent, _)) = parent.filter(|(parent, _)| self.is_debug_lifecycle() || parent.mailbox_is_closed()) {
         self.send_system(parent, SystemMessage::Supervise { child: self_ref.clone() });
       }
     }
+    let inherited = parent.map_or(0, |(_, parent_mailbox)| parent_mailbox.suspend_count());
+    for _ in 0..inherited {
+      mailbox.system_enqueue(SystemMessage::Suspend).ok();
+    }
+    inherited
+  }
+
+  /// Starts an actor that others can find by now (`dungeon/Children.scala:349`,
+  /// `dungeon/Dispatch.scala:130-134`), unless its parent starts it later.
+  ///
+  /// Each of the `suspends` it has inherited asks for a run by itself
+  /// (`dungeon/Dispatch.scala:151-153`), whatever `register` does after that.
+  /// Upstream asks when it queues the suspend. Whoever runs an actor here needs
+  /// its entry in the table, which the actor has by now.
+  fn start_installed_actor(
+    &self,
+    mailbox: &Arc<Mailbox<ActorCell>>,
+    parent: Option<&ActorRef>,
+    self_ref: &ActorRef,
+    origin: SpawnOrigin,
+    suspends: usize,
+  ) {
+    let deferred = origin.is_deferred();
+    if !deferred {
+      for _ in 0..suspends {
+        self_ref.report_unless(Mailbox::schedule(mailbox), mailbox);
+      }
+    }
     mailbox.observer.notify_registered();
+    if deferred {
+      return;
+    }
     Mailbox::attach(mailbox);
     // A guardian has no turn and logs here.
-    if parent.is_none() {
-      if let Some(guardian) = self.guardian_at(parent_path) {
+    if parent.and_then(ActorRef::mailbox_endpoint).is_none() {
+      if let Some(guardian) = self.guardian_at(&self_ref.path().parent()) {
         self.publish_now_supervising(&guardian, self_ref);
       }
     }
   }
 
+  /// Installs the actor `self_ref` under `name` and starts it, in the order of
+  /// Pekko's `makeChild` (`dungeon/Children.scala:316-350`): others can find it
+  /// only once its cell and all it has to handle first are in its mailbox.
+  ///
+  /// `recheck_parent` refuses the actor when its parent has begun to stop since
+  /// the name was reserved. That is always so for a deferred actor.
   #[allow(clippy::too_many_arguments)]
   pub(super) fn install_actor(
     &self,
     self_ref: ActorRef,
     mailbox: Arc<Mailbox<ActorCell>>,
-    path: ActorPath,
+    name: ReservedName<'_>,
     props: Props,
     parent: Option<ActorRef>,
     strategy: SupervisorStrategy,
     origin: SpawnOrigin,
     kind: ActorRefKind,
-    require_unique_name: bool,
+    recheck_parent: bool,
     setup: CellSetup,
   ) -> Result<ActorRef, ActorCreationError> {
     self.install_actor_inner(
       self_ref,
       mailbox,
-      path,
+      name,
       props,
       parent,
       strategy,
       origin,
       kind,
-      require_unique_name,
+      recheck_parent,
       setup,
       #[cfg(feature = "test-support")]
       None,
@@ -572,13 +604,13 @@ impl SharedTables {
     &self,
     self_ref: ActorRef,
     mailbox: Arc<Mailbox<ActorCell>>,
-    path: ActorPath,
+    mut name: ReservedName<'_>,
     props: Props,
     parent: Option<ActorRef>,
     strategy: SupervisorStrategy,
     origin: SpawnOrigin,
     kind: ActorRefKind,
-    require_unique_name: bool,
+    recheck_parent: bool,
     setup: CellSetup,
     #[cfg(feature = "test-support")] test_handle: Option<ActorHandle>,
   ) -> Result<ActorRef, ActorCreationError> {
@@ -586,19 +618,6 @@ impl SharedTables {
     // guardian is the parent that creates it.
     let creator = parent.as_ref().unwrap_or_else(|| self.user_guardian());
     let self_ref = self_ref.with_kind(kind).with_parent(creator);
-    let parent_path = match parent.as_ref() {
-      | Some(parent_ref) => parent_ref.path(),
-      | None => path.parent(),
-    };
-    let deferred = origin.is_deferred();
-    let parent_endpoint = parent.as_ref().and_then(ActorRef::mailbox_endpoint);
-    if deferred {
-      // Queue inherited suspends before a parent can see the child and send Resume.
-      let inherited = parent_endpoint.map_or(0, |mailbox| mailbox.suspend_count());
-      for _ in 0..inherited {
-        mailbox.system_enqueue(SystemMessage::Suspend).ok();
-      }
-    }
     let log_class = props.actor_log_class();
     let tags = props.tags().clone();
     let dispatcher_id = props.dispatcher().map(str::to_string);
@@ -608,6 +627,11 @@ impl SharedTables {
     let cell = cell.with_strategy(strategy.clone());
     mailbox.put_back_cell(Box::new(cell));
     mailbox.attach_observer(&self_ref);
+    #[cfg(feature = "test-support")]
+    if let Some(handle) = test_handle {
+      drop(mailbox.attach_handle(handle));
+    }
+    let suspends = self.queue_before_messages(&mailbox, parent.as_ref(), &self_ref, origin);
     let entry = Box::new(ActorEntry {
       self_ref: self_ref.clone(),
       mailbox: Arc::clone(&mailbox),
@@ -621,35 +645,18 @@ impl SharedTables {
       dispatcher_id,
       activity,
     });
-    // Hold only THIS new CallingThread test actor's `ctdLock` across name
-    // publication until `ActorHandle` attachment and `Create` enqueue finish,
-    // so concurrent `ActorSelection` sends cannot run the actor before `Create`
-    // while unrelated CallingThread actors stay unblocked (#2224).
-    #[cfg(feature = "test-support")]
-    let spawn_ctd_guard = if test_handle.is_some() && mailbox.runs_on_calling_thread() {
-      let context = self.effective_context_key();
-      mailbox.ctd_lock.try_acquire(context).then_some(CtdLockGuard { mailbox: &mailbox, context })
-    } else {
-      None
-    };
-    #[cfg(not(feature = "test-support"))]
-    let spawn_ctd_guard: Option<CtdLockGuard<'_>> = None;
-    if require_unique_name {
-      if self.tree.try_insert_cell(self_ref.clone()).is_err() {
-        drop(mailbox.close());
-        return Err(InvalidActorNameException::name_taken(path.name()).into());
-      }
-    } else {
-      self.tree.insert_cell(self_ref.clone());
-    }
-    let commit_result = self.inner.with(|s| {
+    let deferred = origin.is_deferred();
+    let parent_endpoint = parent.as_ref().and_then(ActorRef::mailbox_endpoint);
+    // One section, so that a parent that stops either finds the child or
+    // refuses it: `/user` has no cell, and finds its children in the tree.
+    let installed = self.inner.with(|s| {
       if self.is_terminated() {
         return Err(IllegalStateException::terminating());
       }
       if deferred && parent_endpoint.is_some_and(|mailbox| mailbox.is_closed()) {
         return Err(IllegalStateException::terminating());
       }
-      if require_unique_name || deferred {
+      if recheck_parent || deferred {
         if let Some(parent_ref) = parent.as_ref() {
           if let Some(parent_entry) = s.parent_entry(parent_ref) {
             if parent_entry.is_terminating() {
@@ -673,26 +680,15 @@ impl SharedTables {
           return Err(IllegalStateException::terminating());
         }
       }
-      Ok(Self::commit_actor_entry(s, parent.as_ref(), &self_ref, &strategy, origin, entry))
+      Self::commit_actor_entry(s, parent.as_ref(), &self_ref, &strategy, origin, entry);
+      name.init_child(self_ref.clone());
+      Ok(())
     });
-    let parent_mailbox = match commit_result {
-      | Ok(parent_mailbox) => parent_mailbox,
-      | Err(error) => {
-        self.tree.remove_cell(&self_ref);
-        drop(mailbox.close());
-        return Err(error.into());
-      },
-    };
-    #[cfg(feature = "test-support")]
-    if let Some(handle) = test_handle {
-      drop(mailbox.attach_handle(handle));
+    if let Err(error) = installed {
+      drop(mailbox.close());
+      return Err(error.into());
     }
-    if !deferred {
-      self.finish_installed_actor(&mailbox, parent, parent_mailbox, &parent_path, &self_ref, spawn_ctd_guard);
-    } else {
-      drop(spawn_ctd_guard);
-      mailbox.observer.notify_registered();
-    }
+    self.start_installed_actor(&mailbox, parent.as_ref(), &self_ref, origin, suspends);
     Ok(self_ref)
   }
 
@@ -739,6 +735,9 @@ impl SharedTables {
     props: Props,
     name: &str,
   ) -> Result<ActorRef, ActorCreationError> {
+    // `actorOf` looks at the form of the name before `makeChild` looks at the
+    // parent (`dungeon/Children.scala:61-62`).
+    validate_actor_name(name)?;
     // The user guardian keeps no table of its own for the actor handle it
     // is, so a named child it starts is a top-level actor and goes through
     // the top-level entry point. A guardian that is stopping, or that is
@@ -765,7 +764,8 @@ impl SharedTables {
     self.spawn_child_at(parent, draft, strategy, SpawnOrigin::Inherited, true)
   }
 
-  /// Makes the checks shared by every named entry.
+  /// Makes the checks shared by every named entry, once the form of `name` is
+  /// known to be valid.
   pub(super) fn check_named_child(
     &self,
     parent: &ActorRef,
@@ -785,8 +785,7 @@ impl SharedTables {
       });
       return Err(IllegalStateException::terminating().into());
     }
-    validate_actor_name(name)?;
-    if name_taken_in_parent || self.tree.has_child_name(&parent.path(), name) {
+    if name_taken_in_parent {
       return Err(InvalidActorNameException::name_taken(name).into());
     }
     Ok(())

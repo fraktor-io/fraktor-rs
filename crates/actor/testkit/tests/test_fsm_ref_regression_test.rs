@@ -1792,11 +1792,11 @@ struct StoppedFsmStateTimers {
   dead_letters: Arc<Mutex<Vec<DeadLetter>>>,
 }
 
-// #562: `set_state` leaves earlier state timer reservations standing beside
-// the newest one (`FsmTimerSlot::State` and `FsmTimerSlot::StateExtra`), so
-// `terminate` cancels only the newest reservation (`FSM.scala:939`). Every
-// surviving state timeout that fires after stop must still carry the machine
-// itself as `DeadLetter.sender` (`FSM.scala:901-904`, `Actor.scala:518`).
+// #562: the machine keeps the handle of the newest state timer only
+// (`FSM.scala:901-911`), so the reservations that `set_state` leaves standing
+// beside it outlive `terminate` (`FSM.scala:939`). Every surviving state
+// timeout that fires after stop must still carry the machine itself as
+// `DeadLetter.sender` (`FSM.scala:901-904`, `Actor.scala:518`).
 fn stop_fsm_with_pending_state_timers() -> StoppedFsmStateTimers {
   let mut spec = FraktorSpec::new(SPEC_SYSTEM_NAME);
   let clock = ManualClock::new();
@@ -1826,17 +1826,17 @@ fn stop_fsm_with_pending_state_timers() -> StoppedFsmStateTimers {
   });
   let actor = fsm.actor_ref();
 
-  // Step 1: ordinary message transition arms `FsmTimerSlot::State` at +40ms.
+  // Step 1: the transition for an ordinary message arms the timer at +40ms.
   fsm.tell("arm", spec.system().dead_letters());
   spec.system_mut().run_until_idle();
   assert_eq!(fsm.state_name(), 1);
 
-  // Step 2 & 3: synchronous `set_state` adds `StateExtra` at +60ms and +80ms.
+  // Step 2 & 3: each synchronous `set_state` adds one, at +60ms and +80ms.
   fsm.set_state(Some(1), None, Some(Duration::from_millis(60)));
   fsm.set_state(Some(1), None, Some(Duration::from_millis(80)));
 
-  // Step 4: stop cancels only the latest reservation (+80ms), leaving +40ms
-  // (`State`) and +60ms (`StateExtra`) to fire after stop.
+  // Step 4: stop cancels only the latest reservation (+80ms), leaving those at
+  // +40ms and +60ms to fire after stop.
   spec.system_mut().stop(&actor);
   spec.system_mut().run_until_idle();
   assert!(spec.system().is_actor_terminated(&actor));
@@ -1853,19 +1853,19 @@ fn post_stop_firing_surviving_set_state_timers_use_fsm_as_dead_letter_sender() {
 
   clock.advance(Duration::from_millis(40));
   spec.system_mut().run_until_idle();
-  let after_state = letters_for_actor();
-  assert_eq!(after_state.len(), 1, "surviving State timer did not fire after stop");
-  assert_eq!(*after_state[0].sender(), actor, "State timer DeadLetter sender must be fsm_self");
+  let after_first = letters_for_actor();
+  assert_eq!(after_first.len(), 1, "the first reservation did not fire after stop");
+  assert_eq!(*after_first[0].sender(), actor, "the first reservation's sender must be the machine");
 
   clock.advance(Duration::from_millis(20));
   spec.system_mut().run_until_idle();
-  let after_extra = letters_for_actor();
-  assert_eq!(after_extra.len(), 2, "surviving StateExtra timer did not fire after stop");
-  assert_eq!(*after_extra[1].sender(), actor, "StateExtra timer DeadLetter sender must be fsm_self");
+  let after_second = letters_for_actor();
+  assert_eq!(after_second.len(), 2, "the second reservation did not fire after stop");
+  assert_eq!(*after_second[1].sender(), actor, "the second reservation's sender must be the machine");
 
   clock.advance(Duration::from_millis(20));
   spec.system_mut().run_until_idle();
-  assert_eq!(letters_for_actor().len(), 2, "cancelled latest StateExtra timer fired after stop");
+  assert_eq!(letters_for_actor().len(), 2, "the cancelled newest reservation fired after stop");
 
   spec.terminate();
 }
@@ -1888,9 +1888,9 @@ fn post_stop_firing_surviving_state_timers_keeps_deadlines_and_senders_across_cl
   let final_clock = ManualClock::new();
   spec.system().set_clock(Arc::new(final_clock.clone()));
 
-  // Both swaps occurred before the first deadline. The remaining delays are
-  // 20 ms for State and 40 ms for StateExtra. At 60 ms the cancelled
-  // reservation would have expired. Each sample checks newly arrived letters.
+  // Both swaps occurred before the first deadline. 20 ms remain of the first
+  // reservation and 40 ms of the second. At 60 ms the cancelled one would have
+  // expired. Each sample checks newly arrived letters.
   for (delta, fires) in [(19, false), (1, true), (19, false), (1, true), (19, false), (1, false)] {
     final_clock.advance(Duration::from_millis(delta));
     spec.system_mut().run_until_idle();

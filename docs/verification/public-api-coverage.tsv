@@ -2444,7 +2444,7 @@ pub fn fraktor_actor_kernel::kernel::actor::actor_path::RootActorPath::with_name
 pub fn fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef::ask<M: Any + Send + Sync>(&self, message: M) -> AskFuture	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef::ask_with_reply_to<M: Any + Send + Sync>(&self, message_factory: impl FnOnce(ActorRef) -> M, timeout: Timeout) -> AskFuture	explicit-ask-ref
 pub fn fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef::ask_with_reply_to_and_sender<M: Any + Send + Sync>(&self, message_factory: impl FnOnce(ActorRef) -> M, timeout: Timeout, sender: &ActorRef) -> AskFuture	explicit-ask-sender-ref
-pub fn fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef::ask_with_reply_to_via(&self, timeout: Timeout, question_type: &str, send: impl FnOnce(ActorRef)) -> AskFuture	explicit-ask-ref
+pub fn fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef::ask_with_reply_to_via<Q>(&self, timeout: Timeout, question_type: &str, build: impl FnOnce(ActorRef) -> Q, send: impl FnOnce(Q)) -> AskFuture	typed-context-ask
 pub fn fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef::ask_with_sender<M: Any + Send + Sync>(&self, message: M, timeout: Timeout, sender: &ActorRef) -> AskFuture	ask-with-sender-ref
 pub fn fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef::ask_with_status(&self, message: impl Any + Send + Sync, timeout: Timeout) -> StatusAskFuture	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef::ask_with_status_and_sender(&self, message: impl Any + Send + Sync, timeout: Timeout, sender: &ActorRef) -> StatusAskFuture	ask-with-status-sender
@@ -2459,7 +2459,6 @@ pub fn fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef::is_mailbox_susp
 pub fn fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef::is_terminated(&self) -> bool	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef::no_sender(&self) -> ActorRef	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef::path(&self) -> ActorPath	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef::promise_ask(&self, timeout: Timeout, question_type: &str) -> (ActorRef, AskFuture)	explicit-ask-ref
 pub fn fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef::send_death_watch_notification(&self, actor: &Self, existence_confirmed: bool, address_terminated: bool)	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef::tell<M: Any + Send + Sync>(&self, message: M, sender: ActorRef)	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_ref::WeakActorRef::upgrade(&self) -> Option<ActorRef>	gap-actor-executor
@@ -3018,7 +3017,6 @@ pub fn fraktor_actor_kernel::kernel::actor::test_support::fsm::FsmDataSlot::take
 pub fn fraktor_actor_kernel::kernel::actor::test_support::fsm::FsmHandle::actor_ref(&self) -> Option<ActorRef>	fsm-test-support-control
 pub fn fraktor_actor_kernel::kernel::actor::test_support::fsm::FsmHandle::allocate_sequence(&self) -> u64	fsm-test-support-control
 pub fn fraktor_actor_kernel::kernel::actor::test_support::fsm::FsmHandle::clear_snapshot(&self)	fsm-test-support-control
-pub fn fraktor_actor_kernel::kernel::actor::test_support::fsm::FsmHandle::generation(&self) -> u64	fsm-test-support-control
 pub fn fraktor_actor_kernel::kernel::actor::test_support::fsm::FsmHandle::has_started(&self) -> bool	fsm-test-support-control
 pub fn fraktor_actor_kernel::kernel::actor::test_support::fsm::FsmHandle::has_state_function(&self, state: &S) -> bool where S: PartialEq	fsm-handle-reentry
 pub fn fraktor_actor_kernel::kernel::actor::test_support::fsm::FsmHandle::install(&self, snapshot: Option<(&S, &D)>, data_cloner: FsmDataCloner<D>) where S: Clone	fsm-handle-reentry
@@ -3026,22 +3024,17 @@ pub fn fraktor_actor_kernel::kernel::actor::test_support::fsm::FsmHandle::is_sta
 pub fn fraktor_actor_kernel::kernel::actor::test_support::fsm::FsmHandle::is_timer_active(&self, name: &str) -> bool	fsm-test-support-control
 pub fn fraktor_actor_kernel::kernel::actor::test_support::fsm::FsmHandle::mark_started(&self)	fsm-test-support-control
 pub fn fraktor_actor_kernel::kernel::actor::test_support::fsm::FsmHandle::new() -> Self	data-value
-pub fn fraktor_actor_kernel::kernel::actor::test_support::fsm::FsmHandle::next_generation(&self) -> u64	fsm-test-support-control
 pub fn fraktor_actor_kernel::kernel::actor::test_support::fsm::FsmHandle::note_processed(&self, sequence: u64)	fsm-test-support-control
 pub fn fraktor_actor_kernel::kernel::actor::test_support::fsm::FsmHandle::processed_sequence(&self) -> u64	fsm-test-support-control
 pub fn fraktor_actor_kernel::kernel::actor::test_support::fsm::FsmHandle::send_sentinel(&self) -> u64 where S: Send + Sync + 'static, D: Send + 'static	fsm-test-support-control
 pub fn fraktor_actor_kernel::kernel::actor::test_support::fsm::FsmHandle::set_actor_ref(&self, actor_ref: ActorRef)	fsm-test-support-control
 pub fn fraktor_actor_kernel::kernel::actor::test_support::fsm::FsmHandle::set_state_names(&self, names: Vec<S>)	fsm-handle-reentry
 pub fn fraktor_actor_kernel::kernel::actor::test_support::fsm::FsmHandle::set_state_on_caller(&self, system: &WeakActorSystem, state: Option<S>, data: Option<D>, timeout: Option<Duration>, stop_reason: Option<FsmStopReason>, drive_until: impl FnOnce(&dyn Fn() -> bool)) -> Result<Option<Duration>, String> where S: Clone + PartialEq + Send + Sync + 'static, D: Send + 'static	fsm-test-support-control
-pub fn fraktor_actor_kernel::kernel::actor::test_support::fsm::FsmHandle::set_state_timer(&self, record: Option<FsmStateTimerRecord>, active: bool)	fsm-test-support-control
+pub fn fraktor_actor_kernel::kernel::actor::test_support::fsm::FsmHandle::set_state_timer_active(&self, active: bool)	fsm-test-support-control
 pub fn fraktor_actor_kernel::kernel::actor::test_support::fsm::FsmHandle::set_timer_active(&self, name: &str, active: bool)	fsm-test-support-control
 pub fn fraktor_actor_kernel::kernel::actor::test_support::fsm::FsmHandle::state_data(&self) -> Option<D> where D: Clone + 'static	fsm-handle-reentry
 pub fn fraktor_actor_kernel::kernel::actor::test_support::fsm::FsmHandle::state_name(&self) -> Option<S> where S: Clone	fsm-handle-reentry
-pub fn fraktor_actor_kernel::kernel::actor::test_support::fsm::FsmHandle::state_timer_record(&self) -> Option<FsmStateTimerRecord>	fsm-test-support-control
 pub fn fraktor_actor_kernel::kernel::actor::test_support::fsm::FsmHandle::write_snapshot(&self, state: &S, data: &D) where S: Clone	fsm-handle-reentry
-pub fn fraktor_actor_kernel::kernel::actor::test_support::fsm::FsmStateTimerRecord::delay(&self) -> Duration	stored-value
-pub fn fraktor_actor_kernel::kernel::actor::test_support::fsm::FsmStateTimerRecord::generation(&self) -> u64	stored-value
-pub fn fraktor_actor_kernel::kernel::actor::test_support::fsm::FsmStateTimerRecord::new(generation: u64, delay: Duration) -> Self	data-value
 pub fn fraktor_actor_kernel::kernel::actor::timer::TimerScheduler::cancel(&mut self, key: &str)	classic-actor-timers
 pub fn fraktor_actor_kernel::kernel::actor::timer::TimerScheduler::cancel_all(&mut self)	classic-actor-timers
 pub fn fraktor_actor_kernel::kernel::actor::timer::TimerScheduler::is_timer_active(&self, key: &str) -> bool	classic-actor-timers
@@ -3505,6 +3498,7 @@ pub fn fraktor_actor_kernel::kernel::message::MessageEnvelope::message_type_id(&
 pub fn fraktor_actor_kernel::kernel::message::MessageEnvelope::receive_timeout_type_id(&self) -> TypeId	data-value
 pub fn fraktor_actor_kernel::kernel::pattern::AskFuture::await_result(&self, max: Duration) -> Message	gap-actor-time
 pub fn fraktor_actor_kernel::kernel::pattern::AskFuture::is_completed(&self) -> bool	gap-actor-time
+pub fn fraktor_actor_kernel::kernel::pattern::AskFuture::on_complete(&self, callback: impl FnOnce(Result<Message, AskError>) + Send + 'static)	typed-context-ask
 pub fn fraktor_actor_kernel::kernel::pattern::AskFuture::pipe_to(&self, recipient: ActorRef)	gap-actor-time
 pub fn fraktor_actor_kernel::kernel::pattern::AskFuture::try_await_result(&self, max: Duration) -> Result<Message, AskError>	gap-actor-time
 pub fn fraktor_actor_kernel::kernel::pattern::ErrorMessage::message(&self) -> &str	gap-actor-time
@@ -4125,7 +4119,7 @@ pub fn fraktor_actor_typed::behavior::SupervisorStrategy::with_logging_enabled(s
 pub fn fraktor_actor_typed::behavior::Terminated::actor_ref(&self) -> &ActorRef<Infallible>	gap-typed-runtime
 pub fn fraktor_actor_typed::behavior::Terminated::new<T: 'static>(actor_ref: &ActorRef<T>) -> Self	gap-typed-runtime
 pub fn fraktor_actor_typed::context::ActorContext::as_erased_context(&mut self) -> Option<&mut dyn ErasedActorContext>	gap-typed-runtime
-pub fn fraktor_actor_typed::context::ActorContext::ask<Req: Clone + Send + Sync + 'static, Res: Send + 'static>(&mut self, target: &ActorRef<Req>, response_timeout: Duration, create_request: impl FnOnce(ActorRef<Res>) -> Req + Send + 'static, map_response: impl Fn(Result<Res, TimeoutException>) -> T + Send + Sync + 'static)	gap-typed-runtime
+pub fn fraktor_actor_typed::context::ActorContext::ask<Req: Clone + Send + Sync + 'static, Res: Send + 'static>(&mut self, target: &ActorRef<Req>, response_timeout: Duration, create_request: impl FnOnce(ActorRef<Res>) -> Req + Send + 'static, map_response: impl Fn(Result<Res, TimeoutException>) -> T + Send + Sync + 'static)	typed-context-ask
 pub fn fraktor_actor_typed::context::ActorContext::ask_erased(&mut self, request: AskRequest<T>)	gap-typed-runtime
 pub fn fraktor_actor_typed::context::ActorContext::ask_with_status<Req: Clone + Send + Sync + 'static, Res: Send + 'static>(&mut self, target: &ActorRef<Req>, response_timeout: Duration, create_request: impl FnOnce(ActorRef<StatusReply<Res>>) -> Req + Send + 'static, map_response: impl Fn(Result<Res, Arc<dyn Error + Send + Sync>>) -> T + Send + Sync + 'static)	gap-typed-runtime
 pub fn fraktor_actor_typed::context::ActorContext::cancel_all_timers(&mut self)	gap-typed-runtime
@@ -9456,7 +9450,6 @@ pub struct fraktor_actor_kernel::kernel::actor::system_guardian::TerminationHook
 pub struct fraktor_actor_kernel::kernel::actor::test_support::ActorHandle	gap-actor-executor
 pub struct fraktor_actor_kernel::kernel::actor::test_support::fsm::FsmDataSlot<D>	data-value
 pub struct fraktor_actor_kernel::kernel::actor::test_support::fsm::FsmHandle<S, D>	data-value
-pub struct fraktor_actor_kernel::kernel::actor::test_support::fsm::FsmStateTimerRecord	data-value
 pub struct fraktor_actor_kernel::kernel::bytes::ByteBuffer	serialization-buffer
 pub struct fraktor_actor_kernel::kernel::bytes::byte_iterator::ByteIterator	gap-collections
 pub struct fraktor_actor_kernel::kernel::bytes::byte_iterator::ByteIteratorInputStream<'a>	gap-collections
@@ -10575,7 +10568,8 @@ pub type fraktor_actor_port::DeadlineJob = Box<dyn FnOnce() + Send>	gap-ports
 pub type fraktor_actor_port::PanicPayload = Box<dyn Any + Send>	gap-ports
 pub type fraktor_actor_port::TaskSpawner::Error	gap-ports
 pub type fraktor_actor_port::TaskSpawner::Join<T: Send + 'static>	gap-ports
-pub type fraktor_actor_typed::context::ErasedAskRequestSender = Box<dyn FnOnce(ActorRef<Box<dyn Any + Send>>) -> Option<Arc<dyn Any + Send + Sync>> + Send>	gap-typed-runtime
+pub type fraktor_actor_typed::context::ErasedAskRequestFactory = Box<dyn FnOnce(ActorRef<Box<dyn Any + Send>>) -> ErasedAskRequestSender + Send>	typed-context-ask
+pub type fraktor_actor_typed::context::ErasedAskRequestSender = Box<dyn FnOnce() -> Option<Arc<dyn Any + Send + Sync>> + Send>	typed-context-ask
 pub type fraktor_actor_typed::context::ErasedAskResponseMapper<T> = Arc<dyn Fn(Result<Box<dyn Any + Send>, TimeoutException>) -> T + Send + Sync>	gap-typed-runtime
 pub type fraktor_actor_typed::context::ErasedMessageAdapter<T> = Arc<dyn Fn(Box<dyn Any + Send>) -> T + Send + Sync>	gap-typed-runtime
 pub type fraktor_actor_typed::context::PipedAdaptation<T> = Box<dyn FnOnce() -> T + Send>	typed-pipe-to-self

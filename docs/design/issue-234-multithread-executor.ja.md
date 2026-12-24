@@ -69,7 +69,9 @@ D2 は承認済み（オーナー、2026-11-26、オーナー承認）で、
   実行器は 1 本の共有キューを N 本のスレッドで取り合う形から始める（§3.5）。work stealing は計測で要ると
   分かってから
   その後 [#118](issue-118-std-fork-join.md) で、既定と内部のディスパッチャはワーカーごとに列を持つ実行器に替わった
-- 仮想スレッド、affinity、`blocking {}` による一時的なスレッドの追加（JVM と Scala の機能。§8）
+- 仮想スレッド（JVM の機能。§8）
+- `affinity-pool-executor`（[#2695](https://github.com/fraktor-io/fraktor-rs/issues/2695)）と、`blocking {}` による一時的なスレッドの追加
+  （[#2715](https://github.com/fraktor-io/fraktor-rs/issues/2715)）。どちらも Pekko の仕様なので、後で移植する
 - Thread の interrupt（JVM の機能。Rust に同じものは無い。§8）
 - 遠隔（remote）と cluster の dispatcher
 
@@ -329,7 +331,8 @@ bounded のキューが満杯で、push の待ち時間だけ待つとき（`Blo
 | 3 | メールボックスの閉じる門とキュー | 出し入れの間だけ |
 | 4 | event bus の購読者の集合（§2.4） | 読み書きの間だけ |
 
-- 1〜4 は、同時に 2 つ以上持たない。
+- 1〜4 は、同時に 2 つ以上持たない。例外は、2 の表どうしの 1 つだけである。すべてのアクターの表の区間の中で、名前の木
+  （`ActorTree`）のロックを取ってよい。アクターが両方に同時に現れるようにするためである。木の区間は、ほかのロックを取らない。
 - Balancing（再レビュー L7）：門は一員ごと、通常のキューは team で共有するので、ロックが 2 つに分かれる。送るときは、
   門を見ずに共有のキューに積む（原典 `BalancingDispatcher.scala:106-109` は、止まった一員宛ても共有のキューに積む）。
   門は、その一員の system message のキューと、閉じたかどうかを守るだけに使う。したがって、Balancing でも門と

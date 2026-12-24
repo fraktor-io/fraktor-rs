@@ -469,8 +469,10 @@ impl SharedTables {
   /// Starts a routee of the pool `head`, or returns the configuration
   /// problem that refuses it.
   fn try_spawn_pool_routee(&self, head: &ActorRef, props: Props) -> Result<ActorRef, ConfigurationException> {
-    let (draft, strategy) = self.draft_unnamed_child(head, props, Some(SupervisorStrategy::default_strategy()))?;
-    match self.spawn_child_at(head, draft, strategy, SpawnOrigin::Inherited, false) {
+    let drafted = self.draft_unnamed_child(head, props, Some(SupervisorStrategy::default_strategy()));
+    let created =
+      drafted.and_then(|(draft, strategy)| self.spawn_child_at(head, draft, strategy, SpawnOrigin::Inherited, false));
+    match created {
       | Ok(routee) => Ok(routee),
       | Err(ActorCreationError::Configuration(error)) => Err(error),
       | Err(error) => panic!("spawn cannot conflict on child name: {error:?}"),
@@ -481,11 +483,11 @@ impl SharedTables {
   /// actor.
   pub(super) fn try_spawn_router(
     &self,
-    draft: Draft,
+    draft: Draft<'_>,
     parent: Option<ActorRef>,
     strategy: SupervisorStrategy,
     origin: SpawnOrigin,
-    require_unique_name: bool,
+    recheck_parent: bool,
   ) -> Result<ActorRef, ActorCreationError> {
     let deferred = origin.is_deferred();
     let head = if let Some(group_config) = draft.props.group_router() {
@@ -502,7 +504,7 @@ impl SharedTables {
       let router = match catch_unwind(|| custom.create_router()) {
         | Ok(router) => router,
         | Err(payload) => {
-          return Err(Self::refuse_queue(Self::router_queue_problem(&draft.path, &draft.props), payload).into());
+          return Err(Self::refuse_queue(Self::router_queue_problem(draft.name.path(), &draft.props), payload).into());
         },
       };
       Some((String::from(DEFAULT_DISPATCHER_ID), router, Vec::new()))
@@ -510,7 +512,8 @@ impl SharedTables {
       None
     };
     if let Some((head_dispatcher, router, paths)) = head {
-      let Draft { path, props, mailbox: plan } = draft;
+      let Draft { name, props, mailbox: plan } = draft;
+      let path = name.path().clone();
       let head_dispatcher = head_dispatcher.as_str();
       let (setup, mailbox) = match self.build_spawn_mailbox(plan, origin) {
         | Ok(built) => built,
@@ -522,17 +525,17 @@ impl SharedTables {
         move || RouterHeadActor { routed: Some(Arc::clone(&routed)), mode: RouterHeadMode::Group }
       });
       let head_props = Self::head_failing_with_queue(head_props, &mailbox);
-      let head_ref = ActorRef::for_routed(Self::spawn_actor_id(&self.inner, &path), path.clone(), Arc::clone(&routed));
+      let head_ref = ActorRef::for_routed(Self::spawn_actor_id(&self.inner, &path), path, Arc::clone(&routed));
       let head_ref = self.install_actor(
         head_ref,
         Arc::clone(&mailbox),
-        path,
+        name,
         head_props,
         parent,
         strategy,
         origin,
         ActorRefKind::RouterHead,
-        require_unique_name,
+        recheck_parent,
         setup,
       )?;
       let group_routees = paths
@@ -545,9 +548,10 @@ impl SharedTables {
 
     let Some(router_config) = draft.props.router().cloned() else {
       let kind = if parent.is_some() { ActorRefKind::Child } else { ActorRefKind::TopLevel };
-      return self.try_spawn_at(draft, parent, strategy, origin, kind, require_unique_name);
+      return self.try_spawn_at(draft, parent, strategy, origin, kind, recheck_parent);
     };
-    let Draft { path, props, mailbox: plan } = draft;
+    let Draft { name, props, mailbox: plan } = draft;
+    let path = name.path().clone();
     let head_dispatcher = router_config.router_dispatcher.as_deref().unwrap_or(DEFAULT_DISPATCHER_ID);
     let routee_props = if matches!(router_config.pool, PoolKind::Balancing) {
       let dispatcher_id = self.ensure_balancing_pool_dispatcher(&path);
@@ -592,7 +596,7 @@ impl SharedTables {
       }
     });
     let head_props = Self::head_failing_with_queue(head_props, &mailbox);
-    let head_ref = ActorRef::for_routed(Self::spawn_actor_id(&self.inner, &path), path.clone(), Arc::clone(&routed));
+    let head_ref = ActorRef::for_routed(Self::spawn_actor_id(&self.inner, &path), path, Arc::clone(&routed));
     let head_key = head_ref.key();
     // The head's entry takes these numbers when it is registered, so a
     // routee it adds later goes on after the first ones, including those an
@@ -602,13 +606,13 @@ impl SharedTables {
     let installed = self.install_actor(
       head_ref,
       Arc::clone(&mailbox),
-      path,
+      name,
       head_props,
       parent,
       strategy,
       origin,
       ActorRefKind::RouterHead,
-      require_unique_name,
+      recheck_parent,
       setup,
     );
     let head_ref = match installed {
@@ -751,19 +755,21 @@ impl SharedTables {
     for PreparedRoutee { path, props, mailbox: (setup, mailbox) } in pool.routees {
       let routee_ref =
         ActorRef::for_mailbox(Self::spawn_actor_id(&self.inner, &path), path.clone(), Arc::clone(&mailbox));
-      let result = self.install_actor(
-        routee_ref,
-        mailbox,
-        path,
-        props,
-        Some(head.clone()),
-        SupervisorStrategy::default_strategy(),
-        SpawnOrigin::Inherited,
-        ActorRefKind::Child,
-        false,
-        setup,
-      );
-      let Ok(routee_ref) = result else {
+      let installed = self.reserve_child(path).map_err(ActorCreationError::from).and_then(|name| {
+        self.install_actor(
+          routee_ref,
+          mailbox,
+          name,
+          props,
+          Some(head.clone()),
+          SupervisorStrategy::default_strategy(),
+          SpawnOrigin::Inherited,
+          ActorRefKind::Child,
+          false,
+          setup,
+        )
+      });
+      let Ok(routee_ref) = installed else {
         pool.endpoint.set_routees(initial_routees);
         return Ok(());
       };

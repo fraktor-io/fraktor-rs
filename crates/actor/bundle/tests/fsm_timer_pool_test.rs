@@ -14,13 +14,13 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! The named timers of a state machine on a thread pool, in a system that
-//! nobody drives (#36).
+//! The named timers and the state timeouts of a state machine on a thread pool,
+//! in a system that nobody drives (#36).
 //!
 //! In Pekko v2.0.0 a machine puts them on the system's scheduler, which runs on
-//! its own thread, and has them sent on its own dispatcher (`FSM.scala:138-151`).
-//! So they reach a machine that gets no other message. The cases are outside the
-//! FSM specs and are not counted in the ledger.
+//! its own thread, and has them sent on its own dispatcher (`FSM.scala:138-151`,
+//! `901-904`). So they reach a machine that gets no other message. The cases are
+//! outside the FSM specs and are not counted in the ledger.
 //!
 //! The tests wait on a channel of the standard library. A test probe or the
 //! system's own waits would drive the system, and so fire the timers themselves.
@@ -37,7 +37,7 @@ use fraktor_actor_adaptor_std::thread_pool::{ForkJoinExecutorFactory, ThreadPool
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
 use fraktor_actor_kernel::kernel::actor::dead_letter::DeadLetter;
-use fraktor_actor_kernel::kernel::actor::fsm::{Fsm, FsmState, FsmView};
+use fraktor_actor_kernel::kernel::actor::fsm::{Fsm, FsmState, FsmTimeout, FsmView, StateTimeout};
 use fraktor_actor_kernel::kernel::actor::logging::{Error, LogEvent};
 use fraktor_actor_kernel::kernel::actor::scheduler::{FnSchedulerTask, InlineTaskExecutor};
 use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
@@ -82,13 +82,15 @@ fn machine(start: fn(&mut Fsm<u8, u32>), arrivals: Sender<ThreadId>) -> Fsm<u8, 
   let mut fsm = Fsm::new();
   fsm.start_with(0, 0);
   fsm.when(0, move |_: &mut ActorContext<'_>, view: &FsmView<u8>, message: &Message, seen: &u32| {
-    if message.is::<Tick>() {
+    let next = FsmState::stay().using(seen + 1);
+    if message.is::<Tick>() || message.is::<StateTimeout>() {
+      arrivals.send(thread::current().id()).unwrap_or(());
       if *seen == 2 {
         view.cancel_timer("tick");
+        return Some(next.for_max(FsmTimeout::Infinite));
       }
-      arrivals.send(thread::current().id()).expect("the test waits");
     }
-    Some(FsmState::stay().using(seen + 1))
+    Some(next)
   });
   start(&mut fsm);
   fsm.initialize();
@@ -107,6 +109,11 @@ fn fixed_rate(fsm: &mut Fsm<u8, u32>) {
   fsm.start_timer_at_fixed_rate("tick", Message::new(Tick), DELAY);
 }
 
+/// The machine stays in its state, so the timeout starts again after each one.
+fn state_timeout(fsm: &mut Fsm<u8, u32>) {
+  fsm.when_with_state_timeout(0, Some(DELAY), |_, _, _, _| None);
+}
+
 fn machine_props(start: fn(&mut Fsm<u8, u32>)) -> (Props, Receiver<ThreadId>) {
   let (arrivals, received) = channel();
   (Props::new(move || machine(start, arrivals.clone())), received)
@@ -119,7 +126,7 @@ fn arrives<T>(received: &Receiver<T>) -> Option<T> {
 #[test]
 fn an_idle_machine_of_the_default_dispatcher_gets_its_timers() {
   let mut system = system("FsmTimerPoolDefault", on_threads(DEFAULT_DISPATCHER_ID));
-  for (start, times) in [(single as fn(&mut Fsm<u8, u32>), 1), (fixed_delay, 3), (fixed_rate, 3)] {
+  for (start, times) in [(single as fn(&mut Fsm<u8, u32>), 1), (fixed_delay, 3), (fixed_rate, 3), (state_timeout, 3)] {
     let (props, received) = machine_props(start);
     let _machine = system.actor_of(props);
     for time in 1..=times {
@@ -131,13 +138,15 @@ fn an_idle_machine_of_the_default_dispatcher_gets_its_timers() {
 #[test]
 fn an_idle_machine_of_a_pool_beside_a_hand_driven_default_dispatcher_gets_its_timer() {
   let mut system = system("FsmTimerPoolNamed", on_threads(POOL));
-  let (props, received) = machine_props(single);
-  let _machine = system.actor_of(props.with_dispatcher(POOL));
-  // The parent of the machine starts it on the default dispatcher, which is
-  // driven here once. Nobody drives the system from then on.
-  system.run_until_idle();
+  for start in [single as fn(&mut Fsm<u8, u32>), state_timeout] {
+    let (props, received) = machine_props(start);
+    let _machine = system.actor_of(props.with_dispatcher(POOL));
+    // The parent of the machine starts it on the default dispatcher, which is
+    // driven here once. Nobody drives the system from then on.
+    system.run_until_idle();
 
-  assert!(arrives(&received).is_some());
+    assert!(arrives(&received).is_some());
+  }
 }
 
 /// A calling-thread dispatcher runs the send of a timer where the scheduler brings
@@ -151,11 +160,12 @@ fn a_machine_of_a_calling_thread_dispatcher_handles_its_timer_on_the_schedulers_
   let scheduled = system.scheduler().schedule_once(DELAY, Arc::new(task), Arc::new(InlineTaskExecutor::new()));
   drop(scheduled.expect("the scheduler takes the task"));
 
-  let (props, received) = machine_props(single);
-  let _machine = system.actor_of(props.with_dispatcher(CALLING_THREAD_DISPATCHER_ID));
-
   let schedulers_thread = arrives(&schedulers_thread).expect("the scheduler runs");
-  assert_eq!(arrives(&received), Some(schedulers_thread));
+  for start in [single as fn(&mut Fsm<u8, u32>), state_timeout] {
+    let (props, received) = machine_props(start);
+    let _machine = system.actor_of(props.with_dispatcher(CALLING_THREAD_DISPATCHER_ID));
+    assert_eq!(arrives(&received), Some(schedulers_thread));
+  }
 }
 
 /// A clock that stands still until the test lets it run.
@@ -313,8 +323,9 @@ impl<E: 'static, T: Send + 'static> Actor for ReadsEvents<E, T> {
 /// new one for the message of a timer that the machine left on.
 #[test]
 fn a_timer_left_on_by_a_machine_of_a_pinned_dispatcher_becomes_a_dead_letter() {
-  for while_it_stops in [false, true] {
-    let mut pinned = Pinned::start("FsmTimerPoolPinned", single);
+  let timers = [single as fn(&mut Fsm<u8, u32>), state_timeout];
+  for (start, while_it_stops) in timers.into_iter().flat_map(|start| [(start, false), (start, true)]) {
+    let mut pinned = Pinned::start("FsmTimerPoolPinned", start);
     let dead_letters = pinned.events(|dead: &DeadLetter| dead.recipient().clone());
     pinned.machine.tell(StopNow, pinned.system.dead_letters());
     assert!(pinned.order.stops.comes());
@@ -339,13 +350,15 @@ fn a_timer_left_on_by_a_machine_of_a_pinned_dispatcher_becomes_a_dead_letter() {
 /// (`Dispatcher.scala:103-118`). No other dispatcher takes the task.
 #[test]
 fn a_timer_that_the_dispatcher_of_its_machine_refuses_twice_is_lost_and_logged() {
-  let mut pinned = Pinned::start("FsmTimerPoolRefused", single);
-  pinned.order.go_on.give();
-  let errors = pinned.events(|error: &Error| error.message().map(str::to_string));
+  for start in [single as fn(&mut Fsm<u8, u32>), state_timeout] {
+    let mut pinned = Pinned::start("FsmTimerPoolRefused", start);
+    pinned.order.go_on.give();
+    let errors = pinned.events(|error: &Error| error.message().map(str::to_string));
 
-  pinned.order.refusals.store(2, Ordering::SeqCst);
-  pinned.let_the_timer_come_due();
+    pinned.order.refusals.store(2, Ordering::SeqCst);
+    pinned.let_the_timer_come_due();
 
-  assert_eq!(arrives(&errors), Some(Some("executeTask was rejected twice!".to_string())));
-  assert!(pinned.arrivals.try_recv().is_err());
+    assert_eq!(arrives(&errors), Some(Some("executeTask was rejected twice!".to_string())));
+    assert!(pinned.arrivals.try_recv().is_err());
+  }
 }

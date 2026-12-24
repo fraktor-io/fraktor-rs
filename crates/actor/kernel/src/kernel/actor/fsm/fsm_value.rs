@@ -26,6 +26,7 @@ use crate::kernel::actor::fsm::construction::InitialTransition;
 use crate::kernel::actor::fsm::make_transition::{Termination, TerminationHandler};
 use crate::kernel::actor::fsm::named_timers::NamedTimers;
 use crate::kernel::actor::fsm::state::UnhandledChange;
+use crate::kernel::actor::fsm::state_timer::StateTimer;
 use crate::kernel::actor::fsm::CurrentState;
 use crate::kernel::actor::fsm::FsmState;
 use crate::kernel::actor::fsm::FsmStopReason;
@@ -37,7 +38,7 @@ use crate::kernel::actor::fsm::SubscribeTransitionCallBack;
 use crate::kernel::actor::fsm::UnsubscribeTransitionCallBack;
 #[cfg(feature = "test-support")]
 use crate::kernel::actor::test_support::fsm::{
-  FsmControl, FsmDataSlot, FsmHandle, FsmStateTimerRecord, FsmSyncProbe, FsmTimerKind, SyncSetState, SyncSetStateReply,
+  FsmControl, FsmDataSlot, FsmHandle, FsmSyncProbe, FsmTimerKind, SyncSetState, SyncSetStateReply,
 };
 use crate::kernel::actor::Actor;
 use crate::kernel::actor::ActorContext;
@@ -115,13 +116,12 @@ struct ListenerTerminated(ActorRef);
 /// `goto`, `stay`, and `using`, transition notices to handlers and to
 /// subscribed listeners, `when_unhandled`, and replies recorded with
 /// `replying`, and the handler [`on_termination`](Self::on_termination)
-/// calls when the machine stops. The machine holds its named timers
-/// itself: each one is a reservation on the system's scheduler, which
-/// sends the machine a message when the time has come. The state timeout
-/// is driven by the executor's deadline index, which sends one too. The
-/// machine judges both in `receive` by the generation they carry. Under
-/// the `test-support` feature a machine a test holds by a handle also
-/// notes the names of its running timers in the handle, and the test's
+/// calls when the machine stops. The machine holds its named timers and
+/// its state timer itself: each one is a reservation on the system's
+/// scheduler, which sends the machine a message when the time has come.
+/// The machine judges the message in `receive` by the generation it
+/// carries. Under the `test-support` feature a machine a test holds by a
+/// handle also notes in the handle which timers run, and the test's
 /// control messages start and cancel the same timers.
 pub struct Fsm<S, D> {
   pub(super) current: Option<(S, D)>,
@@ -140,7 +140,7 @@ pub struct Fsm<S, D> {
   /// The named timers. The handlers start and cancel them through a shared
   /// [`FsmView`], one call at a time.
   pub(super) timers: RefCell<NamedTimers>,
-  pub(super) state_generation: u64,
+  pub(super) state_timer: StateTimer,
   pub(super) stop_reason: Option<FsmStopReason>,
   state_display: Option<fn(&S) -> String>,
   pub(super) data_display: Option<fn(&D) -> String>,
@@ -149,8 +149,6 @@ pub struct Fsm<S, D> {
   pub(super) rolling_log: Option<LogRecorder<S, D>>,
   #[cfg(feature = "test-support")]
   pub(super) handle: Option<FsmHandle<S, D>>,
-  #[cfg(feature = "test-support")]
-  state_timer: Option<u64>,
 }
 
 impl<S, D> Fsm<S, D>
@@ -175,7 +173,7 @@ where
       initial_termination: None,
       started: false,
       timers: RefCell::new(NamedTimers::new()),
-      state_generation: 0,
+      state_timer: StateTimer::default(),
       stop_reason: None,
       state_display: None,
       data_display: None,
@@ -184,8 +182,6 @@ where
       rolling_log: None,
       #[cfg(feature = "test-support")]
       handle: None,
-      #[cfg(feature = "test-support")]
-      state_timer: None,
     }
   }
 
@@ -214,8 +210,7 @@ where
   /// not [`initialize`](Self::initialize) is called, and it names no
   /// timer, as a restarted machine holds none. The
   /// factory a test wraps calls this once per (re)creation with the same
-  /// handle, so the handle's sequence numbers and generation counter run
-  /// on across a restart.
+  /// handle, so the handle's sequence numbers run on across a restart.
   ///
   /// Only a machine built for a test carries a handle; a machine built
   /// the usual way never pays for one. Reading the snapshot copies the
@@ -461,7 +456,7 @@ where
       }),
     };
     if let Some(duration) = selected {
-      self.arm_state_timer_with_context(context, duration);
+      self.arm_state_timer(context, duration).unwrap_or_else(|refusal| panic!("{refusal}"));
     }
     unhandled
   }
@@ -606,33 +601,6 @@ where
     }
   }
 
-  /// Cancels the state timer and advances the machine's generation, as
-  /// Pekko's `receive` does for every message it takes: a state timer
-  /// armed before this message can no longer fire, because its mark
-  /// carries the older generation. The reads as active flag goes with
-  /// it. A machine without a handle holds no state timer, so there is
-  /// nothing to cancel.
-  #[cfg(feature = "test-support")]
-  pub(super) fn cancel_state_timer(&mut self) {
-    if let Some(handle) = &self.handle {
-      handle.next_generation();
-      self.state_timer = None;
-      handle.set_state_timer(None, false);
-    }
-  }
-
-  /// Arms the state timer with the machine's current generation, so the
-  /// next received ordinary message, which advances the generation,
-  /// cancels it.
-  #[cfg(feature = "test-support")]
-  pub(super) fn arm_state_timer(&mut self, timeout: Duration) {
-    if let Some(handle) = &self.handle {
-      let generation = handle.generation();
-      self.state_timer = Some(generation);
-      handle.set_state_timer(Some(FsmStateTimerRecord::new(generation, timeout)), true);
-    }
-  }
-
   #[cfg(feature = "test-support")]
   fn note_processed(&self, sequence: u64) {
     if let Some(handle) = &self.handle {
@@ -655,7 +623,7 @@ where
         // state timer of the state that is left is cancelled first, as
         // the promise `setState` documents; Pekko's own call path keeps
         // the old timer armed, which the port does not copy.
-        self.cancel_state_timer_with_context(context);
+        self.end_state_timer();
         let target = state.clone().or_else(|| self.current.as_ref().map(|(name, _)| name.clone()));
         let data = data.as_ref().and_then(FsmDataSlot::take);
         let missing_reason = target.as_ref().map(|target| self.missing_state_reason(target));
@@ -673,7 +641,7 @@ where
           // `SomeMaxFiniteDuration` arms nothing at all.
           if let Some(timeout) = timeout {
             if *timeout != SOME_MAX_FINITE_DURATION && check_max_delay(tick_duration, *timeout).is_ok() {
-              self.arm_state_timer_with_context(context, *timeout);
+              self.arm_state_timer(context, *timeout).unwrap_or_else(|refusal| panic!("{refusal}"));
             }
           }
         } else if had_target {
@@ -751,8 +719,8 @@ where
       };
       if request.timeout.is_none() {
         if let Some(timeout) = selected.filter(|timeout| check_max_delay(tick_duration, *timeout).is_ok()) {
-          if let Err(message) = self.arm_state_timer_additional_reporting(context, timeout) {
-            request.answer(SyncSetStateReply::Failed(message));
+          if let Err(refusal) = self.arm_state_timer(context, timeout) {
+            request.answer(SyncSetStateReply::Failed(format!("{refusal}")));
             return;
           }
         }
@@ -761,7 +729,7 @@ where
         | (Some(timeout), _) if timeout == SOME_MAX_FINITE_DURATION => None,
         | (_, Some(timeout)) if check_max_delay(tick_duration, timeout).is_err() => Some(timeout),
         | (Some(timeout), Some(_)) => {
-          self.arm_state_timer_additional_with_context(context, timeout);
+          self.arm_state_timer(context, timeout).unwrap_or_else(|refusal| panic!("{refusal}"));
           None
         },
         | (_, Some(_)) => None,
@@ -811,7 +779,7 @@ where
       };
       self.run_initial_handlers(context, &init.state, init.data.as_ref(), init.handler_count);
       if let Some(duration) = init.timeout {
-        self.arm_state_timer_with_context(context, duration);
+        self.arm_state_timer(context, duration).unwrap_or_else(|refusal| panic!("{refusal}"));
       }
     }
   }
@@ -869,11 +837,11 @@ where
           }
           // A timer receipt is an ordinary receipt for the state
           // timer: it cancels it and advances the generation.
-          self.cancel_state_timer_with_context(context);
+          self.end_state_timer();
           self.offer_logged(context, message, false, |_| format!("timer {name}"));
         },
         | FsmTimerMark::StateTimeout { generation } => {
-          if self.state_generation != *generation {
+          if !self.state_timer.counts(*generation) {
             return Ok(());
           }
           // The receipt itself neither cancels the state timer nor
@@ -904,7 +872,7 @@ where
     // as Pekko's `receive` does before it runs the state function. The
     // subscribe, unsubscribe, and listener-terminated receipts above
     // are the exceptions Pekko names, and they return before this point.
-    self.cancel_state_timer_with_context(context);
+    self.end_state_timer();
     self.offer_logged(context, &message, true, |context| format!("{}", context.sender()));
     Ok(())
   }

@@ -299,7 +299,7 @@ Following syn-check's type-per-file and flat-module rules, place new types direc
 
 ### 3.1 FSM timers, state timeouts, and firing delivery (Option C adopted)
 
-> **Named timers since #2486.** A named timer has no row in the deadline index of (c) any more. The machine reserves it on the system's scheduler at the call that starts it and keeps the handle that cancels it, as Pekko does (`FSM.scala:134-157, 596-618`). What (a) to (c) say about `FsmTimerState`, `pending_ops`, `instance_id` and the index holds for the state timeout only, until that moves to the scheduler as well. The records of named timers in §11 describe the machine as it was then.
+> **Timers since #2486.** The deadline index of (c) is gone. The machine reserves a named timer or a state timeout on the system's scheduler at the call that starts it, and keeps the handle that cancels it, as Pekko does (`FSM.scala:134-157, 596-618` and `739-741, 901-904`). What (a) to (c) say about `FsmTimerState`, `pending_ops`, `instance_id` and the index, and the records of timers in §11, describe the machine as it was then.
 
 #### (a) Correspondence with upstream `FSM.scala:511-513, 615-644, 755-763, 768-772, 817-914`
 

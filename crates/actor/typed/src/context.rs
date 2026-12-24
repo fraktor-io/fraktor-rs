@@ -29,7 +29,7 @@ mod schedule_once_payload;
 mod sent_ask;
 
 pub use actor_context::{ActorContext, ErasedMessageAdapter};
-pub use ask_request::{AskRequest, ErasedAskRequestSender, ErasedAskResponseMapper};
+pub use ask_request::{AskRequest, ErasedAskRequestFactory, ErasedAskRequestSender, ErasedAskResponseMapper};
 pub use child_behavior::ChildBehavior;
 #[doc(hidden)]
 pub use effector_scope::EffectorScope;

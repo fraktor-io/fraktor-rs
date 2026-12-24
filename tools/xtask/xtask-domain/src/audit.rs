@@ -27,7 +27,6 @@ pub const QUINT_SHARDS_STEP: &str = "quint shards domain (#2620)";
 pub const KERNEL_NO_STD_STEP: &str = "kernel unit tests with the blocking waits (#950)";
 pub const EXECUTION_HOST_LINUX_STEP: &str = "execution host link check (#946)";
 pub const EMBEDDED_LINK_STEP: &str = "embedded link check (#1013)";
-pub const FSM_TIMER_SCAN_STEP: &str = "Check FSM timer cancellation with coverage";
 pub const CONDITION_ONE_STEP: &str = "Count the clones per message with coverage";
 
 pub const QUINT_SHARDS_OBLIGATIONS: [&str; 5] = [
@@ -202,7 +201,6 @@ fn push_kernel_short_checks<'a>(
       | KERNEL_NO_STD_STEP => Some("heavy/kernel-no-std"),
       | EXECUTION_HOST_LINUX_STEP => Some("heavy/execution-host-link-check:ubuntu-latest"),
       | EMBEDDED_LINK_STEP => Some("heavy/embedded-link-check"),
-      | FSM_TIMER_SCAN_STEP => Some("heavy/fsm-timer-scan-coverage"),
       | CONDITION_ONE_STEP => Some("heavy/condition-one-coverage"),
       | _ => None,
     };

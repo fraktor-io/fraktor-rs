@@ -310,8 +310,8 @@ fn child_announcement_rejects_each_mutant() {
     &[
       Mutant {
         name: "announced-after-the-start",
-        from: "start(announce(known, everyone), stopsParent, stopsItself)",
-        to: "announce(start(known, stopsParent, stopsItself), everyone)",
+        from: "start({ ...announce(s, everyone), kept: true }, stopsParent, stopsItself)",
+        to: "announce(start({ ...s, kept: true }, stopsParent, stopsItself), everyone)",
         differs: |ModelState { family: model }, ModelState { family: rust }| {
           model.dead > rust.dead || model.supervising < rust.supervising
         },

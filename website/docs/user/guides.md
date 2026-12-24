@@ -68,6 +68,24 @@ fn main() -> std::io::Result<()> {
 
 The current-thread runtime drives the actor system inside `executor.block_on`. Wait for shutdown even if the request times out. Run the repository example with `cargo run -p fraktor-examples --example adaptor_tokio_hello --features tokio`.
 
+## Keep the process running until the system ends
+
+A Rust process ends when `main` returns, even if an actor system still runs on its own threads. Decide in `main` how long the process lives.
+
+To run until the system ends by itself, for example because its guardian stops, wait at the end of `main`:
+
+```rust
+use std::time::Duration;
+
+system.when_terminated().await_result(Duration::MAX).expect("the root guardian failed");
+```
+
+The dispatchers need their own threads, such as those of a `ForkJoinExecutorFactory`, because this wait drives the system only after `attach_wait_driver`. On Tokio, use `executor.block_on(running.when_terminated())` instead.
+
+To end the system when `main` returns, let `main` own the `ActorSystem`. Dropping the value terminates the system and waits for its end.
+
+Do not keep the only `ActorSystem` value in a `static`. Nothing drops it, so the process ends while the system still runs, and its actors do not receive `PostStop`.
+
 ## Implement request-response messaging
 
 When an actor needs a typed reply from another actor, include a `reply_to: ActorRef<Response>` field in the request message and adapt incoming responses with `ctx.message_adapter`:

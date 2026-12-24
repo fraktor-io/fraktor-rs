@@ -33,6 +33,7 @@ mod support {
 }
 
 mod actor_context_ask_spec;
+mod actor_context_ask_test;
 mod actor_context_log_real_system_test;
 mod actor_context_pipe_to_self_spec;
 mod actor_context_pipe_to_self_test;
@@ -65,6 +66,7 @@ mod cancel_receive_timeout_spec;
 mod classic_actor_system_provider_test;
 mod classic_supervising_typed_spec;
 mod classic_watching_typed_spec;
+mod context_ask_delivery_test;
 mod context_ask_terminated_test;
 mod deferred_spec;
 mod dispatcher_selector_spec;
@@ -136,6 +138,7 @@ mod transform_messages_spec;
 mod try_receive_spec;
 mod typed_actor_context_classic_test;
 mod typed_actor_system_spec;
+mod typed_ask_request_test;
 mod typed_children_sweep_test;
 mod typed_classic_adapter_test;
 mod typed_pipe_to_self_scheduling_test;

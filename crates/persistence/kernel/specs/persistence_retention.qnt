@@ -48,8 +48,8 @@
 //   - Temporary, #947 decides it: events are persisted while a snapshot is saved. Pekko stashes the
 //     commands (Running.scala:900-917). So a snapshot at a later event may answer retention, too, and a
 //     period that ends before the save asks for no second snapshot.
-//   - Temporary, #2491 fixes it: nothing deletes the snapshot of a failed save. In Pekko, the store
-//     does (SnapshotStore.scala:80-84).
+//   - The store deletes the snapshot of a failed save, and the persistent actor does not know about it
+//     (SnapshotStore.scala:80-84). persistence_failed_snapshot_save.qnt has that deletion.
 //   - Temporary, #2495 fixes it: a long recovery asks for no snapshot (ReplayingEvents.scala:324-329).
 module persistence_retention {
   type Config = { every: int, keep: int, deleteEvents: bool, onlyOne: bool }

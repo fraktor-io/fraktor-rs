@@ -59,7 +59,9 @@ Derived backwards from the features actually used by the Specs above. The mappin
 - Work stealing. For fork-join equivalence, only the parallelism sizing formula (`parallelism-min`, `factor`, `max`) is ported;
   the executor starts with N threads competing for a single shared queue (§3.5). Work stealing waits until measurements show it is needed.
   [#118](issue-118-std-fork-join.md) has since given the default and internal dispatchers an executor with a queue per worker
-- Virtual threads, affinity, and temporary thread creation via `blocking {}` (JVM and Scala features; §8)
+- Virtual threads (JVM feature; §8)
+- `affinity-pool-executor` ([#2695](https://github.com/fraktor-io/fraktor-rs/issues/2695)) and temporary thread creation via
+  `blocking {}` ([#2715](https://github.com/fraktor-io/fraktor-rs/issues/2715)). Both belong to Pekko and will be ported
 - Thread `interrupt` (JVM feature with no Rust equivalent; §8)
 - Remote and cluster dispatchers
 
@@ -331,7 +333,9 @@ Two additional rules govern taking and restoring the cell (re-review 3 M3):
 | 3 | Mailbox closing gate and queue | Only during enqueue/dequeue |
 | 4 | Event bus watched subscriber set (§2.4) | Only during reads and writes |
 
-- Never hold more than one of locks 1–4 at the same time.
+- Never hold more than one of locks 1–4 at the same time. There is one exception among the tables of row 2: a section of the
+  table of all actors may take the lock of the tree of names (`ActorTree`), so that an actor appears in both at once. No
+  section of the tree takes another lock.
 - Balancing (re-review L7): each member has its own gate while the normal queue is shared across the team, splitting the locks
   into two. Sending enqueues into the shared queue without checking the gate (upstream `BalancingDispatcher.scala:106-109`
   enqueues even for stopped members). The gate protects only that member's system message queue and closed flag. Thus

@@ -21,24 +21,42 @@
 extern crate alloc;
 
 use alloc::{format, string::String, sync::Arc, vec::Vec};
-use core::time::Duration;
+use core::{
+  hint, mem,
+  sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering},
+  time::Duration,
+};
+use std::{
+  panic::{self, AssertUnwindSafe},
+  thread,
+};
 
+use fraktor_actor_kernel::kernel::{
+  actor::{
+    actor_ref::ActorRef as ClassicActorRef,
+    dead_letter::DeadLetter,
+    scheduler::{Cancellable, ScheduleError, Scheduler, SchedulerTask, TaskExecutor},
+    setup::{ActorSystemSetup, SchedulerSetup},
+  },
+  event::EventClass,
+};
+use fraktor_actor_port::Clock;
 use fraktor_actor_typed::{
   actor_ref::ActorRef,
   actor_system::ActorSystem as TypedActorSystem,
   behavior::{Behavior, Behaviors},
   context::ActorContext,
+  eventstream::DeadLetter as TypedDeadLetter,
 };
 use no_std_reentry_verify::LocalBoundary;
+use spin::Mutex;
 
-fn dilated(duration: Duration) -> Duration {
-  let factor = std::env::var("FRAKTOR_TEST_TIME_FACTOR")
-    .ok()
-    .and_then(|text| text.trim().parse::<f64>().ok())
-    .filter(|factor| factor.is_finite() && *factor > 0.0)
-    .unwrap_or(1.0);
-  duration.mul_f64(factor)
-}
+/// The timeout of each ask, on the clock that the test moves.
+const TIMEOUT: Duration = Duration::from_secs(3);
+/// How often two threads reply to one ask at the same time.
+const REPLIES_AT_ONCE: usize = 500;
+/// What the watcher of the reply reference records.
+const ENDED: &str = "the reply reference ended";
 
 #[derive(Clone)]
 struct Question {
@@ -52,30 +70,376 @@ fn responder() -> Behavior<Question> {
   })
 }
 
-#[test]
-fn context_ask_completes_with_the_reply_without_blocking_api() {
-  let outcomes = Arc::new(spin::Mutex::new(Vec::<String>::new()));
-  let recorded = Arc::clone(&outcomes);
-  let guardian = Behaviors::setup(move |ctx: &mut dyn ActorContext<String>| {
-    let target = ctx.spawn(responder(), "responder");
-    ctx.ask(
-      &target,
-      dilated(Duration::from_secs(3)),
-      |reply_to| Question { reply_to },
-      |result| match result {
-        | Ok(reply) => format!("reply: {reply}"),
-        | Err(error) => format!("failed: {error}"),
-      },
-    );
-    let recorded = Arc::clone(&recorded);
-    Behaviors::receive_message(move |outcome: String| {
-      recorded.lock().push(outcome);
+/// Milliseconds that the test moves on.
+#[derive(Default)]
+struct HandClock(AtomicU64);
+
+impl Clock for HandClock {
+  fn monotonic(&self) -> Duration {
+    Duration::from_millis(self.0.load(Ordering::Relaxed))
+  }
+}
+
+/// Whether a timeout of a [`HandScheduler`] is cancelled.
+#[derive(Default)]
+struct Reservation(AtomicBool);
+
+impl Cancellable for Reservation {
+  fn cancel(&self) -> bool {
+    !self.0.swap(true, Ordering::Relaxed)
+  }
+
+  fn is_cancelled(&self) -> bool {
+    self.0.load(Ordering::Relaxed)
+  }
+}
+
+/// A scheduler whose timeouts come when the test says so, as the thread of a
+/// timer may run them at any time. It takes none when it is `closed`.
+#[derive(Default)]
+struct HandScheduler {
+  closed: bool,
+  timeouts: Mutex<Vec<(Arc<Reservation>, Arc<dyn SchedulerTask>)>>,
+}
+
+impl HandScheduler {
+  /// The timeouts that are still to come.
+  fn waiting(&self) -> usize {
+    self.timeouts.lock().iter().filter(|(reservation, _)| !reservation.is_cancelled()).count()
+  }
+
+  fn time_out(&self) {
+    let due = mem::take(&mut *self.timeouts.lock());
+    due.iter().filter(|(reservation, _)| !reservation.is_cancelled()).for_each(|(_, timeout)| timeout.run());
+  }
+
+  fn setup(self: &Arc<Self>) -> ActorSystemSetup {
+    let scheduler = Arc::clone(self);
+    ActorSystemSetup::empty()
+      .with_setup(SchedulerSetup::new(move || Arc::<HandScheduler>::clone(&scheduler) as Arc<dyn Scheduler>))
+  }
+
+  fn refused() -> Result<Arc<dyn Cancellable>, ScheduleError> {
+    Err(ScheduleError::SchedulerShutDown("no more timeouts".into()))
+  }
+}
+
+impl Scheduler for HandScheduler {
+  fn schedule_once(
+    &self,
+    _delay: Duration,
+    task: Arc<dyn SchedulerTask>,
+    _executor: Arc<dyn TaskExecutor>,
+  ) -> Result<Arc<dyn Cancellable>, ScheduleError> {
+    if self.closed {
+      return Self::refused();
+    }
+    let reservation = Arc::new(Reservation::default());
+    self.timeouts.lock().push((Arc::clone(&reservation), task));
+    Ok(reservation)
+  }
+
+  fn schedule_with_fixed_delay(
+    &self,
+    _initial_delay: Duration,
+    _delay: Duration,
+    _task: Arc<dyn SchedulerTask>,
+    _executor: Arc<dyn TaskExecutor>,
+  ) -> Result<Arc<dyn Cancellable>, ScheduleError> {
+    Self::refused()
+  }
+
+  fn schedule_at_fixed_rate(
+    &self,
+    _initial_delay: Duration,
+    _interval: Duration,
+    _task: Arc<dyn SchedulerTask>,
+    _executor: Arc<dyn TaskExecutor>,
+  ) -> Result<Arc<dyn Cancellable>, ScheduleError> {
+    Self::refused()
+  }
+
+  fn max_frequency(&self) -> f64 {
+    1.0
+  }
+}
+
+/// A system whose guardian asks once, and what is seen of that ask.
+struct Asked {
+  system: TypedActorSystem<String>,
+  clock: Arc<HandClock>,
+  seen: Arc<Mutex<Vec<String>>>,
+  dead: Arc<Mutex<Vec<String>>>,
+  reply_to: Arc<Mutex<Option<ActorRef<String>>>>,
+}
+
+impl Asked {
+  /// Asks an actor of the behavior `target` with what `create_request` makes,
+  /// and runs the system until it is idle.
+  fn start(
+    name: &str,
+    target: Behavior<Question>,
+    create_request: impl Fn(ActorRef<String>) -> Question + Clone + Send + Sync + 'static,
+  ) -> Self {
+    Self::start_with(ActorSystemSetup::empty(), name, target, create_request)
+  }
+
+  fn start_with(
+    setup: ActorSystemSetup,
+    name: &str,
+    target: Behavior<Question>,
+    create_request: impl Fn(ActorRef<String>) -> Question + Clone + Send + Sync + 'static,
+  ) -> Self {
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let reply_to = Arc::new(Mutex::new(None));
+    let guardian = asker(target, create_request, Arc::clone(&seen), Arc::clone(&reply_to));
+    let system = TypedActorSystem::with_setup(guardian, name, Arc::new(LocalBoundary), setup);
+    let clock = Arc::new(HandClock::default());
+    system.classic().set_clock(Arc::<HandClock>::clone(&clock));
+    let dead = dead_letters_of(&system);
+    system.tell(String::from("ask"));
+    let mut asked = Self { system, clock, seen, dead, reply_to };
+    asked.pass(Duration::ZERO);
+    asked
+  }
+
+  /// Moves the clock on by `time` and runs the system until it is idle.
+  fn pass(&mut self, time: Duration) {
+    self.clock.0.fetch_add(u64::try_from(time.as_millis()).expect("a short time"), Ordering::Relaxed);
+    self.system.run_until_idle();
+  }
+
+  /// Checks what was seen since the last check, in any order.
+  fn assert_seen(&self, expected: &[&str]) {
+    let mut seen = mem::take(&mut *self.seen.lock());
+    seen.sort();
+    assert_eq!(seen, expected);
+  }
+
+  fn reply_to(&self) -> ActorRef<String> {
+    self.reply_to.lock().clone().expect("the function that makes the request ran")
+  }
+
+  fn reply(&mut self, message: &str) {
+    self.reply_to().tell(String::from(message));
+    self.pass(Duration::ZERO);
+  }
+
+  fn assert_dead(&self, expected: &[&str]) {
+    assert_eq!(*self.dead.lock(), expected);
+  }
+}
+
+/// Records "asked" or "panicked" for its ask, then each outcome it gets, and
+/// has another actor watch the reply reference.
+fn asker(
+  target: Behavior<Question>,
+  create_request: impl Fn(ActorRef<String>) -> Question + Clone + Send + Sync + 'static,
+  seen: Arc<Mutex<Vec<String>>>,
+  kept: Arc<Mutex<Option<ActorRef<String>>>>,
+) -> Behavior<String> {
+  Behaviors::setup(move |ctx: &mut dyn ActorContext<String>| {
+    let target = ctx.spawn(target.clone(), "target");
+    let (create_request, seen, kept) = (create_request.clone(), Arc::clone(&seen), Arc::clone(&kept));
+    Behaviors::receive(move |ctx: &mut dyn ActorContext<String>, message: String| {
+      if message != "ask" {
+        seen.lock().push(message);
+        return Behaviors::same();
+      }
+      let (create_request, keeps) = (create_request.clone(), Arc::clone(&kept));
+      let asked = panic::catch_unwind(AssertUnwindSafe(|| {
+        let create_request = move |reply_to: ActorRef<String>| {
+          keeps.lock().replace(reply_to.clone());
+          create_request(reply_to)
+        };
+        ctx.ask(&target, TIMEOUT, create_request, |result| match result {
+          | Ok(reply) => format!("reply: {reply}"),
+          | Err(error) => format!("failed: {error}"),
+        });
+      }));
+      seen.lock().push(String::from(if asked.is_ok() { "asked" } else { "panicked" }));
+      if let Some(reply_to) = kept.lock().clone() {
+        ctx.spawn(watcher(reply_to, Arc::clone(&seen)), "watcher");
+      }
       Behaviors::same()
     })
+  })
+}
+
+fn watcher(reply_to: ActorRef<String>, seen: Arc<Mutex<Vec<String>>>) -> Behavior<()> {
+  Behaviors::setup(move |ctx: &mut dyn ActorContext<()>| {
+    ctx.watch_with(&reply_to, ());
+    let seen = Arc::clone(&seen);
+    Behaviors::receive_message(move |()| {
+      seen.lock().push(String::from(ENDED));
+      Behaviors::same()
+    })
+  })
+}
+
+/// The replies among the dead letters of `system`, as they are published.
+fn dead_letters_of(system: &TypedActorSystem<String>) -> Arc<Mutex<Vec<String>>> {
+  let dead = Arc::new(Mutex::new(Vec::new()));
+  let recorded = Arc::clone(&dead);
+  let classic = system.classic();
+  let listener = classic.downgrade().function_ref("dead-letters", move |_: Option<&ClassicActorRef>, event| {
+    let letter = event.downcast_ref::<DeadLetter>().expect("a dead letter").clone();
+    recorded.lock().extend(TypedDeadLetter::from_classic(letter).with_message(String::clone));
+  });
+  assert!(classic.event_stream().subscribe(Some(listener), EventClass::of::<DeadLetter>()));
+  dead
+}
+
+#[test]
+fn context_ask_completes_with_the_reply_without_blocking_api() {
+  let mut asked = Asked::start("ask-replied", responder(), |reply_to| Question { reply_to });
+
+  asked.assert_seen(&["asked", "reply: answer", ENDED]);
+
+  asked.reply("too late");
+  asked.pass(TIMEOUT * 2);
+  asked.assert_seen(&[]);
+  asked.assert_dead(&["too late"]);
+}
+
+#[test]
+fn context_ask_ends_by_its_timeout_without_blocking_api() {
+  let mut asked = Asked::start("ask-times-out", Behaviors::ignore(), |reply_to| Question { reply_to });
+  asked.pass(TIMEOUT / 2);
+  asked.assert_seen(&["asked"]);
+
+  asked.pass(TIMEOUT);
+
+  let failure = asked.seen.lock().iter().find(|seen| seen.starts_with("failed: ")).cloned();
+  let failure = failure.expect("the asker got the failure");
+  assert!(failure.contains("Ask timed out on [Actor[fraktor://ask-times-out/user/target#"), "{failure}");
+  assert!(failure.contains("]] after [3000 ms]. Message of type ["), "{failure}");
+  assert!(failure.contains("::Question]. A typical reason"), "{failure}");
+  asked.assert_seen(&[&failure, ENDED]);
+  asked.reply("too late");
+  asked.assert_seen(&[]);
+  asked.assert_dead(&["too late"]);
+}
+
+// The end of an ask cancels its timeout (`AskSupport.scala:742-745`).
+#[test]
+fn a_reply_cancels_the_timeout_of_its_ask() {
+  let scheduler = Arc::new(HandScheduler::default());
+  let ask = |reply_to| Question { reply_to };
+  let mut asked = Asked::start_with(scheduler.setup(), "ask-has-a-timeout", Behaviors::ignore(), ask);
+  assert_eq!(scheduler.waiting(), 1);
+
+  asked.reply("answer");
+
+  asked.assert_seen(&["asked", "reply: answer", ENDED]);
+  assert_eq!(scheduler.waiting(), 0);
+}
+
+// The promise takes one reply. Another one that finds it completed goes to dead
+// letters, also before the reply reference has ended (`AskSupport.scala:626-629`).
+#[test]
+fn one_of_two_replies_at_the_same_time_is_the_outcome_and_the_other_one_a_dead_letter() {
+  for _ in 0..REPLIES_AT_ONCE {
+    let mut asked = Asked::start("ask-gets-two-replies", Behaviors::ignore(), |reply_to| Question { reply_to });
+    let reply_to = asked.reply_to();
+    let ready = AtomicUsize::new(0);
+    thread::scope(|threads| {
+      for reply in ["one", "two"] {
+        let (reply_to, ready) = (reply_to.clone(), &ready);
+        threads.spawn(move || {
+          ready.fetch_add(1, Ordering::AcqRel);
+          while ready.load(Ordering::Acquire) < 2 {
+            hint::spin_loop();
+          }
+          reply_to.tell(String::from(reply));
+        });
+      }
+    });
+    asked.pass(Duration::ZERO);
+
+    let one_came_first = asked.seen.lock().iter().any(|seen| seen == "reply: one");
+    let (outcome, late) = if one_came_first { ("reply: one", "two") } else { ("reply: two", "one") };
+    asked.assert_seen(&["asked", outcome, ENDED]);
+    asked.assert_dead(&[late]);
+  }
+}
+
+// `AskPattern.askClassic` makes the request before anybody waits for the
+// outcome (`AskPattern.scala:178-183`, `ActorContextImpl.scala:230-234`). The
+// promise ends by its timeout all the same (`AskSupport.scala:728-745`).
+#[test]
+fn a_panic_of_the_request_function_leaves_the_asker_no_outcome() {
+  let mut asked = Asked::start("ask-panics", responder(), |_| panic!("cannot make the request"));
+  asked.pass(TIMEOUT / 2);
+  asked.assert_seen(&["panicked"]);
+
+  asked.pass(TIMEOUT);
+
+  asked.assert_seen(&[ENDED]);
+  asked.reply("too late");
+  asked.assert_seen(&[]);
+  asked.assert_dead(&["too late"]);
+}
+
+// The promise takes the first message to its reference, whoever sends it and
+// whether or not the request has left (`AskSupport.scala:615-630`).
+#[test]
+fn a_reply_from_the_request_function_is_the_outcome_and_the_request_still_leaves() {
+  let mut asked = Asked::start("ask-replies-itself", responder(), |reply_to| {
+    reply_to.tell(String::from("from the request"));
+    Question { reply_to }
   });
 
-  let mut typed = TypedActorSystem::new(guardian, "typed-context-ask-without-blocking-api", Arc::new(LocalBoundary));
-  typed.run_until_idle();
+  asked.assert_seen(&["asked", "reply: from the request", ENDED]);
+  asked.assert_dead(&["answer"]);
+  asked.pass(TIMEOUT * 2);
+  asked.assert_seen(&[]);
+}
 
-  assert_eq!(*outcomes.lock(), alloc::vec![String::from("reply: answer")]);
+#[test]
+fn a_reply_before_the_request_function_panics_reaches_nobody() {
+  let mut asked = Asked::start("ask-replies-and-panics", responder(), |reply_to| {
+    reply_to.tell(String::from("from the request"));
+    panic!("cannot make the request")
+  });
+
+  asked.assert_seen(&["panicked", ENDED]);
+  asked.pass(TIMEOUT * 2);
+  asked.assert_seen(&[]);
+  asked.assert_dead(&[]);
+}
+
+// A timeout that comes before the request is made cannot name it
+// (`AskPattern.scala:160-161, 181`), and the request still leaves.
+#[test]
+fn an_ask_that_times_out_before_its_request_is_made_names_no_request() {
+  let scheduler = Arc::new(HandScheduler::default());
+  let timer = Arc::clone(&scheduler);
+  let mut asked = Asked::start_with(scheduler.setup(), "ask-is-slow", responder(), move |reply_to| {
+    timer.time_out();
+    Question { reply_to }
+  });
+
+  let failure = asked.seen.lock().iter().find(|seen| seen.starts_with("failed: ")).cloned();
+  let failure = failure.expect("the asker got the failure");
+  assert!(failure.contains("Message of type [unknown]."), "{failure}");
+  asked.assert_seen(&["asked", &failure, ENDED]);
+  asked.assert_dead(&["answer"]);
+  asked.reply("too late");
+  asked.assert_seen(&[]);
+}
+
+// `scheduleOnce` throws out of `PromiseActorRef.apply`, before the request is
+// made (`AskSupport.scala:728`). The asker learns it by its outcome here.
+#[test]
+fn an_ask_without_a_timeout_makes_no_request() {
+  let closed = Arc::new(HandScheduler { closed: true, ..HandScheduler::default() });
+  let asked = Asked::start_with(closed.setup(), "ask-is-refused", responder(), |reply_to| Question { reply_to });
+
+  let seen = asked.seen.lock().clone();
+  assert_eq!(seen.len(), 2, "{seen:?}");
+  assert_eq!(seen[0], "asked");
+  assert!(seen[1].starts_with("failed: Ask could not be scheduled on [Actor["), "{seen:?}");
+  assert!(asked.reply_to.lock().is_none(), "the request was made");
+  asked.assert_dead(&[]);
 }

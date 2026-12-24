@@ -21,6 +21,7 @@ use std::{
   panic::{catch_unwind, AssertUnwindSafe},
   pin::{pin, Pin},
   task::{ready, Context, Poll, Waker},
+  time::Duration,
 };
 
 use tokio::{
@@ -28,7 +29,7 @@ use tokio::{
   spawn,
   sync::{mpsc, oneshot},
   task::{spawn_blocking, unconstrained},
-  time::Instant,
+  time::{timeout, Instant},
 };
 
 use crate::driver::TokioDriverError;
@@ -75,6 +76,64 @@ impl PluginMailbox {
     drop(self.calls.send(call));
     answer
   }
+
+  /// Sends a save or a deletion of snapshots, whose `limit` starts when the plugin receives it.
+  ///
+  /// As in Pekko, the end of the operation is a message to the plugin actor itself, which then answers the caller.
+  /// After a failure or at the limit, it first starts `after_failure`, if there is one. So this happens also when
+  /// nobody waits for the operation, and nobody gets the result of `after_failure` (`SnapshotStore.scala:65-126`).
+  pub(super) fn send_and_end_here<A>(
+    &self,
+    operation: impl Future<Output = TokioPersistenceResponse> + Send + 'static,
+    limit: Option<Duration>,
+    after_failure: Option<A>,
+  ) -> PluginAnswer
+  where
+    A: Future<Output = TokioPersistenceResponse> + Send + 'static,
+  {
+    let (operation, PluginAnswer { started, response: ended }) = call(operation);
+    let (respond, response) = oneshot::channel();
+    let calls = self.calls.clone();
+    drop(self.calls.send(Box::pin(async move {
+      let received = Instant::now();
+      drop(spawn(async move {
+        let ended = match limit {
+          | Some(limit) => timeout(limit.saturating_sub(received.elapsed()), ended).await,
+          | None => Ok(ended.await),
+        };
+        let outcome = match ended {
+          | Ok(Ok(outcome)) => outcome,
+          // The runtime has stopped and dropped the operation.
+          | Ok(Err(_)) => return,
+          | Err(_) => Err(TokioDriverError::TimedOut),
+        };
+        drop(calls.send(end_operation(after_failure, respond, outcome)));
+      }));
+      operation.await;
+    })));
+    PluginAnswer { started, response }
+  }
+}
+
+/// Reports `outcome` to the caller of a snapshot operation. After a failure, the plugin first gets `after_failure`.
+fn end_operation(
+  after_failure: Option<impl Future<Output = TokioPersistenceResponse> + Send + 'static>,
+  respond: oneshot::Sender<Result<TokioPersistenceResponse, TokioDriverError>>,
+  outcome: Result<TokioPersistenceResponse, TokioDriverError>,
+) -> Call {
+  let is_saved = matches!(outcome, Ok(TokioPersistenceResponse::SaveSnapshot(Ok(()))));
+  let next = after_failure.filter(|_| !is_saved).map(|operation| call(operation).0);
+  Box::pin(async move {
+    let Some(mut next) = next else {
+      drop(respond.send(outcome));
+      return;
+    };
+    let is_running = poll_fn(|cx| Poll::Ready(next.as_mut().poll(cx).is_pending())).await;
+    drop(respond.send(outcome));
+    if is_running {
+      next.await;
+    }
+  })
 }
 
 /// Starts a call at once, whatever other calls do.

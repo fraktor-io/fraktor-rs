@@ -10,7 +10,6 @@
 
 - `xtask-domain`: 外部依存ゼロの `#![no_std]` ライブラリ。Shared セレクタコア（`selection` / `graph` / `derive` / `evidence` の識別子束縛）を保持します。
 - `xtask`: 読み取り専用 CLI（`inventory` / `shadow` / `trees` / `compare`）とソース・マニフェスト走査（`syntax` / `augment`）。`xtask-domain` にのみ依存し、逆方向の依存は持ちません。
-- `fsm-timer-scan-domain`: 依存ゼロ・I/O なしの `#![no_std]` ライブラリ。FSM タイマー走査カバレッジ検査（#1163）の判定を保持します。対象は取り消し実行とセットアップのみの実行のカウンタ差（`extra`）、メソッドが読む行数（`scan`）、1 サンプルの入口と行数の判定（`entered` / `scanned`）とその期待行数（`expected_rows`）、1,000 件と 2,000 件の実行で最も変わったカウンタ（`compare` / `grown`）です。`xtask fsm-timer-scan-coverage` が `crates/actor/kernel/src` の構文木から測定対象のメソッドを探し、llvm-cov のカウンタを読み、これらの判定の結果を報告します。判定は `tools/lean/tooling/FsmTimerScan.lean` が Aeneas 抽出結果の上で証明し、`tools/xtask/tests/fsm_timer_scan.rs` がコマンドをこれらの判定に照らして再生します。
 
 ### 必須アーキテクチャ不変条件
 
@@ -27,7 +26,7 @@ Shared セレクタの変更は `"both"`（Product + Tools CI）へルーティ�
 
 ## Stage 1b 証跡監査コマンド（#821）
 
-- `xtask capture <pull_request|merge_group> <base> <head>`: Git の親コミットと識別子束縛（`event` / `base` / `head` / `source` / `run` / `attempt` / `stage`）を検証し、`skipped` なワークフロージョブ・チェックを除外した上で、実行済みワークフロージョブ、`Run CI / check-lints`（`pull_request`）/ `Run CI / merge-group-preflight`（`merge_group`）の `syn checker` ステップ、`Run CI / merge-group-tests (1|2)` シャード、`Run CI / check-tools` / `Run CI / check-tests` の `quint shards domain (#2620)` ステップ、`Run CI / kernel-no-std` 内の 5 本の短い Linux 検査ステップ（`kernel unit tests with the blocking waits (#950)`・`execution host link check (#946)`・`embedded link check (#1013)`・`Check FSM timer cancellation with coverage`・`Count the clones per message with coverage`、`ubuntu-latest` 側の execution-host 義務を含む）、`Run CI / execution-host-link-check`（`macos-15-intel` 側）、Quint マトリックスシャード、独立チェックを正規化証跡行へ変換します（`xtask_domain::audit::normalize`）。
+- `xtask capture <pull_request|merge_group> <base> <head>`: Git の親コミットと識別子束縛（`event` / `base` / `head` / `source` / `run` / `attempt` / `stage`）を検証し、`skipped` なワークフロージョブ・チェックを除外した上で、実行済みワークフロージョブ、`Run CI / check-lints`（`pull_request`）/ `Run CI / merge-group-preflight`（`merge_group`）の `syn checker` ステップ、`Run CI / merge-group-tests (1|2)` シャード、`Run CI / check-tools` / `Run CI / check-tests` の `quint shards domain (#2620)` ステップ、`Run CI / kernel-no-std` 内の 4 本の短い Linux 検査ステップ（`kernel unit tests with the blocking waits (#950)`・`execution host link check (#946)`・`embedded link check (#1013)`・`Count the clones per message with coverage`、`ubuntu-latest` 側の execution-host 義務を含む）、`Run CI / execution-host-link-check`（`macos-15-intel` 側）、Quint マトリックスシャード、独立チェックを正規化証跡行へ変換します（`xtask_domain::audit::normalize`）。
 - `xtask audit <pull_request|merge_group> <base> <head>`: base / head インベントリを Git と照合し（ready な `pull_request` では PR 必須ジョブ群、非 docs な `merge_group` では `fast-gates`・`merge-group-preflight`＋`syn_checker`・シャード分割 `merge-group-tests` を適用）、生のワークフロー・ジョブ・チェック入力を正規化して、必須義務・ステップ結果・execution-host プラットフォーム・マトリックスパート数・必須シャード数を検証します（`xtask_domain::audit::audit`）。
 - `xtask verify <pull_request|merge_group> <base> <head>`: base / head インベントリを Git と照合し、正規化済み証跡行を検証します（`xtask_domain::evidence::verified`）。`xtask/tests/selection_mbt.rs` が `specs/selection.qnt` を `audit` / `capture` / `verify` で再生します。
 

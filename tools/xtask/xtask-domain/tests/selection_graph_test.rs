@@ -373,7 +373,7 @@ fn config_crates_selection_skips_heavy_jobs_and_unknown_prefix_fails_closed() {
   }
   let unknown = select(&[added("crates/fraktor-configfoo/src/lib.rs")]).unwrap();
   assert_eq!(unknown.route, "both");
-  assert_eq!(unknown.required.iter().filter(|job| job.starts_with("heavy/")).count(), 6);
+  assert_eq!(unknown.required.iter().filter(|job| job.starts_with("heavy/")).count(), 5);
 }
 
 #[test]
@@ -429,7 +429,6 @@ fn audit_and_verified_enforce_steps_platforms_shards_and_binding() {
         Step { name: "kernel unit tests with the blocking waits (#950)", conclusion: "success" },
         Step { name: "execution host link check (#946)", conclusion: "success" },
         Step { name: "embedded link check (#1013)", conclusion: "success" },
-        Step { name: "Check FSM timer cancellation with coverage", conclusion: "success" },
         Step { name: "Count the clones per message with coverage", conclusion: "success" },
       ]),
       job("Run CI / execution-host-link-check", vec![]),

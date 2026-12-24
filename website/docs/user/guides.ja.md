@@ -68,6 +68,24 @@ fn main() -> std::io::Result<()> {
 
 単一スレッドのランタイムは `executor.block_on` の中でアクターシステムを駆動します。リクエストがタイムアウトした場合も終了を待ちます。リポジトリのサンプルは `cargo run -p fraktor-examples --example adaptor_tokio_hello --features tokio` で実行できます。
 
+## システムが終わるまでプロセスを動かし続ける
+
+Rust のプロセスは、アクターシステムが自分のスレッドでまだ動いていても、`main` が戻ると終わります。プロセスをいつまで動かすかは、`main` で決めます。
+
+ガーディアンが停止するなど、システムが自分で終わるまで動かすには、`main` の末尾で待ちます。
+
+```rust
+use std::time::Duration;
+
+system.when_terminated().await_result(Duration::MAX).expect("the root guardian failed");
+```
+
+この待機がシステムを駆動するのは、`attach_wait_driver` を呼んだ場合だけです。それ以外では、`ForkJoinExecutorFactory` などで、ディスパッチャーに自分のスレッドを持たせておく必要があります。Tokio では、代わりに `executor.block_on(running.when_terminated())` を使います。
+
+`main` が戻るときにシステムを終わらせるには、`main` に `ActorSystem` を所有させます。値を破棄すると、システムを停止し、終わるまで待ちます。
+
+`ActorSystem` の値を `static` だけに置かないでください。破棄されないため、システムが動いたままプロセスが終わり、アクターは `PostStop` を受け取りません。
+
 ## リクエスト・レスポンスを実装する
 
 別のアクターから型付きの応答を受け取るには、リクエストに `reply_to: ActorRef<Response>` を含め、受信側で `ctx.message_adapter` を使って自アクターのコマンド型へ変換します。

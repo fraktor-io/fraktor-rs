@@ -28,10 +28,10 @@ use crate::kernel::executor::dispatcher_execution_context::DispatcherExecutionCo
 use crate::kernel::executor::executor_value::SharedTables;
 use crate::kernel::sync::{Arc, Weak};
 
-/// Runs tasks on the threads of one slot of the system's pools.
+/// Runs tasks on the thread of a pinned actor, one slot of the system's pools.
 ///
-/// A pinned dispatcher takes its slot along when its actor stops. A task that
-/// comes later runs on the default dispatcher
+/// The slot leaves the pools when the actor stops. A task that comes later runs
+/// on the default dispatcher
 /// (`docs/pekko-differences/2399-pinned-late-task.yaml`).
 struct PoolSlotExecutor {
   pools: Weak<ManualExecutor<ActorCell>>,
@@ -45,24 +45,31 @@ impl SharedTables {
   /// on (`ActorContext.dispatcher`, `ActorCell.scala:177`).
   ///
   /// A calling-thread dispatcher runs a task on the thread that brings it
-  /// (`CallingThreadDispatcher.scala:248`). An actor whose dispatcher has no
-  /// threads is driven by hand, as the default dispatcher is then.
+  /// (`CallingThreadDispatcher.scala:248`). A thread pool dispatcher is held, so
+  /// the task runs on it whenever it comes (`Dispatcher.scala:103-118`). An
+  /// actor whose dispatcher has no threads is driven by hand, as the default
+  /// dispatcher is then.
   pub(super) fn task_executor_of(&self, actor: &ActorRef) -> Arc<dyn TaskExecutor> {
     let default = self.default_task_executor();
     let Some(mailbox) = actor.mailbox_endpoint() else {
       return default;
     };
-    let default_slot = self.manual.pool().and_then(DispatcherPool::default_slot);
+    let pool = self.manual.pool();
+    let default_slot = pool.and_then(DispatcherPool::default_slot);
     let dispatcher = &self.dispatcher_execution_context;
     let executor: Box<dyn TaskExecutor> = match mailbox.pool_slot() {
-      | Some(slot) if Some(slot) != default_slot => Box::new(PoolSlotExecutor {
-        pools: Arc::downgrade(&self.manual),
-        slot,
-        dispatcher: Arc::clone(dispatcher),
-        default,
-      }),
+      | Some(slot) if Some(slot) == default_slot => return default,
+      | Some(slot) => match pool.and_then(|pool| pool.dispatcher(slot)) {
+        | Some(held) => Box::new(dispatcher.on_dispatcher(held)),
+        | None => Box::new(PoolSlotExecutor {
+          pools: Arc::downgrade(&self.manual),
+          slot,
+          dispatcher: Arc::clone(dispatcher),
+          default,
+        }),
+      },
       | None if mailbox.runs_on_calling_thread() => Box::new(dispatcher.on_calling_thread()),
-      | _ => return default,
+      | None => return default,
     };
     Arc::from(executor)
   }
@@ -76,7 +83,7 @@ impl TaskExecutor for PoolSlotExecutor {
     let Some(pool) = pools.as_ref().and_then(|pools| pools.pool()) else {
       return self.default.execute(task);
     };
-    match pool.execute_on(self.slot, self.dispatcher.invocation(task, None)) {
+    match pool.execute_on(self.slot, self.dispatcher.invocation(task)) {
       | Ok(()) => {},
       | Err(refused) if pool.has_executor(self.slot) => {
         drop(refused);

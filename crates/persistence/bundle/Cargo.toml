@@ -47,6 +47,11 @@ path = "tests/persistence_bundle_spec.rs"
 required-features = ["std"]
 
 [[test]]
+name = "snapshot_failure_robustness_spec"
+path = "tests/snapshot_failure_robustness_spec.rs"
+required-features = ["tokio"]
+
+[[test]]
 name = "snapshot_retention_spec"
 path = "tests/snapshot_retention_spec.rs"
 required-features = ["std"]

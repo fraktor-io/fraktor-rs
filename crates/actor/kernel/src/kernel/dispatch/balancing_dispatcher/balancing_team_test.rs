@@ -103,12 +103,8 @@ impl Bench {
   fn new(queue: Arc<dyn MessageQueue>, attempt_teamwork: bool) -> Self {
     let full = Arc::new(AtomicBool::new(false));
     let executor = Arc::new(ManualExecutor::new(70, None, &SpinLockFactory));
-    let pool = DispatcherPool::with_dispatchers(
-      Vec::new(),
-      None,
-      Some(Arc::new(Threads { full: Arc::clone(&full) })),
-      Box::new(|_| {}),
-    );
+    let pool = DispatcherPool::with_dispatchers(Vec::new(), None, None, Box::new(|_| {}));
+    pool.add(Arc::new(Threads { full: Arc::clone(&full) }));
     executor.install_pool(pool, Box::new(|_, _| Runnable::new(|| {})));
     Self { executor, team: Arc::new(BalancingTeam::new(queue, attempt_teamwork, &SpinLockFactory)), full }
   }

@@ -24,6 +24,7 @@
 
 - **暗黙のブロッキング待機やスレッド割り込みがない:** `no_std` ビルドでは OS スレッド、スレッド割り込みフラグ、ブロッキング待機が前提にできません。`ActorSystem::close` などのブロッキング API は `blocking-api` / `std` feature の内側に置き、決定的なシングルスレッド実行では `run_until_idle` で明示的に処理を進めます。
 - **パニックと巻き戻しの違い:** JVM の致命的例外やスタックオーバーフローと、Rust のパニックは捕捉できる範囲が異なります。`no_std` 環境や `panic = "abort"` 設定では `std::panic::catch_unwind` が使えません。致命的なエラーのあと、`FatalErrorSettings::exit_on_fatal_error` が有効なら（既定。Pekko の `jvm-exit-on-fatal-error` に相当）アクターシステムはバウンダリの `ShardBoundary::exit_on_fatal_error` フックを呼びます。標準のチャネルバウンダリと Tokio バウンダリはそこでプロセスを終了します。既定のフックのままの独自バウンダリは終了せずに戻り、設定が無効な場合と同じくシステムは順序立てて終了します。その終了処理では `post_stop` と各終了コールバックを 1 回ずつ実行し、致命的な巻き戻しで中断されたアクターフックは繰り返しません。
+- **プロセスは `main` と一緒に終わる:** Pekko のシステムのスレッドは、`main` が戻った後も JVM を生かし続けます（`pekko.daemonic = off`）。Rust のプロセスは、アクターシステムがまだ動いていても、`main` が戻ると終わります。`main` の末尾で `ActorSystem::when_terminated` を待つか、`main` に `ActorSystem` を所有させてください。書き方は[ガイド](../user/guides.ja.md)にあります。
 - **時計と乱数の差し替え:** 現在時刻、単調タイマー、アクターシステムの UID 生成は、OS を直接呼ぶ代わりに `fraktor-actor-port` のトレイト越しにアダプターから受け取ります。
 
 ### ゼロコストジェネリクスと強いドメイン型

@@ -1,18 +1,17 @@
 // SPDX-License-Identifier: Apache-2.0
 use alloc::{collections::BTreeSet, vec, vec::Vec};
 
-pub(crate) const JOBS: [&str; 6] = [
+pub(crate) const JOBS: [&str; 5] = [
   "heavy/no-std-reentry",
   "heavy/kernel-no-std",
   "heavy/embedded-link-check",
   "heavy/execution-host-link-check",
-  "heavy/fsm-timer-scan-coverage",
   "heavy/condition-one-coverage",
 ];
-const ALL: u8 = 63;
+const ALL: u8 = 31;
 const REENTRY: u8 = 1;
 const EMBED: u8 = 4;
-const KERNEL: u8 = 2 | 16 | 32;
+const KERNEL: u8 = 2 | 16;
 
 pub struct Change<'a> {
   pub path:    &'a str,

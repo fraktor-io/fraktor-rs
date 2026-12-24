@@ -24,7 +24,6 @@
 mod control;
 mod data_slot;
 mod handle;
-mod state_timer_record;
 mod timer_kind;
 
 pub use control::FsmControl;
@@ -34,5 +33,4 @@ pub(crate) use control::SyncSetStateReply;
 pub use data_slot::FsmDataSlot;
 pub use handle::FsmDataCloner;
 pub use handle::FsmHandle;
-pub use state_timer_record::FsmStateTimerRecord;
 pub use timer_kind::FsmTimerKind;

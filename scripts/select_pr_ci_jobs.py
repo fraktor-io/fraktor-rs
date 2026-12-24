@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: Apache-2.0
-"""Select which of the 6 heavy CI jobs must run and whether a change is docs-only (#2281, #249).
+"""Select which of the 5 heavy CI jobs must run and whether a change is docs-only (#2281, #249).
 
 Fail-closed by design: any unsupported event, non-main target branch,
 missing/zero base SHA, git diff error, empty file list, or path outside the
-explicitly proven dependency table enables all 6 heavy jobs.
+explicitly proven dependency table enables all 5 heavy jobs.
 
 It also reports docs-only: a pull_request, merge_group, or push targeting main
 that changes only allowed Markdown, website/**, or tools/doc-semantic-verify/**
 files (excluding *.qnt and DOCS_ONLY_EXCLUDED) runs docs-check instead of
-check, fast-gates, quint, windows, id-allocator, and the 6 heavy jobs
+check, fast-gates, quint, windows, id-allocator, and the 5 heavy jobs
 (docs/design/ci-md-only-skip-design.md).
 """
 
@@ -35,11 +35,10 @@ HEAVY_JOBS: tuple[str, ...] = (
     "kernel-no-std",
     "embedded-link-check",
     "execution-host-link-check",
-    "fsm-timer-scan-coverage",
     "condition-one-coverage",
 )
 ALL_JOBS: frozenset[str] = frozenset(HEAVY_JOBS)
-KERNEL_SOURCE_JOBS: frozenset[str] = frozenset({"kernel-no-std", "fsm-timer-scan-coverage", "condition-one-coverage"})
+KERNEL_SOURCE_JOBS: frozenset[str] = frozenset({"kernel-no-std", "condition-one-coverage"})
 MBT_HEAVY_JOBS: frozenset[str] = frozenset({"kernel-no-std", "no-std-reentry"})
 DOCS_ONLY = "docs-only"
 RUN_CHECK_TOOLS = "run-check-tools"
@@ -79,7 +78,7 @@ PATH_RULES: tuple[tuple[tuple[str, ...], frozenset[str]], ...] = (
         ("Cargo.toml", "Cargo.lock", "rust-toolchain", "rust-toolchain.toml", ".cargo/*", ".github/*", "scripts/*"),
         ALL_JOBS,
     ),
-    # Core crates affecting all 6 heavy jobs directly or transitively.
+    # Core crates affecting all 5 heavy jobs directly or transitively.
     (
         ("crates/fraktor-actor-port/*", "crates/fraktor-actor-kernel/*", "crates/fraktor-actor-kernel-domain/*"),
         ALL_JOBS,
@@ -105,7 +104,7 @@ PATH_RULES: tuple[tuple[tuple[str, ...], frozenset[str]], ...] = (
     (("tools/kernel-source-tests/*", "tools/kernel-test-host/*"), KERNEL_SOURCE_JOBS),
     (("tools/embedded-link-check/*",), frozenset({"embedded-link-check"})),
     (("tools/execution-host-link-check/*",), frozenset({"execution-host-link-check"})),
-    # Lean 4 proof project is verified by lean-verify.yml and never read by the 6 jobs.
+    # Lean 4 proof project is verified by lean-verify.yml and never read by the 5 jobs.
     (("tools/lean/*",), frozenset()),
     # Proven independent crates, examples, docs, and metadata.
     (
@@ -247,7 +246,7 @@ def select_pr_ci_jobs(
     repo_root: Path = ROOT,
     crate_map: dict[str, str] | None = None,
 ) -> dict[str, bool]:
-    """Decide which of the 6 heavy jobs must run; fail-closed on any ambiguity."""
+    """Decide which of the 5 heavy jobs must run; fail-closed on any ambiguity."""
     if paths is None:
         return _all_true()
     path_list = list(paths)

@@ -19,7 +19,6 @@ mod envelope;
 mod evidence_audit;
 mod fast_gates_run;
 mod forward_trace;
-mod fsm_timer_scan;
 mod goal_complete_gate;
 mod heavy_dispatch;
 mod issue_labeler;
@@ -290,9 +289,6 @@ fn main() -> ExitCode {
   }
   if args.first().is_some_and(|s| s == "quint-fixtures") {
     return quint_fixtures::execute(&args[1..]);
-  }
-  if args.first().is_some_and(|s| s == "fsm-timer-scan-coverage") {
-    return fsm_timer_scan::main(&args[1..]);
   }
   if args.first().is_some_and(|s| s == "goal-complete-gate") {
     return goal_complete_gate::execute(&args[1..]);

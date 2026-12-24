@@ -696,7 +696,7 @@ jobs:
           cargo test --locked --manifest-path tools/xtask/Cargo.toml -p xtask --bin xtask --bin clippy-public-docs --bin coverage --bin pr-readiness --bin release --bin signal-policy --bin quint-shim --bin mbt-evidence
           cargo test --locked --manifest-path tools/xtask/Cargo.toml -p ledger-scala-cases-domain
           cargo test --locked --manifest-path tools/xtask/Cargo.toml -p xtask --test quint_shim --test trace_evidence
-          cargo test --locked --manifest-path tools/xtask/Cargo.toml -p check-domain -p claude-review-domain -p coverage-badge-domain -p coverage-domain -p crate-boundary-domain -p domain-primitives-domain -p forward-trace-domain -p fsm-timer-scan-domain -p gha-expr-domain -p issue-labeler-domain -p lean-layer1 -p lean-layer1-domain -p loc-badges-domain -p md-links-domain -p merge-line-domain -p mq-concurrency-domain -p pr-readiness-domain -p pr-signal-yaml -p public-api-coverage-domain -p quint-fixtures-domain -p quint-pr-specs-domain -p retry-backoff-domain -p selection-scope-domain -p signal-policy-domain -p spec-kind-domain -p tools-check-domain -p trace-read-domain -p veil-domain -p wasm-deps-domain -p wasm-report-domain -p wasm32-check-domain -p workflows-domain -p xtask-domain -p xtask-release-domain
+          cargo test --locked --manifest-path tools/xtask/Cargo.toml -p check-domain -p claude-review-domain -p coverage-badge-domain -p coverage-domain -p crate-boundary-domain -p domain-primitives-domain -p forward-trace-domain -p gha-expr-domain -p issue-labeler-domain -p lean-layer1 -p lean-layer1-domain -p loc-badges-domain -p md-links-domain -p merge-line-domain -p mq-concurrency-domain -p pr-readiness-domain -p pr-signal-yaml -p public-api-coverage-domain -p quint-fixtures-domain -p quint-pr-specs-domain -p retry-backoff-domain -p selection-scope-domain -p signal-policy-domain -p spec-kind-domain -p tools-check-domain -p trace-read-domain -p veil-domain -p wasm-deps-domain -p wasm-report-domain -p wasm32-check-domain -p workflows-domain -p xtask-domain -p xtask-release-domain
           cargo test --locked --manifest-path tools/xtask/draft-ready-domain/Cargo.toml
       # Unit tests for standalone tool domain crates and Lean correspondence (#1920).
       - name: tool domain and correspondence tests (#1920)
@@ -1248,7 +1248,7 @@ jobs:
         id: ran
         run: echo "ran=true" | tee -a "$GITHUB_OUTPUT"
 
-  # Which of the six jobs below a PR to main runs (#2281), and whether a
+  # Which of the five jobs below a PR to main runs (#2281), and whether a
   # pull_request or merge_group to main is docs-only (#249). A PR's test merge
   # is compared with its first parent; a merge_group compares base_sha..head_sha.
   # Any unsupported event, non-main target, missing/zero base SHA, failed
@@ -1303,7 +1303,6 @@ jobs:
       kernel-no-std: ${{ steps.select.outputs.kernel-no-std }}
       embedded-link-check: ${{ steps.select.outputs.embedded-link-check }}
       execution-host-link-check: ${{ steps.select.outputs.execution-host-link-check }}
-      fsm-timer-scan-coverage: ${{ steps.select.outputs.fsm-timer-scan-coverage }}
       condition-one-coverage: ${{ steps.select.outputs.condition-one-coverage }}
       docs-only: ${{ steps.select.outputs.docs-only }}
       run-check-tools: ${{ steps.select.outputs.run-check-tools }}
@@ -1578,17 +1577,16 @@ jobs:
           overwrite: true
           path: ${{ runner.temp }}/wasm-browser-reports/*.json
 
-  # The five short Linux checks consolidated onto one fraktor-pr runner (#2187):
+  # The four short Linux checks consolidated onto one fraktor-pr runner (#2187):
   # kernel unit tests without std (#964, #950, #1021), Linux execution host link
-  # check (#946), embedded link check (#1013), FSM timer scan coverage (#1163),
-  # and condition 1 clone coverage (#985). The job id stays `kernel-no-std`
-  # because 69 `mbt-replays/` entries reference it. Each check runs only when
-  # its `pr-ci-jobs` output is not `false`, continues when an earlier check
-  # fails, and the final completeness step fails the job if any selected check
-  # did not end in `success`.
+  # check (#946), embedded link check (#1013), and condition 1 clone coverage
+  # (#985). The job id stays `kernel-no-std` because 69 `mbt-replays/` entries
+  # reference it. Each check runs only when its `pr-ci-jobs` output is not
+  # `false`, continues when an earlier check fails, and the final completeness
+  # step fails the job if any selected check did not end in `success`.
   kernel-no-std:
     needs: [pr-ci-jobs, schedule-gate]
-    if: ${{ !cancelled() && github.event_name != 'merge_group' && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'kernel-no-std') && (needs.pr-ci-jobs.outputs.kernel-no-std != 'false' || needs.pr-ci-jobs.outputs.execution-host-link-check != 'false' || needs.pr-ci-jobs.outputs.embedded-link-check != 'false' || needs.pr-ci-jobs.outputs.fsm-timer-scan-coverage != 'false' || needs.pr-ci-jobs.outputs.condition-one-coverage != 'false') && (github.event_name != 'schedule' || github.event.schedule == '17 3 * * *' || (needs.schedule-gate.result == 'success' && needs.schedule-gate.outputs.defer != 'true')) && !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}
+    if: ${{ !cancelled() && github.event_name != 'merge_group' && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'kernel-no-std') && (needs.pr-ci-jobs.outputs.kernel-no-std != 'false' || needs.pr-ci-jobs.outputs.execution-host-link-check != 'false' || needs.pr-ci-jobs.outputs.embedded-link-check != 'false' || needs.pr-ci-jobs.outputs.condition-one-coverage != 'false') && (github.event_name != 'schedule' || github.event.schedule == '17 3 * * *' || (needs.schedule-gate.result == 'success' && needs.schedule-gate.outputs.defer != 'true')) && !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}
     # Rendered by `xtask workflow-route render heavy` from the routing table (#1319).
     runs-on: >-
       ${{ github.event_name == 'merge_group'
@@ -1677,12 +1675,11 @@ jobs:
         run: |
           python3 tools/embedded-link-check/check_test.py
           python3 tools/embedded-link-check/check.py
-      # Both coverage checks read the exact same instrumented test binary
-      # (`tools/kernel-source-tests` with `--features test-support,blocking-api`).
-      # RUSTFLAGS and CARGO_TARGET_DIR are scoped strictly to this build step.
+      # The instrumented test binary that the clone count reads. RUSTFLAGS and
+      # CARGO_TARGET_DIR are scoped strictly to this build step.
       - name: Build kernel-source-tests with coverage
         id: coverage_build
-        if: ${{ !cancelled() && (needs.pr-ci-jobs.outputs.fsm-timer-scan-coverage != 'false' || needs.pr-ci-jobs.outputs.condition-one-coverage != 'false') }}
+        if: ${{ !cancelled() && needs.pr-ci-jobs.outputs.condition-one-coverage != 'false' }}
         timeout-minutes: 10
         env:
           RUSTFLAGS: -C instrument-coverage
@@ -1693,13 +1690,6 @@ jobs:
             | jq -r 'select(.reason == "compiler-artifact" and .profile.test == true and .target.name == "kernel_source_tests") | .executable')
           test -x "$binary"
           echo "binary=$binary" >> "$GITHUB_OUTPUT"
-      - name: Check FSM timer cancellation with coverage
-        id: fsm_timer_scan
-        if: ${{ !cancelled() && needs.pr-ci-jobs.outputs.fsm-timer-scan-coverage != 'false' && steps.coverage_build.outcome == 'success' }}
-        timeout-minutes: 10
-        env:
-          COVERAGE_BINARY: ${{ steps.coverage_build.outputs.binary }}
-        run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- fsm-timer-scan-coverage --binary "$COVERAGE_BINARY" --out "$RUNNER_TEMP/kernel-coverage-profiles/fsm-timer-scan"
       # Condition 1 of the ownership model (#234 section 11.11.7, #985).
       - name: Count the clones per message with coverage
         id: condition_one
@@ -1718,7 +1708,6 @@ jobs:
           SEL_KERNEL_NO_STD: ${{ needs.pr-ci-jobs.outputs.kernel-no-std }}
           SEL_EXECUTION_HOST_LINK: ${{ needs.pr-ci-jobs.outputs.execution-host-link-check }}
           SEL_EMBEDDED_LINK: ${{ needs.pr-ci-jobs.outputs.embedded-link-check }}
-          SEL_FSM_TIMER_SCAN: ${{ needs.pr-ci-jobs.outputs.fsm-timer-scan-coverage }}
           SEL_CONDITION_ONE: ${{ needs.pr-ci-jobs.outputs.condition-one-coverage }}
         run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- check-workflows --verify-short-checks
 

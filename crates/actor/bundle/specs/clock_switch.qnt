@@ -12,8 +12,8 @@
 //   (`nextTick`): a task never runs before its delay has passed on that clock.
 //   A timer thread that dies is started again with the same `start` and wheel
 //   (307-329), so a failure moves no reservation either.
-// - FSM.scala:141-150, dungeon/ReceiveTimeout.scala:74-78 and
-//   pattern/AskSupport.scala:728 (each ask of a scatter-gather): all three
+// - FSM.scala:141-150 and 901-904, dungeon/ReceiveTimeout.scala:74-78 and
+//   pattern/AskSupport.scala:728 (each ask of a scatter-gather): all of them
 //   reserve with the scheduler and read no clock of their own.
 //
 // What differs from Pekko on purpose:
@@ -27,10 +27,11 @@
 //   and then the time read no longer belongs to the installed clock.
 //
 // Time is counted in scheduler ticks. A clock shows `now` plus its own offset.
-// `deadline` is on the installed clock, as in Rust. It stands for the four
-// kinds of reservation a switch moves: the tasks on the wheel, the receive
-// timeouts, the FSM timers and the scatter-gather timeouts. The replay reserves
-// one of each kind and compares all four with `firedAt`.
+// `deadline` is on the installed clock, as in Rust. It stands for what a switch
+// moves: the tasks on the wheel, the timers of a machine among them, the receive
+// timeouts and the scatter-gather timeouts. The replay reserves one of each, with
+// a machine's state timeout beside the other task, and compares all four with
+// `firedAt`.
 //
 // | spec | Rust |
 // |---|---|
@@ -46,9 +47,9 @@
 // A pause between the two reads of a switch makes the reservations late by its
 // length (`heldBack`), never early. Two clocks cannot be read at one instant.
 //
-// Not modeled: a reservation made after a switch, a reservation whose own
-// clock read is overtaken by a switch, closing the system, and a clock that
-// goes backwards.
+// Not modeled: a reservation made after a switch and one whose own clock read is
+// overtaken by a switch (`clock_switch_timer_start.qnt`), closing the system, and
+// a clock that goes backwards.
 //
 // Rust-specific transitions (docs/guides/testing-and-verification.md 4.1): the
 // in-flight states are `"installedRead"` and `"ownRead"`. The replaced clock is

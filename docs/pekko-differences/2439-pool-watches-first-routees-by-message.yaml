@@ -1,7 +1,9 @@
 category: Temporary
-topic: A pool router is asked by message to watch its first routees
+topic: A router can be found and may run before its first routees exist
 pekko_source: >-
-  actor/src/main/scala/org/apache/pekko/routing/RoutedActorCell.scala:69-73,114-130
+  actor/src/main/scala/org/apache/pekko/routing/RoutedActorCell.scala:69-73,114-130,
+  actor/src/main/scala/org/apache/pekko/actor/RepointableActorRef.scala:112-134,
+  actor/src/main/scala/org/apache/pekko/actor/dungeon/Children.scala:321,348
 current_behavior: >-
   In Pekko, RoutedActorCell.start makes the first routees and watches them on the
   router's own cell before the router's actor is scheduled, so the cell writes its
@@ -16,11 +18,14 @@ current_behavior: >-
   unstarted router still holds these messages, and dropping the router answers each of
   them from the dead letters. A suppressed Terminated dead letter with
   existenceConfirmed = false then appears for each routee, which Pekko does not publish,
-  because its cell has watched before the start. No counted case observes these
+  because its cell has watched before the start. A pool or a group that starts at once
+  can also be found by its name before its routees exist, and nothing holds what is sent
+  to it until then. Such a message goes to the dead letters. In Pekko the routees exist
+  before makeChild lets others find the router. No counted case observes these
   differences.
 issue: '#2439'
 resolution_plan: >-
-  Make and watch the first routees before the router starts, as
+  Make and watch the first routees before the router can be found and starts, as
   RoutedActorCell.start does, once #2439 gives the router the cell that Pekko uses
   before the start.
 status: open

@@ -86,18 +86,17 @@ fn routes() {
         "heavy/kernel-no-std",
         "heavy/embedded-link-check",
         "heavy/execution-host-link-check",
-        "heavy/fsm-timer-scan-coverage",
         "heavy/condition-one-coverage",
       ];
       let indices: &[usize] = match name {
-        | "actor" => &[1, 2, 4, 5],
+        | "actor" => &[1, 2, 4],
         | "std" => &[0, 2],
         | "tokio" => &[2],
         | "typed" => &[0],
         | "config" => &[],
-        | "kernel" => &[1, 4, 5],
+        | "kernel" => &[1, 4],
         | _ if expected == "tools" || expected == "docs" => &[],
-        | _ => &[0, 1, 2, 3, 4, 5],
+        | _ => &[0, 1, 2, 3, 4],
       };
       assert_eq!(actual, indices.iter().map(|i| all[*i]).collect::<Vec<_>>(), "{name}");
     }

@@ -315,7 +315,6 @@ fn build_jobs(case: &CaseInput, head: &str, mutant: Mutant) -> Vec<Value> {
     let mut short_steps = vec![
       json!({ "name": "kernel unit tests with the blocking waits (#950)", "conclusion": "success" }),
       json!({ "name": "embedded link check (#1013)", "conclusion": "success" }),
-      json!({ "name": "Check FSM timer cancellation with coverage", "conclusion": "success" }),
       json!({ "name": "Count the clones per message with coverage", "conclusion": "success" }),
     ];
     if case.exec_host_linux_ok {

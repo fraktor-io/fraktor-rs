@@ -1,0 +1,20 @@
+{
+  "spec": "crates/actor/bundle/specs/dispatcher_lifecycle.qnt",
+  "source": "crates/actor/bundle/tests/dispatcher_after_drop_mbt.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-kernel",
+  "target_files": [
+    "crates/actor/kernel/src/kernel/executor/dispatcher_execution_context.rs",
+    "crates/actor/kernel/src/kernel/dispatch/pool/lazy_dispatcher_executor.rs"
+  ],
+  "role": "positive",
+  "mode": "quint-connect",
+  "negative_controls": [
+    "dispatcher-after-drop-mutants"
+  ],
+  "package": "fraktor-actor",
+  "target": "dispatcher_after_drop_mbt",
+  "test": "a_kept_dispatcher_outlives_its_system_as_in_the_model",
+  "job": "quint",
+  "step": "Actor bundle MBT"
+}

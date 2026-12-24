@@ -261,15 +261,15 @@ fn double_rejection_reports_dispatcher_error_and_panics() {
 #[test]
 fn a_refused_task_is_reported_to_its_dispatcher_without_unwinding() {
   let (ctx, sink) = context_with_sink(None);
-  let slot = ctx.on_slot(0);
+  let pinned_actor = ctx.on_slot(0);
 
   let ran = Arc::new(AtomicUsize::new(0));
   let count = Arc::clone(&ran);
-  slot.execute_or_report(Box::new(move || {
+  pinned_actor.execute_or_report(Box::new(move || {
     count.fetch_add(1, Ordering::Release);
   }));
 
-  assert_eq!(ran.load(Ordering::Acquire), 0, "the system that owned the slot is gone");
+  assert_eq!(ran.load(Ordering::Acquire), 0, "the system that owned the pinned actor's executor is gone");
 
   let events = sink.events.lock();
   let reported: Vec<_> = events.iter().map(|event| (event.source.as_str(), event.message.as_deref())).collect();
@@ -285,24 +285,82 @@ fn context_releases_without_arc_cycles() {
   assert!(weak.upgrade().is_none());
 }
 
+/// The default dispatcher that the system made takes tasks after the system is
+/// gone, and never runs them on the caller (#2699).
 #[test]
-fn pool_backed_context_without_boundary_factory_rejects_after_manual_is_gone() {
+fn context_holds_the_installed_default_dispatcher_after_its_system_is_gone() {
+  let queued = Arc::new(Mutex::new(Vec::new()));
+  let shutdowns = Arc::new(AtomicUsize::new(0));
+  let factory: Arc<dyn DispatcherExecutorFactory> = Arc::new(RecordingFactory {
+    created: Arc::new(AtomicUsize::new(0)),
+    refuse_count: Arc::new(AtomicUsize::new(0)),
+    queued: Arc::clone(&queued),
+    shutdowns: Arc::clone(&shutdowns),
+    on_create: Mutex::new(None),
+  });
   let (ctx, sink) = context_with_sink(None);
-  ctx.mark_pool_backed();
+  let dispatcher = LazyDispatcherExecutor::new(
+    String::from("sys-default"),
+    factory,
+    DEFAULT_SHUTDOWN_TIMEOUT,
+    WeakScheduler::wheel(Weak::new()),
+  );
+  let weak = Arc::downgrade(&dispatcher);
+  ctx.install_default(dispatcher);
   let ran = Arc::new(Mutex::new(false));
   let flag = Arc::clone(&ran);
 
-  let result = catch_unwind(|| {
-    ctx.execute(Box::new(move || *flag.lock() = true));
-  });
-  assert!(result.is_err(), "pool-backed context must reject rather than fall back to inline after drop");
-  assert!(!*ran.lock(), "task must not run inline when manual is gone");
+  ctx.execute(Box::new(move || *flag.lock() = true));
 
-  let events = sink.events.lock();
-  assert_eq!(events.len(), 1);
-  assert_eq!(events[0].level, LogLevel::Error);
-  assert_eq!(events[0].source, DISPATCHER_LOG_SOURCE);
-  assert_eq!(events[0].message.as_deref(), Some(EXECUTE_TASK_REJECTED_TWICE));
+  assert!(!*ran.lock(), "the task must not run inline on the caller");
+  let task = queued.lock().pop().expect("the dispatcher took the task");
+  task.run();
+  assert!(*ran.lock());
+  assert_eq!(shutdowns.load(Ordering::Acquire), 1, "without a scheduler the executor shuts down with its last task");
+  assert!(sink.events.lock().is_empty(), "nothing was refused");
+  drop(ctx);
+  assert!(weak.upgrade().is_none(), "the context releases the dispatcher without Arc cycles");
+}
+
+/// A task that the executor took and then drops without running it leaves its
+/// dispatcher as one that ran does, so nothing keeps the dispatcher (#2699).
+#[test]
+fn an_accepted_task_dropped_without_running_releases_its_dispatcher() {
+  let queued = Arc::new(Mutex::new(Vec::new()));
+  let shutdowns = Arc::new(AtomicUsize::new(0));
+  let factory: Arc<dyn DispatcherExecutorFactory> = Arc::new(RecordingFactory {
+    created: Arc::new(AtomicUsize::new(0)),
+    refuse_count: Arc::new(AtomicUsize::new(0)),
+    queued: Arc::clone(&queued),
+    shutdowns: Arc::clone(&shutdowns),
+    on_create: Mutex::new(None),
+  });
+  let (ctx, sink) = context_with_sink(None);
+  let dispatcher = LazyDispatcherExecutor::new(
+    String::from("sys-default"),
+    factory,
+    DEFAULT_SHUTDOWN_TIMEOUT,
+    WeakScheduler::wheel(Weak::new()),
+  );
+  let weak = Arc::downgrade(&dispatcher);
+  ctx.install_default(dispatcher);
+  let ran = Arc::new(AtomicUsize::new(0));
+  let count = Arc::clone(&ran);
+
+  ctx.execute(Box::new(move || {
+    count.fetch_add(1, Ordering::Release);
+  }));
+  drop(ctx);
+  assert!(weak.upgrade().is_some(), "the task that waits keeps its dispatcher");
+  assert_eq!(shutdowns.load(Ordering::Acquire), 0, "the task that waits keeps the executor");
+
+  let dropped = queued.lock().pop().expect("the dispatcher took the task");
+  drop(dropped);
+
+  assert_eq!(ran.load(Ordering::Acquire), 0);
+  assert_eq!(shutdowns.load(Ordering::Acquire), 1, "the executor shuts down once its last task is gone");
+  assert!(weak.upgrade().is_none(), "a dropped task releases its dispatcher without Arc cycles");
+  assert!(sink.events.lock().is_empty(), "nothing was refused");
 }
 
 #[test]

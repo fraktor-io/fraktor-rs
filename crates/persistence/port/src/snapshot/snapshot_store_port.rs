@@ -47,6 +47,9 @@ pub trait SnapshotStorePort: Send + Sync + 'static {
   fn load_snapshot<'a>(&'a self, persistence_id: &'a str, criteria: SnapshotSelection) -> Self::LoadFuture<'a>;
 
   /// Persists an owned snapshot.
+  ///
+  /// After an error or a timeout, the host calls [`Self::delete_snapshot`] with the sequence number and without a
+  /// timestamp, because the store may have kept the data.
   fn save_snapshot(&self, snapshot: SnapshotRecord) -> Self::SaveFuture<'_>;
 
   /// Deletes the snapshot at `sequence_nr` for `persistence_id`. A supplied timestamp

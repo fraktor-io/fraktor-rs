@@ -36,6 +36,8 @@ mod named_timers_mbt_test;
 mod state;
 mod state_timeout;
 mod state_timer;
+#[cfg(all(test, feature = "test-support"))]
+mod state_timer_mbt_test;
 mod stop_reason;
 mod subscribe_transition_call_back;
 #[cfg(all(test, feature = "test-support"))]

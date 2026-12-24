@@ -202,7 +202,6 @@ pub(super) const HEAVY_CHECKS: &[HeavyCheck] = &[
       (KERNEL_NO_STD, "kernel unit tests without std (#964)"),
       (KERNEL_NO_STD, "kernel test host (#1920)"),
       (KERNEL_NO_STD, "kernel unit tests with the blocking waits (#950)"),
-      (KERNEL_NO_STD, "Check FSM timer cancellation with coverage"),
       (KERNEL_NO_STD, "Count the clones per message with coverage"),
     ],
   ),

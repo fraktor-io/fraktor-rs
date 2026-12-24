@@ -93,12 +93,20 @@ type PluginKey = (&'static str, Option<PersistencePluginId>);
 /// The reply to a call that is cancelled or exceeds its limit arrives at once.
 /// The call itself goes on, and its late result is dropped, so such a write can still be stored.
 ///
+/// As in Pekko, the end of a save or of a deletion of snapshots is a message to the snapshot store, also when the call
+/// exceeds its limit. So its reply arrives after the store has taken the calls that it got before. A cancellation does
+/// not wait for that.
+///
 /// A plugin can block its thread in the first poll of a call. This poll runs on the threads that the runtime has for
-/// such work, so it delays only the start of later calls to the same plugin. A journal or a snapshot store blocks one
+/// such work, so it delays only the later messages to the same plugin: the start of its calls, and the end of a save or
+/// of a deletion of snapshots. A journal or a snapshot store blocks one
 /// of these threads at most, and a durable state store blocks one for each such call. The application sets their number
 /// with `max_blocking_threads` of the runtime builder. The later polls run on the workers of the runtime and must not
 /// block. A runtime with a single thread also runs the first polls on that thread, so there everything waits for a
 /// plugin that blocks.
+///
+/// When the save of a snapshot fails or exceeds its limit, the supervisor deletes every snapshot with that sequence
+/// number, as in Pekko. The deletion has no reply. A store that finishes such a save later still keeps the snapshot.
 ///
 /// When the Tokio runtime of the calls stops, every open call ends with
 /// [`TokioDriverError::RuntimeStopped`]. The result of such a write is unknown.
@@ -308,9 +316,9 @@ impl<R: PersistencePluginRegistry> TokioTaskSupervisor<R> {
       self.ordered_writes.entry(journal.clone()).or_default().insert(request_id, None);
     }
     let reply = PendingReply::new(session_id, request_id, ordered_by, self.reply_tx.clone());
-    let limits = Limits::new(&request, timeouts);
+    let mut limits = Limits::new(&request, timeouts);
     let shutdown = self.driver.shutdown_handle().clone();
-    let answer = (!shutdown.is_triggered()).then(|| self.send(request));
+    let answer = (!shutdown.is_triggered()).then(|| self.send(request, &mut limits));
     let ctx = SupervisedTaskContext { answer, shutdown, cancel_rx, limits, reply };
     drop(spawn(supervise_task(ctx)));
     (session_id, request_id)
@@ -324,7 +332,7 @@ impl<R: PersistencePluginRegistry> TokioTaskSupervisor<R> {
     plugin_id
   }
 
-  fn send(&mut self, request: TokioPersistenceRequest) -> PluginAnswer {
+  fn send(&mut self, request: TokioPersistenceRequest, limits: &mut Limits) -> PluginAnswer {
     let Some(key) = self.plugin_key(&request) else {
       // Pekko calls a durable state store without a plugin actor in between.
       return start_now(execute_request(Arc::clone(&self.registry), request));
@@ -333,7 +341,20 @@ impl<R: PersistencePluginRegistry> TokioTaskSupervisor<R> {
     if !mailbox.is_open() {
       *mailbox = PluginMailbox::open();
     }
-    mailbox.send(execute_request(Arc::clone(&self.registry), request))
+    let ends_in_mailbox = matches!(
+      request,
+      TokioPersistenceRequest::SaveSnapshot { .. }
+        | TokioPersistenceRequest::DeleteSnapshot { .. }
+        | TokioPersistenceRequest::DeleteSnapshots { .. }
+    );
+    let deletion = deletion_after_failed_save(&request);
+    let call = execute_request(Arc::clone(&self.registry), request);
+    if !ends_in_mailbox {
+      return mailbox.send(call);
+    }
+    // The plugin watches this limit itself.
+    let deletion = deletion.map(|deletion| execute_request(Arc::clone(&self.registry), deletion));
+    mailbox.send_and_end_here(call, limits.call.take(), deletion)
   }
 
   /// The plugin whose mailbox orders `request`, or `None` for a durable state store.
@@ -357,6 +378,21 @@ impl<R: PersistencePluginRegistry> TokioTaskSupervisor<R> {
     };
     Some((kind, plugin_id.as_ref().or(default).cloned()))
   }
+}
+
+/// The deletion that follows when `request` is a save and fails.
+///
+/// It has no timestamp, so it takes every snapshot with the sequence number (`LocalSnapshotStore.scala:209-213`).
+fn deletion_after_failed_save(request: &TokioPersistenceRequest) -> Option<TokioPersistenceRequest> {
+  let TokioPersistenceRequest::SaveSnapshot { plugin_id, snapshot } = request else {
+    return None;
+  };
+  Some(TokioPersistenceRequest::DeleteSnapshot {
+    plugin_id: plugin_id.clone(),
+    persistence_id: snapshot.persistence_id.clone(),
+    sequence_nr: snapshot.sequence_nr,
+    timestamp_millis: None,
+  })
 }
 
 const fn uniform(limit: Duration) -> OperationTimeouts {

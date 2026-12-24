@@ -204,4 +204,4 @@ The table below summarizes how the repository's pinned Charon/Aeneas toolchain t
 | `[T; N]` | `Array T N#usize` | Fixed-length array (for example, `Array Std.U8 4#usize`, `Array Bool 7#usize`). Underlying list via `.val`. |
 | `struct` (named fields) | `structure S where ...` | Functional record updates appear as `{ self with field := v }`. |
 | `struct` (tuple / newtype) | `@[reducible] def N := T` (1 field) or `def P := A × B` (multi-field) | Single-field newtypes unfold transparently as type aliases (for example, `CheckRunner/Types.lean`). |
-| `enum` | `inductive E where \| Variant : ... → E` | Unit and discriminant-bearing enums carry `@[discriminant isize]` (for example, `FsmTimerScan/Types.lean`). |
+| `enum` | `inductive E where \| Variant : ... → E` | Unit and discriminant-bearing enums carry `@[discriminant isize]` (for example, `CheckRunner/Types.lean`). |

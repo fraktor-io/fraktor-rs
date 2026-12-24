@@ -79,12 +79,9 @@ where
   /// Ends the machine's timers as Pekko's `terminate` does: it works
   /// only while no stop reason is recorded. It logs a failure reason,
   /// a missing state or an explicit `Failure` stop, before cancelling
-  /// timers. It records the reason,
-  /// cancels every named timer and the state timer's executor
-  /// row, and keeps the state and data the stopping state carries. The
-  /// state timer's slot itself is left as it stands, as Pekko cancels
-  /// `timeoutFuture` without setting it back to `None`, and the state
-  /// generation does not advance. Last it calls the termination handler
+  /// timers. It records the reason, cancels every named timer and the
+  /// state timer, and keeps the state and data the stopping state
+  /// carries. Last it calls the termination handler
   /// with the reason and the state and data it keeps.
   pub(super) fn terminate(
     &mut self,
@@ -125,7 +122,7 @@ where
     };
     self.stop_reason = Some(reason);
     self.timers.get_mut().cancel_all();
-    context.cancel_fsm_state_timer();
+    self.state_timer.cancel();
     // Pekko's `terminate` ends with `currentState = nextState`, so the
     // reason and, when the stopping state names one, the new state name
     // and data are what the machine keeps. A `stay`-based stop names
