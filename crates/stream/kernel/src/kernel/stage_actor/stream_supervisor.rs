@@ -26,6 +26,7 @@ use fraktor_actor_kernel::kernel::actor::error::ActorCreationError;
 use fraktor_actor_kernel::kernel::actor::logging::LogClass;
 use fraktor_actor_kernel::kernel::actor::logging::LogLevel;
 use fraktor_actor_kernel::kernel::actor::logging::LogPublisher;
+use fraktor_actor_kernel::kernel::actor::scheduler::TaskExecutor;
 use fraktor_actor_kernel::kernel::actor::supervision::SupervisorStrategy;
 use fraktor_actor_kernel::kernel::actor::ActorContext;
 use fraktor_actor_kernel::kernel::actor::FunctionRef;
@@ -60,6 +61,7 @@ pub struct StreamSupervisor {
   system: WeakActorSystem,
   actor: ActorRef,
   event_stream: EventStream,
+  task_executor: Arc<dyn TaskExecutor>,
   clock: Option<SharedClock>,
   drain_batch: usize,
   aborts: Arc<LockCell<SupervisorAborts>>,
@@ -106,6 +108,7 @@ impl StreamSupervisor {
       system: weak,
       actor,
       event_stream: system.event_stream(),
+      task_executor: system.execution_context(),
       clock,
       drain_batch: DEFAULT_DRAIN_BATCH,
       aborts,
@@ -138,11 +141,13 @@ impl StreamSupervisor {
       SupervisorStrategy::default_strategy(),
     )?;
     let event_stream = system.event_stream().unwrap_or_else(|| EventStream::new(system.clone(), false));
+    let task_executor = system.default_task_executor();
     let clock = system.monotonic_clock().map(SharedClock::new);
     Ok(Self {
       system: system.clone(),
       actor,
       event_stream,
+      task_executor,
       clock,
       drain_batch: DEFAULT_DRAIN_BATCH,
       aborts,
@@ -171,11 +176,13 @@ impl StreamSupervisor {
     let actor = context.actor_of(props, Self::next_name().as_str())?;
     let event_stream =
       context.event_stream().or_else(|| weak.event_stream()).unwrap_or_else(|| EventStream::new(weak.clone(), false));
+    let task_executor = weak.default_task_executor();
     let clock = weak.monotonic_clock().map(SharedClock::new);
     Ok(Self {
       system: weak,
       actor,
       event_stream,
+      task_executor,
       clock,
       drain_batch: DEFAULT_DRAIN_BATCH,
       aborts,
@@ -224,6 +231,12 @@ impl StreamSupervisor {
   #[must_use]
   pub const fn event_stream(&self) -> &EventStream {
     &self.event_stream
+  }
+
+  /// Returns the system's dispatcher-backed task executor for detached futures.
+  #[must_use]
+  pub(crate) fn task_executor(&self) -> Arc<dyn TaskExecutor> {
+    Arc::clone(&self.task_executor)
   }
 
   /// Returns the system's monotonic clock for stage timers, when available.

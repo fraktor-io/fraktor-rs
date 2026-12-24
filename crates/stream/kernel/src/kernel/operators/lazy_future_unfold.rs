@@ -18,7 +18,6 @@
 //! `UnfoldResourceSourceAsync.scala`, `AggregateWithBoundary.scala`).
 
 mod aggregate_with_boundary_stage;
-mod detached_task;
 mod eager_future_sink;
 mod future_source;
 mod lazy_source;
@@ -31,7 +30,6 @@ mod lazy_future_unfold_mbt_test;
 mod tests;
 
 pub use aggregate_with_boundary_stage::AggregateWithBoundaryStage;
-pub(crate) use detached_task::DetachedTask;
 pub use eager_future_sink::{EagerFutureSink, EagerInnerSink};
 pub use future_source::FutureSource;
 pub use lazy_source::{LazyInnerSource, LazySource};
