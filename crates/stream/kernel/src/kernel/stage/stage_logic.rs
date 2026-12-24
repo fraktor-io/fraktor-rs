@@ -38,6 +38,7 @@ use crate::kernel::{
 type PreStartHook = Box<dyn FnOnce(&mut StageContext<'_>) -> Result<(), StreamError> + Send>;
 type PostStopHook = Box<dyn FnOnce() -> Result<(), StreamError> + Send>;
 pub(crate) type BoundaryAbortHook = Box<dyn FnOnce(StreamError) + Send>;
+pub(crate) type InputAbortHook = Box<dyn FnOnce(&mut StageContext<'_>, StreamError) -> Result<(), StreamError> + Send>;
 pub(crate) type EmitIter = Box<dyn Iterator<Item = Box<dyn Any + Send>> + Send>;
 pub(crate) type StagePartsMut<'a> = (
   &'a [usize],
@@ -77,6 +78,7 @@ pub struct StageLogic {
   on_pre_start: Option<PreStartHook>,
   on_post_stop: Option<PostStopHook>,
   on_boundary_abort: Option<BoundaryAbortHook>,
+  on_input_abort: Option<InputAbortHook>,
 }
 
 impl StageLogic {
@@ -113,6 +115,7 @@ impl StageLogic {
       on_pre_start: None,
       on_post_stop: None,
       on_boundary_abort: None,
+      on_input_abort: None,
     }
   }
 
@@ -315,6 +318,19 @@ impl StageLogic {
     self.on_boundary_abort = Some(Box::new(hook));
   }
 
+  /// Registers the abrupt-termination handler of an input boundary stage
+  /// (`BatchingActorInputBoundary.onInternalError`, `ActorGraphInterpreter.scala:267-272`).
+  ///
+  /// When the interpreter aborts, it runs `hook` on every started stage that has not stopped, and
+  /// then lets the stages handle the failure that the hook sends downstream. It is dropped without
+  /// running when the stage stops first.
+  pub fn set_input_abort(
+    &mut self,
+    hook: impl FnOnce(&mut StageContext<'_>, StreamError) -> Result<(), StreamError> + Send + 'static,
+  ) {
+    self.on_input_abort = Some(Box::new(hook));
+  }
+
   /// Returns whether `preStart` has run.
   #[must_use]
   pub const fn is_started(&self) -> bool {
@@ -418,6 +434,10 @@ impl StageLogic {
     self.on_boundary_abort.take()
   }
 
+  pub(crate) fn take_input_abort(&mut self) -> Option<InputAbortHook> {
+    self.on_input_abort.take()
+  }
+
   pub(crate) fn mark_started(&mut self) {
     self.started = true;
     self.pre_start_count += 1;
@@ -455,6 +475,7 @@ impl StageLogic {
     self.on_pre_start = None;
     self.on_post_stop = None;
     self.on_boundary_abort = None;
+    self.on_input_abort = None;
     self.supervision_decider = SupervisionDecider::stopping();
     for slot in &mut self.in_handlers {
       *slot = None;

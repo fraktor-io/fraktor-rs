@@ -31,7 +31,8 @@ use crate::{
   async_time::{SharedClock, StageTimerRegistry},
   kernel::{
     attributes::{
-      Attributes, DispatcherAttribute, StreamAttributes, SubscriptionTimeoutAttribute, SyncProcessingLimitAttribute,
+      Attributes, DispatcherAttribute, InputBufferAttribute, StreamAttributes, SubscriptionTimeoutAttribute,
+      SyncProcessingLimitAttribute,
     },
     boundary::FanoutPublisherBridge,
     error::{AbruptTerminationError, StreamError},
@@ -248,6 +249,9 @@ impl StreamMaterializer {
     let dispatcher = attributes
       .get::<DispatcherAttribute>()
       .map_or(DispatcherAttribute::DEFAULT_DISPATCHER, DispatcherAttribute::dispatcher);
+    if let Some(buffer) = attributes.get::<InputBufferAttribute>() {
+      interpreter = interpreter.with_input_buffer_max(buffer.max());
+    }
     let topology = hosted_topology(&interpreter);
     let shell_id = SHELL_COUNTER.fetch_add(1, Ordering::Relaxed) as u64;
     let actor_name = StreamSupervisor::next_interpreter_name();

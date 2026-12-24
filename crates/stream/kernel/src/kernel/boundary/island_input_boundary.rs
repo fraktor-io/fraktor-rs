@@ -30,6 +30,10 @@ use crate::kernel::{
   sync::{Arc, LockCell},
 };
 
+#[cfg(test)]
+#[path = "island_input_boundary_test.rs"]
+mod tests;
+
 struct InputState {
   budget: InputBufferBudget,
   buffer: VecDeque<Box<dyn Any + Send>>,
@@ -92,6 +96,11 @@ impl IslandInputBoundary {
       handle_downstream_event(&cb_st, cx, ev);
       Ok(())
     });
+    let abort_st = state.clone();
+    logic.set_input_abort(move |cx, reason| {
+      on_internal_error(&abort_st, cx, reason);
+      Ok(())
+    });
     logic.set_post_stop(move || {
       let err = StreamError::from_error(AbruptTerminationError::new("Downstream island terminated abruptly"));
       cancel_upstream(&stop_st, Some(err));
@@ -116,6 +125,25 @@ fn cancel_upstream(state: &Arc<LockCell<InputState>>, cause: Option<StreamError>
   drop(dropped);
   if let Some(cb) = cb {
     cb.invoke(UpstreamBoundaryEvent::Cancel(cause));
+  }
+}
+
+/// Ends the input for a failure that does not come from upstream (`onInternalError`,
+/// `ActorGraphInterpreter.scala:267-272`): also an input whose upstream completed fails while it
+/// still holds elements.
+fn on_internal_error(state: &Arc<LockCell<InputState>>, cx: &mut StageContext<'_>, reason: StreamError) {
+  let (dropped, cb) = state.with(|st| {
+    let live = !st.upstream_completed && !st.downstream_cancelled;
+    (st.upstream_completed, st.budget) = (true, st.budget.on_cancel());
+    (mem::take(&mut st.buffer), live.then(|| st.to_upstream.clone()).flatten())
+  });
+  drop(dropped);
+  if let Some(cb) = cb {
+    cb.invoke(UpstreamBoundaryEvent::Cancel(None));
+  }
+  if !cx.is_closed_out(OutletId::new(0)) {
+    cx.fail(OutletId::new(0), reason);
+    cx.complete_stage();
   }
 }
 

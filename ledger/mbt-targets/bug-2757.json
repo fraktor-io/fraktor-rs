@@ -1,0 +1,18 @@
+{
+  "issue": 2757,
+  "behavior": "When the actor of an island stops, the inputs of the island from other islands fail first. The stages behind them see that failure, and only then does every remaining stage stop",
+  "spec": "crates/stream/kernel/specs/graph_interpreter_abort.qnt",
+  "module": "graph_interpreter_abort",
+  "run": "failsThroughTheStagesTest",
+  "replay": "stream-graph-interpreter-abort",
+  "evidence": {
+    "operation": "Let one element pass from a source on another island through recover to an output, and then abort the graph",
+    "observation": "recover sees the abort's reason, and the output ends once, by the failure that recover passed on",
+    "pending": {
+      "quint": "Locally, quint test passes the 7 runs and quint verify found no violation. The CI job URL is filled in after the merge (docs/design/qnt-gap-check.md)",
+      "reach": "The CI job URL of the positive replay is filled in after the merge (docs/design/qnt-gap-check.md)",
+      "rust": "The negative control BugInputDoesNotFail (stream-graph-interpreter-abort-mutants) is the behaviour before the fix; the replay names the step and the field in which it differs. The CI job URL is filled in after the merge (docs/design/qnt-gap-check.md)",
+      "before_fix": "Locally, the replay on the interpreter before the fix fails at the step Abort of failsThroughTheStagesTest. There is no CI record of it"
+    }
+  }
+}

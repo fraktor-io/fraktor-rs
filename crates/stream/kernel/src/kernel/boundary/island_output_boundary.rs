@@ -21,7 +21,7 @@ use core::mem;
 
 use super::{downstream_boundary_event::DownstreamBoundaryEvent, upstream_boundary_event::UpstreamBoundaryEvent};
 use crate::kernel::{
-  error::{AbruptTerminationError, StreamError},
+  error::StreamError,
   shape::InletId,
   stage::{callback::AsyncCallback, InHandler, StageContext, StageLogic},
   sync::{Arc, LockCell},
@@ -85,15 +85,12 @@ impl IslandOutputBoundary {
     let mut logic = StageLogic::new(vec![in_connection], Vec::new());
     logic.set_label("IslandOutputBoundary");
     logic.set_in_handler(0, Box::new(OutputInHandler(state.clone())));
-    let (cb_st, stop_st) = (state.clone(), state.clone());
+    let (cb_st, abort_st) = (state.clone(), state.clone());
     let to_up = logic.async_callback(move |cx, ev| {
       handle_upstream_event(&cb_st, cx, ev);
       Ok(())
     });
-    logic.set_post_stop(move || {
-      let err = StreamError::from_error(AbruptTerminationError::new("Upstream island terminated abruptly"));
-      finish_upstream(&stop_st, DownstreamBoundaryEvent::Error(err));
-    });
+    logic.set_boundary_abort(move |reason| finish_upstream(&abort_st, DownstreamBoundaryEvent::Error(reason)));
     (Self { state }, logic, to_up)
   }
 

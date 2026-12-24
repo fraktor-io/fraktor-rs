@@ -6,7 +6,8 @@
 // Models:
 // 1. Interpreter-level abort hook registration regardless of whether any stage owns a `FunctionRef`.
 // 2. `tryAbort` runs `postStop` on started internal stages without propagating `onUpstreamFailure`,
-//    so an intermediate `RecoverStage` cannot swallow `AbruptTerminationError`.
+//    so an intermediate `RecoverStage` cannot swallow `AbruptTerminationError`. The graphs here have
+//    no input boundary; `graph_interpreter_abort.qnt` has the abort of a graph with one.
 // 3. Output boundary receives `AbruptTerminationError` at most once and never after normal
 //    completion, normal failure, or downstream cancellation.
 // 4. Hook release on normal completion, finish, or drop prevents hook leaks.

@@ -46,6 +46,11 @@ use crate::kernel::{
 };
 
 const DEFAULT_CHASE_LIMIT: u32 = 16;
+const DEFAULT_INPUT_BUFFER_MAX: u32 = 16;
+
+const fn abort_limit(input_buffer_max: u32) -> usize {
+  (input_buffer_max as usize).saturating_mul(16 * 2)
+}
 
 type PushInstrumentationHook = Box<dyn FnMut(usize) + Send>;
 
@@ -72,6 +77,7 @@ pub struct GraphInterpreter {
   error_log: StageErrorLog,
   supervisor_abort: Option<(StreamSupervisor, u64)>,
   output_boundaries: Vec<Box<dyn FnOnce(StreamError) + Send>>,
+  abort_limit: usize,
   executed_events: usize,
 }
 
@@ -102,6 +108,7 @@ impl GraphInterpreter {
       error_log: StageErrorLog::default(),
       supervisor_abort: None,
       output_boundaries: Vec::new(),
+      abort_limit: abort_limit(DEFAULT_INPUT_BUFFER_MAX),
       executed_events: 0,
     }
   }
@@ -132,6 +139,14 @@ impl GraphInterpreter {
   #[must_use]
   pub(crate) fn with_error_log_of(mut self, supervisor: &StreamSupervisor, source: impl Display) -> Self {
     self.error_log = StageErrorLog::of(supervisor, source);
+    self
+  }
+
+  /// Limits the events that an abort runs to those of an island whose input buffer holds
+  /// `input_buffer_max` elements (`abortLimit`, `ActorGraphInterpreter.scala:725-728`).
+  #[must_use]
+  pub(crate) const fn with_input_buffer_max(mut self, input_buffer_max: u32) -> Self {
+    self.abort_limit = abort_limit(input_buffer_max);
     self
   }
 
@@ -359,15 +374,25 @@ impl GraphInterpreter {
   /// Abruptly terminates this interpreter (`GraphInterpreterShell.tryAbort`,
   /// `ActorGraphInterpreter.scala:887-942`).
   ///
-  /// When already finished or completed this is a no-op. Otherwise every started stage receives
-  /// `postStop` only (no `on_upstream_failure` flows through internal connections, so intermediate
-  /// recovery stages cannot swallow the abort), and attached output boundaries fail directly with
-  /// `error`.
+  /// When already finished or completed this is a no-op. Otherwise the input boundaries of a started
+  /// interpreter fail with `error`, and the stages behind them handle that failure like any other: a
+  /// recovery stage may replace it. Then every remaining stage receives `postStop`, and the output
+  /// boundaries that have not ended by then fail directly with `error`. In a graph without an input
+  /// boundary no stage sees a failure.
   pub fn try_abort(&mut self, error: StreamError) {
     if self.finished || self.is_completed() {
       return;
     }
     self.release_supervisor_abort();
+    if self.initialized {
+      for stage in 0..self.stages.len() {
+        if let Some(hook) = self.stages[stage].take_input_abort() {
+          let error = error.clone();
+          self.invoke_stage_callback(stage, |cx| hook(cx, error));
+        }
+      }
+      self.execute(self.abort_limit);
+    }
     let mut boundary_aborts = mem::take(&mut self.output_boundaries);
     for stage in &mut self.stages {
       if let Some(hook) = stage.take_boundary_abort() {
