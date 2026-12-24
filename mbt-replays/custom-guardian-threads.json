@@ -1,0 +1,16 @@
+{
+  "spec": "crates/actor/bundle/specs/custom_guardian.qnt",
+  "source": "crates/actor/bundle/tests/custom_guardian_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor",
+  "role": "positive",
+  "mode": "quint-connect",
+  "negative_controls": [
+    "custom-guardian-threads-mutants"
+  ],
+  "package": "fraktor-actor",
+  "target": "custom_guardian_mbt_test",
+  "test": "walks_agree_on_threads_that_nobody_drives",
+  "job": "quint",
+  "step": "Actor bundle MBT"
+}

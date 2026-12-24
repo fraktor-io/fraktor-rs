@@ -148,12 +148,12 @@ MBT：`system_termination.qnt` の `systemChild` は、`/system` の子の終わ
 
 ### 4.6 MBT
 
-新しい `crates/actor/bundle/specs/custom_guardian.qnt` を書く。`system_termination.qnt` は既定の系の終了の段（hook、`/system` の段、失敗の順）を細かく表していて、guardian を与えた系の入力を足すと model が二重になるからである。
+モデルは `crates/actor/bundle/specs/custom_guardian.qnt` である。`system_termination.qnt` は既定の系の終了の段（hook、`/system` の段、失敗の順）を細かく表していて、guardian を与えた系の入力を足すと model が二重になるので、別にした。
 
 - 入力：外からの生成、guardian へのメッセージ、guardian が自分で止まる、`PoisonPill`、guardian の失敗、`terminate`。
 - 不変条件：外からの生成はいつも拒まれる。系の終わりは guardian の終わりと同時で、post stop の順は子、guardian、`/system` の actor。root guardian は失敗しない（`when_terminated` は `Ok`）。
-- 再生：`crates/actor/bundle/tests/custom_guardian_mbt_test.rs` が、`with_guardian` で作った系で各 run を流し、各段で model と比べる。
-- 負の対照：不変条件ごとに1つ、壊した版を `scripts/quint_fixtures/custom_guardian.py` が書く。guardian の終わりで系が終わらない版（`guardian_end_keeps_system`）、外からの生成を受ける版（`outside_accepted`）、終わりの順が逆の版（`reversed_end_order`）、root が失敗する版（`root_fails`）である。再生がそれぞれを、変えた段で退けることを確かめる。
+- 再生：`crates/actor/bundle/tests/custom_guardian_mbt_test.rs` が、`with_guardian` で作った系で model を `quint-connect` でたどり、各段で model と比べる。手で動かす系と、誰も動かさないスレッドの系の2つで行う。
+- 負の対照：壊した段は model の中にある（`brokenStep`）。再生がそれぞれを、変えた段で退けることを確かめる。
 
 ケース 19 の試験は `crates/actor/bundle/tests/actor_system_spec.rs` に移す（原典 `ActorSystemSpec.scala:394-411`）。振る舞いの試験は `crates/actor/bundle/tests/custom_guardian_test.rs` に置く。
 

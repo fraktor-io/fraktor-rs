@@ -148,12 +148,12 @@ Store the `/user` handle in the executor's `SharedTables` as a write-once `spin:
 
 ### 4.6 MBT
 
-Add a new `crates/actor/bundle/specs/custom_guardian.qnt`. `system_termination.qnt` models the default system's shutdown stages (hooks, `/system` stage, failure ordering) in detail, and adding custom-guardian inputs there would duplicate the model.
+The model is `crates/actor/bundle/specs/custom_guardian.qnt`. `system_termination.qnt` models the default system's shutdown stages (hooks, `/system` stage, failure ordering) in detail, and adding custom-guardian inputs there would duplicate the model.
 
 - Inputs: external creation, message to guardian, guardian self-stop, `PoisonPill`, guardian failure, `terminate`.
 - Invariants: external creation is always rejected; system termination coincides with guardian termination; `post_stop` order is child, guardian, `/system` actor; root guardian never fails (`when_terminated` is `Ok`).
-- Replay: `crates/actor/bundle/tests/custom_guardian_mbt_test.rs` runs each trace on a system created with `with_guardian` and compares every step against the model.
-- Negative controls: `scripts/quint_fixtures/custom_guardian.py` writes one broken variant per invariant: `guardian_end_keeps_system` (system stays alive after guardian ends), `outside_accepted` (external creation succeeds), `reversed_end_order` (reversed shutdown order), and `root_fails` (root fails). Verify that the replay rejects each variant at the altered step.
+- Replay: `crates/actor/bundle/tests/custom_guardian_mbt_test.rs` walks through the model with `quint-connect` on a system created with `with_guardian` and compares every step against the model. It does so twice: on a system driven by hand, and on a thread pool that nobody drives.
+- Negative controls: the broken steps are in the model (`brokenStep`). Verify that the replay rejects each of them at the altered step.
 
 Port case 19 to `crates/actor/bundle/tests/actor_system_spec.rs` (upstream `ActorSystemSpec.scala:394-411`). Place behavioral tests in `crates/actor/bundle/tests/custom_guardian_test.rs`.
 

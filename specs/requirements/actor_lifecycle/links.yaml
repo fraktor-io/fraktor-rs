@@ -406,15 +406,14 @@ scenarios:
     - custom_guardian::rootNeverFails
     quint_actions:
     - custom_guardian::createOutside
-    - custom_guardian::failGuardian
-    - custom_guardian::poisonGuardian
-    - custom_guardian::stopGuardian
+    - custom_guardian::end
     - custom_guardian::tellGuardian
-    - custom_guardian::terminate
     mbt_replays:
     - mbt-replays/custom-guardian.json
+    - mbt-replays/custom-guardian-threads.json
     rust_tests:
-    - crates/actor/bundle/tests/custom_guardian_mbt_test.rs::custom_guardian_runs_replay_on_the_system
+    - crates/actor/bundle/tests/custom_guardian_mbt_test.rs::walks_agree_when_driven_by_hand
+    - crates/actor/bundle/tests/custom_guardian_mbt_test.rs::walks_agree_on_threads_that_nobody_drives
     - crates/actor/bundle/tests/actor_system_spec.rs::does_not_allow_top_level_actor_creation_with_custom_guardian
     pekko_sources:
     - actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala:944-965
@@ -1227,6 +1226,7 @@ negative_control_runs:
     - custom_guardian::neverAccepted
     mbt_replays:
     - mbt-replays/custom-guardian-mutants.json
+    - mbt-replays/custom-guardian-threads-mutants.json
     pekko_sources:
     - actor-tests/src/test/scala/org/apache/pekko/actor/ActorSystemSpec.scala:394-411
   custom_guardian::bugReversedEndOrderTest:
@@ -1236,6 +1236,7 @@ negative_control_runs:
     - custom_guardian::endsInOrder
     mbt_replays:
     - mbt-replays/custom-guardian-mutants.json
+    - mbt-replays/custom-guardian-threads-mutants.json
     pekko_sources:
     - actor-tests/src/test/scala/org/apache/pekko/actor/ActorSystemSpec.scala:331-337
   custom_guardian::bugGuardianEndKeepsSystemRunningTest:
@@ -1245,6 +1246,7 @@ negative_control_runs:
     - custom_guardian::endsWithTheGuardian
     mbt_replays:
     - mbt-replays/custom-guardian-mutants.json
+    - mbt-replays/custom-guardian-threads-mutants.json
     pekko_sources:
     - actor-tests/src/test/scala/org/apache/pekko/actor/ActorSystemSpec.scala:331-337
   custom_guardian::bugRootGuardianFailsTest:
@@ -1254,6 +1256,7 @@ negative_control_runs:
     - custom_guardian::rootNeverFails
     mbt_replays:
     - mbt-replays/custom-guardian-mutants.json
+    - mbt-replays/custom-guardian-threads-mutants.json
     pekko_sources:
     - actor-tests/src/test/scala/org/apache/pekko/actor/ActorSystemSpec.scala:331-337
   coordinated_shutdown_dag::allowCycleBreaksInvariantTest:
