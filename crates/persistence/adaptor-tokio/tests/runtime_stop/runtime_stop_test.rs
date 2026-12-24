@@ -54,7 +54,7 @@ fn a_stopped_runtime_ends_the_calls_that_wait_for_the_store() {
 
 #[test]
 fn a_stopped_runtime_ends_the_calls_that_it_has_never_polled() {
-  let runtime = Builder::new_current_thread().build().expect("runtime");
+  let runtime = Builder::new_current_thread().enable_time().build().expect("runtime");
   let handle = runtime.handle().clone();
   let (_answer, mut supervisor) = open_supervisor();
   let _entered = handle.enter();

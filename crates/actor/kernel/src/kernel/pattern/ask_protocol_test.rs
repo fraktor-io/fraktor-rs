@@ -30,7 +30,7 @@ use std::sync::Mutex;
 use std::vec::Vec;
 
 use fraktor_actor_port::{
-  DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, WakeSignal, WakeSignalFactory,
+  DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable, WakeSignal, WakeSignalFactory,
 };
 
 use super::{AskDeadline, AskFailure, AskTimer, TimerCancel, TimerDecision};
@@ -434,8 +434,7 @@ fn the_time_an_expiry_takes_at_the_termination_does_not_expire_a_later_pending_a
   assert!(!later.is_completed(), "its deadline was discarded");
 }
 
-type QueuedTask = Box<dyn FnOnce() + Send>;
-type TaskQueue = Arc<Mutex<VecDeque<QueuedTask>>>;
+type TaskQueue = Arc<Mutex<VecDeque<Runnable>>>;
 
 #[derive(Clone, Default)]
 struct QueuedDispatcher {
@@ -455,7 +454,7 @@ impl QueuedDispatcher {
       let Some(task) = next else {
         break;
       };
-      task();
+      task.run();
       ran += 1;
     }
     ran
@@ -472,11 +471,11 @@ struct QueuedExecutor {
 }
 
 impl DispatcherExecutor for QueuedExecutor {
-  fn execute(&self, task: Box<dyn FnOnce() + Send>) -> Result<(), RejectedExecution> {
+  fn execute(&self, task: Runnable) -> Result<(), RejectedExecution> {
     if self.holding.load(Ordering::SeqCst) {
       self.tasks.lock().unwrap_or_else(|p| p.into_inner()).push_back(task);
     } else {
-      task();
+      task.run();
     }
     Ok(())
   }

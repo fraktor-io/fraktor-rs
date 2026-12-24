@@ -37,7 +37,10 @@ use crate::{
   actor_ref::ActorRef,
   actor_system::ActorSystemView,
   behavior::Behavior,
-  context::{ActorContext, AskRequest, ChildBehavior, ErasedMessageAdapter, PipeToSelfRequest, ScheduleOncePayload},
+  context::{
+    ActorContext, AskRequest, ChildBehavior, EffectorScope, ErasedMessageAdapter, PipeToSelfRequest,
+    ScheduleOncePayload,
+  },
   internal::{
     adapter::ErasedWatchMessage,
     context::erased::{ErasedActorContext, ErasedTimerSchedulerView},
@@ -103,6 +106,13 @@ impl<'a, U: 'static> ErasedContextView<'a, U> {
       depth,
       _message: PhantomData,
     }
+  }
+
+  /// Shows `erased` as the context of `current`, at the same nesting depth.
+  ///
+  /// `current` hides the behavior that the actor runs, from this view and from the views inside it.
+  pub(crate) fn with_current(erased: &'a mut dyn ErasedActorContext, current: &'a Behavior<U>) -> Self {
+    Self { fallback_current: Some(current), heterogeneous_boundary: true, ..Self::new(erased) }
   }
 
   /// Erases `message` into `Box<dyn Any + Send>` without double-boxing when
@@ -373,6 +383,10 @@ impl<U: Send + 'static> ActorContext<U> for ErasedContextView<'_, U> {
     self.erased.restart_stash_capacity()
   }
 
+  fn effector_scope(&mut self) -> Option<&mut EffectorScope> {
+    self.erased.effector_scope()
+  }
+
   fn as_erased_context(&mut self) -> Option<&mut dyn ErasedActorContext> {
     Some(self)
   }
@@ -608,6 +622,10 @@ impl<U: Send + 'static> ErasedActorContext for ErasedContextView<'_, U> {
 
   fn restart_stash_capacity(&self) -> usize {
     self.erased.restart_stash_capacity()
+  }
+
+  fn effector_scope(&mut self) -> Option<&mut EffectorScope> {
+    self.erased.effector_scope()
   }
 }
 

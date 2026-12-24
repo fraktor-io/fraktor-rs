@@ -16,6 +16,7 @@
 
 //! Actor system termination outcome, future, and synchronous drain helper.
 
+mod end_wait;
 mod terminate_and_run;
 mod termination_failure;
 mod termination_future;

@@ -810,12 +810,13 @@ impl<'a> ActorContext<'a> {
       return;
     }
     if self.shared.is_user_guardian(&watcher) {
-      self.shared.watch_as_user_guardian(target, notice);
+      self.shared.watch_as_user_guardian(target, notice).unwrap_or_else(|error| panic!("{error}"));
       return;
     }
     let key = target.watch_key();
     if let Some((_, previous)) = self.local.death_watch.watching_entry(&key) {
-      WatchNotice::check_watching_same(&watcher, target, previous.as_ref(), notice.as_ref());
+      WatchNotice::check_watching_same(&watcher, target, previous.as_ref(), notice.as_ref())
+        .unwrap_or_else(|error| panic!("{error}"));
       return;
     }
     // The registration goes in before the watch is sent, so a target that
@@ -831,7 +832,7 @@ impl<'a> ActorContext<'a> {
   pub fn is_watching(&self, target: &ActorRef) -> bool {
     let watcher = self.self_ref();
     if self.shared.is_user_guardian(&watcher) {
-      return self.shared.is_watching(&watcher, target);
+      return self.shared.user_guardian_is_watching(target);
     }
     self.local.death_watch.is_watching(&target.watch_key())
   }
@@ -845,7 +846,7 @@ impl<'a> ActorContext<'a> {
   pub fn unwatch(&mut self, target: &ActorRef) -> ActorRef {
     let watcher = self.self_ref();
     if self.shared.is_user_guardian(&watcher) {
-      self.shared.unwatch(&watcher, target);
+      self.shared.unwatch_as_user_guardian(target);
       return target.clone();
     }
     let key = target.watch_key();

@@ -1,0 +1,18 @@
+{
+  "issue": 2410,
+  "behavior": "A watch or an unwatch asked for from outside the run of the watcher is a system message to the watcher, which registers or cancels it in its own run and tells the watched actor by a Watch or an Unwatch message. The requests keep their order, so a watch behind an unwatch still hears of the end of the watched actor, and a watch that waits behind the stop of the watched actor gets the answer of the dead letters, with existenceConfirmed = false.",
+  "spec": "crates/actor/bundle/specs/death_watch.qnt",
+  "module": "death_watch",
+  "run": "askedWatchBehindUnwatchTest",
+  "replay": "death-watch-outside",
+  "evidence": {
+    "operation": "Call Executor::watch, unwatch, and stop from outside on the executors of two actor systems while the driver holds the runs that are due, and let one mailbox at a time run to its end.",
+    "observation": "The watch tables of both sides, the queued system and user messages, the delivered Terminated messages with existenceConfirmed, and the notices to ended watchers agree with 200 random walks of 60 steps, and each of the five mutants diverges at the difference named for it.",
+    "pending": {
+      "reach": "The local watch_from_outside_mbt replay asserts that the walks reach an unconfirmed notice for an actor that had lived, a Watch behind an Unwatch, a Watch behind a Terminate, a watcher that is stopping, and a notice to an ended watcher. The run of the quint job is pending.",
+      "quint": "The run askedWatchBehindUnwatchTest holds, and watchWrittenAheadOfUnwatchTest, which writes both tables as before, breaks stoppedWatcherReceivesTerminated. The run of the quint job is pending.",
+      "rust": "The local watch_from_outside_rejects_each_mutant replay rejects all five mutants. The run of the quint job is pending.",
+      "before_fix": "On 873110d6c, before the fix, the four tests of outside_watch_test.rs and an_outside_watch_over_a_message_of_the_user_guardian_fails_the_guardian fail: a Terminated is lost, comes in another order, or confirms the existence of an actor that the dead letters answered for."
+    }
+  }
+}

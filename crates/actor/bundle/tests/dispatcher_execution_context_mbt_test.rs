@@ -44,7 +44,7 @@ use fraktor_actor_kernel::kernel::{
   executor::ShardBoundary,
   message::Envelope,
 };
-use fraktor_actor_port::{DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution};
+use fraktor_actor_port::{DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable};
 use fraktor_testkit::test_kit_extension::TestTimeFactor;
 use serde::Deserialize;
 #[cfg(feature = "tokio")]
@@ -223,7 +223,7 @@ impl DispatcherExecutorFactory for ArmableFactory {
 }
 
 impl DispatcherExecutor for ArmableExecutor {
-  fn execute(&self, task: Box<dyn FnOnce() + Send>) -> Result<(), RejectedExecution> {
+  fn execute(&self, task: Runnable) -> Result<(), RejectedExecution> {
     let remaining = self.refusals.load(Ordering::Acquire);
     if remaining > 0 {
       self.refusals.fetch_sub(1, Ordering::AcqRel);

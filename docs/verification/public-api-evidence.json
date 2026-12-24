@@ -1837,6 +1837,19 @@
     ],
     "scope": "Decide whether the persisted, ephemeral and deferred modes write the journal and retain writes, in the persistence domain value object and Lean 4."
   },
+  "persistence-operation-timeouts": {
+    "mbt": [
+      "persistence-operation-timeouts"
+    ],
+    "pbt": [
+      "crates/persistence/bundle/tests/operation_timeouts/tokio_limits_test.rs#a_recovery_stops_the_actor_after_the_default_limit_of_the_silent_call",
+      "crates/persistence/bundle/tests/operation_timeouts/tokio_limits_test.rs#every_supervised_call_has_the_default_limit_of_its_kind"
+    ],
+    "quint": [
+      "crates/persistence/bundle/specs/persistence_operation_timeouts.qnt#invariant"
+    ],
+    "scope": "Every kind of storage call through the Tokio supervisor ends after its own limit, with Pekko's values by default and without a limit only where the configuration or Pekko sets none."
+  },
   "persistence-plugin-registry": {
     "mbt": [
       "persistence-recovery-and-journal"
@@ -1972,6 +1985,31 @@
     ],
     "scope": "Verify fraktor-persistence-testkit in-memory plugins, deterministic pending futures and wake gates, fault injection, plugin registry, time dilation, and reusable Plugin TCK suites across direct/registry and sync/async routes."
   },
+  "persistence-typed-effector": {
+    "mbt": [
+      "persistence-typed-effector",
+      "persistence-typed-effector-pool",
+      "persistence-typed-effector-signals",
+      "persistence-typed-effector-stash"
+    ],
+    "pbt": [
+      "crates/persistence/typed/tests/effector/event_sourced_effector_spec.rs#should_recover_again_when_a_failure_restarts_the_aggregate"
+    ],
+    "quint": [
+      "crates/persistence/typed/specs/persistence_typed_effector.qnt#invariant",
+      "crates/persistence/typed/specs/persistence_typed_effector_signals.qnt#invariant",
+      "crates/persistence/typed/specs/persistence_typed_effector_stash.qnt#invariant"
+    ],
+    "scope": "Recover an aggregate through its hidden store actor, keep commands waiting in order during recovery and writes up to the stash capacity, run each continuation once after its events are stored, and fail the aggregate without the continuation when the journal rejects, fails, or crashes, in a real actor system."
+  },
+  "persistence-typed-effector-config": {
+    "pbt": [
+      "crates/persistence/typed/tests/effector/event_sourced_effector_spec.rs#should_recover_the_stored_events_in_a_new_aggregate",
+      "crates/persistence/typed/tests/effector/event_sourced_effector_spec.rs#should_store_what_the_configuration_and_the_adapter_name",
+      "crates/persistence/typed/tests/effector/event_sourced_effector_spec.rs#should_refuse_a_blank_persistence_id"
+    ],
+    "scope": "Store events in their journal form with the configured writer, clock, journal plugin, and adapter manifest, and fold what the adapter reads back over the initial state."
+  },
   "pipe-poll-state": {
     "lean": [
       "tools/lean/product/PipePoll/Proofs.lean#on_wake_refines",
@@ -2000,9 +2038,21 @@
   "pool-drain": {
     "lean": [
       "tools/lean/product/PoolDrain/Proofs.lean#decide_refines",
-      "tools/lean/product/PoolDrain/Proofs.lean#redrive_when_end_moves_elsewhere"
+      "tools/lean/product/PoolDrain/Proofs.lean#idle_iff_nothing_left",
+      "tools/lean/product/PoolDrain/Proofs.lean#never_waits_inside_own_work",
+      "tools/lean/product/PoolDrain/Proofs.lean#waits_only_for_others",
+      "tools/lean/product/PoolDrain/Proofs.lean#never_drives_for_a_holder",
+      "tools/lean/product/PoolDrain/Proofs.lean#redrive_when_due"
     ],
-    "scope": "未完了の実行・遅延コールバックが残るか、ほかの文脈が終わりを進めている間は idle へ移らない判定を証明する。"
+    "mbt": [
+      "pool-drain-idle",
+      "system-end-waits"
+    ],
+    "quint": [
+      "crates/actor/bundle/specs/pool_drain_idle.qnt#invariant",
+      "crates/actor/bundle/specs/system_end_waits.qnt#invariant"
+    ],
+    "scope": "What a caller that waits for the end of a system does next (#2242, #2480, #2486). Lean proves that it returns only when nothing is left or it is inside its own work, that it sleeps only while another context has work or holds the end, and that it never sleeps inside its own work. The replays check each decision against the real executor."
   },
   "pretty-duration": {
     "pbt": [
@@ -2965,6 +3015,15 @@
     ],
     "scope": "For a pool without a resizer, computes the AdjustPoolSize delta as max(1, current_size + change) - current_size, ensuring at least one routee remains for every change including 32-bit signed integer wraparound."
   },
+  "runnable": {
+    "mbt": [
+      "runnable"
+    ],
+    "quint": [
+      "crates/actor/adaptor-std/specs/runnable.qnt#invariant"
+    ],
+    "scope": "A task runs at most once and is released exactly once, on a ThreadPoolExecutor and on a ForkJoinExecutor of one thread. The replay makes tasks with Runnable::new, from_boxed and from_raw, hands them over with execute and offer, takes a refused one back with the address and the functions it was handed over with, runs one on the thread that holds it, drops one that never ran, takes one apart and puts it together again, and shuts the pool down while tasks wait in its queue. A task may panic. No executor of the workspace has a bounded queue, so offer never returns a task here."
+  },
   "scatter-gather-routing-logic": {
     "mbt": [
       "selection-cellless-anchor",
@@ -3336,7 +3395,7 @@
     "mbt": [
       "std-thread-pool-factory"
     ],
-    "scope": "ThreadPoolExecutorFactory::new reads back its threads, default_blocking_io_dispatcher has 16, create makes a pool that runs exactly that many tasks at once, create_pinned makes one of one thread, and create_with_settings takes a fixed-pool-size or, with no executor setting, the factory's threads. The std-thread-pool-factory MBT replays these on real pools and counts the tasks each runs at once."
+    "scope": "ThreadPoolExecutorFactory::new and with_config read back their threads, and default_blocking_io_dispatcher has 16. create makes a pool as the factory is configured, and create_pinned one whose only thread stays. create_with_settings takes the fixed-pool-size, the core-pool-size bounds, the keep-alive-time, and the allow-core-timeout of a dispatcher's section, key by key, then those of the fallback section, then the factory's, and refuses a fixed size of 0 and a core that times out after less than a millisecond. A ForkJoinExecutorFactory does the same when the section names the thread-pool-executor. The std-thread-pool-factory MBT replays these on real pools: it counts the threads that run tasks at the same time, and watches whether the idle ones end."
   },
   "stash-unstash-failure": {
     "pbt": [
@@ -4015,7 +4074,7 @@
     "quint": [
       "crates/stream/kernel/specs/hub.qnt#invariant"
     ],
-    "scope": "MergeHub admission, demand of each producer, draining and cancellation; BroadcastHub registration, slowest-consumer buffering, completion and failure; PartitionHub start after a number of consumers, waiting elements, routing, unknown consumers, unregistration, completion and failure."
+    "scope": "MergeHub admission, demand of each producer, draining and cancellation; BroadcastHub registration, slowest-consumer buffering, completion and failure; PartitionHub start after a number of consumers, waiting elements, routing, unknown consumers, unregistration, completion and failure; handles of hubs and peers that are dropped without cleanup."
   },
   "stream-io-byte-cursor": {
     "mbt": [
@@ -4746,6 +4805,15 @@
       "crates/actor/testkit/src/test_kit_extension/test_kit_settings_test.rs#standalone_waits_use_the_same_factor_as_system_settings"
     ],
     "scope": "倍率ごとに試験の時間を倍率どおりに伸縮し、actor system の設定と同じ値になることを、複数の倍率と長さで照合する。"
+  },
+  "testkit-watch-requests": {
+    "mbt": [
+      "test-actor-watch"
+    ],
+    "quint": [
+      "crates/actor/testkit/specs/test_actor_watch.qnt#invariant"
+    ],
+    "scope": "TestKit and TestProbe tell the test actor a message for each watch and unwatch. The test actor acts on the requests in the order of the messages sent to it, an unwatch withdraws the watch asked before it, and a stopped test actor leaves the requests to dead letters."
   },
   "timeout-cancel-task": {
     "lean": [

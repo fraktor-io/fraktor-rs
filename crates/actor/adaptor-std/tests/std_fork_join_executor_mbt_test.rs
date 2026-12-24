@@ -55,7 +55,7 @@ use std::{
 };
 
 use fraktor_actor_adaptor_std::thread_pool::ForkJoinExecutorFactory;
-use fraktor_actor_port::{DispatcherExecutor, DispatcherExecutorFactory};
+use fraktor_actor_port::{DispatcherExecutor, DispatcherExecutorFactory, Runnable};
 use quint_connect::{
   runner::{run_test, Config, RunConfig},
   Config as DriverConfig, Driver, Result, State, Step,
@@ -146,7 +146,7 @@ thread_local! {
 /// Hands `pool` a callback that waits for commands. Returns whether the pool
 /// took it.
 fn submit(pool: &dyn DispatcherExecutor, task: i64, events: Sender<Event>) -> bool {
-  pool.execute(Box::new(move || hold(task, &events))).is_ok()
+  pool.execute(Runnable::new(move || hold(task, &events))).is_ok()
 }
 
 fn hold(task: i64, events: &Sender<Event>) {

@@ -26,16 +26,17 @@
 //! chosen for the actor changes.
 
 use core::error::Error;
-use fraktor_actor_port::executor::{ExecutorKind, ExecutorSettings};
+use fraktor_actor_port::executor::{ExecutorKind, ExecutorSettings, FixedPoolSize};
 use fraktor_testkit::test_kit_extension::TestTimeFactor;
 use std::collections::BTreeSet;
 use std::num::NonZeroUsize;
 use std::sync::{mpsc, Arc, Condvar, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_adaptor_std::{condvar::CondvarSignalFactory, thread_pool::ThreadPoolExecutorFactory};
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
+use fraktor_actor_kernel::kernel::actor::actor_system::configuration::FatalErrorSettings;
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
 use fraktor_actor_kernel::kernel::actor::deploy::{Deployer, DeploymentSection, NumberOfInstances, RouterSelection};
 use fraktor_actor_kernel::kernel::actor::dispatch_settings::{DispatchSettings, MailboxDefinition, MailboxKind};
@@ -537,8 +538,10 @@ fn pool_dispatcher_applies_own_parallelism_and_throughput_ahead_of_defaults() {
 #[test]
 fn config_only_dispatchers_apply_own_executor_settings_and_fallback_unset_fields() {
   let fj3 = ExecutorSettings::empty().with_parallelism_min(3).with_parallelism_max(3);
-  let tp3 =
-    ExecutorSettings::empty().with_executor(ExecutorKind::ThreadPool).with_fixed_pool_size(3).with_throughput(13);
+  let tp3 = ExecutorSettings::empty()
+    .with_executor(ExecutorKind::ThreadPool)
+    .with_fixed_pool_size(FixedPoolSize::Threads(3))
+    .with_throughput(13);
   let dispatchers = Dispatchers::new(vec![
     DispatcherConfig { id: "myapp.tp-disp".into(), kind: DispatcherKind::ForkJoin },
     DispatcherConfig { id: "myapp.partial-disp".into(), kind: DispatcherKind::Balancing },
@@ -648,10 +651,75 @@ fn pinned_dispatcher_ignores_executor_settings_parallelism_and_throughput() {
 // #88: partial override on `default-blocking-io-dispatcher` preserves `ThreadPool` and throughput 1 (`reference.conf:653-676`).
 #[test]
 fn builtin_blocking_io_partial_override_preserves_thread_pool_and_throughput() {
+  let three = ExecutorSettings::empty().with_fixed_pool_size(FixedPoolSize::Threads(3));
   let dispatchers = Dispatchers::with_defaults()
-    .with_executor_settings(DEFAULT_BLOCKING_IO_DISPATCHER_ID, ExecutorSettings::empty().with_fixed_pool_size(3))
+    .with_executor_settings(DEFAULT_BLOCKING_IO_DISPATCHER_ID, three)
     .with_executor(DEFAULT_DISPATCHER_ID, one_thread_factory(), Throughput::new(7));
   let mut system = custom_pooled_system(dispatchers, None, None);
   assert_eq!(system.lookup_dispatcher(DEFAULT_BLOCKING_IO_DISPATCHER_ID).unwrap().throughput(), Throughput::new(1));
   assert_eq!(observe_concurrent_threads(&mut system, DEFAULT_BLOCKING_IO_DISPATCHER_ID, 3).len(), 3);
+}
+
+/// A system whose only dispatcher besides the default one is `myapp.pool`, a
+/// `thread-pool-executor` with these settings. A fatal error of the system does
+/// not end the test process.
+fn system_with_pool(settings: ExecutorSettings) -> ActorSystem {
+  let dispatchers = Dispatchers::with_defaults()
+    .with_executor_settings("myapp.pool", settings.with_executor(ExecutorKind::ThreadPool))
+    .with_executor(DEFAULT_DISPATCHER_ID, one_thread_factory(), Throughput::new(5));
+  let setup = ActorSystemSetup::empty()
+    .with_setup(DispatcherPrerequisites::new(Arc::new(CondvarSignalFactory)))
+    .with_setup(FatalErrorSettings::new(false))
+    .with_setup(dispatchers);
+  ActorSystem::with_setup("DispatchersSpec", Arc::new(ChannelBoundary::new()), setup)
+}
+
+// #2399: a dispatcher sets how long its idle threads live (`AbstractDispatcher.scala:564-565`).
+#[test]
+fn the_idle_threads_of_a_dispatcher_end_after_its_own_keep_alive_time() {
+  let three = ExecutorSettings::empty().with_fixed_pool_size(FixedPoolSize::Threads(3));
+  let mut system = system_with_pool(three.with_keep_alive_time(Duration::from_millis(1)));
+  let first = observe_concurrent_threads(&mut system, "myapp.pool", 3);
+  assert_eq!(first.len(), 3);
+
+  let limit = Instant::now() + TestTimeFactor::from_env().dilated(Duration::from_secs(5));
+  while observe_concurrent_threads(&mut system, "myapp.pool", 1).is_subset(&first) {
+    assert!(Instant::now() < limit, "the threads {first:?} do not end");
+    thread::sleep(TestTimeFactor::from_env().dilated(Duration::from_millis(10)));
+  }
+}
+
+/// Tells that it started.
+struct Starts(mpsc::Sender<()>);
+
+impl Actor for Starts {
+  fn pre_start(&mut self, _: &mut ActorContext<'_>) -> Result<(), ActorError> {
+    self.0.send(())?;
+    Ok(())
+  }
+
+  fn receive(&mut self, _: &mut ActorContext<'_>, _: Message) -> Result<(), ActorError> {
+    Ok(())
+  }
+}
+
+// #2399: a dispatcher makes its pool at its first use (`Dispatcher.scala:52-54`), and only
+// there does the pool refuse a size of 0.
+#[test]
+fn a_dispatcher_without_a_thread_stops_the_system_at_its_first_actor_and_not_before() {
+  let zero = ExecutorSettings::empty().with_fixed_pool_size(FixedPoolSize::Threads(0));
+  let mut system = system_with_pool(zero);
+  assert!(system.lookup_dispatcher("myapp.pool").is_ok());
+  assert_eq!(observe_concurrent_threads(&mut system, DEFAULT_DISPATCHER_ID, 1).len(), 1);
+  assert!(!system.when_terminated().is_completed());
+
+  let (started, starts) = mpsc::channel();
+  let props = Props::new(move || Starts(started.clone())).with_dispatcher("myapp.pool");
+  system.try_actor_of(props, None).expect("the dispatcher is configured");
+  let limit = Instant::now() + TestTimeFactor::from_env().dilated(Duration::from_secs(5));
+  while !system.when_terminated().is_completed() {
+    assert!(Instant::now() < limit, "the system goes on without the actor's dispatcher");
+    thread::sleep(TestTimeFactor::from_env().dilated(Duration::from_millis(10)));
+  }
+  assert_eq!(starts.try_recv(), Err(mpsc::TryRecvError::Disconnected));
 }

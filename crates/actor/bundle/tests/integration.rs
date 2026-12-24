@@ -18,12 +18,14 @@
 
 mod support {
   mod circuit_breaker_identified_cases;
+  mod held_dispatcher;
   mod joined_threads_factory;
   mod split_mix64;
   mod stepped_scheduler;
   mod stepped_scheduler_advance;
 
   pub(super) use circuit_breaker_identified_cases::identified_cases;
+  pub(super) use held_dispatcher::HeldDispatcher;
   pub(super) use joined_threads_factory::{JoinedThreadsFactory, THREADS};
   pub(super) use split_mix64::SplitMix64;
   pub(super) use stepped_scheduler::SteppedScheduler;
@@ -245,6 +247,7 @@ mod no_logging_test;
 mod non_user_guardian_escalation_public_spec;
 mod optimal_resizer_stop_exploring_mbt_test;
 mod optimal_size_exploring_resizer_regression_test;
+mod outside_watch_test;
 mod pattern_spec;
 mod patterns_test;
 mod pinned_actor_spec;
@@ -328,6 +331,7 @@ mod switch_extra_test;
 mod switch_model_test;
 mod switch_spec;
 mod system_actor_of_test;
+mod system_end_wait_test;
 mod system_reentry_test;
 mod system_start;
 mod system_termination_test;

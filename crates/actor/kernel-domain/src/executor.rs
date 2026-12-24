@@ -21,6 +21,7 @@ mod calling_thread_lock_decision;
 mod fatal_delivery_state;
 mod permit_acquire_decision;
 mod pool_drain_decision;
+mod pool_drain_input;
 mod termination_settle_decision;
 mod termination_settle_input;
 
@@ -39,5 +40,6 @@ pub use calling_thread_lock_decision::CallingThreadLockDecision;
 pub use fatal_delivery_state::FatalDeliveryState;
 pub use permit_acquire_decision::PermitAcquireDecision;
 pub use pool_drain_decision::PoolDrainDecision;
+pub use pool_drain_input::PoolDrainInput;
 pub use termination_settle_decision::TerminationSettleDecision;
 pub use termination_settle_input::TerminationSettleInput;

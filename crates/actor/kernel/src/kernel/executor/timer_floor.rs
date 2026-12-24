@@ -16,7 +16,7 @@
 
 use core::time::Duration;
 
-use portable_atomic::{AtomicU64, Ordering};
+use portable_atomic::{AtomicBool, AtomicU64, Ordering};
 
 /// A lower bound of the earliest deadline among the executor's timers,
 /// readable without the executor's lock.
@@ -25,20 +25,34 @@ use portable_atomic::{AtomicU64, Ordering};
 /// it, and a look at the indexes sets it to the earliest deadline found
 /// there. A timer that is removed leaves it lower than the earliest, which
 /// costs one more look but never hides a due timer.
+///
+/// A caller that sleeps until the earliest timer is due has to hear of an
+/// earlier one ([`take_lowered`](Self::take_lowered)). It looks at the indexes
+/// before it sleeps, so the bound is exact then.
 pub(super) struct TimerFloor {
   nanos: AtomicU64,
+  lowered: AtomicBool,
 }
 
 impl TimerFloor {
   const NONE: u64 = u64::MAX;
 
   pub(super) const fn new() -> Self {
-    Self { nanos: AtomicU64::new(Self::NONE) }
+    Self { nanos: AtomicU64::new(Self::NONE), lowered: AtomicBool::new(false) }
   }
 
   /// Lowers the bound for a timer due at `deadline`.
   pub(super) fn lower(&self, deadline: Duration) {
-    self.nanos.fetch_min(Self::bound(deadline.as_nanos()), Ordering::Release);
+    let bound = Self::bound(deadline.as_nanos());
+    if self.nanos.fetch_min(bound, Ordering::Release) > bound {
+      self.lowered.store(true, Ordering::Release);
+    }
+  }
+
+  /// Returns whether a timer has become the earliest since this was last
+  /// asked.
+  pub(super) fn take_lowered(&self) -> bool {
+    self.lowered.load(Ordering::Acquire) && self.lowered.swap(false, Ordering::AcqRel)
   }
 
   /// Sets the bound to `earliest`, the earliest deadline the indexes hold.

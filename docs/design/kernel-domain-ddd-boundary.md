@@ -94,7 +94,7 @@ Do not move VOs without decision logic (plain enums or wrappers) by themselves. 
 | `executor/calling_thread_lock_decision.rs` | `CallingThreadLockDecision` | CallingThreadLock | Extracted |
 | `executor/fatal_delivery_state.rs` | `FatalDeliveryState` | FatalDelivery | Extracted |
 | `executor/permit_acquire_decision.rs` | `PermitAcquireDecision` | PermitAcquire | Hand-written model (`rust_paths` empty) |
-| `executor/pool_drain_decision.rs` | `PoolDrainDecision` | PoolDrain | Extracted |
+| `executor/pool_drain_decision.rs`, `pool_drain_input.rs` | `PoolDrainDecision`, `PoolDrainInput` | PoolDrain | Extracted |
 | `executor/termination_settle_decision.rs`, `termination_settle_input.rs` | `TerminationSettleDecision`, `TerminationSettleInput` | TerminationSettle | Extracted |
 | `receive_timeout/*` | `ReceiveTimeoutSetting`, `ReceiveTimeoutState`, `ReceiveTimeoutTask` | ReceiveTimeout | Extracted |
 | `routing/resizer_bounds.rs` | `ResizerBounds` | ResizerBounds | Hand-written model (`rust_paths` empty) |

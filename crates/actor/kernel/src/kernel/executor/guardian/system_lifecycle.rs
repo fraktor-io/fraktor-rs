@@ -92,6 +92,8 @@ pub(in super::super) struct SystemLifecycle {
   drive_context: Option<usize>,
   // Whether another context gave up a settle while the end was driven.
   drive_owed: bool,
+  // Whether the end may be able to move on from where its last drive left it.
+  drive_due: bool,
   // The context that drives the termination callbacks, when the host can
   // name it.
   callbacks_context: Option<usize>,
@@ -130,6 +132,7 @@ impl SystemLifecycle {
       terminating_system: false,
       drive_context: None,
       drive_owed: false,
+      drive_due: false,
       callbacks_context: None,
       callbacks_owed: false,
       fatal_delivery: FatalDeliveryState::Idle,
@@ -239,6 +242,7 @@ impl SystemLifecycle {
   pub(in super::super) fn reserve(&mut self) {
     self.attention.raise_end();
     self.termination_reserved = true;
+    self.drive_due |= self.end.is_none();
   }
 
   /// Records an explicit request to end the system, which the next drive
@@ -246,6 +250,7 @@ impl SystemLifecycle {
   pub(in super::super) fn request_end(&mut self) {
     self.attention.raise_end();
     self.end_requested = true;
+    self.drive_due |= self.end.is_none();
   }
 
   /// Returns whether an explicit request to end the system waits to start.
@@ -264,12 +269,38 @@ impl SystemLifecycle {
     self.terminating_system
   }
 
-  /// Records that `context` drives the ordinary end.
+  /// Returns whether `context` itself drives the ordinary end right now, so
+  /// that it cannot wait for the drive. A context is the driver's as in
+  /// [`owe_drive`](Self::owe_drive).
+  pub(in super::super) fn is_driven_by(&self, context: Option<usize>) -> bool {
+    self.terminating_system && self.drive_context == context
+  }
+
+  /// Records that a run of `context` has ended, or the termination callbacks it
+  /// ran. Either may let the end move on from where its last drive left it. What
+  /// the driver does while it drives, it sees by itself.
+  ///
+  /// A caller that waits for the end waits for both, and reads this afterwards
+  /// to tell an end it can drive on from one that waits for an answer from
+  /// outside.
+  pub(in super::super) fn mark_due(&mut self, context: Option<usize>) {
+    self.drive_due |= !self.is_driven_by(context);
+  }
+
+  /// Returns whether the end may be able to move on since its last drive
+  /// began.
+  pub(in super::super) const fn is_due(&self) -> bool {
+    self.drive_due
+  }
+
+  /// Records that `context` drives the ordinary end. What happens from here on
+  /// may make another drive due.
   pub(in super::super) fn begin_terminating(&mut self, context: Option<usize>) {
     self.attention.raise_end();
     self.terminating_system = true;
     self.drive_context = context;
     self.drive_owed = false;
+    self.drive_due = false;
   }
 
   /// Records that the ordinary end is no longer being driven.
@@ -294,11 +325,19 @@ impl SystemLifecycle {
 
   /// Lets go of the drive of the ordinary end, and returns whether another
   /// context gave up a settle while it was driven, so that the driver
-  /// settles once more (#2317).
-  pub(in super::super) const fn finish_drive(&mut self) -> bool {
+  /// settles once more (#2317). `unsettled` tells that the drive stopped
+  /// where another one may find more to do.
+  pub(in super::super) const fn finish_drive(&mut self, unsettled: bool) -> bool {
     let owed = self.drive_owed;
     self.end_terminating();
+    self.drive_due |= unsettled;
     owed
+  }
+
+  /// Returns whether `context` drives the termination callbacks, while they
+  /// are driven.
+  pub(in super::super) fn callbacks_are_driven_by(&self, context: Option<usize>) -> bool {
+    self.callbacks_context == context
   }
 
   /// Records that `context` drives the termination callbacks.
@@ -326,6 +365,7 @@ impl SystemLifecycle {
   /// the driving context itself is left to the drive and would be lost.
   pub(in super::super) fn finish_callbacks(&mut self) -> bool {
     self.attention.set_callbacks(false);
+    self.mark_due(self.callbacks_context);
     let owed = self.callbacks_owed;
     self.callbacks_owed = false;
     if owed && self.terminating_system {
@@ -381,6 +421,11 @@ impl SystemLifecycle {
   /// it after it has given the permit back.
   pub(in super::super) const fn defer_completion(&mut self) {
     self.pending_termination_completion = true;
+  }
+
+  /// Returns whether a completion is left to the outermost call.
+  pub(in super::super) const fn has_deferred_completion(&self) -> bool {
+    self.pending_termination_completion
   }
 
   /// Takes a completion left to the outermost call, and returns whether one

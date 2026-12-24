@@ -23,13 +23,12 @@
 //! What the system publishes when an executor refuses a mailbox twice.
 
 use alloc::{
-  boxed::Box,
   format,
   string::{String, ToString},
 };
 use core::any;
 
-use fraktor_actor_port::RejectedExecution;
+use fraktor_actor_port::{RejectedExecution, Runnable};
 
 use super::super::{
   dispatcher_execution_context::DISPATCHER_LOG_SOURCE,
@@ -96,7 +95,7 @@ impl SharedTables {
 
   /// An error of `source` whose cause is the executor's refusal.
   fn rejection(source: String, log_class: i32, message: &str) -> Error {
-    let refusal = RejectedExecution::new(Box::new(|| {}));
+    let refusal = RejectedExecution::new(Runnable::new(|| {}));
     let cause = String::from(any::type_name::<RejectedExecution>());
     Error::with_cause_and_message(cause, Some(refusal.to_string()), source, log_class, Some(message))
   }

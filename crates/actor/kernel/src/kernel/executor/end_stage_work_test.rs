@@ -20,8 +20,9 @@ use crate::kernel::actor::dispatch_settings::{MailboxKind, MailboxSemantics};
 use crate::kernel::actor::ActorContext;
 use crate::kernel::dispatch::message_queue::{ClassifiedEnvelope, MessageQueue, MessageQueueFactory, UnboundedQueue};
 use crate::kernel::dispatch::Throughput;
-use crate::kernel::executor::end_stage::{EndStage, SystemDown};
+use crate::kernel::executor::end_stage::EndStage;
 use crate::kernel::tests::StdLockFactory;
+use fraktor_actor_port::WakeSignal;
 use std::sync::mpsc::channel;
 
 fn system_on_a_pool(name: &str) -> (Arc<Executor>, HeldPool) {
@@ -72,22 +73,200 @@ fn a_stage_waits_for_work_that_another_context_has_in_hand() {
   assert!(executor.is_terminated(), "the end goes on once the work is over");
 }
 
-/// A function reference made after its branch was asked to stop holds the branch
-/// back. The last run of the branch stops it, and nobody settles after that run.
+/// The signal of a caller that has driven the end and waits for others now.
+/// Whenever it is raised, the caller looks from a thread of its own, and it
+/// sleeps again without doing anything.
+struct SleepsAgain {
+  executor: Weak<Executor>,
+  /// The epoch of the internal tasks from before the drive of the caller.
+  epoch: u64,
+  own: Weak<Self>,
+  found: Mutex<Option<PoolDrainDecision>>,
+}
+
+impl SleepsAgain {
+  fn waits_for(executor: &Arc<Executor>) -> Arc<Self> {
+    let caller = Arc::new_cyclic(|own| Self {
+      executor: Arc::downgrade(executor),
+      epoch: executor.pool_drain_epoch(),
+      own: own.clone(),
+      found: Mutex::default(),
+    });
+    caller.notify();
+    caller
+  }
+
+  /// What the last look has found.
+  fn found(&self) -> Option<PoolDrainDecision> {
+    *self.found.lock().unwrap()
+  }
+}
+
+impl WakeSignal for SleepsAgain {
+  fn notify(&self) {
+    let Some(executor) = self.executor.upgrade() else { return };
+    let signal: Arc<dyn WakeSignal> = self.own.upgrade().expect("the test holds the caller");
+    let epoch = self.epoch;
+    let look = move || {
+      executor.reservations().register(&signal);
+      executor.pool_drain_decision(epoch)
+    };
+    *self.found.lock().unwrap() = Some(thread::spawn(look).join().expect("the caller looks"));
+  }
+
+  fn wait(&self, _max: Duration) -> bool {
+    false
+  }
+}
+
+/// A run waits in its mailbox until the end of the system is asked for. A caller
+/// may wait before that, while the coordinated shutdown runs its phases, and it
+/// looks for work in the list only. The thread that moves the end on puts the run
+/// into the list, and an executor may leave it to the thread of that caller.
 #[test]
-fn the_last_settle_passes_a_reference_made_while_its_branch_stops() {
-  let (executor, pool) = system_on_a_pool("LateReference");
-  executor.try_spawn_system_actor(Props::new(|| Counter(Arc::default())), "child").unwrap();
+fn a_run_that_the_end_takes_out_of_its_mailbox_wakes_a_waiting_caller() {
+  let (executor, pool) = system_on_a_pool("RunInItsMailbox");
+  let actor = executor.try_spawn_user(Props::new(|| Counter(Arc::default())), None).unwrap();
   while pool.run_next() {}
+  actor.tell("message", actor.no_sender());
+  assert!(pool.take_ticket(), "the executor leaves the run to the thread of the caller");
 
   executor.begin_termination();
-  while stage_of(&executor) != Some(EndStage::SystemBranch(SystemDown::AfterHooks)) {
-    assert!(pool.run_next(), "the end reaches the branch of `/system`");
-  }
-  executor.function_ref("late", |_, _| {});
-  while pool.run_next() {}
+  let caller = SleepsAgain::waits_for(&executor);
+  assert!(pool.run_next(), "a thread of the pool moves the end on");
 
-  assert!(executor.is_terminated(), "the end goes on past the reference");
+  assert_eq!(caller.found(), Some(PoolDrainDecision::DrainQueued), "the caller finds the run in the list");
+}
+
+/// Does a step of the test and fails.
+struct Fails(Arc<Step>);
+
+impl Actor for Fails {
+  fn receive(&mut self, _context: &mut ActorContext<'_>, _message: Message) -> Result<(), ActorError> {
+    SteppedBoundary::do_once(&self.0);
+    Err(ActorError::message("expected"))
+  }
+}
+
+/// A failure that the user guardian decides comes into the list inside the run it
+/// comes from, and nobody can take it before that run has returned. So the return
+/// wakes the caller, which has slept again meanwhile.
+///
+/// `step` runs what the system has to do, one piece of work at a time, on another
+/// thread than the caller.
+fn a_failure_wakes_a_waiting_caller_when_its_run_returns(executor: &Arc<Executor>, step: impl Fn(&Executor) -> bool) {
+  let during_the_run = Arc::new(Step::default());
+  let in_the_actor = Arc::clone(&during_the_run);
+  let actor = executor.try_spawn_user(Props::new(move || Fails(Arc::clone(&in_the_actor))), None).unwrap();
+  while step(executor) {}
+
+  let (system, (asleep, looked)) = (Arc::downgrade(executor), channel());
+  *during_the_run.lock().unwrap() = Some(Box::new(move || {
+    let caller = SleepsAgain::waits_for(&system.upgrade().expect("the test holds the system"));
+    asleep.send((caller.found(), caller)).expect("the test holds the channel");
+  }));
+  actor.tell("message", actor.no_sender());
+  assert!(step(executor), "the actor runs, and nothing else");
+
+  let (first, caller) = looked.try_recv().expect("the caller has looked during the run");
+  assert_eq!(first, Some(PoolDrainDecision::WaitForWorkers), "the caller sleeps while the actor runs");
+  assert_eq!(caller.found(), Some(PoolDrainDecision::DrainQueued), "the caller finds the failure in the list");
+}
+
+#[test]
+fn a_failure_in_a_system_on_a_pool_wakes_a_waiting_caller() {
+  let (executor, pool) = system_on_a_pool("FailureOnAPool");
+  a_failure_wakes_a_waiting_caller_when_its_run_returns(&executor, |_| pool.run_next());
+}
+
+#[test]
+fn a_failure_in_a_system_without_a_pool_wakes_a_waiting_caller() {
+  let executor = hand_driven_executor("FailureByHand");
+  a_failure_wakes_a_waiting_caller_when_its_run_returns(&executor, |executor| executor.run_one());
+}
+
+/// A guardian takes what it is sent one at a time. So nobody can take the second
+/// message before the delivery of the first one is over, and a caller that took it
+/// for work of its own would look for it over and over.
+fn the_end_of_a_delivery_wakes_a_waiting_caller(executor: &Arc<Executor>, guardian: &ActorRef) {
+  for message in ["first", "second"] {
+    guardian.tell(message, guardian.no_sender());
+    executor.take_one_from_boundary();
+  }
+
+  let first = ManualExecutor::pop_any(&executor.manual).expect("a thread of the pool takes the first message");
+  let caller = SleepsAgain::waits_for(executor);
+  assert_eq!(caller.found(), Some(PoolDrainDecision::WaitForWorkers), "the caller sleeps during the delivery");
+  executor.run_task(first, None);
+
+  assert_eq!(caller.found(), Some(PoolDrainDecision::DrainQueued), "the caller finds the second message");
+}
+
+#[test]
+fn the_end_of_a_delivery_to_the_user_guardian_wakes_a_waiting_caller() {
+  let (executor, _pool) = system_on_a_pool("NextTurnOfUser");
+  the_end_of_a_delivery_wakes_a_waiting_caller(&executor, executor.user_guardian());
+}
+
+#[test]
+fn the_end_of_a_delivery_to_the_system_guardian_wakes_a_waiting_caller() {
+  let (executor, _pool) = system_on_a_pool("NextTurnOfSystem");
+  the_end_of_a_delivery_wakes_a_waiting_caller(&executor, &executor.system_guardian);
+}
+
+/// Without a pool only the callers of a system run its actors.
+#[test]
+fn a_message_in_a_system_without_a_pool_wakes_a_waiting_caller() {
+  let executor = hand_driven_executor("MessageByHand");
+  let actor = executor.try_spawn_user(Props::new(|| Counter(Arc::default())), None).unwrap();
+  executor.run_until_idle();
+
+  assert!(executor.reservations.try_acquire(), "another thread has a piece of work in hand");
+  let caller = SleepsAgain::waits_for(&executor);
+  assert_eq!(caller.found(), Some(PoolDrainDecision::WaitForWorkers), "the caller sleeps during that work");
+  actor.tell("message", actor.no_sender());
+
+  assert_eq!(caller.found(), Some(PoolDrainDecision::DrainQueued), "the caller finds the run of the actor");
+  executor.reservations.release();
+}
+
+/// An internal task, such as a step of the coordinated shutdown, is in no list of
+/// runs, and it does not count as live work.
+#[test]
+fn an_internal_task_wakes_a_waiting_caller_when_it_comes_and_when_it_ends() {
+  let (executor, _pool) = system_on_a_pool("InternalTask");
+  assert!(executor.reservations.try_acquire(), "another thread has a piece of work in hand");
+  let caller = SleepsAgain::waits_for(&executor);
+  assert_eq!(caller.found(), Some(PoolDrainDecision::WaitForWorkers), "the caller sleeps during that work");
+
+  executor.internal_task_executor.execute(Box::new(|| {}));
+  assert_eq!(caller.found(), Some(PoolDrainDecision::DrainQueued), "the caller finds the task");
+  executor.reservations.release();
+
+  executor.internal_task_executor.drain();
+  assert_eq!(caller.found(), Some(PoolDrainDecision::Redrive), "the end may go on after the task");
+}
+
+/// An actor of the calling-thread dispatcher stops inside the call that asks it.
+/// The drive of the end that makes this call has no other sign of the stop, so it
+/// looks at the stage once more. Here nobody has asked the actor before.
+#[test]
+fn a_stage_sees_an_actor_that_stops_inside_its_drive() {
+  let executor = hand_driven_executor("StopsInside");
+  executor.try_spawn_user(Props::new(|| Counter(Arc::default())).with_dispatcher("calling-thread"), None).unwrap();
+  executor.run_until_idle();
+
+  executor.begin_termination();
+  executor.inner.with(|s| {
+    let order = s.lifecycle.termination_order();
+    s.lifecycle.start_end(EndStage::UserBranch, order);
+    s.lifecycle.enter_stage();
+  });
+  executor.advance_termination();
+  assert_eq!(stage_of(&executor), Some(EndStage::Finish), "the drive goes on past the branch");
+
+  Executor::lend(&executor, |_| ());
+  assert!(executor.is_terminated());
 }
 
 /// Each piece of work counts from its place in the list until its frame is

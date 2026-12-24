@@ -32,7 +32,7 @@ use std::{
 };
 
 use fraktor_actor_kernel::kernel::{actor::actor_system::ActorSystem, executor::ShardBoundary, message::Envelope};
-use fraktor_actor_port::{DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution};
+use fraktor_actor_port::{DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable};
 // Links the host this crate defines.
 use no_std_reentry_verify as _;
 
@@ -57,9 +57,9 @@ struct InlineExecutor {
 }
 
 impl DispatcherExecutor for InlineExecutor {
-  fn execute(&self, task: Box<dyn FnOnce() + Send>) -> Result<(), RejectedExecution> {
+  fn execute(&self, task: Runnable) -> Result<(), RejectedExecution> {
     self.ran.send((self.n, "runs a task")).unwrap();
-    task();
+    task.run();
     Ok(())
   }
 

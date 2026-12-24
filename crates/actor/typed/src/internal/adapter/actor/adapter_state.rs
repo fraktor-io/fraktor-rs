@@ -31,7 +31,7 @@ use spin::Mutex;
 
 use crate::{
   actor_ref::ActorRef,
-  context::ErasedMessageAdapter,
+  context::{EffectorScope, ErasedMessageAdapter},
   internal::{
     adapter::{
       pipe::PipeToSelfPoller,
@@ -66,6 +66,7 @@ pub(crate) struct ActorAdapterState<T: 'static> {
   typed_children: Arc<Mutex<TypedChildren>>,
   pub(crate) nested_on_failure: Vec<(usize, Box<dyn Any + Send>)>,
   pub(crate) pipe_poller: Option<Arc<PipeToSelfPoller>>,
+  pub(crate) effector_scope: EffectorScope,
   _message: PhantomData<fn(T)>,
 }
 
@@ -85,6 +86,7 @@ impl<T: 'static> ActorAdapterState<T> {
       typed_children: records.typed_children,
       nested_on_failure: Vec::new(),
       pipe_poller: None,
+      effector_scope: EffectorScope::default(),
       _message: PhantomData,
     }
   }

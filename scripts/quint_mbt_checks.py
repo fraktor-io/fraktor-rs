@@ -7,9 +7,12 @@ ActorSelection replays in one job exceeded the 15-minute (900 s) timeout.
 This runner splits the kernel MBT suite across SHARDS jobs via deterministic
 round-robin sharding in scripts/mbt_test_selection.py and assigns the smaller
 unsharded suites to specific shards:
-  - Shard 1: kernel-source-tests 1/3 + fraktor-testkit + fraktor-testkit-typed + fraktor-persistence-adaptor-std + fraktor-stream-kernel + fraktor-edge-kernel + fraktor-actor-adaptor-std + fraktor-persistence-adaptor-tokio + fraktor-persistence
-  - Shard 2: kernel-source-tests 2/3 + fraktor-remote-kernel + fraktor-actor-adaptor-embassy
-  - Shard 3: kernel-source-tests 3/3 + fraktor-persistence-kernel + fraktor-edge-adaptor-tokio + fraktor-actor (actor_selection_ask_mbt, auto_receive, balancing_team_pool_mbt, mailbox_contract)
+  - Shard 1: kernel-source-tests 1/6 + fraktor-testkit + fraktor-testkit-typed + fraktor-persistence-adaptor-std + fraktor-actor-adaptor-embassy + fraktor-persistence-typed
+  - Shard 2: kernel-source-tests 2/6 + fraktor-actor-adaptor-std + fraktor-edge-adaptor-tokio
+  - Shard 3: kernel-source-tests 3/6 + fraktor-edge-kernel + fraktor-persistence-adaptor-tokio + fraktor-persistence
+  - Shard 4: kernel-source-tests 4/6 + fraktor-stream-kernel + fraktor-actor (actor_selection_ask_mbt, auto_receive, balancing_team_pool_mbt, mailbox_contract, outside_watch_threads_mbt_test)
+  - Shard 5: kernel-source-tests 5/6 + fraktor-persistence-kernel
+  - Shard 6: kernel-source-tests 6/6 + fraktor-remote-kernel
 
 QUINT_SHARD and QUINT_SHARDS select the shard (matching scripts/ci_quint_parts.py).
 With --check-selection, the script runs scripts/mbt_test_selection.py check for
@@ -27,20 +30,21 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-SHARDS = 3
+SHARDS = 6
 UNIT_OWNERS: dict[str, int] = {
     "fraktor-testkit": 1,
     "fraktor-persistence-adaptor-std": 1,
-    "fraktor-stream-kernel": 1,
-    "fraktor-actor-adaptor-embassy": 2,
-    "fraktor-actor-adaptor-std": 1,
-    "fraktor-edge-adaptor-tokio": 3,
-    "fraktor-edge-kernel": 1,
-    "fraktor-persistence-adaptor-tokio": 1,
-    "fraktor-persistence": 1,
-    "fraktor-persistence-kernel": 3,
-    "fraktor-remote-kernel": 2,
-    "fraktor-actor": 3,
+    "fraktor-stream-kernel": 4,
+    "fraktor-actor-adaptor-embassy": 1,
+    "fraktor-actor-adaptor-std": 2,
+    "fraktor-edge-adaptor-tokio": 2,
+    "fraktor-edge-kernel": 3,
+    "fraktor-persistence-adaptor-tokio": 3,
+    "fraktor-persistence": 3,
+    "fraktor-persistence-kernel": 5,
+    "fraktor-persistence-typed": 1,
+    "fraktor-remote-kernel": 6,
+    "fraktor-actor": 4,
 }
 
 KERNEL_STEP = "quint-connect MBT"
@@ -72,17 +76,17 @@ UNSHARDED_SUITES: tuple[tuple[int, str, tuple[str, ...]], ...] = (
         ("cargo", "test", "-p", "fraktor-persistence-adaptor-std", "--test", "quint_replays", "--", "--ignored"),
     ),
     (
-        1,
+        4,
         "Stream kernel MBT",
         ("cargo", "test", "-p", "fraktor-stream-kernel", "--test", "quint_replays", "--", "--ignored"),
     ),
     (
-        1,
+        3,
         "Edge session and gateway proxy MBT",
         ("cargo", "test", "-p", "fraktor-edge-kernel", "--test", "edge_kernel", "_mbt_test::", "--", "--ignored"),
     ),
     (
-        2,
+        6,
         "Remote kernel MBT",
         (
             "cargo",
@@ -112,7 +116,7 @@ UNSHARDED_SUITES: tuple[tuple[int, str, tuple[str, ...]], ...] = (
         ),
     ),
     (
-        2,
+        1,
         "Embassy host signal MBT",
         (
             "cargo",
@@ -126,7 +130,7 @@ UNSHARDED_SUITES: tuple[tuple[int, str, tuple[str, ...]], ...] = (
         ),
     ),
     (
-        1,
+        2,
         "Std adaptor MBT",
         (
             "cargo",
@@ -137,15 +141,19 @@ UNSHARDED_SUITES: tuple[tuple[int, str, tuple[str, ...]], ...] = (
             "tracing",
             "--lib",
             "--test",
+            "runnable_mbt_test",
+            "--test",
             "std_fork_join_executor_mbt_test",
             "--test",
             "std_thread_pool_mbt_test",
+            "--test",
+            "std_thread_pool_factory_mbt_test",
             "--",
             "--ignored",
         ),
     ),
     (
-        1,
+        3,
         "Persistence Tokio driver MBT",
         (
             "cargo",
@@ -163,7 +171,7 @@ UNSHARDED_SUITES: tuple[tuple[int, str, tuple[str, ...]], ...] = (
         ),
     ),
     (
-        1,
+        3,
         "Persistence Tokio bundle cancel MBT",
         (
             "cargo",
@@ -174,17 +182,24 @@ UNSHARDED_SUITES: tuple[tuple[int, str, tuple[str, ...]], ...] = (
             "tokio",
             "--test",
             "tokio_persistence_bundle_cancel_mbt_test",
+            "--test",
+            "operation_timeouts",
             "--",
             "--ignored",
         ),
     ),
     (
-        3,
+        5,
         "Persistence kernel MBT",
         ("cargo", "test", "-p", "fraktor-persistence-kernel", "--test", "quint_replays", "--", "--ignored"),
     ),
     (
-        3,
+        1,
+        "Persistence typed effector MBT",
+        ("cargo", "test", "-p", "fraktor-persistence-typed", "--test", "effector", "--", "--ignored"),
+    ),
+    (
+        2,
         "Edge TCP gateway MBT",
         (
             "cargo",
@@ -199,7 +214,7 @@ UNSHARDED_SUITES: tuple[tuple[int, str, tuple[str, ...]], ...] = (
         ),
     ),
     (
-        3,
+        4,
         "Actor bundle MBT",
         (
             "cargo",
@@ -214,6 +229,8 @@ UNSHARDED_SUITES: tuple[tuple[int, str, tuple[str, ...]], ...] = (
             "balancing_team_pool_mbt",
             "--test",
             "mailbox_contract",
+            "--test",
+            "outside_watch_threads_mbt_test",
             "--",
             "--ignored",
         ),

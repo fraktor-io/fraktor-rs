@@ -369,7 +369,7 @@ fn a_runtime_that_stops_ends_every_open_call_and_keeps_the_order_of_the_writes()
 
 #[test]
 fn a_call_that_its_runtime_never_ran_ends_when_the_runtime_stops() {
-  let runtime = Builder::new_current_thread().build().expect("runtime");
+  let runtime = Builder::new_current_thread().enable_time().build().expect("runtime");
   let handle = runtime.handle().clone();
   let store = GatedStore::default();
   let mut supervisor = TokioTaskSupervisor::new(store.registry(), TokioDriver::new());

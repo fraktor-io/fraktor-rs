@@ -494,7 +494,10 @@ impl TestActorRef {
   /// Registers the wrapped actor as a watcher of `subject` and
   /// returns `subject`.
   ///
-  /// Mirrors `TestActorRef.watch`.
+  /// Mirrors `TestActorRef.watch`. The actor registers the watch in its own
+  /// run, which the calling-thread dispatcher makes before this method
+  /// returns. So an actor that already watches `subject` with a message of its
+  /// own (`watch_with`) fails, where Pekko throws at the caller.
   pub fn watch(&self, subject: &ActorRef) -> ActorRef {
     self.system.watch(&self.actor_ref, subject);
     subject.clone()

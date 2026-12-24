@@ -34,14 +34,15 @@ use fraktor_actor_kernel_domain::{
   actor::{Address, SelectionAnchor},
   dispatch::{mailbox::ClosedSystemMessageRoute, ActorExecutorPlacement, DefaultDispatcherPolicy},
   executor::{
-    CallingThreadLockDecision, FatalDeliveryState, PoolDrainDecision, TerminationSettleDecision, TerminationSettleInput,
+    CallingThreadLockDecision, FatalDeliveryState, PoolDrainDecision, PoolDrainInput, TerminationSettleDecision,
+    TerminationSettleInput,
   },
   supervision::{RestartHistory, RetryLimit, StrategySelection, StrategySelectionInput, SupervisionDirective},
 };
 use fraktor_actor_port::{
   supervision::{FailureCatcher, RunOutcome},
   sync::LockFactory,
-  Clock, DeadLetterTrampoline, DispatcherExecutor, DispatcherExecutorFactory,
+  Clock, DeadLetterTrampoline, DispatcherExecutor, DispatcherExecutorFactory, Runnable,
 };
 #[cfg(target_has_atomic = "64")]
 use portable_atomic::AtomicU64;
@@ -676,6 +677,10 @@ pub(crate) struct PendingUnsubscriberDebug {
   unsubscriber: ActorRef,
   recipients: DebugRecipients,
   event: Message,
+  /// Shows the publication to a caller that waits for the end of the system,
+  /// from where a call takes it out of the executor's tables until it has
+  /// finished or is back in the list.
+  in_motion: Option<DeferredCompletionGuard>,
 }
 
 /// What a publication leaves behind when it cannot finish on the
@@ -687,9 +692,12 @@ struct PublicationGuard(Option<PendingUnsubscriberDebug>);
 
 impl Drop for PublicationGuard {
   fn drop(&mut self) {
-    let Some(work) = self.0.take() else {
+    let Some(mut work) = self.0.take() else {
       return;
     };
+    // Dropped after the list has the rest, so that one of the two always
+    // shows it.
+    let _in_motion = work.in_motion.take();
     if let Some(manual) = work.manual.upgrade() {
       if work.recipients.with(|recipients| recipients.len() == 0) {
         manual.prepend(ManualTask::CompleteDebug(work.unsubscriber));
@@ -800,8 +808,8 @@ pub(super) struct ExecutorState {
   termination_callback_queue: VecDeque<(ActorRef, Vec<TerminationCallback>)>,
   driving_termination_callbacks: bool,
   /// Nesting depth of active deferred system termination completion frames per
-  /// execution context, so callbacks calling `terminate_and_run` never spin on
-  /// their own completion.
+  /// execution context, so callbacks calling `terminate_and_run` never wait
+  /// for their own completion.
   deferred_completion_contexts: BTreeMap<usize, usize>,
   /// Guard ensuring only one driver enters fatal `finish_termination` at a time.
   fatal_cleanup_in_progress: bool,
@@ -904,6 +912,20 @@ pub(super) struct ExecutorState {
   pub(super) ids_drawn_ahead: Vec<(ActorPath, u64)>,
 }
 
+/// What a caller that waits for the end of the system finds in
+/// [`ExecutorState`].
+struct EndLook {
+  /// Whether the caller is inside work that goes on only after it returns.
+  inside_own_work: bool,
+  /// Whether some context holds the end or closes the system.
+  held: bool,
+  /// Whether a call that unwound left the end to the next call into the
+  /// system.
+  left: bool,
+  /// Whether a drive may move the end on.
+  due: bool,
+}
+
 #[derive(Clone, Copy)]
 enum ExecutorTimer {
   ReceiveTimeout,
@@ -922,25 +944,33 @@ impl ExecutorState {
     self.active_runs == 0 && !self.driving_termination_callbacks
   }
 
-  fn has_other_active_runs(&self, context: usize) -> bool {
-    let own = self.run_frames.iter().filter(|(frame, _)| *frame == context).count();
-    self.active_runs > own
+  fn has_run_frame(&self, context: Option<usize>) -> bool {
+    let key = context.unwrap_or(0);
+    self.run_frames.iter().any(|(frame, _)| *frame == key)
   }
 
-  fn has_run_frame(&self, context: usize) -> bool {
-    self.run_frames.iter().any(|(frame, _)| *frame == context)
+  /// Returns whether `context` is inside work of the system that goes on only
+  /// after the context returns: a run, the drive of the end or of the
+  /// termination callbacks, or the close of the system.
+  fn is_inside_work_of(&self, context: Option<usize>) -> bool {
+    self.has_run_frame(context)
+      || self.deferred_completion_contexts.contains_key(&context.unwrap_or(0))
+      || self.lifecycle.is_driven_by(context)
+      || (self.driving_termination_callbacks && self.lifecycle.callbacks_are_driven_by(context))
   }
 
   /// Leaves the innermost run frame of `context`. A frame that holds a
   /// completion flag gives the flag up instead, and still counts.
-  fn leave_run_frame(&mut self, context: usize) -> Option<Arc<AtomicBool>> {
-    let index = self.run_frames.iter().rposition(|(frame, _)| *frame == context);
+  fn leave_run_frame(&mut self, context: Option<usize>) -> Option<Arc<AtomicBool>> {
+    let key = context.unwrap_or(0);
+    let index = self.run_frames.iter().rposition(|(frame, _)| *frame == key);
     let flag = index.and_then(|index| self.run_frames[index].1.take());
     if flag.is_none() {
       self.active_runs = self.active_runs.saturating_sub(1);
       if let Some(index) = index {
         self.run_frames.remove(index);
       }
+      self.lifecycle.mark_due(context);
     }
     flag
   }
@@ -1242,8 +1272,10 @@ impl Executor {
     // their sends pass the system's gate: once the system has terminated,
     // a send is dropped whatever the boundary's own `close` did.
     let routes_closed = Arc::new(AtomicBool::new(false));
+    let settle_attention = Arc::new(SettleAttention::new());
     let termination = TerminationFuture::new();
     let gate = BoundaryGate::new(Arc::clone(&routes_closed)).with_owner(Arc::clone(&owner));
+    let gate = gate.with_attention(Arc::clone(&settle_attention));
     let gate = gate.with_dead_letters(Arc::downgrade(&dead_letters));
     #[cfg(feature = "blocking-api")]
     let gate = gate.with_wait_drivers(Arc::clone(termination.wait_drivers()));
@@ -1269,9 +1301,8 @@ impl Executor {
     let manual = if user_guardian_provided { manual } else { manual.with_user_guardian(user_guardian.key()) };
     let manual = manual.with_owner(Arc::clone(&owner));
     let manual = manual.with_dead_letters(Arc::downgrade(&dead_letters));
-    let settle_attention = Arc::new(SettleAttention::new());
     let manual = manual.with_attention(Arc::clone(&settle_attention));
-    let reservations = Arc::new(ReservationTracker::new(&*locks));
+    let reservations = Arc::new(ReservationTracker::new(&*locks, Arc::clone(&settle_attention)));
     let manual = manual.with_reservations(Arc::clone(&reservations));
     #[cfg(feature = "blocking-api")]
     let manual = manual.with_wait_drivers(Arc::clone(termination.wait_drivers()));
@@ -1296,9 +1327,12 @@ impl Executor {
     let default_task_executor: Arc<dyn TaskExecutor> =
       Arc::from(Box::new(Arc::clone(&dispatcher_task_executor)) as Box<dyn TaskExecutor>);
     let internal_task_executor = InternalTaskExecutor::new(
+      self_handle.clone(),
       Arc::clone(&boundary),
       Arc::downgrade(&manual),
       Arc::downgrade(&dispatcher_task_executor),
+      Arc::clone(&reservations),
+      &*locks,
     );
     let timer_floor = Arc::new(TimerFloor::new());
     // Pekko creates `/system` with its strategy (`ActorRefProvider.scala:539`,
@@ -1392,20 +1426,7 @@ impl Executor {
     let runner = self_handle.clone();
     manual
       .install_calling_thread(CallingThreadRunner::new(move |run| SharedTables::run_on_calling_thread(&runner, run)));
-    let prerequisites = setup.get::<DispatcherPrerequisites>();
-    let waits = prerequisites.is_some();
-    if let Some(prerequisites) = prerequisites {
-      internal_task_executor.set_signals(Arc::clone(prerequisites.signals()));
-    }
-    let settler = self_handle.clone();
-    internal_task_executor.set_settle(Box::new(move || {
-      if let Some(executor) = settler.upgrade() {
-        Executor::lend(&executor, |executor| {
-          executor.settle_after_run();
-          executor.hand_boundary_to_pool();
-        });
-      }
-    }));
+    let waits = setup.get::<DispatcherPrerequisites>().is_some();
     let platform = SystemPlatform::read(&Arc::downgrade(&boundary), root.root().address().system());
     let coordinated_shutdown_settings = setup.get::<CoordinatedShutdownSettings>().cloned();
     let jvm_shutdown_hooks = setup.get::<ShutdownHooksSettings>().copied().unwrap_or_default().jvm_shutdown_hooks();
@@ -1697,11 +1718,11 @@ impl SharedTables {
   fn route_non_cell_system_message(&self, target: &ActorRef, message: SystemMessage) {
     match message {
       | SystemMessage::Watch { watchee, watcher } if target == &watcher && target != &watchee && self.owns(target) => {
-        self.add_external_watch(target, &watchee);
+        self.non_cell_watch(target, &watchee);
       },
       | SystemMessage::Unwatch { watchee, watcher } if target == &watcher && target != &watchee && self.owns(target) =>
       {
-        self.unwatch(target, &watchee);
+        self.non_cell_unwatch(target, &watchee);
       },
       | SystemMessage::Watch { watchee, watcher } => self.non_cell_add_watcher(target, watchee, watcher),
       | SystemMessage::Unwatch { watchee, watcher } => self.non_cell_rem_watcher(target, watchee, watcher),
@@ -1833,32 +1854,34 @@ impl SharedTables {
 
   /// Holds the watch beyond this invocation of the guardian's hook.
   ///
-  /// # Panics
+  /// # Errors
   ///
-  /// Panics, as Pekko's `checkWatchingSame` throws, when the guardian
+  /// Returns what Pekko's `checkWatchingSame` throws when the guardian
   /// already watches `target` with a different notice. The comparison runs
   /// the message type's own `PartialEq`, so it runs after the lock is
   /// released; the decision is then taken only if the registration it read
   /// is still the one in the table, and otherwise the registration is read
   /// again.
-  pub(crate) fn watch_as_user_guardian(&self, target: &ActorRef, mut notice: Option<WatchNotice>) {
+  pub(crate) fn watch_as_user_guardian(
+    &self,
+    target: &ActorRef,
+    mut notice: Option<WatchNotice>,
+  ) -> Result<(), IllegalStateException> {
     if self.is_user_guardian(target) {
-      return;
+      return Ok(());
     }
     loop {
       let Some(previous) = self.register_as_user_guardian(target, &mut notice) else {
         break;
       };
-      let same = WatchNotice::is_same(previous.as_ref(), notice.as_ref());
-      if !self.user_guardian_registration_is(target, previous.as_ref()) {
-        continue;
+      let same = WatchNotice::check_watching_same(self.user_guardian(), target, previous.as_ref(), notice.as_ref());
+      if self.user_guardian_registration_is(target, previous.as_ref()) {
+        same?;
+        break;
       }
-      if !same {
-        WatchNotice::fail_watching_same(self.user_guardian(), target, previous.as_ref(), notice.as_ref());
-      }
-      break;
     }
     self.drain_user_guardian_watch_commands();
+    Ok(())
   }
 
   /// Registers the guardian's watch of `target` with `notice`, or returns
@@ -1895,13 +1918,18 @@ impl SharedTables {
     })
   }
 
+  /// Returns whether the built-in user guardian watches `target`.
+  pub(crate) fn user_guardian_is_watching(&self, target: &ActorRef) -> bool {
+    self.inner.with(|s| self.user_guardian_registration(s, target).is_some())
+  }
+
   fn user_guardian_registration<'a>(&self, s: &'a ExecutorState, target: &ActorRef) -> Option<&'a NonCellWatch> {
     s.non_cell_watching
       .iter()
       .find(|entry| self.is_user_guardian(&entry.watcher) && Self::same_watch_target(&entry.watchee, target))
   }
 
-  fn unwatch_as_user_guardian(&self, target: &ActorRef) {
+  pub(crate) fn unwatch_as_user_guardian(&self, target: &ActorRef) {
     let detached = self.inner.with(|s| {
       let pending = s.user_guardian_pending_watches.remove(&target.watch_key());
       let position = s
@@ -2349,8 +2377,13 @@ impl SharedTables {
     self.inner.with(|state| state.next_timer().map(|(deadline, _)| deadline))
   }
 
+  /// Returns how long it is until the first timer is due.
+  ///
+  /// This sets the floor of the deadlines to that timer, also when an earlier
+  /// one has gone. So whoever sets a timer that comes before it lowers the
+  /// floor, and a caller that sleeps until then hears of it.
   pub(crate) fn time_until_next_timer(&self) -> Option<Duration> {
-    let deadline = self.earliest_timer_deadline()?;
+    let (deadline, _) = self.inner.with(ExecutorState::next_timer_to_floor)?;
     self.now_opt().map(|now| deadline.saturating_sub(now))
   }
 
@@ -2369,13 +2402,6 @@ impl SharedTables {
   /// again.
   pub(super) fn fire_due_timers(&self) {
     self.fire_timers_due_by(&|now| (self.manual.pool().is_some() || !self.scheduler.needs_drive()).then_some(now));
-  }
-
-  /// [`fire_due_timers`](Self::fire_due_timers) for a call that runs mailboxes
-  /// until nothing is left. A timer that comes due meanwhile fires even while a
-  /// task of the wheel waits, because nobody may drive the system again soon.
-  fn fire_due_timers_in_drain(&self) {
-    self.fire_timers_due_by(&Some);
   }
 
   /// [`fire_due_timers`](Self::fire_due_timers), but up to the moment `latest`
@@ -2643,45 +2669,81 @@ impl SharedTables {
     self.internal_task_executor.completion_epoch()
   }
 
-  /// Returns whether the calling context is currently inside an active actor
-  /// run on this executor (#1224, #2242).
-  pub(crate) fn has_own_active_run(&self) -> bool {
-    let context = self.effective_context_key();
-    self.inner.with(|s| s.has_run_frame(context))
-  }
-
-  /// Decides whether pool-backed draining should drain queued tasks, wait for
-  /// in-flight workers, re-drive the executor, or finish as idle.
+  /// Decides what a caller that waits for the end of the system, and drives it
+  /// with [`run_end_until_idle`](Self::run_end_until_idle), does next:
+  /// `observed_epoch` is the [`pool_drain_epoch`](Self::pool_drain_epoch) from
+  /// before its last drive.
   ///
-  /// A system that has not closed is not idle while another context moves its
-  /// end on: it is ready to close, another context drives the end, or holds
-  /// work. The close is made where a drive returns with no run active, and a
-  /// run of another context, such as the ticket of a pinned executor, can hold
-  /// it past the caller's own return (#2486).
+  /// The caller waits as long as a piece of work is live or another context
+  /// holds the end, and drives the system only when that can move the end on.
+  /// A run of another context, such as the ticket of a pinned executor, can
+  /// hold the close past the caller's own drive (#2486). Inside work of the
+  /// system that goes on only after the caller returns, it never waits,
+  /// because it would wait for itself (#1224, #2242).
+  ///
+  /// What it reads, it reads in the order in which work moves, so nothing
+  /// passes it by. An envelope goes from the boundary through the hands of
+  /// the context that polls into the list, where it counts as live work, and
+  /// a piece of work that has ended meanwhile has marked the end due inside
+  /// `inner`, or has moved the epoch of the internal tasks, which come last.
   pub(crate) fn pool_drain_decision(&self, observed_epoch: u64) -> PoolDrainDecision {
-    // A drive that has let go of the end has left it ready to close by then.
-    let end_moves_elsewhere =
-      !self.is_terminated() && (self.end_is_held_elsewhere() || self.inner.with(|s| s.lifecycle.is_finish_ready()));
-    self.internal_task_executor.drain_decision(observed_epoch, end_moves_elsewhere)
+    let context = self.effective_context_id();
+    let listed = self.manual.has_any_runnable() || self.has_unsubscriber_debug();
+    let posted = !self.is_terminated() && self.boundary.has_pending();
+    let poller = self.boundary_poll_owner.load(Ordering::Acquire);
+    let polls_itself = poller == self.boundary_poller_key();
+    let live_work = self.reservations.live();
+    let completed = self.termination.is_completed();
+    let end = self.inner.with(|s| self.look_at_end(s, context, live_work == 0, completed));
+    let internal = self.internal_task_executor.look();
+    PoolDrainDecision::decide(PoolDrainInput {
+      work_waits: listed || (posted && !polls_itself) || internal.queued,
+      inside_own_work: polls_itself || end.inside_own_work || internal.own_deferred,
+      live_work,
+      in_flight_workers: internal.in_flight,
+      // What another context does outside the tables cannot move an end on
+      // that is complete, so a subscriber it still calls holds nobody up.
+      deferred_completions: if completed { 0 } else { internal.deferred },
+      end_held: poller != 0 || end.held,
+      end_left: end.left,
+      end_due: end.due,
+      completed_since_drive: internal.completed_epoch != observed_epoch,
+    })
   }
 
-  /// Returns whether another context drives the end or holds work, for a
-  /// caller that is in no run and finds no task it can take. The work may be a
-  /// task on its way from the list into its run frame, so the count is read
-  /// before the frames.
-  fn end_is_held_elsewhere(&self) -> bool {
-    self.reservations.live() > 0 || self.end_is_driven_elsewhere()
+  /// Reads what the tables tell a caller in `context` about the end.
+  /// `completed` is whether the end was complete before this look.
+  fn look_at_end(&self, s: &ExecutorState, context: Option<usize>, no_work: bool, completed: bool) -> EndLook {
+    let closed = self.is_terminated();
+    EndLook {
+      inside_own_work: s.is_inside_work_of(context),
+      held: s.active_runs > 0
+        || s.driving_termination_callbacks
+        || s.lifecycle.is_terminating()
+        || s.fatal_cleanup_in_progress
+        || (closed && !completed),
+      left: s.lifecycle.has_deferred_completion()
+        || !s.drained_system_callbacks.is_empty()
+        || (self.fatal.load(Ordering::Acquire) && s.active_runs == 0 && !s.fatal_cleanup_in_progress),
+      due: !closed
+        && match s.termination_settle_decision(false, no_work) {
+          | TerminationSettleDecision::DriveFatalShutdown | TerminationSettleDecision::FinishSystem => true,
+          | TerminationSettleDecision::AdvanceEnd => s.lifecycle.is_due(),
+          | TerminationSettleDecision::Idle => false,
+        },
+    }
   }
 
-  /// Returns whether another context drives the end or is in a run frame.
-  fn end_is_driven_elsewhere(&self) -> bool {
-    let context = self.effective_context_key();
-    self.inner.with(|s| s.lifecycle.is_terminating() || s.has_other_active_runs(context))
+  /// Returns the count of the system's live work, where a caller that waits
+  /// for the end sleeps.
+  pub(crate) fn reservations(&self) -> &ReservationTracker {
+    &self.reservations
   }
 
-  /// Waits outside the system permit for in-flight pool workers to complete.
-  pub(crate) fn wait_for_pool_workers(&self, observed_epoch: u64) {
-    self.internal_task_executor.wait_for_workers(observed_epoch);
+  /// Wakes the callers that wait for the end of the system, so that they look
+  /// again.
+  pub(super) fn wake_waiters(&self) {
+    self.reservations.wake();
   }
 
   fn enter_deferred_completion(&self) -> DeferredCompletionGuard {
@@ -2694,14 +2756,6 @@ impl SharedTables {
       *s.deferred_completion_contexts.entry(context).or_insert(0) += 1;
     });
     DeferredCompletionContextGuard { shared: self, context }
-  }
-
-  /// Returns whether the current execution context owns synchronous teardown
-  /// (`stop_all` / `boundary.close`) or deferred system termination callbacks,
-  /// so reentrant `terminate_and_run` never spins waiting on itself.
-  pub(crate) fn is_in_deferred_completion(&self) -> bool {
-    let context = self.effective_context_key();
-    self.inner.with(|s| s.deferred_completion_contexts.get(&context).copied().unwrap_or(0) > 0)
   }
 
   /// Installs the strategy the user guardian applies to the top-level actors.
@@ -2751,7 +2805,7 @@ impl SharedTables {
   /// complete, and the end of the system is reserved once the user branch
   /// is empty. Nothing is decided while the ordinary termination already
   /// drives the branches itself.
-  pub(super) fn check_guardian_branch_progress(&self) {
+  fn check_guardian_branch_progress(&self) {
     let (ending, system_ready, user_stopping) = self.inner.with(|s| {
       (
         s.lifecycle.end().is_some(),
@@ -3634,7 +3688,7 @@ impl SharedTables {
       | SystemMessage::Failed(failure) => self.handle_failed(cell, mailbox, *failure),
       | SystemMessage::Terminate => self.handle_terminate(cell, mailbox),
       | SystemMessage::Supervise { child } => self.handle_supervise(&cell.self_ref(), &child),
-      | SystemMessage::Watch { watchee, watcher } => self.add_watcher(cell, watchee, watcher),
+      | SystemMessage::Watch { watchee, watcher } => self.add_watcher(cell, mailbox, watchee, watcher),
       | SystemMessage::Unwatch { watchee, watcher } => self.rem_watcher(cell, watchee, watcher),
       | SystemMessage::DeathWatchNotification { actor, existence_confirmed, address_terminated } => {
         self.watched_actor_terminated(cell, mailbox, actor, existence_confirmed, address_terminated);
@@ -3685,7 +3739,7 @@ impl SharedTables {
   }
 
   /// Handles `Watch` in the run of `cell` (Pekko's `DeathWatch.addWatcher`).
-  fn add_watcher(&self, cell: &mut ActorCell, watchee: ActorRef, watcher: ActorRef) {
+  fn add_watcher(&self, cell: &mut ActorCell, mailbox: &Mailbox<ActorCell>, watchee: ActorRef, watcher: ActorRef) {
     let self_ref = cell.self_ref();
     let watchee_self = watchee == self_ref;
     let watcher_self = watcher == self_ref;
@@ -3695,7 +3749,7 @@ impl SharedTables {
         self.publish_debug(&self_ref, &format!("now watched by {watcher}"));
       }
     } else if !watchee_self && watcher_self {
-      self.cell_watch(cell, &watchee);
+      self.cell_watch(cell, mailbox, &watchee);
     }
   }
 
@@ -3716,22 +3770,35 @@ impl SharedTables {
 
   /// Registers `cell` as a watcher of `watchee` and sends the `Watch`.
   ///
-  /// # Panics
-  ///
-  /// Panics, as Pekko's `checkWatchingSame` throws, when `cell` already
-  /// watches `watchee` with a custom notice.
-  fn cell_watch(&self, cell: &mut ActorCell, watchee: &ActorRef) {
+  /// Fails `cell` when it already watches `watchee` with a message of its
+  /// own: what Pekko's `checkWatchingSame` throws fails the actor that handles
+  /// the `Watch` (`ActorCell.scala:542-543`).
+  fn cell_watch(&self, cell: &mut ActorCell, mailbox: &Mailbox<ActorCell>, watchee: &ActorRef) {
     let self_ref = cell.self_ref();
-    if watchee == &self_ref {
-      return;
-    }
     let key = watchee.watch_key();
-    if let Some((_, previous)) = cell.death_watch_mut().watching_entry(&key) {
-      WatchNotice::check_watching_same(&self_ref, watchee, previous.as_ref(), None);
+    let Some((_, previous)) = cell.death_watch_mut().watching_entry(&key) else {
+      cell.death_watch_mut().insert_watching(key, watchee.clone(), None);
+      self.send_system_message(watchee, SystemMessage::Watch { watchee: watchee.clone(), watcher: self_ref });
       return;
-    }
-    cell.death_watch_mut().insert_watching(key, watchee.clone(), None);
-    self.send_system_message(watchee, SystemMessage::Watch { watchee: watchee.clone(), watcher: self_ref });
+    };
+    let Err(error) = WatchNotice::check_watching_same(&self_ref, watchee, previous.as_ref(), None) else {
+      return;
+    };
+    let error = ActorError::from(error);
+    let cause_type = error.cause_type();
+    let failure = Failure {
+      child: self_ref,
+      kind: FailureKind::MessageHandling,
+      cause_name: cause_type,
+      message: Some(error.to_string()),
+      cause_type,
+      cause_payload: Some(ErrorCause::from_actor_error(error)),
+      original_actor: None,
+      initialization_path: None,
+      restart_cause: None,
+      escalation: false,
+    };
+    self.handle_invoke_failure(cell, mailbox, failure, &[]);
   }
 
   /// Removes `cell`'s watch on `watchee` and sends the `Unwatch`.
@@ -4572,22 +4639,16 @@ impl SharedTables {
     drop(notices);
   }
 
-  /// Releases the target-side registration shared by both watch APIs. The
-  /// `Unwatch` of a function reference follows a `Watch` that its target has not
-  /// handled yet, so it goes first and ends both watches of that target.
+  /// Sends one `Unwatch` to each target that either watch API holds for a watcher,
+  /// as a `FunctionRef` that stops does (`ActorRef.scala:899-922`).
   pub(super) fn release_non_cell_watches(&self, ordinary: Vec<NonCellWatch>, functions: Vec<(ActorRef, ActorRef)>) {
     let mut released = BTreeSet::new();
-    for (watcher, watchee) in functions {
+    let ordinary = ordinary.into_iter().map(|watch| (watch.watcher, watch.watchee));
+    for (watcher, watchee) in ordinary.chain(functions) {
       if released.insert((watcher.watch_key(), watchee.watch_key())) {
         let target = watchee.clone();
         self.send_system_message(&target, SystemMessage::Unwatch { watchee, watcher });
       }
-    }
-    for NonCellWatch { watcher, watchee, message } in ordinary {
-      if released.insert((watcher.watch_key(), watchee.watch_key())) {
-        self.remove_target_side_now(&watchee, &watcher);
-      }
-      drop(message);
     }
   }
 
@@ -4633,6 +4694,7 @@ impl SharedTables {
     if !owns_queue {
       return;
     }
+    let _wake = WakeWaiters { shared: self };
     let mut owed = false;
     let outcome = execution_host::catch_unwind(|| {
       let mut driver = TerminationCallbackDriver { shared: self, owed: &mut owed, armed: true };
@@ -4732,42 +4794,30 @@ impl SharedTables {
     let _leaked = ManuallyDrop::new(later);
   }
 
-  /// Registers `watcher` to receive the `Terminated` notice of `target`.
+  /// Asks `watcher` to watch `target`.
+  ///
+  /// The `Watch` goes to the watcher, as Pekko sends the watch it asks for
+  /// on behalf of the system guardian (`ActorRefProvider.scala:624`): the
+  /// watcher registers it in its own run and sends the `Watch` of the watched
+  /// actor from there (the second branch of `DeathWatch.addWatcher`).
   pub(crate) fn watch(&self, watcher: &ActorRef, target: &ActorRef) {
-    if watcher != target && !self.owns(watcher) {
+    if watcher != target {
       self.send_system_message(watcher, SystemMessage::Watch { watchee: target.clone(), watcher: watcher.clone() });
-      return;
     }
-    self.add_external_watch(watcher, target);
   }
 
-  fn add_external_watch(&self, watcher: &ActorRef, target: &ActorRef) {
+  /// Registers `watcher`, a reference without a mailbox, as a watcher of
+  /// `target` and sends the `Watch`. Fails the guardian, as
+  /// [`cell_watch`](Self::cell_watch) fails an actor, when it already watches
+  /// `target` with a message of its own.
+  fn non_cell_watch(&self, watcher: &ActorRef, target: &ActorRef) {
     if self.is_user_guardian(watcher) {
-      self.watch_as_user_guardian(target, None);
-      return;
-    }
-    if watcher == target {
-      return;
-    }
-    if self.is_local(watcher) {
-      if let Some(mailbox) = watcher.mailbox_endpoint() {
-        let mailbox = Arc::clone(mailbox);
-        let key = target.watch_key();
-        let existing = mailbox.watching_entry(&key);
-        let Some(existing) = existing else {
-          self.send_system_message(watcher, SystemMessage::Watch { watchee: target.clone(), watcher: watcher.clone() });
-          return;
-        };
-        if let Some((_, previous)) = existing {
-          WatchNotice::check_watching_same(watcher, target, previous.as_ref(), None);
-          return;
-        }
-        mailbox.insert_watching(key, target);
-        if !self.register_target_side_now(target, watcher) {
-          self.send_system_message(target, SystemMessage::Watch { watchee: target.clone(), watcher: watcher.clone() });
-        }
-        return;
+      if let Err(error) = self.watch_as_user_guardian(target, None) {
+        let error = ActorError::from(error);
+        let message = error.to_string();
+        self.guardian_failed(watcher, error.cause_type(), Some(&message), Some(ErrorCause::from_actor_error(error)));
       }
+      return;
     }
     let registered = self.inner.with(|s| {
       if self.is_stopped_own_function(s, watcher)
@@ -4781,58 +4831,9 @@ impl SharedTables {
       s.non_cell_watching.push(NonCellWatch { watcher: watcher.clone(), watchee: target.clone(), message: None });
       true
     });
-    if !registered {
-      return;
-    }
-    if !self.register_target_side_now(target, watcher) {
+    if registered {
       self.send_system_message(target, SystemMessage::Watch { watchee: target.clone(), watcher: watcher.clone() });
     }
-  }
-
-  /// Records `watcher` in the `watched_by` table of `target` when that table
-  /// can be written now, and returns whether it did.
-  fn register_target_side_now(&self, target: &ActorRef, watcher: &ActorRef) -> bool {
-    if self.is_local(target) {
-      if let Some(mailbox) = target.mailbox_endpoint() {
-        if mailbox.is_closed() || !mailbox.is_started() {
-          return false;
-        }
-        let mailbox = Arc::clone(mailbox);
-        let previous = mailbox.insert_watched_by(watcher.watch_key(), watcher);
-        if let Some(previous) = previous {
-          if previous.is_none() && self.is_debug_lifecycle() {
-            self.publish_debug(target, &format!("now watched by {watcher}"));
-          }
-          return true;
-        }
-        return false;
-      }
-    }
-    if target.is_detached() {
-      return true;
-    }
-    self.inner.with(|s| {
-      let live_function = s.function_refs.contains(target);
-      let untold_guardian = [
-        (self.user_guardian(), s.lifecycle.is_told(Guardian::User) || self.has_provided_user_guardian()),
-        (&self.system_guardian, s.lifecycle.is_told(Guardian::System)),
-        (&self.root_guardian, s.lifecycle.is_told(Guardian::Root)),
-      ]
-      .iter()
-      .any(|(guardian, told)| !*told && Self::same_watch_target(target, guardian));
-      if live_function || untold_guardian {
-        if watcher != target
-          && !s
-            .non_cell_watched_by
-            .iter()
-            .any(|(held, held_watcher)| Self::same_watch_target(held, target) && held_watcher == watcher)
-        {
-          s.non_cell_watched_by.push((target.clone(), watcher.clone()));
-        }
-        return true;
-      }
-      false
-    })
   }
 
   /// Returns whether `target` is one of this executor's three guardians and
@@ -4871,43 +4872,20 @@ impl SharedTables {
     self.notify_non_cell_watchers(guardian, true, false);
   }
 
-  /// Returns whether `watcher` watches `target`, reading the watcher's own
-  /// `watching` table.
-  pub(crate) fn is_watching(&self, watcher: &ActorRef, target: &ActorRef) -> bool {
-    if let Some(watching) = watcher.mailbox_endpoint().and_then(|mailbox| mailbox.is_watching(&target.watch_key())) {
-      return watching;
+  /// Asks `watcher` to stop watching `target`, in the watcher's own run as
+  /// [`watch`](Self::watch) does.
+  pub(crate) fn unwatch(&self, watcher: &ActorRef, target: &ActorRef) {
+    if watcher != target {
+      self.send_system_message(watcher, SystemMessage::Unwatch { watchee: target.clone(), watcher: watcher.clone() });
     }
-    self.inner.with(|s| {
-      s.non_cell_watching
-        .iter()
-        .any(|entry| &entry.watcher == watcher && Self::same_watch_target(&entry.watchee, target))
-    })
   }
 
-  /// Stops `watcher` from receiving the notice of `target`.
-  pub(crate) fn unwatch(&self, watcher: &ActorRef, target: &ActorRef) {
-    if watcher != target && !self.owns(watcher) {
-      self.send_system_message(watcher, SystemMessage::Unwatch { watchee: target.clone(), watcher: watcher.clone() });
-      return;
-    }
+  /// Removes the watch of `target` by `watcher`, a reference without a
+  /// mailbox, and sends the `Unwatch`.
+  fn non_cell_unwatch(&self, watcher: &ActorRef, target: &ActorRef) {
     if self.is_user_guardian(watcher) {
       self.unwatch_as_user_guardian(target);
       return;
-    }
-    if self.is_local(watcher) {
-      if let Some(mailbox) = watcher.mailbox_endpoint() {
-        let mailbox = Arc::clone(mailbox);
-        let key = target.watch_key();
-        let removed = mailbox.remove_watching(&key);
-        if let Some((watching, notice)) = removed {
-          self.account_for_removed_notice(notice.as_ref());
-          self.remove_target_side_now(target, watcher);
-          drop((watching, notice));
-          return;
-        }
-        self.send_system_message(watcher, SystemMessage::Unwatch { watchee: target.clone(), watcher: watcher.clone() });
-        return;
-      }
     }
     let (dropped, still_watched) = self.inner.with(|s| {
       let mut kept = Vec::with_capacity(s.non_cell_watching.len());
@@ -4926,126 +4904,54 @@ impl SharedTables {
     });
     drop(dropped);
     if !still_watched {
-      self.remove_target_side_now(target, watcher);
+      self.send_system_message(target, SystemMessage::Unwatch { watchee: target.clone(), watcher: watcher.clone() });
     }
-  }
-
-  /// Removes `watcher` from the `watched_by` table of `target` when it can be
-  /// written now, and otherwise sends the `Unwatch` so the target removes it.
-  fn remove_target_side_now(&self, target: &ActorRef, watcher: &ActorRef) {
-    if self.is_local(target) {
-      if let Some(mailbox) = target.mailbox_endpoint() {
-        if !mailbox.is_closed() {
-          let mailbox = Arc::clone(mailbox);
-          let removed = mailbox.remove_watched_by(&watcher.watch_key());
-          if let Some(removed) = removed {
-            if removed.is_some() && self.is_debug_lifecycle() {
-              self.publish_debug(target, &format!("no longer watched by {watcher}"));
-            }
-            return;
-          }
-        }
-      }
-    }
-    if target.is_detached() {
-      return;
-    }
-    let (handled, dropped) = self.inner.with(|s| {
-      let live_function = s.function_refs.contains(target);
-      let untold_guardian = [
-        (self.user_guardian(), s.lifecycle.is_told(Guardian::User) || self.has_provided_user_guardian()),
-        (&self.system_guardian, s.lifecycle.is_told(Guardian::System)),
-        (&self.root_guardian, s.lifecycle.is_told(Guardian::Root)),
-      ]
-      .iter()
-      .any(|(guardian, told)| !*told && Self::same_watch_target(target, guardian));
-      if live_function || untold_guardian {
-        let mut kept = Vec::with_capacity(s.non_cell_watched_by.len());
-        let mut dropped = Vec::new();
-        for pair in mem::take(&mut s.non_cell_watched_by) {
-          if Self::same_watch_target(&pair.0, target) && &pair.1 == watcher {
-            dropped.push(pair);
-          } else {
-            kept.push(pair);
-          }
-        }
-        s.non_cell_watched_by = kept;
-        (true, dropped)
-      } else {
-        (false, Vec::new())
-      }
-    });
-    drop(dropped);
-    if handled {
-      return;
-    }
-    self.send_system_message(target, SystemMessage::Unwatch { watchee: target.clone(), watcher: watcher.clone() });
   }
 
   /// Runs every mailbox that has work, and delivers every envelope that is
-  /// waiting at the boundary, until nothing is left.
+  /// waiting at the boundary, until nothing is left or a task of the wheel has
+  /// come due, which the caller runs without the system's permit.
   pub(crate) fn run_until_idle(&self) {
-    loop {
-      self.fire_due_timers_in_drain();
-      let polled = self.take_one_from_boundary();
-      // With no work left, the end of the system moves on; a stage it
-      // starts can give the drive more work.
-      let next = ManualExecutor::pop(&self.manual).or_else(|| {
-        self.advance_termination();
-        ManualExecutor::pop(&self.manual)
-      });
-      let Some(task) = next else {
-        if polled {
-          continue;
-        }
-        return;
-      };
-      self.run_task(task, None);
-      if self.has_unsubscriber_debug() {
-        return;
+    self.drive_until_idle(ManualExecutor::pop, || {
+      let due = self.scheduler.needs_drive();
+      if !due {
+        self.fire_due_timers();
       }
-    }
+      due
+    });
   }
 
   /// Runs every task that is left, also one an executor of the pools runs,
   /// until nothing is left, as a caller that must finish the end itself does.
-  /// The caller holds no work, so it waits for all work that others hold.
+  /// It does not wait for the work of other contexts:
+  /// [`pool_drain_decision`](Self::pool_drain_decision) tells the caller
+  /// whether some of it is left.
   pub(crate) fn run_end_until_idle(&self) {
-    self.drive_end_while(Self::end_is_held_elsewhere);
+    self.drive_until_idle(ManualExecutor::pop_any, || {
+      // The end of the system waits for no drive.
+      self.fire_timers_due_by(&Some);
+      false
+    });
   }
 
-  /// Drives the end as [`run_end_until_idle`](Self::run_end_until_idle) does.
-  /// A caller in no run goes round without a task while `waits` holds.
-  fn drive_end_while(&self, waits: fn(&Self) -> bool) {
-    loop {
-      self.fire_due_timers_in_drain();
+  /// Runs the tasks that `pop` finds until none is left or `stops`, which is
+  /// asked before each of them and fires the deadlines that are due, says so.
+  fn drive_until_idle(
+    &self,
+    pop: impl Fn(&Arc<ManualExecutor<ActorCell>>) -> Option<ReadyTask<ActorCell>>,
+    stops: impl Fn() -> bool,
+  ) {
+    while !stops() {
       let polled = self.take_one_from_boundary();
       // With no work left, the end of the system moves on; a stage it
       // starts can give the drive more work.
-      let next = ManualExecutor::pop_any(&self.manual).or_else(|| {
+      let next = pop(&self.manual).or_else(|| {
         self.advance_termination();
-        ManualExecutor::pop_any(&self.manual)
+        pop(&self.manual)
       });
       let Some(task) = next else {
         if polled {
           continue;
-        }
-        if !self.is_terminated() && !self.has_own_active_run() {
-          if waits(self) {
-            hint::spin_loop();
-            continue;
-          }
-          self.advance_termination();
-          if let Some(task) = ManualExecutor::pop_any(&self.manual) {
-            self.run_task(task, None);
-            if self.has_unsubscriber_debug() {
-              return;
-            }
-            continue;
-          }
-          if waits(self) {
-            continue;
-          }
         }
         return;
       };
@@ -5061,11 +4967,13 @@ impl SharedTables {
     if !self.has_unsubscriber_debug() {
       return None;
     }
-    self.inner.with(|s| {
+    let in_motion = self.enter_deferred_completion();
+    let next = self.inner.with(|s| {
       let next = s.pending_unsubscriber_debug.pop_front();
       self.unsubscriber_debug_waiting.store(!s.pending_unsubscriber_debug.is_empty(), Ordering::Release);
       next
-    })
+    });
+    next.map(|pending| PendingUnsubscriberDebug { in_motion: Some(in_motion), ..pending })
   }
 
   /// Returns whether an unsubscriber debug event waits to be published.
@@ -5286,11 +5194,16 @@ impl SharedTables {
     }
   }
 
+  /// Names the calling context in `boundary_poll_owner`, where 0 is nobody.
+  fn boundary_poller_key(&self) -> usize {
+    self.effective_context_key().saturating_add(1)
+  }
+
   /// Lets this context alone take envelopes from the boundary until it drops the
   /// guard. Returns `None` while another context does. A context that already
   /// has its turn goes on with it, or it would wait for itself.
   fn try_boundary_turn(&self) -> Option<BoundaryPollGuard<'_>> {
-    let owner = self.effective_context_key().saturating_add(1);
+    let owner = self.boundary_poller_key();
     match self.boundary_poll_owner.compare_exchange(0, owner, Ordering::Acquire, Ordering::Relaxed) {
       | Err(current) if current != owner => None,
       | entered => Some(BoundaryPollGuard { owner: &self.boundary_poll_owner, outermost: entered.is_ok() }),
@@ -5350,14 +5263,31 @@ impl SharedTables {
     }
   }
 
-  /// Lets a thread of the pool go on with the end of the system, once
-  /// something that a stage of it may have waited for has ended (#2370).
+  /// Lets a thread of the pool drive the end of the system, as Pekko's
+  /// dispatcher threads complete `terminate`: no further run or call into the
+  /// system has to follow (#2317, #2543). An executor that runs the task
+  /// inline leaves it to the caller's drive (#1229), and without a pool that
+  /// drive is all there is.
+  fn hand_end_to_pool(&self) {
+    if self.manual.pool().is_some() {
+      self.internal_task_executor.execute(Box::new(|| {}));
+    }
+  }
+
+  /// Lets the end of the system go on, once a place in the count of the live work
+  /// that a stage of it may have waited for has been given back outside every run.
   ///
-  /// A run goes on with the end where it returns, but a call into the system
-  /// does so only before its own work. Without a pool the end is left to the
-  /// caller's drive, as in [`begin_termination`](Self::begin_termination).
-  pub(super) fn hand_end_to_pool(&self) {
-    if self.settle_attention.needs_settle() && self.manual.pool().is_some() && !self.has_own_active_run() {
+  /// A run goes on with the end where it returns, and whoever drives the end
+  /// looks again by itself. Any other context leaves an empty internal task.
+  /// Behind that, a thread of the pool goes on with the end, or the caller that
+  /// drives the system by hand.
+  pub(crate) fn hand_end_on(&self) {
+    if self.is_terminated() || !self.settle_attention.needs_settle() {
+      return;
+    }
+    let context = self.effective_context_id();
+    let goes_on_itself = self.inner.with(|s| s.has_run_frame(context) || s.lifecycle.is_driven_by(context));
+    if !goes_on_itself {
       self.internal_task_executor.execute(Box::new(|| {}));
     }
   }
@@ -5847,19 +5777,24 @@ impl SharedTables {
       return;
     }
     self.inner.with(|s| s.lifecycle.request_end());
-    // With a pool, a thread of the pool drives the end from here, as Pekko's
-    // dispatcher threads complete `terminate`; without a further run or call
-    // into the system nothing else would (#2317). An executor that runs the
-    // task inline leaves it to the caller's drive (#1229).
-    if self.manual.pool().is_some() {
-      self.internal_task_executor.execute(Box::new(|| {}));
-    }
+    self.hand_end_to_pool();
   }
 
   /// Reserves the end of the system once a guardian has stopped: it starts
   /// after the work queued before it has run.
+  ///
+  /// A run goes on with the end where it returns. Whoever has stopped the
+  /// guardian from outside every run may not call into the system again, so a
+  /// thread of the pool goes on with it (#2543).
   fn reserve_termination(&self) {
-    self.inner.with(|s| s.lifecycle.reserve());
+    let context = self.effective_context_id();
+    let is_inside_a_run = self.inner.with(|s| {
+      s.lifecycle.reserve();
+      s.has_run_frame(context)
+    });
+    if !is_inside_a_run {
+      self.hand_end_to_pool();
+    }
   }
 
   /// Moves the ordinary end on as far as it can go without driving any work:
@@ -5919,11 +5854,11 @@ impl SharedTables {
       return false;
     }
     let context = self.effective_context_id();
-    let mut refused = Vec::new();
+    let mut gathered = None;
     let started = self.inner.with(|s| {
-      refused = self.gather_runs(s);
+      gathered = self.gather_runs(s);
       // The refused runs still count, and go as soon as this section ends.
-      let no_work = self.reservations.live() == refused.len();
+      let no_work = self.reservations.live() == gathered.as_ref().map_or(0, Vec::len);
       let decision = if owe {
         s.settle_decision_from(context, start_now, no_work)
       } else {
@@ -5947,7 +5882,7 @@ impl SharedTables {
       s.lifecycle.begin_terminating(context);
       Some(None)
     });
-    drop(refused);
+    self.leave_gathered(gathered);
     let Some(listener) = started else {
       return false;
     };
@@ -5961,6 +5896,7 @@ impl SharedTables {
       }
       self.stop(&listener);
     }
+    let mut unsettled = false;
     while let Some(end) = self.inner.with(|s| s.lifecycle.end()) {
       if !end.entered {
         // The stage counts as begun only once its entry has run, so an entry
@@ -5974,14 +5910,15 @@ impl SharedTables {
         // so with no work left it does not hold back the branches after it.
         let undeliverable = idle && matches!(end.stage, EndStage::UserNotices | EndStage::SystemNotices(_));
         if !undeliverable {
-          // With no work left the branch must still stop what has not been
-          // asked to: a reference made after the stage began, or an actor
-          // whose stop a recreation took back. A reference stops at once, and
-          // no other drive may come to see that the stage is complete then.
+          // With no work left the branch must still stop an actor whose stop
+          // a recreation took back. One of the calling-thread dispatcher stops
+          // at once, inside this call, and no other drive may come to see that
+          // the stage is complete then.
           if idle {
             self.stop_again(end.stage);
           }
           if !idle || !self.end_stage_complete(end.stage) {
+            unsettled = !idle;
             break;
           }
         }
@@ -5992,13 +5929,13 @@ impl SharedTables {
         | None => break,
       }
     }
-    let owed = self.inner.with(|s| s.lifecycle.finish_drive());
+    let owed = self.inner.with(|s| s.lifecycle.finish_drive(unsettled));
     fatal.disarm();
     owed
   }
 
-  /// Returns whether no work is left that may still move the stage the end is
-  /// at.
+  /// Returns whether nothing is left, for the context that drives the end,
+  /// that may still move the stage it is at.
   ///
   /// The boundary's envelopes are work too: a registration a stopping actor
   /// sends must reach its receiver before the stage moves on. A run can put an
@@ -6081,7 +6018,6 @@ impl SharedTables {
     for actor in actors.iter().filter(|actor| !self.is_terminating(actor)) {
       self.stop(actor);
     }
-    self.stop_branch_references(&guardian);
   }
 
   /// Returns whether `stage` is complete: its branch has stopped, the
@@ -6124,14 +6060,25 @@ impl SharedTables {
   /// section of `inner` it decides in. From the request on, a new run goes to
   /// the list by itself.
   ///
-  /// Returns the runs the list refused. The caller drops them outside
-  /// `inner`, because the last one can complete the end.
-  fn gather_runs(&self, state: &mut ExecutorState) -> Vec<MailboxRun<ActorCell>> {
+  /// Returns the runs the list refused, once it has moved the others. The
+  /// caller hands them to [`leave_gathered`](Self::leave_gathered).
+  fn gather_runs(&self, state: &mut ExecutorState) -> Option<Vec<MailboxRun<ActorCell>>> {
     if state.runs_gathered || self.manual.pool().is_none() || !self.settle_attention.is_end_raised() {
-      return Vec::new();
+      return None;
     }
     state.runs_gathered = true;
-    self.manual.gather(state.actors.values().map(|entry| &entry.mailbox))
+    Some(self.manual.gather(state.actors.values().map(|entry| &entry.mailbox)))
+  }
+
+  /// Drops the runs the list refused, and wakes the callers that wait for the
+  /// end: they look for work in the list only, and an executor may leave a run
+  /// to the thread of such a caller. Called outside `inner`, because the last
+  /// run can complete the end and wake those who wait for it.
+  fn leave_gathered(&self, gathered: Option<Vec<MailboxRun<ActorCell>>>) {
+    if let Some(refused) = gathered {
+      drop(refused);
+      self.wake_waiters();
+    }
   }
 
   /// Lets no run start and no message in from now on. Taking the state shows
@@ -6144,11 +6091,11 @@ impl SharedTables {
   /// has closed every mailbox would leave them behind (#105).
   ///
   /// Returns what [`gather_runs`](Self::gather_runs) does.
-  fn close_routes(&self, state: &mut ExecutorState) -> Vec<MailboxRun<ActorCell>> {
+  fn close_routes(&self, state: &mut ExecutorState) -> Option<Vec<MailboxRun<ActorCell>>> {
     self.settle_attention.raise_end();
-    let refused = self.gather_runs(state);
+    let gathered = self.gather_runs(state);
     self.routes_closed.store(true, Ordering::SeqCst);
-    refused
+    gathered
   }
 
   /// Closes the system once every stage of its end is done, no actor run is
@@ -6161,13 +6108,13 @@ impl SharedTables {
     if !self.settle_attention.needs_settle() {
       return;
     }
-    let refused = self.inner.with(|s| {
+    let closed = self.inner.with(|s| {
       let ready = s.termination_settle_decision(false, false) == TerminationSettleDecision::FinishSystem
         && s.lifecycle.take_finish_ready();
       ready.then(|| self.close_routes(s))
     });
-    if let Some(refused) = refused {
-      drop(refused);
+    if let Some(gathered) = closed {
+      self.leave_gathered(gathered);
       self.finish_termination();
     }
   }
@@ -6183,9 +6130,9 @@ impl SharedTables {
         None
       }
     });
-    if let Some(refused) = claimed {
+    if let Some(gathered) = claimed {
       let _guard = FatalCleanupGuard { shared: self };
-      drop(refused);
+      self.leave_gathered(gathered);
       self.finish_termination();
     }
   }
@@ -6247,6 +6194,8 @@ impl SharedTables {
       if s.actors.values().any(|entry| Self::path_under(&entry.self_ref.path(), guardian)) {
         return false;
       }
+      // Another thread can ask between the mark of a stop and its last section.
+      // The thread that stops the branch asks again when it has ended them all.
       if s
         .function_refs
         .iter()
@@ -6283,8 +6232,8 @@ impl SharedTables {
   fn stop_all(&self) {
     let _teardown_context = self.enter_teardown_context();
     let was_fatal = self.fatal.swap(false, Ordering::AcqRel);
-    let refused = self.inner.with(|s| self.close_routes(s));
-    drop(refused);
+    let gathered = self.inner.with(|s| self.close_routes(s));
+    self.leave_gathered(gathered);
     self.end_reply_deadlines_at_termination();
     self.close_user_guardian_watch();
     let unsubscriber_deaths = self.inner.with(|s| mem::take(&mut s.unsubscriber_deaths));
@@ -6611,11 +6560,11 @@ impl SharedTables {
     } else if let Err(payload) = catch_unwind(|| {
       self.begin_termination();
       self.advance_end(true, false);
-      // The count is no reason to wait here, as a run in it can wait for this
+      // This drive waits for nobody, as a run in the count can wait for this
       // thread: the next run of a calling-thread actor that the thread has in
       // hand, or a run that needs the mailbox the thread still holds. Pekko's
       // `terminate()` waits for no run (`ActorSystem.scala:1120-1135`).
-      self.drive_end_while(Self::end_is_driven_elsewhere);
+      self.run_end_until_idle();
     }) {
       execution_host::ignore_unwind(|| drop(payload));
       !self.is_terminated()
@@ -6660,6 +6609,7 @@ impl SharedTables {
       owner.call_once(|| tables.clone());
     }
     let gate = BoundaryGate::new(Arc::clone(&self.routes_closed)).with_owner(owner);
+    let gate = gate.with_attention(Arc::clone(&self.settle_attention));
     let gate = gate.with_dead_letters(self.dead_letters_weak());
     #[cfg(feature = "blocking-api")]
     let gate = gate.with_wait_drivers(Arc::clone(self.termination.wait_drivers()));
@@ -6820,6 +6770,7 @@ impl SharedTables {
       unsubscriber,
       recipients: recipients.clone(),
       event: Message::new(Debug::new(String::from("eventStreamUnsubscriber"), 0, &text)),
+      in_motion: None,
     };
     self.inner.with(|s| {
       s.debug_lanes.push(DebugLane { follow_up, waiting: Vec::new(), recipients });
@@ -7096,7 +7047,19 @@ impl SharedTables {
   /// parent run to fail in: the panic is published, and a child with an
   /// instance is resumed with the cause of its failure, while a child whose
   /// start failed is left as it is.
+  ///
+  /// `/system` decides nothing more once it has failed or stops. In Pekko it
+  /// is suspended then (`dungeon/FaultHandling.scala:200-203`, `:215-218`), so
+  /// it keeps the `Failed` aside (`ActorCell.scala:501-519`). Its end discards
+  /// what it has kept (`dungeon/FaultHandling.scala:274`,
+  /// `ActorCell.scala:741-742`) before `:548-550` sends the rest to the dead
+  /// letters, so no dead letter tells of the failure either.
   fn inline_decide(&self, cell: &mut ActorCell, failure: Failure, parent: ActorRef) {
+    let is_suspended = parent == self.system_guardian
+      && self.inner.with(|s| s.system_guardian_failure_claimed || s.lifecycle.is_down(Guardian::System));
+    if is_suspended {
+      return;
+    }
     let inputs = self.decision_inputs(&parent, &failure, false);
     match self.choose_decision(&failure, &inputs) {
       | Decision::Apply(directive, strategy, all_for_one) => {
@@ -8156,6 +8119,8 @@ impl Executor {
   /// Runs `work` on `executor`, settling deferred termination, fatal shutdown,
   /// and system termination callbacks outside locks (#1224).
   pub(crate) fn lend<R>(executor: &Executor, work: impl FnOnce(&Executor) -> R) -> R {
+    // Declared first, so it looks after everything the call does.
+    let _wake = WakeWaiters { shared: executor };
     let result = match catch_unwind(|| {
       if executor.fatal.load(Ordering::Acquire) {
         executor.finish_fatal_if_idle();
@@ -8218,7 +8183,7 @@ impl Executor {
   pub(super) fn ticket_maker(gate: Weak<Self>) -> TicketMaker<ActorCell> {
     Box::new(move |slot, named| {
       let gate = gate.clone();
-      Box::new(move || {
+      Runnable::new(move || {
         if let Some(gate) = gate.upgrade() {
           Self::run_pooled_ticket(&gate, slot, named);
         }
@@ -8236,6 +8201,39 @@ impl Executor {
       executor.take_unsubscriber_debug()
     });
     if let Some(publication) = pending {
+      publication.publish(Some(executor));
+    }
+  }
+
+  /// Moves the end of the system on where a thread of the pools has drained
+  /// the internal tasks, as it does where a run returns (#2317).
+  pub(super) fn settle_on_pool(executor: &Executor) {
+    Self::lend(executor, |executor| {
+      executor.settle_after_run();
+      executor.hand_boundary_to_pool();
+    });
+  }
+
+  /// Drives the system with `run`, and runs the internal tasks that wait
+  /// outside its permit, until neither finds more.
+  pub(crate) fn drain(executor: &Executor, run: impl Fn(&Executor)) {
+    loop {
+      executor.drain_internal_tasks();
+      Self::run_and_publish(executor, &run);
+      if !executor.has_internal_tasks() {
+        return;
+      }
+    }
+  }
+
+  /// Drives the system with `run`, and publishes each unsubscriber debug event
+  /// it stops for outside the system's permit before it goes on.
+  pub(crate) fn run_and_publish(executor: &Executor, run: impl Fn(&Executor)) {
+    let step = |executor: &Executor| {
+      run(executor);
+      executor.take_unsubscriber_debug()
+    };
+    while let Some(publication) = Self::lend(executor, step) {
       publication.publish(Some(executor));
     }
   }
@@ -8260,6 +8258,28 @@ impl Executor {
         },
         | None => callback(),
       }
+    }
+  }
+}
+
+/// Wakes the callers that wait for the end of the system when a call into it
+/// ends, also when it unwinds.
+///
+/// What such a caller waits for ends inside a call: a run or a task that ends
+/// wakes it by itself when it is the last one, and the rest, a drive, a
+/// callback, the close, a poll of the boundary, lets go before its call ends.
+/// While other work is live the caller only waits on, so nobody is woken,
+/// unless a timer has become the earliest one: the caller fires the timers.
+struct WakeWaiters<'a> {
+  shared: &'a SharedTables,
+}
+
+impl Drop for WakeWaiters<'_> {
+  fn drop(&mut self) {
+    let shared = self.shared;
+    if shared.settle_attention.has_sleepers() && (shared.reservations.live() == 0 || shared.timer_floor.take_lowered())
+    {
+      shared.wake_waiters();
     }
   }
 }
@@ -8307,8 +8327,10 @@ struct BoundaryPollGuard<'a> {
 
 impl Drop for BoundaryPollGuard<'_> {
   fn drop(&mut self) {
+    // A caller that waits for the end reads this without a lock, and the call
+    // that polls looks for a sleeper once it ends ([`SettleAttention`]).
     if self.outermost {
-      self.owner.store(0, Ordering::Release);
+      self.owner.store(0, Ordering::SeqCst);
     }
   }
 }
@@ -8365,19 +8387,19 @@ impl Drop for DeathReleaseGuard<'_> {
 
 pub(super) struct InRunGuard<'a> {
   shared: &'a SharedTables,
-  context: usize,
+  context: Option<usize>,
   left: bool,
 }
 
 impl<'a> InRunGuard<'a> {
   pub(super) fn try_enter(shared: &'a SharedTables) -> Option<Self> {
-    let context = shared.effective_context_key();
+    let context = shared.effective_context_id();
     let entered = shared.inner.with(|s| {
       if shared.routes_closed.load(Ordering::SeqCst) {
         return false;
       }
       s.active_runs += 1;
-      s.run_frames.push((context, None));
+      s.run_frames.push((context.unwrap_or(0), None));
       true
     });
     entered.then(|| Self { shared, context, left: false })

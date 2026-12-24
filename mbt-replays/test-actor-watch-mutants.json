@@ -1,0 +1,13 @@
+{
+  "spec": "crates/actor/testkit/specs/test_actor_watch.qnt",
+  "source": "crates/actor/testkit/src/test_kit/test_actor_watch_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-testkit",
+  "mode": "quint-connect",
+  "package": "fraktor-testkit",
+  "target": "fraktor_testkit",
+  "job": "quint",
+  "step": "quint-connect MBT",
+  "role": "negative",
+  "test": "test_kit::test_kit_base::tests::test_actor_watch_mbt_test::rust_rejects_traces_that_lose_the_order_or_a_request"
+}

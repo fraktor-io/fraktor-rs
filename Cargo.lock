@@ -552,6 +552,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "fraktor-persistence-typed"
+version = "0.0.0"
+dependencies = [
+ "fraktor-actor",
+ "fraktor-actor-kernel",
+ "fraktor-actor-port",
+ "fraktor-actor-typed",
+ "fraktor-persistence-domain",
+ "fraktor-persistence-kernel",
+ "fraktor-persistence-port",
+ "fraktor-persistence-testkit",
+ "fraktor-testkit-typed",
+ "quint-connect",
+ "serde",
+ "serde_json",
+ "spin",
+]
+
+[[package]]
 name = "fraktor-remote"
 version = "0.0.0"
 dependencies = [

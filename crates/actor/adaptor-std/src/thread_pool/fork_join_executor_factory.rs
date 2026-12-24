@@ -93,11 +93,12 @@ impl DispatcherExecutorFactory for ForkJoinExecutorFactory {
   }
 
   fn create_with_settings(&self, name: &str, settings: &ExecutorSettings) -> Box<dyn DispatcherExecutor> {
-    let threads = settings.resolve_threads(scaled_pool_size).unwrap_or(self.threads);
-    match settings.executor {
-      | Some(ExecutorKind::ThreadPool) => Box::new(ThreadPoolExecutor::new(name, ThreadPoolConfig::new(threads.get()))),
-      | Some(ExecutorKind::Default | ExecutorKind::ForkJoin) | None => Box::new(ForkJoinExecutor::new(name, threads)),
+    if settings.executor == Some(ExecutorKind::ThreadPool) {
+      let config = ThreadPoolConfig::new(self.threads.get()).with_settings(settings);
+      return Box::new(ThreadPoolExecutor::new(name, config));
     }
+    let threads = settings.resolve_parallelism(scaled_pool_size).unwrap_or(self.threads);
+    Box::new(ForkJoinExecutor::new(name, threads))
   }
 
   fn create_pinned(&self, name: &str) -> Box<dyn DispatcherExecutor> {

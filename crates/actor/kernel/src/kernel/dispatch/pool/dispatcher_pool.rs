@@ -20,7 +20,7 @@ use alloc::boxed::Box;
 use alloc::collections::BTreeMap;
 use alloc::vec::Vec;
 
-use fraktor_actor_port::{DispatcherExecutor, RejectedExecution};
+use fraktor_actor_port::{DispatcherExecutor, RejectedExecution, Runnable};
 
 use portable_atomic::{AtomicBool, AtomicUsize, Ordering};
 
@@ -93,7 +93,7 @@ impl PoolSlot {
 
   /// Runs `task` on the slot, trying once more when it is refused
   /// (`Dispatcher.executeTask`).
-  fn execute(&self, task: Box<dyn FnOnce() + Send>) -> Result<(), RejectedExecution> {
+  fn execute(&self, task: Runnable) -> Result<(), RejectedExecution> {
     match self {
       | Self::Fixed(executor) => match executor.execute(task) {
         | Ok(()) => Ok(()),
@@ -126,7 +126,7 @@ struct Slots {
 
 /// A piece of work a pool runs: it takes the permit of the system and runs
 /// one task of the dispatcher it was handed for.
-pub(crate) type Ticket = Box<dyn FnOnce() + Send>;
+pub(crate) type Ticket = Runnable;
 
 /// The executors of a system's dispatchers, by slot (#256, stage 5a of #234).
 ///
@@ -406,7 +406,7 @@ impl DispatcherPool {
   ///
   /// Returns `task` inside [`RejectedExecution`] when no default pool
   /// executor exists, or the executor refused it twice.
-  pub(crate) fn execute_default(&self, task: Box<dyn FnOnce() + Send>) -> Result<(), RejectedExecution> {
+  pub(crate) fn execute_default(&self, task: Runnable) -> Result<(), RejectedExecution> {
     match self.default_slot {
       | Some(slot) => self.execute_on(slot, task),
       | None => Err(RejectedExecution::new(task)),
@@ -422,7 +422,7 @@ impl DispatcherPool {
   ///
   /// Returns `task` inside [`RejectedExecution`] when `slot` has no executor,
   /// or the executor refused it twice.
-  pub(crate) fn execute_on(&self, slot: usize, task: Box<dyn FnOnce() + Send>) -> Result<(), RejectedExecution> {
+  pub(crate) fn execute_on(&self, slot: usize, task: Runnable) -> Result<(), RejectedExecution> {
     let entry = self.slots.with(|slots| slots.executors.get(&slot).map(PoolSlot::share));
     match entry {
       | Some(entry) => entry.execute(task),

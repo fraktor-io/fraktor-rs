@@ -19,6 +19,8 @@
 use std::io;
 use std::time::Duration;
 
+use fraktor_actor_port::Runnable;
+
 use super::{Next, ThreadPoolState};
 use crate::thread_pool::ThreadPoolConfig;
 
@@ -39,7 +41,7 @@ fn grow(state: &mut ThreadPoolState) -> u64 {
     started = Some(number);
     Ok(())
   };
-  assert!(!state.submit(Box::new(|| {}), start).unwrap(), "the task waits");
+  assert!(!state.submit(Runnable::new(|| {}), start).unwrap(), "the task waits");
   let number = started.expect("the pool starts a thread for the task");
   assert!(matches!(state.begin(number), Next::Run(_)), "the thread begins the task it was started for");
   number
@@ -47,7 +49,7 @@ fn grow(state: &mut ThreadPoolState) -> u64 {
 
 /// Hands over a task for which the pool starts no thread.
 fn queue_up(state: &mut ThreadPoolState) {
-  assert!(state.submit(Box::new(|| {}), |number| panic!("the pool starts the thread {number}")).unwrap());
+  assert!(state.submit(Runnable::new(|| {}), |number| panic!("the pool starts the thread {number}")).unwrap());
 }
 
 /// An operating system that starts no thread.
@@ -86,7 +88,7 @@ fn a_thread_whose_time_is_over_runs_the_task_that_came_meanwhile() {
 fn a_task_comes_back_when_its_thread_is_refused_also_beside_other_threads() {
   let mut state = new_state(3, true);
   let refused = |state: &mut ThreadPoolState, full| {
-    let rejection = state.submit(Box::new(|| {}), refuse).expect_err("the task waits for another thread");
+    let rejection = state.submit(Runnable::new(|| {}), refuse).expect_err("the task waits for another thread");
     assert_eq!(rejection.cause().expect("the system gave a reason").to_string(), "no thread is left");
     assert_eq!(state.is_at_full_throttle(), full, "the pool counts a thread that did not start");
   };

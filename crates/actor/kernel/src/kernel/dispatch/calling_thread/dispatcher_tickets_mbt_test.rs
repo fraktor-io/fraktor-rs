@@ -35,7 +35,7 @@ use alloc::{
 };
 use core::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 
-use fraktor_actor_port::{DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution};
+use fraktor_actor_port::{DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable};
 use serde::Deserialize;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 
@@ -71,7 +71,7 @@ impl MailboxCell for Probe {
   fn system_invoke(&mut self, _env: &mut (), _mailbox: &Mailbox<Self>, _message: SystemMessage) {}
 }
 
-type Task = Box<dyn FnOnce() + Send>;
+type Task = Runnable;
 
 /// The executor of the slot: it keeps the tickets it takes while it is open
 /// and refuses them while it is shut, and runs the hook it is given before it
@@ -80,7 +80,7 @@ type Task = Box<dyn FnOnce() + Send>;
 struct Keeper {
   open: AtomicBool,
   kept: spin::Mutex<VecDeque<Task>>,
-  hook: spin::Mutex<Option<Task>>,
+  hook: spin::Mutex<Option<Box<dyn FnOnce() + Send>>>,
 }
 
 impl DispatcherExecutor for Keeper {
@@ -126,7 +126,7 @@ fn a_panicking_lazy_factory_restores_the_mailbox_reservation() {
   );
   let manual = Arc::new(ManualExecutor::new(0, None, &SpinLockFactory));
   let pool = DispatcherPool::with_dispatchers(vec![dispatcher], Some(0), None, Box::new(|_| {}));
-  manual.install_pool(pool, Box::new(|_, _| Box::new(|| {})));
+  manual.install_pool(pool, Box::new(|_, _| Runnable::new(|| {})));
   let mailbox = mailbox(&manual);
   let submit = || {
     assert!(mailbox.status_for_replay().set_as_scheduled(), "the mailbox can reserve a new run");
@@ -258,7 +258,7 @@ impl Bench {
       Box::new(move |slot, _| {
         let weak = weak.clone();
         let into = Arc::clone(&into);
-        Box::new(move || {
+        Runnable::new(move || {
           if let Some(manual) = weak.upgrade() {
             match ManualExecutor::pop_for(&manual, slot) {
               | Some(task) => *into.lock() = Some(task),
@@ -370,7 +370,7 @@ impl Bench {
       },
       | "take" => {
         let ticket = self.keeper.kept.lock().pop_front().expect("the trace takes a ticket the executor kept");
-        ticket();
+        ticket.run();
         let taken = self.taken.lock().take().expect("the ticket took a task");
         let name = self.name_of(&taken.0);
         if name != "g" {
@@ -477,7 +477,7 @@ fn a_refusing_slot_does_not_hold_back_the_tickets_of_another() {
   let other = Arc::new(Keeper::default());
   let executors: Vec<Arc<dyn DispatcherExecutor>> = vec![Arc::clone(&shut) as _, Arc::clone(&other) as _];
   let pool = DispatcherPool::new(executors, None, Box::new(|_| {}));
-  manual.install_pool(pool, Box::new(|_, _| Box::new(|| {})));
+  manual.install_pool(pool, Box::new(|_, _| Runnable::new(|| {})));
   // The termination keeps the refused runs in the list, so each slot keeps
   // the ticket it is owed.
   manual.drive_by_hand();

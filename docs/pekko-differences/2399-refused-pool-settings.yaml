@@ -1,0 +1,20 @@
+category: 一時的（原典どおりに戻す）
+topic: What fails when a dispatcher cannot make its executor, such as a `thread-pool-executor` with a `fixed-pool-size` of 0
+pekko_source: >-
+  actor/src/main/scala/org/apache/pekko/dispatch/Dispatcher.scala:52-54,146-171,
+  actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:216-225,
+  actor/src/main/scala/org/apache/pekko/actor/dungeon/Children.scala:348-349,
+  actor/src/main/scala/org/apache/pekko/actor/dungeon/Dispatch.scala:130-153,
+  actor/src/main/scala/org/apache/pekko/actor/RepointableActorRef.scala:112-135,
+  actor/src/main/scala/org/apache/pekko/actor/ActorCell.scala:730-733 and
+  actor/src/main/scala/org/apache/pekko/actor/ActorRefProvider.scala:525-529,718-721
+current_behavior: >-
+  Both refuse the size at the first use of the dispatcher. In Pekko that fails the actor that starts the
+  new one: the user guardian for an actor of ActorSystem.actorOf, so the actor system terminates, and
+  the parent for a child, while the other actors go on. In fraktor it is a fatal error of the actor
+  system in both cases, so the process exits. With FatalErrorSettings off the actor system terminates
+  instead. For a child no actor gets another message, and the end waits for the next call of the system.
+issue: '#2399'
+resolution_plan: >-
+  #2399 makes it the failure of the actor that starts the new one.
+status: open

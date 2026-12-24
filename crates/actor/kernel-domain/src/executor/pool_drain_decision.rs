@@ -14,61 +14,50 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Pure decision for draining pool-backed internal tasks and deferred
-//! termination completions before `terminate_and_run` returns (#2242).
+//! Pure decision for a caller that waits for the end of a system whose work
+//! other contexts run as well (#2242, #2480).
 
-/// Action chosen when deciding whether pool-backed draining has reached a true
-/// idle state.
+use super::PoolDrainInput;
+
+/// Action chosen by a caller that waits for the end of the system, after it
+/// has looked at what is left.
 ///
-/// Mirrors `decidePoolDrain` in `crates/actor/bundle/specs/pool_drain_idle.qnt`.
+/// Mirrors `decidePoolDrain` in `crates/actor/bundle/specs/pool_drain_idle.qnt`
+/// and `decide` in `crates/actor/bundle/specs/system_end_waits.qnt`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PoolDrainDecision {
-  /// At least one internal task is still queued; pop and run it before
-  /// re-entering the executor.
+  /// Work waits that the caller runs by itself; drive the system.
   DrainQueued,
-  /// The queue is empty, but at least one other worker thread is still running
-  /// a popped internal task or deferred termination completion; wait without
-  /// holding the system permit and re-check.
+  /// Only other contexts can move the end on; sleep without holding the
+  /// system permit until one of them has done so, and look again.
   WaitForWorkers,
-  /// A worker completed an internal task or deferred completion since the
-  /// caller's last executor drive, or another context moves the end of the
-  /// system on; re-drive the executor before declaring idle.
+  /// Something has ended since the last drive, or a call that unwound left
+  /// something behind; drive the system again before declaring it idle.
   Redrive,
-  /// The queue is empty, no other worker is in-flight, no worker completed
-  /// new work since the last executor drive, and no other context moves the
-  /// end of the system on; draining is idle.
+  /// No context moves the end on any more, or the caller itself holds it up;
+  /// return.
   Idle,
 }
 
 impl PoolDrainDecision {
-  /// Decides whether pool-backed draining should drain queued tasks, wait for
-  /// in-flight workers, re-drive the executor, or finish as idle.
+  /// Decides what a caller that waits for the end of the system does next.
   ///
-  /// - `queue_empty`: whether the internal task queue currently holds no tasks.
-  /// - `in_flight_workers`: number of other worker contexts executing popped
-  ///   internal tasks.
-  /// - `deferred_completions`: number of other worker contexts finishing
-  ///   deferred termination callbacks / completion publication outside the
-  ///   system permit.
-  /// - `worker_completed_since_drive`: whether any worker finished an internal
-  ///   task or deferred completion since the caller's last executor drive.
-  /// - `end_moves_elsewhere`: whether the system has not closed while another
-  ///   context moves its end on: it is ready to close, another context drives
-  ///   the end, or a run of another context is active and closes or settles
-  ///   the end when it returns (#2486).
+  /// What an unwound call has left is taken up also by a caller inside its own
+  /// work, because the next call into the system does that by itself. Such a
+  /// caller never waits: the work it is inside goes on only after it returns.
+  /// While another context holds the end, the caller does not drive it either,
+  /// so it never looks for work over and over (#2486).
   #[must_use]
-  pub const fn decide(
-    queue_empty: bool,
-    in_flight_workers: usize,
-    deferred_completions: usize,
-    worker_completed_since_drive: bool,
-    end_moves_elsewhere: bool,
-  ) -> Self {
-    if !queue_empty {
+  pub const fn decide(input: PoolDrainInput) -> Self {
+    if input.work_waits {
       Self::DrainQueued
-    } else if in_flight_workers > 0 || deferred_completions > 0 {
+    } else if input.end_left {
+      Self::Redrive
+    } else if input.inside_own_work {
+      Self::Idle
+    } else if input.live_work > 0 || input.in_flight_workers > 0 || input.deferred_completions > 0 || input.end_held {
       Self::WaitForWorkers
-    } else if worker_completed_since_drive || end_moves_elsewhere {
+    } else if input.end_due || input.completed_since_drive {
       Self::Redrive
     } else {
       Self::Idle

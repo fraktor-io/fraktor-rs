@@ -1140,8 +1140,9 @@ mod close_cell_race {
   #[test]
   fn reservation_tracker_distinguishes_schedule_clone_from_again_move_and_drop() {
     use crate::kernel::dispatch::mailbox::ReservationTracker;
+    use crate::kernel::executor::SettleAttention;
 
-    let tracker = Arc::new(ReservationTracker::new(&SpinLockFactory));
+    let tracker = Arc::new(ReservationTracker::new(&SpinLockFactory, Arc::new(SettleAttention::new())));
     let executor = Arc::new(ManualExecutor::new(0, None, &SpinLockFactory));
     let queue = Arc::new(UnboundedQueue::new(&SpinLockFactory));
     let mailbox = Arc::new(

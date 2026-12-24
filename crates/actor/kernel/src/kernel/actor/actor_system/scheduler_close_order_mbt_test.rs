@@ -42,7 +42,7 @@ use std::thread;
 use std::time::Instant;
 
 use fraktor_actor_port::{
-  Clock, DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, WakeSignal, WakeSignalFactory,
+  Clock, DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable, WakeSignal, WakeSignalFactory,
 };
 use portable_atomic::{AtomicBool, AtomicU64, Ordering};
 use quint_connect::{Config, Driver, Result, State, Step};
@@ -94,11 +94,11 @@ struct CloseOrderState {
 struct ThreadPerTask(AtomicBool);
 
 impl DispatcherExecutor for ThreadPerTask {
-  fn execute(&self, task: Box<dyn FnOnce() + Send>) -> CoreResult<(), RejectedExecution> {
+  fn execute(&self, task: Runnable) -> CoreResult<(), RejectedExecution> {
     if self.0.load(Ordering::SeqCst) {
       return Err(RejectedExecution::new(task));
     }
-    thread::spawn(task);
+    thread::spawn(move || task.run());
     Ok(())
   }
 

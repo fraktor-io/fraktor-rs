@@ -24,7 +24,7 @@
 // |--------------|-------------------------------------------------------------|----------------------------------------|
 // | watchWith    | actor-typed/.../internal/adapter/ActorContextAdapter.scala  | ActorContext::watch_with /             |
 // |              | (watchWith), actor/dungeon/DeathWatch.scala:40-62           | watch_with_debug                       |
-// | (failure)    | actor/dungeon/DeathWatch.scala:126-131 (checkWatchingSame)  | WatchNotice::fail_watching_same        |
+// | (failure)    | actor/dungeon/DeathWatch.scala:126-131 (checkWatchingSame)  | WatchNotice::check_watching_same       |
 //
 // checkWatchingSame throws IllegalStateException with "termination message
 // was not overwritten from [$previous] to [$newMessage]", where each side is

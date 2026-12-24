@@ -553,6 +553,12 @@ impl WeakActorSystem {
   }
 
   /// Starts a handle whose shard runs `handler` for each delivered message.
+  ///
+  /// # Panics
+  ///
+  /// Panics while `/system` stops and once the system has ended, as
+  /// [`ActorSystem::function_ref`](crate::kernel::actor::actor_system::ActorSystem::function_ref)
+  /// does.
   pub fn function_ref<H>(&self, name: &str, handler: H) -> ActorRef
   where
     H: Fn(Option<&ActorRef>, Message) + Send + Sync + 'static,
@@ -740,14 +746,17 @@ impl WeakActorSystem {
     self.executor.upgrade().map(|executor| executor.boundary_gate())
   }
 
-  /// Registers `watcher` to receive the `Terminated` notice of `target`.
+  /// Asks `watcher` to watch `target` and to receive its `Terminated` notice.
+  ///
+  /// `watcher` does so in its own turn, like
+  /// [`ActorSystem::watch`](crate::kernel::actor::actor_system::ActorSystem::watch).
   pub fn watch(&self, watcher: &ActorRef, target: &ActorRef) {
     Executor::lend(&self.upgrade(), |executor| executor.watch(watcher, target));
   }
 
-  /// Stops `watcher` from receiving the notice of `target`.
+  /// Asks `watcher` to stop watching `target` and to drop its notice.
   ///
-  /// Mirrors `ActorContext.unwatch` reached through a non-owning handle.
+  /// `watcher` does in its own turn what `ActorContext.unwatch` does.
   pub fn unwatch(&self, watcher: &ActorRef, target: &ActorRef) {
     Executor::lend(&self.upgrade(), |executor| executor.unwatch(watcher, target));
   }
@@ -864,19 +873,20 @@ impl WeakActorSystem {
   /// It first runs the work of the system's scheduler whose time has come,
   /// such as the timers of `ActorContext::timers()`, without holding the
   /// system's permit, so the messages that work sends are among those the call
-  /// delivers (#938).
+  /// delivers (#938). It does so again when more work comes due before
+  /// nothing is left. So the call does not end while the handling of a
+  /// repeating timer's message takes longer than the period of the timer.
   pub fn run_until_idle(&self) {
     // The upgraded executor is held for the whole call: a drain can
     // leave an unsubscriber debug event waiting, and its publication
     // can outlive the strong system handle, which the publisher is
     // allowed to drop from a subscriber's handler.
     let executor = self.upgrade();
-    executor.fire_due_tasks();
     let drain = |executor: &Executor| {
       executor.run_until_idle();
       executor.take_unsubscriber_debug()
     };
-    loop {
+    executor.fire_due_tasks_around(|| loop {
       executor.drain_internal_tasks();
       let mut pending = Executor::lend(&executor, drain);
       while let Some(publication) = pending {
@@ -889,7 +899,7 @@ impl WeakActorSystem {
       if !executor.has_internal_tasks() {
         return;
       }
-    }
+    });
   }
 
   /// Delivers at most one message of the manually driven dispatcher and

@@ -45,11 +45,9 @@ use fraktor_actor_kernel::kernel::{
   dispatch::{Dispatchers, Throughput, DEFAULT_DISPATCHER_ID},
   message::Message,
 };
-use fraktor_actor_port::{DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution};
+use fraktor_actor_port::{DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable};
 use fraktor_testkit::test_kit_extension::TestKitSettings;
 use tokio::runtime::{Builder, Handle, Runtime};
-
-type Task = Box<dyn FnOnce() + Send>;
 
 const LIMIT: Duration = Duration::from_secs(20);
 /// How many runs the two busy actors have together.
@@ -65,11 +63,11 @@ struct OnTokio {
 }
 
 impl DispatcherExecutor for OnTokio {
-  fn execute(&self, task: Task) -> Result<(), RejectedExecution> {
+  fn execute(&self, task: Runnable) -> Result<(), RejectedExecution> {
     if self.closed.load(Ordering::Acquire) {
       return Err(RejectedExecution::new(task));
     }
-    drop(self.runtime.spawn(async move { task() }));
+    drop(self.runtime.spawn(async move { task.run() }));
     Ok(())
   }
 
@@ -94,12 +92,12 @@ struct LastFirst(Arc<(Mutex<Tasks>, Condvar)>);
 
 #[derive(Default)]
 struct Tasks {
-  waiting: Vec<Task>,
+  waiting: Vec<Runnable>,
   closed: bool,
 }
 
 impl DispatcherExecutor for LastFirst {
-  fn execute(&self, task: Task) -> Result<(), RejectedExecution> {
+  fn execute(&self, task: Runnable) -> Result<(), RejectedExecution> {
     let mut tasks = self.0 .0.lock().unwrap();
     if tasks.closed {
       return Err(RejectedExecution::new(task));
@@ -123,7 +121,7 @@ impl DispatcherExecutorFactory for LastFirst {
       let mut tasks = changed.wait_while(tasks.lock().unwrap(), |t| t.waiting.is_empty() && !t.closed).unwrap();
       let Some(task) = tasks.waiting.pop() else { return };
       drop(tasks);
-      task();
+      task.run();
     });
     Box::new(self.clone())
   }

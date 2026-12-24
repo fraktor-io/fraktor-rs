@@ -46,7 +46,7 @@ use fraktor_actor_kernel::kernel::{
     setup::{ActorSystemSetup, BootstrapSetup},
     supervision::FailureCause,
     system_guardian::{RegisterTerminationHook, TerminationHook, TerminationHookDone},
-    Actor, ActorContext, Props,
+    Actor, ActorContext, PoisonPill, Props,
   },
   dispatch::{
     DispatcherConfig, DispatcherKind, DispatcherPrerequisites, Dispatchers, Throughput, DEFAULT_DISPATCHER_ID,
@@ -55,7 +55,7 @@ use fraktor_actor_kernel::kernel::{
   message::Message,
 };
 use fraktor_actor_port::{
-  DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, WakeSignal, WakeSignalFactory,
+  DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable, WakeSignal, WakeSignalFactory,
 };
 use fraktor_testkit::test_kit_extension::{TestKitSettings, TestTimeFactor};
 
@@ -820,16 +820,16 @@ impl Drop for RunningTicket {
 }
 
 impl DispatcherExecutor for Refusing {
-  fn execute(&self, task: Box<dyn FnOnce() + Send>) -> Result<(), RejectedExecution> {
+  fn execute(&self, task: Runnable) -> Result<(), RejectedExecution> {
     if self.refuse.load(Ordering::SeqCst) {
       self.refused.fetch_add(1, Ordering::SeqCst);
       return Err(RejectedExecution::new(task));
     }
     self.running.fetch_add(1, Ordering::SeqCst);
     let ticket = RunningTicket(Arc::clone(&self.running));
-    self.inner.execute(Box::new(move || {
+    self.inner.execute(Runnable::new(move || {
       let _ticket = ticket;
-      task();
+      task.run();
     }))
   }
 
@@ -1242,7 +1242,7 @@ fn terminate_and_run_waits_for_in_flight_internal_task_on_pool_worker() {
 
   let end = system.terminate_and_run();
 
-  assert!(reached_wait.load(Ordering::Acquire), "terminate_and_run must reach wait_for_workers");
+  assert!(reached_wait.load(Ordering::Acquire), "terminate_and_run must wait for the worker");
   assert!(end.is_completed(), "the end is complete when terminate_and_run returns");
 }
 
@@ -1297,7 +1297,7 @@ fn terminate_and_run_waits_for_deferred_termination_callbacks_on_pool_worker() {
 
   let end = system.terminate_and_run();
 
-  assert!(reached_wait.load(Ordering::Acquire), "terminate_and_run must reach wait_for_workers");
+  assert!(reached_wait.load(Ordering::Acquire), "terminate_and_run must wait for the worker");
   assert!(end.is_completed(), "the end is complete when terminate_and_run returns");
 }
 
@@ -1307,7 +1307,7 @@ fn terminate_and_run_waits_for_deferred_termination_callbacks_on_pool_worker() {
 /// time, on its own thread.
 #[derive(Default)]
 struct QueuedTasks {
-  tasks: Mutex<VecDeque<Box<dyn FnOnce() + Send>>>,
+  tasks: Mutex<VecDeque<Runnable>>,
   taken_over: AtomicBool,
   helper_idle: AtomicBool,
 }
@@ -1320,7 +1320,7 @@ impl QueuedTasks {
       while !queue.taken_over.load(Ordering::SeqCst) {
         let task = queue.tasks.lock().unwrap().pop_front();
         match task {
-          | Some(task) => task(),
+          | Some(task) => task.run(),
           | None => thread::yield_now(),
         }
       }
@@ -1345,7 +1345,7 @@ impl QueuedTasks {
     loop {
       let task = self.tasks.lock().unwrap().pop_front();
       match task {
-        | Some(task) => task(),
+        | Some(task) => task.run(),
         | None => return,
       }
     }
@@ -1355,7 +1355,7 @@ impl QueuedTasks {
 struct Queuing(Arc<QueuedTasks>);
 
 impl DispatcherExecutor for Queuing {
-  fn execute(&self, task: Box<dyn FnOnce() + Send>) -> Result<(), RejectedExecution> {
+  fn execute(&self, task: Runnable) -> Result<(), RejectedExecution> {
     self.0.tasks.lock().unwrap().push_back(task);
     Ok(())
   }
@@ -1434,6 +1434,26 @@ fn the_pool_drives_the_end_terminate_requests() {
   tasks.run_all();
 
   assert!(ended.load(Ordering::SeqCst), "the pool drove the end terminate requested and ran the callbacks");
+}
+
+/// Regression for #2543: `terminate` and the stop of `/user` are the same call in
+/// Pekko (`ActorSystem.scala:970-979`, `:1143-1148`), so the pool completes both.
+/// Before the fix the end of an empty `/user` that somebody stopped waited for
+/// another call into the system.
+#[test]
+fn the_pool_drives_the_end_the_stop_of_an_empty_guardian_begins() {
+  let tasks = Arc::new(QueuedTasks::default());
+  let (mut system, ended) = queued_system("PoolQueuedStop", &tasks, ActorSystemSetup::empty());
+  let guardian = system.guardian();
+  let warmed_up = system.resolve_actor_ref(&guardian.path().with_child("$a"));
+  warmed_up.tell(PoisonPill, system.dead_letters());
+  tasks.run_all();
+  assert!(system.is_actor_terminated(&warmed_up), "nothing is left below /user");
+
+  system.stop(&guardian);
+  tasks.run_all();
+
+  assert!(ended.load(Ordering::SeqCst), "the pool drove the end the stop began and ran the callbacks");
 }
 
 /// A termination hook that answers `/system` at once.

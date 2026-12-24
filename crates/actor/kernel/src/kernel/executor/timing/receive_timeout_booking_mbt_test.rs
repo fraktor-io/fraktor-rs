@@ -43,7 +43,8 @@ use std::vec::Vec;
 use std::{format, io, mem, result, thread_local};
 
 use fraktor_actor_port::{
-  DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, ThreadFactory, WakeSignal, WakeSignalFactory,
+  DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable, ThreadFactory, WakeSignal,
+  WakeSignalFactory,
 };
 use quint_connect::runner::run_test;
 use quint_connect::{Config, Driver, Result, State, Step};
@@ -77,7 +78,7 @@ const DISPATCHERS: [&str; 4] = ["first", "second", "", "bystander"];
 /// A real time that no step of a working replay needs.
 const GIVE_UP: Duration = Duration::from_secs(30);
 
-pub(super) type Task = Box<dyn FnOnce() + Send>;
+pub(super) type Task = Runnable;
 
 thread_local! {
   /// Which thread of the model this one is.
@@ -155,7 +156,7 @@ impl Stage {
       if tasks.is_empty() {
         break;
       }
-      tasks.into_iter().for_each(|task| task());
+      tasks.into_iter().for_each(Runnable::run);
     });
   }
 
@@ -263,7 +264,7 @@ impl WakeSignalFactory for StageSignals {
 struct SchedulerThread(StdArc<Stage>);
 
 impl ThreadFactory for SchedulerThread {
-  fn spawn(&self, body: Task) {
+  fn spawn(&self, body: Box<dyn FnOnce() + Send>) {
     self.0.with(|state| state.held_back.insert(SCHEDULER));
     thread::spawn(move || {
       THREAD.set(Some(SCHEDULER));

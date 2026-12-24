@@ -25,7 +25,7 @@ use crate::kernel::executor::settle_attention::SettleAttention;
 use crate::kernel::sync::SpinLockFactory;
 use crate::kernel::tests::{SectionLocks, StdLockFactory};
 use core::iter;
-use fraktor_actor_port::{DispatcherExecutor, RejectedExecution};
+use fraktor_actor_port::{DispatcherExecutor, RejectedExecution, Runnable};
 use std::sync::Barrier;
 
 /// A system whose actors run on a pool that keeps each ticket until the test
@@ -270,6 +270,28 @@ fn a_sender_the_pool_refuses_looks_after_the_end() {
   assert!(bench.end_has_begun(), "nothing is left that the end waits for");
 }
 
+/// The executor unwinds into a sender whose run is the last work that the end of
+/// the system waits for. The sender takes the run back, and nobody reports the
+/// failure, so the sender hands the end on.
+#[test]
+fn a_sender_whose_executor_unwinds_hands_the_end_on() {
+  let bench = Bench::new("UnwoundLast");
+  let actor = bench.idle_actor();
+  let executor = Arc::clone(&bench.executor);
+  let unwinds = Box::new(move || {
+    executor.reserve_termination();
+    executor.settle_after_run();
+    panic!("the pool fails (expected)");
+  });
+  bench.pool.next.lock().unwrap().push_back(Handling::Call(unwinds));
+
+  drop(std_panic::catch_unwind(std_panic::AssertUnwindSafe(|| send(&actor))));
+
+  assert!(!bench.end_has_begun(), "the end has found the run and left itself to it");
+  bench.run_all();
+  assert!(bench.end_has_begun(), "a thread of the pool starts the end");
+}
+
 /// The pool refuses the work of the user guardian twice, and the slot keeps
 /// the ticket it is owed. From then on the system only sends messages, whose
 /// runs pass the list by. A message whose ticket the pool takes hands the kept
@@ -356,7 +378,7 @@ impl MailboxCell for NeverRun {
 struct Answering(bool);
 
 impl DispatcherExecutor for Answering {
-  fn execute(&self, ticket: Box<dyn FnOnce() + Send>) -> Result<(), RejectedExecution> {
+  fn execute(&self, ticket: Runnable) -> Result<(), RejectedExecution> {
     if self.0 {
       Ok(())
     } else {
@@ -386,8 +408,8 @@ impl HandOver {
     let attention = Arc::new(SettleAttention::new());
     let manual = Arc::new(ManualExecutor::new(0, None, &SpinLockFactory).with_attention(Arc::clone(&attention)));
     let pool = DispatcherPool::new(vec![executor], None, rejected);
-    manual.install_pool(pool, Box::new(|_, _| Box::new(|| {})));
-    let reservations = Arc::new(ReservationTracker::new(&SpinLockFactory));
+    manual.install_pool(pool, Box::new(|_, _| Runnable::new(|| {})));
+    let reservations = Arc::new(ReservationTracker::new(&SpinLockFactory, Arc::clone(&attention)));
     let mailbox = Mailbox::for_actor(
       Arc::new(UnboundedQueue::new(&SpinLockFactory)),
       RunLimits::new(Throughput::new(5)),
@@ -447,7 +469,7 @@ impl HandOver {
 struct RefusesAfter(Mutex<Option<Box<dyn FnOnce() + Send>>>);
 
 impl DispatcherExecutor for RefusesAfter {
-  fn execute(&self, ticket: Box<dyn FnOnce() + Send>) -> Result<(), RejectedExecution> {
+  fn execute(&self, ticket: Runnable) -> Result<(), RejectedExecution> {
     let first = self.0.lock().unwrap().take();
     if let Some(first) = first {
       first();

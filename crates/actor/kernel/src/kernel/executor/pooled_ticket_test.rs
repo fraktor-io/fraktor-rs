@@ -27,10 +27,10 @@ use crate::kernel::tests::{CondvarSignal, SectionLocks, StdLockFactory, UnwindCa
 use alloc::boxed::Box;
 use fraktor_actor_kernel_domain::actor::Address;
 use fraktor_actor_port::{
-  DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, WakeSignal, WakeSignalFactory,
+  DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable, WakeSignal, WakeSignalFactory,
 };
 
-type Tasks = Arc<Mutex<VecDeque<Box<dyn FnOnce() + Send>>>>;
+type Tasks = Arc<Mutex<VecDeque<Runnable>>>;
 
 /// What a [`HeldPool`] does with a ticket it does not keep.
 pub(super) enum Handling {
@@ -64,12 +64,12 @@ impl HeldPool {
 
   pub(super) fn run_next(&self) -> bool {
     let task = self.tasks.lock().unwrap().pop_front();
-    task.map(|task| task()).is_some()
+    task.map(Runnable::run).is_some()
   }
 }
 
 impl DispatcherExecutor for HeldPool {
-  fn execute(&self, task: Box<dyn FnOnce() + Send>) -> Result<(), RejectedExecution> {
+  fn execute(&self, task: Runnable) -> Result<(), RejectedExecution> {
     let handling = self.next.lock().unwrap().pop_front();
     match handling {
       | None => self.tasks.lock().unwrap().push_back(task),
@@ -78,7 +78,7 @@ impl DispatcherExecutor for HeldPool {
         call();
         return Err(RejectedExecution::new(task));
       },
-      | Some(Handling::RunAtOnce) => task(),
+      | Some(Handling::RunAtOnce) => task.run(),
       | Some(Handling::Call(call)) => call(),
     }
     Ok(())

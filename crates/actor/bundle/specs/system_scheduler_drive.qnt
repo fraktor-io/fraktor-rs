@@ -22,6 +22,8 @@
 // - The clock belongs to the test, so it already shows the time of the drive
 //   while the work of earlier ticks runs. The test kit sets its clock to the
 //   time of each task.
+// - A handler may take time. Then a drive looks for due work again before it
+//   hands over the next message. A drive of the test kit runs no handler.
 // - The receive timeout is kept in a table of the executor, beside the wheel,
 //   until it is a task of the wheel as well (#36). In Pekko it is one more
 //   task of the scheduler (`dungeon/ReceiveTimeout.scala:74-78`). Within a tick
@@ -33,20 +35,24 @@
 // Time is counted in ticks and the clock only stands on tick boundaries. One
 // actor receives every message. A drive is one call in Rust and several steps
 // here: it `fire`s one task at a time, `deliver`s one message at a time and
-// `finish`es. The clock stands still during a drive. A wait `sleep`s a tick at a
-// time, and `endWait` answers whether work came. No other thread takes part.
-// A budget of ticks for one drive and an actor that runs inside a task of the
-// wheel are left out. `executor/deadline_order_test.rs` checks their order.
+// `finish`es. In a drive the clock moves only while a handler works. A wait
+// `sleep`s a tick at a time, and `endWait` answers whether work came. No other
+// thread takes part. The dispatcher runs a mailbox for one message at a time. A
+// higher throughput hands over the messages that wait before the next look for
+// due work. A budget of ticks for one drive and an actor that runs inside a
+// task of the wheel are left out. `executor/deadline_order_test.rs` checks
+// their order.
 //
 // | spec | Rust |
 // |---|---|
 // | `schedule` | a message put on `ActorSystem::scheduler()` |
 // | `tellStartTimer` | a message whose handler calls `ActorContext::timers()` |
 // | `tellStartTimeout` | a message whose handler calls `ActorContext::set_receive_timeout` |
+// | `tellWork` | a message whose handler takes time |
 // | `runOne`, `runUntilIdle` | the same calls of `ActorSystem` (`System`) and `WeakActorSystem` (`Weak`) |
 // | `awaitWork` | `await_envelope` of the two |
 // | `fire` | a task run by `LightArrayRevolverScheduler::fire_due_tasks`, or a timeout fired before or after it (`executor/timing/wheel_drive.rs`) |
-// | `fireInWait` | a timeout fired by `await_envelope` |
+// | `fireTimeout` | a timeout fired by `await_envelope`, or by `run_one` after its message |
 // | `deliver` | a message run by `Executor::run_one` |
 // | `finish`, `endWait` | the return of the call |
 //
@@ -59,6 +65,8 @@
 // - `bugFiresLast`: a drive fires a due task just before it returns, so the
 //   message waits for the next one (`idleLeavesNothing`,
 //   `runOneDeliversWhatFired`).
+// - `bugFinishesDrain`: a drain fires only what was due when it began and leaves
+//   what comes due meanwhile (`drivesFireDueWork`).
 // - `bugFiresInCallOrder`: a drive runs due tasks in the order of their calls
 //   and not of their deadlines (`firesInOrder`).
 // - `bugFiresTickBackwards`: a tick runs the task scheduled last first
@@ -71,15 +79,20 @@
 //   (`waitsEndWhenWorkIsDue`, `waitsTellWhetherWorkWaits`).
 module system_scheduler_drive {
   type Driver = System | Weak
-  type Call = NoCall | RunOne | RunUntilIdle | AwaitWork({ since: int, until: int })
+  type Call = NoCall | RunOne | RunUntilIdle | AwaitWork(int)
   // Messages are numbered in the order they are asked for, and tasks in the
   // order they are scheduled. An actor schedules the task of its timer when it
   // handles the message that asks for one.
   type Task = { id: int, due: int, call: int }
-  type Entry = Payload(int) | StartTimer({ id: int, delay: int }) | StartTimeout(int)
-  // `returned`: what the last `run_one` or wait answered. `ended`: the call that
-  // the last step returned from.
-  type Caller = { call: Call, returned: bool, ended: Call }
+  type Entry =
+    | Payload(int)
+    | StartTimer({ id: int, delay: int })
+    | StartTimeout(int)
+    | Work({ id: int, ticks: int })
+  // `since`: when the call began. `returned`: what the last `run_one` or wait
+  // answered, which `run_one` knows once it has handed over a message. `ended`:
+  // the call that the last step returned from.
+  type Caller = { call: Call, since: int, returned: bool, ended: Call }
 
   pure val Drivers = Set(System, Weak)
   // The receive timeout is no message that a test asked for.
@@ -114,14 +127,14 @@ module system_scheduler_drive {
     wheel' = Set(),
     table' = Set(),
     actor' = { mailbox: List(), delivered: List() },
-    caller' = { call: NoCall, returned: false, ended: NoCall },
+    caller' = { call: NoCall, since: 0, returned: false, ended: NoCall },
     fired' = List(),
   }
 
   // What the test does between two calls.
   action betweenCalls = all {
     caller.call == NoCall,
-    caller' = { call: NoCall, returned: false, ended: NoCall },
+    caller' = { call: NoCall, since: now, returned: false, ended: NoCall },
     fired' = fired,
   }
 
@@ -146,6 +159,7 @@ module system_scheduler_drive {
   action tell = tellEntry(Payload(asked + 1))
   action tellStartTimer(delay: int): bool = tellEntry(StartTimer({ id: asked + 1, delay: delay }))
   action tellStartTimeout(delay: int): bool = tellEntry(StartTimeout(delay))
+  action tellWork(ticks: int): bool = tellEntry(Work({ id: asked + 1, ticks: ticks }))
 
   action elapse(ticks: int): bool = all {
     betweenCalls,
@@ -169,13 +183,13 @@ module system_scheduler_drive {
 
   action begin(call: Call): bool = all {
     caller.call == NoCall,
-    moveCaller({ call: call, returned: false, ended: NoCall }, now),
+    moveCaller({ call: call, since: now, returned: false, ended: NoCall }, now),
   }
 
   action runOne(d: Driver): bool = all { Drivers.contains(d), begin(RunOne) }
   action runUntilIdle(d: Driver): bool = all { Drivers.contains(d), begin(RunUntilIdle) }
   action awaitWork(d: Driver, max: int): bool =
-    all { Drivers.contains(d), begin(AwaitWork({ since: now, until: now + max })) }
+    all { Drivers.contains(d), begin(AwaitWork(now + max)) }
 
   pure def isDrive(call: Call): bool = call == RunOne or call == RunUntilIdle
   val drives: bool = isDrive(caller.call)
@@ -191,36 +205,48 @@ module system_scheduler_drive {
     asked' = asked,
   }
 
-  // Fires the due task that no other due task `goesBefore`.
-  action fireFirst(goesBefore: (Task, Task) => bool): bool = {
-    nondet task = due.oneOf()
+  // Fires the one of these tasks that no other one `goesBefore`.
+  action fireFirstOf(tasks: Set[Task], goesBefore: (Task, Task) => bool): bool = {
+    nondet task = tasks.oneOf()
     all {
       drives,
-      not(due.exists(other => goesBefore(other, task))),
+      not(caller.returned),
+      not(tasks.exists(other => goesBefore(other, task))),
       runTask(task),
       caller' = caller,
     }
   }
 
-  // A drive fires everything that is due before it does anything else.
+  action fireFirst(goesBefore: (Task, Task) => bool): bool = fireFirstOf(due, goesBefore)
+
+  // A drive fires everything that is due before it hands over a message.
   action fire = fireFirst(runsBefore)
 
-  // A payload leaves the receive timeout alone, and the timeout itself ends it.
+  // Only the timeout itself and a message that starts one change the timeout.
   action handle(entry: Entry): bool = match entry {
     | Payload(id) => all {
         wheel' = wheel,
         table' = if (id == Timeout) Set() else table,
         actor' = { mailbox: actor.mailbox.tail(), delivered: actor.delivered.append(id) },
+        now' = now,
       }
     | StartTimer(timer) => all {
         wheel' = withTask(timer.id, timer.delay),
         table' = table,
         actor' = { ...actor, mailbox: actor.mailbox.tail() },
+        now' = now,
       }
     | StartTimeout(delay) => all {
         wheel' = wheel,
         table' = Set({ id: Timeout, due: now + delay, call: 0 }),
         actor' = { ...actor, mailbox: actor.mailbox.tail() },
+        now' = now,
+      }
+    | Work(work) => all {
+        wheel' = wheel,
+        table' = table,
+        actor' = { mailbox: actor.mailbox.tail(), delivered: actor.delivered.append(work.id) },
+        now' = now + work.ticks,
       }
   }
 
@@ -231,7 +257,6 @@ module system_scheduler_drive {
     not(caller.returned),
     handle(actor.mailbox.head()),
     caller' = { ...caller, returned: caller.call == RunOne },
-    now' = now,
     asked' = asked,
     fired' = fired,
   }
@@ -246,31 +271,36 @@ module system_scheduler_drive {
     moveCaller({ ...caller, call: NoCall, ended: caller.call }, now),
   }
 
-  action finish = all { due == Set(), finishCall }
-
-  // A wait fires the timeout itself. A due task of the wheel it leaves to the
-  // next drive, and then the timeout too, so that the drive keeps their order.
-  action fireInWait = {
+  // A wait fires the timeout itself, and so does `run_one` after its message. A
+  // due task of the wheel they leave to the next drive, and then the timeout
+  // too, so that the drive keeps their order.
+  action fireTimeout = {
     nondet task = dueInTable.oneOf()
     all {
-      waits,
+      waits or (drives and caller.returned),
       dueOnWheel == Set(),
       runTask(task),
       caller' = caller,
     }
   }
 
-  val nothingToFireInWait: bool = dueInTable == Set() or dueOnWheel != Set()
+  val noTimeoutToFire: bool = dueInTable == Set() or dueOnWheel != Set()
+
+  action finish = all {
+    due == Set() or (caller.returned and noTimeoutToFire),
+    finishCall,
+  }
+
   val workWaits: bool = actor.mailbox != List() or dueOnWheel != Set()
 
   def timeLeft(call: Call): bool = match call {
-    | AwaitWork(wait) => now < wait.until
+    | AwaitWork(until) => now < until
     | _ => false
   }
 
   action sleepUnless(awake: bool): bool = all {
     waits,
-    nothingToFireInWait,
+    noTimeoutToFire,
     not(awake),
     timeLeft(caller.call),
     moveCaller(caller, now + 1),
@@ -278,9 +308,9 @@ module system_scheduler_drive {
 
   action answer(came: bool): bool = all {
     waits,
-    nothingToFireInWait,
+    noTimeoutToFire,
     came or not(timeLeft(caller.call)),
-    moveCaller({ call: NoCall, returned: came, ended: caller.call }, now),
+    moveCaller({ ...caller, call: NoCall, returned: came, ended: caller.call }, now),
   }
 
   action sleep = sleepUnless(workWaits)
@@ -294,6 +324,7 @@ module system_scheduler_drive {
       tell,
       tellStartTimer(ticks),
       tellStartTimeout(ticks),
+      tellWork(ticks),
       elapse(ticks),
       runOne(d),
       runUntilIdle(d),
@@ -301,13 +332,17 @@ module system_scheduler_drive {
     }
   }
 
-  action stepOfDrive = any { fire, deliver, finish }
-  action stepOfWait = any { fireInWait, sleep, endWait }
+  action stepOfDrive = any { fire, deliver, fireTimeout, finish }
+  action stepOfWait = any { fireTimeout, sleep, endWait }
 
   action step = any { stepBetweenCalls, stepOfDrive, stepOfWait }
 
-  // A drive leaves no work whose time has come.
-  val drivesFireDueWork = isDrive(caller.ended) implies due == Set()
+  // A drive leaves no work whose time had come when it began. `run_until_idle`
+  // leaves none that came due in it either.
+  val drivesFireDueWork = and {
+    isDrive(caller.ended) implies not(due.exists(task => task.due <= caller.since)),
+    caller.ended == RunUntilIdle implies due == Set(),
+  }
   // `run_until_idle` delivers what the work it fired sent, in the same call.
   val idleLeavesNothing = caller.ended == RunUntilIdle implies actor.mailbox == List()
   // `run_one` delivers when anything was waiting or due.
@@ -315,14 +350,13 @@ module system_scheduler_drive {
   // Work is fired in the order of its deadlines, and of its calls within a tick.
   val firesInOrder = fired.indices().forall(i => i > 0 implies runsBefore(fired[i - 1], fired[i]))
 
-  def endedWait(holds: int => bool): bool = match caller.ended {
-    | AwaitWork(wait) => holds(wait.since)
-    | _ => false
-  }
+  val endedAWait: bool = caller.ended != NoCall and not(isDrive(caller.ended))
   // A wait sleeps past no deadline: it ends at the tick where work comes due.
-  val waitsEndWhenWorkIsDue = not(endedWait(since => wheel.union(table).exists(task => since < task.due and task.due < now)))
+  val waitsEndWhenWorkIsDue =
+    endedAWait implies not(wheel.union(table).exists(task => caller.since < task.due and task.due < now))
   // Its answer tells the caller whether the next drive has something to do.
-  val waitsTellWhetherWorkWaits = not(endedWait(_ => caller.returned != (actor.mailbox != List() or due != Set())))
+  val waitsTellWhetherWorkWaits =
+    endedAWait implies caller.returned == (actor.mailbox != List() or due != Set())
   val invariant = and {
     drivesFireDueWork,
     idleLeavesNothing,
@@ -349,10 +383,15 @@ module system_scheduler_drive {
     drives and dueInTable.exists(timeout => dueOnWheel.exists(task => timeout.due < task.due))
   val sawTimeoutInTheTickOfATask =
     drives and dueInTable.exists(timeout => dueOnWheel.exists(task => timeout.due == task.due))
-  val sawTaskEndAWait = endedWait(since => since < now and dueOnWheel != Set())
-  val sawTimeoutEndAWait = endedWait(since => since < now and actor.mailbox != List())
-  val sawTimeoutLeftToTheNextDrive = endedWait(_ => dueInTable != Set())
-  val sawWaitGiveUp = endedWait(_ => not(caller.returned))
+  val sawTaskEndAWait = endedAWait and caller.since < now and dueOnWheel != Set()
+  val sawTimeoutEndAWait = endedAWait and caller.since < now and actor.mailbox != List()
+  val sawTimeoutLeftToTheNextDrive = endedAWait and dueInTable != Set()
+  val sawWaitGiveUp = endedAWait and not(caller.returned)
+  val sawTaskComeDueInADrain =
+    caller.call == RunUntilIdle and dueOnWheel.exists(task => task.due > caller.since)
+  val sawRunOneLeaveATask = caller.ended == RunOne and dueOnWheel != Set()
+  val sawRunOneFireTheTimeout =
+    caller.ended == RunOne and actor.mailbox.indices().exists(i => actor.mailbox[i] == Payload(Timeout))
 
   // A drive delivers the message of the work it fires.
   run scheduledWorkFiresOnRunUntilIdleTest =
@@ -465,6 +504,20 @@ module system_scheduler_drive {
       .then(finish)
       .expect(actor.delivered == List(2, 1) and invariant)
 
+  // A task that comes due while the system drains fires in the same drain. Its
+  // message goes behind those that wait.
+  run aTaskThatComesDueInADrainFiresInItTest =
+    init
+      .then(schedule(2))
+      .then(tellWork(2))
+      .then(tell)
+      .then(runUntilIdle(System))
+      .then(deliver)
+      .then(fire)
+      .then(2.reps(_ => deliver))
+      .then(finish)
+      .expect(now == 2 and actor.delivered == List(2, 3, 1) and invariant)
+
   // The actor sets its receive timeout to `ticks`.
   action timeoutIn(ticks: int): bool =
     tellStartTimeout(ticks).then(runOne(System)).then(deliver).then(finish)
@@ -480,6 +533,28 @@ module system_scheduler_drive {
       .then(2.reps(_ => deliver))
       .then(finish)
       .expect(actor.delivered == List(Timeout, 2) and invariant)
+
+  // `run_one` runs a single message. It fires the timeout that came due in it,
+  // unless a task of the wheel goes before the timeout.
+  run aTimeoutComesDueInRunOneTest =
+    init
+      .then(timeoutIn(1))
+      .then(tellWork(1))
+      .then(runOne(System))
+      .then(deliver)
+      .then(fireTimeout)
+      .then(finish)
+      .expect(actor.mailbox == List(Payload(Timeout)) and invariant)
+      .then(runOne(System))
+      .then(deliver)
+      .then(finish)
+      .then(timeoutIn(1))
+      .then(schedule(1))
+      .then(tellWork(1))
+      .then(runOne(Weak))
+      .then(deliver)
+      .then(finish)
+      .expect(actor.mailbox == List() and due.size() == 2 and invariant)
 
   run theTimeoutRunsLastInItsTickTest =
     init
@@ -511,7 +586,7 @@ module system_scheduler_drive {
       .then(timeoutIn(1))
       .then(awaitWork(Weak, 3))
       .then(sleep)
-      .then(fireInWait)
+      .then(fireTimeout)
       .then(endWait)
       .expect(caller.returned and now == 1 and actor.mailbox == List(Payload(Timeout)) and invariant)
 
@@ -576,6 +651,28 @@ module system_scheduler_drive {
       .then(bugFiresLast)
       .expect(not(idleLeavesNothing) and actor.delivered == List(1))
 
+  val dueAtTheStart: Set[Task] = due.filter(task => task.due <= caller.since)
+  action bugFiresWhatWasDue = fireFirstOf(dueAtTheStart, runsBefore)
+  action bugDeliversOn = all { dueAtTheStart == Set(), deliverFirst }
+  action bugFinishesDrain = all { caller.call == RunUntilIdle, dueAtTheStart == Set(), finishCall }
+  action stepBugFiresOnce = any {
+    stepBetweenCalls,
+    bugFiresWhatWasDue,
+    bugDeliversOn,
+    bugFinishesDrain,
+    all { caller.call == RunOne, finish },
+    stepOfWait,
+  }
+
+  run bugFiresOnceTest =
+    init
+      .then(schedule(1))
+      .then(tellWork(1))
+      .then(runUntilIdle(System))
+      .then(bugDeliversOn)
+      .then(bugFinishesDrain)
+      .expect(not(drivesFireDueWork) and actor.delivered == List(2))
+
   action bugFiresInCallOrder = fireFirst((a, b) => a.call < b.call)
   action stepBugFiresInCallOrder = any { stepBetweenCalls, bugFiresInCallOrder, deliver, finish, stepOfWait }
 
@@ -636,7 +733,7 @@ module system_scheduler_drive {
 
   action bugSleepsOn = sleepUnless(actor.mailbox != List())
   action bugGivesUp = answer(actor.mailbox != List())
-  action stepBugIgnoresWheel = any { stepBetweenCalls, stepOfDrive, fireInWait, bugSleepsOn, bugGivesUp }
+  action stepBugIgnoresWheel = any { stepBetweenCalls, stepOfDrive, fireTimeout, bugSleepsOn, bugGivesUp }
 
   run bugIgnoresWheelTest =
     init

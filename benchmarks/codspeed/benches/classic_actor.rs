@@ -21,7 +21,7 @@ use fraktor_actor_kernel::kernel::{
   message::Message,
   routing::{RoundRobinRoutingLogic, Routee, Router},
 };
-use fraktor_actor_port::{DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution};
+use fraktor_actor_port::{DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable};
 
 const MESSAGES: u64 = 100;
 const SPAWN_BATCH: u64 = 32;
@@ -188,24 +188,22 @@ fn ping_pong(c: &mut Criterion) {
   system.terminate_and_run().await_result(WAIT).expect("classic ping_pong system terminates");
 }
 
-type Task = Box<dyn FnOnce() + Send>;
-
 /// An executor whose tasks the calling thread runs. A dispatcher treats it like a thread pool, and no second thread
 /// disturbs the count.
 #[derive(Clone, Default)]
-struct CallingThread(Arc<Mutex<VecDeque<Task>>>);
+struct CallingThread(Arc<Mutex<VecDeque<Runnable>>>);
 
 impl CallingThread {
   /// Runs the oldest task, and returns whether there was one.
   fn run_one(&self) -> bool {
     // The task submits the next one, so the lock is released first.
     let oldest = self.0.lock().expect("task queue").pop_front();
-    oldest.map(|task| task()).is_some()
+    oldest.map(Runnable::run).is_some()
   }
 }
 
 impl DispatcherExecutor for CallingThread {
-  fn execute(&self, task: Task) -> Result<(), RejectedExecution> {
+  fn execute(&self, task: Runnable) -> Result<(), RejectedExecution> {
     self.0.lock().expect("task queue").push_back(task);
     Ok(())
   }

@@ -33,7 +33,7 @@ use fraktor_actor_kernel::kernel::{
   actor::scheduler::FnSchedulerTask,
   dispatch::{Dispatchers, Throughput},
 };
-use fraktor_actor_port::{DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution};
+use fraktor_actor_port::{DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable};
 use fraktor_actor_typed::{
   behavior::Behaviors,
   props::{DispatcherSelector, Props},
@@ -67,23 +67,21 @@ impl Latch {
   }
 }
 
-type Task = Box<dyn FnOnce() + Send>;
-
 /// One worker thread that runs the tasks in the order they come, as
 /// `manual-time-test-dispatcher` with `thread-pool-executor.fixed-pool-size = 1`
 /// (`ManualTimeSpec.scala:36-41`).
 struct SingleThreadExecutor {
-  tasks: Mutex<Option<Sender<Task>>>,
+  tasks: Mutex<Option<Sender<Runnable>>>,
 }
 
 impl SingleThreadExecutor {
   fn new(name: &str) -> Self {
-    let (tasks, queue) = mpsc::channel::<Task>();
+    let (tasks, queue) = mpsc::channel::<Runnable>();
     thread::Builder::new()
       .name(name.to_owned())
       .spawn(move || {
         for task in queue {
-          task();
+          task.run();
         }
       })
       .expect("the dispatcher thread starts");
@@ -92,7 +90,7 @@ impl SingleThreadExecutor {
 }
 
 impl DispatcherExecutor for SingleThreadExecutor {
-  fn execute(&self, task: Task) -> Result<(), RejectedExecution> {
+  fn execute(&self, task: Runnable) -> Result<(), RejectedExecution> {
     let tasks = self.tasks.lock().unwrap_or_else(PoisonError::into_inner);
     match tasks.as_ref() {
       | Some(sender) => sender.send(task).map_err(|refused| RejectedExecution::new(refused.0)),

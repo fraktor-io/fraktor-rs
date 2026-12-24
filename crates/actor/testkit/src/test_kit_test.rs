@@ -32,6 +32,7 @@ use fraktor_actor_kernel::kernel::message::{Envelope, Message};
 
 use super::TestKit;
 use crate::test_kit::ReceiveWhile;
+use crate::test_kit::TestProbe;
 
 mod receive_while_mbt_test;
 
@@ -459,6 +460,23 @@ fn receive_while_dilates_max() {
 
   assert!(received.is_empty());
   assert!(started.elapsed() >= factor.dilated(Duration::from_millis(100)));
+}
+
+#[test]
+fn unwatch_withdraws_the_watch_of_the_test_actor() {
+  let mut kit = test_kit();
+  let watched = TestProbe::with_name(kit.system_mut(), "watched").ref_handle();
+  let unwatched = TestProbe::with_name(kit.system_mut(), "unwatched").ref_handle();
+  kit.watch(&unwatched);
+  kit.unwatch(&unwatched);
+  kit.watch(&watched);
+
+  kit.system_mut().run_until_idle();
+  kit.system_mut().stop(&unwatched);
+  kit.system_mut().stop(&watched);
+
+  assert_eq!(kit.expect_msg_terminated(Duration::from_secs(1)).target(), &watched);
+  kit.expect_no_message(Duration::ZERO);
 }
 
 #[test]

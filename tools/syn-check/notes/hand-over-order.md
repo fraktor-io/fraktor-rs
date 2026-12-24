@@ -33,4 +33,4 @@ A covered function must also name `SeqCst`, so that it cannot delegate to a weak
 
 - An ordering inside a macro call, because syn does not parse macro bodies.
 - A caller that takes a weaker function of these files. `MailboxStatus::is_closed` reads the same word with `Acquire`, which is right for its other callers. A sender that looked at the close with `is_closed` after it left its run would pass this rule and could miss the close.
-- `SettleAttention::needs_settle`, which asks for the end after a piece of work has left the count. It also reads the flag of the callbacks, with `Acquire`, so the rule cannot cover it. It has to ask through `is_end_raised`, which the rule covers.
+- `SettleAttention::needs_settle`, which asks for the end after a piece of work has left the count. It also reads the flag of the callbacks, with `Acquire`, so the rule cannot cover it. It has to ask through `is_end_raised`, which the rule covers. The loom test `whoever_gives_its_place_back_finds_the_end_that_a_drive_leaves_to_it` fails when it reads the request for the end with `Acquire`.

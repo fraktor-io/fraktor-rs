@@ -30,7 +30,8 @@ use std::time::Duration;
 use std::vec::Vec;
 
 use fraktor_actor_port::{
-  DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, ThreadFactory, WakeSignal, WakeSignalFactory,
+  DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable, ThreadFactory, WakeSignal,
+  WakeSignalFactory,
 };
 
 use crate::kernel::actor::actor_system::ActorSystem;
@@ -44,8 +45,6 @@ use crate::kernel::message::{Envelope, Message};
 use crate::kernel::sync::Arc;
 use crate::kernel::tests::ChannelBoundary;
 
-type Task = Box<dyn FnOnce() + Send>;
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Event {
   FailureReported,
@@ -54,7 +53,7 @@ enum Event {
 
 #[derive(Default)]
 struct Observations {
-  tasks: Vec<Task>,
+  tasks: Vec<Runnable>,
   /// Set while the message that fails is handled and until the test reads it.
   events: Option<Vec<Event>>,
 }
@@ -81,7 +80,7 @@ impl Platform {
       if tasks.is_empty() {
         return;
       }
-      tasks.into_iter().for_each(|task| task());
+      tasks.into_iter().for_each(Runnable::run);
     }
   }
 }
@@ -93,7 +92,7 @@ struct TestExecutor {
 }
 
 impl DispatcherExecutor for TestExecutor {
-  fn execute(&self, task: Task) -> Result<(), RejectedExecution> {
+  fn execute(&self, task: Runnable) -> Result<(), RejectedExecution> {
     if self.of_parent {
       self.platform.note(Event::FailureReported);
     }
@@ -134,7 +133,7 @@ impl WakeSignalFactory for Platform {
 struct NoThreads;
 
 impl ThreadFactory for NoThreads {
-  fn spawn(&self, _body: Task) {}
+  fn spawn(&self, _body: Box<dyn FnOnce() + Send>) {}
 }
 
 struct StillBoundary(ChannelBoundary);

@@ -20,6 +20,8 @@ use alloc::boxed::Box;
 use core::error::Error;
 use core::fmt;
 
+use crate::runnable::Runnable;
+
 #[cfg(test)]
 #[path = "rejected_execution_test.rs"]
 mod tests;
@@ -31,14 +33,18 @@ mod tests;
 /// `Dispatcher.registerForExecution` catches to try once more
 /// (`Dispatcher.scala:153-166`). The task comes back because a Rust task is
 /// moved into `execute`.
+///
+/// A full queue is no reason to refuse. Pekko's pool runs such a task on the
+/// calling thread and refuses only after its shutdown
+/// (`ThreadPoolBuilder.scala:316-321`).
 pub struct RejectedExecution {
-  task: Box<dyn FnOnce() + Send>,
+  task: Runnable,
   cause: Option<Box<dyn Error + Send + Sync>>,
 }
 
 impl RejectedExecution {
-  /// Wraps the refused `task`.
-  pub fn new(task: Box<dyn FnOnce() + Send>) -> Self {
+  /// Wraps the refused `task`, which must be the one that was handed over.
+  pub fn new(task: Runnable) -> Self {
     Self { task, cause: None }
   }
 
@@ -50,7 +56,7 @@ impl RejectedExecution {
   }
 
   /// Returns the refused task.
-  pub fn into_task(self) -> Box<dyn FnOnce() + Send> {
+  pub fn into_task(self) -> Runnable {
     self.task
   }
 

@@ -17,8 +17,10 @@
 //! Executor and throughput settings of a dispatcher configuration section.
 
 use core::num::NonZeroUsize;
+use core::time::Duration;
 
-use super::ExecutorKind;
+use super::core_size_source::CoreSizeSource;
+use super::{ExecutorKind, FixedPoolSize};
 
 #[cfg(test)]
 #[path = "executor_settings_test.rs"]
@@ -31,8 +33,9 @@ const DEFAULT_THREAD_POOL_MIN: usize = 8;
 const DEFAULT_THREAD_POOL_FACTOR: f64 = 3.0;
 const DEFAULT_THREAD_POOL_MAX: usize = 64;
 
-/// Executor kind, parallelism parameters, `throughput`, and
-/// `attempt-teamwork` of a dispatcher configuration section, including deployment `pool-dispatcher` sections.
+/// Executor kind, the settings of the executor, `throughput`, and
+/// `attempt-teamwork` of a dispatcher configuration section, including
+/// deployment `pool-dispatcher` sections.
 ///
 /// Mirrors the executor and throughput keys merged by Pekko's
 /// `Dispatchers.config` (`appConfig.withFallback(defaultDispatcherConfig)`,
@@ -51,8 +54,12 @@ pub struct ExecutorSettings {
   pub parallelism_factor: Option<f64>,
   /// `fork-join-executor.parallelism-max`.
   pub parallelism_max: Option<usize>,
-  /// `thread-pool-executor.fixed-pool-size` (when greater than zero).
-  pub fixed_pool_size: Option<usize>,
+  /// `thread-pool-executor.keep-alive-time`, read in whole milliseconds.
+  pub keep_alive_time: Option<Duration>,
+  /// `thread-pool-executor.allow-core-timeout`.
+  pub allow_core_timeout: Option<bool>,
+  /// `thread-pool-executor.fixed-pool-size`.
+  pub fixed_pool_size: Option<FixedPoolSize>,
   /// `thread-pool-executor.core-pool-size-min`.
   pub core_pool_size_min: Option<usize>,
   /// `thread-pool-executor.core-pool-size-factor`.
@@ -75,6 +82,8 @@ impl ExecutorSettings {
       parallelism_min: None,
       parallelism_factor: None,
       parallelism_max: None,
+      keep_alive_time: None,
+      allow_core_timeout: None,
       fixed_pool_size: None,
       core_pool_size_min: None,
       core_pool_size_factor: None,
@@ -112,9 +121,25 @@ impl ExecutorSettings {
     self
   }
 
+  /// Sets `thread-pool-executor.keep-alive-time`, how long a thread stays idle
+  /// before it ends.
+  #[must_use]
+  pub const fn with_keep_alive_time(mut self, keep_alive_time: Duration) -> Self {
+    self.keep_alive_time = Some(keep_alive_time);
+    self
+  }
+
+  /// Sets `thread-pool-executor.allow-core-timeout`, whether the core threads
+  /// end too while they are idle.
+  #[must_use]
+  pub const fn with_allow_core_timeout(mut self, allow_core_timeout: bool) -> Self {
+    self.allow_core_timeout = Some(allow_core_timeout);
+    self
+  }
+
   /// Sets `thread-pool-executor.fixed-pool-size`.
   #[must_use]
-  pub const fn with_fixed_pool_size(mut self, size: usize) -> Self {
+  pub const fn with_fixed_pool_size(mut self, size: FixedPoolSize) -> Self {
     self.fixed_pool_size = Some(size);
     self
   }
@@ -164,6 +189,8 @@ impl ExecutorSettings {
       parallelism_min: self.parallelism_min.or(fallback.parallelism_min),
       parallelism_factor: self.parallelism_factor.or(fallback.parallelism_factor),
       parallelism_max: self.parallelism_max.or(fallback.parallelism_max),
+      keep_alive_time: self.keep_alive_time.or(fallback.keep_alive_time),
+      allow_core_timeout: self.allow_core_timeout.or(fallback.allow_core_timeout),
       fixed_pool_size: self.fixed_pool_size.or(fallback.fixed_pool_size),
       core_pool_size_min: self.core_pool_size_min.or(fallback.core_pool_size_min),
       core_pool_size_factor: self.core_pool_size_factor.or(fallback.core_pool_size_factor),
@@ -173,43 +200,60 @@ impl ExecutorSettings {
     }
   }
 
-  /// Returns whether any executor kind or thread-pool sizing override is set.
+  /// Returns whether any setting of the executor is set.
   #[must_use]
   pub const fn has_executor_overrides(&self) -> bool {
     self.executor.is_some()
-      || self.parallelism_min.is_some()
-      || self.parallelism_factor.is_some()
-      || self.parallelism_max.is_some()
+      || self.has_parallelism()
       || self.fixed_pool_size.is_some()
-      || self.core_pool_size_min.is_some()
-      || self.core_pool_size_factor.is_some()
-      || self.core_pool_size_max.is_some()
+      || self.has_core_bounds()
+      || self.keep_alive_time.is_some()
+      || self.allow_core_timeout.is_some()
   }
 
-  /// Computes the target thread count for an executor configured with `self`,
-  /// returning `None` when no executor override is set so the caller inherits
-  /// the default factory's own sizing.
+  const fn has_parallelism(&self) -> bool {
+    self.parallelism_min.is_some() || self.parallelism_factor.is_some() || self.parallelism_max.is_some()
+  }
+
+  const fn has_core_bounds(&self) -> bool {
+    self.core_pool_size_min.is_some() || self.core_pool_size_factor.is_some() || self.core_pool_size_max.is_some()
+  }
+
+  /// Returns the number of threads of a `fork-join-executor`, which `scaled`
+  /// computes from the `parallelism` keys, but at least 1.
+  ///
+  /// Returns `None` when `self` names the `thread-pool-executor`, or names no
+  /// executor and has none of these keys. The factory then keeps its own number.
   #[must_use]
-  pub fn resolve_threads(&self, scaled: impl FnOnce(usize, f64, usize) -> usize) -> Option<NonZeroUsize> {
-    if !self.has_executor_overrides() {
-      return None;
-    }
-    let size = match self.executor.unwrap_or(ExecutorKind::Default) {
-      | ExecutorKind::ThreadPool => match self.fixed_pool_size.filter(|&n| n > 0) {
-        | Some(fixed) => fixed,
-        | None => scaled(
-          self.core_pool_size_min.unwrap_or(DEFAULT_THREAD_POOL_MIN),
-          self.core_pool_size_factor.unwrap_or(DEFAULT_THREAD_POOL_FACTOR),
-          self.core_pool_size_max.unwrap_or(DEFAULT_THREAD_POOL_MAX),
-        ),
-      },
-      | ExecutorKind::Default | ExecutorKind::ForkJoin => scaled(
+  pub fn resolve_parallelism(&self, scaled: impl FnOnce(usize, f64, usize) -> usize) -> Option<NonZeroUsize> {
+    let applies = self.executor.map_or(self.has_parallelism(), |kind| kind != ExecutorKind::ThreadPool);
+    applies.then(|| {
+      let threads = scaled(
         self.parallelism_min.unwrap_or(DEFAULT_FORK_JOIN_MIN),
         self.parallelism_factor.unwrap_or(DEFAULT_FORK_JOIN_FACTOR),
         self.parallelism_max.unwrap_or(DEFAULT_FORK_JOIN_MAX),
-      ),
-    };
-    Some(NonZeroUsize::new(size).unwrap_or(NonZeroUsize::MIN))
+      );
+      NonZeroUsize::new(threads).unwrap_or(NonZeroUsize::MIN)
+    })
+  }
+
+  /// Returns the number of core threads of a `thread-pool-executor`: its
+  /// `fixed-pool-size`, or what `scaled` computes from the `core-pool-size` keys
+  /// when that is `off` or not set (`AbstractDispatcher.scala:582-593`).
+  ///
+  /// Returns `None` when `self` names another executor, or names none and has none
+  /// of these keys. The factory then keeps its own number.
+  #[must_use]
+  pub fn resolve_core_pool_size(&self, scaled: impl FnOnce(usize, f64, usize) -> usize) -> Option<usize> {
+    match CoreSizeSource::select(self.executor, self.fixed_pool_size, self.has_core_bounds()) {
+      | CoreSizeSource::Factory => None,
+      | CoreSizeSource::Fixed(threads) => Some(threads),
+      | CoreSizeSource::Bounds => Some(scaled(
+        self.core_pool_size_min.unwrap_or(DEFAULT_THREAD_POOL_MIN),
+        self.core_pool_size_factor.unwrap_or(DEFAULT_THREAD_POOL_FACTOR),
+        self.core_pool_size_max.unwrap_or(DEFAULT_THREAD_POOL_MAX),
+      )),
+    }
   }
 }
 
@@ -220,6 +264,8 @@ impl PartialEq for ExecutorSettings {
       && self.parallelism_min == other.parallelism_min
       && f64_eq(self.parallelism_factor, other.parallelism_factor)
       && self.parallelism_max == other.parallelism_max
+      && self.keep_alive_time == other.keep_alive_time
+      && self.allow_core_timeout == other.allow_core_timeout
       && self.fixed_pool_size == other.fixed_pool_size
       && self.core_pool_size_min == other.core_pool_size_min
       && f64_eq(self.core_pool_size_factor, other.core_pool_size_factor)

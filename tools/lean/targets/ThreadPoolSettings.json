@@ -1,0 +1,30 @@
+{
+  "rust_paths": [
+    "crates/actor/port/src/executor/core_size_source.rs",
+    "crates/actor/port/src/executor/executor_kind.rs",
+    "crates/actor/port/src/executor/fixed_pool_size.rs"
+  ],
+  "src_dir": "product",
+  "lean_paths": [
+    "tools/lean/product/ThreadPoolSettings.lean",
+    "tools/lean/product/ThreadPoolSettings/*"
+  ],
+  "axioms_file": "product/ThreadPoolSettings/Axioms.lean",
+  "extract": {
+    "crate_dir": "crates/actor/port",
+    "start_from": "crate::executor::core_size_source::CoreSizeSource::select",
+    "rustc_cap_lints": true,
+    "cargo_args": [
+      "-p",
+      "fraktor-actor-port"
+    ],
+    "llbc_name": "Generated.llbc",
+    "aeneas_flags": [],
+    "generated_files": [
+      {
+        "generated": "Generated.lean",
+        "committed": "tools/lean/product/ThreadPoolSettings/Generated.lean"
+      }
+    ]
+  }
+}

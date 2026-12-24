@@ -23,6 +23,7 @@ use core::any::Any;
 use core::fmt;
 
 use crate::kernel::actor::actor_ref::ActorRef;
+use crate::kernel::actor::error::IllegalStateException;
 use crate::kernel::message::Message;
 
 /// A termination message passed to `watch_with`, with an equality that
@@ -58,49 +59,36 @@ impl WatchNotice {
   /// `previous` (`None` for the plain `Terminated`), and asks to watch it
   /// again with `requested`.
   ///
-  /// # Panics
+  /// # Errors
   ///
-  /// Panics with the text of Pekko's `IllegalStateException` when the two
-  /// differ in type or value: one registration carries one message, and
-  /// changing it needs an unwatch first.
+  /// Returns Pekko's `IllegalStateException` when the two differ in type or
+  /// value: one registration carries one message, and changing it needs an
+  /// unwatch first.
   pub(crate) fn check_watching_same(
     watcher: &ActorRef,
     target: &ActorRef,
     previous: Option<&Message>,
     requested: Option<&Self>,
-  ) {
-    if !Self::is_same(previous, requested) {
-      Self::fail_watching_same(watcher, target, previous, requested);
+  ) -> Result<(), IllegalStateException> {
+    if Self::is_same(previous, requested) {
+      return Ok(());
     }
+    Err(IllegalStateException::new(format!(
+      "Watch({watcher}, {target}) termination message was not overwritten from [{}] to [{}]. If this was intended, \
+       unwatch first before using `watch` / `watchWith` with another message.",
+      describe(previous),
+      describe(requested.map(|notice| &notice.message)),
+    )))
   }
 
   /// Returns whether `requested` is the same termination message as the
   /// registered `previous`, by type and value, as Pekko's `!=` compares.
-  pub(crate) fn is_same(previous: Option<&Message>, requested: Option<&Self>) -> bool {
+  fn is_same(previous: Option<&Message>, requested: Option<&Self>) -> bool {
     match (previous, requested) {
       | (None, None) => true,
       | (Some(previous), Some(requested)) => (requested.same)(previous, &requested.message),
       | _ => false,
     }
-  }
-
-  /// Fails as Pekko's `checkWatchingSame` throws `IllegalStateException`.
-  ///
-  /// # Panics
-  ///
-  /// Always panics, with the original's text.
-  pub(crate) fn fail_watching_same(
-    watcher: &ActorRef,
-    target: &ActorRef,
-    previous: Option<&Message>,
-    requested: Option<&Self>,
-  ) -> ! {
-    panic!(
-      "Watch({watcher}, {target}) termination message was not overwritten from [{}] to [{}]. If this was intended, \
-       unwatch first before using `watch` / `watchWith` with another message.",
-      describe(previous),
-      describe(requested.map(|notice| &notice.message)),
-    )
   }
 }
 

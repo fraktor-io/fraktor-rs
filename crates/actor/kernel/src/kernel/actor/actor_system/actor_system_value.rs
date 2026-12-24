@@ -286,11 +286,15 @@ impl ActorSystem {
     Executor::lend(&self.executor, |executor| executor.stop_from_system(target));
   }
 
-  /// Registers `watcher` to receive the `Terminated` notice of `target`.
+  /// Asks `watcher` to watch `target` and to receive its `Terminated` notice.
   ///
-  /// Mirrors `ActorContext.watch`. The target can be an actor from another
-  /// system in the same process, a function reference, or an `ask` reply
-  /// address.
+  /// `watcher` gets a `Watch` system message, as the provider sends one to the
+  /// system guardian (`ActorRefProvider.scala:624-625`), and does in its own
+  /// turn what `ActorContext.watch` does. So this method returns before the
+  /// watch is in place, and a `watcher` that already watches `target` with a
+  /// message of its own (`watch_with`) fails in that turn. The target can be an
+  /// actor from another system in the same process, a function reference, or an
+  /// `ask` reply address.
   pub fn watch(&mut self, watcher: &ActorRef, target: &ActorRef) {
     Executor::lend(&self.executor, |executor| executor.watch(watcher, target));
   }
@@ -317,9 +321,11 @@ impl ActorSystem {
   /// runs the handler before the sender returns. The path is
   /// `<root>/system/<name>`, mirroring `systemActorOf`.
   ///
-  /// Panics once the system has been terminated, as `actor_of` does: Pekko's
-  /// `systemActorOf` asks the guardian for a child, so a defunct system refuses
-  /// it with the same cause.
+  /// # Panics
+  ///
+  /// Panics while `/system` stops and once the system has ended, as `actor_of`
+  /// does: Pekko's `systemActorOf` asks the guardian for a child, and a guardian
+  /// that stops takes none.
   pub fn function_ref<H>(&mut self, name: &str, handler: H) -> ActorRef
   where
     H: Fn(Option<&ActorRef>, Message) + Send + Sync + 'static,
@@ -531,10 +537,11 @@ impl ActorSystem {
   /// It first runs the work of the system's scheduler whose time has come,
   /// such as the timers of `ActorContext::timers()`, without holding the
   /// system's permit, so the messages that work sends are among those the call
-  /// delivers (#938).
+  /// delivers (#938). It does so again when more work comes due before
+  /// nothing is left. So the call does not end while the handling of a
+  /// repeating timer's message takes longer than the period of the timer.
   pub fn run_until_idle(&mut self) {
-    self.executor.fire_due_tasks();
-    self.drain_executor(|executor| executor.run_until_idle());
+    self.executor.fire_due_tasks_around(|| self.drain_until_idle());
   }
 
   /// Delivers at most one message of the manually driven dispatcher and
@@ -698,14 +705,15 @@ impl Drop for ActorSystem {
     // callbacks the end has taken run then, as the next drive would run them.
     // A shutdown task that is still waiting would hold the end back, and
     // nothing drives the system after the drop, so the drop then terminates
-    // the system directly.
+    // the system directly. Such a task may still run on another thread and
+    // need what the caller holds, so the drop goes once the end is complete.
     let executor = Arc::clone(&self.executor);
     execution_host::settle_unwind(
       || {
         self.terminate();
         self.final_terminate();
         self.executor.clear_pending_internal_tasks();
-        self.drain_executor(|executor| executor.run_end_until_idle());
+        self.wait_for_the_end(|| self.when_terminated.is_completed());
       },
       || {
         Executor::lend(&executor, |_| ());

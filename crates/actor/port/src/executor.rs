@@ -17,8 +17,11 @@
 //! The executor settings of a dispatcher configuration section
 //! (`executor` and its pool sizes in Pekko's `reference.conf` and `Dispatchers.scala`).
 
+mod core_size_source;
 mod executor_kind;
 mod executor_settings;
+mod fixed_pool_size;
 
 pub use executor_kind::ExecutorKind;
 pub use executor_settings::ExecutorSettings;
+pub use fixed_pool_size::FixedPoolSize;

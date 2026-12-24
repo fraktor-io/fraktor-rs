@@ -1,0 +1,14 @@
+category: 一時的（原典どおりに戻す）
+topic: What a dispatcher that names the `fork-join-executor` gets from a `ThreadPoolExecutorFactory`
+pekko_source: >-
+  actor/src/main/scala/org/apache/pekko/dispatch/AbstractDispatcher.scala:410-448
+current_behavior: >-
+  In Pekko the name in the section of a dispatcher decides which executor it gets, whatever the default
+  dispatcher uses. In fraktor the factory of the default dispatcher makes the executor of a dispatcher
+  that has no factory of its own, and a ThreadPoolExecutorFactory makes a thread pool also for the name
+  fork-join-executor. That pool has the size that parallelism-min, parallelism-factor, and parallelism-max
+  give. A ForkJoinExecutorFactory makes the executor that the settings name.
+issue: '#2399'
+resolution_plan: >-
+  #2399 makes a ThreadPoolExecutorFactory return a fork-join executor for that name.
+status: open

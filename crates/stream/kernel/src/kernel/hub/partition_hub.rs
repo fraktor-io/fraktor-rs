@@ -28,12 +28,19 @@ use crate::kernel::{
   sync::{Arc, LockCell},
 };
 
+#[cfg(test)]
+#[path = "partition_hub_test.rs"]
+mod tests;
+
 type Partitioner<T> = Box<dyn FnMut(&[usize], &T) -> Option<usize> + Send>;
 
 /// Producer side of a `PartitionHub`: consumers share one buffer of `buffer_size` elements.
 ///
 /// One operator drives the hub, so publishing takes `&mut self`: the partitioner sees one element
 /// at a time, in the order of the offers. Consumers attach through [`source`](Self::source).
+///
+/// Dropping the hub stops it and completes its consumers at once, also while they still have elements
+/// to read after [`complete`](Self::complete).
 pub struct PartitionHub<T> {
   state: Arc<LockCell<PartitionHubState<T>>>,
   partitioner: Partitioner<T>,
@@ -137,6 +144,14 @@ impl<T: Send + 'static> PartitionHub<T> {
       | Phase::Stopped { failure, .. } => failure.clone(),
       | Phase::Open | Phase::Finishing => None,
     })
+  }
+}
+
+impl<T> Drop for PartitionHub<T> {
+  // Hub.scala:1446-1475: `postStop` runs however the operator ends.
+  fn drop(&mut self) {
+    let discarded = self.state.with(PartitionHubState::shut_down);
+    drop(discarded);
   }
 }
 
@@ -296,6 +311,13 @@ impl<T> PartitionHubState<T> {
     } else {
       VecDeque::new()
     }
+  }
+
+  fn shut_down(&mut self) -> VecDeque<T> {
+    if matches!(self.phase, Phase::Stopped { .. }) {
+      return VecDeque::new();
+    }
+    self.stop(HubPeerStatus::Completed, None)
   }
 
   fn stop(&mut self, consumers: HubPeerStatus, failure: Option<StreamError>) -> VecDeque<T> {
