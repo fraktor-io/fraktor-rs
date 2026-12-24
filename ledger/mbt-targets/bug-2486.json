@@ -1,8 +1,0 @@
-{
-  "issue": 2486,
-  "behavior": "A timer of a machine keeps its delay when a clock switch overtakes the thread that starts it. The thread reads the clock and files the timer only while that clock is installed. After a switch it reads the clock again. A drive files a timer that waits in the queue of the wheel, and so does a switch that has just installed its clock",
-  "spec": "crates/actor/bundle/specs/clock_switch_timer_start.qnt",
-  "module": "clock_switch_timer_start",
-  "run": "aTimerThatASwitchOvertakesKeepsItsDelayTest",
-  "replay": "clock-switch-timer-start"
-}

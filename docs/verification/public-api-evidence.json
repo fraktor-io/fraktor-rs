@@ -3218,7 +3218,6 @@
   "scatter-gather-routing-logic": {
     "mbt": [
       "selection-cellless-anchor",
-      "temporary-reply-clock-rebase",
       "temporary-reply-death-watch",
       "temporary-reply-no-routee",
       "temporary-reply-race",

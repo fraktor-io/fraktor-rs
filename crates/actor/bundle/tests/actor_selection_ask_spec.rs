@@ -411,14 +411,6 @@ fn actor_ref_ask_after_system_termination_fails_at_once_as_recipient_terminated(
   }
 }
 
-struct FixedClock(Duration);
-
-impl Clock for FixedClock {
-  fn monotonic(&self) -> Duration {
-    self.0
-  }
-}
-
 #[test]
 fn selection_ask_keeps_each_reply_address_across_actor_clock_advance() {
   let clock = Arc::new(std::sync::atomic::AtomicU64::new(10));

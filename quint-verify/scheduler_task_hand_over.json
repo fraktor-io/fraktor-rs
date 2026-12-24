@@ -1,0 +1,9 @@
+{
+  "spec": "crates/actor/bundle/specs/interface/scheduler_task_hand_over_contract.qnt",
+  "main": "scheduler_task_hand_over",
+  "invariant": "dueTaskHandedOver",
+  "max_steps": 5,
+  "timeout_sec": 60,
+  "full_max_steps": 6,
+  "full_timeout_sec": 90
+}

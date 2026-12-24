@@ -1,9 +1,0 @@
-{
-  "spec": "crates/actor/bundle/specs/clock_switch.qnt",
-  "main": "clock_switch",
-  "invariant": "invariant",
-  "max_steps": 7,
-  "timeout_sec": 60,
-  "full_max_steps": 9,
-  "full_timeout_sec": 240
-}

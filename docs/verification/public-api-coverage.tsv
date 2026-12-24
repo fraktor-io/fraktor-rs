@@ -2598,7 +2598,6 @@ pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::resolve_a
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::run_one(&mut self) -> bool	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::run_until_idle(&mut self)	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::scheduler(&self) -> Arc<dyn Scheduler>	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::set_clock(&self, clock: Arc<dyn Clock>)	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::set_dead_letter_trampoline(&self, trampoline: Arc<dyn DeadLetterTrampoline>)	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::set_event_sink(&self, sink: Arc<dyn EventSink>)	event-sink-replacement
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::settings(&self) -> Settings	gap-actor-executor
@@ -3016,6 +3015,7 @@ pub fn fraktor_actor_kernel::kernel::actor::scheduler::LightArrayRevolverSchedul
 pub fn fraktor_actor_kernel::kernel::actor::scheduler::LightArrayRevolverScheduler::new(settings: SchedulerSettings, clock: Arc<dyn Clock>) -> Self	gap-actor-time
 pub fn fraktor_actor_kernel::kernel::actor::scheduler::LightArrayRevolverScheduler::tick_duration(&self) -> Duration	gap-actor-time
 pub fn fraktor_actor_kernel::kernel::actor::scheduler::Scheduler::close(&self)	scheduler-setup-injection
+pub fn fraktor_actor_kernel::kernel::actor::scheduler::Scheduler::is_ticking_here(&self) -> bool	scheduler-setup-injection
 pub fn fraktor_actor_kernel::kernel::actor::scheduler::Scheduler::max_frequency(&self) -> f64	gap-actor-time
 pub fn fraktor_actor_kernel::kernel::actor::scheduler::Scheduler::schedule_at_fixed_rate(&self, initial_delay: Duration, interval: Duration, task: Arc<dyn SchedulerTask>, executor: Arc<dyn TaskExecutor>) -> Result<Arc<dyn Cancellable>, ScheduleError>	gap-actor-time
 pub fn fraktor_actor_kernel::kernel::actor::scheduler::Scheduler::schedule_at_fixed_rate_message(&self, initial_delay: Duration, interval: Duration, receiver: ActorRef, message: Message, sender: ActorRef, executor: Arc<dyn TaskExecutor>) -> Result<Arc<dyn Cancellable>, ScheduleError>	gap-actor-time
@@ -3040,6 +3040,8 @@ pub fn fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup::with_setup<
 pub fn fraktor_actor_kernel::kernel::actor::setup::BootstrapSetup::default_execution_context(&self) -> Option<&Arc<dyn TaskExecutor>>	gap-actor-config
 pub fn fraktor_actor_kernel::kernel::actor::setup::BootstrapSetup::new() -> Self	gap-actor-config
 pub fn fraktor_actor_kernel::kernel::actor::setup::BootstrapSetup::with_default_execution_context(mut self, context: Arc<dyn TaskExecutor>) -> Self	gap-actor-config
+pub fn fraktor_actor_kernel::kernel::actor::setup::ClockSetup::clock(&self) -> Arc<dyn Clock>	ask-lifecycle
+pub fn fraktor_actor_kernel::kernel::actor::setup::ClockSetup::new(clock: Arc<dyn Clock>) -> Self	ask-lifecycle
 pub fn fraktor_actor_kernel::kernel::actor::setup::SchedulerSetup::new<F>(factory: F) -> Self where F: Fn(&Settings, LogPublisher, Arc<dyn ThreadFactory>) -> Arc<dyn Scheduler> + Send + Sync + 'static	scheduler-setup-injection
 pub fn fraktor_actor_kernel::kernel::actor::setup::Setup::and<S: Setup>(self, other: S) -> ActorSystemSetup where Self: Sized	gap-actor-config
 pub fn fraktor_actor_kernel::kernel::actor::supervision::ActorError::as_error(&self) -> Option<&(dyn Error + Send + Sync + 'static)>	gap-actor-executor
@@ -3595,6 +3597,7 @@ pub fn fraktor_actor_kernel::kernel::pattern::AskFuture::await_result(&self, max
 pub fn fraktor_actor_kernel::kernel::pattern::AskFuture::is_completed(&self) -> bool	gap-actor-time
 pub fn fraktor_actor_kernel::kernel::pattern::AskFuture::on_complete(&self, callback: impl FnOnce(Result<Message, AskError>) + Send + 'static)	typed-context-ask
 pub fn fraktor_actor_kernel::kernel::pattern::AskFuture::pipe_to(&self, recipient: ActorRef)	gap-actor-time
+pub fn fraktor_actor_kernel::kernel::pattern::AskFuture::scheduler_refusal(&self) -> Option<String>	typed-context-ask
 pub fn fraktor_actor_kernel::kernel::pattern::AskFuture::try_await_result(&self, max: Duration) -> Result<Message, AskError>	gap-actor-time
 pub fn fraktor_actor_kernel::kernel::pattern::ErrorMessage::message(&self) -> &str	gap-actor-time
 pub fn fraktor_actor_kernel::kernel::pattern::ErrorMessage::new(message: impl Into<String>) -> Self	gap-actor-time
@@ -9650,6 +9653,7 @@ pub struct fraktor_actor_kernel::kernel::actor::scheduler::InlineTaskExecutor	ga
 pub struct fraktor_actor_kernel::kernel::actor::scheduler::LightArrayRevolverScheduler	gap-actor-time
 pub struct fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup	gap-actor-config
 pub struct fraktor_actor_kernel::kernel::actor::setup::BootstrapSetup	gap-actor-config
+pub struct fraktor_actor_kernel::kernel::actor::setup::ClockSetup	ask-lifecycle
 pub struct fraktor_actor_kernel::kernel::actor::setup::SchedulerSetup	scheduler-setup-injection
 pub struct fraktor_actor_kernel::kernel::actor::supervision::ActorError	gap-actor-executor
 pub struct fraktor_actor_kernel::kernel::actor::supervision::CauseReadBusy	gap-actor-executor

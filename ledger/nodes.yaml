@@ -6255,9 +6255,6 @@ nodes:
     - test: a_stopped_actor_ref_fails_the_gather_immediately_and_the_live_routee_is_still_asked
       kind: auxiliary
       reason: "#269 の停止済み ActorRef への ask と生存 routee への配送を検証する。"
-    - test: moving_the_clock_forward_or_backward_preserves_the_remaining_gather_timeout
-      kind: auxiliary
-      reason: "#671 の時計交換後の残り時間を前進・後退で検証する。"
     - test: watching_a_gather_replier_notifies_once_after_reply_or_timeout
       kind: auxiliary
       reason: "#671 の一時返信先で返信・期限・完了後の Watch に対する DeathWatch 通知を検証する。"
@@ -6345,9 +6342,6 @@ nodes:
     crate: fraktor-actor
     test_file: crates/actor/bundle/tests/scheduler_spec.rs
     tests_not_counted:
-    - test: slice_c_set_clock_dynamically_delegates_to_system_scheduler
-      kind: auxiliary
-      reason: "#601 Slice C の ActorSystem::set_clock 動的委譲を検証する補助統合テスト。"
     - test: slice_c_weak_actor_system_scheduler_is_reentrant_safe_inside_receive
       kind: auxiliary
       reason: "#601 Slice C の WeakActorSystem::scheduler 再入安全性を検証する補助統合テスト。"
@@ -6369,36 +6363,6 @@ nodes:
     - test: slice_c_revolver_scheduler_driver_executes_real_time_task_and_stops_cleanly
       kind: auxiliary
       reason: "#601 Slice C の RevolverSchedulerDriver 実時間駆動と停止を検証する補助統合テスト。"
-    - test: clock_switch_keeps_fixed_rate_deadlines
-      kind: auxiliary
-      reason: "#639 時計を進める方向に差し替えても固定レートの期限を維持する回帰テスト。"
-    - test: clock_switch_backwards_keeps_fixed_rate_deadlines
-      kind: auxiliary
-      reason: "#639 時計を戻す方向に差し替えても固定レートの期限を維持する回帰テスト。"
-    - test: clock_switch_at_the_same_time_uses_the_replacement_clock
-      kind: auxiliary
-      reason: "#639 同じ時刻を示す時計に差し替えた後、新しい時計で固定レートが進むことを検証する対照。"
-    - test: clock_switch_control_fixed_rate_without_a_switch
-      kind: auxiliary
-      reason: "#639 時計を差し替えない場合の固定レートの対照。"
-    - test: clock_switch_control_one_shot
-      kind: auxiliary
-      reason: "#639 時計の差し替えをまたぐ単発予約の対照。"
-    - test: clock_switch_control_fixed_delay
-      kind: auxiliary
-      reason: "#639 時計の差し替えをまたぐ固定遅延予約の対照。"
-    - test: clock_switch_twice_keeps_existing_and_new_fixed_rate_deadlines
-      kind: auxiliary
-      reason: "#639 二回の時計差し替えをまたぐ固定レートと、差し替え後の新規予約の期限を検証する回帰テスト。"
-    - test: clock_switch_during_tick_backwards_does_not_fire_early
-      kind: auxiliary
-      reason: "#639 手動 tick の時計読み取り中の並行操作で、時計を戻しても単発予約が期限前に発火しないことを検証する。"
-    - test: clock_switch_during_tick_forwards_fires_on_the_due_tick
-      kind: auxiliary
-      reason: "#639 手動 tick の時計読み取り中の並行操作で、時計を進めても期限に達した単発予約が同じ tick で発火することを検証する。"
-    - test: clock_switch_during_tick_control_without_a_switch
-      kind: auxiliary
-      reason: "#639 手動 tick の時計読み取り中の並行操作で、時計を交換しない場合の単発予約の発火時刻を検証する。"
     - test: terminate_logs_a_failing_task_run_on_close_to_the_system_log_and_runs_the_rest
       kind: auxiliary
       reason: "#1211 系の終了で close のタスクが失敗したとき、原典の close（LightArrayRevolverScheduler.scala:188-205）どおり系の log に出し、後のタスクも走ることを検証する回帰テスト。"
@@ -8322,6 +8286,9 @@ nodes:
     - test: an_ask_nobody_looks_at_times_out_before_its_late_reply
       kind: auxiliary
       reason: "Regression test for #2408. Pins the reservation that PromiseActorRef.apply makes when the ask starts (AskSupport.scala:728): an ask that nobody looks at fails at its timeout, and its late reply is a dead letter. Not an upstream AskSpec case."
+    - test: ask_pattern_fails_at_call_when_asked_system_scheduler_is_closed
+      kind: auxiliary
+      reason: "Regression test for #2475. Pins AskPattern::ask failing at call time when the asked system's scheduler has already shut down. Not an upstream AskSpec case."
   goal: null
   verified_against: v2.0.0
 - id: actor-typed-tests/src/test/java/org/apache/pekko/actor/typed/javadsl/BehaviorBuilderTest.java

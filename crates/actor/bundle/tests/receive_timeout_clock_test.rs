@@ -27,14 +27,13 @@ use fraktor_testkit::test_kit_extension::TestTimeFactor;
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::thread;
 use std::time::Instant;
 
 use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_adaptor_std::UnwindCatcher;
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
-use fraktor_actor_kernel::kernel::actor::receive_timeout::ReceiveTimeout;
 use fraktor_actor_kernel::kernel::actor::receive_timeout::ReceiveTimeoutSetting;
 use fraktor_actor_kernel::kernel::actor::Actor;
 use fraktor_actor_kernel::kernel::actor::ActorContext;
@@ -57,37 +56,11 @@ impl ControlledClock {
   fn new(start: Duration) -> Self {
     Self(Arc::new(AtomicU64::new(start.as_nanos() as u64)))
   }
-
-  fn advance(&self, by: Duration) {
-    self.0.fetch_add(by.as_nanos() as u64, Ordering::SeqCst);
-  }
 }
 
 impl Clock for ControlledClock {
   fn monotonic(&self) -> Duration {
     Duration::from_nanos(self.0.load(Ordering::SeqCst))
-  }
-}
-
-type Deliveries = Arc<Mutex<Vec<Duration>>>;
-
-// An actor that records the `ReceiveTimeout` messages it receives and
-// sets a one-second timeout when it starts.
-struct Recorder {
-  deliveries: Deliveries,
-}
-
-impl Actor for Recorder {
-  fn pre_start(&mut self, context: &mut ActorContext<'_>) -> Result<(), ActorError> {
-    context.set_receive_timeout(ReceiveTimeoutSetting::Finite(Duration::from_secs(1)));
-    Ok(())
-  }
-
-  fn receive(&mut self, _context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
-    if let Some(timeout) = message.downcast_ref::<ReceiveTimeout>() {
-      self.deliveries.lock().unwrap().push(timeout.timeout());
-    };
-    Ok(())
   }
 }
 
