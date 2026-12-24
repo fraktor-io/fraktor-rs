@@ -32,6 +32,7 @@ use crate::kernel::dispatch::{
   calling_thread::ManualExecutor, pool::LazyDispatcherExecutor, DispatchFailureReporting, DEFAULT_SHUTDOWN_TIMEOUT,
 };
 use crate::kernel::event::EventStream;
+use crate::kernel::execution_context::Detour;
 use crate::kernel::execution_host::{catch_unwind, describe_panic_payload, ignore_unwind};
 use crate::kernel::sync::{Arc, LockCell, SetOnce, SpinLockFactory, Weak};
 use fraktor_actor_port::sync::LockFactory;
@@ -93,6 +94,8 @@ pub(crate) struct DispatcherExecutionContext {
   pinned_executors: LockCell<Vec<Weak<LazyDispatcherExecutor>>>,
   /// The dispatcher the tasks go to, when it is not the default one (#1750).
   bound: Option<Bound>,
+  /// The detour of the system, which its dispatchers share.
+  detour: Arc<SetOnce<Detour>>,
 }
 
 /// A dispatcher other than the default one, used as an execution context.
@@ -145,6 +148,7 @@ impl DispatcherExecutionContext {
         Vec::new(),
       ),
       bound: None,
+      detour: Arc::new(SetOnce::new()),
     }
   }
 
@@ -211,7 +215,24 @@ impl DispatcherExecutionContext {
         Vec::new(),
       ),
       bound: Some(bound),
+      detour: Arc::clone(&self.detour),
     }
+  }
+
+  /// The threads of this dispatcher as an execution context, when it has any. It holds
+  /// them, and not the detour of the system, which holds this context.
+  pub(super) fn threads(&self) -> Option<Self> {
+    match self.resolve_executor() {
+      | ResolvedExecutor::Dispatcher(dispatcher) => {
+        Some(Self { detour: Arc::new(SetOnce::new()), ..self.on_dispatcher(dispatcher) })
+      },
+      | ResolvedExecutor::PoolSlot(..) | ResolvedExecutor::Gone | ResolvedExecutor::Inline => None,
+    }
+  }
+
+  /// Gives the dispatchers of the system their detour.
+  pub(super) fn install_detour(&self, detour: Detour) {
+    drop(self.detour.set(Box::new(detour)));
   }
 
   /// Runs `task` on this dispatcher, and reports a dispatcher that refuses it
@@ -222,6 +243,11 @@ impl DispatcherExecutionContext {
       let (cause_type, message) = describe_panic_payload(payload.as_ref());
       ignore_unwind(|| self.report_failure_with_cause(message.as_deref(), cause_type, Some(payload)));
     }
+  }
+
+  /// The scheduler of the system.
+  pub(super) fn scheduler(&self) -> &WeakScheduler {
+    &self.scheduler
   }
 
   /// Returns whether the system has installed threads for its default
@@ -392,6 +418,10 @@ impl TaskExecutor for DispatcherExecutionContext {
       error = error.with_captured_cause(ErrorCause::from_payload(cause));
     }
     publish_error(&self.event_stream, &self.event_sink, error);
+  }
+
+  fn detour(&self) -> Option<&Detour> {
+    self.detour.get()
   }
 }
 

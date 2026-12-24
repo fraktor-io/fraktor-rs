@@ -17,40 +17,36 @@
 //! The running side of a detached future.
 
 use alloc::boxed::Box;
-use core::any::Any;
 use core::future::Future;
-use core::mem;
 use core::pin::Pin;
 use core::task::{Context, Poll};
 
 use fraktor_actor_port::sync::LockFactory;
+use fraktor_actor_port::PanicPayload;
 
 use super::detached_outcome::DetachedOutcome;
-use super::hand_over::HandOver;
+use super::run_phase::{PollEnd, RunPhase};
 use crate::kernel::actor::scheduler::TaskExecutor;
 use crate::kernel::actor::supervision::ActorError;
-use crate::kernel::execution_context::report_panic;
+use crate::kernel::execution_context::{offer, report_panic, report_panic_of, Detour, Offer, PendingWork};
 use crate::kernel::execution_host::{catch_unwind, ignore_unwind};
-use crate::kernel::sync::{into_waker, Arc, ArcWake, LockCell, SpinLockFactory};
+use crate::kernel::sync::{into_waker, Arc, ArcWake, LockCell, SpinLockFactory, Weak};
 
-/// Where the work stands between its polls.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Phase {
-  /// Nothing to do until a wake.
-  Waiting,
-  /// A poll is on its way, and further wakes add none.
-  Scheduled,
-  /// A poll runs.
-  Polling,
-  /// A poll runs, and a wake asked for another one meanwhile.
-  Woken,
-  /// The work has ended.
-  Ended,
+/// A future whose polls and whose outcome may move between threads.
+pub(super) trait Detachable: Future<Output: Send + 'static> + Send + 'static {}
+
+impl<F: Future<Output: Send + 'static> + Send + 'static> Detachable for F {}
+
+/// Work that has not ended, and the place for its outcome.
+struct Work<F: Detachable> {
+  future: Pin<Box<F>>,
+  outcome: Arc<DetachedOutcome<F::Output>>,
 }
 
-struct RunState<F> {
-  phase: Phase,
-  work: Option<Pin<Box<F>>>,
+struct RunState<F: Detachable> {
+  phase: RunPhase,
+  /// A poll takes the work out while it runs.
+  work: Option<Work<F>>,
 }
 
 /// Work that polls itself on a dispatcher until it ends.
@@ -59,181 +55,225 @@ struct RunState<F> {
 /// waits. The end of the work, by its outcome, a panic or a refusal, takes it out
 /// and so opens that circle. Work whose last waker is gone goes with it, and lets
 /// go of the one that waits.
-pub(super) struct DetachedRun<F: Future> {
+///
+/// A store may hold a lock while it wakes the work or drops its waker, and the work may
+/// take the same lock in a poll or as it is dropped. So neither happens on that stack as
+/// long as the [`Detour`] of the dispatcher takes it.
+pub(super) struct DetachedRun<F: Detachable> {
   state: LockCell<RunState<F>>,
-  outcome: Arc<DetachedOutcome<F::Output>>,
   dispatcher: Arc<dyn TaskExecutor>,
 }
 
-impl<F> DetachedRun<F>
-where
-  F: Future + Send + 'static,
-  F::Output: Send + 'static,
-{
-  /// Polls `work` for the first time on the caller. The outcome goes to `outcome`.
-  pub(super) fn start(work: F, dispatcher: Arc<dyn TaskExecutor>, outcome: Arc<DetachedOutcome<F::Output>>) {
-    let state = RunState { phase: Phase::Scheduled, work: Some(Box::pin(work)) };
+impl<F: Detachable> DetachedRun<F> {
+  /// Polls `future` for the first time on the caller. The outcome goes to `outcome`.
+  pub(super) fn start(future: F, dispatcher: Arc<dyn TaskExecutor>, outcome: Arc<DetachedOutcome<F::Output>>) {
+    let work = Work { future: Box::pin(future), outcome };
+    let state = RunState { phase: RunPhase::Scheduled, work: Some(work) };
     let state = LockCell::new(SpinLockFactory.new_lock(), "DetachedRun::state", state);
-    Self::take_turn(&Arc::new(Self { state, outcome, dispatcher }));
-  }
-
-  /// Polls the work, and hands the next poll over when a wake came meanwhile.
-  fn take_turn(run: &Arc<Self>) {
-    while Self::poll_once(run) {
-      let hand_over = Arc::new(HandOver::begin());
-      Self::submit(run, Some(Arc::clone(&hand_over)));
-      if !hand_over.end() {
-        return;
-      }
+    let run = Arc::new(Self { state, dispatcher });
+    PollTurn::of(&run).run();
+    if let Some(detour) = run.dispatcher.detour() {
+      detour.keep(|| Box::new(Arc::downgrade(&run)));
     }
   }
 
-  /// Runs the scheduled poll. Returns whether a wake asked for another one while
-  /// it ran, which is then scheduled.
-  fn poll_once(run: &Arc<Self>) -> bool {
-    let taken = run.state.with(|state| {
-      if state.phase != Phase::Scheduled {
-        return None;
-      }
-      state.phase = Phase::Polling;
-      state.work.take()
-    });
-    let Some(mut work) = taken else {
-      return false;
-    };
-    let waker = into_waker(Arc::new(RunWaker { run: Arc::clone(run) }));
-    let polled = catch_unwind(|| work.as_mut().poll(&mut Context::from_waker(&waker)));
-    drop(waker);
-    let outcome = match polled {
-      | Ok(Poll::Pending) => {
-        return run.state.with(|state| {
-          state.work = Some(work);
-          let woken = state.phase == Phase::Woken;
-          state.phase = if woken { Phase::Scheduled } else { Phase::Waiting };
-          woken
-        });
-      },
-      | Ok(Poll::Ready(output)) => Ok(output),
-      | Err(payload) => Err(ActorError::from_panic_payload(payload)),
-    };
-    run.state.with(|state| state.phase = Phase::Ended);
-    run.settle(work, outcome);
-    false
-  }
-
-  /// Drops the work and hands its outcome over, in this order: the work lets go of
-  /// what it holds before the one that waits goes on.
-  fn settle(&self, work: Pin<Box<F>>, outcome: Result<F::Output, ActorError>) {
-    ignore_unwind(|| drop(work));
-    self.outcome.complete(outcome);
-  }
-
-  /// Hands the scheduled poll to the dispatcher. A refusal does not unwind into the
-  /// caller, which may be a thread of a store.
-  fn submit(run: &Arc<Self>, hand_over: Option<Arc<HandOver>>) {
-    let turn = PollTurn { run: Some(Arc::clone(run)), hand_over };
-    if let Err(payload) = catch_unwind(|| run.dispatcher.execute(Box::new(move || turn.run()))) {
-      run.refuse(payload);
-    }
-  }
-
-  /// Ends the work with the failure of a dispatcher that did not take its poll, as a
-  /// step of a Scala `Future` fails that its execution context refuses. The failure
-  /// is only reported when the work goes on or has ended without that poll.
-  ///
-  /// The refused poll may have been dropped before this runs, so that the work is
-  /// waiting and another wake can come between the two. Whoever takes the work first
-  /// decides. A dispatcher that runs the poll in place and panics after it is taken
-  /// for one that refuses, because nothing tells the two apart.
-  ///
-  /// The work is dropped and the one that waits is woken on the stack of the caller,
-  /// which is the one that woke the work.
-  fn refuse(&self, payload: Box<dyn Any + Send>) {
-    let refused = self.state.with(|state| match state.phase {
-      | Phase::Waiting | Phase::Scheduled => {
-        state.phase = Phase::Ended;
-        state.work.take()
-      },
-      | Phase::Polling | Phase::Woken | Phase::Ended => None,
-    });
-    if let Some(work) = refused {
-      return self.settle(work, Err(ActorError::from_panic_payload(payload)));
-    }
-    report_panic(payload, &self.dispatcher);
-  }
-}
-
-impl<F: Future> DetachedRun<F> {
-  /// Notes a poll that its dispatcher dropped without running it, so that a
-  /// later wake asks for another one.
-  fn lose_turn(&self) {
+  /// Takes the work for the poll that was handed over, unless the work has ended.
+  fn begin_poll(&self) -> Option<Work<F>> {
     self.state.with(|state| {
-      if state.phase == Phase::Scheduled {
-        state.phase = Phase::Waiting;
+      let (phase, polls) = state.phase.on_poll_begins();
+      state.phase = phase;
+      if polls {
+        state.work.take()
+      } else {
+        None
       }
-    });
+    })
+  }
+
+  /// Ends the work without a poll. Returns it, unless a poll has it, which then lets it
+  /// go.
+  fn release(&self) -> Option<Work<F>> {
+    self.state.with(|state| {
+      let (phase, releases) = state.phase.on_release();
+      state.phase = phase;
+      if releases {
+        state.work.take()
+      } else {
+        None
+      }
+    })
+  }
+
+  /// What is left to do for `work`, which has ended with `result`, or without one when
+  /// nothing will poll it any more.
+  fn remains(&self, work: Work<F>, result: Option<Result<F::Output, ActorError>>) -> Remains<F> {
+    Remains { work: Some(work), result, dispatcher: Arc::clone(&self.dispatcher) }
   }
 }
 
-impl<F: Future> Drop for DetachedRun<F> {
+impl<F: Detachable> Drop for DetachedRun<F> {
   /// Nothing can wake the work any more. After its end this does nothing.
   fn drop(&mut self) {
-    self.outcome.abandon();
+    if let Some(work) = self.state.with(|state| state.work.take()) {
+      let remains = self.remains(work, None);
+      Detour::run(&self.dispatcher, move || drop(remains));
+    }
   }
 }
 
-/// Asks for a poll of the work, on its dispatcher and never on the stack of the
-/// one that wakes, unless the dispatcher runs its tasks there.
-struct RunWaker<F: Future> {
+impl<F: Detachable> PendingWork for Weak<DetachedRun<F>> {
+  fn is_over(&self) -> bool {
+    self.strong_count() == 0
+  }
+
+  fn release(&self) {
+    let Some(run) = self.upgrade() else {
+      return;
+    };
+    if run.dispatcher.detour().is_some_and(|detour| detour.outlives_system(&run.dispatcher)) {
+      return;
+    }
+    if let Some(work) = run.release() {
+      drop(run.remains(work, None));
+    }
+  }
+}
+
+/// Work that has ended. Its drop drops the future, which so lets go of what it holds, and
+/// then tells the one that waits.
+struct Remains<F: Detachable> {
+  /// Taken by the drop.
+  work: Option<Work<F>>,
+  result: Option<Result<F::Output, ActorError>>,
+  dispatcher: Arc<dyn TaskExecutor>,
+}
+
+impl<F: Detachable> Drop for Remains<F> {
+  fn drop(&mut self) {
+    let Some(Work { future, outcome }) = self.work.take() else {
+      return;
+    };
+    ignore_unwind(|| drop(future));
+    let result = self.result.take();
+    let tell = || match result {
+      | Some(result) => outcome.complete(result),
+      | None => outcome.abandon(),
+    };
+    report_panic_of(tell, &self.dispatcher);
+  }
+}
+
+/// Asks for a poll of the work, on its dispatcher, or at the [`Detour`] where the
+/// dispatcher would run it on the stack of the one that wakes.
+struct RunWaker<F: Detachable> {
   run: Arc<DetachedRun<F>>,
 }
 
-impl<F> ArcWake for RunWaker<F>
-where
-  F: Future + Send + 'static,
-  F::Output: Send + 'static,
-{
+impl<F: Detachable> ArcWake for RunWaker<F> {
   fn wake_by_ref(&self) {
-    let scheduled = self.run.state.with(|state| {
-      let next = match state.phase {
-        | Phase::Waiting => Phase::Scheduled,
-        | Phase::Polling => Phase::Woken,
-        | unchanged => unchanged,
-      };
-      mem::replace(&mut state.phase, next) == Phase::Waiting
+    let hands_over = self.run.state.with(|state| {
+      let (phase, hands_over) = state.phase.on_wake();
+      state.phase = phase;
+      hands_over
     });
-    if scheduled {
-      DetachedRun::submit(&self.run, None);
-    }
-  }
-}
-
-/// A poll on its way through the dispatcher.
-struct PollTurn<F: Future> {
-  /// Taken when the poll begins or goes back to the one that hands it over.
-  run: Option<Arc<DetachedRun<F>>>,
-  hand_over: Option<Arc<HandOver>>,
-}
-
-impl<F> PollTurn<F>
-where
-  F: Future + Send + 'static,
-  F::Output: Send + 'static,
-{
-  fn run(mut self) {
-    let Some(run) = self.run.take() else {
+    if !hands_over {
       return;
-    };
-    if !self.hand_over.as_ref().is_some_and(|hand_over| hand_over.give_back()) {
-      DetachedRun::take_turn(&run);
+    }
+    let dispatcher = &self.run.dispatcher;
+    match offer(dispatcher, PollTurn::of(&self.run), PollTurn::run) {
+      | Offer::Taken => {},
+      | Offer::Here(turn) => Detour::run(dispatcher, move || turn.run()),
+      | Offer::Dropped(turn) => drop(turn),
+      | Offer::Refused(turn, refusal) => {
+        if let Some(remains) = turn.refuse(refusal) {
+          Detour::run(dispatcher, move || drop(remains));
+        }
+      },
     }
   }
 }
 
-impl<F: Future> Drop for PollTurn<F> {
+/// A poll on its way. An executor that drops it leaves the work to a later wake.
+struct PollTurn<F: Detachable> {
+  /// Taken when the poll begins, or when it is refused.
+  run: Option<Arc<DetachedRun<F>>>,
+}
+
+impl<F: Detachable> PollTurn<F> {
+  fn of(run: &Arc<DetachedRun<F>>) -> Self {
+    Self { run: Some(Arc::clone(run)) }
+  }
+
+  /// Polls the work here, and again as long as the next poll comes back.
+  fn run(self) {
+    let mut turn = Some(self);
+    while let Some(here) = turn {
+      turn = here.poll();
+    }
+  }
+
+  /// Polls the work once. Returns the next poll when a wake asked for one meanwhile and
+  /// the dispatcher would run it on this stack.
+  fn poll(mut self) -> Option<Self> {
+    let run = self.run.take()?;
+    let mut work = run.begin_poll()?;
+    let waker = into_waker(Arc::new(RunWaker { run: Arc::clone(&run) }));
+    let polled = catch_unwind(|| work.future.as_mut().poll(&mut Context::from_waker(&waker)));
+    drop(waker);
+    let result = match polled {
+      | Ok(Poll::Pending) => return Self::after_pending(&run, work),
+      | Ok(Poll::Ready(output)) => Ok(output),
+      | Err(payload) => Err(ActorError::from_panic_payload(payload)),
+    };
+    run.state.with(|state| state.phase = RunPhase::Ended);
+    drop(run.remains(work, Some(result)));
+    None
+  }
+
+  /// Puts `work` back until its next poll, which it hands over when a wake asked for one.
+  /// Work that ended during its poll goes here.
+  fn after_pending(run: &Arc<DetachedRun<F>>, work: Work<F>) -> Option<Self> {
+    let mut work = Some(work);
+    let end = run.state.with(|state| {
+      let (phase, end) = state.phase.on_poll_pends();
+      state.phase = phase;
+      if end != PollEnd::Release {
+        state.work = work.take();
+      }
+      end
+    });
+    if let Some(work) = work {
+      drop(run.remains(work, None));
+    }
+    if end != PollEnd::Again {
+      return None;
+    }
+    match offer(&run.dispatcher, Self::of(run), Self::run) {
+      | Offer::Here(turn) => return Some(turn),
+      | Offer::Refused(turn, refusal) => drop(turn.refuse(refusal)),
+      | Offer::Taken | Offer::Dropped(_) => {},
+    }
+    None
+  }
+
+  /// Ends the work with the failure of a dispatcher that did not take its poll, as a
+  /// step of a Scala `Future` fails that its execution context refuses
+  /// (`Dispatcher.scala:103-118`). Returns what is left to do. A refusal of work that
+  /// has ended meanwhile is only reported.
+  fn refuse(mut self, refusal: PanicPayload) -> Option<Remains<F>> {
+    let run = self.run.take()?;
+    if let Some(work) = run.release() {
+      return Some(run.remains(work, Some(Err(ActorError::from_panic_payload(refusal)))));
+    }
+    report_panic(refusal, &run.dispatcher);
+    None
+  }
+}
+
+impl<F: Detachable> Drop for PollTurn<F> {
   fn drop(&mut self) {
     if let Some(run) = self.run.take() {
-      run.lose_turn();
+      run.state.with(|state| state.phase = state.phase.on_turn_lost());
     }
   }
 }

@@ -1134,7 +1134,7 @@ pub(crate) struct SharedTables {
   pub(super) default_task_executor: Arc<dyn TaskExecutor>,
   pub(super) dispatcher_task_executor: Arc<DispatcherTaskExecutor>,
   pub(super) dispatcher_execution_context: Arc<DispatcherExecutionContext>,
-  internal_task_executor: Arc<InternalTaskExecutor>,
+  pub(super) internal_task_executor: Arc<InternalTaskExecutor>,
   pub(super) not_influence_receive_timeout: Arc<NotInfluenceRegistry>,
   timer_floor: Arc<TimerFloor>,
   /// The installed monotonic clock and its generation, under a lock of its
@@ -2639,6 +2639,11 @@ impl SharedTables {
   /// for tasks already running on another thread (for `Drop`).
   pub(crate) fn clear_pending_internal_tasks(&self) {
     self.internal_task_executor.clear_pending();
+  }
+
+  /// Lets go of the work that only this system goes on with (for `Drop`).
+  pub(crate) fn release_waiting_work(&self) {
+    self.internal_task_executor.release_waiting();
   }
 
   /// Returns whether queued internal tasks await draining.

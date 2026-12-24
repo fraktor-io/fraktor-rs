@@ -39,6 +39,12 @@ mod tests;
 /// value is dropped, and when the actor system ends or is dropped, as long as
 /// something still holds a waker of it. A result that nobody waits for is dropped.
 ///
+/// The one that wakes the work may hold a lock that the work takes. So a dispatcher of a
+/// system never polls or drops the work on that stack while the system exists, also when
+/// it runs its tasks on the thread that brings them. An executor of no system, such as
+/// [`InlineTaskExecutor`](crate::kernel::actor::scheduler::InlineTaskExecutor), does both
+/// there.
+///
 /// A panic of the work is its outcome, as an exception fails a Scala `Future`. So is
 /// the failure of a dispatcher that refuses a poll, and the work is then dropped.
 /// Work that nothing can wake any more is dropped, and this value then never

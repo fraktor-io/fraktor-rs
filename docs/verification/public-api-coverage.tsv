@@ -2943,6 +2943,7 @@ pub fn fraktor_actor_kernel::kernel::actor::scheduler::SchedulerTask::cancelled(
 pub fn fraktor_actor_kernel::kernel::actor::scheduler::SchedulerTask::run(&self)	gap-actor-time
 pub fn fraktor_actor_kernel::kernel::actor::scheduler::SchedulerTask::run_repeating(&self) -> RepeatControl	gap-actor-time
 pub fn fraktor_actor_kernel::kernel::actor::scheduler::SchedulerTask::runs_on_close(&self) -> bool	gap-actor-time
+pub fn fraktor_actor_kernel::kernel::actor::scheduler::TaskExecutor::detour(&self) -> Option<&Detour>	detached-future
 pub fn fraktor_actor_kernel::kernel::actor::scheduler::TaskExecutor::execute(&self, task: Box<dyn FnOnce() + Send>)	gap-actor-time
 pub fn fraktor_actor_kernel::kernel::actor::scheduler::TaskExecutor::report_failure(&self, _message: Option<&str>)	gap-actor-time
 pub fn fraktor_actor_kernel::kernel::actor::scheduler::TaskExecutor::report_failure_with_cause(&self, message: Option<&str>, _cause_type: &'static str, _cause: Option<Box<dyn Any + Send>>)	gap-actor-time
@@ -9548,6 +9549,7 @@ pub struct fraktor_actor_kernel::kernel::event::EventStream	gap-actor-event
 pub struct fraktor_actor_kernel::kernel::event::EventStreamBus	gap-actor-event
 pub struct fraktor_actor_kernel::kernel::event::LookupEventBus<E, C: PartialEq, S: PartialEq>	gap-actor-event
 pub struct fraktor_actor_kernel::kernel::event::ScanningEventBus<E, C: PartialEq, S: PartialEq>	gap-actor-event
+pub struct fraktor_actor_kernel::kernel::execution_context::Detour	detached-future
 pub struct fraktor_actor_kernel::kernel::execution_context::SerializedSuspendableExecutionContext	serialized-suspendable-execution-context
 pub struct fraktor_actor_kernel::kernel::io::dns::DomainName	gap-host-sync
 pub struct fraktor_actor_kernel::kernel::io::dns::Message	gap-host-sync

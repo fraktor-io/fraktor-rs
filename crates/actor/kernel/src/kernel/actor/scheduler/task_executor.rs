@@ -19,6 +19,7 @@
 use alloc::boxed::Box;
 use core::any::Any;
 
+use crate::kernel::execution_context::Detour;
 use crate::kernel::sync::Arc;
 
 /// Executes work submitted by a [`Scheduler`](super::Scheduler).
@@ -44,6 +45,16 @@ pub trait TaskExecutor: Send + Sync {
   ) {
     self.report_failure(message);
   }
+
+  /// Returns where a task goes that must not run on the stack of the caller, for an
+  /// executor whose [`execute`](Self::execute) may run it there.
+  ///
+  /// The dispatchers of an actor system return the detour of their system. An executor
+  /// that wraps another one returns the detour of that one. Without a detour, such as the
+  /// default says, everybody takes the stack that `execute` gives.
+  fn detour(&self) -> Option<&Detour> {
+    None
+  }
 }
 
 impl<T: TaskExecutor + ?Sized> TaskExecutor for Arc<T> {
@@ -62,5 +73,9 @@ impl<T: TaskExecutor + ?Sized> TaskExecutor for Arc<T> {
     cause: Option<Box<dyn Any + Send>>,
   ) {
     (**self).report_failure_with_cause(message, cause_type, cause);
+  }
+
+  fn detour(&self) -> Option<&Detour> {
+    (**self).detour()
   }
 }

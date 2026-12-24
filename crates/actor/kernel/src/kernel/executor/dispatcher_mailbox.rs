@@ -38,6 +38,7 @@ use fraktor_actor_port::{executor::ExecutorSettings, sync::LockFactory, Dispatch
 use super::{
   actor_cell::ActorCell,
   cell::CellSetup,
+  dispatcher_execution_context::DispatcherExecutionContext,
   executor_value::{Executor, ExecutorState, SharedTables, DEFAULT_THROUGHPUT, MANUAL_THROUGHPUT},
 };
 use crate::kernel::dispatch::calling_thread::ManualExecutor;
@@ -62,7 +63,7 @@ use crate::kernel::{
     },
     pool::{DispatcherPool, ExecutionContextExecutor, LazyDispatcherExecutor},
     DispatcherKind, Dispatchers, MessageDispatcher, MessageDispatcherInterceptor, RunLimits, Throughput,
-    DEFAULT_DISPATCHER_ID,
+    DEFAULT_DISPATCHER_ID, INTERNAL_DISPATCHER_ID,
   },
   sync::{Arc, LockCell},
 };
@@ -73,6 +74,7 @@ use crate::kernel::actor::scheduler::TaskExecutor;
 use crate::kernel::actor::setup::ActorSystemSetup;
 use crate::kernel::actor::setup::BootstrapSetup;
 use crate::kernel::dispatch::message_queue::SingleConsumerQueue;
+use crate::kernel::execution_context::Detour;
 use crate::kernel::execution_host::catch_unwind;
 use alloc::format;
 use core::any::TypeId;
@@ -167,12 +169,28 @@ impl SharedTables {
         dispatchers = dispatchers.with_interceptor(&default, interceptor);
       }
     }
-    self.install_dispatchers(dispatchers, bootstrap_executor.is_some(), prior_default_factory, waits);
+    let given = bootstrap_executor.is_some();
+    self.install_dispatchers(dispatchers, given, prior_default_factory, waits);
     if let Some(executor) = bootstrap_executor {
       if let Some(pool) = self.manual.pool() {
         pool.set_default_execution_context(executor);
       }
     }
+    self.install_detour(given);
+  }
+
+  /// Gives the dispatchers their [`Detour`]: to the threads of the internal dispatcher,
+  /// which Pekko also looks up once as the system starts (`Dispatchers.scala:136`), or to
+  /// those of the default one. An execution context that was `given` to the system may
+  /// stand behind either.
+  fn install_detour(&self, given: bool) {
+    let internal = self.dispatcher_context_of(INTERNAL_DISPATCHER_ID).ok().flatten();
+    let threads = internal
+      .and_then(|context| context.threads())
+      .or_else(|| self.dispatcher_execution_context.threads())
+      .map(boxed_executor);
+    let detour = Detour::new(threads, given, Arc::downgrade(&self.internal_task_executor));
+    self.dispatcher_execution_context.install_detour(detour);
   }
 
   /// Returns the dispatcher an actor that names none runs on when the system
@@ -296,6 +314,13 @@ impl SharedTables {
   /// dispatcher creates a fresh dedicated single-thread lazy executor per
   /// lookup (`Dispatchers.scala:395-404`, #154).
   pub(crate) fn execution_context_of(&self, id: &str) -> Result<Arc<dyn TaskExecutor>, String> {
+    let context = self.dispatcher_context_of(id)?;
+    Ok(context.map_or_else(|| self.execution_context(), boxed_executor))
+  }
+
+  /// Returns the execution context of the dispatcher `id` names, or `None` for the
+  /// default one.
+  fn dispatcher_context_of(&self, id: &str) -> Result<Option<DispatcherExecutionContext>, String> {
     let terminal = self.lookup_dispatcher(id)?.id().to_string();
     let is_default = terminal == self.lookup_dispatcher(DEFAULT_DISPATCHER_ID)?.id();
     let (kind, existing_slot, pinned_factory, shutdown_timeout, default_fallback, fallback_throughput, settings) =
@@ -319,13 +344,11 @@ impl SharedTables {
       pool.is_some(),
     );
     match target {
-      | ExecutionContextTarget::CallingThread => {
-        Ok(boxed_executor(self.dispatcher_execution_context.on_calling_thread()))
+      | ExecutionContextTarget::CallingThread => Ok(Some(self.dispatcher_execution_context.on_calling_thread())),
+      | ExecutionContextTarget::DefaultContext => Ok(None),
+      | ExecutionContextTarget::ExistingSlot => {
+        Ok(Some(self.dispatcher_execution_context.on_slot(existing_slot.expect("ExistingSlot implies a slot"))))
       },
-      | ExecutionContextTarget::DefaultContext => Ok(self.execution_context()),
-      | ExecutionContextTarget::ExistingSlot => Ok(boxed_executor(
-        self.dispatcher_execution_context.on_slot(existing_slot.expect("ExistingSlot implies a slot")),
-      )),
       | ExecutionContextTarget::BuiltinFallbackSlot | ExecutionContextTarget::DefaultFallbackSlot => {
         let (factory, throughput) = if target == ExecutionContextTarget::BuiltinFallbackSlot {
           (builtin_factory.expect("BuiltinFallbackSlot implies a built-in factory"), fallback_throughput)
@@ -334,7 +357,7 @@ impl SharedTables {
         };
         let slot =
           self.ensure_fallback_pool(pool.expect("fallback implies a pool"), terminal, factory, throughput, settings).0;
-        Ok(boxed_executor(self.dispatcher_execution_context.on_slot(slot)))
+        Ok(Some(self.dispatcher_execution_context.on_slot(slot)))
       },
       | ExecutionContextTarget::PinnedDedicated => {
         let Some(factory) = pinned_factory else {
@@ -342,7 +365,7 @@ impl SharedTables {
         };
         let name = format!("{}-{terminal}", self.root.root().address().system());
         let dispatcher = LazyDispatcherExecutor::pinned(name, factory, shutdown_timeout, self.active_scheduler_weak());
-        Ok(boxed_executor(self.dispatcher_execution_context.on_pinned(dispatcher)))
+        Ok(Some(self.dispatcher_execution_context.on_pinned(dispatcher)))
       },
       | ExecutionContextTarget::NoExecutor => Err(format!("Dispatcher [{id}] has no executor to run tasks on")),
     }

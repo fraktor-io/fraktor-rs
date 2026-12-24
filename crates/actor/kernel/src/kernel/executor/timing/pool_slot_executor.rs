@@ -23,6 +23,7 @@ use crate::kernel::actor::actor_ref::ActorRef;
 use crate::kernel::actor::scheduler::TaskExecutor;
 use crate::kernel::dispatch::calling_thread::ManualExecutor;
 use crate::kernel::dispatch::pool::DispatcherPool;
+use crate::kernel::execution_context::Detour;
 use crate::kernel::executor::actor_cell::ActorCell;
 use crate::kernel::executor::dispatcher_execution_context::DispatcherExecutionContext;
 use crate::kernel::executor::executor_value::SharedTables;
@@ -121,5 +122,9 @@ impl TaskExecutor for PoolSlotExecutor {
     cause: Option<Box<dyn Any + Send>>,
   ) {
     self.dispatcher.report_failure_with_cause(message, cause_type, cause);
+  }
+
+  fn detour(&self) -> Option<&Detour> {
+    self.dispatcher.detour()
   }
 }
