@@ -42,7 +42,7 @@ use fraktor_actor_kernel::kernel::actor::ActorContext;
 use fraktor_actor_kernel::kernel::actor::Props;
 use fraktor_actor_kernel::kernel::dispatch::{
   message_queue::{BoundedQueue, ControlMessage, MessageQueue, MessageQueueFactory},
-  DispatcherConfig, DispatcherKind, Dispatchers, DEFAULT_DISPATCHER_ID,
+  DispatcherConfig, DispatcherKind, Dispatchers, DEFAULT_DISPATCHER_ID, INTERNAL_DISPATCHER_ID,
 };
 use fraktor_actor_kernel::kernel::event::EventClass;
 use fraktor_actor_kernel::kernel::message::Message;
@@ -282,9 +282,15 @@ fn explicit_mailbox_and_dispatcher_choices_are_verified_in_priority_order() {
 #[test]
 fn omitted_dispatcher_still_enforces_its_requirement() {
   let mut settings = fixture();
+  // `EventStreamUnsubscriber` starts on `pekko.actor.internal-dispatcher`
+  // (`EventStreamUnsubscriber.scala:82-90`), which falls back to
+  // `defaultDispatcherConfig` (`Dispatchers.scala:225-232`). Give the internal
+  // dispatcher a bounded mailbox kind so startup satisfies the inherited
+  // `Bounded` requirement while `DEFAULT_DISPATCHER_ID` stays contradictory.
   settings
     .set_dispatcher_mailbox_kind(DEFAULT_DISPATCHER_ID, MailboxKind::Unbounded)
-    .set_dispatcher_mailbox_requirement(DEFAULT_DISPATCHER_ID, MailboxSemantics::Bounded.into());
+    .set_dispatcher_mailbox_requirement(DEFAULT_DISPATCHER_ID, MailboxSemantics::Bounded.into())
+    .set_dispatcher_mailbox_kind(INTERNAL_DISPATCHER_ID, MailboxKind::Bounded);
   let mut system = system(settings, Dispatchers::default());
   assert_delivery::<AnyQueue>(&mut system, |props| props, &["first", "control"]);
   assert_delivery::<BoundedControl>(&mut system, |props| props, &["control", "first"]);
