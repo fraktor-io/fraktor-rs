@@ -1,0 +1,14 @@
+category: Temporary (to be brought back to upstream)
+topic: A task that blocks inside `blocking {}` on a `fork-join-executor`
+pekko_source: >-
+  actor/src/main/scala/org/apache/pekko/dispatch/ThreadPoolBuilder.scala:214-232 and
+  actor/src/main/resources/reference.conf:485-514
+current_behavior: >-
+  A thread of Pekko's fork-join pool tells the pool before it blocks inside blocking {} or Await, and the
+  pool may start another thread in its place, up to maximum-pool-size and as minimum-runnable asks. In
+  fraktor a task has no way to tell its ForkJoinExecutor that it blocks. It keeps its thread, and when
+  all threads block, the other tasks of the dispatcher wait.
+issue: '#2715'
+resolution_plan: >-
+  #2715 adds a function for blocking sections and lets the pool make up for the blocked thread.
+status: open
