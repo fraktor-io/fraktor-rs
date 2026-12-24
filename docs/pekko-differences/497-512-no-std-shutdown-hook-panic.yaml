@@ -1,7 +1,12 @@
-category: Environment difference (`no_std` hosts that cannot catch panics)
+category: Temporary (to be repaired by returning `Result`)
 topic: Materializer shutdown when a downstream `on_error` callback panics
 pekko_source: '`impl/fusing/ActorGraphInterpreter.scala:887-912, 1063-1080`'
 current_behavior: In Pekko, each stream actor calls `tryAbort` from `postStop`. It discards nonfatal exceptions from `onError`, so other streams still receive `AbruptTerminationException`. With `std`, `RetainedRegistry::shutdown_all` uses the host's `catch_unwind` to isolate each abort hook. It discards the panic, notifies every bound stream even if a callback panics, and returns normally. On a `no_std` host that cannot catch panics, a panic in the first `on_error` callback can prevent subsequent streams from receiving termination notifications.
-issue: '#497, #512'
-resolution_plan: The project owner [approved this exception on 2026-12-16](https://github.com/fraktor-io/fraktor-rs/pull/621#issuecomment-7754865722) only for `no_std` hosts that cannot catch panics.
-status: —
+issue: '#2753'
+resolution_plan: >-
+  #2753 lets the callbacks of `Subscriber`, `Publisher` and `Subscription`, and the abort hook of a stage,
+  return a `Result`. The remaining streams are then closed without std as well, as in Pekko. Delete this
+  entry then. The owner replaced the [approval of
+  2026-12-16](https://github.com/fraktor-io/fraktor-rs/pull/621#issuecomment-7754865722) by this rule on
+  2026-12-24.
+status: open

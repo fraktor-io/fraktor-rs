@@ -1,7 +1,10 @@
-category: Environment difference (the kernel `PersistentActor` is a state machine without a mailbox)
+category: Temporary (goes when an actor of the `ActorSystem` runs the `PersistentActor`)
 topic: Stashed commands of a `PersistentActor` that stops
 pekko_source: '`persistence/src/main/scala/org/apache/pekko/persistence/Eventsourced.scala:309-313`'
 current_behavior: In Pekko v2.0.0, a persistent actor that stops returns its stashed commands to the mailbox, and they become dead letters. In fraktor, `PersistentActor::take_unhandled` hands them to the host in the order of their arrival. The host decides whether to report them, and commands that it does not take disappear without a dead letter. For the same reason, the actor does not stop or wait by itself. It returns `PersistenceCommand::StopActor` or `PersistenceCommand::ScheduleBackoff`, and the host carries it out.
-issue: '#2400'
-resolution_plan: 'Keep while the kernel actor has no mailbox. Delete this entry when an actor of an `ActorSystem` runs the `PersistentActor`, returns the commands to its mailbox, and stops itself.'
-status: —
+issue: '#2587'
+resolution_plan: >-
+  Delete this entry when an actor of an `ActorSystem` runs the `PersistentActor`, returns the commands to
+  its mailbox, and stops itself. #2587 runs the plugins as actors on a dispatcher of the system. #947 and
+  #948 add the actors that keep a state.
+status: open

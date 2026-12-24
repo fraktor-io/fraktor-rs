@@ -1,0 +1,15 @@
+category: >-
+  Environment (a device alone cannot make a stack trace from DWARF data; approved by the owner on
+  2026-12-24)
+topic: The stack trace of a cause that `StdOutLogger` prints on `no_std`
+pekko_source: '`actor/src/main/scala/org/apache/pekko/event/Logging.scala:1165-1174` (`stackTraceFor`)'
+current_behavior: >-
+  Pekko prints the stack trace of every cause that is not a `NoStackTrace`. On `no_std` fraktor prints the
+  name and the message of the cause, and no stack trace. The frames of a running device get their names from
+  the DWARF data of the binary, which a tool on the host reads.
+  docs/pekko-differences/304-stdout-logger-cause.yaml records the missing stack trace on std, which is
+  temporary.
+issue: '#2747'
+resolution_plan: >-
+  None for the stack trace. #2747 adds the place in the source (`Location::caller()`) where it helps.
+status: —

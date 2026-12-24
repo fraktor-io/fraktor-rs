@@ -145,6 +145,10 @@ The four rules at the top of [docs/pekko-differences/README.md](../pekko-differe
 - Once behavior matches upstream, delete the corresponding `docs/pekko-differences/<file>.yaml` in the same PR without leaving `status: closed` (Git preserves history; see `AGENTS.md`).
 - Never label a difference that Rust can faithfully reproduce as "pending approval" or "permitted difference"; record it as diverging from upstream with the fixing issue `#N` and upstream line citation, and converge to upstream behavior.
   - Source: Owner (2026-11-28, 2026-12-07).
+- Whatever cannot follow Pekko goes to the owner before it is built. Two questions have an answer already:
+  - A mechanism that only the JVM has, such as reflection, may be translated for Rust.
+  - That `no_std` cannot catch a panic is no general reason for a difference. Where Pekko catches a failure of user code and goes on, that code returns a `Result` (#2750).
+  - Source: Owner (2026-12-24).
 
 ## 9. Clean-Room Policy: No GPL-Family Code or Dependencies
 

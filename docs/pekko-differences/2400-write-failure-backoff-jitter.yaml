@@ -1,7 +1,10 @@
-category: Environment difference (the persistence kernel has no source of randomness)
+category: Temporary (goes when an actor of the `ActorSystem` runs the `PersistentActor`)
 topic: Random part of the delay of `JournalFailurePolicy::RestartWithBackoff`
 pekko_source: '`actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/Supervision.scala:189-201,384`'
 current_behavior: Pekko v2.0.0 lengthens each delay by a random factor. In fraktor, the delay is exact, because the kernel has no random numbers. The host can wait longer than the delay it receives.
-issue: '#2400'
-resolution_plan: 'Keep. Delete this entry when the host can give the kernel a random number for each delay.'
-status: —
+issue: '#2587'
+resolution_plan: >-
+  The execution host of an `ActorSystem` has random numbers (`ExecutionHost::random_u64`). When an actor of
+  the system runs the `PersistentActor` (#2587, #947, #948), lengthen each delay by a random factor as Pekko
+  does, and delete this entry.
+status: open

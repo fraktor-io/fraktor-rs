@@ -1,7 +1,4 @@
-category: >-
-  Environment difference (a lock can let its holder in again only if something tells the holder from the
-  other callers. Kept with its reason and end condition under the owner's rule of 2026-12-23 for a
-  constraint that leaves one solution)
+category: Temporary (goes when every host names its callers)
 topic: A change of the loggers of `EventStream` inside another one, when nothing names the caller
 pekko_source: >-
   `actor/src/main/scala/org/apache/pekko/event/Logging.scala:51` (`guard` is a `ReentrantLock`).
@@ -26,10 +23,9 @@ current_behavior: >-
   (`a_context_named_by_its_caller_fails_on_a_lock_of_another_one_when_its_host_cannot_block_it`).
   docs/pekko-differences/1282.yaml and docs/pekko-differences/1767-no-std-reentry.yaml record the same
   constraint for `Switch` and for the bounded blocking queue.
-issue: '#2535'
+issue: '#2741'
 resolution_plan: >-
-  Kept. For one host the difference ends when `ExecutionHost::context_id`, or the boundary's
-  `ShardBoundary::reentry_context_id`, names its callers. A host with a single context can return a
-  constant. For all of them it ends when every host without std, and every host that a user writes, names
-  its callers.
-status: —
+  #2741 examines whether `ExecutionHost::context_id` can return a `usize` instead of an `Option<usize>` on
+  every target. Then no caller is without a name, a nested change of the loggers enters again as in Pekko,
+  and this entry is deleted.
+status: open
