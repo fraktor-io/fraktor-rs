@@ -670,7 +670,7 @@ module system_termination {
       .expect(not(tellsEachHookOnce) and not(invariant))
 }
 
-// Contract rules for `bubble_walker.qnt` (#2688): a failure of `/` never completes
+// Contract rules for `bubble_walker_impl.qnt` (#2688): a failure of `/` never completes
 // termination, callbacks run only when termination completes without a forced close,
 // and a closed system never completes after a root failure.
 module bubble_walker_rules {

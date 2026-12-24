@@ -67,7 +67,6 @@ crates/actor/bundle/specs/bounded_blocking_queue_iterator.qnt
 crates/actor/bundle/specs/bounded_death_watch.qnt
 crates/actor/bundle/specs/bounded_push_wait.qnt
 crates/actor/bundle/specs/bounded_stash.qnt
-crates/actor/bundle/specs/bubble_walker.qnt
 crates/actor/bundle/specs/calling_thread_dispatch.qnt
 crates/actor/bundle/specs/child_announcement.qnt
 crates/actor/bundle/specs/child_name_reservation.qnt
@@ -157,7 +156,6 @@ crates/actor/bundle/specs/guardian_stop.qnt
 crates/actor/bundle/specs/guardian_strategy.qnt
 crates/actor/bundle/specs/hot_swap.qnt
 crates/actor/bundle/specs/index_reentry.qnt
-crates/actor/bundle/specs/last_messages.qnt
 crates/actor/bundle/specs/lend_cell.qnt
 crates/actor/bundle/specs/listeners_order.qnt
 crates/actor/bundle/specs/lock_owner.qnt
@@ -227,7 +225,6 @@ crates/actor/bundle/specs/system_end_waits.qnt
 crates/actor/bundle/specs/system_message_list.qnt
 crates/actor/bundle/specs/system_replay_tail.qnt
 crates/actor/bundle/specs/system_scheduler_drive.qnt
-crates/actor/bundle/specs/system_termination.qnt
 crates/actor/bundle/specs/tail_chopping_router.qnt
 crates/actor/bundle/specs/temp_container.qnt
 crates/actor/bundle/specs/temporary_reply.qnt

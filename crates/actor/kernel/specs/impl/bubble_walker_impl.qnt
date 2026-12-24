@@ -3,7 +3,7 @@
 //
 // How the parent of `/`, the bubble walker, decides whether the termination of a system
 // completes, and when the system closes (#2688). What a user sees of the end is in
-// `system_termination.qnt`.
+// `crates/actor/bundle/specs/interface/system_termination_contract.qnt`.
 //
 // Pekko v2.0.0, `theOneWhoWalksTheBubblesOfSpaceTime` (`ActorRefProvider.scala:455-494`):
 //
@@ -39,7 +39,7 @@
 // comes to the end of `/` is in `guardian_stop.qnt`, and who drives the end when two
 // threads come to it is in `termination_drive_handoff.qnt`.
 module bubble_walker {
-  import bubble_walker_rules as contract from "./system_termination"
+  import bubble_walker_rules as contract from "../../../bundle/specs/interface/system_termination_contract"
 
   // The system messages. `/` sends its parent `Failed` and `DeathWatchNotification`.
   type Kind =

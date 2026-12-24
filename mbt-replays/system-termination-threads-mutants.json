@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/bundle/specs/system_termination.qnt",
+  "spec": "crates/actor/bundle/specs/interface/system_termination_contract.qnt",
   "source": "crates/actor/bundle/tests/system_termination_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor",

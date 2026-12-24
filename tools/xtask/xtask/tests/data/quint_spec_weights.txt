@@ -209,7 +209,7 @@ crates/actor/bundle/specs/supervisor_strategy.qnt 24000
 crates/actor/bundle/specs/switch.qnt 7000
 crates/actor/bundle/specs/system_replay_tail.qnt 5000
 crates/actor/bundle/specs/system_scheduler_drive.qnt 15000
-crates/actor/bundle/specs/system_termination.qnt 24000
+crates/actor/bundle/specs/interface/system_termination_contract.qnt 24000
 crates/actor/bundle/specs/tail_chopping_router.qnt 8000
 crates/actor/bundle/specs/temp_container.qnt 6000
 crates/actor/bundle/specs/temporary_reply.qnt 28000

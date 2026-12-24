@@ -142,6 +142,7 @@ crates/actor/bundle/specs/guardian_stop.qnt
 crates/actor/bundle/specs/guardian_strategy.qnt
 crates/actor/bundle/specs/hot_swap.qnt
 crates/actor/bundle/specs/index_reentry.qnt
+crates/actor/bundle/specs/interface/system_termination_contract.qnt  # moved from crates/actor/bundle/specs/system_termination.qnt
 crates/actor/bundle/specs/lend_cell.qnt
 crates/actor/bundle/specs/listeners_order.qnt
 crates/actor/bundle/specs/lock_owner.qnt
@@ -206,7 +207,6 @@ crates/actor/bundle/specs/system_end_waits.qnt
 crates/actor/bundle/specs/system_message_list.qnt
 crates/actor/bundle/specs/system_replay_tail.qnt
 crates/actor/bundle/specs/system_scheduler_drive.qnt
-crates/actor/bundle/specs/system_termination.qnt
 crates/actor/bundle/specs/tail_chopping_router.qnt
 crates/actor/bundle/specs/temp_container.qnt
 crates/actor/bundle/specs/temporary_reply.qnt
