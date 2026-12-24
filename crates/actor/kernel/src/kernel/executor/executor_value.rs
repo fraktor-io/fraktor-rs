@@ -4280,19 +4280,7 @@ impl SharedTables {
 
     impl Drop for FinishTerminateCleanup<'_> {
       fn drop(&mut self) {
-        let (removed_entry, removed_parents) = self.tables.inner.with(|s| {
-          s.hook_child_creation_refused.remove(&self.target.key());
-          (s.actors.remove(&self.target.key()), s.take_ref_parents(&self.target))
-        });
-        drop(removed_entry);
-        drop(removed_parents);
-        // A provided guardian is watched by `/system` in the original, which
-        // starts the end of the system once `/user` has terminated
-        // (`ActorRefProvider.scala:346-357`).
-        if self.tables.has_provided_user_guardian() && &self.target == self.tables.user_guardian() {
-          self.tables.guardian_stopped(&self.target);
-        }
-        self.tables.check_guardian_branch_progress();
+        self.tables.finish_terminate_cleanup(&self.target);
       }
     }
 
@@ -4307,52 +4295,8 @@ impl SharedTables {
     });
     let mut parent_notified_via_dwn = false;
     run_step(&mut || {
-      parent_notified_via_dwn = match parent.as_ref() {
-        | Some(parent) => {
-          if self.has_entry(parent) {
-            self.send_system_message(
-              parent,
-              SystemMessage::DeathWatchNotification {
-                actor: target.clone(),
-                existence_confirmed: true,
-                address_terminated: false,
-              },
-            );
-            true
-          } else {
-            self.child_ended_under(parent, &target);
-            false
-          }
-        },
-        | None => {
-          self.tree.remove_cell(&target);
-          false
-        },
-      };
-      let cleared_listener = self.inner.with(|s| {
-        if s.dead_letter_listener.as_ref() == Some(&target) {
-          s.dead_letter_listener.take()
-        } else {
-          None
-        }
-      });
-      drop(cleared_listener);
-      // The table has freed the name first, as `removeChildAndGetStateChange`
-      // does, so the guardian's hook sees the remaining siblings without this
-      // child and can start a successor under the freed name. The hook runs
-      // before the watchers are told of the end, as `finishTerminate` orders
-      // the parent's `ChildTerminated` before `tellWatchersWeDied`.
-      if under_user_guardian {
-        let delivery = self.prepare_user_guardian_watch_delivery(Terminated::new(target.clone(), true, false));
-        self.run_user_guardian_child_terminated_hook(&target);
-        if let Some(delivery) = delivery {
-          self.post_user_guardian_watch_delivery(delivery);
-        }
-      }
-      #[cfg(feature = "test-support")]
-      if let Some(handle) = cell.handle() {
-        handle.mark_terminated();
-      }
+      parent_notified_via_dwn =
+        self.finish_terminate_notify_parent(cell, &target, parent.as_ref(), under_user_guardian);
     });
     run_step(&mut || {
       self.tell_watchers_we_died(cell, parent_notified_via_dwn, under_user_guardian);
@@ -4383,6 +4327,83 @@ impl SharedTables {
       };
       self.handle_invoke_failure(cell, mailbox, failure, &[]);
     }
+  }
+
+  /// Removes the terminated actor from shared tables and advances guardian stop
+  /// progress once all `finish_terminate` steps complete or unwind.
+  fn finish_terminate_cleanup(&self, target: &ActorRef) {
+    let (removed_entry, removed_parents) = self.inner.with(|s| {
+      s.hook_child_creation_refused.remove(&target.key());
+      (s.actors.remove(&target.key()), s.take_ref_parents(target))
+    });
+    drop(removed_entry);
+    drop(removed_parents);
+    // A provided guardian is watched by `/system` in the original, which
+    // starts the end of the system once `/user` has terminated
+    // (`ActorRefProvider.scala:346-357`).
+    if self.has_provided_user_guardian() && target == self.user_guardian() {
+      self.guardian_stopped(target);
+    }
+    self.check_guardian_branch_progress();
+  }
+
+  /// Notifies the parent (or frees the child name under a non-cell parent),
+  /// clears the dead-letter listener if it was `target`, runs the user-guardian
+  /// child-terminated hook, and marks any test handle terminated.
+  fn finish_terminate_notify_parent(
+    &self,
+    _cell: &ActorCell,
+    target: &ActorRef,
+    parent: Option<&ActorRef>,
+    under_user_guardian: bool,
+  ) -> bool {
+    let parent_notified_via_dwn = match parent {
+      | Some(parent) => {
+        if self.has_entry(parent) {
+          self.send_system_message(
+            parent,
+            SystemMessage::DeathWatchNotification {
+              actor: target.clone(),
+              existence_confirmed: true,
+              address_terminated: false,
+            },
+          );
+          true
+        } else {
+          self.child_ended_under(parent, target);
+          false
+        }
+      },
+      | None => {
+        self.tree.remove_cell(target);
+        false
+      },
+    };
+    let cleared_listener = self.inner.with(|s| {
+      if s.dead_letter_listener.as_ref() == Some(target) {
+        s.dead_letter_listener.take()
+      } else {
+        None
+      }
+    });
+    drop(cleared_listener);
+    // The table has freed the name first, as `removeChildAndGetStateChange`
+    // does, so the guardian's hook sees the remaining siblings without this
+    // child and can start a successor under the freed name. The hook runs
+    // before the watchers are told of the end, as `finishTerminate` orders
+    // the parent's `ChildTerminated` before `tellWatchersWeDied`.
+    if under_user_guardian {
+      let delivery = self.prepare_user_guardian_watch_delivery(Terminated::new(target.clone(), true, false));
+      self.run_user_guardian_child_terminated_hook(target);
+      if let Some(delivery) = delivery {
+        self.post_user_guardian_watch_delivery(delivery);
+      }
+    }
+    #[cfg(feature = "test-support")]
+    if let Some(handle) = _cell.handle() {
+      handle.mark_terminated();
+    }
+    parent_notified_via_dwn
   }
 
   /// Frees the name of `child` under `parent`.
