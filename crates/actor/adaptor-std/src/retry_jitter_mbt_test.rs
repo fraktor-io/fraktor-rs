@@ -222,7 +222,7 @@ fn replay(init: &str) -> Watch {
   let config = Config {
     test_name: init.to_owned(),
     gen_config: RunConfig {
-      spec: SPEC.to_owned(),
+      spec: SPEC.to_string(),
       main: Some(MAIN.to_owned()),
       init: Some(init.to_owned()),
       step: Some("step".to_owned()),
