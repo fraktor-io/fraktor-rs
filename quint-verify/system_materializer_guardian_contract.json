@@ -1,5 +1,5 @@
 {
-  "spec": "crates/stream/kernel/specs/system_materializer_guardian_contract.qnt",
+  "spec": "crates/stream/kernel/specs/interface/system_materializer_guardian_contract.qnt",
   "main": "system_materializer_guardian_contract",
   "invariant": "invariant",
   "max_steps": 6,
