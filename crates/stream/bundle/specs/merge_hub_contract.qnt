@@ -139,15 +139,20 @@ module merge_hub_rules {
 
   // Producers that the hub has neither taken on nor refused, and those that are connected to it.
   pure def undecided(c: Contract): Set[str] =
-    c.joined.exclude(c.takenOn).exclude(c.observed.cancelled)
+    c.joined.filter(p => not(p.in(c.takenOn)) and not(p.in(c.observed.cancelled)))
   pure def connected(c: Contract): Set[str] =
-    c.takenOn.exclude(c.finished).exclude(c.observed.cancelled)
+    c.takenOn.filter(p => not(p.in(c.finished)) and not(p.in(c.observed.cancelled)))
 
-  pure def notice(c: Contract): Contract = {
-    ...c,
-    foundRoom: if (isFull(c)) c.foundRoom else c.foundRoom.union(undecided(c)),
-    foundReason:
-      if (isFull(c) or c.draining or isOver(c)) c.foundReason.union(undecided(c)) else c.foundReason,
+  // Every newcomer meets the state that an event leaves behind.
+  pure def meet(c: Contract): Contract = {
+    val undecidedNow = undecided(c)
+    val room = not(isFull(c))
+    val reason = isFull(c) or c.draining or isOver(c)
+    {
+      ...c,
+      foundRoom: c.joined.filter(p => p.in(c.foundRoom) or (room and p.in(undecidedNow))),
+      foundReason: c.joined.filter(p => p.in(c.foundReason) or (reason and p.in(undecidedNow))),
+    }
   }
 
   // A drain has nothing more to wait for.
@@ -160,7 +165,7 @@ module merge_hub_rules {
   // What users do. A producer hands over an element only when it is asked. Its end, by completion or by
   // failure, reaches the hub after the hub has decided about it (Hub.scala:384-400). The hub has ended
   // when its consumer cancels or fails, or when somebody stops its stream.
-  pure def join(c: Contract, producer: str): Contract = notice({
+  pure def join(c: Contract, producer: str): Contract = meet({
     ...c,
     joined: c.joined.union(Set(producer)),
     tooLate: if (c.draining or isOver(c)) c.tooLate.union(Set(producer)) else c.tooLate,
@@ -171,7 +176,7 @@ module merge_hub_rules {
   pure def nextOf(c: Contract, producer: str): Element =
     { from: producer, nth: c.given.select(e => e.from == producer).length() }
 
-  pure def give(c: Contract, element: Element): Contract = notice({
+  pure def give(c: Contract, element: Element): Contract = meet({
     ...c,
     given: c.given.append(element),
     room: c.room.setBy(element.from, n => n - 1),
@@ -186,7 +191,7 @@ module merge_hub_rules {
 
   pure def askFor(c: Contract, more: int): Contract = { ...c, wanted: c.wanted + more }
   pure def leave(c: Contract): Contract =
-    notice({ ...c, consumerGone: true, wanted: c.observed.received.length() })
+    meet({ ...c, consumerGone: true, wanted: c.observed.received.length() })
   pure def callDrain(c: Contract): Contract = { ...c, drainCalled: true }
 
   // What the hub does. It takes a producer on by asking it for the first time.
@@ -209,7 +214,7 @@ module merge_hub_rules {
   pure def deliver(c: Contract, element: Element): Contract = {
     val count = c.delivered.get(element.from) + 1
     val due = count == portion(c)
-    notice({
+    meet({
       ...c,
       delivered: c.delivered.put(element.from, if (due) 0 else count),
       room: if (due) c.room.setBy(element.from, n => n + portion(c)) else c.room,
@@ -217,9 +222,9 @@ module merge_hub_rules {
     })
   }
 
-  pure def beginDrain(c: Contract): Contract = notice({ ...c, draining: true })
+  pure def beginDrain(c: Contract): Contract = meet({ ...c, draining: true })
   pure def endWith(c: Contract, end: End): Contract =
-    notice({ ...c, observed: { ...c.observed, end: end } })
+    meet({ ...c, observed: { ...c.observed, end: end } })
 
   // The promises.
   pure def firstComeFirstServed(c: Contract): bool = {
@@ -299,7 +304,7 @@ module merge_hub_contract {
   }
 
   val unwelcome = s.draining or isOver(s) or isFull(s)
-  val newcomers = undecided(s).exclude(lost)
+  val newcomers = undecided(s).filter(p => not(p.in(lost)))
   val canAsk =
     if (isOver(s)) Set()
     else connected(s).exclude(s.observed.asking).exclude(lost).filter(p => s.room.get(p) > 0)
