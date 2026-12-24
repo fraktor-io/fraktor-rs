@@ -14,12 +14,14 @@ current_behavior: >-
   run, so the message stays on the old queue, and nobody publishes a dead
   letter for it. Pekko's documentation allows that: dead letters are best
   effort and can fail while an actor terminates. In fraktor the message becomes
-  a dead letter. The default queue closes on its drain and hands the envelope
-  back to the sender. A mailbox with any other queue of its own waits for the
-  senders on their way before it drains. Tests:
+  a dead letter without making `close` wait for senders. The default queue
+  closes on its drain and hands the envelope back to the sender. For any other
+  queue, `close` marks `drained` (`SeqCst`) and performs a conditional second
+  drain if messages arrived in the gap, and any sender whose enqueue finishes
+  after `drained` drains the late envelopes itself for dead letters. Tests:
   `close_passes_a_sender_on_its_way_to_a_queue_that_closes_on_its_drain` and
-  `close_waits_for_an_admitted_sender_and_drains_its_envelope` in
-  `mailbox_test.rs`.
+  `close_passes_a_held_sender_on_a_non_closing_queue_and_routes_its_envelope`
+  in `mailbox_test.rs`.
 issue: '#2412'
 resolution_plan: >-
   None. This is invariant I6 of `docs/design/issue-234-multithread-executor.md`.
