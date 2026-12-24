@@ -1,7 +1,0 @@
-category: Temporary
-topic: Time limits of the journal calls of an `EventSourcedEffector` aggregate
-pekko_source: '`persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/internal/ReplayingEvents.scala:238-251`, `persistence/src/main/scala/org/apache/pekko/persistence/journal/AsyncWriteJournal.scala:46-51,84-100`'
-current_behavior: Pekko v2.0.0 fails a recovery without progress after 30 seconds, and a journal call after 10 seconds. In fraktor, an aggregate whose journal never answers waits forever.
-issue: '#947'
-resolution_plan: 'After #2420 sets the limits of the kernel, add the same limits to the effector, and delete this entry.'
-status: open
