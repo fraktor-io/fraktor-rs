@@ -952,3 +952,46 @@ async fn tokio_bundle_recover_actor_drop_cancellation_cleans_up_every_stage() {
   assert_eq!((replay_actor.phase(), replay_actor.session_id()), (EffectorPhase::Stopped, 2));
   assert!(replay_actor.on_replay_page(1, 3, Ok(Vec::new())).0.is_empty());
 }
+
+#[test]
+fn std_bundle_returns_empty_outcome_for_empty_persist() {
+  let dir = TempDir::new("std-empty-persist");
+  let (j_id, s_id, d_id) = (plugin_id("std.empty.j"), plugin_id("std.empty.s"), plugin_id("std.empty.d"));
+  let reg = StdPersistenceBundle::file_plugin_registry(dir.path(), j_id, s_id, d_id).expect("reg");
+  let driver = StdPersistenceBundle::sync_driver_with_timeout(dilated(Duration::from_secs(5)));
+  let cfg = PersistenceConfig::new("std-empty-persist".into());
+  let mut actor = StdPersistenceBundle::persistent_actor::<String>(cfg.clone(), new_writer());
+  StdPersistenceBundle::recover_actor(&driver, &reg, &cfg, &mut actor).expect("recover");
+
+  let outcome = StdPersistenceBundle::persist_events(&driver, &reg, &cfg, &mut actor, Vec::new())
+    .expect("driver")
+    .expect("empty persist succeeds");
+  assert!(outcome.outcomes.is_empty());
+  assert!(outcome.commands.is_empty());
+  assert_eq!(actor.phase(), EffectorPhase::Ready);
+  assert_eq!(actor.last_sequence_nr(), 0);
+}
+
+#[cfg(feature = "tokio")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn tokio_bundle_returns_empty_outcome_for_empty_persist() {
+  let (j_id, s_id) = (plugin_id("tokio.empty.j"), plugin_id("tokio.empty.s"));
+  let mut reg = TokioPersistenceBundle::plugin_registry();
+  reg.register_journal(j_id.clone(), InMemoryJournal::new());
+  reg.set_default_journal(j_id);
+  reg.register_snapshot_store(s_id.clone(), InMemorySnapshotStore::new());
+  reg.set_default_snapshot_store(s_id);
+  let driver = TokioPersistenceBundle::tokio_driver_with_timeout(dilated(Duration::from_secs(5)));
+  let cfg = PersistenceConfig::new("tokio-empty-persist".into());
+  let mut actor = TokioPersistenceBundle::persistent_actor::<String>(cfg.clone(), new_writer());
+  TokioPersistenceBundle::recover_actor(&driver, &reg, &cfg, &mut actor).await.expect("recover");
+
+  let outcome = TokioPersistenceBundle::persist_events(&driver, &reg, &cfg, &mut actor, Vec::new())
+    .await
+    .expect("driver")
+    .expect("empty persist succeeds");
+  assert!(outcome.outcomes.is_empty());
+  assert!(outcome.commands.is_empty());
+  assert_eq!(actor.phase(), EffectorPhase::Ready);
+  assert_eq!(actor.last_sequence_nr(), 0);
+}

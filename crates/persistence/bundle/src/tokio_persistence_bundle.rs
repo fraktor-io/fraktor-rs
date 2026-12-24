@@ -155,9 +155,11 @@ impl TokioPersistenceBundle {
     if let Some(refusal) = BundleError::refusal(actor) {
       return Err(refusal);
     }
-    let cmd = match actor.persist(events) {
+    let Some(cmd) = (match actor.persist(events) {
       | Ok(cmd) => cmd,
       | Err(err) => return Ok(Err(err)),
+    }) else {
+      return Ok(Ok(PersistBatchOutcome { outcomes: Vec::new(), commands: Vec::new() }));
     };
     let PersistenceCommand::WriteBatch { session_id, batch_id, batches } = cmd else {
       return Ok(Ok(PersistBatchOutcome { outcomes: Vec::new(), commands: vec![cmd] }));

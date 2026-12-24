@@ -311,8 +311,13 @@ fn journal_error(cause: &str) -> JournalError {
 
 fn step_write_phase(driver: &mut Driver, step: &Step, name: &str) -> String {
   match name {
+    | "PersistEmpty" => {
+      let cmd = actor_mut(driver).persist(Vec::new()).expect("empty persist on ready actor must succeed");
+      assert!(cmd.is_none(), "empty persist must emit no command, got {cmd:?}");
+      "emptyPersistNoop".into()
+    },
     | "StartPersist" => {
-      let cmd = actor_mut(driver).persist(vec![make_record(0, "writer-b")]).unwrap();
+      let cmd = actor_mut(driver).persist(vec![make_record(0, "writer-b")]).unwrap().unwrap();
       let PersistenceCommand::WriteBatch { batch_id, .. } = cmd else {
         panic!("expected WriteBatch, got {cmd:?}");
       };
@@ -426,7 +431,7 @@ fn apply_action(driver: &mut Driver, step: &Step) {
     | "AckReplayBatch" => step_ack_replay_batch(driver),
     | "FailReplayBatch" => step_batch_failure(driver),
     | "StashCommand" | "PopStashed" | "RequestStop" => step_command_and_stop(driver, step),
-    | "StartPersist" | "CommitWrite" | "RejectWrite" | "TimeoutWrite" | "MiscountWrite" => {
+    | "PersistEmpty" | "StartPersist" | "CommitWrite" | "RejectWrite" | "TimeoutWrite" | "MiscountWrite" => {
       step_write_phase(driver, step, name)
     },
     | "BackoffElapsed" => step_backoff_elapsed(driver),
@@ -495,6 +500,7 @@ fn persistent_actor_replays_all_runs() {
     ("recoveryNoneBackoffTest", 9),
     ("backoffPreservesStashTest", 11),
     ("readyCommandWaitsBehindStashTest", 7),
+    ("emptyPersistTest", 6),
     ("overlappingSnapshotRecommendationTest", 14),
   ];
   replay_mbt(SPEC, &runs, new_driver);
@@ -503,7 +509,7 @@ fn persistent_actor_replays_all_runs() {
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn persistent_actor_rejects_broken_traces() {
-  let mutants: [Mutant<'_>; 13] = [
+  let mutants: [Mutant<'_>; 14] = [
     Mutant {
       name: "BugStaleAccepted",
       run: "timeoutLateCommitTest",
@@ -681,6 +687,22 @@ fn persistent_actor_rejects_broken_traces() {
       )],
       violates: ("readyNeverJumpsStash", "stashCommand"),
       diverges: r#"readyCommandStashesBehindWaitingTest step 4 StashCommand.deliveredCommands: expected ["c2"], got []"#,
+    },
+    Mutant {
+      name: "BugEmptyPersistEntersPersisting",
+      run: "emptyPersistNoopTest",
+      edits: &[(
+        r#"lastAction' = PersistEmpty,
+    phase == "ready",
+    not(stopPending),
+    phase' = "ready","#,
+        r#"lastAction' = PersistEmpty,
+    phase == "ready",
+    not(stopPending),
+    phase' = "persisting","#,
+      )],
+      violates: ("emptyPersistStaysReady", "persistEmpty"),
+      diverges: r#"emptyPersistNoopTest step 3 PersistEmpty.phase: expected "persisting", got "ready""#,
     },
   ];
   assert_rejects_mutants(SPEC, &mutants, new_driver);

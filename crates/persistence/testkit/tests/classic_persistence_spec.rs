@@ -183,7 +183,7 @@ fn run_snapshot_case(
     }
   }
   assert_eq!(actor.phase(), EffectorPhase::Ready);
-  let PersistenceCommand::WriteBatch { session_id, batch_id, batches } =
+  let Some(PersistenceCommand::WriteBatch { session_id, batch_id, batches }) =
     actor.persist(vec![j_rec(pid, 0, "w-live", b"next")]).unwrap()
   else {
     panic!("expected WriteBatch");
@@ -230,7 +230,7 @@ fn stale_and_duplicate_attempts_use_deterministic_pending_futures_and_explicit_w
     [PersistenceOutcome::RecoveryCompleted { .. }]
   ));
 
-  let PersistenceCommand::WriteBatch { session_id: s1, batch_id: b1, batches } =
+  let Some(PersistenceCommand::WriteBatch { session_id: s1, batch_id: b1, batches }) =
     actor.persist(vec![j_rec("stale", 0, "w1", b"e1")]).unwrap()
   else {
     panic!("expected WriteBatch");
@@ -297,7 +297,7 @@ fn fault_injection_event_adapter_and_retention_work_end_to_end() {
   ));
 
   journal.inject_fault(JournalFault::RejectBatch { batch_index: 0, reason: "bad".into() });
-  let PersistenceCommand::WriteBatch { session_id, batch_id, batches } =
+  let Some(PersistenceCommand::WriteBatch { session_id, batch_id, batches }) =
     actor.persist(vec![j_rec("ret", 0, "w1", b"x")]).unwrap()
   else {
     panic!("expected WriteBatch");
@@ -318,7 +318,7 @@ fn fault_injection_event_adapter_and_retention_work_end_to_end() {
       r
     })
     .collect();
-  let PersistenceCommand::WriteBatch { session_id, batch_id, batches } = actor.persist(rows).unwrap() else {
+  let Some(PersistenceCommand::WriteBatch { session_id, batch_id, batches }) = actor.persist(rows).unwrap() else {
     panic!("expected WriteBatch");
   };
   let ok = dispatch_write_messages(&journal, batches, Waker::noop(), || Ok::<(), ()>(())).unwrap();
@@ -344,7 +344,7 @@ fn fault_injection_event_adapter_and_retention_work_end_to_end() {
   assert_eq!(replayed, Ok(Vec::new()), "every event was deleted");
 
   journal.inject_fault(JournalFault::WriteFail(JournalError::IoFailure("disk".into())));
-  let PersistenceCommand::WriteBatch { session_id, batch_id, batches } =
+  let Some(PersistenceCommand::WriteBatch { session_id, batch_id, batches }) =
     actor.persist(vec![j_rec("ret", 0, "w1", b"e3")]).unwrap()
   else {
     panic!("expected WriteBatch");

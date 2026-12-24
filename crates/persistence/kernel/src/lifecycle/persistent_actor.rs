@@ -376,16 +376,19 @@ impl<M> PersistentActor<M> {
 
   /// Begins persisting a batch of events in [`EffectorPhase::Ready`], assigning monotonic sequence numbers.
   ///
+  /// When `events` is empty and the actor is ready, no journal write is emitted and the actor stays
+  /// in [`EffectorPhase::Ready`], returning `Ok(None)` (`Eventsourced.scala:427, 475`).
+  ///
   /// # Errors
   ///
-  /// Returns [`JournalError`] if the actor is not ready, the batch is empty, sequence numbers
-  /// would overflow `u64::MAX`, or a record has a mismatched `persistence_id`.
-  pub fn persist(&mut self, mut events: Vec<JournalRecord>) -> Result<PersistenceCommand, JournalError> {
+  /// Returns [`JournalError`] if the actor is not ready, sequence numbers would overflow
+  /// `u64::MAX`, or a record has a mismatched `persistence_id`.
+  pub fn persist(&mut self, mut events: Vec<JournalRecord>) -> Result<Option<PersistenceCommand>, JournalError> {
     if self.phase != EffectorPhase::Ready || self.in_flight_write.is_some() {
       return Err(JournalError::Unavailable("actor is not ready to persist".into()));
     }
     if events.is_empty() {
-      return Err(JournalError::Rejected("cannot persist an empty batch".into()));
+      return Ok(None);
     }
     let mut cursor = self.last_sequence_nr;
     for record in &mut events {
@@ -401,7 +404,7 @@ impl<M> PersistentActor<M> {
     self.phase = next_phase;
     let batch_id = self.alloc_batch_id();
     self.in_flight_write = Some(InFlightWrite { session_id: self.session_id, batch_id, records: events });
-    Ok(PersistenceCommand::WriteBatch { session_id: self.session_id, batch_id, batches: vec![batch] })
+    Ok(Some(PersistenceCommand::WriteBatch { session_id: self.session_id, batch_id, batches: vec![batch] }))
   }
 
   /// Handles the journal's response to an in-flight write, rejecting stale or late replies.
