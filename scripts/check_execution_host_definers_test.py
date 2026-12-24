@@ -36,6 +36,7 @@ def definitions(source: str, test: bool = False) -> list[tuple[int, bool]]:
 COPIED_PACKAGES = (
     "crates",
     "examples",
+    "tools/fraktor-testkit-itf",
     "tools/fraktor-testkit-pbt",
     "tools/kernel-test-host",
     "tools/kernel-source-tests",

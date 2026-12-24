@@ -7,7 +7,8 @@ use std::{io, result};
 use fraktor_edge_domain::{offline::EdgeOfflinePolicy, session::EdgeSessionState};
 use fraktor_edge_kernel::message::EdgeMessage;
 use fraktor_edge_port::EdgeLinkError;
-use quint_connect::{Result, Step};
+use fraktor_testkit_itf::replay::StepView;
+use quint_connect::Result;
 use serde::Deserialize;
 
 /// Fails the replay with `expectation` unless `holds`.
@@ -20,14 +21,14 @@ pub(crate) fn check(holds: bool, expectation: &str) -> Result {
 }
 
 /// Reads the value that the step picked for `name`.
-pub(crate) fn integer_pick(step: &Step, name: &str) -> Result<u16> {
-  let pick = step.nondet_picks.get(name).ok_or_else(|| io::Error::other(format!("the step picks no `{name}`")))?;
+pub(crate) fn integer_pick(step: &dyn StepView, name: &str) -> Result<u16> {
+  let pick = step.nondet_pick(name).ok_or_else(|| io::Error::other(format!("the step picks no `{name}`")))?;
   Ok(u16::deserialize(pick.clone())?)
 }
 
 /// Reads the offline policy that `init` picked.
-pub(crate) fn policy_pick(step: &Step) -> Result<EdgeOfflinePolicy> {
-  let pick = step.nondet_picks.get("chosen").ok_or_else(|| io::Error::other("`init` picks no policy"))?;
+pub(crate) fn policy_pick(step: &dyn StepView) -> Result<EdgeOfflinePolicy> {
+  let pick = step.nondet_pick("chosen").ok_or_else(|| io::Error::other("`init` picks no policy"))?;
   match String::deserialize(pick.clone())?.as_str() {
     | "dropNewest" => Ok(EdgeOfflinePolicy::DropNewest),
     | "dropOldest" => Ok(EdgeOfflinePolicy::DropOldest),

@@ -1,0 +1,389 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "edge_frame_stream/init": {
+      "spec": "crates/edge/kernel/specs/edge_frame_stream.qnt",
+      "trace": "itf-cache/traces/edge_frame_stream/init.itf.json",
+      "kind": "run",
+      "init": "init",
+      "seed": "0x2065",
+      "max_samples": 15,
+      "max_steps": 30,
+      "mbt": true,
+      "qnt_closure_hash": "2522672ac65380c62b7edb1f09c07f4408917f12f34f60724a0b0068d4fa9c59",
+      "itf_json_hash": "279cebdde56b63737d8c90ce5b618842f70a75f6c5a6fd9fb1756c916aea458b"
+    },
+    "edge_frame_stream/initKeepsHeaderOfTakenFrame": {
+      "spec": "crates/edge/kernel/specs/edge_frame_stream.qnt",
+      "trace": "itf-cache/traces/edge_frame_stream/initKeepsHeaderOfTakenFrame.itf.json",
+      "kind": "run",
+      "init": "initKeepsHeaderOfTakenFrame",
+      "seed": "0x2065",
+      "max_samples": 60,
+      "max_steps": 30,
+      "mbt": true,
+      "qnt_closure_hash": "2522672ac65380c62b7edb1f09c07f4408917f12f34f60724a0b0068d4fa9c59",
+      "itf_json_hash": "4ff546c896cfa22cc45d8772901468f47eec967c45ac75341f01b30e5c7b6bfc"
+    },
+    "edge_frame_stream/initLosesFrameAfterFrame": {
+      "spec": "crates/edge/kernel/specs/edge_frame_stream.qnt",
+      "trace": "itf-cache/traces/edge_frame_stream/initLosesFrameAfterFrame.itf.json",
+      "kind": "run",
+      "init": "initLosesFrameAfterFrame",
+      "seed": "0x2065",
+      "max_samples": 15,
+      "max_steps": 30,
+      "mbt": true,
+      "qnt_closure_hash": "2522672ac65380c62b7edb1f09c07f4408917f12f34f60724a0b0068d4fa9c59",
+      "itf_json_hash": "9f39d43a70d07f226e8d113d63aa7d41ea8d069fad6f39fffd71e8fb052ddf2d"
+    },
+    "edge_frame_stream/initRefusesLargestPayload": {
+      "spec": "crates/edge/kernel/specs/edge_frame_stream.qnt",
+      "trace": "itf-cache/traces/edge_frame_stream/initRefusesLargestPayload.itf.json",
+      "kind": "run",
+      "init": "initRefusesLargestPayload",
+      "seed": "0x2065",
+      "max_samples": 15,
+      "max_steps": 30,
+      "mbt": true,
+      "qnt_closure_hash": "2522672ac65380c62b7edb1f09c07f4408917f12f34f60724a0b0068d4fa9c59",
+      "itf_json_hash": "b36a18b515f330830d1faaa95a9d894405019623839792f2ce32793f8c2d6b64"
+    },
+    "edge_frame_stream/initSkipsUnknownKind": {
+      "spec": "crates/edge/kernel/specs/edge_frame_stream.qnt",
+      "trace": "itf-cache/traces/edge_frame_stream/initSkipsUnknownKind.itf.json",
+      "kind": "run",
+      "init": "initSkipsUnknownKind",
+      "seed": "0x2065",
+      "max_samples": 15,
+      "max_steps": 30,
+      "mbt": true,
+      "qnt_closure_hash": "2522672ac65380c62b7edb1f09c07f4408917f12f34f60724a0b0068d4fa9c59",
+      "itf_json_hash": "2c170383c4618302314014bb56965af9d307dda2765ee8911b8a103585d60ba4"
+    },
+    "edge_frame_stream/initTakesCutOffPayload": {
+      "spec": "crates/edge/kernel/specs/edge_frame_stream.qnt",
+      "trace": "itf-cache/traces/edge_frame_stream/initTakesCutOffPayload.itf.json",
+      "kind": "run",
+      "init": "initTakesCutOffPayload",
+      "seed": "0x2065",
+      "max_samples": 15,
+      "max_steps": 30,
+      "mbt": true,
+      "qnt_closure_hash": "2522672ac65380c62b7edb1f09c07f4408917f12f34f60724a0b0068d4fa9c59",
+      "itf_json_hash": "4b149ca950f072c7fff2a3e16bfd4b540a9f010feff253141fbb73d9523f17fd"
+    },
+    "edge_frame_stream/initWaitsForOversizedPayload": {
+      "spec": "crates/edge/kernel/specs/edge_frame_stream.qnt",
+      "trace": "itf-cache/traces/edge_frame_stream/initWaitsForOversizedPayload.itf.json",
+      "kind": "run",
+      "init": "initWaitsForOversizedPayload",
+      "seed": "0x2065",
+      "max_samples": 15,
+      "max_steps": 30,
+      "mbt": true,
+      "qnt_closure_hash": "2522672ac65380c62b7edb1f09c07f4408917f12f34f60724a0b0068d4fa9c59",
+      "itf_json_hash": "692703c8e1b5ba8c2da8c2d56079457898863220949ac726a367e2a60eaeedbc"
+    },
+    "partition_hub_impl/bugAsksWithoutConsumersTest": {
+      "spec": "crates/stream/kernel/specs/impl/partition_hub_impl.qnt",
+      "trace": "itf-cache/traces/partition_hub_impl/bugAsksWithoutConsumersTest.itf.json",
+      "kind": "test",
+      "test": "bugAsksWithoutConsumersTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "2824e0b48bdc171ec3a0422177314f24639a0f7b2b4526572045830a86734875",
+      "itf_json_hash": "c22adcd4a11f4188f6cdcaa863b3edd3e53e088af2142089f7e9bec589e5a0f6"
+    },
+    "partition_hub_impl/bugCompletesTheNewcomerTest": {
+      "spec": "crates/stream/kernel/specs/impl/partition_hub_impl.qnt",
+      "trace": "itf-cache/traces/partition_hub_impl/bugCompletesTheNewcomerTest.itf.json",
+      "kind": "test",
+      "test": "bugCompletesTheNewcomerTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "2824e0b48bdc171ec3a0422177314f24639a0f7b2b4526572045830a86734875",
+      "itf_json_hash": "50fbfb1813ade10cdcb3e7d4adbd5b06cc087f72fcbb3a4781c32afdfcbaa894"
+    },
+    "partition_hub_impl/bugForgetsThePendingTest": {
+      "spec": "crates/stream/kernel/specs/impl/partition_hub_impl.qnt",
+      "trace": "itf-cache/traces/partition_hub_impl/bugForgetsThePendingTest.itf.json",
+      "kind": "test",
+      "test": "bugForgetsThePendingTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "2824e0b48bdc171ec3a0422177314f24639a0f7b2b4526572045830a86734875",
+      "itf_json_hash": "813ec0f818db926093db7d3eb9531fa2660a90e52fdbe37d1d0f91997df79a47"
+    },
+    "partition_hub_impl/bugHidesTheQueueSizesTest": {
+      "spec": "crates/stream/kernel/specs/impl/partition_hub_impl.qnt",
+      "trace": "itf-cache/traces/partition_hub_impl/bugHidesTheQueueSizesTest.itf.json",
+      "kind": "test",
+      "test": "bugHidesTheQueueSizesTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "2824e0b48bdc171ec3a0422177314f24639a0f7b2b4526572045830a86734875",
+      "itf_json_hash": "f00818115d6e1340878f4f845bc0c0358c236b3c7dfd032a0f974e8e25ec7cf4"
+    },
+    "partition_hub_impl/bugIgnoresAStrangerTest": {
+      "spec": "crates/stream/kernel/specs/impl/partition_hub_impl.qnt",
+      "trace": "itf-cache/traces/partition_hub_impl/bugIgnoresAStrangerTest.itf.json",
+      "kind": "test",
+      "test": "bugIgnoresAStrangerTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "2824e0b48bdc171ec3a0422177314f24639a0f7b2b4526572045830a86734875",
+      "itf_json_hash": "4e4ff95af712ef55501dda95229aaed2759fb70c0fc5ab5a850c8d4a34eb190c"
+    },
+    "partition_hub_impl/bugIgnoresTheBufferTest": {
+      "spec": "crates/stream/kernel/specs/impl/partition_hub_impl.qnt",
+      "trace": "itf-cache/traces/partition_hub_impl/bugIgnoresTheBufferTest.itf.json",
+      "kind": "test",
+      "test": "bugIgnoresTheBufferTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "2824e0b48bdc171ec3a0422177314f24639a0f7b2b4526572045830a86734875",
+      "itf_json_hash": "e302b14acbd47fc878cff6c38af65f8e5f9367f39ead0c4f8f24077748bdb13f"
+    },
+    "partition_hub_impl/bugKeepsThePendingTest": {
+      "spec": "crates/stream/kernel/specs/impl/partition_hub_impl.qnt",
+      "trace": "itf-cache/traces/partition_hub_impl/bugKeepsThePendingTest.itf.json",
+      "kind": "test",
+      "test": "bugKeepsThePendingTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "2824e0b48bdc171ec3a0422177314f24639a0f7b2b4526572045830a86734875",
+      "itf_json_hash": "d29fd3e0a797c95ecf19280334a63c8afdf79e9d88d1b4ccdc64cbfdaaeb145c"
+    },
+    "partition_hub_impl/bugKeepsThePlaceTest": {
+      "spec": "crates/stream/kernel/specs/impl/partition_hub_impl.qnt",
+      "trace": "itf-cache/traces/partition_hub_impl/bugKeepsThePlaceTest.itf.json",
+      "kind": "test",
+      "test": "bugKeepsThePlaceTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "2824e0b48bdc171ec3a0422177314f24639a0f7b2b4526572045830a86734875",
+      "itf_json_hash": "23881bfa7e6918001743862e20b7190d594c1cf7e72be1b4053ab44a15560b55"
+    },
+    "partition_hub_impl/bugLosesTheWakeupTest": {
+      "spec": "crates/stream/kernel/specs/impl/partition_hub_impl.qnt",
+      "trace": "itf-cache/traces/partition_hub_impl/bugLosesTheWakeupTest.itf.json",
+      "kind": "test",
+      "test": "bugLosesTheWakeupTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "2824e0b48bdc171ec3a0422177314f24639a0f7b2b4526572045830a86734875",
+      "itf_json_hash": "dea13d4b8f6032f0ebbd7145086c921972b8a0c7a1ba158d927ad17116b76d10"
+    },
+    "partition_hub_impl/bugPassesOverTheCancelledTest": {
+      "spec": "crates/stream/kernel/specs/impl/partition_hub_impl.qnt",
+      "trace": "itf-cache/traces/partition_hub_impl/bugPassesOverTheCancelledTest.itf.json",
+      "kind": "test",
+      "test": "bugPassesOverTheCancelledTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "2824e0b48bdc171ec3a0422177314f24639a0f7b2b4526572045830a86734875",
+      "itf_json_hash": "48549e555d57e132c56d88e342ad73f38b49287d34703bca0609c632749a7a6e"
+    },
+    "partition_hub_impl/bugReportsEveryReadTest": {
+      "spec": "crates/stream/kernel/specs/impl/partition_hub_impl.qnt",
+      "trace": "itf-cache/traces/partition_hub_impl/bugReportsEveryReadTest.itf.json",
+      "kind": "test",
+      "test": "bugReportsEveryReadTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "2824e0b48bdc171ec3a0422177314f24639a0f7b2b4526572045830a86734875",
+      "itf_json_hash": "75966e13900279e3f7e46bb26c06d95850ef12adf96c678536312d5af914e90c"
+    },
+    "partition_hub_impl/bugStartsAtOnceTest": {
+      "spec": "crates/stream/kernel/specs/impl/partition_hub_impl.qnt",
+      "trace": "itf-cache/traces/partition_hub_impl/bugStartsAtOnceTest.itf.json",
+      "kind": "test",
+      "test": "bugStartsAtOnceTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "2824e0b48bdc171ec3a0422177314f24639a0f7b2b4526572045830a86734875",
+      "itf_json_hash": "78d0aab541368ac819c2afda3a7ac36d6924eefb738da7fc64e9bbea4a119b53"
+    },
+    "partition_hub_impl/bugStaysOpenAfterTheLastConsumerTest": {
+      "spec": "crates/stream/kernel/specs/impl/partition_hub_impl.qnt",
+      "trace": "itf-cache/traces/partition_hub_impl/bugStaysOpenAfterTheLastConsumerTest.itf.json",
+      "kind": "test",
+      "test": "bugStaysOpenAfterTheLastConsumerTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "2824e0b48bdc171ec3a0422177314f24639a0f7b2b4526572045830a86734875",
+      "itf_json_hash": "a5bf8d6cd2523a657ee2a18119ebfce264df139463c4537bbcffa0b6b190e668"
+    },
+    "partition_hub_impl/bugStaysOpenWithoutConsumersTest": {
+      "spec": "crates/stream/kernel/specs/impl/partition_hub_impl.qnt",
+      "trace": "itf-cache/traces/partition_hub_impl/bugStaysOpenWithoutConsumersTest.itf.json",
+      "kind": "test",
+      "test": "bugStaysOpenWithoutConsumersTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "2824e0b48bdc171ec3a0422177314f24639a0f7b2b4526572045830a86734875",
+      "itf_json_hash": "475ee725e648cfcbb5d07fa1cc3bf04803a9c11dae4ce66aa695f7d4f166a93a"
+    },
+    "partition_hub_impl/cancelledConsumerStaysTest": {
+      "spec": "crates/stream/kernel/specs/impl/partition_hub_impl.qnt",
+      "trace": "itf-cache/traces/partition_hub_impl/cancelledConsumerStaysTest.itf.json",
+      "kind": "test",
+      "test": "cancelledConsumerStaysTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "2824e0b48bdc171ec3a0422177314f24639a0f7b2b4526572045830a86734875",
+      "itf_json_hash": "2b0d6a77521f0c62226577c7fdaa53dbe6e9988cf156389d039c551e8d5f9788"
+    },
+    "partition_hub_impl/completesAfterTheLastConsumerTest": {
+      "spec": "crates/stream/kernel/specs/impl/partition_hub_impl.qnt",
+      "trace": "itf-cache/traces/partition_hub_impl/completesAfterTheLastConsumerTest.itf.json",
+      "kind": "test",
+      "test": "completesAfterTheLastConsumerTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "2824e0b48bdc171ec3a0422177314f24639a0f7b2b4526572045830a86734875",
+      "itf_json_hash": "9f0f5e507733d6d3596276759f8fd2ee48e18617bec6566a29d05ba819781bec"
+    },
+    "partition_hub_impl/completesWithoutConsumersTest": {
+      "spec": "crates/stream/kernel/specs/impl/partition_hub_impl.qnt",
+      "trace": "itf-cache/traces/partition_hub_impl/completesWithoutConsumersTest.itf.json",
+      "kind": "test",
+      "test": "completesWithoutConsumersTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "2824e0b48bdc171ec3a0422177314f24639a0f7b2b4526572045830a86734875",
+      "itf_json_hash": "bed0833804697d87ebdb11779500d5ff9676616a0bb5adc0addca58722937372"
+    },
+    "partition_hub_impl/elementsGoToTheChosenTest": {
+      "spec": "crates/stream/kernel/specs/impl/partition_hub_impl.qnt",
+      "trace": "itf-cache/traces/partition_hub_impl/elementsGoToTheChosenTest.itf.json",
+      "kind": "test",
+      "test": "elementsGoToTheChosenTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "2824e0b48bdc171ec3a0422177314f24639a0f7b2b4526572045830a86734875",
+      "itf_json_hash": "eeb9d6233ddc11cc7070741b71749b5cb525d19b0277a8b30595f28c58bd913c"
+    },
+    "partition_hub_impl/elementsWaitForTheFirstConsumerTest": {
+      "spec": "crates/stream/kernel/specs/impl/partition_hub_impl.qnt",
+      "trace": "itf-cache/traces/partition_hub_impl/elementsWaitForTheFirstConsumerTest.itf.json",
+      "kind": "test",
+      "test": "elementsWaitForTheFirstConsumerTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "2824e0b48bdc171ec3a0422177314f24639a0f7b2b4526572045830a86734875",
+      "itf_json_hash": "918bb0e4326cb3d8000cc01338a5a2a0662eba18e1c2fd23e159d704112a126d"
+    },
+    "partition_hub_impl/failureReachesEverybodyTest": {
+      "spec": "crates/stream/kernel/specs/impl/partition_hub_impl.qnt",
+      "trace": "itf-cache/traces/partition_hub_impl/failureReachesEverybodyTest.itf.json",
+      "kind": "test",
+      "test": "failureReachesEverybodyTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "2824e0b48bdc171ec3a0422177314f24639a0f7b2b4526572045830a86734875",
+      "itf_json_hash": "d92eadae09de3d739e7d3e3b1af1bd37eb2b02549994e15f472e04b169e37287"
+    },
+    "partition_hub_impl/hubHearsOfHalfABufferTest": {
+      "spec": "crates/stream/kernel/specs/impl/partition_hub_impl.qnt",
+      "trace": "itf-cache/traces/partition_hub_impl/hubHearsOfHalfABufferTest.itf.json",
+      "kind": "test",
+      "test": "hubHearsOfHalfABufferTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "2824e0b48bdc171ec3a0422177314f24639a0f7b2b4526572045830a86734875",
+      "itf_json_hash": "a1f1c968b79ede8f7624d6e408dd8c45d4c9620576c28c2154ce31a00b47b0ba"
+    },
+    "partition_hub_impl/hubWaitsForTheNextConsumerTest": {
+      "spec": "crates/stream/kernel/specs/impl/partition_hub_impl.qnt",
+      "trace": "itf-cache/traces/partition_hub_impl/hubWaitsForTheNextConsumerTest.itf.json",
+      "kind": "test",
+      "test": "hubWaitsForTheNextConsumerTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "2824e0b48bdc171ec3a0422177314f24639a0f7b2b4526572045830a86734875",
+      "itf_json_hash": "6d79adc9cd9aa0ab46e7a20cd1ec83fdfa4229733125eec4143127dfbfb621a7"
+    },
+    "partition_hub_impl/newcomerDuringTheDrainWaitsTest": {
+      "spec": "crates/stream/kernel/specs/impl/partition_hub_impl.qnt",
+      "trace": "itf-cache/traces/partition_hub_impl/newcomerDuringTheDrainWaitsTest.itf.json",
+      "kind": "test",
+      "test": "newcomerDuringTheDrainWaitsTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "2824e0b48bdc171ec3a0422177314f24639a0f7b2b4526572045830a86734875",
+      "itf_json_hash": "703a883d569211e6ad3f46e6d38ee11ec30a54188c0a3c959ebcf924db702381"
+    },
+    "partition_hub_impl/othersGoOnWithoutTheLeaverTest": {
+      "spec": "crates/stream/kernel/specs/impl/partition_hub_impl.qnt",
+      "trace": "itf-cache/traces/partition_hub_impl/othersGoOnWithoutTheLeaverTest.itf.json",
+      "kind": "test",
+      "test": "othersGoOnWithoutTheLeaverTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "2824e0b48bdc171ec3a0422177314f24639a0f7b2b4526572045830a86734875",
+      "itf_json_hash": "908f63af8b97a7bf73d9c50574ee9c1430d25889a3524c1b34e84234e58a21c5"
+    },
+    "partition_hub_impl/partitionerFailureEndsTheHubTest": {
+      "spec": "crates/stream/kernel/specs/impl/partition_hub_impl.qnt",
+      "trace": "itf-cache/traces/partition_hub_impl/partitionerFailureEndsTheHubTest.itf.json",
+      "kind": "test",
+      "test": "partitionerFailureEndsTheHubTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "2824e0b48bdc171ec3a0422177314f24639a0f7b2b4526572045830a86734875",
+      "itf_json_hash": "8533c118c2024bfbe71e621e2ca3c1386b95608c783c4eb16bb64e6f05a97090"
+    },
+    "partition_hub_impl/partitionerSeesTheQueueSizesTest": {
+      "spec": "crates/stream/kernel/specs/impl/partition_hub_impl.qnt",
+      "trace": "itf-cache/traces/partition_hub_impl/partitionerSeesTheQueueSizesTest.itf.json",
+      "kind": "test",
+      "test": "partitionerSeesTheQueueSizesTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "2824e0b48bdc171ec3a0422177314f24639a0f7b2b4526572045830a86734875",
+      "itf_json_hash": "e3f0275044f74ad01bbc5e28775581d7100a12ad076006bc2c577219934f2d4d"
+    },
+    "partition_hub_impl/startsAfterTwoConsumersTest": {
+      "spec": "crates/stream/kernel/specs/impl/partition_hub_impl.qnt",
+      "trace": "itf-cache/traces/partition_hub_impl/startsAfterTwoConsumersTest.itf.json",
+      "kind": "test",
+      "test": "startsAfterTwoConsumersTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "2824e0b48bdc171ec3a0422177314f24639a0f7b2b4526572045830a86734875",
+      "itf_json_hash": "a1ffb8a02ddb8c9fe14e18d0595898744e86bd5a32255868926e25d113afc5d6"
+    },
+    "partition_hub_impl/stopReachesEverybodyTest": {
+      "spec": "crates/stream/kernel/specs/impl/partition_hub_impl.qnt",
+      "trace": "itf-cache/traces/partition_hub_impl/stopReachesEverybodyTest.itf.json",
+      "kind": "test",
+      "test": "stopReachesEverybodyTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "2824e0b48bdc171ec3a0422177314f24639a0f7b2b4526572045830a86734875",
+      "itf_json_hash": "f3c4238e4596efecc6e4ec2c36c1ec43dfe814386d80f608cafe6f787881ced9"
+    },
+    "partition_hub_impl/strangerEndsTheHubTest": {
+      "spec": "crates/stream/kernel/specs/impl/partition_hub_impl.qnt",
+      "trace": "itf-cache/traces/partition_hub_impl/strangerEndsTheHubTest.itf.json",
+      "kind": "test",
+      "test": "strangerEndsTheHubTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "2824e0b48bdc171ec3a0422177314f24639a0f7b2b4526572045830a86734875",
+      "itf_json_hash": "b092c7984892ed879096e18d9f4cc731434b75091be6fe434bd7c7b697f1124e"
+    },
+    "partition_hub_impl/wakeupIsNotLostTest": {
+      "spec": "crates/stream/kernel/specs/impl/partition_hub_impl.qnt",
+      "trace": "itf-cache/traces/partition_hub_impl/wakeupIsNotLostTest.itf.json",
+      "kind": "test",
+      "test": "wakeupIsNotLostTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "2824e0b48bdc171ec3a0422177314f24639a0f7b2b4526572045830a86734875",
+      "itf_json_hash": "7dfbb8237657c55368b0a53ced0c6c70a31dc611305990134f1c038a43be2b7d"
+    }
+  }
+}

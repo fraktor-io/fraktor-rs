@@ -1,0 +1,172 @@
+// SPDX-License-Identifier: Apache-2.0
+use std::collections::BTreeMap;
+
+use super::{
+  compute_qnt_closure_hash, compute_sha256_hex, is_valid_sha256_hex, verify_entry, verify_manifest, Manifest,
+  ManifestEntry, ObservedEntry, QntClosureError, TraceKind, VerificationIssue, SCHEMA_VERSION,
+};
+
+fn sample_closure(root_body: &str, imported_body: Option<&str>) -> BTreeMap<String, Vec<u8>> {
+  let mut files = BTreeMap::new();
+  files.insert("crates/demo/specs/model.qnt".to_owned(), root_body.as_bytes().to_vec());
+  if let Some(body) = imported_body {
+    files.insert("crates/demo/specs/contract.qnt".to_owned(), body.as_bytes().to_vec());
+  }
+  files
+}
+
+fn sample_entry(closure: &BTreeMap<String, Vec<u8>>, trace_bytes: &[u8]) -> ManifestEntry {
+  ManifestEntry {
+    spec: "crates/demo/specs/model.qnt".to_owned(),
+    trace: "itf-cache/traces/demo/init.itf.json".to_owned(),
+    kind: TraceKind::Run,
+    main: None,
+    init: Some("init".to_owned()),
+    step: None,
+    test: None,
+    seed: Some("0x1".to_owned()),
+    max_samples: Some(10),
+    max_steps: Some(20),
+    mbt: true,
+    qnt_closure_hash: compute_qnt_closure_hash(closure),
+    itf_json_hash: compute_sha256_hex(trace_bytes),
+  }
+}
+
+#[test]
+fn matching_hashes_pass() {
+  let closure = sample_closure("module m {}", Some("module c {}"));
+  let trace = br#"{"states":[]}"#;
+  let entry = sample_entry(&closure, trace);
+  let observed = ObservedEntry { qnt_closure: Ok(closure), trace_bytes: Some(trace.to_vec()) };
+
+  assert_eq!(verify_entry("demo/init", &entry, &observed), Vec::new());
+}
+
+#[test]
+fn root_qnt_edit_drift_fails() {
+  let original = sample_closure("module m { pure val X = 1 }", None);
+  let edited = sample_closure("module m { pure val X = 2 }", None);
+  let trace = br#"{"states":[]}"#;
+  let entry = sample_entry(&original, trace);
+  let expected_hash = entry.qnt_closure_hash.clone();
+  let actual_hash = compute_qnt_closure_hash(&edited);
+  let observed = ObservedEntry { qnt_closure: Ok(edited), trace_bytes: Some(trace.to_vec()) };
+
+  assert_eq!(
+    verify_entry("demo/init", &entry, &observed),
+    vec![VerificationIssue::QntDrift {
+      entry_id: "demo/init".to_owned(),
+      spec: "crates/demo/specs/model.qnt".to_owned(),
+      expected: expected_hash,
+      actual: actual_hash,
+    }]
+  );
+}
+
+#[test]
+fn transitive_imported_qnt_edit_drift_fails() {
+  let original = sample_closure("module m {}", Some("module c { pure val N = 1 }"));
+  let edited = sample_closure("module m {}", Some("module c { pure val N = 2 }"));
+  let trace = br#"{"states":[]}"#;
+  let entry = sample_entry(&original, trace);
+  let expected_hash = entry.qnt_closure_hash.clone();
+  let actual_hash = compute_qnt_closure_hash(&edited);
+  let observed = ObservedEntry { qnt_closure: Ok(edited), trace_bytes: Some(trace.to_vec()) };
+
+  assert_eq!(
+    verify_entry("demo/init", &entry, &observed),
+    vec![VerificationIssue::QntDrift {
+      entry_id: "demo/init".to_owned(),
+      spec: "crates/demo/specs/model.qnt".to_owned(),
+      expected: expected_hash,
+      actual: actual_hash,
+    }]
+  );
+}
+
+#[test]
+fn manual_itf_json_tamper_fails() {
+  let closure = sample_closure("module m {}", None);
+  let original_trace = br#"{"states":[{"x":1}]}"#;
+  let tampered_trace = br#"{"states":[{"x":2}]}"#;
+  let entry = sample_entry(&closure, original_trace);
+  let expected_hash = entry.itf_json_hash.clone();
+  let actual_hash = compute_sha256_hex(tampered_trace);
+  let observed = ObservedEntry { qnt_closure: Ok(closure), trace_bytes: Some(tampered_trace.to_vec()) };
+
+  assert_eq!(
+    verify_entry("demo/init", &entry, &observed),
+    vec![VerificationIssue::TraceTamper {
+      entry_id: "demo/init".to_owned(),
+      trace: "itf-cache/traces/demo/init.itf.json".to_owned(),
+      expected: expected_hash,
+      actual: actual_hash,
+    }]
+  );
+}
+
+#[test]
+fn missing_qnt_and_missing_trace_both_report_distinct_issues() {
+  let closure = sample_closure("module m {}", None);
+  let entry = sample_entry(&closure, br#"{"states":[]}"#);
+  let observed =
+    ObservedEntry { qnt_closure: Err(QntClosureError::MissingRoot { spec: entry.spec.clone() }), trace_bytes: None };
+
+  assert_eq!(
+    verify_entry("demo/init", &entry, &observed),
+    vec![
+      VerificationIssue::MissingQnt { entry_id: "demo/init".to_owned(), spec: entry.spec.clone() },
+      VerificationIssue::MissingTrace { entry_id: "demo/init".to_owned(), trace: entry.trace.clone() },
+    ]
+  );
+}
+
+#[test]
+fn missing_imported_qnt_fails() {
+  let closure = sample_closure("module m {}", Some("module c {}"));
+  let trace = br#"{"states":[]}"#;
+  let entry = sample_entry(&closure, trace);
+  let observed = ObservedEntry {
+    qnt_closure: Err(QntClosureError::MissingImport {
+      from_spec: entry.spec.clone(),
+      missing: "crates/demo/specs/contract.qnt".to_owned(),
+    }),
+    trace_bytes: Some(trace.to_vec()),
+  };
+
+  assert_eq!(
+    verify_entry("demo/init", &entry, &observed),
+    vec![VerificationIssue::MissingImport {
+      entry_id: "demo/init".to_owned(),
+      from_spec: entry.spec.clone(),
+      missing: "crates/demo/specs/contract.qnt".to_owned(),
+    }]
+  );
+}
+
+#[test]
+fn closure_hash_framing_prevents_boundary_collisions() {
+  let mut left = BTreeMap::new();
+  left.insert("a".to_owned(), b"bc".to_vec());
+  let mut right = BTreeMap::new();
+  right.insert("ab".to_owned(), b"c".to_vec());
+  assert_ne!(compute_qnt_closure_hash(&left), compute_qnt_closure_hash(&right));
+}
+
+#[test]
+fn unsupported_schema_version_fails_closed() {
+  let manifest = Manifest { schema_version: SCHEMA_VERSION + 1, entries: BTreeMap::new() };
+  assert_eq!(
+    verify_manifest(&manifest, &BTreeMap::new()),
+    vec![VerificationIssue::InvalidSchemaVersion { found: SCHEMA_VERSION + 1 }]
+  );
+}
+
+#[test]
+fn sha256_validator_rejects_uppercase_and_short_digests() {
+  let valid = compute_sha256_hex(b"hello");
+  assert!(is_valid_sha256_hex(&valid));
+  assert!(!is_valid_sha256_hex(&valid.to_ascii_uppercase()));
+  assert!(!is_valid_sha256_hex(&valid[..63]));
+}

@@ -20,23 +20,34 @@
 //! seen, and how many messages wait for each stage.
 
 use std::{
+  env, fs,
   io::Error,
-  sync::{Arc, Mutex, MutexGuard},
+  path::Path,
+  process,
+  sync::{
+    atomic::{AtomicU64, Ordering},
+    Arc, Mutex, MutexGuard,
+  },
 };
 
 use fraktor_stream_kernel::kernel::{
   error::StreamError,
   hub::partition::{ConsumerInfo, PartitionHub, PartitionHubSource},
 };
+use fraktor_testkit_itf::replay::{ReplayDriver, ReplayMode, StepView};
 use quint_connect::{Config, Driver, Result as QuintResult, State, Step};
 use serde::{Deserialize, Serialize};
 
 use crate::{
   hub_audience::Audience,
-  mbt_support_test::{assert_rejects_run_mutants, pick, replay_mbt},
+  mbt_support_test::{
+    assert_rejects_cached_run_mutants, assert_rejects_run_mutants, pick, replay_cached_in, replay_cached_runs,
+    replay_mbt,
+  },
 };
 
 const SPEC: &str = "specs/impl/partition_hub_impl.qnt";
+const CACHE_PREFIX: &str = "partition_hub_impl";
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -124,14 +135,14 @@ impl Harness {
   }
 }
 
-impl Driver for Harness {
+impl ReplayDriver for Harness {
   type State = Shown;
 
   fn config() -> Config {
     Config { state: &["shown"], nondet: &["lastAction"] }
   }
 
-  fn step(&mut self, step: &Step) -> QuintResult {
+  fn step(&mut self, step: &dyn StepView) -> QuintResult {
     let action: String = pick(step, "name");
     let count = pick(step, "count");
     if action == "opened" {
@@ -146,13 +157,65 @@ impl Driver for Harness {
     let who = usize::try_from(who).unwrap_or_default();
     self.audience.apply(&action, who, count).map_err(|reason| Error::other(reason).into())
   }
+
+  fn observe_state(&self) -> QuintResult<Self::State> {
+    Ok(self.observe())
+  }
+}
+
+impl Driver for Harness {
+  type State = Shown;
+
+  fn config() -> Config {
+    <Self as ReplayDriver>::config()
+  }
+
+  fn step(&mut self, step: &Step) -> QuintResult {
+    ReplayDriver::step(self, step)
+  }
 }
 
 impl State<Harness> for Shown {
   fn from_driver(harness: &Harness) -> QuintResult<Self> {
-    Ok(harness.observe())
+    harness.observe_state()
   }
 }
+
+const POSITIVE_RUNS: [(&str, usize); 16] = [
+  ("elementsGoToTheChosenTest", 23),
+  ("startsAfterTwoConsumersTest", 15),
+  ("elementsWaitForTheFirstConsumerTest", 10),
+  ("partitionerSeesTheQueueSizesTest", 13),
+  ("wakeupIsNotLostTest", 11),
+  ("hubHearsOfHalfABufferTest", 12),
+  ("othersGoOnWithoutTheLeaverTest", 16),
+  ("hubWaitsForTheNextConsumerTest", 13),
+  ("cancelledConsumerStaysTest", 12),
+  ("completesWithoutConsumersTest", 5),
+  ("completesAfterTheLastConsumerTest", 12),
+  ("newcomerDuringTheDrainWaitsTest", 17),
+  ("failureReachesEverybodyTest", 13),
+  ("stopReachesEverybodyTest", 12),
+  ("strangerEndsTheHubTest", 9),
+  ("partitionerFailureEndsTheHubTest", 9),
+];
+
+const BROKEN_HUB_RUNS: [(&str, &str); 14] = [
+  ("bugLosesTheWakeupTest", "step 8 hubHandles.for0: expected 0, got 1"),
+  ("bugHidesTheQueueSizesTest", "step 11 producerGives.sizes: expected [0,0], got [1,0]"),
+  ("bugKeepsThePendingTest", "step 6 hubHandles.call: expected -1, got 1"),
+  ("bugStartsAtOnceTest", "step 1 hubStarts.asked: expected true, got false"),
+  ("bugIgnoresTheBufferTest", "step 8 producerGives.asked: expected true, got false"),
+  ("bugReportsEveryReadTest", "step 9 asksFor.forHub: expected 1, got 0"),
+  ("bugKeepsThePlaceTest", "step 12 hubHandles.asked: expected false, got true"),
+  ("bugAsksWithoutConsumersTest", "step 8 hubHandles.asked: expected true, got false"),
+  ("bugPassesOverTheCancelledTest", "step 8 producerGives.cancelled: expected true, got false"),
+  ("bugCompletesTheNewcomerTest", "step 12 asksFor.end1: expected \"completed\", got \"\""),
+  ("bugStaysOpenWithoutConsumersTest", "step 3 consumerJoins.end0: expected \"\", got \"completed\""),
+  ("bugStaysOpenAfterTheLastConsumerTest", "step 10 consumerJoins.end1: expected \"\", got \"completed\""),
+  ("bugForgetsThePendingTest", "step 3 producerFails.for0: expected 1, got 2"),
+  ("bugIgnoresAStrangerTest", "step 6 producerGives.asked: expected true, got false"),
+];
 
 #[test]
 fn a_hub_refuses_an_empty_buffer() {
@@ -165,45 +228,62 @@ fn a_hub_refuses_an_empty_buffer() {
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn partition_hub_replays_the_runs() {
-  let runs: [(&str, usize); 16] = [
-    ("elementsGoToTheChosenTest", 23),
-    ("startsAfterTwoConsumersTest", 15),
-    ("elementsWaitForTheFirstConsumerTest", 10),
-    ("partitionerSeesTheQueueSizesTest", 13),
-    ("wakeupIsNotLostTest", 11),
-    ("hubHearsOfHalfABufferTest", 12),
-    ("othersGoOnWithoutTheLeaverTest", 16),
-    ("hubWaitsForTheNextConsumerTest", 13),
-    ("cancelledConsumerStaysTest", 12),
-    ("completesWithoutConsumersTest", 5),
-    ("completesAfterTheLastConsumerTest", 12),
-    ("newcomerDuringTheDrainWaitsTest", 17),
-    ("failureReachesEverybodyTest", 13),
-    ("stopReachesEverybodyTest", 12),
-    ("strangerEndsTheHubTest", 9),
-    ("partitionerFailureEndsTheHubTest", 9),
-  ];
-  replay_mbt(SPEC, &runs, || Harness::new(0, 1));
+  match ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") {
+    | ReplayMode::Cache => replay_cached_runs(CACHE_PREFIX, &POSITIVE_RUNS, || Harness::new(0, 1)),
+    | ReplayMode::Live => replay_mbt(SPEC, &POSITIVE_RUNS, || Harness::new(0, 1)),
+  }
 }
 
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn partition_hub_rejects_each_broken_hub() {
-  let defects: [(&str, &str); 14] = [
-    ("bugLosesTheWakeupTest", "step 8 hubHandles.for0: expected 0, got 1"),
-    ("bugHidesTheQueueSizesTest", "step 11 producerGives.sizes: expected [0,0], got [1,0]"),
-    ("bugKeepsThePendingTest", "step 6 hubHandles.call: expected -1, got 1"),
-    ("bugStartsAtOnceTest", "step 1 hubStarts.asked: expected true, got false"),
-    ("bugIgnoresTheBufferTest", "step 8 producerGives.asked: expected true, got false"),
-    ("bugReportsEveryReadTest", "step 9 asksFor.forHub: expected 1, got 0"),
-    ("bugKeepsThePlaceTest", "step 12 hubHandles.asked: expected false, got true"),
-    ("bugAsksWithoutConsumersTest", "step 8 hubHandles.asked: expected true, got false"),
-    ("bugPassesOverTheCancelledTest", "step 8 producerGives.cancelled: expected true, got false"),
-    ("bugCompletesTheNewcomerTest", "step 12 asksFor.end1: expected \"completed\", got \"\""),
-    ("bugStaysOpenWithoutConsumersTest", "step 3 consumerJoins.end0: expected \"\", got \"completed\""),
-    ("bugStaysOpenAfterTheLastConsumerTest", "step 10 consumerJoins.end1: expected \"\", got \"completed\""),
-    ("bugForgetsThePendingTest", "step 3 producerFails.for0: expected 1, got 2"),
-    ("bugIgnoresAStrangerTest", "step 6 producerGives.asked: expected true, got false"),
-  ];
-  assert_rejects_run_mutants(SPEC, &defects, || Harness::new(0, 1));
+  match ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") {
+    | ReplayMode::Cache => assert_rejects_cached_run_mutants(CACHE_PREFIX, &BROKEN_HUB_RUNS, || Harness::new(0, 1)),
+    | ReplayMode::Live => assert_rejects_run_mutants(SPEC, &BROKEN_HUB_RUNS, || Harness::new(0, 1)),
+  }
+}
+
+#[test]
+fn partition_hub_cached_itf_positive_negative_and_transitive_tamper_checks() {
+  // 1. All 16 positive runs replay in cached mode with zero `quint` spawn.
+  replay_cached_runs(CACHE_PREFIX, &POSITIVE_RUNS, || Harness::new(0, 1));
+
+  // 2. All 14 broken-hub negative controls catch the exact expected divergence in cached mode.
+  assert_rejects_cached_run_mutants(CACHE_PREFIX, &BROKEN_HUB_RUNS, || Harness::new(0, 1));
+
+  // 3. Editing the transitively imported contract `.qnt` or tampering `.itf.json` is caught before replay.
+  static COUNTER: AtomicU64 = AtomicU64::new(0);
+  let seq = COUNTER.fetch_add(1, Ordering::Relaxed);
+  let tmp_root = env::temp_dir().join(format!("fraktor-partition-hub-itf-tamper-{}-{seq}", process::id()));
+  let repo_root = Path::new(env!("CARGO_MANIFEST_DIR")).ancestors().nth(3).expect("repository root").to_path_buf();
+  let copy_rel = |rel: &str| {
+    let dst = tmp_root.join(rel);
+    if let Some(parent) = dst.parent() {
+      fs::create_dir_all(parent).expect("create parent dirs");
+    }
+    fs::copy(repo_root.join(rel), &dst).expect("copy file");
+    dst
+  };
+  let _manifest = copy_rel("itf-cache/manifest.json");
+  let _impl_qnt = copy_rel("crates/stream/kernel/specs/impl/partition_hub_impl.qnt");
+  let contract_qnt = copy_rel("crates/stream/bundle/specs/interface/partition_hub_contract.qnt");
+  let trace_copy = copy_rel("itf-cache/traces/partition_hub_impl/elementsGoToTheChosenTest.itf.json");
+
+  let entry = "partition_hub_impl/elementsGoToTheChosenTest";
+  replay_cached_in(&tmp_root, entry, Harness::new(0, 1)).expect("untampered copy verifies and replays");
+
+  // Tamper transitively imported contract `.qnt` -> QNT_DRIFT.
+  let original_contract = fs::read_to_string(&contract_qnt).expect("read copied contract qnt");
+  fs::write(&contract_qnt, format!("{original_contract}\n// drift\n")).expect("tamper contract qnt");
+  let qnt_err = replay_cached_in(&tmp_root, entry, Harness::new(0, 1)).expect_err("transitive .qnt drift must fail");
+  assert!(qnt_err.to_string().contains("[QNT_DRIFT]"), "{qnt_err}");
+  fs::write(&contract_qnt, original_contract).expect("restore contract qnt");
+
+  // Tamper cached `.itf.json` -> TRACE_TAMPER.
+  let original_trace = fs::read_to_string(&trace_copy).expect("read copied trace");
+  fs::write(&trace_copy, format!("{original_trace} ")).expect("tamper trace");
+  let trace_err = replay_cached_in(&tmp_root, entry, Harness::new(0, 1)).expect_err("tampered .itf.json must fail");
+  assert!(trace_err.to_string().contains("[TRACE_TAMPER]"), "{trace_err}");
+
+  drop(fs::remove_dir_all(&tmp_root));
 }

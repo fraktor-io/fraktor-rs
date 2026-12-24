@@ -11,181 +11,19 @@ use super::{
   git_diff::{git_show, worktree_file_mode},
   registry::is_safe_rel_path,
 };
-use crate::crate_moves::{git_blob_mode, git_show_bytes};
+use crate::{
+  crate_moves::{git_blob_mode, git_show_bytes},
+  qnt_imports::{lex_quint, parse_import_export, Token},
+};
 
 #[cfg(test)]
 #[path = "qnt_moves_test.rs"]
 mod tests;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-enum Token {
-  Ident(String),
-  Number(String),
-  StringLit(String),
-  Symbol(String),
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
 struct CanonicalFile {
-  tokens:  String,
+  tokens: String,
   imports: Vec<String>,
-}
-
-fn match_multi_char_op(source: &str, idx: usize) -> Option<&'static str> {
-  let rest = &source[idx..];
-  ["...", "<=", ">=", "==", "!=", "=>", "->", "::", ".."].into_iter().find(|&op| rest.starts_with(op))
-}
-
-fn skip_block_comment(bytes: &[u8], start: usize) -> Option<usize> {
-  let mut idx = start + 2;
-  while idx + 1 < bytes.len() {
-    if bytes[idx] == b'*' && bytes[idx + 1] == b'/' {
-      return Some(idx + 2);
-    }
-    idx += 1;
-  }
-  None
-}
-
-fn scan_string_literal(bytes: &[u8], start: usize) -> Option<usize> {
-  let mut idx = start + 1;
-  while idx < bytes.len() {
-    match bytes[idx] {
-      | b'"' => return Some(idx + 1),
-      | b'\\' | b'\n' | b'\r' => return None,
-      | _ => idx += 1,
-    }
-  }
-  None
-}
-
-/// Fail-closed Quint lexer stripping `//` and `/* ... */` comments while preserving string
-/// literals.
-fn lex_quint(source: &str) -> Option<Vec<Token>> {
-  let bytes = source.as_bytes();
-  let len = bytes.len();
-  for idx in 0..len {
-    if bytes[idx] == b'\r' && bytes.get(idx + 1) != Some(&b'\n') {
-      return None;
-    }
-  }
-  let mut idx = 0;
-  let mut tokens = Vec::new();
-  while idx < len {
-    let b = bytes[idx];
-    if b.is_ascii_whitespace() {
-      idx += 1;
-    } else if b == b'/' && idx + 1 < len && bytes[idx + 1] == b'/' {
-      idx += 2;
-      while idx < len && bytes[idx] != b'\n' {
-        idx += 1;
-      }
-    } else if b == b'/' && idx + 1 < len && bytes[idx + 1] == b'*' {
-      idx = skip_block_comment(bytes, idx)?;
-    } else if b == b'"' {
-      let end = scan_string_literal(bytes, idx)?;
-      tokens.push(Token::StringLit(source[idx..end].to_owned()));
-      idx = end;
-    } else if b == b'#' {
-      return None;
-    } else if b.is_ascii_alphabetic() || b == b'_' {
-      let start = idx;
-      idx += 1;
-      while idx < len && (bytes[idx].is_ascii_alphanumeric() || bytes[idx] == b'_') {
-        idx += 1;
-      }
-      tokens.push(Token::Ident(source[start..idx].to_owned()));
-    } else if b.is_ascii_digit() {
-      let start = idx;
-      idx += 1;
-      while idx < len && (bytes[idx].is_ascii_alphanumeric() || bytes[idx] == b'_') {
-        idx += 1;
-      }
-      tokens.push(Token::Number(source[start..idx].to_owned()));
-    } else if let Some(op) = match_multi_char_op(source, idx) {
-      tokens.push(Token::Symbol(op.to_owned()));
-      idx += op.len();
-    } else {
-      let ch = source[idx..].chars().next()?;
-      tokens.push(Token::Symbol(ch.to_string()));
-      idx += ch.len_utf8();
-    }
-  }
-  Some(tokens)
-}
-
-/// Resolve a relative Quint `from "<target>"` path to a repository-relative `.qnt` path.
-fn resolve_import_path(spec_path: &str, raw_target: &str) -> Option<String> {
-  if raw_target.is_empty() || raw_target.starts_with('/') {
-    return None;
-  }
-  let mut parts: Vec<&str> = match spec_path.rsplit_once('/') {
-    | Some((parent, _)) => parent.split('/').filter(|part| !part.is_empty()).collect(),
-    | None => Vec::new(),
-  };
-  let with_ext = format!("{raw_target}.qnt");
-  for segment in with_ext.split('/') {
-    match segment {
-      | "" | "." => {},
-      | ".." => {
-        parts.pop()?;
-      },
-      | normal => parts.push(normal),
-    }
-  }
-  (!parts.is_empty()).then(|| parts.join("/"))
-}
-
-fn parse_import_export(spec_path: &str, tokens: &[Token], start: usize) -> Option<(usize, Option<(usize, String)>)> {
-  let mut idx = start + 1;
-  if !matches!(tokens.get(idx), Some(Token::Ident(_))) {
-    return None;
-  }
-  idx += 1;
-  if matches!(tokens.get(idx), Some(Token::Symbol(sym)) if sym == "(") {
-    let mut depth = 0usize;
-    while idx < tokens.len() {
-      match &tokens[idx] {
-        | Token::Symbol(sym) if sym == "(" => depth += 1,
-        | Token::Symbol(sym) if sym == ")" => {
-          depth -= 1;
-          if depth == 0 {
-            idx += 1;
-            break;
-          }
-        },
-        | _ => {},
-      }
-      idx += 1;
-    }
-    if depth != 0 {
-      return None;
-    }
-  }
-  if matches!(tokens.get(idx), Some(Token::Symbol(sym)) if sym == ".") {
-    idx += 1;
-    match tokens.get(idx) {
-      | Some(Token::Symbol(sym)) if sym == "*" => idx += 1,
-      | Some(Token::Ident(_)) => idx += 1,
-      | _ => return None,
-    }
-  }
-  if matches!(tokens.get(idx), Some(Token::Ident(kw)) if kw == "as") {
-    idx += 1;
-    if !matches!(tokens.get(idx), Some(Token::Ident(_))) {
-      return None;
-    }
-    idx += 1;
-  }
-  if matches!(tokens.get(idx), Some(Token::Ident(kw)) if kw == "from") {
-    let Some(Token::StringLit(lit)) = tokens.get(idx + 1) else {
-      return None;
-    };
-    let target = lit.strip_prefix('"')?.strip_suffix('"')?;
-    let resolved = resolve_import_path(spec_path, target)?;
-    return Some((idx + 2, Some((idx + 1, resolved))));
-  }
-  Some((idx, None))
 }
 
 fn canonicalize_file(spec_path: &str, source: &str) -> Option<CanonicalFile> {
@@ -248,9 +86,9 @@ fn canonicalize_file(spec_path: &str, source: &str) -> Option<CanonicalFile> {
 
 /// Memoized fail-closed verifier for content-preserving `.qnt` spec moves between `base` and HEAD.
 pub(super) struct QntMoveChecker<'a> {
-  root:        &'a Path,
-  base:        &'a str,
-  move_cache:  BTreeMap<(String, String), bool>,
+  root: &'a Path,
+  base: &'a str,
+  move_cache: BTreeMap<(String, String), bool>,
   equiv_cache: BTreeMap<(String, String), bool>,
 }
 

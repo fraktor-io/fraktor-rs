@@ -1,0 +1,91 @@
+// SPDX-License-Identifier: Apache-2.0
+//! `xtask itf-cache <verify|generate>` (#2879): hash-verified ITF trace cache management.
+
+mod domain;
+mod generate;
+mod qnt_closure;
+mod verify;
+
+use std::path::PathBuf;
+
+use domain::DEFAULT_MANIFEST_REL;
+use generate::{run_generate, GenerateOptions};
+use verify::run_verify;
+
+const USAGE: &str = "usage:\n  xtask itf-cache verify [--root <dir>] [--manifest <rel-path>] [--entry <id>]...\n  \
+                     xtask itf-cache generate [--root <dir>] [--manifest <rel-path>] [--quint-bin <path>] (--all | \
+                     <entry-or-spec>...)";
+
+pub fn execute(args: &[String]) -> Result<(), String> {
+  let Some((sub, rest)) = args.split_first() else {
+    return Err(USAGE.to_owned());
+  };
+  match sub.as_str() {
+    | "verify" => execute_verify(rest),
+    | "generate" => execute_generate(rest),
+    | other => Err(format!("unknown itf-cache subcommand `{other}`\n{USAGE}")),
+  }
+}
+
+fn execute_verify(args: &[String]) -> Result<(), String> {
+  let mut root = PathBuf::from(".");
+  let mut manifest_rel = DEFAULT_MANIFEST_REL.to_owned();
+  let mut entries = Vec::new();
+  let mut iter = args.iter();
+
+  while let Some(arg) = iter.next() {
+    match arg.as_str() {
+      | "--root" => {
+        let value = iter.next().ok_or_else(|| format!("missing value for `--root`\n{USAGE}"))?;
+        root = PathBuf::from(value);
+      },
+      | "--manifest" => {
+        let value = iter.next().ok_or_else(|| format!("missing value for `--manifest`\n{USAGE}"))?;
+        manifest_rel = value.clone();
+      },
+      | "--entry" => {
+        let value = iter.next().ok_or_else(|| format!("missing value for `--entry`\n{USAGE}"))?;
+        entries.push(value.clone());
+      },
+      | flag if flag.starts_with('-') => return Err(format!("unknown option `{flag}`\n{USAGE}")),
+      | positional => entries.push(positional.to_owned()),
+    }
+  }
+
+  run_verify(&root, &manifest_rel, &entries)
+}
+
+fn execute_generate(args: &[String]) -> Result<(), String> {
+  let mut root = PathBuf::from(".");
+  let mut manifest_rel = DEFAULT_MANIFEST_REL.to_owned();
+  let mut quint_bin = None;
+  let mut all = false;
+  let mut targets = Vec::new();
+  let mut iter = args.iter();
+
+  while let Some(arg) = iter.next() {
+    match arg.as_str() {
+      | "--root" => {
+        let value = iter.next().ok_or_else(|| format!("missing value for `--root`\n{USAGE}"))?;
+        root = PathBuf::from(value);
+      },
+      | "--manifest" => {
+        let value = iter.next().ok_or_else(|| format!("missing value for `--manifest`\n{USAGE}"))?;
+        manifest_rel = value.clone();
+      },
+      | "--quint-bin" => {
+        let value = iter.next().ok_or_else(|| format!("missing value for `--quint-bin`\n{USAGE}"))?;
+        quint_bin = Some(value.clone());
+      },
+      | "--all" => all = true,
+      | flag if flag.starts_with('-') => return Err(format!("unknown option `{flag}`\n{USAGE}")),
+      | positional => targets.push(positional.to_owned()),
+    }
+  }
+
+  if all && !targets.is_empty() {
+    return Err(format!("`--all` cannot be combined with explicit targets\n{USAGE}"));
+  }
+
+  run_generate(&GenerateOptions { root, manifest_rel, targets, all, quint_bin })
+}

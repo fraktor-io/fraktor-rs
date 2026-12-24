@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 use super::*;
+use crate::qnt_imports::resolve_import_path;
 
 #[test]
 fn canonicalizes_import_paths_while_detecting_semantic_and_alias_changes() {

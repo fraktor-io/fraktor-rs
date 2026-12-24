@@ -119,6 +119,7 @@ def workspace(adaptor: dict, port: dict | None = None, *, bundle: dict | None = 
                 ("fraktor-testkit", "dev"),
                 ("fraktor-testkit-typed", "dev"),
             ),
+            package("fraktor-testkit-itf"),
             package("fraktor-testkit-pbt"),
             package("fraktor-testkit-typed", ("fraktor-actor-kernel", None), ("fraktor-actor-typed", None)),
         ]
@@ -194,6 +195,7 @@ class CrateDependenciesTest(unittest.TestCase):
                 "fraktor-stream-testkit is missing from Cargo metadata",
                 "fraktor-stream-typed is missing from Cargo metadata",
                 "fraktor-testkit is missing from Cargo metadata",
+                "fraktor-testkit-itf is missing from Cargo metadata",
                 "fraktor-testkit-pbt is missing from Cargo metadata",
                 "fraktor-testkit-typed is missing from Cargo metadata",
             ],

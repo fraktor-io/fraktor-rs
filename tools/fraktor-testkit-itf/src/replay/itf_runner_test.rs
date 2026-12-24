@@ -1,0 +1,138 @@
+// SPDX-License-Identifier: Apache-2.0
+
+use std::{
+  collections::BTreeMap,
+  env::temp_dir,
+  fs,
+  path::{Path, PathBuf},
+  process,
+  sync::atomic::{AtomicU64, Ordering},
+};
+
+use anyhow::{bail, Result};
+use serde::Deserialize;
+
+use super::{ItfRunner, ReplayDriver, StepView};
+use crate::cache::{Manifest, ManifestEntry, QntClosure, Sha256Digest, TraceKind};
+
+static COUNTER: AtomicU64 = AtomicU64::new(0);
+
+fn fresh_temp_dir(label: &str) -> PathBuf {
+  let seq = COUNTER.fetch_add(1, Ordering::Relaxed);
+  let dir = temp_dir().join(format!("fraktor-testkit-itf-runner-{label}-{}-{seq}", process::id()));
+  fs::create_dir_all(&dir).expect("create temp dir");
+  dir
+}
+
+fn write(root: &Path, rel: &str, content: &str) {
+  let path = root.join(rel);
+  if let Some(parent) = path.parent() {
+    fs::create_dir_all(parent).expect("create parent dirs");
+  }
+  fs::write(path, content).expect("write fixture");
+}
+
+#[derive(Debug, PartialEq, Eq, Deserialize)]
+struct CounterState {
+  count: i64,
+}
+
+#[derive(Default)]
+struct CounterDriver {
+  count: i64,
+}
+
+impl ReplayDriver for CounterDriver {
+  type State = CounterState;
+
+  fn step(&mut self, step: &dyn StepView) -> Result<()> {
+    match step.action_taken() {
+      | "init" => self.count = 0,
+      | "inc" => {
+        let delta = i64::deserialize(step.nondet_pick("delta").expect("delta pick").clone())?;
+        self.count += delta;
+      },
+      | other => bail!("unexpected action `{other}`"),
+    }
+    Ok(())
+  }
+
+  fn observe_state(&self) -> Result<Self::State> {
+    Ok(CounterState { count: self.count })
+  }
+}
+
+#[test]
+fn replays_bundled_itf_traces_and_detects_divergence_and_tampering() {
+  let dir = fresh_temp_dir("bundle");
+  write(&dir, "specs/counter.qnt", "module counter { var count: int }\n");
+
+  let good_bundle = r##"{
+    "format": "fraktor-itf-bundle-v1",
+    "traces": [
+      {
+        "#meta": { "format": "ITF" },
+        "vars": ["count", "mbt::actionTaken", "mbt::nondetPicks"],
+        "states": [
+          { "#meta": { "index": 0 }, "count": 0, "mbt::actionTaken": "init", "mbt::nondetPicks": {} },
+          { "#meta": { "index": 1 }, "count": 2, "mbt::actionTaken": "inc", "mbt::nondetPicks": { "delta": { "tag": "Some", "value": 2 } } }
+        ]
+      }
+    ]
+  }"##;
+  write(&dir, "itf-cache/traces/counter.itf.json", good_bundle);
+
+  let closure = QntClosure::collect(&dir, "counter/init", "specs/counter.qnt").expect("collect closure");
+  let mut entries = BTreeMap::new();
+  entries.insert(
+    "counter/init".to_owned(),
+    ManifestEntry {
+      spec: "specs/counter.qnt".to_owned(),
+      trace: "itf-cache/traces/counter.itf.json".to_owned(),
+      kind: TraceKind::Run,
+      main: None,
+      init: Some("init".to_owned()),
+      step: None,
+      test: None,
+      seed: Some("0x1".to_owned()),
+      max_samples: Some(1),
+      max_steps: Some(5),
+      mbt: true,
+      qnt_closure_hash: closure.sha256_hex(),
+      itf_json_hash: Sha256Digest::hash_hex(good_bundle.as_bytes()),
+    },
+  );
+  let manifest = Manifest { schema_version: Manifest::SCHEMA_VERSION, entries };
+  write(&dir, Manifest::DEFAULT_REL_PATH, &serde_json::to_string_pretty(&manifest).expect("manifest json"));
+
+  // Positive cached replay passes.
+  ItfRunner::replay_entry_in(&dir, "counter/init", CounterDriver::default()).expect("positive replay passes");
+
+  // Negative divergence in trace bytes fails on state mismatch.
+  let diverging_trace = r##"{
+    "#meta": { "format": "ITF" },
+    "vars": ["count", "mbt::actionTaken", "mbt::nondetPicks"],
+    "states": [
+      { "#meta": { "index": 0 }, "count": 0, "mbt::actionTaken": "init", "mbt::nondetPicks": {} },
+      { "#meta": { "index": 1 }, "count": 99, "mbt::actionTaken": "inc", "mbt::nondetPicks": { "delta": { "tag": "Some", "value": 2 } } }
+    ]
+  }"##;
+  let err = ItfRunner::replay_bytes(diverging_trace.as_bytes(), CounterDriver::default())
+    .expect_err("diverging state must fail");
+  assert!(err.to_string().contains("state invariant failed at step 1"), "{err}");
+
+  // Tampering the cached JSON file is rejected BEFORE replay via TRACE_TAMPER.
+  write(&dir, "itf-cache/traces/counter.itf.json", diverging_trace);
+  let tamper_err = ItfRunner::replay_entry_in(&dir, "counter/init", CounterDriver::default())
+    .expect_err("tampered trace must be rejected by hash verifier");
+  assert!(tamper_err.to_string().contains("[TRACE_TAMPER]"), "{tamper_err}");
+
+  // Restoring trace and tampering `.qnt` is rejected BEFORE replay via QNT_DRIFT.
+  write(&dir, "itf-cache/traces/counter.itf.json", good_bundle);
+  write(&dir, "specs/counter.qnt", "module counter { var count: int pure val X = 1 }\n");
+  let drift_err = ItfRunner::replay_entry_in(&dir, "counter/init", CounterDriver::default())
+    .expect_err("edited spec must be rejected by hash verifier");
+  assert!(drift_err.to_string().contains("[QNT_DRIFT]"), "{drift_err}");
+
+  drop(fs::remove_dir_all(&dir));
+}
