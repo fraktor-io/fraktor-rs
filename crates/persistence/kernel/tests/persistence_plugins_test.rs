@@ -17,7 +17,9 @@
 //! What `LoadPluginSpec` leaves open about the plugins of a system, on real
 //! threads (#2587).
 //!
-//! Pekko v2.0.0: `persistence/src/main/scala/org/apache/pekko/persistence/Persistence.scala:230-253,268-316,362-425`.
+//! Pekko v2.0.0:
+//! `persistence/src/main/scala/org/apache/pekko/persistence/Persistence.scala:230-253,268-316,
+//! 362-425`.
 
 use std::{
   num::NonZeroUsize,
@@ -214,8 +216,8 @@ fn a_plugin_without_settings_fails() {
 
 #[test]
 fn a_missing_default_snapshot_store_is_reported_once() {
-  let setup = PersistenceSetup::new().with_plugin(NO_SNAPSHOT_STORE, idle());
-  let mut spec = FraktorSpec::with_setup("NoSnapshotStore", ActorSystemSetup::empty().with_setup(setup));
+  let mut spec =
+    FraktorSpec::with_setup("NoSnapshotStore", ActorSystemSetup::empty().with_setup(PersistenceSetup::new()));
   let persistence = persistence(spec.system());
   let warning = EventFilter::warning().start("No default snapshot store configured!").with_occurrences(1);
   let stores = spec.intercept(&warning, |_| [(); 2].map(|()| persistence.snapshot_store_for("").expect("a store")));
