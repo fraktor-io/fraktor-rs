@@ -3752,8 +3752,8 @@ impl SharedTables {
     for message in drain.system.into_iter().filter(|message| !matches!(message, SystemMessage::Create)) {
       self.route_drained_system_message(message, child.clone());
     }
-    self.leave_to_dead_letters(drain.messages, child);
     Self::wake_teammate(&entry.mailbox);
+    self.publish_envelopes_to_dead_letters(drain.messages, child);
     self.run_termination_callbacks(child);
     self.check_guardian_branch_progress();
   }
@@ -4203,11 +4203,16 @@ impl SharedTables {
       self.run_calling_thread_child_stops(cell);
       return;
     }
-    self.finish_terminate(cell);
+    self.finish_terminate(cell, mailbox);
   }
 
   /// Finishes the stop of `cell` (Pekko's `finishTerminate`).
-  fn finish_terminate(&self, cell: &mut ActorCell) {
+  ///
+  /// Mirrors Pekko's nested `finally` blocks in `FaultHandling.finishTerminate`
+  /// (`actor/dungeon/FaultHandling.scala:247-276`): an error in an earlier step
+  /// does not skip the steps behind it, and is handed to `handle_invoke_failure`
+  /// as `ActorCell.systemInvoke` catches it (`actor/ActorCell.scala:527-544`).
+  fn finish_terminate(&self, cell: &mut ActorCell, mailbox: &Mailbox<ActorCell>) {
     let target = cell.self_ref();
     let sender = cell.failed_sender();
     let parent = cell.parent();
@@ -4216,58 +4221,82 @@ impl SharedTables {
     // guardian handle itself are top-level actors too. Both are the
     // children Pekko's `/user` cell sees in its own table.
     let under_user_guardian = parent.as_ref().is_none_or(|parent| self.builtin_user_guardian() == Some(parent));
-    self.run_post_stop(cell, sender);
-    target.clear_routed_routees();
-    self.close_and_stop_function_refs_of(&target);
-    self.queued_to_dead_letters(cell);
-    let parent_notified_via_dwn = match parent {
-      | Some(parent) => {
-        if self.has_entry(&parent) {
-          self.send_system_message(
-            &parent,
-            SystemMessage::DeathWatchNotification {
-              actor: target.clone(),
-              existence_confirmed: true,
-              address_terminated: false,
-            },
-          );
-          true
-        } else {
-          self.child_ended_under(&parent, &target);
-          false
+    let catcher = self.failure_catcher();
+    let mut deferred_failure: Option<RunOutcome> = None;
+    let mut run_step = |step: &mut dyn FnMut()| {
+      if let Some(catcher) = catcher {
+        let outcome = catcher.run(step);
+        if matches!(outcome, RunOutcome::Failed { .. }) {
+          deferred_failure = Some(outcome);
         }
-      },
-      | None => {
-        self.tree.remove_cell(&target);
-        false
-      },
-    };
-    let cleared_listener = self.inner.with(|s| {
-      if s.dead_letter_listener.as_ref() == Some(&target) {
-        s.dead_letter_listener.take()
       } else {
-        None
+        step();
+      }
+    };
+
+    self.run_post_stop(cell, sender);
+    run_step(&mut || {
+      target.clear_routed_routees();
+      self.close_and_stop_function_refs_of(&target);
+    });
+    run_step(&mut || {
+      self.queued_to_dead_letters(cell);
+    });
+    let mut parent_notified_via_dwn = false;
+    run_step(&mut || {
+      parent_notified_via_dwn = match parent.as_ref() {
+        | Some(parent) => {
+          if self.has_entry(parent) {
+            self.send_system_message(
+              parent,
+              SystemMessage::DeathWatchNotification {
+                actor: target.clone(),
+                existence_confirmed: true,
+                address_terminated: false,
+              },
+            );
+            true
+          } else {
+            self.child_ended_under(parent, &target);
+            false
+          }
+        },
+        | None => {
+          self.tree.remove_cell(&target);
+          false
+        },
+      };
+      let cleared_listener = self.inner.with(|s| {
+        if s.dead_letter_listener.as_ref() == Some(&target) {
+          s.dead_letter_listener.take()
+        } else {
+          None
+        }
+      });
+      drop(cleared_listener);
+      // The table has freed the name first, as `removeChildAndGetStateChange`
+      // does, so the guardian's hook sees the remaining siblings without this
+      // child and can start a successor under the freed name. The hook runs
+      // before the watchers are told of the end, as `finishTerminate` orders
+      // the parent's `ChildTerminated` before `tellWatchersWeDied`.
+      if under_user_guardian {
+        let delivery = self.prepare_user_guardian_watch_delivery(Terminated::new(target.clone(), true, false));
+        self.run_user_guardian_child_terminated_hook(&target);
+        if let Some(delivery) = delivery {
+          self.post_user_guardian_watch_delivery(delivery);
+        }
+      }
+      #[cfg(feature = "test-support")]
+      if let Some(handle) = cell.handle() {
+        handle.mark_terminated();
       }
     });
-    drop(cleared_listener);
-    // The table has freed the name first, as `removeChildAndGetStateChange`
-    // does, so the guardian's hook sees the remaining siblings without this
-    // child and can start a successor under the freed name. The hook runs
-    // before the watchers are told of the end, as `finishTerminate` orders
-    // the parent's `ChildTerminated` before `tellWatchersWeDied`.
-    if under_user_guardian {
-      let delivery = self.prepare_user_guardian_watch_delivery(Terminated::new(target.clone(), true, false));
-      self.run_user_guardian_child_terminated_hook(&target);
-      if let Some(delivery) = delivery {
-        self.post_user_guardian_watch_delivery(delivery);
-      }
-    }
-    #[cfg(feature = "test-support")]
-    if let Some(handle) = cell.handle() {
-      handle.mark_terminated();
-    }
-    self.tell_watchers_we_died(cell, parent_notified_via_dwn, under_user_guardian);
-    self.unwatch_watched_actors(cell);
+    run_step(&mut || {
+      self.tell_watchers_we_died(cell, parent_notified_via_dwn, under_user_guardian);
+    });
+    run_step(&mut || {
+      self.unwatch_watched_actors(cell);
+    });
     if self.is_debug_lifecycle() {
       self.publish_debug(&target, "stopped");
     }
@@ -4287,6 +4316,22 @@ impl SharedTables {
       self.guardian_stopped(&target);
     }
     self.check_guardian_branch_progress();
+
+    if let Some(RunOutcome::Failed { message, cause_type, payload }) = deferred_failure {
+      let failure = Failure {
+        child: target,
+        kind: FailureKind::MessageHandling,
+        cause_name: cause_type,
+        message,
+        cause_type,
+        cause_payload: payload.map(ErrorCause::from_payload),
+        original_actor: None,
+        initialization_path: None,
+        restart_cause: None,
+        escalation: false,
+      };
+      self.handle_invoke_failure(cell, mailbox, failure, &[]);
+    }
   }
 
   /// Frees the name of `child` under `parent`.
@@ -4341,7 +4386,7 @@ impl SharedTables {
       self.handle_invoke_failure(cell, mailbox, failure, &[]);
     }
     match next {
-      | Some(WaitReason::Termination) => self.finish_terminate(cell),
+      | Some(WaitReason::Termination) => self.finish_terminate(cell, mailbox),
       | Some(WaitReason::Creation) => self.finish_create(cell, mailbox),
       | Some(WaitReason::Recreation(cause)) => self.finish_recreate(cell, mailbox, cause),
       | None => {},
@@ -4518,31 +4563,14 @@ impl SharedTables {
 
   /// Publishes every envelope in `envelopes` as a dead letter for
   /// `recipient`, preserving each envelope's original sender.
+  ///
+  /// Mirrors Pekko's `MessageQueue.cleanUp` (`dispatch/Mailbox.scala:422-428`),
+  /// which drains the queue without a `try` around each envelope: a panic ends
+  /// the loop so envelopes behind it do not reach dead letters.
   fn publish_envelopes_to_dead_letters(&self, envelopes: impl IntoIterator<Item = Envelope>, recipient: &ActorRef) {
     for envelope in envelopes {
       let (message, sender) = envelope.into_message();
       self.publish_dead_letter(message, sender, recipient);
-    }
-  }
-
-  /// Publishes what the stopped `recipient` leaves, as
-  /// [`publish_envelopes_to_dead_letters`](Self::publish_envelopes_to_dead_letters)
-  /// does, and goes on after a panic.
-  ///
-  /// The dead letters ask an envelope for its type, and a user's may panic.
-  /// Pekko's type test cannot throw (`ActorRef.scala:681-692`), so the letters
-  /// behind it always arrive, and the stop always tells the parent and the
-  /// watchers (`FaultHandling.scala:247-273`). Here only the envelope that
-  /// panicked is lost, and the system logs it. Without a failure catcher the
-  /// panic unwinds.
-  fn leave_to_dead_letters(&self, envelopes: impl IntoIterator<Item = Envelope>, recipient: &ActorRef) {
-    let Some(catcher) = self.failure_catcher() else {
-      return self.publish_envelopes_to_dead_letters(envelopes, recipient);
-    };
-    for envelope in envelopes {
-      let mut envelope = Some(envelope);
-      let outcome = catcher.run(&mut || self.publish_envelopes_to_dead_letters(envelope.take(), recipient));
-      self.report_uncaught_error(outcome, catcher);
     }
   }
 
@@ -4574,7 +4602,23 @@ impl SharedTables {
     let backlog = mailbox.number_of_messages();
     let stash = cell.take_stash();
     let (overflow, remaining) = Self::split_stash_overflow(cell.capacities(), stash, backlog);
-    self.leave_to_dead_letters(overflow, &target);
+    if !overflow.is_empty() {
+      // `Stash.postStop` returns the stash inside `finishTerminate`'s `try`
+      // around `aroundPostStop` (`actor/Stash.scala:99-101`,
+      // `actor/dungeon/FaultHandling.scala:252-255`), so an overflow error is
+      // logged for the actor and cleanup continues.
+      let catcher = self.failure_catcher();
+      let mut overflow = Some(overflow);
+      let outcome = run_actor_hook(catcher, false, || {
+        if let Some(overflow) = overflow.take() {
+          self.publish_envelopes_to_dead_letters(overflow, &target);
+        }
+        Ok(())
+      });
+      if let HookOutcome::Failed { message, cause_type, cause, .. } = outcome {
+        self.publish_cell_failure(&target, cause_type, message.as_deref(), cause);
+      }
+    }
     // The stash goes back to the queue before the actor leaves it, as
     // `Stash.postStop` does (`Stash.scala:99-101`). The queue of a balancing
     // team keeps it for the others; any other queue ends as dead letters here.
@@ -4584,18 +4628,18 @@ impl SharedTables {
     let runs = self.manual.take_runs_of(&mailbox);
     drop(runs);
     drop(drain.cell);
+    Self::wake_teammate(&mailbox);
     for message in drain.system {
       self.route_drained_system_message(message, target.clone());
     }
-    self.leave_to_dead_letters(remaining, &target);
     if mailbox.is_logger_queue() {
+      self.publish_envelopes_to_dead_letters(remaining, &target);
       let log_level = self.inner.with(|s| s.event_stream.clone()).and_then(|stream| stream.log_level());
       let sink = self.event_sink();
       LoggerQueue::flush_envelopes(drain.messages, log_level, sink.as_deref());
     } else {
-      self.leave_to_dead_letters(drain.messages, &target);
+      self.publish_envelopes_to_dead_letters(remaining.into_iter().chain(drain.messages), &target);
     }
-    Self::wake_teammate(&mailbox);
   }
 
   /// Returns `stash` to the front of `owner`'s mailbox queue.
@@ -6697,10 +6741,25 @@ impl SharedTables {
     }
   }
 
+  /// Formats Pekko's debug line when a parent drops a `Failed` from a child it
+  /// no longer knows (`actor/dungeon/FaultHandling.scala:323`).
+  fn format_dropped_failed(failure: &Failure) -> String {
+    match failure.message.as_deref() {
+      | Some(message) if !message.is_empty() => {
+        format!("dropping Failed({}: {}) from unknown child {}", failure.cause_name, message, failure.child)
+      },
+      | _ => format!("dropping Failed({}) from unknown child {}", failure.cause_name, failure.child),
+    }
+  }
+
   /// Handles a child's Failed on /user's turn, after the child returns its cell.
   fn decide_user_failure(&self, failure: Failure, table_parent: Option<&ActorRef>) {
+    if self.user_guardian_cannot_decide() {
+      return;
+    }
     let child = &failure.child;
     if !self.can_decide_user_failure(child, table_parent) {
+      self.publish_debug(self.user_guardian(), &Self::format_dropped_failed(&failure));
       return;
     }
     let previous = self.inner.with(|s| s.replace_user_guardian_failure_sender(child));
@@ -6773,6 +6832,7 @@ impl SharedTables {
       is_child_failure: true,
     }));
     if !self.is_child_in_table(&self_ref, &failure.child) {
+      self.publish_debug(&self_ref, &Self::format_dropped_failed(&failure));
       return;
     }
     let inputs = self.decision_inputs(&self_ref, &failure, cell.parent().is_some());
@@ -6855,6 +6915,10 @@ impl SharedTables {
   /// letters, so no dead letter tells of the failure either.
   fn inline_decide(&self, cell: &mut ActorCell, failure: Failure, parent: ActorRef) {
     if self.is_suspended_guardian(&parent) {
+      return;
+    }
+    if !self.has_entry(&failure.child) {
+      self.publish_debug(&parent, &Self::format_dropped_failed(&failure));
       return;
     }
     let inputs = self.decision_inputs(&parent, &failure, false);

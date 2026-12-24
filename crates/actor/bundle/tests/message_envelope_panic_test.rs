@@ -159,14 +159,20 @@ impl Actor for Watcher {
 }
 
 #[derive(Default)]
-struct Errors(Record);
+struct Errors {
+  errors: Record,
+  debugs: Record,
+}
 
 impl EventSink for Errors {
   fn publish(&self, event: &dyn LogEvent) {
     if event.level() == LogLevel::Error {
       let text = event.message().unwrap_or("no text");
       let cause = event.cause_message().unwrap_or("no cause");
-      note(&self.0, &format!("{}: {text}: {cause}", event.log_source()));
+      note(&self.errors, &format!("{}: {text}: {cause}", event.log_source()));
+    } else if event.level() == LogLevel::Debug {
+      let text = event.message().unwrap_or("no text");
+      note(&self.debugs, &format!("{}: {text}", event.log_source()));
     }
   }
 
@@ -191,7 +197,7 @@ fn receive_between(timeout: ReceiveTimeoutSetting) -> (Vec<String>, Vec<String>)
   actor.tell("after", actor.no_sender());
   system.run_until_idle();
   assert!(!system.is_terminated(), "the system goes on");
-  (noted(&record), noted(&errors.0))
+  (noted(&record), noted(&errors.errors))
 }
 
 /// The error the system logs for a panic with `text` on this thread.
@@ -226,7 +232,7 @@ fn a_lost_envelope_whose_drop_also_panics_does_not_end_the_system() {
   assert!(!unwound, "the drop panic of the lost envelope left the run of the system");
   assert!(!system.is_terminated(), "the system goes on");
   assert_eq!(noted(&record), ["started", "before", "after"]);
-  assert_eq!(noted(&errors.0), [uncaught("no receive timeout type")]);
+  assert_eq!(noted(&errors.errors), [uncaught("no receive timeout type")]);
 }
 
 #[test]
@@ -312,8 +318,13 @@ fn an_envelope_that_panics_in_the_backlog_of_a_stopping_actor_does_not_end_the_s
     record.retain(|text| text != "started" && text != "stashed");
     record.sort();
     assert_eq!(record, ["after", "stopping stopped"], "{name}");
-    assert_eq!(noted(&letters), ["left"], "{name}: the messages behind the envelope still arrive");
-    assert_eq!(noted(&errors.0), [uncaught("no message type")], "{name}");
+    assert_eq!(noted(&letters), Vec::<String>::new(), "{name}: panic ends cleanUp loop so messages behind it do not reach dead letters");
+    assert_eq!(noted(&errors.errors), Vec::<String>::new(), "{name}: no Uncaught error is logged");
+    let debugs = noted(&errors.debugs);
+    assert!(
+      debugs.iter().any(|entry| entry.contains("dropping Failed(&str: no message type) from unknown child Actor[fraktor://EnvelopePanicTest/user/stopping#")),
+      "{name}: parent must drop Failed from unknown child at debug level, got: {debugs:?}"
+    );
   }
 }
 
@@ -409,7 +420,7 @@ fn an_envelope_that_panics_while_restart_returns_stash_restarts_without_ending_s
   system.run_until_idle();
 
   assert_eq!(noted(&record), ["pre_start", "stashed", "post_restart", "fill", "after"]);
-  let logged = noted(&errors.0);
+  let logged = noted(&errors.errors);
   assert!(
     logged.iter().any(|entry| entry.contains("fraktor://EnvelopePanicTest/user/restarting")
       && entry.contains("no message type")
