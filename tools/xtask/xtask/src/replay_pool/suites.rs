@@ -42,21 +42,10 @@ impl Suite {
   }
 }
 
+/// In the order in which a shard builds them and its pool starts their tests. The actor kernel is
+/// last: its tests are many and short, so they fill the CPUs beside the few long tests of the other
+/// suites.
 pub(super) const SUITES: &[Suite] = &[
-  Suite {
-    shards: Shards::Each,
-    step:   "quint-connect MBT",
-    args:   &[
-      "--locked",
-      "--manifest-path",
-      "tools/kernel-source-tests/Cargo.toml",
-      "--lib",
-      "--no-default-features",
-      "--features",
-      "test-support,blocking-api",
-    ],
-    filter: Some("_mbt_test::"),
-  },
   Suite {
     shards: Shards::One(1),
     step:   "quint-connect MBT",
@@ -64,7 +53,7 @@ pub(super) const SUITES: &[Suite] = &[
     filter: Some("_mbt_test::"),
   },
   Suite {
-    shards: Shards::One(1),
+    shards: Shards::One(4),
     step:   "Typed actor MBT",
     args:   &["-p", "fraktor-testkit-typed", "--test", "quint_replays"],
     filter: None,
@@ -197,7 +186,7 @@ pub(super) const SUITES: &[Suite] = &[
     filter: None,
   },
   Suite {
-    shards: Shards::One(4),
+    shards: Shards::One(2),
     step:   "Actor bundle MBT",
     args:   &[
       "-p",
@@ -222,9 +211,23 @@ pub(super) const SUITES: &[Suite] = &[
     filter: None,
   },
   Suite {
-    shards: Shards::One(1),
+    shards: Shards::One(4),
     step:   "Typed delivery MBT",
     args:   &["--locked", "-p", "fraktor-testkit-typed", "--test", "reliable_delivery_spec"],
     filter: None,
+  },
+  Suite {
+    shards: Shards::Each,
+    step:   "quint-connect MBT",
+    args:   &[
+      "--locked",
+      "--manifest-path",
+      "tools/kernel-source-tests/Cargo.toml",
+      "--lib",
+      "--no-default-features",
+      "--features",
+      "test-support,blocking-api",
+    ],
+    filter: Some("_mbt_test::"),
   },
 ];
