@@ -20,7 +20,7 @@
 
 extern crate alloc;
 
-use alloc::{format, string::String, sync::Arc, vec::Vec};
+use alloc::{format, string::String, sync::Arc, vec, vec::Vec};
 use core::{
   hint, mem,
   sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering},
@@ -35,6 +35,7 @@ use fraktor_actor_kernel::kernel::{
   actor::{
     actor_ref::ActorRef as ClassicActorRef,
     dead_letter::DeadLetter,
+    logging::{LoggerSpec, LoggersSetup},
     scheduler::{Cancellable, ScheduleError, Scheduler, SchedulerTask, TaskExecutor},
     setup::{ActorSystemSetup, ClockSetup, SchedulerSetup},
   },
@@ -434,7 +435,8 @@ fn an_ask_that_times_out_before_its_request_is_made_names_no_request() {
 #[test]
 fn an_ask_without_a_timeout_makes_no_request() {
   let closed = Arc::new(HandScheduler { closed: true, ..HandScheduler::default() });
-  let asked = Asked::start_with(closed.setup(), "ask-is-refused", responder(), |reply_to| Question { reply_to });
+  let setup = closed.setup().with_setup(LoggersSetup::defaults().with_loggers(vec![LoggerSpec::standard_out_logger()]));
+  let asked = Asked::start_with(setup, "ask-is-refused", responder(), |reply_to| Question { reply_to });
 
   asked.assert_seen(&["panicked"]);
   assert!(asked.reply_to.lock().is_none(), "the request was made");
