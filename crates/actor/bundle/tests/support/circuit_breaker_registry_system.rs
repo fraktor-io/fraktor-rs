@@ -71,20 +71,12 @@ pub(crate) struct System {
 
 impl System {
   pub(crate) fn new(name: &str, config: CircuitBreakersConfig) -> Self {
-    let system = Self::without_clock(name, config);
-    system.install_clock();
-    system
-  }
-
-  pub(crate) fn without_clock(name: &str, config: CircuitBreakersConfig) -> Self {
     let setup = ActorSystemSetup::empty().with_setup(config);
     let clock = Arc::new(ReplayClock::default());
     let setup = setup.with_setup(ClockSetup::new(clock.clone()));
     let system = ActorSystem::with_setup(name, Arc::new(ManualBoundary(ChannelBoundary::new())), setup);
     Self { system, clock }
   }
-
-  pub(crate) fn install_clock(&self) {}
 
   pub(crate) fn advance(&mut self, millis: u64) {
     self.system.run_until_idle();
