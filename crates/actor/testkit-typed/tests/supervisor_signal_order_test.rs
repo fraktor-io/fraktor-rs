@@ -22,22 +22,38 @@
 //! Pekko's `SupervisionSpec` has no case for either.
 
 use std::{
+  any::{Any, TypeId},
+  convert::Infallible,
   mem,
   sync::{Arc, Mutex},
   time::Duration,
 };
 
 use fraktor_actor_kernel::kernel::{
-  actor::{actor_ref::ActorRef as ClassicActorRef, dead_letter::SuppressedDeadLetter, supervision::ActorError},
+  actor::{
+    actor_ref::ActorRef as ClassicActorRef,
+    dead_letter::SuppressedDeadLetter,
+    error::IllegalStateException,
+    scheduler::{Cancellable, TaskExecutor},
+    supervision::{ActorError, FailureCause},
+  },
   event::EventClass,
   message::Message,
 };
 use fraktor_actor_typed::{
   actor_ref::ActorRef,
-  behavior::{BackoffSupervisorStrategy, Behavior, Behaviors, SupervisorStrategy},
-  context::ActorContext,
+  behavior::{BackoffSupervisorStrategy, Behavior, Behaviors, Signal, SupervisorStrategy},
+  context::{ActorContext, AskRequest, ChildBehavior, ErasedMessageAdapter, PipeToSelfRequest, ScheduleOncePayload},
+  internal::supervision::SupervisorSignal,
+  logging::{ActorLogger, LogLevel},
+  props::Props,
+  timer::TimerScheduler,
 };
-use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, ManualTime, TestException};
+use fraktor_testkit_typed::{
+  actor_test_kit::ActorTestKit,
+  behavior_test_kit::{stubbed::StubbedActorContext, BehaviorTestKit},
+  ManualTime, TestException,
+};
 
 const BACKOFF: Duration = Duration::from_millis(100);
 /// Shortly before a timer that is set at the same time and lasts `BACKOFF`.
@@ -179,4 +195,214 @@ fn an_outdated_reset_starts_the_receive_timeout_again() {
   run.pass(BACKOFF * 3 / 5);
 
   assert_eq!(taken(&run.log), Vec::<&str>::new(), "at 4.2 backoffs");
+}
+
+struct NoopLogger;
+
+impl ActorLogger for NoopLogger {
+  fn log(&self, _level: LogLevel, _message: &str, _cause: Option<FailureCause>, _marker: Option<&str>) {}
+
+  fn is_enabled(&self, _level: LogLevel) -> bool {
+    false
+  }
+}
+
+struct SignalCaptureContext {
+  inner: StubbedActorContext<&'static str>,
+  logger: NoopLogger,
+  scheduled_restart: Option<SupervisorSignal>,
+}
+
+impl SignalCaptureContext {
+  fn new(name: &str) -> Self {
+    Self { inner: StubbedActorContext::new(name), logger: NoopLogger, scheduled_restart: None }
+  }
+}
+
+impl ActorContext<&'static str> for SignalCaptureContext {
+  fn self_ref(&self) -> ActorRef<&'static str> {
+    self.inner.self_ref()
+  }
+
+  fn execution_context(&self) -> Arc<dyn TaskExecutor> {
+    self.inner.execution_context()
+  }
+
+  fn current_behavior(&self) -> Behavior<&'static str> {
+    self.inner.current_behavior()
+  }
+
+  fn on_unhandled(&mut self, message: &'static str) {
+    self.inner.on_unhandled(message);
+  }
+
+  fn on_unhandled_empty(&mut self) {
+    ActorContext::on_unhandled_empty(&mut self.inner);
+  }
+
+  fn send_to_dead_letters(&mut self, message: &'static str) {
+    self.inner.send_to_dead_letters(message);
+  }
+
+  fn children(&self) -> Vec<ActorRef<Infallible>> {
+    self.inner.children()
+  }
+
+  fn child(&self, name: &str) -> Option<ActorRef<Infallible>> {
+    self.inner.child(name)
+  }
+
+  fn spawn_child(
+    &mut self,
+    behavior: ChildBehavior,
+    name: Option<&str>,
+    props: Props,
+  ) -> ActorRef<Box<dyn Any + Send>> {
+    self.inner.spawn_child(behavior, name, props)
+  }
+
+  fn stop_child(&mut self, child: &ActorRef<Infallible>) {
+    self.inner.stop_child(child);
+  }
+
+  fn watch_ref(&mut self, other: &ActorRef<Infallible>) {
+    self.inner.watch_ref(other);
+  }
+
+  fn unwatch_ref(&mut self, other: &ActorRef<Infallible>) {
+    self.inner.unwatch_ref(other);
+  }
+
+  fn watch_ref_with(&mut self, other: &ActorRef<Infallible>, message: &'static str) {
+    self.inner.watch_ref_with(other, message);
+  }
+
+  fn set_receive_timeout(&mut self, timeout: Duration, message: &'static str) {
+    self.inner.set_receive_timeout(timeout, message);
+  }
+
+  fn cancel_receive_timeout(&mut self) {
+    ActorContext::cancel_receive_timeout(&mut self.inner);
+  }
+
+  fn log(&self) -> &dyn ActorLogger {
+    &self.logger
+  }
+
+  fn set_logger_name(&mut self, name: &str) {
+    self.inner.set_logger_name(name);
+  }
+
+  fn schedule_supervisor_signal(&mut self, delay: Duration, signal: SupervisorSignal) -> Arc<dyn Cancellable> {
+    if matches!(signal, SupervisorSignal::ScheduledRestart { .. }) {
+      self.scheduled_restart = Some(signal);
+    }
+    self.inner.schedule_supervisor_signal(delay, signal)
+  }
+
+  fn timer_scheduler(&mut self) -> TimerScheduler<&'static str> {
+    self.inner.timer_scheduler()
+  }
+
+  fn schedule_once_erased(
+    &mut self,
+    delay: Duration,
+    target: &ActorRef<Infallible>,
+    payload: Box<dyn ScheduleOncePayload>,
+  ) -> Arc<dyn Cancellable> {
+    self.inner.schedule_once_erased(delay, target, payload)
+  }
+
+  fn spawn_message_adapter_erased(
+    &mut self,
+    adapt: ErasedMessageAdapter<&'static str>,
+    name: Option<&str>,
+  ) -> ActorRef<Box<dyn Any + Send>> {
+    self.inner.spawn_message_adapter_erased(adapt, name)
+  }
+
+  fn message_adapter_erased(
+    &mut self,
+    message_type: TypeId,
+    message_type_name: &'static str,
+    adapt: ErasedMessageAdapter<&'static str>,
+  ) -> ActorRef<Box<dyn Any + Send>> {
+    self.inner.message_adapter_erased(message_type, message_type_name, adapt)
+  }
+
+  fn ask_erased(&mut self, request: AskRequest<&'static str>) {
+    self.inner.ask_erased(request);
+  }
+
+  fn pipe_to_self_erased(&mut self, request: PipeToSelfRequest<&'static str>) {
+    self.inner.pipe_to_self_erased(request);
+  }
+}
+
+// `Supervision.scala:256-277`: while `restartingInProgress` is active, only
+// `Terminated` of waiting children is consumed; all other signals (including
+// `PostStop` and `PreRestart`) are stashed rather than forwarded to `target`.
+#[test]
+fn post_stop_and_pre_restart_are_stashed_while_restart_is_in_progress() {
+  let signals = Log::default();
+  let observed = Arc::clone(&signals);
+  let inner = Behaviors::try_receive_with_signal(
+    |_ctx, message: &'static str| {
+      if message == "fail" {
+        return Err(ActorError::from(TestException::new("boom")));
+      }
+      Ok(Behaviors::same())
+    },
+    move |_ctx, signal| {
+      match signal {
+        | Signal::PreRestart => observed.lock().expect("log").push("pre_restart"),
+        | Signal::PostStop => observed.lock().expect("log").push("post_stop"),
+        | _ => {},
+      }
+      Ok(Behaviors::same())
+    },
+  );
+  let mut kit = BehaviorTestKit::new(Behaviors::supervise(inner).on_failure::<TestException>(backoff()));
+
+  kit.run("fail");
+  assert_eq!(taken(&signals), ["pre_restart"]);
+
+  kit.signal(&Signal::PostStop);
+  kit.signal(&Signal::PreRestart);
+  assert!(
+    taken(&signals).is_empty(),
+    "PostStop and PreRestart must be stashed during restartingInProgress instead of forwarded to target"
+  );
+}
+
+// `Supervision.scala:236-237`: receiving own `ScheduledRestart` when no restart
+// is in progress fails with `IllegalStateException`.
+#[test]
+fn unexpected_scheduled_restart_when_not_restarting_fails_with_illegal_state() {
+  let inner = Behaviors::try_receive_message(|message: &'static str| {
+    if message == "fail" {
+      return Err(ActorError::from(TestException::new("boom")));
+    }
+    Ok(Behaviors::same())
+  });
+  let mut ctx = SignalCaptureContext::new("unexpected-scheduled-restart");
+  let behavior = Behaviors::supervise(inner).on_failure::<TestException>(backoff()).start(&mut ctx).expect("start");
+
+  let next =
+    behavior.interpret_message(&mut ctx, "fail").expect("backoff restart should stash and schedule").into_behavior();
+  let behavior = next.canonicalize(&behavior, &mut ctx).expect("canonicalize after fail");
+  let scheduled = ctx.scheduled_restart.take().expect("ScheduledRestart must be scheduled");
+
+  let restarted =
+    behavior.interpret_supervisor_signal(&mut ctx, scheduled).expect("first ScheduledRestart completes the restart");
+  let behavior = restarted.canonicalize(&behavior, &mut ctx).expect("canonicalize after restart");
+
+  let error = behavior
+    .interpret_supervisor_signal(&mut ctx, scheduled)
+    .expect_err("second ScheduledRestart while not restarting must fail");
+  assert!(error.is::<IllegalStateException>(), "expected IllegalStateException, got {error:?}");
+  assert!(
+    error.to_string().contains("Unexpected ScheduledRestart when restart not in progress"),
+    "unexpected error message: {error}"
+  );
 }
