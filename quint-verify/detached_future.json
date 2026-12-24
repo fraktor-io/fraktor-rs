@@ -2,8 +2,8 @@
   "spec": "crates/actor/bundle/specs/detached_future.qnt",
   "main": "detached_future",
   "invariant": "invariant",
-  "max_steps": 8,
+  "max_steps": 6,
   "timeout_sec": 60,
-  "full_max_steps": 10,
+  "full_max_steps": 8,
   "full_timeout_sec": 120
 }

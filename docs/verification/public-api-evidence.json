@@ -714,14 +714,22 @@
       "crates/actor/bundle/specs/detached_future.qnt#oneTurnAtATime",
       "crates/actor/bundle/specs/detached_future.qnt#noWakeIsLost",
       "crates/actor/bundle/specs/detached_future.qnt#workGoesOnlyAtItsEnd",
+      "crates/actor/bundle/specs/detached_future.qnt#workIsLetGo",
       "crates/actor/bundle/specs/detached_future.qnt#outcomeArrives",
       "crates/actor/bundle/specs/detached_future.qnt#waiterIsWokenOnce",
       "crates/actor/bundle/specs/detached_future.qnt#goneWorkKeepsNoWaiter",
+      "crates/actor/bundle/specs/detached_future.qnt#unclaimedResultGoes",
+      "crates/actor/bundle/specs/detached_future.qnt#storeStackStaysFree",
+      "crates/actor/bundle/specs/detached_future.qnt#nothingWaitsForAGoneSystem",
       "crates/actor/bundle/specs/detached_future.qnt#workOutlivesItsWaiterTest",
       "crates/actor/bundle/specs/detached_future.qnt#workOutlivesItsSystemTest",
-      "crates/actor/bundle/specs/detached_future.qnt#refusedPollFailsTheWorkTest"
+      "crates/actor/bundle/specs/detached_future.qnt#refusedPollFailsTheWorkTest",
+      "crates/actor/bundle/specs/detached_future.qnt#pollTakesTheDetourTest",
+      "crates/actor/bundle/specs/detached_future.qnt#systemWithoutThreadsTakesItsWorkAlongTest",
+      "crates/actor/bundle/specs/detached_future.qnt#callbackIsATaskOfItsExecutorTest",
+      "crates/actor/bundle/specs/detached_future.qnt#refusedCallbackIsNotCalledTest"
     ],
-    "scope": "ActorContext::dispatcher gives the dispatcher of the actor, and DetachedFuture::start hands work to it. The detached-future MBT takes the dispatcher from an actor on a registered dispatcher of a real system and replays wakes before, during, and after a poll, a poll that the dispatcher drops, a poll that it refuses and that fails the work, a panic, a waiter that goes, work that nothing can wake any more, and the end of the system. The negative control detached-future-mutants rejects a lost wake, a second poll at the same time, work that ends with its waiter or with its system, work that goes and keeps the waker of its waiter, and work that waits on after a refused poll. DetachedFuture::on_complete and the Detour, which takes a poll off the stack of the one that wakes, have unit tests, and detached_future_test wakes and forgets a future under the lock of its store on eight kinds of dispatcher of a real system."
+    "scope": "ActorContext::dispatcher gives the dispatcher of the actor, and DetachedFuture::start hands work to it. The detached-future MBT takes the dispatcher from an actor on a registered dispatcher of a real system. That dispatcher has threads or runs its tasks on the caller, and its Detour leads to the threads of the internal dispatcher or to a system without any. A third executor has no Detour. The MBT replays wakes before, during, and after a poll, a poll that the dispatcher drops, a poll that it refuses and that fails the work, a panic, a waiter that goes, a callback that DetachedFuture::on_complete leaves before or after the end, work that nothing can wake any more, and the end of the system, also during a poll. The negative control detached-future-mutants rejects a lost wake, a second poll at the same time, work that ends with its waiter or with its system, work that goes and keeps the waker of its waiter, work that waits on after a refused poll, a result that stays when nobody waits for it, a poll and an end of the work on the stack of the one that wakes, an end that never comes, work that stays behind in a system without threads, and a callback that goes with the future. detached_future_test wakes and forgets a future under the lock of its store on eight kinds of dispatcher of a real system."
   },
   "dispatcher-creation-join": {
     "lean": [

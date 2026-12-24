@@ -5,8 +5,13 @@
   "target_crate": "fraktor-actor-kernel",
   "target_files": [
     "crates/actor/kernel/src/kernel/pattern/detached/detached_run.rs",
+    "crates/actor/kernel/src/kernel/pattern/detached/run_phase.rs",
     "crates/actor/kernel/src/kernel/pattern/detached/detached_outcome.rs",
-    "crates/actor/kernel/src/kernel/pattern/detached/detached_future.rs"
+    "crates/actor/kernel/src/kernel/pattern/detached/outcome_callback.rs",
+    "crates/actor/kernel/src/kernel/pattern/detached/detached_future.rs",
+    "crates/actor/kernel/src/kernel/execution_context/detour.rs",
+    "crates/actor/kernel/src/kernel/execution_context/hand_over.rs",
+    "crates/actor/kernel/src/kernel/executor/internal_task_executor.rs"
   ],
   "role": "negative",
   "mode": "quint-connect",
