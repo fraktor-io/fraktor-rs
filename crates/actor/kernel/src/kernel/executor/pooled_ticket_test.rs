@@ -210,9 +210,9 @@ type Heard = Arc<Mutex<BTreeMap<(u128, &'static str, &'static str), usize>>>;
 /// after 90 ms. It takes a text as the name of a timer to cancel.
 fn timed_machine(who: &'static str, named: usize, clock: &Arc<ControlledClock>, heard: &Heard) -> Props {
   let (clock, heard) = (Arc::clone(clock), Arc::clone(heard));
-  Props::new(move || {
+  Props::with_context(move |context| {
     let (clock, heard) = (Arc::clone(&clock), Arc::clone(&heard));
-    let mut machine = Fsm::new();
+    let mut machine = Fsm::new(context);
     machine.start_with((), ());
     machine.when_with_state_timeout(
       (),
@@ -233,7 +233,7 @@ fn timed_machine(who: &'static str, named: usize, clock: &Arc<ControlledClock>, 
     for name in 0..named {
       machine.start_single_timer(&format!("{name}"), Message::new(()), Duration::from_millis(90));
     }
-    machine.initialize();
+    machine.initialize(context);
     machine
   })
 }

@@ -44,25 +44,26 @@ where
   ///
   /// Mirrors mixing `LoggingFSM` into an `FSM`: the machine's
   /// `debugEvent` becomes `pekko.actor.debug.fsm`
-  /// ([`DebugSettings::with_fsm`](crate::kernel::actor::actor_system::configuration::DebugSettings::with_fsm)),
-  /// read when the actor starts. With it on, the machine logs at the
+  /// ([`DebugSettings::with_fsm`](crate::kernel::actor::actor_system::configuration::DebugSettings::with_fsm)).
+  /// With it on, the machine logs at the
   /// debug level `processing Event(<event>,<data>) from <source> in state
   /// <state>` before each event it processes, `transition <from> -> <to>`
   /// after an event that changed the state name, and each timer it sets
   /// or cancels. The lines are published only while the system's log
   /// level admits the debug level, as `log.debug` is. A machine that is
   /// not made a `LoggingFSM` logs none of them, whatever the setting
-  /// says, as a plain `FSM`'s `debugEvent` is `false`. The setting is read
-  /// once, when the actor starts, as the original reads `debugEvent` when
-  /// the instance is built: a call after the start makes no line appear
-  /// until a new instance starts.
+  /// says, as a plain `FSM`'s `debugEvent` is `false`.
+  ///
+  /// Call this right after [`Fsm::new`]. The lines begin at the call, while
+  /// the original's trait is part of the instance before the constructor
+  /// runs its first statement (`FSM.scala:969`).
   ///
   /// State names and data are printed through the registrations
   /// [`with_state_display`](Self::with_state_display) and
   /// [`with_data_display`](Self::with_data_display), and by their type
   /// names without them.
   pub fn enable_logging_fsm(&mut self) {
-    self.logging_fsm = true;
+    self.debug_event = self.timers.get_mut().read_debug_event();
   }
 
   /// Makes this machine a `LoggingFSM` whose rolling event log keeps the
@@ -111,19 +112,6 @@ where
     D: fmt::Display,
   {
     self.data_display = Some(|data: &D| format!("{data}"));
-  }
-
-  /// Reads `debugEvent` for this instance: on for a `LoggingFSM` when
-  /// `pekko.actor.debug.fsm` is on. The original reads it once, when the
-  /// instance is built; the port reads it at the first point the actor
-  /// has a context, before it carries out what the constructor asked for.
-  pub(super) fn read_debug_event(&mut self, context: &ActorContext<'_>) {
-    if self.started {
-      return;
-    }
-    self.started = true;
-    self.debug_event = self.logging_fsm && context.debug_settings().fsm();
-    self.timers.get_mut().set_debug_event(self.debug_event);
   }
 
   /// Runs one event through the state functions as `LoggingFSM`'s

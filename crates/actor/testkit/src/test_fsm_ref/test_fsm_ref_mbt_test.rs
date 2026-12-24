@@ -198,8 +198,8 @@ fn react(notes: &Shared, message: &Message) -> FsmState<i64, i64> {
   next.for_max(FsmTimeout::Infinite)
 }
 
-fn machine(start: i64, notes: &Shared) -> Fsm<i64, i64> {
-  let mut fsm = Fsm::new();
+fn machine(context: &mut ActorContext<'_>, start: i64, notes: &Shared) -> Fsm<i64, i64> {
+  let mut fsm = Fsm::new(context);
   fsm.start_with(start, 0);
   for (state, timeout) in [(1, None), (2, Some(DEFAULT)), (3, Some(OVER_LIMIT))] {
     let notes = Arc::clone(notes);
@@ -217,7 +217,7 @@ fn machine(start: i64, notes: &Shared) -> Fsm<i64, i64> {
       view.start_single_timer(&name, Message::new(Named), NAMED);
     }
   });
-  fsm.initialize();
+  fsm.initialize(context);
   fsm
 }
 
@@ -244,7 +244,7 @@ impl World {
     let mut system = TracedSystem::new("TestFsmRef", ActorSystemSetup::empty().with_setup(supplied));
     let notes = Shared::default();
     let of_machine = Arc::clone(&notes);
-    let fsm = TestFsmRef::new(&mut system, move || machine(start, &of_machine));
+    let fsm = TestFsmRef::new(&mut system, move |context| machine(context, start, &of_machine));
     system.run_until_idle();
     Self { fsm, system, scheduler, notes, starts: Vec::new(), instance: 0, generation: 0, panicked: false }
   }

@@ -56,8 +56,8 @@ fn word(event: &Message) -> Option<&'static str> {
 
 /// A machine that moves from 1 to 2 on `go`, starting a repeating timer
 /// on the way, and answers `done` once it has handled the event.
-fn machine(logging: bool) -> Fsm<i32, i32> {
-  let mut fsm: Fsm<i32, i32> = Fsm::new();
+fn machine(context: &mut ActorContext<'_>, logging: bool) -> Fsm<i32, i32> {
+  let mut fsm: Fsm<i32, i32> = Fsm::new(context);
   if logging {
     fsm.enable_logging_fsm();
   }
@@ -81,7 +81,7 @@ fn machine(logging: bool) -> Fsm<i32, i32> {
 fn lines_for_go(spec: &mut FraktorSpec, logging: bool) -> Vec<String> {
   let mut probe = TestProbe::new(spec.system_mut());
   assert!(spec.system().event_stream().subscribe(Some(probe.ref_handle()), EventClass::of::<Debug>()));
-  let fsm = TestFsmRef::new(spec.system_mut(), move || machine(logging));
+  let fsm = TestFsmRef::new(spec.system_mut(), move |context| machine(context, logging));
   let name = fsm.actor_ref().path().to_string();
   fsm.tell("go", spec.test_actor());
   spec.expect_msg(&"done");
@@ -133,9 +133,9 @@ fn a_state_timeout_is_logged_with_its_source() {
   let mut probe = TestProbe::new(spec.system_mut());
   assert!(spec.system().event_stream().subscribe(Some(probe.ref_handle()), EventClass::of::<Debug>()));
   let test_actor = spec.test_actor();
-  let fsm = TestFsmRef::new(spec.system_mut(), move || {
+  let fsm = TestFsmRef::new(spec.system_mut(), move |context| {
     let test_actor = test_actor.clone();
-    let mut fsm: Fsm<i32, i32> = Fsm::new();
+    let mut fsm: Fsm<i32, i32> = Fsm::new(context);
     fsm.enable_logging_fsm();
     fsm.with_state_display();
     fsm.with_data_display();
@@ -149,7 +149,7 @@ fn a_state_timeout_is_logged_with_its_source() {
         Some(FsmState::stay())
       },
     );
-    fsm.initialize();
+    fsm.initialize(context);
     fsm
   });
   let name = fsm.actor_ref().path().to_string();
@@ -189,8 +189,8 @@ impl fmt::Display for Counted {
 fn a_log_of_depth_zero_copies_no_data_and_a_dropped_line_prints_nothing() {
   let mut spec = spec(LogLevel::Info, true);
   // A plain actor: a test handle copies the data for its snapshot.
-  let fsm = spec.system_mut().actor_of(Props::new(|| {
-    let mut fsm: Fsm<i32, Counted> = Fsm::new();
+  let fsm = spec.system_mut().actor_of(Props::with_context(|context| {
+    let mut fsm: Fsm<i32, Counted> = Fsm::new(context);
     let _reader = fsm.with_log_depth(0);
     fsm.with_data_display();
     fsm.start_with(1, Counted);
@@ -210,8 +210,8 @@ fn a_log_of_depth_zero_copies_no_data_and_a_dropped_line_prints_nothing() {
 #[test]
 fn setting_the_depth_back_to_zero_stops_the_earlier_log() {
   let mut spec = spec(LogLevel::Info, false);
-  let fsm = spec.system_mut().actor_of(Props::new(|| {
-    let mut fsm: Fsm<i32, i32> = Fsm::new();
+  let fsm = spec.system_mut().actor_of(Props::with_context(|context| {
+    let mut fsm: Fsm<i32, i32> = Fsm::new(context);
     let earlier = fsm.with_log_depth(3);
     let _none = fsm.with_log_depth(0);
     fsm.start_with(1, 0);
@@ -236,9 +236,9 @@ fn the_transition_line_is_judged_at_the_level_when_it_is_logged() {
   let mut probe = TestProbe::new(spec.system_mut());
   assert!(spec.system().event_stream().subscribe(Some(probe.ref_handle()), EventClass::of::<Debug>()));
   let stream = spec.system().event_stream();
-  let fsm = TestFsmRef::new(spec.system_mut(), move || {
+  let fsm = TestFsmRef::new(spec.system_mut(), move |context| {
     let stream = stream.clone();
-    let mut fsm: Fsm<i32, i32> = Fsm::new();
+    let mut fsm: Fsm<i32, i32> = Fsm::new(context);
     fsm.enable_logging_fsm();
     fsm.with_state_display();
     fsm.start_with(1, 0);

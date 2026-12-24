@@ -309,8 +309,8 @@ fn guardian_stops_on_poison_pill_and_ignores_string_literal() {
   assert_eq!(pills.len(), 1, "PoisonPill to stopping /user must publish SuppressedDeadLetter once");
 }
 
-fn timer_fsm(received: Arc<Mutex<Vec<String>>>) -> Fsm<u8, ()> {
-  let mut fsm = Fsm::new();
+fn timer_fsm(context: &mut ActorContext<'_>, received: Arc<Mutex<Vec<String>>>) -> Fsm<u8, ()> {
+  let mut fsm = Fsm::new(context);
   fsm.start_with(1, ());
   fsm.when(1, move |_context: &mut ActorContext<'_>, view: &FsmView<u8>, event: &Message, _data: &()| {
     if let Some(text) = event.downcast_ref::<&'static str>() {
@@ -337,7 +337,7 @@ fn fsm_timer_unwraps_poison_pill_and_delivers_string_literal_to_handler() {
 
   let zero_log = Arc::new(Mutex::new(Vec::new()));
   let zero_rec = Arc::clone(&zero_log);
-  let zero_fsm = system.actor_of(Props::new(move || timer_fsm(Arc::clone(&zero_rec))));
+  let zero_fsm = system.actor_of(Props::with_context(move |context| timer_fsm(context, Arc::clone(&zero_rec))));
   system.run_until_idle();
   zero_fsm.tell("arm-pill-zero", no_sender.clone());
   system.run_until_idle();
@@ -346,7 +346,7 @@ fn fsm_timer_unwraps_poison_pill_and_delivers_string_literal_to_handler() {
 
   let delayed_log = Arc::new(Mutex::new(Vec::new()));
   let delayed_rec = Arc::clone(&delayed_log);
-  let delayed_fsm = system.actor_of(Props::new(move || timer_fsm(Arc::clone(&delayed_rec))));
+  let delayed_fsm = system.actor_of(Props::with_context(move |context| timer_fsm(context, Arc::clone(&delayed_rec))));
   system.run_until_idle();
   delayed_fsm.tell("arm-pill-delay", no_sender.clone());
   system.run_until_idle();
@@ -358,7 +358,7 @@ fn fsm_timer_unwraps_poison_pill_and_delivers_string_literal_to_handler() {
 
   let str_log = Arc::new(Mutex::new(Vec::new()));
   let str_rec = Arc::clone(&str_log);
-  let str_fsm = system.actor_of(Props::new(move || timer_fsm(Arc::clone(&str_rec))));
+  let str_fsm = system.actor_of(Props::with_context(move |context| timer_fsm(context, Arc::clone(&str_rec))));
   system.run_until_idle();
   str_fsm.tell("arm-str-zero", no_sender.clone());
   system.run_until_idle();

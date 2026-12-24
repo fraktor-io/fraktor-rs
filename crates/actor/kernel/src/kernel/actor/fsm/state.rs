@@ -32,12 +32,6 @@ pub(crate) type UnhandledFunction<S, D> =
 
 /// The `whenUnhandled` change a state asks its machine to make when the
 /// machine applies it.
-/// The pieces [`FsmState::into_parts`] hands back: the target state,
-/// the replacement data, the replies, the per-transition timeout
-/// override, the stop reason, and the `whenUnhandled` change.
-pub(crate) type FsmStateParts<S, D> =
-  (Option<S>, Option<D>, Vec<Message>, Option<FsmTimeout>, Option<FsmStopReason>, Option<UnhandledChange<S, D>>);
-
 pub(crate) enum UnhandledChange<S, D> {
   /// Replace the unhandled function.
   Set(UnhandledFunction<S, D>),
@@ -54,12 +48,12 @@ pub(crate) enum UnhandledChange<S, D> {
 /// current data; the port builds the value without the machine and lets the
 /// machine keep its current data unless `using` replaced it.
 pub struct FsmState<S, D> {
-  target: Option<S>,
-  data: Option<D>,
-  replies: Vec<Message>,
-  timeout: Option<FsmTimeout>,
-  stop_reason: Option<FsmStopReason>,
-  unhandled: Option<UnhandledChange<S, D>>,
+  pub(super) target: Option<S>,
+  pub(super) data: Option<D>,
+  pub(super) replies: Vec<Message>,
+  pub(super) timeout: Option<FsmTimeout>,
+  pub(super) stop_reason: Option<FsmStopReason>,
+  pub(super) unhandled: Option<UnhandledChange<S, D>>,
 }
 
 impl<S, D> FsmState<S, D> {
@@ -175,14 +169,5 @@ impl<S, D> FsmState<S, D> {
   pub fn replying<M: Any + Send + Sync>(mut self, message: M) -> Self {
     self.replies.push(Message::new(message));
     self
-  }
-
-  /// Returns the state this value moves to, if it names one.
-  pub(crate) fn target_ref(&self) -> Option<&S> {
-    self.target.as_ref()
-  }
-
-  pub(crate) fn into_parts(self) -> FsmStateParts<S, D> {
-    (self.target, self.data, self.replies, self.timeout, self.stop_reason, self.unhandled)
   }
 }

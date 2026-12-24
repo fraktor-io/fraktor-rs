@@ -310,19 +310,19 @@ kernel の中に、抽出で証明済みのターゲットが4つある。Frakto
 | `crates/actor/kernel/src/kernel/actor/extension.rs:1` | — | 配線 | kernel 残置 | — | — | — | `mod`・`use` の配線だけ。子が移る Wave で配線を直す |
 | `crates/actor/kernel/src/kernel/routing/router_config/from_config.rs:34` | `FromConfig` | ランタイム機構 | kernel 残置 | — | — | — | 共有所有（Arc/Weak）、トレイトオブジェクト |
 | `crates/actor/kernel/src/kernel/actor/fsm/fsm_value.rs:73` | `StateFunction`、`PlainTransitionHandler`、`ViewTransitionHandler`、`TransitionHandler`、`ListenerTerminated`、`Fsm` | ランタイム機構 | kernel 残置 | — | — | — | 内部可変性・ロック・一度だけの初期化、アトミック、共有所有（Arc/Weak）、トレイトオブジェクト、閉包を保持 |
-| `crates/actor/kernel/src/kernel/actor/fsm/construction.rs:40` | `InitialTransition` | ランタイム機構 | kernel 残置 | — | — | — | 内部可変性・ロック・一度だけの初期化 |
+| `crates/actor/kernel/src/kernel/actor/fsm/construction.rs:1` | — | 配線 | kernel 残置 | — | — | — | 項目を持たない |
 | `crates/actor/kernel/src/kernel/actor/fsm/log_entry.rs:29` | `FsmLogEntry` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`message_value` |
 | `crates/actor/kernel/src/kernel/actor/fsm/log_reader.rs:31` | `SharedEntries`、`FsmLogReader` | ランタイム機構 | kernel 残置 | — | — | — | 内部可変性・ロック・一度だけの初期化、共有所有（Arc/Weak） |
 | `crates/actor/kernel/src/kernel/actor/fsm/logging.rs:34` | `LogRecorder` | ランタイム機構 | kernel 残置 | — | — | — | 内部可変性・ロック・一度だけの初期化、トレイトオブジェクト、閉包を保持 |
 | `crates/actor/kernel/src/kernel/actor/fsm/state.rs:28` | `UnhandledFunction`、`FsmStateParts`、`UnhandledChange`、`FsmState` | ランタイム機構 | kernel 残置 | — | — | — | トレイトオブジェクト、閉包を保持 |
 | `crates/actor/kernel/src/kernel/actor/fsm/stop_reason.rs:29` | `FsmStopReason` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`message_value` |
 | `crates/actor/kernel/src/kernel/actor/fsm/timeout.rs:28` | `FsmTimeout` | VO（判定なし） | kernel 残置 | — | — | — | 時間の列挙で判定を持たない。使う判定は FSM のランタイム（`fsm.rs`）に埋まる。判定を切り出す Wave で一緒に移す |
-| `crates/actor/kernel/src/kernel/actor/fsm/named_timers.rs:48` | `TimerWatcher`、`NamedTimer`、`ConstructorCall`、`Stage`、`NamedTimers` | ランタイム機構 | kernel 残置 | — | — | — | 共有所有（Arc/Weak）、トレイトオブジェクト、閉包を保持 |
+| `crates/actor/kernel/src/kernel/actor/fsm/named_timers.rs:46` | `TimerWatcher`、`NamedTimer`、`NamedTimers` | ランタイム機構 | kernel 残置 | — | — | — | 共有所有（Arc/Weak）、トレイトオブジェクト、閉包を保持 |
 | `crates/actor/kernel/src/kernel/actor/fsm/state_timer.rs:34` | `StateTimer` | ランタイム機構 | kernel 残置 | — | — | — | 共有所有（Arc/Weak）、トレイトオブジェクト |
 | `crates/actor/kernel/src/kernel/actor/fsm/timer_port.rs:32` | `TimerRefusal`、`TimerPort` | ランタイム機構 | kernel 残置 | — | — | — | 共有所有（Arc/Weak）、トレイトオブジェクト |
 | `crates/actor/kernel/src/kernel/actor/fsm/timer_mark.rs:23` | `FsmTimerMode`、`FsmTimerMark` | VO 候補（alloc） | 要オーナー判断 B | — | — | — | `String`・`Vec` などの alloc に依存。domain は今 alloc を使わない |
 | `crates/actor/kernel/src/kernel/actor/fsm/transform_helper.rs:33` | `FsmTransformHelper` | ランタイム機構 | kernel 残置 | — | — | — | 閉包を保持 |
-| `crates/actor/kernel/src/kernel/actor/fsm/make_transition.rs:37` | `TerminationHandler`、`Termination` | ランタイム機構 | kernel 残置 | — | — | — | 内部可変性・ロック・一度だけの初期化、トレイトオブジェクト、閉包を保持 |
+| `crates/actor/kernel/src/kernel/actor/fsm/make_transition.rs:39` | `TerminationHandler`、`StateEntry` | ランタイム機構 | kernel 残置 | — | — | — | トレイトオブジェクト、閉包を保持 |
 | `crates/actor/kernel/src/kernel/actor/fsm/view.rs:50` | `FsmView` | ランタイム機構 | kernel 残置 | — | — | — | 内部可変性・ロック・一度だけの初期化 |
 | `crates/actor/kernel/src/kernel/actor/function_ref.rs:51` | `FunctionRef` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`actor_ref`、`message_value` |
 | `crates/actor/kernel/src/kernel/routing/router_config/group_router_config.rs:31` | `GroupRouterConfig` | VO 候補（alloc） | 要オーナー判断 B | — | — | — | `String`・`Vec` などの alloc に依存。domain は今 alloc を使わない |

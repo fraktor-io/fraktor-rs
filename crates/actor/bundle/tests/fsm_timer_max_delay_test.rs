@@ -123,7 +123,7 @@ impl World {
 
   fn spawn(&mut self) -> ActorRef {
     let log = self.log.clone();
-    let props = Props::new(move || limit_machine(log.clone()));
+    let props = Props::with_context(move |context| limit_machine(context, log.clone()));
     let path = ActorPath::from_string(&format!("fraktor://{SPEC_SYSTEM_NAME}"))
       .expect("the root path parses")
       .with_child("user");
@@ -176,8 +176,8 @@ const RESTARTED: [&str; 2] = ["T 1->1", "T 1->1"];
 /// over the limit. Every event in state 1 is recorded as `recv <event>`,
 /// a handler that goes on after starting a timer records `after <event>`,
 /// and every reported transition is recorded as `T <from>-><to>`.
-fn limit_machine(log: Log) -> Fsm<u8, u32> {
-  let mut fsm = Fsm::new();
+fn limit_machine(context: &mut ActorContext<'_>, log: Log) -> Fsm<u8, u32> {
+  let mut fsm = Fsm::new(context);
   fsm.start_with(1, 0);
   let handler_log = log.clone();
   fsm.when(1, move |_context: &mut ActorContext<'_>, view: &FsmView<u8>, event: &Message, _data: &u32| {
@@ -229,7 +229,7 @@ fn limit_machine(log: Log) -> Fsm<u8, u32> {
   fsm.on_transition(move |_context: &mut ActorContext<'_>, from: &u8, to: &u8| {
     log.lock().unwrap().push(format!("T {from}->{to}"));
   });
-  fsm.initialize();
+  fsm.initialize(context);
   fsm
 }
 

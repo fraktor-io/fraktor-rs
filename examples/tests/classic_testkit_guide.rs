@@ -247,8 +247,8 @@ impl Actor for FabricatedParent {
   }
 }
 
-fn build_demo_fsm() -> Fsm<i32, String> {
-  let mut fsm = Fsm::new();
+fn build_demo_fsm(context: &mut ActorContext<'_>) -> Fsm<i32, String> {
+  let mut fsm = Fsm::new(context);
   fsm.start_with(1, String::new());
   fsm.when(1, |_ctx: &mut ActorContext<'_>, _view: &FsmView<i32>, event: &Message, _data: &String| {
     event

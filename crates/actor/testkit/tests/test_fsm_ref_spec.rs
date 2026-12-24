@@ -71,8 +71,8 @@ fn no_sender(spec: &FraktorSpec) -> ActorRef {
 }
 
 // Original: the anonymous `FSM[Int, String]` of "allow access to state data".
-fn state_data_fsm() -> Fsm<i32, String> {
-  let mut fsm = Fsm::new();
+fn state_data_fsm(context: &mut ActorContext<'_>) -> Fsm<i32, String> {
+  let mut fsm = Fsm::new(context);
   fsm.start_with(1, String::new());
   fsm.when(1, |_context: &mut ActorContext<'_>, _view: &FsmView<i32>, event: &Message, _data: &String| {
     if event.is::<StateTimeout>() {
@@ -93,8 +93,8 @@ fn state_data_fsm() -> Fsm<i32, String> {
 }
 
 // Original: the anonymous `FSM[Int, Null]` of "allow access to timers".
-fn timer_fsm() -> Fsm<i32, ()> {
-  let mut fsm = Fsm::new();
+fn timer_fsm(context: &mut ActorContext<'_>) -> Fsm<i32, ()> {
+  let mut fsm = Fsm::new(context);
   fsm.start_with(1, ());
   fsm.when(1, |_context: &mut ActorContext<'_>, _view: &FsmView<i32>, _event: &Message, _data: &()| {
     Some(FsmState::stay())
@@ -108,8 +108,8 @@ type SeenSelf = Arc<Mutex<Option<ActorRef>>>;
 // Original: `TestFSMActor`, which records `context.parent` and
 // `context.self.path.name`. The port records `context.self_ref()`, whose
 // path holds both.
-fn test_fsm_actor(seen: SeenSelf) -> Fsm<i32, ()> {
-  let mut fsm = Fsm::new();
+fn test_fsm_actor(context: &mut ActorContext<'_>, seen: SeenSelf) -> Fsm<i32, ()> {
+  let mut fsm = Fsm::new(context);
   fsm.start_with(1, ());
   fsm.when(1, move |context: &mut ActorContext<'_>, _view: &FsmView<i32>, _event: &Message, _data: &()| {
     *seen.lock().unwrap() = Some(context.self_ref());
@@ -118,9 +118,9 @@ fn test_fsm_actor(seen: SeenSelf) -> Fsm<i32, ()> {
   fsm
 }
 
-fn test_fsm_actor_factory(seen: &SeenSelf) -> impl Fn() -> Fsm<i32, ()> + Send + Sync + 'static {
+fn test_fsm_actor_factory(seen: &SeenSelf) -> impl Fn(&mut ActorContext<'_>) -> Fsm<i32, ()> + Send + Sync + 'static {
   let seen = seen.clone();
-  move || test_fsm_actor(seen.clone())
+  move |context: &mut ActorContext<'_>| test_fsm_actor(context, seen.clone())
 }
 
 /// Asks the machine who it is and returns the handle it saw as itself.

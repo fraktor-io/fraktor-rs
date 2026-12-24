@@ -78,8 +78,8 @@ struct Tick;
 
 /// Starts a timer as it is made, and reports the thread each of its messages
 /// arrives on. It ends the timer after the third one.
-fn machine(start: fn(&mut Fsm<u8, u32>), arrivals: Sender<ThreadId>) -> Fsm<u8, u32> {
-  let mut fsm = Fsm::new();
+fn machine(context: &mut ActorContext<'_>, start: fn(&mut Fsm<u8, u32>), arrivals: Sender<ThreadId>) -> Fsm<u8, u32> {
+  let mut fsm = Fsm::new(context);
   fsm.start_with(0, 0);
   fsm.when(0, move |_: &mut ActorContext<'_>, view: &FsmView<u8>, message: &Message, seen: &u32| {
     let next = FsmState::stay().using(seen + 1);
@@ -93,7 +93,7 @@ fn machine(start: fn(&mut Fsm<u8, u32>), arrivals: Sender<ThreadId>) -> Fsm<u8, 
     Some(next)
   });
   start(&mut fsm);
-  fsm.initialize();
+  fsm.initialize(context);
   fsm
 }
 
@@ -116,7 +116,7 @@ fn state_timeout(fsm: &mut Fsm<u8, u32>) {
 
 fn machine_props(start: fn(&mut Fsm<u8, u32>)) -> (Props, Receiver<ThreadId>) {
   let (arrivals, received) = channel();
-  (Props::new(move || machine(start, arrivals.clone())), received)
+  (Props::with_context(move |context| machine(context, start, arrivals.clone())), received)
 }
 
 fn arrives<T>(received: &Receiver<T>) -> Option<T> {
@@ -286,8 +286,11 @@ impl Pinned {
     let clock = HeldClock::default();
     system.set_clock(Arc::new(clock.clone()));
     let ((sent, arrivals), of_machine) = (channel(), Arc::clone(&order));
-    let made = move || KeepsTimers { machine: machine(start, sent.clone()), order: Arc::clone(&of_machine) };
-    let machine = system.actor_of(Props::new(made).with_dispatcher(PINNED));
+    let made = move |context: &mut ActorContext<'_>| KeepsTimers {
+      machine: machine(context, start, sent.clone()),
+      order: Arc::clone(&of_machine),
+    };
+    let machine = system.actor_of(Props::with_context(made).with_dispatcher(PINNED));
     assert!(order.started.comes());
     Self { system, clock, order, machine, arrivals }
   }

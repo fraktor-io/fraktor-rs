@@ -69,8 +69,8 @@ enum FailIn {
   TransitionHandler,
 }
 
-fn failing_fsm(generation: usize, raised: Arc<AtomicUsize>) -> Fsm<u8, Data> {
-  let mut fsm = Fsm::new();
+fn failing_fsm(context: &mut ActorContext<'_>, generation: usize, raised: Arc<AtomicUsize>) -> Fsm<u8, Data> {
+  let mut fsm = Fsm::new(context);
   fsm.start_with(1, Data { generation, label: "initial" });
   fsm.when(1, move |_context: &mut ActorContext<'_>, _view: &FsmView<u8>, event: &Message, data: &Data| {
     if event.downcast_ref::<&str>() == Some(&"advance") {
@@ -143,7 +143,9 @@ impl HeldDecision {
     spec.system_mut().run_until_idle();
     let (generations, raised) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)));
     let machine_raised = raised.clone();
-    let factory = move || failing_fsm(generations.fetch_add(1, Ordering::Relaxed) + 1, machine_raised.clone());
+    let factory = move |context: &mut ActorContext<'_>| {
+      failing_fsm(context, generations.fetch_add(1, Ordering::Relaxed) + 1, machine_raised.clone())
+    };
     let fsm = TestFsmRef::with_supervisor(spec.system_mut(), factory, &parent);
     let dead_letters = spec.system().dead_letters();
     fsm.tell("advance", dead_letters.clone());
@@ -681,8 +683,8 @@ enum ChildKind {
   CallingThread,
 }
 
-fn idle_fsm() -> Fsm<u8, ()> {
-  let mut fsm = Fsm::new();
+fn idle_fsm(context: &mut ActorContext<'_>) -> Fsm<u8, ()> {
+  let mut fsm = Fsm::new(context);
   fsm.start_with(0, ());
   fsm.when(0, |_context: &mut ActorContext<'_>, _view: &FsmView<u8>, _event: &Message, _data: &()| {
     Some(FsmState::stay())
@@ -721,7 +723,9 @@ impl WaitingDecision {
     spec.system_mut().run_until_idle();
     let (generations, raised) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)));
     let (machine_generations, machine_raised) = (generations.clone(), raised.clone());
-    let factory = move || failing_fsm(machine_generations.fetch_add(1, Ordering::Relaxed) + 1, machine_raised.clone());
+    let factory = move |context: &mut ActorContext<'_>| {
+      failing_fsm(context, machine_generations.fetch_add(1, Ordering::Relaxed) + 1, machine_raised.clone())
+    };
     let fsm = TestFsmRef::with_supervisor(spec.system_mut(), factory, &parent);
     let (child, calling_thread_child) = match kind {
       | ChildKind::Plain => {

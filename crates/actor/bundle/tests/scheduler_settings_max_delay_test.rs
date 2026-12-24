@@ -201,8 +201,8 @@ impl World {
   }
 }
 
-fn tick_fsm(log: Log, exact: Duration, over: Duration) -> Fsm<u8, ()> {
-  let mut fsm = Fsm::new();
+fn tick_fsm(context: &mut ActorContext<'_>, log: Log, exact: Duration, over: Duration) -> Fsm<u8, ()> {
+  let mut fsm = Fsm::new(context);
   fsm.start_with(1, ());
   let hlog = log.clone();
   fsm.when(1, move |_ctx: &mut ActorContext<'_>, view: &FsmView<u8>, event: &Message, _data: &()| {
@@ -226,7 +226,7 @@ fn tick_fsm(log: Log, exact: Duration, over: Duration) -> Fsm<u8, ()> {
     }
     Some(FsmState::stay())
   });
-  fsm.initialize();
+  fsm.initialize(context);
   fsm
 }
 
@@ -331,7 +331,7 @@ fn verification_failure_is_an_error_by_default() {
 fn custom_20ms_tick_extends_fsm_and_receive_timeout_limits() {
   let mut world = World::new(TICK_20MS, true);
   let log = world.log.clone();
-  let fsm = world.spawn(Props::new(move || tick_fsm(log.clone(), MAX_20MS, OVER_20MS)));
+  let fsm = world.spawn(Props::with_context(move |context| tick_fsm(context, log.clone(), MAX_20MS, OVER_20MS)));
 
   world.send(&fsm, "named-exact");
   world.advance(MAX_20MS - TICK_20MS);
@@ -361,7 +361,7 @@ fn custom_20ms_tick_rejects_over_limit_with_prefix_free_pekko_text() {
   for event in ["named-over", "delay-over", "rate-over", "state-over"] {
     let mut world = World::new(TICK_20MS, false);
     let log = world.log.clone();
-    let fsm = world.spawn(Props::new(move || tick_fsm(log.clone(), MAX_20MS, OVER_20MS)));
+    let fsm = world.spawn(Props::with_context(move |context| tick_fsm(context, log.clone(), MAX_20MS, OVER_20MS)));
     assert_eq!(world.panic_on_send(&fsm, event), EXPECTED_OVER_20MS);
   }
 }
@@ -371,7 +371,7 @@ fn custom_20ms_tick_rejects_over_limit_with_prefix_free_pekko_text() {
 fn custom_1ms_tick_tightens_fsm_and_receive_timeout_limits() {
   let mut world = World::new(TICK_1MS, true);
   let log = world.log.clone();
-  let fsm = world.spawn(Props::new(move || tick_fsm(log.clone(), MAX_1MS, OVER_1MS)));
+  let fsm = world.spawn(Props::with_context(move |context| tick_fsm(context, log.clone(), MAX_1MS, OVER_1MS)));
 
   world.send(&fsm, "named-exact");
   world.advance(MAX_1MS);
@@ -396,7 +396,7 @@ fn custom_1ms_tick_rejects_over_limit_with_prefix_free_pekko_text() {
   for event in ["named-over", "delay-over", "rate-over", "state-over"] {
     let mut world = World::new(TICK_1MS, false);
     let log = world.log.clone();
-    let fsm = world.spawn(Props::new(move || tick_fsm(log.clone(), MAX_1MS, OVER_1MS)));
+    let fsm = world.spawn(Props::with_context(move |context| tick_fsm(context, log.clone(), MAX_1MS, OVER_1MS)));
     assert_eq!(world.panic_on_send(&fsm, event), EXPECTED_OVER_1MS);
   }
 }

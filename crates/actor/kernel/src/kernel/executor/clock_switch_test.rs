@@ -162,8 +162,12 @@ type StartsTimer = fn(&FsmView<'_, u8>, Duration) -> FsmState<u8, ()>;
 
 /// A machine that starts its timer when it is told a delay, and calls `arrived`
 /// for what the timer sends.
-fn timed_machine(start: StartsTimer, arrived: Arc<impl Fn() + Send + Sync + 'static>) -> Fsm<u8, ()> {
-  let mut machine = Fsm::new();
+fn timed_machine(
+  context: &mut ActorContext<'_>,
+  start: StartsTimer,
+  arrived: Arc<impl Fn() + Send + Sync + 'static>,
+) -> Fsm<u8, ()> {
+  let mut machine = Fsm::new(context);
   machine.start_with(0, ());
   machine.when(0, move |_: &mut ActorContext<'_>, view: &FsmView<u8>, message: &Message, _: &()| {
     Some(match message.downcast_ref::<Duration>() {
@@ -174,7 +178,7 @@ fn timed_machine(start: StartsTimer, arrived: Arc<impl Fn() + Send + Sync + 'sta
       },
     })
   });
-  machine.initialize();
+  machine.initialize(context);
   machine
 }
 
@@ -238,7 +242,7 @@ impl ClockSwitchWorld {
   /// Starts a machine that calls `arrived` for what its timer sends.
   fn spawn_machine(&self, start: StartsTimer, arrived: impl Fn() + Send + Sync + 'static) -> ActorRef {
     let arrived = Arc::new(arrived);
-    let props = Props::new(move || timed_machine(start, Arc::clone(&arrived)));
+    let props = Props::with_context(move |context| timed_machine(context, start, Arc::clone(&arrived)));
     let machine = self.executor.try_spawn_user(props, None).expect("spawn the machine");
     self.executor.run_until_idle();
     machine

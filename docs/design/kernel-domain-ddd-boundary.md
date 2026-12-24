@@ -310,19 +310,19 @@ Column definitions:
 | `crates/actor/kernel/src/kernel/actor/extension.rs:1` | — | Wiring | Keep in kernel | — | — | — | Only `mod` / `use` wiring. Update wiring in the Wave that moves children |
 | `crates/actor/kernel/src/kernel/routing/router_config/from_config.rs:34` | `FromConfig` | Runtime mechanism | Keep in kernel | — | — | — | Shared ownership (Arc/Weak), trait objects |
 | `crates/actor/kernel/src/kernel/actor/fsm/fsm_value.rs:73` | `StateFunction`, `PlainTransitionHandler`, `ViewTransitionHandler`, `TransitionHandler`, `ListenerTerminated`, `Fsm` | Runtime mechanism | Keep in kernel | — | — | — | Interior mutability / locks / once-init, atomics, shared ownership (Arc/Weak), trait objects, holds closures |
-| `crates/actor/kernel/src/kernel/actor/fsm/construction.rs:40` | `InitialTransition` | Runtime mechanism | Keep in kernel | — | — | — | Interior mutability / locks / once-init |
+| `crates/actor/kernel/src/kernel/actor/fsm/construction.rs:1` | — | Wiring | Keep in kernel | — | — | — | Contains no items |
 | `crates/actor/kernel/src/kernel/actor/fsm/log_entry.rs:29` | `FsmLogEntry` | Runtime-dependent | Keep in kernel | — | — | — | Depends on runtime mechanism types: `message_value` |
 | `crates/actor/kernel/src/kernel/actor/fsm/log_reader.rs:31` | `SharedEntries`, `FsmLogReader` | Runtime mechanism | Keep in kernel | — | — | — | Interior mutability / locks / once-init, shared ownership (Arc/Weak) |
 | `crates/actor/kernel/src/kernel/actor/fsm/logging.rs:34` | `LogRecorder` | Runtime mechanism | Keep in kernel | — | — | — | Interior mutability / locks / once-init, trait objects, holds closures |
 | `crates/actor/kernel/src/kernel/actor/fsm/state.rs:28` | `UnhandledFunction`, `FsmStateParts`, `UnhandledChange`, `FsmState` | Runtime mechanism | Keep in kernel | — | — | — | Trait objects, holds closures |
 | `crates/actor/kernel/src/kernel/actor/fsm/stop_reason.rs:29` | `FsmStopReason` | Runtime-dependent | Keep in kernel | — | — | — | Depends on runtime mechanism types: `message_value` |
 | `crates/actor/kernel/src/kernel/actor/fsm/timeout.rs:28` | `FsmTimeout` | VO (no decision) | Keep in kernel | — | — | — | Time enum without decision logic. Consuming logic is embedded in FSM runtime (`fsm.rs`). Move together in the Wave that extracts the decision |
-| `crates/actor/kernel/src/kernel/actor/fsm/named_timers.rs:48` | `TimerWatcher`, `NamedTimer`, `ConstructorCall`, `Stage`, `NamedTimers` | Runtime mechanism | Keep in kernel | — | — | — | Shared ownership (Arc/Weak), trait objects, holds closures |
+| `crates/actor/kernel/src/kernel/actor/fsm/named_timers.rs:46` | `TimerWatcher`, `NamedTimer`, `NamedTimers` | Runtime mechanism | Keep in kernel | — | — | — | Shared ownership (Arc/Weak), trait objects, holds closures |
 | `crates/actor/kernel/src/kernel/actor/fsm/state_timer.rs:34` | `StateTimer` | Runtime mechanism | Keep in kernel | — | — | — | Shared ownership (Arc/Weak), trait objects |
 | `crates/actor/kernel/src/kernel/actor/fsm/timer_port.rs:32` | `TimerRefusal`, `TimerPort` | Runtime mechanism | Keep in kernel | — | — | — | Shared ownership (Arc/Weak), trait objects |
 | `crates/actor/kernel/src/kernel/actor/fsm/timer_mark.rs:23` | `FsmTimerMode`, `FsmTimerMark` | VO candidate (alloc) | Needs owner decision B | — | — | — | Depends on alloc (such as `String` and `Vec`). Domain does not use alloc today |
 | `crates/actor/kernel/src/kernel/actor/fsm/transform_helper.rs:33` | `FsmTransformHelper` | Runtime mechanism | Keep in kernel | — | — | — | Holds closures |
-| `crates/actor/kernel/src/kernel/actor/fsm/make_transition.rs:37` | `TerminationHandler`, `Termination` | Runtime mechanism | Keep in kernel | — | — | — | Interior mutability / locks / once-init, trait objects, holds closures |
+| `crates/actor/kernel/src/kernel/actor/fsm/make_transition.rs:39` | `TerminationHandler`, `StateEntry` | Runtime mechanism | Keep in kernel | — | — | — | Trait objects, holds closures |
 | `crates/actor/kernel/src/kernel/actor/fsm/view.rs:50` | `FsmView` | Runtime mechanism | Keep in kernel | — | — | — | Interior mutability / locks / once-init |
 | `crates/actor/kernel/src/kernel/actor/function_ref.rs:51` | `FunctionRef` | Runtime-dependent | Keep in kernel | — | — | — | Depends on runtime mechanism types: `actor_ref`, `message_value` |
 | `crates/actor/kernel/src/kernel/routing/router_config/group_router_config.rs:31` | `GroupRouterConfig` | VO candidate (alloc) | Needs owner decision B | — | — | — | Depends on alloc (such as `String` and `Vec`). Domain does not use alloc today |

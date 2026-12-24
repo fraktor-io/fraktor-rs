@@ -267,8 +267,8 @@ struct CancelTimer;
 #[derive(Clone, Copy)]
 struct Fire;
 
-fn repeating_timer(delivered: Arc<AtomicU64>) -> Fsm<u8, ()> {
-  let mut fsm = Fsm::new();
+fn repeating_timer(context: &mut ActorContext<'_>, delivered: Arc<AtomicU64>) -> Fsm<u8, ()> {
+  let mut fsm = Fsm::new(context);
   fsm.start_with(0, ());
   fsm.when(0, move |_: &mut ActorContext<'_>, view: &FsmView<u8>, message: &Message, _: &()| {
     if let Some(&Arm(period)) = message.downcast_ref::<Arm>() {
@@ -314,7 +314,7 @@ impl World {
     let receiver = system.actor_of(Props::new(move || ReceiveTimeoutCounter { fired: Arc::clone(&fired) }));
     let delivered = Arc::new(AtomicU64::new(0));
     let deliveries = Arc::clone(&delivered);
-    let timer = system.actor_of(Props::new(move || repeating_timer(Arc::clone(&deliveries))));
+    let timer = system.actor_of(Props::with_context(move |context| repeating_timer(context, Arc::clone(&deliveries))));
     let receive_rejected = Arc::new(AtomicU64::new(0));
     let rejected = Arc::clone(&receive_rejected);
     let listener = system.function_ref("reservation-errors", move |_: Option<&ActorRef>, message: Message| {

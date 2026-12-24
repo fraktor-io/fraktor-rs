@@ -86,8 +86,8 @@ fn emit(tx: &Arc<Mutex<mpsc::Sender<String>>>, line: impl Into<String>) {
   }
 }
 
-fn build_buncher(log: Arc<Mutex<mpsc::Sender<String>>>) -> Fsm<State, Data> {
-  let mut fsm = Fsm::new();
+fn build_buncher(context: &mut ActorContext<'_>, log: Arc<Mutex<mpsc::Sender<String>>>) -> Fsm<State, Data> {
+  let mut fsm = Fsm::new(context);
   fsm.start_with(State::Idle, Data::Uninitialized);
 
   fsm.when(State::Idle, |_ctx: &mut ActorContext<'_>, _view: &FsmView<State>, event: &Message, data: &Data| {
@@ -134,7 +134,7 @@ fn build_buncher(log: Arc<Mutex<mpsc::Sender<String>>>) -> Fsm<State, Data> {
     emit(&log, format!("terminated: reason={reason:?} state={state:?}"));
   });
 
-  fsm.initialize();
+  fsm.initialize(context);
   fsm
 }
 
@@ -155,7 +155,7 @@ fn run(out: &mut dyn Write) -> io::Result<()> {
   });
 
   let fsm_log = Arc::clone(&log);
-  let buncher = system.actor_of(Props::new(move || build_buncher(Arc::clone(&fsm_log))));
+  let buncher = system.actor_of(Props::with_context(move |context| build_buncher(context, Arc::clone(&fsm_log))));
   let no_sender = system.dead_letters();
 
   buncher.tell(Queue(10), no_sender.clone());

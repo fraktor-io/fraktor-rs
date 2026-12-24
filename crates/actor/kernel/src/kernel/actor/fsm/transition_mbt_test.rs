@@ -157,8 +157,8 @@ impl Drop for DropProbe {
   }
 }
 
-fn machine(log: Arc<Mutex<Log>>, probe: Arc<DropProbe>) -> Fsm<i32, Arc<i32>> {
-  let mut fsm = Fsm::new();
+fn machine(context: &mut ActorContext<'_>, log: Arc<Mutex<Log>>, probe: Arc<DropProbe>) -> Fsm<i32, Arc<i32>> {
+  let mut fsm = Fsm::new(context);
   let reported = log.clone();
   fsm.on_transition(move |_context: &mut ActorContext<'_>, from: &i32, to: &i32| {
     let _held = &probe;
@@ -202,7 +202,7 @@ fn machine(log: Arc<Mutex<Log>>, probe: Arc<DropProbe>) -> Fsm<i32, Arc<i32>> {
       }
     });
   }
-  fsm.initialize();
+  fsm.initialize(context);
   fsm
 }
 
@@ -268,7 +268,7 @@ impl World {
     });
     let machine_log = log.clone();
     let held = probe("fsm");
-    let fsm = system.actor_of(Props::new(move || machine(machine_log.clone(), held.clone())));
+    let fsm = system.actor_of(Props::with_context(move |context| machine(context, machine_log.clone(), held.clone())));
     system.run_until_idle();
     Self { system, fsm, listeners, prober, log, probes, released }
   }

@@ -327,29 +327,6 @@ module fsm_construction {
     }
   }
 
-  // The port before #2761 knew at the return who was registered when `initialize`
-  // was called. So this walk calls `initialize` once, in the constructor, and
-  // afterwards only starts and cancels timers and ends the constructor.
-  action waitingStep = {
-    val isInitialized = waits.indices().exists(i => waits[i] == Initialize)
-    nondet timerCall = TIMER_CALLS.oneOf()
-    nondet registration = REGISTRATIONS.oneOf()
-    nondet exception = EXCEPTIONS.oneOf()
-    nondet chance = 1.to(12).oneOf()
-    any {
-      takeLate(timerCall, "calls wait"),
-      all { not(isInitialized), takeLate(registration, "calls wait") },
-      all {
-        not(isInitialized) and world.phase == "constructor",
-        world.state != 0 or chance == 1,
-        takeLate(Initialize, "calls wait"),
-      },
-      takeLate(Return, "calls wait"),
-      takeLate(Stop, "calls wait"),
-      all { chance == 1 and (not(isInitialized) or exception == Throw), takeLate(exception, "calls wait") },
-    }
-  }
-
   pure val START_T: Call = StartTimer({ name: "T" })
   pure val START_U: Call = StartTimer({ name: "U" })
   pure val REFUSE_T: Call = RefuseTimer({ name: "T" })

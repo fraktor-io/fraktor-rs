@@ -23,11 +23,16 @@
 
 use core::time::Duration;
 
-use crate::kernel::actor::fsm::{Fsm, FsmTimerMark, TimerRefusal};
+use crate::kernel::actor::fsm::{Fsm, FsmTimeout, FsmTimerMark, TimerRefusal};
 use crate::kernel::actor::scheduler::Cancellable;
 use crate::kernel::actor::ActorContext;
 use crate::kernel::message::Message;
 use crate::kernel::sync::Arc;
+
+/// The state timeout Pekko treats as "effectively disable": `forMax`
+/// of `Long.MaxValue` nanoseconds is `SomeMaxFiniteDuration`, which
+/// `makeTransition` arms nothing for, instead of scheduling it.
+pub(super) const SOME_MAX_FINITE_DURATION: Duration = Duration::from_nanos(i64::MAX as u64);
 
 /// The state timer of one instance of a machine.
 #[derive(Default)]
@@ -87,6 +92,31 @@ where
     Ok(())
   }
 
+  /// Arms the state timer for the state the machine has entered: for the
+  /// timeout its entry selects, or else for the registered one
+  /// (`FSM.scala:906-912`).
+  ///
+  /// # Panics
+  ///
+  /// Panics when the scheduler refuses the timer, as `makeTransition` throws.
+  pub(super) fn arm_selected_timeout(&mut self, context: &ActorContext<'_>) {
+    let selected = match self.entry.timeout {
+      | Some(FsmTimeout::Infinite) => None,
+      | Some(FsmTimeout::After(duration)) if duration == SOME_MAX_FINITE_DURATION => None,
+      | Some(FsmTimeout::After(duration)) => Some(duration),
+      | None => self.registered_timeout(),
+    };
+    if let Some(duration) = selected {
+      self.arm_state_timer(context, duration).unwrap_or_else(|refusal| panic!("{refusal}"));
+    }
+  }
+
+  /// Returns the timeout the current state was registered with, if any.
+  pub(super) fn registered_timeout(&self) -> Option<Duration> {
+    let (state, _) = self.current.as_ref()?;
+    self.state_timeouts.iter().find(|(name, _)| name == state).and_then(|(_, timeout)| *timeout)
+  }
+
   /// Ends the state timer for a message the machine takes.
   pub(super) fn end_state_timer(&mut self) {
     self.state_timer.end();
@@ -97,7 +127,7 @@ where
   /// Tells the test's handle whether the timer has its slot, which is what
   /// Pekko's `isStateTimerActive` answers.
   #[cfg(feature = "test-support")]
-  fn note_state_timer(&self) {
+  pub(super) fn note_state_timer(&self) {
     if let Some(handle) = &self.handle {
       handle.set_state_timer_active(self.state_timer.reservation.is_some());
     }

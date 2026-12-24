@@ -72,8 +72,8 @@ use fraktor_actor_kernel::kernel::actor::fsm::FsmView;
 const SPEC_SYSTEM_NAME: &str = "AbstractFSMWithStashActorTest";
 
 // Original: `public static class MyFSM extends AbstractFSMWithStash<String, String>`.
-fn my_fsm(probe: ActorRef) -> Fsm<String, String> {
-  let mut fsm = Fsm::new();
+fn my_fsm(context: &mut ActorContext<'_>, probe: ActorRef) -> Fsm<String, String> {
+  let mut fsm = Fsm::new(context);
   fsm.start_with(String::from("start"), String::from("data"));
   fsm.when(
     String::from("start"),
@@ -96,7 +96,7 @@ fn my_fsm(probe: ActorRef) -> Fsm<String, String> {
       Some(FsmState::stay())
     },
   );
-  fsm.initialize();
+  fsm.initialize(context);
   fsm
 }
 
@@ -107,7 +107,7 @@ fn can_create_fsm_with_stash() {
   let mut probe = TestProbe::new(spec.system_mut());
 
   let probe_ref = probe.ref_handle();
-  let fsm = spec.system_mut().actor_of(Props::new(move || my_fsm(probe_ref.clone())));
+  let fsm = spec.system_mut().actor_of(Props::with_context(move |context| my_fsm(context, probe_ref.clone())));
   // `ActorRef.noSender()` is the system's dead letters.
   fsm.tell("work", spec.system().dead_letters());
   fsm.tell("go", spec.system().dead_letters());

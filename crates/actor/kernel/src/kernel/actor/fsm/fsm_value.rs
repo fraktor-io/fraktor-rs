@@ -18,19 +18,18 @@
 
 use alloc::{boxed::Box, string::String, vec::Vec};
 use core::cell::RefCell;
+use core::mem;
 use core::time::Duration;
 
 #[cfg(feature = "test-support")]
 use crate::kernel::actor::actor_system::configuration::check_max_delay;
-use crate::kernel::actor::fsm::construction::InitialTransition;
-use crate::kernel::actor::fsm::make_transition::{Termination, TerminationHandler};
+use crate::kernel::actor::fsm::make_transition::{StateEntry, TerminationHandler};
 use crate::kernel::actor::fsm::named_timers::NamedTimers;
 use crate::kernel::actor::fsm::state::UnhandledChange;
 use crate::kernel::actor::fsm::state_timer::StateTimer;
 use crate::kernel::actor::fsm::CurrentState;
 use crate::kernel::actor::fsm::FsmState;
 use crate::kernel::actor::fsm::FsmStopReason;
-use crate::kernel::actor::fsm::FsmTimeout;
 use crate::kernel::actor::fsm::FsmTimerMark;
 use crate::kernel::actor::fsm::FsmView;
 use crate::kernel::actor::fsm::StateTimeout;
@@ -49,24 +48,20 @@ use crate::kernel::message::Message;
 #[path = "fsm_value_test.rs"]
 mod tests;
 
-use crate::kernel::actor::BeforeInstallToken;
-
 use crate::kernel::actor::fsm::logging::LogRecorder;
 #[cfg(feature = "test-support")]
-use crate::kernel::actor::fsm::FsmTimerMode;
+use crate::kernel::actor::fsm::state_timer::SOME_MAX_FINITE_DURATION;
+#[cfg(feature = "test-support")]
+use crate::kernel::actor::fsm::{FsmTimeout, FsmTimerMode};
 #[cfg(feature = "test-support")]
 use crate::kernel::actor::test_support::fsm::FsmDataCloner;
 #[cfg(feature = "test-support")]
 use crate::kernel::sync;
-/// The state timeout Pekko treats as "effectively disable": `forMax`
-/// of `Long.MaxValue` nanoseconds is `SomeMaxFiniteDuration`, which
-/// `makeTransition` arms nothing for, instead of scheduling it.
 use alloc::format;
 use core::any;
 #[cfg(feature = "test-support")]
 use core::any::Any;
 use core::fmt;
-const SOME_MAX_FINITE_DURATION: Duration = Duration::from_nanos(i64::MAX as u64);
 
 /// A state function: answers an event in one state, or returns `None` when it
 /// does not handle the event.
@@ -106,8 +101,10 @@ struct ListenerTerminated(ActorRef);
 /// Mirrors `org.apache.pekko.actor.FSM` as `AbstractFSM` exposes it to Java.
 /// A Pekko machine is a subclass whose constructor calls `startWith`, `when`,
 /// `onTransition`, and `initialize`; the port builds the same machine as a
-/// value inside the [`Props`](crate::kernel::actor::Props) factory, which is the
-/// constructor body of the original. State functions and transition handlers
+/// value inside the recipe of
+/// [`Props::with_context`](crate::kernel::actor::Props::with_context), which is
+/// the constructor body of the original and has the actor's context, as the
+/// original's constructor does. State functions and transition handlers
 /// are closures that receive the actor's context, which stands for the
 /// `getSelf()`, `sender()`, `stash()`, and `unstashAll()` a Pekko subclass reads
 /// from itself.
@@ -132,11 +129,7 @@ pub struct Fsm<S, D> {
   unhandled_function: Option<StateFunction<S, D>>,
   pub(super) listeners: Vec<ActorRef>,
   watched_listeners: Vec<ActorRef>,
-  pub(super) initialized: bool,
-  pub(super) initial_transition_done: bool,
-  pub(super) initial_transition: Option<InitialTransition<S, D>>,
-  pub(super) initial_termination: Option<Option<TerminationHandler<S, D>>>,
-  pub(super) started: bool,
+  pub(super) entry: StateEntry,
   /// The named timers. The handlers start and cancel them through a shared
   /// [`FsmView`], one call at a time.
   pub(super) timers: RefCell<NamedTimers>,
@@ -144,7 +137,6 @@ pub struct Fsm<S, D> {
   pub(super) stop_reason: Option<FsmStopReason>,
   state_display: Option<fn(&S) -> String>,
   pub(super) data_display: Option<fn(&D) -> String>,
-  pub(super) logging_fsm: bool,
   pub(super) debug_event: bool,
   pub(super) rolling_log: Option<LogRecorder<S, D>>,
   #[cfg(feature = "test-support")]
@@ -156,8 +148,9 @@ where
   S: Clone + PartialEq + Send + Sync + 'static,
   D: Send + 'static,
 {
-  /// Creates a machine with no state, no state functions, and no handlers.
-  pub fn new() -> Self {
+  /// Creates a machine with no state, no state functions, and no handlers, for
+  /// the actor of `context`.
+  pub fn new(context: &ActorContext<'_>) -> Self {
     Self {
       current: None,
       state_functions: Vec::new(),
@@ -167,17 +160,12 @@ where
       unhandled_function: None,
       listeners: Vec::new(),
       watched_listeners: Vec::new(),
-      initialized: false,
-      initial_transition_done: false,
-      initial_transition: None,
-      initial_termination: None,
-      started: false,
-      timers: RefCell::new(NamedTimers::new()),
+      entry: StateEntry::default(),
+      timers: RefCell::new(NamedTimers::new(context.fsm_timer_port())),
       state_timer: StateTimer::default(),
       stop_reason: None,
       state_display: None,
       data_display: None,
-      logging_fsm: false,
       debug_event: false,
       rolling_log: None,
       #[cfg(feature = "test-support")]
@@ -187,14 +175,13 @@ where
 
   /// Sets the state and data the machine starts in.
   ///
-  /// Mirrors `FSM.startWith(stateName, stateData)`.
+  /// Mirrors `FSM.startWith(stateName, stateData)` (`FSM.scala:487-488`). The
+  /// new state carries no stop reason: a failure that
+  /// [`initialize`](Self::initialize) recorded is forgotten.
   pub fn start_with(&mut self, state: S, data: D) {
-    let previous = self.current.replace((state, data));
-    if let Some(init) = self.initial_transition.as_mut() {
-      if init.data.is_none() {
-        init.data = previous.map(|(_, data)| data);
-      }
-    }
+    self.current = Some((state, data));
+    self.entry = StateEntry::default();
+    self.stop_reason = None;
     #[cfg(feature = "test-support")]
     if let (Some(handle), Some((state, data))) = (&self.handle, &self.current) {
       handle.write_snapshot(state, data);
@@ -207,8 +194,8 @@ where
   /// The handle starts over for this instance: its snapshot becomes the
   /// state the machine starts in, so a test reads the starting state from
   /// the moment the machine exists, before any message and whether or
-  /// not [`initialize`](Self::initialize) is called, and it names no
-  /// timer, as a restarted machine holds none. The
+  /// not [`initialize`](Self::initialize) is called, and it names the
+  /// timers the machine has started by now. The
   /// factory a test wraps calls this once per (re)creation with the same
   /// handle, so the handle's sequence numbers run on across a restart.
   ///
@@ -234,6 +221,7 @@ where
     let noted = handle.clone();
     self.timers.get_mut().report_to(Box::new(move |name, active| noted.set_timer_active(name, active)));
     self.handle = Some(handle);
+    self.note_state_timer();
   }
 
   /// Adds a state function for `state`.
@@ -400,21 +388,15 @@ where
     FsmStopReason::failure(format!("Next state {} does not exist", self.state_text(state)))
   }
 
-  /// Applies one answered state: runs the move and arms the state timer
-  /// the move selects. Returns the
-  /// `whenUnhandled` change the state carries; the caller applies it
-  /// with [`apply_unhandled_change`](Self::apply_unhandled_change), so
+  /// Applies one answered state (`applyState`, `FSM.scala:874-884`): enters it,
+  /// or stops. Returns the `whenUnhandled` change the state carries; the
+  /// caller applies it with
+  /// [`apply_unhandled_change`](Self::apply_unhandled_change), so
   /// a caller that offers the event once more can hold the change
   /// back until the second offer has run, as a change takes effect
   /// from the next event.
   ///
-  /// The timer selection is Pekko's `makeTransition` rule: a
-  /// `for_max` finite duration arms for that long, `for_max` infinite
-  /// arms nothing, and without an override the timeout the entered
-  /// state was registered with arms, if it has one.
-  ///
-  /// A state that carries a stop reason takes Pekko's `applyState` path
-  /// instead: the replies
+  /// For a state that carries a stop reason the replies
   /// are sent to the event's sender in the order they were recorded, and
   /// `terminate` records the reason and ends the timers. `makeTransition`
   /// does not run, so no transition handler, listener, state timer, or
@@ -422,42 +404,20 @@ where
   fn apply_next(
     &mut self,
     context: &mut ActorContext<'_>,
-    next: FsmState<S, D>,
+    mut next: FsmState<S, D>,
     sender: ActorRef,
   ) -> Option<UnhandledChange<S, D>> {
-    let (target, data, replies, timeout, stop_reason, unhandled) = next.into_parts();
-    if let Some(reason) = stop_reason {
-      let self_ref = context.self_ref();
-      for reply in replies {
-        sender.send_message(reply, self_ref.clone());
-      }
-      self.terminate(context, target, data, Termination::Stop(reason));
-      let self_ref = context.self_ref();
-      context.stop(&self_ref);
+    let unhandled = next.unhandled.take();
+    let Some(reason) = next.stop_reason.take() else {
+      self.enter(context, next, sender);
       return unhandled;
-    }
-    let moved = self.make_transition(context, target.clone(), data, replies, sender);
-    if !moved {
-      // A move into a state that does not exist runs the original's
-      // `terminate(stay().withStopReason(Failure(...)))` on that path.
-      let reason = match target.as_ref() {
-        | Some(target) => self.missing_state_reason(target),
-        | None => FsmStopReason::Normal,
-      };
-      self.terminate(context, None, None, Termination::FailedTransition(reason));
-      return unhandled;
-    }
-    let selected = match timeout {
-      | Some(FsmTimeout::Infinite) => None,
-      | Some(FsmTimeout::After(duration)) if duration == SOME_MAX_FINITE_DURATION => None,
-      | Some(FsmTimeout::After(duration)) => Some(duration),
-      | None => self.current.as_ref().and_then(|(state, _)| {
-        self.state_timeouts.iter().find(|(name, _)| name == state).and_then(|(_, timeout)| *timeout)
-      }),
     };
-    if let Some(duration) = selected {
-      self.arm_state_timer(context, duration).unwrap_or_else(|refusal| panic!("{refusal}"));
+    let self_ref = context.self_ref();
+    for reply in mem::take(&mut next.replies) {
+      sender.send_message(reply, self_ref.clone());
     }
+    self.terminate(context, next, reason);
+    context.stop(&self_ref);
     unhandled
   }
 
@@ -507,7 +467,7 @@ where
       self.apply_unhandled(context, event);
       return false;
     };
-    let target = next.target_ref().cloned();
+    let target = next.target.clone();
     let mut final_change = self.apply_next(context, next, sender);
     if reoffer {
       if let Some(entered) = target {
@@ -522,9 +482,8 @@ where
           // carries replaces the first answer's as the one that takes
           // effect.
           if let Some(second) = self.apply_event(context, event) {
-            let (_, _, _, _, _, unhandled) = second.into_parts();
-            if unhandled.is_some() {
-              final_change = unhandled;
+            if second.unhandled.is_some() {
+              final_change = second.unhandled;
             }
           }
         }
@@ -625,30 +584,21 @@ where
         // the old timer armed, which the port does not copy.
         self.end_state_timer();
         let target = state.clone().or_else(|| self.current.as_ref().map(|(name, _)| name.clone()));
-        let data = data.as_ref().and_then(FsmDataSlot::take);
-        let missing_reason = target.as_ref().map(|target| self.missing_state_reason(target));
-        let mut applied = false;
-        let mut had_target = false;
         if let Some(target) = target {
-          had_target = true;
+          let mut next = FsmState::goto(target);
+          next.data = data.as_ref().and_then(FsmDataSlot::take);
+          next.timeout = timeout.map(FsmTimeout::After);
           let sender = context.sender();
-          applied = self.make_transition(context, Some(target), data, Vec::new(), sender);
-        }
-        if applied {
+          let applied = self.make_transition(context, next, sender);
           // A timeout over the limit, and `Long.MaxValue` nanoseconds,
           // arm nothing on the actor's side: Pekko's `setState` throws
           // in the calling test after the transition, and
           // `SomeMaxFiniteDuration` arms nothing at all.
-          if let Some(timeout) = timeout {
-            if *timeout != SOME_MAX_FINITE_DURATION && check_max_delay(tick_duration, *timeout).is_ok() {
-              self.arm_state_timer(context, *timeout).unwrap_or_else(|refusal| panic!("{refusal}"));
+          if let Some(timeout) = timeout.filter(|_| applied) {
+            if timeout != SOME_MAX_FINITE_DURATION && check_max_delay(tick_duration, timeout).is_ok() {
+              self.arm_state_timer(context, timeout).unwrap_or_else(|refusal| panic!("{refusal}"));
             }
           }
-        } else if had_target {
-          // A move into a state with no state function runs
-          // `terminate`, as a move from inside the machine does.
-          let reason = missing_reason.unwrap_or(FsmStopReason::Normal);
-          self.terminate(context, None, None, Termination::FailedTransition(reason));
         }
         self.note_processed(*sequence);
       },
@@ -699,24 +649,19 @@ where
     let Some(target) = target else {
       return;
     };
-    let data = request.data.as_ref().and_then(|slot| slot.with(Option::take));
+    let mut next = FsmState::goto(target);
+    next.data = request.data.as_ref().and_then(|slot| slot.with(Option::take));
+    next.timeout = request.timeout.map(FsmTimeout::After);
     if let Some(reason) = request.stop_reason.clone() {
-      self.terminate(context, Some(target), data, Termination::Stop(reason));
+      self.terminate(context, next, reason);
       let self_ref = context.self_ref();
       context.stop(&self_ref);
       request.answer(SyncSetStateReply::Stopped);
       return;
     }
-    let missing_reason = self.missing_state_reason(&target);
     let sender = context.sender();
-    let applied = self.make_transition(context, Some(target), data, Vec::new(), sender);
-    if applied {
-      let selected = match request.timeout {
-        | Some(timeout) => Some(timeout),
-        | None => self.current.as_ref().and_then(|(state, _)| {
-          self.state_timeouts.iter().find(|(name, _)| name == state).and_then(|(_, timeout)| *timeout)
-        }),
-      };
+    if self.make_transition(context, next, sender) {
+      let selected = request.timeout.or_else(|| self.registered_timeout());
       if request.timeout.is_none() {
         if let Some(timeout) = selected.filter(|timeout| check_max_delay(tick_duration, *timeout).is_ok()) {
           if let Err(refusal) = self.arm_state_timer(context, timeout) {
@@ -737,50 +682,7 @@ where
       };
       request.answer(SyncSetStateReply::Processed(over));
     } else {
-      self.terminate(context, None, None, Termination::FailedTransition(missing_reason));
       request.answer(SyncSetStateReply::Processed(None));
-    }
-  }
-}
-
-impl<S, D> Default for Fsm<S, D>
-where
-  S: Clone + PartialEq + Send + Sync + 'static,
-  D: Send + 'static,
-{
-  fn default() -> Self {
-    Self::new()
-  }
-}
-
-impl<S, D> Fsm<S, D>
-where
-  S: Clone + PartialEq + Send + Sync + 'static,
-  D: Send + 'static,
-{
-  /// Runs the initial transition once, on whichever entry reaches it
-  /// first: `initialize_before_install`, which a restart calls before
-  /// the machine is installed in the cell, or `pre_start`, which an
-  /// ordinary start and a wrapper's own `pre_start` call. A machine a
-  /// restart installs therefore does not run the transition a second
-  /// time when its `post_restart` reaches `pre_start`, and a machine
-  /// whose candidate initialization panics is dropped with the timers
-  /// it reserved still standing, as a constructor failure in Pekko
-  /// leaves them to fire at the stopped actor.
-  pub(super) fn run_initial_transition(&mut self, context: &mut ActorContext<'_>) {
-    if self.initial_transition_done {
-      return;
-    }
-    self.initial_transition_done = true;
-    self.read_debug_event(context);
-    if !self.start_constructed(context) && self.initialized {
-      let Some(init) = self.initial_transition.take() else {
-        return;
-      };
-      self.run_initial_handlers(context, &init.state, init.data.as_ref(), init.handler_count);
-      if let Some(duration) = init.timeout {
-        self.arm_state_timer(context, duration).unwrap_or_else(|refusal| panic!("{refusal}"));
-      }
     }
   }
 }
@@ -790,29 +692,15 @@ where
   S: Clone + PartialEq + Send + Sync + 'static,
   D: Send + 'static,
 {
-  fn pre_start(&mut self, context: &mut ActorContext<'_>) -> Result<(), ActorError> {
-    self.run_initial_transition(context);
-    #[cfg(feature = "test-support")]
+  #[cfg(feature = "test-support")]
+  fn pre_start(&mut self, _context: &mut ActorContext<'_>) -> Result<(), ActorError> {
     if let Some(handle) = &self.handle {
       handle.mark_started();
     }
     Ok(())
   }
 
-  #[allow(private_interfaces)]
-  fn initialize_before_install(
-    &mut self,
-    context: &mut ActorContext<'_>,
-    _token: BeforeInstallToken,
-  ) -> Result<(), ActorError> {
-    self.run_initial_transition(context);
-    Ok(())
-  }
-
   fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
-    // An `initialize` after the start takes effect before this message,
-    // whatever it is.
-    self.run_deferred(context);
     if let Some(subscribe) = message.downcast_ref::<SubscribeTransitionCallBack>() {
       let listener = subscribe.0.clone();
       self.add_listener(context, listener);
@@ -882,8 +770,7 @@ where
     // left behind by a machine that recorded one fires once at the
     // stopped actor. The plain `post_stop` cleanup runs as well, so a
     // stop through either hook leaves the same state behind.
-    self.run_deferred(context);
-    self.terminate(context, None, None, Termination::Stop(FsmStopReason::Shutdown));
+    self.terminate(context, FsmState::stay(), FsmStopReason::Shutdown);
     self.post_stop()
   }
 

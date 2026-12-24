@@ -265,15 +265,15 @@ fn the_schedulers_thread_does_not_put_a_message_in_a_mailbox() {
 
 /// Has the scheduler send it one message: the one of a named timer, or else its
 /// state timeout.
-fn machine(named: bool) -> Fsm<u8, ()> {
-  let mut fsm = Fsm::new();
+fn machine(context: &mut ActorContext<'_>, named: bool) -> Fsm<u8, ()> {
+  let mut fsm = Fsm::new(context);
   fsm.start_with(0, ());
   let function = |_: &mut ActorContext<'_>, _: &FsmView<u8>, _: &Message, _: &()| Some(FsmState::stay());
   fsm.when_with_state_timeout(0, (!named).then_some(DELAY), function);
   if named {
     fsm.start_single_timer("late", Message::new(Late), DELAY);
   }
-  fsm.initialize();
+  fsm.initialize(context);
   fsm
 }
 
@@ -285,7 +285,8 @@ fn the_schedulers_thread_does_not_put_the_message_of_a_machine_in_a_mailbox() {
     [(true, DEFAULT_DISPATCHER_ID), (true, POOL), (false, DEFAULT_DISPATCHER_ID), (false, POOL)]
   {
     let (mut system, sent_on, timer_thread) = watched_system(dispatcher);
-    let props = Props::new(move || machine(named)).with_mailbox(MAILBOX).with_dispatcher(dispatcher);
+    let props =
+      Props::with_context(move |context| machine(context, named)).with_mailbox(MAILBOX).with_dispatcher(dispatcher);
     let _machine = system.actor_of(props);
     if dispatcher == POOL {
       // The parent of the machine starts it on the default dispatcher.

@@ -59,8 +59,8 @@ impl Actor for Forwarder {
   }
 }
 
-fn machine() -> Fsm<i32, i32> {
-  let mut fsm = Fsm::new();
+fn machine(context: &mut ActorContext<'_>) -> Fsm<i32, i32> {
+  let mut fsm = Fsm::new(context);
   fsm.start_with(0, 0);
   fsm.when(0, |_context: &mut ActorContext<'_>, _view: &FsmView<i32>, event: &Message, _data: &i32| {
     match *event.downcast_ref::<&'static str>()? {
@@ -74,7 +74,7 @@ fn machine() -> Fsm<i32, i32> {
       | _ => Some(FsmState::stay()),
     }
   });
-  fsm.initialize();
+  fsm.initialize(context);
   fsm
 }
 
@@ -93,7 +93,7 @@ fn fsm_listeners_match_the_reference_model() {
     let mut spec = FraktorSpec::new("FsmTransitionProperty");
     let mut probe = TestProbe::new(spec.system_mut());
     let probe_ref = probe.ref_handle();
-    let fsm = spec.system_mut().actor_of(Props::new(machine));
+    let fsm = spec.system_mut().actor_of(Props::with_context(machine));
     let sender = spec.system().dead_letters();
 
     // Three listeners: the probe itself and two forwarders whose

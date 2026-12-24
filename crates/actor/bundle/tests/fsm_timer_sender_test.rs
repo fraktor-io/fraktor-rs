@@ -131,9 +131,9 @@ impl World {
 
   fn spawn<F>(&mut self, factory: F) -> ActorRef
   where
-    F: Fn() -> Fsm<u8, u32> + Send + Sync + 'static,
+    F: Fn(&mut ActorContext<'_>) -> Fsm<u8, u32> + Send + Sync + 'static,
   {
-    let machine = self.system.actor_of(Props::new(factory));
+    let machine = self.system.actor_of(Props::with_context(factory));
     self.system.run_until_idle();
     machine
   }
@@ -143,13 +143,13 @@ impl World {
   /// reaches the mailbox before the mark that waits there.
   fn spawn_child<F>(&mut self, factory: F) -> ActorRef
   where
-    F: Fn() -> Fsm<u8, u32> + Send + Sync + 'static,
+    F: Fn(&mut ActorContext<'_>) -> Fsm<u8, u32> + Send + Sync + 'static,
   {
     let parent = self.system.actor_of(Props::empty());
     let machine = self
       .system
       .downgrade()
-      .try_spawn_child(&parent, Props::new(factory), None, SupervisorStrategy::default_strategy())
+      .try_spawn_child(&parent, Props::with_context(factory), None, SupervisorStrategy::default_strategy())
       .expect("the machine is spawned under the parent");
     self.system.run_until_idle();
     machine
@@ -199,8 +199,8 @@ struct Processed {
 
 /// State 0 starts the single timer "tick" on `Start`, and on `Tick` tells the
 /// reporter and moves to state 1 without cancelling anything.
-fn reporting_machine(reporter: ActorRef, delay: Duration) -> Fsm<u8, u32> {
-  let mut fsm = Fsm::new();
+fn reporting_machine(context: &mut ActorContext<'_>, reporter: ActorRef, delay: Duration) -> Fsm<u8, u32> {
+  let mut fsm = Fsm::new(context);
   fsm.start_with(0, 0);
   fsm.when(0, move |context: &mut ActorContext<'_>, view: &FsmView<u8>, event: &Message, _data: &u32| {
     if event.is::<Start>() {
@@ -232,7 +232,7 @@ struct NamedDelivery {
 fn deliver_named_timer(delay: Duration) -> NamedDelivery {
   let mut world = World::new();
   let (reporter, reports) = recorder::<Processed>(&mut world.system, "reporter");
-  let machine = world.spawn(move || reporting_machine(reporter.clone(), delay));
+  let machine = world.spawn(move |context: &mut ActorContext<'_>| reporting_machine(context, reporter.clone(), delay));
   world.request(&machine, Start);
   if !delay.is_zero() {
     assert!(reports.lock().unwrap().is_empty(), "the timer fired before its deadline");
@@ -335,8 +335,8 @@ fn a_delayed_named_timer_message_is_not_sent_on_to_the_dead_letters() {
 /// The timer's message is the text `1`, which also reads as the name of the
 /// state the machine moves to when it handles it. Each state tells the
 /// reporter when it sees the text.
-fn state_naming_machine(reporter: ActorRef) -> Fsm<u8, u32> {
-  let mut fsm = Fsm::new();
+fn state_naming_machine(context: &mut ActorContext<'_>, reporter: ActorRef) -> Fsm<u8, u32> {
+  let mut fsm = Fsm::new(context);
   fsm.with_state_display();
   fsm.start_with(0, 0);
   let from_zero = reporter.clone();
@@ -366,7 +366,7 @@ fn state_naming_machine(reporter: ActorRef) -> Fsm<u8, u32> {
 fn a_named_timer_message_that_names_the_next_state_is_handled_once() {
   let mut world = World::new();
   let (reporter, reports) = recorder::<&'static str>(&mut world.system, "reporter");
-  let machine = world.spawn(move || state_naming_machine(reporter.clone()));
+  let machine = world.spawn(move |context: &mut ActorContext<'_>| state_naming_machine(context, reporter.clone()));
   world.request(&machine, "arm");
 
   world.advance(DELAY);
@@ -386,8 +386,12 @@ fn a_named_timer_message_that_names_the_next_state_is_handled_once() {
 /// it again with `DELAY` and another message, and tells nobody. It sets
 /// `started` instead, which makes no work for any actor. It tells the reporter
 /// every text it is handed afterwards.
-fn restarting_timer_machine(reporter: ActorRef, started: Arc<AtomicBool>) -> Fsm<u8, u32> {
-  let mut fsm = Fsm::new();
+fn restarting_timer_machine(
+  context: &mut ActorContext<'_>,
+  reporter: ActorRef,
+  started: Arc<AtomicBool>,
+) -> Fsm<u8, u32> {
+  let mut fsm = Fsm::new(context);
   fsm.start_with(0, 0);
   fsm.when(0, move |context: &mut ActorContext<'_>, view: &FsmView<u8>, event: &Message, _data: &u32| {
     if event.is::<Start>() {
@@ -415,7 +419,8 @@ fn a_queued_mark_of_a_cancelled_named_timer_does_not_deliver_the_new_timer() {
   let (reporter, reports) = recorder::<&'static str>(&mut world.system, "reporter");
   let started = Arc::new(AtomicBool::new(false));
   let flag = started.clone();
-  let machine = world.spawn(move || restarting_timer_machine(reporter.clone(), flag.clone()));
+  let machine = world
+    .spawn(move |context: &mut ActorContext<'_>| restarting_timer_machine(context, reporter.clone(), flag.clone()));
   assert!(!world.system.run_one(), "the machine had work before the start");
 
   machine.tell(Start, world.requester.clone());
@@ -434,8 +439,8 @@ fn a_queued_mark_of_a_cancelled_named_timer_does_not_deliver_the_new_timer() {
 }
 
 /// On `Start` the machine starts "named" with no delay and cancels it at once.
-fn cancelling_timer_machine(message: Message) -> Fsm<u8, u32> {
-  let mut fsm = Fsm::new();
+fn cancelling_timer_machine(context: &mut ActorContext<'_>, message: Message) -> Fsm<u8, u32> {
+  let mut fsm = Fsm::new(context);
   fsm.start_with(0, 0);
   fsm.when(0, move |_context: &mut ActorContext<'_>, view: &FsmView<u8>, event: &Message, _data: &u32| {
     if event.is::<Start>() {
@@ -455,7 +460,7 @@ fn a_queued_message_for_the_cell_outlives_the_cancel_of_its_timer() {
   for message in [Message::new(PoisonPill), Message::new(Kill)] {
     let mut world = World::new();
     let name = message.display_text();
-    let machine = world.spawn(move || cancelling_timer_machine(message.clone()));
+    let machine = world.spawn(move |context: &mut ActorContext<'_>| cancelling_timer_machine(context, message.clone()));
     world.request(&machine, Start);
     assert!(world.system.is_actor_terminated(&machine), "the {name} of the cancelled timer did not end the machine");
   }
@@ -467,8 +472,8 @@ fn a_queued_message_for_the_cell_outlives_the_cancel_of_its_timer() {
 
 /// On `Start` state 0 moves to state 1 with a state timeout of `timeout`. State
 /// 1 tells the reporter the `sender()` of its `StateTimeout`.
-fn state_timeout_machine(reporter: ActorRef, timeout: Duration) -> Fsm<u8, u32> {
-  let mut fsm = Fsm::new();
+fn state_timeout_machine(context: &mut ActorContext<'_>, reporter: ActorRef, timeout: Duration) -> Fsm<u8, u32> {
+  let mut fsm = Fsm::new(context);
   fsm.start_with(0, 0);
   fsm.when(0, move |_context: &mut ActorContext<'_>, _view: &FsmView<u8>, event: &Message, _data: &u32| {
     event.is::<Start>().then(|| FsmState::goto(1).for_max(FsmTimeout::After(timeout)))
@@ -487,7 +492,8 @@ fn state_timeout_machine(reporter: ActorRef, timeout: Duration) -> Fsm<u8, u32> 
 fn assert_state_timeout_sender_is_the_machine(timeout: Duration) {
   let mut world = World::new();
   let (reporter, reports) = recorder::<Processed>(&mut world.system, "reporter");
-  let machine = world.spawn(move || state_timeout_machine(reporter.clone(), timeout));
+  let machine =
+    world.spawn(move |context: &mut ActorContext<'_>| state_timeout_machine(context, reporter.clone(), timeout));
   world.request(&machine, Start);
   if !timeout.is_zero() {
     assert!(reports.lock().unwrap().is_empty(), "the state timeout fired before its deadline");
@@ -539,7 +545,8 @@ fn dead_letter_of_the_queued_mark(world: &mut World, machine: &ActorRef) -> Dead
 fn a_named_mark_queued_at_the_stop_is_a_dead_letter_from_the_dead_letters() {
   let mut world = World::new();
   let (reporter, reports) = recorder::<Processed>(&mut world.system, "reporter");
-  let machine = world.spawn_child(move || reporting_machine(reporter.clone(), Duration::ZERO));
+  let machine = world
+    .spawn_child(move |context: &mut ActorContext<'_>| reporting_machine(context, reporter.clone(), Duration::ZERO));
 
   let letter = dead_letter_of_the_queued_mark(&mut world, &machine);
 
@@ -552,7 +559,9 @@ fn a_named_mark_queued_at_the_stop_is_a_dead_letter_from_the_dead_letters() {
 fn a_state_timeout_mark_queued_at_the_stop_is_a_dead_letter_from_the_machine() {
   let mut world = World::new();
   let (reporter, reports) = recorder::<Processed>(&mut world.system, "reporter");
-  let machine = world.spawn_child(move || state_timeout_machine(reporter.clone(), Duration::ZERO));
+  let machine = world.spawn_child(move |context: &mut ActorContext<'_>| {
+    state_timeout_machine(context, reporter.clone(), Duration::ZERO)
+  });
 
   let letter = dead_letter_of_the_queued_mark(&mut world, &machine);
 
@@ -581,8 +590,12 @@ impl Actor for ClockAdvancingChild {
 
 /// On `Start` state 0 arms both a single named timer and a state timeout with
 /// `delay`, and moves to state 1. State 1 reports any timer message it handles.
-fn named_and_state_timeout_machine(reporter: ActorRef, delay: Duration) -> Fsm<u8, u32> {
-  let mut fsm = Fsm::new();
+fn named_and_state_timeout_machine(
+  context: &mut ActorContext<'_>,
+  reporter: ActorRef,
+  delay: Duration,
+) -> Fsm<u8, u32> {
+  let mut fsm = Fsm::new(context);
   fsm.start_with(0, 0);
   fsm.when(0, move |_context: &mut ActorContext<'_>, view: &FsmView<u8>, event: &Message, _data: &u32| {
     if event.is::<Start>() {
@@ -606,12 +619,13 @@ fn named_and_state_timeout_machine(reporter: ActorRef, delay: Duration) -> Fsm<u
 /// `post_stop`, arms both a named timer and a state timeout with `delay`, and
 /// moves to state 1.
 fn child_owning_timer_machine(
+  context: &mut ActorContext<'_>,
   reporter: ActorRef,
   clock: ManualClock,
   delay: Duration,
   child_stopped: Arc<AtomicBool>,
 ) -> Fsm<u8, u32> {
-  let mut fsm = Fsm::new();
+  let mut fsm = Fsm::new(context);
   fsm.start_with(0, 0);
   fsm.when(0, move |context: &mut ActorContext<'_>, view: &FsmView<u8>, event: &Message, _data: &u32| {
     if event.is::<Start>() {
@@ -650,8 +664,13 @@ enum RepeatingMode {
 }
 
 /// On `Start` state 0 starts a repeating named timer with `delay` in `mode`.
-fn repeating_timer_machine(reporter: ActorRef, delay: Duration, mode: RepeatingMode) -> Fsm<u8, u32> {
-  let mut fsm = Fsm::new();
+fn repeating_timer_machine(
+  context: &mut ActorContext<'_>,
+  reporter: ActorRef,
+  delay: Duration,
+  mode: RepeatingMode,
+) -> Fsm<u8, u32> {
+  let mut fsm = Fsm::new(context);
   fsm.start_with(0, 0);
   fsm.when(0, move |context: &mut ActorContext<'_>, view: &FsmView<u8>, event: &Message, _data: &u32| {
     if event.is::<Start>() {
@@ -688,7 +707,9 @@ fn assert_distinct_named_and_state_dead_letters(world: &World, machine: &ActorRe
 fn queued_named_and_state_timeout_marks_keep_distinct_dead_letter_senders_on_stop() {
   let mut world = World::new();
   let (reporter, reports) = recorder::<Processed>(&mut world.system, "reporter");
-  let machine = world.spawn_child(move || named_and_state_timeout_machine(reporter.clone(), Duration::ZERO));
+  let machine = world.spawn_child(move |context: &mut ActorContext<'_>| {
+    named_and_state_timeout_machine(context, reporter.clone(), Duration::ZERO)
+  });
 
   machine.tell(Start, world.requester.clone());
   assert!(world.system.run_one(), "the start was not delivered");
@@ -711,8 +732,9 @@ fn delayed_marks_firing_while_waiting_for_child_stop_keep_distinct_dead_letter_s
   let child_stopped = Arc::new(AtomicBool::new(false));
   let clock = world.clock.clone();
   let stopped_for_fsm = child_stopped.clone();
-  let machine =
-    world.spawn(move || child_owning_timer_machine(reporter.clone(), clock.clone(), DELAY, stopped_for_fsm.clone()));
+  let machine = world.spawn(move |context: &mut ActorContext<'_>| {
+    child_owning_timer_machine(context, reporter.clone(), clock.clone(), DELAY, stopped_for_fsm.clone())
+  });
 
   world.request(&machine, Start);
   assert!(!child_stopped.load(Ordering::SeqCst), "the child stopped before the parent");
@@ -732,7 +754,8 @@ fn delayed_marks_firing_while_waiting_for_child_stop_keep_distinct_dead_letter_s
 fn assert_repeating_named_mark_dead_letter_sender(mode: RepeatingMode) {
   let mut world = World::new();
   let (reporter, reports) = recorder::<Processed>(&mut world.system, "reporter");
-  let machine = world.spawn_child(move || repeating_timer_machine(reporter.clone(), DELAY, mode));
+  let machine = world
+    .spawn_child(move |context: &mut ActorContext<'_>| repeating_timer_machine(context, reporter.clone(), DELAY, mode));
 
   world.request(&machine, Start);
   assert!(reports.lock().unwrap().is_empty(), "the repeating timer fired before its deadline");
@@ -791,8 +814,8 @@ impl Actor for UnforwardedPostStopWrapper {
 fn post_stop_firing_state_and_named_timers_keep_distinct_dead_letter_senders() {
   let mut world = World::new();
   let (reporter, reports) = recorder::<Processed>(&mut world.system, "reporter");
-  let actor = world.system.actor_of(Props::new(move || UnforwardedPostStopWrapper {
-    fsm: named_and_state_timeout_machine(reporter.clone(), DELAY),
+  let actor = world.system.actor_of(Props::with_context(move |context| UnforwardedPostStopWrapper {
+    fsm: named_and_state_timeout_machine(context, reporter.clone(), DELAY),
   }));
   world.system.run_until_idle();
 
@@ -815,8 +838,8 @@ fn post_stop_firing_state_and_named_timers_keep_distinct_dead_letter_senders() {
 fn assert_post_stop_repeating_named_timer_delivers_once_from_dead_letters(mode: RepeatingMode) {
   let mut world = World::new();
   let (reporter, reports) = recorder::<Processed>(&mut world.system, "reporter");
-  let actor = world.system.actor_of(Props::new(move || UnforwardedPostStopWrapper {
-    fsm: repeating_timer_machine(reporter.clone(), DELAY, mode),
+  let actor = world.system.actor_of(Props::with_context(move |context| UnforwardedPostStopWrapper {
+    fsm: repeating_timer_machine(context, reporter.clone(), DELAY, mode),
   }));
   world.system.run_until_idle();
 
@@ -853,8 +876,13 @@ fn post_stop_firing_fixed_rate_named_timer_delivers_once_from_dead_letters() {
 /// On `Start` state 0 starts a repeating named timer with `delay` in `mode`,
 /// reports `context.sender()` on each `Tick`, and cancels the timer on the
 /// third `Tick`.
-fn cancelling_repeating_timer_machine(reporter: ActorRef, delay: Duration, mode: RepeatingMode) -> Fsm<u8, u32> {
-  let mut fsm = Fsm::new();
+fn cancelling_repeating_timer_machine(
+  context: &mut ActorContext<'_>,
+  reporter: ActorRef,
+  delay: Duration,
+  mode: RepeatingMode,
+) -> Fsm<u8, u32> {
+  let mut fsm = Fsm::new(context);
   fsm.start_with(0, 0);
   fsm.when(0, move |context: &mut ActorContext<'_>, view: &FsmView<u8>, event: &Message, data: &u32| {
     if event.is::<Start>() {
@@ -881,7 +909,9 @@ fn cancelling_repeating_timer_machine(reporter: ActorRef, delay: Duration, mode:
 fn assert_repeating_named_timer_keeps_dead_letters_sender(mode: RepeatingMode) {
   let mut world = World::new();
   let (reporter, reports) = recorder::<Processed>(&mut world.system, "reporter");
-  let machine = world.spawn(move || cancelling_repeating_timer_machine(reporter.clone(), DELAY, mode));
+  let machine = world.spawn(move |context: &mut ActorContext<'_>| {
+    cancelling_repeating_timer_machine(context, reporter.clone(), DELAY, mode)
+  });
   let dead_letters = world.system.dead_letters();
 
   world.request(&machine, Start);

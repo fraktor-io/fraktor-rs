@@ -77,6 +77,11 @@ impl TimerPort {
     }
   }
 
+  /// Returns whether `pekko.actor.debug.fsm` is on.
+  pub(super) fn debug_event(&self) -> bool {
+    self.shared.upgrade().is_some_and(|shared| shared.debug_settings().fsm())
+  }
+
   /// Logs a line from the machine at the debug level. `line` is built only when
   /// the level is on.
   pub(super) fn log_debug(&self, line: impl FnOnce() -> String) {

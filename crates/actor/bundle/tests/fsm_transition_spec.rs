@@ -58,8 +58,8 @@ fn sender(spec: &FraktorSpec) -> ActorRef {
 
 // Original: `SendAnyTransitionFSM`, whose transitions all reach the test
 // actor. States and data are both `Int` in the original.
-fn send_any_transition_fsm(probe: ActorRef) -> Fsm<i32, i32> {
-  let mut fsm = Fsm::new();
+fn send_any_transition_fsm(context: &mut ActorContext<'_>, probe: ActorRef) -> Fsm<i32, i32> {
+  let mut fsm = Fsm::new(context);
   let notices = probe;
   fsm.on_transition(move |context: &mut ActorContext<'_>, from: &i32, to: &i32| {
     notices.tell((*from, *to), context.self_ref());
@@ -75,14 +75,14 @@ fn send_any_transition_fsm(probe: ActorRef) -> Fsm<i32, i32> {
   fsm.when(1, |_context: &mut ActorContext<'_>, _view: &FsmView<i32>, _event: &Message, _data: &i32| {
     Some(FsmState::stay())
   });
-  fsm.initialize();
+  fsm.initialize(context);
   fsm
 }
 
 // Original: `MyFSM`, which toggles between 0 and 1 on "tick" and answers
 // the size of its listener set from `whenUnhandled`.
-fn my_fsm(listener_count: Arc<AtomicI32>) -> Fsm<i32, i32> {
-  let mut fsm = Fsm::new();
+fn my_fsm(context: &mut ActorContext<'_>, listener_count: Arc<AtomicI32>) -> Fsm<i32, i32> {
+  let mut fsm = Fsm::new(context);
   fsm.start_with(0, 0);
   fsm.when(0, |_context: &mut ActorContext<'_>, _view: &FsmView<i32>, event: &Message, _data: &i32| {
     match *event.downcast_ref::<&'static str>()? {
@@ -102,15 +102,15 @@ fn my_fsm(listener_count: Arc<AtomicI32>) -> Fsm<i32, i32> {
     listener_count.store(count, Ordering::SeqCst);
     Some(FsmState::stay().replying(count))
   });
-  fsm.initialize();
+  fsm.initialize(context);
   fsm
 }
 
 // Original: `OtherFSM`, which reports the previous and next state data
 // from inside `onTransition` for the (0, 1) and (1, 1) transitions. State 0
 // stays on "stay"; state 1 goes to itself on any event.
-fn other_fsm(probe: ActorRef) -> Fsm<i32, i32> {
-  let mut fsm = Fsm::new();
+fn other_fsm(context: &mut ActorContext<'_>, probe: ActorRef) -> Fsm<i32, i32> {
+  let mut fsm = Fsm::new(context);
   let notices = probe;
   fsm.on_transition_with_data(
     move |context: &mut ActorContext<'_>, from: &i32, to: &i32, previous: &i32, next: &i32| {
@@ -151,7 +151,8 @@ fn does_not_trigger_on_transition_for_stay() {
   let mut spec = FraktorSpec::new(SPEC_SYSTEM_NAME);
   let mut probe = TestProbe::new(spec.system_mut());
   let probe_ref = probe.ref_handle();
-  let fsm = spec.system_mut().actor_of(Props::new(move || send_any_transition_fsm(probe_ref.clone())));
+  let fsm =
+    spec.system_mut().actor_of(Props::with_context(move |context| send_any_transition_fsm(context, probe_ref.clone())));
   // `initialize` reports the move into the initial state.
   let initial: (i32, i32) = probe.expect_msg_type();
   assert_eq!(initial, (0, 0));
@@ -173,7 +174,7 @@ fn notifies_transition_listeners() {
   let probe_ref = probe.ref_handle();
   let counter = Arc::new(AtomicI32::new(-1));
   let shared = counter;
-  let fsm = spec.system_mut().actor_of(Props::new(move || my_fsm(shared.clone())));
+  let fsm = spec.system_mut().actor_of(Props::with_context(move |context| my_fsm(context, shared.clone())));
 
   fsm.tell(SubscribeTransitionCallBack(probe_ref), sender(&spec));
   let current: CurrentState<i32> = probe.expect_msg_type();
@@ -197,7 +198,7 @@ fn does_not_fail_when_a_listener_goes_away() {
   let probe_ref = probe.ref_handle();
   let counter = Arc::new(AtomicI32::new(-1));
   let shared = counter;
-  let fsm = spec.system_mut().actor_of(Props::new(move || my_fsm(shared.clone())));
+  let fsm = spec.system_mut().actor_of(Props::with_context(move |context| my_fsm(context, shared.clone())));
   let forward_target = probe_ref.clone();
   let listener = spec.system_mut().actor_of(Props::new(move || Forwarder { target: forward_target.clone() }));
 
@@ -228,7 +229,7 @@ fn removes_stopped_listeners() {
   let probe_ref = probe.ref_handle();
   let counter = Arc::new(AtomicI32::new(-1));
   let shared = counter;
-  let fsm = spec.system_mut().actor_of(Props::new(move || my_fsm(shared.clone())));
+  let fsm = spec.system_mut().actor_of(Props::with_context(move |context| my_fsm(context, shared.clone())));
   let forward_target = probe_ref.clone();
   let listener = spec.system_mut().actor_of(Props::new(move || Forwarder { target: forward_target.clone() }));
 
@@ -263,7 +264,7 @@ fn makes_previous_and_next_state_data_available_in_on_transition() {
   let mut spec = FraktorSpec::new(SPEC_SYSTEM_NAME);
   let mut probe = TestProbe::new(spec.system_mut());
   let probe_ref = probe.ref_handle();
-  let fsm = spec.system_mut().actor_of(Props::new(move || other_fsm(probe_ref.clone())));
+  let fsm = spec.system_mut().actor_of(Props::with_context(move |context| other_fsm(context, probe_ref.clone())));
 
   fsm.tell("tick", sender(&spec));
   let pair: (i32, i32) = probe.expect_msg_type();
@@ -280,7 +281,7 @@ fn triggers_a_transition_event_when_goto_targets_the_same_state() {
   let forward_target = probe_ref.clone();
   let listener = spec.system_mut().actor_of(Props::new(move || Forwarder { target: forward_target.clone() }));
   let notices = probe_ref;
-  let fsm = spec.system_mut().actor_of(Props::new(move || other_fsm(notices.clone())));
+  let fsm = spec.system_mut().actor_of(Props::with_context(move |context| other_fsm(context, notices.clone())));
 
   fsm.tell(SubscribeTransitionCallBack(listener), sender(&spec));
   let current: CurrentState<i32> = probe.expect_msg_type();
@@ -309,7 +310,7 @@ fn does_not_trigger_a_transition_event_on_stay() {
   let forward_target = probe_ref.clone();
   let listener = spec.system_mut().actor_of(Props::new(move || Forwarder { target: forward_target.clone() }));
   let notices = probe_ref;
-  let fsm = spec.system_mut().actor_of(Props::new(move || other_fsm(notices.clone())));
+  let fsm = spec.system_mut().actor_of(Props::with_context(move |context| other_fsm(context, notices.clone())));
 
   fsm.tell(SubscribeTransitionCallBack(listener), sender(&spec));
   let current: CurrentState<i32> = probe.expect_msg_type();
@@ -330,8 +331,8 @@ fn does_not_leak_next_state_data_outside_on_transition() {
   let probe_ref = probe.ref_handle();
   let slot: Arc<Mutex<Option<Arc<i32>>>> = Arc::new(Mutex::new(None));
   let slot_in_fsm = slot.clone();
-  let fsm = spec.system_mut().actor_of(Props::new(move || {
-    let mut fsm: Fsm<i32, Arc<i32>> = Fsm::new();
+  let fsm = spec.system_mut().actor_of(Props::with_context(move |context| {
+    let mut fsm: Fsm<i32, Arc<i32>> = Fsm::new(context);
     let notices = probe_ref.clone();
     fsm.on_transition_with_data(
       move |context: &mut ActorContext<'_>, _from: &i32, _to: &i32, previous: &Arc<i32>, next: &Arc<i32>| {

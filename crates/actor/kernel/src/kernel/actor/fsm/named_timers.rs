@@ -24,7 +24,6 @@
 use alloc::collections::BTreeMap;
 use alloc::format;
 use alloc::string::String;
-use alloc::vec::Vec;
 use core::mem;
 use core::time::Duration;
 
@@ -52,41 +51,16 @@ struct NamedTimer {
   reservation: Arc<dyn Cancellable>,
 }
 
-/// What the constructor of a machine asked of its timers.
-///
-/// Pekko's constructor reaches the scheduler through the actor's context. The
-/// recipe that builds a machine here has no context yet, so its calls wait for
-/// the start of the actor, which carries them out in their order.
-pub(super) enum ConstructorCall {
-  Start {
-    name: String,
-    message: Message,
-    delay: Duration,
-    mode: FsmTimerMode,
-  },
-  Cancel {
-    name: String,
-  },
-  /// `initialize` found no state function for the initial state. That ends the
-  /// timers started before it.
-  MissingInitialState,
-}
-
-enum Stage {
-  Construction(Vec<ConstructorCall>),
-  Running(TimerPort),
-}
-
 /// The named timers of one instance of a machine.
 ///
 /// Dropping them cancels nothing. An instance whose constructor or start fails
 /// leaves its timers running in Pekko too, and their messages find a stopped
 /// actor.
 pub(super) struct NamedTimers {
+  port: TimerPort,
   owner: TimerOwnerId,
   generation: u64,
   timers: BTreeMap<String, NamedTimer>,
-  stage: Stage,
   /// Whether the machine is a `LoggingFSM` whose `debugEvent` is on.
   debug_event: bool,
   #[cfg(feature = "test-support")]
@@ -94,36 +68,33 @@ pub(super) struct NamedTimers {
 }
 
 impl NamedTimers {
-  pub(super) fn new() -> Self {
+  pub(super) fn new(port: TimerPort) -> Self {
     Self {
+      port,
       owner: TimerOwnerId::new(),
       generation: 0,
       timers: BTreeMap::new(),
-      stage: Stage::Construction(Vec::new()),
       debug_event: false,
       #[cfg(feature = "test-support")]
       watcher: None,
     }
   }
 
-  /// Reports every timer that starts or ends to `watcher`.
+  /// Reports the timers that run and every one that starts or ends from now on
+  /// to `watcher`.
   #[cfg(feature = "test-support")]
   pub(super) fn report_to(&mut self, watcher: TimerWatcher) {
+    for name in self.timers.keys() {
+      watcher(name, true);
+    }
     self.watcher = Some(watcher);
   }
 
-  /// Sets whether each start and cancel is logged.
-  pub(super) fn set_debug_event(&mut self, debug_event: bool) {
-    self.debug_event = debug_event;
-  }
-
-  /// Gives the timers their way to the scheduler, and returns what the
-  /// constructor asked for, in its order.
-  pub(super) fn connect(&mut self, port: TimerPort) -> Vec<ConstructorCall> {
-    match mem::replace(&mut self.stage, Stage::Running(port)) {
-      | Stage::Construction(calls) => calls,
-      | Stage::Running(_) => Vec::new(),
-    }
+  /// Logs each start and cancel from now on when `pekko.actor.debug.fsm` is
+  /// on, and returns whether it is.
+  pub(super) fn read_debug_event(&mut self) -> bool {
+    self.debug_event = self.port.debug_event();
+    self.debug_event
   }
 
   /// Starts a timer under `name`, in the place of the one that runs.
@@ -136,14 +107,8 @@ impl NamedTimers {
   /// old timer is cancelled by then and still has its place in the table, so
   /// [`is_active`](Self::is_active) keeps answering `true` for it.
   pub(super) fn start(&mut self, name: &str, message: Message, delay: Duration, mode: FsmTimerMode) {
-    let port = match &mut self.stage {
-      | Stage::Construction(calls) => {
-        return calls.push(ConstructorCall::Start { name: name.into(), message, delay, mode })
-      },
-      | Stage::Running(port) => port,
-    };
     if self.debug_event {
-      port.log_debug(|| {
+      self.port.log_debug(|| {
         let repeating = if mode == FsmTimerMode::Single { "" } else { "repeating " };
         format!("setting {repeating}timer '{name}'/{}: {}", finite_duration_text(delay), message.display_text())
       });
@@ -161,7 +126,7 @@ impl NamedTimers {
     } else {
       Message::new(FsmTimerMark::Named { owner: self.owner.clone(), name: name.into(), generation, mode, message })
     };
-    let reservation = port.schedule(message, delay, mode).unwrap_or_else(|refusal| panic!("{refusal}"));
+    let reservation = self.port.schedule(message, delay, mode).unwrap_or_else(|refusal| panic!("{refusal}"));
     self.timers.insert(name.into(), NamedTimer { generation, reservation });
     #[cfg(feature = "test-support")]
     self.report(name, true);
@@ -170,13 +135,8 @@ impl NamedTimers {
   /// Cancels the timer under `name`, if any (`cancelTimer`,
   /// `FSM.scala:611-618`).
   pub(super) fn cancel(&mut self, name: &str) {
-    match &mut self.stage {
-      | Stage::Construction(calls) => return calls.push(ConstructorCall::Cancel { name: name.into() }),
-      | Stage::Running(port) => {
-        if self.debug_event {
-          port.log_debug(|| format!("canceling timer '{name}'"));
-        }
-      },
+    if self.debug_event {
+      self.port.log_debug(|| format!("canceling timer '{name}'"));
     }
     if let Some(timer) = self.timers.remove(name) {
       timer.reservation.cancel();
@@ -194,20 +154,9 @@ impl NamedTimers {
     }
   }
 
-  /// Ends the timers for an initial state that `initialize` found missing.
-  pub(super) fn end_for_missing_initial_state(&mut self) {
-    match &mut self.stage {
-      | Stage::Construction(calls) => calls.push(ConstructorCall::MissingInitialState),
-      | Stage::Running(_) => self.cancel_all(),
-    }
-  }
-
   /// Returns whether a timer has its place under `name` (`isTimerActive`).
   pub(super) fn is_active(&self, name: &str) -> bool {
-    match &self.stage {
-      | Stage::Construction(calls) => calls.iter().rev().find_map(|call| call.leaves_active(name)).unwrap_or(false),
-      | Stage::Running(_) => self.timers.contains_key(name),
-    }
+    self.timers.contains_key(name)
   }
 
   /// Returns whether a message of the timer `name` still counts, which a
@@ -227,18 +176,6 @@ impl NamedTimers {
   fn report(&self, name: &str, active: bool) {
     if let Some(watcher) = &self.watcher {
       watcher(name, active);
-    }
-  }
-}
-
-impl ConstructorCall {
-  /// Returns whether a timer runs under `name` after this call, or `None` when
-  /// the call leaves that to the calls before it.
-  fn leaves_active(&self, name: &str) -> Option<bool> {
-    match self {
-      | Self::Start { name: started, .. } => (started == name).then_some(true),
-      | Self::Cancel { name: cancelled } => (cancelled == name).then_some(false),
-      | Self::MissingInitialState => Some(false),
     }
   }
 }

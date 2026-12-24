@@ -54,8 +54,13 @@ fn word(event: &Message) -> Option<&'static str> {
   event.downcast_ref::<&'static str>().copied()
 }
 
-fn machine(and_then_calls: Arc<AtomicI64>, fell_through: Arc<AtomicI64>, handle: FsmHandle<i32, i32>) -> Fsm<i32, i32> {
-  let mut fsm: Fsm<i32, i32> = Fsm::new();
+fn machine(
+  context: &mut ActorContext<'_>,
+  and_then_calls: Arc<AtomicI64>,
+  fell_through: Arc<AtomicI64>,
+  handle: FsmHandle<i32, i32>,
+) -> Fsm<i32, i32> {
+  let mut fsm: Fsm<i32, i32> = Fsm::new(context);
   fsm.start_with(0, 0);
   fsm.when(
     0,
@@ -95,7 +100,9 @@ impl World {
     let fell_through = Arc::new(AtomicI64::new(0));
     let handle = FsmHandle::new();
     let (calls, fell, machine_handle) = (and_then_calls.clone(), fell_through.clone(), handle.clone());
-    let fsm = system.actor_of(Props::new(move || machine(calls.clone(), fell.clone(), machine_handle.clone())));
+    let fsm = system.actor_of(Props::with_context(move |context| {
+      machine(context, calls.clone(), fell.clone(), machine_handle.clone())
+    }));
     system.run_until_idle();
     Self { system, fsm, handle, and_then_calls, fell_through }
   }

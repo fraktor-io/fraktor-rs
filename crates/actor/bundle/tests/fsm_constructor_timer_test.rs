@@ -14,24 +14,31 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-// RED tests for #1209 (docs/pekko-differences.md row 186):
-// Pekko v2.0.0 `FSM.scala:553` (`startTimerWithFixedDelay`), `:593`
-// (`startSingleTimer`), `:611` (`cancelTimer`), and `:690-701` (`initialize`)
-// allow starting and cancelling named timers directly on `Fsm` outside state
-// functions and transition handlers (e.g. in the actor constructor before
-// `initialize()`, or even without calling `initialize()`).
+//! What a machine does in its constructor (#1209, #1688, #2761).
+//!
+//! In Pekko v2.0.0 the constructor has the context of the actor
+//! (`actor/ActorCell.scala:641-645`, `actor/Actor.scala:499-507`). So
+//! `startTimer` and `cancelTimer` (`actor/FSM.scala:596-618`) reach the
+//! scheduler at the call, and `initialize` (`actor/FSM.scala:700-701`) makes its
+//! transition there.
 
 use fraktor_testkit::test_kit_extension::TestTimeFactor;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use crate::support::SteppedScheduler;
 use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_kernel::kernel::{
   actor::actor_system::ActorSystem,
   actor::{
+    actor_ref::ActorRef,
+    dead_letter::DeadLetter,
     fsm::{Fsm, FsmState, StateTimeout},
+    scheduler::Scheduler,
+    setup::{ActorSystemSetup, SchedulerSetup},
     Props,
   },
+  event::EventClass,
   message::Message,
 };
 
@@ -48,9 +55,9 @@ fn fsm_must_allow_starting_and_cancelling_named_timers_in_constructor_before_ini
   let received_in_actor = Arc::clone(&received);
 
   let mut system = ActorSystem::new("FsmConstructorTimers", Arc::new(ChannelBoundary::new()));
-  let props = Props::new(move || {
+  let props = Props::with_context(move |context| {
     let received = Arc::clone(&received_in_actor);
-    let mut fsm = Fsm::new();
+    let mut fsm = Fsm::new(context);
     fsm.start_with(State::Idle, ());
     fsm.when(State::Idle, move |_ctx, _view, message, ()| {
       if let Some(&text) = message.downcast_ref::<&'static str>() {
@@ -65,7 +72,7 @@ fn fsm_must_allow_starting_and_cancelling_named_timers_in_constructor_before_ini
     fsm.cancel_timer("C");
     assert!(fsm.is_timer_active("T"));
     assert!(!fsm.is_timer_active("C"));
-    fsm.initialize();
+    fsm.initialize(context);
     fsm
   });
 
@@ -90,9 +97,9 @@ fn fsm_must_allow_starting_named_timer_in_constructor_without_calling_initialize
   let received_in_actor = Arc::clone(&received);
 
   let mut system = ActorSystem::new("FsmConstructorTimerNoInit", Arc::new(ChannelBoundary::new()));
-  let props = Props::new(move || {
+  let props = Props::with_context(move |context| {
     let received = Arc::clone(&received_in_actor);
-    let mut fsm = Fsm::new();
+    let mut fsm = Fsm::new(context);
     fsm.start_with(State::Idle, ());
     fsm.when(State::Idle, move |_ctx, _view, message, ()| {
       if let Some(&text) = message.downcast_ref::<&'static str>() {
@@ -128,11 +135,11 @@ fn fsm_transition_handler_registered_after_initialize_must_not_hear_initial_tran
   let transitions_in_actor = Arc::clone(&transitions);
 
   let mut system = ActorSystem::new("FsmLateTransitionHandler", Arc::new(ChannelBoundary::new()));
-  let props = Props::new(move || {
+  let props = Props::with_context(move |context| {
     let before = Arc::clone(&transitions_in_actor);
     let after = Arc::clone(&transitions_in_actor);
     let after_view = Arc::clone(&transitions_in_actor);
-    let mut fsm = Fsm::new();
+    let mut fsm = Fsm::new(context);
     fsm.start_with(State::Idle, 10_i32);
     fsm.when(State::Idle, |_ctx, _view, message, _data| {
       if message.downcast_ref::<&'static str>() == Some(&"go") {
@@ -144,7 +151,7 @@ fn fsm_transition_handler_registered_after_initialize_must_not_hear_initial_tran
     fsm.on_transition_with_data(move |_ctx, from, to, prev, next| {
       before.lock().unwrap().push(("before", *from, *to, *prev, *next));
     });
-    fsm.initialize();
+    fsm.initialize(context);
     fsm.on_transition_with_data(move |_ctx, from, to, prev, next| {
       after.lock().unwrap().push(("after", *from, *to, *prev, *next));
     });
@@ -184,9 +191,9 @@ fn fsm_state_timeout_registered_after_initialize_must_not_arm_on_initial_transit
   let timeouts_in_actor = Arc::clone(&timeouts);
 
   let mut system = ActorSystem::new("FsmLateStateTimeout", Arc::new(ChannelBoundary::new()));
-  let props = Props::new(move || {
+  let props = Props::with_context(move |context| {
     let timeouts = Arc::clone(&timeouts_in_actor);
-    let mut fsm = Fsm::new();
+    let mut fsm = Fsm::new(context);
     fsm.start_with(State::Idle, ());
     fsm.when(State::Idle, move |_ctx, _view, message, ()| {
       if message.downcast_ref::<StateTimeout>().is_some() {
@@ -198,7 +205,7 @@ fn fsm_state_timeout_registered_after_initialize_must_not_arm_on_initial_transit
       }
       None
     });
-    fsm.initialize();
+    fsm.initialize(context);
     let timeout = TestTimeFactor::from_env().dilated(Duration::from_millis(20));
     fsm.when_with_state_timeout(State::Idle, Some(timeout), |_ctx, _view, _message, ()| None);
     fsm
@@ -242,11 +249,11 @@ fn fsm_start_with_after_initialize_must_not_change_initial_transition_state_and_
   let observed_in_actor = Arc::clone(&observed_state);
 
   let mut system = ActorSystem::new("FsmLateStartWith", Arc::new(ChannelBoundary::new()));
-  let props = Props::new(move || {
+  let props = Props::with_context(move |context| {
     let transitions = Arc::clone(&transitions_in_actor);
     let observed_idle = Arc::clone(&observed_in_actor);
     let observed_active = Arc::clone(&observed_in_actor);
-    let mut fsm = Fsm::new();
+    let mut fsm = Fsm::new(context);
     fsm.start_with(State::Idle, 10_i32);
     fsm.when(State::Idle, move |_ctx, _view, message, data| {
       if message.downcast_ref::<&'static str>() == Some(&"probe") {
@@ -265,7 +272,7 @@ fn fsm_start_with_after_initialize_must_not_change_initial_transition_state_and_
     fsm.on_transition_with_data(move |_ctx, from, to, prev, next| {
       transitions.lock().unwrap().push((*from, *to, *prev, *next));
     });
-    fsm.initialize();
+    fsm.initialize(context);
     fsm.start_with(State::Active, 99_i32);
     fsm
   });
@@ -287,4 +294,114 @@ fn fsm_start_with_after_initialize_must_not_change_initial_transition_state_and_
   );
   let terminated = system.terminate();
   drop(terminated);
+}
+
+const DELAY: Duration = Duration::from_millis(100);
+
+/// A system whose timers come due when the test moves the clock of the scheduler.
+fn stepped_system(name: &str) -> (ActorSystem, Arc<SteppedScheduler>) {
+  let scheduler = SteppedScheduler::new();
+  let supplied = Arc::clone(&scheduler);
+  let setup = SchedulerSetup::new(move || Arc::clone(&supplied) as Arc<dyn Scheduler>);
+  let setup = ActorSystemSetup::empty().with_setup(setup);
+  (ActorSystem::with_setup(name, Arc::new(ChannelBoundary::new()), setup), scheduler)
+}
+
+/// The recipients of the dead letters from here on.
+fn recipients_of_dead_letters(system: &mut ActorSystem) -> Arc<Mutex<Vec<ActorRef>>> {
+  let recipients = Arc::new(Mutex::new(Vec::new()));
+  let noted = Arc::clone(&recipients);
+  let listener = system.function_ref("dead-letters", move |_, message| {
+    if let Some(letter) = message.downcast_ref::<DeadLetter>() {
+      noted.lock().unwrap().push(letter.recipient().clone());
+    }
+  });
+  assert!(system.event_stream().subscribe(Some(listener), EventClass::of::<DeadLetter>()));
+  recipients
+}
+
+#[test]
+fn a_timer_outlives_the_failure_of_the_constructor_that_started_it() {
+  let (mut system, scheduler) = stepped_system("FsmConstructorFailsAfterTimer");
+  let dead = recipients_of_dead_letters(&mut system);
+  let actor = system.actor_of(Props::with_context(|context| -> Fsm<State, ()> {
+    let mut fsm = Fsm::new(context);
+    fsm.start_with(State::Idle, ());
+    fsm.start_single_timer("T", Message::new("fired"), DELAY);
+    panic!("the constructor fails after it has started a timer")
+  }));
+  system.run_until_idle();
+  assert!(system.is_actor_terminated(&actor));
+
+  scheduler.advance_until(DELAY);
+  system.run_until_idle();
+  assert_eq!(*dead.lock().unwrap(), [actor], "the timer fires and finds no actor");
+}
+
+#[test]
+fn a_constructor_timer_that_comes_due_is_ahead_of_a_later_message() {
+  let (mut system, scheduler) = stepped_system("FsmConstructorTimerFirst");
+  let heard = Arc::new(Mutex::new(Vec::new()));
+  let (time, heard_by_actor) = (Arc::clone(&scheduler), Arc::clone(&heard));
+  let _actor = system.actor_of(Props::with_context(move |context| {
+    let heard = Arc::clone(&heard_by_actor);
+    let mut fsm = Fsm::new(context);
+    fsm.start_with(State::Idle, ());
+    fsm.when(State::Idle, move |_ctx, _view, message, ()| {
+      heard.lock().unwrap().extend(message.downcast_ref::<&'static str>().copied());
+      Some(FsmState::stay())
+    });
+    fsm.start_single_timer("T", Message::new("timer"), DELAY);
+    time.advance_until(DELAY);
+    context.self_ref().tell("message", context.dead_letters());
+    fsm
+  }));
+  system.run_until_idle();
+  scheduler.advance_until(DELAY * 2);
+  system.run_until_idle();
+  assert_eq!(*heard.lock().unwrap(), ["timer", "message"]);
+}
+
+#[test]
+fn an_initialize_stands_when_its_constructor_fails_afterwards() {
+  let (mut system, scheduler) = stepped_system("FsmConstructorFailsAfterInitialize");
+  let dead = recipients_of_dead_letters(&mut system);
+  let moves = Arc::new(Mutex::new(Vec::new()));
+  let moves_in_actor = Arc::clone(&moves);
+  let actor = system.actor_of(Props::with_context(move |context| -> Fsm<State, ()> {
+    let moves = Arc::clone(&moves_in_actor);
+    let mut fsm = Fsm::new(context);
+    fsm.start_with(State::Idle, ());
+    fsm.when_with_state_timeout(State::Idle, Some(DELAY), |_ctx, _view, _message, ()| None);
+    fsm.on_transition(move |_ctx, from, to| moves.lock().unwrap().push((*from, *to)));
+    fsm.initialize(context);
+    panic!("the constructor fails after `initialize`")
+  }));
+  system.run_until_idle();
+  assert!(system.is_actor_terminated(&actor));
+  assert_eq!(*moves.lock().unwrap(), [(State::Idle, State::Idle)], "the handler heard the initial transition");
+
+  scheduler.advance_until(DELAY);
+  system.run_until_idle();
+  assert_eq!(*dead.lock().unwrap(), [actor], "the state timeout fires and finds no actor");
+}
+
+#[test]
+fn initialize_makes_its_transition_before_the_constructor_goes_on() {
+  let (mut system, scheduler) = stepped_system("FsmConstructorInitializeOrder");
+  let steps = Arc::new(Mutex::new(Vec::new()));
+  let (booked, steps_in_actor) = (Arc::clone(&scheduler), Arc::clone(&steps));
+  let _actor = system.actor_of(Props::with_context(move |context| {
+    let heard = Arc::clone(&steps_in_actor);
+    let mut fsm = Fsm::new(context);
+    fsm.start_with(State::Idle, ());
+    fsm.when_with_state_timeout(State::Idle, Some(DELAY), |_ctx, _view, _message, ()| None);
+    fsm.on_transition(move |_ctx, _from, _to| heard.lock().unwrap().push("transition"));
+    fsm.initialize(context);
+    steps_in_actor.lock().unwrap().push("after initialize");
+    assert_eq!(booked.scheduled(), [(0, DELAY)], "the state timeout stands");
+    fsm
+  }));
+  system.run_until_idle();
+  assert_eq!(*steps.lock().unwrap(), ["transition", "after initialize"]);
 }

@@ -303,6 +303,8 @@ scenarios:
     rust_tests:
       - crates/actor/bundle/tests/fsm_constructor_timer_test.rs::fsm_must_allow_starting_and_cancelling_named_timers_in_constructor_before_initialize
       - crates/actor/bundle/tests/fsm_constructor_timer_test.rs::fsm_must_allow_starting_named_timer_in_constructor_without_calling_initialize
+      - crates/actor/bundle/tests/fsm_constructor_timer_test.rs::a_timer_outlives_the_failure_of_the_constructor_that_started_it
+      - crates/actor/bundle/tests/fsm_constructor_timer_test.rs::a_constructor_timer_that_comes_due_is_ahead_of_a_later_message
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/actor/FSM.scala:593-618
       - actor/src/main/scala/org/apache/pekko/actor/FSM.scala:700-702
@@ -363,6 +365,8 @@ scenarios:
       - crates/actor/bundle/tests/fsm_constructor_timer_test.rs::fsm_transition_handler_registered_after_initialize_must_not_hear_initial_transition
       - crates/actor/bundle/tests/fsm_constructor_timer_test.rs::fsm_state_timeout_registered_after_initialize_must_not_arm_on_initial_transition
       - crates/actor/bundle/tests/fsm_constructor_timer_test.rs::fsm_start_with_after_initialize_must_not_change_initial_transition_state_and_data
+      - crates/actor/bundle/tests/fsm_constructor_timer_test.rs::an_initialize_stands_when_its_constructor_fails_afterwards
+      - crates/actor/bundle/tests/fsm_constructor_timer_test.rs::initialize_makes_its_transition_before_the_constructor_goes_on
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/actor/FSM.scala:691-702
       - actor/src/main/scala/org/apache/pekko/actor/FSM.scala:886-913
