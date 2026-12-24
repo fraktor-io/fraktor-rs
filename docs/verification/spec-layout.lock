@@ -341,7 +341,6 @@ crates/persistence/adaptor-tokio/specs/persistence_supervised_runtime_stop.qnt
 crates/persistence/adaptor-tokio/specs/persistence_tokio_driver.qnt
 crates/persistence/bundle/specs/persistence_bundle_stop.qnt
 crates/persistence/bundle/specs/persistence_journal_plugin_contract.qnt
-crates/persistence/bundle/specs/persistence_operation_timeouts.qnt
 crates/persistence/bundle/specs/persistence_plugin_lookup_contract.qnt
 crates/persistence/bundle/specs/tokio_persistence_bundle_cancel.qnt
 crates/persistence/domain/specs/persistence_effector.qnt

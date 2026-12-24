@@ -25,7 +25,7 @@ mod replay_pager;
 mod writer_history;
 
 pub(crate) use admission::Admission;
-pub use collect_replay::{collect_replay, ReplayResult};
+pub use collect_replay::{collect_replay, collect_replay_with_progress, ReplayResult};
 pub use replay_failure::ReplayFailure;
 pub use replay_filter::ReplayFilter;
 pub use replay_filter_mode::ReplayFilterMode;

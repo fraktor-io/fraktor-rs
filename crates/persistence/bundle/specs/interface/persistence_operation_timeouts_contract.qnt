@@ -15,15 +15,16 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-// Time limits of the storage calls that go through the Tokio supervisor (#2420).
+// Time limits of the storage calls that go through the Tokio supervisor (#2420, #2674).
 //
 // Pekko v2.0.0 sources (persistence/src/main):
 // - resources/reference.conf:127 recovery-event-timeout 30 s, :131 journal call-timeout 10 s,
 //   :192 snapshot call-timeout 20 s, :232 durable state recovery-timeout 30 s
 // - journal/AsyncWriteJournal.scala:219, 257-258, 428 (read of the highest number, write, delete)
 // - snapshot/SnapshotStore.scala:55, 68, 88, 109 (load, save, delete)
-// - Eventsourced.scala:638-641, 758-763 (the recovering actor counts the snapshot load and the replay from its
-//   request), journal/AsyncWriteJournal.scala:348-358 (the journal limits the read of the highest number, and
+// - Eventsourced.scala:638-641, 758-763, 773-776, 810-821 (the recovering actor starts a repeating
+//   timer for replay that resets whenever an event arrived in the interval),
+//   journal/AsyncWriteJournal.scala:348-358 (the journal limits the read of the highest number, and
 //   not the replay)
 // - Eventsourced.scala:640, 719, 727, 762, 782, 808-816 (a recovery that fails or times out stops the
 //   actor), :901-908 (a write that fails stops the actor)
@@ -32,7 +33,6 @@
 //
 // Deliberate differences:
 // - The direct calls of both bundles have no default limit, because they would drop the work of the store (#2511).
-// - A replay limit covers one page. Pekko starts it again with each interval of 30 s that brought an event.
 // - There is no circuit breaker state: a failed call does not make later calls fail at once.
 module persistence_operation_timeouts {
   type Action =
@@ -42,13 +42,15 @@ module persistence_operation_timeouts {
     // A call that blocks its thread keeps the later calls to the journal waiting.
     | BlockJournal
     | ReleaseJournal
+    | ReplayEvent({ id: str })
     | Tick
     | Answer({ id: str })
     | RunActor({ kind: str })
 
   // `timer` is what the supervisor counts for the call itself. `served` is the time since the store received the
-  // call, and `age` the time since the request.
-  type Call = { kind: str, timer: int, served: int, age: int }
+  // call, `age` the time since the request, `intervalAge` the elapsed time in the current recovery interval, and
+  // `seenInInterval` whether a replayed event arrived in this interval.
+  type Call = { kind: str, timer: int, served: int, age: int, intervalAge: int, seenInInterval: bool }
 
   var lastAction: Action
   var unlimited: bool
@@ -80,6 +82,8 @@ module persistence_operation_timeouts {
   def recoveryLimit(kind: str): int = if (unlimited) 0 else pekkoRecoveryLimit(kind)
 
   pure def isReached(limit: int, time: int): bool = limit > 0 and time >= limit
+  pure def replayIntervalResets(call: Call, limit: int, nextInterval: int): bool =
+    call.kind == "replay" and isReached(limit, nextInterval) and call.seenInInterval
 
   def isRunning(id: str): bool = phases.get(id) == "running"
   // A waiting call is behind the blocked call of the journal.
@@ -89,7 +93,7 @@ module persistence_operation_timeouts {
     unlimited' = noLimits,
     journalBlocked' = false,
     now' = 0,
-    calls' = IDS.mapBy(_ => { kind: "none", timer: 0, served: 0, age: 0 }),
+    calls' = IDS.mapBy(_ => { kind: "none", timer: 0, served: 0, age: 0, intervalAge: 0, seenInInterval: false }),
     phases' = IDS.mapBy(_ => "none"),
     actor' = "none",
     actorKind' = "none",
@@ -101,7 +105,7 @@ module persistence_operation_timeouts {
   action submit(id: str, kind: str): bool = all {
     phases.get(id) == "none",
     lastAction' = Submit({ id: id, kind: kind }),
-    calls' = calls.set(id, { kind: kind, timer: 0, served: 0, age: 0 }),
+    calls' = calls.set(id, { kind: kind, timer: 0, served: 0, age: 0, intervalAge: 0, seenInInterval: false }),
     phases' = phases.set(id, if (journalBlocked and kind.in(JOURNAL)) "waiting" else "running"),
     unlimited' = unlimited, journalBlocked' = journalBlocked, now' = now, actor' = actor, actorKind' = actorKind,
   }
@@ -122,6 +126,16 @@ module persistence_operation_timeouts {
     unlimited' = unlimited, now' = now, calls' = calls, actor' = actor, actorKind' = actorKind,
   }
 
+  // A replayed event arrives for an in-flight replay, keeping the repeating timer alive for the next interval.
+  action replayEvent(id: str): bool = all {
+    isRunning(id),
+    calls.get(id).kind == "replay",
+    lastAction' = ReplayEvent({ id: id }),
+    calls' = calls.set(id, { ...calls.get(id), seenInInterval: true }),
+    phases' = phases,
+    unlimited' = unlimited, journalBlocked' = journalBlocked, now' = now, actor' = actor, actorKind' = actorKind,
+  }
+
   // The calls run side by side, each with its own limits.
   action tick = all {
     IDS.exists(isOpen) and now < 60,
@@ -129,14 +143,26 @@ module persistence_operation_timeouts {
     now' = now + TICK,
     calls' = IDS.mapBy(id =>
       val call = calls.get(id)
-      if (isRunning(id)) { ...call, timer: call.timer + TICK, served: call.served + TICK, age: call.age + TICK }
-      else if (isOpen(id)) { ...call, age: call.age + TICK }
-      else call
+      val nextInterval = call.intervalAge + TICK
+      val replayResets = replayIntervalResets(call, recoveryLimit(call.kind), nextInterval)
+      if (isRunning(id)) {
+        ...call,
+        timer: call.timer + TICK,
+        served: call.served + TICK,
+        age: call.age + TICK,
+        intervalAge: if (replayResets) 0 else nextInterval,
+        seenInInterval: if (replayResets) false else call.seenInInterval,
+      } else if (isOpen(id)) {
+        ...call,
+        age: call.age + TICK,
+        intervalAge: nextInterval,
+      } else call
     ),
     phases' = IDS.mapBy(id =>
       val call = calls.get(id)
       val callEnds = isRunning(id) and isReached(callLimit(call.kind), call.timer + TICK)
-      val recoveryEnds = isOpen(id) and isReached(recoveryLimit(call.kind), call.age + TICK)
+      val replayResets = replayIntervalResets(call, recoveryLimit(call.kind), call.intervalAge + TICK)
+      val recoveryEnds = isOpen(id) and isReached(recoveryLimit(call.kind), call.intervalAge + TICK) and not(replayResets)
       if (callEnds or recoveryEnds) "timedOut" else phases.get(id)
     ),
     unlimited' = unlimited, journalBlocked' = journalBlocked, actor' = actor, actorKind' = actorKind,
@@ -168,6 +194,7 @@ module persistence_operation_timeouts {
       submit(id, kind),
       blockJournal,
       releaseJournal,
+      replayEvent(id),
       tick,
       answer(id),
       runActor(actorCall),
@@ -181,16 +208,16 @@ module persistence_operation_timeouts {
     val call = calls.get(id)
     (not(unlimited) and isOpen(id)) implies and {
       not(isReached(pekkoCallLimit(call.kind), call.served)),
-      not(isReached(pekkoRecoveryLimit(call.kind), call.age)),
+      not(isReached(pekkoRecoveryLimit(call.kind), call.intervalAge)),
     }
   )
   // The limit of a call counts from the moment when the store receives it, and the limit of a recovery step from its
-  // request, whatever else is open.
+  // request (or from the last repeating interval reset for replay), whatever else is open.
   val fullLimit = calledIds.forall(id =>
     val call = calls.get(id)
     phases.get(id) == "timedOut" implies or {
       isReached(pekkoCallLimit(call.kind), call.served),
-      isReached(pekkoRecoveryLimit(call.kind), call.age),
+      isReached(pekkoRecoveryLimit(call.kind), call.intervalAge) and not(call.seenInInterval),
     }
   )
   val unlimitedNeverTimesOut = unlimited implies calledIds.forall(id => phases.get(id) != "timedOut")
@@ -250,4 +277,22 @@ module persistence_operation_timeouts {
     .then(runActor("loadSnapshot")).then(runActor("readHighest")).then(runActor("replay"))
     .then(runActor("write")).then(runActor("saveSnapshot"))
     .expect(actor == "ready" and now == 90)
+
+  // A replay that delivers an event at t=20s survives the 30s tick.
+  run replayEventSurvivesIntervalTest = init
+    .then(submit("a", "replay"))
+    .then(4.reps(_ => tick))
+    .then(replayEvent("a"))
+    .then(2.reps(_ => tick))
+    .expect(invariant and isRunning("a") and now == 30)
+
+  // A replay that delivers an event at t=20s survives the 30s tick and times out at t=60s if idle.
+  run replayRepeatingTimerTest = init
+    .then(submit("a", "replay"))
+    .then(4.reps(_ => tick))
+    .then(replayEvent("a"))
+    .then(2.reps(_ => tick))
+    .expect(invariant and isRunning("a") and now == 30)
+    .then(6.reps(_ => tick))
+    .expect(invariant and phases.get("a") == "timedOut" and now == 60)
 }

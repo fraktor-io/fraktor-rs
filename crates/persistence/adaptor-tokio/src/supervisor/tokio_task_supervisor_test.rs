@@ -17,18 +17,19 @@
 //! Unit regression tests for `TokioTaskSupervisor` zero-timeout priority and reply correlation.
 
 use std::{
-  future::{ready, Ready},
+  future::{pending, ready, Future, Ready},
+  pin::Pin,
   time::Duration,
 };
 
 use fraktor_persistence_port::{
-  journal::{JournalError, JournalPort, JournalWriteBatch, RecoveryCallback, WriteResult},
+  journal::{JournalError, JournalPort, JournalRecord, JournalWriteBatch, RecoveryCallback, WriteResult},
   PersistencePluginId,
 };
 use fraktor_persistence_testkit as _;
 use tokio::{
   sync::{oneshot, watch},
-  time::Instant,
+  time::{sleep, Instant},
 };
 
 use crate::{
@@ -70,7 +71,7 @@ impl JournalPort for ReadyJournal {
 }
 
 fn call_limit(call: Option<Duration>) -> Limits {
-  Limits { call, requested: Instant::now(), recovery: None }
+  Limits { call, requested: Instant::now(), recovery: None, replay_progress: None }
 }
 
 /// A call that the plugin has received, with the sender of its response.
@@ -142,4 +143,119 @@ async fn recv_reply_for_matches_target_request_and_buffers_earlier_replies() {
   assert_eq!((reply1.session_id, reply1.request_id), (s1, r1));
   assert_eq!(reply1.outcome, Ok(TokioPersistenceResponse::ReadHighestSequenceNr(Ok(11))));
   assert_eq!(sup.in_flight_count(), 0);
+}
+
+struct PacedReplayJournal {
+  /// Delays before emitting each event, and whether to finish after the last event (true) or stall (false).
+  delays: Vec<Duration>,
+  finish_after: Option<Duration>,
+}
+
+impl JournalPort for PacedReplayJournal {
+  type DeleteFuture<'a> = Ready<Result<(), JournalError>>;
+  type HighestSeqNrFuture<'a> = Ready<Result<u64, JournalError>>;
+  type ReplayFuture<'a> = Pin<Box<dyn Future<Output = Result<(), JournalError>> + Send + 'a>>;
+  type WriteFuture<'a> = Ready<WriteResult>;
+
+  fn write_messages(&self, batches: Vec<JournalWriteBatch>) -> Self::WriteFuture<'_> {
+    ready(Ok(vec![Ok(()); batches.len()]))
+  }
+
+  fn replay_messages<'a>(
+    &'a self,
+    persistence_id: &'a str,
+    _: u64,
+    _: u64,
+    _: u64,
+    mut recovery_callback: RecoveryCallback,
+  ) -> Self::ReplayFuture<'a> {
+    let pid = persistence_id.to_owned();
+    let delays = self.delays.clone();
+    let finish_after = self.finish_after;
+    Box::pin(async move {
+      for (idx, delay) in delays.into_iter().enumerate() {
+        sleep(delay).await;
+        recovery_callback(JournalRecord {
+          persistence_id: pid.clone(),
+          sequence_nr: (idx + 1) as u64,
+          payload: vec![(idx + 1) as u8],
+          serializer_id: 1,
+          manifest: String::new(),
+          adapter_manifest: String::new(),
+          writer_uuid: "w".into(),
+          timestamp_millis: 0,
+          tags: Vec::new(),
+          deleted: false,
+        })?;
+      }
+      match finish_after {
+        | Some(tail) => {
+          sleep(tail).await;
+          Ok(())
+        },
+        | None => pending().await,
+      }
+    })
+  }
+
+  fn delete_messages_to<'a>(&'a self, _: &'a str, _: u64) -> Self::DeleteFuture<'a> {
+    ready(Ok(()))
+  }
+
+  fn read_highest_sequence_nr<'a>(&'a self, _: &'a str, from_seq: u64) -> Self::HighestSeqNrFuture<'a> {
+    ready(Ok(from_seq))
+  }
+}
+
+#[tokio::test(start_paused = true)]
+async fn replay_repeating_timer_resets_when_events_arrive_and_times_out_on_idle_interval() {
+  // Case 1: events arrive at t=20s and t=40s, replay completes at t=50s (total > 30s, every interval saw an event).
+  let j_id = PersistencePluginId::new("unit.paced.journal").expect("plugin id");
+  let mut registry = TokioPluginRegistry::new();
+  registry.register_journal(
+    j_id.clone(),
+    PacedReplayJournal {
+      delays: vec![Duration::from_secs(20), Duration::from_secs(20)],
+      finish_after: Some(Duration::from_secs(10)),
+    },
+  );
+  registry.set_default_journal(j_id);
+
+  let mut sup = TokioTaskSupervisor::new(registry, TokioDriver::new());
+  sup.spawn_request(TokioPersistenceRequest::ReplayMessages {
+    plugin_id: None,
+    persistence_id: "p1".into(),
+    session_id: 1,
+    batch_id: 1,
+    from_sequence_nr: 1,
+    to_sequence_nr: 2,
+    max: 2,
+  });
+  let reply = sup.recv_reply().await.expect("reply");
+  let Ok(TokioPersistenceResponse::ReplayMessages(Ok(events))) = reply.outcome else {
+    panic!("paced replay must succeed when events arrive each interval, got {:?}", reply.outcome);
+  };
+  assert_eq!(events.len(), 2);
+
+  // Case 2: event arrives at t=20s then stalls -> survives t=30s tick, times out at t=60s tick.
+  let j_id2 = PersistencePluginId::new("unit.stalled.journal").expect("plugin id");
+  let mut registry2 = TokioPluginRegistry::new();
+  registry2
+    .register_journal(j_id2.clone(), PacedReplayJournal { delays: vec![Duration::from_secs(20)], finish_after: None });
+  registry2.set_default_journal(j_id2);
+
+  let start = Instant::now();
+  let mut sup2 = TokioTaskSupervisor::new(registry2, TokioDriver::new());
+  sup2.spawn_request(TokioPersistenceRequest::ReplayMessages {
+    plugin_id: None,
+    persistence_id: "p2".into(),
+    session_id: 1,
+    batch_id: 1,
+    from_sequence_nr: 1,
+    to_sequence_nr: 2,
+    max: 2,
+  });
+  let reply2 = sup2.recv_reply().await.expect("reply");
+  assert_eq!(reply2.outcome, Err(TokioDriverError::TimedOut));
+  assert_eq!(start.elapsed(), Duration::from_secs(60));
 }

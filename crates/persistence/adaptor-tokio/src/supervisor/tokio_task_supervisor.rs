@@ -20,12 +20,15 @@ use std::{
   collections::{BTreeMap, VecDeque},
   future::pending,
   mem,
-  sync::Arc,
+  sync::{
+    atomic::{AtomicBool, Ordering},
+    Arc,
+  },
   time::Duration,
 };
 
 use fraktor_persistence_kernel::{
-  replay::{collect_replay, ReplayFailure},
+  replay::{collect_replay_with_progress, ReplayFailure},
   resolve_durable_state_store, resolve_journal, resolve_snapshot_store, OperationTimeout, OperationTimeouts,
 };
 use fraktor_persistence_port::{
@@ -37,7 +40,7 @@ use fraktor_persistence_port::{
 use tokio::{
   select, spawn,
   sync::{mpsc, watch},
-  time::{sleep, Instant},
+  time::{sleep, sleep_until, Instant},
 };
 
 use crate::driver::{TokioDriver, TokioDriverError, TokioDriverShutdown};
@@ -66,13 +69,23 @@ struct Limits {
   /// Starts when the plugin receives the call.
   call: Option<Duration>,
   requested: Instant,
-  /// Starts at `requested`.
+  /// Starts at `requested`. For replay requests, acts as a repeating interval timer reset on each
+  /// replayed event (`Eventsourced.scala:758-763, 810-821`).
   recovery: Option<Duration>,
+  /// Set to `true` whenever a replayed event arrives during the current recovery interval.
+  replay_progress: Option<Arc<AtomicBool>>,
 }
 
 impl Limits {
   fn new(request: &TokioPersistenceRequest, timeouts: &OperationTimeouts) -> Self {
-    Self { call: request.call_limit(timeouts), requested: Instant::now(), recovery: request.recovery_limit(timeouts) }
+    let replay_progress =
+      matches!(request, TokioPersistenceRequest::ReplayMessages { .. }).then(|| Arc::new(AtomicBool::new(false)));
+    Self {
+      call: request.call_limit(timeouts),
+      requested: Instant::now(),
+      recovery: request.recovery_limit(timeouts),
+      replay_progress,
+    }
   }
 }
 
@@ -334,9 +347,10 @@ impl<R: PersistencePluginRegistry> TokioTaskSupervisor<R> {
   }
 
   fn send(&mut self, request: TokioPersistenceRequest, limits: &mut Limits) -> PluginAnswer {
+    let replay_progress = limits.replay_progress.clone();
     let Some(key) = self.plugin_key(&request) else {
       // Pekko calls a durable state store without a plugin actor in between.
-      return start_now(execute_request(Arc::clone(&self.registry), request));
+      return start_now(execute_request(Arc::clone(&self.registry), request, replay_progress));
     };
     let mailbox = self.mailboxes.entry(key).or_insert_with(PluginMailbox::open);
     if !mailbox.is_open() {
@@ -349,12 +363,12 @@ impl<R: PersistencePluginRegistry> TokioTaskSupervisor<R> {
         | TokioPersistenceRequest::DeleteSnapshots { .. }
     );
     let deletion = deletion_after_failed_save(&request);
-    let call = execute_request(Arc::clone(&self.registry), request);
+    let call = execute_request(Arc::clone(&self.registry), request, replay_progress);
     if !ends_in_mailbox {
       return mailbox.send(call);
     }
     // The plugin watches this limit itself.
-    let deletion = deletion.map(|deletion| execute_request(Arc::clone(&self.registry), deletion));
+    let deletion = deletion.map(|deletion| execute_request(Arc::clone(&self.registry), deletion, None));
     mailbox.send_and_end_here(call, limits.call.take(), deletion)
   }
 
@@ -424,9 +438,19 @@ async fn await_supervised(
     }
   };
   let recovery_expired = async {
-    match limits.recovery {
-      | Some(limit) => sleep(limit.saturating_sub(limits.requested.elapsed())).await,
-      | None => pending().await,
+    match (limits.recovery, &limits.replay_progress) {
+      | (Some(limit), Some(event_seen)) => {
+        let mut next_tick = limits.requested + limit;
+        loop {
+          sleep_until(next_tick).await;
+          if !event_seen.swap(false, Ordering::AcqRel) {
+            break;
+          }
+          next_tick += limit;
+        }
+      },
+      | (Some(limit), None) => sleep(limit.saturating_sub(limits.requested.elapsed())).await,
+      | (None, _) => pending().await,
     }
   };
   select! {
@@ -442,6 +466,7 @@ async fn await_supervised(
 async fn execute_request<R: PersistencePluginRegistry>(
   registry: Arc<R>,
   request: TokioPersistenceRequest,
+  replay_progress: Option<Arc<AtomicBool>>,
 ) -> TokioPersistenceResponse {
   let registry = registry.as_ref();
   match request {
@@ -457,7 +482,14 @@ async fn execute_request<R: PersistencePluginRegistry>(
       ..
     } => {
       let result = match resolve_journal(registry, plugin_id.as_ref()) {
-        | Ok(journal) => collect_replay(journal, &persistence_id, from_sequence_nr, to_sequence_nr, max).await,
+        | Ok(journal) => {
+          collect_replay_with_progress(journal, &persistence_id, from_sequence_nr, to_sequence_nr, max, move || {
+            if let Some(seen) = &replay_progress {
+              seen.store(true, Ordering::Release);
+            }
+          })
+          .await
+        },
         | Err(cause) => Err(ReplayFailure { prefix: Vec::new(), cause }),
       };
       TokioPersistenceResponse::ReplayMessages(result)

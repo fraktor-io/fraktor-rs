@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Replays `persistence_operation_timeouts.qnt` over the Tokio supervisor and an actor behind it, on
+//! Replays `persistence_operation_timeouts_contract.qnt` over the Tokio supervisor and an actor behind it, on
 //! Tokio's paused clock.
 
 use std::{collections::BTreeMap, time::Duration};
@@ -40,7 +40,7 @@ use crate::{
   tokio_limits_test::{registry, request, run_actor},
 };
 
-const SPEC: &str = "specs/persistence_operation_timeouts.qnt";
+const SPEC: &str = "specs/interface/persistence_operation_timeouts_contract.qnt";
 const TICK: Duration = Duration::from_secs(5);
 /// Polls that let every task reach its next wait. The clock moves only in `advance`.
 const SETTLE_POLLS: usize = 50;
@@ -191,6 +191,7 @@ impl Driver for Limits {
       | "BlockJournal" => self.journal_blocked = true,
       | "ReleaseJournal" => self.journal_blocked = false,
       | "Submit" => self.submit(&pick::<String>(step, "id"), &pick::<String>(step, "kind")),
+      | "ReplayEvent" => self.store.emit_replay_event(&pick::<String>(step, "id")),
       | "Tick" => self.runtime.block_on(advance(TICK)),
       | "Answer" => {
         let id = pick::<String>(step, "id");
@@ -224,6 +225,7 @@ fn operation_timeouts_replay_all_runs() {
     ("waitingCallsTest", 14),
     ("configuredUnlimitedTest", 13),
     ("actorAfterTimeoutTest", 6),
+    ("replayRepeatingTimerTest", 15),
   ];
   replay_mbt(SPEC, &runs, || Limits::new(OperationTimeouts::default()));
 }
@@ -256,8 +258,8 @@ fn operation_timeouts_reject_broken_traces() {
       name: "BugRecoveryLimitStartsAtStore",
       run: "waitingCallsTest",
       edits: &[(
-        "isOpen(id) and isReached(recoveryLimit(call.kind), call.age + TICK)",
-        "isRunning(id) and isReached(recoveryLimit(call.kind), call.timer + TICK)",
+        "isOpen(id) and isReached(recoveryLimit(call.kind), call.intervalAge + TICK) and not(replayResets)",
+        "isRunning(id) and isReached(recoveryLimit(call.kind), call.intervalAge + TICK) and not(replayResets)",
       )],
       violates: ("silentCallEnds", "tick"),
       diverges: concat!(
@@ -269,8 +271,8 @@ fn operation_timeouts_reject_broken_traces() {
       name: "BugCallLimitCountsTheWait",
       run: "waitingCallsTest",
       edits: &[(
-        "(isOpen(id)) { ...call, age: call.age + TICK }",
-        "(isOpen(id)) { ...call, timer: call.timer + TICK, age: call.age + TICK }",
+        "} else if (isOpen(id)) {\n        ...call,\n        age: call.age + TICK,\n        intervalAge: nextInterval,",
+        "} else if (isOpen(id)) {\n        ...call,\n        timer: call.timer + TICK,\n        age: call.age + TICK,\n        intervalAge: nextInterval,",
       )],
       violates: ("fullLimit", "tick"),
       diverges: concat!(
@@ -298,6 +300,19 @@ fn operation_timeouts_reject_broken_traces() {
       edits: &[("\"stopped\" else \"ready\"", "\"stopped\" else \"stopped\"")],
       violates: ("failedSaveKeepsActor", "runActor"),
       diverges: r#"actorAfterTimeoutTest step 5 RunActor.actor: expected "stopped", got "ready""#,
+    },
+    Mutant {
+      name: "BugReplayUsesOneShotTimer",
+      run: "replayEventSurvivesIntervalTest",
+      edits: &[(
+        "call.kind == \"replay\" and isReached(limit, nextInterval) and call.seenInInterval",
+        "false",
+      )],
+      violates: ("fullLimit", "tick"),
+      diverges: concat!(
+        r#"replayEventSurvivesIntervalTest step 8 Tick.phases: expected {"a":"timedOut","b":"none","c":"none"}, "#,
+        r#"got {"a":"running","b":"none","c":"none"}"#
+      ),
     },
   ];
   assert_rejects_mutants(SPEC, &mutants, || Limits::new(OperationTimeouts::default()));
