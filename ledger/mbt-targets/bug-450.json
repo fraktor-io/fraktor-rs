@@ -9,8 +9,7 @@
     "operation": "set_state が呼んだ遷移ハンドラで PoisonPill の予約を取り消し、古い期限を越えてから panic する",
     "observation": "呼び手に失敗が届き、アクターは遷移前の状態のまま生存する",
     "reach": {
-      "fixture_key": "timer_boundaries",
-      "detail": "cancelFromFailingTestTransitionDoesNotDeliverTest の cancelFromTestTransition で失敗理由、状態、生存状態を照合した",
+      "detail": "cancelFromFailingTestTransitionDoesNotDeliverTest の cancelFromTestTransition で失敗理由、状態、生存状態を照合した（固定トレースから再生していた版の job の記録）",
       "url": "https://github.com/fraktor-io/fraktor-rs/actions/runs/47445424079/job/145433542742"
     },
     "quint": {
@@ -23,8 +22,7 @@
     "rust": {
       "target": "bug-450",
       "replay": "fsm-timing-boundary-mutants",
-      "fixture_key": "timer_boundaries",
-      "detail": "cancelFromTestTransition で失敗理由は同じだが、M36 は停止し、実装では生存する",
+      "detail": "cancelFromTestTransition で失敗理由は同じだが、M36 は停止し、実装では生存する（固定トレースから再生していた版の job の記録）",
       "url": "https://github.com/fraktor-io/fraktor-rs/actions/runs/47445424079/job/145433542742"
     },
     "before_fix": {

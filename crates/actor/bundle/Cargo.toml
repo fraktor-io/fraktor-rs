@@ -311,14 +311,6 @@ name = "frequency_list_mbt_test"
 path = "tests/frequency_list_mbt_test.rs"
 
 [[test]]
-name = "fsm_timer_cadence_mbt_test"
-path = "tests/fsm_timer_cadence_mbt_test.rs"
-
-[[test]]
-name = "fsm_timing_mbt_test"
-path = "tests/fsm_timing_mbt_test.rs"
-
-[[test]]
 name = "guardian_supervisor_strategy_test"
 path = "tests/guardian_supervisor_strategy_test.rs"
 

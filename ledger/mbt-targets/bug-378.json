@@ -9,8 +9,7 @@
     "operation": "受信ハンドラで PoisonPill の予約を取り消し、時計を元の期限より先に進めてから panic する",
     "observation": "ハンドラの失敗が返り、時計を進めてもアクターが生存する",
     "reach": {
-      "fixture_key": "timer_boundaries",
-      "detail": "cancelBeforePanicDoesNotDeliverTest の cancelFromReceive で失敗理由と生存状態を照合した",
+      "detail": "cancelBeforePanicDoesNotDeliverTest の cancelFromReceive で失敗理由と生存状態を照合した（固定トレースから再生していた版の job の記録）",
       "url": "https://github.com/fraktor-io/fraktor-rs/actions/runs/47445424079/job/145433542742"
     },
     "quint": {
@@ -23,8 +22,7 @@
     "rust": {
       "target": "bug-378",
       "replay": "fsm-timing-boundary-mutants",
-      "fixture_key": "timer_boundaries",
-      "detail": "cancelFromReceive で失敗理由は同じだが、M35 は停止し、実装では生存する",
+      "detail": "cancelFromReceive で失敗理由は同じだが、M35 は停止し、実装では生存する（固定トレースから再生していた版の job の記録）",
       "url": "https://github.com/fraktor-io/fraktor-rs/actions/runs/47445424079/job/145433542742"
     },
     "before_fix": {

@@ -16,7 +16,7 @@
 // This file has been modified from the Apache Pekko original.
 
 // Clean-room Quint model of the mode of an FSM named timer, `FsmTimerMode`
-// (crates/actor/kernel/src/kernel/actor/fsm_timer_mark.rs), written
+// (crates/actor/kernel/src/kernel/actor/fsm/timer_mark.rs), written
 // solely from Apache Pekko v2.0.0:
 // - `actor/src/main/scala/org/apache/pekko/actor/FSM.scala`
 // - `actor/src/main/scala/org/apache/pekko/actor/Scheduler.scala`
@@ -74,8 +74,8 @@ module fsm_timer_cadence {
     lastRun: 0,
   }
 
-  // The mode the spec runs in; the fixture's mutants
-  // (scripts/quint_fixtures/fsm_timer_cadence.py) set it.
+  // The mode the spec runs in; the broken versions of the replay
+  // (crates/actor/testkit/src/test_fsm_ref/fsm_timer_cadence_mbt_test.rs) set it.
   pure val BUG: Bug = "Fixed"
 
   var w: World

@@ -1,20 +1,13 @@
 {
   "spec": "crates/actor/bundle/specs/fsm_timer_cadence.qnt",
-  "source": "crates/actor/bundle/tests/fsm_timer_cadence_mbt_test.rs",
+  "source": "crates/actor/testkit/src/test_fsm_ref/fsm_timer_cadence_mbt_test.rs",
   "layer": "runtime",
-  "target_crate": "fraktor-actor",
+  "target_crate": "fraktor-actor-kernel",
+  "mode": "quint-connect",
+  "package": "fraktor-testkit",
+  "target": "fraktor_testkit",
+  "job": "quint",
+  "step": "quint-connect MBT",
   "role": "negative",
-  "mode": "fixture",
-  "package": "fraktor-actor",
-  "target": "fsm_timer_cadence_mbt_test",
-  "test": "fsm_timer_cadence_rejects_each_mutant",
-  "job": "check",
-  "step": "cargo test",
-  "fixtures": [
-    "crates/actor/bundle/tests/fsm_timer_cadence_BugSingleKept_traces.json",
-    "crates/actor/bundle/tests/fsm_timer_cadence_BugRepeatDropped_traces.json",
-    "crates/actor/bundle/tests/fsm_timer_cadence_BugRateDrifts_traces.json",
-    "crates/actor/bundle/tests/fsm_timer_cadence_BugDelayKeepsRate_traces.json"
-  ],
-  "generator": "scripts/quint_run_fixtures.py"
+  "test": "test_fsm_ref::fsm_timer_cadence_mbt_test::fsm_timer_cadence_rejects_each_mutant"
 }

@@ -95,7 +95,7 @@ fn rejected_verdict_rejects_partial_trace_match_regardless_of_order() {
     ("act", SyntheticState { a: 0, b: 1 }, SyntheticState { a: 0, b: 0 }),
   ];
   let make_expectation = || RejectionExpectation {
-    at: Some("act"),
+    at: &["act"],
     differs: |model: &SyntheticState, rust: &SyntheticState| model.a != rust.a,
     is_trace_start: default_trace_start,
     expected_traces: Some(2),
@@ -126,7 +126,7 @@ fn rejected_verdict_accepts_when_every_failing_trace_matches_in_any_order() {
     ("act", SyntheticState { a: 0, b: 0 }, SyntheticState { a: 0, b: 0 }),
   ];
   let make_expectation = || RejectionExpectation {
-    at: Some("act"),
+    at: &["act"],
     differs: |model: &SyntheticState, rust: &SyntheticState| model.a != rust.a,
     is_trace_start: default_trace_start,
     expected_traces: Some(2),
@@ -153,7 +153,7 @@ fn replay_error_preserves_the_cause_and_expected_action() {
       .into(),
   );
   let expectation = RejectionExpectation {
-    at: Some("act"),
+    at: &["act"],
     differs: |_, _| false,
     is_trace_start: default_trace_start,
     expected_traces: None,

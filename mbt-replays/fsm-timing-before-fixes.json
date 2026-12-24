@@ -1,15 +1,13 @@
 {
-  "source": "crates/actor/bundle/tests/fsm_timing_mbt_test.rs",
+  "spec": "crates/actor/bundle/specs/fsm_timing.qnt",
+  "source": "crates/actor/testkit/src/test_fsm_ref/fsm_timing_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor-kernel",
+  "mode": "quint-connect",
+  "package": "fraktor-testkit",
+  "target": "fraktor_testkit",
+  "job": "quint",
+  "step": "quint-connect MBT",
   "role": "negative",
-  "mode": "fixture",
-  "package": "fraktor-actor",
-  "target": "fsm_timing_mbt_test",
-  "test": "fsm_timing_rejects_the_shapes_before_the_fixes",
-  "job": "check",
-  "step": "cargo test",
-  "fixture": "crates/actor/bundle/tests/fsm_timing_traces.json",
-  "generator": "scripts/fsm_timing_traces.py",
-  "spec": "crates/actor/bundle/specs/fsm_timing.qnt"
+  "test": "test_fsm_ref::fsm_timing_mbt_test::fsm_timing_rejects_the_shapes_before_the_fixes"
 }

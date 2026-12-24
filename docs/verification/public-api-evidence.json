@@ -411,6 +411,7 @@
   },
   "classic-fsm-timing": {
     "mbt": [
+      "fsm-timing",
       "fsm-timing-boundaries",
       "fsm-timer-boundaries",
       "fsm-named-timers"
@@ -420,7 +421,7 @@
       "crates/actor/bundle/specs/fsm_timer_boundaries.qnt#invariant",
       "crates/actor/bundle/specs/fsm_named_timers.qnt#invariant"
     ],
-    "scope": "Named FSM timers started through Fsm or FsmView (single, fixed delay, fixed rate), cancel_timer and is_timer_active, the per-state timeout from when_with_state_timeout and FsmState::for_max with FsmTimeout that delivers StateTimeout, on_transition_with_view, and the per-transition unhandled handlers of with_unhandled and clear_unhandled. The fsm-timing-boundaries and fsm-timer-boundaries MBT replays run fsm_timing.qnt and fsm_timer_boundaries.qnt against a real actor system. The fsm-named-timers MBT replay runs fsm_named_timers.qnt against a real Fsm: a timer is reserved at the call that starts it, a message of a timer that was replaced, cancelled or left by an earlier incarnation is dropped, and a message for the cell itself (PoisonPill, Identify) is not."
+    "scope": "Named FSM timers started through Fsm or FsmView (single, fixed delay, fixed rate), cancel_timer and is_timer_active, the per-state timeout from when_with_state_timeout and FsmState::for_max with FsmTimeout that delivers StateTimeout, on_transition_with_view, and the per-transition unhandled handlers of with_unhandled and clear_unhandled. The fsm-timing, fsm-timing-boundaries and fsm-timer-boundaries MBT replays run fsm_timing.qnt and fsm_timer_boundaries.qnt against a real actor system. The fsm-named-timers MBT replay runs fsm_named_timers.qnt against a real Fsm: a timer is reserved at the call that starts it, a message of a timer that was replaced, cancelled or left by an earlier incarnation is dropped, and a message for the cell itself (PoisonPill, Identify) is not."
   },
   "classic-fsm-transform": {
     "mbt": [
@@ -1305,7 +1306,7 @@
   "fsm-test-support-control": {
     "mbt": [
       "test-fsm-ref",
-      "fsm-timing-boundaries"
+      "fsm-timing"
     ],
     "quint": [
       "crates/actor/bundle/specs/test_fsm_ref.qnt#invariant",

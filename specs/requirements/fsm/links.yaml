@@ -13,7 +13,18 @@ quint:
     - spec: crates/actor/bundle/specs/fsm_transition.qnt
       model_internal: [init]
     - spec: crates/actor/bundle/specs/fsm_timing.qnt
-      model_internal: []
+      # The runs of fsm_timing_replay, which only the Rust replays play. The runs of fsm_timing that they repeat
+      # are linked below.
+      model_internal: [
+        recordedReasonKeepsTimer, recordedReasonKeepsTimerUntilItFires, fsmStateStopRecordsNormal,
+        restartAcceptsPriorStateMarkInUnarmedState, stopKeepsStateTimerSlot, namedPayloadOnlyAtMachine,
+        initializeArms, initializeArmsDefaultTimeout, initializeOnMissingStateArmsNothing,
+        replyingOnStopDeliversBeforeTerminate, replyingOnMissingStateDeliversNothing,
+        whenUnhandledReplacementOverwritesPrevious,
+        cancelBeforePanicDoesNotDeliver, cancelFromFailingTestTransitionDoesNotDeliver,
+        zeroFixedDelayCancelsOldReservation, zeroFixedRateCancelsOldReservation, defaultTickNamedDelayLimit,
+        configuredTickNamedDelayLimit, stateDeadlineRefusedAfterTransition, stateDeadlineCheckedAfterTransition,
+        infiniteTimeoutSkipsDelayCheck]
     - spec: crates/actor/bundle/specs/fsm_timer_boundaries.qnt
       model_internal: [init, same]
     - spec: crates/actor/bundle/specs/fsm_construction.qnt
@@ -149,7 +160,7 @@ scenarios:
     quint_runs: [fsm_timing::defaultTimeoutOnEnterAndStayTest, fsm_timing::unhandledRearmsDefaultTimeoutTest, fsm_timing::stateTimerFiresOnceTest]
     quint_invariants: [fsm_timing::armedMatchesSelection, fsm_timing::stateTimerFiresOnce, fsm_timing::currentGenStateMarkIsLive]
     quint_actions: [fsm_timing::receiveOrdinary, fsm_timing::stateTimerDue]
-    mbt_excluded_reason: The registered fsm_timing Rust replays (fsm-timing-fix-runs.json and fsm-timing-boundaries.json) do not replay this scenario's runs. The runs are checked in Quint, and the Rust side is covered by the tests below.
+    mbt_replays: [mbt-replays/fsm-timing.json, mbt-replays/fsm-timing-on-threads.json]
     rust_tests:
       - crates/actor/bundle/tests/fsm_timing_spec.rs::receives_a_state_timeout
       - crates/actor/bundle/tests/fsm_timing_spec.rs::notifies_unhandled_messages
@@ -161,7 +172,7 @@ scenarios:
     quint_runs: [fsm_timing::forMaxInfiniteDisablesDefaultTimeoutTest, fsm_timing::forMaxAfterOverridesNoDefaultTest, fsm_timing::sameStateGotoRearmsTimeoutTest, fsm_timing::infiniteTimeoutSkipsDelayCheckTest]
     quint_invariants: [fsm_timing::armedMatchesSelection, fsm_timing::infiniteNeverArms]
     quint_actions: [fsm_timing::receiveOrdinary]
-    mbt_replays: [mbt-replays/fsm-timing-boundaries.json]
+    mbt_replays: [mbt-replays/fsm-timing.json, mbt-replays/fsm-timing-on-threads.json, mbt-replays/fsm-timing-boundaries.json]
     rust_tests:
       - crates/actor/bundle/tests/fsm_timing_spec.rs::allows_a_state_timeout_override
       - crates/actor/bundle/tests/fsm_actor_spec.rs::allows_cancelling_state_timeout_by_issuing_for_max_infinite
@@ -173,7 +184,7 @@ scenarios:
     quint_runs: [fsm_timing::stateTimeoutRearmsWhenTargetHasDefaultTest]
     quint_invariants: [fsm_timing::armedMatchesSelection, fsm_timing::staleStateNeverFires, fsm_timing::matchingStateMarkIsAccepted]
     quint_actions: [fsm_timing::stateTimerDue, fsm_timing::receiveStateMark]
-    mbt_excluded_reason: The registered fsm_timing Rust replays (fsm-timing-fix-runs.json and fsm-timing-boundaries.json) do not replay this scenario's runs. The runs are checked in Quint, and the Rust side is covered by the tests below.
+    mbt_replays: [mbt-replays/fsm-timing.json, mbt-replays/fsm-timing-on-threads.json]
     rust_tests:
       - crates/actor/bundle/tests/fsm_timing_spec.rs::cancels_a_state_timeout
     pekko_sources:
@@ -212,7 +223,7 @@ scenarios:
     quint_runs: [fsm_timing::namedTimerDoesNotInvalidateStateTimerTest, fsm_timing::namedTimerMarkCancelsStateTimerTest, fsm_timing::namedMarkRearmDropsOldStateMarkTest]
     quint_invariants: [fsm_timing::staleStateNeverFires, fsm_timing::currentGenStateMarkIsLive]
     quint_actions: [fsm_timing::startNamedTimer, fsm_timing::namedTimerDue, fsm_timing::receiveNamedMark, fsm_timing::stateTimerDue, fsm_timing::receiveStateMark]
-    mbt_excluded_reason: The registered fsm_timing Rust replays (fsm-timing-fix-runs.json and fsm-timing-boundaries.json) do not replay this scenario's runs. The Rust tests below check only that the FSM discards a stale state timeout after a named timer triggers a transition. Only Quint checks that starting a named timer leaves the state timeout valid.
+    mbt_replays: [mbt-replays/fsm-timing.json, mbt-replays/fsm-timing-on-threads.json]
     rust_tests:
       - crates/actor/bundle/tests/fsm_timing_spec.rs::does_not_get_confused_between_named_and_state_timers
       - crates/actor/bundle/tests/fsm_test.rs::case_8_a_stale_state_timeout_is_dropped_when_the_next_state_arms_nothing
@@ -236,7 +247,7 @@ scenarios:
     quint_runs: [fsm_timing::restartDropsOldNamedMarkAndAcceptsMatchingStateMarkTest, fsm_timing::restartAcceptsPriorStateMarkInUnarmedStateTest, fsm_timing::restartDropsOldStateMarkWhenGenDiffersTest, fsm_timing::restartAcceptingOldStateMarkKeepsStandingStateDeadlineTest]
     quint_invariants: [fsm_timing::staleNamedNeverFires, fsm_timing::matchingStateMarkIsAccepted, fsm_timing::staleStateNeverFires]
     quint_actions: [fsm_timing::restartActor, fsm_timing::receiveNamedMark, fsm_timing::receiveStateMark]
-    mbt_replays: [mbt-replays/fsm-timing-fix-runs.json]
+    mbt_replays: [mbt-replays/fsm-timing.json, mbt-replays/fsm-timing-on-threads.json, mbt-replays/fsm-timing-fix-runs.json]
     rust_tests: []
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/actor/FSM.scala:817-835
@@ -256,7 +267,7 @@ scenarios:
     quint_runs: [fsm_timing::stopClearsAllTimersTest, fsm_timing::stopKeepsStateTimerSlotTest, fsm_timing::stopAfterUnarmedMessageKeepsEmptySlotTest, fsm_timing::fsmStateStopRecordsNormalTest, fsm_timer_boundaries::stopBeforeDeadlinesTest]
     quint_invariants: [fsm_timing::stoppedNeverArms, fsm_timing::stoppedNeverFires, fsm_timer_boundaries::stoppedNeverArms, fsm_timer_boundaries::stoppedNeverFires]
     quint_actions: [fsm_timing::stopActor, fsm_timer_boundaries::armBeforeStop, fsm_timer_boundaries::stopActor, fsm_timer_boundaries::driveAfterStop]
-    mbt_replays: [mbt-replays/fsm-timing-fix-runs.json, mbt-replays/fsm-timer-boundaries.json]
+    mbt_replays: [mbt-replays/fsm-timing-fix-runs.json, mbt-replays/fsm-timing-stop-reasons.json, mbt-replays/fsm-timer-boundaries.json]
     rust_tests:
       - crates/actor/bundle/tests/fsm_actor_spec.rs::cancels_all_timers_when_terminated
       - crates/actor/bundle/tests/fsm_timing_spec.rs::cancels_a_state_timeout_when_the_actor_is_stopped
@@ -268,7 +279,7 @@ scenarios:
     quint_runs: [fsm_timing::recordedReasonKeepsTimerUntilItFiresTest, fsm_timing::stopWithRecordedReasonLeavesDeadlineTest, fsm_timing::gotoNonExistentClearsTimersTest, fsm_timing::stateTimeoutToNonExistentKeepsSlotTest, fsm_timing::gotoNonExistentUnderForMaxAfterArmsNothingTest]
     quint_invariants: [fsm_timing::armedMatchesSelection, fsm_timing::stoppedNeverArms, fsm_timing::stoppedNeverFires]
     quint_actions: [fsm_timing::receiveOrdinary, fsm_timing::stopActor, fsm_timing::stateTimerDue, fsm_timing::receiveStateMark]
-    mbt_excluded_reason: The registered fsm_timing Rust replays (fsm-timing-fix-runs.json and fsm-timing-boundaries.json) do not replay this scenario's runs. The runs are checked in Quint, and the Rust side is covered by the tests below.
+    mbt_replays: [mbt-replays/fsm-timing.json, mbt-replays/fsm-timing-on-threads.json, mbt-replays/fsm-timing-stop-reasons.json]
     rust_tests:
       - crates/actor/bundle/tests/fsm_test.rs::the_first_move_into_a_missing_state_cancels_the_timers
       - crates/actor/bundle/tests/fsm_test.rs::a_second_move_into_a_missing_state_keeps_the_timers
@@ -310,9 +321,14 @@ scenarios:
     quint_runs: [fsm_timing::initializeArmsDefaultTimeoutTest, fsm_timing::initializeOverrideInfiniteDisablesDefaultTest, fsm_timing::initializeOverrideAfterArmsOnNoDefaultTest, fsm_timing::initializeNonExistentRecordsMissingStateTest]
     quint_invariants: [fsm_timing::armedMatchesSelection, fsm_timing::infiniteNeverArms]
     quint_actions: [fsm_timing::stateTimerDue, fsm_timing::receiveStateMark]
-    mbt_excluded_reason: The Rust replay of initializeArmsDefaultTimeoutTest is in the test below, and there is no corresponding mbt-replays registration. The remaining runs are checked in Quint.
+    mbt_replays: [mbt-replays/fsm-timing-initialize-replying-unhandled.json]
+    mbt_excluded_reason: >-
+      The replay plays the default timeout and the missing state. It does not play
+      fsm_timing::initializeOverrideInfiniteDisablesDefaultTest and
+      fsm_timing::initializeOverrideAfterArmsOnNoDefaultTest, because start_with takes no timeout, which
+      Pekko's startWith does (FSM.scala:487).
     rust_tests:
-      - crates/actor/bundle/tests/fsm_timing_mbt_test.rs::fsm_timing_replays_initialize_replying_and_when_unhandled
+      - crates/actor/testkit/src/test_fsm_ref/fsm_timing_mbt_test.rs::fsm_timing_replays_initialize_replying_and_when_unhandled
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/actor/FSM.scala:691-702
       - actor/src/main/scala/org/apache/pekko/actor/FSM.scala:886-913
@@ -320,9 +336,9 @@ scenarios:
     quint_runs: [fsm_timing::replyingDeliversInRegistrationOrderTest, fsm_timing::replyingOnStopDeliversBeforeTerminateTest, fsm_timing::replyingOnMissingStateDeliversNothingTest]
     quint_invariants: [fsm_timing::repliesMatchTransition]
     quint_actions: [fsm_timing::receiveOrdinaryReplying]
-    mbt_excluded_reason: The Rust replays for a stop and for a transition to an undefined state are in the test below, and there is no corresponding mbt-replays registration.
+    mbt_replays: [mbt-replays/fsm-timing-initialize-replying-unhandled.json]
     rust_tests:
-      - crates/actor/bundle/tests/fsm_timing_mbt_test.rs::fsm_timing_replays_initialize_replying_and_when_unhandled
+      - crates/actor/testkit/src/test_fsm_ref/fsm_timing_mbt_test.rs::fsm_timing_replays_initialize_replying_and_when_unhandled
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/actor/FSM.scala:303-310
       - actor/src/main/scala/org/apache/pekko/actor/FSM.scala:874-892
@@ -331,9 +347,9 @@ scenarios:
     quint_runs: [fsm_timing::whenUnhandledReplacementOverwritesPreviousTest]
     quint_invariants: [fsm_timing::unhandledMatchesInstalledHandler]
     quint_actions: [fsm_timing::replaceWhenUnhandled, fsm_timing::receiveUnhandled]
-    mbt_excluded_reason: The Rust replay is in the test below, and there is no corresponding mbt-replays registration.
+    mbt_replays: [mbt-replays/fsm-timing-initialize-replying-unhandled.json]
     rust_tests:
-      - crates/actor/bundle/tests/fsm_timing_mbt_test.rs::fsm_timing_replays_initialize_replying_and_when_unhandled
+      - crates/actor/testkit/src/test_fsm_ref/fsm_timing_mbt_test.rs::fsm_timing_replays_initialize_replying_and_when_unhandled
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/actor/FSM.scala:682-689
       - actor/src/main/scala/org/apache/pekko/actor/FSM.scala:768-773
@@ -479,51 +495,51 @@ negative_control_runs:
   fsm_timing::bugForMaxIgnoredTest:
     ears_ids: [EARS-FSM-010]
     breaks: [fsm_timing::infiniteNeverArms, fsm_timing::armedMatchesSelection]
-    mbt_excluded_reason: Quint negative controls check this case. The mutants that the registered fsm-timing-before-fixes.json rejects (G1, M06, M13, M31, M32) do not cover this failure mode.
+    mbt_replays: [mbt-replays/fsm-timing-mutants.json]
   fsm_timing::bugStayDropsDefaultTimeoutTest:
     ears_ids: [EARS-FSM-009]
     breaks: [fsm_timing::armedMatchesSelection]
-    mbt_excluded_reason: Quint negative controls check this case. The mutants that the registered fsm-timing-before-fixes.json rejects (G1, M06, M13, M31, M32) do not cover this failure mode.
+    mbt_replays: [mbt-replays/fsm-timing-mutants.json]
   fsm_timing::bugUnhandledDoesNotRearmTest:
     ears_ids: [EARS-FSM-009]
     breaks: [fsm_timing::armedMatchesSelection]
-    mbt_excluded_reason: Quint negative controls check this case. The mutants that the registered fsm-timing-before-fixes.json rejects (G1, M06, M13, M31, M32) do not cover this failure mode.
+    mbt_replays: [mbt-replays/fsm-timing-mutants.json]
   fsm_timing::bugSameStateGotoDoesNotRearmTest:
     ears_ids: [EARS-FSM-009]
     breaks: [fsm_timing::armedMatchesSelection]
-    mbt_excluded_reason: Quint negative controls check this case. The mutants that the registered fsm-timing-before-fixes.json rejects (G1, M06, M13, M31, M32) do not cover this failure mode.
+    mbt_replays: [mbt-replays/fsm-timing-mutants.json]
   fsm_timing::bugNoOverrideNeverArmsTest:
     ears_ids: [EARS-FSM-009]
     breaks: [fsm_timing::armedMatchesSelection]
-    mbt_excluded_reason: Quint negative controls check this case. The mutants that the registered fsm-timing-before-fixes.json rejects (G1, M06, M13, M31, M32) do not cover this failure mode.
+    mbt_replays: [mbt-replays/fsm-timing-mutants.json]
   fsm_timing::bugUnhandledOnlyNeverArmsTest:
     ears_ids: [EARS-FSM-009]
     breaks: [fsm_timing::armedMatchesSelection]
-    mbt_excluded_reason: Quint negative controls check this case. The mutants that the registered fsm-timing-before-fixes.json rejects (G1, M06, M13, M31, M32) do not cover this failure mode.
+    mbt_replays: [mbt-replays/fsm-timing-mutants.json]
   fsm_timing::bugStayKeepsOldTimerTest:
     ears_ids: [EARS-FSM-011]
     breaks: [fsm_timing::staleStateNeverFires]
-    mbt_excluded_reason: Quint negative controls check this case. The mutants that the registered fsm-timing-before-fixes.json rejects (G1, M06, M13, M31, M32) do not cover this failure mode.
+    mbt_excluded_reason: Quint negative controls check this case. None of the mutants that the registered fsm_timing replays reject covers this failure mode.
   fsm_timing::bugRestartReusesInstanceIdTest:
     ears_ids: [EARS-FSM-013]
     breaks: [fsm_timing::staleNamedNeverFires]
-    mbt_excluded_reason: Quint negative controls check this case. The mutants that the registered fsm-timing-before-fixes.json rejects (G1, M06, M13, M31, M32) do not cover this failure mode.
+    mbt_excluded_reason: Quint negative controls check this case. None of the mutants that the registered fsm_timing replays reject covers this failure mode.
   fsm_timing::bugNamedMarkKeepsGenerationTest:
     ears_ids: [EARS-FSM-011]
     breaks: [fsm_timing::staleStateNeverFires]
-    mbt_excluded_reason: Quint negative controls check this case. The mutants that the registered fsm-timing-before-fixes.json rejects (G1, M06, M13, M31, M32) do not cover this failure mode.
+    mbt_excluded_reason: Quint negative controls check this case. None of the mutants that the registered fsm_timing replays reject covers this failure mode.
   fsm_timing::bugStateTimerFiresTwiceTest:
     ears_ids: [EARS-FSM-009]
     breaks: [fsm_timing::staleStateNeverFires]
-    mbt_excluded_reason: Quint negative controls check this case. The mutants that the registered fsm-timing-before-fixes.json rejects (G1, M06, M13, M31, M32) do not cover this failure mode.
+    mbt_excluded_reason: Quint negative controls check this case. None of the mutants that the registered fsm_timing replays reject covers this failure mode.
   fsm_timing::bugInitDropsDefaultTimeoutTest:
     ears_ids: [EARS-FSM-019]
     breaks: [fsm_timing::armedMatchesSelection]
-    mbt_excluded_reason: Checked by Quint negative controls. The unregistered Rust MBT replay covers positive cases only.
+    mbt_replays: [mbt-replays/fsm-timing-initialize-replying-unhandled-mutants.json]
   fsm_timing::bugInitInfiniteArmsTest:
     ears_ids: [EARS-FSM-019]
     breaks: [fsm_timing::infiniteNeverArms, fsm_timing::armedMatchesSelection]
-    mbt_excluded_reason: Checked by Quint negative controls. The unregistered Rust MBT replay covers positive cases only.
+    mbt_excluded_reason: Quint negative controls check this case. None of the mutants that the registered fsm_timing replays reject covers this failure mode.
   fsm_timing::bugRepliesNotReversedTest:
     ears_ids: [EARS-FSM-020]
     breaks: [fsm_timing::repliesMatchTransition]
@@ -531,19 +547,19 @@ negative_control_runs:
   fsm_timing::bugMissingStateSendsRepliesTest:
     ears_ids: [EARS-FSM-020]
     breaks: [fsm_timing::repliesMatchTransition]
-    mbt_excluded_reason: Quint negative controls detect replies sent in error. The unregistered Rust MBT replay covers positive cases only.
+    mbt_replays: [mbt-replays/fsm-timing-initialize-replying-unhandled-mutants.json]
   fsm_timing::bugStopDropsRepliesTest:
     ears_ids: [EARS-FSM-020]
     breaks: [fsm_timing::repliesMatchTransition]
-    mbt_excluded_reason: Quint negative controls detect missing replies before a stop. The unregistered Rust MBT replay covers positive cases only.
+    mbt_replays: [mbt-replays/fsm-timing-initialize-replying-unhandled-mutants.json]
   fsm_timing::bugWhenUnhandledStacksOldHandlerTest:
     ears_ids: [EARS-FSM-021]
     breaks: [fsm_timing::unhandledMatchesInstalledHandler]
-    mbt_excluded_reason: Quint negative controls detect retention of the old handler. The unregistered Rust MBT replay covers positive cases only.
+    mbt_replays: [mbt-replays/fsm-timing-initialize-replying-unhandled-mutants.json]
   fsm_timing::bugWhenUnhandledIgnoredTest:
     ears_ids: [EARS-FSM-021]
     breaks: [fsm_timing::unhandledMatchesInstalledHandler]
-    mbt_excluded_reason: Quint negative controls detect cases where the FSM ignores a registered handler. The unregistered Rust MBT replay covers positive cases only.
+    mbt_replays: [mbt-replays/fsm-timing-initialize-replying-unhandled-mutants.json]
   fsm_construction::bugLateHandlerTest:
     ears_ids: [EARS-FSM-016]
     breaks: [fsm_construction::failureHeardByEarlyHandler]

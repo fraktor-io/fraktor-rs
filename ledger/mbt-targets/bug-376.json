@@ -9,8 +9,7 @@
     "operation": "PoisonPill を予約した名前で、間隔 0 の固定遅延または固定頻度のタイマーを始めて古い期限を越える",
     "observation": "zeroPeriod が返り、名前が表に残っていても古い PoisonPill は届かない",
     "reach": {
-      "fixture_key": "timer_boundaries",
-      "detail": "zeroFixedDelayCancelsOldReservationTest と zeroFixedRateCancelsOldReservationTest の開始結果と生存状態を照合した",
+      "detail": "zeroFixedDelayCancelsOldReservationTest と zeroFixedRateCancelsOldReservationTest の開始結果と生存状態を照合した（固定トレースから再生していた版の job の記録）",
       "url": "https://github.com/fraktor-io/fraktor-rs/actions/runs/47445424079/job/145433542742"
     },
     "quint": {
@@ -23,8 +22,7 @@
     "rust": {
       "target": "bug-376",
       "replay": "fsm-timing-boundary-mutants",
-      "fixture_key": "timer_boundaries",
-      "detail": "advanceTimedClock で M37 のアクターは止まるが、実装では両方の繰り返し方式で生存する",
+      "detail": "advanceTimedClock で M37 のアクターは止まるが、実装では両方の繰り返し方式で生存する（固定トレースから再生していた版の job の記録）",
       "url": "https://github.com/fraktor-io/fraktor-rs/actions/runs/47445424079/job/145433542742"
     },
     "before_fix": {

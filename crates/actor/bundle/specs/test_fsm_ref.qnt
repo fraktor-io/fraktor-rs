@@ -95,6 +95,10 @@ module test_fsm_ref {
   var stActive: bool
   // Reservations still eligible to issue a live mark, not the physical index.
   var eligible: Set[int]
+  // Whether the current state carries the failure of a move into a state
+  // without a state function. `terminate` acts only while no reason is
+  // recorded (`FSM.scala:934`), and the next answer or move replaces it.
+  var failed: bool
   // The handle, which outlives a restart.
   var snapState: int
   var snapData: int
@@ -150,6 +154,7 @@ module test_fsm_ref {
     generation' = 0,
     stActive' = false,
     eligible' = Set(),
+    failed' = not(States.contains(start)),
     snapState' = start,
     snapData' = InitData,
     timerGen' = 0,
@@ -194,6 +199,7 @@ module test_fsm_ref {
       stActive' = false,
       firstLiveSid' = nextSid,
       eligible' = Set(),
+      failed' = false,
     }
   }
 
@@ -237,21 +243,28 @@ module test_fsm_ref {
     acceptedSingle' = NoName,
   }
 
-  // The timers a transition handler (`on_transition_with_view`) starts:
-  // none (`NoName`), or the single timer `started`. Pekko's `startTimer`
-  // reserves it at once (`FSM.scala:596-605`), so it is in the table when
-  // the transition returns (#380).
-  action transitionTimers(started: str): bool = all {
-    timers' = if (started == NoName) timers
-      else timers.put(started, { gen: timerGen + 1, repeat: false, eid: nextEid }),
-    timerGen' = if (started == NoName) timerGen else timerGen + 1,
-    nextEid' = if (started == NoName) nextEid else nextEid + 1,
-    deadEids' = if (started != NoName and timers.keys().contains(started)) deadEids.union(Set(timers.get(started).eid))
-      else deadEids,
+  // The named timers after a `set_state`. A move runs the transition handler
+  // (`on_transition_with_view`), which starts none (`NoName`) or the single
+  // timer `started`. Pekko's `startTimer` reserves it at once
+  // (`FSM.scala:596-605`), so it is in the table when the transition returns
+  // (#380). `terminate` ends the timers (`FSM.scala:937-938`).
+  action transitionTimers(ends: bool, started: str): bool = {
+    val kept = if (ends) Map() else timers
+    val gone = if (ends) timers.keys() else timers.keys().intersect(Set(started))
+    all {
+      timers' = if (started == NoName) kept
+        else kept.put(started, { gen: timerGen + 1, repeat: false, eid: nextEid }),
+      timerGen' = if (started == NoName) timerGen else timerGen + 1,
+      nextEid' = if (started == NoName) nextEid else nextEid + 1,
+      deadEids' = deadEids.union(gone.map(name => timers.get(name).eid)),
+    }
   }
 
-  // Successful transition and flush are atomic here. Missing-state cleanup
-  // with a live reservation, stop, and the scheduler index are Rust checks.
+  // The transition and its timers are one step here. The stop and the
+  // scheduler index are Rust checks. A target without a state function makes
+  // no move and goes to `terminate` (`FSM.scala:887-889`), which cancels the
+  // named timers and the reservation in the slot, the last one
+  // (`FSM.scala:933-946`).
   // `started` names the timer the transition handler starts (`NoName` for
   // none). The handler runs for every move `set_state` makes, into the same
   // state too: Pekko's `TestFSMRef.setState` hands `applyState` a `State`
@@ -267,18 +280,20 @@ module test_fsm_ref {
     val arms = registered and timeout == Finite
     val retained = if (route == Sync) eligible else Set()
     val startedHere = if (registered) started else NoName
+    val ends = not(registered) and not(failed)
     all {
-      registered or eligible == Set(),
       state' = moved._1,
       data' = moved._2,
       snapState' = moved._1,
       snapData' = moved._2,
       generation' = if (route == Sync) generation else generation + 1,
       stActive' = (arms or (route == Sync and stActive)),
-      eligible' = if (arms) retained.union(Set(nextSid)) else retained,
+      eligible' = if (arms) retained.union(Set(nextSid))
+        else if (ends and stActive) retained.exclude(Set(nextSid - 1)) else retained,
+      failed' = not(registered),
       firstLiveSid' = if (route == Sync) firstLiveSid else nextSid,
       nextSid' = if (arms) nextSid + 1 else nextSid,
-      transitionTimers(startedHere),
+      transitionTimers(ends, startedHere),
       keepMarks,
       instanceStartSid' = instanceStartSid,
       staleNamedAccepted' = staleNamedAccepted,
@@ -328,6 +343,7 @@ module test_fsm_ref {
     stActive' = stActive,
     eligible' = eligible,
     firstLiveSid' = firstLiveSid,
+    failed' = failed,
   }
 
   // Starting a timer replaces the one of the same name; its generation
@@ -382,6 +398,7 @@ module test_fsm_ref {
     generation' = generation,
     stActive' = stActive,
     firstLiveSid' = firstLiveSid,
+    failed' = failed,
     keepTimers,
     keepGhosts,
     lastAction' = "stateTimerDue",
@@ -454,6 +471,7 @@ module test_fsm_ref {
       stActive' = stActive,
       eligible' = eligible,
       firstLiveSid' = firstLiveSid,
+      failed' = false,
       keepTimers,
       namedMarks' = namedMarks,
       stateMarks' = stateMarks.exclude(Set(m)),
@@ -496,6 +514,7 @@ module test_fsm_ref {
     generation' = 0,
     stActive' = false,
     eligible' = Set(),
+    failed' = not(States.contains(startState)),
     firstLiveSid' = nextSid,
     timers' = Map(),
     timerGen' = timerGen,
@@ -890,6 +909,23 @@ module test_fsm_ref {
       .then(setStateWith(true, 9, false, 0, true, true))
       .expect(lastCall == "stayed" and state == 1 and not(stActive) and invariant)
 
+  // A move into a state without a state function ends the timers that stand.
+  // It leaves those that start after it, because the reason of the first
+  // failure is still recorded (`FSM.scala:934`), until the machine moves on.
+  run missingStateEndsTheTimersOnceTest =
+    initAt(1)
+      .then(startTimer("a", true))
+      .then(setState(false, 0, false, 0, true))
+      .then(setState(false, 0, false, 0, true))
+      .then(setState(true, 9, true, 1, false))
+      .expect(state == 1 and data == 0 and timers == Map() and eligible == Set(0) and stActive and invariant)
+      .then(startTimer("b", true))
+      .then(setState(true, 9, false, 0, false))
+      .expect(timers.keys() == Set("b") and eligible == Set(0) and invariant)
+      .then(sendEvent(9, 0))
+      .then(setState(true, 9, false, 0, false))
+      .expect(timers == Map() and eligible == Set() and not(stActive) and invariant)
+
   // I10: a restart returns to the state the machine was started in.
   run restartReturnsToTheStartStateTest =
     initAt(9)
@@ -1010,4 +1046,35 @@ module test_fsm_ref {
       .expect(state == 9 and generation == 0 and invariant)
       .then(receiveStateMark({ gen: 1, sid: 0 }, 1, 1))
       .expect(state == 9 and stateMarks == Set() and lastAction == "dropState" and invariant)
+}
+
+// The steps that only the replay takes
+// (crates/actor/testkit/src/test_fsm_ref/test_fsm_ref_mbt_test.rs).
+module test_fsm_ref_replay {
+  import test_fsm_ref.*
+
+  // `step`, and the moves whose transition handler starts a timer (#380).
+  action replayStep = any {
+    step,
+    nondet name = Names.oneOf()
+    nondet target = Targets.oneOf()
+    setStateStartingTimer(name, target),
+  }
+
+  // The shape before #390: the caller of `set_state` goes on before the
+  // machine has moved.
+  action queuedStep = any {
+    step,
+    nondet target = States.exclude(Set(state)).oneOf()
+    bugQueueSetState(true, target, false, 0, false, false),
+  }
+
+  // The shape before #448: the machine moves on an event in a state without a
+  // state function.
+  action unhandledStep = any {
+    step,
+    nondet target = States.oneOf()
+    nondet nextData = Datas.oneOf()
+    bugUnhandledInMissingState(target, nextData),
+  }
 }

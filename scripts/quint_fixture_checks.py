@@ -10,12 +10,10 @@ by fixture with its --shard option. With two shards, the second took up to
 1161 s of the 1500 on ubuntu-latest (2026-12-13), and the mutants that name
 the invariant they break (#2627) add two quint runs each, so the part runs as
 three (#2691). Which shard the slow fixtures land in moves with every fixture
-added, so the other checks are spread by their time on ubuntu-latest: the
-third shard runs fsm_timing_traces.py (166 s), the second the next six
-(137 s), and the first the rest (54 s). QUINT_SHARD and QUINT_SHARDS name the
-shard, as for scripts/quint-check-specs.sh; QUINT_SHARDS must equal SHARDS,
-which scripts/ci_quint_parts.py gives the matrix. Every check runs even after
-one fails, and each prints the seconds it took.
+added, so this table places the other checks by hand. QUINT_SHARD and
+QUINT_SHARDS name the shard, as for scripts/quint-check-specs.sh; QUINT_SHARDS
+must equal SHARDS, which scripts/ci_quint_parts.py gives the matrix. Every
+check runs even after one fails, and each prints the seconds it took.
 """
 
 from __future__ import annotations
@@ -50,10 +48,7 @@ CHECKS: tuple[tuple[int, tuple[str, ...]], ...] = (
     (1, ("scripts/termination_callback_end_traces.py", "--check")),
     (1, ("scripts/test_fsm_ref_decision_fixtures.py", "--check")),
     (1, ("scripts/test_fsm_ref_receive_traces.py", "--check")),
-    (3, ("scripts/fsm_timing_traces.py", "--check")),
     (3, ("tools/xtask/draft-ready/generate.sh", "--check")),
-    (2, ("scripts/fsm_timer_boundary_traces.py", "--check")),
-    (2, ("scripts/test_fsm_ref_traces.py", "--check")),
 )
 
 

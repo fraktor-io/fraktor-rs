@@ -1,15 +1,13 @@
 {
-  "source": "crates/actor/testkit/tests/test_fsm_ref_mbt_test.rs",
+  "spec": "crates/actor/bundle/specs/test_fsm_ref.qnt",
+  "source": "crates/actor/testkit/src/test_fsm_ref/test_fsm_ref_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-testkit",
-  "role": "negative",
-  "mode": "fixture",
+  "mode": "quint-connect",
   "package": "fraktor-testkit",
-  "target": "test_fsm_ref_mbt_test",
-  "test": "test_fsm_ref_rejects_each_mutant",
-  "job": "check",
-  "step": "cargo test",
-  "fixture": "crates/actor/testkit/tests/test_fsm_ref_traces.json",
-  "generator": "scripts/test_fsm_ref_traces.py",
-  "spec": "crates/actor/bundle/specs/test_fsm_ref.qnt"
+  "target": "fraktor_testkit",
+  "job": "quint",
+  "step": "quint-connect MBT",
+  "role": "negative",
+  "test": "test_fsm_ref::test_fsm_ref_mbt_test::test_fsm_ref_rejects_each_mutant"
 }
