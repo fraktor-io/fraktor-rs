@@ -35,11 +35,11 @@ use fraktor_actor_adaptor_std::thread_pool::ForkJoinExecutorFactory;
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
 use fraktor_actor_kernel::kernel::actor::dead_letter::DeadLetter;
-use fraktor_actor_kernel::kernel::actor::logging::Error as LogError;
 use fraktor_actor_kernel::kernel::actor::dispatch_settings::{
   DispatchSettings, MailboxDefinition, MailboxKind, MailboxSemantics, PushTimeout,
 };
 use fraktor_actor_kernel::kernel::actor::fsm::{Fsm, FsmState, FsmView};
+use fraktor_actor_kernel::kernel::actor::logging::Error as LogError;
 use fraktor_actor_kernel::kernel::actor::receive_timeout::{
   NotInfluenceReceiveTimeout, ReceiveTimeout, ReceiveTimeoutSetting,
 };

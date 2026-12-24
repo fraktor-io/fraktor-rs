@@ -178,7 +178,11 @@ impl World {
       .with_setup(DeadLetterSettings::new(DeadLetterLogLimit::Off, None))
       .with_setup(LoggersSetup::defaults().with_loggers(vec![LoggerSpec::standard_out_logger()]));
     let clock = Arc::new(ManualClock::default());
-    let mut system = ActorSystem::with_setup("FsmStateTimer", Arc::new(ChannelBoundary::new()), (setup).with_setup(ClockSetup::new(Arc::clone(&clock) as Arc<dyn Clock>)));
+    let mut system = ActorSystem::with_setup(
+      "FsmStateTimer",
+      Arc::new(ChannelBoundary::new()),
+      (setup).with_setup(ClockSetup::new(Arc::clone(&clock) as Arc<dyn Clock>)),
+    );
     let last = Arc::new(LastStep::default());
     let noted = Arc::clone(&last);
     let losses = system.function_ref("losses", move |_: Option<&ActorRef>, message: Message| {

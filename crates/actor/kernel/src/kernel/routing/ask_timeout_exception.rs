@@ -26,14 +26,10 @@ use crate::kernel::sync::Arc;
 /// `AskSupport.scala` builds for an ask: the timeout of a `PromiseActorRef`
 /// (L712-737) and `recipientTerminatedException` (L311-318), which name the
 /// sender of an ask that was made from one.
-#[cfg(feature = "blocking-api")]
 use alloc::format;
-#[cfg(feature = "blocking-api")]
 use core::time::Duration;
 
-#[cfg(feature = "blocking-api")]
 use crate::kernel::actor::actor_ref::ActorRef;
-#[cfg(feature = "blocking-api")]
 use crate::kernel::pattern::AskMessagePart;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AskTimeoutException {
@@ -51,7 +47,6 @@ impl AskTimeoutException {
   /// The failure of an ask to `target` with a message of type
   /// `message_type`, asked from `sender` (`None` for no sender), that got no
   /// reply within `timeout`.
-  #[cfg(feature = "blocking-api")]
   pub(crate) fn timed_out(
     target: &dyn fmt::Display,
     timeout: Duration,
@@ -69,7 +64,6 @@ impl AskTimeoutException {
 
   /// The failure of an ask to `target`, which had already been terminated,
   /// asked from `sender` (`None` for no sender).
-  #[cfg(feature = "blocking-api")]
   pub(crate) fn recipient_terminated(target: &dyn fmt::Display, message_type: &str, sender: Option<&ActorRef>) -> Self {
     Self {
       message: Arc::new(format!(

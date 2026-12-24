@@ -132,7 +132,11 @@ impl JournalWorld {
     let setup = PersistenceSetup::new().with_plugin(JOURNAL, plugin.with_journal(settings));
     let setup = ActorSystemSetup::empty().with_setup(setup);
     let clock = HandClock::default();
-    let mut system = ActorSystem::with_setup("JournalWorld", Arc::new(ManualBoundary(ChannelBoundary::new())), (setup).with_setup(ClockSetup::new(Arc::new(clock.clone()))));
+    let mut system = ActorSystem::with_setup(
+      "JournalWorld",
+      Arc::new(ManualBoundary(ChannelBoundary::new())),
+      (setup).with_setup(ClockSetup::new(Arc::new(clock.clone()))),
+    );
     let messages = Messages::default();
     let kept = Arc::clone(&messages);
     let listener = system.actor_of(Props::new(move || Listener(Arc::clone(&kept))));

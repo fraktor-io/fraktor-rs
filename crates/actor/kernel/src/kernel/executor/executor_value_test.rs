@@ -8279,7 +8279,7 @@ mod actor_creation_configuration {
   use crate::kernel::actor::dispatch_settings::MailboxDefinition;
   use crate::kernel::actor::error::ConfigurationException;
   use crate::kernel::actor::error::IllegalStateException;
-  use crate::kernel::actor::setup::{ActorSystemSetup, ClockSetup};
+  use crate::kernel::actor::setup::ActorSystemSetup;
 
   fn assert_no_actor_scheduled(executor: &Executor, actor_count: usize) {
     assert_eq!(executor.actor_count(), actor_count, "refusal allocated a cell");

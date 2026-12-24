@@ -28,11 +28,11 @@ use serde::Deserialize;
 use spin::Mutex;
 
 use crate::kernel::actor::actor_ref::ActorRef;
-use crate::kernel::actor::setup::{ActorSystemSetup, ClockSetup};
 use crate::kernel::actor::actor_system::ActorSystem;
 use crate::kernel::actor::dead_letter::DeadLetter;
 use crate::kernel::actor::error::ActorKilledException;
 use crate::kernel::actor::error::IllegalStateException;
+use crate::kernel::actor::setup::{ActorSystemSetup, ClockSetup};
 use crate::kernel::actor::Actor;
 use crate::kernel::actor::ActorContext;
 use crate::kernel::actor::Props;
@@ -360,7 +360,11 @@ struct GatherFixture {
 impl GatherFixture {
   fn start_race() -> Result<Self> {
     let clock = Arc::new(ManualClock(Mutex::new(Duration::from_secs(10))));
-    let mut system = ActorSystem::with_setup("TemporaryReplyRaceMBT", Arc::new(ChannelBoundary::new()), ActorSystemSetup::empty().with_setup(ClockSetup::new(clock.clone())));
+    let mut system = ActorSystem::with_setup(
+      "TemporaryReplyRaceMBT",
+      Arc::new(ChannelBoundary::new()),
+      ActorSystemSetup::empty().with_setup(ClockSetup::new(clock.clone())),
+    );
     let shared = shared_of(&system)?;
     let gather_dead_letters = Arc::new(Mutex::new(0_usize));
     let dead_recorder = system.function_ref("gatherDeadReplies", {
@@ -420,9 +424,8 @@ impl GatherFixture {
     } else {
       ActorSystem::with_setup("TemporaryReplyGatherMBT", Arc::new(ChannelBoundary::new()), clock_setup.clone())
     };
-    let routee_system = remote.then(|| {
-      ActorSystem::with_setup("TemporaryReplyGatherMBTRoutee", Arc::new(ChannelBoundary::new()), clock_setup)
-    });
+    let mut routee_system = remote
+      .then(|| ActorSystem::with_setup("TemporaryReplyGatherMBTRoutee", Arc::new(ChannelBoundary::new()), clock_setup));
     let shared = shared_of(routee_system.as_ref().unwrap_or(&system))?;
     let replies: Arc<Mutex<Vec<Message>>> = Arc::default();
     let asked: Arc<Mutex<Option<(ActorRef, ActorRef)>>> = Arc::default();

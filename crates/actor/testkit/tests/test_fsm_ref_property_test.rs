@@ -30,8 +30,8 @@
 // control message sent after everything else, so that a value that matches
 // the model part-way through a sequence cannot pass for the final one.
 
-use fraktor_actor_kernel::kernel::actor::setup::{ActorSystemSetup, ClockSetup};
 use core::time::Duration;
+use fraktor_actor_kernel::kernel::actor::setup::{ActorSystemSetup, ClockSetup};
 use fraktor_testkit::test_kit_extension::TestTimeFactor;
 
 use std::collections::BTreeSet;

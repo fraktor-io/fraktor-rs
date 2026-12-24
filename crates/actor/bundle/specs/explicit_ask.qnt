@@ -46,15 +46,16 @@
 //   (L730-735).
 // The Rust-specific transitions: the factory may reply to the address before
 // the question is sent (re-entry while in flight), and a factory that panics
-// drops the started ask without sending, which must close its address. The
-// deadline is reserved before the factory runs, as PromiseActorRef.apply
-// reserves it (AskSupport.scala L728) before messageFactory is called
-// (L412-417), so a factory that outlives it finds the ask already timed out,
-// naming "unknown", since the question's type is set only after the factory
-// returns (#2408). A reply such a factory sends goes to dead letters
-// (L626-628). A reply between the deadline's instant and the timer's run
-// still wins; the ask_await.qnt runs have that window, as this replay uses
-// the real timer (#140).
+// leaves the reply address open until its scheduler timeout runs, matching
+// Pekko's ExplicitlyAskableActorRef.internalAsk (AskSupport.scala L411-416,
+// #2475). The deadline is reserved before the factory runs, as
+// PromiseActorRef.apply reserves it (AskSupport.scala L728) before
+// messageFactory is called (L412-417), so a factory that outlives it finds the
+// ask already timed out, naming "unknown", since the question's type is set
+// only after the factory returns (#2408). A reply such a factory sends goes to
+// dead letters (L626-628). A reply between the deadline's instant and the
+// timer's run still wins; the ask_await.qnt runs have that window, as this
+// replay uses the real timer (#140).
 module explicit_ask {
   type Asker = NoSender | Named
   type Recipient = Live | Stopped | Unsupported
@@ -151,7 +152,7 @@ module explicit_ask {
     { ...askSlowFactory(r), deadLetters: r.deadLetters + 1 }
 
   pure def askPanicking(r: AskState): AskState =
-    { ...r, outcome: FactoryPanicked, builtFor: TempAddress, factoryCalls: r.factoryCalls + 1 }
+    { ...r, outcome: FactoryPanicked, builtFor: TempAddress, factoryCalls: r.factoryCalls + 1, tempOpen: true }
 
   pure def expired(r: AskState): AskState =
     { ...r, outcome: if (r.named) TimedOut else TimedOutUnnamed, tempOpen: false }
@@ -254,9 +255,9 @@ module explicit_ask {
     s.outcome == NotAsked,
     transition({ ...started(s), named: false, delivered: s.delivered + 1 }, AskPositive),
   }
-  action askBugPanicLeaksAddress: bool = all {
+  action askBugPanicClosesAddress: bool = all {
     s.outcome == NotAsked,
-    transition({ ...askPanicking(s), tempOpen: true }, AskPanicking),
+    transition({ ...askPanicking(s), tempOpen: false }, AskPanicking),
   }
   action askBugReentrantDropsQuestion: bool = all {
     s.outcome == NotAsked,
@@ -291,7 +292,7 @@ module explicit_ask {
     s.outcome == RecipientTerminated implies (s.delivered == 0 and s.deadLetters == 1),
     (s.builtFor == TempAddress and s.outcome != FactoryPanicked) implies ((s.named or s.expiredInFactory) and s.delivered == 1),
     s.outcome == FactoryPanicked implies s.delivered == 0,
-    s.tempOpen == (s.outcome == Pending),
+    s.tempOpen == (s.outcome == Pending or s.outcome == FactoryPanicked),
     (s.outcome == TimedOutUnnamed) == s.expiredInFactory,
     ((lastAction == AskZero or lastAction == AskPositive) and s.recipient == Stopped)
       implies s.outcome == RecipientTerminated,
@@ -345,8 +346,8 @@ module explicit_ask {
     .then(askSlowFactoryAction).expect(s.outcome == TimedOutUnnamed and s.delivered == 1 and not(s.named) and invariant)
     .then(reply).expect(s.deadLetters == 1 and invariant)
 
-  run panickingFactoryClosesTheAddressTest = initLive
-    .then(askPanickingAction).expect(s.outcome == FactoryPanicked and not(s.tempOpen) and s.delivered == 0 and invariant)
+  run panickingFactoryLeavesAddressForSchedulerTest = initLive
+    .then(askPanickingAction).expect(s.outcome == FactoryPanicked and s.tempOpen and s.delivered == 0 and invariant)
 
   run selectionAfterTerminationSkipsTheFactoryTest = initLive
     .then(terminateSystem)
@@ -423,8 +424,8 @@ module explicit_ask {
   run bugSentUnnamedTest = initLive
     .then(askBugSentUnnamed).expect(not(invariant))
 
-  run bugPanicLeaksAddressTest = initLive
-    .then(askBugPanicLeaksAddress).expect(not(invariant))
+  run bugPanicClosesAddressTest = initLive
+    .then(askBugPanicClosesAddress).expect(not(invariant))
 
   run bugReentrantDropsQuestionTest = initLive
     .then(askBugReentrantDropsQuestion).expect(not(invariant))

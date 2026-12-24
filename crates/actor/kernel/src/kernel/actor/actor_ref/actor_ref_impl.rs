@@ -34,7 +34,6 @@ use spin::Once;
 use super::weak_actor_ref::WeakActorRef;
 #[cfg(feature = "blocking-api")]
 use crate::kernel::actor::actor_system::blocking::WaitDrivers;
-#[cfg(feature = "blocking-api")]
 use crate::kernel::executor::ActorTree;
 #[cfg(not(target_has_atomic = "64"))]
 use crate::kernel::id_allocator::IdAllocator;
@@ -864,7 +863,6 @@ impl ActorRef {
   /// (`pattern/AskSupport.scala` L598-599). A handle reaches it as it reaches
   /// [`Self::system_tables`]; a handle to its own boundary, or to a mailbox
   /// whose system is gone, has none.
-  #[cfg(feature = "blocking-api")]
   pub(crate) fn actor_tree(&self) -> Option<Arc<ActorTree>> {
     self.system_tables().map(|tables| tables.temp_container_tree())
   }

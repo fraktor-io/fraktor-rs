@@ -190,7 +190,11 @@ impl InjectedSchedulerTimersDriver {
     let setup = ActorSystemSetup::empty()
       .with_setup(SchedulerSetup::new(move |_, _, _| Arc::clone(&counting) as Arc<dyn Scheduler>));
     let clock = Arc::new(ControlledClock::default());
-    let mut system = ActorSystem::with_setup("InjectedSchedulerTimersMbt", Arc::new(ChannelBoundary::new()), (setup).with_setup(ClockSetup::new(Arc::clone(&clock) as Arc<dyn Clock>)));
+    let mut system = ActorSystem::with_setup(
+      "InjectedSchedulerTimersMbt",
+      Arc::new(ChannelBoundary::new()),
+      (setup).with_setup(ClockSetup::new(Arc::clone(&clock) as Arc<dyn Clock>)),
+    );
     system.register_not_influence_receive_timeout::<TransparentTick>();
     let observed = Arc::new(Observed(AtomicI64::new(0), AtomicBool::new(true), AtomicI64::new(0)));
     let state = Arc::clone(&observed);

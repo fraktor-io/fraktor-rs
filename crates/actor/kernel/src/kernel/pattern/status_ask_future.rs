@@ -20,6 +20,7 @@ use core::any::Any;
 use core::future::Future;
 use core::pin::Pin;
 use core::task::{Context, Poll};
+#[cfg(feature = "blocking-api")]
 use core::time::Duration;
 
 use super::AskFuture;
@@ -42,6 +43,7 @@ impl StatusAskFuture {
   /// Waits for the reply up to the given limit and returns its success value or failure.
   ///
   /// The underlying ask tracks its own deadline separately from this wait.
+  #[cfg(feature = "blocking-api")]
   pub fn try_await_result(&self, max: Duration) -> Result<Message, StatusAskError> {
     status_result(self.ask.try_await_result(max).map_err(StatusAskError::Ask)?)
   }

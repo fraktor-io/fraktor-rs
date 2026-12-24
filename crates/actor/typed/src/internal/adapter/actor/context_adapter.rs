@@ -16,7 +16,6 @@
 
 //! The context of a typed actor that runs in a kernel system.
 
-#[cfg(feature = "blocking-api")]
 use alloc::string::ToString;
 use alloc::{boxed::Box, format, sync::Arc, vec::Vec};
 use core::{
@@ -36,17 +35,14 @@ use fraktor_actor_kernel::kernel::actor::receive_timeout::ReceiveTimeoutSetting;
 use fraktor_actor_kernel::kernel::actor::scheduler::Cancellable;
 use fraktor_actor_kernel::kernel::actor::scheduler::FnSchedulerTask;
 use fraktor_actor_kernel::kernel::actor::scheduler::TaskExecutor;
-#[cfg(feature = "blocking-api")]
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 use fraktor_actor_kernel::kernel::actor::ActorContext as ClassicActorContext;
 use fraktor_actor_kernel::kernel::actor::Dropped;
 use fraktor_actor_kernel::kernel::actor::Props as ClassicProps;
 use fraktor_actor_kernel::kernel::message::Message;
-#[cfg(feature = "blocking-api")]
 use fraktor_actor_kernel::kernel::pattern::AskError;
 use fraktor_actor_kernel::kernel::pattern::{AskStart, NonPositiveAskTimeoutError};
 use fraktor_actor_kernel::kernel::routing::TimeoutException;
-#[cfg(feature = "blocking-api")]
 use fraktor_actor_kernel::kernel::timing::timeout::Timeout;
 use fraktor_actor_port::execution_host;
 use spin::Mutex;
@@ -77,8 +73,6 @@ use crate::{
   timer::TimerScheduler,
 };
 
-#[cfg(not(feature = "blocking-api"))]
-use crate::internal::adapter::ask::AskPromise;
 use crate::internal::context::erased::ErasedContextView;
 fn tell_erased(target: &ClassicActorRef, message: Box<dyn Any + Send>, no_sender: ClassicActorRef) {
   target.tell(CarriedMessage::new(message).into_message(), no_sender);
@@ -106,7 +100,6 @@ impl<'a, 'k, T: Send + 'static> ActorContextAdapter<'a, 'k, T> {
   ///
   /// The callback comes after the request, so a request that cannot be made
   /// leaves nobody who waits for the outcome.
-  #[cfg(feature = "blocking-api")]
   fn ask_then(
     &mut self,
     request: AskRequest<Box<dyn Any + Send>>,
@@ -121,6 +114,9 @@ impl<'a, 'k, T: Send + 'static> ActorContextAdapter<'a, 'k, T> {
       |replier| request.create(ActorRef::new(Arc::new(ErasedClassicRef::new(replier, no_sender, tell_erased)))),
       |send| drop(send()),
     );
+    if let Some(refusal) = ask.scheduler_refusal() {
+      panic!("{refusal}");
+    }
     ask.on_complete(move |outcome| {
       on_complete(match outcome {
         | Ok(reply) => reply
@@ -133,28 +129,6 @@ impl<'a, 'k, T: Send + 'static> ActorContextAdapter<'a, 'k, T> {
         | Err(timeout) => Err(Self::ask_failure(TimeoutException::new(timeout.to_string()))),
       });
     });
-  }
-
-  /// Asks as the build with `blocking-api` does, through a promise of this
-  /// layer: a function reference of this actor takes the reply and the system's
-  /// scheduler ends the wait. A late reply goes to dead letters, which name
-  /// themselves as its recipient rather than the reply reference.
-  #[cfg(not(feature = "blocking-api"))]
-  fn ask_then(
-    &mut self,
-    request: AskRequest<Box<dyn Any + Send>>,
-    timeout: Duration,
-    on_complete: impl FnOnce(Result<Box<dyn Any + Send>, Arc<dyn Error + Send + Sync>>) + Send + 'static,
-  ) {
-    let no_sender = self.classic.dead_letters();
-    let question_type = request.request_type_name();
-    let (promise, reply_to) = AskPromise::start(self.classic, request.target().clone(), timeout);
-    if let Some(reply_to) = reply_to {
-      let send = request.create(ActorRef::new(Arc::new(ErasedClassicRef::new(reply_to, no_sender, tell_erased))));
-      promise.name_question(question_type);
-      drop(send());
-    }
-    promise.on_complete(move |outcome| on_complete(outcome.map_err(Self::ask_failure)));
   }
 
   /// Wraps `classic` for an actor that runs `current`, keeps the behavior of a

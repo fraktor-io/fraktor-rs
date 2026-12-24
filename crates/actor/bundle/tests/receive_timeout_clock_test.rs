@@ -21,8 +21,8 @@
 // boundary stops reporting, and a wait for work on a clock driven by hand.
 // The cases are outside ReceiveTimeoutSpec and are not counted in the ledger.
 
-use fraktor_actor_kernel::kernel::actor::setup::{ActorSystemSetup, ClockSetup};
 use core::time::Duration;
+use fraktor_actor_kernel::kernel::actor::setup::{ActorSystemSetup, ClockSetup};
 use fraktor_testkit::test_kit_extension::TestTimeFactor;
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -185,7 +185,10 @@ where
 fn await_envelope_returns_when_hand_driven_clock_never_advances() {
   let factor = TestTimeFactor::from_env();
   let (arrived, elapsed) = bounded_wait(factor.dilated(Duration::from_secs(10)), move || {
-    let mut spec = FraktorSpec::with_setup(SYSTEM_NAME, ActorSystemSetup::empty().with_setup(ClockSetup::new(Arc::new(ControlledClock::new(Duration::from_secs(10))))));
+    let mut spec = FraktorSpec::with_setup(
+      SYSTEM_NAME,
+      ActorSystemSetup::empty().with_setup(ClockSetup::new(Arc::new(ControlledClock::new(Duration::from_secs(10))))),
+    );
     let arrived = spec.system_mut().await_envelope(factor.dilated(Duration::from_millis(200)));
     spec.terminate();
     arrived
@@ -251,7 +254,8 @@ fn await_envelope_with_stale_signals_returns_when_hand_driven_clock_never_advanc
   let factor = TestTimeFactor::from_env();
   let (arrived, elapsed) = bounded_wait(factor.dilated(Duration::from_secs(10)), move || {
     let boundary = Arc::new(ChatteringBoundary { transport: ChannelBoundary::new() });
-    let setup = ActorSystemSetup::empty().with_setup(ClockSetup::new(Arc::new(ControlledClock::new(Duration::from_secs(10)))));
+    let setup =
+      ActorSystemSetup::empty().with_setup(ClockSetup::new(Arc::new(ControlledClock::new(Duration::from_secs(10)))));
     let mut system = ActorSystem::with_setup_and_failure_catcher(SYSTEM_NAME, boundary, setup, Arc::new(UnwindCatcher));
     let arrived = system.await_envelope(factor.dilated(Duration::from_millis(200)));
     system.terminate();

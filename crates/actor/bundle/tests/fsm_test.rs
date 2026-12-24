@@ -948,10 +948,8 @@ impl Clock for FailClockRead {
 fn reserved_timer_reports_after_failed_restart(payload: RestartTimerPayload) -> (usize, usize) {
   let clock = ManualClock::new();
   let reads_until_failure = Arc::new(Mutex::new(0));
-  let installed = Arc::new(FailClockRead {
-    clock: clock.clone(),
-    reads_until_failure: Arc::clone(&reads_until_failure),
-  });
+  let installed =
+    Arc::new(FailClockRead { clock: clock.clone(), reads_until_failure: Arc::clone(&reads_until_failure) });
   let mut world = World::with_clock(clock, installed);
   let arming = Arc::clone(&reads_until_failure);
   let instances = AtomicUsize::new(0);

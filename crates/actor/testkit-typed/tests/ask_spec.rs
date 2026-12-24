@@ -413,3 +413,20 @@ fn an_ask_nobody_looks_at_times_out_before_its_late_reply() {
   assert_eq!(dead_letter.with_message::<String, _>(|s| s == "late"), Some(true));
   assert_timed_out(answer.try_await_result(Duration::ZERO).expect_err("must time out"), "Ask timed out on", true);
 }
+
+// #2475: when the asked system's scheduler has already shut down,
+// `AskPattern::ask` fails at call time instead of returning a future that
+// never times out.
+#[test]
+fn ask_pattern_fails_at_call_when_asked_system_scheduler_is_closed() {
+  let mut kit = ActorTestKit::new("AskSpec-closed-scheduler");
+  let scheduler = kit.system().scheduler();
+  let target: TestProbe<Msg> = kit.create_test_probe();
+  let target_ref = target.actor_ref().clone();
+  kit.shutdown_test_kit();
+
+  let panicked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+    let _ = ask_foo(&target_ref, Duration::from_secs(5), scheduler.as_ref(), "closed");
+  }));
+  assert!(panicked.is_err(), "AskPattern::ask must fail at call when the scheduler is shut down");
+}

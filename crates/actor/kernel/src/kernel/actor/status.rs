@@ -95,7 +95,6 @@ impl Status {
   // readers. The adaptor is built only with `std`, and on a std target
   // `kernel::sync::Arc` is `alloc::sync::Arc`, so the adaptor passes its own
   // `Arc` to these helpers without a conversion.
-  #[cfg(feature = "blocking-api")]
   pub(crate) fn result(&self) -> Result<Message, Arc<dyn Error + Send + Sync>> {
     match &self.repr {
       | StatusRepr::Success(message) => Ok(message.clone()),
@@ -103,7 +102,6 @@ impl Status {
     }
   }
 
-  #[cfg(feature = "blocking-api")]
   pub(crate) fn from_cause_arc(cause: Arc<dyn Error + Send + Sync>) -> Self {
     Self { repr: StatusRepr::Failure(cause) }
   }

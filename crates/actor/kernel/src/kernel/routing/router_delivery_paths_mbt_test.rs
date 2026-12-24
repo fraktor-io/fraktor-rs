@@ -123,7 +123,11 @@ struct Fixture {
 
 impl Fixture {
   fn new() -> Self {
-    let mut system = ActorSystem::with_setup("RouterDeliveryPaths", Arc::new(ChannelBoundary::new()), ActorSystemSetup::empty().with_setup(ClockSetup::new(Arc::new(ManualClock))));
+    let mut system = ActorSystem::with_setup(
+      "RouterDeliveryPaths",
+      Arc::new(ChannelBoundary::new()),
+      ActorSystemSetup::empty().with_setup(ClockSetup::new(Arc::new(ManualClock))),
+    );
 
     let stopped = Arc::new(spin::Mutex::new(Vec::new()));
     let workers = [(1, "actor-one"), (14, "actor-fourteen")].map(|(id, name)| {
@@ -139,7 +143,11 @@ impl Fixture {
     let probe = system.function_ref("probe", |_, _| {});
     system.run_until_idle();
 
-    let mut conn_system = ActorSystem::with_setup("RouterDeliveryPathsConn", Arc::new(ChannelBoundary::new()), ActorSystemSetup::empty().with_setup(ClockSetup::new(Arc::new(ManualClock))));
+    let mut conn_system = ActorSystem::with_setup(
+      "RouterDeliveryPathsConn",
+      Arc::new(ChannelBoundary::new()),
+      ActorSystemSetup::empty().with_setup(ClockSetup::new(Arc::new(ManualClock))),
+    );
     let conn_delivered = Arc::new(spin::Mutex::new(Vec::new()));
     let delivered_sink = Arc::clone(&conn_delivered);
     let conn_probe = conn_system.function_ref("probe", move |_, message| {

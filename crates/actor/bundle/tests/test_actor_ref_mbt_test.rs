@@ -277,7 +277,8 @@ impl Driver {
       | other => panic!("unexpected first action `{other}`"),
     };
     let clock = Arc::new(SecondsClock::default());
-    let mut spec = FraktorSpec::with_setup(SPEC_SYSTEM_NAME, ActorSystemSetup::empty().with_setup(ClockSetup::new(clock.clone())));
+    let mut spec =
+      FraktorSpec::with_setup(SPEC_SYSTEM_NAME, ActorSystemSetup::empty().with_setup(ClockSetup::new(clock.clone())));
     let timeouts = Arc::default();
     let target = if on_ctd {
       let t = Arc::clone(&timeouts);
@@ -691,7 +692,8 @@ impl HandleDriver {
   /// carry none of the replay's own messages, which are the probes.
   fn new(state: &HandleState, hides_snapshot: bool) -> Self {
     let clock = Arc::new(SecondsClock::default());
-    let mut spec = FraktorSpec::with_setup(SPEC_SYSTEM_NAME, ActorSystemSetup::empty().with_setup(ClockSetup::new(clock.clone())));
+    let mut spec =
+      FraktorSpec::with_setup(SPEC_SYSTEM_NAME, ActorSystemSetup::empty().with_setup(ClockSetup::new(clock.clone())));
     let period = (state.timeout > 0)
       .then(|| Duration::from_secs(u64::try_from(state.timeout).expect("a period") * SECONDS_PER_TICK));
     let shared = Arc::new(Shared { period, hides_snapshot, ..Shared::default() });

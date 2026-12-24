@@ -30,7 +30,7 @@ use crate::kernel::message::Message;
 use crate::kernel::pattern::AskFuture;
 use crate::kernel::timing::timeout::Timeout;
 
-#[cfg(test)]
+#[cfg(all(test, feature = "blocking-api"))]
 #[path = "explicit_ask_test.rs"]
 mod tests;
 

@@ -14,8 +14,8 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-use fraktor_actor_kernel::kernel::actor::setup::{ActorSystemSetup, ClockSetup};
 use core::time::Duration;
+use fraktor_actor_kernel::kernel::actor::setup::{ActorSystemSetup, ClockSetup};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::{Arc, Mutex};
 
@@ -64,7 +64,11 @@ struct World {
 impl World {
   fn new() -> Self {
     let clock = Arc::new(ManualClock::default());
-    let mut system = ActorSystem::with_setup("ScatterGatherSpec", Arc::new(ChannelBoundary::new()), ActorSystemSetup::empty().with_setup(ClockSetup::new(clock.clone())));
+    let mut system = ActorSystem::with_setup(
+      "ScatterGatherSpec",
+      Arc::new(ChannelBoundary::new()),
+      ActorSystemSetup::empty().with_setup(ClockSetup::new(clock.clone())),
+    );
     let replies: Arc<Mutex<Vec<_>>> = Arc::default();
     let probe = system.function_ref("probe", {
       let replies = replies.clone();

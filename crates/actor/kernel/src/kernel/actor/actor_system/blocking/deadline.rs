@@ -65,17 +65,6 @@ impl WaitDeadline {
     }
   }
 
-  /// The wait clock's reading at the limit: the largest reading for a limit
-  /// too long to measure, and zero on a host without a clock, where the limit
-  /// has passed at once.
-  pub(crate) const fn reading(self) -> Duration {
-    match self {
-      | Self::At(deadline) => deadline,
-      | Self::Unbounded => Duration::MAX,
-      | Self::NoClock => Duration::ZERO,
-    }
-  }
-
   /// Returns whether the limit has passed.
   pub(crate) fn passed(self) -> bool {
     self.passed_at(execution_host().wait_time())

@@ -17,8 +17,8 @@
 //! Pekko v2.0.0 parity tests for `TailChoppingPool` and `TailChoppingGroup`
 //! (`TailChoppingSpec.scala`, #1254).
 
-use fraktor_actor_kernel::kernel::actor::setup::{ActorSystemSetup, ClockSetup};
 use core::time::Duration;
+use fraktor_actor_kernel::kernel::actor::setup::{ActorSystemSetup, ClockSetup};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -78,7 +78,11 @@ impl Actor for CountingResponder {
 
 fn new_world(name: &str) -> (ActorSystem, Arc<ManualClock>, ActorRef, Arc<Mutex<Vec<Message>>>) {
   let clock = Arc::new(ManualClock::default());
-  let mut system = ActorSystem::with_setup(name, Arc::new(ChannelBoundary::new()), ActorSystemSetup::empty().with_setup(ClockSetup::new(clock.clone())));
+  let mut system = ActorSystem::with_setup(
+    name,
+    Arc::new(ChannelBoundary::new()),
+    ActorSystemSetup::empty().with_setup(ClockSetup::new(clock.clone())),
+  );
   let replies: Arc<Mutex<Vec<Message>>> = Arc::default();
   let probe = system.function_ref("probe", {
     let replies = replies.clone();

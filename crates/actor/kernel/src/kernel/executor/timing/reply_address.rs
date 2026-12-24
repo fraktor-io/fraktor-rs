@@ -23,29 +23,18 @@
 //! Temporary reply-address deadline and scatter-gather timeout management for
 //! [`SharedTables`].
 
-#[cfg(feature = "blocking-api")]
-use alloc::string::String;
 use alloc::{boxed::Box, vec::Vec};
 use core::{mem, time::Duration};
 
 use portable_atomic::Ordering;
 
-#[cfg(feature = "blocking-api")]
-use super::system_bound_deadline::SystemBoundDeadline;
 use crate::kernel::actor::scheduler::{ScheduleError, TaskExecutor};
 use crate::kernel::executor::executor_value::{ExecutorState, SharedTables};
 use crate::kernel::executor::ScatterGatherTimeoutKey;
 use crate::kernel::sync::Arc;
-#[cfg(feature = "blocking-api")]
-use fraktor_actor_port::supervision::FailureCatcher;
 
 /// Expiry callback registered for a scatter-gather temporary reply address.
 pub(in super::super) type ScatterGatherTimeout = Box<dyn FnOnce() + Send>;
-
-/// Minimum table length before registering a system-bound deadline prunes gone
-/// entries.
-#[cfg(feature = "blocking-api")]
-pub(in super::super) const SYSTEM_BOUND_PRUNE_MIN: usize = 16;
 
 impl ExecutorState {
   pub(in super::super) fn remove_scatter_gather_timeout(
@@ -121,67 +110,6 @@ impl SharedTables {
       arrivals.notify();
     }
     Ok(key)
-  }
-
-  /// Registers `deadline` to end with this system.
-  ///
-  /// # Errors
-  ///
-  /// A system that has already terminated keeps nothing and refuses the
-  /// deadline with [`ScheduleError::SchedulerShutDown`], as Pekko's
-  /// `scheduleOnce` throws on a scheduler that has stopped
-  /// (`LightArrayRevolverScheduler.scala` L180-186, L225-238).
-  #[cfg(feature = "blocking-api")]
-  pub(crate) fn register_system_bound_deadline(
-    &self,
-    deadline: Box<dyn SystemBoundDeadline>,
-  ) -> Result<(), ScheduleError> {
-    let registered = self.inner.with(|state| {
-      if self.routes_closed.load(Ordering::Acquire) {
-        return Err(deadline);
-      }
-      let mut forgotten = Vec::new();
-      if state.system_bound_deadlines.len() >= state.system_bound_prune_at {
-        let (gone, kept): (Vec<_>, Vec<_>) =
-          mem::take(&mut state.system_bound_deadlines).into_iter().partition(|d| d.is_gone());
-        state.system_bound_deadlines.extend(kept);
-        forgotten = gone;
-        state.system_bound_prune_at = (state.system_bound_deadlines.len() * 2).max(SYSTEM_BOUND_PRUNE_MIN);
-      }
-      state.system_bound_deadlines.push(deadline);
-      Ok(forgotten)
-    });
-    match registered {
-      | Ok(forgotten) => {
-        drop(forgotten);
-        Ok(())
-      },
-      | Err(refused) => {
-        drop(refused);
-        Err(ScheduleError::SchedulerShutDown(String::from("cannot enqueue after timer shutdown")))
-      },
-    }
-  }
-
-  /// Ends the deadlines registered to end with this system, outside the
-  /// executor's lock and under `catcher`, and adds the expiries of the due
-  /// ones to `due` for the caller to run once every deadline is judged.
-  #[cfg(feature = "blocking-api")]
-  fn judge_system_bound_deadlines(
-    &self,
-    mut due: Vec<ScatterGatherTimeout>,
-    catcher: Option<&dyn FailureCatcher>,
-  ) -> Vec<ScatterGatherTimeout> {
-    let bound = self.inner.with(|state| mem::take(&mut state.system_bound_deadlines));
-    for deadline in &bound {
-      let mut judge = || due.extend(deadline.end_with_system());
-      match catcher {
-        | Some(catcher) => drop(catcher.run(&mut judge)),
-        | None => judge(),
-      }
-    }
-    drop(bound);
-    due
   }
 
   /// Cancels a deadline. One that has a task on the scheduler can be cancelled
@@ -262,8 +190,6 @@ impl SharedTables {
     if !discarded_keys.is_empty() {
       self.inner.with(|state| state.discarded_scatter_gather_timeouts.extend(discarded_keys));
     }
-    #[cfg(feature = "blocking-api")]
-    let due = self.judge_system_bound_deadlines(due, catcher);
     for expire in due {
       let mut expire = Some(expire);
       let mut run = || {

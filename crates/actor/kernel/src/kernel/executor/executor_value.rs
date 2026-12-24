@@ -48,8 +48,6 @@ use fraktor_actor_port::{
 use portable_atomic::AtomicU64;
 use portable_atomic::{AtomicBool, AtomicUsize, Ordering};
 
-#[cfg(feature = "blocking-api")]
-use super::timing::SYSTEM_BOUND_PRUNE_MIN;
 use super::{
   boundary_gate::BoundaryGate,
   cell::{AllForOneChildren, CellFrame, CreationFailure, SupervisionSends},
@@ -72,8 +70,7 @@ use super::{
   spawn::SpawnOrigin,
   timer_floor::TimerFloor,
   timing::{
-    NotInfluenceRegistry, ReceiveTimeoutBooking, ReceiveTimeoutIndex, ReceiveTimeoutIndexed,
-    ScatterGatherTimeout,
+    NotInfluenceRegistry, ReceiveTimeoutBooking, ReceiveTimeoutIndex, ReceiveTimeoutIndexed, ScatterGatherTimeout,
   },
 };
 use crate::kernel::actor::actor_path::ActorPath;
@@ -178,8 +175,6 @@ use crate::kernel::dispatch::SystemMessage;
 use crate::kernel::dispatch::Throughput;
 use crate::kernel::dispatch::DEFAULT_DISPATCHER_ID;
 use crate::kernel::event::EventStream;
-#[cfg(feature = "blocking-api")]
-use crate::kernel::executor::timing::SystemBoundDeadline;
 use crate::kernel::executor::ActorCell;
 use crate::kernel::executor::ActorTree;
 use crate::kernel::executor::ArrivalNotice;
@@ -581,13 +576,6 @@ pub(super) struct ExecutorState {
   /// scheduler drops an ask's timeout at close and leaves its
   /// `PromiseActorRef` pending (`LightArrayRevolverScheduler.scala` L188-210).
   pub(super) discarded_scatter_gather_timeouts: BTreeSet<ScatterGatherTimeoutKey>,
-  /// The deadlines outside the timer table that the system's termination
-  /// ends, those of the asks to its actors.
-  #[cfg(feature = "blocking-api")]
-  pub(super) system_bound_deadlines: Vec<Box<dyn SystemBoundDeadline>>,
-  /// The length at which registering a deadline first forgets the gone ones.
-  #[cfg(feature = "blocking-api")]
-  pub(super) system_bound_prune_at: usize,
   pub(super) timer_seq: u64,
   #[cfg(feature = "test-support")]
   sync_frame_seq: u64,
@@ -1062,10 +1050,6 @@ impl Executor {
       scheduled_router_deadlines: BTreeMap::new(),
       timer_floor: Arc::clone(&timer_floor),
       discarded_scatter_gather_timeouts: BTreeSet::new(),
-      #[cfg(feature = "blocking-api")]
-      system_bound_deadlines: Vec::new(),
-      #[cfg(feature = "blocking-api")]
-      system_bound_prune_at: SYSTEM_BOUND_PRUNE_MIN,
       timer_seq: 0,
       #[cfg(feature = "test-support")]
       sync_frame_seq: 0,
@@ -6788,7 +6772,6 @@ impl SharedTables {
 
   /// Returns the actor tree of this system, where an ask to an actor of the
   /// system registers its reply address under `/temp`.
-  #[cfg(feature = "blocking-api")]
   pub(crate) fn temp_container_tree(&self) -> Arc<ActorTree> {
     Arc::clone(&self.tree)
   }

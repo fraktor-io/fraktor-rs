@@ -123,7 +123,11 @@ struct Machine {
 impl Machine {
   fn new() -> Self {
     let clock = Arc::new(ManualClock::default());
-    let mut system = TracedSystem::new("FsmTimerCadence", (ActorSystemSetup::empty().with_setup(SchedulerSettings::new(TICK))).with_setup(ClockSetup::new(Arc::clone(&clock) as Arc<dyn Clock>)));
+    let mut system = TracedSystem::new(
+      "FsmTimerCadence",
+      (ActorSystemSetup::empty().with_setup(SchedulerSettings::new(TICK)))
+        .with_setup(ClockSetup::new(Arc::clone(&clock) as Arc<dyn Clock>)),
+    );
     let delivered = Arc::<AtomicU32>::default();
     let counted = Arc::clone(&delivered);
     let fsm = TestFsmRef::new(&mut system, move |context| machine(context, &counted));

@@ -27,7 +27,8 @@ use crate::kernel::actor::actor_ref::ActorRef;
 use crate::kernel::actor::actor_system::ActorSystem;
 use crate::kernel::message::Message;
 use crate::kernel::sync::Arc;
-use crate::kernel::tests::{manual_deadline, ChannelBoundary, LockProbe, MANUAL_ASK_TIMER};
+use crate::kernel::tests::{ChannelBoundary, LockProbe};
+use crate::kernel::timing::timeout::Timeout;
 
 #[test]
 fn the_waker_of_an_awaiting_task_is_cloned_dropped_and_woken_outside_the_lock() {
@@ -37,9 +38,9 @@ fn the_waker_of_an_awaiting_task_is_cloned_dropped_and_woken_outside_the_lock() 
   let responder = system.function_ref("responder", move |sender: Option<&ActorRef>, _: Message| {
     *captured.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = sender.cloned();
   });
-  let deadline: AskDeadline = manual_deadline(Duration::from_secs(60), &responder, "&str");
-  let handle =
-    responder.start_ask_with("responder", deadline, MANUAL_ASK_TIMER, |replier| responder.tell("question", replier));
+  let timeout = Duration::from_secs(60);
+  let deadline = AskDeadline::from_timeout(Timeout::new(timeout), &responder, "&str", None);
+  let handle = responder.start_ask_with("responder", deadline, |replier| responder.tell("question", replier));
   system.run_until_idle();
   let slot = Arc::clone(&handle.slot);
   let probe = LockProbe::new(move || slot.try_with(|_| ()).is_none());

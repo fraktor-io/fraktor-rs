@@ -33,8 +33,6 @@ mod reply_address;
 #[cfg(test)]
 mod router_deadline_booking_mbt_test;
 mod router_deadline_task;
-#[cfg(feature = "blocking-api")]
-mod system_bound_deadline;
 mod wheel_drive;
 
 pub(super) use not_influence_registry::NotInfluenceRegistry;
@@ -42,7 +40,3 @@ pub(super) use not_influence_snapshot::NotInfluenceSnapshot;
 pub(super) use receive_timeout::{ReceiveTimeoutIndex, ReceiveTimeoutIndexed};
 pub(super) use receive_timeout_booking::ReceiveTimeoutBooking;
 pub(super) use reply_address::ScatterGatherTimeout;
-#[cfg(feature = "blocking-api")]
-pub(super) use reply_address::SYSTEM_BOUND_PRUNE_MIN;
-#[cfg(feature = "blocking-api")]
-pub(crate) use system_bound_deadline::SystemBoundDeadline;

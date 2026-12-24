@@ -24,10 +24,10 @@ use crate::kernel::actor::PoisonPill;
 use crate::kernel::dispatch::SystemMessage;
 use crate::kernel::message::Message;
 use crate::kernel::pattern::graceful_stop_future::stopped;
-use crate::kernel::pattern::{AskDeadline, AskTimer, GracefulStopFuture};
+use crate::kernel::pattern::{AskDeadline, GracefulStopFuture};
 use crate::kernel::timing::timeout::Timeout;
 
-#[cfg(test)]
+#[cfg(all(test, feature = "blocking-api"))]
 #[path = "graceful_stop_test.rs"]
 mod tests;
 
@@ -68,20 +68,9 @@ pub fn graceful_stop(target: &ActorRef, timeout: Duration) -> GracefulStopFuture
 /// name to its parent are separate, so creating a child under the same name
 /// right after the result may still be refused.
 pub fn graceful_stop_with(target: &ActorRef, timeout: Duration, stop_message: Message) -> GracefulStopFuture {
-  graceful_stop_on(target, timeout, stop_message, AskTimer::LINKED)
-}
-
-/// `graceful_stop_with` on `timer`, the deadline timer that settles a stop
-/// nobody reads.
-pub(crate) fn graceful_stop_on(
-  target: &ActorRef,
-  timeout: Duration,
-  stop_message: Message,
-  timer: AskTimer,
-) -> GracefulStopFuture {
   let prefix = target.path().name().replace('/', "_");
   let deadline = AskDeadline::from_timeout(Timeout::new(timeout), target, stop_message.payload_type_name(), None);
-  let (handle, watcher) = target.start_ask_returning(&prefix, deadline, timer, |replier| {
+  let (handle, watcher) = target.start_ask_returning(&prefix, deadline, |replier| {
     drop(target.send_system_message(SystemMessage::Watch { watchee: target.clone(), watcher: replier.clone() }));
     target.send_message(stop_message, target.no_sender());
     replier

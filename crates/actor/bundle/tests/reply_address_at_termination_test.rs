@@ -36,8 +36,8 @@
 //! These cases are not ported from a single Pekko spec file and are not
 //! counted in the ledger.
 
-use fraktor_actor_kernel::kernel::actor::setup::{ActorSystemSetup, ClockSetup};
 use core::time::Duration;
+use fraktor_actor_kernel::kernel::actor::setup::{ActorSystemSetup, ClockSetup};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
@@ -292,7 +292,8 @@ fn start_scatter_gather(name: &str) -> ScatterGatherFixture {
   // L725).
   let clock = Arc::new(ManualClock::default());
   let watching_setup = ActorSystemSetup::empty().with_setup(ClockSetup::new(clock.clone()));
-  let mut watching = ActorSystem::with_setup(&format!("{name}Watching"), Arc::new(ChannelBoundary::new()), watching_setup);
+  let mut watching =
+    ActorSystem::with_setup(&format!("{name}Watching"), Arc::new(ChannelBoundary::new()), watching_setup);
 
   let reply_addresses = Shared::<ActorRef>::default();
   let notices = Shared::<Terminated>::default();
@@ -418,7 +419,11 @@ fn a_scatter_gather_whose_routee_system_terminated_stays_pending_past_within_and
   // routee, and with it the deadline, live in the routee system.
   let mut gathering = ActorSystem::new("ScatterGatherRouteeTerminatedGathering", Arc::new(ChannelBoundary::new()));
   let clock = Arc::new(ManualClock::default());
-  let mut routee_system = ActorSystem::with_setup("ScatterGatherRouteeTerminatedRoutee", Arc::new(ChannelBoundary::new()), ActorSystemSetup::empty().with_setup(ClockSetup::new(clock.clone())));
+  let mut routee_system = ActorSystem::with_setup(
+    "ScatterGatherRouteeTerminatedRoutee",
+    Arc::new(ChannelBoundary::new()),
+    ActorSystemSetup::empty().with_setup(ClockSetup::new(clock.clone())),
+  );
 
   let reply_addresses = Shared::<ActorRef>::default();
   let notices = Shared::<Terminated>::default();
