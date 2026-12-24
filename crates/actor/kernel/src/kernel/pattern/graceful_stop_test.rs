@@ -182,7 +182,7 @@ fn a_stop_that_times_out_unwatches_the_target_at_the_deadline_unread() {
   let rig = Rig::new();
   let _unread = graceful_stop_with(&rig.target, LONG, Message::new(PoisonPill));
   let watcher = rig.watcher();
-  let _ = rig.scheduler.next_tick();
+  while rig.scheduler.next_tick() == TickOutcome::Advanced {}
 
   rig.clock.advance(PAST_LONG);
   while rig.scheduler.next_tick() == TickOutcome::Advanced {}

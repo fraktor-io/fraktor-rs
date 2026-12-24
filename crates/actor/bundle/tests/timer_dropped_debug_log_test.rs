@@ -29,7 +29,7 @@ use fraktor_actor_kernel::kernel::{
     actor_ref::ActorRef,
     actor_system::{configuration::SchedulerSettings, ActorSystem},
     logging::{Debug, LogEvent, LogLevel},
-    setup::ActorSystemSetup,
+    setup::{ActorSystemSetup, ClockSetup},
     supervision::{ActorError, FailureCause, SupervisorStrategy},
     Actor, ActorContext, Props,
   },
@@ -123,17 +123,17 @@ impl Actor for RestartParent {
 
 fn collect_debug_events(action: Action, log_level: LogLevel) -> Vec<(String, String)> {
   let logs: Arc<Mutex<Vec<(String, String)>>> = Arc::new(Mutex::new(Vec::new()));
+  let clock = Arc::new(ManualClock::new());
   let setup = ActorSystemSetup::empty()
     .with_setup(std_dispatcher_prerequisites())
-    .with_setup(SchedulerSettings::new(TICK).with_ticks_per_wheel(32));
+    .with_setup(SchedulerSettings::new(TICK).with_ticks_per_wheel(32))
+    .with_setup(ClockSetup::new(Arc::clone(&clock) as Arc<dyn Clock>));
   let mut system = ActorSystem::with_setup_and_failure_catcher(
     "ticks",
     Arc::new(ChannelBoundary::new()),
     setup,
     Arc::new(UnwindCatcher),
   );
-  let clock = Arc::new(ManualClock::new());
-  system.set_clock(Arc::clone(&clock) as Arc<dyn Clock>);
 
   let sink = Arc::clone(&logs);
   let listener = system.function_ref("debug-listener", move |_, message| {

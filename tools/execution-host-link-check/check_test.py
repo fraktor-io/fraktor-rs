@@ -210,12 +210,14 @@ class DeadlineTest(unittest.TestCase):
         self.assertEqual(link_common.read_build(1, LD64_MISSING_DEADLINE, (DEADLINE,), (SYMBOL,)), link_common.MISSING)
         self.assertNotEqual(link_common.read_build(1, both, (DEADLINE,), (SYMBOL,)), link_common.MISSING)
 
-    def test_the_real_kernel_rows_expect_the_deadline_symbol_alone_missing_and_the_pair_running(self):
+    def test_the_real_kernel_rows_link_with_host_only_and_with_deadlines(self):
         rows = {s.name: s for s in deadline_rows.deadline_scenarios() if s.workspace == "real-kernel"}
-        missing = rows["real kernel: blocking-api, host only, no ask"]
-        self.assertEqual((missing.expect, missing.recorded_only, missing.features), (link_common.MISSING, False, ()))
-        self.assertTrue(all("deadline_timer_v" in symbol for symbol in missing.symbols))
-        self.assertTrue(all("execution_host_v" in symbol for symbol in missing.present))
+        host_only = rows["real kernel: blocking-api, host only, no ask"]
+        self.assertEqual(
+            (host_only.expect, host_only.recorded_only, host_only.features),
+            (deadline_rows.selected(deadline_rows.HOST_ONLY), False, ()),
+        )
+        self.assertTrue(all("execution_host_v" in symbol for symbol in host_only.symbols))
         linked = rows["real kernel: blocking-api, host with deadlines, no ask"]
         self.assertEqual(
             (linked.expect, linked.features), (deadline_rows.selected(deadline_rows.WITH_DEADLINES), ("deadlines",))

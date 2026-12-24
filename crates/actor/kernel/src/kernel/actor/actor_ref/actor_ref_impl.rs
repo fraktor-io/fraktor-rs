@@ -241,16 +241,27 @@ impl ActorRef {
   pub(crate) fn with_system_route(mut self, route: SystemRoute) -> Self {
     if let Some(boundary) = self.endpoint.boundary_ref().cloned() {
       let gate = self.endpoint.gate().cloned();
+      let (owner, parent_key, parent, children, function_ref, guardian_watches) = match &self.endpoint {
+        | Endpoint::RoutedBoundary(routed) => (
+          routed.owner.clone(),
+          routed.parent_key,
+          routed.parent.clone(),
+          routed.children.clone(),
+          routed.function_ref.clone(),
+          routed.guardian_watches.clone(),
+        ),
+        | _ => (None, None, None, None, None, None),
+      };
       self.endpoint = Endpoint::RoutedBoundary(Arc::new(RoutedBoundary {
         boundary,
         system_route: route,
         gate,
-        owner: None,
-        parent_key: None,
-        parent: None,
-        children: None,
-        function_ref: None,
-        guardian_watches: None,
+        owner,
+        parent_key,
+        parent,
+        children,
+        function_ref,
+        guardian_watches,
       }));
     }
     self
