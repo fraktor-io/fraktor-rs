@@ -33,3 +33,4 @@ resolution_plan: >-
   state late. SharedMappings then replaces its pointer without a lock, and this
   entry is deleted.
 status: —
+api_visible: false

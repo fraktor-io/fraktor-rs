@@ -27,6 +27,8 @@ status: open
 
 All seven fields are required strings. Only `pekko_source` and `resolution_plan` may be empty. For a temporary difference, start `category` with `Temporary` (older entries use `一時的`), set `status` to `open`, and give the issue as `#N`.
 
+One more key is optional. Add `api_visible: false` to a current difference that nobody can observe through the public API. Without the key, a current difference counts as visible, so leave the key out when in doubt. The key takes no other value, and a temporary difference must not have it.
+
 In an entry, "production code" means the code under `crates/` without tests and examples.
 
 Delete the YAML file in the PR that resolves the difference. Git retains the history. The checker rejects status values that start with `closed`.

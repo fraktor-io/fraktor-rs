@@ -5,3 +5,4 @@ current_behavior: 原典は Scala の `NonFatal` が除外する `InterruptedExc
 issue: '#489'
 resolution_plan: 直さない（環境の違い）
 status: —
+api_visible: false

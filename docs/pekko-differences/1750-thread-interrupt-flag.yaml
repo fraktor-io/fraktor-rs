@@ -5,3 +5,4 @@ current_behavior: 'Rust の標準のスレッドには JVM の割り込みの印
 issue: '#1750'
 resolution_plan: 直さない（環境の違い）
 status: —
+api_visible: false
