@@ -29,8 +29,8 @@ use std::{
 };
 
 use quint_connect::{
-  runner::{run_test, Config as TestRun, RunConfig},
-  Config, Driver, Result, State, Step,
+  runner::{Config as TestRun, RunConfig},
+  Config, Result, State, Step,
 };
 use serde::{de::DeserializeOwned, Deserialize, Deserializer};
 
@@ -150,21 +150,6 @@ impl<O> SharedLog<O> {
   pub(crate) fn has_divergence(&self) -> bool {
     !self.0.borrow().divergences.is_empty()
   }
-}
-
-/// Runs `walks` against `S`, stopping early for negative controls once a chunk catches a divergence.
-pub(crate) fn run_walks<S: Stage + Default>(walks: Walks) -> Outcome<S::Observation>
-where
-  Replay<S>: Driver<State = Compared<S::Observation>>,
-{
-  let log = SharedLog::default();
-  let replayed = walks.runs().try_for_each(|run| {
-    if walks.broken.is_some() && log.has_divergence() {
-      return Ok(());
-    }
-    run_test(Replay::new(S::default(), walks, &log), run)
-  });
-  Outcome::new(walks, replayed, &log)
 }
 
 pub(crate) struct Replay<S: Stage> {

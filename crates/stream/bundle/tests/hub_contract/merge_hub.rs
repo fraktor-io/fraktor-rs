@@ -28,13 +28,13 @@ use fraktor_stream_kernel::kernel::{
   operators::{SinkStage, SourceStage},
   stage::{CreateContext, MaterializationEnv, StageLogic},
 };
-use quint_connect::{Config, Driver, Result, Step};
+use quint_connect::{runner::run_test, Config, Driver, Result, Step};
 use serde::Deserialize;
 
 use super::{
   island::{Island, Peer, IN, OUT},
   replay::{
-    assert_each_is_caught, observed, run_walks, Broken, Compared, Observation, Outcome, Picks, Replay, Stage, Walks,
+    assert_each_is_caught, observed, Broken, Compared, Observation, Outcome, Picks, Replay, SharedLog, Stage, Walks,
     AT_REST,
   },
 };
@@ -287,7 +287,14 @@ impl Driver for Replay<MergeStage> {
 const WALKS: Walks = Walks { spec: "merge_hub_contract", broken: None, count: 1_000, steps: 20 };
 
 fn replay(walks: Walks) -> Outcome<Seen> {
-  run_walks::<MergeStage>(walks)
+  let log = SharedLog::default();
+  let replayed = walks.runs().try_for_each(|run| {
+    if walks.broken.is_some() && log.has_divergence() {
+      return Ok(());
+    }
+    run_test(Replay::new(MergeStage::default(), walks, &log), run)
+  });
+  Outcome::new(walks, replayed, &log)
 }
 
 #[test]

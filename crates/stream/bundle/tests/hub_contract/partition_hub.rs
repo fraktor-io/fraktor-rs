@@ -30,14 +30,14 @@ use fraktor_stream_kernel::kernel::{
   hub::partition::{ConsumerInfo, PartitionHub, PartitionHubSource},
   stage::StageContext,
 };
-use quint_connect::{Config, Driver, Result as Replayed, Step};
+use quint_connect::{runner::run_test, Config, Driver, Result as Replayed, Step};
 use serde::Deserialize;
 
 use super::{
   audience::{run_hub, Audience, Call, HubIsland, Seen, Shown},
   island::Peer,
   replay::{
-    assert_each_is_caught, observed, run_walks, Broken, Compared, Outcome, Picks, Replay, Stage, Walks, AT_REST,
+    assert_each_is_caught, observed, Broken, Compared, Outcome, Picks, Replay, SharedLog, Stage, Walks, AT_REST,
   },
 };
 use crate::support::TestTime;
@@ -256,7 +256,14 @@ impl Driver for Replay<Partition> {
 const WALKS: Walks = Walks { spec: "partition_hub_contract", broken: None, count: 1_000, steps: 20 };
 
 fn replay(walks: Walks) -> Outcome<Seen> {
-  run_walks::<Partition>(walks)
+  let log = SharedLog::default();
+  let replayed = walks.runs().try_for_each(|run| {
+    if walks.broken.is_some() && log.has_divergence() {
+      return Ok(());
+    }
+    run_test(Replay::new(Partition::default(), walks, &log), run)
+  });
+  Outcome::new(walks, replayed, &log)
 }
 
 #[test]
