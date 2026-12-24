@@ -979,6 +979,205 @@ fn negative_control_rejects_qnt_move_combined_with_fixture_or_test_edit() {
   );
 }
 
+fn init_importer_and_helper_repo(importer_reg: &str, helper_reg: &str) -> TempDir {
+  let dir = tempdir().unwrap();
+  let root = dir.path();
+  write_file(root, "scripts/quint_run_fixtures.py", "# generator\n");
+  write_file(root, "crates/demo/specs/helper.qnt", "// spec-kind: interface\nmodule helper {\n  val k = 1\n}\n");
+  write_file(
+    root,
+    "crates/demo/specs/legacy.qnt",
+    "// spec-kind: impl\nmodule legacy {\n  import helper.* from \"./helper\"\n  val x = k\n}\n",
+  );
+  write_file(root, "crates/demo/specs/existing.qnt", "// spec-kind: impl\nmodule existing {\n  val y = 2\n}\n");
+  write_file(root, "crates/demo/tests/legacy_traces.json", "{\"states\":[1]}\n");
+  write_file(root, "crates/demo/tests/helper_traces.json", "{\"states\":[2]}\n");
+  write_file(
+    root,
+    importer_reg,
+    &fixture_entry(
+      "crates/demo/specs/legacy.qnt",
+      "replays_legacy",
+      "crates/demo/tests/legacy_traces.json",
+      "scripts/quint_run_fixtures.py",
+    )
+    .to_string(),
+  );
+  write_file(
+    root,
+    helper_reg,
+    &fixture_entry(
+      "crates/demo/specs/helper.qnt",
+      "replays_helper",
+      "crates/demo/tests/helper_traces.json",
+      "scripts/quint_run_fixtures.py",
+    )
+    .to_string(),
+  );
+  let mut lock_entries = [importer_reg, helper_reg];
+  lock_entries.sort();
+  write_file(root, "mbt-replays/frozen-fixtures.lock", &format!("{}\n{}\n", lock_entries[0], lock_entries[1]));
+  write_file(root, "docs/verification/mbt-fixture-exceptions.md", EMPTY_INVENTORY);
+  git(root, &["init", "-q", "-b", "main"]);
+  git(root, &["add", "-A"]);
+  git(root, &["commit", "-qm", "base"]);
+  git(root, &["switch", "-qc", "topic"]);
+  dir
+}
+
+fn apply_helper_copy_and_importer_move(root: &Path, importer_reg: &str, helper_reg: &str) {
+  fs::remove_file(root.join("crates/demo/specs/legacy.qnt")).unwrap();
+  write_file(
+    root,
+    "crates/demo/specs/interface/helper_contract.qnt",
+    "// spec-kind: interface\nmodule helper {\n  val k = 1\n}\n",
+  );
+  write_file(
+    root,
+    "crates/demo/specs/impl/legacy_impl.qnt",
+    "// spec-kind: impl\nmodule legacy {\n  import helper.* from \"../interface/helper_contract\"\n  val x = k\n}\n",
+  );
+  write_file(
+    root,
+    importer_reg,
+    &fixture_entry(
+      "crates/demo/specs/impl/legacy_impl.qnt",
+      "replays_legacy",
+      "crates/demo/tests/legacy_traces.json",
+      "scripts/quint_run_fixtures.py",
+    )
+    .to_string(),
+  );
+  write_file(
+    root,
+    helper_reg,
+    &fixture_entry(
+      "crates/demo/specs/interface/helper_contract.qnt",
+      "replays_helper",
+      "crates/demo/tests/helper_traces.json",
+      "scripts/quint_run_fixtures.py",
+    )
+    .to_string(),
+  );
+}
+
+#[test]
+fn negative_control_rejects_helper_copy_regardless_of_importer_check_order() {
+  // Importer checked before helper: helper copy (old path retained) must still be rejected.
+  let copy_repo = init_importer_and_helper_repo("mbt-replays/a-importer.json", "mbt-replays/b-helper.json");
+  apply_helper_copy_and_importer_move(copy_repo.path(), "mbt-replays/a-importer.json", "mbt-replays/b-helper.json");
+  let out = run_policy(copy_repo.path(), &["--base", "main"]);
+  let stderr = String::from_utf8_lossy(&out.stderr);
+  assert_eq!(out.status.code(), Some(1), "{stderr}");
+  assert!(stderr.contains("[FROZEN_REGISTRATION_TOUCHED] mbt-replays/b-helper.json: modified spec"), "{stderr}");
+  assert!(!stderr.contains("[FROZEN_REGISTRATION_TOUCHED] mbt-replays/a-importer.json:"), "{stderr}");
+
+  // Reverse order: rejected helper copy checked before valid importer move must not poison
+  // importer.
+  let reverse_repo = init_importer_and_helper_repo("mbt-replays/b-importer.json", "mbt-replays/a-helper.json");
+  apply_helper_copy_and_importer_move(reverse_repo.path(), "mbt-replays/b-importer.json", "mbt-replays/a-helper.json");
+  let out = run_policy(reverse_repo.path(), &["--base", "main"]);
+  let stderr = String::from_utf8_lossy(&out.stderr);
+  assert_eq!(out.status.code(), Some(1), "{stderr}");
+  assert!(stderr.contains("[FROZEN_REGISTRATION_TOUCHED] mbt-replays/a-helper.json: modified spec"), "{stderr}");
+  assert!(!stderr.contains("[FROZEN_REGISTRATION_TOUCHED] mbt-replays/b-importer.json:"), "{stderr}");
+}
+
+#[test]
+fn negative_control_rejects_helper_retarget_to_existing_spec_after_importer_check() {
+  let retarget_repo = init_importer_and_helper_repo("mbt-replays/a-importer.json", "mbt-replays/b-helper.json");
+  fs::remove_file(retarget_repo.path().join("crates/demo/specs/legacy.qnt")).unwrap();
+  fs::remove_file(retarget_repo.path().join("crates/demo/specs/helper.qnt")).unwrap();
+  write_file(
+    retarget_repo.path(),
+    "crates/demo/specs/existing.qnt",
+    "// spec-kind: interface\nmodule helper {\n  val k = 1\n}\n",
+  );
+  write_file(
+    retarget_repo.path(),
+    "crates/demo/specs/impl/legacy_impl.qnt",
+    "// spec-kind: impl\nmodule legacy {\n  import helper.* from \"../existing\"\n  val x = k\n}\n",
+  );
+  write_file(
+    retarget_repo.path(),
+    "mbt-replays/a-importer.json",
+    &fixture_entry(
+      "crates/demo/specs/impl/legacy_impl.qnt",
+      "replays_legacy",
+      "crates/demo/tests/legacy_traces.json",
+      "scripts/quint_run_fixtures.py",
+    )
+    .to_string(),
+  );
+  write_file(
+    retarget_repo.path(),
+    "mbt-replays/b-helper.json",
+    &fixture_entry(
+      "crates/demo/specs/existing.qnt",
+      "replays_helper",
+      "crates/demo/tests/helper_traces.json",
+      "scripts/quint_run_fixtures.py",
+    )
+    .to_string(),
+  );
+  let out = run_policy(retarget_repo.path(), &["--base", "main"]);
+  let stderr = String::from_utf8_lossy(&out.stderr);
+  assert_eq!(out.status.code(), Some(1), "{stderr}");
+  assert!(stderr.contains("[FROZEN_REGISTRATION_TOUCHED] mbt-replays/b-helper.json: modified spec"), "{stderr}");
+  assert!(!stderr.contains("[FROZEN_REGISTRATION_TOUCHED] mbt-replays/a-importer.json:"), "{stderr}");
+}
+
+#[test]
+fn negative_control_rejects_deleted_spec_or_nonexistent_move_target() {
+  let repo = init_qnt_move_repo();
+  fs::remove_file(repo.path().join("crates/demo/specs/legacy.qnt")).unwrap();
+  write_file(
+    repo.path(),
+    "mbt-replays/legacy.json",
+    &fixture_entry(
+      "crates/demo/specs/impl/missing_impl.qnt",
+      "replays_legacy",
+      "crates/demo/tests/legacy_traces.json",
+      "scripts/quint_run_fixtures.py",
+    )
+    .to_string(),
+  );
+
+  let out = run_policy(repo.path(), &["--base", "main"]);
+  let stderr = String::from_utf8_lossy(&out.stderr);
+  assert_eq!(out.status.code(), Some(1), "{stderr}");
+  assert!(stderr.contains("[FROZEN_REGISTRATION_TOUCHED] mbt-replays/legacy.json: modified spec"), "{stderr}");
+}
+
+#[test]
+fn negative_control_rejects_qnt_move_retargeting_import_to_different_or_missing_file() {
+  // Import retargeted to a different existing file.
+  let diff_repo = init_qnt_move_repo();
+  apply_pure_qnt_move(diff_repo.path());
+  write_file(
+    diff_repo.path(),
+    "crates/demo/specs/impl/legacy_impl.qnt",
+    "// spec-kind: impl\nmodule legacy {\n  import helper.* from \"../existing\"\n  val x = k\n}\n",
+  );
+  let out = run_policy(diff_repo.path(), &["--base", "main"]);
+  let stderr = String::from_utf8_lossy(&out.stderr);
+  assert_eq!(out.status.code(), Some(1), "{stderr}");
+  assert!(stderr.contains("[FROZEN_REGISTRATION_TOUCHED] mbt-replays/legacy.json: modified spec"), "{stderr}");
+
+  // Import retargeted to a missing file.
+  let missing_repo = init_qnt_move_repo();
+  apply_pure_qnt_move(missing_repo.path());
+  write_file(
+    missing_repo.path(),
+    "crates/demo/specs/impl/legacy_impl.qnt",
+    "// spec-kind: impl\nmodule legacy {\n  import helper.* from \"../interface/missing_helper\"\n  val x = k\n}\n",
+  );
+  let out = run_policy(missing_repo.path(), &["--base", "main"]);
+  let stderr = String::from_utf8_lossy(&out.stderr);
+  assert_eq!(out.status.code(), Some(1), "{stderr}");
+  assert!(stderr.contains("[FROZEN_REGISTRATION_TOUCHED] mbt-replays/legacy.json: modified spec"), "{stderr}");
+}
+
 #[test]
 fn real_repository_passes_mbt_replay_policy() {
   let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
