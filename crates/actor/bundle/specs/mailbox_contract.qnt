@@ -17,7 +17,7 @@
 //    have still to do. The way of a send to its return is a step of the system. Write `quiet` from the
 //    conditions of your own steps, never as "no send is under way": then `fireAndForget` says nothing.
 //
-// `mailbox_contract` below, and mailbox_contract_pekko_stop.qnt, use the rules in this way.
+// `mailbox_contract` below uses the rules in this way.
 //
 // The promises:
 //

@@ -1,9 +1,0 @@
-{
-  "spec": "crates/actor/bundle/specs/mailbox_contract_scheduling.qnt",
-  "main": "mailbox_contract_scheduling",
-  "invariant": "invariant",
-  "max_steps": 5,
-  "timeout_sec": 120,
-  "full_max_steps": 7,
-  "full_timeout_sec": 300
-}
