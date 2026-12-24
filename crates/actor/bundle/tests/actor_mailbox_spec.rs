@@ -52,6 +52,10 @@ use fraktor_actor_port::sync::LockFactory;
 
 use fraktor_actor_kernel::kernel::actor::logging::LoggersSetup;
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
+use quint_connect::{
+  runner::{run_test, Config, RunConfig},
+  Config as DriverConfig, Driver, Result as QuintResult, State as QuintState, Step as QuintStep,
+};
 use std::mem;
 const DEFAULT: &str = "pekko.actor.default-mailbox";
 const BOUNDED: &str = "pekko.actor.mailbox.bounded-queue-based";
@@ -59,7 +63,9 @@ const UNBOUNDED_DEQUE: &str = "pekko.actor.mailbox.unbounded-deque-based";
 const BOUNDED_DEQUE: &str = "pekko.actor.mailbox.bounded-deque-based";
 const BOUNDED_CONTROL: &str = "pekko.actor.mailbox.bounded-control-aware-queue-based";
 const UNBOUNDED_CONTROL: &str = "pekko.actor.mailbox.unbounded-control-aware-queue-based";
-const SELECTION_TRACES: &str = include_str!("fixtures/mailbox_selection.json");
+const MAILBOX_SELECTION_SPEC: &str = "specs/mailbox_selection.qnt";
+const MAILBOX_SELECTION_SEED: &str = "0x696";
+const MAILBOX_SELECTION_CASES: usize = 30;
 
 type Received = Arc<Mutex<Vec<&'static str>>>;
 
@@ -286,6 +292,57 @@ fn omitted_dispatcher_still_enforces_its_requirement() {
   assert!(matches!(system.actor_of_named(props, "explicit"), Err(ActorCreationError::Configuration(_))));
 }
 
+// #2730: Pekko v2.0.0 `Dispatchers.config` (`Dispatchers.scala:225-232`) falls
+// back every dispatcher's config to `defaultDispatcherConfig`, so
+// `Mailboxes.getMailboxType` (`Mailboxes.scala:157-212`) inherits
+// `mailbox-requirement` and `mailbox-type` from the default dispatcher when a
+// dispatcher does not set its own.
+#[test]
+fn named_dispatcher_inherits_default_dispatcher_mailbox_requirement_and_kind() {
+  let mut settings = fixture();
+  settings
+    .set_dispatcher_mailbox_requirement(DEFAULT_DISPATCHER_ID, MailboxSemantics::Bounded.into())
+    .define_dispatcher("plain", MailboxDefinition::default())
+    .set_dispatcher_mailbox_requirement("own-control", MailboxRequirement::ControlAware);
+  let mut req_system = system(settings, Dispatchers::default());
+
+  // `plain` sets no requirement, so it inherits `Bounded` from default-dispatcher.
+  assert_delivery::<AnyQueue>(&mut req_system, |props| props.with_dispatcher("plain"), &["first", "control"]);
+  // An actor requiring a deque on `plain` conflicts with the inherited `Bounded` requirement.
+  let (deque_props, _) = recorder::<Deque>();
+  assert!(matches!(
+    req_system.actor_of_named(deque_props.with_dispatcher("plain"), "deque-on-plain"),
+    Err(ActorCreationError::Configuration(_))
+  ));
+  // `own-control` sets its own requirement, which takes precedence over default-dispatcher.
+  assert_delivery::<AnyQueue>(
+    &mut req_system,
+    |props| props.with_dispatcher("own-control"),
+    &["control", "first", "last"],
+  );
+
+  // A `mailbox-type` on the default dispatcher is also inherited by `plain`,
+  // causing an actor on `plain` to use that mailbox and refusing incompatible
+  // actor requirements, while a dispatcher with its own kind keeps its own.
+  let mut kind_settings = fixture();
+  kind_settings
+    .set_dispatcher_mailbox_kind(DEFAULT_DISPATCHER_ID, MailboxKind::Unbounded)
+    .define_dispatcher("plain", MailboxDefinition::default())
+    .set_dispatcher_mailbox_kind("own-control", MailboxKind::UnboundedControlAware);
+  let mut kind_system = system(kind_settings, Dispatchers::default());
+  assert_delivery::<AnyQueue>(&mut kind_system, |props| props.with_dispatcher("plain"), &["first", "control", "last"]);
+  let (deque_props, _) = recorder::<Deque>();
+  assert!(matches!(
+    kind_system.actor_of_named(deque_props.with_dispatcher("plain"), "deque-refused"),
+    Err(ActorCreationError::Configuration(_))
+  ));
+  assert_delivery::<AnyQueue>(
+    &mut kind_system,
+    |props| props.with_dispatcher("own-control"),
+    &["control", "first", "last"],
+  );
+}
+
 #[test]
 fn actor_binding_can_fall_back_to_dispatcher_binding() {
   let mut settings = fixture();
@@ -398,12 +455,14 @@ struct SelectionInput {
   balancing: bool,
   overflow_attempts: usize,
   dispatcher_kind: String,
+  default_dispatcher_kind: String,
   default_kind: String,
   mailbox_caps: ConfiguredCapacities,
   dispatcher_caps: ConfiguredCapacities,
   default_caps: ConfiguredCapacities,
   actor_need: Need,
   dispatcher_need: Need,
+  default_dispatcher_need: Need,
   actor_binding: String,
   dispatcher_binding: String,
 }
@@ -511,6 +570,12 @@ impl SelectionInput {
     if let Some(kind) = mailbox_kind(&self.default_kind) {
       settings.set_mailbox_kind(DEFAULT, kind);
     }
+    if let Some(kind) = mailbox_kind(&self.default_dispatcher_kind) {
+      settings.set_dispatcher_mailbox_kind(DEFAULT_DISPATCHER_ID, kind);
+    }
+    if let Some(requirement) = self.default_dispatcher_need.requirement() {
+      settings.set_dispatcher_mailbox_requirement(DEFAULT_DISPATCHER_ID, requirement);
+    }
     if let Some(kind) = mailbox_kind(&self.dispatcher_kind) {
       settings.set_dispatcher_mailbox_kind(dispatcher, kind);
     }
@@ -530,6 +595,9 @@ impl SelectionInput {
     let (dispatcher, dispatchers) = if self.balancing {
       let id = "balancing";
       (id, Dispatchers::new(vec![DispatcherConfig { id: id.into(), kind: DispatcherKind::Balancing }]))
+    } else if !self.default_dispatcher_kind.is_empty() || self.default_dispatcher_need != Need::None {
+      let id = "plain";
+      (id, Dispatchers::new(vec![DispatcherConfig { id: id.into(), kind: DispatcherKind::Default }]))
     } else {
       (DEFAULT_DISPATCHER_ID, Dispatchers::default())
     };
@@ -555,7 +623,7 @@ impl SelectionInput {
   }
 }
 
-#[derive(Debug, PartialEq, Eq, serde::Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct SelectionObservation {
   delivered: Vec<String>,
@@ -573,108 +641,173 @@ impl SelectionObservation {
   }
 }
 
-#[derive(serde::Deserialize)]
-struct SelectionStep {
+#[derive(Debug, PartialEq, Eq)]
+struct SelectionMismatch {
+  index: usize,
+  case: String,
+  quint: SelectionObservation,
+  rust: SelectionObservation,
+}
+
+#[derive(Default, Debug)]
+struct ReplayLog {
+  steps_replayed: usize,
+  mismatches: Vec<SelectionMismatch>,
+}
+
+#[derive(Debug, serde::Deserialize)]
+struct SelectionState {
+  cursor: usize,
   input: SelectionInput,
   observed: SelectionObservation,
+  #[serde(skip)]
+  log: Option<Arc<Mutex<ReplayLog>>>,
 }
 
-#[derive(serde::Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct SelectionTraces {
-  fixed: Vec<SelectionStep>,
-  without_fallback: SelectionStep,
-  without_default_dispatcher_requirement: SelectionStep,
-  without_dispatcher_check: SelectionStep,
-  without_balancing_control: SelectionStep,
-  without_default_kind: SelectionStep,
-  without_empty_dispatcher_stash: SelectionStep,
-  without_default_stash: SelectionStep,
-  with_default_mailbox_stash_first: SelectionStep,
-  without_builtin_lookup: SelectionStep,
-  without_builtin_inheritance: SelectionStep,
-}
-
-fn selection_traces() -> SelectionTraces {
-  itf::from_str(SELECTION_TRACES).expect("decode the mailbox selection traces")
-}
-
-#[test]
-fn mailbox_selection_matches_quint() {
-  let mut mismatches = Vec::new();
-  let traces = selection_traces();
-  assert_eq!(traces.fixed.len(), 26, "one observation per creation");
-  for step in traces.fixed {
-    let actual = step.input.observe();
-    if actual != step.observed {
-      mismatches.push((step.input.name, step.observed, actual));
+impl PartialEq for SelectionState {
+  fn eq(&self, other: &Self) -> bool {
+    let (model, log) = match (&self.log, &other.log) {
+      | (None, Some(log)) => (self, log),
+      | (Some(log), None) => (other, log),
+      | _ => return false,
+    };
+    if model.cursor == 0 {
+      return true;
     }
+    let mut log = log.lock().unwrap();
+    log.steps_replayed += 1;
+    let actual = model.input.observe();
+    if actual != model.observed {
+      log.mismatches.push(SelectionMismatch {
+        index: model.cursor - 1,
+        case: model.input.name.clone(),
+        quint: model.observed.clone(),
+        rust: actual,
+      });
+    }
+    true
   }
-  assert!(mismatches.is_empty(), "mailbox selection mismatches (case, Quint, Rust): {mismatches:#?}");
+}
+
+impl Eq for SelectionState {}
+
+struct MailboxSelectionDriver {
+  log: Arc<Mutex<ReplayLog>>,
+}
+
+impl Driver for MailboxSelectionDriver {
+  type State = SelectionState;
+
+  fn config() -> DriverConfig {
+    DriverConfig::default()
+  }
+
+  fn step(&mut self, _step: &QuintStep) -> QuintResult {
+    Ok(())
+  }
+}
+
+impl QuintState<MailboxSelectionDriver> for SelectionState {
+  fn from_driver(driver: &MailboxSelectionDriver) -> QuintResult<Self> {
+    Ok(Self {
+      cursor: 0,
+      input: SelectionInput {
+        name: String::new(),
+        mailbox: String::new(),
+        dispatcher: DispatcherInput::Omitted,
+        balancing: false,
+        overflow_attempts: 0,
+        dispatcher_kind: String::new(),
+        default_dispatcher_kind: String::new(),
+        default_kind: String::new(),
+        mailbox_caps: ConfiguredCapacities { mailbox: 0, stash: 0 },
+        dispatcher_caps: ConfiguredCapacities { mailbox: 0, stash: 0 },
+        default_caps: ConfiguredCapacities { mailbox: 0, stash: 0 },
+        actor_need: Need::None,
+        dispatcher_need: Need::None,
+        default_dispatcher_need: Need::None,
+        actor_binding: String::new(),
+        dispatcher_binding: String::new(),
+      },
+      observed: SelectionObservation::new(&[], 0, 0),
+      log: Some(Arc::clone(&driver.log)),
+    })
+  }
+}
+
+fn replay_selection_action(step_action: &str) -> ReplayLog {
+  let log = Arc::new(Mutex::new(ReplayLog::default()));
+  let driver = MailboxSelectionDriver { log: Arc::clone(&log) };
+  let config = Config {
+    test_name: format!("mailbox_selection by {step_action}"),
+    gen_config: RunConfig {
+      spec: String::from(MAILBOX_SELECTION_SPEC),
+      main: Some(String::from("mailbox_selection")),
+      init: Some(String::from("init")),
+      step: Some(String::from(step_action)),
+      max_samples: Some(1),
+      max_steps: Some(MAILBOX_SELECTION_CASES),
+      seed: String::from(MAILBOX_SELECTION_SEED),
+    },
+  };
+  run_test(driver, config).unwrap_or_else(|error| panic!("{step_action} replay failed: {error:#}"));
+  Arc::try_unwrap(log).expect("replay finished").into_inner().unwrap()
 }
 
 #[test]
+#[ignore = "requires quint CLI on PATH; run via quint job"]
+fn mailbox_selection_matches_quint() {
+  let log = replay_selection_action("step");
+  assert_eq!(log.steps_replayed, MAILBOX_SELECTION_CASES, "one observation per creation");
+  assert!(log.mismatches.is_empty(), "mailbox selection mismatches (Quint vs Rust): {:#?}", log.mismatches);
+}
+
+#[test]
+#[ignore = "requires quint CLI on PATH; run via quint job"]
 fn mailbox_selection_rejects_quint_counterexamples() {
-  let traces = selection_traces();
   let rejected: &[&str] = &["rejected"];
   let fifo: &[&str] = &["first", "control", "last"];
   let priority: &[&str] = &["control", "first", "last"];
   let bounded_fifo: &[&str] = &["first", "control"];
   let bounded_priority: &[&str] = &["control", "first"];
   let mutants = [
-    (&traces.without_fallback, 6, "fallback-incompatible", (bounded_fifo, 3, 0), (rejected, 0, 0)),
-    (&traces.without_dispatcher_check, 11, "dispatcher-mismatch", (rejected, 0, 0), (fifo, 0, 0)),
-    (&traces.without_balancing_control, 13, "balancing-control", (priority, 0, 0), (rejected, 0, 0)),
-    (&traces.without_default_kind, 17, "omitted-dispatcher-configured-default", (priority, 0, 0), (fifo, 0, 0)),
+    ("withoutFallback", 6, "fallback-incompatible", (bounded_fifo, 3, 0), (rejected, 0, 0)),
+    ("withoutDefaultDispatcherRequirement", 8, "default-dispatcher-requirement", (bounded_fifo, 3, 0), (fifo, 0, 0)),
+    ("withoutDispatcherCheck", 11, "dispatcher-mismatch", (rejected, 0, 0), (fifo, 0, 0)),
+    ("withoutBalancingControl", 13, "balancing-control", (priority, 0, 0), (rejected, 0, 0)),
+    ("withoutDefaultKind", 17, "omitted-dispatcher-configured-default", (priority, 0, 0), (fifo, 0, 0)),
     (
-      &traces.without_empty_dispatcher_stash,
+      "withoutEmptyDispatcherStash",
       18,
       "empty-dispatcher-capacity",
       (bounded_priority, 3, 4),
       (bounded_priority, 3, 0),
     ),
-    (&traces.without_default_stash, 21, "stash-falls-back-to-default", (fifo, 0, 3), (fifo, 0, 0)),
+    ("withoutDefaultStash", 21, "stash-falls-back-to-default", (fifo, 0, 3), (fifo, 0, 0)),
+    ("withDefaultMailboxStashFirst", 22, "stash-explicit-default-uses-dispatcher", (fifo, 0, 4), (fifo, 0, 2)),
+    ("withoutBuiltinLookup", 1, "explicit-mailbox", (priority, 0, 0), (rejected, 0, 0)),
+    ("withoutBuiltinInheritance", 3, "builtin-bounded-deque-inherits-default", (fifo, 5, 0), (fifo, 1001, 0)),
     (
-      &traces.with_default_mailbox_stash_first,
-      22,
-      "stash-explicit-default-uses-dispatcher",
-      (fifo, 0, 4),
-      (fifo, 0, 2),
+      "withoutNamedDispatcherFallback",
+      26,
+      "named-dispatcher-inherits-default-requirement",
+      (bounded_fifo, 3, 0),
+      (fifo, 0, 0),
     ),
-    (&traces.without_builtin_lookup, 1, "explicit-mailbox", (priority, 0, 0), (rejected, 0, 0)),
-    (&traces.without_builtin_inheritance, 3, "builtin-bounded-deque-inherits-default", (fifo, 5, 0), (fifo, 1001, 0)),
   ];
-  for (mutant, index, case, (ordered, dead, overflow), (wrong_order, wrong_dead, wrong_overflow)) in mutants {
-    let fixed = &traces.fixed[index];
-    assert_eq!(fixed.input.name, case, "first divergent creation at index {index}");
-    assert_eq!(mutant.input, fixed.input, "{case}: counterexample input");
-    assert_eq!(fixed.observed, SelectionObservation::new(ordered, dead, overflow), "{case}: fixed observation");
+  for (action, index, case, (ordered, dead, overflow), (wrong_order, wrong_dead, wrong_overflow)) in mutants {
+    let log = replay_selection_action(action);
+    assert_eq!(log.steps_replayed, MAILBOX_SELECTION_CASES, "{action}: full trace must replay");
+    let first = log.mismatches.first().unwrap_or_else(|| panic!("{action}: expected divergence at {case}"));
+    assert_eq!(first.index, index, "{action}: first divergent creation index");
+    assert_eq!(first.case, case, "{action}: first divergent creation case");
+    assert_eq!(first.rust, SelectionObservation::new(ordered, dead, overflow), "{action}: real Rust observation");
     assert_eq!(
-      mutant.observed,
+      first.quint,
       SelectionObservation::new(wrong_order, wrong_dead, wrong_overflow),
-      "{case}: mutant observation"
+      "{action}: broken Quint mutant observation"
     );
-    assert_eq!(mutant.input.observe(), fixed.observed, "{case}: Rust replay of the counterexample input");
   }
-
-  let case = "default-dispatcher-requirement";
-  let fixed = &traces.fixed[8];
-  let mutant = &traces.without_default_dispatcher_requirement;
-  assert_eq!(fixed.input.name, case, "first divergent creation at index 8");
-  assert_eq!(mutant.input, fixed.input, "{case}: counterexample input");
-  assert_eq!(fixed.input.dispatcher, DispatcherInput::Omitted, "{case}: dispatcher input");
-  assert!(fixed.input.mailbox.is_empty(), "{case}: omitted mailbox input");
-  assert_eq!(fixed.input.actor_need, Need::None, "{case}: actorNeed input");
-  assert_eq!(fixed.input.dispatcher_need, Need::Bounded, "{case}: dispatcherNeed input");
-  assert_eq!(fixed.input.default_caps.mailbox, 2, "{case}: defaultCaps.mailbox input");
-  assert_eq!(fixed.observed, SelectionObservation::new(bounded_fifo, 3, 0), "{case}: Quint fixed observation");
-  assert_eq!(mutant.observed.delivered.as_slice(), fifo, "{case}: counterexample delivered");
-  assert_eq!(mutant.observed.first_dead_letter, 0, "{case}: counterexample firstDeadLetter");
-  assert_eq!(mutant.observed.first_stash_overflow, 0, "{case}: counterexample firstStashOverflow");
-  let actual = mutant.input.observe();
-  assert_eq!(actual.delivered, fixed.observed.delivered, "{case}: delivered");
-  assert_eq!(actual.first_dead_letter, fixed.observed.first_dead_letter, "{case}: firstDeadLetter");
-  assert_eq!(actual.first_stash_overflow, fixed.observed.first_stash_overflow, "{case}: firstStashOverflow");
 }
 
 // The cases of `ActorMailboxSpec` (Pekko v2.0.0), one test per case, in
