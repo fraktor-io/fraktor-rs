@@ -233,6 +233,8 @@ pub(super) const SUITES: &[Suite] = &[
       "last_messages_mbt_test",
       "--test",
       "system_termination_mbt_test",
+      "--test",
+      "event_stream_unsubscriber_contract_mbt_test",
     ],
     filter: None,
   },
