@@ -17,12 +17,14 @@
 //! A tokio task that drives a scheduler's wheel.
 
 use core::time::Duration;
+use std::any::Any;
 use std::sync::Arc;
 
 use fraktor_actor_port::scheduler::{SchedulerTick, TickOutcome};
 use tokio::runtime::Handle;
 use tokio::sync::{Mutex, Notify};
-use tokio::task::{JoinError, JoinHandle};
+use tokio::task::{spawn_blocking, JoinError, JoinHandle};
+use tokio::time::timeout;
 
 #[cfg(test)]
 #[path = "tokio_tick_driver_test.rs"]
@@ -30,9 +32,6 @@ mod tests;
 
 /// The shortest sleep between two steps, so a wheel that reports no wait does
 /// not spin the task.
-use std::panic;
-use tokio::task::spawn_blocking;
-use tokio::time::timeout;
 const MIN_SLEEP: Duration = Duration::from_millis(1);
 
 /// Drives a scheduler's wheel on a task of a tokio runtime, through the
@@ -100,13 +99,34 @@ impl Drop for TokioTickDriver {
 }
 
 async fn drive(scheduler: Arc<dyn SchedulerTick>, stop: Arc<Notify>) {
+  struct CloseOnAbort {
+    scheduler: Option<Arc<dyn SchedulerTick>>,
+  }
+  impl Drop for CloseOnAbort {
+    fn drop(&mut self) {
+      if let Some(scheduler) = self.scheduler.take() {
+        if !scheduler.is_closed() {
+          scheduler.close();
+        }
+      }
+    }
+  }
+  let mut close_on_abort = CloseOnAbort { scheduler: Some(Arc::clone(&scheduler)) };
   while !scheduler.is_closed() {
     let wheel = Arc::clone(&scheduler);
     let step = spawn_blocking(move || if wheel.is_closed() { TickOutcome::Stopped } else { wheel.next_tick() }).await;
     let outcome = match step {
       | Ok(outcome) => outcome,
-      | Err(error) if error.is_panic() => panic::resume_unwind(error.into_panic()),
-      | Err(_) => break,
+      | Err(error) if error.is_panic() => {
+        let payload = error.into_panic();
+        report_step_panic(&*payload);
+        continue;
+      },
+      | Err(_) => {
+        // Blocking task cancelled (driver cannot go on): leave `close_on_abort`
+        // armed so the scheduler closes and rejects future schedules (#2594).
+        return;
+      },
     };
     match outcome {
       | TickOutcome::Advanced => {},
@@ -118,4 +138,14 @@ async fn drive(scheduler: Arc<dyn SchedulerTick>, stop: Arc<Notify>) {
       | TickOutcome::Stopped => break,
     }
   }
+  close_on_abort.scheduler = None;
+}
+
+fn report_step_panic(payload: &(dyn Any + Send)) {
+  let message = payload
+    .downcast_ref::<&'static str>()
+    .copied()
+    .or_else(|| payload.downcast_ref::<String>().map(String::as_str))
+    .unwrap_or("<non-string panic>");
+  eprintln!("TokioTickDriver: exception on timer task: {message}");
 }

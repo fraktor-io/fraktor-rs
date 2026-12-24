@@ -942,8 +942,6 @@ mbt-replays/tokio-signal-wait.json
 mbt-replays/tokio-signal.json
 mbt-replays/tokio-spawner-controls.json
 mbt-replays/tokio-spawner.json
-mbt-replays/tokio-tick-driver-controls.json
-mbt-replays/tokio-tick-driver.json
 mbt-replays/tokio-tick-shutdown-controls.json
 mbt-replays/tokio-tick-shutdown.json
 mbt-replays/tokio-wait-controls.json

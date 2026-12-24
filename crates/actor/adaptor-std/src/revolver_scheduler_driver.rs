@@ -16,6 +16,8 @@
 
 //! Standard-library background thread driver for a scheduler's wheel.
 
+use std::any::Any;
+use std::panic::{self, AssertUnwindSafe};
 use std::sync::{Arc as StdArc, Condvar, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
@@ -65,11 +67,23 @@ impl RevolverSchedulerDriver {
   }
 
   fn run_loop(scheduler: &dyn SchedulerTick, wake: &(Mutex<bool>, Condvar)) {
+    struct CloseOnExit<'a> {
+      scheduler: &'a dyn SchedulerTick,
+    }
+    impl Drop for CloseOnExit<'_> {
+      fn drop(&mut self) {
+        if !self.scheduler.is_closed() {
+          self.scheduler.close();
+        }
+      }
+    }
+    let _close_on_exit = CloseOnExit { scheduler };
     let (lock, condvar) = wake;
     loop {
-      match scheduler.next_tick() {
-        | TickOutcome::Advanced => {},
-        | TickOutcome::Sleep(duration) => {
+      let step = panic::catch_unwind(AssertUnwindSafe(|| scheduler.next_tick()));
+      match step {
+        | Ok(TickOutcome::Advanced) => {},
+        | Ok(TickOutcome::Sleep(duration)) => {
           let sleep_for = duration.max(MIN_SLEEP_ADJUSTMENT);
           let guard = lock.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
           if *guard || scheduler.is_closed() {
@@ -78,7 +92,14 @@ impl RevolverSchedulerDriver {
           let wait_result = condvar.wait_timeout(guard, sleep_for);
           drop(wait_result);
         },
-        | TickOutcome::Stopped => break,
+        | Ok(TickOutcome::Stopped) => break,
+        | Err(payload) => {
+          report_step_panic(&payload);
+          let guard = lock.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+          if *guard || scheduler.is_closed() {
+            break;
+          }
+        },
       }
     }
   }
@@ -109,4 +130,13 @@ impl Drop for RevolverSchedulerDriver {
   fn drop(&mut self) {
     self.close();
   }
+}
+
+fn report_step_panic(payload: &(dyn Any + Send)) {
+  let message = payload
+    .downcast_ref::<&'static str>()
+    .copied()
+    .or_else(|| payload.downcast_ref::<String>().map(String::as_str))
+    .unwrap_or("<non-string panic>");
+  eprintln!("RevolverSchedulerDriver: exception on timer thread: {message}");
 }

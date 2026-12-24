@@ -125,3 +125,27 @@ fn driver_drop_closes_scheduler_and_runs_task_run_on_close() {
   assert_eq!(wheel.closes.load(Ordering::SeqCst), 1, "the drop closes the wheel once");
   assert_eq!(runs.load(Ordering::SeqCst), 1, "the work kept for closing runs once");
 }
+
+#[test]
+fn panicking_step_is_recovered_and_later_tasks_still_run() {
+  let (tx, rx) = mpsc::channel();
+  let wheel = Arc::new(
+    ScriptedTick::new(None)
+      .then(TickOutcome::Advanced, Some(Box::new(|| panic!("step exploded"))))
+      .then(
+        TickOutcome::Advanced,
+        Some(Box::new(move || {
+          tx.send(42u32).expect("receiver waits for later task");
+        })),
+      ),
+  );
+  let driver = RevolverSchedulerDriver::start(Arc::clone(&wheel));
+
+  assert_eq!(
+    rx.recv_timeout(dilated(Duration::from_secs(2))),
+    Ok(42),
+    "driver must survive a panicking step and run later tasks"
+  );
+  driver.close();
+  assert!(wheel.is_closed());
+}

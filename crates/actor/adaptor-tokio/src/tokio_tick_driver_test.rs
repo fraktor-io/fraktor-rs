@@ -23,7 +23,7 @@ use core::pin::pin;
 use core::task::Poll;
 use core::time::Duration;
 use std::collections::VecDeque;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex, Weak};
 use std::time::Instant;
@@ -207,5 +207,58 @@ fn dropping_a_scheduler_value_can_reenter_close() {
   *wheel.0.lock().unwrap() = Some(CloseOnDrop(Arc::downgrade(&driver)));
 
   runtime.block_on(driver.shutdown()).expect("the driver joins after reentrant close");
+  assert!(wheel.is_closed());
+}
+
+#[test]
+fn panicking_step_is_recovered_and_later_tasks_still_run() {
+  let runtime = Builder::new_current_thread().enable_time().build().expect("the runtime builds");
+  let (later_tx, later_rx) = oneshot::channel();
+  struct PanicThenRun {
+    step: AtomicUsize,
+    later: Mutex<Option<oneshot::Sender<u32>>>,
+    closed: AtomicBool,
+  }
+  impl SchedulerTick for PanicThenRun {
+    fn next_tick(&self) -> TickOutcome {
+      if self.closed.load(Ordering::Acquire) {
+        return TickOutcome::Stopped;
+      }
+      match self.step.fetch_add(1, Ordering::AcqRel) {
+        | 0 => panic!("step exploded"),
+        | 1 => {
+          if let Some(tx) = self.later.lock().unwrap().take() {
+            tx.send(99).ok();
+          }
+          TickOutcome::Sleep(Duration::from_secs(60))
+        },
+        | _ => TickOutcome::Sleep(Duration::from_secs(60)),
+      }
+    }
+
+    fn close(&self) {
+      self.closed.store(true, Ordering::Release);
+    }
+
+    fn is_closed(&self) -> bool {
+      self.closed.load(Ordering::Acquire)
+    }
+  }
+
+  let wheel = Arc::new(PanicThenRun {
+    step: AtomicUsize::new(0),
+    later: Mutex::new(Some(later_tx)),
+    closed: AtomicBool::new(false),
+  });
+  let driver = TokioTickDriver::start(runtime.handle(), Arc::clone(&wheel));
+
+  let value = runtime.block_on(async {
+    time::timeout(dilated(Duration::from_secs(5)), later_rx)
+      .await
+      .expect("later step must fire after panicking step")
+      .expect("channel receives value")
+  });
+  assert_eq!(value, 99);
+  runtime.block_on(driver.shutdown()).expect("shutdown succeeds cleanly after recovered panic");
   assert!(wheel.is_closed());
 }

@@ -14,14 +14,8 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Model-based tests for [`TokioTickDriver`] replaying `tokio_tick_driver.qnt`
-//! on a real multi-threaded Tokio runtime.
-//!
-//! `stepClosesDriver` re-enters the driver from inside `next_tick`: the
-//! scripted step calls [`TokioTickDriver::close`] on the blocking pool and
-//! reports that it advanced. The replay then waits a short window
-//! (scaled by `FRAKTOR_TEST_TIME_FACTOR`) to see whether the driver begins
-//! another step (`InStep`) or not (`Idle`).
+//! Model-based tests for [`TokioTickDriver`] replaying `specs/tokio_tick_driver.qnt`
+//! through `quint-connect` on a real multi-threaded Tokio runtime (#2594).
 
 use core::{
   future::{poll_fn, Future},
@@ -29,7 +23,11 @@ use core::{
   task::Poll,
   time::Duration,
 };
+use std::cell::RefCell;
+use std::collections::BTreeSet;
 use std::env;
+use std::rc::Rc;
+use std::result;
 use std::sync::{
   atomic::{AtomicBool, AtomicUsize, Ordering},
   mpsc, Arc, Mutex, Weak,
@@ -37,15 +35,18 @@ use std::sync::{
 
 use fraktor_actor_adaptor_tokio::TokioTickDriver;
 use fraktor_actor_port::scheduler::{SchedulerTick, TickOutcome};
+use quint_connect::{
+  runner::{run_test, Config, RunConfig},
+  Driver, Result, State, Step,
+};
 use serde::Deserialize;
-use tokio::{runtime::Builder, task::JoinError};
+use tokio::runtime::{Builder, Runtime};
+use tokio::task::JoinError;
+use tokio::time::{sleep, timeout, Instant};
 
-use tokio::time::sleep;
-use tokio::time::timeout;
-use tokio::time::Instant;
+const SPEC: &str = "specs/tokio_tick_driver.qnt";
 const LONG_SLEEP: Duration = Duration::from_secs(3600);
 const STEP_TIMEOUT: Duration = Duration::from_secs(5);
-/// Base observation window for a step the driver must not begin.
 const NO_STEP_WINDOW: Duration = Duration::from_millis(100);
 
 fn dilated(duration: Duration) -> Duration {
@@ -65,6 +66,7 @@ enum StepDecision {
   CloseDriverThenAdvance,
   Sleep(Duration),
   Stopped,
+  ClosedExit,
   Panic,
 }
 
@@ -100,6 +102,10 @@ impl ScriptedWheel {
 
 impl SchedulerTick for ScriptedWheel {
   fn next_tick(&self) -> TickOutcome {
+    if self.closed.load(Ordering::Acquire) {
+      self.entered.lock().unwrap().send(()).ok();
+      return TickOutcome::Stopped;
+    }
     self.in_step.store(true, Ordering::Release);
     self.entered.lock().unwrap().send(()).ok();
     let decision = self.decisions.lock().unwrap().recv_timeout(dilated(STEP_TIMEOUT)).unwrap_or(StepDecision::Stopped);
@@ -127,8 +133,11 @@ impl SchedulerTick for ScriptedWheel {
         self.left.lock().unwrap().send(()).ok();
         TickOutcome::Stopped
       },
+      | StepDecision::ClosedExit => TickOutcome::Stopped,
       | StepDecision::Panic => {
         self.step_panicked.store(true, Ordering::Release);
+        self.steps_completed.fetch_add(1, Ordering::AcqRel);
+        self.left.lock().unwrap().send(()).ok();
         panic!("scripted mbt wheel panic");
       },
     }
@@ -143,16 +152,37 @@ impl SchedulerTick for ScriptedWheel {
   }
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Debug, Default)]
+struct Log {
+  action: Rc<RefCell<String>>,
+  differing: Rc<RefCell<BTreeSet<&'static str>>>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(tag = "tag")]
+enum DriverPhase {
+  Idle,
+  InStep,
+  Sleeping,
+  Exited,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(tag = "tag")]
+enum TaskSlot {
+  Running,
+  FinishedOk,
+  FinishedPanic,
+}
+
+#[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct State {
-  driver_phase: String,
-  task_outcome: String,
-  task_slot: String,
+struct ModelState {
+  driver_phase: DriverPhase,
+  task_slot: TaskSlot,
   scheduler_closed: bool,
   dropped: bool,
   step_panicked: bool,
-  join_handle_lost: bool,
   shutdown_wait_failed: bool,
   steps_completed: usize,
   active_shutdowns: usize,
@@ -160,139 +190,57 @@ struct State {
   shutdown_panic_count: usize,
 }
 
-#[derive(Deserialize)]
-struct Row {
-  action: String,
-  s: State,
+#[derive(Debug, Deserialize)]
+struct SpecSnapshot {
+  s: ModelState,
+  #[serde(skip)]
+  log: Option<Log>,
 }
 
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct Traces {
-  advance_sleep_and_shutdown_idempotent_test: Vec<Row>,
-  concurrent_shutdown_both_complete_test: Vec<Row>,
-  concurrent_and_cancelled_shutdown_retry_test: Vec<Row>,
-  panic_propagates_idempotently_test: Vec<Row>,
-  drop_closes_sleeping_driver_test: Vec<Row>,
-  lose_join_on_cancel_control_test: Vec<Row>,
-  swallow_panic_control_test: Vec<Row>,
-  mutate_cached_outcome_control_test: Vec<Row>,
-  reentrant_close_ends_the_driver_test: Vec<Row>,
-  drop_keeps_open_control_test: Vec<Row>,
-  step_after_reentrant_close_control_test: Vec<Row>,
-}
-
-fn trace(name: &str) -> Vec<Row> {
-  let traces: Traces = itf::from_str(include_str!("tokio_tick_driver_traces.json")).expect("the Quint fixture decodes");
-  match name {
-    | "advanceSleepAndShutdownIdempotentTest" => traces.advance_sleep_and_shutdown_idempotent_test,
-    | "concurrentShutdownBothCompleteTest" => traces.concurrent_shutdown_both_complete_test,
-    | "concurrentAndCancelledShutdownRetryTest" => traces.concurrent_and_cancelled_shutdown_retry_test,
-    | "panicPropagatesIdempotentlyTest" => traces.panic_propagates_idempotently_test,
-    | "dropClosesSleepingDriverTest" => traces.drop_closes_sleeping_driver_test,
-    | "loseJoinOnCancelControlTest" => traces.lose_join_on_cancel_control_test,
-    | "swallowPanicControlTest" => traces.swallow_panic_control_test,
-    | "mutateCachedOutcomeControlTest" => traces.mutate_cached_outcome_control_test,
-    | "reentrantCloseEndsTheDriverTest" => traces.reentrant_close_ends_the_driver_test,
-    | "dropKeepsOpenControlTest" => traces.drop_keeps_open_control_test,
-    | "stepAfterReentrantCloseControlTest" => traces.step_after_reentrant_close_control_test,
-    | _ => panic!("unknown Quint run {name}"),
+impl PartialEq for SpecSnapshot {
+  fn eq(&self, other: &Self) -> bool {
+    let mut differing = BTreeSet::new();
+    let mut note = |field: &'static str, same: bool| {
+      if !same {
+        differing.insert(field);
+      }
+    };
+    note("schedulerClosed", self.s.scheduler_closed == other.s.scheduler_closed);
+    note("dropped", self.s.dropped == other.s.dropped);
+    note("stepPanicked", self.s.step_panicked == other.s.step_panicked);
+    note("stepsCompleted", self.s.steps_completed == other.s.steps_completed);
+    note("activeShutdowns", self.s.active_shutdowns == other.s.active_shutdowns);
+    note("driverPhase", self.s.driver_phase == other.s.driver_phase);
+    note("taskSlot", self.s.task_slot == other.s.task_slot);
+    note("shutdownOkCount", self.s.shutdown_ok_count == other.s.shutdown_ok_count);
+    note("shutdownPanicCount", self.s.shutdown_panic_count == other.s.shutdown_panic_count);
+    note("shutdownWaitFailed", self.s.shutdown_wait_failed == other.s.shutdown_wait_failed);
+    let agrees = differing.is_empty();
+    if let Some(log) = self.log.as_ref().or(other.log.as_ref()) {
+      *log.differing.borrow_mut() = differing;
+    }
+    agrees
   }
 }
 
-type ShutdownFuture = Pin<Box<dyn Future<Output = Result<(), Arc<JoinError>>> + Send>>;
+type ShutdownFuture = Pin<Box<dyn Future<Output = result::Result<(), Arc<JoinError>>> + Send>>;
 
-struct ObservedDriver {
-  driver_phase: &'static str,
-  task_slot: &'static str,
-  dropped: bool,
-  shutdown_ok_count: usize,
-  shutdown_panic_count: usize,
-}
-
-impl ObservedDriver {
-  fn new() -> Self {
-    Self { driver_phase: "Idle", task_slot: "Running", dropped: false, shutdown_ok_count: 0, shutdown_panic_count: 0 }
-  }
-
-  fn record_outcome(&mut self, result: &Result<(), Arc<JoinError>>) {
-    match result {
-      | Ok(()) => {
-        self.task_slot = "FinishedOk";
-        self.shutdown_ok_count += 1;
-      },
-      | Err(error) if error.is_panic() => {
-        self.task_slot = "FinishedPanic";
-        self.shutdown_panic_count += 1;
-      },
-      | Err(error) => panic!("unexpected non-panic JoinError: {error}"),
-    }
-  }
-
-  fn check_step(&self, wheel: &ScriptedWheel, active_shutdowns: usize, row: &Row) -> Option<String> {
-    if wheel.is_closed() != row.s.scheduler_closed {
-      return Some(format!("schedulerClosed: observed={} expected={}", wheel.is_closed(), row.s.scheduler_closed));
-    }
-    if self.dropped != row.s.dropped {
-      return Some(format!("dropped: observed={} expected={}", self.dropped, row.s.dropped));
-    }
-    if wheel.step_panicked.load(Ordering::Acquire) != row.s.step_panicked {
-      return Some(format!(
-        "stepPanicked: observed={} expected={}",
-        wheel.step_panicked.load(Ordering::Acquire),
-        row.s.step_panicked
-      ));
-    }
-    if wheel.steps_completed.load(Ordering::Acquire) != row.s.steps_completed {
-      return Some(format!(
-        "stepsCompleted: observed={} expected={}",
-        wheel.steps_completed.load(Ordering::Acquire),
-        row.s.steps_completed
-      ));
-    }
-    if active_shutdowns != row.s.active_shutdowns {
-      return Some(format!("activeShutdowns: observed={active_shutdowns} expected={}", row.s.active_shutdowns));
-    }
-    if self.driver_phase != row.s.driver_phase {
-      return Some(format!("driverPhase: observed={} expected={}", self.driver_phase, row.s.driver_phase));
-    }
-    if self.task_slot != row.s.task_slot {
-      return Some(format!("taskSlot: observed={} expected={}", self.task_slot, row.s.task_slot));
-    }
-    if self.shutdown_ok_count != row.s.shutdown_ok_count {
-      return Some(format!(
-        "shutdownOkCount: observed={} expected={}",
-        self.shutdown_ok_count, row.s.shutdown_ok_count
-      ));
-    }
-    if self.shutdown_panic_count != row.s.shutdown_panic_count {
-      return Some(format!(
-        "shutdownPanicCount: observed={} expected={}",
-        self.shutdown_panic_count, row.s.shutdown_panic_count
-      ));
-    }
-    if row.s.shutdown_wait_failed {
-      return Some("shutdownWaitFailed: observed=false expected=true".to_owned());
-    }
-    if row.s.task_outcome == "CompletedOk"
-      && wheel.step_panicked.load(Ordering::Acquire)
-      && self.shutdown_panic_count > 0
-    {
-      return Some("taskOutcome: observed=CompletedPanic expected=CompletedOk".to_owned());
-    }
-    None
-  }
-}
-
-async fn wait_wheel_released(wheel: &Arc<ScriptedWheel>, target_count: usize) {
+async fn wait_wheel_released(
+  wheel: &Arc<ScriptedWheel>,
+  decision_tx: &mpsc::Sender<StepDecision>,
+  target_count: usize,
+) {
   let deadline = Instant::now() + dilated(STEP_TIMEOUT);
   while Arc::strong_count(wheel) > target_count {
-    assert!(tokio::time::Instant::now() < deadline, "the driver task must exit and release the wheel");
+    if wheel.in_step.load(Ordering::Acquire) {
+      decision_tx.send(StepDecision::ClosedExit).ok();
+    }
+    assert!(Instant::now() < deadline, "the driver task must exit and release the wheel");
     sleep(dilated(Duration::from_millis(2))).await;
   }
 }
 
-async fn poll_any_shutdown(pending: &mut Vec<ShutdownFuture>) -> Result<(), Arc<JoinError>> {
+async fn poll_any_shutdown(pending: &mut Vec<ShutdownFuture>) -> result::Result<(), Arc<JoinError>> {
   poll_fn(|cx| {
     for idx in 0..pending.len() {
       if let Poll::Ready(result) = pending[idx].as_mut().poll(cx) {
@@ -305,149 +253,251 @@ async fn poll_any_shutdown(pending: &mut Vec<ShutdownFuture>) -> Result<(), Arc<
   .await
 }
 
-fn replay(name: &str) -> Option<String> {
-  let runtime =
-    Builder::new_multi_thread().worker_threads(2).enable_time().build().expect("multi-thread runtime builds");
-  let (wheel, entered_rx, left_rx, decision_tx) = ScriptedWheel::new();
-  let mut driver = Some(Arc::new(TokioTickDriver::start(runtime.handle(), Arc::clone(&wheel))));
-  *wheel.driver.lock().unwrap() = Arc::downgrade(driver.as_ref().expect("the driver just started"));
-  let mut observed = ObservedDriver::new();
+struct TickDriverHarness {
+  runtime: Runtime,
+  wheel: Arc<ScriptedWheel>,
+  entered_rx: mpsc::Receiver<()>,
+  left_rx: mpsc::Receiver<()>,
+  decision_tx: mpsc::Sender<StepDecision>,
+  driver: Option<Arc<TokioTickDriver>>,
+  pending_shutdowns: Vec<ShutdownFuture>,
+  ready_shutdowns: Vec<result::Result<(), Arc<JoinError>>>,
+  driver_phase: DriverPhase,
+  task_slot: TaskSlot,
+  dropped: bool,
+  shutdown_wait_failed: bool,
+  shutdown_ok_count: usize,
+  shutdown_panic_count: usize,
+}
 
-  runtime.block_on(async {
-    let mut pending_shutdowns: Vec<ShutdownFuture> = Vec::new();
-    let mut ready_shutdowns: Vec<Result<(), Arc<JoinError>>> = Vec::new();
-    let mut disagreement: Option<String> = None;
-
-    for row in trace(name) {
-      match row.action.as_str() {
-        | "init"
-        | "initLoseJoinOnCancel"
-        | "initSwallowPanic"
-        | "initMutateCachedOutcome"
-        | "initDropKeepsOpen"
-        | "initStepAfterReentrantClose" => {},
-        | "beginStep" => {
-          entered_rx.recv_timeout(dilated(STEP_TIMEOUT)).expect("the driver enters next_tick");
-          observed.driver_phase = "InStep";
-        },
-        | "stepAdvanced" => {
-          decision_tx.send(StepDecision::Advanced).expect("send Advanced");
-          left_rx.recv_timeout(dilated(STEP_TIMEOUT)).expect("stepAdvanced finishes");
-          observed.driver_phase = "Idle";
-        },
-        | "stepClosesDriver" => {
-          decision_tx.send(StepDecision::CloseDriverThenAdvance).expect("send CloseDriverThenAdvance");
-          left_rx.recv_timeout(dilated(STEP_TIMEOUT)).expect("stepClosesDriver finishes");
-          let stepped_again = entered_rx.recv_timeout(dilated(NO_STEP_WINDOW)).is_ok();
-          observed.driver_phase = if stepped_again { "InStep" } else { "Idle" };
-        },
-        | "stepSleeps" => {
-          decision_tx.send(StepDecision::Sleep(LONG_SLEEP)).expect("send Sleep");
-          left_rx.recv_timeout(dilated(STEP_TIMEOUT)).expect("stepSleeps finishes");
-          sleep(dilated(Duration::from_millis(5))).await;
-          let expected_alive_refs = if driver.is_some() { 2 } else { 1 };
-          let still_sleeping =
-            Arc::strong_count(&wheel) > expected_alive_refs && !wheel.in_step.load(Ordering::Acquire);
-          observed.driver_phase = if still_sleeping { "Sleeping" } else { "Exited" };
-        },
-        | "stepStopped" => {
-          decision_tx.send(StepDecision::Stopped).expect("send Stopped");
-          wait_wheel_released(&wheel, 2).await;
-          observed.driver_phase = "Exited";
-        },
-        | "stepPanics" => {
-          decision_tx.send(StepDecision::Panic).expect("send Panic");
-          wait_wheel_released(&wheel, 2).await;
-          observed.driver_phase = "Exited";
-        },
-        | "closeDriver" => {
-          driver.as_ref().expect("driver alive").close();
-        },
-        | "dropDriver" => {
-          drop(driver.take());
-          observed.dropped = true;
-        },
-        | "wakeSleeper" | "exitOnClosedIdle" => {
-          let expected_refs = if driver.is_some() { 2 } else { 1 };
-          wait_wheel_released(&wheel, expected_refs).await;
-          observed.driver_phase = "Exited";
-        },
-        | "beginShutdown" => {
-          let d = Arc::clone(driver.as_ref().expect("driver alive"));
-          let mut fut: ShutdownFuture = Box::pin(async move { d.shutdown().await });
-          match poll_fn(|cx| Poll::Ready(fut.as_mut().poll(cx))).await {
-            | Poll::Pending => pending_shutdowns.push(fut),
-            | Poll::Ready(result) => ready_shutdowns.push(result),
-          }
-        },
-        | "cancelShutdown" => {
-          let cancelled = pending_shutdowns.pop().expect("a pending shutdown future exists");
-          drop(cancelled);
-        },
-        | "completeShutdown" => {
-          let result = if let Some(ready) = ready_shutdowns.pop() {
-            ready
-          } else {
-            assert!(!pending_shutdowns.is_empty(), "a pending shutdown future exists");
-            timeout(dilated(STEP_TIMEOUT), poll_any_shutdown(&mut pending_shutdowns))
-              .await
-              .expect("shutdown completes within timeout")
-          };
-          observed.record_outcome(&result);
-        },
-        | action => panic!("unmapped Quint action {action}"),
-      }
-
-      let active = pending_shutdowns.len() + ready_shutdowns.len();
-      if let Some(reason) = observed.check_step(&wheel, active, &row) {
-        disagreement = Some(format!("{}: {reason}", row.action));
-        break;
-      }
-      if row.s.join_handle_lost {
-        // Real TokioTickDriver never loses the JoinHandle; verify subsequent retry still succeeds.
-        continue;
-      }
+impl TickDriverHarness {
+  fn new() -> Self {
+    let runtime =
+      Builder::new_multi_thread().worker_threads(2).enable_time().build().expect("multi-thread runtime builds");
+    let (wheel, entered_rx, left_rx, decision_tx) = ScriptedWheel::new();
+    let driver = Arc::new(TokioTickDriver::start(runtime.handle(), Arc::clone(&wheel)));
+    *wheel.driver.lock().unwrap() = Arc::downgrade(&driver);
+    Self {
+      runtime,
+      wheel,
+      entered_rx,
+      left_rx,
+      decision_tx,
+      driver: Some(driver),
+      pending_shutdowns: Vec::new(),
+      ready_shutdowns: Vec::new(),
+      driver_phase: DriverPhase::Idle,
+      task_slot: TaskSlot::Running,
+      dropped: false,
+      shutdown_wait_failed: false,
+      shutdown_ok_count: 0,
+      shutdown_panic_count: 0,
     }
+  }
 
-    drop(pending_shutdowns);
-    if wheel.in_step.load(Ordering::Acquire) {
-      decision_tx.send(StepDecision::Stopped).ok();
+  fn record_outcome(&mut self, result: &result::Result<(), Arc<JoinError>>) {
+    match result {
+      | Ok(()) => {
+        self.task_slot = TaskSlot::FinishedOk;
+        self.shutdown_ok_count += 1;
+      },
+      | Err(error) if error.is_panic() => {
+        self.task_slot = TaskSlot::FinishedPanic;
+        self.shutdown_panic_count += 1;
+      },
+      | Err(error) => panic!("unexpected non-panic JoinError: {error}"),
     }
-    if let Some(driver) = driver.take() {
-      let _ = timeout(dilated(STEP_TIMEOUT), driver.shutdown()).await;
+  }
+
+  fn snapshot(&self, log: Log) -> SpecSnapshot {
+    SpecSnapshot {
+      s: ModelState {
+        driver_phase: self.driver_phase,
+        task_slot: self.task_slot,
+        scheduler_closed: self.wheel.is_closed(),
+        dropped: self.dropped,
+        step_panicked: self.wheel.step_panicked.load(Ordering::Acquire),
+        shutdown_wait_failed: self.shutdown_wait_failed,
+        steps_completed: self.wheel.steps_completed.load(Ordering::Acquire),
+        active_shutdowns: self.pending_shutdowns.len() + self.ready_shutdowns.len(),
+        shutdown_ok_count: self.shutdown_ok_count,
+        shutdown_panic_count: self.shutdown_panic_count,
+      },
+      log: Some(log),
     }
-    disagreement
-  })
+  }
+}
+
+impl Drop for TickDriverHarness {
+  fn drop(&mut self) {
+    self.pending_shutdowns.clear();
+    if self.wheel.in_step.load(Ordering::Acquire) {
+      self.decision_tx.send(StepDecision::Stopped).ok();
+    }
+    if let Some(driver) = self.driver.take() {
+      let _ = self.runtime.block_on(async { timeout(dilated(STEP_TIMEOUT), driver.shutdown()).await });
+    }
+  }
+}
+
+struct TickDriverMbt {
+  harness: Option<TickDriverHarness>,
+  log: Log,
+}
+
+impl State<TickDriverMbt> for SpecSnapshot {
+  fn from_driver(driver: &TickDriverMbt) -> Result<Self> {
+    Ok(driver.harness.as_ref().expect("harness initialized").snapshot(driver.log.clone()))
+  }
+}
+
+impl Driver for TickDriverMbt {
+  type State = SpecSnapshot;
+
+  fn step(&mut self, step: &Step) -> Result {
+    let action = step.action_taken.as_str();
+    action.clone_into(&mut self.log.action.borrow_mut());
+    match action {
+      | _ if action.starts_with("init") => {
+        self.harness = Some(TickDriverHarness::new());
+      },
+      | _ => {
+        let h = self.harness.as_mut().unwrap_or_else(|| panic!("harness not initialized before action `{action}`"));
+        match action {
+          | "beginStep" => {
+            h.entered_rx.recv_timeout(dilated(STEP_TIMEOUT)).expect("the driver enters next_tick");
+            h.driver_phase = DriverPhase::InStep;
+          },
+          | "stepAdvanced" => {
+            h.decision_tx.send(StepDecision::Advanced).expect("send Advanced");
+            h.left_rx.recv_timeout(dilated(STEP_TIMEOUT)).expect("stepAdvanced finishes");
+            h.driver_phase = DriverPhase::Idle;
+          },
+          | "stepClosesDriver" => {
+            h.decision_tx.send(StepDecision::CloseDriverThenAdvance).expect("send CloseDriverThenAdvance");
+            h.left_rx.recv_timeout(dilated(STEP_TIMEOUT)).expect("stepClosesDriver finishes");
+            let stepped_again = h.entered_rx.recv_timeout(dilated(NO_STEP_WINDOW)).is_ok();
+            h.driver_phase = if stepped_again { DriverPhase::InStep } else { DriverPhase::Idle };
+          },
+          | "stepSleeps" => {
+            let was_closed = h.wheel.is_closed();
+            h.decision_tx.send(StepDecision::Sleep(LONG_SLEEP)).expect("send Sleep");
+            h.left_rx.recv_timeout(dilated(STEP_TIMEOUT)).expect("stepSleeps finishes");
+            let expected_alive_refs = if h.driver.is_some() { 2 } else { 1 };
+            let wheel = &h.wheel;
+            let still_sleeping = h.runtime.block_on(async {
+              sleep(dilated(Duration::from_millis(5))).await;
+              Arc::strong_count(wheel) > expected_alive_refs && !wheel.in_step.load(Ordering::Acquire)
+            });
+            h.driver_phase = if still_sleeping || was_closed { DriverPhase::Sleeping } else { DriverPhase::Exited };
+          },
+          | "stepStopped" => {
+            h.decision_tx.send(StepDecision::Stopped).expect("send Stopped");
+            h.runtime.block_on(wait_wheel_released(&h.wheel, &h.decision_tx, 2));
+            h.driver_phase = DriverPhase::Exited;
+          },
+          | "stepPanics" => {
+            let was_closed = h.wheel.is_closed();
+            h.decision_tx.send(StepDecision::Panic).expect("send Panic");
+            h.left_rx.recv_timeout(dilated(STEP_TIMEOUT)).expect("stepPanics finishes");
+            let expected_alive_refs = if h.driver.is_some() { 2 } else { 1 };
+            let wheel = &h.wheel;
+            let still_alive = h.runtime.block_on(async {
+              sleep(dilated(Duration::from_millis(20))).await;
+              Arc::strong_count(wheel) > expected_alive_refs
+            });
+            h.driver_phase = if still_alive || was_closed { DriverPhase::Idle } else { DriverPhase::Exited };
+          },
+          | "sleepElapsed" | "stutter" => {},
+          | "closeDriver" => {
+            h.driver.as_ref().expect("driver alive").close();
+          },
+          | "dropDriver" => {
+            drop(h.driver.take());
+            h.dropped = true;
+          },
+          | "wakeSleeper" | "exitOnClosedIdle" => {
+            let expected_refs = if h.driver.is_some() { 2 } else { 1 };
+            h.runtime.block_on(wait_wheel_released(&h.wheel, &h.decision_tx, expected_refs));
+            h.driver_phase = DriverPhase::Exited;
+          },
+          | "beginShutdown" => {
+            let d = Arc::clone(h.driver.as_ref().expect("driver alive"));
+            let mut fut: ShutdownFuture = Box::pin(async move { d.shutdown().await });
+            let poll = h.runtime.block_on(poll_fn(|cx| Poll::Ready(fut.as_mut().poll(cx))));
+            match poll {
+              | Poll::Pending => h.pending_shutdowns.push(fut),
+              | Poll::Ready(result) => h.ready_shutdowns.push(result),
+            }
+          },
+          | "cancelShutdown" => {
+            if h.pending_shutdowns.pop().is_none() {
+              drop(h.ready_shutdowns.pop().expect("an active shutdown exists"));
+            }
+          },
+          | "completeShutdown" => {
+            if let Some(ready) = h.ready_shutdowns.pop() {
+              h.record_outcome(&ready);
+            } else {
+              assert!(!h.pending_shutdowns.is_empty(), "a pending shutdown future exists");
+              let pending = &mut h.pending_shutdowns;
+              match h.runtime.block_on(async { timeout(dilated(STEP_TIMEOUT), poll_any_shutdown(pending)).await }) {
+                | Ok(result) => h.record_outcome(&result),
+                | Err(_) => h.shutdown_wait_failed = true,
+              }
+            }
+          },
+          | other => panic!("unmapped Quint action {other}"),
+        }
+      },
+    }
+    Ok(())
+  }
+}
+
+fn replay(init: &str, step: &str, max_samples: usize, max_steps: usize) -> (Result<()>, Log) {
+  let log = Log::default();
+  let driver = TickDriverMbt { harness: None, log: log.clone() };
+  let config = Config {
+    test_name: format!("tokio_tick_driver {init}"),
+    gen_config: RunConfig {
+      spec: String::from(SPEC),
+      main: None,
+      init: Some(init.to_owned()),
+      step: Some(step.to_owned()),
+      max_samples: Some(max_samples),
+      max_steps: Some(max_steps),
+      seed: String::from("0x2594"),
+    },
+  };
+  (run_test(driver, config), log)
 }
 
 #[test]
+#[ignore = "requires quint CLI on PATH; run via quint job"]
 fn tokio_tick_driver_replays_selected_runs() {
-  for name in [
-    "advanceSleepAndShutdownIdempotentTest",
-    "concurrentShutdownBothCompleteTest",
-    "concurrentAndCancelledShutdownRetryTest",
-    "panicPropagatesIdempotentlyTest",
-    "dropClosesSleepingDriverTest",
-    "reentrantCloseEndsTheDriverTest",
-  ] {
-    assert_eq!(replay(name), None, "{name}");
+  let (outcome, log) = replay("init", "replayStep", 40, 12);
+  if let Err(error) = outcome {
+    panic!("TokioTickDriver diverged at `{}` in {:?}: {error:#}", log.action.borrow(), log.differing.borrow());
   }
 }
 
 #[test]
+#[ignore = "requires quint CLI on PATH; run via quint job"]
 fn tokio_tick_driver_rejects_control_mutants() {
-  let lose_join = replay("loseJoinOnCancelControlTest").expect("loseJoinOnCancel must diverge");
-  assert_eq!(lose_join, "completeShutdown: taskSlot: observed=FinishedOk expected=Running");
-
-  let swallow_panic = replay("swallowPanicControlTest").expect("swallowPanic must diverge");
-  assert_eq!(swallow_panic, "completeShutdown: taskSlot: observed=FinishedPanic expected=FinishedOk");
-
-  let mutate_cached = replay("mutateCachedOutcomeControlTest").expect("mutateCachedOutcome must diverge");
-  assert_eq!(mutate_cached, "completeShutdown: taskSlot: observed=FinishedPanic expected=FinishedOk");
-
-  let drop_keeps_open = replay("dropKeepsOpenControlTest").expect("dropKeepsOpen must diverge");
-  assert_eq!(drop_keeps_open, "dropDriver: schedulerClosed: observed=true expected=false");
-
-  let step_after_close = replay("stepAfterReentrantCloseControlTest").expect("stepAfterReentrantClose must diverge");
-  assert_eq!(step_after_close, "stepClosesDriver: driverPhase: observed=Idle expected=InStep");
+  for (init, step, expected_action, expected_field) in [
+    ("initLoseJoinOnCancel", "replayStep", "completeShutdown", "taskSlot"),
+    ("initPanicEndsDriver", "replayStep", "stepPanics", "driverPhase"),
+    ("initDropKeepsOpen", "replayStep", "dropDriver", "schedulerClosed"),
+    ("initStepAfterReentrantClose", "stepStepAfterReentrantClose", "stepClosesDriver", "driverPhase"),
+  ] {
+    let (outcome, log) = replay(init, step, 60, 12);
+    assert!(outcome.is_err(), "{init} mutant must diverge from real TokioTickDriver");
+    assert_eq!(log.action.borrow().as_str(), expected_action, "{init} diverged at unexpected action");
+    assert!(
+      log.differing.borrow().contains(expected_field),
+      "{init} diverged in {:?}, expected {expected_field}",
+      log.differing.borrow()
+    );
+  }
 }
