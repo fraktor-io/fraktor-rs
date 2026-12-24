@@ -15,7 +15,7 @@ quint:
       model_internal: [init, initWith, step]
     - spec: crates/actor/bundle/specs/mailbox_scheduling.qnt
       model_internal: [init, initWith, step]
-    - spec: crates/actor/bundle/specs/mailbox_selection.qnt
+    - spec: crates/actor/bundle/specs/interface/mailbox_selection_contract.qnt
       model_internal: [init, step]
     - spec: crates/actor/bundle/specs/control_aware_mailbox.qnt
       model_internal: [init, initWith, step]
