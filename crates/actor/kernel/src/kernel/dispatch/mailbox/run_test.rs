@@ -1085,7 +1085,7 @@ mod close_cell_race {
 
     let report = run.run(&mut (), None);
     let RunOutcome::Again(again) = report.outcome else {
-      panic!("second message must keep the reservation via Again move");
+      unreachable!("second message must keep the reservation via Again move");
     };
     assert_eq!(report.delivered, 1);
     assert_eq!(tracker.live(), 1, "Again moves the existing reservation without changing the count");

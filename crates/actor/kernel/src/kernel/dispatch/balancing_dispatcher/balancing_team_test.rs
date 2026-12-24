@@ -540,6 +540,28 @@ fn a_sender_waits_for_room_in_the_shared_queue() {
 }
 
 #[test]
+fn a_sender_to_a_closed_member_still_waits_for_room_in_the_shared_queue() {
+  let (queue, waiting) = WatchedQueue::new();
+  let bench = Bench::new(queue, true);
+  let closed_member = bench.member();
+  let live_member = bench.member();
+  assert!(closed_member.close().messages.is_empty());
+
+  send(&live_member, 1);
+  let sender = {
+    let closed_member = Arc::clone(&closed_member);
+    thread::spawn(move || Mailbox::send(&closed_member, envelope(2)).is_ok())
+  };
+  waiting.recv_timeout(dilated(HUNG)).expect("the sender finds the shared queue full and waits");
+
+  let mut handled = run_until_idle(bench.run_of(&live_member).expect("the live member"));
+  assert!(sender.join().expect("the sender"), "the shared queue has room again");
+  handled.extend(bench.run_of(&live_member).map(run_until_idle).unwrap_or_default());
+
+  assert_eq!(handled, [1, 2]);
+}
+
+#[test]
 fn the_end_of_the_team_wakes_a_sender_that_waits_for_room() {
   let (queue, waiting) = WatchedQueue::new();
   let bench = Bench::new(queue, true);
