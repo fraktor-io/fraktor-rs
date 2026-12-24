@@ -30,11 +30,15 @@ fn cancellation_does_not_block_joining_stuck_worker_when_future_holds_last_execu
   let (started_tx, started_rx) = mpsc::channel::<()>();
   let (release_tx, release_rx) = mpsc::channel::<()>();
 
-  let fut = BlockingPortFuture::new(Arc::clone(&executor), move || {
-    started_tx.send(()).ok();
-    release_rx.recv().ok();
-    42usize
-  });
+  let fut = BlockingPortFuture::new(
+    Arc::clone(&executor),
+    move || {
+      started_tx.send(()).ok();
+      release_rx.recv().ok();
+      42usize
+    },
+    |_| 0usize,
+  );
   drop(executor);
 
   let driver = SyncDriver::new();
@@ -42,4 +46,20 @@ fn cancellation_does_not_block_joining_stuck_worker_when_future_holds_last_execu
   assert_eq!(outcome, Err(DriverError::TimedOut), "timeout must return without waiting for blocked worker");
   started_rx.recv_timeout(dilated(Duration::from_secs(2))).expect("worker started before cancellation");
   release_tx.send(()).ok();
+}
+
+#[test]
+fn panicking_job_completes_with_error_and_keeps_worker_alive() {
+  let executor = Arc::new(IoExecutor::try_new("test-panic-recovery").expect("spawn executor"));
+  let driver = SyncDriver::new();
+  let timeout = dilated(Duration::from_secs(2));
+
+  let panicking =
+    BlockingPortFuture::new(Arc::clone(&executor), || -> Result<usize, String> { panic!("worker boom") }, Err);
+  let first = driver.drive_with_timeout(panicking, timeout).expect("panicking future must complete");
+  assert_eq!(first, Err("worker boom".to_owned()));
+
+  let follow_up = BlockingPortFuture::new(Arc::clone(&executor), || Ok::<usize, String>(7), Err);
+  let second = driver.drive_with_timeout(follow_up, timeout).expect("follow-up future must complete");
+  assert_eq!(second, Ok(7));
 }

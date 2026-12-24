@@ -89,8 +89,10 @@ impl LocalSnapshotStore {
   /// Opens a store as [`Self::open`] does. A load tries at most `max_load_attempts` snapshots, and
   /// passes each one that it cannot read to `on_load_failure`.
   ///
-  /// `on_load_failure` runs on the thread that does the store's file work, so it must neither panic
-  /// nor wait for this store.
+  /// `on_load_failure` runs on the thread that does the store's file work, so it must not wait for
+  /// this store. If `on_load_failure` panics, the panic is caught on the worker thread, the
+  /// in-flight load completes with [`SnapshotError::IoFailure`], and subsequent calls on the store
+  /// continue to be served.
   ///
   /// # Errors
   ///
@@ -258,26 +260,38 @@ impl SnapshotStorePort for LocalSnapshotStore {
 
   fn load_snapshot<'a>(&'a self, pid: &'a str, criteria: SnapshotSelection) -> Self::LoadFuture<'a> {
     let (pid, core) = (pid.to_owned(), Arc::clone(&self.core));
-    BlockingPortFuture::new(Arc::clone(&self.executor), move || core.exec_load(&pid, criteria))
+    BlockingPortFuture::new(
+      Arc::clone(&self.executor),
+      move || core.exec_load(&pid, criteria),
+      |msg| Err(SnapshotError::IoFailure(msg.into_boxed_str())),
+    )
   }
 
   fn save_snapshot(&self, snapshot: SnapshotRecord) -> Self::SaveFuture<'_> {
     let core = Arc::clone(&self.core);
-    BlockingPortFuture::new(Arc::clone(&self.executor), move || core.exec_save(snapshot))
+    BlockingPortFuture::new(
+      Arc::clone(&self.executor),
+      move || core.exec_save(snapshot),
+      |msg| Err(SnapshotError::IoFailure(msg.into_boxed_str())),
+    )
   }
 
   fn delete_snapshot<'a>(&'a self, pid: &'a str, seq: u64, ts: Option<u64>) -> Self::DeleteFuture<'a> {
     let (pid, core) = (pid.to_owned(), Arc::clone(&self.core));
-    BlockingPortFuture::new(Arc::clone(&self.executor), move || {
-      core.delete_matching(&pid, |s, t| s == seq && ts.is_none_or(|target| t == target))
-    })
+    BlockingPortFuture::new(
+      Arc::clone(&self.executor),
+      move || core.delete_matching(&pid, |s, t| s == seq && ts.is_none_or(|target| t == target)),
+      |msg| Err(SnapshotError::IoFailure(msg.into_boxed_str())),
+    )
   }
 
   fn delete_snapshots<'a>(&'a self, pid: &'a str, criteria: SnapshotSelection) -> Self::DeleteManyFuture<'a> {
     let (pid, core) = (pid.to_owned(), Arc::clone(&self.core));
-    BlockingPortFuture::new(Arc::clone(&self.executor), move || {
-      core.delete_matching(&pid, |s, t| criteria.matches(s, t))
-    })
+    BlockingPortFuture::new(
+      Arc::clone(&self.executor),
+      move || core.delete_matching(&pid, |s, t| criteria.matches(s, t)),
+      |msg| Err(SnapshotError::IoFailure(msg.into_boxed_str())),
+    )
   }
 }
 
