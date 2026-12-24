@@ -595,19 +595,6 @@ pub(super) struct NonCellWatch {
   message: Option<Message>,
 }
 
-/// Creates actors of one shard, runs their messages, and owns their state.
-///
-/// Mirrors the role of `org.apache.pekko.actor.ActorCell` together with a
-/// dispatcher a caller drives by hand: every actor has its own mailbox, a
-/// mailbox that has work waits in the [`ManualExecutor`], and a
-/// `ShardBoundary` carries what has no mailbox. The executor alone owns the actors' entries; a
-/// caller only holds `ActorRef` handles.
-///
-/// The executor also owns whether the system has been terminated. Keeping that
-/// one fact here lets every entry that starts a new actor, including the ones
-/// that reach the executor through a weak handle, refuse the request with the
-/// same cause as Pekko.
-
 /// Releases a mailbox's per-actor `CallingThreadDispatcher` lock (`ctdLock`)
 /// when the calling-thread run returns or unwinds (#1224, #2224).
 struct CtdLockGuard<'a> {

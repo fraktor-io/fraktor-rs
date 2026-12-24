@@ -1,0 +1,135 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Copyright (C) 2014-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Copyright (C) 2017-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Copyright (C) 2018-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+//! Child supervision and delayed pointing for [`SharedTables`].
+
+use alloc::{boxed::Box, format};
+
+use super::{
+  super::{
+    executor_value::{ActorKey, SharedTables},
+    routing::DeferredPool,
+    ActorCell,
+  },
+  FailStartOnUnwind,
+};
+use crate::kernel::{
+  actor::actor_ref::ActorRef, dispatch::mailbox::Mailbox, execution_host::catch_unwind, message::Envelope, sync::Arc,
+};
+
+impl SharedTables {
+  /// Handles a child's `Supervise` in the run of its parent `cell`
+  /// (`ActorCell.scala:712-733`): a parent that stops leaves the child
+  /// unstarted. Any other puts it in its place, starts it and logs
+  /// `now supervising`.
+  ///
+  /// A start that panics fails the parent (`ActorCell.scala:541-544`). The child
+  /// then keeps its name and never starts, and the parent does not wait for it
+  /// (`dungeon/Children.scala:132-146`).
+  pub(in super::super) fn handle_supervise(
+    &self,
+    cell: &mut ActorCell,
+    mailbox: &Mailbox<ActorCell>,
+    child: &ActorRef,
+  ) {
+    let parent = cell.self_ref();
+    if self.is_terminating(&parent) {
+      self.abort_unstarted_child(child.key());
+      return;
+    }
+    self.tree.init_child(child);
+    match catch_unwind(|| self.point_child(child.key())) {
+      | Ok(()) => self.publish_now_supervising(&parent, child),
+      | Err(payload) => self.fail_with_panic(cell, mailbox, payload),
+    }
+  }
+
+  /// Publishes `now supervising` for `parent` when lifecycle debugging is on
+  /// (`ActorCell.supervise`).
+  pub(super) fn publish_now_supervising(&self, parent: &ActorRef, child: &ActorRef) {
+    if self.is_debug_lifecycle() {
+      self.publish_debug(parent, &format!("now supervising {child}"));
+    }
+  }
+
+  pub(in super::super) fn point_child(&self, child: ActorKey) {
+    let pending = self.inner.with(|s| {
+      let entry = s.actors.get_mut(&child)?;
+      Some((entry.self_ref.clone(), Arc::clone(&entry.mailbox), entry.deferred_pool.take()))
+    });
+    if let Some((child, mailbox, pool)) = pending {
+      // The guardian builds the queue before it starts the head's routees,
+      // as `newCell` runs before `cell.start()` (`RepointableActorRef.scala:112-131`).
+      // A queue that throws leaves the actor a plain cell whose `Create`
+      // fails (`initWithFailure`): a router head gets no routees and routes
+      // nothing, so what is sent to it dies with it.
+      let refused = |envelope: Envelope| {
+        let (_, message, sender) = envelope.into_parts();
+        self.route_undeliverable(message, sender, child.clone());
+      };
+      if let Some(failure) = mailbox.build_unstarted_queue(refused, || child.report_unless(false, &mailbox)) {
+        Self::hold_creation_failure(&mailbox, Some(failure));
+        drop(pool);
+        child.clear_routed_routees();
+        FailStartOnUnwind::guard(&mailbox, Mailbox::point_and_enqueue_create);
+        return;
+      }
+      match pool {
+        | Some(DeferredPool::Prepared(pool, retry)) => {
+          // A routee that the initial resize cannot create fails the head's
+          // creation, as a queue that throws does. Keep the plan so a parent's
+          // `Restart` retries pool initialization once the failed attempt's
+          // children have stopped.
+          if let Err(error) = self.start_pool_routees(&child, pool) {
+            Self::hold_creation_failure(&mailbox, Some(Box::new(error)));
+            child.clear_routed_routees();
+            let displaced = self.inner.with(|s| match s.actors.get_mut(&child.key()) {
+              | Some(entry) => entry.deferred_pool.replace(DeferredPool::Retry(retry)),
+              | None => Some(DeferredPool::Retry(retry)),
+            });
+            drop(displaced);
+            FailStartOnUnwind::guard(&mailbox, Mailbox::point_and_enqueue_create);
+            return;
+          }
+        },
+        | Some(DeferredPool::OnSupervise(plan)) => {
+          let guardian = plan.guardian.clone();
+          if let Err(error) = self.start_planned_pool(&child, *plan) {
+            self.fail_guardian_for_routees(&guardian, &child, error);
+            return;
+          }
+        },
+        | Some(DeferredPool::Retry(plan)) => {
+          let displaced = self.inner.with(|s| match s.actors.get_mut(&child.key()) {
+            | Some(entry) => entry.deferred_pool.replace(DeferredPool::Retry(plan)),
+            | None => Some(DeferredPool::Retry(plan)),
+          });
+          drop(displaced);
+        },
+        | None => {},
+      }
+      child.open_routing_if_empty_after(|| {
+        FailStartOnUnwind::guard(&mailbox, Mailbox::point_and_enqueue_create);
+      });
+    }
+  }
+}
