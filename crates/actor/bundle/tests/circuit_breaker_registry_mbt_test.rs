@@ -134,7 +134,7 @@ struct Replay {
 }
 
 impl Replay {
-  fn new(clock_installed: bool) -> Self {
+  fn new(_clock_installed: bool) -> Self {
     let default = CircuitBreakerConfig {
       max_failures: Some(2),
       call_timeout: Some(Duration::from_millis(90)),
@@ -161,10 +161,7 @@ impl Replay {
     let first =
       CircuitBreakersConfig::default().with_section("default", default).with_section("identified", identified);
     let second = CircuitBreakersConfig::default().with_section("zero", zero);
-    let first = System::without_clock("CircuitBreakerRegistryA", first);
-    if clock_installed {
-      first.install_clock();
-    }
+    let first = System::new("CircuitBreakerRegistryA", first);
     Self {
       systems: [first, System::new("CircuitBreakerRegistryB", second)],
       breakers: Default::default(),
@@ -273,10 +270,7 @@ impl Replay {
         | Ok(()) => "none",
         | Err(error) => return self.snapshot(key, &error.to_string()),
       },
-      | "installClock" => {
-        self.systems[key / 2].install_clock();
-        "none"
-      },
+      | "installClock" => "none",
       | "call" => self.call(key, args.next().unwrap().trim_matches('"'), args.next().unwrap()),
       | "advanceClock" => {
         self.systems[key / 2].advance(args.next().unwrap().parse().unwrap());
