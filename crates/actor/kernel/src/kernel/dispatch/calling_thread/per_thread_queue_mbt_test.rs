@@ -19,9 +19,11 @@
 //! against a real calling-thread [`Executor`] (#2613).
 
 use alloc::{borrow::ToOwned, format, string::String, sync::Arc as AllocArc, vec::Vec};
+use core::result::Result as CoreResult;
 use core::sync::atomic::{AtomicI64, Ordering};
 use core::time::Duration;
 use std::cell::RefCell;
+use std::env;
 use std::io;
 use std::rc::Rc;
 use std::sync::{mpsc, Mutex as StdMutex};
@@ -89,7 +91,7 @@ struct MbtActor {
 }
 
 impl Actor for MbtActor {
-  fn receive(&mut self, _context: &mut ActorContext<'_>, message: Message) -> core::result::Result<(), ActorError> {
+  fn receive(&mut self, _context: &mut ActorContext<'_>, message: Message) -> CoreResult<(), ActorError> {
     let msg = message.downcast_ref::<HoldMsg>().expect("HoldMsg");
     if msg.hold {
       self.entered_hold.send(()).unwrap();
@@ -280,7 +282,7 @@ struct Watched {
 }
 
 impl<'de> Deserialize<'de> for Watched {
-  fn deserialize<D: Deserializer<'de>>(deserializer: D) -> core::result::Result<Self, D::Error> {
+  fn deserialize<D: Deserializer<'de>>(deserializer: D) -> CoreResult<Self, D::Error> {
     Ok(Self { state: Observed::deserialize(deserializer)?, watch: None })
   }
 }
@@ -366,7 +368,7 @@ impl Driver for PerThreadDriver {
 }
 
 fn replay(init: &str) -> Watch {
-  let seed = std::env::var("QUINT_SEED").ok().filter(|seed| !seed.is_empty()).unwrap_or_else(|| SEED.to_owned());
+  let seed = env::var("QUINT_SEED").ok().filter(|seed| !seed.is_empty()).unwrap_or_else(|| SEED.to_owned());
   let watch = Rc::new(RefCell::new(Watch::default()));
   let driver = PerThreadDriver { replay: None, watch: Rc::clone(&watch) };
   let config = Config {

@@ -131,6 +131,11 @@ impl<C: MailboxCell> ManualExecutor<C> {
     drop(self.calling_thread.set(Box::new(runner)));
   }
 
+  /// Returns whether a calling-thread runner has been installed.
+  pub(crate) fn has_calling_thread_runner(&self) -> bool {
+    self.calling_thread.get().is_some()
+  }
+
   /// Runs the tasks on the executors of `pool` from now on, by the tickets
   /// that `ticket` makes.
   pub(crate) fn install_pool(&self, pool: DispatcherPool, ticket: TicketMaker<C>) {
@@ -850,6 +855,15 @@ impl<C: MailboxCell> ManualExecutor<C> {
       *tasks = kept;
       taken
     })
+  }
+
+  /// Returns whether `mailbox` currently has a run parked in the mailbox or in
+  /// this executor's queue.
+  pub(crate) fn has_queued_run_for(&self, mailbox: &Mailbox<C>) -> bool {
+    mailbox.has_waiting_run()
+      || self
+        .tasks
+        .with(|tasks| tasks.as_ref().is_some_and(|queue| queue.queued_runs.contains_key(&mailbox_address(mailbox))))
   }
 
   /// Takes every task and refuses any later one, for a system that

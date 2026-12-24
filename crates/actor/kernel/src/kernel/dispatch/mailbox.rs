@@ -450,16 +450,21 @@ impl<C: MailboxCell> Mailbox<C> {
   }
 
   /// Dispatches a calling-thread mailbox on the sending thread, waiting for
-  /// `ctd_lock` when another thread is currently running the actor
-  /// (`CallingThreadDispatcher.scala:232-246`, `:308-338`, #2613).
+  /// `ctd_lock` or any reserved in-flight calling-thread run before returning
+  /// (`CallingThreadDispatcher.scala:232-246`, `:286-338`, #2613).
   fn dispatch_calling_thread(mailbox: &Arc<Self>, is_system: bool) -> bool {
-    if !mailbox.is_started() || mailbox.is_closed() {
+    let has_runner = mailbox.executor().is_some_and(|executor| executor.has_calling_thread_runner());
+    if !has_runner || !mailbox.is_started() || mailbox.is_closed() {
       return if is_system {
         Self::schedule(mailbox)
       } else {
         Self::reserve_for_message(mailbox).is_none_or(|run| mailbox.hand_over(ManualTask::Run(run)))
       };
     }
+    // Pairs with the `SeqCst` fence in `resume` between `status.resume()` and
+    // `gather_other_threads()`: either this sender's enqueue is visible to
+    // `gather_other_threads()`, or this sender observes `is_suspended() == false`.
+    fence(Ordering::SeqCst);
     if !is_system && mailbox.is_suspended() {
       return true;
     }
@@ -482,16 +487,17 @@ impl<C: MailboxCell> Mailbox<C> {
       {
         return true;
       }
-      if !mailbox.has_system_messages() && !mailbox.queue.has_own_messages() {
+      if (is_system && !mailbox.has_system_messages()) || (!is_system && !mailbox.queue.has_own_messages()) {
         return true;
       }
       let reserved = if is_system { Self::try_schedule(mailbox) } else { Self::reserve_for_message(mailbox) };
       if let Some(run) = reserved {
         return mailbox.hand_over(ManualTask::Run(run));
       }
-      if !mailbox.ctd_lock.is_held_by_other(context) {
-        let retry = if is_system { Self::try_schedule(mailbox) } else { Self::reserve_for_message(mailbox) };
-        return retry.is_none_or(|run| mailbox.hand_over(ManualTask::Run(run)));
+      if !mailbox.ctd_lock.is_held_by_other(context)
+        && mailbox.executor().is_none_or(|executor| executor.has_queued_run_for(mailbox))
+      {
+        return true;
       }
       hint::spin_loop();
     }
@@ -729,8 +735,11 @@ impl<C: MailboxCell> Mailbox<C> {
   /// Takes one from the suspend count, stopping at zero, and returns whether
   /// the mailbox is no longer suspended. Only the actor's running thread calls it.
   pub(crate) fn resume(&self) -> bool {
-    self.queue.gather_other_threads();
     let resumed = self.status.resume();
+    if resumed && self.runs_on_calling_thread() {
+      fence(Ordering::SeqCst);
+      self.queue.gather_other_threads();
+    }
     self.observer.resume();
     resumed
   }
