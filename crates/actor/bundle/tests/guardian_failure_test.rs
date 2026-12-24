@@ -1177,3 +1177,76 @@ fn stop_with_another_systems_user_guardian_does_not_stop_this_system() {
   assert!(world.log().is_empty(), "actors in this system must remain running");
   assert_eq!(world.errors(), Vec::<ErrorEvent>::new());
 }
+
+// #2687: a user-supplied `/user` guardian is supervised by `/` with
+// `rootGuardianStrategy`, which logs "guardian failed, shutting down system"
+// from `LocalActorRefProvider` before `logFailure` logs the guardian's own
+// failure (`ActorRefProvider.scala:525-529`, `actor/FaultHandling.scala:404-427`).
+#[test]
+fn custom_user_guardian_kill_and_failure_publish_both_events_in_pekko_order() {
+  let log = Arc::new(Mutex::new(Vec::new()));
+  let mut killed = World::under(member("user", None, &log));
+  killed.system.run_until_idle();
+  killed.tell_guardian(&["user"], Kill);
+  killed.system.run_until_idle();
+
+  assert!(killed.system.is_terminated());
+  assert_eq!(killed.errors(), guardian_failed("user"));
+
+  let log = Arc::new(Mutex::new(Vec::new()));
+  let mut failed = World::under(member("user", None, &log));
+  failed.system.run_until_idle();
+  failed.tell_guardian(&["user"], "die");
+  failed.system.run_until_idle();
+
+  assert!(failed.system.is_terminated());
+  let errors = failed.errors();
+  assert_eq!(errors.len(), 2, "expected both provider notice and guardian failure: {errors:?}");
+  assert_eq!(errors[0].1, PROVIDER_SOURCE);
+  assert_eq!(errors[0].2, GUARDIAN_FAILED);
+  assert_eq!(errors[1].1, format!("fraktor://{SYSTEM_NAME}/user"));
+  assert_eq!(errors[1].2, "hello");
+  assert_eq!(errors[0].0, errors[1].0, "both events must carry the same cause name");
+}
+
+// #2687: once `/` has failed or started stopping, a subsequent failure of the
+// user-supplied `/user` guardian publishes no additional error event.
+#[test]
+fn custom_user_guardian_failure_after_root_stop_or_failure_publishes_no_event() {
+  struct StopRootThenFail;
+
+  impl Actor for StopRootThenFail {
+    fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
+      if message.downcast_ref::<&'static str>() == Some(&"stop-root-and-die") {
+        let root = context.system().resolve_actor_ref(&World::path(&[]));
+        context.system().stop(&root);
+        panic!("hello");
+      }
+      Ok(())
+    }
+  }
+
+  let mut stopped = World::under(Props::new(|| StopRootThenFail));
+  stopped.system.run_until_idle();
+  stopped.tell_guardian(&["user"], "stop-root-and-die");
+  stopped.system.run_until_idle();
+  assert!(stopped.system.is_terminated());
+  assert_eq!(
+    stopped.errors(),
+    Vec::<ErrorEvent>::new(),
+    "user guardian failure after root stop must not publish events"
+  );
+
+  let log = Arc::new(Mutex::new(Vec::new()));
+  let mut failed = World::under(member("user", None, &log));
+  failed.system.run_until_idle();
+  failed.tell_guardian(&[], Kill);
+  assert!(failed.system.run_one(), "Kill to / runs before /user fails");
+  failed.tell_guardian(&["user"], Kill);
+  failed.system.run_until_idle();
+  assert_eq!(
+    failed.errors(),
+    vec![root_failed()],
+    "user guardian failure after root failure must not publish guardian events"
+  );
+}
