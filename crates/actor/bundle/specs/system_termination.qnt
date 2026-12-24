@@ -1,562 +1,656 @@
+// SPDX-License-Identifier: Apache-2.0
 // spec-kind: interface
-// One initialized leaf owns a live function ref. Its postStop records entry
-// and tells the ref once. Individual stop and system shutdown share this finish.
 //
-// The system also ends when its root guardian or /system fails. Then /system
-// stops first and /user after it: the root guardian stops a failed child and
-// stops itself once a watched child has ended (ActorRefProvider.scala:325-328,
-// :525-529, :617-618), and /system does not tell its hooks.
+// How a system ends, as its users see it: which actors stop and in which order, when
+// the termination hooks are told, when the callbacks of `registerOnTermination` run,
+// and when `whenTerminated` completes.
 //
-// Once the root has ended, the termination callbacks run once each, in the
-// reverse of their registration, and `whenTerminated` completes after the
-// last one (ActorSystem.scala:1031-1033, :1335-1363). It fails only when the
-// root guardian failed (ActorRefProvider.scala:483-488). A registration made
-// after the callbacks have run is refused.
+// The specs of Pekko v2.0.0 that say so:
+// - actor-tests/src/test/scala/org/apache/pekko/actor/ActorSystemSpec.scala: the
+//   callbacks run in the reverse of the order in which they were registered
+//   (:215-235). `whenTerminated` completes after them (:237-250), and not before the
+//   system has ended (:252-264). A callback is refused after that (:266-273). One that
+//   comes while the system ends is refused or runs, and never both (:275-290). A
+//   system ends when its `/user` fails (:331-337).
+// - testkit/src/test/scala/org/apache/pekko/testkit/PekkoSpecSpec.scala:64-74: a
+//   `PoisonPill` for `/` ends the system too, and the callbacks run.
 //
-// A refused callback never runs. The system drops it once it has let go of
-// its executor, so a capture whose `Drop` calls the system back returns
-// (#1414). Pekko has no counterpart: the JVM collects the refused callback.
-// The model logs `disposed:` and the name when that `Drop` has returned,
-// before the caller sees the refusal.
+// Those specs leave the rest to the code, which is below
+// actor/src/main/scala/org/apache/pekko/actor:
+// - An actor that stops asks its children to stop, waits for them, and then runs its
+//   `postStop` (`dungeon/FaultHandling.scala:180-212`, `:247-276`). One that handles a
+//   message returns from it first (`dispatch/Mailbox.scala:287-290` in `pekko`).
+// - `/system` watches `/user`. When `/user` has stopped, it tells the hooks that have
+//   registered, and it stops when each of them has answered or stopped. While it waits
+//   for them it handles no `StopChild` and no registration
+//   (`ActorRefProvider.scala:338-381`).
+// - A `/user` or a `/system` that fails is stopped, and that is no failure of the
+//   system (`ActorRefProvider.scala:525-529`). `/` watches `/system` and stops after it
+//   (`:322-333`, `:620-627`), which stops `/user` if it still runs.
+// - A `/` that stops or fails asks `/system` and `/user` to stop at the same time. So
+//   nobody tells the hooks.
+// - The parent of `/` completes `whenTerminated` when it hears that `/` has stopped. If
+//   `/` has failed, it does not listen any more (`ActorRefProvider.scala:455-494`). So
+//   `whenTerminated` never completes then, and no callback runs. As the callbacks have
+//   not run, further ones are still accepted (`ActorSystem.scala:1335-1364`).
 //
-// User code that the system calls can call the system back (#688, #689,
-// #1288). `region` is the call it is in: the leaf's `receive`, which runs
-// while a drive holds the permit, or the termination callbacks. A
-// `terminate()` from the `receive` only starts the end: it stops the user
-// guardian, whose stop reaches the caller after its message
-// (ActorSystem.scala:1120-1148, dispatch/Mailbox.scala:287-290), so the end
-// runs once the `receive` has returned. A `registerOnTermination` from a
-// callback is refused: the callbacks start once the root has ended, and
-// `TerminationCallbacks.add` refuses from then on (ActorSystem.scala:1335-1363).
+// Left open, as in Pekko:
+// - Which branch stops first when `/` stops or fails. `log` leaves `daemon` out then.
+// - In which order the hooks are told. They share the entry "hooks" in `log`.
 //
-// A `terminate()` from outside every call into user code only starts the end
-// too: Pekko's `terminate()` asks the user guardian to stop and returns
-// (ActorSystem.scala:1120-1148), and the dispatcher's threads end the actors
-// afterwards. The port's caller drives the system, so `terminateStarts`
-// starts the end and returns with nothing ended, and `driveEnd` is the drive
-// that runs it (item 2226, S4).
+// Rust adds one thing that a user can see. A callback that is refused is dropped with
+// everything that it holds, and that may call the system back. `dropped` counts it
+// when such a call has returned. In Pekko the garbage collector takes it.
+//
+// Not modelled: the coordinated shutdown, which `terminate` runs first, the events of
+// a failure, a callback that fails, and a system that is dropped.
 module system_termination {
-  type Request = Idle | Individual | System | SystemFailure | RootFailure
-  pure val events = Set("leaf", "sibling", "parent", "user", "systemChild", "system", "root")
-  pure val systemEvents = Set("systemChild", "system", "root")
-  pure val allHooks = Set("hookA", "hookB")
-  pure val allCallbacks = Set("cbA", "cbB", "cbC")
-  pure val refusal = Map("cbA" -> "refused:cbA", "cbB" -> "refused:cbB", "cbC" -> "refused:cbC")
-  pure val disposal = Map("cbA" -> "disposed:cbA", "cbB" -> "disposed:cbB", "cbC" -> "disposed:cbC")
-  // The calls into user code from which the model calls the system back.
-  pure val regions = Set("none", "receive", "callbacks")
-  // The entries a drive of the leaf's `receive` writes; it runs before any end.
-  pure val driveEntries = Set("receive", "receiveReturns")
-  pure def failure(r: Request): bool = r == SystemFailure or r == RootFailure
-  pure def systemFirst(r: Request): bool = failure(r)
-  pure val failurePredecessors = Map(
-    "systemChild" -> Set(), "system" -> Set("systemChild"), "leaf" -> Set("system"),
-    "sibling" -> Set("system"), "parent" -> Set("leaf", "sibling"), "user" -> Set("parent"),
-    "root" -> Set("user"),
-  )
-  pure val normalPredecessors = Map(
-    "parent" -> Set("leaf", "sibling"), "user" -> Set("parent"),
-    "systemChild" -> Set("user"), "system" -> Set("systemChild"),
-    "root" -> Set("system"), "leaf" -> Set(), "sibling" -> Set(),
-  )
-  pure def predecessors(r: Request, e: str): Set[str] =
-    (if (systemFirst(r)) failurePredecessors else normalPredecessors).get(e)
+  // What happens at a step, for the replay (`mbt::actionTaken` as a sum type).
+  type Input =
+    // The system runs. It has the top-level actor `parent` with its child `leaf`, and
+    // `/system` has the actors `daemon`, `hookA` and `hookB`.
+    | Start
+    // Somebody registers a callback. It may register another one when it runs.
+    | RegisterCallback({ registers: bool })
+    // A hook registers with `/system`, answers it, or stops itself.
+    | RegisterHook({ hook: str })
+    | AnswerHook({ hook: str })
+    | StopHook({ hook: str })
+    // Somebody asks the system to stop an actor.
+    | StopActor({ actor: str })
+    // The leaf takes a message. While it handles it, it may register a callback, and
+    // it may ask the system to terminate.
+    | TellLeaf({ registers: bool, terminates: bool })
+    // Somebody ends the system in this way.
+    | End({ way: str })
+    | Idle
 
-  var requested: Request
-  var log: List[str]
-  // Set of entries in `log`, and whether an end entry was logged before
-  // `receiveReturns` after a `drive` started; kept in sync with `log` so
-  // Apalache can check guards and `receiveReentryInvariant` without scanning
-  // the symbolic sequence `log`.
-  var seen: Set[str]
-  var endedBeforeReturn: bool
-  var hooks: Set[str]
-  // Registration requests processed while the guardian is active.
-  var registrations: Set[str]
-  // The hooks that have stopped.
-  var dead: Set[str]
-  var sgPhase: str
-  // The termination callbacks, in the order they were registered.
-  var callbacks: List[str]
-  var callbackSet: Set[str]
-  var callbacksRan: bool
-  // The outcome of `whenTerminated`: "" while it is pending, "ok" or "failed".
-  var outcome: str
-  // The call into user code that is running: "none", "receive" or "callbacks".
-  var region: str
-  // An end that `terminate()` reserved from inside the `receive`.
-  var reserved: bool
-  // #1927: whether `leaf` has a pending deferred reply from
-  // `stop_and_reply_after_termination`, and the sender observed when flushed.
-  var deferredReplyPending: bool
-  var deferredReplySender: str
-  val closed = seen.contains("closeRef")
-  val hookRan = seen.contains("postStop")
-  val userFinished = seen.contains("user")
-  pure def logged(l: List[str], e: str): bool = l.indices().exists(i => l[i] == e)
-  pure def before(l: List[str], a: str, b: str): bool =
-    l.indices().exists(i => l.indices().exists(j => i < j and l[i] == a and l[j] == b))
-  val inUnreturnedReceive = seen.contains("receive") and not(seen.contains("receiveReturns"))
-  action keepLogMeta = all { seen' = seen, endedBeforeReturn' = endedBeforeReturn }
-  action keepRegistrations = registrations' = registrations
-  action keepEnd = all { callbacks' = callbacks, callbackSet' = callbackSet, callbacksRan' = callbacksRan, outcome' = outcome }
-  action keepRegion = all { region' = region, reserved' = reserved }
-  action keepDeferred = all {
-    deferredReplyPending' = deferredReplyPending, deferredReplySender' = deferredReplySender,
+  type Callback = { name: str, registers: bool }
+
+  type State = {
+    // What happens, in this order. The leaf takes its message ("receive") and returns
+    // from it ("returned"). An actor runs its `postStop` (its name). The hooks are told
+    // ("hooks"). A callback runs (its name). `whenTerminated` completes.
+    log: List[str],
+    // Who has stopped, as it is told to somebody outside who watches them all.
+    stopped: Set[str],
+    // How often each hook has been told.
+    told: str -> int,
+    // The messages that `/system` left unhandled.
+    unhandled: int,
+    // The callbacks that were refused, and those of them that have been dropped.
+    refused: int,
+    dropped: int,
+    // How `whenTerminated` has completed: "" while it has not, and "ok".
+    outcome: str,
+
+    // The rest is known to the model alone.
+    // The accepted callbacks, the last one first.
+    callbacks: List[Callback],
+    // The hooks that have registered and have neither answered nor stopped.
+    hooks: Set[str],
+    // The hooks that `/system` had to tell.
+    toTell: Set[str],
+    // Which guardian went first: "", "/user", "/system" or "/".
+    first: str,
+    // How long `log` was then.
+    begun: int,
+    // Whether `/system` was stopped, so that it waited for nobody.
+    forced: bool,
+    rootFailed: bool,
   }
-  action init = all {
-    requested' = Idle, log' = [], seen' = Set(), endedBeforeReturn' = false,
-    hooks' = Set(), registrations' = Set(), dead' = Set(), sgPhase' = "active",
-    callbacks' = [], callbackSet' = Set(), callbacksRan' = false, outcome' = "",
-    region' = "none", reserved' = false,
-    deferredReplyPending' = false, deferredReplySender' = "",
+
+  var now: State
+  var input: Input
+
+  pure val HOOKS = Set("hookA", "hookB")
+  pure val ACTORS = Set("leaf", "parent", "daemon")
+  pure val CALLBACKS = ["first", "second", "third"]
+
+  // Somebody calls `terminate`, or tells a guardian a `Kill` or a `PoisonPill`.
+  pure val USER_WAYS = Set("terminate", "killUser")
+  pure val ROOT_WAYS = Set("poisonRoot", "killRoot")
+  pure val ALL_WAYS = USER_WAYS.union(Set("killSystem")).union(ROOT_WAYS)
+
+  pure def accept(s: State, registers: bool): State = {
+    val callback = { name: CALLBACKS[s.callbacks.length()], registers: registers }
+    { ...s, callbacks: [callback].concat(s.callbacks) }
   }
-  // A failure of the root guardian or of /system stops /system at once,
-  // without telling its hooks.
-  action request(r: Request): bool = all {
-    requested == Idle, r != Idle, region == "none", not(reserved),
-    requested' = r, log' = log, keepLogMeta, dead' = dead, keepRegistrations, keepEnd, keepRegion, keepDeferred,
-    hooks' = if (failure(r)) Set() else hooks,
-    sgPhase' = if (failure(r)) "stopped" else sgPhase,
+
+  pure def stop(s: State, actor: str): State =
+    if (s.stopped.contains(actor)) s
+    else { ...s, log: s.log.append(actor), stopped: s.stopped.union(Set(actor)) }
+
+  pure def begin(s: State, guardian: str): State =
+    if (s.first != "") s else { ...s, first: guardian, begun: s.log.length() }
+
+  pure def stopUser(s: State): State = {
+    val below = stop(stop(s, "leaf"), "parent")
+    { ...below, stopped: below.stopped.union(Set("user")) }
   }
-  action postStop = all {
-    requested != Idle, not(hookRan),
-    not(systemFirst(requested)) or seen.contains("system"),
-    // An ordinary tell invokes the handler synchronously while the ref is open.
-    log' = if (closed) log.append("postStop") else log.append("postStop").append("handler"),
-    seen' = if (closed) seen.union(Set("postStop")) else seen.union(Set("postStop", "handler")),
-    endedBeforeReturn' = (endedBeforeReturn or inUnreturnedReceive),
-    requested' = requested, hooks' = hooks, sgPhase' = sgPhase, dead' = dead, keepRegistrations, keepEnd, keepRegion,
-    keepDeferred,
+
+  pure def stopSystem(s: State): State = {
+    val below = stop(s, "daemon")
+    { ...below, stopped: below.stopped.union(HOOKS).union(Set("system")), hooks: Set() }
   }
-  action closeRef = all {
-    requested != Idle, hookRan, not(closed),
-    log' = log.append("closeRef"), seen' = seen.union(Set("closeRef")), endedBeforeReturn' = endedBeforeReturn,
-    requested' = requested, hooks' = hooks, sgPhase' = sgPhase, dead' = dead,
-    keepRegistrations, keepEnd, keepRegion, keepDeferred,
+
+  pure def names(callbacks: List[Callback]): List[str] =
+    callbacks.foldl([], (ran, callback) => ran.append(callback.name))
+
+  pure def count(callbacks: List[Callback]): int =
+    callbacks.foldl(0, (sum, callback) => if (callback.registers) sum + 1 else sum)
+
+  // `/` has stopped. Its parent runs the callbacks, which are refused if they register
+  // another one, and completes the end, unless `/` has failed.
+  pure def stopRoot(s: State): State = {
+    val ended = { ...s, stopped: s.stopped.union(Set("root")) }
+    if (s.rootFailed) ended
+    else {
+      ...ended,
+      log: s.log.concat(names(s.callbacks)).append("whenTerminated"),
+      refused: count(s.callbacks),
+      dropped: count(s.callbacks),
+      outcome: "ok",
+    }
   }
-  action registerHook(h: str): bool = all {
-    sgPhase == "active",
-    allHooks.contains(h), not(dead.contains(h)),
-    registrations' = registrations.union(Set(h)),
-    hooks' = hooks.union(Set(h)), dead' = dead,
-    sgPhase' = sgPhase, requested' = requested, log' = log, keepLogMeta, keepEnd, keepRegion, keepDeferred,
+
+  // `/system` waits for its hooks.
+  pure def waits(s: State): bool =
+    s.stopped.contains("user") and not(s.stopped.contains("system"))
+
+  // `/system` hears that `/user` has stopped.
+  pure def tellHooks(s: State): State =
+    if (s.hooks == Set()) stopRoot(stopSystem(s))
+    else {
+      ...s,
+      log: s.log.append("hooks"),
+      told: HOOKS.mapBy(hook => if (s.hooks.contains(hook)) 1 else 0),
+      toTell: s.hooks,
+    }
+
+  // A hook has answered or stopped.
+  pure def forget(s: State, hook: str): State = {
+    val left = { ...s, hooks: s.hooks.exclude(Set(hook)) }
+    if (waits(s) and left.hooks == Set()) stopRoot(stopSystem(left)) else left
   }
-  action hookDieBeforeUser(h: str): bool = all {
-    sgPhase == "active",
-    hooks.contains(h),
-    hooks' = hooks.exclude(Set(h)), dead' = dead.union(Set(h)),
-    sgPhase' = sgPhase, requested' = requested, log' = log, keepLogMeta, keepRegistrations, keepEnd, keepRegion, keepDeferred,
+
+  // `/` asks both branches at once. So the place of `daemon` is open, unless `/user`
+  // has stopped before.
+  pure def endRoot(s: State): State = {
+    val both = stopUser(stopSystem(s))
+    stopRoot(if (s.stopped.contains("user")) both else { ...both, log: stopUser(s).log })
   }
-  action enterSgTerminating = all {
-    requested == System,
-    userFinished,
-    sgPhase == "active",
-    sgPhase' = if (hooks.size() == 0) "stopped" else "terminating",
-    hooks' = hooks, requested' = requested, log' = log, keepLogMeta, dead' = dead, keepRegistrations, keepEnd, keepRegion,
-    keepDeferred,
+
+  // A guardian that has stopped takes nothing any more.
+  pure def endBy(s: State, way: str): State =
+    if (USER_WAYS.contains(way)) {
+      if (s.stopped.contains("user")) s else tellHooks(stopUser(begin(s, "/user")))
+    } else if (s.stopped.contains("root")) s
+    else if (way == "killSystem") stopRoot(stopUser(stopSystem({ ...begin(s, "/system"), forced: true })))
+    else endRoot({ ...begin(s, "/"), forced: true, rootFailed: way == "killRoot" })
+
+  pure def receive(s: State, registers: bool): State = {
+    val returned = { ...s, log: s.log.concat(["receive", "returned"]) }
+    if (registers) accept(returned, false) else returned
   }
-  action hookFinish(h: str): bool = all {
-    sgPhase == "terminating",
-    hooks.contains(h),
-    hooks' = hooks.exclude(Set(h)), dead' = dead,
-    sgPhase' = sgPhase, requested' = requested, log' = log, keepLogMeta, keepRegistrations, keepEnd, keepRegion, keepDeferred,
+
+  action take(taken: Input, state: State): bool = all { input' = taken, now' = state }
+
+  action init = take(Start, {
+    log: [],
+    stopped: Set(),
+    told: HOOKS.mapBy(hook => 0),
+    unhandled: 0,
+    refused: 0,
+    dropped: 0,
+    outcome: "",
+    callbacks: [],
+    hooks: Set(),
+    toTell: Set(),
+    first: "",
+    begun: 0,
+    forced: false,
+    rootFailed: false,
+  })
+
+  val canRegister = now.callbacks.length() < CALLBACKS.length()
+
+  action registerCallback(registers: bool): bool =
+    if (now.outcome == "ok") all {
+      now.refused < 4,
+      take(
+        RegisterCallback({ registers: registers }),
+        { ...now, refused: now.refused + 1, dropped: now.dropped + 1 }
+      ),
+    } else all {
+      canRegister,
+      take(RegisterCallback({ registers: registers }), accept(now, registers)),
+    }
+
+  // What `/system` gets while it does not handle it.
+  action leaveUnhandled(taken: Input): bool = all {
+    now.unhandled < 3,
+    take(taken, { ...now, unhandled: now.unhandled + 1 }),
   }
-  // A hook that stops while the system guardian waits for it counts as done:
-  // `terminating` takes its `Terminated` as it takes `TerminationHookDone`
-  // (ActorRefProvider.scala:363-371).
-  action hookDieWhileWaiting(h: str): bool = all {
-    sgPhase == "terminating",
-    hooks.contains(h),
-    hooks' = hooks.exclude(Set(h)), dead' = dead.union(Set(h)),
-    sgPhase' = sgPhase, requested' = requested, log' = log, keepLogMeta, keepRegistrations, keepEnd, keepRegion, keepDeferred,
+
+  action registerHook(hook: str): bool = all {
+    not(now.stopped.contains(hook)),
+    if (waits(now)) leaveUnhandled(RegisterHook({ hook: hook }))
+    else take(RegisterHook({ hook: hook }), { ...now, hooks: now.hooks.union(Set(hook)) }),
   }
-  // ActorSystem.stop of a child of /system sends it StopChild. The system
-  // guardian handles StopChild only in `receive`; while it waits for the hooks
-  // (`terminating`) the message is unhandled and the child stays alive
-  // (ActorRefProvider.scala:345-366).
-  action stopSystemChild = all {
-    sgPhase == "terminating",
-    hooks' = hooks, sgPhase' = sgPhase, requested' = requested, log' = log, dead' = dead,
-    keepLogMeta, keepRegistrations, keepEnd, keepRegion, keepDeferred,
+
+  // An answer means nothing to `/system` before it has asked.
+  action answerHook(hook: str): bool = all {
+    not(now.stopped.contains(hook)),
+    if (waits(now)) take(AnswerHook({ hook: hook }), forget(now, hook))
+    else leaveUnhandled(AnswerHook({ hook: hook })),
   }
-  action completeSgHooks = all {
-    sgPhase == "terminating",
-    hooks.size() == 0,
-    sgPhase' = "stopped",
-    hooks' = hooks, requested' = requested, log' = log, keepLogMeta, dead' = dead, keepRegistrations, keepEnd, keepRegion,
-    keepDeferred,
+
+  action stopHook(hook: str): bool = all {
+    not(now.stopped.contains(hook)),
+    take(StopHook({ hook: hook }), forget({ ...now, stopped: now.stopped.union(Set(hook)) }, hook)),
   }
-  action finish(e: str): bool = all {
-    requested != Idle, requested != Individual or e == "leaf",
-    e != "leaf" or closed,
-    not(systemEvents.contains(e)) or sgPhase == "stopped",
-    not(seen.contains(e)),
-    predecessors(requested, e).subseteq(seen),
-    log' = log.append(e), seen' = seen.union(Set(e)),
-    endedBeforeReturn' = (endedBeforeReturn or inUnreturnedReceive),
-    requested' = requested, hooks' = hooks, sgPhase' = sgPhase,
-    dead' = if (e == "systemChild") allHooks else dead,
-    keepRegistrations, keepEnd, keepRegion, keepDeferred,
+
+  // The system asks the guardian of a top-level actor and of an actor of `/system`, and
+  // every other actor by itself (`ActorSystem.scala:970-979`).
+  action stopActor(actor: str): bool = all {
+    not(now.stopped.contains(actor)),
+    if (actor == "daemon" and waits(now)) leaveUnhandled(StopActor({ actor: actor }))
+    else take(
+      StopActor({ actor: actor }),
+      if (actor == "parent") stop(stop(now, "leaf"), "parent") else stop(now, actor)
+    ),
   }
-  // `registerOnTermination`: refused once the callbacks have run. The
-  // refused callback is dropped before the refusal returns.
-  action register(c: str): bool = all {
-    allCallbacks.contains(c), not(callbackSet.contains(c)),
-    not(seen.contains(refusal.get(c))),
-    callbacks' = if (callbacksRan) callbacks else callbacks.append(c),
-    log' = if (callbacksRan) log.append(disposal.get(c)).append(refusal.get(c)) else log,
-    callbackSet' = if (callbacksRan) callbackSet else callbackSet.union(Set(c)),
-    seen' = if (callbacksRan) seen.union(Set(disposal.get(c), refusal.get(c))) else seen,
-    endedBeforeReturn' = endedBeforeReturn,
-    requested' = requested, hooks' = hooks, dead' = dead, sgPhase' = sgPhase,
-    callbacksRan' = callbacksRan, outcome' = outcome, keepRegistrations, keepRegion, keepDeferred,
+
+  action tellLeaf(registers: bool, terminates: bool): bool = all {
+    not(now.stopped.contains("leaf")),
+    now.log.length() < 3,
+    canRegister,
+    val returned = receive(now, registers)
+    take(
+      TellLeaf({ registers: registers, terminates: terminates }),
+      if (terminates) endBy(returned, "terminate") else returned
+    ),
   }
-  action registerCallback(c: str): bool = all { region == "none", register(c) }
-  // The callbacks run once the root has ended, the last registered first.
-  // They return before `whenTerminated` completes.
-  action runCallbacks = all {
-    seen.contains("root"), not(callbacksRan), region == "none",
-    log' = log.concat(callbacks.foldl([], (reversed, c) => [c].concat(reversed))),
-    seen' = seen.union(callbackSet), endedBeforeReturn' = endedBeforeReturn,
-    callbacksRan' = true, region' = "callbacks", reserved' = reserved,
-    requested' = requested, hooks' = hooks, dead' = dead, sgPhase' = sgPhase,
-    callbacks' = callbacks, callbackSet' = callbackSet, outcome' = outcome, keepRegistrations, keepDeferred,
+
+  action end(way: str): bool = all {
+    now.outcome == "",
+    take(End({ way: way }), endBy(now, way)),
   }
-  action callbacksReturn = all {
-    region == "callbacks",
-    region' = "none", reserved' = reserved,
-    requested' = requested, log' = log, keepLogMeta, hooks' = hooks, dead' = dead, sgPhase' = sgPhase,
-    keepRegistrations, keepEnd, keepDeferred,
-  }
-  action completeWhenTerminated = all {
-    callbacksRan, outcome == "", region == "none",
-    outcome' = if (requested == RootFailure) "failed" else "ok",
-    log' = log.append("whenTerminated"), seen' = seen.union(Set("whenTerminated")),
-    endedBeforeReturn' = (endedBeforeReturn or inUnreturnedReceive),
-    requested' = requested, hooks' = hooks, dead' = dead, sgPhase' = sgPhase,
-    callbacks' = callbacks, callbackSet' = callbackSet, callbacksRan' = callbacksRan,
-    keepRegistrations, keepRegion, keepDeferred,
-  }
-  // A drive delivers a message to the leaf while nothing has ended. Its
-  // `receive` runs while the drive holds the permit.
-  action drive = all {
-    region == "none", requested == Idle, not(reserved), not(seen.contains("receive")),
-    region' = "receive", reserved' = reserved, log' = log.append("receive"),
-    seen' = seen.union(Set("receive")),
-    endedBeforeReturn' = (endedBeforeReturn or seen.intersect(endEntries) != Set()),
-    requested' = requested, hooks' = hooks, dead' = dead, sgPhase' = sgPhase, keepRegistrations, keepEnd,
-    keepDeferred,
-  }
-  // `terminate()` from the `receive` reserves the end and returns.
-  action reenterTerminate = all {
-    region == "receive", not(reserved),
-    reserved' = true, region' = region,
-    requested' = requested, log' = log, keepLogMeta, hooks' = hooks, dead' = dead, sgPhase' = sgPhase,
-    keepRegistrations, keepEnd, keepDeferred,
-  }
-  // Before #708: `terminate()` from the `receive` ends the system on the
-  // spot, while the `receive` still runs. It is not a `step`.
-  action reenterTerminateBugAtOnce = all {
-    region == "receive", not(reserved),
-    requested' = System, region' = region, reserved' = reserved,
-    log' = log, keepLogMeta, hooks' = hooks, dead' = dead, sgPhase' = sgPhase, keepRegistrations, keepEnd, keepDeferred,
-  }
-  // `registerOnTermination` from the `receive` or from a callback.
-  action reenterRegister(c: str): bool = all { region != "none", register(c) }
-  // A registration from a callback that is accepted. It is not a `step`.
-  action reenterRegisterBugAccepted(c: str): bool = all {
-    region == "callbacks", allCallbacks.contains(c), not(callbackSet.contains(c)),
-    callbacks' = callbacks.append(c), callbackSet' = callbackSet.union(Set(c)),
-    log' = log, keepLogMeta, requested' = requested, hooks' = hooks, dead' = dead, sgPhase' = sgPhase,
-    callbacksRan' = callbacksRan, outcome' = outcome, keepRegistrations, keepRegion, keepDeferred,
-  }
-  // Before #1414: the refused callback is dropped while the system holds its
-  // executor, so a `Drop` that calls the system back never returns and the
-  // caller never sees the refusal. It is not a `step`.
-  action registerCallbackBugDroppedInTheLock(c: str): bool = all {
-    region == "none", callbacksRan, allCallbacks.contains(c), not(seen.contains(refusal.get(c))),
-    callbacks' = callbacks, callbackSet' = callbackSet,
-    log' = log.append(refusal.get(c)), seen' = seen.union(Set(refusal.get(c))),
-    endedBeforeReturn' = endedBeforeReturn,
-    requested' = requested, hooks' = hooks, dead' = dead, sgPhase' = sgPhase,
-    callbacksRan' = callbacksRan, outcome' = outcome, keepRegistrations, keepRegion, keepDeferred,
-  }
-  action release = all {
-    region == "receive",
-    region' = "none", reserved' = reserved, log' = log.append("receiveReturns"),
-    seen' = seen.union(Set("receiveReturns")), endedBeforeReturn' = endedBeforeReturn,
-    requested' = requested, hooks' = hooks, dead' = dead, sgPhase' = sgPhase, keepRegistrations, keepEnd,
-    keepDeferred,
-  }
-  // `terminate()` from outside: the end starts, and nothing has ended yet.
-  action terminateStarts = request(System)
-  // The caller drives the system, and the end runs. The model takes the
-  // end's own steps after it.
-  action driveEnd = all {
-    requested != Idle, region == "none",
-    requested' = requested, log' = log, keepLogMeta, hooks' = hooks, dead' = dead, sgPhase' = sgPhase,
-    keepRegistrations, keepEnd, keepRegion, keepDeferred,
-  }
-  // The drive takes the reserved end once the `receive` has returned.
-  action settleReserved = all {
-    region == "none", reserved, requested == Idle,
-    requested' = System, reserved' = false, region' = region,
-    log' = log, keepLogMeta, hooks' = hooks, dead' = dead, sgPhase' = sgPhase, keepRegistrations, keepEnd, keepDeferred,
-  }
-  // #1927: `leaf` handles a message by calling
-  // `stop_and_reply_after_termination(receiver, "done")`.
-  action requestDeferredReply = all {
-    requested == Idle, region == "none", not(reserved),
-    not(deferredReplyPending), deferredReplySender == "",
-    requested' = Individual,
-    deferredReplyPending' = true, deferredReplySender' = deferredReplySender,
-    log' = log, keepLogMeta, hooks' = hooks, dead' = dead, sgPhase' = sgPhase,
-    keepRegistrations, keepEnd, keepRegion,
-  }
-  // Flushes the deferred reply once `leaf` has finished terminating.
-  // Mirrors `future pipeTo replyTo` inside the actor (`Actor.scala:518`,
-  // `PipeToSupport.scala:31`): the recipient observes `leaf` as `sender()`.
-  action flushDeferredReply = all {
-    deferredReplyPending,
-    seen.contains("leaf"),
-    deferredReplyPending' = false,
-    deferredReplySender' = "leaf",
-    log' = log.append("deferredReply:leaf"), seen' = seen.union(Set("deferredReply:leaf")),
-    endedBeforeReturn' = endedBeforeReturn,
-    requested' = requested, hooks' = hooks, dead' = dead, sgPhase' = sgPhase,
-    keepRegistrations, keepEnd, keepRegion,
-  }
-  // Before #1927: `flush_deferred_replies` passed `reply_to` itself as the
-  // sender, so the recipient observed itself instead of the stopped actor.
-  // It is not a `step`.
-  action flushDeferredReplyBugRecipientAsSender = all {
-    deferredReplyPending,
-    seen.contains("leaf"),
-    deferredReplyPending' = false,
-    deferredReplySender' = "receiver",
-    log' = log.append("deferredReply:receiver"), seen' = seen.union(Set("deferredReply:receiver")),
-    endedBeforeReturn' = endedBeforeReturn,
-    requested' = requested, hooks' = hooks, dead' = dead, sgPhase' = sgPhase,
-    keepRegistrations, keepEnd, keepRegion,
-  }
+
+  // A system that has ended stays as it is.
+  action idle = all { now.outcome == "ok", take(Idle, now) }
+
   action step = any {
-    request(Individual), request(System), request(SystemFailure), request(RootFailure),
-    requestDeferredReply, flushDeferredReply,
-    postStop, closeRef, enterSgTerminating, stopSystemChild, completeSgHooks,
-    runCallbacks, callbacksReturn, completeWhenTerminated,
-    drive, reenterTerminate, release, settleReserved, terminateStarts, driveEnd,
-    nondet c = allCallbacks.oneOf()
-    register(c),
-    nondet h = allHooks.oneOf()
-    any { registerHook(h), hookDieBeforeUser(h), hookFinish(h), hookDieWhileWaiting(h) },
-    nondet e = events.oneOf()
-    finish(e),
+    { nondet registers = Bool.oneOf() registerCallback(registers) },
+    { nondet hook = HOOKS.oneOf() registerHook(hook) },
+    { nondet hook = HOOKS.oneOf() answerHook(hook) },
+    { nondet hook = HOOKS.oneOf() stopHook(hook) },
+    { nondet actor = ACTORS.oneOf() stopActor(actor) },
+    {
+      nondet registers = Bool.oneOf()
+      nondet terminates = Bool.oneOf()
+      tellLeaf(registers, terminates)
+    },
+    { nondet way = ALL_WAYS.oneOf() end(way) },
+    idle,
   }
-  pure val endEntries = events.union(Set("postStop", "whenTerminated"))
-  pure def noEndBeforeReturn(l: List[str]): bool =
-    l.foldl({ returned: false, ok: true }, (acc, e) =>
-      if (e == "receiveReturns") { returned: true, ok: acc.ok }
-      else if (endEntries.contains(e)) { returned: acc.returned, ok: acc.ok and acc.returned }
-      else acc
-    ).ok
-  // An end that the `receive` started runs after the `receive` returns.
-  val endAfterTheReceive = all {
-    region == "receive" implies requested == Idle,
-    not(endedBeforeReturn),
+
+  val entries: Set[int] = now.log.indices()
+  pure def logged(log: List[str], entry: str): bool = log.indices().exists(i => log[i] == entry)
+
+  // The place of an entry among those of the end. The branch of the guardian that went
+  // first stops first. Then the callbacks run, the last one first.
+  pure def place(first: str, entry: str): int =
+    if (entry == "daemon") { if (first == "/system") 0 else 4 }
+    else if (entry == "leaf") 1
+    else if (entry == "parent") 2
+    else if (entry == "hooks") 3
+    else if (entry == "third") 5
+    else if (entry == "second") 6
+    else if (entry == "first") 7
+    else if (entry == "whenTerminated") 8
+    // The leaf has returned from its message before it stops.
+    else -1
+
+  // The places grow, so nothing happens twice either.
+  val endsInOrder = now.first != "" implies entries.forall(i =>
+    (i > now.begun and entries.contains(i)) implies
+      place(now.first, now.log[i - 1]) < place(now.first, now.log[i]))
+  val runsEveryPostStop = and {
+    now.stopped.contains("leaf") implies logged(now.log, "leaf"),
+    now.stopped.contains("parent") implies logged(now.log, "parent"),
+    now.stopped.contains("daemon") implies (logged(now.log, "daemon") or now.first == "/"),
   }
-  // Every accepted callback has run once the callbacks have started: a
-  // registration from a callback is refused.
-  val registrationClosedInCallbacks = callbacksRan implies callbacks.indices().forall(i => logged(log, callbacks[i]))
-  // A refused callback has been dropped, and its `Drop` has returned, by the
-  // time the caller sees the refusal (#1414).
-  val refusedCallbackDropped =
-    allCallbacks.forall(c => logged(log, refusal.get(c)) implies before(log, disposal.get(c), refusal.get(c)))
-  // #1927: a deferred reply from `stop_and_reply_after_termination` names the
-  // stopped actor (`leaf`) as its sender, never the recipient (`receiver`).
-  val InvDeferredReplySenderIsStoppedActor: bool =
-    deferredReplySender != "" implies (
-      deferredReplySender == "leaf" and seen.contains("leaf")
-    )
-  // The part of `invariant` about a call back from the `receive`, in the
-  // operators `quint verify` takes (#1288). The callbacks run only after
-  // thirteen steps, deeper than `quint verify` ends in time, so
-  // `registrationClosedInCallbacks` is checked by the runs and the simulation.
-  val receiveReentryInvariant = all {
-    regions.contains(region),
-    reserved implies requested == Idle,
-    endAfterTheReceive,
-    InvDeferredReplySenderIsStoppedActor,
+  // Both guardians stop before `/`, and everybody below a guardian before it.
+  val stopsFromBelow = and {
+    now.stopped.contains("root") implies Set("user", "system").subseteq(now.stopped),
+    now.stopped.contains("system") implies HOOKS.union(Set("daemon")).subseteq(now.stopped),
+    now.stopped.contains("user") implies now.stopped.contains("parent"),
+    now.stopped.contains("parent") implies now.stopped.contains("leaf"),
   }
-  val invariant = all {
-    receiveReentryInvariant,
-    seen == log.foldl(Set(), (s, e) => s.union(Set(e))),
-    callbackSet == callbacks.foldl(Set(), (s, c) => s.union(Set(c))),
-    logged(log, "receive") implies noEndBeforeReturn(log),
-    region == "callbacks" implies callbacksRan,
-    registrationClosedInCallbacks,
-    refusedCallbackDropped,
-    sgPhase == "active" or sgPhase == "terminating" or sgPhase == "stopped",
-    sgPhase == "active" implies hooks == registrations.exclude(dead),
-    sgPhase == "terminating" implies (requested == System and userFinished),
-    sgPhase == "stopped" implies (hooks.size() == 0 and (failure(requested) or (requested == System and userFinished))),
-    hooks.forall(h => not(dead.contains(h))),
-    (requested == SystemFailure or requested == RootFailure) implies
-      (logged(log, "user") implies before(log, "system", "user")),
-    outcome != "" implies (callbacksRan and (outcome == "failed") == (requested == RootFailure)),
-    callbacksRan implies callbacks.indices().forall(i => callbacks.indices().forall(j =>
-      i < j implies before(log, callbacks[j], callbacks[i]))),
-    log.indices().forall(i => all {
-      requested != Idle or driveEntries.contains(log[i]),
-      (0.to(i - 1)).forall(j => log[j] != log[i]),
-      events.contains(log[i]) implies
-        predecessors(requested, log[i]).forall(p => (0.to(i - 1)).exists(j => log[j] == p)),
-      systemEvents.contains(log[i]) implies (sgPhase == "stopped" and hooks.size() == 0),
-      log[i] == "closeRef" implies (0.to(i - 1)).exists(j => log[j] == "handler"),
-      log[i] == "handler" implies (i > 0 and log[i - 1] == "postStop"),
-      log[i] == "leaf" implies (0.to(i - 1)).exists(j => log[j] == "closeRef"),
-    }),
+  val tellsEachHookOnce =
+    HOOKS.forall(hook => now.told.get(hook) == (if (now.toTell.contains(hook)) 1 else 0))
+  // `/system` waits for hooks that can still answer, and for nobody else.
+  val waitsOnlyForLivingHooks = and {
+    now.hooks.intersect(now.stopped) == Set(),
+    waits(now) implies now.hooks != Set(),
   }
-  val pending = requested != Idle and log.length() == 0
-  val complete = outcome != ""
-  val individualComplete = requested == Individual and log == ["postStop", "handler", "closeRef", "leaf"]
-  val siblingFirst = log.length() > 0 and log[0] == "sibling"
-  run individualTest = init.then(request(Individual)).then(postStop).then(closeRef)
-    .then(finish("leaf")).expect(individualComplete and invariant)
-  run ordinaryTest = init
-    .then(registerCallback("cbA")).then(registerCallback("cbB"))
-    .then(request(System)).then(postStop).then(closeRef)
-    .then(finish("leaf")).then(finish("sibling")).then(finish("parent"))
-    .then(finish("user")).then(enterSgTerminating)
-    .then(finish("systemChild")).then(finish("system"))
-    .then(finish("root")).then(runCallbacks).then(callbacksReturn).then(completeWhenTerminated)
-    .then(registerCallback("cbC"))
-    .expect(complete and outcome == "ok" and invariant
-      and log.slice(log.length() - 5, log.length()) == ["cbB", "cbA", "whenTerminated", "disposed:cbC", "refused:cbC"])
-  // `terminate()` returns before anything has ended; the drive after it runs
-  // the end, as Pekko's dispatcher does after `terminate()` returns.
-  run terminateStartsOnlyTest = init
-    .then(registerCallback("cbA"))
-    .then(terminateStarts).expect(pending and not(complete) and invariant)
-    .then(driveEnd).then(postStop).then(closeRef)
-    .then(finish("leaf")).then(finish("sibling")).then(finish("parent"))
-    .then(finish("user")).then(enterSgTerminating)
-    .then(finish("systemChild")).then(finish("system"))
-    .then(finish("root")).then(runCallbacks).then(callbacksReturn).then(completeWhenTerminated)
-    .expect(complete and outcome == "ok" and invariant)
-  run terminationHooksTest = init
-    .then(registerHook("hookA")).then(registerHook("hookB"))
-    .then(request(System)).then(postStop).then(closeRef)
-    .then(finish("leaf")).then(finish("sibling")).then(finish("parent"))
-    .then(finish("user")).then(enterSgTerminating)
-    .then(hookFinish("hookA")).then(hookFinish("hookB")).then(completeSgHooks)
-    .then(finish("systemChild")).then(finish("system"))
-    .then(finish("root")).then(runCallbacks).then(callbacksReturn).then(completeWhenTerminated)
-    .expect(complete and invariant)
-  run hookDiedBeforeUserTest = init
-    .then(registerHook("hookA")).then(registerHook("hookB"))
-    .then(hookDieBeforeUser("hookA"))
-    .then(request(System)).then(postStop).then(closeRef)
-    .then(finish("leaf")).then(finish("sibling")).then(finish("parent"))
-    .then(finish("user")).then(enterSgTerminating)
-    .then(hookFinish("hookB")).then(completeSgHooks)
-    .then(finish("systemChild")).then(finish("system"))
-    .then(finish("root")).then(runCallbacks).then(callbacksReturn).then(completeWhenTerminated)
-    .expect(complete and invariant)
-  run hookDiedWhileWaitingTest = init
-    .then(registerHook("hookA")).then(registerHook("hookB"))
-    .then(request(System)).then(postStop).then(closeRef)
-    .then(finish("leaf")).then(finish("sibling")).then(finish("parent"))
-    .then(finish("user")).then(enterSgTerminating)
-    .then(hookFinish("hookA")).then(hookDieWhileWaiting("hookB")).then(completeSgHooks)
-    .then(finish("systemChild")).then(finish("system"))
-    .then(finish("root")).then(runCallbacks).then(callbacksReturn).then(completeWhenTerminated)
-    .expect(complete and invariant)
-  run duplicateHookRegistrationTest = init
-    .then(registerHook("hookA")).then(registerHook("hookA"))
-    .then(request(System)).then(postStop).then(closeRef)
-    .then(finish("leaf")).then(finish("sibling")).then(finish("parent"))
-    .then(finish("user")).then(enterSgTerminating)
-    .then(hookFinish("hookA")).then(completeSgHooks)
-    .then(finish("systemChild")).then(finish("system"))
-    .then(finish("root")).then(runCallbacks).then(callbacksReturn).then(completeWhenTerminated)
-    .expect(complete and invariant)
-  run stopChildWhileWaitingTest = init
-    .then(registerHook("hookA"))
-    .then(request(System)).then(postStop).then(closeRef)
-    .then(finish("leaf")).then(finish("sibling")).then(finish("parent"))
-    .then(finish("user")).then(enterSgTerminating).then(stopSystemChild)
-    .then(hookFinish("hookA")).then(completeSgHooks)
-    .then(finish("systemChild")).then(finish("system"))
-    .then(finish("root")).then(runCallbacks).then(callbacksReturn).then(completeWhenTerminated)
-    .expect(complete and invariant)
-  run systemFailureTest = init
-    .then(registerCallback("cbA")).then(registerCallback("cbB")).then(registerHook("hookA"))
-    .then(request(SystemFailure))
-    .then(finish("systemChild")).then(finish("system"))
-    .then(postStop).then(closeRef)
-    .then(finish("leaf")).then(finish("sibling")).then(finish("parent"))
-    .then(finish("user")).then(finish("root")).then(runCallbacks).then(callbacksReturn).then(completeWhenTerminated)
-    .expect(complete and outcome == "ok" and invariant)
-  run rootFailureTest = init
-    .then(registerCallback("cbA")).then(registerCallback("cbB")).then(registerHook("hookA"))
-    .then(request(RootFailure))
-    .then(finish("systemChild")).then(finish("system"))
-    .then(postStop).then(closeRef)
-    .then(finish("leaf")).then(finish("sibling")).then(finish("parent"))
-    .then(finish("user")).then(finish("root")).then(runCallbacks).then(callbacksReturn).then(completeWhenTerminated)
-    .expect(complete and outcome == "failed" and invariant)
-  // #688, #708: an actor's `receive` registers a callback and calls
-  // `terminate()`. The end waits for the `receive` to return; a callback
-  // that registers another is refused.
-  run terminateFromReceiveTest = init
-    .then(registerCallback("cbA"))
-    .then(drive).then(reenterRegister("cbB")).then(reenterTerminate).then(release).then(settleReserved)
-    .then(postStop).then(closeRef)
-    .then(finish("leaf")).then(finish("sibling")).then(finish("parent"))
-    .then(finish("user")).then(enterSgTerminating)
-    .then(finish("systemChild")).then(finish("system"))
-    .then(finish("root")).then(runCallbacks).then(reenterRegister("cbC")).then(callbacksReturn)
-    .then(completeWhenTerminated)
-    .expect(complete and outcome == "ok" and invariant and log == [
-      "receive", "receiveReturns", "postStop", "handler", "closeRef", "leaf", "sibling", "parent", "user",
-      "systemChild", "system", "root", "cbB", "cbA", "disposed:cbC", "refused:cbC", "whenTerminated",
-    ])
-  // Before #708: `terminate()` from the `receive` ends the system on the
-  // spot, and the caller's `postStop` runs before its `receive` returns.
-  run terminateAtOnceInTheReceiveTest = init
-    .then(drive).then(reenterTerminateBugAtOnce).expect(not(endAfterTheReceive) and not(invariant))
-    .then(postStop).expect(endedBeforeReturn and not(endAfterTheReceive) and not(invariant))
-  // A callback registers another, and the registration is accepted: the
-  // new callback never runs.
-  run registerFromACallbackTest = init
-    .then(registerCallback("cbA")).then(request(System)).then(postStop).then(closeRef)
-    .then(finish("leaf")).then(finish("sibling")).then(finish("parent"))
-    .then(finish("user")).then(enterSgTerminating)
-    .then(finish("systemChild")).then(finish("system"))
-    .then(finish("root")).then(runCallbacks)
-    .then(reenterRegisterBugAccepted("cbB")).expect(not(registrationClosedInCallbacks) and not(invariant))
-  // Before #1414: a registration after the end is refused, but the refused
-  // callback's `Drop` never returned.
-  run refusedCallbackDroppedInTheLockTest = init
-    .then(request(System)).then(postStop).then(closeRef)
-    .then(finish("leaf")).then(finish("sibling")).then(finish("parent"))
-    .then(finish("user")).then(enterSgTerminating)
-    .then(finish("systemChild")).then(finish("system"))
-    .then(finish("root")).then(runCallbacks).then(callbacksReturn).then(completeWhenTerminated)
-    .then(registerCallbackBugDroppedInTheLock("cbC")).expect(not(refusedCallbackDropped) and not(invariant))
-  // #1927: `stop_and_reply_after_termination` sends its reply after `leaf`
-  // terminates and names `leaf` (not the recipient) as `sender()`.
-  run deferredReplySenderTest = init
-    .then(requestDeferredReply).then(postStop).then(closeRef)
-    .then(finish("leaf")).then(flushDeferredReply)
-    .expect(invariant and InvDeferredReplySenderIsStoppedActor
-      and deferredReplySender == "leaf"
-      and log == ["postStop", "handler", "closeRef", "leaf", "deferredReply:leaf"])
-  // Before #1927: `flush_deferred_replies` named the recipient itself as
-  // `sender()`, violating `InvDeferredReplySenderIsStoppedActor`.
-  run deferredReplyRecipientAsSenderTest = init
-    .then(requestDeferredReply).then(postStop).then(closeRef)
-    .then(finish("leaf")).then(flushDeferredReplyBugRecipientAsSender)
-    .expect(not(InvDeferredReplySenderIsStoppedActor) and not(invariant))
+  val waitsForEveryHook =
+    (now.stopped.contains("system") and not(now.forced)) implies and {
+      now.hooks == Set(),
+      now.toTell != Set() implies logged(now.log, "hooks"),
+    }
+  // While it waits, `/system` keeps its actors.
+  val keepsItsActorsWhileItWaits =
+    waits(now) implies entries.forall(i => i >= now.begun implies now.log[i] != "daemon")
+  // Unless `/` has failed, its end completes the end of the system.
+  val completesUnlessTheRootHasFailed =
+    (now.outcome == "ok") == (now.stopped.contains("root") and not(now.rootFailed))
+  // Every callback runs then, and none runs otherwise.
+  val runsTheCallbacksAtTheEnd = and {
+    now.callbacks.indices().forall(i => logged(now.log, now.callbacks[i].name) == (now.outcome == "ok")),
+    logged(now.log, "whenTerminated") == (now.outcome == "ok"),
+  }
+  val refusesCallbacksFromTheEndOn = and {
+    now.refused > 0 implies now.outcome == "ok",
+    now.outcome == "ok" implies now.refused >= count(now.callbacks),
+  }
+  val dropsWhatItRefuses = now.dropped == now.refused
+  val invariant = and {
+    endsInOrder,
+    runsEveryPostStop,
+    stopsFromBelow,
+    tellsEachHookOnce,
+    waitsOnlyForLivingHooks,
+    waitsForEveryHook,
+    keepsItsActorsWhileItWaits,
+    completesUnlessTheRootHasFailed,
+    runsTheCallbacksAtTheEnd,
+    refusesCallbacksFromTheEndOn,
+    dropsWhatItRefuses,
+  }
+
+  run callbacksRunInReverseTest =
+    init
+      .then(registerCallback(false))
+      .then(registerCallback(false))
+      .then(registerCallback(false))
+      .then(end("terminate"))
+      .expect(now.log == ["leaf", "parent", "daemon", "third", "second", "first", "whenTerminated"])
+      .expect(now.outcome == "ok" and now.refused == 0)
+
+  run aCallbackIsRefusedAfterTheEndTest =
+    init
+      .then(end("terminate"))
+      .then(registerCallback(false))
+      .expect(now.refused == 1 and now.dropped == 1 and not(logged(now.log, "first")))
+      .then(idle)
+
+  run aCallbackThatRegistersAnotherIsRefusedTest =
+    init
+      .then(registerCallback(true))
+      .then(registerCallback(false))
+      .then(end("killUser"))
+      .expect(now.refused == 1 and now.dropped == 1)
+      .expect(now.log == ["leaf", "parent", "daemon", "second", "first", "whenTerminated"])
+
+  // The leaf ends the system out of its message, and it returns from the message first.
+  run aMessageEndsTheSystemTest =
+    init
+      .then(registerCallback(false))
+      .then(tellLeaf(true, true))
+      .expect(now.log ==
+        ["receive", "returned", "leaf", "parent", "daemon", "second", "first", "whenTerminated"])
+
+  run actorsThatHaveStoppedStopNoMoreTest =
+    init
+      .then(stopActor("daemon"))
+      .then(stopActor("leaf"))
+      .then(end("terminate"))
+      .expect(now.log == ["daemon", "leaf", "parent", "whenTerminated"])
+
+  run systemWaitsForItsHooksTest =
+    init
+      .then(registerHook("hookA"))
+      .then(registerHook("hookB"))
+      .then(registerHook("hookA"))
+      .then(registerCallback(false))
+      .then(end("terminate"))
+      .expect(waits(now) and now.log == ["leaf", "parent", "hooks"] and now.outcome == "")
+      .expect(now.told == Map("hookA" -> 1, "hookB" -> 1))
+      .then(answerHook("hookB"))
+      .expect(waits(now))
+      .then(registerCallback(false))
+      .then(answerHook("hookA"))
+      .expect(now.log == ["leaf", "parent", "hooks", "daemon", "second", "first", "whenTerminated"])
+
+  // A hook that has not registered is not told, and its answer changes nothing.
+  run systemWaitsForNobodyElseTest =
+    init
+      .then(answerHook("hookA"))
+      .expect(now.unhandled == 1)
+      .then(registerHook("hookB"))
+      .then(end("killUser"))
+      .expect(now.told == Map("hookA" -> 0, "hookB" -> 1))
+      .then(answerHook("hookA"))
+      .expect(waits(now) and now.unhandled == 1)
+      .then(answerHook("hookB"))
+      .expect(now.outcome == "ok")
+
+  run aHookStopsBeforeTheEndTest =
+    init
+      .then(registerHook("hookA"))
+      .then(registerHook("hookB"))
+      .then(stopHook("hookA"))
+      .then(end("terminate"))
+      .expect(waits(now) and now.told == Map("hookA" -> 0, "hookB" -> 1))
+      .then(answerHook("hookB"))
+      .expect(now.outcome == "ok")
+
+  run aHookStopsInsteadOfAnAnswerTest =
+    init
+      .then(registerHook("hookA"))
+      .then(registerHook("hookB"))
+      .then(end("terminate"))
+      .then(answerHook("hookA"))
+      .then(stopHook("hookB"))
+      .expect(now.outcome == "ok" and now.told == Map("hookA" -> 1, "hookB" -> 1))
+
+  run systemHandlesNothingElseWhileItWaitsTest =
+    init
+      .then(registerHook("hookA"))
+      .then(end("terminate"))
+      .then(stopActor("daemon"))
+      .then(registerHook("hookB"))
+      .expect(now.unhandled == 2 and not(now.stopped.contains("daemon")))
+      .then(answerHook("hookA"))
+      .expect(now.outcome == "ok" and now.log == ["leaf", "parent", "hooks", "daemon", "whenTerminated"])
+
+  // Nobody tells the hooks when `/system` or `/` goes first.
+  run failureOfSystemEndsTheSystemTest =
+    init
+      .then(registerHook("hookA"))
+      .then(registerCallback(false))
+      .then(end("killSystem"))
+      .expect(now.outcome == "ok" and now.told == Map("hookA" -> 0, "hookB" -> 0))
+      .expect(now.log == ["daemon", "leaf", "parent", "first", "whenTerminated"])
+
+  run aPoisonPillForTheRootEndsTheSystemTest =
+    init
+      .then(registerHook("hookA"))
+      .then(registerCallback(false))
+      .then(end("poisonRoot"))
+      .expect(now.outcome == "ok" and now.told == Map("hookA" -> 0, "hookB" -> 0))
+      .expect(now.log == ["leaf", "parent", "first", "whenTerminated"])
+
+  // A guardian that waits can still be stopped.
+  run aFailureOfSystemEndsItsWaitTest =
+    init
+      .then(registerHook("hookA"))
+      .then(end("terminate"))
+      .then({ nondet way = Set("killSystem", "poisonRoot").oneOf() end(way) })
+      .expect(now.outcome == "ok" and now.log == ["leaf", "parent", "hooks", "daemon", "whenTerminated"])
+
+  // Everybody stops, but nothing completes. A callback is accepted and never runs.
+  run nothingCompletesAfterAFailureOfTheRootTest =
+    init
+      .then(registerHook("hookA"))
+      .then(registerCallback(false))
+      .then(end("killRoot"))
+      .expect(now.stopped.contains("root") and now.outcome == "" and now.log == ["leaf", "parent"])
+      .then(registerCallback(true))
+      .then(end("terminate"))
+      .expect(now.refused == 0 and now.outcome == "" and now.log == ["leaf", "parent"])
+
+  run aFailureOfTheRootEndsTheWaitOfSystemTest =
+    init
+      .then(registerHook("hookA"))
+      .then(end("killUser"))
+      .then(end("killRoot"))
+      .expect(now.stopped.contains("root") and now.outcome == "")
+      .expect(now.log == ["leaf", "parent", "hooks", "daemon"])
+
+  // --- Broken steps, for the negative controls. `step` takes none of them. ---
+
+  action endWrongly(way: str, wrong: State): bool = take(End({ way: way }), wrong)
+
+  // Both hooks and two callbacks, of which the first registers another one.
+  action initComplete =
+    init
+      .then(registerHook("hookA"))
+      .then(registerHook("hookB"))
+      .then(registerCallback(true))
+      .then(registerCallback(false))
+
+  // The end of a system without hooks, with another log of it.
+  action logsWrongly(way: str, log: List[str]): bool = endWrongly(way, { ...endBy(now, way), log: log })
+
+  // The actors go without their `postStop`
+  // (`docs/design/issue-271-terminate-hooks.md`).
+  run bugNobodyRunsItsPostStopTest =
+    init
+      .then(logsWrongly("terminate", ["whenTerminated"]))
+      .expect(not(runsEveryPostStop) and not(invariant))
+
+  // `/system` stops without a word to its hooks.
+  run bugSystemWaitsForNobodyTest =
+    initComplete
+      .then(endWrongly("terminate", {
+        ...endBy({ ...now, hooks: Set() }, "terminate"),
+        toTell: Set("hookA", "hookB"),
+      }))
+      .expect(not(tellsEachHookOnce) and not(waitsForEveryHook) and not(invariant))
+
+  // A hook that registers twice is told twice.
+  run bugAHookIsToldTwiceTest =
+    init
+      .then(registerHook("hookA"))
+      .then(registerHook("hookA"))
+      .then(endWrongly("terminate", { ...endBy(now, "terminate"), told: Map("hookA" -> 2, "hookB" -> 0) }))
+      .expect(not(tellsEachHookOnce) and not(invariant))
+
+  // `/system` keeps a hook that has stopped, and waits for it.
+  run bugSystemWaitsForAStoppedHookTest =
+    init
+      .then(registerHook("hookA"))
+      .then(stopHook("hookA"))
+      .then(endWrongly("terminate", tellHooks(stopUser(begin({ ...now, hooks: Set("hookA") }, "/user")))))
+      .expect(not(waitsOnlyForLivingHooks) and not(invariant))
+
+  // `/system` takes no notice of a hook that stops while it waits.
+  run bugSystemIgnoresTheStopOfAHookTest =
+    init
+      .then(registerHook("hookA"))
+      .then(end("terminate"))
+      .then(take(StopHook({ hook: "hookA" }), { ...now, stopped: now.stopped.union(Set("hookA")) }))
+      .expect(not(waitsOnlyForLivingHooks) and not(invariant))
+
+  // `/system` stops an actor although it waits for a hook
+  // (`ledger/mbt-targets/bug-634.json`).
+  run bugSystemStopsAnActorWhileItWaitsTest =
+    init
+      .then(registerHook("hookA"))
+      .then(end("terminate"))
+      .then(take(StopActor({ actor: "daemon" }), stop(now, "daemon")))
+      .expect(not(keepsItsActorsWhileItWaits) and not(invariant))
+
+  // `/user` stops before `/system` although `/system` has failed.
+  run bugUserStopsBeforeAFailedSystemTest =
+    init
+      .then(logsWrongly("killSystem", ["leaf", "parent", "daemon", "whenTerminated"]))
+      .expect(not(endsInOrder) and not(invariant))
+
+  // The callbacks run as they were registered.
+  run bugCallbacksRunInTheirOrderTest =
+    init
+      .then(registerCallback(false))
+      .then(registerCallback(false))
+      .then(logsWrongly("terminate", ["leaf", "parent", "daemon", "first", "second", "whenTerminated"]))
+      .expect(not(endsInOrder) and not(invariant))
+
+  // Each callback runs twice.
+  run bugCallbacksRunTwiceTest =
+    init
+      .then(registerCallback(false))
+      .then(logsWrongly("killUser", ["leaf", "parent", "daemon", "first", "first", "whenTerminated"]))
+      .expect(not(endsInOrder) and not(invariant))
+
+  // `whenTerminated` completes before the callbacks run.
+  run bugTheEndCompletesBeforeTheCallbacksTest =
+    init
+      .then(registerCallback(false))
+      .then(logsWrongly("terminate", ["leaf", "parent", "daemon", "whenTerminated", "first"]))
+      .expect(not(endsInOrder) and not(invariant))
+
+  // `terminate` ends the system while the leaf still handles its message
+  // (`docs/design/issue-708-terminate-from-receive.md`).
+  run bugTheEndDoesNotWaitForTheMessageTest =
+    init
+      .then(take(TellLeaf({ registers: false, terminates: true }), {
+        ...endBy(begin({ ...now, log: ["receive"] }, "/user"), "terminate"),
+        log: ["receive", "leaf", "parent", "daemon", "whenTerminated", "returned"],
+      }))
+      .expect(not(endsInOrder) and not(invariant))
+
+  // A callback can register another one, which never runs.
+  run bugACallbackIsAcceptedFromACallbackTest =
+    init
+      .then(registerCallback(true))
+      .then(endWrongly("terminate", { ...endBy(now, "terminate"), refused: 0, dropped: 0 }))
+      .expect(not(refusesCallbacksFromTheEndOn) and not(invariant))
+
+  // The refused callback calls the system back when it is dropped, and hangs
+  // (`ledger/mbt-targets/bug-1414.json`).
+  run bugARefusedCallbackIsNotDroppedTest =
+    init
+      .then(end("terminate"))
+      .then(take(RegisterCallback({ registers: false }), { ...now, refused: 1 }))
+      .expect(not(dropsWhatItRefuses) and not(invariant))
+
+  // The end completes although `/` has failed (#2688).
+  run bugTheEndCompletesAfterAFailureOfTheRootTest =
+    init
+      .then(registerCallback(false))
+      .then(endWrongly("killRoot", { ...endBy(now, "poisonRoot"), rootFailed: true }))
+      .expect(not(completesUnlessTheRootHasFailed) and not(invariant))
+
+  // A callback is refused although none has run (#2688).
+  run bugACallbackIsRefusedAfterAFailureOfTheRootTest =
+    init
+      .then(end("killRoot"))
+      .then(take(RegisterCallback({ registers: false }), { ...now, refused: 1, dropped: 1 }))
+      .expect(not(refusesCallbacksFromTheEndOn) and not(invariant))
+
+  // A `PoisonPill` for `/` counts as its failure.
+  run bugAStoppedRootNeverCompletesTheEndTest =
+    init
+      .then(endWrongly("poisonRoot", { ...endBy(now, "killRoot"), rootFailed: false }))
+      .expect(not(completesUnlessTheRootHasFailed) and not(invariant))
+
+  // The hooks are told although `/system` has failed.
+  run bugAFailedSystemTellsItsHooksTest =
+    initComplete
+      .then(endWrongly("killSystem", { ...endBy(now, "killSystem"), told: Map("hookA" -> 1, "hookB" -> 1) }))
+      .expect(not(tellsEachHookOnce) and not(invariant))
 }

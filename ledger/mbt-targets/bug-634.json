@@ -4,6 +4,6 @@
   "behavior": "/system が終了フックを待つ間も StopChild を処理する",
   "spec": "crates/actor/bundle/specs/system_termination.qnt",
   "module": "system_termination",
-  "run": "stopChildWhileWaitingTest",
+  "run": "systemHandlesNothingElseWhileItWaitsTest",
   "replay": "system-termination"
 }

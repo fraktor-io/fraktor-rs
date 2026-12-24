@@ -4,7 +4,8 @@
 // and StopUser, which are calls from outside the actors. The child is a
 // top-level actor that is already running. Drain abstracts the remaining
 // shutdown. A down guardian can still receive an envelope while the system's
-// delivery boundary is open.
+// delivery boundary is open. A `/` that has failed stops everybody, but the
+// system does not terminate then (ActorRefProvider.scala:462, :482-491).
 module guardian_delivery {
   // What happens at a step, for the replay (`mbt::actionTaken` as a sum type).
   type Input =
@@ -108,7 +109,7 @@ module guardian_delivery {
   action drain = take(Drain, s => {
     ...s,
     childStopped: s.childStopped or s.userStopping or s.stopChildQueued or s.childTerminate,
-    systemTerminated: s.userStopping,
+    systemTerminated: s.userStopping and not(s.rootDown),
     hookSenders: s.pendingHookSenders,
     childQueue: [],
     childTerminate: false,
@@ -137,6 +138,7 @@ module guardian_delivery {
     state.rootDown implies state.systemDown,
     state.rootKillLetters.length() > 0 implies state.rootDown,
     state.systemTerminated implies state.childStopped,
+    state.rootDown implies not(state.systemTerminated),
     state.systemTerminated implies state.remaining.length() == 0,
     // Every input list stops the child, so it has stopped once all are taken.
     state.remaining.length() == 0 implies state.childStopped,
@@ -148,9 +150,10 @@ module guardian_delivery {
     .expect(state.childStopped and state.hookSenders == ["deadLetters"] and state.errors == userFailure and invariant)
   run overlappingStopTest = initOverlap.then(poisonUserSelected).then(killRootSelected)
     .then(killSystemSelected).then(drain)
-    .expect(state.systemTerminated and state.errors == [rootFailure] and invariant)
+    .expect(state.childStopped and not(state.systemTerminated) and state.errors == [rootFailure] and invariant)
   run downRootTest = initRepeat.then(killRootSelected).then(killRootDirect).then(drain)
-    .expect(state.systemTerminated and state.errors == [rootFailure] and state.rootKillLetters == [("a", "root")] and invariant)
+    .expect(state.childStopped and not(state.systemTerminated) and state.errors == [rootFailure])
+    .expect(state.rootKillLetters == [("a", "root")] and invariant)
   run userStopTest = initUserStop.then(stopUser).then(drain)
     .expect(state.systemTerminated and state.errors == [] and invariant)
   run topLevelStopTest = initTopLevelStop.then(tellChild).then(stopChild).then(runChild).then(drain)

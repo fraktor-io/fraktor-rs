@@ -61,7 +61,7 @@
 
 #### 試作で発見した Quint 0.35.0 の制約（予約語 `invariant`）
 
-`quint-verify/*.json` の 80 本中 79 本は不変条件名が `val invariant = ...` である（例外は `system_termination.json` の `receiveReentryInvariant` のみ）。`invariant` は Veil DSL の予約語（`Quint/Embed.lean` の `leanKeywords`）であるため、次の挙動差が実測で判明した。
+`quint-verify/*.json` の 80 本中 79 本は不変条件名が `val invariant = ...` である（当時の例外は `system_termination.json` の `receiveReentryInvariant` のみで、これも #2688 で `invariant` になった）。`invariant` は Veil DSL の予約語（`Quint/Embed.lean` の `leanKeywords`）であるため、次の挙動差が実測で判明した。
 
 - `--backend veil`（全状態モデル検査）：`val invariant = ...` のまま **成功**。
 - `--backend veil --proofs`（Lean カーネル証明）：証明ファイル側で `«invariant»` とエスケープしても、Quint 0.35.0 が自動生成する `Obligations.lean` が `holds% invariant` をエスケープせず出力するため **構文エラー（`unexpected token 'invariant'`）で失敗**する。

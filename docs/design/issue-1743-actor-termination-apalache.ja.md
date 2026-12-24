@@ -106,7 +106,8 @@ R1 は 4% しか縮まず、半分には届かなかった。
 
 | 仕様 | 受け持つ要素 | max_steps／full |
 |:---|:---|:---|
-| `system_termination` | 個々の停止と系の終了が共有する finish、ガーディアンの失敗による終了 | 6／8 |
+| `system_termination` | 系が終わる順序、終了フックと終了 callback、ガーディアンの失敗 | 4／6 |
+| `last_messages` | 止まるアクターが最後に送るもの（関数参照へのメッセージ、終了の知らせ、返事） | 4／6 |
 | `termination_callback_end` | 終了の callback が始める系の終了と、その callback を待つこと | 5／6 |
 | `termination_drive_handoff` | pool の上の系の通常の終了を、どの文脈が進めるか | 12／14 |
 | `death_watch` | Watch・Unwatch・DeathWatchNotification、停止の T1 の unwatch、T4 の親を先にする通知 | 5／6 |

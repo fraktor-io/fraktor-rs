@@ -14,981 +14,874 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-// Replays the runs of `specs/system_termination.qnt` on a real system (#739).
-//
-// The traces come from `system_termination_traces.json`, written by
-// `scripts/quint_run_fixtures.py`; each state keeps the action that led to it.
-// The inputs of the model are driven here: `request(Individual)` stops the
-// leaf, `request(System)` ends the system, `request(SystemFailure)` and
-// `request(RootFailure)` send `Kill` to `/system` and to the root guardian, the
-// hook actions register, stop, or release a termination hook,
-// `stopSystemChild` stops the child of `/system` through `ActorSystem::stop`,
-// and `registerCallback` registers a termination callback. `drive` tells the
-// leaf a message; its `receive` calls the system back as the run's
-// `reenterRegister` and `reenterTerminate` between `drive` and `release` say,
-// and the termination callback that runs last calls it back as the run's
-// `reenterRegister` between `runCallbacks` and `callbacksReturn` says (#1288).
-// Everything else the model does (`postStop`, `closeRef`, `finish`, the
-// phases of the system guardian, the end the `receive` reserved, the
-// callbacks and the completion of `whenTerminated`) is the system's own work, so the replay compares the model with the system wherever
-// the system has nothing left to do: before each input and at the end of the
-// run.
-//
-// The log records the leaf's `post_stop_with_context`, its function ref's
-// handler, and termination notices from a watcher in a second system. Each
-// termination callback records its name, a refused registration records
-// `refused:` and the name, and a waker records `whenTerminated` on completion.
-// Each callback's capture calls the system back from its `Drop` when the
-// callback never ran, then records `disposed:` and the name (#1414).
-// The replay also checks which hooks have stopped, how many `TerminationHook`
-// messages reached each hook, and the system's completion and outcome.
-// The sources in Pekko v2.0.0 are the ones `system_termination_test.rs`
-// names: `FaultHandling.scala:180-266` and `ActorRefProvider.scala:346-377`.
-//
-// The negative controls replay the runs of the broken copies of the spec that
-// `scripts/quint_run_fixtures.py` writes (#882), and check where the system
-// rejects each one.
+//! Replays the walks of `specs/system_termination.qnt` on real systems (#2688).
+//!
+//! One host is driven by hand. The other has a thread and is never driven by hand, so
+//! the system ends only if somebody starts each piece of the work. It has one thread
+//! and not more, so that `/system` handles what a hook tells it in its order (#2446).
+//!
+//! After an input the replay waits until somebody has seen what it leads to, and then
+//! it compares. `/system` tells nobody that it has taken a registration or an answer.
+//! So a hook asks it for its identity right after that.
+//!
+//! The negative controls replay the broken runs of the model. Each expected difference
+//! names the input that it follows and what the system shows then.
 
-use core::future::Future;
-use core::pin::Pin;
-use core::task::Context;
-use std::collections::{BTreeMap, BTreeSet};
-use std::sync::{Arc, Mutex, Weak};
-use std::task::{Wake, Waker};
-
-use fraktor_actor::adaptor::ChannelBoundary;
-use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
-use fraktor_actor_kernel::kernel::actor::actor_system::{ActorSystem, WeakActorSystem};
-use fraktor_actor_kernel::kernel::actor::supervision::SupervisorStrategy;
-use fraktor_actor_kernel::kernel::actor::{
-  system_guardian::{RegisterTerminationHook, TerminationHook, TerminationHookDone},
-  Actor, ActorContext, FunctionRef, Kill, Props, Terminated,
+use std::{
+  any::Any,
+  cell::RefCell,
+  collections::{BTreeMap, BTreeSet},
+  future::Future,
+  num::NonZeroUsize,
+  pin::Pin,
+  rc::Rc,
+  result,
+  sync::{Arc, Condvar, Mutex},
+  task::{Context, Wake, Waker},
+  time::Duration,
 };
-use fraktor_actor_kernel::kernel::message::Message;
 
-use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
-use std::fmt;
-#[derive(Clone, Default)]
-struct Log(Arc<Mutex<Vec<String>>>);
+use fraktor_actor::adaptor::{std_dispatcher_prerequisites, ChannelBoundary};
+use fraktor_actor_adaptor_std::thread_pool::ThreadPoolExecutorFactory;
+use fraktor_actor_kernel::kernel::{
+  actor::{
+    actor_ref::ActorRef,
+    actor_system::{configuration::LoggingSettings, termination::TerminationFuture, ActorSystem, WeakActorSystem},
+    logging::LogLevel,
+    setup::ActorSystemSetup,
+    supervision::ActorError,
+    system_guardian::{RegisterTerminationHook, TerminationHook, TerminationHookDone},
+    Actor, ActorContext, ActorIdentity, Identify, Kill, PoisonPill, Props, Terminated, UnhandledMessage,
+  },
+  dispatch::{Dispatchers, Throughput, DEFAULT_DISPATCHER_ID},
+  event::EventClass,
+  message::Message,
+};
+use fraktor_testkit::test_kit_extension::TestTimeFactor;
+use quint_connect::{
+  runner::{run_test, Config, Config as TestRunner, RunConfig, TestConfig},
+  Config as DriverConfig, Driver, Result, State, Step,
+};
+use serde::{de::DeserializeOwned, Deserialize, Deserializer};
 
-impl Log {
-  fn push(&self, entry: impl Into<String>) {
-    self.0.lock().expect("the log").push(entry.into());
-  }
+const SPEC: &str = "specs/system_termination.qnt";
+const SEED: &str = "0x739";
 
-  fn entries(&self) -> Vec<String> {
-    self.0.lock().expect("the log").clone()
-  }
+const HOOKS: [&str; 2] = ["hookA", "hookB"];
+const CALLBACKS: [&str; 3] = ["first", "second", "third"];
+const WAYS: [&str; 5] = ["terminate", "killUser", "killSystem", "poisonRoot", "killRoot"];
+
+/// How long the threads get to show what an input leads to.
+fn limit() -> Duration {
+  TestTimeFactor::from_env().dilated(Duration::from_secs(5))
 }
 
-/// One state of a run, with the action that led to it.
-#[derive(Debug, serde::Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct Step {
-  action: String,
-  log: Vec<String>,
-  hooks: BTreeSet<String>,
-  dead: BTreeSet<String>,
-  sg_phase: String,
-  outcome: String,
+/// What the actors, the callbacks and the listeners outside note.
+#[derive(Default)]
+struct Facts {
+  started: usize,
+  log: Vec<&'static str>,
+  stopped: BTreeSet<&'static str>,
+  told: BTreeMap<&'static str, usize>,
+  /// How often `/system` has shown a hook that it has handled everything so far.
+  shown: usize,
+  unhandled: usize,
+  refused: usize,
+  dropped: usize,
+  /// The walk is over, and the system is dropped with the callbacks that have not run.
+  is_over: bool,
 }
 
-// Written by scripts/quint_run_fixtures.py. A mutant's fixture holds only
-// some of the runs.
-#[derive(Default, serde::Deserialize)]
-#[serde(rename_all = "camelCase", default)]
-struct Traces {
-  individual_test: Vec<Step>,
-  ordinary_test: Vec<Step>,
-  termination_hooks_test: Vec<Step>,
-  hook_died_before_user_test: Vec<Step>,
-  hook_died_while_waiting_test: Vec<Step>,
-  duplicate_hook_registration_test: Vec<Step>,
-  stop_child_while_waiting_test: Vec<Step>,
-  system_failure_test: Vec<Step>,
-  root_failure_test: Vec<Step>,
-  terminate_from_receive_test: Vec<Step>,
-  terminate_starts_only_test: Vec<Step>,
-  deferred_reply_sender_test: Vec<Step>,
-}
-
-impl Traces {
-  fn load(text: &str) -> Self {
-    itf::from_str(text).expect("decode the system termination traces")
+impl Facts {
+  fn has_logged(&self, entry: &str) -> bool {
+    self.log.contains(&entry)
   }
 
-  fn runs(self) -> Vec<(&'static str, Vec<Step>)> {
-    [
-      ("individualTest", self.individual_test),
-      ("ordinaryTest", self.ordinary_test),
-      ("terminationHooksTest", self.termination_hooks_test),
-      ("hookDiedBeforeUserTest", self.hook_died_before_user_test),
-      ("hookDiedWhileWaitingTest", self.hook_died_while_waiting_test),
-      ("duplicateHookRegistrationTest", self.duplicate_hook_registration_test),
-      ("stopChildWhileWaitingTest", self.stop_child_while_waiting_test),
-      ("systemFailureTest", self.system_failure_test),
-      ("rootFailureTest", self.root_failure_test),
-      ("terminateFromReceiveTest", self.terminate_from_receive_test),
-      ("terminateStartsOnlyTest", self.terminate_starts_only_test),
-      ("deferredReplySenderTest", self.deferred_reply_sender_test),
-    ]
-    .into_iter()
-    .filter(|(_, steps)| !steps.is_empty())
-    .collect()
+  /// How many messages the leaf has handled to their end.
+  fn handled(&self) -> usize {
+    self.log.iter().filter(|entry| **entry == "returned").count()
   }
 }
 
-/// What the replay compares at a point where the system has nothing left to do.
-#[derive(Debug, PartialEq, Eq)]
-struct Observed {
-  log: Vec<String>,
-  notified: BTreeMap<String, usize>,
-  stopped_hooks: BTreeSet<String>,
-  terminated: bool,
-  outcome: Option<&'static str>,
+#[derive(Default)]
+struct Notes {
+  facts: Mutex<Facts>,
+  changed: Condvar,
 }
 
-impl Observed {
-  fn differing(&self, other: &Self) -> Vec<&'static str> {
-    [
-      ("log", self.log != other.log),
-      ("notified", self.notified != other.notified),
-      ("stopped_hooks", self.stopped_hooks != other.stopped_hooks),
-      ("terminated", self.terminated != other.terminated),
-      ("outcome", self.outcome != other.outcome),
-    ]
-    .into_iter()
-    .filter_map(|(field, differs)| differs.then_some(field))
-    .collect()
+impl Notes {
+  fn note(&self, change: impl FnOnce(&mut Facts)) {
+    change(&mut self.facts.lock().expect("facts"));
+    self.changed.notify_all();
   }
 
-  fn count(&self, event: &str) -> usize {
-    self.log.iter().filter(|entry| entry.as_str() == event).count()
+  fn log(&self, entry: &'static str) {
+    self.note(|facts| facts.log.push(entry));
+  }
+
+  fn read<T>(&self, read: impl FnOnce(&Facts) -> T) -> T {
+    read(&self.facts.lock().expect("facts"))
+  }
+
+  fn wait_for(&self, seen: impl Fn(&Facts) -> bool, limit: Duration) -> bool {
+    let facts = self.facts.lock().expect("facts");
+    let waited = self.changed.wait_timeout_while(facts, limit, |facts| !seen(facts)).expect("facts");
+    !waited.1.timed_out()
   }
 }
 
-/// The first point of a run where the model and the system differ.
-struct Difference {
-  state: usize,
-  action: String,
-  fields: Vec<&'static str>,
-  model: Observed,
-  system: Observed,
-}
+/// Logs that `whenTerminated` has completed.
+struct Completion(Arc<Notes>);
 
-impl fmt::Display for Difference {
-  fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-    write!(
-      f,
-      "state {} after {}: {:?} differ; model {:?}, system {:?}",
-      self.state, self.action, self.fields, self.model, self.system
-    )
+impl Wake for Completion {
+  fn wake(self: Arc<Self>) {
+    self.0.log("whenTerminated");
   }
 }
 
-type HeldRef = Arc<Mutex<Option<FunctionRef>>>;
-
-/// The replay's system. The leaf's `receive` takes it to call `terminate()`,
-/// so a drive runs the system through a `WeakActorSystem` without holding it.
-type SharedSystem = Arc<Mutex<Option<ActorSystem>>>;
-
-/// The termination callbacks the replay registers. Each records its name
-/// when it runs; the first registered, which runs last, then registers
-/// `from_callback`, as the run's `reenterRegister` inside the callbacks.
+/// Registers the callbacks. The actors do it with the weak handle, as anybody may.
 #[derive(Clone)]
-struct Callbacks {
-  log: Log,
-  system: Arc<Mutex<Option<WeakActorSystem>>>,
-  from_callback: Arc<Mutex<Option<String>>>,
-}
-
-impl Callbacks {
-  fn new(log: Log) -> Self {
-    Self { log, system: Arc::default(), from_callback: Arc::default() }
-  }
-
-  fn callback(&self, name: String) -> impl FnOnce() + Send + 'static {
-    let log = self.log.clone();
-    let system = self.system.lock().expect("the handle").clone().expect("the replay set the handle");
-    let reentry = self.from_callback.lock().expect("the name").take();
-    let disposal = Disposal::new(&name, &log, &system);
-    move || {
-      disposal.ran();
-      log.push(name);
-      if let Some(other) = reentry {
-        let accepted = system.register_on_termination({
-          let log = log.clone();
-          let other = other.clone();
-          let disposal = Disposal::new(&other, &log, &system);
-          move || {
-            disposal.ran();
-            log.push(other);
-          }
-        });
-        if accepted.is_err() {
-          log.push(format!("refused:{other}"));
-        }
-      }
-    }
-  }
-
-  fn record_refusal(&self, name: &str, accepted: bool) {
-    if !accepted {
-      self.log.push(format!("refused:{name}"));
-    }
-  }
-}
-
-/// The capture of a termination callback. Dropped without the callback
-/// having run, it calls the system back, as a capture that holds the system
-/// may, and records `disposed:` and the name once that call has returned.
-struct Disposal {
-  name: Option<String>,
-  log: Log,
+struct Registry {
   system: WeakActorSystem,
+  notes: Arc<Notes>,
+  names: Arc<Mutex<Vec<&'static str>>>,
 }
 
-impl Disposal {
-  fn new(name: &str, log: &Log, system: &WeakActorSystem) -> Self {
-    Self { name: Some(name.to_string()), log: log.clone(), system: system.clone() }
-  }
-
-  fn ran(mut self) {
-    self.name = None;
+impl Registry {
+  /// Registers a callback, which registers another one when it runs if it `registers`.
+  fn register(&self, registers: bool) {
+    let name = self.names.lock().expect("names").pop().unwrap_or("too many");
+    let capture = Capture { registry: self.clone(), has_run: false };
+    let accepted = self.system.register_on_termination(move || capture.run(name, registers));
+    if accepted.is_err() {
+      self.names.lock().expect("names").push(name);
+      self.notes.note(|facts| facts.refused += 1);
+    }
   }
 }
 
-impl Drop for Disposal {
+/// What a callback holds. If it is dropped before the callback has run, it calls the
+/// system back, which must return and refuse the call.
+struct Capture {
+  registry: Registry,
+  has_run: bool,
+}
+
+impl Capture {
+  fn run(mut self, name: &'static str, registers: bool) {
+    self.has_run = true;
+    self.registry.notes.log(name);
+    if registers {
+      self.registry.register(false);
+    }
+  }
+}
+
+impl Drop for Capture {
   fn drop(&mut self) {
-    if let Some(name) = self.name.take() {
-      let refused = self.system.register_on_termination(|| {}).is_err();
-      assert!(refused, "the system drops a callback it never ran only after refusing it");
-      self.log.push(format!("disposed:{name}"));
+    let is_refused = !self.has_run && !self.registry.notes.read(|facts| facts.is_over);
+    if is_refused && self.registry.system.register_on_termination(|| {}).is_err() {
+      self.registry.notes.note(|facts| facts.dropped += 1);
     }
   }
 }
 
-/// The calls the leaf's `receive` makes into the system, in order.
-#[derive(Clone)]
-enum Reentry {
-  Terminate,
-  Register(String),
+/// What the leaf does while it handles a message.
+struct Work {
+  registers: bool,
+  terminates: bool,
 }
 
-/// What the leaf needs to call the system back from its `receive`.
-#[derive(Clone)]
-struct ReceiveReentries {
-  system: Weak<Mutex<Option<ActorSystem>>>,
-  calls: Arc<Mutex<Vec<Reentry>>>,
-  callbacks: Callbacks,
+/// The parent, its leaf and the daemon. Only the leaf handles messages.
+struct Node {
+  name: &'static str,
+  child: Option<&'static str>,
+  registry: Registry,
 }
 
-/// The leaf of the model: it owns a function ref whose handler records
-/// `handler`, and its `post_stop` records `postStop` and tells the ref once.
-/// Its `receive` records `receive`, calls the system back, and records
-/// `receiveReturns`.
-struct Leaf {
-  reference: HeldRef,
-  log: Log,
-  reentries: ReceiveReentries,
+impl Node {
+  fn props(name: &'static str, child: Option<&'static str>, registry: &Registry) -> Props {
+    let registry = registry.clone();
+    Props::new(move || Self { name, child, registry: registry.clone() })
+  }
 }
 
-impl Actor for Leaf {
-  fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
-    if message == "stopAndReply" {
-      context.stop_and_reply_after_termination(context.sender(), "done");
-      return Ok(());
+impl Actor for Node {
+  fn pre_start(&mut self, context: &mut ActorContext<'_>) -> result::Result<(), ActorError> {
+    if let Some(child) = self.child {
+      context.actor_of(Self::props(child, None, &self.registry), child).expect("a free name");
     }
-    self.log.push("receive");
-    let calls = self.reentries.calls.lock().expect("the calls").clone();
-    for call in calls {
-      match call {
-        | Reentry::Terminate => {
-          let shared = self.reentries.system.upgrade().expect("the replay holds the system");
-          shared.lock().expect("the system").as_mut().expect("the system is there").terminate();
-        },
-        | Reentry::Register(name) => {
-          let callback = self.reentries.callbacks.callback(name.clone());
-          let accepted = context.system().register_on_termination(callback).is_ok();
-          self.reentries.callbacks.record_refusal(&name, accepted);
-        },
+    self.registry.notes.note(|facts| facts.started += 1);
+    Ok(())
+  }
+
+  fn post_stop(&mut self) -> result::Result<(), ActorError> {
+    self.registry.notes.log(self.name);
+    Ok(())
+  }
+
+  fn receive(&mut self, _context: &mut ActorContext<'_>, message: Message) -> result::Result<(), ActorError> {
+    if let Some(work) = message.downcast_ref::<Work>() {
+      self.registry.notes.log("receive");
+      if work.registers {
+        self.registry.register(false);
       }
+      if work.terminates {
+        self.registry.system.terminate();
+      }
+      self.registry.notes.log("returned");
     }
-    self.log.push("receiveReturns");
-    Ok(())
-  }
-
-  fn pre_start(&mut self, context: &mut ActorContext<'_>) -> Result<(), ActorError> {
-    let log = self.log.clone();
-    let reference = context.add_function_ref(move |_: Option<&ActorRef>, _: Message| log.push("handler"));
-    *self.reference.lock().expect("the slot") = Some(reference);
-    Ok(())
-  }
-
-  fn post_stop_with_context(&mut self, context: &mut ActorContext<'_>) -> Result<(), ActorError> {
-    self.log.push("postStop");
-    let reference = self.reference.lock().expect("the slot").clone().expect("the leaf made its ref");
-    reference.tell("from post_stop", context.self_ref());
     Ok(())
   }
 }
 
-struct Idle;
-
-impl Actor for Idle {
-  fn receive(&mut self, _context: &mut ActorContext<'_>, _message: Message) -> Result<(), ActorError> {
-    Ok(())
-  }
+/// What a hook is told to do.
+enum Order {
+  Register,
+  Answer,
 }
 
-struct ReplyReceiver {
-  log: Log,
-  leaf: ActorRef,
-}
-
-impl Actor for ReplyReceiver {
-  fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
-    if message == "done" {
-      let sender = context.sender();
-      let entry = if sender == self.leaf {
-        "deferredReply:leaf"
-      } else if sender == context.self_ref() {
-        "deferredReply:receiver"
-      } else {
-        "deferredReply:other"
-      };
-      self.log.push(entry);
-    };
-    Ok(())
-  }
-}
-
-/// The parent of the model, with the leaf and its sibling.
-struct Parent {
-  reference: HeldRef,
-  log: Log,
-  reentries: ReceiveReentries,
-}
-
-impl Actor for Parent {
-  fn receive(&mut self, _context: &mut ActorContext<'_>, _message: Message) -> Result<(), ActorError> {
-    Ok(())
-  }
-
-  fn pre_start(&mut self, context: &mut ActorContext<'_>) -> Result<(), ActorError> {
-    let reference = self.reference.clone();
-    let log = self.log.clone();
-    let reentries = self.reentries.clone();
-    context
-      .actor_of(
-        Props::new(move || Leaf { reference: reference.clone(), log: log.clone(), reentries: reentries.clone() }),
-        "leaf",
-      )
-      .expect("the leaf's name is free");
-    context.actor_of(Props::new(|| Idle), "sibling").expect("the sibling's name is free");
-    Ok(())
-  }
-}
-
-/// A termination hook that registers, and answers `TerminationHook`, when the
-/// replay tells it to.
 struct Hook {
-  system_guardian: ActorRef,
-  notified: Arc<Mutex<usize>>,
+  name: &'static str,
+  system: ActorRef,
+  notes: Arc<Notes>,
 }
 
 impl Actor for Hook {
-  fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
+  fn pre_start(&mut self, _context: &mut ActorContext<'_>) -> result::Result<(), ActorError> {
+    self.notes.note(|facts| facts.started += 1);
+    Ok(())
+  }
+
+  fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> result::Result<(), ActorError> {
     if message.is::<TerminationHook>() {
-      *self.notified.lock().expect("the count") += 1;
-    } else if message == "register" {
-      context.tell(&self.system_guardian, RegisterTerminationHook);
-    } else if message == "release" {
-      context.tell(&self.system_guardian, TerminationHookDone);
-    };
+      self.notes.note(|facts| {
+        *facts.told.entry(self.name).or_default() += 1;
+        if !facts.has_logged("hooks") {
+          facts.log.push("hooks");
+        }
+      });
+    } else if message.downcast_ref::<ActorIdentity>().is_some() {
+      self.notes.note(|facts| facts.shown += 1);
+    } else if let Some(order) = message.downcast_ref::<Order>() {
+      match order {
+        | Order::Register => context.tell(&self.system, RegisterTerminationHook),
+        | Order::Answer => context.tell(&self.system, TerminationHookDone),
+      }
+      context.tell(&self.system, Identify::new("handled"));
+    }
     Ok(())
   }
 }
 
-/// Records `whenTerminated` in the log when the system's end completes.
-struct CompletionWaker(Log);
+#[derive(Clone, Copy, Debug)]
+enum Host {
+  ByHand,
+  Thread,
+}
 
-impl Wake for CompletionWaker {
-  fn wake(self: Arc<Self>) {
-    self.0.push("whenTerminated");
+impl Host {
+  fn setup(self) -> ActorSystemSetup {
+    let silent = LoggingSettings::defaults().with_log_level(LogLevel::Off).with_stdout_log_level(LogLevel::Off);
+    let setup = ActorSystemSetup::empty().with_setup(silent);
+    match self {
+      | Self::ByHand => setup,
+      | Self::Thread => {
+        let thread = ThreadPoolExecutorFactory::new(NonZeroUsize::new(1).expect("one thread"));
+        let dispatchers =
+          Dispatchers::with_defaults().with_executor(DEFAULT_DISPATCHER_ID, Arc::new(thread), Throughput::new(5));
+        setup.with_setup(std_dispatcher_prerequisites()).with_setup(dispatchers)
+      },
+    }
   }
 }
 
-struct World {
-  system: SharedSystem,
-  weak: WeakActorSystem,
-  // Keeps the recorder's system running while `system` ends.
-  _outside: ActorSystem,
-  log: Log,
-  leaf: ActorRef,
-  reply_receiver: ActorRef,
-  system_child: ActorRef,
-  hooks: BTreeMap<String, (ActorRef, Arc<Mutex<usize>>)>,
-  calls: Arc<Mutex<Vec<Reentry>>>,
-  callbacks: Callbacks,
+/// What the replay compares, as `State` in the model.
+#[derive(Clone, Debug, Deserialize)]
+struct Observed {
+  log: Vec<String>,
+  stopped: BTreeSet<String>,
+  told: BTreeMap<String, usize>,
+  unhandled: usize,
+  refused: usize,
+  dropped: usize,
+  outcome: String,
 }
 
-impl World {
-  fn new(name: &str) -> Self {
-    let mut system = ActorSystem::new(name, Arc::new(ChannelBoundary::new()));
-    let shared = SharedSystem::default();
-    let log = Log::default();
-    let callbacks = Callbacks::new(log.clone());
-    *callbacks.system.lock().expect("the handle") = Some(system.downgrade());
-    let calls = Arc::new(Mutex::new(Vec::new()));
-    let reentries =
-      ReceiveReentries { system: Arc::downgrade(&shared), calls: calls.clone(), callbacks: callbacks.clone() };
-    let reference = HeldRef::default();
-    let parent = system
-      .actor_of_named(
-        Props::new({
-          let reference = reference.clone();
-          let log = log.clone();
-          move || Parent { reference: reference.clone(), log: log.clone(), reentries: reentries.clone() }
-        }),
-        "parent",
-      )
-      .expect("the parent's name is free");
-    let root = system.dead_letters().path().parent();
-    let system_guardian = system.resolve_actor_ref(&root.with_child("system"));
-    let waker = Waker::from(Arc::new(CompletionWaker(log.clone())));
-    let mut end = system.when_terminated();
-    assert!(Pin::new(&mut end).poll(&mut Context::from_waker(&waker)).is_pending());
-    // A child of `/system`, made by `system_actor_of` as `systemActorOf`
-    // makes one (#1206), whose end comes after the termination hooks; the
-    // hooks run below it. `ActorSystem::stop` sends it `StopChild` through
-    // `/system`.
-    let system_child =
-      system.system_actor_of(Props::new(|| Idle), "systemChild").expect("a live system guardian takes a child");
-    system.run_until_idle();
-    let mut hooks = BTreeMap::new();
-    for name in ["hookA", "hookB"] {
-      let notified = Arc::new(Mutex::new(0));
-      let props = Props::new({
-        let system_guardian = system_guardian.clone();
-        let notified = notified.clone();
-        move || Hook { system_guardian: system_guardian.clone(), notified: notified.clone() }
-      });
-      let hook = system
-        .downgrade()
-        .try_spawn_child(&system_child, props, Some(name), SupervisorStrategy::default_strategy())
-        .expect("a live parent takes a hook");
-      hooks.insert(name.to_string(), (hook, notified));
-    }
-    system.run_until_idle();
+impl Observed {
+  /// Every field as `name=value`.
+  fn fields(&self) -> [String; 7] {
+    let stopped: Vec<_> = self.stopped.iter().map(String::as_str).collect();
+    let told: Vec<_> = self.told.iter().map(|(hook, times)| format!("{hook}:{times}")).collect();
+    [
+      format!("log={}", self.log.join(",")),
+      format!("stopped={}", stopped.join(",")),
+      format!("told={}", told.join(",")),
+      format!("unhandled={}", self.unhandled),
+      format!("refused={}", self.refused),
+      format!("dropped={}", self.dropped),
+      format!("outcome={}", self.outcome),
+    ]
+  }
 
-    let leaf = system.resolve_actor_ref(&parent.path().with_child("leaf"));
-    let reply_receiver = system
-      .actor_of_named(
-        Props::new({
-          let log = log.clone();
-          let leaf = leaf.clone();
-          move || ReplyReceiver { log: log.clone(), leaf: leaf.clone() }
-        }),
-        "replyReceiver",
-      )
-      .expect("the reply receiver's name is free");
-    let sibling = system.resolve_actor_ref(&parent.path().with_child("sibling"));
-    let handler_ref = reference.lock().expect("the slot").clone().expect("the leaf made its ref").as_actor_ref();
-    let labels = vec![
-      (handler_ref, "closeRef"),
-      (leaf.clone(), "leaf"),
-      (sibling, "sibling"),
-      (parent, "parent"),
-      (system.resolve_actor_ref(&root.with_child("user")), "user"),
-      (system_child.clone(), "systemChild"),
-      (system_guardian, "system"),
-      (system.resolve_actor_ref(&root), "root"),
-    ];
-    let mut outside = ActorSystem::new(&format!("{name}Outside"), Arc::new(ChannelBoundary::new()));
-    let recorder = outside.function_ref("recorder", {
-      let log = log.clone();
-      let labels = labels.clone();
-      move |_: Option<&ActorRef>, message: Message| {
-        if let Some(terminated) = message.downcast_ref::<Terminated>() {
-          let label = labels.iter().find(|(target, _)| target == terminated.target()).map_or("unknown", |(_, l)| l);
-          log.push(label);
-        }
+  /// What `system` shows in the fields in which it differs from this state of the model.
+  fn shown_otherwise_by(&self, system: &Self) -> String {
+    let pairs = self.fields().into_iter().zip(system.fields());
+    let shown: Vec<_> = pairs.filter(|(model, system)| model != system).map(|(_, system)| system).collect();
+    shown.join(" ")
+  }
+}
+
+/// The system of one walk.
+struct Scene {
+  host: Host,
+  system: ActorSystem,
+  /// Has the listeners, which go on when `system` has ended.
+  _outside: ActorSystem,
+  end: TerminationFuture,
+  notes: Arc<Notes>,
+  registry: Registry,
+  actors: BTreeMap<&'static str, ActorRef>,
+  /// The hooks that `/system` has yet to hear from.
+  hooks: BTreeSet<String>,
+  root_failed: bool,
+  /// Whether the place of the daemon among the post stops is open.
+  order_is_open: bool,
+  trail: Trail,
+}
+
+impl Scene {
+  fn start(host: Host, trail: Trail) -> Self {
+    let notes = Arc::new(Notes::default());
+    let mut system = ActorSystem::with_setup("systemTermination", Arc::new(ChannelBoundary::new()), host.setup());
+    let names = Arc::new(Mutex::new(CALLBACKS.into_iter().rev().collect()));
+    let registry = Registry { system: system.downgrade(), notes: Arc::clone(&notes), names };
+    let parent = system.actor_of_named(Node::props("parent", Some("leaf"), &registry), "parent").expect("a free name");
+    let daemon = system.system_actor_of(Node::props("daemon", None, &registry), "daemon").expect("a free name");
+    let guardian = system.system_guardian();
+    let mut actors = BTreeMap::from([
+      ("user", system.guardian()),
+      ("system", guardian.clone()),
+      ("root", system.resolve_actor_ref(&guardian.path().parent())),
+      ("parent", parent.clone()),
+      ("daemon", daemon),
+    ]);
+    for name in HOOKS {
+      let (system_guardian, notes) = (guardian.clone(), Arc::clone(&notes));
+      let props = Props::new(move || Hook { name, system: system_guardian.clone(), notes: Arc::clone(&notes) });
+      actors.insert(name, system.system_actor_of(props, name).expect("a free name"));
+    }
+    let end = system.when_terminated();
+    let outside = ActorSystem::new("outside", Arc::new(ChannelBoundary::new()));
+    let mut scene = Self {
+      host,
+      system,
+      _outside: outside,
+      end,
+      notes,
+      registry,
+      actors,
+      hooks: BTreeSet::new(),
+      root_failed: false,
+      order_is_open: false,
+      trail,
+    };
+    scene.settle(|facts| facts.started == 5);
+    let leaf = scene.system.resolve_actor_ref(&parent.path().with_child("leaf"));
+    scene.actors.insert("leaf", leaf);
+    scene.listen();
+    scene
+  }
+
+  /// Watches everybody and looks for the messages that `/system` leaves unhandled, from
+  /// outside. Then it looks for the end.
+  fn listen(&mut self) {
+    let names: Vec<_> = self.actors.iter().map(|(name, actor)| (*name, actor.clone())).collect();
+    let (notes, guardian) = (Arc::clone(&self.notes), self.actors["system"].clone());
+    let listener = self._outside.function_ref("listener", move |_: Option<&ActorRef>, message: Message| {
+      if let Some(terminated) = message.downcast_ref::<Terminated>() {
+        let name = names.iter().find(|(_, actor)| actor == terminated.target()).map_or("nobody", |(name, _)| name);
+        notes.note(|facts| {
+          facts.stopped.insert(name);
+        });
+      } else if message.downcast_ref::<UnhandledMessage>().is_some_and(|event| event.recipient() == &guardian) {
+        notes.note(|facts| facts.unhandled += 1);
       }
     });
-    for (target, _) in &labels {
-      system.watch(&recorder, target);
+    for actor in self.actors.values() {
+      self.system.watch(&listener, actor);
     }
-    system.run_until_idle();
-    assert!(log.entries().is_empty(), "nothing has ended yet: {:?}", log.entries());
-    let weak = system.downgrade();
-    *shared.lock().expect("the system") = Some(system);
-    Self { system: shared, weak, _outside: outside, log, leaf, reply_receiver, system_child, hooks, calls, callbacks }
+    self.system.event_stream().subscribe(Some(listener), EventClass::of::<UnhandledMessage>());
+    let waker = Waker::from(Arc::new(Completion(Arc::clone(&self.notes))));
+    let mut end = self.system.when_terminated();
+    assert!(Pin::new(&mut end).poll(&mut Context::from_waker(&waker)).is_pending(), "the system has just started");
   }
 
-  /// Runs `body` on the system. The leaf's `receive` takes the system too, so
-  /// a drive that reaches it must not run inside `body`.
-  fn with<R>(&self, body: impl FnOnce(&mut ActorSystem) -> R) -> R {
-    body(self.system.lock().expect("the system").as_mut().expect("the system is there"))
+  /// Lets the system work until somebody has noted what `seen` looks for.
+  fn settle(&mut self, seen: impl Fn(&Facts) -> bool) {
+    let limit = self.work();
+    if !self.notes.wait_for(seen, limit) {
+      self.trail.note_unanswered();
+    }
   }
 
-  /// Sets what the leaf's `receive` and the last termination callback call
-  /// back into the system: the run's calls between `drive` and `release`,
-  /// and between `runCallbacks` and `callbacksReturn`.
-  fn script(&self, steps: &[Step]) {
-    let mut region = "none";
-    for step in steps {
-      let action = step.action.as_str();
-      match action {
-        | "drive" => region = "receive",
-        | "runCallbacks" => region = "callbacks",
-        | "release" | "callbacksReturn" => region = "none",
-        | "reenterTerminate" => {
-          assert_eq!(region, "receive", "terminate() is called back from the receive");
-          self.calls.lock().expect("the calls").push(Reentry::Terminate);
-        },
-        | _ if action.starts_with("reenterRegister(") => {
-          let name = callback_name(action);
-          match region {
-            | "receive" => self.calls.lock().expect("the calls").push(Reentry::Register(name)),
-            | "callbacks" => *self.callbacks.from_callback.lock().expect("the name") = Some(name),
-            | other => panic!("{action} outside a call into user code: {other}"),
-          }
-        },
-        | "init"
-        | "request(Individual)"
-        | "requestDeferredReply"
-        | "request(System)"
-        | "terminateStarts"
-        | "driveEnd"
-        | "request(SystemFailure)"
-        | "request(RootFailure)"
-        | "stopSystemChild"
-        | "postStop"
-        | "closeRef"
-        | "enterSgTerminating"
-        | "completeSgHooks"
-        | "settleReserved"
-        | "flushDeferredReply"
-        | "completeWhenTerminated" => {},
-        | _ if action.starts_with("registerCallback(")
-          || action.starts_with("registerHook(")
-          || action.starts_with("hookDieBeforeUser(")
-          || action.starts_with("hookDieWhileWaiting(")
-          || action.starts_with("hookFinish(")
-          || action.starts_with("finish(") => {},
-        | other => panic!("unknown system termination action {other}"),
+  /// Drives the system if that is done by hand, and returns how long to wait for it.
+  fn work(&mut self) -> Duration {
+    match self.host {
+      | Host::ByHand => {
+        self.system.run_until_idle();
+        Duration::ZERO
+      },
+      | Host::Thread => limit(),
+    }
+  }
+
+  fn has_stopped(&self, name: &str) -> bool {
+    self.notes.read(|facts| facts.stopped.contains(name))
+  }
+
+  /// Whether `/system` waits for its hooks.
+  fn waits(&self) -> bool {
+    self.has_stopped("user") && !self.has_stopped("system")
+  }
+
+  fn tell<M: Any + Send + Sync>(&self, name: &str, message: M) {
+    self.actors[name].tell(message, self.system.dead_letters());
+  }
+
+  /// Waits for the end. Everybody stops after a failure of `/`, and nothing completes.
+  fn settle_end(&mut self) {
+    if self.root_failed {
+      self.settle(|facts| facts.stopped.contains("root"));
+    } else {
+      self.settle(|facts| facts.has_logged("whenTerminated"));
+    }
+  }
+
+  /// A hook tells `/system` something, and asks it to show that it has handled that. A
+  /// `/system` that stops shows nothing any more.
+  fn order(&mut self, hook: &str, order: Order) {
+    let answers = matches!(order, Order::Answer);
+    let is_the_last = answers && self.waits() && self.hooks.remove(hook) && self.hooks.is_empty();
+    if !answers && !self.waits() {
+      self.hooks.insert(hook.to_owned());
+    }
+    let shown = self.notes.read(|facts| facts.shown);
+    self.tell(hook, order);
+    if is_the_last {
+      self.settle_end();
+    } else {
+      self.settle(|facts| facts.shown > shown);
+    }
+  }
+
+  fn stop_hook(&mut self, hook: &str) {
+    let is_the_last = self.hooks.remove(hook) && self.hooks.is_empty() && self.waits();
+    self.tell(hook, PoisonPill);
+    if is_the_last {
+      self.settle_end();
+    } else {
+      self.settle(|facts| facts.stopped.contains(hook));
+    }
+  }
+
+  fn stop_actor(&mut self, name: &str) {
+    let unhandled = self.notes.read(|facts| facts.unhandled);
+    let is_left_alone = name == "daemon" && self.waits();
+    let actor = self.actors[name].clone();
+    self.system.stop(&actor);
+    self.settle(|facts| if is_left_alone { facts.unhandled > unhandled } else { facts.stopped.contains(name) });
+  }
+
+  fn tell_leaf(&mut self, registers: bool, terminates: bool) {
+    let handled = self.notes.read(Facts::handled);
+    let (user_was_stopped, daemon_was_stopped) = (self.has_stopped("user"), self.has_stopped("daemon"));
+    self.tell("leaf", Work { registers, terminates });
+    if terminates {
+      self.settle_way("terminate", user_was_stopped, daemon_was_stopped);
+    } else {
+      self.settle(|facts| facts.handled() > handled);
+    }
+  }
+
+  fn end(&mut self, way: &str) {
+    let (user_was_stopped, daemon_was_stopped) = (self.has_stopped("user"), self.has_stopped("daemon"));
+    if way == "terminate" {
+      self.terminate();
+    } else {
+      let guardian = match way {
+        | "killUser" => "user",
+        | "killSystem" => "system",
+        | "poisonRoot" | "killRoot" => "root",
+        | other => panic!("the model has another way to end: {other}"),
+      };
+      if way == "poisonRoot" {
+        self.tell(guardian, PoisonPill);
+      } else {
+        self.tell(guardian, Kill);
       }
     }
+    self.settle_way(way, user_was_stopped, daemon_was_stopped);
   }
 
-  fn hook(&self, action: &str) -> &ActorRef {
-    let name = action.split('"').nth(1).unwrap_or_else(|| panic!("no hook named in {action}"));
-    &self.hooks.get(name).unwrap_or_else(|| panic!("no hook {name}")).0
-  }
-
-  /// Drives one input of the model. Returns false for an action the system
-  /// takes by itself.
-  fn drive(&mut self, action: &str) -> bool {
-    match action {
-      | "request(Individual)" => self.with(|system| {
-        system.stop(&self.leaf);
-        system.run_until_idle();
-      }),
-      | "requestDeferredReply" => self.with(|system| {
-        self.leaf.tell("stopAndReply", self.reply_receiver.clone());
-        system.run_until_idle();
-      }),
-      | "request(System)" => {
-        self.with(|system| system.terminate_and_run());
-      },
-      // `terminate()` only starts the end; the drive after it runs the end.
-      | "terminateStarts" => {
-        self.with(|system| system.terminate());
-      },
-      | "driveEnd" => self.with(ActorSystem::run_until_idle),
-      | "request(SystemFailure)" | "request(RootFailure)" => self.with(|system| {
-        let root = system.dead_letters().path().parent();
-        let guardian = if action == "request(RootFailure)" { root } else { root.with_child("system") };
-        system.actor_selection(&guardian).tell(Kill, system.dead_letters());
-        system.run_until_idle();
-      }),
-      | _ if action.starts_with("registerCallback(") => {
-        let name = callback_name(action);
-        let callback = self.callbacks.callback(name.clone());
-        let accepted = self.with(|system| system.register_on_termination(callback).is_ok());
-        self.callbacks.record_refusal(&name, accepted);
-      },
-      | _ if action.starts_with("registerHook(") => self.with(|system| {
-        self.hook(action).tell("register", system.dead_letters());
-        system.run_until_idle();
-      }),
-      | _ if action.starts_with("hookDieBeforeUser(") || action.starts_with("hookDieWhileWaiting(") => {
-        let hook = self.hook(action).clone();
-        self.with(|system| {
-          system.stop(&hook);
-          system.run_until_idle();
-        });
-      },
-      | _ if action.starts_with("hookFinish(") => self.with(|system| {
-        self.hook(action).tell("release", system.dead_letters());
-        system.run_until_idle();
-      }),
-      | "stopSystemChild" => self.with(|system| {
-        system.stop(&self.system_child);
-        system.run_until_idle();
-      }),
-      // The leaf's `receive` takes the system, so the drive runs it through
-      // the weak handle.
-      | "drive" => {
-        self.leaf.tell("drive", self.weak.dead_letters());
-        self.weak.run_until_idle();
-      },
-      | "init"
-      | "postStop"
-      | "closeRef"
-      | "enterSgTerminating"
-      | "completeSgHooks"
-      | "runCallbacks"
-      | "callbacksReturn"
-      | "reenterTerminate"
-      | "release"
-      | "settleReserved"
-      | "flushDeferredReply"
-      | "completeWhenTerminated" => return false,
-      | _ if action.starts_with("finish(") || action.starts_with("reenterRegister(") => return false,
-      | _ => panic!("unknown system termination action {action}"),
+  /// `terminate` starts the end and returns. A system that is driven by hand has done
+  /// nothing of it until somebody drives it.
+  fn terminate(&mut self) {
+    let before = self.notes.read(|facts| facts.log.clone());
+    self.system.terminate();
+    if matches!(self.host, Host::ByHand) {
+      assert_eq!(self.notes.read(|facts| facts.log.clone()), before, "`terminate` ends nothing by itself");
     }
-    true
+  }
+
+  /// Waits for what an end in this way leads to.
+  fn settle_way(&mut self, way: &str, user_was_stopped: bool, daemon_was_stopped: bool) {
+    let of_user = matches!(way, "terminate" | "killUser");
+    if self.root_failed || (of_user && user_was_stopped) {
+      // A guardian that has stopped takes nothing any more.
+      self.work();
+    } else if of_user && !self.hooks.is_empty() {
+      let hooks = self.hooks.clone();
+      self.settle(|facts| facts.stopped.contains("user") && hooks.iter().all(|hook| facts.told.contains_key(&**hook)));
+    } else {
+      self.root_failed = way == "killRoot";
+      self.order_is_open = matches!(way, "poisonRoot" | "killRoot") && !user_was_stopped && !daemon_was_stopped;
+      self.settle_end();
+    }
   }
 
   fn observe(&self) -> Observed {
-    Observed {
-      log: self.log.entries(),
-      notified: self
-        .hooks
+    let outcome = match self.end.result() {
+      | None => "",
+      | Some(Ok(_)) => "ok",
+      | Some(Err(_)) => "failed",
+    };
+    assert_eq!(self.system.is_terminated(), !outcome.is_empty(), "the system and its end say the same");
+    self.notes.read(|facts| Observed {
+      log: facts
+        .log
         .iter()
-        .map(|(name, (_, notified))| (name.clone(), *notified.lock().expect("the count")))
-        .filter(|&(_, count)| count > 0)
+        .filter(|entry| !(self.order_is_open && **entry == "daemon"))
+        .map(|entry| (*entry).to_owned())
         .collect(),
-      stopped_hooks: self
-        .hooks
-        .iter()
-        .filter(|(_, (hook, _))| self.weak.is_actor_terminated(hook))
-        .map(|(name, _)| name.clone())
-        .collect(),
-      terminated: self.with(|system| system.is_terminated()),
-      outcome: self
-        .with(|system| system.when_terminated())
-        .result()
-        .map(|outcome| if outcome.is_ok() { "ok" } else { "failed" }),
-    }
+      stopped: facts.stopped.iter().map(|name| (*name).to_owned()).collect(),
+      told: HOOKS.map(|hook| (hook.to_owned(), facts.told.get(hook).copied().unwrap_or(0))).into(),
+      unhandled: facts.unhandled,
+      refused: facts.refused,
+      dropped: facts.dropped,
+      outcome: outcome.to_owned(),
+    })
   }
 }
 
-fn callback_name(action: &str) -> String {
-  action.split('"').nth(1).unwrap_or_else(|| panic!("no callback named in {action}")).to_string()
+impl Drop for Scene {
+  fn drop(&mut self) {
+    self.notes.note(|facts| facts.is_over = true);
+  }
 }
 
-fn is_input(action: &str) -> bool {
-  action == "drive"
-    || action == "terminateStarts"
-    || action == "driveEnd"
-    || action == "requestDeferredReply"
-    || action.starts_with("request(")
-    || action.starts_with("registerHook(")
-    || action.starts_with("hookDieBeforeUser(")
-    || action.starts_with("hookDieWhileWaiting(")
-    || action.starts_with("hookFinish(")
-    || action == "stopSystemChild"
-    || action.starts_with("registerCallback(")
+/// Where the walks and the system differ. `quint-connect` reads the walks in the
+/// order of the file system and stops at the first error, so a difference is
+/// noted here and the replay goes on with the next walk.
+#[derive(Clone, Debug, Default)]
+struct Trail(Rc<RefCell<Steps>>);
+
+/// An input, and what the system shows otherwise than the model after it.
+type Difference = (String, String);
+
+#[derive(Debug, Default)]
+struct Steps {
+  /// Each input, with the phase of the system that it came in.
+  inputs: BTreeSet<String>,
+  current: String,
+  /// Whether the rest of the walk says nothing more.
+  is_over: bool,
+  /// The inputs whose effect nobody has seen.
+  unanswered: BTreeSet<String>,
+  /// The first difference of each walk, with an example.
+  differences: BTreeMap<Difference, String>,
 }
 
-/// Replays one run and returns the first point where the system and the model
-/// differ.
-fn replay(run: &str, steps: &[Step]) -> Result<(), Box<Difference>> {
-  let mut world = World::new(run);
-  world.script(steps);
-  // The hooks the system guardian tells when it starts to terminate.
-  let mut notified = BTreeMap::new();
-  for (index, step) in steps.iter().enumerate() {
-    let driven = world.drive(&step.action);
-    assert_eq!(driven, is_input(&step.action), "{run}: {} is an input exactly when it is driven", step.action);
-    if step.action == "enterSgTerminating" && step.sg_phase == "terminating" {
-      notified = step.hooks.difference(&step.dead).map(|hook| (hook.clone(), 1)).collect();
-    }
-    let quiet = steps.get(index + 1).is_none_or(|next| is_input(&next.action));
-    if quiet {
-      let model = Observed {
-        log: step.log.clone(),
-        notified: notified.clone(),
-        stopped_hooks: step.dead.clone(),
-        terminated: step.log.iter().any(|e| e == "root"),
-        outcome: match step.outcome.as_str() {
-          | "" => None,
-          | "ok" => Some("ok"),
-          | "failed" => Some("failed"),
-          | other => panic!("unknown outcome {other}"),
-        },
-      };
-      let system = world.observe();
-      let fields = model.differing(&system);
-      if !fields.is_empty() {
-        return Err(Box::new(Difference { state: index, action: step.action.clone(), fields, model, system }));
-      }
+impl Trail {
+  fn compare(&self, model: &Observed, system: &Observed) {
+    let mut steps = self.0.borrow_mut();
+    let shown = model.shown_otherwise_by(system);
+    if !shown.is_empty() {
+      let difference = (steps.current.clone(), shown);
+      steps.differences.entry(difference).or_insert_with(|| format!("model {model:?}, system {system:?}"));
+      steps.is_over = true;
     }
   }
-  Ok(())
+
+  fn note_unanswered(&self) {
+    let mut steps = self.0.borrow_mut();
+    let input = steps.current.clone();
+    steps.unanswered.insert(input);
+  }
+
+  /// A walk on a thread that waits in vain costs seconds, so no other walk follows it.
+  fn gives_up(&self, host: Host) -> bool {
+    matches!(host, Host::Thread) && !self.0.borrow().unanswered.is_empty()
+  }
+
+  /// Asserts that the system and the model differ in this way, and that somebody has
+  /// seen the effect of every input.
+  fn assert_differences(&self, expected: &BTreeSet<Difference>) {
+    let steps = self.0.borrow();
+    let differences: BTreeSet<_> = steps.differences.keys().cloned().collect();
+    assert_eq!(&differences, expected, "examples: {:#?}", steps.differences.values());
+    assert!(steps.unanswered.is_empty(), "nobody sees what these lead to: {:?}", steps.unanswered);
+  }
 }
 
-#[test]
-fn system_termination_runs_replay_on_the_system() {
-  let runs = Traces::load(include_str!("system_termination_traces.json")).runs();
-  assert_eq!(runs.len(), 12, "every replayed run is in the fixture");
-  let differences: Vec<_> = runs
+/// A state of the model, or what the replay sees with the trail to note it in.
+#[derive(Debug)]
+struct Compared {
+  observed: Option<Observed>,
+  trail: Option<Trail>,
+}
+
+impl<'de> Deserialize<'de> for Compared {
+  fn deserialize<D: Deserializer<'de>>(deserializer: D) -> result::Result<Self, D::Error> {
+    Observed::deserialize(deserializer).map(|observed| Self { observed: Some(observed), trail: None })
+  }
+}
+
+impl PartialEq for Compared {
+  fn eq(&self, other: &Self) -> bool {
+    let (model, system) = if self.trail.is_some() { (other, self) } else { (self, other) };
+    if let (Some(model), Some(seen), Some(trail)) = (&model.observed, &system.observed, &system.trail) {
+      trail.compare(model, seen);
+    }
+    true
+  }
+}
+
+struct Replay {
+  host: Host,
+  scene: Option<Scene>,
+  trail: Trail,
+}
+
+fn pick<T: DeserializeOwned>(step: &Step, name: &str) -> T {
+  let value = step.nondet_picks.get(name).unwrap_or_else(|| panic!("{} has no `{name}`", step.action_taken));
+  T::deserialize(value.clone()).expect("a value of the model")
+}
+
+/// The input as text, with what the model has picked for it.
+fn describe(step: &Step) -> String {
+  let input = &step.action_taken;
+  match input.as_str() {
+    | "RegisterCallback" if pick(step, "registers") => format!("{input} that registers another"),
+    | "RegisterHook" | "AnswerHook" | "StopHook" => format!("{input} {}", pick::<String>(step, "hook")),
+    | "StopActor" => format!("{input} {}", pick::<String>(step, "actor")),
+    | "End" => format!("{input} {}", pick::<String>(step, "way")),
+    | "TellLeaf" => match (pick(step, "registers"), pick(step, "terminates")) {
+      | (false, false) => input.clone(),
+      | (true, false) => format!("{input} to register"),
+      | (false, true) => format!("{input} to terminate"),
+      | (true, true) => format!("{input} to register and terminate"),
+    },
+    | _ => input.clone(),
+  }
+}
+
+impl Replay {
+  /// Notes the input and returns whether the walk is still to be followed.
+  fn follows(&self, input: &str) -> bool {
+    let phase = match &self.scene {
+      | None => "new",
+      | Some(scene) if scene.root_failed => "failed",
+      | Some(scene) if scene.end.is_completed() => "ended",
+      | Some(scene) if scene.waits() => "waiting",
+      | Some(_) => "running",
+    };
+    let gives_up = self.trail.gives_up(self.host);
+    let mut steps = self.trail.0.borrow_mut();
+    steps.is_over = gives_up || (steps.is_over && input != "Start");
+    if steps.is_over {
+      return false;
+    }
+    steps.inputs.insert(format!("{phase}: {input}"));
+    steps.current = input.to_owned();
+    true
+  }
+}
+
+impl Driver for Replay {
+  type State = Compared;
+
+  fn config() -> DriverConfig {
+    DriverConfig { state: &["now"], nondet: &["input"] }
+  }
+
+  fn step(&mut self, step: &Step) -> Result {
+    if step.action_taken == "Start" {
+      // The system of the walk before is dropped, still with its own last input.
+      self.scene = None;
+    }
+    if !self.follows(&describe(step)) {
+      return Ok(());
+    }
+    if step.action_taken == "Start" {
+      self.scene = Some(Scene::start(self.host, self.trail.clone()));
+    }
+    let scene = self.scene.as_mut().expect("a walk begins with its start");
+    match step.action_taken.as_str() {
+      | "Start" | "Idle" => {},
+      | "RegisterCallback" => scene.registry.register(pick(step, "registers")),
+      | "RegisterHook" => scene.order(&pick::<String>(step, "hook"), Order::Register),
+      | "AnswerHook" => scene.order(&pick::<String>(step, "hook"), Order::Answer),
+      | "StopHook" => scene.stop_hook(&pick::<String>(step, "hook")),
+      | "StopActor" => scene.stop_actor(&pick::<String>(step, "actor")),
+      | "TellLeaf" => scene.tell_leaf(pick(step, "registers"), pick(step, "terminates")),
+      | "End" => scene.end(&pick::<String>(step, "way")),
+      | other => panic!("the model has another input: {other}"),
+    }
+    Ok(())
+  }
+}
+
+impl State<Replay> for Compared {
+  fn from_driver(replay: &Replay) -> Result<Self> {
+    let is_over = replay.trail.0.borrow().is_over;
+    let observed = replay.scene.as_ref().filter(|_| !is_over).map(Scene::observe);
+    Ok(Self { observed, trail: Some(replay.trail.clone()) })
+  }
+}
+
+/// Follows `samples` walks of at most `max_steps` steps.
+fn follow_walks(host: Host, samples: usize, max_steps: usize) -> Trail {
+  let trail = Trail::default();
+  let replay = Replay { host, scene: None, trail: trail.clone() };
+  let config = Config {
+    test_name: format!("system_termination ({host:?})"),
+    gen_config: RunConfig {
+      spec: SPEC.to_string(),
+      main: None,
+      init: None,
+      step: None,
+      max_samples: Some(samples),
+      max_steps: Some(max_steps),
+      seed: SEED.to_owned(),
+    },
+  };
+  run_test(replay, config).unwrap_or_else(|error| panic!("the walks were not replayed to their end: {error:#}"));
+  trail
+}
+
+/// Follows the named runs of the model.
+fn follow_runs(host: Host, runs: &str) -> Trail {
+  let trail = Trail::default();
+  let replay = Replay { host, scene: None, trail: trail.clone() };
+  let config = TestRunner {
+    test_name: format!("system_termination {runs} ({host:?})"),
+    gen_config: TestConfig {
+      spec: SPEC.to_string(),
+      main: None,
+      test: runs.to_owned(),
+      max_samples: Some(1),
+      seed: SEED.to_owned(),
+    },
+  };
+  run_test(replay, config).unwrap_or_else(|error| panic!("{runs} was not replayed to its end: {error:#}"));
+  trail
+}
+
+/// Everything that can happen, with the phase of the system that it happens in.
+fn every_input() -> BTreeSet<String> {
+  let register = ["RegisterCallback", "RegisterCallback that registers another"].map(str::to_owned);
+  let of_hooks = ["RegisterHook", "AnswerHook", "StopHook"]
     .into_iter()
-    .filter_map(|(run, steps)| replay(run, &steps).err().map(|difference| format!("{run}, {difference}")))
-    .collect();
-  assert!(differences.is_empty(), "{}", differences.join("\n"));
+    .flat_map(|input| HOOKS.map(|hook| format!("{input} {hook}")));
+  let ends = WAYS.map(|way| format!("End {way}"));
+  let while_the_leaf_runs = [
+    "StopActor leaf",
+    "StopActor parent",
+    "TellLeaf",
+    "TellLeaf to register",
+    "TellLeaf to terminate",
+    "TellLeaf to register and terminate",
+  ]
+  .map(str::to_owned);
+  let while_system_runs: Vec<_> =
+    register.iter().cloned().chain(of_hooks).chain(["StopActor daemon".to_owned()]).chain(ends.clone()).collect();
+  let running = while_system_runs.iter().cloned().chain(while_the_leaf_runs).map(|input| format!("running: {input}"));
+  let waiting = while_system_runs.iter().map(|input| format!("waiting: {input}"));
+  let ended = register.iter().cloned().chain(["Idle".to_owned()]).map(|input| format!("ended: {input}"));
+  let failed = register.iter().cloned().chain(ends).map(|input| format!("failed: {input}"));
+  running.chain(waiting).chain(ended).chain(failed).collect()
 }
 
-/// Checks that the system rejects each run of a broken copy at the end of
-/// `action`, in exactly `fields`.
-fn assert_rejects(fixture: &str, expected: &[(&str, &str, &[&str])]) {
-  assert_rejects_with(fixture, expected, |_, _| {});
-}
-
-fn assert_rejects_with(fixture: &str, expected: &[(&str, &str, &[&str])], check: impl Fn(&str, &Difference)) {
-  let runs = Traces::load(fixture).runs();
-  assert_eq!(runs.len(), expected.len(), "the fixture holds the expected runs");
-  for ((run, steps), &(expected_run, action, fields)) in runs.into_iter().zip(expected) {
-    assert_eq!(run, expected_run);
-    let difference = replay(run, &steps).expect_err("the system rejects the copy's run");
-    check(run, &difference);
-    assert_eq!((difference.action.as_str(), difference.fields.as_slice()), (action, fields), "{run}, {difference}");
-  }
-}
-
-fn assert_log_counts(run: &str, difference: &Difference, events: &[&str], model_count: usize) {
-  for &event in events {
-    assert_log_counts_of(run, difference, event, (model_count, 1));
-  }
-}
-
-fn assert_log_counts_of(run: &str, difference: &Difference, event: &str, counts: (usize, usize)) {
-  assert_eq!(
-    (difference.model.count(event), difference.system.count(event)),
-    counts,
-    "{run}: {event} counts (model, system) at {difference}"
-  );
-}
-
-// Negative control: a copy of the spec whose `postStop` no longer reaches the
-// function ref. The real system tells the ref from `post_stop`, so it rejects
-// every run of that copy.
-#[test]
-fn system_termination_replay_rejects_the_no_handler_mutant() {
-  let mutant = Traces::load(include_str!("system_termination_no_handler_traces.json"));
-  let runs = mutant.runs();
-  assert_eq!(runs.len(), 12);
-  for (run, steps) in runs {
-    let difference = replay(run, &steps).expect_err("the system rejects the mutant's run");
-    assert_log_counts(run, &difference, &["handler"], 0);
-    assert_eq!(difference.fields, ["log"], "{run} differs in the handler: {difference}");
-  }
-}
-
-// Negative control (#271): a copy whose system termination ends the actors
-// without their `postStop`.
-#[test]
-fn system_termination_replay_rejects_the_no_post_stop_mutant() {
-  assert_rejects_with(
-    include_str!("system_termination_no_post_stop_traces.json"),
-    &[("ordinaryTest", "completeWhenTerminated", &["log"]), ("terminationHooksTest", "enterSgTerminating", &["log"])],
-    |run, difference| assert_log_counts(run, difference, &["postStop", "handler"], 0),
-  );
-}
-
-// Negative control (#481): a copy whose system guardian stops once /user has
-// ended, without telling or waiting for the termination hooks.
-#[test]
-fn system_termination_replay_rejects_the_no_wait_mutant() {
-  assert_rejects(
-    include_str!("system_termination_no_wait_traces.json"),
-    &[(
-      "terminationHooksTest",
-      "completeWhenTerminated",
-      &["log", "notified", "stopped_hooks", "terminated", "outcome"],
-    )],
-  );
-}
-
-// Negative control (#481): a copy whose system guardian keeps a hook that
-// stopped before /user ended, and so waits for it and never stops.
-#[test]
-fn system_termination_replay_rejects_the_dead_hook_kept_mutant() {
-  assert_rejects_with(
-    include_str!("system_termination_dead_hook_kept_traces.json"),
-    &[("hookDiedBeforeUserTest", "hookFinish(\"hookB\")", &["log", "stopped_hooks", "terminated", "outcome"])],
-    |run, difference| {
-      assert_eq!(difference.system.notified, BTreeMap::from([("hookB".to_owned(), 1)]), "{run}, {difference}");
-      assert!(difference.system.terminated && !difference.model.terminated, "{run}, {difference}");
-    },
-  );
-}
-
-// Negative control (#936): a copy whose system guardian ignores a hook that
-// stops while it waits for the hooks, and so waits for it and never stops.
-#[test]
-fn system_termination_replay_rejects_the_dead_hook_ignored_while_waiting_mutant() {
-  assert_rejects_with(
-    include_str!("system_termination_dead_hook_ignored_while_waiting_traces.json"),
-    &[(
-      "hookDiedWhileWaitingTest",
-      "hookDieWhileWaiting(\"hookB\")",
-      &["log", "stopped_hooks", "terminated", "outcome"],
-    )],
-    |run, difference| {
-      assert_eq!(
-        difference.system.notified,
-        BTreeMap::from([("hookA".to_owned(), 1), ("hookB".to_owned(), 1)]),
-        "{run}, {difference}"
-      );
-      assert!(difference.system.terminated && !difference.model.terminated, "{run}, {difference}");
-    },
-  );
-}
-
-// Negative control (#634): a copy whose system guardian stops its child while
-// it waits for a hook, so the system ends without the hook's answer.
-#[test]
-fn system_termination_replay_rejects_the_stop_child_while_waiting_mutant() {
-  assert_rejects(
-    include_str!("system_termination_stop_child_while_waiting_traces.json"),
-    &[("stopChildWhileWaitingTest", "completeWhenTerminated", &["log", "stopped_hooks", "terminated", "outcome"])],
-  );
-}
-
-// Negative control (#408): a copy whose `whenTerminated` completes normally
-// after the root guardian failed.
-#[test]
-fn system_termination_replay_rejects_the_root_failure_succeeds_mutant() {
-  assert_rejects(
-    include_str!("system_termination_root_failure_succeeds_traces.json"),
-    &[("rootFailureTest", "completeWhenTerminated", &["outcome"])],
-  );
-}
-
-// Negative control (#409): a copy that stops /user before /system when the
-// root guardian or /system fails.
-#[test]
-fn system_termination_replay_rejects_the_user_first_on_failure_mutant() {
-  assert_rejects(
-    include_str!("system_termination_user_first_on_failure_traces.json"),
-    &[
-      ("systemFailureTest", "completeWhenTerminated", &["log"]),
-      ("rootFailureTest", "completeWhenTerminated", &["log"]),
-    ],
-  );
-}
-
-// Negative control (#480): a copy that runs the termination callbacks in the
-// order they were registered.
-#[test]
-fn system_termination_replay_rejects_the_callbacks_in_registration_order_mutant() {
-  assert_rejects(
-    include_str!("system_termination_callbacks_in_registration_order_traces.json"),
-    &[("ordinaryTest", "completeWhenTerminated", &["log"])],
-  );
-}
-
-// Negative control (#480): a copy that runs the termination callbacks twice.
-#[test]
-fn system_termination_replay_rejects_the_callbacks_twice_mutant() {
-  assert_rejects_with(
-    include_str!("system_termination_callbacks_twice_traces.json"),
-    &[("ordinaryTest", "completeWhenTerminated", &["log"])],
-    |run, difference| assert_log_counts(run, difference, &["cbA", "cbB"], 2),
-  );
-}
-
-// Negative control (#480): a copy whose `whenTerminated` completes before the
-// termination callbacks run.
-#[test]
-fn system_termination_replay_rejects_the_completes_before_callbacks_mutant() {
-  assert_rejects(
-    include_str!("system_termination_completes_before_callbacks_traces.json"),
-    &[("ordinaryTest", "callbacksReturn", &["log"])],
-  );
-}
-
-// Negative control (#688, #708): a copy whose `terminate()` from the leaf's
-// `receive` ends the system on the spot. The system reserves the end, so the
-// caller's `postStop` and the whole end come after its `receive` returns.
-#[test]
-fn system_termination_replay_rejects_the_terminate_at_once_in_the_receive_mutant() {
-  assert_rejects_with(
-    include_str!("system_termination_terminate_at_once_in_the_receive_traces.json"),
-    &[("terminateFromReceiveTest", "completeWhenTerminated", &["log"])],
-    |run, difference| {
-      let returns = |log: &[String]| log.iter().position(|entry| entry == "receiveReturns");
-      let post_stop = |log: &[String]| log.iter().position(|entry| entry == "postStop");
-      assert!(post_stop(&difference.model.log) < returns(&difference.model.log), "{run}, {difference}");
-      assert!(returns(&difference.system.log) < post_stop(&difference.system.log), "{run}, {difference}");
-    },
-  );
-}
-
-// Negative control (item 2226, S4): a copy where `terminate()` ends the system
-// inside the call. The system only starts the end, so when the caller has
-// called `terminate()` and not driven the system yet, nothing has ended.
-#[test]
-fn system_termination_replay_rejects_the_terminate_ends_in_the_call_mutant() {
-  assert_rejects_with(
-    include_str!("system_termination_terminate_ends_in_the_call_traces.json"),
-    &[("terminateStartsOnlyTest", "completeWhenTerminated", &["log", "stopped_hooks", "terminated", "outcome"])],
-    |run, difference| {
-      assert!(difference.model.log.iter().any(|entry| entry == "whenTerminated"), "{run}, {difference}");
-      assert!(difference.system.log.is_empty(), "{run}, {difference}");
-    },
-  );
-}
-
-// Negative control: a copy that accepts a registration from a termination
-// callback. The system refuses it, as Pekko's `TerminationCallbacks.add` does
-// once the callbacks have started.
-#[test]
-fn system_termination_replay_rejects_the_register_from_a_callback_mutant() {
-  assert_rejects_with(
-    include_str!("system_termination_register_from_a_callback_traces.json"),
-    &[("terminateFromReceiveTest", "completeWhenTerminated", &["log"])],
-    |run, difference| assert_log_counts_of(run, difference, "refused:cbC", (0, 1)),
-  );
-}
-
-// Negative control (#1414): a copy whose refused callback is dropped while the
-// system holds its executor, so the capture's `Drop` never returns. The
-// system drops it once it has let go, and the `Drop` records its return.
-#[test]
-fn system_termination_replay_rejects_the_refused_callback_dropped_in_the_lock_mutant() {
-  assert_rejects_with(
-    include_str!("system_termination_refused_callback_dropped_in_the_lock_traces.json"),
-    &[
-      ("ordinaryTest", "registerCallback(\"cbC\")", &["log"]),
-      ("terminateFromReceiveTest", "completeWhenTerminated", &["log"]),
-    ],
-    |run, difference| assert_log_counts_of(run, difference, "disposed:cbC", (0, 1)),
-  );
+fn assert_walks_agree(trail: &Trail) {
+  trail.assert_differences(&BTreeSet::new());
+  let steps = trail.0.borrow();
+  let missing: Vec<_> = every_input().difference(&steps.inputs).cloned().collect();
+  assert!(missing.is_empty(), "no walk has these inputs: {missing:?}");
 }
 
 #[test]
-fn system_termination_replay_rejects_the_deferred_reply_recipient_as_sender_mutant() {
-  assert_rejects_with(
-    include_str!("system_termination_deferred_reply_recipient_as_sender_traces.json"),
-    &[("deferredReplySenderTest", "flushDeferredReply", &["log"])],
-    |run, difference| {
-      assert_log_counts_of(run, difference, "deferredReply:leaf", (0, 1));
-      assert_log_counts_of(run, difference, "deferredReply:receiver", (1, 0));
-    },
-  );
+#[ignore = "requires quint CLI on PATH; run via quint job"]
+fn walks_agree_when_driven_by_hand() {
+  assert_walks_agree(&follow_walks(Host::ByHand, 2000, 14));
+}
+
+#[test]
+#[ignore = "requires quint CLI on PATH; run via quint job"]
+fn walks_agree_on_a_thread_that_nobody_drives() {
+  assert_walks_agree(&follow_walks(Host::Thread, 2000, 14));
+}
+
+/// What the system shows after the last input of each broken run.
+fn differences_of_the_broken_runs() -> BTreeSet<Difference> {
+  let everybody = "stopped=daemon,hookA,hookB,leaf,parent,root,system,user";
+  let without_system = "stopped=leaf,parent,user";
+  let differences = [
+    // The model skips every `postStop`.
+    ("End terminate", "log=leaf,parent,daemon,whenTerminated".to_owned()),
+    // Its `/system` stops without a word to its hooks.
+    (
+      "End terminate",
+      format!("log=leaf,parent,hooks {without_system} told=hookA:1,hookB:1 refused=0 dropped=0 outcome="),
+    ),
+    // It tells a hook twice.
+    ("End terminate", "told=hookA:1,hookB:0".to_owned()),
+    // It waits for a hook that has stopped, before or after the end began.
+    ("End terminate", format!("log=leaf,parent,daemon,whenTerminated {everybody} told=hookA:0,hookB:0 outcome=ok")),
+    ("StopHook hookA", format!("log=leaf,parent,hooks,daemon,whenTerminated {everybody} outcome=ok")),
+    // It stops an actor while it waits for a hook.
+    ("StopActor daemon", format!("log=leaf,parent,hooks {without_system} unhandled=1")),
+    // Its `/user` stops before a `/system` that has failed.
+    ("End killSystem", "log=daemon,leaf,parent,whenTerminated".to_owned()),
+    // It tells its hooks although `/system` has failed.
+    ("End killSystem", "told=hookA:0,hookB:0".to_owned()),
+    // Its callbacks run in the order of their registration, twice, or after `whenTerminated`.
+    ("End terminate", "log=leaf,parent,daemon,second,first,whenTerminated".to_owned()),
+    ("End killUser", "log=leaf,parent,daemon,first,whenTerminated".to_owned()),
+    ("End terminate", "log=leaf,parent,daemon,first,whenTerminated".to_owned()),
+    // It ends while the leaf still handles its message.
+    ("TellLeaf to terminate", "log=receive,returned,leaf,parent,daemon,whenTerminated".to_owned()),
+    // It accepts a callback from a callback.
+    ("End terminate", "refused=1 dropped=1".to_owned()),
+    // It keeps a callback that it refuses.
+    ("RegisterCallback", "dropped=1".to_owned()),
+    // It completes although `/` has failed, and refuses the callbacks from then on.
+    ("End killRoot", "log=leaf,parent outcome=".to_owned()),
+    ("RegisterCallback", "refused=0 dropped=0".to_owned()),
+    // It takes a `PoisonPill` for `/` for a failure.
+    ("End poisonRoot", "log=leaf,parent,whenTerminated outcome=ok".to_owned()),
+  ];
+  differences.map(|(input, shown)| (input.to_owned(), shown)).into()
+}
+
+#[test]
+#[ignore = "requires quint CLI on PATH; run via quint job"]
+fn each_broken_run_differs_at_its_last_input_when_driven_by_hand() {
+  follow_runs(Host::ByHand, "bug.*Test").assert_differences(&differences_of_the_broken_runs());
+}
+
+#[test]
+#[ignore = "requires quint CLI on PATH; run via quint job"]
+fn each_broken_run_differs_at_its_last_input_on_a_thread() {
+  follow_runs(Host::Thread, "bug.*Test").assert_differences(&differences_of_the_broken_runs());
 }

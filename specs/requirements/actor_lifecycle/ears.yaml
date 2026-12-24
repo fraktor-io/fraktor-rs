@@ -82,7 +82,7 @@ requirements:
 - id: EARS-LC-010
   parent: SRS-LC-004
   pattern: unwanted
-  text: もしカスタムユーザーガーディアン構成で外部からトップレベルアクターを生成しようとしたか、またはユーザー・システム・ルートのいずれかのガーディアンが停止・失敗した場合、ActorSystemは外部生成に対してシステムを終了せず拒否（UnsupportedOperationException）する一方、ガーディアンの停止・失敗に対してはカスタムユーザーガーディアンをその子とともに停止し、ルートガーディアン自身が失敗していない限り失敗を伴わずに、順序どおりシステムを終了しなければならない。
+  text: もしカスタムユーザーガーディアン構成で外部からトップレベルアクターを生成しようとしたか、またはユーザー・システム・ルートのいずれかのガーディアンが停止・失敗した場合、ActorSystemは外部生成に対してシステムを終了せず拒否（UnsupportedOperationException）する一方、ガーディアンの停止・失敗に対してはカスタムユーザーガーディアンとその子を順序どおりに停止し、ルートガーディアン自身が失敗していない限りシステムの終了を完了しなければならない。
   status: reverse-draft
   sources:
   - actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala:944-968
@@ -198,3 +198,11 @@ requirements:
   - actor/src/main/scala/org/apache/pekko/actor/dungeon/Dispatch.scala:71
   - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:262-292
   - actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:247-276
+- id: EARS-LC-024
+  parent: SRS-LC-003
+  pattern: unwanted
+  text: もしルートガーディアンが失敗した場合、ActorSystemは/systemと/userの配下のアクターをすべて停止する一方、whenTerminatedを未完了のままにし、終了コールバックを1つも実行せずに以後の登録を受理しなければならない。
+  status: reverse-draft
+  sources:
+  - actor/src/main/scala/org/apache/pekko/actor/ActorRefProvider.scala:455-494
+  - actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala:1339-1357

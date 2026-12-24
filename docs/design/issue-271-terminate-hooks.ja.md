@@ -87,6 +87,8 @@ function ref の閉鎖と所有関係の解消には二つの時点がある。E
 
 ## 6. Quint の範囲と見直し
 
+この節はモデルの最初の版を説明している。#2688 からは、`crates/actor/bundle/specs/system_termination.qnt` が利用者から見た系の終わり方を、`crates/actor/bundle/specs/last_messages.qnt` が止まるアクターの最後に送るものを表す。
+
 `crates/actor/bundle/specs/system_termination.qnt` は通常終了の観測列を扱う。個別停止と系の終了は同じ leaf の postStop・closeRef・finish を通る。観測用の leaf は一つの生存参照を持ち、postStop から一通送る。同期送信のため hook の開始と handler の実行を一手で記録する。ほかのセルは従来どおり完了一手に縮める。
 
 - (a) 一時コピーで各ガードを一つずつ外した（seed 0x1、最大12手）。子の待ちを外すと user に先んじて systemChild が完了し、一回限りの条件を外すと leaf が二度完了した。フックを待たずに closeRef できる変異では、個別停止要求の直後に closeRef が現れた。いずれも invariant 違反。閉鎖の前に handler の観測を求める条件は、closeRef のガードと独立にログを読む。

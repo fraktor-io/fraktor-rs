@@ -36,9 +36,10 @@ requirements:
 - id: SRS-LC-003
   parent: SRS-LC-000
   title: System termination ordering, callbacks, hooks, and receive reentry
-  description: Run registered termination callbacks in reverse order before completing whenTerminated, allow callback registration during shutdown until the callback chain is sealed and reject registrations thereafter, stop user, system, and root guardians in order, defer termination requested from receive until return, and preserve the stopped actor as sender for deferred replies.
+  description: Run registered termination callbacks in reverse order before completing whenTerminated, allow callback registration during shutdown until the callback chain is sealed and reject registrations thereafter, stop user, system, and root guardians in order, defer termination requested from receive until return, and preserve the stopped actor as sender for deferred replies. After a failure of the root guardian every actor stops, but whenTerminated stays incomplete and no callback runs.
   status: reverse-draft
   sources:
+  - actor/src/main/scala/org/apache/pekko/actor/ActorRefProvider.scala:455-494
   - actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala:650-685
   - actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala:1115-1135
   - actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala:1339-1357

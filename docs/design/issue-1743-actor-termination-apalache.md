@@ -106,7 +106,8 @@ The `specs`, `fixtures`, and `mutants` stages of the `quint` job run on PRs and 
 
 | Spec | Covered behavior | `max_steps` / `full` |
 |:---|:---|:---|
-| `system_termination` | Shared `finish` across individual stop and system termination, termination on guardian failure | 6 / 8 |
+| `system_termination` | The order in which a system ends, its termination hooks and callbacks, and the failure of a guardian | 4 / 6 |
+| `last_messages` | What an actor still sends when it stops: a message to its function reference, the notices, and a reply | 4 / 6 |
 | `termination_callback_end` | System termination initiated by a termination callback and awaiting that callback | 5 / 6 |
 | `termination_drive_handoff` | Which context drives normal termination of a system running on a pool | 12 / 14 |
 | `death_watch` | `Watch`, `Unwatch`, `DeathWatchNotification`, T1 unwatch on stop, T4 parent-first notification | 5 / 6 |
