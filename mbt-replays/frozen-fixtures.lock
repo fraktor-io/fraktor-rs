@@ -314,8 +314,6 @@ mbt-replays/frequency-list-mutants.json
 mbt-replays/frequency-list.json
 mbt-replays/gha-expr-negative.json
 mbt-replays/gha-expr.json
-mbt-replays/guardian-delivery-mutants.json
-mbt-replays/guardian-delivery.json
 mbt-replays/heavy-dispatch-failed-rerun.json
 mbt-replays/heavy-dispatch-group-per-run.json
 mbt-replays/heavy-dispatch-interval.json
