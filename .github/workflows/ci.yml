@@ -1089,6 +1089,7 @@ jobs:
     outputs:
       matrix: ${{ steps.choose.outputs.matrix }}
       specs: ${{ steps.choose.outputs.specs }}
+      skip-mbt: ${{ steps.choose.outputs.skip-mbt }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -1101,12 +1102,13 @@ jobs:
           BASE_REF: ${{ github.base_ref }}
           # A merge group is judged on the whole group's change (#1786).
           MERGE_GROUP_BASE: ${{ github.event.merge_group.base_sha }}
-        run: python3 scripts/ci_quint_parts.py --event "$EVENT" --base-ref "$BASE_REF" --merge-group-base "$MERGE_GROUP_BASE"
+          PR_CI_QUINT_MBT_MODE: ${{ vars.PR_CI_QUINT_MBT_MODE }}
+        run: python3 scripts/ci_quint_parts.py --event "$EVENT" --base-ref "$BASE_REF" --merge-group-base "$MERGE_GROUP_BASE" --pr-mbt-mode "$PR_CI_QUINT_MBT_MODE"
 
   quint:
     name: quint (${{ matrix.label }})
     needs: quint-parts
-    if: ${{ !cancelled() && github.event_name != 'merge_group' && needs.quint-parts.result == 'success' && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'quint') }}
+    if: ${{ !cancelled() && github.event_name != 'merge_group' && needs.quint-parts.result == 'success' && !(github.event_name == 'pull_request' && vars.PR_CI_QUINT_MBT_MODE == 'off' && needs.quint-parts.outputs.skip-mbt == 'true') && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'quint') }}
     # Merge groups run on `fraktor-mq`, same-repo PRs and the hourly run on main
     # on `fraktor-pr` (#2043, #1217), and fork PRs / workflow_dispatch stay on
     # `ubuntu-latest` unless a workflow_dispatch asks for `fraktor` with the

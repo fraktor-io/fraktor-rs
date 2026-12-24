@@ -31,6 +31,12 @@ pub enum DownstreamWorkflow {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum PrQuintMbtMode {
+  On,
+  Off,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct FraktorGateInput {
   pub event:                        TriggerEvent,
   pub docs_only:                    bool,
@@ -42,6 +48,7 @@ pub struct FraktorGateInput {
   pub full_check:                   bool,
   pub quint_ran:                    bool,
   pub quint_specs_valid:            bool,
+  pub pr_quint_mbt_mode:            PrQuintMbtMode,
   pub merge_group_preflight_result: JobOutcome,
   pub merge_group_tests_result:     JobOutcome,
 }
@@ -66,9 +73,15 @@ pub struct LeanVerifyGateInput {
   pub verify_result: JobOutcome,
 }
 
-pub fn ci_quint_runs(event: TriggerEvent, docs_only: bool, draft: bool, dispatch_runs_quint: bool) -> bool {
+pub fn ci_quint_runs(
+  event: TriggerEvent,
+  docs_only: bool,
+  draft: bool,
+  dispatch_runs_quint: bool,
+  pr_quint_mbt_mode: PrQuintMbtMode,
+) -> bool {
   match event {
-    | TriggerEvent::PullRequest => !docs_only && !draft,
+    | TriggerEvent::PullRequest => !docs_only && !draft && matches!(pr_quint_mbt_mode, PrQuintMbtMode::On),
     | TriggerEvent::MergeGroup => false,
     // ci.yml runs every Quint part on its hourly schedule, not on a push to main (#1217).
     | TriggerEvent::PushMain => false,
@@ -158,7 +171,8 @@ pub fn fraktor_ci_gate(input: FraktorGateInput) -> GateVerdict {
   if !core_ok {
     return GateVerdict::Fail;
   }
-  if input.quint_ran && input.quint_specs_valid {
+  let quint_ran_ok = input.quint_ran || matches!(input.pr_quint_mbt_mode, PrQuintMbtMode::Off);
+  if quint_ran_ok && input.quint_specs_valid {
     GateVerdict::Pass
   } else {
     GateVerdict::Fail

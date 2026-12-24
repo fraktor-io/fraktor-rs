@@ -908,6 +908,64 @@ class CiWorkflowWiringTests(unittest.TestCase):
             )
         )
 
+    def test_pr_quint_mbt_mode_toggle_gates_only_pull_request_quint_job(self) -> None:
+        all_false = {job: "false" for job in mod.HEAVY_JOBS}
+        pr_ctx = {**_context("pull_request", all_false, "all", "false"), "needs.quint-parts.result": "success"}
+
+        # Exact 'off' on pull_request with skip-mbt='true' skips quint while quint-parts still runs.
+        self.assertTrue(self._runs("quint-parts", {**pr_ctx, "vars.PR_CI_QUINT_MBT_MODE": "off"}))
+        self.assertFalse(
+            self._runs(
+                "quint",
+                {
+                    **pr_ctx,
+                    "vars.PR_CI_QUINT_MBT_MODE": "off",
+                    "needs.quint-parts.outputs.skip-mbt": "true",
+                },
+            )
+        )
+
+        # Fail-closed: unset, empty, 'on', and invalid/typo values (where ci_quint_parts.py outputs skip-mbt='false')
+        # MUST run quint normally.
+        for mode in (None, "", "on", "OFF", "false", "0"):
+            with self.subTest(mode=mode):
+                ctx = {
+                    **pr_ctx,
+                    "vars.PR_CI_QUINT_MBT_MODE": mode,
+                    "needs.quint-parts.outputs.skip-mbt": "false",
+                }
+                self.assertTrue(self._runs("quint", ctx))
+
+        # Defense in depth: even a rogue skip-mbt='true' cannot skip quint when vars.PR_CI_QUINT_MBT_MODE != 'off'.
+        for mode in (None, "", "on", "false", "0"):
+            with self.subTest(rogue_mode=mode):
+                ctx = {
+                    **pr_ctx,
+                    "vars.PR_CI_QUINT_MBT_MODE": mode,
+                    "needs.quint-parts.outputs.skip-mbt": "true",
+                }
+                self.assertTrue(self._runs("quint", ctx))
+
+        # Strict event scoping: schedule, workflow_dispatch, and push run quint even when mode='off' & skip-mbt='true'.
+        for event, jobs_in in (("schedule", None), ("workflow_dispatch", "all"), ("workflow_dispatch", "quint"), ("push", None)):
+            with self.subTest(event=event, jobs_in=jobs_in):
+                ctx = {
+                    **_context(event, None, jobs_in, None),
+                    "needs.quint-parts.result": "success",
+                    "vars.PR_CI_QUINT_MBT_MODE": "off",
+                    "needs.quint-parts.outputs.skip-mbt": "true",
+                }
+                self.assertTrue(self._runs("quint", ctx))
+
+        # merge_group remains skipped regardless of PR_CI_QUINT_MBT_MODE.
+        mg_ctx = {
+            **_context("merge_group", all_false, "all", "false"),
+            "needs.quint-parts.result": "skipped",
+            "vars.PR_CI_QUINT_MBT_MODE": "off",
+        }
+        self.assertFalse(self._runs("quint-parts", mg_ctx))
+        self.assertFalse(self._runs("quint", mg_ctx))
+
     def test_docs_check_runs_only_for_docs_only_pr_or_merge_group_or_its_dispatch(self) -> None:
         for event in ("pull_request", "merge_group"):
             for docs_only in ("false", "", None):

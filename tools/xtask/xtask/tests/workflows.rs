@@ -1186,6 +1186,30 @@ fn workflow_and_local_drift_are_rejected() {
       "gate=false",
     ),
     (
+      ".github/workflows/main-pr-ci.yml",
+      r#"if [[ "$EVENT" == pull_request && "$PR_CI_QUINT_MBT_MODE" == off ]]; then"#,
+      r#"if [[ "$PR_CI_QUINT_MBT_MODE" == off ]]; then"#,
+      "gate=false",
+    ),
+    (
+      ".github/workflows/main-pr-ci.yml",
+      "printf '::warning::%s\\n' \"$reason\"",
+      "printf '%s\\n' \"$reason\"",
+      "gate=false",
+    ),
+    (
+      ci,
+      "PR_CI_QUINT_MBT_MODE: ${{ vars.PR_CI_QUINT_MBT_MODE }}",
+      "PR_CI_QUINT_MBT_MODE: off",
+      QUINT_CADENCE,
+    ),
+    (
+      ci,
+      "vars.PR_CI_QUINT_MBT_MODE == 'off' && needs.quint-parts.outputs.skip-mbt == 'true'",
+      "vars.PR_CI_QUINT_MBT_MODE == 'off'",
+      QUINT_CADENCE,
+    ),
+    (
       ci,
       "python3 scripts/mbt_test_selection.py --job no-std-reentry check",
       "python3 scripts/mbt_test_selection.py --job no-std-reentry check && python3 scripts/check_workflows.py",

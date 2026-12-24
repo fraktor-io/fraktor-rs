@@ -132,6 +132,11 @@ def changed_paths(merge_group_base: str) -> list[str] | None:
         return None
 
 
+def skip_pr_mbt(event: str, pr_mbt_mode: str) -> bool:
+    """Fail-closed toggle: skip pull_request quint (mbt) only for exact lowercase 'off'."""
+    return event == "pull_request" and pr_mbt_mode == "off"
+
+
 def specs_output(event: str, matrix: list[dict]) -> str:
     if any(entry["part"] in SPEC_PARTS for entry in matrix):
         return "true"
@@ -143,6 +148,7 @@ def main(argv: list[str]) -> int:
     parser.add_argument("--event", required=True)
     parser.add_argument("--base-ref", default="")
     parser.add_argument("--merge-group-base", default="", help="github.event.merge_group.base_sha")
+    parser.add_argument("--pr-mbt-mode", default="", help="vars.PR_CI_QUINT_MBT_MODE")
     args = parser.parse_args(argv)
     if args.event == "merge_group" and MERGE_GROUP_SELECTIVE and not args.merge_group_base:
         print("::warning::no merge group base was given; running every part", file=sys.stderr)
@@ -154,7 +160,18 @@ def main(argv: list[str]) -> int:
     else:
         matrix = choose(args.event, args.base_ref, paths)
     specs = specs_output(args.event, matrix)
-    lines = [f"matrix={json.dumps(matrix, separators=(',', ':'))}", f"specs={specs}"]
+    mbt_skipped = skip_pr_mbt(args.event, args.pr_mbt_mode)
+    if mbt_skipped:
+        print(
+            "::warning::PR_CI_QUINT_MBT_MODE=off: skipping pull_request quint (mbt 1/6..6/6) shards. "
+            "Unset PR_CI_QUINT_MBT_MODE or set it to 'on' to restore PR MBT gating.",
+            file=sys.stderr,
+        )
+    lines = [
+        f"matrix={json.dumps(matrix, separators=(',', ':'))}",
+        f"specs={specs}",
+        f"skip-mbt={'true' if mbt_skipped else 'false'}",
+    ]
     print("\n".join(lines))
     output = os.environ.get("GITHUB_OUTPUT")
     if output:

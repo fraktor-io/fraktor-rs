@@ -570,6 +570,7 @@ fn main_cadence(ci: &Value) -> Check {
 fn quint_cadence(ci: &Value) -> Check {
   let jobs = &ci["jobs"];
   if jobs["quint-parts"]["if"] != QUINT_PARTS_IF
+    || !quint_job::quint_parts_structural(&jobs["quint-parts"])
     || jobs["quint"]["if"] != QUINT_IF
     || jobs["quint"]["needs"] != "quint-parts"
     || !quint_job::quint_job_structural(&jobs["quint"])

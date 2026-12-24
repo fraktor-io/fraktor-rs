@@ -30,8 +30,10 @@ use net::{FinishedRun, Net, NetView};
 
 // (event, docs_only, draft, dispatch_quint, due, ci, check, fast_gates, docs_check, full_check,
 // quint_ran, quint_specs, changes, should_run, full_needed, verify_pr, verify_full,
-// lean_should_run, lean_verify, mg_preflight, mg_tests, shard1, shard2, all_accounted)
+// lean_should_run, lean_verify, mg_preflight, mg_tests, shard1, shard2, all_accounted,
+// pr_quint_mbt_mode)
 type Row = (
+  &'static str,
   &'static str,
   &'static str,
   &'static str,
@@ -63,61 +65,61 @@ const SCENARIOS: [Row; 10] = [
     "merge_group", "false", "false", "false", "true",
     "success", "skipped", "success", "skipped", "false",
     "false", "false", "success", "true", "true", "skipped", "skipped",
-    "true", "success", "success", "success", "success", "success", "true",
+    "true", "success", "success", "success", "success", "success", "true", "on",
   ),
   (
     "merge_group", "true", "false", "false", "false",
     "success", "skipped", "skipped", "success", "false",
     "false", "false", "success", "false", "false", "skipped", "skipped",
-    "false", "skipped", "skipped", "skipped", "skipped", "skipped", "false",
+    "false", "skipped", "skipped", "skipped", "skipped", "skipped", "false", "on",
   ),
   (
     "merge_group", "false", "false", "false", "true",
     "success", "skipped", "success", "skipped", "false",
     "false", "false", "success", "true", "false", "skipped", "skipped",
-    "false", "skipped", "failure", "success", "success", "success", "true",
+    "false", "skipped", "failure", "success", "success", "success", "true", "on",
   ),
   (
     "merge_group", "false", "false", "false", "true",
     "success", "skipped", "success", "skipped", "false",
     "false", "false", "success", "true", "true", "failure", "skipped",
-    "false", "skipped", "success", "success", "success", "success", "true",
+    "false", "skipped", "success", "success", "success", "success", "true", "on",
   ),
   (
     "pull_request", "false", "false", "false", "true",
     "success", "success", "success", "skipped", "true",
     "true", "true", "success", "true", "true", "success", "success",
-    "true", "success", "skipped", "skipped", "success", "success", "true",
+    "true", "success", "skipped", "skipped", "success", "success", "true", "on",
   ),
   (
     "pull_request", "false", "false", "false", "true",
     "success", "success", "success", "skipped", "true",
     "false", "false", "success", "true", "true", "skipped", "skipped",
-    "true", "skipped", "skipped", "skipped", "success", "skipped", "false",
+    "true", "skipped", "skipped", "skipped", "success", "skipped", "false", "on",
   ),
   (
     "pull_request", "false", "true", "false", "true",
     "success", "skipped", "success", "skipped", "false",
     "false", "false", "success", "true", "true", "skipped", "skipped",
-    "true", "skipped", "skipped", "skipped", "skipped", "skipped", "false",
+    "true", "skipped", "skipped", "skipped", "skipped", "skipped", "false", "on",
   ),
   (
     "push_main", "false", "false", "false", "true",
     "success", "success", "success", "skipped", "true",
     "true", "true", "success", "true", "true", "skipped", "skipped",
-    "true", "success", "skipped", "skipped", "success", "success", "true",
+    "true", "success", "skipped", "skipped", "success", "success", "true", "on",
   ),
   (
     "schedule", "false", "false", "false", "true",
     "skipped", "skipped", "skipped", "skipped", "false",
     "false", "false", "skipped", "false", "false", "skipped", "skipped",
-    "false", "skipped", "skipped", "skipped", "success", "success", "true",
+    "false", "skipped", "skipped", "skipped", "success", "success", "true", "on",
   ),
   (
     "workflow_dispatch", "false", "false", "true", "false",
     "success", "skipped", "skipped", "skipped", "false",
     "true", "true", "skipped", "false", "false", "skipped", "skipped",
-    "false", "skipped", "skipped", "skipped", "skipped", "skipped", "false",
+    "false", "skipped", "skipped", "skipped", "skipped", "skipped", "false", "on",
   ),
 ];
 
@@ -451,7 +453,7 @@ impl Replay {
     View {
       last_event: s.0.to_owned(),
       last_report,
-      last_ci_quint_runs: domain(&["ci-quint", ev, s.1, s.2, s.3]),
+      last_ci_quint_runs: domain(&["ci-quint", ev, s.1, s.2, s.3, s.24]),
       last_qv_runs: domain(&["quint-verify", ev, s.4, s.2]),
       last_schedule_full: domain(&["quint-schedule", ev]),
       last_tests_run: domain(&["tests-run", ev, or("tests_wait", "true", s.1)]),
@@ -468,6 +470,7 @@ impl Replay {
         s.9,
         or("skip_pr_quint", "false", s.10),
         s.11,
+        s.24,
         preflight,
         tests,
       ]),
@@ -1013,6 +1016,7 @@ fn merge_group_gate_script_requires_every_parallel_job() {
           "false",
           "false",
           "false",
+          "on",
           preflight,
           tests,
         ]);
@@ -1042,6 +1046,7 @@ fn merge_group_gate_script_ignores_draft() {
       "false",
       "false",
       "false",
+      "on",
       "skipped",
       "skipped",
     ]),
@@ -1078,6 +1083,196 @@ fn merge_group_gate_script_ignores_draft() {
       ),
       "attempt {attempt}: the real gate took the Draft branch in a merge group; stdout={}",
       String::from_utf8_lossy(&out.stdout)
+    );
+  }
+}
+
+/// Runs the real `Fraktor CI Gate` bash script and returns (exit code, stdout, stderr).
+fn run_fraktor_gate_script(script: &str, envs: &[(&str, &str)]) -> (Option<i32>, String, String) {
+  let empty = tempfile::tempdir().unwrap();
+  let mut cmd = Command::new("/bin/bash");
+  cmd.args(["-e", "-c", script]).env("PATH", empty.path()).env("GITHUB_STEP_SUMMARY", "");
+  for (k, v) in envs {
+    cmd.env(k, v);
+  }
+  let out = cmd.output().unwrap();
+  (
+    out.status.code(),
+    String::from_utf8_lossy(&out.stdout).into_owned(),
+    String::from_utf8_lossy(&out.stderr).into_owned(),
+  )
+}
+
+#[test]
+fn pr_quint_mbt_toggle_script_and_domain_enforce_fail_closed_and_event_scoping() {
+  let fraktor = extract_gate_script("main-pr-ci.yml", "Require CI success");
+  fn base_pr<'a>(mode: Option<&'a str>, quint_ran: &'a str, quint_specs: &'a str) -> Vec<(&'static str, &'a str)> {
+    let mut envs = vec![
+      ("EVENT", "pull_request"),
+      ("DRAFT", "false"),
+      ("ATTEMPT", "1"),
+      ("DOCS_ONLY", "false"),
+      ("CI_RESULT", "success"),
+      ("CHECK_RESULT", "success"),
+      ("FAST_GATES_RESULT", "success"),
+      ("DOCS_CHECK_RESULT", ""),
+      ("FULL_CHECK", "true"),
+      ("QUINT_SPECS", quint_specs),
+      ("QUINT_RAN", quint_ran),
+    ];
+    if let Some(m) = mode {
+      envs.push(("PR_CI_QUINT_MBT_MODE", m));
+    }
+    envs
+  }
+
+  // Positive control: exact 'off' on pull_request relaxes ONLY QUINT_RAN and emits ::warning::.
+  let (code, stdout, stderr) = run_fraktor_gate_script(&fraktor, &base_pr(Some("off"), "", "false"));
+  assert_eq!(code, Some(0), "off on pull_request with QUINT_RAN='' must pass; stderr={stderr}");
+  assert!(
+    stdout.contains("::warning::PR_CI_QUINT_MBT_MODE=off:"),
+    "off on pull_request must emit a visible ::warning::; stdout={stdout}"
+  );
+  assert_eq!(
+    run_cli(&[
+      "merge-group-gate",
+      "fraktor-gate",
+      "pull_request",
+      "false",
+      "false",
+      "success",
+      "success",
+      "success",
+      "skipped",
+      "true",
+      "false",
+      "true",
+      "off",
+      "skipped",
+      "skipped",
+    ]),
+    "pass"
+  );
+  assert_eq!(run_cli(&["merge-group-gate", "ci-quint", "pull_request", "false", "false", "false", "off"]), "false");
+
+  // Negative controls: 'off' on pull_request MUST still enforce CI_RESULT, CHECK_RESULT,
+  // FAST_GATES_RESULT, FULL_CHECK, and QUINT_SPECS.
+  for (key, bad, domain_ci, domain_chk, domain_fg, domain_fc, domain_qs) in [
+    ("CI_RESULT", "failure", "failure", "success", "success", "true", "true"),
+    ("CHECK_RESULT", "failure", "success", "failure", "success", "true", "true"),
+    ("CHECK_RESULT", "skipped", "success", "skipped", "success", "true", "true"),
+    ("FAST_GATES_RESULT", "failure", "success", "success", "failure", "true", "true"),
+    ("FAST_GATES_RESULT", "skipped", "success", "success", "skipped", "true", "true"),
+    ("FULL_CHECK", "false", "success", "success", "success", "false", "true"),
+    ("QUINT_SPECS", "", "success", "success", "success", "true", "false"),
+    ("QUINT_SPECS", "true", "success", "success", "success", "true", "false"),
+  ] {
+    let mut envs = base_pr(Some("off"), "", "false");
+    envs.retain(|(k, _)| *k != key);
+    envs.push((key, bad));
+    let (code, _, _) = run_fraktor_gate_script(&fraktor, &envs);
+    assert_eq!(code, Some(1), "off on pull_request must still reject {key}={bad:?}");
+    assert_eq!(
+      run_cli(&[
+        "merge-group-gate",
+        "fraktor-gate",
+        "pull_request",
+        "false",
+        "false",
+        domain_ci,
+        domain_chk,
+        domain_fg,
+        "skipped",
+        domain_fc,
+        "false",
+        domain_qs,
+        "off",
+        "skipped",
+        "skipped",
+      ]),
+      "fail",
+      "domain must reject {key}={bad:?} under off"
+    );
+  }
+
+  // Fail-closed: unset, empty, 'on', and invalid/typo values MUST require QUINT_RAN=true.
+  for mode in [None, Some(""), Some("on"), Some("OFF"), Some("Off"), Some("false"), Some("0"), Some(" off")] {
+    let raw = mode.unwrap_or("");
+    assert_eq!(
+      run_cli(&["merge-group-gate", "ci-quint", "pull_request", "false", "false", "false", raw]),
+      "true",
+      "mode={mode:?} must run ci-quint"
+    );
+    assert_eq!(
+      run_cli(&[
+        "merge-group-gate",
+        "fraktor-gate",
+        "pull_request",
+        "false",
+        "false",
+        "success",
+        "success",
+        "success",
+        "skipped",
+        "true",
+        "false",
+        "true",
+        raw,
+        "skipped",
+        "skipped",
+      ]),
+      "fail",
+      "mode={mode:?} must fail closed when quint_ran=false"
+    );
+    let (code, _, stderr) = run_fraktor_gate_script(&fraktor, &base_pr(mode, "", "false"));
+    assert_eq!(code, Some(1), "mode={mode:?} must reject QUINT_RAN=''");
+    assert!(stderr.contains("The quint job must run through its last step"), "mode={mode:?}: {stderr}");
+    let (ok_code, ok_stdout, ok_stderr) = run_fraktor_gate_script(&fraktor, &base_pr(mode, "true", "false"));
+    assert_eq!(ok_code, Some(0), "mode={mode:?} with QUINT_RAN=true must pass; stderr={ok_stderr}");
+    assert!(!ok_stdout.contains("::warning::"), "mode={mode:?} must not emit suspension warning");
+  }
+
+  // Strict event scoping: 'off' never affects schedule, workflow_dispatch, push_main, or merge_group.
+  assert_eq!(run_cli(&["merge-group-gate", "ci-quint", "schedule", "false", "false", "false", "off"]), "true");
+  assert_eq!(run_cli(&["merge-group-gate", "ci-quint", "workflow_dispatch", "false", "false", "true", "off"]), "true");
+  assert_eq!(run_cli(&["merge-group-gate", "ci-quint", "push_main", "false", "false", "false", "off"]), "false");
+  assert_eq!(run_cli(&["merge-group-gate", "ci-quint", "merge_group", "false", "false", "false", "off"]), "false");
+  for (event, domain_ev) in [("schedule", "schedule"), ("workflow_dispatch", "workflow_dispatch"), ("push", "push_main")]
+  {
+    let (code, _, stderr) = run_fraktor_gate_script(&fraktor, &[
+      ("EVENT", event),
+      ("DRAFT", "false"),
+      ("ATTEMPT", "1"),
+      ("DOCS_ONLY", "false"),
+      ("CI_RESULT", "success"),
+      ("CHECK_RESULT", "success"),
+      ("FAST_GATES_RESULT", "success"),
+      ("FULL_CHECK", "true"),
+      ("QUINT_SPECS", "false"),
+      ("QUINT_RAN", ""),
+      ("PR_CI_QUINT_MBT_MODE", "off"),
+    ]);
+    assert_eq!(code, Some(1), "{event} must fail Fraktor CI Gate even when PR_CI_QUINT_MBT_MODE=off");
+    assert!(stderr.contains("Unexpected event for Fraktor CI Gate"), "{event}: {stderr}");
+    assert_eq!(
+      run_cli(&[
+        "merge-group-gate",
+        "fraktor-gate",
+        domain_ev,
+        "false",
+        "false",
+        "success",
+        "success",
+        "success",
+        "skipped",
+        "true",
+        "false",
+        "true",
+        "off",
+        "skipped",
+        "skipped",
+      ]),
+      "fail"
     );
   }
 }
