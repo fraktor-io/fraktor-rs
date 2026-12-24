@@ -65,14 +65,6 @@ use fraktor_testkit::{test_actors::echo_actor_props, test_kit::TestProbe, test_k
 use quint_connect::{quint_test, runner, Config, Driver, Result, State, Step};
 use serde::{de::DeserializeOwned, Deserialize, Deserializer};
 
-struct FixedClock(Duration);
-
-impl Clock for FixedClock {
-  fn monotonic(&self) -> Duration {
-    self.0
-  }
-}
-
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
 #[serde(tag = "tag", content = "value")]
 enum AskResult {

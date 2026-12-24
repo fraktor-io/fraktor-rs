@@ -404,7 +404,7 @@ fn keep_reservation(slot: &AskSlot, reservation: TimerCancel) {
     if state.lifecycle.is_completed() {
       return Some(reservation);
     }
-    mem::replace(&mut state.reservation, Some(reservation))
+    state.reservation.replace(reservation)
   });
   if let Some(cancel) = cancel {
     cancel();

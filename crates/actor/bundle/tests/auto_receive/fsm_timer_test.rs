@@ -20,7 +20,7 @@
 //! (`FSM.scala:141-145`), so the cell handles it before the FSM sees it. The
 //! steps are what Apache Pekko 2.0.0 did.
 
-use fraktor_actor_kernel::kernel::actor::setup::{ActorSystemSetup, ClockSetup};
+use fraktor_actor_kernel::kernel::actor::setup::ClockSetup;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 

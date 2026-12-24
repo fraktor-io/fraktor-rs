@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/bundle/specs/actor_selection_ask.qnt",
+  "spec": "crates/actor/bundle/specs/interface/actor_selection_ask_contract.qnt",
   "main": "actor_selection_ask",
   "invariant": "invariant",
   "max_steps": 5,

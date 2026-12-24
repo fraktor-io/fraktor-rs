@@ -44,7 +44,7 @@ use fraktor_actor_kernel::kernel::{
     actor_system::ActorSystem,
     logging::{EventSink, LogEvent, LogLevel, LoggerSpec, LoggersSetup},
     scheduler::{FnSchedulerTask, SchedulerTask, TaskExecutor},
-    setup::ActorSystemSetup,
+    setup::{ActorSystemSetup, ClockSetup},
     Props,
   },
   dispatch::{DispatcherPrerequisites, Dispatchers, Throughput, DEFAULT_DISPATCHER_ID},
@@ -316,8 +316,14 @@ impl Harness {
     let refusals = Arc::new(AtomicUsize::new(0));
     let accepted = Arc::new(AtomicUsize::new(0));
     let (shutdown_tx, shutdowns) = mpsc::channel();
+    let clock = Arc::new(ManualClock::new(Duration::ZERO));
+    let clock_setup = ClockSetup::new(Arc::clone(&clock) as Arc<dyn Clock>);
     let system = if mode == "inline" {
-      ActorSystem::new("mbt-ec-inline", Arc::new(InlineOnlyBoundary { inner: ChannelBoundary::new() }))
+      ActorSystem::with_setup(
+        "mbt-ec-inline",
+        Arc::new(InlineOnlyBoundary { inner: ChannelBoundary::new() }),
+        ActorSystemSetup::empty().with_setup(clock_setup),
+      )
     } else {
       let factory = Arc::new(ArmableFactory {
         inner: ThreadPoolExecutorFactory::new(NonZeroUsize::new(2).unwrap()),
@@ -330,13 +336,12 @@ impl Harness {
       let setup = ActorSystemSetup::empty()
         .with_setup(DispatcherPrerequisites::new(Arc::new(CondvarSignalFactory)))
         .with_setup(LoggersSetup::defaults().with_loggers(vec![LoggerSpec::standard_out_logger()]))
-        .with_setup(dispatchers);
+        .with_setup(dispatchers)
+        .with_setup(clock_setup);
       ActorSystem::with_setup("mbt-ec-pool", Arc::new(ChannelBoundary::new()), setup)
     };
     let (tx, rx) = mpsc::channel();
     system.set_event_sink(Arc::new(ErrorChannelSink { tx }));
-    let clock = Arc::new(ManualClock::new(Duration::ZERO));
-    system.set_clock(Arc::clone(&clock) as Arc<dyn Clock>);
     Self {
       system,
       clock,
@@ -766,9 +771,9 @@ fn dispatcher_execution_context_rejects_each_mutant() {
 fn failure_log_sources_and_rejection_causes_match_pekko() {
   // 1. Repeating task on execution_context() that panics.
   {
-    let mut system = ActorSystem::new("RepeatingPanicSource", Arc::new(ChannelBoundary::new()));
     let clock = Arc::new(ManualClock::new(Duration::ZERO));
-    system.set_clock(Arc::clone(&clock) as Arc<dyn Clock>);
+    let setup = ActorSystemSetup::empty().with_setup(ClockSetup::new(Arc::clone(&clock) as Arc<dyn Clock>));
+    let mut system = ActorSystem::with_setup("RepeatingPanicSource", Arc::new(ChannelBoundary::new()), setup);
     let (tx, rx) = mpsc::channel();
     system.set_event_sink(Arc::new(ErrorChannelSink { tx }));
     let task: Arc<dyn SchedulerTask> = Arc::new(FnSchedulerTask::new(|| panic!("repeat-boom")));
@@ -789,9 +794,9 @@ fn failure_log_sources_and_rejection_causes_match_pekko() {
 
   // 2. CircuitBreaker and SerializedSuspendableExecutionContext on default_task_executor().
   {
-    let mut system = ActorSystem::new("DefaultTaskExecutorSource", Arc::new(ChannelBoundary::new()));
     let clock = Arc::new(ManualClock::new(Duration::ZERO));
-    system.set_clock(Arc::clone(&clock) as Arc<dyn Clock>);
+    let setup = ActorSystemSetup::empty().with_setup(ClockSetup::new(Arc::clone(&clock) as Arc<dyn Clock>));
+    let mut system = ActorSystem::with_setup("DefaultTaskExecutorSource", Arc::new(ChannelBoundary::new()), setup);
     let (tx, rx) = mpsc::channel();
     system.set_event_sink(Arc::new(ErrorChannelSink { tx }));
 
