@@ -967,12 +967,133 @@ fn point_gathers_messages_enqueued_from_other_thread_before_start() {
   // Do not call `run_until_idle()` yet: `/user` has not pointed the child actor.
   let actor = system
     .actor_of(Props::new(move || Recorder { handled: AllocArc::clone(&handled_actor) }).with_dispatcher(CALLING_ID));
-  let actor_other = actor.clone();
   let no_sender = system.dead_letters();
-  thread::spawn(move || actor_other.tell("before-start", no_sender)).join().unwrap();
+  thread::spawn(move || actor.tell("before-start", no_sender)).join().unwrap();
 
   // Now `/user` runs on the main thread and points the calling-thread child.
   system.run_until_idle();
 
   assert_eq!(*handled.lock().unwrap(), alloc::vec!["before-start"]);
+}
+
+/// If `Resume` is already queued in `mailbox.system` while another thread is
+/// inside `enqueue_classified` and triggers a nested `Mailbox::system_send`,
+/// execution of the system run must be deferred until enqueue admission exits
+/// so `Mailbox::resume` does not self-deadlock waiting on its own
+/// `calling_enqueues` count.
+#[test]
+fn deferred_admitted_system_send_does_not_deadlock_with_queued_resume() {
+  struct QueuedResumeEnqueueQueue {
+    inner: Arc<dyn MessageQueue>,
+    target: AllocArc<StdMutex<Option<ActorRef>>>,
+    trigger: AllocArc<AtomicBool>,
+    entered_enqueue: AllocArc<StdMutex<Option<mpsc::Sender<()>>>>,
+    resume_enqueued: AllocArc<StdMutex<Option<mpsc::Receiver<()>>>>,
+  }
+
+  impl MessageQueue for QueuedResumeEnqueueQueue {
+    fn enqueue_classified(&self, classified: ClassifiedEnvelope) -> Result<(), Envelope> {
+      let result = self.inner.enqueue_classified(classified);
+      if self.trigger.swap(false, Ordering::SeqCst) {
+        if let Some(tx) = self.entered_enqueue.lock().unwrap().take() {
+          let _ = tx.send(());
+        }
+        if let Some(rx) = self.resume_enqueued.lock().unwrap().take() {
+          rx.recv_timeout(dilated(Duration::from_secs(5))).expect("main thread enqueued Resume");
+        }
+        let target = self.target.lock().unwrap().clone();
+        if let Some(actor) = target {
+          let mailbox = actor.mailbox_endpoint().expect("mailbox endpoint");
+          let _ = Mailbox::system_send(mailbox, SystemMessage::Terminate);
+        }
+      }
+      result
+    }
+
+    fn enqueue(&self, envelope: Envelope) -> Result<(), Envelope> {
+      self.inner.enqueue(envelope)
+    }
+
+    fn dequeue(&self) -> Option<Envelope> {
+      self.inner.dequeue()
+    }
+
+    fn has_messages(&self) -> bool {
+      self.inner.has_messages()
+    }
+
+    fn number_of_messages(&self) -> usize {
+      self.inner.number_of_messages()
+    }
+
+    fn drain(&self) -> Vec<Envelope> {
+      self.inner.drain()
+    }
+  }
+
+  struct QueuedResumeEnqueueFactory {
+    target: AllocArc<StdMutex<Option<ActorRef>>>,
+    trigger: AllocArc<AtomicBool>,
+    entered_enqueue: AllocArc<StdMutex<Option<mpsc::Sender<()>>>>,
+    resume_enqueued: AllocArc<StdMutex<Option<mpsc::Receiver<()>>>>,
+  }
+
+  impl MessageQueueFactory for QueuedResumeEnqueueFactory {
+    fn create_queue(&self, locks: &dyn LockFactory) -> Arc<dyn MessageQueue> {
+      Arc::from(Box::new(QueuedResumeEnqueueQueue {
+        inner: Arc::from(Box::new(UnboundedQueue::new(locks)) as Box<dyn MessageQueue>),
+        target: AllocArc::clone(&self.target),
+        trigger: AllocArc::clone(&self.trigger),
+        entered_enqueue: AllocArc::clone(&self.entered_enqueue),
+        resume_enqueued: AllocArc::clone(&self.resume_enqueued),
+      }) as Box<dyn MessageQueue>)
+    }
+  }
+
+  struct NoOp;
+  impl Actor for NoOp {
+    fn receive(&mut self, _context: &mut ActorContext<'_>, _message: Message) -> Result<(), ActorError> {
+      Ok(())
+    }
+  }
+
+  const SYS_MAILBOX: &str = "deferred-sys-enqueue-mailbox";
+  let target = AllocArc::new(StdMutex::new(None));
+  let trigger = AllocArc::new(AtomicBool::new(false));
+  let (entered_tx, entered_rx) = mpsc::channel();
+  let (resume_tx, resume_rx) = mpsc::channel();
+  let factory = Arc::new(QueuedResumeEnqueueFactory {
+    target: AllocArc::clone(&target),
+    trigger: AllocArc::clone(&trigger),
+    entered_enqueue: AllocArc::new(StdMutex::new(Some(entered_tx))),
+    resume_enqueued: AllocArc::new(StdMutex::new(Some(resume_rx))),
+  });
+  let dispatchers = Dispatchers::with_defaults()
+    .with_config_if_absent(DispatcherConfig { id: String::from(CALLING_ID), kind: DispatcherKind::CallingThread });
+  let mut mailboxes = DispatchSettings::default();
+  mailboxes.set_mailbox_kind(SYS_MAILBOX, MailboxKind::Custom(factory, MailboxSemantics::Unbounded));
+  let setup = ActorSystemSetup::empty().with_setup(dispatchers).with_setup(mailboxes);
+  let mut system = ActorSystem::with_setup("CallingPerThreadDeferredSysSend", Arc::new(ChannelBoundary::new()), setup);
+
+  let actor = system.actor_of(Props::new(|| NoOp).with_dispatcher(CALLING_ID).with_mailbox(SYS_MAILBOX));
+  system.run_until_idle();
+
+  let mailbox = actor.mailbox_endpoint().expect("mailbox endpoint");
+  let no_sender = system.dead_letters();
+  *target.lock().unwrap() = Some(actor.clone());
+  assert!(mailbox.suspend(), "suspend actor");
+
+  trigger.store(true, Ordering::SeqCst);
+  let actor_s = actor.clone();
+  let sender_thread = thread::spawn(move || {
+    actor_s.tell("outer", no_sender);
+  });
+
+  entered_rx.recv_timeout(dilated(Duration::from_secs(5))).expect("outer entered enqueue_classified");
+  // Simulate T1 enqueueing Resume and pausing before reserving a run.
+  assert!(mailbox.system_enqueue(SystemMessage::Resume { cause: None }).is_ok());
+  resume_tx.send(()).expect("signal Resume enqueued");
+
+  sender_thread.join().unwrap();
+  assert!(mailbox.is_closed(), "deferred Terminate after queued Resume must close the actor without deadlocking");
 }
