@@ -428,8 +428,9 @@ pub const QUINT_PARTS_IF: &str = "${{ !cancelled() && github.event_name != 'merg
                                   needs.schedule-gate.outputs.defer != 'true')) && !(github.event_name == \
                                   'pull_request' && github.event.pull_request.draft) }}";
 pub const QUINT_IF: &str = "${{ !cancelled() && github.event_name != 'merge_group' && needs.quint-parts.result == \
-                            'success' && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || \
-                            inputs.jobs == 'quint') }}";
+                            'success' && !(github.event_name == 'pull_request' && vars.PR_CI_QUINT_MBT_MODE == 'off' \
+                            && needs.quint-parts.outputs.skip-mbt == 'true') && (github.event_name != \
+                            'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'quint') }}";
 /// Quint Verify's weekly Full cron, aligned to :37 so every gap in its cron union is 180 minutes
 /// (#2189).
 pub const QUINT_VERIFY_FULL_SCHEDULE: &str = "37 18 * * 6";

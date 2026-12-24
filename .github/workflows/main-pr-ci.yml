@@ -72,6 +72,7 @@ jobs:
           FULL_CHECK: ${{ needs.ci.outputs.full-check }}
           QUINT_SPECS: ${{ needs.ci.outputs.quint-specs }}
           QUINT_RAN: ${{ needs.ci.outputs.quint-ran }}
+          PR_CI_QUINT_MBT_MODE: ${{ vars.PR_CI_QUINT_MBT_MODE }}
           DOCS_ONLY: ${{ needs.ci.outputs.docs-only }}
           DOCS_CHECK_RESULT: ${{ needs.ci.outputs.docs-check-result }}
           MERGE_GROUP_PREFLIGHT_RESULT: ${{ needs.ci.outputs.merge-group-preflight-result }}
@@ -150,15 +151,21 @@ jobs:
               "$EVENT" "${FULL_CHECK:-<missing>}" >&2
             exit 1
           fi
-          if [[ "$QUINT_RAN" != true ]]; then
-            printf 'The quint job must run through its last step: event=%s quint-ran=%s\n' \
-              "$EVENT" "${QUINT_RAN:-<missing>}" >&2
-            exit 1
-          fi
           if [[ "$QUINT_SPECS" != false ]]; then
             printf 'A pull_request run must run quint-parts with only the mbt part (false): quint-specs=%s\n' \
               "${QUINT_SPECS:-<missing>}" >&2
             exit 1
           fi
-          printf 'event=%s docs-only=%s full-check=%s quint-specs=%s quint-ran=%s\n' \
-            "$EVENT" "${DOCS_ONLY:-false}" "$FULL_CHECK" "$QUINT_SPECS" "$QUINT_RAN"
+          if [[ "$EVENT" == pull_request && "$PR_CI_QUINT_MBT_MODE" == off ]]; then
+            reason='PR_CI_QUINT_MBT_MODE=off: pull_request quint (mbt 1/6..6/6) is temporarily suspended; QUINT_RAN check relaxed while CI_RESULT, CHECK_RESULT, FAST_GATES_RESULT, FULL_CHECK, and QUINT_SPECS remain strictly enforced. Unset PR_CI_QUINT_MBT_MODE or set it to on to restore.'
+            printf '::warning::%s\n' "$reason"
+            if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then printf '%s\n' "$reason" >> "$GITHUB_STEP_SUMMARY"; fi
+          else
+            if [[ "$QUINT_RAN" != true ]]; then
+              printf 'The quint job must run through its last step: event=%s quint-ran=%s\n' \
+                "$EVENT" "${QUINT_RAN:-<missing>}" >&2
+              exit 1
+            fi
+          fi
+          printf 'event=%s docs-only=%s full-check=%s quint-specs=%s quint-ran=%s pr-quint-mbt-mode=%s\n' \
+            "$EVENT" "${DOCS_ONLY:-false}" "$FULL_CHECK" "$QUINT_SPECS" "${QUINT_RAN:-skipped}" "${PR_CI_QUINT_MBT_MODE:-on}"

@@ -555,10 +555,13 @@ pub(super) fn gate_structural(caller: &Value) -> bool {
     && env["FULL_CHECK"] == "${{ needs.ci.outputs.full-check }}"
     && env["QUINT_RAN"] == "${{ needs.ci.outputs.quint-ran }}"
     && env["QUINT_SPECS"] == "${{ needs.ci.outputs.quint-specs }}"
+    && env["PR_CI_QUINT_MBT_MODE"] == "${{ vars.PR_CI_QUINT_MBT_MODE }}"
     && run.contains("MERGE_GROUP_PREFLIGHT_RESULT")
     && run.contains("MERGE_GROUP_TESTS_RESULT")
     && run.contains("FAST_GATES_RESULT")
     && run.contains("DOCS_CHECK_RESULT")
+    && run.contains("if [[ \"$EVENT\" == pull_request && \"$PR_CI_QUINT_MBT_MODE\" == off ]]; then")
+    && run.contains("::warning::")
     && run.contains("if [[ \"$QUINT_RAN\" != true ]]; then")
     && run.contains("if [[ \"$QUINT_SPECS\" != false ]]; then")
 }

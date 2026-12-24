@@ -2,8 +2,9 @@
 use check_domain::{
   bind, cache_write_allowed, inventory_parity,
   merge_group_gate::{
-    downstream_workflow_run_triggered, fraktor_ci_gate, issue_action, merge_group_tests_run, nextest_shards_complete,
-    reports_job, reports_run, DownstreamWorkflow, FraktorGateInput, GateVerdict, IssueAction, JobOutcome, TriggerEvent,
+    ci_quint_runs, downstream_workflow_run_triggered, fraktor_ci_gate, issue_action, merge_group_tests_run,
+    nextest_shards_complete, reports_job, reports_run, DownstreamWorkflow, FraktorGateInput, GateVerdict, IssueAction,
+    JobOutcome, PrQuintMbtMode, TriggerEvent,
   },
   release, Attempt, CheckPlan, CommitSha, EventKind, InventoryComparison, LaneAssignment, Platform, Presence, Run,
   Status,
@@ -104,6 +105,7 @@ fn fraktor_ci_gate_enforces_two_stage_merge_group_and_docs_only_contracts() {
     full_check:                   false,
     quint_ran:                    false,
     quint_specs_valid:            false,
+    pr_quint_mbt_mode:            PrQuintMbtMode::On,
     merge_group_preflight_result: JobOutcome::Success,
     merge_group_tests_result:     JobOutcome::Success,
   };
@@ -125,6 +127,60 @@ fn fraktor_ci_gate_enforces_two_stage_merge_group_and_docs_only_contracts() {
   assert_eq!(fraktor_ci_gate(docs_mg), GateVerdict::Pass);
   assert_eq!(
     fraktor_ci_gate(FraktorGateInput { docs_check_result: JobOutcome::Skipped, ..docs_mg }),
+    GateVerdict::Fail
+  );
+}
+
+#[test]
+fn pr_quint_mbt_mode_toggle_is_pr_scoped_and_relaxes_only_quint_ran() {
+  for mode in [PrQuintMbtMode::On, PrQuintMbtMode::Off] {
+    assert_eq!(ci_quint_runs(TriggerEvent::PullRequest, false, false, false, mode), mode == PrQuintMbtMode::On);
+    assert!(!ci_quint_runs(TriggerEvent::PullRequest, true, false, false, mode));
+    assert!(!ci_quint_runs(TriggerEvent::PullRequest, false, true, false, mode));
+    assert!(!ci_quint_runs(TriggerEvent::MergeGroup, false, false, false, mode));
+    assert!(!ci_quint_runs(TriggerEvent::PushMain, false, false, false, mode));
+    assert!(ci_quint_runs(TriggerEvent::Schedule, false, false, false, mode));
+    assert!(ci_quint_runs(TriggerEvent::WorkflowDispatch, false, false, true, mode));
+    assert!(!ci_quint_runs(TriggerEvent::WorkflowDispatch, false, false, false, mode));
+  }
+
+  let base_pr = FraktorGateInput {
+    event:                        TriggerEvent::PullRequest,
+    docs_only:                    false,
+    draft:                        false,
+    ci_result:                    JobOutcome::Success,
+    check_result:                 JobOutcome::Success,
+    fast_gates_result:            JobOutcome::Success,
+    docs_check_result:            JobOutcome::Skipped,
+    full_check:                   true,
+    quint_ran:                    false,
+    quint_specs_valid:            true,
+    pr_quint_mbt_mode:            PrQuintMbtMode::On,
+    merge_group_preflight_result: JobOutcome::Skipped,
+    merge_group_tests_result:     JobOutcome::Skipped,
+  };
+  assert_eq!(fraktor_ci_gate(base_pr), GateVerdict::Fail);
+  assert_eq!(fraktor_ci_gate(FraktorGateInput { quint_ran: true, ..base_pr }), GateVerdict::Pass);
+
+  let pr_off = FraktorGateInput { pr_quint_mbt_mode: PrQuintMbtMode::Off, ..base_pr };
+  assert_eq!(fraktor_ci_gate(pr_off), GateVerdict::Pass);
+  assert_eq!(fraktor_ci_gate(FraktorGateInput { quint_specs_valid: false, ..pr_off }), GateVerdict::Fail);
+  assert_eq!(fraktor_ci_gate(FraktorGateInput { full_check: false, ..pr_off }), GateVerdict::Fail);
+  for bad in [JobOutcome::Failure, JobOutcome::Cancelled, JobOutcome::Skipped] {
+    assert_eq!(fraktor_ci_gate(FraktorGateInput { ci_result: bad, ..pr_off }), GateVerdict::Fail);
+    assert_eq!(fraktor_ci_gate(FraktorGateInput { check_result: bad, ..pr_off }), GateVerdict::Fail);
+    assert_eq!(fraktor_ci_gate(FraktorGateInput { fast_gates_result: bad, ..pr_off }), GateVerdict::Fail);
+  }
+  for non_pr in [TriggerEvent::PushMain, TriggerEvent::WorkflowDispatch, TriggerEvent::Schedule] {
+    assert_eq!(fraktor_ci_gate(FraktorGateInput { event: non_pr, ..pr_off }), GateVerdict::Fail);
+  }
+  assert_eq!(
+    fraktor_ci_gate(FraktorGateInput {
+      event: TriggerEvent::MergeGroup,
+      merge_group_preflight_result: JobOutcome::Skipped,
+      merge_group_tests_result: JobOutcome::Success,
+      ..pr_off
+    }),
     GateVerdict::Fail
   );
 }

@@ -17,7 +17,29 @@ const QUINT_MBT_CMD: &str = "PATH=\"$PWD/node_modules/.bin:$PATH\" cargo run --l
 const SELECTION_CHECK_CMD: &str =
   "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- replay-pool --check-selection";
 const VERIFY_EVIDENCE_CMD: &str = "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- mbt-trace-evidence --evidence \"$RUNNER_TEMP/mbt-trace-evidence.jsonl\" --root . --job quint --shard \"$QUINT_SHARD/$QUINT_SHARDS\" --lists \"$RUNNER_TEMP/mbt-test-lists\"";
+const QUINT_PARTS_CMD: &str = "python3 scripts/ci_quint_parts.py --event \"$EVENT\" --base-ref \"$BASE_REF\" --merge-group-base \"$MERGE_GROUP_BASE\" --pr-mbt-mode \"$PR_CI_QUINT_MBT_MODE\"";
 const RAN_OUTPUT_CMD: &str = "echo \"ran=true\" | tee -a \"$GITHUB_OUTPUT\"";
+
+/// Enforces `quint-parts`'s outputs and fail-closed `PR_CI_QUINT_MBT_MODE` plumbing into
+/// `scripts/ci_quint_parts.py`.
+pub(super) fn quint_parts_structural(job: &Value) -> bool {
+  let Some(steps) = job["steps"].as_array() else { return false };
+  let outputs = &job["outputs"];
+  let outputs_ok = outputs["matrix"] == "${{ steps.choose.outputs.matrix }}"
+    && outputs["specs"] == "${{ steps.choose.outputs.specs }}"
+    && outputs["skip-mbt"] == "${{ steps.choose.outputs.skip-mbt }}";
+  let choose_ok = steps.iter().any(|s| {
+    s["id"] == "choose"
+      && s.get("if").is_none()
+      && s.get("continue-on-error").is_none()
+      && s["env"]["EVENT"] == "${{ github.event_name }}"
+      && s["env"]["BASE_REF"] == "${{ github.base_ref }}"
+      && s["env"]["MERGE_GROUP_BASE"] == "${{ github.event.merge_group.base_sha }}"
+      && s["env"]["PR_CI_QUINT_MBT_MODE"] == "${{ vars.PR_CI_QUINT_MBT_MODE }}"
+      && exact_single_command(s, QUINT_PARTS_CMD)
+  });
+  outputs_ok && choose_ok
+}
 
 /// Enforces the `quint` job's reviewed steps, ordering, env bindings, and fail-closed
 /// invariants without whole-step YAML SHA-256 digests (#1983).

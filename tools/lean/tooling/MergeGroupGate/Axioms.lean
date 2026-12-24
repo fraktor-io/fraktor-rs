@@ -14,10 +14,13 @@ import MergeGroupGate
 #print axioms MergeGroupGate.nextest_skipped_shard_rejected
 #print axioms MergeGroupGate.merge_group_quint_verify_gate_requires_changes_and_skip
 #print axioms MergeGroupGate.pr_ready_fraktor_gate_requires_quint
+#print axioms MergeGroupGate.pr_ready_fraktor_gate_off_relaxes_only_quint_ran
 #print axioms MergeGroupGate.pr_ready_quint_verify_gate_requires_pr_success
 #print axioms MergeGroupGate.pr_ready_quint_verify_gate_requires_full_success
 #print axioms MergeGroupGate.pr_ready_quint_skipped_fails_closed
 #print axioms MergeGroupGate.pr_ready_runs_ci_quint
+#print axioms MergeGroupGate.pr_ready_skips_ci_quint_when_off
+#print axioms MergeGroupGate.non_pr_ci_quint_ignores_pr_mbt_mode
 #print axioms MergeGroupGate.pr_ready_runs_quint_verify_pr
 #print axioms MergeGroupGate.push_main_runs_no_ci_quint
 #print axioms MergeGroupGate.schedule_runs_ci_quint
