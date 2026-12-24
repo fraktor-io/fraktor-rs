@@ -17,7 +17,7 @@
 //! The order of the stages that `Quarantined` and the tables for compression take through an inbound
 //! connection: tests over the wire and the replay of `specs/remote_quarantine_notice.qnt`.
 
-use std::{cell::RefCell, collections::BTreeSet, rc::Rc, result};
+use std::{cell::RefCell, collections::BTreeSet, path::Path, rc::Rc, result};
 
 use fraktor_actor_kernel_domain::actor::Address;
 use fraktor_remote_kernel::kernel::{
@@ -37,6 +37,7 @@ use fraktor_remote_kernel_domain::{
 };
 use fraktor_remote_port::RemoteSerializerPort;
 use fraktor_remote_testkit::{FakeClock, FakeTimer};
+use fraktor_testkit_itf::replay::{ItfRunner, ReplayDriver, ReplayMode, StepView};
 use quint_connect::{
   runner::{run_test, Config, RunConfig},
   Driver, Result, State, Step,
@@ -336,24 +337,12 @@ impl PartialEq for ComparedState {
   }
 }
 
-impl State<NoticeDriver> for ComparedState {
-  fn from_driver(driver: &NoticeDriver) -> Result<Self> {
-    let state = driver.system.association.state();
-    let observed = Observed {
-      peer: state.peer_uid().unwrap_or(0),
-      retired: state.retired().clone(),
-      outcome: driver.outcome.to_owned(),
-    };
-    Ok(Self { observed, log: Some(driver.log.clone()) })
-  }
-}
-
-fn pick<'de, T: Deserialize<'de>>(step: &Step, name: &str) -> T {
-  let value = step.nondet_picks.get(name).unwrap_or_else(|| panic!("the step picks no `{name}`"));
+fn pick<'de, T: Deserialize<'de>>(step: &dyn StepView, name: &str) -> T {
+  let value = step.nondet_pick(name).unwrap_or_else(|| panic!("the step picks no `{name}`"));
   T::deserialize(value.clone()).expect("a UID or a target")
 }
 
-fn stream(step: &Step, name: &str) -> StreamId {
+fn stream(step: &dyn StepView, name: &str) -> StreamId {
   match pick::<String>(step, name).as_str() {
     | "control" => StreamId::Control,
     | "ordinary" => StreamId::Ordinary,
@@ -375,11 +364,11 @@ fn outcome_of(received: &Received) -> &'static str {
   }
 }
 
-impl Driver for NoticeDriver {
+impl ReplayDriver for NoticeDriver {
   type State = ComparedState;
 
-  fn step(&mut self, step: &Step) -> Result {
-    let action = step.action_taken.as_str();
+  fn step(&mut self, step: &dyn StepView) -> Result {
+    let action = step.action_taken();
     self.log.actions.borrow_mut().insert(action.to_owned());
     action.clone_into(&mut self.log.action.borrow_mut());
     self.outcome = match action {
@@ -413,25 +402,58 @@ impl Driver for NoticeDriver {
     };
     Ok(())
   }
+
+  fn observe_state(&self) -> Result<Self::State> {
+    let state = self.system.association.state();
+    let observed = Observed {
+      peer: state.peer_uid().unwrap_or(0),
+      retired: state.retired().clone(),
+      outcome: self.outcome.to_owned(),
+    };
+    Ok(ComparedState { observed, log: Some(self.log.clone()) })
+  }
 }
 
-/// Replays the walks that start with the action `init` of the spec.
+impl State<NoticeDriver> for ComparedState {
+  fn from_driver(driver: &NoticeDriver) -> Result<Self> {
+    driver.observe_state()
+  }
+}
+
+impl Driver for NoticeDriver {
+  type State = ComparedState;
+
+  fn step(&mut self, step: &Step) -> Result {
+    ReplayDriver::step(self, step)
+  }
+}
+
+/// Replays the walks that start with the action `init` of the spec using `FRAKTOR_MBT_MODE`.
 fn replay(init: &str) -> (Result<()>, Log) {
   let log = Log::default();
   let driver = NoticeDriver { system: System::new(), outcome: "none", log: log.clone() };
-  let config = Config {
-    test_name: format!("remote_quarantine_notice {init}"),
-    gen_config: RunConfig {
-      spec: "specs/remote_quarantine_notice.qnt".into(),
-      main: None,
-      init: Some(init.to_owned()),
-      step: None,
-      max_samples: Some(200),
-      max_steps: Some(20),
-      seed: "0x446".to_owned(),
+  let outcome = match ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") {
+    | ReplayMode::Cache => {
+      let entry_id = format!("remote_quarantine_notice/{init}");
+      ItfRunner::replay_entry(Path::new(env!("CARGO_MANIFEST_DIR")), &entry_id, driver)
+    },
+    | ReplayMode::Live => {
+      let config = Config {
+        test_name: format!("remote_quarantine_notice {init}"),
+        gen_config: RunConfig {
+          spec: "specs/remote_quarantine_notice.qnt".into(),
+          main: None,
+          init: Some(init.to_owned()),
+          step: None,
+          max_samples: Some(200),
+          max_steps: Some(20),
+          seed: "0x446".to_owned(),
+        },
+      };
+      run_test(driver, config)
     },
   };
-  (run_test(driver, config), log)
+  (outcome, log)
 }
 
 #[test]

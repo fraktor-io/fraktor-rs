@@ -22,6 +22,7 @@ extern crate fraktor_actor;
 use std::{
   collections::VecDeque,
   num::NonZeroUsize,
+  path::Path,
   result,
   sync::{Arc, Mutex},
 };
@@ -39,6 +40,7 @@ use fraktor_stream_kernel::kernel::{
   substream::sink::SubSink,
 };
 use fraktor_stream_kernel_domain::port::PortPhase;
+use fraktor_testkit_itf::replay::{ItfRunner, ReplayConfig, ReplayDriver, ReplayMode, StepView};
 use quint_connect::{
   runner::{run_test, Config, Config as TestRunner, RunConfig, TestConfig},
   Config as DriverConfig, Driver, Result, State, Step,
@@ -478,25 +480,23 @@ impl Probe {
 
 struct FlattenDriver(Probe);
 
-impl Driver for FlattenDriver {
+impl ReplayDriver for FlattenDriver {
   type State = Observed;
 
-  fn config() -> DriverConfig {
-    DriverConfig { state: &[], nondet: &["lastAction"] }
+  fn config() -> ReplayConfig {
+    ReplayConfig { state: &[], nondet: &["lastAction"] }
   }
 
-  fn step(&mut self, step: &Step) -> Result {
-    match step.action_taken.as_str() {
+  fn step(&mut self, step: &dyn StepView) -> Result {
+    match step.action_taken() {
       | "Init" => self.0 = Probe::new(false, 2),
       | action => self.0.drive(action),
     }
     Ok(())
   }
-}
 
-impl State<FlattenDriver> for Observed {
-  fn from_driver(driver: &FlattenDriver) -> Result<Self> {
-    let probe = &driver.0;
+  fn observe_state(&self) -> Result<Self::State> {
+    let probe = &self.0;
     let ids = probe.active();
     let slot = |i: usize| ids.get(i).map_or(0, |id| probe.sources[*id].kind);
     let requested = |i: usize| ids.get(i).is_some_and(|id| probe.sources[*id].state.lock().unwrap().requested);
@@ -506,7 +506,7 @@ impl State<FlattenDriver> for Observed {
     let output = probe.graph.port_state(1);
     let signals = probe.signals.lock().unwrap();
     let cancelled = output.in_closed && !signals.completed && !signals.failed;
-    Ok(Self {
+    Ok(Observed {
       concat_order_mode: i64::from(probe.ordered),
       slot0: slot(0),
       slot1: slot(1),
@@ -529,15 +529,48 @@ impl State<FlattenDriver> for Observed {
   }
 }
 
-/// Replays the named run of the spec.
+impl Driver for FlattenDriver {
+  type State = Observed;
+
+  fn config() -> DriverConfig {
+    <Self as ReplayDriver>::config().into()
+  }
+
+  fn step(&mut self, step: &Step) -> Result {
+    ReplayDriver::step(self, step)
+  }
+}
+
+impl State<FlattenDriver> for Observed {
+  fn from_driver(driver: &FlattenDriver) -> Result<Self> {
+    driver.observe_state()
+  }
+}
+
+/// Replays the named run of the spec using `FRAKTOR_MBT_MODE`.
 fn replay_run(run: &str) -> (Result<()>, SharedLog) {
   let log = SharedLog::default();
   let driver = LoggedDriver::over_every_walk(FlattenDriver(Probe::new(false, 2)), &log);
-  let config = TestRunner {
-    test_name: run.into(),
-    gen_config: TestConfig { spec: SPEC.into(), main: None, test: run.into(), max_samples: Some(1), seed: SEED.into() },
+  let outcome = match ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") {
+    | ReplayMode::Cache => {
+      let entry_id = format!("substream_flatten_concat/{run}");
+      ItfRunner::replay_entry(Path::new(env!("CARGO_MANIFEST_DIR")), &entry_id, driver)
+    },
+    | ReplayMode::Live => {
+      let config = TestRunner {
+        test_name: run.into(),
+        gen_config: TestConfig {
+          spec: SPEC.into(),
+          main: None,
+          test: run.into(),
+          max_samples: Some(1),
+          seed: SEED.into(),
+        },
+      };
+      run_test(driver, config)
+    },
   };
-  (run_test(driver, config), log)
+  (outcome, log)
 }
 
 #[test]
@@ -565,19 +598,26 @@ fn flatten_runs_replay_on_stage() {
 fn flatten_walks_replay_on_stage() {
   let log = SharedLog::default();
   let driver = LoggedDriver::over_every_walk(FlattenDriver(Probe::new(false, 2)), &log);
-  let config = Config {
-    test_name: "substream_flatten_concat step".into(),
-    gen_config: RunConfig {
-      spec: SPEC.into(),
-      main: None,
-      init: None,
-      step: Some("step".into()),
-      max_samples: Some(4000),
-      max_steps: Some(16),
-      seed: SEED.into(),
+  let outcome = match ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") {
+    | ReplayMode::Cache => {
+      ItfRunner::replay_entry(Path::new(env!("CARGO_MANIFEST_DIR")), "substream_flatten_concat/step", driver)
+    },
+    | ReplayMode::Live => {
+      let config = Config {
+        test_name: "substream_flatten_concat step".into(),
+        gen_config: RunConfig {
+          spec: SPEC.into(),
+          main: None,
+          init: None,
+          step: Some("step".into()),
+          max_samples: Some(4000),
+          max_steps: Some(16),
+          seed: SEED.into(),
+        },
+      };
+      run_test(driver, config)
     },
   };
-  let outcome = run_test(driver, config);
   let expected = [
     "AddPendingFutureSource",
     "AttachSubSinkSource",

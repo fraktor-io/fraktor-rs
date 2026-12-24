@@ -30,6 +30,7 @@ spin = { version = "0.9", default-features = false, features = ["spin_mutex"] }
 fraktor-actor = { path = "../../actor/bundle" }
 fraktor-persistence-testkit = { path = "../testkit" }
 fraktor-testkit-typed = { path = "../../actor/testkit-typed" }
+fraktor-testkit-itf = { workspace = true }
 quint-connect = "0.1.2"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"

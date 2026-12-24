@@ -21,6 +21,7 @@ use std::{
   cell::RefCell,
   collections::{BTreeSet, VecDeque},
   mem::take,
+  path::Path,
   rc::Rc,
   result,
 };
@@ -39,6 +40,7 @@ use fraktor_remote_kernel_domain::{
 };
 use fraktor_remote_port::{RemoteSerializerPort, RemoteTransportPort};
 use fraktor_remote_testkit::{FakeClock, FakeTimer};
+use fraktor_testkit_itf::replay::{ItfRunner, ReplayDriver, ReplayMode, StepView};
 use quint_connect::{
   runner::{run_test, Config, RunConfig},
   Driver, Result, State, Step,
@@ -636,17 +638,11 @@ impl PartialEq for ComparedState {
   }
 }
 
-impl State<WireDriver> for ComparedState {
-  fn from_driver(driver: &WireDriver) -> Result<Self> {
-    Ok(Self { observed: driver.observed(), log: Some(driver.log.clone()) })
-  }
-}
-
-impl Driver for WireDriver {
+impl ReplayDriver for WireDriver {
   type State = ComparedState;
 
-  fn step(&mut self, step: &Step) -> Result {
-    let action = step.action_taken.as_str();
+  fn step(&mut self, step: &dyn StepView) -> Result {
+    let action = step.action_taken();
     self.log.actions.borrow_mut().insert(action.to_owned());
     action.clone_into(&mut self.log.action.borrow_mut());
     "none".clone_into(&mut self.outcome);
@@ -665,7 +661,7 @@ impl Driver for WireDriver {
         assert_eq!(self.receiver.receive(StreamId::Control, &frame), expected);
       },
       | "sendMessage" => {
-        let manifest = step.nondet_picks.get("manifest").expect("the step picks a manifest");
+        let manifest = step.nondet_pick("manifest").expect("the step picks a manifest");
         self.send(String::deserialize(manifest.clone())?);
       },
       | "receiveMessage" => self.receive_message(),
@@ -673,24 +669,52 @@ impl Driver for WireDriver {
     }
     Ok(())
   }
+
+  fn observe_state(&self) -> Result<Self::State> {
+    Ok(ComparedState { observed: self.observed(), log: Some(self.log.clone()) })
+  }
 }
 
-/// Replays the walks that start with the action `init` of the spec.
+impl State<WireDriver> for ComparedState {
+  fn from_driver(driver: &WireDriver) -> Result<Self> {
+    driver.observe_state()
+  }
+}
+
+impl Driver for WireDriver {
+  type State = ComparedState;
+
+  fn step(&mut self, step: &Step) -> Result {
+    ReplayDriver::step(self, step)
+  }
+}
+
+/// Replays the walks that start with the action `init` of the spec using `FRAKTOR_MBT_MODE`.
 fn replay(kind: TableKind, init: &str) -> (Result<()>, Log) {
   let log = Log::default();
-  let config = Config {
-    test_name: format!("remote_compression_wire {kind:?} {init}"),
-    gen_config: RunConfig {
-      spec: "specs/remote_compression_wire.qnt".into(),
-      main: None,
-      init: Some(init.to_owned()),
-      step: None,
-      max_samples: Some(200),
-      max_steps: Some(25),
-      seed: "0x451".to_owned(),
+  let driver = WireDriver::new(kind, log.clone());
+  let outcome = match ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") {
+    | ReplayMode::Cache => {
+      let entry_id = format!("remote_compression_wire/{init}");
+      ItfRunner::replay_entry(Path::new(env!("CARGO_MANIFEST_DIR")), &entry_id, driver)
+    },
+    | ReplayMode::Live => {
+      let config = Config {
+        test_name: format!("remote_compression_wire {kind:?} {init}"),
+        gen_config: RunConfig {
+          spec: "specs/remote_compression_wire.qnt".into(),
+          main: None,
+          init: Some(init.to_owned()),
+          step: None,
+          max_samples: Some(200),
+          max_steps: Some(25),
+          seed: "0x451".to_owned(),
+        },
+      };
+      run_test(driver, config)
     },
   };
-  (run_test(WireDriver::new(kind, log.clone()), config), log)
+  (outcome, log)
 }
 
 #[test]

@@ -24,6 +24,7 @@ fraktor-actor.workspace = true
 fraktor-actor-adaptor-std.workspace = true
 fraktor-actor-port.workspace = true
 fraktor-testkit.workspace = true
+fraktor-testkit-itf.workspace = true
 quint-connect = "0.1.2"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"

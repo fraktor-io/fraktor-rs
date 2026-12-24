@@ -28,6 +28,7 @@ use fraktor_persistence_port::{
   journal::{JournalError, JournalRecord, WriterUuid},
   snapshot::SnapshotError,
 };
+use fraktor_testkit_itf::replay::{ReplayConfig, ReplayDriver, StepView};
 use quint_connect::{Config, Driver, Result, State, Step};
 use serde::{Deserialize, Serialize};
 
@@ -187,15 +188,15 @@ fn event() -> JournalRecord {
   }
 }
 
-impl Driver for Retention {
+impl ReplayDriver for Retention {
   type State = Stored;
 
-  fn config() -> Config {
-    Config { state: &[], nondet: &["lastAction"] }
+  fn config() -> ReplayConfig {
+    ReplayConfig { state: &[], nondet: &["lastAction"] }
   }
 
-  fn step(&mut self, step: &Step) -> Result {
-    match step.action_taken.as_str() {
+  fn step(&mut self, step: &dyn StepView) -> Result {
+    match step.action_taken() {
       | "Init" => *self = Self::default(),
       | "Configure" => {
         let criteria =
@@ -211,11 +212,9 @@ impl Driver for Retention {
     }
     Ok(())
   }
-}
 
-impl State<Retention> for Stored {
-  fn from_driver(driver: &Retention) -> Result<Self> {
-    let requests = driver.requests.iter().map(|request| match request {
+  fn observe_state(&self) -> Result<Self::State> {
+    let requests = self.requests.iter().map(|request| match request {
       | PersistenceCommand::DeleteMessages { to_sequence_nr, .. } => {
         Request { kind: "events".into(), bound: *to_sequence_nr }
       },
@@ -224,13 +223,31 @@ impl State<Retention> for Stored {
       },
       | other => panic!("not a deletion: {other:?}"),
     });
-    Ok(Self {
-      events_deleted_to: driver.events_deleted_to,
-      snapshots: driver.snapshots.clone(),
+    Ok(Stored {
+      events_deleted_to: self.events_deleted_to,
+      snapshots: self.snapshots.clone(),
       requests: requests.collect(),
-      recommended: driver.actor.as_ref().is_some_and(PersistentActor::snapshot_recommended),
-      recovering: driver.actor.as_ref().is_some_and(|actor| matches!(actor.phase(), EffectorPhase::Recovering { .. })),
+      recommended: self.actor.as_ref().is_some_and(PersistentActor::snapshot_recommended),
+      recovering: self.actor.as_ref().is_some_and(|actor| matches!(actor.phase(), EffectorPhase::Recovering { .. })),
     })
+  }
+}
+
+impl Driver for Retention {
+  type State = Stored;
+
+  fn config() -> Config {
+    <Self as ReplayDriver>::config().into()
+  }
+
+  fn step(&mut self, step: &Step) -> Result {
+    ReplayDriver::step(self, step)
+  }
+}
+
+impl State<Retention> for Stored {
+  fn from_driver(driver: &Retention) -> Result<Self> {
+    driver.observe_state()
   }
 }
 

@@ -36,6 +36,7 @@ use fraktor_stream_kernel::{
     supervision::SupervisionDecider,
   },
 };
+use fraktor_testkit_itf::replay::{ReplayConfig, ReplayDriver, StepView};
 use quint_connect::{Config, Driver, Result as QuintResult, State, Step};
 use serde::{Deserialize, Serialize};
 
@@ -228,15 +229,15 @@ impl UserPanics {
   }
 }
 
-impl Driver for UserPanics {
+impl ReplayDriver for UserPanics {
   type State = Observation;
 
-  fn config() -> Config {
-    Config { state: &[], nondet: &["lastAction"] }
+  fn config() -> ReplayConfig {
+    ReplayConfig { state: &[], nondet: &["lastAction"] }
   }
 
-  fn step(&mut self, step: &Step) -> QuintResult {
-    match step.action_taken.as_str() {
+  fn step(&mut self, step: &dyn StepView) -> QuintResult {
+    match step.action_taken() {
       | "Init" => self.0 = Some(Graph::new(pick(step, "ordered"), pick(step, "stops"))),
       | "Push" => self.graph().push(pick(step, "how")),
       | "Wake" => self.graph().wake(pick(step, "id"), pick(step, "how")),
@@ -245,12 +246,28 @@ impl Driver for UserPanics {
     }
     Ok(())
   }
+
+  fn observe_state(&self) -> QuintResult<Self::State> {
+    let graph = self.0.as_ref().expect("Init comes first");
+    Ok(graph.seen.lock().expect("observation").clone())
+  }
+}
+
+impl Driver for UserPanics {
+  type State = Observation;
+
+  fn config() -> Config {
+    <Self as ReplayDriver>::config().into()
+  }
+
+  fn step(&mut self, step: &Step) -> QuintResult {
+    ReplayDriver::step(self, step)
+  }
 }
 
 impl State<UserPanics> for Observation {
   fn from_driver(driver: &UserPanics) -> QuintResult<Self> {
-    let graph = driver.0.as_ref().expect("Init comes first");
-    Ok(graph.seen.lock().expect("observation").clone())
+    driver.observe_state()
   }
 }
 

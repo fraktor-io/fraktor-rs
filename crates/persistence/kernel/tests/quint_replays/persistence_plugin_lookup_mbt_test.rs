@@ -51,6 +51,7 @@ use fraktor_persistence_kernel::{
   extension::{Persistence, PersistenceSetup, PluginSettings},
 };
 use fraktor_testkit::fraktorspec::FraktorSpec;
+use fraktor_testkit_itf::replay::{ReplayConfig, ReplayDriver, ReplayMode, StepView};
 use quint_connect::{Config, Driver, Result as QuintResult, State, Step};
 use serde::{Deserialize, Serialize};
 
@@ -196,7 +197,7 @@ struct Walk {
 }
 
 impl Walk {
-  fn start(init: &Step) -> Self {
+  fn start(init: &dyn StepView) -> Self {
     let created = Created::default();
     let ids = |name| pick::<Vec<String>>(init, name);
     let (journals, stores) = (ids("autoJournals"), ids("autoStores"));
@@ -285,30 +286,46 @@ fn kind_of(action: &str) -> &'static str {
 #[derive(Default)]
 struct PluginLookup(Option<Walk>);
 
-impl Driver for PluginLookup {
+impl ReplayDriver for PluginLookup {
   type State = Shown;
 
-  fn config() -> Config {
-    Config { state: &["s"], nondet: &[] }
+  fn config() -> ReplayConfig {
+    ReplayConfig { state: &["s"], nondet: &[] }
   }
 
-  fn step(&mut self, step: &Step) -> QuintResult {
-    if step.action_taken == "init" {
+  fn step(&mut self, step: &dyn StepView) -> QuintResult {
+    if step.action_taken() == "init" {
       self.0 = Some(Walk::start(step));
       return Ok(());
     }
     let walk = self.0.as_mut().expect("a walk begins with init");
-    let kind = kind_of(&step.action_taken);
+    let kind = kind_of(step.action_taken());
     let id = if kind == "extension" { String::new() } else { pick(step, "id") };
     walk.look_up(kind, id);
     walk.collect();
     Ok(())
   }
+
+  fn observe_state(&self) -> QuintResult<Self::State> {
+    Ok(self.0.as_ref().expect("a walk begins with init").shown.clone())
+  }
+}
+
+impl Driver for PluginLookup {
+  type State = Shown;
+
+  fn config() -> Config {
+    <Self as ReplayDriver>::config().into()
+  }
+
+  fn step(&mut self, step: &Step) -> QuintResult {
+    ReplayDriver::step(self, step)
+  }
 }
 
 impl State<PluginLookup> for Shown {
   fn from_driver(driver: &PluginLookup) -> QuintResult<Self> {
-    Ok(driver.0.as_ref().expect("a walk begins with init").shown.clone())
+    driver.observe_state()
   }
 }
 
@@ -320,8 +337,9 @@ fn follow(step: &str, count: usize) -> Result<usize, String> {
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn plugins_are_looked_up_as_the_contract_says() {
+  let min_states = if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Live { 300 } else { 1 };
   let states = follow("settledStep", 300).unwrap_or_else(|difference| panic!("{difference}"));
-  assert!(states > 300, "the walks have no lookup");
+  assert!(states > min_states, "the walks have no lookup");
 }
 
 /// Each broken version of the contract differs from the extension at the broken step,

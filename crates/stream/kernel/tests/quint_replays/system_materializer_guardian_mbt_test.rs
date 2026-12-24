@@ -45,6 +45,7 @@ use fraktor_stream_kernel::kernel::{
   stage::{CreateContext, StageLogic},
   traversal::NotUsed,
 };
+use fraktor_testkit_itf::replay::{ReplayConfig, ReplayDriver, StepView};
 use quint_connect::{Config, Driver, Result as QuintResult, State, Step};
 use serde::{Deserialize, Serialize};
 
@@ -367,21 +368,15 @@ impl GuardianDriver {
   }
 }
 
-impl State<GuardianDriver> for GuardianState {
-  fn from_driver(driver: &GuardianDriver) -> QuintResult<Self> {
-    Ok(driver.harness.as_ref().expect("initialized").observe())
-  }
-}
-
-impl Driver for GuardianDriver {
+impl ReplayDriver for GuardianDriver {
   type State = GuardianState;
 
-  fn config() -> Config {
-    Config { state: &[], nondet: &["lastAction"] }
+  fn config() -> ReplayConfig {
+    ReplayConfig { state: &[], nondet: &["lastAction"] }
   }
 
-  fn step(&mut self, step: &Step) -> QuintResult {
-    match step.action_taken.as_str() {
+  fn step(&mut self, step: &dyn StepView) -> QuintResult {
+    match step.action_taken() {
       | "Init" => self.harness = Some(GuardianHarness::new(self.pooled)),
       | "CreateAdditional" => self.harness.as_mut().expect("initialized").create_additional(),
       | "CreateContextMat" => self.harness.as_mut().expect("initialized").create_context_mat(),
@@ -395,6 +390,28 @@ impl Driver for GuardianDriver {
       | other => panic!("unexpected action {other}"),
     }
     Ok(())
+  }
+
+  fn observe_state(&self) -> QuintResult<Self::State> {
+    Ok(self.harness.as_ref().expect("initialized").observe())
+  }
+}
+
+impl State<GuardianDriver> for GuardianState {
+  fn from_driver(driver: &GuardianDriver) -> QuintResult<Self> {
+    driver.observe_state()
+  }
+}
+
+impl Driver for GuardianDriver {
+  type State = GuardianState;
+
+  fn config() -> Config {
+    <Self as ReplayDriver>::config().into()
+  }
+
+  fn step(&mut self, step: &Step) -> QuintResult {
+    ReplayDriver::step(self, step)
   }
 }
 

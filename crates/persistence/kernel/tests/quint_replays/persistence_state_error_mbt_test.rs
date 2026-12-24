@@ -18,6 +18,7 @@
 //! and all non-conflict error variants.
 
 use fraktor_persistence_port::durable_state::DurableStateError;
+use fraktor_testkit_itf::replay::{ReplayConfig, ReplayDriver, StepView};
 use quint_connect::{Config, Driver, Result, State, Step};
 use serde::{Deserialize, Serialize};
 
@@ -63,15 +64,15 @@ fn build_other_variant(kind: &str) -> DurableStateError {
 #[derive(Default)]
 struct StateError(Option<DurableStateError>);
 
-impl Driver for StateError {
+impl ReplayDriver for StateError {
   type State = Output;
 
-  fn config() -> Config {
-    Config { state: &[], nondet: &["lastAction"] }
+  fn config() -> ReplayConfig {
+    ReplayConfig { state: &[], nondet: &["lastAction"] }
   }
 
-  fn step(&mut self, step: &Step) -> Result {
-    self.0 = match step.action_taken.as_str() {
+  fn step(&mut self, step: &dyn StepView) -> Result {
+    self.0 = match step.action_taken() {
       | "Init" => None,
       | "ClassifyConflict" => {
         Some(DurableStateError::RevisionConflict { expected: pick(step, "exp"), actual: pick(step, "act") })
@@ -81,11 +82,27 @@ impl Driver for StateError {
     };
     Ok(())
   }
+
+  fn observe_state(&self) -> Result<Self::State> {
+    Ok(observe(self.0.as_ref()))
+  }
+}
+
+impl Driver for StateError {
+  type State = Output;
+
+  fn config() -> Config {
+    <Self as ReplayDriver>::config().into()
+  }
+
+  fn step(&mut self, step: &Step) -> Result {
+    ReplayDriver::step(self, step)
+  }
 }
 
 impl State<StateError> for Output {
   fn from_driver(driver: &StateError) -> Result<Self> {
-    Ok(observe(driver.0.as_ref()))
+    driver.observe_state()
   }
 }
 

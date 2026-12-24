@@ -23,6 +23,7 @@ use fraktor_persistence_kernel::journal::{
   protocol::{NonPersistentRepr, PersistentEnvelope, WriteMessages, WriteResponse},
   JournalSettings,
 };
+use fraktor_testkit_itf::replay::{ReplayConfig, ReplayDriver, StepView};
 use quint_connect::{Config, Driver, Result as QuintResult, State, Step};
 use serde::{Deserialize, Serialize};
 
@@ -112,15 +113,15 @@ impl Writes {
   }
 }
 
-impl Driver for Writes {
+impl ReplayDriver for Writes {
   type State = Answers;
 
-  fn config() -> Config {
-    Config { state: &[], nondet: &["lastAction"] }
+  fn config() -> ReplayConfig {
+    ReplayConfig { state: &[], nondet: &["lastAction"] }
   }
 
-  fn step(&mut self, step: &Step) -> QuintResult {
-    match step.action_taken.as_str() {
+  fn step(&mut self, step: &dyn StepView) -> QuintResult {
+    match step.action_taken() {
       | "Init" => *self = Self::start(pick(step, "ordered")),
       | "Write" => self.write(pick(step, "deferred"), pick(step, "bypass")),
       | "Finish" => self.finish(pick(step, "number"), pick(step, "succeeds")),
@@ -130,11 +131,27 @@ impl Driver for Writes {
     self.settle();
     Ok(())
   }
+
+  fn observe_state(&self) -> QuintResult<Self::State> {
+    Ok(self.answers.clone())
+  }
+}
+
+impl Driver for Writes {
+  type State = Answers;
+
+  fn config() -> Config {
+    <Self as ReplayDriver>::config().into()
+  }
+
+  fn step(&mut self, step: &Step) -> QuintResult {
+    ReplayDriver::step(self, step)
+  }
 }
 
 impl State<Writes> for Answers {
   fn from_driver(driver: &Writes) -> QuintResult<Self> {
-    Ok(driver.answers.clone())
+    driver.observe_state()
   }
 }
 

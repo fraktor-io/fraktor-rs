@@ -2,12 +2,15 @@
 
 //! Replays `specs/edge_gateway_proxy.qnt` on `EdgeGatewayProxy` talking to `EdgeClientBridge`.
 
+use std::path::Path;
+
 use fraktor_edge_domain::{offline::EdgeOfflinePolicy, session::EdgeSessionState, EdgeProfile};
 use fraktor_edge_kernel::{
   message::{EdgeActorId, EdgeMessage, EdgeTellOutcome},
   EdgeClientBridge, EdgeGatewayProxy,
 };
 use fraktor_edge_port::{frame::EdgeFrameKind, EdgeLinkError, EdgeLinkPort};
+use fraktor_testkit_itf::replay::{ItfRunner, ReplayDriver, ReplayMode, StepView};
 use quint_connect::{
   runner::{run_test, Config, RunConfig},
   Driver, Result, State, Step,
@@ -126,12 +129,12 @@ impl ProxyDriver {
   }
 }
 
-impl Driver for ProxyDriver {
+impl ReplayDriver for ProxyDriver {
   type State = Observed;
 
-  fn step(&mut self, step: &Step) -> Result {
+  fn step(&mut self, step: &dyn StepView) -> Result {
     self.last_outcome = "ok";
-    match step.action_taken.as_str() {
+    match step.action_taken() {
       | init if init.starts_with("init") => *self = Self::new(policy_pick(step)?),
       | "attach" => {
         self.dial()?;
@@ -189,41 +192,62 @@ impl Driver for ProxyDriver {
       "both ends count the same credits",
     )
   }
-}
 
-impl State<ProxyDriver> for Observed {
-  fn from_driver(driver: &ProxyDriver) -> Result<Self> {
-    Ok(Self {
-      state: state_name(driver.gateway.state()),
-      credits: i64::from(driver.gateway.credits().available()),
-      queued: i64::try_from(driver.gateway.queued_messages())?,
-      received: i64::try_from(driver.received)?,
-      last_received: i64::from(driver.last_received),
-      last_target: i64::from(driver.last_target),
-      dropped: i64::try_from(driver.dropped)?,
-      dead_lettered: i64::try_from(driver.dead_lettered)?,
-      last_outcome: driver.last_outcome.to_owned(),
+  fn observe_state(&self) -> Result<Self::State> {
+    Ok(Observed {
+      state: state_name(self.gateway.state()),
+      credits: i64::from(self.gateway.credits().available()),
+      queued: i64::try_from(self.gateway.queued_messages())?,
+      received: i64::try_from(self.received)?,
+      last_received: i64::from(self.last_received),
+      last_target: i64::from(self.last_target),
+      dropped: i64::try_from(self.dropped)?,
+      dead_lettered: i64::try_from(self.dead_lettered)?,
+      last_outcome: self.last_outcome.to_owned(),
     })
   }
 }
 
-/// Replays the walks that start with the action `init` of the spec.
+impl Driver for ProxyDriver {
+  type State = Observed;
+
+  fn step(&mut self, step: &Step) -> Result {
+    ReplayDriver::step(self, step)
+  }
+}
+
+impl State<ProxyDriver> for Observed {
+  fn from_driver(driver: &ProxyDriver) -> Result<Self> {
+    driver.observe_state()
+  }
+}
+
+/// Replays the walks that start with the action `init` of the spec using `FRAKTOR_MBT_MODE`.
 fn replay(init: &str) -> (Result<()>, SharedLog) {
   let log = SharedLog::default();
   let driver = LoggedDriver::over_every_walk(ProxyDriver::new(EdgeOfflinePolicy::DropNewest), &log);
-  let config = Config {
-    test_name: format!("edge_gateway_proxy {init}"),
-    gen_config: RunConfig {
-      spec: SPEC.to_string(),
-      main: None,
-      init: Some(init.to_string()),
-      step: None,
-      max_samples: Some(SAMPLES),
-      max_steps: Some(STEPS),
-      seed: SEED.to_string(),
+  let outcome = match ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") {
+    | ReplayMode::Cache => {
+      let entry_id = format!("edge_gateway_proxy/{init}");
+      ItfRunner::replay_entry(Path::new(env!("CARGO_MANIFEST_DIR")), &entry_id, driver)
+    },
+    | ReplayMode::Live => {
+      let config = Config {
+        test_name: format!("edge_gateway_proxy {init}"),
+        gen_config: RunConfig {
+          spec: SPEC.to_string(),
+          main: None,
+          init: Some(init.to_string()),
+          step: None,
+          max_samples: Some(SAMPLES),
+          max_steps: Some(STEPS),
+          seed: SEED.to_string(),
+        },
+      };
+      run_test(driver, config)
     },
   };
-  (run_test(driver, config), log)
+  (outcome, log)
 }
 
 #[test]

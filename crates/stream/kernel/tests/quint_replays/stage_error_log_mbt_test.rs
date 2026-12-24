@@ -31,6 +31,7 @@ use fraktor_stream_kernel::kernel::{
   stage_actor::StreamSupervisor,
   traversal::NotUsed,
 };
+use fraktor_testkit_itf::replay::{ReplayConfig, ReplayDriver, StepView};
 use quint_connect::{Config, Driver, Result as QuintResult, State, Step};
 use serde::{Deserialize, Serialize};
 
@@ -259,15 +260,15 @@ impl Logs {
   }
 }
 
-impl Driver for Logs {
+impl ReplayDriver for Logs {
   type State = Observation;
 
-  fn config() -> Config {
-    Config { state: &[], nondet: &["lastAction"] }
+  fn config() -> ReplayConfig {
+    ReplayConfig { state: &[], nondet: &["lastAction"] }
   }
 
-  fn step(&mut self, step: &Step) -> QuintResult {
-    match step.action_taken.as_str() {
+  fn step(&mut self, step: &dyn StepView) -> QuintResult {
+    match step.action_taken() {
       | "Init" => self.0 = Some(Run::new(&pick::<String>(step, "level"), pick(step, "stopThrows"))),
       | "Start" => self.run().start(pick(step, "how")),
       | "Pull" => self.run().pull(pick(step, "how")),
@@ -279,11 +280,27 @@ impl Driver for Logs {
     self.run().system.run_until_idle();
     Ok(())
   }
+
+  fn observe_state(&self) -> QuintResult<Self::State> {
+    Ok(self.0.as_ref().expect("Init comes first").observe())
+  }
+}
+
+impl Driver for Logs {
+  type State = Observation;
+
+  fn config() -> Config {
+    <Self as ReplayDriver>::config().into()
+  }
+
+  fn step(&mut self, step: &Step) -> QuintResult {
+    ReplayDriver::step(self, step)
+  }
 }
 
 impl State<Logs> for Observation {
   fn from_driver(driver: &Logs) -> QuintResult<Self> {
-    Ok(driver.0.as_ref().expect("Init comes first").observe())
+    driver.observe_state()
   }
 }
 

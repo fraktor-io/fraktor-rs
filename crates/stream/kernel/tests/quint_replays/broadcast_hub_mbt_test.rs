@@ -23,6 +23,7 @@
 use std::io::Error;
 
 use fraktor_stream_kernel::kernel::hub::broadcast::{BroadcastHub, BroadcastHubSource};
+use fraktor_testkit_itf::replay::{ReplayConfig, ReplayDriver, StepView};
 use quint_connect::{Config, Driver, Result as QuintResult, State, Step};
 use serde::{Deserialize, Serialize};
 
@@ -74,14 +75,14 @@ impl Harness {
   }
 }
 
-impl Driver for Harness {
+impl ReplayDriver for Harness {
   type State = Shown;
 
-  fn config() -> Config {
-    Config { state: &["shown"], nondet: &["lastAction"] }
+  fn config() -> ReplayConfig {
+    ReplayConfig { state: &["shown"], nondet: &["lastAction"] }
   }
 
-  fn step(&mut self, step: &Step) -> QuintResult {
+  fn step(&mut self, step: &dyn StepView) -> QuintResult {
     let (action, who, count): (String, _, _) = (pick(step, "name"), pick(step, "who"), pick(step, "count"));
     if action == "opened" {
       *self = Self::new(who, count);
@@ -89,11 +90,27 @@ impl Driver for Harness {
     }
     self.0.apply(&action, who, count).map_err(|reason| Error::other(reason).into())
   }
+
+  fn observe_state(&self) -> QuintResult<Self::State> {
+    Ok(self.observe())
+  }
+}
+
+impl Driver for Harness {
+  type State = Shown;
+
+  fn config() -> Config {
+    <Self as ReplayDriver>::config().into()
+  }
+
+  fn step(&mut self, step: &Step) -> QuintResult {
+    ReplayDriver::step(self, step)
+  }
 }
 
 impl State<Harness> for Shown {
   fn from_driver(harness: &Harness) -> QuintResult<Self> {
-    Ok(harness.observe())
+    harness.observe_state()
   }
 }
 

@@ -39,6 +39,7 @@ use fraktor_persistence_port::{
   registry::{ErasedDurableStateStore, ErasedJournal, ErasedReadJournal, ErasedSnapshotStore},
   PersistencePluginId, PersistencePluginRegistry,
 };
+use fraktor_testkit_itf::replay::{ReplayConfig, ReplayDriver, StepView};
 use quint_connect::{Config, Driver as QuintDriver, Result as QuintResult, State, Step};
 use serde::{Deserialize, Serialize};
 
@@ -645,11 +646,11 @@ fn record_redeliveries(driver: &mut Driver, tick: RedeliveryTick<String, String>
   driver.del_last_outcome = if driver.del_redelivered_ids.is_empty() { idle.into() } else { sent.into() };
 }
 
-fn step_delivery_action(driver: &mut Driver, step: &Step) {
+fn step_delivery_action(driver: &mut Driver, step: &dyn StepView) {
   driver.del_delivered_id = 0;
   driver.del_redelivered_ids.clear();
   driver.del_warned_ids.clear();
-  match step.action_taken.as_str() {
+  match step.action_taken() {
     | "DeliverMsg" => match driver.delivery.deliver("dest-a".into(), |id| format!("m-{id}"), driver.del_now) {
       | Ok(Some(sent)) => {
         driver.del_delivered_id = sent.delivery_id;
@@ -704,8 +705,8 @@ fn step_delivery_action(driver: &mut Driver, step: &Step) {
   }
 }
 
-fn apply_action(driver: &mut Driver, step: &Step) {
-  match step.action_taken.as_str() {
+fn apply_action(driver: &mut Driver, step: &dyn StepView) {
+  match step.action_taken() {
     | "Init" => {},
     | "GetState" => step_get(driver, pick(step, "registry")),
     | "StartGet" => step_start_get(driver),
@@ -751,22 +752,38 @@ fn apply_action(driver: &mut Driver, step: &Step) {
   }
 }
 
+impl ReplayDriver for Driver {
+  type State = Observation;
+
+  fn config() -> ReplayConfig {
+    ReplayConfig { state: &[], nondet: &["lastAction"] }
+  }
+
+  fn step(&mut self, step: &dyn StepView) -> QuintResult {
+    apply_action(self, step);
+    Ok(())
+  }
+
+  fn observe_state(&self) -> QuintResult<Self::State> {
+    Ok(observe(self))
+  }
+}
+
 impl QuintDriver for Driver {
   type State = Observation;
 
   fn config() -> Config {
-    Config { state: &[], nondet: &["lastAction"] }
+    <Self as ReplayDriver>::config().into()
   }
 
   fn step(&mut self, step: &Step) -> QuintResult {
-    apply_action(self, step);
-    Ok(())
+    ReplayDriver::step(self, step)
   }
 }
 
 impl State<Driver> for Observation {
   fn from_driver(driver: &Driver) -> QuintResult<Self> {
-    Ok(observe(driver))
+    driver.observe_state()
   }
 }
 

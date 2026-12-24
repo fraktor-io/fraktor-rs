@@ -41,6 +41,7 @@ use fraktor_stream_kernel::{
     supervision::SupervisionDecider,
   },
 };
+use fraktor_testkit_itf::replay::{ReplayConfig, ReplayDriver, StepView};
 use quint_connect::{Config, Driver, Result as QuintResult, State, Step};
 use serde::{Deserialize, Serialize};
 
@@ -262,15 +263,15 @@ impl Graph {
 #[derive(Default)]
 struct Replay(Option<Graph>);
 
-impl Driver for Replay {
+impl ReplayDriver for Replay {
   type State = Observation;
 
-  fn config() -> Config {
-    Config { state: &[], nondet: &["lastAction"] }
+  fn config() -> ReplayConfig {
+    ReplayConfig { state: &[], nondet: &["lastAction"] }
   }
 
-  fn step(&mut self, step: &Step) -> QuintResult {
-    match step.action_taken.as_str() {
+  fn step(&mut self, step: &dyn StepView) -> QuintResult {
+    match step.action_taken() {
       | "Init" => {
         let mode: String = pick(step, "mode");
         let stops: bool = pick(step, "stops");
@@ -283,11 +284,27 @@ impl Driver for Replay {
     }
     Ok(())
   }
+
+  fn observe_state(&self) -> QuintResult<Self::State> {
+    Ok(self.0.as_ref().expect("graph").observe())
+  }
+}
+
+impl Driver for Replay {
+  type State = Observation;
+
+  fn config() -> Config {
+    <Self as ReplayDriver>::config().into()
+  }
+
+  fn step(&mut self, step: &Step) -> QuintResult {
+    ReplayDriver::step(self, step)
+  }
 }
 
 impl State<Replay> for Observation {
   fn from_driver(driver: &Replay) -> QuintResult<Self> {
-    Ok(driver.0.as_ref().expect("graph").observe())
+    driver.observe_state()
   }
 }
 

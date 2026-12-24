@@ -37,6 +37,7 @@ use fraktor_persistence_kernel::{
   journal::AsyncWriteJournal,
 };
 use fraktor_persistence_testkit::dilated;
+use fraktor_testkit_itf::replay::{ReplayConfig, ReplayDriver as ItfReplayDriver, StepView};
 use quint_connect::{Config, Driver, Result, State, Step};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
@@ -139,15 +140,15 @@ impl ReplayDriver for Pooled {
   const PATIENCE: Option<Duration> = Some(PATIENCE);
 }
 
-impl Driver for Pooled {
+impl ItfReplayDriver for Pooled {
   type State = Live;
 
-  fn config() -> Config {
-    Config { state: &[], nondet: &["lastAction"] }
+  fn config() -> ReplayConfig {
+    ReplayConfig { state: &[], nondet: &["lastAction"] }
   }
 
-  fn step(&mut self, step: &Step) -> Result {
-    match step.action_taken.as_str() {
+  fn step(&mut self, step: &dyn StepView) -> Result {
+    match step.action_taken() {
       | "Init" => {},
       | "Send" => {
         self.sent += 1;
@@ -159,16 +160,32 @@ impl Driver for Pooled {
     }
     Ok(())
   }
-}
 
-impl State<Pooled> for Live {
-  fn from_driver(driver: &Pooled) -> Result<Self> {
-    let (journal, log) = (driver.journal.clone(), driver.log.clone());
-    Ok(Self(Box::new(move || Seen {
+  fn observe_state(&self) -> Result<Self::State> {
+    let (journal, log) = (self.journal.clone(), self.log.clone());
+    Ok(Live(Box::new(move || Seen {
       log: log.entries.lock().expect("log").clone(),
       journal: journal.stored_ids(),
       held: log.held.lock().expect("held").clone(),
     })))
+  }
+}
+
+impl Driver for Pooled {
+  type State = Live;
+
+  fn config() -> Config {
+    <Self as ItfReplayDriver>::config().into()
+  }
+
+  fn step(&mut self, step: &Step) -> Result {
+    ItfReplayDriver::step(self, step)
+  }
+}
+
+impl State<Pooled> for Live {
+  fn from_driver(driver: &Pooled) -> Result<Self> {
+    driver.observe_state()
   }
 }
 

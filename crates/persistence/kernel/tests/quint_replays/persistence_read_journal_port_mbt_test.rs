@@ -32,7 +32,7 @@ use fraktor_persistence_port::{
   registry::{ErasedDurableStateStore, ErasedJournal, ErasedReadJournal, ErasedSnapshotStore},
   PersistencePluginId, PersistencePluginRegistry, PortFuture,
 };
-use quint_connect::Step;
+use fraktor_testkit_itf::replay::StepView;
 use serde::{Deserialize, Serialize};
 
 use crate::{
@@ -237,7 +237,7 @@ fn events(rows: Vec<ReadJournalEnvelope>) -> Vec<u64> {
 }
 
 impl Route {
-  fn query(self, journal: &Journal, step: &Step) -> Result<Vec<u64>, ReadJournalError> {
+  fn query(self, journal: &Journal, step: &dyn StepView) -> Result<Vec<u64>, ReadJournalError> {
     let kind: String = pick(step, "kind");
     let (low, high, limit): (u64, u64, usize) = (pick(step, "low"), pick(step, "high"), pick(step, "cap"));
     let tag = String::from("red");
@@ -339,8 +339,8 @@ impl Subject for Subjected {
   type Output = Output;
   type Route = Route;
 
-  fn call(&mut self, route: Route, step: &Step) -> Output {
-    let (status, rows) = match step.action_taken.as_str() {
+  fn call(&mut self, route: Route, step: &dyn StepView) -> Output {
+    let (status, rows) = match step.action_taken() {
       | "Init" => ("idle", vec![]),
       | "Cancel" => {
         self.cancel(route);

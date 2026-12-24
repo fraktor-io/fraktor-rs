@@ -19,7 +19,7 @@
 mod support {
   mod quint_replay;
 
-  pub(super) use quint_replay::{drive, Picks, Replayed};
+  pub(super) use quint_replay::{drive, is_cache_mode, replay_cached, Picks, Replayed};
 }
 
 use std::{cell::Cell, collections::BTreeSet, rc::Rc};
@@ -31,7 +31,7 @@ use fraktor_remote_kernel::kernel::{
 };
 use quint_connect::runner::{run_test, Config, RunConfig};
 use serde_json::{json, Value};
-use support::{drive, Picks, Replayed};
+use support::{drive, is_cache_mode, replay_cached, Picks, Replayed};
 
 /// Available until the test says otherwise.
 struct SharedDetector(Rc<Cell<bool>>);
@@ -161,7 +161,9 @@ fn config(step: &str) -> Config<RunConfig> {
 fn remote_subscriptions_match_quint_spec() {
   let expected = ["change", "init", "reap"];
   let (driver, log) = drive("step", Harness::new());
-  assert_eq!(log.assert_followed(run_test(driver, config("step"))), expected.map(str::to_owned).into());
+  let outcome =
+    if is_cache_mode() { replay_cached(driver, "remote_subscriptions/step") } else { run_test(driver, config("step")) };
+  assert_eq!(log.assert_followed(outcome), expected.map(str::to_owned).into());
 }
 
 /// Every walk below also takes one broken action. The replay must stop there, and only on what the
@@ -176,6 +178,8 @@ fn remote_subscriptions_reject_each_mutant() {
     ("mutantTellsOneWatcherStep", "tellsOneWatcher", ["terminated"]),
   ] {
     let (driver, log) = drive(step, Harness::new());
-    log.assert_rejected(run_test(driver, config(step)), &[action], &governed);
+    let entry_id = format!("remote_subscriptions/{step}");
+    let outcome = if is_cache_mode() { replay_cached(driver, &entry_id) } else { run_test(driver, config(step)) };
+    log.assert_rejected(outcome, &[action], &governed);
   }
 }

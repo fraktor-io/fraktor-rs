@@ -18,7 +18,7 @@
 //! origin is checked, and delivered only after (#446, #1471). Ids are resolved on the ordinary stream
 //! only.
 
-use std::{cell::RefCell, collections::BTreeSet, mem::take, rc::Rc};
+use std::{cell::RefCell, collections::BTreeSet, mem::take, path::Path, rc::Rc};
 
 use fraktor_actor_kernel_domain::actor::Address;
 use fraktor_remote_kernel::kernel::{
@@ -37,6 +37,7 @@ use fraktor_remote_kernel_domain::{
 };
 use fraktor_remote_port::RemoteSerializerPort;
 use fraktor_remote_testkit::{FakeClock, FakeTimer};
+use fraktor_testkit_itf::replay::{ItfRunner, ReplayDriver, ReplayMode, StepView};
 use quint_connect::{
   runner::{run_test, Config, RunConfig},
   Driver, Result as ReplayResult, State, Step,
@@ -315,26 +316,14 @@ impl PartialEq for ComparedState {
   }
 }
 
-impl State<DeserializationDriver> for ComparedState {
-  fn from_driver(driver: &DeserializationDriver) -> ReplayResult<Self> {
-    let state = driver.receiver.association.state();
-    let observed = Observed {
-      known: state.peer_uid().is_some(),
-      quarantined: state.retired().contains(&PEER),
-      observation: driver.observation.clone(),
-    };
-    Ok(Self { observed, log: Some(driver.log.clone()) })
-  }
-}
-
-impl Driver for DeserializationDriver {
+impl ReplayDriver for DeserializationDriver {
   type State = ComparedState;
 
-  fn step(&mut self, step: &Step) -> ReplayResult {
-    let action = step.action_taken.as_str();
+  fn step(&mut self, step: &dyn StepView) -> ReplayResult {
+    let action = step.action_taken();
     self.log.actions.borrow_mut().insert(action.to_owned());
     action.clone_into(&mut self.log.action.borrow_mut());
-    let pick = |name: &str| step.nondet_picks.get(name).expect("the step picks a value").clone();
+    let pick = |name: &str| step.nondet_pick(name).expect("the step picks a value").clone();
     let origin = || match String::deserialize(pick("origin")).expect("an origin").as_str() {
       | "peer" => PEER,
       | "stranger" => STRANGER,
@@ -377,26 +366,59 @@ impl Driver for DeserializationDriver {
     };
     Ok(())
   }
+
+  fn observe_state(&self) -> ReplayResult<Self::State> {
+    let state = self.receiver.association.state();
+    let observed = Observed {
+      known: state.peer_uid().is_some(),
+      quarantined: state.retired().contains(&PEER),
+      observation: self.observation.clone(),
+    };
+    Ok(ComparedState { observed, log: Some(self.log.clone()) })
+  }
 }
 
-/// Replays the walks that start with the action `init` of the spec.
+impl State<DeserializationDriver> for ComparedState {
+  fn from_driver(driver: &DeserializationDriver) -> ReplayResult<Self> {
+    driver.observe_state()
+  }
+}
+
+impl Driver for DeserializationDriver {
+  type State = ComparedState;
+
+  fn step(&mut self, step: &Step) -> ReplayResult {
+    ReplayDriver::step(self, step)
+  }
+}
+
+/// Replays the walks that start with the action `init` of the spec using `FRAKTOR_MBT_MODE`.
 fn replay(init: &str) -> (ReplayResult<()>, Log) {
   let log = Log::default();
   let driver =
     DeserializationDriver { receiver: Receiver::new(), observation: Observation::default(), log: log.clone() };
-  let config = Config {
-    test_name: format!("remote_inbound_deserialization {init}"),
-    gen_config: RunConfig {
-      spec: "specs/remote_inbound_deserialization.qnt".into(),
-      main: None,
-      init: Some(init.to_owned()),
-      step: None,
-      max_samples: Some(200),
-      max_steps: Some(20),
-      seed: "0x1471".to_owned(),
+  let outcome = match ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") {
+    | ReplayMode::Cache => {
+      let entry_id = format!("remote_inbound_deserialization/{init}");
+      ItfRunner::replay_entry(Path::new(env!("CARGO_MANIFEST_DIR")), &entry_id, driver)
+    },
+    | ReplayMode::Live => {
+      let config = Config {
+        test_name: format!("remote_inbound_deserialization {init}"),
+        gen_config: RunConfig {
+          spec: "specs/remote_inbound_deserialization.qnt".into(),
+          main: None,
+          init: Some(init.to_owned()),
+          step: None,
+          max_samples: Some(200),
+          max_steps: Some(20),
+          seed: "0x1471".to_owned(),
+        },
+      };
+      run_test(driver, config)
     },
   };
-  (run_test(driver, config), log)
+  (outcome, log)
 }
 
 #[test]

@@ -2,12 +2,15 @@
 
 //! Replays `specs/edge_session.qnt` on `EdgeClientBridge` talking to `EdgeGatewayProxy`.
 
+use std::path::Path;
+
 use fraktor_edge_domain::{offline::EdgeOfflinePolicy, session::EdgeSessionState, EdgeProfile};
 use fraktor_edge_kernel::{
   message::{EdgeActorId, EdgeMessage, EdgeTellOutcome},
   EdgeClientBridge, EdgeGatewayProxy,
 };
 use fraktor_edge_port::{frame::EdgeFrameKind, EdgeLinkError, EdgeLinkPort};
+use fraktor_testkit_itf::replay::{ItfRunner, ReplayDriver, ReplayMode, StepView};
 use quint_connect::{
   runner::{run_test, Config, RunConfig},
   Driver, Result, State, Step,
@@ -153,9 +156,9 @@ impl SessionDriver {
     Ok(())
   }
 
-  fn take(&mut self, step: &Step) -> Result {
+  fn take(&mut self, step: &dyn StepView) -> Result {
     self.last_outcome = "ok";
-    match step.action_taken.as_str() {
+    match step.action_taken() {
       | init if init.starts_with("init") => *self = Self::new(policy_pick(step)?),
       | "connect" => self.client.connect(&self.clock, &mut self.timer)?,
       | "openLink" => {
@@ -215,10 +218,10 @@ impl SessionDriver {
   }
 }
 
-impl Driver for SessionDriver {
+impl ReplayDriver for SessionDriver {
   type State = Observed;
 
-  fn step(&mut self, step: &Step) -> Result {
+  fn step(&mut self, step: &dyn StepView) -> Result {
     let armed = self.timer.0;
     self.take(step)?;
     if self.timer.0 != armed {
@@ -229,43 +232,64 @@ impl Driver for SessionDriver {
       "both ends count the same credits",
     )
   }
-}
 
-impl State<SessionDriver> for Observed {
-  fn from_driver(driver: &SessionDriver) -> Result<Self> {
-    Ok(Self {
-      state: state_name(driver.client.state()),
-      credits: i64::from(driver.client.credits().available()),
-      queued: i64::try_from(driver.client.queued_messages())?,
-      delivered: i64::try_from(driver.delivered)?,
-      last_delivered: i64::from(driver.last_delivered),
-      dropped: i64::try_from(driver.dropped)?,
-      refused: i64::try_from(driver.refused)?,
-      undelivered: i64::try_from(driver.undelivered)?,
-      pongs: i64::from(driver.client.pong_count()),
-      armed_ms: i64::try_from(driver.armed_ms)?,
-      last_outcome: driver.last_outcome.to_owned(),
+  fn observe_state(&self) -> Result<Self::State> {
+    Ok(Observed {
+      state: state_name(self.client.state()),
+      credits: i64::from(self.client.credits().available()),
+      queued: i64::try_from(self.client.queued_messages())?,
+      delivered: i64::try_from(self.delivered)?,
+      last_delivered: i64::from(self.last_delivered),
+      dropped: i64::try_from(self.dropped)?,
+      refused: i64::try_from(self.refused)?,
+      undelivered: i64::try_from(self.undelivered)?,
+      pongs: i64::from(self.client.pong_count()),
+      armed_ms: i64::try_from(self.armed_ms)?,
+      last_outcome: self.last_outcome.to_owned(),
     })
   }
 }
 
-/// Replays the walks that start with the action `init` of the spec.
+impl Driver for SessionDriver {
+  type State = Observed;
+
+  fn step(&mut self, step: &Step) -> Result {
+    ReplayDriver::step(self, step)
+  }
+}
+
+impl State<SessionDriver> for Observed {
+  fn from_driver(driver: &SessionDriver) -> Result<Self> {
+    driver.observe_state()
+  }
+}
+
+/// Replays the walks that start with the action `init` of the spec using `FRAKTOR_MBT_MODE`.
 fn replay(init: &str) -> (Result<()>, SharedLog) {
   let log = SharedLog::default();
   let driver = LoggedDriver::over_every_walk(SessionDriver::new(EdgeOfflinePolicy::DropNewest), &log);
-  let config = Config {
-    test_name: format!("edge_session {init}"),
-    gen_config: RunConfig {
-      spec: SPEC.to_string(),
-      main: None,
-      init: Some(init.to_string()),
-      step: None,
-      max_samples: Some(SAMPLES),
-      max_steps: Some(STEPS),
-      seed: SEED.to_string(),
+  let outcome = match ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") {
+    | ReplayMode::Cache => {
+      let entry_id = format!("edge_session/{init}");
+      ItfRunner::replay_entry(Path::new(env!("CARGO_MANIFEST_DIR")), &entry_id, driver)
+    },
+    | ReplayMode::Live => {
+      let config = Config {
+        test_name: format!("edge_session {init}"),
+        gen_config: RunConfig {
+          spec: SPEC.to_string(),
+          main: None,
+          init: Some(init.to_string()),
+          step: None,
+          max_samples: Some(SAMPLES),
+          max_steps: Some(STEPS),
+          seed: SEED.to_string(),
+        },
+      };
+      run_test(driver, config)
     },
   };
-  (run_test(driver, config), log)
+  (outcome, log)
 }
 
 #[test]

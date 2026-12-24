@@ -18,6 +18,7 @@
 
 use std::fmt::Debug;
 
+use fraktor_testkit_itf::replay::{ReplayConfig, ReplayDriver, StepView};
 use quint_connect::{Config, Driver, Result, State, Step};
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 
@@ -31,7 +32,7 @@ pub(crate) trait Subject {
   type Route: Routes;
   type Output: Clone + Debug + DeserializeOwned + PartialEq + Serialize;
 
-  fn call(&mut self, route: Self::Route, step: &Step) -> Self::Output;
+  fn call(&mut self, route: Self::Route, step: &dyn StepView) -> Self::Output;
 }
 
 /// Each route owns its subject with its own storage, so no route sees what another one wrote.
@@ -46,20 +47,36 @@ impl<S: Subject> AllRoutes<S> {
   }
 }
 
+impl<S: Subject> ReplayDriver for AllRoutes<S> {
+  type State = Agreed<S::Output>;
+
+  fn config() -> ReplayConfig {
+    ReplayConfig { state: &[], nondet: &["lastAction"] }
+  }
+
+  fn step(&mut self, step: &dyn StepView) -> Result {
+    let answers: Vec<_> =
+      self.subjects.iter_mut().map(|(route, subject)| (*route, subject.call(*route, step))).collect();
+    let agreed = answers.windows(2).all(|pair| pair[0].1 == pair[1].1);
+    assert!(agreed, "the routes disagree after {}: {answers:?}", step.action_taken());
+    self.output = answers.into_iter().next().map(|(_, output)| output);
+    Ok(())
+  }
+
+  fn observe_state(&self) -> Result<Self::State> {
+    Ok(Agreed(self.output.clone().expect("a route answered a step")))
+  }
+}
+
 impl<S: Subject> Driver for AllRoutes<S> {
   type State = Agreed<S::Output>;
 
   fn config() -> Config {
-    Config { state: &[], nondet: &["lastAction"] }
+    <Self as ReplayDriver>::config().into()
   }
 
   fn step(&mut self, step: &Step) -> Result {
-    let answers: Vec<_> =
-      self.subjects.iter_mut().map(|(route, subject)| (*route, subject.call(*route, step))).collect();
-    let agreed = answers.windows(2).all(|pair| pair[0].1 == pair[1].1);
-    assert!(agreed, "the routes disagree after {}: {answers:?}", step.action_taken);
-    self.output = answers.into_iter().next().map(|(_, output)| output);
-    Ok(())
+    ReplayDriver::step(self, step)
   }
 }
 
@@ -70,6 +87,6 @@ pub(crate) struct Agreed<O>(O);
 
 impl<S: Subject> State<AllRoutes<S>> for Agreed<S::Output> {
   fn from_driver(driver: &AllRoutes<S>) -> Result<Self> {
-    Ok(Self(driver.output.clone().expect("a route answered a step")))
+    driver.observe_state()
   }
 }

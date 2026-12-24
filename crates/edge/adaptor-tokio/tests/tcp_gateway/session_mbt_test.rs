@@ -6,11 +6,12 @@
 //! happens. The device cannot see the queue, the credit, or the state of the gateway, so they are not
 //! compared here. `EdgeGatewaySession` is compared with the same spec in full by its own replay.
 
-use std::{io, mem};
+use std::{io, mem, path::Path};
 
 use fraktor_edge_domain::offline::EdgeOfflinePolicy;
 use fraktor_edge_kernel::message::{EdgeActorId, EdgeMessage};
 use fraktor_edge_port::frame::{EdgeFrame, EdgeFrameKind};
+use fraktor_testkit_itf::replay::{ItfRunner, ReplayDriver, ReplayMode, StepView};
 use quint_connect::{
   runner::{run_test, Config, RunConfig},
   Driver, Result, State, Step,
@@ -56,8 +57,8 @@ struct SocketDriver {
   runtime: Runtime,
 }
 
-fn pick<T: DeserializeOwned>(step: &Step, name: &str) -> Result<T> {
-  let pick = step.nondet_picks.get(name).ok_or_else(|| io::Error::other(format!("the step picks no `{name}`")))?;
+fn pick<T: DeserializeOwned>(step: &dyn StepView, name: &str) -> Result<T> {
+  let pick = step.nondet_pick(name).ok_or_else(|| io::Error::other(format!("the step picks no `{name}`")))?;
   Ok(T::deserialize(pick.clone())?)
 }
 
@@ -99,8 +100,8 @@ impl SocketDriver {
   }
 
   /// Lets one side act, waits until the gateway is done, and counts what arrived.
-  async fn act(&mut self, step: &Step) -> Result {
-    let action = step.action_taken.as_str();
+  async fn act(&mut self, step: &dyn StepView) -> Result {
+    let action = step.action_taken();
     let host = self.host.as_mut().ok_or_else(|| io::Error::other("no gateway runs"))?;
     if action == "connect" {
       self.device = Some(RawDevice::new(host.raw_connection().await));
@@ -142,8 +143,8 @@ impl SocketDriver {
   }
 
   /// Lets the device act and read. Returns it if the connection goes on.
-  async fn act_on(&mut self, mut device: RawDevice, step: &Step) -> Result<Option<RawDevice>> {
-    match step.action_taken.as_str() {
+  async fn act_on(&mut self, mut device: RawDevice, step: &dyn StepView) -> Result<Option<RawDevice>> {
+    match step.action_taken() {
       | "connect" => device.greet(pick(step, "credit")?).await,
       | "deviceTell" => device.send(EdgeFrameKind::Data, &MESSAGE).await,
       | "pingFew" => {
@@ -165,7 +166,7 @@ impl SocketDriver {
       | other => return Err(io::Error::other(format!("the driver does not know the action `{other}`")).into()),
     }
     let ends = ["breakUnexpected", "breakOversized", "closeLink", "stop"];
-    if ends.contains(&step.action_taken.as_str()) {
+    if ends.contains(&step.action_taken()) {
       self.arrived.extend(device.read_to_end().await);
       return Ok(None);
     }
@@ -195,12 +196,12 @@ impl Drop for SocketDriver {
   }
 }
 
-impl Driver for SocketDriver {
+impl ReplayDriver for SocketDriver {
   type State = Observed;
 
-  fn step(&mut self, step: &Step) -> Result {
+  fn step(&mut self, step: &dyn StepView) -> Result {
     let runtime = self.runtime.handle().clone();
-    match step.action_taken.as_str() {
+    match step.action_taken() {
       | init if init.starts_with("init") => {
         self.policy = match pick::<String>(step, "chosen")?.as_str() {
           | "dropOldest" => EdgeOfflinePolicy::DropOldest,
@@ -226,31 +227,52 @@ impl Driver for SocketDriver {
       | other => Err(io::Error::other(format!("the action `{other}` needs a device")).into()),
     }
   }
+
+  fn observe_state(&self) -> Result<Self::State> {
+    Ok(self.observed.clone())
+  }
+}
+
+impl Driver for SocketDriver {
+  type State = Observed;
+
+  fn step(&mut self, step: &Step) -> Result {
+    ReplayDriver::step(self, step)
+  }
 }
 
 impl State<SocketDriver> for Observed {
   fn from_driver(driver: &SocketDriver) -> Result<Self> {
-    Ok(driver.observed.clone())
+    driver.observe_state()
   }
 }
 
-/// Replays the walks that start with the action `init` of the spec.
+/// Replays the walks that start with the action `init` of the spec using `FRAKTOR_MBT_MODE`.
 fn replay(init: &str) -> (Result<()>, SharedLog) {
   let log = SharedLog::default();
   let driver = LoggedDriver::over_every_walk(SocketDriver::new(), &log);
-  let config = Config {
-    test_name: format!("edge_gateway_session over sockets {init}"),
-    gen_config: RunConfig {
-      spec: SPEC.to_string(),
-      main: None,
-      init: Some(init.to_string()),
-      step: Some("socketStep".to_string()),
-      max_samples: Some(SAMPLES),
-      max_steps: Some(STEPS),
-      seed: SEED.to_string(),
+  let outcome = match ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") {
+    | ReplayMode::Cache => {
+      let entry_id = format!("edge_gateway_session_socket/{init}");
+      ItfRunner::replay_entry(Path::new(env!("CARGO_MANIFEST_DIR")), &entry_id, driver)
+    },
+    | ReplayMode::Live => {
+      let config = Config {
+        test_name: format!("edge_gateway_session over sockets {init}"),
+        gen_config: RunConfig {
+          spec: SPEC.to_string(),
+          main: None,
+          init: Some(init.to_string()),
+          step: Some("socketStep".to_string()),
+          max_samples: Some(SAMPLES),
+          max_steps: Some(STEPS),
+          seed: SEED.to_string(),
+        },
+      };
+      run_test(driver, config)
     },
   };
-  (run_test(driver, config), log)
+  (outcome, log)
 }
 
 #[test]

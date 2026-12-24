@@ -21,6 +21,7 @@ use std::num::NonZeroU64;
 use fraktor_persistence_domain::effector::EffectorPhase;
 use fraktor_persistence_kernel::lifecycle::{PersistenceConfig, PersistenceOutcome, PersistentActor};
 use fraktor_persistence_port::journal::WriterUuid;
+use fraktor_testkit_itf::replay::{ReplayConfig, ReplayDriver, StepView};
 use quint_connect::{Config, Driver, Result, State, Step};
 use serde::{Deserialize, Serialize};
 
@@ -73,15 +74,15 @@ impl Recovering {
   }
 }
 
-impl Driver for Recovering {
+impl ReplayDriver for Recovering {
   type State = Stash;
 
-  fn config() -> Config {
-    Config { state: &[], nondet: &["lastAction"] }
+  fn config() -> ReplayConfig {
+    ReplayConfig { state: &[], nondet: &["lastAction"] }
   }
 
-  fn step(&mut self, step: &Step) -> Result {
-    match step.action_taken.as_str() {
+  fn step(&mut self, step: &dyn StepView) -> Result {
+    match step.action_taken() {
       | "Init" => *self = Self::default(),
       | "UseDefault" => self.configure(PersistenceConfig::typed("p1".into())),
       | "UseClassicDefault" => self.configure(PersistenceConfig::new("p1".into())),
@@ -102,18 +103,34 @@ impl Driver for Recovering {
     }
     Ok(())
   }
+
+  fn observe_state(&self) -> Result<Self::State> {
+    Ok(Stash {
+      configured: self.actor.is_some(),
+      unbounded: self.unbounded,
+      stopped: self.actor.as_ref().is_some_and(|actor| actor.phase() == EffectorPhase::Stopped),
+      capacity: self.capacity,
+      stashed: self.actor.as_ref().map_or(0, |actor| actor.stashed_len() as u64),
+      overflowed: self.overflowed,
+    })
+  }
+}
+
+impl Driver for Recovering {
+  type State = Stash;
+
+  fn config() -> Config {
+    <Self as ReplayDriver>::config().into()
+  }
+
+  fn step(&mut self, step: &Step) -> Result {
+    ReplayDriver::step(self, step)
+  }
 }
 
 impl State<Recovering> for Stash {
   fn from_driver(driver: &Recovering) -> Result<Self> {
-    Ok(Self {
-      configured: driver.actor.is_some(),
-      unbounded: driver.unbounded,
-      stopped: driver.actor.as_ref().is_some_and(|actor| actor.phase() == EffectorPhase::Stopped),
-      capacity: driver.capacity,
-      stashed: driver.actor.as_ref().map_or(0, |actor| actor.stashed_len() as u64),
-      overflowed: driver.overflowed,
-    })
+    driver.observe_state()
   }
 }
 

@@ -40,6 +40,7 @@ use fraktor_stream_kernel::kernel::{
   stage::StageLogic,
   stage_actor::{StreamSupervisor, StreamSupervisorCommand, StreamSupervisorReply},
 };
+use fraktor_testkit_itf::replay::{ReplayConfig, ReplayDriver, StepView};
 use portable_atomic::AtomicBool;
 use quint_connect::{Config, Driver, Result as QuintResult, State, Step};
 use serde::{Deserialize, Serialize};
@@ -335,21 +336,15 @@ struct HierarchyDriver {
   observed: Option<HierarchyState>,
 }
 
-impl State<HierarchyDriver> for HierarchyState {
-  fn from_driver(driver: &HierarchyDriver) -> QuintResult<Self> {
-    Ok(driver.observed.clone().expect("state observed after every step"))
-  }
-}
-
-impl Driver for HierarchyDriver {
+impl ReplayDriver for HierarchyDriver {
   type State = HierarchyState;
 
-  fn config() -> Config {
-    Config { state: &[], nondet: &["lastAction"] }
+  fn config() -> ReplayConfig {
+    ReplayConfig { state: &[], nondet: &["lastAction"] }
   }
 
-  fn step(&mut self, step: &Step) -> QuintResult {
-    match step.action_taken.as_str() {
+  fn step(&mut self, step: &dyn StepView) -> QuintResult {
+    match step.action_taken() {
       | "Init" => {
         let mut h = HierarchyHarness::new();
         self.observed = Some(h.observe());
@@ -393,6 +388,28 @@ impl Driver for HierarchyDriver {
       | other => panic!("unexpected action {other}"),
     }
     Ok(())
+  }
+
+  fn observe_state(&self) -> QuintResult<Self::State> {
+    Ok(self.observed.clone().expect("state observed after every step"))
+  }
+}
+
+impl State<HierarchyDriver> for HierarchyState {
+  fn from_driver(driver: &HierarchyDriver) -> QuintResult<Self> {
+    driver.observe_state()
+  }
+}
+
+impl Driver for HierarchyDriver {
+  type State = HierarchyState;
+
+  fn config() -> Config {
+    <Self as ReplayDriver>::config().into()
+  }
+
+  fn step(&mut self, step: &Step) -> QuintResult {
+    ReplayDriver::step(self, step)
   }
 }
 

@@ -27,6 +27,7 @@ use fraktor_actor_kernel::kernel::{
 use fraktor_persistence_kernel::adapter::{
   EventAdapter, EventAdapterSettings, EventAdapters, ReadEventAdapter, WriteEventAdapter,
 };
+use fraktor_testkit_itf::replay::{ReplayConfig, ReplayDriver, StepView};
 use quint_connect::{Config, Driver, Result, State, Step};
 use serde::{Deserialize, Serialize};
 
@@ -131,15 +132,15 @@ impl Journal {
   }
 }
 
-impl Driver for Journal {
+impl ReplayDriver for Journal {
   type State = Adapted;
 
-  fn config() -> Config {
-    Config { state: &[], nondet: &["lastAction"] }
+  fn config() -> ReplayConfig {
+    ReplayConfig { state: &[], nondet: &["lastAction"] }
   }
 
-  fn step(&mut self, step: &Step) -> Result {
-    match step.action_taken.as_str() {
+  fn step(&mut self, step: &dyn StepView) -> Result {
+    match step.action_taken() {
       | "Init" => *self = Self::new(),
       | "Bind" => self.bind(&pick::<String>(step, "ty"), &pick::<Vec<String>>(step, "kinds")),
       | "Look" => self.look(&pick::<String>(step, "event")),
@@ -147,12 +148,28 @@ impl Driver for Journal {
     }
     Ok(())
   }
+
+  fn observe_state(&self) -> Result<Self::State> {
+    let Adapted { written, read } = &self.adapted;
+    Ok(Adapted { written: written.clone(), read: read.clone() })
+  }
+}
+
+impl Driver for Journal {
+  type State = Adapted;
+
+  fn config() -> Config {
+    <Self as ReplayDriver>::config().into()
+  }
+
+  fn step(&mut self, step: &Step) -> Result {
+    ReplayDriver::step(self, step)
+  }
 }
 
 impl State<Journal> for Adapted {
   fn from_driver(journal: &Journal) -> Result<Self> {
-    let Adapted { written, read } = &journal.adapted;
-    Ok(Self { written: written.clone(), read: read.clone() })
+    journal.observe_state()
   }
 }
 

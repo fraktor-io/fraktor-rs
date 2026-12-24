@@ -28,6 +28,7 @@ use std::{
   future::Future,
   io,
   num::NonZeroU32,
+  path::Path,
   pin::Pin,
   rc::Rc,
   sync::{
@@ -56,6 +57,7 @@ use fraktor_persistence_testkit::{
   dilated,
   memory::{InMemoryJournal, InMemorySnapshotStore},
 };
+use fraktor_testkit_itf::replay::{ItfRunner, ReplayDriver, ReplayMode, StepView};
 use quint_connect::{
   runner::{run_test, Config, RunConfig},
   Driver, Result as QuintResult, State, Step,
@@ -620,17 +622,11 @@ impl TokioBundleCancelMbt {
   }
 }
 
-impl State<TokioBundleCancelMbt> for TokioBundleCancelState {
-  fn from_driver(driver: &TokioBundleCancelMbt) -> QuintResult<Self> {
-    Ok(driver.snapshot())
-  }
-}
-
-impl Driver for TokioBundleCancelMbt {
+impl ReplayDriver for TokioBundleCancelMbt {
   type State = TokioBundleCancelState;
 
-  fn step(&mut self, step: &Step) -> QuintResult {
-    match step.action_taken.as_str() {
+  fn step(&mut self, step: &dyn StepView) -> QuintResult {
+    match step.action_taken() {
       | "init"
       | "initStrandedPersistCancel"
       | "initStrandedRecoveryCancel"
@@ -649,6 +645,24 @@ impl Driver for TokioBundleCancelMbt {
       | unknown => return Err(io::Error::other(format!("unexpected Quint action `{unknown}`")).into()),
     }
     Ok(())
+  }
+
+  fn observe_state(&self) -> QuintResult<Self::State> {
+    Ok(self.snapshot())
+  }
+}
+
+impl State<TokioBundleCancelMbt> for TokioBundleCancelState {
+  fn from_driver(driver: &TokioBundleCancelMbt) -> QuintResult<Self> {
+    driver.observe_state()
+  }
+}
+
+impl Driver for TokioBundleCancelMbt {
+  type State = TokioBundleCancelState;
+
+  fn step(&mut self, step: &Step) -> QuintResult {
+    ReplayDriver::step(self, step)
   }
 }
 
@@ -751,14 +765,15 @@ struct ObservingDriver {
   observation: Rc<RefCell<Observation>>,
 }
 
-impl Driver for ObservingDriver {
+impl ReplayDriver for ObservingDriver {
   type State = ObservedState;
 
-  fn step(&mut self, step: &Step) -> QuintResult {
+  fn step(&mut self, step: &dyn StepView) -> QuintResult {
+    let action = step.action_taken();
     let should_run = {
       let mut obs = self.observation.borrow_mut();
       if matches!(
-        step.action_taken.as_str(),
+        action,
         "init"
           | "initStrandedPersistCancel"
           | "initStrandedRecoveryCancel"
@@ -770,42 +785,63 @@ impl Driver for ObservingDriver {
       if obs.trace_diverged {
         false
       } else {
-        obs.action = step.action_taken.clone();
+        obs.action = action.to_owned();
         true
       }
     };
     if should_run {
-      self.inner.step(step)?;
+      ReplayDriver::step(&mut self.inner, step)?;
     }
     Ok(())
+  }
+
+  fn observe_state(&self) -> QuintResult<Self::State> {
+    if self.observation.borrow().trace_diverged {
+      return Ok(ObservedState { state: None, observation: Some(Rc::clone(&self.observation)) });
+    }
+    Ok(ObservedState { state: Some(self.inner.snapshot()), observation: Some(Rc::clone(&self.observation)) })
+  }
+}
+
+impl Driver for ObservingDriver {
+  type State = ObservedState;
+
+  fn step(&mut self, step: &Step) -> QuintResult {
+    ReplayDriver::step(self, step)
   }
 }
 
 impl State<ObservingDriver> for ObservedState {
   fn from_driver(driver: &ObservingDriver) -> QuintResult<Self> {
-    if driver.observation.borrow().trace_diverged {
-      return Ok(Self { state: None, observation: Some(Rc::clone(&driver.observation)) });
-    }
-    Ok(Self { state: Some(driver.inner.snapshot()), observation: Some(Rc::clone(&driver.observation)) })
+    driver.observe_state()
   }
 }
 
 fn replay_mutant(name: &str, init_action: &str) -> Vec<Divergence> {
   let observation = Rc::new(RefCell::new(Observation::default()));
   let observer = ObservingDriver { inner: TokioBundleCancelMbt::new(), observation: Rc::clone(&observation) };
-  let cfg = Config {
-    test_name: format!("tokio_persistence_bundle_cancel_{name}"),
-    gen_config: RunConfig {
-      spec: SPEC.into(),
-      main: Some("tokio_persistence_bundle_cancel".into()),
-      init: Some(init_action.into()),
-      step: None,
-      max_samples: Some(SAMPLES),
-      max_steps: Some(STEPS),
-      seed: SEED.into(),
+  let outcome = match ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") {
+    | ReplayMode::Cache => {
+      let entry_id = format!("tokio_persistence_bundle_cancel/{init_action}");
+      ItfRunner::replay_entry(Path::new(env!("CARGO_MANIFEST_DIR")), &entry_id, observer)
+    },
+    | ReplayMode::Live => {
+      let cfg = Config {
+        test_name: format!("tokio_persistence_bundle_cancel_{name}"),
+        gen_config: RunConfig {
+          spec: SPEC.into(),
+          main: Some("tokio_persistence_bundle_cancel".into()),
+          init: Some(init_action.into()),
+          step: None,
+          max_samples: Some(SAMPLES),
+          max_steps: Some(STEPS),
+          seed: SEED.into(),
+        },
+      };
+      run_test(observer, cfg)
     },
   };
-  run_test(observer, cfg).unwrap_or_else(|err| panic!("mutant `{name}` runner error: {err:#}"));
+  outcome.unwrap_or_else(|err| panic!("mutant `{name}` runner error: {err:#}"));
   let found = observation.borrow().divergences.clone();
   assert!(!found.is_empty(), "mutant `{name}` produced zero divergences");
   found
@@ -814,20 +850,29 @@ fn replay_mutant(name: &str, init_action: &str) -> Vec<Divergence> {
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn tokio_persistence_bundle_cancel_matches_quint_spec() {
-  let cfg = Config {
-    test_name: "tokio_persistence_bundle_cancel".into(),
-    gen_config: RunConfig {
-      spec: SPEC.into(),
-      main: Some("tokio_persistence_bundle_cancel".into()),
-      init: None,
-      step: None,
-      max_samples: Some(SAMPLES),
-      max_steps: Some(STEPS),
-      seed: SEED.into(),
+  let outcome = match ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") {
+    | ReplayMode::Cache => ItfRunner::replay_entry(
+      Path::new(env!("CARGO_MANIFEST_DIR")),
+      "tokio_persistence_bundle_cancel/init",
+      TokioBundleCancelMbt::new(),
+    ),
+    | ReplayMode::Live => {
+      let cfg = Config {
+        test_name: "tokio_persistence_bundle_cancel".into(),
+        gen_config: RunConfig {
+          spec: SPEC.into(),
+          main: Some("tokio_persistence_bundle_cancel".into()),
+          init: None,
+          step: None,
+          max_samples: Some(SAMPLES),
+          max_steps: Some(STEPS),
+          seed: SEED.into(),
+        },
+      };
+      run_test(TokioBundleCancelMbt::new(), cfg)
     },
   };
-  run_test(TokioBundleCancelMbt::new(), cfg)
-    .unwrap_or_else(|err| panic!("positive quint-connect replay failed: {err:#}"));
+  outcome.unwrap_or_else(|err| panic!("positive quint-connect replay failed: {err:#}"));
 }
 
 #[test]

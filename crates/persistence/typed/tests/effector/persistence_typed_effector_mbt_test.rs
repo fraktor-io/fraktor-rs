@@ -18,6 +18,7 @@
 //! aggregate, its hidden store actor, and a journal in a real actor system.
 
 use fraktor_actor_typed::{actor_ref::ActorRef, adapter::typed::TypedActorRefOps};
+use fraktor_testkit_itf::replay::{ReplayConfig, ReplayDriver as ItfReplayDriver, StepView};
 use quint_connect::{Config, Driver, Result, State, Step};
 use serde::{Deserialize, Serialize};
 
@@ -114,15 +115,15 @@ pub(crate) fn command(kind: &str, id: u64) -> Command {
   Command::new(kind, id)
 }
 
-impl Driver for Effector {
+impl ItfReplayDriver for Effector {
   type State = Observed;
 
-  fn config() -> Config {
-    Config { state: &[], nondet: &["lastAction"] }
+  fn config() -> ReplayConfig {
+    ReplayConfig { state: &[], nondet: &["lastAction"] }
   }
 
-  fn step(&mut self, step: &Step) -> Result {
-    match step.action_taken.as_str() {
+  fn step(&mut self, step: &dyn StepView) -> Result {
+    match step.action_taken() {
       | "Init" => {},
       | "Send" => self.send(&pick::<String>(step, "kind")),
       | "Signal" => self.signal(&pick::<String>(step, "kind")),
@@ -136,23 +137,39 @@ impl Driver for Effector {
     run_until_idle(&self.kit);
     Ok(())
   }
+
+  fn observe_state(&self) -> Result<Self::State> {
+    let lost = self.lost.lock().expect("lost");
+    let aggregate = self.aggregate.to_classic().expect("a classic reference");
+    Ok(Observed {
+      log: self.log.entries.lock().expect("log").clone(),
+      journal: self.journal.stored_ids(),
+      held: self.log.held.lock().expect("held").clone(),
+      dropped: lost.iter().filter(|what| **what == "dropped").count(),
+      dead_letters: lost.iter().filter(|what| **what == "dead letter").count(),
+      unhandled: lost.iter().filter(|what| **what == "unhandled").count(),
+      stopped: self.kit.system().classic().is_actor_terminated(&aggregate),
+    })
+  }
+}
+
+impl Driver for Effector {
+  type State = Observed;
+
+  fn config() -> Config {
+    <Self as ItfReplayDriver>::config().into()
+  }
+
+  fn step(&mut self, step: &Step) -> Result {
+    ItfReplayDriver::step(self, step)
+  }
 }
 
 impl ReplayDriver for Effector {}
 
 impl State<Effector> for Observed {
   fn from_driver(driver: &Effector) -> Result<Self> {
-    let lost = driver.lost.lock().expect("lost");
-    let aggregate = driver.aggregate.to_classic().expect("a classic reference");
-    Ok(Self {
-      log: driver.log.entries.lock().expect("log").clone(),
-      journal: driver.journal.stored_ids(),
-      held: driver.log.held.lock().expect("held").clone(),
-      dropped: lost.iter().filter(|what| **what == "dropped").count(),
-      dead_letters: lost.iter().filter(|what| **what == "dead letter").count(),
-      unhandled: lost.iter().filter(|what| **what == "unhandled").count(),
-      stopped: driver.kit.system().classic().is_actor_terminated(&aggregate),
-    })
+    driver.observe_state()
   }
 }
 

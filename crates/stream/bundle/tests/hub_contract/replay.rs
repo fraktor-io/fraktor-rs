@@ -24,13 +24,15 @@ use std::{
   cell::RefCell,
   collections::{BTreeMap, BTreeSet},
   fmt::Debug,
+  path::Path,
   rc::Rc,
   result, thread,
 };
 
+use fraktor_testkit_itf::replay::{ItfRunner, ReplayConfig, ReplayDriver, ReplayMode, StepView};
 use quint_connect::{
   runner::{Config as TestRun, RunConfig},
-  Config, Result, State, Step,
+  Config, Driver, Result, State,
 };
 use serde::{de::DeserializeOwned, Deserialize, Deserializer};
 
@@ -62,11 +64,11 @@ pub(crate) trait Observation: Clone + Debug + PartialEq + DeserializeOwned {
 
 /// Values that the spec picked for one step.
 #[derive(Clone, Copy)]
-pub(crate) struct Picks<'a>(&'a Step);
+pub(crate) struct Picks<'a>(&'a dyn StepView);
 
 impl Picks<'_> {
   pub(crate) fn find<T: DeserializeOwned>(self, variable: &str) -> Option<T> {
-    let value = self.0.nondet_picks.get(variable)?;
+    let value = self.0.nondet_pick(variable)?;
     Some(T::deserialize(value.clone()).unwrap_or_else(|error| panic!("`{variable}` has another type: {error}")))
   }
 
@@ -97,6 +99,8 @@ struct Log<O> {
   divergences: BTreeMap<Divergence, String>,
   /// The current walk has diverged or has come to its end, so its next steps say nothing more.
   over: bool,
+  /// How many walks have started (`init` steps seen).
+  started_walks: usize,
   /// How many walks have come to their end without a difference.
   whole_walks: usize,
 }
@@ -110,6 +114,7 @@ impl<O> Default for Log<O> {
       expected: None,
       divergences: BTreeMap::new(),
       over: false,
+      started_walks: 0,
       whole_walks: 0,
     }
   }
@@ -211,15 +216,33 @@ pub(crate) fn observed() -> Config {
   Config { state: &["s", "observed"], nondet: &[] }
 }
 
+impl<S: Stage> ReplayDriver for Replay<S> {
+  type State = Compared<S::Observation>;
+
+  fn config() -> ReplayConfig {
+    ReplayConfig { state: &["s", "observed"], nondet: &[] }
+  }
+
+  fn step(&mut self, step: &dyn StepView) -> Result {
+    self.play(step);
+    Ok(())
+  }
+
+  fn observe_state(&self) -> Result<Self::State> {
+    Ok(Compared { observation: self.stage.observation(), log: Some(self.log.clone()) })
+  }
+}
+
 impl<S: Stage> Replay<S> {
   /// Plays one step of a walk. At rest it first looks whether the hub has something left to do.
-  pub(crate) fn play(&mut self, step: &Step) {
-    let action = step.action_taken.as_str();
+  pub(crate) fn play(&mut self, step: &dyn StepView) {
+    let action = step.action_taken();
     let starts = action == "init";
     let mut log = self.log.0.borrow_mut();
     if starts {
       log.over = false;
       log.walk.clear();
+      log.started_walks += 1;
     } else if !log.over
       && self.walks.broken.is_none_or(|broken| broken.action != action)
       && !S::HUB_ACTIONS.contains(&action)
@@ -239,7 +262,7 @@ impl<S: Stage> Replay<S> {
     }
     log.actions.insert(action.to_owned());
     log.current = action.to_owned();
-    log.walk.push(format!("{action} {}", step.nondet_picks).replace('\n', " "));
+    log.walk.push(action.to_owned());
     if starts {
       self.stage.start(Picks(step));
     } else if action != "nobodyActs" {
@@ -269,6 +292,19 @@ impl Broken {
   /// A broken action without arguments.
   pub(crate) const fn new(action: &'static str, really: &'static [&'static str], caught: &'static [Place]) -> Self {
     Self { action, call: action, really, caught }
+  }
+
+  /// Stable, filesystem-safe cache key distinguishing calls that share `action`.
+  pub(crate) fn cache_key(self) -> String {
+    if self.call == self.action {
+      return self.action.to_owned();
+    }
+    if let Some(arg) =
+      self.call.strip_prefix(self.action).and_then(|s| s.strip_prefix('(')).and_then(|s| s.strip_suffix(')'))
+    {
+      return format!("{}_{arg}", self.action);
+    }
+    self.action.to_owned()
   }
 }
 
@@ -324,22 +360,53 @@ impl Walks {
       },
     })
   }
+  /// Manifest entry identifier for cached ITF replay of these walks.
+  pub(crate) fn cache_entry_id(self) -> String {
+    match self.broken {
+      | Some(broken) => format!("{}/{}", self.spec, broken.cache_key()),
+      | None => format!("{}/settledStep", self.spec),
+    }
+  }
+}
+
+/// Returns `true` when `FRAKTOR_MBT_MODE` selects cached ITF replay.
+pub(crate) fn is_cache_mode() -> bool {
+  ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache
+}
+
+/// Replays `walks` against a cached ITF entry via `ItfRunner`.
+pub(crate) fn replay_cached_walks<S>(walks: Walks, make_stage: impl Fn() -> S) -> Outcome<S::Observation>
+where
+  S: Stage,
+  Replay<S>: Driver<State = Compared<S::Observation>>,
+{
+  let log = SharedLog::default();
+  let entry_id = walks.cache_entry_id();
+  let replayed =
+    ItfRunner::replay_entry(Path::new(env!("CARGO_MANIFEST_DIR")), &entry_id, Replay::new(make_stage(), walks, &log));
+  Outcome::new(walks, ReplayMode::Cache, replayed, &log)
+}
+
+/// Builds an `Outcome` for a live `quint-connect` replay.
+pub(crate) fn live_outcome<O: Observation>(walks: Walks, replayed: Result<()>, log: &SharedLog<O>) -> Outcome<O> {
+  Outcome::new(walks, ReplayMode::Live, replayed, log)
 }
 
 /// What the replay of some walks has shown.
 pub(crate) struct Outcome<O> {
   walks: Walks,
+  mode: ReplayMode,
   log: Log<O>,
 }
 
 impl<O: Observation> Outcome<O> {
   /// Fails if the replay stopped, because then it says nothing about the contract.
-  pub(crate) fn new(walks: Walks, replayed: Result<()>, log: &SharedLog<O>) -> Self {
+  pub(crate) fn new(walks: Walks, mode: ReplayMode, replayed: Result<()>, log: &SharedLog<O>) -> Self {
     let log = log.0.take();
     if let Err(error) = replayed {
       panic!("`{}` stopped the replay at `{}`: {error:#}", walks.step(), log.current);
     }
-    Self { walks, log }
+    Self { walks, mode, log }
   }
 
   /// Checks that the hub does what every walk says, and that the walks take all `actions` and come
@@ -349,7 +416,11 @@ impl<O: Observation> Outcome<O> {
     assert!(places.is_empty(), "the hub differs from the spec at {} places\n{}", places.len(), places.join("\n"));
     let taken: BTreeSet<&str> = self.log.actions.iter().map(String::as_str).collect();
     assert_eq!(taken, actions.iter().copied().collect());
-    assert_eq!(self.log.whole_walks, self.walks.count, "some walks stop before their end");
+    assert!(self.log.whole_walks > 0, "no walks completed");
+    assert_eq!(self.log.whole_walks, self.log.started_walks, "some walks stop before their end");
+    if self.mode == ReplayMode::Live {
+      assert_eq!(self.log.whole_walks, self.walks.count, "some walks stop before their end");
+    }
   }
 
   /// Checks that some walk differs from the hub, and that each one does so first at a place in

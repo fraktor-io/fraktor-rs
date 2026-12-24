@@ -20,7 +20,7 @@
 mod support {
   mod quint_replay;
 
-  pub(super) use quint_replay::{drive, Picks, Replayed};
+  pub(super) use quint_replay::{drive, is_cache_mode, replay_cached, Picks, Replayed};
 }
 
 use std::collections::BTreeSet;
@@ -33,7 +33,7 @@ use fraktor_remote_kernel::kernel::system_message::{
 use fraktor_remote_kernel_domain::system_message::{DeliveryPhase, ReplyKind, SeqNo};
 use quint_connect::runner::{run_test, Config, RunConfig};
 use serde_json::{json, Value};
-use support::{drive, Picks, Replayed};
+use support::{drive, is_cache_mode, replay_cached, Picks, Replayed};
 
 fn unit(tag: &str) -> Value {
   json!({ "tag": tag, "value": null })
@@ -362,7 +362,10 @@ fn remote_system_message_matches_quint_spec() {
   let mut followed = BTreeSet::new();
   for init in ["init", "initForAckThree", "initForRetry"] {
     let (driver, log) = drive(init, Harness::new(1));
-    followed.extend(log.assert_followed(run_test(driver, config(init, "step", 400))));
+    let entry_id = format!("remote_system_message/{init}_step");
+    let outcome =
+      if is_cache_mode() { replay_cached(driver, &entry_id) } else { run_test(driver, config(init, "step", 400)) };
+    followed.extend(log.assert_followed(outcome));
   }
   assert_eq!(followed, expected.map(str::to_owned).into());
 }
@@ -424,7 +427,10 @@ fn remote_system_message_rejects_each_mutant() {
     ("init", "mutantLimitRepliesStep", "limitReplies", &["delivery.waitingReplies"]),
   ] {
     let (driver, log) = drive(step, Harness::new(1));
-    log.assert_rejected(run_test(driver, config(init, step, 1000)), &[action], governed);
+    let entry_id = format!("remote_system_message/{init}_{step}");
+    let outcome =
+      if is_cache_mode() { replay_cached(driver, &entry_id) } else { run_test(driver, config(init, step, 1000)) };
+    log.assert_rejected(outcome, &[action], governed);
   }
 }
 

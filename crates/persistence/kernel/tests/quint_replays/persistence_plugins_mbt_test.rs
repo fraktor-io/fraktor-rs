@@ -43,6 +43,7 @@ use fraktor_persistence_kernel::{
   extension::{Persistence, PersistenceSetup, PluginSettings},
 };
 use fraktor_testkit::test_kit_extension::TestTimeFactor;
+use fraktor_testkit_itf::replay::{ReplayConfig, ReplayDriver, StepView};
 use quint_connect::{Config, Driver, Result, State, Step};
 use serde::{Deserialize, Serialize};
 
@@ -221,15 +222,15 @@ impl Drop for Plugins {
   }
 }
 
-impl Driver for Plugins {
+impl ReplayDriver for Plugins {
   type State = Sharing;
 
-  fn config() -> Config {
-    Config { state: &[], nondet: &["lastAction"] }
+  fn config() -> ReplayConfig {
+    ReplayConfig { state: &[], nondet: &["lastAction"] }
   }
 
-  fn step(&mut self, step: &Step) -> Result {
-    match step.action_taken.as_str() {
+  fn step(&mut self, step: &dyn StepView) -> Result {
+    match step.action_taken() {
       | "Init" => *self = Self::new(),
       | "Ask" => self.ask(pick(step, "caller"), pick::<String>(step, "wants") == "actor"),
       | "Finish" => self.finish(&pick::<String>(step, "caller"), pick(step, "succeeds")),
@@ -237,12 +238,28 @@ impl Driver for Plugins {
     }
     Ok(())
   }
+
+  fn observe_state(&self) -> Result<Self::State> {
+    let [a, b, c] = CALLERS.map(|caller| self.phases[caller].to_owned());
+    Ok(Sharing { a, b, c, started: self.started })
+  }
+}
+
+impl Driver for Plugins {
+  type State = Sharing;
+
+  fn config() -> Config {
+    <Self as ReplayDriver>::config().into()
+  }
+
+  fn step(&mut self, step: &Step) -> Result {
+    ReplayDriver::step(self, step)
+  }
 }
 
 impl State<Plugins> for Sharing {
   fn from_driver(plugins: &Plugins) -> Result<Self> {
-    let [a, b, c] = CALLERS.map(|caller| plugins.phases[caller].to_owned());
-    Ok(Self { a, b, c, started: plugins.started })
+    plugins.observe_state()
   }
 }
 

@@ -45,6 +45,7 @@ use fraktor_persistence_port::{
   snapshot::{SnapshotRecord, SnapshotSelection, SnapshotStorePort},
 };
 use fraktor_persistence_testkit::dilated;
+use fraktor_testkit_itf::replay::{ItfRunner, ReplayDriver, ReplayMode, StepView};
 use quint_connect::{
   runner::{run_test, Config, RunConfig},
   Driver, Result as QuintResult, State, Step,
@@ -319,17 +320,11 @@ impl ParallelStoreMbt {
   }
 }
 
-impl State<ParallelStoreMbt> for ParallelStoreState {
-  fn from_driver(driver: &ParallelStoreMbt) -> QuintResult<Self> {
-    Ok(driver.snapshot())
-  }
-}
-
-impl Driver for ParallelStoreMbt {
+impl ReplayDriver for ParallelStoreMbt {
   type State = ParallelStoreState;
 
-  fn step(&mut self, step: &Step) -> QuintResult {
-    match step.action_taken.as_str() {
+  fn step(&mut self, step: &dyn StepView) -> QuintResult {
+    match step.action_taken() {
       | "init" | "initSingleWorkerJournal" | "initSingleWorkerSnapshot" => self.reset(),
       | "blockJournalRead" => self.do_block_journal_read(),
       | "journalOpWhileReadBlocked" => self.do_journal_op_while_read_blocked(),
@@ -340,6 +335,24 @@ impl Driver for ParallelStoreMbt {
       | unknown => return Err(io::Error::other(format!("unexpected Quint action `{unknown}`")).into()),
     }
     Ok(())
+  }
+
+  fn observe_state(&self) -> QuintResult<Self::State> {
+    Ok(self.snapshot())
+  }
+}
+
+impl State<ParallelStoreMbt> for ParallelStoreState {
+  fn from_driver(driver: &ParallelStoreMbt) -> QuintResult<Self> {
+    driver.observe_state()
+  }
+}
+
+impl Driver for ParallelStoreMbt {
+  type State = ParallelStoreState;
+
+  fn step(&mut self, step: &Step) -> QuintResult {
+    ReplayDriver::step(self, step)
   }
 }
 
@@ -426,54 +439,76 @@ struct ObservingDriver {
   observation: Rc<RefCell<Observation>>,
 }
 
-impl Driver for ObservingDriver {
+impl ReplayDriver for ObservingDriver {
   type State = ObservedState;
 
-  fn step(&mut self, step: &Step) -> QuintResult {
+  fn step(&mut self, step: &dyn StepView) -> QuintResult {
+    let action = step.action_taken();
     let should_run = {
       let mut obs = self.observation.borrow_mut();
-      if matches!(step.action_taken.as_str(), "init" | "initSingleWorkerJournal" | "initSingleWorkerSnapshot") {
+      if matches!(action, "init" | "initSingleWorkerJournal" | "initSingleWorkerSnapshot") {
         obs.trace_diverged = false;
       }
       if obs.trace_diverged {
         false
       } else {
-        obs.action = step.action_taken.clone();
+        obs.action = action.to_owned();
         true
       }
     };
     if should_run {
-      self.inner.step(step)?;
+      ReplayDriver::step(&mut self.inner, step)?;
     }
     Ok(())
+  }
+
+  fn observe_state(&self) -> QuintResult<Self::State> {
+    if self.observation.borrow().trace_diverged {
+      return Ok(ObservedState { state: None, observation: Some(Rc::clone(&self.observation)) });
+    }
+    Ok(ObservedState { state: Some(self.inner.snapshot()), observation: Some(Rc::clone(&self.observation)) })
+  }
+}
+
+impl Driver for ObservingDriver {
+  type State = ObservedState;
+
+  fn step(&mut self, step: &Step) -> QuintResult {
+    ReplayDriver::step(self, step)
   }
 }
 
 impl State<ObservingDriver> for ObservedState {
   fn from_driver(driver: &ObservingDriver) -> QuintResult<Self> {
-    if driver.observation.borrow().trace_diverged {
-      return Ok(Self { state: None, observation: Some(Rc::clone(&driver.observation)) });
-    }
-    Ok(Self { state: Some(driver.inner.snapshot()), observation: Some(Rc::clone(&driver.observation)) })
+    driver.observe_state()
   }
 }
 
 fn replay_mutant(name: &str, init_action: &str) -> Vec<Divergence> {
   let observation = Rc::new(RefCell::new(Observation::default()));
   let observer = ObservingDriver { inner: ParallelStoreMbt::new(), observation: Rc::clone(&observation) };
-  let cfg = Config {
-    test_name: format!("persistence_file_store_parallel_{name}"),
-    gen_config: RunConfig {
-      spec: SPEC.into(),
-      main: Some("persistence_file_store_parallel".into()),
-      init: Some(init_action.into()),
-      step: None,
-      max_samples: Some(SAMPLES),
-      max_steps: Some(STEPS),
-      seed: SEED.into(),
+  let outcome = match ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") {
+    | ReplayMode::Cache => {
+      let entry_id = format!("persistence_file_store_parallel/{init_action}");
+      ItfRunner::replay_entry(Path::new(env!("CARGO_MANIFEST_DIR")), &entry_id, observer)
+    },
+    | ReplayMode::Live => {
+      let cfg = Config {
+        test_name: format!("persistence_file_store_parallel_{name}"),
+        gen_config: RunConfig {
+          spec: SPEC.into(),
+          main: Some("persistence_file_store_parallel".into()),
+          init: Some(init_action.into()),
+          step: None,
+          max_samples: Some(SAMPLES),
+          max_steps: Some(STEPS),
+          seed: SEED.into(),
+        },
+      };
+      run_test(observer, cfg)
     },
   };
-  run_test(observer, cfg).unwrap_or_else(|err| panic!("mutant `{name}` runner error: {err:#}"));
+  outcome.unwrap_or_else(|err| panic!("mutant `{name}` runner error: {err:#}"));
   let found = observation.borrow().divergences.clone();
   assert!(!found.is_empty(), "mutant `{name}` produced zero divergences");
   found
@@ -482,19 +517,29 @@ fn replay_mutant(name: &str, init_action: &str) -> Vec<Divergence> {
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn persistence_file_store_parallel_matches_quint_spec() {
-  let cfg = Config {
-    test_name: "persistence_file_store_parallel".into(),
-    gen_config: RunConfig {
-      spec: SPEC.into(),
-      main: Some("persistence_file_store_parallel".into()),
-      init: None,
-      step: None,
-      max_samples: Some(SAMPLES),
-      max_steps: Some(STEPS),
-      seed: SEED.into(),
+  let outcome = match ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") {
+    | ReplayMode::Cache => ItfRunner::replay_entry(
+      Path::new(env!("CARGO_MANIFEST_DIR")),
+      "persistence_file_store_parallel/init",
+      ParallelStoreMbt::new(),
+    ),
+    | ReplayMode::Live => {
+      let cfg = Config {
+        test_name: "persistence_file_store_parallel".into(),
+        gen_config: RunConfig {
+          spec: SPEC.into(),
+          main: Some("persistence_file_store_parallel".into()),
+          init: None,
+          step: None,
+          max_samples: Some(SAMPLES),
+          max_steps: Some(STEPS),
+          seed: SEED.into(),
+        },
+      };
+      run_test(ParallelStoreMbt::new(), cfg)
     },
   };
-  run_test(ParallelStoreMbt::new(), cfg).unwrap_or_else(|err| panic!("positive quint-connect replay failed: {err:#}"));
+  outcome.unwrap_or_else(|err| panic!("positive quint-connect replay failed: {err:#}"));
 }
 
 #[test]

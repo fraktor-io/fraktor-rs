@@ -28,6 +28,7 @@ use fraktor_persistence_domain::{
   effector::{CommandDecision, EffectorEvent, EffectorPhase},
   PersistenceMode,
 };
+use fraktor_testkit_itf::replay::{ReplayConfig, ReplayDriver, StepView};
 use quint_connect::{Config, Driver, Result as QuintResult, State, Step};
 use serde::{Deserialize, Serialize};
 
@@ -106,15 +107,15 @@ impl Effector {
 #[derive(Default)]
 struct Replayed(Option<Effector>);
 
-impl Driver for Replayed {
+impl ReplayDriver for Replayed {
   type State = View;
 
-  fn config() -> Config {
-    Config { state: &[], nondet: &["lastAction"] }
+  fn config() -> ReplayConfig {
+    ReplayConfig { state: &[], nondet: &["lastAction"] }
   }
 
-  fn step(&mut self, step: &Step) -> QuintResult {
-    if step.action_taken == "Init" {
+  fn step(&mut self, step: &dyn StepView) -> QuintResult {
+    if step.action_taken() == "Init" {
       self.0 = Some(Effector::start(match pick::<String>(step, "mode").as_str() {
         | "Persisted" => PersistenceMode::Persisted,
         | "Ephemeral" => PersistenceMode::Ephemeral,
@@ -124,7 +125,7 @@ impl Driver for Replayed {
       return Ok(());
     }
     let running = self.0.as_mut().expect("a run starts with an init action");
-    match step.action_taken.as_str() {
+    match step.action_taken() {
       | "Event" => running.event(match pick::<String>(step, "event").as_str() {
         | "RecoveryCompleted" => EffectorEvent::RecoveryCompleted,
         | "PersistStarted" => EffectorEvent::PersistStarted,
@@ -138,11 +139,27 @@ impl Driver for Replayed {
     }
     Ok(())
   }
+
+  fn observe_state(&self) -> QuintResult<Self::State> {
+    Ok(self.0.as_ref().expect("a run starts with an init action").view())
+  }
+}
+
+impl Driver for Replayed {
+  type State = View;
+
+  fn config() -> Config {
+    <Self as ReplayDriver>::config().into()
+  }
+
+  fn step(&mut self, step: &Step) -> QuintResult {
+    ReplayDriver::step(self, step)
+  }
 }
 
 impl State<Replayed> for View {
   fn from_driver(driver: &Replayed) -> QuintResult<Self> {
-    Ok(driver.0.as_ref().expect("a run starts with an init action").view())
+    driver.observe_state()
   }
 }
 

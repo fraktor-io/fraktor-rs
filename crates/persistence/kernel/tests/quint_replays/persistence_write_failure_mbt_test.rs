@@ -29,6 +29,7 @@ use fraktor_persistence_port::{
   journal::{JournalError, JournalRecord, WriterUuid},
   snapshot::SnapshotRecord,
 };
+use fraktor_testkit_itf::replay::{ReplayConfig, ReplayDriver, StepView};
 use quint_connect::{Config, Driver, Result as QuintResult, State, Step};
 use serde::{Deserialize, Serialize};
 
@@ -309,15 +310,15 @@ impl Host {
   }
 }
 
-impl Driver for Host {
+impl ReplayDriver for Host {
   type State = Observation;
 
-  fn config() -> Config {
-    Config { state: &[], nondet: &["lastAction"] }
+  fn config() -> ReplayConfig {
+    ReplayConfig { state: &[], nondet: &["lastAction"] }
   }
 
-  fn step(&mut self, step: &Step) -> QuintResult {
-    self.outcome = match step.action_taken.as_str() {
+  fn step(&mut self, step: &dyn StepView) -> QuintResult {
+    self.outcome = match step.action_taken() {
       | "Init" => "init",
       | "Start" => {
         self.config = Some(config(&pick::<String>(step, "policy"), pick(step, "maxRestarts")));
@@ -351,21 +352,37 @@ impl Driver for Host {
     };
     Ok(())
   }
+
+  fn observe_state(&self) -> QuintResult<Self::State> {
+    let actor = self.actor.as_ref();
+    let pending = actor.and_then(PersistentActor::pending_restart);
+    Ok(Observation {
+      phase: self.observed_phase(),
+      attempt: pending.map_or(0, |pending| pending.attempt),
+      delay: pending.map_or(0, |pending| pending.delay.as_millis().try_into().expect("a short delay")),
+      last_seq: actor.map_or(0, PersistentActor::last_sequence_nr),
+      outcome: self.outcome.into(),
+      recovered: self.recovered.clone(),
+      commands: self.commands.clone(),
+    })
+  }
+}
+
+impl Driver for Host {
+  type State = Observation;
+
+  fn config() -> Config {
+    <Self as ReplayDriver>::config().into()
+  }
+
+  fn step(&mut self, step: &Step) -> QuintResult {
+    ReplayDriver::step(self, step)
+  }
 }
 
 impl State<Host> for Observation {
   fn from_driver(host: &Host) -> QuintResult<Self> {
-    let actor = host.actor.as_ref();
-    let pending = actor.and_then(PersistentActor::pending_restart);
-    Ok(Self {
-      phase: host.observed_phase(),
-      attempt: pending.map_or(0, |pending| pending.attempt),
-      delay: pending.map_or(0, |pending| pending.delay.as_millis().try_into().expect("a short delay")),
-      last_seq: actor.map_or(0, PersistentActor::last_sequence_nr),
-      outcome: host.outcome.into(),
-      recovered: host.recovered.clone(),
-      commands: host.commands.clone(),
-    })
+    host.observe_state()
   }
 }
 

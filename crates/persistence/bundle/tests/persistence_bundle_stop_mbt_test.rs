@@ -50,6 +50,7 @@ use fraktor_persistence_testkit::{
   dilated,
   memory::{InMemoryJournal, InMemorySnapshotStore},
 };
+use fraktor_testkit_itf::replay::{ReplayConfig, ReplayDriver, StepView};
 use quint_connect::{Config, Driver, Result as QuintResult, State, Step};
 use serde::{Deserialize, Serialize};
 use tokio::{
@@ -374,15 +375,15 @@ fn told<E>(returned: Returned<E>, cause_name: impl Fn(E) -> &'static str) -> Obs
   Observation { failure: failure.into(), command: command.into(), ..result(cause_name(cause)) }
 }
 
-impl Driver for Host {
+impl ReplayDriver for Host {
   type State = Observation;
 
-  fn config() -> Config {
-    Config { state: &[], nondet: &["lastAction"] }
+  fn config() -> ReplayConfig {
+    ReplayConfig { state: &[], nondet: &["lastAction"] }
   }
 
-  fn step(&mut self, step: &Step) -> QuintResult {
-    match step.action_taken.as_str() {
+  fn step(&mut self, step: &dyn StepView) -> QuintResult {
+    match step.action_taken() {
       | "Start" => self.start(pick::<String>(step, "bundle") == "tokio", pick(step, "restarts")),
       | "Recover" => self.call(Call::Recover, NOTHING, false),
       | "Persist" => self.call(Call::Persist, NOTHING, false),
@@ -405,18 +406,34 @@ impl Driver for Host {
     }
     Ok(())
   }
+
+  fn observe_state(&self) -> QuintResult<Self::State> {
+    let phase = match self.actor.phase() {
+      | EffectorPhase::Recovering { .. } => "new",
+      | EffectorPhase::Ready => "ready",
+      | EffectorPhase::Persisting { .. } => "persisting",
+      | EffectorPhase::Stopping if self.actor.pending_restart().is_some() => "waiting",
+      | EffectorPhase::Stopping | EffectorPhase::Stopped => "stopped",
+    };
+    Ok(Observation { phase: phase.into(), ..self.told.clone() })
+  }
+}
+
+impl Driver for Host {
+  type State = Observation;
+
+  fn config() -> Config {
+    <Self as ReplayDriver>::config().into()
+  }
+
+  fn step(&mut self, step: &Step) -> QuintResult {
+    ReplayDriver::step(self, step)
+  }
 }
 
 impl State<Host> for Observation {
   fn from_driver(host: &Host) -> QuintResult<Self> {
-    let phase = match host.actor.phase() {
-      | EffectorPhase::Recovering { .. } => "new",
-      | EffectorPhase::Ready => "ready",
-      | EffectorPhase::Persisting { .. } => "persisting",
-      | EffectorPhase::Stopping if host.actor.pending_restart().is_some() => "waiting",
-      | EffectorPhase::Stopping | EffectorPhase::Stopped => "stopped",
-    };
-    Ok(Self { phase: phase.into(), ..host.told.clone() })
+    host.observe_state()
   }
 }
 

@@ -22,6 +22,7 @@ use fraktor_persistence_kernel::lifecycle::{
 };
 use fraktor_persistence_kernel::replay::ReplayFailure;
 use fraktor_persistence_port::journal::{JournalError, JournalRecord, WriterUuid};
+use fraktor_testkit_itf::replay::{ReplayConfig, ReplayDriver, StepView};
 use quint_connect::{Config, Driver, Result as QuintResult, State, Step};
 use serde::{Deserialize, Serialize};
 
@@ -130,15 +131,15 @@ impl Recovering {
   }
 }
 
-impl Driver for Recovering {
+impl ReplayDriver for Recovering {
   type State = Observation;
 
-  fn config() -> Config {
-    Config { state: &[], nondet: &["lastAction"] }
+  fn config() -> ReplayConfig {
+    ReplayConfig { state: &[], nondet: &["lastAction"] }
   }
 
-  fn step(&mut self, step: &Step) -> QuintResult {
-    match step.action_taken.as_str() {
+  fn step(&mut self, step: &dyn StepView) -> QuintResult {
+    match step.action_taken() {
       | "Start" => self.start(pick(step, "deleted"), pick(step, "limit")),
       | "ReadBatch" => self.read_batch(pick(step, "fails")),
       | "Delete" => self.delete_between_batches(pick(step, "toSeq")),
@@ -146,11 +147,27 @@ impl Driver for Recovering {
     }
     Ok(())
   }
+
+  fn observe_state(&self) -> QuintResult<Self::State> {
+    Ok(self.observed.clone())
+  }
+}
+
+impl Driver for Recovering {
+  type State = Observation;
+
+  fn config() -> Config {
+    <Self as ReplayDriver>::config().into()
+  }
+
+  fn step(&mut self, step: &Step) -> QuintResult {
+    ReplayDriver::step(self, step)
+  }
 }
 
 impl State<Recovering> for Observation {
   fn from_driver(driver: &Recovering) -> QuintResult<Self> {
-    Ok(driver.observed.clone())
+    driver.observe_state()
   }
 }
 

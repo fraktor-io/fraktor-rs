@@ -2,7 +2,7 @@
 
 //! Replays `specs/edge_gateway_session.qnt` on `EdgeGatewaySession` over a link with bounded slots.
 
-use std::io;
+use std::{io, path::Path};
 
 use fraktor_edge_domain::{offline::EdgeOfflinePolicy, EdgeProfile};
 use fraktor_edge_kernel::{
@@ -10,6 +10,7 @@ use fraktor_edge_kernel::{
   EdgeGatewaySession,
 };
 use fraktor_edge_port::frame::EdgeFrameKind;
+use fraktor_testkit_itf::replay::{ItfRunner, ReplayDriver, ReplayMode, StepView};
 use quint_connect::{
   runner::{run_test, Config, RunConfig},
   Driver, Result, State, Step,
@@ -99,7 +100,7 @@ impl SessionDriver {
     }
   }
 
-  fn greet(&mut self, step: &Step) -> Result {
+  fn greet(&mut self, step: &dyn StepView) -> Result {
     let [high, low] = integer_pick(step, "credit")?.to_be_bytes();
     self.open(EdgeFrameKind::Handshake, &[0, 8, high, low]);
     Ok(())
@@ -154,11 +155,11 @@ impl SessionDriver {
   }
 }
 
-impl Driver for SessionDriver {
+impl ReplayDriver for SessionDriver {
   type State = Observed;
 
-  fn step(&mut self, step: &Step) -> Result {
-    match step.action_taken.as_str() {
+  fn step(&mut self, step: &dyn StepView) -> Result {
+    match step.action_taken() {
       | init if init.starts_with("init") => {
         *self = Self::new(policy_pick(step)?);
         return Ok(());
@@ -246,46 +247,70 @@ impl Driver for SessionDriver {
     self.exchange();
     Ok(())
   }
-}
 
-impl State<SessionDriver> for Observed {
-  fn from_driver(driver: &SessionDriver) -> Result<Self> {
-    let session = &driver.session;
-    Ok(Self {
+  fn observe_state(&self) -> Result<Self::State> {
+    let session = &self.session;
+    Ok(Observed {
       state: state_name(session.state()),
-      connected: driver.transport.is_some(),
-      finishing: driver.finishing.is_some(),
+      connected: self.transport.is_some(),
+      finishing: self.finishing.is_some(),
       credits: session.credits().available().into(),
       queued: session.queued_messages().try_into()?,
-      received: driver.received,
-      last_received: driver.last_received.into(),
-      pongs: driver.pongs,
-      delivered: driver.delivered.try_into()?,
-      replaced: driver.replaced,
-      dropped: driver.dropped,
-      dead_lettered: driver.dead_lettered.try_into()?,
+      received: self.received,
+      last_received: self.last_received.into(),
+      pongs: self.pongs,
+      delivered: self.delivered.try_into()?,
+      replaced: self.replaced,
+      dropped: self.dropped,
+      dead_lettered: self.dead_lettered.try_into()?,
     })
   }
 }
 
+impl Driver for SessionDriver {
+  type State = Observed;
+
+  fn step(&mut self, step: &Step) -> Result {
+    ReplayDriver::step(self, step)
+  }
+}
+
+impl State<SessionDriver> for Observed {
+  fn from_driver(driver: &SessionDriver) -> Result<Self> {
+    driver.observe_state()
+  }
+}
+
 /// Replays the walks that start with the action `init` of the spec and go on with `step`, by default
-/// with every action.
+/// with every action, using `FRAKTOR_MBT_MODE`.
 fn replay(init: &str, step: Option<&str>) -> (Result<()>, SharedLog) {
   let log = SharedLog::default();
   let driver = LoggedDriver::over_every_walk(SessionDriver::new(EdgeOfflinePolicy::DropNewest), &log);
-  let config = Config {
-    test_name: format!("edge_gateway_session {init}"),
-    gen_config: RunConfig {
-      spec: SPEC.to_string(),
-      main: None,
-      init: Some(init.to_string()),
-      step: step.map(str::to_owned),
-      max_samples: Some(SAMPLES),
-      max_steps: Some(STEPS),
-      seed: SEED.to_string(),
+  let outcome = match ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") {
+    | ReplayMode::Cache => {
+      let entry_id = match step {
+        | Some(step_name) => format!("edge_gateway_session/{init}_{step_name}"),
+        | None => format!("edge_gateway_session/{init}"),
+      };
+      ItfRunner::replay_entry(Path::new(env!("CARGO_MANIFEST_DIR")), &entry_id, driver)
+    },
+    | ReplayMode::Live => {
+      let config = Config {
+        test_name: format!("edge_gateway_session {init}"),
+        gen_config: RunConfig {
+          spec: SPEC.to_string(),
+          main: None,
+          init: Some(init.to_string()),
+          step: step.map(str::to_owned),
+          max_samples: Some(SAMPLES),
+          max_steps: Some(STEPS),
+          seed: SEED.to_string(),
+        },
+      };
+      run_test(driver, config)
     },
   };
-  (run_test(driver, config), log)
+  (outcome, log)
 }
 
 #[test]

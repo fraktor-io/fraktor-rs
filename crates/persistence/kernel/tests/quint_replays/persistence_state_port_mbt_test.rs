@@ -29,7 +29,7 @@ use fraktor_persistence_port::{
   registry::{ErasedDurableStateStore, ErasedJournal, ErasedReadJournal, ErasedSnapshotStore},
   PersistencePluginId, PersistencePluginRegistry,
 };
-use quint_connect::Step;
+use fraktor_testkit_itf::replay::StepView;
 use serde::{Deserialize, Serialize};
 
 use crate::{
@@ -199,9 +199,9 @@ impl Route {
     observe(row.as_ref(), revision, result, 0)
   }
 
-  fn call(self, store: &Store, step: &Step) -> Output {
+  fn call(self, store: &Store, step: &dyn StepView) -> Output {
     let id = String::from(ID);
-    let (proposed, result) = match step.action_taken.as_str() {
+    let (proposed, result) = match step.action_taken() {
       | "Init" => {
         let (stored, revision) = store.state();
         return observe(stored.as_ref(), revision, "idle", 0);
@@ -248,7 +248,7 @@ impl Subject for Store {
   type Output = Output;
   type Route = Route;
 
-  fn call(&mut self, route: Route, step: &Step) -> Output {
+  fn call(&mut self, route: Route, step: &dyn StepView) -> Output {
     route.call(self, step)
   }
 }

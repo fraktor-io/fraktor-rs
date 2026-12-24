@@ -18,7 +18,9 @@
 
 use std::{
   cell::{Cell, RefCell},
-  env, fmt,
+  env,
+  ffi::OsStr,
+  fmt,
   fs::{self, File},
   io::ErrorKind,
   path::{Path, PathBuf},
@@ -29,6 +31,7 @@ use std::{
 };
 
 use fraktor_persistence_testkit::dilated;
+use fraktor_testkit_itf::replay::{ItfRunner, ReplayConfig, ReplayDriver as ItfReplayDriver, ReplayMode, StepView};
 use quint_connect::{
   runner::{run_test, Config as Replay, TestConfig},
   Config, Driver, Result as QuintResult, State, Step,
@@ -49,7 +52,7 @@ pub(crate) struct Mutant<'a> {
 }
 
 /// A driver whose implementation may need time to reach the model's state.
-pub(crate) trait ReplayDriver: Driver {
+pub(crate) trait ReplayDriver: Driver + ItfReplayDriver<State = <Self as Driver>::State> {
   /// How long to wait, for a system with threads of its own. Its state serializes what is true at that
   /// moment.
   const PATIENCE: Option<Duration> = None;
@@ -149,17 +152,63 @@ where
   }
 }
 
+impl<D> ItfReplayDriver for Observed<D>
+where
+  D: ItfReplayDriver,
+  D::State: Serialize + DeserializeOwned,
+{
+  type State = ObservedState<D::State>;
+
+  fn step(&mut self, step: &dyn StepView) -> QuintResult {
+    self.progress.steps.set(self.progress.steps.get() + 1);
+    self.progress.action.replace(step.action_taken().to_owned());
+    self.driver.step(step)
+  }
+
+  fn observe_state(&self) -> QuintResult<Self::State> {
+    Ok(ObservedState { state: self.driver.observe_state()?, progress: Some(Rc::clone(&self.progress)) })
+  }
+
+  fn config() -> ReplayConfig {
+    D::config()
+  }
+}
+
 /// The argument `name` that the spec recorded for the action of `step`.
-pub(crate) fn pick<T: DeserializeOwned>(step: &Step, name: &str) -> T {
-  let value = step.nondet_picks.get(name).unwrap_or_else(|| panic!("{} records {name}", step.action_taken));
-  T::deserialize(value.clone()).unwrap_or_else(|error| panic!("{}.{name}: {error}", step.action_taken))
+pub(crate) fn pick<T: DeserializeOwned>(step: &dyn StepView, name: &str) -> T {
+  let value = step.nondet_pick(name).unwrap_or_else(|| panic!("{} records {name}", step.action_taken()));
+  T::deserialize(value.clone()).unwrap_or_else(|error| panic!("{}.{name}: {error}", step.action_taken()))
+}
+
+fn cache_prefix_for(spec: &str) -> &str {
+  Path::new(spec).file_stem().and_then(OsStr::to_str).expect("UTF-8 spec stem")
+}
+
+fn replay_cached_entry<D>(cache_prefix: &str, run: &str, driver: D) -> Result<usize, String>
+where
+  D: ReplayDriver,
+  <D as Driver>::State: Serialize + DeserializeOwned,
+{
+  let progress = Rc::new(Progress { patience: D::PATIENCE.map_or(Duration::ZERO, dilated), ..Progress::default() });
+  let entry_id = format!("{cache_prefix}/{run}");
+  let result = ItfRunner::replay_entry(
+    Path::new(env!("CARGO_MANIFEST_DIR")),
+    &entry_id,
+    Observed { driver, progress: Rc::clone(&progress) },
+  );
+  let divergence = progress.divergence.take();
+  match (result, divergence) {
+    | (Ok(()), None) => Ok(progress.steps.get()),
+    | (Err(_), Some(divergence)) => Err(format!("{run} {divergence}")),
+    | (result, _) => panic!("{run}: the replay stopped without a divergence: {result:?}"),
+  }
 }
 
 /// Replays `run` of `spec` over `driver`; a rejection names the step, action, field and values.
 fn replay<D>(spec: &str, run: &str, driver: D) -> Result<usize, String>
 where
   D: ReplayDriver,
-  D::State: Serialize + DeserializeOwned,
+  <D as Driver>::State: Serialize + DeserializeOwned,
 {
   let progress = Rc::new(Progress { patience: D::PATIENCE.map_or(Duration::ZERO, dilated), ..Progress::default() });
   let config = Replay {
@@ -175,26 +224,57 @@ where
   }
 }
 
-/// Asserts that the production code follows each run, given with its number of states.
+/// Asserts that the production code follows each run, given with its number of states,
+/// using `FRAKTOR_MBT_MODE` (`cache` or `live`).
 pub(crate) fn replay_mbt<D>(spec: &str, runs: &[(&str, usize)], driver: impl Fn() -> D)
 where
   D: ReplayDriver,
-  D::State: Serialize + DeserializeOwned,
+  <D as Driver>::State: Serialize + DeserializeOwned,
 {
   assert!(!runs.is_empty(), "no run to replay");
-  for (run, states) in runs {
-    assert_eq!(replay(spec, run, driver()), Ok(*states), "{run}");
+  match ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") {
+    | ReplayMode::Cache => {
+      let prefix = cache_prefix_for(spec);
+      for (run, states) in runs {
+        assert_eq!(replay_cached_entry(prefix, run, driver()), Ok(*states), "{run}");
+      }
+    },
+    | ReplayMode::Live => {
+      for (run, states) in runs {
+        assert_eq!(replay(spec, run, driver()), Ok(*states), "{run}");
+      }
+    },
   }
 }
 
-/// Asserts that each mutant breaks its invariant term and that the production code rejects its run.
+/// Asserts that each mutant breaks its invariant term and that the production code rejects its run,
+/// using `FRAKTOR_MBT_MODE` (`cache` or `live`).
 pub(crate) fn assert_rejects_mutants<D>(spec: &str, mutants: &[Mutant<'_>], driver: impl Fn() -> D)
 where
   D: ReplayDriver,
-  D::State: Serialize + DeserializeOwned,
+  <D as Driver>::State: Serialize + DeserializeOwned,
 {
   assert!(!mutants.is_empty(), "no mutant to reject");
   let sources = with_imports(spec);
+  if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+    let prefix = cache_prefix_for(spec);
+    for Mutant { name, run, edits, diverges, .. } in mutants {
+      let mut edited = sources.clone();
+      for (before, after) in *edits {
+        let places: usize = edited.iter().map(|(_, source)| source.matches(before).count()).sum();
+        assert_eq!(places, 1, "{name}: `{before}` names one place in {spec} and its imports");
+        for (_, source) in &mut edited {
+          *source = source.replacen(before, after, 1);
+        }
+      }
+      let entry_suffix = format!("mutant/{name}");
+      let actual = replay_cached_entry(prefix, &entry_suffix, driver()).map_err(|err| {
+        err.strip_prefix(&format!("{entry_suffix} ")).map_or(err.clone(), |rest| format!("{run} {rest}"))
+      });
+      assert_eq!(actual, Err((*diverges).into()), "{name}");
+    }
+    return;
+  }
   let fixed = SpecCopy::new("fixed", &sources);
   assert_eq!(fixed.violation("invariant"), None, "the invariant holds without a mutation");
   let unexpecting = SpecCopy::new("fixed", &without_expects(&sources));

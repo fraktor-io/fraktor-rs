@@ -28,6 +28,7 @@ use fraktor_persistence_adaptor_tokio::{
   TokioPluginRegistry,
 };
 use fraktor_persistence_testkit::dilated;
+use fraktor_testkit_itf::replay::{ReplayConfig, ReplayDriver, StepView};
 use quint_connect::{Config, Driver, Result as QuintResult, State, Step};
 use serde::{Deserialize, Serialize};
 use tokio::{
@@ -164,16 +165,16 @@ impl Saves {
   }
 }
 
-impl Driver for Saves {
+impl ReplayDriver for Saves {
   type State = Observation;
 
-  fn config() -> Config {
-    Config { state: &[], nondet: &["lastAction"] }
+  fn config() -> ReplayConfig {
+    ReplayConfig { state: &[], nondet: &["lastAction"] }
   }
 
-  fn step(&mut self, step: &Step) -> QuintResult {
+  fn step(&mut self, step: &dyn StepView) -> QuintResult {
     let ended_deletions = self.store.ended_deletions().len();
-    match step.action_taken.as_str() {
+    match step.action_taken() {
       | "Init" => {
         let restart = if self.has_threads { Self::on_threads } else { Self::on_paused_clock };
         *self = restart(pick(step, "deletionsFail"));
@@ -205,25 +206,41 @@ impl Driver for Saves {
       | other => panic!("unknown action {other}"),
     }
     if self.has_threads {
-      self.await_threads(&step.action_taken, ended_deletions);
+      self.await_threads(step.action_taken(), ended_deletions);
     } else {
       self.settle();
     }
     Ok(())
   }
+
+  fn observe_state(&self) -> QuintResult<Self::State> {
+    let (received, ended) = (self.store.deletions(), self.store.ended_deletions());
+    let count = |deletions: &[u64], seq| deletions.iter().filter(|deleted| **deleted == seq).map(|_| 1).sum::<u64>();
+    Ok(Observation {
+      deleting: [1, 2].map(|seq| (seq, count(&received, seq) - count(&ended, seq))).into(),
+      deletions: [1, 2].map(|seq| (seq, count(&received, seq))).into(),
+      kept: self.store.timestamps().into_iter().map(|timestamp| id(timestamp).into()).collect(),
+      loaded: self.loaded.into(),
+      replies: IDS.map(|id| (id.into(), self.replies.get(id).copied().unwrap_or("none").into())).into(),
+    })
+  }
+}
+
+impl Driver for Saves {
+  type State = Observation;
+
+  fn config() -> Config {
+    <Self as ReplayDriver>::config().into()
+  }
+
+  fn step(&mut self, step: &Step) -> QuintResult {
+    ReplayDriver::step(self, step)
+  }
 }
 
 impl State<Saves> for Observation {
   fn from_driver(driver: &Saves) -> QuintResult<Self> {
-    let (received, ended) = (driver.store.deletions(), driver.store.ended_deletions());
-    let count = |deletions: &[u64], seq| deletions.iter().filter(|deleted| **deleted == seq).map(|_| 1).sum::<u64>();
-    Ok(Self {
-      deleting: [1, 2].map(|seq| (seq, count(&received, seq) - count(&ended, seq))).into(),
-      deletions: [1, 2].map(|seq| (seq, count(&received, seq))).into(),
-      kept: driver.store.timestamps().into_iter().map(|timestamp| id(timestamp).into()).collect(),
-      loaded: driver.loaded.into(),
-      replies: IDS.map(|id| (id.into(), driver.replies.get(id).copied().unwrap_or("none").into())).into(),
-    })
+    driver.observe_state()
   }
 }
 

@@ -17,7 +17,7 @@
 //! When an association drops its compression tables: tests over the wire and the replay of
 //! `specs/remote_compression_drop.qnt` (#451).
 
-use std::{cell::RefCell, collections::BTreeSet, rc::Rc, result};
+use std::{cell::RefCell, collections::BTreeSet, path::Path, rc::Rc, result};
 
 use fraktor_actor_kernel_domain::actor::Address;
 use fraktor_remote_kernel::kernel::{
@@ -38,6 +38,7 @@ use fraktor_remote_kernel_domain::{
 };
 use fraktor_remote_port::RemoteSerializerPort;
 use fraktor_remote_testkit::{FakeClock, FakeTimer};
+use fraktor_testkit_itf::replay::{ItfRunner, ReplayDriver, ReplayMode, StepView};
 use quint_connect::{
   runner::{run_test, Config, RunConfig},
   Driver, Result, State, Step,
@@ -420,22 +421,16 @@ impl PartialEq for ComparedState {
   }
 }
 
-impl State<DropDriver> for ComparedState {
-  fn from_driver(driver: &DropDriver) -> Result<Self> {
-    Ok(Self { observed: Observed::of(&driver.system, driver.outcome), log: Some(driver.log.clone()) })
-  }
-}
-
-fn pick(step: &Step, name: &str) -> u64 {
-  let value = step.nondet_picks.get(name).unwrap_or_else(|| panic!("the step picks no `{name}`"));
+fn pick(step: &dyn StepView, name: &str) -> u64 {
+  let value = step.nondet_pick(name).unwrap_or_else(|| panic!("the step picks no `{name}`"));
   u64::deserialize(value.clone()).expect("a UID or a version")
 }
 
-impl Driver for DropDriver {
+impl ReplayDriver for DropDriver {
   type State = ComparedState;
 
-  fn step(&mut self, step: &Step) -> Result {
-    let action = step.action_taken.as_str();
+  fn step(&mut self, step: &dyn StepView) -> Result {
+    let action = step.action_taken();
     self.log.actions.borrow_mut().insert(action.to_owned());
     action.clone_into(&mut self.log.action.borrow_mut());
     self.outcome = "none";
@@ -476,25 +471,52 @@ impl Driver for DropDriver {
     }
     Ok(())
   }
+
+  fn observe_state(&self) -> Result<Self::State> {
+    Ok(ComparedState { observed: Observed::of(&self.system, self.outcome), log: Some(self.log.clone()) })
+  }
 }
 
-/// Replays the walks that start with the action `init` of the spec.
+impl State<DropDriver> for ComparedState {
+  fn from_driver(driver: &DropDriver) -> Result<Self> {
+    driver.observe_state()
+  }
+}
+
+impl Driver for DropDriver {
+  type State = ComparedState;
+
+  fn step(&mut self, step: &Step) -> Result {
+    ReplayDriver::step(self, step)
+  }
+}
+
+/// Replays the walks that start with the action `init` of the spec using `FRAKTOR_MBT_MODE`.
 fn replay(init: &str) -> (Result<()>, Log) {
   let log = Log::default();
   let driver = DropDriver { system: System::new(), outcome: "none", log: log.clone() };
-  let config = Config {
-    test_name: format!("remote_compression_drop {init}"),
-    gen_config: RunConfig {
-      spec: "specs/remote_compression_drop.qnt".into(),
-      main: None,
-      init: Some(init.to_owned()),
-      step: None,
-      max_samples: Some(200),
-      max_steps: Some(20),
-      seed: "0x451".to_owned(),
+  let outcome = match ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") {
+    | ReplayMode::Cache => {
+      let entry_id = format!("remote_compression_drop/{init}");
+      ItfRunner::replay_entry(Path::new(env!("CARGO_MANIFEST_DIR")), &entry_id, driver)
+    },
+    | ReplayMode::Live => {
+      let config = Config {
+        test_name: format!("remote_compression_drop {init}"),
+        gen_config: RunConfig {
+          spec: "specs/remote_compression_drop.qnt".into(),
+          main: None,
+          init: Some(init.to_owned()),
+          step: None,
+          max_samples: Some(200),
+          max_steps: Some(20),
+          seed: "0x451".to_owned(),
+        },
+      };
+      run_test(driver, config)
     },
   };
-  (run_test(driver, config), log)
+  (outcome, log)
 }
 
 #[test]

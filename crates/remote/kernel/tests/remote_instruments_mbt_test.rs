@@ -21,6 +21,7 @@ use std::{
   cell::RefCell,
   collections::BTreeSet,
   mem,
+  path::Path,
   rc::Rc,
   sync::{Arc, Mutex},
   thread,
@@ -31,6 +32,7 @@ use fraktor_remote_kernel::kernel::instrument::{
   InstrumentDiagnostic, InstrumentError, InstrumentedMessage, MetadataEntries, RemoteInstrument, RemoteInstruments,
 };
 use fraktor_remote_kernel_domain::instrument_metadata::InstrumentId;
+use fraktor_testkit_itf::replay::{ItfRunner, ReplayDriver, ReplayMode, StepView};
 use quint_connect::{
   runner::{run_test, Config, RunConfig},
   Driver, Result as ReplayResult, State, Step,
@@ -379,20 +381,14 @@ impl PartialEq for ComparedState {
   }
 }
 
-impl State<InstrumentsDriver> for ComparedState {
-  fn from_driver(driver: &InstrumentsDriver) -> ReplayResult<Self> {
-    Ok(Self { observed: driver.observed.clone(), log: Some(driver.log.clone()) })
-  }
-}
-
-impl Driver for InstrumentsDriver {
+impl ReplayDriver for InstrumentsDriver {
   type State = ComparedState;
 
-  fn step(&mut self, step: &Step) -> ReplayResult {
-    let action = step.action_taken.as_str();
+  fn step(&mut self, step: &dyn StepView) -> ReplayResult {
+    let action = step.action_taken();
     self.log.actions.borrow_mut().insert(action.to_owned());
     action.clone_into(&mut self.log.action.borrow_mut());
-    let pick = |name: &str| step.nondet_picks.get(name).expect("the step picks a value").clone();
+    let pick = |name: &str| step.nondet_pick(name).expect("the step picks a value").clone();
     match action {
       | init if init.starts_with("init") => *self = Self { log: self.log.clone(), ..Self::default() },
       | "send" => {
@@ -413,25 +409,52 @@ impl Driver for InstrumentsDriver {
     }
     Ok(())
   }
+
+  fn observe_state(&self) -> ReplayResult<Self::State> {
+    Ok(ComparedState { observed: self.observed.clone(), log: Some(self.log.clone()) })
+  }
 }
 
-/// Replays the walks that start with the action `init` of the spec.
+impl State<InstrumentsDriver> for ComparedState {
+  fn from_driver(driver: &InstrumentsDriver) -> ReplayResult<Self> {
+    driver.observe_state()
+  }
+}
+
+impl Driver for InstrumentsDriver {
+  type State = ComparedState;
+
+  fn step(&mut self, step: &Step) -> ReplayResult {
+    ReplayDriver::step(self, step)
+  }
+}
+
+/// Replays the walks that start with the action `init` of the spec using `FRAKTOR_MBT_MODE`.
 fn replay(init: &str) -> (ReplayResult<()>, Log) {
   let log = Log::default();
   let driver = InstrumentsDriver { log: log.clone(), ..InstrumentsDriver::default() };
-  let config = Config {
-    test_name: format!("remote_instruments {init}"),
-    gen_config: RunConfig {
-      spec: "specs/remote_instruments.qnt".into(),
-      main: None,
-      init: Some(init.to_owned()),
-      step: None,
-      max_samples: Some(200),
-      max_steps: Some(25),
-      seed: "0x446".to_owned(),
+  let outcome = match ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") {
+    | ReplayMode::Cache => {
+      let entry_id = format!("remote_instruments/{init}");
+      ItfRunner::replay_entry(Path::new(env!("CARGO_MANIFEST_DIR")), &entry_id, driver)
+    },
+    | ReplayMode::Live => {
+      let config = Config {
+        test_name: format!("remote_instruments {init}"),
+        gen_config: RunConfig {
+          spec: "specs/remote_instruments.qnt".into(),
+          main: None,
+          init: Some(init.to_owned()),
+          step: None,
+          max_samples: Some(200),
+          max_steps: Some(25),
+          seed: "0x446".to_owned(),
+        },
+      };
+      run_test(driver, config)
     },
   };
-  (run_test(driver, config), log)
+  (outcome, log)
 }
 
 #[test]
