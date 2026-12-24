@@ -27,6 +27,7 @@ use spin::Mutex;
 
 use super::DetachedFuture;
 use crate::kernel::actor::scheduler::{InlineTaskExecutor, TaskExecutor};
+use crate::kernel::execution_context::Detour;
 use crate::kernel::sync::{into_waker, Arc, ArcWake, Weak};
 
 type Task = Box<dyn FnOnce() + Send>;
@@ -68,6 +69,36 @@ impl TaskExecutor for QueueDispatcher {
 
   fn report_failure(&self, message: Option<&str>) {
     self.reported.lock().push(message.map(ToString::to_string));
+  }
+}
+
+/// A dispatcher that runs its tasks on the stack of the caller, or refuses them. Its
+/// detour leads to a queue.
+struct InPlace {
+  refuses: AtomicBool,
+  detour: Detour,
+}
+
+impl InPlace {
+  fn shared() -> (Arc<Self>, Arc<QueueDispatcher>, Arc<dyn TaskExecutor>) {
+    let (elsewhere, threads) = QueueDispatcher::shared();
+    let detour = Detour::new(Some(threads), false, Weak::new());
+    let in_place = Arc::new(Self { refuses: AtomicBool::new(false), detour });
+    let dispatcher: Arc<dyn TaskExecutor> = Arc::from(Box::new(Arc::clone(&in_place)) as Box<dyn TaskExecutor>);
+    (in_place, elsewhere, dispatcher)
+  }
+}
+
+impl TaskExecutor for InPlace {
+  fn execute(&self, task: Task) {
+    assert!(!self.refuses.load(Ordering::Acquire), "executeTask was rejected twice!");
+    task();
+  }
+
+  fn report_failure(&self, _message: Option<&str>) {}
+
+  fn detour(&self) -> Option<&Detour> {
+    Some(&self.detour)
   }
 }
 
@@ -559,6 +590,58 @@ fn a_callback_goes_with_work_that_nothing_can_wake() {
 
   let last = store.waker.lock().take();
   drop(last);
+  assert_eq!(store.dropped(), 1);
+  assert_eq!(Arc::strong_count(&calls), 1, "the callback outlived the work");
+  assert!(calls.lock().is_empty());
+}
+
+/// A store may wake the work under a lock that its poll takes. The polls after that one
+/// may stay on their stack.
+#[test]
+fn a_poll_leaves_the_stack_of_the_one_that_wakes() {
+  let (_in_place, elsewhere, dispatcher) = InPlace::shared();
+  let store = Store::scripted([Act::Wait, Act::WakeAndWait, Act::End(7)]);
+  drop(DetachedFuture::start(Step(Arc::clone(&store)), dispatcher));
+
+  store.wake();
+  assert_eq!((store.polls(), elsewhere.len()), (1, 1));
+  elsewhere.take()();
+  assert_eq!((store.polls(), store.dropped(), elsewhere.len()), (3, 1, 0));
+}
+
+/// The drop of the work may take the lock of the store as well, and so may whoever waits
+/// for the outcome.
+#[test]
+fn the_end_of_refused_work_leaves_the_stack_of_the_one_that_wakes() {
+  for runs in [true, false] {
+    let (in_place, elsewhere, dispatcher) = InPlace::shared();
+    let store = Store::scripted([Act::Wait]);
+    let calls = call_back(&store, dispatcher, inline());
+    in_place.refuses.store(true, Ordering::Release);
+
+    store.wake();
+    assert_eq!((store.dropped(), elsewhere.len()), (0, 1));
+    assert!(calls.lock().is_empty());
+    let end = elsewhere.take();
+    if runs {
+      end();
+    } else {
+      drop(end);
+    }
+    assert_eq!(calls.lock().as_slice(), [(None, 1)], "the detour runs its task: {runs}");
+  }
+}
+
+#[test]
+fn work_that_nothing_can_wake_leaves_the_stack_of_the_last_waker() {
+  let (_in_place, elsewhere, dispatcher) = InPlace::shared();
+  let store = Store::scripted([Act::Wait]);
+  let calls = call_back(&store, dispatcher, inline());
+
+  let last = store.waker.lock().take();
+  drop(last);
+  assert_eq!((store.dropped(), elsewhere.len()), (0, 1));
+  elsewhere.take()();
   assert_eq!(store.dropped(), 1);
   assert_eq!(Arc::strong_count(&calls), 1, "the callback outlived the work");
   assert!(calls.lock().is_empty());

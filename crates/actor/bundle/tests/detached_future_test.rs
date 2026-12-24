@@ -22,12 +22,18 @@
 //! the call timeout of the circuit breaker ends the wait and not the future
 //! (`CircuitBreaker.scala:804-857`). No case of a Pekko spec covers that by itself,
 //! so the cases here are not counted in the ledger.
+//!
+//! The last part is about stores that wake a future while they hold a lock (#2684).
+//! Pekko has no such case: a Scala `Future` completes once, by a callback, and nothing
+//! polls it.
 
+use std::cell::Cell;
 use std::error::Error;
 use std::future::Future;
 use std::num::NonZeroUsize;
 use std::pin::Pin;
-use std::sync::mpsc::{channel, Receiver, Sender};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex};
 use std::task::{Context, Poll, Waker};
 use std::thread;
@@ -36,12 +42,13 @@ use std::time::{Duration, Instant};
 use fraktor_actor::adaptor::{std_dispatcher_prerequisites, ChannelBoundary};
 use fraktor_actor_adaptor_std::thread_pool::ForkJoinExecutorFactory;
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
-use fraktor_actor_kernel::kernel::actor::scheduler::TaskExecutor;
-use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
+use fraktor_actor_kernel::kernel::actor::dispatch_settings::DispatchSettings;
+use fraktor_actor_kernel::kernel::actor::scheduler::{FnSchedulerTask, InlineTaskExecutor, TaskExecutor};
+use fraktor_actor_kernel::kernel::actor::setup::{ActorSystemSetup, BootstrapSetup};
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 use fraktor_actor_kernel::kernel::actor::{Actor, ActorContext, Props};
 use fraktor_actor_kernel::kernel::dispatch::{
-  DispatcherConfig, DispatcherKind, Dispatchers, Throughput, DEFAULT_DISPATCHER_ID,
+  DispatcherConfig, DispatcherKind, Dispatchers, Throughput, DEFAULT_DISPATCHER_ID, INTERNAL_DISPATCHER_ID,
 };
 use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_actor_kernel::kernel::pattern::circuit_breaker::{
@@ -49,11 +56,15 @@ use fraktor_actor_kernel::kernel::pattern::circuit_breaker::{
 };
 use fraktor_actor_kernel::kernel::pattern::detached::DetachedFuture;
 use fraktor_actor_kernel::kernel::routing::TimeoutException;
+use fraktor_actor_port::{DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable};
 use fraktor_testkit::test_actor_ref::CALLING_THREAD_DISPATCHER_ID;
 use fraktor_testkit::test_kit_extension::TestTimeFactor;
 
 const POOL: &str = "plugin-dispatcher";
 const PINNED: &str = "pinned-dispatcher";
+/// What the thread of the scheduler has in its name, where others have their dispatcher
+/// (`ActorSystem.scala:1177-1185`).
+const SCHEDULER: &str = "scheduler";
 
 fn limit() -> Duration {
   TestTimeFactor::from_env().dilated(Duration::from_secs(5))
@@ -292,4 +303,282 @@ fn a_write_and_its_answer_end_after_the_system() {
     assert!(ran_on.contains(PLUGIN_THREADS), "terminated first: {terminate}, the write ended on {ran_on}");
     assert_eq!(arrives(&answered, "the breaker answers"), Ok(()));
   }
+}
+
+thread_local! {
+  /// Whether this thread is inside its store, which holds its lock meanwhile.
+  static IN_STORE: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Does `work` on a thread of a store that holds its lock meanwhile, as a client library
+/// may. A step of a future that ran on this stack would wait for that lock for ever, so
+/// each step notes where it ran instead of taking it.
+fn in_store(work: impl FnOnce() + Send + 'static) {
+  let store = thread::Builder::new().name("store-thread".to_string()).spawn(move || as_store(work));
+  store.expect("the thread starts").join().expect("nothing unwinds into the store");
+}
+
+fn as_store(work: impl FnOnce()) {
+  IN_STORE.set(true);
+  work();
+  IN_STORE.set(false);
+}
+
+/// What a future did, and where.
+struct Step {
+  what: &'static str,
+  thread: String,
+  in_store: bool,
+}
+
+/// Reports the steps of a future to the test.
+#[derive(Clone)]
+struct Steps(Sender<Step>);
+
+impl Steps {
+  fn note(&self, what: &'static str) {
+    self.0.send(Step { what, thread: thread_name(), in_store: IN_STORE.get() }).ok();
+  }
+}
+
+/// Checks that the next steps are `expected`, each on a thread named after `threads` and
+/// none on the stack of the store.
+fn expect_steps(steps: &Receiver<Step>, expected: &[&str], threads: &str) {
+  for what in expected {
+    let step = arrives(steps, &format!("{what} on {threads}"));
+    assert_eq!(step.what, *what, "on {}", step.thread);
+    assert!(!step.in_store, "{what} ran on the stack of the store");
+    let number = step.thread.strip_prefix(threads).and_then(|rest| rest.parse::<u32>().ok());
+    assert!(number.is_some(), "{what} ran on {}, not on {threads}<n>", step.thread);
+  }
+}
+
+/// A read of a store that wakes it, or lets go of its waker, under a lock.
+struct Read {
+  store: Store,
+  steps: Steps,
+}
+
+impl Future for Read {
+  type Output = u32;
+
+  /// The step is noted last, so that the store has the waker when the test hears of it.
+  fn poll(self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<u32> {
+    let mut state = self.store.0.lock().unwrap();
+    let polled = if state.done {
+      Poll::Ready(7)
+    } else {
+      state.waker = Some(context.waker().clone());
+      Poll::Pending
+    };
+    self.steps.note("poll");
+    polled
+  }
+}
+
+impl Drop for Read {
+  fn drop(&mut self) {
+    self.steps.note("drop");
+  }
+}
+
+/// A pool whose queue is full, so that each task runs on the thread that brings it
+/// (`ThreadPoolBuilder.scala:316-321`), until it `refuses` them.
+#[derive(Clone, Default)]
+struct FullPool {
+  refuses: Arc<AtomicBool>,
+}
+
+impl DispatcherExecutor for FullPool {
+  fn execute(&self, task: Runnable) -> Result<(), RejectedExecution> {
+    if self.refuses.load(Ordering::SeqCst) {
+      return Err(RejectedExecution::new(task));
+    }
+    task.run();
+    Ok(())
+  }
+
+  fn shutdown(&self) {}
+}
+
+impl DispatcherExecutorFactory for FullPool {
+  fn create(&self, _name: &str) -> Box<dyn DispatcherExecutor> {
+    Box::new(self.clone())
+  }
+
+  fn create_pinned(&self, _name: &str) -> Box<dyn DispatcherExecutor> {
+    Box::new(self.clone())
+  }
+}
+
+/// A system and the dispatcher of its actor. A read of that actor goes on at the
+/// dispatcher `goes_on` when its store wakes it, and is let go at `ends` when the store
+/// forgets it. In a system without any other threads both are the [`SCHEDULER`].
+struct Host {
+  name: &'static str,
+  setup: ActorSystemSetup,
+  actor: Option<&'static str>,
+  goes_on: &'static str,
+  ends: &'static str,
+}
+
+impl Host {
+  fn threads(&self, dispatcher: &str) -> String {
+    format!("{}-{dispatcher}-", self.name)
+  }
+
+  /// Starts a read from an actor. The test drives a system by hand up to here only.
+  fn start_read(&self) -> (ActorSystem, Store, Receiver<Step>) {
+    let mut system = ActorSystem::with_setup(self.name, Arc::new(ChannelBoundary::new()), self.setup.clone());
+    let store = Store::default();
+    let (steps, stepped) = channel();
+    let (steps, read_of) = (Steps(steps), store.clone());
+    start_on(&mut system, self.actor, move |context| {
+      let read = Read { store: read_of.clone(), steps: steps.clone() };
+      let steps = steps.clone();
+      let answer = move |outcome: Result<u32, ActorError>| steps.note(outcome.map_or("failure", |_| "answer"));
+      let read = DetachedFuture::start(read, context.dispatcher());
+      read.on_complete(answer, Arc::new(InlineTaskExecutor::new()));
+    });
+    system.run_until_idle();
+    let first = arrives(&stepped, self.name);
+    assert_eq!((first.what, first.in_store), ("poll", false), "{}", self.name);
+    (system, store, stepped)
+  }
+}
+
+fn with_threads(dispatchers: Dispatchers) -> ActorSystemSetup {
+  ActorSystemSetup::empty().with_setup(std_dispatcher_prerequisites()).with_setup(dispatchers)
+}
+
+/// A system whose default dispatcher runs its tasks on the thread that brings them,
+/// because the execution context it was given does.
+fn without_default_threads() -> ActorSystemSetup {
+  let given = BootstrapSetup::new().with_default_execution_context(Arc::new(InlineTaskExecutor::new()));
+  with_threads(Dispatchers::with_defaults()).with_setup(given)
+}
+
+/// Each kind of dispatcher that an actor can have.
+fn hosts() -> Vec<Host> {
+  let calling = DispatcherConfig { id: CALLING_THREAD_DISPATCHER_ID.to_string(), kind: DispatcherKind::CallingThread };
+  let full = on_threads().with_executor(POOL, Arc::new(FullPool::default()), Throughput::new(5));
+  let mut internal_is_default = DispatchSettings::new();
+  internal_is_default.alias_dispatcher(INTERNAL_DISPATCHER_ID, DEFAULT_DISPATCHER_ID);
+  let host = |name, setup, actor, goes_on, ends| Host { name, setup, actor, goes_on, ends };
+  let (default, internal) = (DEFAULT_DISPATCHER_ID, INTERNAL_DISPATCHER_ID);
+  let pinned = on_threads().with_pinned(PINNED, threads());
+  let calling = on_threads().with_config_if_absent(calling);
+  let no_threads = without_default_threads().with_setup(internal_is_default);
+  vec![
+    host("StoreWakesDefault", with_threads(on_threads()), None, default, internal),
+    host("StoreWakesPool", with_threads(on_threads()), Some(POOL), POOL, internal),
+    host("StoreWakesPinned", with_threads(pinned), Some(PINNED), PINNED, internal),
+    host("StoreWakesFullPool", with_threads(full), Some(POOL), internal, internal),
+    host("StoreWakesCalling", with_threads(calling), Some(CALLING_THREAD_DISPATCHER_ID), internal, internal),
+    host("StoreWakesGiven", without_default_threads(), None, internal, internal),
+    host("StoreWakesByHand", ActorSystemSetup::empty(), None, default, default),
+    host("StoreWakesScheduler", no_threads, None, SCHEDULER, SCHEDULER),
+  ]
+}
+
+/// Ends the wait of a store, which then has the only waker of its read.
+fn answer_in(store: &Store) -> Waker {
+  let mut state = store.0.lock().unwrap();
+  state.done = true;
+  state.waker.take().expect("the read waits")
+}
+
+/// Ends `system`, terminated or only dropped.
+fn end(mut system: ActorSystem, terminate: bool) {
+  if terminate {
+    system.close().expect("the system closes");
+  }
+  drop(system);
+}
+
+#[test]
+fn a_store_wakes_a_read_under_its_lock() {
+  for host in hosts() {
+    let (_system, store, steps) = host.start_read();
+    let waker = answer_in(&store);
+    in_store(move || waker.wake());
+    expect_steps(&steps, &["poll", "drop", "answer"], &host.threads(host.goes_on));
+  }
+}
+
+#[test]
+fn a_store_forgets_a_read_under_its_lock() {
+  for host in hosts() {
+    let (_system, store, steps) = host.start_read();
+    let waker = answer_in(&store);
+    in_store(move || drop(waker));
+    expect_steps(&steps, &["drop"], &host.threads(host.ends));
+  }
+}
+
+/// The store of this read is a task of the scheduler, whose next tick goes on with the read.
+/// So the wake books a task from inside another one, for which the scheduler must not hold a
+/// lock while it runs a task.
+#[test]
+fn a_task_of_the_scheduler_wakes_a_read_that_waits_for_its_next_tick() {
+  let host = hosts().into_iter().find(|host| host.goes_on == SCHEDULER).expect("one has no threads");
+  let (system, store, steps) = host.start_read();
+  let waker = Mutex::new(Some(answer_in(&store)));
+  let wake = FnSchedulerTask::new(move || {
+    let waker = waker.lock().unwrap().take().expect("the task runs once");
+    as_store(move || waker.wake());
+  });
+  let booked =
+    system.scheduler().schedule_once(Duration::from_millis(1), Arc::new(wake), Arc::new(InlineTaskExecutor::new()));
+  let _booked = booked.expect("the scheduler takes the task");
+  expect_steps(&steps, &["poll", "drop", "answer"], &host.threads(host.goes_on));
+}
+
+/// Pekko's dispatchers run the tasks of a system that has ended as well
+/// (`AbstractDispatcher.scala:226-262`). The executor of a pinned actor ends with it, and
+/// the default dispatcher then has its tasks
+/// (`docs/pekko-differences/2399-pinned-late-task.yaml`).
+#[test]
+fn a_store_wakes_a_read_under_its_lock_after_the_system() {
+  for terminate in [false, true] {
+    for host in hosts().into_iter().filter(|host| host.goes_on != SCHEDULER) {
+      let (system, store, steps) = host.start_read();
+      end(system, terminate);
+      let waker = answer_in(&store);
+      in_store(move || waker.wake());
+      let goes_on = if host.goes_on == PINNED { DEFAULT_DISPATCHER_ID } else { host.goes_on };
+      expect_steps(&steps, &["poll", "drop", "answer"], &host.threads(goes_on));
+    }
+  }
+}
+
+/// Nobody can poll a read on a system without any threads once that system is dropped.
+#[test]
+fn a_system_without_threads_takes_its_reads_along() {
+  for terminate in [false, true] {
+    let host = hosts().into_iter().find(|host| host.goes_on == SCHEDULER).expect("one has no threads");
+    let (system, store, steps) = host.start_read();
+    end(system, terminate);
+    let dropped = arrives(&steps, "the drop of the read");
+    assert_eq!((dropped.what, dropped.thread), ("drop", thread_name()), "terminated first: {terminate}");
+
+    let waker = answer_in(&store);
+    in_store(move || waker.wake());
+    assert_eq!(steps.recv_timeout(limit()).err(), Some(RecvTimeoutError::Disconnected), "the read is gone");
+  }
+}
+
+/// A step of a Scala `Future` fails when its dispatcher refuses it twice
+/// (`Dispatcher.scala:103-118`). The store learns nothing of it.
+#[test]
+fn a_store_wakes_a_read_whose_dispatcher_refuses() {
+  let pool = FullPool::default();
+  let refusing = on_threads().with_executor(POOL, Arc::new(pool.clone()), Throughput::new(5));
+  let (name, setup) = ("StoreWakesRefused", with_threads(refusing));
+  let host = Host { name, setup, actor: Some(POOL), goes_on: INTERNAL_DISPATCHER_ID, ends: INTERNAL_DISPATCHER_ID };
+  let (_system, store, steps) = host.start_read();
+  pool.refuses.store(true, Ordering::SeqCst);
+  let waker = answer_in(&store);
+  in_store(move || waker.wake());
+  expect_steps(&steps, &["drop", "failure"], &host.threads(host.ends));
 }

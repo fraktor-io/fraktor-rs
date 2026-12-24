@@ -1,0 +1,30 @@
+category: Environment (a Rust future has a wake and no completion callback; approved by the owner on 2026-12-24)
+topic: The thread on which a future goes on when its dispatcher runs tasks on the thread that brings them
+pekko_source: >-
+  `testkit/src/main/scala/org/apache/pekko/testkit/CallingThreadDispatcher.scala:248`,
+  `actor/src/main/scala/org/apache/pekko/dispatch/ThreadPoolBuilder.scala:316-321`
+  (a pool whose queue is full),
+  `actor/src/main/scala/org/apache/pekko/dispatch/AbstractDispatcher.scala:597-626`
+  (an execution context that was given to the system). Whoever completes a Scala
+  `Future` hands its callbacks to such a dispatcher, which runs them there.
+current_behavior: >-
+  The source of a Rust future calls `wake`, and it may hold its own lock meanwhile.
+  The next poll takes that lock, and so may the drop of the future, so on the stack of
+  the wake either would wait for ever. A `DetachedFuture` therefore does neither there as
+  long as its executor has a `Detour` that takes them. A poll that its dispatcher would run
+  on that stack goes to the `Detour` of the system: to the threads of the internal
+  dispatcher, where that has none to those of the default dispatcher, and else to the next
+  drive of the system or the next tick of its scheduler. So does the end of work that its
+  dispatcher refuses, and of work whose last waker the source drops.
+  Scope: a dispatcher with threads of its own runs the polls itself, as Pekko runs the
+  callbacks there. `ctx.ask` has a completion callback and never takes the detour.
+  Two cases stay on the stack of the source. An executor that belongs to no system, such as
+  an `InlineTaskExecutor` that a caller gives, has no detour, so the polls and the end of
+  the work run there, as callbacks do on `ExecutionContext.parasitic`. And when the system
+  is gone, and neither its internal nor its default dispatcher has threads, nobody else is
+  left to drop work that its dispatcher refuses or that the source forgets.
+issue: '#2684'
+resolution_plan: >-
+  It stays as long as a wake is the only sign that a Rust future gives. It ends when a
+  future can call back with its value.
+status: —

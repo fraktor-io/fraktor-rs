@@ -25,8 +25,13 @@
 //   `pollPendsRefused`; `scala/concurrent/impl/Promise.scala:459-485`, Scala 2.13.17).
 //
 // Deliberate differences from a Scala `Future`:
-// - `wakeRefused`: the work is dropped, and the one that waits is woken, on the stack
-//   of the one that wakes. Scala hands the failure to the executor of each callback.
+// - `wakeRefused`: the failure ends the work, which is dropped, and the one that waits is
+//   woken. Scala hands the failure to the executor of each callback.
+// - On a dispatcher that runs its tasks on the thread that brings them, the callback of a
+//   Scala `Future` runs on the stack of the one that completes it. No step of this work
+//   runs on the stack of `wake`, `wakeRefused` or `storeForgets`, because the store may hold
+//   a lock there: it goes to the `Detour` of the system (#2684). The model does not tell
+//   stacks apart. The system tests of `detached_future_test.rs` do.
 // - `turnLost`: an executor may take a poll and drop it without a word. A later wake
 //   asks for another one. The callback of a Scala `Future` is then gone for good.
 // - `storeForgets`: when nothing can wake the work any more it is dropped, and the

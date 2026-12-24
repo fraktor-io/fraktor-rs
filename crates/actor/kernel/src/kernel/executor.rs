@@ -51,6 +51,7 @@ pub(crate) use executor_id::ExecutorId;
 pub(crate) use executor_value::{Executor, PendingUnsubscriberDebug, SharedTables, ACTOR_LOG_CLASS};
 pub(crate) use failed_message::FailedMessage;
 pub(crate) use function_boundary::FunctionBoundary;
+pub(crate) use internal_task_executor::InternalTaskExecutor;
 pub(crate) use live_actors::ActorTree;
 pub(crate) use noop_boundary::NoOpBoundary;
 pub(crate) use scatter_gather_timeout_key::ScatterGatherTimeoutKey;

@@ -31,6 +31,7 @@ use super::dispatcher_task_executor::DispatcherTaskExecutor;
 use crate::kernel::actor::scheduler::TaskExecutor;
 use crate::kernel::dispatch::calling_thread::ManualExecutor;
 use crate::kernel::dispatch::mailbox::ReservationTracker;
+use crate::kernel::execution_context::PendingWork;
 use crate::kernel::execution_host::{catch_unwind, context_id};
 use crate::kernel::executor::{Executor, ShardBoundary};
 use crate::kernel::sync::{Arc, LockCell, Weak};
@@ -54,11 +55,19 @@ struct InternalTaskState {
   in_flight: Vec<Option<usize>>,
   deferred_completions: Vec<Option<usize>>,
   completed_epoch: u64,
+  /// The work that waits for this system, until the system lets it go with its value.
+  waiting: Option<Vec<Box<dyn PendingWork>>>,
 }
 
 impl InternalTaskState {
   fn new() -> Self {
-    Self { tasks: VecDeque::new(), in_flight: Vec::new(), deferred_completions: Vec::new(), completed_epoch: 0 }
+    Self {
+      tasks: VecDeque::new(),
+      in_flight: Vec::new(),
+      deferred_completions: Vec::new(),
+      completed_epoch: 0,
+      waiting: Some(Vec::new()),
+    }
   }
 
   fn count_other(entries: &[Option<usize>], current: Option<usize>) -> usize {
@@ -227,10 +236,66 @@ impl InternalTaskExecutor {
     }
   }
 
+  /// Runs the queued tasks on a thread that nobody drives the system with. They
+  /// hold the system while they run, as the ticket of an actor's run does.
+  ///
+  /// A task may have requested the end of the system, as the last phase of a
+  /// coordinated shutdown does. The thread drives it on from here, as a pool
+  /// thread does after each run of an actor (#2317).
+  fn drain_and_settle(&self) {
+    let system = self.system.upgrade();
+    self.drain();
+    if let Some(system) = system {
+      Executor::settle_on_pool(&system);
+    }
+  }
+
+  /// Runs `task` as [`execute`](TaskExecutor::execute) does. Where that leaves the task
+  /// to a drive, a system whose actors run in a pool runs it with the next tick,
+  /// because it may never be driven.
+  pub(crate) fn execute_later(&self, task: Box<dyn FnOnce() + Send>) {
+    self.execute(task);
+    let pooled = self.manual.upgrade().is_some_and(|manual| manual.pool().is_some());
+    if let Some(executor) = self.failures.upgrade().filter(|_| pooled && self.has_pending()) {
+      let this = self.this.clone();
+      DispatcherTaskExecutor::execute_at_next_tick(&executor, move || {
+        if let Some(this) = this.upgrade() {
+          this.drain_and_settle();
+        }
+      });
+    }
+  }
+
   /// Drops queued tasks that have not started yet, outside the queue lock.
   pub(crate) fn clear_pending(&self) {
     let pending = self.state.with(|state| mem::take(&mut state.tasks));
     drop(pending);
+  }
+
+  /// Keeps `work`, which waits for this system, until the system
+  /// [lets it go](Self::release_waiting). After that the work goes at once.
+  pub(crate) fn keep(&self, work: Box<dyn PendingWork>) {
+    let late = self.state.with(|state| {
+      let Some(waiting) = &mut state.waiting else {
+        return Some(work);
+      };
+      if waiting.len() == waiting.capacity() {
+        waiting.retain(|work| !work.is_over());
+      }
+      waiting.push(work);
+      None
+    });
+    if let Some(work) = late {
+      work.release();
+    }
+  }
+
+  /// Lets go of the work that waits for this system, whose value is dropped.
+  pub(crate) fn release_waiting(&self) {
+    let waiting = self.state.with(|state| state.waiting.take());
+    for work in waiting.into_iter().flatten() {
+      work.release();
+    }
   }
 }
 
@@ -251,7 +316,6 @@ impl TaskExecutor for InternalTaskExecutor {
       let ticket_manual = self.manual.clone();
       let ticket_boundary = Arc::clone(&self.boundary);
       let this = self.this.clone();
-      let system = self.system.clone();
       let ticket = Runnable::new(move || {
         let manual = ticket_manual.upgrade();
         let ticket_context = context_id().or_else(|| ticket_boundary.reentry_context_id()).filter(|c| *c != NO_CONTEXT);
@@ -274,18 +338,8 @@ impl TaskExecutor for InternalTaskExecutor {
           return;
         }
         drop(manual);
-        // The tasks hold the system while they run, as the ticket of an
-        // actor's run does.
-        let system = system.upgrade();
         if let Some(executor) = this.upgrade() {
-          executor.drain();
-        }
-        // A task may have requested the end of the system, as the last
-        // phase of a coordinated shutdown does; the pool thread drives it
-        // on from here, as a pool thread does after each run of an actor
-        // (#2317).
-        if let Some(system) = system {
-          Executor::settle_on_pool(&system);
+          executor.drain_and_settle();
         }
       });
       let dispatched = {

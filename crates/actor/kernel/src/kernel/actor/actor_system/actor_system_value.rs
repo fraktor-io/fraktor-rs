@@ -714,9 +714,11 @@ impl Drop for ActorSystem {
         self.final_terminate();
         self.executor.clear_pending_internal_tasks();
         self.wait_for_the_end(|| self.when_terminated.is_completed());
+        self.executor.release_waiting_work();
       },
       || {
         Executor::lend(&executor, |_| ());
+        executor.release_waiting_work();
       },
     );
   }

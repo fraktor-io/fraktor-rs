@@ -19,14 +19,16 @@
 use alloc::boxed::Box;
 use alloc::string::ToString;
 use core::any::Any;
+use core::time::Duration;
 
 use super::dispatcher_execution_context::DispatcherExecutionContext;
 use super::executor_value::ACTOR_LOG_CLASS;
 use crate::kernel::actor::logging::{Error, EventSink};
-use crate::kernel::actor::scheduler::TaskExecutor;
+use crate::kernel::actor::scheduler::{FnSchedulerTask, SchedulerTask, TaskExecutor};
 use crate::kernel::actor::supervision::ErrorCause;
 use crate::kernel::dispatch::{DispatchFailureReporting, DEFAULT_DISPATCHER_ID};
 use crate::kernel::event::EventStream;
+use crate::kernel::execution_context::Detour;
 use crate::kernel::sync::{Arc, LockCell, SpinLockFactory};
 use fraktor_actor_port::sync::LockFactory;
 
@@ -68,6 +70,14 @@ impl DispatcherTaskExecutor {
   pub(crate) fn set_event_stream(&self, stream: EventStream) {
     let previous = self.event_stream.with(|slot| slot.replace(stream));
     drop(previous);
+  }
+
+  /// Runs `task` here with the next tick. A scheduler that has closed drops it.
+  pub(super) fn execute_at_next_tick(this: &Arc<Self>, task: impl Fn() + Send + Sync + 'static) {
+    let task: Arc<dyn SchedulerTask> = Arc::from(Box::new(FnSchedulerTask::new(task)) as Box<dyn SchedulerTask>);
+    let executor: Arc<dyn TaskExecutor> = Arc::from(Box::new(Arc::clone(this)) as Box<dyn TaskExecutor>);
+    // No delay at all would run the task on the stack of the caller.
+    drop(this.dispatcher.scheduler().schedule_once(Duration::from_nanos(1), task, executor));
   }
 
   fn publish(&self, error: Error) {
@@ -114,5 +124,9 @@ impl TaskExecutor for DispatcherTaskExecutor {
       error = error.with_captured_cause(ErrorCause::from_payload(cause));
     }
     self.publish(error);
+  }
+
+  fn detour(&self) -> Option<&Detour> {
+    self.dispatcher.detour()
   }
 }

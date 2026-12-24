@@ -27,6 +27,7 @@ use fraktor_actor_port::sync::LockFactory;
 use fraktor_actor_port::PanicPayload;
 use portable_atomic::{AtomicU8, Ordering};
 
+use super::Detour;
 use crate::kernel::actor::scheduler::TaskExecutor;
 use crate::kernel::execution_host::{catch_unwind, describe_panic_payload, ignore_unwind};
 use crate::kernel::sync::{Arc, LockCell, SpinLockFactory};
@@ -223,6 +224,10 @@ impl TaskExecutor for SerializedSuspendableExecutionContext {
     cause: Option<Box<dyn Any + Send>>,
   ) {
     self.inner.context.report_failure_with_cause(message, cause_type, cause);
+  }
+
+  fn detour(&self) -> Option<&Detour> {
+    self.inner.context.detour()
   }
 }
 
