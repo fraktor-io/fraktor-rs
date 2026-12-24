@@ -550,7 +550,7 @@ fn actor_liveness_mbt_rejects_each_mutant() {
 
 /// The question before #2455.
 fn is_in_its_mailbox_or_a_frame(shared: &SharedTables, actor: &ActorRef) -> bool {
-  shared.mailbox_of(actor).is_some_and(|mailbox| mailbox.has_cell()) || shared.inner.with(|s| s.runs_frame(actor.key()))
+  shared.mailbox_of(actor).is_some_and(|mailbox| mailbox.has_cell()) || shared.is_running(actor)
 }
 
 /// The question of Pekko alone, where no end cuts a frame off.
@@ -559,7 +559,7 @@ fn has_an_open_mailbox(shared: &SharedTables, actor: &ActorRef) -> bool {
 }
 
 fn is_in_the_table_or_a_frame(shared: &SharedTables, actor: &ActorRef) -> bool {
-  shared.has_entry(actor) || shared.inner.with(|s| s.runs_frame(actor.key()))
+  shared.has_entry(actor) || shared.is_running(actor)
 }
 
 // Negative controls the other way round: the traces of the model itself, with

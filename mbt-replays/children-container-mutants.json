@@ -1,0 +1,13 @@
+{
+  "spec": "crates/actor/kernel/specs/impl/children_container_impl.qnt",
+  "source": "crates/actor/kernel/src/kernel/executor/children/children_container_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-kernel",
+  "mode": "quint-connect",
+  "manifest": "tools/kernel-source-tests/Cargo.toml",
+  "target": "kernel_source_tests",
+  "job": "quint",
+  "step": "quint-connect MBT",
+  "role": "negative",
+  "test": "kernel_crate::kernel::executor::children::hub::tests::children_container_mbt_test::children_container_rejects_each_mutant"
+}

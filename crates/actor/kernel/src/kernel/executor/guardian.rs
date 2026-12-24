@@ -16,12 +16,14 @@
 
 //! The lifecycle of the built-in guardians and the registration of temporary actors.
 
+mod guardian_watches;
 mod system_lifecycle;
 #[cfg(feature = "blocking-api")]
 mod temp_actor_registration;
 mod user_guardian_sender_generation;
 mod user_guardian_watch_delivery;
 
+pub(crate) use guardian_watches::GuardianWatches;
 pub(super) use system_lifecycle::{Guardian, SystemGuardianPhase, SystemLifecycle, TerminationOrder};
 #[cfg(feature = "blocking-api")]
 pub(crate) use temp_actor_registration::TempActorRegistration;

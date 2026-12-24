@@ -400,14 +400,9 @@ impl Follower {
       self.shown_too_early.store(!is_complete, Ordering::SeqCst);
       return true;
     }
-    let child_path = self.parent.path().with_child(CHILD);
-    let Some(child) = system.inner.with(|s| {
-      s.actors
-        .values()
-        .map(|entry| &entry.self_ref)
-        .find(|self_ref| self_ref.has_path(&child_path) && s.has_live_actor(self_ref.key()))
-        .cloned()
-    }) else {
+    let Some(child) =
+      self.parent.children_hub().and_then(|hub| hub.installed_child(CHILD)).filter(|child| system.is_live(child))
+    else {
       return false;
     };
     let has_asked = match self.kind {
@@ -527,11 +522,10 @@ impl Creation {
   }
 
   fn who_has_the_name(&self) -> Name {
-    let (tree, parent) = (self.executor.actor_tree(), self.parent.path());
-    match tree.child_of(&parent, CHILD) {
+    match self.parent.child_by_name(CHILD) {
       | Some(found) if Some(&found) == self.child() => Name::TheChild,
       | Some(_) => Name::AnotherChild,
-      | None if tree.has_child_name(&parent, CHILD) => Name::Reserved,
+      | None if self.parent.children_hub().is_some_and(|hub| hub.has_child_name(CHILD)) => Name::Reserved,
       | None => Name::Free,
     }
   }

@@ -53,7 +53,7 @@ fn executor_on(boundary: Arc<dyn ShardBoundary>) -> Executor {
 
 /// Returns what the creation panicked with, after it left no child behind.
 fn refusal(executor: &Executor, parent: &ActorRef, create: Create, strategy: SupervisorStrategy) -> Option<String> {
-  let children = || executor.actor_tree().children_of(&parent.path());
+  let children = || parent.children();
   let before = children();
   let refused = catch_unwind(std_panic::AssertUnwindSafe(|| create(executor, parent, strategy)));
   assert_eq!(children(), before, "a refused child is in the tree");

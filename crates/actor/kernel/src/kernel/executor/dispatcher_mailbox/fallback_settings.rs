@@ -57,6 +57,7 @@ impl SharedTables {
 }
 
 pub(super) fn fallback_settings(
+  tables: &SharedTables,
   state: &ExecutorState,
   terminal: &str,
   kind: Option<DispatcherKind>,
@@ -66,29 +67,31 @@ pub(super) fn fallback_settings(
   }
   state.dispatchers.resolve_fallback_settings(
     terminal,
-    resolved_default_id(state),
+    resolved_default_id(tables, state),
     SharedTables::builtin_default_throughput(terminal),
     state.default_executor_factory.as_ref().map(|(_, t, _)| t.messages()),
     MANUAL_THROUGHPUT,
-    |id| configured_settings(state, id),
+    |id| configured_settings(tables, state, id),
   )
 }
 
-pub(super) fn resolve_attempt_teamwork(state: &ExecutorState, terminal: &str) -> bool {
-  state.dispatchers.resolve_attempt_teamwork(terminal, resolved_default_id(state), |id| configured_settings(state, id))
+pub(super) fn resolve_attempt_teamwork(tables: &SharedTables, state: &ExecutorState, terminal: &str) -> bool {
+  state
+    .dispatchers
+    .resolve_attempt_teamwork(terminal, resolved_default_id(tables, state), |id| configured_settings(tables, state, id))
 }
 
-fn resolved_default_id(state: &ExecutorState) -> &str {
+fn resolved_default_id<'a>(tables: &SharedTables, state: &'a ExecutorState) -> &'a str {
   let configured = state.dispatchers.default_id();
-  match SharedTables::resolve_dispatcher_id_in(state, configured) {
+  match tables.resolve_dispatcher_id_in(state, configured) {
     | DispatcherLookup::Configured(dispatcher) => dispatcher.id,
     | _ => configured,
   }
 }
 
 /// Returns the settings that `DispatchSettings` and the deployment give `id`.
-fn configured_settings(state: &ExecutorState, id: &str) -> Option<ExecutorSettings> {
-  [state.dispatch_settings.dispatcher_executor_settings(id), state.deployer.pool_dispatcher_settings(id)]
+fn configured_settings(tables: &SharedTables, state: &ExecutorState, id: &str) -> Option<ExecutorSettings> {
+  [state.dispatch_settings.dispatcher_executor_settings(id), tables.deployer.pool_dispatcher_settings(id)]
     .into_iter()
     .flatten()
     .reduce(ExecutorSettings::with_fallback)

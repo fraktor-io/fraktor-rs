@@ -164,7 +164,7 @@ impl Replay {
   }
 
   fn restart_is_pending(&self) -> bool {
-    self.system.executor_for_test().with_parent_entry(&self.parent, |entry| entry.waits_for_children()) == Some(true)
+    self.parent.children_hub().is_some_and(|hub| hub.waits_for_children())
   }
 
   fn hold_the_child_until_the_restart_is_pending(&mut self) {

@@ -33,6 +33,7 @@
 use alloc::{format, string::String};
 
 use fraktor_actor_kernel_domain::executor::{TerminationSettleDecision, TerminationSettleInput};
+use portable_atomic::AtomicBool;
 use quint_connect::{Driver, Result, State, Step};
 use serde::Deserialize;
 
@@ -96,7 +97,12 @@ struct TerminationDriveHandoffDriver {
 impl Default for TerminationDriveHandoffDriver {
   fn default() -> Self {
     Self {
-      lifecycle: SystemLifecycle::new(Arc::new(SettleAttention::new())),
+      lifecycle: SystemLifecycle::new(
+        Arc::new(SettleAttention::new()),
+        Arc::new(AtomicBool::new(false)),
+        Arc::new(AtomicBool::new(false)),
+        Arc::new(AtomicBool::new(false)),
+      ),
       driving: 0,
       shutdown_task: true,
       pool_ticket: false,

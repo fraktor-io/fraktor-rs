@@ -676,8 +676,7 @@ fn the_first_actor_of_a_fresh_system_keeps_the_user_guardian_as_its_parent_after
   system.stop(&first);
   system.run_until_idle();
 
-  let tree = system.dead_letters().system_tables().expect("the system is alive").actor_tree();
-  let parent = tree.parent_of(&first).expect("the user guardian was created before the first actor");
+  let parent = first.parent_if_live().expect("the user guardian was created before the first actor");
   assert_eq!(parent.path(), first.path().parent());
 }
 
@@ -840,30 +839,32 @@ fn a_non_empty_dead_letter_selection_wraps_a_dead_letter_payload_in_an_outer_dea
 
 #[test]
 fn parent_of_a_stopped_child_does_not_return_a_later_parent_incarnation_with_an_earlier_id() {
+  use crate::kernel::executor::children::ChildrenHub;
+  use crate::kernel::sync::SpinLockFactory;
+
   let system = ActorSystem::new("ParentInterleave", Arc::new(ChannelBoundary::new()));
-  let tree = system.dead_letters().system_tables().expect("system is alive").actor_tree();
   let user_path = system.dead_letters().path().root().with_child("user");
   let p_path = user_path.with_child("p");
   let c_path = p_path.with_child("c");
   let boundary: Arc<dyn executor::ShardBoundary> =
     Arc::from(Box::new(NoOpBoundary) as Box<dyn executor::ShardBoundary>);
+  let route: SystemRoute = Arc::new(|_, _| {});
 
-  let p1 = ActorRef::new(100, 1, p_path.clone(), Arc::clone(&boundary));
-  tree.try_insert_cell(p1.clone()).expect("p1 reserves /user/p");
+  let p1_hub = Arc::new(ChildrenHub::new(&SpinLockFactory));
+  let p1 = ActorRef::new(100, 1, p_path.clone(), Arc::clone(&boundary))
+    .with_system_route(Arc::clone(&route))
+    .with_children_hub(Arc::clone(&p1_hub));
 
   // p2 draws its identifier (101) on another thread before p1 creates c (102).
-  let p2 = ActorRef::new(101, 2, p_path, Arc::clone(&boundary));
-  let route: SystemRoute = Arc::new(|_, _| {});
+  let p2_hub = Arc::new(ChildrenHub::new(&SpinLockFactory));
+  let _p2 = ActorRef::new(101, 2, p_path, Arc::clone(&boundary))
+    .with_system_route(Arc::clone(&route))
+    .with_children_hub(p2_hub);
   let c = ActorRef::new(102, 3, c_path, boundary).with_system_route(route).with_parent(&p1);
-  tree.try_insert_cell(c.clone()).expect("c reserves /user/p/c");
-  assert_eq!(tree.parent_of(&c), Some(p1.clone()), "c names p1 while p1 is recorded");
+  assert_eq!(c.parent_if_live(), Some(p1.clone()), "c names p1 while p1 is registered");
 
-  tree.remove_cell(&c);
-  assert_eq!(tree.parent_of(&c), Some(p1.clone()), "a stopped c still names its living creator");
-  tree.remove_cell(&p1);
-  tree.try_insert_cell(p2).expect("p2 reserves /user/p");
-
-  assert_eq!(tree.parent_of(&c), None, "stopped child c resolved .. to the later incarnation p2");
+  p1_hub.clear_on_terminate_for_test();
+  assert_eq!(c.parent_if_live(), None, "stopped child c resolved .. to the later incarnation p2");
 }
 
 #[cfg(feature = "test-support")]
@@ -911,8 +912,7 @@ fn every_kind_of_created_actor_records_the_actor_that_created_it() {
   let root = system.dead_letters().path().parent();
   let user = system.resolve_actor_ref(&root.with_child("user"));
   let system_guardian = system.resolve_actor_ref(&root.with_child("system"));
-  let tree = system.dead_letters().system_tables().expect("the system is alive").actor_tree();
-  let routees = tree.children_of(&router.path());
+  let routees = router.children();
   let function =
     Executor::lend(system.executor_for_test(), |executor| executor.add_function_ref(&parent, |_, _| {})).as_actor_ref();
   let system_function = system.function_ref("probe", |_, _| {});

@@ -169,7 +169,7 @@ impl Scene {
     other.function_ref_watch(&first, &reference.as_actor_ref());
     other.function_ref_watch(&first, &owner);
     while starts && owner_pool.run_next() {}
-    let has_started = home.inner.with(|s| s.actors[&owner.key()].mailbox.is_started());
+    let has_started = owner.mailbox_endpoint().expect("owner has mailbox").is_started();
     assert_eq!(has_started, starts, "whether the owner has started");
     Self { home, pool, owner, owner_pool, reference, runs, other, other_pool, watched, first, late, told }
   }
@@ -260,9 +260,8 @@ impl Scene {
   }
 
   /// Returns whether `target` of the system `executor` is to tell `watcher` its end.
-  fn is_to_tell(executor: &Executor, target: &FunctionRef, watcher: &ActorRef) -> bool {
-    let target = target.as_actor_ref();
-    executor.inner.with(|s| s.non_cell_watched_by.iter().any(|(held, told)| held == &target && told == watcher))
+  fn is_to_tell(_executor: &Executor, target: &FunctionRef, watcher: &ActorRef) -> bool {
+    target.as_actor_ref().function_ref_state().is_some_and(|state| state.is_watched_by(watcher))
   }
 
   /// Returns whether the reference still holds its watch of `target`.
@@ -278,7 +277,7 @@ impl Scene {
       watchers.iter().filter(|(_, watcher)| Self::is_to_tell(&self.home, &self.reference, &watcher.as_actor_ref()));
     ModelState {
       open: !reference.is_terminated(),
-      listed: self.home.inner.with(|s| s.function_refs.contains(&reference)),
+      listed: reference.function_ref_state().is_some_and(|state| state.is_live()),
       holds: self.holds(&self.watched),
       watched_by: listed.map(|&(name, _)| name.to_owned()).collect(),
       told: BTreeMap::from(told),

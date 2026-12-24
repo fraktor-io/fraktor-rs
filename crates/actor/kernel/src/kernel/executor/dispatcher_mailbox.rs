@@ -231,7 +231,7 @@ impl SharedTables {
     path: &ActorPath,
     parent_dispatcher: Option<&str>,
   ) -> Props {
-    let deploy = self.inner.with(|s| s.deployer.deployment_for(path));
+    let deploy = self.deployer.deployment_for(path);
     Self::overridden_props(props, deploy, parent_dispatcher)
   }
 
@@ -249,10 +249,8 @@ impl SharedTables {
   /// recorded dispatcher without looking up a deployment section.
   #[cfg(feature = "test-support")]
   pub(super) fn resolve_inherited_props(&self, props: Props, parent: Option<&ActorRef>) -> Props {
-    let parent_dispatcher = self.inner.with(|s| {
-      parent.and_then(|parent_ref| s.actors.get(&parent_ref.key()).and_then(|entry| entry.dispatcher_id.clone()))
-    });
-    Self::apply_parent_inheritance(props, parent_dispatcher.as_deref())
+    let parent_dispatcher = parent.and_then(|parent_ref| parent_ref.actor_node().and_then(|node| node.dispatcher_id()));
+    Self::apply_parent_inheritance(props, parent_dispatcher)
   }
 
   fn apply_parent_inheritance(props: Props, parent_dispatcher: Option<&str>) -> Props {
@@ -277,7 +275,7 @@ impl SharedTables {
   /// Returns the dispatcher `id` names, following aliases, with the
   /// throughput of its mailboxes (`Dispatchers.lookup`).
   pub(crate) fn lookup_dispatcher(&self, id: &str) -> Result<MessageDispatcher, String> {
-    self.inner.with(|s| match Self::resolve_dispatcher_id_in(s, id) {
+    self.inner.with(|s| match self.resolve_dispatcher_id_in(s, id) {
       | DispatcherLookup::Configured(ConfiguredDispatcher { id: terminal, .. }) => {
         let kind = s.dispatchers.kind_of(terminal);
         let throughput = s
@@ -289,7 +287,7 @@ impl SharedTables {
                 && kind == Some(DispatcherKind::Pinned)))
             .then(|| Throughput::new(u32::MAX))
           })
-          .unwrap_or_else(|| fallback_settings(s, terminal, kind).0);
+          .unwrap_or_else(|| fallback_settings(self, s, terminal, kind).0);
         Ok(MessageDispatcher::new(terminal.to_string(), throughput))
       },
       | DispatcherLookup::Undefined => Err(format!("Dispatcher [{id}] not configured")),
@@ -330,7 +328,7 @@ impl SharedTables {
         let existing_slot = s.place_of(terminal.as_str()).map(|(slot, _)| slot);
         let pinned_factory = Self::pinned_factory_in(s, terminal.as_str(), existing_slot.is_some(), kind);
         let shutdown_timeout = s.dispatchers.shutdown_timeout_of(terminal.as_str());
-        let (ft, settings) = fallback_settings(s, terminal.as_str(), kind);
+        let (ft, settings) = fallback_settings(self, s, terminal.as_str(), kind);
         let default_fallback = s.default_executor_factory.as_ref().map(|(factory, _, _)| (Arc::clone(factory), ft));
         (kind, existing_slot, pinned_factory, shutdown_timeout, default_fallback, ft, settings)
       });
@@ -552,17 +550,17 @@ impl SharedTables {
 
   /// Returns whether `id` is configured either in `Dispatchers` or as a
   /// deployment `pool-dispatcher` section in `Deployer` (#1754).
-  fn has_configured_dispatcher_in(state: &ExecutorState, id: &str) -> bool {
-    state.dispatchers.has_dispatcher(id) || state.deployer.has_pool_dispatcher(id)
+  fn has_configured_dispatcher_in(&self, state: &ExecutorState, id: &str) -> bool {
+    state.dispatchers.has_dispatcher(id) || self.deployer.has_pool_dispatcher(id)
   }
 
   /// Resolves `id` against `DispatchSettings` (allowing alias chains to
   /// terminate at a dispatcher registered in `Dispatchers` or a deployment
   /// `pool-dispatcher`) and then against `Dispatchers` / `Deployer` directly.
-  fn resolve_dispatcher_id_in<'a>(state: &'a ExecutorState, id: &'a str) -> DispatcherLookup<'a> {
+  fn resolve_dispatcher_id_in<'a>(&self, state: &'a ExecutorState, id: &'a str) -> DispatcherLookup<'a> {
     match state
       .dispatch_settings
-      .resolve_dispatcher_with_fallback(id, |target| Self::has_configured_dispatcher_in(state, target))
+      .resolve_dispatcher_with_fallback(id, |target| self.has_configured_dispatcher_in(state, target))
     {
       | Ok(Some((id, definition))) => {
         return DispatcherLookup::Configured(ConfiguredDispatcher { id, definition, named: true });
@@ -570,7 +568,7 @@ impl SharedTables {
       | Ok(None) => {},
       | Err(error) => return DispatcherLookup::Broken(error),
     }
-    if Self::has_configured_dispatcher_in(state, id) {
+    if self.has_configured_dispatcher_in(state, id) {
       DispatcherLookup::Configured(ConfiguredDispatcher { id, definition: None, named: true })
     } else {
       DispatcherLookup::Undefined
@@ -595,8 +593,8 @@ impl SharedTables {
   ///
   /// The empty key cannot have a mailbox kind alone: setting the kind defines
   /// the key, and an alias removes both.
-  pub(super) fn lookup_dispatcher_in<'a>(state: &'a ExecutorState, id: Option<&'a str>) -> DispatcherLookup<'a> {
-    let default = || match Self::resolve_dispatcher_id_in(state, DEFAULT_DISPATCHER_ID) {
+  pub(super) fn lookup_dispatcher_in<'a>(&self, state: &'a ExecutorState, id: Option<&'a str>) -> DispatcherLookup<'a> {
+    let default = || match self.resolve_dispatcher_id_in(state, DEFAULT_DISPATCHER_ID) {
       | DispatcherLookup::Configured(dispatcher) => {
         DispatcherLookup::Configured(ConfiguredDispatcher { named: false, ..dispatcher })
       },
@@ -607,7 +605,7 @@ impl SharedTables {
       | Some(id) if id.is_empty() => {
         match state
           .dispatch_settings
-          .resolve_dispatcher_with_fallback(id, |target| Self::has_configured_dispatcher_in(state, target))
+          .resolve_dispatcher_with_fallback(id, |target| self.has_configured_dispatcher_in(state, target))
         {
           | Ok(Some((id, definition))) => {
             DispatcherLookup::Configured(ConfiguredDispatcher { id, definition, named: true })
@@ -616,7 +614,7 @@ impl SharedTables {
           | Ok(None) => default(),
         }
       },
-      | Some(id) => Self::resolve_dispatcher_id_in(state, id),
+      | Some(id) => self.resolve_dispatcher_id_in(state, id),
     }
   }
 
@@ -625,8 +623,8 @@ impl SharedTables {
   /// keeps the kind of the name itself, as before, so that an alias to a
   /// dispatcher the settings define reads as the default one.
   #[cfg(feature = "test-support")]
-  pub(super) fn dispatcher_kind_in(state: &ExecutorState, id: Option<&str>) -> Option<DispatcherKind> {
-    let resolved = match Self::lookup_dispatcher_in(state, id) {
+  pub(super) fn dispatcher_kind_in(&self, state: &ExecutorState, id: Option<&str>) -> Option<DispatcherKind> {
+    let resolved = match self.lookup_dispatcher_in(state, id) {
       | DispatcherLookup::Configured(dispatcher) => state.dispatchers.kind_of(dispatcher.id),
       | _ => None,
     };
@@ -692,10 +690,14 @@ impl SharedTables {
     props: &Props,
     path: &ActorPath,
   ) -> Result<MailboxPlan, ConfigurationException> {
-    self.inner.with(|s| Self::verify_configuration_in(s, props, path))
+    if let Some(plan) = self.cached_default_plan(props) {
+      return Ok(plan);
+    }
+    self.inner.with(|s| self.verify_configuration_in(s, props, path))
   }
 
   pub(super) fn verify_configuration_in(
+    &self,
     s: &ExecutorState,
     props: &Props,
     path: &ActorPath,
@@ -707,12 +709,12 @@ impl SharedTables {
       .or_else(|| props.router_from_config().map(|from_config| from_config.router_dispatcher.as_deref()))
       .or_else(|| props.custom_router().map(|_| None));
     if let Some(head) = head {
-      return Self::verify_router_configuration_in(s, head, props, path);
+      return self.verify_router_configuration_in(s, head, props, path);
     }
     let dispatcher = props.dispatcher();
     let name = dispatcher.unwrap_or(DEFAULT_DISPATCHER_ID);
     let mailbox_name = Self::effective_mailbox(props.mailbox());
-    let found = match Self::lookup_dispatcher_in(s, dispatcher) {
+    let found = match self.lookup_dispatcher_in(s, dispatcher) {
       | DispatcherLookup::Undefined => {
         return Err(ConfigurationException::new(format!("Dispatcher [{name}] not configured for path {path}")));
       },
@@ -722,7 +724,8 @@ impl SharedTables {
       | found => found,
     };
     Self::verify_mailbox(s, props, path)?;
-    Self::plan_mailbox_in(s, &found, props.mailbox(), props.mailbox_requirement())
+    self
+      .plan_mailbox_in(s, &found, props.mailbox(), props.mailbox_requirement())
       .map_err(|error| Self::configuration_problem(path, Self::effective_dispatcher(dispatcher), mailbox_name, error))
   }
 
@@ -733,6 +736,7 @@ impl SharedTables {
   ///    routee dispatcher lookup, routee mailbox, `BalancingDispatcher` head
   ///    refusal, and `FromConfig` verification.
   fn verify_router_configuration_in(
+    &self,
     s: &ExecutorState,
     head: Option<&str>,
     props: &Props,
@@ -740,13 +744,13 @@ impl SharedTables {
   ) -> Result<MailboxPlan, ConfigurationException> {
     let routee = props.dispatcher();
     let routee_name = Self::effective_dispatcher(routee);
-    let routee_lookup = Self::lookup_dispatcher_in(s, routee);
+    let routee_lookup = self.lookup_dispatcher_in(s, routee);
     if matches!(routee_lookup, DispatcherLookup::Undefined) {
       return Err(ConfigurationException::new(format!(
         "Dispatcher [{routee_name}] not configured for routees of {path}"
       )));
     }
-    let head_lookup = Self::lookup_dispatcher_in(s, Some(head.unwrap_or(DEFAULT_DISPATCHER_ID)));
+    let head_lookup = self.lookup_dispatcher_in(s, Some(head.unwrap_or(DEFAULT_DISPATCHER_ID)));
     let mailbox_name = Self::effective_mailbox(props.mailbox());
     let wrap = |inner: String| {
       ConfigurationException::with_source(
@@ -767,11 +771,11 @@ impl SharedTables {
       let mailbox = props.mailbox().unwrap_or_default();
       return Err(wrap(format!("Mailbox Type [{mailbox}] not configured")));
     }
-    let head_plan = Self::plan_mailbox_in(s, &head_lookup, props.mailbox(), None).map_err(wrap)?;
+    let head_plan = self.plan_mailbox_in(s, &head_lookup, props.mailbox(), None).map_err(wrap)?;
     if let DispatcherLookup::Broken(error) = &routee_lookup {
       return Err(wrap(error.to_string()));
     }
-    Self::plan_mailbox_in(s, &routee_lookup, props.mailbox(), props.mailbox_requirement()).map_err(wrap)?;
+    self.plan_mailbox_in(s, &routee_lookup, props.mailbox(), props.mailbox_requirement()).map_err(wrap)?;
     if s.dispatchers.kind_of(resolved_head) == Some(DispatcherKind::Balancing) {
       let uid = next_actor_uid();
       return Err(wrap(format!(

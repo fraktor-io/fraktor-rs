@@ -66,9 +66,15 @@ impl ExecutorState {
   /// `CallingThreadDispatcher.executeTask`, `CallingThreadDispatcher.scala:248`).
   fn runs_without_driving(&self, key: ActorKey) -> bool {
     self
-      .actors
+      .receive_timeouts
       .get(&key)
-      .is_some_and(|entry| entry.mailbox.pool_slot().is_some() || entry.mailbox.runs_on_calling_thread())
+      .and_then(|(_, weak)| weak.upgrade())
+      .filter(|target| target.actor_node().is_some_and(|node| node.is_active()))
+      .is_some_and(|target| {
+        target
+          .mailbox_endpoint()
+          .is_some_and(|mailbox| mailbox.pool_slot().is_some() || mailbox.runs_on_calling_thread())
+      })
   }
 
   fn request_look(

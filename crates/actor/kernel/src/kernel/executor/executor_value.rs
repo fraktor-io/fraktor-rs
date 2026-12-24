@@ -52,15 +52,18 @@ use portable_atomic::{AtomicBool, AtomicUsize, Ordering};
 use super::timing::SYSTEM_BOUND_PRUNE_MIN;
 use super::{
   boundary_gate::BoundaryGate,
-  cell::{AllForOneChildren, CellActivity, CellFrame, ChildRecord, ChildTable, CreationFailure, SupervisionSends},
-  child_names::ChildNames,
+  cell::{AllForOneChildren, CellFrame, CreationFailure, SupervisionSends},
+  children::{ChildRecord, ChildrenHub, WaitReason},
   dispatcher_execution_context::{DispatcherExecutionContext, DISPATCHER_LOG_SOURCE},
-  dispatcher_mailbox::{ConfiguredDispatcher, DefaultExecutorFallback, DispatcherInstance, DispatcherLookup},
+  dispatcher_mailbox::{
+    ConfiguredDispatcher, DefaultExecutorFallback, DispatcherInstance, DispatcherLookup, MailboxPlan,
+  },
   dispatcher_task_executor::DispatcherTaskExecutor,
   end_stage::{EndStage, SystemDown},
   executor_id::ExecutorId,
+  function_ref::FunctionWatchOutcome,
   guardian::{
-    Guardian, SystemGuardianPhase, SystemLifecycle, TerminationOrder, UserGuardianSenderGeneration,
+    Guardian, GuardianWatches, SystemGuardianPhase, SystemLifecycle, TerminationOrder, UserGuardianSenderGeneration,
     UserGuardianWatchDelivery,
   },
   internal_task_executor::{DeferredCompletionGuard, InternalTaskExecutor},
@@ -81,6 +84,7 @@ use crate::kernel::actor::actor_ref::ActorRef;
 use crate::kernel::actor::actor_ref::ActorRefKind;
 use crate::kernel::actor::actor_ref::SystemRoute;
 use crate::kernel::actor::actor_ref::UidSelector;
+use crate::kernel::actor::actor_ref::WeakActorRef;
 use crate::kernel::actor::actor_ref_provider::BubbleWalker;
 use crate::kernel::actor::actor_selection::ActorSelection;
 use crate::kernel::actor::actor_selection::ActorSelectionMessage;
@@ -102,7 +106,7 @@ use crate::kernel::actor::dispatch_settings::CapacityLimit;
 use crate::kernel::actor::dispatch_settings::DispatchSettings;
 use crate::kernel::actor::error::ActorKilledException;
 use crate::kernel::actor::error::IllegalStateException;
-use crate::kernel::actor::logging::ActorLogClass;
+use crate::kernel::actor::logging::Debug;
 use crate::kernel::actor::logging::Error;
 use crate::kernel::actor::logging::EventSink;
 use crate::kernel::actor::logging::Warning;
@@ -285,146 +289,6 @@ const SHARED_ARRIVAL_SLICE: Duration = Duration::from_millis(10);
 /// The key the executor finds an actor's entry by: the identifier and the
 /// generation of its handle.
 pub(crate) type ActorKey = (u64, u32);
-
-/// What the shared actor table keeps for one live actor: its handle, mailbox,
-/// supervision record, restart history for a child without a parent record,
-/// and routee configuration for a pool that has yet to start.
-pub(super) struct ActorEntry {
-  pub(super) self_ref: ActorRef,
-  pub(super) mailbox: Arc<Mailbox<ActorCell>>,
-  pub(super) log_class: ActorLogClass,
-  pub(super) actor_kind: ActorKind,
-  pub(super) tags: BTreeSet<String>,
-  pub(super) supervision: Option<ParentEntry>,
-  pub(super) function_ref_registration_closed: bool,
-  pub(super) restart_history: RestartHistory,
-  pub(super) deferred_pool: Option<DeferredPool>,
-  pub(super) child_names: ChildNames,
-  pub(super) dispatcher_id: Option<String>,
-  pub(super) activity: Arc<CellActivity>,
-}
-
-/// What a parent waits for its dying children for (Pekko's
-/// `ChildrenContainer.SuspendReason` without `UserRequest`: a child that a
-/// user stops leaves nothing to go on with once it has gone).
-#[derive(Clone)]
-pub(super) enum WaitReason {
-  /// A start that failed is tried again once the children of the failed
-  /// attempt have gone (Pekko's `faultCreate`).
-  Creation,
-  /// The second half of a restart runs once the children that the first half
-  /// stopped have gone (Pekko's `faultRecreate`).
-  Recreation(RestartCause),
-  /// The parent itself stops, and finishes once every child has gone
-  /// (Pekko's `terminate`). An actor waiting in this reason is only
-  /// suspended: it is not in the child-waiting state that sets system
-  /// messages aside (state 2).
-  Termination,
-}
-
-/// One parent and the facts the executor keeps on its behalf.
-///
-/// Mirrors the `Children` container that a Pekko `ActorCell` holds for one
-/// actor: the strategy the parent applies to its children, every child from
-/// its creation until the parent has handled its `ChildTerminated`, the
-/// children asked to stop, and what the parent waits for them for. The
-/// executor keeps this apart from the parent's cell because the cell is out of
-/// the table while the parent handles a message, yet the parent may still ask
-/// for a child inside that delivery.
-pub(super) struct ParentEntry {
-  pub(super) parent: ActorRef,
-  pub(super) strategy: SupervisorStrategy,
-  /// Every child, named or not, from its creation until the parent has
-  /// handled its `ChildTerminated` (Pekko's `ChildrenContainer`).
-  pub(super) children: ChildTable,
-  /// The children asked to stop that have not ended yet, by the key of
-  /// their handle (Pekko's `shallDie`, which adds to the `toDie` set of
-  /// `TerminatingChildrenContainer`).
-  dying: BTreeSet<ActorKey>,
-  /// What the parent waits for its dying children for (Pekko's
-  /// `TerminatingChildrenContainer`).
-  waiting: Option<WaitReason>,
-}
-
-impl ParentEntry {
-  pub(super) fn new(parent: ActorRef, strategy: SupervisorStrategy) -> Self {
-    Self { parent, strategy, children: ChildTable::default(), dying: BTreeSet::new(), waiting: None }
-  }
-
-  /// Returns whether `child` is in the table, by the identifier and the
-  /// generation of its handle (Pekko's `getChildByRef`).
-  fn holds(&self, child: &ActorRef) -> bool {
-    self.children.contains(child)
-  }
-
-  /// Returns the record of `child`, when the table holds it.
-  fn child_record(&self, child: &ActorRef) -> Option<&ChildRecord> {
-    self.children.get(child)
-  }
-
-  /// Returns the record of `child` to change, when the table holds it.
-  fn child_record_mut(&mut self, child: &ActorRef) -> Option<&mut ChildRecord> {
-    self.children.get_mut(child)
-  }
-
-  /// Returns whether the parent waits for its children, for any reason.
-  pub(super) fn is_waiting(&self) -> bool {
-    self.waiting.is_some()
-  }
-
-  /// Returns whether the parent stops (Pekko's `isTerminating`).
-  pub(super) fn is_terminating(&self) -> bool {
-    matches!(self.waiting, Some(WaitReason::Termination))
-  }
-
-  /// Returns whether the parent waits for its children (Pekko's
-  /// `waitingForChildrenOrNull`, `dungeon/Children.scala:203-206`).
-  /// `WaitingForChildren` is `Creation` and `Recreation` only; an actor
-  /// that waits in `Termination` is only suspended
-  /// (`dungeon/ChildrenContainer.scala:58-60`).
-  fn waits_for_children(&self) -> bool {
-    matches!(self.waiting, Some(WaitReason::Creation | WaitReason::Recreation(_)))
-  }
-
-  /// Counts `child` among the children that are to die, when the table holds
-  /// it (Pekko's `Children.stop`, which calls `shallDie` for a child only).
-  fn mark_dying(&mut self, child: &ActorRef) {
-    if self.holds(child) {
-      self.dying.insert(child.key());
-    }
-  }
-
-  /// Records the stopping children and returns the previous wait reason for
-  /// the caller to drop outside the executor lock.
-  fn wait_for_children(&mut self, reason: WaitReason, dying: Vec<ActorRef>) -> Option<WaitReason> {
-    if matches!(reason, WaitReason::Termination) || !dying.is_empty() {
-      self.dying = dying.iter().map(ActorRef::key).collect();
-      self.waiting.replace(reason)
-    } else {
-      None
-    }
-  }
-
-  /// Takes `child` out of the table once it has ended (Pekko's
-  /// `removeChildAndGetStateChange`). Returns `None` when the table does not
-  /// hold that handle, which leaves the table as it was. Otherwise returns
-  /// what the parent waited for when `child` was the last dying child: the
-  /// wait ends there, except a stop, which stays marked while it finishes. The
-  /// caller drops the removed child record and its strategy outside the executor
-  /// lock, together with any returned wait reason.
-  fn remove_child(&mut self, child: &ActorRef) -> Option<(ChildRecord, Option<WaitReason>)> {
-    let record = self.children.remove(child)?;
-    self.dying.remove(&child.key());
-    if !self.dying.is_empty() {
-      return Some((record, None));
-    }
-    let ended = self.waiting.take();
-    if matches!(&ended, Some(WaitReason::Termination)) {
-      self.waiting = Some(WaitReason::Termination);
-    }
-    Some((record, ended))
-  }
-}
 
 /// What a decision for one failure is made from: the strategies that may
 /// decide for it and the two facts that say which strategy's decider may
@@ -626,8 +490,6 @@ struct SyncFrameEntry {
 }
 
 pub(super) struct ExecutorState {
-  pub(super) actors: BTreeMap<ActorKey, Box<ActorEntry>>,
-  ref_parents: Vec<ParentEntry>,
   active_runs: usize,
   /// The frames of the active [`InRunGuard`]s in the order they entered,
   /// each with its execution context ID and the `UserGuardianFailure`
@@ -639,20 +501,18 @@ pub(super) struct ExecutorState {
   /// Whether the end of the system has moved the runs that waited in their
   /// mailboxes into the list ([`SharedTables::gather_runs`]).
   runs_gathered: bool,
-  /// The registrations of watchers without a cell: their `watching` table.
+  /// The registrations of built-in guardians and other non-cell watchers
+  /// without a per-reference [`FunctionRefState`]: their `watching` table.
   pub(super) non_cell_watching: Vec<NonCellWatch>,
-  /// The watchers of a watched actor without a cell: its `watched_by` table.
-  non_cell_watched_by: Vec<(ActorRef, ActorRef)>,
-  pub(super) function_refs: Vec<ActorRef>,
   pub(super) event_stream: Option<EventStream>,
   /// The frames of the user guardian's hook and of the deliveries the
   /// executor runs outside a cell's `receive`; a message a cell receives and
   /// a hook of a cell are counted in its `CellActivity` instead.
   running: Vec<ActorKey>,
-  /// The frame counts of the actors a fatal end took out of the table while
-  /// another context still ran one of them. That run goes on, and its actor
-  /// lives until its last frame returns.
-  cut_off: Vec<(ActorKey, Arc<CellActivity>)>,
+  /// Started children of an aborted unstarted router head that were asked to
+  /// stop after their head left its parent; retained weakly only until forced
+  /// `stop_all` teardown so `stop_all` can still close their mailboxes.
+  orphaned_stopping: Vec<WeakActorRef>,
   termination_callbacks: Vec<TerminationCallback>,
   termination_callback_queue: VecDeque<(ActorRef, Vec<TerminationCallback>)>,
   driving_termination_callbacks: bool,
@@ -678,26 +538,16 @@ pub(super) struct ExecutorState {
   /// `keep_alive_until_terminated` cannot store a self-reference afterwards.
   keep_alive_closed: bool,
   pub(super) dead_letter_listener: Option<ActorRef>,
-  /// Parents whose `child_terminated` hook attempted to spawn a child while
-  /// terminating, keyed per parent actor so concurrent hooks never interfere (C1).
-  pub(super) hook_child_creation_refused: BTreeSet<ActorKey>,
   /// The generation of [`SharedTables::clock`], advanced with it in the
   /// same section, so a deadline taken under this lock is compared with a
   /// time read from the clock of the same generation.
   pub(super) clock_generation: ClockGeneration,
   pub(super) dispatch_settings: DispatchSettings,
-  pub(super) deployer: Deployer,
   pub(super) scheduler_tick_duration: Duration,
   /// The warning Pekko's scheduler logs when it raised the tick, held until
   /// the event stream is installed.
   pub(super) tick_duration_warning: Option<String>,
-  pub(super) function_parents: Vec<(ActorRef, ActorRef)>,
-  /// The targets that a function reference watches by itself, as pairs of the
-  /// reference and the target (`FunctionRef.watching`, `ActorRef.scala:889`).
-  /// The reference is also in the target's table, and the target tells it.
-  pub(super) function_watching: Vec<(ActorRef, ActorRef)>,
   pub(super) lifecycle: SystemLifecycle,
-  pub(super) guardian_strategy: SupervisorStrategy,
   system_guardian_failure_claimed: bool,
   user_guardian_pending_watches: BTreeMap<WatchKey, (u64, Option<Message>)>,
   user_guardian_watch_serial: u64,
@@ -708,9 +558,6 @@ pub(super) struct ExecutorState {
   user_guardian_last_sender: Option<ActorRef>,
   user_guardian_sender_generation: UserGuardianSenderGeneration,
   termination_hooks: Vec<ActorRef>,
-  /// The numbers of the parents without an entry of their own: the built-in
-  /// guardians, and a pool head until it is registered.
-  pub(super) entryless_child_names: BTreeMap<ActorKey, ChildNames>,
   pub(super) dispatchers: Dispatchers,
   /// What has been made of each configured dispatcher.
   pub(super) dispatcher_instances: BTreeMap<String, DispatcherInstance>,
@@ -720,7 +567,7 @@ pub(super) struct ExecutorState {
   /// explicit executor registration, matching `defaultDispatcherConfig` (#1753).
   pub(super) default_executor_factory: Option<DefaultExecutorFallback>,
   pub(super) self_shared: Weak<SharedTables>,
-  pub(super) receive_timeouts: BTreeMap<ActorKey, ReceiveTimeoutState>,
+  pub(super) receive_timeouts: BTreeMap<ActorKey, (ReceiveTimeoutState, WeakActorRef)>,
   pub(super) receive_timeout_index: ReceiveTimeoutIndex,
   pub(super) receive_timeout_indexed: ReceiveTimeoutIndexed,
   pub(super) receive_timeout_booking: ReceiveTimeoutBooking,
@@ -871,30 +718,6 @@ impl ExecutorState {
     .map(|((deadline, _), timer)| (deadline, timer))
   }
 
-  /// Returns the mailbox of `target` while the actor table holds it.
-  fn mailbox_of(&self, target: &ActorRef) -> Option<Arc<Mailbox<ActorCell>>> {
-    self.actors.get(&target.key()).map(|entry| Arc::clone(&entry.mailbox))
-  }
-
-  /// Returns whether the actor of `key` has not ended. It ends when its
-  /// mailbox closes (`isTerminated`, `actor/dungeon/Dispatch.scala:71`),
-  /// whatever it does until then: a run has the cell out of the mailbox also
-  /// between two messages. An actor whose mailbox a fatal end closed under it
-  /// lives until its last frame returns.
-  fn has_live_actor(&self, key: ActorKey) -> bool {
-    self.actors.get(&key).is_some_and(|entry| !entry.mailbox.is_closed()) || self.runs_frame(key)
-  }
-
-  /// Returns whether the actor of `key` runs a frame: a hook or a message
-  /// delivery has its cell out of the mailbox.
-  fn runs_frame(&self, key: ActorKey) -> bool {
-    let activity = match self.actors.get(&key) {
-      | Some(entry) => Some(&entry.activity),
-      | None => self.cut_off.iter().find(|(actor, _)| *actor == key).map(|(_, activity)| activity),
-    };
-    self.running.contains(&key) || activity.is_some_and(|activity| activity.runs_frame())
-  }
-
   /// Returns the next timer, setting the floor of the deadlines to its
   /// deadline in the same section.
   fn next_timer_to_floor(&mut self) -> Option<(Duration, ExecutorTimer)> {
@@ -906,58 +729,6 @@ impl ExecutorState {
   fn replace_user_guardian_failure_sender(&mut self, sender: &ActorRef) -> Option<ActorRef> {
     self.user_guardian_sender_generation.advance();
     self.user_guardian_last_sender.replace(sender.clone())
-  }
-
-  pub(super) fn entry(&self, target: &ActorRef) -> Option<&ActorEntry> {
-    self.actors.get(&target.key()).map(|entry| &**entry)
-  }
-
-  pub(super) fn parent_entry(&self, parent: &ActorRef) -> Option<&ParentEntry> {
-    match self.actors.get(&parent.key()) {
-      | Some(entry) => entry.supervision.as_ref(),
-      | None => self.ref_parents.iter().find(|entry| &entry.parent == parent),
-    }
-  }
-
-  pub(super) fn parent_entry_mut(&mut self, parent: &ActorRef) -> Option<&mut ParentEntry> {
-    match self.actors.get_mut(&parent.key()) {
-      | Some(entry) => entry.supervision.as_mut(),
-      | None => self.ref_parents.iter_mut().find(|entry| &entry.parent == parent),
-    }
-  }
-
-  fn restart_history_mut(&mut self, parent: Option<&ActorRef>, child: &ActorRef) -> Option<&mut RestartHistory> {
-    match parent {
-      | Some(parent) => self.parent_entry_mut(parent)?.child_record_mut(child).map(|record| &mut record.history),
-      | None => self.actors.get_mut(&child.key()).map(|entry| &mut entry.restart_history),
-    }
-  }
-
-  pub(super) fn insert_parent_entry(&mut self, record: ParentEntry) {
-    match self.actors.get_mut(&record.parent.key()) {
-      | Some(entry) => entry.supervision = Some(record),
-      | None => self.ref_parents.push(record),
-    }
-  }
-
-  /// Takes out what is kept for `parent` as a parent without an entry in the
-  /// actor table, for the caller to drop outside the lock.
-  fn take_ref_parents(&mut self, parent: &ActorRef) -> Vec<ParentEntry> {
-    self.ref_parents.extract_if(.., |entry| &entry.parent == parent).collect()
-  }
-
-  /// Takes out every watch that `watcher`, which has no cell, holds through
-  /// `ActorSystem::watch` and through `FunctionRef.watch`, for the caller to
-  /// release.
-  pub(super) fn take_non_cell_watches(&mut self, watcher: &ActorRef) -> (Vec<NonCellWatch>, Vec<(ActorRef, ActorRef)>) {
-    let ordinary = self.non_cell_watching.extract_if(.., |entry| &entry.watcher == watcher).collect();
-    let functions = self.function_watching.extract_if(.., |(held, _)| held == watcher).collect();
-    (ordinary, functions)
-  }
-
-  /// Takes out who watches `target`, which has no cell, for the caller to tell.
-  pub(super) fn take_non_cell_watchers(&mut self, target: &ActorRef) -> Vec<(ActorRef, ActorRef)> {
-    self.non_cell_watched_by.extract_if(.., |(held, _)| SharedTables::same_watch_target(held, target)).collect()
   }
 }
 
@@ -1001,6 +772,36 @@ pub(crate) struct SharedTables {
   /// the sections of `inner` that ask for the end, so the end of a run
   /// settles without the lock while nothing is asked for.
   settle_attention: Arc<SettleAttention>,
+  /// Immutable deployments configured at system startup; read without locking.
+  pub(super) deployer: Deployer,
+  /// Cached mailbox plan for plain actors with default props, avoiding `inner`
+  /// locks on the common spawn path.
+  default_plan: Option<MailboxPlan>,
+  /// Raised if a test overrides `DispatchSettings` after system startup.
+  dispatch_settings_overridden: AtomicBool,
+  /// Whether any per-actor termination callback has been registered.
+  has_termination_callbacks: AtomicBool,
+  /// Whether any non-cell execution frame is currently active in `inner.running`.
+  has_non_cell_running: AtomicBool,
+  /// Mirror of `SystemLifecycle::is_down(Guardian::User)` for lock-free checks.
+  user_guardian_down: Arc<AtomicBool>,
+  /// Mirror of `SystemLifecycle::refuses_children(Guardian::User)`.
+  user_guardian_refuses_children: Arc<AtomicBool>,
+  /// Raised once `/user` or `/system` begins stopping so normal actor stops
+  /// skip `check_guardian_branch_progress`.
+  guardian_stopping: Arc<AtomicBool>,
+  /// Per-guardian children hubs and branch active-actor counters.
+  pub(super) root_children: Arc<ChildrenHub>,
+  pub(super) user_children: Arc<ChildrenHub>,
+  pub(super) system_children: Arc<ChildrenHub>,
+  /// Per-guardian `watched_by` tables for the three built-in guardians.
+  root_watches: Arc<GuardianWatches>,
+  user_watches: Arc<GuardianWatches>,
+  system_watches: Arc<GuardianWatches>,
+  #[cfg(feature = "test-support")]
+  active_sync_frames: AtomicUsize,
+  #[cfg(feature = "test-support")]
+  pub(super) has_ids_drawn_ahead: AtomicBool,
   fatal: AtomicBool,
   fatal_error_settings: FatalErrorSettings,
   platform: SystemPlatform,
@@ -1129,18 +930,45 @@ impl Executor {
     let gate = gate.with_dead_letters(Arc::downgrade(&dead_letters));
     #[cfg(feature = "blocking-api")]
     let gate = gate.with_wait_drivers(Arc::clone(termination.wait_drivers()));
+    let root_children = Arc::new(ChildrenHub::new(&*locks));
+    let user_children = Arc::new(ChildrenHub::with_strategy(&*locks, SupervisorStrategy::default_strategy()));
+    // Pekko creates `/system` with its strategy (`ActorRefProvider.scala:539`,
+    // `:598`), so no child that starts below it decides that (#2606).
+    let system_children = Arc::new(ChildrenHub::with_strategy(&*locks, SupervisorStrategy::default_strategy()));
+    let root_watches = Arc::new(GuardianWatches::new(&*locks));
+    let user_watches = Arc::new(GuardianWatches::new(&*locks));
+    let system_watches = Arc::new(GuardianWatches::new(&*locks));
     let root_guardian = next_actor_ref(root.clone(), boundary.clone())
       .with_kind(ActorRefKind::RootGuardian)
       .with_boundary_gate(gate.clone())
-      .with_system_route(Arc::clone(&guardian_route));
+      .with_system_route(Arc::clone(&guardian_route))
+      .with_children_hub(Arc::clone(&root_children))
+      .with_guardian_watches(Arc::clone(&root_watches));
     let user_guardian = next_actor_ref(root.with_child("user"), boundary.clone())
       .with_kind(ActorRefKind::Child)
       .with_boundary_gate(gate.clone())
-      .with_system_route(Arc::clone(&guardian_route));
+      .with_system_route(Arc::clone(&guardian_route))
+      .with_guardian_parent(root_guardian.downgrade())
+      .with_children_hub(Arc::clone(&user_children))
+      .with_guardian_watches(Arc::clone(&user_watches));
     let system_guardian = next_actor_ref(root.with_child("system"), boundary.clone())
       .with_kind(ActorRefKind::Child)
       .with_boundary_gate(gate)
-      .with_system_route(guardian_route);
+      .with_system_route(guardian_route)
+      .with_guardian_parent(root_guardian.downgrade())
+      .with_children_hub(Arc::clone(&system_children))
+      .with_guardian_watches(Arc::clone(&system_watches));
+    if !user_guardian_provided {
+      root_children.insert_direct(
+        ChildRecord { child: user_guardian.clone(), history: RestartHistory::new(), spawn_strategy: None },
+        &SupervisorStrategy::default_strategy(),
+      );
+    }
+    root_children.insert_direct(
+      ChildRecord { child: system_guardian.clone(), history: RestartHistory::new(), spawn_strategy: None },
+      &SupervisorStrategy::default_strategy(),
+    );
+    drop(root_children.add_function_ref(dead_letters.as_ref().clone()));
     let signal = boundary.wake_signal();
     let key = Arc::as_ptr(&boundary) as *const () as usize;
     let manual = ManualExecutor::new(key, signal.clone(), &*locks);
@@ -1154,7 +982,6 @@ impl Executor {
     let manual = manual.with_wait_drivers(Arc::clone(termination.wait_drivers()));
     let manual = Arc::new(manual);
     let arrivals = signal.map(|signal| Arc::new(ArrivalNotice::new(signal)));
-    let function_refs = vec![dead_letters.as_ref().clone()];
     let event_sink = Arc::new(LockCell::new(locks.new_lock(), "SharedTables::event_sink", None));
     let default_pool_name = format!("{}-{DEFAULT_DISPATCHER_ID}", root.root().address().system());
     let dispatcher_scheduler = custom_scheduler
@@ -1181,21 +1008,17 @@ impl Executor {
       &*locks,
     );
     let timer_floor = Arc::new(TimerFloor::new());
-    // Pekko creates `/system` with its strategy (`ActorRefProvider.scala:539`,
-    // `:598`), so no child that starts below it decides that (#2606).
-    let system_parent = ParentEntry::new(system_guardian.clone(), SupervisorStrategy::default_strategy());
+    let user_guardian_down = Arc::new(AtomicBool::new(false));
+    let user_guardian_refuses_children = Arc::new(AtomicBool::new(false));
+    let guardian_stopping = Arc::new(AtomicBool::new(false));
     let state = ExecutorState {
-      actors: BTreeMap::new(),
-      ref_parents: vec![system_parent],
       active_runs: 0,
       run_frames: Vec::new(),
       runs_gathered: false,
       non_cell_watching: Vec::new(),
-      non_cell_watched_by: Vec::new(),
-      function_refs,
       event_stream: None,
       running: Vec::new(),
-      cut_off: Vec::new(),
+      orphaned_stopping: Vec::new(),
       termination_callbacks: Vec::new(),
       termination_callback_queue: VecDeque::new(),
       driving_termination_callbacks: false,
@@ -1207,16 +1030,16 @@ impl Executor {
       self_keep_alive: None,
       keep_alive_closed: false,
       dead_letter_listener: None,
-      hook_child_creation_refused: BTreeSet::new(),
       clock_generation: ClockGeneration::initial(),
       dispatch_settings: DispatchSettings::default(),
-      deployer: Deployer::default(),
       scheduler_tick_duration: scheduler.tick_duration(),
       tick_duration_warning,
-      function_parents: Vec::new(),
-      function_watching: Vec::new(),
-      lifecycle: SystemLifecycle::new(Arc::clone(&settle_attention)),
-      guardian_strategy: SupervisorStrategy::default_strategy(),
+      lifecycle: SystemLifecycle::new(
+        Arc::clone(&settle_attention),
+        Arc::clone(&user_guardian_down),
+        Arc::clone(&user_guardian_refuses_children),
+        Arc::clone(&guardian_stopping),
+      ),
       system_guardian_failure_claimed: false,
       user_guardian_pending_watches: BTreeMap::new(),
       user_guardian_watch_serial: 0,
@@ -1225,7 +1048,6 @@ impl Executor {
       user_guardian_last_sender: None,
       user_guardian_sender_generation: UserGuardianSenderGeneration::initial(),
       termination_hooks: Vec::new(),
-      entryless_child_names: BTreeMap::new(),
       dispatchers: Dispatchers::with_defaults(),
       dispatcher_instances: BTreeMap::new(),
       pinned_factories: BTreeMap::new(),
@@ -1254,18 +1076,13 @@ impl Executor {
       ids_drawn_ahead: Vec::new(),
     };
     let tree = Arc::new(ActorTree::new(&*locks));
-    tree.insert_cell(root_guardian.clone());
-    if !user_guardian_provided {
-      tree.insert_cell(user_guardian.clone());
-    }
-    tree.insert_cell(system_guardian.clone());
-    tree.insert_function_ref(dead_letters.as_ref().clone());
     let runner = self_handle.clone();
     manual
       .install_calling_thread(CallingThreadRunner::new(move |run| SharedTables::run_on_calling_thread(&runner, run)));
     let waits = setup.get::<DispatcherPrerequisites>().is_some();
     let coordinated_shutdown_settings = setup.get::<CoordinatedShutdownSettings>().cloned();
     let jvm_shutdown_hooks = setup.get::<ShutdownHooksSettings>().copied().unwrap_or_default().jvm_shutdown_hooks();
+    let deployer = setup.get::<Deployer>().cloned().unwrap_or_default();
     let shared = Arc::new_cyclic(|weak_shared| {
       owner.call_once(|| weak_shared.clone());
       let log_owner = weak_shared.clone();
@@ -1304,6 +1121,24 @@ impl Executor {
         catcher: failure_catcher,
         routes_closed,
         settle_attention,
+        deployer,
+        default_plan: None,
+        dispatch_settings_overridden: AtomicBool::new(false),
+        has_termination_callbacks: AtomicBool::new(false),
+        has_non_cell_running: AtomicBool::new(false),
+        user_guardian_down,
+        user_guardian_refuses_children,
+        guardian_stopping,
+        root_children,
+        user_children,
+        system_children,
+        root_watches,
+        user_watches,
+        system_watches,
+        #[cfg(feature = "test-support")]
+        active_sync_frames: AtomicUsize::new(0),
+        #[cfg(feature = "test-support")]
+        has_ids_drawn_ahead: AtomicBool::new(false),
         fatal: AtomicBool::new(false),
         fatal_error_settings,
         platform,
@@ -1336,10 +1171,14 @@ impl Executor {
       if let Some(guardian_strategy) = setup.get::<GuardianSupervisorStrategy>() {
         shared.set_guardian_strategy(guardian_strategy.create());
       }
-      if let Some(deployer) = setup.get::<Deployer>() {
-        shared.set_deployer(deployer.clone());
-      }
       shared.apply_dispatch_setup(setup, waits);
+      shared.default_plan = shared.inner.with(|s| {
+        shared
+          .verify_configuration_in(s, &Props::empty(), &shared.root)
+          .ok()
+          .and_then(|plan| plan.try_clone_without_team())
+      });
+      shared.dispatch_settings_overridden.store(false, Ordering::Release);
       if let Some(guardian) = guardian {
         shared.install_user_guardian(guardian);
       }
@@ -1424,38 +1263,85 @@ impl SharedTables {
     self.inner.with(|s| s.self_shared.clone())
   }
 
-  /// Returns whether `target` currently has an entry in the actor table.
-  fn has_entry(&self, target: &ActorRef) -> bool {
-    self.inner.with(|s| s.actors.contains_key(&target.key()))
+  /// Returns the branch guardian (`/user`, `/system`, or `/`) that owns `path`.
+  pub(super) fn branch_of_path(&self, path: &ActorPath) -> Guardian {
+    match path.elements().first().map(String::as_str) {
+      | Some("user") => Guardian::User,
+      | Some("system") => Guardian::System,
+      | _ => Guardian::Root,
+    }
   }
 
-  /// Returns the mailbox of `target`, while the actor has not stopped.
+  /// Returns the branch [`ChildrenHub`] that counts active actors under `branch`.
+  pub(super) fn branch_hub(&self, branch: Guardian) -> &Arc<ChildrenHub> {
+    match branch {
+      | Guardian::User => &self.user_children,
+      | Guardian::System => &self.system_children,
+      | Guardian::Root => &self.root_children,
+    }
+  }
+
+  /// Returns the user guardian's supervisor strategy from its own hub.
+  pub(super) fn guardian_strategy(&self) -> SupervisorStrategy {
+    self.user_children.strategy().unwrap_or_else(SupervisorStrategy::default_strategy)
+  }
+
+  /// Returns whether `/user` is down without taking `inner`.
+  pub(super) fn is_user_guardian_down(&self) -> bool {
+    self.user_guardian_down.load(Ordering::Acquire)
+  }
+
+  /// Returns whether `/user` refuses new children without taking `inner`.
+  pub(super) fn user_guardian_refuses_children(&self) -> bool {
+    self.user_guardian_refuses_children.load(Ordering::Acquire)
+  }
+
+  /// Returns the cached default mailbox plan when `props` uses default
+  /// configuration and `DispatchSettings` has not been overridden post-startup.
+  pub(super) fn cached_default_plan(&self, props: &Props) -> Option<MailboxPlan> {
+    if self.dispatch_settings_overridden.load(Ordering::Acquire)
+      || props.has_router()
+      || props.dispatcher().is_some()
+      || props.mailbox().is_some()
+      || props.mailbox_requirement().is_some()
+    {
+      return None;
+    }
+    self.default_plan.as_ref()?.try_clone_without_team()
+  }
+
+  /// Returns whether `target` currently has an active per-actor node.
+  pub(super) fn has_entry(&self, target: &ActorRef) -> bool {
+    target.actor_node().is_some_and(|node| node.is_active())
+  }
+
+  /// Returns the mailbox of `target`, while the actor is active.
   pub(super) fn mailbox_of(&self, target: &ActorRef) -> Option<Arc<Mailbox<ActorCell>>> {
-    self.inner.with(|s| s.mailbox_of(target))
+    target.actor_node().filter(|node| node.is_active()).and_then(|_| target.mailbox_endpoint().cloned())
   }
 
-  /// Returns every child in the table of `parent`, by name, from its
-  /// creation until `parent` has handled its `ChildTerminated` (Pekko's
-  /// `children`, which walks a `TreeMap` keyed by name).
+  /// Returns every visible child in the container of `parent`, by name, from
+  /// its `init_child` until `parent` has handled its `ChildTerminated`
+  /// (Pekko's `children`, which walks a `TreeMap` keyed by name).
   pub(crate) fn children_of(&self, parent: &ActorRef) -> Vec<ActorRef> {
-    self.tree.children_of(&parent.path())
+    parent.children()
   }
 
-  /// Returns whether `child` is in the table of `parent`, by the identifier
+  /// Returns whether `child` is in the container of `parent`, by the identifier
   /// and the generation of its handle (Pekko's `getChildByRef`).
   fn is_child_in_table(&self, parent: &ActorRef, child: &ActorRef) -> bool {
-    self.inner.with(|s| s.parent_entry(parent).is_some_and(|entry| entry.holds(child)))
+    parent.children_hub().is_some_and(|hub| hub.holds(child))
   }
 
   /// Returns whether `parent` is stopping: it has handled its `Terminate`
   /// (Pekko's `isTerminating`). It refuses every new child.
   pub(super) fn is_terminating(&self, parent: &ActorRef) -> bool {
-    self.inner.with(|s| s.parent_entry(parent).is_some_and(ParentEntry::is_terminating))
+    parent.children_hub().is_some_and(|hub| hub.is_terminating())
   }
 
   /// Returns whether `target` waits for its children, for any reason.
   fn is_waiting(&self, target: &ActorRef) -> bool {
-    self.inner.with(|s| s.parent_entry(target).is_some_and(ParentEntry::is_waiting))
+    target.children_hub().is_some_and(|hub| hub.is_waiting())
   }
 
   /// Sends `message` to the mailbox of `target`. A closed mailbox hands
@@ -1518,7 +1404,7 @@ impl SharedTables {
   /// dead letter rules.
   pub(super) fn route_closed_system_message(&self, message: SystemMessage, recipient: ActorRef) {
     if let SystemMessage::Supervise { child } = &message {
-      self.abort_unstarted_child(child.key());
+      self.abort_unstarted_child(child);
     }
     let watch_involves_dead_letters = match &message {
       | SystemMessage::Watch { watchee, watcher } => *watchee == *self.dead_letters || *watcher == *self.dead_letters,
@@ -1604,68 +1490,51 @@ impl SharedTables {
     if target.is_detached() {
       return;
     }
-    enum AddOutcome {
-      Done,
-      AnswerTerminated,
-      WarnExternal,
-      ErrorIllegal,
-    }
-    let outcome = self.inner.with(|s| {
-      let live_function = s.function_refs.contains(target);
-      let untold_guardian = (self.builtin_user_guardian() == Some(target) && !s.lifecycle.is_told(Guardian::User))
-        || (target == &self.system_guardian && !s.lifecycle.is_told(Guardian::System))
-        || (target == &self.root_guardian && !s.lifecycle.is_told(Guardian::Root));
-      if live_function && target.is_function_ref() {
-        let watchee_self = &watchee == target;
-        let watcher_self = &watcher == target;
-        if watchee_self && !watcher_self {
-          if !s
-            .non_cell_watched_by
-            .iter()
-            .any(|(held, held_watcher)| Self::same_watch_target(held, &watchee) && held_watcher == &watcher)
-          {
-            s.non_cell_watched_by.push((watchee.clone(), watcher.clone()));
+    if let Some(fn_state) = target.function_ref_state() {
+      match fn_state.add_watcher(target, watchee.clone(), watcher.clone()) {
+        | FunctionWatchOutcome::Done => {},
+        | FunctionWatchOutcome::WarnExternal => {
+          let message = format!("externally triggered watch from {watcher} to {watchee} is illegal on FunctionRef");
+          self.publish_warning(target, &message);
+        },
+        | FunctionWatchOutcome::ErrorIllegal => {
+          let message = format!("BUG: illegal Watch({watchee},{watcher}) for {target}");
+          self.publish_error(target, &message);
+        },
+        | FunctionWatchOutcome::AnswerTerminated => {
+          if watcher != *self.dead_letters {
+            let existence_confirmed = target.is_function_ref();
+            let actor = if target.is_function_ref() { target.clone() } else { watchee };
+            self.send_system_message(
+              &watcher,
+              SystemMessage::DeathWatchNotification { actor, existence_confirmed, address_terminated: false },
+            );
           }
-          AddOutcome::Done
-        } else if !watchee_self && watcher_self {
-          AddOutcome::WarnExternal
-        } else {
-          AddOutcome::ErrorIllegal
-        }
-      } else if live_function || untold_guardian {
-        if watchee != watcher
-          && !s
-            .non_cell_watched_by
-            .iter()
-            .any(|(held, held_watcher)| Self::same_watch_target(held, &watchee) && held_watcher == &watcher)
-        {
-          s.non_cell_watched_by.push((watchee.clone(), watcher.clone()));
-        }
-        AddOutcome::Done
-      } else if watcher != *self.dead_letters {
-        AddOutcome::AnswerTerminated
-      } else {
-        AddOutcome::Done
+        },
       }
-    });
-    match outcome {
-      | AddOutcome::Done => {},
-      | AddOutcome::WarnExternal => {
-        let message = format!("externally triggered watch from {watcher} to {watchee} is illegal on FunctionRef");
-        self.publish_warning(target, &message);
-      },
-      | AddOutcome::ErrorIllegal => {
-        let message = format!("BUG: illegal Watch({watchee},{watcher}) for {target}");
-        self.publish_error(target, &message);
-      },
-      | AddOutcome::AnswerTerminated => {
-        let existence_confirmed = target.is_function_ref();
-        let actor = if target.is_function_ref() { target.clone() } else { watchee };
-        self.send_system_message(
-          &watcher,
-          SystemMessage::DeathWatchNotification { actor, existence_confirmed, address_terminated: false },
-        );
-      },
+      return;
+    }
+    let answer_dwn = if let Some(watches) = target.guardian_watches() {
+      self.inner.with(|s| {
+        let untold_guardian = (self.builtin_user_guardian() == Some(target) && !s.lifecycle.is_told(Guardian::User))
+          || (target == &self.system_guardian && !s.lifecycle.is_told(Guardian::System))
+          || (target == &self.root_guardian && !s.lifecycle.is_told(Guardian::Root));
+        if untold_guardian {
+          watches.add_watcher(watchee.clone(), watcher.clone());
+          false
+        } else {
+          watcher != *self.dead_letters
+        }
+      })
+    } else {
+      watcher != *self.dead_letters
+    };
+    if answer_dwn {
+      let existence_confirmed = target.is_function_ref();
+      self.send_system_message(
+        &watcher,
+        SystemMessage::DeathWatchNotification { actor: watchee, existence_confirmed, address_terminated: false },
+      );
     }
   }
 
@@ -1673,63 +1542,22 @@ impl SharedTables {
   /// function reference or an untold guardian holds a table to change, and
   /// every other target ignores the message (`ActorRef.scala:1001-1026`).
   fn non_cell_rem_watcher(&self, target: &ActorRef, watchee: ActorRef, watcher: ActorRef) {
-    enum RemOutcome {
-      Done,
-      WarnExternal,
-      ErrorIllegal,
-    }
-    let (removed, outcome): (Vec<(ActorRef, ActorRef)>, RemOutcome) = self.inner.with(|s| {
-      let live_function = s.function_refs.contains(target);
-      let untold_guardian = (self.builtin_user_guardian() == Some(target) && !s.lifecycle.is_told(Guardian::User))
-        || (target == &self.system_guardian && !s.lifecycle.is_told(Guardian::System))
-        || (target == &self.root_guardian && !s.lifecycle.is_told(Guardian::Root));
-      if live_function && target.is_function_ref() {
-        let watchee_self = &watchee == target;
-        let watcher_self = &watcher == target;
-        if watchee_self && !watcher_self {
-          let mut kept = Vec::with_capacity(s.non_cell_watched_by.len());
-          let mut dropped = Vec::new();
-          for pair in mem::take(&mut s.non_cell_watched_by) {
-            if Self::same_watch_target(&pair.0, &watchee) && pair.1 == watcher {
-              dropped.push(pair);
-            } else {
-              kept.push(pair);
-            }
-          }
-          s.non_cell_watched_by = kept;
-          (dropped, RemOutcome::Done)
-        } else if !watchee_self && watcher_self {
-          (Vec::new(), RemOutcome::WarnExternal)
-        } else {
-          (Vec::new(), RemOutcome::ErrorIllegal)
-        }
-      } else if live_function || untold_guardian {
-        let mut kept = Vec::with_capacity(s.non_cell_watched_by.len());
-        let mut dropped = Vec::new();
-        for pair in mem::take(&mut s.non_cell_watched_by) {
-          if Self::same_watch_target(&pair.0, &watchee) && pair.1 == watcher {
-            dropped.push(pair);
-          } else {
-            kept.push(pair);
-          }
-        }
-        s.non_cell_watched_by = kept;
-        (dropped, RemOutcome::Done)
-      } else {
-        (Vec::new(), RemOutcome::Done)
+    if let Some(fn_state) = target.function_ref_state() {
+      match fn_state.remove_watcher(target, &watchee, &watcher) {
+        | FunctionWatchOutcome::Done | FunctionWatchOutcome::AnswerTerminated => {},
+        | FunctionWatchOutcome::WarnExternal => {
+          let message = format!("externally triggered unwatch from {watcher} to {watchee} is illegal on FunctionRef");
+          self.publish_warning(target, &message);
+        },
+        | FunctionWatchOutcome::ErrorIllegal => {
+          let message = format!("BUG: illegal Unwatch({watchee},{watcher}) for {target}");
+          self.publish_error(target, &message);
+        },
       }
-    });
-    drop(removed);
-    match outcome {
-      | RemOutcome::Done => {},
-      | RemOutcome::WarnExternal => {
-        let message = format!("externally triggered unwatch from {watcher} to {watchee} is illegal on FunctionRef");
-        self.publish_warning(target, &message);
-      },
-      | RemOutcome::ErrorIllegal => {
-        let message = format!("BUG: illegal Unwatch({watchee},{watcher}) for {target}");
-        self.publish_error(target, &message);
-      },
+      return;
+    }
+    if let Some(watches) = target.guardian_watches() {
+      watches.remove_watcher(&watchee, &watcher);
     }
   }
 
@@ -1748,26 +1576,29 @@ impl SharedTables {
       }
       return;
     }
-    let (is_live_function, through_function_table, registration) = self.inner.with(|s| {
-      let is_live_function = s.function_refs.contains(target);
-      let through_function_table =
-        s.function_watching.iter().any(|(held, watched)| held == target && Self::same_watch_target(watched, actor));
-      let position = s
-        .non_cell_watching
-        .iter()
-        .position(|entry| &entry.watcher == target && Self::same_watch_target(&entry.watchee, actor));
-      let registration = position.map(|index| s.non_cell_watching.remove(index));
-      (is_live_function, through_function_table, registration)
-    });
-    let (existence_confirmed, address_terminated) = if registration.is_some() && !through_function_table {
-      // `ActorSystem::watch` alone set the watch, so `target` stands in for an actor.
-      (existence_confirmed, address_terminated)
-    } else if through_function_table || is_live_function || target.is_function_ref() {
-      // Pekko's `FunctionRef` hands every notice on with these flags, also one
-      // that it no longer waits for, and goes on watching (`ActorRef.scala:879-880`).
-      (true, false)
+    let (existence_confirmed, address_terminated) = if let Some(fn_state) = target.function_ref_state() {
+      let (is_live_function, through_function_table, had_outside) = fn_state.on_death_watch_notification(actor);
+      if had_outside && !through_function_table {
+        (existence_confirmed, address_terminated)
+      } else if through_function_table || is_live_function || target.is_function_ref() {
+        // Pekko's `FunctionRef` hands every notice on with these flags, also one
+        // that it no longer waits for, and goes on watching (`ActorRef.scala:879-880`).
+        (true, false)
+      } else {
+        return;
+      }
     } else {
-      return;
+      let registration = self.inner.with(|s| {
+        let position = s
+          .non_cell_watching
+          .iter()
+          .position(|entry| &entry.watcher == target && Self::same_watch_target(&entry.watchee, actor));
+        position.map(|index| s.non_cell_watching.remove(index))
+      });
+      if registration.is_none() {
+        return;
+      }
+      (existence_confirmed, address_terminated)
     };
     let message = Message::new(Terminated::new(actor.clone(), existence_confirmed, address_terminated));
     target.send_message(message, actor.clone());
@@ -1993,7 +1824,10 @@ impl SharedTables {
   {
     let wrapped: TerminationCallback =
       Arc::new(LockCell::new(SpinLockFactory.new_lock(), "TerminationCallback::slot", Some(Box::new(callback))));
-    self.inner.with(|s| s.termination_callbacks.push(wrapped));
+    self.inner.with(|s| {
+      s.termination_callbacks.push(wrapped);
+      self.has_termination_callbacks.store(true, Ordering::Release);
+    });
   }
 
   /// Registers `callback` to run once when the system terminates.
@@ -2012,9 +1846,9 @@ impl SharedTables {
     self.inner.with(|s| s.system_termination_callbacks.register(Box::new(callback)))
   }
 
-  /// Returns the parent of `actor`, when one is registered in the tree.
+  /// Returns the parent of `actor`, when that parent is still registered.
   pub(crate) fn parent_of(&self, actor: &ActorRef) -> Option<ActorRef> {
-    self.tree.parent_of(actor)
+    actor.parent_if_live()
   }
 
   /// Runs `run`, a reserved run of a calling-thread mailbox, synchronously on
@@ -2191,7 +2025,7 @@ impl SharedTables {
     self.user_guardian = guardian.clone();
     let root_strategy = SupervisorStrategy::default_strategy().with_decider(|_, _| Directive::Stop);
     let root = self.root_guardian.clone();
-    self.install_system_actor(guardian, mailbox, root, root_strategy, SpawnOrigin::External, props);
+    self.install_system_actor(guardian, mailbox, root, root_strategy, SpawnOrigin::External, props, false);
   }
 
   /// Starts the guardian the system was given, as the last step of its creation
@@ -2435,14 +2269,14 @@ impl SharedTables {
     }
   }
 
-  /// Returns the tags of the actor `source` names, while it has an entry.
+  /// Returns the tags of the actor `source` names, while it is active.
   pub(crate) fn actor_tags(&self, source: &ActorRef) -> BTreeSet<String> {
-    self.inner.with(|s| s.actors.get(&source.key()).map(|entry| entry.tags.clone()).unwrap_or_default())
+    source.actor_node().filter(|node| node.is_active()).map(|node| node.tags().clone()).unwrap_or_default()
   }
 
-  /// Returns the live child of `parent` named `name`, if any.
+  /// Returns the live visible child of `parent` named `name`, if any.
   pub(crate) fn child_of(&self, parent: &ActorRef, name: &str) -> Option<ActorRef> {
-    self.tree.child_of(&parent.path(), name)
+    parent.child_by_name(name)
   }
 
   /// Returns the default address of this executor's root path.
@@ -2472,7 +2306,7 @@ impl SharedTables {
     {
       return listener;
     }
-    if let Some(reference) = self.tree.resolve_path(path, UidSelector::from_raw(expected_uid)) {
+    if let Some(reference) = self.resolve_path_in_tree(path, UidSelector::from_raw(expected_uid)) {
       return reference;
     }
     // The root guardian answers `temp` with the container of the temporary
@@ -2511,17 +2345,11 @@ impl SharedTables {
     }
   }
 
-  /// Installs the deployments that override the dispatcher and mailbox
-  /// of a creation, from the system's [`Deployer`] setup.
-  pub(crate) fn set_deployer(&self, deployer: Deployer) {
-    let previous = self.inner.with(|s| mem::replace(&mut s.deployer, deployer));
-    drop(previous);
-  }
-
   /// Installs the dispatcher and mailbox definitions that spawn-time
   /// resolution reads, from the system's [`DispatchSettings`] setup.
   pub(crate) fn set_dispatch_settings(&self, settings: DispatchSettings) {
     let previous = self.inner.with(|s| mem::replace(&mut s.dispatch_settings, settings));
+    self.dispatch_settings_overridden.store(true, Ordering::Release);
     drop(previous);
   }
 
@@ -2705,8 +2533,7 @@ impl SharedTables {
 
   /// Installs the strategy the user guardian applies to the top-level actors.
   pub(crate) fn set_guardian_strategy(&self, strategy: SupervisorStrategy) {
-    let previous = self.inner.with(|s| mem::replace(&mut s.guardian_strategy, strategy));
-    drop(previous);
+    self.user_children.replace_strategy(strategy);
   }
 
   pub(super) fn guardian_is_down(&self, guardian: &ActorRef) -> bool {
@@ -2730,10 +2557,9 @@ impl SharedTables {
       && self.inner.with(|s| s.system_guardian_failure_claimed || s.lifecycle.is_down(Guardian::System))
   }
 
-  /// Returns every top-level actor, in name order, from the unified
-  /// [`ActorTree`].
+  /// Returns every top-level actor, in name order, from `/user`'s container.
   fn top_level_actors(&self) -> Vec<ActorRef> {
-    self.tree.children_of(&self.user_guardian().path())
+    self.user_guardian().children()
   }
 
   /// Stops the user guardian: every top-level actor is asked to stop the
@@ -2768,7 +2594,10 @@ impl SharedTables {
   /// complete, and the end of the system is reserved once the user branch
   /// is empty. Nothing is decided while the ordinary termination already
   /// drives the branches itself.
-  fn check_guardian_branch_progress(&self) {
+  pub(super) fn check_guardian_branch_progress(&self) {
+    if !self.guardian_stopping.load(Ordering::Acquire) {
+      return;
+    }
     let (ending, system_ready, user_stopping) = self.inner.with(|s| {
       (
         s.lifecycle.end().is_some(),
@@ -2783,7 +2612,7 @@ impl SharedTables {
       self.system_guardian_ended();
       return;
     }
-    if user_stopping && !self.tree.has_cell_children(&self.user_guardian().path()) {
+    if user_stopping && !self.user_guardian().children_hub().is_some_and(|hub| hub.has_cell_children()) {
       self.reserve_termination();
     }
   }
@@ -3203,7 +3032,7 @@ impl SharedTables {
         // here too. It stands for a test actor that Pekko stops from its own
         // mailbox while the hooks run (#1191); an actor keeps waiting (#634).
         if let Some(stop_child) = message.downcast_ref::<StopChild>() {
-          if self.inner.with(|s| s.function_refs.contains(&stop_child.child)) {
+          if stop_child.child.function_ref_state().is_some_and(|state| state.is_live()) {
             self.stop(&stop_child.child);
             return true;
           }
@@ -3314,7 +3143,7 @@ impl SharedTables {
   /// slot, a newly created dedicated pinned slot when the resolved default
   /// dispatcher is `Pinned` (#1566), or `None` when a caller drives it by hand.
   pub(super) fn default_place(&self) -> Option<(usize, Throughput, bool)> {
-    let (pool_slot, pinned) = self.inner.with(|s| match Self::lookup_dispatcher_in(s, None) {
+    let (pool_slot, pinned) = self.inner.with(|s| match self.lookup_dispatcher_in(s, None) {
       | DispatcherLookup::Configured(ConfiguredDispatcher { id: terminal, .. }) => {
         let pool_slot = s.place_of(terminal).map(|(slot, throughput)| (slot, throughput, false));
         let kind = s.dispatchers.kind_of(terminal);
@@ -3606,6 +3435,7 @@ impl SharedTables {
       s.sync_frame_seq = s.sync_frame_seq.wrapping_add(1);
       let id = s.sync_frame_seq;
       s.sync_frames.push(SyncFrameEntry { id, target, stopped: false });
+      self.active_sync_frames.fetch_add(1, Ordering::AcqRel);
       id
     });
     SyncFrameGuard { shared: self, id, finished: false }
@@ -3614,7 +3444,10 @@ impl SharedTables {
   /// Marks the start of one actor execution frame.
   fn enter_frame(&self, target: &ActorRef) -> FrameGuard<'_> {
     let key = target.key();
-    self.inner.with(|s| s.running.push(key));
+    self.inner.with(|s| {
+      s.running.push(key);
+      self.has_non_cell_running.store(true, Ordering::Release);
+    });
     FrameGuard { shared: self, key }
   }
 
@@ -3624,15 +3457,20 @@ impl SharedTables {
       if let Some(position) = s.running.iter().rposition(|&held| held == key) {
         s.running.remove(position);
       }
+      if s.running.is_empty() {
+        self.has_non_cell_running.store(false, Ordering::Release);
+      }
     });
   }
 
-  /// Returns whether `target` runs a frame: its cell is out of its mailbox
-  /// while it handles a message or runs a hook.
+  /// Returns whether `target` currently runs a frame (`TestActorRef` creation
+  /// check).
   #[cfg(feature = "test-support")]
-  pub(super) fn is_running(&self, target: &ActorRef) -> bool {
-    let key = target.key();
-    self.inner.with(|s| s.runs_frame(key))
+  pub(super) fn is_running_actor(&self, target: &ActorRef) -> bool {
+    if target.actor_node().is_some_and(|node| node.activity().runs_frame()) {
+      return true;
+    }
+    self.has_non_cell_running.load(Ordering::Acquire) && self.inner.with(|s| s.running.contains(&target.key()))
   }
 
   /// Handles a system message in the run of `cell` (Pekko's
@@ -3685,7 +3523,7 @@ impl SharedTables {
 
   /// Returns how much of its system queue `cell` must set aside.
   fn stash_state(&self, cell: &ActorCell, mailbox: &Mailbox<ActorCell>) -> u8 {
-    let waits = self.inner.with(|s| s.parent_entry(&cell.self_ref()).is_some_and(ParentEntry::waits_for_children));
+    let waits = cell.self_ref().children_hub().is_some_and(|hub| hub.waits_for_children());
     if waits {
       2
     } else if mailbox.suspend_count() > 0 {
@@ -3731,85 +3569,97 @@ impl SharedTables {
   /// so that its name is free again (`ActorRefProvider.scala:752-762`,
   /// `dungeon/Children.scala:322-335`).
   pub(super) fn abort_rejected_router_head(&self, head: &ActorRef, parent: Option<&ActorRef>) {
-    let entry = self.inner.with(|s| s.actors.remove(&head.key()));
-    let Some(mut entry) = entry else {
+    let Some(node) = head.actor_node() else {
       return;
     };
-    if let Some(pool) = entry.deferred_pool.take() {
+    if !node.claim_inactive() {
+      return;
+    }
+    let Some(mailbox) = head.mailbox_endpoint() else {
+      self.branch_hub(node.branch()).dec_active();
+      return;
+    };
+    if let Some(pool) = node.take_deferred_pool() {
       pool.abandon();
     }
     head.clear_routed_routees();
     self.close_and_stop_function_refs_of(head);
-    let mut drain = entry.mailbox.close();
+    let mut drain = mailbox.close();
     let parent = drain
       .cell
       .as_ref()
       .and_then(|cell| cell.parent())
       .or_else(|| parent.cloned())
       .unwrap_or_else(|| self.user_guardian().clone());
-    let removed = self.inner.with(|s| s.parent_entry_mut(&parent).and_then(|entry| entry.remove_child(head)));
-    drop(removed);
-    self.tree.remove_cell(head);
+    self.child_ended_under(&parent, head);
     if let Some(mut cell) = drain.cell.take() {
       self.unwatch_watched_actors(&mut cell);
     }
-    let children = entry.supervision.iter().flat_map(|family| family.children.iter()).map(|record| &record.child);
+    let (children, leftover_fn_refs) = node.children().clear_on_terminate();
+    drop(leftover_fn_refs);
     for routee in children {
-      if Self::has_started(routee) {
-        self.stop(routee);
+      if Self::has_started(&routee) {
+        self.stop(&routee);
       } else {
-        self.abort_unstarted_child(routee.key());
+        self.abort_unstarted_child(&routee);
       }
     }
     for message in drain.system.into_iter().filter(|message| !matches!(message, SystemMessage::Create)) {
       self.route_drained_system_message(message, head.clone());
     }
-    Self::wake_teammate(&entry.mailbox);
+    Self::wake_teammate(mailbox);
     self.publish_envelopes_to_dead_letters(drain.messages, head);
     self.run_termination_callbacks(head);
+    self.branch_hub(node.branch()).dec_active();
     self.check_guardian_branch_progress();
   }
 
   /// Releases a child that never starts: its parent has stopped, or its start
   /// panicked under a guardian without a cell.
-  pub(super) fn abort_unstarted_child(&self, child: ActorKey) {
-    let entry = self.inner.with(|s| {
-      s.actors.get(&child).filter(|entry| !entry.mailbox.is_started())?;
-      s.actors.remove(&child)
-    });
-    let Some(mut entry) = entry else {
+  pub(super) fn abort_unstarted_child(&self, child: &ActorRef) {
+    let Some(node) = child.actor_node() else {
       return;
     };
-    if let Some(pool) = entry.deferred_pool.take() {
+    let Some(mailbox) = child.mailbox_endpoint() else {
+      return;
+    };
+    if mailbox.is_started() || !node.claim_inactive() {
+      return;
+    }
+    if let Some(pool) = node.take_deferred_pool() {
       pool.abandon();
     }
-    let child = &entry.self_ref;
-    // Nobody can register one any more, because the child has left the table.
+    // Nobody can register one any more once the hub closes below.
     self.close_and_stop_function_refs_of(child);
-    let mut drain = entry.mailbox.close();
-    let parent = drain.cell.as_ref().and_then(|cell| cell.parent());
-    if let Some(parent) = parent {
-      let removed = self.inner.with(|s| s.parent_entry_mut(&parent).and_then(|entry| entry.remove_child(child)));
-      drop(removed);
-    }
-    self.tree.remove_cell(child);
+    let mut drain = mailbox.close();
+    let parent = drain.cell.as_ref().and_then(|cell| cell.parent()).unwrap_or_else(|| self.user_guardian().clone());
+    let removed = parent.children_hub().and_then(|hub| hub.remove_child(child));
+    drop(removed);
     child.clear_routed_routees();
     if let Some(mut cell) = drain.cell.take() {
       self.unwatch_watched_actors(&mut cell);
     }
     // A router whose start panicked had started its routees. Upstream nobody stops
     // them any more. Here they would hold up the end of the system.
-    let children = entry.supervision.iter().flat_map(|family| family.children.iter()).map(|record| &record.child);
-    for routee in children.filter(|child| Self::has_started(child)) {
-      self.stop(routee);
+    let (children, leftover_fn_refs) = node.children().clear_on_terminate();
+    drop(leftover_fn_refs);
+    let started_routees: Vec<ActorRef> = children.into_iter().filter(Self::has_started).collect();
+    if !started_routees.is_empty() {
+      self.inner.with(|s| {
+        s.orphaned_stopping.extend(started_routees.iter().map(ActorRef::downgrade));
+      });
+      for routee in &started_routees {
+        self.stop(routee);
+      }
     }
     // A start that panicked has left its `Create`, which nobody has sent.
     for message in drain.system.into_iter().filter(|message| !matches!(message, SystemMessage::Create)) {
       self.route_drained_system_message(message, child.clone());
     }
-    Self::wake_teammate(&entry.mailbox);
+    Self::wake_teammate(mailbox);
     self.publish_envelopes_to_dead_letters(drain.messages, child);
     self.run_termination_callbacks(child);
+    self.branch_hub(node.branch()).dec_active();
     self.check_guardian_branch_progress();
   }
 
@@ -4048,23 +3898,16 @@ impl SharedTables {
   /// of all actors, too.
   pub(super) fn stop_children_and_wait(&self, parent: &ActorRef, reason: WaitReason) -> bool {
     let parent_ends = matches!(reason, WaitReason::Termination);
-    let (started, unstarted, displaced) = self.inner.with(|s| {
-      let Some(entry) = s.parent_entry(parent) else {
-        return (Vec::new(), Vec::new(), None);
-      };
-      let children = entry.children.iter().map(|record| record.child.clone());
-      let (started, unstarted): (Vec<_>, Vec<_>) = children.partition(Self::has_started);
-      let dying = started.clone();
-      let displaced = s.parent_entry_mut(parent).and_then(|entry| entry.wait_for_children(reason, dying));
-      (started, unstarted, displaced)
-    });
-    drop(displaced);
+    let Some(hub) = parent.children_hub() else {
+      return false;
+    };
+    let (started, unstarted) = hub.begin_stop_children(reason);
     for child in &started {
       self.stop(child);
     }
     for child in &unstarted {
       if parent_ends {
-        self.abort_unstarted_child(child.key());
+        self.abort_unstarted_child(child);
       } else {
         self.stop(child);
       }
@@ -4084,16 +3927,10 @@ impl SharedTables {
       return;
     }
     let target = parent.self_ref();
-    let children: Vec<_> = self.inner.with(|s| {
-      s.parent_entry(&target)
-        .map(|entry| {
-          entry.children.iter().map(|record| record.child.key()).filter(|key| entry.dying.contains(key)).collect()
-        })
-        .unwrap_or_default()
-    });
+    let children: Vec<_> = target.children_hub().map(|hub| hub.dying_children()).unwrap_or_default();
     let mut env = self;
-    for child_key in children {
-      let Some(mailbox) = self.inner.with(|s| s.actors.get(&child_key).map(|entry| Arc::clone(&entry.mailbox))) else {
+    for child in children {
+      let Some(mailbox) = self.mailbox_of(&child) else {
         continue;
       };
       let kind = mailbox.cell_dispatcher_kind();
@@ -4119,23 +3956,22 @@ impl SharedTables {
   /// call.
   pub(crate) fn stop(&self, target: &ActorRef) {
     #[cfg(feature = "test-support")]
-    self.inner.with(|s| {
-      let key = target.key();
-      for frame in &mut s.sync_frames {
-        if frame.target == key {
-          frame.stopped = true;
+    if self.active_sync_frames.load(Ordering::Acquire) > 0 {
+      self.inner.with(|s| {
+        let key = target.key();
+        for frame in &mut s.sync_frames {
+          if frame.target == key {
+            frame.stopped = true;
+          }
         }
-      }
-    });
+      });
+    }
     if target.is_temporary_reply() {
       self.send_system_message(target, SystemMessage::Terminate);
       return;
     }
-    let (function_ref, mailbox) = self
-      .inner
-      .with(|s| (s.function_refs.iter().find(|reference| *reference == target).cloned(), s.mailbox_of(target)));
-    if let Some(reference) = function_ref {
-      self.stop_function_ref(&reference);
+    if target.function_ref_state().is_some() {
+      self.stop_function_ref(target);
       return;
     }
     if self.is_guardian(target) {
@@ -4144,7 +3980,7 @@ impl SharedTables {
       }
       return;
     }
-    let Some(mailbox) = mailbox else {
+    let Some(mailbox) = self.mailbox_of(target) else {
       if self.is_local(target) && target.mailbox_is_closed() {
         self.route_closed_system_message(SystemMessage::Terminate, target.clone());
       }
@@ -4171,7 +4007,7 @@ impl SharedTables {
   /// `case _` does. A `/system/<name>` function
   /// reference has no mailbox and is closed here and now, as `stop` does.
   pub(crate) fn stop_from_system(&self, target: &ActorRef) {
-    if self.inner.with(|s| s.function_refs.contains(target)) {
+    if target.function_ref_state().is_some_and(|state| state.is_live()) {
       self.stop(target);
       return;
     }
@@ -4224,11 +4060,9 @@ impl SharedTables {
   /// `owner`'s table first.
   pub(crate) fn stop_from_context(&self, owner: &ActorRef, target: &ActorRef) {
     if Self::has_started(target) {
-      self.inner.with(|s| {
-        if let Some(entry) = s.parent_entry_mut(owner) {
-          entry.mark_dying(target);
-        }
-      });
+      if let Some(hub) = owner.children_hub() {
+        hub.mark_dying(target);
+      }
     }
     self.stop(target);
   }
@@ -4359,12 +4193,14 @@ impl SharedTables {
       drop(drain);
       Self::wake_teammate(mailbox);
     }
-    let (removed_entry, removed_parents) = self.inner.with(|s| {
-      s.hook_child_creation_refused.remove(&target.key());
-      (s.actors.remove(&target.key()), s.take_ref_parents(target))
-    });
-    drop(removed_entry);
-    drop(removed_parents);
+    if let Some(node) = target.actor_node() {
+      let (leftover_children, leftover_fn_refs) = node.children().clear_on_terminate();
+      drop(leftover_children);
+      drop(leftover_fn_refs);
+      if node.claim_inactive() {
+        self.branch_hub(node.branch()).dec_active();
+      }
+    }
     // A provided guardian is watched by `/system` in the original, which
     // starts the end of the system once `/user` has terminated
     // (`ActorRefProvider.scala:346-357`).
@@ -4402,18 +4238,20 @@ impl SharedTables {
         }
       },
       | None => {
-        self.tree.remove_cell(target);
+        self.child_ended_under(self.user_guardian(), target);
         false
       },
     };
-    let cleared_listener = self.inner.with(|s| {
-      if s.dead_letter_listener.as_ref() == Some(target) {
-        s.dead_letter_listener.take()
-      } else {
-        None
-      }
-    });
-    drop(cleared_listener);
+    if target.actor_node().is_some_and(|node| node.is_dead_letter_listener()) {
+      let cleared_listener = self.inner.with(|s| {
+        if s.dead_letter_listener.as_ref() == Some(target) {
+          s.dead_letter_listener.take()
+        } else {
+          None
+        }
+      });
+      drop(cleared_listener);
+    }
     // The table has freed the name first, as `removeChildAndGetStateChange`
     // does, so the guardian's hook sees the remaining siblings without this
     // child and can start a successor under the freed name. The hook runs
@@ -4435,8 +4273,7 @@ impl SharedTables {
 
   /// Frees the name of `child` under `parent`.
   pub(super) fn child_ended_under(&self, parent: &ActorRef, child: &ActorRef) {
-    let removed = self.inner.with(|s| s.parent_entry_mut(parent).and_then(|entry| entry.remove_child(child)));
-    self.tree.remove_cell(child);
+    let removed = parent.children_hub().and_then(|hub| hub.remove_child(child));
     drop(removed);
   }
 
@@ -4447,15 +4284,11 @@ impl SharedTables {
     // The hook does not run for a parent that never finished starting, as
     // Pekko's `if (actor != null)` guard decides.
     let is_created = cell.is_created();
-    let Some((record, next, hook)) = self.inner.with(|s| {
-      let entry = s.parent_entry_mut(&self_ref)?;
-      let (record, next) = entry.remove_child(child)?;
-      let has_hook = is_created && entry.strategy.has_child_terminated();
-      Some((record, next, has_hook.then(|| entry.strategy.clone())))
-    }) else {
+    let Some((record, next, hook)) =
+      self_ref.children_hub().and_then(|hub| hub.remove_child_for_termination(child, is_created))
+    else {
       return;
     };
-    self.tree.remove_cell(child);
     drop(record);
     let failed = hook.and_then(|strategy| self.run_child_terminated_hook(cell, child, &strategy));
     if let Some((cause_name, cause_type, message, cause_payload)) = failed {
@@ -4518,10 +4351,9 @@ impl SharedTables {
     let siblings = self.children_of(&parent);
     let mut stack = cell.take_stack();
     let mut local = cell.take_local_state();
-    let parent_key = parent.key();
     // An outer hook on the same parent (a calling-thread actor stopped from its
     // hook ends here, #259) keeps what it recorded: its record is put back.
-    let outer_refused = self.inner.with(|s| s.hook_child_creation_refused.remove(&parent_key));
+    let outer_refused = parent.children_hub().is_some_and(|hub| hub.swap_hook_child_creation_refused(false));
     let catcher = self.failure_catcher();
     let frame = cell.enter_hook_frame();
     let hook_sender = cell.failed_sender().unwrap_or_else(|| self.dead_letters());
@@ -4538,13 +4370,7 @@ impl SharedTables {
     cell.restore_local_state(local);
     drop(frame);
     cell.restore_stack(stack);
-    let refused = self.inner.with(|s| {
-      let refused = s.hook_child_creation_refused.remove(&parent_key);
-      if outer_refused {
-        s.hook_child_creation_refused.insert(parent_key);
-      }
-      refused
-    });
+    let refused = parent.children_hub().is_some_and(|hub| hub.swap_hook_child_creation_refused(outer_refused));
     match outcome {
       | RunOutcome::Failed { message, cause_type, payload } => Some((cause_type, cause_type, message, payload)),
       | RunOutcome::Completed if refused => Some((
@@ -4561,7 +4387,7 @@ impl SharedTables {
   ///
   /// Mirrors `FaultHandling.handleChildTerminated` for Pekko's `/user`
   /// guardian, whose strategy is user-configurable. The child's name has
-  /// already left both top-level tables, so the hook sees the remaining
+  /// already left `/user`'s container, so the hook sees the remaining
   /// top-level actors as its siblings and may start a successor under the
   /// freed name. Its `sender()` reads the failure sender the guardian holds
   /// without clearing it, or uses dead letters when the guardian holds none.
@@ -4570,20 +4396,15 @@ impl SharedTables {
   /// guardian, which shuts the system down through the guardian failure
   /// path unless the guardian is already down.
   fn run_user_guardian_child_terminated_hook(&self, child: &ActorRef) {
+    let strategy = self.guardian_strategy();
+    if !strategy.has_child_terminated() {
+      return;
+    }
     let user = self.user_guardian().clone();
-    let user_key = user.key();
     // An outer hook on the user guardian keeps what it recorded, as in
     // `run_child_terminated_hook`.
-    let (outer_refused, recorded_sender, strategy) = self.inner.with(|s| {
-      if !s.guardian_strategy.has_child_terminated() {
-        return (false, None, None);
-      }
-      let outer_refused = s.hook_child_creation_refused.remove(&user_key);
-      (outer_refused, s.user_guardian_last_sender.clone(), Some(s.guardian_strategy.clone()))
-    });
-    let Some(strategy) = strategy else {
-      return;
-    };
+    let outer_refused = self.user_children.swap_hook_child_creation_refused(false);
+    let recorded_sender = self.inner.with(|s| s.user_guardian_last_sender.clone());
     let catcher = self.failure_catcher();
     let siblings = self.top_level_actors();
     let mut stack = BehaviorStack::new();
@@ -4601,13 +4422,7 @@ impl SharedTables {
       }
     };
     drop(frame);
-    let refused = self.inner.with(|s| {
-      let refused = s.hook_child_creation_refused.remove(&user_key);
-      if outer_refused {
-        s.hook_child_creation_refused.insert(user_key);
-      }
-      refused
-    });
+    let refused = self.user_children.swap_hook_child_creation_refused(outer_refused);
     let (cause_name, message, cause_payload) = match outcome {
       | RunOutcome::Failed { message, cause_type, payload } => {
         (cause_type, message, payload.map(ErrorCause::from_payload))
@@ -4811,6 +4626,18 @@ impl SharedTables {
     }
   }
 
+  /// Sends one `Unwatch` to each target watched by `watcher` through either
+  /// `ActorSystem::watch` or `FunctionRef::watch`.
+  pub(super) fn release_function_ref_watches(&self, watcher: &ActorRef, outside: Vec<ActorRef>, own: Vec<ActorRef>) {
+    let mut released = BTreeSet::new();
+    for watchee in outside.into_iter().chain(own) {
+      if released.insert(watchee.watch_key()) {
+        let target = watchee.clone();
+        self.send_system_message(&target, SystemMessage::Unwatch { watchee, watcher: watcher.clone() });
+      }
+    }
+  }
+
   /// Runs every termination callback with `target`, in the order the
   /// notices arrive.
   ///
@@ -4828,6 +4655,9 @@ impl SharedTables {
   /// never reaches the caller: it is reported as an `Error` on the event
   /// stream, as Pekko's dispatcher reports a callback that throws (#578).
   pub(super) fn run_termination_callbacks(&self, target: &ActorRef) {
+    if !self.has_termination_callbacks.load(Ordering::Acquire) {
+      return;
+    }
     let waits = self.inner.with(|s| {
       if !s.termination_callbacks.is_empty() {
         let callbacks = s.termination_callbacks.clone();
@@ -4978,8 +4808,14 @@ impl SharedTables {
       }
       return;
     }
+    if let Some(fn_state) = watcher.function_ref_state() {
+      if fn_state.watch_outside(target) {
+        self.send_system_message(target, SystemMessage::Watch { watchee: target.clone(), watcher: watcher.clone() });
+      }
+      return;
+    }
     let registered = self.inner.with(|s| {
-      if self.is_stopped_own_function(s, watcher)
+      if self.is_stopped_own_function(watcher)
         || s
           .non_cell_watching
           .iter()
@@ -5012,7 +4848,7 @@ impl SharedTables {
   /// Tells `guardian` to its watchers at the point its branch has finished.
   /// The first call tells the watchers and a later one does nothing.
   fn tell_guardian(&self, guardian: &ActorRef) {
-    let already_told = self.inner.with(|s| {
+    let watched_by = self.inner.with(|s| {
       let told = if guardian == self.user_guardian() {
         Some(Guardian::User)
       } else if guardian == &self.system_guardian {
@@ -5022,42 +4858,47 @@ impl SharedTables {
       } else {
         None
       };
-      told.is_some_and(|guardian| s.lifecycle.mark_told(guardian))
-    });
-    // A provided guardian is a cell, which told its watchers as it ended.
-    if already_told || (self.has_provided_user_guardian() && guardian == self.user_guardian()) {
-      return;
-    }
-    if let Some(catcher) = self.failure_catcher() {
-      let outcome = catcher.run(&mut || {
-        self.notify_non_cell_watchers(guardian, true, false);
-      });
-      if let RunOutcome::Failed { message, cause_type, payload } = outcome {
-        let parent = if guardian == self.user_guardian() || guardian == &self.system_guardian {
-          Some(&self.root_guardian)
-        } else {
-          None
-        };
-        if let Some(parent) = parent {
-          let failure = Failure {
-            child: guardian.clone(),
-            kind: FailureKind::MessageHandling,
-            cause_name: cause_type,
-            message,
-            cause_type,
-            cause_payload: payload.map(ErrorCause::from_payload),
-            original_actor: None,
-            initialization_path: None,
-            restart_cause: None,
-            escalation: false,
-          };
-          self.publish_debug(parent, &Self::format_dropped_failed(&failure));
-        }
+      let already_told = told.is_some_and(|guardian| s.lifecycle.mark_told(guardian));
+      if already_told || (self.has_provided_user_guardian() && guardian == self.user_guardian()) {
+        return None;
       }
-    } else {
-      self.notify_non_cell_watchers(guardian, true, false);
+      Some(guardian.guardian_watches().map(|watches| watches.take_watchers()).unwrap_or_default())
+    });
+    if let Some(watched_by) = watched_by {
+      if let Some(catcher) = self.failure_catcher() {
+        let mut watched_by = Some(watched_by);
+        let outcome = catcher.run(&mut || {
+          if let Some(watched_by) = watched_by.take() {
+            self.tell_non_cell_watchers(guardian, watched_by, true, false);
+          }
+        });
+        if let RunOutcome::Failed { message, cause_type, payload } = outcome {
+          let parent = if guardian == self.user_guardian() || guardian == &self.system_guardian {
+            Some(&self.root_guardian)
+          } else {
+            None
+          };
+          if let Some(parent) = parent {
+            let failure = Failure {
+              child: guardian.clone(),
+              kind: FailureKind::MessageHandling,
+              cause_name: cause_type,
+              message,
+              cause_type,
+              cause_payload: payload.map(ErrorCause::from_payload),
+              original_actor: None,
+              initialization_path: None,
+              restart_cause: None,
+              escalation: false,
+            };
+            self.publish_debug(parent, &Self::format_dropped_failed(&failure));
+          }
+        }
+      } else {
+        self.tell_non_cell_watchers(guardian, watched_by, true, false);
+      }
+      self.run_termination_callbacks(guardian);
     }
-    self.run_termination_callbacks(guardian);
   }
 
   /// Asks `watcher` to stop watching `target`, in the watcher's own run as
@@ -5075,7 +4916,13 @@ impl SharedTables {
       self.unwatch_as_user_guardian(target);
       return;
     }
-    let (dropped, still_watched) = self.inner.with(|s| {
+    if let Some(fn_state) = watcher.function_ref_state() {
+      if !fn_state.unwatch_outside(target) {
+        self.send_system_message(target, SystemMessage::Unwatch { watchee: target.clone(), watcher: watcher.clone() });
+      }
+      return;
+    }
+    let dropped = self.inner.with(|s| {
       let mut kept = Vec::with_capacity(s.non_cell_watching.len());
       let mut dropped = Vec::new();
       for entry in mem::take(&mut s.non_cell_watching) {
@@ -5086,14 +4933,10 @@ impl SharedTables {
         }
       }
       s.non_cell_watching = kept;
-      let still_watched =
-        s.function_watching.iter().any(|(held, watched)| held == watcher && Self::same_watch_target(watched, target));
-      (dropped, still_watched)
+      dropped
     });
     drop(dropped);
-    if !still_watched {
-      self.send_system_message(target, SystemMessage::Unwatch { watchee: target.clone(), watcher: watcher.clone() });
-    }
+    self.send_system_message(target, SystemMessage::Unwatch { watchee: target.clone(), watcher: watcher.clone() });
   }
 
   /// Runs every mailbox that has work, and delivers every envelope that is
@@ -6063,13 +5906,7 @@ impl SharedTables {
       | EndStage::RootBranch => self.root_guardian.clone(),
       | _ => return,
     };
-    let actors: Vec<ActorRef> = self.inner.with(|s| {
-      s.actors
-        .values()
-        .filter(|entry| Self::path_under(&entry.self_ref.path(), &guardian))
-        .map(|entry| entry.self_ref.clone())
-        .collect()
-    });
+    let actors = self.collect_branch_actors(&guardian);
     for actor in actors.iter().filter(|actor| !self.is_terminating(actor)) {
       self.stop(actor);
     }
@@ -6152,7 +5989,8 @@ impl SharedTables {
       return None;
     }
     state.runs_gathered = true;
-    Some(self.manual.gather(state.actors.values().map(|entry| &entry.mailbox)))
+    let mailboxes = self.collect_all_mailboxes(&state.orphaned_stopping);
+    Some(self.manual.gather(mailboxes.iter()))
   }
 
   /// Drops the runs the list refused, and wakes the callers that wait for the
@@ -6222,26 +6060,60 @@ impl SharedTables {
     }
   }
 
-  /// Returns whether `path` stands below `guardian`'s path.
-  fn path_under(path: &ActorPath, guardian: &ActorRef) -> bool {
-    let prefix = guardian.path().elements();
-    let elements = path.elements();
-    if prefix.len() == 1 && prefix[0].is_empty() {
-      let first = elements.first().map(|element| element.as_str());
-      return !matches!(first, Some("user") | Some("system"));
+  /// Collects every active cell actor in `guardian`'s branch by walking each
+  /// parent's [`ChildrenHub`] one leaf lock at a time (never nesting two hubs).
+  fn collect_branch_actors(&self, guardian: &ActorRef) -> Vec<ActorRef> {
+    let mut result = Vec::new();
+    let mut stack = Vec::new();
+    let is_root = guardian == &self.root_guardian;
+    if guardian.actor_node().is_some_and(|node| node.is_active()) {
+      result.push(guardian.clone());
     }
-    elements.len() >= prefix.len() && elements[..prefix.len()] == prefix[..]
+    if let Some(hub) = guardian.children_hub() {
+      for child in hub.installed_children() {
+        if is_root && matches!(child.path().name(), "user" | "system") {
+          continue;
+        }
+        stack.push(child);
+      }
+    }
+    while let Some(actor) = stack.pop() {
+      if actor.actor_node().is_some_and(|node| node.is_active()) {
+        result.push(actor.clone());
+      }
+      if let Some(hub) = actor.children_hub() {
+        stack.extend(hub.installed_children());
+      }
+    }
+    result
+  }
+
+  /// Collects the mailboxes of all live actors across all three guardian
+  /// branches plus any orphaned stopping routees.
+  fn collect_all_mailboxes(&self, orphaned: &[WeakActorRef]) -> Vec<Arc<Mailbox<ActorCell>>> {
+    let mut mailboxes = Vec::new();
+    for guardian in [&self.root_guardian, self.user_guardian(), &self.system_guardian] {
+      for actor in self.collect_branch_actors(guardian) {
+        if let Some(mailbox) = actor.mailbox_endpoint() {
+          mailboxes.push(Arc::clone(mailbox));
+        }
+      }
+    }
+    for weak in orphaned {
+      if let Some(actor) = weak.upgrade() {
+        if actor.actor_node().is_some_and(|node| node.is_active()) {
+          if let Some(mailbox) = actor.mailbox_endpoint() {
+            mailboxes.push(Arc::clone(mailbox));
+          }
+        }
+      }
+    }
+    mailboxes
   }
 
   /// Asks every live actor and function reference below `guardian` to stop.
   fn stop_branch(&self, guardian: &ActorRef) {
-    let mut actors: Vec<ActorRef> = self.inner.with(|s| {
-      s.actors
-        .values()
-        .filter(|entry| Self::path_under(&entry.self_ref.path(), guardian))
-        .map(|entry| entry.self_ref.clone())
-        .collect()
-    });
+    let mut actors = self.collect_branch_actors(guardian);
     if guardian == self.user_guardian() {
       self.offer_user_guardian();
       for actor in self.top_level_actors() {
@@ -6262,13 +6134,12 @@ impl SharedTables {
     // The dead letters reference lives under the root guardian but is not
     // stopped with it: Pekko's `deadLetters` is the provider's, and goes on
     // publishing after the system has terminated (#2017).
-    let references: Vec<ActorRef> = self.inner.with(|s| {
-      s.function_refs
-        .iter()
-        .filter(|reference| reference.path().parent() == guardian.path() && *reference != self.dead_letters.as_ref())
-        .cloned()
-        .collect()
-    });
+    let references: Vec<ActorRef> = guardian
+      .children_hub()
+      .map(|hub| {
+        hub.snapshot_function_refs().into_iter().filter(|reference| reference != self.dead_letters.as_ref()).collect()
+      })
+      .unwrap_or_default();
     for reference in &references {
       self.stop_function_ref(reference);
     }
@@ -6276,28 +6147,30 @@ impl SharedTables {
 
   /// Returns whether nothing below `guardian` is left.
   fn branch_complete(&self, guardian: &ActorRef) -> bool {
-    self.inner.with(|s| {
-      if s.actors.values().any(|entry| Self::path_under(&entry.self_ref.path(), guardian)) {
+    if guardian == self.user_guardian() {
+      if self.user_children.active_count() > 0 {
         return false;
       }
-      // Another thread can ask between the mark of a stop and its last section.
-      // The thread that stops the branch asks again when it has ended them all.
-      if s
-        .function_refs
-        .iter()
-        .any(|reference| reference != self.dead_letters.as_ref() && Self::path_under(&reference.path(), guardian))
-      {
+      return !self.user_guardian().children_hub().is_some_and(|hub| hub.has_branch_entries(None));
+    }
+    if guardian == &self.system_guardian {
+      if self.system_children.active_count() > 0 {
         return false;
       }
-      if s
-        .ref_parents
-        .iter()
-        .any(|entry| Self::path_under(&entry.parent.path(), guardian) && !entry.children.is_empty())
-      {
-        return false;
-      }
-      true
-    })
+      return !self.system_children.has_branch_entries(None);
+    }
+    if self.root_children.active_count() > 0 {
+      return false;
+    }
+    let has_other_child = self
+      .root_children
+      .installed_children()
+      .into_iter()
+      .any(|child| !matches!(child.path().name(), "user" | "system"));
+    if has_other_child {
+      return false;
+    }
+    !self.root_children.snapshot_function_refs().iter().any(|reference| reference != self.dead_letters.as_ref())
   }
 
   /// Closes the system: the only caller of `stop_all`, for the ordinary end
@@ -6326,7 +6199,7 @@ impl SharedTables {
     let drops_callbacks = was_fatal || !self.bubble_walker.has_ended();
     self.end_reply_deadlines_at_termination();
     self.close_user_guardian_watch();
-    let (pending, fn_refs, fn_parents, watches, entries, teams) = self.inner.with(|s| {
+    let (pending, nc_watching, orphaned, teams) = self.inner.with(|s| {
       s.lifecycle.end_terminating();
       let pending = s.system_termination_callbacks.close_and_take();
       let dropped_pending = if drops_callbacks {
@@ -6339,45 +6212,77 @@ impl SharedTables {
       };
       s.lifecycle.clear_reservation();
       s.lifecycle.reset_fatal_delivery();
-      let fn_refs = mem::take(&mut s.function_refs);
-      let fn_parents = mem::take(&mut s.function_parents);
-      let fn_watching = mem::take(&mut s.function_watching);
       let nc_watching = mem::take(&mut s.non_cell_watching);
-      let entries = mem::take(&mut s.actors);
+      let orphaned = mem::take(&mut s.orphaned_stopping);
       let teams: Vec<_> = s.dispatcher_instances.values_mut().filter_map(|instance| instance.team.take()).collect();
-      if s.active_runs > 0 {
-        s.cut_off.extend(entries.iter().map(|(key, entry)| (*key, Arc::clone(&entry.activity))));
-      }
-      (dropped_pending, fn_refs, fn_parents, (nc_watching, fn_watching), entries, teams)
+      (dropped_pending, nc_watching, orphaned, teams)
     });
+    let mut actors = Vec::new();
+    let mut fn_refs = Vec::new();
+    let mut stack = vec![self.root_guardian.clone(), self.user_guardian().clone(), self.system_guardian.clone()];
+    for weak in orphaned {
+      if let Some(actor) = weak.upgrade() {
+        stack.push(actor);
+      }
+    }
+    while let Some(current) = stack.pop() {
+      if let Some(node) = current.actor_node() {
+        if node.claim_inactive() {
+          self.branch_hub(node.branch()).dec_active();
+          actors.push(current.clone());
+        }
+      }
+      if let Some(hub) = current.children_hub() {
+        let (children, refs) = hub.clear_on_terminate();
+        stack.extend(children);
+        fn_refs.extend(refs);
+      }
+    }
+    let mut fn_watching = Vec::new();
+    let mut dropped_watchers = Vec::new();
     for reference in fn_refs.iter().filter(|reference| *reference != self.dead_letters.as_ref()) {
       if let Some(boundary) = reference.boundary() {
         boundary.close();
       }
+      if let Some(fn_state) = reference.function_ref_state() {
+        if let Some((watching, outside_watching, watched_by)) = fn_state.take_on_stop() {
+          for watchee in outside_watching.into_iter().chain(watching) {
+            fn_watching.push((reference.clone(), watchee));
+          }
+          dropped_watchers.push(watched_by);
+        }
+      }
     }
-    let mut held = Vec::with_capacity(entries.len());
-    for entry in entries.values() {
-      held.push(entry.mailbox.close());
+    let mut held = Vec::with_capacity(actors.len());
+    for actor in &actors {
+      if let Some(mailbox) = actor.mailbox_endpoint() {
+        held.push(mailbox.close());
+      }
+      if let Some(node) = actor.actor_node() {
+        drop(node.take_deferred_pool());
+      }
     }
     let shared: Vec<_> = teams.iter().map(|(team, ..)| team.end()).collect();
     let (undelivered, tasks) = self.close_queued_tasks();
     drop(pending);
     drop(fn_refs);
-    drop(fn_parents);
-    let (nc_watching, fn_watching) = watches;
+    drop(dropped_watchers);
     self.release_non_cell_watches(nc_watching, fn_watching);
     drop(held);
     drop(shared);
     drop(teams);
     drop(tasks);
-    drop(entries);
+    drop(actors);
+    self.root_watches.clear();
+    self.user_watches.clear();
+    self.system_watches.clear();
     self.tree.clear();
     self.queued_notices.store(0, Ordering::Relaxed);
     self.manual.clear_pending_dwms();
+    self.has_termination_callbacks.store(false, Ordering::Release);
+    self.has_non_cell_running.store(false, Ordering::Release);
     let (dropped_rest, receive_timeout_tasks, scheduled_router_deadlines) = self.inner.with(|s| {
-      let ref_parents = mem::take(&mut s.ref_parents);
       s.active_runs = 0;
-      let nc_watched_by = mem::take(&mut s.non_cell_watched_by);
       let receive_timeouts = mem::take(&mut s.receive_timeouts);
       let receive_timeout_tasks = mem::take(&mut s.receive_timeout_tasks);
       s.receive_timeout_index.clear();
@@ -6385,7 +6290,7 @@ impl SharedTables {
       let scheduled_router_deadlines = mem::take(&mut s.scheduled_router_deadlines);
       s.running.clear();
       let callbacks = (mem::take(&mut s.termination_callbacks), mem::take(&mut s.termination_callback_queue));
-      ((ref_parents, nc_watched_by, receive_timeouts, callbacks), receive_timeout_tasks, scheduled_router_deadlines)
+      ((receive_timeouts, callbacks), receive_timeout_tasks, scheduled_router_deadlines)
     });
     for (_, handle) in receive_timeout_tasks.into_values() {
       if let Some(handle) = handle {
@@ -6750,7 +6655,40 @@ impl SharedTables {
     if self.is_guardian(target) {
       return !self.is_terminated() && self.is_untold_guardian(target);
     }
-    self.inner.with(|s| s.has_live_actor(target.key()) || s.function_refs.contains(target))
+    if let Some(node) = target.actor_node() {
+      return (node.is_active() && !target.mailbox_is_closed())
+        || node.activity().runs_frame()
+        || (self.has_non_cell_running.load(Ordering::Acquire)
+          && self.inner.with(|s| s.running.contains(&target.key())));
+    }
+    if let Some(fn_state) = target.function_ref_state() {
+      return fn_state.is_live();
+    }
+    if target == self.dead_letters.as_ref() {
+      return self.root_children.contains_function_ref(target);
+    }
+    false
+  }
+
+  /// Resolves `path` by walking each parent's [`ChildrenHub`] from the root
+  /// guardian, matching cell children first and falling back to function
+  /// references (`ActorRefProvider.scala:636-655`, `ActorRef.scala:400-420`,
+  /// `dungeon/Children.scala:230-245`). Does not filter out closed mailboxes so
+  /// a stopped child stays reachable until its parent removes its name (#2607).
+  fn resolve_path_in_tree(&self, path: &ActorPath, requested: UidSelector) -> Option<ActorRef> {
+    if path.root() != self.root.root() || path == &self.root {
+      return None;
+    }
+    let elements: Vec<String> = path.elements().into_iter().filter(|segment| !segment.is_empty()).collect();
+    if elements.is_empty() {
+      return None;
+    }
+    let mut current = self.root_guardian.clone();
+    for (index, element) in elements.iter().enumerate() {
+      let uid = if index + 1 == elements.len() { requested } else { UidSelector::ANY };
+      current = current.children_hub()?.get_single_child(true, element, uid)?;
+    }
+    Some(current)
   }
 
   /// Returns whether `target` is one of the system's guardians.
@@ -6904,7 +6842,7 @@ impl SharedTables {
     }
     match table_parent {
       | Some(parent) => self.is_child_in_table(parent, child),
-      | None => self.tree.child_of(&self.user_guardian().path(), child.path().name()).as_ref() == Some(child),
+      | None => self.user_guardian().child_by_name(child.path().name()).as_ref() == Some(child),
     }
   }
 
@@ -7001,10 +6939,8 @@ impl SharedTables {
     }));
     if !self.is_child_in_table(&self_ref, &failure.child) {
       if self.is_debug_enabled() {
-        let name = ElementName::of(failure.child.path());
-        let existing_uid = self.inner.with(|s| {
-          s.parent_entry(&self_ref).and_then(|entry| entry.children.first_by_name(&name)).map(|r| r.child.uid())
-        });
+        let existing_uid =
+          self_ref.children_hub().and_then(|hub| hub.child(failure.child.path().name())).map(|child| child.uid());
         let text = match existing_uid {
           | Some(uid) => {
             let cause = failure.message.as_deref().unwrap_or(failure.cause_name);
@@ -7174,18 +7110,9 @@ impl SharedTables {
   /// Reads what the decision for `failure` of a child in the table of
   /// `table_parent` is made from.
   fn decision_inputs(&self, table_parent: &ActorRef, failure: &Failure, parent_not_top: bool) -> DecisionInputs {
-    self.inner.with(|s| {
-      let governing = if self.builtin_user_guardian() == Some(table_parent) {
-        Some(s.guardian_strategy.clone())
-      } else {
-        s.parent_entry(table_parent).map(|entry| entry.strategy.clone())
-      };
-      let spawn_strategy = s
-        .parent_entry(table_parent)
-        .and_then(|entry| entry.child_record(&failure.child))
-        .and_then(|record| record.spawn_strategy.clone());
-      DecisionInputs { governing, spawn_strategy, escalation: failure.escalation, parent_not_top }
-    })
+    let (governing, spawn_strategy) =
+      table_parent.children_hub().map(|hub| hub.decision_strategies(&failure.child)).unwrap_or((None, None));
+    DecisionInputs { governing, spawn_strategy, escalation: failure.escalation, parent_not_top }
   }
 
   fn non_cell_is_watching(&self, watcher: &ActorRef, target: &ActorRef) -> bool {
@@ -7197,7 +7124,7 @@ impl SharedTables {
   }
 
   fn actor_kind_of(&self, actor: &ActorRef) -> ActorKind {
-    self.inner.with(|s| s.actors.get(&actor.key()).map(|entry| entry.actor_kind).unwrap_or(ActorKind::Classic))
+    actor.actor_node().filter(|node| node.is_active()).map_or(ActorKind::Classic, |node| node.actor_kind())
   }
 
   fn supervision_context(&self, cell: &ActorCell, child: &ActorRef) -> SupervisionContext {
@@ -7343,13 +7270,14 @@ impl SharedTables {
       return;
     }
     if let Some(parent) = table_parent.filter(|_| all_for_one != AllForOne::None) {
-      let children = AllForOneChildren::by_name(self.inner.with(|s| {
-        s.parent_entry(parent)
-          .map(|entry| {
-            entry.children.iter().map(|record| (record.child.path().name().to_string(), record.child.clone())).collect()
+      let children = AllForOneChildren::by_name(
+        parent
+          .children_hub()
+          .map(|hub| {
+            hub.installed_children().into_iter().map(|child| (child.path().name().to_string(), child)).collect()
           })
-          .unwrap_or_default()
-      }));
+          .unwrap_or_default(),
+      );
       let permitted = if consumes_budget {
         match strategy.restart_permission() {
           | Some((limit, window)) => {
@@ -7357,27 +7285,10 @@ impl SharedTables {
             if user_decision && !self.can_decide_user_failure(child, table_parent) {
               return;
             }
-            self.inner.with(|s| {
-              let mut granted = true;
-              for sibling in children.iter() {
-                let mut history = s
-                  .parent_entry(parent)
-                  .and_then(|entry| entry.child_record(sibling))
-                  .map(|record| record.history)
-                  .unwrap_or_default();
-                let allowed = history.request_permission(limit, window, now);
-                if let Some(entry) = s.parent_entry_mut(parent) {
-                  if let Some(record) = entry.child_record_mut(sibling) {
-                    record.history = history;
-                  }
-                }
-                if !allowed {
-                  granted = false;
-                  break;
-                }
-              }
-              granted
-            })
+            let sibling_refs: Vec<ActorRef> = children.iter().cloned().collect();
+            parent
+              .children_hub()
+              .is_some_and(|hub| hub.all_for_one_restart_permission(&sibling_refs, limit, window, now))
           },
           | None => true,
         }
@@ -7451,22 +7362,22 @@ impl SharedTables {
     window: Option<Duration>,
     now: Duration,
   ) -> bool {
-    self.inner.with(|s| match s.restart_history_mut(table_parent, child) {
-      | Some(history) => history.request_permission(limit, window, now),
+    let owner = table_parent.unwrap_or_else(|| self.user_guardian());
+    match owner.children_hub().and_then(|hub| hub.request_restart_permission(child, limit, window, now)) {
+      | Some(allowed) => allowed,
       | None if table_parent.is_some_and(|parent| !self.is_user_guardian(parent)) => {
         RestartHistory::new().request_permission(limit, window, now)
       },
       | None => false,
-    })
+    }
   }
 
   /// Records one plain restart request of `child` against its record.
   fn record_plain_for(&self, table_parent: Option<&ActorRef>, child: &ActorRef) {
-    self.inner.with(|s| {
-      if let Some(history) = s.restart_history_mut(table_parent, child) {
-        history.record_plain();
-      }
-    });
+    let owner = table_parent.unwrap_or_else(|| self.user_guardian());
+    if let Some(hub) = owner.children_hub() {
+      hub.record_plain_restart(child);
+    }
   }
 
   /// Asks `strategy` for the directive for `child`, catching a decider panic.
@@ -7530,10 +7441,7 @@ impl SharedTables {
   /// Runs the start of `cell` whose children of the failed attempt have gone.
   fn finish_create(&self, cell: &mut ActorCell, mailbox: &Mailbox<ActorCell>) {
     let self_ref = cell.self_ref();
-    let retry = self.inner.with(|s| match s.actors.get_mut(&self_ref.key()) {
-      | Some(entry) if matches!(entry.deferred_pool, Some(DeferredPool::Retry(_))) => entry.deferred_pool.take(),
-      | _ => None,
-    });
+    let retry = self_ref.actor_node().and_then(|node| node.take_retry_pool());
     if let Some(DeferredPool::Retry(plan)) = retry {
       if let Some(resizable) = plan.endpoint.resizable() {
         resizable.reset_initial_resize();
@@ -7542,11 +7450,9 @@ impl SharedTables {
       if let Err(error) = self.start_planned_pool(&self_ref, *plan) {
         cell.fail_creation(Box::new(error));
         self_ref.clear_routed_routees();
-        let displaced = self.inner.with(|s| match s.actors.get_mut(&self_ref.key()) {
-          | Some(entry) => entry.deferred_pool.replace(DeferredPool::Retry(retry_plan)),
-          | None => Some(DeferredPool::Retry(retry_plan)),
-        });
-        drop(displaced);
+        if let Some(node) = self_ref.actor_node() {
+          node.replace_deferred_pool(DeferredPool::Retry(retry_plan));
+        }
       } else {
         self_ref.open_routing_if_empty();
       }
@@ -7632,16 +7538,7 @@ impl SharedTables {
       return;
     }
     cell.restore_stack(old_stack);
-    let (waits, displaced) = self.inner.with(|s| {
-      let waits = s.parent_entry(&target).is_some_and(|entry| !entry.dying.is_empty());
-      let displaced = if waits {
-        s.parent_entry_mut(&target).and_then(|entry| entry.waiting.replace(WaitReason::Recreation(cause.clone())))
-      } else {
-        None
-      };
-      (waits, displaced)
-    });
-    drop(displaced);
+    let waits = target.children_hub().is_some_and(|hub| hub.wait_if_dying(WaitReason::Recreation(cause.clone())));
     if waits {
       #[cfg(feature = "test-support")]
       self.run_calling_thread_child_stops(cell);
@@ -8101,17 +7998,6 @@ impl SharedTables {
     self.publish_failure_event(event);
   }
 
-  /// Tells the watchers of a target without a cell.
-  pub(super) fn notify_non_cell_watchers(
-    &self,
-    target: &ActorRef,
-    existence_confirmed: bool,
-    address_terminated: bool,
-  ) {
-    let watched_by = self.inner.with(|s| s.take_non_cell_watchers(target));
-    self.tell_non_cell_watchers(target, watched_by, existence_confirmed, address_terminated);
-  }
-
   /// Tells the end of `target` to `watched_by`, whom the caller took from its
   /// watchers: remote watchers first, then local watchers
   /// (`ActorRef.scala:918-928`).
@@ -8535,6 +8421,7 @@ struct SyncFrameGuard<'a> {
 impl SyncFrameGuard<'_> {
   fn finish(mut self) -> bool {
     self.finished = true;
+    self.shared.active_sync_frames.fetch_sub(1, Ordering::AcqRel);
     self.shared.inner.with(|s| {
       if let Some(position) = s.sync_frames.iter().rposition(|frame| frame.id == self.id) {
         s.sync_frames.remove(position).stopped
@@ -8549,6 +8436,7 @@ impl SyncFrameGuard<'_> {
 impl Drop for SyncFrameGuard<'_> {
   fn drop(&mut self) {
     if !self.finished {
+      self.shared.active_sync_frames.fetch_sub(1, Ordering::AcqRel);
       self.shared.inner.with(|s| {
         if let Some(position) = s.sync_frames.iter().rposition(|frame| frame.id == self.id) {
           s.sync_frames.remove(position);

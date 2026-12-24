@@ -74,7 +74,26 @@ pub(in super::super) struct MailboxPlan {
   wrong_queue: Option<String>,
 }
 
+impl MailboxPlan {
+  /// Clones this plan when it does not carry a balancing team source (used to
+  /// cache the default actor mailbox plan so default spawns take no global lock).
+  pub(in super::super) fn try_clone_without_team(&self) -> Option<Self> {
+    if self.team.is_some() {
+      return None;
+    }
+    Some(Self {
+      kind: self.kind.clone(),
+      limits: self.limits,
+      site: self.site.clone(),
+      calling_thread: self.calling_thread,
+      team: None,
+      wrong_queue: self.wrong_queue.clone(),
+    })
+  }
+}
+
 /// Where a mailbox runs.
+#[derive(Clone)]
 enum MailboxSite {
   /// On the shared executor in a slot of the pools (#256).
   Shared(usize, Throughput),
@@ -88,6 +107,7 @@ enum MailboxSite {
 }
 
 /// The executor of a dispatcher that registers none of its own (#1753, #1754).
+#[derive(Clone)]
 struct InheritedExecutor {
   dispatcher: String,
   is_builtin: bool,
@@ -100,6 +120,7 @@ impl SharedTables {
   /// Chooses the mailbox of an actor whose dispatcher was `found`, by the rules
   /// of `Mailboxes.getMailboxType` (`Mailboxes.scala:166-200`).
   pub(super) fn plan_mailbox_in(
+    &self,
     state: &ExecutorState,
     found: &DispatcherLookup<'_>,
     mailbox: Option<&str>,
@@ -113,7 +134,7 @@ impl SharedTables {
     let kind = dispatcher.and_then(|dispatcher| state.dispatchers.kind_of(dispatcher.id));
     let (queue, limits) = Self::select_mailbox_in(state, dispatcher, mailbox, actor_requirement)?;
     let team = match dispatcher.filter(|_| kind == Some(DispatcherKind::Balancing)) {
-      | Some(dispatcher) => Some(Self::team_source_in(state, dispatcher)?),
+      | Some(dispatcher) => Some(self.team_source_in(state, dispatcher)?),
       | None => None,
     };
     // The queue selected above fulfills the requirement, but the team's takes
@@ -126,7 +147,7 @@ impl SharedTables {
       kind: queue,
       limits,
       site: match dispatcher {
-        | Some(dispatcher) => Self::site_in(state, dispatcher.id, kind),
+        | Some(dispatcher) => self.site_in(state, dispatcher.id, kind),
         | None => MailboxSite::ByHand(Throughput::new(MANUAL_THROUGHPUT)),
       },
       calling_thread: kind == Some(DispatcherKind::CallingThread),
@@ -170,7 +191,7 @@ impl SharedTables {
   }
 
   /// Returns where the mailboxes of the dispatcher `id` run.
-  fn site_in(state: &ExecutorState, id: &str, kind: Option<DispatcherKind>) -> MailboxSite {
+  fn site_in(&self, state: &ExecutorState, id: &str, kind: Option<DispatcherKind>) -> MailboxSite {
     let slot = state.place_of(id);
     if let Some(factory) = Self::pinned_factory_in(state, id, slot.is_some(), kind) {
       return MailboxSite::Pinned(id.to_string(), factory);
@@ -178,7 +199,7 @@ impl SharedTables {
     if let Some((slot, throughput)) = slot {
       return MailboxSite::Shared(slot, throughput);
     }
-    let (throughput, settings) = fallback_settings(state, id, kind);
+    let (throughput, settings) = fallback_settings(self, state, id, kind);
     let is_builtin = matches!(classify_dispatcher_ref(Some(id)), DispatcherRef::Internal | DispatcherRef::BlockingIo);
     let default_factory = state.default_executor_factory.as_ref().map(|(factory, _, _)| Arc::clone(factory));
     if !Self::inherits_default_executor(kind) || !(is_builtin || default_factory.is_some()) {
@@ -201,8 +222,8 @@ impl SharedTables {
   /// Panics when the settings refuse the choice.
   pub(in super::super) fn plan_mailbox_of(&self, props: &Props) -> MailboxPlan {
     let planned = self.inner.with(|s| {
-      let found = Self::lookup_dispatcher_in(s, props.dispatcher());
-      Self::plan_mailbox_in(s, &found, props.mailbox(), props.mailbox_requirement())
+      let found = self.lookup_dispatcher_in(s, props.dispatcher());
+      self.plan_mailbox_in(s, &found, props.mailbox(), props.mailbox_requirement())
     });
     planned.unwrap_or_else(|error| panic!("{error}"))
   }

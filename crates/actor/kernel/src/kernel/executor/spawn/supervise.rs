@@ -26,12 +26,7 @@ use alloc::{boxed::Box, format, string::ToString};
 use core::any::type_name;
 
 use super::{
-  super::{
-    executor_value::{ActorKey, SharedTables},
-    guardian::Guardian,
-    routing::DeferredPool,
-    ActorCell,
-  },
+  super::{executor_value::SharedTables, guardian::Guardian, routing::DeferredPool, ActorCell},
   FailStartOnUnwind,
 };
 use crate::kernel::{
@@ -43,7 +38,6 @@ use crate::kernel::{
   dispatch::{mailbox::Mailbox, Failure},
   execution_host::{catch_unwind, describe_panic_payload},
   message::Envelope,
-  sync::Arc,
 };
 
 impl SharedTables {
@@ -54,25 +48,27 @@ impl SharedTables {
   pub(in super::super) fn supervise_attached(&self, guardian: &ActorRef, child: &ActorRef) {
     let which = if guardian == self.user_guardian() { Guardian::User } else { Guardian::System };
     // One section, because a guardian that begins to stop finds the children it
-    // has to wait for in the tree.
+    // has to wait for in its `ChildrenHub`.
     let takes_child = self.inner.with(|s| {
       let takes_child = !self.is_terminated() && !s.lifecycle.refuses_children(which);
       if takes_child {
-        self.tree.init_child(child);
+        if let Some(hub) = guardian.children_hub() {
+          hub.init_child(child);
+        }
       }
       takes_child
     });
     if !takes_child {
-      self.abort_unstarted_child(child.key());
+      self.abort_unstarted_child(child);
       return;
     }
-    match catch_unwind(|| self.point_child(child.key())) {
+    match catch_unwind(|| self.point_child(child)) {
       | Ok(Ok(())) => {},
       | Ok(Err(rejected)) => {
         // The guardian fails with the rejection, and waits only for actors
         // that have started (`dungeon/Children.scala:132-146`,
         // `ActorRefProvider.scala:525-529`).
-        self.abort_unstarted_child(child.key());
+        self.abort_unstarted_child(child);
         let message = rejected.to_string();
         self.guardian_failed(
           guardian,
@@ -85,7 +81,7 @@ impl SharedTables {
       | Err(payload) => {
         // The guardian fails with it, and waits only for actors that have started
         // (`dungeon/Children.scala:132-146`).
-        self.abort_unstarted_child(child.key());
+        self.abort_unstarted_child(child);
         let (cause_name, message) = describe_panic_payload(payload.as_ref());
         self.guardian_failed(guardian, cause_name, message.as_deref(), Some(ErrorCause::from_payload(payload)));
         return;
@@ -114,11 +110,13 @@ impl SharedTables {
   ) {
     let parent = cell.self_ref();
     if self.is_terminating(&parent) {
-      self.abort_unstarted_child(child.key());
+      self.abort_unstarted_child(child);
       return;
     }
-    self.tree.init_child(child);
-    match catch_unwind(|| self.point_child(child.key())) {
+    if let Some(hub) = parent.children_hub() {
+      hub.init_child(child);
+    }
+    match catch_unwind(|| self.point_child(child)) {
       | Ok(Ok(())) => self.publish_now_supervising(&parent, child),
       | Ok(Err(rejected)) => {
         let message = rejected.to_string();
@@ -148,71 +146,64 @@ impl SharedTables {
     }
   }
 
-  pub(in super::super) fn point_child(&self, child: ActorKey) -> Result<(), RejectedExecutionException> {
-    let pending = self.inner.with(|s| {
-      let entry = s.actors.get_mut(&child)?;
-      Some((entry.self_ref.clone(), Arc::clone(&entry.mailbox), entry.deferred_pool.take()))
-    });
-    if let Some((child, mailbox, pool)) = pending {
-      // The guardian builds the queue before it starts the head's routees,
-      // as `newCell` runs before `cell.start()` (`RepointableActorRef.scala:112-131`).
-      // A queue that throws leaves the actor a plain cell whose `Create`
-      // fails (`initWithFailure`): a router head gets no routees and routes
-      // nothing, so what is sent to it dies with it.
-      let refused = |envelope: Envelope| {
-        let (_, message, sender) = envelope.into_parts();
-        self.route_undeliverable(message, sender, child.clone());
-      };
-      if let Some(failure) = mailbox.build_unstarted_queue(refused, || child.report_unless(false, &mailbox)) {
-        Self::hold_creation_failure(&mailbox, Some(failure));
-        drop(pool);
-        child.clear_routed_routees();
-        if !FailStartOnUnwind::guard(&mailbox, Mailbox::point_and_enqueue_create) {
-          return Err(RejectedExecutionException::execution_rejected());
-        }
-        return Ok(());
-      }
-      match pool {
-        | Some(DeferredPool::Prepared(pool, retry)) => {
-          // A routee that the initial resize cannot create fails the head's
-          // creation, as a queue that throws does. Keep the plan so a parent's
-          // `Restart` retries pool initialization once the failed attempt's
-          // children have stopped.
-          if let Err(error) = self.start_pool_routees(&child, pool) {
-            Self::hold_creation_failure(&mailbox, Some(Box::new(error)));
-            child.clear_routed_routees();
-            let displaced = self.inner.with(|s| match s.actors.get_mut(&child.key()) {
-              | Some(entry) => entry.deferred_pool.replace(DeferredPool::Retry(retry)),
-              | None => Some(DeferredPool::Retry(retry)),
-            });
-            drop(displaced);
-            if !FailStartOnUnwind::guard(&mailbox, Mailbox::point_and_enqueue_create) {
-              return Err(RejectedExecutionException::execution_rejected());
-            }
-            return Ok(());
-          }
-        },
-        | Some(DeferredPool::OnSupervise(plan)) => {
-          let guardian = plan.guardian.clone();
-          if let Err(error) = self.start_planned_pool(&child, *plan) {
-            self.fail_guardian_for_routees(&guardian, &child, error);
-            return Ok(());
-          }
-        },
-        | Some(DeferredPool::Retry(plan)) => {
-          let displaced = self.inner.with(|s| match s.actors.get_mut(&child.key()) {
-            | Some(entry) => entry.deferred_pool.replace(DeferredPool::Retry(plan)),
-            | None => Some(DeferredPool::Retry(plan)),
-          });
-          drop(displaced);
-        },
-        | None => {},
-      }
-      let attached =
-        child.open_routing_if_empty_after(|| FailStartOnUnwind::guard(&mailbox, Mailbox::point_and_enqueue_create));
-      if !attached {
+  pub(in super::super) fn point_child(&self, child: &ActorRef) -> Result<(), RejectedExecutionException> {
+    let Some(node) = child.actor_node().filter(|node| node.is_active()) else {
+      return Ok(());
+    };
+    let Some(mailbox) = child.mailbox_endpoint() else {
+      return Ok(());
+    };
+    let pool = node.take_deferred_pool();
+    // The guardian builds the queue before it starts the head's routees,
+    // as `newCell` runs before `cell.start()` (`RepointableActorRef.scala:112-131`).
+    // A queue that throws leaves the actor a plain cell whose `Create`
+    // fails (`initWithFailure`): a router head gets no routees and routes
+    // nothing, so what is sent to it dies with it.
+    let refused = |envelope: Envelope| {
+      let (_, message, sender) = envelope.into_parts();
+      self.route_undeliverable(message, sender, child.clone());
+    };
+    if let Some(failure) = mailbox.build_unstarted_queue(refused, || child.report_unless(false, mailbox)) {
+      Self::hold_creation_failure(mailbox, Some(failure));
+      drop(pool);
+      child.clear_routed_routees();
+      if !FailStartOnUnwind::guard(mailbox, Mailbox::point_and_enqueue_create) {
         return Err(RejectedExecutionException::execution_rejected());
       }
+      return Ok(());
+    }
+    match pool {
+      | Some(DeferredPool::Prepared(pool, retry)) => {
+        // A routee that the initial resize cannot create fails the head's
+        // creation, as a queue that throws does. Keep the plan so a parent's
+        // `Restart` retries pool initialization once the failed attempt's
+        // children have stopped.
+        if let Err(error) = self.start_pool_routees(child, pool) {
+          Self::hold_creation_failure(mailbox, Some(Box::new(error)));
+          child.clear_routed_routees();
+          node.replace_deferred_pool(DeferredPool::Retry(retry));
+          if !FailStartOnUnwind::guard(mailbox, Mailbox::point_and_enqueue_create) {
+            return Err(RejectedExecutionException::execution_rejected());
+          }
+          return Ok(());
+        }
+      },
+      | Some(DeferredPool::OnSupervise(plan)) => {
+        let guardian = plan.guardian.clone();
+        if let Err(error) = self.start_planned_pool(child, *plan) {
+          self.fail_guardian_for_routees(&guardian, child, error);
+          return Ok(());
+        }
+      },
+      | Some(DeferredPool::Retry(plan)) => {
+        node.replace_deferred_pool(DeferredPool::Retry(plan));
+      },
+      | None => {},
+    }
+    let attached =
+      child.open_routing_if_empty_after(|| FailStartOnUnwind::guard(mailbox, Mailbox::point_and_enqueue_create));
+    if !attached {
+      return Err(RejectedExecutionException::execution_rejected());
     }
     Ok(())
   }

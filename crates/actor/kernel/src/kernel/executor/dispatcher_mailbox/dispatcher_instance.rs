@@ -98,6 +98,7 @@ impl SharedTables {
   /// Returns where an actor of the balancing `dispatcher` gets its team from,
   /// or why the settings of the dispatcher select no queue for one.
   pub(super) fn team_source_in(
+    &self,
     state: &ExecutorState,
     dispatcher: &ConfiguredDispatcher<'_>,
   ) -> Result<TeamSource, String> {
@@ -111,7 +112,7 @@ impl SharedTables {
       dispatcher: own.id.to_string(),
       kind,
       limits,
-      attempt_teamwork: resolve_attempt_teamwork(state, own.id),
+      attempt_teamwork: resolve_attempt_teamwork(self, state, own.id),
     })))
   }
 

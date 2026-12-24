@@ -178,8 +178,7 @@ impl Pair {
   fn is_listed(&self) -> bool {
     let watcher = self.watcher.as_actor_ref();
     let Some(mailbox) = self.target.mailbox_endpoint() else {
-      let listed = |(held, listed): &(ActorRef, ActorRef)| held == &self.target && listed == &watcher;
-      return self.home.inner.with(|s| s.non_cell_watched_by.iter().any(listed));
+      return self.target.function_ref_state().is_some_and(|state| state.is_watched_by(&watcher));
     };
     let AcquireCell::Acquired(mut cell) = mailbox.acquire_cell_for_run() else {
       return false;
@@ -196,7 +195,7 @@ impl Pair {
   fn has_ended(&self) -> bool {
     match self.target.mailbox_endpoint() {
       | Some(mailbox) => mailbox.is_closed(),
-      | None => !self.home.inner.with(|s| s.function_refs.contains(&self.target)),
+      | None => !self.target.function_ref_state().is_some_and(|state| state.is_live()),
     }
   }
 }

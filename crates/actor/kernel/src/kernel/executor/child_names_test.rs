@@ -41,13 +41,13 @@ fn names_follow_the_base64_digits_lowest_first() {
 
 #[test]
 fn a_parent_counts_its_children_from_a() {
-  let mut names = ChildNames::default();
+  let names = ChildNames::default();
   assert_eq!([names.next_child(), names.next_child(), names.next_child()], ["$a", "$b", "$c"]);
 }
 
 #[test]
 fn function_references_share_the_numbers_of_the_children() {
-  let mut names = ChildNames::default();
+  let names = ChildNames::default();
   assert_eq!(names.next_child(), "$a");
   assert_eq!(names.next_function_ref(), "$$b");
   assert_eq!(names.next_child(), "$c");
@@ -55,7 +55,7 @@ fn function_references_share_the_numbers_of_the_children() {
 
 #[test]
 fn a_pool_head_goes_on_after_its_first_routees() {
-  let mut names = ChildNames::after(3);
+  let names = ChildNames::after(3);
   assert_eq!(names.next_child(), "$d");
 }
 

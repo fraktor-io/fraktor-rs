@@ -165,11 +165,11 @@ impl SharedTables {
         execution_host::resume_panic(payload)
       },
     };
-    let self_ref = ActorRef::for_mailbox(Self::spawn_actor_id(&self.inner, &path), path, Arc::clone(&mailbox.1));
+    let self_ref = ActorRef::for_mailbox(self.spawn_actor_id(&path), path, Arc::clone(&mailbox.1));
     // The strategy of `/system`, which every `systemActorOf` gets
     // (`ActorSystem.scala:1100`).
     let strategy = SupervisorStrategy::default_strategy();
-    let listener = self.install_system_actor(self_ref, mailbox, parent, strategy, SpawnOrigin::Inherited, props);
+    let listener = self.install_system_actor(self_ref, mailbox, parent, strategy, SpawnOrigin::Inherited, props, true);
     let previous = self.inner.with(|s| s.dead_letter_listener.replace(listener.clone()));
     drop(previous);
     listener

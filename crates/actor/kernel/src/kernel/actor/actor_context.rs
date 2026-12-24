@@ -928,8 +928,7 @@ impl<'a> ActorContext<'a> {
     if matches!(timeout, ReceiveTimeoutSetting::Finite(_)) {
       self.shared.require_receive_timeout_clock();
     }
-    let key = self.self_ref.key();
-    self.shared.set_receive_timeout(key, timeout);
+    self.shared.set_receive_timeout(self.self_ref, timeout);
   }
 
   /// Returns the receive timeout this actor set last.
