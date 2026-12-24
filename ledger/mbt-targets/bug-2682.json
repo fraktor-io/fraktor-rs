@@ -1,0 +1,8 @@
+{
+  "issue": 2682,
+  "behavior": "The reply or the timeout that ends an ask of ActorContext.ask sends the outcome to the asker in the same step, without a tick of the scheduler, also on a default execution context that runs tasks on the stack of the sender (Pekko v2.0.0 ActorContextImpl.scala:230-234, 281-283).",
+  "spec": "crates/actor/typed/specs/context_ask_start.qnt",
+  "module": "context_ask_start",
+  "run": "aReplyIsTheOutcomeAtOnceTest",
+  "replay": "typed-context-ask-start"
+}

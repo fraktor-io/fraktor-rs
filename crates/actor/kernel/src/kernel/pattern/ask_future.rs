@@ -20,6 +20,7 @@
 //! (`AskTimer::LINKED`, #931 S10, A2), so the kernel builds the asks without
 //! the standard library (#950).
 
+use alloc::boxed::Box;
 use alloc::format;
 use alloc::string::String;
 use core::any::Any;
@@ -36,6 +37,7 @@ use crate::kernel::actor::actor_system::blocking::WaitDeadline;
 use crate::kernel::message::Message;
 use crate::kernel::pattern::{
   AskDeadline, AskError, AskFailure, AskHandle, AskStart, AskTimer, NonPositiveAskTimeoutError, StopOnUnwind,
+  UNBUILT_QUESTION_TYPE,
 };
 use crate::kernel::routing::AskTimeoutException;
 use crate::kernel::sync::Arc;
@@ -136,6 +138,23 @@ impl AskFuture {
   /// the sender and a reply reaches dead letters.
   pub fn pipe_to(&self, recipient: ActorRef) {
     self.handle.pipe_to(recipient);
+  }
+
+  /// Runs `callback` with the ask's result on the context that completes the
+  /// ask, or at once on this one when the ask already has its result.
+  ///
+  /// Mirrors `Future.onComplete` with `ExecutionContext.parasitic` on the
+  /// future of `PromiseActorRef`, which is how `ActorContextImpl.ask` gets the
+  /// result to its actor (`ActorContextImpl.scala:230-234, 281-283`). The
+  /// context is the one that replies, stops the reply address or delivers the
+  /// deadline. The reply address has ended by then, so a later reply goes to
+  /// dead letters.
+  ///
+  /// Every callback registered here runs once, and one that panics keeps
+  /// neither the others nor the completing context from going on. Dropping
+  /// this future drops no callback.
+  pub fn on_complete(&self, callback: impl FnOnce(Result<Message, AskError>) + Send + 'static) {
+    self.handle.on_settle(Box::new(move |result| callback(result.map_err(ask_error))));
   }
 }
 
@@ -266,68 +285,49 @@ impl ActorRef {
     AskFuture::new(handle)
   }
 
-  /// Asks with a caller-supplied delivery closure `send` that receives the
-  /// temporary reply address, or `self.no_sender()` when `self` has already
-  /// terminated or `timeout` is zero.
+  /// Asks with the question `build` makes from the address the reply goes to,
+  /// which `send` delivers. Every typed ask starts here.
   ///
-  /// Mirrors typed `AskPattern.askClassic` (`AskPattern.scala:144-183`): the
-  /// question is always delivered, and with a zero `timeout` it goes out with
-  /// the dead-letters reply address while the ask fails at once with
-  /// [`NonPositiveAskTimeoutError`] (L152-158, L170-183), unlike the classic
-  /// [`ask_question`](Self::ask_question), which sends nothing. The immediate
-  /// failures carry the typed texts, which name no message type (L148-158).
-  pub(crate) fn ask_question_via(
+  /// Mirrors typed `AskPattern.askClassic` (`AskPattern.scala:144-183`) step
+  /// by step: the promise with its deadline, the question, its type in the
+  /// promise, the delivery. When `build` panics, the reply address stays open
+  /// until the deadline, as Pekko's promise does.
+  ///
+  /// The question is always delivered: for a recipient that has already been
+  /// terminated and with a zero `timeout` it is built for dead letters, while
+  /// the ask fails at once (L148-158, L171-175), unlike the classic
+  /// [`ask_question`](Self::ask_question), which sends nothing for a zero
+  /// `timeout`. The immediate failures carry the typed texts, which name no
+  /// message type.
+  pub(crate) fn ask_question_via<Q>(
     &self,
     timeout: Timeout,
     question_type: &str,
-    send: impl FnOnce(ActorRef),
+    build: impl FnOnce(ActorRef) -> Q,
+    send: impl FnOnce(Q),
   ) -> AskFuture {
-    match self.ask_start(timeout) {
+    let (handle, reply_to) = match self.ask_start(timeout) {
       | AskStart::RecipientTerminated => {
         let cause = AskTimeoutException::new(format!("Recipient[{self}] had already been terminated."));
-        send(self.no_sender());
-        return AskFuture::new(AskHandle::recipient_terminated(cause));
+        (AskHandle::recipient_terminated(cause), Some(self.no_sender()))
       },
       | AskStart::NonPositiveTimeout => {
-        let cause = NonPositiveAskTimeoutError::typed(self);
-        send(self.no_sender());
-        return AskFuture::new(AskHandle::not_sent(Arc::new(cause)));
+        (AskHandle::not_sent(Arc::new(NonPositiveAskTimeoutError::typed(self))), Some(self.no_sender()))
       },
-      | AskStart::Send => {},
+      | AskStart::Send => {
+        let prefix = self.path().name().replace('/', "_");
+        let deadline = AskDeadline::from_timeout(timeout, self, UNBUILT_QUESTION_TYPE, None);
+        self.start_ask_returning(&prefix, deadline, AskTimer::LINKED, |reply_to| reply_to)
+      },
+    };
+    // A refused deadline has no reply address and builds nothing, as
+    // `PromiseActorRef.apply` throws before the request is made.
+    if let Some(reply_to) = reply_to {
+      let question = build(reply_to);
+      handle.name_question(self, timeout, question_type, None);
+      send(question);
     }
-    let prefix = self.path().name().replace('/', "_");
-    let deadline = AskDeadline::from_timeout(timeout, self, question_type, None);
-    let handle = self.start_ask_with(&prefix, deadline, AskTimer::LINKED, |replier| {
-      let unwind = StopOnUnwind::new(replier.clone());
-      send(replier);
-      unwind.disarm();
-    });
     AskFuture::new(handle)
-  }
-
-  /// Creates a temporary reply address and its [`AskFuture`] with the deadline
-  /// already armed, without sending the question yet.
-  ///
-  /// Mirrors `PromiseActorRef.apply` (`AskPattern.scala:161`): callers may
-  /// attach [`AskFuture::pipe_to`] before building and sending the question,
-  /// and late replies after completion or timeout publish a dead letter naming
-  /// the temporary reply address as recipient.
-  pub(crate) fn promise_ask_pair(&self, timeout: Timeout, question_type: &str) -> (ActorRef, AskFuture) {
-    match self.ask_start(timeout) {
-      | AskStart::RecipientTerminated => {
-        let cause = AskTimeoutException::recipient_terminated(self, question_type, None);
-        return (self.no_sender(), AskFuture::new(AskHandle::recipient_terminated(cause)));
-      },
-      | AskStart::NonPositiveTimeout => {
-        let cause = NonPositiveAskTimeoutError::new(self, question_type, None);
-        return (self.no_sender(), AskFuture::new(AskHandle::not_sent(Arc::new(cause))));
-      },
-      | AskStart::Send => {},
-    }
-    let prefix = self.path().name().replace('/', "_");
-    let deadline = AskDeadline::from_timeout(timeout, self, question_type, None);
-    let (handle, replier) = self.start_ask_returning(&prefix, deadline, AskTimer::LINKED, |replier| replier);
-    (replier.unwrap_or_else(|| self.no_sender()), AskFuture::new(handle))
   }
 
   /// How an ask to this recipient with `timeout` starts.

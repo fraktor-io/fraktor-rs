@@ -17,11 +17,13 @@
 //! Unit tests for the explicit ask (`ask_with_reply_to`).
 
 use alloc::format;
+use alloc::string::ToString;
 use core::any::type_name;
 use core::time::Duration;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::{Arc, Mutex};
 use std::thread;
+use std::time::Instant;
 
 use crate::kernel::actor::actor_path::ActorPath;
 use crate::kernel::actor::actor_ref::ActorRef;
@@ -29,7 +31,7 @@ use crate::kernel::actor::actor_system::ActorSystem;
 use crate::kernel::actor::supervision::ActorError;
 use crate::kernel::actor::{Actor, ActorContext, Props, Status};
 use crate::kernel::message::Message;
-use crate::kernel::pattern::{AskError, NonPositiveAskTimeoutError};
+use crate::kernel::pattern::{AskError, AskFuture, NonPositiveAskTimeoutError};
 use crate::kernel::routing::AskTimeoutException;
 use crate::kernel::tests::{dilated, ChannelBoundary};
 use crate::kernel::timing::timeout::Timeout;
@@ -453,4 +455,92 @@ fn a_selection_through_a_terminated_system_does_not_call_the_factory() {
   );
   assert!(!*called.lock().unwrap(), "a refused deadline builds no question");
   assert!(matches!(future.try_await_result(Duration::ZERO), Err(AskError::Failed(_))));
+}
+
+/// Checks that `future` ends with the timeout of a question of type
+/// `question_type`.
+fn assert_times_out_with(future: &AskFuture, target: &ActorRef, timeout: Duration, question_type: &str) {
+  let expected = AskTimeoutException::timed_out(target, timeout, question_type, None);
+  match future.try_await_result(dilated(POSITIVE)) {
+    | Err(AskError::AskTimedOut(cause)) => assert_eq!(cause, expected),
+    | other => panic!("unexpected result {other:?}"),
+  }
+}
+
+// `AskPattern.askClassic` starts the timeout, makes the question, names its
+// class in the promise and sends it (`AskPattern.scala:178-183`).
+#[test]
+fn a_typed_question_gives_its_timeout_a_name_once_it_is_built() {
+  let mut system = system();
+  let (target, received) = silent(&mut system);
+  let timeout = dilated(Duration::from_millis(50));
+  let ask = |waits: Duration| {
+    let build = |reply_to| {
+      thread::sleep(waits);
+      Request { text: "hello", reply_to }
+    };
+    target.ask_with_reply_to_via(Timeout::new(timeout), "Request", build, |request| {
+      target.tell(request, target.no_sender());
+    })
+  };
+
+  assert_times_out_with(&ask(Duration::ZERO), &target, timeout, "Request");
+  assert_times_out_with(&ask(timeout * 3), &target, timeout, "unknown");
+  system.run_until_idle();
+  assert_eq!(*received.lock().unwrap(), 2, "a question that is late is sent too");
+}
+
+// Nothing ends the promise but its own timeout when the question cannot be made
+// (`AskPattern.scala:178-183`, `AskSupport.scala:728-745`).
+#[test]
+fn a_typed_question_that_cannot_be_built_leaves_its_address_to_the_deadline() {
+  let mut system = system();
+  let (target, received) = silent(&mut system);
+  let timeout = dilated(Duration::from_millis(50));
+  let kept = Arc::new(Mutex::new(None));
+  let keeping = kept.clone();
+  let began = Instant::now();
+  let result = catch_unwind(AssertUnwindSafe(|| {
+    let build = move |reply_to: ActorRef| -> Request {
+      *keeping.lock().unwrap() = Some(reply_to);
+      panic!("the question cannot be built")
+    };
+    target.ask_with_reply_to_via(Timeout::new(timeout), "Request", build, |request| {
+      target.tell(request, target.no_sender());
+    })
+  }));
+  assert!(result.is_err(), "the panic reaches the caller");
+
+  let path = kept.lock().unwrap().clone().expect("the address was given out").path();
+  while target.actor_tree().and_then(|tree| tree.temp_actor(path.name())).is_some() {
+    assert!(began.elapsed() < dilated(POSITIVE), "the address {path} outlives its timeout");
+    thread::sleep(dilated(Duration::from_millis(1)));
+  }
+
+  assert!(began.elapsed() >= timeout, "the address {path} ended {:?} after the ask", began.elapsed());
+  system.run_until_idle();
+  assert_eq!(*received.lock().unwrap(), 0);
+}
+
+#[test]
+fn a_typed_question_of_an_ask_that_fails_at_once_is_built_for_dead_letters_and_sent() {
+  let mut system = system();
+  let (target, _) = silent(&mut system);
+  let dead_letters = system.dead_letters();
+  let terminated = format!("Recipient[{dead_letters}] had already been terminated.");
+  let not_positive = format!("Timeout length must be positive, question not sent to [{target}]");
+  for (recipient, timeout, failure) in
+    [(&dead_letters, dilated(POSITIVE), terminated), (&target, Duration::ZERO, not_positive)]
+  {
+    let sent = Mutex::new(None);
+    let build = |reply_to| Request { text: "hello", reply_to };
+    let future = recipient.ask_with_reply_to_via(Timeout::new(timeout), "Request", build, |request| {
+      *sent.lock().unwrap() = Some(request);
+    });
+
+    let request = sent.lock().unwrap().take().expect("the question is sent although the ask has failed");
+    assert_eq!(request.reply_to, dead_letters);
+    let error = future.try_await_result(Duration::ZERO).expect_err("the ask failed at once");
+    assert_eq!(error.to_string(), failure);
+  }
 }

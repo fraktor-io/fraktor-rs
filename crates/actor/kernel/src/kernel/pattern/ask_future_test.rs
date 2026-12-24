@@ -38,6 +38,7 @@ use super::AskFuture;
 
 mod ask_await_mbt_test;
 mod ask_await_test;
+mod ask_on_complete_test;
 mod ask_pipe_timeout_mbt_test;
 mod ask_start_mbt_test;
 

@@ -40,10 +40,14 @@ impl AskPattern {
   /// Each read clones the reply so that later waits can observe the same result.
   ///
   /// Mirrors `AskPattern.Askable.ask` (`AskPattern.scala:118-128, 144-183`).
+  /// The timeout runs before `create_request` does, and its failure names the
+  /// request once `create_request` has returned.
   ///
   /// # Panics
   ///
   /// Panics if `target` is not backed by a kernel actor reference (`AskPattern.scala:123-126`).
+  /// A panic of `create_request` reaches the caller, sends nothing and leaves
+  /// the reply reference to the timeout.
   pub fn ask<Req: 'static, Res: Clone + Send + 'static>(
     target: &ActorRef<Req>,
     timeout: Duration,
@@ -53,11 +57,15 @@ impl AskPattern {
     let classic_target = target.classic_ref().unwrap_or_else(|| {
       panic!("AskPattern only supports references backed by a kernel actor, got [{}]", target.path())
     });
-    let ask = classic_target.ask_with_reply_to_via(Timeout::new(timeout), any::type_name::<Req>(), |replier| {
-      let no_sender = replier.no_sender();
-      let reply_to = ActorRef::new(Arc::new(ClassicRef::new(replier, no_sender)));
-      target.tell(create_request(reply_to));
-    });
+    let ask = classic_target.ask_with_reply_to_via(
+      Timeout::new(timeout),
+      any::type_name::<Req>(),
+      |replier| {
+        let no_sender = replier.no_sender();
+        create_request(ActorRef::new(Arc::new(ClassicRef::new(replier, no_sender))))
+      },
+      |request| target.tell(request),
+    );
     TypedAskFuture::new(ask)
   }
 

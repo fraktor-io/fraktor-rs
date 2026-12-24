@@ -17,31 +17,44 @@
 //! Replays `context_ask_start.qnt` on an asker and a recipient in a running
 //! system.
 //!
-//! The replay drives the system on its own thread. An ask expires in real time,
-//! which the manual clock does not move until #2475 is fixed, so `timePasses`
-//! moves the clock and also waits for the timeout.
+//! Between two steps the request function of an ask may be running, so the
+//! asker has its turn on another thread. Nothing but `timePasses` moves the
+//! scheduler of the system, so an outcome that needs a tick is late. An ask
+//! expires in real time, which the manual clock does not move until #2475 is
+//! fixed, so these steps also wait for the timeout.
 
 use std::{
   collections::BTreeSet,
   io,
+  panic::panic_any,
   result::Result as StdResult,
-  sync::{Arc, Mutex, MutexGuard},
-  thread,
+  sync::{
+    mpsc::{self, Receiver, Sender},
+    Arc, Mutex, MutexGuard,
+  },
+  thread::{self, JoinHandle},
   time::{Duration, Instant},
 };
 
+use fraktor_actor::adaptor::std_dispatcher_prerequisites;
 use fraktor_actor_kernel::kernel::{
-  actor::{actor_ref::ActorRef as ClassicActorRef, dead_letter::DeadLetter},
+  actor::{
+    actor_ref::ActorRef as ClassicActorRef,
+    actor_system::WeakActorSystem,
+    dead_letter::DeadLetter,
+    scheduler::InlineTaskExecutor,
+    setup::{ActorSystemSetup, BootstrapSetup},
+  },
   event::EventClass,
   routing::TimeoutException,
 };
 use fraktor_actor_typed::{
   actor_ref::ActorRef,
-  behavior::{Behavior, Behaviors},
+  behavior::{Behavior, Behaviors, SupervisorStrategy},
   context::ActorContext,
   eventstream::DeadLetter as TypedDeadLetter,
 };
-use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, ManualTime};
+use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, ManualTime, TestException};
 use quint_connect::{
   runner::{run_test, Config, RunConfig},
   Driver, Result, State, Step,
@@ -51,7 +64,7 @@ use serde::{Deserialize, Serialize};
 use crate::walks::{Divergence, Recorder, Walks, SEED};
 
 const SPEC: &str = "../typed/specs/context_ask_start.qnt";
-const STEPS: usize = 7;
+const STEPS: usize = 10;
 /// Fewer walks than the replays without real waits, and still every action and
 /// every way in which a broken rule shows.
 const SAMPLES: usize = 100;
@@ -59,14 +72,18 @@ const SAMPLES: usize = 100;
 const TIMEOUT: Duration = Duration::from_millis(100);
 /// The limit of the wait for a timeout.
 const PATIENCE: Duration = Duration::from_secs(10);
+/// The limit of the wait for the outcome after that. The thread that ends the
+/// ask brings it.
+const GRACE: Duration = Duration::from_secs(1);
 
-/// Fields of the spec's state that the asker, the recipient, and the system
-/// show.
+/// Fields of the spec's state that the asker, the recipient, the system, and
+/// the reply address show.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
 struct Observed {
   outcomes: Vec<String>,
   received: Vec<String>,
   dead: Vec<String>,
+  open: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -81,11 +98,29 @@ enum ToAsker {
   Outcome(String),
 }
 
+/// How a request function ends.
+#[derive(Clone, Copy, Debug)]
+enum Request {
+  Sent,
+  Failed,
+}
+
 #[derive(Default)]
 struct Record {
   observed: Observed,
-  /// Where the reply to the last question of the recipient goes.
+  /// The reply address that the last request function got.
   reply_to: Option<ActorRef<u32>>,
+}
+
+impl Record {
+  fn name_of(&self, reply_to: &ActorRef<u32>, nobody: &ActorRef<u32>) -> String {
+    let name = match reply_to {
+      | _ if reply_to == nobody => "nobody",
+      | _ if self.reply_to.as_ref() == Some(reply_to) => "asker",
+      | _ => "a stranger",
+    };
+    name.to_owned()
+  }
 }
 
 #[derive(Clone, Default)]
@@ -103,21 +138,41 @@ impl SharedRecord {
         return Behaviors::stopped();
       };
       let mut record = record.lock();
-      record.observed.received.push(name_of(&reply_to, &nobody));
-      record.reply_to = Some(reply_to);
+      let name = record.name_of(&reply_to, &nobody);
+      record.observed.received.push(name);
       Behaviors::same()
     })
   }
 
-  fn asker(&self, recipient: ActorRef<ToRecipient>) -> Behavior<ToAsker> {
-    let record = self.clone();
-    Behaviors::receive(move |ctx: &mut dyn ActorContext<ToAsker>, message| {
+  /// An asker whose request functions say on `running` that they run, and end
+  /// as `requests` tells.
+  fn asker(
+    &self,
+    recipient: ActorRef<ToRecipient>,
+    running: Sender<()>,
+    requests: Receiver<Request>,
+  ) -> Behavior<ToAsker> {
+    let (record, requests) = (self.clone(), Arc::new(Mutex::new(requests)));
+    let asker = Behaviors::receive(move |ctx: &mut dyn ActorContext<ToAsker>, message| {
       match message {
-        | ToAsker::Ask(timeout) => ctx.ask(&recipient, timeout, ToRecipient::Question, outcome),
+        | ToAsker::Ask(timeout) => {
+          let (record, running, requests) = (record.clone(), running.clone(), Arc::clone(&requests));
+          let request = move |reply_to: ActorRef<u32>| {
+            record.lock().reply_to = Some(reply_to.clone());
+            running.send(()).expect("the walk waits for the request function");
+            let request = requests.lock().expect("no panic holds the requests").recv();
+            match request.expect("the walk ends every request function") {
+              | Request::Sent => ToRecipient::Question(reply_to),
+              | Request::Failed => panic_any(TestException::new("cannot make the request")),
+            }
+          };
+          ctx.ask(&recipient, timeout, request, outcome);
+        },
         | ToAsker::Outcome(outcome) => record.lock().observed.outcomes.push(outcome),
       }
       Behaviors::same()
-    })
+    });
+    Behaviors::supervise(asker).on_failure::<TestException>(SupervisorStrategy::resume())
   }
 
   /// Records the questions among the dead letters of `kit`, on the thread that
@@ -127,18 +182,25 @@ impl SharedRecord {
     let system = kit.system().classic();
     let listener = system.downgrade().function_ref("dead-letters", move |_: Option<&ClassicActorRef>, event| {
       let letter = event.downcast_ref::<DeadLetter>().expect("a dead letter").clone();
+      let mut record = record.lock();
       let name = TypedDeadLetter::from_classic(letter).with_message(|message: &ToRecipient| match message {
-        | ToRecipient::Question(reply_to) => name_of(reply_to, &nobody),
+        | ToRecipient::Question(reply_to) => record.name_of(reply_to, &nobody),
         | ToRecipient::Stop => "a stop".to_owned(),
       });
-      record.lock().observed.dead.extend(name);
+      record.observed.dead.extend(name);
     });
     assert!(system.event_stream().subscribe(Some(listener), EventClass::of::<DeadLetter>()));
   }
-}
 
-fn name_of(reply_to: &ActorRef<u32>, nobody: &ActorRef<u32>) -> String {
-  if reply_to == nobody { "nobody" } else { "asker" }.to_owned()
+  fn outcomes(&self) -> usize {
+    self.lock().observed.outcomes.len()
+  }
+
+  /// Whether the reply address of the last ask takes a reply.
+  fn is_open(&self) -> bool {
+    let reply_to = self.lock().reply_to.as_ref().and_then(ActorRef::classic_ref);
+    reply_to.is_some_and(|reply_to| !reply_to.is_terminated())
+  }
 }
 
 fn outcome(result: StdResult<u32, TimeoutException>) -> ToAsker {
@@ -151,56 +213,123 @@ fn outcome(result: StdResult<u32, TimeoutException>) -> ToAsker {
   ToAsker::Outcome(outcome.to_owned())
 }
 
+/// Runs what is left to run in `system`, without a tick of its scheduler.
+fn settle(system: &WeakActorSystem) {
+  while system.run_one() {}
+}
+
 struct Run {
-  _kit: ActorTestKit,
+  kit: ActorTestKit,
   time: ManualTime,
   asker: ActorRef<ToAsker>,
   recipient: ActorRef<ToRecipient>,
   record: SharedRecord,
+  running: Receiver<()>,
+  requests: Sender<Request>,
+  /// The turn of the asker, while the request function runs.
+  turn: Option<JoinHandle<()>>,
+  /// Whether the asker waits for the outcome of the last ask.
+  waits: bool,
+  /// When the reply address that is open ends.
+  expires: Option<Instant>,
   timeout: Duration,
   patience: Duration,
-  /// When the ask that waits for its outcome expires.
-  expires: Option<Instant>,
+  grace: Duration,
 }
 
 impl Run {
-  fn start() -> Self {
-    let kit = ActorTestKit::with_setup("ContextAskReplay", ManualTime::config());
+  fn start(setup: ActorSystemSetup) -> Self {
+    let kit = ActorTestKit::with_setup("ContextAskReplay", setup);
     let time = ManualTime::from_system(kit.system());
     let record = SharedRecord::default();
     record.listen(&kit);
     let recipient = kit.spawn(record.recipient(kit.system().dead_letters()));
-    let asker = kit.spawn(record.asker(recipient.clone()));
+    let (runs, running) = mpsc::channel();
+    let (requests, decided) = mpsc::channel();
+    let asker = kit.spawn(record.asker(recipient.clone(), runs, decided));
     let settings = kit.test_kit_settings();
-    let (timeout, patience) = (settings.dilated(TIMEOUT), settings.dilated(PATIENCE));
-    let run = Self { _kit: kit, time, asker, recipient, record, timeout, patience, expires: None };
-    run.settle();
-    run
+    let [timeout, patience, grace] = [TIMEOUT, PATIENCE, GRACE].map(|duration| settings.dilated(duration));
+    Self {
+      kit,
+      time,
+      asker,
+      recipient,
+      record,
+      running,
+      requests,
+      turn: None,
+      waits: false,
+      expires: None,
+      timeout,
+      patience,
+      grace,
+    }
   }
 
-  /// Runs the system until nothing is left.
-  fn settle(&self) {
-    self.time.time_passes(Duration::ZERO);
+  fn system(&self) -> WeakActorSystem {
+    self.kit.system().classic().downgrade()
   }
 
-  fn outcomes(&self) -> usize {
-    self.record.lock().observed.outcomes.len()
+  /// Lets the asker ask, and returns while the request function runs.
+  fn ask(&mut self, timeout: Duration) -> Result {
+    let (asker, system, begins) = (self.asker.clone(), self.system(), Instant::now());
+    self.turn = Some(thread::spawn(move || {
+      asker.tell(ToAsker::Ask(timeout));
+      settle(&system);
+    }));
+    self.running.recv_timeout(self.patience)?;
+    self.expires = self.record.is_open().then_some(begins + timeout);
+    Ok(())
   }
 
-  /// Runs the system until the asker gets the outcome of the ask that waits.
-  fn await_timeout(&mut self) -> Result {
-    let (before, limit) = (self.outcomes(), Instant::now() + self.patience);
+  /// Lets the request function end, and returns after the turn of the asker.
+  fn end(&mut self, request: Request) -> Result {
+    let before = self.record.outcomes();
+    self.requests.send(request)?;
+    let turn = self.turn.take().ok_or_else(|| io::Error::other("no request function runs"))?;
+    turn.join().map_err(|_| io::Error::other("the turn of the asker failed"))?;
+    self.waits = matches!(request, Request::Sent) && self.record.outcomes() == before;
+    Ok(())
+  }
+
+  fn reply(&mut self) -> Result {
+    let reply_to = self.record.lock().reply_to.clone();
+    reply_to.ok_or_else(|| io::Error::other("no request function got a reply address"))?.tell(42);
+    self.check_pace()?;
     self.expires = None;
+    self.waits = false;
+    Ok(())
+  }
+
+  /// Waits for the end of the reply address, and then for the outcome if the
+  /// asker waits for one.
+  fn await_timeout(&mut self) -> Result {
+    let before = self.record.outcomes();
+    let expires = self.expires.take().ok_or_else(|| io::Error::other("no ask can time out"))?;
     self.time.time_passes(self.timeout);
-    self.settle();
-    while self.outcomes() == before {
+    thread::sleep(expires.saturating_duration_since(Instant::now()));
+    if !self.runs_until(self.patience, || !self.record.is_open()) {
+      return Err(io::Error::other("the ask did not time out").into());
+    }
+    // Without the outcome the walk diverges here.
+    if self.waits {
+      self.runs_until(self.grace, || self.record.outcomes() > before);
+    }
+    self.waits = false;
+    Ok(())
+  }
+
+  /// Runs the system for `limit` at most, and returns whether `done` came true.
+  fn runs_until(&self, limit: Duration, done: impl Fn() -> bool) -> bool {
+    let (system, limit) = (self.system(), Instant::now() + limit);
+    while !done() {
       if Instant::now() > limit {
-        return Err(io::Error::other("the ask did not time out").into());
+        return false;
       }
       thread::yield_now();
-      self.settle();
+      settle(&system);
     }
-    Ok(())
+    true
   }
 
   /// Fails when the machine paused for so long that an ask expired before the
@@ -215,75 +344,130 @@ impl Run {
   }
 }
 
-#[derive(Default)]
-struct ContextAsk(Option<Run>);
+impl Drop for Run {
+  /// A walk may end while a request function runs, which needs its answer
+  /// before the system can end.
+  fn drop(&mut self) {
+    if self.turn.is_some() {
+      self.end(Request::Failed).expect("the request function ends");
+    }
+  }
+}
+
+/// The system in which a walk runs its actors.
+#[derive(Clone, Copy, Debug)]
+enum Host {
+  /// The threads of the walk run the mailboxes.
+  Driven,
+  /// A default execution context that runs each mailbox on the stack of the
+  /// sender.
+  CallersStack,
+}
+
+impl Host {
+  /// The setup of the system, whose clock stands still between two steps.
+  fn setup(self) -> ActorSystemSetup {
+    let setup = ManualTime::config();
+    match self {
+      | Self::Driven => setup,
+      | Self::CallersStack => {
+        let context = BootstrapSetup::new().with_default_execution_context(Arc::new(InlineTaskExecutor));
+        setup.with_setup(std_dispatcher_prerequisites()).with_setup(context)
+      },
+    }
+  }
+}
+
+struct ContextAsk {
+  host: Host,
+  run: Option<Run>,
+  /// What the last step left, read before its pace was checked.
+  observed: Observed,
+}
+
+impl ContextAsk {
+  fn take(&mut self, action: &str) -> Result {
+    if action.starts_with("init") {
+      self.run = None;
+      self.run = Some(Run::start(self.host.setup()));
+      return Ok(());
+    }
+    let run = self.run.as_mut().ok_or_else(|| io::Error::other("a walk starts with an init action"))?;
+    match action {
+      | "ask" => run.ask(run.timeout),
+      | "askWithoutTimeout" => run.ask(Duration::ZERO),
+      | "sendRequest" => run.end(Request::Sent),
+      | "failRequest" => run.end(Request::Failed),
+      | "reply" | "replyWhileMaking" | "replyAfterFailure" => run.reply(),
+      | "timePasses" | "timePassesWhileMaking" | "timePassesAfterFailure" => run.await_timeout(),
+      | "stopRecipient" => {
+        run.recipient.tell(ToRecipient::Stop);
+        Ok(())
+      },
+      | other => Err(io::Error::other(format!("the driver does not know the action `{other}`")).into()),
+    }
+  }
+}
 
 impl Driver for ContextAsk {
   type State = Observed;
 
   fn step(&mut self, step: &Step) -> Result {
-    let action = step.action_taken.as_str();
-    if action.starts_with("init") {
-      self.0 = Some(Run::start());
-      return Ok(());
-    }
-    let run = self.0.as_mut().ok_or_else(|| io::Error::other("a walk starts with an init action"))?;
-    match action {
-      | "ask" => {
-        let expires = Instant::now() + run.timeout;
-        let before = run.outcomes();
-        run.asker.tell(ToAsker::Ask(run.timeout));
-        run.settle();
-        run.expires = (run.outcomes() == before).then_some(expires);
-      },
-      | "askWithoutTimeout" => run.asker.tell(ToAsker::Ask(Duration::ZERO)),
-      | "stopRecipient" => run.recipient.tell(ToRecipient::Stop),
-      | "reply" => {
-        let reply_to = run.record.lock().reply_to.clone();
-        reply_to.ok_or_else(|| io::Error::other("the recipient got no question"))?.tell(42);
-        run.settle();
-        run.check_pace()?;
-        run.expires = None;
-      },
-      | "timePasses" => run.await_timeout()?,
-      | other => return Err(io::Error::other(format!("the driver does not know the action `{other}`")).into()),
-    }
-    run.settle();
+    self.take(&step.action_taken)?;
+    let run = self.run.as_ref().expect("the step ran");
+    settle(&run.system());
+    self.observed = Observed { open: run.record.is_open(), ..run.record.lock().observed.clone() };
     run.check_pace()
   }
 }
 
 impl State<ContextAsk> for Observed {
   fn from_driver(driver: &ContextAsk) -> Result<Self> {
-    let run = driver.0.as_ref().ok_or_else(|| io::Error::other("a walk starts with an init action"))?;
-    let record = run.record.lock();
-    Ok(record.observed.clone())
+    Ok(driver.observed.clone())
   }
 }
 
 /// Replays the walks that start with the action `init` of the spec.
-fn replay(init: &str) -> Walks {
-  let (recorder, walks) = Recorder::over(ContextAsk::default());
-  let gen_config = RunConfig {
-    spec: SPEC.to_owned(),
-    main: None,
-    init: Some(init.to_owned()),
-    step: None,
-    max_samples: Some(SAMPLES),
-    max_steps: Some(STEPS),
-    seed: SEED.to_owned(),
+fn replay(host: Host, init: &str) -> Walks {
+  let (recorder, walks) = Recorder::over(ContextAsk { host, run: None, observed: Observed::default() });
+  let config = Config {
+    test_name: format!("context_ask_start {init}"),
+    gen_config: RunConfig {
+      spec: SPEC.to_string(),
+      main: None,
+      init: Some(init.to_owned()),
+      step: None,
+      max_samples: Some(SAMPLES),
+      max_steps: Some(STEPS),
+      seed: SEED.to_owned(),
+    },
   };
-  let outcome = run_test(recorder, Config { test_name: format!("context_ask_start {init}"), gen_config });
+  let outcome = run_test(recorder, config);
   walks.finish(outcome)
 }
 
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn context_ask_start_matches_quint_spec() {
-  let walks = replay("init");
-  assert!(walks.divergences.is_empty(), "the ask diverges at {:?}", walks.divergences);
-  let expected = ["init", "ask", "askWithoutTimeout", "reply", "timePasses", "stopRecipient"];
-  assert_eq!(walks.actions, BTreeSet::from(expected.map(str::to_owned)), "the walks take every action");
+  let expected = [
+    "init",
+    "ask",
+    "askWithoutTimeout",
+    "sendRequest",
+    "failRequest",
+    "reply",
+    "timePasses",
+    "replyWhileMaking",
+    "timePassesWhileMaking",
+    "replyAfterFailure",
+    "timePassesAfterFailure",
+    "stopRecipient",
+  ];
+  for host in [Host::Driven, Host::CallersStack] {
+    let walks = replay(host, "init");
+    assert!(walks.divergences.is_empty(), "{host:?}: the ask diverges at {:?}", walks.divergences);
+    assert_eq!(walks.actions, BTreeSet::from(expected.map(str::to_owned)), "the walks take every action");
+  }
 }
 
 /// Each broken rule must part from the ask, and only where that rule shows.
@@ -292,11 +476,17 @@ fn context_ask_start_matches_quint_spec() {
 fn context_ask_start_rejects_each_mutant() {
   let way = |action: &str, field: &str| -> Divergence { (action.to_owned(), vec![field.to_owned()]) };
   let mutants = [
-    ("initKeepsTheRequest", BTreeSet::from([way("ask", "dead"), way("askWithoutTimeout", "dead")])),
-    ("initKeepsTheUntimedRequest", BTreeSet::from([way("askWithoutTimeout", "received")])),
-    ("initTimeoutFirst", BTreeSet::from([way("askWithoutTimeout", "outcomes")])),
+    ("initKeepsTheRequest", BTreeSet::from([way("sendRequest", "dead")])),
+    ("initKeepsTheUntimedRequest", BTreeSet::from([way("sendRequest", "received"), way("sendRequest", "dead")])),
+    ("initTimeoutFirst", BTreeSet::from([way("sendRequest", "outcomes")])),
+    (
+      "initPipesFirst",
+      BTreeSet::from([way("failRequest", "outcomes"), way("reply", "outcomes"), way("timePasses", "outcomes")]),
+    ),
+    ("initClosesTheAddress", BTreeSet::from([way("failRequest", "open")])),
+    ("initWaitsForATick", BTreeSet::from([way("reply", "outcomes"), way("timePasses", "outcomes")])),
   ];
   for (init, expected) in mutants {
-    assert_eq!(replay(init).divergences, expected, "`{init}`");
+    assert_eq!(replay(Host::Driven, init).divergences, expected, "`{init}`");
   }
 }

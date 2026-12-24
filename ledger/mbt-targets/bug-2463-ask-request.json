@@ -7,7 +7,7 @@
   "replay": "typed-context-ask-start",
   "evidence": {
     "operation": "Ask a running or stopped recipient with and without a timeout, and let it reply or let the timeout pass, on the manual clock and in real time.",
-    "observation": "The outcomes, the requests that the recipient got, and the requests among the dead letters agree with 100 random walks of the spec, each of at most 7 steps.",
+    "observation": "The outcomes, the requests that the recipient got, and the requests among the dead letters agree with 100 random walks of the spec in each of two systems, each of at most 10 steps.",
     "pending": {
       "reach": "The positive replay asserts that the walks take every action. Its first run is pending.",
       "quint": "The negative controls of the spec show that invariant rejects each mutant. A CI record is pending.",

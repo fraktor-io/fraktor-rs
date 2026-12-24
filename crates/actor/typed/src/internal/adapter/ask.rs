@@ -14,12 +14,8 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! The reply slot and timeout of an ask started from a typed actor context.
+//! The ask of a typed actor context in a build without the kernel's own ask.
 
-mod completion;
-mod slot;
-mod timeout_task;
+mod promise;
 
-pub(crate) use completion::AskCompletion;
-pub(crate) use slot::AskSlot;
-pub(crate) use timeout_task::AskTimeoutTask;
+pub(crate) use promise::AskPromise;

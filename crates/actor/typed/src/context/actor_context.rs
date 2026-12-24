@@ -641,7 +641,8 @@ impl<T: 'static> dyn ActorContext<T> + '_ {
   /// Sends a request created by `create_request` to `target` and adapts the
   /// response (or timeout) into `T` using `map_response`.
   ///
-  /// Mirrors `ActorContext.ask`.
+  /// Mirrors `ActorContext.ask`. A `create_request` that panics fails this
+  /// actor, sends nothing, and leaves nothing for `map_response`.
   pub fn ask<Req: Clone + Send + Sync + 'static, Res: Send + 'static>(
     &mut self,
     target: &ActorRef<Req>,

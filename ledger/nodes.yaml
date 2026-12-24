@@ -3544,7 +3544,7 @@ nodes:
   status: green
   triage:
     kind: pending
-    reason: "Pekko v2.0.0 の前半10件を、Scala・JVM 固有の実行機構を対象とするためオーナー承認で除外。後半4件（SerializedSuspendableExecutionContext、L260・L280・L303・L316）は crates/actor/bundle/tests/execution_context_spec.rs に移植した。"
+    reason: "Pekko v2.0.0 の前半10件のうち9件を、Scala・JVM 固有の実行機構を対象とするためオーナー承認で除外。残る L190 の1件（promise を完了させたスレッドで走るコールバック）と、後半4件（SerializedSuspendableExecutionContext、L260・L280・L303・L316）は crates/actor/bundle/tests/execution_context_spec.rs に移植した。L190 の promise は ask で、コールバックは AskFuture::on_complete（#2682）で登録する。"
   needs:
     testkit: ['extends-pekko-spec', 'pekko-spec', 'default-timeout', 'expect-msg', 'test-probe', 'test-latch', 'await-cond', 'test-actor-ref', 'calling-thread-dispatcher']
     premise_flags: ['thread-sleep']
@@ -3553,8 +3553,8 @@ nodes:
     coverage: approx
   cases:
     total: 14
-    ported: 4
-    passing: 4
+    ported: 5
+    passing: 5
     excluded:
     - name: "be instantiable"
       reason: "原典 L52-69。Java ExecutorService を Scala ExecutionContext に変換するラッパーを除外する。Rust は crates/actor/adaptor-std/src/thread_pool/thread_pool_executor.rs:81-86 で具象の実行器を作る。#1508 の crates/actor/kernel/src/kernel/dispatch/execution_context_executor.rs:31-35,82-85 は Rust の TaskExecutor を既定 dispatcher につなぐ。ワーカー上の実行は crates/actor/adaptor-std/src/thread_pool/thread_pool_executor_test.rs:66 the_first_task_runs_on_the_first_thread_named_after_the_pool、既定 dispatcher の配線は crates/actor/bundle/tests/dispatcher_pool_test.rs:224 the_default_dispatcher_runs_on_the_execution_context_of_the_bootstrap_setup で確認する。"
@@ -3578,10 +3578,6 @@ nodes:
       approved_at: 2026-12-07
     - name: "work with tasks that block inside blocking"
       reason: "原典 L175-188。入れ子の scala.concurrent.blocking が完了するかを調べる試験。crates/actor/adaptor-std/src/thread_pool/worker_loop.rs:35-48 はタスクを関数として実行する。BlockContext の入れ子と復帰を管理する機構が存在しないため代替試験は不要。"
-      approved_by: j5ik2o（オーナー承認）
-      approved_at: 2026-12-07
-    - name: "run parasitic future callbacks on the dispatcher thread completing the promise"
-      reason: "原典 L190-202。Scala の Future/Promise における ExecutionContext.parasitic の完了スレッド上のコールバックを除外する。Rust の AskFuture と TerminationFuture にこの登録 API はない。ワーカー上での実行は crates/actor/adaptor-std/src/thread_pool/thread_pool_executor_test.rs:66 the_first_task_runs_on_the_first_thread_named_after_the_pool と crates/actor/bundle/tests/dispatchers_spec.rs:382-400 のスレッド名試験4件（#1752）で確認する。#2145 の crates/actor/kernel/src/kernel/actor/actor_system/actor_system_value.rs:710-719 は一般のタスクを既定 dispatcher へ渡し、その配線は crates/actor/bundle/tests/dispatcher_execution_context_mbt_test.rs:404 dispatcher_execution_context_replays_every_run_of_the_spec で確認する。"
       approved_by: j5ik2o（オーナー承認）
       approved_at: 2026-12-07
     - name: "work with same-thread executor plus blocking"
@@ -7470,10 +7466,12 @@ nodes:
     module: actor-typed-tests
     class: ActorContextAskTest
     test_cases_approx: 4
-  status: unported
+  status: green
   triage:
     kind: pending
-    reason: null
+    reason: >-
+      原典4件をすべて移し、4件が通る（#2682）。fraktor の ActorContext は1つなので、Java DSL の ask と askWithStatus も Scala と同じ
+      ask と ask_with_status で写した。
   needs:
     testkit: ['pekko-spec', 'test-probe', 'expect-message', 'receive-message', 'log-capturing']
     premise_flags: []
@@ -7483,14 +7481,15 @@ nodes:
     - actor-typed
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 4
+    ported: 4
+    passing: 4
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-testkit-typed
+    test_file: crates/actor/testkit-typed/tests/actor_context_ask_test.rs
   goal: null
+  verified_against: v2.0.0
 - id: actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/scaladsl/ActorContextDelegateSpec.scala
   name: actor-typed-tests:ActorContextDelegateSpec
   kind: test
