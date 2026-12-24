@@ -168,6 +168,17 @@ impl SharedTables {
     self.publish_as_cell(debug);
   }
 
+  /// Publishes a debug event from `TimerScheduler(<protocol>://<system>)`,
+  /// matching Pekko's `Logging(ctx.system, classOf[TimerScheduler])`
+  /// (`TimerSchedulerImpl.scala:62,133-159`).
+  pub(crate) fn publish_timer_debug(&self, source: &ActorRef, message: &str) {
+    let path = source.path();
+    let address = path.root().address();
+    let log_source = format!("TimerScheduler({}://{})", address.protocol(), address.system());
+    let debug = Debug::new(log_source, ACTOR_LOG_CLASS, message);
+    self.publish_as_cell(debug);
+  }
+
   /// Publishes a log `event` of an actor cell or of a supervisor strategy to
   /// the system's event stream and to an installed sink.
   ///

@@ -135,7 +135,8 @@ use crate::kernel::actor::test_support::fsm::SyncSetStateReply;
 use crate::kernel::actor::test_support::ActorControl;
 #[cfg(feature = "test-support")]
 use crate::kernel::actor::test_support::ActorHandle;
-use crate::kernel::actor::timer::TimerSchedulerImpl;
+use crate::kernel::actor::actor_path::ElementName;
+use crate::kernel::actor::timer::{TimerInterceptOutcome, TimerSchedulerImpl};
 use crate::kernel::actor::ActorContext;
 use crate::kernel::actor::ActorIdentity;
 use crate::kernel::actor::BehaviorStack;
@@ -5522,7 +5523,40 @@ impl SharedTables {
     sender: ActorRef,
   ) -> Option<(HookOutcome, Option<DeathPactException>, FailedMessage)> {
     if kind == MessageKind::TimerTick {
-      let opened = cell.intercept_timer_msg(TimerSchedulerImpl::extract_timer_msg(&message)?)?;
+      let header = TimerSchedulerImpl::extract_timer_msg(&message)?;
+      let opened = match cell.intercept_timer_msg(header) {
+        | TimerInterceptOutcome::Deliver(opened) => opened,
+        | TimerInterceptOutcome::Removed => {
+          if self.is_debug_enabled() {
+            self.publish_timer_debug(
+              &cell.self_ref(),
+              &format!("Received timer [{}] that has been removed, discarding", header.key),
+            );
+          }
+          return None;
+        },
+        | TimerInterceptOutcome::OldInstance => {
+          if self.is_debug_enabled() {
+            self.publish_timer_debug(
+              &cell.self_ref(),
+              &format!("Received timer [{}] from old restarted instance, discarding", header.key),
+            );
+          }
+          return None;
+        },
+        | TimerInterceptOutcome::OldGeneration { expected } => {
+          if self.is_debug_enabled() {
+            self.publish_timer_debug(
+              &cell.self_ref(),
+              &format!(
+                "Received timer [{}] from old generation [{}], expected generation [{}], discarding",
+                header.key, header.generation, expected
+              ),
+            );
+          }
+          return None;
+        },
+      };
       if opened.is_auto_received() {
         return self.auto_receive_message(cell, mailbox, opened, Some(message), sender);
       }
@@ -6946,7 +6980,26 @@ impl SharedTables {
       is_child_failure: true,
     }));
     if !self.is_child_in_table(&self_ref, &failure.child) {
-      self.publish_debug(&self_ref, &Self::format_dropped_failed(&failure));
+      if self.is_debug_enabled() {
+        let name = ElementName::of(failure.child.path());
+        let existing_uid = self.inner.with(|s| {
+          s.parent_entry(&self_ref).and_then(|entry| entry.children.first_by_name(&name)).map(|r| r.child.uid())
+        });
+        let text = match existing_uid {
+          | Some(uid) => {
+            let cause = failure.message.as_deref().unwrap_or(failure.cause_name);
+            format!(
+              "dropping Failed({}) from old child {} (uid={} != {})",
+              cause,
+              failure.child,
+              uid,
+              failure.child.uid()
+            )
+          },
+          | None => Self::format_dropped_failed(&failure),
+        };
+        self.publish_debug(&self_ref, &text);
+      }
       return;
     }
     let inputs = self.decision_inputs(&self_ref, &failure, cell.parent().is_some());

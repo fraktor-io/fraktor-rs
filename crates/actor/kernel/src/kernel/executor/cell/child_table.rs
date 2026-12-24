@@ -84,6 +84,11 @@ impl ChildTable {
     self.by_name.contains_key(name)
   }
 
+  /// Returns the first child record registered under `name`, if any.
+  pub(in super::super) fn first_by_name(&self, name: &ElementName) -> Option<&ChildRecord> {
+    self.by_name.get(name)?.first()
+  }
+
   /// Returns whether the table holds no child.
   pub(in super::super) fn is_empty(&self) -> bool {
     self.by_name.is_empty()

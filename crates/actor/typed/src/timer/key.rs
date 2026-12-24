@@ -71,3 +71,15 @@ impl fmt::Debug for TimerKey {
     fmt::Debug::fmt(self.inner.as_ref(), formatter)
   }
 }
+
+impl fmt::Display for TimerKey {
+  fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+    if let Some(s) = self.inner.as_any().downcast_ref::<String>() {
+      formatter.write_str(s)
+    } else if let Some(s) = self.inner.as_any().downcast_ref::<&'static str>() {
+      formatter.write_str(s)
+    } else {
+      fmt::Debug::fmt(self.inner.as_ref(), formatter)
+    }
+  }
+}

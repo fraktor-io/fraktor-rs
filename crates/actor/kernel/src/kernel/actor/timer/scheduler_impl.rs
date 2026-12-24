@@ -21,8 +21,8 @@ use alloc::string::String;
 use core::time::Duration;
 
 use super::{
-  InfluenceReceiveTimeoutTimerMsg, NotInfluenceReceiveTimeoutTimerMsg, TimerEntry, TimerMode, TimerMsgHeader,
-  TimerOwnerId, TimerScheduler,
+  InfluenceReceiveTimeoutTimerMsg, NotInfluenceReceiveTimeoutTimerMsg, TimerEntry, TimerInterceptOutcome, TimerMode,
+  TimerMsgHeader, TimerOwnerId, TimerScheduler,
 };
 use crate::kernel::actor::actor_ref::ActorRef;
 use crate::kernel::actor::scheduler::{Scheduler, TaskExecutor};
@@ -81,21 +81,26 @@ impl TimerSchedulerImpl {
 
   /// Validates an incoming timer header and unwraps the original user message.
   ///
-  /// Returns `None` when the message belongs to a different owner incarnation,
-  /// refers to an inactive key, or carries a superseded generation. Single-shot
-  /// timers are removed upon first matching delivery.
-  pub(crate) fn intercept_timer_msg(&mut self, header: &TimerMsgHeader) -> Option<Message> {
+  /// Checks key first, then owner, then generation, matching Apache Pekko
+  /// v2.0.0 (`TimerSchedulerImpl.scala:133-159`). Single-shot timers are
+  /// removed upon first matching delivery.
+  pub(crate) fn intercept_timer_msg(&mut self, header: &TimerMsgHeader) -> TimerInterceptOutcome {
+    let Some(entry) = self.timers.get(&header.key) else {
+      return TimerInterceptOutcome::Removed;
+    };
     if header.owner != self.owner {
-      return None;
+      return TimerInterceptOutcome::OldInstance;
     }
-    let entry = self.timers.get(&header.key)?;
     if entry.generation != header.generation {
-      return None;
+      return TimerInterceptOutcome::OldGeneration { expected: entry.generation };
     }
     if entry.repeat {
-      Some(entry.message.clone())
+      TimerInterceptOutcome::Deliver(entry.message.clone())
     } else {
-      self.timers.remove(&header.key).map(|removed| removed.message)
+      match self.timers.remove(&header.key) {
+        | Some(removed) => TimerInterceptOutcome::Deliver(removed.message),
+        | None => TimerInterceptOutcome::Removed,
+      }
     }
   }
 

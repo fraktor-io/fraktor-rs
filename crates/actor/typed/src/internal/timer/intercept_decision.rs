@@ -19,16 +19,22 @@
 /// The outcome of checking an incoming `TimerMsg` against an actor's active
 /// timer entry.
 ///
-/// Mirrors `TimerSchedulerImpl.interceptTimerMsg` and
-/// `crates/actor/typed/specs/actor_timers_real_system.qnt` (`receive`).
+/// Mirrors `TimerSchedulerImpl.interceptTimerMsg` (`TimerSchedulerImpl.scala:162-187`)
+/// and `crates/actor/typed/specs/actor_timers_real_system.qnt` (`receive`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum TimerInterceptDecision {
   /// Deliver the timer's message and remove the single-shot timer entry.
   DeliverAndRemove,
   /// Deliver the timer's message and keep the repeating timer entry active.
   DeliverAndKeep,
-  /// Discard the `TimerMsg` because its owner, key, or generation is stale.
-  Drop,
+  /// Discard the `TimerMsg` because no timer is registered for its key.
+  DropRemoved,
+  /// Discard the `TimerMsg` because it belongs to an earlier restarted
+  /// instance of the actor.
+  DropOldInstance,
+  /// Discard the `TimerMsg` because the key was restarted with a newer
+  /// generation.
+  DropOldGeneration { expected: u64 },
 }
 
 impl TimerInterceptDecision {
@@ -36,7 +42,9 @@ impl TimerInterceptDecision {
   /// `msg_generation` against an actor owned by `expected_owner` and an active
   /// timer entry (`active_generation == 0` means the key is inactive).
   ///
-  /// Mirrors `actor_timers_real_system.qnt` (`receive`).
+  /// Checks key first, then owner, then generation, matching Pekko
+  /// (`TimerSchedulerImpl.scala:162-187`) and
+  /// `actor_timers_real_system.qnt` (`receive`).
   pub(crate) fn decide(
     expected_owner: usize,
     msg_owner: usize,
@@ -44,14 +52,14 @@ impl TimerInterceptDecision {
     msg_generation: u64,
     repeat: bool,
   ) -> Self {
-    if msg_owner != expected_owner {
-      return Self::Drop;
-    }
     if active_generation == 0 {
-      return Self::Drop;
+      return Self::DropRemoved;
+    }
+    if msg_owner != expected_owner {
+      return Self::DropOldInstance;
     }
     if active_generation != msg_generation {
-      return Self::Drop;
+      return Self::DropOldGeneration { expected: active_generation };
     }
     if repeat {
       Self::DeliverAndKeep
