@@ -57,6 +57,7 @@ struct Observation {
   stashed_count: u64,
   delivered_commands: Vec<String>,
   snapshot_recommended: bool,
+  last_rejected_seqs: Vec<u64>,
   last_outcome: String,
 }
 
@@ -77,6 +78,7 @@ struct Driver {
   recovered_events: Vec<String>,
   delivered_commands: Vec<String>,
   stale_accepted: bool,
+  last_rejected_seqs: Vec<u64>,
   last_outcome: String,
 }
 
@@ -150,6 +152,7 @@ fn observe(driver: &Driver) -> Observation {
       stashed_count: 0,
       delivered_commands: driver.delivered_commands.clone(),
       snapshot_recommended: false,
+      last_rejected_seqs: driver.last_rejected_seqs.clone(),
       last_outcome: driver.last_outcome.clone(),
     },
     | Some(actor) => Observation {
@@ -169,6 +172,7 @@ fn observe(driver: &Driver) -> Observation {
       stashed_count: actor.stashed_len() as u64,
       delivered_commands: driver.delivered_commands.clone(),
       snapshot_recommended: actor.snapshot_recommended(),
+      last_rejected_seqs: driver.last_rejected_seqs.clone(),
       last_outcome: driver.last_outcome.clone(),
     },
   }
@@ -316,8 +320,13 @@ fn step_write_phase(driver: &mut Driver, step: &Step, name: &str) -> String {
       assert!(cmd.is_none(), "empty persist must emit no command, got {cmd:?}");
       "emptyPersistNoop".into()
     },
-    | "StartPersist" => {
-      let cmd = actor_mut(driver).persist(vec![make_record(0, "writer-b")]).unwrap().unwrap();
+    | "StartPersist" | "StartPersistTwo" => {
+      let records = if name == "StartPersistTwo" {
+        vec![make_record(0, "writer-b"), make_record(0, "writer-b")]
+      } else {
+        vec![make_record(0, "writer-b")]
+      };
+      let cmd = actor_mut(driver).persist(records).unwrap().unwrap();
       let PersistenceCommand::WriteBatch { batch_id, .. } = cmd else {
         panic!("expected WriteBatch, got {cmd:?}");
       };
@@ -350,7 +359,14 @@ fn step_write_phase(driver: &mut Driver, step: &Step, name: &str) -> String {
       let batch_id = driver.batch_id;
       let cause = journal_error(&pick::<String>(step, "cause"));
       let (outcomes, _cmds) = actor_mut(driver).on_write_result(session, batch_id, Ok(vec![Err(cause)]));
-      assert!(matches!(outcomes.first(), Some(PersistenceOutcome::PersistRejected { .. })));
+      driver.last_rejected_seqs = outcomes
+        .iter()
+        .filter_map(|outcome| match outcome {
+          | PersistenceOutcome::PersistRejected { sequence_nr, .. } => Some(*sequence_nr),
+          | _ => None,
+        })
+        .collect();
+      assert!(!driver.last_rejected_seqs.is_empty());
       "rejected".into()
     },
     | "TimeoutWrite" => {
@@ -431,9 +447,8 @@ fn apply_action(driver: &mut Driver, step: &Step) {
     | "AckReplayBatch" => step_ack_replay_batch(driver),
     | "FailReplayBatch" => step_batch_failure(driver),
     | "StashCommand" | "PopStashed" | "RequestStop" => step_command_and_stop(driver, step),
-    | "PersistEmpty" | "StartPersist" | "CommitWrite" | "RejectWrite" | "TimeoutWrite" | "MiscountWrite" => {
-      step_write_phase(driver, step, name)
-    },
+    | "PersistEmpty" | "StartPersist" | "StartPersistTwo" | "CommitWrite" | "RejectWrite" | "TimeoutWrite"
+    | "MiscountWrite" => step_write_phase(driver, step, name),
     | "BackoffElapsed" => step_backoff_elapsed(driver),
     | "SnapshotSavedOk" => {
       let seq: u64 = pick(step, "seq");
@@ -501,6 +516,7 @@ fn persistent_actor_replays_all_runs() {
     ("backoffPreservesStashTest", 11),
     ("readyCommandWaitsBehindStashTest", 7),
     ("emptyPersistTest", 6),
+    ("rejectTwoEventsTest", 5),
     ("overlappingSnapshotRecommendationTest", 14),
   ];
   replay_mbt(SPEC, &runs, new_driver);
@@ -509,7 +525,7 @@ fn persistent_actor_replays_all_runs() {
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn persistent_actor_rejects_broken_traces() {
-  let mutants: [Mutant<'_>; 14] = [
+  let mutants: [Mutant<'_>; 15] = [
     Mutant {
       name: "BugStaleAccepted",
       run: "timeoutLateCommitTest",
@@ -560,7 +576,7 @@ fn persistent_actor_rejects_broken_traces() {
       name: "BugReuseRejectedNumber",
       run: "rejectionOfAnyCauseTest",
       edits: &[(
-        r#"lastSeq' = lastSeq + 1,
+        r#"lastSeq' = lastSeq + pendingWriteCount,
     usedSeq' = usedSeq,"#,
         r#"lastSeq' = lastSeq,
     usedSeq' = usedSeq,"#,
@@ -572,10 +588,10 @@ fn persistent_actor_rejects_broken_traces() {
       name: "BugEmptyAnswerFailsWrite",
       run: "emptyAnswerTest",
       edits: &[(
-        r#"val recommends = nextSeq % 2 == 0 and lastRecommendedSeq == 0
+        r#"val recommends = (nextSeq % 2 == 0 or (pendingWriteCount == 2 and (lastSeq + 1) % 2 == 0)) and lastRecommendedSeq == 0
     all {
       phase' = if (stopPending) "stopping" else "ready","#,
-        r#"val recommends = nextSeq % 2 == 0 and lastRecommendedSeq == 0
+        r#"val recommends = (nextSeq % 2 == 0 or (pendingWriteCount == 2 and (lastSeq + 1) % 2 == 0)) and lastRecommendedSeq == 0
     all {
       phase' = if (decisions == 0) "backoff" else if (stopPending) "stopping" else "ready","#,
       )],
@@ -704,6 +720,16 @@ fn persistent_actor_rejects_broken_traces() {
       violates: ("emptyPersistStaysReady", "persistEmpty"),
       diverges: r#"emptyPersistNoopTest step 3 PersistEmpty.phase: expected "persisting", got "ready""#,
     },
+    Mutant {
+      name: "BugRejectReportsOnlyFirstEvent",
+      run: "rejectTwoEventsTest",
+      edits: &[(
+        "lastRejectedSeqs' = if (pendingWriteCount == 2) [lastSeq + 1, lastSeq + 2] else [lastSeq + 1],",
+        "lastRejectedSeqs' = [lastSeq + 1],",
+      )],
+      violates: ("rejectionReportsEveryEvent", "rejectWrite"),
+      diverges: "rejectTwoEventsTest step 4 RejectWrite.lastRejectedSeqs: expected [1], got [1,2]",
+    },
   ];
   assert_rejects_mutants(SPEC, &mutants, new_driver);
 }
@@ -711,7 +737,7 @@ fn persistent_actor_rejects_broken_traces() {
 #[test]
 fn every_observed_field_is_compared() {
   let observed = serde_json::to_value(observe(&new_driver())).expect("a state");
-  assert_eq!(observed.as_object().expect("named fields").len(), 17);
+  assert_eq!(observed.as_object().expect("named fields").len(), 18);
 }
 
 #[test]
