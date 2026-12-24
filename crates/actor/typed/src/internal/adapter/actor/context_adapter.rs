@@ -497,7 +497,7 @@ impl<T: Send + 'static> ActorContext<T> for ActorContextAdapter<'_, '_, T> {
     let no_sender = self.classic.dead_letters();
     let task = Arc::new(FnSchedulerTask::new(move || self_classic.tell(signal, no_sender.clone())));
     let scheduler = self.classic.scheduler();
-    match scheduler.schedule_once(delay, task, self.classic.default_task_executor()) {
+    match scheduler.schedule_once(delay, task, self.classic.task_executor()) {
       | Ok(cancellable) => cancellable,
       | Err(error) => panic!("schedule_supervisor_signal could not be scheduled: {error}"),
     }
@@ -526,7 +526,7 @@ impl<T: Send + 'static> ActorContext<T> for ActorContextAdapter<'_, '_, T> {
       }
     }));
     let scheduler = self.classic.scheduler();
-    match scheduler.schedule_once(delay, task, self.classic.default_task_executor()) {
+    match scheduler.schedule_once(delay, task, self.classic.task_executor()) {
       | Ok(cancellable) => cancellable,
       | Err(error) => panic!("schedule_once could not be scheduled: {error}"),
     }

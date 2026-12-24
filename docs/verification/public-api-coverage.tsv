@@ -2389,6 +2389,7 @@ pub fn fraktor_actor_kernel::kernel::actor::ActorContext::stop(&mut self, target
 pub fn fraktor_actor_kernel::kernel::actor::ActorContext::stop_and_reply_after_termination<M: Any + Send + Sync>(&mut self, reply_to: ActorRef, message: M)	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::ActorContext::stopped_noop_ref(&self, old: &ActorRef) -> ActorRef	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::ActorContext::system(&self) -> WeakActorSystem	gap-actor-executor
+pub fn fraktor_actor_kernel::kernel::actor::ActorContext::task_executor(&self) -> Arc<dyn TaskExecutor>	detached-future
 pub fn fraktor_actor_kernel::kernel::actor::ActorContext::tell<M: Any + Send + Sync>(&mut self, target: &ActorRef, message: M)	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::ActorContext::timers(&mut self) -> &mut dyn TimerScheduler	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::ActorContext::try_remove_function_ref(&mut self, target: &ActorRef) -> bool	gap-actor-executor
