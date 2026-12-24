@@ -204,7 +204,7 @@ impl SharedTables {
   fn default_dispatcher_under(&self, dispatchers: &Dispatchers) -> String {
     self.inner.with(|s| {
       match s.dispatch_settings.resolve_dispatcher_with_fallback(DEFAULT_DISPATCHER_ID, |target| {
-        dispatchers.has_dispatcher(target) || s.deployer.has_pool_dispatcher(target)
+        dispatchers.has_dispatcher(target) || self.deployer.has_pool_dispatcher(target)
       }) {
         | Ok(Some((resolved, _))) => resolved.to_string(),
         | Ok(None) | Err(_) => DEFAULT_DISPATCHER_ID.to_string(),
@@ -491,7 +491,7 @@ impl SharedTables {
         let ds_settings = self.inner.with(|s| {
           [
             s.dispatch_settings.dispatcher_executor_settings(default_id.as_str()),
-            s.deployer.pool_dispatcher_settings(default_id.as_str()),
+            self.deployer.pool_dispatcher_settings(default_id.as_str()),
           ]
           .into_iter()
           .flatten()

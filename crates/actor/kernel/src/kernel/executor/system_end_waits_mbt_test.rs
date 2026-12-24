@@ -88,7 +88,7 @@ use crate::kernel::actor::system_guardian::TerminationHookDone;
 use crate::kernel::actor::{Actor, ActorContext, Props};
 use crate::kernel::dispatch::{DispatcherPrerequisites, Dispatchers, Throughput, DEFAULT_DISPATCHER_ID};
 use crate::kernel::executor::end_stage::EndStage;
-use crate::kernel::executor::executor_value::{Executor, SharedTables};
+use crate::kernel::executor::executor_value::Executor;
 use crate::kernel::executor::ShardBoundary;
 use crate::kernel::message::{Envelope, Message};
 use crate::kernel::sync::{Arc, Weak};
@@ -485,13 +485,7 @@ impl Replay {
     // before the replay starts so `EndStage::SystemBranch` has no unmodeled actor
     // runs beyond the single user actor in `system_end_waits.qnt`.
     let guardian = system.system_guardian();
-    let system_children: Vec<ActorRef> = system.executor_for_test().inner.with(|s| {
-      s.actors
-        .values()
-        .filter(|entry| SharedTables::path_under(&entry.self_ref.path(), &guardian))
-        .map(|entry| entry.self_ref.clone())
-        .collect()
-    });
+    let system_children = system.executor_for_test().system_children.installed_children();
     for child in system_children {
       system.stop(&child);
     }

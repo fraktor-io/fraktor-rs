@@ -179,7 +179,7 @@ impl SharedTables {
           Self::hold_creation_failure(mailbox, Some(Box::new(error)));
           child.clear_routed_routees();
           node.replace_deferred_pool(DeferredPool::Retry(retry));
-          if !FailStartOnUnwind::guard(mailbox, Mailbox::point_and_enqueue_create) {
+          if !Mailbox::point_and_enqueue_create(mailbox) {
             return Err(RejectedExecutionException::execution_rejected());
           }
           return Ok(());

@@ -102,7 +102,7 @@ impl MailboxCell for Bystander {
 
 fn mailbox() -> Arc<Mailbox<Bystander>> {
   let queue = Arc::new(UnboundedQueue::new(&SpinLockFactory));
-  Arc::new(Mailbox::new(Bystander, queue, RunLimits::new(Throughput::new(1)), &SpinLockFactory))
+  Arc::new(Mailbox::new(Bystander, queue, RunLimits::new(Throughput::new(1))))
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

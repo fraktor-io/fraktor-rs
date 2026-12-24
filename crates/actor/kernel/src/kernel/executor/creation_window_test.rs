@@ -467,7 +467,7 @@ fn every_inherited_suspend_asks_for_a_run_before_the_start() {
 
   let result = executor.spawn_named_child(&parent, Props::new(|| Counter(Arc::default())), "child");
   assert!(matches!(result, Err(ActorCreationError::RejectedExecution(_))), "expected RejectedExecution: {result:?}");
-  let child = executor.actor_tree().child_of(&parent.path(), "child").expect("child stays registered");
+  let child = parent.children_hub().and_then(|hub| hub.child("child")).expect("child stays registered");
 
   let (dispatcher, child) = (DISPATCHER_LOG_SOURCE, child.path().to_string());
   assert_eq!(*reports.lock().unwrap(), [dispatcher, &child, dispatcher, &child, dispatcher]);

@@ -77,7 +77,6 @@ use super::{
   },
 };
 use crate::kernel::actor::actor_path::ActorPath;
-use crate::kernel::actor::actor_path::ElementName;
 use crate::kernel::actor::actor_ref::next_actor_id;
 use crate::kernel::actor::actor_ref::next_actor_ref;
 use crate::kernel::actor::actor_ref::ActorRef;
@@ -106,7 +105,6 @@ use crate::kernel::actor::dispatch_settings::CapacityLimit;
 use crate::kernel::actor::dispatch_settings::DispatchSettings;
 use crate::kernel::actor::error::ActorKilledException;
 use crate::kernel::actor::error::IllegalStateException;
-use crate::kernel::actor::logging::Debug;
 use crate::kernel::actor::logging::Error;
 use crate::kernel::actor::logging::EventSink;
 use crate::kernel::actor::logging::Warning;
