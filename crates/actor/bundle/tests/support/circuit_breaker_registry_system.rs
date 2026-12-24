@@ -65,17 +65,31 @@ impl Clock for ReplayClock {
 }
 
 pub(crate) struct System {
+  name: &'static str,
+  config: CircuitBreakersConfig,
   pub(crate) system: ActorSystem,
   clock: Arc<ReplayClock>,
 }
 
 impl System {
-  pub(crate) fn new(name: &str, config: CircuitBreakersConfig) -> Self {
-    let setup = ActorSystemSetup::empty().with_setup(config);
+  pub(crate) fn new(name: &'static str, config: CircuitBreakersConfig) -> Self {
+    Self::new_with_clock(name, config, true)
+  }
+
+  pub(crate) fn new_with_clock(name: &'static str, config: CircuitBreakersConfig, clock_installed: bool) -> Self {
     let clock = Arc::new(ReplayClock::default());
-    let setup = setup.with_setup(ClockSetup::new(clock.clone()));
+    let mut setup = ActorSystemSetup::empty().with_setup(config.clone());
+    if clock_installed {
+      setup = setup.with_setup(ClockSetup::new(clock.clone()));
+    }
     let system = ActorSystem::with_setup(name, Arc::new(ManualBoundary(ChannelBoundary::new())), setup);
-    Self { system, clock }
+    Self { name, config, system, clock }
+  }
+
+  pub(crate) fn install_clock(&mut self) {
+    let setup =
+      ActorSystemSetup::empty().with_setup(self.config.clone()).with_setup(ClockSetup::new(self.clock.clone()));
+    self.system = ActorSystem::with_setup(self.name, Arc::new(ManualBoundary(ChannelBoundary::new())), setup);
   }
 
   pub(crate) fn advance(&mut self, millis: u64) {

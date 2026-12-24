@@ -44,7 +44,6 @@ use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_adaptor_std::UnwindCatcher;
 use fraktor_actor_kernel::kernel::actor::actor_path::ActorPath;
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
-use fraktor_actor_kernel::kernel::actor::actor_system::configuration::FatalErrorSettings;
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
 use fraktor_actor_kernel::kernel::actor::setup::{ActorSystemSetup, ClockSetup};
 use fraktor_actor_kernel::kernel::actor::supervision::SupervisorStrategy;
@@ -52,8 +51,9 @@ use fraktor_actor_kernel::kernel::actor::{
   fsm::{Fsm, FsmState, FsmTimeout, FsmView, StateTimeout, FSM_TIMER_MAX_DELAY},
   ActorContext, PoisonPill, Props,
 };
-use fraktor_actor_kernel::kernel::message::Message;
-use fraktor_actor_port::Clock;
+use fraktor_actor_kernel::kernel::executor::ShardBoundary;
+use fraktor_actor_kernel::kernel::message::{Envelope, Message};
+use fraktor_actor_port::{supervision::FailureCatcher, Clock};
 
 const SPEC_SYSTEM_NAME: &str = "FsmTimerMaxDelayTest";
 
@@ -98,20 +98,52 @@ struct World {
   tester: ActorRef,
 }
 
+struct CatcherlessBoundary(ChannelBoundary);
+
+impl ShardBoundary for CatcherlessBoundary {
+  fn post(&self, envelope: Envelope) {
+    self.0.post(envelope);
+  }
+
+  fn poll(&self) -> Option<Envelope> {
+    self.0.poll()
+  }
+
+  fn poll_within(&self, max: Duration) -> Option<Envelope> {
+    self.0.poll_within(max)
+  }
+
+  fn has_pending(&self) -> bool {
+    self.0.has_pending()
+  }
+
+  fn close(&self) {
+    self.0.close();
+  }
+
+  fn failure_catcher(&self) -> Option<Arc<dyn FailureCatcher>> {
+    None
+  }
+}
+
 impl World {
   /// With `catcher`, a panicking state function fails the actor and the
-  /// parent's strategy decides; without it, the system is built with
-  /// `without_failure_catcher`, because the boundary supplies a catcher by
+  /// parent's strategy decides; without it, the system is built with a
+  /// catcher-less boundary, because `ChannelBoundary` supplies a catcher by
   /// default and only a catcher-less system lets the panic, with its full
   /// text, leave `run_until_idle`.
   fn new(catcher: bool) -> Self {
-    let boundary = Arc::new(ChannelBoundary::new());
     let clock = ManualClock::new();
     let setup = ActorSystemSetup::empty().with_setup(ClockSetup::new(Arc::new(clock.clone())));
     let mut system = if catcher {
-      ActorSystem::with_setup_and_failure_catcher(SPEC_SYSTEM_NAME, boundary, setup, Arc::new(UnwindCatcher))
+      ActorSystem::with_setup_and_failure_catcher(
+        SPEC_SYSTEM_NAME,
+        Arc::new(ChannelBoundary::new()),
+        setup,
+        Arc::new(UnwindCatcher),
+      )
     } else {
-      ActorSystem::with_setup(SPEC_SYSTEM_NAME, boundary, setup.with_setup(FatalErrorSettings::new(false)))
+      ActorSystem::with_setup(SPEC_SYSTEM_NAME, Arc::new(CatcherlessBoundary(ChannelBoundary::new())), setup)
     };
     let log: Log = Log::default();
     let replies = log.clone();

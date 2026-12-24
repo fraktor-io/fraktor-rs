@@ -193,6 +193,10 @@ impl ShardBoundary for InlineOnlyBoundary {
   fn close(&self) {
     self.inner.close();
   }
+
+  fn monotonic_time(&self) -> Option<Duration> {
+    self.inner.monotonic_time()
+  }
 }
 
 /// Makes executors that refuse while armed, each with an id of its own, and
@@ -763,8 +767,9 @@ fn dispatcher_execution_context_rejects_each_mutant() {
 
 /// Covers all four acceptance criteria of #2595 directly on the real runtime:
 /// 1. Repeating task on `execution_context()` that panics -> `TaskInvocation` + cause.
-/// 2. `CircuitBreaker` and `SerializedSuspendableExecutionContext` on
-///    `default_task_executor()` reporting a panic -> `org.apache.pekko.dispatch.Dispatcher`.
+/// 2. `SerializedSuspendableExecutionContext` reporting a panic via `report_failure_with_cause`
+///    logs `org.apache.pekko.dispatch.Dispatcher`, while `CircuitBreaker::on_open` executing on
+///    `default_task_executor()` logs `TaskInvocation` (#2396).
 /// 3. Task refused twice -> `executeTask was rejected twice!` with `RejectedExecution` cause.
 /// 4. Mailbox refused twice -> `registerForExecution was rejected twice!` with `RejectedExecution` cause.
 #[test]
@@ -817,7 +822,7 @@ fn failure_log_sources_and_rejection_causes_match_pekko() {
     breaker.on_open(|| -> () { panic!("cb-open-boom") });
     let _ = breaker.call_with_sync_circuit_breaker(|| Err::<(), &str>("trip"));
     let cb_err = rx.recv_timeout(TestTimeFactor::from_env().dilated(WAIT)).expect("cb error");
-    assert_eq!(cb_err.source, DISPATCHER_SOURCE);
+    assert_eq!(cb_err.source, TASK_INVOCATION_SOURCE);
     assert_eq!(cb_err.message.as_deref(), Some("cb-open-boom"));
     assert!(cb_err.cause_name.is_some());
     drop(system.terminate_and_run());
