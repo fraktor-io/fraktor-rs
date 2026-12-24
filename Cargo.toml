@@ -44,6 +44,7 @@ members = [
     "crates/actor/testkit",
     "crates/actor/testkit-typed",
     "examples",
+    "tools/fraktor-testkit-itf",
     "tools/fraktor-testkit-pbt",
 ]
 resolver = "2"
@@ -99,6 +100,7 @@ fraktor-stream-port = { version = "0.0.0", path = "crates/stream/port" }
 fraktor-stream-testkit = { version = "0.0.0", path = "crates/stream/testkit" }
 fraktor-stream-typed = { version = "0.0.0", path = "crates/stream/typed" }
 fraktor-testkit = { version = "0.0.0", path = "crates/actor/testkit" }
+fraktor-testkit-itf = { version = "0.0.0", path = "tools/fraktor-testkit-itf" }
 fraktor-testkit-pbt = { version = "0.0.0", path = "tools/fraktor-testkit-pbt" }
 fraktor-testkit-typed = { version = "0.0.0", path = "crates/actor/testkit-typed" }
 

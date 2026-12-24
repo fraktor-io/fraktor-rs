@@ -22,6 +22,7 @@ mod forward_trace;
 mod goal_complete_gate;
 mod heavy_dispatch;
 mod issue_labeler;
+mod itf_cache;
 mod lean_layout;
 mod lean_lint;
 mod lean_lock;
@@ -42,6 +43,7 @@ mod non_xtask_report;
 mod per_crate_check;
 mod protection_pin;
 mod public_api_coverage;
+mod qnt_imports;
 mod quint_fixtures;
 mod quint_net;
 mod quint_shards;
@@ -195,6 +197,7 @@ fn dispatch_subcommand(args: &[String]) -> Option<Option<()>> {
     | "quint-net" => Some(exit_on_err(quint_net::execute(rest))),
     | "heavy-due" => Some(heavy_dispatch::execute(rest).map_err(|e| eprintln!("{e}")).ok()),
     | "issue-labeler" => Some(exit_on_err(issue_labeler::execute(rest))),
+    | "itf-cache" => Some(exit_on_err(itf_cache::execute(rest))),
     | "workflow-route" => Some(workflow_route::execute(rest).map_err(|e| eprintln!("{e}")).ok()),
     | "merge-group-gate" => Some(merge_group_gate::execute(args).map_err(|e| eprintln!("{e}")).ok()),
     | "merge-group-scope" => Some(merge_group_scope::execute(rest).map_err(|e| eprintln!("{e}")).ok()),

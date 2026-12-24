@@ -26,6 +26,7 @@ use std::{
   rc::Rc,
 };
 
+use fraktor_testkit_itf::replay::{ItfRunner, ReplayDriver, StepView};
 use quint_connect::{
   runner::{run_test, Config as Replay, TestConfig},
   Config, Driver, Result as QuintResult, State, Step,
@@ -130,19 +131,93 @@ where
   }
 }
 
+impl<D> ReplayDriver for Observed<D>
+where
+  D: ReplayDriver,
+  D::State: Serialize + DeserializeOwned,
+{
+  type State = ObservedState<D::State>;
+
+  fn step(&mut self, step: &dyn StepView) -> QuintResult {
+    self.progress.steps.set(self.progress.steps.get() + 1);
+    self.progress.action.replace(action_name(step));
+    self.driver.step(step)
+  }
+
+  fn observe_state(&self) -> QuintResult<Self::State> {
+    Ok(ObservedState { state: self.driver.observe_state()?, progress: Some(Rc::clone(&self.progress)) })
+  }
+
+  fn config() -> Config {
+    D::config()
+  }
+}
+
 /// The argument `name` that the spec recorded for the action of `step`.
-pub(crate) fn pick<T: DeserializeOwned>(step: &Step, name: &str) -> T {
-  let value = step.nondet_picks.get(name).unwrap_or_else(|| panic!("{} records {name}", step.action_taken));
-  T::deserialize(value.clone()).unwrap_or_else(|error| panic!("{}.{name}: {error}", step.action_taken))
+pub(crate) fn pick<T: DeserializeOwned>(step: &dyn StepView, name: &str) -> T {
+  let value = step.nondet_pick(name).unwrap_or_else(|| panic!("{} records {name}", step.action_taken()));
+  T::deserialize(value.clone()).unwrap_or_else(|error| panic!("{}.{name}: {error}", step.action_taken()))
 }
 
 /// The name of the action of `step`: the `name` that the spec recorded, or else the variant.
-pub(crate) fn action_name(step: &Step) -> String {
-  if step.nondet_picks.get("name").is_some() {
+pub(crate) fn action_name(step: &dyn StepView) -> String {
+  if step.nondet_pick("name").is_some() {
     pick(step, "name")
   } else {
-    step.action_taken.clone()
+    step.action_taken().to_owned()
   }
+}
+
+/// Replays one cached ITF entry over `driver`; a rejection names the step, action, field and values.
+fn replay_cached_entry<D>(cache_prefix: &str, run: &str, driver: D) -> Result<usize, String>
+where
+  D: ReplayDriver,
+  D::State: Serialize + DeserializeOwned,
+{
+  let progress = Rc::new(Progress::default());
+  let observed = Observed { driver, progress: Rc::clone(&progress) };
+  let entry_id = format!("{cache_prefix}/{run}");
+  let result = ItfRunner::replay_entry(Path::new(env!("CARGO_MANIFEST_DIR")), &entry_id, observed);
+  let divergence = progress.divergence.take();
+  match (result, divergence) {
+    | (Ok(()), None) => Ok(progress.steps.get()),
+    | (Err(_), Some(divergence)) => Err(format!("{run} {divergence}")),
+    | (result, _) => panic!("{run}: the replay stopped without a divergence: {result:?}"),
+  }
+}
+
+/// Replays `run` from a specific repository root in cached mode (for tamper/drift verification).
+pub(crate) fn replay_cached_in<D>(repo_root: &Path, entry_id: &str, driver: D) -> QuintResult
+where
+  D: ReplayDriver,
+  D::State: Serialize + DeserializeOwned,
+{
+  let progress = Rc::new(Progress::default());
+  ItfRunner::replay_entry_in(repo_root, entry_id, Observed { driver, progress })
+}
+
+/// Asserts that the production code follows each cached run, given with its number of states.
+pub(crate) fn replay_cached_runs<D>(cache_prefix: &str, runs: &[(&str, usize)], driver: impl Fn() -> D)
+where
+  D: ReplayDriver,
+  D::State: Serialize + DeserializeOwned,
+{
+  assert!(!runs.is_empty(), "no run to replay");
+  for (run, states) in runs {
+    assert_eq!(replay_cached_entry(cache_prefix, run, driver()), Ok(*states), "{run}");
+  }
+}
+
+/// Asserts that the production code leaves each cached mutant run with its expected first divergence.
+pub(crate) fn assert_rejects_cached_run_mutants<D>(cache_prefix: &str, mutants: &[(&str, &str)], driver: impl Fn() -> D)
+where
+  D: ReplayDriver,
+  D::State: Serialize + DeserializeOwned,
+{
+  assert!(!mutants.is_empty(), "no mutant to reject");
+  let actual: Vec<_> = mutants.iter().map(|(run, _)| replay_cached_entry(cache_prefix, run, driver())).collect();
+  let expected: Vec<_> = mutants.iter().map(|(run, divergence)| Err(format!("{run} {divergence}"))).collect();
+  assert_eq!(actual, expected);
 }
 
 /// Replays `run` of `spec` over `driver`; a rejection names the step, action, field and values.

@@ -447,6 +447,7 @@ version = "0.0.0"
 dependencies = [
  "fraktor-edge-domain",
  "fraktor-edge-port",
+ "fraktor-testkit-itf",
  "quint-connect",
  "serde",
  "serde_json",
@@ -697,6 +698,7 @@ dependencies = [
  "fraktor-actor-port",
  "fraktor-stream-kernel-domain",
  "fraktor-stream-port",
+ "fraktor-testkit-itf",
  "portable-atomic",
  "portable-atomic-util",
  "quint-connect",
@@ -754,6 +756,17 @@ dependencies = [
  "serde",
  "serde_json",
  "spin",
+]
+
+[[package]]
+name = "fraktor-testkit-itf"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "itf",
+ "quint-connect",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
