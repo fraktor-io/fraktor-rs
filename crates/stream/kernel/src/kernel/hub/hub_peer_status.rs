@@ -41,8 +41,4 @@ impl HubPeerStatus {
   pub(crate) const fn is_active(&self) -> bool {
     matches!(self, Self::Active)
   }
-
-  pub(crate) fn closed_by(failure: Option<&StreamError>) -> Self {
-    failure.map_or(Self::Completed, |error| Self::Failed(error.clone()))
-  }
 }

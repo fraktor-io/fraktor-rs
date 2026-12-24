@@ -18,9 +18,7 @@
 
 // Links the execution host that catches a panic of the partitioner.
 use fraktor_actor as _;
-use fraktor_stream_kernel::kernel::hub::{
-  BroadcastHub, HubPeerStatus, HubPoll, MergeHub, MergeHubProducer, PartitionHub,
-};
+use fraktor_stream_kernel::kernel::hub::{HubPeerStatus, HubPoll, MergeHub, MergeHubProducer, PartitionHub};
 
 #[test]
 fn draining_completes_without_the_dropped_producers() {
@@ -42,26 +40,6 @@ fn a_dropped_waiting_producer_does_not_delay_the_next_one() {
   let next = hub.producer();
   assert!(hub.process_registration());
   assert!(matches!(next.status(), HubPeerStatus::Active));
-}
-
-#[test]
-fn a_dropped_broadcast_consumer_frees_its_elements() {
-  let hub = BroadcastHub::new(1);
-  let (slow, fast) = (hub.register(), hub.register());
-  hub.process_registrations(|_, _| {});
-  assert_eq!(hub.offer(1), Ok(()));
-  assert!(matches!(fast.poll(), HubPoll::Element(1)));
-  assert_eq!(hub.offer(2), Err(2));
-  drop(slow);
-  assert_eq!(hub.offer(2), Ok(()));
-  assert!(matches!(fast.poll(), HubPoll::Element(2)));
-}
-
-#[test]
-fn a_dropped_waiting_broadcast_consumer_is_never_started() {
-  let hub = BroadcastHub::<i32>::new(1);
-  drop(hub.register());
-  hub.process_registrations(|id, _| panic!("consumer {id} was started"));
 }
 
 #[test]
@@ -88,19 +66,18 @@ fn a_finished_partition_hub_stops_when_its_last_consumer_is_dropped() {
 
 #[test]
 fn a_dropped_hub_completes_its_peers() {
-  let (merge, broadcast) = (MergeHub::<i32>::new(1, 0), BroadcastHub::<i32>::new(1));
+  let merge = MergeHub::<i32>::new(1, 0);
   let mut partition = PartitionHub::new(0, 1, |ids, _: &i32| ids.first().copied());
   let source = partition.source();
-  let (producer, listener, worker) = (merge.producer(), broadcast.register(), source.register());
+  let (producer, worker) = (merge.producer(), source.register());
   assert!(merge.process_registration());
-  broadcast.process_registrations(|_, _| {});
   partition.process_registrations();
-  let waiting = (merge.producer(), broadcast.register(), source.register());
-  drop((merge, broadcast, partition));
+  let waiting = (merge.producer(), source.register());
+  drop((merge, partition));
 
-  let statuses = [producer.status(), listener.status(), worker.status()];
+  let statuses = [producer.status(), worker.status()];
   assert!(statuses.iter().all(|status| matches!(status, HubPeerStatus::Completed)), "{statuses:?}");
-  let statuses = [waiting.0.status(), waiting.1.status(), waiting.2.status(), source.register().status()];
+  let statuses = [waiting.0.status(), waiting.1.status(), source.register().status()];
   assert!(statuses.iter().all(|status| matches!(status, HubPeerStatus::Completed)), "{statuses:?}");
   assert_eq!(producer.push(1), Err(1));
 }

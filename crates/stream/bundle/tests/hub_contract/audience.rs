@@ -15,16 +15,31 @@
 // This file has been modified from the Apache Pekko original.
 
 //! The users of a hub with one producer and many consumers, as a BroadcastHub has them.
+//!
+//! The hub and each consumer run on an interpreter of their own. After an action of a user, every
+//! message between them is handled. Then a step of the hub in the spec shows one thing that the hub
+//! has really done, and at rest everything is shown that is left.
 
-use std::collections::BTreeSet;
+use std::{
+  collections::BTreeSet,
+  sync::{Arc, Mutex, MutexGuard},
+};
 
 use fraktor_stream_kernel::kernel::{
+  attributes::Attributes,
   error::StreamError,
-  hub::{HubPeerStatus, HubPoll},
+  interpreter::{Connection, GraphInterpreter},
+  operators::{SinkStage, SourceStage},
+  shape::{InletId, OutletId},
+  stage::{CreateContext, InHandler, MaterializationEnv, OutHandler, StageContext, StageLogic},
 };
 use serde::Deserialize;
 
 use super::replay::{Observation, Picks};
+
+const IN: InletId = InletId::new(0);
+const OUT: OutletId = OutletId::new(0);
+const EVENTS: usize = 1_000;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
 #[serde(tag = "tag")]
@@ -63,50 +78,122 @@ impl Observation for Seen {
   }
 }
 
-/// The handle of one consumer.
-pub(crate) trait Reader {
-  fn status(&self) -> HubPeerStatus;
-  fn poll(&self) -> HubPoll<i64>;
-  fn cancel(&self);
-}
-
-/// What an operator does with a hub.
-pub(crate) trait Hub {
-  type Reader: Reader;
-
-  fn register(&mut self) -> Self::Reader;
-  fn process_registrations(&mut self);
-  /// Returns whether the hub has taken the element.
-  fn offer(&mut self, element: i64) -> bool;
-  fn complete(&mut self);
-  fn fail(&mut self, error: StreamError);
-  fn stop(&mut self);
-  /// Whether the hub has ended, so that its operator cancels the producer.
-  fn has_ended(&self) -> bool;
-}
-
-struct Consumer<R> {
-  /// Dropped when the consumer fails.
-  reader: Option<R>,
-  /// How many elements it has asked for and not got, and how many it has got.
+/// What the producer or the downstream of a consumer has really seen.
+#[derive(Default)]
+struct Received {
+  asked: bool,
+  cancelled: bool,
   wanted: usize,
-  taken: usize,
-  /// It has left, or it has seen its end.
-  gone: bool,
+  got: Vec<i64>,
+  /// Whether the stream failed, once it has ended.
+  end: Option<bool>,
 }
 
-pub(crate) struct Audience<H: Hub> {
-  pub(crate) hub: H,
-  consumers: Vec<Consumer<H::Reader>>,
+#[derive(Clone, Default)]
+struct Peer(Arc<Mutex<Received>>);
+
+impl Peer {
+  fn events(&self) -> MutexGuard<'_, Received> {
+    self.0.lock().expect("events")
+  }
+}
+
+impl OutHandler for Peer {
+  fn on_pull(&mut self, _cx: &mut StageContext<'_>) -> Result<(), StreamError> {
+    self.events().asked = true;
+    Ok(())
+  }
+
+  fn on_downstream_finish(
+    &mut self,
+    _cx: &mut StageContext<'_>,
+    _cause: Option<StreamError>,
+  ) -> Result<(), StreamError> {
+    self.events().cancelled = true;
+    Ok(())
+  }
+}
+
+impl InHandler for Peer {
+  fn on_push(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
+    let element = cx.grab(IN)?;
+    let mut events = self.events();
+    events.got.push(element);
+    if events.wanted > events.got.len() {
+      cx.pull(IN).map_err(StreamError::from_protocol)?;
+    }
+    Ok(())
+  }
+
+  fn on_upstream_finish(&mut self, _cx: &mut StageContext<'_>) -> Result<(), StreamError> {
+    self.events().end = Some(false);
+    Ok(())
+  }
+
+  fn on_upstream_failure(&mut self, _cx: &mut StageContext<'_>, _error: StreamError) -> Result<(), StreamError> {
+    self.events().end = Some(true);
+    Ok(())
+  }
+}
+
+/// The stage of a hub or of a consumer, and the stage of its user.
+struct Island {
+  interpreter: GraphInterpreter,
+  user: usize,
+  peer: Peer,
+}
+
+impl Island {
+  fn start(stages: Vec<StageLogic>, user: usize, peer: Peer) -> Self {
+    let mut interpreter = GraphInterpreter::new(stages, vec![Connection::new(Some((0, 0)), Some((1, 0)))]);
+    interpreter.init();
+    interpreter.execute(EVENTS);
+    Self { interpreter, user, peer }
+  }
+
+  fn act(&mut self, action: impl FnOnce(&mut StageContext<'_>)) {
+    self.interpreter.with_stage_context(self.user, action).expect("the user of the stage is there");
+    self.interpreter.execute(EVENTS);
+  }
+
+  fn stop(&mut self) {
+    self.interpreter.try_abort(StreamError::from_message("the replay stops the stream"));
+  }
+}
+
+/// `CancelsAtTheStart` is `Sink.cancelled`.
+#[derive(PartialEq, Eq)]
+enum Downstream {
+  Stays,
+  CancelsAtTheStart,
+}
+
+struct Consumer {
+  island: Island,
+  /// How many elements the observation shows, and whether it shows the end.
+  shown: usize,
+  shows_end: bool,
+}
+
+/// A hub whose materialized value is the source `S`, with its producer and its consumers.
+pub(crate) struct Audience<S> {
+  hub: Island,
+  source: S,
+  consumers: Vec<Consumer>,
   given: i64,
-  producer_is_there: bool,
   hub_was_stopped: bool,
   pub(crate) seen: Seen,
 }
 
-impl<H: Hub> Audience<H> {
+impl<S: SourceStage> Audience<S> {
   /// `init` may pick a first consumer, which is attached and has asked for `more` elements.
-  pub(crate) fn new(hub: H, start_after: usize, picks: Picks<'_>) -> Self {
+  pub(crate) fn new(hub: &impl SinkStage<Mat = S>, picks: Picks<'_>) -> Self {
+    let (attributes, env) = (Attributes::none(), MaterializationEnv::empty());
+    let (logic, source) =
+      hub.create_logic_and_materialized_value(0, &CreateContext::new(&attributes, &env)).expect("a hub");
+    let peer = Peer::default();
+    let mut producer = StageLogic::new(vec![], vec![0]);
+    producer.set_out_handler(0, Box::new(peer.clone()));
     let seen = Seen {
       producer: Signal::NotAsked,
       received: BTreeSet::new(),
@@ -114,160 +201,149 @@ impl<H: Hub> Audience<H> {
       failed: BTreeSet::new(),
       stopped: BTreeSet::new(),
     };
-    let mut audience =
-      Self { hub, consumers: Vec::new(), given: 0, producer_is_there: true, hub_was_stopped: false, seen };
-    let Some(more) = picks.find::<i64>("more") else { return audience };
-    if let Ok(more) = usize::try_from(more) {
-      audience.join();
-      audience.hub.process_registrations();
-      audience.consumers[0].wanted = more;
+    let mut audience = Self {
+      hub: Island::start(vec![producer, logic], 0, peer),
+      source,
+      consumers: Vec::new(),
+      given: 0,
+      hub_was_stopped: false,
+      seen,
+    };
+    if let Ok(more) = usize::try_from(picks.get::<i64>("more")) {
+      audience.join(Downstream::Stays);
+      audience.run();
+      audience.ask(0, more);
+      audience.run();
     }
-    if audience.consumers.len() >= start_after {
-      audience.seen.producer = Signal::Asked;
-    }
+    audience.show_producer();
     audience
   }
 
-  pub(crate) fn settle(&mut self, expected: &Seen) {
-    if (0..self.consumers.len()).any(|who| self.waits_for_an_answer(who)) {
-      self.hub.process_registrations();
+  /// Handles messages until none is left.
+  fn run(&mut self) {
+    loop {
+      let islands = self.consumers.iter_mut().map(|consumer| &mut consumer.island).chain([&mut self.hub]);
+      let handled: usize = islands.map(|island| island.interpreter.run_async_inputs(EVENTS, EVENTS)).sum();
+      if handled == 0 {
+        return;
+      }
     }
+  }
+
+  pub(crate) fn settle(&mut self) {
     for who in 0..self.consumers.len() {
-      self.read(who);
-      self.look_for_the_end(who);
-      self.look_after_leaving(who);
+      while self.show_element(who) {}
+      self.show_end(who);
     }
-    self.look_at_hub();
-    let is_asked = self.producer_is_there && self.seen.producer != Signal::Cancelled;
-    if is_asked && expected.producer == Signal::NotAsked && self.hub.offer(self.given) {
-      self.seen.producer = Signal::Asked;
-    }
-  }
-
-  /// The operator of a hub that has ended cancels the producer.
-  fn look_at_hub(&mut self) {
-    if self.producer_is_there && self.hub.has_ended() {
-      self.seen.producer = Signal::Cancelled;
-    }
-  }
-
-  fn waits_for_an_answer(&self, who: usize) -> bool {
-    !self.consumers[who].gone && matches!(self.reader(who).status(), HubPeerStatus::Pending)
+    self.show_producer();
   }
 
   pub(crate) fn perform(&mut self, action: &str, picks: Picks<'_>) {
     let who = || picks.get::<usize>("who");
     match action {
-      | "hubAttaches" => self.hub.process_registrations(),
-      // The consumer has done it, by `cancel` or by reading its end.
-      | "hubRemoves" => {},
-      // The next element shows whether this is true.
-      | "hubAsks" => self.seen.producer = Signal::Asked,
-      | "hubCancels" => self.look_at_hub(),
-      | "hubDelivers" => self.read(who()),
-      | "hubConcludes" => {
-        self.read(who());
-        self.look_for_the_end(who());
+      // Nobody sees these.
+      | "hubAttaches" | "hubRemoves" => {},
+      | "hubAsks" | "hubCancels" => self.show_producer(),
+      | "hubDelivers" => {
+        self.show_element(who());
       },
-      | "producerGives" => {
-        // A hub that does not take the element has not asked for it.
-        if self.hub.offer(self.given) {
-          self.given += 1;
-          self.seen.producer = Signal::NotAsked;
-        }
-      },
-      | "producerCompletes" => {
-        self.hub.complete();
-        self.end_producer();
-      },
+      | "hubConcludes" => self.show_end(who()),
+      | "producerGives" => self.give(),
+      | "producerCompletes" => self.end_producer(|cx| cx.complete(OUT)),
       | "producerFails" => {
-        self.hub.fail(StreamError::from_message("the replay lets the producer fail"));
-        self.end_producer();
+        self.end_producer(|cx| cx.fail(OUT, StreamError::from_message("the replay lets the producer fail")));
       },
       | "hubIsStopped" => {
         self.hub.stop();
         self.hub_was_stopped = true;
-        self.end_producer();
+        self.forget_demand();
       },
-      | "consumerJoins" => self.join(),
-      | "cancelledConsumerJoins" => {
-        self.join();
-        self.leave(self.consumers.len() - 1);
-      },
-      | "consumerAsks" => self.consumers[who()].wanted += picks.get::<usize>("more"),
-      | "consumerCancels" => self.leave(who()),
-      | "consumerFails" => {
-        self.consumers[who()].gone = true;
-        self.consumers[who()].reader = None;
-      },
+      | "consumerJoins" => self.join(Downstream::Stays),
+      // The hub hears of it only after the consumer has left.
+      | "cancelledConsumerJoins" => self.join(Downstream::CancelsAtTheStart),
+      | "consumerAsks" => self.ask(who(), picks.get("more")),
+      | "consumerCancels" => self.consumers[who()].island.act(|cx| cx.cancel(IN, None)),
+      | "consumerFails" => self.consumers[who()].island.stop(),
       | other => panic!("no user performs `{other}`"),
+    }
+    self.run();
+  }
+
+  fn join(&mut self, user: Downstream) {
+    let (attributes, env) = (Attributes::none(), MaterializationEnv::empty());
+    let (logic, _) =
+      self.source.create_logic_and_materialized_value(0, &CreateContext::new(&attributes, &env)).expect("a consumer");
+    let peer = Peer::default();
+    let mut downstream = StageLogic::new(vec![0], vec![]);
+    downstream.set_in_handler(0, Box::new(peer.clone()));
+    if user == Downstream::CancelsAtTheStart {
+      downstream.set_pre_start(|cx| {
+        cx.cancel(IN, None);
+        Ok(())
+      });
+    }
+    let island = Island::start(vec![logic, downstream], 1, peer);
+    self.consumers.push(Consumer { island, shown: 0, shows_end: false });
+  }
+
+  fn ask(&mut self, who: usize, more: usize) {
+    let island = &mut self.consumers[who].island;
+    island.peer.events().wanted += more;
+    if more > 0 {
+      island.act(|cx| {
+        if !cx.has_been_pulled(IN) {
+          cx.pull(IN).expect("an open stream");
+        }
+      });
     }
   }
 
-  fn join(&mut self) {
-    let reader = self.hub.register();
-    self.consumers.push(Consumer { reader: Some(reader), wanted: 0, taken: 0, gone: false });
+  /// A producer gives nothing that it has not been asked for.
+  fn give(&mut self) {
+    if self.hub.peer.events().asked {
+      self.forget_demand();
+      let element = self.given;
+      self.given += 1;
+      self.hub.act(|cx| cx.push(OUT, element).expect("the hub has asked"));
+    }
   }
 
-  fn leave(&mut self, who: usize) {
-    self.consumers[who].gone = true;
-    self.reader(who).cancel();
+  fn end_producer(&mut self, end: impl FnOnce(&mut StageContext<'_>)) {
+    self.hub.act(end);
+    self.forget_demand();
   }
 
-  fn end_producer(&mut self) {
-    self.producer_is_there = false;
+  fn forget_demand(&mut self) {
+    self.hub.peer.events().asked = false;
     self.seen.producer = Signal::NotAsked;
   }
 
-  /// The handle of a consumer. One that has failed has none any more.
-  pub(crate) fn handle(&self, who: usize) -> Option<&H::Reader> {
-    self.consumers[who].reader.as_ref()
+  fn show_producer(&mut self) {
+    let events = self.hub.peer.events();
+    if events.cancelled {
+      self.seen.producer = Signal::Cancelled;
+    } else if events.asked {
+      self.seen.producer = Signal::Asked;
+    }
   }
 
-  fn reader(&self, who: usize) -> &H::Reader {
-    self.handle(who).expect("only a consumer that has failed has no handle")
+  /// Shows the next element that the consumer has got, if there is one.
+  fn show_element(&mut self, who: usize) -> bool {
+    let consumer = &mut self.consumers[who];
+    let Some(&element) = consumer.island.peer.events().got.get(consumer.shown) else {
+      return false;
+    };
+    self.seen.received.insert(Delivery { who, place: consumer.shown, element });
+    consumer.shown += 1;
+    true
   }
 
-  /// Reads once for a consumer that has asked for more.
-  pub(crate) fn read(&mut self, who: usize) {
-    if self.consumers[who].gone || self.consumers[who].wanted == 0 {
+  fn show_end(&mut self, who: usize) {
+    let consumer = &mut self.consumers[who];
+    let Some(failed) = consumer.island.peer.events().end.filter(|_| !consumer.shows_end) else {
       return;
-    }
-    match self.reader(who).poll() {
-      | HubPoll::Element(element) => {
-        let consumer = &mut self.consumers[who];
-        self.seen.received.insert(Delivery { who, place: consumer.taken, element });
-        consumer.taken += 1;
-        consumer.wanted -= 1;
-      },
-      | HubPoll::Empty => {},
-      | HubPoll::Completed => self.end(who, false),
-      | HubPoll::Failed(_) => self.end(who, true),
-    }
-  }
-
-  /// A hub tells its consumers of its end also when they have not asked for anything.
-  fn look_for_the_end(&mut self, who: usize) {
-    if self.consumers[who].gone {
-      return;
-    }
-    match self.reader(who).status() {
-      | HubPeerStatus::Completed => self.end(who, false),
-      | HubPeerStatus::Failed(_) => self.end(who, true),
-      | HubPeerStatus::Pending | HubPeerStatus::Active | HubPeerStatus::Detached => {},
-    }
-  }
-
-  /// A consumer that is gone gets nothing any more.
-  fn look_after_leaving(&mut self, who: usize) {
-    let Consumer { gone: true, reader: Some(reader), taken, .. } = &self.consumers[who] else { return };
-    if let HubPoll::Element(element) = reader.poll() {
-      self.seen.received.insert(Delivery { who, place: *taken, element });
-    }
-  }
-
-  fn end(&mut self, who: usize, failed: bool) {
-    self.consumers[who].gone = true;
+    };
+    consumer.shows_end = true;
     let ended = match (self.hub_was_stopped, failed) {
       | (true, _) => &mut self.seen.stopped,
       | (false, true) => &mut self.seen.failed,

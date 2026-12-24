@@ -2,13 +2,15 @@
 domain: hub
 domain_code: SHB
 quint:
-  spec: crates/stream/kernel/specs/hub.qnt
-  invariant_root: invariant
-  step_action: step
-  model_internal:
-  - init
-  - step
-  - idle
+  specs:
+  - spec: crates/stream/kernel/specs/hub.qnt
+    invariant_root: invariant
+    step_action: step
+    model_internal: [init, step, idle]
+  - spec: crates/stream/bundle/specs/broadcast_hub_internals.qnt
+    invariant_root: invariant
+    step_action: step
+    model_internal: [init, step]
 pekko:
   ref: v2.0.0
   commit: 9fbd2283b1cf701c90a1223bf621942c191db61f
@@ -18,16 +20,16 @@ ledger:
 scenarios:
   SCN-SHB-001:
     quint_runs:
-    - mergeHappyPathTest
+    - hub::mergeHappyPathTest
     quint_invariants:
-    - mergeNoAdmissionWhileDraining
+    - hub::mergeNoAdmissionWhileDraining
     quint_actions:
-    - mergeProducerStart0
-    - mergeProducerStart1
-    - mergeProcessRegister
-    - mergeProducerPush0
-    - mergeConsumerPull
-    - mergeProducerFinish
+    - hub::mergeProducerStart0
+    - hub::mergeProducerStart1
+    - hub::mergeProcessRegister
+    - hub::mergeProducerPush0
+    - hub::mergeConsumerPull
+    - hub::mergeProducerFinish
     mbt_replays: [mbt-replays/stream-hub.json]
     rust_tests: [crates/stream/kernel/tests/quint_replays/hub_mbt_test.rs::hub_replays_the_runs]
     pekko_sources:
@@ -35,19 +37,19 @@ scenarios:
     - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:377-430
   SCN-SHB-002:
     quint_runs:
-    - mergeAdmissionAndDrainingTest
+    - hub::mergeAdmissionAndDrainingTest
     quint_invariants:
-    - mergeNoAdmissionWhileDraining
-    - mergeDrainCompletesWhenEmpty
+    - hub::mergeNoAdmissionWhileDraining
+    - hub::mergeDrainCompletesWhenEmpty
     quint_actions:
-    - mergeProducerStart0
-    - mergeProducerStart1
-    - mergeProcessRegister
-    - mergeProducerPush0
-    - mergeStartDraining
-    - mergeConsumerPull
-    - mergeProducerFinish
-    - mergeDrainComplete
+    - hub::mergeProducerStart0
+    - hub::mergeProducerStart1
+    - hub::mergeProcessRegister
+    - hub::mergeProducerPush0
+    - hub::mergeStartDraining
+    - hub::mergeConsumerPull
+    - hub::mergeProducerFinish
+    - hub::mergeDrainComplete
     mbt_replays: [mbt-replays/stream-hub.json]
     rust_tests: [crates/stream/kernel/tests/quint_replays/hub_mbt_test.rs::hub_replays_the_runs]
     pekko_sources:
@@ -56,35 +58,35 @@ scenarios:
     - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:384-398
   SCN-SHB-003:
     quint_runs:
-    - mergeConsumerCancelTest
+    - hub::mergeConsumerCancelTest
     quint_invariants:
-    - mergeStopCancelsProducers
+    - hub::mergeStopCancelsProducers
     quint_actions:
-    - mergeProducerStart0
-    - mergeProducerStart1
-    - mergeProcessRegister
-    - mergeProducerPush0
-    - mergeConsumerCancel
+    - hub::mergeProducerStart0
+    - hub::mergeProducerStart1
+    - hub::mergeProcessRegister
+    - hub::mergeProducerPush0
+    - hub::mergeConsumerCancel
     mbt_replays: [mbt-replays/stream-hub.json]
     rust_tests: [crates/stream/kernel/tests/quint_replays/hub_mbt_test.rs::hub_replays_the_runs]
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:346-362
   SCN-SHB-011:
     quint_runs:
-    - mergeRespectsProducerBufferTest
-    - mergeProducersHaveOwnBuffersTest
+    - hub::mergeRespectsProducerBufferTest
+    - hub::mergeProducersHaveOwnBuffersTest
     quint_invariants:
-    - mergeQueueCounted
-    - mergeProducerBufferBounded
-    - mergeDemandAccounted
+    - hub::mergeQueueCounted
+    - hub::mergeProducerBufferBounded
+    - hub::mergeDemandAccounted
     quint_actions:
-    - mergeProducerStart0
-    - mergeProducerStart1
-    - mergeProcessRegister
-    - mergeProducerPush0
-    - mergeProducerPush1
-    - mergeProducerPushRefused0
-    - mergeConsumerPull
+    - hub::mergeProducerStart0
+    - hub::mergeProducerStart1
+    - hub::mergeProcessRegister
+    - hub::mergeProducerPush0
+    - hub::mergeProducerPush1
+    - hub::mergeProducerPushRefused0
+    - hub::mergeConsumerPull
     mbt_replays: [mbt-replays/stream-hub.json]
     rust_tests:
     - crates/stream/kernel/tests/quint_replays/hub_mbt_test.rs::hub_replays_the_runs
@@ -95,22 +97,24 @@ scenarios:
     - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:377-430
   SCN-SHB-004:
     quint_runs:
-    - broadcastSlowestControlsRateTest
+    - broadcast_hub_internals::everyConsumerGetsEverythingTest
+    - broadcast_hub_internals::wakeupIsNotLostTest
+    - broadcast_hub_internals::hubHearsOfHalfABufferTest
     quint_invariants:
-    - broadcastBufferBounded
-    - broadcastNoGap
-    - broadcastNoCallbackUnderLock
+    - broadcast_hub_internals::keepsTheContract
+    - broadcast_hub_internals::staysInTheBuffer
     quint_actions:
-    - broadcastRegister0
-    - broadcastRegister1
-    - broadcastReleaseLock
-    - broadcastInitialize
-    - broadcastExitCallback
-    - broadcastPublish
-    - broadcastConsume0
-    - broadcastConsume1
-    mbt_replays: [mbt-replays/stream-hub.json]
-    rust_tests: [crates/stream/kernel/tests/quint_replays/hub_mbt_test.rs::hub_replays_the_runs]
+    - broadcast_hub_internals::hubStarts
+    - broadcast_hub_internals::consumerJoins
+    - broadcast_hub_internals::consumerHandles
+    - broadcast_hub_internals::hubHandles
+    - broadcast_hub_internals::producerGives
+    - broadcast_hub_internals::consumerAsks
+    mbt_replays: [mbt-replays/stream-broadcast-hub.json]
+    rust_tests:
+    - crates/stream/kernel/tests/quint_replays/broadcast_hub_mbt_test.rs::broadcast_hub_replays_the_runs
+    - crates/stream/testkit/tests/hub_spec.rs::send_the_same_elements_to_consumers_attaching_around_the_same_time
+    - crates/stream/testkit/tests/hub_spec.rs::ensure_that_from_two_different_speed_consumers_the_slower_controls_the_rate
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:623-632
     - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:636-643
@@ -118,71 +122,75 @@ scenarios:
     - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:854-861
   SCN-SHB-005:
     quint_runs:
-    - broadcastCompletionTest
-    - broadcastFailureNotifiesPendingTest
+    - broadcast_hub_internals::completesWithoutConsumersTest
+    - broadcast_hub_internals::completesAfterTheLastConsumerTest
+    - broadcast_hub_internals::fullHubCompletesLaterTest
+    - broadcast_hub_internals::failureReachesEverybodyTest
     quint_invariants:
-    - broadcastClosedNotifiesConsumers
+    - broadcast_hub_internals::keepsTheContract
     quint_actions:
-    - broadcastRegister0
-    - broadcastRegister1
-    - broadcastReleaseLock
-    - broadcastInitialize
-    - broadcastExitCallback
-    - broadcastPublish
-    - broadcastUpstreamFinish
-    - broadcastConsume0
-    - broadcastConsumerReachesEnd
-    - broadcastHubStop
-    - broadcastUpstreamFail
-    mbt_replays: [mbt-replays/stream-hub.json]
-    rust_tests: [crates/stream/kernel/tests/quint_replays/hub_mbt_test.rs::hub_replays_the_runs]
+    - broadcast_hub_internals::hubStarts
+    - broadcast_hub_internals::consumerJoins
+    - broadcast_hub_internals::consumerHandles
+    - broadcast_hub_internals::hubHandles
+    - broadcast_hub_internals::producerGives
+    - broadcast_hub_internals::consumerAsks
+    - broadcast_hub_internals::producerCompletes
+    - broadcast_hub_internals::producerFails
+    mbt_replays: [mbt-replays/stream-broadcast-hub.json]
+    rust_tests:
+    - crates/stream/kernel/tests/quint_replays/broadcast_hub_mbt_test.rs::broadcast_hub_replays_the_runs
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:712-723
     - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:801-852
     - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:917-921
   SCN-SHB-006:
     quint_runs:
-    - broadcastUnregisterDuringRegistrationTest
+    - broadcast_hub_internals::newcomerStartsWhereTheHubWasToldTest
+    - broadcast_hub_internals::nextConsumerStartsWhereTheLastStoppedTest
+    - broadcast_hub_internals::leavesBeforeItHearsTest
+    - broadcast_hub_internals::staysAfterItLeftTest
     quint_invariants:
-    - broadcastNoGap
-    - broadcastNoCallbackUnderLock
+    - broadcast_hub_internals::keepsTheContract
+    - broadcast_hub_internals::keepsNoLeaver
     quint_actions:
-    - broadcastRegister0
-    - broadcastRegister1
-    - broadcastReleaseLock
-    - broadcastInitialize
-    - broadcastExitCallback
-    - broadcastPublish
-    - broadcastConsumerCancel0
-    - broadcastConsumerCancel1
-    mbt_replays: [mbt-replays/stream-hub.json]
-    rust_tests: [crates/stream/kernel/tests/quint_replays/hub_mbt_test.rs::hub_replays_the_runs]
+    - broadcast_hub_internals::hubStarts
+    - broadcast_hub_internals::consumerJoins
+    - broadcast_hub_internals::consumerHandles
+    - broadcast_hub_internals::hubHandles
+    - broadcast_hub_internals::producerGives
+    - broadcast_hub_internals::consumerAsks
+    - broadcast_hub_internals::consumerLeaves
+    mbt_replays: [mbt-replays/stream-broadcast-hub.json]
+    rust_tests:
+    - crates/stream/kernel/tests/quint_replays/broadcast_hub_mbt_test.rs::broadcast_hub_replays_the_runs
+    - crates/stream/testkit/tests/hub_spec.rs::a_late_consumer_starts_at_the_offset_that_the_hub_was_told_last
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:655-688
     - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:965-973
   SCN-SHB-007:
     quint_runs:
-    - partitionRoutingTest
-    - partitionWaitingElementsAreRoutedTest
-    - partitionWaitsAgainWithoutConsumersTest
+    - hub::partitionRoutingTest
+    - hub::partitionWaitingElementsAreRoutedTest
+    - hub::partitionWaitsAgainWithoutConsumersTest
     quint_invariants:
-    - partitionBufferBounded
-    - partitionRoutesOnlyToActive
-    - partitionElementsAccounted
-    - partitionFollowsPartitioner
-    - partitionWaitsOnlyWithoutConsumers
+    - hub::partitionBufferBounded
+    - hub::partitionRoutesOnlyToActive
+    - hub::partitionElementsAccounted
+    - hub::partitionFollowsPartitioner
+    - hub::partitionWaitsOnlyWithoutConsumers
     quint_actions:
-    - partitionRegister0
-    - partitionRegister1
-    - partitionProcessRegistrations
-    - partitionPublishTo1
-    - partitionPublishTo0
-    - partitionOfferRefused
-    - partitionConsume
-    - partitionPublishDrop
-    - partitionPublishWaitingFor1
-    - partitionPublishWaitingForDrop
-    - partitionUnregister0
+    - hub::partitionRegister0
+    - hub::partitionRegister1
+    - hub::partitionProcessRegistrations
+    - hub::partitionPublishTo1
+    - hub::partitionPublishTo0
+    - hub::partitionOfferRefused
+    - hub::partitionConsume
+    - hub::partitionPublishDrop
+    - hub::partitionPublishWaitingFor1
+    - hub::partitionPublishWaitingForDrop
+    - hub::partitionUnregister0
     mbt_replays: [mbt-replays/stream-hub.json]
     rust_tests:
     - crates/stream/kernel/tests/quint_replays/hub_mbt_test.rs::hub_replays_the_runs
@@ -193,18 +201,18 @@ scenarios:
     - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:1403-1420
   SCN-SHB-008:
     quint_runs:
-    - partitionUnregisterTest
+    - hub::partitionUnregisterTest
     quint_invariants:
-    - partitionRoutesOnlyToActive
+    - hub::partitionRoutesOnlyToActive
     quint_actions:
-    - partitionRegister0
-    - partitionRegister1
-    - partitionProcessRegistrations
-    - partitionPublishTo0
-    - partitionPublishTo1
-    - partitionUnregister0
-    - partitionConsume
-    - partitionUnregister1
+    - hub::partitionRegister0
+    - hub::partitionRegister1
+    - hub::partitionProcessRegistrations
+    - hub::partitionPublishTo0
+    - hub::partitionPublishTo1
+    - hub::partitionUnregister0
+    - hub::partitionConsume
+    - hub::partitionUnregister1
     mbt_replays: [mbt-replays/stream-hub.json]
     rust_tests:
     - crates/stream/kernel/tests/quint_replays/hub_mbt_test.rs::hub_replays_the_runs
@@ -212,16 +220,16 @@ scenarios:
     - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:1422-1430
   SCN-SHB-009:
     quint_runs:
-    - partitionCloseNotifiesConsumersTest
+    - hub::partitionCloseNotifiesConsumersTest
     quint_invariants:
-    - partitionClosedNotifiesConsumers
-    - partitionElementsAccounted
+    - hub::partitionClosedNotifiesConsumers
+    - hub::partitionElementsAccounted
     quint_actions:
-    - partitionRegister0
-    - partitionProcessRegistrations
-    - partitionPublishTo0
-    - partitionUpstreamFail
-    - partitionRegister1
+    - hub::partitionRegister0
+    - hub::partitionProcessRegistrations
+    - hub::partitionPublishTo0
+    - hub::partitionUpstreamFail
+    - hub::partitionRegister1
     mbt_replays: [mbt-replays/stream-hub.json]
     rust_tests:
     - crates/stream/kernel/tests/quint_replays/hub_mbt_test.rs::hub_replays_the_runs
@@ -230,20 +238,20 @@ scenarios:
     - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:1433-1475
   SCN-SHB-010:
     quint_runs:
-    - partitionUpstreamFinishTest
-    - partitionUpstreamFinishWithoutConsumersTest
+    - hub::partitionUpstreamFinishTest
+    - hub::partitionUpstreamFinishWithoutConsumersTest
     quint_invariants:
-    - partitionElementsAccounted
-    - partitionClosedNotifiesConsumers
+    - hub::partitionElementsAccounted
+    - hub::partitionClosedNotifiesConsumers
     quint_actions:
-    - partitionRegister0
-    - partitionProcessRegistrations
-    - partitionPublishTo0
-    - partitionUpstreamFinish
-    - partitionConsume
-    - partitionConsumerCompletes
-    - partitionRegister1
-    - partitionPublishWaitingFor0
+    - hub::partitionRegister0
+    - hub::partitionProcessRegistrations
+    - hub::partitionPublishTo0
+    - hub::partitionUpstreamFinish
+    - hub::partitionConsume
+    - hub::partitionConsumerCompletes
+    - hub::partitionRegister1
+    - hub::partitionPublishWaitingFor0
     mbt_replays: [mbt-replays/stream-hub.json]
     rust_tests:
     - crates/stream/kernel/tests/quint_replays/hub_mbt_test.rs::hub_replays_the_runs
@@ -252,20 +260,20 @@ scenarios:
     - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:1537-1550
   SCN-SHB-013:
     quint_runs:
-    - partitionUnknownConsumerStopsTest
-    - partitionWaitingForUnknownStopsTest
+    - hub::partitionUnknownConsumerStopsTest
+    - hub::partitionWaitingForUnknownStopsTest
     quint_invariants:
-    - partitionClosedNotifiesConsumers
-    - partitionFollowsPartitioner
+    - hub::partitionClosedNotifiesConsumers
+    - hub::partitionFollowsPartitioner
     quint_actions:
-    - partitionRegister0
-    - partitionRegister1
-    - partitionProcessRegistrations
-    - partitionPublishTo1
-    - partitionPublishUnknown
-    - partitionOfferRefused
-    - partitionPublishWaitingFor0
-    - partitionPublishWaitingFor1
+    - hub::partitionRegister0
+    - hub::partitionRegister1
+    - hub::partitionProcessRegistrations
+    - hub::partitionPublishTo1
+    - hub::partitionPublishUnknown
+    - hub::partitionOfferRefused
+    - hub::partitionPublishWaitingFor0
+    - hub::partitionPublishWaitingFor1
     mbt_replays: [mbt-replays/stream-hub.json]
     rust_tests:
     - crates/stream/kernel/tests/quint_replays/hub_mbt_test.rs::hub_replays_the_runs
@@ -277,17 +285,17 @@ scenarios:
     - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:1446-1475
   SCN-SHB-014:
     quint_runs:
-    - partitionStartsAfterTwoConsumersTest
+    - hub::partitionStartsAfterTwoConsumersTest
     quint_invariants:
-    - partitionStartsWithEnoughConsumers
+    - hub::partitionStartsWithEnoughConsumers
     quint_actions:
-    - partitionOfferRefused
-    - partitionRegister0
-    - partitionProcessRegistrations
-    - partitionRegister1
-    - partitionPublishTo1
-    - partitionUnregister1
-    - partitionPublishTo0
+    - hub::partitionOfferRefused
+    - hub::partitionRegister0
+    - hub::partitionProcessRegistrations
+    - hub::partitionRegister1
+    - hub::partitionPublishTo1
+    - hub::partitionUnregister1
+    - hub::partitionPublishTo0
     mbt_replays: [mbt-replays/stream-hub.json]
     rust_tests:
     - crates/stream/kernel/tests/quint_replays/hub_mbt_test.rs::hub_replays_the_runs
@@ -299,46 +307,43 @@ scenarios:
     - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:1403-1420
   SCN-SHB-015:
     quint_runs:
-    - mergeVanishedProducersTest
-    - mergeVanishedActiveProducerTest
-    - broadcastVanishedConsumerTest
-    - partitionVanishedConsumerTest
+    - hub::mergeVanishedProducersTest
+    - hub::mergeVanishedActiveProducerTest
+    - hub::partitionVanishedConsumerTest
+    - broadcast_hub_internals::leavesBeforeItHearsTest
     quint_invariants:
-    - vanishedPeersAreForgotten
-    - mergeDrainCompletesWhenEmpty
-    - broadcastNoGap
-    - partitionElementsAccounted
+    - hub::vanishedPeersAreForgotten
+    - hub::mergeDrainCompletesWhenEmpty
+    - hub::partitionElementsAccounted
+    - broadcast_hub_internals::keepsNoLeaver
     quint_actions:
-    - mergeProducerStart0
-    - mergeProducerStart1
-    - mergeProducerVanish0
-    - mergeProcessRegister
-    - mergeProducerPush0
-    - mergeProducerPush1
-    - mergeStartDraining
-    - mergeConsumerPull
-    - mergeConsumerWaits
-    - mergeProducerFinish
-    - mergeDrainComplete
-    - broadcastRegister0
-    - broadcastReleaseLock
-    - broadcastInitialize
-    - broadcastExitCallback
-    - broadcastRegister1
-    - broadcastPublish
-    - broadcastConsume1
-    - broadcastConsumerVanish0
-    - partitionRegister0
-    - partitionRegister1
-    - partitionProcessRegistrations
-    - partitionPublishTo0
-    - partitionPublishTo1
-    - partitionConsumerVanish0
-    mbt_replays: [mbt-replays/stream-hub.json]
+    - hub::mergeProducerStart0
+    - hub::mergeProducerStart1
+    - hub::mergeProducerVanish0
+    - hub::mergeProcessRegister
+    - hub::mergeProducerPush0
+    - hub::mergeProducerPush1
+    - hub::mergeStartDraining
+    - hub::mergeConsumerPull
+    - hub::mergeConsumerWaits
+    - hub::mergeProducerFinish
+    - hub::mergeDrainComplete
+    - hub::partitionRegister0
+    - hub::partitionRegister1
+    - hub::partitionProcessRegistrations
+    - hub::partitionPublishTo0
+    - hub::partitionPublishTo1
+    - hub::partitionConsumerVanish0
+    - broadcast_hub_internals::hubStarts
+    - broadcast_hub_internals::consumerJoins
+    - broadcast_hub_internals::consumerHandles
+    - broadcast_hub_internals::hubHandles
+    - broadcast_hub_internals::consumerLeaves
+    mbt_replays: [mbt-replays/stream-hub.json, mbt-replays/stream-broadcast-hub.json]
     rust_tests:
+    - crates/stream/kernel/tests/quint_replays/broadcast_hub_mbt_test.rs::broadcast_hub_replays_the_runs
     - crates/stream/kernel/tests/quint_replays/hub_mbt_test.rs::hub_replays_the_runs
     - crates/stream/kernel/tests/hub_drop_spec.rs::draining_completes_without_the_dropped_producers
-    - crates/stream/kernel/tests/hub_drop_spec.rs::a_dropped_broadcast_consumer_frees_its_elements
     - crates/stream/kernel/tests/hub_drop_spec.rs::a_dropped_partition_consumer_frees_its_queue
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:401-404
@@ -346,33 +351,33 @@ scenarios:
     - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:1552-1555
   SCN-SHB-016:
     quint_runs:
-    - mergeVanishedHubTest
-    - broadcastVanishedHubTest
-    - partitionVanishedHubTest
+    - hub::mergeVanishedHubTest
+    - hub::partitionVanishedHubTest
+    - broadcast_hub_internals::stopReachesEverybodyTest
     quint_invariants:
-    - mergeStopCancelsProducers
-    - broadcastClosedNotifiesConsumers
-    - partitionClosedNotifiesConsumers
+    - hub::mergeStopCancelsProducers
+    - hub::partitionClosedNotifiesConsumers
+    - broadcast_hub_internals::keepsTheContract
     quint_actions:
-    - mergeProducerStart0
-    - mergeProcessRegister
-    - mergeProducerPush0
-    - mergeProducerStart1
-    - mergeHubVanish
-    - broadcastRegister0
-    - broadcastReleaseLock
-    - broadcastInitialize
-    - broadcastExitCallback
-    - broadcastRegister1
-    - broadcastHubVanish
-    - partitionRegister0
-    - partitionProcessRegistrations
-    - partitionPublishTo0
-    - partitionUpstreamFinish
-    - partitionHubVanish
-    - partitionRegister1
-    mbt_replays: [mbt-replays/stream-hub.json]
+    - hub::mergeProducerStart0
+    - hub::mergeProcessRegister
+    - hub::mergeProducerPush0
+    - hub::mergeProducerStart1
+    - hub::mergeHubVanish
+    - hub::partitionRegister0
+    - hub::partitionProcessRegistrations
+    - hub::partitionPublishTo0
+    - hub::partitionUpstreamFinish
+    - hub::partitionHubVanish
+    - hub::partitionRegister1
+    - broadcast_hub_internals::hubStarts
+    - broadcast_hub_internals::consumerJoins
+    - broadcast_hub_internals::consumerHandles
+    - broadcast_hub_internals::hubHandles
+    - broadcast_hub_internals::hubIsStopped
+    mbt_replays: [mbt-replays/stream-hub.json, mbt-replays/stream-broadcast-hub.json]
     rust_tests:
+    - crates/stream/kernel/tests/quint_replays/broadcast_hub_mbt_test.rs::broadcast_hub_replays_the_runs
     - crates/stream/kernel/tests/quint_replays/hub_mbt_test.rs::hub_replays_the_runs
     - crates/stream/kernel/tests/hub_drop_spec.rs::a_dropped_hub_completes_its_peers
     pekko_sources:
@@ -381,16 +386,16 @@ scenarios:
     - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:1446-1475
   SCN-SHB-017:
     quint_runs:
-    - partitionCountsConsumerThatLeftTest
-    - partitionWaitingElementGoesWithItsConsumerTest
+    - hub::partitionCountsConsumerThatLeftTest
+    - hub::partitionWaitingElementGoesWithItsConsumerTest
     quint_invariants:
-    - partitionCountsEveryRegistration
+    - hub::partitionCountsEveryRegistration
     quint_actions:
-    - partitionRegister0
-    - partitionRegister1
-    - partitionUnregister0
-    - partitionProcessRegistrations
-    - partitionPublishTo1
+    - hub::partitionRegister0
+    - hub::partitionRegister1
+    - hub::partitionUnregister0
+    - hub::partitionProcessRegistrations
+    - hub::partitionPublishTo1
     mbt_replays: [mbt-replays/stream-hub.json]
     rust_tests:
     - crates/stream/kernel/tests/quint_replays/hub_mbt_test.rs::hub_replays_the_runs
@@ -398,157 +403,212 @@ scenarios:
     - crates/stream/kernel/tests/partition_hub_spec.rs::a_consumer_that_left_before_it_was_attached_takes_its_waiting_elements
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:1403-1430
+  SCN-SHB-018:
+    quint_runs:
+    - broadcast_hub_internals::startsAfterTwoConsumersTest
+    quint_invariants:
+    - broadcast_hub_internals::keepsTheContract
+    quint_actions:
+    - broadcast_hub_internals::hubStarts
+    - broadcast_hub_internals::consumerJoins
+    - broadcast_hub_internals::consumerHandles
+    - broadcast_hub_internals::hubHandles
+    - broadcast_hub_internals::producerGives
+    - broadcast_hub_internals::consumerAsks
+    mbt_replays: [mbt-replays/stream-broadcast-hub.json]
+    rust_tests:
+    - crates/stream/kernel/tests/quint_replays/broadcast_hub_mbt_test.rs::broadcast_hub_replays_the_runs
+    - crates/stream/testkit/tests/hub_spec.rs::broadcast_all_elements_to_all_consumers
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:612-618
+    - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:671-674
 negative_control_runs:
-  bugAdmitWhileDrainingTest:
+  hub::bugAdmitWhileDrainingTest:
     ears_ids:
     - EARS-SHB-001
     breaks:
-    - mergeNoAdmissionWhileDraining
+    - hub::mergeNoAdmissionWhileDraining
     mbt_replays: [mbt-replays/stream-hub-mutants.json]
-  bugAdmitAfterProducerSwapWhileDrainingTest:
+  hub::bugAdmitAfterProducerSwapWhileDrainingTest:
     ears_ids:
     - EARS-SHB-001
     breaks:
-    - mergeNoAdmissionWhileDraining
+    - hub::mergeNoAdmissionWhileDraining
     mbt_replays: [mbt-replays/stream-hub-mutants.json]
-  bugStopLeavesQueuedRegisterTest:
+  hub::bugStopLeavesQueuedRegisterTest:
     ears_ids:
     - EARS-SHB-002
     breaks:
-    - mergeStopCancelsProducers
+    - hub::mergeStopCancelsProducers
     mbt_replays: [mbt-replays/stream-hub-mutants.json]
-  bugDrainCompletesWithBufferedTest:
+  hub::bugDrainCompletesWithBufferedTest:
     ears_ids:
     - EARS-SHB-003
     breaks:
-    - mergeDrainCompletesWhenEmpty
+    - hub::mergeDrainCompletesWhenEmpty
     mbt_replays: [mbt-replays/stream-hub-mutants.json]
-  bugPushWithoutDemandTest:
+  hub::bugPushWithoutDemandTest:
     ears_ids:
     - EARS-SHB-012
     breaks:
-    - mergeProducerBufferBounded
+    - hub::mergeProducerBufferBounded
     mbt_replays: [mbt-replays/stream-hub-mutants.json]
-  bugDemandAfterEveryReadTest:
+  hub::bugDemandAfterEveryReadTest:
     ears_ids:
     - EARS-SHB-012
     breaks:
-    - mergeDemandAccounted
+    - hub::mergeDemandAccounted
     mbt_replays: [mbt-replays/stream-hub-mutants.json]
-  bugDemandToOtherProducerTest:
+  hub::bugDemandToOtherProducerTest:
     ears_ids:
     - EARS-SHB-012
     breaks:
-    - mergeDemandAccounted
+    - hub::mergeDemandAccounted
     mbt_replays: [mbt-replays/stream-hub-mutants.json]
-  bugPublishBeyondBufferTest:
-    ears_ids:
-    - EARS-SHB-004
-    breaks:
-    - broadcastBufferBounded
-    mbt_replays: [mbt-replays/stream-hub-mutants.json]
-  bugHeadPassesSlowConsumerTest:
-    ears_ids:
-    - EARS-SHB-005
-    breaks:
-    - broadcastNoGap
-    mbt_replays: [mbt-replays/stream-hub-mutants.json]
-  bugCloseSkipsPendingRegistrationTest:
-    ears_ids:
-    - EARS-SHB-006
-    breaks:
-    - broadcastClosedNotifiesConsumers
-    mbt_replays: [mbt-replays/stream-hub-mutants.json]
-  bugInitializeUnderLockTest:
-    ears_ids:
-    - EARS-SHB-007
-    breaks:
-    - broadcastNoCallbackUnderLock
-    mbt_excluded_reason: the hub runs every registration in one closed LockCell section, so a lock held across a replay step is unobservable; the syn-check lock-callback rule and the re-entrant on_initialize callback in hub_mbt_test.rs cover it instead.
-  bugPartitionIgnoresBackpressureTest:
+  hub::bugPartitionIgnoresBackpressureTest:
     ears_ids:
     - EARS-SHB-008
     breaks:
-    - partitionBufferBounded
+    - hub::partitionBufferBounded
     mbt_replays: [mbt-replays/stream-hub-mutants.json]
-  bugRouteToUnregisteredTest:
+  hub::bugRouteToUnregisteredTest:
     ears_ids:
     - EARS-SHB-009
     breaks:
-    - partitionRoutesOnlyToActive
+    - hub::partitionRoutesOnlyToActive
     mbt_replays: [mbt-replays/stream-hub-mutants.json]
-  bugPartitionCloseSkipsConsumerTest:
+  hub::bugPartitionCloseSkipsConsumerTest:
     ears_ids:
     - EARS-SHB-010
     breaks:
-    - partitionClosedNotifiesConsumers
+    - hub::partitionClosedNotifiesConsumers
     mbt_replays: [mbt-replays/stream-hub-mutants.json]
-  bugPartitionFinishDropsBufferedTest:
+  hub::bugPartitionFinishDropsBufferedTest:
     ears_ids:
     - EARS-SHB-011
     breaks:
-    - partitionElementsAccounted
+    - hub::partitionElementsAccounted
     mbt_replays: [mbt-replays/stream-hub-mutants.json]
-  bugWaitingSkipsPartitionerTest:
+  hub::bugWaitingSkipsPartitionerTest:
     ears_ids:
     - EARS-SHB-009
     breaks:
-    - partitionFollowsPartitioner
+    - hub::partitionFollowsPartitioner
     mbt_replays: [mbt-replays/stream-hub-mutants.json]
-  bugUnknownConsumerDropsTest:
+  hub::bugUnknownConsumerDropsTest:
     ears_ids:
     - EARS-SHB-014
     breaks:
-    - partitionFollowsPartitioner
+    - hub::partitionFollowsPartitioner
     mbt_replays: [mbt-replays/stream-hub-mutants.json]
-  bugStartsTooEarlyTest:
+  hub::bugStartsTooEarlyTest:
     ears_ids:
     - EARS-SHB-015
     breaks:
-    - partitionStartsWithEnoughConsumers
+    - hub::partitionStartsWithEnoughConsumers
     mbt_replays: [mbt-replays/stream-hub-mutants.json]
-  bugLeaverIsNotCountedTest:
+  hub::bugLeaverIsNotCountedTest:
     ears_ids:
     - EARS-SHB-015
     breaks:
-    - partitionCountsEveryRegistration
+    - hub::partitionCountsEveryRegistration
     mbt_replays: [mbt-replays/stream-hub-mutants.json]
-  bugVanishedProducerStaysLiveTest:
+  hub::bugVanishedProducerStaysLiveTest:
     ears_ids:
     - EARS-SHB-016
     breaks:
-    - vanishedPeersAreForgotten
+    - hub::vanishedPeersAreForgotten
     mbt_replays: [mbt-replays/stream-hub-mutants.json]
-  bugVanishedConsumerHoldsBroadcastHeadTest:
+  hub::bugVanishedConsumerKeepsPartitionQueueTest:
     ears_ids:
     - EARS-SHB-016
     breaks:
-    - vanishedPeersAreForgotten
+    - hub::vanishedPeersAreForgotten
     mbt_replays: [mbt-replays/stream-hub-mutants.json]
-  bugVanishedConsumerKeepsPartitionQueueTest:
+  hub::bugVanishedMergeHubLeavesProducerTest:
+    ears_ids:
+    - EARS-SHB-017
+    breaks:
+    - hub::mergeStopCancelsProducers
+    mbt_replays: [mbt-replays/stream-hub-mutants.json]
+  hub::bugVanishedPartitionHubLeavesConsumerTest:
+    ears_ids:
+    - EARS-SHB-017
+    breaks:
+    - hub::partitionClosedNotifiesConsumers
+    mbt_replays: [mbt-replays/stream-hub-mutants.json]
+  broadcast_hub_internals::bugLosesTheWakeupTest:
+    ears_ids:
+    - EARS-SHB-005
+    breaks:
+    - broadcast_hub_internals::keepsTheContract
+    mbt_replays: [mbt-replays/stream-broadcast-hub-mutants.json]
+  broadcast_hub_internals::bugStaysOpenWithoutConsumersTest:
+    ears_ids:
+    - EARS-SHB-006
+    breaks:
+    - broadcast_hub_internals::keepsTheContract
+    mbt_replays: [mbt-replays/stream-broadcast-hub-mutants.json]
+  broadcast_hub_internals::bugStaysOpenAfterTheLastConsumerTest:
+    ears_ids:
+    - EARS-SHB-006
+    breaks:
+    - broadcast_hub_internals::keepsTheContract
+    mbt_replays: [mbt-replays/stream-broadcast-hub-mutants.json]
+  broadcast_hub_internals::bugReportsEveryReadTest:
+    ears_ids:
+    - EARS-SHB-007
+    breaks:
+    - broadcast_hub_internals::keepsTheContract
+    mbt_replays: [mbt-replays/stream-broadcast-hub-mutants.json]
+  broadcast_hub_internals::bugStartsAtOnceTest:
+    ears_ids:
+    - EARS-SHB-018
+    breaks:
+    - broadcast_hub_internals::keepsTheContract
+    mbt_replays: [mbt-replays/stream-broadcast-hub-mutants.json]
+  broadcast_hub_internals::bugPassesTheSlowestTest:
+    ears_ids:
+    - EARS-SHB-005
+    breaks:
+    - broadcast_hub_internals::keepsTheContract
+    mbt_replays: [mbt-replays/stream-broadcast-hub-mutants.json]
+  broadcast_hub_internals::bugStartsAtTheNewestTest:
+    ears_ids:
+    - EARS-SHB-005
+    breaks:
+    - broadcast_hub_internals::keepsTheContract
+    mbt_replays: [mbt-replays/stream-broadcast-hub-mutants.json]
+  broadcast_hub_internals::bugKeepsWhatTheLastReadTest:
+    ears_ids:
+    - EARS-SHB-005
+    breaks:
+    - broadcast_hub_internals::keepsTheContract
+    mbt_replays: [mbt-replays/stream-broadcast-hub-mutants.json]
+  broadcast_hub_internals::bugForgetsTheDetachedTest:
     ears_ids:
     - EARS-SHB-016
     breaks:
-    - vanishedPeersAreForgotten
-    mbt_replays: [mbt-replays/stream-hub-mutants.json]
-  bugVanishedMergeHubLeavesProducerTest:
+    - broadcast_hub_internals::keepsNoLeaver
+    mbt_replays: [mbt-replays/stream-broadcast-hub-mutants.json]
+  broadcast_hub_internals::bugForgetsThePendingTest:
     ears_ids:
-    - EARS-SHB-017
+    - EARS-SHB-006
     breaks:
-    - mergeStopCancelsProducers
-    mbt_replays: [mbt-replays/stream-hub-mutants.json]
-  bugVanishedBroadcastHubLeavesConsumerTest:
+    - broadcast_hub_internals::keepsTheContract
+    mbt_replays: [mbt-replays/stream-broadcast-hub-mutants.json]
+  broadcast_hub_internals::bugMarksTheEndWhileFullTest:
     ears_ids:
-    - EARS-SHB-017
+    - EARS-SHB-004
     breaks:
-    - broadcastClosedNotifiesConsumers
-    mbt_replays: [mbt-replays/stream-hub-mutants.json]
-  bugVanishedPartitionHubLeavesConsumerTest:
+    - broadcast_hub_internals::staysInTheBuffer
+    mbt_replays: [mbt-replays/stream-broadcast-hub-mutants.json]
+  broadcast_hub_internals::bugLosesTheWaitingEndTest:
     ears_ids:
-    - EARS-SHB-017
+    - EARS-SHB-006
     breaks:
-    - partitionClosedNotifiesConsumers
-    mbt_replays: [mbt-replays/stream-hub-mutants.json]
+    - broadcast_hub_internals::keepsTheContract
+    mbt_replays: [mbt-replays/stream-broadcast-hub-mutants.json]
 source_cases:
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/HubSpec.scala
   case: work in the happy case

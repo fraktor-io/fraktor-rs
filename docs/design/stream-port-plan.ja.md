@@ -303,7 +303,7 @@ Rust の形：switch は `Arc` の共有の状態（スレッドの境目）。`
 
 原典：`MergeHub`（`scaladsl/Hub.scala:189`）、`BroadcastHub`（`:540`）、`PartitionHub`（`:1003`）は、原子的な参照の上の状態と、生産者・消費者ごとの非同期の callback で動く。
 
-Rust の形：共有の状態は `Arc` と stream の閉区間のロックにし、知らせはロックの外で callback に渡す。原典の CAS の順序が観察できる振る舞い（消費者の加わる時点と、どの要素から届くか）に効くので、段8で `.qnt` を先に書いてから形を決める。
+Rust の形：`BroadcastHub` は Pekko と同じく、非同期の callback をやり取りする 2 種類の stage で作る。車輪（wheel）と先頭の位置はハブの stage だけが持ち、共有するのは登録の一覧とハブの終わり方、消費者が読む環状バッファだけである（`crates/stream/bundle/specs/broadcast_hub_internals.qnt`）。`MergeHub` と `PartitionHub` は、まだすべての状態を `Arc` と stream の閉区間のロックに置き、知らせはロックの外で callback に渡す。原典の CAS の順序が観察できる振る舞い（消費者の加わる時点と、どの要素から届くか）に効くので、段8で `.qnt` を先に書いてから形を決める。
 
 ### 2.14 SubFlow
 
@@ -339,7 +339,7 @@ Rust の形：島の actor は shell の `Vec` を持ち、子の shell は acto
 | 要素に `Sync` を課さずに島の境目を越えられるか（actor の `Message` は `Send + Sync`） | 確かめていない | 段3。課さないなら、境目のメッセージに要素を `Send` だけの入れ物で包む形を試す |
 | 型を消した materialized value のスタックで、`Keep` の合成と `mapMaterializedValue` が原典の順になること | 確かめていない | 段3の `GraphMatValueSpec`・`TraversalBuilderSpec` |
 | std の `catch` で利用者の関数の panic を decider に渡し、`Resume` で次の要素へ進めること | 確かめていない | 段4の `FlowSupervisionSpec` |
-| `MergeHub`・`BroadcastHub` の原子的な状態をロックで写したときに、観察できる順序が変わらないこと | 確かめていない | 段8で `.qnt` を先に書く |
+| `MergeHub`・`PartitionHub` の原子的な状態をロックで写したときに、観察できる順序が変わらないこと | 確かめていない | 段8で `.qnt` を先に書く |
 
 ---
 
