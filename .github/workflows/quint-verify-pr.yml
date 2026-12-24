@@ -16,8 +16,8 @@ on:
       - reopened
       - ready_for_review
     paths:
-      - 'crates/**/specs/*.qnt'
-      - 'tools/**/specs/*.qnt'
+      - 'crates/**/specs/**/*.qnt'
+      - 'tools/**/specs/**/*.qnt'
       - 'quint-verify/*.json'
       - 'scripts/quint_pr_changed.py'
       - 'scripts/quint_time_margin.py'

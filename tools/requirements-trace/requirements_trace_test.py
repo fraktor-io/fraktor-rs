@@ -1351,6 +1351,20 @@ class BetaSpec extends BaseSpec("Beta") {}
         self.assertEqual(sym.invariants, {"nonNeg", "bounded"})
         self.assertEqual(sym.actions, {"create"})
 
+    def test_nested_spec_kind_subdir_is_valid_quint_spec(self):
+        from trace_rules import is_valid_quint_spec
+
+        tree = Tree(self.fx.root)
+        self.assertTrue(
+            is_valid_quint_spec(tree, "crates/x/specs/interface/mini_contract.qnt", {"crates/x"})
+        )
+        self.assertTrue(
+            is_valid_quint_spec(tree, "crates/x/specs/impl/mini_impl.qnt", {"crates/x"})
+        )
+        self.assertFalse(
+            is_valid_quint_spec(tree, "crates/x/specs/.hidden/mini.qnt", {"crates/x"})
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -237,28 +237,49 @@ fn rows(fields: &[String], projection: &Projection, run: &str, steps: &[String],
   Ok(format!("\"{run}\":[{}]", rows.join(",")))
 }
 
-fn spec_copy(spec_path: &str, source: &str) -> Result<(tempfile::TempDir, PathBuf)> {
-  let dir = tempfile::tempdir()?;
-  let file = Path::new(spec_path).file_name().ok_or("missing spec")?;
-  let spec = dir.path().join(file);
-  fs::write(&spec, source)?;
-  let parent = Path::new(spec_path).parent().unwrap_or(Path::new(""));
-  let parent = if parent.as_os_str().is_empty() { Path::new(".") } else { parent };
-  if let Ok(entries) = fs::read_dir(parent) {
+fn link_qnt_tree(src_root: &Path, dst_root: &Path, skip: &Path) -> Result<()> {
+  if let Ok(entries) = fs::read_dir(src_root) {
     for entry in entries.flatten() {
-      let sibling = entry.path();
-      if sibling.extension().is_some_and(|e| e == "qnt") && sibling.file_name() != Some(file) {
-        let name = sibling.file_name().ok_or("invalid spec sibling name")?;
-        let target = dir.path().join(name);
+      let src = entry.path();
+      let name = entry.file_name();
+      if name.to_string_lossy().starts_with('.') {
+        continue;
+      }
+      let dst = dst_root.join(&name);
+      if src.is_dir() {
+        fs::create_dir_all(&dst)?;
+        link_qnt_tree(&src, &dst, skip)?;
+      } else if src.extension().is_some_and(|e| e == "qnt") && dst != skip {
         #[cfg(unix)]
-        std::os::unix::fs::symlink(fs::canonicalize(&sibling)?, &target)?;
+        std::os::unix::fs::symlink(fs::canonicalize(&src)?, &dst)?;
         #[cfg(not(unix))]
         {
-          fs::copy(&sibling, &target)?;
+          fs::copy(&src, &dst)?;
         }
       }
     }
   }
+  Ok(())
+}
+
+fn spec_copy(spec_path: &str, source: &str) -> Result<(tempfile::TempDir, PathBuf)> {
+  let dir = tempfile::tempdir()?;
+  let spec_p = Path::new(spec_path);
+  let normalized = spec_path.replace('\\', "/");
+  let (specs_root, rel_in_specs) = if let Some((prefix, rel)) = normalized.rsplit_once("/specs/") {
+    (PathBuf::from(prefix).join("specs"), PathBuf::from(rel))
+  } else {
+    let parent = spec_p.parent().unwrap_or(Path::new(""));
+    let parent = if parent.as_os_str().is_empty() { Path::new(".") } else { parent };
+    let file = spec_p.file_name().ok_or("missing spec")?;
+    (parent.to_path_buf(), PathBuf::from(file))
+  };
+  let spec = dir.path().join(&rel_in_specs);
+  if let Some(parent) = spec.parent() {
+    fs::create_dir_all(parent)?;
+  }
+  fs::write(&spec, source)?;
+  link_qnt_tree(&specs_root, dir.path(), &spec)?;
   Ok((dir, spec))
 }
 

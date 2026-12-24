@@ -168,9 +168,44 @@ pub(crate) struct ModelEntry {
   spec: String,
 }
 
+fn resolve_model_spec_path(model: &str) -> PathBuf {
+  if model.ends_with(".qnt") || model.contains('/') {
+    return PathBuf::from(model);
+  }
+  let candidates = [
+    format!("../../crates/actor/kernel/specs/impl/{model}_impl.qnt"),
+    format!("../../crates/actor/kernel/specs/impl/{model}.qnt"),
+    format!("../../crates/actor/kernel/specs/boundary/{model}_boundary.qnt"),
+    format!("../../crates/actor/kernel/specs/boundary/{model}.qnt"),
+    format!("../../crates/actor/kernel/specs/interface/{model}_contract.qnt"),
+    format!("../../crates/actor/kernel/specs/interface/{model}.qnt"),
+    format!("../../crates/actor/kernel/specs/{model}.qnt"),
+    format!("../../crates/actor/bundle/specs/impl/{model}_impl.qnt"),
+    format!("../../crates/actor/bundle/specs/impl/{model}.qnt"),
+    format!("../../crates/actor/bundle/specs/boundary/{model}_boundary.qnt"),
+    format!("../../crates/actor/bundle/specs/boundary/{model}.qnt"),
+    format!("../../crates/actor/bundle/specs/interface/{model}_contract.qnt"),
+    format!("../../crates/actor/bundle/specs/interface/{model}.qnt"),
+    format!("../../crates/actor/bundle/specs/{model}.qnt"),
+  ];
+  candidates
+    .into_iter()
+    .map(PathBuf::from)
+    .find(|path| path.is_file())
+    .unwrap_or_else(|| PathBuf::from(format!("../../crates/actor/bundle/specs/{model}.qnt")))
+}
+
 impl ModelEntry {
   pub(crate) fn new(model: &str, main: &str, params: &str, mutation: Option<(&str, &str)>) -> Self {
-    let source = fs::read_to_string(format!("../../crates/actor/bundle/specs/{model}.qnt")).expect("read the model");
+    let spec_path = resolve_model_spec_path(model);
+    let stem = spec_path.file_stem().and_then(|s| s.to_str()).unwrap_or(model);
+    let model_name = stem
+      .strip_suffix("_impl")
+      .or_else(|| stem.strip_suffix("_boundary"))
+      .or_else(|| stem.strip_suffix("_contract"))
+      .unwrap_or(stem);
+    let source =
+      fs::read_to_string(&spec_path).unwrap_or_else(|err| panic!("read the model {}: {err}", spec_path.display()));
     let text = match mutation {
       | Some((from, to)) => {
         assert_eq!(source.matches(from).count(), 1, "the mutation names one place in {model}.qnt");
@@ -178,13 +213,16 @@ impl ModelEntry {
       },
       | None => source,
     };
-    let dir = TempDir::new(&format!("fraktor-actor-mbt-{model}"));
+    let dir = TempDir::new(&format!("fraktor-actor-mbt-{stem}"));
     let model_dir = dir.path().join("model");
     fs::create_dir(&model_dir).expect("create the model directory");
-    fs::write(model_dir.join(format!("{model}.qnt")), text).expect("copy the model");
-    let entry = dir.path().join(format!("{model}.qnt"));
-    fs::write(&entry, format!("module {main} {{\n  import {model}_model({params}).* from \"./model/{model}\"\n}}\n"))
-      .expect("write the entry module");
+    fs::write(model_dir.join(format!("{stem}.qnt")), text).expect("copy the model");
+    let entry = dir.path().join(format!("{stem}.qnt"));
+    fs::write(
+      &entry,
+      format!("module {main} {{\n  import {model_name}_model({params}).* from \"./model/{stem}\"\n}}\n"),
+    )
+    .expect("write the entry module");
     let spec = entry.to_str().expect("a UTF-8 temporary path").to_string();
     Self { _dir: dir, spec }
   }

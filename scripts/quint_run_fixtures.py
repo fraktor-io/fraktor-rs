@@ -90,11 +90,28 @@ def links(source: str, step: str) -> list[str]:
 def spec_copy(fixture: Fixture, source: str):
     """`source` as the fixture's spec in a temporary directory, beside links to the specs it may import."""
     with tempfile.TemporaryDirectory() as out:
-        spec = Path(out, Path(fixture.spec).name)
-        spec.write_text(source)
-        for sibling in (ROOT / fixture.spec).parent.glob("*.qnt"):
-            if sibling.name != spec.name:
-                Path(out, sibling.name).symlink_to(sibling)
+        out_root = Path(out)
+        normalized = fixture.spec.replace("\\", "/")
+        if "/specs/" in normalized:
+            prefix, rel_in_specs = normalized.rsplit("/specs/", 1)
+            specs_root = ROOT / prefix / "specs"
+            spec = out_root / rel_in_specs
+            spec.parent.mkdir(parents=True, exist_ok=True)
+            spec.write_text(source)
+            for sibling in specs_root.rglob("*.qnt"):
+                rel_parts = sibling.relative_to(specs_root).parts
+                if any(part.startswith(".") for part in rel_parts):
+                    continue
+                target = out_root / sibling.relative_to(specs_root)
+                if target != spec:
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    target.symlink_to(sibling)
+        else:
+            spec = out_root / Path(fixture.spec).name
+            spec.write_text(source)
+            for sibling in (ROOT / fixture.spec).parent.glob("*.qnt"):
+                if sibling.name != spec.name:
+                    (out_root / sibling.name).symlink_to(sibling)
         yield spec
 
 

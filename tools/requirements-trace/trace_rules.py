@@ -120,11 +120,11 @@ class Context:
         return Finding(rule, self.domain.name, key, message)
 
 
-QUINT_SPECS = re.compile(r"crates/(?:[^/]+/)*specs/[^/]+\.qnt")
+QUINT_SPECS = re.compile(r"crates/(?:[^/]+/)*specs/(?:[^/.][^/]*/)*[^/.][^/]*\.qnt")
 
 
 def is_valid_quint_spec(tree: Tree, spec: str, crate_dirs: set[str] | None = None) -> bool:
-    """Return True if `spec` is `<workspace-crate>/specs/<name>.qnt`."""
+    """Return True if `spec` is `<workspace-crate>/specs/**/<name>.qnt`."""
     if not QUINT_SPECS.fullmatch(spec):
         return False
     crate_dir = spec.rsplit("/specs/", 1)[0]
@@ -164,7 +164,7 @@ def check_load(ctx: Context) -> Iterator[Finding]:
             "quint-symbol",
             key,
             f"quint.spec {spec!r} は scripts/quint-check-specs.sh が流す "
-            "crates/*/specs/*.qnt の外にあり、結んだ run を CI の quint test が見ない",
+            "crates/**/specs/**/*.qnt の外にあり、結んだ run を CI の quint test が見ない",
         )
 
 
