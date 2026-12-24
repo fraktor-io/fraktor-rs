@@ -43,6 +43,7 @@ use fraktor_actor_kernel::kernel::{
 use fraktor_actor_kernel_domain::actor::Address;
 use fraktor_actor_typed::{
   actor_ref::ActorRef,
+  adapter::typed::TypedActorRefOps,
   behavior::{
     poison_pill::{PoisonPill, PoisonPillInterceptor},
     Behavior, Behaviors, Signal,
@@ -112,7 +113,38 @@ fn send_to_dead_letters_delivers_dead_letter_in_real_system() {
   }));
 
   actor.tell("lost".to_owned());
-  let _letter = dead_letters.receive_message();
+  let letter = dead_letters.receive_message();
+  assert_eq!(letter.sender(), &kit.system().classic().dead_letters());
+  assert_eq!(letter.recipient(), &actor.to_classic().expect("real system actor has a classic ref"));
+  kit.shutdown_test_kit();
+}
+
+// `StashBufferImpl.scala:255-261`: stashed messages remaining when unstash
+// stops the actor are sent to dead letters with `dead_letters` as sender and
+// `self` as recipient.
+#[test]
+fn stash_remainder_dead_letter_uses_dead_letters_as_sender() {
+  let mut kit = ActorTestKit::new("StashRemainderDeadLetterSender");
+  let dead_letters = kit.create_dead_letter_probe();
+
+  let actor = kit.spawn(Behaviors::with_stash(4, |stash| {
+    Behaviors::receive(move |ctx, message: String| {
+      if message == "go" {
+        stash.unstash_all(ctx, Behaviors::receive_message(|_: String| Behaviors::stopped()))
+      } else {
+        stash.stash(message);
+        Behaviors::same()
+      }
+    })
+  }));
+
+  actor.tell("first".to_owned());
+  actor.tell("second".to_owned());
+  actor.tell("go".to_owned());
+  let letter = dead_letters.receive_message();
+  assert_eq!(letter.sender(), &kit.system().classic().dead_letters());
+  assert_eq!(letter.recipient(), &actor.to_classic().expect("real system actor has a classic ref"));
+  assert_eq!(letter.with_message(|msg: &String| msg.clone()), Some("second".to_owned()));
   kit.shutdown_test_kit();
 }
 

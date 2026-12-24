@@ -201,7 +201,7 @@ impl World {
       }
       if letter.message().is::<SupervisorSignal>() {
         record(&log, "reportedSignal");
-      } else if letter.sender() == &recipient {
+      } else if letter.sender() == &dead_letters {
         let typed = DeadLetter::from_classic(letter.clone());
         record(&log, &typed.with_message::<String, _>(Clone::clone).unwrap_or_default());
       } else {
