@@ -1156,7 +1156,7 @@ def routing.route
     | routing.Event.Dispatch => ok routing.Runner.LeanPool
 
 /-- [workflows_domain::short_checks::short_checks_job_runs]:
-    Source: 'workflows-domain/src/short_checks.rs', lines 55:0-57:1
+    Source: 'workflows-domain/src/short_checks.rs', lines 52:0-54:1
     Visibility: public -/
 def short_checks.short_checks_job_runs
   (sel : short_checks.ShortCheckSelection) : Result Bool := do
@@ -1165,24 +1165,12 @@ def short_checks.short_checks_job_runs
   else
     if sel.execution_host_link
     then ok true
-    else
-      if sel.embedded_link
-      then ok true
-      else if sel.fsm_timer_scan
-           then ok true
-           else ok sel.condition_one
-
-/-- [workflows_domain::short_checks::coverage_build_needed]:
-    Source: 'workflows-domain/src/short_checks.rs', lines 60:0-62:1
-    Visibility: public -/
-def short_checks.coverage_build_needed
-  (sel : short_checks.ShortCheckSelection) : Result Bool := do
-  if sel.fsm_timer_scan
-  then ok true
-  else ok sel.condition_one
+    else if sel.embedded_link
+         then ok true
+         else ok sel.condition_one
 
 /-- [workflows_domain::short_checks::check_step_outcome]:
-    Source: 'workflows-domain/src/short_checks.rs', lines 65:0-81:1
+    Source: 'workflows-domain/src/short_checks.rs', lines 57:0-73:1
     Visibility: public -/
 def short_checks.check_step_outcome
   (selected : Bool) (outcome : short_checks.StepOutcome)
@@ -1208,7 +1196,7 @@ def short_checks.check_step_outcome
     | short_checks.StepOutcome.Missing => ok none
 
 /-- [workflows_domain::short_checks::short_checks_complete]:
-    Source: 'workflows-domain/src/short_checks.rs', lines 85:0-114:1
+    Source: 'workflows-domain/src/short_checks.rs', lines 77:0-103:1
     Visibility: public -/
 def short_checks.short_checks_complete
   (sel : short_checks.ShortCheckSelection)
@@ -1249,25 +1237,18 @@ def short_checks.short_checks_complete
                 short_checks.ShortChecksVerdict.EmbeddedLinkIncomplete
             match o5 with
             | none =>
-              let b ← short_checks.coverage_build_needed sel
               let o6 ←
-                short_checks.check_step_outcome b out.coverage_build
+                short_checks.check_step_outcome sel.condition_one
+                  out.coverage_build
                   short_checks.ShortChecksVerdict.CoverageBuildIncomplete
               match o6 with
               | none =>
                 let o7 ←
-                  short_checks.check_step_outcome sel.fsm_timer_scan
-                    out.fsm_timer_scan
-                    short_checks.ShortChecksVerdict.FsmTimerScanIncomplete
+                  short_checks.check_step_outcome sel.condition_one
+                    out.condition_one
+                    short_checks.ShortChecksVerdict.ConditionOneIncomplete
                 match o7 with
-                | none =>
-                  let o8 ←
-                    short_checks.check_step_outcome sel.condition_one
-                      out.condition_one
-                      short_checks.ShortChecksVerdict.ConditionOneIncomplete
-                  match o8 with
-                  | none => ok short_checks.ShortChecksVerdict.Pass
-                  | some v => ok v
+                | none => ok short_checks.ShortChecksVerdict.Pass
                 | some v => ok v
               | some v => ok v
             | some v => ok v

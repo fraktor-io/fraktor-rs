@@ -52,7 +52,6 @@ JOBS: dict[str, Inputs] = {
     "condition-one-coverage": Inputs(
         KERNEL_SOURCE_TESTS.crates, (*KERNEL_SOURCE_TESTS.paths, "scripts/condition_one_coverage.py")
     ),
-    "fsm-timer-scan-coverage": KERNEL_SOURCE_TESTS,
     # The model compiles the files of the two counters with #[path], not the kernel crate.
     "id-allocator": Inputs(
         paths=(

@@ -24,7 +24,6 @@ shlex = "2"
 tempfile = "3"
 workflows-domain = { path = "../workflows-domain" }
 coverage-domain = { path = "../coverage-domain" }
-fsm-timer-scan-domain = { path = "../fsm-timer-scan-domain" }
 md-5 = "0.10.6"
 ledger-scala-cases-domain = { path = "../ledger-scala-cases-domain" }
 md-links-domain = { path = "../md-links-domain" }

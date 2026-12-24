@@ -80,11 +80,11 @@ def markdown_embed_problems(rs_path: str, text: str) -> tuple[int, list[str]]:
 
 
 class SelectPrCiJobsSafeSkipTests(unittest.TestCase):
-    def test_examples_only_skips_all_six(self) -> None:
+    def test_examples_only_skips_all_heavy_jobs(self) -> None:
         result = mod.select_pr_ci_jobs("pull_request", ["examples/examples/classic_timers.rs", "examples/README.md"])
         self.assertEqual(result, ALL_FALSE)
 
-    def test_docs_and_specs_and_ledger_only_skips_all_six(self) -> None:
+    def test_docs_and_specs_and_ledger_only_skips_all_heavy_jobs(self) -> None:
         files = [
             "docs/guides/testing-and-verification.md",
             "specs/requirements/substream_lifecycle/ears.yaml",
@@ -96,7 +96,7 @@ class SelectPrCiJobsSafeSkipTests(unittest.TestCase):
         ]
         self.assertEqual(mod.select_pr_ci_jobs("pull_request", files), ALL_FALSE)
 
-    def test_stream_crates_and_lean_only_skips_all_six(self) -> None:
+    def test_stream_crates_and_lean_only_skips_all_heavy_jobs(self) -> None:
         files = [
             "crates/stream/testkit/src/lib.rs",
             "crates/stream/typed/src/lib.rs",
@@ -104,16 +104,16 @@ class SelectPrCiJobsSafeSkipTests(unittest.TestCase):
         ]
         self.assertEqual(mod.select_pr_ci_jobs("pull_request", files), ALL_FALSE)
 
-    def test_stream_kernel_runs_no_std_reentry_and_skips_other_five(self) -> None:
+    def test_stream_kernel_runs_no_std_reentry_and_skips_other_heavy_jobs(self) -> None:
         # tools/no-std-reentry-verify/Cargo.toml directly depends on fraktor-stream-kernel.
         files = ["crates/stream/kernel/src/lib.rs", "crates/stream/kernel-domain/src/attributes.rs"]
         self.assertEqual(mod.select_pr_ci_jobs("pull_request", files), _only("no-std-reentry"))
 
-    def test_testkit_typed_only_skips_all_six(self) -> None:
+    def test_testkit_typed_only_skips_all_heavy_jobs(self) -> None:
         files = ["crates/actor/testkit-typed/src/logging_test_kit/logging_event.rs"]
         self.assertEqual(mod.select_pr_ci_jobs("pull_request", files), ALL_FALSE)
 
-    def test_config_crates_skip_all_six_and_are_not_docs_only(self) -> None:
+    def test_config_crates_skip_all_heavy_jobs_and_are_not_docs_only(self) -> None:
         files = [
             "crates/config/domain/src/lib.rs",
             "crates/fraktor-config-port/src/lib.rs",
@@ -146,12 +146,12 @@ class SelectPrCiJobsSafeSkipTests(unittest.TestCase):
     def test_config_like_unknown_crate_fails_closed(self) -> None:
         self.assertEqual(mod.select_pr_ci_jobs("pull_request", ["crates/fraktor-configfoo/src/lib.rs"]), ALL_TRUE)
 
-    def test_actor_typed_only_runs_no_std_reentry_and_skips_other_five(self) -> None:
+    def test_actor_typed_only_runs_no_std_reentry_and_skips_other_heavy_jobs(self) -> None:
         # tools/no-std-reentry-verify/Cargo.toml directly depends on fraktor-actor-typed.
         files = ["crates/actor/typed/src/behavior.rs"]
         self.assertEqual(mod.select_pr_ci_jobs("pull_request", files), _only("no-std-reentry"))
 
-    def test_mbt_replay_for_quint_skips_all_six(self) -> None:
+    def test_mbt_replay_for_quint_skips_all_heavy_jobs(self) -> None:
         reader = lambda _p: json.dumps({"job": "quint", "source": "crates/stream/kernel/src/lib.rs"})
         result = mod.select_pr_ci_jobs(
             "pull_request", ["mbt-replays/stream-substream-lifecycle.json"], read_file=reader
@@ -177,7 +177,7 @@ class SelectPrCiJobsSafeSkipTests(unittest.TestCase):
         )
         self.assertEqual(
             mod.select_pr_ci_jobs("pull_request", ["crates/actor/bundle/tests/death_watch_traces.json"]),
-            _only("embedded-link-check", "kernel-no-std", "fsm-timer-scan-coverage", "condition-one-coverage"),
+            _only("embedded-link-check", "kernel-no-std", "condition-one-coverage"),
         )
 
     def test_mixed_stream_and_website_pr_skips_heavy_jobs_but_is_not_docs_only(self) -> None:
@@ -191,7 +191,7 @@ class SelectPrCiJobsSafeSkipTests(unittest.TestCase):
         )
         self.assertEqual(
             mod.select_pr_ci_jobs("pull_request", ["tools/kernel-source-tests/Cargo.toml"]),
-            _only("kernel-no-std", "fsm-timer-scan-coverage", "condition-one-coverage"),
+            _only("kernel-no-std", "condition-one-coverage"),
         )
         self.assertEqual(
             mod.select_pr_ci_jobs("pull_request", ["tools/embedded-link-check/check.py"]), _only("embedded-link-check")
@@ -203,7 +203,7 @@ class SelectPrCiJobsSafeSkipTests(unittest.TestCase):
 
 
 class SelectPrCiJobsFailClosedTests(unittest.TestCase):
-    def test_global_fail_closed_paths_enable_all_six(self) -> None:
+    def test_global_fail_closed_paths_enable_all_heavy_jobs(self) -> None:
         fail_closed_paths = [
             "Cargo.toml",
             "Cargo.lock",
@@ -240,7 +240,7 @@ class SelectPrCiJobsFailClosedTests(unittest.TestCase):
                     self.assertEqual(mod.select_pr_ci_jobs("merge_group", paths, base_ref=base_ref), expected)
         self.assertNotEqual(mod.select_pr_ci_jobs("merge_group", ["tools/lean/Demo.lean"]), ALL_TRUE)
 
-    def test_other_events_enable_all_six_when_not_docs_only(self) -> None:
+    def test_other_events_enable_all_heavy_jobs_when_not_docs_only(self) -> None:
         for event in ("push", "workflow_dispatch", ""):
             with self.subTest(event=event):
                 self.assertEqual(mod.select_pr_ci_jobs(event, ["crates/stream/kernel/src/lib.rs"]), ALL_TRUE)
@@ -248,12 +248,12 @@ class SelectPrCiJobsFailClosedTests(unittest.TestCase):
             with self.subTest(event=event):
                 self.assertEqual(mod.select_pr_ci_jobs(event, ["docs/guide.md"]), ALL_TRUE)
 
-    def test_non_main_base_ref_enables_all_six(self) -> None:
+    def test_non_main_base_ref_enables_all_heavy_jobs(self) -> None:
         self.assertEqual(mod.select_pr_ci_jobs("pull_request", ["docs/guide.md"], base_ref="release/1.0"), ALL_TRUE)
         self.assertEqual(mod.select_pr_ci_jobs("merge_group", ["docs/guide.md"], base_ref="refs/heads/dev"), ALL_TRUE)
         self.assertEqual(mod.select_pr_ci_jobs("push", ["docs/guide.md"], base_ref="refs/heads/dev"), ALL_TRUE)
 
-    def test_none_or_empty_paths_enable_all_six(self) -> None:
+    def test_none_or_empty_paths_enable_all_heavy_jobs(self) -> None:
         self.assertEqual(mod.select_pr_ci_jobs("pull_request", None), ALL_TRUE)
         self.assertEqual(mod.select_pr_ci_jobs("pull_request", []), ALL_TRUE)
 
@@ -789,7 +789,6 @@ class CiWorkflowWiringTests(unittest.TestCase):
             "kernel-no-std": "kernel_no_std_tests",
             "execution-host-link-check": "execution_host_link",
             "embedded-link-check": "embedded_link",
-            "fsm-timer-scan-coverage": "fsm_timer_scan",
             "condition-one-coverage": "condition_one",
         }
         steps = {step.get("id"): step for step in self.jobs["kernel-no-std"]["steps"]}

@@ -119,14 +119,8 @@ impl Layout {
 /// so it needs `issues: read` and `GH_TOKEN` (#1172, #2070).
 pub const ISSUE_READERS: &[&str] = &["check-lints", "merge-group-preflight"];
 pub const SELECTED: &[&str] = &["kernel-no-std", "id-allocator", "execution-host-link-check"];
-pub const LOCAL_SELECTED: &[&str] = &[
-  "kernel-no-std",
-  "id-allocator",
-  "execution-host-link-check",
-  "embedded-link-check",
-  "fsm-timer-scan-coverage",
-  "condition-one-coverage",
-];
+pub const LOCAL_SELECTED: &[&str] =
+  &["kernel-no-std", "id-allocator", "execution-host-link-check", "embedded-link-check", "condition-one-coverage"];
 pub const LOCAL: &[&str] = &["check", "fast-gates", "docs-check", "no-std-reentry"];
 pub const CI_ONLY: &[&str] = &[
   "pr-ci-jobs",

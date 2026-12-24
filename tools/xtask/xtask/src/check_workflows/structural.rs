@@ -4,9 +4,7 @@ use std::collections::BTreeSet;
 
 use serde_json::{json, Map, Value};
 use workflows_domain::{job_with_continue_on_error, LINTS, SELECT, TESTS};
-use xtask_domain::audit::{
-  CONDITION_ONE_STEP, EMBEDDED_LINK_STEP, EXECUTION_HOST_LINUX_STEP, FSM_TIMER_SCAN_STEP, KERNEL_NO_STD_STEP,
-};
+use xtask_domain::audit::{CONDITION_ONE_STEP, EMBEDDED_LINK_STEP, EXECUTION_HOST_LINUX_STEP, KERNEL_NO_STD_STEP};
 
 use super::{
   cargo_jobs::{has_inline_cargo_jobs_override, job_uses_cargo_build_jobs},
@@ -565,7 +563,7 @@ pub(super) fn gate_structural(caller: &Value) -> bool {
     && run.contains("if [[ \"$QUINT_SPECS\" != false ]]; then")
 }
 
-const KERNEL_NO_STD_IF: &str = "${{ !cancelled() && github.event_name != 'merge_group' && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'kernel-no-std') && (needs.pr-ci-jobs.outputs.kernel-no-std != 'false' || needs.pr-ci-jobs.outputs.execution-host-link-check != 'false' || needs.pr-ci-jobs.outputs.embedded-link-check != 'false' || needs.pr-ci-jobs.outputs.fsm-timer-scan-coverage != 'false' || needs.pr-ci-jobs.outputs.condition-one-coverage != 'false') && (github.event_name != 'schedule' || github.event.schedule == '17 3 * * *' || (needs.schedule-gate.result == 'success' && needs.schedule-gate.outputs.defer != 'true')) && !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}";
+const KERNEL_NO_STD_IF: &str = "${{ !cancelled() && github.event_name != 'merge_group' && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'kernel-no-std') && (needs.pr-ci-jobs.outputs.kernel-no-std != 'false' || needs.pr-ci-jobs.outputs.execution-host-link-check != 'false' || needs.pr-ci-jobs.outputs.embedded-link-check != 'false' || needs.pr-ci-jobs.outputs.condition-one-coverage != 'false') && (github.event_name != 'schedule' || github.event.schedule == '17 3 * * *' || (needs.schedule-gate.result == 'success' && needs.schedule-gate.outputs.defer != 'true')) && !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}";
 
 fn non_empty_lines(run: &str) -> Vec<&str> {
   run.lines().map(str::trim).filter(|line| !line.is_empty() && !line.starts_with('#')).collect()
@@ -592,7 +590,7 @@ pub(super) fn kernel_no_std_structural(job: &Value) -> bool {
   if !checkout_idx.zip(rust_idx).is_some_and(|(co, r)| co < r && first_run_idx.is_none_or(|c| r < c)) {
     return false;
   }
-  // RUSTFLAGS and CARGO_TARGET_DIR may appear only on the shared coverage build step.
+  // RUSTFLAGS and CARGO_TARGET_DIR may appear only on the coverage build step.
   let env_isolated = steps.iter().all(|s| {
     let id = s["id"].as_str().unwrap_or("");
     let env_obj = s["env"].as_object();
@@ -619,8 +617,7 @@ pub(super) fn kernel_no_std_structural(job: &Value) -> bool {
   let k_if = "${{ !cancelled() && needs.pr-ci-jobs.outputs.kernel-no-std != 'false' }}";
   let h_if = "${{ !cancelled() && needs.pr-ci-jobs.outputs.execution-host-link-check != 'false' }}";
   let e_if = "${{ !cancelled() && needs.pr-ci-jobs.outputs.embedded-link-check != 'false' }}";
-  let cb_if = "${{ !cancelled() && (needs.pr-ci-jobs.outputs.fsm-timer-scan-coverage != 'false' || needs.pr-ci-jobs.outputs.condition-one-coverage != 'false') }}";
-  let f_if = "${{ !cancelled() && needs.pr-ci-jobs.outputs.fsm-timer-scan-coverage != 'false' && steps.coverage_build.outcome == 'success' }}";
+  let cb_if = "${{ !cancelled() && needs.pr-ci-jobs.outputs.condition-one-coverage != 'false' }}";
   let c_if = "${{ !cancelled() && needs.pr-ci-jobs.outputs.condition-one-coverage != 'false' && steps.coverage_build.outcome == 'success' }}";
   let exact_cmd = |expected: &'static str| move |_: &Value, run: &str| run.trim() == expected;
   let exact_lines = |expected: &'static [&'static str]| move |_: &Value, run: &str| non_empty_lines(run) == expected;
@@ -681,15 +678,6 @@ pub(super) fn kernel_no_std_structural(job: &Value) -> bool {
     ]),
   ) && step_ok("coverage_build", None, cb_if, &coverage_build_ok)
     && step_ok(
-      "fsm_timer_scan",
-      Some(FSM_TIMER_SCAN_STEP),
-      f_if,
-      &coverage_cmd(
-        "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- fsm-timer-scan-coverage --binary \
-         \"$COVERAGE_BINARY\" --out \"$RUNNER_TEMP/kernel-coverage-profiles/fsm-timer-scan\"",
-      ),
-    )
-    && step_ok(
       "condition_one",
       Some(CONDITION_ONE_STEP),
       c_if,
@@ -707,7 +695,6 @@ pub(super) fn kernel_no_std_structural(job: &Value) -> bool {
       && s["env"]["SEL_KERNEL_NO_STD"] == "${{ needs.pr-ci-jobs.outputs.kernel-no-std }}"
       && s["env"]["SEL_EXECUTION_HOST_LINK"] == "${{ needs.pr-ci-jobs.outputs.execution-host-link-check }}"
       && s["env"]["SEL_EMBEDDED_LINK"] == "${{ needs.pr-ci-jobs.outputs.embedded-link-check }}"
-      && s["env"]["SEL_FSM_TIMER_SCAN"] == "${{ needs.pr-ci-jobs.outputs.fsm-timer-scan-coverage }}"
       && s["env"]["SEL_CONDITION_ONE"] == "${{ needs.pr-ci-jobs.outputs.condition-one-coverage }}"
       && s["run"]
         == "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- check-workflows --verify-short-checks"

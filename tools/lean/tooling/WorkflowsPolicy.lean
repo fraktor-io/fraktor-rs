@@ -1542,19 +1542,13 @@ theorem heavy_interval_too_soon_rejected (minutes : Std.U64) (h : minutes.val < 
   rw [hb]
   exact decide_eq_false (by scalar_tac)
 
-/-- A consolidated short-checks job runs iff at least one of the five checks is selected (#2187). -/
+/-- A consolidated short-checks job runs iff at least one of the four checks is selected (#2187). -/
 theorem short_checks_job_runs_spec (sel : short_checks.ShortCheckSelection) :
     short_checks.short_checks_job_runs sel =
       ok (sel.kernel_no_std || sel.execution_host_link || sel.embedded_link ||
-          sel.fsm_timer_scan || sel.condition_one) := by
-  obtain ⟨k, h, e, f, c⟩ := sel
-  cases k <;> cases h <;> cases e <;> cases f <;> cases c <;> rfl
-
-/-- The shared coverage test binary build is needed iff either coverage check is selected (#2187). -/
-theorem short_checks_coverage_build_needed_spec (sel : short_checks.ShortCheckSelection) :
-    short_checks.coverage_build_needed sel = ok (sel.fsm_timer_scan || sel.condition_one) := by
-  obtain ⟨_, _, _, f, c⟩ := sel
-  cases f <;> cases c <;> rfl
+          sel.condition_one) := by
+  obtain ⟨k, h, e, c⟩ := sel
+  cases k <;> cases h <;> cases e <;> cases c <;> rfl
 
 /-- One step passes iff: when selected it ended in `Success`, and when unselected it was neither
 `Failure` nor `Cancelled` (#2187). -/
@@ -1585,7 +1579,7 @@ private theorem check_step_outcome_cases
       (o = none ∨ o = some incomplete ∨ o = some .UnexpectedStepFailure) := by
   cases selected <;> cases outcome <;> simp [short_checks.check_step_outcome]
 
-/-- The completeness gate returns `Pass` iff each of its nine step checks finds no fault (#2187). -/
+/-- The completeness gate returns `Pass` iff each of its eight step checks finds no fault (#2187). -/
 private theorem short_checks_complete_pass_iff_steps
     (sel : short_checks.ShortCheckSelection) (out : short_checks.ShortCheckOutcomes) :
     short_checks.short_checks_complete sel out = ok .Pass ↔
@@ -1595,22 +1589,19 @@ private theorem short_checks_complete_pass_iff_steps
       short_checks.check_step_outcome sel.kernel_no_std out.kernel_mbt_replays .KernelNoStdIncomplete = ok none ∧
       short_checks.check_step_outcome sel.execution_host_link out.execution_host_link .ExecutionHostLinkIncomplete = ok none ∧
       short_checks.check_step_outcome sel.embedded_link out.embedded_link .EmbeddedLinkIncomplete = ok none ∧
-      short_checks.check_step_outcome (sel.fsm_timer_scan || sel.condition_one) out.coverage_build .CoverageBuildIncomplete = ok none ∧
-      short_checks.check_step_outcome sel.fsm_timer_scan out.fsm_timer_scan .FsmTimerScanIncomplete = ok none ∧
+      short_checks.check_step_outcome sel.condition_one out.coverage_build .CoverageBuildIncomplete = ok none ∧
       short_checks.check_step_outcome sel.condition_one out.condition_one .ConditionOneIncomplete = ok none := by
   unfold short_checks.short_checks_complete
-  rw [short_checks_coverage_build_needed_spec]
   obtain ⟨o0, h0, c0⟩ := check_step_outcome_cases sel.kernel_no_std out.kernel_no_std_tests .KernelNoStdIncomplete
   obtain ⟨o1, h1, c1⟩ := check_step_outcome_cases sel.kernel_no_std out.kernel_test_host .KernelNoStdIncomplete
   obtain ⟨o2, h2, c2⟩ := check_step_outcome_cases sel.kernel_no_std out.kernel_blocking_tests .KernelNoStdIncomplete
   obtain ⟨o3, h3, c3⟩ := check_step_outcome_cases sel.kernel_no_std out.kernel_mbt_replays .KernelNoStdIncomplete
   obtain ⟨o4, h4, c4⟩ := check_step_outcome_cases sel.execution_host_link out.execution_host_link .ExecutionHostLinkIncomplete
   obtain ⟨o5, h5, c5⟩ := check_step_outcome_cases sel.embedded_link out.embedded_link .EmbeddedLinkIncomplete
-  obtain ⟨o6, h6, c6⟩ := check_step_outcome_cases (sel.fsm_timer_scan || sel.condition_one) out.coverage_build .CoverageBuildIncomplete
-  obtain ⟨o7, h7, c7⟩ := check_step_outcome_cases sel.fsm_timer_scan out.fsm_timer_scan .FsmTimerScanIncomplete
-  obtain ⟨o8, h8, c8⟩ := check_step_outcome_cases sel.condition_one out.condition_one .ConditionOneIncomplete
-  simp only [h0, h1, h2, h3, h4, h5, h6, h7, h8, bind_ok, ok.injEq]
-  clear h0 h1 h2 h3 h4 h5 h6 h7 h8
+  obtain ⟨o6, h6, c6⟩ := check_step_outcome_cases sel.condition_one out.coverage_build .CoverageBuildIncomplete
+  obtain ⟨o7, h7, c7⟩ := check_step_outcome_cases sel.condition_one out.condition_one .ConditionOneIncomplete
+  simp only [h0, h1, h2, h3, h4, h5, h6, h7, bind_ok, ok.injEq]
+  clear h0 h1 h2 h3 h4 h5 h6 h7
   rcases c0 with rfl | rfl | rfl <;> simp
   rcases c1 with rfl | rfl | rfl <;> simp
   rcases c2 with rfl | rfl | rfl <;> simp
@@ -1619,7 +1610,6 @@ private theorem short_checks_complete_pass_iff_steps
   rcases c5 with rfl | rfl | rfl <;> simp
   rcases c6 with rfl | rfl | rfl <;> simp
   rcases c7 with rfl | rfl | rfl <;> simp
-  rcases c8 with rfl | rfl | rfl <;> simp
 
 /-- The consolidated `kernel-no-std` completeness gate returns `Pass` iff every selected check's
 required steps ended in `Success` and no unselected step ended in `Failure` or `Cancelled` (#2187). -/
@@ -1640,24 +1630,21 @@ theorem short_checks_complete_pass_iff
       (sel.embedded_link = true → out.embedded_link = .Success) ∧
       (sel.embedded_link = false →
         out.embedded_link ≠ .Failure ∧ out.embedded_link ≠ .Cancelled) ∧
-      ((sel.fsm_timer_scan || sel.condition_one) = true → out.coverage_build = .Success) ∧
-      ((sel.fsm_timer_scan || sel.condition_one) = false →
+      (sel.condition_one = true → out.coverage_build = .Success) ∧
+      (sel.condition_one = false →
         out.coverage_build ≠ .Failure ∧ out.coverage_build ≠ .Cancelled) ∧
-      (sel.fsm_timer_scan = true → out.fsm_timer_scan = .Success) ∧
-      (sel.fsm_timer_scan = false →
-        out.fsm_timer_scan ≠ .Failure ∧ out.fsm_timer_scan ≠ .Cancelled) ∧
       (sel.condition_one = true → out.condition_one = .Success) ∧
       (sel.condition_one = false →
         out.condition_one ≠ .Failure ∧ out.condition_one ≠ .Cancelled) := by
   rw [short_checks_complete_pass_iff_steps]
   simp only [short_checks_step_outcome_ok_iff]
   constructor
-  · rintro ⟨⟨a0, b0⟩, ⟨a1, b1⟩, ⟨a2, b2⟩, ⟨a3, b3⟩, ⟨a4, b4⟩, ⟨a5, b5⟩, ⟨a6, b6⟩, ⟨a7, b7⟩, a8, b8⟩
+  · rintro ⟨⟨a0, b0⟩, ⟨a1, b1⟩, ⟨a2, b2⟩, ⟨a3, b3⟩, ⟨a4, b4⟩, ⟨a5, b5⟩, ⟨a6, b6⟩, a7, b7⟩
     exact ⟨fun h => ⟨a0 h, a1 h, a2 h, a3 h⟩, fun h => ⟨b0 h, b1 h, b2 h, b3 h⟩,
-      a4, b4, a5, b5, a6, b6, a7, b7, a8, b8⟩
-  · rintro ⟨a, b, a4, b4, a5, b5, a6, b6, a7, b7, a8, b8⟩
+      a4, b4, a5, b5, a6, b6, a7, b7⟩
+  · rintro ⟨a, b, a4, b4, a5, b5, a6, b6, a7, b7⟩
     exact ⟨⟨fun h => (a h).1, fun h => (b h).1⟩, ⟨fun h => (a h).2.1, fun h => (b h).2.1⟩,
       ⟨fun h => (a h).2.2.1, fun h => (b h).2.2.1⟩, ⟨fun h => (a h).2.2.2, fun h => (b h).2.2.2⟩,
-      ⟨a4, b4⟩, ⟨a5, b5⟩, ⟨a6, b6⟩, ⟨a7, b7⟩, a8, b8⟩
+      ⟨a4, b4⟩, ⟨a5, b5⟩, ⟨a6, b6⟩, a7, b7⟩
 
 end workflows_domain

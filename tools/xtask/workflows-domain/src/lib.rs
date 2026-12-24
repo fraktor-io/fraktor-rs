@@ -18,8 +18,8 @@ pub use contract::{
   SELECTED, SELECT_TOOLS, SINGLE, SMOKE_BUILD, SMOKE_JOBS, SMOKE_RUNNER, SONAR, TESTS, TOOLS,
 };
 pub use short_checks::{
-  coverage_build_needed, short_checks_complete, short_checks_job_runs, ShortCheckOutcomes, ShortCheckSelection,
-  ShortChecksVerdict, StepOutcome,
+  short_checks_complete, short_checks_job_runs, ShortCheckOutcomes, ShortCheckSelection, ShortChecksVerdict,
+  StepOutcome,
 };
 pub use mbt_gate::{runs_both_modes, GateCall, Interpreter, Layers};
 pub use routing::{

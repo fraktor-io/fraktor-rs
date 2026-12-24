@@ -204,4 +204,4 @@ end <Target>.TraitLaws
 | `[T; N]` | `Array T N#usize` | 固定長配列（例：`Array Std.U8 4#usize`・`Array Bool 7#usize`）。要素列は `.val`。 |
 | `struct`（名前付きフィールド） | `structure S where ...` | 関数型レコード更新は `{ self with field := v }` として出力される。 |
 | `struct`（タプル / newtype） | `@[reducible] def N := T`（1 要素）または `def P := A × B`（複数要素） | 単一要素 newtype は透過的な型別名として展開される（例：`CheckRunner/Types.lean`）。 |
-| `enum` | `inductive E where \| Variant : ... → E` | 単位バリアントや判別子を持つ enum には `@[discriminant isize]` が付く（例：`FsmTimerScan/Types.lean`）。 |
+| `enum` | `inductive E where \| Variant : ... → E` | 単位バリアントや判別子を持つ enum には `@[discriminant isize]` が付く（例：`CheckRunner/Types.lean`）。 |
