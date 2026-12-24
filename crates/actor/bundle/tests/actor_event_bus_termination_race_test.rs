@@ -183,3 +183,50 @@ fn an_actor_that_subscribes_after_its_end_was_told_does_not_stay() {
   assert!(!bus.unsubscribe(&target, &classifier), "the pair went before `subscribe` returned");
   go.send(()).unwrap();
 }
+
+// #2598, Pekko v2.0.0 ActorRef.scala:896,899-927: a function reference is
+// already terminated by the time its end is told to termination callbacks and
+// watchers, so another thread subscribing it to an ActorEventBus while its end
+// is told does not retain it.
+#[test]
+fn a_function_ref_is_terminated_while_its_end_is_told_and_does_not_stay_in_bus() {
+  let mut system = pooled_system("FuncRefLateSubscribe");
+  let wait = TestKitSettings::from_system(&system).dilated(WAIT);
+  let classifier = system.actor_of(quiet());
+  let mut bus = new_bus(&system, "FuncRefLateSubscribe.Bus", &classifier);
+  let target = system.function_ref("endingFuncRef", |_, _| {});
+  let weak = system.downgrade();
+  let (told, was_told) = mpsc::channel();
+  let (go, may_go) = mpsc::channel::<()>();
+  let (told, may_go) = (Mutex::new(told), Mutex::new(may_go));
+  let observed_terminated_in_callback = Arc::new(Mutex::new(None));
+  let observed_for_cb = Arc::clone(&observed_terminated_in_callback);
+  weak.on_termination({
+    let target = target.clone();
+    let weak = weak.clone();
+    move |stopped: &ActorRef| {
+      if stopped == &target {
+        *observed_for_cb.lock().unwrap() = Some(weak.is_actor_terminated(&target));
+        told.lock().unwrap().send(()).unwrap();
+        may_go.lock().unwrap().recv_timeout(wait).unwrap();
+      }
+    }
+  });
+
+  let stopper = thread::spawn({
+    let target = target.clone();
+    move || weak.stop(&target)
+  });
+  was_told.recv_timeout(wait).expect("the termination callback hears of the function ref end");
+
+  assert_eq!(
+    *observed_terminated_in_callback.lock().unwrap(),
+    Some(true),
+    "is_actor_terminated must already be true when on_termination runs"
+  );
+  assert!(system.is_actor_terminated(&target), "other threads must also observe is_actor_terminated == true");
+  assert!(bus.subscribe(target.clone(), classifier.clone()), "the pair is new");
+  assert!(!bus.unsubscribe(&target, &classifier), "the stopped function ref must not stay in the bus");
+  go.send(()).unwrap();
+  stopper.join().unwrap();
+}

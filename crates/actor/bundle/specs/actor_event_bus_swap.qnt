@@ -85,14 +85,12 @@
 // Actors 1 and 2 subscribe, and actors 2 and 3 classify. So actor 1 may have two
 // subscriptions, and actor 2 leaves as a classifier too when it ends. No actor
 // is its own classifier: Pekko then refuses other subscribers
-// (EventBus.scala:319-320), and the bus does not yet (#2523). Pekko goes through
-// the classifiers in the order of its map. The bus takes the order of
-// `ActorRef::compare_to`, which is that of the numbers here (#2524).
+// (EventBus.scala:319-320). Pekko goes through the classifiers in the order of
+// its map. The bus takes the order of `ActorRef::compare_to`, which is that of
+// the numbers here (#2524).
 //
 // Assumed: an actor answers that it has ended before its end is told, so `ends`
-// comes before `tells`. Not modelled: a function reference that has children
-// answers so only after its end was told (#2598), and one that subscribes in
-// between stays in the table.
+// comes before `tells` (Pekko v2.0.0 `ActorRef.scala:896,899-927`).
 //
 // Rust-specific transitions:
 //   (1) in-flight: a thread holds a next state that is not in the table yet, or
