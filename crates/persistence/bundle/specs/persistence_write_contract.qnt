@@ -68,7 +68,7 @@
 //   579-600, journal/AsyncWriteJournalResponseOrderSpec.scala:65-81. One incarnation has one request open
 //   at a time, so its user sees this only after a restart: the answers to the former incarnation come
 //   first. A deferred call waits for the later ones that are handed over together with it as well (code
-//   only, on the jar): lines 271-301.
+//   only, on the jar): journal/AsyncWriteJournal.scala:271-301.
 // - `keptUntilTheStop`. A command becomes a dead letter only when the actor has stopped, and then all that
 //   wait do (code only): Eventsourced.scala:309-313. Their order is not promised. After a failed `persist`
 //   the command that the failure released comes behind the others that were stashed (lines 905-907 and
@@ -135,7 +135,8 @@
 // - If the handler of `RecoveryCompleted` calls `persist` or `defer` after such a restart, late answers can
 //   be in the stash, and no command follows one of them out of it (lines 834-843, 882-891 and 920-922, on
 //   the jar). The commands that are in there keep their order, but newer ones can overtake them, and
-//   without newer ones they stay there (`strays`).
+//   without newer ones they stay there (`strays`). What was sent before the end of a turn that asks for a
+//   hold is in there when the hold ends (lines 822-823 and 975-977).
 // - After such a restart the contract does not say with which request a deferred call goes, if the stored
 //   ones come from a later turn. It may then run its handler earlier than the code does. If only deferred
 //   calls wait, the journal actor gets a request and the plugin is not called
@@ -164,11 +165,11 @@
 // snapshot (900-916). Stashed commands are lost at a restart: typed/persistence.md:676-678.
 //
 // How it was checked. TLC has searched two smaller systems completely, one with two commands and two
-// events (169,823 states, depth 20) and one with one command and three events (1,446,142 states, depth
-// 23). The published jar of 2.0.0 has played 3,000 walks of `settledStep` with up to six commands and ten
-// events, compared after every step, and 3,000 histories of the jar under random users, stores and
-// schedules keep `contractHolds`. Every exception in the rules is needed: without it, some of these
-// histories break them.
+// events (172,504 states, depth 20) and one with one command and three events (1,530,699 states, depth
+// 23). The published jar of 2.0.0 has played 3,000 walks of `settledStep`, two thirds of them with up to
+// six commands and ten events, compared after every step. 3,000 histories of the jar under random users,
+// stores and schedules keep `contractHolds`. Every exception in the rules is needed: without it, some of
+// these histories break them.
 //
 // Changed on purpose: nothing a user can observe. That an actor handles one message at a time, and that a
 // send does not wait, is stated in crates/actor/bundle/specs/mailbox_contract.qnt, so a turn and a send
@@ -236,7 +237,7 @@ module persistence_write_rules {
     failed: Set[int],
     rejected: Set[int],
     // What the rules remember. How long the lists were when this incarnation began.
-    since: { sent: int, asked: int, told: int, entries: int },
+    since: { asked: int, told: int, entries: int },
     // How many events were ready to be handed over at the end of the last turn, and when the last request
     // began. Only calls in `onPersistRejected` are not ready at the end of their turn.
     ready: int,
@@ -247,8 +248,10 @@ module persistence_write_rules {
     // Commands wait, and how many events hold them as Pekko counts.
     held: bool,
     holders: int,
-    // The commands that waited when the last hold ended. They leave the stash one by one.
+    // The commands that waited when the last hold ended. They leave the stash one by one. How many had been
+    // sent when the actor last asked for a hold: these are certainly in there, if they wait.
     stash: Set[int],
+    stashed: int,
     // The last turn was an `onPersistRejected`, which lets one command out of the stash even if it throws.
     released: bool,
     // (m, n): a restart can have put command m behind command n.
@@ -269,8 +272,8 @@ module persistence_write_rules {
   pure val fresh: Contract = {
     observed: { handled: List(), told: List(), entries: List(), deadLetters: Set(), stopped: false },
     sent: 0, waiting: Set(), asked: List(), open: Set(), failed: Set(), rejected: Set(),
-    since: { sent: 0, asked: 0, told: 0, entries: 0 }, ready: 0, taken: 0, last: 0,
-    recovering: true, held: true, holders: 0, stash: Set(), released: false, moved: Set(),
+    since: { asked: 0, told: 0, entries: 0 }, ready: 0, taken: 0, last: 0,
+    recovering: true, held: true, holders: 0, stash: Set(), stashed: 0, released: false, moved: Set(),
     slots: 1, late: Set(), strays: false, early: false, overtaken: false, lost: false,
   }
 
@@ -294,12 +297,12 @@ module persistence_write_rules {
     c.held or c.recovering or c.observed.stopped or heardOfAFailure(c)
 
   // Command `newer` can begin although `older` waits. Either a restart has put it in front, or a late answer
-  // keeps `older` in the stash, and `newer` is not in there: it came after the last restart, and no newer
-  // one has passed it.
+  // keeps `older` in the stash, and `newer` need not be in there: it came after the actor had asked for the
+  // last hold, and no newer one has passed it.
   pure def mayPass(c: Contract, older: int, newer: int): bool = or {
     (older, newer).in(c.moved),
     and {
-      c.strays, older.in(c.stash), newer >= c.since.sent,
+      c.strays, older.in(c.stash), newer >= c.stashed,
       c.observed.handled.indices().forall(i => c.observed.handled[i] < newer),
     },
   }
@@ -363,6 +366,13 @@ module persistence_write_rules {
     calls.foldl(c, (x, call) => ask(x, call, sender, kept))
   pure def keptBack(c: Contract): int = if (isBusy(c)) c.taken else c.ready
 
+  // The end of a turn. If it asked for a hold, the answer comes behind all commands that have been sent.
+  pure def endTurn(before: Contract, after: Contract): Contract = {
+    val asksForAHold = after.held and after.asked.indices().exists(id =>
+      id >= before.asked.length() and after.asked[id].holds and not(after.asked[id].atOnce))
+    { ...after, stashed: if (asksForAHold) after.sent else after.stashed }
+  }
+
   // What users do. The new command is `c.sent`.
   pure def send(c: Contract): Contract =
     { ...c, sent: c.sent + 1, waiting: c.waiting.union(Set(c.sent)) }
@@ -378,7 +388,7 @@ module persistence_write_rules {
       stash: c.stash.filter(other => if (passes) other < command else other != command),
       observed: { ...c.observed, handled: c.observed.handled.append(command) },
     }, calls, command, keptBack(c))
-    { ...after, held: after.holders > 0, ready: after.asked.length(), released: false }
+    endTurn(c, { ...after, held: after.holders > 0, ready: after.asked.length(), released: false })
   }
 
   // The actor hears about an event, and the handler makes these calls.
@@ -405,8 +415,8 @@ module persistence_write_rules {
     }
     if (told.how == "handled") {
       val after = settle(askAll(c, calls, told.sender, keptBack(c)))
-      { ...after, ready: if (atOnce) c.ready else after.asked.length() }
-    } else askAll(settle(c), calls, told.sender, c.ready)
+      endTurn(c, { ...after, ready: if (atOnce) c.ready else after.asked.length() })
+    } else endTurn(c, askAll(settle(c), calls, told.sender, c.ready))
   }
 
   // A request leaves the actor.
@@ -425,8 +435,7 @@ module persistence_write_rules {
     slots: if (underway(c) == Set()) c.slots else c.slots + 1,
     late: c.late.union(unheard(c).filter(id => id == nextOutcome(c) and id < c.ready)),
     since: {
-      sent: c.sent, asked: c.asked.length(), told: c.observed.told.length(),
-      entries: c.observed.entries.length(),
+      asked: c.asked.length(), told: c.observed.told.length(), entries: c.observed.entries.length(),
     },
   }
 
@@ -447,10 +456,10 @@ module persistence_write_rules {
   pure def recover(c: Contract, last: int, calls: List[Call]): Contract = {
     val after = askAll({ ...c, recovering: false, last: last }, calls, Nobody, c.ready)
     val held = after.holders > 0
-    {
+    endTurn(c, {
       ...after, held: held, ready: after.asked.length(),
       strays: held and c.late.exists(id => isAnsweredAbout(c, id)),
-    }
+    })
   }
 
   // The actor stops, whoever asked for it.
@@ -717,26 +726,27 @@ module persistence_write_contract {
 
   // The part of `step` with one possible outcome, for the replay. Users and the journal act only when the
   // system has no step of its own left, and commands that wait go first, as in the code (see the header).
-  // Three things are left to `step`: calls that store something while it is not certain whether a request
-  // is underway, a hold at the end of a recovery with late answers in the stash, and the order of the
-  // commands after a restart out of `onPersistRejected`.
+  // Three things are left to `step`: calls that store something if a request that only defers can be
+  // underway when they are handed over (for those of `onPersistRejected` that is later), a hold at the end
+  // of a recovery with late answers in the stash, and the order of the commands after a restart out of
+  // `onPersistRejected`.
   pure def storing(calls: List[Call]): bool = calls.indices().exists(i => calls[i].stored)
   pure def holding(calls: List[Call]): bool = calls.indices().exists(i => calls[i].holds)
-  val settledScripts =
-    if (not(isBusy(s)) and (unheard(s).exists(id => not(isStored(s.asked[id]))) or mine != Set()))
+  val someDefer = unheard(s).exists(id => not(isStored(s.asked[id])))
+  val isRejection = due.exists(told => told.how == "rejected")
+  def settledScripts(isLater: bool): Set[List[Call]] =
+    if (if (isBusy(s)) isLater and someDefer else someDefer or mine != Set())
       Scripts.filter(calls => not(storing(calls)))
     else Scripts
   val settledEndings =
-    if (due.exists(told => told.how == "rejected") and s.waiting.size() > 1)
-      Endings.exclude(Set("restarted"))
-    else Endings
+    if (isRejection and s.waiting.size() > 1) Endings.exclude(Set("restarted")) else Endings
   action settledStep = any {
     writeBegins,
     all {
       not(mayWrite),
       any {
-        commandBegins(settledScripts, Endings),
-        all { mayBegin == Set(), outcomeIsTold(settledScripts, settledEndings) },
+        commandBegins(settledScripts(false), Endings),
+        all { mayBegin == Set(), outcomeIsTold(settledScripts(isRejection), settledEndings) },
         actorRestarts,
         actorStops,
         recoveryEnds(found.filter(n => found.forall(m => n <= m)), Scripts.filter(calls =>
@@ -1072,6 +1082,25 @@ module persistence_write_contract {
       .then(handlesAnd(List(persistAsync), "restarted")).then(writeBegins).then(actorRestarts)
       .then(answers(0, Set())).then(starts(List(persist))).then(writeBegins).then(answers(1, Set()))
       .then(hears(List())).expect(contractHolds(s, true) and s.strays).then(beginBugNewestFirst)
+      .expect(holdObeyed(s) and not(commandsInOrder(s)))
+
+  // Only a command that comes later can pass them: not one that was sent during the recovery, and not one
+  // that was sent when the actor asked for a hold again.
+  run beginBugNewestFirstOfTheRecoveryTest =
+    init.then(starts(List())).then(commandArrives).then(handlesAnd(List(persistAsync), "restarted"))
+      .then(writeBegins).then(actorRestarts).then(answers(0, Set()))
+      .then(commandArrives).then(commandArrives).then(starts(List(persist))).then(writeBegins)
+      .then(answers(1, Set())).then(hears(List())).expect(contractHolds(s, true) and s.strays)
+      .then(beginBugNewestFirst)
+      .expect(holdObeyed(s) and not(commandsInOrder(s)))
+
+  run beginBugNewestFirstOfALaterHoldTest =
+    init.then(starts(List())).then(commandArrives).then(handlesAnd(List(persistAsync), "restarted"))
+      .then(writeBegins).then(actorRestarts).then(answers(0, Set())).then(commandArrives)
+      .then(starts(List(persist))).then(writeBegins).then(answers(1, Set())).then(hears(List()))
+      .then(commandArrives).then(change(send(s))).then(change(handle(s, 2, List(persist))))
+      .then(writeBegins).then(answers(2, Set())).then(hears(List()))
+      .expect(contractHolds(s, true) and s.strays).then(beginBugNewestFirst)
       .expect(holdObeyed(s) and not(commandsInOrder(s)))
 
   run beginBugRepeatsTheLastTest =
