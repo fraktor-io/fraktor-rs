@@ -64,7 +64,11 @@ impl<T: Clone + Send + Sync + 'static> ConsumerController<T> {
   /// Panics if `size` is zero, `resend_interval_min` is zero, or
   /// `resend_interval_max < resend_interval_min`.
   #[must_use]
-  pub fn with_retry_intervals(size: u32, resend_interval_min: Duration, resend_interval_max: Duration) -> Behavior<Self> {
+  pub fn with_retry_intervals(
+    size: u32,
+    resend_interval_min: Duration,
+    resend_interval_max: Duration,
+  ) -> Behavior<Self> {
     assert!(size > 0, "delivery requires a positive window");
     assert!(!resend_interval_min.is_zero(), "delivery requires a positive resend_interval_min");
     assert!(resend_interval_max >= resend_interval_min, "resend_interval_max must be at least resend_interval_min");
