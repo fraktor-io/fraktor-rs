@@ -492,6 +492,11 @@ impl<C: MailboxCell> Mailbox<C> {
   /// `ctd_lock` or any reserved in-flight calling-thread run before returning
   /// (`CallingThreadDispatcher.scala:232-246`, `:286-338`, #2613).
   pub(super) fn dispatch_calling_thread(mailbox: &Arc<Self>, is_system: bool) -> bool {
+    // Pairs with `started.store(true, Ordering::Release)` + `fence(SeqCst)`
+    // before `gather_other_threads()` in `point()`: a sender that enqueued
+    // before `point()` either has its message gathered by the starting thread
+    // or observes `is_started() == true` and dispatches it here.
+    fence(Ordering::SeqCst);
     let has_runner = mailbox.executor().is_some_and(|executor| executor.has_calling_thread_runner());
     if !has_runner || !mailbox.is_started() || mailbox.is_closed() {
       return if is_system {
@@ -744,6 +749,15 @@ impl<C: MailboxCell> Mailbox<C> {
       return false;
     }
     self.started.store(true, Ordering::Release);
+    if self.runs_on_calling_thread() {
+      // Pairs with the `SeqCst` fence before `!mailbox.is_started()` in
+      // `dispatch_calling_thread`: any sender that enqueued before `started`
+      // became visible returned without waiting; gather those buffered
+      // messages into this starting thread's queue before `attach` runs the
+      // actor (`RepointableActorRef.scala:224-250`).
+      fence(Ordering::SeqCst);
+      self.queue.gather_other_threads();
+    }
     true
   }
 
