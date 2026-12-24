@@ -18,13 +18,14 @@
 
 use std::{cell::RefCell, collections::BTreeSet, fmt::Debug, rc::Rc, result, thread};
 
+use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
 use quint_connect::{
   runner::{Config as TestRun, RunConfig},
   Config, Driver, Result, State, Step,
 };
 use serde::{de::DeserializeOwned, Deserialize, Deserializer};
 
-use crate::cast::House;
+use crate::cast::{House, Shown, Work};
 
 /// Real actors that perform the actions of a spec.
 pub(crate) trait Stage {
@@ -40,6 +41,49 @@ pub(crate) trait Stage {
 
   /// Where the actors of the walk live.
   fn house(&mut self) -> &mut House;
+
+  /// The name of `actor` in the spec, or `None` while the walk has not settled it.
+  fn name_of(&self, actor: &ActorRef) -> Option<String>;
+}
+
+/// Something that an actor shows and that no step of the walk has asked for yet.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum Pending {
+  /// The handler of `actor`, when the walk has settled its name, begins the message.
+  Begins {
+    actor: Option<String>,
+    work: Work,
+  },
+  Letter(Work),
+  Stops,
+}
+
+impl Pending {
+  /// Says whether the spec permits what the system shows here.
+  fn permits(&self, shown: &Self) -> bool {
+    match (self, shown) {
+      | (Self::Begins { work, .. }, Self::Begins { actor: None, work: begun }) => work == begun,
+      | _ => self == shown,
+    }
+  }
+
+  fn work(&self) -> Option<&Work> {
+    match self {
+      | Self::Begins { work, .. } | Self::Letter(work) => Some(work),
+      | Self::Stops => None,
+    }
+  }
+}
+
+/// Says whether each of `shown` is one of `permitted`. A message is shown once, even when the spec
+/// leaves open who handles it.
+fn all_permitted(shown: &[Pending], permitted: &[Pending]) -> bool {
+  let mut left = permitted.to_vec();
+  shown.iter().all(|shown| {
+    let permits = left.iter().any(|pending| pending.permits(shown));
+    left.retain(|pending| pending.work() != shown.work());
+    permits
+  })
 }
 
 /// What the actors of a stage have shown so far.
@@ -47,8 +91,8 @@ pub(crate) trait Observation: Clone + Debug + PartialEq {
   /// The variables of the spec.
   type Model: DeserializeOwned;
 
-  /// Says what the actors of the spec have shown, and whether they show more before a user acts.
-  fn of_spec(model: Self::Model) -> (Self, bool);
+  /// Says what the actors of the spec have shown, and what they may show next before a user acts.
+  fn of_spec(model: Self::Model) -> (Self, Vec<Pending>);
 
   /// Names the parts in which the two differ.
   fn differences(&self, other: &Self) -> Vec<&'static str>;
@@ -87,34 +131,43 @@ pub(crate) struct SharedLog(Rc<RefCell<Log>>);
 
 pub(crate) struct Replay<S> {
   stage: S,
-  /// The system at rest has shown something that no step of the spec has asked for yet.
-  has_more: bool,
+  pending: Vec<Pending>,
   log: SharedLog,
 }
 
 impl<S: Stage> Replay<S> {
   pub(crate) fn new(stage: S, log: &SharedLog) -> Self {
-    Self { stage, has_more: false, log: log.clone() }
+    Self { stage, pending: Vec::new(), log: log.clone() }
+  }
+}
+
+impl<S: Stage> Replay<S> {
+  fn pending_of(&self, shown: Shown) -> Pending {
+    match shown {
+      | Shown::Began(actor, work) => Pending::Begins { actor: self.stage.name_of(&actor), work },
+      | Shown::Letter(work) => Pending::Letter(work),
+      | Shown::Stopped => Pending::Stops,
+    }
   }
 }
 
 #[derive(Debug)]
 pub(crate) struct Seen<O> {
   observation: O,
-  /// More is to come in the spec, or has come from the system.
-  has_more: bool,
+  /// What the spec may show next, or what the system at rest has shown already.
+  pending: Vec<Pending>,
   log: Option<SharedLog>,
 }
 
 impl<'de, O: Observation> Deserialize<'de> for Seen<O> {
   fn deserialize<D: Deserializer<'de>>(deserializer: D) -> result::Result<Self, D::Error> {
-    let (observation, has_more) = O::of_spec(O::Model::deserialize(deserializer)?);
-    Ok(Self { observation, has_more, log: None })
+    let (observation, pending) = O::of_spec(O::Model::deserialize(deserializer)?);
+    Ok(Self { observation, pending, log: None })
   }
 }
 
-/// Names a difference that is no part of an observation: the spec has nothing more to show before a
-/// user acts, and the system has shown more.
+/// Names a difference that is no part of an observation: the system has shown something that the spec
+/// does not permit before a user acts.
 pub(crate) const UNASKED: &str = "unasked";
 
 impl<O: Observation> PartialEq for Seen<O> {
@@ -122,7 +175,7 @@ impl<O: Observation> PartialEq for Seen<O> {
   fn eq(&self, other: &Self) -> bool {
     let (spec, system) = if self.log.is_none() { (self, other) } else { (other, self) };
     let mut parts = spec.observation.differences(&system.observation);
-    if system.has_more && !spec.has_more {
+    if !all_permitted(&system.pending, &spec.pending) {
       parts.push(UNASKED);
     }
     let Some(log) = &system.log else { return parts.is_empty() };
@@ -138,7 +191,7 @@ impl<O: Observation> PartialEq for Seen<O> {
 
 impl<S: Stage> State<Replay<S>> for Seen<S::Observation> {
   fn from_driver(driver: &Replay<S>) -> Result<Self> {
-    Ok(Self { observation: driver.stage.observation(), has_more: driver.has_more, log: Some(driver.log.clone()) })
+    Ok(Self { observation: driver.stage.observation(), pending: driver.pending.clone(), log: Some(driver.log.clone()) })
   }
 }
 
@@ -164,7 +217,9 @@ impl<S: Stage> Driver for Replay<S> {
       | (false, true) => self.stage.start()?,
       | (false, false) => self.stage.perform(&step.action_taken, Picks(step))?,
     }
-    self.has_more = self.stage.house().has_unasked_events()?;
+    self.stage.house().collect_events()?;
+    let shown = self.stage.house().early_events();
+    self.pending = shown.into_iter().map(|event| self.pending_of(event)).collect();
     Ok(())
   }
 }

@@ -38,9 +38,12 @@ use crate::{
   activity::Activity,
   cast::{Answers, Command, Decision, Event, House, Note, Pool, Reports, Work, Worker},
   replay::{
-    assert_each_is_caught, Broken, Observation, Outcome, Picks, Place, Replay, SharedLog, Stage, Walks, UNASKED,
+    assert_each_is_caught, Broken, Observation, Outcome, Pending, Picks, Place, Replay, SharedLog, Stage, Walks,
+    UNASKED,
   },
 };
+
+const OBSERVED: &str = "observed";
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Deserialize)]
 struct Item {
@@ -91,14 +94,23 @@ impl Observation for Seen {
   type Model = Model;
 
   /// `canBegin` and `mayStop` of the spec.
-  fn of_spec(Model { s, waiting }: Model) -> (Self, bool) {
+  fn of_spec(Model { s, waiting }: Model) -> (Self, Vec<Pending>) {
     let may_begin = match s.allowance {
       | Allowance::NoLimit => true,
       | Allowance::UpTo(limit) => s.observed.handled.len() < limit,
     };
     let is_free = s.observed.running.is_empty() && !s.observed.stopped;
-    let has_more = is_free && (s.stop_asked || may_begin && !waiting.is_empty());
-    (s.observed, has_more)
+    let waiting: Vec<Work> = waiting.into_iter().map(|item| Work { name: item.from, nth: item.nth }).collect();
+    let mut pending = Vec::new();
+    if is_free && may_begin {
+      let begins = |work: &Work| Pending::Begins { actor: Some(OBSERVED.to_owned()), work: work.clone() };
+      pending.extend(waiting.first().map(begins));
+    }
+    if is_free && s.stop_asked {
+      pending.extend(waiting.into_iter().map(Pending::Letter));
+      pending.push(Pending::Stops);
+    }
+    (s.observed, pending)
   }
 
   fn differences(&self, other: &Self) -> Vec<&'static str> {
@@ -129,7 +141,7 @@ impl Actor for Parent {
   fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> result::Result<(), ActorError> {
     match message.downcast_ref::<Order>() {
       | Some(Order::Spawn) => {
-        let child = context.actor_of(Worker::props(&self.reports), "observed").expect("the name is free");
+        let child = context.actor_of(Worker::props(&self.reports), OBSERVED).expect("the name is free");
         self.child = Some(child.clone());
         self.reports.note(Note::Child(child));
       },
@@ -369,6 +381,12 @@ impl Stage for OneActor {
   fn house(&mut self) -> &mut House {
     &mut self.family.as_mut().expect("a walk starts with `init`").house
   }
+
+  fn name_of(&self, actor: &ActorRef) -> Option<String> {
+    let family = self.family.as_ref().expect("a walk starts with `init`");
+    assert_eq!(*actor, family.child);
+    Some(OBSERVED.to_owned())
+  }
 }
 
 const WALKS: Walks = Walks { spec: "mailbox_contract", init: "init", step: "settledStep", count: 150, steps: 25 };
@@ -426,7 +444,14 @@ const BROKEN: [Broken; 16] = [
   broken(
     "any { settledStep, sendBugAddsAMessage }",
     FEW,
-    &[("messageBegins", &["running", "handled"]), ("actorStops", &["deadLetters"])],
+    &[
+      ("messageBegins", &["running", "handled"]),
+      ("actorStops", &["deadLetters"]),
+      ("handlerReturns", &[UNASKED]),
+      ("supervisorResumes", &[UNASKED]),
+      ("supervisorRestarts", &[UNASKED]),
+      ("parentResumes", &[UNASKED]),
+    ],
   ),
   broken("any { settledStep, beginBugSecondHandler }", FEW, &[("beginBugSecondHandler", &["running", "handled"])]),
   broken("any { settledStep, beginBugNewestFirst }", MANY, &[("beginBugNewestFirst", &["running", "handled"])]),
@@ -448,7 +473,11 @@ const BROKEN: [Broken; 16] = [
     FEW,
     &[("messageBegins", &["running", "handled"]), ("messageBegins", &["running", "handled", "deadLetters", "stopped"])],
   ),
-  broken("any { settledStep, restartBugHandsOverAgain }", FEW, &[("messageBegins", &["running", "handled"])]),
+  broken(
+    "any { settledStep, restartBugHandsOverAgain }",
+    FEW,
+    &[("messageBegins", &["running", "handled"]), ("restartBugHandsOverAgain", &[UNASKED])],
+  ),
   broken("any { settledStep, restartBugEmptiesMailbox }", MANY, &[("restartBugEmptiesMailbox", &[UNASKED])]),
   broken(
     "any { settledStep, resumeBugStaysAsleep }",

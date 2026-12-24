@@ -38,7 +38,9 @@ use serde::Deserialize;
 use crate::{
   activity::Activity,
   cast::{Answers, Command, Event, House, Note, Pool, Reports, Work, Worker},
-  replay::{assert_each_is_caught, Broken, Observation, Outcome, Picks, Replay, SharedLog, Stage, Walks, UNASKED},
+  replay::{
+    assert_each_is_caught, Broken, Observation, Outcome, Pending, Picks, Replay, SharedLog, Stage, Walks, UNASKED,
+  },
 };
 
 const BOUNDED: &str = "bounded-for-one";
@@ -89,11 +91,16 @@ pub(crate) struct Model {
 impl Observation for Seen {
   type Model = Model;
 
-  /// `canBegin` of the spec for any actor.
-  fn of_spec(Model { s, mailbox_of, waiting }: Model) -> (Self, bool) {
-    let is_free = |actor| ![&s.running, &s.suspended, &s.stopped].iter().any(|held| held.contains(actor));
-    let has_more = mailbox_of.iter().any(|(actor, mailbox)| is_free(actor) && !waiting[mailbox].is_empty());
-    (s.observed, has_more)
+  /// `canBegin` of the spec for each actor.
+  fn of_spec(Model { s, mailbox_of, waiting }: Model) -> (Self, Vec<Pending>) {
+    let is_free = |actor: &String| ![&s.running, &s.suspended, &s.stopped].iter().any(|held| held.contains(actor));
+    let begins = |(actor, mailbox): (&String, &String)| {
+      let first = waiting[mailbox].first().filter(|_| is_free(actor))?;
+      let work = Work { name: first.recipient.clone(), nth: first.nth };
+      Some(Pending::Begins { actor: Some(actor.clone()), work })
+    };
+    let pending = mailbox_of.iter().filter_map(begins).collect();
+    (s.observed, pending)
   }
 
   fn differences(&self, other: &Self) -> Vec<&'static str> {
@@ -225,6 +232,12 @@ impl Stage for SeparateMailboxes {
 
   fn house(&mut self) -> &mut House {
     &mut self.pair.as_mut().expect("a walk starts with `init`").house
+  }
+
+  fn name_of(&self, actor: &ActorRef) -> Option<String> {
+    let pair = self.pair.as_ref().expect("a walk starts with `init`");
+    let (name, _) = pair.actors.iter().find(|(_, known)| *known == actor).expect("the actor is known");
+    Some(name.clone())
   }
 }
 

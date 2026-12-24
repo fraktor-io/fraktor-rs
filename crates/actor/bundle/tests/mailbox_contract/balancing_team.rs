@@ -153,6 +153,11 @@ impl Stage for BalancingTeam {
   fn house(&mut self) -> &mut House {
     &mut self.members.as_mut().expect("a walk starts with `init`").house
   }
+
+  fn name_of(&self, actor: &ActorRef) -> Option<String> {
+    let team = self.members.as_ref().expect("a walk starts with `init`");
+    team.names.iter().find(|(_, member)| *member == actor).map(|(name, _)| name.clone())
+  }
 }
 
 const WALKS: Walks = Walks { spec: "mailbox_ownership", init: "init", step: "settledTeamStep", count: 150, steps: 25 };
@@ -181,24 +186,24 @@ const BROKEN: [Broken; 4] = [
     init: "initBugMembersApart",
     step: "settledTeamStep",
     count: 60,
-    caught: &[
-      ("beginMessage", &["handled"]),
-      ("sendTo", &[UNASKED]),
-      ("returnFrom", &[UNASKED]),
-      ("resumeActor", &[UNASKED]),
-    ],
+    caught: &[("sendTo", &[UNASKED]), ("returnFrom", &[UNASKED]), ("resumeActor", &[UNASKED])],
   },
   Broken {
     init: "init",
     step: "any { settledTeamStep, stopBugEmptiesTheTeam }",
     count: 600,
-    caught: &[("beginMessage", &["handled"]), ("resumeActor", &[UNASKED])],
+    caught: &[("resumeActor", &[UNASKED])],
   },
   Broken {
     init: "init",
     step: "any { settledTeamStep, beginBugLeavesTheMessage }",
     count: 30,
-    caught: &[("beginMessage", &["handled"]), ("beginBugLeavesTheMessage", &["handled"])],
+    caught: &[
+      ("beginMessage", &["handled"]),
+      ("beginBugLeavesTheMessage", &["handled"]),
+      ("returnFrom", &[UNASKED]),
+      ("resumeActor", &[UNASKED]),
+    ],
   },
   Broken {
     init: "init",

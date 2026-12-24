@@ -32,7 +32,9 @@ use serde::Deserialize;
 use crate::{
   activity::Activity,
   cast::{Answers, Command, Event, House, Pool, Work, Worker},
-  replay::{assert_each_is_caught, Broken, Observation, Outcome, Picks, Replay, SharedLog, Stage, Walks, UNASKED},
+  replay::{
+    assert_each_is_caught, Broken, Observation, Outcome, Pending, Picks, Replay, SharedLog, Stage, Walks, UNASKED,
+  },
 };
 
 const ONE_THREAD: &str = "one-thread";
@@ -48,6 +50,7 @@ struct Contract {
 #[derive(Deserialize)]
 struct Thread {
   turn: String,
+  left: i64,
   line: Vec<String>,
 }
 
@@ -61,11 +64,17 @@ pub(crate) struct Model {
 impl Observation for Vec<String> {
   type Model = Model;
 
-  /// The thread is free, and an actor that has it or waits for it has a message.
-  fn of_spec(Model { s, thread }: Model) -> (Self, bool) {
-    let has_message = |actor| s.waiting.get(actor).is_some_and(|count| *count > 0);
-    let has_more = s.running.is_empty() && thread.line.iter().chain([&thread.turn]).any(has_message);
-    (s.observed, has_more)
+  /// The actor that has the thread begins while its turn lasts, and else the next one in the line. An
+  /// actor that has used up its turn goes to the end of the line.
+  fn of_spec(Model { s, thread }: Model) -> (Self, Vec<Pending>) {
+    let has_message = |actor: &&String| s.waiting.get(*actor).is_some_and(|count| *count > 0);
+    let (now, later) = if thread.left > 0 { (Some(&thread.turn), None) } else { (None, Some(&thread.turn)) };
+    let next = now.into_iter().chain(&thread.line).chain(later).find(has_message);
+    let next = next.filter(|_| s.running.is_empty());
+    let begins =
+      |actor: &String| Pending::Begins { actor: Some(actor.clone()), work: Work { name: actor.clone(), nth: 0 } };
+    let pending = next.map(begins).into_iter().collect();
+    (s.observed, pending)
   }
 
   fn differences(&self, other: &Self) -> Vec<&'static str> {
@@ -81,6 +90,13 @@ struct Pair {
   control: Option<Answers<Command>>,
   actors: [(&'static str, ActorRef); 2],
   house: House,
+}
+
+impl Pair {
+  fn name_of(&self, actor: &ActorRef) -> String {
+    let (name, _) = self.actors.iter().find(|(_, known)| known == actor).expect("the actor is known");
+    (*name).to_owned()
+  }
 }
 
 #[derive(Default)]
@@ -119,8 +135,10 @@ impl Stage for SharedThread {
       },
       | "messageBegins" | "turnBugHasNoLimit" => {
         let began = pair.house.pick_event(|event| matches!(event, Event::Began { .. }))?;
-        if let Some(Event::Began { work, control, .. }) = began {
-          self.began.push(work.name);
+        if let Some(Event::Began { actor, work, control }) = began {
+          let name = pair.name_of(&actor);
+          assert_eq!(name, work.name, "a message goes to its receiver");
+          self.began.push(name);
           pair.control = Some(control);
         }
       },
@@ -138,6 +156,11 @@ impl Stage for SharedThread {
 
   fn house(&mut self) -> &mut House {
     &mut self.pair.as_mut().expect("a walk starts with `init`").house
+  }
+
+  fn name_of(&self, actor: &ActorRef) -> Option<String> {
+    let pair = self.pair.as_ref().expect("a walk starts with `init`");
+    Some(pair.name_of(actor))
   }
 }
 
@@ -167,7 +190,7 @@ const BROKEN: [Broken; 2] = [
     init: "init",
     step: "any { settledStep, turnBugForgetsActor }",
     count: 150,
-    caught: &[("turnBugForgetsActor", &[UNASKED]), ("handlerReturns", &[UNASKED]), ("messageBegins", &["began"])],
+    caught: &[("turnBugForgetsActor", &[UNASKED]), ("handlerReturns", &[UNASKED])],
   },
 ];
 

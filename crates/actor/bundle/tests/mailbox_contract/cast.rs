@@ -132,6 +132,13 @@ pub(crate) enum Event {
   Stopped { actor: ActorRef },
 }
 
+/// An [`Event`] that the replay has not taken yet.
+pub(crate) enum Shown {
+  Began(ActorRef, Work),
+  Letter(Work),
+  Stopped,
+}
+
 /// Progress of the replay itself, which is not part of an observation.
 pub(crate) enum Note {
   Child(ActorRef),
@@ -331,17 +338,22 @@ impl House {
   }
 
   /// Keeps what the system at rest has reported.
-  fn collect_events(&mut self) -> Result<()> {
+  pub(crate) fn collect_events(&mut self) -> Result<()> {
     self.await_rest()?;
     self.early.extend(self.events.try_iter().map(Self::checked));
     Ok(())
   }
 
-  /// Says whether the system at rest has shown something that the replay has not taken. The end of a
-  /// handler does not count, because the replay asks for each one.
-  pub(crate) fn has_unasked_events(&mut self) -> Result<bool> {
-    self.collect_events()?;
-    Ok(self.early.iter().any(|event| !matches!(event, Event::Ended)))
+  /// Returns what has been reported and not taken. The end of a handler does not count, because the
+  /// replay asks for each one.
+  pub(crate) fn early_events(&self) -> Vec<Shown> {
+    let shown = |event: &Event| match event {
+      | Event::Began { actor, work, .. } => Some(Shown::Began(actor.clone(), work.clone())),
+      | Event::Letter { work, .. } => Some(Shown::Letter(work.clone())),
+      | Event::Stopped { .. } => Some(Shown::Stopped),
+      | Event::Ended => None,
+    };
+    self.early.iter().filter_map(shown).collect()
   }
 
   /// Returns the first event of the system at rest that `wanted` accepts, and keeps the others.
