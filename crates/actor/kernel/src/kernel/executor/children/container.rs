@@ -153,6 +153,17 @@ impl ChildrenState {
     self.by_name.values().filter_map(ChildStats::record).map(|record| record.child.clone()).collect()
   }
 
+  /// Returns all installed children carrying an explicit `spawn_strategy`, in name order.
+  pub(super) fn installed_spawned_children_list(&self) -> Vec<ActorRef> {
+    self
+      .by_name
+      .values()
+      .filter_map(ChildStats::record)
+      .filter(|record| record.spawn_strategy.is_some())
+      .map(|record| record.child.clone())
+      .collect()
+  }
+
   /// Returns all installed child handles whose keys are in `dying`, in name order.
   #[cfg(feature = "test-support")]
   pub(super) fn dying_children(&self) -> Vec<ActorRef> {
