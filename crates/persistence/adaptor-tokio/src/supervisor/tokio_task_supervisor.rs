@@ -93,6 +93,13 @@ type PluginKey = (&'static str, Option<PersistencePluginId>);
 /// The reply to a call that is cancelled or exceeds its limit arrives at once.
 /// The call itself goes on, and its late result is dropped, so such a write can still be stored.
 ///
+/// A plugin can block its thread in the first poll of a call. This poll runs on the threads that the runtime has for
+/// such work, so it delays only the start of later calls to the same plugin. A journal or a snapshot store blocks one
+/// of these threads at most, and a durable state store blocks one for each such call. The application sets their number
+/// with `max_blocking_threads` of the runtime builder. The later polls run on the workers of the runtime and must not
+/// block. A runtime with a single thread also runs the first polls on that thread, so there everything waits for a
+/// plugin that blocks.
+///
 /// When the Tokio runtime of the calls stops, every open call ends with
 /// [`TokioDriverError::RuntimeStopped`]. The result of such a write is unknown.
 pub struct TokioTaskSupervisor<R: PersistencePluginRegistry> {
