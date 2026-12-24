@@ -194,8 +194,7 @@ fn classic_timer_logs_old_restarted_instance_tick_at_debug_level() {
   let events = collect_debug_events(Action::RestartWithSameKey, LogLevel::Debug);
   assert!(
     events.iter().any(|(src, msg)| {
-      src == "TimerScheduler(fraktor://ticks)"
-        && msg == "Received timer [tick] from old restarted instance, discarding"
+      src == "TimerScheduler(fraktor://ticks)" && msg == "Received timer [tick] from old restarted instance, discarding"
     }),
     "expected old-restarted-instance debug log, got: {events:?}"
   );
