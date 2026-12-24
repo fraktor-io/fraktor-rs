@@ -7,7 +7,7 @@
   "package": "fraktor-actor",
   "target": "restart_stash_overflow_mbt_test",
   "job": "quint",
-  "step": "quint-connect MBT",
+  "step": "Actor bundle MBT",
   "role": "positive",
   "negative_controls": [
     "restart-stash-overflow-mutants"

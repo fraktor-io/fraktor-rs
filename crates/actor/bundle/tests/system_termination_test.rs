@@ -103,8 +103,43 @@ fn node(name: &'static str, children: &'static [&'static str], log: &Log) -> Pro
   Props::new(move || Node { name, children, log: log.clone() })
 }
 
+struct NoCatcherBoundary {
+  inner: ChannelBoundary,
+}
+
+impl ShardBoundary for NoCatcherBoundary {
+  fn post(&self, envelope: Envelope) {
+    self.inner.post(envelope);
+  }
+
+  fn poll(&self) -> Option<Envelope> {
+    self.inner.poll()
+  }
+
+  fn poll_within(&self, max: Duration) -> Option<Envelope> {
+    self.inner.poll_within(max)
+  }
+
+  fn has_pending(&self) -> bool {
+    self.inner.has_pending()
+  }
+
+  fn is_closed(&self) -> bool {
+    self.inner.is_closed()
+  }
+
+  fn close(&self) {
+    self.inner.close();
+  }
+}
+
 fn new_system(name: &str) -> ActorSystem {
   ActorSystem::new(name, Arc::new(ChannelBoundary::new()))
+}
+
+fn new_system_without_catcher(name: &str) -> ActorSystem {
+  let boundary = Arc::new(NoCatcherBoundary { inner: ChannelBoundary::new() });
+  ActorSystem::with_setup(name, boundary, ActorSystemSetup::empty())
 }
 
 fn start(system: &mut ActorSystem, name: &'static str, children: &'static [&'static str], log: &Log) -> ActorRef {
@@ -1160,7 +1195,7 @@ fn system_actor_handles_the_user_guardian_notice_before_it_stops() {
 fn terminate_again_ends_the_system_after_a_guardian_notice_unwound() {
   let log = Log::default();
   let armed = Arc::new(AtomicBool::new(false));
-  let mut system = new_system("UnwoundNotice");
+  let mut system = new_system_without_catcher("UnwoundNotice");
   let (root, _) = guardians(&system).swap_remove(2);
   let mut outside = new_system("Outside");
   let watcher = outside.function_ref("panics", {
@@ -2954,36 +2989,6 @@ fn issue2657_panicking_function_watcher_of_user_guardian_completes_termination()
 // and the termination that the fatal panic starts still completes.
 #[test]
 fn issue2657_panicking_function_watcher_without_catcher_stays_fatal_and_completes_termination() {
-  struct NoCatcherBoundary {
-    inner: ChannelBoundary,
-  }
-
-  impl ShardBoundary for NoCatcherBoundary {
-    fn post(&self, envelope: Envelope) {
-      self.inner.post(envelope);
-    }
-
-    fn poll(&self) -> Option<Envelope> {
-      self.inner.poll()
-    }
-
-    fn poll_within(&self, max: Duration) -> Option<Envelope> {
-      self.inner.poll_within(max)
-    }
-
-    fn has_pending(&self) -> bool {
-      self.inner.has_pending()
-    }
-
-    fn is_closed(&self) -> bool {
-      self.inner.is_closed()
-    }
-
-    fn close(&self) {
-      self.inner.close();
-    }
-  }
-
   let setup = ActorSystemSetup::empty().with_setup(FatalErrorSettings::new(false));
   let boundary = Arc::new(NoCatcherBoundary { inner: ChannelBoundary::new() });
   let mut system = ActorSystem::with_setup("WatchPanicNoCatcher", boundary, setup);

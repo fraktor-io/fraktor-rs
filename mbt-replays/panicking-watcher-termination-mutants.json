@@ -7,7 +7,7 @@
   "package": "fraktor-actor",
   "target": "panicking_watcher_termination_mbt_test",
   "job": "quint",
-  "step": "quint-connect MBT",
+  "step": "Actor bundle MBT",
   "role": "negative",
   "test": "panicking_watcher_termination_rejects_mutants"
 }
