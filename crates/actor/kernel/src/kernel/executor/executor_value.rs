@@ -1924,12 +1924,13 @@ impl SharedTables {
   fn drain_calling_thread(&self, run: MailboxRun<ActorCell>) {
     let mut next = Some(run);
     while let Some(run) = next.take() {
-      let fatal = FatalOnUnwind::delivery(self);
       let Some(in_run) = InRunGuard::try_enter(self) else {
         drop(run);
-        fatal.disarm();
         return;
       };
+      // Declared after `in_run` so an unwind marks the system while the run
+      // frame is still active, then leaves the frame (#2639).
+      let fatal = FatalOnUnwind::delivery(self);
       let mut env = self;
       let report = run.run(&mut env, None);
       if let MailboxOutcome::Again(again) = report.outcome {
@@ -5331,19 +5332,24 @@ impl SharedTables {
   /// Runs one piece of work and returns whether it handed a normal message to
   /// an actor or delivered an envelope.
   pub(super) fn run_task(&self, taken: ReadyTask<ActorCell>, budget: Option<Throughput>) -> bool {
-    let fatal = FatalOnUnwind::delivery(self);
     let (task, turn) = taken;
     let (share, task) = task.into_parts();
     let Some(mut in_run) = InRunGuard::try_enter(self) else {
+      drop(turn);
       drop(share);
       // The system has closed, and its close did not find the task in the list.
       match task {
         | ManualTask::Envelope(envelope) if self.delivers_on_pool() => self.route_to_dead_letters(envelope),
         | task => drop(task),
       }
-      fatal.disarm();
       return false;
     };
+    // Declared in reverse of required unwind order (#2639):
+    // 1. `turn` drops first, releasing `/user`'s turn before the fatal mark.
+    // 2. `fatal` drops second, marking the system while `in_run` still holds the frame.
+    // 3. `in_run` drops last, leaving the run frame after the system is marked.
+    let fatal = FatalOnUnwind::delivery(self);
+    let turn = turn;
     let is_envelope = matches!(task, ManualTask::Envelope(_));
     let delivered = self.run_in_frame(task, budget);
     if is_envelope && self.settle_attention.needs_settle() {
@@ -5376,7 +5382,10 @@ impl SharedTables {
   /// the system before the mark is complete.
   pub(super) fn run_ticket_task(&self, mut in_run: InRunGuard<'_>, (task, turn): ReadyTask<ActorCell>) {
     let (share, task) = task.into_parts();
+    // Declared in reverse of required unwind order (#2639):
+    // `turn` drops first, then `fatal`, then `in_run`.
     let fatal = FatalOnUnwind::delivery(self);
+    let turn = turn;
     self.run_in_frame(task, None);
     let turn_ready = turn.is_some_and(Turn::finish);
     let run_ready = in_run.leave();
