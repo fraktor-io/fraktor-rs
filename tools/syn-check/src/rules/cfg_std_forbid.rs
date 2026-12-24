@@ -17,6 +17,10 @@ use crate::{
   sink::Sink, source_file::SourceFile, workspace::Workspace,
 };
 
+#[cfg(test)]
+#[path = "cfg_std_forbid_test.rs"]
+mod tests;
+
 /// Forbids `#[cfg(feature = "std")]` and `use std::...` in platform-independent
 /// code. Ported from the old `cfg-std-forbid-lint` (`cfg_std_forbid`), which
 /// already ran on syn.
@@ -458,6 +462,11 @@ const QUIET_MACROS: &str = "assert assert_eq assert_ne debug_assert debug_assert
   include_str include_bytes env option_env line column file module_path cfg compile_error thread_local macro_rules pin \
   addr_of addr_of_mut ready offset_of";
 
+/// Workspace-exported item macros that never expand to `mod` declarations when
+/// invoked unqualified at item position (the single form permitted by
+/// `inline-qualified-path`).
+const QUIET_ITEM_MACROS: &str = "library_extension";
+
 /// Attributes that do not rewrite the item they are on, separated by spaces.
 /// `macro_use` is intentionally excluded so cross-file macro imports fail closed.
 const INERT_ATTRIBUTES: &str = "cfg cfg_attr derive doc allow warn deny forbid expect deprecated must_use inline cold \
@@ -468,6 +477,7 @@ const INERT_ATTRIBUTES: &str = "cfg cfg_attr derive doc allow warn deny forbid e
 
 struct MacroEnv {
   quiet_local: HashSet<String>,
+  unsafe_local_defs: HashSet<String>,
   shadowed: HashSet<String>,
   has_uncertain_import: bool,
   redefines_quiet_builtin: bool,
@@ -499,7 +509,7 @@ fn macro_env(file: &syn::File) -> MacroEnv {
       if definition.mac.path.is_ident("macro_rules")
         && let Some(ident) = &definition.ident
       {
-        self.defs.push((ident.to_string(), definition.mac.tokens.clone()));
+        self.defs.push((unraw_ident(ident), definition.mac.tokens.clone()));
       }
       visit::visit_item_macro(self, definition);
     }
@@ -527,14 +537,16 @@ fn macro_env(file: &syn::File) -> MacroEnv {
   all_shadowed.extend(collector.defs.iter().map(|(name, _)| name.clone()));
   let check_env = MacroEnv {
     quiet_local: HashSet::new(),
+    unsafe_local_defs: HashSet::new(),
     shadowed: all_shadowed,
     has_uncertain_import: collector.has_uncertain_import,
     redefines_quiet_builtin: false,
   };
-  let (mut safe, mut redefines_quiet_builtin) = (HashSet::new(), false);
+  let (mut safe, mut unsafe_local_defs, mut redefines_quiet_builtin) = (HashSet::new(), HashSet::new(), false);
   for (name, tokens) in collector.defs {
     if tokens_may_expand_to_module(tokens, &check_env) {
       redefines_quiet_builtin |= is_builtin_quiet(&name);
+      unsafe_local_defs.insert(name.clone());
       collector.shadowed.insert(name);
     } else {
       safe.insert(name);
@@ -543,6 +555,7 @@ fn macro_env(file: &syn::File) -> MacroEnv {
   let quiet_local = safe.into_iter().filter(|name| !collector.shadowed.contains(name)).collect();
   MacroEnv {
     quiet_local,
+    unsafe_local_defs,
     shadowed: collector.shadowed,
     has_uncertain_import: collector.has_uncertain_import,
     redefines_quiet_builtin,
@@ -582,6 +595,27 @@ fn collect_use_bindings(
 
 fn is_builtin_quiet(name: &str) -> bool {
   QUIET_MACROS.split_whitespace().any(|quiet_name| quiet_name == name)
+}
+
+fn unraw_ident(ident: &syn::Ident) -> String {
+  let raw = ident.to_string();
+  raw.strip_prefix("r#").unwrap_or(&raw).to_string()
+}
+
+fn is_quiet_item_macro_name(name: &str) -> bool {
+  QUIET_ITEM_MACROS.split_whitespace().any(|quiet_name| quiet_name == name)
+}
+
+fn is_quiet_item_macro(mac: &syn::Macro, env: &MacroEnv) -> bool {
+  if tokens_may_expand_to_module(mac.tokens.clone(), env) {
+    return false;
+  }
+  let segments = &mac.path.segments;
+  if mac.path.leading_colon.is_some() || segments.len() != 1 {
+    return false;
+  }
+  let name = unraw_ident(&segments[0].ident);
+  is_quiet_item_macro_name(&name) && !env.unsafe_local_defs.contains(&name)
 }
 
 /// Whether `tokens` mention `mod` or `include`, contain an attribute `#[...]`,
@@ -635,7 +669,9 @@ fn item_may_expand_to_module(item: &Item, env: &MacroEnv) -> bool {
     return true;
   }
   match item {
-    | Item::Macro(call) => call.ident.is_none() && may_emit_items(&call.mac, env),
+    | Item::Macro(call) => {
+      call.ident.is_none() && !is_quiet_item_macro(&call.mac, env) && may_emit_items(&call.mac, env)
+    },
     | Item::Mod(module) => module.content.is_some(),
     | _ => {
       let mut finder = UnseenItems { env, found: false };
