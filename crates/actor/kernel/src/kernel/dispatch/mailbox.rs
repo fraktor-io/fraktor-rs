@@ -37,7 +37,7 @@ mod system_batch_guard;
 mod waiting_run;
 
 use alloc::{boxed::Box, vec::Vec};
-use core::{cell::Cell, mem};
+use core::{cell::Cell, hint, mem};
 
 use portable_atomic::{fence, AtomicBool, Ordering};
 
@@ -366,6 +366,9 @@ impl<C: MailboxCell> Mailbox<C> {
   /// Hands back what [`enqueue`](Self::enqueue) turned away.
   pub(crate) fn send(mailbox: &Arc<Self>, envelope: Envelope) -> Result<bool, Refused> {
     mailbox.enqueue(envelope)?;
+    if mailbox.runs_on_calling_thread() {
+      return Ok(Self::dispatch_calling_thread(mailbox, false));
+    }
     Ok(Self::reserve_for_message(mailbox).is_none_or(|run| mailbox.hand_over(ManualTask::Run(run))))
   }
 
@@ -440,7 +443,58 @@ impl<C: MailboxCell> Mailbox<C> {
   /// does.
   pub(crate) fn system_send(mailbox: &Arc<Self>, message: SystemMessage) -> Result<bool, SystemMessage> {
     mailbox.system_enqueue(message)?;
+    if mailbox.runs_on_calling_thread() {
+      return Ok(Self::dispatch_calling_thread(mailbox, true));
+    }
     Ok(Self::schedule(mailbox))
+  }
+
+  /// Dispatches a calling-thread mailbox on the sending thread, waiting for
+  /// `ctd_lock` when another thread is currently running the actor
+  /// (`CallingThreadDispatcher.scala:232-246`, `:308-338`, #2613).
+  fn dispatch_calling_thread(mailbox: &Arc<Self>, is_system: bool) -> bool {
+    if !mailbox.is_started() || mailbox.is_closed() {
+      return if is_system {
+        Self::schedule(mailbox)
+      } else {
+        Self::reserve_for_message(mailbox).is_none_or(|run| mailbox.hand_over(ManualTask::Run(run)))
+      };
+    }
+    if !is_system && mailbox.is_suspended() {
+      return true;
+    }
+    let context = mailbox.queue.calling_context_key();
+    if mailbox.ctd_lock.is_held_by(context) {
+      return true;
+    }
+    if !mailbox.has_cell() && !mailbox.ctd_lock.is_held_by_other(context) {
+      return if is_system {
+        Self::schedule(mailbox)
+      } else {
+        Self::reserve_for_message(mailbox).is_none_or(|run| mailbox.hand_over(ManualTask::Run(run)))
+      };
+    }
+    loop {
+      if mailbox.is_closed()
+        || (!is_system && mailbox.is_suspended())
+        || (!mailbox.has_cell() && !mailbox.ctd_lock.is_held_by_other(context))
+        || mailbox.reservations.as_ref().is_some_and(|reservations| reservations.is_closed())
+      {
+        return true;
+      }
+      if !mailbox.has_system_messages() && !mailbox.queue.has_own_messages() {
+        return true;
+      }
+      let reserved = if is_system { Self::try_schedule(mailbox) } else { Self::reserve_for_message(mailbox) };
+      if let Some(run) = reserved {
+        return mailbox.hand_over(ManualTask::Run(run));
+      }
+      if !mailbox.ctd_lock.is_held_by_other(context) {
+        let retry = if is_system { Self::try_schedule(mailbox) } else { Self::reserve_for_message(mailbox) };
+        return retry.is_none_or(|run| mailbox.hand_over(ManualTask::Run(run)));
+      }
+      hint::spin_loop();
+    }
   }
 
   /// Puts `envelopes` ahead of every queued message, keeping their order, and
@@ -547,9 +601,16 @@ impl<C: MailboxCell> Mailbox<C> {
   }
 
   fn has_run_to_make(&self) -> bool {
+    let has_normal = || {
+      if self.runs_on_calling_thread() {
+        self.queue.has_own_messages()
+      } else {
+        self.queue.has_messages()
+      }
+    };
     self.is_started()
       && !self.status.is_scheduled()
-      && self.status.can_be_scheduled(|| self.queue.has_messages(), || self.has_system_messages())
+      && self.status.can_be_scheduled(has_normal, || self.has_system_messages())
   }
 
   /// Returns whether the actor reference has been pointed (Pekko's `RepointableActorRef.isStarted`).
@@ -668,6 +729,7 @@ impl<C: MailboxCell> Mailbox<C> {
   /// Takes one from the suspend count, stopping at zero, and returns whether
   /// the mailbox is no longer suspended. Only the actor's running thread calls it.
   pub(crate) fn resume(&self) -> bool {
+    self.queue.gather_other_threads();
     let resumed = self.status.resume();
     self.observer.resume();
     resumed

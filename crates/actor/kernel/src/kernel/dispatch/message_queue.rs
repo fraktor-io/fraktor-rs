@@ -155,6 +155,24 @@ pub trait MessageQueue: Send + Sync {
   /// Returns whether the queue holds an envelope.
   fn has_messages(&self) -> bool;
 
+  /// Returns whether the calling thread's own queue holds an envelope.
+  ///
+  /// Non-calling-thread queues share one queue and return
+  /// [`has_messages`](Self::has_messages).
+  fn has_own_messages(&self) -> bool {
+    self.has_messages()
+  }
+
+  /// Moves envelopes queued by other threads into the calling thread's queue
+  /// when a calling-thread mailbox resumes (`CallingThreadDispatcher.scala:117-133`, #2613).
+  fn gather_other_threads(&self) {}
+
+  /// Returns the calling context key used to partition per-thread queues
+  /// (#2613).
+  fn calling_context_key(&self) -> usize {
+    0
+  }
+
   /// Returns how many envelopes the queue holds.
   fn number_of_messages(&self) -> usize;
 
@@ -228,6 +246,18 @@ impl<T: MessageQueue + ?Sized> MessageQueue for Arc<T> {
 
   fn has_messages(&self) -> bool {
     (**self).has_messages()
+  }
+
+  fn has_own_messages(&self) -> bool {
+    (**self).has_own_messages()
+  }
+
+  fn gather_other_threads(&self) {
+    (**self).gather_other_threads();
+  }
+
+  fn calling_context_key(&self) -> usize {
+    (**self).calling_context_key()
   }
 
   fn number_of_messages(&self) -> usize {
