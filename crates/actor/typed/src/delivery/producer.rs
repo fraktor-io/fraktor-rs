@@ -87,16 +87,14 @@ impl<T: Clone + Send + Sync + 'static> Producer<T> {
           if state.consumer != consumer {
             state.registration_id = state.registration_id.saturating_add(1);
             state.consumer = consumer;
-            state.first_seq_nr = state.unconfirmed.front().map_or(state.demand.sent + 1, |(seq_nr, ..)| *seq_nr);
-            state.holding_for_replacement = !state.unconfirmed.is_empty();
-            if state.holding_for_replacement {
-              state.start_resend_first_timer();
-              state.resend_first();
-            } else {
-              state.connection.timers.cancel(RESEND_FIRST_TIMER_KEY);
-            }
-          } else if !state.unconfirmed.is_empty() {
+          }
+          state.first_seq_nr = state.unconfirmed.front().map_or(state.demand.sent + 1, |(seq_nr, ..)| *seq_nr);
+          state.holding_for_replacement = !state.unconfirmed.is_empty();
+          if state.holding_for_replacement {
+            state.start_resend_first_timer();
             state.resend_first();
+          } else {
+            state.connection.timers.cancel(RESEND_FIRST_TIMER_KEY);
           }
         },
         | ProducerCommand::Send(message) => state.send(message, None)?,
@@ -104,14 +102,15 @@ impl<T: Clone + Send + Sync + 'static> Producer<T> {
           state.send(message, Some(reply_to))?;
         },
         | ProducerCommand::Request { registration_id, window, via_timeout } => {
-          if registration_id != state.registration_id {
-            return Ok(Behaviors::same());
-          }
+          let is_current = registration_id == state.registration_id;
           let requested = state.demand.requested;
           let was_holding = state.holding_for_replacement;
           state.demand = state.demand.request(window.confirmed, window.through);
-          state.on_confirmed(window.confirmed);
-          if !state.holding_for_replacement && (via_timeout || was_holding || window.confirmed == state.first_seq_nr) {
+          state.on_confirmed(window.confirmed, is_current);
+          if is_current
+            && !state.holding_for_replacement
+            && (via_timeout || was_holding || window.confirmed == state.first_seq_nr)
+          {
             state.resend_unconfirmed();
           }
           if state.demand.requested && !requested {
@@ -119,13 +118,12 @@ impl<T: Clone + Send + Sync + 'static> Producer<T> {
           }
         },
         | ProducerCommand::Ack { registration_id, seq_nr } => {
-          if registration_id != state.registration_id {
-            return Ok(Behaviors::same());
-          }
+          let is_current = registration_id == state.registration_id;
           let was_holding = state.holding_for_replacement;
           state.demand = state.demand.acknowledge(seq_nr);
-          state.on_confirmed(seq_nr);
-          if !state.holding_for_replacement
+          state.on_confirmed(seq_nr, is_current);
+          if is_current
+            && !state.holding_for_replacement
             && (was_holding || seq_nr == state.first_seq_nr)
             && !state.unconfirmed.is_empty()
           {
@@ -242,11 +240,11 @@ impl<T: Clone + Send + Sync + 'static> Producer<T> {
     }))
   }
 
-  fn on_confirmed(&mut self, new_confirmed_seq_nr: u64) {
+  fn on_confirmed(&mut self, new_confirmed_seq_nr: u64, is_current: bool) {
     while let Some((seq_nr, reply_to)) = self.replies.pop_front_if(|(seq_nr, _)| *seq_nr <= new_confirmed_seq_nr) {
       reply_to.tell(seq_nr);
     }
-    if new_confirmed_seq_nr >= self.first_seq_nr {
+    if is_current && new_confirmed_seq_nr >= self.first_seq_nr {
       self.connection.timers.cancel(RESEND_FIRST_TIMER_KEY);
       self.holding_for_replacement = false;
     }

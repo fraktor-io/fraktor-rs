@@ -29,13 +29,17 @@ use std::{
   time::Duration,
 };
 
+use fraktor_actor_kernel::kernel::actor::{
+  actor_path::ActorPath, actor_ref::ActorRef as ClassicActorRef, error::IllegalArgumentException,
+};
 use fraktor_actor_port::{scheduler::TickOutcome, Clock};
 use fraktor_actor_typed::{
   actor_ref::ActorRef,
-  behavior::Behaviors,
+  adapter::classic::ClassicActorRefOps,
+  behavior::{Behaviors, SupervisorStrategy},
   delivery::{Confirmed, ConsumerController, Delivery, ProducerController, RequestNext},
 };
-use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, test_probe::TestProbe};
+use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, logging_test_kit::LoggingTestKit, test_probe::TestProbe};
 use quint_connect::{
   runner::{run_test, Config, RunConfig},
   Driver, Result, State, Step,
@@ -230,13 +234,24 @@ fn recovers_lost_register_consumer_via_consumer_retry_timer() {
 
   let producer = kit.spawn(ProducerController::with_resend_first_interval("p", RESEND_FIRST));
   let consumer = kit.spawn(ConsumerController::with_retry_intervals(4, RETRY_MIN, RETRY_MAX));
+  let dropped = kit.create_test_probe::<()>();
+  let dropped_ref = dropped.actor_ref().clone();
   let drop_next = Arc::new(AtomicBool::new(true));
-  let producer_proxy = spawn_drop_proxy(&kit, producer.clone(), Arc::clone(&drop_next));
+  let producer_for_proxy = producer.clone();
+  let producer_proxy = kit.spawn(Behaviors::receive_message(move |msg: ProducerController<u64>| {
+    if drop_next.swap(false, Ordering::SeqCst) {
+      dropped_ref.tell(());
+      return Behaviors::same();
+    }
+    producer_for_proxy.tell(msg);
+    Behaviors::same()
+  }));
 
   producer.tell(ProducerController::start(requests.actor_ref().clone()));
   consumer.tell(ConsumerController::start(deliveries.actor_ref().clone()));
   // First RegisterConsumer is dropped by producer_proxy.
   consumer.tell(ConsumerController::register_to_producer_controller(producer_proxy));
+  dropped.receive_message();
   requests.expect_no_message_within(Duration::ZERO);
 
   // Advance clock so consumer Retry timer resends RegisterConsumer.
@@ -382,6 +397,95 @@ fn stash_is_bounded_by_flow_control_window_and_recovers() {
   kit.shutdown_test_kit();
 }
 
+// ConsumerControllerImpl.scala:722-738: retryRequest sends the latest
+// confirmedSeqNr (not a stale window.confirmed), so an idle consumer does not
+// trigger a resend storm for already-confirmed messages.
+#[test]
+fn idle_consumer_retry_does_not_resend_confirmed_message() {
+  let mut kit = ActorTestKit::new("ReliableDeliveryIdleRetryNoStorm");
+  let clock = ManualClock::install(&kit);
+  let requests = kit.create_test_probe::<RequestNext<u64>>();
+  let deliveries = kit.create_test_probe::<Delivery<u64>>();
+
+  let producer = kit.spawn(ProducerController::with_resend_first_interval("p", RESEND_FIRST));
+  let consumer = kit.spawn(ConsumerController::with_retry_intervals(4, RETRY_MIN, RETRY_MAX));
+  let forwarded = Arc::new(AtomicUsize::new(0));
+  let proxy = spawn_counting_proxy(&kit, consumer.clone(), vec![], Arc::clone(&forwarded));
+
+  consumer.tell(ConsumerController::start(deliveries.actor_ref().clone()));
+  producer.tell(ProducerController::start(requests.actor_ref().clone()));
+  producer.tell(ProducerController::register_consumer(proxy));
+
+  // Window 4 (half=2): confirming 1 and 2 advertises Request, confirming 3 does
+  // not extend the window so window.confirmed stays 2 while consumer.confirmed is 3.
+  for seq in 1..=3 {
+    requests.receive_message().send_next_to.tell(seq * 10);
+    let d = deliveries.receive_message();
+    assert_eq!(d.seq_nr, seq);
+    d.confirm_to.tell(Confirmed);
+  }
+  let count_before_retry = forwarded.load(Ordering::SeqCst);
+
+  // First retry advertises confirmed=3 so producer clears unconfirmed and does not resend.
+  clock.elapse(&kit, RETRY_MIN + SCHEDULER_TICK);
+  clock.elapse(&kit, RETRY_MAX + SCHEDULER_TICK);
+  assert_eq!(forwarded.load(Ordering::SeqCst), count_before_retry, "idle retry must not resend confirmed seq 3");
+
+  kit.shutdown_test_kit();
+}
+
+// ProducerControllerImpl.scala:696-712: a supervised ConsumerController restart
+// re-registers with the same ActorRef after messages were already sent.
+#[test]
+fn supervised_consumer_restart_with_same_actor_ref_resumes_delivery() {
+  const REMOTE: &str = "pekko://other@127.0.0.1:2552/user/consumer";
+  let mut kit = ActorTestKit::new("ReliableDeliverySupervisedRestartSameRef");
+  let _clock = ManualClock::install(&kit);
+  let requests = kit.create_test_probe::<RequestNext<u64>>();
+  let deliveries = kit.create_test_probe::<Delivery<u64>>();
+
+  let producer = kit.spawn(ProducerController::with_resend_first_interval("p", RESEND_FIRST));
+  let consumer = kit.spawn(
+    Behaviors::supervise(ConsumerController::<u64>::with_retry_intervals(4, RETRY_MIN, RETRY_MAX))
+      .on_failure::<IllegalArgumentException>(SupervisorStrategy::restart()),
+  );
+  producer.tell(ProducerController::start(requests.actor_ref().clone()));
+  consumer.tell(ConsumerController::register_to_producer_controller(producer.clone()));
+  consumer.tell(ConsumerController::start(deliveries.actor_ref().clone()));
+
+  // Send and confirm seq 1, then send seq 2 without confirming.
+  requests.receive_message().send_next_to.tell(10);
+  let d1 = deliveries.receive_message();
+  assert_eq!((d1.seq_nr, d1.message), (1, 10));
+  d1.confirm_to.tell(Confirmed);
+  requests.receive_message().send_next_to.tell(20);
+  let d2 = deliveries.receive_message();
+  assert_eq!((d2.seq_nr, d2.message), (2, 20));
+
+  // Trigger supervised restart on the same ConsumerController ActorRef.
+  let remote_dest: ActorRef<Delivery<u64>> =
+    ClassicActorRef::for_remote_path(ActorPath::from_string(REMOTE).expect("valid remote path")).to_typed();
+  LoggingTestKit::error_cause::<IllegalArgumentException>().with_message_contains("should be local.").expect(
+    kit.system(),
+    || {
+      consumer.tell(ConsumerController::start(remote_dest));
+      consumer.tell(ConsumerController::start(deliveries.actor_ref().clone()));
+      consumer.tell(ConsumerController::register_to_producer_controller(producer.clone()));
+      // Unconfirmed seq 2 must be redelivered with first=true to the restarted controller.
+      let redelivered = deliveries.receive_message();
+      assert_eq!((redelivered.seq_nr, redelivered.message), (2, 20));
+      redelivered.confirm_to.tell(Confirmed);
+      // Subsequent seq 3 must also be delivered cleanly.
+      requests.receive_message().send_next_to.tell(30);
+      let d3 = deliveries.receive_message();
+      assert_eq!((d3.seq_nr, d3.message), (3, 30));
+      d3.confirm_to.tell(Confirmed);
+    },
+  );
+
+  kit.shutdown_test_kit();
+}
+
 // --- quint-connect MBT replay & negative controls for typed_delivery_retry_contract.qnt ---
 
 #[derive(Debug, Deserialize, PartialEq, Eq)]
@@ -391,6 +495,8 @@ struct Observation {
   received: u64,
   confirmed: u64,
   first: u64,
+  #[serde(rename = "unconfirmedFrom")]
+  unconfirmed_from: u64,
   holding: bool,
   lost: u64,
 }
@@ -417,6 +523,8 @@ struct Divergence {
   actual_delivered: u64,
   model_lost: u64,
   actual_lost: u64,
+  model_unconfirmed_from: u64,
+  actual_unconfirmed_from: u64,
 }
 
 impl PartialEq for Snapshot {
@@ -432,6 +540,8 @@ impl PartialEq for Snapshot {
         actual_delivered: actual.state.delivered,
         model_lost: model.state.lost,
         actual_lost: actual.state.lost,
+        model_unconfirmed_from: model.state.unconfirmed_from,
+        actual_unconfirmed_from: actual.state.unconfirmed_from,
       });
     }
     false
@@ -448,6 +558,7 @@ impl State<RetryDriver> for Snapshot {
         received: session.received,
         confirmed: session.confirmed,
         first: session.first,
+        unconfirmed_from: session.unconfirmed_from,
         holding: session.holding,
         lost: session.lost,
       },
@@ -470,6 +581,7 @@ struct RetrySession {
   received: u64,
   confirmed: u64,
   first: u64,
+  unconfirmed_from: u64,
   holding: bool,
   lost: u64,
 }
@@ -501,6 +613,7 @@ impl RetrySession {
       received: 0,
       confirmed: 0,
       first: 1,
+      unconfirmed_from: 1,
       holding: false,
       lost: 0,
     }
@@ -534,6 +647,9 @@ impl RetrySession {
     let n = held.seq_nr;
     held.confirm_to.tell(Confirmed);
     self.confirmed = n;
+    if self.unconfirmed_from <= n {
+      self.unconfirmed_from = n + 1;
+    }
     if n == self.first {
       self.holding = false;
     }
@@ -675,12 +791,15 @@ fn rejects_dropped_unconfirmed_on_late_confirmation() {
   let divergence = replay_retry_mutant(
     "0x2795",
     20,
-    "val nextUnconfirmed = if (unconfirmedFrom <= n) n + 1 else unconfirmedFrom",
-    "val nextUnconfirmed = sent + 1",
+    "val preservedUnconfirmedFrom = unconfirmedFrom",
+    "val preservedUnconfirmedFrom = sent + 1",
   );
-  assert_eq!(divergence.action, "confirm", "dropped-unconfirmed mutant must diverge on confirm");
+  assert_eq!(
+    divergence.action, "lateConfirmFromOldConsumer",
+    "dropped-unconfirmed mutant must diverge on lateConfirmFromOldConsumer"
+  );
   assert_ne!(
-    divergence.model_delivered, divergence.actual_delivered,
-    "runtime delivers remaining unconfirmed messages rather than stopping"
+    divergence.model_unconfirmed_from, divergence.actual_unconfirmed_from,
+    "runtime preserves unconfirmedFrom across late confirmation from a replaced consumer"
   );
 }

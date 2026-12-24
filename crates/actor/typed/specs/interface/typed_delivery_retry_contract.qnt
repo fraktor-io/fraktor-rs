@@ -22,6 +22,15 @@
 // receives every unconfirmed message in order.
 module typed_delivery_retry {
   pure val WINDOW: int = 4
+  pure val HALF: int = WINDOW / 2
+
+  pure def maxInt(a: int, b: int): int = if (a >= b) a else b
+
+  pure def nextRequestFlag(curRequested: bool, curThrough: int, curSent: int, newThrough: int): bool =
+    if (newThrough > curThrough)
+      curRequested or (newThrough > curSent and newThrough - curSent > 1)
+    else
+      curRequested
 
   var sent: int
   var delivered: int
@@ -32,6 +41,9 @@ module typed_delivery_retry {
   var holding: bool
   var lost: int
   var resending: bool
+  var consumerThrough: int
+  var through: int
+  var requested: bool
 
   action init = all {
     sent' = 0,
@@ -43,13 +55,23 @@ module typed_delivery_retry {
     holding' = false,
     lost' = 0,
     resending' = false,
+    consumerThrough' = 0,
+    through' = 1,
+    requested' = true,
   }
 
   // Producer sends the next message within the flow-control window and it arrives.
   action send = all {
-    sent < confirmed + WINDOW,
+    requested,
+    sent < through,
     not(holding),
     val seq = sent + 1
+    val afterSendRequested = seq < through
+    val associates = consumerThrough == 0 and delivered == 0 and lost == 0
+    val nextConsumerThrough = if (associates) first - 1 + WINDOW else consumerThrough
+    val nextThrough = if (associates) maxInt(through, nextConsumerThrough) else through
+    val nextRequested = if (associates) nextRequestFlag(afterSendRequested, through, seq, nextConsumerThrough)
+                        else afterSendRequested
     // If a prior message was lost and this arrives after it while consumer is idle,
     // consumer detects the gap and triggers Resend(expected), recovering immediately.
     val triggersGap = lost > 0 and seq > lost and delivered == 0
@@ -67,12 +89,16 @@ module typed_delivery_retry {
       holding' = false,
       lost' = if (triggersGap) 0 else lost,
       resending' = false,
+      consumerThrough' = nextConsumerThrough,
+      through' = nextThrough,
+      requested' = nextRequested,
     },
   }
 
   // Producer sends the next message within the window and transport drops it.
   action sendAndDrop = all {
-    sent < confirmed + WINDOW,
+    requested,
+    sent < through,
     not(holding),
     lost == 0,
     val seq = sent + 1
@@ -86,6 +112,9 @@ module typed_delivery_retry {
       holding' = false,
       lost' = seq,
       resending' = resending,
+      consumerThrough' = consumerThrough,
+      through' = through,
+      requested' = seq < through,
     },
   }
 
@@ -96,6 +125,11 @@ module typed_delivery_retry {
     val confirmedFirst = n == first
     val nextHolding = if (confirmedFirst) false else holding
     val nextUnconfirmed = if (unconfirmedFrom <= n) n + 1 else unconfirmedFrom
+    val extendsWindow = not(confirmedFirst) and n <= consumerThrough and consumerThrough - n == HALF
+    val nextConsumerThrough = if (extendsWindow) consumerThrough + HALF else consumerThrough
+    val nextThrough = if (extendsWindow) maxInt(through, nextConsumerThrough) else through
+    val nextRequested = if (extendsWindow) nextRequestFlag(requested, through, sent, nextConsumerThrough)
+                        else requested
     // If a gap is ahead (lost == n + 1) and a later message was already stashed
     // (sent > lost), deliver_stashed detects the gap and triggers Resend(n + 1).
     val triggersGap = lost == n + 1 and sent > lost
@@ -112,6 +146,9 @@ module typed_delivery_retry {
       holding' = nextHolding,
       lost' = if (triggersGap) 0 else lost,
       resending' = false,
+      consumerThrough' = nextConsumerThrough,
+      through' = nextThrough,
+      requested' = nextRequested,
     },
   }
 
@@ -120,6 +157,11 @@ module typed_delivery_retry {
   action retryTimer = all {
     lost > 0,
     delivered == 0,
+    val associates = consumerThrough == 0
+    val nextConsumerThrough = if (associates) first - 1 + WINDOW else consumerThrough
+    val nextThrough = if (associates) maxInt(through, nextConsumerThrough) else through
+    val nextRequested = if (associates) nextRequestFlag(requested, through, sent, nextConsumerThrough)
+                        else requested
     all {
       sent' = sent,
       delivered' = lost,
@@ -130,6 +172,9 @@ module typed_delivery_retry {
       holding' = holding,
       lost' = 0,
       resending' = false,
+      consumerThrough' = nextConsumerThrough,
+      through' = nextThrough,
+      requested' = nextRequested,
     },
   }
 
@@ -140,6 +185,9 @@ module typed_delivery_retry {
     unconfirmedFrom <= sent,
     not(holding),
     lost == 0,
+    val nextConsumerThrough = unconfirmedFrom - 1 + WINDOW
+    val nextThrough = maxInt(through, nextConsumerThrough)
+    val nextRequested = nextRequestFlag(requested, through, sent, nextConsumerThrough)
     all {
       sent' = sent,
       delivered' = unconfirmedFrom,
@@ -150,6 +198,9 @@ module typed_delivery_retry {
       holding' = true,
       lost' = 0,
       resending' = false,
+      consumerThrough' = nextConsumerThrough,
+      through' = nextThrough,
+      requested' = nextRequested,
     },
   }
 
@@ -159,16 +210,20 @@ module typed_delivery_retry {
   action lateConfirmFromOldConsumer = all {
     holding,
     sent > first,
+    val preservedUnconfirmedFrom = unconfirmedFrom
     all {
       sent' = sent,
       delivered' = delivered,
       received' = received,
       confirmed' = confirmed,
       first' = first,
-      unconfirmedFrom' = unconfirmedFrom,
+      unconfirmedFrom' = preservedUnconfirmedFrom,
       holding' = holding,
       lost' = lost,
       resending' = resending,
+      consumerThrough' = consumerThrough,
+      through' = through,
+      requested' = requested,
     },
   }
 
@@ -184,6 +239,7 @@ module typed_delivery_retry {
   val invariant = all {
     received <= sent,
     confirmed <= received,
+    sent <= through,
     delivered == 0 or delivered == received,
     unconfirmedFrom >= 1 and unconfirmedFrom <= sent + 1,
     holding implies unconfirmedFrom == first,

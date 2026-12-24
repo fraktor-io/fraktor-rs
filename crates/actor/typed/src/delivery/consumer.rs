@@ -165,9 +165,10 @@ impl<T: Clone + Send + Sync + 'static> Consumer<T> {
 
   fn advertise(&self, via_timeout: bool) {
     if let Some(producer) = &self.producer {
+      let window = DeliveryWindow { confirmed: self.confirmed, ..self.window };
       producer.tell(ProducerController(ProducerCommand::Request {
         registration_id: self.registration_id,
-        window: self.window,
+        window,
         via_timeout,
       }));
     }
@@ -237,6 +238,9 @@ impl<T: Clone + Send + Sync + 'static> Consumer<T> {
     if let Some(held) = &self.in_flight {
       let expected_seq_nr = held.seq_nr.saturating_add(self.stash.len() as u64).saturating_add(1);
       if sequenced.seq_nr < expected_seq_nr && sequenced.producer_controller == held.producer_controller {
+        if sequenced.first && sequenced.registration_id > self.registration_id {
+          self.registration_id = sequenced.registration_id;
+        }
         return;
       }
       if self.stash.len() >= self.size as usize {
@@ -289,6 +293,9 @@ impl<T: Clone + Send + Sync + 'static> Consumer<T> {
       },
       | DeliveryArrival::Discard => {
         if associated && !registering && sequenced.first {
+          if sequenced.registration_id > self.registration_id {
+            self.registration_id = sequenced.registration_id;
+          }
           self.retry_request();
         }
       },
@@ -319,6 +326,9 @@ impl<T: Clone + Send + Sync + 'static> Consumer<T> {
             self.start_retry_timer();
             self.resending = true;
           } else if sequenced.first {
+            if sequenced.registration_id > self.registration_id {
+              self.registration_id = sequenced.registration_id;
+            }
             self.retry_request();
           }
         }
