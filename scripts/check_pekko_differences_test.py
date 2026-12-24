@@ -200,6 +200,33 @@ class CheckPekkoDifferencesTest(unittest.TestCase):
 
             self.assertEqual(code, 2, stderr)
 
+    def test_api_visible_takes_only_false_on_a_lasting_entry(self) -> None:
+        lasting, temporary = ("環境の違い（JVM 固有）", "—"), ("Temporary (to be brought back)", "open")
+        cases = (
+            ("lasting-false", lasting, "false", 0),
+            ("lasting-true", lasting, "true", 2),
+            ("lasting-text", lasting, "'false'", 2),
+            ("lasting-zero", lasting, "0", 2),
+            ("lasting-empty", lasting, "", 2),
+            ("temporary-false", temporary, "false", 2),
+        )
+        for label, (category, status), value, expected in cases:
+            with self.subTest(label=label), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                diffs = root / "pekko-differences"
+                entry = write_entry(diffs, "311.yaml", category=category, status=status)
+                with entry.open("a", encoding="utf-8") as file:
+                    file.write(f"api_visible: {value}\n")
+                ledger = root / "nodes.yaml"
+                ledger.write_text("nodes: []\n", encoding="utf-8")
+
+                code, _, stderr = run_quietly(["--differences", str(diffs), "--ledger", str(ledger)])
+
+                self.assertEqual(code, expected, stderr)
+                if expected:
+                    self.assertIn("`api_visible`", stderr)
+                    self.assertIn("311.yaml", stderr)
+
     def test_references_next_to_japanese_text_are_found(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

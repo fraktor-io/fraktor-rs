@@ -29,6 +29,7 @@ status: open
 
 - 必須キーは `category`・`topic`・`pekko_source`・`current_behavior`・`issue`・`resolution_plan`・`status` の7つ（すべて文字列）。`pekko_source` と `resolution_plan` のみ空文字列を許す。
 - 一時的なずれの `category` は `Temporary` で始める（古いエントリは `一時的`）。そのエントリは、`status` を `open`、`issue` を `#N` 形式にする。
+- 任意のキーが1つある。公開 API を通しては誰にも観測できない現行の差に、`api_visible: false` を付ける。このキーの無い現行の差は、見えるものとして数える。迷うときは付けない。ほかの値は取れず、一時的なずれには付けられない。
 - エントリの "production code" は、`crates/` のコードのうち試験と例を除いたものを指す。
 - 一時的なずれを解消した PR では `status: closed` を残さず、該当 YAML ファイルを削除する（解消履歴は Git に任せる）。`status: closed` で始まるファイルが残っている場合は `scripts/check_pekko_differences.py` がエラーで落とす。
 

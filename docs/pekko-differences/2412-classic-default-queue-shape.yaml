@@ -21,3 +21,4 @@ resolution_plan: >-
   `UnboundedQueue` nobody else reaches the nodes that a consumer frees. See
   section 8 of `docs/design/issue-95-lock-free-default-queue.md`.
 status: —
+api_visible: false

@@ -19,3 +19,4 @@ resolution_plan: >-
   Open. Rust can have Pekko's shape too, so the environment is no reason for
   this difference. #2412 decides it with the counts of a prototype.
 status: —
+api_visible: false

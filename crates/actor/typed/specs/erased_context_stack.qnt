@@ -1,6 +1,11 @@
+// spec-kind: boundary
 // A live child runs its deferred setup before it handles messages, reporting
 // its starting Behavior<u8> at depth zero. During delivery each interceptor
 // exposes its own input type and regains that view when its target returns.
+//
+// Pekko v2.0.0 has no counterpart for these views. The JVM erases the message
+// type, so InterceptorImpl.scala:58-79 casts one context for every nested
+// behavior.
 module erased_context_stack {
   var depth: int
   var current: str

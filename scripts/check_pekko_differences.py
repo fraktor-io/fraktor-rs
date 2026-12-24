@@ -42,6 +42,8 @@ TABLE_COLUMNS = (
 )
 ENTRY_FIELDS = ("category", "topic", "pekko_source", "current_behavior", "issue", "resolution_plan", "status")
 NON_EMPTY_FIELDS = ("category", "topic", "current_behavior", "issue", "status")
+# 残す差のうち、公開 API を通しては誰にも見えないものに `false` で付ける任意のキー。
+API_VISIBLE_FIELD = "api_visible"
 ENTRY_FILENAME = re.compile(r"^[a-z0-9][a-z0-9-]*\.yaml$")
 ALLOWED_README_FILENAMES = frozenset({"README.md", "README.ja.md"})
 TEMPORARY_CATEGORY = re.compile(r"^(?:一時的|temporary(?=$|[\s:(（]))", re.IGNORECASE)
@@ -129,7 +131,7 @@ def load_entry(path: Path) -> DifferenceEntry:
     keys = set(doc.keys())
     expected = set(ENTRY_FIELDS)
     missing = sorted(expected - keys)
-    extra = sorted(keys - expected)
+    extra = sorted(keys - expected - {API_VISIBLE_FIELD})
     if missing or extra:
         raise InputError(f"差エントリのキーが不正（{path}）: 不足={missing}, 余剰={extra}")
 
@@ -146,6 +148,11 @@ def load_entry(path: Path) -> DifferenceEntry:
         raise InputError(
             f"解消済み（status={values['status']!r}）の差エントリは残せない（{path}）。"
             "履歴は Git に任せ、該当 YAML ファイルを削除してください（#1827）"
+        )
+    if API_VISIBLE_FIELD in doc and (doc[API_VISIBLE_FIELD] is not False or is_temporary_category(values["category"])):
+        raise InputError(
+            f"差エントリの `{API_VISIBLE_FIELD}` は、残す差に `false` でだけ付けられる（{path}）。"
+            "公開 API から見える差と一時的なずれには、このキーを書かないでください"
         )
 
     return DifferenceEntry(filename=path.name, **values)

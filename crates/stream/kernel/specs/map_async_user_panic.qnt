@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-// spec-kind: protocol
+// spec-kind: interface
 // What a panic of the user's code does to `mapAsync(2)` and `mapAsyncUnordered(2)`.
 //
 // Pekko v2.0.0: `impl/fusing/Ops.scala:1415-1451` (`MapAsync.onPush`), `:1400-1411` (`futureCB`),

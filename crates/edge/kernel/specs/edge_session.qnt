@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// spec-kind: protocol
+// spec-kind: interface
 
 // Edge session contract seen from the edge device: lifecycle, buffer-aware credit flow control,
 // reconnect receive-window accounting, the bounded offline queue, frame deduplication, and the
