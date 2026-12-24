@@ -16,6 +16,8 @@
 
 //! Replay the four Pekko Timers.scala timeout error constructors.
 
+extern crate fraktor_actor;
+
 use std::{collections::BTreeMap, time::Duration};
 
 use fraktor_stream_kernel::async_time::timers::{StreamTimeoutError, StreamTimeoutKind};

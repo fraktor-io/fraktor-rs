@@ -35,10 +35,13 @@ use fraktor_stream_kernel::kernel::{
   boundary::{ActorOutputBoundary, Subscriber, Subscription},
   dsl::{Sink, Source},
   error::{AbruptTerminationError, StreamError},
-  materializer::StreamMaterializer,
+  graph_ops::{GraphDsl, GraphStage},
+  materializer::{StreamMaterializer, SystemMaterializer},
+  stage::{CreateContext, StageLogic},
+  traversal::NotUsed,
 };
 use fraktor_stream_testkit::testkit::TestSink;
-use fraktor_stream_typed::materializer::{SystemMaterializer, TypedMaterializer};
+use fraktor_stream_typed::materializer::TypedMaterializer;
 use fraktor_testkit_typed::actor_test_kit::ActorTestKit;
 
 fn run_single_head(value: &'static str, mat: &StreamMaterializer) -> String {
@@ -238,4 +241,67 @@ fn from_system_after_termination_returns_error() {
     .err()
     .expect("lookup after termination fails");
   assert!(error.is::<IllegalStateException>(), "unexpected error: {error:?}");
+}
+
+struct GraphProbeStage {
+  started: ActorRef<()>,
+  stopped: ActorRef<()>,
+}
+
+impl GraphStage for GraphProbeStage {
+  type Shape = ();
+  type Mat = NotUsed;
+
+  fn inlet_count(&self) -> usize {
+    0
+  }
+
+  fn outlet_count(&self) -> usize {
+    0
+  }
+
+  fn shape(&self, _stage: usize) -> Self::Shape {}
+
+  fn create_logic_and_materialized_value(
+    &self,
+    _ins: Vec<usize>,
+    _outs: Vec<usize>,
+    _cx: &CreateContext<'_>,
+  ) -> Result<(StageLogic, NotUsed), StreamError> {
+    let mut logic = StageLogic::new(Vec::new(), Vec::new());
+    let started = self.started.clone();
+    let stopped = self.stopped.clone();
+    logic.set_pre_start(move |cx| {
+      cx.set_keep_going(true);
+      started.tell(());
+      Ok(())
+    });
+    logic.set_post_stop(move || {
+      stopped.tell(());
+    });
+    Ok((logic, NotUsed))
+  }
+}
+
+#[test]
+fn typed_materializer_supports_closed_graph_out_of_the_box() {
+  let mut kit = ActorTestKit::new("MaterializerForTypedSpecClosedGraph");
+  let started_probe = kit.create_test_probe::<()>();
+  let stopped_probe = kit.create_test_probe::<()>();
+  let started_ref = started_probe.actor_ref().clone();
+  let stopped_ref = stopped_probe.actor_ref().clone();
+
+  let actor = kit.spawn(Behaviors::setup(move |context: &mut dyn ActorContext<String>| {
+    let mat = TypedMaterializer::from_context(context).expect("context-bound materializer");
+    let mut dsl = GraphDsl::new();
+    dsl.add(GraphProbeStage { started: started_ref.clone(), stopped: stopped_ref.clone() });
+    let closed = dsl.build_closed().expect("closed graph");
+    mat.stream_materializer().materialize_graph(&closed).expect("materialize_graph works out of the box");
+    Behaviors::receive_message(|_msg: String| Behaviors::stopped())
+  }));
+
+  started_probe.expect_message_within(Duration::from_secs(3), ());
+  actor.tell("stop".to_owned());
+  stopped_probe.expect_message_within(Duration::from_secs(3), ());
+  kit.shutdown_test_kit();
 }

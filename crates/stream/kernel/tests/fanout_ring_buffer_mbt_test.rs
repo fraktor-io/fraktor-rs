@@ -16,6 +16,8 @@
 
 //! Replays Quint ring-buffer operations and fanout publisher signals.
 
+extern crate fraktor_actor;
+
 mod support {
   mod stream_mbt;
 
