@@ -3,10 +3,9 @@
 use std::fmt::Debug;
 
 use anyhow::Result;
-use quint_connect::Config;
 use serde::de::DeserializeOwned;
 
-use super::StepView;
+use super::{ReplayConfig, StepView};
 
 /// Driver abstraction shared across cached ITF replay and live `quint-connect` execution.
 pub trait ReplayDriver: Sized {
@@ -29,7 +28,7 @@ pub trait ReplayDriver: Sized {
 
   /// Specifies where to locate state and nondet picks in each ITF state record.
   #[must_use]
-  fn config() -> Config {
-    Config::default()
+  fn config() -> ReplayConfig {
+    ReplayConfig::default()
   }
 }

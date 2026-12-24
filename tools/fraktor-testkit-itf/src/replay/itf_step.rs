@@ -2,10 +2,9 @@
 
 use anyhow::{anyhow, bail, Context, Result};
 use itf::value::{Record, Value};
-use quint_connect::Config;
 use serde::Deserialize;
 
-use super::StepView;
+use super::{ReplayConfig, StepView};
 
 #[cfg(test)]
 #[path = "itf_step_test.rs"]
@@ -26,7 +25,7 @@ impl ItfStep {
   /// # Errors
   ///
   /// Returns an error if required action, nondet-pick, or state fields are missing or malformed.
-  pub fn from_record(state: Record, config: &Config) -> Result<Self> {
+  pub fn from_record(state: Record, config: &ReplayConfig) -> Result<Self> {
     if config.nondet.is_empty() {
       extract_from_mbt_vars(state, config.state)
     } else {
