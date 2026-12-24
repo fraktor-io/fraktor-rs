@@ -48,6 +48,7 @@ use fraktor_actor_kernel::kernel::actor::logging::LogLevel;
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 use fraktor_actor_kernel::kernel::actor::ActorIdentity;
 use fraktor_actor_kernel::kernel::actor::Identify;
+use fraktor_actor_kernel::kernel::actor::PoisonPill;
 use fraktor_actor_kernel::kernel::event::EventClass;
 use fraktor_actor_kernel::kernel::message;
 use std::env;
@@ -347,4 +348,57 @@ fn actor_system_startup_failure_terminates_half_started_system() {
     first_stopped_panic.load(std::sync::atomic::Ordering::SeqCst),
     "with_setup must terminate the half-started system before panicking",
   );
+}
+
+// #2776: Pekko v2.0.0 `LoggerMailbox.cleanUp` (`LoggerMailbox.scala:52-74`,
+// `reference.conf:775-776`) drains remaining log events from a stopping logger
+// to `StandardOutLogger` when within the active log level, skipping events
+// above the level or when logging is off.
+#[test]
+fn logger_cleanup_prints_remaining_log_lines_to_stdout_without_event_sink() {
+  if let Ok(case) = env::var(CHILD_ENV) {
+    let setup = ActorSystemSetup::empty().and(LoggingSettings::defaults().with_log_level(LogLevel::Warning));
+    let mut system = ActorSystem::with_setup("LoggerCleanupStdout", Arc::new(ChannelBoundary::new()), setup);
+    system.run_until_idle();
+
+    let ask = system.actor_selection_from_string("/system/log1-*").ask(Identify::new(1_u32));
+    system.run_until_idle();
+    let logger = ask
+      .try_await_result(TestTimeFactor::from_env().dilated(Duration::from_secs(1)))
+      .ok()
+      .and_then(|msg| msg.downcast_ref::<ActorIdentity>().and_then(|id| id.actor_ref().cloned()))
+      .expect("default logger actor must be running");
+
+    match case.as_str() {
+      | "within-level" => {
+        logger.tell(PoisonPill, system.dead_letters());
+        logger.tell(Warning::new("cleanup-src".to_string(), 0, "left-warning-line"), system.dead_letters());
+        logger.tell(Debug::new("cleanup-src".to_string(), 0, "left-debug-line"), system.dead_letters());
+        system.run_until_idle();
+      },
+      | "logging-off" => {
+        system.event_stream().set_log_level(LogLevel::Off);
+        logger.tell(PoisonPill, system.dead_letters());
+        logger.tell(Warning::new("cleanup-src".to_string(), 0, "left-when-off"), system.dead_letters());
+        system.run_until_idle();
+      },
+      | other => panic!("unknown case: {other}"),
+    }
+    return;
+  }
+
+  let within_level =
+    stdout_of("logger_cleanup_prints_remaining_log_lines_to_stdout_without_event_sink", "within-level");
+  assert_eq!(
+    within_level.matches("left-warning-line").count(),
+    1,
+    "expected remaining warning log line once on stdout, got: {within_level:?}",
+  );
+  assert!(
+    !within_level.contains("left-debug-line"),
+    "expected above-level debug log line to be skipped, got: {within_level:?}",
+  );
+
+  let logging_off = stdout_of("logger_cleanup_prints_remaining_log_lines_to_stdout_without_event_sink", "logging-off");
+  assert!(!logging_off.contains("left-when-off"), "expected no log line when logging is off, got: {logging_off:?}",);
 }
