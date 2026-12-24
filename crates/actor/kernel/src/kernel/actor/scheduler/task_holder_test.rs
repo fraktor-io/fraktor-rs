@@ -76,7 +76,7 @@ fn cancel_before_execute_runs_cancel_callback_via_executor_and_blocks_execution(
   assert!(holder.cancel());
   assert!(holder.is_cancelled());
   assert!(!holder.cancel());
-  assert!(!holder.execute_task());
+  assert!(!holder.execute_task_with_catcher(None));
 
   // Callback is dispatched through TaskExecutor, not run synchronously inside cancel().
   assert_eq!(cancels.load(Ordering::SeqCst), 0);
@@ -105,8 +105,8 @@ fn execute_before_cancel_runs_task_once_and_rejects_subsequent_cancel() {
   let executor: Arc<dyn TaskExecutor> = Arc::new(InlineTaskExecutor::new());
   let holder = TaskHolder::new(task, 3, executor);
 
-  assert!(holder.execute_task());
-  assert!(!holder.execute_task());
+  assert!(holder.execute_task_with_catcher(None));
+  assert!(!holder.execute_task_with_catcher(None));
   assert!(!holder.cancel());
   assert!(!holder.is_cancelled());
   assert_eq!(runs.load(Ordering::SeqCst), 1);
@@ -142,7 +142,7 @@ fn run_on_close_directly_runs_only_pending_run_on_close_tasks() {
   assert!(on_close.runs_on_close());
   assert!(matches!(on_close.run_on_close_with_catcher(None), Some(RunOutcome::Completed)));
   assert!(on_close.run_on_close_with_catcher(None).is_none());
-  assert!(!on_close.execute_task());
+  assert!(!on_close.execute_task_with_catcher(None));
   assert!(!on_close.cancel());
   assert_eq!(close_runs.load(Ordering::SeqCst), 1);
 

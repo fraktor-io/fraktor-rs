@@ -17,8 +17,11 @@
 //! Synchronous inline [`TaskExecutor`] implementation.
 
 use alloc::boxed::Box;
+use alloc::format;
+use core::any::Any;
 
 use super::TaskExecutor;
+use crate::kernel::execution_host::write_standard_err;
 
 /// A [`TaskExecutor`] that runs submitted closures immediately on the calling
 /// thread.
@@ -35,5 +38,24 @@ impl InlineTaskExecutor {
 impl TaskExecutor for InlineTaskExecutor {
   fn execute(&self, task: Box<dyn FnOnce() + Send>) {
     task();
+  }
+
+  fn report_failure(&self, message: Option<&str>) {
+    match message {
+      | Some(message) => write_standard_err(&format!("InlineTaskExecutor: task failed: {message}")),
+      | None => write_standard_err("InlineTaskExecutor: task failed"),
+    }
+  }
+
+  fn report_failure_with_cause(
+    &self,
+    message: Option<&str>,
+    cause_type: &'static str,
+    _cause: Option<Box<dyn Any + Send>>,
+  ) {
+    match message {
+      | Some(message) => write_standard_err(&format!("InlineTaskExecutor: task failed [{cause_type}]: {message}")),
+      | None => write_standard_err(&format!("InlineTaskExecutor: task failed [{cause_type}]")),
+    }
   }
 }

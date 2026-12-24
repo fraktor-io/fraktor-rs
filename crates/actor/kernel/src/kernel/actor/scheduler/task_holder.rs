@@ -17,10 +17,13 @@
 //! CAS-backed task holder ensuring execution and cancellation are mutually exclusive.
 
 use alloc::boxed::Box;
+use alloc::string::{String, ToString};
+use core::any::{self, Any};
 use portable_atomic::{AtomicI32, AtomicU8, Ordering};
 
 use super::wheel::WheelDue;
 use super::{Cancellable, SchedulerTask, TaskExecutor};
+use crate::kernel::execution_host::catch_unwind;
 use crate::kernel::sync::{Arc, LockCell, SpinLockFactory};
 use fraktor_actor_port::supervision::{FailureCatcher, RunOutcome};
 use fraktor_actor_port::sync::LockFactory;
@@ -46,6 +49,7 @@ pub(crate) struct TaskHolder {
   due: Option<WheelDue>,
   task: LockCell<Option<Arc<dyn SchedulerTask>>>,
   executor: Arc<dyn TaskExecutor>,
+  catcher: Option<Arc<dyn FailureCatcher>>,
   runs_on_close: bool,
 }
 
@@ -69,8 +73,16 @@ impl TaskHolder {
       due,
       task: LockCell::new(SpinLockFactory.new_lock(), "TaskHolder::task", Some(task)),
       executor,
+      catcher: None,
       runs_on_close,
     }
+  }
+
+  /// Attaches a failure catcher used to report `execute` panics to the
+  /// executor (`LightArrayRevolverScheduler.scala:403-432`).
+  pub(crate) fn with_catcher(mut self, catcher: Option<Arc<dyn FailureCatcher>>) -> Self {
+    self.catcher = catcher;
+    self
   }
 
   /// Returns the remaining tick count for this holder.
@@ -94,17 +106,21 @@ impl TaskHolder {
   }
 
   /// Attempts to transition `Pending -> Executed` and submit the task to its
-  /// [`TaskExecutor`]. Returns `true` only if this call won the transition.
-  pub(crate) fn execute_task(&self) -> bool {
+  /// [`TaskExecutor`], routing any panic from `execute` to
+  /// `executor.report_failure_with_cause` (`LightArrayRevolverScheduler.scala:403-413`).
+  pub(crate) fn execute_task_with_catcher(&self, catcher: Option<&Arc<dyn FailureCatcher>>) -> bool {
     if self.state.compare_exchange(STATE_PENDING, STATE_EXECUTED, Ordering::AcqRel, Ordering::Acquire).is_err() {
       return false;
     }
     let task = self.task.with(Option::take);
     if let Some(task) = task {
-      self.executor.execute(Box::new(move || {
-        task.run();
-      }));
-      true
+      catch_execute(
+        catcher.or(self.catcher.as_ref()),
+        &self.executor,
+        Box::new(move || {
+          task.run();
+        }),
+      )
     } else {
       false
     }
@@ -148,9 +164,13 @@ impl Cancellable for TaskHolder {
     }
     let task = self.task.with(Option::take);
     if let Some(task) = task {
-      self.executor.execute(Box::new(move || {
-        task.cancelled();
-      }));
+      if !catch_execute(
+        self.catcher.as_ref(),
+        &self.executor,
+        Box::new(move || {
+          task.cancelled();
+        }),
+      ) {}
     }
     true
   }
@@ -158,4 +178,55 @@ impl Cancellable for TaskHolder {
   fn is_cancelled(&self) -> bool {
     self.state.load(Ordering::Acquire) == STATE_CANCELLED
   }
+}
+
+fn catch_execute(
+  catcher: Option<&Arc<dyn FailureCatcher>>,
+  executor: &Arc<dyn TaskExecutor>,
+  task: Box<dyn FnOnce() + Send>,
+) -> bool {
+  let mut task = Some(task);
+  let outcome = match catcher {
+    | Some(catcher) => catcher.run(&mut || {
+      if let Some(task) = task.take() {
+        executor.execute(task);
+      }
+    }),
+    | None => match catch_unwind(|| {
+      if let Some(task) = task.take() {
+        executor.execute(task);
+      }
+    }) {
+      | Ok(()) => RunOutcome::Completed,
+      | Err(payload) => RunOutcome::Failed {
+        message: panic_message(payload.as_ref()),
+        cause_type: panic_cause_type(payload.as_ref()),
+        payload: Some(payload),
+      },
+    },
+  };
+  match outcome {
+    | RunOutcome::Completed => true,
+    | RunOutcome::Failed { message, cause_type, payload } => {
+      executor.report_failure_with_cause(message.as_deref(), cause_type, payload);
+      false
+    },
+  }
+}
+
+fn panic_message(payload: &(dyn Any + Send)) -> Option<String> {
+  if let Some(msg) = payload.downcast_ref::<&'static str>() {
+    return Some((*msg).to_string());
+  }
+  payload.downcast_ref::<String>().cloned()
+}
+
+fn panic_cause_type(payload: &(dyn Any + Send)) -> &'static str {
+  if payload.downcast_ref::<&'static str>().is_some() {
+    return any::type_name::<&str>();
+  }
+  if payload.downcast_ref::<String>().is_some() {
+    return any::type_name::<String>();
+  }
+  any::type_name::<Box<dyn Any + Send>>()
 }

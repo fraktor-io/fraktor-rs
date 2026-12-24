@@ -300,7 +300,7 @@ impl SchedulerInner {
 
     check_max_delay(self.tick_duration, delay).map_err(ScheduleError::DelayTooLong)?;
     let ticks = (delay.as_nanos() / self.tick_duration.as_nanos()) as i32;
-    self.enqueue(TaskHolder::new(task, ticks, executor))
+    self.enqueue(TaskHolder::new(task, ticks, executor).with_catcher(self.failure_catcher()))
   }
 
   /// Puts a task on the queue and wakes the driver to take it in.
@@ -445,27 +445,38 @@ impl SchedulerInner {
   }
 
   /// Runs the tasks a step took out of the wheel, outside its lock.
+  ///
+  /// Matches `LightArrayRevolverScheduler.TaskHolder.executeTask`
+  /// (`LightArrayRevolverScheduler.scala:403-413`): each `execute` failure is
+  /// reported to its own executor's `report_failure_with_cause` for every
+  /// driver (background or manual), so remaining tasks of the tick still run.
+  /// On a background driver, a panic in `report_failure_with_cause` (or in
+  /// dropping the holder) is caught as a driver failure so the timer thread
+  /// keeps going (`LightArrayRevolverScheduler.scala:307-329`).
   fn run_tasks(&self, driver: TickDriver, tasks_to_run: Vec<Arc<TaskHolder>>) {
-    let catch_failures = !matches!(driver, TickDriver::Manual) && !tasks_to_run.is_empty();
-    let catcher = if catch_failures { self.failure_catcher() } else { None };
+    if tasks_to_run.is_empty() {
+      return;
+    }
+    let catcher = self.failure_catcher();
+    let background = !matches!(driver, TickDriver::Manual);
     for holder in tasks_to_run {
-      match &catcher {
-        | Some(catcher) => {
+      match (background, &catcher) {
+        | (true, Some(catcher)) => {
           // The holder is released under the catcher too: the last reference
-          // to a task's executor may go with it, and its drop may panic.
+          // to a task's executor may go with it, and its drop or
+          // `report_failure_with_cause` may panic.
           let mut holder = Some(holder);
           let failure = catcher.run(&mut || {
             if let Some(holder) = holder.take() {
-              holder.execute_task();
+              holder.execute_task_with_catcher(Some(catcher));
             }
           });
-          let reported = self.log_under(catcher.as_ref(), failure_event(failure, Failure::Task));
-          if let Some(event) = failure_event(reported, Failure::Driver) {
+          if let Some(event) = failure_event(failure, Failure::Driver) {
             self.driver_failed(catcher.as_ref(), event);
           }
         },
-        | None => {
-          holder.execute_task();
+        | _ => {
+          holder.execute_task_with_catcher(catcher.as_ref());
         },
       }
     }
@@ -903,7 +914,7 @@ impl LightArrayRevolverScheduler {
     if self.inner.is_closed() {
       return Err(ScheduleError::SchedulerShutDown(String::from(SHUTDOWN_MESSAGE)));
     }
-    self.inner.enqueue(TaskHolder::due_at(task, due, executor))
+    self.inner.enqueue(TaskHolder::due_at(task, due, executor).with_catcher(self.inner.failure_catcher()))
   }
 
   /// Installs the system clock and preserves its wheel and fixed-rate time bases.

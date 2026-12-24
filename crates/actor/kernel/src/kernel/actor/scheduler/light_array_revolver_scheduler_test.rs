@@ -19,9 +19,11 @@ use alloc::boxed::Box;
 use alloc::collections::VecDeque;
 use alloc::format;
 use alloc::string::String;
+use alloc::vec;
 use alloc::vec::Vec;
+use core::any::Any;
 use core::time::Duration;
-use portable_atomic::{AtomicU64, AtomicUsize, Ordering};
+use portable_atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use spin::Mutex;
 
 use super::ClockCorrection;
@@ -960,7 +962,7 @@ fn repeating_tasks_abort_on_failure_catcher_error() {
   let step = Duration::from_millis(10);
   let clock = Arc::new(ManualClock::new(0));
   let scheduler = LightArrayRevolverScheduler::new(SchedulerSettings::new(step), Arc::clone(&clock) as Arc<dyn Clock>);
-  scheduler.set_failure_catcher(Some(Arc::new(ScriptedFailureCatcher::fail_on(2))));
+  scheduler.set_failure_catcher(Some(Arc::new(ScriptedFailureCatcher::fail_on(4))));
   let executor = Arc::new(RecordingExecutor::new());
   let executor_trait: Arc<dyn TaskExecutor> = Arc::clone(&executor) as _;
 
@@ -992,7 +994,7 @@ fn repeating_tasks_abort_on_failure_catcher_error() {
   let clock2 = Arc::new(ManualClock::new(0));
   let scheduler2 =
     LightArrayRevolverScheduler::new(SchedulerSettings::new(step), Arc::clone(&clock2) as Arc<dyn Clock>);
-  scheduler2.set_failure_catcher(Some(Arc::new(ScriptedFailureCatcher::fail_on(2))));
+  scheduler2.set_failure_catcher(Some(Arc::new(ScriptedFailureCatcher::fail_on(4))));
   let executor2 = Arc::new(RecordingExecutor::new());
   let executor2_trait: Arc<dyn TaskExecutor> = Arc::clone(&executor2) as _;
 
@@ -1517,10 +1519,29 @@ fn kind(event: &SchedulerLogEvent) -> String {
 }
 
 /// Pekko's timer thread logs a failure of its own once, goes on, and logs
-/// that it does (`LightArrayRevolverScheduler.scala:315-336`): a log that
-/// panics as it reports a failed task does not stop the driver.
+/// that it does (`LightArrayRevolverScheduler.scala:315-336`): an executor
+/// whose `report_failure_with_cause` panics does not stop the driver (#2539).
 #[test]
 fn the_background_driver_outlives_a_log_that_panics_and_reports_it_once() {
+  struct PanickingReportExecutor {
+    logged: Arc<Mutex<Vec<String>>>,
+  }
+  impl TaskExecutor for PanickingReportExecutor {
+    fn execute(&self, task: Box<dyn FnOnce() + Send>) {
+      task();
+    }
+
+    fn report_failure_with_cause(
+      &self,
+      message: Option<&str>,
+      _cause_type: &'static str,
+      _cause: Option<Box<dyn Any + Send>>,
+    ) {
+      self.logged.lock().push(format!("task failed: {}", message.unwrap_or("")));
+      panic!("the log failed");
+    }
+  }
+
   let clock = Arc::new(RealClock { origin: Instant::now() });
   let scheduler = Arc::new(LightArrayRevolverScheduler::new(
     SchedulerSettings::new(Duration::from_millis(10)),
@@ -1530,11 +1551,9 @@ fn the_background_driver_outlives_a_log_that_panics_and_reports_it_once() {
   let logged = Arc::new(Mutex::new(Vec::new()));
   let log_target = Arc::clone(&logged);
   scheduler.set_timer_task_log(Arc::new(move |event| {
-    let failed_task = matches!(event, SchedulerLogEvent::TaskFailed { .. });
     log_target.lock().push(kind(&event));
-    assert!(!failed_task, "the log failed");
   }));
-  let executor: Arc<dyn TaskExecutor> = Arc::new(InlineTaskExecutor::new());
+  let executor: Arc<dyn TaskExecutor> = Arc::new(PanickingReportExecutor { logged: Arc::clone(&logged) });
   scheduler
     .schedule_once(
       Duration::from_millis(10),
@@ -1565,6 +1584,150 @@ fn the_background_driver_outlives_a_log_that_panics_and_reports_it_once() {
       String::from("driver goes on"),
     ]
   );
+}
+
+/// Regression tests for #2539 (`LightArrayRevolverScheduler.scala:403-432`):
+/// 1. Background execute failure reports to the task's executor, not TaskFailed log.
+/// 2. Manual tick execute failure reports to the executor and still runs remaining tasks.
+/// 3. Cancel execute failure reports to the executor and returns `true`.
+#[test]
+fn failed_execute_on_background_thread_reports_to_executor() {
+  type ReportedFailures = Arc<Mutex<Vec<(Option<String>, &'static str)>>>;
+  struct PanickingExecuteExecutor {
+    reported: ReportedFailures,
+  }
+  impl TaskExecutor for PanickingExecuteExecutor {
+    fn execute(&self, _task: Box<dyn FnOnce() + Send>) {
+      panic!("executor refused");
+    }
+
+    fn report_failure_with_cause(
+      &self,
+      message: Option<&str>,
+      cause_type: &'static str,
+      _cause: Option<Box<dyn Any + Send>>,
+    ) {
+      self.reported.lock().push((message.map(String::from), cause_type));
+    }
+  }
+
+  let clock = Arc::new(RealClock { origin: Instant::now() });
+  let scheduler = Arc::new(LightArrayRevolverScheduler::new(
+    SchedulerSettings::new(Duration::from_millis(10)),
+    clock as Arc<dyn Clock>,
+  ));
+  scheduler.set_failure_catcher(Some(Arc::new(UnwindCatcher)));
+  let logged = Arc::new(Mutex::new(Vec::new()));
+  let log_target = Arc::clone(&logged);
+  scheduler.set_timer_task_log(Arc::new(move |event| log_target.lock().push(kind(&event))));
+
+  let reported = Arc::new(Mutex::new(Vec::new()));
+  let failing_exec: Arc<dyn TaskExecutor> = Arc::new(PanickingExecuteExecutor { reported: Arc::clone(&reported) });
+  scheduler
+    .schedule_once(Duration::from_millis(10), Arc::new(FnSchedulerTask::new(|| {})), failing_exec)
+    .expect("schedule failing task");
+
+  let (done_tx, done_rx) = mpsc::channel();
+  let done_tx = StdMutex::new(done_tx);
+  scheduler
+    .schedule_once(
+      Duration::from_millis(40),
+      Arc::new(FnSchedulerTask::new(move || done_tx.lock().unwrap().send(()).unwrap())),
+      Arc::new(InlineTaskExecutor::new()),
+    )
+    .expect("schedule follow-up task");
+
+  LightArrayRevolverScheduler::start_background(&scheduler, &std_threads(), Some(&CondvarSignals))
+    .expect("start background");
+  done_rx.recv_timeout(dilated(Duration::from_secs(5))).expect("follow-up task ran");
+  scheduler.close();
+
+  assert_eq!(reported.lock().len(), 1, "executor must receive report_failure_with_cause");
+  assert_eq!(reported.lock()[0].0.as_deref(), Some("executor refused"));
+  assert!(logged.lock().is_empty(), "scheduler log must not record TaskFailed for normal execute failure");
+}
+
+#[test]
+fn failed_execute_on_manual_tick_reports_to_executor_and_runs_remaining_tasks() {
+  let step = Duration::from_millis(10);
+  let clock = Arc::new(ManualClock::new(0));
+  let scheduler = LightArrayRevolverScheduler::new(SchedulerSettings::new(step), Arc::clone(&clock) as Arc<dyn Clock>);
+  scheduler.set_failure_catcher(Some(Arc::new(UnwindCatcher)));
+
+  let reported = Arc::new(Mutex::new(Vec::new()));
+  struct RecordingInline {
+    reported: Arc<Mutex<Vec<Option<String>>>>,
+  }
+  impl TaskExecutor for RecordingInline {
+    fn execute(&self, task: Box<dyn FnOnce() + Send>) {
+      task();
+    }
+
+    fn report_failure_with_cause(
+      &self,
+      message: Option<&str>,
+      _cause_type: &'static str,
+      _cause: Option<Box<dyn Any + Send>>,
+    ) {
+      self.reported.lock().push(message.map(String::from));
+    }
+  }
+  let exec: Arc<dyn TaskExecutor> = Arc::new(RecordingInline { reported: Arc::clone(&reported) });
+  assert_eq!(drain_until_sleep(&scheduler), step);
+  scheduler
+    .schedule_once(step, Arc::new(FnSchedulerTask::new(|| panic!("first task exploded"))), Arc::clone(&exec))
+    .expect("schedule first");
+  let second_ran = Arc::new(AtomicBool::new(false));
+  let second_flag = Arc::clone(&second_ran);
+  scheduler
+    .schedule_once(
+      step,
+      Arc::new(FnSchedulerTask::new(move || second_flag.store(true, Ordering::SeqCst))),
+      Arc::clone(&exec),
+    )
+    .expect("schedule second");
+
+  for _ in 0..3 {
+    clock.advance(step);
+    let _ = drain_until_sleep(&scheduler);
+  }
+
+  assert_eq!(*reported.lock(), vec![Some(String::from("first task exploded"))]);
+  assert!(second_ran.load(Ordering::SeqCst), "remaining tasks in the same manual tick must still run");
+}
+
+#[test]
+fn failed_execute_on_cancel_reports_to_executor_and_returns_true() {
+  struct PanickingCancelExecutor {
+    reported: Arc<Mutex<Vec<Option<String>>>>,
+  }
+  impl TaskExecutor for PanickingCancelExecutor {
+    fn execute(&self, _task: Box<dyn FnOnce() + Send>) {
+      panic!("cancel execute failed");
+    }
+
+    fn report_failure_with_cause(
+      &self,
+      message: Option<&str>,
+      _cause_type: &'static str,
+      _cause: Option<Box<dyn Any + Send>>,
+    ) {
+      self.reported.lock().push(message.map(String::from));
+    }
+  }
+
+  let step = Duration::from_millis(10);
+  let clock = Arc::new(ManualClock::new(0));
+  let scheduler = LightArrayRevolverScheduler::new(SchedulerSettings::new(step), clock);
+  scheduler.set_failure_catcher(Some(Arc::new(UnwindCatcher)));
+  let reported = Arc::new(Mutex::new(Vec::new()));
+  let exec: Arc<dyn TaskExecutor> = Arc::new(PanickingCancelExecutor { reported: Arc::clone(&reported) });
+  let cancellable = scheduler
+    .schedule_once(Duration::from_secs(10), Arc::new(FnSchedulerTask::new(|| {})), exec)
+    .expect("schedule task");
+
+  assert!(cancellable.cancel(), "cancel must return true even when execute panics");
+  assert_eq!(*reported.lock(), vec![Some(String::from("cancel execute failed"))]);
 }
 
 /// Runs a task inline, and panics when it is dropped.
@@ -1615,7 +1778,10 @@ fn the_background_driver_outlives_a_task_executor_whose_drop_panics() {
 
   later.recv_timeout(dilated(Duration::from_secs(5))).expect("the driver runs the next task after the drop failed");
   scheduler.close();
-  assert_eq!(*logged.lock(), [String::from("task failed: the executor's drop failed")]);
+  assert_eq!(
+    *logged.lock(),
+    [String::from("driver failed: the executor's drop failed"), String::from("driver goes on")]
+  );
 }
 
 /// A scheduler on a real clock with its background driver, whose first task
