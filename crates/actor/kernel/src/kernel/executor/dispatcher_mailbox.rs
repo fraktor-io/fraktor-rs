@@ -460,21 +460,46 @@ impl SharedTables {
     }
     // The work of no mailbox, such as the user guardian's turns, runs where
     // an actor that names no dispatcher runs (#1630). When that resolved
-    // default is a built-in dispatcher (`internal-dispatcher` or
-    // `default-blocking-io-dispatcher`) without an explicit registration,
-    // materialize its boundary executor so guardian `Supervise` tasks dispatch
-    // to it instead of waiting on the manual queue.
+    // default has no explicit registration of its own, materialize its
+    // boundary executor (for built-in dispatchers) or inherit the registered
+    // `DEFAULT_DISPATCHER_ID` factory so guardian and actor tasks keep running
+    // automatically instead of falling back to the manual queue.
     let default_id = self.default_dispatcher_under(dispatchers);
-    if !instances.contains_key(default_id.as_str())
-      && Self::inherits_default_executor(dispatchers.kind_of(default_id.as_str()))
-    {
-      if let Some(factory) = self.builtin_factory_for(default_id.as_str()) {
-        let ds_settings = self.inner.with(|s| s.dispatch_settings.dispatcher_executor_settings(default_id.as_str()));
+    let inherits_default = Self::inherits_default_executor(dispatchers.kind_of(default_id.as_str()));
+    let default_fallback = registrations
+      .iter()
+      .find(|registration| !registration.pinned && registration.id == default_id)
+      .or_else(|| {
+        inherits_default
+          .then(|| {
+            registrations.iter().find(|registration| !registration.pinned && registration.id == DEFAULT_DISPATCHER_ID)
+          })
+          .flatten()
+      })
+      .map(|registration| {
+        let pinned_factory =
+          if bootstrap_context { prior_default_factory.clone() } else { Some(Arc::clone(&registration.factory)) };
+        (Arc::clone(&registration.factory), registration.throughput, pinned_factory)
+      });
+    if !instances.contains_key(default_id.as_str()) && inherits_default {
+      if let Some(factory) = self
+        .builtin_factory_for(default_id.as_str())
+        .or_else(|| default_fallback.as_ref().map(|(factory, _, _)| Arc::clone(factory)))
+      {
+        let ds_settings = self.inner.with(|s| {
+          [
+            s.dispatch_settings.dispatcher_executor_settings(default_id.as_str()),
+            s.deployer.pool_dispatcher_settings(default_id.as_str()),
+          ]
+          .into_iter()
+          .flatten()
+          .reduce(ExecutorSettings::with_fallback)
+        });
         let (throughput, effective) = dispatchers.resolve_fallback_settings(
           default_id.as_str(),
           default_id.as_str(),
           Self::builtin_default_throughput(default_id.as_str()),
-          None,
+          default_fallback.as_ref().map(|(_, throughput, _)| throughput.messages()),
           MANUAL_THROUGHPUT,
           |_| ds_settings,
         );
@@ -488,14 +513,6 @@ impl SharedTables {
       let timeout = dispatchers.shutdown_timeout_of(&default_id);
       LazyDispatcherExecutor::pinned(name, Arc::clone(factory), timeout, self.active_scheduler_weak())
     });
-    let default_fallback = registrations
-      .iter()
-      .find(|registration| !registration.pinned && registration.id == default_id)
-      .map(|registration| {
-        let pinned_factory =
-          if bootstrap_context { prior_default_factory.clone() } else { Some(Arc::clone(&registration.factory)) };
-        (Arc::clone(&registration.factory), registration.throughput, pinned_factory)
-      });
     let rejected = Box::new(move |report: bool| {
       if let Some(gate) = gate.upgrade() {
         Executor::lend(&gate, |executor| {

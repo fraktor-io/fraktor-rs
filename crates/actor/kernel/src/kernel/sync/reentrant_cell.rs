@@ -427,6 +427,17 @@ impl<'a, T> Entered<'a, T> {
     BorrowedRef { state: &self.cell.borrows, value, on_this_thread: PhantomData }
   }
 
+  /// Panics when any borrow (shared or mutable) of this cell is still live.
+  /// Callers that enroll a condition ticket before [`suspend`](Self::suspend)
+  /// use this check to reject invalid re-entrant suspension before mutating
+  /// condition state.
+  pub(crate) fn assert_can_suspend(&self) {
+    assert!(
+      self.cell.borrows.load(Ordering::Acquire) == 0,
+      "cannot suspend a re-entrant cell while a borrow is still active"
+    );
+  }
+
   /// Frees the lock at every level, as Java's `Condition.await` does before
   /// it waits, until [`Suspended::resume`] takes it back.
   ///
@@ -436,10 +447,7 @@ impl<'a, T> Entered<'a, T> {
   /// releasing the lock while a `&T` or `&mut T` borrow exists would let
   /// another thread mutate or alias the value.
   pub(crate) fn suspend(self) -> Suspended<'a, T> {
-    assert!(
-      self.cell.borrows.load(Ordering::Acquire) == 0,
-      "cannot suspend a re-entrant cell while a borrow is still active"
-    );
+    self.assert_can_suspend();
     let level = ManuallyDrop::new(self);
     let (levels, next) = level.cell.leave_all();
     let suspended = Suspended { cell: level.cell, context: level.context, levels, on_this_thread: PhantomData };

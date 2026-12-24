@@ -190,6 +190,7 @@ impl<E, B: BackingQueue<Tagged<E>>> BoundedBlockingQueue<E, B> {
         self.not_empty.signal();
         return;
       }
+      held.assert_can_suspend();
       let ticket = self.not_full.enroll();
       let suspended = held.suspend();
       self.not_full.await_signal(ticket);
@@ -215,6 +216,7 @@ impl<E, B: BackingQueue<Tagged<E>>> BoundedBlockingQueue<E, B> {
         self.not_full.signal();
         return element;
       }
+      held.assert_can_suspend();
       let ticket = self.not_empty.enroll();
       let suspended = held.suspend();
       self.not_empty.await_signal(ticket);
@@ -267,6 +269,7 @@ impl<E, B: BackingQueue<Tagged<E>>> BoundedBlockingQueue<E, B> {
       if remaining.is_zero() {
         return Err(element);
       }
+      held.assert_can_suspend();
       let ticket = self.not_full.enroll();
       let suspended = held.suspend();
       remaining = self.not_full.await_signal_for(ticket, remaining);
@@ -291,6 +294,7 @@ impl<E, B: BackingQueue<Tagged<E>>> BoundedBlockingQueue<E, B> {
       if remaining.is_zero() {
         return None;
       }
+      held.assert_can_suspend();
       let ticket = self.not_empty.enroll();
       let suspended = held.suspend();
       remaining = self.not_empty.await_signal_for(ticket, remaining);
@@ -521,6 +525,7 @@ impl<E, B: BackingQueue<Tagged<E>>> BoundedBlockingQueue<E, B> {
     if held.borrow_ref().size() < self.max_capacity || timeout.is_zero() {
       return timeout;
     }
+    held.assert_can_suspend();
     let ticket = self.not_full.enroll();
     let suspended = held.suspend();
     let remaining = self.not_full.await_signal_for(ticket, timeout);

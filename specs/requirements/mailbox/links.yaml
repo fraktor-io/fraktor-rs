@@ -57,9 +57,9 @@ ledger:
 
 scenarios:
   SCN-MBX-001:
-    quint_runs: [mailbox_selection::selectsMailboxesTest]
-    quint_invariants: [mailbox_selection::invariant]
-    quint_actions: [mailbox_selection::create]
+    quint_runs: [mailbox_selection_contract::selectsMailboxesTest]
+    quint_invariants: [mailbox_selection_contract::invariant]
+    quint_actions: [mailbox_selection_contract::create]
     mbt_replays: [mbt-replays/mailbox-selection.json]
     rust_tests:
       - crates/actor/bundle/tests/actor_mailbox_spec.rs::mailbox_selection_matches_quint
@@ -690,59 +690,59 @@ scenarios:
       - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:303-347
       - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:487-527
 negative_control_runs:
-  mailbox_selection::withoutFallbackBreaksInvariantTest:
+  mailbox_selection_contract::withoutFallbackBreaksInvariantTest:
     ears_ids: [EARS-MBX-001]
-    breaks: [mailbox_selection::invariant]
+    breaks: [mailbox_selection_contract::invariant]
     mbt_replays: [mbt-replays/mailbox-selection-mutants.json]
     rust_tests: [crates/actor/bundle/tests/actor_mailbox_spec.rs::mailbox_selection_rejects_quint_counterexamples]
-  mailbox_selection::withoutDefaultDispatcherRequirementBreaksInvariantTest:
+  mailbox_selection_contract::withoutDefaultDispatcherRequirementBreaksInvariantTest:
     ears_ids: [EARS-MBX-001]
-    breaks: [mailbox_selection::invariant]
+    breaks: [mailbox_selection_contract::invariant]
     mbt_replays: [mbt-replays/mailbox-selection-mutants.json]
     rust_tests: [crates/actor/bundle/tests/actor_mailbox_spec.rs::mailbox_selection_rejects_quint_counterexamples]
-  mailbox_selection::withoutNamedDispatcherFallbackBreaksInvariantTest:
+  mailbox_selection_contract::withoutNamedDispatcherFallbackBreaksInvariantTest:
     ears_ids: [EARS-MBX-001]
-    breaks: [mailbox_selection::invariant]
+    breaks: [mailbox_selection_contract::invariant]
     mbt_replays: [mbt-replays/mailbox-selection-mutants.json]
     rust_tests: [crates/actor/bundle/tests/actor_mailbox_spec.rs::mailbox_selection_rejects_quint_counterexamples]
-  mailbox_selection::withoutDispatcherCheckBreaksInvariantTest:
+  mailbox_selection_contract::withoutDispatcherCheckBreaksInvariantTest:
     ears_ids: [EARS-MBX-001]
-    breaks: [mailbox_selection::invariant]
+    breaks: [mailbox_selection_contract::invariant]
     mbt_replays: [mbt-replays/mailbox-selection-mutants.json]
     rust_tests: [crates/actor/bundle/tests/actor_mailbox_spec.rs::mailbox_selection_rejects_quint_counterexamples]
-  mailbox_selection::withoutBalancingControlBreaksInvariantTest:
+  mailbox_selection_contract::withoutBalancingControlBreaksInvariantTest:
     ears_ids: [EARS-MBX-001]
-    breaks: [mailbox_selection::invariant]
+    breaks: [mailbox_selection_contract::invariant]
     mbt_replays: [mbt-replays/mailbox-selection-mutants.json]
     rust_tests: [crates/actor/bundle/tests/actor_mailbox_spec.rs::mailbox_selection_rejects_quint_counterexamples]
-  mailbox_selection::withoutDefaultKindBreaksInvariantTest:
+  mailbox_selection_contract::withoutDefaultKindBreaksInvariantTest:
     ears_ids: [EARS-MBX-001]
-    breaks: [mailbox_selection::invariant]
+    breaks: [mailbox_selection_contract::invariant]
     mbt_replays: [mbt-replays/mailbox-selection-mutants.json]
     rust_tests: [crates/actor/bundle/tests/actor_mailbox_spec.rs::mailbox_selection_rejects_quint_counterexamples]
-  mailbox_selection::withoutEmptyDispatcherStashBreaksInvariantTest:
+  mailbox_selection_contract::withoutEmptyDispatcherStashBreaksInvariantTest:
     ears_ids: [EARS-MBX-001]
-    breaks: [mailbox_selection::invariant]
+    breaks: [mailbox_selection_contract::invariant]
     mbt_replays: [mbt-replays/mailbox-selection-mutants.json]
     rust_tests: [crates/actor/bundle/tests/actor_mailbox_spec.rs::mailbox_selection_rejects_quint_counterexamples]
-  mailbox_selection::withoutDefaultStashBreaksInvariantTest:
+  mailbox_selection_contract::withoutDefaultStashBreaksInvariantTest:
     ears_ids: [EARS-MBX-001]
-    breaks: [mailbox_selection::invariant]
+    breaks: [mailbox_selection_contract::invariant]
     mbt_replays: [mbt-replays/mailbox-selection-mutants.json]
     rust_tests: [crates/actor/bundle/tests/actor_mailbox_spec.rs::mailbox_selection_rejects_quint_counterexamples]
-  mailbox_selection::withDefaultMailboxStashFirstBreaksInvariantTest:
+  mailbox_selection_contract::withDefaultMailboxStashFirstBreaksInvariantTest:
     ears_ids: [EARS-MBX-001]
-    breaks: [mailbox_selection::invariant]
+    breaks: [mailbox_selection_contract::invariant]
     mbt_replays: [mbt-replays/mailbox-selection-mutants.json]
     rust_tests: [crates/actor/bundle/tests/actor_mailbox_spec.rs::mailbox_selection_rejects_quint_counterexamples]
-  mailbox_selection::withoutBuiltinLookupBreaksInvariantTest:
+  mailbox_selection_contract::withoutBuiltinLookupBreaksInvariantTest:
     ears_ids: [EARS-MBX-001]
-    breaks: [mailbox_selection::invariant]
+    breaks: [mailbox_selection_contract::invariant]
     mbt_replays: [mbt-replays/mailbox-selection-mutants.json]
     rust_tests: [crates/actor/bundle/tests/actor_mailbox_spec.rs::mailbox_selection_rejects_quint_counterexamples]
-  mailbox_selection::withoutBuiltinInheritanceBreaksInvariantTest:
+  mailbox_selection_contract::withoutBuiltinInheritanceBreaksInvariantTest:
     ears_ids: [EARS-MBX-001]
-    breaks: [mailbox_selection::invariant]
+    breaks: [mailbox_selection_contract::invariant]
     mbt_replays: [mbt-replays/mailbox-selection-mutants.json]
     rust_tests: [crates/actor/bundle/tests/actor_mailbox_spec.rs::mailbox_selection_rejects_quint_counterexamples]
   closed_mailbox_routing::droppedClosedWatchTest: {ears_ids: [EARS-MBX-002], breaks: [closed_mailbox_routing::closedWatchAnswered], mbt_excluded_reason: 壊れたモード。quint test が破れを見て、replay_rejects_each_mutant_at_its_send がこの run のトレースを Rust で退ける, rust_tests: [crates/actor/bundle/tests/closed_mailbox_routing_replay_test.rs::replay_rejects_each_mutant_at_its_send]}
