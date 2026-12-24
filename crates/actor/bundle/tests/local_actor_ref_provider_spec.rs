@@ -19,11 +19,11 @@
 //
 // Differences from the original, recorded as the design of issue #194
 // (docs/design/issue-194-specs.md) decides:
-// - The concurrent case ("only create one instance of an actor with a
-//   specific address in a concurrent environment") is not in this file.
-//   The marshal decided on 2026-11-26 that it waits for stage 5 of #234
-//   (issue #256) and is ported under issue #265. The ledger keeps this
-//   node at 8 total / 7 ported / 7 passing, unported.
+// - Case 6 creates from the threads of the default dispatcher through the
+//   system's `WeakActorSystem` with `/user` as the parent, because
+//   `ActorSystem::actor_of_named` takes the system mutably. The original
+//   asks for the set of the outcomes, which two created actors and two
+//   refusals also give; the port counts them (#21).
 // - Case 1 resolves from the test side, not from inside `receive`: the
 //   system's executor sits behind a `RefCell`, so resolving while a
 //   delivery borrows it would panic.
@@ -40,23 +40,29 @@
 //   It is its own test so the other names keep their `&str` calls.
 
 use fraktor_testkit::test_kit_extension::TestTimeFactor;
+use std::num::NonZeroUsize;
 use std::sync::atomic::AtomicBool;
+use std::sync::mpsc;
 use std::sync::Arc;
 use std::sync::Weak;
 
+use fraktor_actor::adaptor;
+use fraktor_actor_adaptor_std::thread_pool::ThreadPoolExecutorFactory;
 use fraktor_actor_kernel::kernel::actor::actor_path::ActorPath;
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
 use fraktor_actor_kernel::kernel::actor::error::ActorCreationError;
+use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
 use fraktor_actor_kernel::kernel::actor::Actor;
 use fraktor_actor_kernel::kernel::actor::ActorContext;
 use fraktor_actor_kernel::kernel::actor::Props;
+use fraktor_actor_kernel::kernel::dispatch::{Dispatchers, Throughput, DEFAULT_DISPATCHER_ID};
 use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_testkit::event_filter::EventFilter;
 use fraktor_testkit::fraktorspec::FraktorSpec;
 use fraktor_testkit::test_kit::TestProbe;
 
 use core::time::Duration;
-use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
+use fraktor_actor_kernel::kernel::actor::supervision::{ActorError, SupervisorStrategy};
 use std::thread;
 const SPEC_SYSTEM_NAME: &str = "LocalActorRefProviderSpec";
 
@@ -178,6 +184,41 @@ fn does_not_retain_the_original_props_when_terminated() {
     thread::sleep(TestTimeFactor::from_env().dilated(Duration::from_millis(10)));
   }
   assert!(released, "the stopped actor still holds its original Props' value");
+  spec.terminate();
+}
+
+/// The default dispatcher of the original's configuration, a pool of 16
+/// threads (`LocalActorRefProviderSpec.scala:33-38`).
+fn sixteen_threads() -> ActorSystemSetup {
+  let pool = Arc::new(ThreadPoolExecutorFactory::new(NonZeroUsize::new(16).expect("sixteen threads")));
+  let dispatchers = Dispatchers::with_defaults().with_executor(DEFAULT_DISPATCHER_ID, pool, Throughput::new(5));
+  ActorSystemSetup::empty().with_setup(adaptor::std_dispatcher_prerequisites()).with_setup(dispatchers)
+}
+
+// Original: "only create one instance of an actor with a specific address in
+// a concurrent environment"
+#[test]
+fn creates_only_one_instance_with_a_specific_address_in_a_concurrent_environment() {
+  let mut spec = FraktorSpec::with_setup(SPEC_SYSTEM_NAME, sixteen_threads());
+  let limit = TestTimeFactor::from_env().dilated(Duration::from_secs(5));
+  let (system, user) = (spec.system().downgrade(), spec.system().guardian());
+  for i in 0..100 {
+    let address = format!("new-actor{i}");
+    let (outcome, outcomes) = mpsc::channel();
+    for _ in 0..4 {
+      let (system, user, address, outcome) = (system.clone(), user.clone(), address.clone(), outcome.clone());
+      spec.system().execution_context().execute(Box::new(move || {
+        let strategy = SupervisorStrategy::default_strategy();
+        outcome.send(system.try_spawn_child(&user, Props::empty(), Some(&address), strategy)).unwrap();
+      }));
+    }
+
+    let actors: Vec<_> = (0..4).map(|_| outcomes.recv_timeout(limit).expect("a creation ends in time")).collect();
+
+    let created = actors.iter().filter(|actor| actor.is_ok()).count();
+    let refused = actors.iter().filter(|actor| matches!(actor, Err(ActorCreationError::InvalidName(_)))).count();
+    assert_eq!((created, refused), (1, 3), "{address}: {actors:?}");
+  }
   spec.terminate();
 }
 
