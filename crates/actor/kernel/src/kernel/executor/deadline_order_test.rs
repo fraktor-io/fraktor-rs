@@ -246,7 +246,7 @@ fn a_deadline_later_than_the_drive_has_come_does_not_fire() {
     executor.set_clock(Arc::new(clock.clone()));
     let [early, late] = [5, 8].map(|tick| {
       let actor = executor.try_spawn_user(Noting::props(tick, &Ran::default()), None).expect("spawn an actor");
-      executor.schedule_fsm_state_timer(actor.key(), 1, TICK * tick, 1).expect("start a state timer");
+      executor.schedule_fsm_state_timer(actor.key(), 1, TICK * tick).expect("start a state timer");
       actor
     });
     executor.run_until_idle();
@@ -257,7 +257,7 @@ fn a_deadline_later_than_the_drive_has_come_does_not_fire() {
     let is_inside = drive.run_around(place, || {
       let generation = executor.clock_sample().1;
       executor.fire_one_receive_timeout(TICK * 5, generation);
-      executor.fire_one_fsm_timer(TICK * 10, TICK * 5, generation);
+      executor.fire_one_fsm_timer(TICK * 5, generation);
     });
     assert_eq!((waiting(&early), waiting(&late)), (2, 0), "the other thread came in at place {place}");
     is_inside

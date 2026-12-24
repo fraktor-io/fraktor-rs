@@ -20,6 +20,7 @@ mod support {
   mod circuit_breaker_identified_cases;
   mod held_dispatcher;
   mod joined_threads_factory;
+  mod signal;
   mod split_mix64;
   mod stepped_scheduler;
   mod stepped_scheduler_advance;
@@ -27,6 +28,7 @@ mod support {
   pub(super) use circuit_breaker_identified_cases::identified_cases;
   pub(super) use held_dispatcher::HeldDispatcher;
   pub(super) use joined_threads_factory::{JoinedThreadsFactory, THREADS};
+  pub(super) use signal::Signal;
   pub(super) use split_mix64::SplitMix64;
   pub(super) use stepped_scheduler::SteppedScheduler;
 }
@@ -180,6 +182,7 @@ mod fsm_termination_test;
 mod fsm_test;
 mod fsm_timer_immediate_reflection_test;
 mod fsm_timer_max_delay_test;
+mod fsm_timer_pool_test;
 mod fsm_timer_sender_test;
 mod fsm_timing_property_test;
 mod fsm_timing_spec;

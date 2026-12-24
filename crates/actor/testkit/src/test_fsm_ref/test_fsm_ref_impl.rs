@@ -546,9 +546,9 @@ where
   /// tick), after the machine has taken the call, as
   /// Pekko's starters throw after the old timer of the same name has
   /// been cancelled.
-  /// Panics when `delay` is zero, after the machine has taken the
-  /// call and cancelled the old timer of the same name, as Pekko's
-  /// scheduler rejects a repeating timer whose period is not positive.
+  /// Panics with Pekko's `checkPeriod` text when `delay` is zero, after
+  /// the machine has taken the call and cancelled the old timer of the
+  /// same name.
   pub fn start_timer_with_fixed_delay(&self, name: &str, message: Message, delay: Duration) {
     self.start_timer(name, message, delay, FsmTimerKind::FixedDelay);
   }
@@ -577,9 +577,9 @@ where
   /// tick), after the machine has taken the call, as
   /// Pekko's starters throw after the old timer of the same name has
   /// been cancelled.
-  /// Panics when `interval` is zero, after the machine has taken the
-  /// call and cancelled the old timer of the same name, as Pekko's
-  /// scheduler rejects a repeating timer whose period is not positive.
+  /// Panics with Pekko's `checkPeriod` text when `interval` is zero, after
+  /// the machine has taken the call and cancelled the old timer of the
+  /// same name.
   pub fn start_timer_at_fixed_rate(&self, name: &str, message: Message, interval: Duration) {
     self.start_timer(name, message, interval, FsmTimerKind::FixedRate);
   }
@@ -621,21 +621,6 @@ where
       message,
       delay,
     });
-    // The machine took the call and, as Pekko's `startTimer`, cancelled the
-    // old timer of the same name before its scheduler threw. A repeating
-    // timer of zero period is rejected here, in the calling test, after that
-    // cancellation; the machine's own handler starts nothing for it. A single
-    // timer may still have a delay of zero, which fires at once.
-    if matches!(kind, FsmTimerKind::FixedDelay | FsmTimerKind::FixedRate) {
-      assert!(
-        !delay.is_zero(),
-        "FSM timer {name}: a repeating timer needs a delay greater than zero (Pekko rejects it as creating an infinite loop)"
-      );
-    }
-    match scheduler_check_max_delay(self.tick_duration, delay) {
-      | Ok(()) => {},
-      | Err(message) => panic!("{message}"),
-    }
   }
 
   /// Cancels the timer of this name on the machine; cancelling a

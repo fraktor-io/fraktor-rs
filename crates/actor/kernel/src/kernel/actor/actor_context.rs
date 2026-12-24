@@ -29,6 +29,7 @@ use crate::kernel::actor::actor_system::configuration::DebugSettings;
 use crate::kernel::actor::actor_system::WeakActorSystem;
 use crate::kernel::actor::error::ActorCreationError;
 use crate::kernel::actor::error::StashOverflowException;
+use crate::kernel::actor::fsm::TimerPort;
 use crate::kernel::actor::logging::{ActorLogClass, Mdc};
 use crate::kernel::actor::receive_timeout::ReceiveTimeoutSetting;
 use crate::kernel::actor::scheduler::{Scheduler, TaskExecutor};
@@ -59,9 +60,6 @@ use core::fmt;
 
 #[cfg(feature = "test-support")]
 use crate::kernel::actor::actor_path;
-use crate::kernel::actor::logging::LogLevel;
-use crate::kernel::executor::timing::FsmClockSource;
-use crate::kernel::executor::timing::FsmTimerRequest;
 /// What an actor may do while it handles a message: address itself, name its
 /// sender, send messages, start children, swap behaviour, and stop itself after
 /// a reply.
@@ -644,13 +642,10 @@ impl<'a> ActorContext<'a> {
     self.shared.publish_error(&source, message);
   }
 
-  /// Returns whether the event stream's log level admits the debug level.
-  ///
-  /// Mirrors `LoggingAdapter.isDebugEnabled`, which a logger reads before it
-  /// formats a debug line, so a line that would not be published is not
-  /// built.
+  /// Returns whether the event stream's log level admits the debug level
+  /// ([`SharedTables::is_debug_enabled`]).
   pub(crate) fn is_debug_enabled(&self) -> bool {
-    self.event_stream().and_then(|stream| stream.log_level()).is_some_and(|level| level >= LogLevel::Debug)
+    self.shared.is_debug_enabled()
   }
 
   /// Publishes a debug event that names this actor as its source, when
@@ -672,13 +667,12 @@ impl<'a> ActorContext<'a> {
   /// Returns the monotonic elapsed time from the system clock, when available.
   #[must_use]
   pub fn monotonic_time(&self) -> Option<Duration> {
-    self.shared.fsm_clock_source().now_opt()
+    self.shared.now_opt()
   }
 
-  /// Returns the time source a handler reads to record when it asked
-  /// for a timer, so the deadline counts from the call.
-  pub(crate) fn fsm_clock_source(&self) -> FsmClockSource {
-    self.shared.fsm_clock_source()
+  /// Returns the way of this actor's FSM timers to the scheduler.
+  pub(crate) fn fsm_timer_port(&self) -> TimerPort {
+    self.shared.fsm_timer_port(self.self_ref())
   }
 
   /// Returns the tick duration of the system's scheduler.
@@ -688,34 +682,13 @@ impl<'a> ActorContext<'a> {
   pub(crate) fn scheduler_tick_duration(&self) -> Duration {
     self.shared.scheduler_tick_duration()
   }
-  /// Registers a named FSM timer of this actor with the executor.
-  ///
-  /// The request carries the monotonic time the handler asked for the
-  /// timer, when it recorded it: the deadline counts from there.
+  /// Registers the state timer of this actor with the executor.
   ///
   /// Returns the registration failure (a system with no monotonic
   /// clock) to the caller instead of panicking on it.
-  pub(crate) fn schedule_fsm_named_timer(
-    &mut self,
-    name: &str,
-    request: FsmTimerRequest,
-  ) -> Result<(), string::String> {
+  pub(crate) fn schedule_fsm_state_timer(&mut self, generation: u64, delay: Duration) -> Result<(), string::String> {
     let key = self.self_ref.key();
-    self.shared.schedule_fsm_named_timer(key, name, request)
-  }
-
-  /// Registers the state timer of this actor with the executor.
-  ///
-  /// Returns the registration failure to the caller, as
-  /// [`schedule_fsm_named_timer`](Self::schedule_fsm_named_timer) does.
-  pub(crate) fn schedule_fsm_state_timer(
-    &mut self,
-    generation: u64,
-    delay: Duration,
-    instance_id: u64,
-  ) -> Result<(), string::String> {
-    let key = self.self_ref.key();
-    self.shared.schedule_fsm_state_timer(key, generation, delay, instance_id)
+    self.shared.schedule_fsm_state_timer(key, generation, delay)
   }
 
   /// Registers one more state timer of this actor with the executor,
@@ -725,18 +698,9 @@ impl<'a> ActorContext<'a> {
     &mut self,
     generation: u64,
     delay: Duration,
-    instance_id: u64,
   ) -> Result<(), string::String> {
     let key = self.self_ref.key();
-    self.shared.schedule_fsm_state_timer_additional(key, generation, delay, instance_id)
-  }
-
-  /// Cancels a named FSM timer of this actor in the executor. The
-  /// timer is the one the instance `instance_id` armed: a restarted
-  /// instance's timers of the same name are separate rows.
-  pub(crate) fn cancel_fsm_named_timer(&mut self, name: &str, instance_id: u64) {
-    let key = self.self_ref.key();
-    self.shared.cancel_fsm_named_timer(key, name, instance_id);
+    self.shared.schedule_fsm_state_timer_additional(key, generation, delay)
   }
 
   /// Cancels the state timer of this actor in the executor.

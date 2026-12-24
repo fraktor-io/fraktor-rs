@@ -38,6 +38,7 @@ use fraktor_actor_kernel::kernel::actor::dead_letter::DeadLetter;
 use fraktor_actor_kernel::kernel::actor::dispatch_settings::{
   DispatchSettings, MailboxDefinition, MailboxKind, MailboxSemantics, PushTimeout,
 };
+use fraktor_actor_kernel::kernel::actor::fsm::{Fsm, FsmState, FsmView};
 use fraktor_actor_kernel::kernel::actor::receive_timeout::{
   NotInfluenceReceiveTimeout, ReceiveTimeout, ReceiveTimeoutSetting,
 };
@@ -225,22 +226,28 @@ fn fill(system: &ActorSystem, actor: &ActorRef, reported: &Receiver<Report>) {
 
 const FINITE: ReceiveTimeoutSetting = ReceiveTimeoutSetting::Finite(DELAY);
 
+/// Creates a system whose [`MAILBOX`] reports the thread of each sender. Returns
+/// it with these reports and the scheduler's own thread.
+fn watched_system(dispatcher: &str) -> (ActorSystem, Receiver<ThreadId>, ThreadId) {
+  let (senders, sent_on) = channel();
+  let mut settings = DispatchSettings::new();
+  let queues = Arc::new(WatchedQueues(Mutex::new(senders)));
+  settings.set_mailbox_kind(MAILBOX, MailboxKind::Custom(queues, MailboxSemantics::Unbounded));
+  let system = system_on(dispatcher, "SchedulerHandOverThread", settings, Dispatchers::with_defaults());
+  let (answer, answered) = channel();
+  on_the_schedulers_thread(&system, Duration::from_millis(10), move || {
+    answer.send(thread::current().id()).unwrap_or(());
+  });
+  let timer_thread = wait(&answered);
+  (system, sent_on, timer_thread)
+}
+
 /// The default dispatcher of the last case has no threads, so the test drives
 /// its actors, but nobody drives the scheduler.
 #[test]
 fn the_schedulers_thread_does_not_put_a_message_in_a_mailbox() {
   for (by_timeout, dispatcher) in [(true, DEFAULT_DISPATCHER_ID), (false, DEFAULT_DISPATCHER_ID), (false, POOL)] {
-    let (senders, sent_on) = channel();
-    let mut settings = DispatchSettings::new();
-    let queues = Arc::new(WatchedQueues(Mutex::new(senders)));
-    settings.set_mailbox_kind(MAILBOX, MailboxKind::Custom(queues, MailboxSemantics::Unbounded));
-    let mut system = system_on(dispatcher, "SchedulerHandOverThread", settings, Dispatchers::with_defaults());
-    let (answer, answered) = channel();
-    on_the_schedulers_thread(&system, Duration::from_millis(10), move || {
-      answer.send(thread::current().id()).unwrap_or(());
-    });
-    let timer_thread = wait(&answered);
-
+    let (mut system, sent_on, timer_thread) = watched_system(dispatcher);
     let (props, _release, reported) = holder(if by_timeout { FINITE } else { ReceiveTimeoutSetting::Undefined });
     let actor = system.actor_of(props.with_dispatcher(dispatcher));
     if dispatcher == POOL {
@@ -253,6 +260,32 @@ fn the_schedulers_thread_does_not_put_a_message_in_a_mailbox() {
 
     assert_eq!(wait(&reported), Report::Got(if by_timeout { "timeout" } else { "late" }));
     assert_ne!(wait(&sent_on), timer_thread, "by a receive timeout: {by_timeout}, on {dispatcher}");
+  }
+}
+
+/// Starts a timer as it is made.
+fn machine() -> Fsm<u8, ()> {
+  let mut fsm = Fsm::new();
+  fsm.start_with(0, ());
+  fsm.when(0, |_: &mut ActorContext<'_>, _: &FsmView<u8>, _: &Message, _: &()| Some(FsmState::stay()));
+  fsm.start_single_timer("late", Message::new(Late), DELAY);
+  fsm.initialize();
+  fsm
+}
+
+/// A machine has its timers sent on the dispatcher of its actor
+/// (`actor/FSM.scala:138-150`).
+#[test]
+fn the_schedulers_thread_does_not_put_the_message_of_a_machine_in_a_mailbox() {
+  for dispatcher in [DEFAULT_DISPATCHER_ID, POOL] {
+    let (mut system, sent_on, timer_thread) = watched_system(dispatcher);
+    let _machine = system.actor_of(Props::new(machine).with_mailbox(MAILBOX).with_dispatcher(dispatcher));
+    if dispatcher == POOL {
+      // The parent of the machine starts it on the default dispatcher.
+      system.run_until_idle();
+    }
+
+    assert_ne!(wait(&sent_on), timer_thread, "on {dispatcher}");
   }
 }
 

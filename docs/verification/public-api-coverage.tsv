@@ -2520,7 +2520,6 @@ pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::register_
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::resolve_actor_ref(&self, path: &ActorPath) -> ActorRef	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::run_one(&mut self) -> bool	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::run_until_idle(&mut self)	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::scheduled_fsm_timer_names(&self, target: &ActorRef) -> Vec<String>	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::scheduler(&self) -> Arc<dyn Scheduler>	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::set_clock(&self, clock: Arc<dyn Clock>)	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::set_dead_letter_trampoline(&self, trampoline: Arc<dyn DeadLetterTrampoline>)	gap-actor-executor
@@ -3028,25 +3027,19 @@ pub fn fraktor_actor_kernel::kernel::actor::test_support::fsm::FsmHandle::new() 
 pub fn fraktor_actor_kernel::kernel::actor::test_support::fsm::FsmHandle::next_generation(&self) -> u64	fsm-test-support-control
 pub fn fraktor_actor_kernel::kernel::actor::test_support::fsm::FsmHandle::note_processed(&self, sequence: u64)	fsm-test-support-control
 pub fn fraktor_actor_kernel::kernel::actor::test_support::fsm::FsmHandle::processed_sequence(&self) -> u64	fsm-test-support-control
-pub fn fraktor_actor_kernel::kernel::actor::test_support::fsm::FsmHandle::remove_timer_record(&self, name: &str)	fsm-test-support-control
 pub fn fraktor_actor_kernel::kernel::actor::test_support::fsm::FsmHandle::send_sentinel(&self) -> u64 where S: Send + Sync + 'static, D: Send + 'static	fsm-test-support-control
 pub fn fraktor_actor_kernel::kernel::actor::test_support::fsm::FsmHandle::set_actor_ref(&self, actor_ref: ActorRef)	fsm-test-support-control
 pub fn fraktor_actor_kernel::kernel::actor::test_support::fsm::FsmHandle::set_state_names(&self, names: Vec<S>)	fsm-handle-reentry
 pub fn fraktor_actor_kernel::kernel::actor::test_support::fsm::FsmHandle::set_state_on_caller(&self, system: &WeakActorSystem, state: Option<S>, data: Option<D>, timeout: Option<Duration>, stop_reason: Option<FsmStopReason>, drive_until: impl FnOnce(&dyn Fn() -> bool)) -> Result<Option<Duration>, String> where S: Clone + PartialEq + Send + Sync + 'static, D: Send + 'static	fsm-test-support-control
 pub fn fraktor_actor_kernel::kernel::actor::test_support::fsm::FsmHandle::set_state_timer(&self, record: Option<FsmStateTimerRecord>, active: bool)	fsm-test-support-control
-pub fn fraktor_actor_kernel::kernel::actor::test_support::fsm::FsmHandle::set_timer_record(&self, name: &str, record: FsmTimerRecord)	fsm-test-support-control
+pub fn fraktor_actor_kernel::kernel::actor::test_support::fsm::FsmHandle::set_timer_active(&self, name: &str, active: bool)	fsm-test-support-control
 pub fn fraktor_actor_kernel::kernel::actor::test_support::fsm::FsmHandle::state_data(&self) -> Option<D> where D: Clone + 'static	fsm-handle-reentry
 pub fn fraktor_actor_kernel::kernel::actor::test_support::fsm::FsmHandle::state_name(&self) -> Option<S> where S: Clone	fsm-handle-reentry
 pub fn fraktor_actor_kernel::kernel::actor::test_support::fsm::FsmHandle::state_timer_record(&self) -> Option<FsmStateTimerRecord>	fsm-test-support-control
-pub fn fraktor_actor_kernel::kernel::actor::test_support::fsm::FsmHandle::timer_records(&self) -> Vec<(String, FsmTimerRecord)>	fsm-test-support-control
 pub fn fraktor_actor_kernel::kernel::actor::test_support::fsm::FsmHandle::write_snapshot(&self, state: &S, data: &D) where S: Clone	fsm-handle-reentry
 pub fn fraktor_actor_kernel::kernel::actor::test_support::fsm::FsmStateTimerRecord::delay(&self) -> Duration	stored-value
 pub fn fraktor_actor_kernel::kernel::actor::test_support::fsm::FsmStateTimerRecord::generation(&self) -> u64	stored-value
 pub fn fraktor_actor_kernel::kernel::actor::test_support::fsm::FsmStateTimerRecord::new(generation: u64, delay: Duration) -> Self	data-value
-pub fn fraktor_actor_kernel::kernel::actor::test_support::fsm::FsmTimerRecord::delay(&self) -> Duration	stored-value
-pub fn fraktor_actor_kernel::kernel::actor::test_support::fsm::FsmTimerRecord::generation(&self) -> u64	stored-value
-pub fn fraktor_actor_kernel::kernel::actor::test_support::fsm::FsmTimerRecord::kind(&self) -> FsmTimerKind	stored-value
-pub fn fraktor_actor_kernel::kernel::actor::test_support::fsm::FsmTimerRecord::new(generation: u64, kind: FsmTimerKind, delay: Duration) -> Self	data-value
 pub fn fraktor_actor_kernel::kernel::actor::timer::TimerScheduler::cancel(&mut self, key: &str)	classic-actor-timers
 pub fn fraktor_actor_kernel::kernel::actor::timer::TimerScheduler::cancel_all(&mut self)	classic-actor-timers
 pub fn fraktor_actor_kernel::kernel::actor::timer::TimerScheduler::is_timer_active(&self, key: &str) -> bool	classic-actor-timers
@@ -7224,7 +7217,6 @@ pub fraktor_actor_kernel::kernel::actor::test_support::fsm::FsmControl::CancelTi
 pub fraktor_actor_kernel::kernel::actor::test_support::fsm::FsmControl::Sentinel { sequence: u64 }	data-value
 pub fraktor_actor_kernel::kernel::actor::test_support::fsm::FsmControl::SetState { sequence: u64, state: Option<S>, data: Option<FsmDataSlot<D>>, timeout: Option<Duration> }	data-value
 pub fraktor_actor_kernel::kernel::actor::test_support::fsm::FsmControl::StartTimer { sequence: u64, name: String, kind: FsmTimerKind, message: Message, delay: Duration }	data-value
-pub fraktor_actor_kernel::kernel::actor::test_support::fsm::FsmControl::TimerMark { name: String, generation: u64 }	data-value
 pub fraktor_actor_kernel::kernel::actor::test_support::fsm::FsmTimerKind::FixedDelay	data-value
 pub fraktor_actor_kernel::kernel::actor::test_support::fsm::FsmTimerKind::FixedRate	data-value
 pub fraktor_actor_kernel::kernel::actor::test_support::fsm::FsmTimerKind::Single	data-value
@@ -9410,7 +9402,7 @@ pub struct fraktor_actor_kernel::kernel::actor::fsm::FsmLogEntry<S, D>	classic-f
 pub struct fraktor_actor_kernel::kernel::actor::fsm::FsmLogReader<S, D>	classic-fsm-logging
 pub struct fraktor_actor_kernel::kernel::actor::fsm::FsmState<S, D>	classic-fsm-transition
 pub struct fraktor_actor_kernel::kernel::actor::fsm::FsmTransformHelper<F, S, D>	classic-fsm-transform
-pub struct fraktor_actor_kernel::kernel::actor::fsm::FsmView<S>	classic-fsm-transition
+pub struct fraktor_actor_kernel::kernel::actor::fsm::FsmView<'a, S>	classic-fsm-transition
 pub struct fraktor_actor_kernel::kernel::actor::fsm::StateTimeout	classic-fsm-timing
 pub struct fraktor_actor_kernel::kernel::actor::fsm::SubscribeTransitionCallBack	classic-fsm-transition
 pub struct fraktor_actor_kernel::kernel::actor::fsm::Transition<S>	classic-fsm-transition
@@ -9460,7 +9452,6 @@ pub struct fraktor_actor_kernel::kernel::actor::test_support::ActorHandle	gap-ac
 pub struct fraktor_actor_kernel::kernel::actor::test_support::fsm::FsmDataSlot<D>	data-value
 pub struct fraktor_actor_kernel::kernel::actor::test_support::fsm::FsmHandle<S, D>	data-value
 pub struct fraktor_actor_kernel::kernel::actor::test_support::fsm::FsmStateTimerRecord	data-value
-pub struct fraktor_actor_kernel::kernel::actor::test_support::fsm::FsmTimerRecord	data-value
 pub struct fraktor_actor_kernel::kernel::bytes::ByteBuffer	serialization-buffer
 pub struct fraktor_actor_kernel::kernel::bytes::byte_iterator::ByteIterator	gap-collections
 pub struct fraktor_actor_kernel::kernel::bytes::byte_iterator::ByteIteratorInputStream<'a>	gap-collections

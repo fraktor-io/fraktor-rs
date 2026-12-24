@@ -45,10 +45,6 @@ Pekko の `TestAppender` はロガーごとに、登録が新しいフィルタ�
 
 この状態は、メッセージの配達では [executor_value_test.rs, `fatal_stop_all_publishes_termination_once_after_last_reservation_drops`](../../crates/actor/kernel/src/kernel/executor/executor_value_test.rs) が、ライフサイクルのフックでは [executor_value_test.rs, `an_actor_lives_until_its_hook_returns_although_a_fatal_end_closed_the_system`](../../crates/actor/kernel/src/kernel/executor/executor_value_test.rs) が確かめる。
 
-## 繰り返しタイマーの再 arm での期限の下限の引き下げは、外しても試験では見分けられない
-
-実行器は期限の下限を、索引へタイマーを入れるたびに下げる。繰り返しの FSM タイマーの再 arm は `fire_due_timers` の遅い道の中でしか起きない。そこでは下限が `now` 以下で、次の期限は `now` より後にある。そのため、再 arm で下限を下げなくても、下限はすでに次の期限より前にある。この引き下げは、索引へ入れるたびに下げるという規則を構造として保つために残している（#2322）。 [`fsm_timers.rs:399`](../../crates/actor/kernel/src/kernel/executor/timing/fsm_timers.rs#L399) [executor_value.rs, `SharedTables::fire_due_timers`](../../crates/actor/kernel/src/kernel/executor/executor_value.rs)
-
 ## 監督は型の違うメッセージも受ける
 
 Pekko の監督は `BehaviorInterceptor[Any, I]` で、`InterceptorImpl.receive` は `interceptMessageClass` が `Any` なので、どの型のメッセージも `aroundReceive` に渡す。`unsafeUpcast` で届いた別の型のメッセージの失敗も、監督の戦略が決める。 [Pekko v2.0.0 の `Supervision.scala:73-74`](https://github.com/apache/pekko/blob/v2.0.0/actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/Supervision.scala#L73-L74)
