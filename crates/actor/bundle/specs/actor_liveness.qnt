@@ -65,6 +65,9 @@ module actor_liveness {
     stopping: bool,
     mailboxClosed: bool,
     inTable: bool,
+    // The parent still holds this child's name until it handles
+    // `DeathWatchNotification` (`dungeon/FaultHandling.scala:327-328`, #2607).
+    heldByParent: bool,
     // What another thread is told now, whether the path leads it to the actor,
     // and whether one was told `ended` before.
     live: bool,
@@ -93,16 +96,17 @@ module actor_liveness {
   // The question.
   pure def isLive(a: Actor): bool = (a.inTable and not(a.mailboxClosed)) or runsAFrame(a)
 
-  // The question is answered by `answer`. A path is looked up in the table.
+  // The question is answered by `answer`. A path lookup walks the parent's
+  // children container (`ActorRefProvider.scala:636-655`, `Children.scala:230-245`).
   action answers(after: Actor, answer: bool): bool =
-    actor' = { ...after, live: answer, found: after.inTable and answer, saidEnded: actor.saidEnded or not(answer) }
+    actor' = { ...after, live: answer, found: after.heldByParent, saidEnded: actor.saidEnded or not(answer) }
 
   // Another thread asks after each step.
   action becomes(after: Actor): bool = answers(after, isLive(after))
 
   action init = actor' = {
-    at: Parked, queued: false, stopping: false, mailboxClosed: false, inTable: true, live: true, found: true,
-    saidEnded: false,
+    at: Parked, queued: false, stopping: false, mailboxClosed: false, inTable: true, heldByParent: true,
+    live: true, found: true, saidEnded: false,
   }
 
   // A message arrives. A closed mailbox refuses it.
@@ -161,17 +165,26 @@ module actor_liveness {
     becomes({ ...actor, at: if (actor.mailboxClosed) Over else Told, mailboxClosed: true, queued: false }),
   }
 
-  // The actor leaves the table, and its run ends.
+  // The actor leaves the table, and its run ends. Its parent still holds its
+  // name until it handles `DeathWatchNotification`.
   action leaves = all {
     actor.at == Told,
     becomes({ ...actor, at: Over, inTable: false }),
+  }
+
+  // The parent handles `DeathWatchNotification` and removes the child's name
+  // (`dungeon/FaultHandling.scala:327-328`, #2607).
+  action parentRemoves = all {
+    actor.at == Over,
+    actor.heldByParent,
+    becomes({ ...actor, heldByParent: false }),
   }
 
   // A failure that must not be survived ends the system under the actor.
   action cutsOff = all {
     not(actor.mailboxClosed),
     becomes({ ...actor, at: if (actor.at == Parked) Over else actor.at, queued: false, mailboxClosed: true,
-              inTable: false }),
+              inTable: false, heldByParent: false }),
   }
 
   action step = any {
@@ -184,6 +197,7 @@ module actor_liveness {
     postStopReturns,
     closes,
     leaves,
+    parentRemoves,
     cutsOff,
   }
 
@@ -199,11 +213,15 @@ module actor_liveness {
     postStopReturns,
     closes,
     leaves,
+    parentRemoves,
   }
 
   // An actor that has not closed its mailbox lives, whatever it does now, and
   // its path leads to it.
   val anOpenMailboxMeansLive = not(actor.mailboxClosed) implies (actor.live and actor.found)
+
+  // Path lookup answers the child exactly while its parent holds its name (#2607).
+  val lookupMatchesParentContainer = actor.found == actor.heldByParent
 
   // Code of the actor runs only in an actor that lives.
   val codeRunsInALiveActor = runsAFrame(actor) implies actor.live
@@ -216,6 +234,7 @@ module actor_liveness {
 
   val invariant = all {
     anOpenMailboxMeansLive,
+    lookupMatchesParentContainer,
     codeRunsInALiveActor,
     whoIsToldFindsItEnded,
     anEndIsFinal,
@@ -234,14 +253,16 @@ module actor_liveness {
       .expect(actor.at == Parked and actor.live and not(actor.saidEnded) and invariant)
 
   // The actor lives in `postStop` and after it, until its mailbox closes.
+  // Its path still finds it until the parent handles its termination (#2607).
   run anActorLivesUntilItsMailboxClosesTest =
     init
       .then(asksToStop)
       .then(startsRun)
-      .then(all { assert(actor.at == Hook and actor.live), postStopReturns })
-      .then(all { assert(actor.at == Stopped and actor.live), closes })
-      .then(all { assert(actor.at == Told and actor.inTable and not(actor.live)), leaves })
-      .expect(actor.at == Over and not(actor.live) and invariant)
+      .then(all { assert(actor.at == Hook and actor.live and actor.found), postStopReturns })
+      .then(all { assert(actor.at == Stopped and actor.live and actor.found), closes })
+      .then(all { assert(actor.at == Told and actor.inTable and not(actor.live) and actor.found), leaves })
+      .then(all { assert(actor.at == Over and not(actor.live) and actor.heldByParent and actor.found), parentRemoves })
+      .expect(actor.at == Over and not(actor.live) and not(actor.heldByParent) and not(actor.found) and invariant)
 
   // A message that waits when the actor is asked to stop is not received.
   run aRequestToStopGoesFirstTest =
@@ -340,4 +361,28 @@ module actor_liveness {
       .then(asksToStop)
       .then(startsRunBugClosesFirst)
       .expect(not(codeRunsInALiveActor) and not(invariant))
+
+  // Negative control of #2607: lookup asks for a live actor, so it stops
+  // finding the child as soon as its mailbox closes even though the parent
+  // still holds its name.
+  action closesBugLookupNeedsLive = all {
+    actor.at == Stopped,
+    actor' = {
+      ...actor,
+      at: if (actor.mailboxClosed) Over else Told,
+      mailboxClosed: true,
+      queued: false,
+      live: false,
+      found: false,
+      saidEnded: true,
+    },
+  }
+
+  run bugLookupAsksForLiveActorTest =
+    init
+      .then(asksToStop)
+      .then(startsRun)
+      .then(postStopReturns)
+      .then(closesBugLookupNeedsLive)
+      .expect(actor.heldByParent and not(actor.found) and not(lookupMatchesParentContainer) and not(invariant))
 }

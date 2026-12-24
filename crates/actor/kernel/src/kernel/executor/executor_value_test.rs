@@ -11656,3 +11656,80 @@ fn resolve_actor_ref_checks_path_uid_and_preserves_uid_on_empty_ref() {
   assert_eq!(resolved_missing.path().to_serialization_format(), "fraktor://ResolveUidSpec/user/gone#42");
   system.terminate();
 }
+
+// #2607, Pekko v2.0.0 ActorRefProvider.scala:636-661, ActorRef.scala:400-420,
+// dungeon/Children.scala:230-245, dungeon/FaultHandling.scala:327-328:
+// resolve_actor_ref finds a child whose mailbox has closed while its parent has
+// not yet processed DeathWatchNotification, and returns Empty once the parent
+// removes the child's name.
+#[test]
+fn resolve_actor_ref_finds_stopped_child_until_parent_handles_termination() {
+  struct HoldParent {
+    child_tx: std::sync::mpsc::Sender<ActorRef>,
+    entered_tx: std::sync::mpsc::Sender<()>,
+    release_rx: Arc<std::sync::Mutex<Option<std::sync::mpsc::Receiver<()>>>>,
+  }
+
+  impl Actor for HoldParent {
+    fn pre_start(&mut self, ctx: &mut ActorContext<'_>) -> Result<(), ActorError> {
+      let child = ctx.actor_of(Props::empty(), "child").expect("spawn child");
+      self.child_tx.send(child).ok();
+      Ok(())
+    }
+
+    fn receive(&mut self, _ctx: &mut ActorContext<'_>, _msg: Message) -> Result<(), ActorError> {
+      self.entered_tx.send(()).ok();
+      if let Some(rx) = self.release_rx.lock().unwrap().take() {
+        rx.recv().ok();
+      }
+      Ok(())
+    }
+  }
+
+  let root = ActorPath::from_root(actor_path::RootActorPath::new(Address::new("fraktor", "ResolveStoppedChild")));
+  let executor = Executor::new(root, Arc::new(ChannelBoundary::new()));
+  let (child_tx, child_rx) = std::sync::mpsc::channel();
+  let (entered_tx, entered_rx) = std::sync::mpsc::channel();
+  let (release_tx, release_rx) = std::sync::mpsc::channel();
+  let release_rx = Arc::new(std::sync::Mutex::new(Some(release_rx)));
+  let parent = executor
+    .try_spawn_user(
+      Props::new(move || HoldParent {
+        child_tx: child_tx.clone(),
+        entered_tx: entered_tx.clone(),
+        release_rx: Arc::clone(&release_rx),
+      }),
+      Some("parent"),
+    )
+    .expect("spawn parent");
+  executor.run_until_idle();
+  let child = child_rx.recv().expect("child ref");
+  let child_path = child.path();
+
+  // Hold parent inside receive on a worker thread.
+  parent.tell(1_u32, executor.dead_letters());
+  let shared_for_parent = executor.shared_arc();
+  let parent_thread = std::thread::spawn(move || shared_for_parent.run_until_idle());
+  entered_rx.recv_timeout(dilated(Duration::from_secs(5))).expect("parent entered receive");
+
+  // Stop the child while parent is busy; child closes its mailbox and sends DWN to parent.
+  executor.stop(&child);
+  executor.run_until_idle();
+  assert!(!executor.is_live(&child), "child has closed its mailbox and is terminated");
+
+  // While parent still holds the child's name, resolve_actor_ref must return the child itself.
+  let resolved_while_held = executor.resolve_actor_ref(&child_path);
+  assert_eq!(resolved_while_held, child, "lookup must find ended child while parent holds its name");
+  assert!(!executor.is_live(&resolved_while_held));
+
+  // Release parent so it processes DeathWatchNotification and removes the child's name.
+  release_tx.send(()).ok();
+  parent_thread.join().expect("parent thread finishes");
+  executor.run_until_idle();
+
+  let resolved_after_removal = executor.resolve_actor_ref(&child_path);
+  assert_ne!(resolved_after_removal, child, "lookup must return Empty after parent removes child");
+  assert!(resolved_after_removal.is_terminated());
+  assert_eq!(resolved_after_removal.uid(), 0);
+  executor.stop_all();
+}

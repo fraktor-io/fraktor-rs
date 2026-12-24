@@ -400,7 +400,16 @@ impl Follower {
       self.shown_too_early.store(!is_complete, Ordering::SeqCst);
       return true;
     }
-    let Some(child) = system.live_actor_at(&self.parent.path().with_child(CHILD)) else { return false };
+    let child_path = self.parent.path().with_child(CHILD);
+    let Some(child) = system.inner.with(|s| {
+      s.actors
+        .values()
+        .map(|entry| &entry.self_ref)
+        .find(|self_ref| self_ref.has_path(&child_path) && s.has_live_actor(self_ref.key()))
+        .cloned()
+    }) else {
+      return false;
+    };
     let has_asked = match self.kind {
       | Kind::AtOnce => false,
       | Kind::BelowASuspendedParent => is_queued(&child, |message| matches!(message, SystemMessage::Suspend)),
