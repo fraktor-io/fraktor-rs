@@ -448,6 +448,10 @@ impl ActorSystem {
         self.terminate();
         return Err(error);
       }
+      // Drain `Create` / `Supervise` tasks enqueued by library extensions (for example,
+      // `SystemMaterializer`'s `/system/Materializers` guardian) so manually driven systems
+      // leave no pending startup work behind.
+      self.run_until_idle();
     }
     self.executor.mark_initialized();
     Ok(self)
