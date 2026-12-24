@@ -139,6 +139,10 @@ impl SchedulerClock {
 /// Where the scheduler logs what its driver and its `close` report.
 pub(crate) type TimerTaskLog = Arc<dyn Fn(SchedulerLogEvent) + Send + Sync>;
 
+/// Releases the background driver thread's uncaught-failure log handle once
+/// the scheduler closes.
+pub(crate) type DriverLogRelease = Box<dyn FnOnce() + Send + Sync>;
+
 /// Ends the background driver's tick, even when the tick unwinds, and wakes
 /// a `close` that waits for it.
 struct DriverTick<'a> {
@@ -160,6 +164,7 @@ pub(super) struct SchedulerInner {
   clock: SchedulerClock,
   failure_catcher: LockCell<Option<Arc<dyn FailureCatcher>>>,
   timer_task_log: LockCell<Option<TimerTaskLog>>,
+  driver_log_release: LockCell<Option<DriverLogRelease>>,
   driver_wake: Once<Arc<dyn WakeSignal>>,
   /// Which clock the background driver follows, once it starts.
   driver: Once<TickDriver>,
@@ -204,6 +209,7 @@ impl SchedulerInner {
       clock,
       failure_catcher: LockCell::new(SpinLockFactory.new_lock(), "Scheduler::failure_catcher", failure_catcher),
       timer_task_log: LockCell::new(SpinLockFactory.new_lock(), "Scheduler::timer_task_log", None),
+      driver_log_release: LockCell::new(SpinLockFactory.new_lock(), "Scheduler::driver_log_release", None),
       driver_wake: Once::new(),
       driver: Once::new(),
       tick_done: Once::new(),
@@ -500,6 +506,16 @@ impl SchedulerInner {
       } else {
         holder.discard();
       }
+    }
+    self.release_driver_log();
+  }
+
+  /// Releases the background driver thread's uncaught-failure log handle
+  /// outside the lock.
+  fn release_driver_log(&self) {
+    let release = self.driver_log_release.with(Option::take);
+    if let Some(release) = release {
+      release();
     }
   }
 
@@ -830,6 +846,15 @@ impl LightArrayRevolverScheduler {
     drop(previous);
   }
 
+  /// Registers the callback that releases the background driver thread's
+  /// uncaught-failure log handle once the scheduler closes or is dropped.
+  pub(crate) fn set_driver_log_release(&self, release: DriverLogRelease) {
+    let previous = self.inner.driver_log_release.with(|slot| slot.replace(release));
+    if let Some(previous) = previous {
+      previous();
+    }
+  }
+
   /// Shares the clock used for timers, including subsequent clock replacements.
   pub(crate) fn monotonic_clock(&self) -> Option<Arc<dyn Clock>> {
     let clock = &self.inner.clock;
@@ -946,6 +971,7 @@ impl Drop for LightArrayRevolverScheduler {
   fn drop(&mut self) {
     self.inner.wake_driver();
     self.inner.discard_all();
+    self.inner.release_driver_log();
   }
 }
 

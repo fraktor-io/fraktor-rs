@@ -55,7 +55,8 @@ use quint_connect::{
 };
 use serde::Deserialize;
 
-use super::super::{level_changes, EventStream};
+use super::super::EventStream;
+use crate::kernel::event::event_stream_logging::level_changes;
 use crate::kernel::{
   actor::actor_ref::ActorRef,
   actor::actor_system::ActorSystem,
@@ -249,7 +250,7 @@ impl EventStreamLoggingDriver {
     let Some(call) = self.calls.get_mut(&c).and_then(Vec::pop) else {
       return Ok(());
     };
-    self.world()?.stream.setup.with(|setup| setup.log_level = Some(call.target));
+    self.world()?.stream.store_log_level(call.target);
     drop(call);
     Ok(())
   }
