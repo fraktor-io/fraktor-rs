@@ -4,8 +4,9 @@ import StreamHub
 #print axioms StreamHub.Proofs.new_demand_is_accounted
 #print axioms StreamHub.Proofs.take_one_is_accounted
 #print axioms StreamHub.Proofs.take_one_refuses_only_without_demand
-#print axioms StreamHub.Proofs.on_read_is_accounted
-#print axioms StreamHub.Proofs.on_read_returns_demand_in_batches
+#print axioms StreamHub.Proofs.on_element_is_accounted
+#print axioms StreamHub.Proofs.demand_goes_out_in_portions
+#print axioms StreamHub.Proofs.add_is_accounted
 #print axioms StreamHub.Proofs.unread_never_exceeds_the_buffer
 #print axioms StreamHub.Proofs.demand_is_left_once_all_is_read
 #print axioms StreamHub.Proofs.partition_hub_needs_a_buffer

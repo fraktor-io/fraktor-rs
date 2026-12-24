@@ -18,29 +18,7 @@
 
 // Links the execution host that catches a panic of the partitioner.
 use fraktor_actor as _;
-use fraktor_stream_kernel::kernel::hub::{HubPeerStatus, HubPoll, MergeHub, MergeHubProducer, PartitionHub};
-
-#[test]
-fn draining_completes_without_the_dropped_producers() {
-  let hub = MergeHub::new(1, 0);
-  let (attached, waiting) = (hub.producer(), hub.producer());
-  assert!(hub.process_registration());
-  assert_eq!(attached.push(1), Ok(()));
-  hub.drain_and_complete();
-  drop((attached, waiting));
-  assert!(!hub.process_registration(), "a dropped producer was attached");
-  assert!(matches!(hub.pull(), HubPoll::Element(1)));
-  assert!(matches!(hub.pull(), HubPoll::Completed));
-}
-
-#[test]
-fn a_dropped_waiting_producer_does_not_delay_the_next_one() {
-  let hub = MergeHub::<i32>::new(1, 0);
-  drop(hub.producer());
-  let next = hub.producer();
-  assert!(hub.process_registration());
-  assert!(matches!(next.status(), HubPeerStatus::Active));
-}
+use fraktor_stream_kernel::kernel::hub::{HubPeerStatus, HubPoll, PartitionHub};
 
 #[test]
 fn a_dropped_partition_consumer_frees_its_queue() {
@@ -65,51 +43,14 @@ fn a_finished_partition_hub_stops_when_its_last_consumer_is_dropped() {
 }
 
 #[test]
-fn a_dropped_hub_completes_its_peers() {
-  let merge = MergeHub::<i32>::new(1, 0);
-  let mut partition = PartitionHub::new(0, 1, |ids, _: &i32| ids.first().copied());
-  let source = partition.source();
-  let (producer, worker) = (merge.producer(), source.register());
-  assert!(merge.process_registration());
-  partition.process_registrations();
-  let waiting = (merge.producer(), source.register());
-  drop((merge, partition));
-
-  let statuses = [producer.status(), worker.status()];
-  assert!(statuses.iter().all(|status| matches!(status, HubPeerStatus::Completed)), "{statuses:?}");
-  let statuses = [waiting.0.status(), waiting.1.status(), source.register().status()];
-  assert!(statuses.iter().all(|status| matches!(status, HubPeerStatus::Completed)), "{statuses:?}");
-  assert_eq!(producer.push(1), Err(1));
-}
-
-#[test]
-fn a_drop_after_an_explicit_end_changes_nothing() {
-  let hub = MergeHub::<i32>::new(1, 0);
-  let producer = hub.producer();
-  assert!(hub.process_registration());
-  hub.cancel();
-  producer.finish();
-  assert!(matches!(producer.status(), HubPeerStatus::Completed));
-  drop(producer);
-  assert!(hub.is_stopped());
-}
-
-/// An element whose drop uses the hub, which never returns while the hub holds its lock.
-struct OwnProducer(MergeHubProducer<Self>);
-
-impl Drop for OwnProducer {
-  fn drop(&mut self) {
-    assert!(matches!(self.0.status(), HubPeerStatus::Completed));
-  }
-}
-
-#[test]
-fn a_dropped_hub_drops_its_elements_off_the_lock() {
-  let hub = MergeHub::new(1, 0);
-  let (producer, own) = (hub.producer(), hub.producer());
-  assert!(hub.process_registration());
-  assert!(producer.push(OwnProducer(own)).is_ok());
-  // The hub holds the element and the element holds the hub's state. Dropping the hub ends that too.
+fn a_dropped_hub_completes_its_consumers() {
+  let mut hub = PartitionHub::new(0, 1, |ids, _: &i32| ids.first().copied());
+  let source = hub.source();
+  let attached = source.register();
+  hub.process_registrations();
+  let waiting = source.register();
   drop(hub);
-  assert!(matches!(producer.status(), HubPeerStatus::Completed));
+
+  let statuses = [attached.status(), waiting.status(), source.register().status()];
+  assert!(statuses.iter().all(|status| matches!(status, HubPeerStatus::Completed)), "{statuses:?}");
 }

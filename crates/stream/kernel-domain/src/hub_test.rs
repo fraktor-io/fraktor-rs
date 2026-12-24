@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-use super::{PartitionAdmission, PartitionIntake, PartitionRoute, ProducerDemand};
+use super::{DemandSignal, PartitionAdmission, PartitionIntake, PartitionRoute, ProducerDemand};
 
 fn take(demand: ProducerDemand, count: usize) -> ProducerDemand {
   (0..count).fold(demand, |demand, _| demand.take_one().expect("demand is left"))
@@ -22,31 +22,31 @@ fn take(demand: ProducerDemand, count: usize) -> ProducerDemand {
 
 #[test]
 fn a_producer_needs_a_buffer() {
-  assert_eq!(ProducerDemand::new(0), None);
+  assert_eq!(DemandSignal::new(0), None);
 }
 
 #[test]
-fn the_threshold_is_half_of_the_buffer_rounded_up() {
-  for (size, threshold) in [(1, 1), (2, 1), (3, 2), (4, 2), (5, 3)] {
-    let mut demand = take(ProducerDemand::new(size).expect("a positive size"), size);
-    let mut reads = 0;
-    while demand.take_one().is_none() {
-      demand = demand.on_read();
-      reads += 1;
+fn new_demand_is_due_after_half_of_the_buffer_rounded_up() {
+  for (size, half) in [(1, 1), (2, 1), (3, 2), (4, 2), (5, 3), (usize::MAX, usize::MAX / 2 + 1)] {
+    let mut signal = DemandSignal::new(size).expect("a positive size");
+    for _ in 0..half.min(8) - 1 {
+      let (next, due) = signal.on_element();
+      assert_eq!(due, None, "size {size}");
+      signal = next;
     }
-    assert_eq!(reads, threshold, "size {size}");
+    if half <= 8 {
+      let (next, due) = signal.on_element();
+      assert_eq!((next, due), (DemandSignal::new(size).expect("a positive size"), Some(half)), "size {size}");
+    }
   }
-  assert!(ProducerDemand::new(usize::MAX).is_some());
 }
 
 // HubSpec.scala:102-153 "respect buffer size".
 #[test]
-fn demand_comes_back_after_every_threshold_reads() {
-  let empty = take(ProducerDemand::new(3).expect("a positive size"), 3);
+fn a_producer_asks_only_with_demand() {
+  let empty = take(ProducerDemand::new(3), 3);
   assert_eq!(empty.take_one(), None);
-  assert_eq!(empty.on_read().take_one(), None);
-  let refilled = empty.on_read().on_read();
-  assert_eq!(take(refilled, 2).take_one(), None);
+  assert_eq!(take(empty.add(2), 2).take_one(), None);
 }
 
 #[test]

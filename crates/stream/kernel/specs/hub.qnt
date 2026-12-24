@@ -1,12 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 // spec-kind: interface
-// Clean-room Quint specification of MergeHub and PartitionHub
+// Clean-room Quint specification of the PartitionHub
 // (Pekko v2.0.0, commit 9fbd2283b1cf701c90a1223bf621942c191db61f).
 //
 // Sources:
-//   - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:201-225  (MergeHub demand per producer)
-//   - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:227-362  (MergeHub consumer logic)
-//   - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:377-430  (MergeHub producer sink)
 //   - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:1212-1236 (PartitionHub queue of a consumer)
 //   - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:1296-1480 (PartitionHub sink logic)
 //
@@ -18,21 +15,18 @@
 //   - A PartitionHub completes a consumer that registers while the others drain. Pekko attaches it and never
 //     completes it, because Completed was queued for the earlier consumers only (:1370-1381, :1403-1430). The
 //     model leaves that registration out. See #2474.
-//   - A MergeHub producer waits until the hub has processed its registration. In Pekko it sends at once,
-//     because Register and the elements share one queue (:229-335, :377-399). See #2545.
 //   - After its buffer was full, a PartitionHub takes the next element as soon as one place is free. In
 //     Pekko it pulls only on TryPull, NeedWakeup, a registration and UnRegister (:1383-1430, :1480-1486).
 //     See #2556.
 //
-// The BroadcastHub has models of its own: broadcast_hub_contract.qnt and broadcast_hub_internals.qnt in
-// crates/stream/bundle/specs.
+// The other hubs have models of their own in crates/stream/bundle/specs: broadcast_hub_contract.qnt and
+// broadcast_hub_internals.qnt, merge_hub_contract.qnt and merge_hub_internals.qnt.
 //
-// Two producers (MergeHub) and two consumers (PartitionHub).
+// Two consumers.
 // Offsets are abstract counters bounded for model checking.
 //
 // Rust-specific abnormal transitions (owner approval 2026-12-10):
-//   (1) deferred: a MergeHub Register event sits
-//       in the shared state before the hub logic has processed it.
+//   (1) deferred: the registration of a consumer waits before the hub has processed it.
 //   (2) Drop: when the hub stops, queued registrations and active peers are
 //       cancelled or completed; none is left waiting on a dropped hub.
 //       A peer or a hub can also go without saying so: dropping its handle does what
@@ -40,20 +34,15 @@
 //   (3) re-entry: the consumer callback (Initialize) runs outside the lock that
 //       guards the registration list.
 module hub {
-  pure val MERGE_MAX_TOTAL = 2
-  pure val MERGE_PER_PRODUCER = 3
-  pure val MERGE_DELIVERED_BOUND = 4
   pure val PARTITION_BUF = 2
   pure val BOUND = 3
 
-  // MergeHub producer: 0 = none, 1 = Register queued, 2 = active,
-  //                    3 = cancelled by hub, 4 = finished (deregistered)
   // PartitionHub consumer: 0 = none, 1 = registration pending, 2 = active, 3 = completed by hub,
   //                        4 = unregistered, 5 = failed by hub
   // PartitionHub pClosed: 0 = open, 1 = upstream finished (consumers drain their queues),
   //                       2 = failed by upstream, 3 = stopped after completion,
   //                       4 = failed because the partitioner chose an unknown consumer
-  // Code 6, of a producer or a consumer: its handle is gone and the hub still counts on it. No action
+  // Code 6, of a consumer: its handle is gone and the hub still counts on it. No action
   // of the spec leads there; the broken hubs below do.
   // Each PartitionHub element carries the choice of the partitioner: one of the two consumers, or
   // `drop`. A waiting element is counted under its choice in pWait0, pWait1 and pWaitDrop.
@@ -63,24 +52,6 @@ module hub {
   type LastAction = Began({ name: str }) | Taken({ name: str })
 
   var lastAction: LastAction
-  var mp0: int
-  var mp1: int
-  var mBuf: int
-  // The producer of each buffered element, oldest first.
-  var mQueue: List[int]
-  // Elements the producer may still push, and reads left until the hub signals more demand.
-  var mDemand0: int
-  var mDemand1: int
-  var mUntil0: int
-  var mUntil1: int
-  var mDelivered: int
-  var mDraining: bool
-  var mStopped: bool
-  var mCompleted: bool
-  var mAtDrain0: bool
-  var mAtDrain1: bool
-
-
   var pc0: int
   var pc1: int
   var pq0: int
@@ -101,14 +72,6 @@ module hub {
   var pClosed: int
   var pOutstanding: int
 
-  // Hub.scala:303 — MergeHub total buffer check (0 disables the limit).
-  pure def mergeBufferFull(maxTotalBufferSize: int, buffered: int): bool =
-    maxTotalBufferSize > 0 and buffered >= maxTotalBufferSize
-
-  // Hub.scala:201 — half of the per-producer buffer, rounded up.
-  pure def mergeDemandThreshold(perProducerBufferSize: int): int =
-    (perProducerBufferSize / 2) + (perProducerBufferSize % 2)
-
   // Hub.scala:1296 — PartitionHub demand threshold.
   pure def partitionDemandThreshold(bufferSize: int): int = (bufferSize / 2) + (bufferSize % 2)
 
@@ -117,11 +80,6 @@ module hub {
 
   action initStartingAfter(consumers: int): bool = all {
     lastAction' = Began({ name: if (consumers == 0) "init" else "initStartingAfterTwo" }),
-    mp0' = 0, mp1' = 0, mBuf' = 0, mDelivered' = 0, mQueue' = [],
-    mDemand0' = MERGE_PER_PRODUCER, mDemand1' = MERGE_PER_PRODUCER,
-    mUntil0' = mergeDemandThreshold(MERGE_PER_PRODUCER), mUntil1' = mergeDemandThreshold(MERGE_PER_PRODUCER),
-    mDraining' = false, mStopped' = false, mCompleted' = false,
-    mAtDrain0' = false, mAtDrain1' = false,
     pc0' = 0, pc1' = 0, pq0' = 0, pq1' = 0, pPend' = 0, pDropped' = 0, pClosed' = 0,
     pOutstanding' = 0, pWait0' = 0, pWait1' = 0, pWaitDrop' = 0,
     pStartAfter' = consumers, pInitialized' = false, pStrayed' = 0,
@@ -131,17 +89,6 @@ module hub {
   action init: bool = {
     nondet consumers = Set(0, 2).oneOf()
     initStartingAfter(consumers)
-  }
-
-  action keepDemand: bool = all {
-    mDemand0' = mDemand0, mDemand1' = mDemand1, mUntil0' = mUntil0, mUntil1' = mUntil1,
-  }
-
-  action keepMerge: bool = all {
-    keepDemand, mQueue' = mQueue,
-    mp0' = mp0, mp1' = mp1, mBuf' = mBuf, mDelivered' = mDelivered,
-    mDraining' = mDraining, mStopped' = mStopped, mCompleted' = mCompleted,
-    mAtDrain0' = mAtDrain0, mAtDrain1' = mAtDrain1,
   }
 
   action keepPartition: bool = all {
@@ -158,171 +105,6 @@ module hub {
   }
 
   action keepStart: bool = partitionLeaves(false, false)
-
-  // ===== MergeHub =====
-  val mergeGateOpen =
-    not(mDraining) and not(mStopped) and not(mergeBufferFull(MERGE_MAX_TOTAL, mBuf))
-
-  pure def mergeLiveProducer(p: int): bool = p == 1 or p == 2
-  pure def cancelIfLive(p: int): int = if (p == 1 or p == 2) 3 else p
-
-  // Hub.scala:384-398 — preStart enqueues Register only when not draining, not
-  // shutting down and the total buffer is not full; otherwise completeStage.
-  action mergeProducerStart0: bool = all {
-    lastAction' = Taken({ name: "mergeProducerStart0" }),
-    mp0 == 0,
-    mp0' = if (mergeGateOpen) 1 else 3,
-    mp1' = mp1, mBuf' = mBuf, mDelivered' = mDelivered,
-    mDraining' = mDraining, mStopped' = mStopped, mCompleted' = mCompleted,
-    mAtDrain0' = mAtDrain0, mAtDrain1' = mAtDrain1,
-    mQueue' = mQueue, keepDemand, keepPartition,
-  }
-
-  action mergeProducerStart1: bool = all {
-    lastAction' = Taken({ name: "mergeProducerStart1" }),
-    mp1 == 0,
-    mp0' = mp0, mp1' = if (mergeGateOpen) 1 else 3,
-    mBuf' = mBuf, mDelivered' = mDelivered,
-    mDraining' = mDraining, mStopped' = mStopped, mCompleted' = mCompleted,
-    mAtDrain0' = mAtDrain0, mAtDrain1' = mAtDrain1,
-    mQueue' = mQueue, keepDemand, keepPartition,
-  }
-
-  // Hub.scala:282-284 — the consumer processes a queued Register.
-  action mergeProcessRegister: bool = all {
-    lastAction' = Taken({ name: "mergeProcessRegister" }),
-    not(mStopped), mp0 == 1 or mp1 == 1,
-    mp0' = if (mp0 == 1) 2 else mp0,
-    mp1' = if (mp0 == 1) mp1 else 2,
-    mBuf' = mBuf, mDelivered' = mDelivered,
-    mDraining' = mDraining, mStopped' = mStopped, mCompleted' = mCompleted,
-    mAtDrain0' = mAtDrain0, mAtDrain1' = mAtDrain1,
-    mQueue' = mQueue, keepDemand, keepPartition,
-  }
-
-  pure def demandAfterRead(demand: int, until: int): int =
-    if (until == 1) demand + mergeDemandThreshold(MERGE_PER_PRODUCER) else demand
-  pure def untilAfterRead(until: int): int =
-    if (until == 1) mergeDemandThreshold(MERGE_PER_PRODUCER) else until - 1
-
-  action mergePushed(id: int): bool = all {
-    mp0' = mp0, mp1' = mp1, mBuf' = mBuf + 1, mDelivered' = mDelivered, mQueue' = mQueue.append(id),
-    mDraining' = mDraining, mStopped' = mStopped, mCompleted' = mCompleted,
-    mAtDrain0' = mAtDrain0, mAtDrain1' = mAtDrain1, mUntil0' = mUntil0, mUntil1' = mUntil1,
-    keepPartition,
-  }
-
-  // Hub.scala:406-414, :306-310 — an admitted producer keeps enqueueing even
-  // when the total buffer is full; each element uses one of its own demand.
-  action mergeProducerPush0: bool = all {
-    lastAction' = Taken({ name: "mergeProducerPush0" }),
-    not(mStopped), mp0 == 2, mDemand0 > 0,
-    mDemand0' = mDemand0 - 1, mDemand1' = mDemand1,
-    mergePushed(0),
-  }
-
-  action mergeProducerPush1: bool = all {
-    lastAction' = Taken({ name: "mergeProducerPush1" }),
-    not(mStopped), mp1 == 2, mDemand1 > 0,
-    mDemand0' = mDemand0, mDemand1' = mDemand1 - 1,
-    mergePushed(1),
-  }
-
-  // Hub.scala:408, :425-428 — without demand the producer does not pull, so its element stays upstream.
-  action mergeProducerPushRefused0: bool = all {
-    lastAction' = Taken({ name: "mergeProducerPushRefused0" }),
-    not(mStopped), mp0 == 2, mDemand0 == 0,
-    keepMerge, keepPartition,
-  }
-
-  // Hub.scala:211-217, :263, :277-280 — onPull polls one element. Every DemandThreshold
-  // elements of one producer give that producer DemandThreshold more demand.
-  action mergeConsumerPull: bool = all {
-    lastAction' = Taken({ name: "mergeConsumerPull" }),
-    not(mStopped), mBuf > 0, mDelivered < MERGE_DELIVERED_BOUND,
-    mp0' = mp0, mp1' = mp1, mBuf' = mBuf - 1, mDelivered' = mDelivered + 1, mQueue' = mQueue.tail(),
-    mDraining' = mDraining, mStopped' = mStopped, mCompleted' = mCompleted,
-    mAtDrain0' = mAtDrain0, mAtDrain1' = mAtDrain1,
-    mDemand0' = if (mQueue.head() == 0) demandAfterRead(mDemand0, mUntil0) else mDemand0,
-    mDemand1' = if (mQueue.head() == 1) demandAfterRead(mDemand1, mUntil1) else mDemand1,
-    mUntil0' = if (mQueue.head() == 0) untilAfterRead(mUntil0) else mUntil0,
-    mUntil1' = if (mQueue.head() == 1) untilAfterRead(mUntil1) else mUntil1,
-    keepPartition,
-  }
-
-  // Hub.scala:401-404 — producer postStop enqueues Deregister.
-  action mergeProducerFinish: bool = all {
-    lastAction' = Taken({ name: "mergeProducerFinish" }),
-    not(mStopped), mp0 == 2 or mp1 == 2,
-    mp0' = if (mp0 == 2) 4 else mp0,
-    mp1' = if (mp0 == 2) mp1 else 4,
-    mBuf' = mBuf, mDelivered' = mDelivered,
-    mDraining' = mDraining, mStopped' = mStopped, mCompleted' = mCompleted,
-    mAtDrain0' = mAtDrain0, mAtDrain1' = mAtDrain1,
-    mQueue' = mQueue, keepDemand, keepPartition,
-  }
-
-  // Hub.scala:401-404 — `postStop` of a producer runs however the producer ends, also before the hub
-  // has processed its Register.
-  action mergeProducerVanish0: bool = all {
-    lastAction' = Taken({ name: "mergeProducerVanish0" }),
-    mergeLiveProducer(mp0),
-    mp0' = 4, mp1' = mp1, mBuf' = mBuf, mDelivered' = mDelivered,
-    mDraining' = mDraining, mStopped' = mStopped, mCompleted' = mCompleted,
-    mAtDrain0' = mAtDrain0, mAtDrain1' = mAtDrain1,
-    mQueue' = mQueue, keepDemand, keepPartition,
-  }
-
-  // Hub.scala:184-190, :244-251 — drainAndComplete; the producers live at this
-  // point are the only ones that may still finish.
-  action mergeStartDraining: bool = all {
-    lastAction' = Taken({ name: "mergeStartDraining" }),
-    not(mStopped), not(mDraining),
-    mp0' = mp0, mp1' = mp1, mBuf' = mBuf, mDelivered' = mDelivered,
-    mDraining' = true, mStopped' = mStopped, mCompleted' = mCompleted,
-    mAtDrain0' = mergeLiveProducer(mp0), mAtDrain1' = mergeLiveProducer(mp1),
-    mQueue' = mQueue, keepDemand, keepPartition,
-  }
-
-  // Hub.scala:257-261 — complete once no producer is registered and the queue is empty.
-  action mergeDrainComplete: bool = all {
-    lastAction' = Taken({ name: "mergeDrainComplete" }),
-    mDraining, not(mStopped), mBuf == 0,
-    not(mergeLiveProducer(mp0)), not(mergeLiveProducer(mp1)), mp0 != 6,
-    mp0' = mp0, mp1' = mp1, mBuf' = mBuf, mDelivered' = mDelivered,
-    mDraining' = mDraining, mStopped' = true, mCompleted' = true,
-    mAtDrain0' = mAtDrain0, mAtDrain1' = mAtDrain1,
-    mQueue' = mQueue, keepDemand, keepPartition,
-  }
-
-  // Hub.scala:346-362 — postStop sends Cancel to queued Register events and
-  // closes every registered producer; buffered elements are discarded.
-  action mergeHubEnds: bool = all {
-    not(mStopped),
-    mp0' = cancelIfLive(mp0), mp1' = cancelIfLive(mp1), mBuf' = 0, mDelivered' = mDelivered,
-    mDraining' = mDraining, mStopped' = true, mCompleted' = mCompleted,
-    mAtDrain0' = mAtDrain0, mAtDrain1' = mAtDrain1,
-    mQueue' = [], keepDemand, keepPartition,
-  }
-
-  action mergeConsumerCancel: bool = all {
-    lastAction' = Taken({ name: "mergeConsumerCancel" }),
-    mergeHubEnds,
-  }
-
-  // Hub.scala:346-362 — `postStop` of the hub runs however the hub ends.
-  action mergeHubVanish: bool = all {
-    lastAction' = Taken({ name: "mergeHubVanish" }),
-    mergeHubEnds,
-  }
-
-  // The hub has nothing to give and waits for a producer.
-  action mergeConsumerWaits: bool = all {
-    lastAction' = Taken({ name: "mergeConsumerWaits" }),
-    not(mStopped), mBuf == 0,
-    not(mDraining) or mergeLiveProducer(mp0) or mergeLiveProducer(mp1) or mp0 == 6,
-    keepMerge, keepPartition,
-  }
 
   // ===== PartitionHub =====
   val partitionTotal = pq0 + pq1 + pPend
@@ -355,7 +137,6 @@ module hub {
     pc0 == 0, pClosed != 1,
     pc0' = if (pClosed == 0) 1 else partitionEndCode(pClosed), pc1' = pc1,
     pClosed' = pClosed, keepStart, partitionKeepQueues,
-    keepMerge,
   }
 
   action partitionRegister1: bool = all {
@@ -363,7 +144,6 @@ module hub {
     pc1 == 0, pClosed != 1,
     pc0' = pc0, pc1' = if (pClosed == 0) 1 else partitionEndCode(pClosed),
     pClosed' = pClosed, keepStart, partitionKeepQueues,
-    keepMerge,
   }
 
   // Hub.scala:1403-1430 — RegistrationPending attaches every registered consumer. Once enough of them
@@ -396,7 +176,6 @@ module hub {
       pWaitDrop' = if (initialized) 0 else pWaitDrop,
       pClosed' = pClosed, pStrayed' = pStrayed,
     },
-    keepMerge,
   }
 
   // Hub.scala:1348-1352 — without a consumer the element waits, and the partitioner is not called.
@@ -406,7 +185,6 @@ module hub {
     pWait0' = pWait0 + for0, pWait1' = pWait1 + for1, pWaitDrop' = pWaitDrop + forDrop,
     pDropped' = pDropped, pOutstanding' = pOutstanding + 1, pStrayed' = pStrayed,
     pClosed' = pClosed, keepStart,
-    keepMerge,
   }
 
   action partitionPublishWaitingFor0: bool = all {
@@ -430,7 +208,6 @@ module hub {
     pc0' = pc0, pc1' = pc1, pq0' = pq0 + to0, pq1' = pq1 + to1, pPend' = pPend, keepWaiting,
     pDropped' = pDropped, pOutstanding' = pOutstanding + 1, pStrayed' = pStrayed,
     pClosed' = pClosed, keepStart,
-    keepMerge,
   }
 
   action partitionPublishTo0: bool = all {
@@ -452,7 +229,6 @@ module hub {
     pc0' = pc0, pc1' = pc1, pq0' = pq0, pq1' = pq1, pPend' = pPend, keepWaiting,
     pDropped' = pDropped + 1, pOutstanding' = pOutstanding, pStrayed' = pStrayed,
     pClosed' = pClosed, keepStart,
-    keepMerge,
   }
 
   // Hub.scala:1212-1236 — `queue.offer` throws for an id that is not attached. The exception fails the
@@ -461,14 +237,13 @@ module hub {
     lastAction' = Taken({ name: "partitionPublishUnknown" }),
     partitionCanPublish, partitionHasConsumer,
     partitionStop(4, 3),
-    keepMerge,
   }
 
   // Hub.scala:1335-1346, :1383-1386 — the hub does not pull, so upstream keeps the element.
   action partitionOfferRefused: bool = all {
     lastAction' = Taken({ name: "partitionOfferRefused" }),
     not(partitionCanPublish),
-    keepPartition, keepMerge,
+    keepPartition,
   }
 
   action partitionConsume: bool = all {
@@ -480,7 +255,6 @@ module hub {
     pPend' = pPend, keepWaiting, pDropped' = pDropped, pStrayed' = pStrayed,
     pOutstanding' = pOutstanding - 1,
     pClosed' = pClosed, keepStart,
-    keepMerge,
   }
 
   // Hub.scala:1422-1430 — unregister removes the consumer's queue; with upstream
@@ -491,7 +265,6 @@ module hub {
     pPend' = pPend, keepWaiting, pDropped' = pDropped, pStrayed' = pStrayed,
     pOutstanding' = pOutstanding - pq0,
     pClosed' = if (pClosed == 1 and pc1 != 2) 3 else pClosed, partitionLeaves(pc0 == 1, false),
-    keepMerge,
   }
 
   action partitionUnregister0: bool = all {
@@ -506,7 +279,6 @@ module hub {
     pPend' = pPend, keepWaiting, pDropped' = pDropped, pStrayed' = pStrayed,
     pOutstanding' = pOutstanding - pq1,
     pClosed' = if (pClosed == 1 and pc0 != 2) 3 else pClosed, partitionLeaves(false, pc1 == 1),
-    keepMerge,
   }
 
   // Hub.scala:1552-1555 — `postStop` of a consumer runs however the consumer ends.
@@ -521,7 +293,6 @@ module hub {
     lastAction' = Taken({ name: "partitionHubVanish" }),
     pClosed == 0 or pClosed == 1,
     partitionStop(3, 3),
-    keepMerge,
   }
 
   // Hub.scala:1370-1381 — upstream finish completes at once without consumers;
@@ -533,7 +304,6 @@ module hub {
       pc0' = if (pc0 == 1) 3 else pc0, pc1' = if (pc1 == 1) 3 else pc1,
       pClosed' = 1, keepStart, partitionKeepQueues,
     } else partitionStop(3, 3),
-    keepMerge,
   }
 
   // Hub.scala:1378-1381, :1537-1550 — a consumer that has read its queue reaches
@@ -549,7 +319,6 @@ module hub {
       pc0' = nextPc0, pc1' = nextPc1,
       pClosed' = if (nextPc0 != 2 and nextPc1 != 2) 3 else 1,
       keepStart, partitionKeepQueues,
-      keepMerge,
     },
   }
 
@@ -559,7 +328,6 @@ module hub {
     lastAction' = Taken({ name: "partitionUpstreamFail" }),
     pClosed == 0,
     partitionStop(2, 5),
-    keepMerge,
   }
 
   // The actions below differ from each other in one value only. For Apalache, hub_verify takes each group as
@@ -586,23 +354,9 @@ module hub {
 
   action idle: bool = all {
     lastAction' = Taken({ name: "idle" }),
-    keepMerge, keepPartition }
+    keepPartition }
 
   action step: bool = any {
-    mergeProducerStart0,
-    mergeProducerStart1,
-    mergeProcessRegister,
-    mergeProducerPush0,
-    mergeProducerPush1,
-    mergeProducerPushRefused0,
-    mergeConsumerPull,
-    mergeProducerFinish,
-    mergeStartDraining,
-    mergeDrainComplete,
-    mergeConsumerCancel,
-    mergeProducerVanish0,
-    mergeHubVanish,
-    mergeConsumerWaits,
     partitionRegister0,
     partitionRegister1,
     partitionProcessRegistrations,
@@ -626,27 +380,6 @@ module hub {
   }
 
   // --- Invariants ---
-  val mergeNoAdmissionWhileDraining = mDraining implies and {
-    mergeLiveProducer(mp0) implies mAtDrain0,
-    mergeLiveProducer(mp1) implies mAtDrain1,
-  }
-  val mergeStopCancelsProducers =
-    mStopped implies (mp0 != 1 and mp0 != 2 and mp1 != 1 and mp1 != 2)
-  val mergeDrainCompletesWhenEmpty = mCompleted implies (mDraining and mBuf == 0)
-  pure def queuedFrom(queue: List[int], id: int): int =
-    queue.foldl(0, (n, from) => if (from == id) n + 1 else n)
-  val mergeQueueCounted = mBuf == length(mQueue)
-  val mergeProducerBufferBounded = and {
-    queuedFrom(mQueue, 0) <= MERGE_PER_PRODUCER,
-    queuedFrom(mQueue, 1) <= MERGE_PER_PRODUCER,
-  }
-  // Hub.scala:211-217 — demand, buffered elements and reads not yet signalled always make up the buffer.
-  pure def demandAccounted(demand: int, queued: int, until: int): bool =
-    demand + queued + mergeDemandThreshold(MERGE_PER_PRODUCER) - until == MERGE_PER_PRODUCER
-  val mergeDemandAccounted = and {
-    mp0 == 2 implies demandAccounted(mDemand0, queuedFrom(mQueue, 0), mUntil0),
-    mp1 == 2 implies demandAccounted(mDemand1, queuedFrom(mQueue, 1), mUntil1),
-  }
   val partitionBufferBounded = pq0 + pq1 + pPend <= PARTITION_BUF
   val partitionRoutesOnlyToActive = (pq0 > 0 implies pc0 == 2) and (pq1 > 0 implies pc1 == 2)
   // A failure of upstream fails the consumers; every other end completes them.
@@ -669,17 +402,11 @@ module hub {
   // (unregister, failure) are exactly the ones still queued or pending.
   val partitionElementsAccounted = pOutstanding == pq0 + pq1 + pPend
 
-  // Hub.scala:401-404, :965-973, :1552-1555 — no hub counts on a peer whose handle is gone.
-  val vanishedPeersAreForgotten = mp0 != 6 and pc0 != 6
+  // Hub.scala:401-404, :965-973, :1552-1555 — the hub does not count on a peer whose handle is gone.
+  val vanishedPeersAreForgotten = pc0 != 6
 
   val invariant = and {
     vanishedPeersAreForgotten,
-    mergeNoAdmissionWhileDraining,
-    mergeStopCancelsProducers,
-    mergeDrainCompletesWhenEmpty,
-    mergeQueueCounted,
-    mergeProducerBufferBounded,
-    mergeDemandAccounted,
     partitionBufferBounded,
     partitionRoutesOnlyToActive,
     partitionClosedNotifiesConsumers,
@@ -690,68 +417,6 @@ module hub {
     partitionCountsEveryRegistration,
   }
 
-  // --- Negative-control bug actions ---
-  // A producer is admitted although the hub is draining.
-  action bugAdmitWhileDraining: bool = all {
-    lastAction' = Taken({ name: "bugAdmitWhileDraining" }),
-    mp0 == 0, mDraining, not(mStopped),
-    mp0' = 1, mp1' = mp1, mBuf' = mBuf, mDelivered' = mDelivered,
-    mDraining' = mDraining, mStopped' = mStopped, mCompleted' = mCompleted,
-    mAtDrain0' = mAtDrain0, mAtDrain1' = mAtDrain1,
-    mQueue' = mQueue, keepDemand, keepPartition,
-  }
-
-  // postStop closes active producers but leaves a queued Register waiting.
-  action bugStopLeavesQueuedRegister: bool = all {
-    lastAction' = Taken({ name: "bugStopLeavesQueuedRegister" }),
-    not(mStopped), mp0 == 1,
-    mp0' = mp0, mp1' = cancelIfLive(mp1), mBuf' = 0, mDelivered' = mDelivered,
-    mDraining' = mDraining, mStopped' = true, mCompleted' = mCompleted,
-    mAtDrain0' = mAtDrain0, mAtDrain1' = mAtDrain1,
-    mQueue' = [], keepDemand, keepPartition,
-  }
-
-  // Draining completes while elements are still buffered.
-  action bugDrainCompletesWithBuffered: bool = all {
-    lastAction' = Taken({ name: "bugDrainCompletesWithBuffered" }),
-    mDraining, not(mStopped), mBuf > 0,
-    mp0' = cancelIfLive(mp0), mp1' = cancelIfLive(mp1), mBuf' = mBuf, mDelivered' = mDelivered,
-    mDraining' = mDraining, mStopped' = true, mCompleted' = true,
-    mAtDrain0' = mAtDrain0, mAtDrain1' = mAtDrain1,
-    mQueue' = mQueue, keepDemand, keepPartition,
-  }
-
-  // A producer pushes although it has no demand left.
-  action bugPushWithoutDemand: bool = all {
-    lastAction' = Taken({ name: "bugPushWithoutDemand" }),
-    not(mStopped), mp0 == 2, mDemand0 == 0,
-    mDemand0' = mDemand0, mDemand1' = mDemand1,
-    mergePushed(0),
-  }
-
-  // Every read signals DemandThreshold, not only every DemandThreshold-th one.
-  action bugDemandAfterEveryRead: bool = all {
-    lastAction' = Taken({ name: "bugDemandAfterEveryRead" }),
-    not(mStopped), mBuf > 0, mQueue.head() == 0, mUntil0 > 1,
-    mp0' = mp0, mp1' = mp1, mBuf' = mBuf - 1, mDelivered' = mDelivered + 1, mQueue' = mQueue.tail(),
-    mDraining' = mDraining, mStopped' = mStopped, mCompleted' = mCompleted,
-    mAtDrain0' = mAtDrain0, mAtDrain1' = mAtDrain1,
-    mDemand0' = mDemand0 + mergeDemandThreshold(MERGE_PER_PRODUCER), mDemand1' = mDemand1, mUntil0' = mUntil0, mUntil1' = mUntil1,
-    keepPartition,
-  }
-
-  // The demand of a read element goes to the other producer.
-  action bugDemandToOtherProducer: bool = all {
-    lastAction' = Taken({ name: "bugDemandToOtherProducer" }),
-    not(mStopped), mBuf > 0, mQueue.head() == 0, mp1 == 2,
-    mp0' = mp0, mp1' = mp1, mBuf' = mBuf - 1, mDelivered' = mDelivered + 1, mQueue' = mQueue.tail(),
-    mDraining' = mDraining, mStopped' = mStopped, mCompleted' = mCompleted,
-    mAtDrain0' = mAtDrain0, mAtDrain1' = mAtDrain1,
-    mDemand0' = mDemand0, mDemand1' = demandAfterRead(mDemand1, mUntil1),
-    mUntil0' = mUntil0, mUntil1' = untilAfterRead(mUntil1),
-    keepPartition,
-  }
-
   // Publishes although the partition buffer is full.
   action bugPartitionIgnoresBackpressure: bool = all {
     lastAction' = Taken({ name: "bugPartitionIgnoresBackpressure" }),
@@ -759,7 +424,6 @@ module hub {
     pc0' = pc0, pc1' = pc1, pq0' = pq0 + 1, pq1' = pq1, pPend' = pPend, keepWaiting,
     pDropped' = pDropped, pOutstanding' = pOutstanding + 1, pStrayed' = pStrayed,
     pClosed' = pClosed, keepStart,
-    keepMerge,
   }
 
   // Routes an element to a consumer that has unregistered.
@@ -769,7 +433,6 @@ module hub {
     pc0' = pc0, pc1' = pc1, pq0' = pq0 + 1, pq1' = pq1, pPend' = pPend, keepWaiting,
     pDropped' = pDropped, pOutstanding' = pOutstanding + 1, pStrayed' = pStrayed,
     pClosed' = pClosed, keepStart,
-    keepMerge,
   }
 
   // Closing the PartitionHub forgets a registered consumer.
@@ -780,7 +443,6 @@ module hub {
     pPend' = 0, pWait0' = 0, pWait1' = 0, pWaitDrop' = 0,
     pDropped' = pDropped, pOutstanding' = 0, pStrayed' = pStrayed,
     pClosed' = 2, keepStart,
-    keepMerge,
   }
 
   // Normal upstream finish throws away elements the consumers have not read.
@@ -790,7 +452,6 @@ module hub {
     pc0' = pc0, pc1' = pc1, pq0' = 0, pq1' = pq1, pPend' = pPend, keepWaiting,
     pDropped' = pDropped, pOutstanding' = pOutstanding, pStrayed' = pStrayed,
     pClosed' = 1, keepStart,
-    keepMerge,
   }
 
   // The first consumer takes every waiting element, whatever the partitioner says.
@@ -802,7 +463,6 @@ module hub {
     pDropped' = pDropped, pOutstanding' = pOutstanding, pStrayed' = pStrayed + pWait1 + pWaitDrop,
     pClosed' = pClosed, pStartAfter' = pStartAfter, pInitialized' = true,
     pLeft0' = pLeft0, pLeft1' = pLeft1, pMostAttached' = 1,
-    keepMerge,
   }
 
   // An element for an unknown consumer disappears, and the hub goes on.
@@ -812,7 +472,6 @@ module hub {
     pc0' = pc0, pc1' = pc1, pq0' = pq0, pq1' = pq1, pPend' = pPend, keepWaiting,
     pDropped' = pDropped, pOutstanding' = pOutstanding, pStrayed' = pStrayed + 1,
     pClosed' = pClosed, keepStart,
-    keepMerge,
   }
 
   // The hub routes to the first consumer although it has to wait for a second one.
@@ -822,7 +481,6 @@ module hub {
     pc0' = pc0, pc1' = pc1, pq0' = pq0 + 1, pq1' = pq1, pPend' = pPend, keepWaiting,
     pDropped' = pDropped, pOutstanding' = pOutstanding + 1, pStrayed' = pStrayed,
     pClosed' = pClosed, keepStart,
-    keepMerge,
   }
 
   // Two consumers registered, but the hub forgets the one that has left and does not start.
@@ -832,113 +490,21 @@ module hub {
     pc0' = pc0, pc1' = 2, pStartAfter' = pStartAfter, pInitialized' = false,
     pLeft0' = false, pLeft1' = false, pMostAttached' = 2,
     pClosed' = pClosed, partitionKeepQueues,
-    keepMerge,
-  }
-
-  // The handle of a peer goes, and the hub keeps counting on the peer.
-  action bugVanishedProducerStaysLive: bool = all {
-    lastAction' = Taken({ name: "bugVanishedProducerStaysLive" }),
-    mergeLiveProducer(mp0),
-    mp0' = 6, mp1' = mp1, mBuf' = mBuf, mDelivered' = mDelivered,
-    mDraining' = mDraining, mStopped' = mStopped, mCompleted' = mCompleted,
-    mAtDrain0' = mAtDrain0, mAtDrain1' = mAtDrain1,
-    mQueue' = mQueue, keepDemand, keepPartition,
   }
 
   action bugVanishedConsumerKeepsPartitionQueue: bool = all {
     lastAction' = Taken({ name: "bugVanishedConsumerKeepsPartitionQueue" }),
     pc0 == 2,
     pc0' = 6, pc1' = pc1, pClosed' = pClosed, keepStart, partitionKeepQueues,
-    keepMerge,
-  }
-
-  // The handle of a hub goes, and nothing tells its peers.
-  action bugVanishedMergeHubLeavesProducer: bool = all {
-    lastAction' = Taken({ name: "bugVanishedMergeHubLeavesProducer" }),
-    not(mStopped),
-    mp0' = mp0, mp1' = mp1, mBuf' = 0, mDelivered' = mDelivered,
-    mDraining' = mDraining, mStopped' = true, mCompleted' = mCompleted,
-    mAtDrain0' = mAtDrain0, mAtDrain1' = mAtDrain1,
-    mQueue' = [], keepDemand, keepPartition,
   }
 
   action bugVanishedPartitionHubLeavesConsumer: bool = all {
     lastAction' = Taken({ name: "bugVanishedPartitionHubLeavesConsumer" }),
     pClosed == 0,
     pc0' = pc0, pc1' = pc1, pClosed' = 3, keepStart, partitionKeepQueues,
-    keepMerge,
   }
 
-  action mutantStep: bool = any { step, bugStopLeavesQueuedRegister }
-
-  // --- Positive witness runs ---
-  run mergeHappyPathTest =
-    initStartingAfter(0)
-      .then(mergeProducerStart0)
-      .then(mergeProducerStart1)
-      .then(mergeProcessRegister)
-      .then(mergeProcessRegister)
-      .then(mergeProducerPush0)
-      .then(mergeConsumerPull)
-      .then(mergeProducerFinish)
-      .expect(and { invariant, mp0 == 4, mp1 == 2, mDelivered == 1 })
-
-  // HubSpec.scala:102-153 — a producer waits until half of its buffer, rounded up, has been read.
-  run mergeRespectsProducerBufferTest =
-    initStartingAfter(0)
-      .then(mergeProducerStart0)
-      .then(mergeProcessRegister)
-      .then(3.reps(_ => mergeProducerPush0))
-      .then(mergeProducerPushRefused0)
-      .then(mergeConsumerPull)
-      .then(mergeProducerPushRefused0)
-      .then(mergeConsumerPull)
-      .then(2.reps(_ => mergeProducerPush0))
-      .then(mergeProducerPushRefused0)
-      .then(mergeConsumerPull)
-      .then(mergeProducerPushRefused0)
-      .then(mergeConsumerPull)
-      .then(2.reps(_ => mergeProducerPush0))
-      .expect(and { invariant, mBuf == 3, mDelivered == 4, mDemand0 == 0,
-                    mergeDemandThreshold(1) == 1, mergeDemandThreshold(3) == 2, mergeDemandThreshold(4) == 2 })
-
-  // A full producer does not hold back another one, and the total buffer only stops new producers.
-  run mergeProducersHaveOwnBuffersTest =
-    initStartingAfter(0)
-      .then(mergeProducerStart0)
-      .then(mergeProducerStart1)
-      .then(mergeProcessRegister)
-      .then(mergeProcessRegister)
-      .then(3.reps(_ => mergeProducerPush0))
-      .then(mergeProducerPushRefused0)
-      .then(3.reps(_ => mergeProducerPush1))
-      .then(2.reps(_ => mergeConsumerPull))
-      .then(2.reps(_ => mergeProducerPush0))
-      .expect(and { invariant, mBuf == 6, mDemand0 == 0, mDemand1 == 0, mUntil1 == 2 })
-
-  run mergeAdmissionAndDrainingTest =
-    initStartingAfter(0)
-      .then(mergeProducerStart0)
-      .then(mergeProcessRegister)
-      .then(mergeProducerPush0)
-      .then(mergeProducerPush0)
-      .then(mergeProducerStart1)
-      .then(mergeStartDraining)
-      .then(mergeConsumerPull)
-      .then(mergeConsumerPull)
-      .then(mergeProducerFinish)
-      .then(mergeDrainComplete)
-      .expect(and { invariant, mp1 == 3, mp0 == 4, mCompleted, mDelivered == 2,
-                    mergeBufferFull(2, 2), not(mergeBufferFull(0, 5)), not(mergeBufferFull(2, 1)) })
-
-  run mergeConsumerCancelTest =
-    initStartingAfter(0)
-      .then(mergeProducerStart0)
-      .then(mergeProcessRegister)
-      .then(mergeProducerStart1)
-      .then(mergeProducerPush0)
-      .then(mergeConsumerCancel)
-      .expect(and { invariant, mp0 == 3, mp1 == 3, mBuf == 0 })
+  action mutantStep: bool = any { step, bugPartitionCloseSkipsConsumer }
 
   run partitionRoutingTest =
     initStartingAfter(0)
@@ -1066,42 +632,6 @@ module hub {
       .then(partitionUpstreamFinish)
       .expect(and { invariant, pc0 == 3, pClosed == 3, pOutstanding == 0 })
 
-  // A producer that goes while it is waiting or attached does not hold back draining.
-  run mergeVanishedProducersTest =
-    initStartingAfter(0)
-      .then(mergeProducerStart0)
-      .then(mergeProducerStart1)
-      .then(mergeProducerVanish0)
-      .then(mergeProcessRegister)
-      .expect(and { invariant, mp0 == 4, mp1 == 2 })
-      .then(mergeProducerPush1)
-      .then(mergeStartDraining)
-      .then(mergeConsumerPull)
-      .then(mergeConsumerWaits)
-      .then(mergeProducerFinish)
-      .then(mergeDrainComplete)
-      .expect(and { invariant, mCompleted })
-
-  run mergeVanishedActiveProducerTest =
-    initStartingAfter(0)
-      .then(mergeProducerStart0)
-      .then(mergeProcessRegister)
-      .then(mergeProducerPush0)
-      .then(mergeStartDraining)
-      .then(mergeProducerVanish0)
-      .then(mergeConsumerPull)
-      .then(mergeDrainComplete)
-      .expect(and { invariant, mp0 == 4, mCompleted, mDelivered == 1 })
-
-  run mergeVanishedHubTest =
-    initStartingAfter(0)
-      .then(mergeProducerStart0)
-      .then(mergeProcessRegister)
-      .then(mergeProducerPush0)
-      .then(mergeProducerStart1)
-      .then(mergeHubVanish)
-      .expect(and { invariant, mp0 == 3, mp1 == 3, mBuf == 0 })
-
   run partitionVanishedConsumerTest =
     initStartingAfter(0)
       .then(partitionRegister0)
@@ -1123,16 +653,6 @@ module hub {
       .then(partitionRegister1)
       .expect(and { invariant, pc0 == 3, pc1 == 3, pq0 == 0, pClosed == 3 })
 
-  // --- Negative-control runs ---
-  run bugVanishedProducerStaysLiveTest =
-    initStartingAfter(0)
-      .then(mergeProducerStart0)
-      .then(mergeProcessRegister)
-      .then(mergeStartDraining)
-      .then(bugVanishedProducerStaysLive)
-      .expect(not(vanishedPeersAreForgotten) and not(invariant))
-      .then(mergeConsumerWaits)
-
   run bugVanishedConsumerKeepsPartitionQueueTest =
     initStartingAfter(0)
       .then(partitionRegister0)
@@ -1141,34 +661,12 @@ module hub {
       .then(bugVanishedConsumerKeepsPartitionQueue)
       .expect(not(vanishedPeersAreForgotten) and not(invariant))
 
-  run bugVanishedMergeHubLeavesProducerTest =
-    initStartingAfter(0)
-      .then(mergeProducerStart0)
-      .then(mergeProcessRegister)
-      .then(bugVanishedMergeHubLeavesProducer)
-      .expect(not(mergeStopCancelsProducers) and not(invariant))
-
   run bugVanishedPartitionHubLeavesConsumerTest =
     initStartingAfter(0)
       .then(partitionRegister0)
       .then(partitionProcessRegistrations)
       .then(bugVanishedPartitionHubLeavesConsumer)
       .expect(not(partitionClosedNotifiesConsumers) and not(invariant))
-
-  run bugAdmitWhileDrainingTest =
-    initStartingAfter(0)
-      .then(mergeStartDraining)
-      .then(bugAdmitWhileDraining)
-      .expect(not(mergeNoAdmissionWhileDraining) and not(invariant))
-
-  run bugAdmitAfterProducerSwapWhileDrainingTest =
-    initStartingAfter(0)
-      .then(mergeProducerStart1)
-      .then(mergeProcessRegister)
-      .then(mergeStartDraining)
-      .then(mergeProducerFinish)
-      .then(bugAdmitWhileDraining)
-      .expect(not(mergeNoAdmissionWhileDraining) and not(invariant))
 
   run bugPartitionFinishDropsBufferedTest =
     initStartingAfter(0)
@@ -1184,50 +682,6 @@ module hub {
       .then(partitionProcessRegistrations)
       .then(bugPartitionCloseSkipsConsumer)
       .expect(not(partitionClosedNotifiesConsumers) and not(invariant))
-
-  run bugPushWithoutDemandTest =
-    initStartingAfter(0)
-      .then(mergeProducerStart0)
-      .then(mergeProcessRegister)
-      .then(3.reps(_ => mergeProducerPush0))
-      .then(bugPushWithoutDemand)
-      .expect(not(mergeProducerBufferBounded) and not(invariant))
-
-  run bugDemandAfterEveryReadTest =
-    initStartingAfter(0)
-      .then(mergeProducerStart0)
-      .then(mergeProcessRegister)
-      .then(3.reps(_ => mergeProducerPush0))
-      .then(bugDemandAfterEveryRead)
-      .expect(not(mergeDemandAccounted) and not(invariant))
-      .then(mergeProducerPush0)
-
-  run bugDemandToOtherProducerTest =
-    initStartingAfter(0)
-      .then(mergeProducerStart0)
-      .then(mergeProducerStart1)
-      .then(mergeProcessRegister)
-      .then(mergeProcessRegister)
-      .then(3.reps(_ => mergeProducerPush0))
-      .then(2.reps(_ => bugDemandToOtherProducer))
-      .expect(not(mergeDemandAccounted) and not(invariant))
-      .then(3.reps(_ => mergeProducerPush1))
-      .then(mergeProducerPush1)
-
-  run bugStopLeavesQueuedRegisterTest =
-    initStartingAfter(0)
-      .then(mergeProducerStart0)
-      .then(bugStopLeavesQueuedRegister)
-      .expect(not(mergeStopCancelsProducers) and not(invariant))
-
-  run bugDrainCompletesWithBufferedTest =
-    initStartingAfter(0)
-      .then(mergeProducerStart0)
-      .then(mergeProcessRegister)
-      .then(mergeProducerPush0)
-      .then(mergeStartDraining)
-      .then(bugDrainCompletesWithBuffered)
-      .expect(not(mergeDrainCompletesWhenEmpty) and not(invariant))
 
   run bugPartitionIgnoresBackpressureTest =
     initStartingAfter(0)
@@ -1279,42 +733,16 @@ module hub {
 
 // What Quint Verify checks: the invariant of `hub` in every state that `hub::step` reaches, with fewer
 // transitions (`quint run` and the replay use `hub::step` itself).
-//   - One hub moves in each execution. An action of one hub neither reads nor writes the state of another
-//     one, and no part of the invariant but `vanishedPeersAreForgotten`, a conjunction with one part for each
-//     hub, reads more than one hub. So whatever breaks the invariant within n steps of `hub::step` also breaks
-//     it within n steps of one hub alone.
 //   - Actions that differ in one value are one transition with a free value.
-//   - Left out are the actions that change nothing but `lastAction` (mergeProducerPushRefused0,
-//     mergeConsumerWaits, partitionOfferRefused, idle) and those whose body another action shares
-//     (mergeHubVanish with mergeConsumerCancel,
-//     partitionConsumerVanish0 with partitionUnregister0).
+//   - Left out are the actions that change nothing but `lastAction` (partitionOfferRefused, idle) and
+//     partitionConsumerVanish0, whose body partitionUnregister0 shares.
 // A new action of `hub::step` belongs here too, unless one of these reasons covers it.
 module hub_verify {
   import hub as h
 
-  // The hub that moves: "merge" or "partition".
-  var moving: str
+  action init: bool = h::init
 
-  action init: bool = {
-    nondet chosen = Set("merge", "partition").oneOf()
-    all { moving' = chosen, h::init }
-  }
-
-  action mergeStep: bool = any {
-    h::mergeProducerStart0,
-    h::mergeProducerStart1,
-    h::mergeProcessRegister,
-    h::mergeProducerPush0,
-    h::mergeProducerPush1,
-    h::mergeConsumerPull,
-    h::mergeProducerFinish,
-    h::mergeStartDraining,
-    h::mergeDrainComplete,
-    h::mergeConsumerCancel,
-    h::mergeProducerVanish0,
-  }
-
-  action partitionStep: bool = any {
+  action step: bool = any {
     h::partitionRegister0,
     h::partitionRegister1,
     h::partitionProcessRegistrations,
@@ -1329,14 +757,6 @@ module hub_verify {
     h::partitionConsumerCompletes,
     h::partitionUpstreamFail,
     h::partitionHubVanish,
-  }
-
-  action step: bool = all {
-    moving' = moving,
-    any {
-      all { moving == "merge", mergeStep },
-      all { moving == "partition", partitionStep },
-    },
   }
 
   val invariant = h::invariant

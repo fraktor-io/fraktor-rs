@@ -21,6 +21,40 @@ set_option maxRecDepth 2048
 
 namespace fraktor_stream_kernel_domain
 
+/-- [fraktor_stream_kernel_domain::hub::demand_signal::{fraktor_stream_kernel_domain::hub::demand_signal::DemandSignal}::threshold_of]:
+    Source: 'crates/stream/kernel-domain/src/hub/demand_signal.rs', lines 38:2-40:3 -/
+def hub.demand_signal.DemandSignal.threshold_of
+  (buffer_size : Std.Usize) : Result Std.Usize := do
+  let i ← buffer_size / 2#usize
+  let i1 ← buffer_size % 2#usize
+  i + i1
+
+/-- [fraktor_stream_kernel_domain::hub::demand_signal::{fraktor_stream_kernel_domain::hub::demand_signal::DemandSignal}::new]:
+    Source: 'crates/stream/kernel-domain/src/hub/demand_signal.rs', lines 29:2-35:3
+    Visibility: public -/
+def hub.demand_signal.DemandSignal.new
+  (buffer_size : Std.Usize) :
+  Result (Option hub.demand_signal.DemandSignal)
+  := do
+  if buffer_size = 0#usize
+  then ok none
+  else
+    let threshold ← hub.demand_signal.DemandSignal.threshold_of buffer_size
+    ok (some { threshold, until_next := threshold })
+
+/-- [fraktor_stream_kernel_domain::hub::demand_signal::{fraktor_stream_kernel_domain::hub::demand_signal::DemandSignal}::on_element]:
+    Source: 'crates/stream/kernel-domain/src/hub/demand_signal.rs', lines 44:2-49:3
+    Visibility: public -/
+def hub.demand_signal.DemandSignal.on_element
+  (self : hub.demand_signal.DemandSignal) :
+  Result (hub.demand_signal.DemandSignal × (Option Std.Usize))
+  := do
+  if self.until_next > 1#usize
+  then
+    let i ← self.until_next - 1#usize
+    ok ({ self with until_next := i }, none)
+  else ok ({ self with until_next := self.threshold }, some self.threshold)
+
 /-- [fraktor_stream_kernel_domain::hub::partition_intake::{fraktor_stream_kernel_domain::hub::partition_intake::PartitionIntake}::new]:
     Source: 'crates/stream/kernel-domain/src/hub/partition_intake.rs', lines 32:2-37:3
     Visibility: public -/
@@ -101,29 +135,15 @@ def hub.partition_route.PartitionRoute.judge
       else ok hub.partition_route.PartitionRoute.Discard
     else ok (hub.partition_route.PartitionRoute.Unknown id)
 
-/-- [fraktor_stream_kernel_domain::hub::producer_demand::{fraktor_stream_kernel_domain::hub::producer_demand::ProducerDemand}::threshold]:
-    Source: 'crates/stream/kernel-domain/src/hub/producer_demand.rs', lines 39:2-41:3 -/
-def hub.producer_demand.ProducerDemand.threshold
-  (buffer_size : Std.Usize) : Result Std.Usize := do
-  let i ← buffer_size / 2#usize
-  let i1 ← buffer_size % 2#usize
-  i + i1
-
 /-- [fraktor_stream_kernel_domain::hub::producer_demand::{fraktor_stream_kernel_domain::hub::producer_demand::ProducerDemand}::new]:
-    Source: 'crates/stream/kernel-domain/src/hub/producer_demand.rs', lines 31:2-36:3
+    Source: 'crates/stream/kernel-domain/src/hub/producer_demand.rs', lines 28:2-30:3
     Visibility: public -/
 def hub.producer_demand.ProducerDemand.new
-  (buffer_size : Std.Usize) :
-  Result (Option hub.producer_demand.ProducerDemand)
-  := do
-  if buffer_size = 0#usize
-  then ok none
-  else
-    let i ← hub.producer_demand.ProducerDemand.threshold buffer_size
-    ok (some { buffer_size, remaining := buffer_size, until_next_signal := i })
+  (buffer_size : Std.Usize) : Result hub.producer_demand.ProducerDemand := do
+  ok { remaining := buffer_size }
 
 /-- [fraktor_stream_kernel_domain::hub::producer_demand::{fraktor_stream_kernel_domain::hub::producer_demand::ProducerDemand}::take_one]:
-    Source: 'crates/stream/kernel-domain/src/hub/producer_demand.rs', lines 45:2-50:3
+    Source: 'crates/stream/kernel-domain/src/hub/producer_demand.rs', lines 34:2-39:3
     Visibility: public -/
 def hub.producer_demand.ProducerDemand.take_one
   (self : hub.producer_demand.ProducerDemand) :
@@ -131,25 +151,17 @@ def hub.producer_demand.ProducerDemand.take_one
   := do
   if self.remaining = 0#usize
   then ok none
-  else
-    let i ← self.remaining - 1#usize
-    ok (some { self with remaining := i })
+  else let i ← self.remaining - 1#usize
+       ok (some { remaining := i })
 
-/-- [fraktor_stream_kernel_domain::hub::producer_demand::{fraktor_stream_kernel_domain::hub::producer_demand::ProducerDemand}::on_read]:
-    Source: 'crates/stream/kernel-domain/src/hub/producer_demand.rs', lines 57:2-63:3
+/-- [fraktor_stream_kernel_domain::hub::producer_demand::{fraktor_stream_kernel_domain::hub::producer_demand::ProducerDemand}::add]:
+    Source: 'crates/stream/kernel-domain/src/hub/producer_demand.rs', lines 43:2-45:3
     Visibility: public -/
-def hub.producer_demand.ProducerDemand.on_read
-  (self : hub.producer_demand.ProducerDemand) :
+def hub.producer_demand.ProducerDemand.add
+  (self : hub.producer_demand.ProducerDemand) (more : Std.Usize) :
   Result hub.producer_demand.ProducerDemand
   := do
-  if self.until_next_signal > 1#usize
-  then
-    let i ← self.until_next_signal - 1#usize
-    ok { self with until_next_signal := i }
-  else
-    let threshold ←
-      hub.producer_demand.ProducerDemand.threshold self.buffer_size
-    let i ← self.remaining + threshold
-    ok { self with remaining := i, until_next_signal := threshold }
+  let i ← self.remaining + more
+  ok { remaining := i }
 
 end fraktor_stream_kernel_domain

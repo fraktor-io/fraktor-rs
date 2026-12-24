@@ -35131,7 +35131,7 @@ nodes:
   status: red
   triage:
     kind: pending
-    reason: "原典 55 件のうち BroadcastHub の 22 件（HubSpec.scala:421-795）を hub_spec.rs へ移植・緑化済み（#2512、#2556、#2558、#2559）。MergeHub の 18 件と PartitionHub の 15 件は、両ハブを stage で作り直すとき（#2545、#2474、#2557）に移植する。"
+    reason: "原典 55 件のうち BroadcastHub の 22 件（HubSpec.scala:421-795）を hub_spec.rs へ移植・緑化済み（#2512、#2556、#2558、#2559）。MergeHub の 18 件（HubSpec.scala:46-420）を merge_hub_spec.rs へ移植済み（#2545、#2559）。この 18 件の試験は tests/ の下の別のファイルにあり、cases_outside_test_file は src の下の *_test.rs だけを受け付けるので、移植済みの数には入れていない。PartitionHub の 15 件は、このハブを stage で作り直すとき（#2474、#2557）に移植する。"
   needs:
     testkit: ['extends-stream-spec', 'test-actor', 'expect-msg', 'expect-no-message', 'event-filter', 'stream-testkit']
     premise_flags: ['thread-sleep']

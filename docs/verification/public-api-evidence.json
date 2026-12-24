@@ -4110,15 +4110,6 @@
   },
   "stream-hub": {
     "lean": [
-      "tools/lean/product/StreamHub/Proofs.lean#threshold_is_half_rounded_up",
-      "tools/lean/product/StreamHub/Proofs.lean#empty_buffer_is_rejected",
-      "tools/lean/product/StreamHub/Proofs.lean#new_demand_is_accounted",
-      "tools/lean/product/StreamHub/Proofs.lean#take_one_is_accounted",
-      "tools/lean/product/StreamHub/Proofs.lean#take_one_refuses_only_without_demand",
-      "tools/lean/product/StreamHub/Proofs.lean#on_read_is_accounted",
-      "tools/lean/product/StreamHub/Proofs.lean#on_read_returns_demand_in_batches",
-      "tools/lean/product/StreamHub/Proofs.lean#unread_never_exceeds_the_buffer",
-      "tools/lean/product/StreamHub/Proofs.lean#demand_is_left_once_all_is_read",
       "tools/lean/product/StreamHub/Proofs.lean#partition_hub_needs_a_buffer",
       "tools/lean/product/StreamHub/Proofs.lean#new_intake_has_not_started",
       "tools/lean/product/StreamHub/Proofs.lean#start_counts_every_registration",
@@ -4136,7 +4127,7 @@
     "quint": [
       "crates/stream/kernel/specs/hub.qnt#invariant"
     ],
-    "scope": "MergeHub admission, demand of each producer, draining and cancellation; PartitionHub start after a number of consumers, waiting elements, routing, unknown consumers, unregistration, completion and failure; handles of hubs and peers that are dropped without cleanup."
+    "scope": "PartitionHub start after a number of consumers, waiting elements, routing, unknown consumers, unregistration, completion and failure; handles of hubs and peers that are dropped without cleanup."
   },
   "stream-io-byte-cursor": {
     "mbt": [
@@ -5718,5 +5709,26 @@
       "crates/persistence/kernel/specs/persistence_write_failure.qnt#invariant"
     ],
     "scope": "JournalFailurePolicy restarts only with a backoff, without a stop request, and below the maximum number of restarts. The delays of JournalFailureBackoff double from the minimum, never fall, stay within the bounds, and reach every maximum. The replay compares the attempt and the delay after each step."
+  },
+  "stream-merge-hub": {
+    "lean": [
+      "tools/lean/product/StreamHub/Proofs.lean#threshold_is_half_rounded_up",
+      "tools/lean/product/StreamHub/Proofs.lean#empty_buffer_is_rejected",
+      "tools/lean/product/StreamHub/Proofs.lean#new_demand_is_accounted",
+      "tools/lean/product/StreamHub/Proofs.lean#take_one_is_accounted",
+      "tools/lean/product/StreamHub/Proofs.lean#take_one_refuses_only_without_demand",
+      "tools/lean/product/StreamHub/Proofs.lean#on_element_is_accounted",
+      "tools/lean/product/StreamHub/Proofs.lean#demand_goes_out_in_portions",
+      "tools/lean/product/StreamHub/Proofs.lean#add_is_accounted",
+      "tools/lean/product/StreamHub/Proofs.lean#unread_never_exceeds_the_buffer",
+      "tools/lean/product/StreamHub/Proofs.lean#demand_is_left_once_all_is_read"
+    ],
+    "mbt": [
+      "stream-merge-hub"
+    ],
+    "quint": [
+      "crates/stream/bundle/specs/merge_hub_internals.qnt#invariant"
+    ],
+    "scope": "The messages between a MergeHub and its producers, one at a time: registration and elements in one queue, demand in portions of half a buffer, admission by the total buffer, wakeup, draining with and without producers, producers that complete or fail, a consumer that leaves, and stop."
   }
 }

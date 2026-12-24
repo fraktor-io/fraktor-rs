@@ -5,7 +5,7 @@ requirements:
 - id: EARS-SHB-001
   parent: SRS-SHB-001
   pattern: event_driven
-  text: MergeHub の排水が始まった後に新しい生産者が materialize されたとき、MergeHub はその生産者を登録せずに即座に完了させなければならない。
+  text: MergeHub の排水が始まった後か、総バッファが満杯の間に新しい生産者が materialize されたとき、MergeHub はその生産者を登録せずに即座に取り消さなければならない。
   status: reverse-draft
   sources:
   - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:384-398
@@ -35,6 +35,29 @@ requirements:
   sources:
   - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:201-217
   - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:377-430
+- id: EARS-SHB-019
+  parent: SRS-SHB-001
+  pattern: event_driven
+  text: 要素を求められた MergeHub のキューが空で、次の知らせが生産者から届いたとき、MergeHub は一度だけ起き、求められた数までの要素を届いた順に渡さなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:263-299
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:306-343
+- id: EARS-SHB-020
+  parent: SRS-SHB-001
+  pattern: event_driven
+  text: 新しい生産者が materialize されたとき、その生産者は登録をキューへ入れて、ハブが読むのを待たずに perProducerBufferSize 個までの要素を上流へ求めなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:306-335
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:377-399
+- id: EARS-SHB-021
+  parent: SRS-SHB-001
+  pattern: event_driven
+  text: 生産者も要素もない MergeHub で排水が始まったとき、MergeHub は消費者の要求を待たずに完了しなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:244-261
 - id: EARS-SHB-004
   parent: SRS-SHB-002
   pattern: ubiquitous
