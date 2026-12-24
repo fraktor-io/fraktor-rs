@@ -17,18 +17,20 @@
 //! Replays `specs/interface/fatal_run_end_contract.qnt` against the real `ActorSystem` and
 //! verifies the unwind order (`turn` -> `fatal` -> `in_run`) (#2639).
 
+use std::io;
 use std::panic::{self, AssertUnwindSafe};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
 use fraktor_actor::adaptor::ChannelBoundary;
+use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
 use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 use fraktor_actor_kernel::kernel::actor::{Actor, ActorContext, Props};
 use fraktor_actor_kernel::kernel::message::Message;
 use quint_connect::runner::{run_test, Config, RunConfig};
-use quint_connect::{Driver, Result, State, Step};
+use quint_connect::{Driver, Result as QuintResult, State, Step};
 use serde::Deserialize;
 
 const SPEC: &str = "specs/interface/fatal_run_end_contract.qnt";
@@ -59,10 +61,10 @@ struct ModelState {
 
 struct PostStopCounter(Arc<AtomicUsize>);
 impl Actor for PostStopCounter {
-  fn receive(&mut self, _: &mut ActorContext<'_>, _: Message) -> std::result::Result<(), ActorError> {
+  fn receive(&mut self, _: &mut ActorContext<'_>, _: Message) -> Result<(), ActorError> {
     Ok(())
   }
-  fn post_stop(&mut self) -> std::result::Result<(), ActorError> {
+  fn post_stop(&mut self) -> Result<(), ActorError> {
     self.0.fetch_add(1, Ordering::AcqRel);
     Ok(())
   }
@@ -70,7 +72,7 @@ impl Actor for PostStopCounter {
 
 struct PanickingDropActor;
 impl Actor for PanickingDropActor {
-  fn receive(&mut self, _: &mut ActorContext<'_>, _: Message) -> std::result::Result<(), ActorError> {
+  fn receive(&mut self, _: &mut ActorContext<'_>, _: Message) -> Result<(), ActorError> {
     Ok(())
   }
 }
@@ -84,7 +86,7 @@ impl Drop for PanickingDropActor {
 struct FatalRunEndDriver {
   drop_callbacks_mutant: bool,
   system: Option<ActorSystem>,
-  actor: Option<fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef>,
+  actor: Option<ActorRef>,
   callbacks: Arc<AtomicUsize>,
   post_stops: Arc<AtomicUsize>,
   phase: ModelStep,
@@ -142,7 +144,7 @@ impl FatalRunEndDriver {
 }
 
 impl State<FatalRunEndDriver> for ModelState {
-  fn from_driver(driver: &FatalRunEndDriver) -> Result<Self> {
+  fn from_driver(driver: &FatalRunEndDriver) -> QuintResult<Self> {
     let callbacks_ran = if driver.drop_callbacks_mutant { 0 } else { driver.callbacks.load(Ordering::Acquire) as i64 };
     let post_stops = if driver.drop_callbacks_mutant { 0 } else { driver.post_stops.load(Ordering::Acquire) as i64 };
     Ok(Self {
@@ -162,7 +164,7 @@ impl State<FatalRunEndDriver> for ModelState {
 impl Driver for FatalRunEndDriver {
   type State = ModelState;
 
-  fn step(&mut self, step: &Step) -> Result {
+  fn step(&mut self, step: &Step) -> QuintResult {
     match step.action_taken.as_str() {
       | "init" => self.reset(),
       | "releaseTurn" => {
@@ -193,7 +195,7 @@ impl Driver for FatalRunEndDriver {
         self.phase = ModelStep::Handled;
         self.system_closed = system.when_terminated().is_completed();
       },
-      | other => return Err(std::io::Error::other(format!("unexpected action {other}")).into()),
+      | other => return Err(io::Error::other(format!("unexpected action {other}")).into()),
     }
     Ok(())
   }

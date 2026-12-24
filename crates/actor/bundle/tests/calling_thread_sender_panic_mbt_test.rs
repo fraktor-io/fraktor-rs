@@ -17,6 +17,7 @@
 //! Replays `specs/interface/calling_thread_sender_panic_contract.qnt` against a real `ActorSystem`
 //! without a failure catcher (#2658).
 
+use std::io;
 use std::panic::{self, AssertUnwindSafe};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
@@ -32,7 +33,7 @@ use fraktor_actor_kernel::kernel::actor::{Actor, ActorContext, Props};
 use fraktor_actor_kernel::kernel::dispatch::{DispatcherConfig, DispatcherKind, DispatcherPrerequisites, Dispatchers};
 use fraktor_actor_kernel::kernel::message::Message;
 use quint_connect::runner::{run_test, Config, RunConfig};
-use quint_connect::{Driver, Result, State, Step};
+use quint_connect::{Driver, Result as QuintResult, State, Step};
 use serde::Deserialize;
 
 const SPEC: &str = "specs/interface/calling_thread_sender_panic_contract.qnt";
@@ -67,7 +68,7 @@ struct PanicOnce {
 }
 
 impl Actor for PanicOnce {
-  fn receive(&mut self, _: &mut ActorContext<'_>, _: Message) -> std::result::Result<(), ActorError> {
+  fn receive(&mut self, _: &mut ActorContext<'_>, _: Message) -> Result<(), ActorError> {
     assert!(!self.should_panic.swap(false, Ordering::AcqRel), "calling-thread panic");
     self.received.fetch_add(1, Ordering::AcqRel);
     Ok(())
@@ -76,7 +77,7 @@ impl Actor for PanicOnce {
 
 struct ForwardingSender(ActorRef);
 impl Actor for ForwardingSender {
-  fn receive(&mut self, _: &mut ActorContext<'_>, msg: Message) -> std::result::Result<(), ActorError> {
+  fn receive(&mut self, _: &mut ActorContext<'_>, msg: Message) -> Result<(), ActorError> {
     self.0.tell(msg, self.0.no_sender());
     Ok(())
   }
@@ -139,7 +140,7 @@ impl CallingThreadSenderPanicDriver {
 }
 
 impl State<CallingThreadSenderPanicDriver> for ModelState {
-  fn from_driver(driver: &CallingThreadSenderPanicDriver) -> Result<Self> {
+  fn from_driver(driver: &CallingThreadSenderPanicDriver) -> QuintResult<Self> {
     Ok(Self {
       system_open: driver.system_open,
       lock_held: driver.lock_held,
@@ -152,7 +153,7 @@ impl State<CallingThreadSenderPanicDriver> for ModelState {
 impl Driver for CallingThreadSenderPanicDriver {
   type State = ModelState;
 
-  fn step(&mut self, step: &Step) -> Result {
+  fn step(&mut self, step: &Step) -> QuintResult {
     match step.action_taken.as_str() {
       | "init" => self.reset(),
       | "panicFromExternalSender" => {
@@ -187,13 +188,13 @@ impl Driver for CallingThreadSenderPanicDriver {
           target.tell("ok", target.no_sender());
         })
         .join()
-        .map_err(|_| std::io::Error::other("sender thread panicked after recovery"))?;
+        .map_err(|_| io::Error::other("sender thread panicked after recovery"))?;
         if self.received.load(Ordering::Acquire) != before + 1 {
-          return Err(std::io::Error::other("actor did not process message after recovery").into());
+          return Err(io::Error::other("actor did not process message after recovery").into());
         }
         self.panic_reached_sender = false;
       },
-      | other => return Err(std::io::Error::other(format!("unexpected action {other}")).into()),
+      | other => return Err(io::Error::other(format!("unexpected action {other}")).into()),
     }
     Ok(())
   }

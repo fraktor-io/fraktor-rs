@@ -969,7 +969,7 @@ fn coordinated_shutdown_drop_under_future_lock_does_not_wait_for_active_pool_tas
   let (done_tx, done_rx) = mpsc::channel();
   let worker = thread::spawn(move || {
     let pool = Arc::new(ThreadPoolExecutorFactory::new(num::NonZeroUsize::new(2).unwrap()));
-    let dispatchers = Dispatchers::with_defaults().with_executor(INTERNAL_DISPATCHER_ID, pool, Throughput::new(5));
+    let dispatchers = Dispatchers::with_defaults().with_executor(DEFAULT_DISPATCHER_ID, pool, Throughput::new(5));
     let limit = TestTimeFactor::from_env().dilated(Duration::from_millis(80));
     let shutdown = CoordinatedShutdownSettings::defaults().with_close_actor_system_timeout(limit);
     let setup = ActorSystemSetup::empty()
