@@ -1,0 +1,16 @@
+{
+  "spec": "crates/actor/bundle/specs/lend_cell.qnt",
+  "source": "crates/actor/kernel/tests/lend_cell_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-kernel",
+  "role": "positive",
+  "mode": "quint-connect",
+  "negative_controls": [
+    "lend-cell-mutants"
+  ],
+  "package": "fraktor-actor-kernel",
+  "target": "lend_cell_mbt_test",
+  "job": "quint",
+  "step": "Lend cell MBT",
+  "test": "lend_cell_mbt"
+}

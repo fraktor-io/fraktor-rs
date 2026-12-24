@@ -221,6 +221,8 @@ pub const fn fraktor_actor_kernel::kernel::serialization::SerializationError::ki
 pub const fn fraktor_actor_kernel::kernel::serialization::SerializerId::new(value: i32) -> Self	data-value
 pub const fn fraktor_actor_kernel::kernel::serialization::SerializerId::value(self) -> i32	data-value
 pub const fn fraktor_actor_kernel::kernel::sync::CriticalU64::new(initial: u64) -> Self	critical-u64
+pub const fn fraktor_actor_kernel::kernel::sync::LendCell::empty() -> Self	lend-cell
+pub const fn fraktor_actor_kernel::kernel::sync::LendCell::new(value: T) -> Self	lend-cell
 pub const fn fraktor_actor_kernel_domain::actor::ActorPathUid::get(self) -> i32	actor-address
 pub const fn fraktor_actor_kernel_domain::actor::ActorPathUid::is_defined(self) -> bool	actor-address
 pub const fn fraktor_actor_kernel_domain::actor::ActorPathUid::new(value: i32) -> Self	actor-address
@@ -3733,6 +3735,8 @@ pub fn fraktor_actor_kernel::kernel::serialization::setup::SerializerFactoryCont
 pub fn fraktor_actor_kernel::kernel::sync::CriticalU64::fetch_add(&self, step: u64, _order: Ordering) -> u64	critical-u64
 pub fn fraktor_actor_kernel::kernel::sync::CriticalU64::fetch_update(&self, _set_order: Ordering, fetch_order: Ordering, mut next: impl FnMut(u64) -> Option<u64>) -> Result<u64, u64>	critical-u64
 pub fn fraktor_actor_kernel::kernel::sync::CriticalU64::load(&self, _order: Ordering) -> u64	critical-u64
+pub fn fraktor_actor_kernel::kernel::sync::LendCell::lend(&self) -> Option<Lent<'_, T>>	lend-cell
+pub fn fraktor_actor_kernel::kernel::sync::LendCell::take(&self) -> Option<T>	lend-cell
 pub fn fraktor_actor_kernel::kernel::sync::switch::LockedSwitch::is_off(&self) -> bool	gap-host-sync
 pub fn fraktor_actor_kernel::kernel::sync::switch::LockedSwitch::is_on(&self) -> bool	gap-host-sync
 pub fn fraktor_actor_kernel::kernel::sync::switch::LockedSwitch::switch_off(&self) -> bool	gap-host-sync
@@ -9599,6 +9603,8 @@ pub struct fraktor_actor_kernel::kernel::serialization::setup::SerializationSetu
 pub struct fraktor_actor_kernel::kernel::serialization::setup::SerializerDetails	data-value
 pub struct fraktor_actor_kernel::kernel::serialization::setup::SerializerFactoryContext<'a>	data-value
 pub struct fraktor_actor_kernel::kernel::sync::CriticalU64	critical-u64
+pub struct fraktor_actor_kernel::kernel::sync::LendCell<T>	lend-cell
+pub struct fraktor_actor_kernel::kernel::sync::Lent<'a, T>	lend-cell
 pub struct fraktor_actor_kernel::kernel::sync::SpinLockFactory	gap-host-sync
 pub struct fraktor_actor_kernel::kernel::sync::switch::LockedSwitch<'a>	gap-host-sync
 pub struct fraktor_actor_kernel::kernel::sync::switch::Switch	gap-host-sync

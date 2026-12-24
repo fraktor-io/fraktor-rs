@@ -1430,6 +1430,12 @@
     ],
     "scope": "別の終了メッセージで登録したとき、失敗文に利用者が指定する表現を出す。"
   },
+  "lend-cell": {
+    "mbt": [
+      "lend-cell"
+    ],
+    "scope": "LendCell built with new lends its value to one reader at a time through Lent, whose drop gives it back and wakes whoever waits, on an unwinding too, and take hands it out once. empty builds a cell whose value has been taken."
+  },
   "log-marker-adapter-info": {
     "mbt": [
       "logging-filter-marker",
