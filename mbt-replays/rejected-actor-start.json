@@ -1,0 +1,16 @@
+{
+  "spec": "crates/actor/kernel/specs/interface/rejected_actor_start_contract.qnt",
+  "source": "crates/actor/bundle/tests/rejected_actor_start_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-kernel",
+  "mode": "quint-connect",
+  "package": "fraktor-actor",
+  "target": "rejected_actor_start_mbt_test",
+  "job": "quint",
+  "step": "quint-connect MBT",
+  "role": "positive",
+  "negative_controls": [
+    "rejected-actor-start-mutants"
+  ],
+  "test": "rejected_actor_start_matches_quint"
+}

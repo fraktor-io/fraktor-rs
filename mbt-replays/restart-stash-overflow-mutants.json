@@ -1,0 +1,13 @@
+{
+  "spec": "crates/actor/kernel/specs/interface/restart_stash_overflow_contract.qnt",
+  "source": "crates/actor/bundle/tests/restart_stash_overflow_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-kernel",
+  "mode": "quint-connect",
+  "package": "fraktor-actor",
+  "target": "restart_stash_overflow_mbt_test",
+  "job": "quint",
+  "step": "quint-connect MBT",
+  "role": "negative",
+  "test": "restart_stash_overflow_rejects_mutants"
+}

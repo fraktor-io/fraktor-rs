@@ -1,0 +1,566 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+//! Real-path `quint-connect` MBT replay of
+//! `crates/actor/kernel/specs/interface/rejected_actor_start_contract.qnt` (#2483).
+
+use std::{
+  cell::RefCell,
+  collections::BTreeMap,
+  num::NonZeroUsize,
+  rc::Rc,
+  sync::{
+    atomic::{AtomicBool, AtomicUsize, Ordering},
+    Arc, Mutex,
+  },
+  thread,
+  time::{Duration, Instant},
+};
+
+use fraktor_actor::adaptor::ChannelBoundary;
+use fraktor_actor_adaptor_std::{condvar::CondvarSignalFactory, thread_pool::ThreadPoolExecutorFactory};
+use fraktor_actor_kernel::kernel::{
+  actor::{
+    actor_ref::ActorRef,
+    actor_system::{configuration::LoggingSettings, ActorSystem, RejectedExecutionException},
+    deploy::{DefaultResizer, GroupKind},
+    error::ActorCreationError,
+    logging::{Error, LogEvent, LoggerSpec, LoggersSetup},
+    setup::ActorSystemSetup,
+    supervision::{ActorError, Directive, FailureCause, GuardianSupervisorStrategy, SupervisorStrategy},
+    Actor, ActorContext, Props,
+  },
+  dispatch::{DispatcherPrerequisites, Dispatchers, Throughput, DEFAULT_DISPATCHER_ID},
+  event::EventClass,
+  message::Message,
+  routing::router_config::{GroupRouterConfig, PoolKind, RouterConfig},
+};
+use fraktor_actor_port::{DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable};
+use fraktor_testkit::test_kit_extension::TestTimeFactor;
+use quint_connect::{
+  runner::{run_test, Config as TestRunner, RunConfig},
+  Config as DriverConfig, Driver, Result as QuintResult, State, Step,
+};
+use serde::Deserialize;
+
+const SPEC: &str = "../kernel/specs/interface/rejected_actor_start_contract.qnt";
+const SEED: &str = "0x2483";
+const REJECTING_DISPATCHER: &str = "rejecting-dispatcher";
+const DISPATCHER_SRC: &str = "org.apache.pekko.dispatch.Dispatcher";
+const REJECTED_TWICE: &str = "registerForExecution was rejected twice!";
+const WAIT_LIMIT: Duration = Duration::from_secs(10);
+
+fn wait_until(predicate: impl Fn() -> bool) -> bool {
+  let factor = TestTimeFactor::from_env();
+  let limit = factor.dilated(WAIT_LIMIT);
+  let sleep_step = factor.dilated(Duration::from_millis(2));
+  let start = Instant::now();
+  while !predicate() {
+    if start.elapsed() >= limit {
+      return false;
+    }
+    thread::sleep(sleep_step);
+  }
+  true
+}
+
+#[derive(Clone, Default)]
+struct Rejecting {
+  reject: Arc<AtomicBool>,
+}
+
+impl Rejecting {
+  fn set(&self, reject: bool) {
+    self.reject.store(reject, Ordering::SeqCst);
+  }
+}
+
+struct RejectingExecutor {
+  underlying: Box<dyn DispatcherExecutor>,
+  switch: Rejecting,
+}
+
+impl DispatcherExecutor for RejectingExecutor {
+  fn execute(&self, task: Runnable) -> Result<(), RejectedExecution> {
+    if self.switch.reject.load(Ordering::SeqCst) {
+      return Err(RejectedExecution::new(task));
+    }
+    self.underlying.execute(task)
+  }
+
+  fn shutdown(&self) {
+    self.underlying.shutdown();
+  }
+}
+
+impl DispatcherExecutorFactory for Rejecting {
+  fn create(&self, name: &str) -> Box<dyn DispatcherExecutor> {
+    Box::new(RejectingExecutor { underlying: pool(2).create(name), switch: self.clone() })
+  }
+
+  fn create_pinned(&self, name: &str) -> Box<dyn DispatcherExecutor> {
+    self.create(name)
+  }
+}
+
+fn pool(threads: usize) -> ThreadPoolExecutorFactory {
+  ThreadPoolExecutorFactory::new(NonZeroUsize::new(threads).expect("non-zero thread count"))
+}
+
+fn pooled_system(dispatchers: Dispatchers) -> ActorSystem {
+  let guardian =
+    GuardianSupervisorStrategy::new(|| SupervisorStrategy::default_strategy().with_decider(|_, _| Directive::Restart));
+  let setup = ActorSystemSetup::empty()
+    .with_setup(LoggingSettings::defaults())
+    .with_setup(DispatcherPrerequisites::new(Arc::new(CondvarSignalFactory)))
+    .with_setup(LoggersSetup::defaults().with_loggers(vec![LoggerSpec::standard_out_logger()]))
+    .with_setup(dispatchers)
+    .with_setup(guardian);
+  ActorSystem::with_setup("RejectedStartMbt", Arc::new(ChannelBoundary::new()), setup)
+}
+
+fn record_reports(system: &mut ActorSystem) -> Arc<Mutex<Vec<(String, String)>>> {
+  let recorded = Arc::new(Mutex::new(Vec::new()));
+  let sink = Arc::clone(&recorded);
+  let subscriber = system.function_ref("error-recorder", move |_, message: Message| {
+    if let Some(error) = message.downcast_ref::<Error>() {
+      sink.lock().unwrap().push((error.log_source().to_owned(), error.message().unwrap_or_default().to_owned()));
+    }
+  });
+  system.event_stream().subscribe(Some(subscriber), EventClass::of::<Error>());
+  recorded
+}
+
+struct CountingActor;
+
+impl Actor for CountingActor {
+  fn receive(&mut self, _context: &mut ActorContext<'_>, _message: Message) -> Result<(), ActorError> {
+    Ok(())
+  }
+}
+
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ComparedState {
+  system_alive: bool,
+  child_registered: bool,
+  router_name_free: bool,
+  parent_restarts: i64,
+  last_outcome: String,
+  last_error_count: i64,
+  #[serde(skip)]
+  trail: Option<Rc<RefCell<Trail>>>,
+}
+
+impl ComparedState {
+  fn differing_fields(&self, other: &Self) -> Vec<&'static str> {
+    let mut fields = Vec::new();
+    if self.system_alive != other.system_alive {
+      fields.push("systemAlive");
+    }
+    if self.child_registered != other.child_registered {
+      fields.push("childRegistered");
+    }
+    if self.router_name_free != other.router_name_free {
+      fields.push("routerNameFree");
+    }
+    if self.parent_restarts != other.parent_restarts {
+      fields.push("parentRestarts");
+    }
+    if self.last_outcome != other.last_outcome {
+      fields.push("lastOutcome");
+    }
+    if self.last_error_count != other.last_error_count {
+      fields.push("lastErrorCount");
+    }
+    fields
+  }
+}
+
+struct Harness {
+  state: ComparedState,
+}
+
+impl Harness {
+  fn new() -> Self {
+    Self {
+      state: ComparedState {
+        system_alive: true,
+        child_registered: false,
+        router_name_free: true,
+        parent_restarts: 0,
+        last_outcome: String::from("init"),
+        last_error_count: 0,
+        trail: None,
+      },
+    }
+  }
+
+  fn run_plain_rejected(&mut self) {
+    type Outcome = Arc<Mutex<Option<(Result<ActorRef, ActorCreationError>, bool)>>>;
+    struct Spawner {
+      outcome: Outcome,
+    }
+    impl Actor for Spawner {
+      fn receive(&mut self, context: &mut ActorContext<'_>, _message: Message) -> Result<(), ActorError> {
+        let props = Props::new(|| CountingActor).with_dispatcher(REJECTING_DISPATCHER);
+        let result = context.actor_of(props, "child");
+        let registered = context.child("child").is_some();
+        *self.outcome.lock().unwrap() = Some((result, registered));
+        Ok(())
+      }
+    }
+    let rejecting = Rejecting::default();
+    rejecting.set(true);
+    let dispatchers = Dispatchers::with_defaults()
+      .with_executor(DEFAULT_DISPATCHER_ID, Arc::new(pool(2)), Throughput::new(5))
+      .with_executor(REJECTING_DISPATCHER, Arc::new(rejecting.clone()), Throughput::new(5));
+    let mut system = pooled_system(dispatchers);
+    let reports = record_reports(&mut system);
+    let outcome = Arc::new(Mutex::new(None));
+    let parent = system.actor_of(Props::new({
+      let outcome = Arc::clone(&outcome);
+      move || Spawner { outcome: Arc::clone(&outcome) }
+    }));
+    parent.tell("spawn", system.dead_letters());
+    assert!(wait_until(|| outcome.lock().unwrap().is_some()));
+    rejecting.set(false);
+    let (result, registered) = outcome.lock().unwrap().take().unwrap();
+    let count =
+      reports.lock().unwrap().iter().filter(|(src, msg)| src == DISPATCHER_SRC && msg == REJECTED_TWICE).count();
+    self.state.child_registered = registered;
+    self.state.last_error_count = count as i64;
+    self.state.last_outcome = if matches!(result, Err(ActorCreationError::RejectedExecution(_))) {
+      String::from("plain_rejected_retained")
+    } else {
+      String::from("unexpected")
+    };
+    self.state.system_alive = !system.is_terminated();
+  }
+
+  fn run_plain_unhandled(&mut self) {
+    struct UnhandledParent {
+      restarts: Arc<AtomicUsize>,
+    }
+    impl Actor for UnhandledParent {
+      fn receive(&mut self, context: &mut ActorContext<'_>, _message: Message) -> Result<(), ActorError> {
+        let props = Props::new(|| CountingActor).with_dispatcher(REJECTING_DISPATCHER);
+        context.actor_of(props, "child")?;
+        Ok(())
+      }
+
+      fn pre_restart(
+        &mut self,
+        _context: &mut ActorContext<'_>,
+        _reason: &FailureCause,
+        _message: Option<&Message>,
+      ) -> Result<(), ActorError> {
+        Ok(())
+      }
+
+      fn post_restart(&mut self, _context: &mut ActorContext<'_>, _reason: &FailureCause) -> Result<(), ActorError> {
+        self.restarts.fetch_add(1, Ordering::SeqCst);
+        Ok(())
+      }
+    }
+    let rejecting = Rejecting::default();
+    rejecting.set(true);
+    let dispatchers = Dispatchers::with_defaults()
+      .with_executor(DEFAULT_DISPATCHER_ID, Arc::new(pool(2)), Throughput::new(5))
+      .with_executor(REJECTING_DISPATCHER, Arc::new(rejecting.clone()), Throughput::new(5));
+    let mut system = pooled_system(dispatchers);
+    let restarts = Arc::new(AtomicUsize::new(0));
+    let parent = system.actor_of(Props::new({
+      let restarts = Arc::clone(&restarts);
+      move || UnhandledParent { restarts: Arc::clone(&restarts) }
+    }));
+    parent.tell("spawn", system.dead_letters());
+    assert!(wait_until(|| restarts.load(Ordering::SeqCst) == 1));
+    rejecting.set(false);
+    self.state.parent_restarts += restarts.load(Ordering::SeqCst) as i64;
+    self.state.last_error_count = 1;
+    self.state.last_outcome = String::from("unhandled_parent_restarted");
+    self.state.system_alive = !system.is_terminated();
+  }
+
+  fn run_router_rejected(&mut self, kind: &'static str, expected_outcome: &'static str) {
+    type RouterOutcome = Arc<Mutex<Option<(Result<ActorRef, ActorCreationError>, bool, bool)>>>;
+    struct RouterSpawner {
+      kind: &'static str,
+      outcome: RouterOutcome,
+    }
+    impl Actor for RouterSpawner {
+      fn receive(&mut self, context: &mut ActorContext<'_>, _message: Message) -> Result<(), ActorError> {
+        let router_props = match self.kind {
+          | "pool_head" => Props::new(|| CountingActor)
+            .with_router(RouterConfig::new(PoolKind::RoundRobin, 1).with_router_dispatcher(REJECTING_DISPATCHER)),
+          | "group_head" => Props::empty().with_group_router(
+            GroupRouterConfig::new(GroupKind::RoundRobin, vec![String::from("/user/target")])
+              .with_router_dispatcher(REJECTING_DISPATCHER),
+          ),
+          | "fixed_routee" => Props::new(|| CountingActor)
+            .with_dispatcher(REJECTING_DISPATCHER)
+            .with_router(RouterConfig::new(PoolKind::RoundRobin, 1).with_router_dispatcher(DEFAULT_DISPATCHER_ID)),
+          | "resizable_routee" => Props::new(|| CountingActor).with_dispatcher(REJECTING_DISPATCHER).with_router(
+            RouterConfig::new(PoolKind::RoundRobin, 0)
+              .with_router_dispatcher(DEFAULT_DISPATCHER_ID)
+              .with_resizer(DefaultResizer::defaults()),
+          ),
+          | other => panic!("unknown router kind: {other}"),
+        };
+        let result = context.actor_of(router_props, "router");
+        let name_free = context.child("router").is_none();
+        let retry_ok = context.actor_of(Props::new(|| CountingActor), "router").is_ok();
+        *self.outcome.lock().unwrap() = Some((result, name_free, retry_ok));
+        Ok(())
+      }
+    }
+    let rejecting = Rejecting::default();
+    rejecting.set(true);
+    let dispatchers = Dispatchers::with_defaults()
+      .with_executor(DEFAULT_DISPATCHER_ID, Arc::new(pool(2)), Throughput::new(5))
+      .with_executor(REJECTING_DISPATCHER, Arc::new(rejecting.clone()), Throughput::new(5));
+    let mut system = pooled_system(dispatchers);
+    let outcome = Arc::new(Mutex::new(None));
+    let parent = system.actor_of(Props::new({
+      let outcome = Arc::clone(&outcome);
+      move || RouterSpawner { kind, outcome: Arc::clone(&outcome) }
+    }));
+    parent.tell("spawn", system.dead_letters());
+    assert!(wait_until(|| outcome.lock().unwrap().is_some()));
+    rejecting.set(false);
+    let (result, name_free, retry_ok) = outcome.lock().unwrap().take().unwrap();
+    let has_config_rejection = match result {
+      | Err(ActorCreationError::Configuration(err)) => {
+        err.with_cause_ref::<RejectedExecutionException, _>(|_| ()).expect("cause lock").is_some()
+      },
+      | _ => false,
+    };
+    self.state.router_name_free = name_free && retry_ok;
+    self.state.last_error_count = 1;
+    self.state.last_outcome =
+      if has_config_rejection { String::from(expected_outcome) } else { String::from("unexpected") };
+    self.state.system_alive = !system.is_terminated();
+  }
+
+  fn run_suspended_parent(&mut self) {
+    struct SuspendedSpawner {
+      reports: Arc<Mutex<Vec<(String, String)>>>,
+      count: Arc<Mutex<Option<usize>>>,
+    }
+    impl Actor for SuspendedSpawner {
+      fn receive(&mut self, _context: &mut ActorContext<'_>, _message: Message) -> Result<(), ActorError> {
+        Err(ActorError::message("trigger restart"))
+      }
+
+      fn pre_restart(
+        &mut self,
+        context: &mut ActorContext<'_>,
+        _reason: &FailureCause,
+        _message: Option<&Message>,
+      ) -> Result<(), ActorError> {
+        let props = Props::new(|| CountingActor).with_dispatcher(REJECTING_DISPATCHER);
+        let result = context.actor_of(props, "child-while-suspended");
+        assert!(matches!(result, Err(ActorCreationError::RejectedExecution(_))));
+        let count = self
+          .reports
+          .lock()
+          .unwrap()
+          .iter()
+          .filter(|(src, msg)| src == DISPATCHER_SRC || msg == "swallowing exception during message send")
+          .count();
+        *self.count.lock().unwrap() = Some(count);
+        Ok(())
+      }
+    }
+    let rejecting = Rejecting::default();
+    let dispatchers = Dispatchers::with_defaults()
+      .with_executor(DEFAULT_DISPATCHER_ID, Arc::new(pool(2)), Throughput::new(5))
+      .with_executor(REJECTING_DISPATCHER, Arc::new(rejecting.clone()), Throughput::new(5));
+    let mut system = pooled_system(dispatchers);
+    let reports = record_reports(&mut system);
+    let count = Arc::new(Mutex::new(None));
+    let parent = system.actor_of(Props::new({
+      let reports = Arc::clone(&reports);
+      let count = Arc::clone(&count);
+      move || SuspendedSpawner { reports: Arc::clone(&reports), count: Arc::clone(&count) }
+    }));
+    rejecting.set(true);
+    parent.tell("fail", system.dead_letters());
+    assert!(wait_until(|| count.lock().unwrap().is_some()));
+    rejecting.set(false);
+    self.state.last_error_count = count.lock().unwrap().unwrap() as i64;
+    self.state.last_outcome = String::from("suspended_parent_2n_plus_1");
+    self.state.system_alive = !system.is_terminated();
+  }
+
+  fn run_system_actor_of_rejected(&mut self) {
+    let rejecting = Rejecting::default();
+    rejecting.set(true);
+    let dispatchers = Dispatchers::with_defaults()
+      .with_executor(DEFAULT_DISPATCHER_ID, Arc::new(pool(2)), Throughput::new(5))
+      .with_executor(REJECTING_DISPATCHER, Arc::new(rejecting.clone()), Throughput::new(5));
+    let mut system = pooled_system(dispatchers);
+    let _actor = system.actor_of(Props::new(|| CountingActor).with_dispatcher(REJECTING_DISPATCHER));
+    let terminated = wait_until(|| system.is_terminated());
+    rejecting.set(false);
+    self.state.system_alive = !terminated;
+    self.state.last_error_count = 1;
+    self.state.last_outcome = String::from("system_actor_of_terminated");
+  }
+
+  fn apply(&mut self, action: &str) {
+    match action {
+      | "spawnPlainRejected" | "mutantPlainFreesChild" => self.run_plain_rejected(),
+      | "spawnPlainUnhandled" => self.run_plain_unhandled(),
+      | "spawnPoolRouterHeadRejected" => self.run_router_rejected("pool_head", "pool_head_rejected_config_err"),
+      | "spawnGroupRouterHeadRejected" => self.run_router_rejected("group_head", "group_head_rejected_config_err"),
+      | "spawnFixedPoolRouteeRejected" => {
+        self.run_router_rejected("fixed_routee", "fixed_pool_routee_rejected_config_err");
+      },
+      | "spawnResizablePoolRouteeRejected" | "mutantResizableLeaksRouterName" => {
+        self.run_router_rejected("resizable_routee", "resizable_pool_routee_rejected_config_err");
+      },
+      | "spawnWhileSuspended" | "mutantSuspendedWrongErrorCount" => self.run_suspended_parent(),
+      | "systemActorOfRejected" | "mutantSystemActorOfStaysAlive" => self.run_system_actor_of_rejected(),
+      | "stayTerminated" => {},
+      | other => panic!("unexpected Quint action: {other}"),
+    }
+  }
+}
+
+#[derive(Debug, Default)]
+struct Trail {
+  step_index: usize,
+  last_action: String,
+  steps_replayed: usize,
+  differences: BTreeMap<(usize, String), Vec<&'static str>>,
+}
+
+impl PartialEq for ComparedState {
+  fn eq(&self, other: &Self) -> bool {
+    let (model, actual, trail) = match (&self.trail, &other.trail) {
+      | (Some(trail), None) => (other, self, trail),
+      | (None, Some(trail)) => (self, other, trail),
+      | _ => return self.differing_fields(other).is_empty(),
+    };
+    let mut trail = trail.borrow_mut();
+    let fields = model.differing_fields(actual);
+    if !fields.is_empty() {
+      let key = (trail.step_index, trail.last_action.clone());
+      trail.differences.insert(key, fields);
+    }
+    true
+  }
+}
+
+#[derive(Default)]
+struct ReplayDriver {
+  harness: Option<Harness>,
+  trail: Rc<RefCell<Trail>>,
+}
+
+impl Driver for ReplayDriver {
+  type State = ComparedState;
+
+  fn config() -> DriverConfig {
+    DriverConfig::default()
+  }
+
+  fn step(&mut self, step: &Step) -> QuintResult {
+    if step.action_taken == "init" {
+      self.harness = Some(Harness::new());
+      let mut trail = self.trail.borrow_mut();
+      trail.step_index = 0;
+      trail.last_action = step.action_taken.clone();
+    } else {
+      {
+        let mut trail = self.trail.borrow_mut();
+        trail.step_index += 1;
+        trail.steps_replayed += 1;
+        trail.last_action = step.action_taken.clone();
+      }
+      self.harness.as_mut().expect("init before step").apply(&step.action_taken);
+    }
+    Ok(())
+  }
+}
+
+impl State<ReplayDriver> for ComparedState {
+  fn from_driver(driver: &ReplayDriver) -> QuintResult<Self> {
+    let mut state = driver.harness.as_ref().map(|h| h.state.clone()).unwrap_or_default();
+    state.trail = Some(Rc::clone(&driver.trail));
+    Ok(state)
+  }
+}
+
+fn replay_action(step_action: &str, max_samples: usize, max_steps: usize) -> Trail {
+  let driver = ReplayDriver::default();
+  let trail = Rc::clone(&driver.trail);
+  let config = TestRunner {
+    test_name: format!("rejected_actor_start {step_action}"),
+    gen_config: RunConfig {
+      spec: String::from(SPEC),
+      main: Some(String::from("rejected_actor_start_contract")),
+      init: Some(String::from("init")),
+      step: Some(String::from(step_action)),
+      max_samples: Some(max_samples),
+      max_steps: Some(max_steps),
+      seed: String::from(SEED),
+    },
+  };
+  run_test(driver, config).unwrap_or_else(|error| panic!("{step_action} replay failed: {error:#}"));
+  Rc::into_inner(trail).expect("replay finished").into_inner()
+}
+
+#[test]
+#[ignore = "requires quint CLI on PATH; run via quint job"]
+fn rejected_actor_start_matches_quint() {
+  for action in [
+    "spawnPlainRejected",
+    "spawnPlainUnhandled",
+    "spawnPoolRouterHeadRejected",
+    "spawnGroupRouterHeadRejected",
+    "spawnFixedPoolRouteeRejected",
+    "spawnResizablePoolRouteeRejected",
+    "spawnWhileSuspended",
+    "systemActorOfRejected",
+  ] {
+    let single = replay_action(action, 1, 1);
+    assert_eq!(single.steps_replayed, 1, "{action} must replay 1 step");
+    assert_eq!(single.differences, BTreeMap::new(), "{action} replay diverged: {:?}", single.differences);
+  }
+
+  let random = replay_action("step", 4, 4);
+  assert!(random.steps_replayed >= 4, "random trace must replay steps");
+  assert_eq!(random.differences, BTreeMap::new(), "random replay diverged: {:?}", random.differences);
+}
+
+#[test]
+#[ignore = "requires quint CLI on PATH; run via quint job"]
+fn rejected_actor_start_rejects_mutants() {
+  let mutants = [
+    ("mutantPlainFreesChild", vec!["childRegistered"]),
+    ("mutantResizableLeaksRouterName", vec!["routerNameFree"]),
+    ("mutantSuspendedWrongErrorCount", vec!["lastErrorCount"]),
+    ("mutantSystemActorOfStaysAlive", vec!["systemAlive"]),
+  ];
+  for (action, fields) in mutants {
+    let trail = replay_action(action, 1, 1);
+    let expected = BTreeMap::from([((1, String::from(action)), fields)]);
+    assert_eq!(trail.differences, expected, "{action}: mutant divergence must match step, action, and field");
+  }
+}

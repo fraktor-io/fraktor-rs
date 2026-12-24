@@ -1,0 +1,18 @@
+{
+  "issue": 2657,
+  "behavior": "A panicking function watcher does not leave a stopped actor in shared tables or stall /user termination, termination callbacks, or /system post_stop; without a failure catcher, it unwinds and fatal teardown still completes termination",
+  "spec": "crates/actor/kernel/specs/interface/panicking_watcher_termination_contract.qnt",
+  "module": "panicking_watcher_termination_contract",
+  "run": "watcherWithCatcherAndUserWatcherTest",
+  "replay": "panicking-watcher-termination",
+  "evidence": {
+    "operation": "Stop a watched actor with a panicking function watcher (with and without a failure catcher), deliver to a sibling, and terminate a system whose /user guardian is watched by a panicking function watcher",
+    "observation": "With a catcher, the actor is removed from the table, the sibling keeps running, and /user termination completes when_terminated, callbacks, and /system daemon post_stop; without a catcher, the panic unwinds and fatal teardown completes termination",
+    "pending": {
+      "quint": "Locally, quint typecheck and quint test pass both positive runs and all 3 mutant runs. CI Apalache job URL is filled in after merge.",
+      "reach": "Locally, cargo test -p fraktor-actor --test panicking_watcher_termination_mbt_test -- --ignored passes panicking_watcher_termination_matches_quint. CI job URL is filled in after merge.",
+      "rust": "Locally, panicking_watcher_termination_rejects_mutants (panicking-watcher-termination-mutants) asserts exact (step, action, field) divergences for all 3 mutants. CI job URL is filled in after merge.",
+      "before_fix": "Before #2657, a panicking watcher skipped finish_terminate table cleanup and a panicking /user watcher stalled system termination."
+    }
+  }
+}

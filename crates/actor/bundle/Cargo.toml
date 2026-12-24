@@ -457,3 +457,18 @@ path = "tests/primitive_serializer_bounds_and_null_mbt_test.rs"
 [[test]]
 name = "priority_mailbox_mbt_test"
 path = "tests/priority_mailbox_mbt_test.rs"
+
+[[test]]
+name = "rejected_actor_start_mbt_test"
+path = "tests/rejected_actor_start_mbt_test.rs"
+required-features = ["std"]
+
+[[test]]
+name = "restart_stash_overflow_mbt_test"
+path = "tests/restart_stash_overflow_mbt_test.rs"
+required-features = ["std"]
+
+[[test]]
+name = "panicking_watcher_termination_mbt_test"
+path = "tests/panicking_watcher_termination_mbt_test.rs"
+required-features = ["std"]
