@@ -20,6 +20,7 @@
 use alloc::boxed::Box;
 use alloc::string::String;
 use alloc::vec::Vec;
+use core::any::type_name;
 use core::mem;
 use core::time::Duration;
 use fraktor_actor_kernel_domain::actor::{sleep_before_tick, CatchUpTickBudget};
@@ -28,7 +29,6 @@ use portable_atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
 use spin::Once;
 
 use super::scheduled_tasks::ScheduledTasks;
-use super::scheduler_log_event::{failure_event, Failure};
 use super::wheel::{TickContext, TickDriver, WheelDue};
 use super::wheel_state::WheelState;
 use super::{
@@ -42,7 +42,7 @@ use crate::kernel::sync::{Arc, LockCell, SpinLockFactory, Weak};
 use fraktor_actor_port::scheduler::TickOutcome;
 use fraktor_actor_port::supervision::{FailureCatcher, RunOutcome};
 use fraktor_actor_port::sync::LockFactory;
-use fraktor_actor_port::thread::{NoThread, ThreadFactory};
+use fraktor_actor_port::thread::{NewThread, NoThread, ThreadFactory};
 use fraktor_actor_port::{execution_host, Clock, WakeSignal, WakeSignalFactory};
 
 #[cfg(test)]
@@ -452,33 +452,20 @@ impl SchedulerInner {
   /// driver (background or manual), so remaining tasks of the tick still run.
   /// On a background driver, a panic in `report_failure_with_cause` (or in
   /// dropping the holder) is caught as a driver failure so the timer thread
-  /// keeps going (`LightArrayRevolverScheduler.scala:307-329`).
-  fn run_tasks(&self, driver: TickDriver, tasks_to_run: Vec<Arc<TaskHolder>>) {
+  /// Runs `tasks_to_run` through each task's executor.
+  ///
+  /// When a failure escapes `execute_task_with_catcher` on a background driver
+  /// (for example a panicking `report_failure_with_cause` or `Drop`), it
+  /// unwinds out of `driver_tick` so the background driver loop logs the
+  /// failure, starts a replacement thread, and rethrows on the old thread
+  /// (`LightArrayRevolverScheduler.scala:307-329`, #2723).
+  fn run_tasks(&self, _driver: TickDriver, tasks_to_run: Vec<Arc<TaskHolder>>) {
     if tasks_to_run.is_empty() {
       return;
     }
     let catcher = self.failure_catcher();
-    let background = !matches!(driver, TickDriver::Manual);
     for holder in tasks_to_run {
-      match (background, &catcher) {
-        | (true, Some(catcher)) => {
-          // The holder is released under the catcher too: the last reference
-          // to a task's executor may go with it, and its drop or
-          // `report_failure_with_cause` may panic.
-          let mut holder = Some(holder);
-          let failure = catcher.run(&mut || {
-            if let Some(holder) = holder.take() {
-              holder.execute_task_with_catcher(Some(catcher));
-            }
-          });
-          if let Some(event) = failure_event(failure, Failure::Driver) {
-            self.driver_failed(catcher.as_ref(), event);
-          }
-        },
-        | _ => {
-          holder.execute_task_with_catcher(catcher.as_ref());
-        },
-      }
+      holder.execute_task_with_catcher(catcher.as_ref());
     }
   }
 
@@ -573,14 +560,49 @@ impl SchedulerInner {
     })
   }
 
-  /// The driver failed outside a task. Pekko's timer thread logs the failure
-  /// once, and goes on with a new thread unless the scheduler stopped
-  /// (`LightArrayRevolverScheduler.scala:315-336`); this driver goes on with
-  /// the next task on its own thread. A log that fails again is not reported.
-  fn driver_failed(&self, catcher: &dyn FailureCatcher, event: SchedulerLogEvent) {
+  /// Handles a failure that escaped `driver_tick` on a background timer thread
+  /// (`LightArrayRevolverScheduler.scala:307-329`, #2723):
+  ///
+  /// 1. Logs `"exception on LARS’ timer thread"`.
+  /// 2. If not stopped, creates a new thread from `threads`, logs
+  ///    `"starting new LARS thread"`, and starts it. If starting fails, logs
+  ///    `"LARS cannot start new thread, ship’s going down!"`, marks the
+  ///    scheduler stopped so later schedules fail, and drops remaining tasks.
+  /// 3. If stopped, drops remaining tasks.
+  ///
+  /// The caller then rethrows on the old thread so the thread factory's
+  /// uncaught error handler logs it with the old thread's name and the old
+  /// thread exits.
+  fn driver_failed(
+    &self,
+    scheduler: &Arc<LightArrayRevolverScheduler>,
+    catcher: &dyn FailureCatcher,
+    threads: &Arc<dyn ThreadFactory>,
+    signal: &Arc<dyn WakeSignal>,
+    driver: TickDriver,
+    event: SchedulerLogEvent,
+  ) {
     drop(self.log_under(catcher, Some(event)));
     if !self.is_closed() {
+      let replacement = LightArrayRevolverScheduler::make_driver_thread(
+        Arc::downgrade(scheduler),
+        Arc::clone(threads),
+        Arc::clone(signal),
+        driver,
+      );
       drop(self.log_under(catcher, Some(SchedulerLogEvent::DriverGoesOn)));
+      if let Err(refused) = replacement.start() {
+        let restart_event = SchedulerLogEvent::DriverRestartFailed {
+          message: Some(format!("{}", refused.cause())),
+          cause_type: type_name::<NoThread>(),
+          payload: Some(Box::new(refused)),
+        };
+        drop(self.log_under(catcher, Some(restart_event)));
+        self.stopped.store(true, Ordering::SeqCst);
+        self.discard_all();
+      }
+    } else {
+      self.discard_all();
     }
   }
 
@@ -786,7 +808,7 @@ impl LightArrayRevolverScheduler {
   /// of the thread throws in Pekko. The scheduler then still has no driver.
   pub(crate) fn start_background(
     scheduler: &Arc<Self>,
-    threads: &dyn ThreadFactory,
+    threads: Arc<dyn ThreadFactory>,
     signals: Option<&dyn WakeSignalFactory>,
   ) -> Result<(), NoThread> {
     let (signals, driver) = match signals {
@@ -805,10 +827,45 @@ impl LightArrayRevolverScheduler {
     let signal = Arc::clone(scheduler.inner.driver_wake.call_once(|| signal));
     let done: Arc<dyn WakeSignal> = Arc::from(done);
     scheduler.inner.tick_done.call_once(|| done);
-    let ticking = Arc::downgrade(scheduler);
-    let thread = threads.new_thread(Box::new(move || {
+    let thread = Self::make_driver_thread(Arc::downgrade(scheduler), threads, signal, driver);
+    thread.start()?;
+    // Only now does the wheel move without a drive.
+    scheduler.inner.driver.call_once(|| driver);
+    Ok(())
+  }
+
+  fn make_driver_thread(
+    ticking: Weak<Self>,
+    threads: Arc<dyn ThreadFactory>,
+    signal: Arc<dyn WakeSignal>,
+    driver: TickDriver,
+  ) -> NewThread {
+    let factory = Arc::clone(&threads);
+    factory.new_thread(Box::new(move || {
       while let Some(current) = ticking.upgrade() {
-        let outcome = current.inner.driver_tick(driver);
+        let catcher = current.inner.failure_catcher();
+        let outcome = if let Some(catcher) = catcher {
+          let mut tick_outcome = TickOutcome::Stopped;
+          let run = catcher.run(&mut || {
+            tick_outcome = current.inner.driver_tick(driver);
+          });
+          if let RunOutcome::Failed { message, cause_type, payload } = run {
+            let rethrow = message.clone();
+            let event = SchedulerLogEvent::DriverFailed { message, cause_type, payload };
+            current.inner.driver_failed(&current, catcher.as_ref(), &threads, &signal, driver, event);
+            drop(catcher);
+            drop(current);
+            drop(threads);
+            drop(signal);
+            match rethrow {
+              | Some(text) => panic!("{text}"),
+              | None => panic!("exception on LARS’ timer thread"),
+            }
+          }
+          tick_outcome
+        } else {
+          current.inner.driver_tick(driver)
+        };
         drop(current);
         match outcome {
           | TickOutcome::Advanced => {},
@@ -818,11 +875,7 @@ impl LightArrayRevolverScheduler {
           | TickOutcome::Stopped => break,
         }
       }
-    }));
-    thread.start()?;
-    // Only now does the wheel move without a drive.
-    scheduler.inner.driver.call_once(|| driver);
-    Ok(())
+    }))
   }
 
   /// Returns whether a thread of the scheduler moves the wheel, so that a task

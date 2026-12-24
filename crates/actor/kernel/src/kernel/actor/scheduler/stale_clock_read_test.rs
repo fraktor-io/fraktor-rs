@@ -345,7 +345,7 @@ fn the_background_driver_files_the_task_it_left_without_sleeping() {
   let (waits, waiting) = mpsc::channel();
   let signals = RaisedOnlySignals(StdMutex::new(waits));
   let next_wait = || waiting.recv_timeout(dilated(GIVE_UP / 2)).expect("the driver goes to sleep");
-  LightArrayRevolverScheduler::start_background(&fixture.scheduler, &threads, Some(&signals))
+  LightArrayRevolverScheduler::start_background(&fixture.scheduler, Arc::new(threads), Some(&signals))
     .expect("the thread starts");
   held.wait_for_the_read();
   fixture.clock.advance(TICK * 5);
