@@ -644,6 +644,7 @@ dependencies = [
  "fraktor-stream-testkit",
  "fraktor-testkit-pbt",
  "miniz_oxide",
+ "quint-connect",
  "serde",
  "serde_json",
  "zstd",

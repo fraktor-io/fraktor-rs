@@ -1,0 +1,213 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: broadcast_hub_contract
+domain_code: SBH
+quint:
+  specs:
+  - spec: crates/stream/bundle/specs/broadcast_hub_contract.qnt
+    model_internal: [init, step, settledStep, nobodyActs]
+pekko:
+  ref: v2.0.0
+  commit: 9fbd2283b1cf701c90a1223bf621942c191db61f
+scenarios:
+  SCN-SBH-001:
+    quint_runs:
+    - broadcast_hub_contract::everyConsumerGetsEverythingTest
+    - broadcast_hub_contract::nothingBeforeTheAnswerTest
+    quint_invariants: [broadcast_hub_contract::invariant]
+    quint_actions:
+    - broadcast_hub_contract::consumerJoins
+    - broadcast_hub_contract::hubAttaches
+    - broadcast_hub_contract::consumerAsks
+    - broadcast_hub_contract::hubDelivers
+    - broadcast_hub_contract::producerGives
+    - broadcast_hub_contract::hubAsks
+    mbt_replays: [mbt-replays/stream-broadcast-hub-contract.json]
+    mbt_excluded_reason: "The replay takes only the walks of settledStep. broadcast_hub_contract::nothingBeforeTheAnswerTest separates the attachment from the answer that the consumer gets. So quint test alone checks this."
+    rust_tests: [crates/stream/bundle/tests/hub_contract/broadcast_hub.rs::a_broadcast_hub_keeps_the_contract]
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:455-459
+    - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:940-963
+    - docs/src/main/paradox/stream/stream-dynamic.md:129
+    - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:458-459
+    - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:655-674
+    - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:644-653
+    - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:854-861
+    - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:940-985
+  SCN-SBH-002:
+    quint_runs:
+    - broadcast_hub_contract::nothingBeforeTheStartTest
+    - broadcast_hub_contract::leaverDoesNotCountForTheStartTest
+    - broadcast_hub_contract::slowestLimitsTheProducerTest
+    - broadcast_hub_contract::hubHearsOfHalfABufferTest
+    quint_invariants: [broadcast_hub_contract::invariant]
+    quint_actions:
+    - broadcast_hub_contract::hubAsks
+    - broadcast_hub_contract::consumerCancels
+    - broadcast_hub_contract::hubRemoves
+    mbt_replays: [mbt-replays/stream-broadcast-hub-contract.json]
+    rust_tests: [crates/stream/bundle/tests/hub_contract/broadcast_hub.rs::a_broadcast_hub_keeps_the_contract]
+    pekko_sources:
+    - docs/src/main/paradox/stream/stream-dynamic.md:118-119
+    - docs/src/main/paradox/stream/stream-dynamic.md:129-131
+    - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:483-485
+    - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:504-506
+    - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:557-558
+    - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:615-632
+    - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:671-674
+    - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:707-710
+  SCN-SBH-003:
+    quint_runs:
+    - broadcast_hub_contract::nextConsumerStartsWhereTheLastStoppedTest
+    - broadcast_hub_contract::newcomerStartsAtTheSlowestTest
+    quint_invariants: [broadcast_hub_contract::invariant]
+    quint_actions:
+    - broadcast_hub_contract::consumerJoins
+    - broadcast_hub_contract::hubAttaches
+    mbt_replays: [mbt-replays/stream-broadcast-hub-contract.json]
+    rust_tests: [crates/stream/bundle/tests/hub_contract/broadcast_hub.rs::a_broadcast_hub_keeps_the_contract]
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:655-674
+    - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:679-687
+  SCN-SBH-004:
+    quint_runs:
+    - broadcast_hub_contract::cancelledConsumerIsRemovedTest
+    - broadcast_hub_contract::cancelledConsumerCountsTest
+    - broadcast_hub_contract::unansweredConsumerMayStayTest
+    quint_invariants: [broadcast_hub_contract::invariant]
+    quint_actions:
+    - broadcast_hub_contract::cancelledConsumerJoins
+    - broadcast_hub_contract::hubRemoves
+    - broadcast_hub_contract::consumerCancels
+    - broadcast_hub_contract::consumerFails
+    mbt_replays: [mbt-replays/stream-broadcast-hub-contract.json]
+    mbt_excluded_reason: "The replay takes only the walks of settledStep. broadcast_hub_contract::unansweredConsumerMayStayTest lets a consumer leave between its attachment and the answer. So quint test alone checks this."
+    rust_tests: [crates/stream/bundle/tests/hub_contract/broadcast_hub.rs::a_broadcast_hub_keeps_the_contract]
+    pekko_sources:
+    - docs/src/main/paradox/stream/stream-dynamic.md:129
+    - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:458-459
+    - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:655-674
+    - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:480-481
+    - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:676-688
+    - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:965-973
+  SCN-SBH-005:
+    quint_runs:
+    - broadcast_hub_contract::everybodyCompletesTest
+    - broadcast_hub_contract::fullBufferHoldsTheEndBackTest
+    - broadcast_hub_contract::elementsAreLostWithNobodyAttachedTest
+    - broadcast_hub_contract::fullBufferIsKeptForTheNextTest
+    - broadcast_hub_contract::failureReachesEverybodyTest
+    - broadcast_hub_contract::stopReachesEverybodyTest
+    quint_invariants: [broadcast_hub_contract::invariant]
+    quint_actions:
+    - broadcast_hub_contract::producerCompletes
+    - broadcast_hub_contract::producerFails
+    - broadcast_hub_contract::hubIsStopped
+    - broadcast_hub_contract::hubConcludes
+    mbt_replays: [mbt-replays/stream-broadcast-hub-contract.json]
+    rust_tests: [crates/stream/bundle/tests/hub_contract/broadcast_hub.rs::a_broadcast_hub_keeps_the_contract]
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:477-480
+    - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:620-621
+    - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:712-723
+    - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:801-852
+    - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:917-927
+negative_control_runs:
+  broadcast_hub_contract::deliverBugInventsOneTest:
+    ears_ids: [EARS-SBH-001]
+    breaks: [broadcast_hub_contract::invariant]
+    mbt_excluded_reason: "The run changes the state directly, so no walk of the replay takes it. So quint test alone checks this."
+  broadcast_hub_contract::deliverBugSkipsOneTest:
+    ears_ids: [EARS-SBH-001]
+    breaks: [broadcast_hub_contract::invariant]
+    mbt_replays: [mbt-replays/stream-broadcast-hub-contract-mutants.json]
+    rust_tests: [crates/stream/bundle/tests/hub_contract/broadcast_hub.rs::a_broadcast_hub_differs_from_each_broken_contract]
+  broadcast_hub_contract::deliverBugRepeatsTest:
+    ears_ids: [EARS-SBH-001]
+    breaks: [broadcast_hub_contract::invariant]
+    mbt_replays: [mbt-replays/stream-broadcast-hub-contract-mutants.json]
+    rust_tests: [crates/stream/bundle/tests/hub_contract/broadcast_hub.rs::a_broadcast_hub_differs_from_each_broken_contract]
+  broadcast_hub_contract::deliverBugUnaskedTest:
+    ears_ids: [EARS-SBH-004]
+    breaks: [broadcast_hub_contract::invariant]
+    mbt_excluded_reason: "A consumer of fraktor's hub polls, so nothing comes unasked. So quint test alone checks this."
+  broadcast_hub_contract::deliverBugForgetsConsumerTest:
+    ears_ids: [EARS-SBH-004]
+    breaks: [broadcast_hub_contract::invariant]
+    mbt_replays: [mbt-replays/stream-broadcast-hub-contract-mutants.json]
+    rust_tests: [crates/stream/bundle/tests/hub_contract/broadcast_hub.rs::a_broadcast_hub_differs_from_each_broken_contract]
+  broadcast_hub_contract::attachBugAtTheNewestTest:
+    ears_ids: [EARS-SBH-002]
+    breaks: [broadcast_hub_contract::invariant]
+    mbt_replays: [mbt-replays/stream-broadcast-hub-contract-mutants.json]
+    rust_tests: [crates/stream/bundle/tests/hub_contract/broadcast_hub.rs::a_broadcast_hub_differs_from_each_broken_contract]
+  broadcast_hub_contract::attachBugAtTheFirstTest:
+    ears_ids: [EARS-SBH-002]
+    breaks: [broadcast_hub_contract::invariant]
+    mbt_replays: [mbt-replays/stream-broadcast-hub-contract-mutants.json]
+    rust_tests: [crates/stream/bundle/tests/hub_contract/broadcast_hub.rs::a_broadcast_hub_differs_from_each_broken_contract]
+  broadcast_hub_contract::attachBugPassesOverTest:
+    ears_ids: [EARS-SBH-003]
+    breaks: [broadcast_hub_contract::invariant]
+    mbt_excluded_reason: "fraktor's hub removes a cancelled newcomer at once, so no user sees whether it was attached."
+  broadcast_hub_contract::attachBugForgetsNewcomerTest:
+    ears_ids: [EARS-SBH-003]
+    breaks: [broadcast_hub_contract::invariant]
+    mbt_replays: [mbt-replays/stream-broadcast-hub-contract-mutants.json]
+    rust_tests: [crates/stream/bundle/tests/hub_contract/broadcast_hub.rs::a_broadcast_hub_differs_from_each_broken_contract]
+  broadcast_hub_contract::completeBugKeepsWhatWaitsTest:
+    ears_ids: [EARS-SBH-002]
+    breaks: [broadcast_hub_contract::invariant]
+    mbt_excluded_reason: "The walks stop when somebody joins a hub that has ended without consumers (#2512)."
+  broadcast_hub_contract::completeBugWhileFullTest:
+    ears_ids: [EARS-SBH-007]
+    breaks: [broadcast_hub_contract::invariant]
+    mbt_excluded_reason: "fraktor's hub behaves like this, so the replay cannot tell the two apart yet."
+  broadcast_hub_contract::completeBugDropsTheRestTest:
+    ears_ids: [EARS-SBH-007]
+    breaks: [broadcast_hub_contract::invariant]
+    mbt_replays: [mbt-replays/stream-broadcast-hub-contract-mutants.json]
+    rust_tests: [crates/stream/bundle/tests/hub_contract/broadcast_hub.rs::a_broadcast_hub_differs_from_each_broken_contract]
+  broadcast_hub_contract::concludeBugForgetsConsumerTest:
+    ears_ids: [EARS-SBH-007]
+    breaks: [broadcast_hub_contract::invariant]
+    mbt_replays: [mbt-replays/stream-broadcast-hub-contract-mutants.json]
+    rust_tests: [crates/stream/bundle/tests/hub_contract/broadcast_hub.rs::a_broadcast_hub_differs_from_each_broken_contract]
+  broadcast_hub_contract::failureLooksLikeCompletionTest:
+    ears_ids: [EARS-SBH-007]
+    breaks: [broadcast_hub_contract::invariant]
+    mbt_replays: [mbt-replays/stream-broadcast-hub-contract-mutants.json]
+    rust_tests: [crates/stream/bundle/tests/hub_contract/broadcast_hub.rs::a_broadcast_hub_differs_from_each_broken_contract]
+  broadcast_hub_contract::completionLooksLikeFailureTest:
+    ears_ids: [EARS-SBH-007]
+    breaks: [broadcast_hub_contract::invariant]
+    mbt_replays: [mbt-replays/stream-broadcast-hub-contract-mutants.json]
+    rust_tests: [crates/stream/bundle/tests/hub_contract/broadcast_hub.rs::a_broadcast_hub_differs_from_each_broken_contract]
+  broadcast_hub_contract::completionLooksLikeAStopTest:
+    ears_ids: [EARS-SBH-007]
+    breaks: [broadcast_hub_contract::invariant]
+    mbt_replays: [mbt-replays/stream-broadcast-hub-contract-mutants.json]
+    rust_tests: [crates/stream/bundle/tests/hub_contract/broadcast_hub.rs::a_broadcast_hub_differs_from_each_broken_contract]
+  broadcast_hub_contract::askBugBeforeTheStartTest:
+    ears_ids: [EARS-SBH-005]
+    breaks: [broadcast_hub_contract::invariant]
+    mbt_excluded_reason: "fraktor's hub behaves like this (#2558), so the replay cannot tell the two apart yet."
+  broadcast_hub_contract::askBugIgnoresTheSlowestTest:
+    ears_ids: [EARS-SBH-005]
+    breaks: [broadcast_hub_contract::invariant]
+    mbt_replays: [mbt-replays/stream-broadcast-hub-contract-mutants.json]
+    rust_tests: [crates/stream/bundle/tests/hub_contract/broadcast_hub.rs::a_broadcast_hub_differs_from_each_broken_contract]
+  broadcast_hub_contract::askBugForgetsProducerTest:
+    ears_ids: [EARS-SBH-005]
+    breaks: [broadcast_hub_contract::invariant]
+    mbt_replays: [mbt-replays/stream-broadcast-hub-contract-mutants.json]
+    rust_tests: [crates/stream/bundle/tests/hub_contract/broadcast_hub.rs::a_broadcast_hub_differs_from_each_broken_contract]
+  broadcast_hub_contract::leaveBugCancelsProducerTest:
+    ears_ids: [EARS-SBH-006]
+    breaks: [broadcast_hub_contract::invariant]
+    mbt_replays: [mbt-replays/stream-broadcast-hub-contract-mutants.json]
+    rust_tests: [crates/stream/bundle/tests/hub_contract/broadcast_hub.rs::a_broadcast_hub_differs_from_each_broken_contract]
+  broadcast_hub_contract::leaveBugKeepsPlaceTest:
+    ears_ids: [EARS-SBH-006]
+    breaks: [broadcast_hub_contract::invariant]
+    mbt_replays: [mbt-replays/stream-broadcast-hub-contract-mutants.json]
+    rust_tests: [crates/stream/bundle/tests/hub_contract/broadcast_hub.rs::a_broadcast_hub_differs_from_each_broken_contract]
