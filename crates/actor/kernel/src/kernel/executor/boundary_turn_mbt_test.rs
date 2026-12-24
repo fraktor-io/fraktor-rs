@@ -79,9 +79,17 @@ struct BoundaryTurnState {
 
 #[derive(Default)]
 struct BoundaryTurnDriver {
+  use_await_envelope: bool,
   readers: Readers,
   delivered: i64,
   late_report: bool,
+}
+
+impl BoundaryTurnDriver {
+  fn new(use_await_envelope: bool) -> Self {
+    let readers = if use_await_envelope { Readers::with_await_envelope() } else { Readers::default() };
+    Self { use_await_envelope, readers, delivered: 0, late_report: false }
+  }
 }
 
 fn reader(step: &Step) -> Result<usize> {
@@ -101,7 +109,7 @@ impl Driver for BoundaryTurnDriver {
 
   fn step(&mut self, step: &Step) -> Result<()> {
     match step.action_taken.as_str() {
-      | "Init" => *self = Self::default(),
+      | "Init" => *self = Self::new(self.use_await_envelope),
       | "Post" => self.readers.post(),
       | "BeginRead" | "Poll" | "PutInList" | "Finish" => {
         self.readers.go(reader(step)?, true);
@@ -196,6 +204,15 @@ fn boundary_turn_matches_quint_spec() {
     300,
     16,
     BoundaryTurnDriver::default(),
+  );
+  run_mbt_with_step(
+    "boundary_turn_await_envelope_matches_quint_spec",
+    SPEC,
+    "replayStep",
+    SEED,
+    150,
+    16,
+    BoundaryTurnDriver::new(true),
   );
 }
 

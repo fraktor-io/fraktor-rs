@@ -5185,6 +5185,19 @@ impl SharedTables {
     true
   }
 
+  /// Polls the boundary for at most `max` under the boundary turn, queues any
+  /// envelope taken into the work list before releasing the turn, and runs the
+  /// follow-up outside the turn (#2628, #2649).
+  fn take_one_from_boundary_within(&self, max: Duration) {
+    let queued = {
+      let _turn = self.await_boundary_turn();
+      self.boundary.poll_within(max).map(|envelope| self.manual.queue_envelope(envelope))
+    };
+    if let Some(queued) = queued {
+      drop(self.manual.follow_up(queued, None));
+    }
+  }
+
   /// Waits until no other context reads the boundary.
   fn await_boundary_turn(&self) -> BoundaryPollGuard<'_> {
     loop {
@@ -5707,16 +5720,17 @@ impl SharedTables {
     }
     let wait_cap = self.time_until_next_timer().map_or(max, |wait| max.min(wait));
     let Some(arrivals) = self.arrivals.clone() else {
-      // The boundary is polled holding the permit, so that an envelope taken
-      // from it is queued before another caller can take a later one; the
-      // permit is handed to the callers that wait between the polls (#256).
+      // Each slice takes the boundary turn (`boundary_poll_owner`) across
+      // `poll_within` and `queue_envelope`, so an envelope taken from the
+      // boundary enters the work list before another reader can take a later
+      // one (#2649). The turn ends before `follow_up` calls out to the pool,
+      // subscribers, or message `Drop`, and `poll_within` is capped by
+      // `POLL_SLICE` so no other reader waits without a limit (#2628).
       let started = self.now_opt();
       let mut waited = Duration::ZERO;
       while waited < wait_cap {
         let slice = (wait_cap - waited).min(POLL_SLICE);
-        if let Some(envelope) = self.boundary.poll_within(slice) {
-          self.manual.submit(ManualTask::Envelope(envelope));
-        }
+        self.take_one_from_boundary_within(slice);
         waited = match (started, self.now_opt()) {
           | (Some(started), Some(now)) => now.saturating_sub(started).max(waited + slice),
           | _ => waited + slice,

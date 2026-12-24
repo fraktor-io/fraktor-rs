@@ -210,7 +210,7 @@ struct Reader {
 }
 
 impl Reader {
-  fn spawn(executor: &Arc<Executor>) -> Self {
+  fn spawn(executor: &Arc<Executor>, prefer_await: bool) -> Self {
     let executor = Arc::clone(executor);
     let (stops_tx, stops) = channel();
     let (answers, answers_rx) = channel();
@@ -219,7 +219,11 @@ impl Reader {
       turn_tx.send(executor.effective_context_key().saturating_add(1)).unwrap();
       LINE.set(Some(Line { stops: stops_tx, answers: answers_rx }));
       while ask(Place::Out).is_some() {
-        executor.run_one();
+        if prefer_await && !executor.boundary.has_pending() && !executor.manual.has_runnable() {
+          let _waited = executor.await_envelope(POLL_SLICE);
+        } else {
+          executor.run_one();
+        }
       }
     });
     let turn = turn.recv().unwrap();
@@ -257,6 +261,16 @@ impl Default for Readers {
 }
 
 impl Readers {
+  /// The system runs on a pool, with reader 0 calling `await_envelope` when
+  /// no work is already queued (#2649).
+  pub(super) fn with_await_envelope() -> Self {
+    let boundary = Arc::new(SteppedBoundary::default());
+    let pool = SteppedPool::default();
+    let factory = Arc::new(pool.clone());
+    let executor = executor_on("BoundaryTurnAwait", &boundary, factory, Throughput::new(5), Arc::new(StdLockFactory));
+    Self::of_with(executor, boundary, pool.held, [true, false])
+  }
+
   /// The two threads drive the system themselves, because it has no pool.
   fn without_a_pool() -> Self {
     let boundary = Arc::new(SteppedBoundary { signal: Some(Arc::new(SteppedSignal)), ..SteppedBoundary::default() });
@@ -265,9 +279,18 @@ impl Readers {
   }
 
   fn of(executor: Arc<Executor>, boundary: Arc<SteppedBoundary>, pool: HeldPool) -> Self {
+    Self::of_with(executor, boundary, pool, [false, false])
+  }
+
+  fn of_with(
+    executor: Arc<Executor>,
+    boundary: Arc<SteppedBoundary>,
+    pool: HeldPool,
+    prefer_await: [bool; 2],
+  ) -> Self {
     let reports = Arc::new(AtomicUsize::new(0));
     executor.set_event_sink(Arc::new(SteppedSink(Arc::clone(&reports))));
-    let readers = [Reader::spawn(&executor), Reader::spawn(&executor)];
+    let readers = [Reader::spawn(&executor, prefer_await[0]), Reader::spawn(&executor, prefer_await[1])];
     Self { readers, executor, boundary, pool, reports, dropped: Arc::default(), posted: 0 }
   }
 
@@ -542,4 +565,46 @@ fn a_reader_does_not_wait_for_itself() {
 
     assert!(boundary.0.lock().unwrap().upgrade().is_none(), "the boundary has driven the system");
   });
+}
+
+/// A caller waiting in `await_envelope` on a boundary without a wake signal
+/// holds the boundary turn until its envelope enters the list, so a concurrent
+/// `run_one` cannot overtake it (#2649).
+#[test]
+fn await_envelope_keeps_guardian_order_against_run_one() {
+  let mut readers = Readers::with_await_envelope();
+  // Reader 0 enters `await_envelope` while the boundary is empty and waits in `poll_within`.
+  walk(&mut readers, 0, &[Place::Reading]);
+  readers.post();
+  readers.post();
+  // Reader 0 takes envelope 1 and stops before queuing it.
+  walk(&mut readers, 0, &[Place::Carrying(1)]);
+
+  // Reader 1 calls `run_one` and must wait for the boundary turn.
+  walk(&mut readers, 1, &[Place::Waiting]);
+  assert_eq!(readers.waiting(), [2], "the second envelope must stay at the boundary");
+
+  // Reader 0 queues envelope 1 and releases the turn before offering to the pool.
+  walk(&mut readers, 0, &[Place::Offering]);
+  assert_eq!(readers.place(1), Place::Reading, "the turn passes to reader 1 before reader 0 offers");
+  assert_eq!(readers.listed().as_deref(), Some([1].as_slice()));
+
+  // Reader 1 takes envelope 2 and queues it after 1.
+  walk(&mut readers, 1, &[Place::Carrying(2), Place::Offering]);
+  assert_eq!(readers.listed().as_deref(), Some([1, 2].as_slice()));
+}
+
+/// `await_envelope` releases the boundary turn before dropping a refused
+/// envelope, so another reader does not wait on user `Drop` code (#2628, #2649).
+#[test]
+fn await_envelope_releases_turn_before_dropping_refused_envelope() {
+  let mut readers = Readers::with_await_envelope();
+  walk(&mut readers, 0, &[Place::Reading]);
+  readers.post();
+  walk(&mut readers, 0, &[Place::Carrying(1)]);
+  readers.end();
+  walk(&mut readers, 0, &[Place::Dropping]);
+
+  // Reader 1 can take the turn and read the empty boundary while reader 0 is in Drop.
+  walk(&mut readers, 1, &[Place::Reading, Place::Out]);
 }
