@@ -178,6 +178,12 @@ impl Held {
   fn drain_tasks(&self) -> Vec<Task> {
     mem::take(&mut *self.tasks.lock())
   }
+
+  /// Runs what waits now and leaves what that brings: right after `actor_of`
+  /// it is the turn of `/user`, which starts the actor and registers it.
+  fn run_turn_of_user(&self) {
+    self.drain_tasks().into_iter().for_each(Runnable::run);
+  }
 }
 
 struct HeldExecutor(Arc<Held>);
@@ -614,8 +620,10 @@ fn divergence(states: &[State]) -> Option<Divergence> {
         .with_dispatcher(TEST_DISPATCHER);
         if reentrant_register {
           let mut owned_system = system.take().expect("system for reentrant register");
+          let threads = Arc::clone(&held);
           let handle = thread::spawn(move || {
             let spawned = owned_system.actor_of(props);
+            threads.run_turn_of_user();
             (owned_system, spawned)
           });
           let registered = reg_entered_rx.recv_timeout(dilated(Duration::from_secs(3))).expect("register entered");
@@ -623,6 +631,7 @@ fn divergence(states: &[State]) -> Option<Divergence> {
           spawn_thread = Some(handle);
         } else {
           actor = Some(system.as_mut().expect("system").actor_of(props));
+          held.run_turn_of_user();
         }
       },
       | "exitRegister" => {
@@ -856,6 +865,7 @@ fn system_drop_unregisters_actor_once() {
     })
     .with_dispatcher(TEST_DISPATCHER),
   );
+  held.run_turn_of_user();
   actor.tell("message", system.dead_letters());
   drop(actor);
   drop(system);

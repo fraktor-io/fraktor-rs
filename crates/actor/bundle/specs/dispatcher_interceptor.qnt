@@ -112,8 +112,8 @@ module dispatcher_interceptor {
   action initFailedSpawnUnregisters = initWith("failedSpawnUnregisters")
   action initCloseBeforeRegisterSkipsUnregister = initWith("closeBeforeRegisterSkipsUnregister")
 
-  // `install_actor` puts the cell and `Create` into the mailbox before
-  // `bind_actor` calls `interceptor.register`.
+  // The creation puts the cell into the mailbox before anybody starts the actor
+  // and calls `interceptor.register`.
   action installCell = all {
     not(cellInstalled),
     not(closed),

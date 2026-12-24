@@ -747,6 +747,19 @@ impl ActorRef {
     }
   }
 
+  /// Runs `start` while keeping a deferred router head buffering, and opens
+  /// direct routing only after `start` returns if nothing was buffered.
+  pub(crate) fn open_routing_if_empty_after(&self, start: impl FnOnce()) {
+    let enqueues = match &self.endpoint {
+      | Endpoint::Routed(routed) => routed.prepare_routing_open(),
+      | _ => None,
+    };
+    start();
+    if let (Endpoint::Routed(routed), Some(enqueues)) = (&self.endpoint, enqueues) {
+      routed.finish_routing_open(enqueues);
+    }
+  }
+
   /// Clears the routee table when this handle wraps a routed endpoint,
   /// breaking any `RoutedEndpoint -> routees -> ActorSelection -> anchor`
   /// strong reference cycle upon termination.

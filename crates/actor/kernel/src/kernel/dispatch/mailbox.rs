@@ -597,14 +597,22 @@ impl<C: MailboxCell> Mailbox<C> {
   /// The queue is read outside the gate, and an enqueue counted after the
   /// read keeps the head buffering (invariant I16).
   pub(crate) fn open_routing_if_empty(&self, buffering: &AtomicBool) {
-    let Some(enqueues) =
-      self.gate.with(|gate| buffering.load(Ordering::Relaxed).then(|| *gate.startup_enqueues.get_or_insert(0)))
-    else {
-      return;
-    };
-    if self.has_messages() {
-      return;
+    if let Some(enqueues) = self.prepare_routing_open(buffering) {
+      self.finish_routing_open(buffering, enqueues);
     }
+  }
+
+  /// Snapshots whether the startup queue is empty before `point_and_enqueue_create`
+  /// runs, while keeping `buffering` set until [`finish_routing_open`](Self::finish_routing_open).
+  pub(crate) fn prepare_routing_open(&self, buffering: &AtomicBool) -> Option<u64> {
+    let enqueues =
+      self.gate.with(|gate| buffering.load(Ordering::Relaxed).then(|| *gate.startup_enqueues.get_or_insert(0)))?;
+    (!self.has_messages()).then_some(enqueues)
+  }
+
+  /// Clears `buffering` after startup succeeds, unless a normal message arrived
+  /// or the mailbox closed since `enqueues` was recorded.
+  pub(crate) fn finish_routing_open(&self, buffering: &AtomicBool, enqueues: u64) {
     self.gate.with(|gate| {
       if gate.startup_enqueues != Some(enqueues) || self.is_closed() {
         return;
@@ -614,19 +622,32 @@ impl<C: MailboxCell> Mailbox<C> {
     });
   }
 
-  /// Points a deferred mailbox and puts `Create` ahead of its buffered system messages.
+  /// Starts an actor that has waited for its parent, unless it has started
+  /// already: `register` runs, `Create` goes ahead of the system messages that
+  /// have waited, and the actor gets its first run.
+  ///
+  /// When `register` or the executor panics here, the actor has not started, and
+  /// what has waited stays where it is: `point` replaces the `UnstartedCell` only
+  /// after `cell.start()` (`RepointableActorRef.scala:129-131`).
   pub(crate) fn point_and_enqueue_create(mailbox: &Arc<Self>) {
+    if mailbox.is_started() {
+      return;
+    }
+    mailbox.observer.notify_registered();
     if mailbox.point() {
+      let start = UnstartOnUnwind(&mailbox.started);
       Self::attach(mailbox);
+      mem::forget(start);
     }
   }
 
   // Pekko makes the actor's cell, and with it `Create`, only now too, and then
   // replays what has waited (`RepointableActorRef.scala:112-142`, `:224-250`).
-  // Nobody runs the actor yet and only its parent starts it, so nobody else
-  // takes from the list meanwhile. The mailbox can close under it only when
-  // the system is forced to end, which drops what waits here as well.
-  fn point(&self) -> bool {
+  // Nobody runs the actor yet and only its parent starts it, or the constructor
+  // of the system if it is the given guardian. So nobody else takes from the list
+  // meanwhile. The mailbox can close under it only when the system is forced to
+  // end, which drops what waits here as well.
+  pub(crate) fn point(&self) -> bool {
     if self.is_started() || self.system.put_back(EarliestFirst::one(SystemMessage::Create)).is_err() {
       return false;
     }
@@ -914,5 +935,14 @@ impl<C: MailboxCell> Mailbox<C> {
       }
     }
     delivered
+  }
+}
+
+/// Takes the mark of a start back when the start unwinds.
+struct UnstartOnUnwind<'a>(&'a AtomicBool);
+
+impl Drop for UnstartOnUnwind<'_> {
+  fn drop(&mut self) {
+    self.0.store(false, Ordering::Release);
   }
 }

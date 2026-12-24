@@ -190,6 +190,18 @@ impl RoutedEndpoint {
     self.head_mailbox.open_routing_if_empty(&self.buffer_until_idle);
   }
 
+  /// Snapshots an empty startup queue before pointing the head while keeping
+  /// direct routing closed.
+  pub(crate) fn prepare_routing_open(&self) -> Option<u64> {
+    self.head_mailbox.prepare_routing_open(&self.buffer_until_idle)
+  }
+
+  /// Opens direct routing after pointing succeeds if nothing arrived since
+  /// `enqueues`.
+  pub(crate) fn finish_routing_open(&self, enqueues: u64) {
+    self.head_mailbox.finish_routing_open(&self.buffer_until_idle, enqueues);
+  }
+
   /// Queues traffic at the head while the router starts or after it stops.
   /// A running router sends management messages to the head and routes normal
   /// messages directly after releasing the router lock.
