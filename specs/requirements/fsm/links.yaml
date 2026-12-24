@@ -28,8 +28,7 @@ quint:
     - spec: crates/actor/bundle/specs/fsm_timer_boundaries.qnt
       model_internal: [init, same]
     - spec: crates/actor/bundle/specs/fsm_construction.qnt
-      # A dedicated model checks the timer invariant and negative controls after initialize fails.
-      model_internal: [init, bugKeepsTimersTest, bugStopEndsLaterTimersTest]
+      model_internal: [init]
     - spec: crates/actor/bundle/specs/fsm_failed_initialize_timers.qnt
       model_internal: [init]
     - spec: crates/actor/bundle/specs/fsm_logging.qnt
@@ -287,9 +286,9 @@ scenarios:
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/actor/FSM.scala:880-950
   SCN-FSM-022:
-    quint_runs: [fsm_construction::lateHandlerIsNotCalledTest, fsm_construction::earlyHandlerHearsTheFailureTest, fsm_construction::initializeInPreStartIsReportedTest]
-    quint_invariants: [fsm_construction::atMostOneCall, fsm_construction::failureHeardByEarlyHandler, fsm_construction::preStartFailureReported]
-    quint_actions: [fsm_construction::register, fsm_construction::initPresent, fsm_construction::initMissing, fsm_construction::initMissingInPreStart, fsm_construction::start, fsm_construction::message, fsm_construction::stop]
+    quint_runs: [fsm_construction::lateHandlerIsNotCalledTest, fsm_construction::earlyHandlerHearsTheFailureTest, fsm_construction::initializeInPreStartIsReportedTest, fsm_construction::startWithForgetsTheFailureTest]
+    quint_invariants: [fsm_construction::anEndIsHeardOnce, fsm_construction::aReasonStaysUntilStartWith]
+    quint_actions: [fsm_construction::take]
     mbt_replays: [mbt-replays/fsm-construction.json]
     rust_tests:
       - crates/actor/bundle/tests/fsm_termination_test.rs::on_termination_registered_after_initialize_is_not_called_on_missing_initial_state
@@ -297,9 +296,9 @@ scenarios:
       - actor/src/main/scala/org/apache/pekko/actor/FSM.scala:679-680
       - actor/src/main/scala/org/apache/pekko/actor/FSM.scala:700-706
   SCN-FSM-023:
-    quint_runs: [fsm_construction::timersWithoutInitializeTest, fsm_construction::timersAfterAFailedInitializeStandTest, fsm_construction::stopAfterAFailedInitializeKeepsLaterTimersTest, fsm_failed_initialize_timers::timersAfterAFailedInitializeStandTest, fsm_failed_initialize_timers::stopAfterAFailedInitializeKeepsLaterTimersTest, fsm_construction::longStartKeepsEarlierTimersTest, fsm_construction::failedInitializeBeforeLongStartIsHeardTest]
-    quint_invariants: [fsm_construction::buildingRegistersNothing, fsm_construction::runningRegistersConstructorTimers, fsm_construction::stopWithoutFailureEndsTimers, fsm_construction::failedStartKeepsEarlierTimers, fsm_failed_initialize_timers::failedInitializeKeepsOnlyLaterTimers]
-    quint_actions: [fsm_construction::startT, fsm_construction::startU, fsm_construction::cancelT, fsm_construction::startLong, fsm_construction::initMissing, fsm_construction::start, fsm_construction::stop, fsm_failed_initialize_timers::startT, fsm_failed_initialize_timers::startU, fsm_failed_initialize_timers::cancelT, fsm_failed_initialize_timers::initMissing, fsm_failed_initialize_timers::start, fsm_failed_initialize_timers::stop]
+    quint_runs: [fsm_construction::timersWithoutInitializeTest, fsm_construction::timersAfterAFailedInitializeStandTest, fsm_construction::stopAfterAFailedInitializeKeepsLaterTimersTest, fsm_construction::longStartKeepsEarlierTimersTest, fsm_construction::refusedStartTakesTheOldTimerBackTest, fsm_construction::failedInitializeBeforeLongStartIsHeardTest, fsm_construction::throwKeepsWhatTheConstructorDidTest, fsm_failed_initialize_timers::timersAfterAFailedInitializeStandTest, fsm_failed_initialize_timers::stopAfterAFailedInitializeKeepsLaterTimersTest]
+    quint_invariants: [fsm_construction::timersActAtTheCall, fsm_construction::onlyAnExceptionFails, fsm_failed_initialize_timers::failedInitializeKeepsOnlyLaterTimers]
+    quint_actions: [fsm_construction::take, fsm_failed_initialize_timers::startT, fsm_failed_initialize_timers::startU, fsm_failed_initialize_timers::cancelT, fsm_failed_initialize_timers::initMissing, fsm_failed_initialize_timers::start, fsm_failed_initialize_timers::stop]
     mbt_replays: [mbt-replays/fsm-construction.json, mbt-replays/fsm-failed-initialize-timers.json]
     rust_tests:
       - crates/actor/bundle/tests/fsm_constructor_timer_test.rs::fsm_must_allow_starting_and_cancelling_named_timers_in_constructor_before_initialize
@@ -356,9 +355,9 @@ scenarios:
       - actor/src/main/scala/org/apache/pekko/actor/FSM.scala:864-872
       - actor-tests/src/test/scala/org/apache/pekko/actor/FSMTimingSpec.scala:142-160
   SCN-FSM-028:
-    quint_runs: [fsm_construction::lateTransHandlerIsNotCalledTest, fsm_construction::lateStateTimeoutIsNotArmedTest, fsm_construction::lateStartWithKeepsInitialStateTest]
-    quint_invariants: [fsm_construction::initialTransitionUsesSnapshot]
-    quint_actions: [fsm_construction::initPresent, fsm_construction::addTransHandler, fsm_construction::setStateTimeout, fsm_construction::startWith2, fsm_construction::start]
+    quint_runs: [fsm_construction::lateTransHandlerIsNotCalledTest, fsm_construction::lateStateTimeoutIsNotArmedTest, fsm_construction::lateStartWithKeepsInitialStateTest, fsm_construction::secondInitializeArmsAnotherTimeoutTest, fsm_construction::endedStateIsEnteredSilentlyTest]
+    quint_invariants: [fsm_construction::aMoveIsHeardAtTheCall, fsm_construction::timeoutsActAtTheCall]
+    quint_actions: [fsm_construction::take]
     mbt_replays: [mbt-replays/fsm-construction.json]
     rust_tests:
       - crates/actor/bundle/tests/fsm_constructor_timer_test.rs::fsm_transition_handler_registered_after_initialize_must_not_hear_initial_transition
@@ -562,31 +561,55 @@ negative_control_runs:
     mbt_replays: [mbt-replays/fsm-timing-initialize-replying-unhandled-mutants.json]
   fsm_construction::bugLateHandlerTest:
     ears_ids: [EARS-FSM-016]
-    breaks: [fsm_construction::failureHeardByEarlyHandler]
+    breaks: [fsm_construction::anEndIsHeardOnce]
     mbt_replays: [mbt-replays/fsm-construction-mutants.json]
   fsm_construction::bugLateInitializeUnreportedTest:
     ears_ids: [EARS-FSM-016]
-    breaks: [fsm_construction::preStartFailureReported]
+    breaks: [fsm_construction::anEndIsHeardOnce]
     mbt_replays: [mbt-replays/fsm-construction-mutants.json]
-  fsm_construction::bugNeedsInitializeTest:
+  fsm_construction::bugStartWithKeepsTheReasonTest:
+    ears_ids: [EARS-FSM-016]
+    breaks: [fsm_construction::aReasonStaysUntilStartWith]
+    mbt_replays: [mbt-replays/fsm-construction-mutants.json]
+  fsm_construction::bugTimersWaitTest:
     ears_ids: [EARS-FSM-017]
-    breaks: [fsm_construction::runningRegistersConstructorTimers]
+    breaks: [fsm_construction::timersActAtTheCall]
+    mbt_replays: [mbt-replays/fsm-construction-mutants.json]
+  fsm_construction::bugKeepsTimersTest:
+    ears_ids: [EARS-FSM-017]
+    breaks: [fsm_construction::timersActAtTheCall]
+    mbt_replays: [mbt-replays/fsm-construction-mutants.json]
+  fsm_construction::bugStopEndsLaterTimersTest:
+    ears_ids: [EARS-FSM-017]
+    breaks: [fsm_construction::timersActAtTheCall]
     mbt_replays: [mbt-replays/fsm-construction-mutants.json]
   fsm_construction::bugLongDropsEarlierTest:
     ears_ids: [EARS-FSM-017]
-    breaks: [fsm_construction::failedStartKeepsEarlierTimers]
+    breaks: [fsm_construction::timersActAtTheCall]
+    mbt_replays: [mbt-replays/fsm-construction-mutants.json]
+  fsm_construction::bugInitializeWaitsTest:
+    ears_ids: [EARS-FSM-022]
+    breaks: [fsm_construction::aMoveIsHeardAtTheCall, fsm_construction::timeoutsActAtTheCall]
     mbt_replays: [mbt-replays/fsm-construction-mutants.json]
   fsm_construction::bugLateTransHandlerTest:
     ears_ids: [EARS-FSM-022]
-    breaks: [fsm_construction::initialTransitionUsesSnapshot]
+    breaks: [fsm_construction::aMoveIsHeardAtTheCall]
     mbt_replays: [mbt-replays/fsm-construction-mutants.json]
   fsm_construction::bugLateStateTimeoutTest:
     ears_ids: [EARS-FSM-022]
-    breaks: [fsm_construction::initialTransitionUsesSnapshot]
+    breaks: [fsm_construction::timeoutsActAtTheCall]
     mbt_replays: [mbt-replays/fsm-construction-mutants.json]
   fsm_construction::bugLateStartWithTest:
     ears_ids: [EARS-FSM-022]
-    breaks: [fsm_construction::initialTransitionUsesSnapshot]
+    breaks: [fsm_construction::aMoveIsHeardAtTheCall]
+    mbt_replays: [mbt-replays/fsm-construction-mutants.json]
+  fsm_construction::bugEndedStateIsHeardTest:
+    ears_ids: [EARS-FSM-022]
+    breaks: [fsm_construction::aMoveIsHeardAtTheCall]
+    mbt_replays: [mbt-replays/fsm-construction-mutants.json]
+  fsm_construction::bugTimeoutReplacesTheLastTest:
+    ears_ids: [EARS-FSM-022]
+    breaks: [fsm_construction::timeoutsActAtTheCall]
     mbt_replays: [mbt-replays/fsm-construction-mutants.json]
   fsm_handle_reentry::bugReadNameUnderTheLockTest:
     ears_ids: [EARS-FSM-018]

@@ -146,11 +146,13 @@ Feature: Classic FSM termination, transformation, transitions, timers, construct
     Given the FSM is constructed with an undefined initial state
     When initialize fails before or after a termination handler is registered
     Then only the handlers registered at the time of failure are notified exactly once, and handlers registered later are not called
+    And the notification comes before initialize returns
 
   @SCN-FSM-023 @EARS-FSM-017 @status:reverse-draft
   Scenario: Timers started during construction follow the rules for initialization failure, excessive delays, and stops
     Given the FSM starts or cancels a named timer during construction
-    When the FSM starts after construction, initialize fails, a delay exceeds the limit, or the FSM stops
+    Then the request reaches the scheduler at the call
+    When the FSM starts after construction, initialize fails, a delay exceeds the limit, the constructor fails, or the FSM stops
     Then only the timers allowed by the rules remain active
 
   @SCN-FSM-024 @EARS-FSM-018 @status:reverse-draft
@@ -188,6 +190,7 @@ Feature: Classic FSM termination, transformation, transitions, timers, construct
   @SCN-FSM-028 @EARS-FSM-022 @status:reverse-draft
   Scenario: The initial transition uses the settings at the time initialize was called
     Given the FSM called initialize with state 1 as the initial state
+    Then the transition handlers hear the initial transition before the constructor goes on
     When a transition handler is registered afterwards
     Then that handler does not receive the initial transition notification
     When a timeout for state 1 is registered afterwards

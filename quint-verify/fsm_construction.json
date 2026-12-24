@@ -1,9 +1,9 @@
 {
   "spec": "crates/actor/bundle/specs/fsm_construction.qnt",
-  "main": "fsm_construction",
+  "main": "fsm_construction_induction",
   "invariant": "invariant",
-  "max_steps": 8,
+  "max_steps": 1,
   "timeout_sec": 60,
-  "full_max_steps": 12,
-  "full_timeout_sec": 90
+  "full_max_steps": 1,
+  "full_timeout_sec": 120
 }

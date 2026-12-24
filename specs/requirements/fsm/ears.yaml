@@ -139,7 +139,7 @@ requirements:
   - id: EARS-FSM-016
     parent: SRS-FSM-005
     pattern: event_driven
-    text: When initialize is called with an undefined initial state during construction or in preStart, the FSM shall report the failure exactly once and only to the termination handlers registered at that point.
+    text: When initialize is called with an undefined initial state during construction or in preStart, the FSM shall report the failure before the call returns, exactly once and only to the termination handler registered at that point.
     status: reverse-draft
     sources:
       - actor/src/main/scala/org/apache/pekko/actor/FSM.scala:679-680
@@ -147,7 +147,7 @@ requirements:
   - id: EARS-FSM-017
     parent: SRS-FSM-005
     pattern: event_driven
-    text: When a named timer starts or is cancelled during construction, the FSM shall activate started timers even if initialize is never called. Only if initialize fails without a recorded stop reason shall the FSM end timers started before the failure and retain timers started afterwards. If the scheduler rejects a start request, the FSM shall retain previously started timers. For an existing timer with the same name, it shall cancel only the reservation, keep the table entry, and continue to accept queued messages. If the FSM stops without recording a stop reason, it shall cancel all timers.
+    text: When a named timer starts or is cancelled during construction, the FSM shall pass the request to the scheduler before the call returns, even if initialize is never called, and shall retain the started timers if the constructor fails afterwards. Only if initialize fails without a recorded stop reason shall the FSM end timers started before the failure and retain timers started afterwards. If the scheduler rejects a start request, the FSM shall retain previously started timers. For an existing timer with the same name, it shall cancel only the reservation, keep the table entry, and continue to accept queued messages. If the FSM stops without recording a stop reason, it shall cancel all timers.
     status: reverse-draft
     sources:
       - actor/src/main/scala/org/apache/pekko/actor/FSM.scala:593-618
@@ -189,7 +189,7 @@ requirements:
   - id: EARS-FSM-022
     parent: SRS-FSM-005
     pattern: event_driven
-    text: When initialize is called during construction, the FSM shall use the transition handlers, state timeout settings, and initial state in effect at that moment for the initial transition.
+    text: When initialize is called during construction, the FSM shall make the initial transition before the call returns, with the transition handlers, state timeout settings, and initial state in effect at that moment, and shall not undo it if the constructor fails afterwards.
     status: reverse-draft
     sources:
       - actor/src/main/scala/org/apache/pekko/actor/FSM.scala:691-702
