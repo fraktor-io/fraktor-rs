@@ -2750,9 +2750,9 @@ pub fn fraktor_actor_kernel::kernel::actor::extension::ExtensionStartup::library
 pub fn fraktor_actor_kernel::kernel::actor::extension::ExtensionStartup::new() -> Self	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::extension::LibraryExtension::collect(&'static self)	extension-linked-startup
 pub fn fraktor_actor_kernel::kernel::actor::extension::LibraryExtension::expect_entries(entries: &'static [&'static Self])	extension-linked-startup
-pub fn fraktor_actor_kernel::kernel::actor::extension::WasmManifest::collect(&mut self, entry: &'static LibraryExtension)	extension-linked-startup
-pub fn fraktor_actor_kernel::kernel::actor::extension::WasmManifest::collected(&self) -> &[&'static LibraryExtension]	extension-linked-startup
-pub fn fraktor_actor_kernel::kernel::actor::extension::WasmManifest::expect_entries(&mut self, entries: &'static [&'static LibraryExtension])	extension-linked-startup
+pub fn fraktor_actor_kernel::kernel::actor::extension::WasmManifest::collect(&self, entry: &'static LibraryExtension)	extension-linked-startup
+pub fn fraktor_actor_kernel::kernel::actor::extension::WasmManifest::collected(&self) -> Vec<&'static LibraryExtension>	extension-linked-startup
+pub fn fraktor_actor_kernel::kernel::actor::extension::WasmManifest::expect_entries(&self, entries: &'static [&'static LibraryExtension])	extension-linked-startup
 pub fn fraktor_actor_kernel::kernel::actor::extension::WasmManifest::expected(&self) -> Option<&'static [&'static LibraryExtension]>	extension-linked-startup
 pub fn fraktor_actor_kernel::kernel::actor::extension::WasmManifest::load_into(&self, system: &mut ActorSystem) -> Result<(), ExtensionError>	extension-linked-startup
 pub fn fraktor_actor_kernel::kernel::actor::fsm::Fsm::attach_handle(&mut self, handle: FsmHandle<S, D>) where D: Clone + Sync	fsm-test-support-control
