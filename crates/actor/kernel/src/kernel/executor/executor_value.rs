@@ -3776,6 +3776,9 @@ impl SharedTables {
       let (leftover_children, leftover_fn_refs) = node.children().clear_on_terminate();
       let active_guard =
         node.claim_inactive().then(|| ActiveBranchGuard { shared: self, branch: node.branch(), key: target.key() });
+      if let Some(pool) = node.take_deferred_pool() {
+        pool.abandon();
+      }
       if active_guard.is_none() {
         self.prune_orphaned_stopping(target.key());
       }
@@ -6503,7 +6506,9 @@ impl SharedTables {
         held.push(mailbox.close());
       }
       if let Some(node) = actor.actor_node() {
-        drop(node.take_deferred_pool());
+        if let Some(pool) = node.take_deferred_pool() {
+          pool.abandon();
+        }
       }
     }
     held

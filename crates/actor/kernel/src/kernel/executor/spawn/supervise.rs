@@ -162,7 +162,9 @@ impl SharedTables {
     };
     if let Some(failure) = mailbox.build_unstarted_queue(refused, || child.report_unless(false, mailbox)) {
       Self::hold_creation_failure(mailbox, Some(failure));
-      drop(pool);
+      if let Some(pool) = pool {
+        pool.abandon();
+      }
       child.clear_routed_routees();
       if !Mailbox::point_and_enqueue_create(mailbox) {
         return Err(RejectedExecutionException::execution_rejected());

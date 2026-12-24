@@ -12166,3 +12166,108 @@ fn gather_runs_collects_descendants_of_orphaned_stopping_routee() {
   assert!(weak_routee.upgrade().is_none(), "orphaned routee must not retain Mailbox <-> ActorCell cycle");
   assert!(weak_grandchild.upgrade().is_none(), "orphaned grandchild must not retain Mailbox <-> ActorCell cycle");
 }
+
+#[test]
+fn deferred_pool_failure_and_stop_releases_mailbox_endpoint_and_resources() {
+  use crate::kernel::actor::supervision::ActorError;
+  use crate::kernel::routing::router_config::{PoolKind, RouterConfig};
+  use crate::kernel::routing::{Resizer, Routee};
+
+  struct FailingInitialResizer {
+    called: Arc<AtomicBool>,
+    resource: Arc<()>,
+  }
+
+  impl Resizer for FailingInitialResizer {
+    fn is_time_for_resize(&self, _message_counter: u64) -> Result<bool, ActorError> {
+      let _ = &self.resource;
+      self.called.store(true, Ordering::Release);
+      Err(ActorError::message("initial resize failed"))
+    }
+
+    fn resize(&self, _current_routees: &[Routee]) -> Result<i32, ActorError> {
+      Ok(0)
+    }
+  }
+
+  let executor = catching_executor("DeferredPoolStopRelease");
+  let user_guardian = executor.user_guardian();
+  let stopping_parent = executor
+    .try_spawn_child_from_weak(
+      &user_guardian,
+      Props::empty(),
+      Some("parent"),
+      SupervisorStrategy::one_for_one(0).with_decider(|_, _| Directive::Stop),
+    )
+    .expect("parent");
+  executor.run_until_idle();
+  let baseline_active = executor.user_children.active_count();
+
+  let resizer_called = Arc::new(AtomicBool::new(false));
+  let resizer_resource = Arc::new(());
+  let weak_resizer_resource = Arc::downgrade(&resizer_resource);
+  let routee_resource = Arc::new(());
+  let weak_routee_resource = Arc::downgrade(&routee_resource);
+
+  struct RouteeActor(Arc<()>);
+
+  impl Actor for RouteeActor {
+    fn receive(&mut self, _context: &mut ActorContext, _message: Message) -> Result<(), ActorError> {
+      let _ = &self.0;
+      Ok(())
+    }
+  }
+
+  let pool_props = Props::new(move || RouteeActor(Arc::clone(&routee_resource))).with_router(
+    RouterConfig::new(PoolKind::RoundRobin, 1)
+      .with_resizer(FailingInitialResizer { called: Arc::clone(&resizer_called), resource: resizer_resource }),
+  );
+
+  let head = executor
+    .try_spawn_child_from_weak(
+      &stopping_parent,
+      pool_props,
+      Some("failing-pool"),
+      SupervisorStrategy::default_strategy(),
+    )
+    .expect("deferred pool head");
+  let weak_head_mailbox = head.mailbox_weak();
+
+  executor.run_until_idle();
+
+  assert!(resizer_called.load(Ordering::Acquire), "initial resize must run and fail to populate DeferredPool::Retry");
+  assert!(head.mailbox_is_closed(), "supervision Stop must terminate the failed router head");
+  assert!(
+    head.actor_node().is_some_and(|node| !node.is_active()),
+    "normal termination must finalize the failed router head's ActorNode"
+  );
+  assert!(
+    stopping_parent.children_hub().is_some_and(|hub| !hub.has_child_name("failing-pool")),
+    "parent must remove the stopped router head from its ChildrenHub"
+  );
+  assert_eq!(
+    executor.user_children.active_count(),
+    baseline_active,
+    "stopping the failed router head must restore active branch count"
+  );
+
+  // Advance `stopping_parent` past the retained `Failed` currentMessage
+  // while keeping both `stopping_parent` and `executor` alive: normal
+  // finalization (not `stop_all`) must have broken the
+  // `Mailbox -> ActorNode -> DeferredPool::Retry -> PoolPlan.endpoint -> Mailbox` cycle.
+  stopping_parent.tell("clear-failed-message", executor.dead_letters());
+  executor.run_until_idle();
+  drop(head);
+  assert!(
+    weak_head_mailbox.upgrade().is_none(),
+    "failed-and-stopped deferred pool head must release its mailbox without a DeferredPool cycle"
+  );
+  assert!(
+    weak_resizer_resource.upgrade().is_none(),
+    "failed-and-stopped deferred pool must release resizer resources held by RoutedEndpoint"
+  );
+  assert!(
+    weak_routee_resource.upgrade().is_none(),
+    "failed-and-stopped deferred pool must release routee Props resources held by PoolPlan"
+  );
+}
