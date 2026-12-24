@@ -4063,6 +4063,15 @@
     "exclude": "pending-issue:#74",
     "reason": "The topology and attribute replays omit reversed bidirectional flows, fragment naming, PortOps::via and reverse connections through flows and fan-out stages."
   },
+  "stream-graph-interpreter-abort": {
+    "mbt": [
+      "stream-graph-interpreter-abort"
+    ],
+    "quint": [
+      "crates/stream/kernel/specs/graph_interpreter_abort.qnt#invariant"
+    ],
+    "scope": "An abrupt termination of an island: the hooks of StageLogic::set_input_abort run first and the stages handle the failures they send, then every stage stops, and an output that has not ended fails directly. The limit of the events that an abort runs is outside this scope."
+  },
   "stream-graph-kit-boundary-probes": {
     "mbt": [
       "stream-graph-interpreter-spec-kit"

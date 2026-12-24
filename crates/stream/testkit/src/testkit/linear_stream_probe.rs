@@ -26,7 +26,7 @@ use std::{
 
 use fraktor_stream_kernel::kernel::{
   attributes::Attributes,
-  error::StreamError,
+  error::{AbruptTerminationError, StreamError},
   interpreter::{Connection, GraphInterpreter},
   operators::{FlowStage, SinkStage, SourceStage},
   shape::{InletId, OutletId},
@@ -321,6 +321,13 @@ impl<S: Send + 'static, T: fmt::Debug + PartialEq + Send + 'static> LinearStream
           | _ => {},
         }
         source.set_attributes(attributes);
+        // A probe publishes from outside the island, unlike `Source(elements)`.
+        if script.is_none() {
+          source.set_input_abort(|cx, reason| {
+            cx.fail(OutletId::new(0), reason);
+            Ok(())
+          });
+        }
         source.set_out_handler(
           0,
           Box::new(UpstreamOutHandler { script, log: upstream_log.clone(), cancelled: upstream_cancelled.clone() }),
@@ -613,8 +620,9 @@ impl<S: Send + 'static, T: fmt::Debug + PartialEq + Send + 'static> LinearStream
     self
   }
 
-  /// Stops the island abruptly (materializer shutdown), finalizing every stage.
+  /// Stops the island abruptly (materializer shutdown): a probe upstream fails, then every stage
+  /// stops.
   pub fn shutdown(&mut self) {
-    self.interpreter.finish();
+    self.interpreter.try_abort(StreamError::from_error(AbruptTerminationError::new("the materializer was shut down")));
   }
 }

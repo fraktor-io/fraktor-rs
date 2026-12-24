@@ -484,3 +484,42 @@ fn reentrant_drop_and_panicking_boundary_hook_do_not_deadlock_or_skip_siblings()
   assert_eq!(errs.len(), 1, "sibling ActorOutputBoundary must still receive AbruptTerminationError");
   assert!(errs[0].downcast_ref::<AbruptTerminationError>().is_some());
 }
+
+struct Endless(Arc<AtomicUsize>);
+
+impl OutHandler for Endless {
+  fn on_pull(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
+    self.0.fetch_add(1, Ordering::SeqCst);
+    cx.push(OutletId::new(0), 1_i32).map_err(StreamError::from_protocol)
+  }
+}
+
+struct Hungry;
+
+impl InHandler for Hungry {
+  fn on_push(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
+    let _: i32 = cx.grab(InletId::new(0))?;
+    cx.pull(InletId::new(0)).map_err(StreamError::from_protocol)
+  }
+}
+
+/// `abortLimit` (`ActorGraphInterpreter.scala:725-728,904`): a stream that never waits ends too.
+#[test]
+fn an_abort_runs_the_waiting_events_up_to_a_limit() {
+  let pushed = Arc::new(AtomicUsize::new(0));
+  let mut source = StageLogic::new(vec![], vec![0]);
+  source.set_out_handler(0, Box::new(Endless(pushed.clone())));
+  let mut sink = StageLogic::new(vec![0], vec![]);
+  sink.set_in_handler(0, Box::new(Hungry));
+  sink.set_pre_start(|cx| cx.pull(InletId::new(0)).map_err(StreamError::from_protocol));
+  let mut interpreter =
+    GraphInterpreter::new(vec![source, sink], vec![Connection::new(Some((0, 0)), Some((1, 0)))]).with_chase_limit(0);
+  interpreter.init();
+  interpreter.execute(10);
+  assert_eq!(pushed.load(Ordering::SeqCst), 5);
+
+  interpreter.try_abort(StreamError::from_message("the actor stopped"));
+
+  assert_eq!(pushed.load(Ordering::SeqCst), 5 + 256, "512 events: a pull and a push for each element");
+  assert!(interpreter.is_finished());
+}

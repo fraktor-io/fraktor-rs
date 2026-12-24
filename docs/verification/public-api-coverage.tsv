@@ -5991,7 +5991,7 @@ pub fn fraktor_stream_kernel::kernel::interpreter::GraphInterpreter::run_async_i
 pub fn fraktor_stream_kernel::kernel::interpreter::GraphInterpreter::set_push_instrumentation_hook(&mut self, hook: impl FnMut(usize) + Send + 'static)	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::interpreter::GraphInterpreter::stage(&self, stage_id: usize) -> &StageLogic	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::interpreter::GraphInterpreter::to_snapshot(&self) -> RunningInterpreterSnapshot	stream-connection-snapshot
-pub fn fraktor_stream_kernel::kernel::interpreter::GraphInterpreter::try_abort(&mut self, error: StreamError)	stream-stage-actor
+pub fn fraktor_stream_kernel::kernel::interpreter::GraphInterpreter::try_abort(&mut self, error: StreamError)	stream-graph-interpreter-abort
 pub fn fraktor_stream_kernel::kernel::interpreter::GraphInterpreter::with_chase_limit(mut self, limit: u32) -> Self	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::interpreter::GraphInterpreter::with_fuzzing_seed(mut self, seed: u64) -> Self	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::interpreter::GraphInterpreter::with_stage_context<R>(&mut self, stage_id: usize, action: impl FnOnce(&mut StageContext<'_>) -> R) -> Option<R>	gap-stream-runtime
@@ -6215,6 +6215,7 @@ pub fn fraktor_stream_kernel::kernel::stage::StageLogic::pending_cancellation_in
 pub fn fraktor_stream_kernel::kernel::stage::StageLogic::set_attributes(&mut self, effective: &Attributes)	stream-stage-error-log
 pub fn fraktor_stream_kernel::kernel::stage::StageLogic::set_boundary_abort(&mut self, hook: impl FnOnce(StreamError) + Send + 'static)	stream-stage-actor
 pub fn fraktor_stream_kernel::kernel::stage::StageLogic::set_in_handler(&mut self, index: usize, handler: Box<dyn InHandler>)	gap-stream-runtime
+pub fn fraktor_stream_kernel::kernel::stage::StageLogic::set_input_abort(&mut self, hook: impl FnOnce(&mut StageContext<'_>, StreamError) -> Result<(), StreamError> + Send + 'static)	stream-graph-interpreter-abort
 pub fn fraktor_stream_kernel::kernel::stage::StageLogic::set_label(&mut self, label: impl Into<String>)	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::stage::StageLogic::set_out_handler(&mut self, index: usize, handler: Box<dyn OutHandler>)	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::stage::StageLogic::set_post_stop(&mut self, hook: impl FnOnce() + Send + 'static)	gap-stream-runtime
