@@ -218,6 +218,35 @@ fn parent_terminate_before_supervise_aborts_unstarted_child_without_deadlock() {
   assert_eq!(*drained.lock().unwrap(), vec![child], "the child's buffered termination notice must be drained once");
 }
 
+/// A child that its parent never supervises may own a function reference
+/// already, as an actor of a stream does. The reference ends with the child
+/// (Pekko's `stopFunctionRefs` in `finishTerminate`, `FaultHandling.scala:247-260`),
+/// so nothing holds up the end of the system.
+#[test]
+fn a_function_ref_of_a_child_that_never_starts_ends_with_it() {
+  let mut system = new_system("issue-483-function-ref-of-an-unstarted-child");
+  let log = Log::default();
+  let grandparent = system.actor_of_named(Props::empty(), "grandparent").expect("grandparent spawns");
+  let weak = system.downgrade();
+  let strategy = SupervisorStrategy::default_strategy();
+  let parent = weak.try_spawn_child(&grandparent, Props::empty(), Some("parent"), strategy.clone());
+  let parent = parent.expect("parent spawns");
+  system.run_until_idle();
+
+  // Stopping a nested actor queues Terminate directly, ahead of Supervise.
+  system.stop(&parent);
+  let child = weak.try_spawn_child(&parent, RecordingActor::props("child", &log), Some("child"), strategy);
+  let child = child.expect("the parent still takes a child");
+  let reference = weak.try_add_function_ref(&child, "", |_, _| {}).expect("the child takes a function reference");
+  system.run_until_idle();
+
+  assert!(system.is_actor_terminated(&child));
+  let reference = reference.as_actor_ref();
+  assert_ne!(system.resolve_actor_ref(&reference.path()), reference, "the reference has ended");
+  assert!(system.terminate_and_run().is_completed(), "the system has ended");
+  assert_eq!(log.entries(), Vec::<String>::new());
+}
+
 #[test]
 fn stopping_a_deferred_child_also_stops_its_constructor_child() {
   let mut system = new_system("issue-483-487-stop-before-supervise");
