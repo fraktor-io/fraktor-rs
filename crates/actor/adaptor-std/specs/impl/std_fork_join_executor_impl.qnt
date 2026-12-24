@@ -8,17 +8,17 @@
 // idle threads after 60 s (`ForkJoinExecutorConfigurator.scala:50-59`,
 // `ForkJoinPoolConstants.scala:22`), and asks that external tasks are not
 // starved by internal traffic (`ForkJoinPoolStarvationSpec.scala:60-80`).
-// This model verifies the default FIFO peeking mode; `ForkJoinConfig` also
-// supports LIFO peeking and configurable keep-alive expiry (#2399). Pekko
-// specifies neither a wake count, nor a local limit, nor what a panic does
-// to a thread: the wake rule, the cap, `Drop`, and the replacement of a
-// thread after an unwind are Rust-specific paths with no upstream counterpart.
-// `isAtFullThrottle` is `PekkoForkJoinPool.atFullThrottle`
-// (`ForkJoinExecutorConfigurator.scala:72`): as many active threads as the
-// configured parallelism, here two. An ended worker is not active. Pekko's code
-// does not settle whether a signalled worker is active before it takes its
-// task. Here it is, as one more task would wait. `Asleep` also stands for a
-// worker whose thread has not come yet.
+// This model covers lazy worker creation (`Gone` -> `Signalled` -> `Held`),
+// idle keep-alive retirement (`Asleep` -> `Gone`) and restart, and both FIFO
+// and LIFO local peeking modes (#2399). Pekko specifies neither a wake count,
+// nor a local limit, nor what a panic does to a thread: the wake rule, the cap,
+// `Drop`, and the replacement of a thread after an unwind are Rust-specific
+// paths with no upstream counterpart. `isAtFullThrottle` is
+// `PekkoForkJoinPool.atFullThrottle` (`ForkJoinExecutorConfigurator.scala:72`):
+// as many active threads as the configured parallelism, here two. An unstarted
+// or ended worker (`Gone`) is not active. Pekko's code does not settle whether
+// a signalled worker is active before it takes its task. Here it is, as one
+// more task would wait.
 //
 // Two workers. Each owns a local queue, which takes what its own callback
 // submits; `outside` takes every other submission. A task's id is its place in
@@ -41,7 +41,10 @@
 // Apalache explores `step`, with one action at a time.
 //
 // Broken modes (negative controls):
-//   Lifo          : a queue yields its newest task
+//   Lifo          : a FIFO queue yields its newest task
+//   FifoWhenLifo  : a LIFO queue yields its oldest task
+//   EagerStart    : workers spawn eagerly at pool creation instead of lazily
+//   NoIdleExpiry  : an idle worker ignores keep-alive expiry
 //   MissLocalWake : (3) a callback's own submission wakes nobody
 //   OneSignal     : (1) one signal stands for every task that waits
 //   DuplicateWake : a signal goes out for a task that has one already
@@ -57,6 +60,9 @@ module std_fork_join_executor {
   type Mode =
     | Fixed
     | Lifo
+    | FifoWhenLifo
+    | EagerStart
+    | NoIdleExpiry
     | MissLocalWake
     | OneSignal
     | DuplicateWake
@@ -80,23 +86,35 @@ module std_fork_join_executor {
     bypassed: int,
     // Whether the thread is one that replaced a panicked one.
     renewed: bool,
+    // Whether the current live thread on this slot has run at least one task.
+    hasRun: bool,
+    // Thread number (`<n>` in `<name>-<n>`), or 0 while `Gone`.
+    threadNum: int,
   }
 
   type State = {
     mode: Mode,
+    lifo: bool,
+    expires: bool,
     workers: int -> Worker,
     outside: List[int],
     next: int,
     claimed: int,
     rejected: int,
+    nextThread: int,
+    maxRanThread: int,
     closed: bool,
     dropped: bool,
-    // Ghosts: the tasks taken before the shutdown, and whether a claim ever
-    // passed over an older task of the queues it chose from, and whether a
-    // signal ever went out beyond the tasks that wait.
+    // Ghosts: the tasks taken before the shutdown, whether a claim ever
+    // violated configured FIFO/LIFO or oldest-foreign order, whether a signal
+    // ever went out beyond waiting tasks, whether a worker exited early or was
+    // abandoned, whether workers started eagerly, and whether idle expiry failed.
     acceptedAtClose: int,
     disorder: bool,
     spare: bool,
+    leftEarly: bool,
+    startedEagerly: bool,
+    missedExpiry: bool,
     // The answer of `isAtFullThrottle`, which only the replay keeps.
     full: bool,
   }
@@ -114,47 +132,73 @@ module std_fork_join_executor {
 
   var s: State
 
-  action initHolding(mode: Mode, held: int): bool =
+  action initHoldingConfig(mode: Mode, held: int, lifo: bool, expires: bool): bool = {
+    val eager = mode == EagerStart
     s' = {
       mode: mode,
-      workers: WORKERS.mapBy(w => {
-        phase: if (w <= held) Held else Asleep, task: if (w <= held) w else 0,
-        local: List(), streak: 0, bypassed: 0, renewed: false,
-      }),
+      lifo: lifo,
+      expires: expires,
+      workers: WORKERS.mapBy(w =>
+        if (w <= held)
+          { phase: Held, task: w, local: List(), streak: 0, bypassed: 0, renewed: false, hasRun: true, threadNum: w }
+        else if (eager)
+          { phase: Asleep, task: 0, local: List(), streak: 0, bypassed: 0, renewed: false, hasRun: false, threadNum: w }
+        else
+          { phase: Gone, task: 0, local: List(), streak: 0, bypassed: 0, renewed: false, hasRun: false, threadNum: 0 }),
       outside: List(), next: held + 1, claimed: held, rejected: 0,
-      closed: false, dropped: false, acceptedAtClose: 0, disorder: false, spare: false,
-      full: if (mode == OneBusyIsFull) held > 0 else held == 2,
+      nextThread: if (eager) 2 else held,
+      maxRanThread: held,
+      closed: false, dropped: false, acceptedAtClose: 0,
+      disorder: false, spare: false, leftEarly: false,
+      startedEagerly: eager and held < 2,
+      missedExpiry: false,
+      full: if (mode == OneBusyIsFull) held > 0 else if (mode == CountEnded) true else held == 2,
     }
+  }
+
+  action initHolding(mode: Mode, held: int): bool = initHoldingConfig(mode, held, false, false)
 
   // Two busy workers, `streak` local claims into passing over task 1, which
   // waits in `outside` or behind the callback of worker 2. Up to the numbers of
   // the tasks, `busyWorkersYieldToExternalTest` and
   // `busyWorkerServesBlockedPeerQueueTest` pass through each such state, so a
   // short check from here covers the claims around the cap.
-  action initBypassing(mode: Mode, streak: int, behindPeer: bool): bool =
+  action initBypassingConfig(mode: Mode, streak: int, behindPeer: bool, lifo: bool): bool =
     s' = {
       mode: mode,
+      lifo: lifo,
+      expires: false,
       workers: WORKERS.mapBy(w => {
-        phase: Held, task: w + 1, renewed: false,
+        phase: Held, task: w + 1, renewed: false, hasRun: true, threadNum: w,
         local: if (w == 2 and behindPeer) List(1) else List(),
         streak: if (w == 1) streak else 0, bypassed: if (w == 1) streak else 0,
       }),
       outside: if (behindPeer) List() else List(1), next: 4, claimed: 2, rejected: 0,
-      closed: false, dropped: false, acceptedAtClose: 0, disorder: false, spare: false,
+      nextThread: 2, maxRanThread: 2,
+      closed: false, dropped: false, acceptedAtClose: 0,
+      disorder: false, spare: false, leftEarly: false, startedEagerly: false, missedExpiry: false,
       full: true,
     }
+
+  action initBypassing(mode: Mode, streak: int, behindPeer: bool): bool =
+    initBypassingConfig(mode, streak, behindPeer, false)
 
   // Worker 1 ran the task worker 2 was signalled for, and sleeps before worker 2
   // answers. `spareSignalServesNextTaskTest` passes through this state.
   action initSpareSignal(mode: Mode): bool =
     s' = {
       mode: mode,
+      lifo: false,
+      expires: false,
       workers: WORKERS.mapBy(w => {
         phase: if (w == 1) Asleep else Signalled, task: 0,
         local: List(), streak: 0, bypassed: 0, renewed: false,
+        hasRun: w == 1, threadNum: w,
       }),
       outside: List(), next: 3, claimed: 2, rejected: 0,
-      closed: false, dropped: false, acceptedAtClose: 0, disorder: false, spare: false,
+      nextThread: 2, maxRanThread: 2,
+      closed: false, dropped: false, acceptedAtClose: 0,
+      disorder: false, spare: false, leftEarly: false, startedEagerly: false, missedExpiry: false,
       full: false,
     }
 
@@ -162,11 +206,19 @@ module std_fork_join_executor {
     nondet held = 0.to(2).oneOf()
     nondet streak = 0.to(cap).oneOf()
     nondet behindPeer = Set(true, false).oneOf()
-    any { initHolding(mode, held), initBypassing(mode, streak, behindPeer), initSpareSignal(mode) }
+    nondet lifo = Set(true, false).oneOf()
+    any {
+      initHoldingConfig(mode, held, lifo, false),
+      initBypassingConfig(mode, streak, behindPeer, lifo),
+      initSpareSignal(mode),
+    }
   }
 
   action init = initMode(Fixed)
   action initLifo = initMode(Lifo)
+  action initFifoWhenLifo = initMode(FifoWhenLifo)
+  action initEagerStart = initMode(EagerStart)
+  action initNoIdleExpiry = initMode(NoIdleExpiry)
   action initMissLocalWake = initMode(MissLocalWake)
   action initOneSignal = initMode(OneSignal)
   action initDuplicateWake = initMode(DuplicateWake)
@@ -190,17 +242,28 @@ module std_fork_join_executor {
     else if (st.mode == CountEnded) count(st, Asleep) == 0
     else count(st, Asleep) + count(st, Gone) == 0
 
-  // Marks one sleeping worker as signalled when the decision asks for it.
+  // Marks one sleeping worker as signalled, or lazily starts a `Gone` worker
+  // when no worker is asleep and the decision asks for one.
   pure def signal(st: State): State =
+    val pending = pendingOf(st)
+    val asleep = count(st, Asleep)
+    val gone = if (st.closed) 0 else count(st, Gone)
     val signalled = count(st, Signalled)
     val wakes = wakesPeer(
-      if (st.mode == OneSignal) 1 else pendingOf(st), count(st, Asleep),
+      if (st.mode == OneSignal) 1 else pending,
+      asleep + gone,
       if (st.mode == DuplicateWake) 0 else signalled)
     if (not(wakes)) st
-    else
+    else if (asleep > 0)
       val w = if (st.workers.get(1).phase == Asleep) 1 else 2
-      { ...st, spare: (st.spare or signalled >= pendingOf(st)),
+      { ...st, spare: (st.spare or signalled >= pending),
         workers: st.workers.setBy(w, me => { ...me, phase: Signalled }) }
+    else
+      val w = if (st.workers.get(1).phase == Gone) 1 else 2
+      val num = st.nextThread + 1
+      { ...st, nextThread: num, spare: (st.spare or signalled >= pending),
+        workers: st.workers.setBy(w, me =>
+          { ...me, phase: Signalled, renewed: false, hasRun: false, threadNum: num }) }
 
   // `origin` is the submitting worker, or 0 outside the pool.
   pure def stored(st: State, origin: int): State =
@@ -227,22 +290,34 @@ module std_fork_join_executor {
     val foreign = st.outside.length() + theirs.length()
     val counted = if (st.mode == IgnorePeers) st.outside.length() else foreign
     val own = me.local.length()
+    val ranMax = if (me.threadNum > st.maxRanThread) me.threadNum else st.maxRanThread
     if (own + foreign == 0 or (st.closed and st.mode == LeaveEarly))
-      { ...st, workers: st.workers.set(w, { ...me, task: 0, streak: 0, bypassed: 0,
-                                            phase: if (st.closed) Gone else Asleep }) }
+      { ...st,
+        leftEarly: st.leftEarly or (st.closed and own + foreign > 0),
+        workers: st.workers.set(w, {
+          ...me, task: 0, streak: 0, bypassed: 0,
+          phase: if (st.closed) Gone else Asleep,
+          hasRun: if (st.closed) false else me.hasRun,
+          threadNum: if (st.closed) 0 else me.threadNum,
+        }) }
     else if (prefersLocal(own, counted, me.streak) or (own > 0 and st.mode == IgnoreCap))
-      val newest = st.mode == Lifo
+      val newest =
+        if (st.mode == Lifo) true
+        else if (st.mode == FifoWhenLifo) false
+        else st.lifo
       val t = if (newest) me.local[own - 1] else me.local[0]
-      { ...st, claimed: st.claimed + 1, disorder: (st.disorder or t != me.local[0]),
-        workers: st.workers.set(w, { ...me, phase: Held, task: t,
+      val expectedLocal = if (st.lifo) me.local[own - 1] else me.local[0]
+      { ...st, claimed: st.claimed + 1, maxRanThread: ranMax,
+        disorder: (st.disorder or t != expectedLocal),
+        workers: st.workers.set(w, { ...me, phase: Held, task: t, hasRun: true,
           local: if (newest) me.local.slice(0, own - 1) else me.local.tail(),
           streak: nextStreak(me.streak, true),
           bypassed: if (foreign > 0) me.bypassed + 1 else 0 }) }
     else
       val fromPeer = olderHead(theirs, st.outside) and not(st.mode == IgnorePeers and st.outside.length() > 0)
       val t = if (fromPeer) theirs[0] else st.outside[0]
-      val held = { ...me, phase: Held, task: t, streak: nextStreak(me.streak, false), bypassed: 0 }
-      { ...st, claimed: st.claimed + 1,
+      val held = { ...me, phase: Held, task: t, hasRun: true, streak: nextStreak(me.streak, false), bypassed: 0 }
+      { ...st, claimed: st.claimed + 1, maxRanThread: ranMax,
         disorder: (st.disorder or (not(fromPeer) and olderHead(theirs, st.outside))),
         outside: if (fromPeer) st.outside else st.outside.tail(),
         workers: if (fromPeer) st.workers.set(w, held).setBy(peer, p => { ...p, local: p.local.tail() })
@@ -250,10 +325,27 @@ module std_fork_join_executor {
 
   pure def panicked(st: State, w: int): State =
     if (st.mode == Abandon)
-      { ...st, workers: st.workers.setBy(w, me => { ...me, phase: Gone, task: 0 }) }
+      { ...st,
+        leftEarly: st.leftEarly or not(st.closed) or pendingOf(st) > 0,
+        workers: st.workers.setBy(w, me => { ...me, phase: Gone, task: 0, hasRun: false, threadNum: 0 }) }
+    else if (st.closed and pendingOf(st) == 0)
+      { ...st,
+        workers: st.workers.setBy(w, me => { ...me, phase: Gone, task: 0, hasRun: false, threadNum: 0 }) }
     else
-      val replaced = { ...st, workers: st.workers.setBy(w, me => { ...me, renewed: true }) }
+      val num = st.nextThread + 1
+      val replaced = {
+        ...st, nextThread: num,
+        workers: st.workers.setBy(w, me => { ...me, renewed: true, hasRun: false, threadNum: num }),
+      }
       taken(replaced, w)
+
+  // An idle sleeping worker ends after keep-alive timeout when no work waits.
+  pure def expired(st: State, w: int): State =
+    if (st.mode == NoIdleExpiry)
+      { ...st, missedExpiry: true }
+    else
+      { ...st, workers: st.workers.setBy(w, me =>
+        { ...me, phase: Gone, task: 0, streak: 0, bypassed: 0, renewed: false, hasRun: false, threadNum: 0 }) }
 
   pure def close(st: State): State =
     { ...st, closed: true, acceptedAtClose: st.next,
@@ -276,12 +368,15 @@ module std_fork_join_executor {
   action finish(w: int): bool = all { held(w), s' = taken(s, w) }
   action panicIn(w: int): bool = all { held(w), s' = panicked(s, w) }
   action wake(w: int): bool = all { s.workers.get(w).phase == Signalled, s' = taken(s, w) }
+  action idleTimeout(w: int): bool = all {
+    not(s.closed), s.workers.get(w).phase == Asleep, pendingOf(s) == 0, s' = expired(s, w),
+  }
   action closePool = all { not(s.closed), s' = close(s) }
 
   action step = any {
     submit,
     nondet w = WORKERS.oneOf()
-    any { fork(w), finish(w), panicIn(w), wake(w) },
+    any { fork(w), finish(w), panicIn(w), wake(w), idleTimeout(w) },
     closePool,
   }
 
@@ -291,18 +386,20 @@ module std_fork_join_executor {
 
   // Every accepted task waits or was claimed, once.
   val conserved = s.next - 1 == s.claimed + pending
-  // A claim takes the oldest task of the own queue, or the oldest foreign one.
+  // A claim matches configured FIFO/LIFO local order, or oldest foreign order.
   val oldestFirst = not(s.disorder)
-  // While a worker sleeps, every task that waits has a signal of its own under
-  // way: a callback that blocks on the task it submitted cannot strand it, and
-  // no claim has to pass a signal on.
-  val workVisible = count(s, Asleep) == 0 or count(s, Signalled) >= pending
+  // While an idle or unstarted worker exists on an open pool, every waiting task
+  // has a signal/spawn under way.
+  val workVisible = (s.closed or count(s, Asleep) + count(s, Gone) == 0) or count(s, Signalled) >= pending
   // No signal goes out for a task that has one already.
   val noSpareSignal = not(s.spare)
   val boundedWait = WORKERS.forall(w => s.workers.get(w).bypassed <= cap)
   val admissionClosed = not(s.closed) or s.next == s.acceptedAtClose
-  // A worker ends only after shutdown, and not before the queues are empty.
-  val workersStay = count(s, Gone) == 0 or (s.closed and pending == 0)
+  // No worker leaves early while work waits or abandons a panicked slot.
+  val workersStay = not(s.leftEarly)
+  // Workers start lazily (not eagerly at pool creation) and expire when idle.
+  val lazyStart = not(s.startedEagerly)
+  val idleExpires = not(s.missedExpiry)
 
   // The pool is full exactly while every worker has a task or a signal.
   val fullWhenNobodyIsFree =
@@ -313,7 +410,7 @@ module std_fork_join_executor {
 
   val invariant = and {
     conserved, oldestFirst, workVisible, noSpareSignal, boundedWait, admissionClosed, workersStay,
-    fullWhenNobodyIsFree,
+    lazyStart, idleExpires, fullWhenNobodyIsFree,
   }
 
   def runs(w: int, t: int): bool = s.workers.get(w).phase == Held and s.workers.get(w).task == t
@@ -381,7 +478,7 @@ module std_fork_join_executor {
   run shutdownRefusesReentryAndDrainsTest =
     initHolding(Fixed, 1).then(closePool).then(fork(1)).then(submit)
       .expect(s.rejected == 2 and pending == 0 and invariant)
-      .then(wake(2)).then(finish(1)).expect(count(s, Gone) == 2 and invariant)
+      .then(finish(1)).expect(count(s, Gone) == 2 and invariant)
 
   // A signalled worker is active before it answers, and a free one is not.
   run fullThrottleFollowsTheWorkersTest =
@@ -391,19 +488,41 @@ module std_fork_join_executor {
       .then(finish(1)).expect(not(isAtFullThrottle(s)) and invariant)
       .then(closePool).then(finish(2)).expect(not(isAtFullThrottle(s)) and invariant)
 
+  run lazyStartIdleExpireAndRestartTest =
+    initHolding(Fixed, 0).expect(count(s, Gone) == 2 and s.nextThread == 0 and invariant)
+      .then(submit).then(wake(1)).expect(runs(1, 1) and count(s, Gone) == 1 and s.nextThread == 1 and invariant)
+      .then(finish(1)).then(idleTimeout(1)).expect(count(s, Gone) == 2 and invariant)
+      .then(submit).then(wake(1)).expect(runs(1, 2) and s.nextThread == 2 and invariant)
+
+  run lifoConfigClaimsNewestLocalAndOldestForeignTest =
+    initHoldingConfig(Fixed, 2, true, false).then(fork(1)).then(fork(1)).then(finish(1))
+      .expect(runs(1, 4) and invariant)
+      .then(finish(1)).expect(runs(1, 3) and invariant)
+
   // Negative controls
 
   run lifoViolatesTest =
     initHolding(Lifo, 2).then(fork(1)).then(fork(1)).then(finish(1))
       .expect(runs(1, 4) and not(oldestFirst) and not(invariant))
 
+  run fifoWhenLifoViolatesTest =
+    initHoldingConfig(FifoWhenLifo, 2, true, false).then(fork(1)).then(fork(1)).then(finish(1))
+      .expect(runs(1, 3) and not(oldestFirst) and not(invariant))
+
+  run eagerStartViolatesTest =
+    initHolding(EagerStart, 0).expect(count(s, Asleep) == 2 and not(lazyStart) and not(invariant))
+
+  run noIdleExpiryViolatesTest =
+    initHoldingConfig(NoIdleExpiry, 1, false, true).then(finish(1)).then(idleTimeout(1))
+      .expect(count(s, Asleep) == 1 and not(idleExpires) and not(invariant))
+
   run missLocalWakeViolatesTest =
     initHolding(MissLocalWake, 1).then(fork(1))
-      .expect(count(s, Asleep) == 1 and pending == 1 and not(workVisible) and not(invariant))
+      .expect(count(s, Gone) == 1 and pending == 1 and not(workVisible) and not(invariant))
 
   run oneSignalViolatesTest =
     initHolding(OneSignal, 0).then(submit).then(submit).then(wake(1))
-      .expect(count(s, Asleep) == 1 and pending == 1 and not(workVisible) and not(invariant))
+      .expect(count(s, Gone) == 1 and pending == 1 and not(workVisible) and not(invariant))
 
   run duplicateWakeViolatesTest =
     initHolding(DuplicateWake, 1).then(fork(1)).then(finish(1)).then(finish(1)).then(submit)
@@ -438,12 +557,12 @@ module std_fork_join_executor {
       .expect(count(s, Gone) == 1 and not(workersStay) and not(invariant))
 
   run countEndedViolatesTest =
-    initHolding(CountEnded, 1).then(closePool).then(wake(2))
+    initHolding(CountEnded, 1).then(closePool)
       .expect(isAtFullThrottle(s) and count(s, Gone) == 1 and not(fullWhenNobodyIsFree) and not(invariant))
 
   run oneBusyIsFullViolatesTest =
     initHolding(OneBusyIsFull, 1)
-      .expect(isAtFullThrottle(s) and count(s, Asleep) == 1 and not(fullWhenNobodyIsFree) and not(invariant))
+      .expect(isAtFullThrottle(s) and count(s, Gone) == 1 and not(fullWhenNobodyIsFree) and not(invariant))
 }
 
 // The replay runs one input and then lets every signalled worker answer: the
@@ -454,13 +573,23 @@ module std_fork_join_executor_replay {
   import std_fork_join_executor.*
 
   // `hold0` to `hold2` name the start for the driver.
-  action hold0(mode: Mode): bool = initHolding(mode, 0)
-  action hold1(mode: Mode): bool = initHolding(mode, 1)
-  action hold2(mode: Mode): bool = initHolding(mode, 2)
-  action startMode(mode: Mode): bool = any { hold0(mode), hold1(mode), hold2(mode) }
+  action hold0(mode: Mode, lifo: bool, expires: bool): bool = initHoldingConfig(mode, 0, lifo, expires)
+  action hold1(mode: Mode, lifo: bool, expires: bool): bool = initHoldingConfig(mode, 1, lifo, expires)
+  action hold2(mode: Mode, lifo: bool, expires: bool): bool = initHoldingConfig(mode, 2, lifo, expires)
+  action startConfig(mode: Mode, lifo: bool, expires: bool): bool =
+    any { hold0(mode, lifo, expires), hold1(mode, lifo, expires), hold2(mode, lifo, expires) }
+  action startMode(mode: Mode): bool = startConfig(mode, false, false)
 
-  action start = startMode(Fixed)
-  action startLifo = startMode(Lifo)
+  action start = startConfig(Fixed, false, false)
+  action startLifoPool = startConfig(Fixed, true, false)
+  action startExpiringPool = {
+    nondet lifo = Set(false, true).oneOf()
+    startConfig(Fixed, lifo, true)
+  }
+  action startLifo = startConfig(Lifo, false, false)
+  action startFifoWhenLifo = startConfig(FifoWhenLifo, true, false)
+  action startEagerStart = startConfig(EagerStart, false, false)
+  action startNoIdleExpiry = startConfig(NoIdleExpiry, false, true)
   action startMissLocalWake = startMode(MissLocalWake)
   action startOneSignal = startMode(OneSignal)
   action startDuplicateWake = startMode(DuplicateWake)
@@ -475,27 +604,40 @@ module std_fork_join_executor_replay {
 
   pure def answer(st: State, w: int): State =
     if (st.workers.get(w).phase == Signalled) taken(st, w) else st
+  pure def expireIdle(st: State, w: int): State =
+    if (st.expires and not(st.closed) and pendingOf(st) == 0 and st.workers.get(w).phase == Asleep)
+      expired(st, w)
+    else st
   pure def settle(st: State): State =
-    val settled = answer(answer(st, 1), 2)
+    val answered = answer(answer(st, 1), 2)
+    val settled = expireIdle(expireIdle(answered, 1), 2)
     { ...settled, full: isAtFullThrottle(settled) }
 
   // Which of two sleeping threads wakes is the platform's choice. The replay
-  // cannot tell them apart unless one of them replaced a panicked thread.
+  // cannot tell them apart unless one of them replaced a panicked thread or has
+  // not run a task yet.
   def sleepersAlike: bool =
-    s.workers.get(1).phase != Asleep or s.workers.get(2).phase != Asleep
-      or s.workers.get(1).renewed == s.workers.get(2).renewed
+    s.mode == EagerStart
+      or s.workers.get(1).phase != Asleep or s.workers.get(2).phase != Asleep
+      or (s.workers.get(1).renewed == s.workers.get(2).renewed
+          and s.workers.get(1).hasRun and s.workers.get(2).hasRun)
 
   action replaySubmit = all { not(s.dropped), sleepersAlike, s.next < 12, s' = settle(enqueue(s, 0)) }
-  // Two tasks arrive before a woken worker answers.
+  // Two tasks arrive before a woken worker answers. Avoid bursting across one
+  // renewed sleeper and one unstarted worker, where OS scheduling decides which
+  // thread claims the older task.
   action replayBurst = all {
-    not(s.dropped), sleepersAlike, s.next < 12,
+    not(s.dropped), sleepersAlike,
+    count(s, Held) > 0 or s.workers.get(1).renewed == s.workers.get(2).renewed,
+    s.next < 12,
     s' = settle(enqueue(enqueue(s, 0), 0)),
   }
   action replayFork(w: int): bool = all {
     not(s.dropped), held(w), s.next < 12, s' = settle(enqueue(s, w)),
   }
   action replayRepeat(w: int): bool = all {
-    not(s.dropped), held(w), s.next < 12, count(s, Asleep) == 0, s' = settle(taken(enqueue(s, w), w)),
+    not(s.dropped), held(w), s.next < 12, count(s, Asleep) == 0, count(s, Gone) == 0,
+    s' = settle(taken(enqueue(s, w), w)),
   }
   action replayFinish(w: int): bool = all { held(w), s' = settle(taken(s, w)) }
   action replayPanic(w: int): bool = all { held(w), s' = settle(panicked(s, w)) }

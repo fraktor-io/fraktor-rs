@@ -54,13 +54,13 @@ use std::{
   time::{Duration, Instant},
 };
 
-use fraktor_actor_adaptor_std::thread_pool::ForkJoinExecutorFactory;
-use fraktor_actor_port::{DispatcherExecutor, DispatcherExecutorFactory, Runnable};
+use fraktor_actor_adaptor_std::thread_pool::{ForkJoinConfig, ForkJoinExecutor};
+use fraktor_actor_port::{executor::TaskPeekingMode, DispatcherExecutor, Runnable};
 use quint_connect::{
   runner::{run_test, Config, RunConfig},
   Config as DriverConfig, Driver, Result, State, Step,
 };
-use serde::{Deserialize, Deserializer};
+use serde::{de::DeserializeOwned, Deserialize, Deserializer};
 
 mod test_support;
 use test_support::dilated;
@@ -73,6 +73,10 @@ const STEPS: usize = 14;
 const WORKERS: usize = 2;
 /// How long the real pool gets to reach the state the model settles in.
 const SETTLE_LIMIT: Duration = Duration::from_secs(5);
+/// Keep-alive time for expiring replay walks.
+const SHORT: Duration = Duration::from_millis(2);
+/// Keep-alive time for non-expiring replay walks.
+const LONG: Duration = Duration::from_secs(3600);
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 struct Observed {
@@ -80,6 +84,10 @@ struct Observed {
   running: BTreeMap<i64, i64>,
   /// The workers whose running thread replaced a panicked one.
   renewed: BTreeSet<i64>,
+  /// Live threads that have run at least one task and have not ended.
+  live: usize,
+  /// Highest thread number (`<n>` in `<name>-<n>`) that has run a task so far.
+  max_thread: usize,
   waiting: i64,
   rejected: i64,
   ended: bool,
@@ -88,17 +96,21 @@ struct Observed {
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct ModelWorker {
   task: i64,
   local: Vec<i64>,
   renewed: bool,
+  has_run: bool,
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct ModelState {
   workers: BTreeMap<i64, ModelWorker>,
   outside: Vec<i64>,
   rejected: i64,
+  max_ran_thread: usize,
   closed: bool,
   dropped: bool,
   full: bool,
@@ -108,9 +120,12 @@ impl From<ModelState> for Observed {
   fn from(model: ModelState) -> Self {
     let busy = || model.workers.iter().filter(|(_, worker)| worker.task != 0);
     let waiting = model.outside.len() + model.workers.values().map(|worker| worker.local.len()).sum::<usize>();
+    let live = model.workers.values().filter(|worker| worker.has_run).count();
     Self {
       running: busy().map(|(id, worker)| (*id, worker.task)).collect(),
       renewed: busy().filter(|(_, worker)| worker.renewed).map(|(id, _)| *id).collect(),
+      live,
+      max_thread: model.max_ran_thread,
       waiting: i64::try_from(waiting).expect("the tasks that wait fit i64"),
       rejected: model.rejected,
       ended: model.closed && busy().next().is_none(),
@@ -128,6 +143,7 @@ enum Command {
 enum Event {
   Started { task: i64, thread: String, commands: Sender<Command> },
   Submitted(bool),
+  Returned,
   Ended,
 }
 
@@ -164,7 +180,10 @@ fn hold(task: i64, events: &Sender<Event>) {
         drop(pool);
         events.send(Event::Submitted(taken)).unwrap_or(());
       },
-      | Command::Return => return,
+      | Command::Return => {
+        events.send(Event::Returned).unwrap_or(());
+        return;
+      },
       // Unwinds like a panic without the hook's message.
       | Command::Panic => resume_unwind(Box::new("replayed panic")),
     }
@@ -181,15 +200,26 @@ fn thread_number(thread: &str) -> Option<usize> {
   thread.rsplit('-').next().and_then(|digits| digits.parse::<usize>().ok())
 }
 
+fn pick_opt<T: DeserializeOwned>(step: &Step, name: &str) -> Option<T> {
+  step.nondet_picks.get(name).and_then(|picked| T::deserialize(picked.clone()).ok())
+}
+
 struct Replay {
+  default_lifo: bool,
+  expires: bool,
   pool: Option<Arc<dyn DispatcherExecutor>>,
   events: Receiver<Event>,
   sender: Sender<Event>,
   held: BTreeMap<i64, HeldTask>,
   threads: BTreeSet<String>,
   next_thread_number: usize,
+  max_ran_thread: usize,
   renewed_threads: BTreeSet<usize>,
   ended_threads: usize,
+  panics: usize,
+  returns: usize,
+  returned: usize,
+  wait_replacement_expire: bool,
   next: i64,
   started: i64,
   rejected: i64,
@@ -198,18 +228,32 @@ struct Replay {
 
 impl Replay {
   fn new() -> Self {
+    Self::with_options(false, false)
+  }
+
+  fn with_options(lifo: bool, expires: bool) -> Self {
     let (sender, events) = channel();
-    let factory = ForkJoinExecutorFactory::new(NonZeroUsize::new(WORKERS).expect("two workers"));
-    assert_eq!(factory.threads().get(), WORKERS);
+    let mode = if lifo { TaskPeekingMode::Lifo } else { TaskPeekingMode::Fifo };
+    let keep_alive = if expires { SHORT } else { LONG };
+    let config = ForkJoinConfig::new(NonZeroUsize::new(WORKERS).expect("two workers"))
+      .with_task_peeking_mode(mode)
+      .with_keep_alive_time(keep_alive);
     Self {
-      pool: Some(Arc::from(factory.create("mbt-fork-join"))),
+      default_lifo: lifo,
+      expires,
+      pool: Some(Arc::new(ForkJoinExecutor::with_config("mbt-fork-join", config))),
       events,
       sender,
       held: BTreeMap::new(),
       threads: BTreeSet::new(),
       next_thread_number: 1,
+      max_ran_thread: 0,
       renewed_threads: BTreeSet::new(),
       ended_threads: 0,
+      panics: 0,
+      returns: 0,
+      returned: 0,
+      wait_replacement_expire: false,
       next: 1,
       started: 0,
       rejected: 0,
@@ -247,7 +291,7 @@ impl Replay {
 
   fn submit_inside(&mut self, worker: i64) -> Result {
     self.command(worker, Command::Submit(self.pool()?, self.next))?;
-    let mut started = Vec::new();
+    let mut started: Vec<HeldTask> = Vec::new();
     loop {
       match self.events.recv_timeout(dilated(SETTLE_LIMIT))? {
         | Event::Submitted(taken) => {
@@ -257,6 +301,7 @@ impl Replay {
         },
         // A sleeping worker may start the child before its parent reports.
         | Event::Started { task, thread, commands } => started.push(HeldTask { task, thread, commands }),
+        | Event::Returned => self.returned += 1,
         | Event::Ended => self.ended_threads += 1,
       }
     }
@@ -266,10 +311,18 @@ impl Replay {
     let is_panic = matches!(command, Command::Panic);
     self.command(worker, command)?;
     self.held.remove(&worker);
-    if is_panic && (!self.closed || self.waiting() > 0) {
-      let replacement = self.next_thread_number;
-      self.next_thread_number += 1;
-      self.renewed_threads.insert(replacement);
+    if is_panic {
+      self.panics += 1;
+      if !self.closed || self.waiting() > 0 {
+        let replacement = self.next_thread_number;
+        self.next_thread_number += 1;
+        self.renewed_threads.insert(replacement);
+        if self.expires && !self.closed && self.waiting() == 0 {
+          self.wait_replacement_expire = true;
+        }
+      }
+    } else {
+      self.returns += 1;
     }
     Ok(())
   }
@@ -282,6 +335,7 @@ impl Replay {
       self.started += 1;
       if let Some(number) = thread_number(&held.thread) {
         self.next_thread_number = self.next_thread_number.max(number + 1);
+        self.max_ran_thread = self.max_ran_thread.max(number);
       }
       self.threads.insert(held.thread.clone());
       let free = (1..).find(|worker| !self.held.contains_key(worker)).expect("a free worker number");
@@ -289,26 +343,51 @@ impl Replay {
     }
   }
 
-  /// Waits until the pool is as busy as its tasks allow, and until its threads
-  /// have ended once it is closed and has nothing left to run.
+  /// Waits until the pool is as busy as its tasks allow, until idle threads
+  /// expire when keep-alive expiry is enabled, and until all threads have ended
+  /// once it is closed and has nothing left to run.
   fn settle(&mut self) {
-    let mut started = Vec::new();
+    let mut started: Vec<HeldTask> = Vec::new();
+    let mut saw_return = false;
+    let mut saw_ended = false;
     loop {
       let running = self.held.len() + started.len();
       let waiting = usize::try_from(self.waiting()).unwrap_or(0).saturating_sub(started.len());
-      let ending = self.closed && running == 0 && waiting == 0 && self.ended_threads < self.threads.len();
-      if !ending && (waiting == 0 || running >= WORKERS) {
+      let new_threads = started.iter().filter(|held| !self.threads.contains(&held.thread)).count();
+      let live_ran = (self.threads.len() + new_threads).saturating_sub(self.ended_threads);
+      let ending =
+        self.ended_threads < self.panics || ((self.closed || self.expires) && waiting == 0 && live_ran > running);
+      let returning = self.returned < self.returns;
+      if !ending && !returning && (waiting == 0 || running >= WORKERS) {
         break;
       }
       match self.events.recv_timeout(dilated(SETTLE_LIMIT)) {
         | Ok(Event::Started { task, thread, commands }) => started.push(HeldTask { task, thread, commands }),
-        | Ok(Event::Ended) => self.ended_threads += 1,
+        | Ok(Event::Returned) => {
+          self.returned += 1;
+          saw_return = true;
+        },
+        | Ok(Event::Ended) => {
+          self.ended_threads += 1;
+          saw_ended = true;
+        },
         | Ok(Event::Submitted(_)) => {},
         // The state that differs from the model is reported by the caller.
         | Err(_) => break,
       }
     }
     self.bind(started);
+    if (saw_return || saw_ended) && !self.closed && !self.expires && self.waiting() == 0 && self.held.len() < WORKERS {
+      // Allow the returning or replacement worker thread to enter `fall_asleep`.
+      thread::sleep(dilated(Duration::from_millis(2)));
+    }
+    if self.wait_replacement_expire {
+      self.wait_replacement_expire = false;
+      thread::sleep(dilated(SHORT * 10));
+      while let Ok(Event::Ended) = self.events.try_recv() {
+        self.ended_threads += 1;
+      }
+    }
   }
 
   /// Asks the pool whether it is full. A worker whose task has ended counts as
@@ -328,8 +407,10 @@ impl Replay {
     Ok(())
   }
 
-  fn start(&mut self, held: usize) -> Result {
-    *self = Self::new();
+  fn start(&mut self, held: usize, lifo: bool) -> Result {
+    let (default_lifo, expires) = (self.default_lifo, self.expires);
+    *self = Self::with_options(lifo, expires);
+    self.default_lifo = default_lifo;
     for _ in 0..held {
       self.submit_outside()?;
       self.settle();
@@ -338,10 +419,11 @@ impl Replay {
   }
 
   fn apply(&mut self, step: &Step) -> Result {
+    let lifo = pick_opt::<bool>(step, "lifo").unwrap_or(self.default_lifo);
     match step.action_taken.as_str() {
-      | "hold0" => self.start(0)?,
-      | "hold1" => self.start(1)?,
-      | "hold2" => self.start(2)?,
+      | "hold0" => self.start(0, lifo)?,
+      | "hold1" => self.start(1, lifo)?,
+      | "hold2" => self.start(2, lifo)?,
       | "replaySubmit" => self.submit_outside()?,
       | "replayBurst" => {
         self.submit_outside()?;
@@ -378,6 +460,8 @@ impl Replay {
         .filter(|(_, held)| thread_number(&held.thread).is_some_and(|number| self.renewed_threads.contains(&number)))
         .map(|(worker, _)| *worker)
         .collect(),
+      live: self.threads.len().saturating_sub(self.ended_threads),
+      max_thread: self.max_ran_thread,
       waiting: self.waiting(),
       rejected: self.rejected,
       ended: self.closed && self.held.is_empty() && self.ended_threads == self.threads.len(),
@@ -478,10 +562,10 @@ impl Driver for ForkJoinDriver {
 
 /// Replays every walk of the model from `init` with `step`. Returns the first
 /// divergence of each walk that has one.
-fn replay(name: &str, init: &str, step: &str) -> Vec<Divergence> {
+fn replay(name: &str, init: &str, step: &str, lifo: bool, expires: bool) -> Vec<Divergence> {
   let seed = env::var("QUINT_SEED").ok().filter(|seed| !seed.is_empty()).unwrap_or_else(|| SEED.to_owned());
   let watch = Rc::new(RefCell::new(Watch::default()));
-  let driver = ForkJoinDriver { replay: Replay::new(), watch: Rc::clone(&watch) };
+  let driver = ForkJoinDriver { replay: Replay::with_options(lifo, expires), watch: Rc::clone(&watch) };
   let config = Config {
     test_name: name.to_owned(),
     gen_config: RunConfig {
@@ -501,9 +585,17 @@ fn replay(name: &str, init: &str, step: &str) -> Vec<Divergence> {
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn std_fork_join_executor_matches_quint_spec() {
-  for step in ["replayStep", "replayBusyStep", "replayPanicStep"] {
-    let found = replay(step, "start", step);
-    assert!(found.is_empty(), "the executor left the model of {step}: {found:#?}");
+  let runs = [
+    ("fifo-step", "start", "replayStep", false, false),
+    ("fifo-busy", "start", "replayBusyStep", false, false),
+    ("fifo-panic", "start", "replayPanicStep", false, false),
+    ("lifo-step", "startLifoPool", "replayStep", true, false),
+    ("lifo-busy", "startLifoPool", "replayBusyStep", true, false),
+    ("expiring-step", "startExpiringPool", "replayStep", false, true),
+  ];
+  for (name, init, step, lifo, expires) in runs {
+    let found = replay(name, init, step, lifo, expires);
+    assert!(found.is_empty(), "the executor left the model of {name} ({init}/{step}): {found:#?}");
   }
 }
 
@@ -511,6 +603,33 @@ fn std_fork_join_executor_matches_quint_spec() {
 fn runs_a_younger_task(model: &Observed, real: &Observed) -> bool {
   model.running.keys().eq(real.running.keys())
     && model.running.iter().zip(&real.running).any(|((_, model), (_, real))| model > real)
+}
+
+/// The one worker whose task differs runs an older task in the model (FIFO when LIFO was requested).
+fn runs_an_older_task(model: &Observed, real: &Observed) -> bool {
+  model.running.keys().eq(real.running.keys())
+    && model.running.iter().zip(&real.running).any(|((_, model), (_, real))| model < real)
+}
+
+/// An idle worker stayed alive in the model after the real thread expired.
+fn idle_worker_did_not_expire(model: &Observed, real: &Observed) -> bool {
+  model.live > real.live && model.running == real.running
+}
+
+/// The model reused a worker thread that already expired and restarted in the real pool.
+fn reused_expired_thread(model: &Observed, real: &Observed) -> bool {
+  model.max_thread < real.max_thread && model.running == real.running
+}
+
+/// Eager startup consumed an extra thread number before a second worker was needed.
+fn consumed_extra_thread_number(model: &Observed, real: &Observed) -> bool {
+  model.max_thread > real.max_thread && model.running == real.running
+}
+
+/// The model abandoned a panicked worker instead of replacing it, so the next task
+/// runs on a non-renewed worker while the real pool runs it on the replacement.
+fn not_renewed_after_panic(model: &Observed, real: &Observed) -> bool {
+  model.running == real.running && model.renewed.is_empty() && !real.renewed.is_empty()
 }
 
 /// The model leaves one more task waiting, and one worker fewer runs.
@@ -557,6 +676,8 @@ impl Way {
 struct Mutant {
   init: &'static str,
   step: &'static str,
+  lifo: bool,
+  expires: bool,
   ways: &'static [Way],
 }
 
@@ -582,15 +703,59 @@ const MUTANTS: &[Mutant] = &[
   Mutant {
     init: "startLifo",
     step: "replayStep",
+    lifo: false,
+    expires: false,
     ways: &[Way {
       actions: CLAIMS,
       differs: runs_a_younger_task,
-      why: "The worker claims the newest task of its own queue.",
+      why: "The worker claims the newest task of its own queue when FIFO was requested.",
     }],
+  },
+  Mutant {
+    init: "startFifoWhenLifo",
+    step: "replayBusyStep",
+    lifo: true,
+    expires: false,
+    ways: &[Way {
+      actions: &["repeat1", "finish1"],
+      differs: runs_an_older_task,
+      why: "The worker claims the oldest task of its own queue when LIFO was requested.",
+    }],
+  },
+  Mutant {
+    init: "startEagerStart",
+    step: "replayPanicStep",
+    lifo: false,
+    expires: false,
+    ways: &[Way {
+      actions: &["panic1", "replaySubmit"],
+      differs: consumed_extra_thread_number,
+      why: "Eager startup consumed thread numbers before a second worker was needed.",
+    }],
+  },
+  Mutant {
+    init: "startNoIdleExpiry",
+    step: "replayStep",
+    lifo: false,
+    expires: true,
+    ways: &[
+      Way {
+        actions: &["finish1", "finish2"],
+        differs: idle_worker_did_not_expire,
+        why: "An idle worker stays alive in the model after the real thread expired.",
+      },
+      Way {
+        actions: SUBMISSIONS,
+        differs: reused_expired_thread,
+        why: "The model reused a worker thread that already expired and restarted in the real pool.",
+      },
+    ],
   },
   Mutant {
     init: "startMissLocalWake",
     step: "replayStep",
+    lifo: false,
+    expires: false,
     ways: &[Way {
       actions: &["fork1", "fork2"],
       differs: strands_a_task,
@@ -600,6 +765,8 @@ const MUTANTS: &[Mutant] = &[
   Mutant {
     init: "startOneSignal",
     step: "replayStep",
+    lifo: false,
+    expires: false,
     ways: &[Way {
       actions: &["replayBurst"],
       differs: strands_a_task,
@@ -609,6 +776,8 @@ const MUTANTS: &[Mutant] = &[
   Mutant {
     init: "startIgnoreCap",
     step: "replayBusyStep",
+    lifo: false,
+    expires: false,
     ways: &[Way {
       actions: &["repeat1"],
       differs: runs_a_younger_task,
@@ -618,6 +787,8 @@ const MUTANTS: &[Mutant] = &[
   Mutant {
     init: "startIgnorePeers",
     step: "replayBusyStep",
+    lifo: false,
+    expires: false,
     ways: &[Way {
       actions: &["repeat1", "finish1"],
       differs: runs_a_younger_task,
@@ -627,6 +798,8 @@ const MUTANTS: &[Mutant] = &[
   Mutant {
     init: "startDiscard",
     step: "replayStep",
+    lifo: false,
+    expires: false,
     ways: &[Way {
       actions: &["replayClose", "replayDrop"],
       differs: loses_waiting_tasks,
@@ -636,6 +809,8 @@ const MUTANTS: &[Mutant] = &[
   Mutant {
     init: "startAcceptLate",
     step: "replayStep",
+    lifo: false,
+    expires: false,
     ways: &[Way {
       actions: SUBMISSIONS,
       differs: takes_a_late_task,
@@ -645,6 +820,8 @@ const MUTANTS: &[Mutant] = &[
   Mutant {
     init: "startLeaveEarly",
     step: "replayStep",
+    lifo: false,
+    expires: false,
     ways: &[Way {
       actions: CLAIMS,
       differs: strands_a_task,
@@ -654,6 +831,8 @@ const MUTANTS: &[Mutant] = &[
   Mutant {
     init: "startAbandon",
     step: "replayPanicStep",
+    lifo: false,
+    expires: false,
     ways: &[
       Way {
         actions: &["panic1", "replaySubmit"],
@@ -666,20 +845,29 @@ const MUTANTS: &[Mutant] = &[
         why: "Only the number differs: worker 1 is gone in the model, and the replay gives the task the lowest free number, \
               whichever thread runs it.",
       },
+      Way {
+        actions: &["replaySubmit"],
+        differs: not_renewed_after_panic,
+        why: "The panicked worker was abandoned instead of replaced, so the next task runs without a renewed thread.",
+      },
     ],
   },
   Mutant {
     init: "startCountEnded",
     step: "replayStep",
+    lifo: false,
+    expires: false,
     ways: &[Way {
-      actions: &["replayClose", "repeat1", "repeat2", "finish1", "finish2", "panic1", "panic2"],
+      actions: &["hold0", "hold1", "replayClose", "repeat1", "repeat2", "finish1", "finish2", "panic1", "panic2"],
       differs: is_full_beside_a_free_worker,
-      why: "A worker that ended after the shutdown counts as active.",
+      why: "A worker that is unstarted or ended counts as active.",
     }],
   },
   Mutant {
     init: "startOneBusyIsFull",
     step: "replayStep",
+    lifo: false,
+    expires: false,
     ways: &[Way {
       actions: &["hold1", "replaySubmit", "repeat1", "repeat2", "finish1", "finish2", "panic1", "panic2"],
       differs: is_full_beside_a_free_worker,
@@ -692,7 +880,7 @@ const MUTANTS: &[Mutant] = &[
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn std_fork_join_executor_rejects_each_mutant() {
   for mutant in MUTANTS {
-    let found = replay(mutant.init, mutant.init, mutant.step);
+    let found = replay(mutant.init, mutant.init, mutant.step, mutant.lifo, mutant.expires);
     assert_eq!(mutant.judge(&found), Ok(()));
   }
 }
@@ -778,7 +966,7 @@ fn a_broken_model_that_never_diverges_is_reported() {
 #[test]
 fn lazy_spawn_after_early_panic_tracks_renewed_slot_accurately() {
   let mut replay = Replay::new();
-  replay.start(1).unwrap();
+  replay.start(1, false).unwrap();
   assert!(replay.observe().renewed.is_empty());
 
   // Slot 0 panics before slot 1 has ever spawned: replacement gets thread 2.
