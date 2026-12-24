@@ -486,6 +486,25 @@ fn the_typed_default_mailbox_is_a_builtin_single_consumer_unbounded_mailbox() {
   assert!(overridden_kind.semantics().satisfies(&MailboxRequirement::MultipleConsumer));
 }
 
+// stream's `reference.conf:28-30` defines `pekko.stream.materializer.mailbox`
+// as a `SingleConsumerOnlyUnboundedMailbox`.
+#[test]
+fn the_stream_materializer_mailbox_is_a_builtin_single_consumer_unbounded_mailbox() {
+  let settings = DispatchSettings::new();
+  let id = "pekko.stream.materializer.mailbox";
+  assert_eq!(settings.resolve_mailbox(id), Ok(Some(MailboxDefinition::default())));
+  let kind = settings.mailbox_kind(id).expect("built-in stream materializer mailbox");
+  assert!(matches!(kind, MailboxKind::SingleConsumerOnlyUnboundedMailbox));
+  assert!(kind.semantics().satisfies(&MailboxRequirement::Semantics(MailboxSemantics::Unbounded)));
+  assert!(!kind.semantics().satisfies(&MailboxRequirement::MultipleConsumer));
+
+  let mut overridden = DispatchSettings::new();
+  overridden.set_mailbox_kind(id, MailboxKind::Unbounded);
+  let overridden_kind = overridden.mailbox_kind(id).expect("overridden stream materializer mailbox");
+  assert!(matches!(overridden_kind, MailboxKind::Unbounded));
+  assert!(overridden_kind.semantics().satisfies(&MailboxRequirement::MultipleConsumer));
+}
+
 #[test]
 fn single_consumer_mailbox_types_match_pekko_queue_markers() {
   let settings = DispatchSettings::new();
