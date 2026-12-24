@@ -488,8 +488,8 @@ impl<M> PersistentActor<M> {
   /// Handles a snapshot save completion and emits the deletion that retention asks for next.
   ///
   /// A snapshot that [`Self::snapshot_recommended`] did not ask for deletes nothing
-  /// (`Running.scala:918-946`). A failed save deletes nothing either, and retention waits for the next
-  /// period (`Running.scala:948-954`).
+  /// (`Running.scala:918-946`). For a failed save, retention deletes nothing and waits for the next
+  /// period (`Running.scala:950-954`). The host of the store deletes the snapshot itself (`SnapshotStore.scala:80-84`).
   ///
   /// With `delete_events_on_snapshot`, the deletion is [`PersistenceCommand::DeleteMessages`]. Report its
   /// result to [`Self::on_messages_deleted`], which then deletes the older snapshots. Otherwise, it is

@@ -1743,6 +1743,7 @@
   },
   "persistence-adaptor-tokio-supervisor": {
     "mbt": [
+      "persistence-failed-snapshot-save",
       "persistence-supervised-runtime-stop",
       "persistence-supervised-overlap",
       "persistence-tokio-driver"
@@ -1752,6 +1753,7 @@
       "crates/persistence/adaptor-tokio/tests/plugin_tck_and_supervision_spec.rs#tokio_task_supervisor_proves_single_terminal_result_and_fences_stale_replies"
     ],
     "quint": [
+      "crates/persistence/adaptor-tokio/specs/persistence_failed_snapshot_save.qnt#invariant",
       "crates/persistence/adaptor-tokio/specs/persistence_supervised_runtime_stop.qnt#invariant",
       "crates/persistence/adaptor-tokio/specs/persistence_supervised_overlap.qnt#invariant",
       "crates/persistence/adaptor-tokio/specs/persistence_tokio_driver.qnt#invariant"
