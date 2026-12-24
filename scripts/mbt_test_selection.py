@@ -42,9 +42,8 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import mbt_registry
-from mbt_test_selection_build import run_isolated_tests, test_binaries
-from mbt_test_sharding import owned_by_shard, parse_shard, parse_unit_owners, shard_items
-from mbt_test_sharding import sharded_command as build_sharded_command
+from mbt_test_selection_build import test_binaries
+from mbt_test_sharding import owned_by_shard, parse_shard, parse_unit_owners
 
 ROOT = Path(__file__).resolve().parents[1]
 COLLECTING_JOBS = ("check", "quint", "no-std-reentry", "kernel-no-std")
@@ -250,11 +249,6 @@ def test_name(cargo_args):
     return None
 
 
-def sharded_command(command, selected):
-    cargo_args, libtest_args = split_command(command)
-    return build_sharded_command(cargo_args, libtest_args, selected, CARGO_VALUE_OPTIONS)
-
-
 def split_command(command):
     if command[:2] != ["cargo", "test"]:
         raise ValueError("run は `cargo test ...` の形のコマンドだけを包む")
@@ -286,7 +280,7 @@ def listed(executable, cwd, *args):
     return sorted(line[: -len(": test")] for line in output.splitlines() if line.endswith(": test"))
 
 
-def list_binary(message, libtest_args, root, shard=None):
+def list_binary(message, libtest_args, root):
     manifest = Path(message["manifest_path"])
     target = message["target"]["name"]
     try:
@@ -312,7 +306,7 @@ def list_binary(message, libtest_args, root, shard=None):
         selected = sorted(set(filtered) & set(ignored))
     else:
         selected = filtered
-    entry = {
+    return {
         **binary,
         "listed": True,
         "mode": mode,
@@ -320,31 +314,22 @@ def list_binary(message, libtest_args, root, shard=None):
         "ignored": ignored,
         "selected": selected,
     }
-    if shard is not None:
-        entry["shard"] = list(shard)
-        entry["shard_pool"] = selected
-        entry["selected"] = shard_items(selected, shard)
-    return entry
 
 
-def collect(command, root, shard=None, *, targets=None):
+def collect(command, root):
     cargo_args, libtest_args = split_command(command)
     try:
         try:
             artifacts = test_binaries(cargo_args)
         except subprocess.CalledProcessError as error:
             return [], f"CalledProcessError: {error}", error.returncode
-        binaries = [list_binary(message, libtest_args, root, shard=shard) for message in artifacts]
-        if targets is not None:
-            targets.extend((m["executable"], Path(m["manifest_path"]).parent, b) for m, b in zip(artifacts, binaries))
-        return binaries, None, 0
+        return [list_binary(message, libtest_args, root) for message in artifacts], None, 0
     except (OSError, ValueError, KeyError, subprocess.CalledProcessError, tomllib.TOMLDecodeError) as error:
         return [], f"{type(error).__name__}: {error}", 0
 
 
-def run(job, step, directory, command, root, shard=None, unit_owners=None):
-    targets = []
-    binaries, error, build_status = collect(command, root, shard=shard, targets=targets)
+def run(job, step, directory, command, root):
+    binaries, error, build_status = collect(command, root)
     if error:
         print(
             f"::error::MBT test selection: the list of `{' '.join(command)}` in step `{step}` failed: {error}",
@@ -352,21 +337,10 @@ def run(job, step, directory, command, root, shard=None, unit_owners=None):
         )
     Path(directory).mkdir(parents=True, exist_ok=True)
     record = {"job": job, "step": step, "command": command, "error": error, "binaries": binaries}
-    if shard is not None:
-        record["shard"] = list(shard)
-    if unit_owners:
-        record["unit_owners"] = dict(unit_owners)
     handle, path = tempfile.mkstemp(dir=directory, suffix=".json")
     with os.fdopen(handle, "w", encoding="utf-8") as file:
         json.dump(record, file)
     sys.stdout.flush()
-    if os.environ.get("FRAKTOR_MBT_TRACE_EVIDENCE") and not error:
-        return run_isolated_tests(targets, split_command(command)[1])
-    if shard is not None and not error:
-        selected = sorted({test for binary in binaries if binary.get("listed") for test in binary["selected"]})
-        if not selected:
-            return 0
-        return subprocess.run(sharded_command(command, selected)).returncode
     return subprocess.run(command).returncode or build_status
 
 
@@ -383,13 +357,6 @@ def main(argv=None):
     commands = parser.add_subparsers(dest="action", required=True)
     run_parser = commands.add_parser("run", help="list what a cargo test command selects, then run it")
     run_parser.add_argument("--step", required=True, help="name of the CI step")
-    run_parser.add_argument("--shard", help="run only shard K/N of the selected tests")
-    run_parser.add_argument(
-        "--unit-owner",
-        action="append",
-        dest="unit_owners",
-        help="record unsharded unit ownership as UNIT=SHARD in the list file (repeatable)",
-    )
     run_parser.add_argument("command", nargs=argparse.REMAINDER, help="-- cargo test ...")
     check_parser = commands.add_parser("check", help="fail when a required replay of the job is not selected")
     check_parser.add_argument(
@@ -409,14 +376,14 @@ def main(argv=None):
     args = parser.parse_args(argv)
     if not args.job or args.lists is None:
         parser.error("--job and --lists are required outside GitHub Actions")
-    try:
-        shard = parse_shard(args.shard) if args.shard else None
-        unit_owners = parse_unit_owners(getattr(args, "unit_owners", None))
-    except ValueError as error:
-        parser.error(str(error))
     if args.action == "run":
         command = args.command[1:] if args.command[:1] == ["--"] else args.command
-        return run(args.job, args.step, args.lists, command, args.root, shard=shard, unit_owners=unit_owners)
+        return run(args.job, args.step, args.lists, command, args.root)
+    try:
+        shard = parse_shard(args.shard) if args.shard else None
+        unit_owners = parse_unit_owners(args.unit_owners)
+    except ValueError as error:
+        parser.error(str(error))
     try:
         failures, known, selected = check(
             args.root, args.job, args.lists, args.packages, shard=shard, unit_owners=unit_owners, scope=args.scope

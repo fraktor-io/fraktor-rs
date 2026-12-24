@@ -45,6 +45,7 @@ mod public_api_coverage;
 mod quint_fixtures;
 mod quint_net;
 mod quint_shards;
+mod replay_pool;
 mod retry_backoff;
 mod scope_select;
 mod script_tree;
@@ -289,6 +290,9 @@ fn main() -> ExitCode {
   }
   if args.first().is_some_and(|s| s == "quint-fixtures") {
     return quint_fixtures::execute(&args[1..]);
+  }
+  if args.first().is_some_and(|s| s == "replay-pool") {
+    return replay_pool::execute(&args[1..]);
   }
   if args.first().is_some_and(|s| s == "goal-complete-gate") {
     return goal_complete_gate::execute(&args[1..]);

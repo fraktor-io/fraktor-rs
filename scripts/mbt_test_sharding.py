@@ -4,8 +4,6 @@
 
 from __future__ import annotations
 
-LIBTEST_VALUE_OPTIONS = {"--logfile", "--test-threads", "--skip", "--color", "--format", "-Z", "--shuffle-seed"}
-
 
 def parse_shard(spec: str) -> tuple[int, int]:
     parts = spec.split("/")
@@ -15,11 +13,6 @@ def parse_shard(spec: str) -> tuple[int, int]:
     if shards < 1 or not 1 <= shard <= shards:
         raise ValueError(f"invalid shard `{spec}`; expected K/N with 1 <= K <= N")
     return shard, shards
-
-
-def shard_items(items: list[str], shard: tuple[int, int]) -> list[str]:
-    current, total = shard
-    return [item for index, item in enumerate(sorted(items)) if (index % total) + 1 == current]
 
 
 def parse_unit_owners(values: list[str] | None) -> dict[str, int]:
@@ -63,44 +56,3 @@ def shard_context(lists: list[dict]) -> tuple[tuple[int, int] | None, dict[str, 
                     shard = (int(binary["shard"][0]), int(binary["shard"][1]))
                     break
     return shard, owners
-
-
-def strip_test_name(cargo_args: list[str], value_options: set[str]) -> list[str]:
-    """Return `cargo_args` without Cargo's positional TESTNAME argument."""
-    kept, removed = [], False
-    arguments = iter(cargo_args)
-    for argument in arguments:
-        if argument in value_options:
-            kept.append(argument)
-            value = next(arguments, None)
-            if value is not None:
-                kept.append(value)
-        elif not removed and not argument.startswith("-"):
-            removed = True
-        else:
-            kept.append(argument)
-    return kept
-
-
-def strip_libtest_filters(libtest_args: list[str]) -> list[str]:
-    """Return `libtest_args` without positional filters or `--exact`, preserving option values."""
-    kept: list[str] = []
-    arguments = iter(libtest_args)
-    for argument in arguments:
-        if argument == "--":
-            break
-        if argument == "--exact":
-            continue
-        if argument in LIBTEST_VALUE_OPTIONS:
-            kept.append(argument)
-            value = next(arguments, None)
-            if value is not None:
-                kept.append(value)
-        elif argument.startswith("-"):
-            kept.append(argument)
-    return kept
-
-
-def sharded_command(cargo_args: list[str], libtest_args: list[str], selected: list[str], value_options: set[str]):
-    flags = strip_libtest_filters(libtest_args)
-    return ["cargo", "test", *strip_test_name(cargo_args, value_options), "--", *flags, "--exact", *selected]

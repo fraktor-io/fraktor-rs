@@ -14,8 +14,8 @@ use workflows_domain::{contract::XTASK_TESTS_ELSEWHERE, LINTS, SINGLE, TESTS, TO
 
 #[path = "workflows/docs_deploy.rs"]
 mod docs_deploy;
-#[path = "workflows/quint_shard_tables.rs"]
-mod quint_shard_tables;
+#[path = "workflows/replay_pool.rs"]
+mod replay_pool;
 
 #[test]
 fn publish_requires_both_success_and_evidence() {
@@ -1073,12 +1073,8 @@ fn workflow_and_local_drift_are_rejected() {
     ),
     (
       ci,
-      "        run: PATH=\"$PWD/node_modules/.bin:$PATH\" python3 scripts/mbt_test_selection.py --job quint run --step \
-       \"Typed delivery MBT\" -- cargo test --locked -p fraktor-testkit-typed --test reliable_delivery_spec -- \
-       --ignored\n",
-      "        run: PATH=\"$PWD/node_modules/.bin:$PATH\" python3 scripts/mbt_test_selection.py --job quint run --step \
-       \"Typed delivery MBT\" -- cargo test --locked -p fraktor-testkit-typed --test reliable_delivery_spec -- \
-       --ignored || true\n",
+      "        run: PATH=\"$PWD/node_modules/.bin:$PATH\" cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- replay-pool\n",
+      "        run: PATH=\"$PWD/node_modules/.bin:$PATH\" cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- replay-pool || true\n",
       QUINT_CADENCE,
     ),
     (

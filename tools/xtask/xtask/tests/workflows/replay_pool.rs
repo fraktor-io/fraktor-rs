@@ -1,0 +1,198 @@
+// SPDX-License-Identifier: Apache-2.0
+//! `xtask replay-pool` with a `cargo` that builds nothing and test binaries that are shell scripts.
+use std::{
+  collections::BTreeSet,
+  env, fs,
+  os::unix::fs::PermissionsExt,
+  path::Path,
+  process::{Command, Output},
+};
+
+use serde_json::Value;
+use tempfile::TempDir;
+
+/// Names the package of `-p`, or `kernel` for `--manifest-path`, and prints its test binary.
+const CARGO: &str = r#"#!/bin/sh
+unit=kernel
+while [ $# -gt 0 ]; do
+  [ "$1" = -p ] && unit=$2
+  shift
+done
+echo "$unit" >> "$STUB/built"
+[ "$unit" = "$BROKEN_BUILD" ] && { echo 'error: it does not compile' >&2; exit 101; }
+mkdir -p "$STUB/repo/$unit"
+printf '[package]\nname = "%s"\n' "$unit" > "$STUB/repo/$unit/Cargo.toml"
+echo '{"reason":"build-script-executed"}'
+printf '{"reason":"compiler-artifact","profile":{"test":true},"executable":"%s","manifest_path":"%s","target":{"name":"%s","kind":["test"]}}\n' \
+  "$STUB/bin/libtest" "$STUB/repo/$unit/Cargo.toml" "$unit"
+"#;
+
+/// `a_plain_test` is not ignored. The last test of a package and each kernel test end only after a
+/// test of another package has started, which needs two processes at once.
+const LIBTEST: &str = r#"#!/bin/sh
+unit=$(basename "$PWD")
+case "$*" in
+  *--list*)
+    case "$*" in *--ignored*) ;; *) echo 'a_plain_test: test' ;; esac
+    for n in 0 1 2 3 4 5 6 7; do echo "${unit}_mbt_test::t$n: test"; done
+    exit 0 ;;
+esac
+echo "$3 $FRAKTOR_MBT_TEST_NAME $CARGO_MANIFEST_DIR $PWD $1 $2" >> "$STUB/ran"
+touch "$STUB/started-$unit"
+case "$3" in kernel_*|*::t7)
+  tries=0
+  until ls "$STUB" | grep '^started-' | grep -qvx "started-$unit"; do
+    tries=$((tries + 1))
+    [ $tries -gt 200 ] && { echo 'no other package started' >&2; exit 9; }
+    sleep 0.1
+  done ;;
+esac
+[ "$3" = "$BROKEN_TEST" ] && { echo 'the mutant was not rejected' >&2; exit 101; }
+exit 0
+"#;
+
+struct Stub(TempDir);
+
+impl Stub {
+  fn new() -> Self {
+    let stub = Self(tempfile::tempdir().unwrap());
+    fs::create_dir_all(stub.path().join("bin")).unwrap();
+    fs::create_dir_all(stub.path().join("repo")).unwrap();
+    for (name, text) in [("cargo", CARGO), ("libtest", LIBTEST)] {
+      stub.install(name, text);
+    }
+    stub
+  }
+
+  fn path(&self) -> &Path {
+    self.0.path()
+  }
+
+  fn install(&self, name: &str, text: &str) {
+    let path = self.path().join("bin").join(name);
+    fs::write(&path, text).unwrap();
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+  }
+
+  fn run(&self, shard: &str, args: &[&str], envs: &[(&str, &str)]) -> Output {
+    let path = format!("{}:{}", self.path().join("bin").display(), env::var("PATH").unwrap());
+    Command::new(env!("CARGO_BIN_EXE_xtask"))
+      .arg("replay-pool")
+      .args(args)
+      .current_dir(self.path().join("repo"))
+      .env("PATH", path)
+      .env("STUB", self.path())
+      .env("RUNNER_TEMP", self.path())
+      .env("QUINT_SHARD", shard)
+      .env("QUINT_SHARDS", "6")
+      .envs(envs.iter().copied())
+      .output()
+      .unwrap()
+  }
+
+  fn lines(&self, file: &str) -> Vec<String> {
+    let text = fs::read_to_string(self.path().join(file)).unwrap_or_default();
+    text.lines().map(str::to_owned).collect()
+  }
+
+  fn records(&self) -> Vec<Value> {
+    let mut files: Vec<_> =
+      fs::read_dir(self.path().join("mbt-test-lists")).unwrap().map(|entry| entry.unwrap().path()).collect();
+    files.sort();
+    files.iter().map(|file| serde_json::from_str(&fs::read_to_string(file).unwrap()).unwrap()).collect()
+  }
+}
+
+fn text(bytes: &[u8]) -> String {
+  String::from_utf8_lossy(bytes).into_owned()
+}
+
+#[test]
+fn the_suites_of_a_shard_share_one_pool_and_run_each_test_once() {
+  let stub = Stub::new();
+  let output = stub.run("5", &[], &[]);
+  assert!(output.status.success(), "{}{}", text(&output.stdout), text(&output.stderr));
+  let ran = stub.lines("ran");
+  let names: BTreeSet<_> = ran.iter().map(|line| line.split(' ').next().unwrap()).collect();
+  assert_eq!(names.len(), ran.len(), "{ran:?}");
+  for line in &ran {
+    let [name, identity, manifest, directory, ignored, exact] = line.split(' ').collect::<Vec<_>>()[..] else {
+      panic!("{line}")
+    };
+    assert_eq!((name, ignored, exact), (identity, "--ignored", "--exact"));
+    assert_eq!(fs::canonicalize(manifest).unwrap(), fs::canonicalize(directory).unwrap());
+  }
+  let selected: BTreeSet<String> = stub
+    .records()
+    .iter()
+    .flat_map(|record| record["binaries"][0]["selected"].as_array().unwrap().clone())
+    .map(|name| name.as_str().unwrap().to_owned())
+    .collect();
+  assert_eq!(names, selected.iter().map(String::as_str).collect());
+  assert!(names.contains("kernel_mbt_test::t4") && !names.contains("kernel_mbt_test::t3"), "{names:?}");
+  assert!(text(&output.stdout).contains(&format!("{} passed; 0 failed", ran.len())));
+}
+
+#[test]
+fn the_record_has_what_the_selection_check_reads() {
+  let stub = Stub::new();
+  assert!(stub.run("2", &[], &[]).status.success());
+  let (kernel, others): (Vec<_>, Vec<_>) =
+    stub.records().into_iter().partition(|record| record["binaries"][0]["target"] == "kernel");
+  let [kernel] = &kernel[..] else { panic!("{kernel:?}") };
+  assert_eq!((&kernel["job"], &kernel["error"]), (&Value::from("quint"), &Value::Null));
+  assert_eq!(kernel["shard"], serde_json::json!([2, 6]));
+  assert_eq!(kernel["unit_owners"]["fraktor-persistence-kernel"], 5);
+  let binary = &kernel["binaries"][0];
+  assert_eq!(binary["selected"], serde_json::json!(["kernel_mbt_test::t1", "kernel_mbt_test::t7"]));
+  assert_eq!(binary["shard_pool"].as_array().unwrap().len(), 8);
+  assert_eq!(binary["compiled"].as_array().unwrap().len(), 9);
+  assert_eq!((&binary["manifest"], &binary["mode"]), (&"kernel/Cargo.toml".into(), &"ignored".into()));
+  assert!(
+    !others.is_empty()
+      && others.iter().all(|record| record.get("shard").is_none() && record["binaries"][0]["listed"] == true)
+  );
+}
+
+#[test]
+fn a_failed_test_fails_the_shard_after_the_others_ran() {
+  let passing = Stub::new();
+  assert!(passing.run("6", &[], &[]).status.success());
+  let stub = Stub::new();
+  let output = stub.run("6", &[], &[("BROKEN_TEST", "kernel_mbt_test::t5")]);
+  assert_eq!(output.status.code(), Some(101));
+  let stdout = text(&output.stdout);
+  assert!(stdout.contains("test kernel_mbt_test::t5 ... FAILED (exit status: 101"), "{stdout}");
+  assert!(stdout.contains(") in kernel kernel\nrerun: cargo test --locked --manifest-path "), "{stdout}");
+  assert!(stdout.contains(" -- --ignored --exact kernel_mbt_test::t5\n"), "{stdout}");
+  assert!(stdout.contains("the mutant was not rejected") && stdout.contains("; 1 failed"), "{stdout}");
+  assert_eq!(stub.lines("ran").len(), passing.lines("ran").len());
+}
+
+#[test]
+fn a_failed_build_stops_the_shard_before_any_test() {
+  let passing = Stub::new();
+  assert!(passing.run("5", &[], &[]).status.success());
+  let first = passing.lines("built")[0].clone();
+  let stub = Stub::new();
+  let output = stub.run("5", &[], &[("BROKEN_BUILD", &first)]);
+  assert_eq!(output.status.code(), Some(101));
+  assert!(text(&output.stderr).contains("error: it does not compile"));
+  assert!(text(&output.stdout).ends_with("::endgroup::\n"));
+  assert_eq!((stub.lines("built"), stub.lines("ran")), (vec![first], vec![]));
+  assert!(stub.records()[0]["error"].as_str().unwrap().contains("does not build"));
+}
+
+#[test]
+fn the_selection_check_gets_the_owners_and_keeps_its_exit_code() {
+  let stub = Stub::new();
+  stub.install("python3", "#!/bin/sh\necho \"$*\" > \"$STUB/checked\"\nexit 2\n");
+  let output = stub.run("4", &["--check-selection"], &[]);
+  assert_eq!(output.status.code(), Some(2));
+  let checked = stub.lines("checked").join("");
+  assert!(
+    checked.starts_with("scripts/mbt_test_selection.py --job quint check --shard 4/6 --unit-owner "),
+    "{checked}"
+  );
+  assert!(checked.contains("--unit-owner fraktor-persistence-kernel=5"), "{checked}");
+}

@@ -1,0 +1,230 @@
+// SPDX-License-Identifier: Apache-2.0
+//! The `cargo test` commands of the quint job's MBT part and the shard of each.
+
+/// The matrix of `scripts/ci_quint_parts.py` has the same number of shards.
+pub(super) const SHARDS: usize = 6;
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum Shards {
+  /// Each shard takes every `SHARDS`th test.
+  Each,
+  One(usize),
+}
+
+/// `cargo test <args> <filter> -- --ignored`, whose list is recorded under `step` of
+/// `mbt-replays/`.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Suite {
+  pub(super) shards: Shards,
+  pub(super) step:   &'static str,
+  pub(super) args:   &'static [&'static str],
+  pub(super) filter: Option<&'static str>,
+}
+
+impl Suite {
+  pub(super) fn runs_on(&self, shard: usize) -> bool {
+    match self.shards {
+      | Shards::Each => true,
+      | Shards::One(owner) => owner == shard,
+    }
+  }
+
+  pub(super) fn package(&self) -> Option<&'static str> {
+    self.args.iter().position(|arg| *arg == "-p").map(|at| self.args[at + 1])
+  }
+
+  pub(super) fn command(&self) -> Vec<&'static str> {
+    let mut command = vec!["cargo", "test"];
+    command.extend(self.args);
+    command.extend(self.filter);
+    command.extend(["--", "--ignored"]);
+    command
+  }
+}
+
+pub(super) const SUITES: &[Suite] = &[
+  Suite {
+    shards: Shards::Each,
+    step:   "quint-connect MBT",
+    args:   &[
+      "--locked",
+      "--manifest-path",
+      "tools/kernel-source-tests/Cargo.toml",
+      "--lib",
+      "--no-default-features",
+      "--features",
+      "test-support,blocking-api",
+    ],
+    filter: Some("_mbt_test::"),
+  },
+  Suite {
+    shards: Shards::One(1),
+    step:   "quint-connect MBT",
+    args:   &["-p", "fraktor-testkit", "--lib"],
+    filter: Some("_mbt_test::"),
+  },
+  Suite {
+    shards: Shards::One(1),
+    step:   "Typed actor MBT",
+    args:   &["-p", "fraktor-testkit-typed", "--test", "quint_replays"],
+    filter: None,
+  },
+  Suite {
+    shards: Shards::One(1),
+    step:   "Persistence std driver MBT",
+    args:   &["-p", "fraktor-persistence-adaptor-std", "--test", "quint_replays"],
+    filter: None,
+  },
+  Suite {
+    shards: Shards::One(4),
+    step:   "Stream kernel MBT",
+    args:   &["-p", "fraktor-stream-kernel", "--test", "quint_replays"],
+    filter: None,
+  },
+  Suite {
+    shards: Shards::One(3),
+    step:   "Edge session and gateway proxy MBT",
+    args:   &["-p", "fraktor-edge-kernel", "--test", "edge_kernel"],
+    filter: Some("_mbt_test::"),
+  },
+  Suite {
+    shards: Shards::One(6),
+    step:   "Remote kernel MBT",
+    args:   &[
+      "-p",
+      "fraktor-remote-kernel",
+      "--test",
+      "remote_compression_advertise_mbt_test",
+      "--test",
+      "remote_compression_drop_mbt_test",
+      "--test",
+      "remote_compression_wire_mbt_test",
+      "--test",
+      "remote_inbound_deserialization_mbt_test",
+      "--test",
+      "remote_instruments_mbt_test",
+      "--test",
+      "remote_quarantine_notice_mbt_test",
+      "--test",
+      "remote_subscriptions_mbt_test",
+      "--test",
+      "remote_system_message_mbt_test",
+      "--test",
+      "remote_watcher_mbt_test",
+    ],
+    filter: None,
+  },
+  Suite {
+    shards: Shards::One(1),
+    step:   "Embassy host signal MBT",
+    args:   &["-p", "fraktor-actor-adaptor-embassy", "--test", "embassy_host_signal_mbt"],
+    filter: None,
+  },
+  Suite {
+    shards: Shards::One(2),
+    step:   "Std adaptor MBT",
+    args:   &[
+      "-p",
+      "fraktor-actor-adaptor-std",
+      "--features",
+      "tracing",
+      "--lib",
+      "--test",
+      "runnable_mbt_test",
+      "--test",
+      "std_fork_join_executor_mbt_test",
+      "--test",
+      "std_thread_pool_mbt_test",
+      "--test",
+      "std_thread_pool_factory_mbt_test",
+    ],
+    filter: None,
+  },
+  Suite {
+    shards: Shards::One(3),
+    step:   "Persistence Tokio driver MBT",
+    args:   &[
+      "-p",
+      "fraktor-persistence-adaptor-tokio",
+      "--test",
+      "persistence_tokio_driver_mbt_test",
+      "--test",
+      "failed_snapshot_save",
+      "--test",
+      "runtime_stop",
+      "--test",
+      "supervised_overlap",
+    ],
+    filter: None,
+  },
+  Suite {
+    shards: Shards::One(3),
+    step:   "Persistence Tokio bundle cancel MBT",
+    args:   &[
+      "-p",
+      "fraktor-persistence",
+      "--features",
+      "tokio",
+      "--test",
+      "tokio_persistence_bundle_cancel_mbt_test",
+      "--test",
+      "operation_timeouts",
+    ],
+    filter: None,
+  },
+  Suite {
+    shards: Shards::One(5),
+    step:   "Persistence kernel MBT",
+    args:   &["-p", "fraktor-persistence-kernel", "--test", "quint_replays"],
+    filter: None,
+  },
+  Suite {
+    shards: Shards::One(1),
+    step:   "Persistence typed effector MBT",
+    args:   &["-p", "fraktor-persistence-typed", "--test", "effector"],
+    filter: None,
+  },
+  Suite {
+    shards: Shards::One(2),
+    step:   "Edge TCP gateway MBT",
+    args:   &["-p", "fraktor-edge-adaptor-tokio", "--test", "tcp_gateway"],
+    filter: Some("_mbt_test::"),
+  },
+  Suite {
+    shards: Shards::One(3),
+    step:   "Lend cell MBT",
+    args:   &["-p", "fraktor-actor-kernel", "--test", "lend_cell_mbt_test"],
+    filter: None,
+  },
+  Suite {
+    shards: Shards::One(4),
+    step:   "Actor bundle MBT",
+    args:   &[
+      "-p",
+      "fraktor-actor",
+      "--test",
+      "actor_selection_ask_mbt",
+      "--test",
+      "auto_receive",
+      "--test",
+      "balancing_team_pool_mbt",
+      "--test",
+      "dispatcher_after_drop_mbt",
+      "--test",
+      "mailbox_contract",
+      "--test",
+      "outside_watch_threads_mbt_test",
+      "--test",
+      "custom_guardian_mbt_test",
+      "--test",
+      "thread_names_mbt_test",
+    ],
+    filter: None,
+  },
+  Suite {
+    shards: Shards::One(1),
+    step:   "Typed delivery MBT",
+    args:   &["--locked", "-p", "fraktor-testkit-typed", "--test", "reliable_delivery_spec"],
+    filter: None,
+  },
+];

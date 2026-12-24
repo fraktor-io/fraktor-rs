@@ -34,7 +34,7 @@ import sys
 # simulates only its own specs, and two shards replaced four to free self-hosted
 # runners (#1066). scripts/quint_fixture_checks.py splits
 # fixtures into three shards (#2691).
-# scripts/quint_mbt_checks.py splits mbt into six shards (#127, #168).
+# `xtask replay-pool` splits mbt into six shards (#127, #168).
 # Each limit carries 15 extra minutes until Node is preinstalled on the self-hosted
 # runners: a slow setup-node npm cache restore alone took 13 minutes (#589, #567).
 PARTS = (("specs", 35, 2), ("mbt", 30, 6), ("fixtures", 40, 3), ("mutants", 20, 1))
