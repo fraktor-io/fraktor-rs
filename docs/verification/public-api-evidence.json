@@ -2038,9 +2038,21 @@
   "pool-drain": {
     "lean": [
       "tools/lean/product/PoolDrain/Proofs.lean#decide_refines",
-      "tools/lean/product/PoolDrain/Proofs.lean#redrive_when_end_moves_elsewhere"
+      "tools/lean/product/PoolDrain/Proofs.lean#idle_iff_nothing_left",
+      "tools/lean/product/PoolDrain/Proofs.lean#never_waits_inside_own_work",
+      "tools/lean/product/PoolDrain/Proofs.lean#waits_only_for_others",
+      "tools/lean/product/PoolDrain/Proofs.lean#never_drives_for_a_holder",
+      "tools/lean/product/PoolDrain/Proofs.lean#redrive_when_due"
     ],
-    "scope": "未完了の実行・遅延コールバックが残るか、ほかの文脈が終わりを進めている間は idle へ移らない判定を証明する。"
+    "mbt": [
+      "pool-drain-idle",
+      "system-end-waits"
+    ],
+    "quint": [
+      "crates/actor/bundle/specs/pool_drain_idle.qnt#invariant",
+      "crates/actor/bundle/specs/system_end_waits.qnt#invariant"
+    ],
+    "scope": "What a caller that waits for the end of a system does next (#2242, #2480, #2486). Lean proves that it returns only when nothing is left or it is inside its own work, that it sleeps only while another context has work or holds the end, and that it never sleeps inside its own work. The replays check each decision against the real executor."
   },
   "pretty-duration": {
     "pbt": [

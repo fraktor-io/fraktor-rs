@@ -1,24 +1,27 @@
 /-
-The pool drain idle decision translated from the Quint model
+What a caller that waits for the end of a system does next, translated from the Quint models
+`crates/actor/bundle/specs/system_end_waits.qnt` (#2480) and
 `crates/actor/bundle/specs/pool_drain_idle.qnt` (#2242, #2486).
 
 What is translated:
 
-| `pool_drain_idle.qnt` | here |
+| Quint | here |
 |---|---|
 | `"DrainQueued"`, `"WaitForWorkers"`, `"Redrive"`, `"Idle"` | `Action` |
-| `decidePoolDrain("fixed", ...)` | `decidePoolDrain` |
-| `callerReturned implies (queueLen == 0 and inFlight == 0 and deferred == 0)` and `callerReturned implies not(otherMoving)` | `IdleIffDrained` |
-| in-flight worker prevents idle | `WaitWhenInFlight` |
-| deferred completion prevents idle | `WaitWhenDeferred` |
-| worker completion since drive forces redrive | `RedriveWhenStale` |
-| an end another context moves on forces redrive (`otherMoving`) | `RedriveWhenEndMovesElsewhere` |
-| non-empty queue drains queued | `DrainWhenNotEmpty` |
+| the input of `PoolDrainDecision::decide`, of which each model has a part | `Look` |
+| `decide` of `system_end_waits.qnt` | `decideEndWait` |
+| `decidePoolDrain("fixed", ...)` of `pool_drain_idle.qnt` | `decidePoolDrain` |
+| `staysToTheEnd`, `callerReturned implies ...` | `IdleIffNothingLeft` |
+| `neverWaitsForItself` | `NeverWaitsInsideOwnWork` |
+| `sleeperIsWoken`: whoever is waited for exists | `WaitsOnlyForOthers` |
+| a caller does not drive while another context holds the end (#2486) | `NeverDrivesForAHolder` |
+| work that waits for the caller is done first | `DrainWhenWorkWaits` |
+| what ended since the last drive is driven on | `RedriveWhenDue` |
 -/
 
 namespace PoolDrain.Spec
 
-/-- The four outcomes of `decidePoolDrain` in `pool_drain_idle.qnt`. -/
+/-- The four outcomes of the decision in both models. -/
 inductive Action where
   | drainQueued
   | waitForWorkers
@@ -26,45 +29,85 @@ inductive Action where
   | idle
   deriving DecidableEq, Repr
 
-/-- `decidePoolDrain("fixed", ...)` from `crates/actor/bundle/specs/pool_drain_idle.qnt`. -/
+/-- One look of the caller at what is left. -/
+structure Look where
+  workWaits : Bool
+  insideOwnWork : Bool
+  liveWork : Nat
+  inFlightWorkers : Nat
+  deferredCompletions : Nat
+  endHeld : Bool
+  endLeft : Bool
+  endDue : Bool
+  completedSinceDrive : Bool
+
+/-- Another context still has something to do for the end. -/
+def Look.OthersAtWork (l : Look) : Prop :=
+  l.liveWork > 0 ∨ l.inFlightWorkers > 0 ∨ l.deferredCompletions > 0 ∨ l.endHeld = true
+
+/-- The decision for a whole look. -/
+def decide (l : Look) : Action :=
+  if l.workWaits then .drainQueued
+  else if l.endLeft then .redrive
+  else if l.insideOwnWork then .idle
+  else if l.liveWork > 0 || l.inFlightWorkers > 0 || l.deferredCompletions > 0 || l.endHeld then
+    .waitForWorkers
+  else if l.endDue || l.completedSinceDrive then .redrive
+  else .idle
+
+/-- `decide` of `crates/actor/bundle/specs/system_end_waits.qnt`, which has no internal tasks and
+no deferred completions. -/
+def decideEndWait
+    (workWaits endLeft insideOwnWork : Bool) (liveWork : Nat) (endHeld endDue : Bool) : Action :=
+  if workWaits then .drainQueued
+  else if endLeft then .redrive
+  else if insideOwnWork then .idle
+  else if liveWork > 0 || endHeld then .waitForWorkers
+  else if endDue then .redrive
+  else .idle
+
+/-- `decidePoolDrain("fixed", ...)` of `crates/actor/bundle/specs/pool_drain_idle.qnt`, for a
+caller outside the system's own work while no run is live. -/
 def decidePoolDrain
     (queueEmpty : Bool) (inFlightWorkers deferredCompletions : Nat)
     (workerCompletedSinceDrive endMovesElsewhere : Bool) : Action :=
   if !queueEmpty then .drainQueued
-  else if inFlightWorkers > 0 || deferredCompletions > 0 then .waitForWorkers
-  else if workerCompletedSinceDrive || endMovesElsewhere then .redrive
+  else if inFlightWorkers > 0 then .waitForWorkers
+  else if deferredCompletions > 0 then .waitForWorkers
+  else if endMovesElsewhere then .waitForWorkers
+  else if workerCompletedSinceDrive then .redrive
   else .idle
 
-/-- `decidePoolDrain` returns `.idle` if and only if the queue is empty, no worker or deferred
-completion is in-flight, no worker completed since the last drive, and no other context moves the
-end of the system on. -/
-def IdleIffDrained
-    (queueEmpty : Bool) (inFlightWorkers deferredCompletions : Nat)
-    (workerCompletedSinceDrive endMovesElsewhere : Bool) (a : Action) : Prop :=
+/-- The caller returns if and only if no work waits for it, no call has left the end behind, and it
+is inside its own work or nobody has anything left to do for the end. -/
+def IdleIffNothingLeft (l : Look) (a : Action) : Prop :=
   a = .idle ↔
-    (queueEmpty = true ∧ inFlightWorkers = 0 ∧ deferredCompletions = 0 ∧
-      workerCompletedSinceDrive = false ∧ endMovesElsewhere = false)
+    (l.workWaits = false ∧ l.endLeft = false ∧
+      (l.insideOwnWork = true ∨
+        (¬ l.OthersAtWork ∧ l.endDue = false ∧ l.completedSinceDrive = false)))
 
-/-- Any in-flight internal task worker prevents `.idle` when the queue is empty. -/
-def WaitWhenInFlight (inFlightWorkers : Nat) (a : Action) : Prop :=
-  inFlightWorkers > 0 → a = .waitForWorkers
+/-- A caller inside its own work never sleeps: that work goes on only after the caller returns. -/
+def NeverWaitsInsideOwnWork (l : Look) (a : Action) : Prop :=
+  l.insideOwnWork = true → a ≠ .waitForWorkers
 
-/-- Any deferred termination completion prevents `.idle` when the queue is empty. -/
-def WaitWhenDeferred (deferredCompletions : Nat) (a : Action) : Prop :=
-  deferredCompletions > 0 → a = .waitForWorkers
+/-- The caller sleeps only while another context has something to do for the end, and every such
+context wakes it. -/
+def WaitsOnlyForOthers (l : Look) (a : Action) : Prop :=
+  a = .waitForWorkers → l.insideOwnWork = false ∧ l.OthersAtWork
 
-/-- Any worker completion since the last drive forces `.redrive` when the queue is empty and
-no worker is currently in-flight. -/
-def RedriveWhenStale (workerCompletedSinceDrive : Bool) (a : Action) : Prop :=
-  workerCompletedSinceDrive = true → a = .redrive
+/-- While another context holds the end, the caller drives it only for what an unwound call has
+left, so it never looks for work over and over (#2486). -/
+def NeverDrivesForAHolder (l : Look) (a : Action) : Prop :=
+  l.endHeld = true → l.endLeft = false → a ≠ .redrive
 
-/-- An end of the system that another context moves on forces `.redrive` when the queue is empty
-and no worker is currently in-flight (#2486). -/
-def RedriveWhenEndMovesElsewhere (endMovesElsewhere : Bool) (a : Action) : Prop :=
-  endMovesElsewhere = true → a = .redrive
+/-- Work that waits for the caller is done before anything else. -/
+def DrainWhenWorkWaits (l : Look) (a : Action) : Prop :=
+  l.workWaits = true → a = .drainQueued
 
-/-- A non-empty queue always chooses `.drainQueued`. -/
-def DrainWhenNotEmpty (queueEmpty : Bool) (a : Action) : Prop :=
-  queueEmpty = false → a = .drainQueued
+/-- When nobody else has anything to do, what has ended since the last drive lets the caller drive
+the end on, and the caller does not return before that. -/
+def RedriveWhenDue (l : Look) (a : Action) : Prop :=
+  l.workWaits = false → l.insideOwnWork = false → ¬ l.OthersAtWork →
+    (l.endDue = true ∨ l.completedSinceDrive = true) → a = .redrive
 
 end PoolDrain.Spec

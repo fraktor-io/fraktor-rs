@@ -541,7 +541,7 @@ impl ActorSystem {
   /// nothing is left. So the call does not end while the handling of a
   /// repeating timer's message takes longer than the period of the timer.
   pub fn run_until_idle(&mut self) {
-    self.executor.fire_due_tasks_around(|| self.drain_executor(|executor| executor.run_until_idle()));
+    self.executor.fire_due_tasks_around(|| self.drain_until_idle());
   }
 
   /// Delivers at most one message of the manually driven dispatcher and
@@ -705,14 +705,15 @@ impl Drop for ActorSystem {
     // callbacks the end has taken run then, as the next drive would run them.
     // A shutdown task that is still waiting would hold the end back, and
     // nothing drives the system after the drop, so the drop then terminates
-    // the system directly.
+    // the system directly. Such a task may still run on another thread and
+    // need what the caller holds, so the drop goes once the end is complete.
     let executor = Arc::clone(&self.executor);
     execution_host::settle_unwind(
       || {
         self.terminate();
         self.final_terminate();
         self.executor.clear_pending_internal_tasks();
-        self.drain_executor(|executor| executor.run_end_until_idle());
+        self.wait_for_the_end(|| self.when_terminated.is_completed());
       },
       || {
         Executor::lend(&executor, |_| ());

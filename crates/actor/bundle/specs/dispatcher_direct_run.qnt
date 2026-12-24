@@ -70,7 +70,8 @@
 //
 // Not here, because other models hold it: the queue of a mailbox and its bit
 // (`mailbox_scheduling.qnt`), the guardian's turns (`dispatcher_tickets.qnt`),
-// and who drives a requested end (`run_end_attention.qnt`). Every step is one
+// who drives a requested end (`run_end_attention.qnt`), and who waits for it
+// (`system_end_waits.qnt`). Every step is one
 // step for all contexts. The orderings that this needs are checked by Miri and
 // by `tools/syn-check`.
 //

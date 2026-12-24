@@ -1242,7 +1242,7 @@ fn terminate_and_run_waits_for_in_flight_internal_task_on_pool_worker() {
 
   let end = system.terminate_and_run();
 
-  assert!(reached_wait.load(Ordering::Acquire), "terminate_and_run must reach wait_for_workers");
+  assert!(reached_wait.load(Ordering::Acquire), "terminate_and_run must wait for the worker");
   assert!(end.is_completed(), "the end is complete when terminate_and_run returns");
 }
 
@@ -1297,7 +1297,7 @@ fn terminate_and_run_waits_for_deferred_termination_callbacks_on_pool_worker() {
 
   let end = system.terminate_and_run();
 
-  assert!(reached_wait.load(Ordering::Acquire), "terminate_and_run must reach wait_for_workers");
+  assert!(reached_wait.load(Ordering::Acquire), "terminate_and_run must wait for the worker");
   assert!(end.is_completed(), "the end is complete when terminate_and_run returns");
 }
 

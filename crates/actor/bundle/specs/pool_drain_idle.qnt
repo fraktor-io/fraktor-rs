@@ -3,17 +3,21 @@
 //
 // Copyright (c) 2026 fraktor-rs contributors
 //
-// Models the race between `ActorSystem::terminate_and_run` (`drain_end_until_idle`)
-// and pool workers executing popped `InternalTaskExecutor` tasks
+// Models the race between `ActorSystem::terminate_and_run` (`EndWait`) and pool
+// workers executing popped `InternalTaskExecutor` tasks
 // (`CoordinatedShutdown::drive`) or deferred termination completion
 // (`register_on_termination` callbacks + `FinishOnDrop`) outside the system
 // permit (#2242).
 //
 // In fixed mode (`init`), `decidePoolDrain` matches
-// `fraktor_actor_kernel_domain::executor::PoolDrainDecision::decide`:
-// draining returns `Idle` only when the internal queue is empty, no other
-// worker is executing a popped internal task or deferred completion, AND no
-// worker completed since the caller's last executor drive (`completedEpoch == observedEpoch`).
+// `fraktor_actor_kernel_domain::executor::PoolDrainDecision::decide` for a
+// caller outside the system's own work, while no run is live and no unwound
+// call has left the end behind. `system_end_waits.qnt` has the whole decision
+// and the sleep of the caller. Draining returns `Idle` only when the internal
+// queue is empty, no other worker is executing a popped internal task or
+// deferred completion, no other context moves the end on, AND no worker
+// completed since the caller's last executor drive
+// (`completedEpoch == observedEpoch`).
 //
 // Broken modes (`initIgnoreInFlight`, `initIgnoreDeferred`, `initIgnoreEpoch`)
 // model the pre-fix bugs and the `callerRunEnd -> workerFinishInternal -> callerCheckDrain`
@@ -23,9 +27,10 @@
 // internal task queue (#2486): it is ready to close, drives the end, or runs
 // an actor (a pinned executor's ticket) whose return closes or settles the
 // end. While it does, the caller's own drive cannot close the system, and only
-// that context's return (`otherFinishesMove`) completes the termination. The
-// broken mode `initIgnoreMoving` models the drain that ignored it and let
-// `terminate_and_run` return before the system had closed.
+// that context's return (`otherFinishesMove`) completes the termination, so
+// the caller waits for it. The broken mode `initIgnoreMoving` models the drain
+// that ignored it and let `terminate_and_run` return before the system had
+// closed.
 
 module pool_drain_idle {
   var mode: str
@@ -52,12 +57,10 @@ module pool_drain_idle {
     endMovesElsewhere: bool
   ): str =
     if (not(queueEmpty)) "DrainQueued"
-    else if ((m == "fixed" or m == "ignoreMoving") and (inFlightWorkers > 0 or deferredCompletions > 0)) "WaitForWorkers"
-    else if (m == "ignoreInFlight" and deferredCompletions > 0) "WaitForWorkers"
-    else if (m == "ignoreDeferred" and inFlightWorkers > 0) "WaitForWorkers"
-    else if (m == "ignoreEpoch" and (inFlightWorkers > 0 or deferredCompletions > 0)) "WaitForWorkers"
+    else if (m != "ignoreInFlight" and inFlightWorkers > 0) "WaitForWorkers"
+    else if (m != "ignoreDeferred" and deferredCompletions > 0) "WaitForWorkers"
+    else if (m != "ignoreMoving" and endMovesElsewhere) "WaitForWorkers"
     else if (m != "ignoreEpoch" and workerCompletedSinceDrive) "Redrive"
-    else if (m != "ignoreMoving" and endMovesElsewhere) "Redrive"
     else "Idle"
 
   action initWith(m: str): bool = all {
@@ -199,8 +202,8 @@ module pool_drain_idle {
     lastDecision' = lastDecision,
   }
 
-  // Mirrors `drain_executor_with_wait`: snapshots `observedEpoch = completedEpoch`
-  // right before `Executor::lend(run_end_until_idle)`.
+  // Mirrors `EndWait::drive`: snapshots `observedEpoch = completedEpoch` right
+  // before `Executor::run_and_publish(run_end_until_idle)`.
   action callerRunEnd = all {
     not(callerReturned),
     terminateRequested,
@@ -366,14 +369,14 @@ module pool_drain_idle {
       .then(callerCheckDrain)
       .expect(callerReturned and terminationCompleted and lastDecision == "Idle" and invariant)
 
-  run fixedRedrivesWhileTheEndMovesElsewhereTest =
+  run fixedWaitsWhileTheEndMovesElsewhereTest =
     init
       .then(startTerminate)
       .then(callerDrainQueued)
       .then(otherBeginsMove)
       .then(callerRunEnd)
       .then(callerCheckDrain)
-      .expect(not(callerReturned) and not(terminationCompleted) and lastDecision == "Redrive" and invariant)
+      .expect(not(callerReturned) and not(terminationCompleted) and lastDecision == "WaitForWorkers" and invariant)
       .then(otherFinishesMove)
       .then(callerRunEnd)
       .then(callerCheckDrain)

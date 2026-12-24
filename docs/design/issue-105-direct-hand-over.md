@@ -200,3 +200,5 @@ The schedule for `mixedNumbers` is a directed run of the model.
   decision in between sees neither, but it reads the count, which still holds the
   task ([#2322](https://github.com/fraktor-io/fraktor-rs/issues/2322)).
   `crates/actor/bundle/specs/reserved_end_waits.qnt` covers this.
+- Who waits for the end, and how the last work wakes that caller, is in a model of
+  its own, [`system_end_waits.qnt`](../../crates/actor/bundle/specs/system_end_waits.qnt).

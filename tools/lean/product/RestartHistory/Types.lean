@@ -425,7 +425,7 @@ inductive executor.permit_acquire_decision.PermitAcquireDecision where
 | Refuse : executor.permit_acquire_decision.PermitAcquireDecision
 
 /-- [fraktor_actor_kernel_domain::executor::pool_drain_decision::PoolDrainDecision]
-    Source: 'crates/actor/kernel-domain/src/executor/pool_drain_decision.rs', lines 25:0-41:1
+    Source: 'crates/actor/kernel-domain/src/executor/pool_drain_decision.rs', lines 28:0-40:1
     Visibility: public -/
 @[discriminant isize]
 inductive executor.pool_drain_decision.PoolDrainDecision where
@@ -433,6 +433,20 @@ inductive executor.pool_drain_decision.PoolDrainDecision where
 | WaitForWorkers : executor.pool_drain_decision.PoolDrainDecision
 | Redrive : executor.pool_drain_decision.PoolDrainDecision
 | Idle : executor.pool_drain_decision.PoolDrainDecision
+
+/-- [fraktor_actor_kernel_domain::executor::pool_drain_input::PoolDrainInput]
+    Source: 'crates/actor/kernel-domain/src/executor/pool_drain_input.rs', lines 23:0-50:1
+    Visibility: public -/
+structure executor.pool_drain_input.PoolDrainInput where
+  work_waits : Bool
+  inside_own_work : Bool
+  live_work : Std.Usize
+  in_flight_workers : Std.Usize
+  deferred_completions : Std.Usize
+  end_held : Bool
+  end_left : Bool
+  end_due : Bool
+  completed_since_drive : Bool
 
 /-- [fraktor_actor_kernel_domain::executor::termination_settle_decision::TerminationSettleDecision]
     Source: 'crates/actor/kernel-domain/src/executor/termination_settle_decision.rs', lines 23:0-32:1

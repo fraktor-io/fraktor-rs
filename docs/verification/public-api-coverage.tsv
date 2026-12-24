@@ -336,7 +336,7 @@ pub const fn fraktor_actor_kernel_domain::executor::FatalDeliveryState::is_shutd
 pub const fn fraktor_actor_kernel_domain::executor::FatalDeliveryState::record_escape(self) -> (Self, bool)	fatal-record-escape
 pub const fn fraktor_actor_kernel_domain::executor::FatalDeliveryState::request_shutdown(self) -> (Self, bool)	fatal-request-shutdown
 pub const fn fraktor_actor_kernel_domain::executor::PermitAcquireDecision::decide(same_context_holds: bool, permit_free: bool, system_waits: bool, caller_can_wait: bool, may_defer: bool) -> Self	gap-actor-domain
-pub const fn fraktor_actor_kernel_domain::executor::PoolDrainDecision::decide(queue_empty: bool, in_flight_workers: usize, deferred_completions: usize, worker_completed_since_drive: bool, end_moves_elsewhere: bool) -> Self	pool-drain
+pub const fn fraktor_actor_kernel_domain::executor::PoolDrainDecision::decide(input: PoolDrainInput) -> Self	pool-drain
 pub const fn fraktor_actor_kernel_domain::executor::TerminationSettleDecision::decide(input: TerminationSettleInput) -> Self	termination-settle
 pub const fn fraktor_actor_kernel_domain::extension::ExtensionCaller::may_wait_for_typed_owner(self, owner: Self) -> bool	extension-context-identity
 pub const fn fraktor_actor_kernel_domain::extension::ExtensionCaller::reenters(self, owner: Self) -> bool	extension-reentry
@@ -7449,6 +7449,15 @@ pub fraktor_actor_kernel_domain::executor::PoolDrainDecision::DrainQueued	gap-ac
 pub fraktor_actor_kernel_domain::executor::PoolDrainDecision::Idle	gap-actor-domain
 pub fraktor_actor_kernel_domain::executor::PoolDrainDecision::Redrive	gap-actor-domain
 pub fraktor_actor_kernel_domain::executor::PoolDrainDecision::WaitForWorkers	gap-actor-domain
+pub fraktor_actor_kernel_domain::executor::PoolDrainInput::completed_since_drive: bool	pool-drain
+pub fraktor_actor_kernel_domain::executor::PoolDrainInput::deferred_completions: usize	pool-drain
+pub fraktor_actor_kernel_domain::executor::PoolDrainInput::end_due: bool	pool-drain
+pub fraktor_actor_kernel_domain::executor::PoolDrainInput::end_held: bool	pool-drain
+pub fraktor_actor_kernel_domain::executor::PoolDrainInput::end_left: bool	pool-drain
+pub fraktor_actor_kernel_domain::executor::PoolDrainInput::in_flight_workers: usize	pool-drain
+pub fraktor_actor_kernel_domain::executor::PoolDrainInput::inside_own_work: bool	pool-drain
+pub fraktor_actor_kernel_domain::executor::PoolDrainInput::live_work: usize	pool-drain
+pub fraktor_actor_kernel_domain::executor::PoolDrainInput::work_waits: bool	pool-drain
 pub fraktor_actor_kernel_domain::executor::TerminationSettleDecision::AdvanceEnd	gap-actor-domain
 pub fraktor_actor_kernel_domain::executor::TerminationSettleDecision::DriveFatalShutdown	gap-actor-domain
 pub fraktor_actor_kernel_domain::executor::TerminationSettleDecision::FinishSystem	gap-actor-domain
@@ -9611,6 +9620,7 @@ pub struct fraktor_actor_kernel_domain::dispatch::mailbox::RunNumber	waiting-run
 pub struct fraktor_actor_kernel_domain::dispatch::mailbox::WaitingRunWord	waiting-run
 pub struct fraktor_actor_kernel_domain::event::EventFilterDecision	dead-letter-warning-subscription
 pub struct fraktor_actor_kernel_domain::event::UtcTimeOfDay	gap-actor-domain
+pub struct fraktor_actor_kernel_domain::executor::PoolDrainInput	pool-drain
 pub struct fraktor_actor_kernel_domain::executor::TerminationSettleInput	gap-actor-domain
 pub struct fraktor_actor_kernel_domain::extension::PreparationOrder<K, S>	extension-preparation-order
 pub struct fraktor_actor_kernel_domain::fsm::FsmMachineState	fsm-transition

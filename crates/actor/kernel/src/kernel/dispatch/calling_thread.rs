@@ -24,13 +24,15 @@ mod manual_executor;
 mod manual_task;
 mod queued;
 mod runner;
+mod turn;
 mod work_share;
 
 pub(crate) use counted_task::CountedTask;
 pub(crate) use handed::Handed;
 pub(crate) use lock::CallingThreadLock;
-pub(crate) use manual_executor::{ManualExecutor, ReadyTask, TicketMaker, Turn};
+pub(crate) use manual_executor::{ManualExecutor, ReadyTask, TicketMaker};
 pub(crate) use manual_task::ManualTask;
 pub(crate) use queued::Queued;
 pub(crate) use runner::CallingThreadRunner;
+pub(crate) use turn::{Turn, TurnOf};
 pub(crate) use work_share::WorkShare;
