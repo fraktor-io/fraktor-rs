@@ -21,6 +21,7 @@ mod counted_task;
 mod handed;
 mod lock;
 mod manual_executor;
+mod manual_queue;
 mod manual_task;
 mod per_thread_queue;
 mod queued;
