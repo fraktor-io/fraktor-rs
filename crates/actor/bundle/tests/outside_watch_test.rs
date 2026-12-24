@@ -160,17 +160,22 @@ impl World {
     watcher
   }
 
-  /// Has `watcher` carry out `command` and waits until it has.
+  /// Has `watcher` carry out `command` and waits until its run is over.
+  ///
+  /// The answer comes from inside the run. A notice that arrives before the end
+  /// of the run is handled in it (`Mailbox.scala:287-290`), ahead of a watcher
+  /// that still waits for the thread.
   fn ask(&mut self, watcher: &ActorRef, command: Command) {
     watcher.tell(command, self.system.dead_letters());
     loop {
       match self.reports.recv_timeout(self.wait).expect("the watcher carries out the command") {
-        | Report::Done => return,
+        | Report::Done => break,
         | Report::Notice { watcher, existence_confirmed } => self.notices.push((watcher, existence_confirmed)),
         | Report::Restarted { cause } => panic!("a watcher failed: {cause}"),
         | Report::Gone => panic!("a watcher got its own message"),
       }
     }
+    drop(self.hold(WATCHERS));
   }
 
   /// Takes the only thread of `dispatcher`, behind every run that was due on it.
@@ -199,7 +204,6 @@ impl World {
 fn a_watch_behind_a_stop_does_not_confirm_that_the_actor_existed() {
   let mut world = World::new("WatchBehindStop");
   let watcher = world.watcher("w");
-  drop(world.hold(WATCHERS));
   let held = world.hold(TARGET);
   let target = world.target.clone();
 
@@ -222,7 +226,6 @@ fn a_watch_behind_an_unwatch_is_told_of_the_end() {
   let held = world.hold(TARGET);
 
   world.ask(&watcher, Command::Unwatch(target.clone()));
-  drop(world.hold(WATCHERS));
   world.system.watch(&watcher, &target);
   world.ask(&watcher, Command::Answer);
   drop(held);
@@ -232,7 +235,8 @@ fn a_watch_behind_an_unwatch_is_told_of_the_end() {
 }
 
 /// The actor tells the watchers it knows as it ends (`tellWatchersWeDied`),
-/// and the dead letters answer the `Watch` behind `Terminate` after that.
+/// and the dead letters answer the `Watch` behind `Terminate` after that. No
+/// watcher runs then, so the one thread takes them in the order of the notices.
 #[test]
 fn a_watcher_from_before_the_stop_hears_of_it_first() {
   let mut world = World::new("WatchOrder");
@@ -241,7 +245,6 @@ fn a_watcher_from_before_the_stop_hears_of_it_first() {
   let early = world.watcher("early");
   let target = world.target.clone();
   world.ask(&early, Command::Watch(target.clone()));
-  drop(world.hold(WATCHERS));
   let held = world.hold(TARGET);
 
   world.system.stop(&target);
