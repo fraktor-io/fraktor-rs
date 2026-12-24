@@ -83,10 +83,7 @@ fn user_guardian_shutdown_hook_runs_on_immediate_shutdown_after_start() {
   let system = ActorSystem::new(guardian_behavior, "GuardianStartupSpec-stop-hook", Arc::new(ChannelBoundary::new()));
   system.classic().downgrade().run_until_idle();
 
-  assert!(
-    matches!(system.when_terminated().result(), Some(Ok(_))),
-    "system must terminate when guardian stops immediately after setup"
-  );
+  assert!(system.when_terminated().is_completed(), "system must terminate when guardian stops immediately after setup");
   let timeout = TestKitSettings::default().dilated(Duration::from_secs(3));
   assert!(rx.recv_timeout(timeout).is_ok(), "guardian post-stop hook must execute on immediate shutdown");
 }

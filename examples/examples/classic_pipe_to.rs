@@ -68,7 +68,7 @@ fn run(out: &mut dyn Write) -> io::Result<()> {
   }
   let terminated = system.terminate();
   system.run_until_idle();
-  terminated.await_result(timeout).map_err(|err| io::Error::other(format!("termination failed: {err:?}")))?;
+  terminated.await_result(timeout);
   Ok(())
 }
 

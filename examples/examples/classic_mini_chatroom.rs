@@ -35,7 +35,7 @@ fn run(out: &mut dyn Write) -> io::Result<()> {
 
   let terminated = system.terminate();
   system.run_until_idle();
-  terminated.await_result(Duration::from_secs(5)).map_err(|e| io::Error::other(format!("{e:?}")))?;
+  terminated.await_result(Duration::from_secs(5));
   for line in log.lock().map_err(|_| io::Error::other("log poisoned"))?.iter() {
     writeln!(out, "{line}")?;
   }

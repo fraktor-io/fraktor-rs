@@ -19,6 +19,7 @@ use std::env;
 use std::future::pending;
 use std::io::{self, Write};
 use std::process::Command;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -74,8 +75,7 @@ fn spawned_system_seeds_retry_jitter_per_process() {
     timeout(upper_bound(SHUTDOWN_LIMIT), running.shutdown())
       .await
       .expect("shutdown completes")
-      .expect("the driver joins")
-      .expect("the system terminates");
+      .expect("the driver joins");
   });
   writeln!(io::stdout(), "\nretry-delays={delays:?}").expect("report the retry delays to the parent");
 }
@@ -130,7 +130,7 @@ fn an_idle_system_wakes_for_mail_and_for_a_new_timer() {
       .expect("the wheel accepts the timer");
     assert_eq!(tokio::time::timeout(upper_bound(RECEIVE_LIMIT), delivered.recv()).await.unwrap(), Some(2));
     assert!(since.elapsed() >= delay);
-    running.shutdown().await.expect("the driver joins").expect("the system terminates");
+    running.shutdown().await.expect("the driver joins");
   });
 }
 
@@ -182,8 +182,7 @@ fn shutdown_waits_for_a_hook_that_answers_from_another_task() {
     timeout(upper_bound(SHUTDOWN_LIMIT), running.shutdown())
       .await
       .expect("the driver delivers the answer")
-      .expect("the driver joins")
-      .expect("the system terminates");
+      .expect("the driver joins");
     answer.await.expect("the hook answered");
     assert!(terminated.is_completed());
   });
@@ -263,7 +262,7 @@ fn blocking_actor_steps_leave_the_runtime_worker_free() {
 
   runtime.block_on(async {
     let free = keeper.worker_runs_during_step(move || actor.tell((), sender)).await;
-    running.shutdown().await.expect("the driver joins").expect("the system terminates");
+    running.shutdown().await.expect("the driver joins");
     assert!(free, "the runtime worker ran no other task while the actor step was blocked");
   });
 }
@@ -285,7 +284,7 @@ fn blocking_scheduler_callbacks_leave_the_runtime_worker_free() {
         .expect("the wheel accepts the timer");
     };
     let free = keeper.worker_runs_during_step(schedule).await;
-    running.shutdown().await.expect("the driver joins").expect("the system terminates");
+    running.shutdown().await.expect("the driver joins");
     assert!(free, "the runtime worker ran no other task while the scheduler callback was blocked");
   });
 }
@@ -356,7 +355,7 @@ fn builtin_dispatchers_run_tasks_on_a_tokio_backed_system() {
       blocking_thread.starts_with(&format!("TokioBuiltinDispatchers-{DEFAULT_BLOCKING_IO_DISPATCHER_ID}-")),
       "unexpected blocking dispatcher thread: {blocking_thread:?}"
     );
-    running.shutdown().await.expect("the driver joins").expect("the system terminates");
+    running.shutdown().await.expect("the driver joins");
   });
 }
 
@@ -386,20 +385,56 @@ fn shutdown_completes_two_termination_observers() {
   let limit = upper_bound(SHUTDOWN_LIMIT);
 
   runtime.block_on(async {
-    timeout(limit, running.shutdown())
-      .await
-      .expect("shutdown completes within the limit")
-      .expect("the driver joins")
-      .expect("the system terminates");
-    let system_observer = timeout(limit, system_observer).await.expect("the system observer completes");
-    assert!(system_observer.is_ok(), "the system observer reports termination");
-    let handle_observer = timeout(limit, handle_observer).await.expect("the handle observer completes");
-    assert!(handle_observer.is_ok(), "the handle observer reports termination");
+    timeout(limit, running.shutdown()).await.expect("shutdown completes within the limit").expect("the driver joins");
+    timeout(limit, system_observer).await.expect("the system observer completes");
+    timeout(limit, handle_observer).await.expect("the handle observer completes");
     first_callback.await.expect("the first callback receives the send");
     second_callback.await.expect("the second callback receives the send");
   });
   assert!(system_probe.is_completed(), "the system observer completes after shutdown");
   assert!(handle_probe.is_completed(), "the handle observer completes after shutdown");
+}
+
+struct CountsItsStop(Arc<AtomicUsize>);
+
+impl Actor for CountsItsStop {
+  fn receive(&mut self, _: &mut ActorContext<'_>, _: Message) -> Result<(), ActorError> {
+    Ok(())
+  }
+
+  fn post_stop(&mut self) -> Result<(), ActorError> {
+    self.0.fetch_add(1, Ordering::AcqRel);
+    Ok(())
+  }
+}
+
+#[test]
+fn shutdown_answers_with_the_end_of_the_root_guardian_once_every_actor_has_stopped() {
+  for (actors, asked_before) in [(0, false), (1, false), (4, false), (4, true)] {
+    let runtime = Builder::new_current_thread().enable_time().build().expect("build Tokio runtime");
+    let stopped = Arc::new(AtomicUsize::new(0));
+    let (running, terminated) = spawn_system(runtime.handle(), "TokioEnd", ActorSystemSetup::empty(), |system| {
+      for _ in 0..actors {
+        let stopped = Arc::clone(&stopped);
+        system.actor_of(Props::new(move || CountsItsStop(Arc::clone(&stopped))));
+      }
+      system.run_until_idle();
+      if asked_before {
+        system.terminate();
+      }
+      system.when_terminated()
+    });
+
+    let end = runtime
+      .block_on(async { timeout(upper_bound(SHUTDOWN_LIMIT), running.shutdown()).await })
+      .expect("shutdown completes within the limit")
+      .expect("the driver joins");
+
+    let case = format!("{actors} actors, termination asked for before: {asked_before}");
+    assert_eq!(end.target().path().to_string(), "fraktor://TokioEnd/", "{case}");
+    assert_eq!(terminated.result(), Some(end), "{case}");
+    assert_eq!(stopped.load(Ordering::Acquire), actors, "{case}");
+  }
 }
 
 struct FailingDequeueQueue {

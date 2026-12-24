@@ -224,8 +224,7 @@ fn exercise(system_branch: bool, relay: bool, initialize: bool) {
     assert_eq!(count(&stopped), 1);
     assert!(upper_notice < entries.iter().position(|entry| entry == &stopped).unwrap());
   }
-  let completion = system.when_terminated().result();
-  assert_eq!(completion.map(|outcome| outcome.is_ok()), system_branch.then_some(true));
+  assert_eq!(system.when_terminated().is_completed(), system_branch);
   let provider_error =
     captured.iter().find(|error| error.log_source() == "LocalActorRefProvider").expect("upper failure notification");
   assert_eq!(

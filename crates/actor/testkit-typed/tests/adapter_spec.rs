@@ -305,7 +305,7 @@ fn actor_system_adaption_does_not_crash_if_guardian_is_stopped() {
     );
     system_n.to_classic().downgrade().run_until_idle();
     assert!(
-      matches!(system_n.to_classic().when_terminated().result(), Some(Ok(_))),
+      system_n.to_classic().when_terminated().is_completed(),
       "the classic system ends with its stopped guardian"
     );
   }
@@ -328,7 +328,7 @@ fn actor_system_adaption_does_not_crash_if_guardian_is_stopped_very_quickly() {
     system_n.to_classic().downgrade().run_until_idle();
     system_n.terminate();
     system_n.to_classic().downgrade().run_until_idle();
-    assert!(matches!(system_n.to_classic().when_terminated().result(), Some(Ok(_))), "the classic system shuts down");
+    assert!(system_n.to_classic().when_terminated().is_completed(), "the classic system shuts down");
   }
 }
 

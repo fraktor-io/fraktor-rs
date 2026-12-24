@@ -3405,9 +3405,9 @@ fn weak_actor_system_terminate_starts_shutdown_and_returns_same_future() {
   let second = weak.terminate();
   system.run_until_idle();
 
-  let first_result = first.result().expect("first future completed").expect("normal termination");
-  let second_result = second.result().expect("second future completed").expect("normal termination");
-  let wt_result = when_terminated.result().expect("when_terminated completed").expect("normal termination");
+  let first_result = first.result().expect("first future completed");
+  let second_result = second.result().expect("second future completed");
+  let wt_result = when_terminated.result().expect("when_terminated completed");
   assert_eq!(first_result, wt_result);
   assert_eq!(second_result, wt_result);
   assert!(system.is_terminated());

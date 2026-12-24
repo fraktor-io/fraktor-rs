@@ -312,10 +312,10 @@ impl ReplayHarness {
         let future =
           if self.use_weak_terminate { self.system.downgrade().terminate() } else { self.system.terminate() };
         self.system.run_until_idle();
-        if let Some(Ok(t)) = self.when_terminated.result() {
+        if let Some(t) = self.when_terminated.result() {
           self.terminated_from_wt = Some(t);
         }
-        if let Some(Ok(t)) = future.result() {
+        if let Some(t) = future.result() {
           self.terminated_from_term = Some(t);
         }
         self.terminate_future = Some(future);

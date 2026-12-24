@@ -135,6 +135,6 @@ impl Host {
 
   pub(crate) async fn shutdown(self) {
     let terminated = within_deadline("the actor system to stop", self.system.shutdown()).await;
-    assert!(matches!(terminated, Ok(Ok(_))), "the actor system stops cleanly");
+    assert!(terminated.is_ok(), "the actor system stops cleanly");
   }
 }

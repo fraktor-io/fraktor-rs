@@ -22,7 +22,8 @@ use core::mem;
 
 use portable_atomic::{AtomicUsize, Ordering};
 
-use crate::kernel::actor::actor_system::termination::{TerminationFuture, TerminationOutcome};
+use crate::kernel::actor::actor_system::termination::TerminationFuture;
+use crate::kernel::actor::Terminated;
 use crate::kernel::executor::SettleAttention;
 use crate::kernel::sync::{Arc, LockCell};
 use fraktor_actor_port::sync::LockFactory;
@@ -67,7 +68,7 @@ pub(crate) struct ReservationTracker {
 
 /// What the end of the system still owes to those who wait for it.
 struct PendingEnd {
-  completion: Option<(TerminationFuture, TerminationOutcome)>,
+  completion: Option<(TerminationFuture, Terminated)>,
   /// The signals of the callers that wait.
   sleepers: Vec<Arc<dyn WakeSignal>>,
 }
@@ -144,7 +145,7 @@ impl ReservationTracker {
   /// otherwise defers publication until the last active reservation calls
   /// [`release`](Self::release). A system whose `/` has failed closes without a
   /// `completion`, because its termination never completes.
-  pub(crate) fn arm_completion(&self, completion: Option<(TerminationFuture, TerminationOutcome)>) {
+  pub(crate) fn arm_completion(&self, completion: Option<(TerminationFuture, Terminated)>) {
     let unused = self.end.with(|end| match (&end.completion, completion) {
       | (None, completion) => {
         end.completion = completion;

@@ -278,13 +278,10 @@ impl LifecycleNode {
     }
   }
 
-  fn terminate_system(&mut self, timeout: Duration) -> io::Result<()> {
+  fn terminate_system(&mut self, timeout: Duration) {
     let terminated = self.system.terminate();
     self.system.run_until_idle();
-    terminated
-      .await_result(timeout)
-      .map_err(|err| io::Error::other(format!("actor system termination failed: {err:?}")))?;
-    Ok(())
+    terminated.await_result(timeout);
   }
 
   fn into_bound_and_state(mut self) -> io::Result<(BoundLifecycleNode, AssociationState)> {
@@ -452,7 +449,7 @@ fn reincarnate_beta_over_tcp(
   beta.shutdown_write()?;
   let (alpha_bound, alpha_state) = alpha.into_bound_and_state()?;
   beta.join_reader()?;
-  beta.terminate_system(timeout)?;
+  beta.terminate_system(timeout);
   let beta_listener = beta.listener.take().ok_or_else(|| io::Error::other("beta listener already closed"))?;
   let beta_reborn_bound = BoundLifecycleNode {
     system: create_actor_system("beta-reincarnated"),
@@ -504,8 +501,8 @@ fn coordinated_tcp_shutdown(
   // Close TCP listeners and terminate actor systems, then mark transport shutdown finished.
   alpha.close_listener();
   beta_reborn.close_listener();
-  alpha.terminate_system(timeout)?;
-  beta_reborn.terminate_system(timeout)?;
+  alpha.terminate_system(timeout);
+  beta_reborn.terminate_system(timeout);
   transport_shutdown.on_transport_shutdown_finished();
 
   writeln!(

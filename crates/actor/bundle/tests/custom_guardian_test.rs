@@ -200,7 +200,7 @@ fn the_system_ends_once_the_guardian_stops_itself() {
 
   assert!(system.is_terminated());
   assert_eq!(post_stops(&log), vec!["child:post_stop", "guardian:post_stop", "service:post_stop"]);
-  assert!(end.result().expect("completed").is_ok(), "the root guardian did not fail");
+  assert!(end.is_completed(), "the root guardian did not fail");
 }
 
 #[test]
@@ -227,7 +227,7 @@ fn the_root_guardian_stops_a_failed_guardian_and_the_system_ends() {
   assert!(system.is_terminated());
   assert_eq!(post_stops(&log), vec!["child:post_stop", "guardian:post_stop"]);
   assert_eq!(log.entries().iter().filter(|entry| *entry == "guardian:pre_start").count(), 1, "not restarted");
-  assert!(end.result().expect("completed").is_ok(), "the root guardian stops /user without failing itself");
+  assert!(end.is_completed(), "the root guardian stops /user without failing itself");
 }
 
 #[test]
@@ -282,7 +282,7 @@ fn an_actor_of_system_hears_the_last_words_of_the_guardian() {
     system.run_until_idle();
 
     let end = system.when_terminated().try_await_result(TestTimeFactor::from_env().dilated(Duration::from_secs(10)));
-    assert!(matches!(end, Ok(Ok(_))), "the system ends {how}");
+    assert!(end.is_ok(), "the system ends {how}");
     assert_eq!(log.entries(), ["listener:pre_start", "listener:last words", "listener:post_stop"], "{how}");
   }
 }
@@ -331,7 +331,7 @@ fn the_guardian_stops_with_the_other_guardians() {
         post_stops(&log).into_iter().partition(|entry| entry.starts_with("service"));
       assert_eq!(branch, ["child:post_stop", "guardian:post_stop"], "{when}");
       assert_eq!(service.len(), usize::from(has_service), "{when}");
-      assert_eq!(outcome.result().map(|outcome| outcome.is_ok()), completes.then_some(true), "{when}");
+      assert_eq!(outcome.is_completed(), completes, "{when}");
     }
   }
 }
@@ -605,7 +605,7 @@ fn a_start_that_fails_ends_the_system_and_its_guardian() {
 
   assert!(started.is_err());
   let end = end.expect("the start reached the extensions");
-  assert!(matches!(end.result(), Some(Ok(_))), "the system has ended");
+  assert!(end.is_completed(), "the system has ended");
   assert_eq!(log.entries(), ["guardian:pre_start", "child:pre_start", "child:post_stop", "guardian:post_stop"]);
 }
 

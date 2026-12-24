@@ -260,7 +260,7 @@ fn non_user_guardian_failure_after_the_end_of_the_root_changes_nothing() {
   assert!(!executor.bubble_walker.has_failed() && trace.messages.lock().unwrap().is_empty());
   assert!(future.result().is_none());
   executor.reservations.release();
-  assert!(future.result().unwrap().is_ok());
+  assert!(future.is_completed());
 }
 
 /// A system that is closed by force ends `/` as well, but not one that has failed.

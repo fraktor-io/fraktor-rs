@@ -141,7 +141,7 @@ impl LiveSystem {
     }
     let termination = view.terminate();
     view.to_classic().downgrade().run_until_idle();
-    termination.result().expect("termination completes").expect("termination succeeds");
+    termination.result().expect("termination completes");
     self.requested = true;
   }
 
@@ -334,7 +334,7 @@ fn adapted_termination_runs_tasks_registered_on_the_classic_system() {
   classic.terminate();
   classic.run_until_idle();
 
-  assert!(classic.when_terminated().result().unwrap().is_ok());
+  assert!(classic.when_terminated().is_completed());
   assert_eq!(runs.load(Ordering::Relaxed), 1);
 }
 

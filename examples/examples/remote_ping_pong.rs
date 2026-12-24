@@ -232,9 +232,7 @@ impl RemoteNode {
     }
     let terminated = self.system.terminate();
     self.system.run_until_idle();
-    terminated
-      .await_result(timeout)
-      .map_err(|err| io::Error::other(format!("actor system termination failed: {err:?}")))?;
+    terminated.await_result(timeout);
     Ok(())
   }
 }

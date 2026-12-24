@@ -161,7 +161,7 @@ impl Backend for FraktorClassic {
   }
 
   fn shutdown(mut self: Box<Self>) {
-    self.0.terminate_and_run().await_result(TIMEOUT).expect("shut down classic system");
+    self.0.terminate_and_run().await_result(TIMEOUT);
   }
 }
 
@@ -188,6 +188,6 @@ impl Backend for FraktorTyped {
   fn shutdown(mut self: Box<Self>) {
     let terminated = self.0.terminate();
     self.0.run_until_idle();
-    terminated.await_result(TIMEOUT).expect("shut down typed system");
+    terminated.await_result(TIMEOUT);
   }
 }

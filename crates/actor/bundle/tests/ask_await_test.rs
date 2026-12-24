@@ -334,7 +334,7 @@ mod on_tokio {
       let pending = timeout(dilated(Duration::from_millis(50)), silent.ask("ping")).await;
       assert!(pending.is_err(), "an ask without a deadline stays pending");
 
-      spawned.shutdown().await.expect("the driver joined").expect("the system terminated");
+      spawned.shutdown().await.expect("the driver joined");
     });
   }
 }

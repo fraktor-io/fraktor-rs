@@ -443,7 +443,7 @@ fn a_selection_through_a_terminated_system_does_not_call_the_factory() {
   let selection = system.actor_selection(&target.path());
   let terminated = system.terminate();
   system.run_until_idle();
-  assert!(terminated.try_await_result(dilated(POSITIVE)).is_ok_and(|result| result.is_ok()));
+  assert!(terminated.try_await_result(dilated(POSITIVE)).is_ok());
   let called = Arc::new(Mutex::new(false));
   let flag = called.clone();
   let future = selection.ask_with_reply_to(

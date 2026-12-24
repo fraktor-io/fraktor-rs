@@ -760,7 +760,7 @@ fn a_kill_to_the_root_guardian_after_the_end_of_the_system_guardian_is_a_dead_le
   assert_eq!(world.log(), SYSTEM_FIRST_ORDER);
   assert_eq!(world.errors(), Vec::<ErrorEvent>::new());
   assert_eq!(*letters.lock().unwrap(), [Message::new(Kill).display_text()]);
-  assert!(outcome.result().expect("completed").is_ok(), "the root guardian did not fail");
+  assert!(outcome.is_completed(), "the root guardian did not fail");
 }
 
 #[test]

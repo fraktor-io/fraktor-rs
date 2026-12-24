@@ -395,7 +395,7 @@ Column definitions:
 | `crates/actor/kernel/src/kernel/actor/actor_ref/uid_selector.rs:29` | `UidSelector` | VO | Needs owner decision 6.2 (W2) | `fraktor_actor_kernel_domain::actor_ref::uid_selector` | fraktor-actor-kernel, tools/lean | ChildSelection: `from_raw_eq`, `any_eq`, `hash_zero_is_any` | Whole move (crate-internal). Waits on 6.2 together with `SingleChild` |
 | `crates/actor/kernel/src/kernel/actor/actor_ref/weak_actor_ref.rs:37` | `WeakActorRef` | Runtime-dependent | Keep in kernel | — | — | — | Depends on runtime mechanism types: `actor_ref`, `endpoint` |
 
-### 8.5 `kernel/actor/actor_system` (47 files)
+### 8.5 `kernel/actor/actor_system` (46 files)
 
 | File:line | Types | Category | Verdict | Target module | Affected crates | Lean | Reason |
 |---|---|---|---|---|---|---|---|
@@ -440,8 +440,7 @@ Column definitions:
 | `crates/actor/kernel/src/kernel/actor/actor_system/system_platform.rs:32` | `SystemPlatform` | Runtime mechanism | Keep in kernel | — | — | — | Shared ownership (Arc/Weak), trait objects |
 | `crates/actor/kernel/src/kernel/actor/actor_system/system_uid.rs:32` | `SystemUid` | Runtime mechanism | Keep in kernel | — | — | — | `draw` reads an RNG source (external environment). The value itself is an `i64` wrapper without decision logic |
 | `crates/actor/kernel/src/kernel/actor/actor_system/termination/terminate_and_run.rs:1` | — | Wiring | Keep in kernel | — | — | — | Contains no items |
-| `crates/actor/kernel/src/kernel/actor/actor_system/termination/termination_failure.rs:32` | `TerminationFailure` | Error value | Keep in kernel | — | — | — | Error value without decision logic (depends on alloc) |
-| `crates/actor/kernel/src/kernel/actor/actor_system/termination/termination_future.rs:44` | `TerminationOutcome`, `TerminationSlot`, `TerminationFuture` | Runtime mechanism | Keep in kernel | — | — | — | Interior mutability / locks / once-init, shared ownership (Arc/Weak), Future/Waker |
+| `crates/actor/kernel/src/kernel/actor/actor_system/termination/termination_future.rs:44` | `TerminationSlot`, `TerminationFuture` | Runtime mechanism | Keep in kernel | — | — | — | Interior mutability / locks / once-init, shared ownership (Arc/Weak), Future/Waker |
 | `crates/actor/kernel/src/kernel/actor/actor_system/blocking/termination_wait_error.rs:36` | `TerminationWaitError` | Error value | Keep in kernel | — | — | — | Error value without decision logic |
 | `crates/actor/kernel/src/kernel/actor/actor_system/blocking/deadline.rs:42` | `WaitDeadline` | Runtime mechanism | Keep in kernel | — | — | — | Trait objects |
 | `crates/actor/kernel/src/kernel/actor/actor_system/blocking/drivers.rs:50` | `WaitDrivers` | Runtime mechanism | Keep in kernel | — | — | — | Interior mutability / locks / once-init |

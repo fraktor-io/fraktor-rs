@@ -362,8 +362,7 @@ fn r9_selection_ask_and_resolve_one_after_system_termination_fail_at_once_as_the
   system.run_until_idle();
   terminated
     .try_await_result(TestTimeFactor::from_env().dilated(Duration::from_secs(1)))
-    .expect("system should terminate")
-    .expect("clean termination");
+    .expect("system should terminate");
 
   let ask =
     selection.ask_with_timeout("ping", Timeout::new(TestTimeFactor::from_env().dilated(Duration::from_secs(60))));
@@ -399,8 +398,7 @@ fn actor_ref_ask_after_system_termination_fails_at_once_as_recipient_terminated(
   system.run_until_idle();
   terminated
     .try_await_result(TestTimeFactor::from_env().dilated(Duration::from_secs(1)))
-    .expect("system should terminate")
-    .expect("clean termination");
+    .expect("system should terminate");
 
   let ask = echo.ask_with_timeout("ping", Timeout::new(TestTimeFactor::from_env().dilated(Duration::from_secs(60))));
   assert!(ask.is_completed(), "the ask fails before it returns");

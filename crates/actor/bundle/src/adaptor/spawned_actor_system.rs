@@ -19,10 +19,7 @@
 use std::sync::Arc;
 
 use fraktor_actor_adaptor_tokio::{TokioClock, TokioSignal, TokioSpawner};
-use fraktor_actor_kernel::kernel::actor::actor_system::{
-  termination::{TerminationFailure, TerminationFuture},
-  ActorSystem, DriveControl,
-};
+use fraktor_actor_kernel::kernel::actor::actor_system::{termination::TerminationFuture, ActorSystem, DriveControl};
 use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
 use fraktor_actor_kernel::kernel::actor::Terminated;
 use fraktor_actor_port::TaskSpawner;
@@ -31,7 +28,7 @@ use tokio::task::{JoinError, JoinHandle};
 
 use super::tokio_boundary::TokioBoundary;
 
-type SystemTaskResult = Result<Result<Terminated, TerminationFailure>, JoinError>;
+type SystemTaskResult = Result<Terminated, JoinError>;
 
 /// Owns the task driving a system on Tokio.
 pub struct SpawnedActorSystem {
@@ -55,7 +52,7 @@ impl SpawnedActorSystem {
   /// # Errors
   ///
   /// Returns a join error if the runtime cancelled the driver or it panicked.
-  pub async fn shutdown(mut self) -> Result<Result<Terminated, TerminationFailure>, JoinError> {
+  pub async fn shutdown(mut self) -> Result<Terminated, JoinError> {
     self.control.request_shutdown();
     (&mut self.task).await?
   }

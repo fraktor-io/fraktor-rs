@@ -551,12 +551,8 @@ impl Scene {
   }
 
   fn observe(&self) -> Observed {
-    let outcome = match self.end.result() {
-      | None => "",
-      | Some(Ok(_)) => "ok",
-      | Some(Err(_)) => "failed",
-    };
-    assert_eq!(self.system.is_terminated(), !outcome.is_empty(), "the system and its end say the same");
+    let has_ended = self.end.is_completed();
+    assert_eq!(self.system.is_terminated(), has_ended, "the system and its end say the same");
     self.notes.read(|facts| Observed {
       log: facts
         .log
@@ -569,7 +565,7 @@ impl Scene {
       unhandled: facts.unhandled,
       refused: facts.refused,
       dropped: facts.dropped,
-      outcome: outcome.to_owned(),
+      outcome: String::from(if has_ended { "ok" } else { "" }),
     })
   }
 }

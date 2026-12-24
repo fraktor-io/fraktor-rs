@@ -108,7 +108,7 @@ pub fn the_end_completes_beside_the_last_work() {
   let end = Terminated::new(next_actor_ref(root, Arc::new(NoOpBoundary)), true, true);
   let closer = {
     let (system, completion) = (system.clone(), completion.clone());
-    thread::spawn(move || system.reservations.arm_completion(Some((completion, Ok(end)))))
+    thread::spawn(move || system.reservations.arm_completion(Some((completion, end))))
   };
   let worker = {
     let system = system.clone();

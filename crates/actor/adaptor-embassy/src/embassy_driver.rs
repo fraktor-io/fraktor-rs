@@ -13,7 +13,7 @@ use portable_atomic::{AtomicBool, Ordering};
 
 use fraktor_actor_kernel::kernel::{
   actor::{
-    actor_system::{termination::TerminationFailure, ActorSystem, DriveControl},
+    actor_system::{ActorSystem, DriveControl},
     Terminated,
   },
   sync::Arc,
@@ -21,8 +21,6 @@ use fraktor_actor_kernel::kernel::{
 use fraktor_actor_port::TaskSpawner;
 
 use crate::{EmbassyHost, EmbassyTaskSpawner, EmbassyWakeSignal};
-
-type Outcome = Result<Terminated, TerminationFailure>;
 
 struct PumpRequest {
   host: Arc<dyn EmbassyHost>,
@@ -74,7 +72,7 @@ impl PumpRequest {
 /// Drives an [`ActorSystem`] via [`ActorSystem::drive_async`] on an Embassy
 /// cooperative event loop.
 pub struct EmbassyDriver {
-  driven: Pin<Box<dyn Future<Output = Outcome> + Send>>,
+  driven: Pin<Box<dyn Future<Output = Terminated> + Send>>,
   request: Arc<PumpRequest>,
 }
 
@@ -84,18 +82,18 @@ impl EmbassyDriver {
   pub fn start(system: ActorSystem, control: Arc<DriveControl<EmbassyWakeSignal>>, host: Arc<dyn EmbassyHost>) -> Self {
     let join = EmbassyTaskSpawner.spawn(system.drive_async(control, EmbassyTaskSpawner));
     let driven = Box::pin(async move {
-      let Ok(Ok(outcome)) = join.await;
-      outcome
+      let Ok(Ok(terminated)) = join.await;
+      terminated
     });
     let request = Arc::new(PumpRequest { host, requested: AtomicBool::new(false) });
     request.wake_by_ref();
     Self { driven, request }
   }
 
-  /// Polls the system driver for one cooperative turn, returning the
-  /// termination outcome once the system has shut down. After a failure of the
-  /// root guardian it never does, as in Pekko.
-  pub fn pump(&mut self) -> Poll<Outcome> {
+  /// Polls the system driver for one cooperative turn, returning the root
+  /// guardian's [`Terminated`] once the system has shut down. After a failure of
+  /// the root guardian it never does, as in Pekko.
+  pub fn pump(&mut self) -> Poll<Terminated> {
     self.request.requested.store(false, Ordering::Release);
     let waker = PumpRequest::into_waker(Arc::clone(&self.request));
     self.driven.as_mut().poll(&mut Context::from_waker(&waker))

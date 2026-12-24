@@ -46,11 +46,10 @@ fn quiet_system(name: &str) -> ActorSystem {
   ActorSystem::with_setup(name, Arc::new(ChannelBoundary::new()), setup)
 }
 
-fn terminate(mut system: ActorSystem) -> io::Result<()> {
+fn terminate(mut system: ActorSystem) {
   let terminated = system.terminate();
   system.run_until_idle();
-  terminated.await_result(TIMEOUT).map_err(|e| io::Error::other(format!("{e:?}")))?;
-  Ok(())
+  terminated.await_result(TIMEOUT);
 }
 
 fn ask_typed<M: Any + Send + Sync + 'static, R: Clone + 'static>(
@@ -96,7 +95,7 @@ fn run_tutorials_1_and_2(out: &mut dyn Write) -> io::Result<()> {
     .map_err(|e| io::Error::other(format!("{e:?}")))?;
   start_stop.tell("stop", start_stop.no_sender());
   system.run_until_idle();
-  terminate(system)?;
+  terminate(system);
   drain_to(out, &log)?;
 
   writeln!(out, "[tutorial-2] iot supervisor")?;
@@ -105,7 +104,7 @@ fn run_tutorials_1_and_2(out: &mut dyn Write) -> io::Result<()> {
     .actor_of_named(IotActors::iot_supervisor_props(Arc::clone(&log)), "iot-supervisor")
     .map_err(|e| io::Error::other(format!("{e:?}")))?;
   system.run_until_idle();
-  terminate(system)?;
+  terminate(system);
   drain_to(out, &log)
 }
 
@@ -164,7 +163,8 @@ fn run_tutorial_3_and_4(out: &mut dyn Write) -> io::Result<()> {
   {
     writeln!(out, "  devices after passivate (req={request_id}): {ids:?}")?;
   }
-  terminate(system)
+  terminate(system);
+  Ok(())
 }
 
 fn run_tutorial_5(out: &mut dyn Write) -> io::Result<()> {
@@ -209,7 +209,8 @@ fn run_tutorial_5(out: &mut dyn Write) -> io::Result<()> {
   if let ManagerMessage::RespondAllTemperatures { request_id, temperatures } = response {
     write_readings(out, "timeout aggregation", request_id, &temperatures)?;
   }
-  terminate(system)
+  terminate(system);
+  Ok(())
 }
 
 fn main() -> io::Result<()> {

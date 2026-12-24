@@ -105,13 +105,10 @@ mod requester {
   }
 }
 
-fn terminate_system<T: Send + 'static>(system: &mut ActorSystem<T>) -> io::Result<()> {
+fn terminate_system<T: Send + 'static>(system: &mut ActorSystem<T>) {
   let terminated = system.terminate();
   system.classic().downgrade().run_until_idle();
-  terminated
-    .await_result(Duration::from_secs(5))
-    .map_err(|err| io::Error::other(format!("typed actor system termination failed: {err:?}")))?;
-  Ok(())
+  terminated.await_result(Duration::from_secs(5));
 }
 
 fn run(out: &mut dyn Write) -> io::Result<()> {
@@ -128,7 +125,7 @@ fn run(out: &mut dyn Write) -> io::Result<()> {
   printer_ref.tell(printer::PrintMe { message: "message 1".to_string() });
   printer_ref.tell(printer::PrintMe { message: "not message 2".to_string() });
   fire_and_forget.classic().downgrade().run_until_idle();
-  terminate_system(&mut fire_and_forget)?;
+  terminate_system(&mut fire_and_forget);
 
   let request_response_setup = ActorSystemSetup::empty().and(LoggingSettings::defaults().with_log_level(LogLevel::Off));
   let mut request_response = ActorSystem::with_setup(
@@ -139,7 +136,7 @@ fn run(out: &mut dyn Write) -> io::Result<()> {
   );
   request_response.tell(requester::Command::AskCookies("give me cookies".to_string()));
   request_response.classic().downgrade().run_until_idle();
-  terminate_system(&mut request_response)?;
+  terminate_system(&mut request_response);
 
   let lines = transcript.lock().map_err(|_| io::Error::other("transcript lock poisoned"))?;
   for line in lines.iter() {

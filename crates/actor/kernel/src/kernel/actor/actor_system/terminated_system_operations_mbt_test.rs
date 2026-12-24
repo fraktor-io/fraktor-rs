@@ -149,7 +149,7 @@ impl Fixture {
     if action == "Terminate" {
       let terminated = self.system.terminate();
       self.settle();
-      if !terminated.try_await_result(dilated(POSITIVE)).is_ok_and(|result| result.is_ok()) {
+      if terminated.try_await_result(dilated(POSITIVE)).is_err() {
         return Err(IllegalStateException::new("the system did not terminate cleanly".into()).into());
       }
       self.outcome = Outcome::Idle;

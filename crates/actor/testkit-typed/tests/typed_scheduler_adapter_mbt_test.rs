@@ -253,7 +253,7 @@ impl World {
   fn close(&mut self) {
     let termination = self.system.terminate();
     self.system.run_until_idle();
-    assert!(matches!(termination.result(), Some(Ok(_))));
+    assert!(termination.is_completed());
   }
 
   fn observe(&self) -> Observation {

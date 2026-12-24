@@ -83,7 +83,7 @@ fn serialization_encode_decode(c: &mut Criterion) {
     });
   });
   group.finish();
-  system.terminate_and_run().await_result(WAIT).expect("serialization system terminates");
+  system.terminate_and_run().await_result(WAIT);
 }
 
 criterion_group!(benches, actor_path_parse_format, byte_string_chunks, serialization_encode_decode);

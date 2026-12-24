@@ -117,7 +117,7 @@ fn replay(steps: &[Step]) -> Vec<(bool, bool)> {
   }
   let terminated = system.terminate();
   system.run_until_idle();
-  terminated.await_result(factor.dilated(Duration::from_secs(5))).unwrap();
+  terminated.await_result(factor.dilated(Duration::from_secs(5)));
   states
 }
 
@@ -171,5 +171,5 @@ fn classic_per_session_child_survives_the_callers_wait_timeout() {
   assert!(system.is_actor_terminated(&child));
   let terminated = system.terminate();
   system.run_until_idle();
-  terminated.await_result(limit).unwrap();
+  terminated.await_result(limit);
 }

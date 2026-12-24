@@ -26,7 +26,7 @@ use std::task::{Wake, Waker};
 
 use fraktor_actor_kernel_domain::actor::Address;
 
-use super::{TerminationFuture, TerminationOutcome};
+use super::TerminationFuture;
 use crate::kernel::actor::actor_path::{ActorPath, RootActorPath};
 use crate::kernel::actor::actor_ref::next_actor_ref;
 use crate::kernel::actor::Terminated;
@@ -48,10 +48,10 @@ impl Wake for CountingWaker {
 }
 
 /// The outcome of the system `name`, whose `/` has ended.
-fn end_of(name: &str) -> TerminationOutcome {
+fn end_of(name: &str) -> Terminated {
   let root = ActorPath::from_root(RootActorPath::new(Address::new("pekko", name)));
   let boundary = sync::Arc::from(Box::new(NoOpBoundary) as Box<dyn ShardBoundary>);
-  Ok(Terminated::new(next_actor_ref(root, boundary), true, true))
+  Terminated::new(next_actor_ref(root, boundary), true, true)
 }
 
 #[test]

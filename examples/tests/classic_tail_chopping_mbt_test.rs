@@ -105,7 +105,7 @@ fn replay(steps: &[Step]) -> Vec<Observation> {
   }
   let terminated = system.terminate();
   system.run_until_idle();
-  terminated.await_result(TestTimeFactor::from_env().dilated(Duration::from_secs(5))).unwrap();
+  terminated.await_result(TestTimeFactor::from_env().dilated(Duration::from_secs(5)));
   states
 }
 

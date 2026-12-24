@@ -237,7 +237,7 @@ mod on_tokio {
       let outcome = timeout(dilated(LONG), future).await.expect("the ask has ended");
       assert_timed_out(&outcome);
       assert_eq!(asked.letters(1), 1, "the late reply is one dead letter");
-      spawned.shutdown().await.expect("the driver joined").expect("the system terminated");
+      spawned.shutdown().await.expect("the driver joined");
     });
   }
 }

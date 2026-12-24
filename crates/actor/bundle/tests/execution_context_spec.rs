@@ -108,7 +108,7 @@ fn run_parasitic_future_callbacks_on_the_dispatcher_thread_completing_the_promis
   let completing_thread = completed.downcast_ref::<ThreadId>().expect("the thread that completed the promise");
   assert_ne!(*completing_thread, calling_thread);
   assert_eq!(callback_thread, *completing_thread);
-  system.terminate().await_result(limit).expect("the system ends");
+  system.terminate().await_result(limit);
 }
 
 #[test]
