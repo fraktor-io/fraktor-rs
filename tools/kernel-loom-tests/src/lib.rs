@@ -65,5 +65,6 @@ pub mod wake_up;
 
 #[cfg(loom)]
 pub use atomics::{
-  fence, AtomicBool, AtomicI32, AtomicI64, AtomicPtr, AtomicU32, AtomicU64, AtomicU8, AtomicUsize, Ordering,
+  fence, AtomicBool, AtomicI32, AtomicI64, AtomicIsize, AtomicPtr, AtomicU32, AtomicU64, AtomicU8, AtomicUsize,
+  Ordering,
 };
