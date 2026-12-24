@@ -28,10 +28,9 @@ use fraktor_actor_typed::{
   stash::StashBuffer,
 };
 use fraktor_persistence_typed::{EffectorError, EventSourcedEffector};
-use fraktor_testkit_typed::actor_test_kit::ActorTestKit;
 
 use crate::aggregate_fixture::{
-  config, note, run_until_idle, single_threaded_kit, Answer, Event, HeldJournal, Log, State,
+  config, note, run_until_idle, test_kit_with_journal, Answer, Event, HeldJournal, Log, State, TestKit,
 };
 
 /// Every order except the first and the last one goes on with `current_behavior`.
@@ -75,22 +74,22 @@ fn resuming(behavior: Behavior<Order>) -> Behavior<Order> {
 }
 
 struct Shop {
-  kit: ActorTestKit,
+  kit: TestKit,
   journal: HeldJournal,
   log: Log,
 }
 
 impl Shop {
   fn new(name: &str) -> Self {
-    Self { kit: single_threaded_kit(name), journal: HeldJournal::default(), log: Log::default() }
+    let journal = HeldJournal::default();
+    let kit = test_kit_with_journal(name, &journal);
+    Self { kit, journal, log: Log::default() }
   }
 
   /// An aggregate that has not recovered, with `inside` around its behavior.
   fn aggregate(&self, inside: fn(Behavior<Order>) -> Behavior<Order>) -> Behavior<Order> {
     let log = self.log.clone();
-    EventSourcedEffector::behavior(config(&self.journal), move |_, _, effector| {
-      Ok(inside(counter(effector, log.clone())))
-    })
+    EventSourcedEffector::behavior(config(), move |_, _, effector| Ok(inside(counter(effector, log.clone()))))
   }
 
   fn recover<M: Send + 'static>(&self, aggregate: Behavior<M>) -> ActorRef<M> {
@@ -198,7 +197,7 @@ impl BehaviorInterceptor<Box<dyn Any + Send>> for Sieve {
 fn should_keep_one_interceptor_that_takes_every_message() {
   let shop = Shop::new("CurrentBehaviorSieve");
   let log = shop.log.clone();
-  let aggregate = shop.recover(EventSourcedEffector::behavior(config(&shop.journal), move |_, _, effector| {
+  let aggregate = shop.recover(EventSourcedEffector::behavior(config(), move |_, _, effector| {
     let persisting = Behaviors::try_receive(move |ctx: &mut dyn ActorContext<Box<dyn Any + Send>>, order| match *order
       .downcast::<Order>()
       .expect("an order")
@@ -219,13 +218,13 @@ fn should_keep_one_interceptor_that_takes_every_message() {
   assert_eq!((before, shop.counted()), (2, 3));
 }
 
-/// The supervisor inside such an interceptor still handles the failure of a callback. It resumes, so the
-/// aggregate fails with an [`EffectorError`] instead of the failure.
+/// The supervisor inside such an interceptor handles the failure of a callback and resumes
+/// with the already-updated state intact (`Running.scala:797-833, 1009-1041`).
 #[test]
 fn should_give_the_failure_of_a_callback_to_a_supervisor_inside_an_interceptor_of_every_message() {
   let shop = Shop::new("SieveAroundSupervisor");
   let log = shop.log.clone();
-  let recovering = EventSourcedEffector::behavior(config(&shop.journal), move |_, _: State, effector| {
+  let recovering = EventSourcedEffector::behavior(config(), move |_, _: &State, effector| {
     let persisting = Behaviors::try_receive(move |ctx: &mut dyn ActorContext<Box<dyn Any + Send>>, _| {
       effector.persist_event(ctx, Event(1, PhantomData), |_, _| Err(ActorError::message("a failing callback")))
     });
@@ -234,7 +233,6 @@ fn should_give_the_failure_of_a_callback_to_a_supervisor_inside_an_interceptor_o
     let sieve = log.clone();
     Ok(Behaviors::intercept(move || Sieve(sieve.clone()), resuming))
   });
-  // Any other error stops the aggregate.
   let aggregate =
     shop.recover(Behaviors::supervise(recovering).on_failure::<EffectorError>(SupervisorStrategy::resume()));
   aggregate.tell(Box::new(Order::Persist));
@@ -249,7 +247,7 @@ fn should_give_the_failure_of_a_callback_to_a_supervisor_inside_an_interceptor_o
 fn should_fail_when_the_recovery_returns_the_current_behavior() {
   let shop = Shop::new("CurrentBehaviorAtRecovery");
   let recovering: Behavior<Order> =
-    EventSourcedEffector::behavior(config(&shop.journal), |ctx, _: State, _: EventSourcedEffector<_, Event, _>| {
+    EventSourcedEffector::behavior(config(), |ctx, _: &State, _: EventSourcedEffector<_, Event, _>| {
       Ok(ctx.current_behavior())
     });
   let aggregate = shop.recover(recovering);

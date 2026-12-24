@@ -1,9 +1,9 @@
 // spec-kind: interface
-// The signals that the aggregate in `persistence_typed_effector.qnt` gets. That file lists the Pekko v2.0.0
-// sources and the deliberate differences. Those of the signals are `Running.scala:757-762, 882-890`,
-// `EventSourcedBehavior.scala:149`, and `Behavior.scala:280-290`.
-module persistence_typed_effector_signals {
-  import persistence_typed_effector_model.* from "./persistence_typed_effector"
+// The signals that the aggregate in `persistence_typed_effector_contract.qnt` gets. That file lists
+// the Pekko v2.0.0 sources and the intended differences. Those of the signals are
+// `Running.scala:757-762, 882-890`, `EventSourcedBehavior.scala:149`, and `Behavior.scala:280-290`.
+module persistence_typed_effector_signals_contract {
+  import persistence_typed_effector_model.* from "./persistence_typed_effector_contract"
 
   // The write fails after the aggregate handled the signal.
   run signalDuringWriteTest = init.then(recover).then(signal("Note")).then(send("Persist"))
@@ -37,7 +37,7 @@ module persistence_typed_effector_signals {
 // aggregate, unless one was dropped. `persistence_typed_effector_writes` has the signals after that. No
 // command touches the stash of the aggregate.
 module persistence_typed_effector_signals_steps {
-  import persistence_typed_effector_steps.* from "./persistence_typed_effector"
+  import persistence_typed_effector_steps.* from "./persistence_typed_effector_contract"
 
   action init = initRecovered
   action step = stepWithoutStash(Set("Send", "Signal", "Store", "Fail"))

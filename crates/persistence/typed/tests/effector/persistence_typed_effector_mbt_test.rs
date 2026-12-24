@@ -18,22 +18,21 @@
 //! aggregate, its hidden store actor, and a journal in a real actor system.
 
 use fraktor_actor_typed::{actor_ref::ActorRef, adapter::typed::TypedActorRefOps};
-use fraktor_testkit_typed::actor_test_kit::ActorTestKit;
 use quint_connect::{Config, Driver, Result, State, Step};
 use serde::{Deserialize, Serialize};
 
 use crate::{
   aggregate_fixture::{
-    lost_commands, recovering_in, run_until_idle, single_threaded_kit, start_watched, supervised, Answer, Command,
-    Entry, HeldJournal, Kind, Log, Lost, Reaction, Watched,
+    lost_commands, recovering_in, run_until_idle, start_watched, supervised, test_kit_with_journal, Answer, Command,
+    Entry, HeldJournal, Kind, Log, Lost, Reaction, TestKit, Watched,
   },
   mbt_support_test::{assert_rejects_mutants, pick, replay_mbt, Mutant, ReplayDriver},
 };
 
-const SPEC: &str = "specs/persistence_typed_effector.qnt";
+const SPEC: &str = "specs/interface/persistence_typed_effector_contract.qnt";
 /// These two import [`SPEC`].
-const SIGNALS_SPEC: &str = "specs/persistence_typed_effector_signals.qnt";
-const STASH_SPEC: &str = "specs/persistence_typed_effector_stash.qnt";
+const SIGNALS_SPEC: &str = "specs/interface/persistence_typed_effector_signals_contract.qnt";
+const STASH_SPEC: &str = "specs/interface/persistence_typed_effector_stash_contract.qnt";
 
 #[derive(Debug, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -48,7 +47,7 @@ struct Observed {
 }
 
 struct Effector {
-  kit: ActorTestKit,
+  kit: TestKit,
   aggregate: ActorRef<Command>,
   journal: HeldJournal,
   log: Log,
@@ -61,12 +60,12 @@ struct Effector {
 
 impl Effector {
   fn start() -> Self {
-    let kit = single_threaded_kit("PersistenceTypedEffectorMbt");
     let (journal, log) = (HeldJournal::default(), Log::default());
+    let kit = test_kit_with_journal("PersistenceTypedEffectorMbt", &journal);
     let lost = lost_commands(&kit);
     let reactions = [Reaction::Note, Reaction::Stop, Reaction::Switch, Reaction::Ignore];
     let watched = start_watched(&kit, &[reactions, reactions].concat());
-    let aggregate = kit.spawn(recovering_in(&journal, &log, &watched, supervised));
+    let aggregate = kit.spawn(recovering_in(&log, &watched, supervised));
     run_until_idle(&kit);
     Self { kit, aggregate, journal, log, lost, sent: 0, watched, ended: 0 }
   }
@@ -172,7 +171,7 @@ fn effector_replays_all_runs() {
     ("failRecoveryTest", 3),
     ("stopWhileWaitingTest", 8),
     ("stopDuringRecoveryTest", 4),
-    ("restartInsideTest", 5),
+    ("restartInsideTest", 6),
     ("restartInsideAfterWaitingTest", 6),
     ("resumeInsideTest", 6),
     ("callbackFailureTest", 5),
@@ -287,28 +286,31 @@ fn effector_rejects_broken_traces() {
       name: "BugRestartWithRecoveredState",
       run: "restartInsideTest",
       edits: &[(
-        "if (c.kind == \"FailRestart\") stopAfterFailure(handled)",
+        "if (c.kind == \"FailRestart\") { ...handled, phase: \"Ready\" }",
         "if (c.kind == \"FailRestart\") { ...handled, phase: \"Ready\", state: [] }",
       )],
       violates: ("stateHasStoredEvents", "send"),
-      diverges: "restartInsideTest step 4 Send.stopped: expected false, got true",
+      diverges: "restartInsideTest step 5 Send.held: expected [], got [1]",
     },
     Mutant {
       name: "BugResumeForgetsState",
       run: "resumeInsideTest",
-      edits: &[("stopAfterFailure(handled) else handled", "stopAfterFailure(handled)\n    else if (c.kind == \"FailResume\") { ...handled, state: [] } else handled")],
-      violates: ("stateHasStoredEvents", "store"),
+      edits: &[(
+        "{ ...handled, phase: \"Ready\" } else handled",
+        "{ ...handled, phase: \"Ready\" }\n    else if (c.kind == \"FailResume\") { ...handled, state: [] } else handled",
+      )],
+      violates: ("stateHasStoredEvents", "send"),
       diverges: "resumeInsideTest step 5 Send.held: expected [], got [1]",
     },
     Mutant {
       name: "BugResumeAfterFailedCallback",
       run: "callbackFailureTest",
       edits: &[(
-        "if (a.writing.kind == \"PersistFail\") stopAfterFailure(fired)",
-        "if (a.writing.kind == \"PersistFail\") drain({ ...fired, phase: \"Ready\" })",
+        "if (a.writing.kind == \"PersistFail\") { ...applied, phase: \"Ready\" }",
+        "if (a.writing.kind == \"PersistFail\") { ...fired, phase: \"Ready\" }",
       )],
       violates: ("stateHasStoredEvents", "store"),
-      diverges: "callbackFailureTest step 4 Store.log: expected [{\"id\":1,\"what\":\"handled\"},{\"id\":1,\"what\":\"fired\"},{\"id\":2,\"what\":\"handled\"}], got [{\"id\":1,\"what\":\"handled\"},{\"id\":1,\"what\":\"fired\"}]",
+      diverges: "callbackFailureTest step 4 Store.held: expected [], got [1]",
     },
   ];
   assert_rejects_mutants(SPEC, &mutants, Effector::start);

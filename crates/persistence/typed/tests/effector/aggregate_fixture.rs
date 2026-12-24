@@ -14,10 +14,12 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! An aggregate with move-only values, over a journal that answers when a test tells it to.
+//! An aggregate with move-only values, over a shared `/system` journal actor that answers when a
+//! test tells it to.
 
 use std::{
   cell::Cell,
+  collections::VecDeque,
   fmt,
   future::{poll_fn, ready, Future, Ready},
   marker::PhantomData,
@@ -40,16 +42,21 @@ use fraktor_actor_typed::{
   eventstream::{DeadLetter, Dropped, EventStream, UnhandledMessage},
   stash::StashBuffer,
 };
-use fraktor_persistence_port::{
-  journal::{JournalError, JournalPort, JournalRecord, JournalWriteBatch, RecoveryCallback, WriteResult},
-  PersistencePluginId,
+use fraktor_persistence_kernel::{
+  extension::{PersistenceSetup, PluginSettings},
+  journal::AsyncWriteJournal,
+  snapshot::{NoSnapshotStore, SnapshotStore},
 };
-use fraktor_persistence_testkit::memory::InMemoryPluginRegistry;
+use fraktor_persistence_port::journal::{
+  JournalError, JournalPort, JournalRecord, JournalWriteBatch, RecoveryCallback, WriteResult,
+};
 use fraktor_persistence_typed::{EffectorError, EventAdapter, EventSourcedEffector, EventSourcedEffectorConfig};
-use fraktor_testkit_typed::actor_test_kit::{ActorTestKit, TestKitCommand};
+use fraktor_testkit_typed::actor_test_kit::ActorTestKit;
 use serde::{Deserialize, Serialize};
 
 use crate::threadless_boundary::ThreadlessBoundary;
+
+pub(crate) const HELD_JOURNAL_PLUGIN: &str = "held";
 
 /// Makes a value neither `Clone` nor `Sync`.
 pub(crate) type MoveOnly = PhantomData<Cell<()>>;
@@ -79,8 +86,6 @@ pub(crate) enum Kind {
   PersistThenEmpty,
   /// Persists, and fails in the callback with [`Resumable`].
   PersistThenFail,
-  /// Persists, and goes on inside [`supervised`].
-  PersistSupervised,
   /// Fails with [`Restartable`] or [`Resumable`].
   FailRestart,
   FailResume,
@@ -159,7 +164,7 @@ impl Tools {
     Self { effector, log, watched, handled: "handled", stash: StashBuffer::new(8) }
   }
 
-  fn react(&self, state: &[u64], signal: &Signal) -> Result<Behavior<Command>, ActorError> {
+  fn react(&self, signal: &Signal) -> Result<Behavior<Command>, ActorError> {
     let Some(terminated) = signal.terminated() else { return Ok(Behaviors::unhandled()) };
     let of = |(actor, _): &&(ActorRef<()>, Reaction)| terminated.actor_ref() == actor;
     Ok(match self.watched.iter().find(of) {
@@ -169,7 +174,7 @@ impl Tools {
       },
       | Some((_, Reaction::Switch)) => {
         note(&self.log, "switched", 0);
-        aggregate(State(state.to_vec(), PhantomData), Self { handled: "next handled", ..self.clone() })
+        aggregate(Self { handled: "next handled", ..self.clone() })
       },
       | Some((_, Reaction::Stop)) => {
         note(&self.log, "stopping", 0);
@@ -184,13 +189,12 @@ impl Tools {
   }
 }
 
-/// Handles commands with `state`, whose next value moves into the next behavior.
-pub(crate) fn aggregate(state: State, tools: Tools) -> Behavior<Command> {
-  let signal_state = state.0.clone();
+/// Handles commands using the effector-owned state.
+pub(crate) fn aggregate(tools: Tools) -> Behavior<Command> {
   let on_signal = tools.clone();
   Behaviors::try_receive_with_signal(
-    move |ctx: &mut dyn ActorContext<Command>, command: Command| handle(ctx, &state.0, &tools, command),
-    move |_, signal: &Signal| on_signal.react(&signal_state, signal),
+    move |ctx: &mut dyn ActorContext<Command>, command: Command| handle(ctx, &tools, command),
+    move |_, signal: &Signal| on_signal.react(signal),
   )
 }
 
@@ -208,7 +212,6 @@ fn unstash(
 
 fn handle(
   ctx: &mut dyn ActorContext<Command>,
-  state: &[u64],
   tools: &Tools,
   Command { kind, id, marks, .. }: Command,
 ) -> Result<Behavior<Command>, ActorError> {
@@ -232,9 +235,9 @@ fn handle(
     },
   };
   note(&tools.log, what, id);
-  *tools.log.held.lock().expect("held") = state.to_vec();
+  let current_state = tools.effector.with_state(|state| state.0.clone())?;
+  *tools.log.held.lock().expect("held") = current_state;
   let (effector, next) = (&tools.effector, tools.clone());
-  let new_state = State(state.iter().copied().chain([id]).collect(), PhantomData);
   if let Some(kind) = stashed_as {
     tools.stash.stash(Command::new(kind, id));
   }
@@ -272,25 +275,20 @@ fn handle(
       note(&next.log, "fired", event.0);
       Err(ActorError::custom(Resumable))
     }),
-    | Kind::PersistSupervised => effector.persist_event(ctx, Event(id, PhantomData), move |_, event| {
-      note(&next.log, "fired", event.0);
-      Ok(supervised(aggregate(new_state, next)))
-    }),
     | Kind::PersistTwice => {
       let _first = effector.persist_event(ctx, Event(id, PhantomData), |_, _| Ok(Behaviors::same()))?;
       effector.persist_event(ctx, Event(id, PhantomData), |_, _| Ok(Behaviors::same()))
     },
     | Kind::Persist => effector.persist_event(ctx, Event(id, PhantomData), move |_, event| {
       note(&next.log, "fired", event.0);
-      Ok(aggregate(new_state, next))
+      Ok(Behaviors::same())
     }),
     | Kind::Chain => effector.persist_event(ctx, Event(id, PhantomData), move |ctx, event| {
       note(&next.log, "fired", event.0);
-      let (second, mut new_state) = (next.clone(), new_state);
-      new_state.0.push(event.0);
+      let second = next.clone();
       next.effector.persist_event(ctx, event, move |_, event| {
         note(&second.log, "fired", event.0);
-        Ok(aggregate(new_state, second))
+        Ok(Behaviors::same())
       })
     }),
   }
@@ -327,42 +325,40 @@ pub(crate) enum Answer {
 }
 
 #[derive(Default)]
-struct Held {
+struct HeldSlot {
   answer: Option<Answer>,
   waker: Option<Waker>,
 }
 
-/// Holds the first read of a recovery and every write until [`Self::answer`].
+/// Holds the first read of a recovery and every write in FIFO order until [`Self::answer`].
 #[derive(Clone, Default)]
 pub(crate) struct HeldJournal {
   rows: Arc<Mutex<Vec<JournalRecord>>>,
-  held: Arc<Mutex<Held>>,
+  queue: Arc<Mutex<VecDeque<Arc<Mutex<HeldSlot>>>>>,
 }
 
 type HeldFuture<T> = Pin<Box<dyn Future<Output = T> + Send>>;
 
 impl HeldJournal {
   pub(crate) fn answer(&self, answer: Answer) {
+    let slot = self.queue.lock().expect("queue").pop_front().expect("a journal call is waiting");
     let waker = {
-      let mut held = self.held.lock().expect("held");
-      held.answer = Some(answer);
-      held.waker.take()
+      let mut slot = slot.lock().expect("held slot");
+      slot.answer = Some(answer);
+      slot.waker.take()
     };
-    waker.expect("a journal call is waiting").wake();
+    if let Some(waker) = waker {
+      waker.wake();
+    }
   }
 
   /// Returns whether a call waits for [`Self::answer`].
   pub(crate) fn is_waiting(&self) -> bool {
-    self.held.lock().expect("held").waker.is_some()
+    !self.queue.lock().expect("queue").is_empty()
   }
 
   pub(crate) fn rows(&self) -> Vec<JournalRecord> {
     self.rows.lock().expect("rows").clone()
-  }
-
-  /// Counts this journal and its clones, one of them for each store actor that is alive.
-  pub(crate) fn handles(&self) -> usize {
-    Arc::strong_count(&self.rows)
   }
 
   pub(crate) fn stored_ids(&self) -> Vec<u64> {
@@ -371,14 +367,15 @@ impl HeldJournal {
   }
 
   fn hold<T>(&self, finish: impl FnOnce(Answer) -> T + Send + 'static) -> HeldFuture<T> {
-    let held = Arc::clone(&self.held);
+    let slot = Arc::new(Mutex::new(HeldSlot::default()));
+    self.queue.lock().expect("queue").push_back(Arc::clone(&slot));
     Box::pin(async move {
       let answer = poll_fn(|cx| {
-        let mut held = held.lock().expect("held");
-        match held.answer.take() {
+        let mut slot = slot.lock().expect("held slot");
+        match slot.answer.take() {
           | Some(answer) => Poll::Ready(answer),
           | None => {
-            held.waker = Some(cx.waker().clone());
+            slot.waker = Some(cx.waker().clone());
             Poll::Pending
           },
         }
@@ -431,34 +428,55 @@ impl JournalPort for HeldJournal {
   }
 
   fn read_highest_sequence_nr<'a>(&'a self, _: &'a str, _: u64) -> Self::HighestSeqNrFuture<'a> {
-    let highest = self.rows().last().map_or(0, |row| row.sequence_nr);
+    let rows = Arc::clone(&self.rows);
     self.hold(move |answer| match answer {
-      | Answer::Accept => Ok(highest),
+      | Answer::Accept => Ok(rows.lock().expect("rows").last().map_or(0, |row| row.sequence_nr)),
       | _ => Err(JournalError::IoFailure("disk".into())),
     })
   }
 }
 
-/// The aggregate's configuration over `journal`, with room for three waiting commands.
-pub(crate) fn config(journal: &HeldJournal) -> EventSourcedEffectorConfig<State, Event> {
+/// Test kit backed by a deterministic hand-driven system boundary.
+pub(crate) type TestKit = ActorTestKit<()>;
+
+/// Builds a `PersistenceSetup` hosting `journal` as the shared `/system` default journal actor.
+pub(crate) fn persistence_setup(journal: &HeldJournal) -> PersistenceSetup {
   let journal = journal.clone();
-  let plugins = move || {
-    let id = PersistencePluginId::new("held").expect("a plugin id");
-    let mut registry = InMemoryPluginRegistry::new();
-    registry.register_journal(id.clone(), journal.clone());
-    registry.set_default_journal(id);
-    registry
-  };
+  let plugin = PluginSettings::new(move |_, _| {
+    let journal = journal.clone();
+    Ok(AsyncWriteJournal::props(move || journal.clone()))
+  });
+  let no_snapshot = PluginSettings::new(|_, _| Ok(SnapshotStore::props(NoSnapshotStore::new)));
+  PersistenceSetup::new()
+    .with_plugin(HELD_JOURNAL_PLUGIN, plugin)
+    .with_default_journal(HELD_JOURNAL_PLUGIN)
+    .with_plugin("pekko.persistence.no-snapshot-store", no_snapshot)
+}
+
+/// Builds a deterministic [`TestKit`] from `setup`.
+pub(crate) fn test_kit_with_setup(name: &str, setup: ActorSystemSetup) -> TestKit {
+  let system = ActorSystem::with_setup(Behaviors::empty(), name, Arc::new(ThreadlessBoundary::default()), setup);
+  ActorTestKit::from_system(system)
+}
+
+/// Builds a deterministic [`TestKit`] whose system runs the shared `/system` journal actor for
+/// `journal`.
+pub(crate) fn test_kit_with_journal(name: &str, journal: &HeldJournal) -> TestKit {
+  test_kit_with_setup(name, ActorSystemSetup::empty().with_setup(persistence_setup(journal)))
+}
+
+/// The aggregate's configuration, with room for three waiting commands.
+pub(crate) fn config() -> EventSourcedEffectorConfig<State, Event> {
   let apply = |mut state: State, event: &Event| {
     state.0.push(event.0);
     state
   };
-  EventSourcedEffectorConfig::new("orders", || State(Vec::new(), PhantomData), apply, IdAdapter, plugins)
+  EventSourcedEffectorConfig::new("orders", || State(Vec::new(), PhantomData), apply, IdAdapter)
     .with_stash_capacity(NonZeroU64::new(3).expect("not zero"))
 }
 
 /// Starts one actor for each of `reactions`. It stops at the first message.
-pub(crate) fn start_watched(kit: &ActorTestKit, reactions: &[Reaction]) -> Watched {
+pub(crate) fn start_watched(kit: &TestKit, reactions: &[Reaction]) -> Watched {
   let start = |reaction: &Reaction| (kit.spawn(Behaviors::receive_message(|()| Behaviors::stopped())), *reaction);
   Arc::new(reactions.iter().map(start).collect())
 }
@@ -483,8 +501,7 @@ impl fmt::Display for Resumable {
   }
 }
 
-/// Puts a supervisor that restarts and one that resumes around `aggregate`. The restart keeps the
-/// children, among them the hidden store actor, so nothing else would end the aggregate.
+/// Puts a supervisor that restarts and one that resumes around `aggregate`.
 pub(crate) fn supervised(aggregate: Behavior<Command>) -> Behavior<Command> {
   let restarting: Behavior<Command> =
     Behaviors::supervise(aggregate).on_failure::<Restartable>(SupervisorStrategy::restart().with_stop_children(false));
@@ -510,61 +527,45 @@ pub(crate) fn restarting(aggregate: Behavior<Command>) -> Behavior<Command> {
   Behaviors::supervise(aggregate).on_failure_any(SupervisorStrategy::restart())
 }
 
-/// Returns the behavior that recovers from `journal`, logs each recovered id, watches `watched`,
-/// and handles commands.
-pub(crate) fn recovering(journal: &HeldJournal, log: &Log, watched: &Watched) -> Behavior<Command> {
-  recovering_in(journal, log, watched, plain)
+/// Returns the behavior that recovers from the shared `/system` journal, logs each recovered id,
+/// watches `watched`, and handles commands.
+pub(crate) fn recovering(log: &Log, watched: &Watched) -> Behavior<Command> {
+  recovering_in(log, watched, plain)
 }
 
 /// Works as [`recovering`], and wraps the first behavior of the aggregate with `wrap`.
 pub(crate) fn recovering_in(
-  journal: &HeldJournal,
   log: &Log,
   watched: &Watched,
   wrap: impl Fn(Behavior<Command>) -> Behavior<Command> + Send + Sync + 'static,
 ) -> Behavior<Command> {
   let (log, watched) = (log.clone(), watched.clone());
-  EventSourcedEffector::behavior(config(journal), move |ctx, state: State, effector| {
+  EventSourcedEffector::behavior(config(), move |ctx, state: &State, effector| {
     for id in &state.0 {
       note(&log, "recovered", *id);
     }
     for (actor, _) in watched.iter() {
       ctx.watch(actor);
     }
-    Ok(wrap(aggregate(state, Tools::new(effector, log.clone(), watched.clone()))))
+    Ok(wrap(aggregate(Tools::new(effector, log.clone(), watched.clone()))))
   })
 }
 
-/// Starts a test kit whose whole system runs on the thread that drives it.
-pub(crate) fn single_threaded_kit(name: &str) -> ActorTestKit {
-  single_threaded_kit_with(name, ActorSystemSetup::empty())
-}
-
-/// Works as [`single_threaded_kit`], with `setup`.
-///
-/// The dispatcher of an actor polls a piped future on its threads. This system has none, so the
-/// future goes on in the next drive, and [`run_until_idle`] also waits for the journal calls.
-pub(crate) fn single_threaded_kit_with(name: &str, setup: ActorSystemSetup) -> ActorTestKit {
-  let boundary = Arc::new(ThreadlessBoundary::default());
-  ActorTestKit::from_system(ActorSystem::with_setup(TestKitCommand::guardian(), name, boundary, setup))
-}
-
-/// Runs a system without threads on this one until neither an actor nor a piped future has
-/// anything left to do.
-pub(crate) fn run_until_idle(kit: &ActorTestKit) {
+/// Runs the system on this thread until no actor or internal dispatcher task has anything left to do.
+pub(crate) fn run_until_idle(kit: &TestKit) {
   let system = kit.system().classic().downgrade();
-  while system.run_one() {}
+  system.run_until_idle();
 }
 
 pub(crate) type Lost = Arc<Mutex<Vec<&'static str>>>;
 
 /// Records from now on whether each lost command of the aggregate was dropped, a dead letter, or
 /// unhandled.
-pub(crate) fn lost_commands(kit: &ActorTestKit) -> Lost {
+pub(crate) fn lost_commands(kit: &TestKit) -> Lost {
   lost_messages::<Command>(kit)
 }
 
-pub(crate) fn lost_messages<M: 'static>(kit: &ActorTestKit) -> Lost {
+pub(crate) fn lost_messages<M: 'static>(kit: &TestKit) -> Lost {
   let lost = Lost::default();
   let (drops, dead, refused) = (lost.clone(), lost.clone(), lost.clone());
   let on_dropped = kit.spawn(Behaviors::receive_message(move |_: Dropped| {
@@ -591,9 +592,9 @@ pub(crate) fn lost_messages<M: 'static>(kit: &ActorTestKit) -> Lost {
   lost
 }
 
-/// An aggregate with a held journal and actors that it watches.
+/// An aggregate with a held `/system` journal actor and actors that it watches.
 pub(crate) struct Fixture {
-  pub(crate) kit: ActorTestKit,
+  pub(crate) kit: TestKit,
   pub(crate) journal: HeldJournal,
   pub(crate) log: Log,
   pub(crate) watched: Watched,
@@ -605,12 +606,14 @@ impl Fixture {
   }
 
   pub(crate) fn watching(name: &str, reactions: &[Reaction]) -> Self {
-    Self::over(single_threaded_kit(name), reactions)
+    let journal = HeldJournal::default();
+    let kit = test_kit_with_journal(name, &journal);
+    Self::over(kit, journal, reactions)
   }
 
-  pub(crate) fn over(kit: ActorTestKit, reactions: &[Reaction]) -> Self {
+  pub(crate) fn over(kit: TestKit, journal: HeldJournal, reactions: &[Reaction]) -> Self {
     let watched = start_watched(&kit, reactions);
-    Self { kit, journal: HeldJournal::default(), log: Log::default(), watched }
+    Self { kit, journal, log: Log::default(), watched }
   }
 
   /// Stops the watched actor at `index`.
@@ -625,7 +628,7 @@ impl Fixture {
 
   /// Starts an aggregate that any failure stops, up to its recovery.
   pub(crate) fn spawn_unsupervised(&self) -> ActorRef<Command> {
-    let aggregate = self.kit.spawn(recovering(&self.journal, &self.log, &self.watched));
+    let aggregate = self.kit.spawn(recovering(&self.log, &self.watched));
     run_until_idle(&self.kit);
     aggregate
   }
@@ -633,7 +636,7 @@ impl Fixture {
   /// Starts a parent that watches its child, an aggregate with `inside` inside the effector and
   /// `around` around it. Returns the aggregate and what its parent observes.
   pub(crate) fn spawn_child(&self, inside: Wrap, around: Wrap) -> (ActorRef<Command>, Arc<Mutex<Vec<String>>>) {
-    let recovering = around(recovering_in(&self.journal, &self.log, &self.watched, inside));
+    let recovering = around(recovering_in(&self.log, &self.watched, inside));
     let (child, observed) = (Arc::new(Mutex::new(None)), Arc::new(Mutex::new(Vec::new())));
     let (started, ends) = (child.clone(), observed.clone());
     let _parent = self.kit.spawn::<()>(Behaviors::setup(move |ctx: &mut dyn ActorContext<()>| {
@@ -657,11 +660,10 @@ impl Fixture {
     (aggregate, observed)
   }
 
-  /// Starts an aggregate that a failure of its effector restarts, up to its recovery.
+  /// Starts an aggregate that a failure restarts, up to its recovery.
   pub(crate) fn spawn(&self) -> ActorRef<Command> {
-    let recovering = recovering(&self.journal, &self.log, &self.watched);
-    let supervised: Behavior<Command> =
-      Behaviors::supervise(recovering).on_failure::<EffectorError>(SupervisorStrategy::restart());
+    let recovering = recovering(&self.log, &self.watched);
+    let supervised: Behavior<Command> = Behaviors::supervise(recovering).on_failure_any(SupervisorStrategy::restart());
     let aggregate = self.kit.spawn(supervised);
     run_until_idle(&self.kit);
     aggregate

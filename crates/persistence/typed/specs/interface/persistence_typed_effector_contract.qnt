@@ -1,8 +1,9 @@
 // spec-kind: interface
-// An aggregate that persists through `EventSourcedEffector`, seen from outside: `EffectorHost` and
-// the hidden `EventSourcedStoreActor` (crates/persistence/typed/src/internal/). It follows Apache
-// Pekko v2.0.0 `persistence-typed`:
-// - `ReplayingEvents.scala` and `Running.scala:731-765`: commands wait during recovery and a write.
+// An aggregate that persists through `EventSourcedEffector`, seen from outside: `EffectorHost`
+// connected directly to the shared `/system` journal, snapshot store, and `/system/recoveryPermitter`
+// actors (crates/persistence/typed/src/internal/). It follows Apache Pekko v2.0.0 `persistence-typed`:
+// - `RequestingRecoveryPermit.scala:34-90`, `ReplayingSnapshot.scala`, `ReplayingEvents.scala`, and
+//   `Running.scala:731-765`: commands wait during recovery, persisting, and snapshotting.
 // - `StashManagement.scala:93-105, 142-163` and `Running.scala:831-833, 1034-1036`: `unstashAll` only
 //   counts the commands in the user's stash. After each handled command or stored write, one of them is
 //   handled, before the commands that arrived during the write. A command that is stashed again waits
@@ -14,6 +15,8 @@
 //   time. In an ordinary typed actor the outer one keeps its count.
 // - `StashManagement.scala:43-90`: a full stash drops the newest command, and waiting commands are
 //   handled in the order of arrival, each before the next one.
+// - `Running.scala:558-566, 797-833, 1009-1041`: events are applied to state before running post-persist
+//   side effects, so resuming after a side-effect failure keeps the updated state.
 // - `Running.scala:841-866`: a rejected or failed write fails the actor without its side effects. The
 //   journal may have stored the events of a failed write all the same (`PersistentActor.scala:195-198`).
 // - `EventSourcedBehaviorImpl.scala:237-242`: an actor that stops clears the waiting commands without
@@ -25,27 +28,17 @@
 // - `StashManagement.scala:77-90` and `StashBufferImpl.scala:232-248`: after a handler or a side
 //   effect stopped the actor, the one command that is unstashed next goes to dead letters.
 //
-// Deliberate differences from Pekko:
-// - Pekko has no effector. There, one `EventSourcedBehavior` handles commands and owns the journal
-//   calls. Here the aggregate is an ordinary typed actor, and a hidden child actor owns the journal
-//   calls, so a continuation runs in the aggregate after the store actor's reply.
-// - A signal handler returns a behavior, which in Pekko it cannot (`EventSourcedBehavior.scala:149`).
-//   `stopped` during a write stops the aggregate like Pekko after a `PoisonPill`: after the write and
-//   the waiting commands. Another behavior fails the aggregate, because only events change the state.
-// - Signals wait during recovery (#2513). Pekko hands them to the signal handler at once
-//   (`ReplayingEvents.scala:122-129`). The model has no signals during recovery.
-// - A failure does not signal the aggregate before it fails (`ReplayingEvents.scala:271`,
-//   `Running.scala:852,862`).
-// - No recovery permit (`RequestingRecoveryPermit.scala:52-58`), and no restart that keeps the
-//   waiting commands (`EventSourcedBehaviorImpl.scala:145-146,253`).
-// - Supervisors inside the aggregate. `FailRestart` fails with an error that one of them would restart,
-//   and `FailResume` and `PersistFail` with an error that another one resumes. Pekko has none there: a
-//   restart recovers from the journal again (`EventSourcedBehaviorImpl.scala:190-253`), and stopping
-//   the children never stops the journal (`Supervision.scala:425-432`, `Persistence.scala:362-424`).
-//   The effector cannot recover inside itself yet, so the aggregate fails instead (#2533). A resume
-//   goes on with the state, except after a callback failed: Pekko applies the events before it runs a
-//   side effect (`Running.scala:797-833, 1009-1041`), but here only the callback has the next state.
-// - `Crash` has no counterpart: a journal call that panics ends the write as a failure.
+// Intended differences from Pekko:
+// - Pekko has no effector: there, one `EventSourcedBehavior` owns command handling and state. Here
+//   `EventSourcedEffector` keeps state inside the effector cell so a standard typed `Behavior<M>` can
+//   persist events and compose with typed `StashBuffer` and inner `Behaviors::supervise`.
+// - A typed behavior signal handler returns a behavior, which Pekko's `receiveSignal` cannot
+//   (`EventSourcedBehavior.scala:149`). Returning `stopped` during a write stops the aggregate after
+//   the write and waiting commands; returning another behavior fails the aggregate because only events
+//   change state.
+// - `FailRestart` exercises an inner `SupervisorStrategy::restart()` inside `on_recovered`: restarting
+//   the inner behavior preserves effector-owned state without re-replaying from the journal.
+// - `Crash` models a journal future that panics, ending the write as a `JournalFailureError`.
 //
 // `StashRead` and `StashPersist` go to the aggregate's own stash, and come back as a `Read` or a
 // `Persist`. `StashAgain` goes there whenever it is handled. `StashUnstash` and `StashUnstashOne` come
@@ -55,12 +48,8 @@
 // One action is one stimulus, and the aggregate then runs until it is idle. `quint verify` checks three
 // other modules, where each command that leaves a stash is a step of its own:
 // `persistence_typed_effector_writes` here, `persistence_typed_effector_signals_steps` in
-// `persistence_typed_effector_signals.qnt`, and `persistence_typed_effector_stash_steps` in
-// `persistence_typed_effector_stash.qnt`. None of them has a stash together with a signal, a failure, or a
-// `Stop` command. The runs have some of these.
-//
-// A `Persist` command stores one event. The continuation of a `Chain` command stores a second one, and
-// the continuation of a `PersistFail` command fails.
+// `persistence_typed_effector_signals_contract.qnt`, and `persistence_typed_effector_stash_steps` in
+// `persistence_typed_effector_stash_contract.qnt`.
 module persistence_typed_effector_model {
   // `mark` is that of the unstash whose `wrap` the command passed through, or empty.
   type Command = { id: int, kind: str, mark: str }
@@ -157,7 +146,7 @@ module persistence_typed_effector_model {
         else a.unstashing,
       phase: if (WRITES.contains(c.kind)) "Persisting" else if (c.kind == "Stop") "Stopped" else "Ready",
     }
-    if (c.kind == "FailRestart") stopAfterFailure(handled) else handled
+    if (c.kind == "FailRestart") { ...handled, phase: "Ready" } else handled
   }
 
   pure def unstashes(a: Aggregate): bool = a.inside + a.unstashing > 0 and a.kept != []
@@ -207,7 +196,7 @@ module persistence_typed_effector_model {
       log: a.log.append({ what: "fired", id: a.writing.id }),
     }
     val applied = { ...fired, state: a.state.append(a.writing.id) }
-    if (a.writing.kind == "PersistFail") stopAfterFailure(fired)
+    if (a.writing.kind == "PersistFail") { ...applied, phase: "Ready" }
     else if (a.writing.kind == "Chain") { ...applied, writing: { ...a.writing, kind: "Persist" } }
     else { ...applied, phase: "Ready" }
   }
@@ -522,7 +511,7 @@ module persistence_typed_effector_model {
 
 // The runs of the model. They are not in the module that the other specifications import, because
 // `quint test` also takes the runs that a module imports with `.*`.
-module persistence_typed_effector {
+module persistence_typed_effector_contract {
   import persistence_typed_effector_model.*
 
   run waitDuringRecoveryTest = init.then(send("Persist")).then(send("Read"))
@@ -571,17 +560,18 @@ module persistence_typed_effector {
     .then(recover).expect(invariant and stopped and log.length() == 1 and deadLetters == 1)
 
   run restartInsideTest = init.then(recover).then(send("Persist")).then(store)
-    .then(send("FailRestart")).expect(invariant and stopped and held == [1] and log.length() == 3)
+    .then(send("FailRestart")).then(send("Read"))
+    .expect(invariant and not(stopped) and held == [1] and log.length() == 4)
 
   run restartInsideAfterWaitingTest = init.then(recover).then(send("Persist")).then(send("FailRestart"))
     .then(send("Read"))
-    .then(store).expect(invariant and stopped and log.length() == 3 and aggregate.cleared == 1)
+    .then(store).expect(invariant and not(stopped) and held == [1] and log.length() == 4)
 
   run resumeInsideTest = init.then(recover).then(send("Persist")).then(store)
     .then(send("FailResume")).then(send("Read")).expect(invariant and not(stopped) and held == [1])
 
   run callbackFailureTest = init.then(recover).then(send("PersistFail")).then(send("Read"))
-    .then(store).expect(invariant and stopped and journal == [1] and log.length() == 2)
+    .then(store).expect(invariant and not(stopped) and journal == [1] and held == [1] and log.length() == 3)
 }
 
 // The same aggregate, with a step of its own for each command that leaves a stash, and for what

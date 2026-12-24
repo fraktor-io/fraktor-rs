@@ -14,12 +14,12 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! What the aggregate handles now or after the store has answered.
+//! What the aggregate handles now or after recovery, a write, or a snapshot finishes.
 
 use alloc::boxed::Box;
 use core::any::Any;
 
-use fraktor_actor_typed::behavior::{Behavior, Signal};
+use fraktor_actor_typed::behavior::Behavior;
 
 /// One input of the aggregate, in the order of arrival.
 pub(crate) enum Input<M: 'static> {
@@ -27,10 +27,8 @@ pub(crate) enum Input<M: 'static> {
   Command(M),
   /// A message of another type, for an interceptor inside the aggregate's behavior.
   Erased(Box<dyn Any + Send>),
-  /// A signal, never a `PoisonPill`.
-  Signal(Signal),
-  /// The stopped behavior of a `PoisonPill`, or the one that a signal returned during a write. It
-  /// follows the write and the commands that waited then, and never overflows the stash.
+  /// The stopped behavior returned by a signal handler during a write or snapshot. It follows the
+  /// write and the waiting commands, and never overflows the stash.
   Stop(Behavior<M>),
 }
 

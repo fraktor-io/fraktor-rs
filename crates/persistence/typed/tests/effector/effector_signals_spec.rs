@@ -16,7 +16,8 @@
 
 //! When an aggregate observes that an actor it watches has stopped.
 //!
-//! Pekko hands a signal to the handler at once, also during a write (`Running.scala:882-890`).
+//! Pekko hands a signal to the handler at once during recovery (`ReplayingEvents.scala:122-129`)
+//! and during a write (`Running.scala:882-890`).
 
 use std::marker::PhantomData;
 
@@ -25,16 +26,15 @@ use fraktor_actor_typed::{
   behavior::{poison_pill::PoisonPill, Behaviors, Signal},
   context::ActorContext,
 };
-use fraktor_persistence_typed::EventSourcedEffector;
+use fraktor_persistence_typed::{signal::EffectorSignal, EventSourcedEffector};
 
 use crate::aggregate_fixture::{
-  config, lost_commands, note, plain, recovering, resuming, run_until_idle, single_threaded_kit, stopping, Answer,
-  Command, Event, Fixture, HeldJournal, Kind, Log, Reaction, Wrap,
+  aggregate, config, lost_commands, note, plain, resuming, run_until_idle, stopping, test_kit_with_journal, Answer,
+  Command, Event, Fixture, HeldJournal, Kind, Log, Reaction, Tools, Wrap,
 };
 
 #[test]
 fn should_react_to_a_signal_before_the_write_ends_in_any_way() {
-  // `None` is a journal that never answers.
   let ends = [
     (None, &[] as &[&str]),
     (Some(Answer::Accept), &["fired 1"]),
@@ -77,9 +77,10 @@ fn should_react_to_a_signal_while_a_poison_pill_waits() {
 #[test]
 fn should_stop_at_a_poison_pill_whatever_the_signal_handler_returns() {
   for during_write in [false, true] {
-    let (kit, journal, log) = (single_threaded_kit("PoisonPillHandler"), HeldJournal::default(), Log::default());
+    let (journal, log) = (HeldJournal::default(), Log::default());
+    let kit = test_kit_with_journal("PoisonPillHandler", &journal);
     let notes = log.clone();
-    let aggregate = kit.spawn(EventSourcedEffector::behavior(config(&journal), move |_, _, effector| {
+    let aggregate = kit.spawn(EventSourcedEffector::behavior(config(), move |_, _, effector| {
       let notes = notes.clone();
       Ok(Behaviors::try_receive_with_signal(
         move |ctx: &mut dyn ActorContext<()>, ()| {
@@ -154,18 +155,15 @@ fn should_stop_after_the_write_and_the_waiting_commands_when_a_signal_returns_st
 fn should_end_at_once_during_a_write_when_a_termination_is_unhandled() {
   let fixture = Fixture::watching("DeathPact", &[Reaction::Ignore]);
   let lost = lost_commands(&fixture.kit);
-  let handles = fixture.journal.handles();
   let aggregate = fixture.spawn_unsupervised();
   fixture.answer(Answer::Accept);
   fixture.send(&aggregate, Kind::Persist, 1);
   fixture.send(&aggregate, Kind::Read, 2);
   fixture.stop_watched(0);
   assert!(fixture.has_stopped(&aggregate));
-  // The late answer of the journal reaches nobody.
   fixture.answer(Answer::Accept);
   assert_eq!(fixture.take_log(), ["handled 1"]);
   assert!(lost.lock().expect("lost").is_empty());
-  assert!(fixture.journal.handles() <= handles + 1, "the store actor keeps its journal");
 }
 
 #[test]
@@ -178,33 +176,55 @@ fn should_fail_at_once_during_a_write_when_the_supervisor_inside_stops_on_a_fail
   fixture.stop_watched(0);
   assert!(fixture.has_stopped(&aggregate));
   assert_eq!(*ends.lock().expect("ends"), ["failed: a failing signal handler"]);
-  // The late answer neither runs the continuation nor lets the waiting command through.
   fixture.answer(Answer::Accept);
   assert_eq!(fixture.take_log(), ["handled 1", "crashing 0"]);
   assert_eq!(ends.lock().expect("ends").len(), 1);
 }
 
+/// Pekko hands signals to the signal handler immediately during recovery (`ReplayingEvents.scala:122-129`, `#2513`).
 #[test]
-fn should_hand_a_signal_of_the_recovery_to_the_first_behavior_before_the_commands() {
-  // The aggregate watches the ended actor again when it has recovered, so it hears of the end twice.
-  for (reaction, expected) in [
-    (Reaction::Note, &["noted 0", "handled 1", "handled 2", "noted 0"] as &[&str]),
-    (Reaction::Stop, &["stopping 0", "handled 1", "handled 2"]),
-  ] {
-    let fixture = Fixture::watching("SignalDuringRecovery", &[reaction]);
-    let recovering = recovering(&fixture.journal, &fixture.log, &fixture.watched);
-    let watched = fixture.watched[0].0.clone();
-    let aggregate = fixture.kit.spawn(Behaviors::setup(move |ctx: &mut dyn ActorContext<Command>| {
-      ctx.watch(&watched);
-      recovering.clone()
-    }));
-    run_until_idle(&fixture.kit);
-    fixture.send(&aggregate, Kind::Read, 1);
-    fixture.send(&aggregate, Kind::Read, 2);
-    fixture.stop_watched(0);
-    assert!(fixture.take_log().is_empty());
-    fixture.answer(Answer::Accept);
-    assert_eq!(fixture.take_log(), expected);
-    assert_eq!(fixture.has_stopped(&aggregate), reaction == Reaction::Stop);
-  }
+fn should_deliver_signal_at_once_during_recovery_and_fail_immediately_when_unhandled() {
+  // Handled during recovery: observed BEFORE recovery completes.
+  let fixture = Fixture::watching("SignalDuringRecoveryHandled", &[Reaction::Note]);
+  let watched = fixture.watched[0].0.clone();
+  let signal_log = fixture.log.clone();
+  let configured = config().with_signal_handler(move |_, signal| match signal {
+    | EffectorSignal::Actor(actor_sig) if actor_sig.terminated().is_some() => {
+      note(&signal_log, "recovery_signal", 0);
+      Ok(true)
+    },
+    | _ => Ok(false),
+  });
+  let log = fixture.log.clone();
+  let watched_list = fixture.watched.clone();
+  let recovering = EventSourcedEffector::behavior(configured, move |_, _, effector| {
+    Ok(aggregate(Tools::new(effector, log.clone(), watched_list.clone())))
+  });
+  let actor = fixture.kit.spawn(Behaviors::setup(move |ctx: &mut dyn ActorContext<Command>| {
+    ctx.watch(&watched);
+    recovering.clone()
+  }));
+  run_until_idle(&fixture.kit);
+  fixture.send(&actor, Kind::Read, 1);
+  fixture.stop_watched(0);
+  // Signal was delivered BEFORE recovery completed!
+  assert_eq!(fixture.take_log(), ["recovery_signal 0"]);
+  fixture.answer(Answer::Accept);
+  assert_eq!(fixture.take_log(), ["handled 1"]);
+
+  // Unhandled Terminated during recovery: triggers death pact immediately BEFORE recovery finishes.
+  let fixture2 = Fixture::watching("SignalDuringRecoveryDeathPact", &[Reaction::Ignore]);
+  let watched2 = fixture2.watched[0].0.clone();
+  let log2 = fixture2.log.clone();
+  let watched_list2 = fixture2.watched.clone();
+  let recovering2 = EventSourcedEffector::behavior(config(), move |_, _, effector| {
+    Ok(aggregate(Tools::new(effector, log2.clone(), watched_list2.clone())))
+  });
+  let actor2 = fixture2.kit.spawn(Behaviors::setup(move |ctx: &mut dyn ActorContext<Command>| {
+    ctx.watch(&watched2);
+    recovering2.clone()
+  }));
+  run_until_idle(&fixture2.kit);
+  fixture2.stop_watched(0);
+  assert!(fixture2.has_stopped(&actor2));
 }

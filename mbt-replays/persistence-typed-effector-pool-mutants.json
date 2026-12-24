@@ -1,5 +1,5 @@
 {
-  "spec": "crates/persistence/typed/specs/persistence_typed_effector.qnt",
+  "spec": "crates/persistence/typed/specs/interface/persistence_typed_effector_contract.qnt",
   "source": "crates/persistence/typed/tests/effector/persistence_typed_effector_pool_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-persistence-typed",

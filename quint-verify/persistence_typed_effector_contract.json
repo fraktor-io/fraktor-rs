@@ -1,5 +1,5 @@
 {
-  "spec": "crates/persistence/typed/specs/persistence_typed_effector.qnt",
+  "spec": "crates/persistence/typed/specs/interface/persistence_typed_effector_contract.qnt",
   "main": "persistence_typed_effector_writes",
   "invariant": "invariant",
   "max_steps": 7,

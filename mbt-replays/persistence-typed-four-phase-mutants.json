@@ -1,0 +1,13 @@
+{
+  "spec": "crates/persistence/typed/specs/interface/persistence_typed_four_phase_contract.qnt",
+  "source": "crates/persistence/typed/tests/effector/four_phase_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-persistence-typed",
+  "role": "negative",
+  "mode": "quint-connect",
+  "package": "fraktor-persistence-typed",
+  "target": "effector",
+  "job": "quint",
+  "step": "Persistence typed four-phase MBT",
+  "test": "four_phase_mbt_test::four_phase_rejects_broken_traces"
+}

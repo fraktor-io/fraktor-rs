@@ -14,83 +14,95 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! What an event-sourced aggregate needs to recover and persist.
+//! Configuration of an event-sourced aggregate (`EventSourcedBehaviorImpl.scala:100-124,258-308`).
 
-use alloc::{boxed::Box, string::String, sync::Arc};
+use alloc::{string::String, sync::Arc, vec::Vec};
 use core::num::NonZeroU64;
 
-use fraktor_persistence_domain::event_sourcing::{Recovery, SnapshotSelectionCriteria};
+use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
+use fraktor_actor_typed::behavior::BackoffSupervisorStrategy;
+use fraktor_persistence_domain::event_sourcing::{Recovery, RetentionCriteria};
 use fraktor_persistence_kernel::lifecycle::PersistenceConfig;
-use fraktor_persistence_port::{PersistencePluginId, PersistencePluginRegistry};
+use fraktor_persistence_port::PersistencePluginId;
 
-use crate::EventAdapter;
+use crate::{internal::NoOpSnapshotAdapter, signal::EffectorSignal, EventAdapter, SnapshotAdapter};
 
 type InitialState<S> = Arc<dyn Fn() -> S + Send + Sync>;
 type ApplyEvent<S, E> = Arc<dyn Fn(S, &E) -> S + Send + Sync>;
-type Plugins = Arc<dyn Fn() -> Box<dyn PersistencePluginRegistry> + Send + Sync>;
+type Tagger<S, E> = Arc<dyn Fn(&S, &E) -> Vec<String> + Send + Sync>;
+type SnapshotWhen<S, E> = Arc<dyn Fn(&S, &E, u64) -> bool + Send + Sync>;
+type SignalHandler<S> = Arc<dyn Fn(&S, &EffectorSignal) -> Result<bool, ActorError> + Send + Sync>;
 type Clock = Arc<dyn Fn() -> u64 + Send + Sync>;
 
 /// Configuration of an [`EventSourcedEffector`](crate::EventSourcedEffector) for state `S` and
 /// events `E`.
+///
+/// Connects directly to the shared `/system` journal, snapshot store, and `/system/recoveryPermitter`
+/// actors registered in [`PersistenceSetup`](fraktor_persistence_kernel::extension::PersistenceSetup).
 pub struct EventSourcedEffectorConfig<S, E> {
   pub(crate) persistence: PersistenceConfig,
   pub(crate) writer_id: String,
   pub(crate) initial_state: InitialState<S>,
   pub(crate) apply_event: ApplyEvent<S, E>,
   pub(crate) adapter: Arc<dyn EventAdapter<E>>,
-  pub(crate) plugins: Plugins,
+  pub(crate) snapshot_adapter: Arc<dyn SnapshotAdapter<S>>,
+  pub(crate) has_snapshot_adapter: bool,
+  pub(crate) tagger: Tagger<S, E>,
+  pub(crate) snapshot_when: SnapshotWhen<S, E>,
+  pub(crate) on_persist_failure: Option<BackoffSupervisorStrategy>,
+  pub(crate) signal_handler: Option<SignalHandler<S>>,
   pub(crate) clock: Clock,
 }
 
 impl<S, E> EventSourcedEffectorConfig<S, E> {
-  /// Creates the configuration of the entity `persistence_id`.
+  /// Creates the configuration for entity `persistence_id` backed by the actor system's shared
+  /// [`Persistence`](fraktor_persistence_kernel::extension::Persistence) plugin actors.
   ///
-  /// Recovery folds the stored events over `initial_state` with `apply_event`. `plugins` is called
-  /// once for each start of the aggregate, and the hidden store actor owns the registry it returns;
-  /// the journals of those registries must share their storage. A failed write is not retried.
+  /// Recovery loads the latest snapshot (when a snapshot store is configured) and folds replayed
+  /// events over `initial_state` via `apply_event`. Live writes apply `apply_event` before sending
+  /// to the journal, separating state updates from side effects (`Running.scala:558-566,797-833`).
   ///
   /// # Panics
   ///
-  /// Panics when `persistence_id` is empty or has only characters up to U+0020, as in Pekko
-  /// (`PersistenceId.scala:159-160`).
-  pub fn new<R: PersistencePluginRegistry>(
+  /// Panics when `persistence_id` is empty or contains only characters up to U+0020, matching
+  /// Pekko (`PersistenceId.scala:159-160`).
+  pub fn new(
     persistence_id: impl Into<String>,
     initial_state: impl Fn() -> S + Send + Sync + 'static,
     apply_event: impl Fn(S, &E) -> S + Send + Sync + 'static,
     adapter: impl EventAdapter<E>,
-    plugins: impl Fn() -> R + Send + Sync + 'static,
   ) -> Self {
     let persistence_id = persistence_id.into();
     assert!(persistence_id.chars().any(|c| c > ' '), "persistenceId must not be empty");
-    let mut persistence = PersistenceConfig::typed(persistence_id.clone());
-    persistence.recovery = Recovery::Custom {
-      from_snapshot: SnapshotSelectionCriteria::NONE,
-      to_sequence_nr: u64::MAX,
-      replay_max: u64::MAX,
-    };
+    let persistence = PersistenceConfig::typed(persistence_id.clone());
     Self {
       persistence,
       writer_id: persistence_id,
       initial_state: Arc::new(initial_state),
       apply_event: Arc::new(apply_event),
       adapter: Arc::new(adapter),
-      plugins: Arc::new(move || Box::new(plugins())),
+      snapshot_adapter: Arc::new(NoOpSnapshotAdapter),
+      has_snapshot_adapter: false,
+      tagger: Arc::new(|_, _| Vec::new()),
+      snapshot_when: Arc::new(|_, _, _| false),
+      on_persist_failure: None,
+      signal_handler: None,
       clock: Arc::new(|| 0),
     }
   }
 
-  /// Names the writer, which replay uses to tell apart writers that overlapped.
+  /// Names the writer prefix used by replay filtering to distinguish overlapping writers.
   ///
-  /// Each start of the aggregate adds the uids of the actor system and of its store actor, so that
-  /// no two starts have the same writer, not even in different processes. The default is the
-  /// persistence id.
+  /// Each incarnation appends the actor system UID, actor UID, and a monotonic instance id so
+  /// restarts never collide (`EventSourcedBehaviorImpl.scala:68-78`).
   #[must_use]
   pub fn with_writer_id(mut self, writer_id: impl Into<String>) -> Self {
     self.writer_id = writer_id.into();
     self
   }
 
-  /// Limits the commands that wait during recovery or a write. The default is
+  /// Limits how many commands can wait in the internal stash during recovery, writing, or
+  /// snapshotting (`EventSourcedBehavior.withStashCapacity`). The default is
   /// [`PersistenceConfig::TYPED_DEFAULT_STASH_CAPACITY`](fraktor_persistence_kernel::lifecycle::PersistenceConfig::TYPED_DEFAULT_STASH_CAPACITY)
   /// (`4096`).
   #[must_use]
@@ -99,16 +111,99 @@ impl<S, E> EventSourcedEffectorConfig<S, E> {
     self
   }
 
-  /// Selects the journal plugin instead of the registry's default.
+  /// Selects a named journal plugin from `PersistenceSetup` instead of the default journal
+  /// (`EventSourcedBehavior.withJournalPluginId`).
   #[must_use]
   pub fn with_journal_plugin(mut self, plugin_id: PersistencePluginId) -> Self {
     self.persistence.journal_plugin_id = Some(plugin_id);
     self
   }
 
+  /// Selects a named snapshot store plugin from `PersistenceSetup` instead of the default snapshot
+  /// store (`EventSourcedBehavior.withSnapshotPluginId`).
+  #[must_use]
+  pub fn with_snapshot_plugin(mut self, plugin_id: PersistencePluginId) -> Self {
+    self.persistence.snapshot_plugin_id = Some(plugin_id);
+    self
+  }
+
+  /// Configures the [`SnapshotAdapter`] converting state `S` to and from snapshot store payloads
+  /// (`EventSourcedBehavior.snapshotAdapter`).
+  #[must_use]
+  pub fn with_snapshot_adapter(mut self, adapter: impl SnapshotAdapter<S>) -> Self {
+    self.snapshot_adapter = Arc::new(adapter);
+    self.has_snapshot_adapter = true;
+    self
+  }
+
+  /// Configures a predicate deciding whether to save a snapshot after persisting an event
+  /// (`EventSourcedBehavior.snapshotWhen`, `BehaviorSetup.scala:189-200`).
+  #[must_use]
+  pub fn with_snapshot_when(mut self, predicate: impl Fn(&S, &E, u64) -> bool + Send + Sync + 'static) -> Self {
+    self.snapshot_when = Arc::new(predicate);
+    self
+  }
+
+  /// Configures automatic snapshot and event/snapshot retention (`EventSourcedBehavior.withRetention`).
+  #[must_use]
+  pub const fn with_retention(mut self, retention: RetentionCriteria) -> Self {
+    self.persistence.retention = retention;
+    self
+  }
+
+  /// Configures an event tagger independent of state (`EventSourcedBehavior.withTagger`).
+  #[must_use]
+  pub fn with_tagger(mut self, tagger: impl Fn(&E) -> Vec<String> + Send + Sync + 'static) -> Self {
+    self.tagger = Arc::new(move |_, event| tagger(event));
+    self
+  }
+
+  /// Configures an event tagger receiving the post-event state and event
+  /// (`EventSourcedBehavior.withTaggerForState`, `Running.scala:679`).
+  #[must_use]
+  pub fn with_tagger_for_state(mut self, tagger: impl Fn(&S, &E) -> Vec<String> + Send + Sync + 'static) -> Self {
+    self.tagger = Arc::new(tagger);
+    self
+  }
+
+  /// Configures recovery snapshot criteria and replay bounds (`EventSourcedBehavior.withRecovery`).
+  #[must_use]
+  pub const fn with_recovery(mut self, recovery: Recovery) -> Self {
+    self.persistence.recovery = recovery;
+    self
+  }
+
+  /// Configures backoff supervision for [`JournalFailureError`](crate::JournalFailureError) while
+  /// preserving stashed commands across restarts (`EventSourcedBehavior.onPersistFailure`,
+  /// `EventSourcedBehaviorImpl.scala:145-146,253`).
+  ///
+  /// Rejected writes raise [`EventRejectedError`](crate::EventRejectedError) and are not caught by
+  /// this strategy.
+  #[must_use]
+  pub fn with_on_persist_failure(mut self, strategy: BackoffSupervisorStrategy) -> Self {
+    self.on_persist_failure = Some(strategy);
+    self
+  }
+
+  /// Configures the signal handler receiving actor signals (including during recovery) and
+  /// [`EventSourcedSignal`](crate::signal::EventSourcedSignal) lifecycle notifications
+  /// (`EventSourcedBehavior.receiveSignal`, `BehaviorSetup.scala:170-187`).
+  ///
+  /// Return `Ok(true)` if the signal was handled, `Ok(false)` to leave it unhandled (falling back
+  /// to default logging for persistence signals or death pact for unhandled `Terminated`), or
+  /// `Err(err)` to fail.
+  #[must_use]
+  pub fn with_signal_handler(
+    mut self,
+    handler: impl Fn(&S, &EffectorSignal) -> Result<bool, ActorError> + Send + Sync + 'static,
+  ) -> Self {
+    self.signal_handler = Some(Arc::new(handler));
+    self
+  }
+
   /// Sets the source of event timestamps, in milliseconds since the Unix epoch.
   ///
-  /// This crate has no clock of its own: without a source, events are stored with timestamp 0.
+  /// Without a configured clock, events are stored with timestamp `0`.
   #[must_use]
   pub fn with_clock(mut self, clock: impl Fn() -> u64 + Send + Sync + 'static) -> Self {
     self.clock = Arc::new(clock);

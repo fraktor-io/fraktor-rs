@@ -14,129 +14,412 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! State that the host behavior shares with the effector handles.
+//! Shared state between `EffectorHost` and `EventSourcedEffector` handles for one incarnation.
 
-use alloc::{boxed::Box, collections::VecDeque, vec::Vec};
+use alloc::{collections::VecDeque, sync::Arc, vec::Vec};
 use core::mem;
 
-use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
-use fraktor_actor_typed::{
-  behavior::{Behavior, Signal},
-  context::ActorContext,
-  stash::EffectorUnstash,
-};
-use fraktor_persistence_domain::effector::{CommandDecision, EffectorEvent, EffectorPhase};
+use fraktor_actor_kernel::kernel::{actor::scheduler::Cancellable, sync::Arc as KernelArc};
+use fraktor_actor_typed::{behavior::Behavior, stash::EffectorUnstash};
 use spin::Mutex;
 
-use crate::{internal::Input, EffectorError};
+use crate::{
+  internal::{BehaviorSetup, EffectorPhaseState, Input, PersistContinuation, SharedStash, SnapshotAfterPersist},
+  EffectorError,
+};
 
 #[cfg(test)]
 #[path = "effector_cell_test.rs"]
 mod tests;
 
-type Continuation<E, M> = Box<dyn FnOnce(&mut dyn ActorContext<M>, Vec<E>) -> Result<Behavior<M>, ActorError> + Send>;
+/// RAII guard that temporarily removes `S` from the cell's mutex so user code can borrow `&S`
+/// with zero locks held, and restores `S` even if the callback unwinds.
+pub(crate) struct StateBorrow<'a, S> {
+  slot: &'a Mutex<Option<S>>,
+  value: Option<S>,
+}
 
-struct CellState<E, M: 'static> {
-  phase: EffectorPhase,
+impl<S> StateBorrow<'_, S> {
+  pub(crate) fn as_ref(&self) -> Option<&S> {
+    self.value.as_ref()
+  }
+}
+
+impl<S> Drop for StateBorrow<'_, S> {
+  fn drop(&mut self) {
+    if let Some(value) = self.value.take() {
+      *self.slot.lock() = Some(value);
+    }
+  }
+}
+
+/// Completed write or snapshot batch handed back to `EffectorHost` to drive snapshotting or
+/// post-persist side effects.
+pub(crate) type CompletedPersist<E, M> = (SnapshotAfterPersist, Vec<E>, Option<PersistContinuation<E, M>>);
+
+/// Outcome of admitting an incoming input into the effector cell.
+pub(crate) enum AdmitOutcome<M: 'static> {
+  /// Handle `input` immediately with the currently installed user behavior.
+  Handle(Input<M>, Behavior<M>),
+  /// `input` was stashed in `SharedStash`.
+  Stashed,
+  /// `SharedStash` is full; drop `input` and publish `Dropped`.
+  Overflow(Input<M>),
+  /// A stop was already requested during a busy phase; treat `input` as unhandled.
+  Unhandled(Input<M>),
+  /// Incarnation is stopped/failed; discard `input`.
+  Discard(Input<M>),
+}
+
+struct CellMeta<E, M: 'static> {
+  phase: EffectorPhaseState<E, M>,
+  seq_nr: u64,
   current: Option<Behavior<M>>,
-  /// Signals that arrived before the aggregate had a behavior.
-  signals: VecDeque<Signal>,
-  waiting: VecDeque<Input<M>>,
-  /// What the aggregate unstashes. It comes before the waiting inputs (`StashManagement.scala:77-90`).
   unstashes: Vec<EffectorUnstash>,
-  stashed: u64,
-  continuation: Option<Continuation<E, M>>,
-  /// Whether the journal stored events that no installed behavior knows yet.
-  unapplied: bool,
+  holding_recovery_permit: bool,
+  received_poison_pill: bool,
+  retention_in_progress: bool,
+  recovery_timer: Option<KernelArc<dyn Cancellable>>,
+  recovery_generation: u64,
 }
 
-/// Phase, stash, and continuation of one start of the aggregate.
+/// Incarnation state shared between [`EffectorHost`](crate::internal::EffectorHost) and
+/// [`EventSourcedEffector`](crate::EventSourcedEffector) handles.
 ///
-/// The host behavior owns the cell and handles only refer to it weakly, because a continuation or
-/// the current behavior usually captures a handle. No user code runs under the lock.
-pub(crate) struct EffectorCell<E, M: 'static> {
-  capacity: u64,
-  state: Mutex<CellState<E, M>>,
+/// The host owns the cell strongly and handles reference it weakly. `state` lives in a separate
+/// mutex from `meta` and is borrowed through [`StateBorrow`] so no lock is held across user code.
+pub(crate) struct EffectorCell<S, E, M: 'static> {
+  pub(crate) setup: BehaviorSetup<S, E>,
+  pub(crate) stash: Arc<SharedStash<M>>,
+  state: Mutex<Option<S>>,
+  meta: Mutex<CellMeta<E, M>>,
 }
 
-impl<E, M: 'static> EffectorCell<E, M> {
-  pub(crate) fn new(capacity: u64) -> Self {
-    let state = CellState {
-      phase: EffectorPhase::INITIAL,
+impl<S, E, M: 'static> EffectorCell<S, E, M> {
+  pub(crate) fn new(setup: BehaviorSetup<S, E>, stash: Arc<SharedStash<M>>, initial_state: S) -> Self {
+    let meta = CellMeta {
+      phase: EffectorPhaseState::RequestingRecoveryPermit,
+      seq_nr: 0,
       current: None,
-      signals: VecDeque::new(),
-      waiting: VecDeque::new(),
       unstashes: Vec::new(),
-      stashed: 0,
-      continuation: None,
-      unapplied: false,
+      holding_recovery_permit: false,
+      received_poison_pill: false,
+      retention_in_progress: false,
+      recovery_timer: None,
+      recovery_generation: 0,
     };
-    Self { capacity, state: Mutex::new(state) }
+    Self { setup, stash, state: Mutex::new(Some(initial_state)), meta: Mutex::new(meta) }
   }
 
-  /// Decides on an input that arrives now, and gives it back unless it was stashed.
-  pub(crate) fn admit(&self, input: Input<M>) -> (CommandDecision, Option<Input<M>>) {
-    let mut state = self.state.lock();
-    let is_command = input.is_command();
-    let decision = match state.phase.on_command(state.stashed, self.capacity) {
-      | CommandDecision::Overflow if !is_command => CommandDecision::Stash,
-      | decision => decision,
+  /// Borrows `&S` without holding any lock across the caller's execution.
+  pub(crate) fn borrow_state(&self) -> StateBorrow<'_, S> {
+    let value = self.state.lock().take();
+    StateBorrow { slot: &self.state, value }
+  }
+
+  /// Replaces the stored state (used after loading a snapshot).
+  pub(crate) fn replace_state(&self, new_state: S) {
+    let previous = self.state.lock().replace(new_state);
+    drop(previous);
+  }
+
+  /// Takes `S` out to transform it via `apply_event` with no lock held.
+  pub(crate) fn take_state(&self) -> Option<S> {
+    self.state.lock().take()
+  }
+
+  /// Restores `S` after `apply_event`.
+  pub(crate) fn put_state(&self, state: S) {
+    *self.state.lock() = Some(state);
+  }
+
+  pub(crate) fn seq_nr(&self) -> u64 {
+    self.meta.lock().seq_nr
+  }
+
+  pub(crate) fn set_seq_nr(&self, seq_nr: u64) {
+    self.meta.lock().seq_nr = seq_nr;
+  }
+
+  pub(crate) fn current(&self) -> Option<Behavior<M>> {
+    self.meta.lock().current.clone()
+  }
+
+  pub(crate) fn set_current(&self, behavior: Behavior<M>) {
+    let previous = self.meta.lock().current.replace(behavior);
+    drop(previous);
+  }
+
+  pub(crate) fn is_recovering(&self) -> bool {
+    self.meta.lock().phase.is_recovering()
+  }
+
+  pub(crate) fn is_running(&self) -> bool {
+    self.meta.lock().phase.is_running()
+  }
+
+  pub(crate) fn is_replaying_events(&self) -> bool {
+    matches!(self.meta.lock().phase, EffectorPhaseState::ReplayingEvents { .. })
+  }
+
+  pub(crate) fn is_replaying_snapshot(&self) -> bool {
+    matches!(self.meta.lock().phase, EffectorPhaseState::ReplayingSnapshot)
+  }
+
+  pub(crate) fn has_failed(&self) -> bool {
+    matches!(self.meta.lock().phase, EffectorPhaseState::Stopped)
+  }
+
+  pub(crate) fn ensure_ready(&self) -> Result<(), EffectorError> {
+    if matches!(self.meta.lock().phase, EffectorPhaseState::HandlingCommands) {
+      Ok(())
+    } else {
+      Err(EffectorError::NotReady)
+    }
+  }
+
+  pub(crate) fn mark_poison_pill(&self) {
+    self.meta.lock().received_poison_pill = true;
+  }
+
+  pub(crate) fn received_poison_pill(&self) -> bool {
+    self.meta.lock().received_poison_pill
+  }
+
+  pub(crate) fn take_holding_permit(&self) -> bool {
+    let mut meta = self.meta.lock();
+    mem::replace(&mut meta.holding_recovery_permit, false)
+  }
+
+  pub(crate) fn is_retention_in_progress(&self) -> bool {
+    self.meta.lock().retention_in_progress
+  }
+
+  pub(crate) fn set_retention_in_progress(&self, in_progress: bool) {
+    self.meta.lock().retention_in_progress = in_progress;
+  }
+
+  /// Advances timer generation, cancels any previous recovery timer, and installs the new one.
+  pub(crate) fn next_recovery_generation(&self) -> u64 {
+    let mut meta = self.meta.lock();
+    if let Some(old) = meta.recovery_timer.take() {
+      old.cancel();
+    }
+    meta.recovery_generation += 1;
+    meta.recovery_generation
+  }
+
+  pub(crate) fn set_recovery_timer(&self, generation: u64, timer: KernelArc<dyn Cancellable>) {
+    let mut meta = self.meta.lock();
+    if meta.recovery_generation == generation {
+      if let Some(old) = meta.recovery_timer.replace(timer) {
+        old.cancel();
+      }
+    } else {
+      timer.cancel();
+    }
+  }
+
+  pub(crate) fn cancel_recovery_timer(&self) {
+    let old = {
+      let mut meta = self.meta.lock();
+      meta.recovery_generation += 1;
+      meta.recovery_timer.take()
     };
-    if decision != CommandDecision::Stash {
-      return (decision, Some(input));
-    }
-    state.stashed += u64::from(is_command);
-    state.waiting.push_back(input);
-    (decision, None)
-  }
-
-  /// Keeps `signal` until the recovery ends, or drops it when the recovery has failed.
-  pub(crate) fn wait(&self, signal: Signal) {
-    let mut state = self.state.lock();
-    if state.phase != EffectorPhase::Stopped {
-      state.signals.push_back(signal);
+    if let Some(timer) = old {
+      timer.cancel();
     }
   }
 
-  /// Takes the oldest waiting input, when the aggregate may handle one. Signals come first.
-  pub(crate) fn next_ready(&self) -> Option<Input<M>> {
-    let mut state = self.state.lock();
-    if state.phase != EffectorPhase::Ready {
+  pub(crate) fn is_current_timer_generation(&self, generation: u64) -> bool {
+    self.meta.lock().recovery_generation == generation
+  }
+
+  /// Transitions Phase 1 (`RequestingRecoveryPermit`) -> Phase 2 (`ReplayingSnapshot`).
+  pub(crate) fn enter_replaying_snapshot(&self) -> bool {
+    let mut meta = self.meta.lock();
+    if !matches!(meta.phase, EffectorPhaseState::RequestingRecoveryPermit) {
+      return false;
+    }
+    meta.holding_recovery_permit = true;
+    meta.phase = EffectorPhaseState::ReplayingSnapshot;
+    true
+  }
+
+  /// Transitions Phase 2 (`ReplayingSnapshot`) -> Phase 3 (`ReplayingEvents`).
+  pub(crate) fn enter_replaying_events(&self, seq_nr: u64) -> bool {
+    let mut meta = self.meta.lock();
+    if !matches!(meta.phase, EffectorPhaseState::ReplayingSnapshot) {
+      return false;
+    }
+    meta.seq_nr = seq_nr;
+    meta.phase = EffectorPhaseState::ReplayingEvents { events_replayed: 0, event_seen_in_interval: false };
+    true
+  }
+
+  /// Records a replayed event in Phase 3 (`ReplayingEvents`).
+  pub(crate) fn record_replayed_event(&self, seq_nr: u64) {
+    let mut meta = self.meta.lock();
+    meta.seq_nr = seq_nr;
+    if let EffectorPhaseState::ReplayingEvents { events_replayed, event_seen_in_interval } = &mut meta.phase {
+      *events_replayed += 1;
+      *event_seen_in_interval = true;
+    }
+  }
+
+  /// Marks replay progress when a `ReplayBatchReady` arrives.
+  pub(crate) fn mark_event_seen(&self) {
+    let mut meta = self.meta.lock();
+    if let EffectorPhaseState::ReplayingEvents { event_seen_in_interval, .. } = &mut meta.phase {
+      *event_seen_in_interval = true;
+    }
+  }
+
+  /// Checks and resets `event_seen_in_interval` on a repeating replay tick.
+  /// Returns `true` if progress was seen since the last tick, `false` if replay timed out.
+  pub(crate) fn check_and_reset_replay_progress(&self) -> Option<bool> {
+    let mut meta = self.meta.lock();
+    if let EffectorPhaseState::ReplayingEvents { event_seen_in_interval, .. } = &mut meta.phase {
+      let seen = *event_seen_in_interval;
+      *event_seen_in_interval = false;
+      Some(seen)
+    } else {
+      None
+    }
+  }
+
+  /// Completes Phase 3 (`ReplayingEvents`) and returns `(highest_seq_nr, events_replayed)`.
+  pub(crate) fn finish_replaying_events(&self, highest_journal_seq_nr: u64) -> Option<(u64, u64)> {
+    let mut meta = self.meta.lock();
+    let EffectorPhaseState::ReplayingEvents { events_replayed, .. } = meta.phase else {
+      return None;
+    };
+    let highest = highest_journal_seq_nr.max(meta.seq_nr);
+    meta.seq_nr = highest;
+    Some((highest, events_replayed))
+  }
+
+  /// Transitions into Phase 4a (`HandlingCommands`).
+  pub(crate) fn enter_handling_commands(&self) {
+    self.meta.lock().phase = EffectorPhaseState::HandlingCommands;
+  }
+
+  /// Transitions Phase 4a (`HandlingCommands`) -> Phase 4b (`PersistingEvents`).
+  pub(crate) fn begin_persist(
+    &self,
+    new_seq_nr: u64,
+    expected_events: usize,
+    should_snapshot: SnapshotAfterPersist,
+    events: Vec<E>,
+    continuation: PersistContinuation<E, M>,
+  ) -> Result<(), EffectorError> {
+    let mut meta = self.meta.lock();
+    if !matches!(meta.phase, EffectorPhaseState::HandlingCommands) {
+      return Err(EffectorError::NotReady);
+    }
+    meta.seq_nr = new_seq_nr;
+    meta.phase = EffectorPhaseState::PersistingEvents {
+      expected_events,
+      confirmed_events: 0,
+      should_snapshot,
+      in_flight_events: events,
+      continuation: Some(continuation),
+    };
+    Ok(())
+  }
+
+  /// Records one `WriteMessageSuccess` in Phase 4b. When all events in the batch are confirmed,
+  /// returns `Some((should_snapshot, events, continuation))`.
+  pub(crate) fn on_write_message_success(&self, sequence_nr: u64) -> Option<CompletedPersist<E, M>> {
+    let mut meta = self.meta.lock();
+    if sequence_nr > meta.seq_nr {
+      meta.seq_nr = sequence_nr;
+    }
+    let done = if let EffectorPhaseState::PersistingEvents { expected_events, confirmed_events, .. } = &mut meta.phase {
+      *confirmed_events += 1;
+      *confirmed_events >= *expected_events
+    } else {
+      return None;
+    };
+    if !done {
       return None;
     }
-    if let Some(signal) = state.signals.pop_front() {
-      return Some(Input::Signal(signal));
+    let prev = mem::replace(&mut meta.phase, EffectorPhaseState::HandlingCommands);
+    match prev {
+      | EffectorPhaseState::PersistingEvents { should_snapshot, in_flight_events, continuation, .. } => {
+        Some((should_snapshot, in_flight_events, continuation))
+      },
+      | _ => None,
     }
-    let input = state.waiting.pop_front()?;
-    state.stashed -= u64::from(input.is_command());
-    Some(input)
   }
 
-  /// Returns whether a waiting input will stop the aggregate.
-  pub(crate) fn awaits_stop(&self) -> bool {
-    self.state.lock().waiting.iter().any(Input::requests_stop)
+  /// Transitions into Phase 4c (`StoringSnapshot`).
+  pub(crate) fn enter_storing_snapshot(
+    &self,
+    snapshot_reason: SnapshotAfterPersist,
+    in_flight_events: Vec<E>,
+    continuation: Option<PersistContinuation<E, M>>,
+  ) {
+    let mut meta = self.meta.lock();
+    if snapshot_reason == SnapshotAfterPersist::SnapshotWithRetention {
+      meta.retention_in_progress = true;
+    }
+    meta.phase = EffectorPhaseState::StoringSnapshot { snapshot_reason, in_flight_events, continuation };
   }
 
-  /// Returns whether a command that arrives now is refused, because the aggregate stops after the
-  /// recovery or the write in flight.
-  pub(crate) fn refuses_commands(&self) -> bool {
-    let is_busy =
-      matches!(self.state.lock().phase, EffectorPhase::Recovering { .. } | EffectorPhase::Persisting { .. });
-    is_busy && self.awaits_stop()
+  /// Completes Phase 4c (`StoringSnapshot`) and transitions to Phase 4a (`HandlingCommands`).
+  pub(crate) fn finish_storing_snapshot(&self) -> Option<CompletedPersist<E, M>> {
+    let mut meta = self.meta.lock();
+    if !matches!(meta.phase, EffectorPhaseState::StoringSnapshot { .. }) {
+      return None;
+    }
+    let prev = mem::replace(&mut meta.phase, EffectorPhaseState::HandlingCommands);
+    match prev {
+      | EffectorPhaseState::StoringSnapshot { snapshot_reason, in_flight_events, continuation } => {
+        Some((snapshot_reason, in_flight_events, continuation))
+      },
+      | _ => None,
+    }
   }
 
-  /// Returns whether the aggregate has failed, and stays alive only because a supervisor resumed it.
-  pub(crate) fn has_failed(&self) -> bool {
-    self.state.lock().phase == EffectorPhase::Stopped
+  /// Admits an incoming input according to the current phase.
+  pub(crate) fn admit(&self, input: Input<M>) -> AdmitOutcome<M> {
+    let meta = self.meta.lock();
+    match &meta.phase {
+      | EffectorPhaseState::HandlingCommands => match meta.current.clone() {
+        | Some(current) => AdmitOutcome::Handle(input, current),
+        | None => AdmitOutcome::Discard(input),
+      },
+      | phase if phase.is_busy() => {
+        let refuses = meta.received_poison_pill || self.stash.awaits_stop();
+        drop(meta);
+        if refuses && input.is_command() {
+          return AdmitOutcome::Unhandled(input);
+        }
+        match self.stash.stash(input) {
+          | Ok(()) => AdmitOutcome::Stashed,
+          | Err(overflowed) => AdmitOutcome::Overflow(overflowed),
+        }
+      },
+      | EffectorPhaseState::Stopped => AdmitOutcome::Discard(input),
+      | _ => AdmitOutcome::Discard(input),
+    }
   }
 
-  /// Stops the aggregate with `request` after the write and the commands that wait now.
+  /// Takes the oldest waiting input from `SharedStash` when in `HandlingCommands`.
+  pub(crate) fn next_ready(&self) -> Option<Input<M>> {
+    if !matches!(self.meta.lock().phase, EffectorPhaseState::HandlingCommands) {
+      return None;
+    }
+    self.stash.pop_front()
+  }
+
+  /// Stops after the write/snapshot and any waiting commands finish.
   pub(crate) fn stop_after_waiting(&self, request: Input<M>) {
-    self.state.lock().waiting.push_back(request);
+    self.stash.push_stop(request);
   }
 
-  /// Keeps the unstashes that the aggregate just asked for. They come before the older ones, as a
-  /// nested unstash does.
+  /// Keeps the unstashes that the aggregate just asked for.
   pub(crate) fn add_unstashes(&self, requests: Vec<EffectorUnstash>) {
     if requests.is_empty() {
       return;
@@ -146,113 +429,62 @@ impl<E, M: 'static> EffectorCell<E, M> {
       unstashes.insert(position, request.clone());
       request.limit(&mut unstashes);
     }
-    self.state.lock().unstashes = unstashes;
+    self.meta.lock().unstashes = unstashes;
   }
 
   /// Takes the unstash whose next message the aggregate may handle now.
   pub(crate) fn next_unstash(&self) -> Option<EffectorUnstash> {
     loop {
       let mut unstash = {
-        let mut state = self.state.lock();
-        if state.phase != EffectorPhase::Ready || !state.signals.is_empty() || state.unstashes.is_empty() {
+        let mut meta = self.meta.lock();
+        if !matches!(meta.phase, EffectorPhaseState::HandlingCommands) || meta.unstashes.is_empty() {
           return None;
         }
-        state.unstashes.remove(0)
+        meta.unstashes.remove(0)
       };
       if unstash.begin_turn() {
-        self.state.lock().unstashes.insert(0, unstash.clone());
+        self.meta.lock().unstashes.insert(0, unstash.clone());
         return Some(unstash);
       }
     }
   }
 
-  /// Takes every unstash of an aggregate that ends.
   pub(crate) fn take_unstashes(&self) -> Vec<EffectorUnstash> {
-    mem::take(&mut self.state.lock().unstashes)
+    mem::take(&mut self.meta.lock().unstashes)
   }
 
-  /// Returns whether a write, an unstash or a waiting command has to end before the aggregate stops.
+  /// Returns whether any persist/snapshot, unstash, or waiting command remains before stopping.
   pub(crate) fn has_unfinished(&self) -> bool {
     let (is_busy, unstashes) = {
-      let state = self.state.lock();
-      let is_persisting = matches!(state.phase, EffectorPhase::Persisting { .. });
-      (is_persisting || state.waiting.iter().any(Input::is_command), state.unstashes.clone())
+      let meta = self.meta.lock();
+      (meta.phase.is_busy(), meta.unstashes.clone())
     };
-    // An unstash stays here after its last message, so ask each for one more.
-    is_busy || unstashes.into_iter().any(|mut unstash| unstash.begin_turn())
+    is_busy || self.stash.has_commands() || unstashes.into_iter().any(|mut unstash| unstash.begin_turn())
   }
 
-  /// Takes every waiting input of an aggregate that ends.
+  /// Returns whether the internal stash and user unstashes are both empty.
+  pub(crate) fn is_idle_for_stop(&self) -> bool {
+    let unstashes = self.meta.lock().unstashes.clone();
+    self.stash.is_empty() && !unstashes.into_iter().any(|mut unstash| unstash.begin_turn())
+  }
+
   pub(crate) fn take_waiting(&self) -> VecDeque<Input<M>> {
-    let (signals, waiting) = {
-      let mut state = self.state.lock();
-      state.stashed = 0;
-      (mem::take(&mut state.signals), mem::take(&mut state.waiting))
+    self.stash.take_all()
+  }
+
+  /// Ends this incarnation. When `clear_stash` is `true`, clears `SharedStash`; when `false`
+  /// (e.g. a `JournalFailureError` under `on_persist_failure`), preserves `SharedStash` across the
+  /// backoff restart (`EventSourcedBehaviorImpl.scala:145-146,237-242`).
+  pub(crate) fn fail(&self, clear_stash: bool) {
+    self.cancel_recovery_timer();
+    let previous_phase = {
+      let mut meta = self.meta.lock();
+      mem::replace(&mut meta.phase, EffectorPhaseState::Stopped)
     };
-    drop(signals);
-    waiting
-  }
-
-  pub(crate) fn ensure_ready(&self) -> Result<(), EffectorError> {
-    if self.state.lock().phase == EffectorPhase::Ready {
-      Ok(())
-    } else {
-      Err(EffectorError::NotReady)
-    }
-  }
-
-  pub(crate) fn begin_persist(&self, continuation: Continuation<E, M>) -> Result<(), EffectorError> {
-    let previous = {
-      let mut state = self.state.lock();
-      state.phase = state.phase.on_event(EffectorEvent::PersistStarted).ok_or(EffectorError::NotReady)?;
-      state.continuation.replace(continuation)
-    };
-    drop(previous);
-    Ok(())
-  }
-
-  pub(crate) fn complete_recovery(&self) -> bool {
-    let mut state = self.state.lock();
-    let next = state.phase.on_event(EffectorEvent::RecoveryCompleted);
-    state.phase = next.unwrap_or(state.phase);
-    next.is_some()
-  }
-
-  pub(crate) fn complete_persist(&self) -> Option<Continuation<E, M>> {
-    let mut state = self.state.lock();
-    state.phase = state.phase.on_event(EffectorEvent::PersistCompleted)?;
-    state.unapplied = true;
-    state.continuation.take()
-  }
-
-  /// Ends the effector: later commands are discarded, the continuation never runs, and what waits is
-  /// dropped without a report (`EventSourcedBehaviorImpl.scala:237-242`).
-  pub(crate) fn fail(&self) {
-    let unused = {
-      let mut state = self.state.lock();
-      state.phase = EffectorPhase::Stopped;
-      state.continuation.take()
-    };
-    drop(unused);
-    drop(self.take_waiting());
+    drop(previous_phase);
     drop(self.take_unstashes());
-  }
-
-  /// Returns whether the journal stored events whose callback made no behavior.
-  pub(crate) fn has_unapplied(&self) -> bool {
-    self.state.lock().unapplied
-  }
-
-  pub(crate) fn current(&self) -> Option<Behavior<M>> {
-    self.state.lock().current.clone()
-  }
-
-  pub(crate) fn set_current(&self, behavior: Behavior<M>) {
-    let previous = {
-      let mut state = self.state.lock();
-      state.unapplied = false;
-      state.current.replace(behavior)
-    };
-    drop(previous);
+    if clear_stash {
+      self.stash.clear();
+    }
   }
 }

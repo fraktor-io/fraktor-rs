@@ -34,13 +34,15 @@ pub struct JournalSettings {
   write_response_global_order: bool,
   replay_batch_size: u64,
   replay_filter: ReplayFilterSettings,
+  recovery_event_timeout: Duration,
 }
 
 impl JournalSettings {
   /// Creates the default settings: 10 failures open the circuit breaker, a call
   /// times out after 10 seconds, the breaker tries again after 30 seconds, the
-  /// responses to writes come in the order of the requests, and a replay waits
-  /// for the persistent actor after 1000 events.
+  /// responses to writes come in the order of the requests, a replay waits for
+  /// the persistent actor after 1000 events, and `recovery-event-timeout` is 30
+  /// seconds (`reference.conf:104`).
   #[must_use]
   pub const fn new() -> Self {
     let circuit_breaker = CircuitBreakerSettings::new(10, Duration::from_secs(10), Duration::from_secs(30));
@@ -49,6 +51,7 @@ impl JournalSettings {
       write_response_global_order: true,
       replay_batch_size: 1000,
       replay_filter: ReplayFilterSettings::new(),
+      recovery_event_timeout: Duration::from_secs(30),
     }
   }
 
@@ -85,6 +88,21 @@ impl JournalSettings {
   pub const fn with_replay_filter(mut self, settings: ReplayFilterSettings) -> Self {
     self.replay_filter = settings;
     self
+  }
+
+  /// Sets the timeout between individual recovery events or for snapshot loading
+  /// (`recovery-event-timeout`, default `30s`, `reference.conf:104`).
+  #[must_use]
+  pub const fn with_recovery_event_timeout(mut self, timeout: Duration) -> Self {
+    self.recovery_event_timeout = timeout;
+    self
+  }
+
+  /// Returns the timeout between individual recovery events or for snapshot loading
+  /// (`recovery-event-timeout`).
+  #[must_use]
+  pub const fn recovery_event_timeout(&self) -> Duration {
+    self.recovery_event_timeout
   }
 
   pub(super) const fn circuit_breaker(&self) -> CircuitBreakerSettings {

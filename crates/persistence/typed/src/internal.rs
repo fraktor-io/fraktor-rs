@@ -14,28 +14,40 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! The behavior that hosts an aggregate, and the hidden actor that stores its events.
+//! Internal four-phase host behavior and runtime plumbing for `EventSourcedEffector`.
 
+mod behavior_setup;
 mod continuation_behavior;
 mod dropped_command;
 mod effector_cell;
 mod effector_host;
-mod event_sourced_store_actor;
-mod failure_text;
+mod effector_phase_state;
+mod external_interactions;
 mod input;
-mod journal_call;
+mod no_op_snapshot_adapter;
+mod recovery_tick_event;
+mod shared_stash;
+mod signal_delivery;
 mod signal_guard;
-mod store_message;
-mod store_reply;
+mod snapshot_after_persist;
+mod writer_identity;
 
+pub(crate) use behavior_setup::BehaviorSetup;
 pub(crate) use continuation_behavior::{ContinuationBehavior, StoredContinuation};
 pub(crate) use dropped_command::DroppedCommand;
-pub(crate) use effector_cell::EffectorCell;
+pub(crate) use effector_cell::{AdmitOutcome, EffectorCell};
 pub(crate) use effector_host::EffectorHost;
-pub(crate) use event_sourced_store_actor::EventSourcedStoreActor;
-pub(crate) use failure_text::failure_text;
+pub(crate) use effector_phase_state::{EffectorPhaseState, PersistContinuation};
+pub(crate) use external_interactions::{
+  ack_replay_batch, apply_and_build_reprs, cancel_replay, delete_events, delete_snapshots, from_snapshot_selection,
+  load_snapshot, recovery_bounds, replay_events, request_recovery_permit, save_snapshot, start_recovery_timer,
+  try_return_recovery_permit,
+};
 pub(crate) use input::Input;
-pub(crate) use journal_call::JournalCall;
+pub(crate) use no_op_snapshot_adapter::NoOpSnapshotAdapter;
+pub(crate) use recovery_tick_event::RecoveryTickEvent;
+pub(crate) use shared_stash::SharedStash;
+pub(crate) use signal_delivery::{deliver_config_signal, deliver_config_signal_logged};
 pub(crate) use signal_guard::SignalGuard;
-pub(crate) use store_message::StoreMessage;
-pub(crate) use store_reply::{StoreAnswer, StoreReply};
+pub(crate) use snapshot_after_persist::SnapshotAfterPersist;
+pub(crate) use writer_identity::WriterIdentity;
