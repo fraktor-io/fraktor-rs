@@ -761,7 +761,8 @@ fn issue2483_context_actor_of_returns_rejection_and_keeps_child_registered() {
   impl Actor for Spawner {
     fn receive(&mut self, context: &mut ActorContext<'_>, _message: Message) -> Result<(), ActorError> {
       let received = Arc::new(AtomicUsize::new(0));
-      let props = Props::new(move || Counting { received: Arc::clone(&received) }).with_dispatcher(REJECTING_DISPATCHER);
+      let props =
+        Props::new(move || Counting { received: Arc::clone(&received) }).with_dispatcher(REJECTING_DISPATCHER);
       let result = context.actor_of(props, "child");
       let registered = context.child("child").is_some();
       *self.outcome.lock().unwrap() = Some((result, registered));
@@ -807,7 +808,8 @@ fn issue2483_unhandled_context_actor_of_rejection_fails_parent_to_supervisor() {
   impl Actor for UnhandledParent {
     fn receive(&mut self, context: &mut ActorContext<'_>, _message: Message) -> Result<(), ActorError> {
       let received = Arc::new(AtomicUsize::new(0));
-      let props = Props::new(move || Counting { received: Arc::clone(&received) }).with_dispatcher(REJECTING_DISPATCHER);
+      let props =
+        Props::new(move || Counting { received: Arc::clone(&received) }).with_dispatcher(REJECTING_DISPATCHER);
       context.actor_of(props, "child")?;
       Ok(())
     }
@@ -870,7 +872,8 @@ fn issue2483_router_context_actor_of_returns_configuration_error_with_rejection_
       };
       let result = context.actor_of(router_props, "router");
       let name_free = context.child("router").is_none();
-      let retry_ok = context.actor_of(Props::new(|| Counting { received: Arc::new(AtomicUsize::new(0)) }), "router").is_ok();
+      let retry_ok =
+        context.actor_of(Props::new(|| Counting { received: Arc::new(AtomicUsize::new(0)) }), "router").is_ok();
       *self.outcome.lock().unwrap() = Some((result, name_free, retry_ok));
       Ok(())
     }
@@ -917,7 +920,8 @@ fn issue2483_system_actor_of_returns_ref_fails_guardian_and_terminates_system() 
   let mut system = pooled_system(dispatchers, Directive::Restart);
   let reports = record_reports(&mut system);
   let received = Arc::new(AtomicUsize::new(0));
-  let actor = system.actor_of(Props::new(move || Counting { received: Arc::clone(&received) }).with_dispatcher(REJECTING_DISPATCHER));
+  let actor = system
+    .actor_of(Props::new(move || Counting { received: Arc::clone(&received) }).with_dispatcher(REJECTING_DISPATCHER));
   assert!(!actor.path().name().is_empty(), "system.actor_of must return the ActorRef");
 
   assert!(wait_until(|| system.is_terminated()), "guardian failure from rejected start must terminate the system");
@@ -956,7 +960,8 @@ fn issue2483_suspended_parent_starting_child_on_rejecting_executor_reports_2n_pl
     ) -> Result<(), ActorError> {
       // During `pre_restart`, the parent's mailbox is suspended once (N = 1).
       let received = Arc::new(AtomicUsize::new(0));
-      let props = Props::new(move || Counting { received: Arc::clone(&received) }).with_dispatcher(REJECTING_DISPATCHER);
+      let props =
+        Props::new(move || Counting { received: Arc::clone(&received) }).with_dispatcher(REJECTING_DISPATCHER);
       let result = context.actor_of(props, "child-while-suspended");
       assert!(matches!(result, Err(ActorCreationError::RejectedExecution(_))));
       // Count immediately after `actor_of` returns, before `finish_recreate`

@@ -318,11 +318,17 @@ fn an_envelope_that_panics_in_the_backlog_of_a_stopping_actor_does_not_end_the_s
     record.retain(|text| text != "started" && text != "stashed");
     record.sort();
     assert_eq!(record, ["after", "stopping stopped"], "{name}");
-    assert_eq!(noted(&letters), Vec::<String>::new(), "{name}: panic ends cleanUp loop so messages behind it do not reach dead letters");
+    assert_eq!(
+      noted(&letters),
+      Vec::<String>::new(),
+      "{name}: panic ends cleanUp loop so messages behind it do not reach dead letters"
+    );
     assert_eq!(noted(&errors.errors), Vec::<String>::new(), "{name}: no Uncaught error is logged");
     let debugs = noted(&errors.debugs);
     assert!(
-      debugs.iter().any(|entry| entry.contains("dropping Failed(&str: no message type) from unknown child Actor[fraktor://EnvelopePanicTest/user/stopping#")),
+      debugs.iter().any(|entry| entry.contains(
+        "dropping Failed(&str: no message type) from unknown child Actor[fraktor://EnvelopePanicTest/user/stopping#"
+      )),
       "{name}: parent must drop Failed from unknown child at debug level, got: {debugs:?}"
     );
   }

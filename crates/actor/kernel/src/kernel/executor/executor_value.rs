@@ -7490,7 +7490,11 @@ impl SharedTables {
     } else {
       let mut context = ActorContext::new(&target, hook_sender, self, &mut old_stack, &mut local);
       let hook = run_actor_hook(catcher, false, || cell.pre_restart(&mut context, &reason, failed_message.as_ref()));
-      if matches!(hook, HookOutcome::Failed { .. }) { hook } else { unstash_failed }
+      if matches!(hook, HookOutcome::Failed { .. }) {
+        hook
+      } else {
+        unstash_failed
+      }
     };
     cell.restore_local_state(local);
     drop(frame);
