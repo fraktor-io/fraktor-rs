@@ -193,14 +193,14 @@ fn sender(spec: &FraktorSpec) -> ActorRef {
 
 // Original: `class StateMachine(tester: ActorRef) extends FSM[State, Int]`
 // (`FSMTimingSpec.scala:198-290`).
-fn state_machine(settings: TestKitSettings, tester: ActorRef) -> Fsm<State, i32> {
+fn state_machine(context: &mut ActorContext<'_>, settings: TestKitSettings, tester: ActorRef) -> Fsm<State, i32> {
   let state_timeout = dilated(settings, millis(800));
   let single_timer = dilated(settings, millis(500));
   let resubmit_tick = dilated(settings, millis(500));
   let resubmit_tock = dilated(settings, millis(500));
   let repeated_timer = dilated(settings, millis(100));
 
-  let mut machine = Fsm::new();
+  let mut machine = Fsm::new(context);
   machine.with_state_display();
   machine.start_with(State::Initial, 0);
   // `:198-210`
@@ -386,13 +386,13 @@ impl Actor for Supervisor {
 fn waiting_machine_props(spec: &FraktorSpec, mailbox: &Arc<OpenMailbox>, suspension: &Arc<Suspension>) -> Props {
   let (settings, tester) = (spec.test_kit_settings(), spec.test_actor());
   let (mailbox, suspension) = (Arc::clone(mailbox), Arc::clone(suspension));
-  let recipe = move || {
-    let mut machine = state_machine(settings, tester.clone());
+  let recipe = move |context: &mut ActorContext<'_>| {
+    let mut machine = state_machine(context, settings, tester.clone());
     add_test_cancel_timer(&mut machine, settings, tester.clone(), Arc::clone(&mailbox));
     add_test_cancel_state_timer(&mut machine, settings, Arc::clone(&mailbox), Arc::clone(&suspension));
     machine
   };
-  Props::new(recipe).with_mailbox(OPEN_MAILBOX)
+  Props::with_context(recipe).with_mailbox(OPEN_MAILBOX)
 }
 
 // `:237-251`
@@ -475,9 +475,9 @@ fn child_of(spec: &mut FraktorSpec, parent: &ActorRef, props: Props) -> ActorRef
 // It has one state, `Initial`, with a 200 millisecond timeout (undilated, as in
 // the original), and never calls `initialize()`: the first event arms the
 // state timer and the stop takes it away before it fires.
-fn stopping_actor() -> Fsm<State, i32> {
+fn stopping_actor(context: &mut ActorContext<'_>) -> Fsm<State, i32> {
   let timeout = millis(200);
-  let mut machine = Fsm::new();
+  let mut machine = Fsm::new(context);
   machine.with_state_display();
   machine.start_with(State::Initial, 0);
   machine.when_with_state_timeout(State::Initial, Some(timeout), move |context, _view, _message, data| {
@@ -490,11 +490,11 @@ fn stopping_actor() -> Fsm<State, i32> {
 /// Starts the `StateMachine` of the original with `settings` as its delays and
 /// `tester` as the actor its state functions report to.
 fn machine_props(settings: TestKitSettings, tester: ActorRef) -> Props {
-  Props::new(move || state_machine(settings, tester.clone()))
+  Props::with_context(move |context| state_machine(context, settings, tester.clone()))
 }
 
 fn stopping_props() -> Props {
-  Props::new(stopping_actor)
+  Props::with_context(stopping_actor)
 }
 
 /// Starts the original's `StateMachine`, with the test actor as its tester
@@ -583,7 +583,7 @@ fn cancels_a_state_timeout_when_the_actor_is_stopped() {
 fn allows_a_state_timeout_override() {
   let mut spec = FraktorSpec::new(SPEC_SYSTEM_NAME);
   let settings = spec.test_kit_settings();
-  let fsm = spec.system_mut().actor_of(Props::new(move || override_state_machine(settings)));
+  let fsm = spec.system_mut().actor_of(Props::with_context(move |context| override_state_machine(context, settings)));
   let test_actor = spec.test_actor();
   fsm.tell(SubscribeTransitionCallBack(test_actor.clone()), test_actor.clone());
   let current: CurrentState<State> = spec.expect_msg_type();
@@ -619,9 +619,9 @@ fn allows_a_state_timeout_override() {
 // The machine of case 4 (`:211-214`): `Initial` moves to `TestStateTimeout`
 // with `for_max(FsmTimeout::Infinite)`, so the state's own timeout is not
 // armed.
-fn override_state_machine(settings: TestKitSettings) -> Fsm<State, i32> {
+fn override_state_machine(context: &mut ActorContext<'_>, settings: TestKitSettings) -> Fsm<State, i32> {
   let state_timeout = dilated(settings, millis(800));
-  let mut machine = Fsm::new();
+  let mut machine = Fsm::new(context);
   machine.with_state_display();
   machine.start_with(State::Initial, 0);
   machine.when_with_state_timeout(State::Initial, None, move |_context, _view, message, data| {

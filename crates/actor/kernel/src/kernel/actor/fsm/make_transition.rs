@@ -20,8 +20,6 @@
 #![cfg_attr(not(test), deny(clippy::expect_used))]
 
 use alloc::boxed::Box;
-use alloc::string::String;
-use alloc::vec::Vec;
 
 use fraktor_actor_kernel_domain::fsm::FsmTerminationDecision;
 use fraktor_actor_kernel_domain::fsm::FsmTransitionDecision;
@@ -29,19 +27,36 @@ use fraktor_actor_kernel_domain::fsm::FsmTransitionDecision;
 use super::fsm_value::Fsm;
 use super::fsm_value::TransitionHandler;
 use crate::kernel::actor::actor_ref::ActorRef;
+use crate::kernel::actor::fsm::FsmState;
 use crate::kernel::actor::fsm::FsmStopReason;
+use crate::kernel::actor::fsm::FsmTimeout;
 use crate::kernel::actor::fsm::FsmView;
 use crate::kernel::actor::fsm::Transition;
 use crate::kernel::actor::ActorContext;
-use crate::kernel::message::Message;
 
 /// A termination handler: hears why the machine stopped, with the state
 /// and data it stopped in.
 pub(super) type TerminationHandler<S, D> = Box<dyn FnMut(&mut ActorContext<'_>, &FsmStopReason, &S, &D) + Send>;
 
-pub(super) enum Termination {
-  Stop(FsmStopReason),
-  FailedTransition(FsmStopReason),
+/// How the machine came into its current state: what Pekko's `currentState`
+/// says besides the name, the data, the stop reason, and the replies
+/// (`FSM.scala:180-229`). `initialize` enters the state once more the same way.
+///
+/// The default is the entry that `startWith` makes.
+#[derive(Clone, Copy, Default)]
+pub(super) struct StateEntry {
+  /// Whether nobody hears of the entry when it keeps the state name, as after
+  /// `stay` (`SilentState`).
+  pub(super) silent: bool,
+  /// The timeout that takes the place of the registered one.
+  pub(super) timeout: Option<FsmTimeout>,
+}
+
+impl StateEntry {
+  /// Returns how `next` is entered.
+  fn of<S, D>(next: &FsmState<S, D>) -> Self {
+    Self { silent: next.target.is_none(), timeout: next.timeout }
+  }
 }
 
 impl<S, D> Fsm<S, D>
@@ -80,46 +95,24 @@ where
   /// only while no stop reason is recorded. It logs a failure reason,
   /// a missing state or an explicit `Failure` stop, before cancelling
   /// timers. It records the reason, cancels every named timer and the
-  /// state timer, and keeps the state and data the stopping state
+  /// state timer, and keeps the state and data the stopping state `next`
   /// carries. Last it calls the termination handler
   /// with the reason and the state and data it keeps.
-  pub(super) fn terminate(
-    &mut self,
-    context: &mut ActorContext<'_>,
-    target: Option<S>,
-    data: Option<D>,
-    termination: Termination,
-  ) {
+  pub(super) fn terminate(&mut self, context: &mut ActorContext<'_>, next: FsmState<S, D>, reason: FsmStopReason) {
     let decision = FsmTerminationDecision::decide(
       self.stop_reason.is_some(),
       self.current.is_some(),
-      target.is_some(),
-      data.is_some(),
+      next.target.is_some(),
+      next.data.is_some(),
     );
     if !decision.proceed {
       return;
     }
-    let reason = match termination {
-      | Termination::Stop(reason) => {
-        // Pekko's `logTermination` publishes `log.error(msg.toString)` for a
-        // failure cause and nothing for `Normal` or `Shutdown`.
-        if let FsmStopReason::Failure(cause) = &reason {
-          context.publish_error(&cause.display_text());
-        }
-        reason
-      },
-      | Termination::FailedTransition(reason) => {
-        // A failed move with a current state can only be a missing target.
-        let message = match (&self.current, &reason) {
-          | (Some(_), FsmStopReason::Failure(cause)) => cause.downcast_ref::<String>(),
-          | _ => None,
-        };
-        if let Some(message) = message {
-          context.publish_error(message);
-        }
-        reason
-      },
-    };
+    // Pekko's `logTermination` publishes `log.error(msg.toString)` for a
+    // failure cause and nothing for `Normal` or `Shutdown`.
+    if let FsmStopReason::Failure(cause) = &reason {
+      context.publish_error(&cause.display_text());
+    }
     self.stop_reason = Some(reason);
     self.timers.get_mut().cancel_all();
     self.state_timer.cancel();
@@ -127,14 +120,15 @@ where
     // reason and, when the stopping state names one, the new state name
     // and data are what the machine keeps. A `stay`-based stop names
     // neither and keeps the pair that already stands.
-    let next_name = match target {
+    self.entry = StateEntry::of(&next);
+    let next_name = match next.target {
       | Some(target) => target,
       | None => match self.current.as_ref() {
         | Some((name, _)) => name.clone(),
         | None => return,
       },
     };
-    let next_data = match data {
+    let next_data = match next.data {
       | Some(data) => Some(data),
       | None => self.current.take().map(|(_, data)| data),
     };
@@ -159,9 +153,17 @@ where
     }
   }
 
+  /// Enters `next` as Pekko's `makeTransition` does (`FSM.scala:886-914`): it
+  /// makes the move and arms the state timer for the state it entered.
+  pub(super) fn enter(&mut self, context: &mut ActorContext<'_>, next: FsmState<S, D>, sender: ActorRef) {
+    if self.make_transition(context, next, sender) {
+      self.arm_selected_timeout(context);
+    }
+  }
+
   /// Moves to `next`, telling the handlers when Pekko's `makeTransition` would.
   ///
-  /// A `goto` into a state with no state function keeps the current state and
+  /// A move into a state with no state function keeps the current state and
   /// data, tells no handler, notifies no listener, and sends no reply.
   /// Pekko's `makeTransition` records the failure
   /// `Next state %s does not exist` through `terminate`, which logs it
@@ -175,20 +177,21 @@ where
   pub(super) fn make_transition(
     &mut self,
     context: &mut ActorContext<'_>,
-    target: Option<S>,
-    data: Option<D>,
-    replies: Vec<Message>,
+    next: FsmState<S, D>,
     sender: ActorRef,
   ) -> bool {
     let Some((current_state, current_data)) = self.current.as_ref() else {
       return false;
     };
     let current_state = current_state.clone();
-    let is_goto = target.is_some();
+    let entry = StateEntry::of(&next);
+    let FsmState { target, data, replies, stop_reason, .. } = next;
     let next_state = target.unwrap_or_else(|| current_state.clone());
     let decision =
-      FsmTransitionDecision::decide(true, is_goto, self.has_state(&next_state), current_state != next_state);
+      FsmTransitionDecision::decide(true, !entry.silent, self.has_state(&next_state), current_state != next_state);
     if !decision.moved {
+      let reason = self.missing_state_reason(&next_state);
+      self.terminate(context, FsmState::stay(), reason);
       return false;
     }
     let self_ref = context.self_ref();
@@ -219,46 +222,19 @@ where
         }
       },
     }
+    self.entry = entry;
     // A transition that takes place clears the stop reason, as
     // Pekko's `makeTransition` replaces `currentState` with a state
-    // that carries no reason.
+    // that carries no reason. Only the current state itself, which
+    // `initialize` passes, brings its reason along.
     if decision.clears_stop_reason {
-      self.stop_reason = None;
+      self.stop_reason = stop_reason;
     }
     #[cfg(feature = "test-support")]
     if let (Some(handle), Some((state, data))) = (&self.handle, &self.current) {
       handle.write_snapshot(state, data);
     }
     true
-  }
-
-  /// Runs the initial `state -> state` transition captured at `initialize()`,
-  /// invoking only the first `handler_count` transition handlers and leaving
-  /// `self.current` intact when a later `start_with` overwrote it.
-  pub(super) fn run_initial_handlers(
-    &mut self,
-    context: &mut ActorContext<'_>,
-    state: &S,
-    saved_data: Option<&D>,
-    handler_count: usize,
-  ) {
-    let Some(data) = saved_data.or_else(|| self.current.as_ref().map(|(_, data)| data)) else {
-      return;
-    };
-    let count = handler_count.min(self.transition_handlers.len());
-    for handler in &mut self.transition_handlers[..count] {
-      match handler {
-        | TransitionHandler::Plain(handler) => {
-          handler(context, state, state, data, data);
-        },
-        | TransitionHandler::WithView(handler) => {
-          let view = FsmView::new(self.listeners.len(), state.clone(), &self.timers);
-          handler(context, &view, state, state);
-        },
-      }
-    }
-    self.notify_listeners(context, state, state);
-    self.stop_reason = None;
   }
 
   fn notify_listeners(&mut self, context: &mut ActorContext<'_>, from: &S, to: &S) {

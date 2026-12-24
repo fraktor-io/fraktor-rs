@@ -68,8 +68,8 @@ enum Logging {
   Depth(usize),
 }
 
-fn machine(logging: Logging) -> Fsm<i32, i32> {
-  let mut fsm = Fsm::new();
+fn machine(context: &mut ActorContext<'_>, logging: Logging) -> Fsm<i32, i32> {
+  let mut fsm = Fsm::new(context);
   let reader = match logging {
     | Logging::Plain => None,
     | Logging::EnableOnly => {
@@ -135,7 +135,7 @@ impl World {
           .collect();
       }
     });
-    let actor = system.actor_of(Props::new(move || machine(logging)));
+    let actor = system.actor_of(Props::with_context(move |context| machine(context, logging)));
     system.run_until_idle();
     Self { system, actor, sender, debug, entries }
   }

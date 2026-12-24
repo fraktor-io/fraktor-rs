@@ -1231,8 +1231,8 @@ fn disabling_a_zero_receive_timeout_still_delivers_the_one_sent_at_creation() {
 #[test]
 fn cancelling_a_zero_fsm_timer_still_delivers_its_poison_pill() {
   let (mut spec, _clock) = spec_with_clock();
-  let actor = spec.system_mut().actor_of(Props::new(|| {
-    let mut machine = Fsm::new();
+  let actor = spec.system_mut().actor_of(Props::with_context(|context| {
+    let mut machine = Fsm::new(context);
     machine.start_with((), ());
     machine.when((), |_context, view, message, _data| {
       if message.downcast_ref::<&str>() == Some(&"arm and cancel") {
@@ -1242,7 +1242,7 @@ fn cancelling_a_zero_fsm_timer_still_delivers_its_poison_pill() {
       }
       Some(FsmState::stay())
     });
-    machine.initialize();
+    machine.initialize(context);
     machine
   }));
   actor.tell("arm and cancel", spec.system().dead_letters());
@@ -1282,8 +1282,8 @@ fn see_timeout(seen: &SeenLog, context: &mut ActorContext<'_>, message: &Message
 
 // `Initial` has a zero state timeout and is left on the first timeout, as a
 // `stay()` would arm it again; `Done` has none.
-fn zero_timeouts_machine(seen: &SeenLog) -> Fsm<ZeroTimeoutState, ()> {
-  let mut machine = Fsm::new();
+fn zero_timeouts_machine(context: &mut ActorContext<'_>, seen: &SeenLog) -> Fsm<ZeroTimeoutState, ()> {
+  let mut machine = Fsm::new(context);
   machine.start_with(ZeroTimeoutState::Initial, ());
   let initial_seen = Arc::clone(seen);
   machine.when_with_state_timeout(
@@ -1302,7 +1302,7 @@ fn zero_timeouts_machine(seen: &SeenLog) -> Fsm<ZeroTimeoutState, ()> {
     see_timeout(&done_seen, context, message);
     Some(FsmState::stay())
   });
-  machine.initialize();
+  machine.initialize(context);
   machine
 }
 
@@ -1335,9 +1335,9 @@ impl Actor for ZeroTimeoutsFsm {
 fn zero_state_timeout_arrives_before_a_zero_receive_timeout_set_at_start() {
   let (mut spec, _clock) = spec_with_clock();
   let seen: SeenLog = Arc::new(Mutex::new(Vec::new()));
-  let _actor = spec.system_mut().actor_of(Props::new({
+  let _actor = spec.system_mut().actor_of(Props::with_context({
     let seen = Arc::clone(&seen);
-    move || ZeroTimeoutsFsm { machine: zero_timeouts_machine(&seen) }
+    move |context: &mut ActorContext<'_>| ZeroTimeoutsFsm { machine: zero_timeouts_machine(context, &seen) }
   }));
   spec.system_mut().run_until_idle();
   assert_eq!(

@@ -420,8 +420,8 @@ impl StartupDelivery {
 struct ZeroTimeoutsFsm(Fsm<StartupState, ()>);
 
 impl ZeroTimeoutsFsm {
-  fn new(seen: Arc<Mutex<Vec<StartupDelivery>>>) -> Self {
-    let mut fsm = Fsm::new();
+  fn new(context: &mut ActorContext<'_>, seen: Arc<Mutex<Vec<StartupDelivery>>>) -> Self {
+    let mut fsm = Fsm::new(context);
     fsm.start_with(StartupState::Initial, ());
     let initial_seen = seen.clone();
     fsm.when_with_state_timeout(StartupState::Initial, Some(Duration::ZERO), move |context, _, message, _| {
@@ -435,7 +435,7 @@ impl ZeroTimeoutsFsm {
       StartupDelivery::record(&seen, context, message);
       Some(FsmState::stay())
     });
-    fsm.initialize();
+    fsm.initialize(context);
     Self(fsm)
   }
 }
@@ -601,7 +601,7 @@ impl ReceiveTimeoutDriver {
   fn fsm_with_zero_timeouts(&mut self) -> Result {
     let seen = Arc::new(Mutex::new(Vec::new()));
     let deliveries = seen.clone();
-    self.spawn_startup_actor(Props::new(move || ZeroTimeoutsFsm::new(deliveries.clone())))?;
+    self.spawn_startup_actor(Props::with_context(move |context| ZeroTimeoutsFsm::new(context, deliveries.clone())))?;
     self.executor.run_until_idle();
     self.startup_deliveries = mem::take(&mut *seen.lock());
     let timeouts = self.startup_deliveries.iter().filter(|event| **event != StartupDelivery::StateTimeout).count();

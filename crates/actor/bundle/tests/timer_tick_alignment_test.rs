@@ -144,11 +144,11 @@ fn receive_timeout_rounds_positive_sub_tick_delay_up_to_tick() {
 fn fsm_single_state_and_fixed_delay_timers_round_up_to_tick() {
   let (mut system, clock) = new_system(Duration::ZERO);
   let events = Arc::new(Mutex::new(Vec::<(&'static str, Duration)>::new()));
-  let actor = system.actor_of(Props::new({
+  let actor = system.actor_of(Props::with_context({
     let clock = clock.clone();
     let events = Arc::clone(&events);
-    move || {
-      let mut fsm = Fsm::new();
+    move |context: &mut ActorContext<'_>| {
+      let mut fsm = Fsm::new(context);
       fsm.start_with(0u8, ());
       fsm.when(0u8, {
         let clock = clock.clone();
@@ -232,10 +232,10 @@ fn zero_delay_receive_timeout_and_fsm_timers_fire_immediately() {
   }));
 
   let fsm_events = Arc::new(Mutex::new(Vec::<(&'static str, Duration)>::new()));
-  let fsm_actor = system.actor_of(Props::new({
+  let fsm_actor = system.actor_of(Props::with_context({
     let fsm_events = Arc::clone(&fsm_events);
-    move || {
-      let mut fsm = Fsm::new();
+    move |context: &mut ActorContext<'_>| {
+      let mut fsm = Fsm::new(context);
       fsm.start_with(0u8, ());
       fsm.when(0u8, {
         let clock = clock.clone();
@@ -292,11 +292,11 @@ fn receive_timeout_and_fsm_timers_snap_to_wheel_tick_phase_boundary() {
   }));
 
   let fsm_fires = Arc::new(Mutex::new(Vec::<Duration>::new()));
-  let fsm_actor = system.actor_of(Props::new({
+  let fsm_actor = system.actor_of(Props::with_context({
     let clock = clock.clone();
     let fsm_fires = Arc::clone(&fsm_fires);
-    move || {
-      let mut fsm = Fsm::new();
+    move |context: &mut ActorContext<'_>| {
+      let mut fsm = Fsm::new(context);
       fsm.start_with(0u8, ());
       fsm.when(0u8, {
         let clock = clock.clone();
@@ -349,11 +349,11 @@ fn receive_timeout_and_fsm_timers_snap_to_wheel_tick_phase_boundary() {
 fn fsm_fixed_rate_compensates_sub_tick_drift_for_non_multiple_period() {
   let (mut system, clock) = new_system(Duration::ZERO);
   let fires = Arc::new(Mutex::new(Vec::<Duration>::new()));
-  let actor = system.actor_of(Props::new({
+  let actor = system.actor_of(Props::with_context({
     let clock = clock.clone();
     let fires = Arc::clone(&fires);
-    move || {
-      let mut fsm = Fsm::new();
+    move |context: &mut ActorContext<'_>| {
+      let mut fsm = Fsm::new(context);
       fsm.start_with(0u8, ());
       fsm.when(0u8, {
         let clock = clock.clone();
@@ -399,11 +399,11 @@ fn fsm_fixed_rate_compensates_sub_tick_drift_for_non_multiple_period() {
 fn fsm_fixed_rate_sub_tick_remaining_delay_catches_up_immediately() {
   let (mut system, clock) = new_system(Duration::ZERO);
   let fires = Arc::new(Mutex::new(Vec::<Duration>::new()));
-  let actor = system.actor_of(Props::new({
+  let actor = system.actor_of(Props::with_context({
     let clock = clock.clone();
     let fires = Arc::clone(&fires);
-    move || {
-      let mut fsm = Fsm::new();
+    move |context: &mut ActorContext<'_>| {
+      let mut fsm = Fsm::new(context);
       fsm.start_with(0u8, ());
       fsm.when(0u8, {
         let clock = clock.clone();
@@ -461,11 +461,11 @@ fn fsm_fixed_rate_sub_tick_remaining_delay_catches_up_immediately() {
 fn fsm_fixed_rate_large_drift_clamps_to_one_nano_and_catches_up() {
   let (mut system, clock) = new_system(Duration::ZERO);
   let fires = Arc::new(Mutex::new(Vec::<Duration>::new()));
-  let actor = system.actor_of(Props::new({
+  let actor = system.actor_of(Props::with_context({
     let clock = clock.clone();
     let fires = Arc::clone(&fires);
-    move || {
-      let mut fsm = Fsm::new();
+    move |context: &mut ActorContext<'_>| {
+      let mut fsm = Fsm::new(context);
       fsm.start_with(0u8, ());
       fsm.when(0u8, {
         let clock = clock.clone();
@@ -613,10 +613,10 @@ fn observe_short_fixed_rate(bounded: bool, stop_on_first: bool) -> ([u64; 5], us
   });
   system.event_stream().subscribe(Some(listener), EventClass::of::<DeadLetter>());
   let count = Arc::new(AtomicU64::new(0));
-  let props = Props::new({
+  let props = Props::with_context({
     let count = Arc::clone(&count);
-    move || {
-      let mut fsm = Fsm::new();
+    move |context: &mut ActorContext<'_>| {
+      let mut fsm = Fsm::new(context);
       fsm.start_with(0u8, ());
       fsm.when(0, {
         let count = Arc::clone(&count);

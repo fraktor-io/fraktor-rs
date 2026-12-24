@@ -91,7 +91,7 @@ impl World {
   fn spawn(&mut self, strategy: SupervisorStrategy) -> ActorRef {
     let log = self.log.clone();
     let clock = self.clock.clone();
-    let props = Props::new(move || timer_machine(log.clone(), clock.clone()));
+    let props = Props::with_context(move |context| timer_machine(context, log.clone(), clock.clone()));
     let path =
       ActorPath::from_string(&format!("fraktor://{SPEC_SYSTEM_NAME}")).expect("root path parses").with_child("user");
     let parent = self.system.resolve_actor_ref(&path);
@@ -124,8 +124,8 @@ impl World {
   }
 }
 
-fn timer_machine(log: Log, clock: ManualClock) -> Fsm<u8, ()> {
-  let mut fsm = Fsm::new();
+fn timer_machine(context: &mut ActorContext<'_>, log: Log, clock: ManualClock) -> Fsm<u8, ()> {
+  let mut fsm = Fsm::new(context);
   fsm.start_with(1, ());
   let handler_log = log.clone();
   let handler_clock = clock.clone();
@@ -209,7 +209,7 @@ fn timer_machine(log: Log, clock: ManualClock) -> Fsm<u8, ()> {
       | _ => {},
     }
   });
-  fsm.initialize();
+  fsm.initialize(context);
   fsm
 }
 

@@ -138,8 +138,8 @@ type TransitionLog = Arc<Mutex<Vec<(u8, u8)>>>;
 // one, `stay` stays, `self` goes to the same state, `nowhere` goes to
 // `NOWHERE`, and any other event is unhandled. Every reported transition
 // is logged.
-fn p1_machine(log: TransitionLog) -> Fsm<u8, u32> {
-  let mut fsm = Fsm::new();
+fn p1_machine(context: &mut ActorContext<'_>, log: TransitionLog) -> Fsm<u8, u32> {
+  let mut fsm = Fsm::new(context);
   fsm.on_transition(move |_context: &mut ActorContext<'_>, from: &u8, to: &u8| {
     log.lock().unwrap().push((*from, *to));
   });
@@ -297,7 +297,7 @@ fn the_snapshot_follows_the_model_through_random_operations() {
     let mut spec = FraktorSpec::new(SPEC_SYSTEM_NAME);
     let log = TransitionLog::default();
     let machine_log = log.clone();
-    let fsm = TestFsmRef::new(spec.system_mut(), move || p1_machine(machine_log.clone()));
+    let fsm = TestFsmRef::new(spec.system_mut(), move |context| p1_machine(context, machine_log.clone()));
     let mut model = P1Model::default();
     p1_assert_matches(&fsm, &log, &model, seed, 0);
 
@@ -326,8 +326,8 @@ fn the_snapshot_follows_the_model_through_random_operations() {
 // P2: the timer table against a set of names.
 // ---------------------------------------------------------------------------
 
-fn idle_machine() -> Fsm<u8, ()> {
-  let mut fsm = Fsm::new();
+fn idle_machine(context: &mut ActorContext<'_>) -> Fsm<u8, ()> {
+  let mut fsm = Fsm::new(context);
   fsm.start_with(0, ());
   fsm.when(0, |_context: &mut ActorContext<'_>, _view: &FsmView<u8>, _event: &Message, _data: &()| {
     Some(FsmState::stay())
@@ -409,8 +409,8 @@ fn the_timer_table_follows_a_set_of_names() {
 
 // Three states that keep the state on everything, the state timeout
 // included, so a timer that fires does not move the machine.
-fn steady_machine() -> Fsm<u8, String> {
-  let mut fsm = Fsm::new();
+fn steady_machine(context: &mut ActorContext<'_>) -> Fsm<u8, String> {
+  let mut fsm = Fsm::new(context);
   fsm.start_with(1, "start".to_string());
   for state in 1..=3u8 {
     fsm.when(state, |_context: &mut ActorContext<'_>, _view: &FsmView<u8>, _event: &Message, _data: &String| {
@@ -530,8 +530,13 @@ type Received = Arc<Mutex<Vec<&'static str>>>;
 // `move_on_timeout` is false), stays on `stay`, panics on `boom`, and
 // records every other `&str` it receives, which is how a timer's message
 // arrives. State 2 panics on `boom` and stays on everything else.
-fn timeout_machine(received: Received, timeouts: Arc<AtomicUsize>, move_on_timeout: bool) -> Fsm<i32, String> {
-  let mut fsm = Fsm::new();
+fn timeout_machine(
+  context: &mut ActorContext<'_>,
+  received: Received,
+  timeouts: Arc<AtomicUsize>,
+  move_on_timeout: bool,
+) -> Fsm<i32, String> {
+  let mut fsm = Fsm::new(context);
   fsm.start_with(1, String::new());
   fsm.when(1, move |_context: &mut ActorContext<'_>, _view: &FsmView<i32>, event: &Message, _data: &String| {
     if event.is::<StateTimeout>() {
@@ -568,8 +573,8 @@ fn start_timeout_machine(move_on_timeout: bool) -> Machine {
   let received = Received::default();
   let timeouts = Arc::new(AtomicUsize::new(0));
   let (machine_received, machine_timeouts) = (received.clone(), timeouts.clone());
-  let fsm = TestFsmRef::new(spec.system_mut(), move || {
-    timeout_machine(machine_received.clone(), machine_timeouts.clone(), move_on_timeout)
+  let fsm = TestFsmRef::new(spec.system_mut(), move |context| {
+    timeout_machine(context, machine_received.clone(), machine_timeouts.clone(), move_on_timeout)
   });
   Machine { spec, fsm, received, timeouts }
 }

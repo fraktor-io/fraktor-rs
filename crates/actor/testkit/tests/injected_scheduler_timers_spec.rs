@@ -174,8 +174,8 @@ fn injected_manual_scheduler_drives_receive_timeout_fsm_and_scatter_gather() {
   // 2. FSM state timeout and repeating named timer.
   let (st, nf) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)));
   let (st2, nf2) = (Arc::clone(&st), Arc::clone(&nf));
-  let fsm = system.actor_of(Props::new(move || {
-    let mut f = Fsm::new();
+  let fsm = system.actor_of(Props::with_context(move |context| {
+    let mut f = Fsm::new(context);
     f.start_with(0u8, ());
     let (st, nf) = (Arc::clone(&st2), Arc::clone(&nf2));
     f.when(0, move |_: &mut ActorContext<'_>, view: &FsmView<u8>, msg: &Message, _: &()| {

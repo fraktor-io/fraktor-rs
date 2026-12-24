@@ -26,10 +26,6 @@
 //!
 //! The scheduler of the system is a double that keeps what is reserved, because no
 //! time passes in the spec. The delay of a reservation tells which timer it is.
-//!
-//! The machine still lets the calls of its constructor for timers and `initialize`
-//! wait until the actor starts (#2761). So it follows the walks of `waitingStep`, and
-//! the runs of the spec, where these calls act at the call, reject it.
 
 use alloc::collections::BTreeSet;
 use alloc::format;
@@ -55,8 +51,8 @@ use crate::kernel::actor::{Actor, ActorContext, Props};
 use crate::kernel::message::Message;
 use crate::kernel::sync::Arc;
 use crate::kernel::tests::{
-  assert_all_rejected, assert_rejects_run_mutants, named_mbt_config, pick_bool, pick_value, rejected_as_named,
-  run_mbt_with_step, ChannelBoundary, RunMutant,
+  assert_all_rejected, assert_rejects_run_mutants, named_mbt_config, pick_bool, pick_value, rejected_as_named, run_mbt,
+  ChannelBoundary, RunMutant,
 };
 
 const SPEC: &str = "../../crates/actor/bundle/specs/fsm_construction.qnt";
@@ -286,7 +282,7 @@ impl Walk {
   }
 
   /// Makes the calls from position `first` up to the next return.
-  fn make_calls(self: &Arc<Self>, first: usize, fsm: &mut Machine) {
+  fn make_calls(self: &Arc<Self>, first: usize, fsm: &mut Machine, context: &mut ActorContext<'_>) {
     for (at, call) in self.calls.iter().enumerate().skip(first) {
       self.at.store(at, Ordering::SeqCst);
       let number = self.calls[..=at].iter().filter(|made| *made == call).count();
@@ -321,16 +317,16 @@ impl Walk {
           fsm.when_with_state_timeout(*state, timeout, stays);
         },
         | Call::StartWith(state) => fsm.start_with(*state, ()),
-        | Call::Initialize => fsm.initialize(),
+        | Call::Initialize => fsm.initialize(context),
         | Call::Throw => panic!("the class throws"),
         | Call::Return | Call::Stop => return,
       }
     }
   }
 
-  fn construct(self: &Arc<Self>) -> Class {
-    let mut fsm = Fsm::new();
-    self.make_calls(0, &mut fsm);
+  fn construct(self: &Arc<Self>, context: &mut ActorContext<'_>) -> Class {
+    let mut fsm = Fsm::new(context);
+    self.make_calls(0, &mut fsm, context);
     fsm.attach_handle(self.handle.clone());
     if self.returns() == 0 {
       *self.seen.lock() = Some(self.look(Phase::Constructor));
@@ -367,7 +363,7 @@ impl Actor for Class {
   fn pre_start(&mut self, context: &mut ActorContext<'_>) -> result::Result<(), ActorError> {
     self.fsm.pre_start(context)?;
     if let Some(returned) = self.walk.calls.iter().position(|call| *call == Call::Return) {
-      self.walk.make_calls(returned + 1, &mut self.fsm);
+      self.walk.make_calls(returned + 1, &mut self.fsm, context);
     }
     if self.walk.returns() == 1 {
       *self.walk.seen.lock() = Some(self.walk.look(Phase::PreStart));
@@ -392,7 +388,7 @@ fn play(calls: &[Call]) -> Seen {
   let setup = ActorSystemSetup::empty().with_setup(supplied);
   let mut system = ActorSystem::with_setup("FsmConstruction", Arc::new(ChannelBoundary::new()), setup);
   let made = Arc::clone(&walk);
-  let actor = system.actor_of(Props::new(move || made.construct()));
+  let actor = system.actor_of(Props::with_context(move |context| made.construct(context)));
   system.run_until_idle();
   let has_started = !system.is_actor_terminated(&actor);
   if calls.last() == Some(&Call::Stop) {
@@ -443,16 +439,33 @@ impl Driver for ConstructionDriver {
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn fsm_construction_matches_quint_spec() {
-  run_mbt_with_step("fsm_construction", SPEC, "waitingStep", SEED, SAMPLES, STEPS, ConstructionDriver::default());
-  for run in ["lateHandlerIsNotCalledTest", "lateStateTimeoutIsNotArmedTest"] {
+  run_mbt("fsm_construction", SPEC, None, SEED, SAMPLES, STEPS, ConstructionDriver::default());
+  for run in [
+    "lateHandlerIsNotCalledTest",
+    "earlyHandlerHearsTheFailureTest",
+    "initializeInPreStartIsReportedTest",
+    "startWithForgetsTheFailureTest",
+    "timersWithoutInitializeTest",
+    "timersAfterAFailedInitializeStandTest",
+    "stopAfterAFailedInitializeKeepsLaterTimersTest",
+    "longStartKeepsEarlierTimersTest",
+    "refusedStartTakesTheOldTimerBackTest",
+    "failedInitializeBeforeLongStartIsHeardTest",
+    "lateTransHandlerIsNotCalledTest",
+    "lateStateTimeoutIsNotArmedTest",
+    "lateStartWithKeepsInitialStateTest",
+    "throwKeepsWhatTheConstructorDidTest",
+    "secondInitializeArmsAnotherTimeoutTest",
+    "endedStateIsEnteredSilentlyTest",
+  ] {
     if let Err(error) = run_test(ConstructionDriver::default(), named_mbt_config(SPEC, run, SEED)) {
       panic!("{run}: {error:#}");
     }
   }
 }
 
-/// The run rejects the machine after the call `at`, where `differs(model, machine)`
-/// holds.
+/// The machine rejects the run of a broken version after the call `at`, where
+/// `differs(model, machine)` holds.
 fn rejected(run: &str, at: &str, differs: fn(&Seen, &Seen) -> bool) -> result::Result<(), String> {
   rejected_as_named(run, ConstructionDriver::default(), Some(at), differs, |observed| {
     run_test(observed, named_mbt_config(SPEC, run, SEED))
@@ -463,24 +476,48 @@ fn timers<const N: usize>(names: [&str; N]) -> BTreeSet<String> {
   names.into_iter().map(String::from).collect()
 }
 
+fn failure_in_state_1() -> Vec<(i64, usize, String)> {
+  vec![(1, 1, String::from("failure"))]
+}
+
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn fsm_construction_rejects_each_mutant() {
   assert_all_rejected([
-    rejected("timersWithoutInitializeTest", "StartTimer", |model, machine| {
-      model.timers == timers(["T"]) && machine.timers.is_empty()
+    rejected("bugTimersWaitTest", "StartTimer", |model, machine| {
+      model.timers.is_empty() && machine.timers == timers(["T"])
     }),
-    rejected("stopAfterAFailedInitializeKeepsLaterTimersTest", "StartTimer", |model, machine| {
-      model.timers == timers(["U"]) && machine.timers.is_empty()
+    rejected("bugInitializeWaitsTest", "Initialize", |model, machine| {
+      model.moves.is_empty() && model.timeouts == 0 && machine.moves == [(1, 1, 1)] && machine.timeouts == 1
     }),
-    rejected("earlyHandlerHearsTheFailureTest", "Initialize", |model, machine| {
-      model.ends == [(1, 1, String::from("failure"))] && machine.ends.is_empty()
+    rejected("bugLateHandlerTest", "Return", |model, machine| {
+      model.ends == failure_in_state_1() && machine.ends.is_empty()
     }),
-    rejected("lateTransHandlerIsNotCalledTest", "Initialize", |model, machine| {
+    rejected("bugLateTransHandlerTest", "Return", |model, machine| {
       model.moves == [(1, 1, 1)] && machine.moves.is_empty()
     }),
-    rejected("secondInitializeArmsAnotherTimeoutTest", "Initialize", |model, machine| {
-      model.timeouts == 1 && machine.timeouts == 0
+    rejected("bugLateStateTimeoutTest", "Return", |model, machine| model.timeouts == 1 && machine.timeouts == 0),
+    rejected("bugLateStartWithTest", "Return", |model, machine| model.moves == [(2, 2, 1)] && machine.moves.is_empty()),
+    rejected("bugLateInitializeUnreportedTest", "Initialize", |model, machine| {
+      model.ends.is_empty() && machine.ends == failure_in_state_1()
+    }),
+    rejected("bugKeepsTimersTest", "Initialize", |model, machine| {
+      model.timers == timers(["T"]) && machine.timers.is_empty()
+    }),
+    rejected("bugStopEndsLaterTimersTest", "Stop", |model, machine| {
+      model.timers.is_empty() && machine.timers == timers(["U"])
+    }),
+    rejected("bugLongDropsEarlierTest", "RefuseTimer", |model, machine| {
+      model.timers.is_empty() && machine.timers == timers(["T"])
+    }),
+    rejected("bugStartWithKeepsTheReasonTest", "Stop", |model, machine| {
+      model.ends.is_empty() && machine.ends == [(1, 1, String::from("shutdown"))]
+    }),
+    rejected("bugEndedStateIsHeardTest", "Initialize", |model, machine| {
+      model.moves == [(1, 1, 1)] && machine.moves.is_empty()
+    }),
+    rejected("bugTimeoutReplacesTheLastTest", "Initialize", |model, machine| {
+      model.timeouts == 1 && machine.timeouts == 2
     }),
   ]);
 }
@@ -489,23 +526,9 @@ const FAILED_INITIALIZE_TIMERS: &str = "../../crates/actor/bundle/specs/fsm_fail
 
 /// What the replay of `fsm_failed_initialize_timers.qnt` compares.
 #[derive(Debug, PartialEq, Eq, Deserialize)]
-#[serde(from = "SpecTimers")]
 struct TimersLeft {
   phase: i64,
-  /// Not compared in the constructor, whose calls wait (#2761).
-  registered: Option<BTreeSet<String>>,
-}
-
-#[derive(Deserialize)]
-struct SpecTimers {
-  phase: i64,
   registered: BTreeSet<String>,
-}
-
-impl From<SpecTimers> for TimersLeft {
-  fn from(SpecTimers { phase, registered }: SpecTimers) -> Self {
-    Self { phase, registered: (phase != 0).then_some(registered) }
-  }
 }
 
 #[derive(Default)]
@@ -544,7 +567,7 @@ impl State<FailedInitializeTimersDriver> for TimersLeft {
       | Phase::Stopped => 2,
       | Phase::PreStart | Phase::Failed => return Err(io::Error::other(format!("no such phase: {phase:?}")).into()),
     };
-    Ok(Self::from(SpecTimers { phase, registered: timers }))
+    Ok(Self { phase, registered: timers })
   }
 }
 
@@ -571,8 +594,8 @@ fn fsm_failed_initialize_timers_rejects_each_mutant() {
         from: "action initMissing = initializeWith(false)",
         to: "action initMissing = initializeWith(true)",
         run: "timersAfterAFailedInitializeStandTest",
-        at: "Start",
-        differs: |model, rust| model.registered == Some(timers(["T", "U"])) && rust.registered == Some(timers(["U"])),
+        at: "InitMissing",
+        differs: |model, rust| model.registered == timers(["T"]) && rust.registered.is_empty(),
       },
       RunMutant {
         name: "stop-cancels-timers-started-after-initialize",
@@ -580,7 +603,7 @@ fn fsm_failed_initialize_timers_rejects_each_mutant() {
         to: "action stop = stopWith(true)",
         run: "stopAfterAFailedInitializeKeepsLaterTimersTest",
         at: "Stop",
-        differs: |model, rust| model.registered == Some(timers([])) && rust.registered == Some(timers(["U"])),
+        differs: |model, rust| model.registered.is_empty() && rust.registered == timers(["U"]),
       },
     ],
     FailedInitializeTimersDriver::default,

@@ -175,8 +175,8 @@ struct LastStep {
   answered: Mutex<BTreeSet<i64>>,
 }
 
-fn machine(last: Arc<LastStep>) -> Fsm<i32, i32> {
-  let mut fsm = Fsm::new();
+fn machine(context: &mut ActorContext<'_>, last: Arc<LastStep>) -> Fsm<i32, i32> {
+  let mut fsm = Fsm::new(context);
   fsm.start_with(0, 0);
   fsm.when(0, move |_context: &mut ActorContext<'_>, view: &FsmView<'_, i32>, event: &Message, _data: &i32| {
     if let Some(Request(run)) = event.downcast_ref() {
@@ -185,7 +185,7 @@ fn machine(last: Arc<LastStep>) -> Fsm<i32, i32> {
     last.heard.lock().insert(*event.downcast_ref::<Held<i64>>()?.value());
     Some(FsmState::stay())
   });
-  fsm.initialize();
+  fsm.initialize(context);
   fsm
 }
 
@@ -220,7 +220,7 @@ impl World {
     });
     assert!(system.event_stream().subscribe(Some(answers), EventClass::of::<DeadLetter>()));
     let of_the_machine = Arc::clone(&last);
-    let machine = system.actor_of(Props::new(move || machine(Arc::clone(&of_the_machine))));
+    let machine = system.actor_of(Props::with_context(move |context| machine(context, Arc::clone(&of_the_machine))));
     system.run_until_idle();
     let stepped = SteppedActor::new(machine.clone());
     Self { system, clock, machine, stepped, payloads: HeldPayloads::default(), asked: 0, last }

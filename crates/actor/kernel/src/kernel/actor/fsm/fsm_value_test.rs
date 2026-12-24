@@ -74,14 +74,14 @@ impl Clock for ManualClock {
 fn start(
   name: &str,
   handle: &FsmHandle<u8, String>,
-  machine: impl Fn() -> Fsm<u8, String> + Send + Sync + 'static,
+  machine: impl Fn(&mut ActorContext<'_>) -> Fsm<u8, String> + Send + Sync + 'static,
 ) -> (ActorSystem, Arc<ManualClock>, ActorRef) {
   let mut system = ActorSystem::with_failure_catcher(name, Arc::new(ChannelBoundary::new()), Arc::new(UnwindCatcher));
   let clock = Arc::new(ManualClock::new());
   system.set_clock(clock.clone());
   let attached = handle.clone();
-  let actor = system.actor_of(Props::new(move || {
-    let mut fsm = machine();
+  let actor = system.actor_of(Props::with_context(move |context| {
+    let mut fsm = machine(context);
     fsm.attach_handle(attached.clone());
     fsm
   }));
@@ -90,23 +90,23 @@ fn start(
 }
 
 /// State 1 arms its own timeout of 60 s and stays on every event.
-fn armed_machine() -> Fsm<u8, String> {
-  let mut fsm = Fsm::new();
+fn armed_machine(context: &mut ActorContext<'_>) -> Fsm<u8, String> {
+  let mut fsm = Fsm::new(context);
   fsm.start_with(1, String::new());
   fsm.when_with_state_timeout(
     1,
     Some(Duration::from_secs(60)),
     |_context: &mut ActorContext<'_>, _view: &FsmView<u8>, _event: &Message, _data: &String| Some(FsmState::stay()),
   );
-  fsm.initialize();
+  fsm.initialize(context);
   fsm
 }
 
 /// State 1 has no timeout and goes to state 2 for 100 ms on `arm`. State
 /// 2 has no timeout of its own and stays on everything, the state timeout
 /// included, so the slot the timeout left behind is not armed again.
-fn timed_out_machine() -> Fsm<u8, String> {
-  let mut fsm = Fsm::new();
+fn timed_out_machine(context: &mut ActorContext<'_>) -> Fsm<u8, String> {
+  let mut fsm = Fsm::new(context);
   fsm.start_with(1, String::new());
   fsm.when(1, |_context: &mut ActorContext<'_>, _view: &FsmView<u8>, event: &Message, _data: &String| {
     if event.downcast_ref::<&'static str>() == Some(&"arm") {
@@ -120,7 +120,7 @@ fn timed_out_machine() -> Fsm<u8, String> {
     }
     Some(FsmState::stay())
   });
-  fsm.initialize();
+  fsm.initialize(context);
   fsm
 }
 
@@ -165,8 +165,8 @@ fn sync_probe_late_delivery_cannot_authorize_another_request_or_disturb_the_mach
   let transitions = Arc::new(AtomicU64::new(0));
   let received = events.clone();
   let moved = transitions.clone();
-  let (mut system, clock, actor) = start("LateSyncProbe", &handle, move || {
-    let mut machine = Fsm::new();
+  let (mut system, clock, actor) = start("LateSyncProbe", &handle, move |context: &mut ActorContext<'_>| {
+    let mut machine = Fsm::new(context);
     machine.start_with(1, "before".to_string());
     let received = received.clone();
     machine.when_with_state_timeout(1, Some(Duration::from_millis(50)), move |_, _, event, _| {
@@ -179,7 +179,7 @@ fn sync_probe_late_delivery_cannot_authorize_another_request_or_disturb_the_mach
     machine.on_transition(move |_, _, _| {
       moved.fetch_add(1, Ordering::Relaxed);
     });
-    machine.initialize();
+    machine.initialize(context);
     machine
   });
   handle.set_actor_ref(actor);

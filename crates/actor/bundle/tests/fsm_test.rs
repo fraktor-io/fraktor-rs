@@ -95,8 +95,8 @@ const SPEC_SYSTEM_NAME: &str = "FsmTest";
 // In `start`: `stay` adds one to the data, `same` reports the data and goes to
 // `start` again, `nowhere` goes to a state with no state function, and `next`
 // goes to `next`. Every transition is reported to the probe.
-fn counting_fsm(probe: ActorRef) -> Fsm<&'static str, u32> {
-  let mut fsm = Fsm::new();
+fn counting_fsm(context: &mut ActorContext<'_>, probe: ActorRef) -> Fsm<&'static str, u32> {
+  let mut fsm = Fsm::new(context);
   let notices = probe.clone();
   fsm.on_transition(move |context: &mut ActorContext<'_>, from: &&'static str, to: &&'static str| {
     notices.tell(format!("{from}->{to}"), context.self_ref());
@@ -119,7 +119,7 @@ fn counting_fsm(probe: ActorRef) -> Fsm<&'static str, u32> {
   );
   fsm
     .when("next", |_context: &mut ActorContext<'_>, _view: &FsmView<&'static str>, _event: &Message, _data: &u32| None);
-  fsm.initialize();
+  fsm.initialize(context);
   fsm
 }
 
@@ -133,7 +133,7 @@ fn stay_using_replaces_the_data_silently_and_goto_the_same_state_notifies() {
   let mut spec = FraktorSpec::new(SPEC_SYSTEM_NAME);
   let mut probe = TestProbe::new(spec.system_mut());
   let probe_ref = probe.ref_handle();
-  let fsm = spec.system_mut().actor_of(Props::new(move || counting_fsm(probe_ref.clone())));
+  let fsm = spec.system_mut().actor_of(Props::with_context(move |context| counting_fsm(context, probe_ref.clone())));
   expect_text(&mut probe, "start->start");
   let sender = spec.system().dead_letters();
 
@@ -150,7 +150,7 @@ fn a_goto_into_an_unknown_state_keeps_the_machine_running_in_its_state() {
   let mut spec = FraktorSpec::new(SPEC_SYSTEM_NAME);
   let mut probe = TestProbe::new(spec.system_mut());
   let probe_ref = probe.ref_handle();
-  let fsm = spec.system_mut().actor_of(Props::new(move || counting_fsm(probe_ref.clone())));
+  let fsm = spec.system_mut().actor_of(Props::with_context(move |context| counting_fsm(context, probe_ref.clone())));
   expect_text(&mut probe, "start->start");
   let sender = spec.system().dead_letters();
 
@@ -244,10 +244,10 @@ impl World {
   /// Spawns `factory`'s machine under the user guardian with `strategy`.
   fn spawn<F>(&mut self, factory: F, strategy: SupervisorStrategy) -> ActorRef
   where
-    F: Fn(Log) -> Fsm<u8, u32> + Send + Sync + 'static,
+    F: Fn(&mut ActorContext<'_>, Log) -> Fsm<u8, u32> + Send + Sync + 'static,
   {
     let log = self.log.clone();
-    let props = Props::new(move || factory(log.clone()));
+    let props = Props::with_context(move |context| factory(context, log.clone()));
     let parent = self.guardian();
     let actor = self.system.downgrade().try_spawn_child(&parent, props, None, strategy).expect("the child spawns");
     self.system.run_until_idle();
@@ -312,8 +312,8 @@ const OVER_THE_LIMIT: Duration = Duration::from_nanos(21_474_836_470_000_001);
 /// handler does; a `PoisonPill` timer is sent unwrapped, so when it fires
 /// the instance it reaches stops, which is how a test sees from outside
 /// that a timer was left behind.
-fn reason_machine_uninitialized(log: Log) -> Fsm<u8, u32> {
-  let mut fsm = Fsm::new();
+fn reason_machine_uninitialized(context: &mut ActorContext<'_>, log: Log) -> Fsm<u8, u32> {
+  let mut fsm = Fsm::new(context);
   fsm.start_with(1, 0);
   let handler_log = log.clone();
   fsm.when(1, move |context: &mut ActorContext<'_>, view: &FsmView<u8>, event: &Message, _data: &u32| {
@@ -388,9 +388,9 @@ fn reason_machine_uninitialized(log: Log) -> Fsm<u8, u32> {
   fsm
 }
 
-fn reason_machine(log: Log) -> Fsm<u8, u32> {
-  let mut fsm = reason_machine_uninitialized(log);
-  fsm.initialize();
+fn reason_machine(context: &mut ActorContext<'_>, log: Log) -> Fsm<u8, u32> {
+  let mut fsm = reason_machine_uninitialized(context, log);
+  fsm.initialize(context);
   fsm
 }
 
@@ -418,8 +418,8 @@ const TOCK: &str = "tock";
 // `tock` goes to state 2: with `rearm` it enters with state 2's own timeout
 // of 300 ms, otherwise with `for_max(Infinite)`. A state timeout in state 1
 // or 2 is recorded as `timed-out <state>`; state 2 then goes to state 0.
-fn case_8_machine(log: Log, rearm: bool) -> Fsm<u8, u32> {
-  let mut fsm = Fsm::new();
+fn case_8_machine(context: &mut ActorContext<'_>, log: Log, rearm: bool) -> Fsm<u8, u32> {
+  let mut fsm = Fsm::new(context);
   fsm.start_with(0, 0);
   fsm.when(0, |_context: &mut ActorContext<'_>, view: &FsmView<u8>, event: &Message, _data: &u32| {
     if event.downcast_ref::<&'static str>() == Some(&"go") {
@@ -456,7 +456,7 @@ fn case_8_machine(log: Log, rearm: bool) -> Fsm<u8, u32> {
       Some(FsmState::stay())
     },
   );
-  fsm.initialize();
+  fsm.initialize(context);
   fsm
 }
 
@@ -468,7 +468,7 @@ fn case_8_machine(log: Log, rearm: bool) -> Fsm<u8, u32> {
 #[test]
 fn case_8_a_stale_state_timeout_is_dropped_when_the_next_state_arms_nothing() {
   let mut world = World::new();
-  let actor = world.spawn(|log| case_8_machine(log, false), restarting());
+  let actor = world.spawn(|context: &mut ActorContext<'_>, log| case_8_machine(context, log, false), restarting());
   world.send(&actor, "go");
 
   world.advance(Duration::from_millis(100));
@@ -484,7 +484,7 @@ fn case_8_a_stale_state_timeout_is_dropped_when_the_next_state_arms_nothing() {
 #[test]
 fn case_8_a_stale_state_timeout_is_dropped_and_the_new_one_fires_once() {
   let mut world = World::new();
-  let actor = world.spawn(|log| case_8_machine(log, true), restarting());
+  let actor = world.spawn(|context: &mut ActorContext<'_>, log| case_8_machine(context, log, true), restarting());
   world.send(&actor, "go");
 
   world.advance(Duration::from_millis(100));
@@ -728,8 +728,8 @@ fn a_start_before_a_panic_with_the_reason_recorded_fires_after_the_stop() {
 fn a_timer_started_before_a_failed_start_fires_once_into_a_dead_letter() {
   let mut world = World::new();
   let actor = world.spawn(
-    |log| {
-      let mut fsm = reason_machine_uninitialized(log);
+    |context: &mut ActorContext<'_>, log| {
+      let mut fsm = reason_machine_uninitialized(context, log);
       fsm.on_transition_with_view(|_context: &mut ActorContext<'_>, view: &FsmView<u8>, _from: &u8, _to: &u8| {
         view.start_single_timer("s", Message::new("tick-s"), Duration::from_millis(100));
       });
@@ -738,7 +738,7 @@ fn a_timer_started_before_a_failed_start_fires_once_into_a_dead_letter() {
         Some(OVER_THE_LIMIT),
         |_context: &mut ActorContext<'_>, _view: &FsmView<u8>, _event: &Message, _data: &u32| None,
       );
-      fsm.initialize();
+      fsm.initialize(context);
       fsm
     },
     restarting(),
@@ -755,12 +755,12 @@ fn a_timer_started_before_a_failed_start_fires_once_into_a_dead_letter() {
 
 /// `reason_machine` with the timer `s` (300 ms) started on every reported
 /// transition, the initial one of each instance included.
-fn reason_machine_arming_s(log: Log) -> Fsm<u8, u32> {
-  let mut fsm = reason_machine_uninitialized(log);
+fn reason_machine_arming_s(context: &mut ActorContext<'_>, log: Log) -> Fsm<u8, u32> {
+  let mut fsm = reason_machine_uninitialized(context, log);
   fsm.on_transition_with_view(|_context: &mut ActorContext<'_>, view: &FsmView<u8>, _from: &u8, _to: &u8| {
     view.start_single_timer("s", Message::new("tick-s"), Duration::from_millis(300));
   });
-  fsm.initialize();
+  fsm.initialize(context);
   fsm
 }
 
@@ -795,9 +795,9 @@ impl Actor for Wrapper {
 /// start, so a restart fails.
 fn failing_restart_props(log: Log) -> Props {
   let instances = Arc::new(AtomicUsize::new(0));
-  Props::new(move || {
+  Props::with_context(move |context| {
     let instance = instances.fetch_add(1, Ordering::SeqCst) + 1;
-    Wrapper { machine: reason_machine_arming_s(log.clone()), fail_start: instance >= 2 }
+    Wrapper { machine: reason_machine_arming_s(context, log.clone()), fail_start: instance >= 2 }
   })
 }
 
@@ -851,8 +851,13 @@ enum RestartTimerPayload {
   PoisonPill,
 }
 
-fn numbered_restart_fsm_uninitialized(log: &Log, number: usize, timer: RestartTimerPayload) -> Fsm<u8, u32> {
-  let mut fsm = reason_machine_uninitialized(log.clone());
+fn numbered_restart_fsm_uninitialized(
+  context: &mut ActorContext<'_>,
+  log: &Log,
+  number: usize,
+  timer: RestartTimerPayload,
+) -> Fsm<u8, u32> {
+  let mut fsm = reason_machine_uninitialized(context, log.clone());
   let log = log.clone();
   fsm.on_transition_with_view(move |_: &mut ActorContext<'_>, view: &FsmView<u8>, _: &u8, _: &u8| {
     log.lock().unwrap().push(format!("initial transition({number})"));
@@ -867,9 +872,14 @@ fn numbered_restart_fsm_uninitialized(log: &Log, number: usize, timer: RestartTi
   fsm
 }
 
-fn numbered_restart_fsm(log: &Log, number: usize, timer: RestartTimerPayload) -> Fsm<u8, u32> {
-  let mut fsm = numbered_restart_fsm_uninitialized(log, number, timer);
-  fsm.initialize();
+fn numbered_restart_fsm(
+  context: &mut ActorContext<'_>,
+  log: &Log,
+  number: usize,
+  timer: RestartTimerPayload,
+) -> Fsm<u8, u32> {
+  let mut fsm = numbered_restart_fsm_uninitialized(context, log, number, timer);
+  fsm.initialize(context);
   fsm
 }
 
@@ -940,9 +950,9 @@ fn reserved_timer_reports_after_failed_restart(payload: RestartTimerPayload) -> 
   let arming = Arc::clone(&reads_until_failure);
   let instances = AtomicUsize::new(0);
   let actor = world.spawn(
-    move |log| {
+    move |context: &mut ActorContext<'_>, log| {
       let number = instances.fetch_add(1, Ordering::SeqCst) + 1;
-      let mut fsm = numbered_restart_fsm_uninitialized(&log, number, payload);
+      let mut fsm = numbered_restart_fsm_uninitialized(context, &log, number, payload);
       if number == 2 {
         let arming = Arc::clone(&arming);
         fsm.on_transition(move |_: &mut ActorContext<'_>, _: &u8, _: &u8| {
@@ -952,7 +962,7 @@ fn reserved_timer_reports_after_failed_restart(payload: RestartTimerPayload) -> 
         });
         fsm.when_with_state_timeout(1, Some(Duration::from_secs(1)), |_, _, _, _| None);
       }
-      fsm.initialize();
+      fsm.initialize(context);
       fsm
     },
     restarting(),
@@ -990,15 +1000,15 @@ fn issue301_failed_restart_flushes_a_timer_queued_by_bare_fsm_initialization() {
   let mut world = World::new();
   let instances = AtomicUsize::new(0);
   let actor = world.spawn(
-    move |log| {
+    move |context: &mut ActorContext<'_>, log| {
       let number = instances.fetch_add(1, Ordering::SeqCst) + 1;
-      let mut fsm = numbered_restart_fsm_uninitialized(&log, number, RestartTimerPayload::Ordinary);
+      let mut fsm = numbered_restart_fsm_uninitialized(context, &log, number, RestartTimerPayload::Ordinary);
       if number == 2 {
         fsm.on_transition(|_: &mut ActorContext<'_>, _: &u8, _: &u8| {
           panic!("instance 2 initialization fails with a timer queued")
         });
       }
-      fsm.initialize();
+      fsm.initialize(context);
       fsm
     },
     restarting(),
@@ -1044,10 +1054,10 @@ fn issue301_installed_fsm_wrapper_stops_and_cancels_its_reserved_timer() {
   let log = world.log.clone();
   let instances = AtomicUsize::new(0);
   let actor = world.spawn_props(
-    Props::new(move || {
+    Props::with_context(move |context| {
       let number = instances.fetch_add(1, Ordering::SeqCst) + 1;
       NumberedRestartWrapper {
-        machine: numbered_restart_fsm(&log, number, RestartTimerPayload::Ordinary),
+        machine: numbered_restart_fsm(context, &log, number, RestartTimerPayload::Ordinary),
         number,
         log: log.clone(),
       }
@@ -1074,7 +1084,7 @@ fn issue301_installed_fsm_wrapper_stops_and_cancels_its_reserved_timer() {
 #[test]
 fn test_fsm_ref_set_state_into_a_missing_state_follows_the_stop_reason() {
   let mut world = World::new();
-  let fsm = TestFsmRef::new(&mut world.system, || reason_machine(Log::default()));
+  let fsm = TestFsmRef::new(&mut world.system, |context| reason_machine(context, Log::default()));
   world.system.run_until_idle();
   fsm.start_single_timer("x", Message::new("tick-x"), Duration::from_secs(60));
   world.system.run_until_idle();
@@ -1101,13 +1111,13 @@ fn test_fsm_ref_set_state_into_a_missing_state_follows_the_stop_reason() {
 #[test]
 fn a_machine_starting_in_a_missing_state_records_the_stop_reason() {
   let mut world = World::new();
-  let fsm = TestFsmRef::new(&mut world.system, || {
-    let mut fsm: Fsm<u8, u32> = Fsm::new();
+  let fsm = TestFsmRef::new(&mut world.system, |context| {
+    let mut fsm: Fsm<u8, u32> = Fsm::new(context);
     fsm.start_with(NOWHERE, 0);
     fsm.when(1, |_context: &mut ActorContext<'_>, _view: &FsmView<u8>, _event: &Message, _data: &u32| {
       Some(FsmState::stay())
     });
-    fsm.initialize();
+    fsm.initialize(context);
     fsm
   });
   world.system.run_until_idle();
@@ -1232,8 +1242,8 @@ fn event_in_unregistered_state_with_when_unhandled_fails_to_supervisor_without_c
     let (child, terminated) = spawn_under_parent(
       &mut world,
       stopping(),
-      Props::new(move || {
-        let mut fsm: Fsm<u8, u32> = Fsm::new();
+      Props::with_context(move |context| {
+        let mut fsm: Fsm<u8, u32> = Fsm::new(context);
         fsm.start_with(NOWHERE, 0);
         fsm.with_state_display();
         fsm.when(1, |_context: &mut ActorContext<'_>, _view: &FsmView<u8>, _event: &Message, _data: &u32| {
@@ -1251,7 +1261,7 @@ fn event_in_unregistered_state_with_when_unhandled_fails_to_supervisor_without_c
           transition_count.fetch_add(1, Ordering::SeqCst);
         });
         if call_initialize {
-          fsm.initialize();
+          fsm.initialize(context);
         }
         fsm
       }),
@@ -1314,8 +1324,8 @@ fn event_in_unregistered_state_without_when_unhandled_fails_without_warning() {
   let (child, terminated) = spawn_under_parent(
     &mut world,
     stopping(),
-    Props::new(|| {
-      let mut fsm: Fsm<u8, u32> = Fsm::new();
+    Props::with_context(|context| {
+      let mut fsm: Fsm<u8, u32> = Fsm::new(context);
       fsm.start_with(NOWHERE, 0);
       fsm.with_state_display();
       fsm.when(1, |_context: &mut ActorContext<'_>, _view: &FsmView<u8>, _event: &Message, _data: &u32| {
@@ -1354,9 +1364,9 @@ fn event_in_unregistered_state_triggers_supervisor_restart() {
   let (child, _terminated) = spawn_under_parent(
     &mut world,
     SupervisorStrategy::one_for_one(3),
-    Props::new(move || {
+    Props::with_context(move |context| {
       creations_for_factory.fetch_add(1, Ordering::SeqCst);
-      let mut fsm: Fsm<u8, u32> = Fsm::new();
+      let mut fsm: Fsm<u8, u32> = Fsm::new(context);
       fsm.start_with(NOWHERE, 0);
       fsm.with_state_display();
       fsm.when(1, |_context: &mut ActorContext<'_>, _view: &FsmView<u8>, _event: &Message, _data: &u32| {
@@ -1413,8 +1423,8 @@ fn event_in_unregistered_state_without_state_display_fails_with_type_name() {
   let (child, terminated) = spawn_under_parent(
     &mut world,
     stopping(),
-    Props::new(|| {
-      let mut fsm: Fsm<MissingState, u32> = Fsm::new();
+    Props::with_context(|context| {
+      let mut fsm: Fsm<MissingState, u32> = Fsm::new(context);
       fsm.start_with(MissingState, 0);
       fsm
     }),
@@ -1444,9 +1454,9 @@ fn test_fsm_ref_tell_in_unregistered_state_fails_and_restarts_under_guardian() {
   let creations_for_factory = Arc::clone(&creations);
   let unhandled_for_factory = Arc::clone(&unhandled_calls);
 
-  let fsm = TestFsmRef::new(&mut world.system, move || {
+  let fsm = TestFsmRef::new(&mut world.system, move |context| {
     creations_for_factory.fetch_add(1, Ordering::SeqCst);
-    let mut fsm: Fsm<u8, u32> = Fsm::new();
+    let mut fsm: Fsm<u8, u32> = Fsm::new(context);
     fsm.start_with(NOWHERE, 0);
     fsm.with_state_display();
     fsm.when(1, |_context: &mut ActorContext<'_>, _view: &FsmView<u8>, _event: &Message, _data: &u32| {
@@ -1488,8 +1498,8 @@ fn named_timer_firing_in_unregistered_state_fails_to_supervisor() {
   let (child, terminated) = spawn_under_parent(
     &mut world,
     stopping(),
-    Props::new(move || {
-      let mut fsm: Fsm<u8, u32> = Fsm::new();
+    Props::with_context(move |context| {
+      let mut fsm: Fsm<u8, u32> = Fsm::new(context);
       fsm.start_with(NOWHERE, 0);
       fsm.with_state_display();
       fsm.when(1, |_context: &mut ActorContext<'_>, _view: &FsmView<u8>, _event: &Message, _data: &u32| {
@@ -1500,7 +1510,7 @@ fn named_timer_firing_in_unregistered_state_fails_to_supervisor() {
         unhandled.fetch_add(1, Ordering::SeqCst);
         Some(FsmState::goto(1))
       });
-      fsm.initialize();
+      fsm.initialize(context);
       fsm
     }),
   );
@@ -1567,9 +1577,9 @@ fn subscribe_transition_callback_in_unregistered_state_still_replies_current_sta
   let (child, _terminated) = spawn_under_parent(
     &mut world,
     SupervisorStrategy::one_for_one(3),
-    Props::new(move || {
+    Props::with_context(move |context| {
       creations_for_factory.fetch_add(1, Ordering::SeqCst);
-      let mut fsm: Fsm<u8, u32> = Fsm::new();
+      let mut fsm: Fsm<u8, u32> = Fsm::new(context);
       fsm.start_with(NOWHERE, 0);
       fsm.with_state_display();
       fsm.when(1, |_context: &mut ActorContext<'_>, _view: &FsmView<u8>, _event: &Message, _data: &u32| {
@@ -1601,8 +1611,8 @@ fn when_unhandled_still_handles_events_in_registered_state() {
   // With `when_unhandled` registered: falls back to `when_unhandled` and transitions.
   let mut world = World::new();
   let (warnings, errors) = subscribe_log_events(&mut world);
-  let fsm = TestFsmRef::new(&mut world.system, || {
-    let mut fsm: Fsm<u8, u32> = Fsm::new();
+  let fsm = TestFsmRef::new(&mut world.system, |context| {
+    let mut fsm: Fsm<u8, u32> = Fsm::new(context);
     fsm.start_with(1, 0);
     fsm.with_state_display();
     fsm.when(1, |_context: &mut ActorContext<'_>, _view: &FsmView<u8>, _event: &Message, _data: &u32| None);
@@ -1627,8 +1637,8 @@ fn when_unhandled_still_handles_events_in_registered_state() {
   // Without `when_unhandled`: publishes a Warning and stays in state 1.
   let mut world = World::new();
   let (warnings, errors) = subscribe_log_events(&mut world);
-  let fsm = TestFsmRef::new(&mut world.system, || {
-    let mut fsm: Fsm<u8, u32> = Fsm::new();
+  let fsm = TestFsmRef::new(&mut world.system, |context| {
+    let mut fsm: Fsm<u8, u32> = Fsm::new(context);
     fsm.start_with(1, 0);
     fsm.with_state_display();
     fsm.when(1, |_context: &mut ActorContext<'_>, _view: &FsmView<u8>, _event: &Message, _data: &u32| None);
@@ -1670,9 +1680,9 @@ fn issue424_stale_state_timeout_after_restart_is_accepted_when_generation_matche
   let (child, _terminated) = spawn_under_parent(
     &mut world,
     restarting(),
-    Props::new(move || {
+    Props::with_context(move |context| {
       let instance = creations_for_factory.fetch_add(1, Ordering::SeqCst) + 1;
-      let mut fsm: Fsm<u8, u32> = Fsm::new();
+      let mut fsm: Fsm<u8, u32> = Fsm::new(context);
       fsm.start_with(1, 0);
 
       let bump_in_one = Arc::clone(&bump_for_factory);
@@ -1716,7 +1726,7 @@ fn issue424_stale_state_timeout_after_restart_is_accepted_when_generation_matche
         Some(FsmState::stay())
       });
 
-      fsm.initialize();
+      fsm.initialize(context);
       fsm
     }),
   );
@@ -1744,9 +1754,9 @@ fn issue424_stale_state_timeout_after_restart_is_accepted_when_generation_matche
   let (_child, _terminated) = spawn_under_parent(
     &mut world,
     restarting(),
-    Props::new(move || {
+    Props::with_context(move |context| {
       let instance = creations_for_factory.fetch_add(1, Ordering::SeqCst) + 1;
-      let mut fsm: Fsm<u8, u32> = Fsm::new();
+      let mut fsm: Fsm<u8, u32> = Fsm::new(context);
       fsm.start_with(1, 0);
 
       if instance == 1 {
@@ -1776,7 +1786,7 @@ fn issue424_stale_state_timeout_after_restart_is_accepted_when_generation_matche
         },
       );
 
-      fsm.initialize();
+      fsm.initialize(context);
       fsm
     }),
   );
@@ -1801,9 +1811,9 @@ fn issue424_stale_state_timeout_after_restart_is_dropped_when_generation_differs
   let (child, _terminated) = spawn_under_parent(
     &mut world,
     restarting(),
-    Props::new(move || {
+    Props::with_context(move |context| {
       creations_for_factory.fetch_add(1, Ordering::SeqCst);
-      let mut fsm: Fsm<u8, u32> = Fsm::new();
+      let mut fsm: Fsm<u8, u32> = Fsm::new(context);
       fsm.start_with(1, 0);
 
       let timeouts_in_one = Arc::clone(&timeouts_for_factory);
@@ -1834,7 +1844,7 @@ fn issue424_stale_state_timeout_after_restart_is_dropped_when_generation_differs
         Some(FsmState::stay())
       });
 
-      fsm.initialize();
+      fsm.initialize(context);
       fsm
     }),
   );
@@ -1861,9 +1871,9 @@ fn issue424_stale_named_timer_after_restart_is_still_dropped_despite_matching_na
   let (child, _terminated) = spawn_under_parent(
     &mut world,
     restarting(),
-    Props::new(move || {
+    Props::with_context(move |context| {
       let instance = creations_for_factory.fetch_add(1, Ordering::SeqCst) + 1;
-      let mut fsm: Fsm<u8, u32> = Fsm::new();
+      let mut fsm: Fsm<u8, u32> = Fsm::new(context);
       fsm.start_with(1, 0);
 
       if instance == 2 {
@@ -1898,7 +1908,7 @@ fn issue424_stale_named_timer_after_restart_is_still_dropped_despite_matching_na
         }
       });
 
-      fsm.initialize();
+      fsm.initialize(context);
       fsm
     }),
   );
@@ -1931,8 +1941,8 @@ fn issue368_r1_fsm_state_stop_terminates_without_transition_or_listener() {
   let (child, terminated) = spawn_under_parent(
     &mut world,
     stopping(),
-    Props::new(move || {
-      let mut fsm: Fsm<u8, u32> = Fsm::new();
+    Props::with_context(move |context| {
+      let mut fsm: Fsm<u8, u32> = Fsm::new(context);
       fsm.start_with(1, 0);
       fsm.when(1, |_context: &mut ActorContext<'_>, _view: &FsmView<u8>, event: &Message, _data: &u32| {
         if *event.downcast_ref::<&'static str>()? == "stop" {
@@ -1944,7 +1954,7 @@ fn issue368_r1_fsm_state_stop_terminates_without_transition_or_listener() {
       fsm.on_transition(move |_context: &mut ActorContext<'_>, from: &u8, to: &u8| {
         tlog.lock().unwrap().push(format!("T {from}->{to}"));
       });
-      fsm.initialize();
+      fsm.initialize(context);
       fsm
     }),
   );
@@ -1984,8 +1994,8 @@ fn issue368_r2_stop_with_reason_and_data_and_using_stop_without_transition() {
     let (child, terminated) = spawn_under_parent(
       &mut world,
       stopping(),
-      Props::new(move || {
-        let mut fsm: Fsm<u8, u32> = Fsm::new();
+      Props::with_context(move |context| {
+        let mut fsm: Fsm<u8, u32> = Fsm::new(context);
         fsm.start_with(1, 0);
         fsm.when(1, move |_context: &mut ActorContext<'_>, _view: &FsmView<u8>, event: &Message, _data: &u32| {
           if *event.downcast_ref::<&'static str>()? == "stop" {
@@ -1997,7 +2007,7 @@ fn issue368_r2_stop_with_reason_and_data_and_using_stop_without_transition() {
         fsm.on_transition(move |_context: &mut ActorContext<'_>, from: &u8, to: &u8| {
           tlog.lock().unwrap().push(format!("T {from}->{to}"));
         });
-        fsm.initialize();
+        fsm.initialize(context);
         fsm
       }),
     );
@@ -2017,8 +2027,8 @@ fn issue368_r3_stop_replying_delivers_replies_in_order_before_stopping() {
   let (child, terminated) = spawn_under_parent(
     &mut world,
     stopping(),
-    Props::new(move || {
-      let mut fsm: Fsm<u8, u32> = Fsm::new();
+    Props::with_context(move |context| {
+      let mut fsm: Fsm<u8, u32> = Fsm::new(context);
       fsm.start_with(1, 0);
       fsm.when(1, |_context: &mut ActorContext<'_>, _view: &FsmView<u8>, event: &Message, _data: &u32| {
         if *event.downcast_ref::<&'static str>()? == "stop-reply" {
@@ -2030,7 +2040,7 @@ fn issue368_r3_stop_replying_delivers_replies_in_order_before_stopping() {
       fsm.on_transition(move |_context: &mut ActorContext<'_>, from: &u8, to: &u8| {
         tlog.lock().unwrap().push(format!("T {from}->{to}"));
       });
-      fsm.initialize();
+      fsm.initialize(context);
       fsm
     }),
   );
@@ -2049,8 +2059,8 @@ fn issue368_r4_stop_cancels_active_and_same_handler_timers_without_dead_letters(
   let (child, _terminated) = spawn_under_parent(
     &mut world,
     stopping(),
-    Props::new(|| {
-      let mut fsm: Fsm<u8, u32> = Fsm::new();
+    Props::with_context(|context| {
+      let mut fsm: Fsm<u8, u32> = Fsm::new(context);
       fsm.start_with(1, 0);
       fsm.when_with_state_timeout(
         1,
@@ -2069,7 +2079,7 @@ fn issue368_r4_stop_cancels_active_and_same_handler_timers_without_dead_letters(
           | _ => Some(FsmState::stay()),
         },
       );
-      fsm.initialize();
+      fsm.initialize(context);
       fsm
     }),
   );
@@ -2088,8 +2098,8 @@ fn issue368_r5_stop_with_recorded_stop_reason_replies_and_leaves_timer_to_dead_l
   let (child, _terminated) = spawn_under_parent(
     &mut world,
     stopping(),
-    Props::new(|| {
-      let mut fsm: Fsm<u8, u32> = Fsm::new();
+    Props::with_context(|context| {
+      let mut fsm: Fsm<u8, u32> = Fsm::new(context);
       fsm.start_with(1, 0);
       fsm.when(1, |_context: &mut ActorContext<'_>, view: &FsmView<u8>, event: &Message, _data: &u32| {
         match *event.downcast_ref::<&'static str>()? {
@@ -2101,7 +2111,7 @@ fn issue368_r5_stop_with_recorded_stop_reason_replies_and_leaves_timer_to_dead_l
           | _ => Some(FsmState::stay()),
         }
       });
-      fsm.initialize();
+      fsm.initialize(context);
       fsm
     }),
   );
@@ -2129,8 +2139,8 @@ fn issue368_r6_stop_with_over_limit_for_max_does_not_panic() {
   let (child, terminated) = spawn_under_parent(
     &mut world,
     restarting(),
-    Props::new(move || {
-      let mut fsm: Fsm<u8, u32> = Fsm::new();
+    Props::with_context(move |context| {
+      let mut fsm: Fsm<u8, u32> = Fsm::new(context);
       fsm.start_with(1, 0);
       fsm.when(1, |_context: &mut ActorContext<'_>, _view: &FsmView<u8>, event: &Message, _data: &u32| {
         if *event.downcast_ref::<&'static str>()? == "stop-over-limit" {
@@ -2142,7 +2152,7 @@ fn issue368_r6_stop_with_over_limit_for_max_does_not_panic() {
       fsm.on_transition(move |_context: &mut ActorContext<'_>, from: &u8, to: &u8| {
         tlog.lock().unwrap().push(format!("T {from}->{to}"));
       });
-      fsm.initialize();
+      fsm.initialize(context);
       fsm
     }),
   );
@@ -2172,8 +2182,8 @@ fn transition_to_nonexistent_state_publishes_error_log() {
   });
   world.system.event_stream().subscribe(Some(listener), EventClass::of::<Error>());
 
-  let fsm = TestFsmRef::new(&mut world.system, || {
-    let mut fsm: Fsm<u8, ()> = Fsm::new();
+  let fsm = TestFsmRef::new(&mut world.system, |context| {
+    let mut fsm: Fsm<u8, ()> = Fsm::new(context);
     fsm.start_with(1, ());
     fsm.with_state_display();
     fsm.when(1, |_context: &mut ActorContext<'_>, _view: &FsmView<u8>, event: &Message, _data: &()| {
@@ -2199,10 +2209,10 @@ fn transition_to_nonexistent_state_publishes_error_log() {
   // Without `with_state_display()`: falls back to `core::any::type_name::<S>()`.
   let mut world = World::new();
   let (_warnings, errors) = subscribe_log_events(&mut world);
-  let fsm = TestFsmRef::new(&mut world.system, || {
-    let mut fsm: Fsm<MissingState, ()> = Fsm::new();
+  let fsm = TestFsmRef::new(&mut world.system, |context| {
+    let mut fsm: Fsm<MissingState, ()> = Fsm::new(context);
     fsm.start_with(MissingState, ());
-    fsm.initialize();
+    fsm.initialize(context);
     fsm
   });
   world.system.run_until_idle();
@@ -2216,8 +2226,8 @@ fn transition_to_nonexistent_state_deduplicates_until_successful_transition() {
   let mut world = World::new();
   let (_warnings, errors) = subscribe_log_events(&mut world);
 
-  let fsm = TestFsmRef::new(&mut world.system, || {
-    let mut fsm: Fsm<u8, ()> = Fsm::new();
+  let fsm = TestFsmRef::new(&mut world.system, |context| {
+    let mut fsm: Fsm<u8, ()> = Fsm::new(context);
     fsm.start_with(1, ());
     fsm.with_state_display();
     fsm.when(1, |_context: &mut ActorContext<'_>, _view: &FsmView<u8>, event: &Message, _data: &()| {
@@ -2256,8 +2266,8 @@ fn normal_transition_and_stop_do_not_publish_error_log() {
   let mut world = World::new();
   let (_warnings, errors) = subscribe_log_events(&mut world);
 
-  let fsm = TestFsmRef::new(&mut world.system, || {
-    let mut fsm: Fsm<u8, ()> = Fsm::new();
+  let fsm = TestFsmRef::new(&mut world.system, |context| {
+    let mut fsm: Fsm<u8, ()> = Fsm::new(context);
     fsm.start_with(1, ());
     fsm.with_state_display();
     fsm.when(1, |_context: &mut ActorContext<'_>, _view: &FsmView<u8>, event: &Message, _data: &()| {
@@ -2269,7 +2279,7 @@ fn normal_transition_and_stop_do_not_publish_error_log() {
     fsm.when(2, |_context: &mut ActorContext<'_>, _view: &FsmView<u8>, _event: &Message, _data: &()| {
       Some(FsmState::stay())
     });
-    fsm.initialize();
+    fsm.initialize(context);
     fsm
   });
   world.system.run_until_idle();
@@ -2288,8 +2298,8 @@ fn normal_transition_and_stop_do_not_publish_error_log() {
 #[test]
 fn transition_to_nonexistent_state_is_captured_by_event_filter_error() {
   let mut spec = FraktorSpec::new(SPEC_SYSTEM_NAME);
-  let fsm = spec.system_mut().actor_of(Props::new(|| {
-    let mut fsm: Fsm<u8, ()> = Fsm::new();
+  let fsm = spec.system_mut().actor_of(Props::with_context(|context| {
+    let mut fsm: Fsm<u8, ()> = Fsm::new(context);
     fsm.start_with(1, ());
     fsm.with_state_display();
     fsm.when(1, |_context: &mut ActorContext<'_>, _view: &FsmView<u8>, event: &Message, _data: &()| {
@@ -2354,8 +2364,8 @@ fn explicit_failure_stop_publishes_one_error_without_cause() {
   for (expected_message, build_reason) in cases {
     let mut world = World::new();
     let recorded = subscribe_error_records(&mut world);
-    let fsm = TestFsmRef::new(&mut world.system, move || {
-      let mut fsm: Fsm<u8, ()> = Fsm::new();
+    let fsm = TestFsmRef::new(&mut world.system, move |context| {
+      let mut fsm: Fsm<u8, ()> = Fsm::new(context);
       fsm.start_with(1, ());
       fsm.when(1, move |_context: &mut ActorContext<'_>, _view: &FsmView<u8>, event: &Message, _data: &()| {
         if event.downcast_ref::<&'static str>() == Some(&"fail") {
@@ -2363,7 +2373,7 @@ fn explicit_failure_stop_publishes_one_error_without_cause() {
         }
         None
       });
-      fsm.initialize();
+      fsm.initialize(context);
       fsm
     });
     world.system.run_until_idle();
@@ -2386,11 +2396,11 @@ fn explicit_failure_stop_publishes_one_error_without_cause() {
 fn set_state_with_failure_stop_reason_publishes_one_error() {
   let mut world = World::new();
   let recorded = subscribe_error_records(&mut world);
-  let fsm = TestFsmRef::new(&mut world.system, || {
-    let mut fsm: Fsm<u8, ()> = Fsm::new();
+  let fsm = TestFsmRef::new(&mut world.system, |context| {
+    let mut fsm: Fsm<u8, ()> = Fsm::new(context);
     fsm.start_with(1, ());
     fsm.when(1, |_context: &mut ActorContext<'_>, _view: &FsmView<u8>, _event: &Message, _data: &()| None);
-    fsm.initialize();
+    fsm.initialize(context);
     fsm
   });
   world.system.run_until_idle();
@@ -2411,8 +2421,8 @@ fn explicit_normal_and_shutdown_stop_publish_no_error() {
   for (label, build_reason) in cases {
     let mut world = World::new();
     let recorded = subscribe_error_records(&mut world);
-    let fsm = TestFsmRef::new(&mut world.system, move || {
-      let mut fsm: Fsm<u8, ()> = Fsm::new();
+    let fsm = TestFsmRef::new(&mut world.system, move |context| {
+      let mut fsm: Fsm<u8, ()> = Fsm::new(context);
       fsm.start_with(1, ());
       fsm.when(1, move |_context: &mut ActorContext<'_>, _view: &FsmView<u8>, event: &Message, _data: &()| {
         if event.downcast_ref::<&'static str>() == Some(&"stop") {
@@ -2420,7 +2430,7 @@ fn explicit_normal_and_shutdown_stop_publish_no_error() {
         }
         None
       });
-      fsm.initialize();
+      fsm.initialize(context);
       fsm
     });
     world.system.run_until_idle();
@@ -2438,8 +2448,8 @@ fn explicit_normal_and_shutdown_stop_publish_no_error() {
 fn explicit_failure_stop_after_missing_state_keeps_the_first_error_only() {
   let mut world = World::new();
   let recorded = subscribe_error_records(&mut world);
-  let fsm = TestFsmRef::new(&mut world.system, || {
-    let mut fsm: Fsm<u8, ()> = Fsm::new();
+  let fsm = TestFsmRef::new(&mut world.system, |context| {
+    let mut fsm: Fsm<u8, ()> = Fsm::new(context);
     fsm.start_with(1, ());
     fsm.with_state_display();
     fsm.when(1, |_context: &mut ActorContext<'_>, _view: &FsmView<u8>, event: &Message, _data: &()| {
@@ -2449,7 +2459,7 @@ fn explicit_failure_stop_after_missing_state_keeps_the_first_error_only() {
         | _ => None,
       }
     });
-    fsm.initialize();
+    fsm.initialize(context);
     fsm
   });
   world.system.run_until_idle();
@@ -2470,8 +2480,8 @@ fn explicit_failure_stop_after_missing_state_keeps_the_first_error_only() {
 fn explicit_failure_stop_after_recovery_publishes_its_own_error() {
   let mut world = World::new();
   let recorded = subscribe_error_records(&mut world);
-  let fsm = TestFsmRef::new(&mut world.system, || {
-    let mut fsm: Fsm<u8, ()> = Fsm::new();
+  let fsm = TestFsmRef::new(&mut world.system, |context| {
+    let mut fsm: Fsm<u8, ()> = Fsm::new(context);
     fsm.start_with(1, ());
     fsm.with_state_display();
     fsm.when(1, |_context: &mut ActorContext<'_>, _view: &FsmView<u8>, event: &Message, _data: &()| {
@@ -2482,7 +2492,7 @@ fn explicit_failure_stop_after_recovery_publishes_its_own_error() {
         | _ => None,
       }
     });
-    fsm.initialize();
+    fsm.initialize(context);
     fsm
   });
   world.system.run_until_idle();
@@ -2541,8 +2551,8 @@ impl Actor for IdleChild {
   }
 }
 
-fn machine_with_child(reason: fn() -> FsmStopReason) -> Fsm<u8, ()> {
-  let mut fsm: Fsm<u8, ()> = Fsm::new();
+fn machine_with_child(context: &mut ActorContext<'_>, reason: fn() -> FsmStopReason) -> Fsm<u8, ()> {
+  let mut fsm: Fsm<u8, ()> = Fsm::new(context);
   fsm.start_with(1, ());
   fsm.when(1, move |context: &mut ActorContext<'_>, _view: &FsmView<u8>, event: &Message, _data: &()| {
     match event.downcast_ref::<&'static str>().copied() {
@@ -2554,7 +2564,7 @@ fn machine_with_child(reason: fn() -> FsmStopReason) -> Fsm<u8, ()> {
       | _ => None,
     }
   });
-  fsm.initialize();
+  fsm.initialize(context);
   fsm
 }
 
@@ -2565,8 +2575,9 @@ fn stop_machine_with_child(lifecycle: bool, reason: fn() -> FsmStopReason) -> Ve
   let mut system = ActorSystem::with_setup("FsmFailureStoppingDebug", Arc::new(ChannelBoundary::new()), setup);
   let records: Arc<Mutex<Vec<LogRecord>>> = Arc::new(Mutex::new(Vec::new()));
   system.set_event_sink(Arc::new(OrderedLogSink { records: Arc::clone(&records) }));
-  let fsm =
-    system.actor_of_named(Props::new(move || machine_with_child(reason)), "machine").expect("the machine spawns");
+  let fsm = system
+    .actor_of_named(Props::with_context(move |context| machine_with_child(context, reason)), "machine")
+    .expect("the machine spawns");
   system.run_until_idle();
 
   let dead_letters = system.dead_letters();

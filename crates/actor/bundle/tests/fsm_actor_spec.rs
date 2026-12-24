@@ -114,9 +114,9 @@ fn word(event: &Message) -> Option<&'static str> {
 fn runs_on_termination_upon_actor_ref_stop() {
   let mut spec = FraktorSpec::new(SPEC_SYSTEM_NAME);
   let test_actor = spec.test_actor();
-  let props = Props::new(move || {
+  let props = Props::with_context(move |context| {
     let test_actor = test_actor.clone();
-    let mut fsm: Fsm<i32, ()> = Fsm::new();
+    let mut fsm: Fsm<i32, ()> = Fsm::new(context);
     fsm.start_with(1, ());
     fsm.when(1, |_context: &mut ActorContext<'_>, _view: &FsmView<i32>, _event: &Message, _data: &()| None);
     fsm.on_termination(move |_context, reason, state, data| {
@@ -143,9 +143,9 @@ fn runs_on_termination_with_updated_state_upon_stop_with_reason_and_data() {
   const EXPECTED: &str = "pigdog";
   let mut spec = FraktorSpec::new(SPEC_SYSTEM_NAME);
   let test_actor = spec.test_actor();
-  let props = Props::new(move || {
+  let props = Props::with_context(move |context| {
     let test_actor = test_actor.clone();
-    let mut fsm: Fsm<i32, Option<String>> = Fsm::new();
+    let mut fsm: Fsm<i32, Option<String>> = Fsm::new(context);
     fsm.start_with(1, None);
     fsm.when(
       1,
@@ -195,10 +195,10 @@ fn cancels_all_timers_when_terminated() {
   let test_actor = spec.test_actor();
   let cell: Arc<OnceLock<Machine>> = Arc::new(OnceLock::new());
   let handler_cell = Arc::clone(&cell);
-  let fsm_ref = TestFsmRef::new(spec.system_mut(), move || {
+  let fsm_ref = TestFsmRef::new(spec.system_mut(), move |context| {
     let test_actor = test_actor.clone();
     let handler_cell = Arc::clone(&handler_cell);
-    let mut fsm: Fsm<&'static str, ()> = Fsm::new();
+    let mut fsm: Fsm<&'static str, ()> = Fsm::new(context);
     fsm.start_with("not-started", ());
     fsm.when(
       "not-started",
@@ -333,9 +333,9 @@ fn unlocks_the_lock() {
   let latches = Arc::new(LockLatches::new(&spec));
 
   let lock_latches = Arc::clone(&latches);
-  let lock = spec.system_mut().actor_of(Props::new(move || {
+  let lock = spec.system_mut().actor_of(Props::with_context(move |context| {
     let latches = Arc::clone(&lock_latches);
-    let mut fsm: Fsm<LockState, CodeState> = Fsm::new();
+    let mut fsm: Fsm<LockState, CodeState> = Fsm::new(context);
     fsm.start_with(LockState::Locked, CodeState { so_far: String::new(), code: String::from("33221") });
     let unlocked = latches.unlocked.clone();
     fsm.when(
@@ -394,7 +394,7 @@ fn unlocks_the_lock() {
         terminated.open();
       }
     });
-    fsm.initialize();
+    fsm.initialize(context);
     fsm
   }));
 
@@ -442,8 +442,8 @@ fn unlocks_the_lock() {
 #[test]
 fn logs_termination() {
   let mut spec = FraktorSpec::new(SPEC_SYSTEM_NAME);
-  let fsm = TestFsmRef::new(spec.system_mut(), || {
-    let mut fsm: Fsm<i32, ()> = Fsm::new();
+  let fsm = TestFsmRef::new(spec.system_mut(), |context| {
+    let mut fsm: Fsm<i32, ()> = Fsm::new(context);
     fsm.with_state_display();
     fsm.start_with(1, ());
     fsm.when(1, |_context: &mut ActorContext<'_>, _view: &FsmView<i32>, event: &Message, _: &()| match word(event)? {
@@ -479,9 +479,9 @@ fn allows_cancelling_state_timeout_by_issuing_for_max_infinite() {
   let mut probe = TestProbe::new(spec.system_mut());
   let probe_ref = probe.ref_handle();
 
-  let fsm = spec.system_mut().actor_of(Props::new(move || {
+  let fsm = spec.system_mut().actor_of(Props::with_context(move |context| {
     let probe_ref = probe_ref.clone();
-    let mut fsm: Fsm<&'static str, &'static str> = Fsm::new();
+    let mut fsm: Fsm<&'static str, &'static str> = Fsm::new(context);
     fsm.start_with("init", "");
     fsm.when_with_state_timeout(
       "init",
@@ -498,7 +498,7 @@ fn allows_cancelling_state_timeout_by_issuing_for_max_infinite() {
         None
       },
     );
-    fsm.initialize();
+    fsm.initialize(context);
     fsm
   }));
 
@@ -551,9 +551,9 @@ fn logs_events_and_transitions_if_asked_to_do_so() {
   let filter = EventFilter::debug().with_occurrences(5);
   spec.intercept(&filter, |spec| {
     let test_actor = spec.test_actor();
-    let fsm = TestFsmRef::new(spec.system_mut(), move || {
+    let fsm = TestFsmRef::new(spec.system_mut(), move |context| {
       let test_actor = test_actor.clone();
-      let mut fsm: Fsm<i32, Null> = Fsm::new();
+      let mut fsm: Fsm<i32, Null> = Fsm::new(context);
       fsm.enable_logging_fsm();
       fsm.with_state_display();
       fsm.with_data_display();
@@ -636,8 +636,8 @@ fn fills_rolling_event_log_and_hands_it_out() {
   }
 
   let mut spec = FraktorSpec::new(SPEC_SYSTEM_NAME);
-  let fsmref = TestFsmRef::new(spec.system_mut(), || {
-    let mut fsm: Fsm<i32, i32> = Fsm::new();
+  let fsmref = TestFsmRef::new(spec.system_mut(), |context| {
+    let mut fsm: Fsm<i32, i32> = Fsm::new(context);
     let log = fsm.with_log_depth(3);
     fsm.start_with(1, 0);
     fsm.when(1, move |_context: &mut ActorContext<'_>, _view: &FsmView<i32>, event: &Message, count: &i32| match word(
@@ -671,8 +671,8 @@ fn fills_rolling_event_log_and_hands_it_out() {
 #[test]
 fn allows_transforming_of_state_results() {
   let mut spec = FraktorSpec::new(SPEC_SYSTEM_NAME);
-  let fsmref = spec.system_mut().actor_of(Props::new(|| {
-    let mut fsm: Fsm<i32, i32> = Fsm::new();
+  let fsmref = spec.system_mut().actor_of(Props::with_context(|context| {
+    let mut fsm: Fsm<i32, i32> = Fsm::new(context);
     fsm.start_with(0, 0);
     fsm.when(
       0,

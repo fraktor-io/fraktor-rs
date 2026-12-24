@@ -308,11 +308,11 @@ fn start_fsm_timer(view: &FsmView<TheState>, name: &str, message: Message, inter
 
 impl FsmTarget {
   fn props(monitor: ActorRef, interval: Duration, repeat: bool, initial: Initial) -> Props {
-    Props::new(move || Self::new(monitor.clone(), interval, repeat, initial()))
+    Props::with_context(move |context| Self::new(context, monitor.clone(), interval, repeat, initial()))
   }
 
-  fn new(monitor: ActorRef, interval: Duration, repeat: bool, initial: i32) -> Self {
-    let mut fsm = Fsm::new();
+  fn new(context: &mut ActorContext<'_>, monitor: ActorRef, interval: Duration, repeat: bool, initial: i32) -> Self {
+    let mut fsm = Fsm::new(context);
     fsm.start_with(TheState, initial);
     // The original starts "T" in its constructor, before `initialize()`.
     if repeat {
@@ -345,7 +345,7 @@ impl FsmTarget {
         }
       },
     );
-    fsm.initialize();
+    fsm.initialize(context);
     Self { fsm, monitor, restarting: false }
   }
 }
@@ -704,8 +704,8 @@ fn fsm_timers_is_timer_active_follows_the_live_table_outside_state_functions() {
   let (probe, events) = spawn_event_probe(&mut system);
   let seen = Arc::new(Mutex::new(Vec::new()));
   let recorder_seen = Arc::clone(&seen);
-  let actor = system.actor_of(Props::new(move || ActiveTimerRecorder {
-    target: FsmTarget::new(probe.clone(), Duration::from_millis(10), false, 1),
+  let actor = system.actor_of(Props::with_context(move |context| ActiveTimerRecorder {
+    target: FsmTarget::new(context, probe.clone(), Duration::from_millis(10), false, 1),
     seen: Arc::clone(&recorder_seen),
   }));
   let no_sender = system.dead_letters();

@@ -67,14 +67,14 @@ struct World {
   dead: Arc<AtomicU64>,
 }
 impl World {
-  fn new(factory: impl Fn(ManualClock, Trace) -> Fsm<u8, ()> + Send + Sync + 'static) -> Self {
+  fn new(factory: impl Fn(&mut ActorContext<'_>, ManualClock, Trace) -> Fsm<u8, ()> + Send + Sync + 'static) -> Self {
     let mut system =
       ActorSystem::with_failure_catcher("Timing", Arc::new(ChannelBoundary::new()), Arc::new(UnwindCatcher));
     let clock = ManualClock::default();
     let trace = Trace::default();
     system.set_clock(Arc::new(clock.clone()));
     let (c, t) = (clock.clone(), trace.clone());
-    let actor = system.actor_of(Props::new(move || factory(c.clone(), t.clone())));
+    let actor = system.actor_of(Props::with_context(move |context| factory(context, c.clone(), t.clone())));
     let dead = Arc::<AtomicU64>::default();
     let count = dead.clone();
     let sink = system.function_ref("sink", move |_: Option<&ActorRef>, msg: Message| {
@@ -112,8 +112,8 @@ enum TimerOp {
   Ping,
 }
 
-fn timers(clock: ManualClock, trace: Trace) -> Fsm<u8, ()> {
-  let mut fsm = Fsm::new();
+fn timers(context: &mut ActorContext<'_>, clock: ManualClock, trace: Trace) -> Fsm<u8, ()> {
+  let mut fsm = Fsm::new(context);
   fsm.start_with(0, ());
   fsm.when(0, move |_: &mut ActorContext<'_>, view: &FsmView<u8>, msg: &Message, _: &()| {
     if let Some(&op) = msg.downcast_ref::<TimerOp>() {
@@ -331,8 +331,8 @@ fn all_timer_modes_fire_at_the_default_scheduler_limit() {
 #[test]
 fn zero_delay_appends_one_mark_and_cancel_invalidates_it() {
   for cancel in [false, true] {
-    let mut w = World::new(move |clock, trace| {
-      let mut fsm = Fsm::new();
+    let mut w = World::new(move |context: &mut ActorContext<'_>, clock, trace| {
+      let mut fsm = Fsm::new(context);
       fsm.start_with(0, ());
       fsm.when(0, move |ctx: &mut ActorContext<'_>, view: &FsmView<u8>, msg: &Message, _: &()| {
         let id = *msg.downcast_ref::<u32>()?;
@@ -362,9 +362,9 @@ fn zero_delay_appends_one_mark_and_cancel_invalidates_it() {
 // Same-name replacement at period zero has a separate regression in #376.
 fn zero_repeat_period_fails_before_the_handler_continues_and_restarts() {
   for mode in [Mode::Delay, Mode::Rate] {
-    let mut w = World::new(move |clock, trace| {
+    let mut w = World::new(move |context: &mut ActorContext<'_>, clock, trace| {
       trace.lock().unwrap().push((clock.now(), 0));
-      let mut fsm = Fsm::new();
+      let mut fsm = Fsm::new(context);
       fsm.start_with(0, ());
       fsm.when(0, move |_: &mut ActorContext<'_>, view: &FsmView<u8>, _: &Message, _: &()| {
         if mode == Mode::Delay {
@@ -387,8 +387,8 @@ fn zero_repeat_period_fails_before_the_handler_continues_and_restarts() {
 fn named_and_receive_timeouts_share_deadline_order() {
   for seed in 1..=16 {
     let mut rng = SplitMix64::new(seed);
-    let mut w = World::new(|clock, trace| {
-      let mut fsm = Fsm::new();
+    let mut w = World::new(|context: &mut ActorContext<'_>, clock, trace| {
+      let mut fsm = Fsm::new(context);
       fsm.start_with(0, ());
       fsm.when(0, move |ctx: &mut ActorContext<'_>, view: &FsmView<u8>, msg: &Message, _: &()| {
         if let Some(&(named, receive)) = msg.downcast_ref::<(u64, u64)>() {
@@ -444,8 +444,8 @@ struct Move {
 
 const B: u8 = 2;
 const MISSING: u8 = 3;
-fn states(clock: ManualClock, trace: Trace) -> Fsm<u8, ()> {
-  let mut fsm = Fsm::new();
+fn states(context: &mut ActorContext<'_>, clock: ManualClock, trace: Trace) -> Fsm<u8, ()> {
+  let mut fsm = Fsm::new(context);
   fsm.start_with(0, ());
   for state in 0..=B {
     let (clock, trace) = (clock.clone(), trace.clone());
@@ -673,8 +673,8 @@ fn issue368_r10_fsm_state_stop_ending_follows_recorded_stop_reason() {
 // delay and verifies only the re-armed timer fires.
 #[test]
 fn named_timer_cancel_discards_queued_mark_and_resubmits() {
-  let mut w = World::new(move |clock, trace| {
-    let mut fsm = Fsm::new();
+  let mut w = World::new(move |context: &mut ActorContext<'_>, clock, trace| {
+    let mut fsm = Fsm::new(context);
     fsm.start_with(0, ());
     fsm.when(0, move |_: &mut ActorContext<'_>, view: &FsmView<u8>, msg: &Message, _: &()| {
       if msg.downcast_ref::<u32>() == Some(&10) {
@@ -734,8 +734,13 @@ fn named_timer_cancel_discards_queued_mark_and_resubmits() {
   assert_eq!(*w.trace.lock().unwrap(), [(10, 100), (510, 200), (510, 300)]);
 }
 
-fn named_and_state_timeout_fsm(arm_named: bool, clock: ManualClock, trace: Trace) -> Fsm<u8, ()> {
-  let mut fsm = Fsm::new();
+fn named_and_state_timeout_fsm(
+  context: &mut ActorContext<'_>,
+  arm_named: bool,
+  clock: ManualClock,
+  trace: Trace,
+) -> Fsm<u8, ()> {
+  let mut fsm = Fsm::new(context);
   fsm.start_with(0, ());
   fsm.when(0, move |_: &mut ActorContext<'_>, _: &FsmView<u8>, msg: &Message, _: &()| {
     if msg.downcast_ref::<u32>() == Some(&10) {
@@ -787,7 +792,8 @@ fn named_and_state_timeout_fsm(arm_named: bool, clock: ManualClock, trace: Trace
 // state 2 still receives `12`.
 #[test]
 fn named_timer_cancels_queued_state_timeout_without_confusion() {
-  let mut control = World::new(|c, t| named_and_state_timeout_fsm(false, c, t));
+  let mut control =
+    World::new(|context: &mut ActorContext<'_>, c, t| named_and_state_timeout_fsm(context, false, c, t));
   control.queue(10u32);
   control.queue(11u32);
   control.advance(0);
@@ -796,7 +802,7 @@ fn named_timer_cancels_queued_state_timeout_without_confusion() {
   control.advance(1);
   assert_eq!(*control.trace.lock().unwrap(), [(0, 100), (20, 199)]);
 
-  let mut w = World::new(|c, t| named_and_state_timeout_fsm(true, c, t));
+  let mut w = World::new(|context: &mut ActorContext<'_>, c, t| named_and_state_timeout_fsm(context, true, c, t));
   w.queue(10u32);
   w.queue(11u32);
   w.advance(0);

@@ -40,9 +40,9 @@ fn an_event_the_wrapped_function_does_not_handle_is_not_transformed() {
   let mut spec = FraktorSpec::new("FsmTransform");
   let calls = Arc::new(AtomicUsize::new(0));
   let and_then_calls = Arc::clone(&calls);
-  let fsm = spec.system_mut().actor_of(Props::new(move || {
+  let fsm = spec.system_mut().actor_of(Props::with_context(move |context| {
     let and_then_calls = Arc::clone(&and_then_calls);
-    let mut fsm: Fsm<i32, i32> = Fsm::new();
+    let mut fsm: Fsm<i32, i32> = Fsm::new(context);
     fsm.start_with(0, 0);
     fsm.when(
       0,
@@ -72,8 +72,8 @@ fn an_event_the_wrapped_function_does_not_handle_is_not_transformed() {
 #[test]
 fn a_case_and_then_does_not_change_keeps_the_answer() {
   let mut spec = FraktorSpec::new("FsmTransform");
-  let fsm = spec.system_mut().actor_of(Props::new(|| {
-    let mut fsm: Fsm<i32, i32> = Fsm::new();
+  let fsm = spec.system_mut().actor_of(Props::with_context(|context| {
+    let mut fsm: Fsm<i32, i32> = Fsm::new(context);
     fsm.start_with(0, 0);
     fsm.when(
       0,

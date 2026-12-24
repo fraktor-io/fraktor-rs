@@ -73,9 +73,14 @@ impl Actor for Target {
 /// Watches the target for `watch`, keeps its `Terminated`, starts a timer that
 /// brings it again for `start`, and notes whether that one is active for
 /// `active?`.
-fn machine(journal: &Arc<Journal>, target: &ActorRef, start: Start) -> Fsm<(), Option<Message>> {
+fn machine(
+  context: &mut ActorContext<'_>,
+  journal: &Arc<Journal>,
+  target: &ActorRef,
+  start: Start,
+) -> Fsm<(), Option<Message>> {
   let (journal, target) = (Arc::clone(journal), target.clone());
-  let mut fsm = Fsm::new();
+  let mut fsm = Fsm::new(context);
   fsm.start_with((), None);
   fsm.when((), move |context: &mut ActorContext<'_>, view: &FsmView<()>, event: &Message, kept: &Option<Message>| {
     if event.is::<Terminated>() {
@@ -91,7 +96,7 @@ fn machine(journal: &Arc<Journal>, target: &ActorRef, start: Start) -> Fsm<(), O
     }
     Some(FsmState::stay())
   });
-  fsm.initialize();
+  fsm.initialize(context);
   fsm
 }
 
@@ -101,9 +106,9 @@ fn machine(journal: &Arc<Journal>, target: &ActorRef, start: Start) -> Fsm<(), O
 fn drops_each((name, start, times): Timer, mut system: ActorSystem, wait: impl Fn()) {
   let journal = Arc::new(Journal::default());
   let target = system.actor_of(Props::new(|| Target));
-  let fsm = system.actor_of(Props::new({
+  let fsm = system.actor_of(Props::with_context({
     let (journal, target) = (Arc::clone(&journal), target.clone());
-    move || machine(&journal, &target, start)
+    move |context: &mut ActorContext<'_>| machine(context, &journal, &target, start)
   }));
   listen(&mut system, &journal, fsm.path().to_string());
   fsm.tell("watch", system.dead_letters());

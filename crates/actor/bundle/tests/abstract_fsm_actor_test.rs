@@ -58,8 +58,8 @@ use fraktor_actor_kernel::kernel::actor::fsm::FsmView;
 const SPEC_SYSTEM_NAME: &str = "AbstractFSMActorTest";
 
 // Original: `public static class MyFSM extends AbstractFSM<String, String>`.
-fn my_fsm(probe: ActorRef) -> Fsm<String, String> {
-  let mut fsm = Fsm::new();
+fn my_fsm(context: &mut ActorContext<'_>, probe: ActorRef) -> Fsm<String, String> {
+  let mut fsm = Fsm::new(context);
   // Original: `logTransition`, which tells the probe
   // `String.format("Transitioning from %1$s to %2$s.", s1, s2)` with
   // `getSelf()` as the sender.
@@ -78,7 +78,7 @@ fn my_fsm(probe: ActorRef) -> Fsm<String, String> {
     String::from("next"),
     |_context: &mut ActorContext<'_>, _view: &FsmView<String>, _event: &Message, _data: &String| None,
   );
-  fsm.initialize();
+  fsm.initialize(context);
   fsm
 }
 
@@ -89,7 +89,7 @@ fn can_create_fsm() {
   let mut probe = TestProbe::new(spec.system_mut());
 
   let probe_ref = probe.ref_handle();
-  let fsm = spec.system_mut().actor_of(Props::new(move || my_fsm(probe_ref.clone())));
+  let fsm = spec.system_mut().actor_of(Props::with_context(move |context| my_fsm(context, probe_ref.clone())));
   let initial: String = probe.expect_msg_type();
   assert_eq!(initial, "Transitioning from start to start.");
 

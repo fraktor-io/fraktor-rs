@@ -76,8 +76,8 @@ fn reason_code(reason: &FsmStopReason) -> i64 {
   }
 }
 
-fn machine(calls: Calls, handle: FsmHandle<i32, i32>) -> Fsm<i32, i32> {
-  let mut fsm = Fsm::new();
+fn machine(context: &mut ActorContext<'_>, calls: Calls, handle: FsmHandle<i32, i32>) -> Fsm<i32, i32> {
+  let mut fsm = Fsm::new(context);
   fsm.start_with(1, 0);
   for state in [1, 2] {
     fsm.when(state, move |_context: &mut ActorContext<'_>, _view: &FsmView<i32>, event: &Message, data: &i32| {
@@ -113,7 +113,8 @@ impl World {
     let calls: Calls = Arc::new(Mutex::new(Vec::new()));
     let handle = FsmHandle::new();
     let (machine_calls, machine_handle) = (calls.clone(), handle.clone());
-    let fsm = system.actor_of(Props::new(move || machine(machine_calls.clone(), machine_handle.clone())));
+    let fsm = system
+      .actor_of(Props::with_context(move |context| machine(context, machine_calls.clone(), machine_handle.clone())));
     system.run_until_idle();
     Self { system, fsm, handle, calls }
   }

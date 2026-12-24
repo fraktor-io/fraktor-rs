@@ -119,8 +119,8 @@ struct Notes {
 
 type Shared = Arc<Mutex<Notes>>;
 
-fn machine(notes: &Shared) -> Fsm<i64, ()> {
-  let mut fsm = Fsm::new();
+fn machine(context: &mut ActorContext<'_>, notes: &Shared) -> Fsm<i64, ()> {
+  let mut fsm = Fsm::new(context);
   fsm.start_with(0, ());
   for state in [0, 1] {
     let notes = Arc::clone(notes);
@@ -136,7 +136,7 @@ fn machine(notes: &Shared) -> Fsm<i64, ()> {
       Some(FsmState::stay())
     });
   }
-  fsm.initialize();
+  fsm.initialize(context);
   fsm
 }
 
@@ -159,7 +159,7 @@ impl World {
     system.set_clock(Arc::clone(&clock) as Arc<dyn Clock>);
     let notes = Shared::default();
     let (of_machine, observed) = (Arc::clone(&notes), Arc::clone(&notes));
-    let fsm = TestFsmRef::new(&mut system, move || machine(&of_machine));
+    let fsm = TestFsmRef::new(&mut system, move |context| machine(context, &of_machine));
     let observer = system.function_ref("observer", move |_: Option<&ActorRef>, message: Message| {
       let mut notes = observed.lock().unwrap();
       if let Some(notice) = message.downcast_ref::<Transition<i64>>() {

@@ -271,8 +271,8 @@ fn replace_unhandled(handler: Handler, notes: &Shared) -> FsmState<i64, ()> {
   })
 }
 
-fn machine(initial: i64, notes: &Shared) -> Fsm<i64, ()> {
-  let mut fsm = Fsm::new();
+fn machine(context: &mut ActorContext<'_>, initial: i64, notes: &Shared) -> Fsm<i64, ()> {
+  let mut fsm = Fsm::new(context);
   fsm.start_with(initial, ());
   for (state, timeout) in [(0, None), (1, Some(DEFAULT)), (2, Some(DEFAULT))] {
     let notes = Arc::clone(notes);
@@ -296,7 +296,7 @@ fn machine(initial: i64, notes: &Shared) -> Fsm<i64, ()> {
     };
     fsm.when_with_state_timeout(state, timeout, receive);
   }
-  fsm.initialize();
+  fsm.initialize(context);
   fsm
 }
 
@@ -354,8 +354,8 @@ impl World {
     system.rest();
     let handle = FsmHandle::new();
     let (attached, noted) = (handle.clone(), Arc::clone(&notes));
-    let props = Props::new(move || {
-      let mut fsm = machine(initial, &noted);
+    let props = Props::with_context(move |context| {
+      let mut fsm = machine(context, initial, &noted);
       fsm.attach_handle(attached.clone());
       fsm
     });

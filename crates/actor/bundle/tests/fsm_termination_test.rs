@@ -135,9 +135,13 @@ impl World {
     Self { system, log, tester }
   }
 
-  fn spawn(&mut self, factory: fn(Log) -> Fsm<u8, u32>, strategy: SupervisorStrategy) -> ActorRef {
+  fn spawn(
+    &mut self,
+    factory: fn(&mut ActorContext<'_>, Log) -> Fsm<u8, u32>,
+    strategy: SupervisorStrategy,
+  ) -> ActorRef {
     let log = self.log.clone();
-    let props = Props::new(move || factory(log.clone()));
+    let props = Props::with_context(move |context| factory(context, log.clone()));
     let path =
       ActorPath::from_string(&format!("fraktor://{SYSTEM_NAME}")).expect("the root path parses").with_child("user");
     let parent = self.system.resolve_actor_ref(&path);
@@ -169,8 +173,8 @@ fn word(event: &Message) -> Option<&'static str> {
 /// 2, `miss` goes to a state with no state function, `stop`, `shutdown`,
 /// `fail`, and `fail-with-data` stop, `bye` stops with a reply, and `panic`
 /// panics. State 2 answers `back` by going to state 1.
-fn machine(log: Log) -> Fsm<u8, u32> {
-  let mut fsm = Fsm::new();
+fn machine(context: &mut ActorContext<'_>, log: Log) -> Fsm<u8, u32> {
+  let mut fsm = Fsm::new(context);
   fsm.with_state_display();
   fsm.start_with(1, 0);
   fsm.when(1, |_context: &mut ActorContext<'_>, _view: &FsmView<u8>, event: &Message, data: &u32| match word(event)? {
@@ -321,8 +325,8 @@ fn a_restart_calls_the_old_instances_handler_only() {
 // `onTermination` keeps one handler: a second registration replaces the first.
 #[test]
 fn a_second_handler_replaces_the_first() {
-  fn replaced(log: Log) -> Fsm<u8, u32> {
-    let mut fsm = machine(log.clone());
+  fn replaced(context: &mut ActorContext<'_>, log: Log) -> Fsm<u8, u32> {
+    let mut fsm = machine(context, log.clone());
     fsm.on_termination(move |_context, reason, state, data| {
       log.lock().unwrap().push(format!("second {}", stopped(&reason_name(reason), *state, *data)));
     });
@@ -358,8 +362,8 @@ fn handlers_are_released_when_replaced_and_when_the_machine_stops() {
   let mut world = World::new();
   let slot = Mutex::new(Some((first, held)));
   let replaced = dropped.clone();
-  let props = Props::new(move || {
-    let mut fsm = machine(Log::default());
+  let props = Props::with_context(move |context| {
+    let mut fsm = machine(context, Log::default());
     let (first, held) = slot.lock().unwrap().take().expect("the machine is built once");
     fsm.on_termination(move |_context, _reason, _state, _data| {
       let _first = &first;
@@ -389,7 +393,7 @@ fn set_state_with_a_stop_reason_names_the_state_and_data_the_handler_receives() 
   let mut spec = FraktorSpec::new(SYSTEM_NAME);
   let log = Log::default();
   let handler_log = log.clone();
-  let fsm = TestFsmRef::new(spec.system_mut(), move || machine(handler_log.clone()));
+  let fsm = TestFsmRef::new(spec.system_mut(), move |context| machine(context, handler_log.clone()));
   fsm.set_state_with_stop_reason(Some(NOWHERE), Some(77), None, Some(FsmStopReason::Normal));
   spec.await_cond(|| !log.lock().unwrap().is_empty(), Duration::from_secs(3));
   assert_eq!(*log.lock().unwrap(), [stopped("Normal", NOWHERE, 77)]);
@@ -405,11 +409,11 @@ fn set_state_with_a_stop_reason_names_the_state_and_data_the_handler_receives() 
 // because `stopReason` is already set).
 #[test]
 fn on_termination_registered_after_initialize_is_not_called_on_missing_initial_state() {
-  fn build(log: Log) -> Fsm<u8, u32> {
-    let mut fsm = Fsm::<u8, u32>::new();
+  fn build(context: &mut ActorContext<'_>, log: Log) -> Fsm<u8, u32> {
+    let mut fsm = Fsm::<u8, u32>::new(context);
     fsm.with_state_display();
     fsm.start_with(NOWHERE, 0);
-    fsm.initialize();
+    fsm.initialize(context);
     fsm.on_termination(move |_context, reason, state, data| {
       log.lock().unwrap().push(stopped(&reason_name(reason), *state, *data));
     });

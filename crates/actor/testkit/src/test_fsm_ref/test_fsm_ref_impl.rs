@@ -35,6 +35,7 @@ use fraktor_actor_kernel::kernel::actor::fsm::Fsm;
 use fraktor_actor_kernel::kernel::actor::fsm::FsmStopReason;
 use fraktor_actor_kernel::kernel::actor::test_support::fsm::{FsmControl, FsmHandle, FsmTimerKind};
 use fraktor_actor_kernel::kernel::actor::test_support::ActorHandle;
+use fraktor_actor_kernel::kernel::actor::ActorContext;
 use fraktor_actor_kernel::kernel::actor::Props;
 use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_actor_port::supervision::RunOutcome;
@@ -79,7 +80,7 @@ where
   /// reference.
   pub fn new<F>(system: &mut ActorSystem, factory: F) -> Self
   where
-    F: Fn() -> Fsm<S, D> + Send + Sync + 'static,
+    F: Fn(&mut ActorContext<'_>) -> Fsm<S, D> + Send + Sync + 'static,
   {
     match Self::start(system, factory, None, None, None) {
       | Ok(started) => started,
@@ -102,7 +103,7 @@ where
   /// reference; the combined creation error has no case for it.
   pub fn with_name<F>(system: &mut ActorSystem, factory: F, name: &str) -> Result<Self, ActorCreationError>
   where
-    F: Fn() -> Fsm<S, D> + Send + Sync + 'static,
+    F: Fn(&mut ActorContext<'_>) -> Fsm<S, D> + Send + Sync + 'static,
   {
     Self::start(system, factory, None, Some(name), None)
   }
@@ -120,7 +121,7 @@ where
   /// reference.
   pub fn with_supervisor<F>(system: &mut ActorSystem, factory: F, supervisor: &ActorRef) -> Self
   where
-    F: Fn() -> Fsm<S, D> + Send + Sync + 'static,
+    F: Fn(&mut ActorContext<'_>) -> Fsm<S, D> + Send + Sync + 'static,
   {
     match Self::start(system, factory, Some(supervisor), None, None) {
       | Ok(started) => started,
@@ -149,7 +150,7 @@ where
     name: &str,
   ) -> Result<Self, ActorCreationError>
   where
-    F: Fn() -> Fsm<S, D> + Send + Sync + 'static,
+    F: Fn(&mut ActorContext<'_>) -> Fsm<S, D> + Send + Sync + 'static,
   {
     Self::start(system, factory, Some(supervisor), Some(name), None)
   }
@@ -172,7 +173,7 @@ where
   /// out then. The loop checks the deadline between synchronous system steps.
   pub fn with_dispatcher<F>(system: &mut ActorSystem, factory: F, dispatcher: &str) -> Self
   where
-    F: Fn() -> Fsm<S, D> + Send + Sync + 'static,
+    F: Fn(&mut ActorContext<'_>) -> Fsm<S, D> + Send + Sync + 'static,
   {
     match Self::start(system, factory, None, None, Some(dispatcher)) {
       | Ok(started) => started,
@@ -198,7 +199,7 @@ where
     dispatcher: &str,
   ) -> Self
   where
-    F: Fn() -> Fsm<S, D> + Send + Sync + 'static,
+    F: Fn(&mut ActorContext<'_>) -> Fsm<S, D> + Send + Sync + 'static,
   {
     match Self::start(system, factory, Some(supervisor), None, Some(dispatcher)) {
       | Ok(started) => started,
@@ -214,7 +215,7 @@ where
     dispatcher: Option<&str>,
   ) -> Result<Self, ActorCreationError>
   where
-    F: Fn() -> Fsm<S, D> + Send + Sync + 'static,
+    F: Fn(&mut ActorContext<'_>) -> Fsm<S, D> + Send + Sync + 'static,
   {
     let timeout = DefaultTimeout::timeout(system).duration();
     Self::start_with_timeout(system, factory, supervisor, name, dispatcher, timeout)
@@ -229,7 +230,7 @@ where
     timeout: Duration,
   ) -> Result<Self, ActorCreationError>
   where
-    F: Fn() -> Fsm<S, D> + Send + Sync + 'static,
+    F: Fn(&mut ActorContext<'_>) -> Fsm<S, D> + Send + Sync + 'static,
   {
     let weak_system = system.downgrade();
     let tick_duration = weak_system.scheduler_tick_duration();
@@ -240,8 +241,8 @@ where
     // The wrapped factory attaches the one handle to every instance it
     // builds, so a restarted machine writes into the same snapshot and
     // the same counters as the instance it replaces.
-    let props = Props::new(move || {
-      let mut machine = factory();
+    let props = Props::with_context(move |context| {
+      let mut machine = factory(context);
       machine.attach_handle(attached.clone());
       machine
     });

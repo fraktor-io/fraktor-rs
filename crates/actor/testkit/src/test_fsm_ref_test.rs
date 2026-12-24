@@ -59,8 +59,8 @@ fn system_with_calling_thread(name: &str) -> ActorSystem {
   ActorSystem::with_setup(name, Arc::new(ChannelBoundary::new()), setup)
 }
 
-fn timer_fsm() -> Fsm<i32, ()> {
-  let mut fsm = Fsm::new();
+fn timer_fsm(context: &mut ActorContext<'_>) -> Fsm<i32, ()> {
+  let mut fsm = Fsm::new(context);
   fsm.start_with(1, ());
   fsm.when(1, |_context: &mut ActorContext<'_>, _view: &FsmView<i32>, _event: &Message, _data: &()| {
     Some(FsmState::stay())
@@ -100,8 +100,8 @@ fn drive_set_state(fsm: &TestFsmRef<i32, ()>, (state, delay): StateChange, after
 
 fn interleaved_results(initial: i32, first: StateChange, second: StateChange) -> [SetStateResult; 2] {
   let mut system = system_with_calling_thread("SetStateResults");
-  let fsm = TestFsmRef::new(&mut system, move || {
-    let mut machine = timer_fsm();
+  let fsm = TestFsmRef::new(&mut system, move |context| {
+    let mut machine = timer_fsm(context);
     machine.start_with(initial, ());
     machine
   });
@@ -180,8 +180,8 @@ fn a_stop_after_receive_preserves_the_callers_result() {
 }
 
 /// A machine that counts the events it handles in `seen`.
-fn counting_fsm(seen: Arc<AtomicUsize>) -> Fsm<i32, ()> {
-  let mut fsm = Fsm::new();
+fn counting_fsm(context: &mut ActorContext<'_>, seen: Arc<AtomicUsize>) -> Fsm<i32, ()> {
+  let mut fsm = Fsm::new(context);
   fsm.start_with(1, ());
   fsm.when(1, move |_context: &mut ActorContext<'_>, _view: &FsmView<i32>, _event: &Message, _data: &()| {
     seen.fetch_add(1, Ordering::SeqCst);
@@ -198,7 +198,7 @@ fn a_machine_without_a_dispatcher_handles_a_tell_before_it_returns() {
   let mut system = system_with_calling_thread("TestFsmRefDefaultDispatcher");
   let seen = Arc::new(AtomicUsize::new(0));
   let counted = Arc::clone(&seen);
-  let fsm = TestFsmRef::new(&mut system, move || counting_fsm(Arc::clone(&counted)));
+  let fsm = TestFsmRef::new(&mut system, move |context| counting_fsm(context, Arc::clone(&counted)));
   fsm.tell("event", system.dead_letters());
   assert_eq!(seen.load(Ordering::SeqCst), 1, "the calling-thread dispatcher handles the tell on the sender's thread");
   system.terminate();
@@ -214,9 +214,32 @@ fn a_machine_with_a_dispatcher_runs_on_it() {
   let counted = Arc::clone(&seen);
   let fsm = TestFsmRef::with_dispatcher(
     &mut system,
-    move || counting_fsm(Arc::clone(&counted)),
+    move |context| counting_fsm(context, Arc::clone(&counted)),
     dispatch::DEFAULT_DISPATCHER_ID,
   );
+  fsm.tell("event", system.dead_letters());
+  assert_eq!(seen.load(Ordering::SeqCst), 0, "the named dispatcher waits for the system to run");
+  system.run_until_idle();
+  assert_eq!(seen.load(Ordering::SeqCst), 1);
+  system.terminate();
+}
+
+// The same recipe below a supervisor (`TestFSMRef.scala:44`): the machine is a
+// child of the supervisor and keeps the dispatcher its recipe names.
+#[test]
+fn a_supervised_machine_with_a_dispatcher_runs_on_it_below_its_supervisor() {
+  let mut system = system_with_calling_thread("TestFsmRefSupervisedDispatcher");
+  let supervisor = TestFsmRef::new(&mut system, timer_fsm).actor_ref();
+  let seen = Arc::new(AtomicUsize::new(0));
+  let counted = Arc::clone(&seen);
+  let fsm = TestFsmRef::with_supervisor_and_dispatcher(
+    &mut system,
+    move |context| counting_fsm(context, Arc::clone(&counted)),
+    &supervisor,
+    dispatch::DEFAULT_DISPATCHER_ID,
+  );
+  assert_eq!(fsm.supervisor(), supervisor);
+  assert_eq!(fsm.actor_ref().path().parent(), supervisor.path());
   fsm.tell("event", system.dead_letters());
   assert_eq!(seen.load(Ordering::SeqCst), 0, "the named dispatcher waits for the system to run");
   system.run_until_idle();
@@ -250,7 +273,11 @@ fn a_machine_on_a_pooled_dispatcher_starts_before_the_reference_is_handed_out() 
   let seen = Arc::new(AtomicUsize::new(0));
   let counted = Arc::clone(&seen);
 
-  let fsm = TestFsmRef::with_dispatcher(&mut system, move || counting_fsm(Arc::clone(&counted)), DEFAULT_DISPATCHER_ID);
+  let fsm = TestFsmRef::with_dispatcher(
+    &mut system,
+    move |context| counting_fsm(context, Arc::clone(&counted)),
+    DEFAULT_DISPATCHER_ID,
+  );
 
   assert_eq!(fsm.state_name(), 1);
   system.terminate();
@@ -285,10 +312,10 @@ fn start_times_out_within_default_timeout_when_pooled_factory_blocks() {
     let outcome = catch_unwind(AssertUnwindSafe(|| {
       TestFsmRef::start_with_timeout(
         &mut system,
-        move || {
+        move |context| {
           let _ = entered_tx.send(());
           let _ = release_rx.lock().expect("release lock").recv();
-          timer_fsm()
+          timer_fsm(context)
         },
         None,
         None,

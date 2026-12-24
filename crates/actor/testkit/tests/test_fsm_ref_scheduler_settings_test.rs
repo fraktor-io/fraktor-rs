@@ -56,8 +56,8 @@ fn panic_text(call: impl FnOnce()) -> String {
   payload.downcast_ref::<&str>().map(|text| (*text).to_string()).expect("panic carries text")
 }
 
-fn machine_with_default_timeout(over: Duration) -> Fsm<u8, ()> {
-  let mut fsm = Fsm::new();
+fn machine_with_default_timeout(context: &mut ActorContext<'_>, over: Duration) -> Fsm<u8, ()> {
+  let mut fsm = Fsm::new(context);
   fsm.start_with(1, ());
   fsm.when(1, |_ctx: &mut ActorContext<'_>, _view: &FsmView<u8>, _event: &Message, _data: &()| Some(FsmState::stay()));
   fsm.when_with_state_timeout(
@@ -65,7 +65,7 @@ fn machine_with_default_timeout(over: Duration) -> Fsm<u8, ()> {
     Some(over),
     |_ctx: &mut ActorContext<'_>, _view: &FsmView<u8>, _event: &Message, _data: &()| Some(FsmState::stay()),
   );
-  fsm.initialize();
+  fsm.initialize(context);
   fsm
 }
 
@@ -77,7 +77,7 @@ fn verify_tick(tick: Duration, exact: Duration, over: Duration, expected_msg: &s
     }]))
     .with_setup(SchedulerSettings::new(tick));
   let mut system = ActorSystem::with_setup("TestFsmRefSchedulerSettings", Arc::new(ChannelBoundary::new()), setup);
-  let fsm = TestFsmRef::new(&mut system, move || machine_with_default_timeout(over));
+  let fsm = TestFsmRef::new(&mut system, move |context| machine_with_default_timeout(context, over));
 
   fsm.set_state(Some(1), None, Some(exact));
   assert!(fsm.is_state_timer_active());

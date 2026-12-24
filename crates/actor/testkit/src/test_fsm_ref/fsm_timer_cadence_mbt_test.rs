@@ -96,8 +96,8 @@ enum Mode {
 /// The message of the timer.
 struct Due;
 
-fn machine(delivered: &Arc<AtomicU32>) -> Fsm<i64, ()> {
-  let mut fsm = Fsm::new();
+fn machine(context: &mut ActorContext<'_>, delivered: &Arc<AtomicU32>) -> Fsm<i64, ()> {
+  let mut fsm = Fsm::new(context);
   fsm.start_with(0, ());
   let delivered = Arc::clone(delivered);
   fsm.when(0, move |_: &mut ActorContext<'_>, _: &FsmView<i64>, message: &Message, _: &()| {
@@ -106,7 +106,7 @@ fn machine(delivered: &Arc<AtomicU32>) -> Fsm<i64, ()> {
     }
     Some(FsmState::stay())
   });
-  fsm.initialize();
+  fsm.initialize(context);
   fsm
 }
 
@@ -128,7 +128,7 @@ impl Machine {
     system.set_clock(Arc::clone(&clock) as Arc<dyn Clock>);
     let delivered = Arc::<AtomicU32>::default();
     let counted = Arc::clone(&delivered);
-    let fsm = TestFsmRef::new(&mut system, move || machine(&counted));
+    let fsm = TestFsmRef::new(&mut system, move |context| machine(context, &counted));
     system.run_until_idle();
     Self { fsm, system, clock, delivered, mode: Mode::Single, due: Duration::ZERO }
   }

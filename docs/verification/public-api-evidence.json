@@ -4872,6 +4872,19 @@
     ],
     "scope": "駆動中の終了待ち、致命的終了の優先と終了処理の選択を証明する。"
   },
+  "test-fsm-ref-construction": {
+    "mbt": [
+      "test-fsm-ref"
+    ],
+    "quint": [
+      "crates/actor/bundle/specs/test_fsm_ref.qnt#invariant"
+    ],
+    "scope": "TestFsmRef::new starts a machine that its factory builds with the context of the actor. The test-fsm-ref MBT replay makes the machine of each walk with it and runs test_fsm_ref.qnt against the machine."
+  },
+  "test-fsm-ref-constructor-test-harness": {
+    "exclude": "test-harness",
+    "reason": "TestFsmRef is a testkit helper, and its callers are test code. These constructors differ from TestFsmRef::new only in the name, the supervisor, or the dispatcher of the actor. test_fsm_ref_spec.rs and test_fsm_ref_test.rs start machines with each of them."
+  },
   "testkit-default-timeout-test-harness": {
     "exclude": "test-harness",
     "reason": "DefaultTimeout is a testkit helper re-exported at the crate root; its callers are test code and the DefaultTimeout specs exercise the timeout path."

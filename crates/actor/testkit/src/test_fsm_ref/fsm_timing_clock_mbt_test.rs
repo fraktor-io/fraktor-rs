@@ -135,8 +135,8 @@ struct Goto(i64);
 
 type OnTransition = Arc<Mutex<Option<CancelLate>>>;
 
-fn machine(clock: &Arc<ManualClock>, on_transition: &OnTransition) -> Fsm<i64, ()> {
-  let mut fsm = Fsm::new();
+fn machine(context: &mut ActorContext<'_>, clock: &Arc<ManualClock>, on_transition: &OnTransition) -> Fsm<i64, ()> {
+  let mut fsm = Fsm::new(context);
   fsm.start_with(0, ());
   for (state, timeout) in [(0, None), (1, Some(DEFAULT)), (2, Some(DEFAULT))] {
     let clock = Arc::clone(clock);
@@ -155,7 +155,7 @@ fn machine(clock: &Arc<ManualClock>, on_transition: &OnTransition) -> Fsm<i64, (
       cancel.fail(view, &clock);
     }
   });
-  fsm.initialize();
+  fsm.initialize(context);
   fsm
 }
 
@@ -178,7 +178,7 @@ impl World {
     system.set_clock(Arc::clone(&clock) as Arc<dyn Clock>);
     let on_transition = OnTransition::default();
     let (of_machine, handler) = (Arc::clone(&clock), Arc::clone(&on_transition));
-    let fsm = TestFsmRef::new(&mut system, move || machine(&of_machine, &handler));
+    let fsm = TestFsmRef::new(&mut system, move |context| machine(context, &of_machine, &handler));
     system.run_until_idle();
     Self { fsm, system, clock, on_transition, deadline: Duration::ZERO, failure: "" }
   }

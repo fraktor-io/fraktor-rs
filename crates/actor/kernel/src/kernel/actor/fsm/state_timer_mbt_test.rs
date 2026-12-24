@@ -139,9 +139,14 @@ struct LastStep {
   lost: AtomicUsize,
 }
 
-fn machine(first: Option<Duration>, handle: &FsmHandle<i32, i32>, last: &Arc<LastStep>) -> Fsm<i32, i32> {
+fn machine(
+  context: &mut ActorContext<'_>,
+  first: Option<Duration>,
+  handle: &FsmHandle<i32, i32>,
+  last: &Arc<LastStep>,
+) -> Fsm<i32, i32> {
   let last = Arc::clone(last);
-  let mut fsm = Fsm::new();
+  let mut fsm = Fsm::new(context);
   fsm.attach_handle(handle.clone());
   fsm.start_with(0, 0);
   fsm.when_with_state_timeout(
@@ -154,7 +159,7 @@ fn machine(first: Option<Duration>, handle: &FsmHandle<i32, i32>, last: &Arc<Las
       Some(FsmState::stay().for_max(last.answer.lock().map_or(FsmTimeout::Infinite, FsmTimeout::After)))
     },
   );
-  fsm.initialize();
+  fsm.initialize(context);
   fsm
 }
 
@@ -185,7 +190,8 @@ impl World {
     assert!(system.event_stream().subscribe(Some(losses), EventClass::of::<DeadLetter>()));
     let handle = FsmHandle::new();
     let (of_the_machine, seen_by) = (Arc::clone(&last), handle.clone());
-    let machine = system.actor_of(Props::new(move || machine(first, &seen_by, &of_the_machine)));
+    let machine =
+      system.actor_of(Props::with_context(move |context| machine(context, first, &seen_by, &of_the_machine)));
     system.run_until_idle();
     let stepped = SteppedActor::new(machine.clone());
     Self { system, clock, machine, stepped, handle, last }

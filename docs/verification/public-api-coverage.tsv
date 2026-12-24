@@ -2753,9 +2753,9 @@ pub fn fraktor_actor_kernel::kernel::actor::extension::WasmManifest::load_into(&
 pub fn fraktor_actor_kernel::kernel::actor::fsm::Fsm::attach_handle(&mut self, handle: FsmHandle<S, D>) where D: Clone + Sync	fsm-test-support-control
 pub fn fraktor_actor_kernel::kernel::actor::fsm::Fsm::cancel_timer(&mut self, name: &str)	classic-fsm-timing
 pub fn fraktor_actor_kernel::kernel::actor::fsm::Fsm::enable_logging_fsm(&mut self)	classic-fsm-logging
-pub fn fraktor_actor_kernel::kernel::actor::fsm::Fsm::initialize(&mut self)	classic-fsm-construction
+pub fn fraktor_actor_kernel::kernel::actor::fsm::Fsm::initialize(&mut self, context: &mut ActorContext<'_>)	classic-fsm-construction
 pub fn fraktor_actor_kernel::kernel::actor::fsm::Fsm::is_timer_active(&self, name: &str) -> bool	classic-fsm-timing
-pub fn fraktor_actor_kernel::kernel::actor::fsm::Fsm::new() -> Self	classic-fsm-construction
+pub fn fraktor_actor_kernel::kernel::actor::fsm::Fsm::new(context: &ActorContext<'_>) -> Self	classic-fsm-construction
 pub fn fraktor_actor_kernel::kernel::actor::fsm::Fsm::on_termination<F>(&mut self, handler: F) where F: FnMut(&mut ActorContext<'_>, &FsmStopReason, &S, &D) + Send + 'static	classic-fsm-termination
 pub fn fraktor_actor_kernel::kernel::actor::fsm::Fsm::on_transition<F>(&mut self, handler: F) where F: FnMut(&mut ActorContext<'_>, &S, &S) + Send + 'static	classic-fsm-transition
 pub fn fraktor_actor_kernel::kernel::actor::fsm::Fsm::on_transition_with_data<F>(&mut self, handler: F) where F: FnMut(&mut ActorContext<'_>, &S, &S, &D, &D) + Send + 'static	classic-fsm-transition
@@ -6725,7 +6725,7 @@ pub fn fraktor_testkit::test_fsm_ref::TestFsmRef::cancel_timer(&self, name: &str
 pub fn fraktor_testkit::test_fsm_ref::TestFsmRef::is_state_timer_active(&self) -> bool	gap-testkit-state
 pub fn fraktor_testkit::test_fsm_ref::TestFsmRef::is_timer_active(&self, name: &str) -> bool	fsm-timer-cadence
 pub fn fraktor_testkit::test_fsm_ref::TestFsmRef::name(&self) -> &str	gap-testkit-state
-pub fn fraktor_testkit::test_fsm_ref::TestFsmRef::new<F>(system: &mut ActorSystem, factory: F) -> Self where F: Fn() -> Fsm<S, D> + Send + Sync + 'static	gap-testkit-state
+pub fn fraktor_testkit::test_fsm_ref::TestFsmRef::new<F>(system: &mut ActorSystem, factory: F) -> Self where F: Fn(&mut ActorContext<'_>) -> Fsm<S, D> + Send + Sync + 'static	test-fsm-ref-construction
 pub fn fraktor_testkit::test_fsm_ref::TestFsmRef::processed_sequence(&self) -> u64	gap-testkit-state
 pub fn fraktor_testkit::test_fsm_ref::TestFsmRef::send_sentinel(&self) -> u64	gap-testkit-state
 pub fn fraktor_testkit::test_fsm_ref::TestFsmRef::set_state(&self, state_name: Option<S>, state_data: Option<D>, timeout: Option<Duration>)	gap-testkit-state
@@ -6737,11 +6737,11 @@ pub fn fraktor_testkit::test_fsm_ref::TestFsmRef::state_data(&self) -> D	gap-tes
 pub fn fraktor_testkit::test_fsm_ref::TestFsmRef::state_name(&self) -> S	gap-testkit-state
 pub fn fraktor_testkit::test_fsm_ref::TestFsmRef::supervisor(&self) -> ActorRef	gap-testkit-state
 pub fn fraktor_testkit::test_fsm_ref::TestFsmRef::tell<M: Any + Send + Sync>(&self, message: M, sender: ActorRef)	gap-testkit-state
-pub fn fraktor_testkit::test_fsm_ref::TestFsmRef::with_dispatcher<F>(system: &mut ActorSystem, factory: F, dispatcher: &str) -> Self where F: Fn() -> Fsm<S, D> + Send + Sync + 'static	gap-testkit-state
-pub fn fraktor_testkit::test_fsm_ref::TestFsmRef::with_name<F>(system: &mut ActorSystem, factory: F, name: &str) -> Result<Self, ActorCreationError> where F: Fn() -> Fsm<S, D> + Send + Sync + 'static	gap-testkit-state
-pub fn fraktor_testkit::test_fsm_ref::TestFsmRef::with_supervisor<F>(system: &mut ActorSystem, factory: F, supervisor: &ActorRef) -> Self where F: Fn() -> Fsm<S, D> + Send + Sync + 'static	gap-testkit-state
-pub fn fraktor_testkit::test_fsm_ref::TestFsmRef::with_supervisor_and_dispatcher<F>(system: &mut ActorSystem, factory: F, supervisor: &ActorRef, dispatcher: &str) -> Self where F: Fn() -> Fsm<S, D> + Send + Sync + 'static	gap-testkit-state
-pub fn fraktor_testkit::test_fsm_ref::TestFsmRef::with_supervisor_and_name<F>(system: &mut ActorSystem, factory: F, supervisor: &ActorRef, name: &str) -> Result<Self, ActorCreationError> where F: Fn() -> Fsm<S, D> + Send + Sync + 'static	gap-testkit-state
+pub fn fraktor_testkit::test_fsm_ref::TestFsmRef::with_dispatcher<F>(system: &mut ActorSystem, factory: F, dispatcher: &str) -> Self where F: Fn(&mut ActorContext<'_>) -> Fsm<S, D> + Send + Sync + 'static	test-fsm-ref-constructor-test-harness
+pub fn fraktor_testkit::test_fsm_ref::TestFsmRef::with_name<F>(system: &mut ActorSystem, factory: F, name: &str) -> Result<Self, ActorCreationError> where F: Fn(&mut ActorContext<'_>) -> Fsm<S, D> + Send + Sync + 'static	test-fsm-ref-constructor-test-harness
+pub fn fraktor_testkit::test_fsm_ref::TestFsmRef::with_supervisor<F>(system: &mut ActorSystem, factory: F, supervisor: &ActorRef) -> Self where F: Fn(&mut ActorContext<'_>) -> Fsm<S, D> + Send + Sync + 'static	test-fsm-ref-constructor-test-harness
+pub fn fraktor_testkit::test_fsm_ref::TestFsmRef::with_supervisor_and_dispatcher<F>(system: &mut ActorSystem, factory: F, supervisor: &ActorRef, dispatcher: &str) -> Self where F: Fn(&mut ActorContext<'_>) -> Fsm<S, D> + Send + Sync + 'static	test-fsm-ref-constructor-test-harness
+pub fn fraktor_testkit::test_fsm_ref::TestFsmRef::with_supervisor_and_name<F>(system: &mut ActorSystem, factory: F, supervisor: &ActorRef, name: &str) -> Result<Self, ActorCreationError> where F: Fn(&mut ActorContext<'_>) -> Fsm<S, D> + Send + Sync + 'static	test-fsm-ref-constructor-test-harness
 pub fn fraktor_testkit::test_kit::AutoPilot::run(&mut self, sender: &ActorRef, message: Message) -> AutoPilotControl	gap-testkit-state
 pub fn fraktor_testkit::test_kit::ReceivedMessage::downcast_ref<T: Any>(&self) -> Option<&T>	gap-testkit-state
 pub fn fraktor_testkit::test_kit::ReceivedMessage::message(&self) -> &Message	gap-testkit-state

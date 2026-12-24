@@ -111,8 +111,8 @@ fn guardian(spec: &FraktorSpec) -> ActorRef {
   spec.system().resolve_actor_ref(&path)
 }
 
-fn timer_fsm() -> Fsm<i32, ()> {
-  let mut fsm = Fsm::new();
+fn timer_fsm(context: &mut ActorContext<'_>) -> Fsm<i32, ()> {
+  let mut fsm = Fsm::new(context);
   fsm.start_with(1, ());
   fsm.when(1, |_context: &mut ActorContext<'_>, _view: &FsmView<i32>, _event: &Message, _data: &()| {
     Some(FsmState::stay())
@@ -120,8 +120,8 @@ fn timer_fsm() -> Fsm<i32, ()> {
   fsm
 }
 
-fn timeout_fsm() -> Fsm<i32, String> {
-  let mut fsm = Fsm::new();
+fn timeout_fsm(context: &mut ActorContext<'_>) -> Fsm<i32, String> {
+  let mut fsm = Fsm::new(context);
   fsm.start_with(1, String::new());
   fsm.when(1, |_context: &mut ActorContext<'_>, _view: &FsmView<i32>, event: &Message, _data: &String| {
     if event.is::<StateTimeout>() {
@@ -135,8 +135,8 @@ fn timeout_fsm() -> Fsm<i32, String> {
   fsm
 }
 
-fn failing_fsm() -> Fsm<i32, ()> {
-  let mut fsm = Fsm::new();
+fn failing_fsm(context: &mut ActorContext<'_>) -> Fsm<i32, ()> {
+  let mut fsm = Fsm::new(context);
   fsm.start_with(1, ());
   fsm.when(1, |_context: &mut ActorContext<'_>, _view: &FsmView<i32>, _event: &Message, _data: &()| {
     Some(FsmState::stay())
@@ -144,7 +144,7 @@ fn failing_fsm() -> Fsm<i32, ()> {
   fsm.on_transition(|_context: &mut ActorContext<'_>, _from: &i32, _to: &i32| {
     panic!("the initial transition fails");
   });
-  fsm.initialize();
+  fsm.initialize(context);
   fsm
 }
 
@@ -249,8 +249,8 @@ type Log = Arc<Mutex<Vec<String>>>;
 // receives is recorded as `recv <text>`, which is how a timer's message
 // arrives, and every reported transition as `T <from>-><to>`;
 // `initialize()` reports `1->1` once per instance.
-fn clock_machine(log: Log, destination_default: Option<Duration>) -> Fsm<u8, u32> {
-  let mut fsm = Fsm::new();
+fn clock_machine(context: &mut ActorContext<'_>, log: Log, destination_default: Option<Duration>) -> Fsm<u8, u32> {
+  let mut fsm = Fsm::new(context);
   fsm.start_with(1, 0);
   let received = log.clone();
   fsm.when(1, move |_context: &mut ActorContext<'_>, _view: &FsmView<u8>, event: &Message, _data: &u32| {
@@ -270,7 +270,7 @@ fn clock_machine(log: Log, destination_default: Option<Duration>) -> Fsm<u8, u32
   fsm.on_transition(move |_context: &mut ActorContext<'_>, from: &u8, to: &u8| {
     log.lock().unwrap().push(format!("T {from}->{to}"));
   });
-  fsm.initialize();
+  fsm.initialize(context);
   fsm
 }
 
@@ -299,7 +299,8 @@ impl ClockWorld {
     system.set_clock(Arc::new(clock.clone()));
     let log: Log = Log::default();
     let machine_log = log.clone();
-    let fsm = TestFsmRef::new(&mut system, move || clock_machine(machine_log.clone(), destination_default));
+    let fsm =
+      TestFsmRef::new(&mut system, move |context| clock_machine(context, machine_log.clone(), destination_default));
     system.run_until_idle();
     Self { system, clock, log, fsm }
   }
@@ -724,8 +725,8 @@ fn caller_panic(call: impl FnOnce()) -> String {
 #[test]
 fn timeout_limit_uses_state_from_the_preceding_set_state() {
   let mut spec = FraktorSpec::new(SPEC_SYSTEM_NAME);
-  let fsm = TestFsmRef::new(spec.system_mut(), || {
-    let mut machine = Fsm::new();
+  let fsm = TestFsmRef::new(spec.system_mut(), |context| {
+    let mut machine = Fsm::new(context);
     machine.start_with(NOWHERE, ());
     machine.when(1, |_, _, _, _| Some(FsmState::stay()));
     machine
@@ -742,9 +743,9 @@ fn a_failed_transition_can_be_retried_on_the_same_instance() {
   let mut spec = FraktorSpec::new(SPEC_SYSTEM_NAME);
   let starts = Arc::new(AtomicU64::new(0));
   let count = starts.clone();
-  let fsm = TestFsmRef::new(spec.system_mut(), move || {
+  let fsm = TestFsmRef::new(spec.system_mut(), move |context| {
     count.fetch_add(1, Ordering::SeqCst);
-    let mut machine = timeout_fsm();
+    let mut machine = timeout_fsm(context);
     machine.on_transition(|_, from, to| {
       assert!((*from, *to) != (1, 2), "transition failed");
     });
@@ -761,8 +762,8 @@ fn a_failed_transition_can_be_retried_on_the_same_instance() {
 #[test]
 fn set_state_after_a_self_stop_reports_termination() {
   let mut spec = FraktorSpec::new(SPEC_SYSTEM_NAME);
-  let fsm = TestFsmRef::new(spec.system_mut(), || {
-    let mut machine = Fsm::new();
+  let fsm = TestFsmRef::new(spec.system_mut(), |context| {
+    let mut machine = Fsm::new(context);
     machine.start_with(1, ());
     machine.when(1, |ctx, _, event, _| {
       if event.downcast_ref::<&str>() == Some(&"die") {
@@ -782,8 +783,8 @@ type TimerDeliveries = Arc<Mutex<Vec<ActorRef>>>;
 // FSM.scala:141-149,596-605,625,895-899: the reservation happens inside the
 // handler, even if it throws. The timer delivers its payload with deadLetters as
 // sender, as `Timer.schedule` calls `scheduleOnce` without one.
-fn transition_timer(deliveries: TimerDeliveries, fail: bool) -> Fsm<u8, ()> {
-  let mut machine = Fsm::new();
+fn transition_timer(context: &mut ActorContext<'_>, deliveries: TimerDeliveries, fail: bool) -> Fsm<u8, ()> {
+  let mut machine = Fsm::new(context);
   machine.start_with(1, ());
   for state in [1, 2] {
     let deliveries = deliveries.clone();
@@ -810,7 +811,7 @@ fn check_transition_timer(fail: bool, settle_before_read: bool) {
   system.set_clock(Arc::new(clock.clone()));
   let deliveries = TimerDeliveries::default();
   let log = deliveries.clone();
-  let fsm = TestFsmRef::new(system, move || transition_timer(log.clone(), fail));
+  let fsm = TestFsmRef::new(system, move |context| transition_timer(context, log.clone(), fail));
   let transition = || fsm.set_state(Some(2), None, None);
   if fail {
     assert_eq!(caller_panic(transition), "boom after timer");
@@ -899,8 +900,9 @@ fn write_during_receive(
 ) -> Vec<StateObservation> {
   let mut spec = FraktorSpec::new(SPEC_SYSTEM_NAME);
   spec.system().set_clock(Arc::new(ManualClock::new()));
-  let target =
-    Arc::new(TestFsmRef::new(spec.system_mut(), || clock_machine(Log::default(), Some(Duration::from_secs(60)))));
+  let target = Arc::new(TestFsmRef::new(spec.system_mut(), |context| {
+    clock_machine(context, Log::default(), Some(Duration::from_secs(60)))
+  }));
   spec.system_mut().run_until_idle();
   assert_eq!((target.state_name(), target.state_data()), initial);
   let (observed, snapshot) = mpsc::channel();
@@ -981,8 +983,8 @@ fn clockless_timer_fails_the_transition_that_starts_it() {
       calling_thread_setup(),
       Arc::new(UnwindCatcher),
     );
-    let fsm = TestFsmRef::new(&mut system, move || {
-      let mut machine = transition_timer(TimerDeliveries::default(), false);
+    let fsm = TestFsmRef::new(&mut system, move |context| {
+      let mut machine = transition_timer(context, TimerDeliveries::default(), false);
       machine.when_with_state_timeout(2, Some(OVER), |_, _, _, _| None);
       machine
     });
@@ -1002,8 +1004,8 @@ fn clockless_timer_fails_the_transition_that_starts_it() {
 #[test]
 fn set_state_preserves_data_from_the_preceding_message() {
   let mut spec = FraktorSpec::new(SPEC_SYSTEM_NAME);
-  let fsm = TestFsmRef::new(spec.system_mut(), || {
-    let mut machine = Fsm::new();
+  let fsm = TestFsmRef::new(spec.system_mut(), |context| {
+    let mut machine = Fsm::new(context);
     machine.start_with(1, "");
     machine.when(1, |_, _, event, _| match event.downcast_ref::<&str>() {
       | Some(&"go") => Some(FsmState::goto(2).using("go")),
@@ -1225,7 +1227,8 @@ fn ordinary_receive_invalidates_the_old_mark_after_default_selection() {
 fn clockless_default_reservation_reports_failure_after_the_transition() {
   let mut system =
     ActorSystem::with_setup(SPEC_SYSTEM_NAME, Arc::new(Clockless(ChannelBoundary::new())), calling_thread_setup());
-  let fsm = TestFsmRef::new(&mut system, || clock_machine(Log::default(), Some(Duration::from_millis(50))));
+  let fsm =
+    TestFsmRef::new(&mut system, |context| clock_machine(context, Log::default(), Some(Duration::from_millis(50))));
   assert_eq!(
     caller_panic(|| fsm.set_state(Some(2), Some(7), None)),
     "FSM timer: a finite FSM timer needs a monotonic clock, but this system has none"
@@ -1236,8 +1239,8 @@ fn clockless_default_reservation_reports_failure_after_the_transition() {
 
 fn transition_stop_result_for(timeout: Option<Duration>, action: fn(&mut ActorContext<'_>)) -> String {
   let mut spec = FraktorSpec::new(SPEC_SYSTEM_NAME);
-  let fsm = TestFsmRef::new(spec.system_mut(), move || {
-    let mut machine = timeout_fsm();
+  let fsm = TestFsmRef::new(spec.system_mut(), move |context| {
+    let mut machine = timeout_fsm(context);
     machine.when_with_state_timeout(2, Some(OVER), |_, _, _, _| None);
     machine.on_transition(move |ctx, from, to| {
       if (*from, *to) == (1, 2) {
@@ -1285,7 +1288,7 @@ fn current_transition_failure_precedes_self_stop() {
 }
 
 fn spawn_child(ctx: &mut ActorContext<'_>) -> ActorRef {
-  ctx.actor_of(Props::new(timer_fsm), "child").unwrap()
+  ctx.actor_of(Props::with_context(timer_fsm), "child").unwrap()
 }
 
 #[test]
@@ -1301,8 +1304,8 @@ fn stopping_only_the_child_keeps_the_over_limit_result() {
 fn set_state_after_self_stop_with_a_calling_thread_child_reports_termination() {
   let mut spec = FraktorSpec::new(SPEC_SYSTEM_NAME);
   let system = spec.system_mut();
-  let parent = TestFsmRef::new(system, || {
-    let mut machine = Fsm::new();
+  let parent = TestFsmRef::new(system, |context| {
+    let mut machine = Fsm::new(context);
     machine.start_with(1u8, ());
     machine.when(1, |ctx, _, event, _| {
       if event.downcast_ref::<&str>() == Some(&"stop") {
@@ -1325,8 +1328,8 @@ fn set_state_after_self_stop_with_a_calling_thread_child_reports_termination() {
 fn clockless_default_failure_precedes_the_same_frames_self_stop() {
   let mut system =
     ActorSystem::with_setup(SPEC_SYSTEM_NAME, Arc::new(Clockless(ChannelBoundary::new())), calling_thread_setup());
-  let fsm = TestFsmRef::new(&mut system, || {
-    let mut machine = clock_machine(Log::default(), Some(Duration::from_millis(50)));
+  let fsm = TestFsmRef::new(&mut system, |context| {
+    let mut machine = clock_machine(context, Log::default(), Some(Duration::from_millis(50)));
     machine.on_transition(|ctx, from, to| {
       if (*from, *to) == (1, 2) {
         ctx.stop(&ctx.self_ref());
@@ -1348,8 +1351,8 @@ fn check_set_state_transition_timer_deadline_from_call_site(fail: bool) {
   let deliveries = TimerDeliveries::default();
   let log = deliveries.clone();
   let trans_clock = clock.clone();
-  let fsm = TestFsmRef::new(system, move || {
-    let mut machine = Fsm::new();
+  let fsm = TestFsmRef::new(system, move |context| {
+    let mut machine = Fsm::new(context);
     machine.start_with(1u8, ());
     for state in [1u8, 2u8] {
       let deliveries = log.clone();
@@ -1440,8 +1443,8 @@ impl Actor for IdleActor {
   }
 }
 
-fn panicking_fsm() -> Fsm<u8, ()> {
-  let mut fsm = Fsm::new();
+fn panicking_fsm(context: &mut ActorContext<'_>) -> Fsm<u8, ()> {
+  let mut fsm = Fsm::new(context);
   fsm.start_with(1, ());
   fsm.when(1, |_context: &mut ActorContext<'_>, _view: &FsmView<u8>, event: &Message, _data: &()| {
     if event.downcast_ref::<&str>() == Some(&"advance") {
@@ -1457,8 +1460,8 @@ fn panicking_fsm() -> Fsm<u8, ()> {
   fsm
 }
 
-fn self_stopping_transition_fsm() -> Fsm<u8, ()> {
-  let mut fsm = Fsm::new();
+fn self_stopping_transition_fsm(context: &mut ActorContext<'_>) -> Fsm<u8, ()> {
+  let mut fsm = Fsm::new(context);
   fsm.start_with(1, ());
   fsm.when(1, |_context: &mut ActorContext<'_>, _view: &FsmView<u8>, _event: &Message, _data: &()| {
     Some(FsmState::stay())
@@ -1812,8 +1815,8 @@ fn stop_fsm_with_pending_state_timers() -> StoppedFsmStateTimers {
     });
   spec.system_mut().event_stream().subscribe(Some(collector), EventClass::of::<DeadLetter>());
 
-  let fsm = TestFsmRef::new(spec.system_mut(), || {
-    let mut machine = Fsm::new();
+  let fsm = TestFsmRef::new(spec.system_mut(), |context| {
+    let mut machine = Fsm::new(context);
     machine.start_with(0u8, ());
     machine.when(0, |_, _, event, _| {
       if event.downcast_ref::<&str>() == Some(&"arm") {
