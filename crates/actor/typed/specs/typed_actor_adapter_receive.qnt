@@ -30,6 +30,9 @@
 //   after publication without nesting a second borrow.
 // - `tellChild`: a message sent to a spawned child reaches the child.
 //
+// Deliberate differences: none in the behavior. The model leaves out when the
+// logger is made, because the public API does not show it.
+//
 // Rust-specific abnormal transitions checked for this model (#2254):
 // - in-flight: the signal waits in the mailbox behind the message
 //   (`signalBehindMessage`).
