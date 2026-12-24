@@ -157,7 +157,7 @@ module calling_thread_per_thread_queue_impl {
     idle,
   }
 
-  val contractKept = contract::contractHolds(seen)
+  invariant contractKept = contract::contractHolds(seen)
   val neverReturnsEarly = not(s.t2ReturnedEarly)
   val invariant = all {
     contractKept,
