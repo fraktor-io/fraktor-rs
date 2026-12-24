@@ -31,6 +31,7 @@ mod merge_hub_mbt_test;
 mod partition_hub_mbt_test;
 mod port_protocol_mbt_test;
 mod replay;
+mod scan_partitioned_user_panic_mbt_test;
 mod stage_error_log_mbt_test;
 mod stream_supervisor_hierarchy_mbt_test;
 mod substream_consumer;

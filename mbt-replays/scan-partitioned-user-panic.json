@@ -1,0 +1,16 @@
+{
+  "spec": "crates/stream/kernel/specs/interface/scan_partitioned_user_panic_contract.qnt",
+  "source": "crates/stream/kernel/tests/quint_replays/scan_partitioned_user_panic_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-stream-kernel",
+  "role": "positive",
+  "mode": "quint-connect",
+  "negative_controls": [
+    "scan-partitioned-user-panic-mutants"
+  ],
+  "package": "fraktor-stream-kernel",
+  "target": "quint_replays",
+  "job": "quint",
+  "step": "Stream kernel MBT",
+  "test": "scan_partitioned_user_panic_mbt_test::scan_partitioned_user_panic_replays_all_runs"
+}

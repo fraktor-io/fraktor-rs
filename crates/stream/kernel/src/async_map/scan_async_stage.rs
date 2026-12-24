@@ -20,12 +20,12 @@ use alloc::{boxed::Box, vec};
 use core::{
   future::Future,
   mem,
-  task::{Context, Poll, Waker},
+  task::{Poll, Waker},
 };
 
 use fraktor_stream_kernel_domain::supervision::SupervisionDirective;
 
-use super::StageFuture;
+use super::{call_user, poll_user, StageFuture};
 use crate::{
   async_time::protocol_failure,
   kernel::{
@@ -145,7 +145,7 @@ impl<In: Send + 'static, Out: Clone + Send + Sync + 'static> ScanCore<In, Out> {
   /// (`eventualCurrent.value match`, `Ops.scala:561-564`).
   fn poll_pending(&self, cx: &mut StageContext<'_>, mut pending: Pending<Out>) -> Result<(), StreamError> {
     pending.gate.reopen();
-    match pending.future.as_mut().poll(&mut Context::from_waker(&pending.waker)) {
+    match poll_user(&mut pending.future, &pending.waker) {
       | Poll::Ready(result) => {
         drop(pending);
         self.on_result(cx, result)
@@ -189,7 +189,7 @@ impl<In: Send + 'static, Out: Clone + Send + Sync + 'static> InHandler for ScanA
       return Err(StreamError::from_message("No push should happen before zero value has been consumed"));
     }
     let element: In = cx.grab(IN)?;
-    match (self.core.f)(current, element) {
+    match call_user(|| (self.core.f)(current, element)) {
       | Ok(future) => {
         let (waker, gate) = self.callback.waker(id);
         self.core.poll_pending(cx, Pending { id, future, waker, gate })
