@@ -1,0 +1,9 @@
+{
+  "spec": "tools/xtask/specs/spec_separation.qnt",
+  "main": "spec_separation_induction",
+  "invariant": "invariant",
+  "max_steps": 1,
+  "timeout_sec": 60,
+  "full_max_steps": 1,
+  "full_timeout_sec": 120
+}

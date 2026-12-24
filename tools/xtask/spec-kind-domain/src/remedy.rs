@@ -6,6 +6,18 @@ pub enum Remedy {
   MoveReplayOutOfCrate,
   /// Replay through library crates only.
   ReplayThroughLibraries,
-  /// Add a `// spec-kind:` header to the file.
+  /// Drive the subject without `test_support`.
+  ReplayWithoutHiddenItems,
+  /// Give the internal specification a contract that is checked.
+  StateContract,
+  /// Tie the internal model to the contract it has to keep.
+  KeepContract,
+  /// Leave what no user can see to an internal spec.
+  SplitInternals,
+  /// Cite the Pekko source.
+  CitePekko,
+  /// Take the difference to the owner.
+  AskOwner,
+  /// Write one `// spec-kind:` header.
   DeclareKind,
 }

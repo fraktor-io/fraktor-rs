@@ -20,6 +20,25 @@ set_option maxRecDepth 2048
 
 namespace spec_kind_domain
 
+/-- [spec_kind_domain::row::Row]
+    Source: 'spec-kind-domain/src/row.rs', lines 4:0-12:1
+    Visibility: public -/
+@[discriminant isize]
+inductive row.Row where
+| Absent : row.Row
+| Bare : row.Row
+| Reasoned : row.Row
+| Broken : row.Row
+
+/-- [spec_kind_domain::base::Base]
+    Source: 'spec-kind-domain/src/base.rs', lines 6:0-13:1
+    Visibility: public -/
+@[discriminant isize]
+inductive base.Base where
+| NotCompared : base.Base
+| NewSpec : base.Base
+| Known : row.Row → base.Base
+
 /-- [spec_kind_domain::kind::Kind]
     Source: 'spec-kind-domain/src/kind.rs', lines 4:0-11:1
     Visibility: public -/
@@ -30,12 +49,13 @@ inductive kind.Kind where
 | Impl : kind.Kind
 
 /-- [spec_kind_domain::declared::Declared]
-    Source: 'spec-kind-domain/src/declared.rs', lines 6:0-10:1
+    Source: 'spec-kind-domain/src/declared.rs', lines 6:0-12:1
     Visibility: public -/
 @[discriminant isize]
 inductive declared.Declared where
 | Kind : kind.Kind → declared.Declared
 | Undeclared : declared.Declared
+| Unreadable : declared.Declared
 
 /-- [spec_kind_domain::host::Host]
     Source: 'spec-kind-domain/src/host.rs', lines 4:0-9:1
@@ -62,22 +82,70 @@ inductive package.Package where
 | Other : package.Package
 
 /-- [spec_kind_domain::verdict::Verdict]
-    Source: 'spec-kind-domain/src/verdict.rs', lines 4:0-12:1
+    Source: 'spec-kind-domain/src/verdict.rs', lines 4:0-26:1
     Visibility: public -/
 @[discriminant isize]
 inductive verdict.Verdict where
 | Allowed : verdict.Verdict
 | InterfaceReplayInCrate : verdict.Verdict
 | InterfaceReplayOffSurface : verdict.Verdict
+| HiddenItem : verdict.Verdict
+| NoContractForm : verdict.Verdict
+| NoContractAbove : verdict.Verdict
+| StateNotSeen : verdict.Verdict
+| NoPekkoLines : verdict.Verdict
+| CautionNotApproved : verdict.Verdict
 | KindUndeclared : verdict.Verdict
+| KindUnreadable : verdict.Verdict
+
+/-- [spec_kind_domain::sign::Sign]
+    Source: 'spec-kind-domain/src/sign.rs', lines 4:0-15:1
+    Visibility: public -/
+@[discriminant isize]
+inductive sign.Sign where
+| HiddenItem : sign.Sign
+| StateNotSeen : sign.Sign
+| NoPekkoLines : sign.Sign
+| Caution : sign.Sign
+| NoContract : sign.Sign
 
 /-- [spec_kind_domain::remedy::Remedy]
-    Source: 'spec-kind-domain/src/remedy.rs', lines 4:0-11:1
+    Source: 'spec-kind-domain/src/remedy.rs', lines 4:0-23:1
     Visibility: public -/
 @[discriminant isize]
 inductive remedy.Remedy where
 | MoveReplayOutOfCrate : remedy.Remedy
 | ReplayThroughLibraries : remedy.Remedy
+| ReplayWithoutHiddenItems : remedy.Remedy
+| StateContract : remedy.Remedy
+| KeepContract : remedy.Remedy
+| SplitInternals : remedy.Remedy
+| CitePekko : remedy.Remedy
+| AskOwner : remedy.Remedy
 | DeclareKind : remedy.Remedy
+
+/-- [spec_kind_domain::weight::Weight]
+    Source: 'spec-kind-domain/src/weight.rs', lines 4:0-13:1
+    Visibility: public -/
+@[discriminant isize]
+inductive weight.Weight where
+| Free : weight.Weight
+| Hint : weight.Weight
+| Certain : weight.Weight
+| Fatal : weight.Weight
+
+/-- [spec_kind_domain::row_verdict::RowVerdict]
+    Source: 'spec-kind-domain/src/row_verdict.rs', lines 4:0-21:1
+    Visibility: public -/
+@[discriminant isize]
+inductive row_verdict.RowVerdict where
+| Clear : row_verdict.RowVerdict
+| Listed : row_verdict.RowVerdict
+| Stopped : row_verdict.RowVerdict
+| RowUnused : row_verdict.RowVerdict
+| RowAdded : row_verdict.RowVerdict
+| RowRemoved : row_verdict.RowVerdict
+| ReasonMissing : row_verdict.RowVerdict
+| RowBroken : row_verdict.RowVerdict
 
 end spec_kind_domain

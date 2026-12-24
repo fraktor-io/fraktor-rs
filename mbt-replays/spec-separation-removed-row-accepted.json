@@ -1,0 +1,19 @@
+{
+  "spec": "tools/xtask/specs/spec_separation.qnt",
+  "source": "tools/xtask/tests/spec_separation_mbt.rs",
+  "layer": "domain",
+  "target_crate": "spec-kind-domain",
+  "target_files": [
+    "tools/xtask/spec-kind-domain/src/lib.rs",
+    "tools/xtask/xtask/src/spec_kind.rs",
+    "tools/xtask/xtask/src/spec_kind/list.rs"
+  ],
+  "role": "negative",
+  "mode": "quint-connect",
+  "manifest": "tools/xtask/Cargo.toml",
+  "target": "spec_separation_mbt",
+  "test": "rejects_a_command_that_accepts_a_removed_row",
+  "job": "check",
+  "step": "Workflow replays",
+  "negative_controls": []
+}

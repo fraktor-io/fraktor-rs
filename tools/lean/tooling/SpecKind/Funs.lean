@@ -22,7 +22,7 @@ set_option maxRecDepth 2048
 namespace spec_kind_domain
 
 /-- [spec_kind_domain::package_surface]:
-    Source: 'spec-kind-domain/src/lib.rs', lines 21:0-26:1
+    Source: 'spec-kind-domain/src/lib.rs', lines 31:0-36:1
     Visibility: public -/
 def package_surface
   («class» : package.Package) : Result surface.Surface := do
@@ -31,7 +31,7 @@ def package_surface
   | package.Package.Other => ok surface.Surface.Internal
 
 /-- [spec_kind_domain::replay_surface]: loop 0:
-    Source: 'spec-kind-domain/src/lib.rs', lines 32:2-38:3
+    Source: 'spec-kind-domain/src/lib.rs', lines 42:2-48:3
     Visibility: public -/
 @[rust_loop]
 def replay_surface_loop
@@ -52,7 +52,7 @@ def replay_surface_loop
 partial_fixpoint
 
 /-- [spec_kind_domain::replay_surface]:
-    Source: 'spec-kind-domain/src/lib.rs', lines 29:0-40:1
+    Source: 'spec-kind-domain/src/lib.rs', lines 39:0-50:1
     Visibility: public -/
 @[reducible]
 def replay_surface
@@ -60,7 +60,7 @@ def replay_surface
   replay_surface_loop items surface.Surface.Public 0#usize
 
 /-- [spec_kind_domain::replay_verdict]:
-    Source: 'spec-kind-domain/src/lib.rs', lines 45:0-52:1
+    Source: 'spec-kind-domain/src/lib.rs', lines 55:0-62:1
     Visibility: public -/
 def replay_verdict
   (claim : kind.Kind) (place : host.Host) (exposure : surface.Surface) :
@@ -79,15 +79,44 @@ def replay_verdict
   | kind.Kind.Impl => ok verdict.Verdict.Allowed
 
 /-- [spec_kind_domain::header_verdict]:
-    Source: 'spec-kind-domain/src/lib.rs', lines 55:0-60:1
+    Source: 'spec-kind-domain/src/lib.rs', lines 65:0-71:1
     Visibility: public -/
 def header_verdict (file : declared.Declared) : Result verdict.Verdict := do
   match file with
   | declared.Declared.Kind _ => ok verdict.Verdict.Allowed
   | declared.Declared.Undeclared => ok verdict.Verdict.KindUndeclared
+  | declared.Declared.Unreadable => ok verdict.Verdict.KindUnreadable
+
+/-- [spec_kind_domain::sign_verdict]:
+    Source: 'spec-kind-domain/src/lib.rs', lines 75:0-88:1
+    Visibility: public -/
+def sign_verdict
+  (claim : kind.Kind) (seen : sign.Sign) : Result verdict.Verdict := do
+  match claim with
+  | kind.Kind.Interface =>
+    match seen with
+    | sign.Sign.HiddenItem => ok verdict.Verdict.HiddenItem
+    | sign.Sign.StateNotSeen => ok verdict.Verdict.StateNotSeen
+    | sign.Sign.NoPekkoLines => ok verdict.Verdict.NoPekkoLines
+    | sign.Sign.Caution => ok verdict.Verdict.CautionNotApproved
+    | sign.Sign.NoContract => ok verdict.Verdict.Allowed
+  | kind.Kind.Boundary =>
+    match seen with
+    | sign.Sign.HiddenItem => ok verdict.Verdict.Allowed
+    | sign.Sign.StateNotSeen => ok verdict.Verdict.Allowed
+    | sign.Sign.NoPekkoLines => ok verdict.Verdict.Allowed
+    | sign.Sign.Caution => ok verdict.Verdict.Allowed
+    | sign.Sign.NoContract => ok verdict.Verdict.NoContractForm
+  | kind.Kind.Impl =>
+    match seen with
+    | sign.Sign.HiddenItem => ok verdict.Verdict.Allowed
+    | sign.Sign.StateNotSeen => ok verdict.Verdict.Allowed
+    | sign.Sign.NoPekkoLines => ok verdict.Verdict.Allowed
+    | sign.Sign.Caution => ok verdict.Verdict.Allowed
+    | sign.Sign.NoContract => ok verdict.Verdict.NoContractAbove
 
 /-- [spec_kind_domain::hint]:
-    Source: 'spec-kind-domain/src/lib.rs', lines 63:0-70:1
+    Source: 'spec-kind-domain/src/lib.rs', lines 91:0-104:1
     Visibility: public -/
 def hint (outcome : verdict.Verdict) : Result (Option remedy.Remedy) := do
   match outcome with
@@ -96,6 +125,167 @@ def hint (outcome : verdict.Verdict) : Result (Option remedy.Remedy) := do
     ok (some remedy.Remedy.MoveReplayOutOfCrate)
   | verdict.Verdict.InterfaceReplayOffSurface =>
     ok (some remedy.Remedy.ReplayThroughLibraries)
+  | verdict.Verdict.HiddenItem =>
+    ok (some remedy.Remedy.ReplayWithoutHiddenItems)
+  | verdict.Verdict.NoContractForm => ok (some remedy.Remedy.StateContract)
+  | verdict.Verdict.NoContractAbove => ok (some remedy.Remedy.KeepContract)
+  | verdict.Verdict.StateNotSeen => ok (some remedy.Remedy.SplitInternals)
+  | verdict.Verdict.NoPekkoLines => ok (some remedy.Remedy.CitePekko)
+  | verdict.Verdict.CautionNotApproved => ok (some remedy.Remedy.AskOwner)
   | verdict.Verdict.KindUndeclared => ok (some remedy.Remedy.DeclareKind)
+  | verdict.Verdict.KindUnreadable => ok (some remedy.Remedy.DeclareKind)
+
+/-- [spec_kind_domain::finding_weight]:
+    Source: 'spec-kind-domain/src/lib.rs', lines 106:0-117:1
+    Visibility: public -/
+def finding_weight (finding : verdict.Verdict) : Result weight.Weight := do
+  match finding with
+  | verdict.Verdict.Allowed => ok weight.Weight.Free
+  | verdict.Verdict.InterfaceReplayInCrate => ok weight.Weight.Certain
+  | verdict.Verdict.InterfaceReplayOffSurface => ok weight.Weight.Certain
+  | verdict.Verdict.HiddenItem => ok weight.Weight.Certain
+  | verdict.Verdict.NoContractForm => ok weight.Weight.Certain
+  | verdict.Verdict.NoContractAbove => ok weight.Weight.Certain
+  | verdict.Verdict.StateNotSeen => ok weight.Weight.Hint
+  | verdict.Verdict.NoPekkoLines => ok weight.Weight.Hint
+  | verdict.Verdict.CautionNotApproved => ok weight.Weight.Fatal
+  | verdict.Verdict.KindUndeclared => ok weight.Weight.Fatal
+  | verdict.Verdict.KindUnreadable => ok weight.Weight.Fatal
+
+/-- [spec_kind_domain::heavier]:
+    Source: 'spec-kind-domain/src/lib.rs', lines 119:0-126:1
+    Visibility: public -/
+def heavier
+  (left : weight.Weight) (right : weight.Weight) : Result weight.Weight := do
+  match left with
+  | weight.Weight.Free =>
+    match right with
+    | weight.Weight.Free => ok weight.Weight.Free
+    | weight.Weight.Hint => ok weight.Weight.Hint
+    | weight.Weight.Certain => ok weight.Weight.Certain
+    | weight.Weight.Fatal => ok weight.Weight.Fatal
+  | weight.Weight.Hint =>
+    match right with
+    | weight.Weight.Free => ok weight.Weight.Hint
+    | weight.Weight.Hint => ok weight.Weight.Hint
+    | weight.Weight.Certain => ok weight.Weight.Certain
+    | weight.Weight.Fatal => ok weight.Weight.Fatal
+  | weight.Weight.Certain =>
+    match right with
+    | weight.Weight.Free => ok weight.Weight.Certain
+    | weight.Weight.Hint => ok weight.Weight.Certain
+    | weight.Weight.Certain => ok weight.Weight.Certain
+    | weight.Weight.Fatal => ok weight.Weight.Fatal
+  | weight.Weight.Fatal => ok weight.Weight.Fatal
+
+/-- [spec_kind_domain::spec_weight]: loop 0:
+    Source: 'spec-kind-domain/src/lib.rs', lines 132:2-135:3
+    Visibility: public -/
+@[rust_loop]
+def spec_weight_loop
+  (findings : Slice verdict.Verdict) (heaviest : weight.Weight) (i : Std.Usize)
+  :
+  Result weight.Weight
+  := do
+  let i1 := Slice.len findings
+  if i < i1
+  then
+    let v ← Slice.index_usize findings i
+    let w ← finding_weight v
+    let heaviest1 ← heavier heaviest w
+    let i2 ← i + 1#usize
+    spec_weight_loop findings heaviest1 i2
+  else ok heaviest
+partial_fixpoint
+
+/-- [spec_kind_domain::spec_weight]:
+    Source: 'spec-kind-domain/src/lib.rs', lines 129:0-137:1
+    Visibility: public -/
+@[reducible]
+def spec_weight (findings : Slice verdict.Verdict) : Result weight.Weight := do
+  spec_weight_loop findings weight.Weight.Free 0#usize
+
+/-- [spec_kind_domain::list_verdict]:
+    Source: 'spec-kind-domain/src/lib.rs', lines 140:0-153:1
+    Visibility: public -/
+def list_verdict
+  (spec : weight.Weight) (line : row.Row) (before : base.Base) :
+  Result row_verdict.RowVerdict
+  := do
+  match spec with
+  | weight.Weight.Free =>
+    match line with
+    | row.Row.Absent => ok row_verdict.RowVerdict.Clear
+    | row.Row.Bare => ok row_verdict.RowVerdict.RowUnused
+    | row.Row.Reasoned => ok row_verdict.RowVerdict.RowUnused
+    | row.Row.Broken => ok row_verdict.RowVerdict.RowBroken
+  | weight.Weight.Hint =>
+    match line with
+    | row.Row.Absent =>
+      match before with
+      | base.Base.NotCompared => ok row_verdict.RowVerdict.Clear
+      | base.Base.NewSpec => ok row_verdict.RowVerdict.Clear
+      | base.Base.Known r =>
+        match r with
+        | row.Row.Absent => ok row_verdict.RowVerdict.Clear
+        | row.Row.Bare => ok row_verdict.RowVerdict.RowRemoved
+        | row.Row.Reasoned => ok row_verdict.RowVerdict.RowRemoved
+        | row.Row.Broken => ok row_verdict.RowVerdict.RowRemoved
+    | row.Row.Bare =>
+      match before with
+      | base.Base.NotCompared => ok row_verdict.RowVerdict.Listed
+      | base.Base.NewSpec => ok row_verdict.RowVerdict.ReasonMissing
+      | base.Base.Known r =>
+        match r with
+        | row.Row.Absent => ok row_verdict.RowVerdict.RowAdded
+        | row.Row.Bare => ok row_verdict.RowVerdict.Listed
+        | row.Row.Reasoned => ok row_verdict.RowVerdict.ReasonMissing
+        | row.Row.Broken => ok row_verdict.RowVerdict.Listed
+    | row.Row.Reasoned =>
+      match before with
+      | base.Base.NotCompared => ok row_verdict.RowVerdict.Listed
+      | base.Base.NewSpec => ok row_verdict.RowVerdict.Listed
+      | base.Base.Known r =>
+        match r with
+        | row.Row.Absent => ok row_verdict.RowVerdict.RowAdded
+        | row.Row.Bare => ok row_verdict.RowVerdict.Listed
+        | row.Row.Reasoned => ok row_verdict.RowVerdict.Listed
+        | row.Row.Broken => ok row_verdict.RowVerdict.Listed
+    | row.Row.Broken => ok row_verdict.RowVerdict.RowBroken
+  | weight.Weight.Certain =>
+    match line with
+    | row.Row.Absent => ok row_verdict.RowVerdict.Stopped
+    | row.Row.Bare =>
+      match before with
+      | base.Base.NotCompared => ok row_verdict.RowVerdict.Listed
+      | base.Base.NewSpec => ok row_verdict.RowVerdict.ReasonMissing
+      | base.Base.Known r =>
+        match r with
+        | row.Row.Absent => ok row_verdict.RowVerdict.RowAdded
+        | row.Row.Bare => ok row_verdict.RowVerdict.Listed
+        | row.Row.Reasoned => ok row_verdict.RowVerdict.ReasonMissing
+        | row.Row.Broken => ok row_verdict.RowVerdict.Listed
+    | row.Row.Reasoned =>
+      match before with
+      | base.Base.NotCompared => ok row_verdict.RowVerdict.Listed
+      | base.Base.NewSpec => ok row_verdict.RowVerdict.Listed
+      | base.Base.Known r =>
+        match r with
+        | row.Row.Absent => ok row_verdict.RowVerdict.RowAdded
+        | row.Row.Bare => ok row_verdict.RowVerdict.Listed
+        | row.Row.Reasoned => ok row_verdict.RowVerdict.Listed
+        | row.Row.Broken => ok row_verdict.RowVerdict.Listed
+    | row.Row.Broken => ok row_verdict.RowVerdict.RowBroken
+  | weight.Weight.Fatal => ok row_verdict.RowVerdict.Stopped
+
+/-- [spec_kind_domain::spec_verdict]:
+    Source: 'spec-kind-domain/src/lib.rs', lines 156:0-158:1
+    Visibility: public -/
+def spec_verdict
+  (findings : Slice verdict.Verdict) (line : row.Row) (before : base.Base) :
+  Result row_verdict.RowVerdict
+  := do
+  let w ← spec_weight findings
+  list_verdict w line before
 
 end spec_kind_domain
