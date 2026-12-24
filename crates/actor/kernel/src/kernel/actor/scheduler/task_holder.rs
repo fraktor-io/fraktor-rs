@@ -24,7 +24,7 @@ use portable_atomic::{AtomicI32, AtomicU8, Ordering};
 use super::wheel::WheelDue;
 use super::{Cancellable, SchedulerTask, TaskExecutor};
 use crate::kernel::execution_host::catch_unwind;
-use crate::kernel::sync::{Arc, LockCell, SpinLockFactory};
+use crate::kernel::sync::{Arc, LockCell, SpinLockFactory, Weak};
 use fraktor_actor_port::supervision::{FailureCatcher, RunOutcome};
 use fraktor_actor_port::sync::LockFactory;
 
@@ -43,7 +43,7 @@ const STATE_CANCELLED: u8 = 2;
 /// thread winning the compare-and-exchange extracts the task from `task` and
 /// dispatches it.
 pub(crate) struct TaskHolder {
-  state: AtomicU8,
+  state: Arc<AtomicU8>,
   ticks: AtomicI32,
   /// The time a task of [`due_at`](Self::due_at) is due.
   due: Option<WheelDue>,
@@ -51,6 +51,23 @@ pub(crate) struct TaskHolder {
   executor: Arc<dyn TaskExecutor>,
   catcher: Option<Arc<dyn FailureCatcher>>,
   runs_on_close: bool,
+}
+
+/// Acyclic cancellation handle referencing a [`TaskHolder`] weakly while
+/// sharing its atomic state so `is_cancelled` stays accurate after drop.
+struct TaskCancellation {
+  holder: Weak<TaskHolder>,
+  state: Arc<AtomicU8>,
+}
+
+impl Cancellable for TaskCancellation {
+  fn cancel(&self) -> bool {
+    self.holder.upgrade().is_some_and(|holder| holder.cancel())
+  }
+
+  fn is_cancelled(&self) -> bool {
+    self.state.load(Ordering::Acquire) == STATE_CANCELLED
+  }
 }
 
 impl TaskHolder {
@@ -68,7 +85,7 @@ impl TaskHolder {
   fn pending(task: Arc<dyn SchedulerTask>, ticks: i32, due: Option<WheelDue>, executor: Arc<dyn TaskExecutor>) -> Self {
     let runs_on_close = task.runs_on_close();
     Self {
-      state: AtomicU8::new(STATE_PENDING),
+      state: Arc::new(AtomicU8::new(STATE_PENDING)),
       ticks: AtomicI32::new(ticks),
       due,
       task: LockCell::new(SpinLockFactory.new_lock(), "TaskHolder::task", Some(task)),
@@ -76,6 +93,17 @@ impl TaskHolder {
       catcher: None,
       runs_on_close,
     }
+  }
+
+  /// Returns an acyclic cancellation handle referencing this holder weakly.
+  ///
+  /// Callers that store the returned [`Cancellable`] inside state owned by the
+  /// scheduled task (such as `AskState.reservation`) do not form an `Arc`
+  /// reference cycle, while the scheduler retains strong ownership of the
+  /// holder and its task.
+  pub(crate) fn cancellation_handle(self: &Arc<Self>) -> Arc<dyn Cancellable> {
+    Arc::from(Box::new(TaskCancellation { holder: Arc::downgrade(self), state: Arc::clone(&self.state) })
+      as Box<dyn Cancellable>)
   }
 
   /// Attaches a failure catcher used to report `execute` panics to the

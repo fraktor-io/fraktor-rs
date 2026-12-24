@@ -19,7 +19,7 @@ use alloc::vec::Vec;
 use core::any::Any;
 
 use fraktor_actor_port::supervision::{FailureCatcher, RunOutcome};
-use portable_atomic::{AtomicUsize, Ordering};
+use portable_atomic::{AtomicBool, AtomicUsize, Ordering};
 use spin::Mutex;
 
 use crate::kernel::actor::scheduler::{Cancellable, FnSchedulerTask, InlineTaskExecutor, TaskExecutor, TaskHolder};
@@ -219,4 +219,51 @@ fn a_failing_run_on_close_task_returns_its_cause_instead_of_reporting_it_to_its_
   assert_eq!(cause_type, core::any::type_name::<&'static str>());
   assert!(payload.is_some_and(|cause| cause.downcast_ref::<&'static str>().is_some()));
   assert!(executor.reported.lock().is_empty());
+}
+
+#[test]
+fn cancellation_handle_does_not_form_reference_cycle_when_stored_inside_task() {
+  struct DropSentinel(Arc<AtomicBool>);
+  impl Drop for DropSentinel {
+    fn drop(&mut self) {
+      self.0.store(true, Ordering::SeqCst);
+    }
+  }
+
+  type CancellableSlot = Arc<Mutex<Option<Arc<dyn Cancellable>>>>;
+  let dropped = Arc::new(AtomicBool::new(false));
+  let sentinel = DropSentinel(Arc::clone(&dropped));
+  let slot: CancellableSlot = Arc::new(Mutex::new(None));
+  let slot_in_task = Arc::clone(&slot);
+  let task = Arc::new(FnSchedulerTask::new(move || {
+    let _keep = (&sentinel, &slot_in_task);
+  }));
+  let executor: Arc<dyn TaskExecutor> = Arc::new(InlineTaskExecutor::new());
+  let holder = Arc::new(TaskHolder::new(task, 5, executor));
+  let handle = holder.cancellation_handle();
+
+  // Store the cancellation handle inside state retained by the task closure,
+  // mirroring `AskState.reservation -> cancellable`.
+  *slot.lock() = Some(Arc::clone(&handle));
+  drop(slot);
+
+  // Dropping the scheduler's strong holder must reclaim the task without
+  // explicit `cancel()` or `discard()`.
+  drop(holder);
+  assert!(dropped.load(Ordering::SeqCst), "task must be dropped without a reference cycle");
+  assert!(!handle.is_cancelled());
+  assert!(!handle.cancel());
+}
+
+#[test]
+fn cancellation_handle_preserves_is_cancelled_after_holder_drops() {
+  let executor: Arc<dyn TaskExecutor> = Arc::new(InlineTaskExecutor::new());
+  let holder = Arc::new(TaskHolder::new(Arc::new(FnSchedulerTask::new(|| {})), 5, executor));
+  let handle = holder.cancellation_handle();
+
+  assert!(handle.cancel());
+  assert!(handle.is_cancelled());
+  drop(holder);
+  assert!(handle.is_cancelled());
+  assert!(!handle.cancel());
 }
