@@ -105,13 +105,42 @@ impl CallingThreadQueue {
     })
   }
 
-  fn has_own_overflow(&self) -> bool {
-    let key = (self.context_key)();
+  fn has_overflow_for(&self, key: usize) -> bool {
     self.overflow.with(|map| map.get(&key).is_some_and(|queue| !queue.is_empty()))
+  }
+
+  fn has_own_overflow(&self) -> bool {
+    self.has_overflow_for((self.context_key)())
   }
 
   fn push_own_overflow(&self, own_key: usize, envelope: Envelope) {
     self.overflow.with(|map| map.entry(own_key).or_default().push_back(envelope));
+  }
+
+  fn push_front_overflow(&self, key: usize, envelope: Envelope) {
+    self.overflow.with(|map| map.entry(key).or_default().push_front(envelope));
+  }
+
+  fn pop_overflow_for(&self, key: usize) -> Option<Envelope> {
+    self.overflow.with(|map| {
+      let envelope = map.get_mut(&key).and_then(VecDeque::pop_front);
+      if map.get(&key).is_some_and(VecDeque::is_empty) {
+        map.remove(&key);
+      }
+      envelope
+    })
+  }
+
+  /// Moves gathered overflow entries for `key` into `own` in FIFO order until
+  /// overflow is empty or `own` refuses an entry, keeping any later tail
+  /// enqueue behind older overflow entries.
+  fn spill_overflow_into(&self, key: usize, own: &Arc<dyn MessageQueue>) {
+    while let Some(envelope) = self.pop_overflow_for(key) {
+      if let Err(refused) = own.enqueue(envelope) {
+        self.push_front_overflow(key, refused);
+        break;
+      }
+    }
   }
 }
 
@@ -121,7 +150,15 @@ impl MessageQueue for CallingThreadQueue {
   }
 
   fn enqueue_classified(&self, envelope: ClassifiedEnvelope) -> Result<(), Envelope> {
-    self.own_queue().enqueue_classified(envelope)
+    let key = (self.context_key)();
+    let own = self.own_queue();
+    if self.has_overflow_for(key) {
+      self.spill_overflow_into(key, &own);
+      if self.has_overflow_for(key) {
+        return Err(envelope.into_envelope());
+      }
+    }
+    own.enqueue_classified(envelope)
   }
 
   fn wait_for_room(&self, spent: &mut Duration) -> bool {

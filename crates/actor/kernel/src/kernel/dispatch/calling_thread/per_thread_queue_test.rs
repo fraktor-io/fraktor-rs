@@ -24,6 +24,7 @@ use core::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use core::time::Duration;
 use std::sync::{mpsc, Barrier, Mutex as StdMutex};
 use std::thread::{self, ThreadId};
+use std::time::Instant;
 
 use fraktor_actor_port::sync::LockFactory;
 
@@ -103,8 +104,10 @@ fn send_from_second_thread_while_first_runs_waits_and_handles_on_second_thread()
 
   entered_rx.recv_timeout(dilated(Duration::from_secs(5))).expect("thread A entered receive");
 
+  let mailbox = actor.mailbox_endpoint().expect("mailbox endpoint");
+  let before_b_enqueued = mailbox.number_of_messages();
   let (b_done_tx, b_done_rx) = mpsc::channel();
-  let actor_b = actor;
+  let actor_b = actor.clone();
   let sender_b = no_sender;
   let handled_b = AllocArc::clone(&handled);
   let thread_b = thread::spawn(move || {
@@ -113,6 +116,13 @@ fn send_from_second_thread_while_first_runs_waits_and_handles_on_second_thread()
     let seen_after_return = handled_b.lock().unwrap().clone();
     b_done_tx.send((tid, seen_after_return)).unwrap();
   });
+
+  // Wait until thread B has enqueued its message before asserting it stays blocked.
+  let enqueue_deadline = Instant::now() + dilated(Duration::from_secs(5));
+  while mailbox.number_of_messages() <= before_b_enqueued && Instant::now() < enqueue_deadline {
+    thread::sleep(dilated(Duration::from_millis(1)));
+  }
+  assert!(mailbox.number_of_messages() > before_b_enqueued, "thread B did not enqueue while thread A held the actor");
 
   // Thread B must NOT return while thread A still runs the actor.
   assert!(
@@ -244,6 +254,7 @@ fn send_waits_for_reserved_calling_thread_run_before_ctd_lock_acquired() {
   // before entering `hand_over` / acquiring `ctd_lock`.
   assert!(mailbox.enqueue(Envelope::new(no_sender.clone(), Message::new("from-t1"), actor.clone())).is_ok());
   let reserved_run = Mailbox::try_schedule(mailbox).expect("T1 reserves scheduled bit");
+  let before_t2_enqueued = mailbox.number_of_messages();
 
   let (t2_done_tx, t2_done_rx) = mpsc::channel();
   let actor_t2 = actor.clone();
@@ -253,6 +264,13 @@ fn send_waits_for_reserved_calling_thread_run_before_ctd_lock_acquired() {
     actor_t2.tell("from-t2", sender_t2);
     t2_done_tx.send(tid).unwrap();
   });
+
+  // Wait until T2 has enqueued before asserting it remains blocked.
+  let enqueue_deadline = Instant::now() + dilated(Duration::from_secs(5));
+  while mailbox.number_of_messages() <= before_t2_enqueued && Instant::now() < enqueue_deadline {
+    thread::sleep(dilated(Duration::from_millis(1)));
+  }
+  assert!(mailbox.number_of_messages() > before_t2_enqueued, "thread 2 did not enqueue while T1 held the reserved run");
 
   // T2 must wait while T1's reserved run has not completed.
   assert!(
@@ -404,4 +422,71 @@ fn resume_with_reentrant_priority_classify_callback_does_not_deadlock() {
   assert!(seen.contains(&"from-other"), "gathered message must be delivered: {seen:?}");
   assert!(seen.contains(&"reentrant-from-classify"), "reentrant classify message must be delivered: {seen:?}");
   assert_eq!(seen.len(), 2, "expected exactly 2 delivered messages: {seen:?}");
+}
+
+/// With a bounded queue that spilled gathered messages into overflow, an
+/// intervening self-send after dequeuing the first message must not leapfrog
+/// older gathered overflow entries.
+#[test]
+fn gather_overflow_preserves_fifo_order_across_intervening_self_send() {
+  let system = calling_system("CallingPerThreadOverflowFifo");
+  let sender = system.dead_letters();
+  let current_key = AllocArc::new(AtomicUsize::new(1));
+  let key_fn_ref = AllocArc::clone(&current_key);
+  let locks = SpinLockFactory;
+
+  // Capacity 1: A in own, B gathered into overflow. Dequeue A, self-send C:
+  // B spills into own first, C is refused (capacity 1), and next dequeue yields B.
+  let make_cap1 = || -> Arc<dyn MessageQueue> {
+    Arc::from(Box::new(BoundedQueue::new(1, &SpinLockFactory)) as Box<dyn MessageQueue>)
+  };
+  let cap1 = CallingThreadQueue::with_initial(
+    make_cap1(),
+    Box::new(make_cap1),
+    Arc::from(Box::new(move || key_fn_ref.load(Ordering::Relaxed)) as Box<dyn Fn() -> usize + Send + Sync>),
+    &locks,
+  );
+  current_key.store(1, Ordering::Relaxed);
+  assert!(cap1.enqueue(Envelope::new(sender.clone(), Message::new("A"), sender.clone())).is_ok());
+  current_key.store(2, Ordering::Relaxed);
+  assert!(cap1.enqueue(Envelope::new(sender.clone(), Message::new("B"), sender.clone())).is_ok());
+  current_key.store(1, Ordering::Relaxed);
+  cap1.gather_other_threads();
+
+  let first = cap1.dequeue().expect("dequeue A");
+  assert_eq!(*first.message().downcast_ref::<&'static str>().unwrap(), "A");
+  assert!(
+    cap1.enqueue(Envelope::new(sender.clone(), Message::new("C"), sender.clone())).is_err(),
+    "C must not leapfrog older overflow B when capacity is 1"
+  );
+  let second = cap1.dequeue().expect("dequeue B before any later self-send");
+  assert_eq!(*second.message().downcast_ref::<&'static str>().unwrap(), "B");
+  assert!(!cap1.has_messages());
+
+  // Capacity 2: A, B in own; C gathered into overflow. Dequeue A and B, then
+  // self-send D: C spills into own ahead of D, preserving A, B, C, D order.
+  let key_fn_ref2 = AllocArc::clone(&current_key);
+  let make_cap2 = || -> Arc<dyn MessageQueue> {
+    Arc::from(Box::new(BoundedQueue::new(2, &SpinLockFactory)) as Box<dyn MessageQueue>)
+  };
+  let cap2 = CallingThreadQueue::with_initial(
+    make_cap2(),
+    Box::new(make_cap2),
+    Arc::from(Box::new(move || key_fn_ref2.load(Ordering::Relaxed)) as Box<dyn Fn() -> usize + Send + Sync>),
+    &locks,
+  );
+  current_key.store(1, Ordering::Relaxed);
+  assert!(cap2.enqueue(Envelope::new(sender.clone(), Message::new("A"), sender.clone())).is_ok());
+  assert!(cap2.enqueue(Envelope::new(sender.clone(), Message::new("B"), sender.clone())).is_ok());
+  current_key.store(2, Ordering::Relaxed);
+  assert!(cap2.enqueue(Envelope::new(sender.clone(), Message::new("C"), sender.clone())).is_ok());
+  current_key.store(1, Ordering::Relaxed);
+  cap2.gather_other_threads();
+
+  assert_eq!(*cap2.dequeue().unwrap().message().downcast_ref::<&'static str>().unwrap(), "A");
+  assert_eq!(*cap2.dequeue().unwrap().message().downcast_ref::<&'static str>().unwrap(), "B");
+  assert!(cap2.enqueue(Envelope::new(sender.clone(), Message::new("D"), sender)).is_ok());
+  assert_eq!(*cap2.dequeue().unwrap().message().downcast_ref::<&'static str>().unwrap(), "C");
+  assert_eq!(*cap2.dequeue().unwrap().message().downcast_ref::<&'static str>().unwrap(), "D");
+  assert!(!cap2.has_messages());
 }

@@ -142,18 +142,22 @@ module calling_thread_per_thread_queue_impl {
     seen' = seen,
   }
 
+  action sendWhileSuspendedT1: bool = sendWhileSuspended(1)
+
+  action sendWhileSuspendedT2: bool = sendWhileSuspended(2)
+
   action step = any {
     t1StartSend,
     t2SendWhileT1Runs,
     t1Finish,
     suspendActor,
-    sendWhileSuspended(1),
-    sendWhileSuspended(2),
+    sendWhileSuspendedT1,
+    sendWhileSuspendedT2,
     resumeOnT1,
     idle,
   }
 
-  invariant contractKept = contract::contractHolds(seen)
+  val contractKept = contract::contractHolds(seen)
   val neverReturnsEarly = not(s.t2ReturnedEarly)
   val invariant = all {
     contractKept,
