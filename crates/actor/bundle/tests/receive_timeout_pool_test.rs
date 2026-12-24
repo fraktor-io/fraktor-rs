@@ -365,10 +365,12 @@ fn a_stopped_actor_gets_no_receive_timeout() {
   assert!(dead_received.try_recv().is_err());
 }
 
-/// The scheduler's thread looks at the deadlines, so it must not run an actor
-/// that runs on whatever thread sends to it.
+/// An idle actor of a calling-thread dispatcher gets its receive timeout on the
+/// scheduler's timer thread when its deadline comes, though nobody drives the
+/// system (`ReceiveTimeout.scala:74-78`, `LightArrayRevolverScheduler.scala:403-414`,
+/// `CallingThreadDispatcher.scala:248`, #2519).
 #[test]
-fn an_actor_of_a_calling_thread_dispatcher_does_not_run_on_the_schedulers_thread() {
+fn an_idle_actor_of_a_calling_thread_dispatcher_gets_its_receive_timeout() {
   let threads = NonZeroUsize::new(2).expect("two threads");
   let calling = DispatcherConfig { id: CALLING_THREAD_DISPATCHER_ID.to_string(), kind: DispatcherKind::CallingThread };
   let dispatchers = Dispatchers::with_defaults().with_config_if_absent(calling).with_executor(
@@ -381,17 +383,8 @@ fn an_actor_of_a_calling_thread_dispatcher_does_not_run_on_the_schedulers_thread
   let (props, received, _) = told_props();
   let actor = system.actor_of(props.with_dispatcher(CALLING_THREAD_DISPATCHER_ID));
   system.run_until_idle();
-  // Leaves a booked look that has nothing to send and comes after the deadline
-  // of the calling-thread actor.
-  in_time(|| {
-    let (looked_at, _) = told(&mut system);
-    set(&system, &looked_at, TIMEOUT * 3);
-    turn_off(&system, &looked_at);
-    (since_set(&system, &looked_at) < TIMEOUT).then_some(())
-  });
   set(&system, &actor, TIMEOUT);
 
-  assert!(stays_quiet(&received), "nobody drives the system");
-  system.run_until_idle();
   assert_eq!(wait(&received).0, TIMEOUT);
+  assert!(stays_quiet(&received));
 }

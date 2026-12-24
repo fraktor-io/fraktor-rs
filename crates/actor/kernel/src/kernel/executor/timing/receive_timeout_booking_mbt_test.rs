@@ -371,7 +371,8 @@ impl Actor for Waiting {
   }
 }
 
-/// Starts a system whose `dispatchers` give their tasks to threads of `stage`.
+/// Starts a system whose `dispatchers` give their tasks to threads of `stage`,
+/// plus an optional calling-thread dispatcher.
 pub(super) fn staged_system(name: &str, stage: &StdArc<Stage>, dispatchers: &[(&str, usize)]) -> ActorSystem {
   let mut configured = Dispatchers::with_defaults();
   for &(id, thread) in dispatchers {
@@ -379,6 +380,22 @@ pub(super) fn staged_system(name: &str, stage: &StdArc<Stage>, dispatchers: &[(&
     configured = configured.with_executor(id, Arc::new(executor), Throughput::new(5));
   }
   // The start of the system asks any other logger, and no thread has a turn yet.
+  let loggers = LoggersSetup::defaults().with_loggers(Vec::from([LoggerSpec::standard_out_logger()]));
+  let signals = DispatcherPrerequisites::new(Arc::new(StageSignals(StdArc::clone(stage))));
+  let setup = ActorSystemSetup::empty().with_setup(signals).with_setup(configured).with_setup(loggers);
+  let boundary = StageBoundary { mailbox: ChannelBoundary::new(), stage: StdArc::clone(stage) };
+  ActorSystem::with_setup(name, Arc::new(boundary), setup)
+}
+
+/// Starts a staged system with a calling-thread dispatcher `calling_id` and a
+/// self-driving scheduler controlled by `stage`.
+pub(super) fn staged_calling_system(name: &str, stage: &StdArc<Stage>, calling_id: &str) -> ActorSystem {
+  use alloc::string::String;
+
+  use crate::kernel::dispatch::{DispatcherConfig, DispatcherKind};
+
+  let configured = Dispatchers::with_defaults()
+    .with_config_if_absent(DispatcherConfig { id: String::from(calling_id), kind: DispatcherKind::CallingThread });
   let loggers = LoggersSetup::defaults().with_loggers(Vec::from([LoggerSpec::standard_out_logger()]));
   let signals = DispatcherPrerequisites::new(Arc::new(StageSignals(StdArc::clone(stage))));
   let setup = ActorSystemSetup::empty().with_setup(signals).with_setup(configured).with_setup(loggers);
