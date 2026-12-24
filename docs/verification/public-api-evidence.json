@@ -1522,6 +1522,12 @@
     ],
     "scope": "別の終了メッセージで登録したとき、失敗文に利用者が指定する表現を出す。"
   },
+  "last-messages": {
+    "quint": [
+      "crates/actor/bundle/specs/last_messages.qnt#invariant"
+    ],
+    "scope": "Actor::post_stop_with_context runs during actor stop (stop, PoisonPill, Kill, system terminate, and stop-and-reply) with the actor context lent out before function references are stopped and watchers receive Terminated. Verified by Quint invariant checking in last_messages.qnt (with quint-connect replay in last_messages_mbt_test.rs)."
+  },
   "lend-cell": {
     "mbt": [
       "lend-cell"
