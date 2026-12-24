@@ -496,7 +496,7 @@ fn refused_expiry_does_not_clear_watchers_or_wedge_later_reply() {
   TemporaryReply::route_system_message(
     Some(&reply),
     SystemMessage::Watch { watchee: address.clone(), watcher },
-    address.clone(),
+    address,
   );
 
   // Mark system terminated in the ask lifecycle so expiry is refused.

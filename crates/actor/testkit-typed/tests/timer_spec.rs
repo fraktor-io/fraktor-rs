@@ -472,9 +472,8 @@ fn discards_timer_msg_when_with_timers_block_throws() {
 // TimerSchedulerImpl.scala:163-188: discarded timer messages emit debug logs.
 #[test]
 fn logs_debug_when_discarding_removed_and_old_generation_timers() {
-  let kit = ActorTestKit::new("TimerSpecDiscardDebugLogs");
+  let (kit, clock) = SchedulerClock::kit("TimerSpecDiscardDebugLogs");
   kit.system().classic().event_stream().set_log_level(LogLevel::Debug);
-  let clock = SchedulerClock::install(&kit);
   let probe = kit.create_test_probe::<Event>();
   let monitor = probe.actor_ref().clone();
 

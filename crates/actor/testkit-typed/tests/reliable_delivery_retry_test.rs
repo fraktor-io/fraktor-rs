@@ -30,7 +30,10 @@ use std::{
 };
 
 use fraktor_actor_kernel::kernel::actor::{
-  actor_path::ActorPath, actor_ref::ActorRef as ClassicActorRef, error::IllegalArgumentException,
+  actor_path::ActorPath,
+  actor_ref::ActorRef as ClassicActorRef,
+  error::IllegalArgumentException,
+  setup::{ActorSystemSetup, ClockSetup},
 };
 use fraktor_actor_port::{scheduler::TickOutcome, Clock};
 use fraktor_actor_typed::{
@@ -62,10 +65,10 @@ impl Clock for ManualClock {
 }
 
 impl ManualClock {
-  fn install(kit: &ActorTestKit) -> Arc<Self> {
+  fn kit(name: &str) -> (ActorTestKit, Arc<Self>) {
     let clock = Arc::new(Self::default());
-    kit.system().classic().set_clock(clock.clone());
-    clock
+    let setup = ActorSystemSetup::empty().with_setup(ClockSetup::new(clock.clone()));
+    (ActorTestKit::with_setup(name, setup), clock)
   }
 
   fn elapse(&self, kit: &ActorTestKit, mut remaining: Duration) {
@@ -121,8 +124,7 @@ fn spawn_counting_proxy<M: Clone + Send + Sync + 'static>(
 // ResendFirst timer resends it until confirmed.
 #[test]
 fn recovers_lost_first_message_via_resend_first_timer() {
-  let mut kit = ActorTestKit::new("ReliableDeliveryLostFirst");
-  let clock = ManualClock::install(&kit);
+  let (mut kit, clock) = ManualClock::kit("ReliableDeliveryLostFirst");
   let requests = kit.create_test_probe::<RequestNext<u64>>();
   let deliveries = kit.create_test_probe::<Delivery<u64>>();
 
@@ -150,8 +152,7 @@ fn recovers_lost_first_message_via_resend_first_timer() {
 // causes a gap when the following message arrives; consumer sends Resend(expected).
 #[test]
 fn recovers_lost_middle_message_via_gap_detection_and_resend() {
-  let mut kit = ActorTestKit::new("ReliableDeliveryGapResend");
-  let _clock = ManualClock::install(&kit);
+  let (mut kit, _clock) = ManualClock::kit("ReliableDeliveryGapResend");
   let requests = kit.create_test_probe::<RequestNext<u64>>();
   let deliveries = kit.create_test_probe::<Delivery<u64>>();
 
@@ -190,8 +191,7 @@ fn recovers_lost_middle_message_via_gap_detection_and_resend() {
 // Request(via_timeout = true) and producer resends unconfirmed messages.
 #[test]
 fn recovers_lost_last_message_via_consumer_retry_timer() {
-  let mut kit = ActorTestKit::new("ReliableDeliveryLostLast");
-  let clock = ManualClock::install(&kit);
+  let (mut kit, clock) = ManualClock::kit("ReliableDeliveryLostLast");
   let requests = kit.create_test_probe::<RequestNext<u64>>();
   let deliveries = kit.create_test_probe::<Delivery<u64>>();
 
@@ -227,8 +227,7 @@ fn recovers_lost_last_message_via_consumer_retry_timer() {
 // consumer Retry timer resends RegisterConsumer until producer sends first message.
 #[test]
 fn recovers_lost_register_consumer_via_consumer_retry_timer() {
-  let mut kit = ActorTestKit::new("ReliableDeliveryLostRegister");
-  let clock = ManualClock::install(&kit);
+  let (mut kit, clock) = ManualClock::kit("ReliableDeliveryLostRegister");
   let requests = kit.create_test_probe::<RequestNext<u64>>();
   let deliveries = kit.create_test_probe::<Delivery<u64>>();
 
@@ -268,8 +267,7 @@ fn recovers_lost_register_consumer_via_consumer_retry_timer() {
 // receives only the first unconfirmed message until it confirms that message.
 #[test]
 fn new_registration_sends_only_first_unconfirmed_until_confirmed() {
-  let mut kit = ActorTestKit::new("ReliableDeliveryInitialSingleSend");
-  let _clock = ManualClock::install(&kit);
+  let (mut kit, _clock) = ManualClock::kit("ReliableDeliveryInitialSingleSend");
   let requests = kit.create_test_probe::<RequestNext<u64>>();
   let first_deliveries = kit.create_test_probe::<Delivery<u64>>();
 
@@ -314,8 +312,7 @@ fn new_registration_sends_only_first_unconfirmed_until_confirmed() {
 // to the new consumer.
 #[test]
 fn late_confirmation_from_replaced_consumer_does_not_stop_delivery() {
-  let mut kit = ActorTestKit::new("ReliableDeliveryLateConfirmPreservesUnconfirmed");
-  let _clock = ManualClock::install(&kit);
+  let (mut kit, _clock) = ManualClock::kit("ReliableDeliveryLateConfirmPreservesUnconfirmed");
   let requests = kit.create_test_probe::<RequestNext<u64>>();
   let old_deliveries = kit.create_test_probe::<Delivery<u64>>();
 
@@ -366,8 +363,7 @@ fn late_confirmation_from_replaced_consumer_does_not_stop_delivery() {
 // control window; messages beyond the cap are dropped and recovered via resend.
 #[test]
 fn stash_is_bounded_by_flow_control_window_and_recovers() {
-  let mut kit = ActorTestKit::new("ReliableDeliveryBoundedStash");
-  let clock = ManualClock::install(&kit);
+  let (mut kit, clock) = ManualClock::kit("ReliableDeliveryBoundedStash");
   let requests = kit.create_test_probe::<RequestNext<u64>>();
   let deliveries = kit.create_test_probe::<Delivery<u64>>();
 
@@ -402,8 +398,7 @@ fn stash_is_bounded_by_flow_control_window_and_recovers() {
 // trigger a resend storm for already-confirmed messages.
 #[test]
 fn idle_consumer_retry_does_not_resend_confirmed_message() {
-  let mut kit = ActorTestKit::new("ReliableDeliveryIdleRetryNoStorm");
-  let clock = ManualClock::install(&kit);
+  let (mut kit, clock) = ManualClock::kit("ReliableDeliveryIdleRetryNoStorm");
   let requests = kit.create_test_probe::<RequestNext<u64>>();
   let deliveries = kit.create_test_probe::<Delivery<u64>>();
 
@@ -439,8 +434,7 @@ fn idle_consumer_retry_does_not_resend_confirmed_message() {
 #[test]
 fn supervised_consumer_restart_with_same_actor_ref_resumes_delivery() {
   const REMOTE: &str = "pekko://other@127.0.0.1:2552/user/consumer";
-  let mut kit = ActorTestKit::new("ReliableDeliverySupervisedRestartSameRef");
-  let _clock = ManualClock::install(&kit);
+  let (mut kit, _clock) = ManualClock::kit("ReliableDeliverySupervisedRestartSameRef");
   let requests = kit.create_test_probe::<RequestNext<u64>>();
   let deliveries = kit.create_test_probe::<Delivery<u64>>();
 
@@ -587,8 +581,7 @@ struct RetrySession {
 
 impl RetrySession {
   fn new() -> Self {
-    let kit = ActorTestKit::new("ReliableDeliveryRetryMbt");
-    let clock = ManualClock::install(&kit);
+    let (kit, clock) = ManualClock::kit("ReliableDeliveryRetryMbt");
     let requests = kit.create_test_probe::<RequestNext<u64>>();
     let deliveries = kit.create_test_probe::<Delivery<u64>>();
     let producer = kit.spawn(ProducerController::with_resend_first_interval("p", RESEND_FIRST));

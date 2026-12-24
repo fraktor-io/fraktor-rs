@@ -7,11 +7,11 @@ quint:
   specs:
     - spec: crates/actor/bundle/specs/ask_start.qnt
       model_internal: [init, step, idle]
-    - spec: crates/actor/bundle/specs/ask_pipe_timeout.qnt
+    - spec: crates/actor/bundle/specs/interface/ask_pipe_timeout_contract.qnt
       model_internal: [init, step, idle]
-    - spec: crates/actor/bundle/specs/actor_selection_ask.qnt
+    - spec: crates/actor/bundle/specs/interface/actor_selection_ask_contract.qnt
       model_internal: [init, step, idle]
-    - spec: crates/actor/bundle/specs/temporary_reply.qnt
+    - spec: crates/actor/bundle/specs/interface/temporary_reply_contract.qnt
       model_internal: [init, step, idle]
     - spec: crates/actor/bundle/specs/pipe_to_and_forward.qnt
       model_internal: [init, step, idle]
@@ -122,40 +122,40 @@ scenarios:
     quint_runs:
       - ask_start::selectionPositiveRepliedTest
       # ActorSelection モデルは resolveOne の識別結果と Fraktor の時計差し替え時の挙動も検証する。
-      - actor_selection_ask::repliesAcrossClockReplacementTest
-      - actor_selection_ask::identifyAfterZeroWaitTest
-      - actor_selection_ask::timedAskDeadlineExpiredTest
-      - actor_selection_ask::resolveMissingActorNotFoundTest
-    quint_invariants: [ask_start::invariant, actor_selection_ask::invariant]
+      - actor_selection_ask_contract::repliesAcrossClockReplacementTest
+      - actor_selection_ask_contract::identifyAfterZeroWaitTest
+      - actor_selection_ask_contract::timedAskDeadlineExpiredTest
+      - actor_selection_ask_contract::resolveMissingActorNotFoundTest
+    quint_invariants: [ask_start::invariant, actor_selection_ask_contract::invariant]
     quint_actions:
       - ask_start::selectPositive
       - ask_start::reply
-      - actor_selection_ask::askTimed
-      - actor_selection_ask::askTimedShort
-      - actor_selection_ask::askUntimed
-      - actor_selection_ask::resolve
-      - actor_selection_ask::resolveMissing
-      - actor_selection_ask::replaceClock
-      - actor_selection_ask::replyUntimed
-      - actor_selection_ask::pollTimed
-      - actor_selection_ask::replyTimed
-      - actor_selection_ask::expireTimed
-      - actor_selection_ask::pollResolve
-      - actor_selection_ask::deliverIdentify
+      - actor_selection_ask_contract::askTimed
+      - actor_selection_ask_contract::askTimedShort
+      - actor_selection_ask_contract::askUntimed
+      - actor_selection_ask_contract::resolve
+      - actor_selection_ask_contract::resolveMissing
+      - actor_selection_ask_contract::advanceClock
+      - actor_selection_ask_contract::replyUntimed
+      - actor_selection_ask_contract::pollTimed
+      - actor_selection_ask_contract::replyTimed
+      - actor_selection_ask_contract::expireTimed
+      - actor_selection_ask_contract::pollResolve
+      - actor_selection_ask_contract::deliverIdentify
     # ask-start は selectionPositiveRepliedTest、actor-selection-ask は
     # repliesAcrossClockReplacementTest の登録。残り3本の再生関数は下に直接記す。
     mbt_replays: [mbt-replays/ask-start.json, mbt-replays/actor-selection-ask.json]
     rust_tests:
-      # actor_selection_ask::identifyAfterZeroWaitTest
+      # actor_selection_ask_contract::identifyAfterZeroWaitTest
       # Rust 対照 resolved-before-identify はこの run の PollResolve で発散する。
       - crates/actor/bundle/tests/actor_selection_ask_mbt.rs::identify_after_zero_wait
-      # actor_selection_ask::timedAskDeadlineExpiredTest
+      # actor_selection_ask_contract::timedAskDeadlineExpiredTest
       - crates/actor/bundle/tests/actor_selection_ask_mbt.rs::timed_ask_deadline_expired
-      # actor_selection_ask::resolveMissingActorNotFoundTest
+      # actor_selection_ask_contract::resolveMissingActorNotFoundTest
       - crates/actor/bundle/tests/actor_selection_ask_mbt.rs::resolve_missing_actor_not_found
       - crates/actor/bundle/tests/ask_spec.rs::work_for_actor_selection
-      - crates/actor/bundle/tests/actor_selection_ask_spec.rs::selection_ask_keeps_each_reply_address_across_clock_replacement
-      - crates/actor/bundle/tests/actor_selection_ask_spec.rs::resolve_one_completes_identify_queued_before_clock_replacement
+      - crates/actor/bundle/tests/actor_selection_ask_spec.rs::selection_ask_keeps_each_reply_address_across_actor_clock_advance
+      - crates/actor/bundle/tests/actor_selection_ask_spec.rs::resolve_one_completes_identify_queued_before_actor_clock_advance
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/pattern/AskSupport.scala:455-466
       - actor-tests/src/test/scala/org/apache/pekko/pattern/AskSpec.scala:128-136
@@ -202,23 +202,23 @@ scenarios:
       - actor-tests/src/test/scala/org/apache/pekko/pattern/AskSpec.scala:153-225
   SCN-ASK-009:
     quint_runs:
-      - temporary_reply::askStopFromSystemTest
-      - temporary_reply::askStopFromContextTest
-      - temporary_reply::askStopAfterReplyTest
-      - temporary_reply::askUnwatchBeforeStopTest
-      - temporary_reply::askReplyFailureTest
+      - temporary_reply_contract::askStopFromSystemTest
+      - temporary_reply_contract::askStopFromContextTest
+      - temporary_reply_contract::askStopAfterReplyTest
+      - temporary_reply_contract::askUnwatchBeforeStopTest
+      - temporary_reply_contract::askReplyFailureTest
     quint_invariants:
-      - temporary_reply::timerInvariant
-      - temporary_reply::transitionInvariant
-      - temporary_reply::noticeInvariant
-      - temporary_reply::systemInvariant
+      - temporary_reply_contract::timerInvariant
+      - temporary_reply_contract::transitionInvariant
+      - temporary_reply_contract::noticeInvariant
+      - temporary_reply_contract::systemInvariant
     quint_actions:
-      - temporary_reply::watch
-      - temporary_reply::unwatch
-      - temporary_reply::reply
-      - temporary_reply::replyFailure
-      - temporary_reply::stopFromSystem
-      - temporary_reply::stopFromContext
+      - temporary_reply_contract::watch
+      - temporary_reply_contract::unwatch
+      - temporary_reply_contract::reply
+      - temporary_reply_contract::replyFailure
+      - temporary_reply_contract::stopFromSystem
+      - temporary_reply_contract::stopFromContext
     mbt_replays: [mbt-replays/temporary-reply-ask-stop.json]
     rust_tests:
       - crates/actor/bundle/tests/ask_spec.rs::allow_watching_the_promise_actor_and_send_terminated_when_completes
@@ -227,12 +227,12 @@ scenarios:
       - actor-tests/src/test/scala/org/apache/pekko/pattern/AskSpec.scala:227-246
   SCN-ASK-010:
     quint_runs:
-      - temporary_reply::askReplyAfterReplyTest
-      - temporary_reply::askReplyFailureAfterReplyTest
+      - temporary_reply_contract::askReplyAfterReplyTest
+      - temporary_reply_contract::askReplyFailureAfterReplyTest
     quint_invariants:
-      - temporary_reply::askDeadLetterInvariant
-      - temporary_reply::transitionInvariant
-    quint_actions: [temporary_reply::reply, temporary_reply::replyFailure]
+      - temporary_reply_contract::askDeadLetterInvariant
+      - temporary_reply_contract::transitionInvariant
+    quint_actions: [temporary_reply_contract::reply, temporary_reply_contract::replyFailure]
     mbt_replays: [mbt-replays/temporary-reply-ask-stop.json]
     rust_tests:
       - crates/actor/bundle/tests/ask_reply_after_end_test.rs::a_message_to_the_address_of_an_answered_ask_goes_to_dead_letters_once
@@ -240,9 +240,9 @@ scenarios:
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/pattern/AskSupport.scala:615-630
   SCN-ASK-011:
-    quint_runs: [temporary_reply::askStopAfterReplyTest]
-    quint_invariants: [temporary_reply::noticeInvariant, temporary_reply::transitionInvariant]
-    quint_actions: [temporary_reply::watch, temporary_reply::reply, temporary_reply::stopFromContext, temporary_reply::stopFromSystem]
+    quint_runs: [temporary_reply_contract::askStopAfterReplyTest]
+    quint_invariants: [temporary_reply_contract::noticeInvariant, temporary_reply_contract::transitionInvariant]
+    quint_actions: [temporary_reply_contract::watch, temporary_reply_contract::reply, temporary_reply_contract::stopFromContext, temporary_reply_contract::stopFromSystem]
     mbt_replays: [mbt-replays/temporary-reply-ask-stop.json]
     # Normal ask MBT replay (AskFixture / askStopAfterReplyTest) fixes deadline and timer_key at 0
     # and directly observes watcher notices transitioning 0 -> 1 on Reply (rejected by
@@ -257,23 +257,23 @@ scenarios:
       - actor/src/main/scala/org/apache/pekko/pattern/AskSupport.scala:742-745
   SCN-ASK-012:
     quint_runs:
-      - ask_pipe_timeout::pipeThenExpireTest
-      - ask_pipe_timeout::expireThenPipeTest
-      - ask_pipe_timeout::pipeThenLookThenDispatchTest
-      - ask_pipe_timeout::lookThenPipeThenDispatchTest
-      - ask_pipe_timeout::replyThenExpireTest
-      - ask_pipe_timeout::expireThenReplyTest
-      - ask_pipe_timeout::pipeThenFailTest
-      - ask_pipe_timeout::failThenPipeTest
-    quint_invariants: [ask_pipe_timeout::deliveryConsistency]
+      - ask_pipe_timeout_contract::pipeThenExpireTest
+      - ask_pipe_timeout_contract::expireThenPipeTest
+      - ask_pipe_timeout_contract::pipeThenLookThenDispatchTest
+      - ask_pipe_timeout_contract::lookThenPipeThenDispatchTest
+      - ask_pipe_timeout_contract::replyThenExpireTest
+      - ask_pipe_timeout_contract::expireThenReplyTest
+      - ask_pipe_timeout_contract::pipeThenFailTest
+      - ask_pipe_timeout_contract::failThenPipeTest
+    quint_invariants: [ask_pipe_timeout_contract::deliveryConsistency]
     quint_actions:
-      - ask_pipe_timeout::pipeFirst
-      - ask_pipe_timeout::pipeSecond
-      - ask_pipe_timeout::reply
-      - ask_pipe_timeout::failReply
-      - ask_pipe_timeout::expire
-      - ask_pipe_timeout::look
-      - ask_pipe_timeout::dispatch
+      - ask_pipe_timeout_contract::pipeFirst
+      - ask_pipe_timeout_contract::pipeSecond
+      - ask_pipe_timeout_contract::reply
+      - ask_pipe_timeout_contract::failReply
+      - ask_pipe_timeout_contract::expire
+      - ask_pipe_timeout_contract::look
+      - ask_pipe_timeout_contract::dispatch
     mbt_replays: [mbt-replays/ask-pipe-timeout.json]
     rust_tests:
       - crates/actor/bundle/tests/actor_status_ask_spec.rs::pipe_to_sends_status_failure_when_the_ask_expires
@@ -284,19 +284,19 @@ scenarios:
       - actor/src/main/scala/org/apache/pekko/pattern/PipeToSupport.scala:31-36
   SCN-ASK-013:
     quint_runs:
-      - ask_pipe_timeout::terminateThenExpireTest
-      - ask_pipe_timeout::expireThenTerminateTest
-      - ask_pipe_timeout::terminateThenFailTest
+      - ask_pipe_timeout_contract::terminateThenExpireTest
+      - ask_pipe_timeout_contract::expireThenTerminateTest
+      - ask_pipe_timeout_contract::terminateThenFailTest
     quint_invariants:
-      - ask_pipe_timeout::deliveryConsistency
-      - ask_pipe_timeout::noExpiryAfterTermination
+      - ask_pipe_timeout_contract::deliveryConsistency
+      - ask_pipe_timeout_contract::noExpiryAfterTermination
     quint_actions:
-      - ask_pipe_timeout::pipeFirst
-      - ask_pipe_timeout::pipeSecond
-      - ask_pipe_timeout::reply
-      - ask_pipe_timeout::failReply
-      - ask_pipe_timeout::expire
-      - ask_pipe_timeout::terminate
+      - ask_pipe_timeout_contract::pipeFirst
+      - ask_pipe_timeout_contract::pipeSecond
+      - ask_pipe_timeout_contract::reply
+      - ask_pipe_timeout_contract::failReply
+      - ask_pipe_timeout_contract::expire
+      - ask_pipe_timeout_contract::terminate
     mbt_replays: [mbt-replays/ask-pipe-timeout.json]
     # termination-keeps-deadline は terminateThenExpireTest を変異させる Rust 再生で、
     # Expire の失敗配送数が変異側の (1, 0) と Rust 側の (0, 0) で異なることを検出する。
@@ -392,19 +392,15 @@ scenarios:
       - actor-tests/src/test/scala/org/apache/pekko/actor/ForwardActorSpec.scala:45-60
   SCN-ASK-018:
     quint_runs:
-      - temporary_reply::clockExpiresTest
-      - temporary_reply::clockCancelsTest
-      - temporary_reply::replyAtDeadlineTest
-      - temporary_reply::stopFromSystemTest
-      - temporary_reply::stopFromContextTest
-      - temporary_reply::stopReplyWithoutWatcherTest
-      - temporary_reply::stopReplyAfterTimeoutTest
-      - temporary_reply::gatherReplyFailureTest
-    quint_invariants: [temporary_reply::timerInvariant, temporary_reply::transitionInvariant]
-    quint_actions: [temporary_reply::replaceClock, temporary_reply::advance, temporary_reply::reply, temporary_reply::replyAt, temporary_reply::replyFailure, temporary_reply::stopFromSystem, temporary_reply::stopFromContext]
-    # clockCancelsTest は返信の前後の timerKey 1 → 0 を Rust の予約表と照合する。
+      - temporary_reply_contract::replyAtDeadlineTest
+      - temporary_reply_contract::stopFromSystemTest
+      - temporary_reply_contract::stopFromContextTest
+      - temporary_reply_contract::stopReplyWithoutWatcherTest
+      - temporary_reply_contract::stopReplyAfterTimeoutTest
+      - temporary_reply_contract::gatherReplyFailureTest
+    quint_invariants: [temporary_reply_contract::timerInvariant, temporary_reply_contract::transitionInvariant]
+    quint_actions: [temporary_reply_contract::advance, temporary_reply_contract::reply, temporary_reply_contract::replyAt, temporary_reply_contract::replyFailure, temporary_reply_contract::stopFromSystem, temporary_reply_contract::stopFromContext]
     mbt_replays:
-      - mbt-replays/temporary-reply-clock-rebase.json
       - mbt-replays/temporary-reply-stop.json
       - mbt-replays/temporary-reply-death-watch.json
     pekko_sources:
@@ -412,12 +408,12 @@ scenarios:
       - actor/src/main/scala/org/apache/pekko/pattern/AskSupport.scala:742-745
   SCN-ASK-019:
     quint_runs:
-      - temporary_reply::raceSecondRouteeWinsTest
-      - temporary_reply::raceFirstRouteeWinsLoserExpiresTest
-      - temporary_reply::raceBothExpireTest
-      - temporary_reply::raceStopFirstRouteeBlocksSecondTest
-    quint_invariants: [temporary_reply::raceInvariant, temporary_reply::gatherDeadLetterInvariant]
-    quint_actions: [temporary_reply::replyFrom, temporary_reply::stopRoutee, temporary_reply::advance]
+      - temporary_reply_contract::raceSecondRouteeWinsTest
+      - temporary_reply_contract::raceFirstRouteeWinsLoserExpiresTest
+      - temporary_reply_contract::raceBothExpireTest
+      - temporary_reply_contract::raceStopFirstRouteeBlocksSecondTest
+    quint_invariants: [temporary_reply_contract::raceInvariant, temporary_reply_contract::gatherDeadLetterInvariant]
+    quint_actions: [temporary_reply_contract::replyFrom, temporary_reply_contract::stopRoutee, temporary_reply_contract::advance]
     mbt_replays: [mbt-replays/temporary-reply-race.json]
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/routing/ScatterGatherFirstCompleted.scala:65-75
@@ -434,22 +430,22 @@ scenarios:
       - actor/src/main/scala/org/apache/pekko/routing/ScatterGatherFirstCompleted.scala:59-64
   SCN-ASK-021:
     quint_runs:
-      - temporary_reply::watchReplyTest
-      - temporary_reply::watchTimeoutTest
-      - temporary_reply::unwatchBeforeTimeoutTest
-      - temporary_reply::unwatchBeforeReplyTest
-    quint_invariants: [temporary_reply::noticeInvariant]
-    quint_actions: [temporary_reply::watch, temporary_reply::unwatch, temporary_reply::reply, temporary_reply::advance, temporary_reply::replaceClock]
+      - temporary_reply_contract::watchReplyTest
+      - temporary_reply_contract::watchTimeoutTest
+      - temporary_reply_contract::unwatchBeforeTimeoutTest
+      - temporary_reply_contract::unwatchBeforeReplyTest
+    quint_invariants: [temporary_reply_contract::noticeInvariant]
+    quint_actions: [temporary_reply_contract::watch, temporary_reply_contract::unwatch, temporary_reply_contract::reply, temporary_reply_contract::advance]
     mbt_replays: [mbt-replays/temporary-reply-death-watch.json]
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/pattern/AskSupport.scala:632-644
       - actor/src/main/scala/org/apache/pekko/pattern/AskSupport.scala:654-678
   SCN-ASK-022:
     quint_runs:
-      - temporary_reply::deadlineSystemEndsPendingTest
-      - temporary_reply::deadlineSystemAfterExpiryTest
-    quint_invariants: [temporary_reply::systemInvariant, temporary_reply::timerInvariant, temporary_reply::transitionInvariant]
-    quint_actions: [temporary_reply::terminateDeadlineSystem, temporary_reply::reply, temporary_reply::advance, temporary_reply::watch]
+      - temporary_reply_contract::deadlineSystemEndsPendingTest
+      - temporary_reply_contract::deadlineSystemAfterExpiryTest
+    quint_invariants: [temporary_reply_contract::systemInvariant, temporary_reply_contract::timerInvariant, temporary_reply_contract::transitionInvariant]
+    quint_actions: [temporary_reply_contract::terminateDeadlineSystem, temporary_reply_contract::reply, temporary_reply_contract::advance, temporary_reply_contract::watch]
     mbt_replays: [mbt-replays/temporary-reply-termination.json]
     # RemoteDeadline fixture は routee 側の予約表を読み、監視者と結果の受取先を集約側に残す。
     # Rust の deadline-system-keeps-deadline は deadlineSystemEndsPendingTest の
@@ -463,9 +459,9 @@ scenarios:
       - actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala:1193-1196
       - actor/src/main/scala/org/apache/pekko/actor/LightArrayRevolverScheduler.scala:199-209
   SCN-ASK-023:
-    quint_runs: [temporary_reply::onlySeveralRouteesTest, temporary_reply::onlyNoRouteeTest]
-    quint_invariants: [temporary_reply::timerInvariant, temporary_reply::transitionInvariant]
-    quint_actions: [temporary_reply::advance]
+    quint_runs: [temporary_reply_contract::onlySeveralRouteesTest, temporary_reply_contract::onlyNoRouteeTest]
+    quint_invariants: [temporary_reply_contract::timerInvariant, temporary_reply_contract::transitionInvariant]
+    quint_actions: [temporary_reply_contract::advance]
     mbt_replays: [mbt-replays/temporary-reply-no-routee.json]
     # Several または NoRoutee だけを含む非空リストでは期限予約も結果配送も0件のまま
     # 未完了を保ち、Pekko v2.0.0 に一致する。早期失敗と期限予約は負の対照で退ける。
@@ -473,11 +469,11 @@ scenarios:
       - actor/src/main/scala/org/apache/pekko/routing/ScatterGatherFirstCompleted.scala:65-75
   SCN-ASK-024:
     quint_runs:
-      - temporary_reply::terminateLeavesDeadlineTest
-      - temporary_reply::terminateThenReplyTest
-      - temporary_reply::terminateAfterReplyTest
-    quint_invariants: [temporary_reply::systemInvariant, temporary_reply::timerInvariant, temporary_reply::transitionInvariant]
-    quint_actions: [temporary_reply::terminate, temporary_reply::reply, temporary_reply::advance, temporary_reply::watch]
+      - temporary_reply_contract::terminateLeavesDeadlineTest
+      - temporary_reply_contract::terminateThenReplyTest
+      - temporary_reply_contract::terminateAfterReplyTest
+    quint_invariants: [temporary_reply_contract::systemInvariant, temporary_reply_contract::timerInvariant, temporary_reply_contract::transitionInvariant]
+    quint_actions: [temporary_reply_contract::terminate, temporary_reply_contract::reply, temporary_reply_contract::advance, temporary_reply_contract::watch]
     mbt_replays: [mbt-replays/temporary-reply-termination.json]
     # RemoteRoutee fixture は routee 側に依頼元と監視者を残す。
     # Rust の terminate-closes-address は terminateLeavesDeadlineTest の
@@ -678,135 +674,143 @@ negative_control_runs:
     ears_ids: [EARS-ASK-014]
     breaks: [pipe_to_and_forward::pipeSuccessDeliversValueAndSender]
     mbt_replays: [mbt-replays/pipe-to-and-forward-mutants.json]
-  actor_selection_ask::clockReplacementBugExpiresTimedAskTest:
+  actor_selection_ask_contract::clockReplacementBugExpiresTimedAskTest:
     ears_ids: [EARS-ASK-006]
     # Rust の clock-expires-the-ask は repliesAcrossClockReplacementTest の PollTimed で発散する。
-    breaks: [actor_selection_ask::invariant]
+    breaks: [actor_selection_ask_contract::invariant]
     mbt_replays: [mbt-replays/actor-selection-ask-mutants.json]
-  actor_selection_ask::sharedSenderBugBreaksInvariantTest:
+  actor_selection_ask_contract::sharedSenderBugBreaksInvariantTest:
     ears_ids: [EARS-ASK-006]
     # Rust の shared-sender は repliesAcrossClockReplacementTest の AskUntimed で発散する。
-    breaks: [actor_selection_ask::invariant]
+    breaks: [actor_selection_ask_contract::invariant]
     mbt_replays: [mbt-replays/actor-selection-ask-mutants.json]
-  actor_selection_ask::lateReplyAfterExpiryBugBreaksInvariantTest:
+  actor_selection_ask_contract::lateReplyAfterExpiryBugBreaksInvariantTest:
     ears_ids: [EARS-ASK-006]
-    breaks: [actor_selection_ask::invariant]
+    breaks: [actor_selection_ask_contract::invariant]
     mbt_excluded_reason: Quint のみ。Rust の変異4本は期限後の返信を変異させない。
-  actor_selection_ask::missingTargetBugIdentifiesTargetTest:
+  actor_selection_ask_contract::missingTargetBugIdentifiesTargetTest:
     ears_ids: [EARS-ASK-006]
-    breaks: [actor_selection_ask::invariant]
+    breaks: [actor_selection_ask_contract::invariant]
     mbt_excluded_reason: Quint のみ。Rust の変異4本は不在対象への誤同定を変異させない。
-  actor_selection_ask::missingTargetBugQueuesIdentifyTest:
+  actor_selection_ask_contract::missingTargetBugQueuesIdentifyTest:
     ears_ids: [EARS-ASK-006]
     # Rust の missing-identify-queued は resolveMissingActorNotFoundTest の ResolveMissing で発散する（#1748）。
-    breaks: [actor_selection_ask::invariant]
+    breaks: [actor_selection_ask_contract::invariant]
     mbt_replays: [mbt-replays/actor-selection-ask-mutants.json]
-  actor_selection_ask::liveTargetBugReturnsNotFoundTest:
+  actor_selection_ask_contract::liveTargetBugReturnsNotFoundTest:
     ears_ids: [EARS-ASK-006]
-    breaks: [actor_selection_ask::invariant]
+    breaks: [actor_selection_ask_contract::invariant]
     mbt_excluded_reason: Quint のみ。Rust の resolved-before-identify は配送前の成功を変異させる。生存対象の誤拒否は Quint のみ。
-  ask_pipe_timeout::doubleCompleteReplyViolatesInvariantTest:
+  ask_pipe_timeout_contract::doubleCompleteReplyViolatesInvariantTest:
     ears_ids: [EARS-ASK-012]
-    breaks: [ask_pipe_timeout::deliveryConsistency]
+    breaks: [ask_pipe_timeout_contract::deliveryConsistency]
     mbt_excluded_reason: Quint のみ。Rust の変異6本に応答の二重完了はない。
-  ask_pipe_timeout::replyAfterTimeoutViolatesInvariantTest:
+  ask_pipe_timeout_contract::replyAfterTimeoutViolatesInvariantTest:
     ears_ids: [EARS-ASK-012]
-    breaks: [ask_pipe_timeout::deliveryConsistency]
+    breaks: [ask_pipe_timeout_contract::deliveryConsistency]
     mbt_replays: [mbt-replays/ask-pipe-timeout-mutants.json]
-  ask_pipe_timeout::expireAfterFailViolatesInvariantTest:
+  ask_pipe_timeout_contract::expireAfterFailViolatesInvariantTest:
     ears_ids: [EARS-ASK-012]
-    breaks: [ask_pipe_timeout::deliveryConsistency]
+    breaks: [ask_pipe_timeout_contract::deliveryConsistency]
     mbt_excluded_reason: Quint のみ。Rust の expiry-after-reply-piped は成功応答後の変異。失敗応答後の発火は Quint のみ。
-  ask_pipe_timeout::failDropsPipedViolatesInvariantTest:
+  ask_pipe_timeout_contract::failDropsPipedViolatesInvariantTest:
     ears_ids: [EARS-ASK-012]
-    breaks: [ask_pipe_timeout::deliveryConsistency]
+    breaks: [ask_pipe_timeout_contract::deliveryConsistency]
     mbt_replays: [mbt-replays/ask-pipe-timeout-mutants.json]
-  ask_pipe_timeout::pipeAfterFailSilentViolatesInvariantTest:
+  ask_pipe_timeout_contract::pipeAfterFailSilentViolatesInvariantTest:
     ears_ids: [EARS-ASK-012]
-    breaks: [ask_pipe_timeout::deliveryConsistency]
+    breaks: [ask_pipe_timeout_contract::deliveryConsistency]
     mbt_excluded_reason: Quint のみ。Rust の pipe-after-expiry-silent は期限切れ後の変異。失敗応答後の配送欠落は Quint のみ。
-  ask_pipe_timeout::failDeliveredAsReplyViolatesInvariantTest:
+  ask_pipe_timeout_contract::failDeliveredAsReplyViolatesInvariantTest:
     ears_ids: [EARS-ASK-012]
-    breaks: [ask_pipe_timeout::deliveryConsistency]
+    breaks: [ask_pipe_timeout_contract::deliveryConsistency]
     mbt_excluded_reason: Quint のみ。Rust の変異6本に失敗応答を成功値として配送する変異はない。
-  ask_pipe_timeout::lookDeliversOnObserverViolatesInvariantTest:
+  ask_pipe_timeout_contract::lookDeliversOnObserverViolatesInvariantTest:
     ears_ids: [EARS-ASK-012]
-    breaks: [ask_pipe_timeout::deliveryConsistency]
+    breaks: [ask_pipe_timeout_contract::deliveryConsistency]
     mbt_replays: [mbt-replays/ask-pipe-timeout-mutants.json]
-  ask_pipe_timeout::expireAfterTerminateViolatesInvariantTest:
+  ask_pipe_timeout_contract::replyDeliversOnReplierViolatesInvariantTest:
+    ears_ids: [EARS-ASK-012]
+    breaks: [ask_pipe_timeout_contract::deliveryConsistency]
+    mbt_replays: [mbt-replays/ask-pipe-timeout-mutants.json]
+  ask_pipe_timeout_contract::pipeAfterReplyDeliversInlineViolatesInvariantTest:
+    ears_ids: [EARS-ASK-012]
+    breaks: [ask_pipe_timeout_contract::deliveryConsistency]
+    mbt_replays: [mbt-replays/ask-pipe-timeout-mutants.json]
+  ask_pipe_timeout_contract::expireAfterTerminateViolatesInvariantTest:
     ears_ids: [EARS-ASK-013]
     # Rust の termination-keeps-deadline は terminateThenExpireTest を変異させ、
     # Expire の失敗配送数が変異側の (1, 0) と Rust 側の (0, 0) で異なることを検出する。
-    breaks: [ask_pipe_timeout::noExpiryAfterTermination]
+    breaks: [ask_pipe_timeout_contract::noExpiryAfterTermination]
     mbt_replays: [mbt-replays/ask-pipe-timeout-mutants.json]
-  temporary_reply::bugDoubleReplyViolatesInvariantTest:
+  temporary_reply_contract::bugDoubleReplyViolatesInvariantTest:
     ears_ids: [EARS-ASK-001, EARS-ASK-009]
-    breaks: [temporary_reply::timerInvariant]
+    breaks: [temporary_reply_contract::timerInvariant]
     mbt_excluded_reason: Quint のみ。Rust の変異20本に通常 ask の二重完了はない。
-  temporary_reply::bugDoubleFailureOverwritesReplyViolatesInvariantTest:
+  temporary_reply_contract::bugDoubleFailureOverwritesReplyViolatesInvariantTest:
     ears_ids: [EARS-ASK-009]
-    breaks: [temporary_reply::timerInvariant, temporary_reply::transitionInvariant]
+    breaks: [temporary_reply_contract::timerInvariant, temporary_reply_contract::transitionInvariant]
     mbt_excluded_reason: Quint のみ。Rust の変異20本に失敗応答で既存結果を上書きする変異はない。
-  temporary_reply::bugFailureAsRepliedViolatesInvariantTest:
+  temporary_reply_contract::bugFailureAsRepliedViolatesInvariantTest:
     ears_ids: [EARS-ASK-009]
-    breaks: [temporary_reply::transitionInvariant]
+    breaks: [temporary_reply_contract::transitionInvariant]
     mbt_replays: [mbt-replays/temporary-reply-mutants.json]
-  temporary_reply::bugDropLateAskReplyViolatesInvariantTest:
+  temporary_reply_contract::bugDropLateAskReplyViolatesInvariantTest:
     ears_ids: [EARS-ASK-010]
-    breaks: [temporary_reply::askDeadLetterInvariant]
+    breaks: [temporary_reply_contract::askDeadLetterInvariant]
     mbt_replays: [mbt-replays/temporary-reply-mutants.json]
-  temporary_reply::bugStopSkipsWatcherNoticeViolatesInvariantTest:
+  temporary_reply_contract::bugStopSkipsWatcherNoticeViolatesInvariantTest:
     ears_ids: [EARS-ASK-009]
     # 通常 ask の StopFromSystem で通知を欠く対照。
-    breaks: [temporary_reply::noticeInvariant]
+    breaks: [temporary_reply_contract::noticeInvariant]
     mbt_replays: [mbt-replays/temporary-reply-mutants.json]
-  temporary_reply::bugAskReplySkipsWatcherNoticeViolatesInvariantTest:
+  temporary_reply_contract::bugAskReplySkipsWatcherNoticeViolatesInvariantTest:
     ears_ids: [EARS-ASK-011]
     # Negative control dropping the watcher notice only on normal ask Reply completion (#130).
     # Rust ask-reply-skips-watcher-notice mutates askStopAfterReplyTest at Reply (model notices 0 vs Rust notices 1).
-    breaks: [temporary_reply::noticeInvariant]
+    breaks: [temporary_reply_contract::noticeInvariant]
     mbt_replays: [mbt-replays/temporary-reply-mutants.json]
-  temporary_reply::bugDoubleReplyBreaksInvariantTest:
+  temporary_reply_contract::bugDoubleReplyBreaksInvariantTest:
     ears_ids: [EARS-ASK-017]
-    breaks: [temporary_reply::timerInvariant]
+    breaks: [temporary_reply_contract::timerInvariant]
     mbt_excluded_reason: >-
       Quint のみ。Rust の変異20本に単一 routee の二重完了はない。
       予約付きの Gather が一度応答したあと、二度目の応答で replies が2件となる。
       EARS-ASK-017 の完了時に結果を一度だけ確定する条件を破る。
       開始時の無予約や、期限を所有する系の終了はこの対照の対象外。
-  temporary_reply::bugSkipWatcherNoticeBreaksInvariantTest:
+  temporary_reply_contract::bugSkipWatcherNoticeBreaksInvariantTest:
     ears_ids: [EARS-ASK-009]
-    breaks: [temporary_reply::noticeInvariant]
+    breaks: [temporary_reply_contract::noticeInvariant]
     # Rust の context-stop-skips-watcher-notice は remote routee の
     # stopFromContextTest を変異させる。StopFromContext で正常の通知1件と変異の0件を照合する。
     mbt_replays: [mbt-replays/temporary-reply-mutants.json]
-  temporary_reply::bugAskLateReplyDroppedBreaksInvariantTest:
+  temporary_reply_contract::bugAskLateReplyDroppedBreaksInvariantTest:
     ears_ids: [EARS-ASK-010]
-    breaks: [temporary_reply::askDeadLetterInvariant]
+    breaks: [temporary_reply_contract::askDeadLetterInvariant]
     mbt_replays: [mbt-replays/temporary-reply-mutants.json]
-  temporary_reply::bugRaceSecondRouteeOverwritesWinnerTest:
+  temporary_reply_contract::bugRaceSecondRouteeOverwritesWinnerTest:
     ears_ids: [EARS-ASK-018]
-    breaks: [temporary_reply::raceInvariant]
+    breaks: [temporary_reply_contract::raceInvariant]
     mbt_replays: [mbt-replays/temporary-reply-mutants.json]
-  temporary_reply::bugRaceSecondRouteeDoubleCompletesTest:
+  temporary_reply_contract::bugRaceSecondRouteeDoubleCompletesTest:
     ears_ids: [EARS-ASK-018]
-    breaks: [temporary_reply::timerInvariant, temporary_reply::raceInvariant]
+    breaks: [temporary_reply_contract::timerInvariant, temporary_reply_contract::raceInvariant]
     mbt_replays: [mbt-replays/temporary-reply-mutants.json]
-  temporary_reply::bugRaceLoserDeadLetteredTest:
+  temporary_reply_contract::bugRaceLoserDeadLetteredTest:
     ears_ids: [EARS-ASK-018]
-    breaks: [temporary_reply::gatherDeadLetterInvariant]
+    breaks: [temporary_reply_contract::gatherDeadLetterInvariant]
     mbt_excluded_reason: Quint のみ。Rust の race 変異は勝者の上書き、二重完了、重複応答の欠落。敗者の初回返信を deadLetters に送る変異は Quint のみ。
-  temporary_reply::bugRaceDuplicateReplyDroppedTest:
+  temporary_reply_contract::bugRaceDuplicateReplyDroppedTest:
     ears_ids: [EARS-ASK-018]
-    breaks: [temporary_reply::gatherDeadLetterInvariant]
+    breaks: [temporary_reply_contract::gatherDeadLetterInvariant]
     mbt_replays: [mbt-replays/temporary-reply-mutants.json]
-  temporary_reply::bugOnlySeveralFailsEarlyTest:
+  temporary_reply_contract::bugOnlySeveralFailsEarlyTest:
     ears_ids: [EARS-ASK-017]
-    breaks: [temporary_reply::timerInvariant, temporary_reply::transitionInvariant]
+    breaks: [temporary_reply_contract::timerInvariant, temporary_reply_contract::transitionInvariant]
     mbt_replays: [mbt-replays/temporary-reply-mutants.json]
-  temporary_reply::bugOnlyNoRouteeFailsEarlyTest:
+  temporary_reply_contract::bugOnlyNoRouteeFailsEarlyTest:
     ears_ids: [EARS-ASK-017]
-    breaks: [temporary_reply::timerInvariant, temporary_reply::transitionInvariant]
+    breaks: [temporary_reply_contract::timerInvariant, temporary_reply_contract::transitionInvariant]
     mbt_replays: [mbt-replays/temporary-reply-mutants.json]
   ask_timeout_diagnostic::bugDropTargetDiagnosticTest:
     ears_ids: [EARS-ASK-001]
