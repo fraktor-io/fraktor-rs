@@ -65,7 +65,7 @@ const BOUNDED_CONTROL: &str = "pekko.actor.mailbox.bounded-control-aware-queue-b
 const UNBOUNDED_CONTROL: &str = "pekko.actor.mailbox.unbounded-control-aware-queue-based";
 const MAILBOX_SELECTION_SPEC: &str = "specs/interface/mailbox_selection_contract.qnt";
 const MAILBOX_SELECTION_SEED: &str = "0x696";
-const MAILBOX_SELECTION_CASES: usize = 30;
+const MAILBOX_SELECTION_CASES: usize = 32;
 
 type Received = Arc<Mutex<Vec<&'static str>>>;
 
@@ -321,12 +321,16 @@ fn named_dispatcher_inherits_default_dispatcher_mailbox_requirement_and_kind() {
     &["control", "first", "last"],
   );
 
-  // A `mailbox-type` on the default dispatcher is also inherited by `plain`,
-  // causing an actor on `plain` to use that mailbox and refusing incompatible
-  // actor requirements, while a dispatcher with its own kind keeps its own.
+  // When the default dispatcher sets a non-default `mailbox-type`, `hasMailboxType`
+  // is true for `plain`, so `Mailboxes.getMailboxType` calls `lookup("plain")`
+  // (`Mailboxes.scala:168-192,227-237,272-278`). `Mailboxes.config("plain")` falls
+  // back to `default-mailbox` (not `default-dispatcher`), so `plain` gets the
+  // default mailbox (`Unbounded`) and refuses incompatible actor requirements,
+  // while naming `DEFAULT_DISPATCHER_ID` or a dispatcher with its own kind uses
+  // that kind.
   let mut kind_settings = fixture();
   kind_settings
-    .set_dispatcher_mailbox_kind(DEFAULT_DISPATCHER_ID, MailboxKind::Unbounded)
+    .set_dispatcher_mailbox_kind(DEFAULT_DISPATCHER_ID, MailboxKind::UnboundedControlAware)
     .define_dispatcher("plain", MailboxDefinition::default())
     .set_dispatcher_mailbox_kind("own-control", MailboxKind::UnboundedControlAware);
   let mut kind_system = system(kind_settings, Dispatchers::default());
@@ -336,6 +340,16 @@ fn named_dispatcher_inherits_default_dispatcher_mailbox_requirement_and_kind() {
     kind_system.actor_of_named(deque_props.with_dispatcher("plain"), "deque-refused"),
     Err(ActorCreationError::Configuration(_))
   ));
+  let (control_props, _) = recorder::<ControlAware>();
+  assert!(matches!(
+    kind_system.actor_of_named(control_props.with_dispatcher("plain"), "control-refused"),
+    Err(ActorCreationError::Configuration(_))
+  ));
+  assert_delivery::<AnyQueue>(
+    &mut kind_system,
+    |props| props.with_dispatcher(DEFAULT_DISPATCHER_ID),
+    &["control", "first", "last"],
+  );
   assert_delivery::<AnyQueue>(
     &mut kind_system,
     |props| props.with_dispatcher("own-control"),

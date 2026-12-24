@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // spec-kind: interface
-// Pekko v2.0.0: Dispatchers.scala:225-232, Mailboxes.scala:157-212 and reference.conf:703-731.
+// Pekko v2.0.0: Dispatchers.scala:225-232, Mailboxes.scala:157-212,227-237,272-278 and reference.conf:703-731.
 // The control-aware traits inherit multiple consumer semantics (Mailbox.scala:538,897,918-923).
 module mailbox_queue_selection {
   // A zero in the input means the configuration leaves that capacity unset.
@@ -93,11 +93,11 @@ module mailbox_queue_selection {
   pure def chooseQueue(r: Request, mode: Mode): Queue = {
     val named = r.dispatcher == "named"
     val capacity = if (named and r.dispatcherCaps.mailbox > 0) r.dispatcherCaps.mailbox else r.defaultCaps.mailbox
-    val effectiveKind = if (r.dispatcherKind != "") r.dispatcherKind
-      else if (mode == SkipNamedDispatcherFallback) ""
-      else r.defaultDispatcherKind
+    val hasDispatcherKind = r.dispatcherKind != ""
+      or (mode != SkipNamedDispatcherFallback and r.defaultDispatcherKind != "")
     val chosen = if (r.mailbox != "") namedMailbox(r, r.mailbox, mode)
-      else withCapacity(effectiveKind, capacity)
+      else if (r.dispatcherKind != "") withCapacity(r.dispatcherKind, capacity)
+      else defaultQueue(r, capacity)
     val rawDispatcherNeed = if (r.dispatcherNeed != "") r.dispatcherNeed
       else if (mode == SkipNamedDispatcherFallback) ""
       else r.defaultDispatcherNeed
@@ -111,7 +111,7 @@ module mailbox_queue_selection {
     val actorMailbox = namedMailbox(r, boundMailbox(r.actorNeed, r.actorBinding), mode)
     val actorQueue = verified(actorMailbox, r.actorNeed, dispatcher)
     if (r.balancing and not(canBalance)) missingQueue
-    else if (r.mailbox != "" or (named and effectiveKind != "")) {
+    else if (r.mailbox != "" or (named and hasDispatcherKind)) {
       val required = if (mode == SkipExplicitDispatcherCheck) "" else dispatcher
       verified(chosen, r.actorNeed, required)
     } else if (r.actorNeed != "" and (actorQueue.kind != "missing" or mode == NoFallback)) actorQueue
@@ -217,9 +217,13 @@ module mailbox_selection {
     ({ ...request("named-dispatcher-inherits-default-requirement-conflict"), dispatcher: "named",
        defaultDispatcherNeed: "bounded", actorNeed: "deque" }, outcome(rejected, 0, 0)),
     ({ ...request("named-dispatcher-inherits-default-kind"), dispatcher: "named",
-       defaultDispatcherKind: "unbounded", actorNeed: "deque" }, outcome(rejected, 0, 0)),
+       defaultDispatcherKind: "control", actorNeed: "deque" }, outcome(rejected, 0, 0)),
     ({ ...request("named-dispatcher-own-requirement-overrides-default"), dispatcher: "named",
        defaultDispatcherNeed: "bounded", dispatcherNeed: "control" }, outcome(priority, 0, 0)),
+    ({ ...request("named-dispatcher-default-kind-uses-default-mailbox"), dispatcher: "named",
+       defaultDispatcherKind: "control" }, outcome(fifo, 0, 0)),
+    ({ ...request("named-dispatcher-default-kind-rejects-control-need"), dispatcher: "named",
+       defaultDispatcherKind: "control", actorNeed: "control" }, outcome(rejected, 0, 0)),
   ]
 
   var cursor: int

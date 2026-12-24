@@ -160,7 +160,7 @@ impl SharedTables {
     };
     let (queue, capacity, push_timeout) = settings.select_mailbox(
       mailbox,
-      named.and_then(|dispatcher| settings.dispatcher_mailbox_kind(dispatcher.id)),
+      named.and_then(|dispatcher| settings.dispatcher_mailbox_kind(dispatcher.id, limits.capacity)),
       actor_requirement,
       dispatcher_requirement,
       limits.capacity,
