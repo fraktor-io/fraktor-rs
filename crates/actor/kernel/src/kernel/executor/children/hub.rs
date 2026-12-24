@@ -146,6 +146,14 @@ impl ChildrenHub {
     self.state.with(|state| state.init_child(child))
   }
 
+  /// Inserts a built-in guardian child (`/user` or `/system`) without opening a
+  /// supervision strategy, so a custom `/user` guardian or a child spawned
+  /// directly under `/` installs its own strategy.
+  pub(in super::super) fn insert_guardian_child(&self, record: ChildRecord) {
+    let displaced = self.state.with(|state| state.insert_direct(record));
+    drop(displaced);
+  }
+
   /// Inserts a visible child directly without a prior reservation (startup only).
   pub(in super::super) fn insert_direct(&self, record: ChildRecord, default_strategy: &SupervisorStrategy) {
     let displaced = self.state.with(|state| {
@@ -395,6 +403,12 @@ impl ChildrenHub {
   /// Returns a snapshot of all installed children (including noted reservations).
   pub(in super::super) fn installed_children(&self) -> Vec<ActorRef> {
     self.state.with(|state| state.installed_children_list())
+  }
+
+  /// Returns a snapshot of installed children carrying an explicit
+  /// `spawn_strategy`, in name order.
+  pub(in super::super) fn installed_spawned_children(&self) -> Vec<ActorRef> {
+    self.state.with(|state| state.installed_spawned_children_list())
   }
 
   /// Returns a snapshot of dying children in name order (calling-thread stop path).

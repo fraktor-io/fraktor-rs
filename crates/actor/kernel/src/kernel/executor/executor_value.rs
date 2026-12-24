@@ -960,15 +960,17 @@ impl Executor {
       .with_children_hub(Arc::clone(&system_children))
       .with_guardian_watches(Arc::clone(&system_watches));
     if !user_guardian_provided {
-      root_children.insert_direct(
-        ChildRecord { child: user_guardian.clone(), history: RestartHistory::new(), spawn_strategy: None },
-        &SupervisorStrategy::default_strategy(),
-      );
+      root_children.insert_guardian_child(ChildRecord {
+        child: user_guardian.clone(),
+        history: RestartHistory::new(),
+        spawn_strategy: None,
+      });
     }
-    root_children.insert_direct(
-      ChildRecord { child: system_guardian.clone(), history: RestartHistory::new(), spawn_strategy: None },
-      &SupervisorStrategy::default_strategy(),
-    );
+    root_children.insert_guardian_child(ChildRecord {
+      child: system_guardian.clone(),
+      history: RestartHistory::new(),
+      spawn_strategy: None,
+    });
     drop(root_children.add_function_ref(dead_letters.as_ref().clone()));
     let signal = boundary.wake_signal();
     let key = Arc::as_ptr(&boundary) as *const () as usize;
@@ -7483,7 +7485,12 @@ impl SharedTables {
         parent
           .children_hub()
           .map(|hub| {
-            hub.installed_children().into_iter().map(|child| (child.path().name().to_string(), child)).collect()
+            let list = if user_decision && all_for_one == AllForOne::Spawned {
+              hub.installed_spawned_children()
+            } else {
+              hub.installed_children()
+            };
+            list.into_iter().map(|child| (child.path().name().to_string(), child)).collect()
           })
           .unwrap_or_default(),
       );
