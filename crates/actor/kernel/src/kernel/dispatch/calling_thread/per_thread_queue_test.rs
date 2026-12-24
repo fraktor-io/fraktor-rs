@@ -104,7 +104,7 @@ fn send_from_second_thread_while_first_runs_waits_and_handles_on_second_thread()
   entered_rx.recv_timeout(dilated(Duration::from_secs(5))).expect("thread A entered receive");
 
   let (b_done_tx, b_done_rx) = mpsc::channel();
-  let actor_b = actor.clone();
+  let actor_b = actor;
   let sender_b = no_sender;
   let handled_b = AllocArc::clone(&handled);
   let thread_b = thread::spawn(move || {
@@ -167,7 +167,7 @@ fn resume_on_suspended_calling_thread_actor_handles_all_senders_on_resuming_thre
 
   let resume_tid = thread::current().id();
   assert!(mailbox.resume(), "resume actor");
-  assert!(Mailbox::schedule(&mailbox));
+  assert!(Mailbox::schedule(mailbox));
 
   let seen = handled.lock().unwrap().clone();
   assert_eq!(seen.len(), 2, "resume must handle messages from all senders: {seen:?}");
@@ -243,7 +243,7 @@ fn send_waits_for_reserved_calling_thread_run_before_ctd_lock_acquired() {
   // Simulate T1 enqueueing and reserving the scheduled bit, then pausing
   // before entering `hand_over` / acquiring `ctd_lock`.
   assert!(mailbox.enqueue(Envelope::new(no_sender.clone(), Message::new("from-t1"), actor.clone())).is_ok());
-  let reserved_run = Mailbox::try_schedule(&mailbox).expect("T1 reserves scheduled bit");
+  let reserved_run = Mailbox::try_schedule(mailbox).expect("T1 reserves scheduled bit");
 
   let (t2_done_tx, t2_done_rx) = mpsc::channel();
   let actor_t2 = actor.clone();
@@ -311,7 +311,7 @@ fn concurrent_send_racing_with_resume_never_strands_messages() {
     });
     barrier.wait();
     assert!(mailbox.resume(), "resume round {round}");
-    assert!(Mailbox::schedule(&mailbox));
+    assert!(Mailbox::schedule(mailbox));
     sender.join().unwrap();
 
     let seen = handled.lock().unwrap();
@@ -398,7 +398,7 @@ fn resume_with_reentrant_priority_classify_callback_does_not_deadlock() {
 
   trigger_on_resume.store(true, Ordering::SeqCst);
   assert!(mailbox.resume(), "resume actor");
-  assert!(Mailbox::schedule(&mailbox));
+  assert!(Mailbox::schedule(mailbox));
 
   let seen = handled.lock().unwrap().clone();
   assert!(seen.contains(&"from-other"), "gathered message must be delivered: {seen:?}");

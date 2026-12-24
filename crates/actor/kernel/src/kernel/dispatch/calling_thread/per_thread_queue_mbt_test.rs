@@ -241,7 +241,7 @@ impl Replay {
     *self.t1_id.lock().unwrap() = Some(thread::current().id());
     let mailbox = self.actor.mailbox_endpoint().expect("mailbox");
     assert!(mailbox.resume());
-    let _ = Mailbox::schedule(&mailbox);
+    let _ = Mailbox::schedule(mailbox);
     self.suspended = false;
     self.q1 = 0;
     self.q2 = 0;
