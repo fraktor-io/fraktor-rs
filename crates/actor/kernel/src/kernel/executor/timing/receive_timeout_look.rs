@@ -51,8 +51,6 @@ pub(super) struct LookRequest {
 
 /// What one step of a look at the index found.
 enum LookStep {
-  /// The clock was replaced after it was read.
-  ClockMoved,
   /// A deadline came. Nothing is sent when its row was out of date.
   Came(Option<DueReceiveTimeout>),
   /// No deadline has come. A look is to be booked unless one covers the next.
@@ -143,16 +141,9 @@ impl SharedTables {
     if !self.scheduler.drives_itself() {
       return;
     }
-    while let Some((now, generation)) = self.now_with_generation() {
-      let step = self.inner.with(|state| {
-        if state.clock_generation == generation {
-          state.look_step(now, &self.scheduler)
-        } else {
-          LookStep::ClockMoved
-        }
-      });
+    while let Some(now) = self.now_opt() {
+      let step = self.inner.with(|state| state.look_step(now, &self.scheduler));
       match step {
-        | LookStep::ClockMoved => {},
         | LookStep::Came(timeout) => self.send_receive_timeout(timeout),
         | LookStep::Rest(request) => {
           if let Some(request) = request {

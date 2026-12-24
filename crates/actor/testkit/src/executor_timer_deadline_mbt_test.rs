@@ -60,7 +60,7 @@ use fraktor_actor_kernel::kernel::actor::logging::{Error as LogError, LogEvent};
 use fraktor_actor_kernel::kernel::actor::receive_timeout::ReceiveTimeout;
 use fraktor_actor_kernel::kernel::actor::receive_timeout::ReceiveTimeoutSetting;
 use fraktor_actor_kernel::kernel::actor::scheduler::{Cancellable, FnSchedulerTask, ScheduleError};
-use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
+use fraktor_actor_kernel::kernel::actor::setup::{ActorSystemSetup, ClockSetup};
 use fraktor_actor_kernel::kernel::actor::Actor;
 use fraktor_actor_kernel::kernel::actor::ActorContext;
 use fraktor_actor_kernel::kernel::actor::Props;
@@ -306,9 +306,8 @@ struct World {
 impl World {
   fn new(tick: Duration) -> Self {
     let setup = ActorSystemSetup::empty().with_setup(SchedulerSettings::new(tick));
-    let mut system = ActorSystem::with_setup("ExecutorTimerDeadlineMbt", Arc::new(ChannelBoundary::new()), setup);
     let clock = ControlledClock::at(0);
-    system.set_clock(Arc::new(clock.clone()));
+    let mut system = ActorSystem::with_setup("ExecutorTimerDeadlineMbt", Arc::new(ChannelBoundary::new()), (setup).with_setup(ClockSetup::new(Arc::new(clock.clone()))));
     let receive_fired = Arc::new(AtomicU64::new(0));
     let fired = Arc::clone(&receive_fired);
     let receiver = system.actor_of(Props::new(move || ReceiveTimeoutCounter { fired: Arc::clone(&fired) }));
@@ -392,31 +391,6 @@ impl World {
     self.accepted = [self.scheduled.is_some(), receive];
   }
 
-  fn switch_clock_during_tick(&mut self, at: i64) {
-    let replacement = ControlledClock::at(at);
-    let system = &self.system;
-    let old_clock = &self.clock;
-    thread::scope(|scope| {
-      let (captured, reading) = mpsc::channel();
-      let (resume, wait) = mpsc::channel();
-      let tick = scope.spawn(move || {
-        *old_clock.0.pause.lock().expect("arm clock pause") = Some(ClockReadPause { captured, resume: wait });
-        system.advance_scheduler_tick()
-      });
-      assert_eq!(
-        reading
-          .recv_timeout(TestTimeFactor::from_env().dilated(CLOCK_READ_TIMEOUT))
-          .expect("the tick must sample the old clock"),
-        millis(self.now)
-      );
-      system.set_clock(Arc::new(replacement.clone()));
-      resume.send(()).expect("release the old clock read");
-      tick.join().expect("join the overlapping tick");
-    });
-    self.clock = replacement;
-    self.now = at;
-  }
-
   fn apply(&mut self, step: &Step) -> ReplayResult {
     match step.action_taken.as_str() {
       | "startWheel" => self.drive_scheduler(),
@@ -431,12 +405,6 @@ impl World {
         self.clock.advance(by);
         self.now += by;
       },
-      | "replaceClock" => {
-        self.now = pick(step, "at")?;
-        self.clock = ControlledClock::at(self.now);
-        self.system.set_clock(Arc::new(self.clock.clone()));
-      },
-      | "switchClockDuringTick" => self.switch_clock_during_tick(pick(step, "at")?),
       | "drive" => self.system.run_until_idle(),
       | other => return Err(io::Error::other(format!("unexpected action `{other}`")).into()),
     }
@@ -747,15 +715,6 @@ const BROKEN: &[Broken] = &[
     walk: ANY,
     samples: 240,
     places: &[Departed::Pair, Departed::ProbedReceive],
-  },
-  // The overlapping tick judges the moved deadline by the old clock.
-  Broken {
-    name: "stale_clock_reading",
-    from: "switchClockDuringTickWith(at, NoDefect)",
-    to: "switchClockDuringTickWith(at, ReadsTheOldClock)",
-    walk: SWITCHES,
-    samples: 40,
-    places: &[Departed::SwitchedTick],
   },
   // A reservation leaves the floor of the deadlines where it was, so the
   // executor's look at the deadline finds nothing (#2322).

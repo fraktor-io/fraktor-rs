@@ -129,8 +129,7 @@ fn bump(
 // "A timer" must "schedule non-repeated ticks" (TimerSpec.scala:98-111).
 #[test]
 fn a_timer_must_schedule_non_repeated_ticks() {
-  let kit = ActorTestKit::new("TimerSpecNonRepeated");
-  let clock = SchedulerClock::install(&kit);
+  let (kit, clock) = SchedulerClock::kit("TimerSpecNonRepeated");
   let probe = kit.create_test_probe::<Event>();
   let monitor = probe.actor_ref().clone();
   let actor = kit.spawn(Behaviors::with_timers(move |timer: TimerScheduler<Command>| {
@@ -150,8 +149,7 @@ fn a_timer_must_schedule_non_repeated_ticks() {
 // "A timer" must "schedule repeated ticks" (TimerSpec.scala:113-129).
 #[test]
 fn a_timer_must_schedule_repeated_ticks() {
-  let kit = ActorTestKit::new("TimerSpecRepeated");
-  let clock = SchedulerClock::install(&kit);
+  let (kit, clock) = SchedulerClock::kit("TimerSpecRepeated");
   let probe = kit.create_test_probe::<Event>();
   let monitor = probe.actor_ref().clone();
   let actor = kit.spawn(Behaviors::with_timers(move |timer: TimerScheduler<Command>| {
@@ -173,8 +171,7 @@ fn a_timer_must_schedule_repeated_ticks() {
 // "A timer" must "replace timer" (TimerSpec.scala:131-149).
 #[test]
 fn a_timer_must_replace_timer() {
-  let kit = ActorTestKit::new("TimerSpecReplace");
-  let clock = SchedulerClock::install(&kit);
+  let (kit, clock) = SchedulerClock::kit("TimerSpecReplace");
   let probe = kit.create_test_probe::<Event>();
   let monitor = probe.actor_ref().clone();
   let actor = kit.spawn(Behaviors::with_timers(move |timer: TimerScheduler<Command>| {
@@ -198,8 +195,7 @@ fn a_timer_must_replace_timer() {
 // "A timer" must "cancel timer" (TimerSpec.scala:151-172).
 #[test]
 fn a_timer_must_cancel_timer() {
-  let kit = ActorTestKit::new("TimerSpecCancel");
-  let clock = SchedulerClock::install(&kit);
+  let (kit, clock) = SchedulerClock::kit("TimerSpecCancel");
   let probe = kit.create_test_probe::<Event>();
   let monitor = probe.actor_ref().clone();
   let actor = kit.spawn(Behaviors::with_timers(move |timer: TimerScheduler<Command>| {
@@ -224,8 +220,7 @@ fn a_timer_must_cancel_timer() {
 }
 
 fn check_restart_discards_old_ticks(name: &str, start_tick: impl Fn() -> i32 + Send + Sync + 'static, bump: bool) {
-  let kit = ActorTestKit::new(name);
-  let clock = SchedulerClock::install(&kit);
+  let (kit, clock) = SchedulerClock::kit(name);
   let probe = kit.create_test_probe::<Event>();
   let monitor = probe.actor_ref().clone();
   let behavior = Behaviors::with_timers(move |timer: TimerScheduler<Command>| {
@@ -304,8 +299,7 @@ fn a_timer_must_cancel_timers_when_stopped_voluntarily() {
 // "A timer" must "allow for nested timers" (TimerSpec.scala:256-281).
 #[test]
 fn a_timer_must_allow_for_nested_timers() {
-  let kit = ActorTestKit::new("TimerSpecNested");
-  let clock = SchedulerClock::install(&kit);
+  let (kit, clock) = SchedulerClock::kit("TimerSpecNested");
   let probe = kit.create_test_probe::<String>();
   let monitor = probe.actor_ref().clone();
   let actor = kit.spawn(Behaviors::with_timers(move |outer_timer: TimerScheduler<String>| {
@@ -357,8 +351,7 @@ fn new_behavior(probe: ActorRef<String>, n: u32, delay: Duration) -> Behavior<St
 // "A timer" must "keep timers when behavior changes" (TimerSpec.scala:283-306).
 #[test]
 fn a_timer_must_keep_timers_when_behavior_changes() {
-  let kit = ActorTestKit::new("TimerSpecBehaviorChanges");
-  let clock = SchedulerClock::install(&kit);
+  let (kit, clock) = SchedulerClock::kit("TimerSpecBehaviorChanges");
   let probe = kit.create_test_probe::<String>();
   let actor = kit.spawn(new_behavior(probe.actor_ref().clone(), 1, INTERVAL));
   SchedulerClock::run_until_idle(&kit);
@@ -377,8 +370,7 @@ fn a_timer_must_keep_timers_when_behavior_changes() {
 // "A timer" must "not leak timers when PostStop is used" (TimerSpec.scala:308-325).
 #[test]
 fn a_timer_must_not_leak_timers_when_post_stop_is_used() {
-  let kit = ActorTestKit::new("TimerSpecNoLeak");
-  let clock = SchedulerClock::install(&kit);
+  let (kit, clock) = SchedulerClock::kit("TimerSpecNoLeak");
   let dead_letter_probe = kit.create_dead_letter_probe();
   let actor = kit.spawn(Behaviors::with_timers(move |timers: TimerScheduler<String>| {
     timers.start_timer_with_fixed_delay("test", String::from("test"), INTERVAL);
@@ -407,8 +399,7 @@ fn check_timer_message_dropped(
   arm: impl Fn(ActorRef<Event>) -> Behavior<Command> + Send + Sync + 'static,
   ticks_before_failure: &[i32],
 ) {
-  let kit = ActorTestKit::new(name);
-  let clock = SchedulerClock::install(&kit);
+  let (kit, clock) = SchedulerClock::kit(name);
   let probe = kit.create_test_probe::<Event>();
   let monitor = probe.actor_ref().clone();
   let behavior = Behaviors::receive_message(move |command| match command {

@@ -30,6 +30,7 @@
 // control message sent after everything else, so that a value that matches
 // the model part-way through a sequence cannot pass for the final one.
 
+use fraktor_actor_kernel::kernel::actor::setup::{ActorSystemSetup, ClockSetup};
 use core::time::Duration;
 use fraktor_testkit::test_kit_extension::TestTimeFactor;
 
@@ -569,7 +570,11 @@ struct Machine {
 }
 
 fn start_timeout_machine(move_on_timeout: bool) -> Machine {
-  let mut spec = FraktorSpec::new(SPEC_SYSTEM_NAME);
+  start_timeout_machine_with_setup(move_on_timeout, ActorSystemSetup::empty())
+}
+
+fn start_timeout_machine_with_setup(move_on_timeout: bool, setup: ActorSystemSetup) -> Machine {
+  let mut spec = FraktorSpec::with_setup(SPEC_SYSTEM_NAME, setup);
   let received = Received::default();
   let timeouts = Arc::new(AtomicUsize::new(0));
   let (machine_received, machine_timeouts) = (received.clone(), timeouts.clone());
@@ -669,11 +674,11 @@ impl Clock for ManualClock {
 // under the same name replaces the earlier one.
 #[test]
 fn a_cancelled_or_replaced_timer_does_not_deliver() {
-  let Machine { mut spec, fsm, received, .. } = start_timeout_machine(true);
   // The clock stands still while the timers are cancelled and replaced, so none
   // can come due first however long the thread is paused.
   let clock = Arc::new(ManualClock::default());
-  spec.system_mut().set_clock(clock.clone());
+  let setup = ActorSystemSetup::empty().with_setup(ClockSetup::new(clock.clone()));
+  let Machine { mut spec, fsm, received, .. } = start_timeout_machine_with_setup(true, setup);
   fsm.start_single_timer("cancelled", Message::new("cancelled"), Duration::from_millis(50));
   fsm.cancel_timer("cancelled");
   fsm.start_single_timer("replaced", Message::new("first"), Duration::from_millis(50));

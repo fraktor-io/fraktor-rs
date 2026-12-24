@@ -28,7 +28,7 @@ use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
 use fraktor_actor_kernel::kernel::actor::actor_system::configuration::SchedulerSettings;
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
 use fraktor_actor_kernel::kernel::actor::logging::{Error as LogError, LogEvent};
-use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
+use fraktor_actor_kernel::kernel::actor::setup::{ActorSystemSetup, ClockSetup};
 use fraktor_actor_kernel::kernel::actor::supervision::{
   ActorError, Directive, FailureCause, RestartLimit, RestartWindow, SupervisorStrategy,
 };
@@ -68,14 +68,14 @@ impl Clock for ManualClock {
 
 fn new_system() -> (ActorSystem, Arc<ManualClock>) {
   let setup = ActorSystemSetup::empty().with_setup(SchedulerSettings::new(TICK).with_ticks_per_wheel(64));
+  let clock = Arc::new(ManualClock::new());
+  let setup = setup.with_setup(ClockSetup::new(Arc::clone(&clock) as Arc<dyn Clock>));
   let system = ActorSystem::with_setup_and_failure_catcher(
     "BackoffOnRestartSupervisorSpec",
     Arc::new(ChannelBoundary::new()),
     setup,
     Arc::new(UnwindCatcher),
   );
-  let clock = Arc::new(ManualClock::new());
-  system.set_clock(Arc::clone(&clock) as Arc<dyn Clock>);
   (system, clock)
 }
 

@@ -34,6 +34,7 @@
 // the original spells out with `(List(classOf[Throwable]))`; the decider is
 // installed through `with_decider` so the parent decides `Restart` itself.
 
+use fraktor_actor_kernel::kernel::actor::setup::{ActorSystemSetup, ClockSetup};
 use core::time::Duration;
 
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -186,9 +187,8 @@ impl Actor for ImmortalEmployee {
 // employee.
 #[test]
 fn stops_after_max_restarts_within_time_range() {
-  let mut spec = FraktorSpec::new(SPEC_SYSTEM_NAME);
   let clock = Arc::new(ControlledClock(AtomicUsize::new(0)));
-  spec.system().set_clock(clock.clone());
+  let mut spec = FraktorSpec::with_setup(SPEC_SYSTEM_NAME, ActorSystemSetup::empty().with_setup(ClockSetup::new(clock.clone())));
   let strategy =
     SupervisorStrategy::one_for_one_with_window(RestartLimit::new(2), RestartWindow::Within(Duration::from_secs(1)))
       .with_decider(restart_on_throwable);
@@ -261,9 +261,8 @@ fn restarts_one_hundred_times_without_limits() {
 // served.
 #[test]
 fn restarts_after_time_range_expires() {
-  let mut spec = FraktorSpec::new(SPEC_SYSTEM_NAME);
   let clock = Arc::new(ControlledClock(AtomicUsize::new(0)));
-  spec.system().set_clock(clock.clone());
+  let mut spec = FraktorSpec::with_setup(SPEC_SYSTEM_NAME, ActorSystemSetup::empty().with_setup(ClockSetup::new(clock.clone())));
   let strategy = SupervisorStrategy::one_for_one_with_window(
     RestartLimit::new(2),
     RestartWindow::Within(Duration::from_millis(500)),
@@ -310,9 +309,8 @@ fn restarts_after_time_range_expires() {
 // clock at 700ms does not restore the count, so the third crash stops it.
 #[test]
 fn stops_after_max_retries_without_time_range() {
-  let mut spec = FraktorSpec::new(SPEC_SYSTEM_NAME);
   let clock = Arc::new(ControlledClock(AtomicUsize::new(0)));
-  spec.system().set_clock(clock.clone());
+  let mut spec = FraktorSpec::with_setup(SPEC_SYSTEM_NAME, ActorSystemSetup::empty().with_setup(ClockSetup::new(clock.clone())));
   let strategy = SupervisorStrategy::one_for_one(2).with_decider(restart_on_throwable);
   let boss = supervisor(&mut spec, strategy);
   let pings = Arc::new(AtomicUsize::new(0));
@@ -391,9 +389,8 @@ impl Actor for WatchingParent {
 // from the restart and one from termination.
 #[test]
 fn stops_and_notifies_parent_with_only_time_range() {
-  let mut spec = FraktorSpec::new(SPEC_SYSTEM_NAME);
   let clock = Arc::new(ControlledClock(AtomicUsize::new(0)));
-  spec.system().set_clock(clock);
+  let mut spec = FraktorSpec::with_setup(SPEC_SYSTEM_NAME, ActorSystemSetup::empty().with_setup(ClockSetup::new(clock)));
   let strategy = SupervisorStrategy::one_for_one_with_window(
     RestartLimit::unlimited(),
     RestartWindow::Within(Duration::from_secs(1)),

@@ -57,6 +57,7 @@ use crate::kernel::actor::scheduler::Scheduler;
 use crate::kernel::actor::setup::ActorProtocol;
 use crate::kernel::actor::setup::ActorSystemSetup;
 use crate::kernel::actor::setup::BootstrapSetup;
+use crate::kernel::actor::setup::ClockSetup;
 use crate::kernel::actor::supervision::DescribingCatcher;
 use crate::kernel::actor::supervision::ErrorCause;
 use crate::kernel::actor::supervision::FailureDescriptions;
@@ -385,8 +386,9 @@ impl ActorSystem {
     setup: &ActorSystemSetup,
   ) -> Result<(), ConfigurationException> {
     let signals = setup.get::<DispatcherPrerequisites>().map(|prerequisites| prerequisites.signals().as_ref());
+    let has_custom_clock = setup.get::<ClockSetup>().is_some();
     let threads = platform.thread_factory();
-    if !threads.has_threads() || (signals.is_none() && !platform.has_clock()) {
+    if !threads.has_threads() || (signals.is_none() && (has_custom_clock || !platform.has_clock())) {
       return Ok(());
     }
     let (threads, release_log) = threads.for_managed_thread(&format!("{name}-scheduler"));

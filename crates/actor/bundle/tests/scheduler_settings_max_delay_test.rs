@@ -35,7 +35,7 @@ use fraktor_actor_kernel::kernel::actor::fsm::FSM_TIMER_MAX_DELAY;
 use fraktor_actor_kernel::kernel::actor::logging::{Error as LogError, LogEvent};
 use fraktor_actor_kernel::kernel::actor::receive_timeout::ReceiveTimeout;
 use fraktor_actor_kernel::kernel::actor::receive_timeout::ReceiveTimeoutSetting;
-use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
+use fraktor_actor_kernel::kernel::actor::setup::{ActorSystemSetup, ClockSetup};
 use fraktor_actor_kernel::kernel::actor::supervision::SupervisorStrategy;
 use fraktor_actor_kernel::kernel::actor::Actor;
 use fraktor_actor_kernel::kernel::actor::ActorContext;
@@ -135,6 +135,8 @@ struct World {
 impl World {
   fn new(tick: Duration, catcher: bool) -> Self {
     let setup = ActorSystemSetup::empty().with_setup(SchedulerSettings::new(tick));
+    let clock = ManualClock::new();
+    let setup = setup.with_setup(ClockSetup::new(Arc::new(clock.clone())));
     let mut system = if catcher {
       ActorSystem::with_setup_and_failure_catcher(
         SYSTEM_NAME,
@@ -145,8 +147,6 @@ impl World {
     } else {
       ActorSystem::with_setup(SYSTEM_NAME, Arc::new(NoCatcherBoundary(ChannelBoundary::new())), setup)
     };
-    let clock = ManualClock::new();
-    system.set_clock(Arc::new(clock.clone()));
     let errors: Log = Arc::new(Mutex::new(Vec::new()));
     let captured = errors.clone();
     let listener = system.function_ref("error-listener", move |_: Option<&ActorRef>, message: Message| {

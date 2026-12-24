@@ -78,7 +78,7 @@ use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
 use fraktor_actor_kernel::kernel::actor::receive_timeout::NotInfluenceReceiveTimeout;
 use fraktor_actor_kernel::kernel::actor::receive_timeout::ReceiveTimeout;
 use fraktor_actor_kernel::kernel::actor::receive_timeout::ReceiveTimeoutSetting;
-use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
+use fraktor_actor_kernel::kernel::actor::setup::{ActorSystemSetup, ClockSetup};
 use fraktor_actor_kernel::kernel::actor::supervision::FailureCause;
 use fraktor_actor_kernel::kernel::actor::Actor;
 use fraktor_actor_kernel::kernel::actor::ActorContext;
@@ -493,14 +493,14 @@ impl World {
         LoggersSetup::defaults()
           .with_loggers(vec![fraktor_actor_kernel::kernel::actor::logging::LoggerSpec::standard_out_logger()]),
       );
+    let clock = ControlledClock::default();
+    let setup = setup.with_setup(ClockSetup::new(Arc::new(clock.clone())));
     let mut system = ActorSystem::with_setup_and_failure_catcher(
       "ActorTimers",
       Arc::new(ChannelBoundary::new()),
       setup,
       Arc::new(UnwindCatcher),
     );
-    let clock = ControlledClock::default();
-    system.set_clock(Arc::new(clock.clone()));
     system.register_control_message::<Command>();
     system.register_not_influence_receive_timeout::<Command>();
     system.register_not_influence_receive_timeout::<TickWithoutTimeout>();

@@ -72,7 +72,7 @@ use super::{
   spawn::SpawnOrigin,
   timer_floor::TimerFloor,
   timing::{
-    ClockGeneration, NotInfluenceRegistry, ReceiveTimeoutBooking, ReceiveTimeoutIndex, ReceiveTimeoutIndexed,
+    NotInfluenceRegistry, ReceiveTimeoutBooking, ReceiveTimeoutIndex, ReceiveTimeoutIndexed,
     ScatterGatherTimeout,
   },
 };
@@ -206,7 +206,7 @@ mod tests;
 
 use crate::kernel::actor::actor_system::WeakActorSystem;
 use crate::kernel::actor::actor_system::{ExtensionRegistry, SystemUid};
-use crate::kernel::actor::setup::ActorSystemSetup;
+use crate::kernel::actor::setup::{ActorSystemSetup, ClockSetup};
 use crate::kernel::actor::supervision::GuardianSupervisorStrategy;
 use crate::kernel::dispatch::DispatcherPrerequisites;
 use crate::kernel::execution_host;
@@ -537,10 +537,6 @@ pub(super) struct ExecutorState {
   /// `keep_alive_until_terminated` cannot store a self-reference afterwards.
   keep_alive_closed: bool,
   pub(super) dead_letter_listener: Option<ActorRef>,
-  /// The generation of [`SharedTables::clock`], advanced with it in the
-  /// same section, so a deadline taken under this lock is compared with a
-  /// time read from the clock of the same generation.
-  pub(super) clock_generation: ClockGeneration,
   pub(super) dispatch_settings: DispatchSettings,
   pub(super) scheduler_tick_duration: Duration,
   /// The warning Pekko's scheduler logs when it raised the tick, held until
@@ -761,8 +757,9 @@ pub(crate) struct SharedTables {
   /// The installed monotonic clock and its generation, under a lock of its
   /// own so that reading the time takes no executor lock. It is replaced
   /// only inside the executor's lock, together with
-  /// [`ExecutorState::clock_generation`].
-  clock: LockCell<(Option<Arc<dyn Clock>>, ClockGeneration)>,
+  /// The fixed monotonic clock supplied via `ClockSetup`, or `None` to read
+  /// the shard boundary's monotonic clock.
+  clock: Option<Arc<dyn Clock>>,
   /// The failure catcher the system started with. It never changes, so a
   /// message delivery reads it without a lock (#2299).
   pub(super) catcher: Option<Arc<dyn FailureCatcher>>,
@@ -1033,7 +1030,6 @@ impl Executor {
       self_keep_alive: None,
       keep_alive_closed: false,
       dead_letter_listener: None,
-      clock_generation: ClockGeneration::initial(),
       dispatch_settings: DispatchSettings::default(),
       scheduler_tick_duration: scheduler.tick_duration(),
       tick_duration_warning,
@@ -1120,7 +1116,7 @@ impl Executor {
         internal_task_executor,
         not_influence_receive_timeout: Arc::new(NotInfluenceRegistry::new()),
         timer_floor,
-        clock: LockCell::new(SpinLockFactory.new_lock(), "SharedTables::clock", (None, ClockGeneration::initial())),
+        clock: setup.get::<ClockSetup>().map(ClockSetup::clock),
         catcher: failure_catcher,
         routes_closed,
         settle_attention,
@@ -2120,40 +2116,6 @@ impl SharedTables {
     self.catcher.is_some()
   }
 
-  /// Installs the monotonic clock that a time-windowed strategy reads.
-  ///
-  /// The clocks are read outside the executor's lock, because an installed
-  /// clock is code from outside. Another switch may come in between, and then
-  /// the time read does not belong to the installed clock any more. The switch
-  /// changes nothing in that case and reads the clocks again (#2301).
-  pub(crate) fn set_clock(&self, clock: Arc<dyn Clock>) {
-    let retired = loop {
-      let (previous, read_generation) = self.clock_sample();
-      let previous_now = self.clock_now(previous.as_deref());
-      let installed_now = clock.monotonic();
-      let switched = self.inner.with(|s| {
-        if s.clock_generation != read_generation {
-          return None;
-        }
-        let old_scheduler_clock =
-          self.scheduler.replace_clock(Arc::clone(&clock), previous_now.unwrap_or(Duration::ZERO), installed_now);
-        s.clock_generation.advance();
-        let installed = (Some(Arc::clone(&clock)), s.clock_generation);
-        let (old_clock, _) = self.clock.with(|slot| mem::replace(slot, installed));
-        if let Some(previous_now) = previous_now.filter(|_| self.custom_scheduler.is_none()) {
-          s.rebase_receive_timeouts(previous_now, installed_now);
-          s.rebase_scatter_gather_timeouts(previous_now, installed_now);
-        }
-        Some((old_clock, old_scheduler_clock))
-      });
-      if let Some(retired) = switched {
-        break retired;
-      }
-    };
-    drop(retired);
-    self.scheduler.take_over_from_thread();
-  }
-
   pub(super) fn require_restart_clock(&self, strategy: &SupervisorStrategy) {
     if let Some((limit, Some(_))) = strategy.restart_permission() {
       if !limit.forbids_restart() {
@@ -2162,27 +2124,15 @@ impl SharedTables {
     }
   }
 
-  /// Returns the monotonic time of the installed clock, or of the
-  /// boundary when no clock is installed, or `None` when neither exists.
+  /// Returns the monotonic time of the fixed clock, or of the
+  /// boundary when no clock was fixed in `ActorSystemSetup`, or `None` when
+  /// neither exists.
   pub(crate) fn now_opt(&self) -> Option<Duration> {
-    self.now_with_generation().map(|(now, _)| now)
+    self.clock.as_deref().map(Clock::monotonic).or_else(|| self.boundary.monotonic_time())
   }
 
-  /// Returns the installed clock and its generation, taking no executor
-  /// lock.
-  pub(super) fn clock_sample(&self) -> (Option<Arc<dyn Clock>>, ClockGeneration) {
-    self.clock.with(|slot| slot.clone())
-  }
-
-  /// Returns [`now_opt`](Self::now_opt) with the generation of the clock it
-  /// was read from, taking no executor lock.
-  pub(super) fn now_with_generation(&self) -> Option<(Duration, ClockGeneration)> {
-    let (clock, generation) = self.clock_sample();
-    self.clock_now(clock.as_deref()).map(|now| (now, generation))
-  }
-
-  pub(super) fn clock_now(&self, clock: Option<&dyn Clock>) -> Option<Duration> {
-    clock.map(Clock::monotonic).or_else(|| self.boundary.monotonic_time())
+  pub(super) fn installed_clock(&self) -> Option<Arc<dyn Clock>> {
+    self.clock.clone()
   }
 
   /// Registers a payload type prioritized by control-aware mailboxes.
@@ -2228,36 +2178,30 @@ impl SharedTables {
     if self.timer_floor.is_empty() {
       return;
     }
-    'sample: loop {
-      let Some((now, generation)) = self.now_with_generation() else {
+    let Some(now) = self.now_opt() else {
+      return;
+    };
+    let may_be_due = |moment: &Duration| self.timer_floor.may_be_due(*moment);
+    let Some(latest) = Some(now).filter(may_be_due).and_then(latest).filter(may_be_due) else {
+      return;
+    };
+    loop {
+      let Some((deadline, kind)) = self.inner.with(ExecutorState::next_timer_to_floor) else {
         return;
       };
-      let may_be_due = |moment: &Duration| self.timer_floor.may_be_due(*moment);
-      let Some(latest) = Some(now).filter(may_be_due).and_then(latest).filter(may_be_due) else {
+      if deadline > latest {
         return;
-      };
-      loop {
-        let next = self.inner.with(|state| (state.clock_generation == generation).then(|| state.next_timer_to_floor()));
-        let Some(next) = next else {
-          continue 'sample;
-        };
-        let Some((deadline, kind)) = next else {
-          return;
-        };
-        if deadline > latest {
-          return;
-        }
-        match kind {
-          | ExecutorTimer::ReceiveTimeout => {
-            self.fire_one_receive_timeout(latest, generation);
-          },
-          | ExecutorTimer::ScatterGather(key) => {
-            let expire = self.inner.with(|state| state.remove_scatter_gather_timeout((deadline, key)));
-            if let Some(expire) = expire {
-              expire();
-            }
-          },
-        }
+      }
+      match kind {
+        | ExecutorTimer::ReceiveTimeout => {
+          self.fire_one_receive_timeout(latest);
+        },
+        | ExecutorTimer::ScatterGather(key) => {
+          let expire = self.inner.with(|state| state.remove_scatter_gather_timeout((deadline, key)));
+          if let Some(expire) = expire {
+            expire();
+          }
+        },
       }
     }
   }

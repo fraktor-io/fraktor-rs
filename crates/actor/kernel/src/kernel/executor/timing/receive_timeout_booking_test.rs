@@ -78,16 +78,3 @@ fn a_look_that_came_before_its_task_was_kept_gives_the_task_back() {
 
   assert!(is(booking.keep(token, Arc::clone(&own)), &own));
 }
-
-#[test]
-fn a_booked_look_keeps_the_time_it_has_left_when_the_clock_is_replaced() {
-  let second = Duration::from_secs(1);
-  let mut booking = ReceiveTimeoutBooking::default();
-  booking.move_clock(second, second * 100);
-  assert!(!booking.covers(Duration::MAX), "nothing is booked");
-
-  booking.book(second * 5);
-  booking.move_clock(second * 2, second * 100);
-  assert!(booking.covers(second * 103));
-  assert!(!booking.covers(second * 102));
-}

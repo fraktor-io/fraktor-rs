@@ -39,7 +39,7 @@ use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef as ClassicActorRef;
 use fraktor_actor_kernel::kernel::actor::actor_system::configuration::SchedulerSettings;
 use fraktor_actor_kernel::kernel::actor::dead_letter::DeadLetter;
-use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
+use fraktor_actor_kernel::kernel::actor::setup::{ActorSystemSetup, ClockSetup};
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 use fraktor_actor_kernel::kernel::event::EventClass;
 use fraktor_actor_kernel::kernel::message::Message;
@@ -201,9 +201,9 @@ impl World {
       Behaviors::ignore()
     });
     let setup = ActorSystemSetup::empty().with_setup(SchedulerSettings::new(TICK).with_ticks_per_wheel(32));
-    let system = ActorSystem::with_setup(guardian, "ActorTimersRealSystem", Arc::new(ChannelBoundary::new()), setup);
     let clock = ControlledClock::default();
-    system.classic().set_clock(Arc::new(clock.clone()));
+    let setup = setup.with_setup(ClockSetup::new(Arc::new(clock.clone())));
+    let system = ActorSystem::with_setup(guardian, "ActorTimersRealSystem", Arc::new(ChannelBoundary::new()), setup);
 
     let dead_letters = Arc::new(AtomicUsize::new(0));
     let dl_count = Arc::clone(&dead_letters);
@@ -431,9 +431,9 @@ fn panicking_child_setup_cancels_repeating_timer_reservation() {
     );
     Behaviors::ignore()
   });
-  let system = ActorSystem::with_setup(guardian, "ActorTimersSetupPanic", Arc::new(ChannelBoundary::new()), setup);
   let clock = ControlledClock::default();
-  system.classic().set_clock(Arc::new(clock.clone()));
+  let setup = setup.with_setup(ClockSetup::new(Arc::new(clock.clone())));
+  let system = ActorSystem::with_setup(guardian, "ActorTimersSetupPanic", Arc::new(ChannelBoundary::new()), setup);
 
   let dead_letters = Arc::new(AtomicUsize::new(0));
   let dl_count = Arc::clone(&dead_letters);

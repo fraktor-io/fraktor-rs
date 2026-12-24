@@ -43,25 +43,18 @@ struct SystemWheel {
 }
 
 impl SystemWheel {
-  /// The wheel of a system that has not started a thread for it.
-  fn without_thread() -> Arc<LightArrayRevolverScheduler> {
+  /// A wheel moved by hand with a fixed clock that has caught up with its clock at `ticks` ticks.
+  fn at(ticks: u32) -> Self {
+    let clock = Arc::new(PausingClock::new());
     let boundary = Arc::new(ChannelBoundary::new());
     let settings = SchedulerSettings::new(TICK).with_ticks_per_wheel(32);
-    Arc::new(LightArrayRevolverScheduler::new_with_catcher(settings, boundary, None))
-  }
-
-  /// Installs a clock that shows `ticks` ticks, when the clock before it shows
-  /// `previous_now`.
-  fn install(scheduler: Arc<LightArrayRevolverScheduler>, previous_now: Duration, ticks: u32) -> Self {
-    let clock = Arc::new(PausingClock::new());
-    clock.advance(TICK * ticks);
-    scheduler.replace_clock(Arc::clone(&clock) as Arc<dyn Clock>, previous_now, TICK * ticks);
-    Self { clock, scheduler }
-  }
-
-  /// A wheel moved by hand that has caught up with its clock at `ticks` ticks.
-  fn at(ticks: u32) -> Self {
-    let wheel = Self::install(Self::without_thread(), Duration::ZERO, 0);
+    let scheduler = Arc::new(LightArrayRevolverScheduler::new_with_clock(
+      settings,
+      boundary,
+      None,
+      Some(Arc::clone(&clock) as Arc<dyn Clock>),
+    ));
+    let wheel = Self { clock, scheduler };
     wheel.clock.advance(TICK * ticks);
     wheel.catch_up();
     wheel

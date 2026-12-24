@@ -55,6 +55,7 @@
 //! each broken version of the model; the replay must leave a broken version
 //! at the step its broken rule decides, on the value that rule decides.
 
+use fraktor_actor_kernel::kernel::actor::setup::{ActorSystemSetup, ClockSetup};
 use std::any::Any;
 use std::panic::{self, AssertUnwindSafe};
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, AtomicUsize, Ordering};
@@ -275,9 +276,8 @@ impl Driver {
       | "initWith(false, 0)" => (false, None),
       | other => panic!("unexpected first action `{other}`"),
     };
-    let mut spec = FraktorSpec::new(SPEC_SYSTEM_NAME);
     let clock = Arc::new(SecondsClock::default());
-    spec.system().set_clock(clock.clone());
+    let mut spec = FraktorSpec::with_setup(SPEC_SYSTEM_NAME, ActorSystemSetup::empty().with_setup(ClockSetup::new(clock.clone())));
     let timeouts = Arc::default();
     let target = if on_ctd {
       let t = Arc::clone(&timeouts);
@@ -690,9 +690,8 @@ impl HandleDriver {
   /// started, a watcher of the actor, and a counter of the dead letters that
   /// carry none of the replay's own messages, which are the probes.
   fn new(state: &HandleState, hides_snapshot: bool) -> Self {
-    let mut spec = FraktorSpec::new(SPEC_SYSTEM_NAME);
     let clock = Arc::new(SecondsClock::default());
-    spec.system().set_clock(clock.clone());
+    let mut spec = FraktorSpec::with_setup(SPEC_SYSTEM_NAME, ActorSystemSetup::empty().with_setup(ClockSetup::new(clock.clone())));
     let period = (state.timeout > 0)
       .then(|| Duration::from_secs(u64::try_from(state.timeout).expect("a period") * SECONDS_PER_TICK));
     let shared = Arc::new(Shared { period, hides_snapshot, ..Shared::default() });

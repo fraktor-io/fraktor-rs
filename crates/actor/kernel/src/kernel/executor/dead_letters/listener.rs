@@ -137,7 +137,7 @@ impl SharedTables {
   pub(crate) fn start_dead_letter_listener(&self, settings: DeadLetterSettings) -> ActorRef {
     let shared = self.dead_letters_shared.clone();
     let dead_letters = self.dead_letters.as_ref().clone();
-    let (clock, _) = self.clock_sample();
+    let clock = self.installed_clock();
     let bus = self.inner.with(|s| s.event_stream.as_ref().map(|stream| stream.downgrade()));
     let boundary = self.boundary.clone();
     let sink = self.event_sink.clone();

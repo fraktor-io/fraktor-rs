@@ -55,7 +55,7 @@ use crate::kernel::actor::actor_system::ActorSystem;
 use crate::kernel::actor::dead_letter::{DeadLetter, DeadLetterLogLimit, DeadLetterSettings};
 use crate::kernel::actor::fsm::{Fsm, FsmState, FsmView, FSM_TIMER_MAX_DELAY};
 use crate::kernel::actor::logging::{LoggerSpec, LoggersSetup};
-use crate::kernel::actor::setup::ActorSystemSetup;
+use crate::kernel::actor::setup::{ActorSystemSetup, ClockSetup};
 use crate::kernel::actor::{ActorContext, ActorIdentity, Identify, PoisonPill, Props};
 use crate::kernel::event::EventClass;
 use crate::kernel::message::Message;
@@ -204,9 +204,8 @@ impl World {
     let setup = ActorSystemSetup::empty()
       .with_setup(DeadLetterSettings::new(DeadLetterLogLimit::Off, None))
       .with_setup(LoggersSetup::defaults().with_loggers(vec![LoggerSpec::standard_out_logger()]));
-    let mut system = ActorSystem::with_setup("FsmNamedTimers", Arc::new(ChannelBoundary::new()), setup);
     let clock = Arc::new(ManualClock::default());
-    system.set_clock(Arc::clone(&clock) as Arc<dyn Clock>);
+    let mut system = ActorSystem::with_setup("FsmNamedTimers", Arc::new(ChannelBoundary::new()), (setup).with_setup(ClockSetup::new(Arc::clone(&clock) as Arc<dyn Clock>)));
     let last = Arc::new(LastStep::default());
     let noted = Arc::clone(&last);
     let answers = system.function_ref("answers", move |_: Option<&ActorRef>, message: Message| {

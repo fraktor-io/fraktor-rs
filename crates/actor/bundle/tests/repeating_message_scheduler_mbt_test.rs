@@ -14,6 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
+use fraktor_actor_kernel::kernel::actor::setup::{ActorSystemSetup, ClockSetup};
 use std::{
   sync::{
     atomic::{AtomicU64, AtomicUsize, Ordering},
@@ -109,9 +110,8 @@ struct World {
 
 impl World {
   fn new(rate: bool) -> Self {
-    let mut system = ActorSystem::new("RepeatingMessage", Arc::new(ChannelBoundary::new()));
     let clock = Arc::new(PeriodClock::default());
-    system.set_clock(Arc::clone(&clock) as Arc<dyn Clock>);
+    let mut system = ActorSystem::with_setup("RepeatingMessage", Arc::new(ChannelBoundary::new()), ActorSystemSetup::empty().with_setup(ClockSetup::new(Arc::clone(&clock) as Arc<dyn Clock>)));
     let deliveries = Arc::new(Mutex::new(Deliveries::default()));
     let observed = Arc::clone(&deliveries);
     let props = Props::new(move || ObserveDeliveries(Arc::clone(&observed)));

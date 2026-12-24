@@ -40,7 +40,7 @@ use fraktor_actor_kernel::kernel::actor::scheduler::{
   Cancellable, FnSchedulerTask, InlineTaskExecutor, LightArrayRevolverScheduler, ScheduleError, Scheduler,
   SchedulerTask, TaskExecutor,
 };
-use fraktor_actor_kernel::kernel::actor::setup::{ActorSystemSetup, SchedulerSetup};
+use fraktor_actor_kernel::kernel::actor::setup::{ActorSystemSetup, ClockSetup, SchedulerSetup};
 use fraktor_actor_kernel::kernel::actor::supervision::FailureCause;
 use fraktor_actor_kernel::kernel::actor::supervision::{RestartWindow, SupervisorStrategy};
 use fraktor_actor_kernel::kernel::actor::Actor;
@@ -84,9 +84,8 @@ impl Clock for ManualClock {
 
 fn system_with_clock(settings: SchedulerSettings) -> (ActorSystem, Arc<ManualClock>) {
   let setup = ActorSystemSetup::empty().with_setup(settings);
-  let system = ActorSystem::with_setup("SchedulerSpec", Arc::new(ChannelBoundary::new()), setup);
   let clock = Arc::new(ManualClock::new(Duration::ZERO));
-  system.set_clock(Arc::clone(&clock) as Arc<dyn Clock>);
+  let system = ActorSystem::with_setup("SchedulerSpec", Arc::new(ChannelBoundary::new()), (setup).with_setup(ClockSetup::new(Arc::clone(&clock) as Arc<dyn Clock>)));
   (system, clock)
 }
 
@@ -290,248 +289,6 @@ fn spawn_recorder(system: &mut ActorSystem) -> (ActorRef, Arc<Mutex<Vec<String>>
 // Slice C integration tests (ActorSystem / WeakActorSystem / ActorContext /
 // set_clock / terminate / RevolverSchedulerDriver)
 // ---------------------------------------------------------------------------
-
-#[test]
-fn slice_c_set_clock_dynamically_delegates_to_system_scheduler() {
-  let settings = SchedulerSettings::new(TICK).with_ticks_per_wheel(32);
-  let mut system = ActorSystem::with_setup(
-    "DynClock",
-    Arc::new(ChannelBoundary::new()),
-    ActorSystemSetup::empty().with_setup(settings),
-  );
-  // Switch clock AFTER ActorSystem construction (when scheduler already exists).
-  let clock = Arc::new(ManualClock::new(Duration::from_secs(1234)));
-  system.set_clock(Arc::clone(&clock) as Arc<dyn Clock>);
-
-  let fired = Arc::new(AtomicUsize::new(0));
-  let fired_clone = Arc::clone(&fired);
-  let exec = system.default_task_executor();
-  system
-    .scheduler()
-    .schedule_once(
-      Duration::from_millis(50),
-      Arc::new(FnSchedulerTask::new(move || {
-        fired_clone.fetch_add(1, Ordering::AcqRel);
-      })),
-      exec,
-    )
-    .expect("schedule_once should succeed");
-
-  drive_system_for(&mut system, &clock, Duration::from_millis(40), TICK);
-  assert_eq!(fired.load(Ordering::Acquire), 0);
-
-  drive_system_for(&mut system, &clock, Duration::from_millis(20), TICK);
-  assert_eq!(fired.load(Ordering::Acquire), 1);
-}
-
-#[test]
-fn clock_switch_keeps_fixed_rate_deadlines() {
-  let counts = clock_switch_fire_counts(Some(RepeatMode::FixedRate), Some(Duration::from_secs(100)));
-  assert_eq!(counts, [0, 0, 1, 1, 1, 2]);
-}
-
-#[test]
-fn clock_switch_backwards_keeps_fixed_rate_deadlines() {
-  let counts = clock_switch_fire_counts(Some(RepeatMode::FixedRate), Some(Duration::from_secs(1)));
-  assert_eq!(counts, [0, 0, 1, 1, 1, 2]);
-}
-
-#[test]
-fn clock_switch_at_the_same_time_uses_the_replacement_clock() {
-  let counts = clock_switch_fire_counts(Some(RepeatMode::FixedRate), Some(Duration::from_millis(10_020)));
-  assert_eq!(counts, [0, 0, 1, 1, 1, 2]);
-}
-
-#[test]
-fn clock_switch_control_fixed_rate_without_a_switch() {
-  assert_eq!(clock_switch_fire_counts(Some(RepeatMode::FixedRate), None), [0, 0, 1, 1, 1, 2]);
-}
-
-#[test]
-fn clock_switch_control_one_shot() {
-  assert_eq!(clock_switch_fire_counts(None, Some(Duration::from_secs(100))), [0, 0, 1, 1, 1, 1]);
-}
-
-#[test]
-fn clock_switch_control_fixed_delay() {
-  let counts = clock_switch_fire_counts(Some(RepeatMode::FixedDelay), Some(Duration::from_secs(100)));
-  assert_eq!(counts, [0, 0, 1, 1, 1, 2]);
-}
-
-#[test]
-fn clock_switch_twice_keeps_existing_and_new_fixed_rate_deadlines() {
-  let (system, original_clock) = default_system_with_clock();
-  original_clock.advance(Duration::from_secs(10));
-  let (existing_count, existing_task) = schedule_counted_task(&system, Some(RepeatMode::FixedRate));
-  drain_ticks_at_current_time(&system);
-  original_clock.advance(Duration::from_millis(20));
-  drain_ticks_at_current_time(&system);
-
-  let intermediate = Arc::new(ManualClock::new(Duration::from_secs(100)));
-  system.set_clock(Arc::clone(&intermediate) as Arc<dyn Clock>);
-  intermediate.advance(Duration::from_millis(20));
-  drain_ticks_at_current_time(&system);
-
-  let last = Arc::new(ManualClock::new(Duration::from_secs(1)));
-  system.set_clock(Arc::clone(&last) as Arc<dyn Clock>);
-  let (new_count, new_task) = schedule_counted_task(&system, Some(RepeatMode::FixedRate));
-  let counts = [0, 50, 10, 0, 30, 10, 0, 50, 10, 30, 10].map(|delta_ms| {
-    last.advance(Duration::from_millis(delta_ms));
-    drain_ticks_at_current_time(&system);
-    (existing_count.load(Ordering::Acquire), new_count.load(Ordering::Acquire))
-  });
-  existing_task.cancel();
-  new_task.cancel();
-  assert_eq!(counts, [(0, 0), (0, 0), (1, 0), (1, 0), (1, 0), (1, 1), (1, 1), (1, 1), (2, 1), (2, 1), (2, 2)]);
-}
-
-fn clock_switch_fire_counts(mode: Option<RepeatMode>, replacement_time: Option<Duration>) -> [usize; 6] {
-  let (system, original_clock) = default_system_with_clock();
-  original_clock.advance(Duration::from_secs(10));
-  let (fired, handle) = schedule_counted_task(&system, mode);
-  drain_ticks_at_current_time(&system);
-  original_clock.advance(Duration::from_millis(20));
-  drain_ticks_at_current_time(&system);
-
-  let clock = if let Some(replacement_time) = replacement_time {
-    let replacement = Arc::new(ManualClock::new(replacement_time));
-    system.set_clock(Arc::clone(&replacement) as Arc<dyn Clock>);
-    replacement
-  } else {
-    original_clock
-  };
-
-  // Sample at the swap, one tick before each deadline, and twice at the first deadline.
-  let counts = [0, 70, 10, 0, 90, 10].map(|delta_ms| {
-    clock.advance(Duration::from_millis(delta_ms));
-    drain_ticks_at_current_time(&system);
-    fired.load(Ordering::Acquire)
-  });
-  handle.cancel();
-  counts
-}
-
-fn schedule_counted_task(system: &ActorSystem, mode: Option<RepeatMode>) -> (Arc<AtomicUsize>, Arc<dyn Cancellable>) {
-  let scheduler = system.scheduler();
-  let fired = Arc::new(AtomicUsize::new(0));
-  let observer = Arc::clone(&fired);
-  let task = Arc::new(FnSchedulerTask::new(move || {
-    observer.fetch_add(1, Ordering::AcqRel);
-  }));
-  let delay = Duration::from_millis(100);
-  let executor = system.default_task_executor();
-  let handle = match mode {
-    | Some(mode) => mode.schedule_task(&scheduler, delay, delay, task, executor),
-    | None => scheduler.schedule_once(delay, task, executor),
-  }
-  .expect("the task should be scheduled");
-  (fired, handle)
-}
-
-const CLOCK_READ_TIMEOUT: Duration = Duration::from_secs(5);
-
-struct ClockReadPause {
-  reader: ThreadId,
-  captured: mpsc::Sender<Duration>,
-  resume: mpsc::Receiver<()>,
-}
-
-struct PausableClock {
-  time: ManualClock,
-  pause: Mutex<Option<ClockReadPause>>,
-}
-
-impl Clock for PausableClock {
-  fn monotonic(&self) -> Duration {
-    let now = self.time.monotonic();
-    let pause = {
-      let mut pending = self.pause.lock().expect("lock clock pause");
-      if pending.as_ref().is_some_and(|pause| pause.reader == thread::current().id()) {
-        pending.take()
-      } else {
-        None
-      }
-    };
-
-    let Some(pause) = pause else {
-      return now;
-    };
-    if pause.captured.send(now).is_ok() {
-      match pause.resume.recv_timeout(TestTimeFactor::from_env().dilated(CLOCK_READ_TIMEOUT)) {
-        | Ok(()) | Err(mpsc::RecvTimeoutError::Disconnected) => {},
-        | Err(mpsc::RecvTimeoutError::Timeout) => panic!("the clock read was not released"),
-      }
-    }
-    now
-  }
-}
-
-#[test]
-fn clock_switch_during_tick_backwards_does_not_fire_early() {
-  let counts = clock_switch_during_tick_fire_counts(Duration::from_millis(10_090), Some(Duration::from_secs(1)));
-  assert_eq!(counts, [0, 1], "a backwards clock switch should preserve the last tick of delay");
-}
-
-#[test]
-fn clock_switch_during_tick_forwards_fires_on_the_due_tick() {
-  let counts = clock_switch_during_tick_fire_counts(Duration::from_millis(10_100), Some(Duration::from_secs(100)));
-  assert_eq!(counts, [1, 1], "a due task should fire on the first tick across a forwards clock switch");
-}
-
-#[test]
-fn clock_switch_during_tick_control_without_a_switch() {
-  let before_due = clock_switch_during_tick_fire_counts(Duration::from_millis(10_090), None);
-  let at_due = clock_switch_during_tick_fire_counts(Duration::from_millis(10_100), None);
-  assert_eq!(before_due, [0, 1]);
-  assert_eq!(at_due, [1, 1]);
-}
-
-fn clock_switch_during_tick_fire_counts(old_now: Duration, replacement_time: Option<Duration>) -> [usize; 2] {
-  let setup = ActorSystemSetup::empty().with_setup(SchedulerSettings::new(TICK).with_ticks_per_wheel(32));
-  let system = ActorSystem::with_setup("ClockSwitchDuringTick", Arc::new(ChannelBoundary::new()), setup);
-  let old_clock = Arc::new(PausableClock { time: ManualClock::new(Duration::from_secs(10)), pause: Mutex::new(None) });
-  system.set_clock(Arc::clone(&old_clock) as Arc<dyn Clock>);
-  let (fired, handle) = schedule_counted_task(&system, None);
-  drain_ticks_at_current_time(&system);
-  let before_due = Duration::from_millis(10_090);
-  let deadline = before_due + TICK;
-  old_clock.time.advance(Duration::from_millis(90));
-  drain_ticks_at_current_time(&system);
-  assert_eq!(fired.load(Ordering::Acquire), 0);
-  old_clock.time.advance(old_now - before_due);
-
-  let replacement = replacement_time.map(|time| Arc::new(ManualClock::new(time)));
-  thread::scope(|scope| {
-    let (captured, captured_rx) = mpsc::channel();
-    let (resume_tx, resume) = mpsc::channel();
-    let tick_system = &system;
-    let tick_clock = &old_clock;
-    let tick = scope.spawn(move || {
-      let pause = ClockReadPause { reader: thread::current().id(), captured, resume };
-      *tick_clock.pause.lock().expect("arm clock pause") = Some(pause);
-      tick_system.advance_scheduler_tick()
-    });
-
-    assert_eq!(
-      captured_rx
-        .recv_timeout(TestTimeFactor::from_env().dilated(CLOCK_READ_TIMEOUT))
-        .expect("tick did not read the old clock"),
-      old_now
-    );
-    if let Some(clock) = &replacement {
-      system.set_clock(Arc::clone(clock) as Arc<dyn Clock>);
-    }
-    resume_tx.send(()).expect("tick stopped waiting before the clock switch completed");
-    let _outcome = tick.join().expect("paused tick panicked");
-  });
-
-  let after_paused_tick = fired.load(Ordering::Acquire);
-  replacement.as_deref().unwrap_or(&old_clock.time).advance(deadline - old_now);
-  drain_ticks_at_current_time(&system);
-  let after_due_tick = fired.load(Ordering::Acquire);
-  handle.cancel();
-  [after_paused_tick, after_due_tick]
-}
 
 #[test]
 fn slice_c_weak_actor_system_scheduler_is_reentrant_safe_inside_receive() {
@@ -755,7 +512,6 @@ fn scheduled_signal(system: &ActorSystem) -> mpsc::Receiver<()> {
 fn injected_wheel_runs_on_manual_ticks_and_mailbox_drains() {
   let clock = Arc::new(ManualClock::new(Duration::ZERO));
   let (mut system, wheel) = injected_wheel_system(clock.clone());
-  system.set_clock(clock.clone());
   let first = scheduled_signal(&system);
   drain_ticks_at_current_time(&system);
   assert!(first.try_recv().is_err());
@@ -1842,9 +1598,8 @@ fn lars_correctly_executes_jobs_when_clock_wraps_around() {
   let mut system = ActorSystem::with_setup(
     "ClockWrap",
     Arc::new(ChannelBoundary::new()),
-    ActorSystemSetup::empty().with_setup(settings),
+    ActorSystemSetup::empty().with_setup(settings).with_setup(ClockSetup::new(Arc::clone(&clock) as Arc<dyn Clock>)),
   );
-  system.set_clock(Arc::clone(&clock) as Arc<dyn Clock>);
 
   let (actor, received) = spawn_recorder(&mut system);
   let exec = system.default_task_executor();

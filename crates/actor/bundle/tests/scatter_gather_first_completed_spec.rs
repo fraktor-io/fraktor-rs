@@ -14,6 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
+use fraktor_actor_kernel::kernel::actor::setup::{ActorSystemSetup, ClockSetup};
 use core::time::Duration;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::{Arc, Mutex};
@@ -62,9 +63,8 @@ struct World {
 
 impl World {
   fn new() -> Self {
-    let mut system = ActorSystem::new("ScatterGatherSpec", Arc::new(ChannelBoundary::new()));
     let clock = Arc::new(ManualClock::default());
-    system.set_clock(clock.clone());
+    let mut system = ActorSystem::with_setup("ScatterGatherSpec", Arc::new(ChannelBoundary::new()), ActorSystemSetup::empty().with_setup(ClockSetup::new(clock.clone())));
     let replies: Arc<Mutex<Vec<_>>> = Arc::default();
     let probe = system.function_ref("probe", {
       let replies = replies.clone();
@@ -103,11 +103,6 @@ impl World {
   fn advance_to(&mut self, elapsed: Duration) {
     *self.clock.0.lock().unwrap() = elapsed;
     self.system.run_until_idle();
-  }
-
-  fn replace_clock(&mut self, now: Duration) {
-    self.clock = Arc::new(ManualClock(Mutex::new(now)));
-    self.system.set_clock(self.clock.clone());
   }
 
   fn take_replies(&self) -> Vec<(ActorRef, Message)> {
@@ -327,29 +322,6 @@ fn pool_expires_at_within_and_dead_letters_late_replies() {
   assert!(world.take_replies().is_empty());
 }
 
-#[test]
-fn moving_the_clock_forward_or_backward_preserves_the_remaining_gather_timeout() {
-  for installed in [Duration::from_secs(100), Duration::from_secs(1)] {
-    let mut world = World::new();
-    world.advance_to(Duration::from_secs(10));
-    let pool = world.pool(Props::empty(), 1, WITHIN);
-    pool.tell("work", world.probe.clone());
-    world.advance_to(Duration::from_secs(12));
-    world.replace_clock(installed);
-
-    let deadline = installed + Duration::from_secs(3);
-    world.advance_to(deadline - Duration::from_nanos(1));
-    assert!(world.take_replies().is_empty(), "gather expired early after moving to {installed:?}");
-    world.advance_to(deadline);
-    let replies = world.take_replies();
-    assert_eq!(replies.len(), 1, "gather must expire at the rebased deadline");
-    let cause = replies[0].1.downcast_ref::<Status>().and_then(Status::cause).expect("ask timeout");
-    assert!(cause.is::<AskTimeoutException>());
-    world.advance_to(deadline + WITHIN);
-    assert!(world.take_replies().is_empty());
-  }
-}
-
 enum ReplyWatch {
   Watch(ActorRef),
   Unwatch(ActorRef),
@@ -407,9 +379,7 @@ fn watching_a_gather_replier_notifies_once_after_reply_or_timeout() {
     let notices = Arc::new(Mutex::new(Vec::new()));
     let (routee, replier) = start_watched_gather(&mut world, &notices);
     assert!(notices.lock().unwrap().is_empty(), "the temporary sender is alive while waiting");
-    let installed = Duration::from_secs(100);
-    world.replace_clock(installed);
-    let deadline = installed + WITHIN;
+    let deadline = Duration::from_secs(10) + WITHIN;
 
     if replies_before_timeout {
       replier.tell("done", routee.clone());

@@ -40,7 +40,7 @@ use fraktor_actor_kernel::kernel::actor::dead_letter::DeadLetter;
 use fraktor_actor_kernel::kernel::actor::fsm::{Fsm, FsmState, FsmTimeout, FsmView, StateTimeout};
 use fraktor_actor_kernel::kernel::actor::logging::{Error, LogEvent};
 use fraktor_actor_kernel::kernel::actor::scheduler::{FnSchedulerTask, InlineTaskExecutor};
-use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
+use fraktor_actor_kernel::kernel::actor::setup::{ActorSystemSetup, ClockSetup};
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 use fraktor_actor_kernel::kernel::actor::{Actor, ActorContext, Props};
 use fraktor_actor_kernel::kernel::dispatch::{
@@ -65,6 +65,11 @@ fn two() -> NonZeroUsize {
 
 fn system(name: &str, dispatchers: Dispatchers) -> ActorSystem {
   let setup = ActorSystemSetup::empty().with_setup(std_dispatcher_prerequisites()).with_setup(dispatchers);
+  ActorSystem::with_setup(name, Arc::new(ChannelBoundary::new()), setup)
+}
+
+fn system_with_clock(name: &str, dispatchers: Dispatchers, clock: Arc<dyn Clock>) -> ActorSystem {
+  let setup = ActorSystemSetup::empty().with_setup(std_dispatcher_prerequisites()).with_setup(dispatchers).with_setup(ClockSetup::new(clock));
   ActorSystem::with_setup(name, Arc::new(ChannelBoundary::new()), setup)
 }
 
@@ -282,9 +287,8 @@ impl Pinned {
   fn start(name: &str, start: fn(&mut Fsm<u8, u32>)) -> Self {
     let order = Arc::new(Order::default());
     let pinned = Arc::new(PinnedThreads(Arc::clone(&order)));
-    let mut system = system(name, on_threads(DEFAULT_DISPATCHER_ID).with_pinned(PINNED, pinned));
     let clock = HeldClock::default();
-    system.set_clock(Arc::new(clock.clone()));
+    let mut system = system_with_clock(name, on_threads(DEFAULT_DISPATCHER_ID).with_pinned(PINNED, pinned), Arc::new(clock.clone()));
     let ((sent, arrivals), of_machine) = (channel(), Arc::clone(&order));
     let made = move |context: &mut ActorContext<'_>| KeepsTimers {
       machine: machine(context, start, sent.clone()),

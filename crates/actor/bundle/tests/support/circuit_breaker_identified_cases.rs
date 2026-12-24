@@ -26,7 +26,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver};
 use std::sync::{Arc, OnceLock};
 
-use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
+use fraktor_actor_kernel::kernel::actor::setup::{ActorSystemSetup, ClockSetup};
 use fraktor_actor_kernel::kernel::pattern::circuit_breaker::{
   CircuitBreaker, CircuitBreakerConfig, CircuitBreakerError, CircuitBreakersConfig,
 };
@@ -98,9 +98,8 @@ fn run_cases() -> IdentifiedCases {
     ..CircuitBreakerConfig::default()
   };
   let setup = ActorSystemSetup::empty().with_setup(CircuitBreakersConfig::default().with_section("identified", config));
-  let mut spec = FraktorSpec::with_setup("IdentifiedCircuitBreakerSpec", setup);
   let clock = Arc::new(SpecClock::default());
-  spec.system().set_clock(clock.clone());
+  let mut spec = FraktorSpec::with_setup("IdentifiedCircuitBreakerSpec", (setup).with_setup(ClockSetup::new(clock.clone())));
   let cb = CircuitBreaker::lookup("identified", spec.system_mut()).unwrap();
   let observed = listen(&cb);
   let wait = spec.test_kit_settings().dilated(Duration::from_secs(2));

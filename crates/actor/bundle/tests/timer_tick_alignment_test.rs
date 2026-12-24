@@ -37,7 +37,7 @@ use fraktor_actor_kernel::kernel::actor::fsm::StateTimeout;
 use fraktor_actor_kernel::kernel::actor::receive_timeout::ReceiveTimeout;
 use fraktor_actor_kernel::kernel::actor::receive_timeout::ReceiveTimeoutSetting;
 use fraktor_actor_kernel::kernel::actor::scheduler::FnSchedulerTask;
-use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
+use fraktor_actor_kernel::kernel::actor::setup::{ActorSystemSetup, ClockSetup};
 use fraktor_actor_kernel::kernel::actor::Actor;
 use fraktor_actor_kernel::kernel::actor::ActorContext;
 use fraktor_actor_kernel::kernel::actor::Props;
@@ -75,9 +75,8 @@ impl Clock for ControlledClock {
 
 fn new_system(start: Duration) -> (ActorSystem, ControlledClock) {
   let setup = ActorSystemSetup::empty().with_setup(SchedulerSettings::new(TICK));
-  let system = ActorSystem::with_setup("TimerTickAlignmentTest", Arc::new(ChannelBoundary::new()), setup);
   let clock = ControlledClock::new(start);
-  system.set_clock(Arc::new(clock.clone()));
+  let system = ActorSystem::with_setup("TimerTickAlignmentTest", Arc::new(ChannelBoundary::new()), (setup).with_setup(ClockSetup::new(Arc::new(clock.clone()))));
   (system, clock)
 }
 
@@ -565,43 +564,13 @@ fn first_receive_timeout_uses_the_running_schedulers_tick_phase() {
   system.terminate();
 }
 
-#[test]
-fn receive_timeout_starts_the_shared_phase_before_the_scheduler_ticks_and_the_clock_changes() {
-  let (mut system, old_clock) = new_system(Duration::ZERO);
-  let receive_fires = Arc::new(Mutex::new(Vec::new()));
-  let new_clock = ControlledClock::new(Duration::from_millis(100));
-  system.actor_of(Props::new({
-    let clock = new_clock.clone();
-    let fires = Arc::clone(&receive_fires);
-    move || ReceiveTimeoutRecorder {
-      initial: Some(ReceiveTimeoutSetting::Finite(TICK)),
-      clock: clock.clone(),
-      fires: Arc::clone(&fires),
-    }
-  }));
-  system.run_until_idle();
-  old_clock.advance(Duration::from_millis(3));
-  system.set_clock(Arc::new(new_clock.clone()));
-
-  let scheduler_fires = schedule_tick_recorder(&system, &new_clock);
-  for delta_ms in [0, 7, 3, 7] {
-    new_clock.advance(Duration::from_millis(delta_ms));
-    drive_scheduler_now(&system);
-    system.run_until_idle();
-  }
-  let observed = (receive_fires.lock().unwrap().clone(), scheduler_fires.lock().unwrap().clone());
-  assert_eq!(observed, (vec![Duration::from_millis(107)], vec![Duration::from_millis(117)]));
-  system.terminate();
-}
-
 fn observe_short_fixed_rate(bounded: bool, stop_on_first: bool) -> ([u64; 5], usize) {
   let mut settings = DispatchSettings::new();
   let mailbox = "pekko.actor.mailbox.bounded-deque-based";
   settings.define_mailbox(mailbox, MailboxDefinition::bounded(2, 2).with_push_timeout(PushTimeout::ZERO));
   let setup = ActorSystemSetup::empty().with_setup(SchedulerSettings::new(TICK)).with_setup(settings);
-  let mut system = ActorSystem::with_setup("ShortFixedRate", Arc::new(ChannelBoundary::new()), setup);
   let clock = ControlledClock::new(Duration::ZERO);
-  system.set_clock(Arc::new(clock.clone()));
+  let mut system = ActorSystem::with_setup("ShortFixedRate", Arc::new(ChannelBoundary::new()), (setup).with_setup(ClockSetup::new(Arc::new(clock.clone()))));
   let dead = Arc::new(Mutex::new(Vec::new()));
   let listener = system.function_ref("dead-letter-observer", {
     let dead = Arc::clone(&dead);

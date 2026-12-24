@@ -104,9 +104,7 @@ impl World {
     let installed = Arc::clone(&clock) as Arc<dyn Clock>;
     let settings = SchedulerSettings::new(TICK).with_ticks_per_wheel(WHEEL_SIZE);
     let scheduler = Arc::new(if by_hand {
-      let scheduler = LightArrayRevolverScheduler::new_with_catcher(settings, Arc::new(ChannelBoundary::new()), None);
-      scheduler.replace_clock(installed, Duration::ZERO, Duration::ZERO);
-      scheduler
+      LightArrayRevolverScheduler::new_with_clock(settings, Arc::new(ChannelBoundary::new()), None, Some(installed))
     } else {
       LightArrayRevolverScheduler::new(settings, installed)
     });

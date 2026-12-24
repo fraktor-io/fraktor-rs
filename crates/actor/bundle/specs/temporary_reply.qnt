@@ -181,13 +181,6 @@ module temporary_reply {
     if (r.outcome == Pending) { ...cleared, outcome: TimedOut, replies: r.replies + 1 } else cleared
   }
 
-  action replaceClock(reading: int): bool = all {
-    s.kind == Gather,
-    not(s.deadlineSystemTerminated),
-    val deadline = if (armed(s)) reading + (s.deadline - s.now) else 0
-    transition({ ...s, now: reading, deadline: deadline }, ReplaceClock({ reading: reading })),
-  }
-
   action advance(reading: int): bool = all {
     s.kind == Gather,
     reading >= s.now,
@@ -343,10 +336,6 @@ module temporary_reply {
   }
 
   action step: bool = any {
-    all {
-      nondet reading = Set(0, 1, 10, 100).oneOf()
-      replaceClock(reading)
-    },
     all {
       nondet delta = Set(0, 1, 2, 5).oneOf()
       advance(s.now + delta)
@@ -555,26 +544,10 @@ module temporary_reply {
 
   // The scatter-gather's reply address.
 
-  run clockExpiresTest = begin(gather, Start)
-    .then(advance(12))
-    .then(replaceClock(100)).expect(s.deadline == 103 and s.timerKey == 1)
-    .then(advance(102)).expect(s.outcome == Pending)
-    .then(replaceClock(4)).expect(s.deadline == 5 and s.timerKey == 1)
-    .then(advance(5)).expect(s.outcome == TimedOut and s.timerKey == 0)
-    .then(reply).expect(s.replies == 1 and invariant)
-
-  run clockCancelsTest = begin(gather, Start)
-    .then(advance(12))
-    .then(replaceClock(1)).expect(s.deadline == 4 and s.timerKey == 1)
-    .then(replaceClock(100)).expect(s.deadline == 103 and s.timerKey == 1)
-    .then(reply).expect(s.outcome == Replied and s.timerKey == 0)
-    .then(advance(104)).expect(s.replies == 1 and invariant)
-
   run replyAtDeadlineTest = begin(gather, Start)
     .then(advance(12))
     .then(watch)
-    .then(replaceClock(100)).expect(s.deadline == 103)
-    .then(replyAt(103)).expect(s.outcome == TimedOut and s.notices == 1 and invariant)
+    .then(replyAt(15)).expect(s.outcome == TimedOut and s.notices == 1 and invariant)
     .then(reply).expect(s.replies == 1 and s.notices == 1 and invariant)
 
   run onlySeveralRouteesTest = begin(unqueryable, StartSeveral)
@@ -595,8 +568,7 @@ module temporary_reply {
   run watchTimeoutTest = begin(gather, Start)
     .then(watch).expect(s.watching and s.notices == 0)
     .then(advance(14)).expect(s.notices == 0)
-    .then(replaceClock(100)).expect(s.deadline == 101 and s.notices == 0)
-    .then(advance(101)).expect(s.outcome == TimedOut and s.notices == 1)
+    .then(advance(15)).expect(s.outcome == TimedOut and s.notices == 1)
     .then(reply).expect(s.notices == 1 and invariant)
 
   run unwatchBeforeTimeoutTest = begin(gather, Start)

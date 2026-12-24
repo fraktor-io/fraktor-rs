@@ -20,6 +20,7 @@
 //! (`FSM.scala:141-145`), so the cell handles it before the FSM sees it. The
 //! steps are what Apache Pekko 2.0.0 did.
 
+use fraktor_actor_kernel::kernel::actor::setup::{ActorSystemSetup, ClockSetup};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -137,8 +138,8 @@ fn drops_each((name, start, times): Timer, mut system: ActorSystem, wait: impl F
 fn the_cell_drops_the_terminated_that_a_timer_of_an_fsm_brings() {
   for timer in TIMERS {
     let clock = ManualClock::default();
-    let system = ActorSystem::with_setup("fsmTimer", Arc::new(ChannelBoundary::new()), quiet_setup());
-    system.set_clock(Arc::new(clock.clone()));
+    let setup = quiet_setup().with_setup(ClockSetup::new(Arc::new(clock.clone())));
+    let system = ActorSystem::with_setup("fsmTimer", Arc::new(ChannelBoundary::new()), setup);
     drops_each(timer, system, || *clock.0.lock().unwrap() += PERIOD);
   }
 }

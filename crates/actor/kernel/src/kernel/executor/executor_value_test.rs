@@ -56,9 +56,6 @@ mod child_announcement_mbt_test;
 mod child_creation_test;
 #[cfg(feature = "test-support")]
 mod child_name_reservation_mbt_test;
-mod clock_switch_mbt_test;
-mod clock_switch_test;
-mod clock_switch_timer_start_mbt_test;
 mod constructor_children_mbt_test;
 mod creation_window_test;
 mod deadline_order_test;
@@ -469,16 +466,14 @@ fn cancelling_a_rebased_scatter_gather_timeout_releases_its_captures() {
     }
   }
 
-  let executor = death_watch_executor();
-  executor.set_clock(Arc::new(ControlledClock(Mutex::new(Duration::from_secs(10)))));
+  let executor = death_watch_executor_with_clock(Arc::new(ControlledClock(Mutex::new(Duration::from_secs(10)))));
   let cancelled = Arc::new(AtomicBool::new(false));
   let capture = Arc::new(ReenterOnDrop { executor: executor.self_shared(), cancelled: cancelled.clone() });
   let captured = Arc::downgrade(&capture);
   let expire = Box::new(move || drop(capture));
   let key = executor.arm_scatter_gather_timeout(Duration::from_secs(5), expire).expect("gather timer starts");
 
-  executor.set_clock(Arc::new(ControlledClock(Mutex::new(Duration::from_secs(100)))));
-  assert_eq!(executor.earliest_timer_deadline(), Some(Duration::from_secs(105)));
+  assert_eq!(executor.earliest_timer_deadline(), Some(Duration::from_secs(15)));
   executor.cancel_scatter_gather_timeout(key);
   assert!(captured.upgrade().is_none(), "cancellation drops the callback captures");
   assert!(cancelled.load(Ordering::Acquire), "a capture can reenter the executor after removal");
@@ -502,8 +497,7 @@ fn terminating_the_system_drops_an_undue_gather_timeout_and_its_cancel_still_suc
     }
   }
 
-  let executor = death_watch_executor();
-  executor.set_clock(Arc::new(ControlledClock(Mutex::new(Duration::from_secs(10)))));
+  let executor = death_watch_executor_with_clock(Arc::new(ControlledClock(Mutex::new(Duration::from_secs(10)))));
   let reentered = Arc::new(AtomicBool::new(false));
   let ran = Arc::new(AtomicBool::new(false));
   let capture = Arc::new(ReenterOnDrop { executor: executor.self_shared(), reentered: reentered.clone() });
@@ -574,34 +568,11 @@ fn a_discarded_gather_timeout_is_cancelled_without_a_clock() {
 }
 
 #[test]
-fn replying_to_a_gather_cancels_its_timeout_after_the_clock_moves_either_way() {
-  use crate::kernel::routing::{scatter_gather::ScatterGatherReply, scatter_gather::ScatterGatherRequest};
-
-  for installed in [Duration::from_secs(100), Duration::from_secs(1)] {
-    let executor = death_watch_executor();
-    executor.set_clock(Arc::new(ControlledClock(Mutex::new(Duration::from_secs(10)))));
-    let request = Arc::new(ScatterGatherRequest::new(executor.dead_letters()));
-    let pending = Arc::downgrade(&request);
-    let within = Duration::from_secs(5);
-    let replier =
-      ScatterGatherReply::start(&executor.shared_arc(), &request, within, String::from("worker"), "work").unwrap();
-    drop(request);
-
-    executor.set_clock(Arc::new(ControlledClock(Mutex::new(installed))));
-    assert_eq!(executor.earliest_timer_deadline(), Some(installed + within));
-    replier.tell("result", executor.dead_letters());
-    assert!(executor.earliest_timer_deadline().is_none(), "reply removed the rebased timer");
-    assert!(pending.upgrade().is_none(), "the replier no longer holds the request");
-  }
-}
-
-#[test]
 fn an_expired_gather_reply_address_releases_the_request() {
   use crate::kernel::routing::{scatter_gather::ScatterGatherReply, scatter_gather::ScatterGatherRequest};
 
   let clock = Arc::new(ControlledClock(Mutex::new(Duration::from_secs(10))));
-  let executor = death_watch_executor();
-  executor.set_clock(clock.clone());
+  let executor = death_watch_executor_with_clock(clock.clone());
   let request = Arc::new(ScatterGatherRequest::new(executor.dead_letters()));
   let pending = Arc::downgrade(&request);
   let replier =
@@ -612,30 +583,6 @@ fn an_expired_gather_reply_address_releases_the_request() {
   *clock.0.lock().unwrap() = Duration::from_secs(15);
   executor.fire_due_timers();
   assert!(executor.earliest_timer_deadline().is_none(), "the deadline ran");
-  assert!(pending.upgrade().is_none(), "the expired reply address no longer holds the request");
-  drop(replier);
-}
-
-// A clock switch moves a gather deadline earlier; the look for due timers
-// still finds it at its rebased deadline (#2322).
-#[test]
-fn a_gather_deadline_moved_earlier_by_a_clock_switch_still_expires() {
-  use crate::kernel::routing::{scatter_gather::ScatterGatherReply, scatter_gather::ScatterGatherRequest};
-
-  let executor = death_watch_executor();
-  executor.set_clock(Arc::new(ControlledClock(Mutex::new(Duration::from_secs(100)))));
-  let request = Arc::new(ScatterGatherRequest::new(executor.dead_letters()));
-  let pending = Arc::downgrade(&request);
-  let replier =
-    ScatterGatherReply::start(&executor.shared_arc(), &request, Duration::from_secs(5), String::from("worker"), "work")
-      .unwrap();
-  drop(request);
-
-  let switched = Arc::new(ControlledClock(Mutex::new(Duration::ZERO)));
-  executor.set_clock(switched.clone());
-  *switched.0.lock().unwrap() = Duration::from_secs(6);
-  executor.fire_due_timers();
-  assert!(executor.earliest_timer_deadline().is_none(), "the rebased deadline ran");
   assert!(pending.upgrade().is_none(), "the expired reply address no longer holds the request");
   drop(replier);
 }
@@ -674,8 +621,7 @@ fn stopping_a_gather_reply_address_fails_the_ask_as_stopped_once() {
   use crate::kernel::dispatch::SystemMessage;
   use crate::kernel::routing::{scatter_gather::ScatterGatherReply, scatter_gather::ScatterGatherRequest};
 
-  let executor = death_watch_executor();
-  executor.set_clock(Arc::new(ControlledClock(Mutex::new(Duration::from_secs(10)))));
+  let executor = death_watch_executor_with_clock(Arc::new(ControlledClock(Mutex::new(Duration::from_secs(10)))));
   let replies = Arc::new(Mutex::new(Vec::new()));
   let asker = executor.function_ref("asker", {
     let replies = replies.clone();
@@ -796,12 +742,13 @@ mod initialization_restart_window {
     .with_decider(|_, _| Directive::Restart)
     .with_child_terminated(move |_, child, _| notices.lock().unwrap().terminated.push(child.clone()));
     let child = Arc::new(Mutex::new(None));
-    let mut system = ActorSystem::with_failure_catcher(
+    let setup = ActorSystemSetup::empty().with_setup(ClockSetup::new(clock.clone()));
+    let mut system = ActorSystem::with_setup_and_failure_catcher(
       "InitializationWindow",
       Arc::new(ChannelBoundary::new()),
+      setup,
       Arc::new(UnwindCatcher),
     );
-    system.set_clock(clock.clone());
     let parent = system.actor_of(Props::new({
       let child = child.clone();
       move || Parent { props: props.clone(), strategy: strategy.clone(), child: child.clone() }
@@ -867,12 +814,53 @@ fn death_watch_executor() -> Executor {
   Executor::new(ActorPath::from_root(root), Arc::new(ChannelBoundary::new()))
 }
 
+fn death_watch_executor_with_clock(clock: Arc<dyn Clock>) -> Arc<Executor> {
+  let boundary = Arc::new(ChannelBoundary::new());
+  let setup = ActorSystemSetup::empty().with_setup(ClockSetup::new(clock));
+  let parts = SystemParts::new("DeathWatch", &(boundary.clone() as Arc<dyn ShardBoundary>), &setup, None);
+  let root = ActorPath::from_root(actor_path::RootActorPath::new(Address::new("pekko", "DeathWatch")));
+  Arc::new_cyclic(|self_handle| {
+    Executor::new_for_system(
+      root,
+      boundary,
+      parts,
+      None,
+      FatalErrorSettings::defaults(),
+      &setup,
+      None,
+      self_handle.clone(),
+      None,
+    )
+  })
+}
+
 /// An executor of the system `name` that catches the panics of its actors.
 fn catching_executor(name: &str) -> Executor {
   let root = ActorPath::from_root(actor_path::RootActorPath::new(Address::new("pekko", name)));
   let catcher: Arc<dyn FailureCatcher> = Arc::new(UnwindCatcher);
   let (scheduler, fatal) = (SchedulerSettings::defaults(), FatalErrorSettings::defaults());
   Executor::new_with_scheduler(root, Arc::new(ChannelBoundary::new()), scheduler, Some(catcher), fatal, false)
+}
+
+fn catching_executor_with_clock(name: &str, clock: Arc<dyn Clock>) -> Arc<Executor> {
+  let boundary = Arc::new(ChannelBoundary::new());
+  let catcher: Arc<dyn FailureCatcher> = Arc::new(UnwindCatcher);
+  let setup = ActorSystemSetup::empty().with_setup(ClockSetup::new(clock));
+  let parts = SystemParts::new(name, &(boundary.clone() as Arc<dyn ShardBoundary>), &setup, Some(catcher.clone()));
+  let root = ActorPath::from_root(actor_path::RootActorPath::new(Address::new("pekko", name)));
+  Arc::new_cyclic(|self_handle| {
+    Executor::new_for_system(
+      root,
+      boundary,
+      parts,
+      Some(catcher),
+      FatalErrorSettings::defaults(),
+      &setup,
+      None,
+      self_handle.clone(),
+      None,
+    )
+  })
 }
 
 #[test]
@@ -8291,7 +8279,7 @@ mod actor_creation_configuration {
   use crate::kernel::actor::dispatch_settings::MailboxDefinition;
   use crate::kernel::actor::error::ConfigurationException;
   use crate::kernel::actor::error::IllegalStateException;
-  use crate::kernel::actor::setup::ActorSystemSetup;
+  use crate::kernel::actor::setup::{ActorSystemSetup, ClockSetup};
 
   fn assert_no_actor_scheduled(executor: &Executor, actor_count: usize) {
     assert_eq!(executor.actor_count(), actor_count, "refusal allocated a cell");
@@ -11474,8 +11462,7 @@ mod active_runs_termination_c7_tests {
       }
     }
 
-    let executor = new_executor("FirstTimer");
-    executor.set_clock(Arc::new(ControlledClock(Mutex::new(Duration::ZERO))));
+    let executor = death_watch_executor_with_clock(Arc::new(ControlledClock(Mutex::new(Duration::ZERO))));
     let actors = [(); 3].map(|()| executor.try_spawn_user(Props::new(|| SetsTimeout), None).unwrap());
     executor.run_until_idle();
     assert!(executor.reservations().try_acquire(), "another context has a piece of work in hand");
@@ -11577,39 +11564,6 @@ fn an_actor_reads_as_running_while_it_answers_whether_to_retain_the_message() {
   let observed = observed.lock().unwrap();
   assert!(!observed.is_empty());
   assert!(observed.iter().all(|terminated| !terminated), "{observed:?}");
-}
-
-/// Regression (review of PR #2405): a time read before the clock is
-/// replaced is not compared with the deadlines the replacement moved, so a
-/// receive timeout does not fire before its moved deadline.
-#[test]
-fn a_time_read_before_a_clock_switch_does_not_fire_a_moved_receive_timeout() {
-  struct SetsTimeout;
-
-  impl Actor for SetsTimeout {
-    fn receive(&mut self, _context: &mut ActorContext<'_>, _message: Message) -> Result<(), ActorError> {
-      Ok(())
-    }
-
-    fn pre_start(&mut self, context: &mut ActorContext<'_>) -> Result<(), ActorError> {
-      context.set_receive_timeout(ReceiveTimeoutSetting::Finite(Duration::from_millis(10)));
-      Ok(())
-    }
-  }
-
-  let executor = death_watch_executor();
-  executor.set_clock(Arc::new(ControlledClock(Mutex::new(Duration::from_millis(100)))));
-  executor.try_spawn_user(Props::new(|| SetsTimeout), None).unwrap();
-  executor.run_until_idle();
-  let (stale_now, stale_generation) = executor.now_with_generation().unwrap();
-
-  executor.set_clock(Arc::new(ControlledClock(Mutex::new(Duration::ZERO))));
-
-  let moved = executor.inner.with(|s| s.receive_timeout_index.keys().next().unwrap().0);
-  assert!(moved <= stale_now, "the switch moves the deadline below the stale time");
-  assert!(!executor.fire_one_receive_timeout(stale_now, stale_generation));
-  executor.fire_due_timers();
-  assert_eq!(executor.inner.with(|s| s.receive_timeout_index.len()), 1);
 }
 
 #[test]

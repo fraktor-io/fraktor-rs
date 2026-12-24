@@ -20,6 +20,7 @@
 
 extern crate alloc;
 
+use fraktor_actor_kernel::kernel::actor::setup::{ActorSystemSetup, ClockSetup};
 use alloc::{format, string::String, sync::Arc, vec::Vec};
 use core::{
   hint, mem,
@@ -193,9 +194,8 @@ impl Asked {
     let seen = Arc::new(Mutex::new(Vec::new()));
     let reply_to = Arc::new(Mutex::new(None));
     let guardian = asker(target, create_request, Arc::clone(&seen), Arc::clone(&reply_to));
-    let system = TypedActorSystem::with_setup(guardian, name, Arc::new(LocalBoundary), setup);
     let clock = Arc::new(HandClock::default());
-    system.classic().set_clock(Arc::<HandClock>::clone(&clock));
+    let system = TypedActorSystem::with_setup(guardian, name, Arc::new(LocalBoundary), (setup).with_setup(ClockSetup::new(Arc::<HandClock>::clone(&clock))));
     let dead = dead_letters_of(&system);
     system.tell(String::from("ask"));
     let mut asked = Self { system, clock, seen, dead, reply_to };

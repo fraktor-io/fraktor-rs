@@ -32,6 +32,7 @@
 // These cases are not ported from a single Pekko spec file and are not counted
 // in the ledger.
 
+use fraktor_actor_kernel::kernel::actor::setup::{ActorSystemSetup, ClockSetup};
 use core::time::Duration;
 
 use std::sync::{Arc, Mutex};
@@ -109,9 +110,8 @@ struct Fixture {
 // The deadline rides on the routee's system, whose clock the test moves.
 fn start() -> Fixture {
   let mut gather_system = ActorSystem::new("ScatterGatherTerminationGather", Arc::new(ChannelBoundary::new()));
-  let mut routee_system = ActorSystem::new("ScatterGatherTerminationRoutee", Arc::new(ChannelBoundary::new()));
   let clock = Arc::new(ManualClock::default());
-  routee_system.set_clock(clock.clone());
+  let mut routee_system = ActorSystem::with_setup("ScatterGatherTerminationRoutee", Arc::new(ChannelBoundary::new()), ActorSystemSetup::empty().with_setup(ClockSetup::new(clock.clone())));
 
   let repliers = Repliers::default();
   let notices = Notices::default();

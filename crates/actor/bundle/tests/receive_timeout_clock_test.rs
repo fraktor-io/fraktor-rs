@@ -21,6 +21,7 @@
 // boundary stops reporting, and a wait for work on a clock driven by hand.
 // The cases are outside ReceiveTimeoutSpec and are not counted in the ledger.
 
+use fraktor_actor_kernel::kernel::actor::setup::{ActorSystemSetup, ClockSetup};
 use core::time::Duration;
 use fraktor_testkit::test_kit_extension::TestTimeFactor;
 
@@ -88,35 +89,6 @@ impl Actor for Recorder {
     };
     Ok(())
   }
-}
-
-// Switching the clock must not change how much inactivity time is left:
-// a deadline measured on the old clock keeps its remaining time on the
-// new clock, instead of being read as a point on the new clock.
-#[test]
-fn clock_switch_keeps_the_remaining_time_of_a_scheduled_timeout() {
-  let mut spec = FraktorSpec::new(SYSTEM_NAME);
-  let first = ControlledClock::new(Duration::from_secs(10));
-  spec.system().set_clock(Arc::new(first));
-  let deliveries: Deliveries = Arc::new(Mutex::new(Vec::new()));
-  let _actor = spec.system_mut().actor_of(Props::new({
-    let deliveries = Arc::clone(&deliveries);
-    move || Recorder { deliveries: Arc::clone(&deliveries) }
-  }));
-  spec.system_mut().run_until_idle();
-  // The deadline is 11s on the first clock. The second clock already
-  // reads 100s, far past that point as a bare reading.
-  let second = ControlledClock::new(Duration::from_secs(100));
-  spec.system().set_clock(Arc::new(second.clone()));
-  spec.system_mut().run_until_idle();
-  assert!(deliveries.lock().unwrap().is_empty(), "one second has not passed on the new clock yet");
-  second.advance(Duration::from_millis(999));
-  spec.system_mut().run_until_idle();
-  assert!(deliveries.lock().unwrap().is_empty(), "the full second is kept, not shortened");
-  second.advance(Duration::from_millis(1));
-  spec.system_mut().run_until_idle();
-  assert_eq!(deliveries.lock().unwrap().as_slice(), &[Duration::from_secs(1)], "the timeout fires after its second");
-  spec.terminate();
 }
 
 // A boundary whose monotonic time can be switched off after it was read.
@@ -213,8 +185,7 @@ where
 fn await_envelope_returns_when_hand_driven_clock_never_advances() {
   let factor = TestTimeFactor::from_env();
   let (arrived, elapsed) = bounded_wait(factor.dilated(Duration::from_secs(10)), move || {
-    let mut spec = FraktorSpec::new(SYSTEM_NAME);
-    spec.system().set_clock(Arc::new(ControlledClock::new(Duration::from_secs(10))));
+    let mut spec = FraktorSpec::with_setup(SYSTEM_NAME, ActorSystemSetup::empty().with_setup(ClockSetup::new(Arc::new(ControlledClock::new(Duration::from_secs(10))))));
     let arrived = spec.system_mut().await_envelope(factor.dilated(Duration::from_millis(200)));
     spec.terminate();
     arrived
@@ -280,8 +251,8 @@ fn await_envelope_with_stale_signals_returns_when_hand_driven_clock_never_advanc
   let factor = TestTimeFactor::from_env();
   let (arrived, elapsed) = bounded_wait(factor.dilated(Duration::from_secs(10)), move || {
     let boundary = Arc::new(ChatteringBoundary { transport: ChannelBoundary::new() });
-    let mut system = ActorSystem::with_failure_catcher(SYSTEM_NAME, boundary, Arc::new(UnwindCatcher));
-    system.set_clock(Arc::new(ControlledClock::new(Duration::from_secs(10))));
+    let setup = ActorSystemSetup::empty().with_setup(ClockSetup::new(Arc::new(ControlledClock::new(Duration::from_secs(10)))));
+    let mut system = ActorSystem::with_setup_and_failure_catcher(SYSTEM_NAME, boundary, setup, Arc::new(UnwindCatcher));
     let arrived = system.await_envelope(factor.dilated(Duration::from_millis(200)));
     system.terminate();
     arrived

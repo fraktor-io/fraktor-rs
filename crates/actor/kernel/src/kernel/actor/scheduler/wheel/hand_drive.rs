@@ -56,18 +56,6 @@ impl SchedulerInner {
 }
 
 impl LightArrayRevolverScheduler {
-  /// Files the tasks that wait for the scheduler's thread, after an installed
-  /// clock has ended that thread.
-  ///
-  /// This reads the clock again. A task may have been scheduled since the times
-  /// of the switch were read, and its delay would start in the past.
-  pub(crate) fn take_over_from_thread(&self) {
-    let waiting = !self.inner.queue.with(|queue| queue.is_empty());
-    if waiting && self.inner.moved_by_hand() {
-      self.inner.file_queue();
-    }
-  }
-
   /// Runs every task whose time has come by the scheduler's clock, as the
   /// driver of a system does on each step (#938): advances the wheel until it
   /// has caught up with the clock, then ingests what was scheduled since.

@@ -33,7 +33,7 @@ use fraktor_actor_kernel::kernel::actor::receive_timeout::ReceiveTimeoutSetting;
 use fraktor_actor_kernel::kernel::actor::scheduler::{
   Cancellable, RepeatControl, ScheduleError, Scheduler, SchedulerTask, TaskExecutor,
 };
-use fraktor_actor_kernel::kernel::actor::setup::{ActorSystemSetup, SchedulerSetup};
+use fraktor_actor_kernel::kernel::actor::setup::{ActorSystemSetup, ClockSetup, SchedulerSetup};
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 use fraktor_actor_kernel::kernel::actor::Actor;
 use fraktor_actor_kernel::kernel::actor::ActorContext;
@@ -189,9 +189,8 @@ impl InjectedSchedulerTimersDriver {
     let counting = Arc::new(CountingScheduler(Arc::clone(&manual), Arc::clone(&live_tasks)));
     let setup = ActorSystemSetup::empty()
       .with_setup(SchedulerSetup::new(move |_, _, _| Arc::clone(&counting) as Arc<dyn Scheduler>));
-    let mut system = ActorSystem::with_setup("InjectedSchedulerTimersMbt", Arc::new(ChannelBoundary::new()), setup);
     let clock = Arc::new(ControlledClock::default());
-    system.set_clock(Arc::clone(&clock) as Arc<dyn Clock>);
+    let mut system = ActorSystem::with_setup("InjectedSchedulerTimersMbt", Arc::new(ChannelBoundary::new()), (setup).with_setup(ClockSetup::new(Arc::clone(&clock) as Arc<dyn Clock>)));
     system.register_not_influence_receive_timeout::<TransparentTick>();
     let observed = Arc::new(Observed(AtomicI64::new(0), AtomicBool::new(true), AtomicI64::new(0)));
     let state = Arc::clone(&observed);

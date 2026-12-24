@@ -29,7 +29,7 @@ use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef as ClassicActorRef;
 use fraktor_actor_kernel::kernel::actor::actor_system::configuration::SchedulerSettings;
 use fraktor_actor_kernel::kernel::actor::dead_letter::{DeadLetter as ClassicLetter, SuppressedDeadLetter};
-use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
+use fraktor_actor_kernel::kernel::actor::setup::{ActorSystemSetup, ClockSetup};
 use fraktor_actor_kernel::kernel::event::EventClass;
 use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_actor_port::{scheduler::TickOutcome, Clock};
@@ -178,9 +178,9 @@ struct World {
 impl World {
   fn new() -> Self {
     let setup = ActorSystemSetup::empty().with_setup(SchedulerSettings::new(TICK).with_ticks_per_wheel(32));
-    let system = ActorSystem::with_setup(Behaviors::ignore(), "ErasedEffects", Arc::new(ChannelBoundary::new()), setup);
     let clock = Arc::new(ManualClock::default());
-    system.classic().set_clock(clock.clone());
+    let setup = setup.with_setup(ClockSetup::new(clock.clone()));
+    let system = ActorSystem::with_setup(Behaviors::ignore(), "ErasedEffects", Arc::new(ChannelBoundary::new()), setup);
     let events = Events::default();
     let watcher = system.system_actor_of(watcher(events.clone()), "watcher").unwrap();
     let target = system.system_actor_of(Behaviors::receive_message(|()| Behaviors::stopped()), "target").unwrap();

@@ -29,7 +29,8 @@ use fraktor_actor_port::Clock;
 use portable_atomic::{AtomicU32, AtomicUsize, Ordering};
 use spin::Mutex;
 
-use super::pooled_ticket_test::{executor_with, pooled_executor, Counter, HeldPool};
+use super::pooled_ticket_test::{executor_set_up, pooled_executor_with_clock, Counter, HeldPool};
+use crate::kernel::actor::setup::{ActorSystemSetup, ClockSetup};
 use crate::kernel::actor::actor_ref::ActorRef;
 use crate::kernel::actor::actor_system::configuration::SchedulerSettings;
 use crate::kernel::actor::actor_system::ActorSystem;
@@ -123,9 +124,8 @@ struct World {
 
 impl World {
   fn new(setup: ActorSystemSetup) -> Self {
-    let system = ActorSystem::with_setup("DeadlineOrder", Arc::new(ChannelBoundary::new()), setup);
     let clock = TickClock::default();
-    system.set_clock(Arc::new(clock.clone()));
+    let system = ActorSystem::with_setup("DeadlineOrder", Arc::new(ChannelBoundary::new()), (setup).with_setup(ClockSetup::new(Arc::new(clock.clone()))));
     Self { system, clock, ran: Ran::default() }
   }
 
@@ -219,8 +219,8 @@ fn a_drive_inside_a_task_ends_and_leaves_out_no_task() {
 fn a_receive_timeout_on_a_pool_waits_for_no_drive() {
   let (pool, clock, ran) = (HeldPool::default(), TickClock::default(), Ran::default());
   let boundary = Arc::new(ChannelBoundary::new());
-  let executor = pooled_executor("TimeoutOnAPool", &boundary, &pool, Arc::new(StdLockFactory));
-  executor.set_clock(Arc::new(clock.clone()));
+  let executor =
+    pooled_executor_with_clock("TimeoutOnAPool", &boundary, &pool, Arc::new(StdLockFactory), Arc::new(clock.clone()));
   executor.try_spawn_user(Noting::props(8, &ran), None).expect("spawn an actor");
   let other = Props::new(|| Counter(Arc::new(AtomicUsize::new(0))));
   let other = executor.try_spawn_user(other, None).expect("spawn an actor");
@@ -242,8 +242,10 @@ fn a_deadline_later_than_the_drive_has_come_does_not_fire() {
   let waiting = |actor: &ActorRef| actor.mailbox_endpoint().map_or(0, |mailbox| mailbox.number_of_messages());
   at_every_place(|place| {
     let (locks, clock) = (Arc::new(SectionLocks::default()), TickClock::default());
-    let executor = executor_with("TwoLooks", &Arc::new(ChannelBoundary::new()), Dispatchers::with_defaults(), locks);
-    executor.set_clock(Arc::new(clock.clone()));
+    let setup = ActorSystemSetup::empty()
+      .with_setup(Dispatchers::with_defaults())
+      .with_setup(ClockSetup::new(Arc::new(clock.clone())));
+    let executor = executor_set_up(None, "TwoLooks", &Arc::new(ChannelBoundary::new()), setup, locks);
     let props = [5, 8].map(|tick| Noting::props(tick, &Ran::default()));
     let [early, late] = props.map(|props| executor.try_spawn_user(props, None).expect("spawn an actor"));
     executor.run_until_idle();

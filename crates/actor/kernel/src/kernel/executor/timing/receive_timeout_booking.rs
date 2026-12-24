@@ -72,12 +72,6 @@ impl ReceiveTimeoutBooking {
     Some(mem::take(&mut self.task))
   }
 
-  /// Moves the booked look with a replaced clock. The scheduler keeps the delay
-  /// its task has left.
-  pub(super) fn move_clock(&mut self, previous_now: Duration, installed_now: Duration) {
-    self.at = self.at.map(|at| installed_now.saturating_add(at.saturating_sub(previous_now)));
-  }
-
   fn is_booked(&self, token: u64) -> bool {
     self.token == token && self.at.is_some()
   }

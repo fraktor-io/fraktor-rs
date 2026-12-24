@@ -14,6 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
+use fraktor_actor_kernel::kernel::actor::setup::{ActorSystemSetup, ClockSetup};
 use core::time::Duration;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -50,11 +51,14 @@ fn system(name: &str) -> ActorSystem {
   ActorSystem::new(name, Arc::new(ChannelBoundary::new()))
 }
 
+fn system_with_clock(name: &str, clock: Arc<ManualClock>) -> ActorSystem {
+  ActorSystem::with_setup(name, Arc::new(ChannelBoundary::new()), ActorSystemSetup::empty().with_setup(ClockSetup::new(clock)))
+}
+
 #[test]
 fn standalone_router_uses_its_system_clock_and_distinguishes_the_two_timeout_types() {
-  let mut system = system("StandaloneScatterGather");
   let clock = Arc::new(ManualClock::default());
-  system.set_clock(clock.clone());
+  let mut system = system_with_clock("StandaloneScatterGather", clock.clone());
   let dead_letters = system.dead_letters();
   let replies = Arc::new(Mutex::new(Vec::new()));
   let probe = system.function_ref("probe", {
@@ -89,9 +93,8 @@ fn standalone_router_uses_its_system_clock_and_distinguishes_the_two_timeout_typ
 
 #[test]
 fn classic_ask_exposes_the_two_distinct_concrete_causes() {
-  let mut system = system("ScatterGatherAsk");
   let clock = Arc::new(ManualClock::default());
-  system.set_clock(clock.clone());
+  let mut system = system_with_clock("ScatterGatherAsk", clock.clone());
   let props = |nr_of_instances| {
     Props::empty()
       .with_router(RouterConfig::new(PoolKind::ScatterGatherFirstCompleted { within: WITHIN }, nr_of_instances))
@@ -127,10 +130,9 @@ impl Drop for ReenterOnDrop {
 
 #[test]
 fn timeout_releases_the_original_sender_and_permits_drop_to_reenter_routing() {
-  let mut routing = system("RoutingSystem");
-  let mut external = system("ExternalSender");
   let clock = Arc::new(ManualClock::default());
-  routing.set_clock(clock.clone());
+  let mut routing = system_with_clock("RoutingSystem", clock.clone());
+  let mut external = system("ExternalSender");
   let pool = routing.actor_of(
     Props::empty().with_router(RouterConfig::new(PoolKind::ScatterGatherFirstCompleted { within: WITHIN }, 1)),
   );
@@ -166,9 +168,8 @@ fn router_uses_supplied_dead_letters_for_cellless_routee_and_sender() {
     }
   }
 
-  let mut routing = system("RoutingDeadLetters");
   let clock = Arc::new(ManualClock::default());
-  routing.set_clock(clock.clone());
+  let mut routing = system_with_clock("RoutingDeadLetters", clock.clone());
   let dead_letters = routing.dead_letters();
 
   let mut external = system("ExternalAskee");
@@ -205,9 +206,8 @@ fn router_uses_supplied_dead_letters_for_cellless_routee_and_sender() {
 
 #[test]
 fn unqueryable_non_empty_routees_stay_pending_past_within() {
-  let mut routing = system("UnqueryableScatterGather");
   let clock = Arc::new(ManualClock::default());
-  routing.set_clock(clock.clone());
+  let mut routing = system_with_clock("UnqueryableScatterGather", clock.clone());
   let dead_letters = routing.dead_letters();
   let replies = Arc::new(Mutex::new(Vec::new()));
   let probe = routing.function_ref("probe", {

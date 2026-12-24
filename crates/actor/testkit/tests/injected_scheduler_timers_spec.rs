@@ -35,7 +35,7 @@ use fraktor_actor_kernel::kernel::actor::receive_timeout::NotInfluenceReceiveTim
 use fraktor_actor_kernel::kernel::actor::receive_timeout::ReceiveTimeout;
 use fraktor_actor_kernel::kernel::actor::receive_timeout::ReceiveTimeoutSetting;
 use fraktor_actor_kernel::kernel::actor::scheduler::Scheduler;
-use fraktor_actor_kernel::kernel::actor::setup::{ActorSystemSetup, SchedulerSetup};
+use fraktor_actor_kernel::kernel::actor::setup::{ActorSystemSetup, ClockSetup, SchedulerSetup};
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 use fraktor_actor_kernel::kernel::actor::Actor;
 use fraktor_actor_kernel::kernel::actor::ActorContext;
@@ -142,10 +142,12 @@ impl Actor for SilentActor {
 #[test]
 fn injected_manual_scheduler_drives_receive_timeout_fsm_and_scatter_gather() {
   let manual = Arc::new(ManualScheduler::new());
-  let mut system =
-    ActorSystem::with_setup("InjectedSchedulerTimers", Arc::new(ChannelBoundary::new()), manual_setup(&manual));
   let clock = Arc::new(ControlledClock::default());
-  system.set_clock(Arc::clone(&clock) as Arc<dyn Clock>);
+  let mut system = ActorSystem::with_setup(
+    "InjectedSchedulerTimers",
+    Arc::new(ChannelBoundary::new()),
+    manual_setup(&manual).with_setup(ClockSetup::new(Arc::clone(&clock) as Arc<dyn Clock>)),
+  );
   system.register_not_influence_receive_timeout::<TransparentTick>();
   let delay = Duration::from_millis(50);
   // 1. Receive timeout: ignores system clock, fires on time_passes, respects reschedule/cancel/stop.

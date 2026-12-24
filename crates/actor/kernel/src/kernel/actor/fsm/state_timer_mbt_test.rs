@@ -52,7 +52,7 @@ use crate::kernel::actor::actor_system::ActorSystem;
 use crate::kernel::actor::dead_letter::{DeadLetter, DeadLetterLogLimit, DeadLetterSettings};
 use crate::kernel::actor::fsm::{Fsm, FsmState, FsmTimeout, FsmTimerMark, FsmView, StateTimeout};
 use crate::kernel::actor::logging::{LoggerSpec, LoggersSetup};
-use crate::kernel::actor::setup::ActorSystemSetup;
+use crate::kernel::actor::setup::{ActorSystemSetup, ClockSetup};
 use crate::kernel::actor::test_support::fsm::{FsmHandle, SyncSetState, SyncSetStateReply};
 use crate::kernel::actor::{ActorContext, Props};
 use crate::kernel::dispatch::SystemMessage;
@@ -177,9 +177,8 @@ impl World {
     let setup = ActorSystemSetup::empty()
       .with_setup(DeadLetterSettings::new(DeadLetterLogLimit::Off, None))
       .with_setup(LoggersSetup::defaults().with_loggers(vec![LoggerSpec::standard_out_logger()]));
-    let mut system = ActorSystem::with_setup("FsmStateTimer", Arc::new(ChannelBoundary::new()), setup);
     let clock = Arc::new(ManualClock::default());
-    system.set_clock(Arc::clone(&clock) as Arc<dyn Clock>);
+    let mut system = ActorSystem::with_setup("FsmStateTimer", Arc::new(ChannelBoundary::new()), (setup).with_setup(ClockSetup::new(Arc::clone(&clock) as Arc<dyn Clock>)));
     let last = Arc::new(LastStep::default());
     let noted = Arc::clone(&last);
     let losses = system.function_ref("losses", move |_: Option<&ActorRef>, message: Message| {

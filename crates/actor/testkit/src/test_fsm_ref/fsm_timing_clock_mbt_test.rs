@@ -33,7 +33,7 @@ use std::time::Duration;
 
 use fraktor_actor_kernel::kernel::actor::actor_system::configuration::SchedulerSettings;
 use fraktor_actor_kernel::kernel::actor::fsm::{Fsm, FsmState, FsmTimeout, FsmView};
-use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
+use fraktor_actor_kernel::kernel::actor::setup::{ActorSystemSetup, ClockSetup};
 use fraktor_actor_kernel::kernel::actor::{ActorContext, PoisonPill};
 use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_actor_port::supervision::RunOutcome;
@@ -173,9 +173,8 @@ struct World {
 impl World {
   fn new(tick_ms: u64) -> Self {
     let settings = SchedulerSettings::new(Duration::from_millis(tick_ms));
-    let mut system = TracedSystem::new("FsmTimingClock", ActorSystemSetup::empty().with_setup(settings));
     let clock = Arc::new(ManualClock::default());
-    system.set_clock(Arc::clone(&clock) as Arc<dyn Clock>);
+    let mut system = TracedSystem::new("FsmTimingClock", (ActorSystemSetup::empty().with_setup(settings)).with_setup(ClockSetup::new(Arc::clone(&clock) as Arc<dyn Clock>)));
     let on_transition = OnTransition::default();
     let (of_machine, handler) = (Arc::clone(&clock), Arc::clone(&on_transition));
     let fsm = TestFsmRef::new(&mut system, move |context| machine(context, &of_machine, &handler));

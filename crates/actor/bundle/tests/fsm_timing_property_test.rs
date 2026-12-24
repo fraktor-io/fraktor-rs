@@ -14,6 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
+use fraktor_actor_kernel::kernel::actor::setup::{ActorSystemSetup, ClockSetup};
 use std::{
   sync::{
     atomic::{AtomicU64, Ordering},
@@ -68,11 +69,11 @@ struct World {
 }
 impl World {
   fn new(factory: impl Fn(&mut ActorContext<'_>, ManualClock, Trace) -> Fsm<u8, ()> + Send + Sync + 'static) -> Self {
-    let mut system =
-      ActorSystem::with_failure_catcher("Timing", Arc::new(ChannelBoundary::new()), Arc::new(UnwindCatcher));
     let clock = ManualClock::default();
     let trace = Trace::default();
-    system.set_clock(Arc::new(clock.clone()));
+    let setup = ActorSystemSetup::empty().with_setup(ClockSetup::new(Arc::new(clock.clone())));
+    let mut system =
+      ActorSystem::with_setup_and_failure_catcher("Timing", Arc::new(ChannelBoundary::new()), setup, Arc::new(UnwindCatcher));
     let (c, t) = (clock.clone(), trace.clone());
     let actor = system.actor_of(Props::with_context(move |context| factory(context, c.clone(), t.clone())));
     let dead = Arc::<AtomicU64>::default();

@@ -23,12 +23,11 @@
 //! Receive-timeout indexing, scheduling, cancellation, and firing for
 //! [`SharedTables`].
 
-use alloc::{boxed::Box, collections::BTreeMap, string::String, vec::Vec};
+use alloc::{boxed::Box, collections::BTreeMap, string::String};
 use core::{any::TypeId, mem, time::Duration};
 
 use fraktor_actor_port::supervision::RunOutcome;
 
-use super::clock_generation::ClockGeneration;
 use crate::kernel::actor::actor_ref::{ActorRef, WeakActorRef};
 use crate::kernel::actor::actor_system::configuration::check_max_delay;
 use crate::kernel::actor::receive_timeout::ReceiveTimeout;
@@ -67,30 +66,6 @@ impl ExecutorState {
         self.receive_timeout_indexed.insert(key, (deadline, seq));
       }
     }
-  }
-
-  pub(in super::super) fn rebase_receive_timeouts(&mut self, previous_now: Duration, installed_now: Duration) {
-    let keys: Vec<ActorKey> = self.receive_timeout_indexed.keys().copied().collect();
-    for key in keys {
-      let moved = match self.receive_timeouts.get_mut(&key) {
-        | Some((state, _, _)) => match state.scheduled() {
-          | Some((deadline, _)) => {
-            let remaining = deadline.saturating_sub(previous_now);
-            match installed_now.checked_add(remaining) {
-              | Some(new_deadline) => state.move_deadline(new_deadline),
-              | None => state.cancel_task(),
-            }
-            true
-          },
-          | None => false,
-        },
-        | None => false,
-      };
-      if moved {
-        self.sync_receive_timeout_index(key);
-      }
-    }
-    self.receive_timeout_booking.move_clock(previous_now, installed_now);
   }
 
   /// Takes the row of a receive timeout that has come, and returns its weak
@@ -545,14 +520,9 @@ impl SharedTables {
     target.send_message(Message::new(ReceiveTimeout::new(timeout)), sender);
   }
 
-  /// Fires the earliest receive timeout when it is due by `latest`, a moment on
-  /// the clock of `generation`. Nothing fires when the clock has been
-  /// replaced since, because the deadlines have moved with it.
-  pub(in super::super) fn fire_one_receive_timeout(&self, latest: Duration, generation: ClockGeneration) -> bool {
+  /// Fires the earliest receive timeout when it is due by `latest`.
+  pub(in super::super) fn fire_one_receive_timeout(&self, latest: Duration) -> bool {
     let outcome = self.inner.with(|s| {
-      if s.clock_generation != generation {
-        return None;
-      }
       let (&row, _) = s.receive_timeout_index.iter().next()?;
       (row.0 <= latest).then(|| s.take_receive_timeout(row))
     });

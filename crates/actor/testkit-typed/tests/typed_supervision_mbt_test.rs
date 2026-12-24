@@ -21,6 +21,7 @@
 //! by `Behaviors::supervise(..).on_failure` and once by the chained
 //! `Behavior::on_failure` and `Behavior::on_failure_any` (#1397).
 
+use fraktor_actor_kernel::kernel::actor::setup::{ActorSystemSetup, ClockSetup};
 use std::{
   collections::{BTreeMap, VecDeque},
   error::Error,
@@ -1384,9 +1385,8 @@ fn dilated(duration: Duration) -> Duration {
 /// not do must not be. A step that parts from the model fails the test there.
 fn replay_on_real_system(run_name: &str, rows: &[Row]) {
   let first = &rows.first().unwrap_or_else(|| panic!("{run_name}: empty trace")).state;
-  let kit = ActorTestKit::new("TypedSupervisionRealSystemMbt");
   let clock = Arc::new(ManualClock::default());
-  kit.system().classic().set_clock(clock.clone());
+  let kit = ActorTestKit::with_setup("TypedSupervisionRealSystemMbt", ActorSystemSetup::empty().with_setup(ClockSetup::new(clock.clone())));
   let system = kit.system().classic().downgrade();
   let events = kit.create_test_probe::<LiveEvent>();
   let dropped = kit.create_dropped_message_probe();

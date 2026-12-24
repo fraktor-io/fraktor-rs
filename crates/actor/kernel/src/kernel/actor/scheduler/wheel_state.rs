@@ -71,14 +71,6 @@ impl WheelState {
     *self.start_nanos.get_or_insert(now_nanos)
   }
 
-  /// Keeps the elapsed time of the shared wheel origin across a clock switch.
-  pub(crate) fn rebase_clock(&mut self, previous_now_nanos: i64, installed_now_nanos: i64) {
-    if let Some(start) = &mut self.start_nanos {
-      let elapsed = previous_now_nanos.wrapping_sub(*start);
-      *start = installed_now_nanos.wrapping_sub(elapsed);
-    }
-  }
-
   /// Computes `start + (total_tick * tick_nanos) - now` using wrapping 64-bit
   /// arithmetic so clock wrap-around behaves identically to Pekko.
   pub(crate) fn sleep_time_nanos(&mut self, now_nanos: i64) -> i64 {

@@ -84,11 +84,6 @@ impl ReceiveTimeoutState {
     self.0.check_zero_timeout(reschedule)
   }
 
-  /// Moves the scheduled firing to a new deadline, keeping its timeout.
-  pub(crate) fn move_deadline(&mut self, deadline: Duration) {
-    self.0.move_deadline(deadline);
-  }
-
   /// Marks the scheduled firing as fired.
   pub(crate) fn mark_fired(&mut self) {
     self.0.mark_fired();

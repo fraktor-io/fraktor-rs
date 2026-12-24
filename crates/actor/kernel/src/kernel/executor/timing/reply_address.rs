@@ -48,16 +48,6 @@ pub(in super::super) type ScatterGatherTimeout = Box<dyn FnOnce() + Send>;
 pub(in super::super) const SYSTEM_BOUND_PRUNE_MIN: usize = 16;
 
 impl ExecutorState {
-  pub(in super::super) fn rebase_scatter_gather_timeouts(&mut self, previous_now: Duration, installed_now: Duration) {
-    for ((deadline, key), expire) in mem::take(&mut self.scatter_gather_timeouts) {
-      let remaining = deadline.saturating_sub(previous_now);
-      let deadline = installed_now.saturating_add(remaining);
-      self.scatter_gather_timeout_deadlines.insert(key, deadline);
-      self.timer_floor.lower(deadline);
-      self.scatter_gather_timeouts.insert((deadline, key), expire);
-    }
-  }
-
   pub(in super::super) fn remove_scatter_gather_timeout(
     &mut self,
     key: (Duration, ScatterGatherTimeoutKey),
@@ -101,38 +91,36 @@ impl SharedTables {
       return self.schedule_router_deadline(within, context, expire, &scheduler);
     }
     self.check_router_delay(within).map_err(Some)?;
-    let mut expire = expire;
-    while !self.routes_closed.load(Ordering::Acquire) {
-      let (clock, generation) = self.clock_sample();
-      let Some(now) = self.clock_now(clock.as_deref()) else {
-        return Err(None);
-      };
-      let deadline = now.saturating_add(within);
-      let armed = self.inner.with(move |state| {
-        if state.clock_generation != generation || self.routes_closed.load(Ordering::Acquire) {
-          return Err(expire);
-        }
-        state.timer_seq += 1;
-        let key = ScatterGatherTimeoutKey::new(state.timer_seq);
-        state.scatter_gather_timeout_deadlines.insert(key, deadline);
-        state.timer_floor.lower(deadline);
-        let dropped = state.scatter_gather_timeouts.insert((deadline, key), expire);
-        Ok((key, dropped))
-      });
-      let (key, dropped) = match armed {
-        | Ok(armed) => armed,
-        | Err(refused) => {
-          expire = refused;
-          continue;
-        },
-      };
-      drop(dropped);
-      if let Some(arrivals) = &self.arrivals {
-        arrivals.notify();
-      }
-      return Ok(key);
+    if self.routes_closed.load(Ordering::Acquire) {
+      return Err(None);
     }
-    Err(None)
+    let Some(now) = self.now_opt() else {
+      return Err(None);
+    };
+    let deadline = now.saturating_add(within);
+    let armed = self.inner.with(move |state| {
+      if self.routes_closed.load(Ordering::Acquire) {
+        return Err(expire);
+      }
+      state.timer_seq += 1;
+      let key = ScatterGatherTimeoutKey::new(state.timer_seq);
+      state.scatter_gather_timeout_deadlines.insert(key, deadline);
+      state.timer_floor.lower(deadline);
+      let dropped = state.scatter_gather_timeouts.insert((deadline, key), expire);
+      Ok((key, dropped))
+    });
+    let (key, dropped) = match armed {
+      | Ok(armed) => armed,
+      | Err(refused) => {
+        drop(refused);
+        return Err(None);
+      },
+    };
+    drop(dropped);
+    if let Some(arrivals) = &self.arrivals {
+      arrivals.notify();
+    }
+    Ok(key)
   }
 
   /// Registers `deadline` to end with this system.
@@ -205,43 +193,32 @@ impl SharedTables {
     if self.cancel_scheduled_router_deadline(key) {
       return true;
     }
-    loop {
-      let (clock, generation) = self.clock_sample();
-      let Some(now) = self.clock_now(clock.as_deref()) else {
-        // Without a clock no armed deadline can be judged, but a discarded
-        // one is cancelled all the same.
-        return self.inner.with(|state| state.discarded_scatter_gather_timeouts.remove(&key));
-      };
-      let removed = self.inner.with(|state| {
-        // Checked in the same section as the armed deadlines, so a
-        // termination that discards the deadline meanwhile is seen here.
-        if state.discarded_scatter_gather_timeouts.remove(&key) {
-          return Ok(Some(None));
-        }
-        if state.clock_generation != generation {
-          return Err(());
-        }
-        let Some(&deadline) = state.scatter_gather_timeout_deadlines.get(&key) else {
-          return Ok(None);
-        };
-        Ok(state.remove_scatter_gather_timeout((deadline, key)).map(|expire| Some((deadline, expire))))
-      });
-      let Ok(removed) = removed else {
-        continue;
-      };
-      let Some(armed) = removed else {
-        return false;
-      };
-      let Some((deadline, expire)) = armed else {
-        return true;
-      };
-      if deadline <= now {
-        expire();
-        return false;
+    let Some(now) = self.now_opt() else {
+      // Without a clock no armed deadline can be judged, but a discarded
+      // one is cancelled all the same.
+      return self.inner.with(|state| state.discarded_scatter_gather_timeouts.remove(&key));
+    };
+    let removed = self.inner.with(|state| {
+      // Checked in the same section as the armed deadlines, so a
+      // termination that discards the deadline meanwhile is seen here.
+      if state.discarded_scatter_gather_timeouts.remove(&key) {
+        return Some(None);
       }
-      drop(expire);
+      let &deadline = state.scatter_gather_timeout_deadlines.get(&key)?;
+      state.remove_scatter_gather_timeout((deadline, key)).map(|expire| Some((deadline, expire)))
+    });
+    let Some(armed) = removed else {
+      return false;
+    };
+    let Some((deadline, expire)) = armed else {
       return true;
+    };
+    if deadline <= now {
+      expire();
+      return false;
     }
+    drop(expire);
+    true
   }
 
   /// Ends every pending scatter-gather timeout when the system terminates.

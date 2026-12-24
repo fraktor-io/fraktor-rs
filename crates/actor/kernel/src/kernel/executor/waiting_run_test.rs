@@ -14,7 +14,7 @@
 //! its mailbox while the system runs, and in the list of the system once the
 //! end has been asked for.
 
-use super::pooled_ticket_test::{pooled_executor, Counter, Handling, HeldPool};
+use super::pooled_ticket_test::{pooled_executor, pooled_executor_with_clock, Counter, Handling, HeldPool};
 use super::*;
 use crate::kernel::actor::receive_timeout::ReceiveTimeoutSetting;
 use crate::kernel::actor::ActorContext;
@@ -44,6 +44,13 @@ impl Bench {
   fn with_locks(name: &str, locks: Arc<dyn LockFactory>) -> Self {
     let pool = HeldPool::default();
     let executor = pooled_executor(name, &Arc::new(ChannelBoundary::new()), &pool, locks);
+    Self { pool, executor, received: Arc::new(AtomicUsize::new(0)) }
+  }
+
+  fn with_clock(name: &str, clock: Arc<dyn Clock>) -> Self {
+    let pool = HeldPool::default();
+    let executor =
+      pooled_executor_with_clock(name, &Arc::new(ChannelBoundary::new()), &pool, Arc::new(StdLockFactory), clock);
     Self { pool, executor, received: Arc::new(AtomicUsize::new(0)) }
   }
 
@@ -327,12 +334,14 @@ impl Actor for WaitsForHours {
   }
 }
 
-/// A clock that stands still and calls the test whenever it is read.
-struct WatchedClock(Box<dyn Fn() + Send + Sync>);
+/// A clock that stands still and calls the test hook whenever it is read.
+struct WatchedClock(Arc<Mutex<Option<Box<dyn Fn() + Send + Sync>>>>);
 
 impl Clock for WatchedClock {
   fn monotonic(&self) -> Duration {
-    (self.0)();
+    if let Some(hook) = self.0.lock().unwrap().as_ref() {
+      hook();
+    }
     Duration::ZERO
   }
 }
@@ -342,7 +351,8 @@ impl Clock for WatchedClock {
 /// between, which lets the test look there.
 #[test]
 fn a_ticket_takes_its_run_inside_its_run_frame() {
-  let bench = Bench::new("FrameFirst");
+  let hook: Arc<Mutex<Option<Box<dyn Fn() + Send + Sync>>>> = Arc::new(Mutex::new(None));
+  let bench = Bench::with_clock("FrameFirst", Arc::new(WatchedClock(Arc::clone(&hook))));
   bench.executor.try_spawn_user(Props::new(|| WaitsForHours), None).unwrap();
   let actor = bench.idle_actor();
   let seen = Arc::new(Mutex::new(Vec::new()));
@@ -352,7 +362,7 @@ fn a_ticket_takes_its_run_inside_its_run_frame() {
     let system = system.upgrade().expect("the system reads its clock");
     saw.lock().unwrap().push((system.inner.with(|s| s.active_runs), mailbox.has_waiting_run()));
   };
-  bench.executor.set_clock(Arc::new(WatchedClock(Box::new(look))));
+  *hook.lock().unwrap() = Some(Box::new(look));
   send(&actor);
   seen.lock().unwrap().clear();
 

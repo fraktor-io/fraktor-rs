@@ -34,10 +34,10 @@ use fraktor_actor::adaptor::{attach_wait_driver, ChannelBoundary};
 use fraktor_actor_adaptor_std::{condvar::CondvarSignalFactory, thread_pool::ThreadPoolExecutorFactory};
 use fraktor_actor_kernel::kernel::actor::actor_path::ActorPath;
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
+use fraktor_actor_kernel::kernel::actor::setup::{ActorSystemSetup, ClockSetup};
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
 use fraktor_actor_kernel::kernel::actor::dead_letter::DeadLetter;
 use fraktor_actor_kernel::kernel::actor::scheduler::ScheduleError;
-use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
 use fraktor_actor_kernel::kernel::actor::{
   actor_selection::{ResolveOneError, ResolveOneFuture},
   Actor, ActorContext, ActorIdentity, Identify, PoisonPill, Props, Terminated,
@@ -420,9 +420,16 @@ impl Clock for FixedClock {
 }
 
 #[test]
-fn selection_ask_keeps_each_reply_address_across_clock_replacement() {
-  let mut system = new_system("SelectionAskClockReplacementSpec");
-  system.set_clock(Arc::new(FixedClock(Duration::from_secs(10))));
+fn selection_ask_keeps_each_reply_address_across_actor_clock_advance() {
+  let clock = Arc::new(std::sync::atomic::AtomicU64::new(10));
+  struct AtomicSecondsClock(Arc<std::sync::atomic::AtomicU64>);
+  impl Clock for AtomicSecondsClock {
+    fn monotonic(&self) -> Duration {
+      Duration::from_secs(self.0.load(std::sync::atomic::Ordering::SeqCst))
+    }
+  }
+  let setup = ActorSystemSetup::empty().with_setup(ClockSetup::new(Arc::new(AtomicSecondsClock(Arc::clone(&clock)))));
+  let mut system = ActorSystem::with_setup("SelectionAskClockAdvanceSpec", Arc::new(ChannelBoundary::new()), setup);
   let mut target = TestProbe::new(&mut system);
   let selection = system.actor_selection(&target.ref_handle().path());
 
@@ -435,7 +442,7 @@ fn selection_ask_keeps_each_reply_address_across_clock_replacement() {
   let untimed_replier = target.last_message().sender().clone();
   assert_ne!(timed_replier, untimed_replier);
 
-  system.set_clock(Arc::new(FixedClock(Duration::from_secs(120))));
+  clock.store(120, std::sync::atomic::Ordering::SeqCst);
 
   target.send(&untimed_replier, "untimed reply");
   assert_eq!(untimed.try_await_result(Duration::ZERO).expect("untimed reply"), "untimed reply");
@@ -447,15 +454,22 @@ fn selection_ask_keeps_each_reply_address_across_clock_replacement() {
 }
 
 #[test]
-fn resolve_one_completes_identify_queued_before_clock_replacement() {
-  let mut system = new_system("ResolveOneClockReplacementSpec");
-  system.set_clock(Arc::new(FixedClock(Duration::from_secs(10))));
+fn resolve_one_completes_identify_queued_before_actor_clock_advance() {
+  let clock = Arc::new(std::sync::atomic::AtomicU64::new(10));
+  struct AtomicSecondsClock(Arc<std::sync::atomic::AtomicU64>);
+  impl Clock for AtomicSecondsClock {
+    fn monotonic(&self) -> Duration {
+      Duration::from_secs(self.0.load(std::sync::atomic::Ordering::SeqCst))
+    }
+  }
+  let setup = ActorSystemSetup::empty().with_setup(ClockSetup::new(Arc::new(AtomicSecondsClock(Arc::clone(&clock)))));
+  let mut system = ActorSystem::with_setup("ResolveOneClockAdvanceSpec", Arc::new(ChannelBoundary::new()), setup);
   let target = system.actor_of_named(echo_actor_props(), "target").expect("spawn target");
   let path = target.path();
   let timeout = Timeout::new(Duration::from_secs(60));
   let pending = system.actor_selection(&path).resolve_one(timeout);
 
-  system.set_clock(Arc::new(FixedClock(Duration::from_secs(120))));
+  clock.store(120, std::sync::atomic::Ordering::SeqCst);
   let error = pending.try_await_result(Duration::ZERO).expect_err("Identify is still queued");
   assert_eq!(error.not_found().expect("an ActorNotFound").path(), &path);
   assert!(!pending.is_completed());

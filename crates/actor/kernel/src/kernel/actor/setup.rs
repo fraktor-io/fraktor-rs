@@ -19,11 +19,13 @@
 mod actor_protocol;
 mod actor_system_setup;
 mod bootstrap_setup;
+mod clock_setup;
 mod scheduler_setup;
 mod setup_trait;
 
 pub use actor_protocol::ActorProtocol;
 pub use actor_system_setup::ActorSystemSetup;
 pub use bootstrap_setup::BootstrapSetup;
+pub use clock_setup::ClockSetup;
 pub use scheduler_setup::SchedulerSetup;
 pub use setup_trait::Setup;

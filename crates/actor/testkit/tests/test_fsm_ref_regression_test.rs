@@ -57,7 +57,7 @@ use fraktor_actor_kernel::kernel::actor::fsm::FsmView;
 use fraktor_actor_kernel::kernel::actor::fsm::StateTimeout;
 use fraktor_actor_kernel::kernel::actor::fsm::SubscribeTransitionCallBack;
 use fraktor_actor_kernel::kernel::actor::fsm::Transition;
-use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
+use fraktor_actor_kernel::kernel::actor::setup::{ActorSystemSetup, ClockSetup};
 use fraktor_actor_kernel::kernel::actor::supervision::{
   Directive, GuardianSupervisorStrategy, RestartWindow, SupervisorStrategy,
 };
@@ -289,14 +289,13 @@ impl ClockWorld {
   }
 
   fn with_default(destination_default: Option<Duration>) -> Self {
+    let clock = ManualClock::new();
     let mut system = ActorSystem::with_setup_and_failure_catcher(
       CLOCK_SYSTEM_NAME,
       Arc::new(ChannelBoundary::new()),
-      calling_thread_setup(),
+      calling_thread_setup().with_setup(ClockSetup::new(Arc::new(clock.clone()))),
       Arc::new(UnwindCatcher),
     );
-    let clock = ManualClock::new();
-    system.set_clock(Arc::new(clock.clone()));
     let log: Log = Log::default();
     let machine_log = log.clone();
     let fsm =
@@ -805,10 +804,9 @@ fn transition_timer(context: &mut ActorContext<'_>, deliveries: TimerDeliveries,
 }
 
 fn check_transition_timer(fail: bool, settle_before_read: bool) {
-  let mut spec = FraktorSpec::new(SPEC_SYSTEM_NAME);
-  let system = spec.system_mut();
   let clock = ManualClock::new();
-  system.set_clock(Arc::new(clock.clone()));
+  let mut spec = FraktorSpec::with_setup(SPEC_SYSTEM_NAME, ActorSystemSetup::empty().with_setup(ClockSetup::new(Arc::new(clock.clone()))));
+  let system = spec.system_mut();
   let deliveries = TimerDeliveries::default();
   let log = deliveries.clone();
   let fsm = TestFsmRef::new(system, move |context| transition_timer(context, log.clone(), fail));
@@ -898,8 +896,7 @@ fn write_during_receive(
   initial: StateSnapshot,
   requests: impl IntoIterator<Item = StateSnapshot>,
 ) -> Vec<StateObservation> {
-  let mut spec = FraktorSpec::new(SPEC_SYSTEM_NAME);
-  spec.system().set_clock(Arc::new(ManualClock::new()));
+  let mut spec = FraktorSpec::with_setup(SPEC_SYSTEM_NAME, ActorSystemSetup::empty().with_setup(ClockSetup::new(Arc::new(ManualClock::new()))));
   let target = Arc::new(TestFsmRef::new(spec.system_mut(), |context| {
     clock_machine(context, Log::default(), Some(Duration::from_secs(60)))
   }));
@@ -1344,10 +1341,9 @@ fn clockless_default_failure_precedes_the_same_frames_self_stop() {
 }
 
 fn check_set_state_transition_timer_deadline_from_call_site(fail: bool) {
-  let mut spec = FraktorSpec::new(SPEC_SYSTEM_NAME);
-  let system = spec.system_mut();
   let clock = ManualClock::new();
-  system.set_clock(Arc::new(clock.clone()));
+  let mut spec = FraktorSpec::with_setup(SPEC_SYSTEM_NAME, ActorSystemSetup::empty().with_setup(ClockSetup::new(Arc::new(clock.clone()))));
+  let system = spec.system_mut();
   let deliveries = TimerDeliveries::default();
   let log = deliveries.clone();
   let trans_clock = clock.clone();
@@ -1801,9 +1797,8 @@ struct StoppedFsmStateTimers {
 // timeout that fires after stop must still carry the machine itself as
 // `DeadLetter.sender` (`FSM.scala:901-904`, `Actor.scala:518`).
 fn stop_fsm_with_pending_state_timers() -> StoppedFsmStateTimers {
-  let mut spec = FraktorSpec::new(SPEC_SYSTEM_NAME);
   let clock = ManualClock::new();
-  spec.system_mut().set_clock(Arc::new(clock.clone()));
+  let mut spec = FraktorSpec::with_setup(SPEC_SYSTEM_NAME, ActorSystemSetup::empty().with_setup(ClockSetup::new(Arc::new(clock.clone()))));
 
   let dead_letters: Arc<Mutex<Vec<DeadLetter>>> = Arc::new(Mutex::new(Vec::new()));
   let sink = dead_letters.clone();
@@ -1869,40 +1864,6 @@ fn post_stop_firing_surviving_set_state_timers_use_fsm_as_dead_letter_sender() {
   clock.advance(Duration::from_millis(20));
   spec.system_mut().run_until_idle();
   assert_eq!(letters_for_actor().len(), 2, "the cancelled newest reservation fired after stop");
-
-  spec.terminate();
-}
-
-#[test]
-fn post_stop_firing_surviving_state_timers_keeps_deadlines_and_senders_across_clock_swaps() {
-  let StoppedFsmStateTimers { mut spec, clock, actor, dead_letters } = stop_fsm_with_pending_state_timers();
-
-  clock.advance(Duration::from_millis(10));
-  let intermediate_clock = ManualClock::new();
-  intermediate_clock.advance(Duration::from_secs(9));
-  spec.system().set_clock(Arc::new(intermediate_clock.clone()));
-  intermediate_clock.advance(Duration::from_millis(10));
-  spec.system_mut().run_until_idle();
-  assert!(
-    !dead_letters.lock().unwrap().iter().any(|letter| letter.recipient() == &actor),
-    "a state timer fired before its deadline on the intermediate clock"
-  );
-
-  let final_clock = ManualClock::new();
-  spec.system().set_clock(Arc::new(final_clock.clone()));
-
-  // Both swaps occurred before the first deadline. 20 ms remain of the first
-  // reservation and 40 ms of the second. At 60 ms the cancelled one would have
-  // expired. Each sample checks newly arrived letters.
-  for (delta, fires) in [(19, false), (1, true), (19, false), (1, true), (19, false), (1, false)] {
-    final_clock.advance(Duration::from_millis(delta));
-    spec.system_mut().run_until_idle();
-    let letters = mem::take(&mut *dead_letters.lock().unwrap());
-    let senders: Vec<_> =
-      letters.into_iter().filter(|letter| letter.recipient() == &actor).map(|letter| letter.sender().clone()).collect();
-    let expected = if fires { slice::from_ref(&actor) } else { &[] };
-    assert_eq!(senders.as_slice(), expected, "wrong new DeadLetter senders at {:?}", final_clock.monotonic());
-  }
 
   spec.terminate();
 }
