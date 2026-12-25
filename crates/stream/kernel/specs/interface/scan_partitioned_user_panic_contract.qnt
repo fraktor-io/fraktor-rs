@@ -184,6 +184,16 @@ module scan_partitioned_user_panic_contract {
       .then(finish)
       .expect(emitted == [0, 1] and decided == 3 and outcome == "completed")
 
+  run scanResumeCallTest =
+    start("scan", false).then(push("callPanics")).expect(emitted == [0] and decided == 1 and outcome == "running")
+
+  run partitionedResumeFuturesTest =
+    start("partitioned", false)
+      .then(push("pending"))
+      .then(push("pending"))
+      .then(wake(1, "panics"))
+      .expect(emitted == [] and decided == 1 and outcome == "running")
+
   run scanStopCallTest =
     start("scan", true).then(push("callPanics")).expect(outcome == "call panicked" and decided == 1)
 
