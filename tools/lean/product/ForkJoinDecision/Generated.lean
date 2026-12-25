@@ -35,8 +35,26 @@ def thread_pool.fork_join_decision.wakes_peer
   then ok (signalled < pending)
   else ok false
 
+/-- [fraktor_actor_adaptor_std::thread_pool::fork_join_decision::spawns_worker]:
+    Source: 'crates/actor/adaptor-std/src/thread_pool/fork_join_decision.rs', lines 53:0-61:1 -/
+def thread_pool.fork_join_decision.spawns_worker
+  (pending : Std.Usize) (asleep : Std.Usize) (signalled : Std.Usize)
+  (starting : Std.Usize) (unspawned : Std.Usize) :
+  Result Bool
+  := do
+  if asleep = 0#usize
+  then
+    if unspawned > 0#usize
+    then
+      if signalled < pending
+      then let i ← pending - signalled
+           ok (starting < i)
+      else ok false
+    else ok false
+  else ok false
+
 /-- [fraktor_actor_adaptor_std::thread_pool::fork_join_decision::prefers_local]:
-    Source: 'crates/actor/adaptor-std/src/thread_pool/fork_join_decision.rs', lines 47:0-49:1 -/
+    Source: 'crates/actor/adaptor-std/src/thread_pool/fork_join_decision.rs', lines 67:0-69:1 -/
 def thread_pool.fork_join_decision.prefers_local
   (own : Std.Usize) (foreign : Std.Usize) (streak : Std.Usize) :
   Result Bool
@@ -49,7 +67,7 @@ def thread_pool.fork_join_decision.prefers_local
   else ok false
 
 /-- [fraktor_actor_adaptor_std::thread_pool::fork_join_decision::next_streak]:
-    Source: 'crates/actor/adaptor-std/src/thread_pool/fork_join_decision.rs', lines 53:0-61:1 -/
+    Source: 'crates/actor/adaptor-std/src/thread_pool/fork_join_decision.rs', lines 73:0-81:1 -/
 def thread_pool.fork_join_decision.next_streak
   (streak : Std.Usize) (from_local : Bool) : Result Std.Usize := do
   if from_local

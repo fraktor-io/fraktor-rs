@@ -220,7 +220,8 @@ struct Replay {
   panics: usize,
   returns: usize,
   returned: usize,
-  wait_replacement_expire: bool,
+  wait_replacement_expire: Option<usize>,
+  thread_number_offset: usize,
   next: i64,
   started: i64,
   rejected: i64,
@@ -254,7 +255,8 @@ impl Replay {
       panics: 0,
       returns: 0,
       returned: 0,
-      wait_replacement_expire: false,
+      wait_replacement_expire: None,
+      thread_number_offset: 0,
       next: 1,
       started: 0,
       rejected: 0,
@@ -319,7 +321,7 @@ impl Replay {
         self.next_thread_number += 1;
         self.renewed_threads.insert(replacement);
         if self.expires && !self.closed && self.waiting() == 0 {
-          self.wait_replacement_expire = true;
+          self.wait_replacement_expire = Some(replacement);
         }
       }
     } else {
@@ -335,8 +337,9 @@ impl Replay {
     for held in tasks {
       self.started += 1;
       if let Some(number) = thread_number(&held.thread) {
-        self.next_thread_number = self.next_thread_number.max(number + 1);
-        self.max_ran_thread = self.max_ran_thread.max(number);
+        let adjusted = number.saturating_sub(self.thread_number_offset);
+        self.next_thread_number = self.next_thread_number.max(adjusted + 1);
+        self.max_ran_thread = self.max_ran_thread.max(adjusted);
       }
       self.threads.insert(held.thread.clone());
       let free = (1..).find(|worker| !self.held.contains_key(worker)).expect("a free worker number");
@@ -379,27 +382,65 @@ impl Replay {
     }
     self.bind(started);
     if (saw_return || saw_ended) && !self.closed && !self.expires && self.waiting() == 0 && self.held.len() < WORKERS {
-      // Allow the returning or replacement worker thread to enter `fall_asleep`.
-      thread::sleep(dilated(Duration::from_millis(2)));
+      // Observe the returning or replacement worker entering `fall_asleep`.
+      self.wait_until_not_full();
     }
-    if self.wait_replacement_expire {
-      self.wait_replacement_expire = false;
-      thread::sleep(dilated(SHORT * 10));
-      while let Ok(Event::Ended) = self.events.try_recv() {
-        self.ended_threads += 1;
+    if let Some(expected_replacement) = self.wait_replacement_expire.take() {
+      self.observe_replacement_expiry(expected_replacement);
+    }
+  }
+
+  /// Waits until `is_at_full_throttle` reflects a free worker entering
+  /// `fall_asleep`, bounded by `dilated(SETTLE_LIMIT)`.
+  fn wait_until_not_full(&self) {
+    let Some(pool) = self.pool.as_ref() else { return };
+    let deadline = Instant::now() + dilated(SETTLE_LIMIT);
+    while self.held.len() < WORKERS && pool.is_at_full_throttle() && Instant::now() < deadline {
+      thread::yield_now();
+    }
+  }
+
+  /// Observes an idle replacement worker's expiry explicitly by running a
+  /// lightweight probe task that installs `EndNotice` on the replacement
+  /// thread and waiting on its exit signal rather than sleeping.
+  fn observe_replacement_expiry(&mut self, expected_replacement: usize) {
+    if self.held.len() + 1 == WORKERS {
+      self.wait_until_not_full();
+    }
+    let Some(pool) = self.pool.as_ref() else { return };
+    let (ran_tx, ran_rx) = channel();
+    let (ended_tx, ended_rx) = channel();
+    let submitted = pool.execute(Runnable::new(move || {
+      let name = thread::current().name().unwrap_or_default().to_owned();
+      END_NOTICE.with(|notice| {
+        notice.borrow_mut().get_or_insert_with(|| EndNotice(ended_tx));
+      });
+      ran_tx.send(name).unwrap_or(());
+    }));
+    if submitted.is_ok() {
+      if let Ok(name) = ran_rx.recv_timeout(dilated(SETTLE_LIMIT)) {
+        if let Some(number) = thread_number(&name) {
+          let adjusted = number.saturating_sub(self.thread_number_offset);
+          if adjusted > expected_replacement {
+            self.thread_number_offset += adjusted - expected_replacement;
+          }
+        }
+        // Wait for the probed thread's `EndNotice` drop to confirm idle exit.
+        if ended_rx.recv_timeout(dilated(SETTLE_LIMIT)).is_err() {
+          return;
+        }
       }
+    }
+    while let Ok(Event::Ended) = self.events.try_recv() {
+      self.ended_threads += 1;
     }
   }
 
   /// Asks the pool whether it is full. A worker whose task has ended counts as
   /// active until it sleeps, so the pool gets the time to settle.
   fn is_full(&self) -> Option<bool> {
-    let pool = self.pool.as_ref()?;
-    let deadline = Instant::now() + dilated(SETTLE_LIMIT);
-    while self.held.len() < WORKERS && pool.is_at_full_throttle() && Instant::now() < deadline {
-      thread::yield_now();
-    }
-    Some(pool.is_at_full_throttle())
+    self.wait_until_not_full();
+    Some(self.pool.as_ref()?.is_at_full_throttle())
   }
 
   fn close(&mut self) -> Result {
@@ -458,7 +499,11 @@ impl Replay {
     Observed {
       running: self.held.iter().map(|(worker, held)| (*worker, held.task)).collect(),
       renewed: (self.held.iter())
-        .filter(|(_, held)| thread_number(&held.thread).is_some_and(|number| self.renewed_threads.contains(&number)))
+        .filter(|(_, held)| {
+          thread_number(&held.thread)
+            .map(|number| number.saturating_sub(self.thread_number_offset))
+            .is_some_and(|number| self.renewed_threads.contains(&number))
+        })
         .map(|(worker, _)| *worker)
         .collect(),
       live: self.threads.len().saturating_sub(self.ended_threads),

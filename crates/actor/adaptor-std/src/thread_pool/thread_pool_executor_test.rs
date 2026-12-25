@@ -396,3 +396,48 @@ fn bounded_queue_full_runs_on_calling_thread_and_rejects_after_shutdown() {
   let worker_id = queued_rx.recv_timeout(dilated(WAIT)).expect("queued task finished");
   assert_ne!(worker_id, caller_id);
 }
+
+#[test]
+fn bounded_queue_full_offer_returns_task_without_running_inline_and_rejects_after_shutdown() {
+  let config = ThreadPoolConfig::new(1).with_max_pool_size(1).with_task_queue_size(NonZeroUsize::new(1));
+  let pool = ThreadPoolExecutor::new("bounded-offer", config);
+  let (started_tx, started_rx) = mpsc::channel();
+  let (gate_tx, gate_rx) = mpsc::channel::<()>();
+
+  // Task 1 occupies the single core thread.
+  assert!(pool
+    .offer(Runnable::new(move || {
+      started_tx.send(()).unwrap();
+      gate_rx.recv().unwrap();
+    }))
+    .unwrap()
+    .is_none());
+  started_rx.recv_timeout(dilated(WAIT)).expect("worker started");
+
+  // Task 2 fills the bounded queue of capacity 1.
+  let (queued_tx, queued_rx) = mpsc::channel();
+  assert!(pool.offer(Runnable::new(move || queued_tx.send(thread::current().id()).unwrap())).unwrap().is_none());
+
+  // Task 3 overflows and is returned as Ok(Some(task)) without running inline.
+  let caller_id = thread::current().id();
+  let (overflow_tx, overflow_rx) = mpsc::channel();
+  let returned = pool
+    .offer(Runnable::new(move || overflow_tx.send(thread::current().id()).unwrap()))
+    .unwrap()
+    .expect("overflow task returned to caller");
+  assert!(overflow_rx.try_recv().is_err(), "offer must not run the overflow task inline");
+  returned.run();
+  assert_eq!(overflow_rx.try_recv().expect("returned task is the one offered"), caller_id);
+
+  // After shutdown, offer rejects rather than returning Ok(Some(task)).
+  pool.shutdown();
+  let (late_tx, late_rx) = mpsc::channel();
+  let rejected = pool.offer(Runnable::new(move || late_tx.send(()).unwrap())).unwrap_err();
+  assert!(late_rx.try_recv().is_err(), "offer must not run a task after shutdown");
+  rejected.into_task().run();
+  late_rx.try_recv().expect("rejected task is the one offered");
+
+  gate_tx.send(()).unwrap();
+  let worker_id = queued_rx.recv_timeout(dilated(WAIT)).expect("queued task finished");
+  assert_ne!(worker_id, caller_id);
+}

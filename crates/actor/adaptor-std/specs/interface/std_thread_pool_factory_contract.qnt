@@ -67,6 +67,7 @@ module std_thread_pool_factory {
     | OffIsUnset         // an own `off` leaves the fixed size of the fallback
     | BoundsGoFirst      // the bounds of the core hide a fixed size
     | ZeroIsOff          // a fixed size of 0 counts as `off`
+    | ZeroMaxPoolTaken   // a maximum pool size of 0 is accepted
     | ZeroTimeTaken      // a core may time out after a time of 0
     | MicrosKept         // a time below a millisecond is not 0
     | TimeIgnored        // the pool keeps the factory's keep-alive time
@@ -76,9 +77,9 @@ module std_thread_pool_factory {
   // The value of a key, or that a section does not have it. A time is in
   // microseconds.
   type Value = Unset | Off | On | At(int)
-  type Section = { fixed: Value, core: Value, keepAlive: Value, coreTimeout: Value }
+  type Section = { fixed: Value, core: Value, maxPool: Value, keepAlive: Value, coreTimeout: Value }
 
-  type Config = { core: int, keepAlive: int, coreTimeout: bool }
+  type Config = { core: int, maxPool: int, keepAlive: int, coreTimeout: bool }
   // The constructor of a `ThreadPoolExecutorFactory`: `new`, `with_config`, or
   // `default_blocking_io_dispatcher`.
   type Origin = New | WithConfig | BlockingIo
@@ -102,7 +103,7 @@ module std_thread_pool_factory {
   pure val MINUTE = 60000000
   // The size that the settings of a `fork-join-executor` ask for.
   pure val PARALLELISM = 2
-  pure val NOTHING: Section = { fixed: Unset, core: Unset, keepAlive: Unset, coreTimeout: Unset }
+  pure val NOTHING: Section = { fixed: Unset, core: Unset, maxPool: Unset, keepAlive: Unset, coreTimeout: Unset }
 
   pure def first(own: Value, fallback: Value): Value = if (own == Unset) fallback else own
   pure def numberIn(value: Value, otherwise: int): int = match value {
@@ -120,6 +121,7 @@ module std_thread_pool_factory {
   pure def over(own: Section, fallback: Section): Section = {
     fixed: first(own.fixed, fallback.fixed),
     core: first(own.core, fallback.core),
+    maxPool: first(own.maxPool, fallback.maxPool),
     keepAlive: first(own.keepAlive, fallback.keepAlive),
     coreTimeout: first(own.coreTimeout, fallback.coreTimeout),
   }
@@ -132,7 +134,9 @@ module std_thread_pool_factory {
 
   // `ThreadPoolConfig::check`, and the pool
   pure def poolOf(mode: Mode, config: Config): Made =
-    if (config.coreTimeout and config.keepAlive == 0 and mode != ZeroTimeTaken)
+    if (refusesZeroMaxPool(config.core, config.maxPool) and mode != ZeroMaxPoolTaken)
+      { refused: true, capacity: 0, threadsEnd: false }
+    else if (config.coreTimeout and config.keepAlive == 0 and mode != ZeroTimeTaken)
       { refused: true, capacity: 0, threadsEnd: false }
     else {
       refused: false, capacity: capacityOf(config.core),
@@ -146,15 +150,26 @@ module std_thread_pool_factory {
     else if (section.fixed == At(0)) numberIn(section.core, base.core)
     else numberIn(section.fixed, numberIn(section.core, base.core))
 
+  // `ExecutorSettings::resolve_max_pool_size`
+  pure def maxPoolOf(base: Config, section: Section, core: int): int =
+    if (numberIn(section.fixed, -1) > 0) effectiveMaxPoolSize(core, numberIn(section.fixed, 0))
+    else if (section.maxPool != Unset) effectiveMaxPoolSize(core, numberIn(section.maxPool, 0))
+    else if (section.core != Unset or section.fixed == Off) effectiveMaxPoolSize(core, 8)
+    else effectiveMaxPoolSize(core, base.maxPool)
+
   // `ThreadPoolConfig::with_settings`
   pure def withSettings(mode: Mode, base: Config, section: Section): Config = {
-    core: coreOf(mode, base, section),
-    keepAlive:
-      if (mode == TimeIgnored) base.keepAlive
-      else if (mode == MicrosKept) numberIn(section.keepAlive, base.keepAlive)
-      else numberIn(section.keepAlive, base.keepAlive) / 1000 * 1000,
-    coreTimeout:
-      if (mode == CoreTimeoutIgnored or section.coreTimeout == Unset) base.coreTimeout else section.coreTimeout == On,
+    val core = coreOf(mode, base, section)
+    {
+      core: core,
+      maxPool: maxPoolOf(base, section, core),
+      keepAlive:
+        if (mode == TimeIgnored) base.keepAlive
+        else if (mode == MicrosKept) numberIn(section.keepAlive, base.keepAlive)
+        else numberIn(section.keepAlive, base.keepAlive) / 1000 * 1000,
+      coreTimeout:
+        if (mode == CoreTimeoutIgnored or section.coreTimeout == Unset) base.coreTimeout else section.coreTimeout == On,
+    }
   }
 
   pure def makeWith(mode: Mode, base: Config, section: Section): Made =
@@ -167,7 +182,7 @@ module std_thread_pool_factory {
   var s: State
 
   // `ThreadPoolConfig::new`
-  pure def defaults(core: int): Config = { core: core, keepAlive: MINUTE, coreTimeout: true }
+  pure def defaults(core: int): Config = { core: core, maxPool: capacityOf(core), keepAlive: MINUTE, coreTimeout: true }
 
   action startWith(mode: Mode, origin: Origin, config: Config): bool = {
     val factory = match origin {
@@ -186,20 +201,21 @@ module std_thread_pool_factory {
   action start(mode: Mode): bool = {
     nondet origin = Set(New, WithConfig, BlockingIo).oneOf()
     nondet core = Set(0, 1, 3).oneOf()
+    nondet maxPool = Set(0, 1, 3).oneOf()
     nondet keepAlive = Set(0, SHORT, MINUTE).oneOf()
     nondet coreTimeout = Set(true, false).oneOf()
     all {
       // `new` takes no 0.
       origin == New implies core > 0,
-      startWith(mode, origin, { core: core, keepAlive: keepAlive, coreTimeout: coreTimeout }),
+      startWith(mode, origin, { core: core, maxPool: maxPool, keepAlive: keepAlive, coreTimeout: coreTimeout }),
     }
   }
   action init = start(Fixed)
   action initBroken = {
     nondet mode = Set(
       ThreadsOffByOne, BlockingIoEight, CreateOneThread, PinnedKeepsThreads, PinnedThreadEnds, SettingsIgnored,
-      SizeNotInherited, FallbackGoesFirst, OffIsUnset, BoundsGoFirst, ZeroIsOff, ZeroTimeTaken, MicrosKept,
-      TimeIgnored, CoreTimeoutIgnored, OtherKeysRead,
+      SizeNotInherited, FallbackGoesFirst, OffIsUnset, BoundsGoFirst, ZeroIsOff, ZeroMaxPoolTaken, ZeroTimeTaken,
+      MicrosKept, TimeIgnored, CoreTimeoutIgnored, OtherKeysRead,
     ).oneOf()
     start(mode)
   }
@@ -224,7 +240,7 @@ module std_thread_pool_factory {
   // The configuration that a maker lays the settings over.
   pure def baseOf(maker: Maker, factory: Config): Config = match maker {
     | ForkJoin => defaults(3)
-    | NamedOther => { ...factory, core: PARALLELISM }
+    | NamedOther => { ...factory, core: PARALLELISM, maxPool: effectiveMaxPoolSize(PARALLELISM, factory.maxPool) }
     | _ => factory
   }
 
@@ -250,16 +266,21 @@ module std_thread_pool_factory {
     nondet maker = Set(Unnamed, Named, NamedOther, ForkJoin).oneOf()
     nondet ownFixed = Set(Unset, Off, At(0), At(2)).oneOf()
     nondet ownCore = Set(Unset, At(0), At(1)).oneOf()
+    nondet ownMaxPool = Set(Unset, At(0), At(2)).oneOf()
     nondet ownKeepAlive = Set(Unset, At(0), At(300), At(SHORT), At(MINUTE)).oneOf()
     nondet ownCoreTimeout = Set(Unset, Off, On).oneOf()
     nondet fallbackFixed = Set(Unset, Off, At(4)).oneOf()
     nondet fallbackCore = Set(Unset, At(2)).oneOf()
+    nondet fallbackMaxPool = Set(Unset, At(0), At(2)).oneOf()
     nondet fallbackKeepAlive = Set(Unset, At(SHORT), At(MINUTE)).oneOf()
     nondet fallbackCoreTimeout = Set(Unset, Off, On).oneOf()
     createWith(
       maker,
-      { fixed: ownFixed, core: ownCore, keepAlive: ownKeepAlive, coreTimeout: ownCoreTimeout },
-      { fixed: fallbackFixed, core: fallbackCore, keepAlive: fallbackKeepAlive, coreTimeout: fallbackCoreTimeout }
+      { fixed: ownFixed, core: ownCore, maxPool: ownMaxPool, keepAlive: ownKeepAlive, coreTimeout: ownCoreTimeout },
+      {
+        fixed: fallbackFixed, core: fallbackCore, maxPool: fallbackMaxPool,
+        keepAlive: fallbackKeepAlive, coreTimeout: fallbackCoreTimeout,
+      }
     )
   }
 
@@ -275,11 +296,14 @@ module std_thread_pool_factory {
   // ---- Invariants
 
   // What the last call asked for. The own section goes first in every mode.
-  val askedSize = first(s.own.fixed, s.fallback.fixed)
-  val askedCore = numberIn(first(s.own.core, s.fallback.core), s.base.core)
-  val askedTime = numberIn(first(s.own.keepAlive, s.fallback.keepAlive), s.base.keepAlive)
-  val askedTimeout = first(s.own.coreTimeout, s.fallback.coreTimeout)
+  val askedSection = over(s.own, s.fallback)
+  val askedSize = askedSection.fixed
+  val askedCore = numberIn(askedSection.core, s.base.core)
+  val askedMax = maxPoolOf(s.base, askedSection, askedCore)
+  val askedTime = numberIn(askedSection.keepAlive, s.base.keepAlive)
+  val askedTimeout = askedSection.coreTimeout
   val coreTimesOut = askedTimeout == On or (askedTimeout == Unset and s.base.coreTimeout)
+  val zeroMaxPool = refusesZeroMaxPool(askedCore, askedMax)
   // The last call made a pool that is not pinned.
   val hasPool = not(s.pinned) and s.made.capacity > 0
 
@@ -290,11 +314,12 @@ module std_thread_pool_factory {
   val fixedSizeCounts = hasPool and numberIn(askedSize, 0) > 0 implies askedSize == At(s.made.capacity)
   // Without one, the bounds of the core count, or else the size of the factory.
   val boundsCountNext = hasPool and numberIn(askedSize, -1) < 0 implies s.made.capacity == capacityOf(askedCore)
-  // A fixed size of 0 is refused, and a core that times out after less than a
-  // millisecond. Nothing else is.
+  // A fixed size of 0 is refused, a maximum pool size of 0 is refused, and a
+  // core that times out after less than a millisecond. Nothing else is.
+  val refusedReason = askedSize == At(0) or zeroMaxPool or (coreTimesOut and askedTime < 1000)
   val refusedForAReason =
-    if (hasPool) askedSize != At(0) and not(coreTimesOut and askedTime < 1000)
-    else s.made.refused implies askedSize == At(0) or (coreTimesOut and askedTime < 1000)
+    if (hasPool) not(refusedReason)
+    else s.made.refused implies refusedReason
   // An idle thread ends when its time is over, unless it is one of a core that stays.
   val idleThreadsEndInTime = hasPool implies s.made.threadsEnd == (
     askedTime <= SHORT and (coreTimesOut or (askedCore == 0 and numberIn(askedSize, 0) == 0))
@@ -310,7 +335,9 @@ module std_thread_pool_factory {
     { refused: false, capacity: capacity, threadsEnd: threadsEnd }
   action byNumber(mode: Mode, core: int): bool = startWith(mode, New, defaults(core))
   action configured(mode: Mode, core: int, keepAlive: int, coreTimeout: bool): bool =
-    startWith(mode, WithConfig, { core: core, keepAlive: keepAlive, coreTimeout: coreTimeout })
+    startWith(mode, WithConfig, { core: core, maxPool: capacityOf(core), keepAlive: keepAlive, coreTimeout: coreTimeout })
+  action configuredMax(mode: Mode, core: int, maxPool: int, keepAlive: int, coreTimeout: bool): bool =
+    startWith(mode, WithConfig, { core: core, maxPool: maxPool, keepAlive: keepAlive, coreTimeout: coreTimeout })
 
   run aFactoryMakesPoolsAsItIsConfiguredTest =
     byNumber(Fixed, 3).then(create).expect(s.made == pool(3, false) and invariant)
@@ -345,13 +372,13 @@ module std_thread_pool_factory {
   // A core of 0 runs its tasks on a thread above the core, which always ends.
   run aCoreOfZeroHasOneThreadTest =
     byNumber(Fixed, 3)
-      .then(createWith(Named, { fixed: Unset, core: At(0), keepAlive: At(0), coreTimeout: Off }, NOTHING))
+      .then(createWith(Named, { ...NOTHING, core: At(0), keepAlive: At(0), coreTimeout: Off }, NOTHING))
       .expect(s.made == pool(1, true) and invariant)
 
   // The settings of another executor give the size, and the factory the life.
   run anotherExecutorReadsNoKeyOfAThreadPoolTest =
     configured(Fixed, 3, SHORT, true)
-      .then(createWith(NamedOther, { fixed: At(0), core: At(1), keepAlive: At(0), coreTimeout: Off }, NOTHING))
+      .then(createWith(NamedOther, { ...NOTHING, fixed: At(0), core: At(1), keepAlive: At(0), coreTimeout: Off }, NOTHING))
       .expect(s.made == pool(PARALLELISM, true) and invariant)
 
   run aSizeOfZeroIsRefusedTest =
@@ -365,12 +392,13 @@ module std_thread_pool_factory {
       .then(createWith(Unnamed, { ...NOTHING, keepAlive: At(300) }, NOTHING)).expect(s.made.refused and invariant)
 
   run zeroMaxPoolSizeIsRefusedTest =
-    byNumber(Fixed, 1).expect(and {
-      refusesZeroMaxPool(0, 0),
-      not(refusesZeroMaxPool(0, 8)),
-      effectiveMaxPoolSize(3, 1) == 3,
-      effectiveMaxPoolSize(1, 4) == 4,
-    })
+    configuredMax(Fixed, 0, 0, MINUTE, false).then(create).expect(s.made.refused and invariant)
+      .then(configuredMax(Fixed, 0, 2, MINUTE, false)).then(create).expect(s.made == pool(1, false) and invariant)
+      .then(byNumber(Fixed, 3))
+      .then(createWith(Named, { ...NOTHING, core: At(0), maxPool: At(0) }, NOTHING))
+      .expect(s.made.refused and invariant)
+      .then(createWith(Named, { ...NOTHING, core: At(0), maxPool: At(2) }, NOTHING))
+      .expect(s.made == pool(1, false) and invariant)
 
   // Negative controls
 
@@ -404,6 +432,9 @@ module std_thread_pool_factory {
       .expect(s.made == pool(1, false) and not(fixedSizeCounts))
   run zeroIsOffViolatesTest =
     byNumber(ZeroIsOff, 3).then(createWith(Named, { ...NOTHING, fixed: At(0), core: At(1) }, NOTHING))
+      .expect(s.made == pool(1, false) and not(refusedForAReason))
+  run zeroMaxPoolTakenViolatesTest =
+    configuredMax(ZeroMaxPoolTaken, 0, 0, MINUTE, false).then(create)
       .expect(s.made == pool(1, false) and not(refusedForAReason))
   run zeroTimeTakenViolatesTest =
     configured(ZeroTimeTaken, 3, 0, true).then(create)

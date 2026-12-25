@@ -137,3 +137,15 @@ fn create_with_empty_settings_inherits_factory_threads() {
   assert_eq!(names.into_iter().collect::<Vec<_>>(), vec!["Factory-default-1"]);
   executor.shutdown();
 }
+
+#[test]
+fn threads_reflects_max_pool_size_only_for_bounded_pools() {
+  let bounded = ThreadPoolConfig::new(1).with_max_pool_size(4).with_task_queue_size(NonZeroUsize::new(2));
+  assert_eq!(ThreadPoolExecutorFactory::with_config(bounded).threads().get(), 4);
+
+  let bounded_clamped = ThreadPoolConfig::new(3).with_max_pool_size(1).with_task_queue_size(NonZeroUsize::new(2));
+  assert_eq!(ThreadPoolExecutorFactory::with_config(bounded_clamped).threads().get(), 3);
+
+  let unbounded = ThreadPoolConfig::new(1).with_max_pool_size(4);
+  assert_eq!(ThreadPoolExecutorFactory::with_config(unbounded).threads().get(), 1);
+}

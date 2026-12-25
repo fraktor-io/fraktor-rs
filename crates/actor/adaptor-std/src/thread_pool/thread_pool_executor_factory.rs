@@ -71,7 +71,11 @@ impl ThreadPoolExecutorFactory {
   /// Returns the most threads that each pool of this factory has.
   #[must_use]
   pub const fn threads(&self) -> NonZeroUsize {
-    match NonZeroUsize::new(self.config.core()) {
+    let limit = match self.config.task_queue_size() {
+      | Some(_) => self.config.effective_max_pool_size(),
+      | None => self.config.core(),
+    };
+    match NonZeroUsize::new(limit) {
       | Some(threads) => threads,
       | None => NonZeroUsize::MIN,
     }
