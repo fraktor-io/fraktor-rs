@@ -35,6 +35,7 @@ use std::time::Instant;
 
 use fraktor_actor_port::thread::{NewThread, NoThread, ThreadFactory};
 use fraktor_actor_port::Clock;
+use fraktor_testkit_itf::replay::{ItfRunner, ReplayConfig, ReplayDriver, ReplayMode, StepView};
 use quint_connect::runner::{run_test, Config, RunConfig};
 use quint_connect::{Config as DriverConfig, Driver, Result, State, Step};
 use serde::{Deserialize, Deserializer};
@@ -310,11 +311,15 @@ impl State<DriverRestartDriver> for Watched {
   }
 }
 
-impl Driver for DriverRestartDriver {
+impl ReplayDriver for DriverRestartDriver {
   type State = Watched;
 
-  fn step(&mut self, step: &Step) -> Result {
-    let action = step.action_taken.as_str();
+  fn config() -> ReplayConfig {
+    ReplayConfig::from(DriverConfig { state: &["s"], ..DriverConfig::default() })
+  }
+
+  fn step(&mut self, step: &dyn StepView) -> Result {
+    let action = step.action_taken();
     let mut watch = self.watch.borrow_mut();
     action.clone_into(&mut watch.action);
     if action == "init" || action == "initReuseSameThread" {
@@ -346,8 +351,20 @@ impl Driver for DriverRestartDriver {
     }
   }
 
+  fn observe_state(&self) -> Result<Self::State> {
+    State::from_driver(self)
+  }
+}
+
+impl Driver for DriverRestartDriver {
+  type State = Watched;
+
   fn config() -> DriverConfig {
-    DriverConfig { state: &["s"], ..DriverConfig::default() }
+    <Self as ReplayDriver>::config().into()
+  }
+
+  fn step(&mut self, step: &Step) -> Result {
+    ReplayDriver::step(self, step)
   }
 }
 
@@ -367,7 +384,14 @@ fn replay(init: &str) -> Watch {
       seed,
     },
   };
-  run_test(driver, config).unwrap_or_else(|error| panic!("{init} stopped the replay: {error:#}"));
+  {
+    if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+      ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &config, driver)
+    } else {
+      run_test(driver, config)
+    }
+  }
+  .unwrap_or_else(|error| panic!("{init} stopped the replay: {error:#}"));
   let watch = watch.take();
   assert!(watch.walks > 1, "{init} replayed {} walks", watch.walks);
   watch

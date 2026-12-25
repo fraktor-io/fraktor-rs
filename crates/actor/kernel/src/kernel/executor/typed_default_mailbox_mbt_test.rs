@@ -37,6 +37,7 @@ use crate::kernel::tests::ChannelBoundary;
 use crate::kernel::tests::RunMutant;
 use alloc::{string::String, vec, vec::Vec};
 use core::result;
+use fraktor_testkit_itf::replay::{ItfRunner, ReplayConfig, ReplayDriver, ReplayMode, StepView};
 use quint_connect::{runner::run_test, Config, Driver, Result, State, Step};
 use serde::Deserialize;
 use spin::Mutex;
@@ -129,15 +130,15 @@ impl Replay {
   }
 }
 
-impl Driver for Replay {
+impl ReplayDriver for Replay {
   type State = Observation;
 
-  fn config() -> Config {
-    Config { state: &[], nondet: &["lastAction"] }
+  fn config() -> ReplayConfig {
+    ReplayConfig::from(Config { state: &[], nondet: &["lastAction"] })
   }
 
-  fn step(&mut self, step: &Step) -> Result {
-    match step.action_taken.as_str() {
+  fn step(&mut self, step: &dyn StepView) -> Result {
+    match step.action_taken() {
       | "Init" => *self = Self::default(),
       | "TypedDefaultNormal" => self.select(false, Some(TYPED_DEFAULT), false, false),
       | "TypedDefaultBalancing" => self.select(true, Some(TYPED_DEFAULT), false, false),
@@ -149,6 +150,22 @@ impl Driver for Replay {
       | _ => return Err(io::Error::other("unknown typed default mailbox command").into()),
     }
     Ok(())
+  }
+
+  fn observe_state(&self) -> Result<Self::State> {
+    State::from_driver(self)
+  }
+}
+
+impl Driver for Replay {
+  type State = Observation;
+
+  fn config() -> Config {
+    <Self as ReplayDriver>::config().into()
+  }
+
+  fn step(&mut self, step: &Step) -> Result {
+    ReplayDriver::step(self, step)
   }
 }
 
@@ -169,7 +186,14 @@ fn typed_default_mailbox_matches_quint_spec() {
     "typedOverrideUnboundedBalancingTest",
     "classicDefaultBalancingTest",
   ] {
-    run_test(Replay::default(), named_mbt_config(SPEC, run, SEED)).unwrap();
+    {
+      if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+        ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &(named_mbt_config(SPEC, run, SEED)), Replay::default())
+      } else {
+        run_test(Replay::default(), named_mbt_config(SPEC, run, SEED))
+      }
+    }
+    .unwrap();
   }
 }
 

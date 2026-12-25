@@ -34,6 +34,7 @@ use core::{
 };
 use std::io;
 
+use fraktor_testkit_itf::replay::{ReplayDriver, StepView};
 use quint_connect::{Driver, Result as ReplayResult, State, Step};
 use serde::Deserialize;
 
@@ -292,11 +293,11 @@ impl State<World> for ModelState {
   }
 }
 
-impl Driver for World {
+impl ReplayDriver for World {
   type State = ModelState;
 
-  fn step(&mut self, step: &Step) -> ReplayResult {
-    match step.action_taken.as_str() {
+  fn step(&mut self, step: &dyn StepView) -> ReplayResult {
+    match step.action_taken() {
       | "init" => *self = Self::new(pick_value(step, "answer")?, pick_bool(step, "logger")?),
       | "start" => self.start(pick_value(step, "guardian")?),
       | "failWorker" => self.fail(pick_value(step, "guardian")?, pick_value(step, "failure")?),
@@ -305,6 +306,18 @@ impl Driver for World {
       | action => return Err(io::Error::other(format!("unexpected action {action}")).into()),
     }
     Ok(())
+  }
+
+  fn observe_state(&self) -> ReplayResult<Self::State> {
+    State::from_driver(self)
+  }
+}
+
+impl Driver for World {
+  type State = ModelState;
+
+  fn step(&mut self, step: &Step) -> ReplayResult {
+    ReplayDriver::step(self, step)
   }
 }
 

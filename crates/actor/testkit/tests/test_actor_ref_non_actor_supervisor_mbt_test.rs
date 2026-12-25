@@ -50,6 +50,7 @@ use fraktor_actor_kernel::kernel::{
 };
 use fraktor_actor_port::{DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable};
 use fraktor_testkit::test_actor_ref::{TestActorRef, CALLING_THREAD_DISPATCHER_ID};
+use fraktor_testkit_itf::replay::{ItfRunner, ReplayDriver, ReplayMode, StepView};
 use quint_connect::{
   runner::{run_test, Config, RunConfig},
   Driver, Result as QuintResult, State, Step,
@@ -431,11 +432,11 @@ impl Drop for NonActorSupervisorDriver {
   }
 }
 
-impl Driver for NonActorSupervisorDriver {
+impl ReplayDriver for NonActorSupervisorDriver {
   type State = Observed;
 
-  fn step(&mut self, step: &Step) -> QuintResult {
-    match step.action_taken.as_str() {
+  fn step(&mut self, step: &dyn StepView) -> QuintResult {
+    match step.action_taken() {
       | "init" => {
         self.reset();
         Ok(())
@@ -453,6 +454,18 @@ impl Driver for NonActorSupervisorDriver {
       | "stayTerminated" => Ok(()),
       | other => Err(io::Error::other(format!("unknown action `{other}`")).into()),
     }
+  }
+
+  fn observe_state(&self) -> QuintResult<Self::State> {
+    State::from_driver(self)
+  }
+}
+
+impl Driver for NonActorSupervisorDriver {
+  type State = Observed;
+
+  fn step(&mut self, step: &Step) -> QuintResult {
+    ReplayDriver::step(self, step)
   }
 }
 
@@ -582,28 +595,40 @@ struct MutantDriver {
   trail: Rc<RefCell<MutantTrail>>,
 }
 
-impl Driver for MutantDriver {
+impl ReplayDriver for MutantDriver {
   type State = MutantState;
 
-  fn step(&mut self, step: &Step) -> QuintResult {
+  fn step(&mut self, step: &dyn StepView) -> QuintResult {
     let run_step = {
       let mut trail = self.trail.borrow_mut();
-      if trail.traces_started == 0 || step.action_taken == "init" {
+      if trail.traces_started == 0 || step.action_taken() == "init" {
         trail.traces_started += 1;
         trail.trace_diverged = false;
       }
       if trail.trace_diverged {
         false
       } else {
-        trail.action = step.action_taken.clone();
+        trail.action = step.action_taken().to_owned();
         true
       }
     };
     if run_step {
-      self.inner.step(step)
+      ReplayDriver::step(&mut self.inner, step)
     } else {
       Ok(())
     }
+  }
+
+  fn observe_state(&self) -> QuintResult<Self::State> {
+    State::from_driver(self)
+  }
+}
+
+impl Driver for MutantDriver {
+  type State = MutantState;
+
+  fn step(&mut self, step: &Step) -> QuintResult {
+    ReplayDriver::step(self, step)
   }
 }
 
@@ -613,7 +638,11 @@ impl State<MutantDriver> for MutantState {
   }
 }
 
-fn run_replay<D: Driver>(test_name: &str, spec: &str, driver: D) -> QuintResult {
+fn run_replay<D: Driver + ReplayDriver<State = <D as Driver>::State>>(
+  test_name: &str,
+  spec: &str,
+  driver: D,
+) -> QuintResult {
   let config = Config {
     test_name: test_name.to_owned(),
     gen_config: RunConfig {
@@ -626,7 +655,13 @@ fn run_replay<D: Driver>(test_name: &str, spec: &str, driver: D) -> QuintResult 
       seed: SEED.to_owned(),
     },
   };
-  run_test(driver, config)
+  {
+    if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+      ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &config, driver)
+    } else {
+      run_test(driver, config)
+    }
+  }
 }
 
 #[test]

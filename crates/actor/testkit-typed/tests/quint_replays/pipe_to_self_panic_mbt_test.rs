@@ -43,6 +43,7 @@ use fraktor_actor_typed::{
   behavior::{Behavior, Behaviors, Signal, SupervisorStrategy},
   context::{ActorContext, PipedFailure},
 };
+use fraktor_testkit_itf::replay::{ItfRunner, ReplayDriver, ReplayMode, StepView};
 use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, TestException, TestKitSettings};
 use quint_connect::{
   runner::{run_test, Config, RunConfig},
@@ -236,11 +237,11 @@ impl Run {
 #[derive(Default)]
 struct PipePanic(Option<Run>);
 
-impl Driver for PipePanic {
+impl ReplayDriver for PipePanic {
   type State = Observed;
 
-  fn step(&mut self, step: &Step) -> Result {
-    let action = step.action_taken.as_str();
+  fn step(&mut self, step: &dyn StepView) -> Result {
+    let action = step.action_taken();
     if action.starts_with("init") {
       self.0 = Some(Run::start());
       return Ok(());
@@ -270,6 +271,18 @@ impl Driver for PipePanic {
     }
     Ok(())
   }
+
+  fn observe_state(&self) -> Result<Self::State> {
+    State::from_driver(self)
+  }
+}
+
+impl Driver for PipePanic {
+  type State = Observed;
+
+  fn step(&mut self, step: &Step) -> Result {
+    ReplayDriver::step(self, step)
+  }
 }
 
 impl State<PipePanic> for Observed {
@@ -282,21 +295,42 @@ impl State<PipePanic> for Observed {
 /// Replays the walks that start with the action `init` of the spec.
 fn replay(init: &str) -> Walks {
   let (recorder, walks) = Recorder::over(PipePanic::default());
-  let outcome = run_test(
-    recorder,
-    Config {
-      test_name: format!("pipe_to_self_panic {init}"),
-      gen_config: RunConfig {
-        spec: SPEC.to_string(),
-        main: None,
-        init: Some(init.to_owned()),
-        step: None,
-        max_samples: Some(SAMPLES),
-        max_steps: Some(STEPS),
-        seed: SEED.to_owned(),
-      },
-    },
-  );
+  let outcome = {
+    if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+      ItfRunner::replay_config(
+        env!("CARGO_MANIFEST_DIR"),
+        &(Config {
+          test_name: format!("pipe_to_self_panic {init}"),
+          gen_config: RunConfig {
+            spec: SPEC.to_string(),
+            main: None,
+            init: Some(init.to_owned()),
+            step: None,
+            max_samples: Some(SAMPLES),
+            max_steps: Some(STEPS),
+            seed: SEED.to_owned(),
+          },
+        }),
+        recorder,
+      )
+    } else {
+      run_test(
+        recorder,
+        Config {
+          test_name: format!("pipe_to_self_panic {init}"),
+          gen_config: RunConfig {
+            spec: SPEC.to_string(),
+            main: None,
+            init: Some(init.to_owned()),
+            step: None,
+            max_samples: Some(SAMPLES),
+            max_steps: Some(STEPS),
+            seed: SEED.to_owned(),
+          },
+        },
+      )
+    }
+  };
   walks.finish(outcome)
 }
 

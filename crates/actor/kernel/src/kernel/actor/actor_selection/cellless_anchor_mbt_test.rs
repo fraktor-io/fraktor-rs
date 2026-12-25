@@ -46,6 +46,7 @@ use alloc::{format, string::String, vec::Vec};
 use core::time::Duration;
 use std::sync::mpsc;
 
+use fraktor_testkit_itf::replay::{ItfRunner, ReplayDriver, ReplayMode, StepView};
 use quint_connect::{
   runner::{run_test, Config, RunConfig},
   Driver, Result, State, Step,
@@ -290,11 +291,11 @@ impl State<SelectionCelllessAnchorDriver> for SelectionCelllessAnchorState {
   }
 }
 
-impl Driver for SelectionCelllessAnchorDriver {
+impl ReplayDriver for SelectionCelllessAnchorDriver {
   type State = SelectionCelllessAnchorState;
 
-  fn step(&mut self, step: &Step) -> Result {
-    match step.action_taken.as_str() {
+  fn step(&mut self, step: &dyn StepView) -> Result {
+    match step.action_taken() {
       | "init" => {
         self.world = Some(World::new()?);
         Ok(())
@@ -361,6 +362,18 @@ impl Driver for SelectionCelllessAnchorDriver {
       | other => Err(io::Error::other(format!("unexpected selection action `{other}`")).into()),
     }
   }
+
+  fn observe_state(&self) -> Result<Self::State> {
+    State::from_driver(self)
+  }
+}
+
+impl Driver for SelectionCelllessAnchorDriver {
+  type State = SelectionCelllessAnchorState;
+
+  fn step(&mut self, step: &Step) -> Result {
+    ReplayDriver::step(self, step)
+  }
 }
 
 #[test]
@@ -401,7 +414,13 @@ fn rust_rejects_traces_that_drop_or_walk_past_a_cellless_anchor() {
       SelectionCelllessAnchorDriver::default(),
       None,
       |model, rust| model.delivered != rust.delivered || model.scatter_routee != rust.scatter_routee,
-      |observed| run_test(observed, bug_config(step)),
+      |observed| {
+        if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+          ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &(bug_config(step)), observed)
+        } else {
+          run_test(observed, bug_config(step))
+        }
+      },
     )
   }));
 }

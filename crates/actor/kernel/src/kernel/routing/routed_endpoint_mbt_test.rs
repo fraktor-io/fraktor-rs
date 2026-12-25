@@ -28,6 +28,7 @@
 
 use alloc::{format, vec::Vec};
 
+use fraktor_testkit_itf::replay::{ReplayDriver, StepView};
 use portable_atomic::{AtomicBool, AtomicUsize, Ordering};
 use quint_connect::{Driver, Result, State, Step};
 use serde::Deserialize;
@@ -217,11 +218,11 @@ impl State<EndpointDriver> for EndpointState {
   }
 }
 
-impl Driver for EndpointDriver {
+impl ReplayDriver for EndpointDriver {
   type State = EndpointState;
 
-  fn step(&mut self, step: &Step) -> Result {
-    match step.action_taken.as_str() {
+  fn step(&mut self, step: &dyn StepView) -> Result {
+    match step.action_taken() {
       | "init" => {
         self.fixture = None;
         self.fixture = Some(Fixture::new());
@@ -275,6 +276,18 @@ impl Driver for EndpointDriver {
       },
       | other => Err(io::Error::other(format!("unexpected endpoint action `{other}`")).into()),
     }
+  }
+
+  fn observe_state(&self) -> Result<Self::State> {
+    State::from_driver(self)
+  }
+}
+
+impl Driver for EndpointDriver {
+  type State = EndpointState;
+
+  fn step(&mut self, step: &Step) -> Result {
+    ReplayDriver::step(self, step)
   }
 }
 

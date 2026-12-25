@@ -38,6 +38,7 @@ use std::sync::{Arc as StdArc, Mutex};
 use std::time::Duration;
 use std::vec::Vec;
 
+use fraktor_testkit_itf::replay::{ItfRunner, ReplayConfig, ReplayDriver, ReplayMode, StepView};
 use quint_connect::runner::run_test;
 use quint_connect::{Config, Driver, Result, State, Step};
 use serde::Deserialize;
@@ -138,10 +139,10 @@ impl World {
     self.system.dead_letters().dead_letters_owner().expect("the system's dead letters").clone()
   }
 
-  fn step(&self, step: &Step) -> Result {
+  fn step(&self, step: &dyn StepView) -> Result {
     let request = || pick_i64(step, "request").map(|index| StdArc::clone(&self.requests[index as usize]));
     let tables = self.tables();
-    match step.action_taken.as_str() {
+    match step.action_taken() {
       | "Arm" => {
         let (asked, within) = (request()?, Duration::from_millis(pick_i64(step, "delay")? as u64 * TICK));
         asked.left.store(pick_i64(step, "request")? as u64, Ordering::SeqCst);
@@ -264,20 +265,36 @@ impl State<BookingDriver> for Observed {
   }
 }
 
-impl Driver for BookingDriver {
+impl ReplayDriver for BookingDriver {
   type State = Observed;
 
-  fn config() -> Config {
-    Config { state: &["s"], nondet: &["last"] }
+  fn config() -> ReplayConfig {
+    ReplayConfig::from(Config { state: &["s"], nondet: &["last"] })
   }
 
-  fn step(&mut self, step: &Step) -> Result {
-    if step.action_taken == "Init" {
+  fn step(&mut self, step: &dyn StepView) -> Result {
+    if step.action_taken() == "Init" {
       self.0 = None;
       self.0 = Some(World::new());
       return Ok(());
     }
     self.0.as_ref().ok_or_else(|| io::Error::other("the walk starts with `Init`"))?.step(step)
+  }
+
+  fn observe_state(&self) -> Result<Self::State> {
+    State::from_driver(self)
+  }
+}
+
+impl Driver for BookingDriver {
+  type State = Observed;
+
+  fn config() -> Config {
+    <Self as ReplayDriver>::config().into()
+  }
+
+  fn step(&mut self, step: &Step) -> Result {
+    ReplayDriver::step(self, step)
   }
 }
 
@@ -296,8 +313,18 @@ const RUNS: [&str; 8] = [
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn router_deadline_booking_matches_quint_spec() {
   for run in RUNS {
-    run_test(BookingDriver::default(), named_mbt_config(SPEC, run, SEED))
-      .unwrap_or_else(|error| panic!("{run}: {error:#}"));
+    {
+      if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+        ItfRunner::replay_config(
+          env!("CARGO_MANIFEST_DIR"),
+          &(named_mbt_config(SPEC, run, SEED)),
+          BookingDriver::default(),
+        )
+      } else {
+        run_test(BookingDriver::default(), named_mbt_config(SPEC, run, SEED))
+      }
+    }
+    .unwrap_or_else(|error| panic!("{run}: {error:#}"));
   }
   run_mbt_with_step("replayStep", SPEC, "replayStep", SEED, 100, 60, BookingDriver::default());
 }

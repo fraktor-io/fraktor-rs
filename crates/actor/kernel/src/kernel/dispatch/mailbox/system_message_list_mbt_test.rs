@@ -43,6 +43,7 @@ use core::sync::atomic::{AtomicUsize, Ordering};
 use std::env;
 use std::io;
 
+use fraktor_testkit_itf::replay::{ItfRunner, ReplayConfig, ReplayDriver, ReplayMode, StepView};
 use quint_connect::{
   runner::{run_test, Config as RunnerConfig, TestConfig},
   Config, Driver, Result, State, Step,
@@ -434,15 +435,15 @@ impl State<ListDriver> for ListState {
   }
 }
 
-impl Driver for ListDriver {
+impl ReplayDriver for ListDriver {
   type State = ListState;
 
-  fn config() -> Config {
-    Config { state: &[], nondet: &["lastAction"] }
+  fn config() -> ReplayConfig {
+    ReplayConfig::from(Config { state: &[], nondet: &["lastAction"] })
   }
 
-  fn step(&mut self, step: &Step) -> Result {
-    match step.action_taken.as_str() {
+  fn step(&mut self, step: &dyn StepView) -> Result {
+    match step.action_taken() {
       | "Init" => {
         let reached = Arc::clone(&self.reached);
         *self = Self { reached, ..Self::default() };
@@ -459,6 +460,22 @@ impl Driver for ListDriver {
       | other => return Err(mismatch(format!("unexpected action `{other}` of the system message list")).into()),
     }
     Ok(())
+  }
+
+  fn observe_state(&self) -> Result<Self::State> {
+    State::from_driver(self)
+  }
+}
+
+impl Driver for ListDriver {
+  type State = ListState;
+
+  fn config() -> Config {
+    <Self as ReplayDriver>::config().into()
+  }
+
+  fn step(&mut self, step: &Step) -> Result {
+    ReplayDriver::step(self, step)
   }
 }
 
@@ -484,7 +501,14 @@ fn system_message_list_mbt() {
     "anUnwindingRunDropsTheRestWhenClosedTest",
   ] {
     let driver = ListDriver { reached: Arc::clone(&in_the_runs), ..ListDriver::default() };
-    run_test(driver, config_for(run)).unwrap_or_else(|err| panic!("{run}: {err:#}"));
+    {
+      if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+        ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &(config_for(run)), driver)
+      } else {
+        run_test(driver, config_for(run))
+      }
+    }
+    .unwrap_or_else(|err| panic!("{run}: {err:#}"));
   }
   assert!(
     in_the_runs.dropped_on_unwind.load(Ordering::Relaxed) > 0,
@@ -554,7 +578,11 @@ fn system_message_list_mbt_rejects_each_mutant() {
   ];
   assert_all_rejected(controls.iter().map(|(control, at)| {
     rejected_as_named(control.name, ListDriver::default(), Some(*at), control.differs, |driver| {
-      run_test(driver, config_for(control.name))
+      if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+        ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &(config_for(control.name)), driver)
+      } else {
+        run_test(driver, config_for(control.name))
+      }
     })
   }));
   let mutants: Vec<Mutant> = controls.into_iter().map(|(mutant, _)| mutant).collect();
@@ -564,7 +592,7 @@ fn system_message_list_mbt_rejects_each_mutant() {
     Some(MAIN),
     (SEED, MUTANT_SAMPLES, STEPS),
     &mutants,
-    |step| step.action_taken == "Init",
+    |step| step.action_taken() == "Init",
     ListDriver::default,
   );
 }

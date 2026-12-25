@@ -67,6 +67,7 @@ use fraktor_actor_port::{
   thread::{NoThread, ThreadFactory, ThreadSpawner},
   ProcessExit,
 };
+use fraktor_testkit_itf::replay::{ItfRunner, ReplayConfig, ReplayDriver, ReplayMode, StepView};
 use quint_connect::{
   runner::{run_test, Config, RunConfig},
   Config as DriverConfig, Driver, Result, State, Step,
@@ -515,10 +516,10 @@ impl Scene {
 
   /// A broken step of the model makes the input of the correct one whose place it
   /// takes.
-  fn follow(&mut self, step: &Step) {
+  fn follow(&mut self, step: &dyn StepView) {
     let n = || pick::<usize>(step, "n");
     let factory = || pick::<String>(step, "factory");
-    match step.action_taken.as_str() {
+    match step.action_taken() {
       | "userAsks" | "askBugCountsAgain" | "askBugNeedsTheSystem" => self.user_asks(&factory()),
       | "taskAsks" => self.task_asks(n()),
       | "taskReturns" | "returnBugIsLogged" => {
@@ -645,8 +646,8 @@ struct Start {
 }
 
 impl Start {
-  fn of(step: &Step) -> Self {
-    let action = step.action_taken.as_str();
+  fn of(step: &dyn StepView) -> Self {
+    let action = step.action_taken();
     let is_refused = ["initRefused", "initBugGoesOnWithoutItsScheduler"].contains(&action);
     let scheduler = match action {
       | "initBugThreadBesideTheUsersScheduler" => "UsersScheduler",
@@ -658,15 +659,15 @@ impl Start {
   }
 }
 
-impl Driver for Replay {
+impl ReplayDriver for Replay {
   type State = Compared<Sight>;
 
-  fn config() -> DriverConfig {
-    DriverConfig { state: &["s"], nondet: &[] }
+  fn config() -> ReplayConfig {
+    ReplayConfig::from(DriverConfig { state: &["s"], nondet: &[] })
   }
 
-  fn step(&mut self, step: &Step) -> Result {
-    let action = &step.action_taken;
+  fn step(&mut self, step: &dyn StepView) -> Result {
+    let action = step.action_taken();
     let starts = action.starts_with("init");
     if starts {
       self.start = Start::of(step);
@@ -687,6 +688,22 @@ impl Driver for Replay {
       self.trail.gives_up();
     }
     Ok(())
+  }
+
+  fn observe_state(&self) -> Result<Self::State> {
+    State::from_driver(self)
+  }
+}
+
+impl Driver for Replay {
+  type State = Compared<Sight>;
+
+  fn config() -> DriverConfig {
+    <Self as ReplayDriver>::config().into()
+  }
+
+  fn step(&mut self, step: &Step) -> Result {
+    ReplayDriver::step(self, step)
   }
 }
 
@@ -712,7 +729,14 @@ fn follow_walks(init: &str, step: &str, count: usize) -> Trail {
       seed: SEED.to_owned(),
     },
   };
-  run_test(replay, config).unwrap_or_else(|error| panic!("{step} was not replayed to its end: {error:#}"));
+  {
+    if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+      ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &config, replay)
+    } else {
+      run_test(replay, config)
+    }
+  }
+  .unwrap_or_else(|error| panic!("{step} was not replayed to its end: {error:#}"));
   trail
 }
 

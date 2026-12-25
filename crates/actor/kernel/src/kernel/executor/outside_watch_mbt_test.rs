@@ -33,6 +33,7 @@ use alloc::{
 use core::cell::RefCell;
 use std::{io, sync::Mutex};
 
+use fraktor_testkit_itf::replay::{ReplayDriver, StepView};
 use quint_connect::{Driver, Result as QuintResult, State, Step};
 use serde::Deserialize;
 
@@ -428,10 +429,10 @@ impl OutsideDriver {
   }
 
   /// Takes `action` and returns whether it changed the actors.
-  fn drive(&mut self, step: &Step) -> QuintResult<bool> {
+  fn drive(&mut self, step: &dyn StepView) -> QuintResult<bool> {
     let world = &mut self.world;
     let name = |pick: &str| pick_value::<String>(step, pick);
-    match step.action_taken.as_str() {
+    match step.action_taken() {
       | "askWatch" => {
         let (s, t) = (name("s")?, name("t")?);
         world.executor_of(&s).watch(&world.refs[s.as_str()], &world.target(&s, &t));
@@ -475,11 +476,11 @@ impl State<OutsideDriver> for Observed {
   }
 }
 
-impl Driver for OutsideDriver {
+impl ReplayDriver for OutsideDriver {
   type State = Observed;
 
-  fn step(&mut self, step: &Step) -> QuintResult {
-    if step.action_taken == "init" {
+  fn step(&mut self, step: &dyn StepView) -> QuintResult {
+    if step.action_taken() == "init" {
       self.world = World::new();
       return Ok(());
     }
@@ -488,6 +489,18 @@ impl Driver for OutsideDriver {
       self.reached.borrow_mut().count(&before, &self.world.tables());
     }
     Ok(())
+  }
+
+  fn observe_state(&self) -> QuintResult<Self::State> {
+    State::from_driver(self)
+  }
+}
+
+impl Driver for OutsideDriver {
+  type State = Observed;
+
+  fn step(&mut self, step: &Step) -> QuintResult {
+    ReplayDriver::step(self, step)
   }
 }
 

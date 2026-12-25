@@ -36,6 +36,7 @@ use fraktor_actor_kernel::kernel::{
   actor::actor_system::ActorSystem,
   message::Message,
 };
+use fraktor_testkit_itf::replay::{ReplayDriver, StepView};
 use quint_connect::{Driver, Result, State, Step};
 use serde::Deserialize;
 
@@ -141,11 +142,11 @@ impl State<TestActorIgnoreDriver> for TestActorIgnoreState {
   }
 }
 
-impl Driver for TestActorIgnoreDriver {
+impl ReplayDriver for TestActorIgnoreDriver {
   type State = TestActorIgnoreState;
 
-  fn step(&mut self, step: &Step) -> Result {
-    match step.action_taken.as_str() {
+  fn step(&mut self, step: &dyn StepView) -> Result {
+    match step.action_taken() {
       | "init" => self.restart(),
       | "send" => self.deliver(pick::<i64>(step, "m")?),
       | "setIgnore" => {
@@ -155,6 +156,18 @@ impl Driver for TestActorIgnoreDriver {
       | other => return Err(io::Error::other(format!("unexpected test actor action `{other}`")).into()),
     }
     Ok(())
+  }
+
+  fn observe_state(&self) -> Result<Self::State> {
+    State::from_driver(self)
+  }
+}
+
+impl Driver for TestActorIgnoreDriver {
+  type State = TestActorIgnoreState;
+
+  fn step(&mut self, step: &Step) -> Result {
+    ReplayDriver::step(self, step)
   }
 }
 

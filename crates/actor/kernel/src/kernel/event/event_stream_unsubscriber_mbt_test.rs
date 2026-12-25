@@ -48,6 +48,7 @@ use std::{
   process,
 };
 
+use fraktor_testkit_itf::replay::{ItfRunner, ReplayDriver, ReplayMode, StepView};
 use quint_connect::{
   runner::{run_test, Config, RunConfig},
   Driver, Result, State, Step,
@@ -203,7 +204,7 @@ impl EventStreamUnsubscriberDriver {
     Ok(())
   }
 
-  fn start_system(&mut self, step: &Step) -> Result {
+  fn start_system(&mut self, step: &dyn StepView) -> Result {
     let limit = if pick_bool(step, "logDeadLetters")? {
       DeadLetterLogLimit::Count(NonZeroU32::MIN)
     } else {
@@ -214,7 +215,7 @@ impl EventStreamUnsubscriberDriver {
     Ok(())
   }
 
-  fn subscribe_on_system_stream(&mut self, step: &Step) -> Result {
+  fn subscribe_on_system_stream(&mut self, step: &dyn StepView) -> Result {
     let world = self.world()?;
     let subscriber = world.subscriber(pick_i64(step, "s")?)?;
     world.stream.subscribe(Some(subscriber), EventClass::of::<i32>());
@@ -222,7 +223,7 @@ impl EventStreamUnsubscriberDriver {
     Ok(())
   }
 
-  fn stop_on_system_stream(&mut self, step: &Step) -> Result {
+  fn stop_on_system_stream(&mut self, step: &dyn StepView) -> Result {
     let world = self.world()?;
     let subscriber = world.subscriber(pick_i64(step, "s")?)?;
     world.system.stop(&subscriber);
@@ -230,7 +231,7 @@ impl EventStreamUnsubscriberDriver {
     Ok(())
   }
 
-  fn change_table(&mut self, step: &Step, kind: Kind) -> Result {
+  fn change_table(&mut self, step: &dyn StepView, kind: Kind) -> Result {
     let s = pick_i64(step, "s")?;
     let world = self.world()?;
     let subscriber = world.subscriber(s)?;
@@ -293,11 +294,11 @@ impl State<EventStreamUnsubscriberDriver> for EventStreamUnsubscriberState {
   }
 }
 
-impl Driver for EventStreamUnsubscriberDriver {
+impl ReplayDriver for EventStreamUnsubscriberDriver {
   type State = EventStreamUnsubscriberState;
 
-  fn step(&mut self, step: &Step) -> Result {
-    match step.action_taken.as_str() {
+  fn step(&mut self, step: &dyn StepView) -> Result {
+    match step.action_taken() {
       | "init" => {
         self.world = None;
         self.world = Some(World::new(StreamTarget::Additional));
@@ -324,6 +325,18 @@ impl Driver for EventStreamUnsubscriberDriver {
       },
       | other => Err(io::Error::other(format!("unexpected unsubscriber action `{other}`")).into()),
     }
+  }
+
+  fn observe_state(&self) -> Result<Self::State> {
+    State::from_driver(self)
+  }
+}
+
+impl Driver for EventStreamUnsubscriberDriver {
+  type State = EventStreamUnsubscriberState;
+
+  fn step(&mut self, step: &Step) -> Result {
+    ReplayDriver::step(self, step)
   }
 }
 
@@ -392,7 +405,11 @@ fn assert_rust_rejects(
     },
   };
   assert_all_rejected([rejected_as_named(step, EventStreamUnsubscriberDriver::default(), at, differs, |observed| {
-    run_test(observed, config)
+    if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+      ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &config, observed)
+    } else {
+      run_test(observed, config)
+    }
   })]);
 }
 

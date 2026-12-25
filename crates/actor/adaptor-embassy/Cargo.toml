@@ -43,5 +43,6 @@ portable-atomic = { version = "1", default-features = false, features = ["fallba
 [dev-dependencies]
 critical-section = { version = "1.2", features = ["std"] }
 embassy-time = { version = "0.5", features = ["mock-driver"] }
+fraktor-testkit-itf = { workspace = true }
 quint-connect = "0.1.2"
 serde = { version = "1.0", features = ["derive"] }

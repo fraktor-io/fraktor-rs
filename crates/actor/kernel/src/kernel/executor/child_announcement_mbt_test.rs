@@ -39,6 +39,7 @@ use alloc::{format, string::ToString, vec};
 use core::result;
 use std::io;
 
+use fraktor_testkit_itf::replay::{ReplayDriver, StepView};
 use quint_connect::{Driver, Result, State, Step};
 use serde::Deserialize;
 use spin::Mutex;
@@ -240,14 +241,14 @@ impl State<Replay> for ModelState {
   }
 }
 
-impl Driver for Replay {
+impl ReplayDriver for Replay {
   type State = ModelState;
 
-  fn step(&mut self, step: &Step) -> Result {
+  fn step(&mut self, step: &dyn StepView) -> Result {
     let start = || -> Result<Start> {
       Ok(Start { stops_parent: pick_bool(step, "stopsParent")?, stops_itself: pick_bool(step, "stopsItself")? })
     };
-    match step.action_taken.as_str() {
+    match step.action_taken() {
       | "init" => *self = Self::new(pick_bool(step, "logs")?),
       | "turn" => self.turn(pick_bool(step, "stopsFirst")?, start()?),
       | "outside" => self.outside(start()?),
@@ -256,6 +257,18 @@ impl Driver for Replay {
       | action => return Err(io::Error::other(format!("unexpected action {action}")).into()),
     }
     Ok(())
+  }
+
+  fn observe_state(&self) -> Result<Self::State> {
+    State::from_driver(self)
+  }
+}
+
+impl Driver for Replay {
+  type State = ModelState;
+
+  fn step(&mut self, step: &Step) -> Result {
+    ReplayDriver::step(self, step)
   }
 }
 

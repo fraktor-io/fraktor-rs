@@ -31,6 +31,7 @@ use core::{
   sync::atomic::{AtomicUsize, Ordering},
 };
 
+use fraktor_testkit_itf::replay::{ItfRunner, ReplayDriver, ReplayMode, StepView};
 use quint_connect::{
   runner::{run_test, Config, RunConfig},
   Driver, Result, State, Step,
@@ -131,17 +132,29 @@ impl State<ChildOrderDriver> for ChildOrderState {
   }
 }
 
-impl Driver for ChildOrderDriver {
+impl ReplayDriver for ChildOrderDriver {
   type State = ChildOrderState;
 
-  fn step(&mut self, step: &Step) -> Result {
-    match step.action_taken.as_str() {
+  fn step(&mut self, step: &dyn StepView) -> Result {
+    match step.action_taken() {
       | "init" => self.init(),
       | "step" => self.decide()?,
       | action => return Err(io::Error::other(format!("unexpected action `{action}`")).into()),
     }
     self.replayed.borrow_mut().push(self.observed.clone());
     Ok(())
+  }
+
+  fn observe_state(&self) -> Result<Self::State> {
+    State::from_driver(self)
+  }
+}
+
+impl Driver for ChildOrderDriver {
+  type State = ChildOrderState;
+
+  fn step(&mut self, step: &Step) -> Result {
+    ReplayDriver::step(self, step)
   }
 }
 
@@ -209,7 +222,17 @@ impl Drop for Mutant {
 // verdict with every state the driver observed, in order.
 fn replay(spec: &path::Path, failing: Failing) -> (Result, Vec<ChildOrderState>) {
   let replayed = Rc::new(RefCell::new(Vec::new()));
-  let result = run_test(ChildOrderDriver::new(failing, Rc::clone(&replayed)), config(spec, failing));
+  let result = {
+    if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+      ItfRunner::replay_config(
+        env!("CARGO_MANIFEST_DIR"),
+        &(config(spec, failing)),
+        ChildOrderDriver::new(failing, Rc::clone(&replayed)),
+      )
+    } else {
+      run_test(ChildOrderDriver::new(failing, Rc::clone(&replayed)), config(spec, failing))
+    }
+  };
   let replayed = replayed.take();
   (result, replayed)
 }
@@ -241,7 +264,13 @@ fn assert_rust_rejects(variant: &str, mutation: (&str, &str), differs: fn(&Child
       ChildOrderDriver::new(failing, Rc::clone(&replayed)),
       Some("step"),
       differs,
-      |observed| run_test(observed, trace),
+      |observed| {
+        if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+          ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &trace, observed)
+        } else {
+          run_test(observed, trace)
+        }
+      },
     )]);
     let replayed = replayed.take();
     // The run stops at the first diverging state, so three observed states

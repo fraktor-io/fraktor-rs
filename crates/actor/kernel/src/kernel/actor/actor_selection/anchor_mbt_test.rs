@@ -24,6 +24,7 @@ use core::result;
 use std::io;
 use std::sync::mpsc;
 
+use fraktor_testkit_itf::replay::{ReplayDriver, StepView};
 use quint_connect::Driver;
 use quint_connect::Result;
 use quint_connect::State;
@@ -210,11 +211,11 @@ impl State<SelectionAnchorDriver> for SelectionAnchorState {
   }
 }
 
-impl Driver for SelectionAnchorDriver {
+impl ReplayDriver for SelectionAnchorDriver {
   type State = SelectionAnchorState;
 
-  fn step(&mut self, step: &Step) -> Result {
-    match step.action_taken.as_str() {
+  fn step(&mut self, step: &dyn StepView) -> Result {
+    match step.action_taken() {
       | "init" => {
         self.world = Some(World::new()?);
         Ok(())
@@ -258,6 +259,18 @@ impl Driver for SelectionAnchorDriver {
       },
       | other => Err(io::Error::other(format!("unexpected selection_anchor action `{other}`")).into()),
     }
+  }
+
+  fn observe_state(&self) -> Result<Self::State> {
+    State::from_driver(self)
+  }
+}
+
+impl Driver for SelectionAnchorDriver {
+  type State = SelectionAnchorState;
+
+  fn step(&mut self, step: &Step) -> Result {
+    ReplayDriver::step(self, step)
   }
 }
 

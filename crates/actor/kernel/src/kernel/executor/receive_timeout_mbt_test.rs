@@ -26,6 +26,7 @@ use core::{
 };
 
 use fraktor_actor_port::{sync::LockFactory, Clock};
+use fraktor_testkit_itf::replay::{ItfRunner, ReplayConfig, ReplayDriver, ReplayMode, StepView};
 use quint_connect::{
   runner::{run_test, Config as TestRunner, TestConfig},
   Config, Driver, Result, State, Step,
@@ -772,15 +773,15 @@ impl State<ReceiveTimeoutDriver> for ReceiveTimeoutModelState {
   }
 }
 
-impl Driver for ReceiveTimeoutDriver {
+impl ReplayDriver for ReceiveTimeoutDriver {
   type State = ReceiveTimeoutModelState;
 
-  fn config() -> Config {
-    Config { state: &[], nondet: &["lastAction"] }
+  fn config() -> ReplayConfig {
+    ReplayConfig::from(Config { state: &[], nondet: &["lastAction"] })
   }
 
-  fn step(&mut self, step: &Step) -> Result {
-    match step.action_taken.as_str() {
+  fn step(&mut self, step: &dyn StepView) -> Result {
+    match step.action_taken() {
       | "Init" => {
         *self = Self::default();
       },
@@ -913,6 +914,22 @@ impl Driver for ReceiveTimeoutDriver {
     }
     Ok(())
   }
+
+  fn observe_state(&self) -> Result<Self::State> {
+    State::from_driver(self)
+  }
+}
+
+impl Driver for ReceiveTimeoutDriver {
+  type State = ReceiveTimeoutModelState;
+
+  fn config() -> Config {
+    <Self as ReplayDriver>::config().into()
+  }
+
+  fn step(&mut self, step: &Step) -> Result {
+    ReplayDriver::step(self, step)
+  }
 }
 
 #[test]
@@ -933,7 +950,14 @@ fn replay_scenario(run: &str) {
       seed: SEED.to_string(),
     },
   };
-  run_test(ReceiveTimeoutDriver::default(), config).unwrap_or_else(|error| panic!("{run}: {error:#}"));
+  {
+    if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+      ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &config, ReceiveTimeoutDriver::default())
+    } else {
+      run_test(ReceiveTimeoutDriver::default(), config)
+    }
+  }
+  .unwrap_or_else(|error| panic!("{run}: {error:#}"));
 }
 
 #[test]

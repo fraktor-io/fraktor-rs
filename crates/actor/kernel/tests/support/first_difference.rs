@@ -18,6 +18,7 @@
 
 use std::{cell::RefCell, fmt, mem, rc::Rc, result};
 
+use fraktor_testkit_itf::replay::{ReplayConfig, ReplayDriver, StepView};
 use quint_connect::{Driver, Result, State, Step};
 use serde::{Deserialize, Deserializer};
 
@@ -113,6 +114,40 @@ where
 {
   fn from_driver(watched: &WatchedDriver<D>) -> Result<Self> {
     Ok(Self { state: D::State::from_driver(&watched.driver)?, watch: Some(Rc::clone(&watched.watch)) })
+  }
+}
+
+impl<D> ReplayDriver for WatchedDriver<D>
+where
+  D: Driver + ReplayDriver<State = <D as Driver>::State>,
+  <D as Driver>::State: Clone,
+{
+  type State = WatchedState<<D as Driver>::State>;
+
+  fn config() -> ReplayConfig {
+    <D as ReplayDriver>::config()
+  }
+
+  fn step(&mut self, step: &dyn StepView) -> Result {
+    {
+      let mut watch = self.watch.borrow_mut();
+      watch.diverged &= !step.action_taken().starts_with("init");
+      if !watch.diverged {
+        watch.action.clear();
+        watch.action.push_str(step.action_taken());
+        watch.context = step.nondet_pick("c").map_or_else(|| Ok(String::new()), |c| String::deserialize(c.clone()))?;
+      }
+    }
+    // After a difference, the rest of the trace says nothing more.
+    if self.watch.borrow().diverged {
+      Ok(())
+    } else {
+      ReplayDriver::step(&mut self.driver, step)
+    }
+  }
+
+  fn observe_state(&self) -> Result<Self::State> {
+    Ok(WatchedState { state: self.driver.observe_state()?, watch: Some(Rc::clone(&self.watch)) })
   }
 }
 

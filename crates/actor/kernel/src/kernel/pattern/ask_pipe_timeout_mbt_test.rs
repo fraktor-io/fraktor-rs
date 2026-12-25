@@ -42,6 +42,7 @@ use core::time::Duration;
 use fraktor_actor_port::{
   Clock, DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable, WakeSignal, WakeSignalFactory,
 };
+use fraktor_testkit_itf::replay::{ItfRunner, ReplayConfig, ReplayDriver, ReplayMode, StepView};
 use quint_connect::{
   runner::{run_test, Config as TestRunner, TestConfig},
   Config, Driver, Result, State, Step,
@@ -397,19 +398,35 @@ struct PipeState {
 #[derive(Default)]
 struct PipeDriver(Option<Fixture>);
 
+impl ReplayDriver for PipeDriver {
+  type State = PipeState;
+
+  fn config() -> ReplayConfig {
+    ReplayConfig::from(Config { state: &["s"], nondet: &["lastAction"] })
+  }
+
+  fn step(&mut self, step: &dyn StepView) -> Result {
+    if step.action_taken() == "Start" {
+      self.0 = Some(Fixture::start());
+      return Ok(());
+    }
+    self.0.as_mut().ok_or_else(|| IllegalStateException::new("trace has not started".into()))?.step(step.action_taken())
+  }
+
+  fn observe_state(&self) -> Result<Self::State> {
+    State::from_driver(self)
+  }
+}
+
 impl Driver for PipeDriver {
   type State = PipeState;
 
   fn config() -> Config {
-    Config { state: &["s"], nondet: &["lastAction"] }
+    <Self as ReplayDriver>::config().into()
   }
 
   fn step(&mut self, step: &Step) -> Result {
-    if step.action_taken == "Start" {
-      self.0 = Some(Fixture::start());
-      return Ok(());
-    }
-    self.0.as_mut().ok_or_else(|| IllegalStateException::new("trace has not started".into()))?.step(&step.action_taken)
+    ReplayDriver::step(self, step)
   }
 }
 
@@ -443,7 +460,13 @@ fn an_ask_pipes_its_reply_or_its_expiry_once_mbt() {
         seed: SEED.to_string(),
       },
     };
-    if let Err(error) = run_test(PipeDriver::default(), config) {
+    if let Err(error) = {
+      if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+        ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &config, PipeDriver::default())
+      } else {
+        run_test(PipeDriver::default(), config)
+      }
+    } {
       failures.push(format!("{run}: {error:#}"));
     }
   }

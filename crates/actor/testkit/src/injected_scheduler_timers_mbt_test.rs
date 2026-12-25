@@ -40,6 +40,7 @@ use fraktor_actor_kernel::kernel::actor::ActorContext;
 use fraktor_actor_kernel::kernel::actor::Props;
 use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_actor_port::Clock;
+use fraktor_testkit_itf::replay::{ReplayDriver, StepView};
 use quint_connect::{Driver, Result, State, Step};
 use serde::Deserialize;
 
@@ -230,11 +231,11 @@ impl State<InjectedSchedulerTimersDriver> for InjectedSchedulerTimersState {
   }
 }
 
-impl Driver for InjectedSchedulerTimersDriver {
+impl ReplayDriver for InjectedSchedulerTimersDriver {
   type State = InjectedSchedulerTimersState;
 
-  fn step(&mut self, step: &Step) -> Result {
-    match step.action_taken.as_str() {
+  fn step(&mut self, step: &dyn StepView) -> Result {
+    match step.action_taken() {
       | "init" => *self = Self::build(),
       | "setTimeout" => {
         let d = pick::<i64>(step, "d")?;
@@ -257,6 +258,18 @@ impl Driver for InjectedSchedulerTimersDriver {
       | other => return Err(io::Error::other(format!("unexpected injected scheduler action `{other}`")).into()),
     }
     Ok(())
+  }
+
+  fn observe_state(&self) -> Result<Self::State> {
+    State::from_driver(self)
+  }
+}
+
+impl Driver for InjectedSchedulerTimersDriver {
+  type State = InjectedSchedulerTimersState;
+
+  fn step(&mut self, step: &Step) -> Result {
+    ReplayDriver::step(self, step)
   }
 }
 

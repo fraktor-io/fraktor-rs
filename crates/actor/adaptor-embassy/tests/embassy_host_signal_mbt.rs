@@ -30,6 +30,7 @@ use fraktor_actor_port::{
   define_execution_host, AsyncWakeSignal, Clock, DeadlineDecision, DeadlineJob, DeadlineTimer, ExecutionHost,
   PanicPayload, WakeSignal,
 };
+use fraktor_testkit_itf::replay::{ItfRunner, ReplayDriver, ReplayMode, StepView};
 use quint_connect::{
   runner::{run_test, Config, RunConfig},
   Driver, Result, State, Step,
@@ -348,11 +349,11 @@ impl State<EmbassySignalDriver> for EmbassySignalState {
   }
 }
 
-impl Driver for EmbassySignalDriver {
+impl ReplayDriver for EmbassySignalDriver {
   type State = EmbassySignalState;
 
-  fn step(&mut self, step: &Step) -> Result {
-    match step.action_taken.as_str() {
+  fn step(&mut self, step: &dyn StepView) -> Result {
+    match step.action_taken() {
       | "init" | "initLosesEarlyRaise" | "initKeepsEndedTimer" | "initWakesDroppedWait" | "initCountsTryPostAsDrop" => {
         self.reset();
       },
@@ -447,6 +448,18 @@ impl Driver for EmbassySignalDriver {
     }
     Ok(())
   }
+
+  fn observe_state(&self) -> Result<Self::State> {
+    State::from_driver(self)
+  }
+}
+
+impl Driver for EmbassySignalDriver {
+  type State = EmbassySignalState;
+
+  fn step(&mut self, step: &Step) -> Result {
+    ReplayDriver::step(self, step)
+  }
 }
 
 fn resolve_seed(default_seed: &str) -> String {
@@ -471,7 +484,13 @@ fn embassy_host_signal_matches_quint_spec() {
       seed: resolve_seed(SEED),
     },
   };
-  if let Err(err) = run_test(EmbassySignalDriver::default(), config) {
+  if let Err(err) = {
+    if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+      ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &config, EmbassySignalDriver::default())
+    } else {
+      run_test(EmbassySignalDriver::default(), config)
+    }
+  } {
     panic!("embassy_host_signal replay failed: {err:#}");
   }
 }
@@ -556,20 +575,33 @@ impl State<WatchedDriver> for WatchedState {
   }
 }
 
+impl ReplayDriver for WatchedDriver {
+  type State = WatchedState;
+
+  fn step(&mut self, step: &dyn StepView) -> Result {
+    let mut watch = self.watch.borrow_mut();
+    // Only the first action of a walk is an `init`. After a divergence, the rest of the walk says
+    // nothing more.
+    watch.walk_diverged &= !step.action_taken().starts_with("init");
+    if watch.walk_diverged {
+      return Ok(());
+    }
+    watch.current_action.clear();
+    watch.current_action.push_str(step.action_taken());
+    drop(watch);
+    ReplayDriver::step(&mut self.inner, step)
+  }
+
+  fn observe_state(&self) -> Result<Self::State> {
+    State::from_driver(self)
+  }
+}
+
 impl Driver for WatchedDriver {
   type State = WatchedState;
 
   fn step(&mut self, step: &Step) -> Result {
-    let mut watch = self.watch.borrow_mut();
-    // Only the first action of a walk is an `init`. After a divergence, the rest of the walk says
-    // nothing more.
-    watch.walk_diverged &= !step.action_taken.starts_with("init");
-    if watch.walk_diverged {
-      return Ok(());
-    }
-    watch.current_action.clone_from(&step.action_taken);
-    drop(watch);
-    self.inner.step(step)
+    ReplayDriver::step(self, step)
   }
 }
 
@@ -637,7 +669,13 @@ fn embassy_host_signal_rejects_each_mutant() {
         seed: String::from(SEED),
       },
     };
-    if let Err(error) = run_test(driver, config) {
+    if let Err(error) = {
+      if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+        ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &config, driver)
+      } else {
+        run_test(driver, config)
+      }
+    } {
       panic!("mutant `{}` stopped the replay: {error:#}", mutant.name);
     }
     assert_every_divergence(mutant, &watch.take().found);

@@ -27,6 +27,7 @@ use core::any::type_name;
 use core::fmt;
 use core::time::Duration;
 
+use fraktor_testkit_itf::replay::{ItfRunner, ReplayConfig, ReplayDriver, ReplayMode, StepView};
 use quint_connect::{
   runner::{run_test, Config as TestRunner, TestConfig},
   Config, Driver, Result, State, Step,
@@ -257,20 +258,36 @@ struct SystemState {
 #[derive(Default)]
 struct TerminatedOperationsDriver(Option<Fixture>);
 
-impl Driver for TerminatedOperationsDriver {
+impl ReplayDriver for TerminatedOperationsDriver {
   type State = SystemState;
 
-  fn config() -> Config {
-    Config { state: &["s"], nondet: &["lastOp"] }
+  fn config() -> ReplayConfig {
+    ReplayConfig::from(Config { state: &["s"], nondet: &["lastOp"] })
   }
 
-  fn step(&mut self, step: &Step) -> Result {
-    if step.action_taken == "Init" || step.action_taken == "init" {
+  fn step(&mut self, step: &dyn StepView) -> Result {
+    if step.action_taken() == "Init" || step.action_taken() == "init" {
       self.0 = Some(Fixture::start()?);
       return Ok(());
     }
     let fixture = self.0.as_mut().ok_or_else(|| IllegalStateException::new("trace has not started".into()))?;
-    fixture.step(&step.action_taken)
+    fixture.step(step.action_taken())
+  }
+
+  fn observe_state(&self) -> Result<Self::State> {
+    State::from_driver(self)
+  }
+}
+
+impl Driver for TerminatedOperationsDriver {
+  type State = SystemState;
+
+  fn config() -> Config {
+    <Self as ReplayDriver>::config().into()
+  }
+
+  fn step(&mut self, step: &Step) -> Result {
+    ReplayDriver::step(self, step)
   }
 }
 
@@ -300,7 +317,13 @@ fn replay(runs: &[&str]) -> Vec<String> {
         seed: SEED.to_string(),
       },
     };
-    if let Err(error) = run_test(TerminatedOperationsDriver::default(), config) {
+    if let Err(error) = {
+      if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+        ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &config, TerminatedOperationsDriver::default())
+      } else {
+        run_test(TerminatedOperationsDriver::default(), config)
+      }
+    } {
       failures.push(format!("{run}: {error:#}"));
     }
   }

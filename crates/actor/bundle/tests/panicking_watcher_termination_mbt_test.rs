@@ -42,6 +42,7 @@ use fraktor_actor_kernel::kernel::{
   executor::ShardBoundary,
   message::{Envelope, Message},
 };
+use fraktor_testkit_itf::replay::{ItfRunner, ReplayConfig, ReplayDriver as ItfReplayDriver, ReplayMode, StepView};
 use quint_connect::{
   runner::{run_test, Config as TestRunner, RunConfig},
   Config as DriverConfig, Driver, Result as QuintResult, State, Step,
@@ -372,29 +373,45 @@ struct ReplayDriver {
   trail: Rc<RefCell<Trail>>,
 }
 
-impl Driver for ReplayDriver {
+impl ItfReplayDriver for ReplayDriver {
   type State = ComparedState;
 
-  fn config() -> DriverConfig {
-    DriverConfig::default()
+  fn config() -> ReplayConfig {
+    ReplayConfig::from(DriverConfig::default())
   }
 
-  fn step(&mut self, step: &Step) -> QuintResult {
-    if step.action_taken == "init" {
+  fn step(&mut self, step: &dyn StepView) -> QuintResult {
+    if step.action_taken() == "init" {
       self.harness = Some(Harness::new());
       let mut trail = self.trail.borrow_mut();
       trail.step_index = 0;
-      trail.last_action = step.action_taken.clone();
+      trail.last_action = step.action_taken().to_owned();
     } else {
       {
         let mut trail = self.trail.borrow_mut();
         trail.step_index += 1;
         trail.steps_replayed += 1;
-        trail.last_action = step.action_taken.clone();
+        trail.last_action = step.action_taken().to_owned();
       }
-      self.harness.as_mut().expect("init before step").apply(&step.action_taken);
+      self.harness.as_mut().expect("init before step").apply(step.action_taken());
     }
     Ok(())
+  }
+
+  fn observe_state(&self) -> QuintResult<Self::State> {
+    State::from_driver(self)
+  }
+}
+
+impl Driver for ReplayDriver {
+  type State = ComparedState;
+
+  fn config() -> DriverConfig {
+    <Self as ItfReplayDriver>::config().into()
+  }
+
+  fn step(&mut self, step: &Step) -> QuintResult {
+    ItfReplayDriver::step(self, step)
   }
 }
 
@@ -421,7 +438,14 @@ fn replay_action(step_action: &str, max_samples: usize, max_steps: usize) -> Tra
       seed: String::from(SEED),
     },
   };
-  run_test(driver, config).unwrap_or_else(|error| panic!("{step_action} replay failed: {error:#}"));
+  {
+    if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+      ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &config, driver)
+    } else {
+      run_test(driver, config)
+    }
+  }
+  .unwrap_or_else(|error| panic!("{step_action} replay failed: {error:#}"));
   Rc::into_inner(trail).expect("replay finished").into_inner()
 }
 

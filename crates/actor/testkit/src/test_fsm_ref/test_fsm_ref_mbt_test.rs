@@ -53,6 +53,7 @@ use fraktor_actor_kernel::kernel::actor::test_support::fsm::{FsmControl, FsmData
 use fraktor_actor_kernel::kernel::actor::ActorContext;
 use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_actor_port::supervision::RunOutcome;
+use fraktor_testkit_itf::replay::{ReplayDriver, StepView};
 use quint_connect::{Driver, Result, State, Step};
 use serde::de::IgnoredAny;
 use serde::Deserialize;
@@ -164,7 +165,7 @@ struct Event {
 }
 
 impl Event {
-  fn picked(step: &Step) -> Result<Self> {
+  fn picked(step: &dyn StepView) -> Result<Self> {
     Ok(Self { target: pick(step, "target")?, data: pick(step, "nextData")? })
   }
 }
@@ -308,10 +309,10 @@ impl World {
 
   /// Takes one step after the first, and names it for the list of what has been
   /// played.
-  fn act(&mut self, step: &Step) -> Result<String> {
+  fn act(&mut self, step: &dyn StepView) -> Result<String> {
     self.panicked = false;
     *self.notes.lock().unwrap() = Notes::default();
-    let action = step.action_taken.as_str();
+    let action = step.action_taken();
     let mut played = String::from(action);
     match action {
       | "sendEvent" | "bugUnhandledInMissingState" => self.tell(Event::picked(step)?),
@@ -382,17 +383,29 @@ struct Replay {
   played: Rc<RefCell<BTreeSet<String>>>,
 }
 
-impl Driver for Replay {
+impl ReplayDriver for Replay {
   type State = Seen;
 
-  fn step(&mut self, step: &Step) -> Result {
-    if step.action_taken == "init" {
+  fn step(&mut self, step: &dyn StepView) -> Result {
+    if step.action_taken() == "init" {
       self.world = Some(World::new(pick(step, "start")?));
     } else {
       let played = self.world.as_mut().ok_or_else(|| io::Error::other("a walk starts with its init"))?.act(step)?;
       self.played.borrow_mut().insert(played);
     }
     Ok(())
+  }
+
+  fn observe_state(&self) -> Result<Self::State> {
+    State::from_driver(self)
+  }
+}
+
+impl Driver for Replay {
+  type State = Seen;
+
+  fn step(&mut self, step: &Step) -> Result {
+    ReplayDriver::step(self, step)
   }
 }
 

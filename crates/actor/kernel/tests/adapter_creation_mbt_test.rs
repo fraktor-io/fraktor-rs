@@ -57,6 +57,7 @@ use fraktor_actor_kernel::kernel::{
 use fraktor_actor_port::{
   define_execution_host, DeadlineDecision, DeadlineJob, DeadlineTimer, ExecutionHost, PanicPayload, WakeSignal,
 };
+use fraktor_testkit_itf::replay::{ItfRunner, ReplayDriver, ReplayMode, StepView};
 use quint_connect::{
   runner::{run_test, Config, RunConfig},
   Driver, Result, State, Step,
@@ -405,14 +406,14 @@ impl CreationDriver {
     Ok(())
   }
 
-  fn step(&mut self, step: &Step) -> Result {
-    if step.action_taken.starts_with("init") {
+  fn step(&mut self, step: &dyn StepView) -> Result {
+    if step.action_taken().starts_with("init") {
       *self = Self::new(Arc::clone(&self.reached));
       return Ok(());
     }
-    let c = step.nondet_picks.get("c").ok_or_else(|| mismatch(format!("{} names no context", step.action_taken)))?;
+    let c = step.nondet_pick("c").ok_or_else(|| mismatch(format!("{} names no context", step.action_taken())))?;
     let c = String::deserialize(c.clone())?;
-    match step.action_taken.as_str() {
+    match step.action_taken() {
       | "convert" => {
         self.tell(&c, Cmd::Convert)?;
         self.count(|reached| &reached.refused_without_a_signal, self.got[&c] == "inProgress");
@@ -455,16 +456,28 @@ impl State<CreationDriver> for CreationState {
   }
 }
 
+impl ReplayDriver for CreationDriver {
+  type State = CreationState;
+
+  fn step(&mut self, step: &dyn StepView) -> Result {
+    Self::step(self, step)
+  }
+
+  fn observe_state(&self) -> Result<Self::State> {
+    State::from_driver(self)
+  }
+}
+
 impl Driver for CreationDriver {
   type State = CreationState;
 
   fn step(&mut self, step: &Step) -> Result {
-    Self::step(self, step)
+    ReplayDriver::step(self, step)
   }
 }
 
 /// Replays the walks of the model that starts with `init`.
-fn replay<D: Driver>(init: &str, seed: String, driver: D) -> Result {
+fn replay<D: Driver + ReplayDriver<State = <D as Driver>::State>>(init: &str, seed: String, driver: D) -> Result {
   let config = Config {
     test_name: init.to_string(),
     gen_config: RunConfig {
@@ -477,7 +490,13 @@ fn replay<D: Driver>(init: &str, seed: String, driver: D) -> Result {
       seed,
     },
   };
-  run_test(driver, config)
+  {
+    if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+      ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &config, driver)
+    } else {
+      run_test(driver, config)
+    }
+  }
 }
 
 #[test]

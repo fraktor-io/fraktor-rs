@@ -49,6 +49,7 @@ use alloc::{
 };
 use std::sync::mpsc;
 
+use fraktor_testkit_itf::replay::{ItfRunner, ReplayDriver, ReplayMode, StepView};
 use quint_connect::{
   runner::{run_test, Config, RunConfig},
   Driver, Result, State, Step,
@@ -269,16 +270,16 @@ impl State<EventStreamLoggingDriver> for EventStreamLoggingState {
   }
 }
 
-impl Driver for EventStreamLoggingDriver {
+impl ReplayDriver for EventStreamLoggingDriver {
   type State = EventStreamLoggingState;
 
-  fn step(&mut self, step: &Step) -> Result {
+  fn step(&mut self, step: &dyn StepView) -> Result {
     // Only the initial state picks `level0`. When a trace ends in a deadlock,
     // quint names that state after the step action instead of `init`.
-    if step.nondet_picks.get("level0").is_some() {
+    if step.nondet_pick("level0").is_some() {
       return self.init(pick_i64(step, "level0")?);
     }
-    match step.action_taken.as_str() {
+    match step.action_taken() {
       | "setEnter" => self.set_enter(pick_i64(step, "c")?, pick_i64(step, "lvl")?),
       | "setApply" => self.set_apply(pick_i64(step, "c")?),
       | "setStore" | "bugStore" => self.set_store(pick_i64(step, "c")?),
@@ -295,6 +296,18 @@ impl Driver for EventStreamLoggingDriver {
       | "bugFwdCheck" => Ok(()),
       | other => Err(io::Error::other(format!("unexpected event stream logging action `{other}`")).into()),
     }
+  }
+
+  fn observe_state(&self) -> Result<Self::State> {
+    State::from_driver(self)
+  }
+}
+
+impl Driver for EventStreamLoggingDriver {
+  type State = EventStreamLoggingState;
+
+  fn step(&mut self, step: &Step) -> Result {
+    ReplayDriver::step(self, step)
   }
 }
 
@@ -318,9 +331,15 @@ fn assert_rust_rejects(step: &str, differs: fn(&EventStreamLoggingState, &EventS
     EventStreamLoggingDriver::default(),
     None,
     differs,
-    |step| step.nondet_picks.get("level0").is_some(),
+    |step| step.nondet_pick("level0").is_some(),
     Some(SAMPLES),
-    |observed| run_test(observed, config),
+    |observed| {
+      if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+        ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &config, observed)
+      } else {
+        run_test(observed, config)
+      }
+    },
   )]);
 }
 

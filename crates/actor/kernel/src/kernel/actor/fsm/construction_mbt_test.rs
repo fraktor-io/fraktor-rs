@@ -37,6 +37,7 @@ use core::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use core::time::Duration;
 use std::io;
 
+use fraktor_testkit_itf::replay::{ItfRunner, ReplayConfig, ReplayDriver, ReplayMode, StepView};
 use quint_connect::{runner::run_test, Config, Driver, Result, State, Step};
 use serde::Deserialize;
 use spin::Mutex;
@@ -83,8 +84,8 @@ enum Call {
 }
 
 impl Call {
-  fn of(step: &Step) -> Result<Self> {
-    Ok(match step.action_taken.as_str() {
+  fn of(step: &dyn StepView) -> Result<Self> {
+    Ok(match step.action_taken() {
       | "StartTimer" => Self::StartTimer(pick_value(step, "name")?),
       | "RefuseTimer" => Self::RefuseTimer(pick_value(step, "name")?),
       | "CancelTimer" => Self::CancelTimer(pick_value(step, "name")?),
@@ -419,20 +420,36 @@ impl State<ConstructionDriver> for Seen {
   }
 }
 
-impl Driver for ConstructionDriver {
+impl ReplayDriver for ConstructionDriver {
   type State = Seen;
 
-  fn config() -> Config {
-    Config { state: &[], nondet: &["last"] }
+  fn config() -> ReplayConfig {
+    ReplayConfig::from(Config { state: &[], nondet: &["last"] })
   }
 
-  fn step(&mut self, step: &Step) -> Result {
-    if step.action_taken == "Init" {
+  fn step(&mut self, step: &dyn StepView) -> Result {
+    if step.action_taken() == "Init" {
       self.calls.clear();
     } else {
       self.calls.push(Call::of(step)?);
     }
     Ok(())
+  }
+
+  fn observe_state(&self) -> Result<Self::State> {
+    State::from_driver(self)
+  }
+}
+
+impl Driver for ConstructionDriver {
+  type State = Seen;
+
+  fn config() -> Config {
+    <Self as ReplayDriver>::config().into()
+  }
+
+  fn step(&mut self, step: &Step) -> Result {
+    ReplayDriver::step(self, step)
   }
 }
 
@@ -458,7 +475,17 @@ fn fsm_construction_matches_quint_spec() {
     "secondInitializeArmsAnotherTimeoutTest",
     "endedStateIsEnteredSilentlyTest",
   ] {
-    if let Err(error) = run_test(ConstructionDriver::default(), named_mbt_config(SPEC, run, SEED)) {
+    if let Err(error) = {
+      if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+        ItfRunner::replay_config(
+          env!("CARGO_MANIFEST_DIR"),
+          &(named_mbt_config(SPEC, run, SEED)),
+          ConstructionDriver::default(),
+        )
+      } else {
+        run_test(ConstructionDriver::default(), named_mbt_config(SPEC, run, SEED))
+      }
+    } {
       panic!("{run}: {error:#}");
     }
   }
@@ -468,7 +495,11 @@ fn fsm_construction_matches_quint_spec() {
 /// `differs(model, machine)` holds.
 fn rejected(run: &str, at: &str, differs: fn(&Seen, &Seen) -> bool) -> result::Result<(), String> {
   rejected_as_named(run, ConstructionDriver::default(), Some(at), differs, |observed| {
-    run_test(observed, named_mbt_config(SPEC, run, SEED))
+    if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+      ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &(named_mbt_config(SPEC, run, SEED)), observed)
+    } else {
+      run_test(observed, named_mbt_config(SPEC, run, SEED))
+    }
   })
 }
 
@@ -537,15 +568,15 @@ struct FailedInitializeTimersDriver {
   calls: Vec<Call>,
 }
 
-impl Driver for FailedInitializeTimersDriver {
+impl ReplayDriver for FailedInitializeTimersDriver {
   type State = TimersLeft;
 
-  fn config() -> Config {
-    Config { state: &[], nondet: &["lastAction"] }
+  fn config() -> ReplayConfig {
+    ReplayConfig::from(Config { state: &[], nondet: &["lastAction"] })
   }
 
-  fn step(&mut self, step: &Step) -> Result {
-    match step.action_taken.as_str() {
+  fn step(&mut self, step: &dyn StepView) -> Result {
+    match step.action_taken() {
       | "Init" => self.calls = vec![Call::StartWith(1)],
       | "StartT" => self.calls.push(Call::StartTimer(String::from("T"))),
       | "StartU" => self.calls.push(Call::StartTimer(String::from("U"))),
@@ -556,6 +587,22 @@ impl Driver for FailedInitializeTimersDriver {
       | other => return Err(io::Error::other(format!("unexpected failed initialize action {other}")).into()),
     }
     Ok(())
+  }
+
+  fn observe_state(&self) -> Result<Self::State> {
+    State::from_driver(self)
+  }
+}
+
+impl Driver for FailedInitializeTimersDriver {
+  type State = TimersLeft;
+
+  fn config() -> Config {
+    <Self as ReplayDriver>::config().into()
+  }
+
+  fn step(&mut self, step: &Step) -> Result {
+    ReplayDriver::step(self, step)
   }
 }
 
@@ -577,7 +624,13 @@ impl State<FailedInitializeTimersDriver> for TimersLeft {
 fn fsm_failed_initialize_timers_matches_quint_spec() {
   for run in ["timersAfterAFailedInitializeStandTest", "stopAfterAFailedInitializeKeepsLaterTimersTest"] {
     let config = named_mbt_config(FAILED_INITIALIZE_TIMERS, run, SEED);
-    if let Err(error) = run_test(FailedInitializeTimersDriver::default(), config) {
+    if let Err(error) = {
+      if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+        ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &config, FailedInitializeTimersDriver::default())
+      } else {
+        run_test(FailedInitializeTimersDriver::default(), config)
+      }
+    } {
       panic!("{run}: {error:#}");
     }
   }

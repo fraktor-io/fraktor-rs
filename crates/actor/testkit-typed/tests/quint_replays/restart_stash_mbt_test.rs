@@ -43,6 +43,7 @@ use fraktor_actor_typed::{
   eventstream::DeadLetter as TypedDeadLetter,
   stash::StashBuffer,
 };
+use fraktor_testkit_itf::replay::{ItfRunner, ReplayDriver, ReplayMode, StepView};
 use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, ManualTime, TestException};
 use quint_connect::{
   runner::{run_test, Config, RunConfig},
@@ -304,11 +305,11 @@ impl Run {
 #[derive(Default)]
 struct RestartStash(Option<Run>);
 
-impl Driver for RestartStash {
+impl ReplayDriver for RestartStash {
   type State = Observed;
 
-  fn step(&mut self, step: &Step) -> Result {
-    let action = step.action_taken.as_str();
+  fn step(&mut self, step: &dyn StepView) -> Result {
+    let action = step.action_taken();
     if action.starts_with("init") {
       self.0 = Some(Run::start());
       return Ok(());
@@ -328,6 +329,18 @@ impl Driver for RestartStash {
       | other => return Err(io::Error::other(format!("the driver does not know the action `{other}`")).into()),
     }
     Ok(())
+  }
+
+  fn observe_state(&self) -> Result<Self::State> {
+    State::from_driver(self)
+  }
+}
+
+impl Driver for RestartStash {
+  type State = Observed;
+
+  fn step(&mut self, step: &Step) -> Result {
+    ReplayDriver::step(self, step)
   }
 }
 
@@ -350,7 +363,17 @@ fn replay(init: &str) -> Walks {
     max_steps: Some(STEPS),
     seed: SEED.to_owned(),
   };
-  let outcome = run_test(recorder, Config { test_name: format!("restart_stash {init}"), gen_config });
+  let outcome = {
+    if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+      ItfRunner::replay_config(
+        env!("CARGO_MANIFEST_DIR"),
+        &(Config { test_name: format!("restart_stash {init}"), gen_config }),
+        recorder,
+      )
+    } else {
+      run_test(recorder, Config { test_name: format!("restart_stash {init}"), gen_config })
+    }
+  };
   walks.finish(outcome)
 }
 

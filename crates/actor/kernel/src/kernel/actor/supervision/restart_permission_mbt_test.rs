@@ -27,6 +27,7 @@
 use alloc::format;
 use core::time::Duration;
 
+use fraktor_testkit_itf::replay::{ReplayDriver, StepView};
 use quint_connect::{Driver, Result, State, Step};
 use serde::Deserialize;
 
@@ -85,11 +86,11 @@ impl State<RestartPermissionDriver> for RestartPermissionState {
   }
 }
 
-impl Driver for RestartPermissionDriver {
+impl ReplayDriver for RestartPermissionDriver {
   type State = RestartPermissionState;
 
-  fn step(&mut self, step: &Step) -> Result {
-    match step.action_taken.as_str() {
+  fn step(&mut self, step: &dyn StepView) -> Result {
+    match step.action_taken() {
       | "init" => *self = Self::default(),
       | "advanceStep" => self.now += pick_i64(step, "d")?,
       | "requestStep" => {
@@ -105,6 +106,18 @@ impl Driver for RestartPermissionDriver {
       },
     }
     Ok(())
+  }
+
+  fn observe_state(&self) -> Result<Self::State> {
+    State::from_driver(self)
+  }
+}
+
+impl Driver for RestartPermissionDriver {
+  type State = RestartPermissionState;
+
+  fn step(&mut self, step: &Step) -> Result {
+    ReplayDriver::step(self, step)
   }
 }
 

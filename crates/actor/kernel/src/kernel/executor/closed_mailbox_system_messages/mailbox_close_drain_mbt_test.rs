@@ -45,6 +45,7 @@ use core::{
 };
 use std::{rc::Rc, sync::Mutex};
 
+use fraktor_testkit_itf::replay::{ItfRunner, ReplayConfig, ReplayDriver, ReplayMode, StepView};
 use quint_connect::{
   runner::{run_test, Config as TestRunner, TestConfig},
   Config as DriverConfig, Driver, Result as ReplayResult, State, Step,
@@ -199,15 +200,31 @@ struct CloseDrainDriver {
   recorded: Rc<RefCell<Vec<RecordedRun>>>,
 }
 
+impl ReplayDriver for CloseDrainDriver {
+  type State = Compared;
+
+  fn config() -> ReplayConfig {
+    ReplayConfig::from(DriverConfig { state: &[], nondet: &["s", "phase"] })
+  }
+
+  fn step(&mut self, _step: &dyn StepView) -> ReplayResult {
+    Ok(())
+  }
+
+  fn observe_state(&self) -> ReplayResult<Self::State> {
+    State::from_driver(self)
+  }
+}
+
 impl Driver for CloseDrainDriver {
   type State = Compared;
 
   fn config() -> DriverConfig {
-    DriverConfig { state: &[], nondet: &["s", "phase"] }
+    <Self as ReplayDriver>::config().into()
   }
 
-  fn step(&mut self, _step: &Step) -> ReplayResult {
-    Ok(())
+  fn step(&mut self, step: &Step) -> ReplayResult {
+    ReplayDriver::step(self, step)
   }
 }
 
@@ -230,7 +247,14 @@ fn follow(runs: &str) -> Vec<RecordedRun> {
       seed: SEED.to_string(),
     },
   };
-  run_test(driver, config).unwrap_or_else(|error| panic!("{runs} was not replayed to its end: {error:#}"));
+  {
+    if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+      ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &config, driver)
+    } else {
+      run_test(driver, config)
+    }
+  }
+  .unwrap_or_else(|error| panic!("{runs} was not replayed to its end: {error:#}"));
   Rc::into_inner(recorded).expect("the replay has ended").into_inner()
 }
 

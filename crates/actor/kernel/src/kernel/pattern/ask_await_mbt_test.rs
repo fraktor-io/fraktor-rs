@@ -51,6 +51,7 @@ use fraktor_actor_port::{
   scheduler::TickOutcome, Clock, DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable,
   WakeSignal, WakeSignalFactory,
 };
+use fraktor_testkit_itf::replay::{ItfRunner, ReplayConfig, ReplayDriver, ReplayMode, StepView};
 use quint_connect::{
   runner::{run_test, Config as TestRunner, TestConfig},
   Config, Driver, Result, State, Step,
@@ -537,19 +538,35 @@ struct AwaitState {
 #[derive(Default)]
 struct AwaitDriver(Option<Fixture>);
 
+impl ReplayDriver for AwaitDriver {
+  type State = AwaitState;
+
+  fn config() -> ReplayConfig {
+    ReplayConfig::from(Config { state: &["s"], nondet: &["lastAction"] })
+  }
+
+  fn step(&mut self, step: &dyn StepView) -> Result {
+    if step.action_taken() == "Start" {
+      self.0 = Some(Fixture::start());
+      return Ok(());
+    }
+    self.0.as_mut().ok_or_else(|| IllegalStateException::new("trace has not started".into()))?.step(step.action_taken())
+  }
+
+  fn observe_state(&self) -> Result<Self::State> {
+    State::from_driver(self)
+  }
+}
+
 impl Driver for AwaitDriver {
   type State = AwaitState;
 
   fn config() -> Config {
-    Config { state: &["s"], nondet: &["lastAction"] }
+    <Self as ReplayDriver>::config().into()
   }
 
   fn step(&mut self, step: &Step) -> Result {
-    if step.action_taken == "Start" {
-      self.0 = Some(Fixture::start());
-      return Ok(());
-    }
-    self.0.as_mut().ok_or_else(|| IllegalStateException::new("trace has not started".into()))?.step(&step.action_taken)
+    ReplayDriver::step(self, step)
   }
 }
 
@@ -583,7 +600,13 @@ fn an_awaited_ask_follows_each_run_of_its_model_mbt() {
         seed: SEED.to_string(),
       },
     };
-    if let Err(error) = run_test(AwaitDriver::default(), config) {
+    if let Err(error) = {
+      if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+        ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &config, AwaitDriver::default())
+      } else {
+        run_test(AwaitDriver::default(), config)
+      }
+    } {
       failures.push(format!("{run}: {error:#}"));
     }
   }

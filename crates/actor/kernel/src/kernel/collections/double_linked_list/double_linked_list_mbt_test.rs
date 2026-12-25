@@ -22,6 +22,7 @@ use alloc::{
   vec::Vec,
 };
 
+use fraktor_testkit_itf::replay::{ItfRunner, ReplayDriver, ReplayMode, StepView};
 use quint_connect::{
   runner::{run_test, Config, RunConfig},
   Driver, Result, State, Step,
@@ -171,11 +172,11 @@ impl State<DoubleLinkedListDriver> for DoubleLinkedListState {
   }
 }
 
-impl Driver for DoubleLinkedListDriver {
+impl ReplayDriver for DoubleLinkedListDriver {
   type State = DoubleLinkedListState;
 
-  fn step(&mut self, step: &Step) -> Result {
-    match step.action_taken.as_str() {
+  fn step(&mut self, step: &dyn StepView) -> Result {
+    match step.action_taken() {
       | "init" => {
         self.reset();
       },
@@ -379,6 +380,18 @@ impl Driver for DoubleLinkedListDriver {
     }
     Ok(())
   }
+
+  fn observe_state(&self) -> Result<Self::State> {
+    State::from_driver(self)
+  }
+}
+
+impl Driver for DoubleLinkedListDriver {
+  type State = DoubleLinkedListState;
+
+  fn step(&mut self, step: &Step) -> Result {
+    ReplayDriver::step(self, step)
+  }
 }
 
 #[test]
@@ -393,7 +406,18 @@ fn double_linked_list_matches_quint_spec() {
     20,
     DoubleLinkedListDriver::default(),
   );
-  run_test(DoubleLinkedListDriver::default(), foreign_handle_trace("fixed")).expect("a foreign handle names no node");
+  {
+    if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+      ItfRunner::replay_config(
+        env!("CARGO_MANIFEST_DIR"),
+        &(foreign_handle_trace("fixed")),
+        DoubleLinkedListDriver::default(),
+      )
+    } else {
+      run_test(DoubleLinkedListDriver::default(), foreign_handle_trace("fixed"))
+    }
+  }
+  .expect("a foreign handle names no node");
 }
 
 fn foreign_handle_trace(main: &str) -> Config<RunConfig> {
@@ -419,7 +443,13 @@ fn rust_rejects_a_foreign_handle_lookup() {
     DoubleLinkedListDriver::default(),
     Some("lookupNode"),
     |model, rust| !model.result_ok && rust.result_ok && model.ghost == rust.ghost && model.issue_count == 2,
-    |observed| run_test(observed, foreign_handle_trace("buggy")),
+    |observed| {
+      if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+        ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &(foreign_handle_trace("buggy")), observed)
+      } else {
+        run_test(observed, foreign_handle_trace("buggy"))
+      }
+    },
   )]);
 }
 

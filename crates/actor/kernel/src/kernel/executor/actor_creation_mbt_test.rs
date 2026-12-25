@@ -50,6 +50,7 @@ use std::thread::{self, JoinHandle};
 use std::thread_local;
 
 use fraktor_actor_kernel_domain::dispatch::mailbox::MailboxStatusWord;
+use fraktor_testkit_itf::replay::{ItfRunner, ReplayConfig, ReplayDriver, ReplayMode, StepView};
 use quint_connect::{runner::run_test, Config, Driver, Result, State, Step};
 use serde::{Deserialize, Deserializer};
 
@@ -616,21 +617,21 @@ impl State<CreationDriver> for CreationState {
 #[derive(Default)]
 struct CreationDriver(Option<Creation>);
 
-impl Driver for CreationDriver {
+impl ReplayDriver for CreationDriver {
   type State = CreationState;
 
-  fn config() -> Config {
-    Config { state: &["s"], nondet: &["lastAction"] }
+  fn config() -> ReplayConfig {
+    ReplayConfig::from(Config { state: &["s"], nondet: &["lastAction"] })
   }
 
-  fn step(&mut self, step: &Step) -> Result {
-    if step.action_taken == "Init" {
+  fn step(&mut self, step: &dyn StepView) -> Result {
+    if step.action_taken() == "Init" {
       let kinds = [Kind::AtOnce, Kind::BelowASuspendedParent, Kind::Later];
       self.0 = Some(Creation::new(kinds[usize::try_from(pick_i64(step, "kind")?)?]));
       return Ok(());
     }
     let creation = self.0.as_mut().ok_or_else(|| mismatch("the trace has not begun"))?;
-    match step.action_taken.as_str() {
+    match step.action_taken() {
       | "Reserve" => creation.reserve(),
       | "Enter" | "Show" | "Start" => creation.creator_goes(Next::GoOn),
       | "Refuse" | "Throw" => creation.creator_goes(Next::Throw),
@@ -650,6 +651,22 @@ impl Driver for CreationDriver {
       | "Run" => creation.run(),
       | other => Err(mismatch(&format!("unexpected action `{other}` of the creation")).into()),
     }
+  }
+
+  fn observe_state(&self) -> Result<Self::State> {
+    State::from_driver(self)
+  }
+}
+
+impl Driver for CreationDriver {
+  type State = CreationState;
+
+  fn config() -> Config {
+    <Self as ReplayDriver>::config().into()
+  }
+
+  fn step(&mut self, step: &Step) -> Result {
+    ReplayDriver::step(self, step)
   }
 }
 
@@ -675,8 +692,18 @@ fn actor_creation_mbt() {
     "aParentThatHasEndedRefusesTheChildTest",
     "aCreatorThatComesLateShowsNothingTest",
   ] {
-    run_test(CreationDriver::default(), named_mbt_config(SPEC, run, SEED))
-      .unwrap_or_else(|err| panic!("{run}: {err:#}"));
+    {
+      if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+        ItfRunner::replay_config(
+          env!("CARGO_MANIFEST_DIR"),
+          &(named_mbt_config(SPEC, run, SEED)),
+          CreationDriver::default(),
+        )
+      } else {
+        run_test(CreationDriver::default(), named_mbt_config(SPEC, run, SEED))
+      }
+    }
+    .unwrap_or_else(|err| panic!("{run}: {err:#}"));
   }
   run_mbt("actor_creation_mbt", SPEC, None, SEED, SAMPLES, STEPS, CreationDriver::default());
 }
@@ -782,7 +809,11 @@ fn actor_creation_mbt_rejects_each_mutant() {
   ];
   assert_all_rejected(controls.iter().map(|(control, at)| {
     rejected_as_named(control.name, CreationDriver::default(), Some(*at), control.differs, |driver| {
-      run_test(driver, named_mbt_config(SPEC, control.name, SEED))
+      if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+        ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &(named_mbt_config(SPEC, control.name, SEED)), driver)
+      } else {
+        run_test(driver, named_mbt_config(SPEC, control.name, SEED))
+      }
     })
   }));
   assert_rejects_mutants_at("actor_creation", SPEC, None, (SEED, SAMPLES, STEPS), &controls, CreationDriver::default);

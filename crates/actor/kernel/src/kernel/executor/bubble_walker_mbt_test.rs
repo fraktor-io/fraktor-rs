@@ -26,6 +26,7 @@ use alloc::{boxed::Box, format};
 use core::any::Any;
 use std::io;
 
+use fraktor_testkit_itf::replay::{ReplayConfig, ReplayDriver, StepView};
 use quint_connect::{Config as DriverConfig, Driver, Result as ReplayResult, State, Step};
 use serde::Deserialize;
 
@@ -325,16 +326,16 @@ impl State<Replay> for ModelState {
   }
 }
 
-impl Driver for Replay {
+impl ReplayDriver for Replay {
   type State = ModelState;
 
-  fn config() -> DriverConfig {
-    DriverConfig { state: &["now"], nondet: &[] }
+  fn config() -> ReplayConfig {
+    ReplayConfig::from(DriverConfig { state: &["now"], nondet: &[] })
   }
 
-  fn step(&mut self, step: &Step) -> ReplayResult {
+  fn step(&mut self, step: &dyn StepView) -> ReplayResult {
     let scene = &self.scene;
-    match step.action_taken.as_str() {
+    match step.action_taken() {
       | "init" => *self = Self::new(pick_bool(step, "hasActor")?),
       | "failRoot" => scene.fail_root()(),
       | "stopRoot" => Executor::lend(&scene.system, |system| system.stop(&system.root_guardian)),
@@ -351,6 +352,22 @@ impl Driver for Replay {
     }
     self.scene.run_pool()();
     Ok(())
+  }
+
+  fn observe_state(&self) -> ReplayResult<Self::State> {
+    State::from_driver(self)
+  }
+}
+
+impl Driver for Replay {
+  type State = ModelState;
+
+  fn config() -> DriverConfig {
+    <Self as ReplayDriver>::config().into()
+  }
+
+  fn step(&mut self, step: &Step) -> ReplayResult {
+    ReplayDriver::step(self, step)
   }
 }
 

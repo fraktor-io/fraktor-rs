@@ -61,6 +61,7 @@ use std::{
   process,
 };
 
+use fraktor_testkit_itf::replay::{ItfRunner, ReplayDriver, ReplayMode, StepView};
 use quint_connect::{
   runner::{run_test, Config, RunConfig},
   Driver, Result, State, Step,
@@ -274,17 +275,17 @@ impl State<EventStreamInitDriver> for EventStreamInitState {
   }
 }
 
-impl Driver for EventStreamInitDriver {
+impl ReplayDriver for EventStreamInitDriver {
   type State = EventStreamInitState;
 
-  fn step(&mut self, step: &Step) -> Result {
+  fn step(&mut self, step: &dyn StepView) -> Result {
     // Only the initial state picks `b`. When a trace ends in a deadlock,
     // quint names that state after the step action instead of `init`.
-    if step.nondet_picks.get("b").is_some() {
+    if step.nondet_pick("b").is_some() {
       self.init(pick_bool(step, "b")?);
       return Ok(());
     }
-    match step.action_taken.as_str() {
+    match step.action_taken() {
       | "initNoBoundary" | "initReject" => self.init_unsubscriber(pick_i64(step, "t")?),
       | "initInstall" | "bugStoreAfterCheck" => self.install(pick_i64(step, "t")?),
       | "initSnapshotAndRegister" => self.snapshot_and_register(pick_i64(step, "t")?),
@@ -304,6 +305,18 @@ impl Driver for EventStreamInitDriver {
       },
       | other => Err(io::Error::other(format!("unexpected event stream init action `{other}`")).into()),
     }
+  }
+
+  fn observe_state(&self) -> Result<Self::State> {
+    State::from_driver(self)
+  }
+}
+
+impl Driver for EventStreamInitDriver {
+  type State = EventStreamInitState;
+
+  fn step(&mut self, step: &Step) -> Result {
+    ReplayDriver::step(self, step)
   }
 }
 
@@ -370,9 +383,15 @@ fn assert_rust_rejects(step: &str, differs: fn(&EventStreamInitState, &EventStre
     EventStreamInitDriver::default(),
     None,
     differs,
-    |step| step.nondet_picks.get("b").is_some(),
+    |step| step.nondet_pick("b").is_some(),
     Some(SAMPLES),
-    |observed| run_test(observed, config),
+    |observed| {
+      if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+        ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &config, observed)
+      } else {
+        run_test(observed, config)
+      }
+    },
   )]);
 }
 

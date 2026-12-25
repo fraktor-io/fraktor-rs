@@ -45,6 +45,7 @@ use core::time::Duration;
 
 use fraktor_actor_kernel_domain::actor::Address;
 use fraktor_actor_kernel_domain::executor::{PoolDrainDecision, PoolDrainInput};
+use fraktor_testkit_itf::replay::{ReplayDriver, StepView};
 use quint_connect::{Driver, Result, State, Step};
 use serde::Deserialize;
 
@@ -267,11 +268,11 @@ impl PoolDrainIdleDriver {
   }
 }
 
-impl Driver for PoolDrainIdleDriver {
+impl ReplayDriver for PoolDrainIdleDriver {
   type State = PoolDrainIdleState;
 
-  fn step(&mut self, step: &Step) -> Result<()> {
-    match step.action_taken.as_str() {
+  fn step(&mut self, step: &dyn StepView) -> Result<()> {
+    match step.action_taken() {
       | "init" | "initWith" | "initIgnoreInFlight" | "initIgnoreDeferred" | "initIgnoreEpoch" | "initIgnoreMoving" => {
         *self = Self::default();
       },
@@ -349,6 +350,18 @@ impl Driver for PoolDrainIdleDriver {
       },
     }
     self.check_executor()
+  }
+
+  fn observe_state(&self) -> Result<Self::State> {
+    State::from_driver(self)
+  }
+}
+
+impl Driver for PoolDrainIdleDriver {
+  type State = PoolDrainIdleState;
+
+  fn step(&mut self, step: &Step) -> Result<()> {
+    ReplayDriver::step(self, step)
   }
 }
 
@@ -461,7 +474,7 @@ fn pool_drain_idle_rejects_each_mutant() {
     ],
     |step| {
       matches!(
-        step.action_taken.as_str(),
+        step.action_taken(),
         "init" | "initWith" | "initIgnoreInFlight" | "initIgnoreDeferred" | "initIgnoreEpoch" | "initIgnoreMoving"
       )
     },

@@ -34,6 +34,7 @@ use fraktor_actor_kernel::kernel::actor::logging::{EventSink, LogEvent, LogLevel
 use fraktor_actor_kernel::kernel::executor::ShardBoundary;
 use fraktor_actor_kernel::kernel::message::{Envelope, Message};
 use fraktor_actor_port::supervision::FailureCatcher;
+use fraktor_testkit_itf::replay::{ItfRunner, ReplayConfig, ReplayDriver, ReplayMode, StepView};
 use quint_connect::{
   runner::{run_test, Config, RunConfig, TestConfig},
   Config as DriverConfig, Driver, Result, State, Step,
@@ -304,20 +305,20 @@ struct Replay {
   trail: Trail,
 }
 
-fn pick<T: DeserializeOwned>(step: &Step, name: &str) -> T {
-  let value = step.nondet_picks.get(name).unwrap_or_else(|| panic!("{} missing `{name}`", step.action_taken));
+fn pick<T: DeserializeOwned>(step: &dyn StepView, name: &str) -> T {
+  let value = step.nondet_pick(name).unwrap_or_else(|| panic!("{} missing `{name}`", step.action_taken()));
   T::deserialize(value.clone()).expect("decode nondet pick")
 }
 
-impl Driver for Replay {
+impl ReplayDriver for Replay {
   type State = Compared;
 
-  fn config() -> DriverConfig {
-    DriverConfig { state: &["now"], nondet: &["input"] }
+  fn config() -> ReplayConfig {
+    ReplayConfig::from(DriverConfig { state: &["now"], nondet: &["input"] })
   }
 
-  fn step(&mut self, step: &Step) -> Result {
-    match step.action_taken.as_str() {
+  fn step(&mut self, step: &dyn StepView) -> Result {
+    match step.action_taken() {
       | "Ready" => {
         self.world = None;
       },
@@ -381,6 +382,22 @@ impl Driver for Replay {
     }
     Ok(())
   }
+
+  fn observe_state(&self) -> Result<Self::State> {
+    State::from_driver(self)
+  }
+}
+
+impl Driver for Replay {
+  type State = Compared;
+
+  fn config() -> DriverConfig {
+    <Self as ReplayDriver>::config().into()
+  }
+
+  fn step(&mut self, step: &Step) -> Result {
+    ReplayDriver::step(self, step)
+  }
 }
 
 impl State<Replay> for Compared {
@@ -402,7 +419,7 @@ fn replay_named(run: &str) -> Option<(String, String)> {
       seed: SEED.to_owned(),
     },
   };
-  run_test(replay, config).unwrap_or_else(|err| panic!("boundary_close::{run} failed: {err:#}"));
+  { if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache { ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &config, replay) } else { run_test(replay, config) } }.unwrap_or_else(|err| panic!("boundary_close::{run} failed: {err:#}"));
   let diff = trail.0.borrow().clone();
   diff
 }
@@ -424,7 +441,7 @@ fn boundary_close_replays_random_walks() {
       seed: SEED.to_owned(),
     },
   };
-  run_test(replay, config).unwrap_or_else(|err| panic!("boundary_close walks failed: {err:#}"));
+  { if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache { ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &config, replay) } else { run_test(replay, config) } }.unwrap_or_else(|err| panic!("boundary_close walks failed: {err:#}"));
   assert_eq!(trail.0.borrow().clone(), None, "random walks diverged");
 }
 

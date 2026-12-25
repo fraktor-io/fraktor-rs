@@ -321,6 +321,7 @@ mod descriptor_reads_mbt_test {
 
   use std::io;
 
+  use fraktor_testkit_itf::replay::{ItfRunner, ReplayConfig, ReplayDriver, ReplayMode, StepView};
   use quint_connect::{
     runner::{run_test, Config as RunnerConfig, TestConfig},
     Config, Driver, Result, State, Step,
@@ -413,20 +414,36 @@ mod descriptor_reads_mbt_test {
     }
   }
 
-  impl Driver for GaugeDriver {
+  impl ReplayDriver for GaugeDriver {
     type State = Snapshot;
 
-    fn config() -> Config {
-      Config { state: &["state"], nondet: &["operation"] }
+    fn config() -> ReplayConfig {
+      ReplayConfig::from(Config { state: &["state"], nondet: &["operation"] })
     }
 
-    fn step(&mut self, step: &Step) -> Result {
-      *self = match step.action_taken.as_str() {
+    fn step(&mut self, step: &dyn StepView) -> Result {
+      *self = match step.action_taken() {
         | "Init" => Self::default(),
         | "Sample" => Self { opened: pick(step, "opened")?, limit: pick(step, "limit")? },
         | other => return Err(io::Error::other(format!("unexpected gauge action {other}")).into()),
       };
       Ok(())
+    }
+
+    fn observe_state(&self) -> Result<Self::State> {
+      State::from_driver(self)
+    }
+  }
+
+  impl Driver for GaugeDriver {
+    type State = Snapshot;
+
+    fn config() -> Config {
+      <Self as ReplayDriver>::config().into()
+    }
+
+    fn step(&mut self, step: &Step) -> Result {
+      ReplayDriver::step(self, step)
     }
   }
 
@@ -443,7 +460,14 @@ mod descriptor_reads_mbt_test {
         seed: SEED.to_owned(),
       },
     };
-    run_test(GaugeDriver::default(), config).expect("ordered samples propagate the first failed read");
+    {
+      if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+        ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &config, GaugeDriver::default())
+      } else {
+        run_test(GaugeDriver::default(), config)
+      }
+    }
+    .expect("ordered samples propagate the first failed read");
     run_mbt("gauges_follow_file_descriptor_samples", SPEC, SEED, 32, 5, GaugeDriver::default())
       .expect("counts and ratio match each sample");
   }

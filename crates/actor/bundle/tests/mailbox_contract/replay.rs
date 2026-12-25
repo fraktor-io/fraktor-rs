@@ -19,6 +19,7 @@
 use std::{cell::RefCell, collections::BTreeSet, fmt::Debug, rc::Rc, result, thread};
 
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
+use fraktor_testkit_itf::replay::{ReplayConfig, ReplayDriver, StepView};
 use quint_connect::{
   runner::{Config as TestRun, RunConfig},
   Config, Driver, Result, State, Step,
@@ -100,11 +101,11 @@ pub(crate) trait Observation: Clone + Debug + PartialEq {
 
 /// Values that the spec picked for one step.
 #[derive(Clone, Copy)]
-pub(crate) struct Picks<'a>(&'a Step);
+pub(crate) struct Picks<'a>(&'a dyn StepView);
 
 impl Picks<'_> {
   pub(crate) fn name(self, variable: &str) -> String {
-    let value = self.0.nondet_picks.get(variable).unwrap_or_else(|| panic!("the step picks `{variable}`"));
+    let value = self.0.nondet_pick(variable).unwrap_or_else(|| panic!("the step picks `{variable}`"));
     String::deserialize(value.clone()).expect("the pick is a name")
   }
 }
@@ -191,22 +192,24 @@ impl<O: Observation> PartialEq for Seen<O> {
 
 impl<S: Stage> State<Replay<S>> for Seen<S::Observation> {
   fn from_driver(driver: &Replay<S>) -> Result<Self> {
-    Ok(Self { observation: driver.stage.observation(), pending: driver.pending.clone(), log: Some(driver.log.clone()) })
+    driver.observe_state()
   }
 }
 
-impl<S: Stage> Driver for Replay<S> {
+impl<S: Stage> ReplayDriver for Replay<S> {
   type State = Seen<S::Observation>;
 
-  fn config() -> Config {
-    Config { state: &[], nondet: &[] }
+  fn config() -> ReplayConfig {
+    ReplayConfig { state: &[], nondet: &[] }
   }
 
-  fn step(&mut self, step: &Step) -> Result {
-    let starts = step.action_taken.starts_with("init");
+  fn step(&mut self, step: &dyn StepView) -> Result {
+    let action = step.action_taken();
+    let starts = action.starts_with("init");
     let mut log = self.log.0.borrow_mut();
-    log.actions.insert(step.action_taken.clone());
-    log.current.clone_from(&step.action_taken);
+    log.actions.insert(action.to_owned());
+    log.current.clear();
+    log.current.push_str(action);
     if starts {
       log.diverged = false;
     }
@@ -215,12 +218,28 @@ impl<S: Stage> Driver for Replay<S> {
     match (skipped, starts) {
       | (true, _) => return Ok(()),
       | (false, true) => self.stage.start()?,
-      | (false, false) => self.stage.perform(&step.action_taken, Picks(step))?,
+      | (false, false) => self.stage.perform(action, Picks(step))?,
     }
     self.stage.house().collect_events()?;
     let shown = self.stage.house().early_events();
     self.pending = shown.into_iter().map(|event| self.pending_of(event)).collect();
     Ok(())
+  }
+
+  fn observe_state(&self) -> Result<Self::State> {
+    Ok(Seen { observation: self.stage.observation(), pending: self.pending.clone(), log: Some(self.log.clone()) })
+  }
+}
+
+impl<S: Stage> Driver for Replay<S> {
+  type State = Seen<S::Observation>;
+
+  fn config() -> Config {
+    <Self as ReplayDriver>::config().into()
+  }
+
+  fn step(&mut self, step: &Step) -> Result {
+    ReplayDriver::step(self, step)
   }
 }
 

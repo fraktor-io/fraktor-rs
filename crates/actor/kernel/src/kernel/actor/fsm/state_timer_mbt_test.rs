@@ -39,6 +39,7 @@ use core::result;
 use core::time::Duration;
 use std::io;
 
+use fraktor_testkit_itf::replay::{ItfRunner, ReplayDriver, ReplayMode, StepView};
 use portable_atomic::{AtomicBool, AtomicUsize, Ordering};
 use quint_connect::{
   runner::{run_test, Config, RunConfig},
@@ -115,7 +116,7 @@ impl From<SpecState> for Observed {
 }
 
 /// The timeout that the spec picked. It writes `NEVER` as a negative number.
-fn pick_timeout(step: &Step, name: &str) -> Result<Option<Duration>> {
+fn pick_timeout(step: &dyn StepView, name: &str) -> Result<Option<Duration>> {
   Ok(u32::try_from(pick_i64(step, name)?).ok().map(|ticks| TICK * ticks))
 }
 
@@ -247,10 +248,10 @@ impl World {
     }
   }
 
-  fn take(&mut self, step: &Step) -> Result {
+  fn take(&mut self, step: &dyn StepView) -> Result {
     self.last.heard.store(0, Ordering::SeqCst);
     self.last.lost.store(0, Ordering::SeqCst);
-    match step.action_taken.as_str() {
+    match step.action_taken() {
       | "move" => self.make_move(pick_timeout(step, "timeout")?),
       | "setState" => self.set_state(pick_timeout(step, "timeout")?),
       | "tick" => self.tick(),
@@ -282,15 +283,27 @@ impl State<StateTimerDriver> for Observed {
   }
 }
 
-impl Driver for StateTimerDriver {
+impl ReplayDriver for StateTimerDriver {
   type State = Observed;
 
-  fn step(&mut self, step: &Step) -> Result {
-    if step.action_taken == "init" {
+  fn step(&mut self, step: &dyn StepView) -> Result {
+    if step.action_taken() == "init" {
       self.world = Some(World::new(pick_timeout(step, "first")?));
       return Ok(());
     }
     self.world.as_mut().ok_or_else(|| io::Error::other("no system before init"))?.take(step)
+  }
+
+  fn observe_state(&self) -> Result<Self::State> {
+    State::from_driver(self)
+  }
+}
+
+impl Driver for StateTimerDriver {
+  type State = Observed;
+
+  fn step(&mut self, step: &Step) -> Result {
+    ReplayDriver::step(self, step)
   }
 }
 
@@ -341,7 +354,13 @@ fn rejected(step: &str, at: &str, differs: fn(&Observed, &Observed) -> bool) -> 
       seed: String::from(SEED),
     },
   };
-  rejected_as_named(step, StateTimerDriver::default(), Some(at), differs, |observed| run_test(observed, config))
+  rejected_as_named(step, StateTimerDriver::default(), Some(at), differs, |observed| {
+    if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+      ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &config, observed)
+    } else {
+      run_test(observed, config)
+    }
+  })
 }
 
 #[test]

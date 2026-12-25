@@ -27,6 +27,7 @@ use core::{
   time::Duration,
 };
 
+use fraktor_testkit_itf::replay::{ItfRunner, ReplayConfig, ReplayDriver, ReplayMode, StepView};
 use quint_connect::{
   runner::{run_test, Config, TestConfig},
   Driver, Result, State, Step,
@@ -187,11 +188,11 @@ impl State<DeadLetterListenerDriver> for DeadLetterListenerState {
   }
 }
 
-impl Driver for DeadLetterListenerDriver {
+impl ReplayDriver for DeadLetterListenerDriver {
   type State = DeadLetterListenerState;
 
-  fn step(&mut self, step: &Step) -> Result {
-    match step.action_taken.as_str() {
+  fn step(&mut self, step: &dyn StepView) -> Result {
+    match step.action_taken() {
       | "init" | "Start" => {
         let l = pick_i64(step, "l")?;
         let d = pick_i64(step, "d")?;
@@ -211,7 +212,7 @@ impl Driver for DeadLetterListenerDriver {
         self.last_not_logged = -1;
         self.just_resumed = false;
         self.lifecycle = None;
-        self.log_on_shutdown = if step.action_taken == "init" { pick_bool(step, "logOnShutdown")? } else { false };
+        self.log_on_shutdown = if step.action_taken() == "init" { pick_bool(step, "logOnShutdown")? } else { false };
         self.terminating_shutdown = false;
       },
       | "receiveDeadLetter" | "Counted" => {
@@ -272,6 +273,18 @@ impl Driver for DeadLetterListenerDriver {
     }
     Ok(())
   }
+
+  fn observe_state(&self) -> Result<Self::State> {
+    State::from_driver(self)
+  }
+}
+
+impl Driver for DeadLetterListenerDriver {
+  type State = DeadLetterListenerState;
+
+  fn step(&mut self, step: &Step) -> Result {
+    ReplayDriver::step(self, step)
+  }
 }
 
 #[test]
@@ -326,16 +339,34 @@ fn dead_letter_listener_rejects_counting_mutants() {
 #[derive(Default)]
 struct DeadLetterListenerReplay(DeadLetterListenerDriver);
 
+impl ReplayDriver for DeadLetterListenerReplay {
+  type State = DeadLetterListenerState;
+
+  fn config() -> ReplayConfig {
+    ReplayConfig::from({
+      // `quint test` exports the input tag recorded by each scenario step.
+      quint_connect::Config { state: &[], nondet: &["replayInput"] }
+    })
+  }
+
+  fn step(&mut self, step: &dyn StepView) -> Result {
+    ReplayDriver::step(&mut self.0, step)
+  }
+
+  fn observe_state(&self) -> Result<Self::State> {
+    State::from_driver(self)
+  }
+}
+
 impl Driver for DeadLetterListenerReplay {
   type State = DeadLetterListenerState;
 
   fn config() -> quint_connect::Config {
-    // `quint test` exports the input tag recorded by each scenario step.
-    quint_connect::Config { state: &[], nondet: &["replayInput"] }
+    <Self as ReplayDriver>::config().into()
   }
 
   fn step(&mut self, step: &Step) -> Result {
-    self.0.step(step)
+    ReplayDriver::step(self, step)
   }
 }
 
@@ -356,7 +387,14 @@ fn replay_listener_scenario(test: &str) {
       seed: "0x12345".to_string(),
     },
   };
-  run_test(DeadLetterListenerReplay::default(), config).unwrap();
+  {
+    if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+      ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &config, DeadLetterListenerReplay::default())
+    } else {
+      run_test(DeadLetterListenerReplay::default(), config)
+    }
+  }
+  .unwrap();
 }
 
 #[test]
@@ -495,15 +533,15 @@ fn count_one() -> DeadLetterSettings {
 #[derive(Default)]
 struct ListenerLifecycleDriver(Option<ListenerLifecycle>);
 
-impl Driver for ListenerLifecycleDriver {
+impl ReplayDriver for ListenerLifecycleDriver {
   type State = ListenerLifecycleState;
 
-  fn config() -> quint_connect::Config {
-    quint_connect::Config { state: &["lifecycle"], nondet: &["lifecycleAction"] }
+  fn config() -> ReplayConfig {
+    ReplayConfig::from(quint_connect::Config { state: &["lifecycle"], nondet: &["lifecycleAction"] })
   }
 
-  fn step(&mut self, step: &Step) -> Result {
-    let action = step.action_taken.as_str();
+  fn step(&mut self, step: &dyn StepView) -> Result {
+    let action = step.action_taken();
     match action {
       | "StartUnlimited" => {
         self.0 = Some(ListenerLifecycle::start(DeadLetterSettings::new(DeadLetterLogLimit::Unlimited, None)));
@@ -512,6 +550,22 @@ impl Driver for ListenerLifecycleDriver {
       | _ => self.0.as_mut().expect("lifecycle trace starts a listener").step(action)?,
     }
     Ok(())
+  }
+
+  fn observe_state(&self) -> Result<Self::State> {
+    State::from_driver(self)
+  }
+}
+
+impl Driver for ListenerLifecycleDriver {
+  type State = ListenerLifecycleState;
+
+  fn config() -> quint_connect::Config {
+    <Self as ReplayDriver>::config().into()
+  }
+
+  fn step(&mut self, step: &Step) -> Result {
+    ReplayDriver::step(self, step)
   }
 }
 
@@ -577,7 +631,14 @@ fn replay_lifecycle(test: &str) {
       seed: LIFECYCLE_SEED.to_string(),
     },
   };
-  run_test(ListenerLifecycleDriver::default(), config).unwrap();
+  {
+    if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+      ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &config, ListenerLifecycleDriver::default())
+    } else {
+      run_test(ListenerLifecycleDriver::default(), config)
+    }
+  }
+  .unwrap();
 }
 
 #[test]

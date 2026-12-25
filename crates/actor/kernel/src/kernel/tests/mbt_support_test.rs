@@ -47,6 +47,7 @@ use std::{
   rc::Rc,
 };
 
+use fraktor_testkit_itf::replay::{ItfRunner, ReplayConfig, ReplayDriver, ReplayMode, StepView};
 use quint_connect::{
   runner::{run_test, Config, RunConfig, TestConfig},
   Driver, Result, State, Step,
@@ -170,7 +171,7 @@ pub(crate) fn named_mbt_config(spec: &str, run: &str, seed: &str) -> Config<Test
   }
 }
 
-pub(crate) fn run_mbt<D: Driver>(
+pub(crate) fn run_mbt<D>(
   test_name: &str,
   spec: &str,
   main: Option<&str>,
@@ -178,7 +179,9 @@ pub(crate) fn run_mbt<D: Driver>(
   max_samples: usize,
   max_steps: usize,
   driver: D,
-) {
+) where
+  D: Driver + ReplayDriver<State = <D as Driver>::State>,
+{
   if let Err(err) = replay_mbt(test_name, spec, main, &resolve_seed(default_seed), max_samples, max_steps, driver) {
     panic!("{err:#}");
   }
@@ -186,7 +189,7 @@ pub(crate) fn run_mbt<D: Driver>(
 
 /// Replays traces of `spec` from `seed` and answers the outcome, so that a
 /// negative control can expect the replay to fail.
-pub(crate) fn replay_mbt<D: Driver>(
+pub(crate) fn replay_mbt<D>(
   test_name: &str,
   spec: &str,
   main: Option<&str>,
@@ -194,7 +197,10 @@ pub(crate) fn replay_mbt<D: Driver>(
   max_samples: usize,
   max_steps: usize,
   driver: D,
-) -> Result {
+) -> Result
+where
+  D: Driver + ReplayDriver<State = <D as Driver>::State>,
+{
   let config = Config {
     test_name: test_name.to_string(),
     gen_config: RunConfig {
@@ -207,7 +213,11 @@ pub(crate) fn replay_mbt<D: Driver>(
       seed: seed.to_string(),
     },
   };
-  run_test(driver, config)
+  if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+    ItfRunner::replay_config(Path::new(env!("CARGO_MANIFEST_DIR")), &config, driver)
+  } else {
+    run_test(driver, config)
+  }
 }
 
 struct TempDir {
@@ -346,14 +356,16 @@ struct MutantTarget<'a> {
   bounds: (&'a str, usize, usize),
 }
 
-pub(crate) fn assert_rejects_mutants<D: Driver>(
+pub(crate) fn assert_rejects_mutants<D>(
   test_name: &str,
   spec: &str,
   main: Option<&str>,
   (seed, max_samples, max_steps): (&str, usize, usize),
-  mutants: &[TraceMutant<'_, D::State>],
+  mutants: &[TraceMutant<'_, <D as Driver>::State>],
   driver: impl Fn() -> D,
-) {
+) where
+  D: Driver + ReplayDriver<State = <D as Driver>::State>,
+{
   let unfixed: Vec<_> = mutants.iter().map(|mutant| (mutant, None)).collect();
   let target = MutantTarget { test_name, spec, main, bounds: (seed, max_samples, max_steps) };
   reject_each_mutant(&target, &unfixed, default_trace_start, driver);
@@ -361,27 +373,31 @@ pub(crate) fn assert_rejects_mutants<D: Driver>(
 
 /// [`assert_rejects_mutants`] with an explicit trace-start predicate for specs
 /// whose initial step is not named `"init"` or `"Init"`.
-pub(crate) fn assert_rejects_mutants_with_start<D: Driver>(
+pub(crate) fn assert_rejects_mutants_with_start<D>(
   test_name: &str,
   spec: &str,
   bounds: (&str, usize, usize),
-  mutants: &[TraceMutant<'_, D::State>],
-  is_trace_start: fn(&Step) -> bool,
+  mutants: &[TraceMutant<'_, <D as Driver>::State>],
+  is_trace_start: fn(&dyn StepView) -> bool,
   driver: impl Fn() -> D,
-) {
+) where
+  D: Driver + ReplayDriver<State = <D as Driver>::State>,
+{
   assert_rejects_mutants_with_main_and_start(test_name, spec, None, bounds, mutants, is_trace_start, driver);
 }
 
 /// [`assert_rejects_mutants_with_start`] with an explicit main module name.
-pub(crate) fn assert_rejects_mutants_with_main_and_start<D: Driver>(
+pub(crate) fn assert_rejects_mutants_with_main_and_start<D>(
   test_name: &str,
   spec: &str,
   main: Option<&str>,
   bounds: (&str, usize, usize),
-  mutants: &[TraceMutant<'_, D::State>],
-  is_trace_start: fn(&Step) -> bool,
+  mutants: &[TraceMutant<'_, <D as Driver>::State>],
+  is_trace_start: fn(&dyn StepView) -> bool,
   driver: impl Fn() -> D,
-) {
+) where
+  D: Driver + ReplayDriver<State = <D as Driver>::State>,
+{
   let unfixed: Vec<_> = mutants.iter().map(|mutant| (mutant, None)).collect();
   let target = MutantTarget { test_name, spec, main, bounds };
   reject_each_mutant(&target, &unfixed, is_trace_start, driver);
@@ -390,43 +406,51 @@ pub(crate) fn assert_rejects_mutants_with_main_and_start<D: Driver>(
 /// [`assert_rejects_mutants`] for a spec whose traces each mutant breaks at a
 /// known action: each mutant names, beside the difference, the action after
 /// which the replay first differs from the model.
-pub(crate) fn assert_rejects_mutants_at<D: Driver>(
+pub(crate) fn assert_rejects_mutants_at<D>(
   test_name: &str,
   spec: &str,
   main: Option<&str>,
   bounds: (&str, usize, usize),
-  mutants: &[(TraceMutant<'_, D::State>, &str)],
+  mutants: &[(TraceMutant<'_, <D as Driver>::State>, &str)],
   driver: impl Fn() -> D,
-) {
+) where
+  D: Driver + ReplayDriver<State = <D as Driver>::State>,
+{
   let fixed: Vec<_> = mutants.iter().map(|(mutant, at)| (mutant, Some(*at))).collect();
   let target = MutantTarget { test_name, spec, main, bounds };
   reject_each_mutant(&target, &fixed, default_trace_start, driver);
 }
 
 /// [`assert_rejects_mutants_at`] with an explicit trace-start predicate.
-pub(crate) fn assert_rejects_mutants_at_with_start<D: Driver>(
+pub(crate) fn assert_rejects_mutants_at_with_start<D>(
   test_name: &str,
   spec: &str,
   bounds: (&str, usize, usize),
-  mutants: &[(TraceMutant<'_, D::State>, &str)],
-  is_trace_start: fn(&Step) -> bool,
+  mutants: &[(TraceMutant<'_, <D as Driver>::State>, &str)],
+  is_trace_start: fn(&dyn StepView) -> bool,
   driver: impl Fn() -> D,
-) {
+) where
+  D: Driver + ReplayDriver<State = <D as Driver>::State>,
+{
   let fixed: Vec<_> = mutants.iter().map(|(mutant, at)| (mutant, Some(*at))).collect();
   let target = MutantTarget { test_name, spec, main: None, bounds };
   reject_each_mutant(&target, &fixed, is_trace_start, driver);
 }
 
-fn reject_each_mutant<D: Driver>(
+fn reject_each_mutant<D>(
   target: &MutantTarget<'_>,
-  mutants: &[(&TraceMutant<'_, D::State>, Option<&str>)],
-  is_trace_start: fn(&Step) -> bool,
+  mutants: &[(&TraceMutant<'_, <D as Driver>::State>, Option<&str>)],
+  is_trace_start: fn(&dyn StepView) -> bool,
   driver: impl Fn() -> D,
-) {
+) where
+  D: Driver + ReplayDriver<State = <D as Driver>::State>,
+{
   let (seed, max_samples, max_steps) = target.bounds;
   let source = fs::read_to_string(target.spec).expect("read the spec");
   let spec_dir = Path::new(target.spec).parent().expect("a spec directory");
   let file = Path::new(target.spec).file_name().expect("a spec file").to_owned();
+  let expected_traces =
+    (ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Live).then_some(max_samples);
   assert_all_rejected(mutants.iter().map(|&(&TraceMutant { name, from, to, differs }, at)| {
     assert_eq!(source.matches(from).count(), 1, "the {name} mutation names one place in {}", target.spec);
     let dir = TempDir::new(&format!("fraktor-actor-mutant-{name}"));
@@ -440,7 +464,7 @@ fn reject_each_mutant<D: Driver>(
     );
     fs::write(&path, mutated).expect("write the mutant");
     let path = path.to_str().expect("a UTF-8 temporary path");
-    let expectation = RejectionExpectation { at, differs, is_trace_start, expected_traces: Some(max_samples) };
+    let expectation = RejectionExpectation { at, differs, is_trace_start, expected_traces };
     let label = format!("{} {name}", target.test_name);
     rejected_with_expectation(&label, driver(), expectation, |observed| {
       replay_mbt(&label, path, target.main, seed, max_samples, max_steps, observed)
@@ -492,8 +516,8 @@ pub(crate) struct RunMutant<'a, S> {
 
 /// Default trace-start predicate for specs whose initial action is `"init"` or
 /// `"Init"`.
-pub(crate) fn default_trace_start(step: &Step) -> bool {
-  matches!(step.action_taken.as_str(), "init" | "Init")
+pub(crate) fn default_trace_start(step: &dyn StepView) -> bool {
+  matches!(step.action_taken(), "init" | "Init")
 }
 
 /// The first state at which a trace differs from its model.
@@ -507,21 +531,21 @@ struct Divergence {
 struct RejectionExpectation<'a, S> {
   at: Option<&'a str>,
   differs: fn(&S, &S) -> bool,
-  is_trace_start: fn(&Step) -> bool,
+  is_trace_start: fn(&dyn StepView) -> bool,
   expected_traces: Option<usize>,
 }
 
 struct Observation<S> {
   action: String,
   differs: fn(&S, &S) -> bool,
-  is_trace_start: fn(&Step) -> bool,
+  is_trace_start: fn(&dyn StepView) -> bool,
   traces_started: usize,
   trace_diverged: bool,
   divergences: Vec<Divergence>,
 }
 
 impl<S> Observation<S> {
-  fn new(differs: fn(&S, &S) -> bool, is_trace_start: fn(&Step) -> bool) -> Self {
+  fn new(differs: fn(&S, &S) -> bool, is_trace_start: fn(&dyn StepView) -> bool) -> Self {
     Self {
       action: String::new(),
       differs,
@@ -638,6 +662,36 @@ impl<D: Driver> Driver for ObservedDriver<D> {
   }
 }
 
+impl<D> ReplayDriver for ObservedDriver<D>
+where
+  D: Driver + ReplayDriver<State = <D as Driver>::State>,
+{
+  type State = ObservedState<D>;
+
+  fn step(&mut self, step: &dyn StepView) -> Result {
+    let should_run = {
+      let mut observation = self.observation.borrow_mut();
+      let starts_trace = (observation.is_trace_start)(step);
+      observation.begin_step(step.action_taken(), starts_trace)
+    };
+    if should_run {
+      ReplayDriver::step(&mut self.driver, step)?;
+    }
+    Ok(())
+  }
+
+  fn observe_state(&self) -> Result<Self::State> {
+    if self.observation.borrow().trace_diverged {
+      return Ok(ObservedState { state: None, observation: Some(Rc::clone(&self.observation)) });
+    }
+    Ok(ObservedState { state: Some(self.driver.observe_state()?), observation: Some(Rc::clone(&self.observation)) })
+  }
+
+  fn config() -> ReplayConfig {
+    <D as ReplayDriver>::config()
+  }
+}
+
 /// A state of `D`. The runner compares the model's state, which has no
 /// observation, with the implementation's.
 pub(crate) struct ObservedState<D: Driver> {
@@ -703,10 +757,12 @@ pub(crate) fn rejected_as_named_with_start<D: Driver>(
   driver: D,
   at: Option<&str>,
   differs: fn(&D::State, &D::State) -> bool,
-  is_trace_start: fn(&Step) -> bool,
+  is_trace_start: fn(&dyn StepView) -> bool,
   expected_traces: Option<usize>,
   replay: impl FnOnce(ObservedDriver<D>) -> Result,
 ) -> result::Result<(), String> {
+  let expected_traces =
+    if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache { None } else { expected_traces };
   let expectation = RejectionExpectation { at, differs, is_trace_start, expected_traces };
   rejected_with_expectation(name, driver, expectation, replay)
 }
@@ -735,15 +791,18 @@ pub(crate) fn assert_all_rejected(verdicts: impl IntoIterator<Item = result::Res
 /// copy of the spec with `from` replaced by `to` and without the `.expect(...)`
 /// of its runs, and its run is replayed with `seed` (#739). The replay must
 /// stop at the state the mutant names, on the difference it names (#969).
-pub(crate) fn assert_rejects_run_mutants<D: Driver>(
+pub(crate) fn assert_rejects_run_mutants<D>(
   spec: &str,
   seed: &str,
-  mutants: &[RunMutant<'_, D::State>],
+  mutants: &[RunMutant<'_, <D as Driver>::State>],
   driver: impl Fn() -> D,
-) {
+) where
+  D: Driver + ReplayDriver<State = <D as Driver>::State>,
+{
   let source = fs::read_to_string(spec).expect("read the spec");
   let spec_dir = Path::new(spec).parent().expect("a spec directory");
   let file = Path::new(spec).file_name().expect("a spec file").to_owned();
+  let cache_mode = ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache;
   assert_all_rejected(mutants.iter().map(|&RunMutant { name, from, to, run, at, differs }| {
     assert_eq!(source.matches(from).count(), 1, "the {name} mutation names one place in {spec}");
     let dir = TempDir::new(&format!("fraktor-actor-run-mutant-{name}"));
@@ -752,14 +811,20 @@ pub(crate) fn assert_rejects_run_mutants<D: Driver>(
     fs::write(&path, rewritten).expect("write the mutant");
     let mut config = named_mbt_config(path.to_str().expect("a UTF-8 temporary path"), run, seed);
     config.test_name = format!("{run} {name}");
-    rejected_as_named(&format!("{run} {name}"), driver(), Some(at), differs, |observed| run_test(observed, config))
+    rejected_as_named(&format!("{run} {name}"), driver(), Some(at), differs, |observed| {
+      if cache_mode {
+        ItfRunner::replay_config(Path::new(env!("CARGO_MANIFEST_DIR")), &config, observed)
+      } else {
+        run_test(observed, config)
+      }
+    })
   }));
 }
 
 /// Runs `driver` against the traces of `spec` that take `step` instead of the
 /// spec's own `step` action, for a spec that keeps a narrower step for the
 /// model-based test of one behavior.
-pub(crate) fn run_mbt_with_step<D: Driver>(
+pub(crate) fn run_mbt_with_step<D>(
   test_name: &str,
   spec: &str,
   step: &str,
@@ -767,7 +832,9 @@ pub(crate) fn run_mbt_with_step<D: Driver>(
   max_samples: usize,
   max_steps: usize,
   driver: D,
-) {
+) where
+  D: Driver + ReplayDriver<State = <D as Driver>::State>,
+{
   let config = Config {
     test_name: test_name.to_string(),
     gen_config: RunConfig {
@@ -780,27 +847,32 @@ pub(crate) fn run_mbt_with_step<D: Driver>(
       seed: resolve_seed(default_seed),
     },
   };
-  if let Err(err) = run_test(driver, config) {
+  let outcome = if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+    ItfRunner::replay_config(Path::new(env!("CARGO_MANIFEST_DIR")), &config, driver)
+  } else {
+    run_test(driver, config)
+  };
+  if let Err(err) = outcome {
     panic!("{err:#}");
   }
 }
 
-pub(crate) fn pick_i64(step: &Step, name: &str) -> Result<i64> {
-  let pick = step.nondet_picks.get(name).ok_or_else(|| io::Error::other(format!("missing nondet pick `{name}`")))?;
+pub(crate) fn pick_i64(step: &dyn StepView, name: &str) -> Result<i64> {
+  let pick = step.nondet_pick(name).ok_or_else(|| io::Error::other(format!("missing nondet pick `{name}`")))?;
   Ok(i64::deserialize(pick.clone())?)
 }
 
-pub(crate) fn pick_bool(step: &Step, name: &str) -> Result<bool> {
-  let pick = step.nondet_picks.get(name).ok_or_else(|| io::Error::other(format!("missing nondet pick `{name}`")))?;
+pub(crate) fn pick_bool(step: &dyn StepView, name: &str) -> Result<bool> {
+  let pick = step.nondet_pick(name).ok_or_else(|| io::Error::other(format!("missing nondet pick `{name}`")))?;
   Ok(bool::deserialize(pick.clone())?)
 }
 
-pub(crate) fn pick_enum<T: DeserializeOwned>(step: &Step, name: &str) -> Result<T> {
+pub(crate) fn pick_enum<T: DeserializeOwned>(step: &dyn StepView, name: &str) -> Result<T> {
   pick_value(step, name)
 }
 
-pub(crate) fn pick_value<T: DeserializeOwned>(step: &Step, name: &str) -> Result<T> {
-  let pick = step.nondet_picks.get(name).ok_or_else(|| io::Error::other(format!("missing nondet pick `{name}`")))?;
+pub(crate) fn pick_value<T: DeserializeOwned>(step: &dyn StepView, name: &str) -> Result<T> {
+  let pick = step.nondet_pick(name).ok_or_else(|| io::Error::other(format!("missing nondet pick `{name}`")))?;
   Ok(T::deserialize(pick.clone())?)
 }
 

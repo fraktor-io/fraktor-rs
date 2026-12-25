@@ -22,6 +22,7 @@
 
 use std::{cell::RefCell, collections::BTreeSet, rc::Rc, result};
 
+use fraktor_testkit_itf::replay::{ReplayConfig, ReplayDriver, StepView};
 use quint_connect::{Config, Driver, Result, State, Step};
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
@@ -104,6 +105,37 @@ where
 {
   fn from_driver(recorder: &Recorder<D>) -> Result<Self> {
     Ok(Self { state: D::State::from_driver(&recorder.driver)?, walks: Some(recorder.walks.clone()) })
+  }
+}
+
+impl<D> ReplayDriver for Recorder<D>
+where
+  D: ReplayDriver,
+  D::State: Serialize,
+{
+  type State = Recorded<D::State>;
+
+  fn config() -> ReplayConfig {
+    D::config()
+  }
+
+  fn step(&mut self, step: &dyn StepView) -> Result {
+    let action = step.action_taken();
+    let mut walks = self.walks.0.borrow_mut();
+    // Only the first action of a walk is an `init` / `Init`.
+    walks.diverged &= !(action == "Init" || action.starts_with("init"));
+    if walks.diverged {
+      return Ok(());
+    }
+    walks.actions.insert(action.to_owned());
+    walks.current.clear();
+    walks.current.push_str(action);
+    drop(walks);
+    self.driver.step(step)
+  }
+
+  fn observe_state(&self) -> Result<Self::State> {
+    Ok(Recorded { state: self.driver.observe_state()?, walks: Some(self.walks.clone()) })
   }
 }
 

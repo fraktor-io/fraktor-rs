@@ -44,6 +44,7 @@ use std::time::Instant;
 use fraktor_actor_port::{
   Clock, DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable, WakeSignal, WakeSignalFactory,
 };
+use fraktor_testkit_itf::replay::{ReplayConfig, ReplayDriver, StepView};
 use portable_atomic::{AtomicBool, AtomicU64, Ordering};
 use quint_connect::{Config, Driver, Result, State, Step};
 use serde::Deserialize;
@@ -389,15 +390,15 @@ impl Rig {
 #[derive(Default)]
 struct CloseOrderDriver(Option<Rig>);
 
-impl Driver for CloseOrderDriver {
+impl ReplayDriver for CloseOrderDriver {
   type State = CloseOrderState;
 
-  fn config() -> Config {
-    Config { state: &["s"], ..Config::default() }
+  fn config() -> ReplayConfig {
+    ReplayConfig::from(Config { state: &["s"], ..Config::default() })
   }
 
-  fn step(&mut self, step: &Step) -> Result {
-    let action = step.action_taken.as_str();
+  fn step(&mut self, step: &dyn StepView) -> Result {
+    let action = step.action_taken();
     if matches!(action, "init" | "initWith") {
       self.0 = Some(Rig::new(pick_bool(step, "threads")?));
       return Ok(());
@@ -415,6 +416,22 @@ impl Driver for CloseOrderDriver {
     }
     rig.state.last_action = String::from(action);
     Ok(())
+  }
+
+  fn observe_state(&self) -> Result<Self::State> {
+    State::from_driver(self)
+  }
+}
+
+impl Driver for CloseOrderDriver {
+  type State = CloseOrderState;
+
+  fn config() -> Config {
+    <Self as ReplayDriver>::config().into()
+  }
+
+  fn step(&mut self, step: &Step) -> Result {
+    ReplayDriver::step(self, step)
   }
 }
 

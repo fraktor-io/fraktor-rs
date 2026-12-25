@@ -43,6 +43,7 @@ use fraktor_actor_kernel::kernel::{
   event::EventClass,
   message::Message,
 };
+use fraktor_testkit_itf::replay::{ReplayDriver, StepView};
 use quint_connect::{Driver, Result, State, Step};
 use serde::Deserialize;
 
@@ -128,7 +129,7 @@ impl Drop for TestActorWatchDriver {
 }
 
 impl TestActorWatchDriver {
-  fn target(&self, step: &Step) -> Result<ActorRef> {
+  fn target(&self, step: &dyn StepView) -> Result<ActorRef> {
     Ok(self.targets[&pick::<i64>(step, "t")?].clone())
   }
 
@@ -181,12 +182,12 @@ impl State<TestActorWatchDriver> for TestActorWatchState {
   }
 }
 
-impl Driver for TestActorWatchDriver {
+impl ReplayDriver for TestActorWatchDriver {
   type State = TestActorWatchState;
 
-  fn step(&mut self, step: &Step) -> Result {
+  fn step(&mut self, step: &dyn StepView) -> Result {
     let test_actor = self.kit.test_actor();
-    match step.action_taken.as_str() {
+    match step.action_taken() {
       | "init" => *self = Self::default(),
       | "send" => test_actor.tell(Asked::Plain(pick(step, "n")?), test_actor.no_sender()),
       | "sendStop" => test_actor.tell(Asked::StopTarget(pick(step, "t")?), test_actor.no_sender()),
@@ -207,6 +208,18 @@ impl Driver for TestActorWatchDriver {
       self.system.run_until_idle();
     }
     Ok(())
+  }
+
+  fn observe_state(&self) -> Result<Self::State> {
+    State::from_driver(self)
+  }
+}
+
+impl Driver for TestActorWatchDriver {
+  type State = TestActorWatchState;
+
+  fn step(&mut self, step: &Step) -> Result {
+    ReplayDriver::step(self, step)
   }
 }
 

@@ -23,6 +23,7 @@ use alloc::{
   string::{String, ToString},
   vec::Vec,
 };
+use fraktor_testkit_itf::replay::{ItfRunner, ReplayConfig, ReplayDriver, ReplayMode, StepView};
 use quint_connect::{
   runner::{run_test, Config, TestConfig},
   Config as DriverConfig, Driver, Result, State, Step,
@@ -326,7 +327,7 @@ impl World {
   }
 
   /// Starts the replay's logger at the step's level, answering as `answer`.
-  fn start_logger(&mut self, step: &Step, answer: Answer) -> Result {
+  fn start_logger(&mut self, step: &dyn StepView, answer: Answer) -> Result {
     let level: Level = pick_enum(step, "level")?;
     self.run_logger_start(level, answer);
     Ok(())
@@ -369,9 +370,9 @@ impl World {
     Ok(())
   }
 
-  fn step(&mut self, step: &Step) -> Result {
+  fn step(&mut self, step: &dyn StepView) -> Result {
     self.start = Outcome::NoStart;
-    match step.action_taken.as_str() {
+    match step.action_taken() {
       | "Subscribe" => {
         let who: Recipient = pick_enum(step, "who")?;
         let channel: Channel = pick_enum(step, "channel")?;
@@ -395,19 +396,35 @@ impl World {
 #[derive(Default)]
 struct SubscriptionDriver(Option<World>);
 
-impl Driver for SubscriptionDriver {
+impl ReplayDriver for SubscriptionDriver {
   type State = Observation;
 
-  fn config() -> DriverConfig {
-    DriverConfig { state: &["observed"], nondet: &["lastAction"] }
+  fn config() -> ReplayConfig {
+    ReplayConfig::from(DriverConfig { state: &["observed"], nondet: &["lastAction"] })
   }
 
-  fn step(&mut self, step: &Step) -> Result {
-    if step.action_taken == "Init" {
+  fn step(&mut self, step: &dyn StepView) -> Result {
+    if step.action_taken() == "Init" {
       self.0 = Some(World::new());
       return Ok(());
     }
     self.0.as_mut().expect("the trace initializes the stream").step(step)
+  }
+
+  fn observe_state(&self) -> Result<Self::State> {
+    State::from_driver(self)
+  }
+}
+
+impl Driver for SubscriptionDriver {
+  type State = Observation;
+
+  fn config() -> DriverConfig {
+    <Self as ReplayDriver>::config().into()
+  }
+
+  fn step(&mut self, step: &Step) -> Result {
+    ReplayDriver::step(self, step)
   }
 }
 
@@ -441,7 +458,14 @@ fn replay(test: &str) {
       seed: SEED.to_string(),
     },
   };
-  run_test(SubscriptionDriver::default(), config).unwrap();
+  {
+    if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+      ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &config, SubscriptionDriver::default())
+    } else {
+      run_test(SubscriptionDriver::default(), config)
+    }
+  }
+  .unwrap();
 }
 
 #[test]

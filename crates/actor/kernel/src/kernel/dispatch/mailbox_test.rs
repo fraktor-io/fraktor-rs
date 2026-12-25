@@ -80,6 +80,7 @@ use core::mem;
 use core::result;
 use fraktor_actor_port::sync::LockFactory;
 use fraktor_actor_port::sync::RawLock;
+use fraktor_testkit_itf::replay::{ItfRunner, ReplayDriver, ReplayMode, StepView};
 use std::boxed;
 use std::env;
 use std::io;
@@ -919,11 +920,11 @@ mod routed_startup_mbt_test {
     }
   }
 
-  impl Driver for StartupDriver {
+  impl ReplayDriver for StartupDriver {
     type State = Snapshot;
 
-    fn step(&mut self, step: &Step) -> Result<()> {
-      match step.action_taken.as_str() {
+    fn step(&mut self, step: &dyn StepView) -> Result<()> {
+      match step.action_taken() {
         | "init" => *self = Self::new(self.mode),
         | "beginSend" => {
           assert!(!self.head.is_started());
@@ -938,24 +939,57 @@ mod routed_startup_mbt_test {
       }
       Ok(())
     }
+
+    fn observe_state(&self) -> Result<Self::State> {
+      State::from_driver(self)
+    }
   }
 
-  fn replay<D: Driver>(driver: D) -> Result<()> {
-    run_test(
-      driver,
-      Config {
-        test_name: "startupHandoffTest".into(),
-        gen_config: RunConfig {
-          spec: "../../crates/actor/kernel/specs/impl/routed_startup_impl.qnt".into(),
-          main: None,
-          init: None,
-          step: None,
-          max_samples: Some(1),
-          max_steps: Some(6),
-          seed: "0x483".into(),
-        },
-      },
-    )
+  impl Driver for StartupDriver {
+    type State = Snapshot;
+
+    fn step(&mut self, step: &Step) -> Result<()> {
+      ReplayDriver::step(self, step)
+    }
+  }
+
+  fn replay<D: Driver + ReplayDriver<State = <D as Driver>::State>>(driver: D) -> Result<()> {
+    {
+      if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+        ItfRunner::replay_config(
+          env!("CARGO_MANIFEST_DIR"),
+          &(Config {
+            test_name: "startupHandoffTest".into(),
+            gen_config: RunConfig {
+              spec: "../../crates/actor/kernel/specs/impl/routed_startup_impl.qnt".into(),
+              main: None,
+              init: None,
+              step: None,
+              max_samples: Some(1),
+              max_steps: Some(6),
+              seed: "0x483".into(),
+            },
+          }),
+          driver,
+        )
+      } else {
+        run_test(
+          driver,
+          Config {
+            test_name: "startupHandoffTest".into(),
+            gen_config: RunConfig {
+              spec: "../../crates/actor/kernel/specs/impl/routed_startup_impl.qnt".into(),
+              main: None,
+              init: None,
+              step: None,
+              max_samples: Some(1),
+              max_steps: Some(6),
+              seed: "0x483".into(),
+            },
+          },
+        )
+      }
+    }
   }
 
   #[test]

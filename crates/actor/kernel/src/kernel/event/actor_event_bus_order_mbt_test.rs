@@ -66,6 +66,7 @@ use alloc::{
 };
 use core::cmp::Ordering;
 
+use fraktor_testkit_itf::replay::{ItfRunner, ReplayDriver, ReplayMode, StepView};
 use quint_connect::{
   runner::{run_test, Config, RunConfig},
   Driver, Result, State, Step,
@@ -340,17 +341,17 @@ impl State<ActorEventBusOrderDriver> for ActorEventBusOrderState {
   }
 }
 
-impl Driver for ActorEventBusOrderDriver {
+impl ReplayDriver for ActorEventBusOrderDriver {
   type State = ActorEventBusOrderState;
 
-  fn step(&mut self, step: &Step) -> Result {
+  fn step(&mut self, step: &dyn StepView) -> Result {
     self.last_senders.clear();
     self.last_unregister_debug.clear();
     self.last_subscribe_accepted = false;
     if let Some(world) = self.world.as_mut() {
       world.clear_debug_log();
     }
-    match step.action_taken.as_str() {
+    match step.action_taken() {
       | "init" => {
         if let Some(old) = self.world.replace(World::new()) {
           old.system.terminate();
@@ -382,6 +383,18 @@ impl Driver for ActorEventBusOrderDriver {
     self.last_unregister_debug = self.world()?.take_unregister_debug();
     self.walks = self.world()?.tables()?;
     Ok(())
+  }
+
+  fn observe_state(&self) -> Result<Self::State> {
+    State::from_driver(self)
+  }
+}
+
+impl Driver for ActorEventBusOrderDriver {
+  type State = ActorEventBusOrderState;
+
+  fn step(&mut self, step: &Step) -> Result {
+    ReplayDriver::step(self, step)
   }
 }
 
@@ -671,7 +684,13 @@ fn rust_rejects_traces_that_publish_in_subscription_order() {
     ActorEventBusOrderDriver::default(),
     Some("bugSubscribe"),
     |model, rust| model.before != rust.before,
-    |observed| run_test(observed, config),
+    |observed| {
+      if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+        ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &config, observed)
+      } else {
+        run_test(observed, config)
+      }
+    },
   )]);
 }
 
@@ -695,7 +714,13 @@ fn rust_rejects_traces_that_keep_the_stopped_subscriber_as_a_classifier() {
     ActorEventBusOrderDriver::default(),
     Some("bugStopKeepsClassifier"),
     |model, rust| model.members != rust.members,
-    |observed| run_test(observed, config),
+    |observed| {
+      if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+        ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &config, observed)
+      } else {
+        run_test(observed, config)
+      }
+    },
   )]);
 }
 
@@ -719,7 +744,13 @@ fn rust_rejects_traces_that_keep_the_watch_until_the_last_pair() {
     ActorEventBusOrderDriver::default(),
     Some("stop"),
     |model, rust| model.members != rust.members,
-    |observed| run_test(observed, config),
+    |observed| {
+      if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+        ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &config, observed)
+      } else {
+        run_test(observed, config)
+      }
+    },
   )]);
 }
 
@@ -743,7 +774,13 @@ fn rust_rejects_traces_that_keep_the_subscriber_in_a_classifier_after_unsubscrib
     ActorEventBusOrderDriver::default(),
     Some("bugUnsubscribeAllKeepsClassifier"),
     |model, rust| model.members != rust.members,
-    |observed| run_test(observed, config),
+    |observed| {
+      if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+        ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &config, observed)
+      } else {
+        run_test(observed, config)
+      }
+    },
   )]);
 }
 
@@ -767,7 +804,13 @@ fn rust_rejects_traces_that_publish_from_the_subscriber() {
     ActorEventBusOrderDriver::default(),
     Some("bugPublishFromSubscriber"),
     |model, rust| model.last_senders != rust.last_senders,
-    |observed| run_test(observed, config),
+    |observed| {
+      if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+        ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &config, observed)
+      } else {
+        run_test(observed, config)
+      }
+    },
   )]);
 }
 
@@ -791,7 +834,13 @@ fn rust_rejects_traces_that_defer_unregister_debug_until_the_last_pair() {
     ActorEventBusOrderDriver::default(),
     Some("bugUnsubscribeDefersDebug"),
     |model, rust| model.last_unregister_debug != rust.last_unregister_debug,
-    |observed| run_test(observed, config),
+    |observed| {
+      if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+        ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &config, observed)
+      } else {
+        run_test(observed, config)
+      }
+    },
   )]);
 }
 
@@ -815,6 +864,12 @@ fn rust_rejects_traces_that_subscribe_to_a_self_subscribed_classifier() {
     ActorEventBusOrderDriver::default(),
     Some("bugSubscribeSelfSubscribed"),
     |model, rust| model.last_subscribe_accepted != rust.last_subscribe_accepted || model.members != rust.members,
-    |observed| run_test(observed, config),
+    |observed| {
+      if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+        ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &config, observed)
+      } else {
+        run_test(observed, config)
+      }
+    },
   )]);
 }

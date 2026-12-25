@@ -56,6 +56,7 @@ use std::thread;
 use std::thread_local;
 
 use fraktor_actor_port::sync::{LockFactory, RawLock};
+use fraktor_testkit_itf::replay::{ReplayDriver, StepView};
 use quint_connect::{Driver, Result, State, Step};
 use serde::Deserialize;
 
@@ -268,7 +269,7 @@ struct Start {
 }
 
 impl Start {
-  fn picked(step: &Step) -> Result<Self> {
+  fn picked(step: &dyn StepView) -> Result<Self> {
     let older = pick_value(step, "older")?;
     Ok(Self {
       pairs: pick_value(step, "pairs")?,
@@ -600,11 +601,11 @@ impl State<SwapDriver> for SwapState {
   }
 }
 
-impl Driver for SwapDriver {
+impl ReplayDriver for SwapDriver {
   type State = SwapState;
 
-  fn step(&mut self, step: &Step) -> Result {
-    let action = step.action_taken.as_str();
+  fn step(&mut self, step: &dyn StepView) -> Result {
+    let action = step.action_taken();
     if action == "init" {
       *self = Self::starting_with(self.version, Rc::clone(&self.reached), &Start::picked(step)?);
       return Ok(());
@@ -630,6 +631,18 @@ impl Driver for SwapDriver {
     self.observe(Some(&name))?;
     self.remember(action, &name);
     Ok(())
+  }
+
+  fn observe_state(&self) -> Result<Self::State> {
+    State::from_driver(self)
+  }
+}
+
+impl Driver for SwapDriver {
+  type State = SwapState;
+
+  fn step(&mut self, step: &Step) -> Result {
+    ReplayDriver::step(self, step)
   }
 }
 

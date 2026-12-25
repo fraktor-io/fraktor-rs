@@ -23,6 +23,7 @@ use alloc::format;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 
+use fraktor_testkit_itf::replay::{ItfRunner, ReplayConfig, ReplayDriver, ReplayMode, StepView};
 use quint_connect::{
   runner::{run_test, Config as TestRunner, TestConfig},
   Config, Driver, Result, State, Step,
@@ -195,21 +196,37 @@ struct WatchState {
 #[derive(Default)]
 struct WatchWithDriver(Option<Fixture>);
 
-impl Driver for WatchWithDriver {
+impl ReplayDriver for WatchWithDriver {
   type State = WatchState;
 
-  fn config() -> Config {
-    Config { state: &["s"], nondet: &["lastAction"] }
+  fn config() -> ReplayConfig {
+    ReplayConfig::from(Config { state: &["s"], nondet: &["lastAction"] })
   }
 
-  fn step(&mut self, step: &Step) -> Result {
-    if step.action_taken == "Init" {
+  fn step(&mut self, step: &dyn StepView) -> Result {
+    if step.action_taken() == "Init" {
       self.0 = None;
       self.0 = Some(Fixture::start()?);
       return Ok(());
     }
     let fixture = self.0.as_mut().ok_or_else(|| IllegalStateException::new("trace has not started".into()))?;
-    fixture.step(&step.action_taken)
+    fixture.step(step.action_taken())
+  }
+
+  fn observe_state(&self) -> Result<Self::State> {
+    State::from_driver(self)
+  }
+}
+
+impl Driver for WatchWithDriver {
+  type State = WatchState;
+
+  fn config() -> Config {
+    <Self as ReplayDriver>::config().into()
+  }
+
+  fn step(&mut self, step: &Step) -> Result {
+    ReplayDriver::step(self, step)
   }
 }
 
@@ -244,7 +261,13 @@ fn run_config(run: &str) -> TestRunner<TestConfig> {
 fn a_second_watch_keeps_an_equal_registration_and_fails_on_another_mbt() {
   let mut failures = Vec::new();
   for run in RUNS {
-    if let Err(error) = run_test(WatchWithDriver::default(), run_config(run)) {
+    if let Err(error) = {
+      if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+        ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &(run_config(run)), WatchWithDriver::default())
+      } else {
+        run_test(WatchWithDriver::default(), run_config(run))
+      }
+    } {
       failures.push(format!("{run}: {error:#}"));
     }
   }
@@ -285,6 +308,12 @@ fn a_second_watch_rejects_each_mutant_of_its_comparison() {
     WatchWithDriver::default(),
     Some("WatchWithSecond"),
     differs,
-    |observed| run_test(observed, run_config(control)),
+    |observed| {
+      if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+        ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &(run_config(control)), observed)
+      } else {
+        run_test(observed, run_config(control))
+      }
+    },
   )]);
 }

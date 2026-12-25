@@ -41,6 +41,7 @@ use std::env;
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::sync::{Mutex, OnceLock};
 
+use fraktor_testkit_itf::replay::{ItfRunner, ReplayConfig, ReplayDriver, ReplayMode, StepView};
 use quint_connect::{runner::run_test, Config, Driver, Result, State, Step};
 use serde::{Deserialize, Deserializer};
 
@@ -595,15 +596,15 @@ impl State<MoveDriver> for MoveState {
   }
 }
 
-impl Driver for MoveDriver {
+impl ReplayDriver for MoveDriver {
   type State = MoveState;
 
-  fn config() -> Config {
-    Config { state: &[], nondet: &["lastAction"] }
+  fn config() -> ReplayConfig {
+    ReplayConfig::from(Config { state: &[], nondet: &["lastAction"] })
   }
 
-  fn step(&mut self, step: &Step) -> Result {
-    match step.action_taken.as_str() {
+  fn step(&mut self, step: &dyn StepView) -> Result {
+    match step.action_taken() {
       | "Init" => {
         let reached = Arc::clone(&self.reached);
         *self = Self { reached, ..Self::default() };
@@ -624,6 +625,22 @@ impl Driver for MoveDriver {
     }
     Ok(())
   }
+
+  fn observe_state(&self) -> Result<Self::State> {
+    State::from_driver(self)
+  }
+}
+
+impl Driver for MoveDriver {
+  type State = MoveState;
+
+  fn config() -> Config {
+    <Self as ReplayDriver>::config().into()
+  }
+
+  fn step(&mut self, step: &Step) -> Result {
+    ReplayDriver::step(self, step)
+  }
 }
 
 #[test]
@@ -638,7 +655,18 @@ fn unstarted_queue_mbt() {
       "aCloseBeforeTheMoveLeavesNothingTest",
       "aMoveThatBeginsDuringTheCloseTest",
     ] {
-      run_test(MoveDriver::default(), named_mbt_config(SPEC, run, SEED)).unwrap_or_else(|err| panic!("{run}: {err:#}"));
+      {
+        if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+          ItfRunner::replay_config(
+            env!("CARGO_MANIFEST_DIR"),
+            &(named_mbt_config(SPEC, run, SEED)),
+            MoveDriver::default(),
+          )
+        } else {
+          run_test(MoveDriver::default(), named_mbt_config(SPEC, run, SEED))
+        }
+      }
+      .unwrap_or_else(|err| panic!("{run}: {err:#}"));
     }
     let driver = MoveDriver::default();
     let reached = Arc::clone(&driver.reached);
@@ -704,7 +732,11 @@ fn unstarted_queue_mbt_rejects_each_mutant() {
     ];
     assert_all_rejected(controls.iter().map(|(control, at)| {
       rejected_as_named(control.name, MoveDriver::default(), Some(*at), control.differs, |driver| {
-        run_test(driver, named_mbt_config(SPEC, control.name, SEED))
+        if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+          ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &(named_mbt_config(SPEC, control.name, SEED)), driver)
+        } else {
+          run_test(driver, named_mbt_config(SPEC, control.name, SEED))
+        }
       })
     }));
     assert_rejects_mutants_at_with_start(
@@ -712,7 +744,7 @@ fn unstarted_queue_mbt_rejects_each_mutant() {
       SPEC,
       (SEED, SAMPLES, STEPS),
       &controls,
-      |step| step.action_taken == "Init",
+      |step| step.action_taken() == "Init",
       MoveDriver::default,
     );
   });

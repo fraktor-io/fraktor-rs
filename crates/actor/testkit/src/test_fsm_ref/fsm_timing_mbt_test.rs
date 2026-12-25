@@ -68,6 +68,7 @@ use fraktor_actor_kernel::kernel::actor::test_support::fsm::{FsmControl, FsmHand
 use fraktor_actor_kernel::kernel::actor::{Actor, ActorContext, Kill, Props};
 use fraktor_actor_kernel::kernel::event::EventClass;
 use fraktor_actor_kernel::kernel::message::Message;
+use fraktor_testkit_itf::replay::{ReplayConfig, ReplayDriver, StepView};
 use quint_connect::{Config, Driver, Result, State, Step};
 use serde::Deserialize;
 
@@ -193,7 +194,7 @@ struct Answer {
 }
 
 impl Answer {
-  fn picked(step: &Step) -> Result<Self> {
+  fn picked(step: &dyn StepView) -> Result<Self> {
     Ok(Self { kind: pick(step, "kind")?, target: pick(step, "target")?, timeout: pick(step, "ov")? })
   }
 
@@ -490,8 +491,8 @@ struct Replay {
 
 /// The name of an action. A command of `fsm_timing_replay` starts with a
 /// capital.
-fn action_of(step: &Step) -> String {
-  let (first, rest) = step.action_taken.split_at(1);
+fn action_of(step: &dyn StepView) -> String {
+  let (first, rest) = step.action_taken().split_at(1);
   first.to_lowercase() + rest
 }
 
@@ -502,7 +503,7 @@ impl Replay {
     self.world = Some(World::new(initial, self.threads.as_ref()));
   }
 
-  fn play(&mut self, step: &Step) -> Result {
+  fn play(&mut self, step: &dyn StepView) -> Result {
     let action = action_of(step);
     self.dispatches_unhandled = action == "receiveUnhandled";
     match action.as_str() {
@@ -534,7 +535,7 @@ impl Replay {
 
 /// Takes one step after the first, and returns the answer of the state function
 /// that the step has picked.
-fn act(world: &mut World, action: &str, step: &Step) -> Result<Option<Answer>> {
+fn act(world: &mut World, action: &str, step: &dyn StepView) -> Result<Option<Answer>> {
   let answer = || Answer::picked(step);
   let name = || pick::<String>(step, "name");
   match action {
@@ -571,11 +572,23 @@ fn act(world: &mut World, action: &str, step: &Step) -> Result<Option<Answer>> {
   Ok(None)
 }
 
+impl ReplayDriver for Replay {
+  type State = Seen;
+
+  fn step(&mut self, step: &dyn StepView) -> Result {
+    self.play(step)
+  }
+
+  fn observe_state(&self) -> Result<Self::State> {
+    State::from_driver(self)
+  }
+}
+
 impl Driver for Replay {
   type State = Seen;
 
   fn step(&mut self, step: &Step) -> Result {
-    self.play(step)
+    ReplayDriver::step(self, step)
   }
 }
 
@@ -590,15 +603,31 @@ impl State<Replay> for Seen {
 #[derive(Default)]
 struct NamedRun(Replay);
 
+impl ReplayDriver for NamedRun {
+  type State = Seen;
+
+  fn config() -> ReplayConfig {
+    ReplayConfig::from(Config { state: &[], nondet: &["command"] })
+  }
+
+  fn step(&mut self, step: &dyn StepView) -> Result {
+    self.0.play(step)
+  }
+
+  fn observe_state(&self) -> Result<Self::State> {
+    State::from_driver(self)
+  }
+}
+
 impl Driver for NamedRun {
   type State = Seen;
 
   fn config() -> Config {
-    Config { state: &[], nondet: &["command"] }
+    <Self as ReplayDriver>::config().into()
   }
 
   fn step(&mut self, step: &Step) -> Result {
-    self.0.play(step)
+    ReplayDriver::step(self, step)
   }
 }
 

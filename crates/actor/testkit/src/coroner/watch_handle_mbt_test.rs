@@ -44,6 +44,7 @@ use std::{
   thread::JoinHandle,
 };
 
+use fraktor_testkit_itf::replay::{ReplayDriver, StepView};
 use quint_connect::{Driver, Result, State, Step};
 use serde::Deserialize;
 
@@ -212,11 +213,11 @@ impl State<WatchHandleDriver> for WatchHandleState {
   }
 }
 
-impl Driver for WatchHandleDriver {
+impl ReplayDriver for WatchHandleDriver {
   type State = WatchHandleState;
 
-  fn step(&mut self, step: &Step) -> Result {
-    match step.action_taken.as_str() {
+  fn step(&mut self, step: &dyn StepView) -> Result {
+    match step.action_taken() {
       // When a trace ends in a deadlock, quint 0.32 names its initial state
       // after the step action instead of `init`.
       | "init" | "step" => {
@@ -238,6 +239,18 @@ impl Driver for WatchHandleDriver {
     }
     Ok(())
   }
+
+  fn observe_state(&self) -> Result<Self::State> {
+    State::from_driver(self)
+  }
+}
+
+impl Driver for WatchHandleDriver {
+  type State = WatchHandleState;
+
+  fn step(&mut self, step: &Step) -> Result {
+    ReplayDriver::step(self, step)
+  }
 }
 
 #[test]
@@ -256,7 +269,7 @@ fn rust_rejects_traces_whose_cancel_overrides_the_outcome() {
     "watch_handle_cancel_overrides",
     WatchHandleDriver::default(),
     |model, rust| model.outcome != rust.outcome,
-    |step| matches!(step.action_taken.as_str(), "init" | "step"),
+    |step| matches!(step.action_taken(), "init" | "step"),
     Some(SAMPLES),
     |observed| run_mbt("watch_handle_cancel_overrides", mutant.spec(), SEED, SAMPLES, STEPS, observed),
   );

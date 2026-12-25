@@ -21,6 +21,7 @@ use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
 use fraktor_actor_kernel::kernel::actor::dead_letter::DeadLetter;
 use fraktor_actor_kernel::kernel::actor::logging;
 use fraktor_actor_kernel::kernel::event::EventClass;
+use fraktor_testkit_itf::replay::{ReplayDriver, StepView};
 use quint_connect::{Driver, Result, State, Step};
 use serde::Deserialize;
 
@@ -261,11 +262,11 @@ impl State<SubscriptionDriver> for SubscriptionState {
   }
 }
 
-impl Driver for SubscriptionDriver {
+impl ReplayDriver for SubscriptionDriver {
   type State = SubscriptionState;
 
-  fn step(&mut self, step: &Step) -> Result {
-    match step.action_taken.as_str() {
+  fn step(&mut self, step: &dyn StepView) -> Result {
+    match step.action_taken() {
       | "init" => self.world = None,
       | "start" => self.world = Some(World::new()),
       | action => {
@@ -293,6 +294,18 @@ impl Driver for SubscriptionDriver {
       },
     }
     Ok(())
+  }
+
+  fn observe_state(&self) -> Result<Self::State> {
+    State::from_driver(self)
+  }
+}
+
+impl Driver for SubscriptionDriver {
+  type State = SubscriptionState;
+
+  fn step(&mut self, step: &Step) -> Result {
+    ReplayDriver::step(self, step)
   }
 }
 

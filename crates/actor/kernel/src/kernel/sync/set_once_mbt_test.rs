@@ -40,6 +40,7 @@ use std::panic::{self, AssertUnwindSafe};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::thread;
 
+use fraktor_testkit_itf::replay::{ReplayDriver, StepView};
 use quint_connect::{Driver, Result, State, Step};
 use serde::Deserialize;
 
@@ -303,12 +304,12 @@ impl State<SetOnceDriver> for SetOnceState {
   }
 }
 
-impl Driver for SetOnceDriver {
+impl ReplayDriver for SetOnceDriver {
   type State = SetOnceState;
 
-  fn step(&mut self, step: &Step) -> Result {
+  fn step(&mut self, step: &dyn StepView) -> Result {
     let c = || pick_value::<String>(step, "c");
-    match step.action_taken.as_str() {
+    match step.action_taken() {
       | "init" => {
         let reached = Arc::clone(&self.reached);
         *self = Self { reached, ..Self::default() };
@@ -332,6 +333,18 @@ impl Driver for SetOnceDriver {
       | action => return Err(mismatch(format!("unexpected action `{action}`")).into()),
     }
     Ok(())
+  }
+
+  fn observe_state(&self) -> Result<Self::State> {
+    State::from_driver(self)
+  }
+}
+
+impl Driver for SetOnceDriver {
+  type State = SetOnceState;
+
+  fn step(&mut self, step: &Step) -> Result {
+    ReplayDriver::step(self, step)
   }
 }
 

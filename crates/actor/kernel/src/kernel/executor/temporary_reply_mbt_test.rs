@@ -20,6 +20,7 @@
 use alloc::{boxed::Box, format, string::ToString, vec, vec::Vec};
 use core::time::Duration;
 
+use fraktor_testkit_itf::replay::{ItfRunner, ReplayConfig, ReplayDriver, ReplayMode, StepView};
 use quint_connect::{
   runner::{run_test, Config as TestRunner, TestConfig},
   Config, Driver, Result, State, Step,
@@ -534,8 +535,8 @@ impl GatherFixture {
     Ok(())
   }
 
-  fn step(&mut self, step: &Step) -> Result {
-    match step.action_taken.as_str() {
+  fn step(&mut self, step: &dyn StepView) -> Result {
+    match step.action_taken() {
       | "Advance" => {
         *self.clock.0.lock() = Duration::from_secs(pick_i64(step, "reading")?.try_into()?);
       },
@@ -706,15 +707,15 @@ enum Fixture {
 #[derive(Default)]
 struct ReplyDriver(Option<Fixture>);
 
-impl Driver for ReplyDriver {
+impl ReplayDriver for ReplyDriver {
   type State = ReplyState;
 
-  fn config() -> Config {
-    Config { state: &["s"], nondet: &["lastAction"] }
+  fn config() -> ReplayConfig {
+    ReplayConfig::from(Config { state: &["s"], nondet: &["lastAction"] })
   }
 
-  fn step(&mut self, step: &Step) -> Result {
-    let routees = match step.action_taken.as_str() {
+  fn step(&mut self, step: &dyn StepView) -> Result {
+    let routees = match step.action_taken() {
       | "StartAsk" => {
         self.0 = Some(Fixture::Ask(Box::new(AskFixture::start()?)));
         return Ok(());
@@ -730,7 +731,7 @@ impl Driver for ReplyDriver {
       },
       | _ => {
         return match self.0.as_mut() {
-          | Some(Fixture::Ask(fixture)) => fixture.step(&step.action_taken),
+          | Some(Fixture::Ask(fixture)) => fixture.step(step.action_taken()),
           | Some(Fixture::Gather(fixture)) => fixture.step(step),
           | None => Err(IllegalStateException::new("trace has not started".into()).into()),
         };
@@ -738,6 +739,22 @@ impl Driver for ReplyDriver {
     };
     self.0 = Some(Fixture::Gather(Box::new(GatherFixture::start(routees)?)));
     Ok(())
+  }
+
+  fn observe_state(&self) -> Result<Self::State> {
+    State::from_driver(self)
+  }
+}
+
+impl Driver for ReplyDriver {
+  type State = ReplyState;
+
+  fn config() -> Config {
+    <Self as ReplayDriver>::config().into()
+  }
+
+  fn step(&mut self, step: &Step) -> Result {
+    ReplayDriver::step(self, step)
   }
 }
 
@@ -768,7 +785,13 @@ fn replay(tests: &[&str]) {
         seed: SEED.to_string(),
       },
     };
-    if let Err(error) = run_test(ReplyDriver::default(), config) {
+    if let Err(error) = {
+      if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+        ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &config, ReplyDriver::default())
+      } else {
+        run_test(ReplyDriver::default(), config)
+      }
+    } {
       panic!("{test}: {error:#}");
     }
   }

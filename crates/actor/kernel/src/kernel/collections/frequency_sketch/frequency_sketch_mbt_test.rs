@@ -20,6 +20,7 @@
 
 use alloc::{collections::BTreeMap, format, string::String, vec::Vec};
 
+use fraktor_testkit_itf::replay::{ReplayDriver, StepView};
 use quint_connect::{Driver, Result, State, Step};
 use serde::Deserialize;
 
@@ -107,8 +108,8 @@ impl CounterMatrixCore {
     Self { shape, matrix: shape.build_matrix(), place: BTreeMap::new() }
   }
 
-  fn apply_step(&mut self, step: &Step) -> Result {
-    match step.action_taken.as_str() {
+  fn apply_step(&mut self, step: &dyn StepView) -> Result {
+    match step.action_taken() {
       | "init" => {
         let place: BTreeMap<(i64, i64), i64> = pick_value(step, "p")?;
         self.matrix = self.shape.build_matrix();
@@ -197,11 +198,23 @@ impl State<NarrowDriver> for NarrowState {
   }
 }
 
+impl ReplayDriver for NarrowDriver {
+  type State = NarrowState;
+
+  fn step(&mut self, step: &dyn StepView) -> Result {
+    self.0.apply_step(step)
+  }
+
+  fn observe_state(&self) -> Result<Self::State> {
+    State::from_driver(self)
+  }
+}
+
 impl Driver for NarrowDriver {
   type State = NarrowState;
 
   fn step(&mut self, step: &Step) -> Result {
-    self.0.apply_step(step)
+    ReplayDriver::step(self, step)
   }
 }
 
@@ -220,11 +233,23 @@ impl State<WideDriver> for WideState {
   }
 }
 
+impl ReplayDriver for WideDriver {
+  type State = WideState;
+
+  fn step(&mut self, step: &dyn StepView) -> Result {
+    self.0.apply_step(step)
+  }
+
+  fn observe_state(&self) -> Result<Self::State> {
+    State::from_driver(self)
+  }
+}
+
 impl Driver for WideDriver {
   type State = WideState;
 
   fn step(&mut self, step: &Step) -> Result {
-    self.0.apply_step(step)
+    ReplayDriver::step(self, step)
   }
 }
 

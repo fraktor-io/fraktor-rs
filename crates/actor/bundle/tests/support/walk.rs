@@ -27,7 +27,7 @@ use std::sync::{Condvar, Mutex};
 use std::time::Duration;
 
 use fraktor_testkit::test_kit_extension::TestTimeFactor;
-use quint_connect::Step;
+use fraktor_testkit_itf::replay::StepView;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Deserializer};
 
@@ -186,7 +186,7 @@ impl<S: Seen> PartialEq for Compared<S> {
 }
 
 /// The value that `step` has picked for `name`.
-pub(crate) fn pick<T: DeserializeOwned>(step: &Step, name: &str) -> T {
-  let value = step.nondet_picks.get(name).unwrap_or_else(|| panic!("{} has no `{name}`", step.action_taken));
+pub(crate) fn pick<T: DeserializeOwned>(step: &dyn StepView, name: &str) -> T {
+  let value = step.nondet_pick(name).unwrap_or_else(|| panic!("{} has no `{name}`", step.action_taken()));
   T::deserialize(value.clone()).expect("a value of the model")
 }

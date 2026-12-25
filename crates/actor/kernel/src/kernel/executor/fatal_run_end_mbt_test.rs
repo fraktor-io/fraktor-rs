@@ -32,6 +32,7 @@
 
 use alloc::{boxed::Box, format, string::ToString, vec, vec::Vec};
 
+use fraktor_testkit_itf::replay::{ItfRunner, ReplayDriver, ReplayMode, StepView};
 use quint_connect::runner::{run_test, Config, RunConfig};
 use quint_connect::{Driver, Result as MbtResult, State, Step};
 use serde::Deserialize;
@@ -485,23 +486,23 @@ impl State<RunEndDriver> for RunEndState {
   }
 }
 
-fn starts_trace(step: &Step) -> bool {
-  step.action_taken == "init" || Path::started_by(&step.action_taken).is_some()
+fn starts_trace(step: &dyn StepView) -> bool {
+  step.action_taken() == "init" || Path::started_by(step.action_taken()).is_some()
 }
 
-impl Driver for RunEndDriver {
+impl ReplayDriver for RunEndDriver {
   type State = RunEndState;
 
-  fn step(&mut self, step: &Step) -> MbtResult {
+  fn step(&mut self, step: &dyn StepView) -> MbtResult {
     if starts_trace(step) {
-      if Path::started_by(&step.action_taken).is_some_and(|path| path != self.path) {
+      if Path::started_by(step.action_taken()).is_some_and(|path| path != self.path) {
         return Err(io::Error::other(format!("the driver replays {:?} only", self.path)).into());
       }
       self.bench = Some(Bench::new(self.path));
       return Ok(());
     }
     let bench = self.bench.as_mut().ok_or_else(|| io::Error::other("the trace starts with a path"))?;
-    match step.action_taken.as_str() {
+    match step.action_taken() {
       | "releaseMailbox" | "requestEnd" | "mutantRequestsBeforeRelease" | "mutantInnerRunEndsSystem" => {
         bench.advance();
       },
@@ -526,6 +527,18 @@ impl Driver for RunEndDriver {
     }
     Ok(())
   }
+
+  fn observe_state(&self) -> MbtResult<Self::State> {
+    State::from_driver(self)
+  }
+}
+
+impl Driver for RunEndDriver {
+  type State = RunEndState;
+
+  fn step(&mut self, step: &Step) -> MbtResult {
+    ReplayDriver::step(self, step)
+  }
 }
 
 /// The walks from `path` that take the steps of the action `step`.
@@ -548,7 +561,7 @@ fn fatal_run_end_matches_quint_spec() {
   let failures: Vec<_> = [Path::CallerDrive, Path::PoolTicket, Path::SenderThread]
     .into_iter()
     .filter_map(|path| {
-      run_test(RunEndDriver::new(path), walks(path, "step")).err().map(|error| format!("{path:?}: {error:#}"))
+      { if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache { ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &(walks(path, "step")), RunEndDriver::new(path)) } else { run_test(RunEndDriver::new(path), walks(path, "step")) } }.err().map(|error| format!("{path:?}: {error:#}"))
     })
     .collect();
   assert!(failures.is_empty(), "the system leaves the model: {failures:#?}");
@@ -590,7 +603,7 @@ fn fatal_run_end_rejects_each_mutant() {
   assert_all_rejected(mutants.map(|(path, mutant, differs)| {
     let (name, at) = (format!("{mutant} on {path:?}"), format!("mutant{mutant}"));
     rejected_as_named_with_start(&name, RunEndDriver::new(path), Some(&at), differs, starts_trace, Some(1), |driver| {
-      run_test(driver, walks(path, &format!("stepMutant{mutant}")))
+      { if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache { ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &(walks(path, &format!("stepMutant{mutant}"))), driver) } else { run_test(driver, walks(path, &format!("stepMutant{mutant}"))) } }
     })
   }));
 }

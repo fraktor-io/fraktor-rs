@@ -30,6 +30,7 @@ use fraktor_actor_typed::{
   behavior::{Behavior, Behaviors},
   delivery::{Confirmed, ConsumerController, Delivery, ProducerController, RequestNext},
 };
+use fraktor_testkit_itf::replay::{ItfRunner, ReplayDriver, ReplayMode, StepView};
 use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, test_probe::TestProbe};
 use quint_connect::{
   runner::{run_test, Config, RunConfig},
@@ -272,15 +273,27 @@ struct Replay {
   divergence: Mismatch,
 }
 
+impl ReplayDriver for Replay {
+  type State = Snapshot;
+
+  fn step(&mut self, step: &dyn StepView) -> Result {
+    if step.action_taken() == "init" {
+      self.session = Some(Rc::new(RefCell::new(Session::start(Rc::clone(&self.divergence)))));
+      return Ok(());
+    }
+    self.session.as_ref().expect("init is the first action").borrow_mut().apply(step.action_taken())
+  }
+
+  fn observe_state(&self) -> Result<Self::State> {
+    State::from_driver(self)
+  }
+}
+
 impl Driver for Replay {
   type State = Snapshot;
 
   fn step(&mut self, step: &Step) -> Result {
-    if step.action_taken == "init" {
-      self.session = Some(Rc::new(RefCell::new(Session::start(Rc::clone(&self.divergence)))));
-      return Ok(());
-    }
-    self.session.as_ref().expect("init is the first action").borrow_mut().apply(&step.action_taken)
+    ReplayDriver::step(self, step)
   }
 }
 
@@ -300,7 +313,17 @@ fn run_mbt(test_name: &str, spec: &str, seed: &str, steps: usize, driver: Replay
     max_steps: Some(steps),
     seed: seed.to_owned(),
   };
-  run_test(driver, Config { test_name: test_name.to_owned(), gen_config })
+  {
+    if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+      ItfRunner::replay_config(
+        env!("CARGO_MANIFEST_DIR"),
+        &(Config { test_name: test_name.to_owned(), gen_config }),
+        driver,
+      )
+    } else {
+      run_test(driver, Config { test_name: test_name.to_owned(), gen_config })
+    }
+  }
 }
 
 fn assert_rejects_mutants(spec: &str, from: &str, to: &str, seed: &str, steps: usize, driver: Replay) -> Result {

@@ -29,6 +29,7 @@ use std::env;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
+use fraktor_testkit_itf::replay::{ItfRunner, ReplayConfig, ReplayDriver, ReplayMode, StepView};
 use quint_connect::{
   runner::{run_test, Config, RunConfig},
   Config as DriverConfig, Driver, Result, State, Step,
@@ -125,17 +126,22 @@ impl QueueDriver {
   }
 }
 
-fn pick(step: &Step, name: &str) -> u64 {
-  let pick = step.nondet_picks.get(name).unwrap_or_else(|| panic!("{} picks no {name}", step.action_taken));
+fn pick(step: &dyn StepView, name: &str) -> u64 {
+  let pick = step.nondet_pick(name).unwrap_or_else(|| panic!("{} picks no {name}", step.action_taken()));
   u64::deserialize(pick.clone()).expect("a pick that is a number")
 }
 
-impl Driver for QueueDriver {
+impl ReplayDriver for QueueDriver {
   type State = Observed;
 
-  fn step(&mut self, step: &Step) -> Result {
-    self.watch.borrow_mut().action.clone_from(&step.action_taken);
-    match step.action_taken.as_str() {
+  fn config() -> ReplayConfig {
+    ReplayConfig::from(DriverConfig { state: &["s"], ..DriverConfig::default() })
+  }
+
+  fn step(&mut self, step: &dyn StepView) -> Result {
+    self.watch.borrow_mut().action.clear();
+    self.watch.borrow_mut().action.push_str(step.action_taken());
+    match step.action_taken() {
       | "init" => *self = Self::new(Rc::clone(&self.watch)),
       | "push" | "pushWithoutWake" | "pushAlwaysWakes" => {
         let at = self.instant(self.now + pick(step, "delay"));
@@ -156,8 +162,20 @@ impl Driver for QueueDriver {
     Ok(())
   }
 
+  fn observe_state(&self) -> Result<Self::State> {
+    State::from_driver(self)
+  }
+}
+
+impl Driver for QueueDriver {
+  type State = Observed;
+
   fn config() -> DriverConfig {
-    DriverConfig { state: &["s"], ..DriverConfig::default() }
+    <Self as ReplayDriver>::config().into()
+  }
+
+  fn step(&mut self, step: &Step) -> Result {
+    ReplayDriver::step(self, step)
   }
 }
 
@@ -196,7 +214,13 @@ fn replay(step: &str) -> (Result, Option<(String, Observed, Observed)>) {
       seed,
     },
   };
-  let verdict = run_test(QueueDriver::new(Rc::clone(&watch)), config);
+  let verdict = {
+    if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+      ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &config, QueueDriver::new(Rc::clone(&watch)))
+    } else {
+      run_test(QueueDriver::new(Rc::clone(&watch)), config)
+    }
+  };
   let difference = watch.borrow_mut().difference.take();
   (verdict, difference)
 }

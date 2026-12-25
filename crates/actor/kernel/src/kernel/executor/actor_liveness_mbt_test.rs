@@ -51,6 +51,7 @@ use std::thread_local;
 use fraktor_actor_kernel_domain::actor::Address;
 use fraktor_actor_port::supervision::{FailureCatcher, RunOutcome};
 use fraktor_actor_port::sync::LockFactory;
+use fraktor_testkit_itf::replay::{ReplayDriver, StepView};
 use quint_connect::{Driver, Result, State, Step};
 use serde::Deserialize;
 
@@ -393,11 +394,11 @@ impl State<LivenessDriver> for LivenessState {
   }
 }
 
-impl Driver for LivenessDriver {
+impl ReplayDriver for LivenessDriver {
   type State = LivenessState;
 
-  fn step(&mut self, step: &Step) -> Result {
-    let action = step.action_taken.as_str();
+  fn step(&mut self, step: &dyn StepView) -> Result {
+    let action = step.action_taken();
     let before = self.place();
     match action {
       | "init" => {
@@ -415,6 +416,18 @@ impl Driver for LivenessDriver {
     }
     self.reached.borrow_mut().insert((action.to_string(), before, self.place()));
     Ok(())
+  }
+
+  fn observe_state(&self) -> Result<Self::State> {
+    State::from_driver(self)
+  }
+}
+
+impl Driver for LivenessDriver {
+  type State = LivenessState;
+
+  fn step(&mut self, step: &Step) -> Result {
+    ReplayDriver::step(self, step)
   }
 }
 

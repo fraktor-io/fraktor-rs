@@ -29,6 +29,7 @@ use std::sync::Arc;
 use std::time::Duration;
 use std::{env, io, result, thread};
 
+use fraktor_testkit_itf::replay::{ItfRunner, ReplayConfig, ReplayDriver, ReplayMode, StepView};
 use quint_connect::runner::{run_test, Config, RunConfig};
 use quint_connect::{Config as DriverConfig, Driver, Result, State, Step};
 use serde::{Deserialize, Deserializer};
@@ -188,11 +189,15 @@ impl State<SeedDriver> for Watched {
   }
 }
 
-impl Driver for SeedDriver {
+impl ReplayDriver for SeedDriver {
   type State = Watched;
 
-  fn step(&mut self, step: &Step) -> Result {
-    let action = step.action_taken.as_str();
+  fn config() -> ReplayConfig {
+    ReplayConfig::from(DriverConfig { state: &["s"], ..DriverConfig::default() })
+  }
+
+  fn step(&mut self, step: &dyn StepView) -> Result {
+    let action = step.action_taken();
     let mut watch = self.watch.borrow_mut();
     action.clone_into(&mut watch.action);
     if action.starts_with("start") {
@@ -203,14 +208,26 @@ impl Driver for SeedDriver {
     if watch.diverged {
       return Ok(());
     }
-    let caller = step.nondet_picks.get("c").ok_or_else(|| io::Error::other(format!("{action} names no caller")))?;
+    let caller = step.nondet_pick("c").ok_or_else(|| io::Error::other(format!("{action} names no caller")))?;
     self.replay.apply(action, usize::deserialize(caller.clone())?)?;
     watch.seeded_at_once += usize::from(action == "finish" && self.replay.observe().seeds > 1);
     Ok(())
   }
 
+  fn observe_state(&self) -> Result<Self::State> {
+    State::from_driver(self)
+  }
+}
+
+impl Driver for SeedDriver {
+  type State = Watched;
+
   fn config() -> DriverConfig {
-    DriverConfig { state: &["s"], ..DriverConfig::default() }
+    <Self as ReplayDriver>::config().into()
+  }
+
+  fn step(&mut self, step: &Step) -> Result {
+    ReplayDriver::step(self, step)
   }
 }
 
@@ -231,7 +248,14 @@ fn replay(init: &str) -> Watch {
       seed,
     },
   };
-  run_test(driver, config).unwrap_or_else(|error| panic!("{init} stopped the replay: {error:#}"));
+  {
+    if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+      ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &config, driver)
+    } else {
+      run_test(driver, config)
+    }
+  }
+  .unwrap_or_else(|error| panic!("{init} stopped the replay: {error:#}"));
   let watch = watch.take();
   assert!(watch.walks > 1, "{init} replayed {} walks", watch.walks);
   watch

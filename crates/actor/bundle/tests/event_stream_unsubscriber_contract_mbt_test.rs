@@ -42,6 +42,7 @@ use fraktor_actor_kernel::kernel::{
   event::{EventClass, EventStream},
   message::Message,
 };
+use fraktor_testkit_itf::replay::{ItfRunner, ReplayConfig, ReplayDriver, ReplayMode, StepView};
 use quint_connect::{
   runner::{run_test, Config, RunConfig, TestConfig},
   Config as DriverConfig, Driver, Result, State, Step,
@@ -342,18 +343,18 @@ impl Scene {
   }
 }
 
-fn pick<T: DeserializeOwned>(step: &Step, name: &str) -> T {
-  let value = step.nondet_picks.get(name).unwrap_or_else(|| panic!("{} has no `{name}`", step.action_taken));
+fn pick<T: DeserializeOwned>(step: &dyn StepView, name: &str) -> T {
+  let value = step.nondet_pick(name).unwrap_or_else(|| panic!("{} has no `{name}`", step.action_taken()));
   T::deserialize(value.clone()).expect("model value")
 }
 
-fn describe(step: &Step) -> String {
-  match step.action_taken.as_str() {
+fn describe(step: &dyn StepView) -> String {
+  match step.action_taken() {
     | "Subscribe" | "Unsubscribe" => {
-      format!("{} {} {}", step.action_taken, pick::<String>(step, "sub"), pick::<String>(step, "ch"))
+      format!("{} {} {}", step.action_taken(), pick::<String>(step, "sub"), pick::<String>(step, "ch"))
     },
-    | "UnsubscribeAll" | "Stop" => format!("{} {}", step.action_taken, pick::<String>(step, "sub")),
-    | "Publish" => format!("{} {}", step.action_taken, pick::<String>(step, "ch")),
+    | "UnsubscribeAll" | "Stop" => format!("{} {}", step.action_taken(), pick::<String>(step, "sub")),
+    | "Publish" => format!("{} {}", step.action_taken(), pick::<String>(step, "ch")),
     | other => other.to_owned(),
   }
 }
@@ -363,16 +364,16 @@ struct Replay {
   trail: Trail,
 }
 
-impl Driver for Replay {
+impl ReplayDriver for Replay {
   type State = Compared;
 
-  fn config() -> DriverConfig {
-    DriverConfig { state: &["now"], nondet: &["input"] }
+  fn config() -> ReplayConfig {
+    ReplayConfig::from(DriverConfig { state: &["now"], nondet: &["input"] })
   }
 
-  fn step(&mut self, step: &Step) -> Result {
+  fn step(&mut self, step: &dyn StepView) -> Result {
     self.trail.0.borrow_mut().current = describe(step);
-    match step.action_taken.as_str() {
+    match step.action_taken() {
       | "Start" => {
         self.scene = None;
         self.scene = Some(Scene::start());
@@ -399,6 +400,22 @@ impl Driver for Replay {
     }
     Ok(())
   }
+
+  fn observe_state(&self) -> Result<Self::State> {
+    State::from_driver(self)
+  }
+}
+
+impl Driver for Replay {
+  type State = Compared;
+
+  fn config() -> DriverConfig {
+    <Self as ReplayDriver>::config().into()
+  }
+
+  fn step(&mut self, step: &Step) -> Result {
+    ReplayDriver::step(self, step)
+  }
 }
 
 impl State<Replay> for Compared {
@@ -422,7 +439,14 @@ fn follow_walks(samples: usize, max_steps: usize) -> Trail {
       seed: SEED.to_owned(),
     },
   };
-  run_test(replay, config).unwrap_or_else(|error| panic!("contract walks failed: {error:#}"));
+  {
+    if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+      ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &config, replay)
+    } else {
+      run_test(replay, config)
+    }
+  }
+  .unwrap_or_else(|error| panic!("contract walks failed: {error:#}"));
   trail
 }
 
@@ -439,7 +463,14 @@ fn follow_runs(runs: &str) -> Trail {
       seed: SEED.to_owned(),
     },
   };
-  run_test(replay, config).unwrap_or_else(|error| panic!("contract runs `{runs}` failed: {error:#}"));
+  {
+    if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+      ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &config, replay)
+    } else {
+      run_test(replay, config)
+    }
+  }
+  .unwrap_or_else(|error| panic!("contract runs `{runs}` failed: {error:#}"));
   trail
 }
 

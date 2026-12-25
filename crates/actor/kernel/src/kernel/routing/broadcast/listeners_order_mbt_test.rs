@@ -33,6 +33,7 @@
 use alloc::{collections::BTreeSet, format, string::String, string::ToString, vec::Vec};
 use core::cmp::Ordering;
 
+use fraktor_testkit_itf::replay::{ItfRunner, ReplayDriver, ReplayMode, StepView};
 use quint_connect::{
   runner::{run_test, Config, RunConfig},
   Driver, Result, State, Step,
@@ -124,11 +125,11 @@ impl State<ListenersOrderDriver> for ListenersOrderState {
   }
 }
 
-impl Driver for ListenersOrderDriver {
+impl ReplayDriver for ListenersOrderDriver {
   type State = ListenersOrderState;
 
-  fn step(&mut self, step: &Step) -> Result {
-    match step.action_taken.as_str() {
+  fn step(&mut self, step: &dyn StepView) -> Result {
+    match step.action_taken() {
       | "init" => *self = Self::default(),
       | "listen" | "bugListen" => {
         let listener = self.listener(pick_i64(step, "a")?)?;
@@ -141,6 +142,18 @@ impl Driver for ListenersOrderDriver {
       | other => return Err(io::Error::other(format!("unexpected listeners order action `{other}`")).into()),
     }
     Ok(())
+  }
+
+  fn observe_state(&self) -> Result<Self::State> {
+    State::from_driver(self)
+  }
+}
+
+impl Driver for ListenersOrderDriver {
+  type State = ListenersOrderState;
+
+  fn step(&mut self, step: &Step) -> Result {
+    ReplayDriver::step(self, step)
   }
 }
 
@@ -182,6 +195,12 @@ fn rust_rejects_traces_that_walk_in_registration_order() {
     ListenersOrderDriver::default(),
     Some("bugListen"),
     |model, rust| model.before != rust.before,
-    |observed| run_test(observed, config),
+    |observed| {
+      if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+        ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &config, observed)
+      } else {
+        run_test(observed, config)
+      }
+    },
   )]);
 }

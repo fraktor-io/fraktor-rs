@@ -45,6 +45,7 @@ use fraktor_actor_port::{
   executor::{ExecutorKind, ExecutorSettings, FixedPoolSize},
   DispatcherExecutor, DispatcherExecutorFactory, Runnable,
 };
+use fraktor_testkit_itf::replay::{ItfRunner, ReplayConfig, ReplayDriver, ReplayMode, StepView};
 use quint_connect::{
   runner::{run_test, Config, RunConfig},
   Config as DriverConfig, Driver, Result, State, Step,
@@ -95,8 +96,8 @@ enum Maker {
 }
 
 /// The value that the model picked as `name` in this step.
-fn pick<T: DeserializeOwned>(step: &Step, name: &str) -> Result<T> {
-  let picked = step.nondet_picks.get(name).ok_or_else(|| io::Error::other(format!("the step has no pick `{name}`")))?;
+fn pick<T: DeserializeOwned>(step: &dyn StepView, name: &str) -> Result<T> {
+  let picked = step.nondet_pick(name).ok_or_else(|| io::Error::other(format!("the step has no pick `{name}`")))?;
   Ok(T::deserialize(picked.clone())?)
 }
 
@@ -185,7 +186,7 @@ fn watch(pool: &dyn DispatcherExecutor, tasks: usize, ends: bool) -> Result<Made
 }
 
 /// The keys about the life of the threads that the step picked with this prefix.
-fn life_keys(step: &Step, prefix: &str) -> Result<ExecutorSettings> {
+fn life_keys(step: &dyn StepView, prefix: &str) -> Result<ExecutorSettings> {
   let mut section = ExecutorSettings::empty();
   if let Value::At(micros) = pick(step, &format!("{prefix}KeepAlive"))? {
     section = section.with_keep_alive_time(Duration::from_micros(micros));
@@ -199,7 +200,7 @@ fn life_keys(step: &Step, prefix: &str) -> Result<ExecutorSettings> {
 }
 
 /// The section of a dispatcher whose keys the step picked with this prefix.
-fn section(step: &Step, prefix: &str) -> Result<ExecutorSettings> {
+fn section(step: &dyn StepView, prefix: &str) -> Result<ExecutorSettings> {
   let mut section = life_keys(step, prefix)?;
   section.fixed_pool_size = match pick(step, &format!("{prefix}Fixed"))? {
     | Value::At(threads) => Some(FixedPoolSize::Threads(usize::try_from(threads)?)),
@@ -247,7 +248,7 @@ struct Replay {
 }
 
 impl Replay {
-  fn new(step: &Step) -> Result<Self> {
+  fn new(step: &dyn StepView) -> Result<Self> {
     let core: usize = pick(step, "core")?;
     let (factory, life) = match pick(step, "origin")? {
       | Origin::New => (ThreadPoolExecutorFactory::new(NonZeroUsize::try_from(core)?), Life::of(core)),
@@ -291,9 +292,9 @@ impl Replay {
     self.make(life.ends(), || factory.create_with_settings("mbt-factory", &settings))
   }
 
-  fn apply(&mut self, step: &Step) -> Result {
+  fn apply(&mut self, step: &dyn StepView) -> Result {
     let factory = self.factory;
-    match step.action_taken.as_str() {
+    match step.action_taken() {
       | "init" | "initBroken" => Ok(()),
       | "create" => self.make(self.life.ends(), || factory.create("mbt-factory")),
       | "createPinned" => self.make(false, || factory.create_pinned("mbt-factory")),
@@ -399,11 +400,15 @@ impl State<FactoryDriver> for Side {
   }
 }
 
-impl Driver for FactoryDriver {
+impl ReplayDriver for FactoryDriver {
   type State = Side;
 
-  fn step(&mut self, step: &Step) -> Result {
-    if step.action_taken.starts_with("init") {
+  fn config() -> ReplayConfig {
+    ReplayConfig::from(DriverConfig { state: &["s"], ..DriverConfig::default() })
+  }
+
+  fn step(&mut self, step: &dyn StepView) -> Result {
+    if step.action_taken().starts_with("init") {
       let mut shown = self.shown.borrow_mut();
       shown.walks += 1;
       shown.mode = pick(step, "mode").map_or_else(|_| String::new(), |Named { tag }| tag);
@@ -412,12 +417,24 @@ impl Driver for FactoryDriver {
     let replay = self.replay.as_mut().ok_or_else(|| io::Error::other("the walk has no factory"))?;
     replay.apply(step)?;
     let refused = replay.observed.made.refused;
-    self.shown.borrow_mut().calls.insert((step.action_taken.clone(), refused));
+    self.shown.borrow_mut().calls.insert((step.action_taken().to_owned(), refused));
     Ok(())
   }
 
+  fn observe_state(&self) -> Result<Self::State> {
+    State::from_driver(self)
+  }
+}
+
+impl Driver for FactoryDriver {
+  type State = Side;
+
   fn config() -> DriverConfig {
-    DriverConfig { state: &["s"], ..DriverConfig::default() }
+    <Self as ReplayDriver>::config().into()
+  }
+
+  fn step(&mut self, step: &Step) -> Result {
+    ReplayDriver::step(self, step)
   }
 }
 
@@ -452,7 +469,14 @@ fn replay(init: &str, samples: usize) -> Shown {
       seed,
     },
   };
-  run_test(driver, config).unwrap_or_else(|error| panic!("{init} stopped the replay: {error:#}"));
+  {
+    if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+      ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &config, driver)
+    } else {
+      run_test(driver, config)
+    }
+  }
+  .unwrap_or_else(|error| panic!("{init} stopped the replay: {error:#}"));
   let shown = shown.take();
   assert_eq!(shown.walks, samples, "{init}: quint left walks out");
   shown

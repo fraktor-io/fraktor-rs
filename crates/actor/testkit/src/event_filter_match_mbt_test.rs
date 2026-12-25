@@ -20,6 +20,7 @@ use fraktor_actor_kernel::kernel::actor::{
   logging::{Error, Warning},
   supervision::{ActorError, FailureCause},
 };
+use fraktor_testkit_itf::replay::{ReplayDriver, StepView};
 use quint_connect::{Driver, Result, State, Step};
 use serde::Deserialize;
 
@@ -287,12 +288,12 @@ impl State<MatchDriver> for CheckState {
   }
 }
 
-impl Driver for MatchDriver {
+impl ReplayDriver for MatchDriver {
   type State = CheckState;
 
-  fn step(&mut self, step: &Step) -> Result {
+  fn step(&mut self, step: &dyn StepView) -> Result {
     let world = self.0.get_or_insert_with(World::new);
-    match step.action_taken.as_str() {
+    match step.action_taken() {
       | "init" => world.apply(
         ModelFilter {
           level: Level::Warning,
@@ -327,6 +328,18 @@ impl Driver for MatchDriver {
       ),
       | action => Err(io::Error::other(format!("unexpected action {action}")).into()),
     }
+  }
+
+  fn observe_state(&self) -> Result<Self::State> {
+    State::from_driver(self)
+  }
+}
+
+impl Driver for MatchDriver {
+  type State = CheckState;
+
+  fn step(&mut self, step: &Step) -> Result {
+    ReplayDriver::step(self, step)
   }
 }
 

@@ -55,6 +55,7 @@ use std::thread;
 use std::thread_local;
 
 use fraktor_actor_port::sync::{AcquireRefusal, LockFactory, RawLock};
+use fraktor_testkit_itf::replay::{ReplayDriver, StepView};
 use quint_connect::{Driver, Result, State, Step};
 use serde::Deserialize;
 
@@ -432,11 +433,11 @@ impl State<TakeReleaseDriver> for TakeReleaseState {
   }
 }
 
-impl Driver for TakeReleaseDriver {
+impl ReplayDriver for TakeReleaseDriver {
   type State = TakeReleaseState;
 
-  fn step(&mut self, step: &Step) -> Result {
-    let action = step.action_taken.as_str();
+  fn step(&mut self, step: &dyn StepView) -> Result {
+    let action = step.action_taken();
     if action == "init" {
       let offered = pick_value::<String>(step, "offered")?;
       *self = Self::offering(&offered, self.with, Rc::clone(&self.reached));
@@ -461,6 +462,18 @@ impl Driver for TakeReleaseDriver {
     let way = if before.is_empty() { self.way[&t].clone() } else { before };
     self.reached.borrow_mut().insert((taken, self.offers.clone(), way));
     Ok(())
+  }
+
+  fn observe_state(&self) -> Result<Self::State> {
+    State::from_driver(self)
+  }
+}
+
+impl Driver for TakeReleaseDriver {
+  type State = TakeReleaseState;
+
+  fn step(&mut self, step: &Step) -> Result {
+    ReplayDriver::step(self, step)
   }
 }
 

@@ -39,6 +39,7 @@ use core::{
   sync::atomic::{AtomicI64, AtomicUsize, Ordering},
 };
 
+use fraktor_testkit_itf::replay::{ItfRunner, ReplayConfig, ReplayDriver, ReplayMode, StepView};
 use quint_connect::{
   runner::{run_test, Config, TestConfig},
   Driver, Result, State, Step,
@@ -703,15 +704,15 @@ impl State<FunctionRefDriver> for FunctionRefState {
   }
 }
 
-impl Driver for FunctionRefDriver {
+impl ReplayDriver for FunctionRefDriver {
   type State = FunctionRefState;
 
-  fn config() -> quint_connect::Config {
-    quint_connect::Config { state: &[], nondet: &["lastAction"] }
+  fn config() -> ReplayConfig {
+    ReplayConfig::from(quint_connect::Config { state: &[], nondet: &["lastAction"] })
   }
 
-  fn step(&mut self, step: &Step) -> Result {
-    match step.action_taken.as_str() {
+  fn step(&mut self, step: &dyn StepView) -> Result {
+    match step.action_taken() {
       | "Init" => {
         self.reset();
       },
@@ -924,6 +925,22 @@ impl Driver for FunctionRefDriver {
     }
     Ok(())
   }
+
+  fn observe_state(&self) -> Result<Self::State> {
+    State::from_driver(self)
+  }
+}
+
+impl Driver for FunctionRefDriver {
+  type State = FunctionRefState;
+
+  fn config() -> quint_connect::Config {
+    <Self as ReplayDriver>::config().into()
+  }
+
+  fn step(&mut self, step: &Step) -> Result {
+    ReplayDriver::step(self, step)
+  }
 }
 
 #[test]
@@ -974,19 +991,40 @@ fn named_run(run: &str) -> Config<TestConfig> {
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn removing_a_ref_releases_only_its_owned_key() {
-  run_test(FunctionRefDriver::default(), named_run(REMOVAL_RUN)).unwrap();
+  {
+    if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+      ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &(named_run(REMOVAL_RUN)), FunctionRefDriver::default())
+    } else {
+      run_test(FunctionRefDriver::default(), named_run(REMOVAL_RUN))
+    }
+  }
+  .unwrap();
 }
 
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn a_different_parent_cannot_remove_the_ref() {
-  run_test(FunctionRefDriver::default(), named_run(WRONG_PARENT_RUN)).unwrap();
+  {
+    if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+      ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &(named_run(WRONG_PARENT_RUN)), FunctionRefDriver::default())
+    } else {
+      run_test(FunctionRefDriver::default(), named_run(WRONG_PARENT_RUN))
+    }
+  }
+  .unwrap();
 }
 
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn a_callback_stops_an_unwatched_sibling_once() {
-  run_test(FunctionRefDriver::default(), named_run(SIBLING_STOP_RUN)).unwrap();
+  {
+    if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+      ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &(named_run(SIBLING_STOP_RUN)), FunctionRefDriver::default())
+    } else {
+      run_test(FunctionRefDriver::default(), named_run(SIBLING_STOP_RUN))
+    }
+  }
+  .unwrap();
 }
 
 // #578: a failing termination callback is reported as an `Error`, the stop
@@ -994,13 +1032,31 @@ fn a_callback_stops_an_unwatched_sibling_once() {
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn a_failed_callback_is_reported_and_never_escapes() {
-  run_test(FunctionRefDriver::default(), named_run(FAILED_CALLBACK_RUN)).unwrap();
+  {
+    if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+      ItfRunner::replay_config(
+        env!("CARGO_MANIFEST_DIR"),
+        &(named_run(FAILED_CALLBACK_RUN)),
+        FunctionRefDriver::default(),
+      )
+    } else {
+      run_test(FunctionRefDriver::default(), named_run(FAILED_CALLBACK_RUN))
+    }
+  }
+  .unwrap();
 }
 
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn watching_an_ended_ref_registers_until_unwatch() {
-  run_test(FunctionRefDriver::default(), named_run(WATCH_ENDED_RUN)).unwrap();
+  {
+    if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+      ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &(named_run(WATCH_ENDED_RUN)), FunctionRefDriver::default())
+    } else {
+      run_test(FunctionRefDriver::default(), named_run(WATCH_ENDED_RUN))
+    }
+  }
+  .unwrap();
 }
 
 // #1720: a send from noSender reaches the function as `None`, and its dead
@@ -1008,8 +1064,26 @@ fn watching_an_ended_ref_registers_until_unwatch() {
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn a_send_from_no_sender_reaches_the_function_as_none() {
-  run_test(FunctionRefDriver::default(), named_run(NO_SENDER_RUN)).unwrap();
-  run_test(FunctionRefDriver::default(), named_run(NO_SENDER_DEAD_LETTER_RUN)).unwrap();
+  {
+    if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+      ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &(named_run(NO_SENDER_RUN)), FunctionRefDriver::default())
+    } else {
+      run_test(FunctionRefDriver::default(), named_run(NO_SENDER_RUN))
+    }
+  }
+  .unwrap();
+  {
+    if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+      ItfRunner::replay_config(
+        env!("CARGO_MANIFEST_DIR"),
+        &(named_run(NO_SENDER_DEAD_LETTER_RUN)),
+        FunctionRefDriver::default(),
+      )
+    } else {
+      run_test(FunctionRefDriver::default(), named_run(NO_SENDER_DEAD_LETTER_RUN))
+    }
+  }
+  .unwrap();
 }
 
 #[test]
@@ -1159,7 +1233,17 @@ fn function_ref_stepped_stop_rejects_each_mutant() {
     FunctionRefDriver::default(),
     Some("Escape"),
     |model, rust| model.escaped && !rust.escaped,
-    |observed| run_test(observed, named_run("bugAFailedCallbackEscapesToTheCallerTest")),
+    |observed| {
+      if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+        ItfRunner::replay_config(
+          env!("CARGO_MANIFEST_DIR"),
+          &(named_run("bugAFailedCallbackEscapesToTheCallerTest")),
+          observed,
+        )
+      } else {
+        run_test(observed, named_run("bugAFailedCallbackEscapesToTheCallerTest"))
+      }
+    },
   )
   .unwrap();
 }

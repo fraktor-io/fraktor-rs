@@ -62,6 +62,7 @@ use fraktor_actor_kernel::kernel::{
   event::EventClass,
   message::Message,
 };
+use fraktor_testkit_itf::replay::{ItfRunner, ReplayConfig, ReplayDriver, ReplayMode, StepView};
 use quint_connect::{
   runner::{run_test, Config as TestRunner, TestConfig},
   Config as DriverConfig, Driver, Result, State, Step,
@@ -309,23 +310,39 @@ struct Replay {
   trail: Rc<RefCell<Trail>>,
 }
 
+impl ReplayDriver for Replay {
+  type State = Compared;
+
+  fn config() -> ReplayConfig {
+    ReplayConfig::from(DriverConfig { state: &["state"], nondet: &["state", "input"] })
+  }
+
+  fn step(&mut self, step: &dyn StepView) -> Result {
+    if step.action_taken() == "Ready" {
+      let hooked = step.nondet_pick("hooked").expect("a run begins with its `/user`");
+      self.scene = Some(RefCell::new(Scene::start(bool::deserialize(hooked.clone())?)));
+      self.trail.borrow_mut().inputs.clear();
+    } else if !self.trail.borrow().is_over() {
+      self.trail.borrow_mut().inputs.push(step.action_taken().to_owned());
+      self.scene.as_mut().expect("a run begins with its start").get_mut().take(step.action_taken());
+    }
+    Ok(())
+  }
+
+  fn observe_state(&self) -> Result<Self::State> {
+    State::from_driver(self)
+  }
+}
+
 impl Driver for Replay {
   type State = Compared;
 
   fn config() -> DriverConfig {
-    DriverConfig { state: &["state"], nondet: &["state", "input"] }
+    <Self as ReplayDriver>::config().into()
   }
 
   fn step(&mut self, step: &Step) -> Result {
-    if step.action_taken == "Ready" {
-      let hooked = step.nondet_picks.get("hooked").expect("a run begins with its `/user`");
-      self.scene = Some(RefCell::new(Scene::start(bool::deserialize(hooked.clone())?)));
-      self.trail.borrow_mut().inputs.clear();
-    } else if !self.trail.borrow().is_over() {
-      self.trail.borrow_mut().inputs.push(step.action_taken.clone());
-      self.scene.as_mut().expect("a run begins with its start").get_mut().take(&step.action_taken);
-    }
-    Ok(())
+    ReplayDriver::step(self, step)
   }
 }
 
@@ -351,7 +368,14 @@ fn follow(runs: &str) -> Trail {
       seed: SEED.to_owned(),
     },
   };
-  run_test(replay, config).unwrap_or_else(|error| panic!("{runs} was not replayed to its end: {error:#}"));
+  {
+    if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+      ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &config, replay)
+    } else {
+      run_test(replay, config)
+    }
+  }
+  .unwrap_or_else(|error| panic!("{runs} was not replayed to its end: {error:#}"));
   Rc::into_inner(trail).expect("the replay has ended").into_inner()
 }
 

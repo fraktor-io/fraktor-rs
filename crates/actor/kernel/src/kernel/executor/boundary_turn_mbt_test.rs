@@ -46,6 +46,7 @@
 use alloc::{format, string::String, vec::Vec};
 use std::io;
 
+use fraktor_testkit_itf::replay::{ItfRunner, ReplayConfig, ReplayDriver, ReplayMode, StepView};
 use quint_connect::{
   runner::{run_test, Config, TestConfig},
   Config as DriverConfig, Driver, Result, State, Step,
@@ -92,7 +93,7 @@ impl BoundaryTurnDriver {
   }
 }
 
-fn reader(step: &Step) -> Result<usize> {
+fn reader(step: &dyn StepView) -> Result<usize> {
   match pick_i64(step, "t")? {
     | 1 => Ok(0),
     | 2 => Ok(1),
@@ -100,15 +101,15 @@ fn reader(step: &Step) -> Result<usize> {
   }
 }
 
-impl Driver for BoundaryTurnDriver {
+impl ReplayDriver for BoundaryTurnDriver {
   type State = BoundaryTurnState;
 
-  fn config() -> DriverConfig {
-    DriverConfig { state: &["s"], nondet: &["lastStep"] }
+  fn config() -> ReplayConfig {
+    ReplayConfig::from(DriverConfig { state: &["s"], nondet: &["lastStep"] })
   }
 
-  fn step(&mut self, step: &Step) -> Result<()> {
-    match step.action_taken.as_str() {
+  fn step(&mut self, step: &dyn StepView) -> Result<()> {
+    match step.action_taken() {
       | "Init" => *self = Self::new(self.use_await_envelope),
       | "Post" => self.readers.post(),
       | "BeginRead" | "Poll" | "PutInList" | "Finish" => {
@@ -130,6 +131,22 @@ impl Driver for BoundaryTurnDriver {
       | action => return Err(io::Error::other(format!("unexpected action `{action}`")).into()),
     }
     Ok(())
+  }
+
+  fn observe_state(&self) -> Result<Self::State> {
+    State::from_driver(self)
+  }
+}
+
+impl Driver for BoundaryTurnDriver {
+  type State = BoundaryTurnState;
+
+  fn config() -> DriverConfig {
+    <Self as ReplayDriver>::config().into()
+  }
+
+  fn step(&mut self, step: &Step) -> Result<()> {
+    ReplayDriver::step(self, step)
   }
 }
 
@@ -192,7 +209,13 @@ fn boundary_turn_matches_quint_spec() {
     "fixedASecondThreadWaitsForTheEnvelopeOfTheFirstTest",
     "fixedAnEmptyBoundaryPassesTheTurnOnTest",
   ] {
-    if let Err(error) = run_test(BoundaryTurnDriver::default(), named_run(run)) {
+    if let Err(error) = {
+      if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+        ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &(named_run(run)), BoundaryTurnDriver::default())
+      } else {
+        run_test(BoundaryTurnDriver::default(), named_run(run))
+      }
+    } {
       panic!("{run}: {error:#}");
     }
   }
@@ -263,6 +286,12 @@ fn boundary_turn_rejects_each_mutant() {
     ("noTicketLeavesTheEnvelopeTest", "PutInList", no_ticket_differs),
   ];
   assert_all_rejected(runs.map(|(run, at, differs)| {
-    rejected_as_named(run, BoundaryTurnDriver::default(), Some(at), differs, |driver| run_test(driver, named_run(run)))
+    rejected_as_named(run, BoundaryTurnDriver::default(), Some(at), differs, |driver| {
+      if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+        ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &(named_run(run)), driver)
+      } else {
+        run_test(driver, named_run(run))
+      }
+    })
   }));
 }

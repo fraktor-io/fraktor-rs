@@ -52,6 +52,7 @@ use fraktor_actor_kernel::kernel::{
   message::Message,
 };
 use fraktor_testkit::test_kit_extension::TestKitSettings;
+use fraktor_testkit_itf::replay::{ItfRunner, ReplayDriver, ReplayMode, StepView};
 use quint_connect::{
   runner::{run_test, Config, RunConfig},
   Driver, Result as QuintResult, State, Step,
@@ -355,16 +356,16 @@ impl ThreadsDriver {
   }
 }
 
-impl Driver for ThreadsDriver {
+impl ReplayDriver for ThreadsDriver {
   type State = Observed;
 
-  fn step(&mut self, step: &Step) -> QuintResult {
+  fn step(&mut self, step: &dyn StepView) -> QuintResult {
     self.seen = None;
     let name = |pick: &str| -> QuintResult<String> {
-      let picked = step.nondet_picks.get(pick).ok_or_else(|| failure(&step.action_taken, pick))?;
+      let picked = step.nondet_pick(pick).ok_or_else(|| failure(step.action_taken(), pick))?;
       Ok(String::deserialize(picked.clone())?)
     };
-    if step.action_taken == "init" {
+    if step.action_taken() == "init" {
       self.start_trace();
       return Ok(());
     }
@@ -372,13 +373,13 @@ impl Driver for ThreadsDriver {
       return Ok(());
     }
     let world = self.world.as_mut().expect("a trace starts with init");
-    match step.action_taken.as_str() {
+    match step.action_taken() {
       | "askWatch" | "askUnwatch" => {
         let (s, t) = (name("s")?, name("t")?);
         self.seen = Some(world.seen());
         let (watcher, target) = (world.actors[s.as_str()].clone(), world.target(&s, &t));
         let system = world.system_of(&s).downgrade();
-        if step.action_taken == "askWatch" {
+        if step.action_taken() == "askWatch" {
           system.watch(&watcher, &target);
         } else {
           system.unwatch(&watcher, &target);
@@ -396,6 +397,18 @@ impl Driver for ThreadsDriver {
       | other => return Err(failure(other, "a step of the replay").into()),
     }
     Ok(())
+  }
+
+  fn observe_state(&self) -> QuintResult<Self::State> {
+    State::from_driver(self)
+  }
+}
+
+impl Driver for ThreadsDriver {
+  type State = Observed;
+
+  fn step(&mut self, step: &Step) -> QuintResult {
+    ReplayDriver::step(self, step)
   }
 }
 
@@ -425,7 +438,17 @@ fn replay(test_name: &str, spec: &str) -> Log {
     max_steps: Some(60),
     seed: "0x2410".to_string(),
   };
-  if let Err(error) = run_test(driver, Config { test_name: test_name.to_string(), gen_config }) {
+  if let Err(error) = {
+    if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+      ItfRunner::replay_config(
+        env!("CARGO_MANIFEST_DIR"),
+        &(Config { test_name: test_name.to_string(), gen_config }),
+        driver,
+      )
+    } else {
+      run_test(driver, Config { test_name: test_name.to_string(), gen_config })
+    }
+  } {
     panic!("{test_name} stopped the replay: {error:#}");
   }
   log.take()

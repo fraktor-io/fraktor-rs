@@ -38,6 +38,7 @@ use core::result;
 use core::time::Duration;
 use std::io;
 
+use fraktor_testkit_itf::replay::{ItfRunner, ReplayDriver, ReplayMode, StepView};
 use quint_connect::{
   runner::{run_test, Config, RunConfig},
   Driver, Result, State, Step,
@@ -173,17 +174,17 @@ impl State<ClockReadDriver> for ClockReadState {
   }
 }
 
-impl Driver for ClockReadDriver {
+impl ReplayDriver for ClockReadDriver {
   type State = ClockReadState;
 
-  fn step(&mut self, step: &Step) -> Result {
-    if step.action_taken == "init" {
+  fn step(&mut self, step: &dyn StepView) -> Result {
+    if step.action_taken() == "init" {
       self.world = Some(World::new(pick_bool(step, "hand")?));
       return Ok(());
     }
     let world = self.world()?;
     world.slept = 0;
-    match step.action_taken.as_str() {
+    match step.action_taken() {
       | "schedule" => {
         world.next_call(pick_i64(step, "delay")?)?(&world.scheduler);
         Ok(())
@@ -209,6 +210,18 @@ impl Driver for ClockReadDriver {
       | other => Err(io::Error::other(format!("unexpected action `{other}`")).into()),
     }
   }
+
+  fn observe_state(&self) -> Result<Self::State> {
+    State::from_driver(self)
+  }
+}
+
+impl Driver for ClockReadDriver {
+  type State = ClockReadState;
+
+  fn step(&mut self, step: &Step) -> Result {
+    ReplayDriver::step(self, step)
+  }
 }
 
 #[test]
@@ -231,7 +244,13 @@ fn rejects(step: &str, at: &str, differs: fn(&ClockReadState, &ClockReadState) -
     },
   };
   let driver = ClockReadDriver::default();
-  assert_all_rejected([rejected_as_named(step, driver, Some(at), differs, |observed| run_test(observed, config))]);
+  assert_all_rejected([rejected_as_named(step, driver, Some(at), differs, |observed| {
+    if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+      ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &config, observed)
+    } else {
+      run_test(observed, config)
+    }
+  })]);
 }
 
 #[test]

@@ -56,6 +56,7 @@ use std::{
 
 use fraktor_actor_adaptor_std::thread_pool::{ForkJoinConfig, ForkJoinExecutor};
 use fraktor_actor_port::{executor::TaskPeekingMode, DispatcherExecutor, Runnable};
+use fraktor_testkit_itf::replay::{ItfRunner, ReplayConfig, ReplayDriver, ReplayMode, StepView};
 use quint_connect::{
   runner::{run_test, Config, RunConfig},
   Config as DriverConfig, Driver, Result, State, Step,
@@ -200,8 +201,8 @@ fn thread_number(thread: &str) -> Option<usize> {
   thread.rsplit('-').next().and_then(|digits| digits.parse::<usize>().ok())
 }
 
-fn pick_opt<T: DeserializeOwned>(step: &Step, name: &str) -> Option<T> {
-  step.nondet_picks.get(name).and_then(|picked| T::deserialize(picked.clone()).ok())
+fn pick_opt<T: DeserializeOwned>(step: &dyn StepView, name: &str) -> Option<T> {
+  step.nondet_pick(name).and_then(|picked| T::deserialize(picked.clone()).ok())
 }
 
 struct Replay {
@@ -418,9 +419,9 @@ impl Replay {
     Ok(())
   }
 
-  fn apply(&mut self, step: &Step) -> Result {
+  fn apply(&mut self, step: &dyn StepView) -> Result {
     let lifo = pick_opt::<bool>(step, "lifo").unwrap_or(self.default_lifo);
-    match step.action_taken.as_str() {
+    match step.action_taken() {
       | "hold0" => self.start(0, lifo)?,
       | "hold1" => self.start(1, lifo)?,
       | "hold2" => self.start(2, lifo)?,
@@ -545,18 +546,34 @@ impl State<ForkJoinDriver> for Watched {
   }
 }
 
-impl Driver for ForkJoinDriver {
+impl ReplayDriver for ForkJoinDriver {
   type State = Watched;
 
-  fn step(&mut self, step: &Step) -> Result {
-    if self.watch.borrow_mut().enter(&step.action_taken) {
+  fn config() -> ReplayConfig {
+    ReplayConfig::from(DriverConfig { state: &["s"], ..DriverConfig::default() })
+  }
+
+  fn step(&mut self, step: &dyn StepView) -> Result {
+    if self.watch.borrow_mut().enter(step.action_taken()) {
       self.replay.apply(step)?;
     }
     Ok(())
   }
 
+  fn observe_state(&self) -> Result<Self::State> {
+    State::from_driver(self)
+  }
+}
+
+impl Driver for ForkJoinDriver {
+  type State = Watched;
+
   fn config() -> DriverConfig {
-    DriverConfig { state: &["s"], ..DriverConfig::default() }
+    <Self as ReplayDriver>::config().into()
+  }
+
+  fn step(&mut self, step: &Step) -> Result {
+    ReplayDriver::step(self, step)
   }
 }
 
@@ -578,7 +595,14 @@ fn replay(name: &str, init: &str, step: &str, lifo: bool, expires: bool) -> Vec<
       seed,
     },
   };
-  run_test(driver, config).unwrap_or_else(|error| panic!("{name} stopped the replay: {error:#}"));
+  {
+    if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+      ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &config, driver)
+    } else {
+      run_test(driver, config)
+    }
+  }
+  .unwrap_or_else(|error| panic!("{name} stopped the replay: {error:#}"));
   watch.take().found
 }
 
