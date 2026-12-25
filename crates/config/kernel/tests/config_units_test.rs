@@ -124,3 +124,61 @@ fn parse_huge_memory_sizes() {
     [1u128 << 64, 1000u128.pow(7), 1024u128.pow(7), 1000u128.pow(8), 1024u128.pow(8)]
   );
 }
+
+#[test]
+fn parse_decimal_handles_wide_mantissas_and_negative_exponents_without_truncation_corruption() {
+  let cfg = Config::parse_str(
+    r#"
+    cr_neg_exp = "340282366920938463463374607431768211456e-39s"
+    neg_cr_exp = "-340282366920938463463374607431768211456e-39s"
+    pow10_39 = "1000000000000000000000000000000000000000e-39s"
+    wide_neg_exp = "123456789012345678901234567890123456789012345e-40s"
+    tiny_from_huge = "999999999999999999999999999999999999999999999e-100B"
+    max_u128 = "3.40282366920938463463374607431768211455e38B"
+    overflow_u128_by_1 = "3.40282366920938463463374607431768211456e38B"
+    overflow_u128_kb = "3.40282366920938463463374607431768211456e35kB"
+    yib_dropped_frac_adds_one = "2.000000000000000000000000000000000000009e14YiB"
+    yib_near_u128_max = "281474976710655.9999999999999999999999999YiB"
+    yib_overflow_u128 = "2.81474976710656e14YiB"
+    yib_exact_one_byte = "0.00000000000000000000000082718061255302767487140869206996285356581211090087890625YiB"
+    yib_just_under_one_byte = "0.00000000000000000000000082718061255302767487140869206996285356581211090087890624YiB"
+    days_overflow_dropped_frac = "3.938453320844195178974243141571391336299e24d"
+    i128_max_ns = "1.70141183460469231731687303715884105727e38ns"
+    i128_max_plus_1_ns = "1.70141183460469231731687303715884105728e38ns"
+    i128_min_ns = "-1.70141183460469231731687303715884105728e38ns"
+    i128_min_minus_1_ns = "-1.70141183460469231731687303715884105729e38ns"
+    extreme_neg_exp = "1e-1000000000000s"
+    extreme_pos_exp = "1e1000000000000B"
+    neg_zero_exp = "-0e1000000s"
+    "#,
+  )
+  .expect("parse wide decimal cases");
+
+  assert_eq!(cfg.get_duration("cr_neg_exp"), Ok(Duration::from_nanos(340_282_366)));
+  assert_eq!(cfg.get_duration_nanos("neg_cr_exp"), Ok(-340_282_366));
+  assert!(matches!(cfg.get_duration("neg_cr_exp"), Err(ConfigError::BadValue { .. })));
+  assert_eq!(cfg.get_duration("pow10_39"), Ok(Duration::from_secs(1)));
+  assert_eq!(cfg.get_duration("wide_neg_exp"), Ok(Duration::from_nanos(12_345_678_901_234)));
+  assert_eq!(cfg.get_memory_size("tiny_from_huge"), Ok(MemorySize::from_bytes(0)));
+
+  assert_eq!(cfg.get_memory_size("max_u128"), Ok(MemorySize::from_bytes(u128::MAX)));
+  assert!(matches!(cfg.get_memory_size("overflow_u128_by_1"), Err(ConfigError::BadValue { .. })));
+  assert!(matches!(cfg.get_memory_size("overflow_u128_kb"), Err(ConfigError::BadValue { .. })));
+
+  let expected_yib = 200_000_000_000_000u128 * 1024u128.pow(8) + 1;
+  assert_eq!(cfg.get_memory_size("yib_dropped_frac_adds_one"), Ok(MemorySize::from_bytes(expected_yib)));
+  assert_eq!(cfg.get_memory_size("yib_near_u128_max"), Ok(MemorySize::from_bytes(u128::MAX)));
+  assert!(matches!(cfg.get_memory_size("yib_overflow_u128"), Err(ConfigError::BadValue { .. })));
+  assert_eq!(cfg.get_memory_size("yib_exact_one_byte"), Ok(MemorySize::from_bytes(1)));
+  assert_eq!(cfg.get_memory_size("yib_just_under_one_byte"), Ok(MemorySize::from_bytes(0)));
+  assert!(matches!(cfg.get_duration_nanos("days_overflow_dropped_frac"), Err(ConfigError::BadValue { .. })));
+
+  assert_eq!(cfg.get_duration_nanos("i128_max_ns"), Ok(i128::MAX));
+  assert!(matches!(cfg.get_duration_nanos("i128_max_plus_1_ns"), Err(ConfigError::BadValue { .. })));
+  assert_eq!(cfg.get_duration_nanos("i128_min_ns"), Ok(i128::MIN));
+  assert!(matches!(cfg.get_duration_nanos("i128_min_minus_1_ns"), Err(ConfigError::BadValue { .. })));
+
+  assert_eq!(cfg.get_duration("extreme_neg_exp"), Ok(Duration::ZERO));
+  assert!(matches!(cfg.get_memory_size("extreme_pos_exp"), Err(ConfigError::BadValue { .. })));
+  assert_eq!(cfg.get_duration("neg_zero_exp"), Ok(Duration::ZERO));
+}
