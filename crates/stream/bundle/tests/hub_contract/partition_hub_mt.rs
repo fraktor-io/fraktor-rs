@@ -19,11 +19,13 @@
 //! Unlike [`super::partition_hub`], which drives each stage's `GraphInterpreter` synchronously,
 //! this replay hosts the hub and every consumer as real `ActorGraphInterpreter` actors on a
 //! multi-threaded `ActorSystem` (`ForkJoinExecutorFactory`) and never calls `run_until_idle`,
-//! `run_one`, `GraphInterpreter::execute`, or `run_async_inputs`.
+//! `run_one`, `GraphInterpreter::execute`, or `run_async_inputs`. Before it compares, it waits until
+//! no actor of the walk has a message left ([`WalkSession::await_rest`]).
 
 use std::{
   collections::BTreeSet,
   sync::{
+    atomic::{AtomicUsize, Ordering},
     mpsc::{self, Receiver, Sender},
     Arc, Condvar, Mutex, MutexGuard,
   },
@@ -32,8 +34,8 @@ use std::{
 
 use fraktor_actor::adaptor::{std_dispatcher_prerequisites, ChannelBoundary};
 use fraktor_actor_kernel::kernel::{
-  actor::{actor_ref::ActorRef, actor_system::ActorSystem, setup::ActorSystemSetup},
-  dispatch::{Dispatchers, Throughput, DEFAULT_DISPATCHER_ID, INTERNAL_DISPATCHER_ID},
+  actor::{actor_ref::ActorRef, actor_system::ActorSystem, setup::ActorSystemSetup, ActorIdentity, Identify},
+  dispatch::{Dispatchers, MessageDispatcherInterceptor, Throughput, DEFAULT_DISPATCHER_ID, INTERNAL_DISPATCHER_ID},
   executor::ShardBoundary,
 };
 use fraktor_stream_kernel::kernel::{
@@ -64,8 +66,6 @@ use crate::support::TestTime;
 const IN: InletId = InletId::new(0);
 const OUT: OutletId = OutletId::new(0);
 const WAIT: Duration = Duration::from_secs(20);
-const BROKEN_WAIT: Duration = Duration::from_millis(80);
-const BROKEN_SETTLE_WAIT: Duration = Duration::from_millis(15);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
 #[serde(tag = "tag")]
@@ -161,49 +161,38 @@ struct Received {
   end: Option<bool>,
 }
 
-/// Shared wakeup counter so negative controls can observe any asynchronous progress immediately.
-#[derive(Clone, Default)]
-struct Activity {
-  inner: Arc<(Mutex<u64>, Condvar)>,
+/// Counts the messages that the actors of a system are sent, before they are in a mailbox.
+#[derive(Default)]
+struct SentMessages(AtomicUsize);
+
+impl SentMessages {
+  fn count(&self) -> usize {
+    self.0.load(Ordering::SeqCst)
+  }
 }
 
-impl Activity {
-  fn bump(&self) {
-    let mut seq = self.inner.0.lock().expect("activity lock");
-    *seq = seq.wrapping_add(1);
-    self.inner.1.notify_all();
+impl MessageDispatcherInterceptor for SentMessages {
+  fn dispatch(&self, _receiver: &ActorRef) {
+    self.0.fetch_add(1, Ordering::SeqCst);
   }
+}
 
-  fn snapshot(&self) -> u64 {
-    *self.inner.0.lock().expect("activity lock")
-  }
-
-  fn wait_change(&self, since: u64, timeout: Duration) -> bool {
-    let deadline = Instant::now() + TestTime::dilated(timeout);
-    let mut seq = self.inner.0.lock().expect("activity lock");
-    while *seq == since {
-      let Some(remaining) = deadline.checked_duration_since(Instant::now()) else {
-        return false;
-      };
-      let (next, res) = self.inner.1.wait_timeout(seq, remaining).expect("activity condvar");
-      seq = next;
-      if res.timed_out() && *seq == since {
-        return false;
-      }
-    }
-    true
-  }
+/// What the actors tell the walk.
+enum Report {
+  /// The partitioner is called, and holds the hub until the walk answers.
+  Question(Call),
+  /// `actor` has handled every message that it got before the fence of this round.
+  Fenced { round: usize, actor: ActorRef, runs: bool },
 }
 
 #[derive(Clone)]
 struct Peer {
   inner: Arc<(Mutex<Received>, Condvar)>,
-  activity: Activity,
 }
 
 impl Peer {
-  fn new(activity: Activity) -> Self {
-    Self { inner: Arc::new((Mutex::new(Received::default()), Condvar::new())), activity }
+  fn new() -> Self {
+    Self { inner: Arc::new((Mutex::new(Received::default()), Condvar::new())) }
   }
 
   fn events(&self) -> MutexGuard<'_, Received> {
@@ -216,7 +205,6 @@ impl Peer {
       f(&mut guard);
     }
     self.inner.1.notify_all();
-    self.activity.bump();
   }
 
   fn wait_for(&self, timeout: Duration, mut pred: impl FnMut(&Received) -> bool) -> bool {
@@ -281,7 +269,6 @@ impl InHandler for ConsumerInHandler {
       events.wanted > events.got.len()
     };
     self.peer.inner.1.notify_all();
-    self.peer.activity.bump();
     if need_pull {
       cx.pull(IN).map_err(StreamError::from_protocol)?;
     }
@@ -323,37 +310,39 @@ struct WalkSession {
   consumers: Vec<Consumer>,
   given: i64,
   hub_was_stopped: bool,
-  calls: Receiver<Call>,
+  sent: Arc<SentMessages>,
+  /// The hub and the consumers whose actors may still handle messages.
+  running: Vec<ActorRef>,
+  /// How often the walk has put a fence into the mailboxes.
+  round: usize,
+  report: Sender<Report>,
+  reports: Receiver<Report>,
   answers: Option<Sender<Answer>>,
   question: Option<Call>,
-  activity: Activity,
   seen: Seen,
 }
 
 impl WalkSession {
-  fn new(system: &ActorSystem, start_after: usize, buffer: usize, picks: Picks<'_>) -> Self {
+  fn new(system: &ActorSystem, sent: &Arc<SentMessages>, start_after: usize, buffer: usize, picks: Picks<'_>) -> Self {
     let hub_materializer =
       StreamMaterializer::defaults().with_supervisor(&StreamSupervisor::start(system).expect("hub supervisor"));
     let consumer_materializer =
       StreamMaterializer::defaults().with_supervisor(&StreamSupervisor::start(system).expect("consumer supervisor"));
-    let activity = Activity::default();
 
-    let (call_tx, call_rx) = mpsc::channel();
+    let (report, reports) = mpsc::channel();
     let (answer_tx, answer_rx) = mpsc::channel();
-    let of_partitioner = Mutex::new(Some((call_tx, answer_rx, activity.clone())));
+    let of_partitioner = Mutex::new(Some((report.clone(), answer_rx)));
     let partitioner = move || {
-      let (call_tx, answer_rx, activity) =
+      let (report, answer_rx) =
         of_partitioner.lock().expect("partitioner channels").take().expect("one hub is started");
-      move |consumers: &ConsumerInfo<'_>, element: &i64| {
-        ask_the_walk(consumers, *element, &call_tx, &answer_rx, &activity)
-      }
+      move |consumers: &ConsumerInfo<'_>, element: &i64| ask_the_walk(consumers, *element, &report, &answer_rx)
     };
     let hub = PartitionHub::stateful(partitioner, start_after, buffer).expect("a valid buffer size");
     let (attributes, env) = (Attributes::none(), MaterializationEnv::empty());
     let (hub_logic, source) =
       hub.create_logic_and_materialized_value(0, &CreateContext::new(&attributes, &env)).expect("a hub");
 
-    let producer_peer = Peer::new(activity.clone());
+    let producer_peer = Peer::new();
     let mut producer = StageLogic::new(vec![], vec![0]);
     producer.set_out_handler(
       0,
@@ -407,6 +396,7 @@ impl WalkSession {
     let mut session = Self {
       hub_materializer,
       consumer_materializer,
+      running: vec![hub_actor.clone()],
       hub_actor,
       producer_peer,
       producer_cb,
@@ -414,10 +404,12 @@ impl WalkSession {
       consumers: Vec::new(),
       given: 0,
       hub_was_stopped: false,
-      calls: call_rx,
+      sent: sent.clone(),
+      round: 0,
+      report,
+      reports,
       answers: Some(answer_tx),
       question: None,
-      activity,
       seen: Seen::default(),
     };
 
@@ -428,13 +420,7 @@ impl WalkSession {
         session.ask(0, more_usize);
       }
     }
-    let expects_initial_ask = start_after == 0 || (start_after == 1 && more >= 0);
-    if expects_initial_ask {
-      assert!(
-        session.producer_peer.wait_for(WAIT, |r| r.asked || r.cancelled),
-        "hub did not pull producer on init under multi-thread dispatcher"
-      );
-    }
+    session.await_rest();
     session.show_producer();
     session
   }
@@ -450,7 +436,7 @@ impl WalkSession {
     let (attributes, env) = (Attributes::none(), MaterializationEnv::empty());
     let (logic, _) =
       self.source.create_logic_and_materialized_value(0, &CreateContext::new(&attributes, &env)).expect("a consumer");
-    let peer = Peer::new(self.activity.clone());
+    let peer = Peer::new();
     let mut downstream = StageLogic::new(vec![0], vec![]);
     downstream
       .set_in_handler(0, Box::new(ConsumerInHandler { peer: peer.clone(), _drop_signal: DropSignal(peer.clone()) }));
@@ -505,6 +491,7 @@ impl WalkSession {
       );
     }
 
+    self.running.push(actor.clone());
     self.consumers.push(Consumer { actor, peer, cb, shown: 0, shows_end: false });
   }
 
@@ -574,23 +561,68 @@ impl WalkSession {
     ended.insert(who);
   }
 
-  fn poll_call(&mut self, timeout: Duration) -> Option<Call> {
-    if let Some(call) = self.question.take() {
-      return Some(call);
+  /// Returns once only the walk can make the actors go on: their mailboxes are empty, and none
+  /// handles a message, except for a hub whose partitioner waits for an answer.
+  ///
+  /// It fences all mailboxes twice. After the first round, whatever an actor did before is done, so
+  /// what it sent is in a mailbox. After the second round that is handled too. If nothing but the
+  /// fences was sent meanwhile, nothing is left. The limit is for actors that never rest, which is
+  /// an error.
+  fn await_rest(&mut self) {
+    let deadline = Instant::now() + TestTime::dilated(WAIT);
+    loop {
+      let before = self.sent.count();
+      let fences = self.fence(deadline).and_then(|first| Some(first + self.fence(deadline)?));
+      if fences.is_some_and(|fences| self.sent.count() - before == fences) {
+        return;
+      }
+      assert!(Instant::now() < deadline, "the actors never come to rest");
     }
-    self.calls.recv_timeout(TestTime::dilated(timeout)).ok()
   }
 
-  fn try_poll_call(&mut self) {
-    if self.question.is_none() {
-      if let Ok(call) = self.calls.try_recv() {
-        self.question = Some(call);
+  /// Puts a fence into the mailbox of each actor, and returns their number once all are handled.
+  /// Returns `None` if meanwhile an actor turned out to have ended, or the partitioner was called.
+  fn fence(&mut self, deadline: Instant) -> Option<usize> {
+    self.round += 1;
+    let round = self.round;
+    let hub_waits = self.question.is_some();
+    let mut fenced = self.running.clone();
+    fenced.retain(|actor| !(hub_waits && *actor == self.hub_actor));
+    let fences = fenced.len();
+    for actor in &fenced {
+      let (report, asked) = (self.report.clone(), actor.clone());
+      // The cell answers by itself, also while the stages of its island have completed.
+      actor.ask(Identify::new(round)).into_on_complete(move |answer| {
+        let runs = answer.is_ok_and(|identity| {
+          identity.downcast_ref::<ActorIdentity>().is_some_and(|identity| identity.actor_ref().is_some())
+        });
+        report.send(Report::Fenced { round, actor: asked, runs }).ok();
+      });
+    }
+    while !fenced.is_empty() {
+      let left = deadline.saturating_duration_since(Instant::now());
+      match self.reports.recv_timeout(left).expect("the actors never come to rest") {
+        | Report::Question(call) => {
+          self.question = Some(call);
+          return None;
+        },
+        // The hub was held by its partitioner in that round.
+        | Report::Fenced { round: earlier, .. } if earlier != round => {},
+        | Report::Fenced { actor, runs, .. } => {
+          if !runs {
+            self.running.retain(|other| *other != actor);
+            return None;
+          }
+          fenced.retain(|other| *other != actor);
+        },
       }
     }
+    Some(fences)
   }
 
-  fn answer(&mut self, answer: Answer, timeout: Duration) {
-    if let Some(call) = self.poll_call(timeout) {
+  fn answer(&mut self, answer: Answer) {
+    self.await_rest();
+    if let Some(call) = self.question.take() {
       self.seen.call = call;
       if let Some(tx) = &self.answers {
         tx.send(answer).expect("the partitioner waits for its answer");
@@ -604,7 +636,6 @@ impl WalkSession {
       self.show_end(who);
     }
     self.show_producer();
-    self.try_poll_call();
     self.seen.called_at_rest = self.question.is_some();
   }
 }
@@ -618,9 +649,8 @@ impl Drop for WalkSession {
 fn ask_the_walk(
   consumers: &ConsumerInfo<'_>,
   element: i64,
-  report: &Sender<Call>,
+  report: &Sender<Report>,
   answered: &Receiver<Answer>,
-  activity: &Activity,
 ) -> Result<Option<u64>, StreamError> {
   let ids: Vec<u64> = consumers.consumer_ids().collect();
   let shown = ids.iter().map(|&id| Ok(Shown { id, queue_size: consumers.queue_size(id)? }));
@@ -629,8 +659,7 @@ fn ask_the_walk(
     consumers: shown.collect::<Result<_, StreamError>>()?,
     ascending: ids.windows(2).all(|pair| pair[0] < pair[1]),
   };
-  report.send(call).ok();
-  activity.bump();
+  report.send(Report::Question(call)).ok();
   match answered.recv() {
     | Ok(Answer::Choose(id)) => Ok(Some(id)),
     | Ok(Answer::Fail) => Err(StreamError::from_message("the replay lets the partitioner fail")),
@@ -638,7 +667,7 @@ fn ask_the_walk(
   }
 }
 
-fn start_pooled(name: &str) -> ActorSystem {
+fn start_pooled(name: &str, sent: &Arc<SentMessages>) -> ActorSystem {
   let boundary = Arc::new(ChannelBoundary::new());
   let executors = [
     (DEFAULT_DISPATCHER_ID, boundary.default_dispatcher_executor_factory().expect("default")),
@@ -646,32 +675,26 @@ fn start_pooled(name: &str) -> ActorSystem {
   ];
   let dispatchers = executors
     .into_iter()
-    .fold(Dispatchers::with_defaults(), |all, (id, factory)| all.with_executor(id, factory, Throughput::new(5)));
+    .fold(Dispatchers::with_defaults(), |all, (id, factory)| all.with_executor(id, factory, Throughput::new(5)))
+    .with_interceptor(DEFAULT_DISPATCHER_ID, sent.clone());
   let setup = ActorSystemSetup::empty().with_setup(std_dispatcher_prerequisites()).with_setup(dispatchers);
   ActorSystem::with_setup(name, boundary, setup)
 }
 
 struct MultiThreadPartition {
   system: ActorSystem,
+  sent: Arc<SentMessages>,
   session: Option<WalkSession>,
-  broken_mode: bool,
 }
 
 impl MultiThreadPartition {
-  fn new(broken_mode: bool) -> Self {
-    Self { system: start_pooled("PartitionHubMultiThreadMbt"), session: None, broken_mode }
+  fn new() -> Self {
+    let sent = Arc::default();
+    Self { system: start_pooled("PartitionHubMultiThreadMbt", &sent), sent, session: None }
   }
 
   fn session(&mut self) -> &mut WalkSession {
     self.session.as_mut().expect("the walk has started")
-  }
-
-  fn step_timeout(&self) -> Duration {
-    if self.broken_mode {
-      BROKEN_WAIT
-    } else {
-      WAIT
-    }
   }
 }
 
@@ -700,70 +723,41 @@ impl Stage for MultiThreadPartition {
 
   fn start(&mut self, picks: Picks<'_>) {
     drop(self.session.take());
-    self.session = Some(WalkSession::new(&self.system, picks.get("startAfter"), picks.get("buffer"), picks));
+    let (start_after, buffer) = (picks.get("startAfter"), picks.get("buffer"));
+    self.session = Some(WalkSession::new(&self.system, &self.sent, start_after, buffer, picks));
   }
 
-  fn settle(&mut self, expected: &Seen) {
-    let broken_mode = self.broken_mode;
+  fn settle(&mut self, _expected: &Seen) {
     let session = self.session();
+    session.await_rest();
     session.reveal_all();
-    if broken_mode && session.seen == *expected {
-      let deadline = Instant::now() + TestTime::dilated(BROKEN_SETTLE_WAIT);
-      while session.seen == *expected {
-        let Some(remaining) = deadline.checked_duration_since(Instant::now()) else {
-          break;
-        };
-        let seq = session.activity.snapshot();
-        session.reveal_all();
-        if session.seen != *expected {
-          break;
-        }
-        if !session.activity.wait_change(seq, remaining) {
-          session.reveal_all();
-          break;
-        }
-      }
-    }
   }
 
   fn perform(&mut self, action: &str, picks: Picks<'_>) {
-    let timeout = self.step_timeout();
     let who = || picks.get::<usize>("who");
     match action {
-      | "hubAttaches" => {},
-      | "hubRemoves" => {
-        let idx = who();
-        let consumer = &self.session().consumers[idx];
-        consumer.peer.wait_for(timeout, |r| r.shell_dropped);
-      },
-      | "hubAsks" => {
+      // Nobody sees these.
+      | "hubAttaches" | "hubRemoves" => {},
+      | "hubAsks" | "hubCancels" => {
         let session = self.session();
-        session.producer_peer.wait_for(timeout, |r| r.asked || r.cancelled);
-        session.show_producer();
-      },
-      | "hubCancels" => {
-        let session = self.session();
-        session.producer_peer.wait_for(timeout, |r| r.cancelled);
+        session.await_rest();
         session.show_producer();
       },
       | "hubDelivers" => {
-        let idx = picks.get::<Choice>("w").who;
         let session = self.session();
-        let shown = session.consumers[idx].shown;
-        session.consumers[idx].peer.wait_for(timeout, |r| r.got.len() > shown);
-        session.show_element(idx);
+        session.await_rest();
+        session.show_element(picks.get::<Choice>("w").who);
       },
       | "hubConcludes" => {
-        let idx = who();
         let session = self.session();
-        session.consumers[idx].peer.wait_for(timeout, |r| r.end.is_some());
-        session.show_end(idx);
+        session.await_rest();
+        session.show_end(who());
       },
       | "partitionerChooses" | "partitionerNamesStranger" => {
-        self.session().answer(Answer::Choose(picks.get("who")), timeout);
+        self.session().answer(Answer::Choose(picks.get("who")));
       },
-      | "partitionerDrops" => self.session().answer(Answer::Drop, timeout),
-      | "partitionerThrows" => self.session().answer(Answer::Fail, timeout),
+      | "partitionerDrops" => self.session().answer(Answer::Drop),
+      | "partitionerThrows" => self.session().answer(Answer::Fail),
       | "producerGives" => self.session().give(),
       | "producerCompletes" => self.session().end_producer(ProducerCmd::Complete),
       | "producerFails" => self.session().end_producer(ProducerCmd::Fail),
@@ -829,16 +823,15 @@ const WALKS: Walks = Walks {
 };
 
 fn replay(walks: Walks) -> Outcome<Seen> {
-  let broken_mode = walks.broken.is_some();
   if is_cache_mode() {
-    return replay_cached_walks(walks, || MultiThreadPartition::new(broken_mode));
+    return replay_cached_walks(walks, MultiThreadPartition::new);
   }
   let log = SharedLog::default();
   let replayed = walks.runs().try_for_each(|run| {
-    if broken_mode && log.has_divergence() {
+    if walks.broken.is_some() && log.has_divergence() {
       return Ok(());
     }
-    run_test(Replay::new(MultiThreadPartition::new(broken_mode), walks, &log), run)
+    run_test(Replay::new(MultiThreadPartition::new(), walks, &log), run)
   });
   live_outcome(walks, replayed, &log)
 }
