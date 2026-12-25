@@ -18,6 +18,8 @@
 
 use core::time::Duration;
 
+use crate::kernel::artery::artery_settings::AdvancedSettings;
+
 /// Outbound idle shutdown timing settings (`pekko.remote.artery.advanced`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct IdleShutdownSettings {
@@ -48,6 +50,18 @@ impl IdleShutdownSettings {
       stop_quarantined_after_idle: Duration::from_secs(3),
       remove_quarantined_association_after: Duration::from_secs(60 * 60),
     })
+  }
+
+  /// Takes the checked `advanced` settings; the connection timeout is the one of `advanced.tcp`.
+  pub(crate) const fn from_advanced(advanced: &AdvancedSettings) -> Self {
+    let values = advanced.values();
+    Self {
+      stop_idle_outbound_after: values.stop_idle_outbound_after,
+      quarantine_idle_outbound_after: values.quarantine_idle_outbound_after,
+      connection_timeout: values.tcp.connection_timeout,
+      stop_quarantined_after_idle: values.stop_quarantined_after_idle,
+      remove_quarantined_association_after: values.remove_quarantined_association_after,
+    }
   }
 
   /// Replaces the transport connection timeout used for the idle timer's initial delay.

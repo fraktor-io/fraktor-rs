@@ -17,12 +17,33 @@
 //! Validated Artery transport settings and their `advanced` section (`ArterySettings.scala`).
 
 mod advanced_settings;
+mod advanced_values;
+mod advertisement_values;
+mod aeron_values;
+mod artery_transport;
+mod artery_values;
+mod compression_values;
+mod heavy_hitter_sketch;
+mod hostname_setting;
+mod invalid_artery_setting;
+mod tcp_values;
 
 use core::fmt;
 
 use fraktor_actor_kernel::kernel::actor::setup::ActorProtocol;
 
 pub use advanced_settings::AdvancedSettings;
+use advanced_settings::{above_zero, first_refusal};
+pub use advanced_values::AdvancedValues;
+pub use advertisement_values::AdvertisementValues;
+pub use aeron_values::AeronValues;
+pub use artery_transport::ArteryTransport;
+pub use artery_values::ArteryValues;
+pub use compression_values::CompressionValues;
+pub use heavy_hitter_sketch::HeavyHitterSketch;
+pub use hostname_setting::HostnameSetting;
+pub use invalid_artery_setting::InvalidArterySetting;
+pub use tcp_values::TcpValues;
 
 /// Validated settings for the Artery transport (`ArterySettings`).
 ///
@@ -32,6 +53,7 @@ pub use advanced_settings::AdvancedSettings;
 /// with `pekko://` peers.
 #[derive(Clone, PartialEq, Eq)]
 pub struct ArterySettings {
+  values: ArteryValues,
   advanced: AdvancedSettings,
   protocol: ActorProtocol,
   accept_protocol_names: [ActorProtocol; 2],
@@ -40,10 +62,31 @@ pub struct ArterySettings {
 
 impl ArterySettings {
   /// Constructs `ArterySettings` from validated advanced settings, defaulting the protocol
-  /// and accepted protocol names to [`ActorProtocol::Fraktor`].
+  /// and accepted protocol names to [`ActorProtocol::Fraktor`]. The other settings have the
+  /// defaults of `reference.conf`.
   #[must_use]
-  pub const fn new(advanced: AdvancedSettings) -> Self {
+  pub fn new(advanced: AdvancedSettings) -> Self {
+    Self::with_checked(ArteryValues::default(), advanced)
+  }
+
+  /// Checks `values` together with the validated `advanced` settings (`ArterySettings.scala:47-115`).
+  ///
+  /// # Errors
+  ///
+  /// Returns an error when `bind-timeout` is zero, or when the `aeron-udp` transport is selected and
+  /// refuses the `aeron` section (`ArterySettings.scala:70-71,247-281`). The other transports
+  /// start without a look at that section.
+  pub fn from_values(values: ArteryValues, advanced: AdvancedSettings) -> Result<Self, InvalidArterySetting> {
+    first_refusal(&[above_zero(values.bind_timeout, "bind-timeout can not be negative")])?;
+    if values.transport == ArteryTransport::AeronUdp {
+      advanced.check_aeron()?;
+    }
+    Ok(Self::with_checked(values, advanced))
+  }
+
+  const fn with_checked(values: ArteryValues, advanced: AdvancedSettings) -> Self {
     Self {
+      values,
       advanced,
       protocol: ActorProtocol::Fraktor,
       accept_protocol_names: [ActorProtocol::Fraktor, ActorProtocol::Fraktor],
@@ -125,6 +168,31 @@ impl ArterySettings {
     self
   }
 
+  /// Turns the compression of actor references and manifests off (`ArterySettings.scala:41-45`).
+  #[must_use]
+  pub fn with_disabled_compression(mut self) -> Self {
+    self.advanced = self.advanced.with_disabled_compression();
+    self
+  }
+
+  /// The checked settings outside of `advanced`.
+  #[must_use]
+  pub const fn values(&self) -> &ArteryValues {
+    &self.values
+  }
+
+  /// `bind.port`, or the canonical port (`ArterySettings.scala:61-64`).
+  #[must_use]
+  pub fn bind_port(&self) -> u16 {
+    self.values.bind_port.unwrap_or(self.values.canonical_port)
+  }
+
+  /// `bind.hostname`, or the canonical hostname (`ArterySettings.scala:65-68`).
+  #[must_use]
+  pub fn bind_hostname(&self) -> &HostnameSetting {
+    self.values.bind_hostname.as_ref().unwrap_or(&self.values.canonical_hostname)
+  }
+
   /// Validated `pekko.remote.artery.advanced` settings.
   #[must_use]
   pub const fn advanced(&self) -> &AdvancedSettings {
@@ -160,6 +228,7 @@ impl fmt::Debug for ArterySettings {
   fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
     formatter
       .debug_struct("ArterySettings")
+      .field("values", &self.values)
       .field("advanced", &self.advanced)
       .field("protocol", &self.protocol)
       .field("accept_protocol_names", &self.accept_protocol_names())

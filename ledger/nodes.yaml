@@ -25594,6 +25594,52 @@ nodes:
   rust:
     crate: fraktor-remote-kernel
     test_file: crates/remote/kernel/tests/artery_settings_spec.rs
+    tests_not_counted:
+    - test: the_defaults_are_the_ones_of_the_reference_configuration
+      kind: auxiliary
+      reason: '#2802: covers reference.conf:780-1186, which no upstream test covers.'
+    - test: the_default_times_are_the_ones_of_the_reference_configuration
+      kind: auxiliary
+      reason: '#2802: covers reference.conf:780-1186, which no upstream test covers.'
+    - test: the_default_sections_are_the_ones_of_the_reference_configuration
+      kind: auxiliary
+      reason: '#2802: covers reference.conf:780-1186, which no upstream test covers.'
+    - test: refuse_each_size_out_of_its_bounds_with_the_text_of_pekko
+      kind: auxiliary
+      reason: '#2802: covers ArterySettings.scala:133-245, which no upstream test covers.'
+    - test: refuse_each_time_out_of_its_bounds_with_the_text_of_pekko
+      kind: auxiliary
+      reason: '#2802: covers ArterySettings.scala:163-287, which no upstream test covers.'
+    - test: accept_the_values_at_the_edge_of_their_bounds
+      kind: auxiliary
+      reason: '#2802: covers ArterySettings.scala:153-245, which no upstream test covers.'
+    - test: a_frame_size_ends_at_the_largest_int
+      kind: auxiliary
+      reason: '#2802: covers ArterySettings.scala:233-243, which no upstream test covers.'
+    - test: only_the_aeron_transport_checks_the_aeron_section
+      kind: auxiliary
+      reason: '#2802: covers ArterySettings.scala:247-281, which no upstream test covers.'
+    - test: refuse_a_bind_timeout_of_zero
+      kind: auxiliary
+      reason: '#2802: covers ArterySettings.scala:70-71, which no upstream test covers.'
+    - test: read_the_names_of_transports_and_sketches_in_any_case
+      kind: auxiliary
+      reason: '#2802: covers ArterySettings.scala:93-101,309-313, which no upstream test covers.'
+    - test: read_a_hostname_and_put_an_ipv6_address_in_brackets
+      kind: auxiliary
+      reason: '#2802: covers ArterySettings.scala:343-351, which no upstream test covers.'
+    - test: bind_where_the_settings_say_or_at_the_canonical_place
+      kind: auxiliary
+      reason: '#2802: covers ArterySettings.scala:57-68, which no upstream test covers.'
+    - test: turn_the_compression_off
+      kind: auxiliary
+      reason: '#2802: covers ArterySettings.scala:41-45, which no upstream test covers.'
+    - test: hand_the_settings_to_the_stages
+      kind: auxiliary
+      reason: '#2802: covers ArteryTransport.scala:849-880, which no upstream test covers.'
+    - test: route_large_messages_by_the_settings
+      kind: auxiliary
+      reason: '#2802: covers ArteryTransport.scala:349-351, which no upstream test covers.'
   goal: null
   verified_against: v2.0.0
 - id: remote/src/test/scala/org/apache/pekko/remote/artery/BindCanonicalAddressSpec.scala
