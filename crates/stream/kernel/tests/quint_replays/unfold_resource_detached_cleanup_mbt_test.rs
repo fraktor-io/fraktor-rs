@@ -18,6 +18,7 @@
 //! `unfold_resource_detached_cleanup_contract.qnt` (#2749).
 
 use std::{
+  cell::Cell,
   env,
   future::Future,
   pin::Pin,
@@ -63,6 +64,11 @@ struct Observation {
   close_ran: bool,
 }
 
+thread_local! {
+  /// Whether this thread is waking the read while it holds the lock of the gate.
+  static WAKES_UNDER_LOCK: Cell<bool> = const { Cell::new(false) };
+}
+
 #[derive(Default)]
 struct GateInner {
   ready: bool,
@@ -75,16 +81,28 @@ struct SharedGate {
   reentrant: Arc<AtomicBool>,
 }
 
-struct GateFuture(SharedGate);
+struct GateFuture {
+  gate: SharedGate,
+  pending: Arc<AtomicBool>,
+}
+
+/// The read is over once it has ended or was dropped.
+impl Drop for GateFuture {
+  fn drop(&mut self) {
+    self.pending.store(false, Ordering::SeqCst);
+  }
+}
 
 impl Future for GateFuture {
   type Output = Result<Option<i32>, StreamError>;
 
   fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
-    let Ok(mut guard) = self.0.inner.try_lock() else {
-      self.0.reentrant.store(true, Ordering::SeqCst);
+    if WAKES_UNDER_LOCK.get() {
+      self.gate.reentrant.store(true, Ordering::SeqCst);
       return Poll::Ready(Ok(None));
-    };
+    }
+    // Another thread may still hold the lock around its wake.
+    let mut guard = self.gate.inner.lock().expect("gate");
     if guard.ready {
       Poll::Ready(Ok(None))
     } else {
@@ -154,14 +172,8 @@ impl CleanupDriver {
         })
       },
       move |_r: &u32| {
-        let pending = read_pending.clone();
-        let g = gate.clone();
-        pending.store(true, Ordering::SeqCst);
-        Box::pin(async move {
-          let res = GateFuture(g).await;
-          pending.store(false, Ordering::SeqCst);
-          res
-        })
+        read_pending.store(true, Ordering::SeqCst);
+        Box::pin(GateFuture { gate: gate.clone(), pending: read_pending.clone() })
       },
       move |_r: u32| {
         let closed = close_ran.clone();
@@ -223,7 +235,9 @@ impl Driver for CleanupDriver {
           let mut guard = self.gate.inner.lock().expect("gate");
           guard.ready = true;
           if let Some(waker) = guard.waker.take() {
+            WAKES_UNDER_LOCK.set(true);
             waker.wake();
+            WAKES_UNDER_LOCK.set(false);
           }
         }
         let deadline = Instant::now() + dilated(Duration::from_secs(3));
@@ -236,7 +250,6 @@ impl Driver for CleanupDriver {
         self.supervisor.take();
         self.system.take();
         drop(self.gate.inner.lock().expect("gate").waker.take());
-        self.read_pending.store(false, Ordering::SeqCst);
         let deadline = Instant::now() + dilated(Duration::from_secs(3));
         while !self.close_ran.load(Ordering::SeqCst) && Instant::now() < deadline {
           thread::sleep(dilated(Duration::from_millis(2)));

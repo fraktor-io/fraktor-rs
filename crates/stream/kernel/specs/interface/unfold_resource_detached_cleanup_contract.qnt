@@ -1,7 +1,17 @@
 // SPDX-License-Identifier: Apache-2.0
 // spec-kind: interface
-// Clean-room Quint contract for UnfoldResourceSourceAsync postStop detached cleanup
-// (Apache Pekko v2.0.0, stream/src/main/scala/org/apache/pekko/stream/impl/UnfoldResourceSourceAsync.scala:145-165, #2749).
+// Clean-room Quint contract for the cleanup that UnfoldResourceSourceAsync leaves behind in postStop
+// (#2749).
+//
+// Pekko v2.0.0, stream/src/main/scala/org/apache/pekko/stream/impl/UnfoldResourceSourceAsync.scala:
+// - :123-130 (`postStop`): with a read in flight, `close(resource)` runs when that read has completed.
+// - :143-162 (`createResource`): a resource that opens after the stop is closed at once.
+//
+// Two transitions exist only in Rust. A Scala `Future` completes without a lock that its callback could
+// take, and the JVM never drops a waiting one:
+// - WakeReadUnderLock: the read wakes its task while it holds the lock that its poll takes.
+// - DropSystemWhileReading: the last waker goes with the system, which drops the read. The read is then
+//   over, so the resource closes.
 //
 // Models:
 // 1. Cancelling the stage while an async read is pending hands resource cleanup to a detached
