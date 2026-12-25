@@ -26,8 +26,12 @@ use fraktor_stream_kernel_domain::interpreter::ShellEventBudget;
 use crate::{
   async_time::{SharedClock, StageTimerRegistry},
   kernel::{
-    error::StreamError, interpreter::GraphInterpreter, materializer::SubFusingActorMaterializer, shape::InletId,
-    stage::InputAction, sync::Arc,
+    error::StreamError,
+    interpreter::GraphInterpreter,
+    materializer::{InterpreterSnapshot, LogicSnapshot, SubFusingActorMaterializer},
+    shape::InletId,
+    stage::InputAction,
+    sync::Arc,
   },
 };
 
@@ -345,6 +349,26 @@ impl GraphInterpreterShell {
         self.cancel_deadlines.push((stage, inlet, now.wrapping_add(SharedClock::nanos_of(delay))));
       }
     }
+  }
+
+  /// Captures the logics and connections of this shell as they are now
+  /// (`toSnapshot`, `ActorGraphInterpreter.scala:931-938`).
+  pub(crate) fn to_snapshot(&self) -> InterpreterSnapshot {
+    let (logics, connections) = self.interpreter.as_ref().map_or_else(Default::default, |interpreter| {
+      let snapshot = interpreter.to_snapshot();
+      let logics: Vec<LogicSnapshot> = snapshot
+        .stage_labels
+        .into_iter()
+        .enumerate()
+        .map(|(index, label)| LogicSnapshot::new(index, label, interpreter.stage(index).is_finalized()))
+        .collect();
+      (logics, snapshot.connections.into_iter().map(|(_, _, state)| state).collect())
+    });
+    if !self.initialized {
+      return InterpreterSnapshot::Uninitialized { logics };
+    }
+    let stopped_logics = logics.iter().filter(|logic| logic.is_stopped()).cloned().collect();
+    InterpreterSnapshot::Running { logics, connections, stopped_logics }
   }
 
   pub(crate) fn is_interpreter_done(&self) -> bool {

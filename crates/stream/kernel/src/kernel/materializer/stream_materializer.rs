@@ -16,8 +16,8 @@
 
 //! Phased-fusing stream materializer (`PhasedFusingActorMaterializer.scala:431-661`).
 
-use alloc::{boxed::Box, collections::BTreeMap, format, string::String, vec, vec::Vec};
-use core::{any::Any, iter, mem};
+use alloc::{boxed::Box, format, string::String, vec, vec::Vec};
+use core::{any::Any, iter};
 
 use fraktor_actor_kernel::kernel::actor::{actor_ref::ActorRef, error::ActorCreationError, ActorContext, PoisonPill};
 use fraktor_stream_kernel_domain::traversal::{MatOpKind, MatStackDelta};
@@ -25,7 +25,7 @@ use portable_atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use super::{
   retained_registry::{CleanupFn, TimeoutFn},
-  FlowNames, InterpreterSnapshot, LogicSnapshot, RegisterShellFn, RetainedRegistry, StreamSnapshot,
+  FlowNames, RegisterShellFn, RetainedRegistry,
 };
 use crate::{
   async_time::{SharedClock, StageTimerRegistry},
@@ -38,7 +38,7 @@ use crate::{
     error::{AbruptTerminationError, StreamError},
     fusing::{ActorGraphInterpreter, ActorGraphInterpreterCommand, GraphInterpreterShell},
     graph_ops::ClosedGraph,
-    interpreter::{ConnectionSnapshotState, GraphInterpreter},
+    interpreter::GraphInterpreter,
     stage::MaterializationEnv,
     stage_actor::{AbortHook, ActorRefName, StreamSupervisor, SupervisorAborts},
     sync::{Arc, LockCell, Weak},
@@ -47,11 +47,6 @@ use crate::{
 };
 
 static SHELL_COUNTER: AtomicUsize = AtomicUsize::new(1);
-
-struct SnapshotRegistry {
-  next_id: u64,
-  entries: BTreeMap<u64, StreamSnapshot>,
-}
 
 /// Materializer configuring and owning active stream boundaries, attribute defaults,
 /// shutdown lifecycle, and traversal stack evaluation.
@@ -64,7 +59,6 @@ pub struct StreamMaterializer {
   supervisor: Option<StreamSupervisor>,
   supervisor_stopped: Option<Arc<dyn Fn() -> bool + Send + Sync>>,
   clock: Option<SharedClock>,
-  snapshots: Arc<LockCell<SnapshotRegistry>>,
   flow_names: FlowNames,
 }
 
@@ -89,7 +83,6 @@ impl StreamMaterializer {
       supervisor: None,
       supervisor_stopped: None,
       clock: None,
-      snapshots: Arc::new(LockCell::new(SnapshotRegistry { next_id: 1, entries: BTreeMap::new() })),
       flow_names: FlowNames::defaults(),
     }
   }
@@ -108,7 +101,6 @@ impl StreamMaterializer {
       supervisor: None,
       supervisor_stopped: None,
       clock: None,
-      snapshots: Arc::new(LockCell::new(SnapshotRegistry { next_id: 1, entries: BTreeMap::new() })),
       flow_names: FlowNames::defaults(),
     }
   }
@@ -150,7 +142,6 @@ impl StreamMaterializer {
       supervisor: self.supervisor.clone(),
       supervisor_stopped: self.supervisor_stopped.clone(),
       clock: self.clock.clone(),
-      snapshots: self.snapshots.clone(),
       flow_names: self.flow_names.clone(),
     }
   }
@@ -168,7 +159,6 @@ impl StreamMaterializer {
       supervisor: self.supervisor.clone(),
       supervisor_stopped: self.supervisor_stopped.clone(),
       clock: self.clock.clone(),
-      snapshots: self.snapshots.clone(),
       flow_names: self.flow_names.with_prefix(name),
     }
   }
@@ -407,14 +397,13 @@ impl StreamMaterializer {
       .map_or(DispatcherAttribute::DEFAULT_DISPATCHER, DispatcherAttribute::dispatcher);
     let input_buffer_max = attributes.get::<InputBufferAttribute>().map_or(16, InputBufferAttribute::max);
     interpreter = interpreter.with_input_buffer_max(input_buffer_max);
-    let topology = hosted_topology(&interpreter);
     let shell_id = SHELL_COUNTER.fetch_add(1, Ordering::Relaxed) as u64;
     let encoded_name = ActorRefName::for_actor_ref(attributes.name_lifted().as_deref(), "anonymous");
     let actor_name = format!("{flow_prefix}-{island_idx}-{encoded_name}");
     let interpreter = interpreter
       .with_supervisor(supervisor.clone())
       .with_error_log_of(supervisor, supervisor.interpreter_path(&actor_name));
-    let mut shell = GraphInterpreterShell::with_interpreter(shell_id, stream_name.clone(), interpreter)
+    let mut shell = GraphInterpreterShell::with_interpreter(shell_id, stream_name, interpreter)
       .with_input_buffer_max(input_buffer_max);
     let rollback_timers = timers.clone();
     if let Some(timers) = timers {
@@ -443,8 +432,7 @@ impl StreamMaterializer {
     let stop_ref = actor_ref.clone();
     let on_shutdown: CleanupFn =
       Box::new(move || stop_ref.tell(ActorGraphInterpreterCommand::Shutdown, stop_ref.no_sender()));
-    match self.retain_boundary_with_timeout(stream_name, Arc::new(actor_ref.clone()), Some(on_shutdown), None, topology)
-    {
+    match self.retain_boundary(Arc::new(actor_ref.clone()), Some(on_shutdown), None) {
       | Ok((reg_weak, token)) => {
         release_on_stop(
           &stop_releases,
@@ -520,8 +508,8 @@ impl StreamMaterializer {
     &self.default_attributes
   }
 
-  /// Shuts down this materializer, stopping its [`StreamSupervisor`] via `PoisonPill`, aborting
-  /// all active retained boundaries, and clearing registered snapshots
+  /// Shuts down this materializer, stopping its [`StreamSupervisor`] via `PoisonPill` and aborting
+  /// all active retained boundaries
   /// (`PhasedFusingActorMaterializer.scala:447-448`).
   pub fn shutdown(&self) {
     if self.shutdown_flag.compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire).is_ok() {
@@ -530,8 +518,6 @@ impl StreamMaterializer {
       }
     }
     self.registry.shutdown_all();
-    let cleared = self.snapshots.with(|reg| mem::take(&mut reg.entries));
-    drop(cleared);
   }
 
   /// Advances all active subscription-timeout timers retained by this materializer to
@@ -569,10 +555,7 @@ impl StreamMaterializer {
       }
     });
     let on_timeout: TimeoutFn = Arc::from(timeout_fn);
-    let name = merged.name_lifted().unwrap_or_else(|| String::from("fanout-publisher"));
-    let snapshot = boundary_snapshot(&name);
-    let (reg, token) =
-      self.retain_boundary_with_timeout(name, bridge.clone(), Some(on_shutdown), Some(on_timeout), snapshot)?;
+    let (reg, token) = self.retain_boundary(bridge.clone(), Some(on_shutdown), Some(on_timeout))?;
     bridge.set_retention(reg, token);
     Ok(bridge)
   }
@@ -588,34 +571,6 @@ impl StreamMaterializer {
   #[must_use]
   pub fn retained_count(&self) -> usize {
     self.registry.len()
-  }
-
-  /// Registers a live [`StreamSnapshot`] for inspection via
-  /// [`MaterializerState`](super::MaterializerState).
-  #[must_use]
-  pub fn register_stream_snapshot(&self, snapshot: StreamSnapshot) -> u64 {
-    let mut pending = Some(snapshot);
-    let (id, prev) = self.snapshots.with(|reg| {
-      let id = reg.next_id;
-      reg.next_id = reg.next_id.saturating_add(1);
-      let prev = pending.take().and_then(|s| reg.entries.insert(id, s));
-      (id, prev)
-    });
-    drop(pending);
-    drop(prev);
-    id
-  }
-
-  /// Removes a previously registered [`StreamSnapshot`].
-  pub fn unregister_stream_snapshot(&self, id: u64) {
-    let removed = self.snapshots.with(|reg| reg.entries.remove(&id));
-    drop(removed);
-  }
-
-  /// Captures snapshots of all streams currently registered in this materializer.
-  #[must_use]
-  pub fn stream_snapshots(&self) -> Vec<StreamSnapshot> {
-    self.snapshots.with(|reg| reg.entries.values().cloned().collect())
   }
 
   fn traversal_is_closed(&self) -> bool {
@@ -718,43 +673,19 @@ impl StreamMaterializer {
     self.shutdown_flag.clone()
   }
 
-  /// Retains `resource` with a shutdown abort hook and live [`StreamSnapshot`] tied to
-  /// its lifecycle until released via `(Weak<RetainedRegistry>, token)` or `shutdown()`.
+  /// Retains `resource` with an abort hook for `shutdown()` and a hook for the subscription timeout,
+  /// until it is released through the returned registry and token.
   pub(crate) fn retain_boundary(
     &self,
-    stream_name: String,
-    resource: Arc<dyn Any + Send + Sync>,
-    on_shutdown: Option<CleanupFn>,
-  ) -> Result<(Weak<RetainedRegistry>, u64), StreamError> {
-    let snapshot = boundary_snapshot(&stream_name);
-    self.retain_boundary_with_timeout(stream_name, resource, on_shutdown, None, snapshot)
-  }
-
-  /// Retains `resource` and publishes `snapshot` as its live stream until it is released.
-  fn retain_boundary_with_timeout(
-    &self,
-    stream_name: String,
     resource: Arc<dyn Any + Send + Sync>,
     on_shutdown: Option<CleanupFn>,
     on_timeout: Option<TimeoutFn>,
-    snapshot: InterpreterSnapshot,
   ) -> Result<(Weak<RetainedRegistry>, u64), StreamError> {
-    let snap_id = self.register_stream_snapshot(StreamSnapshot::new(stream_name, vec![snapshot], Vec::new()));
-    let snapshots_weak = Arc::downgrade(&self.snapshots);
-    let on_release: CleanupFn = Box::new(move || {
-      if let Some(snaps) = snapshots_weak.upgrade() {
-        let removed = snaps.with(|reg| reg.entries.remove(&snap_id));
-        drop(removed);
-      }
-    });
-    match self.registry.try_retain_with_hooks(resource, on_shutdown, Some(on_release), on_timeout) {
+    match self.registry.try_retain_with_hooks(resource, on_shutdown, on_timeout) {
       | Ok(token) => Ok((Arc::downgrade(&self.registry), token)),
-      | Err((sh, rel)) => {
-        if let Some(hook) = sh {
+      | Err(hook) => {
+        if let Some(hook) = hook {
           hook();
-        }
-        if let Some(release_hook) = rel {
-          release_hook();
         }
         Err(StreamError::from_message("IllegalStateException: Materializer has been shut down"))
       },
@@ -851,33 +782,6 @@ fn compose_materialized(
   let combined = if reverse { combine(second, first)? } else { combine(first, second)? };
   mat_stack.push(combined);
   Ok(next_depth)
-}
-
-/// The snapshot of a retained boundary that hosts no interpreter of its own: the boundary as one
-/// logic with one connection.
-fn boundary_snapshot(name: &str) -> InterpreterSnapshot {
-  InterpreterSnapshot::Running {
-    logics: vec![LogicSnapshot::new(0, name, false)],
-    connections: vec![ConnectionSnapshotState::ShouldPull],
-    stopped_logics: Vec::new(),
-  }
-}
-
-/// The stages and connections of `interpreter` as its island starts hosting it.
-fn hosted_topology(interpreter: &GraphInterpreter) -> InterpreterSnapshot {
-  let snapshot = interpreter.to_snapshot();
-  let logics: Vec<LogicSnapshot> = snapshot
-    .stage_labels
-    .into_iter()
-    .enumerate()
-    .map(|(index, label)| LogicSnapshot::new(index, label, interpreter.stage(index).is_finalized()))
-    .collect();
-  let stopped_logics = logics.iter().filter(|logic| logic.is_stopped()).cloned().collect();
-  InterpreterSnapshot::Running {
-    logics,
-    connections: snapshot.connections.into_iter().map(|(_, _, state)| state).collect(),
-    stopped_logics,
-  }
 }
 
 /// Keeps `release` until the island actor stops, or runs it at once when its `postStop` already ran

@@ -29,7 +29,7 @@ pub struct LogicSnapshot {
 impl LogicSnapshot {
   /// Creates a `LogicSnapshot`.
   #[must_use]
-  pub fn new(index: usize, label: impl Into<String>, stopped: bool) -> Self {
+  pub(crate) fn new(index: usize, label: impl Into<String>, stopped: bool) -> Self {
     Self { index, label: label.into(), stopped }
   }
 

@@ -35,7 +35,6 @@ pub(crate) type TimeoutFn = Arc<dyn Fn(u64) + Send + Sync>;
 struct RetainedEntry {
   resource: Arc<dyn Any + Send + Sync>,
   on_shutdown: Option<CleanupFn>,
-  on_release: Option<CleanupFn>,
   on_timeout: Option<TimeoutFn>,
 }
 
@@ -67,16 +66,15 @@ impl RetainedRegistry {
 
   /// Atomically retains `resource` with optional hooks if the registry is not shut down.
   ///
-  /// Returns `Ok(id)` on registration, or `Err((on_shutdown, on_release))` if the registry
-  /// was already shut down so the caller can run cleanup hooks strictly outside the lock.
+  /// Returns `Ok(id)` on registration, or `Err(on_shutdown)` if the registry was already
+  /// shut down so the caller can run the cleanup hook strictly outside the lock.
   pub(crate) fn try_retain_with_hooks(
     &self,
     resource: Arc<dyn Any + Send + Sync>,
     on_shutdown: Option<CleanupFn>,
-    on_release: Option<CleanupFn>,
     on_timeout: Option<TimeoutFn>,
-  ) -> Result<u64, (Option<CleanupFn>, Option<CleanupFn>)> {
-    let mut pending = Some(RetainedEntry { resource, on_shutdown, on_release, on_timeout });
+  ) -> Result<u64, Option<CleanupFn>> {
+    let mut pending = Some(RetainedEntry { resource, on_shutdown, on_timeout });
     let (outcome, prev) = self.state.with(|st| {
       if st.shutdown {
         return (None, None);
@@ -95,23 +93,17 @@ impl RetainedRegistry {
       Ok(id)
     } else if let Some(mut entry) = pending {
       let sh = entry.on_shutdown.take();
-      let rel = entry.on_release.take();
       drop(entry);
-      Err((sh, rel))
+      Err(sh)
     } else {
-      Err((None, None))
+      Err(None)
     }
   }
 
-  /// Removes `id` from the registry, invokes `on_release`, and drops the resource outside the lock.
+  /// Removes `id` from the registry and drops the resource outside the lock.
   pub(crate) fn release(&self, id: u64) {
     let removed = self.state.with(|st| st.entries.remove(&id));
-    if let Some(mut entry) = removed {
-      if let Some(on_release) = entry.on_release.take() {
-        on_release();
-      }
-      drop(entry);
-    }
+    drop(removed);
   }
 
   /// Marks the registry shut down and aborts/clears all retained boundaries strictly outside the lock.
@@ -128,14 +120,10 @@ impl RetainedRegistry {
       mem::take(&mut st.entries)
     });
     let mut hooks: Vec<CleanupFn> = Vec::new();
-    let mut releases: Vec<CleanupFn> = Vec::new();
     let mut resources: Vec<Arc<dyn Any + Send + Sync>> = Vec::new();
     for (_id, mut entry) in entries {
       if let Some(h) = entry.on_shutdown.take() {
         hooks.push(h);
-      }
-      if let Some(r) = entry.on_release.take() {
-        releases.push(r);
       }
       resources.push(entry.resource);
     }
@@ -154,9 +142,6 @@ impl RetainedRegistry {
           mem::forget(drop_failure);
         }
       }
-    }
-    for rel in releases {
-      rel();
     }
     drop(resources);
   }

@@ -28,11 +28,14 @@ mod support {
 
 use std::{
   collections::VecDeque,
+  future::Future,
   mem,
+  pin::Pin,
   sync::{
     atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering::SeqCst},
     mpsc, Arc, Mutex,
   },
+  task::{Context, Poll, Waker},
   thread,
   time::{Duration, Instant},
 };
@@ -59,7 +62,7 @@ use fraktor_stream_kernel::{
     fusing::{ActorGraphInterpreter, GraphInterpreterShell},
     graph_ops::{ClosedGraph, GraphDsl, GraphFragment, GraphStage},
     interpreter::{Connection, ConnectionSnapshotState, GraphInterpreter},
-    materializer::{InterpreterSnapshot, MaterializerState, StreamMaterializer},
+    materializer::{InterpreterSnapshot, MaterializerState, StreamMaterializer, StreamSnapshot},
     shape::{InletId, OutletId},
     stage::{
       callback::AsyncCallback, CancellationStrategy, CreateContext, InHandler, MaterializationEnv, OutHandler,
@@ -1423,8 +1426,21 @@ fn stopping_supervisor_refuses_spawn() -> bool {
   rejected
 }
 
+/// Asks the running streams, whose actors answer on the threads of the pool.
+fn live_snapshots(mat: &StreamMaterializer) -> Vec<StreamSnapshot> {
+  let mut answer = MaterializerState::stream_snapshots(mat).expect("a supervised materializer");
+  let deadline = Instant::now() + TestTime::dilated(WAIT);
+  loop {
+    if let Poll::Ready(snapshots) = Pin::new(&mut answer).poll(&mut Context::from_waker(Waker::noop())) {
+      return snapshots.expect("every stream answers");
+    }
+    assert!(Instant::now() < deadline, "every stream answers in time");
+    thread::sleep(TestTime::dilated(Duration::from_millis(2)));
+  }
+}
+
 fn hosted_connections(mat: &StreamMaterializer) -> Vec<Vec<ConnectionSnapshotState>> {
-  let snapshots = MaterializerState::stream_snapshots(mat);
+  let snapshots = live_snapshots(mat);
   let interpreters = snapshots.iter().flat_map(|snapshot| snapshot.active_interpreters());
   interpreters
     .map(|interpreter| match interpreter {
@@ -1508,7 +1524,7 @@ fn hosted_graph_snapshot_preserves_already_stopped_stages() {
   gi.init();
   assert!(gi.stage(0).is_finalized() && !gi.stage(1).is_finalized());
   mat.materialize_interpreter(gi, None).expect("materialize initialized graph");
-  let snapshots = MaterializerState::stream_snapshots(&mat);
+  let snapshots = live_snapshots(&mat);
   let (logics, stopped) = snapshots
     .iter()
     .flat_map(|s| s.active_interpreters())

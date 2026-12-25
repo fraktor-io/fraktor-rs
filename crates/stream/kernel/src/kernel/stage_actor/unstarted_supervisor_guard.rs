@@ -17,6 +17,8 @@
 //! Drop guard ensuring an unstarted [`StreamSupervisorActor`] shuts down its shared state
 //! even when its parent stops before processing `Supervise` (`abort_unstarted_child`).
 
+use alloc::string::String;
+
 use portable_atomic::{AtomicBool, Ordering};
 
 use super::{StreamSupervisorActor, SupervisorAborts};
@@ -34,6 +36,7 @@ use crate::kernel::{
 /// `aborts` outside the lock).
 pub(crate) struct UnstartedSupervisorGuard {
   started: AtomicBool,
+  dispatcher: String,
   aborts: Arc<LockCell<SupervisorAborts>>,
   have_shut_down: Arc<AtomicBool>,
   retained_registry: Arc<RetainedRegistry>,
@@ -42,17 +45,23 @@ pub(crate) struct UnstartedSupervisorGuard {
 impl UnstartedSupervisorGuard {
   /// Wraps shared supervisor state until the actor factory runs.
   pub(crate) const fn new(
+    dispatcher: String,
     aborts: Arc<LockCell<SupervisorAborts>>,
     have_shut_down: Arc<AtomicBool>,
     retained_registry: Arc<RetainedRegistry>,
   ) -> Self {
-    Self { started: AtomicBool::new(false), aborts, have_shut_down, retained_registry }
+    Self { started: AtomicBool::new(false), dispatcher, aborts, have_shut_down, retained_registry }
   }
 
   /// Marks the supervisor actor as started and constructs it with the shared state.
   pub(crate) fn start_actor(&self) -> StreamSupervisorActor {
     self.started.store(true, Ordering::Release);
-    StreamSupervisorActor::new(self.aborts.clone(), self.have_shut_down.clone(), self.retained_registry.clone())
+    StreamSupervisorActor::new(
+      self.dispatcher.clone(),
+      self.aborts.clone(),
+      self.have_shut_down.clone(),
+      self.retained_registry.clone(),
+    )
   }
 }
 

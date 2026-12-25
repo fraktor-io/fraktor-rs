@@ -18,7 +18,13 @@
 //! `BoundaryEvent`, `shortCircuitBuffer`, two-tier `shellEventLimit` / `SyncProcessingLimit`,
 //! and abrupt `postStop` (`ActorGraphInterpreter.scala:944-1082`).
 
-use alloc::{boxed::Box, collections::VecDeque, string::String, vec, vec::Vec};
+use alloc::{
+  boxed::Box,
+  collections::VecDeque,
+  string::{String, ToString},
+  vec,
+  vec::Vec,
+};
 use core::{fmt, mem, time::Duration};
 
 use fraktor_actor_kernel::kernel::{
@@ -29,11 +35,13 @@ use fraktor_actor_port::execution_host;
 use fraktor_stream_kernel_domain::interpreter::{DriverResumeDecision, ShellEventBudget};
 use portable_atomic::{AtomicBool, AtomicUsize, Ordering};
 
-use super::{ActorGraphInterpreterCommand, BoundaryEnvelope, GraphInterpreterShell, ShortCircuitEvent};
+use super::{
+  ActorGraphInterpreterCommand, BoundaryEnvelope, GraphInterpreterShell, ShortCircuitEvent, SnapshotRequest,
+};
 use crate::kernel::{
   boundary::SendBox,
   error::{AbruptTerminationError, StreamError},
-  materializer::{StreamMaterializer, SubFusingActorMaterializer},
+  materializer::{StreamMaterializer, StreamSnapshot, SubFusingActorMaterializer},
   stage::InputAction,
   sync::{Arc, LockCell},
 };
@@ -368,6 +376,14 @@ impl ActorGraphInterpreter {
     self.new_shells.extend(incoming);
   }
 
+  /// Captures every shell of this island, the newest unstarted one first
+  /// (`ActorGraphInterpreter.scala:980-984,1056-1061`).
+  fn to_snapshot(&self, path: String) -> StreamSnapshot {
+    let active = self.active_shells.iter().map(GraphInterpreterShell::to_snapshot).collect();
+    let new = self.new_shells.iter().rev().map(GraphInterpreterShell::to_snapshot).collect();
+    StreamSnapshot::new(path, active, new)
+  }
+
   fn init_sub_fusing_materializer(&mut self, context: &ActorContext<'_>) {
     drop(self.host_actor.with(|slot| slot.replace(context.self_ref())));
   }
@@ -630,6 +646,13 @@ impl Actor for ActorGraphInterpreter {
   }
 
   fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
+    if message.downcast_ref::<SnapshotRequest>().is_some() {
+      self.absorb_shared_new_shells();
+      let self_ref = context.self_ref();
+      let snapshot = self.to_snapshot(self_ref.path().to_string());
+      context.sender().tell(snapshot, self_ref);
+      return Ok(());
+    }
     let Some(command) = message.downcast_ref::<ActorGraphInterpreterCommand>() else {
       context.unhandled(message);
       return Ok(());

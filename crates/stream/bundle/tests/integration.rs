@@ -41,6 +41,7 @@ mod input_stream_source_spec;
 mod json_framing_spec;
 #[cfg(feature = "config")]
 mod materializer_settings_config_test;
+mod materializer_state_spec;
 mod output_stream_sink_spec;
 mod raw_input_pbt_test;
 mod stream_converters_output_stream_test;

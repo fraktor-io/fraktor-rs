@@ -20,10 +20,10 @@ use alloc::{string::String, vec::Vec};
 
 use super::InterpreterSnapshot;
 
-/// Snapshot of all active interpreters belonging to a materialized stream.
+/// Snapshot of the interpreters that one stream actor runs.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StreamSnapshot {
-  stream_name: String,
+  path: String,
   active_interpreters: Vec<InterpreterSnapshot>,
   new_interpreters: Vec<InterpreterSnapshot>,
 }
@@ -31,18 +31,18 @@ pub struct StreamSnapshot {
 impl StreamSnapshot {
   /// Creates a `StreamSnapshot`.
   #[must_use]
-  pub fn new(
-    stream_name: impl Into<String>,
+  pub(crate) const fn new(
+    path: String,
     active_interpreters: Vec<InterpreterSnapshot>,
     new_interpreters: Vec<InterpreterSnapshot>,
   ) -> Self {
-    Self { stream_name: stream_name.into(), active_interpreters, new_interpreters }
+    Self { path, active_interpreters, new_interpreters }
   }
 
-  /// Returns the diagnostic name of this stream.
+  /// Returns the path of the actor that runs this stream (`StreamSnapshotImpl.self`).
   #[must_use]
-  pub fn stream_name(&self) -> &str {
-    &self.stream_name
+  pub fn path(&self) -> &str {
+    &self.path
   }
 
   /// Returns snapshots of all currently running interpreters.
