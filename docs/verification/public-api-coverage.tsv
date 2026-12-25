@@ -1326,9 +1326,12 @@ pub const fn fraktor_stream_kernel::kernel::compression::zstd::ZstdDictionary::l
 pub const fn fraktor_stream_kernel::kernel::compression::zstd::ZstdDictionary::level(&self) -> Option<i32>	stream-compression-settings
 pub const fn fraktor_stream_kernel::kernel::compression::zstd::ZstdDictionary::offset(&self) -> Option<i32>	stream-compression-settings
 pub const fn fraktor_stream_kernel::kernel::dsl::Flow::attributes(&self) -> &Attributes	gap-stream-dsl
+pub const fn fraktor_stream_kernel::kernel::dsl::Flow::from_graph(graph: GraphFlow<In, Out, Mat>) -> Self	stream-dsl-materialization
 pub const fn fraktor_stream_kernel::kernel::dsl::RunnableGraph::attributes(&self) -> &Attributes	gap-stream-dsl
 pub const fn fraktor_stream_kernel::kernel::dsl::Sink::attributes(&self) -> &Attributes	gap-stream-dsl
+pub const fn fraktor_stream_kernel::kernel::dsl::Sink::from_graph(graph: GraphFragment<Inlet<In>, Mat>) -> Self	data-value
 pub const fn fraktor_stream_kernel::kernel::dsl::Source::attributes(&self) -> &Attributes	gap-stream-dsl
+pub const fn fraktor_stream_kernel::kernel::dsl::Source::from_graph(graph: GraphFragment<Outlet<Out>, Mat>) -> Self	stream-log
 pub const fn fraktor_stream_kernel::kernel::error::BufferOverflowError::capacity(&self) -> u32	gap-stream-runtime
 pub const fn fraktor_stream_kernel::kernel::error::BufferOverflowError::new(capacity: u32) -> Self	gap-stream-runtime
 pub const fn fraktor_stream_kernel::kernel::error::NeverMaterializedError::cause(&self) -> Option<&StreamError>	stream-substream-prefix-tail
@@ -6046,11 +6049,10 @@ pub fn fraktor_stream_kernel::kernel::compression::zstd::ZstdError::new(message:
 pub fn fraktor_stream_kernel::kernel::compression::zstd::stages::ZstdCompressor::new(factory: &dyn ZstdCodecFactoryPort, level: i32, dictionary: Option<&ZstdDictionary>, window_log: i32) -> Result<Self, StreamError>	stream-compression-stage
 pub fn fraktor_stream_kernel::kernel::compression::zstd::stages::ZstdCompressor::with_defaults(factory: &dyn ZstdCodecFactoryPort) -> Result<Self, StreamError>	stream-compression-stage
 pub fn fraktor_stream_kernel::kernel::compression::zstd::stages::ZstdDecompressorStage::new(factory: Arc<dyn ZstdCodecFactoryPort>, settings: &ZstdDecompressionSettings) -> Result<Self, StreamError>	stream-blueprint-reuse
-pub fn fraktor_stream_kernel::kernel::dsl::Flow::add_attributes(mut self, attributes: Attributes) -> Self	gap-stream-dsl
+pub fn fraktor_stream_kernel::kernel::dsl::Flow::add_attributes(self, attributes: Attributes) -> Self	stream-dsl-materialization
 pub fn fraktor_stream_kernel::kernel::dsl::Flow::async_boundary(self) -> Self	gap-stream-dsl
-pub fn fraktor_stream_kernel::kernel::dsl::Flow::from_function(f: impl Fn(In) -> Out + Send + Sync + 'static, mat: Mat) -> Self where Mat: Clone	stream-blueprint-reuse
-pub fn fraktor_stream_kernel::kernel::dsl::Flow::from_materializer(factory: impl Fn(&StreamMaterializer, &Attributes) -> Result<Self, StreamError> + 'static) -> Self	stream-blueprint-reuse
-pub fn fraktor_stream_kernel::kernel::dsl::Flow::from_materializer_fn(factory: impl Fn(&StreamMaterializer, &Attributes) -> Result<(Box<dyn FnMut(In) -> Out + Send>, Mat), StreamError> + 'static) -> Self	stream-blueprint-reuse
+pub fn fraktor_stream_kernel::kernel::dsl::Flow::from_function(f: impl Fn(In) -> Out + Send + Sync + 'static) -> Self	stream-blueprint-reuse
+pub fn fraktor_stream_kernel::kernel::dsl::Flow::from_materializer(factory: impl Fn(&StreamMaterializer, &Attributes) -> Result<Self, StreamError> + Send + Sync + 'static) -> Flow<In, Out, SinkValue<Mat>>	stream-blueprint-reuse
 pub fn fraktor_stream_kernel::kernel::dsl::Flow::log(name: impl Into<String>) -> LogStage<T> where T: fmt::Display	stream-log
 pub fn fraktor_stream_kernel::kernel::dsl::Flow::log_with_adapter(name: impl Into<String>, adapter: LogPublisher) -> LogStage<T> where T: fmt::Display	stream-log
 pub fn fraktor_stream_kernel::kernel::dsl::Flow::log_with_extract<U: fmt::Display>(name: impl Into<String>, extract: impl Fn(&T) -> U + Send + Sync + 'static) -> LogStage<T>	stream-log
@@ -6059,32 +6061,35 @@ pub fn fraktor_stream_kernel::kernel::dsl::Flow::log_with_marker(name: impl Into
 pub fn fraktor_stream_kernel::kernel::dsl::Flow::log_with_marker_and_adapter(name: impl Into<String>, marker: impl Fn(&T) -> LogMarker + Send + Sync + 'static, adapter: LogMarkerAdapter) -> LogWithMarkerStage<T> where T: fmt::Display	stream-log
 pub fn fraktor_stream_kernel::kernel::dsl::Flow::log_with_marker_and_extract<U: fmt::Display>(name: impl Into<String>, marker: impl Fn(&T) -> LogMarker + Send + Sync + 'static, extract: impl Fn(&T) -> U + Send + Sync + 'static) -> LogWithMarkerStage<T>	stream-log
 pub fn fraktor_stream_kernel::kernel::dsl::Flow::log_with_marker_and_extract_and_adapter<U: fmt::Display>(name: impl Into<String>, marker: impl Fn(&T) -> LogMarker + Send + Sync + 'static, extract: impl Fn(&T) -> U + Send + Sync + 'static, adapter: LogMarkerAdapter) -> LogWithMarkerStage<T>	stream-log
-pub fn fraktor_stream_kernel::kernel::dsl::Flow::materialize_with_attrs(&self, materializer: &StreamMaterializer, outer_attrs: &Attributes) -> Result<MaterializedFlow<In, Out, Mat>, StreamError>	stream-blueprint-reuse
+pub fn fraktor_stream_kernel::kernel::dsl::Flow::map_materialized_value<Mat2: Send + 'static>(self, map: impl Fn(Mat) -> Mat2 + Send + Sync + 'static) -> Flow<In, Out, Mat2>	stream-dsl-materialization
 pub fn fraktor_stream_kernel::kernel::dsl::Flow::named(self, name: impl Into<String>) -> Self	gap-stream-dsl
-pub fn fraktor_stream_kernel::kernel::dsl::Flow::with_attributes(mut self, attributes: Attributes) -> Self	gap-stream-dsl
+pub fn fraktor_stream_kernel::kernel::dsl::Flow::via<Next: Send + 'static, Mat2: Send + 'static>(self, next: Flow<Out, Next, Mat2>) -> Flow<In, Next, Mat>	stream-dsl-materialization
+pub fn fraktor_stream_kernel::kernel::dsl::Flow::via_mat<Next: Send + 'static, Mat2: Send + 'static, Mat3: Send + 'static>(self, next: Flow<Out, Next, Mat2>, combine: impl Fn(Mat, Mat2) -> Mat3 + Send + Sync + 'static) -> Flow<In, Next, Mat3>	stream-dsl-materialization
+pub fn fraktor_stream_kernel::kernel::dsl::Flow::via_stage<S: TypedFlowStage<In = Out>>(self, stage: S) -> Flow<In, S::Out, Mat> where S::Out: Send + 'static	stream-dsl-materialization
+pub fn fraktor_stream_kernel::kernel::dsl::Flow::with_attributes(self, attributes: Attributes) -> Self	stream-dsl-materialization
 pub fn fraktor_stream_kernel::kernel::dsl::RunnableGraph::add_attributes(mut self, attributes: Attributes) -> Self	gap-stream-dsl
 pub fn fraktor_stream_kernel::kernel::dsl::RunnableGraph::async_boundary(self) -> Self	gap-stream-dsl
-pub fn fraktor_stream_kernel::kernel::dsl::RunnableGraph::map_materialized_value<Mat2: 'static>(self, f: impl Fn(Mat) -> Mat2 + 'static) -> RunnableGraph<Mat2>	stream-blueprint-reuse
+pub fn fraktor_stream_kernel::kernel::dsl::RunnableGraph::from_graph(graph: ClosedGraph<M>) -> Self	data-value
+pub fn fraktor_stream_kernel::kernel::dsl::RunnableGraph::map_materialized_value<N: Send + 'static>(self, map: impl Fn(M) -> N + Send + Sync + 'static) -> RunnableGraph<N>	stream-dsl-materialization
 pub fn fraktor_stream_kernel::kernel::dsl::RunnableGraph::named(self, name: impl Into<String>) -> Self	gap-stream-dsl
-pub fn fraktor_stream_kernel::kernel::dsl::RunnableGraph::new(runner: impl Fn(&StreamMaterializer) -> Mat + 'static) -> Self	stream-blueprint-reuse
-pub fn fraktor_stream_kernel::kernel::dsl::RunnableGraph::run(&self, materializer: &StreamMaterializer) -> Mat	stream-blueprint-reuse
-pub fn fraktor_stream_kernel::kernel::dsl::RunnableGraph::with_attr_runner(attributes: Attributes, runner: impl Fn(&StreamMaterializer, &Attributes) -> Mat + 'static) -> Self	stream-blueprint-reuse
+pub fn fraktor_stream_kernel::kernel::dsl::RunnableGraph::run(&self, materializer: &StreamMaterializer) -> Result<M, StreamError>	stream-dsl-materialization
 pub fn fraktor_stream_kernel::kernel::dsl::RunnableGraph::with_attributes(mut self, attributes: Attributes) -> Self	gap-stream-dsl
-pub fn fraktor_stream_kernel::kernel::dsl::Sink::add_attributes(mut self, attributes: Attributes) -> Self	gap-stream-dsl
+pub fn fraktor_stream_kernel::kernel::dsl::Sink::add_attributes(self, attributes: Attributes) -> Self	stream-dsl-materialization
 pub fn fraktor_stream_kernel::kernel::dsl::Sink::as_publisher(fanout: bool) -> Self	gap-stream-dsl
 pub fn fraktor_stream_kernel::kernel::dsl::Sink::async_boundary(self) -> Self	gap-stream-dsl
-pub fn fraktor_stream_kernel::kernel::dsl::Sink::from_materializer(attach: impl Fn(Arc<dyn Publisher<In>>, &StreamMaterializer) -> Mat + 'static) -> Self	stream-blueprint-reuse
-pub fn fraktor_stream_kernel::kernel::dsl::Sink::from_materializer_with_attrs(factory: impl Fn(&StreamMaterializer, &Attributes) -> Result<Self, StreamError> + 'static) -> Sink<In, Result<Mat, StreamError>> where In: Send + 'static	stream-blueprint-reuse
+pub fn fraktor_stream_kernel::kernel::dsl::Sink::from_materializer(factory: impl Fn(&StreamMaterializer, &Attributes) -> Result<Self, StreamError> + Send + Sync + 'static) -> Sink<In, SinkValue<Mat>>	stream-blueprint-reuse
 pub fn fraktor_stream_kernel::kernel::dsl::Sink::from_subscriber(subscriber: Arc<dyn Subscriber<In>>) -> Self	gap-stream-dsl
+pub fn fraktor_stream_kernel::kernel::dsl::Sink::from_subscriber_factory(create: impl Fn() -> (Arc<dyn Subscriber<In>>, Mat) + Send + Sync + 'static) -> Self	stream-dsl-materialization
+pub fn fraktor_stream_kernel::kernel::dsl::Sink::map_materialized_value<Mat2: Send + 'static>(self, map: impl Fn(Mat) -> Mat2 + Send + Sync + 'static) -> Sink<In, Mat2>	stream-dsl-materialization
 pub fn fraktor_stream_kernel::kernel::dsl::Sink::named(self, name: impl Into<String>) -> Self	gap-stream-dsl
-pub fn fraktor_stream_kernel::kernel::dsl::Sink::with_attributes(mut self, attributes: Attributes) -> Self	gap-stream-dsl
-pub fn fraktor_stream_kernel::kernel::dsl::Source::add_attributes(mut self, attributes: Attributes) -> Self	gap-stream-dsl
+pub fn fraktor_stream_kernel::kernel::dsl::Sink::with_attributes(self, attributes: Attributes) -> Self	stream-dsl-materialization
+pub fn fraktor_stream_kernel::kernel::dsl::Source::add_attributes(self, attributes: Attributes) -> Self	stream-dsl-materialization
 pub fn fraktor_stream_kernel::kernel::dsl::Source::async_boundary(self) -> Self	gap-stream-dsl
 pub fn fraktor_stream_kernel::kernel::dsl::Source::failed(error: StreamError) -> Self	gap-stream-dsl
-pub fn fraktor_stream_kernel::kernel::dsl::Source::from_materializer(factory: impl Fn(&StreamMaterializer, &Attributes) -> Result<Self, StreamError> + 'static) -> Self	stream-blueprint-reuse
+pub fn fraktor_stream_kernel::kernel::dsl::Source::from_materializer(factory: impl Fn(&StreamMaterializer, &Attributes) -> Result<Self, StreamError> + Send + Sync + 'static) -> Source<Out, SinkValue<Mat>>	stream-blueprint-reuse
 pub fn fraktor_stream_kernel::kernel::dsl::Source::from_publisher(publisher: Arc<dyn Publisher<Out>>) -> Self	gap-stream-dsl
-pub fn fraktor_stream_kernel::kernel::dsl::Source::from_vec(elements: Vec<Out>) -> Self where Out: Clone	stream-blueprint-reuse
-pub fn fraktor_stream_kernel::kernel::dsl::Source::from_vec_then_fail(elements: Vec<Out>, error: StreamError) -> Self where Out: Clone	stream-blueprint-reuse
+pub fn fraktor_stream_kernel::kernel::dsl::Source::from_vec(elements: Vec<Out>) -> Self where Out: Clone + Sync	stream-blueprint-reuse
+pub fn fraktor_stream_kernel::kernel::dsl::Source::from_vec_then_fail(elements: Vec<Out>, error: StreamError) -> Self where Out: Clone + Sync	stream-blueprint-reuse
 pub fn fraktor_stream_kernel::kernel::dsl::Source::log(self, name: impl Into<String>) -> Self where Out: fmt::Display	stream-log
 pub fn fraktor_stream_kernel::kernel::dsl::Source::log_with_adapter(self, name: impl Into<String>, adapter: LogPublisher) -> Self where Out: fmt::Display	stream-log
 pub fn fraktor_stream_kernel::kernel::dsl::Source::log_with_extract<U: fmt::Display>(self, name: impl Into<String>, extract: impl Fn(&Out) -> U + Send + Sync + 'static) -> Self	stream-log
@@ -6093,12 +6098,16 @@ pub fn fraktor_stream_kernel::kernel::dsl::Source::log_with_marker(self, name: i
 pub fn fraktor_stream_kernel::kernel::dsl::Source::log_with_marker_and_adapter(self, name: impl Into<String>, marker: impl Fn(&Out) -> LogMarker + Send + Sync + 'static, adapter: LogMarkerAdapter) -> Self where Out: fmt::Display	stream-log
 pub fn fraktor_stream_kernel::kernel::dsl::Source::log_with_marker_and_extract<U: fmt::Display>(self, name: impl Into<String>, marker: impl Fn(&Out) -> LogMarker + Send + Sync + 'static, extract: impl Fn(&Out) -> U + Send + Sync + 'static) -> Self	stream-log
 pub fn fraktor_stream_kernel::kernel::dsl::Source::log_with_marker_and_extract_and_adapter<U: fmt::Display>(self, name: impl Into<String>, marker: impl Fn(&Out) -> LogMarker + Send + Sync + 'static, extract: impl Fn(&Out) -> U + Send + Sync + 'static, adapter: LogMarkerAdapter) -> Self	stream-log
+pub fn fraktor_stream_kernel::kernel::dsl::Source::map_materialized_value<Mat2: Send + 'static>(self, map: impl Fn(Mat) -> Mat2 + Send + Sync + 'static) -> Source<Out, Mat2>	stream-dsl-materialization
 pub fn fraktor_stream_kernel::kernel::dsl::Source::named(self, name: impl Into<String>) -> Self	gap-stream-dsl
-pub fn fraktor_stream_kernel::kernel::dsl::Source::run_with<Mat: 'static>(&self, sink: &Sink<Out, Mat>, materializer: &StreamMaterializer) -> Mat	stream-blueprint-reuse
-pub fn fraktor_stream_kernel::kernel::dsl::Source::single(element: Out) -> Self where Out: Clone	stream-blueprint-reuse
-pub fn fraktor_stream_kernel::kernel::dsl::Source::to_mat<Mat: 'static>(self, sink: Sink<Out, Mat>) -> RunnableGraph<Mat>	gap-stream-dsl
-pub fn fraktor_stream_kernel::kernel::dsl::Source::via_stage<S>(self, stage: S) -> Self where S: TypedFlowStage<In = Out, Out = Out> + Clone + 'static	stream-log
-pub fn fraktor_stream_kernel::kernel::dsl::Source::with_attributes(mut self, attributes: Attributes) -> Self	gap-stream-dsl
+pub fn fraktor_stream_kernel::kernel::dsl::Source::run_with<Mat2: Send + 'static>(&self, sink: &Sink<Out, Mat2>, materializer: &StreamMaterializer) -> Result<Mat2, StreamError>	stream-blueprint-reuse
+pub fn fraktor_stream_kernel::kernel::dsl::Source::single(element: Out) -> Self where Out: Clone + Sync	stream-blueprint-reuse
+pub fn fraktor_stream_kernel::kernel::dsl::Source::to<Mat2: Send + 'static>(self, sink: Sink<Out, Mat2>) -> RunnableGraph<Mat>	stream-dsl-materialization
+pub fn fraktor_stream_kernel::kernel::dsl::Source::to_mat<Mat2: Send + 'static, Mat3: Send + 'static>(self, sink: Sink<Out, Mat2>, combine: impl Fn(Mat, Mat2) -> Mat3 + Send + Sync + 'static) -> RunnableGraph<Mat3>	stream-dsl-materialization
+pub fn fraktor_stream_kernel::kernel::dsl::Source::via<Next: Send + 'static, Mat2: Send + 'static>(self, flow: Flow<Out, Next, Mat2>) -> Source<Next, Mat>	stream-dsl-materialization
+pub fn fraktor_stream_kernel::kernel::dsl::Source::via_mat<Next: Send + 'static, Mat2: Send + 'static, Mat3: Send + 'static>(self, flow: Flow<Out, Next, Mat2>, combine: impl Fn(Mat, Mat2) -> Mat3 + Send + Sync + 'static) -> Source<Next, Mat3>	stream-dsl-materialization
+pub fn fraktor_stream_kernel::kernel::dsl::Source::via_stage<S: TypedFlowStage<In = Out>>(self, stage: S) -> Source<S::Out, Mat> where S::Out: Send + 'static	stream-log
+pub fn fraktor_stream_kernel::kernel::dsl::Source::with_attributes(self, attributes: Attributes) -> Self	stream-log
 pub fn fraktor_stream_kernel::kernel::error::AbruptStageTerminationError::new(stage: impl Into<String>) -> Self	stream-actor-ref-sink
 pub fn fraktor_stream_kernel::kernel::error::AbruptTerminationError::message(&self) -> &str	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::error::AbruptTerminationError::new(message: impl Into<String>) -> Self	gap-stream-runtime
@@ -9027,6 +9036,8 @@ pub fraktor_stream_kernel::kernel::traversal::TraversalStep::Compose { combine: 
 pub fraktor_stream_kernel::kernel::traversal::TraversalStep::EnterIsland(u32)	gap-stream-runtime
 pub fraktor_stream_kernel::kernel::traversal::TraversalStep::ExitIsland	gap-stream-runtime
 pub fraktor_stream_kernel::kernel::traversal::TraversalStep::MaterializeAtomic { module_id: usize, inlets: usize, outlets: usize, input_offset: isize, factory: AtomicFactory }	stream-traversal-phase-island
+pub fraktor_stream_kernel::kernel::traversal::TraversalStep::MaterializeSink(SinkModule)	stream-dsl-materialization
+pub fraktor_stream_kernel::kernel::traversal::TraversalStep::MaterializeSource(SourceModule)	stream-dsl-materialization
 pub fraktor_stream_kernel::kernel::traversal::TraversalStep::Pop	gap-stream-runtime
 pub fraktor_stream_kernel::kernel::traversal::TraversalStep::PopAttributes	gap-stream-runtime
 pub fraktor_stream_kernel::kernel::traversal::TraversalStep::PushAttributes(Attributes)	gap-stream-runtime
@@ -10628,9 +10639,9 @@ pub struct fraktor_stream_kernel::kernel::compression::zstd::ZstdError	stream-co
 pub struct fraktor_stream_kernel::kernel::compression::zstd::stages::ZstdCompressor	stream-compression-stage
 pub struct fraktor_stream_kernel::kernel::compression::zstd::stages::ZstdDecompressorStage	stream-compression-stage
 pub struct fraktor_stream_kernel::kernel::dsl::Flow<In, Out, Mat>	gap-stream-dsl
-pub struct fraktor_stream_kernel::kernel::dsl::RunnableGraph<Mat>	gap-stream-dsl
+pub struct fraktor_stream_kernel::kernel::dsl::RunnableGraph<M>	stream-dsl-materialization
 pub struct fraktor_stream_kernel::kernel::dsl::Sink<In, Mat>	gap-stream-dsl
-pub struct fraktor_stream_kernel::kernel::dsl::Source<Out>	gap-stream-dsl
+pub struct fraktor_stream_kernel::kernel::dsl::Source<Out, Mat = NotUsed>	stream-dsl-materialization
 pub struct fraktor_stream_kernel::kernel::error::AbruptStageTerminationError	stream-actor-ref-sink
 pub struct fraktor_stream_kernel::kernel::error::AbruptTerminationError	gap-stream-runtime
 pub struct fraktor_stream_kernel::kernel::error::BufferOverflowError	gap-stream-runtime
@@ -10815,6 +10826,8 @@ pub struct fraktor_stream_kernel::kernel::traversal::IslandTracking	gap-stream-r
 pub struct fraktor_stream_kernel::kernel::traversal::Keep	gap-stream-runtime
 pub struct fraktor_stream_kernel::kernel::traversal::MatValue	gap-stream-runtime
 pub struct fraktor_stream_kernel::kernel::traversal::NotUsed	gap-stream-runtime
+pub struct fraktor_stream_kernel::kernel::traversal::SinkModule	stream-dsl-materialization
+pub struct fraktor_stream_kernel::kernel::traversal::SourceModule	stream-dsl-materialization
 pub struct fraktor_stream_kernel::kernel::traversal::Traversal	gap-stream-runtime
 pub struct fraktor_stream_kernel::kernel::traversal::TraversalBuilder	gap-stream-runtime
 pub struct fraktor_stream_kernel_domain::actor_interop::AckPush	stream-actor-ref-backpressure-source
