@@ -16,8 +16,8 @@
 
 //! Pure two-tier shell/actor event budget accounting (`ActorGraphInterpreter.scala:718-722,839-861`).
 
-/// Computes the two-tier event budget shared between an [`ActorGraphInterpreter`] turn
-/// (`SyncProcessingLimit`) and an individual [`GraphInterpreterShell`] (`InputBuffer.max * 16`).
+/// Computes the two-tier event budget shared between an `ActorGraphInterpreter` turn
+/// (`SyncProcessingLimit`) and an individual `GraphInterpreterShell` (`InputBuffer.max * 16`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ShellEventBudget;
 

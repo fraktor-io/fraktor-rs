@@ -69,9 +69,10 @@ impl SubFusingActorMaterializer {
     Self { delegate, host_actor, register_shell: Arc::from(boxed) }
   }
 
-  /// Materializes `graph`, fusing its root island into the enclosing [`ActorGraphInterpreter`]
-  /// via `registerShell` while spawning any explicit `.async` child islands on the delegate
-  /// materializer (`ActorMaterializerImpl.scala:117-136`, `PhasedFusingActorMaterializer.scala:855-859`).
+  /// Materializes `graph`, fusing its root island into the enclosing
+  /// [`ActorGraphInterpreter`](crate::kernel::fusing::ActorGraphInterpreter) via `registerShell`
+  /// while spawning any explicit `.async` child islands on the delegate materializer
+  /// (`ActorMaterializerImpl.scala:117-136`, `PhasedFusingActorMaterializer.scala:855-859`).
   ///
   /// # Errors
   ///
@@ -82,7 +83,8 @@ impl SubFusingActorMaterializer {
   }
 
   /// Registers a pre-built [`GraphInterpreter`] directly into the enclosing
-  /// [`ActorGraphInterpreter`] as a subfused shell (`PhasedFusingActorMaterializer.scala:855-859`).
+  /// [`ActorGraphInterpreter`](crate::kernel::fusing::ActorGraphInterpreter) as a subfused shell
+  /// (`PhasedFusingActorMaterializer.scala:855-859`).
   ///
   /// # Errors
   ///

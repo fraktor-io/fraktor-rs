@@ -134,7 +134,7 @@ impl CoordinatedShutdown {
   ///
   /// # Errors
   ///
-  /// Returns [`ExtensionError::system_gone`] when the system's extension
+  /// Returns an [`ExtensionError`] when the system's extension
   /// registry is no longer available, or the kept [`ExtensionError`] when a
   /// previous registration of [`CoordinatedShutdownId`](super::CoordinatedShutdownId)
   /// failed.
