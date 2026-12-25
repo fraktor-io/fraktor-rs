@@ -30,17 +30,6 @@ use core::{
   cell::RefCell,
   sync::atomic::{AtomicUsize, Ordering},
 };
-
-use fraktor_testkit_itf::replay::{ItfRunner, ReplayDriver, ReplayMode, StepView};
-use quint_connect::{
-  runner::{run_test, Config, RunConfig},
-  Driver, Result, State, Step,
-};
-use serde::Deserialize;
-
-use super::{one_restart_for_all, Siblings};
-use crate::kernel::tests::{assert_all_rejected, rejected_as_named};
-
 #[cfg(test)]
 use std::env;
 #[cfg(test)]
@@ -51,6 +40,16 @@ use std::io;
 use std::path;
 #[cfg(test)]
 use std::process;
+
+use fraktor_testkit_itf::replay::{ItfRunner, ReplayDriver, ReplayMode, StepView};
+use quint_connect::{
+  runner::{run_test, Config, RunConfig},
+  Driver, Result, State, Step,
+};
+use serde::Deserialize;
+
+use super::{one_restart_for_all, Siblings};
+use crate::kernel::tests::{assert_all_rejected, rejected_as_named};
 const MAIN: &str = "child_order";
 const SEED: &str = "0x333";
 // Swaps the name order for the registration order [b, a].
@@ -251,21 +250,23 @@ fn config(spec: &path::Path, failing: Failing) -> Config<RunConfig> {
 }
 
 fn assert_rust_rejects(variant: &str, mutation: (&str, &str), differs: fn(&ChildOrderState, &ChildOrderState) -> bool) {
-  let mutant = Mutant::new(variant, mutation);
+  let cache_mode = ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache;
+  let mutant = (!cache_mode).then(|| Mutant::new(variant, mutation));
+  let entry_id = format!("child_order_impl/mutant/{variant}");
   for failing in [Failing::A, Failing::B] {
     // The real executor rejects the mutant's trace on which children it asks
     // (#979).
     let replayed = Rc::new(RefCell::new(Vec::new()));
-    let trace = config(&mutant.spec(), failing);
     assert_all_rejected([rejected_as_named(
       &format!("{variant}, failing {failing:?}"),
       ChildOrderDriver::new(failing, Rc::clone(&replayed)),
       Some("step"),
       differs,
       |observed| {
-        if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
-          ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &trace, observed)
+        if cache_mode {
+          ItfRunner::replay_entry(path::Path::new(env!("CARGO_MANIFEST_DIR")), &entry_id, observed)
         } else {
+          let trace = config(&mutant.as_ref().expect("live mutant").spec(), failing);
           run_test(observed, trace)
         }
       },

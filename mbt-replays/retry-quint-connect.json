@@ -1,0 +1,16 @@
+{
+  "spec": "crates/actor/bundle/specs/interface/retry_contract.qnt",
+  "source": "crates/actor/kernel/src/kernel/pattern/retry_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-kernel",
+  "mode": "quint-connect",
+  "manifest": "tools/kernel-source-tests/Cargo.toml",
+  "target": "kernel_source_tests",
+  "job": "quint",
+  "step": "quint-connect MBT",
+  "role": "positive",
+  "negative_controls": [
+    "retry-mutants"
+  ],
+  "test": "kernel_crate::kernel::pattern::retry::tests::retry_mbt_test::retry_matches_quint_spec"
+}

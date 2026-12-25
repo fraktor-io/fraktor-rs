@@ -24,37 +24,37 @@ fn sample_closure(root_body: &str, imported_body: Option<&str>) -> BTreeMap<Stri
 
 fn sample_entry(closure: &BTreeMap<String, Vec<u8>>, trace_bytes: &[u8]) -> ManifestEntry {
   ManifestEntry {
-    spec: "crates/demo/specs/model.qnt".to_owned(),
-    trace: "itf-cache/traces/demo/init.itf.json".to_owned(),
-    kind: TraceKind::Run,
-    main: None,
-    init: Some("init".to_owned()),
-    step: None,
-    test: None,
-    seed: Some("0x1".to_owned()),
-    max_samples: Some(10),
-    max_steps: Some(20),
-    mbt: true,
+    spec:             "crates/demo/specs/model.qnt".to_owned(),
+    trace:            "itf-cache/traces/demo/init.itf.json".to_owned(),
+    kind:             TraceKind::Run,
+    main:             None,
+    init:             Some("init".to_owned()),
+    step:             None,
+    test:             None,
+    seed:             Some("0x1".to_owned()),
+    max_samples:      Some(10),
+    max_steps:        Some(20),
+    mbt:              true,
     qnt_closure_hash: compute_qnt_closure_hash(closure),
-    itf_json_hash: compute_sha256_hex(trace_bytes),
+    itf_json_hash:    compute_sha256_hex(trace_bytes),
   }
 }
 
 fn sample_test_entry(closure: &BTreeMap<String, Vec<u8>>, trace_bytes: &[u8]) -> ManifestEntry {
   ManifestEntry {
-    spec: "crates/demo/specs/model.qnt".to_owned(),
-    trace: "itf-cache/traces/demo/smoke.itf.json".to_owned(),
-    kind: TraceKind::Test,
-    main: None,
-    init: None,
-    step: None,
-    test: Some("smokeTest".to_owned()),
-    seed: Some("0x2".to_owned()),
-    max_samples: Some(1),
-    max_steps: None,
-    mbt: false,
+    spec:             "crates/demo/specs/model.qnt".to_owned(),
+    trace:            "itf-cache/traces/demo/smoke.itf.json".to_owned(),
+    kind:             TraceKind::Test,
+    main:             None,
+    init:             None,
+    step:             None,
+    test:             Some("smokeTest".to_owned()),
+    seed:             Some("0x2".to_owned()),
+    max_samples:      Some(1),
+    max_steps:        None,
+    mbt:              false,
     qnt_closure_hash: compute_qnt_closure_hash(closure),
-    itf_json_hash: compute_sha256_hex(trace_bytes),
+    itf_json_hash:    compute_sha256_hex(trace_bytes),
   }
 }
 
@@ -76,15 +76,12 @@ fn root_qnt_edit_drift_fails() {
   let actual_hash = compute_qnt_closure_hash(&edited);
   let observed = ObservedEntry { qnt_closure: Ok(edited), trace_bytes: Some(VALID_RUN_MBT_TRACE.to_vec()) };
 
-  assert_eq!(
-    verify_entry("demo/init", &entry, &observed),
-    vec![VerificationIssue::QntDrift {
-      entry_id: "demo/init".to_owned(),
-      spec: "crates/demo/specs/model.qnt".to_owned(),
-      expected: expected_hash,
-      actual: actual_hash,
-    }]
-  );
+  assert_eq!(verify_entry("demo/init", &entry, &observed), vec![VerificationIssue::QntDrift {
+    entry_id: "demo/init".to_owned(),
+    spec:     "crates/demo/specs/model.qnt".to_owned(),
+    expected: expected_hash,
+    actual:   actual_hash,
+  }]);
 }
 
 #[test]
@@ -98,15 +95,12 @@ fn transitive_imported_qnt_edit_drift_fails() {
   let actual_hash = compute_qnt_closure_hash(&edited);
   let observed = ObservedEntry { qnt_closure: Ok(edited), trace_bytes: Some(VALID_RUN_MBT_TRACE.to_vec()) };
 
-  assert_eq!(
-    verify_entry("demo/init", &entry, &observed),
-    vec![VerificationIssue::QntDrift {
-      entry_id: "demo/init".to_owned(),
-      spec: "crates/demo/specs/model.qnt".to_owned(),
-      expected: expected_hash,
-      actual: actual_hash,
-    }]
-  );
+  assert_eq!(verify_entry("demo/init", &entry, &observed), vec![VerificationIssue::QntDrift {
+    entry_id: "demo/init".to_owned(),
+    spec:     "crates/demo/specs/model.qnt".to_owned(),
+    expected: expected_hash,
+    actual:   actual_hash,
+  }]);
 }
 
 #[test]
@@ -118,15 +112,12 @@ fn manual_itf_json_tamper_fails() {
   let actual_hash = compute_sha256_hex(tampered_trace);
   let observed = ObservedEntry { qnt_closure: Ok(closure), trace_bytes: Some(tampered_trace.to_vec()) };
 
-  assert_eq!(
-    verify_entry("demo/init", &entry, &observed),
-    vec![VerificationIssue::TraceTamper {
-      entry_id: "demo/init".to_owned(),
-      trace: "itf-cache/traces/demo/init.itf.json".to_owned(),
-      expected: expected_hash,
-      actual: actual_hash,
-    }]
-  );
+  assert_eq!(verify_entry("demo/init", &entry, &observed), vec![VerificationIssue::TraceTamper {
+    entry_id: "demo/init".to_owned(),
+    trace:    "itf-cache/traces/demo/init.itf.json".to_owned(),
+    expected: expected_hash,
+    actual:   actual_hash,
+  }]);
 }
 
 #[test]
@@ -136,39 +127,36 @@ fn empty_states_invalid_meta_kind_mismatch_and_missing_symbol_fail() {
   let empty_states = br##"{"#meta":{"format":"ITF","source":"crates/demo/specs/model.qnt"},"states":[]}"##;
   let entry_empty = sample_entry(&closure, empty_states);
   assert_eq!(
-    verify_entry(
-      "demo/init",
-      &entry_empty,
-      &ObservedEntry { qnt_closure: Ok(closure.clone()), trace_bytes: Some(empty_states.to_vec()) }
-    ),
+    verify_entry("demo/init", &entry_empty, &ObservedEntry {
+      qnt_closure: Ok(closure.clone()),
+      trace_bytes: Some(empty_states.to_vec()),
+    }),
     vec![VerificationIssue::EmptyTraceStates {
       entry_id: "demo/init".to_owned(),
-      trace: "itf-cache/traces/demo/init.itf.json".to_owned(),
+      trace:    "itf-cache/traces/demo/init.itf.json".to_owned(),
     }]
   );
 
   // Run entry declares mbt: true, but trace omits mbt::actionTaken.
   let entry_kind_mismatch = sample_entry(&closure, VALID_TEST_TRACE);
-  let kind_issues = verify_entry(
-    "demo/init",
-    &entry_kind_mismatch,
-    &ObservedEntry { qnt_closure: Ok(closure.clone()), trace_bytes: Some(VALID_TEST_TRACE.to_vec()) },
-  );
+  let kind_issues = verify_entry("demo/init", &entry_kind_mismatch, &ObservedEntry {
+    qnt_closure: Ok(closure.clone()),
+    trace_bytes: Some(VALID_TEST_TRACE.to_vec()),
+  });
   assert!(matches!(kind_issues.as_slice(), [VerificationIssue::TraceKindMismatch { .. }]), "{kind_issues:?}");
 
   // Test entry references a run symbol that is absent from the `.qnt` closure.
   let mut missing_sym_entry = sample_test_entry(&closure, VALID_TEST_TRACE);
   missing_sym_entry.test = Some("nonExistentTest".to_owned());
   assert_eq!(
-    verify_entry(
-      "demo/smoke",
-      &missing_sym_entry,
-      &ObservedEntry { qnt_closure: Ok(closure), trace_bytes: Some(VALID_TEST_TRACE.to_vec()) }
-    ),
+    verify_entry("demo/smoke", &missing_sym_entry, &ObservedEntry {
+      qnt_closure: Ok(closure),
+      trace_bytes: Some(VALID_TEST_TRACE.to_vec()),
+    }),
     vec![VerificationIssue::MissingSpecSymbol {
       entry_id: "demo/smoke".to_owned(),
-      spec: "crates/demo/specs/model.qnt".to_owned(),
-      symbol: "run nonExistentTest".to_owned(),
+      spec:     "crates/demo/specs/model.qnt".to_owned(),
+      symbol:   "run nonExistentTest".to_owned(),
     }]
   );
 }
@@ -179,15 +167,14 @@ fn default_step_string_literal_punctuation_and_utf8_comments_handled_by_lexer() 
   let missing_step = sample_closure("module m { action init = true }", None);
   let entry = sample_entry(&missing_step, VALID_RUN_MBT_TRACE);
   assert_eq!(
-    verify_entry(
-      "demo/init",
-      &entry,
-      &ObservedEntry { qnt_closure: Ok(missing_step), trace_bytes: Some(VALID_RUN_MBT_TRACE.to_vec()) }
-    ),
+    verify_entry("demo/init", &entry, &ObservedEntry {
+      qnt_closure: Ok(missing_step),
+      trace_bytes: Some(VALID_RUN_MBT_TRACE.to_vec()),
+    }),
     vec![VerificationIssue::MissingSpecSymbol {
       entry_id: "demo/init".to_owned(),
-      spec: "crates/demo/specs/model.qnt".to_owned(),
-      symbol: "action step".to_owned(),
+      spec:     "crates/demo/specs/model.qnt".to_owned(),
+      symbol:   "action step".to_owned(),
     }]
   );
 
@@ -195,15 +182,14 @@ fn default_step_string_literal_punctuation_and_utf8_comments_handled_by_lexer() 
   let string_only = sample_closure(r#"module m { pure val FAKE = "action init action step" }"#, None);
   let entry_str = sample_entry(&string_only, VALID_RUN_MBT_TRACE);
   assert_eq!(
-    verify_entry(
-      "demo/init",
-      &entry_str,
-      &ObservedEntry { qnt_closure: Ok(string_only), trace_bytes: Some(VALID_RUN_MBT_TRACE.to_vec()) }
-    ),
+    verify_entry("demo/init", &entry_str, &ObservedEntry {
+      qnt_closure: Ok(string_only),
+      trace_bytes: Some(VALID_RUN_MBT_TRACE.to_vec()),
+    }),
     vec![VerificationIssue::MissingSpecSymbol {
       entry_id: "demo/init".to_owned(),
-      spec: "crates/demo/specs/model.qnt".to_owned(),
-      symbol: "action init".to_owned(),
+      spec:     "crates/demo/specs/model.qnt".to_owned(),
+      symbol:   "action init".to_owned(),
     }]
   );
 
@@ -211,15 +197,14 @@ fn default_step_string_literal_punctuation_and_utf8_comments_handled_by_lexer() 
   let punctuated = sample_closure("module m { val x = action; init = true action step = true }", None);
   let entry_punct = sample_entry(&punctuated, VALID_RUN_MBT_TRACE);
   assert_eq!(
-    verify_entry(
-      "demo/init",
-      &entry_punct,
-      &ObservedEntry { qnt_closure: Ok(punctuated), trace_bytes: Some(VALID_RUN_MBT_TRACE.to_vec()) }
-    ),
+    verify_entry("demo/init", &entry_punct, &ObservedEntry {
+      qnt_closure: Ok(punctuated),
+      trace_bytes: Some(VALID_RUN_MBT_TRACE.to_vec()),
+    }),
     vec![VerificationIssue::MissingSpecSymbol {
       entry_id: "demo/init".to_owned(),
-      spec: "crates/demo/specs/model.qnt".to_owned(),
-      symbol: "action init".to_owned(),
+      spec:     "crates/demo/specs/model.qnt".to_owned(),
+      symbol:   "action init".to_owned(),
     }]
   );
 
@@ -231,11 +216,10 @@ fn default_step_string_literal_punctuation_and_utf8_comments_handled_by_lexer() 
   );
   let entry_utf8 = sample_entry(&utf8_comments, VALID_RUN_MBT_TRACE);
   assert_eq!(
-    verify_entry(
-      "demo/init",
-      &entry_utf8,
-      &ObservedEntry { qnt_closure: Ok(utf8_comments), trace_bytes: Some(VALID_RUN_MBT_TRACE.to_vec()) }
-    ),
+    verify_entry("demo/init", &entry_utf8, &ObservedEntry {
+      qnt_closure: Ok(utf8_comments),
+      trace_bytes: Some(VALID_RUN_MBT_TRACE.to_vec()),
+    }),
     Vec::new()
   );
 }
@@ -251,11 +235,10 @@ fn non_string_meta_source_and_mixed_state_mbt_metadata_are_rejected() {
       .as_slice(),
   ] {
     let entry = sample_entry(&closure, bad_source);
-    let issues = verify_entry(
-      "demo/init",
-      &entry,
-      &ObservedEntry { qnt_closure: Ok(closure.clone()), trace_bytes: Some(bad_source.to_vec()) },
-    );
+    let issues = verify_entry("demo/init", &entry, &ObservedEntry {
+      qnt_closure: Ok(closure.clone()),
+      trace_bytes: Some(bad_source.to_vec()),
+    });
     assert!(
       matches!(issues.as_slice(), [VerificationIssue::InvalidTraceMeta { detail, .. }] if detail.contains("must be a string")),
       "expected InvalidTraceMeta for non-string #meta.source: {issues:?}"
@@ -264,11 +247,10 @@ fn non_string_meta_source_and_mixed_state_mbt_metadata_are_rejected() {
 
   let mixed_states_drop = br##"{"#meta":{"format":"ITF","source":"crates/demo/specs/model.qnt"},"states":[{"#meta":{"index":0},"mbt::actionTaken":"init","x":1},{"#meta":{"index":1},"x":2}]}"##;
   let entry_drop = sample_entry(&closure, mixed_states_drop);
-  let issues_drop = verify_entry(
-    "demo/init",
-    &entry_drop,
-    &ObservedEntry { qnt_closure: Ok(closure.clone()), trace_bytes: Some(mixed_states_drop.to_vec()) },
-  );
+  let issues_drop = verify_entry("demo/init", &entry_drop, &ObservedEntry {
+    qnt_closure: Ok(closure.clone()),
+    trace_bytes: Some(mixed_states_drop.to_vec()),
+  });
   assert!(
     matches!(issues_drop.as_slice(), [VerificationIssue::InvalidTraceMeta { detail, .. }] if detail.contains("mixes states")),
     "expected InvalidTraceMeta when later state omits mbt::actionTaken: {issues_drop:?}"
@@ -276,11 +258,10 @@ fn non_string_meta_source_and_mixed_state_mbt_metadata_are_rejected() {
 
   let mixed_states_add = br##"{"#meta":{"format":"ITF","source":"crates/demo/specs/model.qnt"},"states":[{"#meta":{"index":0},"x":1},{"#meta":{"index":1},"mbt::actionTaken":"step","x":2}]}"##;
   let entry_add = sample_entry(&closure, mixed_states_add);
-  let issues_add = verify_entry(
-    "demo/init",
-    &entry_add,
-    &ObservedEntry { qnt_closure: Ok(closure), trace_bytes: Some(mixed_states_add.to_vec()) },
-  );
+  let issues_add = verify_entry("demo/init", &entry_add, &ObservedEntry {
+    qnt_closure: Ok(closure),
+    trace_bytes: Some(mixed_states_add.to_vec()),
+  });
   assert!(
     matches!(issues_add.as_slice(), [VerificationIssue::InvalidTraceMeta { detail, .. }] if detail.contains("mixes states")),
     "expected InvalidTraceMeta when later state adds mbt::actionTaken: {issues_add:?}"
@@ -294,13 +275,10 @@ fn missing_qnt_and_missing_trace_both_report_distinct_issues() {
   let observed =
     ObservedEntry { qnt_closure: Err(QntClosureError::MissingRoot { spec: entry.spec.clone() }), trace_bytes: None };
 
-  assert_eq!(
-    verify_entry("demo/init", &entry, &observed),
-    vec![
-      VerificationIssue::MissingQnt { entry_id: "demo/init".to_owned(), spec: entry.spec.clone() },
-      VerificationIssue::MissingTrace { entry_id: "demo/init".to_owned(), trace: entry.trace.clone() },
-    ]
-  );
+  assert_eq!(verify_entry("demo/init", &entry, &observed), vec![
+    VerificationIssue::MissingQnt { entry_id: "demo/init".to_owned(), spec: entry.spec.clone() },
+    VerificationIssue::MissingTrace { entry_id: "demo/init".to_owned(), trace: entry.trace.clone() },
+  ]);
 }
 
 #[test]
@@ -310,19 +288,16 @@ fn missing_imported_qnt_fails() {
   let observed = ObservedEntry {
     qnt_closure: Err(QntClosureError::MissingImport {
       from_spec: entry.spec.clone(),
-      missing: "crates/demo/specs/contract.qnt".to_owned(),
+      missing:   "crates/demo/specs/contract.qnt".to_owned(),
     }),
     trace_bytes: Some(VALID_RUN_MBT_TRACE.to_vec()),
   };
 
-  assert_eq!(
-    verify_entry("demo/init", &entry, &observed),
-    vec![VerificationIssue::MissingImport {
-      entry_id: "demo/init".to_owned(),
-      from_spec: entry.spec.clone(),
-      missing: "crates/demo/specs/contract.qnt".to_owned(),
-    }]
-  );
+  assert_eq!(verify_entry("demo/init", &entry, &observed), vec![VerificationIssue::MissingImport {
+    entry_id:  "demo/init".to_owned(),
+    from_spec: entry.spec.clone(),
+    missing:   "crates/demo/specs/contract.qnt".to_owned(),
+  }]);
 }
 
 #[test]
@@ -350,7 +325,7 @@ fn coverage_enforces_one_to_one_when_required() {
     VerificationIssue::UncoveredTarget { spec: "crates/demo/specs/other.qnt".to_owned() },
     VerificationIssue::OrphanedEntry {
       entry_id: "demo/init".to_owned(),
-      spec: "crates/demo/specs/model.qnt".to_owned(),
+      spec:     "crates/demo/specs/model.qnt".to_owned(),
     },
   ]);
 
@@ -375,10 +350,9 @@ fn closure_hash_framing_prevents_boundary_collisions() {
 #[test]
 fn unsupported_schema_version_fails_closed() {
   let manifest = Manifest { schema_version: SCHEMA_VERSION + 1, entries: BTreeMap::new() };
-  assert_eq!(
-    verify_manifest(&manifest, &BTreeMap::new()),
-    vec![VerificationIssue::InvalidSchemaVersion { found: SCHEMA_VERSION + 1 }]
-  );
+  assert_eq!(verify_manifest(&manifest, &BTreeMap::new()), vec![VerificationIssue::InvalidSchemaVersion {
+    found: SCHEMA_VERSION + 1,
+  }]);
 }
 
 #[test]
@@ -396,8 +370,65 @@ fn closure_hash_matches_golden_cross_crate_vector() {
   let mut files = BTreeMap::new();
   files.insert("crates/demo/specs/dep.qnt".to_owned(), b"module dep { pure val K = 1 }\n".to_vec());
   files.insert("crates/demo/specs/root.qnt".to_owned(), b"module root { import dep.* from \"./dep\" }\n".to_vec());
+  assert_eq!(compute_qnt_closure_hash(&files), "1533cb13872d2edd75d27fa8c341d3aa3964da519b11168e852c3429a98aec04");
+}
+
+#[test]
+fn composite_any_step_and_run_match_patterns_are_verified() {
+  let closure = sample_closure(
+    "module m { action init = true action settledStep = true action bugStep = true run bugAlphaTest = true run directUserTest = true }",
+    None,
+  );
+
+  let mut any_ok = sample_entry(&closure, VALID_RUN_MBT_TRACE);
+  any_ok.step = Some("any { settledStep, bugStep }".to_owned());
+  assert!(verify_entry("demo/any_ok", &any_ok, &ObservedEntry {
+    qnt_closure: Ok(closure.clone()),
+    trace_bytes: Some(VALID_RUN_MBT_TRACE.to_vec()),
+  })
+  .is_empty());
+
+  let mut any_missing = sample_entry(&closure, VALID_RUN_MBT_TRACE);
+  any_missing.step = Some("any { settledStep, nonexistentStep }".to_owned());
   assert_eq!(
-    compute_qnt_closure_hash(&files),
-    "1533cb13872d2edd75d27fa8c341d3aa3964da519b11168e852c3429a98aec04"
+    verify_entry("demo/any_missing", &any_missing, &ObservedEntry {
+      qnt_closure: Ok(closure.clone()),
+      trace_bytes: Some(VALID_RUN_MBT_TRACE.to_vec()),
+    }),
+    vec![VerificationIssue::MissingSpecSymbol {
+      entry_id: "demo/any_missing".to_owned(),
+      spec:     "crates/demo/specs/model.qnt".to_owned(),
+      symbol:   "action nonexistentStep".to_owned(),
+    }]
+  );
+
+  let mut wildcard_ok = sample_test_entry(&closure, VALID_TEST_TRACE);
+  wildcard_ok.test = Some("bug.*Test".to_owned());
+  assert!(verify_entry("demo/wildcard_ok", &wildcard_ok, &ObservedEntry {
+    qnt_closure: Ok(closure.clone()),
+    trace_bytes: Some(VALID_TEST_TRACE.to_vec()),
+  })
+  .is_empty());
+
+  let mut alt_ok = sample_test_entry(&closure, VALID_TEST_TRACE);
+  alt_ok.test = Some("(directUser|other)Test".to_owned());
+  assert!(verify_entry("demo/alt_ok", &alt_ok, &ObservedEntry {
+    qnt_closure: Ok(closure.clone()),
+    trace_bytes: Some(VALID_TEST_TRACE.to_vec()),
+  })
+  .is_empty());
+
+  let mut alt_miss = sample_test_entry(&closure, VALID_TEST_TRACE);
+  alt_miss.test = Some("(missingA|missingB)Test".to_owned());
+  assert_eq!(
+    verify_entry("demo/alt_miss", &alt_miss, &ObservedEntry {
+      qnt_closure: Ok(closure),
+      trace_bytes: Some(VALID_TEST_TRACE.to_vec()),
+    }),
+    vec![VerificationIssue::MissingSpecSymbol {
+      entry_id: "demo/alt_miss".to_owned(),
+      spec:     "crates/demo/specs/model.qnt".to_owned(),
+      symbol:   "run (missingA|missingB)Test".to_owned(),
+    }]
   );
 }

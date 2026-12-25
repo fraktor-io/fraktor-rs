@@ -21,6 +21,7 @@ use std::{
   cell::RefCell,
   fs, io, mem,
   panic::{catch_unwind, AssertUnwindSafe},
+  path::Path,
   rc::Rc,
   sync::{
     atomic::{AtomicU64, Ordering},
@@ -334,7 +335,12 @@ fn run_window_mbt(
   run_test(driver, config)
 }
 
+#[expect(
+  clippy::too_many_arguments,
+  reason = "test helper forwards Quint replay parameters plus deterministic cache mutant name"
+)]
 fn replay_window_mutant(
+  mutant_name: &str,
   init: &str,
   step: &str,
   seed: &str,
@@ -343,19 +349,25 @@ fn replay_window_mutant(
   from: &str,
   to: &str,
 ) -> WindowDivergence {
-  let source = fs::read_to_string(SPEC).expect("read typed_delivery_window_contract.qnt");
-  assert!(source.contains(from), "mutant target `{from}` not found in {SPEC}");
-  let temp = tempfile::Builder::new().suffix(".qnt").tempfile().expect("create temp spec");
-  let path = temp.path().to_string_lossy().into_owned();
-  fs::write(&path, source.replace(from, to)).expect("write window mutant");
   let driver = WindowDriver::default();
   let mismatch = Rc::clone(&driver.mismatch);
-  let error = run_window_mbt(&path, init, step, seed, max_samples, max_steps, driver)
-    .expect_err("mutant must diverge from runtime");
-  assert_eq!(
-    error.to_string(),
-    "State invariant failed",
-    "mutant `{from}` -> `{to}` must fail state invariant: {error:#}"
+  let error = if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+    let entry_id = format!("typed_delivery_window_contract/mutant/{mutant_name}");
+    ItfRunner::replay_entry(Path::new(env!("CARGO_MANIFEST_DIR")), &entry_id, driver)
+      .expect_err("mutant must diverge from runtime")
+  } else {
+    let source = fs::read_to_string(SPEC).expect("read typed_delivery_window_contract.qnt");
+    assert!(source.contains(from), "mutant target `{from}` not found in {SPEC}");
+    let temp = tempfile::Builder::new().suffix(".qnt").tempfile().expect("create temp spec");
+    let path = temp.path().to_string_lossy().into_owned();
+    fs::write(&path, source.replace(from, to)).expect("write window mutant");
+    run_window_mbt(&path, init, step, seed, max_samples, max_steps, driver)
+      .expect_err("mutant must diverge from runtime")
+  };
+  let detail = format!("{error:#}");
+  assert!(
+    detail.contains("State invariant failed") || detail.contains("state invariant failed"),
+    "mutant `{from}` -> `{to}` must fail state invariant: {detail}"
   );
   let recorded = mismatch.borrow_mut().take();
   recorded.expect("mutant must record a concrete state divergence")
@@ -372,6 +384,7 @@ fn delivery_window_zero_matches_quint() {
 #[ignore = "requires quint CLI on PATH, run by the quint job"]
 fn rejects_window_zero_confirm_guard_mutant() {
   let divergence = replay_window_mutant(
+    "window_zero_confirm_guard",
     "initWindowZero",
     "stepZero",
     "0x2615",
@@ -396,6 +409,7 @@ fn delivery_window_one_replacement_matches_quint() {
 #[ignore = "requires quint CLI on PATH, run by the quint job"]
 fn rejects_missing_retry_request_precondition_mutant() {
   let divergence = replay_window_mutant(
+    "missing_retry_request_precondition",
     "init",
     "step",
     "0x2616",

@@ -1,0 +1,16 @@
+{
+  "spec": "crates/actor/bundle/specs/interface/coordinated_shutdown_tasks_contract.qnt",
+  "source": "crates/actor/kernel/src/kernel/actor/actor_system/coordinated_shutdown/coordinated_shutdown_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-kernel",
+  "mode": "quint-connect",
+  "manifest": "tools/kernel-source-tests/Cargo.toml",
+  "target": "kernel_source_tests",
+  "job": "quint",
+  "step": "quint-connect MBT",
+  "role": "positive",
+  "negative_controls": [
+    "coordinated-shutdown-tasks-mutants"
+  ],
+  "test": "kernel_crate::kernel::actor::actor_system::coordinated_shutdown::coordinated_shutdown_value::tests::coordinated_shutdown_mbt_test::coordinated_shutdown_tasks_matches_quint_spec"
+}
