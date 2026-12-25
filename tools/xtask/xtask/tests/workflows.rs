@@ -1176,6 +1176,12 @@ fn workflow_and_local_drift_are_rejected() {
     ),
     (
       ".github/workflows/main-pr-ci.yml",
+      r#"if [[ "$QUINT_PR_CHECKS_NEEDED" != false && "$QUINT_PR_CHECKS_RAN" != true ]]; then"#,
+      r#"if [[ "$QUINT_PR_CHECKS_NEEDED" == true && "$QUINT_PR_CHECKS_RAN" == false ]]; then"#,
+      "gate=false",
+    ),
+    (
+      ".github/workflows/main-pr-ci.yml",
       r#"if [[ "$EVENT" == pull_request && "$PR_CI_HOSTED_PLATFORM_CHECKS_MODE" == off ]]; then"#,
       r#"if [[ "$PR_CI_HOSTED_PLATFORM_CHECKS_MODE" == off ]]; then"#,
       "gate=false",

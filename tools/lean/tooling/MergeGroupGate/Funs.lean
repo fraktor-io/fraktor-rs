@@ -22,11 +22,10 @@ set_option maxRecDepth 2048
 namespace check_domain
 
 /-- [check_domain::merge_group_gate::ci_quint_runs]:
-    Source: 'check-domain/src/merge_group_gate.rs', lines 68:0-80:1
+    Source: 'check-domain/src/merge_group_gate.rs', lines 70:0-81:1
     Visibility: public -/
 def merge_group_gate.ci_quint_runs
-  (event : merge_group_gate.TriggerEvent) (docs_only : Bool) (draft : Bool)
-  (dispatch_runs_quint : Bool) :
+  (event : merge_group_gate.TriggerEvent) (dispatch_runs_quint : Bool) :
   Result Bool
   := do
   match event with
@@ -37,7 +36,7 @@ def merge_group_gate.ci_quint_runs
   | merge_group_gate.TriggerEvent.Schedule => ok true
 
 /-- [check_domain::merge_group_gate::ci_itf_mbt_runs]:
-    Source: 'check-domain/src/merge_group_gate.rs', lines 82:0-84:1
+    Source: 'check-domain/src/merge_group_gate.rs', lines 83:0-85:1
     Visibility: public -/
 def merge_group_gate.ci_itf_mbt_runs
   (event : merge_group_gate.TriggerEvent) (docs_only : Bool) (draft : Bool) :
@@ -57,7 +56,7 @@ def merge_group_gate.ci_itf_mbt_runs
   else ok false
 
 /-- [check_domain::merge_group_gate::quint_verify_pr_runs]:
-    Source: 'check-domain/src/merge_group_gate.rs', lines 86:0-93:1
+    Source: 'check-domain/src/merge_group_gate.rs', lines 87:0-94:1
     Visibility: public -/
 def merge_group_gate.quint_verify_pr_runs
   (event : merge_group_gate.TriggerEvent) (due : Bool) (draft : Bool) :
@@ -74,7 +73,7 @@ def merge_group_gate.quint_verify_pr_runs
   | merge_group_gate.TriggerEvent.Schedule => ok false
 
 /-- [check_domain::merge_group_gate::quint_verify_full_schedule_runs]:
-    Source: 'check-domain/src/merge_group_gate.rs', lines 95:0-97:1
+    Source: 'check-domain/src/merge_group_gate.rs', lines 96:0-98:1
     Visibility: public -/
 def merge_group_gate.quint_verify_full_schedule_runs
   (event : merge_group_gate.TriggerEvent) : Result Bool := do
@@ -86,7 +85,7 @@ def merge_group_gate.quint_verify_full_schedule_runs
   | merge_group_gate.TriggerEvent.Schedule => ok true
 
 /-- [check_domain::merge_group_gate::downstream_workflow_run_triggered]:
-    Source: 'check-domain/src/merge_group_gate.rs', lines 99:0-107:1
+    Source: 'check-domain/src/merge_group_gate.rs', lines 100:0-108:1
     Visibility: public -/
 def merge_group_gate.downstream_workflow_run_triggered
   (workflow : merge_group_gate.DownstreamWorkflow)
@@ -111,7 +110,7 @@ def merge_group_gate.downstream_workflow_run_triggered
   | merge_group_gate.DownstreamWorkflow.PrReadiness => ok false
 
 /-- [check_domain::merge_group_gate::report_hourly_quint]:
-    Source: 'check-domain/src/merge_group_gate.rs', lines 111:0-116:1
+    Source: 'check-domain/src/merge_group_gate.rs', lines 112:0-117:1
     Visibility: public -/
 def merge_group_gate.report_hourly_quint
   (event : merge_group_gate.TriggerEvent) (main : Bool) (trusted : Bool)
@@ -141,7 +140,7 @@ def merge_group_gate.report_hourly_quint
   else ok false
 
 /-- [check_domain::merge_group_gate::merge_group_tests_run]:
-    Source: 'check-domain/src/merge_group_gate.rs', lines 121:0-123:1
+    Source: 'check-domain/src/merge_group_gate.rs', lines 122:0-124:1
     Visibility: public -/
 def merge_group_gate.merge_group_tests_run
   (event : merge_group_gate.TriggerEvent) (docs_only : Bool) :
@@ -159,7 +158,7 @@ def merge_group_gate.merge_group_tests_run
   else ok false
 
 /-- [check_domain::merge_group_gate::nextest_shards_complete]:
-    Source: 'check-domain/src/merge_group_gate.rs', lines 127:0-129:1
+    Source: 'check-domain/src/merge_group_gate.rs', lines 128:0-130:1
     Visibility: public -/
 def merge_group_gate.nextest_shards_complete
   (shard1 : merge_group_gate.JobOutcome) (shard2 : merge_group_gate.JobOutcome)
@@ -186,7 +185,7 @@ def merge_group_gate.nextest_shards_complete
   else ok false
 
 /-- [check_domain::merge_group_gate::fraktor_ci_gate]:
-    Source: 'check-domain/src/merge_group_gate.rs', lines 131:0-169:1
+    Source: 'check-domain/src/merge_group_gate.rs', lines 132:0-171:1
     Visibility: public -/
 def merge_group_gate.fraktor_ci_gate
   (input : merge_group_gate.FraktorGateInput) :
@@ -323,16 +322,23 @@ def merge_group_gate.fraktor_ci_gate
                 else ok false
               else ok false
             else ok false
+          let quint_pr_ok ←
+            if input.quint_pr_checks_needed
+            then ok input.quint_pr_checks_ran
+            else ok true
           if core_ok
           then
             if input.itf_mbt_ran
-            then ok merge_group_gate.GateVerdict.Pass
+            then
+              if quint_pr_ok
+              then ok merge_group_gate.GateVerdict.Pass
+              else ok merge_group_gate.GateVerdict.Fail
             else ok merge_group_gate.GateVerdict.Fail
           else ok merge_group_gate.GateVerdict.Fail
   else ok merge_group_gate.GateVerdict.Fail
 
 /-- [check_domain::merge_group_gate::quint_verify_gate]:
-    Source: 'check-domain/src/merge_group_gate.rs', lines 171:0-211:1
+    Source: 'check-domain/src/merge_group_gate.rs', lines 173:0-213:1
     Visibility: public -/
 def merge_group_gate.quint_verify_gate
   (input : merge_group_gate.QuintVerifyGateInput) :
@@ -505,7 +511,7 @@ def merge_group_gate.quint_verify_gate
   else ok merge_group_gate.GateVerdict.Fail
 
 /-- [check_domain::merge_group_gate::lean_verify_gate]:
-    Source: 'check-domain/src/merge_group_gate.rs', lines 213:0-233:1
+    Source: 'check-domain/src/merge_group_gate.rs', lines 215:0-235:1
     Visibility: public -/
 def merge_group_gate.lean_verify_gate
   (input : merge_group_gate.LeanVerifyGateInput) :
@@ -613,7 +619,7 @@ def merge_group_gate.lean_verify_gate
   else ok merge_group_gate.GateVerdict.Fail
 
 /-- [check_domain::merge_group_gate::wait_for_first]:
-    Source: 'check-domain/src/merge_group_gate.rs', lines 236:0-238:1
+    Source: 'check-domain/src/merge_group_gate.rs', lines 238:0-240:1
     Visibility: public -/
 def merge_group_gate.wait_for_first
   (first : Bool) (completed : Bool) : Result Bool := do
@@ -622,7 +628,7 @@ def merge_group_gate.wait_for_first
   else ok false
 
 /-- [check_domain::merge_group_gate::hourly_source]:
-    Source: 'check-domain/src/merge_group_gate.rs', lines 241:0-251:1
+    Source: 'check-domain/src/merge_group_gate.rs', lines 243:0-253:1
     Visibility: public -/
 def merge_group_gate.hourly_source
   (ci : Bool) (ci_title : Bool) (quint : Bool) (quint_title : Bool)
@@ -653,7 +659,7 @@ def merge_group_gate.hourly_source
   else ok false
 
 /-- [check_domain::merge_group_gate::reports_job]:
-    Source: 'check-domain/src/merge_group_gate.rs', lines 261:0-263:1
+    Source: 'check-domain/src/merge_group_gate.rs', lines 263:0-265:1
     Visibility: public -/
 def merge_group_gate.reports_job
   (failed : Bool) (repeats_lanes : Bool) (lane_failed : Bool) :
@@ -668,7 +674,7 @@ def merge_group_gate.reports_job
   else ok false
 
 /-- [check_domain::merge_group_gate::reports_run]:
-    Source: 'check-domain/src/merge_group_gate.rs', lines 266:0-268:1
+    Source: 'check-domain/src/merge_group_gate.rs', lines 268:0-270:1
     Visibility: public -/
 def merge_group_gate.reports_run
   (run_failed : Bool) (job_reported : Bool) : Result Bool := do
@@ -677,7 +683,7 @@ def merge_group_gate.reports_run
   else ok false
 
 /-- [check_domain::merge_group_gate::issue_action]:
-    Source: 'check-domain/src/merge_group_gate.rs', lines 271:0-279:1
+    Source: 'check-domain/src/merge_group_gate.rs', lines 273:0-281:1
     Visibility: public -/
 def merge_group_gate.issue_action
   (attempt_reported : Bool) (issue_open : Bool) :

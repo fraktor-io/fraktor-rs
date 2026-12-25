@@ -293,7 +293,7 @@ fn replay(root: &Path, case: &str) -> bool {
     | "pr" => mutate(&mut ci, "\"fraktor-pr\"", "\"fraktor-mq\""),
     | "mq" => mutate(&mut ci, "\"fraktor-mq\"", "\"fraktor-pr\""),
     | "fork" => mutate(&mut ci, "head.repo.full_name == github.repository", "head.repo.full_name != github.repository"),
-    | "gate" => mutate(&mut caller, "needs.ci.outputs.full-check", "needs.ci.outputs.quint-ran"),
+    | "gate" => mutate(&mut caller, "needs.ci.outputs.full-check", "needs.ci.outputs.itf-mbt-ran"),
     | "outputs" => mutate(&mut ci, "jobs.check.outputs.last-step-result", "jobs.check.result"),
     | "needs" => mutate(&mut ci, "    needs: [pr-ci-jobs, schedule-gate]", "    needs: []"),
     | "guard" => mutate(

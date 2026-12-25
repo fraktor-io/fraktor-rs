@@ -43,24 +43,14 @@ MBT_HEAVY_JOBS: frozenset[str] = frozenset({"kernel-no-std", "no-std-reentry"})
 DOCS_ONLY = "docs-only"
 RUN_CHECK_TOOLS = "run-check-tools"
 QUINT_PR_CHECKS = "quint-pr-checks"
-QUINT_PR_CHECKS_PATTERNS: tuple[str, ...] = (
-    "*.qnt",
-    "quint-fixtures/*",
-    "quint-verify/*",
-    "quint-verify.json",
-    "mbt-replays/*",
-    "mbt-replays.json",
-    "tools/xtask/src/bin/quint-pr-specs.rs",
-    "tools/xtask/quint-pr-specs-domain/*",
-    "tools/xtask/src/quint_content.rs",
-    "tools/xtask/xtask/src/quint_fixtures*",
-    "tools/xtask/quint-fixtures-domain/*",
-    "scripts/quint-check-specs.sh",
-    "package.json",
-    "package-lock.json",
-    "patches/*",
-    ".github/actions/quint-evaluator/*",
-    ".github/workflows/ci.yml",
+QUINT_PR_CHECKS_PATTERNS: tuple[str, ...] = tuple(
+    """
+    *.qnt quint-fixtures/* quint-verify/* quint-verify.json mbt-replays/* mbt-replays.json
+    tools/xtask/Cargo.lock tools/xtask/src/bin/quint-pr-specs.rs tools/xtask/quint-pr-specs-domain/*
+    tools/xtask/src/quint_content.rs tools/xtask/xtask/src/main.rs tools/xtask/xtask/src/quint_fixtures*
+    tools/xtask/quint-fixtures-domain/* scripts/quint-check-specs.sh scripts/select_pr_ci_jobs.py
+    package.json package-lock.json patches/* .github/actions/quint-evaluator/* .github/workflows/ci.yml
+    """.split()
 )
 PRODUCT_CODE_SUBDIRS: frozenset[str] = frozenset({"src", "tests", "specs", "benches", "examples"})
 DOCS_ONLY_EVENTS: frozenset[str] = frozenset({"pull_request", "merge_group", "push"})
@@ -130,30 +120,14 @@ PATH_RULES: tuple[tuple[tuple[str, ...], frozenset[str]], ...] = (
     (("tools/lean/*",), frozenset()),
     # Proven independent crates, examples, docs, and metadata.
     (
-        (
-            "crates/fraktor-config/*",
-            "crates/fraktor-config-*/*",
-            "crates/fraktor-stream-testkit/*",
-            "crates/fraktor-stream-typed/*",
-            "crates/fraktor-testkit/*",
-            "crates/fraktor-testkit-typed/*",
-            "examples/*",
-            "docs/*",
-            "website/*",
-            "tools/doc-semantic-verify/*",
-            "specs/requirements/*",
-            "ledger/*",
-            "itf-cache/*",
-            "quint-verify/*",
-            "quint-verify.json",
-            "README.md",
-            "README.ja.md",
-            "AGENTS.md",
-            "AGENTS.ja.md",
-            "CLAUDE.md",
-            "SECURITY.md",
-            "NOTICE",
-            "LICENSE-APACHE",
+        tuple(
+            """
+            crates/fraktor-config/* crates/fraktor-config-*/* crates/fraktor-stream-testkit/*
+            crates/fraktor-stream-typed/* crates/fraktor-testkit/* crates/fraktor-testkit-typed/*
+            examples/* docs/* website/* tools/doc-semantic-verify/* specs/requirements/* ledger/*
+            itf-cache/* quint-verify/* quint-verify.json README.md README.ja.md AGENTS.md
+            AGENTS.ja.md CLAUDE.md SECURITY.md NOTICE LICENSE-APACHE
+            """.split()
         ),
         frozenset(),
     ),
@@ -176,9 +150,7 @@ def _mbt_replay_jobs(path: str, read_file: Callable[[str], str | None]) -> froze
         data = json.loads(content)
     except json.JSONDecodeError:
         return MBT_HEAVY_JOBS
-    if not isinstance(data, dict):
-        return MBT_HEAVY_JOBS
-    job = data.get("job")
+    job = data.get("job") if isinstance(data, dict) else None
     if not isinstance(job, str):
         return MBT_HEAVY_JOBS
     return frozenset({job}) if job in ALL_JOBS else frozenset()
@@ -222,9 +194,7 @@ def _normalize_base_ref(event: str, base_ref: str) -> str:
 
 def _is_allowed_github_docs_path(path: str) -> bool:
     """True only for explicitly allowlisted non-executable .github/ files (#418)."""
-    if not path.startswith(".github/"):
-        return False
-    if path.startswith(GITHUB_DOCS_ONLY_EXCLUDED_PREFIXES):
+    if not path.startswith(".github/") or path.startswith(GITHUB_DOCS_ONLY_EXCLUDED_PREFIXES):
         return False
     if path in GITHUB_DOCS_ONLY_EXACT:
         return True
@@ -255,9 +225,7 @@ def docs_only(event: str, paths: Iterable[str] | None, *, base_ref: str = "main"
     if event not in DOCS_ONLY_EVENTS or _normalize_base_ref(event, base_ref) != "main" or paths is None:
         return False
     path_list = list(paths)
-    if not path_list:
-        return False
-    return all(_is_docs_only_path(path) for path in path_list)
+    return bool(path_list) and all(_is_docs_only_path(path) for path in path_list)
 
 
 def select_pr_ci_jobs(
@@ -270,9 +238,7 @@ def select_pr_ci_jobs(
     crate_map: dict[str, str] | None = None,
 ) -> dict[str, bool]:
     """Decide which of the 5 heavy jobs must run; fail-closed on any ambiguity."""
-    if paths is None:
-        return _all_true()
-    path_list = list(paths)
+    path_list = list(paths) if paths is not None else []
     if not path_list:
         return _all_true()
     if docs_only(event, path_list, base_ref=base_ref):
@@ -380,9 +346,7 @@ def run_check_tools(
         return False
     if event not in ("pull_request", "merge_group") or _normalize_base_ref(event, base_ref) != "main":
         return True
-    if paths is None:
-        return True
-    path_list = list(paths)
+    path_list = list(paths) if paths is not None else []
     if not path_list:
         return True
     resolved_crates, ok = crate_paths.resolve_crates_for_paths(
@@ -393,30 +357,24 @@ def run_check_tools(
     return not all(is_product_code_path(path, repo_root=repo_root, crate_map=resolved_crates) for path in path_list)
 
 
-def needs_quint_pr_checks(
-    event: str,
-    paths: Iterable[str] | None,
-    *,
-    base_ref: str = "main",
-) -> bool:
+def _is_quint_pr_check_path(path: str) -> bool:
+    if not path or path.startswith("/") or ".." in path.split("/"):
+        return True
+    if any(fnmatchcase(path, pattern) for pattern in QUINT_PR_CHECKS_PATTERNS):
+        return True
+    return path.endswith("_traces.json") or (
+        path.startswith(("crates/", "tools/", "examples/")) and path.endswith(".json")
+    )
+
+
+def needs_quint_pr_checks(event: str, paths: Iterable[str] | None, *, base_ref: str = "main") -> bool:
     """Fail-closed decision on whether `quint-pr-checks` must run on a pull_request (#2879)."""
-    if docs_only(event, paths, base_ref=base_ref):
-        return False
-    if event != "pull_request":
+    if docs_only(event, paths, base_ref=base_ref) or event != "pull_request":
         return False
     if _normalize_base_ref(event, base_ref) != "main" or paths is None:
         return True
     path_list = [_normalize_path(p) for p in paths]
-    if not path_list:
-        return True
-    for path in path_list:
-        if not path or path.startswith("/") or ".." in path.split("/"):
-            return True
-        if any(fnmatchcase(path, pattern) for pattern in QUINT_PR_CHECKS_PATTERNS):
-            return True
-        if path.startswith("crates/") and path.endswith(".json"):
-            return True
-    return False
+    return not path_list or any(_is_quint_pr_check_path(path) for path in path_list)
 
 
 def format_github_output(selection: dict[str, bool]) -> str:
@@ -431,29 +389,13 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="python3 scripts/select_pr_ci_jobs.py", description=__doc__.splitlines()[0], allow_abbrev=False
     )
-    parser.add_argument(
-        "--event",
-        default=os.environ.get("GITHUB_EVENT_NAME", ""),
-        help="GitHub event name (pull_request, merge_group, push may report docs-only; pull_request and merge_group may skip heavy jobs)",
-    )
-    parser.add_argument(
-        "--base-ref",
-        default=os.environ.get("GITHUB_BASE_REF", "main"),
-        help="Target branch name or ref (default: main)",
-    )
+    parser.add_argument("--event", default=os.environ.get("GITHUB_EVENT_NAME", ""), help="GitHub event name")
+    parser.add_argument("--base-ref", default=os.environ.get("GITHUB_BASE_REF", "main"), help="Target branch/ref")
     parser.add_argument("--base", default="", help="Base commit SHA or ref for git diff")
     parser.add_argument("--head", default="HEAD", help="Head commit SHA or ref for git diff")
-    parser.add_argument(
-        "--files", nargs="*", default=None, help="Explicit changed file paths instead of running git diff"
-    )
-    parser.add_argument(
-        "--repo-root", type=Path, default=ROOT, help="Repository root used for git diff and mbt-replays/*.json lookup"
-    )
-    parser.add_argument(
-        "--github-output",
-        default=os.environ.get("GITHUB_OUTPUT", ""),
-        help="Path to append GITHUB_OUTPUT key=value lines",
-    )
+    parser.add_argument("--files", nargs="*", default=None, help="Explicit changed file paths instead of git diff")
+    parser.add_argument("--repo-root", type=Path, default=ROOT, help="Repository root for git diff and lookups")
+    parser.add_argument("--github-output", default=os.environ.get("GITHUB_OUTPUT", ""), help="GITHUB_OUTPUT file path")
     args = parser.parse_args(argv)
 
     paths: list[str] | None

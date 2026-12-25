@@ -30,8 +30,11 @@ use net::{FinishedRun, Net, NetView};
 
 // (event, docs_only, draft, dispatch_quint, due, ci, check, fast_gates, docs_check, full_check,
 // itf_mbt_ran, changes, should_run, full_needed, verify_pr, verify_full,
-// lean_should_run, lean_verify, mg_preflight, mg_tests, shard1, shard2, all_accounted)
+// lean_should_run, lean_verify, mg_preflight, mg_tests, shard1, shard2, all_accounted,
+// quint_pr_checks_needed, quint_pr_checks_ran)
 type Row = (
+  &'static str,
+  &'static str,
   &'static str,
   &'static str,
   &'static str,
@@ -63,60 +66,70 @@ const SCENARIOS: [Row; 10] = [
     "success", "skipped", "success", "skipped", "false",
     "false", "success", "true", "true", "skipped", "skipped",
     "true", "success", "success", "success", "success", "success", "true",
+    "false", "false",
   ),
   (
     "merge_group", "true", "false", "false", "false",
     "success", "skipped", "skipped", "success", "false",
     "false", "success", "false", "false", "skipped", "skipped",
     "false", "skipped", "skipped", "skipped", "skipped", "skipped", "false",
+    "false", "false",
   ),
   (
     "merge_group", "false", "false", "false", "true",
     "success", "skipped", "success", "skipped", "false",
     "false", "success", "true", "false", "skipped", "skipped",
     "false", "skipped", "failure", "success", "success", "success", "true",
+    "false", "false",
   ),
   (
     "merge_group", "false", "false", "false", "true",
     "success", "skipped", "success", "skipped", "false",
     "false", "success", "true", "true", "failure", "skipped",
     "false", "skipped", "success", "success", "success", "success", "true",
+    "false", "false",
   ),
   (
     "pull_request", "false", "false", "false", "true",
     "success", "success", "success", "skipped", "true",
     "true", "success", "true", "true", "success", "success",
     "true", "success", "skipped", "skipped", "success", "success", "true",
+    "true", "true",
   ),
   (
     "pull_request", "false", "false", "false", "true",
     "success", "success", "success", "skipped", "true",
     "false", "success", "true", "true", "skipped", "skipped",
     "true", "skipped", "skipped", "skipped", "success", "skipped", "false",
+    "true", "false",
   ),
   (
     "pull_request", "false", "true", "false", "true",
     "success", "skipped", "success", "skipped", "false",
     "false", "success", "true", "true", "skipped", "skipped",
     "true", "skipped", "skipped", "skipped", "skipped", "skipped", "false",
+    "false", "false",
   ),
   (
     "push_main", "false", "false", "false", "true",
     "success", "success", "success", "skipped", "true",
     "false", "success", "true", "true", "skipped", "skipped",
     "true", "success", "skipped", "skipped", "success", "success", "true",
+    "false", "false",
   ),
   (
     "schedule", "false", "false", "false", "true",
     "skipped", "skipped", "skipped", "skipped", "false",
     "false", "skipped", "false", "false", "skipped", "skipped",
     "false", "skipped", "skipped", "skipped", "success", "success", "true",
+    "false", "false",
   ),
   (
     "workflow_dispatch", "false", "false", "true", "false",
     "success", "skipped", "skipped", "skipped", "false",
     "false", "skipped", "false", "false", "skipped", "skipped",
     "false", "skipped", "skipped", "skipped", "skipped", "skipped", "false",
+    "false", "false",
   ),
 ];
 
@@ -453,7 +466,7 @@ impl Replay {
     View {
       last_event: s.0.to_owned(),
       last_report,
-      last_ci_quint_runs: domain(&["ci-quint", ev, s.1, s.2, s.3]),
+      last_ci_quint_runs: domain(&["ci-quint", ev, s.3]),
       last_ci_itf_mbt_runs: domain(&["ci-itf-mbt", ev, s.1, s.2]),
       last_qv_runs: domain(&["quint-verify", ev, s.4, s.2]),
       last_schedule_full: domain(&["quint-schedule", ev]),
@@ -470,6 +483,8 @@ impl Replay {
         s.8,
         s.9,
         or("skip_pr_quint", "false", s.10),
+        s.23,
+        s.24,
         preflight,
         tests,
       ]),
@@ -846,8 +861,6 @@ fn real_workflow_gate_scripts_match_domain() {
     ("MERGE_GROUP_TESTS_RESULT", "success"),
     ("DOCS_CHECK_RESULT", ""),
     ("FULL_CHECK", "false"),
-    ("QUINT_SPECS", ""),
-    ("QUINT_RAN", ""),
   ],));
   assert!(bash_gate_ok(&quint, &[
     ("EVENT", "merge_group"),
@@ -922,8 +935,6 @@ fn real_workflow_gate_scripts_match_domain() {
     ("MERGE_GROUP_TESTS_RESULT", "success"),
     ("DOCS_CHECK_RESULT", ""),
     ("FULL_CHECK", "false"),
-    ("QUINT_SPECS", ""),
-    ("QUINT_RAN", ""),
   ],));
   assert!(!bash_gate_ok(&fraktor, &[
     ("EVENT", "merge_group"),
@@ -937,8 +948,6 @@ fn real_workflow_gate_scripts_match_domain() {
     ("MERGE_GROUP_TESTS_RESULT", "success"),
     ("DOCS_CHECK_RESULT", ""),
     ("FULL_CHECK", "false"),
-    ("QUINT_SPECS", ""),
-    ("QUINT_RAN", ""),
   ],));
 }
 
@@ -1014,6 +1023,8 @@ fn merge_group_gate_script_requires_every_parallel_job() {
           "skipped",
           "false",
           "false",
+          "false",
+          "false",
           preflight,
           tests,
         ]);
@@ -1042,6 +1053,8 @@ fn merge_group_gate_script_ignores_draft() {
       "skipped",
       "false",
       "false",
+      "false",
+      "false",
       "skipped",
       "skipped",
     ]),
@@ -1064,8 +1077,6 @@ fn merge_group_gate_script_ignores_draft() {
       .env("MERGE_GROUP_TESTS_RESULT", "skipped")
       .env("DOCS_CHECK_RESULT", "skipped")
       .env("FULL_CHECK", "false")
-      .env("QUINT_SPECS", "")
-      .env("QUINT_RAN", "")
       .output()
       .unwrap();
     assert_eq!(
@@ -1102,7 +1113,7 @@ fn run_fraktor_gate_script(script: &str, envs: &[(&str, &str)]) -> (Option<i32>,
 fn pr_itf_mbt_cutover_script_and_domain_enforce_fail_closed_and_event_scoping() {
   let fraktor = extract_gate_script("main-pr-ci.yml", "Require CI success");
   assert!(!fraktor.contains("PR_CI_QUINT_MBT_MODE"), "legacy PR_CI_QUINT_MBT_MODE must be removed");
-  fn base_pr<'a>(itf_mbt_ran: &'a str) -> Vec<(&'static str, &'a str)> {
+  fn base_pr<'a>(itf_mbt_ran: &'a str, quint_pr_needed: &'a str, quint_pr_ran: &'a str) -> Vec<(&'static str, &'a str)> {
     vec![
       ("EVENT", "pull_request"),
       ("DRAFT", "false"),
@@ -1114,11 +1125,19 @@ fn pr_itf_mbt_cutover_script_and_domain_enforce_fail_closed_and_event_scoping() 
       ("DOCS_CHECK_RESULT", ""),
       ("FULL_CHECK", "true"),
       ("ITF_MBT_RAN", itf_mbt_ran),
+      ("QUINT_PR_CHECKS_NEEDED", quint_pr_needed),
+      ("QUINT_PR_CHECKS_RAN", quint_pr_ran),
     ]
   }
 
-  let (code, _, stderr) = run_fraktor_gate_script(&fraktor, &base_pr("true"));
-  assert_eq!(code, Some(0), "Ready PR with ITF_MBT_RAN=true must pass; stderr={stderr}");
+  let (code, _, stderr) = run_fraktor_gate_script(&fraktor, &base_pr("true", "false", ""));
+  assert_eq!(code, Some(0), "Ready PR with ITF_MBT_RAN=true and quint-pr-checks not needed must pass; stderr={stderr}");
+  let (code, _, stderr) = run_fraktor_gate_script(&fraktor, &base_pr("true", "true", "true"));
+  assert_eq!(code, Some(0), "Ready PR with ITF_MBT_RAN=true and quint-pr-checks ran must pass; stderr={stderr}");
+  for (needed, ran) in [("true", ""), ("true", "false"), ("", ""), ("", "false")] {
+    let (code, _, _) = run_fraktor_gate_script(&fraktor, &base_pr("true", needed, ran));
+    assert_eq!(code, Some(1), "Ready PR must fail closed when QUINT_PR_CHECKS_NEEDED={needed:?}, RAN={ran:?}");
+  }
   assert_eq!(
     run_cli(&[
       "merge-group-gate",
@@ -1132,13 +1151,55 @@ fn pr_itf_mbt_cutover_script_and_domain_enforce_fail_closed_and_event_scoping() 
       "skipped",
       "true",
       "true",
+      "false",
+      "false",
       "skipped",
       "skipped",
     ]),
     "pass"
   );
+  assert_eq!(
+    run_cli(&[
+      "merge-group-gate",
+      "fraktor-gate",
+      "pull_request",
+      "false",
+      "false",
+      "success",
+      "success",
+      "success",
+      "skipped",
+      "true",
+      "true",
+      "true",
+      "true",
+      "skipped",
+      "skipped",
+    ]),
+    "pass"
+  );
+  assert_eq!(
+    run_cli(&[
+      "merge-group-gate",
+      "fraktor-gate",
+      "pull_request",
+      "false",
+      "false",
+      "success",
+      "success",
+      "success",
+      "skipped",
+      "true",
+      "true",
+      "true",
+      "false",
+      "skipped",
+      "skipped",
+    ]),
+    "fail"
+  );
   assert_eq!(run_cli(&["merge-group-gate", "ci-itf-mbt", "pull_request", "false", "false"]), "true");
-  assert_eq!(run_cli(&["merge-group-gate", "ci-quint", "pull_request", "false", "false", "false"]), "false");
+  assert_eq!(run_cli(&["merge-group-gate", "ci-quint", "pull_request", "false"]), "false");
 
   for (key, bad, domain_ci, domain_chk, domain_fg, domain_fc, domain_imr) in [
     ("CI_RESULT", "failure", "failure", "success", "success", "true", "true"),
@@ -1150,7 +1211,7 @@ fn pr_itf_mbt_cutover_script_and_domain_enforce_fail_closed_and_event_scoping() 
     ("ITF_MBT_RAN", "", "success", "success", "success", "true", "false"),
     ("ITF_MBT_RAN", "false", "success", "success", "success", "true", "false"),
   ] {
-    let mut envs = base_pr("true");
+    let mut envs = base_pr("true", "false", "");
     envs.retain(|(k, _)| *k != key);
     envs.push((key, bad));
     let (code, _, _) = run_fraktor_gate_script(&fraktor, &envs);
@@ -1168,6 +1229,8 @@ fn pr_itf_mbt_cutover_script_and_domain_enforce_fail_closed_and_event_scoping() 
         "skipped",
         domain_fc,
         domain_imr,
+        "false",
+        "false",
         "skipped",
         "skipped",
       ]),
@@ -1177,10 +1240,10 @@ fn pr_itf_mbt_cutover_script_and_domain_enforce_fail_closed_and_event_scoping() 
   }
 
   // Strict event scoping: schedule and workflow_dispatch run live quint and skip itf-mbt.
-  assert_eq!(run_cli(&["merge-group-gate", "ci-quint", "schedule", "false", "false", "false"]), "true");
-  assert_eq!(run_cli(&["merge-group-gate", "ci-quint", "workflow_dispatch", "false", "false", "true"]), "true");
-  assert_eq!(run_cli(&["merge-group-gate", "ci-quint", "push_main", "false", "false", "false"]), "false");
-  assert_eq!(run_cli(&["merge-group-gate", "ci-quint", "merge_group", "false", "false", "false"]), "false");
+  assert_eq!(run_cli(&["merge-group-gate", "ci-quint", "schedule", "false"]), "true");
+  assert_eq!(run_cli(&["merge-group-gate", "ci-quint", "workflow_dispatch", "true"]), "true");
+  assert_eq!(run_cli(&["merge-group-gate", "ci-quint", "push_main", "false"]), "false");
+  assert_eq!(run_cli(&["merge-group-gate", "ci-quint", "merge_group", "false"]), "false");
   assert_eq!(run_cli(&["merge-group-gate", "ci-itf-mbt", "schedule", "false", "false"]), "false");
   assert_eq!(run_cli(&["merge-group-gate", "ci-itf-mbt", "workflow_dispatch", "false", "false"]), "false");
   assert_eq!(run_cli(&["merge-group-gate", "ci-itf-mbt", "merge_group", "false", "false"]), "false");
@@ -1196,6 +1259,8 @@ fn pr_itf_mbt_cutover_script_and_domain_enforce_fail_closed_and_event_scoping() 
       ("FAST_GATES_RESULT", "success"),
       ("FULL_CHECK", "true"),
       ("ITF_MBT_RAN", "true"),
+      ("QUINT_PR_CHECKS_NEEDED", "false"),
+      ("QUINT_PR_CHECKS_RAN", ""),
     ]);
     assert_eq!(code, Some(1), "{event} must fail Fraktor CI Gate");
     assert!(stderr.contains("Unexpected event for Fraktor CI Gate"), "{event}: {stderr}");
@@ -1212,6 +1277,8 @@ fn pr_itf_mbt_cutover_script_and_domain_enforce_fail_closed_and_event_scoping() 
         "skipped",
         "true",
         "true",
+        "false",
+        "false",
         "skipped",
         "skipped",
       ]),

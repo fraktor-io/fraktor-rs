@@ -154,10 +154,7 @@ def main(argv: list[str]) -> int:
     else:
         matrix = choose(args.event, args.base_ref, paths)
     specs = specs_output(args.event, matrix)
-    lines = [
-        f"matrix={json.dumps(matrix, separators=(',', ':'))}",
-        f"specs={specs}",
-    ]
+    lines = [f"matrix={json.dumps(matrix, separators=(',', ':'))}", f"specs={specs}"]
     print("\n".join(lines))
     output = os.environ.get("GITHUB_OUTPUT")
     if output:

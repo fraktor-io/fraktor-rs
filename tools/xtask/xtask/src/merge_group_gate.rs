@@ -76,11 +76,14 @@ fn audit_workflows(root: &Path) -> Result<(), String> {
   check_wf(root, "main-pr-ci.yml", &[
     "name: Fraktor CI Gate",
     "ITF_MBT_RAN: ${{ needs.ci.outputs.itf-mbt-ran }}",
+    "QUINT_PR_CHECKS_NEEDED: ${{ needs.ci.outputs.quint-pr-checks-needed }}",
+    "QUINT_PR_CHECKS_RAN: ${{ needs.ci.outputs.quint-pr-checks-ran }}",
     "PR_CI_HOSTED_PLATFORM_CHECKS_MODE: ${{ vars.PR_CI_HOSTED_PLATFORM_CHECKS_MODE }}",
     "if [[ \"$EVENT\" == merge_group ]]; then",
     "if [[ \"$EVENT\" == pull_request && \"$PR_CI_HOSTED_PLATFORM_CHECKS_MODE\" == off ]]; then",
     "::warning::",
     "if [[ \"$ITF_MBT_RAN\" != true ]]; then",
+    "if [[ \"$QUINT_PR_CHECKS_NEEDED\" != false && \"$QUINT_PR_CHECKS_RAN\" != true ]]; then",
   ])?;
   check_wf(
     root,
@@ -111,8 +114,8 @@ pub fn execute(args: &[String]) -> Result<(), String> {
       audit_workflows(Path::new(root))?;
       "ok".to_string()
     },
-    | ["merge-group-gate", "ci-quint", e, d, dr, disp] => {
-      ci_quint_runs(parse_event(e)?, parse_bool(d)?, parse_bool(dr)?, parse_bool(disp)?).to_string()
+    | ["merge-group-gate", "ci-quint", e, disp] => {
+      ci_quint_runs(parse_event(e)?, parse_bool(disp)?).to_string()
     },
     | ["merge-group-gate", "ci-itf-mbt", e, d, dr] => {
       ci_itf_mbt_runs(parse_event(e)?, parse_bool(d)?, parse_bool(dr)?).to_string()
@@ -128,7 +131,7 @@ pub fn execute(args: &[String]) -> Result<(), String> {
     | ["merge-group-gate", "shards-complete", s1, s2, all_ok] => {
       nextest_shards_complete(parse_outcome(s1)?, parse_outcome(s2)?, parse_bool(all_ok)?).to_string()
     },
-    | ["merge-group-gate", "fraktor-gate", e, d, dr, ci, chk, fg, dc, fc, imr, mgp, mgt] => {
+    | ["merge-group-gate", "fraktor-gate", e, d, dr, ci, chk, fg, dc, fc, imr, qpn, qpr, mgp, mgt] => {
       verdict_str(fraktor_ci_gate(FraktorGateInput {
         event:                        parse_event(e)?,
         docs_only:                    parse_bool(d)?,
@@ -139,6 +142,8 @@ pub fn execute(args: &[String]) -> Result<(), String> {
         docs_check_result:            parse_outcome(dc)?,
         full_check:                   parse_bool(fc)?,
         itf_mbt_ran:                  parse_bool(imr)?,
+        quint_pr_checks_needed:       parse_bool(qpn)?,
+        quint_pr_checks_ran:          parse_bool(qpr)?,
         merge_group_preflight_result: parse_outcome(mgp)?,
         merge_group_tests_result:     parse_outcome(mgt)?,
       }))

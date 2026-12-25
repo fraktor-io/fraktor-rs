@@ -104,6 +104,8 @@ fn fraktor_ci_gate_enforces_two_stage_merge_group_and_docs_only_contracts() {
     docs_check_result:            JobOutcome::Skipped,
     full_check:                   false,
     itf_mbt_ran:                  false,
+    quint_pr_checks_needed:       false,
+    quint_pr_checks_ran:          false,
     merge_group_preflight_result: JobOutcome::Success,
     merge_group_tests_result:     JobOutcome::Success,
   };
@@ -131,14 +133,13 @@ fn fraktor_ci_gate_enforces_two_stage_merge_group_and_docs_only_contracts() {
 
 #[test]
 fn pr_itf_mbt_cutover_replaces_pr_quint_and_requires_itf_mbt_ran() {
-  assert!(!ci_quint_runs(TriggerEvent::PullRequest, false, false, false));
-  assert!(!ci_quint_runs(TriggerEvent::PullRequest, true, false, false));
-  assert!(!ci_quint_runs(TriggerEvent::PullRequest, false, true, false));
-  assert!(!ci_quint_runs(TriggerEvent::MergeGroup, false, false, false));
-  assert!(!ci_quint_runs(TriggerEvent::PushMain, false, false, false));
-  assert!(ci_quint_runs(TriggerEvent::Schedule, false, false, false));
-  assert!(ci_quint_runs(TriggerEvent::WorkflowDispatch, false, false, true));
-  assert!(!ci_quint_runs(TriggerEvent::WorkflowDispatch, false, false, false));
+  assert!(!ci_quint_runs(TriggerEvent::PullRequest, false));
+  assert!(!ci_quint_runs(TriggerEvent::PullRequest, true));
+  assert!(!ci_quint_runs(TriggerEvent::MergeGroup, false));
+  assert!(!ci_quint_runs(TriggerEvent::PushMain, false));
+  assert!(ci_quint_runs(TriggerEvent::Schedule, false));
+  assert!(ci_quint_runs(TriggerEvent::WorkflowDispatch, true));
+  assert!(!ci_quint_runs(TriggerEvent::WorkflowDispatch, false));
 
   assert!(ci_itf_mbt_runs(TriggerEvent::PullRequest, false, false));
   assert!(!ci_itf_mbt_runs(TriggerEvent::PullRequest, true, false));
@@ -158,12 +159,22 @@ fn pr_itf_mbt_cutover_replaces_pr_quint_and_requires_itf_mbt_ran() {
     docs_check_result:            JobOutcome::Skipped,
     full_check:                   true,
     itf_mbt_ran:                  false,
+    quint_pr_checks_needed:       false,
+    quint_pr_checks_ran:          false,
     merge_group_preflight_result: JobOutcome::Skipped,
     merge_group_tests_result:     JobOutcome::Skipped,
   };
   assert_eq!(fraktor_ci_gate(base_pr), GateVerdict::Fail);
   let pr_ok = FraktorGateInput { itf_mbt_ran: true, ..base_pr };
   assert_eq!(fraktor_ci_gate(pr_ok), GateVerdict::Pass);
+  assert_eq!(
+    fraktor_ci_gate(FraktorGateInput { quint_pr_checks_needed: true, quint_pr_checks_ran: false, ..pr_ok }),
+    GateVerdict::Fail
+  );
+  assert_eq!(
+    fraktor_ci_gate(FraktorGateInput { quint_pr_checks_needed: true, quint_pr_checks_ran: true, ..pr_ok }),
+    GateVerdict::Pass
+  );
   assert_eq!(fraktor_ci_gate(FraktorGateInput { full_check: false, ..pr_ok }), GateVerdict::Fail);
   for bad in [JobOutcome::Failure, JobOutcome::Cancelled, JobOutcome::Skipped] {
     assert_eq!(fraktor_ci_gate(FraktorGateInput { ci_result: bad, ..pr_ok }), GateVerdict::Fail);

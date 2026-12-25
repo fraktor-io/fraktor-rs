@@ -71,6 +71,8 @@ jobs:
           EVENT: ${{ github.event_name }}
           FULL_CHECK: ${{ needs.ci.outputs.full-check }}
           ITF_MBT_RAN: ${{ needs.ci.outputs.itf-mbt-ran }}
+          QUINT_PR_CHECKS_NEEDED: ${{ needs.ci.outputs.quint-pr-checks-needed }}
+          QUINT_PR_CHECKS_RAN: ${{ needs.ci.outputs.quint-pr-checks-ran }}
           PR_CI_HOSTED_PLATFORM_CHECKS_MODE: ${{ vars.PR_CI_HOSTED_PLATFORM_CHECKS_MODE }}
           DOCS_ONLY: ${{ needs.ci.outputs.docs-only }}
           DOCS_CHECK_RESULT: ${{ needs.ci.outputs.docs-check-result }}
@@ -83,14 +85,13 @@ jobs:
         # A change that pr-ci-jobs found docs-only needs docs-check. Any other
         # change needs the full check through syn_checker (#2043) and the
         # fast-gates job through check:aislop (#2704). CI_RESULT requires every
-        # job that ran, including the selected heavy jobs, to pass. A
-        # pull_request also needs quint-parts with only the mbt part
-        # (quint-specs=false; the spec, fixture and mutant parts run hourly on
-        # main) and the quint job through its last step: CI_RESULT counts a
-        # skipped job as a pass (#2477), so each must say so itself. This is
-        # quint_specs_valid of check-domain's fraktor_ci_gate on a pull_request. A merge group skips quint-parts
-        # and quint (#959) because PRs pass Quint before enqueueing and push to
-        # main runs the full Quint suite.
+        # job that ran, including the selected heavy jobs, to pass. A Ready
+        # pull_request also needs itf-mbt through its last step and, whenever
+        # pr-ci-jobs did not mark quint-pr-checks as false, quint-pr-checks
+        # through its last step: CI_RESULT counts a skipped job as a pass
+        # (#2477), so each must say so itself. A merge group skips itf-mbt and
+        # quint (#959) because PRs pass MBT before enqueueing and scheduled
+        # runs on main run the full live Quint suite.
         # A Draft PR runs only the jobs on GitHub's runners (#640): the gate
         # takes this branch only on a pull_request (#1803), as fraktor_ci_gate does, and
         # requires them, with the fast gates, and says the rest were skipped.
@@ -125,7 +126,7 @@ jobs:
             reason='merge_group ran fast-gates, merge-group-preflight and sharded fail-fast merge-group-tests side by side and skipped Quint/platform jobs (#959, #2070).'
             printf '::notice::%s\n' "$reason"
             if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then printf '%s\n' "$reason" >> "$GITHUB_STEP_SUMMARY"; fi
-            printf 'event=%s docs-only=%s fast-gates=%s merge-group-preflight=%s merge-group-tests=%s quint-specs=skipped quint-ran=skipped\n' \
+            printf 'event=%s docs-only=%s fast-gates=%s merge-group-preflight=%s merge-group-tests=%s itf-mbt=skipped\n' \
               "$EVENT" "${DOCS_ONLY:-false}" "$FAST_GATES_RESULT" "$MERGE_GROUP_PREFLIGHT_RESULT" "$MERGE_GROUP_TESTS_RESULT"
             exit 0
           fi
@@ -160,10 +161,15 @@ jobs:
               "$EVENT" "${ITF_MBT_RAN:-<missing>}" >&2
             exit 1
           fi
+          if [[ "$QUINT_PR_CHECKS_NEEDED" != false && "$QUINT_PR_CHECKS_RAN" != true ]]; then
+            printf 'The quint-pr-checks job must run through its last step when needed: event=%s quint-pr-checks-needed=%s quint-pr-checks-ran=%s\n' \
+              "$EVENT" "${QUINT_PR_CHECKS_NEEDED:-<missing>}" "${QUINT_PR_CHECKS_RAN:-<missing>}" >&2
+            exit 1
+          fi
           if [[ "$EVENT" == pull_request && "$PR_CI_HOSTED_PLATFORM_CHECKS_MODE" == off ]]; then
             hosted_reason='PR_CI_HOSTED_PLATFORM_CHECKS_MODE=off: pull_request hosted platform jobs (execution-host-link-check, windows, wasm-browser-runtime, id-allocator) are temporarily suspended. Unset PR_CI_HOSTED_PLATFORM_CHECKS_MODE or set it to on to restore.'
             printf '::warning::%s\n' "$hosted_reason"
             if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then printf '%s\n' "$hosted_reason" >> "$GITHUB_STEP_SUMMARY"; fi
           fi
-          printf 'event=%s docs-only=%s full-check=%s itf-mbt-ran=%s\n' \
-            "$EVENT" "${DOCS_ONLY:-false}" "$FULL_CHECK" "$ITF_MBT_RAN"
+          printf 'event=%s docs-only=%s full-check=%s itf-mbt-ran=%s quint-pr-checks-needed=%s quint-pr-checks-ran=%s\n' \
+            "$EVENT" "${DOCS_ONLY:-false}" "$FULL_CHECK" "$ITF_MBT_RAN" "${QUINT_PR_CHECKS_NEEDED:-<missing>}" "${QUINT_PR_CHECKS_RAN:-<skipped>}"

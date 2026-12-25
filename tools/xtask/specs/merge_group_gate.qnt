@@ -13,6 +13,8 @@ module merge_group_gate {
     docsCheck: str,
     fullCheck: bool,
     itfMbtRan: bool,
+    quintPrChecksNeeded: bool,
+    quintPrChecksRan: bool,
     changes: str,
     shouldRun: bool,
     fullNeeded: bool,
@@ -76,7 +78,7 @@ module merge_group_gate {
 
   var lastDownstreamReadiness: bool
 
-  pure def ciQuintRuns(event: str, docsOnly: bool, draft: bool, dispatchQuint: bool): bool =
+  pure def ciQuintRuns(event: str, dispatchQuint: bool): bool =
     if (event == "pull_request") false
     else if (event == "merge_group") false
     else if (event == "push_main") false
@@ -139,7 +141,7 @@ module merge_group_gate {
       (if (s.ci == "success" and s.fastGates == "success" and s.mgPreflight == "success" and s.mgTests == "success") "pass" else "fail")
     else if (s.draft) (if (s.ci == "success" and s.fastGates == "success") "pass" else "fail")
     else if (s.ci != "success" or s.check != "success" or s.fastGates != "success" or not(s.fullCheck)) "fail"
-    else if (s.itfMbtRan) "pass"
+    else if (s.itfMbtRan and (not(s.quintPrChecksNeeded) or s.quintPrChecksRan)) "pass"
     else "fail"
 
   pure def quintVerifyGate(s: Scenario): str =
@@ -165,7 +167,7 @@ module merge_group_gate {
   pure val scenario0: Scenario =
     { event: "merge_group", docsOnly: false, draft: false, dispatchQuint: false, due: true,
       ci: "success", check: "skipped", fastGates: "success", docsCheck: "skipped",
-      fullCheck: false, itfMbtRan: false,
+      fullCheck: false, itfMbtRan: false, quintPrChecksNeeded: false, quintPrChecksRan: false,
       changes: "success", shouldRun: true, fullNeeded: true, verifyPr: "skipped", verifyFull: "skipped",
       leanShouldRun: true, leanVerify: "success",
       mgPreflight: "success", mgTests: "success", shard1: "success", shard2: "success", allAccounted: true }
@@ -173,7 +175,7 @@ module merge_group_gate {
   pure val scenario1: Scenario =
     { event: "merge_group", docsOnly: true, draft: false, dispatchQuint: false, due: false,
       ci: "success", check: "skipped", fastGates: "skipped", docsCheck: "success",
-      fullCheck: false, itfMbtRan: false,
+      fullCheck: false, itfMbtRan: false, quintPrChecksNeeded: false, quintPrChecksRan: false,
       changes: "success", shouldRun: false, fullNeeded: false, verifyPr: "skipped", verifyFull: "skipped",
       leanShouldRun: false, leanVerify: "skipped",
       mgPreflight: "skipped", mgTests: "skipped", shard1: "skipped", shard2: "skipped", allAccounted: false }
@@ -181,7 +183,7 @@ module merge_group_gate {
   pure val scenario2: Scenario =
     { event: "merge_group", docsOnly: false, draft: false, dispatchQuint: false, due: true,
       ci: "success", check: "skipped", fastGates: "success", docsCheck: "skipped",
-      fullCheck: false, itfMbtRan: false,
+      fullCheck: false, itfMbtRan: false, quintPrChecksNeeded: false, quintPrChecksRan: false,
       changes: "success", shouldRun: true, fullNeeded: false, verifyPr: "skipped", verifyFull: "skipped",
       leanShouldRun: false, leanVerify: "skipped",
       mgPreflight: "failure", mgTests: "success", shard1: "success", shard2: "success", allAccounted: true }
@@ -189,23 +191,23 @@ module merge_group_gate {
   pure val scenario3: Scenario =
     { event: "merge_group", docsOnly: false, draft: false, dispatchQuint: false, due: true,
       ci: "success", check: "skipped", fastGates: "success", docsCheck: "skipped",
-      fullCheck: false, itfMbtRan: false,
+      fullCheck: false, itfMbtRan: false, quintPrChecksNeeded: false, quintPrChecksRan: false,
       changes: "success", shouldRun: true, fullNeeded: true, verifyPr: "failure", verifyFull: "skipped",
       leanShouldRun: false, leanVerify: "skipped",
       mgPreflight: "success", mgTests: "success", shard1: "success", shard2: "success", allAccounted: true }
-  // 4: pull_request ready happy path (all shards, cached ITF MBT, Quint Verify & Lean pass)
+  // 4: pull_request ready happy path (all shards, cached ITF MBT, quint-pr-checks, Quint Verify & Lean pass)
   pure val scenario4: Scenario =
     { event: "pull_request", docsOnly: false, draft: false, dispatchQuint: false, due: true,
       ci: "success", check: "success", fastGates: "success", docsCheck: "skipped",
-      fullCheck: true, itfMbtRan: true,
+      fullCheck: true, itfMbtRan: true, quintPrChecksNeeded: true, quintPrChecksRan: true,
       changes: "success", shouldRun: true, fullNeeded: true, verifyPr: "success", verifyFull: "success",
       leanShouldRun: true, leanVerify: "success",
       mgPreflight: "skipped", mgTests: "skipped", shard1: "success", shard2: "success", allAccounted: true }
-  // 5: pull_request ready fails closed if itf-mbt skipped or shard 2 skipped (negative control)
+  // 5: pull_request ready fails closed if itf-mbt or quint-pr-checks skipped or shard 2 skipped (negative control)
   pure val scenario5: Scenario =
     { event: "pull_request", docsOnly: false, draft: false, dispatchQuint: false, due: true,
       ci: "success", check: "success", fastGates: "success", docsCheck: "skipped",
-      fullCheck: true, itfMbtRan: false,
+      fullCheck: true, itfMbtRan: false, quintPrChecksNeeded: true, quintPrChecksRan: false,
       changes: "success", shouldRun: true, fullNeeded: true, verifyPr: "skipped", verifyFull: "skipped",
       leanShouldRun: true, leanVerify: "skipped",
       mgPreflight: "skipped", mgTests: "skipped", shard1: "success", shard2: "skipped", allAccounted: false }
@@ -213,7 +215,7 @@ module merge_group_gate {
   pure val scenario6: Scenario =
     { event: "pull_request", docsOnly: false, draft: true, dispatchQuint: false, due: true,
       ci: "success", check: "skipped", fastGates: "success", docsCheck: "skipped",
-      fullCheck: false, itfMbtRan: false,
+      fullCheck: false, itfMbtRan: false, quintPrChecksNeeded: false, quintPrChecksRan: false,
       changes: "success", shouldRun: true, fullNeeded: true, verifyPr: "skipped", verifyFull: "skipped",
       leanShouldRun: true, leanVerify: "skipped",
       mgPreflight: "skipped", mgTests: "skipped", shard1: "skipped", shard2: "skipped", allAccounted: false }
@@ -221,7 +223,7 @@ module merge_group_gate {
   pure val scenario7: Scenario =
     { event: "push_main", docsOnly: false, draft: false, dispatchQuint: false, due: true,
       ci: "success", check: "success", fastGates: "success", docsCheck: "skipped",
-      fullCheck: true, itfMbtRan: false,
+      fullCheck: true, itfMbtRan: false, quintPrChecksNeeded: false, quintPrChecksRan: false,
       changes: "success", shouldRun: true, fullNeeded: true, verifyPr: "skipped", verifyFull: "skipped",
       leanShouldRun: true, leanVerify: "success",
       mgPreflight: "skipped", mgTests: "skipped", shard1: "success", shard2: "success", allAccounted: true }
@@ -229,7 +231,7 @@ module merge_group_gate {
   pure val scenario8: Scenario =
     { event: "schedule", docsOnly: false, draft: false, dispatchQuint: false, due: true,
       ci: "skipped", check: "skipped", fastGates: "skipped", docsCheck: "skipped",
-      fullCheck: false, itfMbtRan: false,
+      fullCheck: false, itfMbtRan: false, quintPrChecksNeeded: false, quintPrChecksRan: false,
       changes: "skipped", shouldRun: false, fullNeeded: false, verifyPr: "skipped", verifyFull: "skipped",
       leanShouldRun: false, leanVerify: "skipped",
       mgPreflight: "skipped", mgTests: "skipped", shard1: "success", shard2: "success", allAccounted: true }
@@ -237,7 +239,7 @@ module merge_group_gate {
   pure val scenario9: Scenario =
     { event: "workflow_dispatch", docsOnly: false, draft: false, dispatchQuint: true, due: false,
       ci: "success", check: "skipped", fastGates: "skipped", docsCheck: "skipped",
-      fullCheck: false, itfMbtRan: false,
+      fullCheck: false, itfMbtRan: false, quintPrChecksNeeded: false, quintPrChecksRan: false,
       changes: "skipped", shouldRun: false, fullNeeded: false, verifyPr: "skipped", verifyFull: "skipped",
       leanShouldRun: false, leanVerify: "skipped",
       mgPreflight: "skipped", mgTests: "skipped", shard1: "skipped", shard2: "skipped", allAccounted: false }
@@ -301,7 +303,7 @@ module merge_group_gate {
 
   pure def evalScenario(s: Scenario): Eval = {
     event: s.event,
-    ciQuintRuns: ciQuintRuns(s.event, s.docsOnly, s.draft, s.dispatchQuint),
+    ciQuintRuns: ciQuintRuns(s.event, s.dispatchQuint),
     ciItfMbtRuns: ciItfMbtRuns(s.event, s.docsOnly, s.draft),
     qvRuns: qvPrRuns(s.event, s.due, s.draft),
     scheduleFull: qvScheduleFullRuns(s.event),
@@ -458,6 +460,8 @@ module merge_group_gate {
         lastCiItfMbtRuns,
         lastFraktorGate == "pass",
         fraktorCiGate(scenario4.with("itfMbtRan", false)) == "fail",
+        fraktorCiGate(scenario4.with("quintPrChecksNeeded", true).with("quintPrChecksRan", false)) == "fail",
+        fraktorCiGate(scenario4.with("quintPrChecksNeeded", false).with("quintPrChecksRan", false)) == "pass",
         fraktorCiGate(scenario4.with("check", "failure")) == "fail",
         fraktorCiGate(scenario4.with("fastGates", "skipped")) == "fail",
         fraktorCiGate(scenario4.with("fullCheck", false)) == "fail",
@@ -467,11 +471,11 @@ module merge_group_gate {
         not(ciItfMbtRuns("workflow_dispatch", false, false)),
         not(ciItfMbtRuns("merge_group", false, false)),
         not(ciItfMbtRuns("push_main", false, false)),
-        ciQuintRuns("schedule", false, false, false),
-        ciQuintRuns("workflow_dispatch", false, false, true),
-        not(ciQuintRuns("pull_request", false, false, false)),
-        not(ciQuintRuns("merge_group", false, false, false)),
-        not(ciQuintRuns("push_main", false, false, false)),
+        ciQuintRuns("schedule", false),
+        ciQuintRuns("workflow_dispatch", true),
+        not(ciQuintRuns("pull_request", false)),
+        not(ciQuintRuns("merge_group", false)),
+        not(ciQuintRuns("push_main", false)),
       })
 
   val safe = and {

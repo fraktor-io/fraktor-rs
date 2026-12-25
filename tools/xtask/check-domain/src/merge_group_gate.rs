@@ -41,6 +41,8 @@ pub struct FraktorGateInput {
   pub docs_check_result:            JobOutcome,
   pub full_check:                   bool,
   pub itf_mbt_ran:                  bool,
+  pub quint_pr_checks_needed:       bool,
+  pub quint_pr_checks_ran:          bool,
   pub merge_group_preflight_result: JobOutcome,
   pub merge_group_tests_result:     JobOutcome,
 }
@@ -65,8 +67,7 @@ pub struct LeanVerifyGateInput {
   pub verify_result: JobOutcome,
 }
 
-pub fn ci_quint_runs(event: TriggerEvent, docs_only: bool, draft: bool, dispatch_runs_quint: bool) -> bool {
-  let _ = (docs_only, draft);
+pub fn ci_quint_runs(event: TriggerEvent, dispatch_runs_quint: bool) -> bool {
   match event {
     // PRs run cached ITF MBT in `itf-mbt` (zero Node.js / quint CLI); `quint` runs live on
     // schedule and workflow_dispatch only (#2879).
@@ -161,7 +162,8 @@ pub fn fraktor_ci_gate(input: FraktorGateInput) -> GateVerdict {
     && matches!(input.check_result, JobOutcome::Success)
     && matches!(input.fast_gates_result, JobOutcome::Success)
     && input.full_check;
-  if core_ok && input.itf_mbt_ran {
+  let quint_pr_ok = !input.quint_pr_checks_needed || input.quint_pr_checks_ran;
+  if core_ok && input.itf_mbt_ran && quint_pr_ok {
     GateVerdict::Pass
   } else {
     GateVerdict::Fail

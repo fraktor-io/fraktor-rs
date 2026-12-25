@@ -974,6 +974,15 @@ class CiWorkflowWiringTests(unittest.TestCase):
         self.assertTrue(
             mod.needs_quint_pr_checks("pull_request", ["quint-fixtures/stream_byte_reader_le.json"], base_ref="main")
         )
+        for tooling_path in (
+            "tools/xtask/Cargo.lock",
+            "tools/xtask/xtask/src/main.rs",
+            "scripts/select_pr_ci_jobs.py",
+        ):
+            self.assertTrue(
+                mod.needs_quint_pr_checks("pull_request", [tooling_path], base_ref="main"),
+                tooling_path,
+            )
         self.assertFalse(
             mod.needs_quint_pr_checks("merge_group", ["quint-fixtures/stream_byte_reader_le.json"], base_ref="main")
         )
@@ -981,6 +990,28 @@ class CiWorkflowWiringTests(unittest.TestCase):
         pr_ctx = _context("pull_request", all_false, "all", "false")
         self.assertTrue(self._runs("quint-pr-checks", {**pr_ctx, "needs.pr-ci-jobs.outputs.quint-pr-checks": "true"}))
         self.assertFalse(self._runs("quint-pr-checks", {**pr_ctx, "needs.pr-ci-jobs.outputs.quint-pr-checks": "false"}))
+
+    def test_quint_pr_checks_covers_every_declared_quint_fixture_output_and_mutants(self) -> None:
+        fixture_files = sorted((mod.ROOT / "quint-fixtures").glob("*.json"))
+        self.assertGreaterEqual(len(fixture_files), 40)
+        checked = 0
+        for fixture_file in fixture_files:
+            data = json.loads(fixture_file.read_text(encoding="utf-8"))
+            out = data.get("out")
+            if not out:
+                continue
+            checked += 1
+            self.assertTrue(
+                mod.needs_quint_pr_checks("pull_request", [out], base_ref="main"),
+                f"{fixture_file.name}: declared out {out!r} must trigger quint-pr-checks",
+            )
+            if out.endswith("_traces.json"):
+                mutant_out = out.removesuffix("_traces.json") + "_sample_mutant_traces.json"
+                self.assertTrue(
+                    mod.needs_quint_pr_checks("pull_request", [mutant_out], base_ref="main"),
+                    f"{fixture_file.name}: derived mutant {mutant_out!r} must trigger quint-pr-checks",
+                )
+        self.assertGreaterEqual(checked, 40)
 
     def test_docs_check_runs_only_for_docs_only_pr_or_merge_group_or_its_dispatch(self) -> None:
         for event in ("pull_request", "merge_group"):
@@ -1039,12 +1070,12 @@ class FraktorCiGateTests(unittest.TestCase):
             "MERGE_GROUP_TESTS_RESULT": "success",
             "EVENT": event,
             "FULL_CHECK": "true",
-            "QUINT_SPECS": quint_specs,
             "GITHUB_STEP_SUMMARY": "",
             "DOCS_ONLY": "",
             "DOCS_CHECK_RESULT": "",
             "ITF_MBT_RAN": "true",
-            "QUINT_RAN": "true",
+            "QUINT_PR_CHECKS_NEEDED": "false",
+            "QUINT_PR_CHECKS_RAN": "",
             **extra,
         }
         return subprocess.run(["bash", "-e", "-c", self.script], env=env, capture_output=True).returncode
@@ -1061,17 +1092,32 @@ class FraktorCiGateTests(unittest.TestCase):
                 self.assertEqual(self._exit_code(result, event, specs), 1, (event, specs, result))
 
     def test_a_run_whose_itf_mbt_job_did_not_finish_fails(self) -> None:
-        # #2477, #2879: a skipped itf-mbt job must fail Fraktor CI Gate on pull_request.
+        # #2477, #2879: a skipped itf-mbt or required quint-pr-checks job must fail Fraktor CI Gate on pull_request.
         for ran in ("", "false"):
             self.assertEqual(self._exit_code("success", "pull_request", "false", ITF_MBT_RAN=ran), 1, ran)
+            self.assertEqual(
+                self._exit_code("success", "pull_request", "false", QUINT_PR_CHECKS_NEEDED="true", QUINT_PR_CHECKS_RAN=ran),
+                1,
+                ran,
+            )
+            self.assertEqual(
+                self._exit_code("success", "pull_request", "false", QUINT_PR_CHECKS_NEEDED="", QUINT_PR_CHECKS_RAN=ran),
+                1,
+                ran,
+            )
+        self.assertEqual(
+            self._exit_code("success", "pull_request", "false", QUINT_PR_CHECKS_NEEDED="true", QUINT_PR_CHECKS_RAN="true"),
+            0,
+        )
 
     def test_docs_only_pull_request_and_merge_group_pass_on_the_docs_check_alone(self) -> None:
         skipped_check = {
             "CHECK_RESULT": "",
             "FAST_GATES_RESULT": "",
             "FULL_CHECK": "",
-            "QUINT_SPECS": "",
-            "QUINT_RAN": "",
+            "ITF_MBT_RAN": "",
+            "QUINT_PR_CHECKS_NEEDED": "",
+            "QUINT_PR_CHECKS_RAN": "",
             "DOCS_ONLY": "true",
         }
         for event in ("pull_request", "merge_group"):
@@ -1087,8 +1133,9 @@ class FraktorCiGateTests(unittest.TestCase):
             "CHECK_RESULT": "",
             "FAST_GATES_RESULT": "",
             "FULL_CHECK": "",
-            "QUINT_SPECS": "",
-            "QUINT_RAN": "",
+            "ITF_MBT_RAN": "",
+            "QUINT_PR_CHECKS_NEEDED": "",
+            "QUINT_PR_CHECKS_RAN": "",
             "DOCS_CHECK_RESULT": "success",
         }
         self.assertEqual(self._exit_code("success", "push", **skipped_check, DOCS_ONLY="true"), 1)

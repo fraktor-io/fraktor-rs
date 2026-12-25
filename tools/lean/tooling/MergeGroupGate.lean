@@ -4,8 +4,8 @@ import MergeGroupGate.Funs
 namespace MergeGroupGate
 open Aeneas Aeneas.Std Result check_domain check_domain.merge_group_gate
 
-theorem merge_group_skips_ci_quint (docs_only draft disp : Bool) :
-    ci_quint_runs .MergeGroup docs_only draft disp = ok false := by
+theorem merge_group_skips_ci_quint (disp : Bool) :
+    ci_quint_runs .MergeGroup disp = ok false := by
   rfl
 
 theorem merge_group_skips_ci_itf_mbt (docs_only draft : Bool) :
@@ -20,16 +20,16 @@ theorem merge_group_skips_quint_verify_schedule :
     quint_verify_full_schedule_runs .MergeGroup = ok false := by
   rfl
 
-theorem merge_group_all_three_gates_pass (draft : Bool) (chk dc : JobOutcome) (fc : Bool)
+theorem merge_group_all_three_gates_pass (draft : Bool) (chk dc : JobOutcome) (fc qpn qpr : Bool)
     (should_run full_needed lean_should_run : Bool) :
-    fraktor_ci_gate ⟨.MergeGroup, false, draft, .Success, chk, .Success, dc, fc, false, .Success, .Success⟩ = ok .Pass ∧
+    fraktor_ci_gate ⟨.MergeGroup, false, draft, .Success, chk, .Success, dc, fc, false, qpn, qpr, .Success, .Success⟩ = ok .Pass ∧
     quint_verify_gate ⟨.MergeGroup, draft, .Success, should_run, full_needed, .Skipped, .Skipped⟩ = ok .Pass ∧
     lean_verify_gate ⟨.MergeGroup, draft, .Success, lean_should_run, .Success⟩ = ok .Pass := by
   cases lean_should_run <;> simp [fraktor_ci_gate, quint_verify_gate, lean_verify_gate]
 
 theorem merge_group_fraktor_gate_requires_core
-    (draft : Bool) (ci chk fg dc pre mgt : JobOutcome) (fc imr : Bool)
-    (h : fraktor_ci_gate ⟨.MergeGroup, false, draft, ci, chk, fg, dc, fc, imr, pre, mgt⟩ = ok .Pass) :
+    (draft : Bool) (ci chk fg dc pre mgt : JobOutcome) (fc imr qpn qpr : Bool)
+    (h : fraktor_ci_gate ⟨.MergeGroup, false, draft, ci, chk, fg, dc, fc, imr, qpn, qpr, pre, mgt⟩ = ok .Pass) :
     ci = .Success ∧ fg = .Success ∧ pre = .Success ∧ mgt = .Success := by
   cases ci <;> cases fg <;> cases pre <;> cases mgt <;>
     simp [fraktor_ci_gate] at h ⊢
@@ -41,20 +41,20 @@ theorem merge_group_tests_run_iff (e : TriggerEvent) (docs_only : Bool) :
 /-- The tests start whatever the preflight ends as, so the gate alone stops a group whose preflight
 did not succeed, even when every other job did. -/
 theorem merge_group_preflight_failure_fails_gate
-    (draft : Bool) (ci chk fg dc pre mgt : JobOutcome) (fc imr : Bool)
+    (draft : Bool) (ci chk fg dc pre mgt : JobOutcome) (fc imr qpn qpr : Bool)
     (h : pre ≠ .Success) :
-    fraktor_ci_gate ⟨.MergeGroup, false, draft, ci, chk, fg, dc, fc, imr, pre, mgt⟩ = ok .Fail := by
+    fraktor_ci_gate ⟨.MergeGroup, false, draft, ci, chk, fg, dc, fc, imr, qpn, qpr, pre, mgt⟩ = ok .Fail := by
   cases ci <;> cases fg <;> cases pre <;> cases mgt <;> simp [fraktor_ci_gate] at h ⊢
 
 theorem merge_group_fast_gates_failure_fails_gate
-    (draft : Bool) (ci chk fg dc pre mgt : JobOutcome) (fc imr : Bool)
+    (draft : Bool) (ci chk fg dc pre mgt : JobOutcome) (fc imr qpn qpr : Bool)
     (h : fg ≠ .Success) :
-    fraktor_ci_gate ⟨.MergeGroup, false, draft, ci, chk, fg, dc, fc, imr, pre, mgt⟩ = ok .Fail := by
+    fraktor_ci_gate ⟨.MergeGroup, false, draft, ci, chk, fg, dc, fc, imr, qpn, qpr, pre, mgt⟩ = ok .Fail := by
   cases ci <;> cases fg <;> cases pre <;> cases mgt <;> simp [fraktor_ci_gate] at h ⊢
 
 theorem merge_group_skipped_tests_fail_gate
-    (draft : Bool) (ci chk fg dc pre : JobOutcome) (fc imr : Bool) :
-    fraktor_ci_gate ⟨.MergeGroup, false, draft, ci, chk, fg, dc, fc, imr, pre, .Skipped⟩ = ok .Fail := by
+    (draft : Bool) (ci chk fg dc pre : JobOutcome) (fc imr qpn qpr : Bool) :
+    fraktor_ci_gate ⟨.MergeGroup, false, draft, ci, chk, fg, dc, fc, imr, qpn, qpr, pre, .Skipped⟩ = ok .Fail := by
   cases ci <;> cases fg <;> cases pre <;> simp [fraktor_ci_gate]
 
 theorem nextest_shards_complete_iff (s1 s2 : JobOutcome) (all_ok : Bool) :
@@ -75,11 +75,21 @@ theorem merge_group_quint_verify_gate_requires_changes_and_skip
     simp [quint_verify_gate] at h ⊢
 
 theorem pr_ready_fraktor_gate_requires_itf_mbt
+    (ci chk fg dc pre mgt : JobOutcome) (fc imr qpn qpr : Bool) :
+    fraktor_ci_gate ⟨.PullRequest, false, false, ci, chk, fg, dc, fc, imr, qpn, qpr, pre, mgt⟩ = ok .Pass ↔
+      ci = .Success ∧ chk = .Success ∧ fg = .Success ∧ fc = true ∧ imr = true ∧
+        (qpn = false ∨ qpr = true) := by
+  cases qpn <;> cases ci <;> simp [fraktor_ci_gate]
+  all_goals cases chk <;> simp
+  all_goals cases fg <;> simp
+  all_goals cases fc <;> cases imr <;> cases qpr <;> simp
+
+theorem pr_ready_quint_pr_checks_skipped_fails_closed
     (ci chk fg dc pre mgt : JobOutcome) (fc imr : Bool) :
-    fraktor_ci_gate ⟨.PullRequest, false, false, ci, chk, fg, dc, fc, imr, pre, mgt⟩ = ok .Pass ↔
-      ci = .Success ∧ chk = .Success ∧ fg = .Success ∧ fc = true ∧ imr = true := by
-  cases ci <;> cases chk <;> cases fg <;> cases fc <;> cases imr <;>
-    simp [fraktor_ci_gate]
+    fraktor_ci_gate ⟨.PullRequest, false, false, ci, chk, fg, dc, fc, imr, true, false, pre, mgt⟩ = ok .Fail := by
+  cases ci <;> simp [fraktor_ci_gate]
+  cases chk <;> simp
+  cases fg <;> simp
 
 theorem pr_ready_quint_verify_gate_requires_pr_success
     (ch : JobOutcome) (fn : Bool) (pr full : JobOutcome)
@@ -96,10 +106,10 @@ theorem pr_ready_quint_verify_gate_requires_full_success
     simp [quint_verify_gate] at h ⊢
 
 theorem pr_ready_itf_mbt_skipped_fails_closed
-    (dc pre mgt : JobOutcome) (fn : Bool) (full : JobOutcome) :
-    fraktor_ci_gate ⟨.PullRequest, false, false, .Success, .Success, .Success, dc, true, false, pre, mgt⟩ = ok .Fail ∧
+    (dc pre mgt : JobOutcome) (qpn qpr fn : Bool) (full : JobOutcome) :
+    fraktor_ci_gate ⟨.PullRequest, false, false, .Success, .Success, .Success, dc, true, false, qpn, qpr, pre, mgt⟩ = ok .Fail ∧
     quint_verify_gate ⟨.PullRequest, false, .Success, true, fn, .Skipped, full⟩ = ok .Fail := by
-  cases fn <;> cases full <;> simp [fraktor_ci_gate, quint_verify_gate]
+  cases qpn <;> cases qpr <;> cases fn <;> cases full <;> simp [fraktor_ci_gate, quint_verify_gate]
 
 theorem pr_ready_runs_ci_itf_mbt :
     ci_itf_mbt_runs .PullRequest false false = ok true := by
@@ -110,20 +120,20 @@ theorem ci_itf_mbt_runs_iff (e : TriggerEvent) (docs_only draft : Bool) :
       e = .PullRequest ∧ docs_only = false ∧ draft = false := by
   cases e <;> cases docs_only <;> cases draft <;> simp [ci_itf_mbt_runs]
 
-theorem pr_skips_legacy_ci_quint (docs_only draft disp : Bool) :
-    ci_quint_runs .PullRequest docs_only draft disp = ok false := by
+theorem pr_skips_legacy_ci_quint (disp : Bool) :
+    ci_quint_runs .PullRequest disp = ok false := by
   rfl
 
 theorem pr_ready_runs_quint_verify_pr :
     quint_verify_pr_runs .PullRequest true false = ok true := by
   rfl
 
-theorem push_main_runs_no_ci_quint (docs_only draft disp : Bool) :
-    ci_quint_runs .PushMain docs_only draft disp = ok false := by
+theorem push_main_runs_no_ci_quint (disp : Bool) :
+    ci_quint_runs .PushMain disp = ok false := by
   rfl
 
-theorem schedule_runs_ci_quint (docs_only draft disp : Bool) :
-    ci_quint_runs .Schedule docs_only draft disp = ok true := by
+theorem schedule_runs_ci_quint (disp : Bool) :
+    ci_quint_runs .Schedule disp = ok true := by
   rfl
 
 theorem schedule_runs_quint_verify_full :

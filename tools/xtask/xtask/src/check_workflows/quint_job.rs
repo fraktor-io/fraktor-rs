@@ -133,13 +133,21 @@ pub(super) fn quint_pr_checks_job_structural(job: &Value) -> bool {
       && s.get("if").is_none()
       && exact_single_command(s, PR_DECLARED_FIXTURES_CMD)
   });
+  let ran_last = steps.last().is_some_and(|s| {
+    s["name"] == "Report that quint-pr-checks ran"
+      && s["id"] == "ran"
+      && s.get("if").is_none()
+      && exact_single_command(s, RAN_OUTPUT_CMD)
+  });
   job["runs-on"] == "ubuntu-latest"
+    && job["outputs"]["ran"] == "${{ steps.ran.outputs.ran }}"
     && no_hidden_continue
     && matches!(
       (checkout_idx, rust_idx, node_idx, npm_idx, evaluator_idx, pr_specs_idx, fixtures_idx),
       (Some(c), Some(r), Some(n), Some(i), Some(e), Some(ps), Some(f))
-        if c < r && n < i && i < e && e < ps && ps < f
+        if c < r && n < i && i < e && e < ps && ps < f && f + 1 < steps.len()
     )
+    && ran_last
 }
 
 /// Enforces the `quint` job's reviewed steps, ordering, env bindings, and fail-closed

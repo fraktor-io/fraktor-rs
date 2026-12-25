@@ -893,6 +893,8 @@ def gate_passes(
     check: str = "success",
     quint_ran: str = "true",
     itf_mbt_ran: str = "true",
+    quint_pr_checks_needed: str = "false",
+    quint_pr_checks_ran: str = "",
     fast_gates: str = "success",
     merge_group_preflight: str = "success",
     merge_group_tests: str = "success",
@@ -909,6 +911,8 @@ def gate_passes(
         "QUINT_SPECS": specs,
         "QUINT_RAN": quint_ran,
         "ITF_MBT_RAN": itf_mbt_ran,
+        "QUINT_PR_CHECKS_NEEDED": quint_pr_checks_needed,
+        "QUINT_PR_CHECKS_RAN": quint_pr_checks_ran,
     }
     return subprocess.run(["bash", "-c", script], env=env, capture_output=True).returncode == 0
 
@@ -1005,10 +1009,15 @@ class QuintSpecPartsOnPullRequests(unittest.TestCase):
         self.assertIn("github.event_name != 'pull_request'", quint["if"])
         self.assertIn("github.event_name != 'pull_request'", workflow["jobs"]["quint-parts"]["if"])
         outputs = workflow["on"]["workflow_call"]["outputs"]
-        self.assertEqual(outputs["quint-specs"]["value"], "${{ jobs.quint-parts.outputs.specs }}")
+        self.assertNotIn("quint-specs", outputs)
+        self.assertNotIn("quint-ran", outputs)
         self.assertEqual(outputs["itf-mbt-ran"]["value"], "${{ jobs.itf-mbt.outputs.ran }}")
+        self.assertEqual(outputs["quint-pr-checks-needed"]["value"], "${{ jobs.pr-ci-jobs.outputs.quint-pr-checks }}")
+        self.assertEqual(outputs["quint-pr-checks-ran"]["value"], "${{ jobs.quint-pr-checks.outputs.ran }}")
         env = load("main-pr-ci.yml")["jobs"]["gate"]["steps"][0]["env"]
         self.assertEqual(env["ITF_MBT_RAN"], "${{ needs.ci.outputs.itf-mbt-ran }}")
+        self.assertEqual(env["QUINT_PR_CHECKS_NEEDED"], "${{ needs.ci.outputs.quint-pr-checks-needed }}")
+        self.assertEqual(env["QUINT_PR_CHECKS_RAN"], "${{ needs.ci.outputs.quint-pr-checks-ran }}")
         self.assertNotIn("PR_CI_QUINT_MBT_MODE", env)
         self.assertEqual(env["CI_RESULT"], "${{ needs.ci.result }}")
 
@@ -1021,16 +1030,19 @@ class QuintSpecPartsOnPullRequests(unittest.TestCase):
         for part in ("specs", "mbt", "fixtures"):
             self.assertEqual(steps_of_part(quint, part)[-1], last["name"], part)
         self.assertEqual(quint["outputs"]["ran"], "${{ steps.ran.outputs.ran }}")
-        itf_mbt = workflow["jobs"]["itf-mbt"]
-        itf_last = itf_mbt["steps"][-1]
-        self.assertEqual((itf_last.get("id"), itf_last.get("if")), ("ran", None))
-        self.assertIn('echo "ran=true"', itf_last["run"])
-        self.assertEqual(itf_mbt["outputs"]["ran"], "${{ steps.ran.outputs.ran }}")
+        for job_name in ("itf-mbt", "quint-pr-checks"):
+            job = workflow["jobs"][job_name]
+            job_last = job["steps"][-1]
+            self.assertEqual((job_last.get("id"), job_last.get("if")), ("ran", None), job_name)
+            self.assertIn('echo "ran=true"', job_last["run"], job_name)
+            self.assertEqual(job["outputs"]["ran"], "${{ steps.ran.outputs.ran }}", job_name)
         outputs = workflow["on"]["workflow_call"]["outputs"]
-        self.assertEqual(outputs["quint-ran"]["value"], "${{ jobs.quint.outputs.ran }}")
+        self.assertNotIn("quint-ran", outputs)
         self.assertEqual(outputs["itf-mbt-ran"]["value"], "${{ jobs.itf-mbt.outputs.ran }}")
+        self.assertEqual(outputs["quint-pr-checks-ran"]["value"], "${{ jobs.quint-pr-checks.outputs.ran }}")
         env = load("main-pr-ci.yml")["jobs"]["gate"]["steps"][0]["env"]
         self.assertEqual(env["ITF_MBT_RAN"], "${{ needs.ci.outputs.itf-mbt-ran }}")
+        self.assertEqual(env["QUINT_PR_CHECKS_RAN"], "${{ needs.ci.outputs.quint-pr-checks-ran }}")
 
     def test_each_spec_part_runs_its_checks(self):
         job = load("ci.yml")["jobs"]["quint"]
@@ -1344,6 +1356,8 @@ class FraktorCiGateRequiresQuintSpecsInTheMergeGroup(unittest.TestCase):
             "EVENT": "pull_request",
             "FULL_CHECK": "true",
             "ITF_MBT_RAN": "true",
+            "QUINT_PR_CHECKS_NEEDED": "false",
+            "QUINT_PR_CHECKS_RAN": "",
             "GITHUB_STEP_SUMMARY": "",
         }
         res = subprocess.run(["bash", "-c", self.script], env=env, capture_output=True, text=True)
@@ -1809,6 +1823,8 @@ class HeavyPrCiAndLightMergeGroup(unittest.TestCase):
                 "DOCS_ONLY": "false",
                 "FULL_CHECK": full_check,
                 "ITF_MBT_RAN": itf_mbt_ran,
+                "QUINT_PR_CHECKS_NEEDED": "false",
+                "QUINT_PR_CHECKS_RAN": "",
                 "PR_CI_HOSTED_PLATFORM_CHECKS_MODE": "off",
                 "GITHUB_STEP_SUMMARY": "",
             }
@@ -1828,6 +1844,8 @@ class HeavyPrCiAndLightMergeGroup(unittest.TestCase):
                 "DOCS_ONLY": "false",
                 "FULL_CHECK": "true",
                 "ITF_MBT_RAN": "true",
+                "QUINT_PR_CHECKS_NEEDED": "false",
+                "QUINT_PR_CHECKS_RAN": "",
                 "PR_CI_HOSTED_PLATFORM_CHECKS_MODE": mode,
                 "GITHUB_STEP_SUMMARY": "",
             }
@@ -1835,7 +1853,7 @@ class HeavyPrCiAndLightMergeGroup(unittest.TestCase):
             self.assertEqual(res.returncode, 0, (mode, res.stderr))
             self.assertNotIn("PR_CI_HOSTED_PLATFORM_CHECKS_MODE=off", res.stdout, mode)
 
-        # Negative control: PR_CI_HOSTED_PLATFORM_CHECKS_MODE=off never relaxes QUINT_RAN or core checks.
+        # Negative control: PR_CI_HOSTED_PLATFORM_CHECKS_MODE=off never relaxes ITF_MBT_RAN or core checks.
         env_no_quint = {
             **os.environ,
             "CI_RESULT": "success",
@@ -1846,8 +1864,9 @@ class HeavyPrCiAndLightMergeGroup(unittest.TestCase):
             "ATTEMPT": "1",
             "DOCS_ONLY": "false",
             "FULL_CHECK": "true",
-            "QUINT_SPECS": "false",
-            "QUINT_RAN": "",
+            "ITF_MBT_RAN": "",
+            "QUINT_PR_CHECKS_NEEDED": "false",
+            "QUINT_PR_CHECKS_RAN": "",
             "PR_CI_HOSTED_PLATFORM_CHECKS_MODE": "off",
             "GITHUB_STEP_SUMMARY": "",
         }
