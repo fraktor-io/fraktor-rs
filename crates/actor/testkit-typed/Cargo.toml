@@ -235,6 +235,11 @@ path = "tests/typed_classic_named_spawn_mbt_test.rs"
 name = "reliable_delivery_spec"
 path = "tests/reliable_delivery_spec.rs"
 
+# Defines #[global_allocator], so it needs a binary of its own.
+[[test]]
+name = "hot_path_counts"
+path = "tests/hot_path_counts/main.rs"
+
 [[test]]
 name = "quint_replays"
 path = "tests/quint_replays/main.rs"
