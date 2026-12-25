@@ -1,0 +1,13 @@
+{
+  "spec": "crates/persistence/kernel/specs/interface/persistence_classic_eventsourced_contract.qnt",
+  "source": "crates/persistence/kernel/tests/quint_replays/classic_eventsourced_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-persistence-kernel",
+  "role": "negative",
+  "mode": "quint-connect",
+  "package": "fraktor-persistence-kernel",
+  "target": "quint_replays",
+  "job": "quint",
+  "step": "Persistence kernel MBT",
+  "test": "classic_eventsourced_mbt_test::classic_eventsourced_rejects_each_broken_model"
+}
