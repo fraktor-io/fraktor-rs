@@ -354,7 +354,7 @@ module itf_cache_impl {
     }
   }
 
-  invariant contractKept = contract::contractHolds(seen)
+  val contractKept = contract::contractHolds(seen)
 
   val schemaCheckedBeforeIo =
     (schemaFault != "valid") implies (entryVerdict == "schema_failed")
