@@ -3136,6 +3136,18 @@ nodes:
     - test: issue2483_suspended_parent_starting_child_on_rejecting_executor_reports_2n_plus_1_errors
       kind: auxiliary
       reason: "#2483 で追加した、suspended な親が断る実行器上で子を開始したときの報告回数を確かめる補助試験（Dispatch.scala:136-179）。原典のケースではない。"
+    - test: issue2652_attached_pool_router_with_rejected_head_does_not_route_held_or_later_messages
+      kind: auxiliary
+      reason: "#2652 で追加した、head の実行を断られた attach の Pool が、保留したメッセージも後から来たメッセージも routee に配らないことを確かめる補助試験（RepointableActorRef.scala:129-131、:224-250）。原典のケースではない。"
+    - test: issue2651_refused_pool_router_keeps_routees_running_and_parent_publishes_unregistered_child_error
+      kind: auxiliary
+      reason: "#2651 で追加した、head の開始を断られた Pool の routee が動き続け、親が未登録の子からの Supervise をエラーとして報告することを確かめる補助試験（RoutedActorCell.scala:114-130、ActorCell.scala:712-727）。原典のケースではない。"
+    - test: issue2651_a_parent_that_reuses_the_name_of_a_refused_router_reports_no_unregistered_child
+      kind: auxiliary
+      reason: "#2651 で追加した、断られた Pool の名前を親が Supervise の処理より前に使い直したときは、未登録の子を報告しないことを確かめる補助試験（dungeon/Children.scala:169-179）。原典のケースではない。"
+    - test: issue2651_a_refused_attached_pool_outlives_its_parent_and_does_not_hold_up_the_end_of_the_system
+      kind: auxiliary
+      reason: "#2651 で追加した、開始を断られた attach の Pool の routee が親の停止の後も残り、系の終了を止めず、何も残さないことを確かめる補助試験（RepointableActorRef.scala:129-131、dungeon/Children.scala:132-146）。原典のケースではない。"
   goal: null
 - id: actor-tests/src/test/scala/org/apache/pekko/actor/dungeon/DispatchSpec.scala
   name: actor-tests:DispatchSpec
@@ -5967,6 +5979,9 @@ nodes:
     - test: a_resizer_that_fails_for_a_later_message_fails_its_sender
       kind: auxiliary
       reason: "#2751 で追加した、起動後のメッセージ配送で is_time_for_resize が Err またはパニックで失敗したときに呼び手へ届き、そのメッセージが routee に配送されないことを確かめる補助試験（ResizablePoolCell.sendMessage・Resizer.scala:302-309）。"
+    - test: an_attached_pool_whose_resizer_throws_for_a_held_message_fails_its_parent_and_goes_on
+      kind: auxiliary
+      reason: "#2652 で追加した、保留したメッセージの配送で resizer が投げた attach の Pool が、親を失敗させ、head は動き続けることを確かめる補助試験（RepointableActorRef.scala:129-131、:224-250）。原典のケースではない。"
   goal: null
   verified_against: v2.0.0
 - id: actor-tests/src/test/scala/org/apache/pekko/io/dns/internal/ResolvConfParserSpec.scala
