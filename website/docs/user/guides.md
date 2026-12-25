@@ -285,27 +285,33 @@ Run both test suites with `cargo test -p fraktor-examples --test integration typ
 
 ## Build a reactive stream
 
-Connect `Source::from_vec` directly to `Sink::as_publisher(false)`. The resulting publisher accepts one subscriber and rejects a second subscription.
+Streams run on actors. Start a `StreamSupervisor` in an `ActorSystem` and give it to the `StreamMaterializer`. Without a supervisor, `run` and `run_with` return an error.
 
-Materialize the `Flow` separately and pass its transform to `CollectingSubscriber` from `examples/examples/stream_quickstart_sample.rs`. After `request(2)`, the publisher delivers `1` and `2`. The subscriber multiplies each value by ten in `on_next` and stores `[10, 20]`.
+Connect `Source::from_vec` through a `Flow` to `Sink::as_publisher(false)`. The resulting publisher accepts one subscriber and rejects a second subscription.
+
+`CollectingSubscriber` is in `examples/examples/stream_quickstart_sample.rs`. Its `request` runs the actors of the system with `run_until_idle` before and after it signals the demand. After `request(2)`, the stream has delivered `10` and `20`.
 
 ```rust
 use std::sync::Arc;
+use fraktor_actor::adaptor::ChannelBoundary;
+use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
 use fraktor_stream_kernel::kernel::{
-  attributes::Attributes,
-  boundary::{Publisher, Subscriber},
+  boundary::Publisher,
   dsl::{Flow, Sink, Source},
   materializer::StreamMaterializer,
+  stage_actor::StreamSupervisor,
 };
 
-let mat = StreamMaterializer::defaults();
-let flow = Flow::from_function(|value: i32| value * 10, "scale-x10");
-let (transform, _label) = flow.materialize_with_attrs(&mat, &Attributes::none())?;
-let subscriber = CollectingSubscriber::new(transform);
-let publisher = Source::from_vec(vec![1_i32, 2, 3, 4]).run_with(&Sink::as_publisher(false), &mat);
-publisher.subscribe(Arc::clone(&subscriber) as Arc<dyn Subscriber<i32>>);
-subscriber.request(2);
-assert_eq!(subscriber.snapshot().0, vec![10, 20]);
+let mut system = ActorSystem::new("quickstart", Arc::new(ChannelBoundary::new()));
+let supervisor = StreamSupervisor::start(&system)?;
+let mat = StreamMaterializer::defaults().with_supervisor(&supervisor);
+
+let source = Source::from_vec(vec![1_i32, 2, 3, 4]).via(Flow::from_function(|value: i32| value * 10));
+let publisher = source.run_with(&Sink::as_publisher(false), &mat)?;
+let subscriber = Arc::new(CollectingSubscriber::default());
+publisher.subscribe(subscriber.clone());
+subscriber.request(2, &mut system);
+println!("{subscriber}"); // items=[10, 20] completed=false error=None
 mat.shutdown();
 ```
 
