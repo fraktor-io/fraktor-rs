@@ -44,6 +44,7 @@ module typed_pipe_to_self_contract {
   var signals: List[str]
   var mapRuns: int
   var mapOffActorThread: bool
+  var mapAfterStop: bool
   var deadLettered: int
   var completions: int
 
@@ -57,6 +58,7 @@ module typed_pipe_to_self_contract {
     signals' = [],
     mapRuns' = 0,
     mapOffActorThread' = false,
+    mapAfterStop' = false,
     deadLettered' = 0,
     completions' = 0,
   }
@@ -82,7 +84,7 @@ module typed_pipe_to_self_contract {
       mapRuns' = mapRuns + 1,
       completions' = completions + 1,
       rule' = rule, status' = status, systemUp' = systemUp, starts' = starts,
-      pending' = pending, signals' = signals, mapOffActorThread' = mapOffActorThread,
+      pending' = pending, signals' = signals, mapOffActorThread' = mapOffActorThread, mapAfterStop' = mapAfterStop,
       deadLettered' = deadLettered,
     }
   }
@@ -94,7 +96,7 @@ module typed_pipe_to_self_contract {
     mapRuns' = mapRuns + 1,
     completions' = completions + 1,
     rule' = rule, status' = status, systemUp' = systemUp, starts' = starts,
-    pending' = pending, signals' = signals, mapOffActorThread' = mapOffActorThread,
+    pending' = pending, signals' = signals, mapOffActorThread' = mapOffActorThread, mapAfterStop' = mapAfterStop,
     deadLettered' = deadLettered,
   }
 
@@ -108,7 +110,7 @@ module typed_pipe_to_self_contract {
       mapRuns' = mapRuns + 1,
       completions' = completions + 1,
       rule' = rule, status' = status, systemUp' = systemUp, pending' = pending,
-      handled' = handled, mapOffActorThread' = mapOffActorThread, deadLettered' = deadLettered,
+      handled' = handled, mapOffActorThread' = mapOffActorThread, mapAfterStop' = mapAfterStop, deadLettered' = deadLettered,
     }
   }
 
@@ -120,7 +122,7 @@ module typed_pipe_to_self_contract {
     pending' = 1,
     rule' = rule, status' = status, systemUp' = systemUp, starts' = starts,
     handled' = handled, signals' = signals, mapRuns' = mapRuns,
-    mapOffActorThread' = mapOffActorThread, deadLettered' = deadLettered,
+    mapOffActorThread' = mapOffActorThread, mapAfterStop' = mapAfterStop, deadLettered' = deadLettered,
     completions' = completions,
   }
 
@@ -141,6 +143,7 @@ module typed_pipe_to_self_contract {
       handled' = if (runsMap and not(fails)) handled.append(outcome) else handled,
       mapRuns' = if (runsMap) mapRuns + 1 else mapRuns,
       mapOffActorThread' = (mapOffActorThread or offThread),
+      mapAfterStop' = (mapAfterStop or (runsMap and not(reaches))),
       deadLettered' = if (not(runsMap) and not(droppedAfterSystem)) deadLettered + 1 else deadLettered,
       completions' = completions + 1,
       rule' = rule, status' = status, systemUp' = systemUp,
@@ -157,7 +160,7 @@ module typed_pipe_to_self_contract {
     status' = Stopped,
     rule' = rule, systemUp' = systemUp, starts' = starts, pending' = pending,
     handled' = handled, signals' = signals, mapRuns' = mapRuns,
-    mapOffActorThread' = mapOffActorThread, deadLettered' = deadLettered,
+    mapOffActorThread' = mapOffActorThread, mapAfterStop' = mapAfterStop, deadLettered' = deadLettered,
     completions' = completions,
   }
 
@@ -169,7 +172,7 @@ module typed_pipe_to_self_contract {
     systemUp' = false,
     status' = Stopped,
     rule' = rule, starts' = starts, pending' = pending, handled' = handled,
-    signals' = signals, mapRuns' = mapRuns, mapOffActorThread' = mapOffActorThread,
+    signals' = signals, mapRuns' = mapRuns, mapOffActorThread' = mapOffActorThread, mapAfterStop' = mapAfterStop,
     deadLettered' = deadLettered, completions' = completions,
   }
 
@@ -201,6 +204,10 @@ module typed_pipe_to_self_contract {
   val everyCompletionAccountedFor = completions == mapRuns + deadLettered
 
   // A stopped actor never runs `map_result` for later completions.
+  val stoppedActorMapsNothing = not(mapAfterStop)
+
+  // A future that was ready when it was piped is handled before a message that
+  // the actor sends itself afterwards.
   val readyBeforeSelfTell =
     handled.indices().forall(i =>
       handled[i] == "after" implies (i > 0 and handled[i - 1] == "ok")
@@ -210,6 +217,7 @@ module typed_pipe_to_self_contract {
     mapRunsOnActorThread,
     mapFailureRestartsActor,
     everyCompletionAccountedFor,
+    stoppedActorMapsNothing,
     readyBeforeSelfTell,
   }
 
@@ -226,6 +234,10 @@ module typed_pipe_to_self_contract {
     init.then(pipePending).then(completeMapFails).then(pipeReadyOk)
       .expect(all { starts == 2, signals == ["PreRestart"], handled == ["ok", "after"], invariant })
 
+  run pendingSurvivesRestartTest =
+    init.then(pipePending).then(pipeReadyMapFails).then(completeOk)
+      .expect(all { starts == 2, handled == ["ok"], deadLettered == 0, invariant })
+
   run completionAfterActorStopDeadLettersTest =
     init.then(pipePending).then(stopActor).then(completeOk)
       .expect(all { status == Stopped, mapRuns == 0, deadLettered == 1, invariant })
@@ -238,21 +250,21 @@ module typed_pipe_to_self_contract {
 
   run brokenMapsOutsideActorTest =
     initMapsOutsideActor.then(pipePending).then(completeOk)
-      .expect(all { mapOffActorThread, not(mapRunsOnActorThread) })
+      .expect(all { mapOffActorThread, not(mapRunsOnActorThread), not(invariant) })
 
   run brokenMapFailureSkipsSupervisionTest =
     initMapFailureSkipsSupervision.then(pipeReadyMapFails)
-      .expect(all { starts == 1, signals == [], not(mapFailureRestartsActor) })
+      .expect(all { starts == 1, signals == [], not(mapFailureRestartsActor), not(invariant) })
 
   run brokenDeliversAfterStopTest =
     initDeliversAfterStop.then(pipePending).then(stopActor).then(completeOk)
-      .expect(all { mapRuns == 1, deadLettered == 0 })
+      .expect(all { mapRuns == 1, deadLettered == 0, not(stoppedActorMapsNothing), not(invariant) })
 
   run brokenDropsOnSystemStopTest =
     initDropsOnSystemStop.then(pipePending).then(stopSystem).then(completeOk)
-      .expect(all { deadLettered == 0, not(everyCompletionAccountedFor) })
+      .expect(all { deadLettered == 0, not(everyCompletionAccountedFor), not(invariant) })
 
   run brokenReadyAfterSelfTellTest =
     initReadyAfterSelfTell.then(pipeReadyOk)
-      .expect(all { handled == ["after", "ok"], not(readyBeforeSelfTell) })
+      .expect(all { handled == ["after", "ok"], not(readyBeforeSelfTell), not(invariant) })
 }

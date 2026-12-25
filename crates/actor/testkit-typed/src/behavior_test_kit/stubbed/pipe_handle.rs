@@ -21,7 +21,6 @@ use std::sync::{Arc, Weak};
 use super::pipe_poller::StubbedPipePoller;
 
 /// Weak handle releasing a pending piped future when the stubbed context drops.
-#[derive(Clone)]
 pub(crate) struct StubbedPipeHandle {
   poller: Weak<StubbedPipePoller>,
 }

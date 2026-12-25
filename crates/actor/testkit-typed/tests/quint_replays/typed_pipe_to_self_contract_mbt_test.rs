@@ -56,7 +56,7 @@ use serde::{Deserialize, Serialize};
 use crate::walks::{Divergence, Recorder, Walks, SEED};
 
 const SPEC: &str = "../typed/specs/interface/typed_pipe_to_self_contract.qnt";
-const SAMPLES: usize = 64;
+const SAMPLES: usize = 256;
 const STEPS: usize = 7;
 const SYSTEM: &str = "PipeToSelfContractReplay";
 const PINNED_DISPATCHER: &str = "pipe-to-self-contract-dispatcher";
@@ -480,22 +480,17 @@ fn typed_pipe_to_self_contract_rejects_each_mutant() {
   ];
   for (mutant, ways) in expected {
     let found = replay(mutant).divergences;
-    assert!(!found.is_empty(), "`{mutant}` produced no divergence");
-    let allowed: BTreeSet<Divergence> = ways
+    let all: BTreeSet<Divergence> = ways
       .iter()
       .map(|(action, fields)| ((*action).to_owned(), fields.iter().map(|field| (*field).to_owned()).collect()))
       .collect();
-    assert!(
-      found.is_subset(&allowed),
-      "`{mutant}` diverged on unexpected actions/fields: found={found:?}, allowed={allowed:?}"
-    );
+    assert_eq!(found, all, "`{mutant}` must diverge everywhere its broken rule shows, and nowhere else");
   }
 }
 
-/// Criterion 11 (#2738 race): 15 ms between wake and system termination passes
-/// deterministically on every run.
+/// A future that completes 15 ms before the system terminates is either adapted
+/// or dead-lettered, and never lost (#2738).
 #[test]
-#[ignore = "requires quint CLI on PATH; run via quint job"]
 fn typed_pipe_to_self_contract_handles_15ms_wake_before_system_stop() {
   let outside = ActorTestKit::new("PipeToSelfRaceObserver");
   for _ in 0..5 {
