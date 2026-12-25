@@ -53,6 +53,14 @@ impl Config {
     &self.root
   }
 
+  /// Merges this configuration with `fallback`, letting this configuration win on key conflicts.
+  ///
+  /// Nested objects merge key by key; lists and scalar values hide their fallbacks. Grouping of
+  /// three or more `with_fallback` calls does not change the result.
+  pub fn with_fallback(&self, fallback: &Self) -> Self {
+    Self::from_object(self.root.with_fallback(&fallback.root))
+  }
+
   /// Returns all leaf path-value pairs in deterministic key order, excluding `null` and object
   /// values.
   ///
