@@ -237,6 +237,13 @@ impl Ending {
   }
 }
 
+impl Drop for Ending {
+  fn drop(&mut self) {
+    drop(self.system.terminate());
+    while self.guardian.run_next() || self.listener.run_next() || self.others.run_next() {}
+  }
+}
+
 struct Replay(Option<Ending>);
 
 impl Driver for Replay {

@@ -112,9 +112,17 @@ fn relative_path_between(from_dir: &Path, to_path: &Path) -> Option<String> {
 }
 
 fn rewrite_relative_imports(source: &str, spec_dir: &Path, target_dir: &Path) -> String {
-  let Ok(target_canon) = fs::canonicalize(target_dir) else {
-    return source.to_string();
-  };
+  let mut next_copy_id = 0_usize;
+  rewrite_relative_imports_inner(source, spec_dir, target_dir, &mut next_copy_id)
+}
+
+fn rewrite_relative_imports_inner(
+  source: &str,
+  spec_dir: &Path,
+  target_dir: &Path,
+  next_copy_id: &mut usize,
+) -> String {
+  let target_canon = fs::canonicalize(target_dir).unwrap_or_else(|_| target_dir.to_path_buf());
   let mut out = String::with_capacity(source.len());
   for line in source.split_inclusive('\n') {
     let rewritten = line
@@ -125,8 +133,20 @@ fn rewrite_relative_imports(source: &str, spec_dir: &Path, target_dir: &Path) ->
       .and_then(|rel| {
         let with_ext = if rel.ends_with(".qnt") { rel.to_string() } else { format!("{rel}.qnt") };
         let canon = fs::canonicalize(spec_dir.join(&with_ext)).ok()?;
-        let rel_new = relative_path_between(&target_canon, &canon)?;
-        let rel_no_ext = rel_new.strip_suffix(".qnt").unwrap_or(&rel_new);
+        let rel_no_ext = if let Some(rel_new) = relative_path_between(&target_canon, &canon) {
+          rel_new.strip_suffix(".qnt").unwrap_or(&rel_new).to_string()
+        } else {
+          // Cross-root fallback (e.g. different drives on Windows): materialize a local copy
+          // next to the mutant and recursively rewrite its own relative imports.
+          let copy_stem = format!("__import_{}", *next_copy_id);
+          *next_copy_id += 1;
+          let imported_source = fs::read_to_string(&canon).ok()?;
+          let imported_dir = canon.parent().unwrap_or(spec_dir);
+          let rewritten_import =
+            rewrite_relative_imports_inner(&imported_source, imported_dir, target_dir, next_copy_id);
+          fs::write(target_dir.join(format!("{copy_stem}.qnt")), rewritten_import).ok()?;
+          format!("./{copy_stem}")
+        };
         Some(line.replacen(&format!("from \"{rel}\""), &format!("from \"{rel_no_ext}\""), 1))
       });
     match rewritten {
