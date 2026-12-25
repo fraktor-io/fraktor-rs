@@ -38,6 +38,9 @@
 //   events may be stored, and it is never a rejection.
 // - persistence-typed `internal/Running.scala:757-762, 883-886`: a stop requested during a write
 //   waits for its result. The classic actor has no such rule.
+// - persistence-typed `internal/ReplayingEvents.scala:145-146, 324-330`: a recovery that replayed
+//   at least one retention period recommends a snapshot without running retention deletions
+//   (`SnapshotWithoutRetention`, #2495).
 //
 // Differences from Pekko:
 // - `timeoutWrite`, `miscountWrite`, and `backoffElapsed`: the actor waits and recovers again, because
@@ -105,6 +108,7 @@ module persistence_recovery_and_journal {
   var lastRecommendedSeq: int
   var lastSavedSnapshotSeq: int
   var snapshotRecommended: bool
+  var retentionInProgress: bool
   var lastOutcome: str
 
   action init = all {
@@ -137,6 +141,7 @@ module persistence_recovery_and_journal {
     lastRecommendedSeq' = 0,
     lastSavedSnapshotSeq' = 0,
     snapshotRecommended' = false,
+    retentionInProgress' = false,
     lastOutcome' = "init",
   }
 
@@ -173,6 +178,7 @@ module persistence_recovery_and_journal {
     lastRecommendedSeq' = 0,
     lastSavedSnapshotSeq' = 0,
     snapshotRecommended' = false,
+    retentionInProgress' = false,
     lastOutcome' = if (noneMode) "readHighest" else "loadSnapshot",
   }
 
@@ -209,6 +215,7 @@ module persistence_recovery_and_journal {
     lastRecommendedSeq' = lastRecommendedSeq,
     lastSavedSnapshotSeq' = lastSavedSnapshotSeq,
     snapshotRecommended' = snapshotRecommended,
+    retentionInProgress' = retentionInProgress,
     lastOutcome' = "snapshotAccepted",
   }
 
@@ -245,6 +252,7 @@ module persistence_recovery_and_journal {
     lastRecommendedSeq' = lastRecommendedSeq,
     lastSavedSnapshotSeq' = lastSavedSnapshotSeq,
     snapshotRecommended' = snapshotRecommended,
+    retentionInProgress' = retentionInProgress,
     lastOutcome' = "snapshotIgnored",
   }
 
@@ -287,6 +295,7 @@ module persistence_recovery_and_journal {
       lastRecommendedSeq' = lastRecommendedSeq,
       lastSavedSnapshotSeq' = lastSavedSnapshotSeq,
       snapshotRecommended' = snapshotRecommended,
+      retentionInProgress' = retentionInProgress,
       lastOutcome' = if (skipReplay) "recoveryCompleted" else "replayStarted",
     }
   }
@@ -313,6 +322,9 @@ module persistence_recovery_and_journal {
     replayFrom <= journalHighest,
     val added = batchEvents
     val last = batchEnd == journalHighest
+    val nextLastSeq = if (last and journalHighest > lastSeq) journalHighest else lastSeq
+    val nextSurviving = survivingCount + added.length()
+    val recoveryRecommends = last and not(stopPending) and nextSurviving >= 2
     all {
       phase' = if (not(last)) "recovering" else if (stopPending) "stopping" else "ready",
       recoveryNone' = recoveryNone,
@@ -322,7 +334,7 @@ module persistence_recovery_and_journal {
       batchId' = batchId,
       snapshotAccepted' = snapshotAccepted,
       journalHighest' = journalHighest,
-      lastSeq' = if (last and journalHighest > lastSeq) journalHighest else lastSeq,
+      lastSeq' = nextLastSeq,
       usedSeq' = usedSeq,
       pendingWriteCount' = pendingWriteCount,
       lastRejectedSeqs' = lastRejectedSeqs,
@@ -334,14 +346,15 @@ module persistence_recovery_and_journal {
       staleAccepted' = staleAccepted,
       bufferedEvents' = if (last) [] else if (added.length() == 0) bufferedEvents else added,
       recoveredEvents' = if (last) recoveredEvents.concat(bufferedEvents).concat(added) else recoveredEvents,
-      survivingCount' = survivingCount + added.length(),
+      survivingCount' = nextSurviving,
       stashedCommands' = stashedCommands,
       stashedCount' = stashedCount,
       totalStashed' = totalStashed,
       deliveredCommands' = deliveredCommands,
-      lastRecommendedSeq' = lastRecommendedSeq,
+      lastRecommendedSeq' = if (recoveryRecommends) nextLastSeq else lastRecommendedSeq,
       lastSavedSnapshotSeq' = lastSavedSnapshotSeq,
-      snapshotRecommended' = snapshotRecommended,
+      snapshotRecommended' = if (recoveryRecommends) true else snapshotRecommended,
+      retentionInProgress' = retentionInProgress,
       lastOutcome' = if (last) "recoveryCompleted" else "batchReceived",
     }
   }
@@ -378,6 +391,7 @@ module persistence_recovery_and_journal {
     lastRecommendedSeq' = lastRecommendedSeq,
     lastSavedSnapshotSeq' = lastSavedSnapshotSeq,
     snapshotRecommended' = snapshotRecommended,
+    retentionInProgress' = retentionInProgress,
     lastOutcome' = "batchAcked",
   }
 
@@ -419,6 +433,7 @@ module persistence_recovery_and_journal {
       lastRecommendedSeq' = lastRecommendedSeq,
       lastSavedSnapshotSeq' = lastSavedSnapshotSeq,
       snapshotRecommended' = snapshotRecommended,
+      retentionInProgress' = retentionInProgress,
       lastOutcome' = "recoveryFailed",
     }
   }
@@ -458,6 +473,7 @@ module persistence_recovery_and_journal {
     lastRecommendedSeq' = lastRecommendedSeq,
     lastSavedSnapshotSeq' = lastSavedSnapshotSeq,
     snapshotRecommended' = snapshotRecommended,
+    retentionInProgress' = retentionInProgress,
     lastOutcome' = "commandStashed",
   }
 
@@ -494,6 +510,7 @@ module persistence_recovery_and_journal {
     lastRecommendedSeq' = lastRecommendedSeq,
     lastSavedSnapshotSeq' = lastSavedSnapshotSeq,
     snapshotRecommended' = snapshotRecommended,
+    retentionInProgress' = retentionInProgress,
     lastOutcome' = "commandPopped",
   }
 
@@ -529,6 +546,7 @@ module persistence_recovery_and_journal {
     lastRecommendedSeq' = lastRecommendedSeq,
     lastSavedSnapshotSeq' = lastSavedSnapshotSeq,
     snapshotRecommended' = snapshotRecommended,
+    retentionInProgress' = retentionInProgress,
     lastOutcome' = "stopRequested",
   }
 
@@ -565,6 +583,7 @@ module persistence_recovery_and_journal {
     lastRecommendedSeq' = lastRecommendedSeq,
     lastSavedSnapshotSeq' = lastSavedSnapshotSeq,
     snapshotRecommended' = snapshotRecommended,
+    retentionInProgress' = retentionInProgress,
     lastOutcome' = "emptyPersistNoop",
   }
 
@@ -600,6 +619,7 @@ module persistence_recovery_and_journal {
     lastRecommendedSeq' = lastRecommendedSeq,
     lastSavedSnapshotSeq' = lastSavedSnapshotSeq,
     snapshotRecommended' = snapshotRecommended,
+    retentionInProgress' = retentionInProgress,
     lastOutcome' = "persistStarted",
   }
 
@@ -613,9 +633,9 @@ module persistence_recovery_and_journal {
     lastAction' = CommitWrite({ decisions: decisions }),
     phase == "persisting",
     val nextSeq = lastSeq + pendingWriteCount
-    // `lastRecommendedSeq` is 0 while no retention is in progress. A saved snapshot starts deletions,
-    // which this model leaves unanswered (persistence_retention.qnt has them).
-    val recommends = (nextSeq % 2 == 0 or (pendingWriteCount == 2 and (lastSeq + 1) % 2 == 0)) and lastRecommendedSeq == 0
+    // `retentionInProgress` is false while no periodic retention is in progress. A saved periodic
+    // snapshot starts deletions, which this model leaves unanswered (persistence_retention.qnt has them).
+    val recommends = (nextSeq % 2 == 0 or (pendingWriteCount == 2 and (lastSeq + 1) % 2 == 0)) and not(retentionInProgress)
     all {
       phase' = if (stopPending) "stopping" else "ready",
       recoveryNone' = recoveryNone,
@@ -645,6 +665,7 @@ module persistence_recovery_and_journal {
       lastRecommendedSeq' = if (recommends) nextSeq else lastRecommendedSeq,
       lastSavedSnapshotSeq' = lastSavedSnapshotSeq,
       snapshotRecommended' = if (recommends) true else snapshotRecommended,
+      retentionInProgress' = if (recommends) true else retentionInProgress,
       lastOutcome' = "persisted",
     }
   }
@@ -683,6 +704,7 @@ module persistence_recovery_and_journal {
     lastRecommendedSeq' = lastRecommendedSeq,
     lastSavedSnapshotSeq' = lastSavedSnapshotSeq,
     snapshotRecommended' = snapshotRecommended,
+    retentionInProgress' = retentionInProgress,
     lastOutcome' = "rejected",
   }
 
@@ -718,6 +740,7 @@ module persistence_recovery_and_journal {
     lastRecommendedSeq' = lastRecommendedSeq,
     lastSavedSnapshotSeq' = lastSavedSnapshotSeq,
     snapshotRecommended' = snapshotRecommended,
+    retentionInProgress' = retentionInProgress,
     lastOutcome' = "writeTimeout",
   }
 
@@ -753,6 +776,7 @@ module persistence_recovery_and_journal {
     lastRecommendedSeq' = lastRecommendedSeq,
     lastSavedSnapshotSeq' = lastSavedSnapshotSeq,
     snapshotRecommended' = snapshotRecommended,
+    retentionInProgress' = retentionInProgress,
     lastOutcome' = "writeMiscount",
   }
 
@@ -781,6 +805,7 @@ module persistence_recovery_and_journal {
     bufferedEvents' = [],
     recoveredEvents' = [],
     survivingCount' = 0,
+    retentionInProgress' = false,
     stashedCommands' = stashedCommands,
     stashedCount' = stashedCount,
     totalStashed' = totalStashed,
@@ -798,7 +823,7 @@ module persistence_recovery_and_journal {
     seq > 0,
     seq <= lastSeq,
     val nextSaved = if (seq > lastSavedSnapshotSeq) seq else lastSavedSnapshotSeq
-    val cleared = seq >= lastRecommendedSeq
+    val cleared = snapshotRecommended and seq >= lastRecommendedSeq
     all {
       phase' = phase,
       recoveryNone' = recoveryNone,
@@ -825,9 +850,10 @@ module persistence_recovery_and_journal {
       stashedCount' = stashedCount,
       totalStashed' = totalStashed,
       deliveredCommands' = deliveredCommands,
-      lastRecommendedSeq' = lastRecommendedSeq,
+      lastRecommendedSeq' = if (cleared) 0 else lastRecommendedSeq,
       lastSavedSnapshotSeq' = nextSaved,
       snapshotRecommended' = if (cleared) false else snapshotRecommended,
+      retentionInProgress' = retentionInProgress,
       lastOutcome' = "snapshotSaved",
     }
   }
@@ -867,6 +893,7 @@ module persistence_recovery_and_journal {
     all {
       lastRecommendedSeq' = if (ended) 0 else lastRecommendedSeq,
       snapshotRecommended' = if (ended) false else snapshotRecommended,
+      retentionInProgress' = if (ended) false else retentionInProgress,
     },
     lastSavedSnapshotSeq' = lastSavedSnapshotSeq,
     lastOutcome' = "snapshotSaveFailed",
@@ -905,6 +932,7 @@ module persistence_recovery_and_journal {
     lastRecommendedSeq' = lastRecommendedSeq,
     lastSavedSnapshotSeq' = lastSavedSnapshotSeq,
     snapshotRecommended' = snapshotRecommended,
+    retentionInProgress' = retentionInProgress,
     lastOutcome' = "staleIgnored",
   }
 
