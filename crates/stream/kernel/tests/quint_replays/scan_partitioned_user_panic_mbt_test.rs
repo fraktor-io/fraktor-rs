@@ -47,6 +47,15 @@ use serde::{Deserialize, Serialize};
 use crate::mbt_support_test::{assert_rejects_mutants, pick, replay_mbt, Mutant};
 
 const SPEC: &str = "specs/interface/scan_partitioned_user_panic_contract.qnt";
+/// A resumed panic that asks for no new element although it holds no place: the stage waits for ever.
+const CALL_RESUMES_WITHOUT_PULL: (&str, &str) = (
+  "else if (how == \"callPanics\") supervise(nextId, slots, open, \"call panicked\")",
+  "else if (how == \"callPanics\") all { panics' = panics + 1, decided' = decided + 1, dropped' = dropped, if (stops) failWith(\"call panicked\") else all { slots' = slots, emitted' = emitted, outcome' = outcome, pulled' = false } }",
+);
+const FUTURE_RESUMES_WITHOUT_PULL: (&str, &str) = (
+  "if (how == \"panics\") supervise(id, marked(slots, id, \"dropped\"), open, \"future panicked\")",
+  "if (how == \"panics\") all { panics' = panics + 1, decided' = decided + 1, dropped' = dropped, if (stops) failWith(\"future panicked\") else all { slots' = drained(marked(slots, id, \"dropped\"), emitted).held, emitted' = drained(marked(slots, id, \"dropped\"), emitted).out, outcome' = outcome, pulled' = false } }",
+);
 const EVENT_LIMIT: usize = 1_000;
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
@@ -287,6 +296,8 @@ impl State<Replay> for Observation {
 fn scan_partitioned_user_panic_replays_all_runs() {
   let runs = [
     ("scanResumeCallAndFutureTest", 7),
+    ("scanResumeCallTest", 2),
+    ("partitionedResumeFuturesTest", 4),
     ("scanStopCallTest", 2),
     ("scanStopFutureTest", 3),
     ("partitionedResumeAllPanicsTest", 7),
@@ -320,6 +331,20 @@ fn scan_partitioned_user_panic_rejects_broken_traces() {
       edits: &[("if (how == \"panics\") supervise(id, marked(slots, id, \"dropped\"), open, \"future panicked\")", "if (how == \"panics\") all { panics' = panics + 1, decided' = decided, dropped' = dropped, failWith(\"future panicked\") }")],
       violates: ("panicIsDecidedOnce", "wake"),
       diverges: "scanStopFutureTest step 2 Wake.decided: expected 0, got 1",
+    },
+    Mutant {
+      name: "BugResumedCallPanicDoesNotPull",
+      run: "scanResumeCallTest",
+      edits: &[CALL_RESUMES_WITHOUT_PULL],
+      violates: ("freePlaceIsPulled", "push"),
+      diverges: "scanResumeCallTest step 1 Push.pulled: expected false, got true",
+    },
+    Mutant {
+      name: "BugResumedFuturePanicDoesNotPull",
+      run: "partitionedResumeFuturesTest",
+      edits: &[FUTURE_RESUMES_WITHOUT_PULL],
+      violates: ("freePlaceIsPulled", "wake"),
+      diverges: "partitionedResumeFuturesTest step 3 Wake.pulled: expected false, got true",
     },
   ];
   assert_rejects_mutants(SPEC, &mutants, Replay::default);
