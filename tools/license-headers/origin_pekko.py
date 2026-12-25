@@ -24,9 +24,11 @@ PEKKO_FQN = re.compile(r"\borg\.apache\.pekko\.((?:[a-z_][\w]*\.)*)([A-Z]\w*)")
 BACKTICK_TYPE = re.compile(r"`([A-Z][A-Za-z0-9]*)(?:\.[A-Za-z]\w*)*(?:\([^`]*\))?`")
 
 # 原典のファイル先頭の表示のうち、ASF と Lightbend（Typesafe）以外のもの。
-# （Scala の「Copyright EPFL and Lightbend, Inc.」は第三者の表示なので、Lightbend の語だけでは外さない）
+# （Scala の「Copyright EPFL and Lightbend, Inc.」は第三者の表示なので、Lightbend の語だけでは外さない。
+# 上流 Pekko JFR の Events.scala にある誤植 `Copyright (C) extends Event 2009-2019 Lightbend Inc.` は Lightbend 自身の表示）
 OWN_NOTICE = re.compile(
-    r"Copyright \(C\) [\d\s-]+(?:Lightbend|Typesafe) Inc\.|Apache Software Foundation|copyright ownership"
+    r"Copyright \(C\) (?:extends Event )?[\d\s-]+(?:Lightbend|Typesafe) Inc\.|"
+    r"Apache Software Foundation|copyright ownership"
 )
 
 COPYRIGHT = re.compile(r"\bCopyright\b")
