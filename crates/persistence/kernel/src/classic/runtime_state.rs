@@ -429,10 +429,8 @@ impl<B: PersistentActorBehavior> RuntimeState<B> {
       return;
     }
     // `AtLeastOnceDelivery.scala:251`: a tick comes twice in each redeliver interval.
-    let interval = delivery.config.redeliver_interval / 2;
-    if interval.is_zero() {
-      return;
-    }
+    // The half of one nanosecond is zero, which no timer may have as its period.
+    let interval = (delivery.config.redeliver_interval / 2).max(Duration::from_nanos(1));
     let self_ref = context.self_ref();
     let no_sender = self_ref.no_sender();
     if let Ok(handle) = context.scheduler().schedule_with_fixed_delay_message(
