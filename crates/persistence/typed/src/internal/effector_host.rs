@@ -340,13 +340,11 @@ where
   }
 
   fn fold_replayed_event(&self, event: &E) -> Result<(), ActorError> {
-    let state = self.cell.clone_state().ok_or(EffectorError::NotReady)?;
-    let mut state_slot = Some(state);
+    let state = self.cell.state();
     let mut updated = None;
+    // The copy is made inside: a `Clone` that panics fails the recovery like `apply_event` does.
     let caught = execution_host().catch(&mut || {
-      if let Some(current_state) = state_slot.take() {
-        updated = Some((self.cell.setup.config.apply_event)(current_state, event));
-      }
+      updated = Some((self.cell.setup.config.apply_event)(S::clone(&state), event));
     });
     caught.map_err(ActorError::from_panic_payload)?;
     if let Some(next_state) = updated {
@@ -377,12 +375,10 @@ where
     }
 
     let first = {
-      let state_guard = self.cell.borrow_state();
-      let state = state_guard.as_ref().ok_or(EffectorError::NotReady)?;
+      let state = self.cell.state();
       let made = EffectorScope::with_current(ctx, &Behaviors::same(), |ctx| {
-        (self.on_recovered)(ctx, state, self.effector.clone())
+        (self.on_recovered)(ctx, &state, self.effector.clone())
       });
-      drop(state_guard);
       EffectorScope::with_current(ctx, &Behaviors::same(), |ctx| {
         let initial = made?.validate_as_initial();
         initial.start(ctx).map(Behavior::validate_as_initial)

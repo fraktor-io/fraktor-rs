@@ -40,8 +40,7 @@ pub(crate) fn deliver_config_signal<S, E, M: 'static>(
   signal: &EffectorSignal,
   catch_and_log: bool,
 ) -> Result<bool, ActorError> {
-  let state_guard = cell.borrow_state();
-  deliver_with_state(ctx, cell, state_guard.as_ref(), signal, catch_and_log)
+  deliver_with_state(ctx, cell, &cell.state(), signal, catch_and_log)
 }
 
 /// Delivers `JournalPersistFailed` or `JournalPersistRejected`, the only signals that see the events
@@ -51,21 +50,20 @@ pub(crate) fn deliver_failed_write_signal<S, E, M: 'static>(
   cell: &EffectorCell<S, E, M>,
   signal: &EffectorSignal,
 ) -> Result<bool, ActorError> {
-  let updated = cell.take_updated_state();
-  deliver_with_state(ctx, cell, updated.as_ref(), signal, false)
+  match cell.take_updated_state() {
+    | Some(updated) => deliver_with_state(ctx, cell, &updated, signal, false),
+    | None => deliver_config_signal(ctx, cell, signal, false),
+  }
 }
 
 fn deliver_with_state<S, E, M: 'static>(
   ctx: &mut dyn ActorContext<M>,
   cell: &EffectorCell<S, E, M>,
-  state: Option<&S>,
+  state: &S,
   signal: &EffectorSignal,
   catch_and_log: bool,
 ) -> Result<bool, ActorError> {
   let Some(handler) = &cell.setup.config.signal_handler else {
-    return Ok(log_default_persistence_signal(ctx, signal));
-  };
-  let Some(state) = state else {
     return Ok(log_default_persistence_signal(ctx, signal));
   };
   let mut result = Ok(false);

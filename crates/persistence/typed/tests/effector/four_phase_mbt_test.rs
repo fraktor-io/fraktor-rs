@@ -329,6 +329,8 @@ impl SnapshotAdapter<State> for CsvAdapter {
 
 enum Cmd {
   Add(u64),
+  /// Persists a batch of one event.
+  AddBatch(u64),
   Read,
 }
 
@@ -349,6 +351,7 @@ struct Observed {
   loaded_snap: [u64; 2],
   deleted_snaps_to: [u64; 2],
   signal_len: [usize; 2],
+  predicate_len: [usize; 2],
   signals: Vec<String>,
 }
 
@@ -366,6 +369,7 @@ struct FourPhaseWorld {
   /// Watched too, but the signal handler handles its end and notes the state it saw.
   noted: [Option<ActorRef<()>>; 2],
   signal_len: [Arc<AtomicUsize>; 2],
+  predicate_len: [Arc<AtomicUsize>; 2],
   recovered_once: [Arc<AtomicUsize>; 2],
   state_len: [Arc<AtomicUsize>; 2],
   sent_reads: [usize; 2],
@@ -393,6 +397,7 @@ impl FourPhaseWorld {
       actors: [None, None],
       watched: [None, None],
       noted: [None, None],
+      predicate_len: [Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0))],
       signal_len: [Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0))],
       recovered_once: [Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0))],
       state_len: [Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0))],
@@ -448,7 +453,7 @@ impl FourPhaseWorld {
       let seeder = kit.spawn(EventSourcedEffector::behavior(seed_cfg, |_, _, eff| {
         Ok(Behaviors::try_receive(move |ctx: &mut dyn ActorContext<Cmd>, cmd: Cmd| match cmd {
           | Cmd::Add(v) => eff.persist_event(ctx, Event(v, PhantomData), |_, _| Ok(Behaviors::same())),
-          | Cmd::Read => Ok(Behaviors::same()),
+          | Cmd::AddBatch(_) | Cmd::Read => Ok(Behaviors::same()),
         }))
       }));
       run_until_idle(&kit);
@@ -478,6 +483,7 @@ impl FourPhaseWorld {
     self.noted[id] = Some(noted);
     let signal_len = Arc::clone(&self.signal_len[id]);
 
+    let predicate_len = Arc::clone(&self.predicate_len[id]);
     let sigs = Arc::clone(&self.signals);
     let fail_snapshot_signal = Arc::clone(&self.fail_snapshot_signal[id]);
     let mut cfg = EventSourcedEffectorConfig::new(
@@ -492,6 +498,10 @@ impl FourPhaseWorld {
     .with_stash_capacity(NonZeroU64::new(3).expect("non-zero"))
     .with_snapshot_adapter(CsvAdapter(Arc::clone(&self.state_len[id])))
     .with_retention(RetentionCriteria::snapshot_every(2, 1, self.delete_events).expect("valid"))
+    .with_snapshot_when(move |state, _, _| {
+      predicate_len.store(state.0.len(), Ordering::SeqCst);
+      false
+    })
     .with_signal_handler(move |state, sig| match sig {
       | EffectorSignal::Actor(Signal::Terminated(terminated)) if *terminated.actor_ref() == noted_in_handler => {
         signal_len.store(state.0.len(), Ordering::SeqCst);
@@ -536,17 +546,24 @@ impl FourPhaseWorld {
       callback_due.store(false, Ordering::SeqCst);
       let callback_due = Arc::clone(&callback_due);
       Ok(Behaviors::try_receive(move |ctx: &mut dyn ActorContext<Cmd>, cmd: Cmd| match cmd {
-        | Cmd::Add(v) => {
+        | Cmd::Add(v) | Cmd::AddBatch(v) => {
+          let is_batch = matches!(cmd, Cmd::AddBatch(_));
           let st_len = Arc::clone(&st_len);
           let eff_for_cb = eff.clone();
           let callback_due = Arc::clone(&callback_due);
           callback_due.store(true, Ordering::SeqCst);
-          eff.persist_event(ctx, Event(v, PhantomData), move |_, _| {
+          let on_persisted = move || {
             let len = eff_for_cb.with_state(|s| s.0.len())?;
             st_len.store(len, Ordering::SeqCst);
             callback_due.store(false, Ordering::SeqCst);
             Ok(Behaviors::same())
-          })
+          };
+          let event = Event(v, PhantomData);
+          if is_batch {
+            eff.persist_events(ctx, vec![event], move |_, _| on_persisted())
+          } else {
+            eff.persist_event(ctx, event, move |_, _| on_persisted())
+          }
         },
         | Cmd::Read => {
           reads.fetch_add(1, Ordering::SeqCst);
@@ -673,6 +690,10 @@ impl Driver for FourPhaseWorld {
             self.next_val += 1;
             actor.tell(Cmd::Add(v));
           },
+          | "AddBatch" => {
+            actor.tell(Cmd::AddBatch(self.next_val));
+            self.next_val += 1;
+          },
           | "Read" => {
             self.sent_reads[id] += 1;
             actor.tell(Cmd::Read);
@@ -770,6 +791,7 @@ impl QuintState<FourPhaseWorld> for Observed {
       stashed_count,
       post_rec_snap: d.post_rec_snap,
       loaded_snap: *d.journal.replayed_after.lock().expect("replayed after"),
+      predicate_len: [0, 1].map(|i| d.predicate_len[i].load(Ordering::SeqCst)),
       signal_len: [0, 1].map(|i| d.signal_len[i].load(Ordering::SeqCst)),
       deleted_snaps_to: *d.snaps.deleted_to.lock().expect("deleted"),
       signals: d.signals.lock().expect("sigs").clone(),
@@ -789,6 +811,7 @@ fn four_phase_replays_all_runs() {
     ("restartFromSnapshotReplaysNothingTest", 10),
     ("failedSnapshotSignalHoldsEffectsTest", 11),
     ("signalDuringWriteSeesCommittedStateTest", 9),
+    ("predicateSeesStateAfterEventOrBeforeBatchTest", 11),
     ("backoffPreservesStashAndRejectStopsTest", 12),
     ("recoveryTimeoutReturnsPermitTest", 4),
     ("recoveryTimeoutAndSignalDeathPactTest", 6),
@@ -860,6 +883,20 @@ fn four_phase_rejects_broken_traces() {
       edits: &[("setAt(signalLen, id, stateLen[id]),", "setAt(signalLen, id, stateLen[id] + 1),")],
       violates: ("signalSeesCommitted", "signalDuringWrite"),
       diverges: "signalDuringWriteSeesCommittedStateTest step 7 SignalDuringWrite.signalLen: expected [2,0], got [1,0]",
+    },
+    Mutant {
+      name: "BugBatchPredicateSeesEvent",
+      run: "predicateSeesStateAfterEventOrBeforeBatchTest",
+      edits: &[("stateLen[id] + 1 else stateLen[id]\n", "stateLen[id] + 1 else stateLen[id] + 1\n")],
+      violates: ("predicateSeesItsState", "sendCmd"),
+      diverges: "predicateSeesStateAfterEventOrBeforeBatchTest step 9 SendCmd.predicateLen: expected [3,0], got [2,0]",
+    },
+    Mutant {
+      name: "BugSingleEventPredicateMissesEvent",
+      run: "predicateSeesStateAfterEventOrBeforeBatchTest",
+      edits: &[("stateLen[id] + 1 else stateLen[id]\n", "stateLen[id] else stateLen[id]\n")],
+      violates: ("predicateSeesItsState", "sendCmd"),
+      diverges: "predicateSeesStateAfterEventOrBeforeBatchTest step 4 SendCmd.predicateLen: expected [0,0], got [1,0]",
     },
     Mutant {
       name: "BugRunsEffectsAfterFailedSignal",

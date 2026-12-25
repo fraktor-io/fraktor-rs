@@ -66,6 +66,8 @@ module persistence_typed_four_phase_contract {
   var deletedSnapsTo: List[int]
   // The length of the state that the last signal during a write saw.
   var signalLen: List[int]
+  // The length of the state that the snapshot predicate saw last.
+  var predicateLen: List[int]
   var signals: List[str]
 
   pure def setAt(xs: List[a], i: int, v: a): List[a] = xs.replaceAt(i, v)
@@ -94,7 +96,7 @@ module persistence_typed_four_phase_contract {
     deletedEventsTo' = [0, 0],
     stashedCount' = [0, 0],
     postRecSnap' = [false, false],
-    loadedSnap' = [0, 0], deletedSnapsTo' = [0, 0], signalLen' = [0, 0],
+    loadedSnap' = [0, 0], deletedSnapsTo' = [0, 0], signalLen' = [0, 0], predicateLen' = [0, 0],
     signals' = [],
   }
 
@@ -119,7 +121,7 @@ module persistence_typed_four_phase_contract {
     permitHolder' = if (permitHolder == -1) id else permitHolder,
     stateLen' = stateLen, snapSeq' = snapSeq, deletedEventsTo' = deletedEventsTo,
     stashedCount' = stashedCount, postRecSnap' = postRecSnap,
-    loadedSnap' = loadedSnap, deletedSnapsTo' = deletedSnapsTo, signalLen' = signalLen, signals' = signals,
+    loadedSnap' = loadedSnap, deletedSnapsTo' = deletedSnapsTo, signalLen' = signalLen, predicateLen' = predicateLen, signals' = signals,
   }
 
   action snapLoadOk(id: int): bool = all {
@@ -132,7 +134,7 @@ module persistence_typed_four_phase_contract {
     stateLen' = stateLen, snapSeq' = snapSeq, deletedEventsTo' = deletedEventsTo,
     stashedCount' = stashedCount, postRecSnap' = postRecSnap,
     loadedSnap' = setAt(loadedSnap, id, snapSeq[id]),
-    deletedSnapsTo' = deletedSnapsTo, signalLen' = signalLen, signals' = signals,
+    deletedSnapsTo' = deletedSnapsTo, signalLen' = signalLen, predicateLen' = predicateLen, signals' = signals,
   }
 
   action snapLoadFail(id: int): bool = {
@@ -150,7 +152,7 @@ module persistence_typed_four_phase_contract {
       stashedCount' = if (nextPhase == "Stopped") setAt(stashedCount, id, 0) else stashedCount,
       postRecSnap' = postRecSnap,
       loadedSnap' = if (optionalSnap) setAt(loadedSnap, id, 0) else loadedSnap,
-      deletedSnapsTo' = deletedSnapsTo, signalLen' = signalLen,
+      deletedSnapsTo' = deletedSnapsTo, signalLen' = signalLen, predicateLen' = predicateLen,
       signals' = if (optionalSnap) signals else signals.append("RecoveryFailed"),
     }
   }
@@ -175,7 +177,7 @@ module persistence_typed_four_phase_contract {
       deletedEventsTo' = deletedEventsTo,
       stashedCount' = if (triggerPostSnap) stashedCount else setAt(stashedCount, id, 0),
       postRecSnap' = setAt(postRecSnap, id, triggerPostSnap),
-      loadedSnap' = loadedSnap, deletedSnapsTo' = deletedSnapsTo, signalLen' = signalLen,
+      loadedSnap' = loadedSnap, deletedSnapsTo' = deletedSnapsTo, signalLen' = signalLen, predicateLen' = predicateLen,
       signals' = signals.append("RecoveryCompleted"),
     }
   }
@@ -193,7 +195,7 @@ module persistence_typed_four_phase_contract {
       stateLen' = stateLen, snapSeq' = snapSeq, deletedEventsTo' = deletedEventsTo,
       stashedCount' = if (nextPhase == "Stopped") setAt(stashedCount, id, 0) else stashedCount,
       postRecSnap' = postRecSnap,
-      loadedSnap' = loadedSnap, deletedSnapsTo' = deletedSnapsTo, signalLen' = signalLen,
+      loadedSnap' = loadedSnap, deletedSnapsTo' = deletedSnapsTo, signalLen' = signalLen, predicateLen' = predicateLen,
       signals' = signals.append("RecoveryFailed"),
     }
   }
@@ -210,25 +212,36 @@ module persistence_typed_four_phase_contract {
       stateLen' = stateLen, snapSeq' = snapSeq, deletedEventsTo' = deletedEventsTo,
       stashedCount' = setAt(stashedCount, id, 0),
       postRecSnap' = postRecSnap,
-      loadedSnap' = loadedSnap, deletedSnapsTo' = deletedSnapsTo, signalLen' = signalLen,
+      loadedSnap' = loadedSnap, deletedSnapsTo' = deletedSnapsTo, signalLen' = signalLen, predicateLen' = predicateLen,
       signals' = signals.append("TerminatedDeathPact"),
     }
   }
 
+  // The snapshot predicate is asked only when retention does not take a snapshot anyway
+  // (`BehaviorSetup.scala:188-199`).
+  def asksPredicate(id: int, kind: str): bool =
+    phase[id] == "Running" and kind != "Read" and (stateLen[id] + 1) % SNAP_EVERY != 0
+
+  // A single event shows the predicate the state after it, a batch the state before it, also when the
+  // batch has one event only (`Running.scala:579,618-619`).
+  def predicateSees(id: int, kind: str): int = if (kind == "Add") stateLen[id] + 1 else stateLen[id]
+
+  // `Add` persists one event, `AddBatch` a batch of one event.
   action sendCmd(id: int, kind: str): bool = all {
     ENTITIES.contains(id),
-    Set("Add", "Read").contains(kind),
+    Set("Add", "AddBatch", "Read").contains(kind),
     phase[id] != "NotStarted",
     phase[id] != "Stopped",
     waitsForReady(phase[id]) implies (kind == "Read" and stashedCount[id] < MAX_STASH),
     lastAction' = SendCmd({ id: id, kind: kind }),
     optionalSnap' = optionalSnap, backoff' = backoff, seeded' = seeded, deleteEvents' = deleteEvents,
-    phase' = if (phase[id] == "Running" and kind == "Add") setAt(phase, id, "Persisting") else phase,
+    phase' = if (phase[id] == "Running" and kind != "Read") setAt(phase, id, "Persisting") else phase,
     permitHolder' = permitHolder,
     stateLen' = stateLen, snapSeq' = snapSeq, deletedEventsTo' = deletedEventsTo,
     stashedCount' = if (waitsForReady(phase[id])) setAt(stashedCount, id, stashedCount[id] + 1) else stashedCount,
     postRecSnap' = postRecSnap,
     loadedSnap' = loadedSnap, deletedSnapsTo' = deletedSnapsTo, signalLen' = signalLen,
+    predicateLen' = if (asksPredicate(id, kind)) setAt(predicateLen, id, predicateSees(id, kind)) else predicateLen,
     signals' = signals,
   }
 
@@ -243,7 +256,7 @@ module persistence_typed_four_phase_contract {
     stateLen' = stateLen, snapSeq' = snapSeq, deletedEventsTo' = deletedEventsTo,
     stashedCount' = stashedCount,
     postRecSnap' = postRecSnap,
-    loadedSnap' = loadedSnap, deletedSnapsTo' = deletedSnapsTo, signalLen' = setAt(signalLen, id, stateLen[id]),
+    loadedSnap' = loadedSnap, deletedSnapsTo' = deletedSnapsTo, signalLen' = setAt(signalLen, id, stateLen[id]), predicateLen' = predicateLen,
     signals' = signals,
   }
 
@@ -262,7 +275,7 @@ module persistence_typed_four_phase_contract {
       deletedEventsTo' = deletedEventsTo,
       stashedCount' = if (shouldSnap) stashedCount else setAt(stashedCount, id, 0),
       postRecSnap' = setAt(postRecSnap, id, false),
-      loadedSnap' = loadedSnap, deletedSnapsTo' = deletedSnapsTo, signalLen' = signalLen,
+      loadedSnap' = loadedSnap, deletedSnapsTo' = deletedSnapsTo, signalLen' = signalLen, predicateLen' = predicateLen,
       signals' = signals,
     }
   }
@@ -279,7 +292,7 @@ module persistence_typed_four_phase_contract {
       stateLen' = stateLen, snapSeq' = snapSeq, deletedEventsTo' = deletedEventsTo,
       stashedCount' = if (nextPhase == "Stopped") setAt(stashedCount, id, 0) else stashedCount,
       postRecSnap' = postRecSnap,
-      loadedSnap' = loadedSnap, deletedSnapsTo' = deletedSnapsTo, signalLen' = signalLen,
+      loadedSnap' = loadedSnap, deletedSnapsTo' = deletedSnapsTo, signalLen' = signalLen, predicateLen' = predicateLen,
       signals' = signals.append("JournalPersistFailed"),
     }
   }
@@ -294,7 +307,7 @@ module persistence_typed_four_phase_contract {
     stateLen' = stateLen, snapSeq' = snapSeq, deletedEventsTo' = deletedEventsTo,
     stashedCount' = setAt(stashedCount, id, 0),
     postRecSnap' = postRecSnap,
-    loadedSnap' = loadedSnap, deletedSnapsTo' = deletedSnapsTo, signalLen' = signalLen,
+    loadedSnap' = loadedSnap, deletedSnapsTo' = deletedSnapsTo, signalLen' = signalLen, predicateLen' = predicateLen,
     signals' = signals.append("JournalPersistRejected"),
   }
 
@@ -333,7 +346,7 @@ module persistence_typed_four_phase_contract {
       postRecSnap' = setAt(postRecSnap, id, false),
       loadedSnap' = loadedSnap,
       deletedSnapsTo' = setAt(deletedSnapsTo, id, snapshotsDeletedTo(deletedSnapsTo[id], deleteEvents, keptFrom(isPost, seq))),
-      signalLen' = signalLen,
+      signalLen' = signalLen, predicateLen' = predicateLen,
       signals' = afterSnapshotSaved(signals, deleteEvents, keptFrom(isPost, seq)),
     }
   }
@@ -359,7 +372,7 @@ module persistence_typed_four_phase_contract {
       postRecSnap' = setAt(postRecSnap, id, false),
       loadedSnap' = loadedSnap,
       deletedSnapsTo' = setAt(deletedSnapsTo, id, snapshotsDeletedTo(deletedSnapsTo[id], deleteEvents, keptFrom(isPost, seq))),
-      signalLen' = signalLen,
+      signalLen' = signalLen, predicateLen' = predicateLen,
       signals' = afterSnapshotSaved(signals, deleteEvents, keptFrom(isPost, seq)),
     }
   }
@@ -373,12 +386,12 @@ module persistence_typed_four_phase_contract {
     permitHolder' = if (permitHolder == -1) id else permitHolder,
     stateLen' = stateLen, snapSeq' = snapSeq, deletedEventsTo' = deletedEventsTo,
     stashedCount' = stashedCount, postRecSnap' = postRecSnap,
-    loadedSnap' = loadedSnap, deletedSnapsTo' = deletedSnapsTo, signalLen' = signalLen, signals' = signals,
+    loadedSnap' = loadedSnap, deletedSnapsTo' = deletedSnapsTo, signalLen' = signalLen, predicateLen' = predicateLen, signals' = signals,
   }
 
   action step = {
     nondet id = oneOf(ENTITIES)
-    nondet kind = oneOf(Set("Add", "Read"))
+    nondet kind = oneOf(Set("Add", "AddBatch", "Read"))
     any {
       startEntity(id),
       snapLoadOk(id),
@@ -440,6 +453,12 @@ module persistence_typed_four_phase_contract {
   val signalSeesCommitted = ENTITIES.forall(id =>
     lastAction == SignalDuringWrite({ id: id }) implies signalLen[id] == stateLen[id])
 
+  // The snapshot predicate sees a single event applied, and the event of a batch not yet applied.
+  val predicateSeesItsState = ENTITIES.forall(id => (stateLen[id] + 1) % SNAP_EVERY != 0 implies and {
+    lastAction == SendCmd({ id: id, kind: "Add" }) implies predicateLen[id] == stateLen[id] + 1,
+    lastAction == SendCmd({ id: id, kind: "AddBatch" }) implies predicateLen[id] == stateLen[id],
+  })
+
   val invariant = all {
     permitBound,
     permitHolderMatches,
@@ -452,6 +471,7 @@ module persistence_typed_four_phase_contract {
     postRecoverySnapshotNeeded,
     failedSignalHolds,
     signalSeesCommitted,
+    predicateSeesItsState,
   }
 
   // --- Named traces for `quint test` and `quint-connect` MBT ---
@@ -511,6 +531,13 @@ module persistence_typed_four_phase_contract {
     .then(sendCmd(0, "Add")).then(writeOk(0))
     .then(sendCmd(0, "Add")).then(signalDuringWrite(0)).expect(signalLen[0] == 1 and phase[0] == "Persisting")
     .then(writeOk(0)).expect(invariant and stateLen[0] == 2 and signalLen[0] == 1)
+
+  run predicateSeesStateAfterEventOrBeforeBatchTest = initWith(false, false, 0, false)
+    .then(startEntity(0)).then(snapLoadOk(0)).then(replayOk(0))
+    .then(sendCmd(0, "Add")).expect(predicateLen[0] == 1).then(writeOk(0))
+    .then(sendCmd(0, "Add")).expect(predicateLen[0] == 1).then(writeOk(0)).then(snapSaveOk(0))
+    .then(sendCmd(0, "AddBatch")).expect(predicateLen[0] == 2)
+    .then(writeOk(0)).expect(invariant and stateLen[0] == 3)
 
   run backoffPreservesStashAndRejectStopsTest = initWith(false, true, 0, false)
     .then(startEntity(0)).then(snapLoadOk(0)).then(replayOk(0))
