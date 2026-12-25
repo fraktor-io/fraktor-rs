@@ -64,11 +64,7 @@ class Fixture:
         return files
 
 
-_KIND_SUFFIX_BY_DIR = {
-    "interface": "contract",
-    "boundary": "boundary",
-    "impl": "impl",
-}
+_KIND_SUFFIX_BY_DIR = {"interface": "contract", "boundary": "boundary", "impl": "impl"}
 
 
 def _resolve_spec_path(family: str, crate: str, name: str, subdir: str | None) -> str:
