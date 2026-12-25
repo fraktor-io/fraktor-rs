@@ -14,8 +14,9 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Real-path `quint-connect` MBT replay of `specs/interface/stream_supervisor_hierarchy_contract.qnt`
-//! against `ActorSystem`, `StreamSupervisor`, `StreamMaterializer`, and `ActorGraphInterpreter`.
+//! Real-path `quint-connect` MBT replay of
+//! `specs/interface/stream_supervisor_hierarchy_contract.qnt` against `ActorSystem`,
+//! `StreamSupervisor`, `StreamMaterializer`, and `ActorGraphInterpreter`.
 
 use std::sync::{
   atomic::{AtomicUsize, Ordering},
@@ -228,9 +229,10 @@ impl HierarchyHarness {
     self.supervisor.actor_ref().tell(StreamSupervisorCommand::GetChildren, self.probe.clone());
     self.system.run_until_idle();
     let replies = self.replies.lock().expect("replies");
+    assert_eq!(replies.len(), 1, "GetChildren must produce exactly one reply, got {replies:?}");
     match replies.last() {
       | Some(StreamSupervisorReply::Children(children)) => children.len() as i64,
-      | _ => 0,
+      | other => panic!("GetChildren must reply with StreamSupervisorReply::Children(_), got {other:?}"),
     }
   }
 
@@ -298,7 +300,8 @@ impl HierarchyHarness {
     let interpreter = GraphInterpreter::new(vec![logic], Vec::new());
     // Queue `SystemMessage::Terminate` on the supervisor without draining yet, then spawn an
     // interpreter so `SystemMessage::Supervise` queues behind `Terminate`. Draining triggers
-    // `handle_supervise` -> `abort_unstarted_child` -> `UnstartedInterpreterSlot::drop` -> `tear_down`.
+    // `handle_supervise` -> `abort_unstarted_child` -> `UnstartedInterpreterSlot::drop` ->
+    // `tear_down`.
     self.system.stop(self.supervisor.actor_ref());
     let child_ref =
       self.materializer.materialize_interpreter(interpreter, None).expect("child queued behind pending Terminate");

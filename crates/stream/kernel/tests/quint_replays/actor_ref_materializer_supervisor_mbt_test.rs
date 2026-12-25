@@ -14,9 +14,10 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Real-path `quint-connect` MBT replay of `specs/interface/actor_ref_materializer_supervisor_contract.qnt`
-//! against a real stream supervisor, a materializer bound to it, and the stage references
-//! registered on its cell (#1898, #2787).
+//! Real-path `quint-connect` MBT replay of
+//! `specs/interface/actor_ref_materializer_supervisor_contract.qnt` against a real stream
+//! supervisor, a materializer bound to it, and the stage references registered on its cell (#1898,
+//! #2787).
 
 use std::{
   env,
@@ -35,7 +36,7 @@ use fraktor_actor_kernel::kernel::{
     actor_ref::ActorRef,
     actor_system::{ActorSystem, WeakActorSystem},
     supervision::{ActorError, SupervisorStrategy},
-    Actor, ActorContext, FunctionRef, Props,
+    Actor, ActorContext, FunctionRef, Props, Terminated,
   },
   message::Message,
 };
@@ -197,7 +198,8 @@ impl Drop for CallerStage {
   }
 }
 
-/// The sink end of the traversal: it cancels on command, and its `postStop` waits while the replay holds it.
+/// The sink end of the traversal: it cancels on command, and its `postStop` waits while the replay
+/// holds it.
 struct StreamEnd {
   held: Arc<AtomicBool>,
   entered: Sender<()>,
@@ -248,12 +250,33 @@ struct PendingTraversal {
   handle: JoinHandle<Result<MatValue, StreamError>>,
 }
 
+struct WatchRef(ActorRef);
+
+struct DeathWatcher {
+  terminated: Arc<Mutex<Vec<ActorRef>>>,
+}
+
+impl Actor for DeathWatcher {
+  fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
+    if let Some(WatchRef(target)) = message.downcast_ref::<WatchRef>() {
+      let _watched = context.watch(target);
+      return Ok(());
+    }
+    if let Some(terminated) = message.downcast_ref::<Terminated>() {
+      self.terminated.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).push(terminated.target().clone());
+    }
+    Ok(())
+  }
+}
+
 struct World {
   path: Path,
   reuse_name: bool,
   owner: Option<ActorSystem>,
   stopping: Option<JoinHandle<ActorSystem>>,
   caller: ActorSystem,
+  watcher: ActorRef,
+  terminated: Arc<Mutex<Vec<ActorRef>>>,
   supervisor: StreamSupervisor,
   materializer: Arc<StreamMaterializer>,
   interpreter_held: Arc<AtomicBool>,
@@ -270,7 +293,11 @@ struct World {
 impl World {
   fn start(path: Path, reuse_name: bool) -> Self {
     let (mut owner, supervisor) = start_system("MaterializerSupervisorOwner");
-    let (caller, _) = start_system("MaterializerSupervisorCaller");
+    let (mut caller, _) = start_system("MaterializerSupervisorCaller");
+    let terminated = Arc::new(Mutex::new(Vec::new()));
+    let watcher_terminated = terminated.clone();
+    let watcher = caller.actor_of(Props::new(move || DeathWatcher { terminated: watcher_terminated.clone() }));
+    caller.run_until_idle();
     let (entered, interpreter_entered) = mpsc::channel();
     let (resume_interpreter, resume) = mpsc::channel();
     let resume = Arc::new(Mutex::new(resume));
@@ -299,6 +326,8 @@ impl World {
       owner: Some(owner),
       stopping: None,
       caller,
+      watcher,
+      terminated,
       supervisor,
       materializer,
       interpreter_held,
@@ -365,7 +394,8 @@ impl World {
     let end = self.end.clone();
 
     let handle = thread::spawn(move || {
-      // The end comes first: its `postStop` runs before the source's, so a held one keeps the reference.
+      // The end comes first: its `postStop` runs before the source's, so a held one keeps the
+      // reference.
       let mut builder = TraversalBuilder::new(1);
       builder.push_atomic(1, 1, 0, move |ins, outs, _| Ok((end.logic(ins, outs), MatValue::not_used())));
       builder.push_atomic(2, 0, 1, move |_, outs, cx| {
@@ -395,6 +425,8 @@ impl World {
 
     match entered_rx.recv_timeout(dilated(Duration::from_secs(3))) {
       | Ok(Some(reference)) => {
+        self.watcher.tell(WatchRef(reference.clone()), self.watcher.no_sender());
+        self.caller.run_until_idle();
         self.registered.push(reference);
         self.materialization = "Registered";
         self.pending_traversal = Some(PendingTraversal { resume: resume_tx, handle });
@@ -509,6 +541,24 @@ impl Drop for World {
       if !owner.is_terminated() {
         drop(owner.terminate_and_run());
       }
+    }
+    self.caller.run_until_idle();
+    if !thread::panicking() {
+      let received = self.terminated.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone();
+      for reference in &self.registered {
+        let count = received.iter().filter(|seen| *seen == reference).count();
+        assert_eq!(
+          count, 1,
+          "expected exactly one Terminated notification for registered reference {reference:?}, got {count}"
+        );
+      }
+      assert_eq!(
+        received.len(),
+        self.registered.len(),
+        "unexpected Terminated notifications: expected {}, got {}",
+        self.registered.len(),
+        received.len()
+      );
     }
     drop(self.caller.terminate_and_run());
   }

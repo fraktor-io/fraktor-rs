@@ -23,6 +23,10 @@ path = "tests/integration.rs"
 name = "hub_contract"
 path = "tests/hub_contract_replays.rs"
 
+[[test]]
+name = "stream_supervisor_hierarchy_mt_mbt"
+path = "tests/stream_supervisor_hierarchy_mt_mbt.rs"
+
 [lints]
 workspace = true
 
