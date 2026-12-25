@@ -35,11 +35,11 @@ use serde::Deserialize;
 
 use super::super::RoutedEndpoint;
 use crate::kernel::{
-  actor::actor_ref::{next_actor_ref, ActorRef, Endpoint},
+  actor::actor_ref::{next_actor_ref, ActorRef},
   actor::actor_system::ActorSystem,
   actor::{dead_letter::DeadLetter, Actor, ActorContext, Props},
   event::EventClass,
-  executor::{FunctionBoundary, NoOpBoundary},
+  executor::FunctionBoundary,
   message::Message,
   routing::{Broadcast, CustomRoutee, Routee, Router, RoutingLogic},
   sync::{Arc, Weak},
@@ -264,7 +264,7 @@ impl ReplayDriver for EndpointDriver {
           return Err(io::Error::other("removeRoutee requires an actor routee").into());
         };
         let weak_routee = routee.downgrade();
-        let target = Routee::ActorRef(routee.with_endpoint(Endpoint::Boundary(Arc::new(NoOpBoundary))));
+        let target = Routee::ActorRef(weak_routee.unreachable());
         drop(routees);
         fixture.endpoint.remove_routee(&target);
         assert!(weak_routee.upgrade().is_none(), "the removed routee's endpoint is released");

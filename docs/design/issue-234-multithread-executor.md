@@ -1643,6 +1643,18 @@ Verdict:
   wrapping `SuppressedDeadLetter`. Those already existed on the publish side under executor-driven delivery and are read
   separately per publish rather than as a cap on the rejected path.
 
+**Counts since #101**: an `ActorRef` is one `Arc` to an immutable core, and the sender of a message that nobody sent is a
+handle without a core. The table above keeps the counts that Stage 3 was approved with. The gate now expects these:
+
+| Path | `Arc` clones, with a sender | `Arc` clones, without one | Back-ref `upgrade` |
+|:---|:---|:---|:---|
+| Delivered, sender does not win scheduling | 1 | 0 | 0 |
+| Delivered, sender wins scheduling (by hand and through a pool) | 2 | 1 | 1 |
+| Rejected, published on the sender's thread | 2 | 2 | 0 |
+
+A rejected message clones its recipient for the `DeadLetter`. When it has no sender, it clones the dead letters too, which
+the `DeadLetter` names instead (`AbstractDispatcher.scala:51`).
+
 **Condition 1 counting**: kernel `sync::Arc` aliases standard `Arc` (or `portable_atomic_util::Arc` without CAS) and has no
 built-in clone counter, and reading `strong_count` misses temporary clones dropped beforehand. Without placing test counters
 in production code (#985), Rust verifies via 2 mechanisms while Quint maintains the table upper bounds:
@@ -1657,20 +1669,22 @@ in production code (#985), Rust verifies via 2 mechanisms while Quint maintains 
   executor), and the mailbox handle of a run on the calling-thread dispatcher (`run_on_calling_thread`)
 - Rust (per-message counts): `scripts/condition_one_coverage.py` runs kernel tests (`kernel/tests/ownership.rs`) built with
   `-C instrument-coverage` at N = 1,000 and N = 2,000 and divides the execution-count delta by 1,000 (setup/teardown cancels
-  out). Counts (a) `path` clone in `ActorRef::clone` (1 `Arc` clone, since an `ActorPath` is 1 shared pointer), (b)
-  `Endpoint::clone` (split by `Mailbox`, `Boundary` variants, `Routed`), (c) `MailboxRun` clone on scheduling, (d)
+  out). Counts (a) the clone of the core in `ActorRef::clone` (1 `Arc`), (b)
+  `Endpoint::clone` (split by `Mailbox`, `Boundary` variants, `Routed`; only a change to a shared handle makes one), (c) `MailboxRun` clone on scheduling, (d)
   the clone that a hand-over to a pool keeps for a refusal (#2480), and (e) back-reference `upgrade` (`Mailbox::executor`). Lock acquisitions
   (`LockCell::with`) are reported for visibility only, not gated. Run in CI job `condition-one-coverage` against the
   table above, capturing temporary clones too
 - Rust (retained refs): the same test checks `strong_count` after send, inside `receive`, and at idle to verify queued
   envelopes carry no recipient, an active run holds 1 mailbox ref, and no clones leak
 - Quint: `crates/actor/kernel/specs/impl/condition_one_clones_impl.qnt` models per-path steps (lose scheduling, win scheduling,
-  rejected) and the table bounds (`withinTheTable`, `releasedAtTheEnd`). `scripts/quint_condition_one_mutants.py` confirms 3
-  mutations (extra temp clone, retained recipient, double back-ref `upgrade`) produce counterexamples in CI `quint` specs;
+  rejected) for a message with a sender and without one, and the table bounds (`withinTheTable`, `releasedAtTheEnd`).
+  `scripts/quint_condition_one_mutants.py` confirms 4 mutations (extra temp clone, retained recipient, double back-ref
+  `upgrade`, dead letters held for a missing sender) produce counterexamples in CI `quint` specs;
   the model checks table bounds while the Rust coverage test ties them to code
 - Test rows cover S1 (batch external send + `run_until_idle`), S3 (self-send + `run_one`), testkit (1 external send per
   `run_one`), S4 (2-actor ping-pong), a pool (1 external send per task of the executor), a batch through a pool (N external
-  sends, then every task), rejected (N sends to stopped actor), and rejected to default dead-letter listener
+  sends, then every task), rejected (N sends to stopped actor), and rejected to default dead-letter listener. S1, testkit and
+  rejected also run without a sender
 
 In Stage 3, I1 is upheld by single-threaded execution and the coarse lock, panicking if cell cannot be taken. I16 is upheld
 by taking the cell before `receive` and dropping outside locks. I9 is verified by P5 below.

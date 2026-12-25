@@ -26,6 +26,8 @@ use std::sync::Mutex;
 use fraktor_actor_port::{scheduler::TickOutcome, Clock};
 
 use super::*;
+use crate::kernel::actor::actor_path::ActorPath;
+use crate::kernel::actor::actor_ref::next_actor_ref;
 use crate::kernel::actor::actor_system::configuration::SchedulerSettings;
 use crate::kernel::actor::actor_system::ActorSystem;
 use crate::kernel::actor::scheduler::{
@@ -158,13 +160,16 @@ impl Rig {
     let mut system = ActorSystem::with_setup("GracefulStop", Arc::new(ChannelBoundary::new()), setup);
     let seen = Arc::new(Mutex::new(Vec::new()));
     let log = seen.clone();
-    let target = system.function_ref("target", |_: Option<&ActorRef>, _: Message| {}).with_system_route(Arc::new(
-      move |message, _| match message {
+    let dead_letters = system.dead_letters();
+    let owner = dead_letters.dead_letters_owner().expect("the dead letters know their system").clone();
+    let path = ActorPath::from_root(dead_letters.path().root().clone()).with_child("target");
+    let target = next_actor_ref(path, Arc::new(ChannelBoundary::new()))
+      .with_system_route(Arc::new(move |message, _| match message {
         | SystemMessage::Watch { watcher, .. } => log.lock().unwrap().push(Seen::Watch(watcher)),
         | SystemMessage::Unwatch { watcher, .. } => log.lock().unwrap().push(Seen::Unwatch(watcher)),
         | _ => {},
-      },
-    ));
+      }))
+      .with_owner_tables(owner);
     system.run_until_idle();
     Self { system, clock, scheduler, cancelled, target, seen }
   }

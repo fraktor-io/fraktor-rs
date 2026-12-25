@@ -143,7 +143,7 @@ impl ShardBoundary for FunctionBoundary {
       };
       // Pekko's `deadLetterMessageHandler` tells `deadLetters` the `null`
       // sender, and the dead letter then names `deadLetters` as its sender.
-      let sender = if sender.as_sender().is_some() { sender } else { dead_letters.clone() };
+      let sender = sender.or_dead_letters(|| dead_letters.clone());
       match (self.name_recipient, recipient) {
         | (true, Some(recipient)) => {
           // A top-level function reference names itself, so the letter keeps

@@ -5,7 +5,8 @@
 `quint run` with a fixed seed walks sections of every path of
 crates/actor/kernel/specs/impl/condition_one_clones_impl.qnt, one step of a section at a
 time. The state just before each `nextSection` is a finished section; its
-`clones` and `upgrades` are what one message of that path costs. Every finished
+`clones` and `upgrades` are what one message of that path costs. `<path>` is a
+message with a sender and `<path>FromNobody` one without. Every finished
 section of a path must agree, and the trace must finish a section of each
 path. The same is done for each mutant of scripts/quint_condition_one_mutants.py.
 
@@ -27,13 +28,13 @@ import sys
 import tempfile
 from pathlib import Path
 
-from quint_condition_one_mutants import MUTANTS, QUINT, SPEC
+from quint_condition_one_mutants import MAIN, MUTANTS, QUINT, SPEC, broken_copy
 
 ROOT = Path(__file__).resolve().parent.parent
 FIXTURE = ROOT / "crates/actor/bundle/tests/condition_one_clones_sections.json"
 SEED = "0x1"
-STEPS = 40
-PATHS = ("Queued", "Wins", "Refused")
+STEPS = 200
+PATHS = ("Queued", "Wins", "Refused", "QueuedFromNobody", "WinsFromNobody", "RefusedFromNobody")
 
 
 def number(value: object) -> int:
@@ -48,6 +49,7 @@ def sections(spec: Path) -> dict[str, dict[str, int]]:
             [
                 QUINT,
                 "run",
+                f"--main={MAIN}",
                 f"--seed={SEED}",
                 f"--max-steps={STEPS}",
                 "--max-samples=1",
@@ -64,7 +66,7 @@ def sections(spec: Path) -> dict[str, dict[str, int]]:
     for before, after in zip(states, states[1:]):
         if number(after["sections"]) <= number(before["sections"]):
             continue
-        path = before["path"]["tag"]
+        path = before["path"]["tag"] + ("FromNobody" if before["seen"]["origin"]["tag"] == "Nobody" else "")
         totals = {key: number(before[key]) for key in ("clones", "upgrades", "live")}
         if found.setdefault(path, totals) != totals:
             sys.exit(f"{spec}: two finished {path} sections differ: {found[path]} and {totals}")
@@ -85,8 +87,7 @@ def generate() -> str:
         for name, (text, replacement, breaks) in MUTANTS.items():
             if source.count(text) != 1:
                 sys.exit(f"mutant {name}: {text!r} is not in the spec exactly once")
-            copy = Path(work) / SPEC.name
-            copy.write_text(source.replace(text, replacement))
+            copy = broken_copy(Path(work), text, replacement)
             result["mutants"][name] = {"breaks": breaks, "paths": sections(copy)}
     return json.dumps(result, indent=2) + "\n"
 

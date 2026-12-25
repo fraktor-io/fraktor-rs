@@ -121,7 +121,7 @@ impl Actor for TimeoutRecorder {
   }
   fn receive(&mut self, ctx: &mut ActorContext<'_>, msg: Message) -> Result<(), ActorError> {
     if let Some(t) = msg.downcast_ref::<ReceiveTimeout>() {
-      self.1.lock().unwrap().push((t.timeout(), ctx.sender() == ctx.self_ref().no_sender()));
+      self.1.lock().unwrap().push((t.timeout(), ctx.sender() == ctx.dead_letters()));
     } else if let Some(&Cmd::Set(s)) = msg.downcast_ref::<Cmd>() {
       ctx.set_receive_timeout(s);
     } else if matches!(msg.downcast_ref::<Cmd>(), Some(Cmd::Stop)) {

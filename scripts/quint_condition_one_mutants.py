@@ -14,40 +14,68 @@ Run from the repository root after `npm ci`:
 from __future__ import annotations
 
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
 from pathlib import Path
 
 SPEC = Path("crates/actor/kernel/specs/impl/condition_one_clones_impl.qnt")
+CONTRACT = Path("crates/actor/kernel/specs/interface/message_sender_contract.qnt")
+MAIN = "condition_one_clones"
 QUINT = "./node_modules/.bin/quint"
 SEED = "0x1"
 
 # name: (the text in the spec, its replacement, what the change breaks)
 MUTANTS = {
     "transient-clone": (
-        "pure val tell: List[Step] = [clone(2)]",
-        "pure val tell: List[Step] = [clone(2), clone(1), release(1)]",
-        "the tell clones the recipient and drops it in the same call",
+        "| Queued => [clone(held(origin)), release(held(origin))]",
+        "| Queued => [clone(held(origin) + 1), release(held(origin) + 1)]",
+        "the tell clones the recipient and drops it with the message",
     ),
     "retained-recipient": (
-        "| Queued => tell.concat([release(2)])",
-        "| Queued => tell.concat([clone(2), release(2)])",
+        "| Queued => [clone(held(origin)), release(held(origin))]",
+        "| Queued => [clone(held(origin) + 1), release(held(origin))]",
         "the queued envelope also holds its recipient, and keeps it",
     ),
     "second-walk-back": (
-        "| Wins => tell.concat([clone(1), walkBack, release(2), release(1)])",
-        "| Wins => tell.concat([clone(1), walkBack, walkBack, release(2), release(1)])",
+        "| Wins => [clone(held(origin)), clone(1), walkBack, release(held(origin)), release(1)]",
+        "| Wins => [clone(held(origin)), clone(1), { ...walkBack, upgrades: 2 }, release(held(origin)), release(1)]",
         "the winning send walks back to the dispatcher twice",
     ),
+    "eager-dead-letters": (
+        "pure def held(origin: contract::Origin): int = if (origin == contract::Nobody) 0 else 1",
+        "pure def held(origin: contract::Origin): int = 1",
+        "the envelope of a message without a sender holds the dead letters (#101)",
+    ),
 }
+
+
+def broken_copy(work: Path, text: str, replacement: str) -> Path:
+    """Writes the spec with `replacement` for `text` below `work`, where its import finds the contract."""
+    interface = work / "interface"
+    interface.mkdir(exist_ok=True)
+    shutil.copy(CONTRACT, interface)
+    copy = work / "impl" / SPEC.name
+    copy.parent.mkdir(exist_ok=True)
+    copy.write_text(SPEC.read_text().replace(text, replacement).replace("invariant contractKept =", "val contractKept ="))
+    return copy
 
 
 def violates(spec: Path) -> bool:
     env = {key: value for key, value in os.environ.items() if key != "FORCE_COLOR"}
     env["NO_COLOR"] = "1"
     result = subprocess.run(
-        [QUINT, "run", "--invariant=invariant", "--max-steps=20", "--max-samples=10000", f"--seed={SEED}", str(spec)],
+        [
+            QUINT,
+            "run",
+            f"--main={MAIN}",
+            "--invariant=invariant",
+            "--max-steps=20",
+            "--max-samples=10000",
+            f"--seed={SEED}",
+            str(spec),
+        ],
         capture_output=True,
         text=True,
         env=env,
@@ -69,8 +97,7 @@ def main() -> int:
         for name, (text, replacement, breaks) in MUTANTS.items():
             if source.count(text) != 1:
                 sys.exit(f"mutant {name}: {text!r} is not in the spec exactly once")
-            copy = Path(work) / SPEC.name
-            copy.write_text(source.replace(text, replacement))
+            copy = broken_copy(Path(work), text, replacement)
             killed = violates(copy)
             print(f"{name} ({breaks}): {'violation found' if killed else 'NOT KILLED'}")
             if not killed:

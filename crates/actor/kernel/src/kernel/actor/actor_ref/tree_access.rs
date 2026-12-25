@@ -33,37 +33,39 @@ use crate::kernel::{
 impl ActorRef {
   /// Returns this handle with `tables` recorded as the system that created it,
   /// for a handle with a system-message route, such as a function reference.
-  pub(crate) fn with_owner_tables(mut self, tables: Weak<SharedTables>) -> Self {
-    if let Endpoint::RoutedBoundary(routed) = &self.endpoint {
-      let routed = RoutedBoundary {
-        boundary: Arc::clone(&routed.boundary),
-        system_route: Arc::clone(&routed.system_route),
-        gate: routed.gate.clone(),
-        owner: Some(tables),
-        parent_key: routed.parent_key,
-        parent: routed.parent.clone(),
-        function_ref: routed.function_ref.clone(),
-      };
-      self.endpoint = Endpoint::RoutedBoundary(Arc::new(routed));
-    }
-    self
+  pub(crate) fn with_owner_tables(self, tables: Weak<SharedTables>) -> Self {
+    self.edit(|core| {
+      if let Endpoint::RoutedBoundary(routed) = &core.endpoint {
+        let routed = RoutedBoundary {
+          boundary: Arc::clone(&routed.boundary),
+          system_route: Arc::clone(&routed.system_route),
+          gate: routed.gate.clone(),
+          owner: Some(tables),
+          parent_key: routed.parent_key,
+          parent: routed.parent.clone(),
+          function_ref: routed.function_ref.clone(),
+        };
+        core.endpoint = Endpoint::RoutedBoundary(Arc::new(routed));
+      }
+    })
   }
 
   /// Attaches a per-`FunctionRef` [`FunctionRefState`] to a function reference handle.
-  pub(crate) fn with_function_ref_state(mut self, state: Arc<FunctionRefState>) -> Self {
-    if let Endpoint::RoutedBoundary(routed) = &self.endpoint {
-      let routed = RoutedBoundary {
-        boundary: Arc::clone(&routed.boundary),
-        system_route: Arc::clone(&routed.system_route),
-        gate: routed.gate.clone(),
-        owner: routed.owner.clone(),
-        parent_key: routed.parent_key,
-        parent: routed.parent.clone(),
-        function_ref: Some(state),
-      };
-      self.endpoint = Endpoint::RoutedBoundary(Arc::new(routed));
-    }
-    self
+  pub(crate) fn with_function_ref_state(self, state: Arc<FunctionRefState>) -> Self {
+    self.edit(|core| {
+      if let Endpoint::RoutedBoundary(routed) = &core.endpoint {
+        let routed = RoutedBoundary {
+          boundary: Arc::clone(&routed.boundary),
+          system_route: Arc::clone(&routed.system_route),
+          gate: routed.gate.clone(),
+          owner: routed.owner.clone(),
+          parent_key: routed.parent_key,
+          parent: routed.parent.clone(),
+          function_ref: Some(state),
+        };
+        core.endpoint = Endpoint::RoutedBoundary(Arc::new(routed));
+      }
+    })
   }
 
   /// Returns this handle with `parent` recorded as the actor that created it.
@@ -75,30 +77,33 @@ impl ActorRef {
   /// the same path. An actor with a cell records it on its mailbox, which
   /// every clone of its handle shares; a function reference records it on
   /// its route. Any other handle records nothing.
-  pub(crate) fn with_parent(mut self, parent: &ActorRef) -> Self {
-    match &self.endpoint {
-      | Endpoint::Mailbox(mailbox) => mailbox.creator.record(parent.key()),
-      | Endpoint::Routed(routed) => routed.head_mailbox().creator.record(parent.key()),
-      | Endpoint::RoutedBoundary(routed) => {
-        let routed = RoutedBoundary {
-          boundary: Arc::clone(&routed.boundary),
-          system_route: Arc::clone(&routed.system_route),
-          gate: routed.gate.clone(),
-          owner: routed.owner.clone(),
-          parent_key: Some(parent.key()),
-          parent: Some(parent.downgrade()),
-          function_ref: routed.function_ref.clone(),
-        };
-        self.endpoint = Endpoint::RoutedBoundary(Arc::new(routed));
+  pub(crate) fn with_parent(self, parent: &ActorRef) -> Self {
+    let routed = match self.endpoint() {
+      | Endpoint::Mailbox(mailbox) => {
+        mailbox.creator.record(parent.key());
+        return self;
       },
-      | Endpoint::Boundary(_) | Endpoint::GatedBoundary(_) | Endpoint::DeadLetters(_) => {},
-    }
-    self
+      | Endpoint::Routed(routed) => {
+        routed.head_mailbox().creator.record(parent.key());
+        return self;
+      },
+      | Endpoint::RoutedBoundary(routed) => RoutedBoundary {
+        boundary: Arc::clone(&routed.boundary),
+        system_route: Arc::clone(&routed.system_route),
+        gate: routed.gate.clone(),
+        owner: routed.owner.clone(),
+        parent_key: Some(parent.key()),
+        parent: Some(parent.downgrade()),
+        function_ref: routed.function_ref.clone(),
+      },
+      | Endpoint::Boundary(_) | Endpoint::GatedBoundary(_) | Endpoint::DeadLetters(_) => return self,
+    };
+    self.edit(|core| core.endpoint = Endpoint::RoutedBoundary(Arc::new(routed)))
   }
 
   /// Returns this actor's attached [`ActorNode`], when it has a mailbox.
   pub(crate) fn actor_node(&self) -> Option<&Arc<ActorNode>> {
-    match &self.endpoint {
+    match self.endpoint() {
       | Endpoint::Mailbox(mailbox) => mailbox.actor_node(),
       | Endpoint::Routed(routed) => routed.head_mailbox().actor_node(),
       | Endpoint::Boundary(_) | Endpoint::GatedBoundary(_) | Endpoint::RoutedBoundary(_) | Endpoint::DeadLetters(_) => {
@@ -109,7 +114,7 @@ impl ActorRef {
 
   /// Returns the per-parent [`ChildrenHub`] owned by this actor.
   pub(crate) fn children_hub(&self) -> Option<&Arc<ChildrenHub>> {
-    match &self.endpoint {
+    match self.endpoint() {
       | Endpoint::Mailbox(mailbox) => mailbox.actor_node().map(|node| node.children()),
       | Endpoint::Routed(routed) => routed.head_mailbox().actor_node().map(|node| node.children()),
       | Endpoint::Boundary(_) | Endpoint::GatedBoundary(_) | Endpoint::RoutedBoundary(_) | Endpoint::DeadLetters(_) => {
@@ -120,7 +125,7 @@ impl ActorRef {
 
   /// Returns the per-`FunctionRef` watch state attached to this handle, if any.
   pub(crate) fn function_ref_state(&self) -> Option<&Arc<FunctionRefState>> {
-    match &self.endpoint {
+    match self.endpoint() {
       | Endpoint::RoutedBoundary(routed) => routed.function_ref.as_ref(),
       | _ => None,
     }
@@ -139,7 +144,7 @@ impl ActorRef {
     if let Some(node) = self.actor_node() {
       return node.is_live_in_hierarchy();
     }
-    if let Endpoint::RoutedBoundary(routed) = &self.endpoint {
+    if let Endpoint::RoutedBoundary(routed) = self.endpoint() {
       if let Some(fn_state) = &routed.function_ref {
         return fn_state.is_live();
       }
@@ -151,13 +156,13 @@ impl ActorRef {
   /// the actor hierarchy, matching Pekko's `InternalActorRef.getParent`
   /// (`ActorRef.scala:387`).
   pub(crate) fn parent_if_live(&self) -> Option<ActorRef> {
-    if self.kind == ActorRefKind::RootGuardian {
+    if self.kind() == ActorRefKind::RootGuardian {
       return self.is_registered_in_tree().then(|| self.clone());
     }
     if let Some(node) = self.actor_node() {
       return node.parent().upgrade().filter(ActorRef::is_registered_in_tree);
     }
-    if let Endpoint::RoutedBoundary(routed) = &self.endpoint {
+    if let Endpoint::RoutedBoundary(routed) = self.endpoint() {
       if routed.parent_key.is_none() && !self.is_registered_in_tree() {
         return None;
       }
@@ -170,7 +175,7 @@ impl ActorRef {
   /// without checking liveness (used when removing a function reference from
   /// its parent container).
   pub(crate) fn function_ref_parent(&self) -> Option<ActorRef> {
-    match &self.endpoint {
+    match self.endpoint() {
       | Endpoint::RoutedBoundary(routed) => routed.parent.as_ref()?.upgrade(),
       | _ => None,
     }
@@ -205,7 +210,7 @@ impl ActorRef {
   /// Returns the key of the actor that created this one, when it was
   /// recorded with [`with_parent`](Self::with_parent).
   pub(crate) fn parent_key(&self) -> Option<(u64, u32)> {
-    match &self.endpoint {
+    match self.endpoint() {
       | Endpoint::Mailbox(mailbox) => mailbox.creator.get(),
       | Endpoint::Routed(routed) => routed.head_mailbox().creator.get(),
       | Endpoint::RoutedBoundary(routed) => routed.parent_key,
@@ -215,14 +220,13 @@ impl ActorRef {
 
   /// Returns this handle with `owner` recorded as the executor that created
   /// it as a function reference.
-  pub(crate) fn with_owner_executor(mut self, owner: ExecutorId) -> Self {
-    self.owner_executor = Some(owner);
-    self
+  pub(crate) fn with_owner_executor(self, owner: ExecutorId) -> Self {
+    self.edit(|core| core.identity.owner_executor = Some(owner))
   }
 
   /// Returns the identifier of the executor that created this function
   /// reference, when recorded at creation.
   pub(crate) fn owner_executor(&self) -> Option<ExecutorId> {
-    self.owner_executor
+    self.identity().owner_executor
   }
 }

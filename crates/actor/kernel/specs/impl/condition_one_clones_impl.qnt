@@ -9,11 +9,20 @@
 // 11.11.7 bounds the clones and the atomic increments (clones plus walks
 // back) of each path, and every clone is released when the section ends.
 //
+// A handle is one `Arc`, so cloning it is one increment. A message that was
+// sent without a sender holds no handle at all: whoever reads its sender names
+// the dead letters then (#101). Pekko puts `system.deadLetters` into the
+// envelope instead (`dispatch/AbstractDispatcher.scala:51`), which costs
+// nothing where no reference is counted. Whom a reader finds is the same, and
+// the contract of the message's sender says so.
+//
 // The Rust side reads the same numbers from the execution counts of the
 // clone sites (scripts/condition_one_coverage.py); this spec keeps the
 // bound as a property of the path, including the clones that a step makes
 // and releases before any test could read a strong count.
 module condition_one_clones {
+  import message_sender_rules as contract from "../interface/message_sender_contract"
+
   // Queued: the mailbox already has a run (S1 after the first send, S3).
   // Wins: the send reserves the run (testkit, S4).
   // Refused: the mailbox is closed; the sender's thread routes the message
@@ -26,25 +35,44 @@ module condition_one_clones {
   pure val walkBack: Step = { clones: 0, upgrades: 1, releases: 0 }
   pure def release(n: int): Step = { clones: 0, upgrades: 0, releases: n }
 
-  // The envelope holds the sender's handle: its path and its endpoint.
-  pure val tell: List[Step] = [clone(2)]
+  // The handles that an envelope holds.
+  pure def held(origin: contract::Origin): int = if (origin == contract::Nobody) 0 else 1
 
-  pure def steps(path: Path): List[Step] = match path {
-    | Queued => tell.concat([release(2)])
-    | Wins => tell.concat([clone(1), walkBack, release(2), release(1)])
-    | Refused => tell.concat([clone(2), release(4)])
+  // The dead letter of a refused message names a sender, so the route clones
+  // the handle of the dead letters when the envelope has none.
+  pure def steps(path: Path, origin: contract::Origin): List[Step] = match path {
+    | Queued => [clone(held(origin)), release(held(origin))]
+    | Wins => [clone(held(origin)), clone(1), walkBack, release(held(origin)), release(1)]
+    | Refused => [clone(held(origin)), clone(1), clone(1 - held(origin)), release(2)]
   }
 
-  pure def cloneBound(path: Path): int = match path {
-    | Queued => 2
+  // The step that hands the message, and with it the sender, to its reader.
+  pure def reading(path: Path): int = match path {
+    | Queued => 1
     | Wins => 3
-    | Refused => 4
+    | Refused => 2
   }
 
-  pure def atomicBound(path: Path): int = match path {
-    | Queued => 2
-    | Wins => 4
-    | Refused => 4
+  // Whom the reader finds: the handle of the envelope, or the dead letters.
+  pure def found(origin: contract::Origin): contract::Named =
+    if (held(origin) == 1) contract::TheAsker else contract::DeadLetters
+
+  pure def cloneBound(path: Path, origin: contract::Origin): int = {
+    val nobody = origin == contract::Nobody
+    match path {
+      | Queued => if (nobody) 0 else 1
+      | Wins => if (nobody) 1 else 2
+      | Refused => 2
+    }
+  }
+
+  pure def atomicBound(path: Path, origin: contract::Origin): int = {
+    val nobody = origin == contract::Nobody
+    match path {
+      | Queued => if (nobody) 0 else 1
+      | Wins => if (nobody) 2 else 3
+      | Refused => 2
+    }
   }
 
   var path: Path
@@ -53,132 +81,138 @@ module condition_one_clones {
   var upgrades: int
   var live: int
   var sections: int
+  var seen: contract::Contract
 
-  action begin(p: Path): bool = all {
+  val origin = seen.origin
+  val last = steps(path, origin).length()
+
+  action begin(p: Path, from: contract::Origin): bool = all {
     path' = p,
     pc' = 0,
     clones' = 0,
     upgrades' = 0,
     live' = 0,
+    seen' = contract::sent(contract::fresh, from),
   }
 
   action init = {
     nondet p = Set(Queued, Wins, Refused).oneOf()
-    all { begin(p), sections' = 0 }
-  }
-
-  action advance = all {
-    pc < steps(path).length(),
-    path' = path,
-    pc' = pc + 1,
-    clones' = clones + steps(path)[pc].clones,
-    upgrades' = upgrades + steps(path)[pc].upgrades,
-    live' = live + steps(path)[pc].clones - steps(path)[pc].releases,
-    sections' = sections,
+    nondet from = Set(contract::Nobody, contract::Asker).oneOf()
+    all { begin(p, from), sections' = 0 }
   }
 
   action nextSection = {
     nondet p = Set(Queued, Wins, Refused).oneOf()
-    all { pc == steps(path).length(), begin(p), sections' = sections + 1 }
+    nondet from = Set(contract::Nobody, contract::Asker).oneOf()
+    all { pc == last, begin(p, from), sections' = sections + 1 }
+  }
+
+  action advance = {
+    val taken = steps(path, origin)[pc]
+    all {
+      pc < last,
+      path' = path,
+      pc' = pc + 1,
+      clones' = clones + taken.clones,
+      upgrades' = upgrades + taken.upgrades,
+      live' = live + taken.clones - taken.releases,
+      sections' = sections,
+      seen' = if (pc == reading(path)) contract::read(seen, found(origin)) else seen,
+    }
   }
 
   action step = any { advance, nextSection }
 
+  // The first sections of the broken walks below.
+  action initQueuedFromNobody = all { begin(Queued, contract::Nobody), sections' = 0 }
+  action initQueued = all { begin(Queued, contract::Asker), sections' = 0 }
+  action initWins = all { begin(Wins, contract::Asker), sections' = 0 }
+
   // The calls of the kernel, each of which takes several steps at once
-  // (#1158). A send (`tell` with a clone of the sender) takes every step
-  // before the delivery. A delivery (a run of the mailbox) drops the
-  // envelope, and also the run when the send reserved one. A refused send
-  // ends its section inside the sending call. A test reads strong counts only
-  // between calls, so the replay of these actions compares `live` after each
-  // call, while `clones` and `upgrades` also count what a call makes and
-  // drops before it returns.
-  pure def deliverySteps(path: Path): int = match path {
+  // (#1158). A send takes every step before the delivery. A delivery (a run of
+  // the mailbox) drops the envelope, and also the run when the send reserved
+  // one. A refused send ends its section inside the sending call. A test reads
+  // strong counts only between calls, so the replay of these actions compares
+  // `live` after each call, while `clones` and `upgrades` also count what a
+  // call makes and drops before it returns.
+  pure def deliverySteps(p: Path): int = match p {
     | Queued => 1
     | Wins => 2
     | Refused => 0
   }
 
-  pure def sendSteps(path: Path): int = steps(path).length() - deliverySteps(path)
+  val sent = last - deliverySteps(path)
 
-  pure def stepsBetween(path: Path, first: int, last: int): Step =
-    steps(path).slice(first, last).foldl(
+  pure def between(all_steps: List[Step], first: int, end: int): Step =
+    all_steps.slice(first, end).foldl(
       { clones: 0, upgrades: 0, releases: 0 },
       (acc, s) => { clones: acc.clones + s.clones, upgrades: acc.upgrades + s.upgrades, releases: acc.releases + s.releases }
     )
 
-  action takeTo(target: int): bool = {
-    val taken = stepsBetween(path, pc, target)
+  // Takes the steps up to `target`, and `more` that a broken kernel would take.
+  action takeTo(target: int, more: Step): bool = {
+    val taken = between(steps(path, origin), pc, target)
     all {
       pc < target,
-      target <= steps(path).length(),
       path' = path,
       pc' = target,
-      clones' = clones + taken.clones,
-      upgrades' = upgrades + taken.upgrades,
-      live' = live + taken.clones - taken.releases,
+      clones' = clones + taken.clones + more.clones,
+      upgrades' = upgrades + taken.upgrades + more.upgrades,
+      live' = live + taken.clones - taken.releases + more.clones - more.releases,
       sections' = sections,
+      seen' = if (pc <= reading(path) and reading(path) < target) contract::read(seen, found(origin)) else seen,
     }
   }
 
-  action send = all { pc == 0, takeTo(sendSteps(path)) }
-  action deliver = all { pc == sendSteps(path), takeTo(steps(path).length()) }
+  action send = all { pc == 0, takeTo(sent, clone(0)) }
 
-  action initAs(p: Path): bool = all { begin(p), sections' = 0 }
-  action nextSectionAs(p: Path): bool = all { pc == steps(path).length(), begin(p), sections' = sections + 1 }
-  action initWins = initAs(Wins)
-  action initQueued = initAs(Queued)
-  action initRefused = initAs(Refused)
-  action nextWins = nextSectionAs(Wins)
-  action nextQueued = nextSectionAs(Queued)
-  action nextRefused = nextSectionAs(Refused)
+  action deliver = all { pc == sent, takeTo(last, clone(0)) }
 
-  val withinTheTable = clones <= cloneBound(path) and clones + upgrades <= atomicBound(path)
-  val releasedAtTheEnd = pc == steps(path).length() implies live == 0
+  action call = any { send, deliver, nextSection }
+
+  invariant contractKept = contract::contractHolds(seen)
+
+  val withinTheTable = clones <= cloneBound(path, origin) and clones + upgrades <= atomicBound(path, origin)
+  val releasedAtTheEnd = pc == last implies live == 0
   val neverNegative = live >= 0
 
-  val invariant = withinTheTable and releasedAtTheEnd and neverNegative
+  val invariant = and { contractKept, withinTheTable, releasedAtTheEnd, neverNegative }
 
-  pure def totals(path: Path): (int, int, int) =
-    steps(path).foldl((0, 0, 0), (acc, s) => (acc._1 + s.clones, acc._2 + s.upgrades, acc._3 + s.clones - s.releases))
-
-  run tableRowsTest = all {
-    assert(totals(Queued) == (2, 0, 0)),
-    assert(totals(Wins) == (3, 1, 0)),
-    assert(totals(Refused) == (4, 0, 0)),
+  pure def totals(p: Path, from: contract::Origin): (int, int, int) = {
+    val sum = between(steps(p, from), 0, steps(p, from).length())
+    (sum.clones, sum.upgrades, sum.clones - sum.releases)
   }
 
-  // The runs the kernel-source replay takes call by call.
-  run winsSectionsTest =
-    initWins
-      .then(send).expect(invariant and live == 3)
-      .then(deliver).expect(invariant and live == 0 and clones == 3 and upgrades == 1)
-      .then(nextWins)
-      .then(send).expect(invariant and live == 3)
-      .then(deliver).expect(invariant and live == 0 and sections == 1)
-
-  run queuedSectionTest =
-    initQueued
-      .then(send).expect(invariant and live == 2)
-      .then(deliver).expect(invariant and live == 0 and clones == 2)
-
-  run refusedSectionsTest =
-    initRefused
-      .then(send).expect(invariant and live == 0 and clones == 4)
-      .then(nextRefused)
-      .then(send).expect(invariant and live == 0 and sections == 1)
-
-  run everyPathTest =
-    initWins
-      .then(send)
-      .then(deliver)
-      .then(nextQueued)
-      .then(send)
-      .then(deliver)
-      .then(nextRefused)
-      .then(send).expect(invariant and live == 0 and sections == 2)
+  run tableRowsTest = all {
+    assert(totals(Queued, contract::Asker) == (1, 0, 0)),
+    assert(totals(Queued, contract::Nobody) == (0, 0, 0)),
+    assert(totals(Wins, contract::Asker) == (2, 1, 0)),
+    assert(totals(Wins, contract::Nobody) == (1, 1, 0)),
+    assert(totals(Refused, contract::Asker) == (2, 0, 0)),
+    assert(totals(Refused, contract::Nobody) == (2, 0, 0)),
+  }
 
   run winsSectionTest =
-    all { begin(Wins), sections' = 0 }
+    all { begin(Wins, contract::Asker), sections' = 0 }
       .then(5.reps(_ => advance))
-      .then(all { assert(invariant), assert(clones == 3), assert(upgrades == 1), assert(live == 0), nextSection })
+      .then(all { assert(invariant), assert(clones == 2), assert(upgrades == 1), assert(live == 0), nextSection })
+      .expect(invariant)
+}
+
+// Broken kernels. Each walk takes the broken call, which the replay has to
+// refuse.
+module condition_one_clones_mutants {
+  import condition_one_clones.*
+
+  // The kernel before #101: the envelope of a message without a sender holds
+  // the dead letters.
+  action mutantSendHoldsTheDeadLetters = all { pc == 0, takeTo(sent, clone(1)) }
+
+  // The queued envelope also holds its recipient.
+  action mutantSendHoldsTheRecipient = all { pc == 0, takeTo(sent, clone(1)) }
+
+  // The run that a winning send reserved is never dropped.
+  action mutantDeliverKeepsTheRun = all { pc == sent, takeTo(last, { clones: 0, upgrades: 0, releases: -1 }) }
+
+  action callKeepingTheRun = any { send, mutantDeliverKeepsTheRun }
 }

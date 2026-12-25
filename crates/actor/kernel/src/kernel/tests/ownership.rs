@@ -107,17 +107,12 @@ impl Actor for MailboxProbe {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Held {
   target_mailbox: usize,
-  sender_path: usize,
-  sender_endpoint: usize,
+  sender: usize,
 }
 
 impl Held {
   fn of(target: &ActorRef, sender: &ActorRef) -> Self {
-    Self {
-      target_mailbox: target.mailbox_strong_count(),
-      sender_path: sender.path_strong_count(),
-      sender_endpoint: sender.endpoint_strong_count(),
-    }
+    Self { target_mailbox: target.mailbox_strong_count(), sender: sender.handle_strong_count() }
   }
 }
 
@@ -145,15 +140,33 @@ fn s1_queued_messages_hold_only_their_sender() {
   eprintln!("condition 1, S1 ({n} messages): idle {idle:?}, queued {queued:?}, most in receive {}", probe.most());
   assert_eq!(
     queued,
-    Held {
-      target_mailbox: idle.target_mailbox + 1,
-      sender_path: idle.sender_path + n,
-      sender_endpoint: idle.sender_endpoint + n,
-    },
+    Held { target_mailbox: idle.target_mailbox + 1, sender: idle.sender + n },
     "a queued message holds its sender and not its recipient; the first send reserves one run"
   );
   assert_eq!(probe.most(), idle.target_mailbox + 1, "a run holds one handle of the mailbox while it delivers");
   assert_eq!(after, idle, "a clone leaked");
+}
+
+// A message sent without a sender names the dead letters only once the actor
+// asks for the sender (`ActorCell.scala:615-619`).
+#[test]
+fn s1_queued_messages_from_nobody_hold_no_handle() {
+  let n = messages();
+  let mut system = system("ConditionOneNoSender");
+  let probe = MailboxProbe::default();
+  let target = system.actor_of(probe.props());
+  system.run_until_idle();
+  let dead_letters = system.dead_letters();
+  let idle = Held::of(&target, &dead_letters);
+
+  for _ in 0..n {
+    target.tell(1_u32, target.no_sender());
+  }
+  let queued = Held::of(&target, &dead_letters);
+  system.run_until_idle();
+
+  assert_eq!(queued, Held { target_mailbox: idle.target_mailbox + 1, ..idle }, "a queued message shares no handle");
+  assert_eq!(Held::of(&target, &dead_letters), idle, "a clone leaked");
 }
 
 // Sends to itself while it runs, so its own send never wins the reservation.
@@ -380,6 +393,43 @@ fn refused_a_send_to_a_stopped_actor_releases_its_handles() {
   system.run_until_idle();
 
   assert_eq!(target.mailbox_strong_count(), strong_before, "a clone of the mailbox leaked");
+}
+
+// The two paths above for a message without a sender.
+#[test]
+fn testkit_a_send_from_nobody_that_wins_the_reservation_releases_its_run() {
+  let n = messages();
+  let mut system = system("ConditionOneTestkitNobody");
+  let target = system.actor_of(Props::new(|| Sink));
+  system.run_until_idle();
+  let dead_letters = system.dead_letters();
+  let idle = Held::of(&target, &dead_letters);
+
+  for _ in 0..n {
+    target.tell(1_u32, target.no_sender());
+    assert!(system.run_one());
+  }
+
+  assert_eq!(Held::of(&target, &dead_letters), idle, "a clone leaked");
+}
+
+#[test]
+fn refused_a_send_from_nobody_to_a_stopped_actor_releases_its_handles() {
+  let n = messages();
+  let setup = ActorSystemSetup::empty().and(DeadLetterSettings::new(DeadLetterLogLimit::Off, None));
+  let mut system = ActorSystem::with_setup("ConditionOneRefusedNobody", Arc::new(ChannelBoundary::new()), setup);
+  let target = system.actor_of(Props::new(|| Sink));
+  let dead_letters = system.dead_letters();
+  system.stop(&target);
+  system.run_until_idle();
+  let stopped = Held::of(&target, &dead_letters);
+
+  for _ in 0..n {
+    target.tell(1_u32, target.no_sender());
+  }
+  system.run_until_idle();
+
+  assert_eq!(Held::of(&target, &dead_letters), stopped, "a clone leaked");
 }
 
 // A refused send reaches the `/system/deadLetterListener` actor's mailbox.

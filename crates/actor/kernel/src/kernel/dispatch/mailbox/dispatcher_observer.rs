@@ -87,7 +87,7 @@ impl DispatcherObserver {
   fn report(&self, report: impl FnOnce(&dyn MessageDispatcherInterceptor, &ActorRef)) {
     if let Some((interceptor, actor)) = self.bound.get() {
       if let Some(interceptor) = interceptor.upgrade() {
-        let actor = actor.upgrade().unwrap_or_else(|| actor.identity().clone());
+        let actor = actor.upgrade().unwrap_or_else(|| actor.unreachable());
         report(interceptor.as_ref(), &actor);
       }
     }

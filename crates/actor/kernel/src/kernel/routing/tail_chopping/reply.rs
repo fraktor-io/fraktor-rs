@@ -122,6 +122,7 @@ impl ShardBoundary for TailChoppingReply {
       return;
     }
     if let Some(recipient) = recipient {
+      let sender = sender.or_dead_letters(|| self.dead_letters.clone());
       self.dead_letters.tell(DeadLetter::from_message(rejected, sender, recipient), self.dead_letters.clone());
     }
   }
