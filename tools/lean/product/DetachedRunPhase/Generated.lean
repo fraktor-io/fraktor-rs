@@ -21,7 +21,7 @@ set_option maxRecDepth 2048
 namespace fraktor_actor_kernel_domain
 
 /-- [fraktor_actor_kernel_domain::pattern::detached::poll_end::PollEnd]
-    Source: 'crates/actor/kernel-domain/src/pattern/detached/poll_end.rs', lines 21:0-28:1
+    Source: 'crates/actor/kernel-domain/src/pattern/detached/poll_end.rs', lines 22:0-29:1
     Visibility: public -/
 @[discriminant isize]
 inductive pattern.detached.poll_end.PollEnd where
