@@ -23,6 +23,7 @@ use fraktor_actor_kernel::{
     actor::{
       actor_ref::ActorRef,
       actor_system::WeakActorSystem,
+      deploy::{Deploy, Scope},
       error::ActorCreationError,
       extension::{Extension, ExtensionError},
       ClassicActorSystemProvider, Props,
@@ -35,6 +36,10 @@ use fraktor_actor_kernel::{
 
 use super::{MaterializerGuardian, StreamMaterializer, SystemMaterializerId};
 use crate::kernel::{attributes::Attributes, stage_actor::StreamSupervisor};
+
+#[cfg(test)]
+#[path = "system_materializer_test.rs"]
+mod tests;
 
 library_extension!(pub SYSTEM_MATERIALIZER => SystemMaterializerId);
 
@@ -72,17 +77,29 @@ impl SystemMaterializer {
   /// Returns [`ExtensionError`] when the system refuses to register the extension or start
   /// `/system/Materializers`.
   pub fn try_get(system: &(impl ClassicActorSystemProvider + ?Sized)) -> Result<Arc<Self>, ExtensionError> {
-    system.classic_system().downgrade().register_typed_extension_with(&SystemMaterializerId, Self::create)
+    system.classic_system().downgrade().register_extension_with(&SystemMaterializerId, Self::create)
   }
 
   pub(super) fn create(system: &WeakActorSystem) -> Result<Self, ExtensionError> {
-    let guardian_props = Props::new(MaterializerGuardian::new).with_dispatcher(INTERNAL_DISPATCHER_ID);
+    Self::create_with_attributes(system, Attributes::defaults())
+  }
+
+  fn guardian_props() -> Props {
+    let local_deploy = Deploy { scope: Scope::Local.into(), ..Deploy::default() };
+    Props::new(MaterializerGuardian::new).with_dispatcher(INTERNAL_DISPATCHER_ID).with_deploy(&local_deploy)
+  }
+
+  fn create_with_attributes(system: &WeakActorSystem, default_attributes: Attributes) -> Result<Self, ExtensionError> {
     let guardian = system
-      .system_actor_of(guardian_props, "Materializers")
+      .system_actor_of(Self::guardian_props(), "Materializers")
       .map_err(|error| ExtensionError::new("ActorCreationError", error.to_string()))?;
-    let default_attributes = Attributes::defaults();
-    let supervisor = StreamSupervisor::start_under_guardian(system, &guardian, &default_attributes)
-      .map_err(|error| ExtensionError::new("ActorCreationError", error.to_string()))?;
+    let supervisor = match StreamSupervisor::start_under_guardian(system, &guardian, &default_attributes) {
+      | Ok(supervisor) => supervisor,
+      | Err(error) => {
+        system.stop(&guardian);
+        return Err(ExtensionError::new("ActorCreationError", error.to_string()));
+      },
+    };
     let default_materializer = StreamMaterializer::from_attributes(default_attributes).with_supervisor(&supervisor);
     Ok(Self { system: system.clone(), guardian, default_materializer })
   }

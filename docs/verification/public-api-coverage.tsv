@@ -1417,7 +1417,7 @@ pub const fn fraktor_stream_kernel::kernel::materializer::MaterializerSettings::
 pub const fn fraktor_stream_kernel::kernel::materializer::StreamMaterializer::attributes(&self) -> &StreamAttributes	gap-stream-runtime
 pub const fn fraktor_stream_kernel::kernel::materializer::StreamMaterializer::default_attributes(&self) -> &Attributes	gap-stream-runtime
 pub const fn fraktor_stream_kernel::kernel::materializer::SubFusingActorMaterializer::default_attributes(&self) -> &Attributes	stream-sub-fusing-boundary
-pub const fn fraktor_stream_kernel::kernel::materializer::SystemMaterializer::materializer(&self) -> &StreamMaterializer	stream-typed-materializer
+pub const fn fraktor_stream_kernel::kernel::materializer::SystemMaterializer::materializer(&self) -> &StreamMaterializer	stream-system-materializer-guardian
 pub const fn fraktor_stream_kernel::kernel::operators::OverflowStrategy::kind(self) -> OverflowStrategyKind	gap-stream-runtime
 pub const fn fraktor_stream_kernel::kernel::operators::basic_sources_sinks::HeadOptionSink::new() -> Self	stream-basic-sources-sinks
 pub const fn fraktor_stream_kernel::kernel::operators::basic_sources_sinks::HeadSink::new() -> Self	stream-basic-sources-sinks
@@ -6434,7 +6434,7 @@ pub fn fraktor_stream_kernel::kernel::materializer::StreamMaterializer::advance_
 pub fn fraktor_stream_kernel::kernel::materializer::StreamMaterializer::create_fanout_publisher<T: Clone + Send + Sync + 'static>(&self, attrs: &Attributes) -> Result<Arc<FanoutPublisherBridge<T>>, StreamError>	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::materializer::StreamMaterializer::defaults() -> Self	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::materializer::StreamMaterializer::from_attributes(attributes: Attributes) -> Self	gap-stream-runtime
-pub fn fraktor_stream_kernel::kernel::materializer::StreamMaterializer::from_context_with_attributes(context: &mut ActorContext<'_>, default_attributes: Attributes) -> Result<Self, ActorCreationError>	stream-typed-materializer
+pub fn fraktor_stream_kernel::kernel::materializer::StreamMaterializer::from_context_with_attributes(context: &mut ActorContext<'_>, default_attributes: Attributes) -> Result<Self, ActorCreationError>	stream-system-materializer-guardian
 pub fn fraktor_stream_kernel::kernel::materializer::StreamMaterializer::is_shutdown(&self) -> bool	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::materializer::StreamMaterializer::materialize_graph<M: Send + 'static>(&self, graph: &ClosedGraph<M>) -> Result<M, StreamError>	stream-actor-graph-interpreter-driver
 pub fn fraktor_stream_kernel::kernel::materializer::StreamMaterializer::materialize_interpreter(&self, interpreter: GraphInterpreter, timers: Option<StageTimerRegistry>) -> Result<ActorRef, StreamError>	stream-actor-graph-interpreter-driver
@@ -6458,10 +6458,10 @@ pub fn fraktor_stream_kernel::kernel::materializer::SubFusingActorMaterializer::
 pub fn fraktor_stream_kernel::kernel::materializer::SubFusingActorMaterializer::supervisor(&self) -> Option<&StreamSupervisor>	stream-sub-fusing-boundary
 pub fn fraktor_stream_kernel::kernel::materializer::SubFusingActorMaterializer::with_attributes(&self, attributes: Attributes) -> Self	stream-sub-fusing-boundary
 pub fn fraktor_stream_kernel::kernel::materializer::SubFusingActorMaterializer::with_name_prefix(&self, name: &str) -> Self	stream-sub-fusing-boundary
-pub fn fraktor_stream_kernel::kernel::materializer::SystemMaterializer::create_additional_system_materializer(&self) -> Result<StreamMaterializer, ActorCreationError>	stream-typed-materializer
-pub fn fraktor_stream_kernel::kernel::materializer::SystemMaterializer::create_additional_system_materializer_with_attributes(&self, default_attributes: Attributes) -> Result<StreamMaterializer, ActorCreationError>	stream-typed-materializer
-pub fn fraktor_stream_kernel::kernel::materializer::SystemMaterializer::get(system: &(impl ClassicActorSystemProvider + ?Sized)) -> Arc<Self>	stream-typed-materializer
-pub fn fraktor_stream_kernel::kernel::materializer::SystemMaterializer::try_get(system: &(impl ClassicActorSystemProvider + ?Sized)) -> Result<Arc<Self>, ExtensionError>	stream-typed-materializer
+pub fn fraktor_stream_kernel::kernel::materializer::SystemMaterializer::create_additional_system_materializer(&self) -> Result<StreamMaterializer, ActorCreationError>	stream-system-materializer-guardian
+pub fn fraktor_stream_kernel::kernel::materializer::SystemMaterializer::create_additional_system_materializer_with_attributes(&self, default_attributes: Attributes) -> Result<StreamMaterializer, ActorCreationError>	stream-system-materializer-guardian
+pub fn fraktor_stream_kernel::kernel::materializer::SystemMaterializer::get(system: &(impl ClassicActorSystemProvider + ?Sized)) -> Arc<Self>	stream-system-materializer-guardian
+pub fn fraktor_stream_kernel::kernel::materializer::SystemMaterializer::try_get(system: &(impl ClassicActorSystemProvider + ?Sized)) -> Result<Arc<Self>, ExtensionError>	stream-system-materializer-guardian
 pub fn fraktor_stream_kernel::kernel::operators::AccumulateStage::fold(zero: Out, f: impl Fn(&Out, In) -> Out + Send + Sync + 'static) -> Self where Out: Clone + Sync	stream-linear-transform-fold
 pub fn fraktor_stream_kernel::kernel::operators::AccumulateStage::fold_while(zero: Out, keep_going: impl Fn(&Out) -> bool + Send + Sync + 'static, f: impl Fn(&Out, In) -> Out + Send + Sync + 'static) -> Self where Out: Clone + Sync	stream-linear-transform-fold
 pub fn fraktor_stream_kernel::kernel::operators::AccumulateStage::reduce(f: impl Fn(&T, T) -> T + Send + Sync + 'static) -> Self	stream-linear-transform-fold
@@ -10784,8 +10784,8 @@ pub struct fraktor_stream_kernel::kernel::materializer::StreamMaterializer	gap-s
 pub struct fraktor_stream_kernel::kernel::materializer::StreamSnapshot	stream-snapshot-collection
 pub struct fraktor_stream_kernel::kernel::materializer::StreamSnapshotsFuture	stream-snapshot-collection
 pub struct fraktor_stream_kernel::kernel::materializer::SubFusingActorMaterializer	stream-sub-fusing-boundary
-pub struct fraktor_stream_kernel::kernel::materializer::SystemMaterializer	stream-typed-materializer
-pub struct fraktor_stream_kernel::kernel::materializer::SystemMaterializerId	stream-typed-materializer
+pub struct fraktor_stream_kernel::kernel::materializer::SystemMaterializer	stream-system-materializer-guardian
+pub struct fraktor_stream_kernel::kernel::materializer::SystemMaterializerId	stream-system-materializer-guardian
 pub struct fraktor_stream_kernel::kernel::operators::AccumulateStage<In, Out>	stream-linear-transform-fold
 pub struct fraktor_stream_kernel::kernel::operators::BatchStage<In, Out>	gap-stream-runtime
 pub struct fraktor_stream_kernel::kernel::operators::BufferStage<T>	gap-stream-runtime
@@ -11252,4 +11252,4 @@ pub unsafe fn fraktor_actor_port::Runnable::from_raw(data: * const (), vtable: &
 pub unsafe fn fraktor_actor_port::sync::RawLock::release(&self)	raw-lock-take-release
 pub unsafe trait fraktor_actor_port::sync::RawLock: Send + Sync	gap-ports
 pub use fraktor_actor_kernel::kernel::actor::extension::LIBRARY_EXTENSIONS = library_extension::LIBRARY_EXTENSIONS	namespace
-pub use fraktor_stream_kernel::kernel::materializer::SYSTEM_MATERIALIZER = system_materializer::SYSTEM_MATERIALIZER	stream-typed-materializer
+pub use fraktor_stream_kernel::kernel::materializer::SYSTEM_MATERIALIZER = system_materializer::SYSTEM_MATERIALIZER	stream-system-materializer-guardian
