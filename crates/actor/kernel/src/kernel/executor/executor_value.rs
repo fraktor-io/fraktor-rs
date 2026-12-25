@@ -6888,10 +6888,12 @@ impl SharedTables {
   /// `/user` decides the failures that wait before it stops. A decider that
   /// raises another fatal error loses its own turn only: Pekko puts the mailbox
   /// of `/user` back, and its next run goes on with what waits there
-  /// (`Mailbox.scala:262-272,305-319`). Each such round has taken a failure, so
-  /// the rounds come to an end.
+  /// (`Mailbox.scala:262-272,305-319`). A failure is in front of every other
+  /// task, so a round that has taken none has not come as far as the tasks, for
+  /// example because the boundary fails. Another round would do the same.
   fn drive_fatal_end(&self) -> bool {
     loop {
+      let taken = self.manual.taken_user_failures();
       let driven = catch_unwind(|| {
         self.begin_termination();
         self.advance_end(true, false);
@@ -6906,7 +6908,7 @@ impl SharedTables {
       if self.is_terminated() {
         return false;
       }
-      if self.inner.with(|s| s.lifecycle.end().is_some()) {
+      if self.manual.taken_user_failures() == taken || self.inner.with(|s| s.lifecycle.end().is_some()) {
         return true;
       }
       self.fatal.store(false, Ordering::Release);
