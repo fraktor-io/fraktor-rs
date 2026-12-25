@@ -33,5 +33,6 @@ mod hub_contract {
   mod island;
   mod merge_hub;
   mod partition_hub;
+  mod partition_hub_mt;
   mod replay;
 }
