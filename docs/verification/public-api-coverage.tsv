@@ -872,12 +872,8 @@ pub const fn fraktor_remote_kernel::kernel::compression::PeerCompression::outbou
 pub const fn fraktor_remote_kernel::kernel::compression::PeerCompression::outbound_mut(&mut self) -> &mut OutboundCompression<T>	stored-value
 pub const fn fraktor_remote_kernel::kernel::compression::PeerCompression::peer_uid(&self) -> u64	stored-value
 pub const fn fraktor_remote_kernel::kernel::connection::ControlConnection::connection(&self) -> &OutboundConnection<M, T, S>	data-value
-pub const fn fraktor_remote_kernel::kernel::connection::ControlConnection::new(transport: T, serializer: S, magic: TcpMagic, origin_uid: u64) -> Self	data-value
-pub const fn fraktor_remote_kernel::kernel::connection::ControlConnection::with_limits(transport: T, serializer: S, magic: TcpMagic, origin_uid: u64, limits: FrameLimits) -> Self	remote-outbound-size-limit
 pub const fn fraktor_remote_kernel::kernel::connection::OutboundConnection::dropped_messages(&self) -> usize	remote-connection-serialize
-pub const fn fraktor_remote_kernel::kernel::connection::OutboundConnection::new(transport: T, serializer: S, magic: TcpMagic, stream: StreamId, origin_uid: u64) -> Self	remote-connection-transfer
 pub const fn fraktor_remote_kernel::kernel::connection::OutboundConnection::transport(&self) -> &T	stored-value
-pub const fn fraktor_remote_kernel::kernel::connection::OutboundConnection::with_limits(transport: T, serializer: S, magic: TcpMagic, stream: StreamId, origin_uid: u64, limits: FrameLimits) -> Self	remote-outbound-size-limit
 pub const fn fraktor_remote_kernel::kernel::control::ControlPayload::nested(&self, number: u32) -> ControlPayload<'_>	remote-envelope-control-fields
 pub const fn fraktor_remote_kernel::kernel::control::HandshakeReq::from(&self) -> &UniqueAddress	stored-value
 pub const fn fraktor_remote_kernel::kernel::control::HandshakeReq::new(from: UniqueAddress, to: Address) -> Self	data-value
@@ -897,6 +893,7 @@ pub const fn fraktor_remote_kernel::kernel::control_junction::OutboundControlJun
 pub const fn fraktor_remote_kernel::kernel::control_junction::OutboundControlJunction::dropped_control_count(&self) -> u64	remote-control-junction
 pub const fn fraktor_remote_kernel::kernel::control_junction::OutboundControlJunction::is_stopped(&self) -> bool	remote-control-junction
 pub const fn fraktor_remote_kernel::kernel::control_junction::OutboundControlJunction::new(max_control_buffer_size: usize) -> Self	remote-control-junction
+pub const fn fraktor_remote_kernel::kernel::envelope::EnvelopeBuffer::bytes_mut(&mut self) -> &mut Vec<u8>	remote-envelope-buffer-pool
 pub const fn fraktor_remote_kernel::kernel::envelope::EnvelopeDecoder::envelope(&self) -> Option<&InboundEnvelope>	stored-value
 pub const fn fraktor_remote_kernel::kernel::envelope::EnvelopeDecoder::new() -> Self	remote-envelope-decoder
 pub const fn fraktor_remote_kernel::kernel::envelope::EnvelopeDecoder::owns_buffer(&self) -> bool	remote-envelope-decoder
@@ -1886,6 +1883,8 @@ pub const fraktor_persistence_domain::event_sourcing::SnapshotSelectionCriteria:
 pub const fraktor_persistence_domain::journal::ReplayFilterBounds::DEFAULT: Self	data-value
 pub const fraktor_persistence_kernel::lifecycle::PersistenceConfig::DEFAULT_REPLAY_WINDOW_SIZE: NonZeroUsize	data-value
 pub const fraktor_persistence_kernel::lifecycle::PersistenceConfig::TYPED_DEFAULT_STASH_CAPACITY: NonZeroU64	persistence-stash-capacity
+pub const fraktor_remote_kernel::kernel::envelope::EnvelopeBufferPool::DEFAULT_BUFFERS: usize	data-value
+pub const fraktor_remote_kernel::kernel::envelope::EnvelopeBufferPool::DEFAULT_LARGE_BUFFERS: usize	data-value
 pub const fraktor_remote_kernel::kernel::event_log::RollingEventLog::COMMITTED: u8	remote-rolling-event-log
 pub const fraktor_remote_kernel::kernel::event_log::RollingEventLog::DIRTY: u8	remote-rolling-event-log
 pub const fraktor_remote_kernel::kernel::event_log::RollingEventLog::ENTRY_SIZE: usize	remote-rolling-event-log
@@ -5361,11 +5360,17 @@ pub fn fraktor_remote_kernel::kernel::compression::OutboundCompression::finish_i
 pub fn fraktor_remote_kernel::kernel::compression::PeerCompression::on_advertisement(&mut self, from_uid: u64, table: CompressionTable<T>, local_uid: u64) -> bool	remote-compression-runtime
 pub fn fraktor_remote_kernel::kernel::compression::PeerCompression::on_advertisement_ack(&mut self, from_uid: u64, version: TableVersion)	remote-compression-drop
 pub fn fraktor_remote_kernel::kernel::compression::PeerCompression::on_new_incarnation(&mut self, peer_uid: u64)	remote-compression-runtime
+pub fn fraktor_remote_kernel::kernel::connection::ControlConnection::new(transport: T, serializer: S, magic: TcpMagic, origin_uid: u64) -> Self	data-value
 pub fn fraktor_remote_kernel::kernel::connection::ControlConnection::send_quarantined(&mut self, notice: &Quarantined)	remote-control-wire-write
+pub fn fraktor_remote_kernel::kernel::connection::ControlConnection::with_buffer_pool(mut self, buffers: Arc<EnvelopeBufferPool>) -> Self	remote-envelope-buffer-pool
+pub fn fraktor_remote_kernel::kernel::connection::ControlConnection::with_limits(transport: T, serializer: S, magic: TcpMagic, origin_uid: u64, limits: FrameLimits) -> Self	remote-outbound-size-limit
 pub fn fraktor_remote_kernel::kernel::connection::InboundConnection::end_of_input(&mut self) -> Result<(), ConnectionError>	remote-connection-eof
 pub fn fraktor_remote_kernel::kernel::connection::InboundConnection::new(accepted: &[TcpMagic], limits: FrameLimits, serializer: S) -> Self	remote-connection-transfer
 pub fn fraktor_remote_kernel::kernel::connection::InboundConnection::receive<M, U, O, T, C>(&mut self, bytes: &[u8], association: &mut ArteryAssociation<U, O, T, C>, mut reply: impl ReplyRoute<O>, mut events: impl FnMut(InboundEvent<'_, M>)) -> Result<(), ConnectionError> where S: RemoteSerializerPort<M>, O: HandshakeOutlet<U>, T: RemoteTimerPort, C: RemoteClockPort	remote-inbound-deserialization
 pub fn fraktor_remote_kernel::kernel::connection::InboundConnection::with_default_limits(accepted: &[TcpMagic], serializer: S) -> Self	remote-connection-transfer
+pub fn fraktor_remote_kernel::kernel::connection::OutboundConnection::new(transport: T, serializer: S, magic: TcpMagic, stream: StreamId, origin_uid: u64) -> Self	remote-connection-transfer
+pub fn fraktor_remote_kernel::kernel::connection::OutboundConnection::with_buffer_pool(mut self, buffers: Arc<EnvelopeBufferPool>) -> Self	remote-envelope-buffer-pool
+pub fn fraktor_remote_kernel::kernel::connection::OutboundConnection::with_limits(transport: T, serializer: S, magic: TcpMagic, stream: StreamId, origin_uid: u64, limits: FrameLimits) -> Self	remote-outbound-size-limit
 pub fn fraktor_remote_kernel::kernel::connection::ReplyRoute::send(&mut self, outlet: &mut O, reply: HandshakeReply)	remote-connection-transfer
 pub fn fraktor_remote_kernel::kernel::connection::ReplyRoute::send_compression(&mut self, outlet: &mut O, message: &CompressionMessage)	remote-compression-wire
 pub fn fraktor_remote_kernel::kernel::control::ControlCodec::decode(envelope: &InboundEnvelope) -> Result<Option<HandshakeMessage>, EnvelopeError>	remote-connection-transfer
@@ -5401,6 +5406,12 @@ pub fn fraktor_remote_kernel::kernel::control_junction::OutboundControlJunction:
 pub fn fraktor_remote_kernel::kernel::control_junction::OutboundControlJunction::request(&mut self, count: usize) -> Vec<JunctionMessage<M>>	remote-control-junction
 pub fn fraktor_remote_kernel::kernel::control_junction::OutboundControlJunction::send_control_message(&mut self, message: M) -> OutboundControlAction<M>	remote-control-junction
 pub fn fraktor_remote_kernel::kernel::control_junction::OutboundControlJunction::stop(&mut self) -> Vec<JunctionMessage<M>>	remote-control-junction
+pub fn fraktor_remote_kernel::kernel::envelope::EnvelopeBuffer::bytes(&self) -> &[u8]	remote-envelope-buffer-pool
+pub fn fraktor_remote_kernel::kernel::envelope::EnvelopeBufferPool::acquire(&self) -> EnvelopeBuffer	remote-envelope-buffer-pool
+pub fn fraktor_remote_kernel::kernel::envelope::EnvelopeBufferPool::for_stream(stream: StreamId, limits: FrameLimits) -> Self	remote-envelope-buffer-pool
+pub fn fraktor_remote_kernel::kernel::envelope::EnvelopeBufferPool::new(maximum_payload: usize, maximum_buffers: usize) -> Self	remote-envelope-buffer-pool
+pub fn fraktor_remote_kernel::kernel::envelope::EnvelopeBufferPool::release(&self, mut buffer: EnvelopeBuffer)	remote-envelope-buffer-pool
+pub fn fraktor_remote_kernel::kernel::envelope::EnvelopeBufferPool::with_lock(maximum_payload: usize, maximum_buffers: usize, lock: Box<dyn RawLock>) -> Self	remote-envelope-buffer-pool
 pub fn fraktor_remote_kernel::kernel::envelope::EnvelopeDecoder::acquire(&mut self, buffer: Vec<u8>) -> Result<(), Vec<u8>>	remote-envelope-decoder
 pub fn fraktor_remote_kernel::kernel::envelope::EnvelopeDecoder::close(&mut self)	remote-envelope-decoder
 pub fn fraktor_remote_kernel::kernel::envelope::EnvelopeDecoder::decode(&mut self) -> Result<&mut InboundEnvelope, EnvelopeError>	remote-envelope-decoder
@@ -10373,6 +10384,8 @@ pub struct fraktor_remote_kernel::kernel::control::ProtoWriter	data-value
 pub struct fraktor_remote_kernel::kernel::control::UniqueAddress	data-value
 pub struct fraktor_remote_kernel::kernel::control_junction::InboundControlJunction	remote-control-junction
 pub struct fraktor_remote_kernel::kernel::control_junction::OutboundControlJunction<M>	remote-control-junction
+pub struct fraktor_remote_kernel::kernel::envelope::EnvelopeBuffer	remote-envelope-buffer-pool
+pub struct fraktor_remote_kernel::kernel::envelope::EnvelopeBufferPool	remote-envelope-buffer-pool
 pub struct fraktor_remote_kernel::kernel::envelope::EnvelopeDecoder	remote-envelope-decoder
 pub struct fraktor_remote_kernel::kernel::envelope::EnvelopeHeader<T = String>	data-value
 pub struct fraktor_remote_kernel::kernel::envelope::InboundEnvelope	data-value

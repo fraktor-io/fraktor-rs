@@ -18,6 +18,8 @@
 
 mod decode_result;
 mod decoder_phase;
+mod envelope_buffer;
+mod envelope_buffer_pool;
 mod envelope_decoder;
 mod envelope_error;
 mod envelope_header;
@@ -27,6 +29,8 @@ mod outbound_envelope;
 
 pub use decode_result::DecodeResult;
 pub use decoder_phase::DecoderPhase;
+pub use envelope_buffer::EnvelopeBuffer;
+pub use envelope_buffer_pool::EnvelopeBufferPool;
 pub use envelope_decoder::EnvelopeDecoder;
 pub use envelope_error::EnvelopeError;
 pub use envelope_header::EnvelopeHeader;

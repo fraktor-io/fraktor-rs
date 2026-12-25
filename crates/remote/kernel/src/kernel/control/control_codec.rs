@@ -47,12 +47,21 @@ impl ControlCodec {
   /// [`EnvelopeError::InvalidControlPayload`] when an address lacks a host or port, or
   /// [`EnvelopeError::InvalidLiteral`] when the header cannot be written.
   pub fn encode(message: &HandshakeMessage, origin_uid: u64) -> Result<Vec<u8>, EnvelopeError> {
+    let mut frame = Vec::new();
+    Self::write_handshake(message, origin_uid, &mut frame)?;
+    Ok(frame)
+  }
+
+  pub(crate) fn write_handshake(
+    message: &HandshakeMessage,
+    origin_uid: u64,
+    out: &mut Vec<u8>,
+  ) -> Result<(), EnvelopeError> {
     let (manifest, payload) = match message {
       | HandshakeMessage::Request(request) => (ControlManifest::HandshakeReq, request.encode()?),
       | HandshakeMessage::Response(response) => (ControlManifest::HandshakeRsp, response.encode()?),
     };
-    let manifest = String::from(char::from(manifest.to_byte()));
-    Self::frame(ControlManifest::ARTERY_SERIALIZER, &manifest, origin_uid, &payload)
+    Self::write_control(manifest, &payload, origin_uid, out)
   }
 
   /// The frame of a `Quarantined` control message (manifest `"a"`) sent by `origin_uid`.
@@ -62,9 +71,17 @@ impl ControlCodec {
   /// [`EnvelopeError::InvalidControlPayload`] when either address lacks a host or port, or
   /// [`EnvelopeError::InvalidLiteral`] when the header cannot be written.
   pub fn encode_quarantined(message: &Quarantined, origin_uid: u64) -> Result<Vec<u8>, EnvelopeError> {
-    let payload = message.encode()?;
-    let manifest = String::from(char::from(ControlManifest::Quarantined.to_byte()));
-    Self::frame(ControlManifest::ARTERY_SERIALIZER, &manifest, origin_uid, &payload)
+    let mut frame = Vec::new();
+    Self::write_quarantined(message, origin_uid, &mut frame)?;
+    Ok(frame)
+  }
+
+  pub(crate) fn write_quarantined(
+    message: &Quarantined,
+    origin_uid: u64,
+    out: &mut Vec<u8>,
+  ) -> Result<(), EnvelopeError> {
+    Self::write_control(ControlManifest::Quarantined, &message.encode()?, origin_uid, out)
   }
 
   /// The frame of a compression-table advertisement or its acknowledgement (manifests `"f"` to
@@ -75,6 +92,16 @@ impl ControlCodec {
   /// [`EnvelopeError::InvalidControlPayload`] when the address lacks a host or port, or
   /// [`EnvelopeError::InvalidLiteral`] when the header cannot be written.
   pub fn encode_compression(message: &CompressionMessage, origin_uid: u64) -> Result<Vec<u8>, EnvelopeError> {
+    let mut frame = Vec::new();
+    Self::write_compression(message, origin_uid, &mut frame)?;
+    Ok(frame)
+  }
+
+  pub(crate) fn write_compression(
+    message: &CompressionMessage,
+    origin_uid: u64,
+    out: &mut Vec<u8>,
+  ) -> Result<(), EnvelopeError> {
     let (manifest, payload) = match message {
       | CompressionMessage::Advertisement { kind, from, table } => {
         let manifest = match kind {
@@ -100,8 +127,18 @@ impl ControlCodec {
       },
     };
     let payload = payload.map_err(|_| EnvelopeError::InvalidControlPayload)?;
+    Self::write_control(manifest, &payload, origin_uid, out)
+  }
+
+  fn write_control(
+    manifest: ControlManifest,
+    payload: &[u8],
+    origin_uid: u64,
+    out: &mut Vec<u8>,
+  ) -> Result<(), EnvelopeError> {
     let manifest = String::from(char::from(manifest.to_byte()));
-    Self::frame(ControlManifest::ARTERY_SERIALIZER, &manifest, origin_uid, &payload)
+    let header = Self::header(ControlManifest::ARTERY_SERIALIZER, HeaderRef::Literal(manifest), origin_uid);
+    Self::write_frame(&header, payload, out)
   }
 
   /// The frame of one envelope without a sender or recipient: the frame header, the
@@ -112,7 +149,9 @@ impl ControlCodec {
   /// [`EnvelopeError::InvalidLiteral`] when the manifest is not a US-ASCII literal of at most
   /// 65535 bytes or the frame would not fit a frame length.
   pub fn frame(serializer: u32, manifest: &str, origin_uid: u64, payload: &[u8]) -> Result<Vec<u8>, EnvelopeError> {
-    Self::frame_with(&Self::header(serializer, HeaderRef::Literal(manifest), origin_uid), payload)
+    let mut frame = Vec::new();
+    Self::write_frame(&Self::header(serializer, HeaderRef::Literal(manifest), origin_uid), payload, &mut frame)?;
+    Ok(frame)
   }
 
   /// The header of an envelope without a sender or recipient that uses the empty tables.
@@ -130,18 +169,18 @@ impl ControlCodec {
     }
   }
 
-  pub(crate) fn frame_with<T: AsRef<str>>(
+  /// Appends the frame of `header` and `payload` to `out`, which must be empty.
+  pub(crate) fn write_frame<T: AsRef<str>>(
     header: &EnvelopeHeader<T>,
     payload: &[u8],
-  ) -> Result<Vec<u8>, EnvelopeError> {
-    let mut envelope = Vec::new();
-    header.encode(&mut envelope)?;
-    envelope.extend_from_slice(payload);
-    let length = u32::try_from(envelope.len()).map_err(|_| EnvelopeError::InvalidLiteral)?;
-    let mut frame = Vec::with_capacity(FrameLength::WIDTH + envelope.len());
-    frame.extend_from_slice(&FrameLength::encode_header(length));
-    frame.extend_from_slice(&envelope);
-    Ok(frame)
+    out: &mut Vec<u8>,
+  ) -> Result<(), EnvelopeError> {
+    out.extend_from_slice(&FrameLength::encode_header(0));
+    header.encode(out)?;
+    out.extend_from_slice(payload);
+    let length = u32::try_from(out.len() - FrameLength::WIDTH).map_err(|_| EnvelopeError::InvalidLiteral)?;
+    out[..FrameLength::WIDTH].copy_from_slice(&FrameLength::encode_header(length));
+    Ok(())
   }
 
   /// The handshake message of a decoded control envelope; `None` for other control messages.

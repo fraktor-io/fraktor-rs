@@ -1,0 +1,16 @@
+{
+  "spec": "crates/remote/kernel/specs/interface/remote_envelope_buffer_pool_contract.qnt",
+  "source": "crates/remote/kernel/tests/remote_envelope_buffer_pool_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-remote-kernel",
+  "role": "positive",
+  "mode": "quint-connect",
+  "negative_controls": [
+    "remote-envelope-buffer-pool-mutants"
+  ],
+  "package": "fraktor-remote-kernel",
+  "target": "remote_envelope_buffer_pool_mbt_test",
+  "test": "remote_envelope_buffer_pool_matches_quint_spec",
+  "job": "quint",
+  "step": "Remote kernel MBT"
+}

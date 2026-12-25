@@ -6001,5 +6001,16 @@
       "crates/persistence/kernel/specs/interface/persistence_classic_eventsourced_contract.qnt#invariant"
     ],
     "scope": "The pure decisions of the classic persistent actor: when it recovers or may persist, when it stashes commands, which deletions are in range, and when the internal stash is full."
+  },
+  "remote-envelope-buffer-pool": {
+    "mbt": [
+      "remote-envelope-buffer-pool"
+    ],
+    "quint": [
+      "crates/remote/kernel/specs/interface/remote_envelope_buffer_pool_contract.qnt#keepsAtMostTheMaximum",
+      "crates/remote/kernel/specs/interface/remote_envelope_buffer_pool_contract.qnt#losesNoBuffer",
+      "crates/remote/kernel/specs/interface/remote_envelope_buffer_pool_contract.qnt#sendingReuses"
+    ],
+    "scope": "Acquiring, filling, outgrowing and releasing envelope buffers, and an OutboundConnection that shares the pool and gives its buffer back after a sent and after a refused message, replayed with the allocations counted, with negative controls naming the action and the fields that differ."
   }
 }

@@ -17,13 +17,14 @@
 //! The connection of an association's control stream (`ArteryTransport.scala:750-752`,
 //! `Association.scala:333-340`).
 
+use fraktor_actor_kernel::kernel::sync::Arc;
 use fraktor_remote_kernel_domain::framing::{FrameLimits, StreamId, TcpMagic};
 use fraktor_remote_port::{RemoteSerializerPort, RemoteTransportPort};
 
 use super::OutboundConnection;
 use crate::kernel::{
   compression::CompressionMessage,
-  envelope::OutboundEnvelope,
+  envelope::{EnvelopeBufferPool, OutboundEnvelope},
   handshake::{ControlSender, HandshakeOutlet, HandshakeReply, OutboundItem},
   quarantine::Quarantined,
 };
@@ -60,16 +61,23 @@ where
   /// The control-stream connection that opens with `magic` and stamps envelopes with
   /// `origin_uid`.
   #[must_use]
-  pub const fn new(transport: T, serializer: S, magic: TcpMagic, origin_uid: u64) -> Self {
+  pub fn new(transport: T, serializer: S, magic: TcpMagic, origin_uid: u64) -> Self {
     Self::with_limits(transport, serializer, magic, origin_uid, FrameLimits::DEFAULT)
   }
 
   /// A control-stream connection using the transport's configured frame limits.
   #[must_use]
-  pub const fn with_limits(transport: T, serializer: S, magic: TcpMagic, origin_uid: u64, limits: FrameLimits) -> Self {
+  pub fn with_limits(transport: T, serializer: S, magic: TcpMagic, origin_uid: u64, limits: FrameLimits) -> Self {
     Self {
       connection: OutboundConnection::with_limits(transport, serializer, magic, StreamId::Control, origin_uid, limits),
     }
+  }
+
+  /// Takes the frame buffers from `buffers`, as [`OutboundConnection::with_buffer_pool`].
+  #[must_use]
+  pub fn with_buffer_pool(mut self, buffers: Arc<EnvelopeBufferPool>) -> Self {
+    self.connection = self.connection.with_buffer_pool(buffers);
+    self
   }
 
   /// The underlying connection.
