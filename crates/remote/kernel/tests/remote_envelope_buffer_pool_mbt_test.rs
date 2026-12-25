@@ -238,7 +238,7 @@ fn remote_envelope_buffer_pool_matches_quint_spec() {
   let expected = ["abandon", "acquire", "fill", "init", "releaseEmpty", "releaseFilled", "send"];
   let (driver, log) = drive("init", Harness::new());
   let outcome = if is_cache_mode() {
-    replay_cached(driver, "remote_envelope_buffer_pool/init")
+    replay_cached(driver, "remote_envelope_buffer_pool_contract/init")
   } else {
     run_test(driver, config("init"))
   };
@@ -258,7 +258,7 @@ fn remote_envelope_buffer_pool_rejects_each_mutant() {
     ("initLosesTheBufferOfAFailure", &["send"], &["s.idle", "s.freed"]),
   ] {
     let (driver, log) = drive(init, Harness::new());
-    let entry_id = format!("remote_envelope_buffer_pool/{init}");
+    let entry_id = format!("remote_envelope_buffer_pool_contract/{init}");
     let outcome = if is_cache_mode() { replay_cached(driver, &entry_id) } else { run_test(driver, config(init)) };
     log.assert_rejected(outcome, actions, governed);
   }

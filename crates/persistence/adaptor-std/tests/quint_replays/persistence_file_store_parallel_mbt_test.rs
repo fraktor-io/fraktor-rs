@@ -499,7 +499,7 @@ fn replay_mutant(name: &str, init_action: &str) -> Vec<Divergence> {
   let observer = ObservingDriver { inner: ParallelStoreMbt::new(), observation: Rc::clone(&observation) };
   let outcome = match ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") {
     | ReplayMode::Cache => {
-      let entry_id = format!("persistence_file_store_parallel/{init_action}");
+      let entry_id = format!("persistence_file_store_parallel_contract/{init_action}");
       ItfRunner::replay_entry(Path::new(env!("CARGO_MANIFEST_DIR")), &entry_id, observer)
     },
     | ReplayMode::Live => {
@@ -530,7 +530,7 @@ fn persistence_file_store_parallel_matches_quint_spec() {
   let outcome = match ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") {
     | ReplayMode::Cache => ItfRunner::replay_entry(
       Path::new(env!("CARGO_MANIFEST_DIR")),
-      "persistence_file_store_parallel/init",
+      "persistence_file_store_parallel_contract/init",
       ParallelStoreMbt::new(),
     ),
     | ReplayMode::Live => {

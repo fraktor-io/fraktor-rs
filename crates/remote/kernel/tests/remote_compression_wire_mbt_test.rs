@@ -697,7 +697,7 @@ fn replay(kind: TableKind, init: &str) -> (Result<()>, Log) {
   let driver = WireDriver::new(kind, log.clone());
   let outcome = match ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") {
     | ReplayMode::Cache => {
-      let entry_id = format!("remote_compression_wire/{init}");
+      let entry_id = format!("remote_compression_wire_contract/{init}");
       ItfRunner::replay_entry(Path::new(env!("CARGO_MANIFEST_DIR")), &entry_id, driver)
     },
     | ReplayMode::Live => {

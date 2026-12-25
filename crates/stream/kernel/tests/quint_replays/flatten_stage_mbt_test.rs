@@ -553,7 +553,7 @@ fn replay_run(run: &str) -> (Result<()>, SharedLog) {
   let driver = LoggedDriver::over_every_walk(FlattenDriver(Probe::new(false, 2)), &log);
   let outcome = match ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") {
     | ReplayMode::Cache => {
-      let entry_id = format!("substream_flatten_concat/{run}");
+      let entry_id = format!("substream_flatten_concat_contract/{run}");
       ItfRunner::replay_entry(Path::new(env!("CARGO_MANIFEST_DIR")), &entry_id, driver)
     },
     | ReplayMode::Live => {
@@ -600,7 +600,7 @@ fn flatten_walks_replay_on_stage() {
   let driver = LoggedDriver::over_every_walk(FlattenDriver(Probe::new(false, 2)), &log);
   let outcome = match ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") {
     | ReplayMode::Cache => {
-      ItfRunner::replay_entry(Path::new(env!("CARGO_MANIFEST_DIR")), "substream_flatten_concat/step", driver)
+      ItfRunner::replay_entry(Path::new(env!("CARGO_MANIFEST_DIR")), "substream_flatten_concat_contract/init", driver)
     },
     | ReplayMode::Live => {
       let config = Config {

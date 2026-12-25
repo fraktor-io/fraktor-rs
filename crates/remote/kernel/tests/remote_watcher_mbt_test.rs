@@ -210,8 +210,11 @@ fn config(init: &str) -> Config<RunConfig> {
 fn remote_watcher_matches_quint_spec() {
   let expected = ["answer", "expectFirstAnswer", "heartbeatTick", "init", "reap", "unwatch", "watch"];
   let (driver, log) = drive("init", Harness::new());
-  let outcome =
-    if is_cache_mode() { replay_cached(driver, "remote_watcher/init") } else { run_test(driver, config("init")) };
+  let outcome = if is_cache_mode() {
+    replay_cached(driver, "remote_watcher_contract/init")
+  } else {
+    run_test(driver, config("init"))
+  };
   assert_eq!(log.assert_followed(outcome), expected.map(str::to_owned).into());
 }
 
@@ -230,7 +233,7 @@ fn remote_watcher_rejects_each_mutant() {
     ("initTakesLateAnswers", "answer", &["rewatched"]),
   ] {
     let (driver, log) = drive(init, Harness::new());
-    let entry_id = format!("remote_watcher/{init}");
+    let entry_id = format!("remote_watcher_contract/{init}");
     let outcome = if is_cache_mode() { replay_cached(driver, &entry_id) } else { run_test(driver, config(init)) };
     log.assert_rejected(outcome, &[action], governed);
   }

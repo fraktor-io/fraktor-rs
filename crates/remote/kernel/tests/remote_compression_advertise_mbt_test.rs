@@ -568,7 +568,7 @@ fn replay(kind: TableKind, init: &str) -> (Result<()>, Log) {
   let driver = AdvertiseDriver { kind, receiver: Receiver::new(), sent: None, log: log.clone() };
   let outcome = match ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") {
     | ReplayMode::Cache => {
-      let entry_id = format!("remote_compression_advertise/{init}");
+      let entry_id = format!("remote_compression_advertise_contract/{init}");
       ItfRunner::replay_entry(Path::new(env!("CARGO_MANIFEST_DIR")), &entry_id, driver)
     },
     | ReplayMode::Live => {
