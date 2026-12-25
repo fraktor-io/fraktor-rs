@@ -549,7 +549,7 @@ fn dead_letters_of_an_ending_team(way: Way, panics: bool) -> [bool; 2] {
       },
       | Way::Unstash => {
         if let Err(refused) = Mailbox::send_first(&mailbox, vec![envelope]) {
-          mailbox.route_refused_all(Refused::from_vec(refused), &own);
+          mailbox.route_refused_all(Refused::Late(refused), &own);
         }
       },
       | Way::Startup => {

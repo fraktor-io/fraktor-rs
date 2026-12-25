@@ -78,6 +78,13 @@ mod tests;
 /// The default protocol of the address a local actor system answers on.
 const DEFAULT_LOCAL_PROTOCOL: ActorProtocol = ActorProtocol::Fraktor;
 
+/// Maximum number of manual-dispatcher tasks drained after loading extensions
+/// before marking the system initialized (#2875). Large enough to drain
+/// `Create` / `Supervise` work enqueued by library extensions such as
+/// `SystemMaterializer`, while preventing a continuously self-rescheduling
+/// extension actor from blocking `mark_initialized()`.
+const MAX_EXTENSION_STARTUP_DRAIN_STEPS: usize = 64;
+
 impl ActorSystem {
   /// Creates a running actor system with the given name, whose actors share
   /// `boundary` as the edge of their shard.
@@ -427,9 +434,10 @@ impl ActorSystem {
         return Err(error);
       }
       // Drain `Create` / `Supervise` tasks enqueued by library extensions (for example,
-      // `SystemMaterializer`'s `/system/Materializers` guardian) so manually driven systems
-      // leave no pending startup work behind.
-      self.run_until_idle();
+      // `SystemMaterializer`'s `/system/Materializers` guardian) with a fixed step bound
+      // and without firing timers so a continuously self-rescheduling or repeating-timer
+      // extension actor cannot prevent `mark_initialized()` from being reached (#2875).
+      Executor::lend(&self.executor, |executor| executor.drain_manual_ready_bounded(MAX_EXTENSION_STARTUP_DRAIN_STEPS));
     }
     self.executor.mark_initialized();
     Ok(self)

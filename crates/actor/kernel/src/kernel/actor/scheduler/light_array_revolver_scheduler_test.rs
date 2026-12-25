@@ -2038,3 +2038,170 @@ fn is_catching_up_ignores_cancelled_tasks_in_queue_and_wheel() {
     .expect("schedule second active task");
   assert!(scheduler.is_catching_up(), "new active task restores catching up");
 }
+
+/// Proves #2880: when multiple tasks are due in the SAME tick and an earlier
+/// task's `report_failure_with_cause` or `TaskHolder` destructor panics on the
+/// background driver thread, remaining unexecuted tasks in that tick are
+/// preserved in scheduler-owned state and executed by the replacement driver
+/// thread (`LightArrayRevolverScheduler.scala:307-363`).
+#[test]
+fn driver_failure_mid_tick_preserves_remaining_due_tasks_for_replacement_thread() {
+  use core::sync::atomic::AtomicUsize;
+  use fraktor_actor_port::thread::{NewThread, NoThread, ThreadFactory};
+
+  struct NumberedFactory {
+    next: Arc<AtomicUsize>,
+    max_threads: Option<usize>,
+  }
+
+  impl ThreadFactory for NumberedFactory {
+    fn new_thread(&self, task: Box<dyn FnOnce() + Send>) -> NewThread {
+      let n = self.next.fetch_add(1, Ordering::SeqCst) + 1;
+      let refuse = self.max_threads.is_some_and(|limit| n > limit);
+      NewThread::new(format!("lars-preserve-{n}"), move |name| {
+        if refuse {
+          return Err(NoThread::new("refused replacement thread".into()));
+        }
+        let thread_name = String::from(name);
+        thread::Builder::new()
+          .name(thread_name)
+          .spawn(move || {
+            let _ = catch_unwind(AssertUnwindSafe(task));
+          })
+          .map(|_| ())
+          .map_err(|_| NoThread::new("os refused".into()))
+      })
+    }
+  }
+
+  struct PanickingReportExecutor;
+  impl TaskExecutor for PanickingReportExecutor {
+    fn execute(&self, task: Box<dyn FnOnce() + Send>) {
+      task();
+    }
+    fn report_failure_with_cause(
+      &self,
+      _message: Option<&str>,
+      _cause_type: &'static str,
+      _cause: Option<Box<dyn Any + Send>>,
+    ) {
+      panic!("report failure exploded mid-tick");
+    }
+  }
+
+  struct PanickingDropTask {
+    ran: Arc<AtomicBool>,
+  }
+  impl SchedulerTask for PanickingDropTask {
+    fn run(&self) {
+      self.ran.store(true, Ordering::SeqCst);
+    }
+  }
+  impl Drop for PanickingDropTask {
+    fn drop(&mut self) {
+      assert!(!self.ran.load(Ordering::SeqCst), "task holder destructor exploded mid-tick");
+    }
+  }
+
+  // Case 1: first task panics in `report_failure_with_cause`, second task
+  // panics in `TaskHolder` drop, third task runs cleanly — all scheduled for
+  // the exact same tick delay.
+  let clock = Arc::new(RealClock { origin: Instant::now() });
+  let scheduler = Arc::new(LightArrayRevolverScheduler::new(
+    SchedulerSettings::new(Duration::from_millis(20)),
+    clock as Arc<dyn Clock>,
+  ));
+  scheduler.set_failure_catcher(Some(Arc::new(UnwindCatcher)));
+
+  let seen = Arc::new(Mutex::new(Vec::new()));
+  let (done_tx, done_rx) = mpsc::channel();
+  let done_tx = StdMutex::new(done_tx);
+
+  let s1 = Arc::clone(&seen);
+  let delay = Duration::from_millis(20);
+  scheduler
+    .schedule_once(
+      delay,
+      Arc::new(FnSchedulerTask::new(move || {
+        s1.lock().push((1_u32, String::from(thread::current().name().unwrap_or(""))));
+        panic!("boom-1");
+      })),
+      Arc::new(PanickingReportExecutor),
+    )
+    .expect("schedule first");
+
+  let drop_ran = Arc::new(AtomicBool::new(false));
+  scheduler
+    .schedule_once(
+      delay,
+      Arc::new(PanickingDropTask { ran: Arc::clone(&drop_ran) }),
+      Arc::new(InlineTaskExecutor::new()),
+    )
+    .expect("schedule second");
+
+  let s3 = Arc::clone(&seen);
+  scheduler
+    .schedule_once(
+      delay,
+      Arc::new(FnSchedulerTask::new(move || {
+        s3.lock().push((3_u32, String::from(thread::current().name().unwrap_or(""))));
+        done_tx.lock().unwrap().send(()).unwrap();
+      })),
+      Arc::new(InlineTaskExecutor::new()),
+    )
+    .expect("schedule third");
+
+  let factory = Arc::new(NumberedFactory { next: Arc::new(AtomicUsize::new(0)), max_threads: None });
+  LightArrayRevolverScheduler::start_background(&scheduler, factory, Some(&CondvarSignals)).expect("start");
+
+  done_rx
+    .recv_timeout(dilated(Duration::from_secs(5)))
+    .expect("third due task in same tick must execute on replacement thread");
+  scheduler.close();
+
+  assert!(drop_ran.load(Ordering::SeqCst), "second task in same tick must have run on replacement thread");
+  let recorded = seen.lock().clone();
+  assert_eq!(recorded.len(), 2);
+  assert_eq!(recorded[0], (1, String::from("lars-preserve-1")));
+  assert_eq!(recorded[1].0, 3);
+  assert_ne!(recorded[1].1, "lars-preserve-1", "third task must execute on a replacement thread");
+
+  // Case 2: when replacement thread cannot start, remaining due tasks from the
+  // same tick are properly discarded and the scheduler closes.
+  let clock2 = Arc::new(RealClock { origin: Instant::now() });
+  let scheduler2 = Arc::new(LightArrayRevolverScheduler::new(
+    SchedulerSettings::new(Duration::from_millis(20)),
+    clock2 as Arc<dyn Clock>,
+  ));
+  scheduler2.set_failure_catcher(Some(Arc::new(UnwindCatcher)));
+
+  let discarded = Arc::new(AtomicBool::new(false));
+  struct TrackDropTask(Arc<AtomicBool>);
+  impl Drop for TrackDropTask {
+    fn drop(&mut self) {
+      self.0.store(true, Ordering::SeqCst);
+    }
+  }
+  impl SchedulerTask for TrackDropTask {
+    fn run(&self) {
+      panic!("should be discarded, not run");
+    }
+  }
+
+  scheduler2
+    .schedule_once(delay, Arc::new(FnSchedulerTask::new(|| panic!("boom"))), Arc::new(PanickingReportExecutor))
+    .expect("schedule failing");
+  scheduler2
+    .schedule_once(delay, Arc::new(TrackDropTask(Arc::clone(&discarded))), Arc::new(InlineTaskExecutor::new()))
+    .expect("schedule same-tick sibling");
+
+  let one_shot = Arc::new(NumberedFactory { next: Arc::new(AtomicUsize::new(0)), max_threads: Some(1) });
+  LightArrayRevolverScheduler::start_background(&scheduler2, one_shot, Some(&CondvarSignals)).expect("start");
+
+  let deadline = Instant::now() + dilated(Duration::from_secs(5));
+  while !scheduler2.is_closed() && Instant::now() < deadline {
+    thread::sleep(dilated(Duration::from_millis(5)));
+  }
+  assert!(scheduler2.is_closed(), "scheduler must close when replacement thread cannot start");
+  assert!(discarded.load(Ordering::SeqCst), "remaining same-tick due task must be discarded on close");
+}

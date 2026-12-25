@@ -464,3 +464,88 @@ fn with_setup_panics_when_internal_or_default_dispatcher_alias_is_broken() {
     assert!(outcome.is_err(), "{id}: with_setup must panic on broken alias");
   }
 }
+
+/// Proves #2875: on a manually driven `ActorSystem`, an extension that starts
+/// an actor whose `pre_start` continuously reschedules itself (or schedules a
+/// repeating timer) cannot prevent `ActorSystem::with_extensions` from
+/// returning and reaching `mark_initialized()`.
+#[test]
+fn with_extensions_returns_and_marks_initialized_when_extension_actor_reschedules_itself() {
+  use core::sync::atomic::{AtomicUsize, Ordering};
+
+  use crate::kernel::actor::actor_context::ActorContext;
+  use crate::kernel::actor::extension::{Extension, ExtensionError, ExtensionId};
+  use crate::kernel::actor::scheduler::FnSchedulerTask;
+  use crate::kernel::actor::{Actor, ActorError};
+  use crate::kernel::message::Message;
+
+  struct SelfReschedulingActor {
+    ticks: Arc<AtomicUsize>,
+  }
+
+  impl Actor for SelfReschedulingActor {
+    fn pre_start(&mut self, ctx: &mut ActorContext<'_>) -> Result<(), ActorError> {
+      ctx.self_ref().tell(Message::new(1_u32), ctx.self_ref().no_sender());
+      Ok(())
+    }
+
+    fn receive(&mut self, ctx: &mut ActorContext<'_>, _message: Message) -> Result<(), ActorError> {
+      self.ticks.fetch_add(1, Ordering::SeqCst);
+      ctx.self_ref().tell(Message::new(1_u32), ctx.self_ref().no_sender());
+      Ok(())
+    }
+  }
+
+  struct RepeatingTimerActor;
+
+  impl Actor for RepeatingTimerActor {
+    fn pre_start(&mut self, ctx: &mut ActorContext<'_>) -> Result<(), ActorError> {
+      let self_ref = ctx.self_ref();
+      let _ = ctx.system().scheduler().schedule_with_fixed_delay(
+        Duration::from_millis(1),
+        Duration::from_millis(1),
+        Arc::new(FnSchedulerTask::new(move || {
+          self_ref.tell(Message::new(1_u32), self_ref.no_sender());
+        })),
+        ctx.system().default_task_executor(),
+      );
+      Ok(())
+    }
+
+    fn receive(&mut self, _ctx: &mut ActorContext<'_>, _message: Message) -> Result<(), ActorError> {
+      Ok(())
+    }
+  }
+
+  struct BusyExtension;
+  impl Extension for BusyExtension {}
+
+  struct BusyExtensionId {
+    ticks: Arc<AtomicUsize>,
+  }
+  impl ExtensionId for BusyExtensionId {
+    type Ext = BusyExtension;
+    fn create_extension(&self, system: &mut ActorSystem) -> Result<Self::Ext, ExtensionError> {
+      let ticks = Arc::clone(&self.ticks);
+      let _ = system.actor_of_named(Props::new(move || SelfReschedulingActor { ticks: Arc::clone(&ticks) }), "busy");
+      let _ = system.actor_of_named(Props::new(|| RepeatingTimerActor), "timer-loop");
+      Ok(BusyExtension)
+    }
+  }
+
+  let ticks = Arc::new(AtomicUsize::new(0));
+  let ext_id = BusyExtensionId { ticks: Arc::clone(&ticks) };
+  let startup = ExtensionStartup::new().extension(ext_id);
+
+  let system = ActorSystem::with_extensions("BoundedStartupDrain", Arc::new(ChannelBoundary::new()), startup)
+    .expect("with_extensions must return promptly despite self-rescheduling extension actor");
+
+  assert!(system.downgrade().is_initialized(), "mark_initialized() must be reached");
+  system.downgrade().assert_initialized();
+  assert!(ticks.load(Ordering::SeqCst) > 0, "bounded startup drain still ran initial actor startup work");
+  assert!(
+    ticks.load(Ordering::SeqCst) <= 64,
+    "post-extension drain must remain bounded (saw {} ticks)",
+    ticks.load(Ordering::SeqCst)
+  );
+}

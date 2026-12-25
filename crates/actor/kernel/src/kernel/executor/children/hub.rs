@@ -46,6 +46,13 @@ pub(in super::super) type RemovedChild = (ChildRecord, Option<WaitReason>, Vec<A
 pub(in super::super) type TerminatedChildRemoval =
   (ChildRecord, Option<WaitReason>, Option<SupervisorStrategy>, Vec<ActorRef>);
 
+/// Result of [`ChildrenHub::clear_on_terminate`]: detached installed children,
+/// detached function references, and deferred-drop values (parent and child
+/// supervision strategies plus any pending wait reason) that callers drop only
+/// after child teardown or handoff completes (#2895).
+pub(in super::super) type ClearedOnTerminate =
+  (Vec<ActorRef>, Vec<ActorRef>, Vec<SupervisorStrategy>, Option<WaitReason>);
+
 /// Thread-safe per-parent container of children, supervision records, and
 /// function references.
 ///
@@ -436,16 +443,28 @@ impl ChildrenHub {
     self.state.with(|state| state.is_function_ref_registration_closed())
   }
 
-  /// Marks this parent as terminated and empties all records, dropping
-  /// strategies and wait reasons outside the lock and returning any removed
-  /// installed children and function references for teardown.
-  pub(in super::super) fn clear_on_terminate(&self) -> (Vec<ActorRef>, Vec<ActorRef>) {
+  /// Marks this parent as terminated and empties all records, returning any
+  /// removed installed children and function references alongside deferred-drop
+  /// strategies and wait reasons so a panicking strategy `Drop` cannot skip
+  /// child teardown or handoff to `drain_tree_for_stop_all` (#2895).
+  pub(in super::super) fn clear_on_terminate(&self) -> ClearedOnTerminate {
     self.clear_hook_child_creation_refused();
     let (strategy, waiting, stats, function_refs) = self.state.with(ChildrenState::clear_on_terminate);
-    drop(strategy);
-    drop(waiting);
-    let children = Self::detach_leftover_children(stats);
-    (children, function_refs)
+    let mut deferred_strategies = Vec::new();
+    if let Some(strategy) = strategy {
+      deferred_strategies.push(strategy);
+    }
+    let mut children = Vec::with_capacity(stats.len());
+    for entry in stats {
+      if let Some(record) = entry.into_record() {
+        record.child.mark_left_parent();
+        children.push(record.child);
+        if let Some(spawn_strategy) = record.spawn_strategy {
+          deferred_strategies.push(spawn_strategy);
+        }
+      }
+    }
+    (children, function_refs, deferred_strategies, waiting)
   }
 
   /// Replaces this parent's strategy without checking `terminated` (for

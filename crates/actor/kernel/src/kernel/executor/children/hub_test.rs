@@ -486,3 +486,84 @@ fn starting_and_stopping_children_of_distinct_parents_takes_no_shared_parent_or_
   assert!(parent_a.children().is_empty());
   assert!(parent_b.children().is_empty());
 }
+
+/// Proves #2895: a custom guardian strategy whose last capture panics in `Drop`
+/// cannot prevent `ChildrenHub::clear_on_terminate` and `drain_tree_for_stop_all`
+/// from detaching and tearing down all children during forced shutdown.
+#[test]
+fn panicking_guardian_strategy_drop_does_not_skip_child_teardown_on_forced_shutdown() {
+  use core::sync::atomic::AtomicBool;
+  use std::panic::{catch_unwind, AssertUnwindSafe};
+
+  use crate::kernel::actor::actor_system::configuration::FatalErrorSettings;
+  use crate::kernel::actor::supervision::Directive;
+
+  struct PanicOnDrop {
+    armed: Arc<AtomicBool>,
+  }
+
+  impl Drop for PanicOnDrop {
+    fn drop(&mut self) {
+      assert!(!self.armed.load(Ordering::SeqCst), "guardian strategy drop panicked");
+    }
+  }
+
+  let armed = Arc::new(AtomicBool::new(false));
+  let guard = PanicOnDrop { armed: Arc::clone(&armed) };
+  let strategy = SupervisorStrategy::default_strategy().with_decider(move |_, _| {
+    let _keep = &guard;
+    Directive::Stop
+  });
+
+  // 1. Direct `ChildrenHub::clear_on_terminate` returns detached children
+  //    without dropping the panicking strategy.
+  let hub = Arc::new(ChildrenHub::with_strategy(&SpinLockFactory, strategy.clone()));
+  let parent_path = root_path("HubDropPanic");
+  let child_ref = handle_at(parent_path.with_child("child"));
+  hub.insert_direct(record_of(&child_ref), &SupervisorStrategy::default_strategy());
+  // Release the test's own clone so the hub holds the last strong reference.
+  drop(strategy);
+  armed.store(true, Ordering::SeqCst);
+
+  let (detached, fn_refs, deferred_strategies, deferred_waiting) = hub.clear_on_terminate();
+  assert_eq!(detached, [child_ref], "detached child must be returned before strategy drop runs");
+  assert!(fn_refs.is_empty());
+  assert_eq!(deferred_strategies.len(), 1);
+  let drop_outcome = catch_unwind(AssertUnwindSafe(move || {
+    drop(deferred_strategies);
+    drop(deferred_waiting);
+  }));
+  assert!(drop_outcome.is_err(), "dropping the deferred strategy must still trigger its panic");
+
+  // 2. Full forced shutdown (`stop_all` / `cleanup_tables_and_boundary`):
+  //    install a panicking custom guardian strategy on `/user`, spawn a child,
+  //    and verify the child's mailbox is closed before the strategy drop unwinds.
+  let armed_sys = Arc::new(AtomicBool::new(false));
+  let guard_sys = PanicOnDrop { armed: Arc::clone(&armed_sys) };
+  let guardian_strategy = SupervisorStrategy::default_strategy().with_decider(move |_, _| {
+    let _keep = &guard_sys;
+    Directive::Stop
+  });
+
+  let setup = ActorSystemSetup::empty().with_setup(FatalErrorSettings::new(false));
+  let mut system = ActorSystem::with_setup("PanickingGuardianDrop", Arc::new(ChannelBoundary::new()), setup);
+  let child = system.actor_of_named(Props::empty(), "worker").expect("worker starts");
+  system.run_until_idle();
+  let child_mailbox = Arc::clone(child.mailbox_endpoint().expect("worker mailbox"));
+
+  Executor::lend(system.executor_for_test(), |executor| {
+    executor.user_children.replace_strategy(guardian_strategy);
+  });
+  armed_sys.store(true, Ordering::SeqCst);
+
+  let stop_outcome = catch_unwind(AssertUnwindSafe(move || {
+    drop(system);
+  }));
+  assert!(stop_outcome.is_err(), "forced shutdown must propagate the panicking strategy drop");
+  assert!(
+    child_mailbox.is_closed(),
+    "child mailbox must be closed by drain_tree_for_stop_all even when guardian strategy Drop panics"
+  );
+  // Disarm after test assertion.
+  armed_sys.store(false, Ordering::SeqCst);
+}

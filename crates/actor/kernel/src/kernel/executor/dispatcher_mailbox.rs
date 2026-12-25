@@ -68,6 +68,7 @@ use crate::kernel::{
     DispatcherKind, Dispatchers, MessageDispatcher, MessageDispatcherInterceptor, RunLimits, Throughput,
     DEFAULT_DISPATCHER_ID, INTERNAL_DISPATCHER_ID,
   },
+  message::Envelope,
   sync::{Arc, LockCell},
 };
 
@@ -1042,6 +1043,18 @@ impl SharedTables {
       .with_failure_catcher(self.catcher.clone())
       .with_logger_queue(is_logger_queue)
       .with_bounded_deque(has_bounded_deque);
+    let mailbox = if is_logger_queue {
+      let weak_shared = self.inner.with(|s| s.self_shared.clone());
+      mailbox.with_late_drain_route(Arc::from(Box::new(move |envelopes: Vec<Envelope>| {
+        if let Some(shared) = weak_shared.upgrade() {
+          let log_level = shared.inner.with(|s| s.event_stream.clone()).and_then(|stream| stream.log_level());
+          let sink = shared.event_sink();
+          LoggerQueue::flush_envelopes(envelopes, log_level, sink.as_deref());
+        }
+      }) as Box<dyn Fn(Vec<Envelope>) + Send + Sync>))
+    } else {
+      mailbox
+    };
     Arc::new(mailbox)
   }
 }

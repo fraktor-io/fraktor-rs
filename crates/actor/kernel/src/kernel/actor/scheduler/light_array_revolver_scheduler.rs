@@ -18,6 +18,7 @@
 //! Apache Pekko's `LightArrayRevolverScheduler`.
 
 use alloc::boxed::Box;
+use alloc::collections::VecDeque;
 use alloc::string::String;
 use alloc::vec::Vec;
 use core::any::type_name;
@@ -72,6 +73,24 @@ impl Drop for DriverTick<'_> {
     self.inner.in_tick.store(false, Ordering::SeqCst);
     if let Some(done) = self.inner.tick_done.get() {
       done.notify();
+    }
+  }
+}
+
+/// Restores unexecuted due tasks to [`WheelState`] if `run_tasks` unwinds
+/// mid-tick (for example when `report_failure_with_cause` or a `TaskHolder`
+/// destructor panics), so a replacement driver thread executes them or
+/// `clear_all` discards them if restart fails (#2880).
+struct RestoreRemainingTasks<'a> {
+  wheel: &'a LockCell<WheelState>,
+  remaining: VecDeque<Arc<TaskHolder>>,
+}
+
+impl Drop for RestoreRemainingTasks<'_> {
+  fn drop(&mut self) {
+    if !self.remaining.is_empty() {
+      let remaining = mem::take(&mut self.remaining);
+      self.wheel.with(|wheel| wheel.push_pending_due_front(remaining));
     }
   }
 }
@@ -299,6 +318,9 @@ impl SchedulerInner {
       self.clock_nanos()
     };
     let (sleep_nanos, tasks_to_run) = self.wheel.with(|wheel| {
+      if wheel.has_pending_due() {
+        return (None, wheel.take_pending_due());
+      }
       if platform_clock {
         wheel.skip_empty_ticks(now_nanos);
       }
@@ -331,7 +353,9 @@ impl SchedulerInner {
       return;
     }
     let immediate = self.on_wheel_now(|inner, wheel, scheduled, now_nanos| {
-      if wheel.sleep_time_nanos(now_nanos) > 0 {
+      if wheel.has_pending_due() {
+        wheel.take_pending_due()
+      } else if wheel.sleep_time_nanos(now_nanos) > 0 {
         inner.queue.with(|queue| wheel.ingest_queue(queue.take_up_to(scheduled), now_nanos))
       } else {
         Vec::new()
@@ -340,28 +364,27 @@ impl SchedulerInner {
     self.run_tasks(driver, immediate);
   }
 
-  /// Runs the tasks a step took out of the wheel, outside its lock.
+  /// Runs `tasks_to_run` through each task's executor outside the wheel lock.
   ///
   /// Matches `LightArrayRevolverScheduler.TaskHolder.executeTask`
-  /// (`LightArrayRevolverScheduler.scala:403-413`): each `execute` failure is
-  /// reported to its own executor's `report_failure_with_cause` for every
-  /// driver (background or manual), so remaining tasks of the tick still run.
-  /// On a background driver, a panic in `report_failure_with_cause` (or in
-  /// dropping the holder) is caught as a driver failure so the timer thread
-  /// Runs `tasks_to_run` through each task's executor.
-  ///
-  /// When a failure escapes `execute_task_with_catcher` on a background driver
-  /// (for example a panicking `report_failure_with_cause` or `Drop`), it
-  /// unwinds out of `driver_tick` so the background driver loop logs the
-  /// failure, starts a replacement thread, and rethrows on the old thread
-  /// (`LightArrayRevolverScheduler.scala:307-329`, #2723).
+  /// (`LightArrayRevolverScheduler.scala:403-413`) and `executeBucket`
+  /// (`LightArrayRevolverScheduler.scala:344-363`): each `execute` failure is
+  /// reported to its own executor's `report_failure_with_cause`. When a
+  /// failure escapes `execute_task_with_catcher` or a `TaskHolder` destructor
+  /// panics on a background driver, [`RestoreRemainingTasks`] returns any
+  /// unexecuted remaining tasks to scheduler-owned state before unwinding so
+  /// the replacement driver thread still executes them (or `discard_all`
+  /// discards them if restart fails) (`LightArrayRevolverScheduler.scala:307-363`,
+  /// #2723, #2880).
   fn run_tasks(&self, _driver: TickDriver, tasks_to_run: Vec<Arc<TaskHolder>>) {
     if tasks_to_run.is_empty() {
       return;
     }
     let catcher = self.failure_catcher();
-    for holder in tasks_to_run {
+    let mut guard = RestoreRemainingTasks { wheel: &self.wheel, remaining: VecDeque::from(tasks_to_run) };
+    while let Some(holder) = guard.remaining.pop_front() {
       holder.execute_task_with_catcher(catcher.as_ref());
+      drop(holder);
     }
   }
 
