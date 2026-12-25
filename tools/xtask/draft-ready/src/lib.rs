@@ -17,6 +17,7 @@ use draft_ready_domain::{
     RunnerHeadroomLimit, Verdict,
   },
   queued_page::{decide_queued_page, QueuedPageDecision},
+  queued_run::{waits_for_pr_runners, QueuedRunEvent},
   review_gate::{review_gate_allows_promotion, reviewer_check_is_terminal_ok, ReviewGateInput, ReviewerCheckState},
   skip_policy::{allow_ci_success_tag_skip, allow_veil_spec_skip, CiSuccessTagKind, WorkflowOriginCounts},
 };
@@ -347,6 +348,15 @@ pub fn parse_merge_queue_depth(repo: &Value) -> Result<u32, Failure> {
   u32::try_from(total).map_err(|_| Failure::Stop("list", "mergeQueue.entries.totalCount overflow"))
 }
 
+/// A missing or unknown event is `Other`, so a change in the API never removes the limit.
+fn queued_run_event(run: &Value) -> QueuedRunEvent {
+  if run["event"] == "merge_group" {
+    QueuedRunEvent::MergeGroup
+  } else {
+    QueuedRunEvent::Other
+  }
+}
+
 pub fn count_queued_heavy_runs(body: &Value) -> Result<u32, Failure> {
   let total = body["total_count"].as_u64().ok_or(Failure::Stop("queued-runs", "invalid total_count"))?;
   let runs = body["workflow_runs"].as_array().ok_or(Failure::Stop("queued-runs", "invalid workflow_runs"))?;
@@ -363,7 +373,7 @@ pub fn count_queued_heavy_runs(body: &Value) -> Result<u32, Failure> {
     let path =
       run["path"].as_str().filter(|p| !p.is_empty()).ok_or(Failure::Stop("queued-runs", "invalid queued run path"))?;
     let normalized = path.split('@').next().unwrap_or(path);
-    if HEAVY_WORKFLOW_PATHS.contains(&normalized) {
+    if waits_for_pr_runners(HEAVY_WORKFLOW_PATHS.contains(&normalized), queued_run_event(run)) {
       heavy = heavy.checked_add(1).ok_or(Failure::Stop("queued-runs", "queued run count overflow"))?;
     }
   }
