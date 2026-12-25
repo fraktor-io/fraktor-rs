@@ -2698,6 +2698,30 @@
     ],
     "scope": "Each acknowledgement takes one from what a system owes, and the last one ends the wait for the system."
   },
+  "remote-setting-bound": {
+    "lean": [
+      "tools/lean/product/RemoteDomain/Proofs.lean#setting_bound_admits_iff"
+    ],
+    "pbt": [
+      "crates/remote/kernel/tests/artery_settings_spec.rs#refuse_each_size_out_of_its_bounds_with_the_text_of_pekko",
+      "crates/remote/kernel/tests/artery_settings_spec.rs#refuse_each_time_out_of_its_bounds_with_the_text_of_pekko"
+    ],
+    "scope": "A bound of a setting admits exactly the values that the check of ArterySettings.scala admits."
+  },
+  "remote-artery-settings": {
+    "lean": [
+      "tools/lean/product/RemoteDomain/Proofs.lean#setting_bound_admits_iff"
+    ],
+    "pbt": [
+      "crates/remote/kernel/tests/artery_settings_spec.rs#the_default_times_are_the_ones_of_the_reference_configuration",
+      "crates/remote/kernel/tests/artery_settings_spec.rs#refuse_each_size_out_of_its_bounds_with_the_text_of_pekko",
+      "crates/remote/kernel/tests/artery_settings_spec.rs#refuse_each_time_out_of_its_bounds_with_the_text_of_pekko",
+      "crates/remote/kernel/tests/artery_settings_spec.rs#accept_the_values_at_the_edge_of_their_bounds",
+      "crates/remote/kernel/tests/artery_settings_spec.rs#read_the_names_of_transports_and_sketches_in_any_case",
+      "crates/remote/kernel/tests/artery_settings_spec.rs#read_a_hostname_and_put_an_ipv6_address_in_brackets"
+    ],
+    "scope": "The settings have the defaults of reference.conf, refuse each value that Pekko refuses with the same text, and give the stages and the message router what they need."
+  },
   "remote-large-message-stream": {
     "mbt": [
       "remote-large-message-stream"

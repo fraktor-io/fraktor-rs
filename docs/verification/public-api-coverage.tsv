@@ -811,9 +811,17 @@ pub const fn fraktor_remote_kernel::kernel::artery::RestartCounter::count(&self)
 pub const fn fraktor_remote_kernel::kernel::artery::SystemUid::from_raw(uid: u64) -> Self	remote-artery-system-uid
 pub const fn fraktor_remote_kernel::kernel::artery::SystemUid::long_address_uid(self, artery_enabled: bool) -> u64	remote-artery-system-uid
 pub const fn fraktor_remote_kernel::kernel::artery::SystemUid::value(self) -> u64	remote-artery-system-uid
+pub const fn fraktor_remote_kernel::kernel::artery::artery_settings::AdvancedSettings::handshake(&self) -> HandshakeTransportSettings	remote-artery-settings
+pub const fn fraktor_remote_kernel::kernel::artery::artery_settings::AdvancedSettings::idle_shutdown(&self) -> IdleShutdownSettings	remote-artery-settings
+pub const fn fraktor_remote_kernel::kernel::artery::artery_settings::AdvancedSettings::inbound_hub_buffer_size(&self) -> usize	remote-artery-settings
+pub const fn fraktor_remote_kernel::kernel::artery::artery_settings::AdvancedSettings::values(&self) -> &AdvancedValues	stored-value
+pub const fn fraktor_remote_kernel::kernel::artery::artery_settings::AdvertisementValues::enabled(&self) -> bool	remote-artery-settings
 pub const fn fraktor_remote_kernel::kernel::artery::artery_settings::ArterySettings::advanced(&self) -> &AdvancedSettings	stored-value
-pub const fn fraktor_remote_kernel::kernel::artery::artery_settings::ArterySettings::new(advanced: AdvancedSettings) -> Self	data-value
 pub const fn fraktor_remote_kernel::kernel::artery::artery_settings::ArterySettings::protocol(&self) -> ActorProtocol	stored-value
+pub const fn fraktor_remote_kernel::kernel::artery::artery_settings::ArterySettings::values(&self) -> &ArteryValues	stored-value
+pub const fn fraktor_remote_kernel::kernel::artery::artery_settings::ArteryTransport::config_name(self) -> &'static str	stored-value
+pub const fn fraktor_remote_kernel::kernel::artery::artery_settings::CompressionValues::enabled(&self) -> bool	remote-artery-settings
+pub const fn fraktor_remote_kernel::kernel::artery::artery_settings::HeavyHitterSketch::config_name(self) -> &'static str	stored-value
 pub const fn fraktor_remote_kernel::kernel::artery::lru_bounded_cache::CacheStatistics::average_probe_distance(&self) -> f64	stored-value
 pub const fn fraktor_remote_kernel::kernel::artery::lru_bounded_cache::CacheStatistics::entries(&self) -> usize	stored-value
 pub const fn fraktor_remote_kernel::kernel::artery::lru_bounded_cache::CacheStatistics::max_probe_distance(&self) -> usize	stored-value
@@ -1217,6 +1225,7 @@ pub const fn fraktor_remote_kernel_domain::remote_watcher::WatchedNodeState::reg
 pub const fn fraktor_remote_kernel_domain::remote_watcher::WatchedNodeState::should_send_heartbeat(&self) -> bool	remote-watcher-domain
 pub const fn fraktor_remote_kernel_domain::remote_watcher::WatchedNodeState::unregister_watch(&self) -> (Self, bool)	remote-watcher-domain
 pub const fn fraktor_remote_kernel_domain::remote_watcher::WatchedNodeState::watched_count(&self) -> u32	remote-watcher-domain
+pub const fn fraktor_remote_kernel_domain::settings::SettingBound::admits(self, value: u128) -> bool	remote-setting-bound
 pub const fn fraktor_remote_kernel_domain::system_message::DeliveryPhase::accepts_offers(self) -> bool	remote-system-message-domain
 pub const fn fraktor_remote_kernel_domain::system_message::DeliveryPhase::is_running(self) -> bool	remote-system-message-domain
 pub const fn fraktor_remote_kernel_domain::system_message::DeliveryPhase::is_stopped(self) -> bool	remote-system-message-domain
@@ -2240,6 +2249,9 @@ pub enum fraktor_remote_adaptor_std::TransportKind	remote-adaptor-std-tcp
 pub enum fraktor_remote_adaptor_std::tcp::TcpTransportError	remote-adaptor-std-tcp
 pub enum fraktor_remote_adaptor_tokio::TokioTransportError	remote-adaptor-tokio-tcp
 pub enum fraktor_remote_adaptor_tokio::TokioTransportKind	remote-adaptor-tokio-tcp
+pub enum fraktor_remote_kernel::kernel::artery::artery_settings::ArteryTransport	data-value
+pub enum fraktor_remote_kernel::kernel::artery::artery_settings::HeavyHitterSketch	data-value
+pub enum fraktor_remote_kernel::kernel::artery::artery_settings::HostnameSetting	data-value
 pub enum fraktor_remote_kernel::kernel::artery::lru_bounded_cache::LruBoundedCacheError	data-value
 pub enum fraktor_remote_kernel::kernel::artery::send_queue::SendQueueError	data-value
 pub enum fraktor_remote_kernel::kernel::association::HandshakeInboundOutcome<M>	remote-association-state
@@ -2305,6 +2317,7 @@ pub enum fraktor_remote_kernel_domain::quarantine::QuarantineStreamState	data-va
 pub enum fraktor_remote_kernel_domain::quarantine::QuarantinedNoticeDecision	data-value
 pub enum fraktor_remote_kernel_domain::remote_watcher::NodeReachability	remote-watcher-domain
 pub enum fraktor_remote_kernel_domain::remote_watcher::UnreachableDecision	remote-watcher-domain
+pub enum fraktor_remote_kernel_domain::settings::SettingBound	remote-setting-bound
 pub enum fraktor_remote_kernel_domain::system_message::DeliveryPhase	remote-system-message-domain
 pub enum fraktor_remote_kernel_domain::system_message::ReplyKind	data-value
 pub enum fraktor_remote_kernel_domain::timer::FiringVerdict	remote-firing-verdict
@@ -5301,14 +5314,24 @@ pub fn fraktor_remote_kernel::kernel::artery::SystemUid::generate(hostname: &str
 pub fn fraktor_remote_kernel::kernel::artery::SystemUid::local(timestamp1: u64, now_millis: u64, now_nanos: u64) -> Self	remote-artery-system-uid
 pub fn fraktor_remote_kernel::kernel::artery::SystemUid::resolve(test_only_uid: Option<u64>, hostname: &str, port: u16, timestamp1: u64, now_millis: u64, now_nanos: u64) -> Self	remote-artery-system-uid
 pub fn fraktor_remote_kernel::kernel::artery::artery_settings::AdvancedSettings::from_tcp_magic_strings(values: &[& str]) -> Self	remote-tcp-magic-settings
+pub fn fraktor_remote_kernel::kernel::artery::artery_settings::AdvancedSettings::new(mut values: AdvancedValues) -> Result<Self, InvalidArterySetting>	remote-artery-settings
 pub fn fraktor_remote_kernel::kernel::artery::artery_settings::AdvancedSettings::tcp_magic(&self) -> TcpMagic	stored-value
 pub fn fraktor_remote_kernel::kernel::artery::artery_settings::AdvancedSettings::tcp_magic_values(&self) -> &[TcpMagic]	stored-value
 pub fn fraktor_remote_kernel::kernel::artery::artery_settings::ArterySettings::accept_protocol_names(&self) -> &[ActorProtocol]	stored-value
 pub fn fraktor_remote_kernel::kernel::artery::artery_settings::ArterySettings::accepts_protocol(&self, protocol: &str) -> bool	actor-protocol-override
+pub fn fraktor_remote_kernel::kernel::artery::artery_settings::ArterySettings::bind_hostname(&self) -> &HostnameSetting	remote-artery-settings
+pub fn fraktor_remote_kernel::kernel::artery::artery_settings::ArterySettings::bind_port(&self) -> u16	remote-artery-settings
 pub fn fraktor_remote_kernel::kernel::artery::artery_settings::ArterySettings::from_tcp_magic_strings(values: &[& str]) -> Self	remote-tcp-magic-settings
+pub fn fraktor_remote_kernel::kernel::artery::artery_settings::ArterySettings::from_values(values: ArteryValues, advanced: AdvancedSettings) -> Result<Self, InvalidArterySetting>	remote-artery-settings
+pub fn fraktor_remote_kernel::kernel::artery::artery_settings::ArterySettings::new(advanced: AdvancedSettings) -> Self	remote-artery-settings
 pub fn fraktor_remote_kernel::kernel::artery::artery_settings::ArterySettings::with_accept_protocol_name_strings(mut self, protocols: &[& str]) -> Self	actor-protocol-override
 pub fn fraktor_remote_kernel::kernel::artery::artery_settings::ArterySettings::with_accept_protocol_names(mut self, protocols: &[ActorProtocol]) -> Self	actor-protocol-override
+pub fn fraktor_remote_kernel::kernel::artery::artery_settings::ArterySettings::with_disabled_compression(mut self) -> Self	remote-artery-settings
 pub fn fraktor_remote_kernel::kernel::artery::artery_settings::ArterySettings::with_protocol(mut self, protocol: ActorProtocol) -> Self	actor-protocol-override
+pub fn fraktor_remote_kernel::kernel::artery::artery_settings::ArteryTransport::from_setting(name: &str) -> Result<Self, InvalidArterySetting>	remote-artery-settings
+pub fn fraktor_remote_kernel::kernel::artery::artery_settings::HeavyHitterSketch::from_setting(name: &str) -> Result<Self, InvalidArterySetting>	remote-artery-settings
+pub fn fraktor_remote_kernel::kernel::artery::artery_settings::HostnameSetting::from_setting(value: &str) -> Self	remote-artery-settings
+pub fn fraktor_remote_kernel::kernel::artery::artery_settings::HostnameSetting::resolve<'a>(&'a self, address: &'a str, name: &'a str) -> &'a str	remote-artery-settings
 pub fn fraktor_remote_kernel::kernel::artery::lru_bounded_cache::LruBoundedCache::get(&self, key: &K) -> Option<&V>	remote-artery-lru-bounded-cache
 pub fn fraktor_remote_kernel::kernel::artery::lru_bounded_cache::LruBoundedCache::get_or_compute(&mut self, key: K) -> V	remote-artery-lru-bounded-cache
 pub fn fraktor_remote_kernel::kernel::artery::lru_bounded_cache::LruBoundedCache::new(capacity: usize, evict_age_threshold: usize, policy: P) -> Result<Self, LruBoundedCacheError>	remote-artery-lru-bounded-cache
@@ -5541,6 +5564,7 @@ pub fn fraktor_remote_kernel::kernel::large_message::LargeMessageRouter::enqueue
 pub fn fraktor_remote_kernel::kernel::large_message::LargeMessageRouter::enqueue_control(&mut self, payload_len: usize, message: M) -> Result<StreamLaneDecision, Box<LargeMessageError>>	remote-unified-association
 pub fn fraktor_remote_kernel::kernel::large_message::LargeMessageRouter::enqueue_for_decision(&mut self, decision: StreamLaneDecision, payload_len: usize, message: M) -> Result<StreamLaneDecision, Box<LargeMessageError>>	remote-large-message-stream
 pub fn fraktor_remote_kernel::kernel::large_message::LargeMessageRouter::evaluate_route(&self, kind: OutboundMessageKind, is_quarantined: bool, path: &str, lane_hash: u64) -> OutboundSendDecision	remote-unified-association
+pub fn fraktor_remote_kernel::kernel::large_message::LargeMessageRouter::from_settings(settings: &ArterySettings) -> Result<Self, Box<LargeMessageError>>	remote-artery-settings
 pub fn fraktor_remote_kernel::kernel::large_message::LargeMessageRouter::new(large_destinations: Vec<String>, outbound_lanes: usize, maximum_frame_size: usize, maximum_large_frame_size: usize) -> Result<Self, Box<LargeMessageError>>	remote-large-message-stream
 pub fn fraktor_remote_kernel::kernel::large_message::LargeMessageRouter::pending_control(&self) -> usize	remote-unified-association
 pub fn fraktor_remote_kernel::kernel::large_message::LargeMessageRouter::pending_large(&self) -> usize	remote-large-message-stream
@@ -8630,6 +8654,79 @@ pub fraktor_remote_adaptor_tokio::TokioTransportKind::ArteryTcp	remote-adaptor-t
 pub fraktor_remote_adaptor_tokio::TokioTransportKind::ArteryTlsTcp	remote-adaptor-tokio-tcp
 pub fraktor_remote_adaptor_tokio::TokioTransportKind::ClassicNettySsl	remote-adaptor-tokio-tcp
 pub fraktor_remote_adaptor_tokio::TokioTransportKind::ClassicNettyTcp	remote-adaptor-tokio-tcp
+pub fraktor_remote_kernel::kernel::artery::artery_settings::AdvancedValues::aeron: AeronValues	data-value
+pub fraktor_remote_kernel::kernel::artery::artery_settings::AdvancedValues::buffer_pool_size: usize	data-value
+pub fraktor_remote_kernel::kernel::artery::artery_settings::AdvancedValues::compression: CompressionValues	data-value
+pub fraktor_remote_kernel::kernel::artery::artery_settings::AdvancedValues::control_stream_dispatcher: String	data-value
+pub fraktor_remote_kernel::kernel::artery::artery_settings::AdvancedValues::death_watch_notification_flush_timeout: Option<Duration>	data-value
+pub fraktor_remote_kernel::kernel::artery::artery_settings::AdvancedValues::dispatcher: String	data-value
+pub fraktor_remote_kernel::kernel::artery::artery_settings::AdvancedValues::give_up_system_message_after: Duration	data-value
+pub fraktor_remote_kernel::kernel::artery::artery_settings::AdvancedValues::handshake_retry_interval: Duration	data-value
+pub fraktor_remote_kernel::kernel::artery::artery_settings::AdvancedValues::handshake_timeout: Duration	data-value
+pub fraktor_remote_kernel::kernel::artery::artery_settings::AdvancedValues::inbound_lanes: usize	data-value
+pub fraktor_remote_kernel::kernel::artery::artery_settings::AdvancedValues::inbound_max_restarts: u32	data-value
+pub fraktor_remote_kernel::kernel::artery::artery_settings::AdvancedValues::inbound_restart_timeout: Duration	data-value
+pub fraktor_remote_kernel::kernel::artery::artery_settings::AdvancedValues::inject_handshake_interval: Duration	data-value
+pub fraktor_remote_kernel::kernel::artery::artery_settings::AdvancedValues::large_buffer_pool_size: usize	data-value
+pub fraktor_remote_kernel::kernel::artery::artery_settings::AdvancedValues::maximum_frame_size: usize	data-value
+pub fraktor_remote_kernel::kernel::artery::artery_settings::AdvancedValues::maximum_large_frame_size: usize	data-value
+pub fraktor_remote_kernel::kernel::artery::artery_settings::AdvancedValues::outbound_control_queue_size: usize	data-value
+pub fraktor_remote_kernel::kernel::artery::artery_settings::AdvancedValues::outbound_lanes: usize	data-value
+pub fraktor_remote_kernel::kernel::artery::artery_settings::AdvancedValues::outbound_large_message_queue_size: usize	data-value
+pub fraktor_remote_kernel::kernel::artery::artery_settings::AdvancedValues::outbound_max_restarts: u32	data-value
+pub fraktor_remote_kernel::kernel::artery::artery_settings::AdvancedValues::outbound_message_queue_size: usize	data-value
+pub fraktor_remote_kernel::kernel::artery::artery_settings::AdvancedValues::outbound_restart_backoff: Duration	data-value
+pub fraktor_remote_kernel::kernel::artery::artery_settings::AdvancedValues::outbound_restart_timeout: Duration	data-value
+pub fraktor_remote_kernel::kernel::artery::artery_settings::AdvancedValues::quarantine_idle_outbound_after: Duration	data-value
+pub fraktor_remote_kernel::kernel::artery::artery_settings::AdvancedValues::remove_quarantined_association_after: Duration	data-value
+pub fraktor_remote_kernel::kernel::artery::artery_settings::AdvancedValues::shutdown_flush_timeout: Duration	data-value
+pub fraktor_remote_kernel::kernel::artery::artery_settings::AdvancedValues::shutdown_streams_timeout: Duration	data-value
+pub fraktor_remote_kernel::kernel::artery::artery_settings::AdvancedValues::stop_idle_outbound_after: Duration	data-value
+pub fraktor_remote_kernel::kernel::artery::artery_settings::AdvancedValues::stop_quarantined_after_idle: Duration	data-value
+pub fraktor_remote_kernel::kernel::artery::artery_settings::AdvancedValues::system_message_buffer_size: usize	data-value
+pub fraktor_remote_kernel::kernel::artery::artery_settings::AdvancedValues::system_message_resend_interval: Duration	data-value
+pub fraktor_remote_kernel::kernel::artery::artery_settings::AdvancedValues::tcp: TcpValues	data-value
+pub fraktor_remote_kernel::kernel::artery::artery_settings::AdvancedValues::tcp_magic: Vec<String>	data-value
+pub fraktor_remote_kernel::kernel::artery::artery_settings::AdvancedValues::test_mode: bool	data-value
+pub fraktor_remote_kernel::kernel::artery::artery_settings::AdvertisementValues::advertisement_interval: Duration	data-value
+pub fraktor_remote_kernel::kernel::artery::artery_settings::AdvertisementValues::max: Option<usize>	data-value
+pub fraktor_remote_kernel::kernel::artery::artery_settings::AeronValues::aeron_directory: String	data-value
+pub fraktor_remote_kernel::kernel::artery::artery_settings::AeronValues::client_liveness_timeout: Duration	data-value
+pub fraktor_remote_kernel::kernel::artery::artery_settings::AeronValues::delete_aeron_directory: bool	data-value
+pub fraktor_remote_kernel::kernel::artery::artery_settings::AeronValues::driver_timeout: Duration	data-value
+pub fraktor_remote_kernel::kernel::artery::artery_settings::AeronValues::embedded_media_driver: bool	data-value
+pub fraktor_remote_kernel::kernel::artery::artery_settings::AeronValues::give_up_message_after: Duration	data-value
+pub fraktor_remote_kernel::kernel::artery::artery_settings::AeronValues::idle_cpu_level: u32	data-value
+pub fraktor_remote_kernel::kernel::artery::artery_settings::AeronValues::image_liveness_timeout: Duration	data-value
+pub fraktor_remote_kernel::kernel::artery::artery_settings::AeronValues::log_aeron_counters: bool	data-value
+pub fraktor_remote_kernel::kernel::artery::artery_settings::AeronValues::publication_unblock_timeout: Duration	data-value
+pub fraktor_remote_kernel::kernel::artery::artery_settings::ArteryTransport::AeronUdp	data-value
+pub fraktor_remote_kernel::kernel::artery::artery_settings::ArteryTransport::Tcp	data-value
+pub fraktor_remote_kernel::kernel::artery::artery_settings::ArteryTransport::TlsTcp	data-value
+pub fraktor_remote_kernel::kernel::artery::artery_settings::ArteryValues::bind_hostname: Option<HostnameSetting>	data-value
+pub fraktor_remote_kernel::kernel::artery::artery_settings::ArteryValues::bind_port: Option<u16>	data-value
+pub fraktor_remote_kernel::kernel::artery::artery_settings::ArteryValues::bind_timeout: Duration	data-value
+pub fraktor_remote_kernel::kernel::artery::artery_settings::ArteryValues::canonical_hostname: HostnameSetting	data-value
+pub fraktor_remote_kernel::kernel::artery::artery_settings::ArteryValues::canonical_port: u16	data-value
+pub fraktor_remote_kernel::kernel::artery::artery_settings::ArteryValues::enabled: bool	data-value
+pub fraktor_remote_kernel::kernel::artery::artery_settings::ArteryValues::large_message_destinations: Vec<String>	data-value
+pub fraktor_remote_kernel::kernel::artery::artery_settings::ArteryValues::log_frame_size_exceeding: Option<usize>	data-value
+pub fraktor_remote_kernel::kernel::artery::artery_settings::ArteryValues::log_received_messages: bool	data-value
+pub fraktor_remote_kernel::kernel::artery::artery_settings::ArteryValues::log_sent_messages: bool	data-value
+pub fraktor_remote_kernel::kernel::artery::artery_settings::ArteryValues::propagate_harmless_quarantine_events: bool	data-value
+pub fraktor_remote_kernel::kernel::artery::artery_settings::ArteryValues::transport: ArteryTransport	data-value
+pub fraktor_remote_kernel::kernel::artery::artery_settings::ArteryValues::trusted_selection_paths: BTreeSet<String>	data-value
+pub fraktor_remote_kernel::kernel::artery::artery_settings::ArteryValues::untrusted_mode: bool	data-value
+pub fraktor_remote_kernel::kernel::artery::artery_settings::CompressionValues::actor_refs: AdvertisementValues	data-value
+pub fraktor_remote_kernel::kernel::artery::artery_settings::CompressionValues::frequency_sketch: HeavyHitterSketch	data-value
+pub fraktor_remote_kernel::kernel::artery::artery_settings::CompressionValues::manifests: AdvertisementValues	data-value
+pub fraktor_remote_kernel::kernel::artery::artery_settings::HeavyHitterSketch::CountMin	data-value
+pub fraktor_remote_kernel::kernel::artery::artery_settings::HeavyHitterSketch::Fast	data-value
+pub fraktor_remote_kernel::kernel::artery::artery_settings::HostnameSetting::Given(String)	data-value
+pub fraktor_remote_kernel::kernel::artery::artery_settings::HostnameSetting::HostAddress	data-value
+pub fraktor_remote_kernel::kernel::artery::artery_settings::HostnameSetting::HostName	data-value
+pub fraktor_remote_kernel::kernel::artery::artery_settings::TcpValues::connection_timeout: Duration	data-value
+pub fraktor_remote_kernel::kernel::artery::artery_settings::TcpValues::outbound_client_hostname: Option<String>	data-value
 pub fraktor_remote_kernel::kernel::artery::lru_bounded_cache::LruBoundedCacheError::InvalidAgeThreshold	data-value
 pub fraktor_remote_kernel::kernel::artery::lru_bounded_cache::LruBoundedCacheError::NonPowerOfTwoCapacity	data-value
 pub fraktor_remote_kernel::kernel::artery::lru_bounded_cache::LruBoundedCacheError::ZeroCapacity	data-value
@@ -8899,6 +8996,10 @@ pub fraktor_remote_kernel_domain::remote_watcher::NodeReachability::Unreachable	
 pub fraktor_remote_kernel_domain::remote_watcher::UnreachableDecision::AlreadyUnreachable	remote-watcher-domain
 pub fraktor_remote_kernel_domain::remote_watcher::UnreachableDecision::EmitAddressTerminated { trigger_quarantine: bool }	remote-watcher-domain
 pub fraktor_remote_kernel_domain::remote_watcher::UnreachableDecision::IgnoredUnwatched	remote-watcher-domain
+pub fraktor_remote_kernel_domain::settings::SettingBound::AtLeast(u128)	data-value
+pub fraktor_remote_kernel_domain::settings::SettingBound::LessThan(u128)	data-value
+pub fraktor_remote_kernel_domain::settings::SettingBound::MoreThan(u128)	data-value
+pub fraktor_remote_kernel_domain::settings::SettingBound::Within(u128, u128)	data-value
 pub fraktor_remote_kernel_domain::system_message::DeliveryPhase::Draining	remote-system-message-domain
 pub fraktor_remote_kernel_domain::system_message::DeliveryPhase::Open	remote-system-message-domain
 pub fraktor_remote_kernel_domain::system_message::DeliveryPhase::Stopped	remote-system-message-domain
@@ -9676,6 +9777,7 @@ pub mod fraktor_remote_kernel_domain::handshake	namespace
 pub mod fraktor_remote_kernel_domain::instrument_metadata	data-value
 pub mod fraktor_remote_kernel_domain::quarantine	namespace
 pub mod fraktor_remote_kernel_domain::remote_watcher	namespace
+pub mod fraktor_remote_kernel_domain::settings	namespace
 pub mod fraktor_remote_kernel_domain::system_message	namespace
 pub mod fraktor_remote_kernel_domain::timer	namespace
 pub mod fraktor_stream::dsl	namespace
@@ -10414,7 +10516,14 @@ pub struct fraktor_remote_kernel::kernel::artery::ImmutableLongMap<V>	remote-art
 pub struct fraktor_remote_kernel::kernel::artery::RestartCounter<C: RemoteClockPort>	remote-restart-counter
 pub struct fraktor_remote_kernel::kernel::artery::SystemUid	remote-artery-system-uid
 pub struct fraktor_remote_kernel::kernel::artery::artery_settings::AdvancedSettings	remote-tcp-magic-settings
+pub struct fraktor_remote_kernel::kernel::artery::artery_settings::AdvancedValues	data-value
+pub struct fraktor_remote_kernel::kernel::artery::artery_settings::AdvertisementValues	data-value
+pub struct fraktor_remote_kernel::kernel::artery::artery_settings::AeronValues	data-value
 pub struct fraktor_remote_kernel::kernel::artery::artery_settings::ArterySettings	data-value
+pub struct fraktor_remote_kernel::kernel::artery::artery_settings::ArteryValues	data-value
+pub struct fraktor_remote_kernel::kernel::artery::artery_settings::CompressionValues	data-value
+pub struct fraktor_remote_kernel::kernel::artery::artery_settings::InvalidArterySetting	data-value
+pub struct fraktor_remote_kernel::kernel::artery::artery_settings::TcpValues	data-value
 pub struct fraktor_remote_kernel::kernel::artery::lru_bounded_cache::CacheStatistics	data-value
 pub struct fraktor_remote_kernel::kernel::artery::lru_bounded_cache::LruBoundedCache<K, V, P>	remote-artery-lru-bounded-cache
 pub struct fraktor_remote_kernel::kernel::artery::send_queue::SendQueue<T>	remote-artery-send-queue

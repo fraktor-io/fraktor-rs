@@ -30,6 +30,7 @@ use fraktor_actor_kernel::kernel::collections::wildcard_index::WildcardIndex;
 use fraktor_remote_kernel_domain::association_state::{OutboundMessageKind, OutboundSendDecision};
 
 use super::{LargeMessageError, StreamLaneDecision};
+use crate::kernel::artery::artery_settings::ArterySettings;
 
 #[cfg(test)]
 #[path = "large_message_router_test.rs"]
@@ -128,6 +129,21 @@ impl<M> LargeMessageRouter<M> {
       large_queue: VecDeque::new(),
       ordinary_queues,
     })
+  }
+
+  /// Creates the router that the Artery settings describe. Without a large-message destination there
+  /// is no large stream (`ArteryTransport.largeMessageChannelEnabled`).
+  ///
+  /// # Errors
+  ///
+  /// Returns [`LargeMessageError::InvalidDestination`] when a segment other than `**` itself ends with
+  /// `**`.
+  pub fn from_settings(settings: &ArterySettings) -> Result<Self, Box<LargeMessageError>> {
+    let destinations = settings.values().large_message_destinations.clone();
+    let has_large_stream = !destinations.is_empty();
+    let advanced = settings.advanced().values();
+    Self::new(destinations, advanced.outbound_lanes, advanced.maximum_frame_size, advanced.maximum_large_frame_size)
+      .map(|router| router.with_large_channel_enabled(has_large_stream))
   }
 
   /// Configures priority message destination patterns routed onto the control stream
