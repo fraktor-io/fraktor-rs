@@ -77,13 +77,22 @@ fn parse_args(args: &[String]) -> Result<CliOptions, String> {
   Ok(CliOptions { repo: repo.trim().to_owned(), mode, stage, now_override, json_output })
 }
 
-fn run_with_runner(opts: &CliOptions, run: &mut dyn Runner) -> Result<(String, serde_json::Value), String> {
+struct Report {
+  text: String,
+  json: serde_json::Value,
+  /// Reasons why PRs were left out. The run still ends with an error, so that they stay visible.
+  unread: Vec<String>,
+}
+
+fn run_with_runner(opts: &CliOptions, run: &mut dyn Runner) -> Result<Report, String> {
   let read_now = match opts.now_override {
     | Some(ts) => ts,
     | None => now_unix_secs()?,
   };
   let line = read_line(run, &opts.repo, opts.stage, read_now)?;
-  let decision = decide(&line.pulls, &line.queued_outside, opts.stage);
+  let mut decision = decide(&line.pulls, &line.queued_outside, opts.stage);
+  let unread = line.unread_notes();
+  decision.waits.extend(unread.iter().cloned());
   if opts.mode == Mode::Act {
     apply(run, &opts.repo, opts.mode, opts.stage, &line, &decision.actions)?;
   }
@@ -95,7 +104,7 @@ fn run_with_runner(opts: &CliOptions, run: &mut dyn Runner) -> Result<(String, s
   let files = armed_files(run, &opts.repo, &line.pulls, &decision)?;
   let shared = overlaps(&files);
   let text = summary(opts.mode, opts.stage, &now_str, &line.pulls, &decision, &shared);
-  let report = json!({
+  let json = json!({
     "mode": if opts.mode == Mode::Act { "act" } else { "shadow" },
     "stage": if opts.stage == Stage::Serial { 1 } else { 2 },
     "now": now_str,
@@ -113,15 +122,15 @@ fn run_with_runner(opts: &CliOptions, run: &mut dyn Runner) -> Result<(String, s
       "paths": paths,
     })).collect::<Vec<_>>(),
   });
-  Ok((text, report))
+  Ok(Report { text, json, unread })
 }
 
 pub fn execute(args: &[String]) -> Result<(), String> {
   let opts = parse_args(args)?;
   let mut runner = RetryingRunner::new(GhRunner::new());
-  let (text, report) = run_with_runner(&opts, &mut runner)?;
+  let Report { text, json, unread } = run_with_runner(&opts, &mut runner)?;
   if opts.json_output {
-    println!("{report}");
+    println!("{json}");
   } else {
     print!("{text}");
   }
@@ -131,6 +140,9 @@ pub fn execute(args: &[String]) -> Result<(), String> {
         OpenOptions::new().create(true).append(true).open(&summary_path).map_err(|e| format!("{summary_path}: {e}"))?;
       out.write_all(text.as_bytes()).map_err(|e| format!("{summary_path}: {e}"))?;
     }
+  }
+  if !unread.is_empty() {
+    return Err(unread.join("; "));
   }
   Ok(())
 }

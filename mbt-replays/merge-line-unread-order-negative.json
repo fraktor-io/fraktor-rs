@@ -1,0 +1,14 @@
+{
+  "spec": "tools/xtask/specs/merge_line_unread.qnt",
+  "source": "tools/xtask/xtask/tests/merge_line/unread.rs",
+  "layer": "runtime",
+  "target_crate": "xtask",
+  "role": "negative",
+  "mode": "quint-connect",
+  "negative_controls": [],
+  "manifest": "tools/xtask/Cargo.toml",
+  "target": "merge_line_mbt",
+  "test": "unread::leaving_a_pull_request_out_in_stage_one_breaks_the_order",
+  "job": "check",
+  "step": "Workflow replays"
+}

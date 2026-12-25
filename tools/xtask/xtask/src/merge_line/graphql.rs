@@ -508,54 +508,82 @@ fn complete_connection(
   Ok(count)
 }
 
-type DetailsSnapshot = (Map<String, Value>, BTreeMap<u64, SnapshotEvidence>);
-
-pub(crate) fn read_details(
+/// Reads the first page of every listed PR in one request. A failure here is a failure of the pass.
+fn read_details(
   run: &mut dyn Runner,
   repo: &str,
   heads: &BTreeMap<u64, String>,
-) -> Result<DetailsSnapshot, String> {
+) -> Result<Map<String, Value>, String> {
   let pr_fields = format!("{PR_FIELDS_PREFIX}{THREAD_FIELDS}{CHECK_FIELDS}");
   let fields =
     heads.keys().map(|n| format!("p{n}:pullRequest(number:{n}){{{pr_fields}}}")).collect::<Vec<_>>().join(" ");
   let (owner, name) = split_repo(repo)?;
-  let raw_val = fetch_details(run, owner, name, &fields, None)?;
-  let mut raw = raw_val.as_object().cloned().ok_or("incomplete GraphQL response")?;
-  let mut evidence_map = BTreeMap::new();
-  for (&n, head) in heads {
-    let key = format!("p{n}");
-    let pr = raw.entry(key).or_insert(Value::Null);
-    let checks_total = complete_connection(run, repo, pr, n, head, ConnectionKind::Checks)?;
-    let threads_total = complete_connection(run, repo, pr, n, head, ConnectionKind::Threads)?;
-    let labels_complete = pr.get("labels").is_some_and(|l| {
-      l.get("totalCount").and_then(Value::as_u64).is_some_and(|tc| {
-        l.get("nodes").and_then(Value::as_array).is_some_and(|nodes| {
-          tc as usize == nodes.len()
-            && nodes.iter().all(|node| node.get("name").and_then(Value::as_str).is_some_and(|s| !s.is_empty()))
-        })
+  fetch_details(run, owner, name, &fields, None)?
+    .as_object()
+    .cloned()
+    .ok_or_else(|| "incomplete GraphQL response".into())
+}
+
+/// Reads the remaining pages of one PR and returns the evidence that every page is complete.
+fn read_evidence(
+  run: &mut dyn Runner,
+  repo: &str,
+  pr: &mut Value,
+  number: u64,
+  head: &str,
+) -> Result<SnapshotEvidence, String> {
+  let checks_total = complete_connection(run, repo, pr, number, head, ConnectionKind::Checks)?;
+  let threads_total = complete_connection(run, repo, pr, number, head, ConnectionKind::Threads)?;
+  let labels_complete = pr.get("labels").is_some_and(|l| {
+    l.get("totalCount").and_then(Value::as_u64).is_some_and(|tc| {
+      l.get("nodes").and_then(Value::as_array).is_some_and(|nodes| {
+        tc as usize == nodes.len()
+          && nodes.iter().all(|node| node.get("name").and_then(Value::as_str).is_some_and(|s| !s.is_empty()))
       })
-    });
-    evidence_map.insert(
-      n,
-      SnapshotEvidence {
-        readable: true,
-        head_matches_list: true,
-        head_matches_commit: true,
-        head_stable_across_pages: true,
-        checks_total,
-        checks_received: checks_total,
-        checks_has_next_page: false,
-        checks_ids_unique: true,
-        threads_total,
-        threads_received: threads_total,
-        threads_has_next_page: false,
-        threads_ids_unique: true,
-        threads_confirmed: true,
-        labels_complete,
-      },
-    );
+    })
+  });
+  Ok(SnapshotEvidence {
+    readable: true,
+    head_matches_list: true,
+    head_matches_commit: true,
+    head_stable_across_pages: true,
+    checks_total,
+    checks_received: checks_total,
+    checks_has_next_page: false,
+    checks_ids_unique: true,
+    threads_total,
+    threads_received: threads_total,
+    threads_has_next_page: false,
+    threads_ids_unique: true,
+    threads_confirmed: true,
+    labels_complete,
+  })
+}
+
+/// Everything the pass reads about all PRs before it looks at one of them.
+struct PassContext<'a> {
+  repo: &'a str,
+  stage: Stage,
+  required: BTreeSet<String>,
+  now_secs: i64,
+}
+
+/// Reads one PR completely and returns its node id with the PR.
+fn read_pull(
+  run: &mut dyn Runner,
+  context: &PassContext<'_>,
+  pr: &mut Value,
+  number: u64,
+  head: &str,
+) -> Result<(String, Pull), String> {
+  let evidence = read_evidence(run, context.repo, pr, number, head)?;
+  verify_checks(run, context.repo, pr, &context.required)?;
+  let id = pr.get("id").and_then(Value::as_str).ok_or("missing node id")?.to_owned();
+  let mut pull = to_pull(pr, &context.required, context.now_secs, evidence)?;
+  if context.stage == Stage::Parallel && pull.mergeable == MergeableState::Conflicting {
+    pull.conflict_noted = conflict_noted(run, context.repo, number, &pull.head)?;
   }
-  Ok((raw, evidence_map))
+  Ok((id, pull))
 }
 
 fn require_array(value: &Value) -> Result<&Vec<Value>, String> {
@@ -637,11 +665,16 @@ pub(crate) fn conflict_noted(run: &mut dyn Runner, repo: &str, number: u64, head
 }
 
 /// Reads the full merge line from GitHub, validating every pagination page and check identity.
+///
+/// A PR that cannot be read completely is left out of `pulls` and listed in `unread` (#2289). In
+/// stage 1 it ends the pass instead, because only the first PR of the order may move there and the
+/// place of an unread PR in the order is unknown.
 pub(crate) fn read_line(run: &mut dyn Runner, repo: &str, stage: Stage, now_secs: i64) -> Result<Line, String> {
   let (owner, name) = split_repo(repo)?;
   let listed = list_open(run, owner, name)?;
   let mut heads: BTreeMap<u64, String> = BTreeMap::new();
   let mut outside: Vec<u64> = Vec::new();
+  let mut listed_in_queue: BTreeSet<u64> = BTreeSet::new();
   for p in &listed {
     let number = p.get("number").and_then(Value::as_u64).ok_or("missing PR number in listing")?;
     let draft = p.get("isDraft").and_then(Value::as_bool).unwrap_or(true);
@@ -650,6 +683,9 @@ pub(crate) fn read_line(run: &mut dyn Runner, repo: &str, stage: Stage, now_secs
       .get("isInMergeQueue")
       .and_then(Value::as_bool)
       .ok_or_else(|| format!("#{number} unknown merge queue membership"))?;
+    if queued {
+      listed_in_queue.insert(number);
+    }
     if !draft && !fork {
       let head = p.get("headRefOid").and_then(Value::as_str).unwrap_or("").to_owned();
       heads.insert(number, head);
@@ -658,21 +694,33 @@ pub(crate) fn read_line(run: &mut dyn Runner, repo: &str, stage: Stage, now_secs
     }
   }
   if heads.is_empty() {
-    return Ok(Line { pulls: Vec::new(), node_ids: BTreeMap::new(), queued_outside: outside });
+    return Ok(Line {
+      pulls: Vec::new(),
+      node_ids: BTreeMap::new(),
+      queued_outside: outside,
+      unread: BTreeMap::new(),
+    });
   }
-  let (mut raw, evidence_map) = read_details(run, repo, &heads)?;
-  let required = required_names(run, repo)?;
-  for &n in heads.keys() {
-    let pr = raw.get_mut(&format!("p{n}")).ok_or_else(|| format!("missing PR #{n}"))?;
-    verify_checks(run, repo, pr, &required)?;
-  }
+  let mut raw = read_details(run, repo, &heads)?;
+  let context = PassContext { repo, stage, required: required_names(run, repo)?, now_secs };
   let mut pulls: Vec<Pull> = Vec::with_capacity(heads.len());
   let mut node_ids: BTreeMap<u64, String> = BTreeMap::new();
-  for &n in heads.keys() {
-    let pr = &raw[&format!("p{n}")];
-    let id = pr.get("id").and_then(Value::as_str).ok_or_else(|| format!("missing node id for #{n}"))?;
-    node_ids.insert(n, id.to_owned());
-    pulls.push(to_pull(pr, &required, now_secs, evidence_map[&n])?);
+  let mut unread: BTreeMap<u64, String> = BTreeMap::new();
+  for (&n, head) in &heads {
+    let pr = raw.entry(format!("p{n}")).or_insert(Value::Null);
+    match read_pull(run, &context, pr, n, head) {
+      | Ok((id, pull)) => {
+        node_ids.insert(n, id);
+        pulls.push(pull);
+      },
+      | Err(err) if stage == Stage::Serial => return Err(err),
+      | Err(err) => {
+        if listed_in_queue.contains(&n) {
+          outside.push(n);
+        }
+        unread.insert(n, err);
+      },
+    }
   }
   let candidates: BTreeSet<u64> = base_candidates(&pulls, &outside, stage).into_iter().collect();
   if !candidates.is_empty() {
@@ -686,14 +734,7 @@ pub(crate) fn read_line(run: &mut dyn Runner, repo: &str, stage: Stage, now_secs
       }
     }
   }
-  if stage == Stage::Parallel {
-    for p in &mut pulls {
-      if p.mergeable == MergeableState::Conflicting {
-        p.conflict_noted = conflict_noted(run, repo, p.number, &p.head)?;
-      }
-    }
-  }
-  Ok(Line { pulls, node_ids, queued_outside: outside })
+  Ok(Line { pulls, node_ids, queued_outside: outside, unread })
 }
 
 pub(crate) fn request(repo: &str, node_ids: &BTreeMap<u64, String>, action: &Action) -> Result<Vec<String>, String> {

@@ -1,0 +1,17 @@
+{
+  "spec": "tools/xtask/specs/merge_line_unread.qnt",
+  "source": "tools/xtask/xtask/tests/merge_line/unread.rs",
+  "layer": "runtime",
+  "target_crate": "xtask",
+  "role": "positive",
+  "mode": "quint-connect",
+  "negative_controls": [
+    "merge-line-unread-stop-negative",
+    "merge-line-unread-order-negative"
+  ],
+  "manifest": "tools/xtask/Cargo.toml",
+  "target": "merge_line_mbt",
+  "test": "unread::merge_line_arms_the_others_when_one_pull_request_is_unread",
+  "job": "check",
+  "step": "Workflow replays"
+}
