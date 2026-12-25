@@ -18,6 +18,7 @@ use std::{
   env,
   hint::black_box,
   num::NonZeroUsize,
+  panic,
   sync::{
     atomic::{AtomicUsize, Ordering},
     mpsc, Arc, Barrier,
@@ -195,26 +196,15 @@ fn replaces_panicking_worker_and_continues_draining_queue() {
 #[test]
 fn fair_distribution_hash_cache_is_deterministic_and_respects_threshold() {
   let selector = FairDistributionHashCache::new(2);
-  let v1 = 1_u64;
-  let v2 = 2_u64;
-  let v3 = 3_u64;
-  let v4 = 4_u64;
-  let t1 = Runnable::new(move || {
-    black_box(v1);
-  });
-  let t2 = Runnable::new(move || {
-    black_box(v2);
-  });
-  let t3 = Runnable::new(move || {
-    black_box(v3);
-  });
-  let t4 = Runnable::new(move || {
-    black_box(v4);
-  });
+  let t1 = Runnable::new(|| {}).with_affinity_key(1);
+  let t2 = Runnable::new(|| {}).with_affinity_key(2);
+  let t3 = Runnable::new(|| {}).with_affinity_key(3);
+  let t4 = Runnable::new(|| {}).with_affinity_key(4);
 
   // Pekko `AffinityPool.scala:451`: `prev.size > threshold`, so with
   // `threshold = 2`, entries at len 0, 1, 2 are cached round-robin (0, 1, 2)
-  // and the 4th (len 3 > 2) falls back to `sbhash`.
+  // and the 4th (len 3 > 2) falls back to `sbhash(4) = 0x1ddc_3118`, `% 4 == 0`
+  // (distinct from the next cached round-robin queue `3`).
   let q1a = selector.select_queue(&t1, 4);
   let q1b = selector.select_queue(&t1, 4);
   assert_eq!(q1a, q1b);
@@ -226,13 +216,15 @@ fn fair_distribution_hash_cache_is_deterministic_and_respects_threshold() {
   let q4a = selector.select_queue(&t4, 4);
   let q4b = selector.select_queue(&t4, 4);
   assert_eq!(q4a, q4b);
-  assert!(q4a < 4);
+  assert_eq!(q4a, 0, "4th key must bypass round-robin queue 3 and use sbhash(4) % 4 == 0");
 
+  // With `threshold == 0`, caching is disabled and `t1` uses
+  // `sbhash(1) = 0x103a_bf86`, `% 4 == 2` (distinct from cached queue `0`).
   let zero = FairDistributionHashCache::new(0);
   let z1 = zero.select_queue(&t1, 4);
   let z2 = zero.select_queue(&t1, 4);
   assert_eq!(z1, z2);
-  assert!(z1 < 4);
+  assert_eq!(z1, 2, "zero threshold must bypass cache queue 0 and use sbhash(1) % 4 == 2");
 }
 
 #[test]
@@ -457,4 +449,135 @@ fn fair_distribution_hash_cache_uses_stable_affinity_key_across_distinct_runnabl
   assert_eq!(selector.select_queue(&r1, 4), 0);
   assert_eq!(selector.select_queue(&r2, 4), 0, "same affinity key must map to same queue across distinct Runnables");
   assert_eq!(selector.select_queue(&r3, 4), 1);
+}
+
+struct DropSignal(mpsc::Sender<()>);
+
+impl Drop for DropSignal {
+  fn drop(&mut self) {
+    let _ = self.0.send(());
+  }
+}
+
+struct PanickingDropSignal(mpsc::Sender<()>);
+
+impl Drop for PanickingDropSignal {
+  fn drop(&mut self) {
+    let _ = self.0.send(());
+    panic!("intentional panic inside Drop");
+  }
+}
+
+#[test]
+fn panic_during_shutdown_drops_queued_tasks_for_exited_worker() {
+  let config =
+    AffinityPoolConfig::new(NonZeroUsize::new(1).unwrap()).with_task_queue_size(NonZeroUsize::new(2).unwrap());
+  let pool =
+    AffinityPoolExecutor::with_queue_selector("sys-panic-drop-queued", config, Arc::new(FixedQueueSelector(0)));
+
+  let started = Arc::new(Barrier::new(2));
+  let release = Arc::new(Barrier::new(2));
+  let s = Arc::clone(&started);
+  let r = Arc::clone(&release);
+  pool
+    .execute(Runnable::new(move || {
+      s.wait();
+      r.wait();
+      panic!("abrupt exit while ShuttingDown");
+    }))
+    .unwrap();
+  started.wait();
+
+  let (drop_tx, drop_rx) = mpsc::channel();
+  let guard = DropSignal(drop_tx);
+  pool
+    .execute(Runnable::new(move || {
+      let _keep = guard;
+    }))
+    .unwrap();
+
+  pool.shutdown();
+  release.wait();
+
+  drop_rx
+    .recv_timeout(dilated(Duration::from_secs(5)))
+    .expect("queued task must be dropped once its worker exits abruptly during ShuttingDown");
+  assert!(!pool.is_terminated(), "abrupt exit during ShuttingDown must stay non-terminated until shutdown_now");
+
+  pool.shutdown_now();
+  assert!(pool.await_termination(dilated(Duration::from_secs(5))));
+  assert!(pool.is_terminated());
+}
+
+#[test]
+fn shutdown_now_drops_queued_tasks_even_when_drop_panics() {
+  let config =
+    AffinityPoolConfig::new(NonZeroUsize::new(1).unwrap()).with_task_queue_size(NonZeroUsize::new(2).unwrap());
+  let pool =
+    AffinityPoolExecutor::with_queue_selector("sys-shutdown-now-drop", config, Arc::new(FixedQueueSelector(0)));
+
+  let started = Arc::new(Barrier::new(2));
+  let release = Arc::new(Barrier::new(2));
+  let s = Arc::clone(&started);
+  let r = Arc::clone(&release);
+  pool
+    .execute(Runnable::new(move || {
+      s.wait();
+      r.wait();
+    }))
+    .unwrap();
+  started.wait();
+
+  let (drop1_tx, drop1_rx) = mpsc::channel();
+  let guard1 = PanickingDropSignal(drop1_tx);
+  pool
+    .execute(Runnable::new(move || {
+      let _keep = guard1;
+    }))
+    .unwrap();
+
+  let (drop2_tx, drop2_rx) = mpsc::channel();
+  let guard2 = DropSignal(drop2_tx);
+  pool
+    .execute(Runnable::new(move || {
+      let _keep = guard2;
+    }))
+    .unwrap();
+
+  pool.shutdown_now();
+  release.wait();
+
+  assert!(pool.await_termination(dilated(Duration::from_secs(5))));
+  assert!(pool.is_terminated());
+  drop1_rx.recv_timeout(dilated(Duration::from_secs(1))).expect("first queued task must be dropped");
+  drop2_rx
+    .recv_timeout(dilated(Duration::from_secs(1)))
+    .expect("second queued task must still be dropped after first task's Drop panicked");
+}
+
+#[test]
+fn panicking_drop_of_panic_payload_is_contained() {
+  let config = AffinityPoolConfig::new(NonZeroUsize::new(1).unwrap());
+  let pool =
+    AffinityPoolExecutor::with_queue_selector("sys-double-panic-payload", config, Arc::new(FixedQueueSelector(0)));
+
+  let (drop_tx, drop_rx) = mpsc::channel();
+  pool
+    .execute(Runnable::new(move || {
+      panic::panic_any(PanickingDropSignal(drop_tx));
+    }))
+    .unwrap();
+  drop_rx.recv_timeout(dilated(Duration::from_secs(5))).expect("panic payload must be dropped");
+
+  let (tx, rx) = mpsc::channel();
+  pool
+    .execute(Runnable::new(move || {
+      tx.send(7_u32).unwrap();
+    }))
+    .unwrap();
+  assert_eq!(rx.recv_timeout(dilated(Duration::from_secs(5))).unwrap(), 7);
+
+  pool.shutdown();
+  assert!(pool.await_termination(dilated(Duration::from_secs(5))));
+  assert!(pool.is_terminated());
 }

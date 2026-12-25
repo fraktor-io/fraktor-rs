@@ -18,6 +18,7 @@
 
 use std::{
   collections::VecDeque,
+  mem,
   sync::{
     atomic::{AtomicU8, Ordering},
     Mutex, PoisonError,
@@ -55,5 +56,12 @@ impl WorkerQueue {
   /// Removes and returns the oldest queued task, or `None` if empty.
   pub(super) fn poll(&self) -> Option<Runnable> {
     self.tasks.lock().unwrap_or_else(PoisonError::into_inner).pop_front()
+  }
+
+  /// Detaches and returns all queued tasks so the caller can drop them outside
+  /// the queue lock.
+  pub(super) fn drain_all(&self) -> VecDeque<Runnable> {
+    let mut guard = self.tasks.lock().unwrap_or_else(PoisonError::into_inner);
+    mem::take(&mut *guard)
   }
 }

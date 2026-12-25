@@ -276,6 +276,10 @@ impl Shared {
       for slot_index in 0..shared.parallelism {
         if let Err(error) = Self::spawn_worker(shared, slot_index, &mut bookkeeping) {
           shared.set_state(PoolState::ShutDown);
+          for started in &shared.slots[..slot_index] {
+            started.interrupted.store(true, Ordering::Release);
+            started.unpark();
+          }
           panic!("failed to allocate worker thread for affinity pool {}: {error}", shared.name);
         }
       }
@@ -321,7 +325,7 @@ impl Shared {
       }
     }
 
-    Self::on_worker_exit(&shared);
+    Self::on_worker_exit(&shared, slot_index);
   }
 
   /// Runs one task on `slot_index`. Returns `true` if the worker panicked and
@@ -333,7 +337,7 @@ impl Shared {
       return false;
     };
     let should_exit = Self::handle_worker_panic(shared, slot_index);
-    drop(payload);
+    drop(panic::catch_unwind(AssertUnwindSafe(|| drop(payload))));
     should_exit
   }
 
@@ -341,13 +345,18 @@ impl Shared {
   /// Spawns a replacement ONLY when `poolState == Running`. If spawning fails
   /// during `Running`, reports the error to the panic hook and returns `false`
   /// so the current thread retains ownership of `slot_index` and keeps draining.
-  /// During `ShuttingDown` or later, does not spawn a replacement and does not
-  /// transition `ShuttingDown` to `ShutDown`/`Terminated` (`!abruptTermination`
-  /// guard at `AffinityPool.scala:194`); `shutdown_now` terminates the pool.
+  /// During `ShuttingDown` or later, does not spawn a replacement, detaches and
+  /// drops any remaining queued tasks for `slot_index` outside locks, and does
+  /// not transition `ShuttingDown` to `ShutDown`/`Terminated`
+  /// (`!abruptTermination` guard at `AffinityPool.scala:194`); `shutdown_now`
+  /// terminates the pool.
   fn handle_worker_panic(shared: &Arc<Self>, slot_index: usize) -> bool {
     let mut bookkeeping = shared.lock_bookkeeping();
     let state = shared.state();
     if state != PoolState::Running {
+      drop(bookkeeping);
+      Self::drop_queued_tasks(&shared.slots[slot_index]);
+      let mut bookkeeping = shared.lock_bookkeeping();
       bookkeeping.live_workers = bookkeeping.live_workers.saturating_sub(1);
       shared.attempt_termination(&mut bookkeeping);
       return true;
@@ -367,7 +376,16 @@ impl Shared {
     }
   }
 
-  fn on_worker_exit(shared: &Arc<Self>) {
+  fn drop_queued_tasks(slot: &WorkerSlot) {
+    for task in slot.queue.drain_all() {
+      drop(panic::catch_unwind(AssertUnwindSafe(|| drop(task))));
+    }
+  }
+
+  fn on_worker_exit(shared: &Arc<Self>, slot_index: usize) {
+    if !shared.state().accepts_tasks() {
+      Self::drop_queued_tasks(&shared.slots[slot_index]);
+    }
     let mut bookkeeping = shared.lock_bookkeeping();
     bookkeeping.live_workers = bookkeeping.live_workers.saturating_sub(1);
     let state = shared.state();
