@@ -8873,6 +8873,8 @@ impl Drop for CompleteOnUnwind<'_> {
 
 /// What a [`FatalOnUnwind`] guards.
 enum Guarded {
+  /// A call that only the test support makes.
+  #[cfg(feature = "test-support")]
   Call,
   /// A delivery whose panic is escalated before its drive returns.
   Delivery,
@@ -8887,6 +8889,7 @@ struct FatalOnUnwind<'a> {
 }
 
 impl<'a> FatalOnUnwind<'a> {
+  #[cfg(feature = "test-support")]
   fn new(shared: &'a SharedTables) -> Self {
     Self { shared, armed: true, guarded: Guarded::Call }
   }
@@ -8909,6 +8912,7 @@ impl Drop for FatalOnUnwind<'_> {
     if self.armed {
       // First, so that nobody takes the mark for one without a handler.
       match self.guarded {
+        #[cfg(feature = "test-support")]
         | Guarded::Call => {},
         | Guarded::Delivery => self.shared.mark_fatal_delivery(),
         | Guarded::EndDrive => self.shared.inner.with(|s| s.lifecycle.leave_unwound_drive()),

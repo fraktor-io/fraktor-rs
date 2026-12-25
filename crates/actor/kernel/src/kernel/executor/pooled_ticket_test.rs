@@ -428,6 +428,7 @@ fn a_hand_over_that_unwinds_at_the_end_of_a_run_ends_the_system() {
 /// system although nobody asked for the end. The close raises the attention,
 /// so the end of a call, which looks for what a close left only while it is
 /// raised, misses no close.
+#[cfg(feature = "test-support")]
 #[test]
 fn a_close_nobody_asked_for_raises_the_attention_and_completes_the_end() {
   let root = ActorPath::from_root(RootActorPath::new(Address::new("pekko", "EscapedDelivery")));
