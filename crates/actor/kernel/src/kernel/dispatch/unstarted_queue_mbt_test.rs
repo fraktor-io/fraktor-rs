@@ -432,6 +432,7 @@ impl MoveDriver {
       let thrown = mailbox.build_unstarted_queue(
         |envelope| refused.push(i64::from(number(&envelope))),
         || panic!("no executor refuses a run"),
+        |_| {},
       );
       assert!(thrown.is_none(), "the factory does not throw");
       refused

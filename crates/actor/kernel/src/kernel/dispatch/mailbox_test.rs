@@ -555,7 +555,7 @@ fn a_queue_built_after_the_close_hands_every_envelope_back() {
   assert_eq!(mailbox.close().messages.iter().map(number).collect::<Vec<_>>(), [1]);
 
   assert!(mailbox
-    .build_unstarted_queue(|_| panic!("the close took what was kept"), || panic!("no executor refuses a run"))
+    .build_unstarted_queue(|_| panic!("the close took what was kept"), || panic!("no executor refuses a run"), |_| {})
     .is_none());
   let refused = mailbox.enqueue(envelope(2)).map_err(|refused| number(&refused.into_one()));
   assert_eq!(refused, Err(2), "the sender gets its envelope back");
@@ -1420,7 +1420,7 @@ fn envelope_addressed_before_a_non_closing_queue_is_built_keeps_its_recipient_on
   assert!(unstarted.closes_on_drain(), "the buffer closes on its drain");
   let sent = mailbox.addressed(Envelope::without_recipient(Message::new(42_u32), recipient.no_sender()), &recipient);
   assert!(mailbox
-    .build_unstarted_queue(|_| panic!("nothing was kept"), || panic!("no executor refuses a run"))
+    .build_unstarted_queue(|_| panic!("nothing was kept"), || panic!("no executor refuses a run"), |_| {})
     .is_none());
   assert!(!unstarted.closes_on_drain(), "the real queue does not close on its drain");
 

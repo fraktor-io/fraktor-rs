@@ -31,6 +31,7 @@ use core::any::Any;
 use fraktor_actor_port::{
   execution_host,
   supervision::{FailureCatcher, RunOutcome},
+  PanicPayload,
 };
 
 use super::executor_value::{SharedTables, ACTOR_LOG_CLASS};
@@ -39,10 +40,12 @@ use crate::kernel::{
     actor_ref::ActorRef,
     actor_system::configuration::{system_log_source, SYSTEM_LOG_CLASS},
     logging::{empty_mdc, ActorLogClass, Debug, Error, EventSink, LogEvent, LogLevel, Warning},
+    supervision::ErrorCause,
     UnhandledMessage,
   },
   dispatch::DispatchFailureReporting,
   event::EventStream,
+  execution_host::describe_panic_payload,
   message::Message,
   sync::Arc,
 };
@@ -82,6 +85,26 @@ impl SharedTables {
       Error::with_cause_and_message(String::from(cause_type), message, source, ACTOR_LOG_CLASS, Some(FAILED_SEND))
         .with_diagnostics(empty_mdc(), self.actor_log_class(receiver));
     self.report_caught_failure(error, payload, catcher);
+  }
+
+  /// Reports a raw [`PanicPayload`] caught while sending or migrating an
+  /// envelope for `receiver` (such as a panicking `MessageQueue::classify`
+  /// during `UnstartedQueue` migration), matching Pekko's
+  /// `ActorCell.sendMessage` / `handleException`
+  /// (`RepointableActorRef.scala:242-246`,
+  /// `actor/dungeon/Dispatch.scala:136-148,172-179`).
+  pub(crate) fn report_failed_send_payload(&self, receiver: &ActorRef, payload: PanicPayload) {
+    let (cause_type, message) = describe_panic_payload(payload.as_ref());
+    if let Some(catcher) = self.failure_catcher() {
+      self.report_failed_send(receiver, RunOutcome::Failed { message, cause_type, payload: Some(payload) }, catcher);
+      return;
+    }
+    let source = receiver.path().to_string();
+    let error =
+      Error::with_cause_and_message(String::from(cause_type), message, source, ACTOR_LOG_CLASS, Some(FAILED_SEND))
+        .with_diagnostics(empty_mdc(), self.actor_log_class(receiver))
+        .with_captured_cause(ErrorCause::from_payload(payload));
+    self.report_dispatch_failure(error);
   }
 
   /// Returns the event stream of the system, if one is set.

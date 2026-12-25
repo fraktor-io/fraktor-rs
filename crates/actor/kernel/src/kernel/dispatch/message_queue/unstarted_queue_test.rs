@@ -114,7 +114,7 @@ fn external_sender_times_out_while_move_holds_reentrant_lock() {
   let mover = {
     let unstarted = Arc::clone(&unstarted);
     thread::spawn(move || {
-      unstarted.build_and_move(|| false, || false, |q, e| q.enqueue_classified(e), |_| {});
+      unstarted.build_and_move(|| false, || false, |q, e| q.enqueue_classified(e), |_| {}, |_| {});
     })
   };
   entered_rx.recv_timeout(dilated(Duration::from_secs(5))).expect("move entered real queue");
@@ -207,7 +207,7 @@ fn non_blocking_shared_early_drain_refuses_send_without_spinning() {
     };
     assert_eq!(number(&refused), 2);
 
-    assert!(unstarted.build_and_move(|| false, || false, |q, e| q.enqueue_classified(e), |_| {}).is_none());
+    assert!(unstarted.build_and_move(|| false, || false, |q, e| q.enqueue_classified(e), |_| {}, |_| {}).is_none());
     assert!(unstarted.is_settled());
 
     let after = unstarted.enqueue_while_unstarted(unstarted.classify(envelope(3)), true);
@@ -235,7 +235,7 @@ fn non_blocking_move_drains_late_sends_in_order_and_settles() {
   let mover = {
     let unstarted = Arc::clone(&unstarted);
     thread::spawn(move || {
-      unstarted.build_and_move(|| false, || false, |q, e| q.enqueue_classified(e), |_| {});
+      unstarted.build_and_move(|| false, || false, |q, e| q.enqueue_classified(e), |_| {}, |_| {});
     })
   };
   entered_rx.recv_timeout(dilated(Duration::from_secs(5))).expect("move entered real queue");
@@ -294,7 +294,7 @@ fn non_blocking_enqueue_preserves_priority_when_racing_move_settle() {
       hint::spin_loop();
     }
     go.store(true, Ordering::Release);
-    unstarted.build_and_move(|| false, || false, |q, e| q.enqueue_classified(e), |_| {});
+    unstarted.build_and_move(|| false, || false, |q, e| q.enqueue_classified(e), |_| {}, |_| {});
     sender.join().unwrap();
   }
 }
@@ -316,7 +316,7 @@ fn blocking_move_unwind_in_put_settles_queue_and_wakes_external_sender() {
     let unstarted = Arc::clone(&unstarted);
     thread::spawn(move || {
       catch_unwind(AssertUnwindSafe(|| {
-        unstarted.build_and_move(|| false, || false, |q, e| q.enqueue_classified(e), |_| {});
+        unstarted.build_and_move(|| false, || false, |q, e| q.enqueue_classified(e), |_| {}, |_| {});
       }))
     })
   };
@@ -356,7 +356,7 @@ fn non_blocking_move_unwind_in_put_settles_queue_and_clears_moving() {
     let unstarted = Arc::clone(&unstarted);
     thread::spawn(move || {
       catch_unwind(AssertUnwindSafe(|| {
-        unstarted.build_and_move(|| false, || false, |q, e| q.enqueue_classified(e), |_| {});
+        unstarted.build_and_move(|| false, || false, |q, e| q.enqueue_classified(e), |_| {}, |_| {});
       }))
     })
   };
@@ -390,7 +390,13 @@ fn move_unwind_while_closed_marks_closed_without_settling() {
     assert!(queue.enqueue(envelope(2)).is_ok());
 
     let unwound = catch_unwind(AssertUnwindSafe(|| {
-      queue.build_and_move(|| mailbox_closed.load(Ordering::SeqCst), || false, |q, e| q.enqueue_classified(e), |_| {});
+      queue.build_and_move(
+        || mailbox_closed.load(Ordering::SeqCst),
+        || false,
+        |q, e| q.enqueue_classified(e),
+        |_| {},
+        |_| {},
+      );
     }));
     assert!(unwound.is_err());
     assert!(!queue.is_settled(), "closed mailbox must not settle on unwind (blocking={blocking})");
@@ -404,4 +410,179 @@ fn move_unwind_while_closed_marks_closed_without_settling() {
     };
     assert_eq!(number(&refused), 3);
   }
+}
+
+struct PanickingClassifyReal {
+  inner: UnboundedQueue,
+  bad_value: u32,
+}
+
+impl MessageQueue for PanickingClassifyReal {
+  fn classify(&self, envelope: Envelope) -> ClassifiedEnvelope {
+    assert!(envelope.message().downcast_ref::<u32>() != Some(&self.bad_value), "classify boom for {}", self.bad_value);
+    self.inner.classify(envelope)
+  }
+
+  fn enqueue_classified(&self, envelope: ClassifiedEnvelope) -> Result<(), Envelope> {
+    self.inner.enqueue_classified(envelope)
+  }
+
+  fn dequeue(&self) -> Option<Envelope> {
+    self.inner.dequeue()
+  }
+
+  fn has_messages(&self) -> bool {
+    self.inner.has_messages()
+  }
+
+  fn number_of_messages(&self) -> usize {
+    self.inner.number_of_messages()
+  }
+
+  fn drain(&self) -> Vec<Envelope> {
+    self.inner.drain()
+  }
+
+  fn closes_on_drain(&self) -> bool {
+    true
+  }
+}
+
+#[test]
+fn classify_panic_surfaces_payload_and_migrates_remaining_envelopes() {
+  use crate::kernel::execution_host::describe_panic_payload;
+
+  for blocking in [true, false] {
+    let real: Arc<dyn MessageQueue> =
+      Arc::new(PanickingClassifyReal { inner: UnboundedQueue::new(&SpinLockFactory), bad_value: 2 });
+    let built = Arc::clone(&real);
+    let mut queue = UnstartedQueue::new(Box::new(move || Arc::clone(&built)), &SpinLockFactory);
+    if !blocking {
+      queue = queue.without_blocking_host();
+    }
+    assert!(queue.enqueue(envelope(1)).is_ok());
+    assert!(queue.enqueue(envelope(2)).is_ok());
+    assert!(queue.enqueue(envelope(3)).is_ok());
+
+    let mut classify_errors = Vec::new();
+    let factory_failure = queue.build_and_move(
+      || false,
+      || false,
+      |q, e| q.enqueue_classified(e),
+      |_| panic!("valid envelopes must not be refused"),
+      |payload| {
+        let (_, message) = describe_panic_payload(payload.as_ref());
+        classify_errors.push(message.unwrap_or_default());
+      },
+    );
+    assert!(factory_failure.is_none(), "classify panic is not a factory failure (blocking={blocking})");
+    assert!(queue.is_settled(), "queue must settle after classify panic (blocking={blocking})");
+    assert_eq!(
+      classify_errors,
+      ["classify boom for 2"],
+      "classify panic must be surfaced outside move_lock (blocking={blocking})"
+    );
+    assert_eq!(
+      real.drain().iter().map(number).collect::<Vec<_>>(),
+      [1, 3],
+      "remaining envelopes must finish migrating in order (blocking={blocking})"
+    );
+  }
+}
+
+#[test]
+fn unstarted_classify_panic_reports_failed_send_error_on_event_stream() {
+  use alloc::string::String;
+  use alloc::vec;
+  use core::any::Any;
+  use fraktor_actor_port::sync::LockFactory;
+
+  use crate::kernel::{
+    actor::{
+      actor_system::ActorSystem,
+      dispatch_settings::{DispatchSettings, MailboxKind, MailboxSemantics},
+      logging::{EventSink, LogEvent, LogLevel, LoggerSpec, LoggersSetup},
+      setup::ActorSystemSetup,
+      supervision::ActorError,
+      Actor, ActorContext, Props,
+    },
+    dispatch::message_queue::MessageQueueFactory,
+    tests::ChannelBoundary,
+  };
+
+  struct PanickingClassifyFactory;
+  impl MessageQueueFactory for PanickingClassifyFactory {
+    fn create_queue(&self, locks: &dyn LockFactory) -> Arc<dyn MessageQueue> {
+      Arc::new(PanickingClassifyReal { inner: UnboundedQueue::new(locks), bad_value: 2 })
+    }
+  }
+
+  struct CollectorActor {
+    seen: Arc<Mutex<Vec<u32>>>,
+  }
+  impl Actor for CollectorActor {
+    fn receive(&mut self, _ctx: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
+      if let Some(v) = message.downcast_ref::<u32>() {
+        self.seen.lock().unwrap().push(*v);
+      }
+      Ok(())
+    }
+  }
+
+  type RecordedError = (Option<String>, Option<String>);
+
+  struct ErrorRecorder {
+    errors: Arc<Mutex<Vec<RecordedError>>>,
+  }
+  impl EventSink for ErrorRecorder {
+    fn publish(&self, event: &dyn LogEvent) {
+      if event.level() == LogLevel::Error {
+        self.errors.lock().unwrap().push((event.message().map(String::from), event.cause_message().map(String::from)));
+      }
+    }
+
+    fn as_any(&self) -> &(dyn Any + Send + Sync) {
+      self
+    }
+  }
+
+  let mut dispatch_settings = DispatchSettings::new();
+  dispatch_settings.set_mailbox_kind(
+    "panicking-classify-mailbox",
+    MailboxKind::Custom(Arc::new(PanickingClassifyFactory), MailboxSemantics::Unbounded),
+  );
+  let setup = ActorSystemSetup::empty()
+    .with_setup(dispatch_settings)
+    .with_setup(LoggersSetup::defaults().with_loggers(vec![LoggerSpec::standard_out_logger()]));
+  let mut system = ActorSystem::with_setup("UnstartedClassifyPanic", Arc::new(ChannelBoundary::new()), setup);
+
+  let errors = Arc::new(Mutex::new(Vec::new()));
+  system.set_event_sink(Arc::new(ErrorRecorder { errors: Arc::clone(&errors) }));
+  let seen = Arc::new(Mutex::new(Vec::new()));
+  let child = system.actor_of(
+    Props::new({
+      let seen = Arc::clone(&seen);
+      move || CollectorActor { seen: Arc::clone(&seen) }
+    })
+    .with_mailbox("panicking-classify-mailbox"),
+  );
+
+  // Send three messages while the child is still attached (UnstartedQueue),
+  // before `/user` processes `Supervise` and builds the custom mailbox queue.
+  child.tell(1_u32, child.no_sender());
+  child.tell(2_u32, child.no_sender());
+  child.tell(3_u32, child.no_sender());
+  system.run_until_idle();
+
+  assert_eq!(*seen.lock().unwrap(), [1, 3], "remaining pre-start messages must still be delivered");
+  let recorded = errors.lock().unwrap();
+  assert!(
+    recorded.iter().any(|(msg, cause)| {
+      msg.as_deref() == Some("swallowing exception during message send")
+        && cause.as_deref() == Some("classify boom for 2")
+    }),
+    "classify panic during unstarted migration must report a failed-send Error, got: {recorded:?}"
+  );
+  drop(recorded);
+  drop(system.terminate());
 }

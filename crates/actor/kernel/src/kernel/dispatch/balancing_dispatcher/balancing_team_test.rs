@@ -361,7 +361,7 @@ fn what_an_attached_member_kept_reaches_the_team_in_order() {
   assert!(!bench.team.queue().has_messages(), "the kept messages wait in the mailbox");
 
   assert!(mailbox
-    .build_unstarted_queue(|_| panic!("the team refuses nothing"), || panic!("no executor refuses a run"))
+    .build_unstarted_queue(|_| panic!("the team refuses nothing"), || panic!("no executor refuses a run"), |_| {})
     .is_none());
   send(&mailbox, 3);
   Mailbox::point_and_enqueue_create(&mailbox);
@@ -378,7 +378,7 @@ fn what_an_attached_member_kept_wakes_as_many_members() {
   send(&mailbox, 2);
 
   assert!(mailbox
-    .build_unstarted_queue(|_| panic!("the team refuses nothing"), || panic!("no executor refuses a run"))
+    .build_unstarted_queue(|_| panic!("the team refuses nothing"), || panic!("no executor refuses a run"), |_| {})
     .is_none());
 
   let woken = [&first, &second, &third].map(|member| bench.run_of(member).is_some());
@@ -394,7 +394,7 @@ fn an_attached_member_that_closes_early_leaves_the_team_its_queue() {
   send(&mailbox, 2);
 
   assert_eq!(numbers(&mailbox.close().messages), [2], "only what it kept itself");
-  assert!(mailbox.build_unstarted_queue(|_| {}, || panic!("no executor refuses a run")).is_none());
+  assert!(mailbox.build_unstarted_queue(|_| {}, || panic!("no executor refuses a run"), |_| {}).is_none());
 
   send(&member, 3);
   send(&mailbox, 4);
@@ -419,7 +419,7 @@ fn an_attached_member_that_closes_early_on_non_blocking_host_refuses_pre_build_s
     let refused = Mailbox::send(&mailbox, envelope(3)).expect_err("pre-build send to early-closed member is refused");
     assert_eq!(numbers(&refused.into_vec()), [3]);
 
-    assert!(mailbox.build_unstarted_queue(|_| {}, || panic!("no executor refuses a run")).is_none());
+    assert!(mailbox.build_unstarted_queue(|_| {}, || panic!("no executor refuses a run"), |_| {}).is_none());
 
     send(&member, 4);
     send(&mailbox, 5);
@@ -554,7 +554,9 @@ fn dead_letters_of_an_ending_team(way: Way, panics: bool) -> [bool; 2] {
       },
       | Way::Startup => {
         assert!(Mailbox::send(&mailbox, envelope).is_ok(), "the member keeps it until it starts");
-        assert!(mailbox.build_unstarted_queue(|late| mailbox.route_refused(late.or_recipient(&own)), || {}).is_none());
+        assert!(mailbox
+          .build_unstarted_queue(|late| mailbox.route_refused(late.or_recipient(&own)), || {}, |_| {})
+          .is_none());
       },
     });
   }));
