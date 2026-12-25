@@ -240,3 +240,37 @@ fn complete_and_try_abort_clear_timers_scheduled_during_post_stop() {
     assert_eq!(timers.queued(), 0, "abort={abort}: timers scheduled in post_stop must not remain queued");
   }
 }
+
+/// `ActorGraphInterpreter.scala:730-750,839-885`: synchronous events queued during `preStart`
+/// (such as `Sink.cancelled` cancelling its inlet) execute in `runBatch` before any `AsyncInput`
+/// queued during `preStart` is delivered.
+#[test]
+fn drive_step_executes_pre_start_sync_events_before_queued_async_inputs() {
+  let async_ran = Arc::new(AtomicUsize::new(0));
+  let async_ran_cb = async_ran.clone();
+  let mut source = StageLogic::new(vec![], vec![0]);
+  let callback = source.async_callback(move |_, (): ()| {
+    async_ran_cb.fetch_add(1, Ordering::SeqCst);
+    Ok(())
+  });
+  source.set_pre_start(move |_cx| {
+    callback.invoke(());
+    Ok(())
+  });
+  let mut sink = StageLogic::new(vec![0], vec![]);
+  sink.set_pre_start(|cx| {
+    cx.cancel(InletId::new(0), None);
+    Ok(())
+  });
+  let interpreter = GraphInterpreter::new(vec![source, sink], vec![Connection::new(Some((0, 0)), Some((1, 0)))]);
+  let mut shell = GraphInterpreterShell::with_interpreter(1, "pre-start-cancel", interpreter);
+  shell.init();
+  let (_, needs_short_circuit) = shell.drive_step(16, true);
+  assert!(!needs_short_circuit, "completed shell must not request short-circuit resume");
+  assert!(shell.is_interpreter_done(), "downstream pre_start cancel must complete the shell");
+  assert_eq!(
+    async_ran.load(Ordering::SeqCst),
+    0,
+    "async callback queued during pre_start must not run before pre_start cancel completes the stage"
+  );
+}
