@@ -24,7 +24,6 @@
 
 use alloc::collections::BTreeMap;
 use alloc::string::String;
-#[cfg(feature = "blocking-api")]
 use alloc::vec::Vec;
 use core::mem;
 
