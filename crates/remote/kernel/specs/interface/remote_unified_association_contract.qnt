@@ -214,4 +214,13 @@ module remote_unified_association {
       .then(sendUserOrdinary)
       .then(handshakePeer1(10))
       .then(sendUserOrdinary)
+
+  // The ack comes from the incarnation that was flushed, not from the one that is active now
+  // (FlushOnShutdown.scala:67-101).
+  run flushAckFromFlushedUidAfterNewIncarnationTest =
+    init
+      .then(handshakePeer1(10))
+      .then(initiateFlush)
+      .then(handshakePeer1(20))
+      .then(completeFlushAck)
 }

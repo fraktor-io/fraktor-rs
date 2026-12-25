@@ -19,25 +19,31 @@ use alloc::vec;
 use fraktor_actor_kernel_domain::actor::Address;
 use fraktor_remote_kernel_domain::association_state::OutboundMessageKind;
 
-use super::{RemoteAssociation, DEFAULT_CONTROL_BUFFER_SIZE};
+use super::{RemoteAssociation, DEFAULT_CONTROL_BUFFER_SIZE, DEFAULT_SYS_MSG_QUEUE_CAPACITY};
 use crate::kernel::{
   association::{RoutedSend, RoutedSendOutcome},
   control_junction::{JunctionMessage, OutboundControlAction},
+  flush::flush_on_shutdown::FlushShutdownState,
+  large_message::LargeMessageRouter,
+  system_message::delivery::SendRefusal,
 };
 
 fn association() -> RemoteAssociation<usize> {
   RemoteAssociation::new(1, Address::with_host_port("pekko", "peer", "127.0.0.1", 2551), 0)
 }
 
+fn route(
+  association: &mut RemoteAssociation<usize>,
+  kind: OutboundMessageKind,
+  path: &str,
+  message: usize,
+) -> RoutedSendOutcome<usize> {
+  let send = RoutedSend { kind, path, path_uid: 0, selection: &[], payload_len: 8, message };
+  association.send_routed(send).expect("within the frame budget")
+}
+
 fn route_control(association: &mut RemoteAssociation<usize>, message: usize) -> OutboundControlAction<usize> {
-  let send = RoutedSend {
-    kind: OutboundMessageKind::ControlMessage,
-    path: "/system/control",
-    path_uid: 0,
-    payload_len: 8,
-    message,
-  };
-  match association.send_routed(send).expect("within the frame budget") {
+  match route(association, OutboundMessageKind::ControlMessage, "/system/control", message) {
     | RoutedSendOutcome::Control { decision, action } => {
       assert_eq!((decision.stream_id(), decision.queue_index()), (1, 0));
       action
@@ -77,4 +83,81 @@ fn routed_control_message_is_returned_as_dropped_after_the_junction_stopped() {
 
   assert_eq!(route_control(&mut association, 5), OutboundControlAction::Dropped(JunctionMessage::Control(5)));
   assert_eq!(association.pending_control(), 0);
+}
+
+#[test]
+fn only_control_messages_use_the_side_channel() {
+  let mut association = association();
+  association.set_router(
+    LargeMessageRouter::with_defaults()
+      .with_priority_destinations(vec!["/system/remote-watcher".into()])
+      .expect("valid destination"),
+  );
+  let kinds = [
+    (OutboundMessageKind::DaemonMsgCreate, "/remote"),
+    (OutboundMessageKind::ActorSelectionPriority, "/"),
+    (OutboundMessageKind::ClearSystemMessageDelivery, "/"),
+    (OutboundMessageKind::UserMessage, "/system/remote-watcher"),
+  ];
+  let per_kind = DEFAULT_CONTROL_BUFFER_SIZE + 1;
+  let mut sent = 0;
+  for (kind, path) in kinds {
+    for _ in 0..per_kind {
+      let routed = route(&mut association, kind, path, sent);
+      let RoutedSendOutcome::Queued(decision) = routed else { panic!("message {sent} was not queued: {routed:?}") };
+      assert_eq!((decision.stream_id(), decision.queue_index()), (1, 0));
+      sent += 1;
+    }
+  }
+
+  assert_eq!(association.pending_control(), 0);
+  assert_eq!(association.router().pending_control(), sent);
+  for message in 0..sent {
+    assert_eq!(association.router_mut().poll_control(), Some(message));
+  }
+}
+
+#[test]
+fn full_control_queue_returns_the_system_message_and_quarantines_a_known_peer() {
+  for peer in [None, Some(10)] {
+    let mut association = association();
+    if let Some(uid) = peer {
+      association.apply_handshake_uid(uid, 1);
+    }
+    for message in 0..DEFAULT_SYS_MSG_QUEUE_CAPACITY {
+      let routed = route(&mut association, OutboundMessageKind::SystemMessage, "/system/watch", message);
+      assert!(matches!(routed, RoutedSendOutcome::Queued(_)), "message {message}: {routed:?}");
+    }
+
+    assert_eq!(
+      route(&mut association, OutboundMessageKind::SystemMessage, "/system/watch", 9999),
+      RoutedSendOutcome::Refused { reason: SendRefusal::QueueFull, message: 9999 }
+    );
+    assert_eq!(association.is_quarantined(), peer.is_some());
+  }
+}
+
+#[test]
+fn quarantine_returns_the_refused_message() {
+  let mut association = association();
+  association.apply_handshake_uid(10, 1);
+  association.quarantine_uid(10, false);
+
+  for kind in [OutboundMessageKind::UserMessage, OutboundMessageKind::SystemMessage] {
+    assert_eq!(
+      route(&mut association, kind, "/user/a", 7),
+      RoutedSendOutcome::Refused { reason: SendRefusal::Quarantined, message: 7 }
+    );
+  }
+}
+
+#[test]
+fn flush_waits_for_the_uid_it_started_with() {
+  let mut association = association();
+  association.apply_handshake_uid(10, 1);
+  assert!(association.initiate_flush(1));
+  association.apply_handshake_uid(20, 2);
+
+  assert_eq!(association.on_flush_ack(20), FlushShutdownState::Flushing);
+  assert_eq!(association.on_flush_ack(10), FlushShutdownState::Completed);
 }

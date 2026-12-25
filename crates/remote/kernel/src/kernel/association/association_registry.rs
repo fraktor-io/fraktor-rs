@@ -37,6 +37,7 @@ use crate::kernel::{
   handshake::HandshakeSettings,
   large_message::LargeMessageError,
   quarantine::Quarantined,
+  system_message::delivery::SendRefusal,
 };
 
 type EndpointKey = (String, String, u16);
@@ -360,7 +361,7 @@ impl<M> AssociationRegistry<M> {
     let assoc_id = self.resolve_outbound_association(remote, now_nanos);
     match self.associations.get_mut(&assoc_id) {
       | Some(assoc) => assoc.send_routed(send),
-      | None => Ok(RoutedSendOutcome::Refused),
+      | None => Ok(RoutedSendOutcome::Refused { reason: SendRefusal::Ended, message: send.message }),
     }
   }
 

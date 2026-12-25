@@ -5252,7 +5252,7 @@ pub fn fraktor_remote_kernel::kernel::association::DuplicateHandshakeStage::rout
 pub fn fraktor_remote_kernel::kernel::association::OutboundDispatch::delivered(&self) -> &[M]	remote-association-state
 pub fn fraktor_remote_kernel::kernel::association::RemoteAssociation::initiate_flush(&mut self, expected_acks: u32) -> bool	remote-unified-association
 pub fn fraktor_remote_kernel::kernel::association::RemoteAssociation::is_quarantined(&self) -> bool	remote-unified-association
-pub fn fraktor_remote_kernel::kernel::association::RemoteAssociation::on_flush_ack(&mut self) -> FlushShutdownState	remote-unified-association
+pub fn fraktor_remote_kernel::kernel::association::RemoteAssociation::on_flush_ack(&mut self, from_uid: u64) -> FlushShutdownState	remote-unified-association
 pub fn fraktor_remote_kernel::kernel::association::RemoteAssociation::on_flush_timeout(&mut self) -> FlushShutdownState	remote-unified-association
 pub fn fraktor_remote_kernel::kernel::association::RemoteAssociation::pending_control(&self) -> usize	remote-unified-association
 pub fn fraktor_remote_kernel::kernel::association::RemoteAssociation::pending_system_messages(&self) -> usize	remote-unified-association
@@ -5432,7 +5432,7 @@ pub fn fraktor_remote_kernel::kernel::large_message::LargeMessageRouter::drain_a
 pub fn fraktor_remote_kernel::kernel::large_message::LargeMessageRouter::enqueue(&mut self, path: &str, path_uid: u64, payload_len: usize, message: M) -> Result<StreamLaneDecision, Box<LargeMessageError>>	remote-flush-and-large-stream
 pub fn fraktor_remote_kernel::kernel::large_message::LargeMessageRouter::enqueue_control(&mut self, payload_len: usize, message: M) -> Result<StreamLaneDecision, Box<LargeMessageError>>	remote-unified-association
 pub fn fraktor_remote_kernel::kernel::large_message::LargeMessageRouter::enqueue_for_decision(&mut self, decision: StreamLaneDecision, payload_len: usize, message: M) -> Result<StreamLaneDecision, Box<LargeMessageError>>	remote-flush-and-large-stream
-pub fn fraktor_remote_kernel::kernel::large_message::LargeMessageRouter::evaluate_route(&self, kind: OutboundMessageKind, is_quarantined: bool, path: &str, path_uid: u64) -> OutboundSendDecision	remote-unified-association
+pub fn fraktor_remote_kernel::kernel::large_message::LargeMessageRouter::evaluate_route(&self, kind: OutboundMessageKind, is_quarantined: bool, path: &str, lane_hash: u64) -> OutboundSendDecision	remote-unified-association
 pub fn fraktor_remote_kernel::kernel::large_message::LargeMessageRouter::new(large_destinations: Vec<String>, outbound_lanes: usize, maximum_frame_size: usize, maximum_large_frame_size: usize) -> Result<Self, Box<LargeMessageError>>	remote-flush-and-large-stream
 pub fn fraktor_remote_kernel::kernel::large_message::LargeMessageRouter::pending_control(&self) -> usize	remote-unified-association
 pub fn fraktor_remote_kernel::kernel::large_message::LargeMessageRouter::pending_large(&self) -> usize	remote-flush-and-large-stream
@@ -5443,7 +5443,7 @@ pub fn fraktor_remote_kernel::kernel::large_message::LargeMessageRouter::poll_or
 pub fn fraktor_remote_kernel::kernel::large_message::LargeMessageRouter::select_route(&mut self, path: &str, path_uid: u64) -> StreamLaneDecision	remote-flush-and-large-stream
 pub fn fraktor_remote_kernel::kernel::large_message::LargeMessageRouter::with_defaults() -> Self	remote-flush-and-large-stream
 pub fn fraktor_remote_kernel::kernel::large_message::LargeMessageRouter::with_large_channel_enabled(mut self, enabled: bool) -> Self	remote-flush-and-large-stream
-pub fn fraktor_remote_kernel::kernel::large_message::LargeMessageRouter::with_priority_destinations(mut self, priority_destinations: Vec<String>) -> Self	remote-unified-association
+pub fn fraktor_remote_kernel::kernel::large_message::LargeMessageRouter::with_priority_destinations(mut self, priority_destinations: Vec<String>) -> Result<Self, Box<LargeMessageError>>	remote-unified-association
 pub fn fraktor_remote_kernel::kernel::quarantine::InboundQuarantinedHandler::handle(&self, message: &Quarantined) -> Option<ThisActorSystemQuarantinedEvent>	remote-quarantine-runtime
 pub fn fraktor_remote_kernel::kernel::quarantine::InboundQuarantinedHandler::handle_with(&self, message: &Quarantined, publish: impl FnOnce(ThisActorSystemQuarantinedEvent)) -> bool	remote-quarantine-runtime
 pub fn fraktor_remote_kernel::kernel::quarantine::Quarantined::decode(message: &[u8]) -> Result<Self, EnvelopeError>	remote-quarantine-runtime
@@ -8499,9 +8499,10 @@ pub fraktor_remote_kernel::kernel::association::RoutedSend::message: M	remote-un
 pub fraktor_remote_kernel::kernel::association::RoutedSend::path: &'a str	remote-unified-association
 pub fraktor_remote_kernel::kernel::association::RoutedSend::path_uid: u64	remote-unified-association
 pub fraktor_remote_kernel::kernel::association::RoutedSend::payload_len: usize	remote-unified-association
+pub fraktor_remote_kernel::kernel::association::RoutedSend::selection: &'a [SelectionPathElement]	remote-unified-association
 pub fraktor_remote_kernel::kernel::association::RoutedSendOutcome::Control { decision: StreamLaneDecision, action: OutboundControlAction<M> }	remote-unified-association
 pub fraktor_remote_kernel::kernel::association::RoutedSendOutcome::Queued(StreamLaneDecision)	remote-unified-association
-pub fraktor_remote_kernel::kernel::association::RoutedSendOutcome::Refused	remote-unified-association
+pub fraktor_remote_kernel::kernel::association::RoutedSendOutcome::Refused { reason: SendRefusal, message: M }	remote-unified-association
 pub fraktor_remote_kernel::kernel::compress::CountMinSketchError::InvalidDimensions { depth: u32, width: u32 }	remote-heavy-hitters
 pub fraktor_remote_kernel::kernel::compress::CountMinSketchError::NegativeIncrement { count: i64 }	remote-heavy-hitters
 pub fraktor_remote_kernel::kernel::compress::HeavyHittersError::InvalidMax { max: u32 }	remote-heavy-hitters
@@ -8612,6 +8613,7 @@ pub fraktor_remote_kernel::kernel::instrument::InstrumentedMessage::recipient: O
 pub fraktor_remote_kernel::kernel::instrument::InstrumentedMessage::sender: Option<&'a str>	data-value
 pub fraktor_remote_kernel::kernel::large_message::LargeMessageError::FrameExceedsBudget { stream_id: u8, payload_len: usize, max_frame_size: usize }	remote-flush-and-large-stream
 pub fraktor_remote_kernel::kernel::large_message::LargeMessageError::FrameSizeTooSmall { setting: &'static str, size: usize, min_size: usize }	remote-flush-and-large-stream
+pub fraktor_remote_kernel::kernel::large_message::LargeMessageError::InvalidDestination(WildcardIndexError)	remote-flush-and-large-stream
 pub fraktor_remote_kernel::kernel::large_message::LargeMessageError::InvalidLaneCount { outbound_lanes: usize }	remote-flush-and-large-stream
 pub fraktor_remote_kernel::kernel::quarantine::association::QuarantineNotice::None	data-value
 pub fraktor_remote_kernel::kernel::quarantine::association::QuarantineNotice::Pending { uid: u64 }	data-value
