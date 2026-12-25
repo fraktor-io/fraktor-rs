@@ -39,6 +39,7 @@ use quint_connect::{
 };
 use serde::{Deserialize, Deserializer};
 
+use super::per_thread_queue_mbt_test::NegativeControlSpec;
 use super::CallingThreadQueue;
 use crate::kernel::{
   actor::{
@@ -58,6 +59,7 @@ use crate::kernel::{
 };
 
 const SPEC: &str = "../../crates/actor/kernel/specs/impl/calling_thread_start_order_impl.qnt";
+const BOUNDARY_SPEC: &str = "../../crates/actor/kernel/specs/boundary/calling_thread_start_order_boundary.qnt";
 const MAIN: &str = "calling_thread_start_order_impl";
 const SEED: &str = "0x2908";
 const SAMPLES: usize = 20;
@@ -414,13 +416,13 @@ impl State<ReplayDriver> for Compared {
   }
 }
 
-fn replay(init: &str) -> Watch {
+fn replay(spec: String, init: &str) -> Watch {
   let driver = ReplayDriver::new();
   let watch = Rc::clone(&driver.watch);
   let config = Config {
     test_name: format!("calling_thread_start {init}"),
     gen_config: RunConfig {
-      spec: String::from(SPEC),
+      spec,
       main: Some(String::from(MAIN)),
       init: Some(String::from(init)),
       step: Some(String::from("step")),
@@ -436,7 +438,7 @@ fn replay(init: &str) -> Watch {
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn calling_thread_start_order_matches_quint_spec() {
-  let watch = replay("init");
+  let watch = replay(String::from(SPEC), "init");
   assert!(watch.walks >= 1, "expected at least 1 trace walk");
   assert!(watch.found.is_empty(), "Fixed model diverged from real mailbox: {:?}", watch.found);
 }
@@ -444,7 +446,8 @@ fn calling_thread_start_order_matches_quint_spec() {
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn calling_thread_start_order_rejects_overtake_mutant() {
-  let watch = replay("initOvertakeDuringStart");
+  let spec = NegativeControlSpec::prepare("start-order", SPEC, BOUNDARY_SPEC);
+  let watch = replay(spec.path_str(), "initOvertakeDuringStart");
   assert!(watch.walks >= 1, "expected at least 1 mutant walk");
   assert!(!watch.found.is_empty(), "no mutant walk sent M2 during the start");
   let real =

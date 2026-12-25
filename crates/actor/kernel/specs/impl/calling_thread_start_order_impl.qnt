@@ -121,7 +121,7 @@ module calling_thread_start_order_impl {
     idle,
   }
 
-  val contractKept = contract::contractHolds(seen)
+  invariant contractKept = contract::contractHolds(seen)
   val fifoPreserved =
     (s.handled.length() == 0)
       or (s.handled == [1])
