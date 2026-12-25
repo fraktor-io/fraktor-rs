@@ -98,6 +98,8 @@ pub(in super::super) struct SystemLifecycle {
   termination_reserved: bool,
   end_requested: bool,
   terminating_system: bool,
+  // Whether that drive has unwound, so that nobody goes on with it.
+  drive_unwound: bool,
   // The context that drives the end while `terminating_system` is set, when
   // the host can name it.
   drive_context: Option<usize>,
@@ -155,6 +157,7 @@ impl SystemLifecycle {
       termination_reserved: false,
       end_requested: false,
       terminating_system: false,
+      drive_unwound: false,
       drive_context: None,
       drive_owed: false,
       drive_due: false,
@@ -348,6 +351,18 @@ impl SystemLifecycle {
     self.terminating_system
   }
 
+  /// Returns whether a drive of the ordinary end is under way that has not
+  /// unwound. After one that has, the next call closes the system, or nobody
+  /// ever would (#2612).
+  pub(in super::super) const fn is_end_driven(&self) -> bool {
+    self.terminating_system && !self.drive_unwound
+  }
+
+  /// Records that the drive of the ordinary end has unwound.
+  pub(in super::super) const fn leave_unwound_drive(&mut self) {
+    self.drive_unwound = true;
+  }
+
   /// Returns whether `context` itself drives the ordinary end right now, so
   /// that it cannot wait for the drive. A context is the driver's as in
   /// [`owe_drive`](Self::owe_drive).
@@ -377,6 +392,7 @@ impl SystemLifecycle {
   pub(in super::super) fn begin_terminating(&mut self, context: Option<usize>) {
     self.attention.raise_end();
     self.terminating_system = true;
+    self.drive_unwound = false;
     self.drive_context = context;
     self.drive_owed = false;
     self.drive_due = false;

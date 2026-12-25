@@ -5988,7 +5988,7 @@ impl SharedTables {
     let Some(listener) = started else {
       return false;
     };
-    let fatal = FatalOnUnwind::new(self);
+    let fatal = FatalOnUnwind::end_drive(self);
     if let Some((listener, stream)) = listener {
       // Unsubscribe before the branches stop, so the messages the stop
       // dead-letters neither log nor make new dead letters, and then stop
@@ -6293,7 +6293,7 @@ impl SharedTables {
   ///
   /// When an escaped delivery is still waiting for its handler
   /// (`has_active_fatal_delivery`) or a shutdown is already driving
-  /// (`is_terminating`), another thread must not shortcut-close routes without
+  /// (`is_end_driven`), another thread must not shortcut-close routes without
   /// `post_stop` and termination callbacks (#2612; `ActorSystem.scala:875-898`,
   /// `:1120-1135`, `:1335-1363`).
   fn finish_fatal_if_idle(&self) {
@@ -6302,7 +6302,7 @@ impl SharedTables {
         && !s.fatal_cleanup_in_progress
         && self.fatal.load(Ordering::Acquire)
         && !s.lifecycle.has_active_fatal_delivery()
-        && !s.lifecycle.is_terminating()
+        && !s.lifecycle.is_end_driven()
       {
         s.fatal_cleanup_in_progress = true;
         Some(self.close_routes(s))
@@ -8869,20 +8869,32 @@ impl Drop for CompleteOnUnwind<'_> {
   }
 }
 
+/// What a [`FatalOnUnwind`] guards.
+enum Guarded {
+  Call,
+  /// A delivery whose panic is escalated before its drive returns.
+  Delivery,
+  /// The drive of the ordinary end.
+  EndDrive,
+}
+
 struct FatalOnUnwind<'a> {
   shared: &'a SharedTables,
   armed: bool,
-  delivery: bool,
+  guarded: Guarded,
 }
 
 impl<'a> FatalOnUnwind<'a> {
   fn new(shared: &'a SharedTables) -> Self {
-    Self { shared, armed: true, delivery: false }
+    Self { shared, armed: true, guarded: Guarded::Call }
   }
 
-  /// Guards a delivery whose panic is escalated before its drive returns.
   fn delivery(shared: &'a SharedTables) -> Self {
-    Self { shared, armed: true, delivery: true }
+    Self { shared, armed: true, guarded: Guarded::Delivery }
+  }
+
+  fn end_drive(shared: &'a SharedTables) -> Self {
+    Self { shared, armed: true, guarded: Guarded::EndDrive }
   }
 
   fn disarm(mut self) {
@@ -8894,8 +8906,10 @@ impl Drop for FatalOnUnwind<'_> {
   fn drop(&mut self) {
     if self.armed {
       // First, so that nobody takes the mark for one without a handler.
-      if self.delivery {
-        self.shared.mark_fatal_delivery();
+      match self.guarded {
+        | Guarded::Call => {},
+        | Guarded::Delivery => self.shared.mark_fatal_delivery(),
+        | Guarded::EndDrive => self.shared.inner.with(|s| s.lifecycle.leave_unwound_drive()),
       }
       self.shared.mark_fatal();
     }
