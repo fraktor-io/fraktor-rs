@@ -4539,7 +4539,7 @@ pub fn fraktor_actor_typed::extension::TypedExtensionsSetup::with_library_extens
 pub fn fraktor_actor_typed::extension::TypedExtensionsSetup::with_library_extension_result<E: ExtensionId>(mut self, id: Result<E, ExtensionError>) -> Self	typed-extensions
 pub fn fraktor_actor_typed::internal::actor_ref::ActorRefImpl::classic_ref(&self) -> Option<ClassicActorRef>	gap-typed-runtime
 pub fn fraktor_actor_typed::internal::actor_ref::ActorRefImpl::path(&self) -> &ActorPath	gap-typed-runtime
-pub fn fraktor_actor_typed::internal::actor_ref::ActorRefImpl::spawned_classic_child(&self) -> Option<(ClassicActorRef, ClassicActorRef)>	gap-typed-runtime
+pub fn fraktor_actor_typed::internal::actor_ref::ActorRefImpl::spawned_classic_child(&self) -> Option<ClassicActorRef>	stored-value
 pub fn fraktor_actor_typed::internal::actor_ref::ActorRefImpl::tell(&self, message: T)	gap-typed-runtime
 pub fn fraktor_actor_typed::internal::actor_ref::ActorRefImpl::tell_any(&self, _message: Box<dyn Any + Send>)	gap-typed-runtime
 pub fn fraktor_actor_typed::internal::actor_ref::ActorRefImpl::uid(&self) -> i32	gap-typed-runtime

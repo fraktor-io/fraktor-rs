@@ -75,8 +75,8 @@ use crate::{
 };
 
 use crate::internal::context::erased::ErasedContextView;
-fn tell_erased(target: &ClassicActorRef, message: Box<dyn Any + Send>, no_sender: ClassicActorRef) {
-  target.tell(CarriedMessage::new(message).into_message(), no_sender);
+fn tell_erased(target: &ClassicActorRef, message: Box<dyn Any + Send>) {
+  target.tell(CarriedMessage::new(message).into_message(), target.no_sender());
 }
 
 /// The typed context a behavior sees while its actor handles one input.
@@ -107,14 +107,13 @@ impl<'a, 'k, T: Send + 'static> ActorContextAdapter<'a, 'k, T> {
     timeout: Duration,
     on_complete: impl FnOnce(Result<Box<dyn Any + Send>, Arc<dyn Error + Send + Sync>>) + Send + 'static,
   ) {
-    let no_sender = self.classic.dead_letters();
     let take_reply = request.take_reply();
     let anchor = request.target().classic_ref().unwrap_or_else(|| self.classic.self_ref());
     let mut sent = false;
     let mut ask = anchor.ask_with_reply_to_via(
       Timeout::new(timeout),
       request.request_type_name(),
-      |replier| request.create(ActorRef::new(Arc::new(ErasedClassicRef::new(replier, no_sender, tell_erased)))),
+      |replier| request.create(ActorRef::new(Arc::new(ErasedClassicRef::new(replier, tell_erased)))),
       |send| {
         sent = true;
         drop(send());
@@ -169,8 +168,8 @@ impl<'a, 'k, T: Send + 'static> ActorContextAdapter<'a, 'k, T> {
   }
 
   /// Returns the typed reference to the actor the kernel names `target`.
-  fn typed_ref<U: Send + 'static>(&self, target: ClassicActorRef) -> ActorRef<U> {
-    ActorRef::new(Arc::new(ClassicRef::new(target, self.classic.dead_letters())))
+  fn typed_ref<U: Send + 'static>(target: ClassicActorRef) -> ActorRef<U> {
+    ActorRef::new(Arc::new(ClassicRef::new(target)))
   }
 
   /// Returns the kernel's reference to `other`.
@@ -190,8 +189,7 @@ impl<'a, 'k, T: Send + 'static> ActorContextAdapter<'a, 'k, T> {
     match &self.state.timers {
       | Some(timers) => Arc::clone(timers),
       | None => {
-        let timers =
-          Arc::new(ActorTimers::new(self.classic.self_ref(), self.classic.dead_letters(), self.classic.scheduler()));
+        let timers = Arc::new(ActorTimers::new(self.classic.self_ref(), self.classic.scheduler()));
         self.state.timers = Some(Arc::clone(&timers));
         timers
       },
@@ -201,7 +199,7 @@ impl<'a, 'k, T: Send + 'static> ActorContextAdapter<'a, 'k, T> {
 
 impl<T: Send + 'static> ActorContext<T> for ActorContextAdapter<'_, '_, T> {
   fn self_ref(&self) -> ActorRef<T> {
-    self.typed_ref(self.classic.self_ref())
+    Self::typed_ref(self.classic.self_ref())
   }
 
   fn system(&self) -> &dyn ActorSystemView {
@@ -232,11 +230,11 @@ impl<T: Send + 'static> ActorContext<T> for ActorContextAdapter<'_, '_, T> {
   }
 
   fn children(&self) -> Vec<ActorRef<Infallible>> {
-    self.classic.children().into_iter().map(|child| self.typed_ref(child)).collect()
+    self.classic.children().into_iter().map(Self::typed_ref).collect()
   }
 
   fn child(&self, name: &str) -> Option<ActorRef<Infallible>> {
-    self.classic.child(name).map(|child| self.typed_ref(child))
+    self.classic.child(name).map(Self::typed_ref)
   }
 
   /// Spawns the child under `name`, or under the name the kernel generates
@@ -256,7 +254,7 @@ impl<T: Send + 'static> ActorContext<T> for ActorContextAdapter<'_, '_, T> {
       | Some(name) => self.classic.actor_of(classic_props, name).unwrap_or_else(|error| panic!("{error}")),
       | None => self.classic.actor_of_anonymous(classic_props),
     };
-    ActorRef::new(Arc::new(ErasedClassicRef::spawned(child, self.classic.dead_letters(), behavior.tell_classic())))
+    ActorRef::new(Arc::new(ErasedClassicRef::spawned(child, behavior.tell_classic())))
   }
 
   /// Starts a classic child under `name`, or under the name the kernel
@@ -425,8 +423,7 @@ impl<T: Send + 'static> ActorContext<T> for ActorContextAdapter<'_, '_, T> {
   fn schedule_supervisor_signal(&mut self, delay: Duration, signal: SupervisorSignal) -> Arc<dyn Cancellable> {
     self.classic.system().register_dead_letter_suppression::<SupervisorSignal>();
     let self_classic = self.classic.self_ref();
-    let no_sender = self.classic.dead_letters();
-    let task = Arc::new(FnSchedulerTask::new(move || self_classic.tell(signal, no_sender.clone())));
+    let task = Arc::new(FnSchedulerTask::new(move || self_classic.tell(signal, self_classic.no_sender())));
     let scheduler = self.classic.scheduler();
     match scheduler.schedule_once(delay, task, self.classic.task_executor()) {
       | Ok(cancellable) => cancellable,
@@ -499,11 +496,7 @@ impl<T: Send + 'static> ActorContext<T> for ActorContextAdapter<'_, '_, T> {
 
 impl<T: Send + 'static> ErasedActorContext for ActorContextAdapter<'_, '_, T> {
   fn self_ref(&self) -> ActorRef<Box<dyn Any + Send>> {
-    ActorRef::new(Arc::new(ErasedClassicRef::spawned(
-      self.classic.self_ref(),
-      self.classic.dead_letters(),
-      tell_erased,
-    )))
+    ActorRef::new(Arc::new(ErasedClassicRef::spawned(self.classic.self_ref(), tell_erased)))
   }
 
   fn self_message_type(&self) -> Option<TypeId> {
@@ -653,8 +646,6 @@ impl<T: Send + 'static> ErasedActorContext for ActorContextAdapter<'_, '_, T> {
     name: Option<&str>,
   ) -> ActorRef<Box<dyn Any + Send>> {
     let self_classic = self.classic.self_ref();
-    let no_sender = self.classic.dead_letters();
-    let no_sender_handler = no_sender.clone();
     let func_ref = self.classic.add_function_ref_with_name(name.unwrap_or(""), move |_sender, msg| {
       let payload: Option<Box<dyn Any + Send>> = match msg.downcast_ref::<CarriedMessage<Box<dyn Any + Send>>>() {
         | Some(carried) => carried.take(),
@@ -662,10 +653,10 @@ impl<T: Send + 'static> ErasedActorContext for ActorContextAdapter<'_, '_, T> {
       };
       if let Some(payload) = payload {
         let adapt = Arc::clone(&adapt);
-        self_classic.tell(AdaptMessage::new(move || adapt(payload)), no_sender_handler.clone());
+        self_classic.tell(AdaptMessage::new(move || adapt(payload)), self_classic.no_sender());
       }
     });
-    ActorRef::new(Arc::new(ErasedClassicRef::new(func_ref.as_actor_ref(), no_sender, tell_erased)))
+    ActorRef::new(Arc::new(ErasedClassicRef::new(func_ref.as_actor_ref(), tell_erased)))
   }
 
   fn message_adapter_erased(
@@ -680,12 +671,10 @@ impl<T: Send + 'static> ErasedActorContext for ActorContextAdapter<'_, '_, T> {
       return existing.clone();
     }
     let self_classic = self.classic.self_ref();
-    let no_sender = self.classic.dead_letters();
-    let no_sender_handler = no_sender.clone();
     let func_ref = self.classic.add_function_ref_with_name("adapter", move |_sender, msg| {
-      self_classic.tell(AdaptWithRegisteredMessageAdapter::new(msg), no_sender_handler.clone());
+      self_classic.tell(AdaptWithRegisteredMessageAdapter::new(msg), self_classic.no_sender());
     });
-    let created = ActorRef::new(Arc::new(ErasedClassicRef::new(func_ref.as_actor_ref(), no_sender, tell_erased)));
+    let created = ActorRef::new(Arc::new(ErasedClassicRef::new(func_ref.as_actor_ref(), tell_erased)));
     self.state.message_adapter_ref = Some(created.clone());
     created
   }
@@ -703,12 +692,11 @@ impl<T: Send + 'static> ErasedActorContext for ActorContextAdapter<'_, '_, T> {
     let target = request.target().clone();
     let target_terminated = target.classic_ref().is_some_and(|c| c.is_terminated());
     let timeout = request.response_timeout();
-    let no_sender = self.classic.dead_letters();
     // The callback of `pipeToSelf` (`ActorContextImpl.scala:281-283`).
     let outcome_to_self = {
       let mapper = Arc::clone(request.map_response());
-      let (asker, no_sender) = (self.classic.self_ref(), no_sender.clone());
-      move |outcome| asker.tell(AdaptMessage::new(move || mapper(outcome)), no_sender)
+      let asker = self.classic.self_ref();
+      move |outcome| asker.tell(AdaptMessage::new(move || mapper(outcome)), asker.no_sender())
     };
     let failure = match AskStart::decide(target_terminated, timeout.is_zero()) {
       | AskStart::RecipientTerminated => {
@@ -723,23 +711,21 @@ impl<T: Send + 'static> ErasedActorContext for ActorContextAdapter<'_, '_, T> {
       },
     };
     // AskPattern.scala:144-183 builds and sends the request even when the
-    // future has already failed, with dead letters in the place of the asker.
-    // Function references can supply a no-sender placeholder instead of dead letters.
+    // future has already failed, with the dead letters of the target in the
+    // place of the asker. A function reference may lead to none.
     let dead = target
       .classic_ref()
-      .map(|recipient| recipient.no_sender())
-      .filter(ClassicActorRef::is_terminated)
-      .unwrap_or(no_sender);
-    let reply_to = ActorRef::new(Arc::new(ClassicRef::new(dead.clone(), dead)));
+      .and_then(|recipient| recipient.provider_dead_letters())
+      .unwrap_or_else(|| self.classic.dead_letters());
+    let reply_to = ActorRef::new(Arc::new(ClassicRef::new(dead)));
     drop(request.create(reply_to)());
     outcome_to_self(Err(failure));
   }
 
   fn pipe_to_self_erased(&mut self, request: PipeToSelfRequest<Box<dyn Any + Send>>) {
     let self_classic = self.classic.self_ref();
-    let no_sender = self.classic.dead_letters();
     let dispatcher = self.classic.dispatcher();
-    request.pipe_on(dispatcher, move |adapt| self_classic.tell(AdaptMessage::new(adapt), no_sender));
+    request.pipe_on(dispatcher, move |adapt| self_classic.tell(AdaptMessage::new(adapt), self_classic.no_sender()));
   }
 
   fn cancel_all_timers(&mut self) {
