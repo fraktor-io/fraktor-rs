@@ -24,26 +24,36 @@ use std::{
   rc::Rc,
   sync::{
     atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering},
+    mpsc::{self, Receiver, RecvTimeoutError},
     Arc,
   },
   time::Duration,
 };
 
-use fraktor_actor_kernel::kernel::actor::{
-  actor_path::ActorPath,
-  actor_ref::ActorRef as ClassicActorRef,
-  error::IllegalArgumentException,
-  setup::{ActorSystemSetup, ClockSetup},
+use fraktor_actor::adaptor::{std_dispatcher_prerequisites, ChannelBoundary};
+use fraktor_actor_kernel::kernel::{
+  actor::{
+    actor_path::ActorPath,
+    actor_ref::ActorRef as ClassicActorRef,
+    error::IllegalArgumentException,
+    setup::{ActorSystemSetup, ClockSetup},
+  },
+  dispatch::{Dispatchers, Throughput, DEFAULT_DISPATCHER_ID},
+  executor::ShardBoundary,
 };
 use fraktor_actor_port::{scheduler::TickOutcome, Clock};
 use fraktor_actor_typed::{
   actor_ref::ActorRef,
+  actor_system::ActorSystem,
   adapter::classic::ClassicActorRefOps,
-  behavior::{Behaviors, SupervisorStrategy},
+  behavior::{Behavior, Behaviors, Signal, SupervisorStrategy},
+  context::ActorContext,
   delivery::{Confirmed, ConsumerController, Delivery, ProducerController, RequestNext},
 };
 use fraktor_testkit_itf::replay::{ItfRunner, ReplayDriver, ReplayMode, StepView};
-use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, logging_test_kit::LoggingTestKit, test_probe::TestProbe};
+use fraktor_testkit_typed::{
+  actor_test_kit::ActorTestKit, logging_test_kit::LoggingTestKit, test_probe::TestProbe, TestKitSettings,
+};
 use quint_connect::{
   runner::{run_test, Config, RunConfig},
   Driver, Result, State, Step,
@@ -642,15 +652,18 @@ impl RetrySession {
     let n = held.seq_nr;
     held.confirm_to.tell(Confirmed);
     self.confirmed = n;
-    if n == self.first {
+    let confirmed_first = n == self.first;
+    if confirmed_first {
       self.holding = false;
     }
     let triggers_gap = self.lost == n + 1 && self.sent > self.lost;
-    if (n < self.sent && self.lost != n + 1) || triggers_gap {
+    let first_ack_resends = confirmed_first && self.lost == n + 1;
+    let recovers_lost = triggers_gap || first_ack_resends;
+    if (n < self.sent && self.lost != n + 1) || recovers_lost {
       let next = self.deliveries.receive_message();
       self.received = next.seq_nr;
       self.delivery = Some(next);
-      if triggers_gap {
+      if recovers_lost {
         self.lost = 0;
       }
     } else {
@@ -757,20 +770,18 @@ fn run_retry_mbt(spec: &str, seed: &str, max_steps: usize, driver: RetryDriver) 
     main: Some("typed_delivery_retry".to_owned()),
     init: None,
     step: Some("step".to_owned()),
-    max_samples: Some(1),
+    max_samples: Some(5),
     max_steps: Some(max_steps),
     seed: seed.to_owned(),
   };
-  {
-    if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
-      ItfRunner::replay_config(
-        env!("CARGO_MANIFEST_DIR"),
-        &(Config { test_name: "typed_delivery_retry".to_owned(), gen_config }),
-        driver,
-      )
-    } else {
-      run_test(driver, Config { test_name: "typed_delivery_retry".to_owned(), gen_config })
-    }
+  if spec == SPEC && ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+    ItfRunner::replay_config(
+      env!("CARGO_MANIFEST_DIR"),
+      &(Config { test_name: "typed_delivery_retry".to_owned(), gen_config }),
+      driver,
+    )
+  } else {
+    run_test(driver, Config { test_name: "typed_delivery_retry".to_owned(), gen_config })
   }
 }
 
@@ -836,4 +847,380 @@ fn rejects_dropped_unconfirmed_on_late_confirmation() {
     divergence.actual_received > divergence.model_received,
     "runtime advances received sequence beyond mutant expectation"
   );
+}
+
+const MT_WAIT: Duration = Duration::from_secs(5);
+const MT_QUIET: Duration = Duration::from_millis(20);
+
+fn dilated(duration: Duration) -> Duration {
+  TestKitSettings::new().dilated(duration)
+}
+
+type ThreadsGuardianAction = Box<dyn FnOnce(&mut dyn ActorContext<ThreadsGuardianCmd>) + Send>;
+
+struct ThreadsGuardianCmd(ThreadsGuardianAction);
+
+struct RetryThreadsSession {
+  system: ActorSystem<ThreadsGuardianCmd>,
+  clock: Arc<ManualClock>,
+  terminated: Receiver<()>,
+  producer: ActorRef<ProducerController<u64>>,
+  consumer: ActorRef<ConsumerController<u64>>,
+  requests: Receiver<RequestNext<u64>>,
+  deliveries: Receiver<Delivery<u64>>,
+  drop_next: Arc<AtomicBool>,
+  dropped_signal: Receiver<()>,
+  retired_consumer: Option<ActorRef<ConsumerController<u64>>>,
+  retired_deliveries: Option<Receiver<Delivery<u64>>>,
+  retired_delivery: Option<Delivery<u64>>,
+  delivery: Option<Delivery<u64>>,
+  sent: u64,
+  received: u64,
+  confirmed: u64,
+  first: u64,
+  holding: bool,
+  lost: u64,
+}
+
+impl RetryThreadsSession {
+  fn spawn_on<M: Send + 'static>(system: &ActorSystem<ThreadsGuardianCmd>, behavior: Behavior<M>) -> ActorRef<M> {
+    let (tx, rx) = mpsc::channel();
+    system.tell(ThreadsGuardianCmd(Box::new(move |ctx| {
+      let actor = ctx.spawn_anonymous(behavior);
+      let _ = tx.send(actor);
+    })));
+    rx.recv_timeout(dilated(MT_WAIT)).expect("spawn actor on multi-thread system")
+  }
+
+  fn spawn_channel_receiver<M: Send + 'static>(system: &ActorSystem<ThreadsGuardianCmd>) -> (ActorRef<M>, Receiver<M>) {
+    let (tx, rx) = mpsc::channel();
+    let actor = Self::spawn_on(
+      system,
+      Behaviors::receive_message(move |msg: M| {
+        let _ = tx.send(msg);
+        Behaviors::same()
+      }),
+    );
+    (actor, rx)
+  }
+
+  fn spawn_drop_proxy_mt<M: Clone + Send + Sync + 'static>(
+    system: &ActorSystem<ThreadsGuardianCmd>,
+    target: ActorRef<M>,
+    drop_next: Arc<AtomicBool>,
+  ) -> (ActorRef<M>, Receiver<()>) {
+    let (dropped_tx, dropped_rx) = mpsc::channel();
+    let proxy = Self::spawn_on(
+      system,
+      Behaviors::receive_message(move |msg: M| {
+        if drop_next.swap(false, Ordering::SeqCst) {
+          let _ = dropped_tx.send(());
+          return Behaviors::same();
+        }
+        target.tell(msg);
+        Behaviors::same()
+      }),
+    );
+    (proxy, dropped_rx)
+  }
+
+  fn new() -> Self {
+    let clock = Arc::new(ManualClock::default());
+    let threads = ChannelBoundary::new().default_dispatcher_executor_factory().expect("the boundary has threads");
+    let dispatchers = Dispatchers::with_defaults().with_executor(DEFAULT_DISPATCHER_ID, threads, Throughput::new(5));
+    let setup = ActorSystemSetup::empty()
+      .with_setup(ClockSetup::new(clock.clone()))
+      .with_setup(std_dispatcher_prerequisites())
+      .with_setup(dispatchers);
+    let (term_tx, terminated) = mpsc::channel();
+    let guardian = Behaviors::receive_with_signal(
+      |ctx: &mut dyn ActorContext<ThreadsGuardianCmd>, cmd: ThreadsGuardianCmd| {
+        (cmd.0)(ctx);
+        Behaviors::same()
+      },
+      move |_ctx, signal| {
+        if *signal == Signal::PostStop {
+          let _ = term_tx.send(());
+        }
+        Behaviors::same()
+      },
+    );
+    let system =
+      ActorSystem::with_setup(guardian, "ReliableDeliveryRetryThreadsMbt", Arc::new(ChannelBoundary::new()), setup);
+
+    let (requests_ref, requests) = Self::spawn_channel_receiver::<RequestNext<u64>>(&system);
+    let (deliveries_ref, deliveries) = Self::spawn_channel_receiver::<Delivery<u64>>(&system);
+    let producer = Self::spawn_on(&system, ProducerController::with_resend_first_interval("p", RESEND_FIRST));
+    let consumer = Self::spawn_on(&system, ConsumerController::with_retry_intervals(4, RETRY_MIN, RETRY_MAX));
+    let drop_next = Arc::new(AtomicBool::new(false));
+    let (proxy, dropped_signal) = Self::spawn_drop_proxy_mt(&system, consumer.clone(), Arc::clone(&drop_next));
+
+    consumer.tell(ConsumerController::start(deliveries_ref));
+    producer.tell(ProducerController::start(requests_ref));
+    producer.tell(ProducerController::register_consumer(proxy));
+
+    Self {
+      system,
+      clock,
+      terminated,
+      producer,
+      consumer,
+      requests,
+      deliveries,
+      drop_next,
+      dropped_signal,
+      retired_consumer: None,
+      retired_deliveries: None,
+      retired_delivery: None,
+      delivery: None,
+      sent: 0,
+      received: 0,
+      confirmed: 0,
+      first: 1,
+      holding: false,
+      lost: 0,
+    }
+  }
+
+  fn expect_no_delivery(&self) {
+    match self.deliveries.recv_timeout(dilated(MT_QUIET)) {
+      | Err(RecvTimeoutError::Timeout) => {},
+      | Ok(unexpected) => panic!("expected no delivery on multi-thread system, got seq_nr={}", unexpected.seq_nr),
+      | Err(RecvTimeoutError::Disconnected) => panic!("delivery receiver disconnected unexpectedly"),
+    }
+  }
+
+  fn send(&mut self, drop_in_transit: bool) {
+    let req = self.requests.recv_timeout(dilated(MT_WAIT)).expect("receive RequestNext on multi-thread system");
+    let seq = self.sent + 1;
+    assert_eq!(req.current_seq_nr, seq, "producer requests next sequence");
+    self.drop_next.store(drop_in_transit, Ordering::SeqCst);
+    req.send_next_to.tell(seq * 10);
+    self.sent = seq;
+    if drop_in_transit {
+      self.lost = seq;
+      self.dropped_signal.recv_timeout(dilated(MT_WAIT)).expect("drop proxy observes dropped message");
+      assert!(self.deliveries.try_recv().is_err(), "dropped message must not be delivered");
+    } else if self.delivery.is_none() && self.lost == 0 {
+      let d = self.deliveries.recv_timeout(dilated(MT_WAIT)).expect("receive delivery on multi-thread system");
+      self.received = d.seq_nr;
+      self.delivery = Some(d);
+    } else if self.delivery.is_none() && self.lost > 0 && seq > self.lost {
+      let d =
+        self.deliveries.recv_timeout(dilated(MT_WAIT)).expect("receive gap-resent delivery on multi-thread system");
+      self.received = d.seq_nr;
+      self.delivery = Some(d);
+      self.lost = 0;
+    }
+  }
+
+  fn confirm(&mut self) {
+    let held = self.delivery.take().expect("delivery in flight");
+    let n = held.seq_nr;
+    held.confirm_to.tell(Confirmed);
+    self.confirmed = n;
+    let confirmed_first = n == self.first;
+    if confirmed_first {
+      self.holding = false;
+    }
+    let triggers_gap = self.lost == n + 1 && self.sent > self.lost;
+    let first_ack_resends = confirmed_first && self.lost == n + 1;
+    let recovers_lost = triggers_gap || first_ack_resends;
+    if (n < self.sent && self.lost != n + 1) || recovers_lost {
+      let next = self.deliveries.recv_timeout(dilated(MT_WAIT)).expect("receive next delivery after confirm");
+      self.received = next.seq_nr;
+      self.delivery = Some(next);
+      if recovers_lost {
+        self.lost = 0;
+      }
+    } else {
+      self.expect_no_delivery();
+    }
+  }
+
+  fn elapse_scheduler(&self, mut remaining: Duration) {
+    let classic = self.system.classic();
+    loop {
+      while let TickOutcome::Advanced = classic.advance_scheduler_tick() {}
+      if remaining.is_zero() {
+        break;
+      }
+      self.clock.0.fetch_add(SCHEDULER_TICK.as_nanos() as u64, Ordering::Relaxed);
+      remaining = remaining.saturating_sub(SCHEDULER_TICK);
+    }
+  }
+
+  fn retry_timer(&mut self) {
+    let wait = if self.lost == self.first { RESEND_FIRST } else { RETRY_MAX };
+    self.elapse_scheduler(wait + SCHEDULER_TICK);
+    let d =
+      self.deliveries.recv_timeout(dilated(MT_WAIT)).expect("receive timer-resent delivery on multi-thread system");
+    self.received = d.seq_nr;
+    self.delivery = Some(d);
+    self.lost = 0;
+  }
+
+  fn replace_consumer(&mut self) {
+    self.retired_delivery = self.delivery.take();
+    let (deliveries_ref, deliveries) = Self::spawn_channel_receiver::<Delivery<u64>>(&self.system);
+    let consumer = Self::spawn_on(&self.system, ConsumerController::with_retry_intervals(4, RETRY_MIN, RETRY_MAX));
+    let drop_next = Arc::new(AtomicBool::new(false));
+    let (proxy, dropped_signal) = Self::spawn_drop_proxy_mt(&self.system, consumer.clone(), Arc::clone(&drop_next));
+    consumer.tell(ConsumerController::start(deliveries_ref));
+    self.producer.tell(ProducerController::register_consumer(proxy));
+    self.drop_next = drop_next;
+    self.dropped_signal = dropped_signal;
+    self.retired_consumer = Some(mem::replace(&mut self.consumer, consumer));
+    self.retired_deliveries = Some(mem::replace(&mut self.deliveries, deliveries));
+    let d = self.deliveries.recv_timeout(dilated(MT_WAIT)).expect("receive first delivery on replacement consumer");
+    self.first = d.seq_nr;
+    self.received = d.seq_nr;
+    self.confirmed = d.seq_nr - 1;
+    self.holding = true;
+    self.delivery = Some(d);
+  }
+
+  fn late_confirm_from_old_consumer(&mut self) {
+    if let Some(mut old) = self.retired_delivery.take() {
+      old.confirm_to.tell(Confirmed);
+      if let Some(rx) = &self.retired_deliveries {
+        while old.seq_nr < self.sent {
+          let next = rx.recv_timeout(dilated(MT_WAIT)).expect("receive remaining delivery on retired consumer");
+          next.confirm_to.tell(Confirmed);
+          old = next;
+        }
+      }
+    }
+    if let Some(old_consumer) = self.retired_consumer.take() {
+      self.system.tell(ThreadsGuardianCmd(Box::new(move |ctx| {
+        ctx.stop(&old_consumer);
+      })));
+    }
+    self.expect_no_delivery();
+  }
+}
+
+impl Drop for RetryThreadsSession {
+  fn drop(&mut self) {
+    self.system.terminate();
+    let _ = self.terminated.recv_timeout(dilated(MT_WAIT));
+  }
+}
+
+#[derive(Default)]
+struct RetryThreadsDriver {
+  session: Option<RetryThreadsSession>,
+  action: String,
+  mismatch: Mismatch,
+}
+
+impl State<RetryThreadsDriver> for Snapshot {
+  fn from_driver(driver: &RetryThreadsDriver) -> Result<Self> {
+    let session = driver.session.as_ref().expect("init before state");
+    Ok(Self {
+      state: Observation {
+        sent: session.sent,
+        delivered: session.delivery.as_ref().map_or(0, |d| d.seq_nr),
+        received: session.received,
+        confirmed: session.confirmed,
+        first: session.first,
+        holding: session.holding,
+        lost: session.lost,
+      },
+      runtime: Some((driver.action.clone(), Rc::clone(&driver.mismatch))),
+    })
+  }
+}
+
+impl ReplayDriver for RetryThreadsDriver {
+  type State = Snapshot;
+
+  fn step(&mut self, step: &dyn StepView) -> Result {
+    self.action.clear();
+    self.action.push_str(step.action_taken());
+    match step.action_taken() {
+      | "init" => self.session = Some(RetryThreadsSession::new()),
+      | "send" => self.session.as_mut().expect("init").send(false),
+      | "sendAndDrop" => self.session.as_mut().expect("init").send(true),
+      | "confirm" => self.session.as_mut().expect("init").confirm(),
+      | "retryTimer" => self.session.as_mut().expect("init").retry_timer(),
+      | "replaceConsumer" => self.session.as_mut().expect("init").replace_consumer(),
+      | "lateConfirmFromOldConsumer" => self.session.as_mut().expect("init").late_confirm_from_old_consumer(),
+      | other => return Err(io::Error::other(format!("unexpected retry action {other}")).into()),
+    }
+    Ok(())
+  }
+
+  fn observe_state(&self) -> Result<Self::State> {
+    State::from_driver(self)
+  }
+}
+
+impl Driver for RetryThreadsDriver {
+  type State = Snapshot;
+
+  fn step(&mut self, step: &Step) -> Result {
+    ReplayDriver::step(self, step)
+  }
+}
+
+fn run_retry_threads_mbt(spec: &str, seed: &str, max_steps: usize, driver: RetryThreadsDriver) -> Result {
+  let gen_config = RunConfig {
+    spec: spec.to_owned(),
+    main: Some("typed_delivery_retry".to_owned()),
+    init: None,
+    step: Some("step".to_owned()),
+    max_samples: Some(5),
+    max_steps: Some(max_steps),
+    seed: seed.to_owned(),
+  };
+  if spec == SPEC && ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+    ItfRunner::replay_config(
+      env!("CARGO_MANIFEST_DIR"),
+      &(Config { test_name: "typed_delivery_retry".to_owned(), gen_config }),
+      driver,
+    )
+  } else {
+    run_test(driver, Config { test_name: "typed_delivery_retry".to_owned(), gen_config })
+  }
+}
+
+fn replay_retry_threads_mutant(seed: &str, max_steps: usize, from: &str, to: &str) -> Divergence {
+  let source = fs::read_to_string(SPEC).expect("read typed_delivery_retry_contract.qnt");
+  assert!(source.contains(from), "mutant target `{from}` not found in {SPEC}");
+  let temp = tempfile::Builder::new().suffix(".qnt").tempfile().expect("create temp spec");
+  let path = temp.path().to_string_lossy().into_owned();
+  fs::write(&path, source.replace(from, to)).expect("write retry mutant");
+  let driver = RetryThreadsDriver::default();
+  let mismatch = Rc::clone(&driver.mismatch);
+  let error = run_retry_threads_mbt(&path, seed, max_steps, driver).expect_err("mutant must diverge from runtime");
+  assert_eq!(
+    error.to_string(),
+    "State invariant failed",
+    "mutant `{from}` -> `{to}` must fail state invariant: {error:#}"
+  );
+  let recorded = mismatch.borrow_mut().take();
+  recorded.expect("mutant must record a concrete state divergence")
+}
+
+#[test]
+#[ignore = "requires quint CLI on PATH, run by the quint job"]
+fn delivery_retry_matches_quint_on_threads() {
+  run_retry_threads_mbt(SPEC, "0x2795", 20, RetryThreadsDriver::default())
+    .expect("multi-thread delivery retry matches typed_delivery_retry_contract.qnt");
+}
+
+#[test]
+#[ignore = "requires quint CLI on PATH, run by the quint job"]
+fn rejects_missing_gap_resend_on_threads() {
+  let divergence = replay_retry_threads_mutant(
+    "0x2795",
+    20,
+    "val triggersGap = lost > 0 and seq > lost and delivered == 0",
+    "val triggersGap = false",
+  );
+  assert_eq!(divergence.action, "send", "gap resend mutant must diverge on send");
+  assert_eq!(divergence.model_delivered, 0, "mutant expects no delivery on gap");
+  assert_ne!(divergence.actual_delivered, 0, "runtime recovers lost message on gap");
+  assert_eq!(divergence.actual_lost, 0, "runtime clears lost after gap resend");
 }

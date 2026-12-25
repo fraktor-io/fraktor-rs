@@ -133,10 +133,15 @@ module typed_delivery_retry {
                         else requested
     // If a gap is ahead (lost == n + 1) and a later message was already stashed
     // (sent > lost), deliver_stashed detects the gap and triggers Resend(n + 1).
+    // Confirming `first` also sends `Ack(firstSeqNr)` to the producer, which
+    // immediately calls `resendUnconfirmed` (`ProducerControllerImpl.scala:529-531`),
+    // recovering `lost == n + 1`.
     val triggersGap = lost == n + 1 and sent > lost
+    val firstAckResends = confirmedFirst and lost == n + 1
+    val recoversLost = triggersGap or firstAckResends
     val hasNext = n < sent and lost != n + 1 and (not(holding) or nextUnconfirmed <= sent)
-    val nextDelivered = if (hasNext or triggersGap) n + 1 else 0
-    val nextReceived = if (hasNext or triggersGap) n + 1 else received
+    val nextDelivered = if (hasNext or recoversLost) n + 1 else 0
+    val nextReceived = if (hasNext or recoversLost) n + 1 else received
     all {
       sent' = sent,
       delivered' = nextDelivered,
@@ -145,7 +150,7 @@ module typed_delivery_retry {
       first' = first,
       unconfirmedFrom' = nextUnconfirmed,
       holding' = nextHolding,
-      lost' = if (triggersGap) 0 else lost,
+      lost' = if (recoversLost) 0 else lost,
       resending' = false,
       consumerThrough' = nextConsumerThrough,
       through' = nextThrough,
