@@ -23,8 +23,7 @@
 //! fixed-rate timer of an `Fsm`. `drive` runs the system until idle, which is
 //! one look at the wheel and at the executor's deadlines. `reservePair` runs the
 //! receiver to arm the timeout in the actor's mailbox turn, without a look at
-//! the wheel. `advance` moves the clock, `replaceClock` installs a new clock at
-//! the picked reading, and the other actions call the actor or the scheduler
+//! the wheel. `advance` moves the clock, and the other actions call the actor
 //! directly, without running.
 //!
 //! At each `drive`, a member of the pair that has not fired yet must fire
@@ -32,13 +31,11 @@
 //! since it was armed must equal the model's `sent`. After the last step the
 //! clock moves 1 ms at a time to check pending deliveries within the probe
 //! window. Reservations also compare scheduler admission and the receive
-//! timeout's rejection event. The overlapping clock switch pauses a scheduler
-//! tick after it samples the old clock.
+//! timeout's rejection event.
 //!
-//! A walk that reserves while the pair is due, or switches the clock during a
-//! tick while something is due, ends there: the replay has to run the system at
-//! that point, which delivers what the model still counts at a later `drive`.
-//! The walk up to there is probed as a whole one is.
+//! A walk that reserves while the pair is due ends there: the replay has to run
+//! the system at that point, which delivers what the model still counts at a
+//! later `drive`. The walk up to there is probed as a whole one is.
 
 use core::{any::Any, fmt, time::Duration};
 use std::{
@@ -48,7 +45,7 @@ use std::{
   rc::Rc,
   sync::{
     atomic::{AtomicU64, Ordering},
-    mpsc, Arc, Mutex,
+    Arc,
   },
 };
 
@@ -68,7 +65,7 @@ use fraktor_actor_kernel::kernel::{
   event::EventClass,
   message::Message,
 };
-use fraktor_actor_port::{scheduler::TickOutcome, Clock};
+use fraktor_actor_port::Clock;
 use fraktor_testkit_itf::replay::{ItfRunner, ReplayConfig, ReplayDriver, ReplayMode, StepView};
 use quint_connect::{
   runner::{run_test, Config as TestConfig, RunConfig},
@@ -76,12 +73,9 @@ use quint_connect::{
 };
 use serde::{Deserialize, Deserializer};
 
-use crate::{
-  test_kit_extension::TestTimeFactor,
-  tests::{assert_invariant_rejects, pick, MbtMutant, Mutant},
-};
+use crate::tests::{assert_invariant_rejects, pick, MbtMutant, Mutant};
+
 const PROBE_MS: i64 = 200;
-const CLOCK_READ_TIMEOUT: Duration = Duration::from_secs(5);
 
 const SPEC: &str = "../bundle/specs/interface/executor_timer_deadline_contract.qnt";
 const SEED: &str = "0x777";
@@ -148,7 +142,6 @@ struct Model {
   tick: i64,
   pair: Pair,
   repeat: Repeat,
-  switched_tick_fired: bool,
 }
 
 impl Model {
@@ -185,8 +178,6 @@ impl Model {
 enum Departed {
   /// What was accepted when the pair was reserved.
   Reservation,
-  /// What the tick that overlaps a clock switch fired.
-  SwitchedTick,
   /// The deliveries of the repeating timer at a `drive`.
   Deliveries,
   /// The scheduler task or the receive timeout at a `drive`.
@@ -205,40 +196,21 @@ struct Departure {
 }
 
 #[derive(Clone)]
-struct ControlledClock(Arc<ClockState>);
-
-struct ClockState {
-  nanos: AtomicU64,
-  pause: Mutex<Option<ClockReadPause>>,
-}
-
-struct ClockReadPause {
-  captured: mpsc::Sender<Duration>,
-  resume: mpsc::Receiver<()>,
-}
+struct ControlledClock(Arc<AtomicU64>);
 
 impl ControlledClock {
   fn at(ms: i64) -> Self {
-    Self(Arc::new(ClockState { nanos: AtomicU64::new(millis(ms).as_nanos() as u64), pause: Mutex::new(None) }))
+    Self(Arc::new(AtomicU64::new(millis(ms).as_nanos() as u64)))
   }
 
   fn advance(&self, ms: i64) {
-    self.0.nanos.fetch_add(millis(ms).as_nanos() as u64, Ordering::SeqCst);
+    self.0.fetch_add(millis(ms).as_nanos() as u64, Ordering::SeqCst);
   }
 }
 
 impl Clock for ControlledClock {
   fn monotonic(&self) -> Duration {
-    let now = Duration::from_nanos(self.0.nanos.load(Ordering::SeqCst));
-    let pause = self.0.pause.lock().expect("lock clock pause").take();
-    if let Some(pause) = pause {
-      pause.captured.send(now).expect("capture the old clock reading");
-      pause
-        .resume
-        .recv_timeout(TestTimeFactor::from_env().dilated(CLOCK_READ_TIMEOUT))
-        .expect("resume the sampled tick");
-    }
-    now
+    Duration::from_nanos(self.0.load(Ordering::SeqCst))
   }
 }
 
@@ -352,15 +324,6 @@ impl World {
     let _outcome = self.system.downgrade().receive_directly(target, Message::new(message), self.system.dead_letters());
   }
 
-  fn drive_scheduler(&self) {
-    for _ in 0..16 {
-      if !matches!(self.system.advance_scheduler_tick(), TickOutcome::Advanced) {
-        return;
-      }
-    }
-    panic!("the scheduler kept advancing at {} ms", self.now);
-  }
-
   /// Whether the scheduler task and the receive timeout have fired since the
   /// pair was reserved.
   fn pair_fired(&self) -> [bool; 2] {
@@ -400,7 +363,6 @@ impl World {
 
   fn apply(&mut self, step: &dyn StepView) -> ReplayResult {
     match step.action_taken() {
-      | "startWheel" => self.drive_scheduler(),
       | "reservePair" => self.reserve_pair(pick(step, "delay")?),
       | "armRepeat" => {
         self.timer_base = self.delivered.load(Ordering::SeqCst);
@@ -429,9 +391,6 @@ impl World {
           return Err((Departed::Reservation, format!("accepted {:?}, the model {expected:?}", self.accepted)));
         }
       },
-      | "switchClockDuringTick" if fired[0] != model.switched_tick_fired => {
-        return Err((Departed::SwitchedTick, format!("fired {}, the model {}", fired[0], model.switched_tick_fired)));
-      },
       | "drive" => {
         if let Some(timer) = model.timer().filter(|timer| self.deliveries() != timer.sent as u64) {
           return Err((Departed::Deliveries, format!("{}, the model sent {}", self.deliveries(), timer.sent)));
@@ -444,7 +403,7 @@ impl World {
           ));
         }
       },
-      | "startWheel" | "armRepeat" | "cancel" | "advance" | "replaceClock" | "switchClockDuringTick" => {},
+      | "armRepeat" | "cancel" | "advance" => {},
       | other => panic!("unexpected action `{other}`"),
     }
     Ok(())
@@ -534,15 +493,10 @@ impl Walks {
       return Ok(());
     }
     self.step += 1;
-    let runs_what_is_due = self.current.as_ref().is_some_and(|(world, model)| {
-      let pair_due = model.due().into_iter().zip(world.pair_fired()).any(|(due, fired)| due && !fired);
-      let timer_due = model.timer().is_some_and(|timer| timer.found_at(model.now) == model.now);
-      match self.action.as_str() {
-        | "reservePair" => pair_due,
-        | "switchClockDuringTick" => pair_due || timer_due,
-        | _ => false,
-      }
-    });
+    let runs_what_is_due = self.action == "reservePair"
+      && self.current.as_ref().is_some_and(|(world, model)| {
+        model.due().into_iter().zip(world.pair_fired()).any(|(due, fired)| due && !fired)
+      });
     if runs_what_is_due {
       self.cut_short += 1;
       self.end();
@@ -691,7 +645,7 @@ fn executor_timer_deadline_matches_quint_spec() {
     assert!(left >= whole, "{}: only {left} walks ran to their end", walk.1);
     compared.extend(walks.compared);
   }
-  let actions = ["advance", "armRepeat", "cancel", "drive", "reservePair", "startWheel"];
+  let actions = ["advance", "armRepeat", "cancel", "drive", "reservePair"];
   assert_eq!(compared.into_iter().collect::<Vec<_>>(), actions);
 }
 
