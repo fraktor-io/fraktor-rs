@@ -4144,6 +4144,66 @@
       "qnt_closure_hash": "b2b1ee379f3213a6b8f49aca176870c4b23435377ea9a23ca9b5b7936d99c053",
       "itf_json_hash": "0a5f59ada3c3295ceadf2f3c04a8d7f57da478e1c79980900360d5ffa1a61844"
     },
+    "calling_thread_queue_overflow_impl/init": {
+      "spec": "crates/actor/kernel/specs/impl/calling_thread_queue_overflow_impl.qnt",
+      "trace": "itf-cache/traces/calling_thread_queue_overflow_impl/init.itf.json",
+      "kind": "run",
+      "init": "init",
+      "seed": "0x19894",
+      "max_samples": 100,
+      "max_steps": 10,
+      "mbt": true,
+      "qnt_closure_hash": "9f6117706991cde60dadd88619e1d8562a121207eb0b5b51fa3b0d2a1b0595e9",
+      "itf_json_hash": "34861ae93d7d73234aba8174fa1b38c8202246508b2e81a274299a7fd9ce52a7"
+    },
+    "calling_thread_queue_overflow_impl/initBypassOverflow": {
+      "spec": "crates/actor/kernel/specs/impl/calling_thread_queue_overflow_impl.qnt",
+      "trace": "itf-cache/traces/calling_thread_queue_overflow_impl/initBypassOverflow.itf.json",
+      "kind": "run",
+      "init": "initBypassOverflow",
+      "seed": "0x15894",
+      "max_samples": 100,
+      "max_steps": 10,
+      "mbt": true,
+      "qnt_closure_hash": "9f6117706991cde60dadd88619e1d8562a121207eb0b5b51fa3b0d2a1b0595e9",
+      "itf_json_hash": "db618b0fe1191dd5c08b9136514aa1fba1a65eb29f1c2827c1dd585612b54c0a"
+    },
+    "calling_thread_queue_overflow_impl/initKeepForeignClassification": {
+      "spec": "crates/actor/kernel/specs/impl/calling_thread_queue_overflow_impl.qnt",
+      "trace": "itf-cache/traces/calling_thread_queue_overflow_impl/initKeepForeignClassification.itf.json",
+      "kind": "run",
+      "init": "initKeepForeignClassification",
+      "seed": "0x2894",
+      "max_samples": 30,
+      "max_steps": 10,
+      "mbt": true,
+      "qnt_closure_hash": "9f6117706991cde60dadd88619e1d8562a121207eb0b5b51fa3b0d2a1b0595e9",
+      "itf_json_hash": "fa7117899ed6e9bb5a9bcb7d47232cfef5927e2a54d3e3592771fb896ecef8c6"
+    },
+    "calling_thread_queue_overflow_impl/initReclassifyOnSpill": {
+      "spec": "crates/actor/kernel/specs/impl/calling_thread_queue_overflow_impl.qnt",
+      "trace": "itf-cache/traces/calling_thread_queue_overflow_impl/initReclassifyOnSpill.itf.json",
+      "kind": "run",
+      "init": "initReclassifyOnSpill",
+      "seed": "0x46894",
+      "max_samples": 100,
+      "max_steps": 10,
+      "mbt": true,
+      "qnt_closure_hash": "9f6117706991cde60dadd88619e1d8562a121207eb0b5b51fa3b0d2a1b0595e9",
+      "itf_json_hash": "68f06eb745b370fdf6fba64ab4ddf097c47fd2a110e85179e4a6acad05d36fbf"
+    },
+    "calling_thread_queue_overflow_impl/initSplitLines": {
+      "spec": "crates/actor/kernel/specs/impl/calling_thread_queue_overflow_impl.qnt",
+      "trace": "itf-cache/traces/calling_thread_queue_overflow_impl/initSplitLines.itf.json",
+      "kind": "run",
+      "init": "initSplitLines",
+      "seed": "0x4894",
+      "max_samples": 100,
+      "max_steps": 10,
+      "mbt": true,
+      "qnt_closure_hash": "9f6117706991cde60dadd88619e1d8562a121207eb0b5b51fa3b0d2a1b0595e9",
+      "itf_json_hash": "b0bca051a6a224a5bd829caeb20ab668ef4cf7842ebabe49ffff3bf5c8aeb630"
+    },
     "calling_thread_sender_panic_contract/init": {
       "spec": "crates/actor/bundle/specs/interface/calling_thread_sender_panic_contract.qnt",
       "trace": "itf-cache/traces/calling_thread_sender_panic_contract/init.itf.json",
