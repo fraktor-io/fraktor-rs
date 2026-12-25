@@ -9,7 +9,11 @@ use alloc::{
 };
 use core::fmt::{Display, Formatter, Result as FmtResult};
 
-use fraktor_config_domain::{literal::EscapeDecoding, text::NestingBudget};
+use fraktor_config_domain::{
+  literal::EscapeDecoding,
+  merge::{MergeDecision, ValueKind},
+  text::NestingBudget,
+};
 
 use crate::{
   config_error::ConfigError,
@@ -77,6 +81,39 @@ impl ConfigValue {
     let mut out = String::new();
     self.write_json(&mut out);
     out
+  }
+
+  /// Merges this value with `fallback` according to [`MergeDecision`].
+  ///
+  /// Two objects merge recursively with `self` winning. Non-object values and lists ignore their
+  /// fallback, and an object that hides a non-object fallback ignores any subsequent fallbacks.
+  pub fn with_fallback(&self, fallback: &Self) -> Self {
+    match MergeDecision::decide(self.value_kind(), fallback.value_kind()) {
+      | MergeDecision::MergeObjects => match (self, fallback) {
+        | (Self::Object(winner), Self::Object(fb)) => Self::Object(winner.with_fallback(fb)),
+        | _ => self.clone(),
+      },
+      | MergeDecision::CloseWinner => self.with_ignores_fallbacks(),
+      | MergeDecision::KeepWinner | MergeDecision::KeepAbsent => self.clone(),
+      | MergeDecision::TakeFallback => fallback.clone(),
+    }
+  }
+
+  pub(crate) fn value_kind(&self) -> ValueKind {
+    match self {
+      | Self::Null(_) | Self::Bool(_, _) | Self::Int(_, _) | Self::Double(_, _) | Self::String(_, _) => {
+        ValueKind::Scalar
+      },
+      | Self::List(_, _) => ValueKind::List,
+      | Self::Object(obj) => obj.value_kind(),
+    }
+  }
+
+  pub(crate) fn with_ignores_fallbacks(&self) -> Self {
+    match self {
+      | Self::Object(obj) => Self::Object(obj.with_ignores_fallbacks()),
+      | other => other.clone(),
+    }
   }
 
   pub(crate) fn write_json(&self, out: &mut String) {

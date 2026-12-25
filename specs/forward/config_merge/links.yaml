@@ -1,0 +1,28 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: config_merge
+domain_code: CMRG
+upstream:
+  name: lightbend-config
+  tag: v1.4.9
+  license: Apache-2.0
+scenarios:
+  SCN-CMRG-001:
+    quint_excluded_reason: pure function; covered by Lean target ConfigMerge and conformance tests
+    rust_tests: [crates/config/domain/tests/config_merge_test.rs::merge_decision_table_matches_hocon_rules, crates/config/kernel/tests/config_merge_test.rs::merge_trivial, crates/config/kernel/tests/config_merge_test.rs::merge_empty, crates/config/kernel/tests/config_merge_test.rs::merge_one, crates/config/kernel/tests/config_merge_test.rs::merge_override, crates/config/kernel/tests/config_merge_test.rs::merge_nested, crates/config/kernel/tests/config_merge_test.rs::merge_with_empty, crates/config/kernel/tests/config_merge_test.rs::multi_layer_merge_scenario]
+    lean_theorems: [fraktor_config_domain.decide_total, fraktor_config_domain.object_object_merges, fraktor_config_domain.absent_takes_fallback]
+    upstream_sources: [HOCON.md#config-object-merging-and-file-merging@v1.4.9, ConfigTest.scala::mergeTrivial@v1.4.9, ConfigTest.scala::mergeEmpty@v1.4.9, ConfigTest.scala::mergeOne@v1.4.9, ConfigTest.scala::mergeOverride@v1.4.9, ConfigTest.scala::mergeNested@v1.4.9, ConfigTest.scala::mergeWithEmpty@v1.4.9, ConfigTest.scala::test06Merge@v1.4.9]
+  SCN-CMRG-002:
+    quint_excluded_reason: pure function; covered by Lean target ConfigMerge and conformance tests
+    rust_tests: [crates/config/domain/tests/config_merge_test.rs::resolved_non_objects_are_idempotent_and_lists_never_merge, crates/config/kernel/tests/config_merge_test.rs::merge_override_object_and_primitive, crates/config/kernel/tests/config_merge_test.rs::merge_object_then_primitive_then_object, crates/config/kernel/tests/config_merge_test.rs::merge_primitive_then_object_then_primitive, crates/config/kernel/tests/config_merge_test.rs::ignored_merges_do_nothing]
+    lean_theorems: [fraktor_config_domain.non_object_hides_fallback, fraktor_config_domain.resolved_non_object_idempotent]
+    upstream_sources: [HOCON.md#duplicate-keys-and-object-merging@v1.4.9, ConfigTest.scala::mergeOverrideObjectAndPrimitive@v1.4.9, ConfigTest.scala::mergeObjectThenPrimitiveThenObject@v1.4.9, ConfigTest.scala::mergePrimitiveThenObjectThenPrimitive@v1.4.9, ConfigTest.scala::ignoredMergesDoNothing@v1.4.9]
+  SCN-CMRG-003:
+    quint_excluded_reason: pure function; covered by Lean target ConfigMerge and conformance tests
+    rust_tests: [crates/config/domain/tests/config_merge_test.rs::resolved_non_objects_are_idempotent_and_lists_never_merge, crates/config/kernel/tests/config_merge_test.rs::no_merge_across_array, crates/config/kernel/tests/config_merge_test.rs::no_merge_lists, crates/config/kernel/tests/config_merge_test.rs::lists_with_fallback]
+    lean_theorems: [fraktor_config_domain.list_never_merges]
+    upstream_sources: [HOCON.md#config-object-merging-and-file-merging@v1.4.9, ConfigTest.scala::testNoMergeAcrossArray@v1.4.9, ConfigTest.scala::testNoMergeLists@v1.4.9, ConfigTest.scala::testListsWithFallback@v1.4.9]
+  SCN-CMRG-004:
+    quint_excluded_reason: pure function; covered by Lean target ConfigMerge and conformance tests
+    rust_tests: [crates/config/domain/tests/config_merge_test.rs::fallback_result_kind_is_associative_across_all_triples, crates/config/kernel/tests/config_merge_test.rs::merge_n, crates/config/kernel/tests/config_merge_test.rs::merge_override_n, crates/config/kernel/tests/config_merge_test.rs::any_three_configs_merge_associatively]
+    lean_theorems: [fraktor_config_domain.fallback_assoc_on_kinds]
+    upstream_sources: [HOCON.md#config-object-merging-and-file-merging@v1.4.9, ConfigTest.scala::mergeN@v1.4.9, ConfigTest.scala::mergeOverrideN@v1.4.9]

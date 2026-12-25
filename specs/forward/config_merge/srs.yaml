@@ -1,0 +1,34 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: config_merge
+domain_code: CMRG
+requirements:
+  - id: SRS-CMRG-000
+    parent: null
+    title: HOCON 1.0 with_fallback and object merging compatibility
+    description: Observable behavior of the domain matches Lightbend config v1.4.9 as documented in HOCON.md and exercised by its test suite, except for the differences recorded in docs/pekko-differences/ and the Phase 1 non-goals of the design.
+    status: forward-draft
+    sources: [HOCON.md#config-object-merging-and-file-merging@v1.4.9, HOCON.md#duplicate-keys-and-object-merging@v1.4.9]
+  - id: SRS-CMRG-001
+    parent: SRS-CMRG-000
+    title: Object fallback
+    description: When both values are objects, with_fallback merges them recursively key by key with the receiver winning on conflicts and empty configs acting as left and right identities.
+    status: forward-draft
+    sources: [HOCON.md#config-object-merging-and-file-merging@v1.4.9, ConfigTest.scala::mergeTrivial@v1.4.9, ConfigTest.scala::mergeEmpty@v1.4.9, ConfigTest.scala::mergeOne@v1.4.9, ConfigTest.scala::mergeOverride@v1.4.9, ConfigTest.scala::mergeNested@v1.4.9, ConfigTest.scala::mergeWithEmpty@v1.4.9, ConfigTest.scala::test06Merge@v1.4.9]
+  - id: SRS-CMRG-002
+    parent: SRS-CMRG-000
+    title: Non-object hiding
+    description: When the receiver value is not an object, with_fallback ignores the fallback value at that path, and when an object hides a non-object fallback it ignores any subsequent fallback.
+    status: forward-draft
+    sources: [HOCON.md#duplicate-keys-and-object-merging@v1.4.9, ConfigTest.scala::mergeOverrideObjectAndPrimitive@v1.4.9, ConfigTest.scala::mergeObjectThenPrimitiveThenObject@v1.4.9, ConfigTest.scala::mergePrimitiveThenObjectThenPrimitive@v1.4.9, ConfigTest.scala::ignoredMergesDoNothing@v1.4.9]
+  - id: SRS-CMRG-003
+    parent: SRS-CMRG-000
+    title: Lists do not merge
+    description: When either value is a list, with_fallback never merges or concatenates lists and keeps the receiver unchanged, including objects nested inside arrays.
+    status: forward-draft
+    sources: [HOCON.md#config-object-merging-and-file-merging@v1.4.9, ConfigTest.scala::testNoMergeAcrossArray@v1.4.9, ConfigTest.scala::testNoMergeLists@v1.4.9, ConfigTest.scala::testListsWithFallback@v1.4.9]
+  - id: SRS-CMRG-004
+    parent: SRS-CMRG-000
+    title: Associativity
+    description: Merging three or more configurations with with_fallback produces the same result regardless of grouping.
+    status: forward-draft
+    sources: [HOCON.md#config-object-merging-and-file-merging@v1.4.9, ConfigTest.scala::mergeN@v1.4.9, ConfigTest.scala::mergeOverrideN@v1.4.9]

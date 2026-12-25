@@ -2153,6 +2153,8 @@ pub enum fraktor_config_domain::literal::EscapeDecoding	config-literal-domain
 pub enum fraktor_config_domain::literal::FieldSeparator	config-literal-domain
 pub enum fraktor_config_domain::literal::KeywordPrefix	config-literal-domain
 pub enum fraktor_config_domain::literal::NumberShape	config-literal-domain
+pub enum fraktor_config_domain::merge::MergeDecision	config-merge-domain
+pub enum fraktor_config_domain::merge::ValueKind	config-merge-domain
 pub enum fraktor_config_domain::text::BudgetError	config-path-domain
 pub enum fraktor_config_domain::text::CharClass	config-path-domain
 pub enum fraktor_config_domain::text::PathError	config-path-domain
@@ -4735,6 +4737,8 @@ pub fn fraktor_config_domain::literal::NumberShape::scan(input: &[u8]) -> Self	c
 pub fn fraktor_config_domain::literal::UnquotedRule::can_continue_code_point(code_point: u32) -> bool	config-path-domain
 pub fn fraktor_config_domain::literal::UnquotedRule::can_start(input: &[u8]) -> bool	config-literal-domain
 pub fn fraktor_config_domain::literal::UnquotedRule::scan(input: &[u8]) -> usize	config-literal-domain
+pub fn fraktor_config_domain::merge::MergeDecision::decide(winner: ValueKind, fallback: ValueKind) -> Self	config-merge-domain
+pub fn fraktor_config_domain::merge::MergeDecision::result_kind(self, winner: ValueKind, fallback: ValueKind) -> ValueKind	config-merge-domain
 pub fn fraktor_config_domain::text::CharClass::can_appear_in_unquoted(self) -> bool	config-path-domain
 pub fn fraktor_config_domain::text::CharClass::classify(code_point: u32) -> Self	config-path-domain
 pub fn fraktor_config_domain::text::CharClass::is_forbidden_in_unquoted(self) -> bool	config-path-domain
@@ -4781,12 +4785,14 @@ pub fn fraktor_config_kernel::Config::has_path_or_null(&self, path: &str) -> Res
 pub fn fraktor_config_kernel::Config::parse_str(input: &str) -> Result<Self, ConfigError>	config-kernel-json
 pub fn fraktor_config_kernel::Config::parse_str_with_budget(input: &str, budget: NestingBudget) -> Result<Self, ConfigError>	config-kernel-json
 pub fn fraktor_config_kernel::Config::root(&self) -> &ConfigObject	stored-value
+pub fn fraktor_config_kernel::Config::with_fallback(&self, fallback: &Self) -> Self	config-kernel-json
 pub fn fraktor_config_kernel::value::ConfigObject::entries(&self) -> &BTreeMap<String, ConfigValue>	stored-value
 pub fn fraktor_config_kernel::value::ConfigObject::get(&self, key: &str) -> Option<&ConfigValue>	stored-value
 pub fn fraktor_config_kernel::value::ConfigObject::is_empty(&self) -> bool	stored-value
 pub fn fraktor_config_kernel::value::ConfigObject::len(&self) -> usize	stored-value
 pub fn fraktor_config_kernel::value::ConfigObject::new(entries: BTreeMap<String, ConfigValue>, origin: Origin) -> Self	data-value
 pub fn fraktor_config_kernel::value::ConfigObject::origin(&self) -> &Origin	stored-value
+pub fn fraktor_config_kernel::value::ConfigObject::with_fallback(&self, fallback: &Self) -> Self	config-kernel-json
 pub fn fraktor_config_kernel::value::ConfigPath::from_segments(segments: Vec<String>) -> Result<Self, ConfigError>	config-kernel-json
 pub fn fraktor_config_kernel::value::ConfigPath::is_empty(&self) -> bool	stored-value
 pub fn fraktor_config_kernel::value::ConfigPath::last(&self) -> &str	stored-value
@@ -4803,6 +4809,7 @@ pub fn fraktor_config_kernel::value::ConfigValue::parse_str(input: &str) -> Resu
 pub fn fraktor_config_kernel::value::ConfigValue::parse_str_with_budget(input: &str, budget: NestingBudget) -> Result<Self, ConfigError>	config-kernel-json
 pub fn fraktor_config_kernel::value::ConfigValue::render_json(&self) -> String	config-kernel-json
 pub fn fraktor_config_kernel::value::ConfigValue::type_name(&self) -> &'static str	stored-value
+pub fn fraktor_config_kernel::value::ConfigValue::with_fallback(&self, fallback: &Self) -> Self	config-kernel-json
 pub fn fraktor_config_kernel::value::FiniteF64::get(self) -> f64	stored-value
 pub fn fraktor_config_kernel::value::FiniteF64::new(value: f64) -> Option<Self>	config-kernel-json
 pub fn fraktor_config_kernel::value::Origin::description(&self) -> &str	stored-value
@@ -8133,6 +8140,16 @@ pub fraktor_config_domain::literal::NumberShape::Decimal(usize)	config-literal-d
 pub fraktor_config_domain::literal::NumberShape::Integer(usize)	config-literal-domain
 pub fraktor_config_domain::literal::NumberShape::Invalid	config-literal-domain
 pub fraktor_config_domain::literal::NumberShape::NoNumber	config-literal-domain
+pub fraktor_config_domain::merge::MergeDecision::CloseWinner	config-merge-domain
+pub fraktor_config_domain::merge::MergeDecision::KeepAbsent	config-merge-domain
+pub fraktor_config_domain::merge::MergeDecision::KeepWinner	config-merge-domain
+pub fraktor_config_domain::merge::MergeDecision::MergeObjects	config-merge-domain
+pub fraktor_config_domain::merge::MergeDecision::TakeFallback	config-merge-domain
+pub fraktor_config_domain::merge::ValueKind::Absent	config-merge-domain
+pub fraktor_config_domain::merge::ValueKind::ClosedObject	config-merge-domain
+pub fraktor_config_domain::merge::ValueKind::List	config-merge-domain
+pub fraktor_config_domain::merge::ValueKind::Object	config-merge-domain
+pub fraktor_config_domain::merge::ValueKind::Scalar	config-merge-domain
 pub fraktor_config_domain::text::BudgetError::BytesExceeded	config-path-domain
 pub fraktor_config_domain::text::BudgetError::DepthExceeded	config-path-domain
 pub fraktor_config_domain::text::BudgetError::DepthUnderflow	config-path-domain
@@ -9525,6 +9542,7 @@ pub mod fraktor_actor_typed_domain::receptionist	namespace
 pub mod fraktor_actor_typed_domain::routing	namespace
 pub mod fraktor_config_domain::concat	namespace
 pub mod fraktor_config_domain::literal	namespace
+pub mod fraktor_config_domain::merge	namespace
 pub mod fraktor_config_domain::text	namespace
 pub mod fraktor_config_kernel::value	namespace
 pub mod fraktor_edge_domain::offline	edge-offline-policy

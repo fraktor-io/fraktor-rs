@@ -2,10 +2,18 @@
 
 //! Ordered map of configuration key-value entries with an attached source origin.
 
-use alloc::{collections::BTreeMap, string::String, vec::Vec};
+use alloc::{
+  collections::BTreeMap,
+  string::{String, ToString},
+  vec,
+  vec::Vec,
+};
 use core::fmt::{Display, Formatter, Result as FmtResult};
 
-use fraktor_config_domain::concat::IndexKey;
+use fraktor_config_domain::{
+  concat::IndexKey,
+  merge::{MergeDecision, ValueKind},
+};
 
 use crate::value::{config_value::write_json_string, ConfigValue, Origin};
 
@@ -14,12 +22,42 @@ use crate::value::{config_value::write_json_string, ConfigValue, Origin};
 pub struct ConfigObject {
   entries: BTreeMap<String, ConfigValue>,
   origin: Origin,
+  ignores_fallbacks: bool,
 }
 
 impl ConfigObject {
   /// Creates an object from its entries map and source origin.
   pub fn new(entries: BTreeMap<String, ConfigValue>, origin: Origin) -> Self {
-    Self { entries, origin }
+    Self { entries, origin, ignores_fallbacks: false }
+  }
+
+  pub(crate) fn from_parts(entries: BTreeMap<String, ConfigValue>, origin: Origin, ignores_fallbacks: bool) -> Self {
+    Self { entries, origin, ignores_fallbacks }
+  }
+
+  pub(crate) fn value_kind(&self) -> ValueKind {
+    if self.ignores_fallbacks {
+      ValueKind::ClosedObject
+    } else {
+      ValueKind::Object
+    }
+  }
+
+  pub(crate) fn with_ignores_fallbacks(&self) -> Self {
+    Self { entries: self.entries.clone(), origin: self.origin.clone(), ignores_fallbacks: true }
+  }
+
+  /// Merges this object with `fallback`, letting this object win on key conflicts.
+  ///
+  /// Nested objects merge recursively unless this object already ignores fallbacks (for example
+  /// after hiding a non-object fallback). Non-object values and lists hide their fallbacks.
+  pub fn with_fallback(&self, fallback: &Self) -> Self {
+    match MergeDecision::decide(self.value_kind(), fallback.value_kind()) {
+      | MergeDecision::MergeObjects => merge_objects_iter(self, fallback),
+      | MergeDecision::CloseWinner => self.with_ignores_fallbacks(),
+      | MergeDecision::KeepWinner | MergeDecision::KeepAbsent => self.clone(),
+      | MergeDecision::TakeFallback => fallback.clone(),
+    }
   }
 
   /// Returns the attached source [`Origin`].
@@ -83,4 +121,88 @@ pub(crate) fn indexed_values<K: AsRef<str>, V>(entries: impl IntoIterator<Item =
     .collect();
   indexed.sort_by_key(|(index, _)| *index);
   indexed.into_iter().map(|(_, value)| value).collect()
+}
+
+struct FallbackFrame<'a> {
+  origin: Origin,
+  ignores_fallbacks: bool,
+  winner: &'a ConfigObject,
+  fallback: &'a ConfigObject,
+  keys: Vec<&'a str>,
+  index: usize,
+  out: BTreeMap<String, ConfigValue>,
+  pending_key: Option<String>,
+}
+
+impl<'a> FallbackFrame<'a> {
+  fn new(winner: &'a ConfigObject, fallback: &'a ConfigObject) -> Self {
+    let mut keys: Vec<&'a str> = winner.entries.keys().map(String::as_str).collect();
+    for key in fallback.entries.keys() {
+      if !winner.entries.contains_key(key) {
+        keys.push(key.as_str());
+      }
+    }
+    Self {
+      origin: winner.origin.clone(),
+      ignores_fallbacks: winner.ignores_fallbacks || fallback.ignores_fallbacks,
+      winner,
+      fallback,
+      keys,
+      index: 0,
+      out: BTreeMap::new(),
+      pending_key: None,
+    }
+  }
+}
+
+fn merge_objects_iter(winner: &ConfigObject, fallback: &ConfigObject) -> ConfigObject {
+  let mut stack = vec![FallbackFrame::new(winner, fallback)];
+  loop {
+    let Some(frame) = stack.last_mut() else {
+      return ConfigObject::new(BTreeMap::new(), Origin::new("merge", 0));
+    };
+    if frame.index < frame.keys.len() {
+      let key = frame.keys[frame.index];
+      frame.index += 1;
+      let w_val = frame.winner.entries.get(key);
+      let f_val = frame.fallback.entries.get(key);
+      let w_kind = w_val.map_or(ValueKind::Absent, ConfigValue::value_kind);
+      let f_kind = f_val.map_or(ValueKind::Absent, ConfigValue::value_kind);
+      match MergeDecision::decide(w_kind, f_kind) {
+        | MergeDecision::KeepAbsent => {},
+        | MergeDecision::KeepWinner => {
+          if let Some(val) = w_val {
+            frame.out.insert(key.to_string(), val.clone());
+          }
+        },
+        | MergeDecision::CloseWinner => {
+          if let Some(val) = w_val {
+            frame.out.insert(key.to_string(), val.with_ignores_fallbacks());
+          }
+        },
+        | MergeDecision::TakeFallback => {
+          if let Some(val) = f_val {
+            frame.out.insert(key.to_string(), val.clone());
+          }
+        },
+        | MergeDecision::MergeObjects => {
+          if let (Some(ConfigValue::Object(w_obj)), Some(ConfigValue::Object(f_obj))) = (w_val, f_val) {
+            frame.pending_key = Some(key.to_string());
+            stack.push(FallbackFrame::new(w_obj, f_obj));
+          }
+        },
+      }
+      continue;
+    }
+    let Some(done) = stack.pop() else {
+      continue;
+    };
+    let merged = ConfigObject::from_parts(done.out, done.origin, done.ignores_fallbacks);
+    let Some(parent) = stack.last_mut() else {
+      return merged;
+    };
+    if let Some(pk) = parent.pending_key.take() {
+      parent.out.insert(pk, ConfigValue::Object(merged));
+    }
+  }
 }

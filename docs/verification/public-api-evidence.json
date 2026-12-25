@@ -537,7 +537,10 @@
       "tools/lean/product/ConfigLiteral/Proofs.lean#keyword_prefix_exact",
       "tools/lean/product/ConfigLiteral/Proofs.lean#newline_separates_fields",
       "tools/lean/product/ConfigLiteral/Proofs.lean#brace_implies_separator",
-      "tools/lean/product/ConfigLiteral/Proofs.lean#bool_word_documented"
+      "tools/lean/product/ConfigLiteral/Proofs.lean#bool_word_documented",
+      "tools/lean/product/ConfigMerge/Proofs.lean#decide_total",
+      "tools/lean/product/ConfigMerge/Proofs.lean#object_object_merges",
+      "tools/lean/product/ConfigMerge/Proofs.lean#fallback_assoc_on_kinds"
     ],
     "pbt": [
       "crates/config/kernel/tests/config_kernel_test.rs#valid_json_and_render_round_trip_property",
@@ -557,9 +560,10 @@
       "crates/config/kernel/tests/config_concat_test.rs#any_two_values_concatenate_only_when_their_kinds_match",
       "crates/config/kernel/tests/config_list_test.rs#any_list_getter_agrees_with_its_single_value_getter",
       "crates/config/kernel/tests/config_list_test.rs#any_index_keys_read_back_in_numeric_order",
+      "crates/config/kernel/tests/config_merge_test.rs#any_three_configs_merge_associatively",
       "crates/config/kernel/tests/fuzz_regressions_test.rs#replay_all_fuzz_regressions_on_stable_rust"
     ],
-    "scope": "JSON and HOCON parsing (comments, omitted braces, separators, path keys, duplicate key merging, UTF-8 BOM, unquoted and triple-quoted strings, value concatenation), NestingBudget bounds, owned ConfigPath, leaf entry enumeration, and typed path and list reads with automatic conversions reusing ConfigPath, ConfigLiteral, and ConfigConcat (#1006, #1007, #1008, #1009)."
+    "scope": "JSON and HOCON parsing (comments, omitted braces, separators, path keys, duplicate key merging, UTF-8 BOM, unquoted and triple-quoted strings, value concatenation), with_fallback recursive object merging, NestingBudget bounds, owned ConfigPath, leaf entry enumeration, and typed path and list reads with automatic conversions reusing ConfigPath, ConfigLiteral, ConfigConcat, and ConfigMerge (#1006, #1007, #1008, #1009, #1011)."
   },
   "config-literal-domain": {
     "lean": [
@@ -575,9 +579,24 @@
       "tools/lean/product/ConfigLiteral/Proofs.lean#double_slash_stops_unquoted",
       "tools/lean/product/ConfigLiteral/Proofs.lean#newline_separates_fields",
       "tools/lean/product/ConfigLiteral/Proofs.lean#brace_implies_separator",
-      "tools/lean/product/ConfigLiteral/Proofs.lean#bool_word_documented"
+      "tools/lean/product/ConfigLiteral/Proofs.lean#bool_word_documented",
+      "tools/lean/product/ConfigMerge/Proofs.lean#decide_total",
+      "tools/lean/product/ConfigMerge/Proofs.lean#object_object_merges",
+      "tools/lean/product/ConfigMerge/Proofs.lean#fallback_assoc_on_kinds"
     ],
     "scope": "HOCON 1.0 JSON number shapes, string escape decoding with surrogate pairs, keyword prefixes, unquoted string boundaries, field/key-value separators, and boolean words (#1005, #1007, #1008)."
+  },
+  "config-merge-domain": {
+    "lean": [
+      "tools/lean/product/ConfigMerge/Proofs.lean#decide_total",
+      "tools/lean/product/ConfigMerge/Proofs.lean#object_object_merges",
+      "tools/lean/product/ConfigMerge/Proofs.lean#non_object_hides_fallback",
+      "tools/lean/product/ConfigMerge/Proofs.lean#absent_takes_fallback",
+      "tools/lean/product/ConfigMerge/Proofs.lean#fallback_assoc_on_kinds",
+      "tools/lean/product/ConfigMerge/Proofs.lean#resolved_non_object_idempotent",
+      "tools/lean/product/ConfigMerge/Proofs.lean#list_never_merges"
+    ],
+    "scope": "HOCON 1.0 with_fallback value kinds and merge decisions (#1011)."
   },
   "config-path-domain": {
     "lean": [

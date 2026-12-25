@@ -93,6 +93,7 @@ struct MergeFrame {
 enum MaterializeFrame {
   Object {
     origin: Origin,
+    replaced: bool,
     out: BTreeMap<String, ConfigValue>,
     iter: MapIntoIter<String, ParsedValue>,
     pending_key: Option<String>,
@@ -571,7 +572,9 @@ fn next_materialize_child(frame: &mut MaterializeFrame) -> Option<ParsedValue> {
 
 fn finish_materialize_frame(frame: MaterializeFrame) -> ConfigValue {
   match frame {
-    | MaterializeFrame::Object { origin, out, .. } => ConfigValue::Object(ConfigObject::new(out, origin)),
+    | MaterializeFrame::Object { origin, replaced, out, .. } => {
+      ConfigValue::Object(ConfigObject::from_parts(out, origin, replaced))
+    },
     | MaterializeFrame::List { origin, out, .. } => ConfigValue::List(out, origin),
   }
 }
@@ -582,6 +585,7 @@ fn push_materialize(stack: &mut Vec<MaterializeFrame>, value: ParsedValue) -> Op
     | ParsedValue::Object(obj) => {
       stack.push(MaterializeFrame::Object {
         origin: obj.origin,
+        replaced: obj.replaced,
         out: BTreeMap::new(),
         iter: obj.entries.into_iter(),
         pending_key: None,

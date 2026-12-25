@@ -1,0 +1,24 @@
+{
+  "rust_paths": [
+    "crates/config/domain/src/merge/merge_decision.rs",
+    "crates/config/domain/src/merge/value_kind.rs"
+  ],
+  "src_dir": "product",
+  "lean_paths": [
+    "tools/lean/product/ConfigMerge.lean",
+    "tools/lean/product/ConfigMerge/*"
+  ],
+  "axioms_file": "product/ConfigMerge/Axioms.lean",
+  "extract": {
+    "crate_dir": "crates/config/domain",
+    "start_from": "crate::merge::merge_decision::MergeDecision::decide,crate::merge::merge_decision::MergeDecision::result_kind",
+    "rustc_cap_lints": true,
+    "cargo_args": ["--lib"],
+    "llbc_name": "ConfigMerge.llbc",
+    "aeneas_flags": ["-split-files"],
+    "generated_files": [
+      {"generated": "Types.lean", "committed": "tools/lean/product/ConfigMerge/Types.lean"},
+      {"generated": "Funs.lean", "committed": "tools/lean/product/ConfigMerge/Funs.lean"}
+    ]
+  }
+}

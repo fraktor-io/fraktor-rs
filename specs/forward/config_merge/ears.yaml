@@ -1,0 +1,34 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: config_merge
+domain_code: CMRG
+requirements:
+  - id: EARS-CMRG-001
+    parent: SRS-CMRG-001
+    pattern: event_driven
+    text: When both values are open objects, with_fallback shall merge them recursively key by key with the receiver winning on overlapping keys and absent receiver keys taking the fallback.
+    status: forward-draft
+    sources: [HOCON.md#config-object-merging-and-file-merging@v1.4.9, ConfigTest.scala::mergeTrivial@v1.4.9, ConfigTest.scala::mergeEmpty@v1.4.9, ConfigTest.scala::mergeOne@v1.4.9, ConfigTest.scala::mergeOverride@v1.4.9, ConfigTest.scala::mergeNested@v1.4.9, ConfigTest.scala::mergeWithEmpty@v1.4.9, ConfigTest.scala::test06Merge@v1.4.9]
+  - id: EARS-CMRG-002
+    parent: SRS-CMRG-002
+    pattern: event_driven
+    text: When the receiver value is a resolved non-object or a closed object, with_fallback shall keep the receiver unchanged and ignore the fallback.
+    status: forward-draft
+    sources: [HOCON.md#duplicate-keys-and-object-merging@v1.4.9, ConfigTest.scala::mergeOverrideObjectAndPrimitive@v1.4.9, ConfigTest.scala::mergePrimitiveThenObjectThenPrimitive@v1.4.9, ConfigTest.scala::ignoredMergesDoNothing@v1.4.9]
+  - id: EARS-CMRG-003
+    parent: SRS-CMRG-002
+    pattern: event_driven
+    text: When an open receiver object hides a non-object fallback, with_fallback shall close the receiver object so that later fallbacks do not merge through the hidden non-object.
+    status: forward-draft
+    sources: [HOCON.md#duplicate-keys-and-object-merging@v1.4.9, ConfigTest.scala::mergeObjectThenPrimitiveThenObject@v1.4.9]
+  - id: EARS-CMRG-004
+    parent: SRS-CMRG-003
+    pattern: event_driven
+    text: When either value is a list, with_fallback shall never merge objects across lists or concatenate lists and shall keep the receiver unchanged.
+    status: forward-draft
+    sources: [HOCON.md#config-object-merging-and-file-merging@v1.4.9, ConfigTest.scala::testNoMergeAcrossArray@v1.4.9, ConfigTest.scala::testNoMergeLists@v1.4.9, ConfigTest.scala::testListsWithFallback@v1.4.9]
+  - id: EARS-CMRG-005
+    parent: SRS-CMRG-004
+    pattern: ubiquitous
+    text: The with_fallback operation shall be associative across three or more configurations regardless of left or right grouping.
+    status: forward-draft
+    sources: [HOCON.md#config-object-merging-and-file-merging@v1.4.9, ConfigTest.scala::mergeN@v1.4.9, ConfigTest.scala::mergeOverrideN@v1.4.9]
