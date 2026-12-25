@@ -626,12 +626,13 @@ pub const fn fraktor_persistence_domain::DurableStateRevision::next(self) -> Opt
 pub const fn fraktor_persistence_domain::DurableStateRevision::value(self) -> u64	stored-value
 pub const fn fraktor_persistence_domain::PersistenceMode::retains_writes(self) -> bool	persistence-mode
 pub const fn fraktor_persistence_domain::PersistenceMode::writes_journal(self) -> bool	persistence-mode
-pub const fn fraktor_persistence_domain::at_least_once_delivery::DeliveryWindow::confirm(self, delivery_id: u64, is_unconfirmed: bool) -> Option<Self>	persistence-delivery-window
+pub const fn fraktor_persistence_domain::at_least_once_delivery::DeliveryWindow::confirm(self, _delivery_id: u64, is_unconfirmed: bool) -> Option<Self>	persistence-delivery-window
 pub const fn fraktor_persistence_domain::at_least_once_delivery::DeliveryWindow::deliver(self) -> Option<Self>	persistence-delivery-window
+pub const fn fraktor_persistence_domain::at_least_once_delivery::DeliveryWindow::deliver_with_existing(self, replaces_existing: bool) -> Option<Self>	persistence-delivery-window
 pub const fn fraktor_persistence_domain::at_least_once_delivery::DeliveryWindow::last_delivery_id(self) -> u64	stored-value
 pub const fn fraktor_persistence_domain::at_least_once_delivery::DeliveryWindow::max_unconfirmed(self) -> u64	stored-value
 pub const fn fraktor_persistence_domain::at_least_once_delivery::DeliveryWindow::new(max_unconfirmed: u64) -> Self	data-value
-pub const fn fraktor_persistence_domain::at_least_once_delivery::DeliveryWindow::restore(last_delivery_id: u64, unconfirmed: u64, max_unconfirmed: u64) -> Option<Self>	persistence-delivery-window
+pub const fn fraktor_persistence_domain::at_least_once_delivery::DeliveryWindow::restore(last_delivery_id: u64, unconfirmed: u64, max_unconfirmed: u64) -> Self	persistence-delivery-window
 pub const fn fraktor_persistence_domain::at_least_once_delivery::DeliveryWindow::unconfirmed(self) -> u64	stored-value
 pub const fn fraktor_persistence_domain::at_least_once_delivery::RedeliveryPolicy::is_overdue(self, sent_at: Option<u64>, now: u64) -> bool	persistence-redelivery
 pub const fn fraktor_persistence_domain::at_least_once_delivery::RedeliveryPolicy::new(redeliver_interval: u64, burst_limit: u64, warn_after_attempts: u64) -> Self	data-value
@@ -4857,7 +4858,7 @@ pub fn fraktor_persistence_kernel::delivery::AtLeastOnceDelivery::deliver(&mut s
 pub fn fraktor_persistence_kernel::delivery::AtLeastOnceDelivery::get_delivery_snapshot(&self) -> DeliverySnapshot<D, M> where D: Clone, M: Clone	persistence-state-and-delivery
 pub fn fraktor_persistence_kernel::delivery::AtLeastOnceDelivery::new(max_unconfirmed: u64, policy: RedeliveryPolicy) -> Self	persistence-state-and-delivery
 pub fn fraktor_persistence_kernel::delivery::AtLeastOnceDelivery::on_redeliver_tick(&mut self, now: u64) -> RedeliveryTick<D, M> where D: Clone, M: Clone	persistence-state-and-delivery
-pub fn fraktor_persistence_kernel::delivery::AtLeastOnceDelivery::set_delivery_snapshot(&mut self, snapshot: DeliverySnapshot<D, M>) -> Result<(), DeliveryError>	persistence-state-and-delivery
+pub fn fraktor_persistence_kernel::delivery::AtLeastOnceDelivery::set_delivery_snapshot(&mut self, snapshot: DeliverySnapshot<D, M>)	persistence-state-and-delivery
 pub fn fraktor_persistence_kernel::delivery::AtLeastOnceDelivery::unconfirmed_ids(&self) -> Vec<u64>	persistence-state-and-delivery
 pub fn fraktor_persistence_kernel::dispatch_delete_object<S: DurableStateStorePort, E>(store: &S, persistence_id: &str, expected_revision: Option<u64>, waker: &Waker, wait: impl FnMut() -> Result<(), E>) -> Result<Result<(), DurableStateError>, E>	persistence-state-and-delivery
 pub fn fraktor_persistence_kernel::dispatch_get_object<S: DurableStateStorePort, E>(store: &S, persistence_id: &str, waker: &Waker, wait: impl FnMut() -> Result<(), E>) -> Result<Result<(Option<DurableStateRecord>, u64), DurableStateError>, E>	persistence-state-and-delivery
@@ -8082,7 +8083,6 @@ pub fraktor_persistence_kernel::adapter::PersistentRepr::tags: Vec<String>	data-
 pub fraktor_persistence_kernel::adapter::PersistentRepr::timestamp_millis: u64	data-value
 pub fraktor_persistence_kernel::adapter::PersistentRepr::writer_uuid: String	data-value
 pub fraktor_persistence_kernel::delivery::DeliveryError::DeliveryIdExhausted	data-value
-pub fraktor_persistence_kernel::delivery::DeliveryError::InvalidSnapshot	data-value
 pub fraktor_persistence_kernel::delivery::DeliveryError::MaxUnconfirmedExceeded { max_unconfirmed: u64 }	data-value
 pub fraktor_persistence_kernel::delivery::DeliverySnapshot::current_delivery_id: u64	data-value
 pub fraktor_persistence_kernel::delivery::DeliverySnapshot::unconfirmed_deliveries: Vec<UnconfirmedDelivery<D, M>>	data-value

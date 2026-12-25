@@ -39,10 +39,13 @@ fn confirm_counts_only_the_first_confirm_of_an_issued_id() {
   let confirmed = window.confirm(2, true).expect("first confirm");
   assert_eq!((confirmed.unconfirmed(), confirmed.last_delivery_id()), (1, 2));
   assert_eq!(confirmed.confirm(2, false), None);
-  for unknown in [0, 3] {
-    assert_eq!(window.confirm(unknown, true), None);
+  for id in [0, 3] {
+    assert_eq!(window.confirm(id, false), None);
   }
   assert_eq!(DeliveryWindow::new(5).confirm(1, true), None);
+  let restored = DeliveryWindow::restore(2, 2, 5);
+  assert_eq!(restored.confirm(0, true).map(DeliveryWindow::unconfirmed), Some(1));
+  assert_eq!(restored.confirm(3, true).map(DeliveryWindow::unconfirmed), Some(1));
 }
 
 #[test]
@@ -57,18 +60,22 @@ fn redelivery_waits_the_interval_and_respects_burst_and_warning() {
 }
 
 #[test]
-fn restore_continues_delivery_ids_and_refuses_more_unconfirmed_than_issued() {
-  let restored = DeliveryWindow::restore(5, 2, 3).expect("valid snapshot");
+fn restore_continues_delivery_ids_and_accepts_arbitrary_counts_like_pekko() {
+  let restored = DeliveryWindow::restore(5, 2, 3);
   assert_eq!((restored.last_delivery_id(), restored.unconfirmed(), restored.max_unconfirmed()), (5, 2, 3));
   let next = restored.deliver().expect("below cap");
   assert_eq!((next.last_delivery_id(), next.unconfirmed()), (6, 3));
   assert_eq!(next.deliver(), None);
-  assert_eq!(DeliveryWindow::restore(1, 2, 3), None);
+
+  let more_than_last = DeliveryWindow::restore(1, 2, 3);
+  assert_eq!((more_than_last.last_delivery_id(), more_than_last.unconfirmed()), (1, 2));
+  let replaced = more_than_last.deliver_with_existing(true).expect("replaces existing entry");
+  assert_eq!((replaced.last_delivery_id(), replaced.unconfirmed()), (2, 2));
 }
 
 #[test]
 fn a_window_restored_above_a_lowered_cap_delivers_after_enough_confirms() {
-  let over = DeliveryWindow::restore(5, 3, 2).expect("snapshot above the cap");
+  let over = DeliveryWindow::restore(5, 3, 2);
   assert_eq!(over.deliver(), None);
   let full = over.confirm(4, true).expect("first confirm");
   assert_eq!(full.deliver(), None);

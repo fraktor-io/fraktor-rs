@@ -108,7 +108,8 @@ impl<D, M> AtLeastOnceDelivery<D, M> {
     D: Clone,
     M: Clone,
   {
-    let Some(next_window) = self.window.deliver() else {
+    let replaces = self.window.last_delivery_id().checked_add(1).is_some_and(|id| self.unconfirmed.contains_key(&id));
+    let Some(next_window) = self.window.deliver_with_existing(replaces) else {
       if self.window.unconfirmed() >= self.window.max_unconfirmed() {
         return Err(DeliveryError::MaxUnconfirmedExceeded { max_unconfirmed: self.window.max_unconfirmed() });
       }
@@ -212,38 +213,22 @@ impl<D, M> AtLeastOnceDelivery<D, M> {
   }
 
   /// Restores delivery state from `snapshot`, preserving monotonic delivery IDs and unconfirmed
-  /// tracking across restarts.
+  /// tracking across restarts (`AtLeastOnceDelivery.scala:371-377`).
   ///
+  /// As in Pekko, the snapshot is taken as-is without rejecting `delivery_id == 0`, ids above
+  /// `current_delivery_id`, or duplicate ids (when two entries share an id, the last one is kept).
   /// The restored deliveries are due at once. The snapshot may hold more of them than the configured
-  /// maximum; [`Self::deliver`] then refuses until enough are confirmed
-  /// (`AtLeastOnceDelivery.scala:371-377`).
-  ///
-  /// # Errors
-  ///
-  /// Returns [`DeliveryError::InvalidSnapshot`] if any entry has `delivery_id == 0`, exceeds
-  /// `current_delivery_id`, or duplicates another entry.
-  pub fn set_delivery_snapshot(&mut self, snapshot: DeliverySnapshot<D, M>) -> Result<(), DeliveryError> {
-    let count = u64::try_from(snapshot.unconfirmed_deliveries.len()).map_err(|_| DeliveryError::InvalidSnapshot)?;
-    let Some(restored_window) =
-      DeliveryWindow::restore(snapshot.current_delivery_id, count, self.window.max_unconfirmed())
-    else {
-      return Err(DeliveryError::InvalidSnapshot);
-    };
+  /// maximum; [`Self::deliver`] then refuses until enough are confirmed.
+  pub fn set_delivery_snapshot(&mut self, snapshot: DeliverySnapshot<D, M>) {
     let mut restored_table = BTreeMap::new();
     for entry in snapshot.unconfirmed_deliveries {
-      if entry.delivery_id == 0 || entry.delivery_id > snapshot.current_delivery_id {
-        return Err(DeliveryError::InvalidSnapshot);
-      }
-      if restored_table.contains_key(&entry.delivery_id) {
-        return Err(DeliveryError::InvalidSnapshot);
-      }
       restored_table.insert(
         entry.delivery_id,
         PendingDelivery { destination: entry.destination, message: entry.message, sent_at: None, sent_times: 0 },
       );
     }
-    self.window = restored_window;
+    let count = u64::try_from(restored_table.len()).unwrap_or(u64::MAX);
+    self.window = DeliveryWindow::restore(snapshot.current_delivery_id, count, self.window.max_unconfirmed());
     self.unconfirmed = restored_table;
-    Ok(())
   }
 }

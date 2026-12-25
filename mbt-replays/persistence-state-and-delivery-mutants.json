@@ -1,5 +1,5 @@
 {
-  "spec": "crates/persistence/kernel/specs/persistence_state_and_delivery.qnt",
+  "spec": "crates/persistence/kernel/specs/interface/persistence_state_and_delivery_contract.qnt",
   "source": "crates/persistence/kernel/tests/quint_replays/persistence_state_and_delivery_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-persistence-kernel",

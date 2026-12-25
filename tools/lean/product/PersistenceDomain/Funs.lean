@@ -58,22 +58,21 @@ def at_least_once_delivery.delivery_window.DeliveryWindow.impl.max_unconfirmed
   ok self.max_unconfirmed
 
 /-- [fraktor_persistence_domain::at_least_once_delivery::delivery_window::{fraktor_persistence_domain::at_least_once_delivery::delivery_window::DeliveryWindow}::restore]:
-    Source: 'crates/persistence/domain/src/at_least_once_delivery/delivery_window.rs', lines 61:2-67:3
+    Source: 'crates/persistence/domain/src/at_least_once_delivery/delivery_window.rs', lines 61:2-63:3
     Visibility: public -/
 def at_least_once_delivery.delivery_window.DeliveryWindow.restore
   (last_delivery_id : Std.U64) (unconfirmed : Std.U64)
   (max_unconfirmed : Std.U64) :
-  Result (Option at_least_once_delivery.delivery_window.DeliveryWindow)
+  Result at_least_once_delivery.delivery_window.DeliveryWindow
   := do
-  if unconfirmed <= last_delivery_id
-  then ok (some { last_delivery_id, unconfirmed, max_unconfirmed })
-  else ok none
+  ok { last_delivery_id, unconfirmed, max_unconfirmed }
 
-/-- [fraktor_persistence_domain::at_least_once_delivery::delivery_window::{fraktor_persistence_domain::at_least_once_delivery::delivery_window::DeliveryWindow}::deliver]:
-    Source: 'crates/persistence/domain/src/at_least_once_delivery/delivery_window.rs', lines 74:2-84:3
+/-- [fraktor_persistence_domain::at_least_once_delivery::delivery_window::{fraktor_persistence_domain::at_least_once_delivery::delivery_window::DeliveryWindow}::deliver_with_existing]:
+    Source: 'crates/persistence/domain/src/at_least_once_delivery/delivery_window.rs', lines 82:2-93:3
     Visibility: public -/
-def at_least_once_delivery.delivery_window.DeliveryWindow.deliver
-  (self : at_least_once_delivery.delivery_window.DeliveryWindow) :
+def at_least_once_delivery.delivery_window.DeliveryWindow.deliver_with_existing
+  (self : at_least_once_delivery.delivery_window.DeliveryWindow)
+  (replaces_existing : Bool) :
   Result (Option at_least_once_delivery.delivery_window.DeliveryWindow)
   := do
   if self.unconfirmed >= self.max_unconfirmed
@@ -83,29 +82,36 @@ def at_least_once_delivery.delivery_window.DeliveryWindow.deliver
     match o with
     | none => ok none
     | some last_delivery_id =>
-      let i ← self.unconfirmed + 1#u64
-      ok (some { self with last_delivery_id, unconfirmed := i })
+      if replaces_existing
+      then ok (some { self with last_delivery_id })
+      else
+        let unconfirmed ← self.unconfirmed + 1#u64
+        ok (some { self with last_delivery_id, unconfirmed })
+
+/-- [fraktor_persistence_domain::at_least_once_delivery::delivery_window::{fraktor_persistence_domain::at_least_once_delivery::delivery_window::DeliveryWindow}::deliver]:
+    Source: 'crates/persistence/domain/src/at_least_once_delivery/delivery_window.rs', lines 71:2-73:3
+    Visibility: public -/
+def at_least_once_delivery.delivery_window.DeliveryWindow.deliver
+  (self : at_least_once_delivery.delivery_window.DeliveryWindow) :
+  Result (Option at_least_once_delivery.delivery_window.DeliveryWindow)
+  := do
+  at_least_once_delivery.delivery_window.DeliveryWindow.deliver_with_existing
+    self false
 
 /-- [fraktor_persistence_domain::at_least_once_delivery::delivery_window::{fraktor_persistence_domain::at_least_once_delivery::delivery_window::DeliveryWindow}::confirm]:
-    Source: 'crates/persistence/domain/src/at_least_once_delivery/delivery_window.rs', lines 91:2-97:3
+    Source: 'crates/persistence/domain/src/at_least_once_delivery/delivery_window.rs', lines 101:2-107:3
     Visibility: public -/
 def at_least_once_delivery.delivery_window.DeliveryWindow.confirm
   (self : at_least_once_delivery.delivery_window.DeliveryWindow)
-  (delivery_id : Std.U64) (is_unconfirmed : Bool) :
+  (_delivery_id : Std.U64) (is_unconfirmed : Bool) :
   Result (Option at_least_once_delivery.delivery_window.DeliveryWindow)
   := do
   if is_unconfirmed
   then
-    if delivery_id != 0#u64
+    if self.unconfirmed != 0#u64
     then
-      if delivery_id <= self.last_delivery_id
-      then
-        if self.unconfirmed != 0#u64
-        then
-          let i ← self.unconfirmed - 1#u64
-          ok (some { self with unconfirmed := i })
-        else ok none
-      else ok none
+      let i ← self.unconfirmed - 1#u64
+      ok (some { self with unconfirmed := i })
     else ok none
   else ok none
 

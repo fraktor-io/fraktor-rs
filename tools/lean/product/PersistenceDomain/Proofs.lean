@@ -271,43 +271,29 @@ theorem persistence_mode_write_spec (m : PersistenceMode) :
     (PersistenceMode.writes_journal m = ok true → PersistenceMode.retains_writes m = ok true) := by
   cases m <;> simp [PersistenceMode.writes_journal, PersistenceMode.retains_writes]
 
-/- The window never counts more unconfirmed deliveries than it has issued. The count may exceed the
-cap after a snapshot was restored with a lowered one. -/
-def WindowInvariant (w : DeliveryWindow) : Prop :=
-  w.unconfirmed.val ≤ w.last_delivery_id.val
-
-/- A new window has issued nothing and satisfies the invariant. -/
+/- A new window has issued nothing and has zero unconfirmed deliveries. -/
 theorem window_new_invariant (max : U64) :
     DeliveryWindow.new max ⦃ w =>
-      WindowInvariant w ∧ w.last_delivery_id.val = 0 ∧ w.unconfirmed.val = 0 ⦄ := by
-  simp [DeliveryWindow.new, WindowInvariant]
+      w.last_delivery_id.val = 0 ∧ w.unconfirmed.val = 0 ∧ w.max_unconfirmed = max ⦄ := by
+  simp [DeliveryWindow.new]
 
-/- `restore` accepts a snapshot exactly when `unconfirmed` fits `last_delivery_id`, whatever the cap
-is, and any restored window satisfies the window invariant (`AtLeastOnceDelivery.scala:371-377`). -/
+/- `restore` takes the snapshot as-is for every `(last, unconfirmed, max)`, including when
+`unconfirmed > last` or `unconfirmed > max` (`AtLeastOnceDelivery.scala:371-377`). -/
 theorem window_restore_spec (last unconfirmed max : U64) :
-    DeliveryWindow.restore last unconfirmed max ⦃ r =>
-      (r = none ↔ last.val < unconfirmed.val) ∧
-      ∀ w, r = some w → WindowInvariant w ∧ w.last_delivery_id = last ∧
-        w.unconfirmed = unconfirmed ∧ w.max_unconfirmed = max ⦄ := by
-  unfold DeliveryWindow.restore WindowInvariant
-  by_cases hlast : unconfirmed ≤ last
-  · simp only [hlast, ↓reduceIte, WP.spec_ok, reduceCtorEq, false_iff, Option.some.injEq]
-    refine ⟨by scalar_tac, ?_⟩
-    intro w hw
-    subst hw
-    exact ⟨by scalar_tac, rfl, rfl, rfl⟩
-  · simp only [hlast, ↓reduceIte, WP.spec_ok, true_iff, reduceCtorEq, false_imp_iff,
-      implies_true, and_true]
-    scalar_tac
+    DeliveryWindow.restore last unconfirmed max ⦃ w =>
+      w.last_delivery_id = last ∧ w.unconfirmed = unconfirmed ∧ w.max_unconfirmed = max ⦄ := by
+  simp [DeliveryWindow.restore]
 
-/- `deliver` refuses exactly at the cap or at the last id, and otherwise issues the id one above the
-last one (`AtLeastOnceDelivery.scala:263-277`). -/
-theorem deliver_spec (w : DeliveryWindow) :
-    DeliveryWindow.deliver w ⦃ r =>
+/- `deliver_with_existing` refuses exactly at the cap or at `u64::MAX`, advances `last_delivery_id`
+by one, keeps `unconfirmed` when replacing an existing entry, and increments `unconfirmed` by one
+otherwise (`AtLeastOnceDelivery.scala:263-288`). -/
+theorem deliver_with_existing_spec (w : DeliveryWindow) (replaces : Bool) :
+    DeliveryWindow.deliver_with_existing w replaces ⦃ r =>
       (r = none ↔ (w.max_unconfirmed.val ≤ w.unconfirmed.val ∨ w.last_delivery_id.val = U64.max)) ∧
       ∀ w', r = some w' → w'.last_delivery_id.val = w.last_delivery_id.val + 1 ∧
-        w'.unconfirmed.val = w.unconfirmed.val + 1 ∧ w'.max_unconfirmed = w.max_unconfirmed ⦄ := by
-  unfold DeliveryWindow.deliver
+        w'.unconfirmed.val = (if replaces then w.unconfirmed.val else w.unconfirmed.val + 1) ∧
+        w'.max_unconfirmed = w.max_unconfirmed ⦄ := by
+  unfold DeliveryWindow.deliver_with_existing
   by_cases hcap : w.unconfirmed ≥ w.max_unconfirmed
   · simp only [hcap, ↓reduceIte, WP.spec_ok, true_iff, reduceCtorEq, false_imp_iff, implies_true,
       and_true]
@@ -323,55 +309,65 @@ theorem deliver_spec (w : DeliveryWindow) :
       scalar_tac
     | some next =>
       rw [h] at hspec
-      simp only
-      step as ⟨ i, hi ⟩
-      simp only [reduceCtorEq, false_iff, Option.some.injEq]
-      refine ⟨by scalar_tac, ?_⟩
-      intro w' hw'
-      subst hw'
-      exact ⟨by scalar_tac, by scalar_tac, rfl⟩
+      cases replaces with
+      | true =>
+        simp only [↓reduceIte, WP.spec_ok, reduceCtorEq, false_iff, Option.some.injEq]
+        refine ⟨by scalar_tac, ?_⟩
+        intro w' hw'
+        subst hw'
+        exact ⟨by scalar_tac, rfl, rfl⟩
+      | false =>
+        simp only [Bool.false_eq_true, ↓reduceIte]
+        step as ⟨ i, hi ⟩
+        simp only [reduceCtorEq, false_iff, Option.some.injEq]
+        refine ⟨by scalar_tac, ?_⟩
+        intro w' hw'
+        subst hw'
+        exact ⟨by scalar_tac, by scalar_tac, rfl⟩
 
-/- `deliver` keeps the window invariant and never goes over the cap. -/
-theorem deliver_preserves_invariant (w w' : DeliveryWindow) (hw : WindowInvariant w)
+/- `deliver` refuses exactly at the cap or at the last id, and otherwise issues the id one above the
+last one and increments `unconfirmed` by one (`AtLeastOnceDelivery.scala:263-277`). -/
+theorem deliver_spec (w : DeliveryWindow) :
+    DeliveryWindow.deliver w ⦃ r =>
+      (r = none ↔ (w.max_unconfirmed.val ≤ w.unconfirmed.val ∨ w.last_delivery_id.val = U64.max)) ∧
+      ∀ w', r = some w' → w'.last_delivery_id.val = w.last_delivery_id.val + 1 ∧
+        w'.unconfirmed.val = w.unconfirmed.val + 1 ∧ w'.max_unconfirmed = w.max_unconfirmed ⦄ := by
+  unfold DeliveryWindow.deliver
+  simpa using deliver_with_existing_spec w false
+
+/- `deliver` never goes over the cap. -/
+theorem deliver_preserves_invariant (w w' : DeliveryWindow)
     (h : DeliveryWindow.deliver w = ok (some w')) :
-    WindowInvariant w' ∧ w'.unconfirmed.val ≤ w'.max_unconfirmed.val := by
+    w'.unconfirmed.val ≤ w'.max_unconfirmed.val := by
   have hs := deliver_spec w
   rw [h] at hs
   simp only [WP.spec_ok, reduceCtorEq, false_iff] at hs
-  have ⟨hl, hu, hm⟩ := hs.2 w' rfl
+  have ⟨_, hu, hm⟩ := hs.2 w' rfl
   have hcap := hs.1
   simp only [not_or, Nat.not_le] at hcap
-  unfold WindowInvariant at *
   rw [hm]
-  exact ⟨by scalar_tac, by scalar_tac⟩
+  scalar_tac
 
-/- `confirm` counts a delivery as confirmed only on the first confirm of an issued id; a duplicate or
-unknown id leaves the window unchanged (`AtLeastOnceDelivery.scala:309-315`). -/
+/- `confirm` counts a delivery as confirmed whenever it is present in the unconfirmed table (even if
+its id is `0` or exceeds `last_delivery_id` after restoring a snapshot); a duplicate or unknown id
+leaves the window unchanged (`AtLeastOnceDelivery.scala:309-315`). -/
 theorem confirm_spec (w : DeliveryWindow) (id : U64) (pending : Bool) :
     DeliveryWindow.confirm w id pending ⦃ r =>
-      (r = none ↔ (pending = false ∨ id.val = 0 ∨ w.last_delivery_id.val < id.val ∨ w.unconfirmed.val = 0)) ∧
+      (r = none ↔ (pending = false ∨ w.unconfirmed.val = 0)) ∧
       ∀ w', r = some w' → w'.unconfirmed.val + 1 = w.unconfirmed.val ∧
         w'.last_delivery_id = w.last_delivery_id ∧ w'.max_unconfirmed = w.max_unconfirmed ⦄ := by
   unfold DeliveryWindow.confirm
   cases pending
   · simp
-  · by_cases h0 : id = 0#u64
-    · subst h0
-      simp
-    · by_cases hle : id ≤ w.last_delivery_id
-      · by_cases hu : w.unconfirmed = 0#u64
-        · simp only [ne_eq, h0, not_false_eq_true, bne_iff_ne, hle, ↓reduceIte, hu]
-          simp
-        · simp only [ne_eq, h0, not_false_eq_true, bne_iff_ne, hle, ↓reduceIte, hu]
-          step as ⟨ i, hi ⟩
-          simp only [reduceCtorEq, false_iff, Option.some.injEq]
-          refine ⟨by scalar_tac, ?_⟩
-          intro w' hw'
-          subst hw'
-          exact ⟨by scalar_tac, rfl, rfl⟩
-      · simp only [ne_eq, h0, not_false_eq_true, bne_iff_ne, hle, ↓reduceIte, WP.spec_ok]
-        simp only [true_iff, reduceCtorEq, false_imp_iff, implies_true, and_true]
-        scalar_tac
+  · by_cases hu : w.unconfirmed = 0#u64
+    · simp [hu]
+    · simp only [ne_eq, hu, not_false_eq_true, bne_iff_ne, ↓reduceIte]
+      step as ⟨ i, hi ⟩
+      simp only [reduceCtorEq, false_iff, Option.some.injEq]
+      refine ⟨by scalar_tac, ?_⟩
+      intro w' hw'
+      subst hw'
+      exact ⟨by scalar_tac, rfl, rfl⟩
 
 /- A duplicate confirm is a no-op: once the caller's table dropped the id, confirming it again
 returns `none`. -/
@@ -379,17 +375,15 @@ theorem confirm_is_idempotent (w : DeliveryWindow) (id : U64) :
     DeliveryWindow.confirm w id false = ok none := by
   simp [DeliveryWindow.confirm]
 
-/- `confirm` keeps the window invariant. -/
+/- `confirm` strictly decreases `unconfirmed` and keeps `last_delivery_id` and `max_unconfirmed`. -/
 theorem confirm_preserves_invariant (w w' : DeliveryWindow) (id : U64) (pending : Bool)
-    (hw : WindowInvariant w) (h : DeliveryWindow.confirm w id pending = ok (some w')) :
-    WindowInvariant w' := by
+    (h : DeliveryWindow.confirm w id pending = ok (some w')) :
+    w'.unconfirmed.val < w.unconfirmed.val ∧ w'.last_delivery_id = w.last_delivery_id := by
   have hs := confirm_spec w id pending
   rw [h] at hs
   simp only [WP.spec_ok] at hs
-  have ⟨hu, hl, hm⟩ := hs.2 w' rfl
-  unfold WindowInvariant at *
-  rw [hl]
-  scalar_tac
+  have ⟨hu, hl, _⟩ := hs.2 w' rfl
+  exact ⟨by scalar_tac, hl⟩
 
 /- A delivery that was never sent is overdue at any time, and any other exactly when its interval has
 passed since it was sent (`AtLeastOnceDelivery.scala:323-330`); a tick redelivers below the burst limit and warns at

@@ -3,7 +3,7 @@ domain: persistence_domain
 domain_code: PDM
 quint:
   specs:
-  - spec: crates/persistence/kernel/specs/persistence_state_and_delivery.qnt
+  - spec: crates/persistence/kernel/specs/interface/persistence_state_and_delivery_contract.qnt
     invariant_root: invariant
     step_action: step
     # No EARS in this domain states the durable-state read, wake, timeout and incarnation behavior,
@@ -25,6 +25,7 @@ quint:
     - lateReplyOldIncarnation
     - saveDeliverySnapshot
     - restoreDeliverySnapshot
+    - restoreRawDeliverySnapshot
     - completeRecovery
     - restartDelivery
     - lateResultNeverMutates
@@ -92,13 +93,13 @@ scenarios:
   SCN-PDM-005:
     # Lean 4: tools/lean/product/PersistenceDomain/Proofs.lean revision_accepts_only_successor, revision_rejects_stale.
     quint_runs:
-    - persistence_state_and_delivery::directLifecycleAndDeleteTest
-    - persistence_state_and_delivery::registryConflictAndTombstoneTest
+    - persistence_state_and_delivery_contract::directLifecycleAndDeleteTest
+    - persistence_state_and_delivery_contract::registryConflictAndTombstoneTest
     quint_invariants:
-    - persistence_state_and_delivery::committedRevMatchesStore
+    - persistence_state_and_delivery_contract::committedRevMatchesStore
     quint_actions:
-    - persistence_state_and_delivery::finishPendingWrite
-    - persistence_state_and_delivery::externalUpsert
+    - persistence_state_and_delivery_contract::finishPendingWrite
+    - persistence_state_and_delivery_contract::externalUpsert
     mbt_replays:
     - mbt-replays/persistence-state-and-delivery.json
     rust_tests:
@@ -120,12 +121,14 @@ scenarios:
   SCN-PDM-008:
     # Lean 4: tools/lean/product/PersistenceDomain/Proofs.lean deliver_spec, confirm_spec, confirm_is_idempotent, deliver_preserves_invariant, confirm_preserves_invariant.
     quint_runs:
-    - persistence_state_and_delivery::deliveryCapConfirmRedeliverTest
-    - persistence_state_and_delivery::deliveryLoweredCapTest
+    - persistence_state_and_delivery_contract::deliveryCapConfirmRedeliverTest
+    - persistence_state_and_delivery_contract::deliveryLoweredCapTest
+    - persistence_state_and_delivery_contract::deliveryRestoreUncheckedSnapshotTest
+    - persistence_state_and_delivery_contract::deliveryRestoreDuplicateKeepsLastTest
     quint_invariants:
-    - persistence_state_and_delivery::deliveryWindowInvariant
+    - persistence_state_and_delivery_contract::deliveryWindowInvariant
     quint_actions:
-    - persistence_state_and_delivery::deliverMsg
+    - persistence_state_and_delivery_contract::deliverMsg
     mbt_replays:
     - mbt-replays/persistence-state-and-delivery.json
     rust_tests:
@@ -138,10 +141,10 @@ scenarios:
   SCN-PDM-009:
     # Lean 4: tools/lean/product/PersistenceDomain/Proofs.lean redelivery_policy_spec.
     quint_runs:
-    - persistence_state_and_delivery::deliveryCapConfirmRedeliverTest
-    - persistence_state_and_delivery::deliveryTickDuringRecoveryTest
+    - persistence_state_and_delivery_contract::deliveryCapConfirmRedeliverTest
+    - persistence_state_and_delivery_contract::deliveryTickDuringRecoveryTest
     quint_invariants:
-    - persistence_state_and_delivery::tickSendsOverdue
+    - persistence_state_and_delivery_contract::tickSendsOverdue
     mbt_replays:
     - mbt-replays/persistence-state-and-delivery.json
     rust_tests:
@@ -161,11 +164,11 @@ scenarios:
     - persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/internal/Running.scala:758-765
 negative_control_runs:
   # The BugDeliveryExceedsCap mutant (quint-fixtures/persistence_state_and_delivery.json) delivers beyond the cap.
-  persistence_state_and_delivery::deliveryCapConfirmRedeliverTest:
+  persistence_state_and_delivery_contract::deliveryCapConfirmRedeliverTest:
     ears_ids:
     - EARS-PDM-010
     breaks:
-    - persistence_state_and_delivery::deliveryWindowInvariant
+    - persistence_state_and_delivery_contract::deliveryWindowInvariant
     mbt_replays:
     - mbt-replays/persistence-state-and-delivery-mutants.json
     pekko_sources:

@@ -82,14 +82,14 @@ fn overdue_deliveries_are_sent_by_id() {
 #[test]
 fn restored_deliveries_are_sent_when_the_recovery_ends() {
   let mut sender = sender(5);
-  sender.set_delivery_snapshot(snapshot(&[1, 3])).unwrap();
+  sender.set_delivery_snapshot(snapshot(&[1, 3]));
   assert_eq!(ids(&sender.complete_recovery(100).redeliveries), [1, 3]);
 }
 
 #[test]
 fn a_restored_delivery_warns_after_the_configured_number_of_sends() {
   let mut sender = sender(5);
-  sender.set_delivery_snapshot(snapshot(&[1])).unwrap();
+  sender.set_delivery_snapshot(snapshot(&[1]));
   let mut warnings = vec![ids(&sender.complete_recovery(0).warnings)];
   warnings.extend((1..=6).map(|n| ids(&sender.on_redeliver_tick(10 * n).warnings)));
   assert_eq!(warnings, [vec![], vec![], vec![], vec![], vec![], vec![1], vec![]]);
@@ -98,7 +98,7 @@ fn a_restored_delivery_warns_after_the_configured_number_of_sends() {
 #[test]
 fn a_snapshot_above_a_lowered_maximum_is_restored_and_blocks_new_deliveries() {
   let mut sender = sender(1);
-  sender.set_delivery_snapshot(snapshot(&[1, 3])).unwrap();
+  sender.set_delivery_snapshot(snapshot(&[1, 3]));
   sender.complete_recovery(0);
   for id in [1, 3] {
     let refused = sender.deliver("a".into(), |id| format!("m-{id}"), 0);
@@ -106,4 +106,40 @@ fn a_snapshot_above_a_lowered_maximum_is_restored_and_blocks_new_deliveries() {
     assert!(sender.confirm_delivery(id));
   }
   assert_eq!(sender.deliver("a".into(), |id| format!("m-{id}"), 0).unwrap().map(|sent| sent.delivery_id), Some(4));
+}
+
+#[test]
+fn set_delivery_snapshot_matches_pekko_for_zero_out_of_range_and_duplicate_ids() {
+  let mut sender = sender(5);
+  sender.set_delivery_snapshot(DeliverySnapshot {
+    current_delivery_id: 2,
+    unconfirmed_deliveries: vec![
+      UnconfirmedDelivery { delivery_id: 0, destination: "d0".into(), message: "zero".into() },
+      UnconfirmedDelivery { delivery_id: 3, destination: "d3-old".into(), message: "first".into() },
+      UnconfirmedDelivery { delivery_id: 3, destination: "d3-new".into(), message: "last".into() },
+      UnconfirmedDelivery { delivery_id: 5, destination: "d5".into(), message: "high".into() },
+    ],
+  });
+  assert_eq!(sender.last_delivery_id(), 2);
+  assert_eq!(sender.number_of_unconfirmed(), 3);
+  assert_eq!(sender.unconfirmed_ids(), vec![0, 3, 5]);
+
+  let sent = sender.complete_recovery(10);
+  assert_eq!(ids(&sent.redeliveries), [0, 3, 5]);
+  assert_eq!(sent.redeliveries[1].destination, "d3-new");
+  assert_eq!(sent.redeliveries[1].message, "last");
+
+  // Delivering id 3 replaces the existing unconfirmed entry 3 without inflating the count.
+  let replaced = sender.deliver("d3-replaced".into(), |id| format!("new-{id}"), 20).unwrap().expect("sent");
+  assert_eq!((replaced.delivery_id, replaced.message.as_str()), (3, "new-3"));
+  assert_eq!(sender.last_delivery_id(), 3);
+  assert_eq!(sender.number_of_unconfirmed(), 3);
+  assert_eq!(sender.unconfirmed_ids(), vec![0, 3, 5]);
+
+  // Confirming id 0 and id > current_delivery_id succeeds as in Pekko.
+  assert!(sender.confirm_delivery(0));
+  assert!(sender.confirm_delivery(5));
+  assert!(sender.confirm_delivery(3));
+  assert_eq!(sender.number_of_unconfirmed(), 0);
+  assert!(sender.unconfirmed_ids().is_empty());
 }

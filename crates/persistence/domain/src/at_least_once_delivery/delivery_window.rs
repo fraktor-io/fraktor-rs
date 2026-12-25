@@ -54,42 +54,52 @@ impl DeliveryWindow {
 
   /// Restores a window from a delivery snapshot (`AtLeastOnceDelivery.scala:371-377`).
   ///
-  /// `unconfirmed` may exceed `max_unconfirmed`, as after the maximum was lowered; [`Self::deliver`]
-  /// then refuses until enough deliveries are confirmed. Returns `None` when `unconfirmed` exceeds
-  /// `last_delivery_id`.
+  /// As in Pekko, any `last_delivery_id` and `unconfirmed` count is accepted as-is, even when
+  /// `unconfirmed` exceeds `last_delivery_id` or `max_unconfirmed`; [`Self::deliver_with_existing`]
+  /// refuses until enough deliveries are confirmed.
   #[must_use]
-  pub const fn restore(last_delivery_id: u64, unconfirmed: u64, max_unconfirmed: u64) -> Option<Self> {
-    if unconfirmed <= last_delivery_id {
-      Some(Self { last_delivery_id, unconfirmed, max_unconfirmed })
-    } else {
-      None
-    }
+  pub const fn restore(last_delivery_id: u64, unconfirmed: u64, max_unconfirmed: u64) -> Self {
+    Self { last_delivery_id, unconfirmed, max_unconfirmed }
   }
 
-  /// Issues the next delivery, whose id is the new `last_delivery_id`.
+  /// Issues the next delivery, whose id is the new `last_delivery_id`, assuming that id is not
+  /// already present in the caller's unconfirmed table.
   ///
   /// Returns `None` when the unconfirmed count has reached the cap, where Pekko throws
   /// `MaxUnconfirmedMessagesExceededException`, or when the id would pass `u64::MAX`.
   #[must_use]
   pub const fn deliver(self) -> Option<Self> {
+    self.deliver_with_existing(false)
+  }
+
+  /// Issues the next delivery (`AtLeastOnceDelivery.scala:271-288`), where `replaces_existing`
+  /// indicates whether the caller's unconfirmed table already holds `last_delivery_id + 1` (for
+  /// example after restoring a snapshot with an id above `current_delivery_id`).
+  ///
+  /// When `replaces_existing` is `true`, replacing the entry leaves `unconfirmed` unchanged;
+  /// otherwise `unconfirmed` increases by one.
+  #[must_use]
+  pub const fn deliver_with_existing(self, replaces_existing: bool) -> Option<Self> {
     if self.unconfirmed >= self.max_unconfirmed {
       return None;
     }
     match self.last_delivery_id.checked_add(1) {
       | Some(last_delivery_id) => {
-        Some(Self { last_delivery_id, unconfirmed: self.unconfirmed + 1, max_unconfirmed: self.max_unconfirmed })
+        let unconfirmed = if replaces_existing { self.unconfirmed } else { self.unconfirmed + 1 };
+        Some(Self { last_delivery_id, unconfirmed, max_unconfirmed: self.max_unconfirmed })
       },
       | None => None,
     }
   }
 
-  /// Confirms `delivery_id`, where `is_unconfirmed` tells whether the caller's table still holds it.
+  /// Confirms `delivery_id`, where `is_unconfirmed` tells whether the caller's table still holds it
+  /// (`AtLeastOnceDelivery.scala:309-315`).
   ///
   /// Returns the window after the first confirm, or `None` for a duplicate or unknown id,
   /// which leaves the window unchanged.
   #[must_use]
-  pub const fn confirm(self, delivery_id: u64, is_unconfirmed: bool) -> Option<Self> {
-    if is_unconfirmed && delivery_id != 0 && delivery_id <= self.last_delivery_id && self.unconfirmed != 0 {
+  pub const fn confirm(self, _delivery_id: u64, is_unconfirmed: bool) -> Option<Self> {
+    if is_unconfirmed && self.unconfirmed != 0 {
       Some(Self { unconfirmed: self.unconfirmed - 1, ..self })
     } else {
       None
