@@ -92,7 +92,7 @@ impl RouterConfig {
   ///
   /// A size below zero creates no routees, as `RoutedActorCell.start` does,
   /// and is kept as written for [`negative_nr_of_instances`](Self::negative_nr_of_instances).
-  pub(crate) fn with_written_size(pool: PoolKind, nr_of_instances: i32) -> Self {
+  pub fn with_written_size(pool: PoolKind, nr_of_instances: i32) -> Self {
     let mut config = Self::new(pool, usize::try_from(nr_of_instances).unwrap_or(0));
     if nr_of_instances < 0 {
       config.negative_nr_of_instances = Some(nr_of_instances);

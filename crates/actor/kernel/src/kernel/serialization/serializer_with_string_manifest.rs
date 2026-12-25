@@ -28,7 +28,24 @@ use super::{DeserializeContext, SerializationError, Serializer};
 /// expose this interface through [`Serializer::as_string_manifest`].
 pub trait SerializerWithStringManifest: Serializer {
   /// Returns the manifest to send with this message.
+  ///
+  /// # Panics
+  ///
+  /// May panic for a message the serializer does not take, where Pekko's
+  /// `manifest` throws. A caller that has to report it uses
+  /// [`try_manifest`](Self::try_manifest).
   fn manifest(&self, message: &Message) -> String;
+
+  /// Returns the manifest to send with this message, or why there is none.
+  ///
+  /// A serializer whose [`manifest`](Self::manifest) can fail overrides it.
+  ///
+  /// # Errors
+  ///
+  /// The error of a serializer that does not take the message.
+  fn try_manifest(&self, message: &Message) -> Result<String, SerializationError> {
+    Ok(self.manifest(message))
+  }
 
   /// Deserializes a payload with the manifest supplied by the sender.
   fn deserialize_binary_with_manifest(
