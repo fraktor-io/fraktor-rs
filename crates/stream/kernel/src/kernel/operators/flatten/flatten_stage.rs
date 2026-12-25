@@ -21,7 +21,7 @@ use alloc::{boxed::Box, collections::VecDeque, vec};
 use core::{marker::PhantomData, num::NonZeroUsize};
 
 use crate::kernel::{
-  error::{NoMoreElementsNeededError, StreamError},
+  error::StreamError,
   operators::{FlowStage, SharedCore},
   shape::{InletId, OutletId},
   stage::{CreateContext, InHandler, OutHandler, StageContext, StageLogic},
@@ -48,8 +48,8 @@ pub struct FlattenStage<T> {
 }
 
 impl<T> FlattenStage<T> {
-  /// Allows any ready source to satisfy the next request (`FlattenMerge`,
-  /// `StreamOfStreams.scala:214-259`).
+  /// Satisfies each request with the element that arrived first, whichever source it came from
+  /// (`FlattenMerge`, `StreamOfStreams.scala:89-93,214-231`).
   #[must_use]
   pub const fn merge(breadth: NonZeroUsize) -> Self {
     Self { width: breadth, ordered: false, element: PhantomData }
@@ -74,6 +74,9 @@ struct Slot<T> {
 
 struct Queue<T> {
   slots: VecDeque<Slot<T>>,
+  /// The sources of a merge that hold an element, in the order in which the elements arrived
+  /// (`queue`, `StreamOfStreams.scala:67,216-224`).
+  ready: VecDeque<u64>,
   next_id: u64,
   width: NonZeroUsize,
   ordered: bool,
@@ -98,61 +101,35 @@ impl<T: Send + 'static> Queue<T> {
     Ok(())
   }
 
-  fn cancel_inflight(&mut self, cause: Option<StreamError>) {
-    while let Some(slot) = self.slots.pop_front() {
-      slot.inlet.cancel(cause.clone());
-    }
-  }
-
-  fn cancel_inflight_no_more_elements(&mut self) {
-    self.cancel_inflight(Some(StreamError::from_error(NoMoreElementsNeededError)));
-  }
-
-  fn fail_and_cancel_inflight(&mut self, cx: &mut StageContext<'_>, error: StreamError) {
-    self.cancel_inflight_no_more_elements();
-    cx.fail_stage(error);
-  }
-
-  /// `FlattenConcat.scala:102-122` — push from the current head source or advance if closed.
+  /// `FlattenConcat.scala:87-122` — push from the current head source or advance if closed.
   fn push_out_ordered(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
-    loop {
-      let Some(head) = self.slots.front() else {
-        if cx.is_closed_in(IN) {
-          cx.complete_stage();
-        } else if !cx.has_been_pulled(IN) {
-          cx.pull(IN).map_err(StreamError::from_protocol)?;
-        }
-        return Ok(());
-      };
-      if head.inlet.is_available() {
-        let elem = head.inlet.grab()?;
-        let closed = head.inlet.is_closed();
-        cx.push(OUT, elem).map_err(StreamError::from_protocol)?;
-        if closed {
-          self.handle_head_closed_ordered(cx)?;
-        }
-        return Ok(());
+    let Some(head) = self.slots.front() else {
+      if cx.is_closed_in(IN) {
+        cx.complete_stage();
+      } else if !cx.has_been_pulled(IN) {
+        cx.pull(IN).map_err(StreamError::from_protocol)?;
       }
-      if head.inlet.is_closed() {
-        if self.handle_head_closed_ordered(cx)? {
-          continue;
-        }
-        return Ok(());
-      }
-      Self::try_pull_inlet(&head.inlet)?;
+      return Ok(());
+    };
+    if head.inlet.is_available() {
+      let elem = head.inlet.grab()?;
+      let closed = head.inlet.is_closed();
+      cx.push(OUT, elem).map_err(StreamError::from_protocol)?;
+      return if closed { self.handle_head_closed_ordered(cx) } else { Ok(()) };
+    }
+    if head.inlet.is_closed() {
+      return self.handle_head_closed_ordered(cx);
+    }
+    Self::try_pull_inlet(&head.inlet)
+  }
+
+  /// `FlattenConcat.scala:117-122` — a failure that waited behind the head counts now.
+  fn handle_head_closed_ordered(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
+    if let Some(error) = self.slots.front_mut().and_then(|slot| slot.failure.take()) {
+      cx.fail_stage(error);
       return Ok(());
     }
-  }
-
-  /// Returns `true` if the head was removed without failing and another source may be ready.
-  fn handle_head_closed_ordered(&mut self, cx: &mut StageContext<'_>) -> Result<bool, StreamError> {
-    let failure = self.slots.front_mut().and_then(|slot| slot.failure.take());
-    if let Some(error) = failure {
-      self.fail_and_cancel_inflight(cx, error);
-      return Ok(false);
-    }
-    self.remove_head_ordered(cx)?;
-    Ok(false)
+    self.remove_head_ordered(cx)
   }
 
   /// `FlattenConcat.scala:293-338` — dequeue head, pull outer if needed, and drive the new head.
@@ -199,30 +176,25 @@ impl<T: Send + 'static> Queue<T> {
     if self.ordered {
       return self.push_out_ordered(cx);
     }
-    if let Some(idx) = self.slots.iter().position(|slot| slot.inlet.is_available()) {
-      let elem = self.slots[idx].inlet.grab()?;
-      let closed = self.slots[idx].inlet.is_closed();
-      cx.push(OUT, elem).map_err(StreamError::from_protocol)?;
-      if closed {
-        let removed = self.slots.remove(idx);
-        if let Some(error) = removed.and_then(|s| s.failure) {
-          self.fail_and_cancel_inflight(cx, error);
-          return Ok(());
-        }
-        self.after_remove_unordered(cx)?;
-      } else {
-        Self::try_pull_inlet(&self.slots[idx].inlet)?;
-      }
-      return Ok(());
+    if let Some(id) = self.ready.pop_front() {
+      return self.push_out_unordered(cx, id);
     }
-    if self.slots.is_empty() {
-      if cx.is_closed_in(IN) {
-        cx.complete_stage();
-      } else {
-        self.try_pull_outer(cx)?;
-      }
+    self.try_pull_outer(cx)
+  }
+
+  /// `StreamOfStreams.scala:89-93` — push the element of source `id`, then ask it again or free
+  /// its slot.
+  fn push_out_unordered(&mut self, cx: &mut StageContext<'_>, id: u64) -> Result<(), StreamError> {
+    let Some(idx) = self.slots.iter().position(|slot| slot.id == id) else {
+      return Err(StreamError::from_message("a ready source has no slot"));
+    };
+    let inlet = &self.slots[idx].inlet;
+    cx.push(OUT, inlet.grab()?).map_err(StreamError::from_protocol)?;
+    if inlet.is_closed() {
+      drop(self.slots.remove(idx));
+      return self.after_remove_unordered(cx);
     }
-    Ok(())
+    inlet.pull()
   }
 }
 
@@ -243,11 +215,9 @@ impl<T: Send + 'static> SubSinkInletHandler<T> for SlotHandler<T> {
           }
         }
       } else if cx.is_available_out(OUT) {
-        let elem = inlet.grab()?;
-        cx.push(OUT, elem).map_err(StreamError::from_protocol)?;
-        if !inlet.is_closed() {
-          Queue::try_pull_inlet(inlet)?;
-        }
+        return q.push_out_unordered(cx, self.id);
+      } else {
+        q.ready.push_back(self.id);
       }
       Ok(())
     })
@@ -277,15 +247,12 @@ impl<T: Send + 'static> SubSinkInletHandler<T> for SlotHandler<T> {
     error: StreamError,
   ) -> Result<(), StreamError> {
     self.queue.run(|q| {
-      if q.ordered {
+      if q.ordered && !q.is_head(self.id) {
         if let Some(slot) = q.slots.iter_mut().find(|slot| slot.id == self.id) {
-          slot.failure = Some(error.clone());
-        }
-        if q.is_head(self.id) {
-          q.fail_and_cancel_inflight(cx, error);
+          slot.failure = Some(error);
         }
       } else {
-        q.fail_and_cancel_inflight(cx, error);
+        cx.fail_stage(error);
       }
       Ok(())
     })
@@ -326,13 +293,6 @@ impl<T: Send + 'static> InHandler for Input<T> {
       Ok(())
     })
   }
-
-  fn on_upstream_failure(&mut self, cx: &mut StageContext<'_>, error: StreamError) -> Result<(), StreamError> {
-    self.queue.run(|q| {
-      q.fail_and_cancel_inflight(cx, error);
-      Ok(())
-    })
-  }
 }
 
 struct Output<T>(SharedCore<Queue<T>>);
@@ -340,15 +300,6 @@ struct Output<T>(SharedCore<Queue<T>>);
 impl<T: Send + 'static> OutHandler for Output<T> {
   fn on_pull(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
     self.0.run(|q| q.on_downstream_pull(cx))
-  }
-
-  fn on_downstream_finish(&mut self, cx: &mut StageContext<'_>, cause: Option<StreamError>) -> Result<(), StreamError> {
-    self.0.run(|q| {
-      let effective = cause.clone().or_else(|| Some(StreamError::from_error(NoMoreElementsNeededError)));
-      q.cancel_inflight(effective);
-      cx.cancel_stage(cause);
-      Ok(())
-    })
   }
 }
 
@@ -363,7 +314,13 @@ impl<T: Send + 'static> FlowStage for FlattenStage<T> {
   ) -> Result<(StageLogic, Self::Mat), StreamError> {
     let label = if self.ordered { "flattenConcat" } else { "flattenMerge" };
     let queue = SharedCore::new(
-      Queue::<T> { slots: VecDeque::new(), next_id: 0, width: self.width, ordered: self.ordered },
+      Queue::<T> {
+        slots: VecDeque::new(),
+        ready: VecDeque::new(),
+        next_id: 0,
+        width: self.width,
+        ordered: self.ordered,
+      },
       label,
     );
     let mut logic = StageLogic::new(vec![in_conn], vec![out_conn]);
@@ -373,7 +330,7 @@ impl<T: Send + 'static> FlowStage for FlattenStage<T> {
     logic.set_out_handler(0, Box::new(Output(queue.clone())));
     logic.set_post_stop_fallible(move || {
       queue.run(|q| {
-        q.cancel_inflight_no_more_elements();
+        q.slots.clear();
         Ok(())
       })
     });

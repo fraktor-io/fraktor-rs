@@ -28,7 +28,7 @@ use std::{
 
 use fraktor_stream_kernel::kernel::{
   attributes::Attributes,
-  error::{NoMoreElementsNeededError, StreamError},
+  error::StreamError,
   interpreter::{Connection, GraphInterpreter},
   operators::{
     flatten::{FlattenStage, FlattenSubSource},
@@ -78,6 +78,7 @@ struct Observed {
   requested0: bool,
   requested1: bool,
   head_held: bool,
+  tail_held: bool,
 }
 
 #[derive(Default)]
@@ -126,6 +127,7 @@ struct InnerState {
   items: VecDeque<Item>,
   requested: bool,
   asked: usize,
+  pushed: usize,
   cancelled: bool,
   cancel_cause: Option<StreamError>,
   closed: bool,
@@ -167,6 +169,7 @@ fn drain_inner_out(st: &mut InnerState, cx: &mut StageContext<'_>) -> result::Re
         };
         st.requested = false;
         cx.push(OUT, val).map_err(StreamError::from_protocol)?;
+        st.pushed += 1;
       },
       | Ok(None) => {
         drop(st.items.pop_front());
@@ -234,7 +237,6 @@ struct Probe {
   signals: Arc<Mutex<Signals>>,
   ordered: bool,
   overtakes: usize,
-  head_held: bool,
 }
 
 impl Probe {
@@ -254,7 +256,7 @@ impl Probe {
       vec![Connection::new(Some((0, 0)), Some((1, 0))), Connection::new(Some((1, 0)), Some((2, 0)))],
     );
     graph.init();
-    Self { graph, sources: vec![], signals, ordered, overtakes: 0, head_held: false }
+    Self { graph, sources: vec![], signals, ordered, overtakes: 0 }
   }
 
   fn pump_all(&mut self) {
@@ -282,7 +284,6 @@ impl Probe {
       for src in &mut self.sources {
         src.active = false;
       }
-      self.head_held = false;
     }
   }
 
@@ -360,7 +361,12 @@ impl Probe {
         break;
       }
     }
-    self.head_held = false;
+  }
+
+  /// Whether the stage holds an element of this source: the source pushed more than downstream got.
+  fn is_held(&self, id: usize) -> bool {
+    let emitted = self.signals.lock().unwrap().values.iter().filter(|value| **value == Some(id)).count();
+    self.sources[id].state.lock().unwrap().pushed > emitted
   }
 
   fn stop(&mut self, fail: bool) {
@@ -394,7 +400,7 @@ impl Probe {
     let count = self.signals.lock().unwrap().values.len();
     match action {
       | "SelectConcatOrderMode" => *self = Self::new(true, 2),
-      | "DownstreamPull" => self.request(),
+      | "DownstreamPull" | "BugMergeServesTheFirstSlot" => self.request(),
       | "AttachSubSinkSource" | "BugConcatAsksWaitingSource" => assert!(self.attach(SUBSINK)),
       | "AddPendingFutureSource" => assert!(self.attach(PENDING_FUTURE)),
       | "InflightFutureSuccessNullCompletesSlot" | "BugPushNullOnFutureNull" => {
@@ -425,13 +431,16 @@ impl Probe {
         let id = before[0];
         self.sources[id].push_items([Ok(Some(Some(id)))]);
         self.pump_all();
-        self.head_held = true;
+      },
+      | "TailHoldsElement" => {
+        let id = before[1];
+        self.sources[id].push_items([Ok(Some(Some(id)))]);
+        self.pump_all();
       },
       | "HeadFailsWhileHoldingElement" | "BugFailAfterEmittingHeldElement" => {
         let id = before[0];
         self.sources[id].push_items([Err(StreamError::from_message("inner failed while holding"))]);
         self.pump_all();
-        self.head_held = false;
       },
       | "WaitingSourceFails" | "BugConcatFailsForWaitingSource" => {
         self.sources[before[1]].push_items([Err(StreamError::from_message("inner failed"))]);
@@ -491,6 +500,8 @@ impl State<FlattenDriver> for Observed {
     let ids = probe.active();
     let slot = |i: usize| ids.get(i).map_or(0, |id| probe.sources[*id].kind);
     let requested = |i: usize| ids.get(i).is_some_and(|id| probe.sources[*id].state.lock().unwrap().requested);
+    let held = |i: usize| ids.get(i).is_some_and(|id| probe.is_held(*id));
+    let (head_held, tail_held) = (held(0), held(1));
     let outer = probe.graph.port_state(0);
     let output = probe.graph.port_state(1);
     let signals = probe.signals.lock().unwrap();
@@ -512,7 +523,8 @@ impl State<FlattenDriver> for Observed {
       push_without_demand_count: i64::try_from(signals.unsolicited)?,
       requested0: requested(0),
       requested1: requested(1),
-      head_held: probe.head_held,
+      head_held,
+      tail_held,
     })
   }
 }
@@ -541,6 +553,7 @@ fn flatten_runs_replay_on_stage() {
     "flattenConcatEndedWaitingSourceTest",
     "flattenConcatFailedWaitingSourceTest",
     "flattenConcatHeadFailsWhileHoldingElementTest",
+    "flattenMergeEmitsInArrivalOrderTest",
   ] {
     let (outcome, log) = replay_run(run);
     assert!(agreed_actions(outcome, log).len() > 2, "{run}");
@@ -580,6 +593,7 @@ fn flatten_walks_replay_on_stage() {
     "OnUpstreamFinish",
     "SelectConcatOrderMode",
     "StopOrFailCancelsAllInflight",
+    "TailHoldsElement",
     "WaitingSourceEnds",
     "WaitingSourceFails",
   ];
@@ -595,7 +609,7 @@ fn flatten_rejects_broken_modes() {
     ("BugConcatEmitsOutOfOrder", &["downstreamAvailable", "emittedCount", "outOfOrderEmitCount", "slot1"]),
     ("BugPushNullOnFutureNull", &["downstreamAvailable", "emittedCount", "nullPushCount"]),
     ("BugStopLeaksInflight", &["requested0", "slot0"]),
-    ("BugReentrantDoublePush", &["emittedCount", "pushWithoutDemandCount", "requested0"]),
+    ("BugReentrantDoublePush", &["emittedCount", "headHeld", "pushWithoutDemandCount", "requested0"]),
     ("BugConcatReadsAhead", &["requested0"]),
     ("BugConcatAsksWaitingSource", &["requested1"]),
     ("BugConcatReleasesEndedSourceEarly", &["slot0"]),
@@ -605,6 +619,7 @@ fn flatten_rejects_broken_modes() {
     ),
     ("BugConcatForgetsPromotedSource", &["requested0"]),
     ("BugFailAfterEmittingHeldElement", &["emittedCount"]),
+    ("BugMergeServesTheFirstSlot", &["headHeld", "requested0", "requested1", "tailHeld"]),
   ] {
     let (outcome, log) = replay_run(&format!("b{}Test", &mutant[1..]));
     assert_every_divergence(mutant, outcome, log, &[Divergence::new(mutant, fields)]);
@@ -683,24 +698,42 @@ fn downstream_cancel_and_outer_failure_cancel_inner_sources_with_cause() {
     }
   }
 
-  // Outer source failure cancels every inflight inner source with NoMoreElementsNeededError.
+  // A failure of the outer source or of an inner one is the cause that the other sources get
+  // (`failStage`, `GraphStage.scala:957-1000`).
   for ordered in [true, false] {
-    let mut p = Probe::new(ordered, 2);
-    p.request();
-    assert!(p.attach(SUBSINK));
-    assert!(p.attach(SUBSINK));
-    p.graph.with_stage_context(0, |cx| cx.fail(OUT, StreamError::from_message("outer boom"))).unwrap();
-    p.pump_all();
-    for (idx, src) in p.sources.iter().enumerate() {
-      src.pump();
-      assert!(src.is_cancelled(), "ordered={ordered}, idx={idx}: inner source must be cancelled");
-      let cause = src.cancel_cause().expect("cancel cause must be delivered");
-      assert!(
-        cause.downcast_ref::<NoMoreElementsNeededError>().is_some(),
-        "expected NoMoreElementsNeededError, got {cause}"
-      );
+    for inner_fails in [true, false] {
+      let mut p = Probe::new(ordered, 2);
+      p.request();
+      assert!(p.attach(SUBSINK));
+      assert!(p.attach(SUBSINK));
+      if inner_fails {
+        p.sources[0].push_items([Err(StreamError::from_message("boom"))]);
+      } else {
+        p.graph.with_stage_context(0, |cx| cx.fail(OUT, StreamError::from_message("boom"))).unwrap();
+      }
+      p.pump_all();
+      for (idx, src) in p.sources.iter().enumerate().skip(usize::from(inner_fails)) {
+        src.pump();
+        let cause = src.cancel_cause().expect("cancel cause must be delivered");
+        assert_eq!(cause.to_string(), "boom", "ordered={ordered}, inner_fails={inner_fails}, idx={idx}");
+      }
     }
   }
+}
+
+/// The queue of `FlattenMerge` holds the sources in the order in which their elements arrived
+/// (`StreamOfStreams.scala:89-93,216-224`), so a fast first source does not starve the second one.
+#[test]
+fn a_merge_serves_its_sources_in_the_order_of_their_elements() {
+  let endless = |id: usize| (0..100).map(move |_| Ok(Some(Some(id))));
+  let mut p = Probe::new(false, 2);
+  p.request();
+  assert!(p.attach_with(SUBSINK, endless(0)));
+  assert!(p.attach_with(SUBSINK, endless(1)));
+  for _ in 0..5 {
+    p.request();
+  }
+  assert_eq!(p.signals.lock().unwrap().values, [0, 0, 1, 0, 1, 0].map(Some));
 }
 
 #[test]

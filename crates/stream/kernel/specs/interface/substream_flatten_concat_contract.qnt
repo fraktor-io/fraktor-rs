@@ -31,6 +31,7 @@ module substream_flatten_concat {
     | DropQueuedInflightOnCancel
     | Idle
     | HeadHoldsElement
+    | TailHoldsElement
     | HeadFailsWhileHoldingElement
     | BugExceedCapacity
     | BugConcatEmitsOutOfOrder
@@ -46,6 +47,7 @@ module substream_flatten_concat {
     | BugConcatFailsForWaitingSource
     | BugConcatForgetsPromotedSource
     | BugFailAfterEmittingHeldElement
+    | BugMergeServesTheFirstSlot
 
   pure val CAPACITY = 2
 
@@ -118,6 +120,12 @@ module substream_flatten_concat {
   var endedLeftEarly: bool
   // The head SubSinkInlet holds an element delivered without downstream demand.
   var headHeld: bool
+  // The second source of FlattenMerge holds an element delivered without downstream demand, and that
+  // element arrived before the one that the first source holds, if any.
+  var tailHeld: bool
+  var tailFirst: bool
+  // FlattenMerge emitted a held element before one that had arrived earlier.
+  var servedOutOfTurn: bool
   // Bug flag: a held element was emitted even though the head source failed before downstream pulled.
   var emittedAfterFail: bool
   var lastAction: Action
@@ -142,6 +150,9 @@ module substream_flatten_concat {
     headPromoted' = false,
     endedLeftEarly' = false,
     headHeld' = false,
+    tailHeld' = false,
+    tailFirst' = false,
+    servedOutOfTurn' = false,
     emittedAfterFail' = false,
     lastAction' = Init,
   }
@@ -173,23 +184,29 @@ module substream_flatten_concat {
     headPromoted' = headPromoted,
     endedLeftEarly' = endedLeftEarly,
     headHeld' = headHeld,
+    tailHeld' = tailHeld,
+    tailFirst' = tailFirst,
+    servedOutOfTurn' = servedOutOfTurn,
     emittedAfterFail' = emittedAfterFail,
     lastAction' = SelectConcatOrderMode,
   }
 
-  // Downstream requests an element
+  // Downstream requests an element. A held element is emitted at once, in FlattenMerge the one that
+  // arrived first (StreamOfStreams.scala:89-93, 118-121), whose source is then asked again.
   action downstreamPull: bool = all {
     not(stageCompleted),
     not(stageFailed),
     not(downstreamAvailable),
-    val fails = not(headHeld) and failureReached(slot0, slot1, true)
+    val holds = headHeld or tailHeld
+    val servesTail = tailHeld and (not(headHeld) or tailFirst)
+    val fails = not(holds) and failureReached(slot0, slot1, true)
     val slots =
-      if (headHeld) (slot0, slot1)
+      if (holds) (slot0, slot1)
       else if (fails) (SLOT_EMPTY, SLOT_EMPTY)
       else releaseEnded(slot0, slot1, true)
     val active = slotOccupancy(slots._1, slots._2)
-    val released = not(headHeld) and active < slotOccupancy(slot0, slot1)
-    val done = not(headHeld) and not(fails) and released and shouldCompleteOnDrain(upstreamClosed, active)
+    val released = not(holds) and active < slotOccupancy(slot0, slot1)
+    val done = not(holds) and not(fails) and released and shouldCompleteOnDrain(upstreamClosed, active)
     all {
       concatOrderMode' = concatOrderMode,
       slot0' = slots._1,
@@ -197,21 +214,25 @@ module substream_flatten_concat {
       extraOverflowSlots' = extraOverflowSlots,
       upstreamPulled' = (not(fails) and (upstreamPulled or (not(upstreamClosed) and active < CAPACITY))),
       upstreamClosed' = (upstreamClosed or fails),
-      downstreamAvailable' = (not(headHeld) and not(done or fails)),
+      downstreamAvailable' = (not(holds) and not(done or fails)),
       stageCompleted' = done,
       stageFailed' = fails,
       droppedBeforeExecution' = droppedBeforeExecution,
-      emittedCount' = if (headHeld) (emittedCount + 1) else emittedCount,
+      emittedCount' = if (holds) (emittedCount + 1) else emittedCount,
       outOfOrderEmitCount' = outOfOrderEmitCount,
       nullPushCount' = nullPushCount,
       pushWithoutDemandCount' = pushWithoutDemandCount,
       requested0' =
-        if (headHeld) (concatOrderMode == 0 and canBeAsked(slots._1))
+        if (servesTail) requested0
+        else if (headHeld) (concatOrderMode == 0 and canBeAsked(slots._1))
         else (requested0 or canBeAsked(slots._1)),
-      requested1' = (requested1 and canBeAsked(slots._2)),
-      headPromoted' = (not(headHeld) and active > 0 and (headPromoted or released)),
+      requested1' = (servesTail or (requested1 and canBeAsked(slots._2))),
+      headPromoted' = (not(holds) and active > 0 and (headPromoted or released)),
       endedLeftEarly' = endedLeftEarly,
-      headHeld' = false,
+      headHeld' = (headHeld and servesTail),
+      tailHeld' = (tailHeld and not(servesTail)),
+      tailFirst' = (tailHeld and not(servesTail)),
+      servedOutOfTurn' = (servedOutOfTurn or (headHeld and tailHeld and tailFirst != servesTail)),
       emittedAfterFail' = emittedAfterFail,
       lastAction' = DownstreamPull,
     }
@@ -249,6 +270,9 @@ module substream_flatten_concat {
       headPromoted' = headPromoted,
       endedLeftEarly' = endedLeftEarly,
       headHeld' = headHeld,
+      tailHeld' = tailHeld,
+      tailFirst' = tailFirst,
+      servedOutOfTurn' = servedOutOfTurn,
       emittedAfterFail' = emittedAfterFail,
       lastAction' = AttachSubSinkSource,
     }
@@ -284,6 +308,9 @@ module substream_flatten_concat {
       headPromoted' = headPromoted,
       endedLeftEarly' = endedLeftEarly,
       headHeld' = headHeld,
+      tailHeld' = tailHeld,
+      tailFirst' = tailFirst,
+      servedOutOfTurn' = servedOutOfTurn,
       emittedAfterFail' = emittedAfterFail,
       lastAction' = AddPendingFutureSource,
     }
@@ -296,7 +323,7 @@ module substream_flatten_concat {
   action inflightFutureSuccessNullCompletesSlot: bool = all {
     not(stageCompleted),
     not(stageFailed),
-    not(headHeld),
+    not(headHeld or tailHeld),
     (slot0 == SLOT_PENDING_FUTURE or (concatOrderMode == 0 and slot1 == SLOT_PENDING_FUTURE)),
     val clearHead = (slot0 == SLOT_PENDING_FUTURE)
     val activeBefore = slotOccupancy(slot0, slot1)
@@ -329,6 +356,9 @@ module substream_flatten_concat {
       endedLeftEarly' =
         (endedLeftEarly or (not(downstreamAvailable) and follower == SLOT_ENDED and nextS0 != SLOT_ENDED)),
       headHeld' = headHeld,
+      tailHeld' = tailHeld,
+      tailFirst' = tailFirst,
+      servedOutOfTurn' = servedOutOfTurn,
       emittedAfterFail' = emittedAfterFail,
       lastAction' = InflightFutureSuccessNullCompletesSlot,
     }
@@ -381,6 +411,9 @@ module substream_flatten_concat {
       headPromoted' = (concatOrderMode == 1 and activeAfter > 0),
       endedLeftEarly' = (endedLeftEarly or (follower == SLOT_ENDED and nextS0 != SLOT_ENDED)),
       headHeld' = headHeld,
+      tailHeld' = tailHeld,
+      tailFirst' = tailFirst,
+      servedOutOfTurn' = servedOutOfTurn,
       emittedAfterFail' = emittedAfterFail,
       lastAction' = EmitFromActiveSource,
     }
@@ -413,6 +446,9 @@ module substream_flatten_concat {
     headPromoted' = false,
     endedLeftEarly' = endedLeftEarly,
     headHeld' = headHeld,
+    tailHeld' = tailHeld,
+    tailFirst' = tailFirst,
+    servedOutOfTurn' = servedOutOfTurn,
     emittedAfterFail' = emittedAfterFail,
     lastAction' = EmitAndKeepSource,
   }
@@ -442,6 +478,9 @@ module substream_flatten_concat {
     headPromoted' = headPromoted,
     endedLeftEarly' = endedLeftEarly,
     headHeld' = headHeld,
+    tailHeld' = tailHeld,
+    tailFirst' = tailFirst,
+    servedOutOfTurn' = servedOutOfTurn,
     emittedAfterFail' = emittedAfterFail,
     lastAction' = WaitingSourceEnds,
   }
@@ -471,6 +510,9 @@ module substream_flatten_concat {
     headPromoted' = headPromoted,
     endedLeftEarly' = endedLeftEarly,
     headHeld' = headHeld,
+    tailHeld' = tailHeld,
+    tailFirst' = tailFirst,
+    servedOutOfTurn' = servedOutOfTurn,
     emittedAfterFail' = emittedAfterFail,
     lastAction' = WaitingSourceFails,
   }
@@ -501,6 +543,9 @@ module substream_flatten_concat {
       headPromoted' = headPromoted,
       endedLeftEarly' = endedLeftEarly,
       headHeld' = headHeld,
+      tailHeld' = tailHeld,
+      tailFirst' = tailFirst,
+      servedOutOfTurn' = servedOutOfTurn,
       emittedAfterFail' = emittedAfterFail,
       lastAction' = OnUpstreamFinish,
     }
@@ -532,6 +577,9 @@ module substream_flatten_concat {
     headPromoted' = false,
     endedLeftEarly' = endedLeftEarly,
     headHeld' = false,
+    tailHeld' = false,
+    tailFirst' = false,
+    servedOutOfTurn' = servedOutOfTurn,
     emittedAfterFail' = emittedAfterFail,
     lastAction' = StopOrFailCancelsAllInflight,
   }
@@ -561,6 +609,9 @@ module substream_flatten_concat {
     headPromoted' = false,
     endedLeftEarly' = endedLeftEarly,
     headHeld' = false,
+    tailHeld' = false,
+    tailFirst' = false,
+    servedOutOfTurn' = servedOutOfTurn,
     emittedAfterFail' = emittedAfterFail,
     lastAction' = DropQueuedInflightOnCancel,
   }
@@ -594,8 +645,48 @@ module substream_flatten_concat {
     headPromoted' = false,
     endedLeftEarly' = endedLeftEarly,
     headHeld' = true,
+    tailHeld' = tailHeld,
+    tailFirst' = tailFirst,
+    servedOutOfTurn' = servedOutOfTurn,
     emittedAfterFail' = emittedAfterFail,
     lastAction' = HeadHoldsElement,
+  }
+
+  // StreamOfStreams.scala:216-224 — the second source of FlattenMerge gets an element while downstream
+  // has no demand. The source goes to the end of the queue.
+  action tailHoldsElement: bool = all {
+    not(stageCompleted),
+    not(stageFailed),
+    not(downstreamAvailable),
+    concatOrderMode == 0,
+    requested1,
+    canBeAsked(slot1),
+    not(tailHeld),
+    emittedCount < 3,
+    concatOrderMode' = concatOrderMode,
+    slot0' = slot0,
+    slot1' = slot1,
+    extraOverflowSlots' = extraOverflowSlots,
+    upstreamPulled' = upstreamPulled,
+    upstreamClosed' = upstreamClosed,
+    downstreamAvailable' = false,
+    stageCompleted' = stageCompleted,
+    stageFailed' = stageFailed,
+    droppedBeforeExecution' = droppedBeforeExecution,
+    emittedCount' = emittedCount,
+    outOfOrderEmitCount' = outOfOrderEmitCount,
+    nullPushCount' = nullPushCount,
+    pushWithoutDemandCount' = pushWithoutDemandCount,
+    requested0' = requested0,
+    requested1' = false,
+    headPromoted' = false,
+    endedLeftEarly' = endedLeftEarly,
+    headHeld' = headHeld,
+    tailHeld' = true,
+    tailFirst' = not(headHeld),
+    servedOutOfTurn' = servedOutOfTurn,
+    emittedAfterFail' = emittedAfterFail,
+    lastAction' = TailHoldsElement,
   }
 
   // FlattenConcat.scala:235-241, GraphStage.scala:1722-1725 — head SubSinkInlet fails while holding
@@ -624,6 +715,9 @@ module substream_flatten_concat {
     headPromoted' = false,
     endedLeftEarly' = endedLeftEarly,
     headHeld' = false,
+    tailHeld' = false,
+    tailFirst' = false,
+    servedOutOfTurn' = servedOutOfTurn,
     emittedAfterFail' = emittedAfterFail,
     lastAction' = HeadFailsWhileHoldingElement,
   }
@@ -648,6 +742,9 @@ module substream_flatten_concat {
     headPromoted' = headPromoted,
     endedLeftEarly' = endedLeftEarly,
     headHeld' = headHeld,
+    tailHeld' = tailHeld,
+    tailFirst' = tailFirst,
+    servedOutOfTurn' = servedOutOfTurn,
     emittedAfterFail' = emittedAfterFail,
     lastAction' = Idle,
   }
@@ -661,6 +758,7 @@ module substream_flatten_concat {
     emitFromActiveSource,
     emitAndKeepSource,
     headHoldsElement,
+    tailHoldsElement,
     headFailsWhileHoldingElement,
     waitingSourceEnds,
     waitingSourceFails,
@@ -713,6 +811,12 @@ module substream_flatten_concat {
   val headHeldConsistent =
     headHeld implies (canBeAsked(slot0) and not(downstreamAvailable))
 
+  val tailHeldConsistent =
+    tailHeld implies (concatOrderMode == 0 and canBeAsked(slot1) and not(downstreamAvailable) and not(requested1))
+
+  // StreamOfStreams.scala:67, 89-93 — the queue of FlattenMerge is first in, first out.
+  val mergeServesArrivalOrder = not(servedOutOfTurn)
+
   val invariant = and {
     activeSourcesWithinCapacity,
     concatPreservesHeadOrder,
@@ -727,6 +831,8 @@ module substream_flatten_concat {
     promotedSourceIsAsked,
     noEmitAfterHeadFailure,
     headHeldConsistent,
+    tailHeldConsistent,
+    mergeServesArrivalOrder,
   }
 
   // --- Negative-control bug actions ---
@@ -752,6 +858,9 @@ module substream_flatten_concat {
     headPromoted' = headPromoted,
     endedLeftEarly' = endedLeftEarly,
     headHeld' = headHeld,
+    tailHeld' = tailHeld,
+    tailFirst' = tailFirst,
+    servedOutOfTurn' = servedOutOfTurn,
     emittedAfterFail' = emittedAfterFail,
     lastAction' = BugExceedCapacity,
   }
@@ -781,6 +890,9 @@ module substream_flatten_concat {
     headPromoted' = headPromoted,
     endedLeftEarly' = endedLeftEarly,
     headHeld' = headHeld,
+    tailHeld' = tailHeld,
+    tailFirst' = tailFirst,
+    servedOutOfTurn' = servedOutOfTurn,
     emittedAfterFail' = emittedAfterFail,
     lastAction' = BugConcatEmitsOutOfOrder,
   }
@@ -808,6 +920,9 @@ module substream_flatten_concat {
     headPromoted' = headPromoted,
     endedLeftEarly' = endedLeftEarly,
     headHeld' = headHeld,
+    tailHeld' = tailHeld,
+    tailFirst' = tailFirst,
+    servedOutOfTurn' = servedOutOfTurn,
     emittedAfterFail' = emittedAfterFail,
     lastAction' = BugPushNullOnFutureNull,
   }
@@ -836,6 +951,9 @@ module substream_flatten_concat {
     headPromoted' = headPromoted,
     endedLeftEarly' = endedLeftEarly,
     headHeld' = headHeld,
+    tailHeld' = tailHeld,
+    tailFirst' = tailFirst,
+    servedOutOfTurn' = servedOutOfTurn,
     emittedAfterFail' = emittedAfterFail,
     lastAction' = BugStopLeaksInflight,
   }
@@ -863,6 +981,9 @@ module substream_flatten_concat {
     headPromoted' = headPromoted,
     endedLeftEarly' = endedLeftEarly,
     headHeld' = headHeld,
+    tailHeld' = tailHeld,
+    tailFirst' = tailFirst,
+    servedOutOfTurn' = servedOutOfTurn,
     emittedAfterFail' = emittedAfterFail,
     lastAction' = BugReentrantDoublePush,
   }
@@ -891,6 +1012,9 @@ module substream_flatten_concat {
     headPromoted' = false,
     endedLeftEarly' = endedLeftEarly,
     headHeld' = headHeld,
+    tailHeld' = tailHeld,
+    tailFirst' = tailFirst,
+    servedOutOfTurn' = servedOutOfTurn,
     emittedAfterFail' = emittedAfterFail,
     lastAction' = BugConcatReadsAhead,
   }
@@ -920,6 +1044,9 @@ module substream_flatten_concat {
     headPromoted' = headPromoted,
     endedLeftEarly' = endedLeftEarly,
     headHeld' = headHeld,
+    tailHeld' = tailHeld,
+    tailFirst' = tailFirst,
+    servedOutOfTurn' = servedOutOfTurn,
     emittedAfterFail' = emittedAfterFail,
     lastAction' = BugConcatAsksWaitingSource,
   }
@@ -950,6 +1077,9 @@ module substream_flatten_concat {
     headPromoted' = false,
     endedLeftEarly' = true,
     headHeld' = headHeld,
+    tailHeld' = tailHeld,
+    tailFirst' = tailFirst,
+    servedOutOfTurn' = servedOutOfTurn,
     emittedAfterFail' = emittedAfterFail,
     lastAction' = BugConcatReleasesEndedSourceEarly,
   }
@@ -978,6 +1108,9 @@ module substream_flatten_concat {
     headPromoted' = false,
     endedLeftEarly' = true,
     headHeld' = headHeld,
+    tailHeld' = tailHeld,
+    tailFirst' = tailFirst,
+    servedOutOfTurn' = servedOutOfTurn,
     emittedAfterFail' = emittedAfterFail,
     lastAction' = BugConcatFailsForWaitingSource,
   }
@@ -1024,6 +1157,9 @@ module substream_flatten_concat {
       headPromoted' = (concatOrderMode == 1 and activeAfter > 0),
       endedLeftEarly' = (endedLeftEarly or (follower == SLOT_ENDED and nextS0 != SLOT_ENDED)),
       headHeld' = headHeld,
+      tailHeld' = tailHeld,
+      tailFirst' = tailFirst,
+      servedOutOfTurn' = servedOutOfTurn,
       emittedAfterFail' = emittedAfterFail,
       lastAction' = BugConcatForgetsPromotedSource,
     }
@@ -1054,8 +1190,43 @@ module substream_flatten_concat {
     headPromoted' = false,
     endedLeftEarly' = endedLeftEarly,
     headHeld' = false,
+    tailHeld' = false,
+    tailFirst' = false,
+    servedOutOfTurn' = servedOutOfTurn,
     emittedAfterFail' = true,
     lastAction' = BugFailAfterEmittingHeldElement,
+  }
+
+  // Bug: FlattenMerge looks for a held element from its first slot on, so a fast first source starves
+  // the second one.
+  action bugMergeServesTheFirstSlot: bool = all {
+    headHeld,
+    tailHeld,
+    tailFirst,
+    concatOrderMode' = concatOrderMode,
+    slot0' = slot0,
+    slot1' = slot1,
+    extraOverflowSlots' = extraOverflowSlots,
+    upstreamPulled' = upstreamPulled,
+    upstreamClosed' = upstreamClosed,
+    downstreamAvailable' = downstreamAvailable,
+    stageCompleted' = stageCompleted,
+    stageFailed' = stageFailed,
+    droppedBeforeExecution' = droppedBeforeExecution,
+    emittedCount' = emittedCount + 1,
+    outOfOrderEmitCount' = outOfOrderEmitCount,
+    nullPushCount' = nullPushCount,
+    pushWithoutDemandCount' = pushWithoutDemandCount,
+    requested0' = canBeAsked(slot0),
+    requested1' = requested1,
+    headPromoted' = headPromoted,
+    endedLeftEarly' = endedLeftEarly,
+    headHeld' = false,
+    tailHeld' = tailHeld,
+    tailFirst' = tailFirst,
+    servedOutOfTurn' = true,
+    emittedAfterFail' = emittedAfterFail,
+    lastAction' = BugMergeServesTheFirstSlot,
   }
 
   action mutantStep: bool = any { step, bugStopLeaksInflight }
@@ -1155,6 +1326,22 @@ module substream_flatten_concat {
       .then(attachSubSinkSource)
       .then(emitAndKeepSource)
       .expect(and { invariant, requested0, requested1, not(downstreamAvailable) })
+
+  // Both sources hold an element, and the one of the second source came first. Each request emits the
+  // older element, and only the source that it came from is asked again.
+  run flattenMergeEmitsInArrivalOrderTest =
+    init
+      .then(downstreamPull)
+      .then(attachSubSinkSource)
+      .then(attachSubSinkSource)
+      .then(emitAndKeepSource)
+      .then(tailHoldsElement)
+      .then(headHoldsElement)
+      .expect(and { invariant, headHeld, tailHeld, not(requested0), not(requested1) })
+      .then(downstreamPull)
+      .expect(and { invariant, headHeld, not(tailHeld), not(requested0), requested1, emittedCount == 2 })
+      .then(downstreamPull)
+      .expect(and { invariant, not(headHeld), requested0, requested1, emittedCount == 3 })
 
   // The end of a waiting source counts only when downstream requests again.
   run flattenConcatEndedWaitingSourceTest =
@@ -1296,6 +1483,17 @@ module substream_flatten_concat {
       .expect(and { invariant, headHeld, not(downstreamAvailable), emittedCount == 1 })
       .then(headFailsWhileHoldingElement)
       .expect(and { invariant, stageFailed, not(headHeld), emittedCount == 1, slotOccupancy(slot0, slot1) == 0 })
+
+  run bugMergeServesTheFirstSlotTest =
+    init
+      .then(downstreamPull)
+      .then(attachSubSinkSource)
+      .then(attachSubSinkSource)
+      .then(emitAndKeepSource)
+      .then(tailHoldsElement)
+      .then(headHoldsElement)
+      .then(bugMergeServesTheFirstSlot)
+      .expect(not(mergeServesArrivalOrder) and not(invariant))
 
   run bugFailAfterEmittingHeldElementTest =
     init
