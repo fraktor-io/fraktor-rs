@@ -470,6 +470,17 @@ structure executor.pool_drain_input.PoolDrainInput where
   end_due : Bool
   completed_since_drive : Bool
 
+/-- [fraktor_actor_kernel_domain::executor::pool_ticket_phase::PoolTicketPhase]
+    Source: 'crates/actor/kernel-domain/src/executor/pool_ticket_phase.rs', lines 32:0-43:1
+    Visibility: public -/
+@[discriminant isize]
+inductive executor.pool_ticket_phase.PoolTicketPhase where
+| Offered : executor.pool_ticket_phase.PoolTicketPhase
+| StartedEarly : executor.pool_ticket_phase.PoolTicketPhase
+| LeftEarly : executor.pool_ticket_phase.PoolTicketPhase
+| Waiting : executor.pool_ticket_phase.PoolTicketPhase
+| Over : executor.pool_ticket_phase.PoolTicketPhase
+
 /-- [fraktor_actor_kernel_domain::executor::termination_settle_decision::TerminationSettleDecision]
     Source: 'crates/actor/kernel-domain/src/executor/termination_settle_decision.rs', lines 23:0-32:1
     Visibility: public -/

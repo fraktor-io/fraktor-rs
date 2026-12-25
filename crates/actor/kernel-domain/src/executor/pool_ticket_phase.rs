@@ -27,7 +27,8 @@
 /// and that call then does no more than its own part (#2889).
 ///
 /// Mirrors `phase` in `crates/actor/kernel/specs/impl/settle_ticket_impl.qnt`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(test, derive(Debug))]
 pub enum PoolTicketPhase {
   /// The pool has the ticket, and its answer is still to come.
   Offered,

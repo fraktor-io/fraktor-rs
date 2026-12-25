@@ -37,7 +37,7 @@ use quint_connect::{Driver, Result, State, Step};
 use serde::Deserialize;
 
 use super::pooled_ticket_test::executor_on;
-use super::*;
+use super::{dilated, Arc, ChannelBoundary, Duration, Executor, Mutex, Vec};
 use crate::kernel::dispatch::Throughput;
 use crate::kernel::tests::{assert_rejects_mutants_with_start, pick_i64, run_mbt, StdLockFactory, TraceMutant};
 

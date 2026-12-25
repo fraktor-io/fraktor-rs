@@ -352,6 +352,12 @@ pub const fn fraktor_actor_kernel_domain::executor::FatalDeliveryState::record_e
 pub const fn fraktor_actor_kernel_domain::executor::FatalDeliveryState::request_shutdown(self) -> (Self, bool)	fatal-request-shutdown
 pub const fn fraktor_actor_kernel_domain::executor::PermitAcquireDecision::decide(same_context_holds: bool, permit_free: bool, system_waits: bool, caller_can_wait: bool, may_defer: bool) -> Self	gap-actor-domain
 pub const fn fraktor_actor_kernel_domain::executor::PoolDrainDecision::decide(input: PoolDrainInput) -> Self	pool-drain
+pub const fn fraktor_actor_kernel_domain::executor::PoolTicketPhase::answered(self, accepted: bool) -> Self	pool-ticket-phase
+pub const fn fraktor_actor_kernel_domain::executor::PoolTicketPhase::carries_settle(self) -> bool	pool-ticket-phase
+pub const fn fraktor_actor_kernel_domain::executor::PoolTicketPhase::leaves_to_caller(self, by_offerer: bool, while_handing: bool) -> bool	pool-ticket-phase
+pub const fn fraktor_actor_kernel_domain::executor::PoolTicketPhase::left(self) -> Self	pool-ticket-phase
+pub const fn fraktor_actor_kernel_domain::executor::PoolTicketPhase::serves_offerer(self, accepted: bool) -> bool	pool-ticket-phase
+pub const fn fraktor_actor_kernel_domain::executor::PoolTicketPhase::started(self) -> Self	pool-ticket-phase
 pub const fn fraktor_actor_kernel_domain::executor::TerminationSettleDecision::decide(input: TerminationSettleInput) -> Self	termination-settle
 pub const fn fraktor_actor_kernel_domain::extension::ExtensionCaller::may_wait_for_typed_owner(self, owner: Self) -> bool	extension-context-identity
 pub const fn fraktor_actor_kernel_domain::extension::ExtensionCaller::reenters(self, owner: Self) -> bool	extension-reentry
@@ -2007,6 +2013,7 @@ pub enum fraktor_actor_kernel_domain::executor::CallingThreadLockDecision	gap-ac
 pub enum fraktor_actor_kernel_domain::executor::FatalDeliveryState	gap-actor-domain
 pub enum fraktor_actor_kernel_domain::executor::PermitAcquireDecision	gap-actor-domain
 pub enum fraktor_actor_kernel_domain::executor::PoolDrainDecision	gap-actor-domain
+pub enum fraktor_actor_kernel_domain::executor::PoolTicketPhase	pool-ticket-phase
 pub enum fraktor_actor_kernel_domain::executor::TerminationSettleDecision	gap-actor-domain
 pub enum fraktor_actor_kernel_domain::extension::ExtensionCaller	extension-reentry
 pub enum fraktor_actor_kernel_domain::fsm::FsmStopKind	fsm-transition
@@ -7600,6 +7607,11 @@ pub fraktor_actor_kernel_domain::executor::PoolDrainInput::in_flight_workers: us
 pub fraktor_actor_kernel_domain::executor::PoolDrainInput::inside_own_work: bool	pool-drain
 pub fraktor_actor_kernel_domain::executor::PoolDrainInput::live_work: usize	pool-drain
 pub fraktor_actor_kernel_domain::executor::PoolDrainInput::work_waits: bool	pool-drain
+pub fraktor_actor_kernel_domain::executor::PoolTicketPhase::LeftEarly	pool-ticket-phase
+pub fraktor_actor_kernel_domain::executor::PoolTicketPhase::Offered	pool-ticket-phase
+pub fraktor_actor_kernel_domain::executor::PoolTicketPhase::Over	pool-ticket-phase
+pub fraktor_actor_kernel_domain::executor::PoolTicketPhase::StartedEarly	pool-ticket-phase
+pub fraktor_actor_kernel_domain::executor::PoolTicketPhase::Waiting	pool-ticket-phase
 pub fraktor_actor_kernel_domain::executor::TerminationSettleDecision::AdvanceEnd	gap-actor-domain
 pub fraktor_actor_kernel_domain::executor::TerminationSettleDecision::DriveFatalShutdown	gap-actor-domain
 pub fraktor_actor_kernel_domain::executor::TerminationSettleDecision::FinishSystem	gap-actor-domain

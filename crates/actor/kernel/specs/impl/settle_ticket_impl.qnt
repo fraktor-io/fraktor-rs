@@ -72,14 +72,27 @@ module settle_ticket {
 
   // The phase after the pool has accepted the ticket (`answered`).
   def accepted(p: str): str =
-    if (p == "Offered" or (rule == "forgetsAnEarlyStart" and p == "StartedEarly")) "Waiting" else "None"
+    if (Set("Offered", "Waiting").contains(p)) "Waiting"
+    else if (rule == "forgetsAnEarlyStart" and p == "StartedEarly") "Waiting"
+    else "None"
+
+  // The phase after the pool has given the ticket back (`answered`).
+  pure def refused(p: str): str = if (p == "Waiting") p else "None"
+
+  // Whether an accepted ticket does the work of the call that offers it (`serves_offerer`).
+  pure def serves(p: str): bool = Set("Offered", "StartedEarly").contains(p)
 
   // The phase after a thread of the pool has started the ticket (`started`).
   def started(p: str): str =
-    if (p == "Offered") "StartedEarly" else if (rule == "keepsAStartedTicket") p else "None"
+    if (p == "Offered") "StartedEarly"
+    else if (rule == "keepsAStartedTicket" or Set("StartedEarly", "LeftEarly").contains(p)) p
+    else "None"
 
   // The phase after the ticket has gone without a settle (`left`).
-  pure def gone(p: str): str = if (p == "Offered") "LeftEarly" else "None"
+  pure def gone(p: str): str =
+    if (p == "Offered") "LeftEarly"
+    else if (Set("StartedEarly", "LeftEarly").contains(p)) p
+    else "None"
 
   val leftWork = CALLS.filter(n => work.get(n) == "Left")
 
@@ -127,13 +140,13 @@ module settle_ticket {
   action accepts(n: int): bool = all {
     offering.contains(n),
     phase' = phase.set(n, accepted(phase.get(n))),
-    returns(n, phase.get(n) != "LeftEarly" or rule == "servesALostOffer", contract::accept(seen, n)),
+    returns(n, serves(phase.get(n)) or rule == "servesALostOffer", contract::accept(seen, n)),
   }
 
   // The executor gives the ticket back.
   action refuses(n: int): bool = all {
     phase.get(n) == "Offered",
-    phase' = phase.set(n, "None"),
+    phase' = phase.set(n, refused(phase.get(n))),
     returns(n, false, contract::drop(seen, n, false)),
   }
 
