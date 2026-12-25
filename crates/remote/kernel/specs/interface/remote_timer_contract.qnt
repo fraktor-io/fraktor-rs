@@ -24,6 +24,9 @@
 //
 // No step polls the timers. `timePasses` is one unit of time, in which the scheduler sends what is
 // due, and `handle` is the stage that takes the oldest waiting firing of a key.
+//
+// `quint verify` proves `invariant` by induction, for walks of any length
+// (`remote_timer_induction`, below).
 module remote_timer_contract {
   // `id` is 0 when the key has no timer. `every` is 0 for a single-shot timer.
   type Timer = { id: int, left: int, every: int }
@@ -220,4 +223,125 @@ module remote_timer_contract {
     init.then(scheduleOnce("timeout", 2)).then(scheduleRepeating("retry", 1)).then(timePasses).then(stop)
       .then(timePasses).then(handle("retry"))
       .expect(and { s.timeout.waiting == 0, s.retry.ran == 0, s.retry.waiting == 0, invariant })
+}
+
+// The proof by induction, for walks of any length. A trace starts with a new stage, or in any state
+// in which `inductive` holds, and from there it takes one step.
+//
+// The start has a bound on the numbers of the schedules only. It names eight of them at most, one for
+// each timer and one for each waiting firing, and `NUMBERS` has room for eight different ones. The rules
+// compare the numbers and do nothing else with them, so larger numbers give no new case.
+module remote_timer_induction {
+  import remote_timer_contract as timer
+
+  pure val NUMBERS = 8
+  pure val LONGEST = 2
+
+  // The trace has started in any state, and has not taken its step.
+  var isAnywhere: bool
+
+  pure def isTimer(t: timer::Timer, nextId: int): bool = all {
+    0 <= t.id and t.id < nextId,
+    0 <= t.left and t.left <= LONGEST,
+    0 <= t.every and t.every <= LONGEST,
+    t.id == 0 implies t == timer::FREE,
+  }
+
+  pure def areFirings(waiting: List[timer::Firing], nextId: int): bool = all {
+    waiting.length() <= timer::MOST,
+    0.to(timer::MOST - 1).forall(i =>
+      i < waiting.length() implies (1 <= waiting.nth(i).id and waiting.nth(i).id < nextId)),
+  }
+
+  pure def shows(view: timer::View, t: timer::Timer, waiting: List[timer::Firing]): bool =
+    view.active == (t.id != 0) and view.waiting == waiting.length()
+
+  // What the invariants of the contract need from the state before a step.
+  val recordsFit = {
+    val timeout = timer::timers.get("timeout")
+    val retry = timer::timers.get("retry")
+    all {
+      timer::mutant == "none",
+      1 <= timer::nextId,
+      isTimer(timeout, timer::nextId),
+      isTimer(retry, timer::nextId),
+      timeout.id == retry.id implies timeout.id == 0,
+      areFirings(timer::sent.get("timeout"), timer::nextId),
+      areFirings(timer::sent.get("retry"), timer::nextId),
+      timer::givenUp.forall(id => 0 <= id and id < timer::nextId),
+      timer::ranOnce.forall(id => 1 <= id and id < timer::nextId),
+      shows(timer::s.timeout, timeout, timer::sent.get("timeout")),
+      shows(timer::s.retry, retry, timer::sent.get("retry")),
+    }
+  }
+
+  val inductive = recordsFit and timer::invariant
+
+  pure def firstOf(
+    count: int, first: timer::Firing, second: timer::Firing, third: timer::Firing
+  ): List[timer::Firing] =
+    if (count == 0) [] else if (count == 1) [first] else if (count == 2) [first, second] else [first, second, third]
+
+  // Any records. `step` goes on from those that keep `inductive` only. No rule reads how often a key
+  // ran, so 0 stands for every count.
+  action anywhere = {
+    nondet nextId = 1.to(NUMBERS + 1).oneOf()
+    nondet timeoutId = 0.to(NUMBERS).oneOf()
+    nondet timeoutLeft = 0.to(LONGEST).oneOf()
+    nondet timeoutEvery = 0.to(LONGEST).oneOf()
+    nondet retryId = 0.to(NUMBERS).oneOf()
+    nondet retryLeft = 0.to(LONGEST).oneOf()
+    nondet retryEvery = 0.to(LONGEST).oneOf()
+    nondet timeoutCount = 0.to(timer::MOST).oneOf()
+    nondet timeoutFirst = 1.to(NUMBERS).oneOf()
+    nondet timeoutSecond = 1.to(NUMBERS).oneOf()
+    nondet timeoutThird = 1.to(NUMBERS).oneOf()
+    nondet timeoutRepeats = 0.to(timer::MOST - 1).powerset().oneOf()
+    nondet retryCount = 0.to(timer::MOST).oneOf()
+    nondet retryFirst = 1.to(NUMBERS).oneOf()
+    nondet retrySecond = 1.to(NUMBERS).oneOf()
+    nondet retryThird = 1.to(NUMBERS).oneOf()
+    nondet retryRepeats = 0.to(timer::MOST - 1).powerset().oneOf()
+    nondet givenUp = 0.to(NUMBERS).powerset().oneOf()
+    nondet ranOnce = 1.to(NUMBERS).powerset().oneOf()
+    nondet stopped = Set(true, false).oneOf()
+    val timeout = { id: timeoutId, left: timeoutLeft, every: timeoutEvery }
+    val retry = { id: retryId, left: retryLeft, every: retryEvery }
+    val timeoutFirings = firstOf(
+      timeoutCount,
+      { id: timeoutFirst, repeating: 0.in(timeoutRepeats) },
+      { id: timeoutSecond, repeating: 1.in(timeoutRepeats) },
+      { id: timeoutThird, repeating: 2.in(timeoutRepeats) }
+    )
+    val retryFirings = firstOf(
+      retryCount,
+      { id: retryFirst, repeating: 0.in(retryRepeats) },
+      { id: retrySecond, repeating: 1.in(retryRepeats) },
+      { id: retryThird, repeating: 2.in(retryRepeats) }
+    )
+    all {
+      timer::timers' = timer::KEYS.mapBy(key => if (key == "timeout") timeout else retry),
+      timer::sent' = timer::KEYS.mapBy(key => if (key == "timeout") timeoutFirings else retryFirings),
+      timer::s' = {
+        timeout: timer::viewed(timeout, timeoutFirings, 0),
+        retry: timer::viewed(retry, retryFirings, 0),
+      },
+      timer::stopped' = stopped,
+      timer::nextId' = nextId,
+      timer::givenUp' = givenUp,
+      timer::ranOnce' = ranOnce,
+      timer::wrongRun' = false,
+      timer::mutant' = "none",
+    }
+  }
+
+  action init = any {
+    all { isAnywhere' = false, timer::init },
+    all { isAnywhere' = true, anywhere },
+  }
+
+  action step = all { isAnywhere, inductive, isAnywhere' = false, timer::step }
+
+  // `isAnywhere or inductive`. The checker takes the parts of a `forall` one by one, which is quicker.
+  val invariant = (if (isAnywhere) Set() else Set(true)).forall(_ => inductive)
 }
