@@ -12,7 +12,10 @@ use alloc::{
 use fraktor_config_domain::text::NestingBudget;
 
 use super::{Token, TokenKind, Tokenizer};
-use crate::{config_error::ConfigError, value::Origin};
+use crate::{
+  config_error::ConfigError,
+  value::{BigInt, Origin},
+};
 
 fn tokenize_all(input: &str) -> Result<Vec<Token>, ConfigError> {
   let (mut t, mut out) =
@@ -54,6 +57,29 @@ fn tokenize_empty_newlines_strings_and_numbers() {
   let split = tokenize_all("123abc").expect("number then text");
   assert_eq!((&split[0].kind, &split[1].kind), (&TokenKind::Int(123), &TokenKind::Unquoted("abc".to_string())));
   assert_eq!(tokenize_all(".5").expect("unquoted dot5")[0].kind, TokenKind::Unquoted(".5".to_string()));
+}
+
+#[test]
+fn tokenize_exact_big_integers_outside_i64_range() {
+  let samples = [
+    "9223372036854775808",
+    "9223372036854775809",
+    "18446744073709551615",
+    "18446744073709551616",
+    "340282366920938463463374607431768211455",
+    "-9223372036854775809",
+  ];
+  for raw in samples {
+    let toks = tokenize_all(raw).expect(raw);
+    assert_eq!(toks[0].kind, TokenKind::BigInt(BigInt::parse(raw).expect("valid big int")));
+  }
+  let huge = format!("1{}", "0".repeat(400));
+  let toks = tokenize_all(&huge).expect("401-digit integer");
+  assert_eq!(toks[0].kind, TokenKind::BigInt(BigInt::parse(&huge).expect("huge big int")));
+  let dec = tokenize_all("18446744073709551615.0").expect("decimal");
+  assert!(matches!(dec[0].kind, TokenKind::Double(_)));
+  let sci = tokenize_all("1e20").expect("sci");
+  assert!(matches!(sci[0].kind, TokenKind::Double(_)));
 }
 
 #[test]

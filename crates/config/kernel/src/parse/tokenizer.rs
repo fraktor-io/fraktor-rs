@@ -12,7 +12,7 @@ use fraktor_config_domain::{
 
 use crate::{
   config_error::ConfigError,
-  value::{decode_json_escape, ConfigPath, FiniteF64, Origin},
+  value::{decode_json_escape, BigInt, ConfigPath, FiniteF64, Origin},
 };
 
 #[cfg(test)]
@@ -27,6 +27,7 @@ pub(crate) enum TokenKind {
   Null,
   Bool(bool),
   Int(i64),
+  BigInt(BigInt),
   Double(FiniteF64),
   String(String),
   Unquoted(String),
@@ -306,6 +307,7 @@ impl<'a> Tokenizer<'a> {
       if let Ok(v) = slice.parse::<i64>() {
         return Ok(TokenKind::Int(v));
       }
+      return BigInt::parse(slice).map(TokenKind::BigInt).ok_or_else(|| self.err(line, "invalid integer number"));
     }
     let v = slice.parse::<f64>().map_err(|_| self.err(line, "invalid floating-point number"))?;
     FiniteF64::new(v).map(TokenKind::Double).ok_or_else(|| self.err(line, "number out of finite f64 range"))

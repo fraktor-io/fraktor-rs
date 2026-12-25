@@ -182,3 +182,68 @@ fn parse_decimal_handles_wide_mantissas_and_negative_exponents_without_truncatio
   assert!(matches!(cfg.get_memory_size("extreme_pos_exp"), Err(ConfigError::BadValue { .. })));
   assert_eq!(cfg.get_duration("neg_zero_exp"), Ok(Duration::ZERO));
 }
+
+#[test]
+fn unquoted_integers_above_i64_max_preserve_exact_digits_in_unit_queries() {
+  let cfg = Config::parse_str(
+    r#"
+    u_i64_plus1 = 9223372036854775808
+    q_i64_plus1 = "9223372036854775808"
+    u_i64_plus2 = 9223372036854775809
+    q_i64_plus2 = "9223372036854775809"
+    u_u64_max = 18446744073709551615
+    q_u64_max = "18446744073709551615"
+    u_u64_over = 18446744073709551616
+    q_u64_over = "18446744073709551616"
+    u_u128_max = 340282366920938463463374607431768211455
+    q_u128_max = "340282366920938463463374607431768211455"
+    u_u128_over = 340282366920938463463374607431768211456
+    u_neg_below_i64 = -9223372036854775809
+    u_list = [9223372036854775809, 18446744073709551615]
+    u_mem_list = [18446744073709551615, 18446744073709551616, 340282366920938463463374607431768211455]
+    "#,
+  )
+  .expect("parse unquoted big ints");
+
+  for (unquoted, quoted, expected) in [
+    ("u_i64_plus1", "q_i64_plus1", 9_223_372_036_854_775_808u64),
+    ("u_i64_plus2", "q_i64_plus2", 9_223_372_036_854_775_809u64),
+    ("u_u64_max", "q_u64_max", u64::MAX),
+  ] {
+    assert_eq!(cfg.get_bytes(unquoted), Ok(expected));
+    assert_eq!(cfg.get_bytes(unquoted), cfg.get_bytes(quoted));
+    assert_eq!(cfg.get_memory_size(unquoted), Ok(MemorySize::from_bytes(u128::from(expected))));
+    assert_eq!(cfg.get_memory_size(unquoted), cfg.get_memory_size(quoted));
+  }
+
+  assert_eq!(cfg.get_bytes_list("u_list"), Ok(vec![9_223_372_036_854_775_809, u64::MAX]));
+  assert_eq!(
+    cfg.get_memory_size_list("u_mem_list"),
+    Ok(vec![
+      MemorySize::from_bytes(u128::from(u64::MAX)),
+      MemorySize::from_bytes(u128::from(u64::MAX) + 1),
+      MemorySize::from_bytes(u128::MAX),
+    ])
+  );
+
+  for (unquoted, quoted, expected) in
+    [("u_u64_over", "q_u64_over", u128::from(u64::MAX) + 1), ("u_u128_max", "q_u128_max", u128::MAX)]
+  {
+    assert!(matches!(cfg.get_bytes(unquoted), Err(ConfigError::BadValue { .. })));
+    assert_eq!(cfg.get_memory_size(unquoted), Ok(MemorySize::from_bytes(expected)));
+    assert_eq!(cfg.get_memory_size(unquoted), cfg.get_memory_size(quoted));
+  }
+
+  assert!(matches!(cfg.get_bytes("u_u128_over"), Err(ConfigError::BadValue { .. })));
+  assert!(matches!(cfg.get_memory_size("u_u128_over"), Err(ConfigError::BadValue { .. })));
+
+  assert!(matches!(cfg.get_bytes("u_neg_below_i64"), Err(ConfigError::BadValue { .. })));
+  assert!(matches!(cfg.get_memory_size("u_neg_below_i64"), Err(ConfigError::BadValue { .. })));
+  assert!(matches!(cfg.get_duration("u_neg_below_i64"), Err(ConfigError::BadValue { .. })));
+  assert_eq!(cfg.get_duration_nanos("u_neg_below_i64"), Ok(-9_223_372_036_854_775_809_000_000i128));
+
+  assert_eq!(cfg.get_duration("u_i64_plus2"), Ok(Duration::new(9_223_372_036_854_775, 809_000_000)));
+  assert_eq!(cfg.get_duration("u_i64_plus2"), cfg.get_duration("q_i64_plus2"));
+  assert_eq!(cfg.get_duration_in("u_i64_plus2", DurationUnit::Milliseconds), Ok(9_223_372_036_854_775_809));
+  assert_eq!(cfg.get_duration_nanos("u_i64_plus2"), Ok(9_223_372_036_854_775_809_000_000i128));
+}

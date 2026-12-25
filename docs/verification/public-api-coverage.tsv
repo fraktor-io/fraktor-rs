@@ -4877,6 +4877,8 @@ pub fn fraktor_config_kernel::Config::parse_str(input: &str) -> Result<Self, Con
 pub fn fraktor_config_kernel::Config::parse_str_with_budget(input: &str, budget: NestingBudget) -> Result<Self, ConfigError>	config-kernel-json
 pub fn fraktor_config_kernel::Config::root(&self) -> &ConfigObject	stored-value
 pub fn fraktor_config_kernel::Config::with_fallback(&self, fallback: &Self) -> Self	config-kernel-json
+pub fn fraktor_config_kernel::value::BigInt::as_str(&self) -> &str	stored-value
+pub fn fraktor_config_kernel::value::BigInt::parse(input: &str) -> Option<Self>	config-kernel-json
 pub fn fraktor_config_kernel::value::ConfigObject::entries(&self) -> &BTreeMap<String, ConfigValue>	stored-value
 pub fn fraktor_config_kernel::value::ConfigObject::get(&self, key: &str) -> Option<&ConfigValue>	stored-value
 pub fn fraktor_config_kernel::value::ConfigObject::is_empty(&self) -> bool	stored-value
@@ -8244,6 +8246,7 @@ pub fraktor_config_kernel::ConfigError::Missing { path: String }	config-kernel-j
 pub fraktor_config_kernel::ConfigError::Null { path: String }	config-kernel-json
 pub fraktor_config_kernel::ConfigError::Parse { origin: Origin, reason: String }	config-kernel-json
 pub fraktor_config_kernel::ConfigError::WrongType { path: String, expected: &'static str, actual: &'static str }	config-kernel-json
+pub fraktor_config_kernel::value::ConfigValue::BigInt(BigInt, Origin)	config-kernel-json
 pub fraktor_config_kernel::value::ConfigValue::Bool(bool, Origin)	config-kernel-json
 pub fraktor_config_kernel::value::ConfigValue::Double(FiniteF64, Origin)	config-kernel-json
 pub fraktor_config_kernel::value::ConfigValue::Int(i64, Origin)	config-kernel-json
@@ -10262,6 +10265,7 @@ pub struct fraktor_config_domain::units::DecimalQuantity	config-units-domain
 pub struct fraktor_config_domain::units::MemorySize	config-units-domain
 pub struct fraktor_config_domain::units::MemoryUnit	config-units-domain
 pub struct fraktor_config_kernel::Config	config-kernel-json
+pub struct fraktor_config_kernel::value::BigInt	config-kernel-json
 pub struct fraktor_config_kernel::value::ConfigObject	config-kernel-json
 pub struct fraktor_config_kernel::value::ConfigPath	config-kernel-json
 pub struct fraktor_config_kernel::value::FiniteF64	config-kernel-json
