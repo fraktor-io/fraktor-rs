@@ -2066,4 +2066,94 @@ theorem outbound_send_user_large_routes_large
         association_state.outbound_send_decision.OutboundSendDecision.LARGE_STREAM_ID,
         association_state.outbound_send_decision.OutboundSendDecision.LARGE_QUEUE_INDEX]
 
+/- Informal: non-quarantined SystemMessage and DaemonMsgCreate route to the control stream
+(`streamId = 1`, `queueIndex = 0`) (`Association.scala:429-466`). -/
+theorem outbound_send_non_quarantined_system_and_daemon_routes_control
+    (k : OutboundMessageKind)
+    (hk : k = .SystemMessage ∨ k = .DaemonMsgCreate)
+    (is_priority large_enabled is_large : Bool) (lanes : Usize) (hash : U64) :
+    association_state.outbound_send_decision.OutboundSendDecision.evaluate
+      k false is_priority large_enabled is_large lanes hash =
+      ok (OutboundSendDecision.Route 1#u8 0#usize) := by
+  rcases hk with rfl | rfl <;>
+    simp [association_state.outbound_send_decision.OutboundSendDecision.evaluate,
+          association_state.outbound_send_decision.OutboundSendDecision.CONTROL_STREAM_ID,
+          association_state.outbound_send_decision.OutboundSendDecision.CONTROL_QUEUE_INDEX]
+
+/- Informal: `select_lane` returns 0 whenever `outbound_lanes ≤ 1`, and otherwise returns
+`lane_hash % outbound_lanes`, strictly below `outbound_lanes` (`Association.scala:448-451,496-499`). -/
+theorem outbound_send_select_lane_spec (lanes : Usize) (hash : U64) :
+    association_state.outbound_send_decision.OutboundSendDecision.select_lane lanes hash ⦃ l =>
+      (lanes.val ≤ 1 → l.val = 0) ∧
+      (1 < lanes.val → l.val = hash.val % lanes.val ∧ l.val < lanes.val) ⦄ := by
+  unfold association_state.outbound_send_decision.OutboundSendDecision.select_lane
+  split
+  · simp
+    constructor
+    · intro _; rfl
+    · intro hgt; scalar_tac
+  · simp only [lift, bind_ok]
+    have hgt : 1 < lanes.val := by scalar_tac
+    have hcast64 : (UScalar.cast .U64 lanes).val = lanes.val := by
+      simp only [UScalar.cast_val_eq]
+      exact Nat.mod_eq_of_lt (by scalar_tac)
+    step as ⟨ rem, hrem ⟩
+    simp only [hcast64] at hrem
+    have hlt : rem.val < lanes.val := by
+      rw [hrem]
+      exact Nat.mod_lt _ (by scalar_tac)
+    have hcast_usize : (UScalar.cast .Usize rem).val = rem.val := by
+      simp only [UScalar.cast_val_eq]
+      exact Nat.mod_eq_of_lt (by scalar_tac)
+    simp only [hcast_usize, hrem]
+    constructor
+    · intro hle; scalar_tac
+    · intro _; exact ⟨rfl, hlt⟩
+
+/- Informal: ActorSelectionOrdinary pierces quarantine and routes to ordinary stream `2` with
+queue index `2 + lane` (`Association.scala:401,442-454`). -/
+theorem outbound_send_actor_selection_ordinary_routes
+    (is_quarantined is_priority large_enabled is_large : Bool)
+    (lanes : Usize) (hash : U64) (hbound : lanes.val + 2 ≤ Usize.max) :
+    association_state.outbound_send_decision.OutboundSendDecision.evaluate
+      .ActorSelectionOrdinary is_quarantined is_priority large_enabled is_large lanes hash ⦃ d =>
+      ∃ lane : Usize, d = OutboundSendDecision.Route 2#u8 lane ∧
+        2 ≤ lane.val ∧ (1 < lanes.val → lane.val < 2 + lanes.val) ⦄ := by
+  unfold association_state.outbound_send_decision.OutboundSendDecision.evaluate
+  cases is_quarantined <;>
+    simp only [association_state.outbound_message_kind.OutboundMessageKind.pierces_quarantine,
+               association_state.outbound_send_decision.OutboundSendDecision.ORDINARY_STREAM_ID,
+               association_state.outbound_send_decision.OutboundSendDecision.ORDINARY_QUEUE_INDEX,
+               bind_ok, ite_false, ite_true, Bool.not_true]
+  all_goals
+    step with outbound_send_select_lane_spec as ⟨ l, hl0, hlgt ⟩
+    have hsum : 2 + l.val ≤ Usize.max := by
+      by_cases h1 : lanes.val ≤ 1
+      · have := hl0 h1; scalar_tac
+      · have := (hlgt (by scalar_tac)).2; scalar_tac
+    step as ⟨ q, hq ⟩
+    exact ⟨q, rfl, by scalar_tac, fun hgt => by have := (hlgt hgt).2; scalar_tac⟩
+
+/- Informal: non-quarantined, non-priority UserMessage that does not use the large-message stream
+routes to ordinary stream `2` with queue index `2 + lane` (`Association.scala:495-500`). -/
+theorem outbound_send_user_ordinary_routes
+    (large_enabled is_large : Bool) (hnotlarge : !(large_enabled && is_large) = true)
+    (lanes : Usize) (hash : U64) (hbound : lanes.val + 2 ≤ Usize.max) :
+    association_state.outbound_send_decision.OutboundSendDecision.evaluate
+      .UserMessage false false large_enabled is_large lanes hash ⦃ d =>
+      ∃ lane : Usize, d = OutboundSendDecision.Route 2#u8 lane ∧
+        2 ≤ lane.val ∧ (1 < lanes.val → lane.val < 2 + lanes.val) ⦄ := by
+  unfold association_state.outbound_send_decision.OutboundSendDecision.evaluate
+  cases large_enabled <;> cases is_large <;> simp_all
+  all_goals
+    simp only [association_state.outbound_send_decision.OutboundSendDecision.ORDINARY_STREAM_ID,
+               association_state.outbound_send_decision.OutboundSendDecision.ORDINARY_QUEUE_INDEX]
+    step with outbound_send_select_lane_spec as ⟨ l, hl0, hlgt ⟩
+    have hsum : 2 + l.val ≤ Usize.max := by
+      by_cases h1 : lanes.val ≤ 1
+      · have := hl0 h1; scalar_tac
+      · have := (hlgt (by scalar_tac)).2; scalar_tac
+    step as ⟨ q, hq ⟩
+    exact ⟨q, rfl, by scalar_tac, fun hgt => by have := (hlgt hgt).2; scalar_tac⟩
+
 end RemoteDomain.Proofs

@@ -1,7 +1,7 @@
 // spec-kind: interface
 // Apache Pekko v2.0.0:
 //   - Association.scala:140-520 (unified Association queues, quarantine piercing, lane selection)
-//   - ArteryTransport.scala:784-800 (completeHandshake UID collision emits Quarantined control notice)
+//   - ArteryTransport.scala:158-163,203-209,784-800 (quarantined UIDs persist across incarnations; UID collision emits Quarantined)
 //   - TcpFraming.scala:41-131 (single TcpFramingDecoder frame boundary)
 //   - FlushOnShutdown.scala:43-101 (flush-on-shutdown lifecycle)
 
@@ -12,6 +12,7 @@ module remote_unified_association {
     peer1: int,
     peer2: int,
     quarantined1: bool,
+    quarantinedUidCount: int,
     quarantinedNotices: int,
     controlQueued: int,
     largeQueued: int,
@@ -22,6 +23,7 @@ module remote_unified_association {
   }
 
   var s: UnifiedState
+  var quarantinedUids: Set[int]
   var lastAction: str
 
   action init = all {
@@ -31,6 +33,7 @@ module remote_unified_association {
       peer1: 0,
       peer2: 0,
       quarantined1: false,
+      quarantinedUidCount: 0,
       quarantinedNotices: 0,
       controlQueued: 0,
       largeQueued: 0,
@@ -39,6 +42,7 @@ module remote_unified_association {
       flushState: "idle",
       framedDelivered: 0
     },
+    quarantinedUids' = Set(),
     lastAction' = "Init",
   }
 
@@ -46,8 +50,9 @@ module remote_unified_association {
     uid > 0,
     uid != s.peer2,
     val nextInc = if (s.peer1 != 0 and s.peer1 != uid) s.inc1 + 1 else s.inc1
-    val nextQuarantined = if (s.peer1 != uid) false else s.quarantined1
+    val nextQuarantined = uid.in(quarantinedUids)
     s' = { ...s, peer1: uid, inc1: nextInc, quarantined1: nextQuarantined },
+    quarantinedUids' = quarantinedUids,
     lastAction' = if (uid == 20) "HandshakePeer1_20" else "HandshakePeer1_10",
   }
 
@@ -55,14 +60,19 @@ module remote_unified_association {
     s.peer1 > 0,
     s.peer2 == 0,
     s' = { ...s, quarantinedNotices: s.quarantinedNotices + 1 },
+    quarantinedUids' = quarantinedUids,
     lastAction' = "HandshakePeer2Collision",
   }
 
-  action quarantinePeer1: bool = all {
-    s.peer1 > 0,
-    not(s.quarantined1),
-    s' = { ...s, quarantined1: true },
-    lastAction' = "QuarantinePeer1",
+  action quarantinePeer1: bool = {
+    val nextSet = quarantinedUids.union(Set(s.peer1))
+    all {
+      s.peer1 > 0,
+      not(s.quarantined1),
+      s' = { ...s, quarantined1: true, quarantinedUidCount: nextSet.size() },
+      quarantinedUids' = nextSet,
+      lastAction' = "QuarantinePeer1",
+    }
   }
 
   action sendUserOrdinary: bool = all {
@@ -72,6 +82,7 @@ module remote_unified_association {
     } else {
       s' = { ...s, ordinaryQueued: s.ordinaryQueued + 1 }
     },
+    quarantinedUids' = quarantinedUids,
     lastAction' = "SendUserOrdinary",
   }
 
@@ -82,24 +93,28 @@ module remote_unified_association {
     } else {
       s' = { ...s, largeQueued: s.largeQueued + 1 }
     },
+    quarantinedUids' = quarantinedUids,
     lastAction' = "SendUserLarge",
   }
 
   action sendControlPierce: bool = all {
     s.peer1 > 0,
     s' = { ...s, controlQueued: s.controlQueued + 1 },
+    quarantinedUids' = quarantinedUids,
     lastAction' = "SendControlPierce",
   }
 
   action sendActorSelectionPierce: bool = all {
     s.peer1 > 0,
     s' = { ...s, ordinaryQueued: s.ordinaryQueued + 1 },
+    quarantinedUids' = quarantinedUids,
     lastAction' = "SendActorSelectionPierce",
   }
 
   action frameRoundTrip: bool = all {
     s.peer1 > 0,
     s' = { ...s, framedDelivered: s.framedDelivered + 1 },
+    quarantinedUids' = quarantinedUids,
     lastAction' = "FrameRoundTrip",
   }
 
@@ -107,12 +122,14 @@ module remote_unified_association {
     s.peer1 > 0,
     s.flushState == "idle",
     s' = { ...s, flushState: "flushing" },
+    quarantinedUids' = quarantinedUids,
     lastAction' = "InitiateFlush",
   }
 
   action completeFlushAck: bool = all {
     s.flushState == "flushing",
     s' = { ...s, flushState: "completed" },
+    quarantinedUids' = quarantinedUids,
     lastAction' = "CompleteFlushAck",
   }
 
@@ -132,6 +149,9 @@ module remote_unified_association {
 
   val uidOwnershipExclusive = s.peer1 == 0 or s.peer2 == 0 or s.peer1 != s.peer2
   val incarnationsPositive = s.inc1 >= 1 and s.inc2 >= 1
+  val quarantineMatchesSet =
+    s.quarantined1 == (s.peer1 > 0 and s.peer1.in(quarantinedUids))
+      and s.quarantinedUidCount == quarantinedUids.size()
   val nonNegativeCounters =
     s.quarantinedNotices >= 0
       and s.controlQueued >= 0
@@ -144,6 +164,7 @@ module remote_unified_association {
   val invariant =
     uidOwnershipExclusive
       and incarnationsPositive
+      and quarantineMatchesSet
       and nonNegativeCounters
       and validFlushState
 
@@ -169,4 +190,14 @@ module remote_unified_association {
       .then(handshakePeer1(20))
       .then(sendUserOrdinary)
       .then(sendUserLarge)
+
+  run quarantinedUidPersistsAcrossIncarnationTest =
+    init
+      .then(handshakePeer1(10))
+      .then(quarantinePeer1)
+      .then(sendUserOrdinary)
+      .then(handshakePeer1(20))
+      .then(sendUserOrdinary)
+      .then(handshakePeer1(10))
+      .then(sendUserOrdinary)
 }

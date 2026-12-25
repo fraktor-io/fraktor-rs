@@ -113,3 +113,12 @@ import RemoteDomain
 #print axioms RemoteDomain.Proofs.metadata_entry_round_trip
 #print axioms RemoteDomain.Proofs.metadata_entry_data_end_spec
 #print axioms RemoteDomain.Proofs.entry_match_decide_spec
+#print axioms RemoteDomain.Proofs.outbound_message_kind_pierces_quarantine_spec
+#print axioms RemoteDomain.Proofs.outbound_send_quarantined_drops_non_piercing
+#print axioms RemoteDomain.Proofs.outbound_send_control_pierces_quarantine
+#print axioms RemoteDomain.Proofs.outbound_send_user_priority_routes_control
+#print axioms RemoteDomain.Proofs.outbound_send_user_large_routes_large
+#print axioms RemoteDomain.Proofs.outbound_send_non_quarantined_system_and_daemon_routes_control
+#print axioms RemoteDomain.Proofs.outbound_send_select_lane_spec
+#print axioms RemoteDomain.Proofs.outbound_send_actor_selection_ordinary_routes
+#print axioms RemoteDomain.Proofs.outbound_send_user_ordinary_routes
