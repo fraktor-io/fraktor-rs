@@ -51,7 +51,7 @@ mod tests;
 ///   [`FairDistributionHashCache`]) into the selected worker's bounded queue of capacity
 ///   `task-queue-size`.
 /// - Rejects tasks with [`RejectedExecution`] when the pool is shutting down or the target worker's
-///   queue is full (`ThrowOnOverflowRejectionHandler`, `AffinityPool.scala:405-410`).
+///   queue is full (`ThrowOnOverflowRejectionHandler`, `AffinityPool.scala:416-420`).
 /// - On [`shutdown`](DispatcherExecutor::shutdown), stops accepting new tasks, drains already
 ///   queued tasks, and terminates all workers.
 /// - On [`shutdown_now`](Self::shutdown_now), stops workers without draining queued tasks.
@@ -166,7 +166,7 @@ impl AffinityPoolExecutor {
   }
 
   /// Returns whether the pool has reached `ShutDown` or `Terminated`
-  /// (`AffinityPool.scala:255`).
+  /// (`AffinityPool.scala:259`).
   #[must_use]
   pub fn is_shutdown(&self) -> bool {
     self.shared.state().is_shutdown()

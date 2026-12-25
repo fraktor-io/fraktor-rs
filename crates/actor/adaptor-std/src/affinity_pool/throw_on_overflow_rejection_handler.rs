@@ -24,7 +24,7 @@ use super::rejection_handler::RejectionHandler;
 /// with [`RejectedExecution`].
 ///
 /// Mirrors Pekko v2.0.0's `ThrowOnOverflowRejectionHandler`
-/// (`AffinityPool.scala:405-410`, `reference.conf:427`).
+/// (`AffinityPool.scala:416-420`, `reference.conf:427`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ThrowOnOverflowRejectionHandler;
 

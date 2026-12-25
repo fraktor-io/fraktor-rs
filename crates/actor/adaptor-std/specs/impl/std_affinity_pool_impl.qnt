@@ -11,11 +11,12 @@
 // during `ShuttingDown` (`AffinityPool.scala:192-197`).
 //
 // Broken modes (negative controls):
-//   AcceptAfterShutdown : accepts tasks even after `shutdown()`
-//   AcceptOverflow      : accepts tasks even when the worker's bounded queue is full
-//   BreakAffinity       : routes a key to the opposite worker queue
-//   DropOnShutdown      : drops queued tasks on `shutdown()` instead of draining
-//   AbandonOnPanic      : does not replace a worker that panics while Running
+//   AcceptAfterShutdown       : accepts tasks even after `shutdown()`
+//   AcceptOverflow            : accepts tasks even when the worker's bounded queue is full
+//   BreakAffinity             : routes a key to the opposite worker queue
+//   DropOnShutdown            : drops queued tasks on `shutdown()` instead of draining
+//   AbandonOnPanic            : does not replace a worker that panics while Running
+//   TerminateOnAbruptShutdown : transitions to Terminated on abrupt last-worker exit during ShuttingDown
 module std_affinity_pool_impl {
   import std_affinity_pool_rules as contract from "../interface/std_affinity_pool_contract"
 
@@ -26,6 +27,7 @@ module std_affinity_pool_impl {
     | BreakAffinity
     | DropOnShutdown
     | AbandonOnPanic
+    | TerminateOnAbruptShutdown
 
   type Worker = {
     running: int,     // task id currently held by worker, or 0 if idle
@@ -125,7 +127,7 @@ module std_affinity_pool_impl {
           { ...w, running: id, renewed: w.renewed or w.replaced }
         else
           { ...w, queuedLen: w.queuedLen + 1, queuedTask: if (w.queuedLen == 0) id else w.queuedTask }
-      settleWorker(setWorker({ ...st, nextTask: id + 1 }, slot, updatedW), slot)
+      setWorker({ ...st, nextTask: id + 1 }, slot, updatedW)
   }
 
   pure def finishWorker(st: State, slot: int): State = {
@@ -139,7 +141,12 @@ module std_affinity_pool_impl {
     if (st.poolState != contract::Running or st.mode == AbandonOnPanic)
       val dead = { ...w, running: 0, live: false }
       val nextSt = setWorker(st, slot, dead)
-      val nextPs = contract::nextPoolStateOnExit(st.poolState, liveCountOf(nextSt.w0, nextSt.w1), true)
+      val remaining = liveCountOf(nextSt.w0, nextSt.w1)
+      val nextPs =
+        if (st.mode == TerminateOnAbruptShutdown and st.poolState != contract::Running and remaining == 0)
+          contract::Terminated
+        else
+          contract::nextPoolStateOnExit(st.poolState, remaining, true)
       { ...nextSt, poolState: nextPs }
     else
       val replaced = { ...w, running: 0, live: true, replaced: true }
@@ -192,6 +199,7 @@ module std_affinity_pool_impl {
   action startBreakAffinity = initWith(BreakAffinity)
   action startDropOnShutdown = initWith(DropOnShutdown)
   action startAbandonOnPanic = initWith(AbandonOnPanic)
+  action startTerminateOnAbruptShutdown = initWith(TerminateOnAbruptShutdown)
 
   action transition(nextState: State): bool = all {
     state' = nextState,

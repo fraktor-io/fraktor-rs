@@ -141,7 +141,7 @@ struct Replay {
   completed: i64,
   rejected: i64,
   shutting_down: bool,
-  abrupt_during_shutdown: bool,
+  last_exit_abrupt: bool,
   started_rx: Receiver<(usize, i64, String, Sender<Command>)>,
   started_tx: Sender<(usize, i64, String, Sender<Command>)>,
   finished_rx: Receiver<usize>,
@@ -167,7 +167,7 @@ impl Replay {
       completed: 0,
       rejected: 0,
       shutting_down: false,
-      abrupt_during_shutdown: false,
+      last_exit_abrupt: false,
       started_rx,
       started_tx,
       finished_rx,
@@ -201,7 +201,7 @@ impl Replay {
     self.completed = 0;
     self.rejected = 0;
     self.shutting_down = false;
-    self.abrupt_during_shutdown = false;
+    self.last_exit_abrupt = false;
     self.pool = Some(AffinityPoolExecutor::new("mbt-affinity", config));
   }
 
@@ -295,6 +295,7 @@ impl Replay {
       self.wait_for_start(key);
     } else if self.shutting_down {
       self.live[key] = false;
+      self.last_exit_abrupt = false;
     }
     self.settle_termination();
   }
@@ -318,7 +319,7 @@ impl Replay {
     }
     if self.shutting_down {
       self.live[key] = false;
-      self.abrupt_during_shutdown = true;
+      self.last_exit_abrupt = true;
       return;
     }
     if self.queued[key] > 0 {
@@ -334,13 +335,14 @@ impl Replay {
     for key in 0..2 {
       if self.running[key].is_none() && self.queued[key] == 0 {
         self.live[key] = false;
+        self.last_exit_abrupt = false;
       }
     }
     self.settle_termination();
   }
 
   fn settle_termination(&mut self) {
-    if self.shutting_down && !self.abrupt_during_shutdown && !self.live[0] && !self.live[1] {
+    if self.shutting_down && !self.last_exit_abrupt && !self.live[0] && !self.live[1] {
       if let Some(pool) = self.pool.as_ref() {
         assert!(pool.await_termination(dilated(SETTLE_LIMIT)), "pool failed to terminate after workers exited");
       }
@@ -354,7 +356,8 @@ impl Replay {
       | "startAcceptOverflow"
       | "startBreakAffinity"
       | "startDropOnShutdown"
-      | "startAbandonOnPanic" => self.reset(),
+      | "startAbandonOnPanic"
+      | "startTerminateOnAbruptShutdown" => self.reset(),
       | "submit0" => self.submit(0),
       | "submit1" => self.submit(1),
       | "finish0" => self.finish(0),
@@ -520,6 +523,7 @@ fn std_affinity_pool_rejects_each_mutant() {
     ("break-affinity", "startBreakAffinity", &["submit0", "submit1"][..]),
     ("drop-on-shutdown", "startDropOnShutdown", &["shutdown"][..]),
     ("abandon-on-panic", "startAbandonOnPanic", &["panic0", "panic1", "submit0", "submit1", "shutdown"][..]),
+    ("terminate-on-abrupt-shutdown", "startTerminateOnAbruptShutdown", &["panic0", "panic1"][..]),
   ];
   for (name, init_action, expected_actions) in mutants {
     let found = replay(name, init_action);
