@@ -22,17 +22,17 @@ set_option maxRecDepth 2048
 namespace merge_line_domain
 
 /-- [merge_line_domain::REVIEW_GRACE_SECS]
-    Source: 'merge-line-domain/src/lib.rs', lines 38:0-38:39
+    Source: 'merge-line-domain/src/lib.rs', lines 40:0-40:39
     Visibility: public -/
 @[global_simps, irreducible] def REVIEW_GRACE_SECS : Std.U64 := 900#u64
 
 /-- [merge_line_domain::REVIEW_CAP_SECS]
-    Source: 'merge-line-domain/src/lib.rs', lines 40:0-40:38
+    Source: 'merge-line-domain/src/lib.rs', lines 42:0-42:38
     Visibility: public -/
 @[global_simps, irreducible] def REVIEW_CAP_SECS : Std.U64 := 3600#u64
 
 /-- [merge_line_domain::evidence_is_complete]:
-    Source: 'merge-line-domain/src/lib.rs', lines 49:0-62:1
+    Source: 'merge-line-domain/src/lib.rs', lines 51:0-64:1
     Visibility: public -/
 def evidence_is_complete
   (evidence : snapshot_evidence.SnapshotEvidence) : Result Bool := do
@@ -71,7 +71,7 @@ def evidence_is_complete
   else ok false
 
 /-- [merge_line_domain::coderabbit_is_waiting]:
-    Source: 'merge-line-domain/src/lib.rs', lines 64:0-70:1 -/
+    Source: 'merge-line-domain/src/lib.rs', lines 66:0-72:1 -/
 def coderabbit_is_waiting
   (elapsed_secs : Std.U64) (coderabbit : review_status.ReviewStatus) :
   Result Bool
@@ -83,7 +83,7 @@ def coderabbit_is_waiting
   | review_status.ReviewStatus.Success => ok false
 
 /-- [merge_line_domain::evaluate_review_gate]:
-    Source: 'merge-line-domain/src/lib.rs', lines 78:0-92:1
+    Source: 'merge-line-domain/src/lib.rs', lines 80:0-94:1
     Visibility: public -/
 def evaluate_review_gate
   (elapsed_secs : Std.U64) (coderabbit : review_status.ReviewStatus)
@@ -113,7 +113,7 @@ def evaluate_review_gate
     else ok review_gate_verdict.ReviewGateVerdict.Ready
 
 /-- [merge_line_domain::owner_must_act]:
-    Source: 'merge-line-domain/src/lib.rs', lines 95:0-105:1
+    Source: 'merge-line-domain/src/lib.rs', lines 97:0-107:1
     Visibility: public -/
 def owner_must_act
   (checks : check_rollup.CheckRollup) (unresolved_threads : Std.U32)
@@ -141,7 +141,7 @@ def owner_must_act
       else ok hold_label
 
 /-- [merge_line_domain::is_first_seen_after]:
-    Source: 'merge-line-domain/src/lib.rs', lines 107:0-112:1 -/
+    Source: 'merge-line-domain/src/lib.rs', lines 109:0-114:1 -/
 def is_first_seen_after
   (first_seen : Option Std.U64) (event : Std.U64) : Result Bool := do
   match first_seen with
@@ -149,7 +149,7 @@ def is_first_seen_after
   | some seen => ok (seen > event)
 
 /-- [merge_line_domain::is_head_ejected]:
-    Source: 'merge-line-domain/src/lib.rs', lines 119:0-125:1
+    Source: 'merge-line-domain/src/lib.rs', lines 121:0-127:1
     Visibility: public -/
 def is_head_ejected
   (removal : queue_removal.QueueRemoval) (first_seen : Option Std.U64) :
@@ -165,7 +165,7 @@ def is_head_ejected
     ok (¬ b)
 
 /-- [merge_line_domain::is_ejected]:
-    Source: 'merge-line-domain/src/lib.rs', lines 128:0-130:1
+    Source: 'merge-line-domain/src/lib.rs', lines 130:0-132:1
     Visibility: public -/
 def is_ejected
   (line_stage : stage.Stage) (ejected_head : Bool) : Result Bool := do
@@ -178,7 +178,7 @@ def is_ejected
   else ok false
 
 /-- [merge_line_domain::is_skipped]:
-    Source: 'merge-line-domain/src/lib.rs', lines 133:0-142:1
+    Source: 'merge-line-domain/src/lib.rs', lines 135:0-144:1
     Visibility: public -/
 def is_skipped
   (line_stage : stage.Stage) (checks : check_rollup.CheckRollup)
@@ -192,7 +192,7 @@ def is_skipped
   else is_ejected line_stage ejected_head
 
 /-- [merge_line_domain::is_green]:
-    Source: 'merge-line-domain/src/lib.rs', lines 145:0-157:1
+    Source: 'merge-line-domain/src/lib.rs', lines 147:0-159:1
     Visibility: public -/
 def is_green
   (line_stage : stage.Stage) (checks : check_rollup.CheckRollup)
@@ -230,7 +230,7 @@ def merge_state_status.MergeStateStatus.is_ready
   | merge_state_status.MergeStateStatus.Unknown => ok false
 
 /-- [merge_line_domain::is_ready]:
-    Source: 'merge-line-domain/src/lib.rs', lines 160:0-169:1
+    Source: 'merge-line-domain/src/lib.rs', lines 162:0-171:1
     Visibility: public -/
 def is_ready
   (line_stage : stage.Stage) (contains_main : Bool)
@@ -280,7 +280,7 @@ def pull_decision.PullDecision.none : Result pull_decision.PullDecision := do
     }
 
 /-- [merge_line_domain::decide_pull]:
-    Source: 'merge-line-domain/src/lib.rs', lines 175:0-208:1
+    Source: 'merge-line-domain/src/lib.rs', lines 177:0-210:1
     Visibility: public -/
 def decide_pull
   (evidence : snapshot_evidence.SnapshotEvidence)
@@ -489,7 +489,7 @@ def decide_pull
   else pull_decision.PullDecision.none
 
 /-- [merge_line_domain::authorize_enqueue]:
-    Source: 'merge-line-domain/src/lib.rs', lines 214:0-224:1
+    Source: 'merge-line-domain/src/lib.rs', lines 216:0-226:1
     Visibility: public -/
 def authorize_enqueue
   (run_mode : mode.Mode) (evidence : snapshot_evidence.SnapshotEvidence)
@@ -509,7 +509,7 @@ def authorize_enqueue
   else ok false
 
 /-- [merge_line_domain::authorize_write]:
-    Source: 'merge-line-domain/src/lib.rs', lines 228:0-235:1
+    Source: 'merge-line-domain/src/lib.rs', lines 230:0-237:1
     Visibility: public -/
 def authorize_write
   (run_mode : mode.Mode) (evidence : snapshot_evidence.SnapshotEvidence)
@@ -529,6 +529,18 @@ def authorize_write
          else ok false
     else ok false
   else ok false
+
+/-- [merge_line_domain::decide_unread_pull]:
+    Source: 'merge-line-domain/src/lib.rs', lines 246:0-251:1
+    Visibility: public -/
+def decide_unread_pull
+  (line_stage : stage.Stage) (listed_in_queue : Bool) :
+  Result unread_pull_action.UnreadPullAction
+  := do
+  match line_stage with
+  | stage.Stage.Serial => ok unread_pull_action.UnreadPullAction.StopPass
+  | stage.Stage.Parallel =>
+    ok (unread_pull_action.UnreadPullAction.LeaveOut listed_in_queue)
 
 /-- [merge_line_domain::review_gate_verdict::{merge_line_domain::review_gate_verdict::ReviewGateVerdict}::is_waiting]:
     Source: 'merge-line-domain/src/review_gate_verdict.rs', lines 27:2-29:3

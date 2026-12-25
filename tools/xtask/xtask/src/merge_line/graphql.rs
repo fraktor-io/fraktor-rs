@@ -12,7 +12,10 @@ use std::{
   time::{Duration, Instant},
 };
 
-use merge_line_domain::{authorize_enqueue, authorize_write, MergeableState, Mode, SnapshotEvidence, Stage};
+use merge_line_domain::{
+  authorize_enqueue, authorize_write, decide_unread_pull, MergeableState, Mode, SnapshotEvidence, Stage,
+  UnreadPullAction,
+};
 use retry_backoff_domain::{BackoffPolicy, BackoffSchedule};
 use serde_json::{Map, Value};
 
@@ -713,12 +716,14 @@ pub(crate) fn read_line(run: &mut dyn Runner, repo: &str, stage: Stage, now_secs
         node_ids.insert(n, id);
         pulls.push(pull);
       },
-      | Err(err) if stage == Stage::Serial => return Err(err),
-      | Err(err) => {
-        if listed_in_queue.contains(&n) {
-          outside.push(n);
-        }
-        unread.insert(n, err);
+      | Err(err) => match decide_unread_pull(stage, listed_in_queue.contains(&n)) {
+        | UnreadPullAction::StopPass => return Err(err),
+        | UnreadPullAction::LeaveOut { count_as_queued } => {
+          if count_as_queued {
+            outside.push(n);
+          }
+          unread.insert(n, err);
+        },
       },
     }
   }

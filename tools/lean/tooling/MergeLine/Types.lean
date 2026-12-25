@@ -144,4 +144,12 @@ inductive mode.Mode where
 | Shadow : mode.Mode
 | Act : mode.Mode
 
+/-- [merge_line_domain::unread_pull_action::UnreadPullAction]
+    Source: 'merge-line-domain/src/unread_pull_action.rs', lines 6:0-16:1
+    Visibility: public -/
+@[discriminant isize]
+inductive unread_pull_action.UnreadPullAction where
+| StopPass : unread_pull_action.UnreadPullAction
+| LeaveOut : Bool → unread_pull_action.UnreadPullAction
+
 end merge_line_domain

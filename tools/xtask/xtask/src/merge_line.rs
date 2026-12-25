@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! `xtask merge-line`: move the merge line (#569, #584, #746) using verified `merge-line-domain`
 //! decisions, complete GitHub pagination, pre-write head revalidation, and shadow/act modes.
-use std::{env, fs::OpenOptions, io::Write};
+use std::{collections::BTreeMap, env, fs::OpenOptions, io::Write};
 
 use merge_line_domain::{Mode, Stage};
 use serde_json::json;
@@ -82,6 +82,17 @@ struct Report {
   json: serde_json::Value,
   /// Reasons why PRs were left out. The run still ends with an error, so that they stay visible.
   unread: Vec<String>,
+  /// Downstream errors after reading the line (such as `apply` or `armed_files` failures),
+  /// carried alongside `unread` so the report is still emitted before failing the run.
+  errors: Vec<String>,
+}
+
+impl Report {
+  fn all_errors(&self) -> Vec<String> {
+    let mut all = self.unread.clone();
+    all.extend(self.errors.iter().cloned());
+    all
+  }
 }
 
 fn run_with_runner(opts: &CliOptions, run: &mut dyn Runner) -> Result<Report, String> {
@@ -93,15 +104,30 @@ fn run_with_runner(opts: &CliOptions, run: &mut dyn Runner) -> Result<Report, St
   let mut decision = decide(&line.pulls, &line.queued_outside, opts.stage);
   let unread = line.unread_notes();
   decision.waits.extend(unread.iter().cloned());
+  let mut errors = Vec::new();
   if opts.mode == Mode::Act {
-    apply(run, &opts.repo, opts.mode, opts.stage, &line, &decision.actions)?;
+    if let Err(err) = apply(run, &opts.repo, opts.mode, opts.stage, &line, &decision.actions) {
+      errors.push(err);
+    }
   }
   let report_now_secs = match opts.now_override {
     | Some(ts) => ts,
-    | None => now_unix_secs()?,
+    | None => match now_unix_secs() {
+      | Ok(ts) => ts,
+      | Err(err) => {
+        errors.push(err);
+        read_now
+      },
+    },
   };
   let now_str = format_utc_rfc3339(report_now_secs);
-  let files = armed_files(run, &opts.repo, &line.pulls, &decision)?;
+  let files = match armed_files(run, &opts.repo, &line.pulls, &decision) {
+    | Ok(files) => files,
+    | Err(err) => {
+      errors.push(err);
+      BTreeMap::new()
+    },
+  };
   let shared = overlaps(&files);
   let text = summary(opts.mode, opts.stage, &now_str, &line.pulls, &decision, &shared);
   let json = json!({
@@ -122,27 +148,33 @@ fn run_with_runner(opts: &CliOptions, run: &mut dyn Runner) -> Result<Report, St
       "paths": paths,
     })).collect::<Vec<_>>(),
   });
-  Ok(Report { text, json, unread })
+  Ok(Report { text, json, unread, errors })
 }
 
 pub fn execute(args: &[String]) -> Result<(), String> {
   let opts = parse_args(args)?;
   let mut runner = RetryingRunner::new(GhRunner::new());
-  let Report { text, json, unread } = run_with_runner(&opts, &mut runner)?;
+  let report = run_with_runner(&opts, &mut runner)?;
   if opts.json_output {
-    println!("{json}");
+    println!("{}", report.json);
   } else {
-    print!("{text}");
+    print!("{}", report.text);
   }
+  let mut errors = report.all_errors();
   if let Ok(summary_path) = env::var("GITHUB_STEP_SUMMARY") {
     if !summary_path.trim().is_empty() {
-      let mut out =
-        OpenOptions::new().create(true).append(true).open(&summary_path).map_err(|e| format!("{summary_path}: {e}"))?;
-      out.write_all(text.as_bytes()).map_err(|e| format!("{summary_path}: {e}"))?;
+      let write_res = OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(&summary_path)
+        .and_then(|mut out| out.write_all(report.text.as_bytes()));
+      if let Err(e) = write_res {
+        errors.push(format!("{summary_path}: {e}"));
+      }
     }
   }
-  if !unread.is_empty() {
-    return Err(unread.join("; "));
+  if !errors.is_empty() {
+    return Err(errors.join("; "));
   }
   Ok(())
 }

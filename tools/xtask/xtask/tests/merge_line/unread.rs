@@ -36,10 +36,51 @@ struct Outcome {
   stopped:  bool,
 }
 
-#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
-struct View {
-  outcome: Outcome,
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct ActionStep {
+  index:  usize,
+  action: String,
+  pull:   Option<u64>,
 }
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Comparison {
+  step:     ActionStep,
+  expected: Outcome,
+  actual:   Outcome,
+}
+
+type Comparisons = Rc<RefCell<Vec<Comparison>>>;
+
+#[derive(Clone, Debug, Deserialize)]
+struct View {
+  outcome:     Outcome,
+  #[serde(skip)]
+  step:        Option<ActionStep>,
+  #[serde(skip)]
+  comparisons: Option<Comparisons>,
+}
+
+impl PartialEq for View {
+  fn eq(&self, other: &Self) -> bool {
+    if let (Some(step), Some(comparisons)) = (&other.step, &other.comparisons) {
+      comparisons.borrow_mut().push(Comparison {
+        step:     step.clone(),
+        expected: self.outcome.clone(),
+        actual:   other.outcome.clone(),
+      });
+    } else if let (Some(step), Some(comparisons)) = (&self.step, &self.comparisons) {
+      comparisons.borrow_mut().push(Comparison {
+        step:     step.clone(),
+        expected: other.outcome.clone(),
+        actual:   self.outcome.clone(),
+      });
+    }
+    self.outcome == other.outcome
+  }
+}
+
+impl Eq for View {}
 
 #[derive(Clone, Debug, Default)]
 struct Input {
@@ -52,12 +93,15 @@ struct Input {
 type Observed = Rc<RefCell<Vec<Outcome>>>;
 
 struct Replay {
-  rule:     Rule,
-  input:    Input,
+  rule:        Rule,
+  input:       Input,
   /// Taken from the CLI when the pass starts and shown step by step as the model reaches it.
-  result:   Outcome,
-  outcome:  Outcome,
-  observed: Observed,
+  result:      Outcome,
+  outcome:     Outcome,
+  step_index:  usize,
+  last_step:   Option<ActionStep>,
+  observed:    Observed,
+  comparisons: Comparisons,
 }
 
 /// The incomplete answers seen in production, one for each place in the line.
@@ -139,7 +183,11 @@ fn result(rule: Rule, input: &Input) -> Outcome {
 
 impl State<Replay> for View {
   fn from_driver(driver: &Replay) -> Result<Self> {
-    Ok(Self { outcome: driver.outcome.clone() })
+    Ok(Self {
+      outcome:     driver.outcome.clone(),
+      step:        driver.last_step.clone(),
+      comparisons: Some(Rc::clone(&driver.comparisons)),
+    })
   }
 }
 
@@ -152,8 +200,8 @@ impl Driver for Replay {
 
   fn step(&mut self, step: &Step) -> Result<()> {
     let pick = |name: &str| step.nondet_picks.get(name).unwrap().clone();
-    match step.action_taken.as_str() {
-      | "Idle" => {},
+    let pull = match step.action_taken.as_str() {
+      | "Idle" => None,
       | "Started" => {
         self.input = Input {
           stage:      u64::deserialize(pick("stage"))?,
@@ -163,32 +211,41 @@ impl Driver for Replay {
         };
         self.result = result(self.rule, &self.input);
         self.outcome = Outcome::default();
+        None
       },
-      | "PullRead" => {},
+      | "PullRead" => Some(u64::deserialize(pick("pull"))?),
       | "PullConsidered" => {
         let pull = u64::deserialize(pick("pull"))?;
         if self.result.armed.contains(&pull) {
           self.outcome.armed.insert(pull);
         }
+        Some(pull)
       },
       | "Finished" => {
         self.outcome = self.result.clone();
         self.observed.borrow_mut().push(self.outcome.clone());
+        None
       },
       | other => panic!("unexpected merge-line unread event {other}"),
-    }
+    };
+    self.last_step = Some(ActionStep { index: self.step_index, action: step.action_taken.clone(), pull });
+    self.step_index += 1;
     Ok(())
   }
 }
 
-fn replay(rule: Rule, test: &str) -> (Result<()>, Vec<Outcome>) {
+fn replay(rule: Rule, test: &str) -> (Result<()>, Vec<Outcome>, Vec<Comparison>) {
   let observed = Observed::default();
+  let comparisons = Comparisons::default();
   let driver = Replay {
     rule,
     input: Input::default(),
     result: Outcome::default(),
     outcome: Outcome::default(),
+    step_index: 0,
+    last_step: None,
     observed: Rc::clone(&observed),
+    comparisons: Rc::clone(&comparisons),
   };
   let result = run_test(driver, Config {
     test_name:  format!("merge-line unread {test}"),
@@ -201,16 +258,39 @@ fn replay(rule: Rule, test: &str) -> (Result<()>, Vec<Outcome>) {
     },
   });
   let outcomes = observed.borrow().clone();
-  (result, outcomes)
+  let recorded = comparisons.borrow().clone();
+  (result, outcomes, recorded)
 }
 
 fn outcome(armed: &[u64], left_out: &[u64], stopped: bool) -> Outcome {
   Outcome { armed: armed.iter().copied().collect(), left_out: left_out.iter().copied().collect(), stopped }
 }
 
+fn assert_first_divergence(
+  result: Result<()>,
+  comparisons: &[Comparison],
+  expected_step: ActionStep,
+  expected_model: Outcome,
+  expected_actual: Outcome,
+) {
+  let error = result.expect_err("mutant must diverge from the model");
+  assert!(
+    error.to_string().contains("State invariant failed"),
+    "expected State invariant failed at {expected_step:?}: {error:#}"
+  );
+  let first = comparisons.last().expect("at least one state comparison must be recorded");
+  assert!(
+    comparisons[..comparisons.len() - 1].iter().all(|c| c.expected == c.actual),
+    "earlier comparison already diverged before {expected_step:?}: {comparisons:?}"
+  );
+  assert_eq!(first.step, expected_step, "first diverging action mismatch");
+  assert_eq!(first.expected, expected_model, "expected model outcome mismatch at {expected_step:?}");
+  assert_eq!(first.actual, expected_actual, "actual driver outcome mismatch at {expected_step:?}");
+}
+
 #[test]
 fn merge_line_arms_the_others_when_one_pull_request_is_unread() {
-  let (result, outcomes) = replay(Rule::Cli, "othersMoveTest");
+  let (result, outcomes, _) = replay(Rule::Cli, "othersMoveTest");
   result.unwrap();
   assert_eq!(outcomes, [
     outcome(&[2, 3], &[1], false),
@@ -220,7 +300,7 @@ fn merge_line_arms_the_others_when_one_pull_request_is_unread() {
     outcome(&[1, 2, 3], &[], false),
   ]);
 
-  let (result, outcomes) = replay(Rule::Cli, "stageOneTest");
+  let (result, outcomes, _) = replay(Rule::Cli, "stageOneTest");
   result.unwrap();
   assert_eq!(outcomes, [
     outcome(&[1], &[], false),
@@ -229,24 +309,66 @@ fn merge_line_arms_the_others_when_one_pull_request_is_unread() {
     outcome(&[], &[], true),
   ]);
 
-  let (result, outcomes) = replay(Rule::Cli, "sharedFailureTest");
+  let (result, outcomes, _) = replay(Rule::Cli, "sharedFailureTest");
   result.unwrap();
   assert_eq!(outcomes, [outcome(&[], &[], true), outcome(&[], &[], true)]);
 }
 
 #[test]
 fn stopping_the_pass_keeps_the_others_waiting() {
-  let (result, outcomes) = replay(Rule::StopThePass, "othersMoveTest");
-  let error = result.expect_err("the first pass must detect that #2 and #3 were not armed");
-  assert!(error.to_string().contains("State invariant failed"), "outcome.armed must diverge: {error:#}");
-  assert_eq!(outcomes, [], "first divergence must be PullConsidered of #2 (outcome.armed)");
+  let (result, outcomes, comparisons) = replay(Rule::StopThePass, "othersMoveTest");
+  assert_first_divergence(
+    result,
+    &comparisons,
+    ActionStep { index: 7, action: "PullConsidered".into(), pull: Some(2) },
+    outcome(&[2], &[], false),
+    outcome(&[], &[], false),
+  );
+  assert_eq!(outcomes, [], "first divergence must happen before the first Finished event");
 }
 
 #[test]
 fn leaving_a_pull_request_out_in_stage_one_breaks_the_order() {
-  let (result, outcomes) = replay(Rule::LeaveOutInStageOne, "stageOneTest");
-  let error = result.expect_err("the third pass must detect that #2 was armed although #1 is unread");
-  assert!(error.to_string().contains("State invariant failed"), "outcome.stopped must diverge: {error:#}");
+  let (result, outcomes, comparisons) = replay(Rule::LeaveOutInStageOne, "stageOneTest");
+  assert_first_divergence(
+    result,
+    &comparisons,
+    ActionStep { index: 20, action: "Finished".into(), pull: None },
+    outcome(&[], &[], true),
+    outcome(&[2], &[1], false),
+  );
   assert_eq!(outcomes.len(), 3, "first divergence must be Finished of the third pass");
   assert_eq!(outcomes[2], outcome(&[2], &[1], false), "the third pass armed #2 past the unread #1");
+}
+
+#[test]
+fn cli_emits_report_and_unread_note_when_apply_fails() {
+  let input = Input { stage: 2, incomplete: BTreeSet::from([2]), queued: BTreeSet::new(), shared: true };
+  let mut env = mock(&input);
+  // Make PR #1 fail head revalidation during `apply` while PR #2 is unread.
+  env.route_raw("head_1", "pulls/1 --jq", &head_sha(99));
+  env.write_routes();
+  let out = Command::new(xtask_bin())
+    .args(["merge-line", "--repo", REPO, "--mode", "act", "--stage", "2"])
+    .args(["--now", "2026-12-15T16:30:00Z", "--json"])
+    .env("PATH", env.dir.path())
+    .env("GH_MOCK_DIR", env.dir.path())
+    .env_remove("GITHUB_STEP_SUMMARY")
+    .output()
+    .unwrap();
+  assert!(!out.status.success(), "CLI must exit non-zero when apply and read both have errors");
+  let report: Value = serde_json::from_slice(&out.stdout).expect("CLI must still emit JSON report");
+  let waits = report["waits"].as_array().expect("report.waits array");
+  assert!(
+    waits.iter().any(|w| w.as_str().is_some_and(|s| s.contains("#2 left out, could not be read"))),
+    "report waits must include PR #2 unread diagnostic: {report}"
+  );
+  let stderr = String::from_utf8_lossy(&out.stderr);
+  assert!(stderr.contains("#2 left out, could not be read"), "stderr must include unread diagnostic: {stderr}");
+  assert!(
+    stderr.contains("arm #1") && stderr.contains("head changed before write"),
+    "stderr must include apply failure: {stderr}"
+  );
+  assert!(!env.dir.path().join("count_arm_1").exists(), "stale PR #1 must not be armed");
+  assert!(!env.dir.path().join("count_arm_2").exists(), "unread PR #2 must not be armed");
 }

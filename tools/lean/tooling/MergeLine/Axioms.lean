@@ -46,3 +46,8 @@ import MergeLine
 #print axioms merge_line_domain.review_gate_pending_override_at_cap
 #print axioms merge_line_domain.review_gate_pending_waits_before_cap
 #print axioms merge_line_domain.review_gate_success_ready
+#print axioms merge_line_domain.decide_unread_pull_ok
+#print axioms merge_line_domain.decide_unread_pull_stops_iff_serial
+#print axioms merge_line_domain.parallel_unread_leaves_out_preserving_queue
+#print axioms merge_line_domain.unread_pull_never_authorizes_even_when_pass_continues
+#print axioms merge_line_domain.parallel_ready_sibling_authorizes_despite_left_out_queued

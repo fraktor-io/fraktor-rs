@@ -21,6 +21,7 @@ mod stage;
 #[cfg(test)]
 #[path = "lib_test.rs"]
 mod tests;
+mod unread_pull_action;
 
 pub use check_rollup::CheckRollup;
 pub use merge_state_status::MergeStateStatus;
@@ -33,6 +34,7 @@ pub use review_gate_verdict::ReviewGateVerdict;
 pub use review_status::ReviewStatus;
 pub use snapshot_evidence::SnapshotEvidence;
 pub use stage::Stage;
+pub use unread_pull_action::UnreadPullAction;
 
 /// Grace period in seconds (15 minutes) allowing CodeRabbit to start a review on a fresh head.
 pub const REVIEW_GRACE_SECS: u64 = 900;
@@ -232,4 +234,18 @@ pub const fn authorize_write(
   head_revalidated: bool,
 ) -> bool {
   matches!(run_mode, Mode::Act) && evidence_is_complete(evidence) && action_requested && head_revalidated
+}
+
+/// Decides whether an unreadable pull request stops the pass or is left out so the remaining
+/// readable pull requests can continue (#2289).
+///
+/// - In `Stage::Serial`, the pass stops because only the first PR in the order may move and the
+///   order position of an unreadable PR is unknown.
+/// - In `Stage::Parallel`, the unreadable PR is left out of `pulls` while the pass continues,
+///   preserving `listed_in_queue` in `count_as_queued` so queued-PR accounting stays intact.
+pub const fn decide_unread_pull(line_stage: Stage, listed_in_queue: bool) -> UnreadPullAction {
+  match line_stage {
+    | Stage::Serial => UnreadPullAction::StopPass,
+    | Stage::Parallel => UnreadPullAction::LeaveOut { count_as_queued: listed_in_queue },
+  }
 }
