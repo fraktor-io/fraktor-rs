@@ -119,6 +119,9 @@ struct Bench {
   child: ActorRef,
   fatal_child: ActorRef,
   delivered: Arc<AtomicUsize>,
+  /// The dead letters that the walk has not taken one by one yet. `/user` sends all that
+  /// waits for it in one run (`Mailbox.scala:354-368`).
+  untaken: usize,
   decided: Arc<AtomicBool>,
 }
 
@@ -148,12 +151,12 @@ impl Bench {
     let child = system.actor_of(Props::new(|| FailingChild));
     let fatal_child = system.actor_of(Props::new(|| FatalChild));
     system.run_until_idle();
-    Self { system, child, fatal_child, delivered, decided }
+    Self { system, child, fatal_child, delivered, untaken: 0, decided }
   }
 
   fn observe(&self) -> Observed {
     Observed {
-      delivered: self.delivered.load(Ordering::SeqCst),
+      delivered: self.delivered.load(Ordering::SeqCst) - self.untaken,
       failure_decided: self.decided.load(Ordering::SeqCst),
       system_closed: self.system.when_terminated().is_completed(),
     }
@@ -168,6 +171,17 @@ impl Bench {
         return;
       }
     }
+  }
+
+  /// Takes one dead letter. What came with it is left for the next steps, and shows as
+  /// soon as the walk does anything else.
+  fn take_dead_letter(&mut self) {
+    if self.untaken == 0 {
+      let before = self.observe().delivered;
+      self.run_to_the_next_change();
+      self.untaken = self.observe().delivered - before;
+    }
+    self.untaken = self.untaken.saturating_sub(1);
   }
 
   fn run_to_the_end(&mut self) {
@@ -209,6 +223,9 @@ impl ReplayDriver for UserEndDriver {
       return Ok(());
     }
     let bench = self.bench.as_mut().ok_or_else(|| io::Error::other("the trace starts with `init`"))?;
+    if step.action_taken() != "deliverDeadLetter" {
+      bench.untaken = 0;
+    }
     match step.action_taken() {
       | "sendToUser" => {
         let user = bench.system.guardian();
@@ -219,7 +236,8 @@ impl ReplayDriver for UserEndDriver {
         assert!(bench.system.run_one(), "the child handles its message");
       },
       | "requestEnd" => drop(bench.system.terminate()),
-      | "decideFailure" | "deliverDeadLetter" => bench.run_to_the_next_change(),
+      | "decideFailure" => bench.run_to_the_next_change(),
+      | "deliverDeadLetter" => bench.take_dead_letter(),
       | "endSystem" | "mutantEndLosesWaiting" | "mutantEndSkipsFailure" => bench.run_to_the_end(),
       | "fatalErrorEndsSystem" | "mutantFatalErrorSkipsFailure" => {
         for actor in [&bench.child, &bench.fatal_child] {
