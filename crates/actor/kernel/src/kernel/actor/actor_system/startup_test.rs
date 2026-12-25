@@ -32,24 +32,25 @@ use fraktor_actor_port::{
   Clock, DispatcherExecutor, DispatcherExecutorFactory, ProcessExit, RejectedExecution, Runnable, WakeSignal,
   WakeSignalFactory,
 };
-use portable_atomic::{AtomicI32, AtomicU32, Ordering};
+use portable_atomic::{AtomicI32, AtomicU32, AtomicUsize, Ordering};
 
 use crate::kernel::{
   actor::{
+    actor_context::ActorContext,
     actor_system::{
       configuration::SchedulerSettings,
       coordinated_shutdown::{CoordinatedShutdownConfig, CoordinatedShutdownSettings},
       ActorSystem,
     },
     dispatch_settings::DispatchSettings,
-    extension::ExtensionStartup,
+    extension::{Extension, ExtensionError, ExtensionId, ExtensionStartup},
     scheduler::{FnSchedulerTask, InlineTaskExecutor, LightArrayRevolverScheduler, Scheduler},
     setup::{ActorProtocol, ActorSystemSetup, BootstrapSetup, SchedulerSetup},
-    Props,
+    Actor, ActorError, Props,
   },
   dispatch::{DispatcherPrerequisites, Dispatchers, DEFAULT_DISPATCHER_ID, INTERNAL_DISPATCHER_ID},
   executor::ShardBoundary,
-  message::Envelope,
+  message::{Envelope, Message},
   sync::Arc,
   tests::{ChannelBoundary, CondvarSignal},
 };
@@ -471,14 +472,6 @@ fn with_setup_panics_when_internal_or_default_dispatcher_alias_is_broken() {
 /// returning and reaching `mark_initialized()`.
 #[test]
 fn with_extensions_returns_and_marks_initialized_when_extension_actor_reschedules_itself() {
-  use core::sync::atomic::{AtomicUsize, Ordering};
-
-  use crate::kernel::actor::actor_context::ActorContext;
-  use crate::kernel::actor::extension::{Extension, ExtensionError, ExtensionId};
-  use crate::kernel::actor::scheduler::FnSchedulerTask;
-  use crate::kernel::actor::{Actor, ActorError};
-  use crate::kernel::message::Message;
-
   struct SelfReschedulingActor {
     ticks: Arc<AtomicUsize>,
   }
@@ -542,10 +535,123 @@ fn with_extensions_returns_and_marks_initialized_when_extension_actor_reschedule
 
   assert!(system.downgrade().is_initialized(), "mark_initialized() must be reached");
   system.downgrade().assert_initialized();
-  assert!(ticks.load(Ordering::SeqCst) > 0, "bounded startup drain still ran initial actor startup work");
-  assert!(
-    ticks.load(Ordering::SeqCst) <= 64,
-    "post-extension drain must remain bounded (saw {} ticks)",
-    ticks.load(Ordering::SeqCst)
-  );
+  assert_eq!(ticks.load(Ordering::SeqCst), 1, "only the run that handles `Create` may deliver a message");
+}
+
+/// Starts `on_start` in `pre_start` and `on_message` for each message.
+struct StartupActor<S, R> {
+  on_start: S,
+  on_message: R,
+}
+
+impl<S, R> Actor for StartupActor<S, R>
+where
+  S: FnMut(&mut ActorContext<'_>) + Send + 'static,
+  R: FnMut(&mut ActorContext<'_>) + Send + 'static,
+{
+  fn pre_start(&mut self, ctx: &mut ActorContext<'_>) -> Result<(), ActorError> {
+    (self.on_start)(ctx);
+    Ok(())
+  }
+
+  fn receive(&mut self, ctx: &mut ActorContext<'_>, _message: Message) -> Result<(), ActorError> {
+    (self.on_message)(ctx);
+    Ok(())
+  }
+}
+
+fn tell_self(ctx: &mut ActorContext<'_>) {
+  ctx.self_ref().tell(Message::new(1_u32), ctx.self_ref().no_sender());
+}
+
+/// An actor that sends itself a message for each message it handles.
+fn busy_props() -> Props {
+  Props::new(|| StartupActor { on_start: tell_self, on_message: tell_self })
+}
+
+/// An actor whose `pre_start` starts a child like itself, until `limit`
+/// actors have started.
+fn nested_props(started: Arc<AtomicUsize>, limit: Arc<AtomicUsize>) -> Props {
+  Props::new(move || {
+    let (started, limit) = (Arc::clone(&started), Arc::clone(&limit));
+    StartupActor {
+      on_start: move |ctx: &mut ActorContext<'_>| {
+        let count = started.fetch_add(1, Ordering::SeqCst) + 1;
+        if count < limit.load(Ordering::SeqCst) {
+          ctx.actor_of(nested_props(Arc::clone(&started), Arc::clone(&limit)), "nested").expect("the name is free");
+        }
+      },
+      on_message: |_: &mut ActorContext<'_>| {},
+    }
+  })
+}
+
+struct StartupExtension;
+impl Extension for StartupExtension {}
+
+struct StartupExtensionId<F>(F);
+impl<F: Fn(&mut ActorSystem) + Send + Sync + 'static> ExtensionId for StartupExtensionId<F> {
+  type Ext = StartupExtension;
+  fn create_extension(&self, system: &mut ActorSystem) -> Result<Self::Ext, ExtensionError> {
+    (self.0)(system);
+    Ok(StartupExtension)
+  }
+}
+
+fn start_with(name: &str, create: impl Fn(&mut ActorSystem) + Send + Sync + 'static) -> ActorSystem {
+  let startup = ExtensionStartup::new().extension(StartupExtensionId(create));
+  let system =
+    ActorSystem::with_extensions(name, Arc::new(ChannelBoundary::new()), startup).expect("the system starts");
+  assert!(system.downgrade().is_initialized(), "the start is complete");
+  system
+}
+
+/// The start finishes a chain of children far longer than any fixed small
+/// number of runs, also beside an actor that is never idle (#2875).
+#[test]
+fn with_extensions_finishes_a_long_chain_of_children_beside_a_busy_actor() {
+  const DEPTH: usize = 200;
+  let started = Arc::new(AtomicUsize::new(0));
+  let counted = Arc::clone(&started);
+
+  let _system = start_with("LongStartup", move |system| {
+    system.actor_of_named(busy_props(), "busy").expect("the name is free");
+    system
+      .actor_of_named(nested_props(Arc::clone(&counted), Arc::new(AtomicUsize::new(DEPTH))), "chain")
+      .expect("the name is free");
+  });
+
+  assert_eq!(started.load(Ordering::SeqCst), DEPTH, "actors started when `with_extensions` returns");
+}
+
+/// Startup work that never ends does not keep the system from starting: an
+/// actor that sends itself messages starts, for each of them, a chain of
+/// children without an end (#2875). The test ends the work once the system has
+/// started, so that the system can stop.
+#[test]
+fn with_extensions_returns_when_the_startup_work_never_ends() {
+  let started = Arc::new(AtomicUsize::new(0));
+  let limit = Arc::new(AtomicUsize::new(usize::MAX));
+  let (counted, endless) = (Arc::clone(&started), Arc::clone(&limit));
+
+  let _system = start_with("EndlessStartup", move |system| {
+    let (started, limit) = (Arc::clone(&counted), Arc::clone(&endless));
+    let spawner = Props::new(move || {
+      let (started, limit) = (Arc::clone(&started), Arc::clone(&limit));
+      let mut handled = 0_u32;
+      StartupActor {
+        on_start: tell_self,
+        on_message: move |ctx: &mut ActorContext<'_>| {
+          handled += 1;
+          let props = nested_props(Arc::clone(&started), Arc::clone(&limit));
+          ctx.actor_of(props, &format!("chain-{handled}")).expect("the name is free");
+          tell_self(ctx);
+        },
+      }
+    });
+    system.actor_of_named(spawner, "spawner").expect("the name is free");
+  });
+  limit.store(0, Ordering::SeqCst);
+
+  assert!(started.load(Ordering::SeqCst) > 0, "the startup work has run");
 }

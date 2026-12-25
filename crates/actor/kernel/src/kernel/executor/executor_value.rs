@@ -4286,12 +4286,17 @@ impl SharedTables {
     self.run_one_ready()
   }
 
-  /// Runs at most `max_steps` ready manual-dispatcher tasks without firing
-  /// timers or polling the boundary, returning once the manual queue is empty
-  /// or `max_steps` tasks have been executed (#2875).
-  pub(crate) fn drain_manual_ready_bounded(&self, max_steps: usize) {
-    for _ in 0..max_steps {
-      let Some(task) = ManualExecutor::pop(&self.manual) else {
+  /// Runs the mailboxes of hand-driven dispatchers that hold system messages,
+  /// until none is left, so that every actor that has been started has handled
+  /// its `Create` and every parent its `Supervise` (#2875).
+  ///
+  /// A run hands its actor at most one normal message. Normal messages that
+  /// are left, envelopes, the boundary and due timers wait for the caller's
+  /// drive, so an actor that keeps sending itself messages does not hold this
+  /// call. `max_runs` ends it when the system work itself never does.
+  pub(crate) fn drain_manual_system_work(&self, max_runs: usize) {
+    for _ in 0..max_runs {
+      let Some(task) = ManualExecutor::pop_system_work(&self.manual) else {
         return;
       };
       self.run_task(task, Some(Throughput::new(1)));
