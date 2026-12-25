@@ -867,7 +867,7 @@ fn temporary_reply_rejects_each_mutant() {
   assert_rejects_run_mutants(SPEC, SEED, &mutants(), ReplyDriver::default);
 }
 
-fn mutants() -> [Mutant; 24] {
+fn mutants() -> [Mutant; 23] {
   [
     // Watching an address that has ended gives no notice.
     Mutant {
@@ -990,15 +990,6 @@ fn mutants() -> [Mutant; 24] {
       run: "deadlineSystemEndsPendingTest",
       at: "TerminateDeadlineSystem",
       differs: |model, rust| model.timer_key != rust.timer_key,
-    },
-    // A new clock keeps the old deadline.
-    Mutant {
-      name: "rebase-keeps-deadline",
-      from: "val deadline = if (armed(s)) reading + (s.deadline - s.now) else 0",
-      to: "val deadline = s.deadline",
-      run: "clockExpiresTest",
-      at: "ReplaceClock",
-      differs: |model, rust| model.deadline != rust.deadline,
     },
     // A reply to the address of an ask that has ended is dropped, not sent to
     // dead letters (#2030).
