@@ -62,8 +62,11 @@ use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
 use fraktor_actor_kernel::kernel::pattern::{AskError, AskFuture};
 use fraktor_actor_kernel::kernel::timing::timeout::Timeout;
 use fraktor_testkit::{test_actors::echo_actor_props, test_kit::TestProbe, test_kit_extension::TestTimeFactor};
-use fraktor_testkit_itf::replay::{ReplayConfig, ReplayDriver, StepView};
-use quint_connect::{quint_test, runner, Config, Driver, Result, State, Step};
+use fraktor_testkit_itf::replay::{ItfRunner, ReplayConfig, ReplayDriver, ReplayMode, StepView};
+use quint_connect::{
+  runner::{self, run_test, Config as TestRunner, TestConfig},
+  Config, Driver, Result, State, Step,
+};
 use serde::{de::DeserializeOwned, Deserialize, Deserializer};
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
@@ -377,70 +380,62 @@ impl State<SelectionAskDriver> for Observation {
   }
 }
 
-#[quint_test(
-  spec = "specs/interface/actor_selection_ask_contract.qnt",
-  test = "repliesAcrossClockReplacementTest",
-  seed = "0x569",
-  max_samples = 1
-)]
-#[ignore = "requires the repository's pinned quint on PATH"]
-fn replies_across_clock_replacement() -> impl Driver {
-  SelectionAskDriver::new(Read::Wait)
+fn replay_named_run(run: &str, read: Read) {
+  let driver = SelectionAskDriver::new(read);
+  let config = TestRunner {
+    test_name: run.to_owned(),
+    gen_config: TestConfig {
+      spec: SPEC.to_string(),
+      main: None,
+      test: run.to_owned(),
+      max_samples: Some(1),
+      seed: "0x569".to_owned(),
+    },
+  };
+  let outcome = if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+    ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &config, driver)
+  } else {
+    run_test(driver, config)
+  };
+  if let Err(error) = outcome {
+    panic!("{run} ({read:?}) failed: {error:#}");
+  }
 }
 
-#[quint_test(
-  spec = "specs/interface/actor_selection_ask_contract.qnt",
-  test = "identifyAfterZeroWaitTest",
-  seed = "0x569",
-  max_samples = 1
-)]
+#[test]
 #[ignore = "requires the repository's pinned quint on PATH"]
-fn identify_after_zero_wait() -> impl Driver {
-  SelectionAskDriver::new(Read::Wait)
+fn replies_across_clock_replacement() {
+  replay_named_run("repliesAcrossClockReplacementTest", Read::Wait);
 }
 
-#[quint_test(
-  spec = "specs/interface/actor_selection_ask_contract.qnt",
-  test = "identifyAfterZeroWaitTest",
-  seed = "0x569",
-  max_samples = 1
-)]
+#[test]
 #[ignore = "requires the repository's pinned quint on PATH"]
-fn identify_after_a_pending_poll_wakes_the_awaiting_task() -> impl Driver {
-  SelectionAskDriver::new(Read::Await)
+fn identify_after_zero_wait() {
+  replay_named_run("identifyAfterZeroWaitTest", Read::Wait);
 }
 
-#[quint_test(
-  spec = "specs/interface/actor_selection_ask_contract.qnt",
-  test = "timedAskDeadlineExpiredTest",
-  seed = "0x569",
-  max_samples = 1
-)]
+#[test]
 #[ignore = "requires the repository's pinned quint on PATH"]
-fn timed_ask_deadline_expired() -> impl Driver {
-  SelectionAskDriver::new(Read::Wait)
+fn identify_after_a_pending_poll_wakes_the_awaiting_task() {
+  replay_named_run("identifyAfterZeroWaitTest", Read::Await);
 }
 
-#[quint_test(
-  spec = "specs/interface/actor_selection_ask_contract.qnt",
-  test = "resolveMissingActorNotFoundTest",
-  seed = "0x569",
-  max_samples = 1
-)]
+#[test]
 #[ignore = "requires the repository's pinned quint on PATH"]
-fn resolve_missing_actor_not_found() -> impl Driver {
-  SelectionAskDriver::new(Read::Wait)
+fn timed_ask_deadline_expired() {
+  replay_named_run("timedAskDeadlineExpiredTest", Read::Wait);
 }
 
-#[quint_test(
-  spec = "specs/interface/actor_selection_ask_contract.qnt",
-  test = "resolveMissingActorNotFoundTest",
-  seed = "0x569",
-  max_samples = 1
-)]
+#[test]
 #[ignore = "requires the repository's pinned quint on PATH"]
-fn resolve_missing_awaited_actor_not_found() -> impl Driver {
-  SelectionAskDriver::new(Read::Await)
+fn resolve_missing_actor_not_found() {
+  replay_named_run("resolveMissingActorNotFoundTest", Read::Wait);
+}
+
+#[test]
+#[ignore = "requires the repository's pinned quint on PATH"]
+fn resolve_missing_awaited_actor_not_found() {
+  replay_named_run("resolveMissingActorNotFoundTest", Read::Await);
 }
 
 /// The first command after which a trace differs from its model.
@@ -757,8 +752,12 @@ fn replay_mutant(mutant: &Mutant, read: Read) -> result::Result<(), String> {
     },
   };
   let watch = Rc::new(RefCell::new(Watch::default()));
-  let result =
-    runner::run_test(WatchedDriver { driver: SelectionAskDriver::new(read), watch: Rc::clone(&watch) }, config);
+  let driver = WatchedDriver { driver: SelectionAskDriver::new(read), watch: Rc::clone(&watch) };
+  let result = if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+    ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &config, driver)
+  } else {
+    run_test(driver, config)
+  };
   let verdict = watch.borrow().verdict(mutant, Some(1), result);
   verdict.map_err(|failure| format!("{failure} ({read:?})"))
 }
