@@ -44,7 +44,7 @@ mod tests;
 /// [`PriorityQueue`](crate::kernel::dispatch::message_queue::PriorityQueue).
 ///
 /// Pekko's `enqueue` waits inside `offer(handle, pushTimeOut)`; a fraktor
-/// mailbox offers inside its gate and waits outside it, so the wait of that
+/// mailbox offers without a wait and waits outside the offer, so the wait of that
 /// `offer` runs in [`wait_for_room`](MessageQueue::wait_for_room). A push
 /// time-out of zero never waits, as Pekko's `offer` with a zero time-out;
 /// `Duration::MAX` waits as long as `put`.
@@ -165,8 +165,7 @@ impl MessageQueue for BoundedPriorityQueue {
   }
 
   fn drain(&self) -> Vec<Envelope> {
-    // The mailbox drains inside its gate, so the waiting senders are woken
-    // later, by `wake_waiting_senders`.
+    // The waiting senders are woken later, by `wake_waiting_senders`.
     self.queue.take_all().into_iter().map(|prioritized| prioritized.envelope).collect()
   }
 }

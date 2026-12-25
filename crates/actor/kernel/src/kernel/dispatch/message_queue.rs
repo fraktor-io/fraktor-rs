@@ -122,8 +122,7 @@ pub trait MessageQueue: Send + Sync {
   /// (`BoundedQueueBasedMessageQueue.enqueue`). A sender that waited inside
   /// its offer would hold up the closer and the consumer, so the mailbox
   /// calls this outside the offer and then offers again the same way it did
-  /// before, inside the gate or without it, and looks at whether the mailbox
-  /// is closed as well as at the room.
+  /// before, and looks at whether the mailbox is closed as well as at the room.
   ///
   /// `spent` is how long this send has already waited; the queue adds the
   /// time it waits now. `false` means the sender waits no more: the push
@@ -144,8 +143,8 @@ pub trait MessageQueue: Send + Sync {
   ///
   /// Pekko has no function of its own for this either: a closing mailbox
   /// drains its `LinkedBlockingQueue`, and the drain signals `notFull`. A
-  /// fraktor mailbox calls this after the drain, outside its gate; each woken
-  /// sender then finds the mailbox closed. The default has no waiting senders
+  /// fraktor mailbox calls this after the drain; each woken sender then finds
+  /// the mailbox closed. The default has no waiting senders
   /// and does nothing.
   fn wake_waiting_senders(&self) {}
 

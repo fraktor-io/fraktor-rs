@@ -23,22 +23,22 @@ use crate::kernel::actor::dispatch_settings::PushTimeout;
 /// Outcome of one wait check in [`BlockingBoundedQueue::wait_for_room`](super::BlockingBoundedQueue).
 ///
 /// Mirrors `LinkedBlockingQueue.offer(handle, timeout)` and `put(handle)` as
-/// split across the mailbox gate: room is checked before timeout, a zero
+/// split between the offer and the wait: room is checked before timeout, a zero
 /// capacity or non-waiting host gives up immediately, a finite timeout clamps
 /// each sleep to `max_sleep`, and an infinite timeout sleeps in `max_sleep`
 /// chunks until woken by dequeue or mailbox close.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum PushWaitDecision {
-  /// The queue has room now; return to the mailbox gate and offer again.
+  /// The queue has room now; return to the mailbox and offer again.
   RetryNow,
-  /// Sleep for at most this duration on a host wait signal, then retry at the gate.
+  /// Sleep for at most this duration on a host wait signal, then offer again.
   Sleep(Duration),
   /// Stop waiting and hand the envelope back for dead-letter delivery.
   GiveUp,
 }
 
 impl PushWaitDecision {
-  /// Pure decision for one wait step outside the mailbox gate.
+  /// Pure decision for one wait step outside the offer.
   #[must_use]
   pub(crate) const fn decide(
     capacity: usize,
