@@ -22,7 +22,7 @@ use fraktor_actor_port::{RejectedExecution, Runnable};
 /// due to per-worker queue overflow or pool shutdown.
 ///
 /// Mirrors Pekko v2.0.0's `org.apache.pekko.dispatch.affinity.RejectionHandler`
-/// (`AffinityPool.scala:370-372`).
+/// (`AffinityPool.scala:385-387`).
 pub trait RejectionHandler: Send + Sync {
   /// Handles a rejected `task`.
   ///

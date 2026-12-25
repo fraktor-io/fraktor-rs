@@ -13,7 +13,7 @@
 // - `AffinityPool.scala:204-208,380-396,423-462`: `execute(command)` routes
 //   deterministically via `QueueSelector` (`FairDistributionHashCache`) to one
 //   worker's bounded queue; delegates to `RejectionHandler`
-//   (`ThrowOnOverflowRejectionHandler`, `AffinityPool.scala:405-410`) when
+//   (`ThrowOnOverflowRejectionHandler`, `AffinityPool.scala:416-420`) when
 //   `poolState >= ShuttingDown` or when the selected queue is full.
 // - `AffinityPool.scala:244-253,291-293`: `shutdown()` transitions to
 //   `ShuttingDown`, rejects new tasks, drains already queued tasks, and
@@ -42,7 +42,7 @@ module std_affinity_pool_rules {
   pure def workerDrains(poolState: PoolState, queueLen: int): bool =
     poolState == Running or (poolState == ShuttingDown and queueLen > 0)
 
-  /// Whether `isShutdown` returns true (`AffinityPool.scala:255`).
+  /// Whether `isShutdown` returns true (`AffinityPool.scala:259`).
   pure def isShutdownState(poolState: PoolState): bool =
     poolState == ShutDown or poolState == Terminated
 

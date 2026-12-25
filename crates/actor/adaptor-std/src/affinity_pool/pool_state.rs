@@ -53,7 +53,7 @@ impl PoolState {
     (self as u8) < (Self::ShuttingDown as u8)
   }
 
-  /// Returns whether `isShutdown` is true (`AffinityPool.scala:255`).
+  /// Returns whether `isShutdown` is true (`AffinityPool.scala:259`).
   pub(super) const fn is_shutdown(self) -> bool {
     (self as u8) >= (Self::ShutDown as u8)
   }

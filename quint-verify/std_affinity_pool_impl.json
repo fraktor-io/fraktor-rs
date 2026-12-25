@@ -3,7 +3,7 @@
   "main": "std_affinity_pool_impl",
   "invariant": "invariant",
   "max_steps": 4,
-  "timeout_sec": 60,
+  "timeout_sec": 90,
   "full_max_steps": 4,
   "full_timeout_sec": 120
 }

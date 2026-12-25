@@ -350,19 +350,46 @@ impl RejectionHandler for CountingRejectionHandler {
   }
 }
 
+struct CountingQueueSelector {
+  calls: Arc<AtomicUsize>,
+  slot: usize,
+}
+
+impl QueueSelector for CountingQueueSelector {
+  fn select_queue(&self, _task: &Runnable, queues: usize) -> usize {
+    self.calls.fetch_add(1, Ordering::SeqCst);
+    self.slot % queues
+  }
+}
+
 #[test]
 fn factory_wires_custom_queue_selector_and_rejection_handler() {
+  let selector_calls = Arc::new(AtomicUsize::new(0));
+  let selector_calls_clone = Arc::clone(&selector_calls);
   let rejections = Arc::new(AtomicUsize::new(0));
   let rejections_clone = Arc::clone(&rejections);
-  let config = AffinityPoolConfig::new(NonZeroUsize::new(1).unwrap());
+  let config = AffinityPoolConfig::new(NonZeroUsize::new(2).unwrap());
   let factory = AffinityPoolExecutorFactory::new(config)
-    .with_queue_selector_factory(|| Arc::new(FixedQueueSelector(0)))
+    .with_queue_selector_factory(move || {
+      Arc::new(CountingQueueSelector { calls: Arc::clone(&selector_calls_clone), slot: 1 })
+    })
     .with_rejection_handler_factory(move || Arc::new(CountingRejectionHandler(Arc::clone(&rejections_clone))));
 
   let pool = factory.create("sys-custom-handlers");
+  let (tx, rx) = mpsc::channel();
+  pool
+    .execute(Runnable::new(move || {
+      let _ = tx.send(thread::current().name().unwrap_or("").to_owned());
+    }))
+    .unwrap();
+  let worker_name = rx.recv_timeout(dilated(Duration::from_secs(5))).unwrap();
+  assert!(worker_name.starts_with("sys-custom-handlers-"));
+  assert_eq!(selector_calls.load(Ordering::SeqCst), 1, "custom QueueSelector must be invoked on execute");
+
   pool.shutdown();
   let result = pool.execute(Runnable::new(|| {}));
   assert!(result.is_err());
+  assert_eq!(selector_calls.load(Ordering::SeqCst), 2);
   assert_eq!(rejections.load(Ordering::SeqCst), 1);
 }
 
