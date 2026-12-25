@@ -32,11 +32,12 @@ use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_kernel::kernel::{
   actor::{
     actor_system::coordinated_shutdown::{ActorSystemTerminateReason, CoordinatedShutdownId},
+    dispatch_settings::DispatchSettings,
     logging::{EventSink, LogEvent, LogLevel},
     setup::ActorSystemSetup,
     supervision::ActorError,
   },
-  dispatch::{Dispatchers, Throughput, DEFAULT_DISPATCHER_ID},
+  dispatch::{Dispatchers, Throughput, DEFAULT_DISPATCHER_ID, INTERNAL_DISPATCHER_ID},
 };
 use fraktor_actor_port::{DispatcherExecutor, DispatcherExecutorFactory};
 use fraktor_actor_typed::{
@@ -224,13 +225,17 @@ impl DispatcherExecutorFactory for OneThreadFactory {
 }
 
 /// The guardian tells an actor below `/system` its last words and stops in the
-/// same message. `/system` takes the end of `/user` as a message
-/// (`ActorRefProvider.scala:346`), behind the run of that actor. So the actor
-/// hears them if one thread does it all.
+/// same message. `/system` runs on `pekko.actor.internal-dispatcher`
+/// (`ActorRefProvider.scala:599`) and takes the end of `/user` as a message
+/// (`ActorRefProvider.scala:346`), behind the run of that actor when one thread
+/// runs both the default and internal dispatchers.
 #[test]
 fn an_actor_of_system_hears_the_last_words_of_a_guardian_that_stops() {
   let one = Arc::new(OneThreadFactory(executors()));
-  let one_thread = setup(Dispatchers::with_defaults().with_executor(DEFAULT_DISPATCHER_ID, one, Throughput::new(5)));
+  let mut internal_is_default = DispatchSettings::new();
+  internal_is_default.alias_dispatcher(INTERNAL_DISPATCHER_ID, DEFAULT_DISPATCHER_ID);
+  let one_thread = setup(Dispatchers::with_defaults().with_executor(DEFAULT_DISPATCHER_ID, one, Throughput::new(5)))
+    .with_setup(internal_is_default);
   let ways = [("by hand", ActorSystemSetup::empty()), ("on one thread", one_thread)];
   let limit = TestKitSettings::new().dilated(Duration::from_secs(10));
   for (how, setup) in ways {
