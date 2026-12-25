@@ -334,6 +334,20 @@ module local_snapshot_store_load {
     resetLoad,
   }
 
+  // `step` with extra guards only, so every walk is also a walk of `step`. Few files and deletions
+  // only during a load make re-listings frequent, which random walks of `step` almost never reach.
+  action relistStep = any {
+    all {
+      phase == "relisting" or (phase == "idle" and matchingSeqs(files).length() < 2),
+      any { writeValid, writeDamaged },
+    },
+    all { phase == "listed", deleteSnapshot },
+    listMatching,
+    relistMatching,
+    attemptNext,
+    resetLoad,
+  }
+
   val candidatesWithinBound =
     candidates.length() <= MAX_LOAD_ATTEMPTS and isStrictlyIncreasing(candidates)
 
