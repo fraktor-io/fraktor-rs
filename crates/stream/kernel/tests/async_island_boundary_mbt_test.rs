@@ -245,7 +245,10 @@ impl Harness {
       },
       | Action::ShutdownMaterializer => self.materializer.shutdown(),
       | Action::AttemptMaterializeAfterShutdown => {
-        self.mat_rejected = self.materializer.materialize_traversal(&Traversal::empty()).is_err();
+        let error =
+          self.materializer.materialize_traversal(&Traversal::empty()).expect_err("a materializer that shut down");
+        assert!(error.to_string().contains("shut down"), "{error}");
+        self.mat_rejected = true;
       },
       | Action::DetacherReceiveElem => self.detacher.receive_elem(42),
       | Action::DetacherUpstreamComplete => self.detacher.on_upstream_complete_standalone(),

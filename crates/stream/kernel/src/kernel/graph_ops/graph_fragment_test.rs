@@ -24,7 +24,7 @@ use crate::kernel::{
   stage::{CancellationStrategy, CreateContext, InHandler, MaterializationEnv, OutHandler, StageContext, StageLogic},
   supervision::SupervisionDecider,
   sync::{Arc, LockCell},
-  traversal::NotUsed,
+  traversal::{MaterializedTraversal, NotUsed},
 };
 
 struct ObservingStage {
@@ -292,8 +292,10 @@ fn closed_graph_precedence_orders_defaults_inherited_and_stage_attributes() {
     .with_attributes(Attributes::name("stage"));
   let ((), mat) = frag.add_to(&mut b).unwrap();
   let closed = b.build(mat).unwrap().named("closed").add_attributes(Attributes::dispatcher("closed-disp"));
+  let run =
+    MaterializedTraversal::run(closed.traversal(), closed.attributes(), closed.root_attributes(), &env, None).unwrap();
   assert_eq!(
-    closed.resolved_island_attributes(0).get::<DispatcherAttribute>().map(DispatcherAttribute::dispatcher),
+    run.islands[0].attributes.get::<DispatcherAttribute>().map(DispatcherAttribute::dispatcher),
     Some("closed-disp"),
   );
   let _ = closed.materialize(&env).unwrap();

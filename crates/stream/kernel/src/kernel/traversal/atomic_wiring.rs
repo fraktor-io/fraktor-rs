@@ -14,23 +14,15 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Wire between an outlet and an inlet of a [`GraphDsl`](super::GraphDsl).
+//! Place of one atomic module in the islands of its traversal.
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct GraphEdge {
-  pub(crate) from_stage: usize,
-  pub(crate) from_port: usize,
-  pub(crate) to_stage: usize,
-  pub(crate) to_port: usize,
-}
+use alloc::vec::Vec;
 
-impl GraphEdge {
-  pub(crate) const fn offset(self, by: usize) -> Self {
-    Self {
-      from_stage: self.from_stage + by,
-      from_port: self.from_port,
-      to_stage: self.to_stage + by,
-      to_port: self.to_port,
-    }
-  }
+/// The island of an atomic module, its index among the logics of that island, and the ids of the
+/// connections of its ports.
+pub(crate) struct AtomicWiring {
+  pub(crate) island: usize,
+  pub(crate) stage_id: usize,
+  pub(crate) in_connections: Vec<usize>,
+  pub(crate) out_connections: Vec<usize>,
 }

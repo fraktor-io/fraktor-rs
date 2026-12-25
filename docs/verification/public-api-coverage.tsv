@@ -6592,11 +6592,11 @@ pub fn fraktor_stream_kernel::kernel::traversal::TraversalBuilder::add_keep_left
 pub fn fraktor_stream_kernel::kernel::traversal::TraversalBuilder::add_keep_none(&mut self)	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::traversal::TraversalBuilder::add_keep_right(&mut self)	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::traversal::TraversalBuilder::add_mat_compose(&mut self, keep: KeepKind)	gap-stream-runtime
-pub fn fraktor_stream_kernel::kernel::traversal::TraversalBuilder::atomic(module_id: usize, inlets: usize, outlets: usize, factory: impl Fn(&Attributes) -> Result<MatValue, StreamError> + Send + Sync + 'static) -> Self	gap-stream-runtime
+pub fn fraktor_stream_kernel::kernel::traversal::TraversalBuilder::atomic(module_id: usize, inlets: usize, outlets: usize, factory: impl Fn(Vec<usize>, Vec<usize>, &CreateContext<'_>) -> Result<(StageLogic, MatValue), StreamError> + Send + Sync + 'static) -> Self	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::traversal::TraversalBuilder::build_traversal(&self) -> Result<Traversal, StreamError>	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::traversal::TraversalBuilder::complete(&mut self) -> Result<(), StreamError>	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::traversal::TraversalBuilder::import_steps(&mut self, mut other: Self)	gap-stream-runtime
-pub fn fraktor_stream_kernel::kernel::traversal::TraversalBuilder::push_atomic(&mut self, module_id: usize, inlets: usize, outlets: usize, factory: impl Fn(&Attributes) -> Result<MatValue, StreamError> + Send + Sync + 'static)	gap-stream-runtime
+pub fn fraktor_stream_kernel::kernel::traversal::TraversalBuilder::push_atomic(&mut self, module_id: usize, inlets: usize, outlets: usize, factory: impl Fn(Vec<usize>, Vec<usize>, &CreateContext<'_>) -> Result<(StageLogic, MatValue), StreamError> + Send + Sync + 'static)	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::traversal::TraversalBuilder::rewire_first_to(&mut self, offset: isize) -> Result<(), StreamError>	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::traversal::TraversalBuilder::set_attributes(&mut self, attributes: Attributes)	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::traversal::TraversalBuilder::transform_mat(&mut self, transform: impl Fn(MatValue) -> Result<MatValue, StreamError> + Send + Sync + 'static)	gap-stream-runtime

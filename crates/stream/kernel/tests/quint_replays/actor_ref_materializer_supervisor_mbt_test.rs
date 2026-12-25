@@ -45,6 +45,8 @@ use fraktor_stream_kernel::kernel::{
   error::StreamError,
   materializer::StreamMaterializer,
   operators::OverflowStrategy,
+  shape::InletId,
+  stage::{callback::AsyncCallback, InHandler, OutHandler, StageContext, StageLogic},
   stage_actor::StreamSupervisor,
   traversal::{MatValue, TraversalBuilder},
 };
@@ -177,12 +179,7 @@ impl Actor for Interpreter {
   }
 
   fn post_stop(&mut self) -> Result<(), ActorError> {
-    if !self.held.load(Ordering::SeqCst) {
-      return Ok(());
-    }
-    self.entered.send(()).expect("the replay waits for the interpreter's postStop");
-    let resume = self.resume.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    resume.recv_timeout(dilated(Duration::from_secs(3))).expect("the replay lets the interpreter finish");
+    wait_while_held(&self.held, &self.entered, &self.resume);
     Ok(())
   }
 }
@@ -200,7 +197,51 @@ impl Drop for CallerStage {
   }
 }
 
-type Stage = Box<dyn Send>;
+/// The sink end of the traversal: it cancels on command, and its `postStop` waits while the replay holds it.
+struct StreamEnd {
+  held: Arc<AtomicBool>,
+  entered: Sender<()>,
+  resume: Arc<Mutex<Receiver<()>>>,
+  cancel: Arc<Mutex<Option<AsyncCallback<()>>>>,
+}
+
+impl StreamEnd {
+  fn logic(&self, inlets: Vec<usize>, outlets: Vec<usize>) -> StageLogic {
+    let mut logic = StageLogic::new(inlets, outlets);
+    logic.set_in_handler(0, Box::new(Ignore));
+    let (held, entered, resume) = (self.held.clone(), self.entered.clone(), self.resume.clone());
+    logic.set_post_stop(move || wait_while_held(&held, &entered, &resume));
+    let cancel = logic.async_callback(|cx, ()| {
+      cx.cancel(InletId::new(0), None);
+      Ok(())
+    });
+    *self.cancel.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(cancel);
+    logic
+  }
+}
+
+struct Ignore;
+
+impl InHandler for Ignore {
+  fn on_push(&mut self, _: &mut StageContext<'_>) -> Result<(), StreamError> {
+    Ok(())
+  }
+}
+
+impl OutHandler for Ignore {
+  fn on_pull(&mut self, _: &mut StageContext<'_>) -> Result<(), StreamError> {
+    Ok(())
+  }
+}
+
+fn wait_while_held(held: &AtomicBool, entered: &Sender<()>, resume: &Mutex<Receiver<()>>) {
+  if !held.load(Ordering::SeqCst) {
+    return;
+  }
+  entered.send(()).expect("the replay waits for the interpreter's postStop");
+  let resume = resume.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+  resume.recv_timeout(dilated(Duration::from_secs(3))).expect("the replay lets the interpreter finish");
+}
 
 struct PendingTraversal {
   resume: Sender<()>,
@@ -221,7 +262,8 @@ struct World {
   stop_requested: bool,
   materialization: &'static str,
   registered: Vec<ActorRef>,
-  stage: Option<Stage>,
+  stage_held: Arc<AtomicBool>,
+  end: Arc<StreamEnd>,
   pending_traversal: Option<PendingTraversal>,
 }
 
@@ -234,6 +276,12 @@ impl World {
     let resume = Arc::new(Mutex::new(resume));
     let interpreter_held = Arc::new(AtomicBool::new(false));
     let held = interpreter_held.clone();
+    let end = Arc::new(StreamEnd {
+      held: Arc::new(AtomicBool::new(false)),
+      entered: entered.clone(),
+      resume: resume.clone(),
+      cancel: Arc::default(),
+    });
     owner
       .downgrade()
       .try_spawn_child(
@@ -259,7 +307,8 @@ impl World {
       stop_requested: false,
       materialization: "Pending",
       registered: Vec::new(),
-      stage: None,
+      stage_held: end.held.clone(),
+      end,
       pending_traversal: None,
     }
   }
@@ -268,14 +317,15 @@ impl World {
     path: Path,
     supervisor: &StreamSupervisor,
     caller: &WeakActorSystem,
+    outlet: usize,
     attributes: &Attributes,
-  ) -> Result<(Stage, ActorRef), StreamError> {
+  ) -> Result<(StageLogic, ActorRef), StreamError> {
     match path {
       | Path::Source => {
         let (logic, reference) =
           ActorRefSource::<i32>::new(CompletionMatcher::empty(), FailureMatcher::empty(), 2, OverflowStrategy::Fail)
-            .try_create_logic(0, attributes, supervisor)?;
-        Ok((Box::new(logic) as Stage, reference))
+            .try_create_logic(outlet, attributes, supervisor)?;
+        Ok((logic, reference))
       },
       | Path::Backpressure => {
         let (logic, reference) = ActorRefBackpressureSource::<i32>::new(
@@ -284,8 +334,8 @@ impl World {
           CompletionMatcher::empty(),
           FailureMatcher::empty(),
         )
-        .create_logic(0, attributes, supervisor)?;
-        Ok((Box::new(logic) as Stage, reference))
+        .create_logic(outlet, attributes, supervisor)?;
+        Ok((logic, reference))
       },
       | Path::Caller => {
         let parent = supervisor.actor_ref().clone();
@@ -293,7 +343,11 @@ impl World {
           .try_add_function_ref(&parent, "caller", |_, _| {})
           .ok_or_else(|| StreamError::from_message("the supervisor refused the caller's registration"))?;
         let actor = reference.as_actor_ref();
-        Ok((Box::new(CallerStage { caller: caller.clone(), parent, reference }) as Stage, actor))
+        let stage = CallerStage { caller: caller.clone(), parent, reference };
+        let mut logic = StageLogic::new(Vec::new(), vec![outlet]);
+        logic.set_out_handler(0, Box::new(Ignore));
+        logic.set_post_stop(move || drop(stage));
+        Ok((logic, actor))
       },
     }
   }
@@ -308,17 +362,21 @@ impl World {
     let resume_rx = Mutex::new(resume_rx);
     let factory_ran = Arc::new(AtomicBool::new(false));
     let ran = factory_ran.clone();
+    let end = self.end.clone();
 
     let handle = thread::spawn(move || {
-      let mut builder = TraversalBuilder::atomic(1, 0, 0, move |attributes| {
+      // The end comes first: its `postStop` runs before the source's, so a held one keeps the reference.
+      let mut builder = TraversalBuilder::new(1);
+      builder.push_atomic(1, 1, 0, move |ins, outs, _| Ok((end.logic(ins, outs), MatValue::not_used())));
+      builder.push_atomic(2, 0, 1, move |_, outs, cx| {
         ran.store(true, Ordering::SeqCst);
-        let registered = Self::register_on(path, &supervisor, &caller, attributes);
+        let registered = Self::register_on(path, &supervisor, &caller, outs[0], cx.inherited());
         match registered {
           | Ok((stage, reference)) => {
             let _sent = entered_tx.send(Some(reference));
             let rx = resume_rx.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
             let _resumed = rx.recv_timeout(dilated(Duration::from_secs(5)));
-            Ok(MatValue::new(stage))
+            Ok((stage, MatValue::not_used()))
           },
           | Err(err) => {
             let _sent = entered_tx.send(None);
@@ -328,6 +386,8 @@ impl World {
           },
         }
       });
+      builder.wire_out(0, 0)?;
+      builder.add_keep_left();
       builder.complete()?;
       let traversal = builder.build_traversal()?;
       materializer.materialize_traversal(&traversal)
@@ -347,9 +407,9 @@ impl World {
       | Err(_) => {
         assert!(!factory_ran.load(Ordering::SeqCst), "factory ran without notifying harness");
         let res = handle.join().expect("traversal thread");
-        assert!(res.is_err(), "traversal finished without running its factory");
-        let direct = Self::register_on(self.path, &self.supervisor, &self.caller.downgrade(), &Attributes::none());
-        assert!(direct.is_err(), "direct registration after stopped supervisor must also fail");
+        let Err(error) = res else { panic!("traversal finished without running its factory") };
+        let direct = Self::register_on(self.path, &self.supervisor, &self.caller.downgrade(), 0, &Attributes::none());
+        assert!(direct.is_err(), "the traversal failed before its factory with a running supervisor: {error}");
         self.materialization = "Rejected";
       },
     }
@@ -360,21 +420,16 @@ impl World {
     let _sent = pending.resume.send(());
     let result = pending.handle.join().expect("traversal thread");
     match result {
-      | Ok(value) => {
-        let stage = value.downcast::<Stage>().expect("traversal returned Stage");
-        self.stage = Some(stage);
-        self.materialization = "Finished";
-      },
-      | Err(_) => {
-        self.materialization = "Rejected";
-      },
+      | Ok(_) => self.materialization = "Finished",
+      | Err(_) => self.materialization = "Rejected",
     }
   }
 
   fn begin_stop(&mut self) {
     let mut owner = self.owner.take().expect("supervisor is already stopping");
     let actor = self.supervisor.actor_ref().clone();
-    self.interpreter_held.store(true, Ordering::SeqCst);
+    let held = if self.materialization == "Finished" { &self.stage_held } else { &self.interpreter_held };
+    held.store(true, Ordering::SeqCst);
     self.stopping = Some(thread::spawn(move || {
       owner.stop(&actor);
       owner.run_until_idle();
@@ -417,7 +472,9 @@ impl World {
   }
 
   fn release_stage(&mut self) {
-    drop(self.stage.take().expect("releaseStage without a finished stage"));
+    let cancel = self.end.cancel.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).take();
+    cancel.expect("releaseStage without a finished stage").invoke(());
+    self.owner.as_mut().expect("owner system").run_until_idle();
     self.materialization = "Released";
   }
 
@@ -447,7 +504,6 @@ impl Drop for World {
       let _sent = pending.resume.send(());
       let _res = pending.handle.join();
     }
-    drop(self.stage.take());
     self.join_stop();
     if let Some(owner) = self.owner.as_mut() {
       if !owner.is_terminated() {

@@ -14,56 +14,51 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! One stage blueprint added to a [`GraphDsl`](super::GraphDsl), waiting for materialization.
+//! Ports of one stage of a [`GraphDsl`](super::GraphDsl).
 
-use alloc::{boxed::Box, vec, vec::Vec};
-use core::any::type_name;
+use alloc::{vec, vec::Vec};
 
-use fraktor_stream_kernel_domain::graph_ops::PortSlot;
+use fraktor_stream_kernel_domain::graph_ops::{MatOwnerCheck, PortSlot};
 
-use super::{mat_op::AnyMat, GraphStage, StageRef};
-use crate::kernel::{
-  attributes::Attributes,
-  error::StreamError,
-  stage::{CreateContext, MaterializationEnv, StageLogic},
-  sync::Arc,
-};
-
-type BoxedNodeFactory =
-  Box<dyn Fn(Vec<usize>, Vec<usize>, &CreateContext<'_>) -> Result<(StageLogic, AnyMat), StreamError> + Send + Sync>;
-type NodeFactory =
-  Arc<dyn Fn(Vec<usize>, Vec<usize>, &CreateContext<'_>) -> Result<(StageLogic, AnyMat), StreamError> + Send + Sync>;
-
+/// The wiring state of the ports of a stage, and the slots of its first inlet and first outlet in the
+/// traversal of the builder.
 #[derive(Clone)]
 pub(crate) struct StageNode {
-  factory: NodeFactory,
   inlets: Vec<PortSlot>,
   outlets: Vec<PortSlot>,
-  attributes: Attributes,
-  island_id: usize,
+  first_in_slot: usize,
+  first_out_slot: usize,
 }
 
 impl StageNode {
-  pub(crate) fn from_stage_ref<G: GraphStage>(stage: StageRef<G>, attributes: Attributes, island_id: usize) -> Self {
-    let inlets = vec![PortSlot::new(); stage.inlet_count()];
-    let outlets = vec![PortSlot::new(); stage.outlet_count()];
-    let factory_fn: BoxedNodeFactory = Box::new(move |ins, outs, cx| {
-      let (mut logic, mat) = stage.create_logic_and_materialized_value(ins, outs, cx)?;
-      logic.complete_with(type_name::<G>(), cx.inherited());
-      Ok((logic, Box::new(mat) as AnyMat))
-    });
-    let factory: NodeFactory = Arc::from(factory_fn);
-    Self { factory, inlets, outlets, attributes, island_id }
+  pub(crate) fn new(inlets: usize, outlets: usize, first_in_slot: usize, first_out_slot: usize) -> Self {
+    Self {
+      inlets: vec![PortSlot::new(); inlets],
+      outlets: vec![PortSlot::new(); outlets],
+      first_in_slot,
+      first_out_slot,
+    }
   }
 
-  pub(crate) const fn island_id(&self) -> usize {
-    self.island_id
+  /// The same stage embedded behind `in_slots` inlets and `out_slots` outlets, with its open ports
+  /// hidden, or `None` when a slot overflows.
+  pub(crate) fn embedded(&self, in_slots: usize, out_slots: usize) -> Option<Self> {
+    let conceal =
+      |slots: &[PortSlot]| slots.iter().map(|slot| PortSlot { wired: slot.wired, exposed: false }).collect();
+    Some(Self {
+      inlets: conceal(&self.inlets),
+      outlets: conceal(&self.outlets),
+      first_in_slot: MatOwnerCheck::reindex(self.first_in_slot, in_slots)?,
+      first_out_slot: MatOwnerCheck::reindex(self.first_out_slot, out_slots)?,
+    })
   }
-  pub(crate) fn set_island_id(&mut self, island_id: usize) {
-    self.island_id = island_id;
+
+  pub(crate) const fn in_slot(&self, port: usize) -> usize {
+    self.first_in_slot + port
   }
-  pub(crate) const fn attributes(&self) -> &Attributes {
-    &self.attributes
+
+  pub(crate) const fn out_slot(&self, port: usize) -> usize {
+    self.first_out_slot + port
   }
 
   pub(crate) fn inlet_slot(&self, port: usize) -> PortSlot {
@@ -92,32 +87,5 @@ impl StageNode {
 
   pub(crate) fn all_settled(&self) -> bool {
     self.inlets.iter().chain(self.outlets.iter()).all(|slot| slot.is_settled())
-  }
-
-  pub(crate) fn conceal_ports(&mut self) {
-    for slot in self.inlets.iter_mut().chain(self.outlets.iter_mut()) {
-      *slot = PortSlot { wired: slot.wired, exposed: false };
-    }
-  }
-
-  pub(crate) fn prepend_attributes(&mut self, inherited: &Attributes) {
-    self.attributes = inherited.and(&self.attributes);
-  }
-
-  pub(crate) fn create_logic_and_materialized_value(
-    &self,
-    in_connections: Vec<usize>,
-    out_connections: Vec<usize>,
-    inherited: &Attributes,
-    env: &MaterializationEnv,
-    stage_id: usize,
-  ) -> Result<(StageLogic, AnyMat), StreamError> {
-    // Layers stack least specific first: materializer defaults, then the inherited subgraph and
-    // closed-graph attributes, then the stage's own. `Attributes::get` resolves the stacked list
-    // through the proven most-specific lookup, so the stage's own attributes win.
-    let defaults = env.defaults().map_or_else(Attributes::none, Clone::clone);
-    let effective = defaults.and(inherited).and(&self.attributes);
-    let cx = CreateContext::new(&effective, env).with_stage_id(stage_id);
-    (self.factory)(in_connections, out_connections, &cx)
   }
 }

@@ -53,25 +53,55 @@ use fraktor_stream_kernel::kernel::{
   error::StreamError,
   materializer::StreamMaterializer,
   operators::OverflowStrategy,
-  stage::StageLogic,
+  shape::InletId,
+  stage::{InHandler, StageContext, StageLogic},
   stage_actor::StreamSupervisor,
-  traversal::{MatValue, TraversalBuilder},
+  traversal::{MatValue, Traversal, TraversalBuilder},
 };
 
 use support::{ActorProbe, TestSystem, TestTime};
 
 fn create_source(
   backpressure: bool,
+  outlet: usize,
   attributes: &Attributes,
   supervisor: &StreamSupervisor,
 ) -> Result<(StageLogic, ActorRef), StreamError> {
   if backpressure {
     ActorRefBackpressureSource::<i32>::new(None, Message::new(42), CompletionMatcher::empty(), FailureMatcher::empty())
-      .create_logic(0, attributes, supervisor)
+      .create_logic(outlet, attributes, supervisor)
   } else {
     ActorRefSource::<i32>::new(CompletionMatcher::empty(), FailureMatcher::empty(), 2, OverflowStrategy::Fail)
-      .try_create_logic(0, attributes, supervisor)
+      .try_create_logic(outlet, attributes, supervisor)
   }
+}
+
+struct Ignore;
+
+impl InHandler for Ignore {
+  fn on_push(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
+    cx.grab::<i32>(InletId::new(0))?;
+    cx.pull(InletId::new(0)).map_err(StreamError::from_protocol)
+  }
+}
+
+/// A traversal whose first module is `source`, wired to a sink, with the materialized value of the source.
+fn closed(
+  source: impl Fn(usize, &Attributes) -> Result<(StageLogic, ActorRef), StreamError> + Send + Sync + 'static,
+) -> Traversal {
+  let mut builder = TraversalBuilder::atomic(1, 0, 1, move |_, outs, cx| {
+    source(outs[0], cx.inherited()).map(|(logic, reference)| (logic, MatValue::new(reference)))
+  });
+  builder.push_atomic(2, 1, 0, |ins, outs, _| {
+    let mut logic = StageLogic::new(ins, outs);
+    logic.set_in_handler(0, Box::new(Ignore));
+    logic.set_pre_start(|cx| cx.pull(InletId::new(0)).map_err(StreamError::from_protocol));
+    Ok((logic, MatValue::not_used()))
+  });
+  builder.wire_out(0, 0).unwrap();
+  builder.add_keep_left();
+  builder.complete().unwrap();
+  builder.build_traversal().unwrap()
 }
 
 #[test]
@@ -88,17 +118,16 @@ fn stop_first_refuses_registration_for_both_sources() {
     let attempts = Arc::new(AtomicUsize::new(0));
     let records = registered.clone();
     let entered = attempts.clone();
-    let mut builder = TraversalBuilder::atomic(1, 0, 0, move |attributes| {
+    let traversal = closed(move |outlet, attributes| {
       entered.fetch_add(1, Ordering::SeqCst);
-      let result = create_source(backpressure, attributes, &supervisor)?;
+      let result = create_source(backpressure, outlet, attributes, &supervisor)?;
       records.fetch_add(1, Ordering::SeqCst);
-      Ok(MatValue::new(result))
+      Ok(result)
     });
-    builder.complete().unwrap();
-    let traversal = builder.build_traversal().unwrap();
 
-    // An independent materializer must still reject through the real registration.
-    let result = StreamMaterializer::defaults().materialize_traversal(&traversal);
+    // A materializer whose own supervisor runs must still reject through the real registration.
+    let (_running, independent) = TestSystem::start("IndependentMaterializer");
+    let result = StreamMaterializer::defaults().with_supervisor(&independent).materialize_traversal(&traversal);
     assert_eq!(attempts.load(Ordering::SeqCst), 1);
     assert_eq!(registered.load(Ordering::SeqCst), 0);
     let error = result.expect_err("the stopped owner cannot register a stage");
@@ -113,18 +142,13 @@ fn registration_first_reclaims_once_at_supervisor_stop_for_both_sources() {
     let mut stopped = ActorProbe::new(&mut system);
     let actor = supervisor.actor_ref().clone();
     let bound = StreamMaterializer::defaults().with_supervisor(&supervisor);
-    let mut builder = TraversalBuilder::atomic(1, 0, 0, move |attributes| {
-      create_source(backpressure, attributes, &supervisor).map(MatValue::new)
-    });
-    builder.complete().unwrap();
-    let result = bound.materialize_traversal(&builder.build_traversal().unwrap()).unwrap();
-    let (logic, reference) = result.downcast::<(StageLogic, ActorRef)>().unwrap();
+    let traversal = closed(move |outlet, attributes| create_source(backpressure, outlet, attributes, &supervisor));
+    let reference = bound.materialize_traversal(&traversal).unwrap().downcast::<ActorRef>().unwrap();
     stopped.watch(&reference);
     assert!(!reference.is_terminated());
     system.stop(&actor);
     stopped.expect_terminated(&reference);
     assert!(reference.is_terminated());
-    drop(logic);
     stopped.expect_no_message(Duration::ZERO);
   }
 }
@@ -144,16 +168,15 @@ fn real_stop_during_materialize_returns_error_and_reclaims_for_both_sources() {
     let supervisor_stopped = Mutex::new(supervisor_stopped);
     let observed = Arc::new(Mutex::new(None::<ActorRef>));
     let captured = observed.clone();
-    let mut builder = TraversalBuilder::atomic(1, 0, 0, move |attributes| {
-      let (logic, reference) = create_source(backpressure, attributes, &supervisor)?;
+    let traversal = closed(move |outlet, attributes| {
+      let (logic, reference) = create_source(backpressure, outlet, attributes, &supervisor)?;
       weak.watch(&watcher, &reference);
       *captured.lock().unwrap() = Some(reference.clone());
       system.lock().unwrap().stop(&actor);
       supervisor_stopped.lock().unwrap().expect_terminated(&actor);
-      Ok(MatValue::new((logic, reference)))
+      Ok((logic, reference))
     });
-    builder.complete().unwrap();
-    let failure = bound.materialize_traversal(&builder.build_traversal().unwrap()).expect_err("the supervisor stopped");
+    let failure = bound.materialize_traversal(&traversal).expect_err("the supervisor stopped");
     assert!(failure.to_string().contains("Materializer shut down during materialization"));
     let registered = observed.lock().unwrap().clone().expect("the stage registered");
     ref_stopped.expect_terminated(&registered);

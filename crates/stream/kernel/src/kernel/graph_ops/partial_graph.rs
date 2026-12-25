@@ -17,29 +17,25 @@
 //! Reusable partial graph with typed open shape and deferred materialized value
 //! (`GraphDSL.create` returning a non-closed shape).
 
-use alloc::{boxed::Box, string::String, vec::Vec};
+use alloc::{string::String, vec::Vec};
 use core::marker::PhantomData;
 
 use fraktor_stream_kernel_domain::graph_ops::GraphWiringError;
 
-use super::{
-  graph_edge::GraphEdge,
-  mat_op::{AnyMat, BoxedMapMatFn, MapMatFn, MatOp},
-  stage_node::StageNode,
-  GraphDsl, Mat,
+use super::{stage_node::StageNode, GraphDsl, Mat};
+use crate::kernel::{
+  attributes::Attributes,
+  error::StreamError,
+  shape::Shape,
+  traversal::{MatValue, TraversalBuilder},
 };
-use crate::kernel::{attributes::Attributes, error::StreamError, shape::Shape, sync::Arc};
 
 /// A finalized reusable graph blueprint with typed open ports `S` and deferred materialized value
 /// `M`.
 pub struct PartialGraph<S, M> {
   pub(crate) nodes: Vec<StageNode>,
-  pub(crate) edges: Vec<GraphEdge>,
-  pub(crate) ops: Vec<MatOp>,
-  pub(crate) slot_count: usize,
-  pub(crate) root_slot: usize,
-  pub(crate) island_count: usize,
-  pub(crate) island_attributes: Vec<Attributes>,
+  /// Pushes the materialized value of this graph as the only one.
+  pub(crate) traversal: TraversalBuilder,
   pub(crate) shape: S,
   pub(crate) attributes: Attributes,
   _mat: PhantomData<fn(M) -> M>,
@@ -49,12 +45,7 @@ impl<S: Shape, M> Clone for PartialGraph<S, M> {
   fn clone(&self) -> Self {
     Self {
       nodes: self.nodes.clone(),
-      edges: self.edges.clone(),
-      ops: self.ops.clone(),
-      slot_count: self.slot_count,
-      root_slot: self.root_slot,
-      island_count: self.island_count,
-      island_attributes: self.island_attributes.clone(),
+      traversal: self.traversal.clone(),
       shape: self.shape.reindex(0),
       attributes: self.attributes.clone(),
       _mat: PhantomData,
@@ -63,28 +54,8 @@ impl<S: Shape, M> Clone for PartialGraph<S, M> {
 }
 
 impl<S: Shape, M: Send + 'static> PartialGraph<S, M> {
-  pub(crate) fn new(
-    nodes: Vec<StageNode>,
-    edges: Vec<GraphEdge>,
-    ops: Vec<MatOp>,
-    slot_count: usize,
-    root_slot: usize,
-    island_attributes: Vec<Attributes>,
-    shape: S,
-  ) -> Self {
-    let island_count = island_attributes.len();
-    Self {
-      nodes,
-      edges,
-      ops,
-      slot_count,
-      root_slot,
-      island_count,
-      island_attributes,
-      shape,
-      attributes: Attributes::none(),
-      _mat: PhantomData,
-    }
+  pub(crate) const fn new(nodes: Vec<StageNode>, traversal: TraversalBuilder, shape: S) -> Self {
+    Self { nodes, traversal, shape, attributes: Attributes::none(), _mat: PhantomData }
   }
 
   /// Runs `block` once to construct an immutable, reusable [`PartialGraph`].
@@ -155,12 +126,7 @@ impl<S: Shape, M: Send + 'static> PartialGraph<S, M> {
   pub(crate) fn map_shape<T: Shape>(self, f: impl FnOnce(S) -> T) -> PartialGraph<T, M> {
     PartialGraph {
       nodes: self.nodes,
-      edges: self.edges,
-      ops: self.ops,
-      slot_count: self.slot_count,
-      root_slot: self.root_slot,
-      island_count: self.island_count,
-      island_attributes: self.island_attributes,
+      traversal: self.traversal,
       shape: f(self.shape),
       attributes: self.attributes,
       _mat: PhantomData,
@@ -173,25 +139,15 @@ impl<S: Shape, M: Send + 'static> PartialGraph<S, M> {
     mut self,
     f: impl Fn(M) -> N + Send + Sync + 'static,
   ) -> PartialGraph<S, N> {
-    let from = self.root_slot;
-    let to = self.slot_count;
-    self.slot_count += 1;
-    let map_fn: BoxedMapMatFn = Box::new(move |val| {
-      let typed = *val.downcast::<M>().map_err(|_| {
+    self.traversal.transform_mat(move |value| {
+      let typed = value.downcast::<M>().map_err(|_| {
         StreamError::from_message("materialized value type mismatch in PartialGraph::map_materialized_value")
       })?;
-      Ok(Box::new(f(typed)) as AnyMat)
+      Ok(MatValue::new(f(typed)))
     });
-    let f_arc: MapMatFn = Arc::from(map_fn);
-    self.ops.push(MatOp::Map { from, to, f: f_arc });
     PartialGraph {
       nodes: self.nodes,
-      edges: self.edges,
-      ops: self.ops,
-      slot_count: self.slot_count,
-      root_slot: to,
-      island_count: self.island_count,
-      island_attributes: self.island_attributes,
+      traversal: self.traversal,
       shape: self.shape,
       attributes: self.attributes,
       _mat: PhantomData,

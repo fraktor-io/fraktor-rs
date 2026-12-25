@@ -41,8 +41,8 @@ scenarios:
     - crates/stream/kernel/tests/attributes_resolution_mbt_test.rs::attributes_resolution_runs_replay
     - crates/stream/testkit/tests/attributes_spec.rs::most_specific_and_least_specific_lookup_order
     - crates/stream/testkit/tests/from_materialization_spec.rs::flow_from_materializer_inner_attributes_override_outer_and_propagates_failure
-    - crates/stream/testkit/tests/materializer_with_attributes_spec.rs::materializer_with_attributes_applies_default_attributes_to_streams
-    - crates/stream/testkit/tests/flow_section_spec.rs::nested_sections_isolate_dispatcher_and_name_scopes
+    - crates/stream/bundle/tests/materializer_with_attributes_spec.rs::materializer_with_attributes_applies_default_attributes_to_streams
+    - crates/stream/bundle/tests/flow_section_spec.rs::nested_sections_isolate_dispatcher_and_name_scopes
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/Attributes.scala:55
     - stream/src/main/scala/org/apache/pekko/stream/Attributes.scala:126-226

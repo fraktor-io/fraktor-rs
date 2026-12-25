@@ -91,7 +91,7 @@ scenarios:
     rust_tests:
     - crates/stream/kernel/tests/async_island_boundary_mbt_test.rs::async_island_boundary_runs_replay
     - crates/stream/testkit/tests/actor_graph_interpreter_spec.rs::abrupt_post_stop_aborts_both_active_and_uninitialized_shells
-    - crates/stream/testkit/tests/actor_materializer_spec.rs::reject_materialization_after_shutdown
+    - crates/stream/bundle/tests/actor_materializer_spec.rs::reject_materialization_after_shutdown
     - crates/stream/testkit/tests/flow_detacher_spec.rs::detacher_holds_last_element_across_upstream_completion_until_pulled
     - crates/stream/bundle/tests/materializer_state_spec.rs::snapshot_a_running_stream
     - crates/stream/bundle/tests/materializer_state_spec.rs::snapshot_a_running_stream_on_the_default_system_materializer

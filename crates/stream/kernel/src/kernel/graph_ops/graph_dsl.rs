@@ -16,7 +16,8 @@
 
 //! GraphDSL builder (`Graph.scala:1683-1980`).
 
-use alloc::{boxed::Box, vec, vec::Vec};
+use alloc::vec::Vec;
+use core::any::type_name;
 
 use fraktor_stream_kernel_domain::graph_ops::{
   FreePortSearch, GraphBuildStatus, GraphWiringError, MatOwnerCheck, PortBounds, PortSlot,
@@ -24,31 +25,26 @@ use fraktor_stream_kernel_domain::graph_ops::{
 use portable_atomic::{AtomicUsize, Ordering};
 
 use super::{
-  graph_edge::GraphEdge,
-  mat_op::{AnyMat, BoxedCombineMatFn, BoxedMapMatFn, CombineMatFn, MapMatFn, MatOp},
-  stage_node::StageNode,
-  ClosedGraph, Detacher, GraphStage, Mat, PartialGraph, PortOps, ReversePortOps, StageRef,
+  mat_slots::MatSlots, stage_node::StageNode, ClosedGraph, Detacher, GraphStage, Mat, PartialGraph, PortOps,
+  ReversePortOps, StageRef,
 };
 use crate::kernel::{
-  attributes::{AsyncBoundaryAttribute, Attributes},
+  attributes::Attributes,
   error::StreamError,
   shape::{Inlet, Outlet, Shape, UniformFanInShape, UniformFanOutShape},
-  sync::Arc,
-  traversal::NotUsed,
+  traversal::{MatValue, NotUsed, TraversalBuilder},
 };
 
 static NEXT_BUILDER_ID: AtomicUsize = AtomicUsize::new(1);
 
-/// Mutable builder that records stages, wiring, and deferred materialized-value operations, then
-/// finalizes into a reusable [`PartialGraph`] or [`ClosedGraph`].
+/// Mutable builder that records stages, wiring, and deferred materialized-value operations as the
+/// steps of one traversal, then finalizes into a reusable [`PartialGraph`] or [`ClosedGraph`].
 pub struct GraphDsl {
   builder_id: usize,
   nodes: Vec<StageNode>,
-  edges: Vec<GraphEdge>,
-  ops: Vec<MatOp>,
+  /// Holds the [`MatSlots`] of this builder as its only materialized value.
+  traversal: TraversalBuilder,
   slot_count: usize,
-  island_count: usize,
-  island_attributes: Vec<Attributes>,
   status: GraphBuildStatus,
   top_level_items: usize,
   root_attributes: Attributes,
@@ -59,14 +55,14 @@ impl GraphDsl {
   #[must_use]
   pub fn new() -> Self {
     let builder_id = NEXT_BUILDER_ID.fetch_add(1, Ordering::Relaxed);
+    let mut traversal = TraversalBuilder::linear();
+    traversal.push_not_used();
+    traversal.transform_mat(|_| Ok(MatValue::new(MatSlots::default())));
     Self {
       builder_id,
       nodes: Vec::new(),
-      edges: Vec::new(),
-      ops: Vec::new(),
+      traversal,
       slot_count: 0,
-      island_count: 1,
-      island_attributes: vec![Attributes::none()],
       status: GraphBuildStatus::Building,
       top_level_items: 0,
       root_attributes: Attributes::none(),
@@ -121,7 +117,7 @@ impl GraphDsl {
     attributes: Attributes,
   ) -> G::Shape {
     let (shape, mat) = self.add_mat_with_attributes(stage, attributes);
-    self.ops.push(MatOp::Discard { slot: mat.slot() });
+    self.discard_slot(mat.slot());
     shape
   }
 
@@ -131,6 +127,9 @@ impl GraphDsl {
   }
 
   /// Adds `stage` with `attributes` and returns its shape and materialized-value handle.
+  ///
+  /// The stage gets an island of its own when `attributes` hold an async boundary or a dispatcher
+  /// (`Attributes.scala:86-92`, `TraversalBuilder.scala:478-481`).
   pub fn add_mat_with_attributes<G: GraphStage>(
     &mut self,
     stage: impl Into<StageRef<G>>,
@@ -139,17 +138,15 @@ impl GraphDsl {
     let stage_ref = stage.into();
     let index = self.nodes.len();
     let shape = stage_ref.shape(index);
-    let slot = self.alloc_slot();
-    let island_id = if attributes.get::<AsyncBoundaryAttribute>().is_some() {
-      let id = self.island_count;
-      self.island_count += 1;
-      self.island_attributes.push(attributes.clone());
-      id
-    } else {
-      0
-    };
-    self.nodes.push(StageNode::from_stage_ref(stage_ref, attributes, island_id));
-    self.ops.push(MatOp::Create { node: index, slot });
+    let (inlets, outlets) = (stage_ref.inlet_count(), stage_ref.outlet_count());
+    self.nodes.push(StageNode::new(inlets, outlets, self.traversal.in_slots(), self.traversal.out_slots()));
+    let mut atomic = TraversalBuilder::atomic(index, inlets, outlets, move |ins, outs, cx| {
+      let (mut logic, mat) = stage_ref.create_logic_and_materialized_value(ins, outs, cx)?;
+      logic.complete_with(type_name::<G>(), cx.inherited());
+      Ok((logic, MatValue::new(mat)))
+    });
+    atomic.set_attributes(attributes);
+    let slot = self.import(atomic);
     self.top_level_items += 1;
     self.root_attributes = Attributes::none();
     (shape, Mat::new(self.builder_id, slot))
@@ -190,15 +187,15 @@ impl GraphDsl {
     f: impl Fn(M) -> N + Send + Sync + 'static,
   ) -> Result<Mat<N>, GraphWiringError> {
     MatOwnerCheck::check_owner(self.builder_id, mat.owner())?;
-    let to = self.alloc_slot();
-    let map_fn: BoxedMapMatFn = Box::new(move |val| {
-      let typed = *val
+    let (from, to) = (mat.slot(), self.alloc_slot());
+    self.update_slots(move |slots| {
+      let typed = slots
+        .take(from)?
         .downcast::<M>()
         .map_err(|_| StreamError::from_message("materialized value type mismatch in GraphDsl::map"))?;
-      Ok(Box::new(f(typed)) as AnyMat)
+      slots.put(to, MatValue::new(f(typed)));
+      Ok(())
     });
-    let f_arc: MapMatFn = Arc::from(map_fn);
-    self.ops.push(MatOp::Map { from: mat.slot(), to, f: f_arc });
     Ok(Mat::new(self.builder_id, to))
   }
 
@@ -215,18 +212,19 @@ impl GraphDsl {
   ) -> Result<Mat<R>, GraphWiringError> {
     MatOwnerCheck::check_owner(self.builder_id, left.owner())?;
     MatOwnerCheck::check_owner(self.builder_id, right.owner())?;
-    let to = self.alloc_slot();
-    let combine_fn: BoxedCombineMatFn = Box::new(move |l, r| {
-      let a = *l
+    let (left, right, to) = (left.slot(), right.slot(), self.alloc_slot());
+    self.update_slots(move |slots| {
+      let a = slots
+        .take(left)?
         .downcast::<A>()
         .map_err(|_| StreamError::from_message("left materialized value type mismatch in GraphDsl::combine"))?;
-      let b = *r
+      let b = slots
+        .take(right)?
         .downcast::<B>()
         .map_err(|_| StreamError::from_message("right materialized value type mismatch in GraphDsl::combine"))?;
-      Ok(Box::new(f(a, b)) as AnyMat)
+      slots.put(to, MatValue::new(f(a, b)));
+      Ok(())
     });
-    let f_arc: CombineMatFn = Arc::from(combine_fn);
-    self.ops.push(MatOp::Combine { left: left.slot(), right: right.slot(), to, f: f_arc });
     Ok(Mat::new(self.builder_id, to))
   }
 
@@ -237,14 +235,17 @@ impl GraphDsl {
   /// Returns [`GraphWiringError::ForeignMatValue`] if `mat` belongs to another builder.
   pub fn discard<M>(&mut self, mat: Mat<M>) -> Result<(), GraphWiringError> {
     MatOwnerCheck::check_owner(self.builder_id, mat.owner())?;
-    self.ops.push(MatOp::Discard { slot: mat.slot() });
+    self.discard_slot(mat.slot());
     Ok(())
   }
 
   /// Allocates a [`NotUsed`] materialized-value handle owned by this builder.
   pub fn not_used(&mut self) -> Mat<NotUsed> {
     let slot = self.alloc_slot();
-    self.ops.push(MatOp::NotUsed { slot });
+    self.update_slots(move |slots| {
+      slots.put(slot, MatValue::not_used());
+      Ok(())
+    });
     Mat::new(self.builder_id, slot)
   }
 
@@ -253,60 +254,31 @@ impl GraphDsl {
     self.add_partial_with_attributes(graph, &Attributes::none())
   }
 
-  /// Embeds `graph` under `inherited` attributes, reindexing all stages, edges, value slots, and
-  /// the returned shape.
+  /// Embeds `graph` under `inherited` attributes, reindexing all stages, wires, and the returned
+  /// shape.
+  ///
+  /// The graph gets an island of its own when the attributes hold an async boundary or a dispatcher
+  /// (`Attributes.scala:86-92`, `TraversalBuilder.scala:478-481`).
   pub fn add_partial_with_attributes<S: Shape, M: Send + 'static>(
     &mut self,
     graph: &PartialGraph<S, M>,
     inherited: &Attributes,
   ) -> (S, Mat<M>) {
     let node_offset = self.nodes.len();
-    let slot_offset = self.slot_count;
     let combined_attrs = inherited.and(graph.attributes());
     self.top_level_items += 1;
     self.root_attributes = if self.top_level_items == 1 { combined_attrs.clone() } else { Attributes::none() };
-    let enters_new_island = combined_attrs.get::<AsyncBoundaryAttribute>().is_some();
-    let island_base = self.island_count;
+    let (in_slots, out_slots) = (self.traversal.in_slots(), self.traversal.out_slots());
     for node in &graph.nodes {
-      let mut cloned = node.clone();
-      cloned.conceal_ports();
-      cloned.prepend_attributes(&combined_attrs);
-      let remapped = if enters_new_island {
-        island_base + node.island_id()
-      } else if node.island_id() == 0 {
-        0
-      } else {
-        island_base + (node.island_id() - 1)
-      };
-      cloned.set_island_id(remapped);
-      self.nodes.push(cloned);
-    }
-    self.island_count += if enters_new_island { graph.island_count } else { graph.island_count.saturating_sub(1) };
-    let first_island = usize::from(!enters_new_island);
-    for inner_attrs in graph.island_attributes.iter().skip(first_island) {
-      self.island_attributes.push(combined_attrs.and(inner_attrs));
-    }
-    self.edges.extend(graph.edges.iter().map(|edge| edge.offset(node_offset)));
-    for op in &graph.ops {
-      match op.reindex(node_offset, slot_offset) {
-        | Some(reindexed) => self.ops.push(reindexed),
+      match node.embedded(in_slots, out_slots) {
+        | Some(node) => self.nodes.push(node),
         | None => self.reject(),
       }
     }
-    match MatOwnerCheck::reindex(self.slot_count, graph.slot_count) {
-      | Some(next_slot_count) => self.slot_count = next_slot_count,
-      | None => self.reject(),
-    }
-    let reindexed_shape = graph.shape.reindex(node_offset);
-    let root_slot = match MatOwnerCheck::reindex(graph.root_slot, slot_offset) {
-      | Some(slot) => slot,
-      | None => {
-        self.reject();
-        graph.root_slot
-      },
-    };
-    let root = Mat::new(self.builder_id, root_slot);
-    (reindexed_shape, root)
+    let mut traversal = graph.traversal.clone();
+    traversal.set_attributes(combined_attrs);
+    let slot = self.import(traversal);
+    (graph.shape.reindex(node_offset), Mat::new(self.builder_id, slot))
   }
 
   /// Starts chained port operations from `outlet` (`~>`).
@@ -422,10 +394,8 @@ impl GraphDsl {
       self.nodes[stage].set_outlet_slot(port, slot.expose());
     }
     self.finalize()?;
-    if let Some(root) = self.island_attributes.first_mut() {
-      *root = Attributes::none();
-    }
-    Ok(PartialGraph::new(self.nodes, self.edges, self.ops, self.slot_count, root.slot(), self.island_attributes, shape))
+    self.keep_root(root.slot());
+    Ok(PartialGraph::new(self.nodes, self.traversal, shape))
   }
 
   /// Finalizes a closed graph with materialized value `root` into a reusable [`ClosedGraph`].
@@ -437,15 +407,10 @@ impl GraphDsl {
     self.status.ensure_building()?;
     MatOwnerCheck::check_owner(self.builder_id, root.owner())?;
     self.finalize()?;
-    Ok(ClosedGraph::new(
-      self.nodes,
-      self.edges,
-      self.ops,
-      self.slot_count,
-      root.slot(),
-      self.root_attributes,
-      self.island_attributes,
-    ))
+    self.keep_root(root.slot());
+    self.traversal.complete().map_err(|_| GraphWiringError::UnwiredPort)?;
+    let traversal = self.traversal.build_traversal().map_err(|_| GraphWiringError::UnwiredPort)?;
+    Ok(ClosedGraph::new(traversal, self.nodes.len(), self.root_attributes))
   }
 
   /// Finalizes a closed graph that materializes [`NotUsed`].
@@ -456,6 +421,32 @@ impl GraphDsl {
   pub fn build_closed(mut self) -> Result<ClosedGraph<NotUsed>, GraphWiringError> {
     let root = self.not_used();
     self.build(root)
+  }
+
+  /// Appends `part`, which pushes one materialized value, and keeps that value in a new slot.
+  fn import(&mut self, part: TraversalBuilder) -> usize {
+    let slot = self.alloc_slot();
+    self.traversal.import_steps(part);
+    self.traversal.add_custom_compose(move |slots, value| {
+      MatSlots::update(slots, |slots| {
+        slots.put(slot, value);
+        Ok(())
+      })
+    });
+    slot
+  }
+
+  fn update_slots(&mut self, update: impl Fn(&mut MatSlots) -> Result<(), StreamError> + Send + Sync + 'static) {
+    self.traversal.transform_mat(move |slots| MatSlots::update(slots, &update));
+  }
+
+  fn discard_slot(&mut self, slot: usize) {
+    self.update_slots(move |slots| slots.take(slot).map(drop));
+  }
+
+  /// Leaves the value of `slot` as the materialized value of the traversal.
+  fn keep_root(&mut self, slot: usize) {
+    self.traversal.transform_mat(move |slots| MatSlots::into_root(slots, slot));
   }
 
   fn alloc_slot(&mut self) -> usize {
@@ -495,9 +486,10 @@ impl GraphDsl {
     self.check_inlet_bounds(to_stage, to_port)?;
     let out_slot: PortSlot = self.nodes[from_stage].outlet_slot(from_port).wire()?;
     let in_slot: PortSlot = self.nodes[to_stage].inlet_slot(to_port).wire()?;
+    let wire = (self.nodes[from_stage].out_slot(from_port), self.nodes[to_stage].in_slot(to_port));
+    self.traversal.wire_out(wire.0, wire.1).map_err(|_| GraphWiringError::AlreadyWired)?;
     self.nodes[from_stage].set_outlet_slot(from_port, out_slot);
     self.nodes[to_stage].set_inlet_slot(to_port, in_slot);
-    self.edges.push(GraphEdge { from_stage, from_port, to_stage, to_port });
     Ok(())
   }
 }

@@ -16,11 +16,10 @@
 
 //! Phased-fusing stream materializer (`PhasedFusingActorMaterializer.scala:431-661`).
 
-use alloc::{boxed::Box, format, string::String, vec, vec::Vec};
+use alloc::{boxed::Box, format, string::String, vec::Vec};
 use core::{any::Any, iter};
 
 use fraktor_actor_kernel::kernel::actor::{actor_ref::ActorRef, error::ActorCreationError, ActorContext, PoisonPill};
-use fraktor_stream_kernel_domain::traversal::{MatOpKind, MatStackDelta};
 use portable_atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use super::{
@@ -42,14 +41,17 @@ use crate::{
     stage::MaterializationEnv,
     stage_actor::{AbortHook, ActorRefName, StreamSupervisor, SupervisorAborts},
     sync::{Arc, LockCell, Weak},
-    traversal::{IslandTracking, MatValue, Traversal, TraversalStep},
+    traversal::{MatValue, MaterializedTraversal, PhaseIsland, Traversal},
   },
 };
+
+/// The actor of an island that runs, and its timers.
+type SpawnedIsland = (ActorRef, Option<StageTimerRegistry>);
 
 static SHELL_COUNTER: AtomicUsize = AtomicUsize::new(1);
 
 /// Materializer configuring and owning active stream boundaries, attribute defaults,
-/// shutdown lifecycle, and traversal stack evaluation.
+/// shutdown lifecycle, and the actors that run the islands of a traversal.
 #[derive(Clone)]
 pub struct StreamMaterializer {
   attributes: StreamAttributes,
@@ -163,9 +165,10 @@ impl StreamMaterializer {
     }
   }
 
-  /// Associates traversal materialization with the lifetime of its stage supervisor.
+  /// Attaches the supervisor under which this materializer runs the islands of a graph and with whose
+  /// lifetime it ends. A materializer without one cannot materialize a graph.
   ///
-  /// Construct actor-backed stages with the same supervisor in their traversal factories.
+  /// A factory of a traversal finds the same supervisor in the environment of its context.
   ///
   /// ```
   /// # use fraktor_actor_port::ExecutionHost;
@@ -193,23 +196,43 @@ impl StreamMaterializer {
   ///   error::StreamError,
   ///   materializer::StreamMaterializer,
   ///   operators::OverflowStrategy,
+  ///   shape::InletId,
+  ///   stage::{InHandler, StageContext, StageLogic},
   ///   stage_actor::StreamSupervisor,
   ///   traversal::{MatValue, TraversalBuilder},
   /// };
   ///
+  /// struct Ignore;
+  ///
+  /// impl InHandler for Ignore {
+  ///   fn on_push(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
+  ///     cx.grab::<i32>(InletId::new(0))?;
+  ///     cx.pull(InletId::new(0)).map_err(StreamError::from_protocol)
+  ///   }
+  /// }
+  ///
   /// fn materialize_actor_source(system: &ActorSystem) -> Result<MatValue, StreamError> {
   ///   let supervisor = StreamSupervisor::start(system).map_err(StreamError::from_error)?;
   ///   let materializer = StreamMaterializer::defaults().with_supervisor(&supervisor);
-  ///   let mut graph = TraversalBuilder::atomic(1, 0, 0, move |attributes| {
-  ///     ActorRefSource::<i32>::new(
+  ///   let mut graph = TraversalBuilder::atomic(1, 0, 1, |_ins, outs, cx| {
+  ///     let supervisor = cx.env().supervisor().expect("a materializer with a supervisor");
+  ///     let (logic, actor) = ActorRefSource::<i32>::new(
   ///       CompletionMatcher::empty(),
   ///       FailureMatcher::empty(),
   ///       2,
   ///       OverflowStrategy::Fail,
   ///     )
-  ///     .try_create_logic(0, attributes, &supervisor)
-  ///     .map(MatValue::new)
+  ///     .try_create_logic(outs[0], cx.inherited(), supervisor)?;
+  ///     Ok((logic, MatValue::new(actor)))
   ///   });
+  ///   graph.push_atomic(2, 1, 0, |ins, outs, _cx| {
+  ///     let mut logic = StageLogic::new(ins, outs);
+  ///     logic.set_in_handler(0, Box::new(Ignore));
+  ///     logic.set_pre_start(|cx| cx.pull(InletId::new(0)).map_err(StreamError::from_protocol));
+  ///     Ok((logic, MatValue::not_used()))
+  ///   });
+  ///   graph.wire_out(0, 0)?;
+  ///   graph.add_keep_left();
   ///   graph.complete()?;
   ///   materializer.materialize_traversal(&graph.build_traversal()?)
   /// }
@@ -247,29 +270,8 @@ impl StreamMaterializer {
   /// materialization, every previously spawned island actor is stopped and every island's timer
   /// registry is cleared before returning the error.
   pub fn materialize_graph<M: Send + 'static>(&self, graph: &ClosedGraph<M>) -> Result<M, StreamError> {
-    let supervisor = self.active_supervisor()?;
-    let clock = self.effective_clock(supervisor);
-    let base_env =
-      MaterializationEnv::empty().with_supervisor(supervisor.clone()).with_defaults(self.default_attributes.clone());
-    let (islands, mat) = graph.materialize_hosted_islands(&base_env, clock.as_ref())?;
-    let flow_prefix = self.flow_names.next_name();
-    let mut spawned: Vec<(ActorRef, Option<StageTimerRegistry>)> = Vec::with_capacity(islands.len());
-    let mut iter = islands.into_iter().enumerate();
-    while let Some((island_idx, (interpreter, island_attrs, timers))) = iter.next() {
-      let merged = self.default_attributes.and(&island_attrs);
-      let rollback_timers = timers.clone();
-      match self.host_interpreter(interpreter, timers, &merged, &flow_prefix, island_idx) {
-        | Ok(actor_ref) => spawned.push((actor_ref, rollback_timers)),
-        | Err(err) => {
-          if let Some(timers) = rollback_timers {
-            timers.clear_all();
-          }
-          rollback_spawned_islands(spawned, iter.map(|(_, island)| island), &err);
-          return Err(err);
-        },
-      }
-    }
-    Ok(mat)
+    let value = self.run_islands(graph.traversal(), graph.attributes(), graph.root_attributes(), None)?;
+    ClosedGraph::typed(value)
   }
 
   /// Materializes `graph`, fusing its root island into an existing `ActorGraphInterpreter`
@@ -281,43 +283,95 @@ impl StreamMaterializer {
     graph: &ClosedGraph<M>,
     register_shell: &RegisterShellFn,
   ) -> Result<M, StreamError> {
+    let value =
+      self.run_islands(graph.traversal(), graph.attributes(), graph.root_attributes(), Some(register_shell))?;
+    ClosedGraph::typed(value)
+  }
+
+  /// Materializes a completed [`Traversal`]: visits it once, hosts each island in its own
+  /// [`ActorGraphInterpreter`] actor, and returns the materialized value
+  /// (`PhasedFusingActorMaterializer.scala:475-596`).
+  ///
+  /// # Errors
+  ///
+  /// Returns [`StreamError`] when this materializer has no [`StreamSupervisor`] or shuts down before the
+  /// islands run, when a factory or a step fails, or when an island actor cannot be spawned.
+  pub fn materialize_traversal(&self, traversal: &Traversal) -> Result<MatValue, StreamError> {
+    self.run_islands(traversal, &Attributes::none(), &Attributes::none(), None)
+  }
+
+  /// The one way from a traversal to running islands. `register_shell` takes the default island; without
+  /// it every island gets an actor of its own.
+  fn run_islands(
+    &self,
+    traversal: &Traversal,
+    attributes: &Attributes,
+    root_attributes: &Attributes,
+    register_shell: Option<&RegisterShellFn>,
+  ) -> Result<MatValue, StreamError> {
     let supervisor = self.active_supervisor()?;
     let clock = self.effective_clock(supervisor);
-    let base_env =
+    let env =
       MaterializationEnv::empty().with_supervisor(supervisor.clone()).with_defaults(self.default_attributes.clone());
-    let (islands, mat) = graph.materialize_hosted_islands(&base_env, clock.as_ref())?;
-    let flow_prefix = self.flow_names.next_name();
-    let mut iter = islands.into_iter().enumerate();
-    let root = if graph.has_default_island() { iter.next().map(|(_, island)| island) } else { None };
-    let mut spawned: Vec<(ActorRef, Option<StageTimerRegistry>)> = Vec::new();
-    // The root joins the running host last: a failed island leaves nothing registered there.
-    while let Some((island_idx, (interpreter, island_attrs, timers))) = iter.next() {
-      let merged = self.default_attributes.and(&island_attrs);
+    let run = MaterializedTraversal::run(traversal, attributes, root_attributes, &env, clock.as_ref())?;
+    let mut spawned = Vec::with_capacity(run.islands.len());
+    let mut islands = run.islands.into_iter().enumerate();
+    let fused = register_shell
+      .filter(|_| run.has_default_island)
+      .and_then(|register_shell| islands.next().map(|(_, island)| (island, register_shell)));
+    if let Err(err) = self.host_islands(&mut islands, &mut spawned) {
+      let remaining = fused.into_iter().map(|(island, _)| island).chain(islands.map(|(_, island)| island));
+      rollback_islands(spawned, remaining, &err);
+      return Err(err);
+    }
+    // The default island joins the running host last: a failed island leaves nothing registered there.
+    if let Some((PhaseIsland { interpreter, attributes, timers }, register_shell)) = fused {
       let rollback_timers = timers.clone();
-      match self.host_interpreter(interpreter, timers, &merged, &flow_prefix, island_idx) {
+      if let Err(err) = self.materialize_interpreter_subfused(interpreter, timers, &attributes, register_shell) {
+        if let Some(timers) = rollback_timers {
+          timers.clear_all();
+        }
+        rollback_islands(spawned, iter::empty(), &err);
+        return Err(err);
+      }
+    }
+    if let Err(err) = self.ensure_open_after_visit() {
+      rollback_islands(spawned, iter::empty(), &err);
+      return Err(err);
+    }
+    Ok(run.value)
+  }
+
+  /// Hosts `islands` in order and records each one that runs in `spawned`.
+  fn host_islands(
+    &self,
+    islands: &mut impl Iterator<Item = (usize, PhaseIsland)>,
+    spawned: &mut Vec<SpawnedIsland>,
+  ) -> Result<(), StreamError> {
+    self.ensure_open_after_visit()?;
+    let flow_prefix = self.flow_names.next_name();
+    for (island_idx, PhaseIsland { interpreter, attributes, timers }) in islands {
+      let rollback_timers = timers.clone();
+      match self.host_interpreter(interpreter, timers, &attributes, &flow_prefix, island_idx) {
         | Ok(actor_ref) => spawned.push((actor_ref, rollback_timers)),
         | Err(err) => {
           if let Some(timers) = rollback_timers {
             timers.clear_all();
           }
-          rollback_spawned_islands(spawned, root.into_iter().chain(iter.map(|(_, island)| island)), &err);
           return Err(err);
         },
       }
     }
-    let Some((interpreter, island_attrs, timers)) = root else {
-      return Ok(mat);
-    };
-    let merged = self.default_attributes.and(&island_attrs);
-    let rollback_timers = timers.clone();
-    if let Err(err) = self.materialize_interpreter_subfused(interpreter, timers, &merged, register_shell) {
-      if let Some(timers) = rollback_timers {
-        timers.clear_all();
-      }
-      rollback_spawned_islands(spawned, iter::empty(), &err);
-      return Err(err);
+    Ok(())
+  }
+
+  /// Fails when the materializer has shut down since the visit of the traversal began
+  /// (`PhasedFusingActorMaterializer.scala:583-594`).
+  fn ensure_open_after_visit(&self) -> Result<(), StreamError> {
+    if self.traversal_is_closed() {
+      return Err(StreamError::from_message("IllegalStateException: Materializer shut down during materialization"));
     }
-    Ok(mat)
+    Ok(())
   }
 
   /// Wraps `interpreter` in a [`GraphInterpreterShell`] and registers it into an existing
@@ -577,90 +631,6 @@ impl StreamMaterializer {
     self.is_shutdown() || self.supervisor_stopped.as_ref().is_some_and(|stopped| stopped())
   }
 
-  /// Executes a completed [`Traversal`] on this materializer, enforcing the shutdown guard,
-  /// attribute scoping stack, island nesting, and `matValueStack` invariants
-  /// (`PhasedFusingActorMaterializer.scala:475-596`).
-  pub fn materialize_traversal(&self, traversal: &Traversal) -> Result<MatValue, StreamError> {
-    if self.traversal_is_closed() {
-      return Err(StreamError::from_message("IllegalStateException: Materializer has been shut down"));
-    }
-    let mut attr_stack = vec![self.default_attributes.clone()];
-    let mut island_tracking = IslandTracking::new();
-    let mut mat_stack: Vec<MatValue> = Vec::new();
-    let mut depth: u32 = 0;
-
-    for step in traversal.steps() {
-      depth = self.execute_traversal_step(
-        step,
-        depth,
-        traversal.wires(),
-        &mut attr_stack,
-        &mut island_tracking,
-        &mut mat_stack,
-      )?;
-    }
-
-    if self.traversal_is_closed() {
-      return Err(StreamError::from_message("IllegalStateException: Materializer shut down during materialization"));
-    }
-    if island_tracking.nesting_depth() != 0 || attr_stack.len() != 1 {
-      return Err(StreamError::from_message("unbalanced island or attribute nesting in Traversal"));
-    }
-    if mat_stack.len() != 1 {
-      return Err(StreamError::from_message("matValueStack must contain exactly one final materialized value"));
-    }
-    mat_stack.pop().ok_or_else(|| StreamError::from_message("matValueStack unexpectedly empty"))
-  }
-
-  fn execute_traversal_step(
-    &self,
-    step: &TraversalStep,
-    depth: u32,
-    explicit_wires: &[(usize, usize)],
-    attr_stack: &mut Vec<Attributes>,
-    island_tracking: &mut IslandTracking,
-    mat_stack: &mut Vec<MatValue>,
-  ) -> Result<u32, StreamError> {
-    match step {
-      | TraversalStep::MaterializeAtomic { inlets, input_offset, factory, .. } => {
-        let next_depth = MatStackDelta::apply_delta(depth, MatOpKind::MaterializeAtomic)
-          .ok_or_else(|| StreamError::from_message("matValueStack overflow"))?;
-        wire_atomic_inputs(island_tracking, *inlets, *input_offset, explicit_wires)?;
-        let current_attrs = attr_stack.last().unwrap_or(&self.default_attributes);
-        let value = factory(current_attrs)?;
-        mat_stack.push(value);
-        Ok(next_depth)
-      },
-      | TraversalStep::Pop => pop_materialized(depth, mat_stack),
-      | TraversalStep::PushNotUsed => push_not_used(depth, mat_stack),
-      | TraversalStep::Transform(transform) => transform_materialized(depth, mat_stack, transform.as_ref()),
-      | TraversalStep::Compose { combine, reverse } => {
-        compose_materialized(depth, mat_stack, combine.as_ref(), *reverse)
-      },
-      | TraversalStep::PushAttributes(attrs) => {
-        let current = attr_stack.last().unwrap_or(&self.default_attributes);
-        attr_stack.push(current.and(attrs));
-        Ok(depth)
-      },
-      | TraversalStep::PopAttributes => {
-        if attr_stack.len() <= 1 {
-          return Err(StreamError::from_message("attribute stack underflow on PopAttributes"));
-        }
-        let popped = attr_stack.pop();
-        drop(popped);
-        Ok(depth)
-      },
-      | TraversalStep::EnterIsland(island_id) => {
-        island_tracking.enter_island(*island_id);
-        Ok(depth)
-      },
-      | TraversalStep::ExitIsland => {
-        let _exited = island_tracking.exit_island()?;
-        Ok(depth)
-      },
-    }
-  }
-
   /// Returns a weak handle to the internal retention registry for `RetainedPublisher`.
   #[must_use]
   pub(crate) fn registry_weak(&self) -> Weak<RetainedRegistry> {
@@ -699,91 +669,6 @@ impl Default for StreamMaterializer {
   }
 }
 
-fn wire_atomic_inputs(
-  island_tracking: &mut IslandTracking,
-  inlets: usize,
-  input_offset: isize,
-  explicit_wires: &[(usize, usize)],
-) -> Result<(), StreamError> {
-  let base_slot = island_tracking.global_offset();
-  for _ in 0..inlets {
-    let _local_slot = island_tracking.wire_in()?;
-  }
-  let after_slot = island_tracking.global_offset();
-  let mut applied_explicit = false;
-  for &(_out_slot, in_slot) in explicit_wires {
-    let in_u32 =
-      u32::try_from(in_slot).map_err(|_| StreamError::from_message("explicit wire target slot exceeds u32"))?;
-    if in_u32 >= base_slot && in_u32 < after_slot {
-      let _locality = island_tracking.wire_out(in_u32)?;
-      applied_explicit = true;
-    }
-  }
-  if !applied_explicit && inlets > 0 && !(input_offset == -1 && base_slot == 0) {
-    wire_relative_input(island_tracking, base_slot, after_slot, input_offset)?;
-  }
-  Ok(())
-}
-
-fn wire_relative_input(
-  island_tracking: &mut IslandTracking,
-  base_slot: u32,
-  after_slot: u32,
-  input_offset: isize,
-) -> Result<(), StreamError> {
-  let delta = i32::try_from(input_offset).map_err(|_| StreamError::from_message("wiring input_offset out of range"))?;
-  let target_slot =
-    base_slot.checked_add_signed(delta).ok_or_else(|| StreamError::from_message("wiring input_offset overflow"))?;
-  if target_slot < after_slot {
-    let _locality = island_tracking.wire_out(target_slot)?;
-  }
-  Ok(())
-}
-
-fn pop_materialized(depth: u32, mat_stack: &mut Vec<MatValue>) -> Result<u32, StreamError> {
-  let next_depth = MatStackDelta::apply_delta(depth, MatOpKind::Pop)
-    .ok_or_else(|| StreamError::from_message("matValueStack underflow on Pop"))?;
-  let popped = mat_stack.pop();
-  drop(popped);
-  Ok(next_depth)
-}
-
-fn push_not_used(depth: u32, mat_stack: &mut Vec<MatValue>) -> Result<u32, StreamError> {
-  let next_depth = MatStackDelta::apply_delta(depth, MatOpKind::PushNotUsed)
-    .ok_or_else(|| StreamError::from_message("matValueStack overflow on PushNotUsed"))?;
-  mat_stack.push(MatValue::not_used());
-  Ok(next_depth)
-}
-
-fn transform_materialized(
-  depth: u32,
-  mat_stack: &mut Vec<MatValue>,
-  transform: &dyn Fn(MatValue) -> Result<MatValue, StreamError>,
-) -> Result<u32, StreamError> {
-  let next_depth = MatStackDelta::apply_delta(depth, MatOpKind::Transform)
-    .ok_or_else(|| StreamError::from_message("matValueStack underflow on Transform"))?;
-  let top = mat_stack.pop().ok_or_else(|| StreamError::from_message("matValueStack empty on Transform"))?;
-  let transformed = transform(top)?;
-  mat_stack.push(transformed);
-  Ok(next_depth)
-}
-
-fn compose_materialized(
-  depth: u32,
-  mat_stack: &mut Vec<MatValue>,
-  combine: &dyn Fn(MatValue, MatValue) -> Result<MatValue, StreamError>,
-  reverse: bool,
-) -> Result<u32, StreamError> {
-  let next_depth = MatStackDelta::apply_delta(depth, MatOpKind::Compose)
-    .ok_or_else(|| StreamError::from_message("matValueStack underflow on Compose"))?;
-  let first = mat_stack.pop().ok_or_else(|| StreamError::from_message("matValueStack empty on Compose"))?;
-  let second =
-    mat_stack.pop().ok_or_else(|| StreamError::from_message("matValueStack missing second operand on Compose"))?;
-  let combined = if reverse { combine(second, first)? } else { combine(first, second)? };
-  mat_stack.push(combined);
-  Ok(next_depth)
-}
-
 /// Keeps `release` until the island actor stops, or runs it at once when its `postStop` already ran
 /// (a stream can complete while its actor starts, before the materializer publishes its handles).
 fn release_on_stop(releases: &LockCell<SupervisorAborts>, release: AbortHook) {
@@ -792,23 +677,16 @@ fn release_on_stop(releases: &LockCell<SupervisorAborts>, release: AbortHook) {
   }
 }
 
-/// Stops every island actor spawned so far and clears all island timer registries and remaining
-/// interpreters when multi-island materialization fails partway through.
-fn rollback_spawned_islands(
-  spawned: Vec<(ActorRef, Option<StageTimerRegistry>)>,
-  remaining: impl Iterator<Item = (GraphInterpreter, Attributes, Option<StageTimerRegistry>)>,
-  err: &StreamError,
-) {
+/// Stops every island actor spawned so far and abandons the islands that do not run when a
+/// materialization fails partway through.
+fn rollback_islands(spawned: Vec<SpawnedIsland>, remaining: impl Iterator<Item = PhaseIsland>, err: &StreamError) {
   for (actor_ref, timers) in spawned.into_iter().rev() {
     if let Some(timers) = timers {
       timers.clear_all();
     }
     actor_ref.tell(ActorGraphInterpreterCommand::Shutdown, actor_ref.no_sender());
   }
-  for (mut interpreter, _attrs, timers) in remaining {
-    if let Some(timers) = timers {
-      timers.clear_all();
-    }
-    interpreter.try_abort(err.clone());
+  for island in remaining {
+    island.abandon(err);
   }
 }

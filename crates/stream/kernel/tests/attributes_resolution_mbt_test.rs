@@ -16,20 +16,26 @@
 
 //! Replays Quint attribute scopes through `Attributes` and `Flow::from_materializer`.
 
-extern crate fraktor_actor;
-
 mod support {
   mod stream_mbt;
 
   pub(super) use stream_mbt::{load, mismatch};
 }
 
-use std::any::Any;
+use std::{any::Any, sync::Arc};
 
+use fraktor_actor::adaptor::{std_dispatcher_prerequisites, ChannelBoundary};
+use fraktor_actor_kernel::kernel::{
+  actor::{actor_system::ActorSystem, setup::ActorSystemSetup},
+  dispatch::{Dispatchers, Throughput, DEFAULT_DISPATCHER_ID, INTERNAL_DISPATCHER_ID},
+  executor::ShardBoundary,
+};
 use fraktor_stream_kernel::kernel::{
   attributes::{Attribute, Attributes, DispatcherAttribute, InputBufferAttribute},
   dsl::Flow,
   materializer::StreamMaterializer,
+  stage::StageLogic,
+  stage_actor::StreamSupervisor,
   traversal::{MatValue, TraversalBuilder},
 };
 use serde::Deserialize;
@@ -82,18 +88,26 @@ struct Scope {
 struct Harness {
   scopes: Vec<Scope>,
   materializer: StreamMaterializer,
+  _system: ActorSystem,
   mandatory_missing_error: bool,
 }
 
 impl Harness {
   fn new() -> Self {
-    let materializer = StreamMaterializer::defaults();
+    let executor = ChannelBoundary::new().default_dispatcher_executor_factory().expect("default executor");
+    let dispatchers = [DEFAULT_DISPATCHER_ID, INTERNAL_DISPATCHER_ID, "graph-disp", "stage-disp", "inner-from-mat"]
+      .into_iter()
+      .fold(Dispatchers::with_defaults(), |table, id| table.with_executor(id, executor.clone(), Throughput::new(5)));
+    let setup = ActorSystemSetup::empty().with_setup(std_dispatcher_prerequisites()).with_setup(dispatchers);
+    let system = ActorSystem::with_setup("AttributesResolution", Arc::new(ChannelBoundary::new()), setup);
+    let supervisor = StreamSupervisor::start(&system).expect("stream supervisor");
+    let materializer = StreamMaterializer::defaults().with_supervisor(&supervisor);
     let root = Scope {
       local: Attributes::none(),
       explicit: Attributes::none(),
       effective: materializer.default_attributes().clone(),
     };
-    Self { materializer, scopes: vec![root], mandatory_missing_error: false }
+    Self { materializer, _system: system, scopes: vec![root], mandatory_missing_error: false }
   }
 
   fn scope(&self) -> &Scope {
@@ -130,7 +144,8 @@ impl Harness {
     child.set_attributes(popped.local);
     let mut traversal = TraversalBuilder::linear();
     traversal.import_steps(child);
-    traversal.push_atomic(1, 0, 0, |attrs| Ok(MatValue::new(attrs.clone())));
+    traversal
+      .push_atomic(1, 0, 0, |ins, outs, cx| Ok((StageLogic::new(ins, outs), MatValue::new(cx.inherited().clone()))));
     traversal.set_attributes(parent.explicit.clone());
     traversal.complete().expect("complete attribute probe");
     let traversal = traversal.build_traversal().expect("build attribute probe");

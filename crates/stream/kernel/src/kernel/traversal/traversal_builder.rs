@@ -21,9 +21,15 @@ use alloc::{boxed::Box, vec::Vec};
 use fraktor_stream_kernel_domain::traversal::KeepKind;
 
 use super::{MatValue, Traversal, TraversalStep};
-use crate::kernel::{attributes::Attributes, error::StreamError, sync::Arc};
+use crate::kernel::{
+  attributes::Attributes,
+  error::StreamError,
+  stage::{CreateContext, StageLogic},
+  sync::Arc,
+};
 
-type AtomicFactoryFn = dyn Fn(&Attributes) -> Result<MatValue, StreamError> + Send + Sync;
+type AtomicFactoryFn =
+  dyn Fn(Vec<usize>, Vec<usize>, &CreateContext<'_>) -> Result<(StageLogic, MatValue), StreamError> + Send + Sync;
 type ComposeMatFn = dyn Fn(MatValue, MatValue) -> Result<MatValue, StreamError> + Send + Sync;
 type TransformMatFn = dyn Fn(MatValue) -> Result<MatValue, StreamError> + Send + Sync;
 
@@ -37,6 +43,8 @@ pub struct TraversalBuilder {
   linear_default_offset: isize,
   rewired_first_to: bool,
   next_island_id: u32,
+  in_slots: usize,
+  out_slots: usize,
 }
 
 impl TraversalBuilder {
@@ -51,26 +59,27 @@ impl TraversalBuilder {
       linear_default_offset: -1,
       rewired_first_to: false,
       next_island_id: 1,
+      in_slots: 0,
+      out_slots: 0,
     }
   }
 
   /// Creates an atomic builder for a single stage (`AtomicTraversalBuilder`).
+  ///
+  /// `factory` creates the logic of the stage and its materialized value together, for the ids of the
+  /// connections of its inlets and of its outlets.
   #[must_use]
   pub fn atomic(
     module_id: usize,
     inlets: usize,
     outlets: usize,
-    factory: impl Fn(&Attributes) -> Result<MatValue, StreamError> + Send + Sync + 'static,
+    factory: impl Fn(Vec<usize>, Vec<usize>, &CreateContext<'_>) -> Result<(StageLogic, MatValue), StreamError>
+      + Send
+      + Sync
+      + 'static,
   ) -> Self {
     let mut builder = Self::new(outlets);
-    let boxed: Box<AtomicFactoryFn> = Box::new(factory);
-    builder.steps.push(TraversalStep::MaterializeAtomic {
-      module_id,
-      inlets,
-      outlets,
-      input_offset: -1,
-      factory: Arc::from(boxed),
-    });
+    builder.push_atomic(module_id, inlets, outlets, factory);
     builder
   }
 
@@ -86,8 +95,13 @@ impl TraversalBuilder {
     module_id: usize,
     inlets: usize,
     outlets: usize,
-    factory: impl Fn(&Attributes) -> Result<MatValue, StreamError> + Send + Sync + 'static,
+    factory: impl Fn(Vec<usize>, Vec<usize>, &CreateContext<'_>) -> Result<(StageLogic, MatValue), StreamError>
+      + Send
+      + Sync
+      + 'static,
   ) {
+    self.in_slots += inlets;
+    self.out_slots += outlets;
     let boxed: Box<AtomicFactoryFn> = Box::new(factory);
     self.steps.push(TraversalStep::MaterializeAtomic {
       module_id,
@@ -99,6 +113,8 @@ impl TraversalBuilder {
   }
 
   /// Wires one open output port (`out_slot -> in_slot`), decrementing `unwired_outs`.
+  ///
+  /// Outlets and inlets are numbered separately, each in the order in which this builder visits them.
   pub fn wire_out(&mut self, out_slot: usize, in_slot: usize) -> Result<(), StreamError> {
     if self.is_complete {
       return Err(StreamError::from_message("cannot wire a completed TraversalBuilder"));
@@ -126,6 +142,11 @@ impl TraversalBuilder {
       }
     }
     Ok(())
+  }
+
+  /// Pushes [`NotUsed`](super::NotUsed) as a materialized value of its own.
+  pub(crate) fn push_not_used(&mut self) {
+    self.steps.push(TraversalStep::PushNotUsed);
   }
 
   /// Adds a `Keep.left` materialized-value composition instruction.
@@ -211,7 +232,8 @@ impl TraversalBuilder {
   }
 
   /// Imports another builder's steps into this builder, remapping any `EnterIsland` IDs
-  /// so imported async islands never collide with existing island IDs.
+  /// so imported async islands never collide with existing island IDs, and shifting its wires behind
+  /// the ports that this builder visits before.
   pub fn import_steps(&mut self, mut other: Self) {
     let offset = self.next_island_id.saturating_sub(1);
     let mut max_id = self.next_island_id.saturating_sub(1);
@@ -226,8 +248,20 @@ impl TraversalBuilder {
     }
     self.next_island_id = max_id.saturating_add(1);
     self.steps.append(&mut other.steps);
-    self.wires.append(&mut other.wires);
+    self.wires.extend(other.wires.iter().map(|&(out, input)| (out + self.out_slots, input + self.in_slots)));
+    self.in_slots += other.in_slots;
+    self.out_slots += other.out_slots;
     self.unwired_outs += other.unwired_outs;
+  }
+
+  /// Returns the number of inlets visited so far, which is the slot of the next one (`inSlots`).
+  pub(crate) const fn in_slots(&self) -> usize {
+    self.in_slots
+  }
+
+  /// Returns the number of outlets visited so far, which is the slot of the next one.
+  pub(crate) const fn out_slots(&self) -> usize {
+    self.out_slots
   }
 
   /// Returns the number of unwired output ports.

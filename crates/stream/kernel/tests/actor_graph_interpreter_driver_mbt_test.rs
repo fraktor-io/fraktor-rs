@@ -1367,15 +1367,19 @@ fn scoped_graph(graph: Attributes, inner: Attributes) -> ClosedGraph<NotUsed> {
   b.build_closed().expect("closed graph")
 }
 
+// A dispatcher makes an island of what it scopes (`Attributes.scala:86-92`, `TraversalBuilder.scala:478-481`),
+// so the most specific one wins (`AttributesSpec.scala:314-337`).
 #[test]
-fn materialize_graph_hosts_the_island_on_the_graph_scoped_dispatcher() {
+fn materialize_graph_hosts_each_island_on_its_most_specific_dispatcher() {
   let (mut sys, _sup, mat) = dispatched_materializer("DriverGraphDispatcher", DispatcherAttribute::DEFAULT_DISPATCHER);
   let (missing, calling) = (Attributes::dispatcher(MISSING_DISPATCHER), Attributes::dispatcher(CALLING_THREAD));
   let cases = [
     (missing.clone(), Attributes::none(), false, "a dispatcher scoping the whole graph hosts the island"),
     (calling.clone(), Attributes::none(), true, "the graph's registered dispatcher hosts the island"),
-    (Attributes::none(), missing.clone(), true, "a dispatcher scoping one fused stage leaves the island alone"),
-    (calling, missing.clone(), true, "the graph scope, not an inner stage scope, picks the island dispatcher"),
+    (Attributes::none(), missing.clone(), false, "a dispatcher scoping one stage hosts an island of that stage"),
+    (Attributes::none(), calling.clone(), true, "the stage's registered dispatcher hosts its island"),
+    (calling.clone(), missing.clone(), false, "the inner stage scope picks the dispatcher of its island"),
+    (missing.clone(), calling, false, "the stage outside the inner scope stays on the graph's dispatcher"),
   ];
   for (graph, inner, accepted, why) in cases {
     assert_eq!(mat.materialize_graph(&scoped_graph(graph, inner)).is_ok(), accepted, "{why}");
@@ -1388,9 +1392,9 @@ fn materialize_graph_hosts_the_island_on_the_graph_scoped_dispatcher() {
     b.build_closed().expect("closed graph")
   };
   let shared = each_stage(&|| missing.clone());
-  assert!(mat.materialize_graph(&shared).is_ok(), "per-stage declarations never move the island even when cloned");
+  assert!(mat.materialize_graph(&shared).is_err(), "a declaration shared by the stages hosts each of them");
   let separate = each_stage(&|| Attributes::dispatcher(MISSING_DISPATCHER));
-  assert!(mat.materialize_graph(&separate).is_ok(), "equal declarations made per stage scope only their stage");
+  assert!(mat.materialize_graph(&separate).is_err(), "equal declarations made per stage host each of them");
   sys.run_until_idle();
 }
 
@@ -1558,7 +1562,7 @@ fn materialize_graph_honors_most_specific_stacked_graph_dispatcher() {
   let cases = [
     (missing.clone(), calling.clone(), Attributes::none(), true, "add_attributes overrides with_attributes"),
     (calling.clone(), missing.clone(), Attributes::none(), false, "more-specific missing overrides registered"),
-    (missing.clone(), calling, missing, true, "stacked graph scope beats inner stage-only dispatcher"),
+    (missing.clone(), calling, missing, false, "the inner stage dispatcher beats the stacked graph scope"),
   ];
   for (first, second, inner, accepted, why) in cases {
     assert_eq!(mat.materialize_graph(&stacked(first, second, inner)).is_ok(), accepted, "{why}");
@@ -1567,7 +1571,7 @@ fn materialize_graph_honors_most_specific_stacked_graph_dispatcher() {
 }
 
 #[test]
-fn single_stage_and_nested_inner_dispatcher_never_override_graph_dispatcher() {
+fn single_stage_and_nested_inner_dispatchers_override_the_graph_dispatcher() {
   let (mut sys, _sup, mat) =
     dispatched_materializer("DriverSingleStageInnerDispatcher", DispatcherAttribute::DEFAULT_DISPATCHER);
   let (missing, calling) = (Attributes::dispatcher(MISSING_DISPATCHER), Attributes::dispatcher(CALLING_THREAD));
@@ -1599,27 +1603,17 @@ fn single_stage_and_nested_inner_dispatcher_never_override_graph_dispatcher() {
   let mut direct = GraphDsl::new();
   direct.add_with_attributes(Done, missing.clone());
   let direct_single = direct.build_closed().expect("closed graph");
-  assert!(
-    mat.materialize_graph(&single(calling.clone(), missing.clone())).is_ok(),
-    "single-stage inner dispatcher must not override enclosing graph dispatcher"
-  );
-  assert!(
-    mat.materialize_graph(&single(Attributes::none(), missing.clone())).is_ok(),
-    "single-stage inner dispatcher alone leaves root island dispatcher unset"
-  );
-  assert!(
-    mat.materialize_graph(&direct_single).is_ok(),
-    "direct single-stage attribute leaves island dispatcher unset"
-  );
-  assert!(
-    mat.materialize_graph(&nested(calling, missing.clone())).is_ok(),
-    "nested fragment covering all stages must not override outer graph dispatcher"
-  );
-  assert!(
-    mat.materialize_graph(&nested(Attributes::none(), missing)).is_ok(),
-    "nested fragment covering all stages leaves outer graph dispatcher unset"
-  );
-  sys.run_until_idle();
+  let cases = [
+    (direct_single, false, "a dispatcher on a stage added directly hosts that stage"),
+    (single(calling.clone(), missing.clone()), false, "the dispatcher of the only stage overrides the graph's"),
+    (single(Attributes::none(), missing.clone()), false, "the dispatcher of the only stage hosts it"),
+    (nested(calling, missing.clone()), false, "the dispatcher of a nested fragment overrides the graph's"),
+    (nested(Attributes::none(), missing), false, "the dispatcher of a nested fragment hosts its stages"),
+  ];
+  for (graph, accepted, why) in cases {
+    assert_eq!(mat.materialize_graph(&graph).is_ok(), accepted, "{why}");
+    sys.run_until_idle();
+  }
 }
 
 #[test]

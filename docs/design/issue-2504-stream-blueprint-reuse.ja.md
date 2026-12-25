@@ -197,6 +197,8 @@ pub trait TypedFlowStage: Send + Sync + 'static {
 pub struct TypedFlow<S: TypedFlowStage>(StageRef<S>);
 ```
 
+island の経路を一本化した時点（#2789）から、`GraphDsl` はこれらの操作を 1 つの `Traversal` の手順として記録し、materializer の 2 つの入口は同じ `Traversal` を実行する。`MatOp` の一覧は別には持たない。
+
 - **値は 1 度だけ使う。** `Mat<M>` は `Clone` を持たないので、同じ値を 2 度使う式は型で書けない（試作：`compile_fail` の doctest と、`clone` しない正の対の doctest）。別の builder の値は、`map`・`combine`・`build` が `GraphWiringError` で断る（試作：`v3_value_from_another_builder_is_rejected`）。
 - **値の手順は組み込みの順に、実体化ごとに全部実行する。** 原典の traversal の順（`P:impl/PhasedFusingActorMaterializer.scala:532-563`：作る・変換・結合・捨てるを順に）と同じにする。捨てる枝の変換も実行し、後に組み込んだ段のファクトリは前の変換の結果を見る（試作：`v3_discarded_transform_runs_before_later_stages_are_created`）。組み立てた時点では何も実行しない。実体化の終わりに残った値は捨てる。
 - **`add` は値を捨てても作る。** 原典の `Builder.add`（`P:scaladsl/Graph.scala:1725-1733`）と同じく、`add` した段の値も実体化の時点で作り、作るときの副作用は起きる。`add` は「作る」と「捨てる」の 2 つの手順を記録する。
@@ -439,7 +441,7 @@ main の `crates/stream/*/src` の `FnOnce`（`git grep` で 58 行。型の別�
 | 8 | `T:scaladsl/GraphBroadcastSpec.scala:81-100`（`headSink` を 5 回） | `TK:tests/graph_broadcast_spec.rs:104-127` | 同上（5 回） | 同上。試作：`reuse_work_with_n_way_broadcast` |
 | 9 | `T:scaladsl/RetryFlowSpec.scala:35,150,174,221,241`（`failEvenValuesFlow`） | `TK:tests/retry_flow_spec.rs:102-104,200` ほか | 1 つの `FlowWithContext` を 4 本の試験で使う | `FlowWithContext: Clone`、`build_stage_logic(&self)`。試作：`retry_flow_with_backoff_and_context_should_send_elements_through` ほか 4 本 |
 | 10 | 同 `:41,165,259`（`failAllValuesFlow`） | 同 `:106-108` ほか | 同上（2 本） | 同上。試作：`retry_flow_with_backoff_and_context_should_send_failures_through_after_retrying`・`aborting_should_propagate_error_from_upstream` |
-| 11 | `T:scaladsl/GraphMatValueSpec.scala:276-293`（同じ `Source.fromGraph` を 2 回 `runWith`、`b.materializedValue` の outlet から 1、2 を読む） | `TK:tests/graph_mat_value_spec.rs:53-65`（Traversal を直接 2 回実体化し、値だけを読む） | **この PR では戻さない。#2516 で戻す（Q1、案 B）。** この PR では `ledger/nodes.yaml` で L282 のケースを移植済みに数えず、理由に #2516 を書く | #2516（`Source` の `Mat` 型引数・`materializedValue`・`Source::from_graph`・`Sink::head`） |
+| 11 | `T:scaladsl/GraphMatValueSpec.scala:276-293`（同じ `Source.fromGraph` を 2 回 `runWith`、`b.materializedValue` の outlet から 1、2 を読む） | `crates/stream/bundle/tests/graph_mat_value_spec.rs:52-67`（Traversal を直接 2 回実体化し、値だけを読む） | **この PR では戻さない。#2516 で戻す（Q1、案 B）。** この PR では `ledger/nodes.yaml` で L282 のケースを移植済みに数えず、理由に #2516 を書く | #2516（`Source` の `Mat` 型引数・`materializedValue`・`Source::from_graph`・`Sink::head`） |
 
 試作では、10 件を全部この形で書き、通った（`proto.md` 4 節。写した元の試験ファイルの残りのケースも通った）。
 
@@ -638,7 +640,7 @@ git grep -nE "Flow::from_function|GraphDsl::new|create_logic|io_result\(" -- exa
 
 - この PR（#2504）では、残りの 10 件（7.1 節の 1〜10）を原典どおりの設計図の再利用に戻す。
 - 11 件目は #2516 に切り出した。#2516 は、原典の形に戻すのに要る口（`Source` の実体化の値の型引数、`GraphDsl::materialized_value()`、`Source::from_graph`、`Sink::head`）を揃え、そのうえで L282 のケースを原典の形で移す。
-- この PR では、`ledger/nodes.yaml` で L282 のケースを移植済みに数えず、`tests_not_counted` の理由に #2516 を書いて結ぶ。今の低層の試験（`TK:tests/graph_mat_value_spec.rs:53-65`）で green に数えて差を隠すことはしない。
+- この PR では、`ledger/nodes.yaml` で L282 のケースを移植済みに数えず、`tests_not_counted` の理由に #2516 を書いて結ぶ。今の低層の試験（`crates/stream/bundle/tests/graph_mat_value_spec.rs:52-67`）で green に数えて差を隠すことはしない。
 - #2516 が足す口は、4.2 節の値の手順の上に積む。この PR の 4.2 節の形は、#2516 の `materialized_value()`（実体化の時点の結合で、そのグラフの値を段へ渡す、`P:scaladsl/Graph.scala:1787-1791`）を足せる形にしておく。
 
 伺ったときに並べた 2 案（記録として残す）：
