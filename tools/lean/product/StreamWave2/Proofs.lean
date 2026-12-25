@@ -5,12 +5,12 @@ Apache Pekko v2.0.0 (`ActorGraphInterpreter.scala:459-508,718-722,839-861`) and
 
 | Theorem | Quint spec | Quint invariant / action |
 |---|---|---|
-| `shell_event_limit_always_positive` | `stream_sub_fusing_boundary_contract.qnt` | `runTwoTierBatch` |
-| `interpreter_limit_le_actor_and_shell` | `stream_sub_fusing_boundary_contract.qnt` | `runTwoTierBatch`, `quotaBounded` |
-| `remaining_actor_quota_bounded` | `stream_sub_fusing_boundary_contract.qnt` | `runTwoTierBatch`, `quotaBounded` |
-| `should_yield_turn_iff_zero` | `stream_sub_fusing_boundary_contract.qnt` | `runTwoTierBatch` |
-| `flush_kind_classifies_empty_single_batch` | `stream_sub_fusing_boundary_contract.qnt` | `flushOutputs` |
-| `next_len_after_enqueue_bounded` | `stream_sub_fusing_boundary_contract.qnt` | `enqueueOutputElement`, `batchBounded` |
+| `shell_event_limit_always_positive` | `stream_sub_fusing_boundary_contract.qnt` | `offerWork`, `handleResume` |
+| `interpreter_limit_le_actor_and_shell` | `stream_sub_fusing_boundary_contract.qnt` | `offerWork`, `handleResume`, `turnBounded`, `shellCapped` |
+| `remaining_actor_quota_bounded` | `stream_sub_fusing_boundary_contract.qnt` | `offerWork`, `handleResume`, `turnBounded`, `shellCapped` |
+| `should_yield_turn_iff_zero` | `stream_sub_fusing_boundary_contract.qnt` | `offerWork`, `handleResume` |
+| `flush_kind_classifies_empty_single_batch` | `stream_sub_fusing_boundary_contract.qnt` | `emitOne`, `emitThree` |
+| `next_len_after_enqueue_bounded` | `stream_sub_fusing_boundary_contract.qnt` | `emitThree`, `elementsConserved` |
 -/
 import StreamWave2.Types
 import StreamWave2.Funs
