@@ -274,8 +274,16 @@ class PullRequestRuleTests(unittest.TestCase):
                         "totalCount": 2,
                         "pageInfo": {"hasNextPage": False, "endCursor": None},
                         "nodes": [
-                            {"headCommit": {"oid": first}, "pullRequest": {"number": 20}},
-                            {"headCommit": {"oid": head}, "pullRequest": {"number": 21}},
+                            {
+                                "baseCommit": {"oid": base},
+                                "headCommit": {"oid": first},
+                                "pullRequest": {"number": 20, "commits": {"totalCount": 1}},
+                            },
+                            {
+                                "baseCommit": {"oid": first},
+                                "headCommit": {"oid": head},
+                                "pullRequest": {"number": 21, "commits": {"totalCount": 1}},
+                            },
                         ],
                     }
                 }
@@ -300,6 +308,59 @@ class PullRequestRuleTests(unittest.TestCase):
                 head,
                 "--head-ref",
                 f"refs/heads/gh-readonly-queue/main/pr-21-{head}",
+            ],
+            graphql=graphql,
+        )
+        self.assertEqual(code, 1, out)
+        self.assertIn("ask_spec.rs:6: このマージグループの PR が閉じる #1300", out)
+
+    def test_a_multi_commit_rebase_merge_group_collects_closing_issues_across_all_prs(self):
+        base = self.repo.commit(ASK_SPEC_1328, "base")
+        self.repo.commit(ASK_SPEC_1328 + "\n// pr 20 commit 1\n", "pr 20 (1/2)")
+        pr20_head = self.repo.commit(ASK_SPEC_1328 + "\n// pr 20 commit 2\n", "pr 20 (2/2)")
+        self.repo.commit(ASK_SPEC_1328 + "\n// pr 21 commit 1\n", "pr 21 (1/2)")
+        pr21_head = self.repo.commit(ASK_SPEC_1328 + "\n// pr 21 commit 2\n", "pr 21 (2/2)")
+        entries = {
+            "repository": {
+                "mergeQueue": {
+                    "entries": {
+                        "totalCount": 2,
+                        "pageInfo": {"hasNextPage": False, "endCursor": None},
+                        "nodes": [
+                            {
+                                "baseCommit": {"oid": base},
+                                "headCommit": {"oid": pr20_head},
+                                "pullRequest": {"number": 20, "commits": {"totalCount": 2}},
+                            },
+                            {
+                                "baseCommit": {"oid": pr20_head},
+                                "headCommit": {"oid": pr21_head},
+                                "pullRequest": {"number": 21, "commits": {"totalCount": 2}},
+                            },
+                        ],
+                    }
+                }
+            }
+        }
+
+        def graphql(query, variables):
+            if "mergeQueue" in query:
+                return entries
+            return pull_request(variables["number"], [1300] if variables["number"] == 20 else [])
+
+        code, out = run(
+            [
+                "--root",
+                self.tmp.name,
+                "merge-group",
+                "--repo",
+                REPO,
+                "--base",
+                base,
+                "--head",
+                pr21_head,
+                "--head-ref",
+                f"refs/heads/gh-readonly-queue/main/pr-21-{pr21_head}",
             ],
             graphql=graphql,
         )
@@ -384,7 +445,13 @@ class ClosedIssueInChangeTests(unittest.TestCase):
                     "entries": {
                         "totalCount": 1,
                         "pageInfo": {"hasNextPage": False, "endCursor": None},
-                        "nodes": [{"headCommit": {"oid": self.head}, "pullRequest": {"number": 1770}}],
+                        "nodes": [
+                            {
+                                "baseCommit": {"oid": self.base},
+                                "headCommit": {"oid": self.head},
+                                "pullRequest": {"number": 1770, "commits": {"totalCount": 1}},
+                            }
+                        ],
                     }
                 }
             }

@@ -16,8 +16,8 @@ it, per closed bug issue `#N`:
 
 An empty value or one that only says `なし` fails. The body, closing issues
 and labels are read from GitHub at evaluation time; the diff is the merge base
-against the head for `pr`, and each merge group commit against its first
-parent for `merge-group`, as in bug_pr_mbt.py. A PR created before `--since`
+against the head for `pr`, and each queued PR's linear commit span for
+`merge-group`, as in bug_pr_mbt.py. A PR created before `--since`
 is out of scope, so that the PRs open when the check came in are not stopped.
 """
 

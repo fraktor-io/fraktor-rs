@@ -13,15 +13,15 @@ Other runs and comments in the same files, unrelated specs, and moves or
 removals do not count. A `run` whose helper definitions changed but whose declaration did not
 shows no evidence in the `.qnt`; its regenerated fixture entry does.
 
-The PR's diff is the merge base against the head for `pr`, and each merge
-group commit against its first parent for `merge-group`, so another queued
-PR's change never counts. The body, closing issues and labels are read from
+The PR's diff is the merge base against the head for `pr`, and each queued
+PR's linear commit span `prev_boundary..entry.headCommit` for `merge-group`
+(supporting both single-commit `SQUASH` and multi-commit `REBASE` entries),
+so another queued PR's change never counts. The body, closing issues and labels are read from
 GitHub at evaluation time. An incomplete read makes the result indeterminate.
 """
 
 import argparse
 import re
-import subprocess
 import sys
 import traceback
 from collections import Counter
@@ -30,15 +30,19 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-import mbt_registry  # noqa: E402
 from bug_pr_mbt_github import (  # noqa: E402
     BUG_LABEL,
     Indeterminate,
+    Snapshot,
+    commit_id,
     fetch_pull_request,
     fetch_pull_request_labels,
     fetch_queue_entries,
     gh_graphql,
+    git,
+    group_pull_requests,
     parse_queue_ref,
+    renamed_paths,
 )
 from bug_pr_mbt_routes import (  # noqa: E402
     base_route_of,
@@ -118,19 +122,6 @@ class PullRequestVerdict:
     @property
     def passed(self):
         return self.indeterminate is None and all(verdict.passed for verdict in self.issues)
-
-
-def renamed_paths(base, head):
-    """Map each path that base..head renames to its path in base."""
-    fields = git(head.root, "diff", "--name-status", "-M", "-z", base.commit, head.commit).split("\0")
-    renames, index = {}, 0
-    while index + 1 < len(fields):
-        if fields[index].startswith("R"):
-            renames[fields[index + 2]] = fields[index + 1]
-            index += 3
-        else:
-            index += 2
-    return renames
 
 
 def judge_claim(issue, names, base, head, routes, base_routes):
@@ -219,52 +210,6 @@ def judge(number, bug_issues, body, base, head):
                 IssueVerdict(issue, "missing", (f"本文に `MBT #{issue}:` も `MBT 対象外 #{issue}:` もない",))
             )
     return PullRequestVerdict(number, tuple(bug_issues), tuple(verdicts), tuple(notes))
-
-
-def git(root, *args):
-    result = subprocess.run(["git", "-C", str(root), *args], capture_output=True, text=True)
-    if result.returncode != 0:
-        raise Indeterminate(f"git {' '.join(args)}: {result.stderr.strip()}")
-    return result.stdout
-
-
-@dataclass(frozen=True)
-class Snapshot:
-    root: Path
-    commit: str
-
-    def read(self, path):
-        listed = git(self.root, "ls-tree", self.commit, "--", path).split()
-        if len(listed) < 2 or listed[1] != "blob":
-            return None
-        return git(self.root, "show", f"{self.commit}:{path}")
-
-    def names(self, directory):
-        return mbt_registry.json_blob_names(git(self.root, "ls-tree", "-z", self.commit, "--", f"{directory}/"))
-
-
-def commit_id(root, ref):
-    return git(root, "rev-parse", "--verify", "--end-of-options", f"{ref}^{{commit}}").strip()
-
-
-def group_pull_requests(root, entries, base, head, last_number):
-    """Map each first-parent commit of the merge group to the queued PR it applies."""
-    commits = git(root, "rev-list", "--first-parent", "--reverse", f"{base}..{head}").split()
-    if not commits:
-        raise Indeterminate(f"{base}..{head} にコミットがない")
-    by_head = {entry["headCommit"]["oid"]: entry for entry in entries if entry.get("headCommit")}
-    group, parent = [], commit_id(root, base)
-    for commit in commits:
-        entry = by_head.get(commit)
-        if entry is None:
-            raise Indeterminate(f"マージキューの項目に {commit} がない")
-        if commit_id(root, f"{commit}^") != parent:
-            raise Indeterminate(f"{commit} の親が {parent} ではない")
-        group.append((entry["pullRequest"]["number"], parent, commit))
-        parent = commit
-    if group[-1][0] != last_number:
-        raise Indeterminate(f"ref の PR #{last_number} とグループの最後の PR #{group[-1][0]} が合わない")
-    return group
 
 
 def semantic_facts(facts):

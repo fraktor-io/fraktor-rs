@@ -1365,6 +1365,50 @@ class BetaSpec extends BaseSpec("Beta") {}
             is_valid_quint_spec(tree, "crates/x/specs/.hidden/mini.qnt", {"crates/x"})
         )
 
+    def test_resolve_base_uses_merge_group_base_sha_for_multi_commit_rebase(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp) / "repo"
+            repo.mkdir()
+            git(repo, "init", "-q", "-b", "main")
+            (repo / "a.txt").write_text("0\n", encoding="utf-8")
+            git(repo, "add", ".")
+            git(repo, "commit", "-qm", "base")
+            base_sha = git(repo, "rev-parse", "HEAD").strip()
+            (repo / "a.txt").write_text("1\n", encoding="utf-8")
+            git(repo, "commit", "-qam", "pr commit 1")
+            (repo / "a.txt").write_text("2\n", encoding="utf-8")
+            git(repo, "commit", "-qam", "pr commit 2")
+            event_file = Path(tmp) / "event.json"
+            event_file.write_text(json.dumps({"merge_group": {"base_sha": base_sha}}), encoding="utf-8")
+            malformed_file = Path(tmp) / "malformed.json"
+            malformed_file.write_text("{not json", encoding="utf-8")
+            missing_sha_file = Path(tmp) / "missing_sha.json"
+            missing_sha_file.write_text(json.dumps({"merge_group": {}}), encoding="utf-8")
+            unreachable_file = Path(tmp) / "unreachable.json"
+            unreachable_file.write_text(json.dumps({"merge_group": {"base_sha": "f" * 40}}), encoding="utf-8")
+
+            old_env = {k: os.environ.get(k) for k in ("GITHUB_EVENT_NAME", "GITHUB_EVENT_PATH", "MBT_BASE_SHA")}
+            try:
+                os.environ["GITHUB_EVENT_NAME"] = "merge_group"
+                os.environ["GITHUB_EVENT_PATH"] = str(event_file)
+                os.environ.pop("MBT_BASE_SHA", None)
+                self.assertEqual(rt.resolve_base(None, repo=repo), base_sha)
+                # Fail closed on missing, malformed, incomplete, or unreachable merge_group base_sha.
+                for bad_path in (None, str(Path(tmp) / "nonexistent.json"), str(malformed_file), str(missing_sha_file), str(unreachable_file)):
+                    with self.subTest(event_path=bad_path):
+                        if bad_path is None:
+                            os.environ.pop("GITHUB_EVENT_PATH", None)
+                        else:
+                            os.environ["GITHUB_EVENT_PATH"] = bad_path
+                        with self.assertRaises(SystemExit):
+                            rt.resolve_base(None, repo=repo)
+            finally:
+                for key, val in old_env.items():
+                    if val is None:
+                        os.environ.pop(key, None)
+                    else:
+                        os.environ[key] = val
+
 
 if __name__ == "__main__":
     unittest.main()

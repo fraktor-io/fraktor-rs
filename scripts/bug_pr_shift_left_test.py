@@ -382,6 +382,43 @@ class ShiftLeftTests(unittest.TestCase):
         self.assertIn("External invariant", details[1])
         self.assertNotIn("**", details[1])
 
+    def test_multi_commit_rebase_merge_group_uses_full_pr_span(self):
+        self.repo.write(CHECK, "changed in commit 1\n")
+        self.repo.commit("pr 21 commit 1")
+        self.repo.write("README.md", "commit 2\n")
+        pr21_head = self.repo.commit("pr 21 commit 2")
+        self.repo.write("README.md", "pr 22 commit 1\n")
+        pr22_head = self.repo.commit("pr 22 commit 1")
+
+        body21 = PR_1320 + section("- 段 #1282: 静的検査", f"- 足す検査 #1282: `{CHECK}`")
+        body22 = PR_1320 + section("- 段 #1282: 静的検査", f"- 足す検査 #1282: `{CHECK}`")
+        github = FakeGitHub(
+            {
+                21: {**pull_request(21, body21, [issue(1282)], "pr21"), "createdAt": "2026-12-07T00:00:00Z"},
+                22: {**pull_request(22, body22, [issue(1282)], "pr22"), "createdAt": "2026-12-07T00:00:00Z"},
+            },
+            [
+                {
+                    "baseCommit": {"oid": self.base},
+                    "headCommit": {"oid": pr21_head},
+                    "pullRequest": {"number": 21, "commits": {"totalCount": 2}},
+                },
+                {
+                    "baseCommit": {"oid": pr21_head},
+                    "headCommit": {"oid": pr22_head},
+                    "pullRequest": {"number": 22, "commits": {"totalCount": 1}},
+                },
+            ],
+        )
+        head_ref = f"refs/heads/gh-readonly-queue/main/pr-22-{self.base}"
+        verdicts = bug_pr_shift_left.evaluate_merge_group(
+            self.repo.root, github, REPO, self.base, pr22_head, head_ref
+        )
+        self.assertEqual(
+            [(v.number, v.passed, v.indeterminate) for v in verdicts],
+            [(21, True, None), (22, False, None)],
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

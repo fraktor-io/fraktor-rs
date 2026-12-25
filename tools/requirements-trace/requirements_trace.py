@@ -19,6 +19,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import re
 import sys
@@ -53,6 +54,7 @@ RULES = (
     trace_refs.check_review,
 )
 QUEUE_REF = re.compile(r"gh-readonly-queue/[^/]+/pr-(\d+)-")
+ZERO_SHA = "0" * 40
 
 
 def contexts(tree: Tree) -> list[trace_rules.Context]:
@@ -86,16 +88,49 @@ def _run_rule(rule, ctx: trace_rules.Context) -> list[Finding]:
         ]
 
 
-def resolve_base(explicit: str | None) -> str:
-    """PR ごとの検査の base。CI ではテストのマージコミットか merge group の PR のコミットの第1親。"""
+def _merge_group_base_from_event(event_path: str | None) -> str | None:
+    if not event_path or not Path(event_path).is_file():
+        return None
+    try:
+        payload = json.loads(Path(event_path).read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None
+    if not isinstance(payload, dict):
+        return None
+    group = payload.get("merge_group")
+    if not isinstance(group, dict):
+        return None
+    base_sha = group.get("base_sha")
+    if isinstance(base_sha, str) and base_sha and base_sha != ZERO_SHA:
+        return base_sha
+    return None
+
+
+def _ensure_reachable_commit(repo: Path, sha: str) -> str:
+    resolved = ensure_commit(repo, sha)
+    if git(repo, "cat-file", "-e", f"{resolved}^{{commit}}", check=False).returncode != 0:
+        raise SystemExit(f"merge_group の base コミット {resolved} を取得できない")
+    return resolved
+
+
+def resolve_base(explicit: str | None, repo: Path = REPO) -> str:
+    """PR ごとの検査の base。CI では pull_request は第1親、merge_group は merge_group.base_sha。"""
     if explicit:
-        return ensure_commit(REPO, explicit)
-    if os.environ.get("GITHUB_EVENT_NAME") in ("pull_request", "merge_group"):
-        parent = first_parent(REPO)
+        return ensure_commit(repo, explicit)
+    event = os.environ.get("GITHUB_EVENT_NAME")
+    if event == "merge_group":
+        base_sha = _merge_group_base_from_event(os.environ.get("GITHUB_EVENT_PATH")) or os.environ.get("MBT_BASE_SHA")
+        if not base_sha or base_sha == ZERO_SHA:
+            raise SystemExit(
+                "merge_group の base SHA を取得できない（GITHUB_EVENT_PATH の merge_group.base_sha または MBT_BASE_SHA が必要）"
+            )
+        return _ensure_reachable_commit(repo, base_sha)
+    if event == "pull_request":
+        parent = first_parent(repo)
         if parent:
-            return ensure_commit(REPO, parent)
+            return ensure_commit(repo, parent)
     for ref in ("refs/remotes/origin/main", "refs/heads/main"):
-        found = git(REPO, "merge-base", "HEAD", ref, check=False)
+        found = git(repo, "merge-base", "HEAD", ref, check=False)
         if found.returncode == 0:
             return found.stdout.strip()
     raise SystemExit("base を決められない（--base を渡す）")
