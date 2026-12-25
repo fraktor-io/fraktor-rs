@@ -8,6 +8,6 @@
   "package": "fraktor-remote-kernel",
   "target": "remote_unified_association_mbt_test",
   "job": "quint",
-  "step": "quint-connect MBT",
+  "step": "Remote kernel MBT",
   "test": "remote_unified_association_rejects_mutants"
 }

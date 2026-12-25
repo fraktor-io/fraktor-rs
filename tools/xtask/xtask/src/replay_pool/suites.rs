@@ -111,6 +111,8 @@ pub(super) const SUITES: &[Suite] = &[
       "--test",
       "remote_system_message_mbt_test",
       "--test",
+      "remote_unified_association_mbt_test",
+      "--test",
       "remote_watcher_mbt_test",
     ],
     filter: None,

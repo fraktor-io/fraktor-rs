@@ -22,9 +22,23 @@ module remote_unified_association {
     framedDelivered: int
   }
 
+  type Action =
+    | Init
+    | HandshakePeer1_20
+    | HandshakePeer1_10
+    | HandshakePeer2Collision
+    | QuarantinePeer1
+    | SendUserOrdinary
+    | SendUserLarge
+    | SendControlPierce
+    | SendActorSelectionPierce
+    | FrameRoundTrip
+    | InitiateFlush
+    | CompleteFlushAck
+
   var s: UnifiedState
   var quarantinedUids: Set[int]
-  var lastAction: str
+  var lastAction: Action
 
   action init = all {
     s' = {
@@ -43,7 +57,7 @@ module remote_unified_association {
       framedDelivered: 0
     },
     quarantinedUids' = Set(),
-    lastAction' = "Init",
+    lastAction' = Init,
   }
 
   action handshakePeer1(uid: int): bool = all {
@@ -53,7 +67,7 @@ module remote_unified_association {
     val nextQuarantined = uid.in(quarantinedUids)
     s' = { ...s, peer1: uid, inc1: nextInc, quarantined1: nextQuarantined },
     quarantinedUids' = quarantinedUids,
-    lastAction' = if (uid == 20) "HandshakePeer1_20" else "HandshakePeer1_10",
+    lastAction' = if (uid == 20) HandshakePeer1_20 else HandshakePeer1_10,
   }
 
   action handshakePeer2Collision: bool = all {
@@ -61,7 +75,7 @@ module remote_unified_association {
     s.peer2 == 0,
     s' = { ...s, quarantinedNotices: s.quarantinedNotices + 1 },
     quarantinedUids' = quarantinedUids,
-    lastAction' = "HandshakePeer2Collision",
+    lastAction' = HandshakePeer2Collision,
   }
 
   action quarantinePeer1: bool = {
@@ -71,7 +85,7 @@ module remote_unified_association {
       not(s.quarantined1),
       s' = { ...s, quarantined1: true, quarantinedUidCount: nextSet.size() },
       quarantinedUids' = nextSet,
-      lastAction' = "QuarantinePeer1",
+      lastAction' = QuarantinePeer1,
     }
   }
 
@@ -83,7 +97,7 @@ module remote_unified_association {
       s' = { ...s, ordinaryQueued: s.ordinaryQueued + 1 }
     },
     quarantinedUids' = quarantinedUids,
-    lastAction' = "SendUserOrdinary",
+    lastAction' = SendUserOrdinary,
   }
 
   action sendUserLarge: bool = all {
@@ -94,28 +108,28 @@ module remote_unified_association {
       s' = { ...s, largeQueued: s.largeQueued + 1 }
     },
     quarantinedUids' = quarantinedUids,
-    lastAction' = "SendUserLarge",
+    lastAction' = SendUserLarge,
   }
 
   action sendControlPierce: bool = all {
     s.peer1 > 0,
     s' = { ...s, controlQueued: s.controlQueued + 1 },
     quarantinedUids' = quarantinedUids,
-    lastAction' = "SendControlPierce",
+    lastAction' = SendControlPierce,
   }
 
   action sendActorSelectionPierce: bool = all {
     s.peer1 > 0,
     s' = { ...s, ordinaryQueued: s.ordinaryQueued + 1 },
     quarantinedUids' = quarantinedUids,
-    lastAction' = "SendActorSelectionPierce",
+    lastAction' = SendActorSelectionPierce,
   }
 
   action frameRoundTrip: bool = all {
     s.peer1 > 0,
     s' = { ...s, framedDelivered: s.framedDelivered + 1 },
     quarantinedUids' = quarantinedUids,
-    lastAction' = "FrameRoundTrip",
+    lastAction' = FrameRoundTrip,
   }
 
   action initiateFlush: bool = all {
@@ -123,14 +137,14 @@ module remote_unified_association {
     s.flushState == "idle",
     s' = { ...s, flushState: "flushing" },
     quarantinedUids' = quarantinedUids,
-    lastAction' = "InitiateFlush",
+    lastAction' = InitiateFlush,
   }
 
   action completeFlushAck: bool = all {
     s.flushState == "flushing",
     s' = { ...s, flushState: "completed" },
     quarantinedUids' = quarantinedUids,
-    lastAction' = "CompleteFlushAck",
+    lastAction' = CompleteFlushAck,
   }
 
   action step = any {
