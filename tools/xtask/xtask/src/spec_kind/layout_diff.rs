@@ -309,9 +309,6 @@ impl LayoutTouchChecker {
       return Ok(false);
     }
     for (base_imp, head_imp) in before_can.imports.iter().zip(&now_can.imports) {
-      if base_imp == head_imp && !base.is_touched_crate_path(base_imp) && base.has_path(base_imp) {
-        continue;
-      }
       if !self.specs_equivalent(root, base, base_imp, head_imp, visiting)? {
         return Ok(false);
       }

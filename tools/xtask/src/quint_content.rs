@@ -480,29 +480,47 @@ fn insert_registration(
   Ok(())
 }
 
+impl CanonicalSpec {
+  /// Collects every module name declared in this spec or any transitively imported spec, matching
+  /// the module list emitted by `quint parse --out=...` (`.modules[].name`).
+  fn all_modules(&self) -> BTreeSet<&str> {
+    fn collect<'a>(spec: &'a CanonicalSpec, out: &mut BTreeSet<&'a str>) {
+      for module in &spec.modules {
+        out.insert(module.as_str());
+      }
+      for imported in &spec.imports {
+        collect(imported, out);
+      }
+    }
+    let mut out = BTreeSet::new();
+    collect(self, &mut out);
+    out
+  }
+}
+
 /// Mirrors `scripts/quint-check-specs.sh::main_module` (`$base -> $stripped -> single ->
-/// reg_main`).
+/// reg_main`) over the full parse IR module set (current file plus transitive imports).
 fn effective_sim_module<'a>(
   spec_path: &'a str,
-  modules: &'a [String],
+  modules: &BTreeSet<&'a str>,
   reg_entry: Option<&'a (String, Value)>,
 ) -> Option<&'a str> {
   let base = file_stem(spec_path);
-  if modules.iter().any(|m| m == base) {
+  if modules.contains(base) {
     return Some(base);
   }
   let stripped = strip_kind_suffix(base);
-  if stripped != base && modules.iter().any(|m| m == stripped) {
+  if stripped != base && modules.contains(stripped) {
     return Some(stripped);
   }
   if modules.len() == 1 {
-    return Some(modules[0].as_str());
+    return modules.iter().next().copied();
   }
   let expected_reg = format!("quint-verify/{base}.json");
   if let Some((reg_path, reg_val)) = reg_entry {
     if reg_path == &expected_reg {
       if let Some(reg_main) = reg_val.get("main").and_then(Value::as_str).filter(|m| !m.is_empty()) {
-        if modules.iter().any(|m| m == reg_main) {
+        if modules.contains(reg_main) {
           return Some(reg_main);
         }
       }
@@ -516,7 +534,7 @@ fn registration_matches_for_path(
   base_reg_entry: Option<&(String, Value)>,
   head_path: &str,
   head_reg_entry: Option<&(String, Value)>,
-  modules: &[String],
+  modules: &BTreeSet<&str>,
 ) -> bool {
   let base_reg_val = base_reg_entry.map(|(_, v)| v);
   let head_reg_val = head_reg_entry.map(|(_, v)| v);
@@ -672,15 +690,10 @@ pub fn select_specs(
             });
             if let Some(renamed_candidates) = by_sig.get(&head_sig) {
               found_content = true;
+              let all_modules = head_sig.all_modules();
               for base_path in renamed_candidates {
                 let base_reg_entry = base_regs_map.by_spec.get(base_path);
-                if registration_matches_for_path(
-                  base_path,
-                  base_reg_entry,
-                  spec_path,
-                  head_reg_entry,
-                  &head_sig.modules,
-                ) {
+                if registration_matches_for_path(base_path, base_reg_entry, spec_path, head_reg_entry, &all_modules) {
                   found_content_and_reg = true;
                   break;
                 }

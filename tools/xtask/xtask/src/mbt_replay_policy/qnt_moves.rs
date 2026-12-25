@@ -104,6 +104,16 @@ fn parse_py_fixture_spec_and_main(source: &str) -> Option<(String, Option<String
   spec.map(|s| (s, main))
 }
 
+fn is_quint_fixture_module_generator(gen_path: &str) -> bool {
+  gen_path
+    .strip_prefix("scripts/quint_fixtures/")
+    .is_some_and(|rest| !rest.contains('/') && rest.ends_with(".py") && rest != "__init__.py")
+}
+
+fn uses_quint_run_fixtures_runner(generator: Option<&str>) -> bool {
+  generator.is_some_and(|g| g == "scripts/quint_run_fixtures.py" || is_quint_fixture_module_generator(g))
+}
+
 fn quint_run_fixtures_default_main<'a>(stem: &'a str, modules: &'a [String]) -> Option<&'a str> {
   if modules.iter().any(|m| m == stem) {
     return Some(stem);
@@ -292,7 +302,7 @@ impl<'a> QntMoveChecker<'a> {
       let head_main = self.load_head_py_mains().get(head_spec).cloned().flatten();
       return Ok((base_main, head_main));
     }
-    if gen_path.starts_with("scripts/quint_fixtures/") && gen_path.ends_with(".py") {
+    if is_quint_fixture_module_generator(gen_path) {
       let base_main = git_show(self.root, self.base, gen_path)?
         .and_then(|text| parse_py_fixture_spec_and_main(&text))
         .filter(|(spec, _)| spec == base_spec)
@@ -336,7 +346,7 @@ impl<'a> QntMoveChecker<'a> {
       );
     }
 
-    if generator == Some("scripts/quint_run_fixtures.py") {
+    if uses_quint_run_fixtures_runner(generator) {
       let base_default = quint_run_fixtures_default_main(base_stem, &head_can.modules);
       let head_default = quint_run_fixtures_default_main(head_stem, &head_can.modules);
       return Ok(base_default.is_some() && base_default == head_default);
