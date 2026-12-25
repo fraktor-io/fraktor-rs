@@ -11,6 +11,7 @@
 //!   `add_keep_left`/`right`/`both`/`none`, `transform_mat`)
 //! - Distinguishing same-island fusing from cross-island async boundaries (`IslandTracking`,
 //!   `ActorGraphInterpreter`)
+//! - Running the islands of a `Traversal` under the `StreamSupervisor` of an actor system
 //!
 //! Pekko v2.0.0:
 //! - `docs/src/test/scala/docs/stream/CompositionDocSpec.scala`
@@ -19,13 +20,13 @@
 //! Run:
 //! `cargo run -p fraktor-examples --example stream_materializer_attributes_sample`
 
-extern crate fraktor_actor;
-
 use std::{
   io::{self, Write},
   sync::{Arc, Mutex},
 };
 
+use fraktor_actor::adaptor::ChannelBoundary;
+use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
 use fraktor_examples::run_example;
 use fraktor_stream_kernel::kernel::{
   attributes::{Attributes, DispatcherAttribute, InputBufferAttribute},
@@ -34,6 +35,8 @@ use fraktor_stream_kernel::kernel::{
   error::StreamError,
   fusing::{ActorGraphInterpreter, GraphInterpreterShell},
   materializer::StreamMaterializer,
+  stage::{CreateContext, StageLogic},
+  stage_actor::StreamSupervisor,
   traversal::{IslandTracking, Keep, MatValue, NotUsed, TraversalBuilder},
 };
 
@@ -88,13 +91,20 @@ fn show_attributes_inheritance(out: &mut dyn Write) -> io::Result<()> {
   writeln!(out, "graph-mat: {mat_label}")
 }
 
+/// The factory of a stage that does nothing: a factory gives the logic of its stage and its materialized value.
+fn idle_stage<M: Clone + Send + Sync + 'static>(
+  value: M,
+) -> impl Fn(Vec<usize>, Vec<usize>, &CreateContext<'_>) -> Result<(StageLogic, MatValue), StreamError> + Send + Sync {
+  move |inlets, outlets, _cx| Ok((StageLogic::new(inlets, outlets), MatValue::new(value.clone())))
+}
+
 fn show_mat_value_composition(mat: &StreamMaterializer, out: &mut dyn Write) -> io::Result<()> {
   let direct = Keep::both("left-direct", 99_u32);
   writeln!(out, "keep-direct: {direct:?}")?;
 
   let mut both_builder = TraversalBuilder::linear();
-  both_builder.push_atomic(1, 0, 1, |_attrs| Ok(MatValue::new(String::from("src-mat"))));
-  both_builder.push_atomic(2, 1, 0, |_attrs| Ok(MatValue::new(42_u32)));
+  both_builder.push_atomic(1, 0, 1, idle_stage(String::from("src-mat")));
+  both_builder.push_atomic(2, 1, 0, idle_stage(42_u32));
   both_builder.add_keep_both();
   both_builder.complete().map_err(|err| to_io_error("both complete", err))?;
   let both_traversal = both_builder.build_traversal().map_err(|err| to_io_error("both build", err))?;
@@ -106,12 +116,12 @@ fn show_mat_value_composition(mat: &StreamMaterializer, out: &mut dyn Write) -> 
   writeln!(out, "traversal-keep-both: ({left_text}, {right_num})")?;
 
   let mut left_builder = TraversalBuilder::linear();
-  left_builder.push_atomic(1, 0, 1, |_attrs| Ok(MatValue::new(10_u32)));
+  left_builder.push_atomic(1, 0, 1, idle_stage(10_u32));
   left_builder.transform_mat(|val| {
     let n = val.downcast::<u32>().map_err(|_| StreamError::from_message("expected u32"))?;
     Ok(MatValue::new(n * 3))
   });
-  left_builder.push_atomic(2, 1, 0, |_attrs| Ok(MatValue::new(20_u32)));
+  left_builder.push_atomic(2, 1, 0, idle_stage(20_u32));
   left_builder.add_keep_left();
   left_builder.complete().map_err(|err| to_io_error("left complete", err))?;
   let left_traversal = left_builder.build_traversal().map_err(|err| to_io_error("left build", err))?;
@@ -122,8 +132,8 @@ fn show_mat_value_composition(mat: &StreamMaterializer, out: &mut dyn Write) -> 
     .map_err(|_| io::Error::other("expected u32"))?;
 
   let mut none_builder = TraversalBuilder::linear();
-  none_builder.push_atomic(1, 0, 1, |_attrs| Ok(MatValue::new(1_u32)));
-  none_builder.push_atomic(2, 1, 0, |_attrs| Ok(MatValue::new(2_u32)));
+  none_builder.push_atomic(1, 0, 1, idle_stage(1_u32));
+  none_builder.push_atomic(2, 1, 0, idle_stage(2_u32));
   none_builder.add_keep_none();
   none_builder.complete().map_err(|err| to_io_error("none complete", err))?;
   let none_traversal = none_builder.build_traversal().map_err(|err| to_io_error("none build", err))?;
@@ -168,7 +178,9 @@ fn show_fusing_and_async_boundary(out: &mut dyn Write) -> io::Result<()> {
 }
 
 fn run(out: &mut dyn Write) -> io::Result<()> {
-  let mat = StreamMaterializer::defaults();
+  let system = ActorSystem::new("StreamMaterializerAttributes", Arc::new(ChannelBoundary::new()));
+  let supervisor = StreamSupervisor::start(&system).map_err(io::Error::other)?;
+  let mat = StreamMaterializer::defaults().with_supervisor(&supervisor);
   show_attributes_inheritance(out)?;
   show_mat_value_composition(&mat, out)?;
   show_fusing_and_async_boundary(out)?;

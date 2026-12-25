@@ -16,8 +16,6 @@
 
 //! Port of `stream-tests/.../impl/LinearTraversalBuilderSpec.scala` (#1888).
 
-extern crate fraktor_actor;
-
 use std::sync::{
   atomic::{AtomicU32, Ordering},
   Arc,
@@ -25,16 +23,17 @@ use std::sync::{
 
 use fraktor_stream_kernel::kernel::{
   attributes::Attributes,
-  materializer::StreamMaterializer,
   traversal::{Keep, MatValue, NotUsed, TraversalBuilder, TraversalStep},
 };
 
+use crate::support::{idle_stage, started_system};
+
 #[test]
 fn single_source_and_sink_linear_wiring() {
-  let mat = StreamMaterializer::defaults();
+  let (_system, mat) = started_system("LinearTraversalBuilderSpec");
   let mut b = TraversalBuilder::linear();
-  b.push_atomic(1, 0, 1, |_| Ok(MatValue::new("src")));
-  b.push_atomic(2, 1, 0, |_| Ok(MatValue::new("sink")));
+  b.push_atomic(1, 0, 1, idle_stage("src"));
+  b.push_atomic(2, 1, 0, idle_stage("sink"));
   b.add_keep_left();
   b.complete().unwrap();
   let t = b.build_traversal().unwrap();
@@ -46,28 +45,28 @@ fn single_source_and_sink_linear_wiring() {
 
 #[test]
 fn linear_keep_left_right_both_none_and_custom_compose() {
-  let mat = StreamMaterializer::defaults();
+  let (_system, mat) = started_system("LinearTraversalBuilderSpec");
 
   // Keep.left
   let mut b_left = TraversalBuilder::linear();
-  b_left.push_atomic(1, 0, 1, |_| Ok(MatValue::new(10u32)));
-  b_left.push_atomic(2, 1, 0, |_| Ok(MatValue::new(20u32)));
+  b_left.push_atomic(1, 0, 1, idle_stage(10u32));
+  b_left.push_atomic(2, 1, 0, idle_stage(20u32));
   b_left.add_keep_left();
   b_left.complete().unwrap();
   assert_eq!(mat.materialize_traversal(&b_left.build_traversal().unwrap()).unwrap().downcast::<u32>().unwrap(), 10);
 
   // Keep.right
   let mut b_right = TraversalBuilder::linear();
-  b_right.push_atomic(1, 0, 1, |_| Ok(MatValue::new(10u32)));
-  b_right.push_atomic(2, 1, 0, |_| Ok(MatValue::new(20u32)));
+  b_right.push_atomic(1, 0, 1, idle_stage(10u32));
+  b_right.push_atomic(2, 1, 0, idle_stage(20u32));
   b_right.add_keep_right();
   b_right.complete().unwrap();
   assert_eq!(mat.materialize_traversal(&b_right.build_traversal().unwrap()).unwrap().downcast::<u32>().unwrap(), 20);
 
   // Keep.both
   let mut b_both = TraversalBuilder::linear();
-  b_both.push_atomic(1, 0, 1, |_| Ok(MatValue::new(10u32)));
-  b_both.push_atomic(2, 1, 0, |_| Ok(MatValue::new(20u32)));
+  b_both.push_atomic(1, 0, 1, idle_stage(10u32));
+  b_both.push_atomic(2, 1, 0, idle_stage(20u32));
   b_both.add_keep_both();
   b_both.complete().unwrap();
   let (l, r) =
@@ -76,8 +75,8 @@ fn linear_keep_left_right_both_none_and_custom_compose() {
 
   // Keep.none
   let mut b_none = TraversalBuilder::linear();
-  b_none.push_atomic(1, 0, 1, |_| Ok(MatValue::new(10u32)));
-  b_none.push_atomic(2, 1, 0, |_| Ok(MatValue::new(20u32)));
+  b_none.push_atomic(1, 0, 1, idle_stage(10u32));
+  b_none.push_atomic(2, 1, 0, idle_stage(20u32));
   b_none.add_keep_none();
   b_none.complete().unwrap();
   assert_eq!(
@@ -87,8 +86,8 @@ fn linear_keep_left_right_both_none_and_custom_compose() {
 
   // Custom reverse-order compose
   let mut b_custom = TraversalBuilder::linear();
-  b_custom.push_atomic(1, 0, 1, |_| Ok(MatValue::new(String::from("left"))));
-  b_custom.push_atomic(2, 1, 0, |_| Ok(MatValue::new(String::from("right"))));
+  b_custom.push_atomic(1, 0, 1, idle_stage(String::from("left")));
+  b_custom.push_atomic(2, 1, 0, idle_stage(String::from("right")));
   b_custom.add_custom_compose(|l, r| {
     let ls = l.downcast::<String>().unwrap();
     let rs = r.downcast::<String>().unwrap();
@@ -104,7 +103,7 @@ fn linear_keep_left_right_both_none_and_custom_compose() {
 #[test]
 fn linear_embedded_composite_rewires_first_input_offset() {
   let mut b = TraversalBuilder::linear();
-  b.push_atomic(1, 1, 1, |_| Ok(MatValue::not_used()));
+  b.push_atomic(1, 1, 1, idle_stage(NotUsed));
   b.rewire_first_to(2).unwrap();
   b.complete().unwrap();
   let t = b.build_traversal().unwrap();
@@ -114,11 +113,11 @@ fn linear_embedded_composite_rewires_first_input_offset() {
 
 #[test]
 fn linear_transform_mat_and_async_attributes_wrapping() {
-  let mat = StreamMaterializer::defaults();
+  let (_system, mat) = started_system("LinearTraversalBuilderSpec");
   let counter = Arc::new(AtomicU32::new(0));
   let c = counter.clone();
   let mut b = TraversalBuilder::linear();
-  b.push_atomic(1, 0, 1, |_| Ok(MatValue::new(3u32)));
+  b.push_atomic(1, 0, 1, idle_stage(3u32));
   b.transform_mat(move |v| {
     c.fetch_add(1, Ordering::SeqCst);
     let n = v.downcast::<u32>().unwrap();

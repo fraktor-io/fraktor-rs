@@ -20,19 +20,29 @@
 
 use alloc::{vec, vec::Vec};
 
+mod atomic_wiring;
+mod cross_island_wire;
 mod island_tracking;
 mod keep;
 mod mat_value;
+mod mat_value_stack;
+mod materialized_traversal;
 mod not_used;
+mod pending_islands;
+mod phase_island;
 mod traversal_builder;
 mod traversal_step;
+mod traversal_wiring;
 
 pub use island_tracking::IslandTracking;
 pub use keep::Keep;
 pub use mat_value::MatValue;
+pub(crate) use materialized_traversal::MaterializedTraversal;
 pub use not_used::NotUsed;
+pub(crate) use phase_island::PhaseIsland;
 pub use traversal_builder::TraversalBuilder;
 pub use traversal_step::TraversalStep;
+pub(crate) use traversal_wiring::TraversalWiring;
 
 /// Immutable sequence of traversal instructions produced by a completed [`TraversalBuilder`].
 #[derive(Debug, Clone)]

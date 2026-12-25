@@ -30187,8 +30187,8 @@ nodes:
     passing: 4
     excluded: []
   rust:
-    crate: fraktor-stream-testkit
-    test_file: crates/stream/testkit/tests/actor_materializer_spec.rs
+    crate: fraktor-stream
+    test_file: crates/stream/bundle/tests/actor_materializer_spec.rs
   goal: null
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/ActorRefBackpressureSinkSpec.scala
   name: stream-tests:ActorRefBackpressureSinkSpec
@@ -33164,8 +33164,8 @@ nodes:
     passing: 1
     excluded: []
   rust:
-    crate: fraktor-stream-testkit
-    test_file: crates/stream/testkit/tests/flow_section_spec.rs
+    crate: fraktor-stream
+    test_file: crates/stream/bundle/tests/flow_section_spec.rs
   goal: null
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowSlidingSpec.scala
   name: stream-tests:FlowSlidingSpec
@@ -34402,8 +34402,8 @@ nodes:
     passing: 1
     excluded: []
   rust:
-    crate: fraktor-stream-testkit
-    test_file: crates/stream/testkit/tests/graph_mat_value_spec.rs
+    crate: fraktor-stream
+    test_file: crates/stream/bundle/tests/graph_mat_value_spec.rs
     tests_not_counted:
     - test: reusable_traversal_materializes_independent_values
       kind: auxiliary
@@ -35790,8 +35790,8 @@ nodes:
     passing: 4
     excluded: []
   rust:
-    crate: fraktor-stream-testkit
-    test_file: crates/stream/testkit/tests/linear_traversal_builder_spec.rs
+    crate: fraktor-stream
+    test_file: crates/stream/bundle/tests/linear_traversal_builder_spec.rs
   goal: null
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/snapshot/MaterializerStateSpec.scala
   name: stream-tests:MaterializerStateSpec
@@ -37579,8 +37579,8 @@ nodes:
     passing: 3
     excluded: []
   rust:
-    crate: fraktor-stream-testkit
-    test_file: crates/stream/testkit/tests/traversal_builder_spec.rs
+    crate: fraktor-stream
+    test_file: crates/stream/bundle/tests/traversal_builder_spec.rs
   goal: null
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/UnfoldResourceAsyncSourceSpec.scala
   name: stream-tests:UnfoldResourceAsyncSourceSpec
@@ -37726,8 +37726,8 @@ nodes:
     passing: 2
     excluded: []
   rust:
-    crate: fraktor-stream-testkit
-    test_file: crates/stream/testkit/tests/materializer_with_attributes_spec.rs
+    crate: fraktor-stream
+    test_file: crates/stream/bundle/tests/materializer_with_attributes_spec.rs
   goal: null
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/impl/FanoutPublisherBehaviorSpec.scala
   name: stream-tests:FanoutPublisherBehaviorSpec

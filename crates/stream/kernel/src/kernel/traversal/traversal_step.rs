@@ -16,19 +16,29 @@
 
 //! Traversal VM instructions (`TraversalBuilder.scala:51-205`).
 
+use alloc::vec::Vec;
 use core::fmt;
 
 use super::MatValue;
-use crate::kernel::{attributes::Attributes, error::StreamError, sync::Arc};
+use crate::kernel::{
+  attributes::Attributes,
+  error::StreamError,
+  stage::{CreateContext, StageLogic},
+  sync::Arc,
+};
 
-type AtomicFactory = Arc<dyn Fn(&Attributes) -> Result<MatValue, StreamError> + Send + Sync>;
+/// Creates the logic of an atomic module and its materialized value in one call
+/// (`createLogicAndMaterializedValue`).
+type AtomicFactory =
+  Arc<dyn Fn(Vec<usize>, Vec<usize>, &CreateContext<'_>) -> Result<(StageLogic, MatValue), StreamError> + Send + Sync>;
 type TransformFn = Arc<dyn Fn(MatValue) -> Result<MatValue, StreamError> + Send + Sync>;
 type ComposeFn = Arc<dyn Fn(MatValue, MatValue) -> Result<MatValue, StreamError> + Send + Sync>;
 
 /// Single instruction executed by the materializer traversal stack machine.
 #[derive(Clone)]
 pub enum TraversalStep {
-  /// Materialize an atomic module, pushing its materialized value onto `matValueStack`.
+  /// Materialize an atomic module: its logic joins the current island, and its materialized value is
+  /// pushed onto `matValueStack` (`PhasedFusingActorMaterializer.scala:532-543`).
   MaterializeAtomic {
     /// Module identifier for diagnostics.
     module_id: usize,
@@ -36,9 +46,11 @@ pub enum TraversalStep {
     inlets: usize,
     /// Number of outlets exposed by this atomic module.
     outlets: usize,
-    /// Relative input wiring offset (`-1` for default linear wiring, or rewired offset).
+    /// The outlet that feeds the first inlet when no explicit wire does, relative to the number of
+    /// outlets visited before this module: `-1`, the default linear wiring, is the outlet before it.
     input_offset: isize,
-    /// Factory creating the stage's materialized value given effective attributes.
+    /// Factory that takes the ids of the connections of the inlets and of the outlets, and the context
+    /// with the effective attributes, and returns the logic together with the materialized value.
     factory: AtomicFactory,
   },
   /// Pop and discard the top materialized value.

@@ -16,19 +16,21 @@
 
 //! Port of `stream-tests/.../ActorMaterializerSpec.scala` (#1888).
 
-extern crate fraktor_actor;
-
 use fraktor_stream_kernel::kernel::{
   attributes::{Attributes, StreamAttributes, SubscriptionTimeoutMode},
   boundary::ActorOutputBoundary,
   dsl::Source,
   error::AbruptTerminationError,
   materializer::StreamMaterializer,
+  stage::StageLogic,
   traversal::{MatValue, Traversal, TraversalBuilder},
 };
 use fraktor_stream_testkit::testkit::{SubscriberEvent, TestSink};
 
 use std::sync::Arc;
+
+use crate::support::started_system;
+
 #[test]
 fn report_correctly_if_it_has_been_shut_down_from_the_side() {
   let mat = StreamMaterializer::defaults();
@@ -39,7 +41,7 @@ fn report_correctly_if_it_has_been_shut_down_from_the_side() {
 
 #[test]
 fn reject_materialization_after_shutdown() {
-  let mat = StreamMaterializer::defaults();
+  let (_system, mat) = started_system("ActorMaterializerSpec");
   mat.shutdown();
   let err = mat.materialize_traversal(&Traversal::empty()).unwrap_err();
   assert!(err.to_string().contains("shut down"));
@@ -47,12 +49,13 @@ fn reject_materialization_after_shutdown() {
 
 #[test]
 fn reject_materialization_when_shut_down_during_materialization() {
-  let mat = Arc::new(StreamMaterializer::defaults());
+  let (_system, mat) = started_system("ActorMaterializerSpec");
+  let mat = Arc::new(mat);
   let mat_clone = mat.clone();
   let mut b = TraversalBuilder::linear();
-  b.push_atomic(1, 0, 0, move |_| {
+  b.push_atomic(1, 0, 0, move |ins, outs, _| {
     mat_clone.shutdown();
-    Ok(MatValue::not_used())
+    Ok((StageLogic::new(ins, outs), MatValue::not_used()))
   });
   b.complete().unwrap();
   let err = mat.materialize_traversal(&b.build_traversal().unwrap()).unwrap_err();

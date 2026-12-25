@@ -131,7 +131,13 @@ impl IslandTracking {
   /// the connection fuses directly or requires an async boundary
   /// (`PhasedFusingActorMaterializer.scala:332-405`).
   pub fn wire_out(&mut self, target_global_slot: u32) -> Result<WireLocality, StreamError> {
-    let src_island = self.current_island().island_id;
+    self.wire_between(self.current_island().island_id, target_global_slot)
+  }
+
+  /// Wires an outlet of `src_island` to a target global slot that has been visited. A forward wire is
+  /// resolved this way after the materializer has left the island of the outlet
+  /// (`PhasedFusingActorMaterializer.scala:306-319`).
+  pub(crate) fn wire_between(&mut self, src_island: u32, target_global_slot: u32) -> Result<WireLocality, StreamError> {
     let dst_island = self
       .slot_owners
       .get(&target_global_slot)

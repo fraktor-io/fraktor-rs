@@ -53,4 +53,9 @@ impl MatValue {
   pub fn downcast_ref<T: Send + 'static>(&self) -> Option<&T> {
     self.inner.downcast_ref::<T>()
   }
+
+  /// Borrows the underlying value as `&mut T` if the type matches.
+  pub(crate) fn downcast_mut<T: Send + 'static>(&mut self) -> Option<&mut T> {
+    self.inner.downcast_mut::<T>()
+  }
 }

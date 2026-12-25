@@ -39,8 +39,8 @@ scenarios:
     - mbt-replays/stream-traversal-builder.json
     rust_tests:
     - crates/stream/kernel/tests/traversal_builder_mbt_test.rs::traversal_builder_runs_replay
-    - crates/stream/testkit/tests/linear_traversal_builder_spec.rs::single_source_and_sink_linear_wiring
-    - crates/stream/testkit/tests/traversal_builder_spec.rs::rejects_traversal_while_output_ports_remain_unwired
+    - crates/stream/bundle/tests/linear_traversal_builder_spec.rs::single_source_and_sink_linear_wiring
+    - crates/stream/bundle/tests/traversal_builder_spec.rs::rejects_traversal_while_output_ports_remain_unwired
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/TraversalBuilder.scala:541
     - stream/src/main/scala/org/apache/pekko/stream/impl/TraversalBuilder.scala:657-676
@@ -72,8 +72,8 @@ scenarios:
     - mbt-replays/stream-traversal-builder.json
     rust_tests:
     - crates/stream/kernel/tests/traversal_builder_mbt_test.rs::traversal_builder_runs_replay
-    - crates/stream/testkit/tests/linear_traversal_builder_spec.rs::linear_keep_left_right_both_none_and_custom_compose
-    - crates/stream/testkit/tests/graph_mat_value_spec.rs::transform_side_effect_runs_even_when_result_is_discarded
+    - crates/stream/bundle/tests/linear_traversal_builder_spec.rs::linear_keep_left_right_both_none_and_custom_compose
+    - crates/stream/bundle/tests/graph_mat_value_spec.rs::transform_side_effect_runs_even_when_result_is_discarded
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/TraversalBuilder.scala:153-184
     - stream/src/main/scala/org/apache/pekko/stream/impl/TraversalBuilder.scala:739-748
@@ -97,7 +97,7 @@ scenarios:
     - mbt-replays/stream-traversal-builder.json
     rust_tests:
     - crates/stream/kernel/tests/traversal_builder_mbt_test.rs::traversal_builder_runs_replay
-    - crates/stream/testkit/tests/traversal_builder_spec.rs::composite_import_and_nested_async_islands
+    - crates/stream/bundle/tests/traversal_builder_spec.rs::composite_import_and_nested_async_islands
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/TraversalBuilder.scala:478-481
     - stream/src/main/scala/org/apache/pekko/stream/impl/TraversalBuilder.scala:856-869

@@ -16,32 +16,34 @@
 
 //! Port of `stream-tests/.../scaladsl/FlowSectionSpec.scala` (#1888).
 
-extern crate fraktor_actor;
-
 use fraktor_stream_kernel::kernel::{
   attributes::{Attributes, DispatcherAttribute},
-  materializer::StreamMaterializer,
+  stage::StageLogic,
   traversal::{MatValue, TraversalBuilder},
 };
 
+use crate::support::started_system_with_dispatchers;
+
 #[test]
 fn nested_sections_isolate_dispatcher_and_name_scopes() {
-  let mat = StreamMaterializer::defaults();
+  let (_system, mat) = started_system_with_dispatchers("FlowSectionSpec", &["inner-disp", "outer-disp"]);
 
   let mut inner = TraversalBuilder::linear();
-  inner.push_atomic(1, 0, 1, |attrs| {
+  inner.push_atomic(1, 0, 1, |ins, outs, cx| {
+    let attrs = cx.inherited();
     let disp = attrs.get::<DispatcherAttribute>().unwrap().dispatcher().to_string();
     let name = attrs.name_lifted().unwrap_or_default();
-    Ok(MatValue::new((disp, name)))
+    Ok((StageLogic::new(ins, outs), MatValue::new((disp, name))))
   });
   inner.set_attributes(Attributes::dispatcher("inner-disp").and(&Attributes::name("inner")));
 
   let mut outer = TraversalBuilder::linear();
   outer.import_steps(inner);
-  outer.push_atomic(2, 1, 0, |attrs| {
+  outer.push_atomic(2, 1, 0, |ins, outs, cx| {
+    let attrs = cx.inherited();
     let disp = attrs.get::<DispatcherAttribute>().unwrap().dispatcher().to_string();
     let name = attrs.name_lifted().unwrap_or_default();
-    Ok(MatValue::new((disp, name)))
+    Ok((StageLogic::new(ins, outs), MatValue::new((disp, name))))
   });
   outer.add_keep_both();
   outer.set_attributes(Attributes::dispatcher("outer-disp").and(&Attributes::name("outer")));

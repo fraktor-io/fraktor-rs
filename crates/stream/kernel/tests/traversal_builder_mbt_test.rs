@@ -20,8 +20,10 @@ extern crate fraktor_actor;
 
 mod support {
   mod stream_mbt;
+  mod test_system;
 
   pub(super) use stream_mbt::{load, mismatch};
+  pub(super) use test_system::TestSystem;
 }
 
 use std::sync::{
@@ -33,11 +35,12 @@ use fraktor_stream_kernel::kernel::{
   attributes::Attributes,
   error::StreamError,
   materializer::StreamMaterializer,
+  stage::StageLogic,
   traversal::{MatValue, NotUsed, TraversalBuilder, TraversalStep},
 };
 use fraktor_stream_kernel_domain::traversal::KeepKind;
 use serde::Deserialize;
-use support::{load, mismatch};
+use support::{load, mismatch, TestSystem};
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -123,9 +126,9 @@ impl Harness {
   fn new() -> Self {
     let atomic_name = Arc::new(Mutex::new(String::new()));
     let name_probe = atomic_name.clone();
-    let builder = TraversalBuilder::atomic(1, 1, 2, move |attrs| {
-      *name_probe.lock().unwrap() = attrs.name_lifted().unwrap_or_default();
-      Ok(MatValue::new(1_i32))
+    let builder = TraversalBuilder::atomic(1, 1, 2, move |ins, outs, cx| {
+      *name_probe.lock().unwrap() = cx.inherited().name_lifted().unwrap_or_default();
+      Ok((StageLogic::new(ins, outs), MatValue::new(1_i32)))
     });
     Self { builder, next_wire: 0, acquire_error: false, result: None, transform_hits: Arc::default(), atomic_name }
   }
@@ -140,7 +143,9 @@ impl Harness {
       },
       | Action::RewireFirst => self.builder.rewire_first_to(1).expect("rewire first atomic"),
       | Action::CompleteTraversal => self.builder.complete().expect("complete traversal"),
-      | Action::AppendSecond => self.builder.push_atomic(2, 2, 0, |_| Ok(MatValue::new(2_i32))),
+      | Action::AppendSecond => {
+        self.builder.push_atomic(2, 2, 0, |ins, outs, _| Ok((StageLogic::new(ins, outs), MatValue::new(2_i32))))
+      },
       | Action::KeepLeft => self.builder.add_mat_compose(KeepKind::Left),
       | Action::KeepRight => self.builder.add_mat_compose(KeepKind::Right),
       | Action::KeepBoth => self.builder.add_mat_compose(KeepKind::Both),
@@ -158,7 +163,9 @@ impl Harness {
       },
       | Action::MaterializePlan => {
         let traversal = self.builder.build_traversal().expect("completed traversal");
-        self.result = Some(StreamMaterializer::defaults().materialize_traversal(&traversal).map(materialized_values));
+        let (_system, supervisor) = TestSystem::start("TraversalBuilder");
+        let materializer = StreamMaterializer::defaults().with_supervisor(&supervisor);
+        self.result = Some(materializer.materialize_traversal(&traversal).map(materialized_values));
       },
     }
     self.observe()

@@ -198,6 +198,8 @@ pub trait TypedFlowStage: Send + Sync + 'static {
 pub struct TypedFlow<S: TypedFlowStage>(StageRef<S>);
 ```
 
+Since the unified island pipeline (#2789), `GraphDsl` records these operations as the steps of the one `Traversal` that both materializer entry points run; there is no separate `MatOp` list any more.
+
 - **Each value is consumed once.** Because `Mat<M>` is not `Clone`, expressions that consume the same value twice cannot be written in the type system (prototype: `compile_fail` doctest and its non-cloning positive counterpart). Values from another builder are rejected with `GraphWiringError` by `map`, `combine`, and `build` (prototype: `v3_value_from_another_builder_is_rejected`).
 - **Value operations execute in embedding order on every materialization.** This matches upstream traversal order (`P:impl/PhasedFusingActorMaterializer.scala:532-563`: create, transform, combine, discard in order). Transforms on discarded branches also run, and factories of later-embedded stages observe the effects of earlier transforms (prototype: `v3_discarded_transform_runs_before_later_stages_are_created`). Nothing runs at construction time. Any values remaining at the end of materialization are dropped.
 - **`add` still creates the value even when discarded.** Matching upstream `Builder.add` (`P:scaladsl/Graph.scala:1725-1733`), a stage added via `add` still creates its value at materialization time so creation side effects occur. `add` records two operations: `Create` and `Discard`.
@@ -440,7 +442,7 @@ Counts (production and test impls/builders, counted with the same criteria again
 | 8 | `T:scaladsl/GraphBroadcastSpec.scala:81-100` (`headSink` 5 times) | `TK:tests/graph_broadcast_spec.rs:104-127` | Same (5 times) | Same. Prototype: `reuse_work_with_n_way_broadcast` |
 | 9 | `T:scaladsl/RetryFlowSpec.scala:35,150,174,221,241` (`failEvenValuesFlow`) | `TK:tests/retry_flow_spec.rs:102-104,200` and others | Use one `FlowWithContext` across 4 tests | `FlowWithContext: Clone`, `build_stage_logic(&self)`. Prototype: `retry_flow_with_backoff_and_context_should_send_elements_through` and 4 others |
 | 10 | Same `:41,165,259` (`failAllValuesFlow`) | Same `:106-108` and others | Same (2 tests) | Same. Prototype: `retry_flow_with_backoff_and_context_should_send_failures_through_after_retrying`, `aborting_should_propagate_error_from_upstream` |
-| 11 | `T:scaladsl/GraphMatValueSpec.scala:276-293` (same `Source.fromGraph` passed to `runWith` twice; reads 1 and 2 from `b.materializedValue` outlet) | `TK:tests/graph_mat_value_spec.rs:53-65` (materializes Traversal directly twice and reads only the value) | **Not restored in this PR; deferred to #2516 (Q1, Option B).** In this PR, do not count the L282 case as ported in `ledger/nodes.yaml`, and cite #2516 as the reason | #2516 (`Mat` type parameter on `Source`, `materializedValue`, `Source::from_graph`, `Sink::head`) |
+| 11 | `T:scaladsl/GraphMatValueSpec.scala:276-293` (same `Source.fromGraph` passed to `runWith` twice; reads 1 and 2 from `b.materializedValue` outlet) | `crates/stream/bundle/tests/graph_mat_value_spec.rs:52-67` (materializes Traversal directly twice and reads only the value) | **Not restored in this PR; deferred to #2516 (Q1, Option B).** In this PR, do not count the L282 case as ported in `ledger/nodes.yaml`, and cite #2516 as the reason | #2516 (`Mat` type parameter on `Source`, `materializedValue`, `Source::from_graph`, `Sink::head`) |
 
 All 10 items were written in this exact form in the prototype and passed (`proto.md` Section 4; the remaining cases copied from the original test files also passed).
 
@@ -638,7 +640,7 @@ Owner ruling: Option B.
 
 - This PR (#2504) restores the other 10 items (Section 7.1 items 1 to 10) to upstream blueprint reuse.
 - Item 11 is split out to #2516. #2516 adds the APIs required to match upstream (`Mat` type parameter on `Source`, `GraphDsl::materialized_value()`, `Source::from_graph`, `Sink::head`) and then ports the L282 case in upstream form.
-- In this PR, stop counting the L282 case as ported in `ledger/nodes.yaml` and record #2516 in `tests_not_counted`. Do not keep it green via the current low-level test (`TK:tests/graph_mat_value_spec.rs:53-65`).
+- In this PR, stop counting the L282 case as ported in `ledger/nodes.yaml` and record #2516 in `tests_not_counted`. Do not keep it green via the current low-level test (`crates/stream/bundle/tests/graph_mat_value_spec.rs:52-67`).
 - The APIs added by #2516 layer cleanly onto Section 4.2's value operations. Keep Section 4.2's shape ready for #2516's `materialized_value()` (a materialization-time combine that feeds the graph's value into a stage, `P:scaladsl/Graph.scala:1787-1791`).
 
 The 2 options presented for ruling (kept for the record):

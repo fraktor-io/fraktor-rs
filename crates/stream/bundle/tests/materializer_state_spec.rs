@@ -34,18 +34,11 @@ use fraktor_stream_kernel::kernel::{
   materializer::{InterpreterSnapshot, LogicSnapshot, MaterializerState, StreamMaterializer, SystemMaterializer},
   operators::MapStage,
   shape::Outlet,
-  stage_actor::StreamSupervisor,
   traversal::NotUsed,
 };
 use fraktor_stream_testkit::testkit::graph::{GraphSeqSink, GraphSourceProbe, GraphVecSource};
 
-fn started_system(name: &str) -> (ActorSystem, StreamMaterializer) {
-  let mut system = ActorSystem::new(name, Arc::new(ChannelBoundary::new()));
-  let supervisor = StreamSupervisor::start(&system).expect("supervisor");
-  let materializer = StreamMaterializer::defaults().with_supervisor(&supervisor);
-  system.run_until_idle();
-  (system, materializer)
-}
+use crate::support::started_system;
 
 fn resolve<F: Future + Unpin>(system: &mut ActorSystem, mut future: F) -> F::Output {
   system.run_until_idle();
