@@ -65,6 +65,12 @@ impl SchedulerClock {
     matches!(self.base, ClockBase::System(_))
   }
 
+  /// Returns whether this clock reads a caller-supplied clock rather than the
+  /// shard boundary's default monotonic clock.
+  pub(crate) fn has_custom_clock(&self) -> bool {
+    self.installed.is_some() || !self.is_system()
+  }
+
   /// Reads the current clock sample.
   pub(crate) fn now(&self) -> Duration {
     match &self.installed {

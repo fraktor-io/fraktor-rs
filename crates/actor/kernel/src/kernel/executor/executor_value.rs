@@ -189,7 +189,7 @@ mod tests;
 
 use crate::kernel::actor::actor_system::WeakActorSystem;
 use crate::kernel::actor::actor_system::{ExtensionRegistry, SystemUid};
-use crate::kernel::actor::setup::{ActorSystemSetup, ClockSetup};
+use crate::kernel::actor::setup::ActorSystemSetup;
 use crate::kernel::actor::supervision::GuardianSupervisorStrategy;
 use crate::kernel::dispatch::DispatcherPrerequisites;
 use crate::kernel::execution_host;
@@ -714,7 +714,7 @@ impl Executor {
   ) -> Self {
     let user_guardian_provided = guardian.is_some();
     let SystemParts { platform, locks, scheduler: system_scheduler, .. } = parts;
-    let SystemScheduler { wheel: scheduler, custom: custom_scheduler, tick_duration_warning } = system_scheduler;
+    let SystemScheduler { wheel: scheduler, custom: custom_scheduler, clock, tick_duration_warning } = system_scheduler;
     let dead_letters_shared = Arc::new(DeadLettersShared::new());
     dead_letters_shared
       .set_dead_letter_trampoline(Arc::from(Box::new(SharedTrampoline::new()) as Box<dyn DeadLetterTrampoline>));
@@ -854,7 +854,7 @@ impl Executor {
         internal_task_executor,
         not_influence_receive_timeout: Arc::new(NotInfluenceRegistry::new()),
         timer_floor,
-        clock: setup.get::<ClockSetup>().map(ClockSetup::clock),
+        clock,
         catcher: failure_catcher,
         routes_closed,
         settle_attention,

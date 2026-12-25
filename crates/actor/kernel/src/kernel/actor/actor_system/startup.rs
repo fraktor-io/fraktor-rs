@@ -386,7 +386,7 @@ impl ActorSystem {
     setup: &ActorSystemSetup,
   ) -> Result<(), ConfigurationException> {
     let signals = setup.get::<DispatcherPrerequisites>().map(|prerequisites| prerequisites.signals().as_ref());
-    let has_custom_clock = setup.get::<ClockSetup>().is_some();
+    let has_custom_clock = setup.get::<ClockSetup>().is_some() || scheduler.has_custom_clock();
     let threads = platform.thread_factory();
     if !threads.has_threads() || (signals.is_none() && (has_custom_clock || !platform.has_clock())) {
       return Ok(());

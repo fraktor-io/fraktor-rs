@@ -33,6 +33,11 @@ use crate::kernel::sync::Arc;
 /// scheduler wheel, receive timeouts, FSM timers, scatter-gather timeouts,
 /// restart windows, and dead-letter listener all read this clock from startup.
 /// When absent, the system reads the monotonic clock of its shard boundary.
+///
+/// If [`SchedulerSetup`](super::SchedulerSetup) also supplies a pre-constructed
+/// [`LightArrayRevolverScheduler`](crate::kernel::actor::scheduler::LightArrayRevolverScheduler),
+/// that wheel's fixed clock takes precedence for both the scheduler and
+/// executor timers so they never observe mismatched clocks.
 #[derive(Clone)]
 pub struct ClockSetup {
   clock: Arc<dyn Clock>,

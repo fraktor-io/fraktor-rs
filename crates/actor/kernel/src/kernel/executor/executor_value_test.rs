@@ -30,6 +30,7 @@ use crate::kernel::actor::dispatch_settings::{
 };
 use crate::kernel::actor::error::{ActorCreationError, InvalidActorNameException, StashOverflowException};
 use crate::kernel::actor::receive_timeout::ReceiveTimeoutSetting;
+use crate::kernel::actor::setup::ClockSetup;
 use crate::kernel::actor::supervision::FailureCause;
 use crate::kernel::actor::Actor;
 use crate::kernel::actor::FunctionRef;
