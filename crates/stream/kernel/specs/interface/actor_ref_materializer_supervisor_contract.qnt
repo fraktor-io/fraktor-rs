@@ -14,9 +14,11 @@
 // is refused: that is this port's contract, where Pekko adds a reference nothing ever stops.
 //
 // `materialization` is one traversal that registers one stage reference from its factory.
-// `returnTraversal` is the materializer's check after the factory: a stopped supervisor or a
-// shut-down materializer fails it, and the failed traversal drops the stage, whose `postStop`
-// removes the reference. `releaseStage` is that `postStop` after a finished traversal.
+// `returnTraversal` starts the actor of its island below the supervisor
+// (`PhasedFusingActorMaterializer.scala:866`, `ActorMaterializerImpl.scala:80`) and checks the
+// materializer (`PhasedFusingActorMaterializer.scala:583-594`). A cell that is stopping or stopped
+// takes no child (`Children.scala:313-314`), and neither does a shut-down materializer. The failed
+// traversal drops the stage, which removes the reference. `releaseStage` is that `postStop` after a finished traversal.
 // `reclaimed` counts the ends of the registered reference, so it never exceeds one.
 //
 // Rust-specific abnormal transitions:
@@ -112,10 +114,10 @@ module actor_ref_materializer_supervisor {
     materialization == Registered,
     lastAction' = ReturnTraversal,
     owner' = owner,
-    materialization' = if (owner == Stopped or not(materializerOpen)) Rejected else Finished,
+    materialization' = if (owner != Open or not(materializerOpen)) Rejected else Finished,
     materializerOpen' = materializerOpen,
     registrations' = registrations,
-    reclaimed' = if (owner == Stopped or not(materializerOpen)) registrations else reclaimed,
+    reclaimed' = if (owner != Open or not(materializerOpen)) registrations else reclaimed,
   }
 
   action releaseStage = all {
@@ -196,9 +198,11 @@ module actor_ref_materializer_supervisor {
     init.then(tryRegister).then(beginStop).then(endStop).then(returnTraversal)
       .expect(materialization == Rejected and not(materializerOpen) and registrations == 1 and reclaimed == 1)
 
-  run stoppingOwnerFinishesTraversalTest =
-    init.then(tryRegister).then(beginStop).then(returnTraversal).then(endStop)
-      .expect(materialization == Finished and not(materializerOpen) and registrations == 1 and reclaimed == 1)
+  run stoppingOwnerRefusesTheIslandTest =
+    init.then(tryRegister).then(beginStop).then(returnTraversal)
+      .expect(owner == Stopping and materialization == Rejected and registrations == 1 and reclaimed == 1)
+      .then(endStop)
+      .expect(materialization == Rejected and not(materializerOpen) and registrations == 1 and reclaimed == 1)
 
   run releaseBeforeStopTest =
     init.then(tryRegister).then(returnTraversal).then(releaseStage).then(beginStop).then(endStop)
