@@ -450,3 +450,75 @@ fn mixed_dispatcher_startup_drives_caller_driven_work_while_waiting_for_logger()
     .expect("mixed-dispatcher startup must drive caller-driven work while waiting for loggers");
   drop(system.terminate());
 }
+
+/// #2848: When `pekko.actor.default-dispatcher` runs on a thread pool provided
+/// via `BootstrapSetup::with_default_execution_context` (leaving no dedicated
+/// pinned factory) and the configured logger runs on a caller-driven `Pinned`
+/// dispatcher, startup must still drive manual logger work until initialization
+/// completes.
+#[cfg(feature = "blocking-api")]
+#[test]
+fn mixed_default_pool_and_by_hand_logger_starts_cleanly() {
+  use alloc::boxed::Box;
+  use fraktor_actor_port::{WakeSignal, WakeSignalFactory};
+  use std::thread;
+
+  use crate::kernel::actor::scheduler::TaskExecutor;
+  use crate::kernel::actor::setup::BootstrapSetup;
+  use crate::kernel::dispatch::{DispatcherConfig, DispatcherKind, DispatcherPrerequisites, Dispatchers};
+  use crate::kernel::tests::{dilated, CondvarSignal};
+
+  struct CondvarSignals;
+  impl WakeSignalFactory for CondvarSignals {
+    fn new_signal(&self) -> Box<dyn WakeSignal> {
+      Box::new(CondvarSignal::new())
+    }
+  }
+
+  struct ThreadPerTaskContext;
+  impl TaskExecutor for ThreadPerTaskContext {
+    fn execute(&self, task: Box<dyn FnOnce() + Send>) {
+      thread::spawn(move || {
+        // Yield briefly on the default pool worker so the startup thread
+        // observes an empty manual queue before `/system` schedules the
+        // `ByHand` pinned logger.
+        thread::sleep(dilated(Duration::from_millis(15)));
+        task();
+      });
+    }
+  }
+
+  let started = Arc::new(spin::Mutex::new(Vec::new()));
+  let received = Arc::new(spin::Mutex::new(Vec::new()));
+  let stopped = Arc::new(AtomicBool::new(false));
+  let logger = LoggerSpec::new(
+    "PinnedByHandLogger",
+    Props::new({
+      let started = Arc::clone(&started);
+      let received = Arc::clone(&received);
+      let stopped = Arc::clone(&stopped);
+      move || RecordingLogger {
+        answer: Some("LoggerInitialized"),
+        started: Arc::clone(&started),
+        received: Arc::clone(&received),
+        stopped: Arc::clone(&stopped),
+      }
+    }),
+  );
+
+  let dispatchers = Dispatchers::with_defaults().with_config_if_absent(DispatcherConfig {
+    id: String::from("pinned-logger-dispatcher"),
+    kind: DispatcherKind::Pinned,
+  });
+  let setup = ActorSystemSetup::empty()
+    .and(DispatcherPrerequisites::new(Arc::new(CondvarSignals)))
+    .and(BootstrapSetup::new().with_default_execution_context(Arc::new(ThreadPerTaskContext)))
+    .and(dispatchers)
+    .and(LoggingSettings::defaults().with_logger_startup_timeout(dilated(Duration::from_millis(500))))
+    .and(LoggersSetup::defaults().with_loggers_dispatcher("pinned-logger-dispatcher").with_loggers(vec![logger]));
+
+  let system = ActorSystem::try_with_setup("DefaultPoolByHandLoggerBoot", Arc::new(ChannelBoundary::new()), setup)
+    .expect("startup must drive ByHand pinned logger when default dispatcher is pool-backed");
+  assert_eq!(started.lock().as_slice(), ["log1-PinnedByHandLogger"]);
+  drop(system.terminate());
+}

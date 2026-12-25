@@ -19,6 +19,7 @@
 
 use alloc::collections::VecDeque;
 use alloc::vec::Vec;
+use core::mem;
 
 use crate::kernel::actor::logging::std_out::{StandardOutLogger, StdOutLogger};
 use crate::kernel::actor::logging::{Debug, Error, EventSink, Info, LogEvent, LogLevel, Warning};
@@ -38,7 +39,6 @@ use fraktor_actor_port::sync::LockFactory;
 /// [`StandardOutLogger`] when no sink is installed, skipping out-of-level and
 /// non-log messages rather than routing them to dead letters
 /// (`LoggerMailbox.scala:52-74`, `reference.conf:775-776`).
-use core::mem;
 pub struct LoggerQueue {
   envelopes: LockCell<VecDeque<Envelope>>,
 }

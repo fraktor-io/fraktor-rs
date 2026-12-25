@@ -139,8 +139,9 @@ unsafe impl<T: Send> Send for ReentrantCell<T> {}
 // `Entered::borrow_ref`, where `borrows` enforces Rust's aliasing rules (either
 // any number of `&T` on the single holding context, or one `&mut T`). Every
 // borrow acquires with `Acquire` after the previous release with `Release`, and
-// `Entered` / `BorrowedRef` are `!Send` and `!Sync`, so the value is only ever
-// accessed by one thread at a time, needing `T: Send` and not `T: Sync`.
+// `Entered`, `Borrowed`, and `BorrowedRef` are `!Send` and `!Sync`, so the
+// value is only ever accessed by one thread at a time, needing `T: Send` and
+// not `T: Sync`.
 unsafe impl<T: Send> Sync for ReentrantCell<T> {}
 
 impl<T> ReentrantCell<T> {
@@ -395,7 +396,7 @@ impl<'a, T> Entered<'a, T> {
     // SAFETY: `borrows` transitioned from `0` to `-1`, so no other borrow of
     // the value lives, and `-1` keeps every other borrow out until this drops.
     let value = unsafe { &mut *self.cell.value.get() };
-    Borrowed { state: &self.cell.borrows, value }
+    Borrowed { state: &self.cell.borrows, value, on_this_thread: PhantomData }
   }
 
   /// Borrows the value immutably until the returned borrow drops. Multiple
@@ -489,6 +490,7 @@ impl<T> Drop for Suspended<'_, T> {
 pub(crate) struct Borrowed<'b, T> {
   state: &'b AtomicIsize,
   value: &'b mut T,
+  on_this_thread: PhantomData<*const ()>,
 }
 
 impl<T> Deref for Borrowed<'_, T> {
