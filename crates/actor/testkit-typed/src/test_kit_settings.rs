@@ -128,7 +128,9 @@ impl TestKitSettings {
   /// Returns a copy of these settings with `throw-on-shutdown-timeout` set to
   /// `throw_on_shutdown_timeout`.
   ///
-  /// Mirrors `pekko.actor.testkit.typed.throw-on-shutdown-timeout`.
+  /// Mirrors `pekko.actor.testkit.typed.throw-on-shutdown-timeout`
+  /// (`TestKitUtils.scala:93-102`): when `false`, a shutdown timeout prints
+  /// the timeout failure and actor tree instead of panicking.
   pub const fn with_throw_on_shutdown_timeout(mut self, throw_on_shutdown_timeout: bool) -> Self {
     self.throw_on_shutdown_timeout = throw_on_shutdown_timeout;
     self
@@ -187,8 +189,9 @@ impl TestKitSettings {
     self.dilated(self.system_shutdown_default)
   }
 
-  /// Returns whether a shutdown that times out fails
-  /// (`throw-on-shutdown-timeout`).
+  /// Returns whether a shutdown that times out panics (`true`) or prints a
+  /// timeout diagnostic with the actor tree (`false`)
+  /// (`throw-on-shutdown-timeout`, `TestKitUtils.scala:93-102`).
   pub const fn throw_on_shutdown_timeout(&self) -> bool {
     self.throw_on_shutdown_timeout
   }

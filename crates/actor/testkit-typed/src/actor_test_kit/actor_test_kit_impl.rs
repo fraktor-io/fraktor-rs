@@ -50,6 +50,10 @@ use crate::{
   test_exception::TestException, test_kit_settings::TestKitSettings, test_probe::TestProbe, FishingOutcome,
 };
 
+#[cfg(test)]
+#[path = "actor_test_kit_impl_test.rs"]
+mod tests;
+
 static TEST_KIT_GUARDIAN_COUNTER: AtomicUsize = AtomicUsize::new(0);
 static SUBSCRIPTION_SENTINEL_COUNTER: AtomicU64 = AtomicU64::new(1);
 
@@ -378,21 +382,58 @@ impl<T: Send + 'static> ActorTestKit<T> {
 
   /// Terminates the system and waits for it to end.
   ///
-  /// Mirrors `ActorTestKit.shutdownTestKit()`.
+  /// Mirrors `ActorTestKit.shutdownTestKit()` (`TestKitUtils.scala:93-102`).
   ///
   /// # Panics
   ///
-  /// Panics when the system has not ended within the shutdown timeout, as
-  /// `throw-on-shutdown-timeout` is on.
+  /// Panics when the system has not ended within the shutdown timeout and
+  /// `throw-on-shutdown-timeout` is `true`. When `throw-on-shutdown-timeout`
+  /// is `false`, prints the timeout failure and actor tree and returns
+  /// without panicking. Successful shutdown is silent.
   pub fn shutdown_test_kit(&mut self) {
+    self.shutdown_test_kit_with_report(|message| {
+      #[expect(
+        clippy::print_stdout,
+        reason = "Pekko v2.0.0 TestKitUtils.scala:100 prints the shutdown timeout diagnostic to stdout when throw-on-shutdown-timeout is false"
+      )]
+      {
+        println!("{message}");
+      }
+    });
+  }
+
+  fn shutdown_test_kit_with_report(&mut self, mut on_timeout_diagnostic: impl FnMut(&str)) {
     let max = self.settings.default_actor_system_shutdown_timeout();
     self.system.terminate();
     let classic = self.system.classic();
-    assert!(
-      self.driver.run_until(max, || classic.is_terminated()) || !self.settings.throw_on_shutdown_timeout(),
-      "Failed to stop [{}] within [{max:?}]",
-      self.system.name()
+    if self.driver.run_until(max, || classic.is_terminated()) {
+      return;
+    }
+    let message = self.format_shutdown_timeout_message(max);
+    assert!(!self.settings.throw_on_shutdown_timeout(), "{message}");
+    on_timeout_diagnostic(&message);
+  }
+
+  fn format_shutdown_timeout_message(&self, max: Duration) -> String {
+    let classic = self.system.classic();
+    let user_guardian = classic.guardian();
+    let system_guardian = classic.system_guardian();
+    let mut tree = format!(
+      "-> / {}\n   |- /user {} [terminated={}]\n   |- /system {} [terminated={}]",
+      self.system.path().root(),
+      user_guardian.path(),
+      classic.is_actor_terminated(&user_guardian),
+      system_guardian.path(),
+      classic.is_actor_terminated(&system_guardian),
     );
+    if *self.test_kit_guardian.path() != user_guardian.path() {
+      tree.push_str(&format!(
+        "\n   |- /system/{} {}",
+        self.test_kit_guardian.path().name(),
+        self.test_kit_guardian.path()
+      ));
+    }
+    format!("Failed to stop [{}] within [{max:?}] \n{tree}", self.system.name())
   }
 
   /// Asks the test kit guardian to spawn with `spawn`, and waits for the
