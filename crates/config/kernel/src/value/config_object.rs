@@ -20,8 +20,8 @@ use crate::value::{config_value::write_json_string, delay_merge, ConfigValue, Or
 /// Deterministically ordered configuration object (HOCON analogue: `ConfigObject`).
 #[derive(Debug, Clone)]
 pub struct ConfigObject {
-  entries: BTreeMap<String, ConfigValue>,
-  origin: Origin,
+  entries:           BTreeMap<String, ConfigValue>,
+  origin:            Origin,
   ignores_fallbacks: bool,
 }
 
@@ -74,7 +74,7 @@ impl ConfigObject {
     match MergeDecision::decide(self.value_kind(), fallback.value_kind()) {
       | MergeDecision::MergeObjects => merge_objects_iter(self, fallback),
       | MergeDecision::CloseWinner => self.with_ignores_fallbacks(),
-      | MergeDecision::KeepWinner | MergeDecision::KeepAbsent => self.clone(),
+      | MergeDecision::KeepWinner | MergeDecision::KeepAbsent | MergeDecision::DelayMerge => self.clone(),
       | MergeDecision::TakeFallback => fallback.clone(),
     }
   }
@@ -148,14 +148,14 @@ pub(crate) fn indexed_values<K: AsRef<str>, V>(entries: impl IntoIterator<Item =
 }
 
 struct FallbackFrame<'a> {
-  origin: Origin,
+  origin:            Origin,
   ignores_fallbacks: bool,
-  winner: &'a ConfigObject,
-  fallback: &'a ConfigObject,
-  keys: Vec<&'a str>,
-  index: usize,
-  out: BTreeMap<String, ConfigValue>,
-  pending_key: Option<String>,
+  winner:            &'a ConfigObject,
+  fallback:          &'a ConfigObject,
+  keys:              Vec<&'a str>,
+  index:             usize,
+  out:               BTreeMap<String, ConfigValue>,
+  pending_key:       Option<String>,
 }
 
 impl<'a> FallbackFrame<'a> {
@@ -190,12 +190,6 @@ fn merge_objects_iter(winner: &ConfigObject, fallback: &ConfigObject) -> ConfigO
       frame.index += 1;
       let w_val = frame.winner.entries.get(key);
       let f_val = frame.fallback.entries.get(key);
-      if let (Some(w), Some(f)) = (w_val, f_val) {
-        if w.delays_merge_with(f) {
-          frame.out.insert(key.to_string(), delay_merge(w.clone(), f.clone()));
-          continue;
-        }
-      }
       let w_kind = w_val.map_or(ValueKind::Absent, ConfigValue::value_kind);
       let f_kind = f_val.map_or(ValueKind::Absent, ConfigValue::value_kind);
       match MergeDecision::decide(w_kind, f_kind) {
@@ -219,6 +213,11 @@ fn merge_objects_iter(winner: &ConfigObject, fallback: &ConfigObject) -> ConfigO
           if let (Some(ConfigValue::Object(w_obj)), Some(ConfigValue::Object(f_obj))) = (w_val, f_val) {
             frame.pending_key = Some(key.to_string());
             stack.push(FallbackFrame::new(w_obj, f_obj));
+          }
+        },
+        | MergeDecision::DelayMerge => {
+          if let (Some(w), Some(f)) = (w_val, f_val) {
+            frame.out.insert(key.to_string(), delay_merge(w.clone(), f.clone()));
           }
         },
       }

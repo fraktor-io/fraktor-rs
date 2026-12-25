@@ -15,4 +15,6 @@ pub enum ValueKind {
   Object,
   /// A resolved object that has already hidden a non-object fallback and ignores further fallbacks.
   ClosedObject,
+  /// An unresolved substitution, concatenation, or delayed merge awaiting resolution.
+  Unresolved,
 }

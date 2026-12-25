@@ -17,6 +17,8 @@ pub enum MergeDecision {
   TakeFallback,
   /// Both sides are objects (with an open receiver) and merge recursively.
   MergeObjects,
+  /// At least one side is unresolved (and not hidden), so merging waits until resolution.
+  DelayMerge,
 }
 
 impl MergeDecision {
@@ -33,6 +35,11 @@ impl MergeDecision {
         | ValueKind::Absent => Self::KeepWinner,
         | ValueKind::Scalar | ValueKind::List => Self::CloseWinner,
         | ValueKind::Object | ValueKind::ClosedObject => Self::MergeObjects,
+        | ValueKind::Unresolved => Self::DelayMerge,
+      },
+      | ValueKind::Unresolved => match fallback {
+        | ValueKind::Absent => Self::KeepWinner,
+        | _ => Self::DelayMerge,
       },
     }
   }
@@ -48,6 +55,7 @@ impl MergeDecision {
         | ValueKind::ClosedObject => ValueKind::ClosedObject,
         | _ => ValueKind::Object,
       },
+      | Self::DelayMerge => ValueKind::Unresolved,
     }
   }
 }

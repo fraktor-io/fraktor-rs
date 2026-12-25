@@ -27,6 +27,13 @@ enum ResolvedSlot {
   Omitted,
 }
 
+#[derive(Debug, Clone)]
+enum ExtractOutcome {
+  Found(ConfigValue),
+  MissingInObject,
+  HiddenByNonObject,
+}
+
 pub(crate) fn resolve_object(root: &ConfigObject, options: ResolveOptions) -> Result<ConfigObject, ConfigError> {
   let mut resolver = Resolver {
     root,
@@ -38,35 +45,38 @@ pub(crate) fn resolve_object(root: &ConfigObject, options: ResolveOptions) -> Re
     memo: BTreeMap::new(),
   };
   let mut prefix = Vec::new();
-  resolver.resolve_entries(root, &mut prefix)
+  resolver.resolve_entries(root, &mut prefix, true)
 }
 
 struct Resolver<'a> {
-  root: &'a ConfigObject,
-  options: ResolveOptions,
+  root:        &'a ConfigObject,
+  options:     ResolveOptions,
   visit_stack: VisitStack,
-  budget: ExpansionBudget,
-  path_ids: BTreeMap<ConfigPath, u32>,
-  id_paths: Vec<ConfigPath>,
-  memo: BTreeMap<ConfigPath, ResolvedSlot>,
+  budget:      ExpansionBudget,
+  path_ids:    BTreeMap<ConfigPath, u32>,
+  id_paths:    Vec<ConfigPath>,
+  memo:        BTreeMap<ConfigPath, ResolvedSlot>,
 }
 
 impl Resolver<'_> {
-  fn resolve_entries(&mut self, obj: &ConfigObject, prefix: &mut Vec<String>) -> Result<ConfigObject, ConfigError> {
+  fn resolve_entries(
+    &mut self,
+    obj: &ConfigObject,
+    prefix: &mut Vec<String>,
+    use_memo: bool,
+  ) -> Result<ConfigObject, ConfigError> {
     let mut out = BTreeMap::new();
     for (key, value) in obj.entries() {
       prefix.push(key.clone());
       let path = ConfigPath::from_segments(prefix.clone())?;
-      let slot = if let Some(cached) = self.memo.get(&path).cloned() {
-        cached
-      } else {
-        match value {
-          | ConfigValue::Object(child) => {
-            let resolved_child = self.resolve_entries(child, prefix)?;
-            ResolvedSlot::Value(ConfigValue::Object(resolved_child))
-          },
-          | _ => self.resolve_field(&path, value)?,
+      let slot = if use_memo {
+        if let Some(cached) = self.memo.get(&path).cloned() {
+          cached
+        } else {
+          self.resolve_entry_value(&path, value, prefix, true)?
         }
+      } else {
+        self.resolve_entry_value(&path, value, prefix, false)?
       };
       prefix.pop();
       if let ResolvedSlot::Value(resolved) = slot {
@@ -76,23 +86,49 @@ impl Resolver<'_> {
     Ok(obj.with_entries(out))
   }
 
-  fn resolve_field(&mut self, path: &ConfigPath, value: &ConfigValue) -> Result<ResolvedSlot, ConfigError> {
+  fn resolve_entry_value(
+    &mut self,
+    path: &ConfigPath,
+    value: &ConfigValue,
+    prefix: &mut Vec<String>,
+    use_memo: bool,
+  ) -> Result<ResolvedSlot, ConfigError> {
+    match value {
+      | ConfigValue::Object(child) => {
+        let resolved_child = self.resolve_entries(child, prefix, use_memo)?;
+        Ok(ResolvedSlot::Value(ConfigValue::Object(resolved_child)))
+      },
+      | _ => self.resolve_field(path, value, use_memo),
+    }
+  }
+
+  fn resolve_field(
+    &mut self,
+    path: &ConfigPath,
+    value: &ConfigValue,
+    use_memo: bool,
+  ) -> Result<ResolvedSlot, ConfigError> {
     if value.is_resolved() {
       return Ok(ResolvedSlot::Value(value.clone()));
     }
     let node_id = self.intern_path(path);
     self.push_node(node_id)?;
-    let result = self.eval_value(path, value);
+    let result = self.eval_value(path, value, use_memo);
     let popped = self.visit_stack.pop();
     debug_assert_eq!(popped, Some(node_id));
     let slot = result?;
-    if should_memoize(&slot) {
+    if use_memo && should_memoize(&slot) {
       self.memo.insert(path.clone(), slot.clone());
     }
     Ok(slot)
   }
 
-  fn eval_value(&mut self, current_path: &ConfigPath, value: &ConfigValue) -> Result<ResolvedSlot, ConfigError> {
+  fn eval_value(
+    &mut self,
+    current_path: &ConfigPath,
+    value: &ConfigValue,
+    use_memo: bool,
+  ) -> Result<ResolvedSlot, ConfigError> {
     self.consume_budget(0, 1)?;
     match value {
       | ConfigValue::Null(_)
@@ -104,7 +140,7 @@ impl Resolver<'_> {
       | ConfigValue::List(items, origin) => self.eval_list(current_path, items, origin),
       | ConfigValue::Object(obj) => {
         let mut prefix = current_path.segments().to_vec();
-        let resolved = self.resolve_entries(obj, &mut prefix)?;
+        let resolved = self.resolve_entries(obj, &mut prefix, use_memo)?;
         Ok(ResolvedSlot::Value(ConfigValue::Object(resolved)))
       },
       | ConfigValue::Unresolved(unresolved) => self.eval_unresolved(current_path, unresolved),
@@ -119,7 +155,7 @@ impl Resolver<'_> {
   ) -> Result<ResolvedSlot, ConfigError> {
     let mut out = Vec::with_capacity(items.len());
     for item in items {
-      if let ResolvedSlot::Value(v) = self.eval_value(current_path, item)? {
+      if let ResolvedSlot::Value(v) = self.eval_value(current_path, item, false)? {
         out.push(v);
       }
     }
@@ -170,7 +206,7 @@ impl Resolver<'_> {
             return Err(ConfigError::ExpansionExceeded { limit: self.visit_stack.capacity() as u64 });
           },
         }
-        let result = self.eval_value(target_path, &raw_val);
+        let result = self.eval_value(target_path, &raw_val, true);
         let popped = self.visit_stack.pop();
         debug_assert_eq!(popped, Some(target_id));
         match result {
@@ -231,33 +267,157 @@ impl Resolver<'_> {
     target_path: &ConfigPath,
     origin: &Origin,
   ) -> Result<Option<ConfigValue>, ConfigError> {
+    let mut seen_subs = Vec::new();
+    self.lookup_raw_with_seen(target_path, origin, &mut seen_subs)
+  }
+
+  fn lookup_raw_with_seen(
+    &mut self,
+    target_path: &ConfigPath,
+    origin: &Origin,
+    seen_subs: &mut Vec<ConfigPath>,
+  ) -> Result<Option<ConfigValue>, ConfigError> {
     let segs = target_path.segments();
-    let mut owned_obj: Option<ConfigObject> = None;
-    for (idx, seg) in segs.iter().enumerate() {
-      let cur_obj = owned_obj.as_ref().unwrap_or(self.root);
-      let Some(entry) = cur_obj.get(seg) else {
-        return Ok(None);
-      };
-      if idx + 1 == segs.len() {
-        return Ok(Some(entry.clone()));
-      }
-      match entry {
-        | ConfigValue::Object(child) => {
-          owned_obj = Some(child.clone());
-        },
-        | ConfigValue::Unresolved(_) => {
-          let prefix_path = ConfigPath::from_segments(segs[..=idx].to_vec())?;
-          match self.eval_substitution(&prefix_path, false, origin)? {
-            | ResolvedSlot::Value(ConfigValue::Object(resolved_child)) => {
-              owned_obj = Some(resolved_child);
-            },
-            | _ => return Ok(None),
+    let Some(first) = segs.first() else {
+      return Ok(None);
+    };
+    let Some(entry) = self.root.get(first).cloned() else {
+      return Ok(None);
+    };
+    if segs.len() == 1 {
+      return Ok(Some(entry));
+    }
+    match self.extract_path(&entry, &segs[1..], origin, seen_subs)? {
+      | ExtractOutcome::Found(val) => Ok(Some(val)),
+      | ExtractOutcome::MissingInObject | ExtractOutcome::HiddenByNonObject => Ok(None),
+    }
+  }
+
+  fn extract_path(
+    &mut self,
+    value: &ConfigValue,
+    segs: &[String],
+    origin: &Origin,
+    seen_subs: &mut Vec<ConfigPath>,
+  ) -> Result<ExtractOutcome, ConfigError> {
+    self.consume_budget(0, 1)?;
+    if segs.is_empty() {
+      return Ok(ExtractOutcome::Found(value.clone()));
+    }
+    match value {
+      | ConfigValue::Object(obj) => match obj.get(&segs[0]) {
+        | Some(child) => self.extract_path(child, &segs[1..], origin, seen_subs),
+        | None => {
+          if obj.value_kind() == ValueKind::ClosedObject {
+            Ok(ExtractOutcome::HiddenByNonObject)
+          } else {
+            Ok(ExtractOutcome::MissingInObject)
           }
         },
-        | _ => return Ok(None),
+      },
+      | ConfigValue::Unresolved(Unresolved::DelayedMerge(layers, _)) => {
+        self.extract_from_layers(layers, segs, origin, seen_subs)
+      },
+      | ConfigValue::Unresolved(Unresolved::Concatenation(parts, _)) => {
+        if parts.iter().any(|p| !matches!(p.value(), ConfigValue::Object(_) | ConfigValue::Unresolved(_))) {
+          return Ok(ExtractOutcome::HiddenByNonObject);
+        }
+        let rev_layers: Vec<ConfigValue> = parts.iter().rev().map(|p| p.value().clone()).collect();
+        self.extract_from_layers(&rev_layers, segs, origin, seen_subs)
+      },
+      | ConfigValue::Unresolved(Unresolved::Substitution { path: sub_path, optional: sub_opt, origin: sub_origin }) => {
+        self.extract_from_substitution(sub_path, *sub_opt, sub_origin, segs, origin, seen_subs)
+      },
+      | _ => Ok(ExtractOutcome::HiddenByNonObject),
+    }
+  }
+
+  fn extract_from_layers(
+    &mut self,
+    layers: &[ConfigValue],
+    segs: &[String],
+    origin: &Origin,
+    seen_subs: &mut Vec<ConfigPath>,
+  ) -> Result<ExtractOutcome, ConfigError> {
+    let mut acc: Option<ConfigValue> = None;
+    for layer in layers {
+      match self.extract_path(layer, segs, origin, seen_subs)? {
+        | ExtractOutcome::Found(val) => {
+          let merged = match acc {
+            | Some(top) => top.with_fallback(&val),
+            | None => val,
+          };
+          if !matches!(merged.value_kind(), ValueKind::Object | ValueKind::Unresolved) {
+            return Ok(ExtractOutcome::Found(merged));
+          }
+          acc = Some(merged);
+          if matches!(layer, ConfigValue::Object(o) if o.value_kind() == ValueKind::ClosedObject) {
+            return Ok(acc.map_or(ExtractOutcome::MissingInObject, ExtractOutcome::Found));
+          }
+        },
+        | ExtractOutcome::MissingInObject => {},
+        | ExtractOutcome::HiddenByNonObject => {
+          return Ok(match acc {
+            | Some(top) => ExtractOutcome::Found(top.with_ignores_fallbacks()),
+            | None => ExtractOutcome::HiddenByNonObject,
+          });
+        },
       }
     }
-    Ok(None)
+    Ok(acc.map_or(ExtractOutcome::MissingInObject, ExtractOutcome::Found))
+  }
+
+  fn extract_from_substitution(
+    &mut self,
+    sub_path: &ConfigPath,
+    sub_opt: bool,
+    sub_origin: &Origin,
+    segs: &[String],
+    origin: &Origin,
+    seen_subs: &mut Vec<ConfigPath>,
+  ) -> Result<ExtractOutcome, ConfigError> {
+    if seen_subs.contains(sub_path) {
+      if sub_opt {
+        return Ok(ExtractOutcome::MissingInObject);
+      }
+      return Err(ConfigError::Cycle { chain: build_seen_cycle_chain(seen_subs, sub_path) });
+    }
+    if seen_subs.len() >= self.options.max_depth() {
+      return Err(ConfigError::ExpansionExceeded { limit: self.options.max_depth() as u64 });
+    }
+    seen_subs.push(sub_path.clone());
+    let sub_target = self.lookup_raw_with_seen(sub_path, sub_origin, seen_subs);
+    let popped = seen_subs.pop();
+    debug_assert_eq!(popped.as_ref(), Some(sub_path));
+    match sub_target? {
+      | None => {
+        if sub_opt {
+          Ok(ExtractOutcome::MissingInObject)
+        } else if self.options.allow_unresolved() {
+          let mut combined = sub_path.segments().to_vec();
+          combined.extend_from_slice(segs);
+          let combined_path = ConfigPath::from_segments(combined)?;
+          Ok(ExtractOutcome::Found(ConfigValue::Unresolved(Unresolved::Substitution {
+            path:     combined_path,
+            optional: false,
+            origin:   sub_origin.clone(),
+          })))
+        } else {
+          Err(ConfigError::UnresolvedSubstitution { origin: sub_origin.clone(), path: sub_path.render() })
+        }
+      },
+      | Some(raw_sub) => {
+        let reopened = match raw_sub {
+          | ConfigValue::Object(obj) => ConfigValue::Object(obj.reopened()),
+          | other => other,
+        };
+        seen_subs.push(sub_path.clone());
+        let outcome = self.extract_path(&reopened, segs, origin, seen_subs);
+        let popped = seen_subs.pop();
+        debug_assert_eq!(popped.as_ref(), Some(sub_path));
+        outcome
+      },
+    }
   }
 
   fn eval_concat(
@@ -268,7 +428,7 @@ impl Resolver<'_> {
   ) -> Result<ResolvedSlot, ConfigError> {
     let mut slots = Vec::with_capacity(parts.len());
     for part in parts {
-      slots.push((part, self.eval_value(current_path, part.value())?));
+      slots.push((part, self.eval_value(current_path, part.value(), false)?));
     }
     if slots.iter().any(|(_, slot)| matches!(slot, ResolvedSlot::Value(v) if !v.is_resolved())) {
       let kept = slots.into_iter().map(|(part, slot)| match slot {
@@ -300,8 +460,8 @@ impl Resolver<'_> {
     }
   }
 
-  /// Joins the whitespace next to an omitted substitution, which stands for an empty string beside a
-  /// simple value and for an empty list or object beside a list or object.
+  /// Joins the whitespace next to an omitted substitution, which stands for an empty string beside
+  /// a simple value and for an empty list or object beside a list or object.
   fn join_gap(&mut self, gap: &str, value: ConfigValue, leading: bool) -> Result<ConfigValue, ConfigError> {
     if gap.is_empty() || matches!(value, ConfigValue::List(..) | ConfigValue::Object(_)) {
       return Ok(value);
@@ -347,9 +507,9 @@ impl Resolver<'_> {
         Ok(ConfigValue::Object(b.with_fallback(&a)))
       },
       | _ => Err(ConfigError::WrongType {
-        path: current_path.render(),
+        path:     current_path.render(),
         expected: concat_kind_label(left_kind),
-        actual: concat_kind_label(right_kind),
+        actual:   concat_kind_label(right_kind),
       }),
     }
   }
@@ -362,7 +522,7 @@ impl Resolver<'_> {
   ) -> Result<ResolvedSlot, ConfigError> {
     let mut winner: Option<ConfigValue> = None;
     for (index, layer) in layers.iter().enumerate() {
-      let ResolvedSlot::Value(value) = self.eval_value(current_path, layer)? else {
+      let ResolvedSlot::Value(value) = self.eval_value(current_path, layer, false)? else {
         continue;
       };
       if matches!(value, ConfigValue::Unresolved(_)) {
@@ -430,6 +590,13 @@ impl Resolver<'_> {
       | ExpansionError::StepsExceeded => ConfigError::ExpansionExceeded { limit: self.budget.max_steps() },
     })
   }
+}
+
+fn build_seen_cycle_chain(seen: &[ConfigPath], repeated: &ConfigPath) -> Vec<String> {
+  let start = seen.iter().position(|p| p == repeated).unwrap_or(0);
+  let mut chain: Vec<String> = seen[start..].iter().map(ConfigPath::render).collect();
+  chain.push(repeated.render());
+  chain
 }
 
 fn should_memoize(slot: &ResolvedSlot) -> bool {

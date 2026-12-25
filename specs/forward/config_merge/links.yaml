@@ -23,6 +23,6 @@ scenarios:
     upstream_sources: [HOCON.md#config-object-merging-and-file-merging@v1.4.9, ConfigTest.scala::testNoMergeAcrossArray@v1.4.9, ConfigTest.scala::testNoMergeLists@v1.4.9, ConfigTest.scala::testListsWithFallback@v1.4.9]
   SCN-CMRG-004:
     quint_excluded_reason: pure function; covered by Lean target ConfigMerge and conformance tests
-    rust_tests: [crates/config/domain/tests/config_merge_test.rs::fallback_result_kind_is_associative_across_all_triples, crates/config/kernel/tests/config_merge_test.rs::merge_n, crates/config/kernel/tests/config_merge_test.rs::merge_override_n, crates/config/kernel/tests/config_merge_test.rs::any_three_configs_merge_associatively]
-    lean_theorems: [fraktor_config_domain.fallback_assoc_on_kinds]
+    rust_tests: [crates/config/domain/tests/config_merge_test.rs::fallback_result_kind_is_associative_across_all_triples, crates/config/domain/tests/config_merge_test.rs::unresolved_winner_and_open_object_over_unresolved_delay_merge, crates/config/kernel/tests/config_merge_test.rs::merge_n, crates/config/kernel/tests/config_merge_test.rs::merge_override_n, crates/config/kernel/tests/config_merge_test.rs::any_three_configs_merge_associatively]
+    lean_theorems: [fraktor_config_domain.fallback_assoc_on_kinds, fraktor_config_domain.unresolved_winner_delays]
     upstream_sources: [HOCON.md#config-object-merging-and-file-merging@v1.4.9, ConfigTest.scala::mergeN@v1.4.9, ConfigTest.scala::mergeOverrideN@v1.4.9]

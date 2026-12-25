@@ -78,3 +78,10 @@ path = "fuzz_targets/config_parse.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "config_resolve"
+path = "fuzz_targets/config_resolve.rs"
+test = false
+doc = false
+bench = false

@@ -22,7 +22,7 @@ set_option maxRecDepth 2048
 namespace fraktor_config_domain
 
 /-- [fraktor_config_domain::merge::merge_decision::{fraktor_config_domain::merge::merge_decision::MergeDecision}::decide]:
-    Source: 'crates/config/domain/src/merge/merge_decision.rs', lines 25:2-38:3
+    Source: 'crates/config/domain/src/merge/merge_decision.rs', lines 27:2-45:3
     Visibility: public -/
 def merge.merge_decision.MergeDecision.decide
   (winner : merge.value_kind.ValueKind) (fallback : merge.value_kind.ValueKind)
@@ -42,6 +42,8 @@ def merge.merge_decision.MergeDecision.decide
       ok merge.merge_decision.MergeDecision.TakeFallback
     | merge.value_kind.ValueKind.ClosedObject =>
       ok merge.merge_decision.MergeDecision.TakeFallback
+    | merge.value_kind.ValueKind.Unresolved =>
+      ok merge.merge_decision.MergeDecision.TakeFallback
   | merge.value_kind.ValueKind.Scalar =>
     ok merge.merge_decision.MergeDecision.KeepWinner
   | merge.value_kind.ValueKind.List =>
@@ -58,11 +60,27 @@ def merge.merge_decision.MergeDecision.decide
       ok merge.merge_decision.MergeDecision.MergeObjects
     | merge.value_kind.ValueKind.ClosedObject =>
       ok merge.merge_decision.MergeDecision.MergeObjects
+    | merge.value_kind.ValueKind.Unresolved =>
+      ok merge.merge_decision.MergeDecision.DelayMerge
   | merge.value_kind.ValueKind.ClosedObject =>
     ok merge.merge_decision.MergeDecision.KeepWinner
+  | merge.value_kind.ValueKind.Unresolved =>
+    match fallback with
+    | merge.value_kind.ValueKind.Absent =>
+      ok merge.merge_decision.MergeDecision.KeepWinner
+    | merge.value_kind.ValueKind.Scalar =>
+      ok merge.merge_decision.MergeDecision.DelayMerge
+    | merge.value_kind.ValueKind.List =>
+      ok merge.merge_decision.MergeDecision.DelayMerge
+    | merge.value_kind.ValueKind.Object =>
+      ok merge.merge_decision.MergeDecision.DelayMerge
+    | merge.value_kind.ValueKind.ClosedObject =>
+      ok merge.merge_decision.MergeDecision.DelayMerge
+    | merge.value_kind.ValueKind.Unresolved =>
+      ok merge.merge_decision.MergeDecision.DelayMerge
 
 /-- [fraktor_config_domain::merge::merge_decision::{fraktor_config_domain::merge::merge_decision::MergeDecision}::result_kind]:
-    Source: 'crates/config/domain/src/merge/merge_decision.rs', lines 41:2-52:3
+    Source: 'crates/config/domain/src/merge/merge_decision.rs', lines 48:2-60:3
     Visibility: public -/
 def merge.merge_decision.MergeDecision.result_kind
   (self : merge.merge_decision.MergeDecision)
@@ -85,5 +103,9 @@ def merge.merge_decision.MergeDecision.result_kind
     | merge.value_kind.ValueKind.Object => ok merge.value_kind.ValueKind.Object
     | merge.value_kind.ValueKind.ClosedObject =>
       ok merge.value_kind.ValueKind.ClosedObject
+    | merge.value_kind.ValueKind.Unresolved =>
+      ok merge.value_kind.ValueKind.Object
+  | merge.merge_decision.MergeDecision.DelayMerge =>
+    ok merge.value_kind.ValueKind.Unresolved
 
 end fraktor_config_domain
