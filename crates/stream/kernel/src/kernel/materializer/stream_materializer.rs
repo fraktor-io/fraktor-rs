@@ -235,7 +235,7 @@ impl StreamMaterializer {
     self
   }
 
-  fn effective_clock(&self, supervisor: &StreamSupervisor) -> Option<SharedClock> {
+  pub(crate) fn effective_clock(&self, supervisor: &StreamSupervisor) -> Option<SharedClock> {
     self.clock.clone().or_else(|| supervisor.clock())
   }
 

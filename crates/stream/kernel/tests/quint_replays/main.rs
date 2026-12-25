@@ -39,3 +39,4 @@ mod substream_edges_test;
 mod substream_groupby_split_mbt_test;
 mod substream_probe;
 mod system_materializer_guardian_mbt_test;
+mod unfold_resource_detached_cleanup_mbt_test;

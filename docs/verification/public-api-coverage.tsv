@@ -59,7 +59,6 @@ pub const fn fraktor_actor_kernel::kernel::actor::Props::with_actor_kind(mut sel
 pub const fn fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef::is_no_sender(&self) -> bool	stored-value
 pub const fn fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef::uid(&self) -> i32	gap-actor-executor
 pub const fn fraktor_actor_kernel::kernel::actor::actor_selection::ResolveOneError::not_found(&self) -> Option<&ActorNotFound>	classic-actor-selection-ask
-pub const fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::setup(&self) -> &ActorSystemSetup	stored-value
 pub const fn fraktor_actor_kernel::kernel::actor::actor_system::configuration::DebugSettings::autoreceive(&self) -> bool	stored-value
 pub const fn fraktor_actor_kernel::kernel::actor::actor_system::configuration::DebugSettings::defaults() -> Self	data-value
 pub const fn fraktor_actor_kernel::kernel::actor::actor_system::configuration::DebugSettings::event_stream(&self) -> bool	stored-value
@@ -119,6 +118,7 @@ pub const fn fraktor_actor_kernel::kernel::actor::logging::Warning::marker(&self
 pub const fn fraktor_actor_kernel::kernel::actor::scheduler::AlreadyCancelled::new() -> Self	gap-actor-time
 pub const fn fraktor_actor_kernel::kernel::actor::scheduler::InlineTaskExecutor::new() -> Self	gap-actor-time
 pub const fn fraktor_actor_kernel::kernel::actor::setup::ActorProtocol::as_str(self) -> &'static str	actor-protocol-override
+pub const fn fraktor_actor_kernel::kernel::actor::setup::BootstrapSetup::config(&self) -> Option<&Config>	stored-value
 pub const fn fraktor_actor_kernel::kernel::actor::setup::BootstrapSetup::protocol(&self) -> Option<ActorProtocol>	stored-value
 pub const fn fraktor_actor_kernel::kernel::actor::setup::BootstrapSetup::with_protocol(mut self, protocol: ActorProtocol) -> Self	actor-protocol-override
 pub const fn fraktor_actor_kernel::kernel::actor::supervision::SupervisionContext::child_kind(&self) -> ActorKind	actor-adapter-supervision
@@ -1906,6 +1906,7 @@ pub const fraktor_stream_kernel::kernel::compression::BEST_COMPRESSION: i32	data
 pub const fraktor_stream_kernel::kernel::compression::BEST_SPEED: i32	data-value
 pub const fraktor_stream_kernel::kernel::compression::GZIP_HEADER: [u8; 10]	data-value
 pub const fraktor_stream_kernel::kernel::hub::partition::PartitionHub::DEFAULT_BUFFER_SIZE: usize	stream-partition-hub
+pub const fraktor_stream_kernel::kernel::materializer::MaterializerSettings::STAGE_ERRORS_DEFAULT_LOG_LEVEL_PATH: &str	stream-stage-error-log
 pub const fraktor_stream_kernel_domain::async_time::BackoffDelay::MAX_FACTOR_PPM: u64	gap-stream-domain
 pub const fraktor_stream_kernel_domain::async_time::BackoffDelay::PPM: u64	gap-stream-domain
 pub const fraktor_stream_kernel_domain::async_time::ThrottleRate::AUTOMATIC_MAXIMUM_BURST: i32	gap-stream-domain
@@ -3050,6 +3051,7 @@ pub fn fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup::get<T: Setu
 pub fn fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup::with_setup<T: Setup>(mut self, setup: T) -> Self	gap-actor-config
 pub fn fraktor_actor_kernel::kernel::actor::setup::BootstrapSetup::default_execution_context(&self) -> Option<&Arc<dyn TaskExecutor>>	gap-actor-config
 pub fn fraktor_actor_kernel::kernel::actor::setup::BootstrapSetup::new() -> Self	gap-actor-config
+pub fn fraktor_actor_kernel::kernel::actor::setup::BootstrapSetup::with_config(mut self, config: Config) -> Self	stored-value
 pub fn fraktor_actor_kernel::kernel::actor::setup::BootstrapSetup::with_default_execution_context(mut self, context: Arc<dyn TaskExecutor>) -> Self	gap-actor-config
 pub fn fraktor_actor_kernel::kernel::actor::setup::ClockSetup::clock(&self) -> Arc<dyn Clock>	ask-lifecycle
 pub fn fraktor_actor_kernel::kernel::actor::setup::ClockSetup::new(clock: Arc<dyn Clock>) -> Self	ask-lifecycle
@@ -6155,6 +6157,7 @@ pub fn fraktor_stream_kernel::kernel::io::tcp::TcpConnectionStage::with_write_bu
 pub fn fraktor_stream_kernel::kernel::io::tls::TlsStage::new(closing: TlsClosing, codec_factory: impl Fn() -> Result<Box<dyn TlsEnginePort>, PortIoError> + Send + Sync + 'static) -> Self	stream-io-tls
 pub fn fraktor_stream_kernel::kernel::materializer::LogicSnapshot::label(&self) -> &str	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::materializer::LogicSnapshot::new(index: usize, label: impl Into<String>, stopped: bool) -> Self	gap-stream-runtime
+pub fn fraktor_stream_kernel::kernel::materializer::MaterializerSettings::from_config(config: &Config) -> Result<Self, StreamError>	stream-stage-error-log
 pub fn fraktor_stream_kernel::kernel::materializer::MaterializerSettings::with_stage_errors_default_log_level_str(self, level: &str) -> Result<Self, StreamError>	stream-stage-error-log
 pub fn fraktor_stream_kernel::kernel::materializer::MaterializerState::stream_snapshots(materializer: &StreamMaterializer) -> Vec<StreamSnapshot>	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::materializer::StreamMaterializer::advance_subscription_timeouts(&self, elapsed_millis: u64)	gap-stream-runtime

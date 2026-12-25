@@ -128,6 +128,17 @@ fn substream_groupby_split_rejects_broken_traces() {
       violates: ("onlyAnUnusedHandleHasATimer", "openSubstream"),
       diverges: "splitOpenAndPullTest step 2 OpenSubstream.booked: expected 0, got 1",
     },
+    // SplitStage::on_timer only closed the outlet without clearing keepGoing or completing/pulling.
+    Mutant {
+      name: "BugSplitTimeoutLeavesParentBlocked",
+      run: "splitTimeoutAfterUpstreamFinishWitnessTest",
+      edits: &[(
+        "      val cleared = { ...withSlot(rest, i, SUB_CLOSED), keepGoing: false }\n      if (cleared.upstreamClosed or cleared.downstreamClosed) completed(cleared)\n      else if (cleared.outPulled) { ...cleared, parentInPulled: true }\n      else cleared",
+        "      withSlot(rest, i, SUB_CLOSED)",
+      )],
+      violates: ("splitDoesNotStallAfterClose", "subscriptionTimeout"),
+      diverges: "splitTimeoutAfterUpstreamFinishWitnessTest step 4 SubscriptionTimeout.downstreamClosed: expected false, got true",
+    },
     Mutant {
       name: "BugTimerSurvivesThePull",
       run: "doublePullTest",

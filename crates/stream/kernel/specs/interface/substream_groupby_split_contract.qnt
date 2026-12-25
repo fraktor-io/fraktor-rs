@@ -427,13 +427,19 @@ module substream_groupby_split_contract {
     },
   }
 
-  // `onTimer` (`:511-520`): the earliest timer fires, and the stage forgets the active substream of its
-  // key, if any. The held element stays, and `in` is not pulled.
+  // `onTimer` (`:511-520`, `:683`): the earliest timer fires. For GroupBy, the stage forgets the
+  // active substream of its key (keeping any held element and without pulling `in`). For Split,
+  // the unmaterialized substream closes, `keepGoing` is cleared, and the parent either completes
+  // (if `in` or `out` is already closed) or pulls `in` when `out` is available.
   pure def timedOut(raw: Stage): Stage =
     val g = raw
     val i = g.timer0
     val rest = withTimers(g, g.timer1, g.timer2, NO_TIMER)
-    if (g.opMode != 0) withSlot(rest, i, SUB_CLOSED)
+    if (g.opMode != 0)
+      val cleared = { ...withSlot(rest, i, SUB_CLOSED), keepGoing: false }
+      if (cleared.upstreamClosed or cleared.downstreamClosed) completed(cleared)
+      else if (cleared.outPulled) { ...cleared, parentInPulled: true }
+      else cleared
     else if (i == RETIRED or not(isActive(g, i))) rest
     else if (g.upstreamClosed) triedToComplete(forgot(rest, i))
     else forgot(rest, i)
@@ -504,6 +510,10 @@ module substream_groupby_split_contract {
       slot(g, i) == SUB_ACTIVE implies booked == 0,
     }
   val onlyAnUnusedHandleHasATimer = timersAreRight(s, 0) and timersAreRight(s, 1)
+  // A Split stage never keeps going once its substream has closed and an outer edge is closed.
+  val splitDoesNotStallAfterClose =
+    (s.opMode != 0 and activeCount(s) == 0 and not(s.stageFailed) and (s.upstreamClosed or s.downstreamClosed))
+      implies (s.stageCompleted and not(s.keepGoing))
 
   val invariant = and {
     budgetNeverExceeded,
@@ -512,6 +522,7 @@ module substream_groupby_split_contract {
     abortDrainsAllSubstreams,
     noReentrantDoublePull,
     onlyAnUnusedHandleHasATimer,
+    splitDoesNotStallAfterClose,
   }
 
   // What every running stage keeps to, strong enough that one step proves it for the next state.
@@ -560,7 +571,8 @@ module substream_groupby_split_contract {
       g.allowRecreation implies (g.opMode == 0 and g.closedSubstreams == 0),
       g.eagerCancel implies g.opMode == 1,
       g.opMode != 0 implies and {
-        g.sub1 == SUB_CLOSED, g.booked == 0, g.closedSubstreams == 0, g.cancelledStarts == 0,
+        g.sub1 == SUB_CLOSED, g.closedSubstreams == 0, g.cancelledStarts == 0,
+        g.booked == one(g.sub0 == SUB_FIRST_PENDING and g.waiting != 0),
       },
       g.opMode == 0 implies activeCount(g) + g.closedSubstreams <= MAX_SUBSTREAMS,
     }
@@ -736,18 +748,27 @@ module substream_groupby_split_contract {
       .expect(not(s.parentInPulled))
       .then(substreamCancel).expect(invariant and s.sub0 == SUB_CLOSED and s.parentInPulled)
 
-  // SplitWhen / SplitAfter: unused substream times out and closes; pulled substream cancels its timer.
+  // SplitWhen / SplitAfter: unused substream times out, closes, clears keepGoing, and unblocks parent.
   run splitWhenSubstreamTimeoutTest =
     init.then(configureSplitEagerCancel).then(openSubstream)
-      .expect(invariant and s.booked == 1 and s.sub0 == SUB_FIRST_PENDING)
+      .expect(invariant and s.booked == 1 and s.sub0 == SUB_FIRST_PENDING and s.keepGoing)
       .then(subscriptionTimeout)
-      .expect(invariant and s.booked == 0 and s.sub0 == SUB_CLOSED)
+      .expect(invariant and s.booked == 0 and s.sub0 == SUB_CLOSED and not(s.keepGoing))
 
   run splitAfterSubstreamTimeoutTest =
     init.then(configureSplitAfter).then(openSubstream)
-      .expect(invariant and s.booked == 1 and s.sub0 == SUB_FIRST_PENDING)
+      .expect(invariant and s.booked == 1 and s.sub0 == SUB_FIRST_PENDING and s.keepGoing)
       .then(subscriptionTimeout)
-      .expect(invariant and s.booked == 0 and s.sub0 == SUB_CLOSED)
+      .expect(invariant and s.booked == 0 and s.sub0 == SUB_CLOSED and not(s.keepGoing))
+
+  run splitTimeoutAfterUpstreamFinishCompletesStageTest =
+    init.then(configureSplitEagerCancel).then(openSubstream)
+      .then(onUpstreamFinish).expect(invariant and not(s.stageCompleted) and s.keepGoing)
+      .then(subscriptionTimeout).expect(invariant and s.stageCompleted and not(s.keepGoing))
+
+  // Witness for BugSplitTimeoutLeavesParentBlocked (no intermediate expect so mutant runs to completion).
+  run splitTimeoutAfterUpstreamFinishWitnessTest =
+    init.then(configureSplitEagerCancel).then(openSubstream).then(onUpstreamFinish).then(subscriptionTimeout)
 
   // Witness for BugSplitHasNoTimer: opens a split substream and pulls it without intermediate expect.
   run splitOpenAndPullTest =

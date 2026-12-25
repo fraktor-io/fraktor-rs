@@ -203,7 +203,7 @@ impl<M: Send + 'static> ClosedGraph<M> {
       if let Some(ref registry) = timers {
         env = env.with_timers(registry.clone());
       }
-      let (_, root) = match self.materialize_stages(&mut [], &mut [], &[], |_| &env) {
+      let (_, root) = match self.materialize_stages(&mut [], &mut [], &[], &[], |_| &env) {
         | Ok(res) => res,
         | Err(err) => {
           if let Some(registry) = timers.as_ref() {
@@ -297,7 +297,8 @@ impl<M: Send + 'static> ClosedGraph<M> {
         boundaries[ti].push(in_logic);
       }
     }
-    let (stage_slots, root) = self.materialize_stages(&mut ins, &mut outs, &layout.stage_islands, env_for_island)?;
+    let (stage_slots, root) =
+      self.materialize_stages(&mut ins, &mut outs, &layout.stage_islands, &layout.local_indices, env_for_island)?;
     let mut user_stages: Vec<Vec<StageLogic>> =
       layout.island_user_counts.iter().map(|&c| Vec::with_capacity(c)).collect();
     for (idx, logic) in stage_slots.into_iter().enumerate() {
@@ -342,6 +343,7 @@ impl<M: Send + 'static> ClosedGraph<M> {
     ins: &mut [Vec<usize>],
     outs: &mut [Vec<usize>],
     stage_islands: &[usize],
+    local_indices: &[usize],
     env_for_island: impl Fn(usize) -> &'a MaterializationEnv,
   ) -> Result<(Vec<StageLogic>, M), StreamError> {
     let mut stage_slots: Vec<Option<StageLogic>> = (0..self.nodes.len()).map(|_| None).collect();
@@ -353,8 +355,13 @@ impl<M: Send + 'static> ClosedGraph<M> {
           let node_ins = mem::take(&mut ins[*node]);
           let node_outs = mem::take(&mut outs[*node]);
           let env = env_for_island(stage_islands[*node]);
-          let (logic, mat) =
-            self.nodes[*node].create_logic_and_materialized_value(node_ins, node_outs, &self.attributes, env)?;
+          let (logic, mat) = self.nodes[*node].create_logic_and_materialized_value(
+            node_ins,
+            node_outs,
+            &self.attributes,
+            env,
+            local_indices[*node],
+          )?;
           stage_slots[*node] = Some(logic);
           mat_slots[*slot] = Some(mat);
         },

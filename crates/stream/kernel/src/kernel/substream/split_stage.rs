@@ -31,7 +31,7 @@ use crate::{
   kernel::{
     attributes::{Attributes, SubscriptionTimeoutAttribute},
     error::{NoMoreElementsNeededError, StreamError},
-    operators::{FlowStage, SharedCore},
+    operators::{FlowStage, SharedCore, TypedFlowStage},
     shape::{InletId, OutletId},
     stage::{CreateContext, InHandler, OutHandler, StageContext, StageLogic},
     supervision::SupervisionDecider,
@@ -259,11 +259,26 @@ impl<T: Send + 'static> Core<T> {
   }
 
   /// `Split.onTimer` (`StreamOfStreams.scala:683`): times out the current unmaterialized substream
-  /// so any later materialization fails with `SubscriptionTimeoutError`.
-  fn on_timer(&mut self) {
-    if let Some(cur) = &self.current {
+  /// so any later materialization fails with `SubscriptionTimeoutError`, and releases the parent
+  /// stage from waiting on the timed-out substream.
+  fn on_timer(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
+    let timed_out = self.current.as_ref().is_some_and(|cur| {
+      if cur.outlet.is_closed() {
+        return false;
+      }
       cur.outlet.timeout(self.subscription_timeout);
+      cur.outlet.is_closed()
+    });
+    if timed_out {
+      self.current = None;
+      cx.set_keep_going(false);
+      if cx.is_closed_in(IN) || cx.is_closed_out(OUT) {
+        cx.complete_stage();
+      } else if cx.is_available_out(OUT) {
+        pull_in(cx, IN)?;
+      }
     }
+    Ok(())
   }
 }
 
@@ -346,11 +361,8 @@ impl<T: Send + 'static> OutHandler for Handler<T> {
 }
 
 impl<T: Send + 'static> TimerHandler for Handler<T> {
-  fn on_timer(&mut self, _cx: &mut StageContext<'_>, _key: TimerKey) -> Result<(), StreamError> {
-    self.0.run(|c| {
-      c.on_timer();
-      Ok(())
-    })
+  fn on_timer(&mut self, cx: &mut StageContext<'_>, _key: TimerKey) -> Result<(), StreamError> {
+    self.0.run(|c| c.on_timer(cx))
   }
 }
 
@@ -419,6 +431,17 @@ impl<T: Send + 'static> SplitStage<T> {
   }
 }
 
+impl<T> Clone for SplitStage<T> {
+  fn clone(&self) -> Self {
+    Self { decision: self.decision, predicate: self.predicate.clone() }
+  }
+}
+
+impl<T: Send + 'static> TypedFlowStage for SplitStage<T> {
+  type In = T;
+  type Out = SubSource<T>;
+}
+
 impl<T: Send + 'static> FlowStage for SplitStage<T> {
   type Mat = NotUsed;
 
@@ -428,6 +451,9 @@ impl<T: Send + 'static> FlowStage for SplitStage<T> {
     out_conn: usize,
     cx: &CreateContext<'_>,
   ) -> Result<(StageLogic, Self::Mat), StreamError> {
+    if let (Some(registry), Some(stage_id)) = (cx.env().timers(), cx.stage_id()) {
+      return Ok((self.build_stage_logic(stage_id, in_conn, out_conn, registry, cx.inherited())?, NotUsed));
+    }
     Ok((self.build_logic(in_conn, out_conn, None, cx.inherited()).0, NotUsed))
   }
 }
