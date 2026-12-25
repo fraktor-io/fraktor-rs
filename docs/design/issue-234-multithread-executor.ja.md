@@ -1636,8 +1636,8 @@ I1 と同じく panic する（停止を捨てると、名前の解放と watche
 
 - 複製が起きる場所を限る。`Arc<Mailbox<ActorCell>>` は、`Endpoint`、`MailboxRun`、`RunRef`、`ActorEntry` の外へ見せない
   （フィールドを private にする）。複製を書いてよいのは、`Endpoint` の `Clone`（種類ごとに 1 行の手書き）、
-  `Mailbox::try_schedule` の予約、プールで動く実行に名前を付ける所と取り出す所（`RunRef` の `Clone`、`MailboxRun::name`、
-  `Mailbox::take_waiting_run`。#105）だけにする。生成のときの複製（表と `ActorRef` へ）は 1 件ごとではないので、送受信の
+  `Mailbox::try_schedule` の予約、プールで動く実行の名前を切符のために写す所（`RunRef` の `Clone`。#105）
+  だけにする。生成のときの複製（表と `ActorRef` へ）は 1 件ごとではないので、送受信の
   区間の外で起きる
 - 数は、ここに挙げた場所の数であり、すべての原子操作の数ではない。切符がメールボックスのほかに持つもの（回す側が
   `upgrade` する、システムの `Weak` のハンドルと、枠とその実行器のハンドル）と、calling-thread dispatcher で動く実行の

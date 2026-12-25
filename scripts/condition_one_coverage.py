@@ -96,22 +96,10 @@ SITES = [
     ),
     Site("runs", KERNEL / "dispatch/mailbox.rs", "fn try_schedule", "MailboxRun::new(Arc::clone(mailbox))"),
     Site(
-        "runs",
-        KERNEL / "dispatch/mailbox/run.rs",
-        "pub(crate) fn take_waiting_run",
-        "MailboxRun::numbered(Arc::clone(mailbox), number)",
-    ),
-    Site(
         "tickets",
         KERNEL / "dispatch/mailbox/run_ref.rs",
         "impl<C> Clone for RunRef<C>",
         "Self { mailbox: Arc::clone(&self.mailbox), number: self.number }",
-    ),
-    Site(
-        "tickets",
-        KERNEL / "dispatch/mailbox/run.rs",
-        "pub(crate) fn name(&mut self)",
-        "RunRef::new(Arc::clone(&self.mailbox), number)",
     ),
     Site("upgrades", KERNEL / "dispatch/mailbox/run.rs", "pub(crate) fn executor(&self)", "self.executor.upgrade()"),
     Site("locks", KERNEL / "sync/lock_cell.rs", "pub(crate) fn with<R>", "let mut f = Some(f);"),
