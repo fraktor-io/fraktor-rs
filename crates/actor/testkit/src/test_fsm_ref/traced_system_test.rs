@@ -32,7 +32,7 @@ use fraktor_actor_kernel::kernel::actor::dead_letter::{DeadLetterLogLimit, DeadL
 use fraktor_actor_kernel::kernel::actor::logging::{LoggerSpec, LoggersSetup};
 use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
 use fraktor_actor_kernel::kernel::dispatch::{
-  DispatcherConfig, DispatcherKind, Dispatchers, Throughput, DEFAULT_DISPATCHER_ID,
+  DispatcherConfig, DispatcherKind, Dispatchers, Throughput, DEFAULT_DISPATCHER_ID, INTERNAL_DISPATCHER_ID,
 };
 use fraktor_actor_port::{Clock, DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable};
 
@@ -60,7 +60,10 @@ impl TracedSystem {
   /// stays where it is when the kernel forgets to have its actor run.
   pub(super) fn on_threads(name: &str, setup: ActorSystemSetup, threads: &Arc<Threads>) -> Self {
     let executors = Arc::new(OnThreads(Arc::clone(threads)));
-    let dispatchers = Dispatchers::with_defaults().with_executor(DEFAULT_DISPATCHER_ID, executors, Throughput::new(5));
+    // The guardians, which end the system, run on the internal dispatcher.
+    let dispatchers = Dispatchers::with_defaults()
+      .with_executor(DEFAULT_DISPATCHER_ID, executors.clone(), Throughput::new(5))
+      .with_executor(INTERNAL_DISPATCHER_ID, executors, Throughput::new(5));
     let system = start(name, setup.with_setup(std_dispatcher_prerequisites()).with_setup(dispatchers));
     Self { system, threads: Some(Arc::clone(threads)) }
   }

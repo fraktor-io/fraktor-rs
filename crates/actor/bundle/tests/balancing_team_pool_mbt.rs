@@ -49,6 +49,7 @@ use fraktor_actor_kernel::kernel::{
   },
   dispatch::{
     DispatcherConfig, DispatcherKind, DispatcherPrerequisites, Dispatchers, Throughput, DEFAULT_DISPATCHER_ID,
+    INTERNAL_DISPATCHER_ID,
   },
   message::Message,
 };
@@ -208,6 +209,8 @@ impl Team {
     let config = DispatcherConfig { id: TEAM.to_owned(), kind: DispatcherKind::Balancing };
     let dispatchers = Dispatchers::new(vec![config])
       .with_executor(DEFAULT_DISPATCHER_ID, executor.clone(), Throughput::new(5))
+      // The guardian that starts and stops the members runs here.
+      .with_executor(INTERNAL_DISPATCHER_ID, executor.clone(), Throughput::new(5))
       .with_executor(TEAM, executor, Throughput::new(THROUGHPUT))
       .with_executor_settings(TEAM, ExecutorSettings::empty().with_attempt_teamwork(teamwork));
     let setup = ActorSystemSetup::empty()
