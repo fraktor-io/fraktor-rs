@@ -30,7 +30,10 @@ use std::{
 };
 
 use fraktor_actor_kernel::kernel::{
-  actor::{supervision::ActorError, Actor, ActorContext as ClassicActorContext, Props as ClassicProps, Status},
+  actor::{
+    scheduler::ScheduleError, supervision::ActorError, Actor, ActorContext as ClassicActorContext,
+    Props as ClassicProps, Status,
+  },
   message::Message,
   pattern::{AskError, ErrorMessage, NonPositiveAskTimeoutError, StatusAskError},
 };
@@ -435,5 +438,39 @@ fn ask_pattern_fails_at_call_when_asked_system_scheduler_is_closed() {
     drop(ask_foo(&target_ref, Duration::from_secs(5), scheduler.as_ref(), "closed"));
   }));
   assert!(panicked.is_err(), "AskPattern::ask must fail at call when the scheduler is shut down");
+  kit.shutdown_test_kit();
+}
+
+// #2902: when a recipient replies with `Status::failure(ScheduleError::...)`
+// before `AskPattern::ask` returns, the ask must return that failure through
+// `TypedAskFuture` instead of panicking as if timeout reservation had failed.
+#[test]
+fn ask_pattern_returns_recipient_replied_schedule_error_without_panicking() {
+  let mut kit = ActorTestKit::new("AskSpec-recipient-schedule-error");
+  let scheduler = kit.system().scheduler();
+  let target = kit.spawn(Behaviors::receive_message(|_msg: String| Behaviors::same()));
+
+  let future = AskPattern::ask(&target, Duration::from_secs(5), scheduler.as_ref(), |reply_to: ActorRef<String>| {
+    let classic_reply_to = reply_to.to_classic().expect("reply_to must be classic-backed");
+    classic_reply_to.tell(
+      Message::new(Status::failure(ScheduleError::SchedulerShutDown("recipient error".into()))),
+      classic_reply_to.no_sender(),
+    );
+    String::from("ping")
+  });
+
+  let err = future
+    .try_await_result(dilated(DEFAULT_TIMEOUT))
+    .expect_err("recipient-replied ScheduleError must be returned as AskError::Failed");
+  match err {
+    | AskError::Failed(cause) => {
+      assert!(
+        cause.downcast_ref::<ScheduleError>().is_some(),
+        "expected ScheduleError cause from recipient, got: {cause}"
+      );
+      assert!(cause.to_string().contains("recipient error"), "unexpected cause: {cause}");
+    },
+    | other => panic!("expected AskError::Failed(ScheduleError), got {other:?}"),
+  }
   kit.shutdown_test_kit();
 }
