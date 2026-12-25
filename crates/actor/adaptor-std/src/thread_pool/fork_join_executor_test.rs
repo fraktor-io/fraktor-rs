@@ -250,7 +250,7 @@ fn a_replacement_started_after_the_shutdown_runs_what_waits_and_ends() {
   let (sent, received) = channel();
   shared.lock().submit(Some(0), Runnable::new(move || sent.send(thread_name()).unwrap()), |_| Ok(())).unwrap();
 
-  assert!(shared.needs_a_worker());
+  assert!(shared.lock().needs_workers());
   shared.lock().shut_down();
   Shared::start_thread(&shared, 0).unwrap();
 
@@ -261,7 +261,7 @@ fn a_replacement_started_after_the_shutdown_runs_what_waits_and_ends() {
     assert!(Instant::now() < deadline, "the replacement does not end");
     thread::yield_now();
   }
-  assert!(!shared.needs_a_worker());
+  assert!(!shared.lock().needs_workers());
 }
 
 #[test]

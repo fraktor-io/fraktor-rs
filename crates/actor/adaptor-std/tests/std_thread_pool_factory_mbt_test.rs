@@ -212,6 +212,11 @@ fn section(step: &dyn StepView, prefix: &str) -> Result<ExecutorSettings> {
     let threads = usize::try_from(threads)?;
     section = section.with_core_pool_size_min(threads).with_core_pool_size_max(threads);
   }
+  if let Value::At(threads) = pick(step, &format!("{prefix}MaxPool"))? {
+    // The same bounds, so that the processors of this machine do not matter.
+    let threads = usize::try_from(threads)?;
+    section = section.with_max_pool_size_min(threads).with_max_pool_size_max(threads);
+  }
   Ok(section)
 }
 
@@ -254,10 +259,14 @@ impl Replay {
       | Origin::New => (ThreadPoolExecutorFactory::new(NonZeroUsize::try_from(core)?), Life::of(core)),
       | Origin::BlockingIo => (ThreadPoolExecutorFactory::default_blocking_io_dispatcher(), Life::of(16)),
       | Origin::WithConfig => {
+        let max_pool: usize = pick(step, "maxPool")?;
         let keep_alive = Duration::from_micros(pick(step, "keepAlive")?);
         let life = Life { core, keep_alive, core_timeout: pick(step, "coreTimeout")? };
-        let config = ThreadPoolConfig::new(core).with_keep_alive_time(keep_alive);
-        (ThreadPoolExecutorFactory::with_config(config.with_allow_core_timeout(life.core_timeout)), life)
+        let config = ThreadPoolConfig::new(core)
+          .with_max_pool_size(max_pool)
+          .with_keep_alive_time(keep_alive)
+          .with_allow_core_timeout(life.core_timeout);
+        (ThreadPoolExecutorFactory::with_config(config), life)
       },
     };
     Ok(Self { factory, life, observed: Observed { threads: factory.threads().get(), made: Made::default() } })
@@ -519,7 +528,10 @@ const MUTANTS: &[(&str, &[&str])] = &[
       "a thread stays that has to end",
     ],
   ),
-  ("CreateOneThread", &["the pool has too few threads", "a thread stays that has to end"]),
+  (
+    "CreateOneThread",
+    &["the pool has too few threads", "a thread stays that has to end", "a pool is made that has to be refused"],
+  ),
   (
     "FallbackGoesFirst",
     &[
@@ -532,7 +544,7 @@ const MUTANTS: &[(&str, &[&str])] = &[
     ],
   ),
   ("MicrosKept", &["a pool is made that has to be refused"]),
-  ("OffIsUnset", &["the pool has too many threads"]),
+  ("OffIsUnset", &["the pool has too many threads", "a pool is made that has to be refused"]),
   (
     "OtherKeysRead",
     &[
@@ -557,7 +569,10 @@ const MUTANTS: &[(&str, &[&str])] = &[
       "a thread ends that has to stay",
     ],
   ),
-  ("SizeNotInherited", &["the pool has too few threads", "a thread stays that has to end"]),
+  (
+    "SizeNotInherited",
+    &["the pool has too few threads", "a thread stays that has to end", "a pool is made that has to be refused"],
+  ),
   ("ThreadsOffByOne", &["the factory tells another size"]),
   (
     "TimeIgnored",
@@ -569,6 +584,7 @@ const MUTANTS: &[(&str, &[&str])] = &[
     ],
   ),
   ("ZeroIsOff", &["a pool is made that has to be refused"]),
+  ("ZeroMaxPoolTaken", &["a pool is made that has to be refused"]),
   ("ZeroTimeTaken", &["a pool is made that has to be refused"]),
 ];
 

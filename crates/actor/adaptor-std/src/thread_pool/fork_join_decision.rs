@@ -40,6 +40,26 @@ pub(super) const fn wakes_peer(pending: usize, asleep: usize, signalled: usize) 
   asleep > 0 && signalled < pending
 }
 
+/// Whether to lazily start a new worker thread on an unspawned slot, given
+/// the tasks that wait, the sleeping workers, the unanswered signals, the
+/// threads already starting, and the unspawned slots.
+///
+/// Mirrors `signal` in
+/// `crates/actor/adaptor-std/specs/impl/std_fork_join_executor_impl.qnt` when
+/// no worker is asleep (`asleep == 0`) and a `Gone` slot exists. Written
+/// without `signalled + starting` addition so it cannot overflow for any
+/// `usize` inputs.
+#[must_use]
+pub(super) const fn spawns_worker(
+  pending: usize,
+  asleep: usize,
+  signalled: usize,
+  starting: usize,
+  unspawned: usize,
+) -> bool {
+  asleep == 0 && unspawned > 0 && signalled < pending && starting < pending - signalled
+}
+
 /// Whether a worker claims from its own queue rather than the oldest task of
 /// the others, given the tasks in its own queue, the tasks elsewhere, and how
 /// many it claimed from its own queue in a row.

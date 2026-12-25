@@ -22,7 +22,7 @@ use std::{collections::VecDeque, io};
 use fraktor_actor_port::{executor::TaskPeekingMode, RejectedExecution};
 
 use super::{
-  fork_join_decision::{next_streak, prefers_local, wakes_peer},
+  fork_join_decision::{next_streak, prefers_local, spawns_worker, wakes_peer},
   worker_loop::Task,
 };
 
@@ -122,6 +122,22 @@ impl ForkJoinState {
     self.slots[slot].spawned = false;
   }
 
+  /// Replaces a panicked worker thread on `slot` while the pool still needs
+  /// workers, counting the replacement in `starting` until it calls `arrive`
+  /// so concurrent submissions do not spawn an extra worker on an idle slot.
+  pub(super) fn replace(&mut self, slot: usize, start: impl FnOnce(usize) -> io::Result<()>) -> bool {
+    if !self.needs_workers() || start(slot).is_err() {
+      return false;
+    }
+    if self.slots[slot].arrived {
+      self.slots[slot].arrived = false;
+      self.absent += 1;
+    }
+    self.slots[slot].spawned = true;
+    self.starting += 1;
+    true
+  }
+
   /// Returns whether at least one worker thread is currently live or starting.
   pub(super) fn has_live_worker(&self) -> bool {
     self.slots.iter().any(|slot| slot.spawned)
@@ -148,7 +164,8 @@ impl ForkJoinState {
       self.signalled += 1;
       return Ok(true);
     }
-    if self.asleep == 0 && self.signalled + self.starting < next_pending {
+    let unspawned = self.slots.iter().filter(|slot| !slot.spawned).count();
+    if spawns_worker(next_pending, self.asleep, self.signalled, self.starting, unspawned) {
       if let Some(slot) = self.slots.iter().position(|slot| !slot.spawned) {
         match start(slot) {
           | Ok(()) => {

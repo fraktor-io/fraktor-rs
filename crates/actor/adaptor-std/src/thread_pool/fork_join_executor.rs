@@ -177,14 +177,7 @@ impl Shared {
   /// and continues `run_tasks` (which calls `leave(slot)` if the pool is shut
   /// down and empty).
   fn replace_after_panic(self: &Arc<Self>, slot: usize) -> bool {
-    self.needs_a_worker() && Self::start_thread(self, slot).is_ok()
-  }
-
-  /// Whether a worker is still needed. The lock is free again when this
-  /// returns, so that starting a thread holds up no other worker. A shutdown may
-  /// come in between: the new thread then runs what still waits, and ends.
-  fn needs_a_worker(&self) -> bool {
-    self.lock().needs_workers()
+    self.lock().replace(slot, |slot| Self::start_thread(self, slot))
   }
 
   /// Waits for the next task of the worker `slot`. Returns `None` once the

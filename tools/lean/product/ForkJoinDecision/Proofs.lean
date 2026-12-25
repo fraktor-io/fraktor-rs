@@ -2,12 +2,12 @@ import ForkJoinDecision.Generated
 import ForkJoinDecision.Spec
 
 /-! Refinement and starvation proofs for
-`crates/actor/adaptor-std/src/thread_pool/fork_join_decision.rs` (#118).
+`crates/actor/adaptor-std/src/thread_pool/fork_join_decision.rs` (#118, #2399, #2896).
 
 Source of specification (Quint):
-`crates/actor/adaptor-std/specs/std_fork_join_executor.qnt`
-(`wakesPeer`, `prefersLocal`, `nextStreak`, `boundedWait`, `workVisible`,
-`noSpareSignal`). -/
+`crates/actor/adaptor-std/specs/impl/std_fork_join_executor_impl.qnt`
+(`wakesPeer`, `signal` lazy startup, `prefersLocal`, `nextStreak`, `boundedWait`,
+`workVisible`, `noSpareSignal`, arrival, and idle retirement). -/
 
 namespace ForkJoinDecision.Proofs
 
@@ -29,6 +29,37 @@ theorem wakes_peer_spec (pending asleep signalled : Std.Usize) :
       simp [WP.spec_ok, hs, this]
   · rename_i ha
     have ha' : ¬ asleep.val > 0 := by scalar_tac
+    simp [WP.spec_ok, ha']
+
+/-- `spawns_worker` refines `spawnsWorker` over the full `usize` domain without
+overflowing `signalled + starting`. -/
+theorem spawns_worker_spec (pending asleep signalled starting unspawned : Std.Usize) :
+    thread_pool.fork_join_decision.spawns_worker pending asleep signalled starting unspawned
+      ⦃ r => r = spawnsWorker pending.val asleep.val signalled.val starting.val unspawned.val ⦄ := by
+  unfold thread_pool.fork_join_decision.spawns_worker spawnsWorker
+  split
+  · rename_i ha
+    have ha' : asleep.val = 0 := by scalar_tac
+    split
+    · rename_i hu
+      have hu' : unspawned.val > 0 := by scalar_tac
+      split
+      · rename_i hs
+        have hs' : signalled.val < pending.val := by scalar_tac
+        step as ⟨diff, hdiff⟩
+        by_cases hst : signalled.val + starting.val < pending.val
+        · have hlt : starting < diff := by scalar_tac
+          simp [ha', hu', hst, hlt]
+        · have hnlt : ¬ starting < diff := by scalar_tac
+          simp [ha', hu', hst, hnlt]
+      · rename_i hs
+        have hs' : ¬ signalled.val + starting.val < pending.val := by scalar_tac
+        simp [WP.spec_ok, ha', hu', hs']
+    · rename_i hu
+      have hu' : ¬ unspawned.val > 0 := by scalar_tac
+      simp [WP.spec_ok, ha', hu']
+  · rename_i ha
+    have ha' : ¬ asleep.val = 0 := by scalar_tac
     simp [WP.spec_ok, ha']
 
 /-- `prefers_local` refines `prefersLocal`. -/
@@ -133,7 +164,7 @@ theorem bounded_wait (claims : List Claim) :
   have k := h claims ⟨0, 0⟩ ⟨Nat.le_refl 0, Nat.zero_le cap⟩
   exact Nat.le_trans k.1 k.2
 
-/-! ### Signals -/
+/-! ### Signals and lazy worker lifecycle -/
 
 /-- No signal is spare: a submission signals only when a worker sleeps, and only
 when fewer signals are under way than tasks wait. -/
@@ -142,27 +173,50 @@ theorem a_signal_has_a_sleeper_and_a_task (pending asleep signalled : Nat)
     asleep > 0 ∧ signalled + 1 ≤ pending := by
   simpa [wakesPeer] using wakes
 
+/-- No lazy spawn is spare: a submission spawns only when no worker sleeps,
+an unspawned slot exists, and fewer signals plus starting threads are under way
+than tasks wait. -/
+theorem a_spawn_needs_no_sleeper_and_has_a_task (pending asleep signalled starting unspawned : Nat)
+    (spawns : spawnsWorker pending asleep signalled starting unspawned = true) :
+    asleep = 0 ∧ unspawned > 0 ∧ signalled + starting + 1 ≤ pending := by
+  simp only [spawnsWorker, Bool.and_eq_true, decide_eq_true_eq] at spawns
+  obtain ⟨⟨ha, hu⟩, hlt⟩ := spawns
+  exact ⟨ha, hu, hlt⟩
+
 theorem enqueue_keeps (workers : Nat) (p : Pool) (h : Sound workers p) :
     Sound workers (enqueue p) := by
-  obtain ⟨hw, ht, hs, hv⟩ := h
+  obtain ⟨hw, ht, hs, hsl, hv⟩ := h
   unfold enqueue
   split
   · rename_i wakes
     obtain ⟨ha, hp⟩ := a_signal_has_a_sleeper_and_a_task _ _ _ wakes
     constructor <;> simp only at * <;> scalar_tac
-  · rename_i quiet
-    have hq : p.asleep = 0 ∨ p.pending + 1 ≤ p.signalled := by
-      simp only [wakesPeer, Bool.and_eq_true, decide_eq_true_eq, not_and] at quiet
-      by_cases ha : p.asleep = 0
-      · exact Or.inl ha
-      · exact Or.inr (Nat.le_of_not_lt (quiet (Nat.pos_of_ne_zero ha)))
-    exact ⟨hw, ht, hs, hq⟩
+  · rename_i no_wake
+    split
+    · rename_i spawns
+      obtain ⟨ha, hg, hp⟩ := a_spawn_needs_no_sleeper_and_has_a_task _ _ _ _ _ spawns
+      constructor <;> simp only at * <;> scalar_tac
+    · rename_i no_spawn
+      have hsl' : p.asleep = 0 ∨ p.pending + 1 ≤ p.signalled := by
+        simp only [wakesPeer, Bool.and_eq_true, decide_eq_true_eq, not_and] at no_wake
+        by_cases ha : p.asleep = 0
+        · exact Or.inl ha
+        · exact Or.inr (Nat.le_of_not_lt (no_wake (Nat.pos_of_ne_zero ha)))
+      have hv' : (p.asleep = 0 ∧ p.gone = 0) ∨ p.pending + 1 ≤ p.signalled + p.starting := by
+        cases hsl' with
+        | inr hle => exact Or.inr (Nat.le_trans hle (Nat.le_add_right _ _))
+        | inl ha =>
+          simp only [spawnsWorker, Bool.and_eq_true, decide_eq_true_eq, not_and] at no_spawn
+          by_cases hg : p.gone = 0
+          · exact Or.inl ⟨ha, hg⟩
+          · exact Or.inr (Nat.le_of_not_lt (no_spawn ⟨ha, Nat.pos_of_ne_zero hg⟩))
+      exact ⟨hw, ht, hs, hsl', hv'⟩
 
 /-- A notification that finds nobody blocked is not missed: every thread is on
 its way already. -/
 theorem notify_keeps (workers : Nat) (p : Pool) (h : Sound workers p) (u : p.unsent > 0) :
     Sound workers (notifyOne { p with unsent := p.unsent - 1 }) := by
-  obtain ⟨hw, ht, hs, hv⟩ := h
+  obtain ⟨hw, ht, hs, hsl, hv⟩ := h
   unfold notifyOne
   split <;> rename_i hb <;> constructor <;> simp only at * <;> scalar_tac
 
@@ -172,43 +226,63 @@ theorem step_keeps (workers : Nat) (p q : Pool) (h : Sound workers p) (s : Step 
   case submits => exact enqueue_keeps workers p h
   case notifies u => exact notify_keeps workers p h u
   all_goals
-    obtain ⟨hw, ht, hs, hv⟩ := h
+    obtain ⟨hw, ht, hs, hsl, hv⟩ := h
     constructor <;> simp only at * <;> scalar_tac
 
 /-- Every state a pool of any size reaches is sound. -/
 theorem reachable_is_sound (workers : Nat) (p : Pool) (h : Reachable workers p) :
     Sound workers p := by
   induction h with
-  | start => exact ⟨by simp, by simp, Nat.le_refl 0, Or.inl rfl⟩
+  | start => exact ⟨by simp, by simp, Nat.le_refl 0, Or.inl rfl, Or.inr (Nat.zero_le _)⟩
   | step _ s ih => exact step_keeps workers _ _ ih s
 
-/-- In every state a pool reaches while a task waits, a worker runs, or a signal
-has a notified thread or a notification still to be sent. The pool is never all
-asleep beside work. This does not say that the task runs in the end: a callback
-that never returns also counts as a running worker. -/
+/-- In every state a pool reaches while a task waits, a worker runs, a lazily
+spawned worker is starting, or a signal has a notified thread or a notification
+still to be sent. The pool is never all asleep or gone beside work. This does
+not say that the task runs in the end: a callback that never returns also counts
+as a running worker. -/
 theorem waiting_work_has_a_worker (workers : Nat) (p : Pool) (some_workers : workers > 0)
     (h : Reachable workers p) (waits : p.pending > 0) :
-    p.running > 0 ∨ (p.signalled > 0 ∧ p.notified + p.unsent > 0) := by
-  obtain ⟨hw, ht, hs, hv⟩ := reachable_is_sound workers p h
+    p.running > 0 ∨ p.starting > 0 ∨ (p.signalled > 0 ∧ p.notified + p.unsent > 0) := by
+  obtain ⟨hw, ht, hs, hsl, hv⟩ := reachable_is_sound workers p h
   by_cases hr : p.running > 0
   · exact Or.inl hr
-  · exact Or.inr (by constructor <;> scalar_tac)
+  · by_cases hst : p.starting > 0
+    · exact Or.inr (Or.inl hst)
+    · exact Or.inr (Or.inr (by constructor <;> scalar_tac))
 
 /-- In every state a pool reaches while a worker sleeps without a signal, each
 waiting task has a notified thread or a notification still to be sent. -/
 theorem each_waiting_task_has_a_notification (workers : Nat) (p : Pool)
     (h : Reachable workers p) (sleeps : p.asleep > 0) :
     p.pending ≤ p.notified + p.unsent := by
-  obtain ⟨hw, ht, hs, hv⟩ := reachable_is_sound workers p h
+  obtain ⟨hw, ht, hs, hsl, hv⟩ := reachable_is_sound workers p h
   scalar_tac
+
+/-- In every state a pool reaches while any worker sleeps or is unspawned, each
+waiting task has a notified thread, an unsent notification, or a starting thread. -/
+theorem each_waiting_task_has_a_worker_on_its_way (workers : Nat) (p : Pool)
+    (h : Reachable workers p) (idle : p.asleep > 0 ∨ p.gone > 0) :
+    p.pending ≤ p.notified + p.unsent + p.starting := by
+  obtain ⟨hw, ht, hs, hsl, hv⟩ := reachable_is_sound workers p h
+  cases idle <;> scalar_tac
 
 /-- A claim never has to wake anyone: in every state a pool reaches, the decision
 asks for no signal. -/
 theorem no_signal_is_owed (workers : Nat) (p : Pool) (h : Reachable workers p) :
     wakesPeer p.pending p.asleep p.signalled = false := by
-  obtain ⟨hw, ht, hs, hv⟩ := reachable_is_sound workers p h
-  cases hv with
+  obtain ⟨hw, ht, hs, hsl, hv⟩ := reachable_is_sound workers p h
+  cases hsl with
   | inl ha => simp [wakesPeer, ha]
   | inr hp => simp [wakesPeer, Nat.not_lt.mpr hp]
+
+/-- A claim never has to lazily spawn a worker: in every state a pool reaches,
+the decision asks for no spawn. -/
+theorem no_spawn_is_owed (workers : Nat) (p : Pool) (h : Reachable workers p) :
+    spawnsWorker p.pending p.asleep p.signalled p.starting p.gone = false := by
+  obtain ⟨hw, ht, hs, hsl, hv⟩ := reachable_is_sound workers p h
+  cases hv with
+  | inl h0 => simp [spawnsWorker, h0.2]
+  | inr hp => simp [spawnsWorker, Nat.not_lt.mpr hp]
 
 end ForkJoinDecision.Proofs

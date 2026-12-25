@@ -1,17 +1,20 @@
-/-! The scheduling decisions of the fork-join executor, translated from
-`crates/actor/adaptor-std/specs/std_fork_join_executor.qnt` (#118).
+/-! The scheduling and worker-lifecycle decisions of the fork-join executor,
+translated from
+`crates/actor/adaptor-std/specs/impl/std_fork_join_executor_impl.qnt`
+(#118, #2399, #2896).
 
 What is translated:
 
-| `std_fork_join_executor.qnt` | here |
+| `std_fork_join_executor_impl.qnt` | here |
 |---|---|
 | `cap` | `cap` |
 | `wakesPeer` | `wakesPeer` |
+| `signal` (`Gone` -> `Signalled` lazy startup) | `spawnsWorker` |
 | `prefersLocal` | `prefersLocal` |
 | `nextStreak` | `nextStreak` |
 | `streak`, `bypassed` of a worker, and what `taken` does to them | `Counters`, `Claim`, `claim` |
 | `boundedWait` | `BoundedWait` |
-| `workVisible`, `noSpareSignal`, for any number of workers | `Pool`, `Step`, `Sound` |
+| `workVisible`, `noSpareSignal`, lazy start, arrival, idle retirement, for any number of workers | `Pool`, `Step`, `Sound` |
 -/
 
 namespace ForkJoinDecision.Spec
@@ -22,6 +25,10 @@ def cap : Nat := 3
 /-- `wakesPeer`. -/
 def wakesPeer (pending asleep signalled : Nat) : Bool :=
   decide (asleep > 0) && decide (signalled < pending)
+
+/-- Whether a submission lazily spawns a thread on an unspawned (`Gone`) slot. -/
+def spawnsWorker (pending asleep signalled starting unspawned : Nat) : Bool :=
+  decide (asleep = 0) && decide (unspawned > 0) && decide (signalled + starting < pending)
 
 /-- `prefersLocal`. -/
 def prefersLocal (own foreign streak : Nat) : Bool :=
@@ -55,10 +62,12 @@ def BoundedWait (c : Counters) : Prop := c.bypassed ≤ cap
 
 The counters of `ForkJoinState`, and what the condition variable holds. A `Step`
 is one critical section of the executor's lock, a part of one, or a notification,
-which the executor sends after it has let the lock go. A thread of a worker that
-sleeps or is signalled is either blocked in the condition variable, or notified:
-on its way back to the lock. Which of the two it is does not tell whether its
-worker counts as asleep or as signalled. -/
+which the executor sends after it has let the lock go. Every worker slot is in
+one of five disjoint states: `running`, `asleep`, `signalled`, `starting`
+(lazily spawned, not yet arrived in `take`), or `gone` (no live thread). A
+thread of a worker that sleeps or is signalled is either blocked in the
+condition variable, or notified: on its way back to the lock. Which of the two
+it is does not tell whether its worker counts as asleep or as signalled. -/
 
 structure Pool where
   pending : Nat
@@ -66,6 +75,10 @@ structure Pool where
   running : Nat
   asleep : Nat
   signalled : Nat
+  /-- Workers lazily spawned that have not yet called `arrive`. -/
+  starting : Nat
+  /-- Workers with no live thread (`Gone`). -/
+  gone : Nat
   blocked : Nat
   notified : Nat
   /-- Notifications a submission has counted as a signal and not sent yet. -/
@@ -75,11 +88,15 @@ structure Pool where
 def notifyOne (p : Pool) : Pool :=
   if p.blocked > 0 then { p with blocked := p.blocked - 1, notified := p.notified + 1 } else p
 
-/-- `enqueue`: counts the signal. The notification follows without the lock. -/
+/-- `enqueue`: counts the signal or lazily spawns an unspawned slot. The
+notification follows without the lock. -/
 def enqueue (p : Pool) : Pool :=
   if wakesPeer (p.pending + 1) p.asleep p.signalled then
     { p with pending := p.pending + 1, asleep := p.asleep - 1,
              signalled := p.signalled + 1, unsent := p.unsent + 1 }
+  else if spawnsWorker (p.pending + 1) p.asleep p.signalled p.starting p.gone then
+    { p with pending := p.pending + 1, gone := p.gone - 1,
+             starting := p.starting + 1 }
   else { p with pending := p.pending + 1 }
 
 /-- The steps of the executor before its shutdown. A panic is `claims`: the
@@ -90,6 +107,13 @@ inductive Step : Pool → Pool → Prop
   /-- A submission that has let the lock go sends its notification. -/
   | notifies (p : Pool) (u : p.unsent > 0) :
       Step p (notifyOne { p with unsent := p.unsent - 1 })
+  /-- A lazily started worker arrives and takes a task. -/
+  | arrivesToTask (p : Pool) (st : p.starting > 0) (w : p.pending > 0) :
+      Step p { p with starting := p.starting - 1, running := p.running + 1,
+                      pending := p.pending - 1 }
+  /-- A lazily started worker arrives and finds its task already taken. -/
+  | arrivesToNothing (p : Pool) (st : p.starting > 0) (e : p.pending = 0) :
+      Step p { p with starting := p.starting - 1, running := p.running + 1 }
   /-- A running worker takes a task. -/
   | claims (p : Pool) (h : p.running > 0) (w : p.pending > 0) :
       Step p { p with pending := p.pending - 1 }
@@ -113,21 +137,33 @@ inductive Step : Pool → Pool → Prop
   /-- A blocked thread wakes without a notification. -/
   | wakesSpuriously (p : Pool) (b : p.blocked > 0) :
       Step p { p with blocked := p.blocked - 1, notified := p.notified + 1 }
+  /-- A notified thread times out with no signal and no work, retiring to `gone`. -/
+  | retiresNotified (p : Pool) (n : p.notified > 0) (s : p.signalled = 0) (e : p.pending = 0) :
+      Step p { p with notified := p.notified - 1, asleep := p.asleep - 1, gone := p.gone + 1 }
+  /-- A notified thread times out after answering a spare signal with no work, retiring to `gone`. -/
+  | retiresAfterSignal (p : Pool) (n : p.notified > 0) (s : p.signalled > 0) (e : p.pending = 0) :
+      Step p { p with notified := p.notified - 1, signalled := p.signalled - 1, gone := p.gone + 1 }
+  /-- A blocked thread times out with no signal and no work, retiring to `gone`. -/
+  | retiresBlocked (p : Pool) (b : p.blocked > 0) (s : p.signalled = 0) (e : p.pending = 0) :
+      Step p { p with blocked := p.blocked - 1, asleep := p.asleep - 1, gone := p.gone + 1 }
 
-/-- The states a pool of `workers` threads reaches. All start by looking for a
-task. -/
+/-- The states a pool of `workers` slots reaches. All workers start `gone`
+and are spawned lazily on submission. -/
 inductive Reachable (workers : Nat) : Pool → Prop
-  | start : Reachable workers ⟨0, workers, 0, 0, 0, 0, 0⟩
+  | start : Reachable workers ⟨0, 0, 0, 0, 0, workers, 0, 0, 0⟩
   | step {p q : Pool} (h : Reachable workers p) (s : Step p q) : Reachable workers q
 
 /-- What every step keeps. -/
 structure Sound (workers : Nat) (p : Pool) : Prop where
-  /-- Every worker is running, asleep or signalled. -/
-  workers_kept : p.running + p.asleep + p.signalled = workers
+  /-- Every worker slot is running, asleep, signalled, starting, or gone. -/
+  workers_kept : p.running + p.asleep + p.signalled + p.starting + p.gone = workers
   threads_kept : p.asleep + p.signalled = p.blocked + p.notified
   /-- Each signal has a notified thread, or a notification still to be sent. -/
   signals_reach_threads : p.signalled ≤ p.notified + p.unsent
-  /-- `workVisible`: while a worker sleeps, each waiting task has a signal. -/
-  work_visible : p.asleep = 0 ∨ p.pending ≤ p.signalled
+  /-- While a worker sleeps, each waiting task has a signal. -/
+  sleepers_see_work : p.asleep = 0 ∨ p.pending ≤ p.signalled
+  /-- `workVisible`: while a worker sleeps or is unspawned, each waiting task has
+  a signal or a starting thread. -/
+  work_visible : (p.asleep = 0 ∧ p.gone = 0) ∨ p.pending ≤ p.signalled + p.starting
 
 end ForkJoinDecision.Spec

@@ -95,18 +95,28 @@ impl DispatcherExecutor for ThreadPoolExecutor {
   /// comes meanwhile would wait in the queue for a thread that the operating
   /// system may still refuse.
   fn execute(&self, task: Task) -> Result<(), RejectedExecution> {
-    let outcome = self.shared.lock().submit(task, |number| Shared::start_thread(&self.shared, number))?;
-    match outcome {
-      | SubmitOutcome::Started => {},
-      | SubmitOutcome::Queued => self.shared.available.notify_one(),
-      | SubmitOutcome::RunOnCaller(task) => {
-        if self.shared.lock().is_shutdown() {
-          return Err(RejectedExecution::new(task));
-        }
-        task.run();
-      },
+    if let Some(task) = self.offer(task)? {
+      if self.shared.lock().is_shutdown() {
+        return Err(RejectedExecution::new(task));
+      }
+      task.run();
     }
     Ok(())
+  }
+
+  /// Takes `task` when the pool or its bounded queue has room, or hands it back
+  /// as `Ok(Some(task))` without running it when both are full. Rejects tasks
+  /// once the pool has been shut down (`ThreadPoolBuilder.scala:316-321`).
+  fn offer(&self, task: Task) -> Result<Option<Task>, RejectedExecution> {
+    let outcome = self.shared.lock().submit(task, |number| Shared::start_thread(&self.shared, number))?;
+    match outcome {
+      | SubmitOutcome::Started => Ok(None),
+      | SubmitOutcome::Queued => {
+        self.shared.available.notify_one();
+        Ok(None)
+      },
+      | SubmitOutcome::RunOnCaller(task) => Ok(Some(task)),
+    }
   }
 
   /// Mirrors `getActiveCount >= getPoolSize` (`AbstractDispatcher.scala:535`),

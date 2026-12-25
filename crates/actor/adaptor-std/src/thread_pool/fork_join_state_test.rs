@@ -153,3 +153,32 @@ fn lifo_peeking_mode_claims_newest_local_task_first() {
   }
   assert_eq!(*order.lock().unwrap(), vec![3, 2, 1]);
 }
+
+#[test]
+fn replacement_starting_after_panic_prevents_spurious_extra_worker_spawn() {
+  let mut state = fifo_state(2);
+  let mut spawned = Vec::new();
+  assert!(!state
+    .submit(None, Runnable::new(|| {}), |slot| {
+      spawned.push(slot);
+      Ok(())
+    })
+    .unwrap());
+  state.arrive(0);
+  assert!(state.claim(0).is_some());
+
+  assert!(state.replace(0, |slot| {
+    spawned.push(slot);
+    Ok(())
+  }));
+  // A single submission while the replacement is starting must not spawn slot 1.
+  assert!(!state
+    .submit(None, Runnable::new(|| {}), |slot| {
+      spawned.push(slot);
+      Ok(())
+    })
+    .unwrap());
+  assert_eq!(spawned, vec![0, 0]);
+  state.arrive(0);
+  assert!(state.claim(0).is_some());
+}
