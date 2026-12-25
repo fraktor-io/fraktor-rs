@@ -539,6 +539,24 @@ impl SharedTables {
     (mailbox, node)
   }
 
+  /// Lets the guardian of `node` wait for it, unless `creator` runs on without a
+  /// guardian by now.
+  ///
+  /// The caller holds the lock of the creator's [`ChildrenHub`].
+  /// `leave_running_without_parent` takes the creator out of its branch before
+  /// it reads the children under the same lock. So it finds this child there and
+  /// takes it off the count, or this call sees that the creator has left, which
+  /// may have happened since the child got its branch (#2651).
+  fn count_in_branch(&self, creator: &ActorRef, node: &ActorNode) {
+    let creator_has_left =
+      !self.is_guardian(creator) && creator.actor_node().is_some_and(|creator| creator.branch().is_none());
+    if creator_has_left {
+      node.claim_branch_release();
+    } else if let Some(branch) = node.branch() {
+      self.branch_hub(branch).inc_active();
+    }
+  }
+
   /// Queues `Create` for an actor that starts at once, while nobody else knows
   /// it (`dungeon/Dispatch.scala:78-115`).
   fn queue_create(&self, mailbox: &Mailbox<ActorCell>, parent: Option<&ActorRef>, self_ref: &ActorRef) {
@@ -673,7 +691,6 @@ impl SharedTables {
     let spawn_strategy = (parent_ref.is_some() && origin != SpawnOrigin::Inherited).then(|| strategy.clone());
     let record = ChildRecord { child: self_ref.clone(), history: RestartHistory::new(), spawn_strategy };
     let parent_hub = Arc::clone(name.hub());
-    let branch_hub = node.branch().map(|branch| self.branch_hub(branch));
     let name_str = name.path().name();
     let refused = parent_hub.state.with(|state| {
       if let Err(error) = self.check_parent_takes(state, &parent_hub, parent_ref, kind, origin, recheck_parent) {
@@ -687,9 +704,7 @@ impl SharedTables {
       }
       mailbox.enter_table();
       if node.mark_entered_parent() {
-        if let Some(branch_hub) = branch_hub {
-          branch_hub.inc_active();
-        }
+        self.count_in_branch(creator, &node);
       }
       None
     });
