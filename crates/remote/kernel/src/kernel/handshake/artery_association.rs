@@ -17,6 +17,7 @@
 //! One association with its outbound control lane (`Handshake.scala:81-335`,
 //! `Association.scala:289-328`).
 
+use fraktor_actor_kernel::kernel::actor::scheduler::ScheduleError;
 use fraktor_actor_kernel_domain::actor::Address;
 use fraktor_remote_kernel_domain::handshake::{
   CallbackAction, HandshakeAcceptance, HandshakeKind, HandshakePhase, InputDisposition,
@@ -27,6 +28,7 @@ use super::{AssociationState, HandshakeMessage, HandshakeOutlet, HandshakeReply,
 use crate::kernel::{
   compression::{AssociationCompression, CompressionMessage, TableKind},
   control::{HandshakeReq, HandshakeRsp, UniqueAddress},
+  timer::{RemoteTimerSignal, SchedulerRemoteTimer},
 };
 
 /// The sans-IO association between the local system and one remote address.
@@ -513,5 +515,25 @@ where
       self.input_after_probe = true;
       self.outlet.push(OutboundItem::HandshakeReq(HandshakeReq::new(self.local.clone(), self.remote.clone())));
     }
+  }
+}
+
+impl<M, O, C> ArteryAssociation<M, O, SchedulerRemoteTimer, C>
+where
+  O: HandshakeOutlet<M>,
+  C: RemoteClockPort,
+{
+  /// Takes a signal that the scheduler sent to the owner of this association, and runs
+  /// [`on_timer`](Self::on_timer) when its timer still counts.
+  ///
+  /// # Errors
+  ///
+  /// The [`ScheduleError`] with which the scheduler refused a timer of the lane. The lane then waits for
+  /// nothing, so the owner cancels it, as a stage of Pekko fails.
+  pub fn receive_timer(&mut self, signal: &RemoteTimerSignal) -> Result<(), ScheduleError> {
+    if let Some(key) = self.timers.accept(signal)? {
+      self.on_timer(key);
+    }
+    Ok(())
   }
 }

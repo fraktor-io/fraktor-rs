@@ -18,7 +18,7 @@
 
 use std::env;
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use fraktor_remote::StdRemoteBundle;
 #[cfg(feature = "tokio")]
@@ -35,7 +35,7 @@ use fraktor_remote_kernel::kernel::{
   control::{HandshakeReq, HandshakeRsp, UniqueAddress},
   handshake::HandshakeSettings,
 };
-use fraktor_remote_port::{FrameSinkPort, RemoteClockPort, RemoteTimerPort, RemoteTransportPort, TimerKey};
+use fraktor_remote_port::{FrameSinkPort, RemoteClockPort, RemoteTransportPort};
 
 #[derive(Default)]
 struct CollectSink(Vec<(u8, Vec<u8>)>);
@@ -70,10 +70,9 @@ fn std_remote_bundle_wires_settings_and_real_loopback_socket() {
   srv.close();
   listener.close(&rec);
   w.join().expect("join");
-  let (clock, mut timer) = (StdRemoteBundle::clock(), StdRemoteBundle::timer());
+  let clock = StdRemoteBundle::clock();
   let t0 = clock.now_nanos();
-  timer.schedule_once(TimerKey::HandshakeTimeout, Duration::ZERO);
-  assert!(timer.poll_due(Instant::now()) == vec![TimerKey::HandshakeTimeout] && clock.now_nanos() >= t0);
+  assert!(clock.now_nanos() >= t0);
 }
 
 #[cfg(feature = "tokio")]
@@ -81,7 +80,7 @@ fn std_remote_bundle_wires_settings_and_real_loopback_socket() {
 async fn tokio_remote_bundle_wires_settings_and_real_loopback_socket() {
   use fraktor_remote::TokioRemoteBundle;
   use fraktor_remote_adaptor_tokio::TokioTransportError;
-  use tokio::time::{timeout, Instant as TokioInstant};
+  use tokio::time::timeout;
   let cfg = TokioRemoteBundle::bind_config("127.0.0.1", 0, &ArterySettings::from_tcp_magic_strings(&["CUST", "PEKK"]));
   let rec = RecordingFlightRecorder::new();
   let listener = TokioRemoteBundle::bind(&cfg, &rec).await.expect("bind");
@@ -102,10 +101,9 @@ async fn tokio_remote_bundle_wires_settings_and_real_loopback_socket() {
   srv.close();
   listener.close(&rec);
   w.await.expect("join");
-  let (clock, mut timer) = (TokioRemoteBundle::clock(), TokioRemoteBundle::timer());
+  let clock = TokioRemoteBundle::clock();
   let t0 = clock.now_nanos();
-  timer.schedule_once(TimerKey::HandshakeTimeout, Duration::ZERO);
-  assert!(timer.poll_due(TokioInstant::now()) == vec![TimerKey::HandshakeTimeout] && clock.now_nanos() >= t0);
+  assert!(clock.now_nanos() >= t0);
 }
 
 fn push_varint(out: &mut Vec<u8>, mut value: u64) {

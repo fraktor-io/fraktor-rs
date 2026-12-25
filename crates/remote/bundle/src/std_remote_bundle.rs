@@ -20,7 +20,7 @@ use std::net::SocketAddr;
 
 use fraktor_remote_adaptor_std::{
   tcp::{StdTcpConnection, StdTcpListener, TcpBindConfig, TcpTransportError},
-  StdRemoteClock, StdRemoteTimer,
+  StdRemoteClock,
 };
 use fraktor_remote_kernel::kernel::{
   artery::artery_settings::ArterySettings, association::AssociationRegistry, control::UniqueAddress,
@@ -87,10 +87,5 @@ impl StdRemoteBundle {
   #[must_use]
   pub fn clock() -> StdRemoteClock {
     StdRemoteClock::new()
-  }
-  /// Creates a standard-library remote timer table.
-  #[must_use]
-  pub fn timer() -> StdRemoteTimer {
-    StdRemoteTimer::new()
   }
 }

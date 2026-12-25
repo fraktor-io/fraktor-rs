@@ -20,7 +20,7 @@ use std::{
   net::SocketAddr,
   sync::{mpsc, Arc, Mutex},
   thread,
-  time::Duration,
+  time::{Duration, Instant},
 };
 
 use fraktor_actor::adaptor::ChannelBoundary;
@@ -39,7 +39,7 @@ use fraktor_examples::run_example;
 use fraktor_remote::StdRemoteBundle;
 use fraktor_remote_adaptor_std::{
   tcp::{StdTcpConnection, StdTcpListener, TcpBindConfig, TcpTransportError},
-  RecordingFlightRecorder, StdRemoteClock, StdRemoteTimer,
+  RecordingFlightRecorder, StdRemoteClock,
 };
 use fraktor_remote_kernel::kernel::{
   artery::artery_settings::ArterySettings,
@@ -47,6 +47,7 @@ use fraktor_remote_kernel::kernel::{
   control::UniqueAddress,
   envelope::OutboundEnvelope,
   handshake::{ArteryAssociation, AssociationState, HandshakeTransportSettings},
+  timer::{RemoteTimerSignal, SchedulerRemoteTimer},
 };
 use fraktor_remote_port::{FrameSinkPort, RemoteSerializerPort};
 use fraktor_testkit::test_kit_extension::TestTimeFactor;
@@ -79,20 +80,40 @@ impl RemoteSerializerPort<String> for TextSerializer {
   }
 }
 
+/// The walkthrough shows every frame, so no handshake request may go between its messages.
+const NO_INJECTION: Duration = Duration::from_secs(3600);
+
+/// What reaches a node: a frame of its peer, or a timer that the scheduler of its actor system fired.
+enum NodeInput {
+  Frame(u8, Vec<u8>),
+  Timer(RemoteTimerSignal),
+}
+
+fn scheduled_timers(system: &mut ActorSystem, node: mpsc::Sender<NodeInput>) -> SchedulerRemoteTimer {
+  let owner = system.function_ref("remote-timers", move |_, message| {
+    if let Some(signal) = message.downcast_ref::<RemoteTimerSignal>() {
+      if node.send(NodeInput::Timer(signal.clone())).is_err() {
+        // The node has shut down.
+      }
+    }
+  });
+  SchedulerRemoteTimer::new(system.scheduler(), system.default_task_executor(), owner)
+}
+
 struct ChannelFrameSink {
-  tx: mpsc::Sender<(u8, Vec<u8>)>,
+  tx: mpsc::Sender<NodeInput>,
 }
 
 impl FrameSinkPort for ChannelFrameSink {
   fn on_frame(&mut self, sid: u8, frame: &[u8]) {
-    if self.tx.send((sid, frame.to_vec())).is_err() {
+    if self.tx.send(NodeInput::Frame(sid, frame.to_vec())).is_err() {
       // Receiver dropped during shutdown.
     }
   }
 }
 
 type OutboundLane = ControlConnection<String, StdTcpConnection, TextSerializer>;
-type NodeAssociation = ArteryAssociation<OutboundEnvelope<String>, OutboundLane, StdRemoteTimer, StdRemoteClock>;
+type NodeAssociation = ArteryAssociation<OutboundEnvelope<String>, OutboundLane, SchedulerRemoteTimer, StdRemoteClock>;
 
 struct BoundNode {
   system: ActorSystem,
@@ -104,7 +125,7 @@ struct RemoteNode {
   system: ActorSystem,
   association: NodeAssociation,
   inbound: InboundConnection<TextSerializer>,
-  rx: mpsc::Receiver<(u8, Vec<u8>)>,
+  rx: mpsc::Receiver<NodeInput>,
   reader: Option<thread::JoinHandle<Result<usize, TcpTransportError>>>,
   listener: Option<StdTcpListener>,
   recorder: RecordingFlightRecorder,
@@ -131,7 +152,7 @@ impl RemoteNode {
   }
 
   fn finish_wiring(
-    bound: BoundNode,
+    mut bound: BoundNode,
     local_uri: &str,
     local_uid: u64,
     remote_uri: &str,
@@ -143,6 +164,7 @@ impl RemoteNode {
       .set_read_timeout(Some(read_timeout))
       .map_err(|err| io::Error::other(format!("set_read_timeout failed: {err:?}")))?;
     let (tx, rx) = mpsc::channel();
+    let timers = scheduled_timers(&mut bound.system, tx.clone());
     let reader = thread::spawn(move || {
       let mut conn = inbound_conn;
       let mut sink = ChannelFrameSink { tx };
@@ -156,10 +178,11 @@ impl RemoteNode {
     let association = ArteryAssociation::new(
       local,
       remote,
-      HandshakeTransportSettings::DEFAULT.control_lane(),
+      HandshakeTransportSettings { inject_handshake_interval: NO_INJECTION, ..HandshakeTransportSettings::DEFAULT }
+        .control_lane(),
       AssociationState::new(),
       outbound,
-      StdRemoteBundle::timer(),
+      timers,
       StdRemoteBundle::clock(),
     );
     let inbound = InboundConnection::with_default_limits(artery.advanced().tcp_magic_values(), TextSerializer);
@@ -177,9 +200,23 @@ impl RemoteNode {
     })
   }
 
+  /// The next frame of the peer. The timers that fire while the node waits run first.
+  fn next_frame(&mut self, timeout: Duration) -> io::Result<(u8, Vec<u8>)> {
+    let limit = Instant::now() + timeout;
+    loop {
+      match self.rx.recv_timeout(limit.saturating_duration_since(Instant::now())) {
+        | Ok(NodeInput::Frame(sid, body)) => return Ok((sid, body)),
+        | Ok(NodeInput::Timer(signal)) => self
+          .association
+          .receive_timer(&signal)
+          .map_err(|err| io::Error::other(format!("the scheduler refused a timer: {err:?}")))?,
+        | Err(err) => return Err(io::Error::other(format!("frame receive timed out: {err}"))),
+      }
+    }
+  }
+
   fn recv_one_frame(&mut self, timeout: Duration) -> io::Result<Vec<String>> {
-    let (sid, body) =
-      self.rx.recv_timeout(timeout).map_err(|err| io::Error::other(format!("frame receive timed out: {err}")))?;
+    let (sid, body) = self.next_frame(timeout)?;
     if !(1..=3).contains(&sid) {
       return Err(io::Error::other(format!("unexpected stream id: {sid}")));
     }

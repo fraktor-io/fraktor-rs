@@ -24,13 +24,11 @@ use std::time::Duration;
 
 use fraktor_remote_adaptor_tokio::{
   tcp::{TokioTcpConnection, TokioTcpListener},
-  TokioBindConfig, TokioRemoteClock, TokioRemoteTimer, TokioTransportError, TokioTransportKind,
+  TokioBindConfig, TokioRemoteClock, TokioTransportError, TokioTransportKind,
 };
-use fraktor_remote_port::{
-  FrameSinkPort, RemoteClockPort, RemoteFlightRecorderPort, RemoteTimerPort, RemoteTransportPort, TimerKey,
-};
+use fraktor_remote_port::{FrameSinkPort, RemoteClockPort, RemoteFlightRecorderPort, RemoteTransportPort};
 use serde_json::Value;
-use tokio::time::{timeout, Instant};
+use tokio::time::timeout;
 
 #[derive(Default)]
 struct TestRecorder(Mutex<Vec<String>>);
@@ -243,7 +241,7 @@ async fn tokio_remote_tcp_rejects_negative_control_runs() {
 }
 
 #[tokio::test]
-async fn tokio_adaptor_bind_warning_edge_cases_clock_and_timer() {
+async fn tokio_adaptor_bind_warning_edge_cases_and_clock() {
   assert!([TokioTransportKind::ArteryTcp, TokioTransportKind::ArteryAeronUdp, TokioTransportKind::ClassicNettyTcp]
     .into_iter()
     .all(|k| {
@@ -304,14 +302,9 @@ async fn tokio_adaptor_bind_warning_edge_cases_clock_and_timer() {
     run_loopback(&big, vec![b"PEKK\x02".to_vec(), 262_145i32.to_le_bytes().to_vec(), vec![0xAB; 262_145]], false).await,
     (Ok(1), vec![(2, 262_145)])
   );
-  let (clock, mut timer) = (TokioRemoteClock::new(), TokioRemoteTimer::new());
+  let clock = TokioRemoteClock::new();
   let t0 = clock.now_nanos();
-  assert!(timer.next_deadline().is_none());
-  timer.schedule_once(TimerKey::HandshakeTimeout, Duration::ZERO);
-  timer.schedule_with_fixed_delay(TimerKey::HandshakeRetry, Duration::from_secs(60));
-  assert!(timer.next_deadline().is_some() && timer.poll_due(Instant::now()) == vec![TimerKey::HandshakeTimeout]);
-  timer.cancel(TimerKey::HandshakeRetry);
-  assert!(timer.next_deadline().is_none() && clock.now_nanos() >= t0);
+  assert!(clock.now_nanos() >= t0);
 }
 
 #[test]
