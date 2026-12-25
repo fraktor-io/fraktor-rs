@@ -37,13 +37,14 @@ inductive executor.fixed_pool_size.FixedPoolSize where
 | Threads : Std.Usize → executor.fixed_pool_size.FixedPoolSize
 
 /-- [fraktor_actor_port::executor::executor_kind::ExecutorKind]
-    Source: 'crates/actor/port/src/executor/executor_kind.rs', lines 22:0-29:1
+    Source: 'crates/actor/port/src/executor/executor_kind.rs', lines 22:0-31:1
     Visibility: public -/
 @[discriminant isize]
 inductive executor.executor_kind.ExecutorKind where
 | Default : executor.executor_kind.ExecutorKind
 | ForkJoin : executor.executor_kind.ExecutorKind
 | ThreadPool : executor.executor_kind.ExecutorKind
+| AffinityPool : executor.executor_kind.ExecutorKind
 
 /-- [fraktor_actor_port::executor::core_size_source::{fraktor_actor_port::executor::core_size_source::CoreSizeSource}::select]:
     Source: 'crates/actor/port/src/executor/core_size_source.rs', lines 39:2-51:3 -/
@@ -80,5 +81,7 @@ def executor.core_size_source.CoreSizeSource.select
           ok executor.core_size_source.CoreSizeSource.Bounds
         | executor.fixed_pool_size.FixedPoolSize.Threads threads =>
           ok (executor.core_size_source.CoreSizeSource.Fixed threads)
+    | executor.executor_kind.ExecutorKind.AffinityPool =>
+      ok executor.core_size_source.CoreSizeSource.Factory
 
 end fraktor_actor_port
