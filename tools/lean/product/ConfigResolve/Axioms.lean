@@ -1,0 +1,11 @@
+-- SPDX-License-Identifier: Apache-2.0
+import ConfigResolve
+
+#print axioms fraktor_config_domain.push_rejects_iff_member
+#print axioms fraktor_config_domain.push_depth_le_capacity
+#print axioms fraktor_config_domain.pop_push_id
+#print axioms fraktor_config_domain.optional_missing_not_error
+#print axioms fraktor_config_domain.required_missing_not_value
+#print axioms fraktor_config_domain.expansion_bytes_le_max
+#print axioms fraktor_config_domain.expansion_steps_le_max
+#print axioms fraktor_config_domain.expansion_exhaust_sticky

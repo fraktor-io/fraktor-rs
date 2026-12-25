@@ -1,0 +1,27 @@
+{
+  "rust_paths": [
+    "crates/config/domain/src/resolve/expansion_budget.rs",
+    "crates/config/domain/src/resolve/expansion_error.rs",
+    "crates/config/domain/src/resolve/resolve_verdict.rs",
+    "crates/config/domain/src/resolve/visit_error.rs",
+    "crates/config/domain/src/resolve/visit_stack.rs"
+  ],
+  "src_dir": "product",
+  "lean_paths": [
+    "tools/lean/product/ConfigResolve.lean",
+    "tools/lean/product/ConfigResolve/*"
+  ],
+  "axioms_file": "product/ConfigResolve/Axioms.lean",
+  "extract": {
+    "crate_dir": "crates/config/domain",
+    "start_from": "crate::resolve::visit_stack::VisitStack::new,crate::resolve::visit_stack::VisitStack::contains,crate::resolve::visit_stack::VisitStack::push,crate::resolve::visit_stack::VisitStack::pop,crate::resolve::resolve_verdict::ResolveVerdict::decide,crate::resolve::resolve_verdict::ResolveVerdict::is_error,crate::resolve::resolve_verdict::ResolveVerdict::yields_value,crate::resolve::expansion_budget::ExpansionBudget::new,crate::resolve::expansion_budget::ExpansionBudget::consume",
+    "rustc_cap_lints": true,
+    "cargo_args": ["--lib"],
+    "llbc_name": "ConfigResolve.llbc",
+    "aeneas_flags": ["-loops-to-rec", "-split-files"],
+    "generated_files": [
+      {"generated": "Types.lean", "committed": "tools/lean/product/ConfigResolve/Types.lean"},
+      {"generated": "Funs.lean", "committed": "tools/lean/product/ConfigResolve/Funs.lean"}
+    ]
+  }
+}

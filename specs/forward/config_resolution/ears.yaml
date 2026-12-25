@@ -1,0 +1,34 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: config_resolution
+domain_code: CRES
+requirements:
+  - id: EARS-CRES-001
+    parent: SRS-CRES-001
+    pattern: unwanted
+    text: If a required substitution has no value in the tree and no active environment fallback, then ResolveVerdict shall return ErrorUnresolved and shall not yield a value.
+    status: forward-draft
+    sources: [HOCON.md#substitutions@v1.4.9, HOCON.md#substitution-fallback-to-environment-variables@v1.4.9]
+  - id: EARS-CRES-002
+    parent: SRS-CRES-002
+    pattern: event_driven
+    text: When an optional substitution is evaluated, ResolveVerdict shall never return an error and shall omit the field or element when absent from both tree and active environment fallback.
+    status: forward-draft
+    sources: [HOCON.md#substitutions@v1.4.9]
+  - id: EARS-CRES-003
+    parent: SRS-CRES-003
+    pattern: unwanted
+    text: If a node is already active on VisitStack, then VisitStack push shall reject it with VisitError Cycle without mutating the stack, and shall never allow depth to exceed capacity.
+    status: forward-draft
+    sources: [HOCON.md#substitutions@v1.4.9]
+  - id: EARS-CRES-004
+    parent: SRS-CRES-003
+    pattern: event_driven
+    text: When VisitStack pop follows a successful push, VisitStack shall return the pushed node and restore the active stack prefix, length, and capacity.
+    status: forward-draft
+    sources: [HOCON.md#substitutions@v1.4.9]
+  - id: EARS-CRES-005
+    parent: SRS-CRES-009
+    pattern: unwanted
+    text: If an expansion request exceeds the remaining byte or step budget, then ExpansionBudget shall reject the request without exceeding max_bytes or max_steps and shall remain exhausted on all subsequent calls.
+    status: forward-draft
+    sources: [HOCON.md#substitutions@v1.4.9]
