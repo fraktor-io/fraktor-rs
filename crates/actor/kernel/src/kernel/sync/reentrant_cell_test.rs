@@ -29,11 +29,11 @@ use std::{
   vec::Vec,
 };
 
-use super::{Entered, ReentrantCell};
+use super::{Borrowed, BorrowedRef, Entered, ReentrantCell, Suspended};
 use crate::kernel::sync::SpinLockFactory;
 use fraktor_actor_port::{execution_host, sync::LockFactory, ExecutionHost, PanicPayload, WakeSignal};
 
-use core::mem;
+use core::{marker::PhantomData, mem};
 
 mod reentrant_cell_mbt_test;
 
@@ -590,5 +590,42 @@ fn a_context_named_by_its_caller_fails_on_a_lock_of_another_one_when_its_host_ca
       ),
       "{message}"
     );
+  }
+}
+
+#[test]
+fn guards_and_borrows_are_not_send_or_sync() {
+  trait IsNotSend {
+    const IS_SEND: bool = false;
+  }
+  impl<T: ?Sized> IsNotSend for T {}
+
+  trait IsNotSync {
+    const IS_SYNC: bool = false;
+  }
+  impl<T: ?Sized> IsNotSync for T {}
+
+  struct SendCheck<T: ?Sized>(PhantomData<T>);
+  impl<T: Send + ?Sized> SendCheck<T> {
+    const IS_SEND: bool = true;
+  }
+
+  struct SyncCheck<T: ?Sized>(PhantomData<T>);
+  impl<T: Sync + ?Sized> SyncCheck<T> {
+    const IS_SYNC: bool = true;
+  }
+
+  const {
+    assert!(SendCheck::<u32>::IS_SEND);
+    assert!(SyncCheck::<u32>::IS_SYNC);
+
+    assert!(!SendCheck::<Entered<'static, u32>>::IS_SEND);
+    assert!(!SyncCheck::<Entered<'static, u32>>::IS_SYNC);
+    assert!(!SendCheck::<Borrowed<'static, u32>>::IS_SEND);
+    assert!(!SyncCheck::<Borrowed<'static, u32>>::IS_SYNC);
+    assert!(!SendCheck::<BorrowedRef<'static, u32>>::IS_SEND);
+    assert!(!SyncCheck::<BorrowedRef<'static, u32>>::IS_SYNC);
+    assert!(!SendCheck::<Suspended<'static, u32>>::IS_SEND);
+    assert!(!SyncCheck::<Suspended<'static, u32>>::IS_SYNC);
   }
 }

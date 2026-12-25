@@ -42,6 +42,7 @@ use crate::kernel::{
       coordinated_shutdown::{CoordinatedShutdownConfig, CoordinatedShutdownSettings},
       ActorSystem,
     },
+    deploy::{Deployer, DeploymentSection},
     dispatch_settings::DispatchSettings,
     extension::{Extension, ExtensionError, ExtensionId, ExtensionStartup},
     scheduler::{FnSchedulerTask, InlineTaskExecutor, LightArrayRevolverScheduler, Scheduler},
@@ -464,6 +465,27 @@ fn with_setup_panics_when_internal_or_default_dispatcher_alias_is_broken() {
     }));
     assert!(outcome.is_err(), "{id}: with_setup must panic on broken alias");
   }
+}
+
+#[test]
+fn default_dispatcher_alias_to_deployer_pool_dispatcher_resolves_consistently() {
+  const POOL_DISPATCHER_ID: &str = "pekko.actor.deployment./pool.pool-dispatcher";
+  let section = DeploymentSection { pool_dispatcher_given: true, ..DeploymentSection::empty() };
+  let deployer =
+    Deployer::from_sections([("/pool".to_string(), section)]).expect("deployer with pool-dispatcher builds");
+  let mut settings = DispatchSettings::new();
+  settings.alias_dispatcher(DEFAULT_DISPATCHER_ID, POOL_DISPATCHER_ID);
+
+  let setup = ActorSystemSetup::empty().with_setup(deployer).with_setup(settings);
+  let system = ActorSystem::try_with_setup("AliasToPoolDispatcher", Arc::new(ChannelBoundary::new()), setup)
+    .expect("default-dispatcher aliased to a Deployer pool-dispatcher must start consistently");
+
+  let looked_up = system
+    .lookup_dispatcher(DEFAULT_DISPATCHER_ID)
+    .expect("default-dispatcher alias must resolve to the Deployer pool-dispatcher");
+  assert_eq!(looked_up.id(), POOL_DISPATCHER_ID);
+  assert_eq!(system.dispatcher().id(), POOL_DISPATCHER_ID);
+  drop(system.terminate());
 }
 
 /// Proves #2875: on a manually driven `ActorSystem`, an extension that starts
