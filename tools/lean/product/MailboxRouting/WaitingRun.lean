@@ -5,17 +5,18 @@ Proofs about `WaitingRunWord` and `RunNumber`
 
 | Quint spec | item | theorem |
 |---|---|---|
-| `dispatcher_direct_run.qnt` | `start` | `waiting_run_new_refines` |
-| `dispatcher_direct_run.qnt` | `commit` | `waiting_run_enter_table_refines` |
-| `dispatcher_direct_run.qnt` | `kept` | `waiting_run_leave_refines` |
-| `dispatcher_direct_run.qnt` | the number that `enlisted` draws | `waiting_run_draw_refines` |
-| `dispatcher_direct_run.qnt` | `closesOne`, `stops`, `moveRun` | `waiting_run_taken_refines` |
-| `dispatcher_direct_run.qnt` | `claims`, `submits`, `takesBack` | `waiting_run_claim_takes_exactly_its_run`, `waiting_run_claim_refines` |
-| `dispatcher_direct_run.qnt` | `refusalTakesItsOwn` | `waiting_run_old_number_claims_nothing` |
+| `dispatcher_direct_run_impl.qnt` | `start` | `waiting_run_new_refines` |
+| `dispatcher_direct_run_impl.qnt` | `submitted`, the number and the run it leaves | `waiting_run_draw_refines`, `waiting_run_leave_refines` |
+| `dispatcher_direct_run_impl.qnt` | `ranBox` | `waiting_run_box_takes_the_run_that_waits` |
+| `dispatcher_direct_run_impl.qnt` | `closedMailbox`, `shutSystem` | `waiting_run_taken_refines` |
+| `dispatcher_direct_run_impl.qnt` | `refusedTwice` | `waiting_run_claim_takes_exactly_its_run`, `waiting_run_claim_refines` |
+| `dispatcher_direct_run_impl.qnt` | `refusalTakesItsOwn` | `waiting_run_old_number_claims_nothing` |
+| the actor comes into the table, which the model has no step for | `Spec.lean` | `waiting_run_enter_table_refines` |
 | `WaitingRunWord` | queries | `waiting_run_is_waiting_refines`, `waiting_run_is_in_table_refines`, `waiting_run_number_refines` |
 
-The word is `4 * last + 2 * inTable + waits`. The atomic shell applies `draw`, `taken`, and
-`enter_table` as one read-modify-write each. A claim is a compare-and-swap that expects
+The word is `4 * last + 2 * inTable + waits`. The atomic shell applies `taken` and `enter_table` as
+one read-modify-write each. A thread of an executor, which knows no number (#2480), and a close apply
+`taken` and read from the old word whether a run waited. A claim of a refused sender is a compare-and-swap that expects
 `WaitingRunWord::waiting`, so it succeeds exactly when the word is that one.
 
 A number has 62 bits. The theorems that draw one assume that the mailbox has not run 2 ^ 62 times.
@@ -272,7 +273,26 @@ theorem waiting_run_claim_refines (w : RustWaitingRunWord) (n : RustRunNumber) (
   rw [← he.mpr hwaits]
   exact waiting_run_taken_refines w
 
-/- Informal: a ticket with an old number finds nothing, whatever the mailbox did since. -/
+/- Informal: a thread that knows no number gets the run that waits, whichever it is, and leaves none.
+It gets nothing exactly when no run waits. The last number and the table stay as they are. -/
+theorem waiting_run_box_takes_the_run_that_waits (w : RustWaitingRunWord) :
+    (do
+      let found ← dispatch.mailbox.waiting_run_word.WaitingRunWord.is_waiting w
+      let left ← dispatch.mailbox.waiting_run_word.WaitingRunWord.taken w
+      ok (found, left))
+      ⦃ r => (r.1 = true ↔ ∃ n, (absWaitingRun w).waiting = some n) ∧
+        (absWaitingRun r.2).waiting = none ∧
+        (absWaitingRun r.2).last = (absWaitingRun w).last ∧
+        (absWaitingRun r.2).inTable = (absWaitingRun w).inTable ⦄ := by
+  apply WP.spec_bind (waiting_run_is_waiting_refines w)
+  intro found hfound
+  apply WP.spec_bind (waiting_run_taken_refines w)
+  intro left hleft
+  simp only [WP.spec_ok]
+  rw [hfound, hleft]
+  exact ⟨Option.isSome_iff_exists, rfl, rfl, rfl⟩
+
+/- Informal: a refused sender with an old number finds nothing, whatever the mailbox did since. -/
 theorem waiting_run_old_number_claims_nothing (w : RustWaitingRunWord) (n : RustRunNumber)
     (hvalid : (absWaitingRun w).Valid) (hold : n.val < (absWaitingRun w).last) :
     dispatch.mailbox.waiting_run_word.WaitingRunWord.waiting n ⦃ e => w ≠ e ⦄ := by

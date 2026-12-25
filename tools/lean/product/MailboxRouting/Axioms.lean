@@ -48,6 +48,7 @@ import MailboxRouting.StatusWord
 #print axioms MailboxRouting.Proofs.waiting_run_waiting_refines
 #print axioms MailboxRouting.Proofs.waiting_run_claim_takes_exactly_its_run
 #print axioms MailboxRouting.Proofs.waiting_run_claim_refines
+#print axioms MailboxRouting.Proofs.waiting_run_box_takes_the_run_that_waits
 #print axioms MailboxRouting.Proofs.waiting_run_old_number_claims_nothing
 #print axioms MailboxRouting.Proofs.empty_reference_tell_refines
 #print axioms MailboxRouting.Proofs.empty_reference_select_nobody_refines
