@@ -19,6 +19,7 @@
 //! Errors and exceptions raised by actor creation, messaging, and stashing.
 
 mod actor_creation_error;
+mod actor_initialization_exception;
 mod actor_killed_exception;
 mod configuration_exception;
 mod illegal_argument_exception;
@@ -29,6 +30,7 @@ mod stash_overflow_exception;
 mod unsupported_operation_exception;
 
 pub use actor_creation_error::ActorCreationError;
+pub use actor_initialization_exception::ActorInitializationException;
 pub use actor_killed_exception::ActorKilledException;
 pub use configuration_exception::ConfigurationException;
 pub use illegal_argument_exception::IllegalArgumentException;

@@ -435,6 +435,35 @@ impl<'a> ActorContext<'a> {
     self.shared.unstash_envelopes(self.self_ref, &mut self.local.death_watch, self.local.capacities, stash);
   }
 
+  /// Takes every stashed message with its sender out of the stash, in the
+  /// order they were stashed, without returning them to the mailbox.
+  ///
+  /// Mirrors `StashSupport.clearStash` (`Stash.scala:259-263`). An actor with
+  /// a second stash of its own moves the messages there, as `Eventsourced`
+  /// does (`Eventsourced.scala:590-595`).
+  pub fn clear_stash(&mut self) -> Vec<(Message, ActorRef)> {
+    let stash = mem::take(&mut self.local.stash);
+    stash
+      .into_iter()
+      .map(|(_, envelope)| {
+        let (_, message, sender) = envelope.into_parts();
+        (message, sender)
+      })
+      .collect()
+  }
+
+  /// Puts `messages` with their senders at the front of this actor's mailbox,
+  /// so that the first one is handled next.
+  ///
+  /// Mirrors `StashSupport.enqueueFirst` (`Stash.scala:270-275`) for a stash
+  /// that the actor keeps itself. The mailbox takes them as
+  /// [`unstash_all`](Self::unstash_all) says, its capacity included.
+  pub fn enqueue_first(&mut self, messages: Vec<(Message, ActorRef)>) {
+    let envelopes =
+      messages.into_iter().map(|(message, sender)| (0, Envelope::without_recipient(message, sender))).collect();
+    self.shared.unstash_envelopes(self.self_ref, &mut self.local.death_watch, self.local.capacities, envelopes);
+  }
+
   /// Puts the message being handled aside, as [`stash`](Self::stash)
   /// does, answering with [`StashOverflowException`] when the stash is
   /// already at the capacity the actor's definitions set.

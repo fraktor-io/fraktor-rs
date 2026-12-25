@@ -38,6 +38,10 @@ pub(crate) enum InitializationWrapper {
   /// raises the exception itself, with nothing for it to wrap
   /// (`dungeon/Dispatch.scala:92-102`), so the failure has its whole message.
   WrongQueue,
+  /// The actor raised the exception itself while it handled a message, as
+  /// `Eventsourced` does when `RecoveryCompleted` fails
+  /// (`Eventsourced.scala:795-803`), so the failure has its message and cause.
+  Raised,
 }
 
 impl InitializationWrapper {
@@ -52,6 +56,7 @@ impl InitializationWrapper {
       },
       | Self::CellCreation => format!("{origin}: failure while creating ActorCell"),
       | Self::WrongQueue => message.unwrap_or_default().to_string(),
+      | Self::Raised => format!("{origin}: {}", message.unwrap_or_default()),
     }
   }
 }
