@@ -170,7 +170,7 @@ fn negative_real_workflow_cron_and_timezone_mutations() {
   replace_in_file(
     &dir,
     "quint-verify.yml",
-    "    - cron: \"37 18 * * 6\"\n    # Every 3 hours (staggered): the 14 PR-budget shards over every spec (Saturday 18:37 belongs\n    # to the weekly Full run).\n    - cron: \"37 */3 * * 0-5\"\n    - cron: \"37 0,3,6,9,12,15,21 * * 6\"",
+    "    - cron: \"37 18 * * 6\"\n    # Every 3 hours (staggered): the 18 PR-budget shards over every spec (Saturday 18:37 belongs\n    # to the weekly Full run).\n    - cron: \"37 */3 * * 0-5\"\n    - cron: \"37 0,3,6,9,12,15,21 * * 6\"",
     "    - cron: \"0 18 * * 6\"\n    - cron: \"37 */3 * * *\"",
   );
   let err = check_in_dir(&dir).unwrap_err();
@@ -391,8 +391,8 @@ fn negative_quint_schedule_guard_exact_match_rejects_all_four_bypasses() {
     ),
     (
       "hourly-job-if-runs-on-full",
-      "  quint-verify-hourly:\n    name: Quint Verify (hourly ${{ matrix.shard }}/14)\n    needs: schedule-gate\n    if: >-\n      !cancelled() && (github.event_name == 'schedule' && (github.event.schedule == '37 */3 * * 0-5' || github.event.schedule == '37 0,3,6,9,12,15,21 * * 6') && needs.schedule-gate.result == 'success' && needs.schedule-gate.outputs.defer != 'true'\n      || github.event_name == 'workflow_dispatch' && inputs.spec == '')",
-      "  quint-verify-hourly:\n    name: Quint Verify (hourly ${{ matrix.shard }}/14)\n    needs: schedule-gate\n    if: >-\n      !cancelled() && (github.event_name == 'schedule' && (github.event.schedule == '37 */3 * * 0-5' || github.event.schedule == '37 0,3,6,9,12,15,21 * * 6' || github.event.schedule == '37 18 * * 6') && needs.schedule-gate.result == 'success' && needs.schedule-gate.outputs.defer != 'true'\n      || github.event_name == 'workflow_dispatch' && inputs.spec == '')",
+      "  quint-verify-hourly:\n    name: Quint Verify (hourly ${{ matrix.shard }}/18)\n    needs: schedule-gate\n    if: >-\n      !cancelled() && (github.event_name == 'schedule' && (github.event.schedule == '37 */3 * * 0-5' || github.event.schedule == '37 0,3,6,9,12,15,21 * * 6') && needs.schedule-gate.result == 'success' && needs.schedule-gate.outputs.defer != 'true'\n      || github.event_name == 'workflow_dispatch' && inputs.spec == '')",
+      "  quint-verify-hourly:\n    name: Quint Verify (hourly ${{ matrix.shard }}/18)\n    needs: schedule-gate\n    if: >-\n      !cancelled() && (github.event_name == 'schedule' && (github.event.schedule == '37 */3 * * 0-5' || github.event.schedule == '37 0,3,6,9,12,15,21 * * 6' || github.event.schedule == '37 18 * * 6') && needs.schedule-gate.result == 'success' && needs.schedule-gate.outputs.defer != 'true'\n      || github.event_name == 'workflow_dispatch' && inputs.spec == '')",
     ),
     (
       "full-specs-job-if-weakened",

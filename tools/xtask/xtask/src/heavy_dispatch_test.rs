@@ -163,7 +163,7 @@ fn ci_daily_platform_jobs() -> Vec<Value> {
 
 fn quint_hourly_jobs() -> Vec<Value> {
   vec![
-    json!({"name": "Quint Verify (hourly 1/14)", "status": "completed", "conclusion": "success"}),
+    json!({"name": "Quint Verify (hourly 1/18)", "status": "completed", "conclusion": "success"}),
     json!({"name": "Quint Verify (Full ${{ matrix.label }})", "status": "completed", "conclusion": "skipped"}),
   ]
 }
@@ -172,7 +172,7 @@ fn quint_weekly_full_jobs() -> Vec<Value> {
   vec![
     json!({"name": "Quint Full specs", "status": "completed", "conclusion": "success"}),
     json!({"name": "Quint Verify (Full 1/32)", "status": "completed", "conclusion": "success"}),
-    json!({"name": "Quint Verify (hourly 1/14)", "status": "completed", "conclusion": "skipped"}),
+    json!({"name": "Quint Verify (hourly 1/18)", "status": "completed", "conclusion": "skipped"}),
   ]
 }
 
@@ -633,7 +633,7 @@ fn deferred_scheduled_quint_run_covers_hourly_slot_in_due_and_dispatch() {
   let now = epoch("2026-12-18T20:00:00Z").unwrap();
   let deferred_jobs = vec![
     json!({"name": "Defer scheduled Quint Verify when PR CI is waiting", "conclusion": "success"}),
-    json!({"name": "Quint Verify (hourly 1/14)", "conclusion": "skipped"}),
+    json!({"name": "Quint Verify (hourly 1/18)", "conclusion": "skipped"}),
   ];
   let mut env = FakeEnv::new(now);
   env.set_jobs(301, deferred_jobs);
@@ -648,7 +648,7 @@ fn deferred_scheduled_quint_run_covers_hourly_slot_in_due_and_dispatch() {
   let deferred_jobs_json = json!({
     "jobs": [
       {"name": "Defer scheduled Quint Verify when PR CI is waiting", "conclusion": "success"},
-      {"name": "Quint Verify (hourly 1/14)", "conclusion": "skipped"},
+      {"name": "Quint Verify (hourly 1/18)", "conclusion": "skipped"},
     ]
   })
   .to_string();

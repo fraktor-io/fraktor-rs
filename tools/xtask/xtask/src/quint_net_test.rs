@@ -526,7 +526,7 @@ fn parses_parts_sharding_matrix_pr_switch_and_timestamps() {
     failed_job("Quint Verify (Full) (crates/a/specs/x.qnt)"),
     failed_job("Quint Verify Gate"),
     failed_job("check"),
-    failed_job("Quint Verify (hourly 3/14)"),
+    failed_job("Quint Verify (hourly 3/18)"),
     failed_job("Run CI / quint (specs 10/12)"),
     failed_job("Quint Verify (Full 3/32)"),
     failed_job("Run CI / quint-parts"),
@@ -549,7 +549,7 @@ fn parses_parts_sharding_matrix_pr_switch_and_timestamps() {
     ]
   );
   assert_eq!(quint_part("Quint Verify (Full) (crates/a/specs/x.qnt)"), "Quint Verify (Full)");
-  assert_eq!(quint_part("Quint Verify (hourly 3/14)"), "Quint Verify (hourly)");
+  assert_eq!(quint_part("Quint Verify (hourly 3/18)"), "Quint Verify (hourly)");
   assert_eq!(quint_part("Run CI / quint (specs 10/12)"), "quint (specs)");
   assert_eq!(quint_part("Quint Verify (Full 3/32)"), "Quint Verify (Full)");
   assert_eq!(quint_part("Run CI / quint-parts"), "quint-parts");

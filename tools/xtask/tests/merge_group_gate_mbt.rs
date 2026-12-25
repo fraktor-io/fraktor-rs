@@ -148,7 +148,7 @@ fn run_metadata(event: &str, main: bool, source: &str, conclusion: &str) -> Valu
     "path": ".github/workflows/quint-verify.yml", "display_title": "Quint Verify",
     "actor": {"login": if source == "actor" { "human" } else { "github-actions[bot]" }},
     "triggering_actor": {"login": "github-actions[bot]"},
-    "jobs": [{"name": "Quint Verify (hourly 5/14)", "conclusion": "failure"}]
+    "jobs": [{"name": "Quint Verify (hourly 5/18)", "conclusion": "failure"}]
   });
   match source {
     | "ci" => {
@@ -242,7 +242,7 @@ fn hourly_shard_matcher_matches_workflow_matrix_and_rejects_mismatches() {
   let template = hourly["name"].as_str().unwrap();
   let shards: Vec<u64> =
     hourly["strategy"]["matrix"]["shard"].as_array().unwrap().iter().map(|v| v.as_u64().unwrap()).collect();
-  assert_eq!(shards, (1..=14).collect::<Vec<_>>(), "quint-verify-hourly matrix must cover 1..=14");
+  assert_eq!(shards, (1..=18).collect::<Vec<_>>(), "quint-verify-hourly matrix must cover 1..=18");
 
   let base = run_metadata("workflow_dispatch", true, "quint", "failure");
   for shard in &shards {
@@ -254,23 +254,24 @@ fn hourly_shard_matcher_matches_workflow_matrix_and_rejects_mismatches() {
 
   let mut mixed = base.clone();
   mixed["jobs"] = json!([
-    {"name": "Quint Verify (hourly 1/14)", "conclusion": "skipped"},
-    {"name": "Quint Verify (hourly 14/14)", "conclusion": "failure"},
+    {"name": "Quint Verify (hourly 1/18)", "conclusion": "skipped"},
+    {"name": "Quint Verify (hourly 18/18)", "conclusion": "failure"},
   ]);
   assert!(reports(&mixed), "a run with at least one non-skipped hourly shard must be trusted");
 
   let mut skipped_only = base.clone();
-  skipped_only["jobs"] = json!([{"name": "Quint Verify (hourly 1/14)", "conclusion": "skipped"}]);
+  skipped_only["jobs"] = json!([{"name": "Quint Verify (hourly 1/18)", "conclusion": "skipped"}]);
   assert!(!reports(&skipped_only), "a skipped hourly shard must not satisfy the shard predicate");
 
   for rejected in [
-    "Quint Verify (hourly 0/14)",
-    "Quint Verify (hourly 15/14)",
+    "Quint Verify (hourly 0/18)",
+    "Quint Verify (hourly 19/18)",
     "Quint Verify (hourly 1/7)",
     "Quint Verify (hourly 5/7)",
     "Quint Verify (hourly 7/7)",
-    "Quint Verify (hourly 1/13)",
-    "Quint Verify (hourly 1/15)",
+    "Quint Verify (hourly 1/14)",
+    "Quint Verify (hourly 1/17)",
+    "Quint Verify (hourly 1/19)",
     "Quint Verify (PR, shard 1/7)",
     "Quint Verify (Full 1/32)",
   ] {
@@ -427,7 +428,7 @@ impl Replay {
     } else if fault == "stale_shard_total" {
       metadata["jobs"] = json!([{"name": "Quint Verify (hourly 5/7)", "conclusion": "failure"}]);
     } else if fault == "out_of_range_shard" {
-      metadata["jobs"] = json!([{"name": "Quint Verify (hourly 15/14)", "conclusion": "failure"}]);
+      metadata["jobs"] = json!([{"name": "Quint Verify (hourly 19/18)", "conclusion": "failure"}]);
     }
     metadata
   }
