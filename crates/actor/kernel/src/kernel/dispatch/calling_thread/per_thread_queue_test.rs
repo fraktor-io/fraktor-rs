@@ -611,6 +611,110 @@ fn gather_other_threads_preserves_existing_overflow_order_across_re_gather() {
   assert!(!queue.has_messages());
 }
 
+/// Gathered envelopes stored in overflow must retain their `ClassifiedEnvelope`
+/// so spilling them into a bounded queue uses `enqueue_classified` without
+/// invoking `classify` a second time (#2890).
+#[test]
+fn gather_overflow_spill_classifies_each_gathered_envelope_only_once() {
+  struct CountingClassifyQueue {
+    inner: BoundedQueue,
+    classify_calls: AllocArc<StdMutex<Vec<&'static str>>>,
+    enqueued_priorities: AllocArc<StdMutex<Vec<(&'static str, MessagePriority)>>>,
+  }
+
+  impl MessageQueue for CountingClassifyQueue {
+    fn classify(&self, envelope: Envelope) -> ClassifiedEnvelope {
+      let label = *envelope.message().downcast_ref::<&'static str>().expect("str label");
+      self.classify_calls.lock().unwrap().push(label);
+      let priority = match label {
+        | "B" => MessagePriority::new(7),
+        | _ => MessagePriority::new(1),
+      };
+      ClassifiedEnvelope::new(envelope, priority)
+    }
+
+    fn enqueue_classified(&self, envelope: ClassifiedEnvelope) -> Result<(), Envelope> {
+      let priority = envelope.priority();
+      let raw = envelope.into_envelope();
+      let label = *raw.message().downcast_ref::<&'static str>().expect("str label");
+      let res = self.inner.enqueue_classified(ClassifiedEnvelope::new(raw, priority));
+      if res.is_ok() {
+        self.enqueued_priorities.lock().unwrap().push((label, priority));
+      }
+      res
+    }
+
+    fn dequeue(&self) -> Option<Envelope> {
+      self.inner.dequeue()
+    }
+
+    fn has_messages(&self) -> bool {
+      self.inner.has_messages()
+    }
+
+    fn number_of_messages(&self) -> usize {
+      self.inner.number_of_messages()
+    }
+
+    fn drain(&self) -> Vec<Envelope> {
+      self.inner.drain()
+    }
+  }
+
+  let system = calling_system("CallingPerThreadOverflowClassifyOnce");
+  let sender = system.dead_letters();
+  let current_key = AllocArc::new(AtomicUsize::new(1));
+  let key_fn_ref = AllocArc::clone(&current_key);
+  let locks = SpinLockFactory;
+
+  let own_classify_calls = AllocArc::new(StdMutex::new(Vec::new()));
+  let own_enqueued_priorities = AllocArc::new(StdMutex::new(Vec::new()));
+  let initial: Arc<dyn MessageQueue> = Arc::from(Box::new(CountingClassifyQueue {
+    inner: BoundedQueue::new(1, &SpinLockFactory),
+    classify_calls: AllocArc::clone(&own_classify_calls),
+    enqueued_priorities: AllocArc::clone(&own_enqueued_priorities),
+  }) as Box<dyn MessageQueue>);
+  let make_other = || -> Arc<dyn MessageQueue> {
+    Arc::from(Box::new(BoundedQueue::new(1, &SpinLockFactory)) as Box<dyn MessageQueue>)
+  };
+  let queue = CallingThreadQueue::with_initial(
+    initial,
+    Box::new(make_other),
+    Arc::from(Box::new(move || key_fn_ref.load(Ordering::Relaxed)) as Box<dyn Fn() -> usize + Send + Sync>),
+    &locks,
+  );
+
+  // Fill own (capacity 1) with A, enqueue B on context 2, then gather -> B is classified once for own and overflows.
+  current_key.store(1, Ordering::Relaxed);
+  assert!(queue.enqueue(Envelope::new(sender.clone(), Message::new("A"), sender.clone())).is_ok());
+  current_key.store(2, Ordering::Relaxed);
+  assert!(queue.enqueue(Envelope::new(sender.clone(), Message::new("B"), sender.clone())).is_ok());
+  current_key.store(1, Ordering::Relaxed);
+  queue.gather_other_threads();
+
+  assert_eq!(*own_classify_calls.lock().unwrap(), alloc::vec!["A", "B"]);
+
+  // Dequeue A so own has room, then enqueue C to trigger spill_overflow_into for B.
+  let first = queue.dequeue().expect("dequeue A");
+  assert_eq!(*first.message().downcast_ref::<&'static str>().unwrap(), "A");
+  assert!(
+    queue.enqueue(Envelope::new(sender.clone(), Message::new("C"), sender)).is_err(),
+    "C is refused because B spills into the capacity-1 own queue"
+  );
+
+  // B must NOT be classified a second time during spill; only A, B, C were classified once each.
+  assert_eq!(*own_classify_calls.lock().unwrap(), alloc::vec!["A", "B", "C"]);
+  assert_eq!(
+    *own_enqueued_priorities.lock().unwrap(),
+    alloc::vec![("A", MessagePriority::new(1)), ("B", MessagePriority::new(7))],
+    "spilled envelope must preserve its original ClassifiedEnvelope priority"
+  );
+
+  let second = queue.dequeue().expect("dequeue spilled B");
+  assert_eq!(*second.message().downcast_ref::<&'static str>().unwrap(), "B");
+  assert!(!queue.has_messages());
+}
+
 /// If a custom queue factory reenters the same actor while creating a sending
 /// thread's first queue, the superseded queue must be dropped outside the
 /// `CallingThreadQueue::queues` lock so its `Drop` can query or send to the
