@@ -18,6 +18,7 @@ description = "Runs the kernel's source under loom, which tries every interleavi
 path = "src/lib.rs"
 test = false
 doctest = false
+bench = false
 
 # The kernel's features, which its source names; the models need neither.
 [features]

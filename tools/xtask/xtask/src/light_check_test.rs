@@ -2,7 +2,7 @@
 use super::{
   cargo_steps,
   changes::{Changes, Package, Tests},
-  gate_steps, placements, Step,
+  gate_steps, placements, tests_executed, tool_steps, Step,
 };
 
 fn package(name: &str, workspace: &str, tests: Tests) -> Package {
@@ -103,4 +103,31 @@ fn the_fast_gates_are_light_only_when_ci_runs_them_in_full() {
   let line = |docs_only| gate_steps(docs_only)[0].command_line();
   assert_eq!(line(false), "FAST_GATES_LIGHT=\"1\" bash scripts/check_fast_gates.sh");
   assert_eq!(line(true), "FAST_GATES_LIGHT=\"0\" bash scripts/check_fast_gates.sh");
+}
+
+#[test]
+fn a_kernel_loom_tests_change_runs_cargo_test_with_cfg_loom_and_requires_tests() {
+  let tests = Tests { targets: ["mailbox".to_owned()].into(), ..Tests::default() };
+  let loom = Package {
+    name: "kernel-loom-tests".into(),
+    workspace: "tools/kernel-loom-tests".into(),
+    manifest: "tools/kernel-loom-tests/Cargo.toml".into(),
+    tests,
+  };
+  let steps = tool_steps(&loom);
+  assert_eq!(
+    steps.iter().map(Step::command_line).collect::<Vec<_>>(),
+    [
+      "cargo check --locked --manifest-path tools/kernel-loom-tests/Cargo.toml --all-targets",
+      "RUSTFLAGS=\"--cfg loom\" cargo test --locked --manifest-path tools/kernel-loom-tests/Cargo.toml --release --test mailbox -- --test-threads=1",
+    ]
+  );
+  assert!(!steps[0].require_tests_run);
+  assert!(steps[1].require_tests_run);
+}
+
+#[test]
+fn tests_executed_counts_running_tests_and_rejects_zero() {
+  assert_eq!(tests_executed(b"running 0 tests\n\ntest result: ok. 0 passed; 0 failed\n"), 0);
+  assert_eq!(tests_executed(b"running 1 test\nrunning 3 tests\n"), 4);
 }

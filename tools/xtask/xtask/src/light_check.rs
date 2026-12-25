@@ -31,6 +31,8 @@ use ci_table::{HeavyCheck, LocalCheck, HEAVY_CHECKS};
 const CLIPPY_WORKSPACES: [&str; 2] = ["tools/xtask", DRAFT_READY];
 /// The one workspace outside the root whose formatting CI checks.
 const DRAFT_READY: &str = "tools/xtask/draft-ready";
+/// Standalone loom test workspace whose integration tests require `--cfg loom` (#2622).
+const KERNEL_LOOM_TESTS: &str = "tools/kernel-loom-tests";
 const LANE_FAILED: &str = "a check panicked";
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -39,11 +41,18 @@ struct Step {
   program: &'static str,
   args: Vec<String>,
   env: Option<(&'static str, &'static str)>,
+  require_tests_run: bool,
 }
 
 impl Step {
   fn new(name: impl Into<String>, program: &'static str, args: impl IntoIterator<Item = impl Into<String>>) -> Self {
-    Self { name: name.into(), program, args: args.into_iter().map(Into::into).collect(), env: None }
+    Self {
+      name: name.into(),
+      program,
+      args: args.into_iter().map(Into::into).collect(),
+      env: None,
+      require_tests_run: false,
+    }
   }
 
   fn local(name: &str, check: &LocalCheck) -> Self {
@@ -94,8 +103,19 @@ fn tool_steps(package: &Package) -> Vec<Step> {
   };
   if !package.tests.is_empty() {
     let mut args = on_package("test");
-    args.extend(test_args(&package.tests));
-    steps.push(Step::new(format!("cargo test {name}"), "cargo", args));
+    if package.workspace == KERNEL_LOOM_TESTS {
+      args.push("--release".to_owned());
+      args.extend(test_args(&package.tests));
+      args.extend(["--".to_owned(), "--test-threads=1".to_owned()]);
+      steps.push(Step {
+        env: Some(("RUSTFLAGS", "--cfg loom")),
+        require_tests_run: true,
+        ..Step::new(format!("cargo test {name}"), "cargo", args)
+      });
+    } else {
+      args.extend(test_args(&package.tests));
+      steps.push(Step::new(format!("cargo test {name}"), "cargo", args));
+    }
   }
   steps
 }
@@ -183,6 +203,15 @@ struct Outcome {
   seconds: f64,
 }
 
+fn tests_executed(stdout: &[u8]) -> usize {
+  String::from_utf8_lossy(stdout)
+    .lines()
+    .filter_map(|line| line.trim().strip_prefix("running "))
+    .filter_map(|rest| rest.split_whitespace().next())
+    .filter_map(|count| count.parse::<usize>().ok())
+    .sum()
+}
+
 /// Runs one step and prints its output in one piece, so that the two lanes do not interleave.
 fn run_step(root: &Path, step: &Step, envs: &BTreeMap<&str, OsString>) -> Outcome {
   let started = Instant::now();
@@ -197,7 +226,15 @@ fn run_step(root: &Path, step: &Step, envs: &BTreeMap<&str, OsString>) -> Outcom
     .output();
   let seconds = started.elapsed().as_secs_f64();
   let (passed, text) = match command {
-    | Ok(output) => (output.status.success(), [output.stderr, output.stdout].concat()),
+    | Ok(output) => {
+      let mut combined = [output.stderr, output.stdout.clone()].concat();
+      if output.status.success() && step.require_tests_run && tests_executed(&output.stdout) == 0 {
+        combined.extend_from_slice(b"light-check: expected at least one test to run, but 0 tests executed\n");
+        (false, combined)
+      } else {
+        (output.status.success(), combined)
+      }
+    },
     | Err(error) => (false, format!("{}: {error}\n", step.program).into_bytes()),
   };
   let mut out = io::stdout().lock();
