@@ -20,6 +20,7 @@
 
 use std::{
   alloc::{GlobalAlloc, Layout, System},
+  borrow::Cow,
   cell::Cell,
   rc::Rc,
 };
@@ -87,12 +88,12 @@ struct Length(Rc<Cell<usize>>);
 impl RemoteSerializerPort<usize> for Length {
   type Error = ();
 
-  fn identifier(&self, _: &usize) -> u32 {
-    99
+  fn identifier(&self, _: &usize) -> Result<u32, Self::Error> {
+    Ok(99)
   }
 
-  fn manifest<'a>(&'a self, _: &'a usize) -> &'a str {
-    "s"
+  fn manifest<'a>(&'a self, _: &'a usize) -> Result<Cow<'a, str>, Self::Error> {
+    Ok(Cow::Borrowed("s"))
   }
 
   fn serialize(&self, _: &usize, _: &mut dyn FnMut(&[u8])) -> Result<(), ()> {

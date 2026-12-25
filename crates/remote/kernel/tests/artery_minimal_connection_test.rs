@@ -19,6 +19,7 @@
 //! exchange a user message.
 
 use std::{
+  borrow::Cow,
   cell::{Cell, RefCell},
   mem::take,
   rc::Rc,
@@ -72,12 +73,12 @@ impl RemoteTransportPort for Socket {
 struct Strings<'a>(&'a str);
 
 impl RemoteSerializerPort<String> for Strings<'_> {
-  fn identifier(&self, _message: &String) -> u32 {
-    99
+  fn identifier(&self, _message: &String) -> Result<u32, Self::Error> {
+    Ok(99)
   }
 
-  fn manifest<'a>(&'a self, _message: &'a String) -> &'a str {
-    self.0
+  fn manifest<'a>(&'a self, _message: &'a String) -> Result<Cow<'a, str>, Self::Error> {
+    Ok(Cow::Borrowed(self.0))
   }
 
   type Error = ();
@@ -476,12 +477,12 @@ struct FailsAfterWriting;
 impl RemoteSerializerPort<String> for FailsAfterWriting {
   type Error = ();
 
-  fn identifier(&self, _message: &String) -> u32 {
-    99
+  fn identifier(&self, _message: &String) -> Result<u32, Self::Error> {
+    Ok(99)
   }
 
-  fn manifest<'a>(&'a self, _message: &'a String) -> &'a str {
-    "s"
+  fn manifest<'a>(&'a self, _message: &'a String) -> Result<Cow<'a, str>, Self::Error> {
+    Ok(Cow::Borrowed("s"))
   }
 
   fn serialize(&self, message: &String, write: &mut dyn FnMut(&[u8])) -> Result<(), ()> {
@@ -901,12 +902,12 @@ struct ManifestIsMessage;
 impl RemoteSerializerPort<String> for ManifestIsMessage {
   type Error = ();
 
-  fn identifier(&self, _message: &String) -> u32 {
-    99
+  fn identifier(&self, _message: &String) -> Result<u32, Self::Error> {
+    Ok(99)
   }
 
-  fn manifest<'a>(&'a self, message: &'a String) -> &'a str {
-    message
+  fn manifest<'a>(&'a self, message: &'a String) -> Result<Cow<'a, str>, Self::Error> {
+    Ok(Cow::Borrowed(message))
   }
 
   fn serialize(&self, message: &String, write: &mut dyn FnMut(&[u8])) -> Result<(), ()> {

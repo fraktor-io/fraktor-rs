@@ -17,6 +17,8 @@
 //! When an association drops its compression tables: tests over the wire and the replay of
 //! `specs/interface/remote_compression_drop_contract.qnt` (#451).
 
+use std::borrow::Cow;
+use std::result::Result as PortResult;
 use std::{cell::RefCell, collections::BTreeSet, path::Path, rc::Rc, result};
 
 use fraktor_actor_kernel_domain::actor::Address;
@@ -56,12 +58,12 @@ struct ManifestEcho;
 impl RemoteSerializerPort<String> for ManifestEcho {
   type Error = ();
 
-  fn identifier(&self, _: &String) -> u32 {
-    99
+  fn identifier(&self, _: &String) -> PortResult<u32, Self::Error> {
+    Ok(99)
   }
 
-  fn manifest<'a>(&'a self, message: &'a String) -> &'a str {
-    message
+  fn manifest<'a>(&'a self, message: &'a String) -> PortResult<Cow<'a, str>, Self::Error> {
+    Ok(Cow::Borrowed(message))
   }
 
   fn serialize(&self, _: &String, _: &mut dyn FnMut(&[u8])) -> result::Result<(), ()> {

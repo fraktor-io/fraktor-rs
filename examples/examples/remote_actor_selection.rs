@@ -17,6 +17,7 @@
 //! `cargo run -p fraktor-examples --example remote_actor_selection`
 
 use std::{
+  borrow::Cow,
   io::{self, Write},
   net::SocketAddr,
   str,
@@ -156,16 +157,16 @@ struct WireSerializer;
 impl RemoteSerializerPort<SelectionWire> for WireSerializer {
   type Error = ();
 
-  fn identifier(&self, _message: &SelectionWire) -> u32 {
-    WIRE_SERIALIZER_ID
+  fn identifier(&self, _message: &SelectionWire) -> Result<u32, Self::Error> {
+    Ok(WIRE_SERIALIZER_ID)
   }
 
-  fn manifest<'a>(&'a self, message: &'a SelectionWire) -> &'a str {
-    match message {
+  fn manifest<'a>(&'a self, message: &'a SelectionWire) -> Result<Cow<'a, str>, Self::Error> {
+    Ok(Cow::Borrowed(match message {
       | SelectionWire::OutboundSelection(_) | SelectionWire::InboundSelection(_) => MANIFEST_SELECTION,
       | SelectionWire::Identity { .. } => MANIFEST_IDENTITY,
       | SelectionWire::Reply { .. } => MANIFEST_REPLY,
-    }
+    }))
   }
 
   fn serialize(&self, message: &SelectionWire, write: &mut dyn FnMut(&[u8])) -> Result<(), ()> {

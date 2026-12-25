@@ -2,6 +2,7 @@
 
 //! Integration tests for two-node Artery TCP ping-pong on ephemeral `127.0.0.1:0` ports.
 
+use std::borrow::Cow;
 use std::{sync::mpsc, thread, time::Duration};
 
 use fraktor_actor_kernel::kernel::actor::address::AddressFromUriString;
@@ -26,12 +27,12 @@ struct PingSerializer;
 impl RemoteSerializerPort<String> for PingSerializer {
   type Error = ();
 
-  fn identifier(&self, _message: &String) -> u32 {
-    99
+  fn identifier(&self, _message: &String) -> Result<u32, Self::Error> {
+    Ok(99)
   }
 
-  fn manifest<'a>(&'a self, _message: &'a String) -> &'a str {
-    "ping"
+  fn manifest<'a>(&'a self, _message: &'a String) -> Result<Cow<'a, str>, Self::Error> {
+    Ok(Cow::Borrowed("ping"))
   }
 
   fn serialize(&self, message: &String, write: &mut dyn FnMut(&[u8])) -> Result<(), ()> {

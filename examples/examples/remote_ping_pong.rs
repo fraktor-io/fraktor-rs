@@ -15,6 +15,7 @@
 //! `cargo run -p fraktor-examples --example remote_ping_pong`
 
 use std::{
+  borrow::Cow,
   io::{self, Write},
   net::SocketAddr,
   sync::{mpsc, Arc, Mutex},
@@ -60,12 +61,12 @@ struct TextSerializer;
 impl RemoteSerializerPort<String> for TextSerializer {
   type Error = ();
 
-  fn identifier(&self, _message: &String) -> u32 {
-    99
+  fn identifier(&self, _message: &String) -> Result<u32, Self::Error> {
+    Ok(99)
   }
 
-  fn manifest<'a>(&'a self, _message: &'a String) -> &'a str {
-    "ping-pong"
+  fn manifest<'a>(&'a self, _message: &'a String) -> Result<Cow<'a, str>, Self::Error> {
+    Ok(Cow::Borrowed("ping-pong"))
   }
 
   fn serialize(&self, message: &String, write: &mut dyn FnMut(&[u8])) -> Result<(), ()> {

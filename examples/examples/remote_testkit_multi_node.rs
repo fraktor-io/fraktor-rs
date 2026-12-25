@@ -13,6 +13,7 @@
 //! `cargo run -p fraktor-examples --example remote_testkit_multi_node`
 
 use std::{
+  borrow::Cow,
   cell::RefCell,
   io::{self, Write},
   rc::Rc,
@@ -92,12 +93,12 @@ struct TextSerializer;
 impl RemoteSerializerPort<String> for TextSerializer {
   type Error = ();
 
-  fn identifier(&self, _message: &String) -> u32 {
-    TEXT_SERIALIZER_ID
+  fn identifier(&self, _message: &String) -> Result<u32, Self::Error> {
+    Ok(TEXT_SERIALIZER_ID)
   }
 
-  fn manifest<'a>(&'a self, _message: &'a String) -> &'a str {
-    TEXT_MANIFEST
+  fn manifest<'a>(&'a self, _message: &'a String) -> Result<Cow<'a, str>, Self::Error> {
+    Ok(Cow::Borrowed(TEXT_MANIFEST))
   }
 
   fn serialize(&self, message: &String, write: &mut dyn FnMut(&[u8])) -> Result<(), Self::Error> {

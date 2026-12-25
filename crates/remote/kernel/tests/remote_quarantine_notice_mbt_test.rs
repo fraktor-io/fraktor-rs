@@ -17,7 +17,8 @@
 //! The order of the stages that `Quarantined` and the tables for compression take through an inbound
 //! connection: tests over the wire and the replay of `specs/interface/remote_quarantine_notice_contract.qnt`.
 
-use std::{cell::RefCell, collections::BTreeSet, path::Path, rc::Rc, result};
+use std::borrow::Cow;
+use std::{cell::RefCell, collections::BTreeSet, path::Path, rc::Rc, result, result::Result as PortResult};
 
 use fraktor_actor_kernel_domain::actor::Address;
 use fraktor_remote_kernel::kernel::{
@@ -54,12 +55,12 @@ struct NoUserMessages;
 impl RemoteSerializerPort<()> for NoUserMessages {
   type Error = ();
 
-  fn identifier(&self, (): &()) -> u32 {
-    99
+  fn identifier(&self, (): &()) -> PortResult<u32, Self::Error> {
+    Ok(99)
   }
 
-  fn manifest<'a>(&'a self, (): &'a ()) -> &'a str {
-    ""
+  fn manifest<'a>(&'a self, (): &'a ()) -> PortResult<Cow<'a, str>, Self::Error> {
+    Ok(Cow::Borrowed(""))
   }
 
   fn serialize(&self, (): &(), _: &mut dyn FnMut(&[u8])) -> result::Result<(), ()> {

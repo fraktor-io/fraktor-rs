@@ -25,6 +25,7 @@ mod support {
 }
 
 use core::mem::take;
+use std::borrow::Cow;
 
 use fraktor_remote_kernel::kernel::{
   artery::artery_settings::AdvancedSettings,
@@ -100,12 +101,12 @@ struct Chunks;
 impl RemoteSerializerPort<Vec<usize>> for Chunks {
   type Error = ();
 
-  fn identifier(&self, _: &Vec<usize>) -> u32 {
-    99
+  fn identifier(&self, _: &Vec<usize>) -> Result<u32, Self::Error> {
+    Ok(99)
   }
 
-  fn manifest<'a>(&'a self, _: &'a Vec<usize>) -> &'a str {
-    "s"
+  fn manifest<'a>(&'a self, _: &'a Vec<usize>) -> Result<Cow<'a, str>, Self::Error> {
+    Ok(Cow::Borrowed("s"))
   }
 
   fn serialize(&self, chunks: &Vec<usize>, write: &mut dyn FnMut(&[u8])) -> Result<(), ()> {

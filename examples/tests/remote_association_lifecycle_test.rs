@@ -3,6 +3,7 @@
 //! Integration tests for Artery TCP association lifecycle, remote death-watch, quarantine
 //! enforcement, TCP peer reincarnation, and coordinated transport shutdown.
 
+use std::borrow::Cow;
 use std::{cell::Cell, rc::Rc, sync::mpsc, thread, time::Duration};
 
 use fraktor_actor_kernel::kernel::actor::address::AddressFromUriString;
@@ -55,12 +56,12 @@ struct TextSerializer;
 impl RemoteSerializerPort<String> for TextSerializer {
   type Error = ();
 
-  fn identifier(&self, _message: &String) -> u32 {
-    101
+  fn identifier(&self, _message: &String) -> Result<u32, Self::Error> {
+    Ok(101)
   }
 
-  fn manifest<'a>(&'a self, _message: &'a String) -> &'a str {
-    "lifecycle-test"
+  fn manifest<'a>(&'a self, _message: &'a String) -> Result<Cow<'a, str>, Self::Error> {
+    Ok(Cow::Borrowed("lifecycle-test"))
   }
 
   fn serialize(&self, message: &String, write: &mut dyn FnMut(&[u8])) -> Result<(), ()> {

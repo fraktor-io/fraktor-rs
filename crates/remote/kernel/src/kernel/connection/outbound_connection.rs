@@ -162,8 +162,10 @@ where
     let tables = tables.filter(|_| self.stream == StreamId::Ordinary);
     let actor_refs = tables.map(|tables| tables.actor_refs().outbound());
     let manifests = tables.map(|tables| tables.manifests().outbound());
-    let manifest = Self::reference(manifests, self.serializer.manifest(message), limit)?;
-    let mut header = ControlCodec::header(self.serializer.identifier(message), manifest, self.origin_uid);
+    let serializer = self.serializer.identifier(message).ok()?;
+    let manifest = self.serializer.manifest(message).ok()?;
+    let manifest = Self::reference(manifests, &manifest, limit)?;
+    let mut header = ControlCodec::header(serializer, manifest, self.origin_uid);
     if let Some(sender) = envelope.sender() {
       header.sender = Some(Self::reference(actor_refs, sender, limit)?);
     }

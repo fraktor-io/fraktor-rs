@@ -23,6 +23,7 @@
 //! `cargo run -p fraktor-examples --example remote_association_lifecycle`
 
 use std::{
+  borrow::Cow,
   cell::Cell,
   io::{self, Write},
   net::SocketAddr,
@@ -80,12 +81,12 @@ struct PlainSerializer;
 impl RemoteSerializerPort<String> for PlainSerializer {
   type Error = ();
 
-  fn identifier(&self, _message: &String) -> u32 {
-    101
+  fn identifier(&self, _message: &String) -> Result<u32, Self::Error> {
+    Ok(101)
   }
 
-  fn manifest<'a>(&'a self, _message: &'a String) -> &'a str {
-    "lifecycle"
+  fn manifest<'a>(&'a self, _message: &'a String) -> Result<Cow<'a, str>, Self::Error> {
+    Ok(Cow::Borrowed("lifecycle"))
   }
 
   fn serialize(&self, message: &String, write: &mut dyn FnMut(&[u8])) -> Result<(), ()> {

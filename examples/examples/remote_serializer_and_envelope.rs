@@ -21,6 +21,7 @@
 //! `cargo run -p fraktor-examples --example remote_serializer_and_envelope`
 
 use std::{
+  borrow::Cow,
   cell::RefCell,
   env,
   io::{self, Write},
@@ -70,20 +71,20 @@ struct DomainSerializerRegistry;
 impl RemoteSerializerPort<DomainMessage> for DomainSerializerRegistry {
   type Error = &'static str;
 
-  fn identifier(&self, message: &DomainMessage) -> u32 {
-    match message {
+  fn identifier(&self, message: &DomainMessage) -> Result<u32, Self::Error> {
+    Ok(match message {
       | DomainMessage::OrderPlaced { .. } => JSON_SERIALIZER_ID,
       | DomainMessage::TelemetrySample { .. } => BINARY_SERIALIZER_ID,
       | DomainMessage::Rejected { .. } => JSON_SERIALIZER_ID,
-    }
+    })
   }
 
-  fn manifest<'a>(&'a self, message: &'a DomainMessage) -> &'a str {
-    match message {
+  fn manifest<'a>(&'a self, message: &'a DomainMessage) -> Result<Cow<'a, str>, Self::Error> {
+    Ok(Cow::Borrowed(match message {
       | DomainMessage::OrderPlaced { .. } => ORDER_MANIFEST,
       | DomainMessage::TelemetrySample { .. } => TELEMETRY_MANIFEST,
       | DomainMessage::Rejected { .. } => REJECTED_MANIFEST,
-    }
+    }))
   }
 
   fn serialize(&self, message: &DomainMessage, write: &mut dyn FnMut(&[u8])) -> Result<(), Self::Error> {
@@ -263,7 +264,10 @@ fn loopback_envelope_round_trip(
   registry
     .serialize(message, &mut |chunk| payload.extend_from_slice(chunk))
     .map_err(|err| io::Error::other(format!("serialize failed: {err}")))?;
-  let frame = ControlCodec::frame(registry.identifier(message), registry.manifest(message), origin_uid, &payload)
+  let failed = |err| io::Error::other(format!("no serializer for the message: {err}"));
+  let identifier = registry.identifier(message).map_err(failed)?;
+  let manifest = registry.manifest(message).map_err(failed)?;
+  let frame = ControlCodec::frame(identifier, &manifest, origin_uid, &payload)
     .map_err(|err| io::Error::other(format!("frame encode failed: {err:?}")))?;
 
   let settings = ArterySettings::from_tcp_magic_strings(&["PEKK"]);
