@@ -1,0 +1,15 @@
+category: Temporary difference (types not ported yet)
+topic: What crosses the wire of a failure
+pekko_source: 'remote/src/main/scala/org/apache/pekko/remote/serialization/MiscMessageSerializer.scala:159-164, 419-430, 527-541; ThrowableSupport.scala; WrappedPayloadSupport.scala:60-85; SystemMessageSerializer.scala:31-37, 104-112'
+current_behavior: >-
+  Pekko writes an exception that is bound to MiscMessageSerializer with its class name, message, cause, and
+  stack trace, and replaces one without a serializer by ThrowableNotSerializableException.
+  Here ThrowableSupport is missing, so every failure except ActorInitializationException and
+  ThrowableNotSerializableException is replaced. ActorInitializationException carries only its text: it is
+  written without the actor and with a null cause, and both are ignored when Pekko sends them.
+  SystemMessage::Create carries no failure, so a Create with one is refused as not serializable.
+issue: '#2933'
+resolution_plan: >-
+  Port ThrowableSupport with #2933. Give ActorInitializationException its actor and cause, and Create its
+  optional failure, and remove this file.
+status: open

@@ -58,6 +58,19 @@ impl ProtoWriter {
     self.bytes.extend_from_slice(value);
   }
 
+  /// Appends a `double` field, eight bytes in little-endian order. The field number is checked at
+  /// compile time.
+  ///
+  /// ```compile_fail
+  /// use fraktor_remote_kernel::kernel::control::ProtoWriter;
+  /// ProtoWriter::new().double::<0>(1.0);
+  /// ```
+  pub fn double<const FIELD: u32>(&mut self, value: f64) {
+    let key = const { Self::key(FIELD, WireType::Fixed64) };
+    self.raw_varint(key.raw());
+    self.bytes.extend_from_slice(&value.to_le_bytes());
+  }
+
   /// The encoded message.
   #[must_use]
   pub fn finish(self) -> Vec<u8> {

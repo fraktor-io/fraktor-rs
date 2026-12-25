@@ -16,11 +16,27 @@
 
 //! Remote serializers wired to `fraktor-actor-kernel`'s serialization framework.
 
+mod actor_ref_format;
 pub mod artery;
 mod artery_message_serializer;
 mod artery_serialization_setup;
 mod compression_limits;
+mod message_container_serializer;
+mod message_serializer;
+mod misc_message_serializer;
+mod payload_support;
+mod router_format;
+mod serialized_message;
+mod system_message_serializer;
+mod throwable_not_serializable_exception;
+mod wire_fields;
 
 pub use artery_message_serializer::ArteryMessageSerializer;
 pub use artery_serialization_setup::ArterySerializationSetup;
 pub use compression_limits::CompressionLimits;
+pub use message_container_serializer::MessageContainerSerializer;
+pub use message_serializer::MessageSerializer;
+pub use misc_message_serializer::MiscMessageSerializer;
+pub use serialized_message::SerializedMessage;
+pub use system_message_serializer::SystemMessageSerializer;
+pub use throwable_not_serializable_exception::ThrowableNotSerializableException;
