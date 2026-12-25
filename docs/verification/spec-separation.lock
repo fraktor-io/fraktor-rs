@@ -252,13 +252,13 @@ crates/actor/typed/specs/actor_timers_real_system.qnt
 crates/actor/typed/specs/behavior_or_else.qnt
 crates/actor/typed/specs/child_end_signal.qnt
 crates/actor/typed/specs/classic_typed_watch.qnt
-crates/actor/typed/specs/context_ask_start.qnt
 crates/actor/typed/specs/context_execution_context.qnt
 crates/actor/typed/specs/erased_context_access.qnt
 crates/actor/typed/specs/erased_context_effects.qnt
 crates/actor/typed/specs/erased_context_stack.qnt
 crates/actor/typed/specs/erased_failure.qnt
 crates/actor/typed/specs/event_message_lending.qnt
+crates/actor/typed/specs/interface/context_ask_start_contract.qnt  # moved from crates/actor/typed/specs/context_ask_start.qnt
 crates/actor/typed/specs/local_pubsub_topic.qnt
 crates/actor/typed/specs/local_receptionist.qnt
 crates/actor/typed/specs/message_adaption_failure.qnt

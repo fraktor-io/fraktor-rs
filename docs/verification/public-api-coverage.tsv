@@ -2485,6 +2485,7 @@ pub fn fraktor_actor_kernel::kernel::actor::Receive::is_defined_at(&self, contex
 pub fn fraktor_actor_kernel::kernel::actor::Receive::receive(&mut self, context: &mut ActorContext<'_>, message: Message)	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::Status::cause(&self) -> Option<&(dyn Error + Send + Sync + 'static)>	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::Status::failure<E: Error + Send + Sync + 'static>(cause: E) -> Self	gap-actor-executor
+pub fn fraktor_actor_kernel::kernel::actor::Status::failure_cause(&self) -> Option<Arc<dyn Error + Send + Sync>>	typed-context-ask-failure
 pub fn fraktor_actor_kernel::kernel::actor::Status::is_failure(&self) -> bool	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::Status::is_success(&self) -> bool	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::Status::success<M: Any + Send + Sync>(value: M) -> Self	gap-actor-executor
@@ -4387,9 +4388,11 @@ pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::on_un
 pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::on_unhandled_empty(&mut self)	typed-context-delegate
 pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::pipe_to_self_erased(&mut self, request: PipeToSelfRequest<Box<dyn Any + Send>>)	typed-pipe-to-self
 pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::publish_dropped(&mut self, _message: Message, _reason: &str)	typed-supervision
+pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::register_message_adapter_extractor(&mut self, _message_type: TypeId, _extract: fn (Message) -> Result<Box<dyn Any + Send>, Message>)	erased-actor-context-replayed
 pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::restart_stash_capacity(&self) -> usize	erased-actor-context-replayed
 pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::schedule_once_erased(&mut self, delay: Duration, target: &ActorRef<Infallible>, payload: Box<dyn ScheduleOncePayload>) -> Arc<dyn Cancellable>	erased-actor-context-replayed
 pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::schedule_supervisor_signal(&mut self, delay: Duration, signal: SupervisorSignal) -> Arc<dyn Cancellable>	erased-actor-context-effects
+pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::self_message_type(&self) -> Option<TypeId>	erased-actor-context-replayed
 pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::self_ref(&self) -> ActorRef<Box<dyn Any + Send>>	erased-actor-context-replayed
 pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::send_to_dead_letters(&mut self, message: Box<dyn Any + Send>)	erased-actor-context-effects
 pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::set_logger_name(&mut self, name: &str)	erased-actor-context-replayed

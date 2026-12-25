@@ -1,7 +1,7 @@
 {
   "issue": 2521,
   "behavior": "The function of a context ask gets whatever failed the ask: a TimeoutException for a recipient that has ended or does not answer, an illegal argument for a timeout of zero, and, in a build with blocking-api, the cause of a failure that the recipient sent (Pekko v2.0.0 AskPattern.scala:140-158, ActorContextImpl.scala:230-243).",
-  "spec": "crates/actor/typed/specs/context_ask_start.qnt",
+  "spec": "crates/actor/typed/specs/interface/context_ask_start_contract.qnt",
   "module": "context_ask_start",
   "run": "anAskWithoutTimeoutIsSentTest",
   "replay": "typed-context-ask-start",

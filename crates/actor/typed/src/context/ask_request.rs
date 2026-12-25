@@ -18,7 +18,7 @@
 
 use alloc::{boxed::Box, sync::Arc};
 use core::{
-  any::{Any, TypeId},
+  any::{self, Any, TypeId},
   convert::Infallible,
   error::Error,
   hint,
@@ -44,7 +44,6 @@ fn take_carried_reply<Res: Send + 'static>(message: Message) -> Result<Box<dyn A
 
 /// Erased ask response mapper. Its failure is whatever failed the ask, as in
 /// the `Try[Res]` of Pekko's `mapResponse` (`ActorContextImpl.scala:230-234`).
-use core::any;
 pub type ErasedAskResponseMapper<T> =
   Arc<dyn Fn(Result<Box<dyn Any + Send>, Arc<dyn Error + Send + Sync>>) -> T + Send + Sync>;
 
