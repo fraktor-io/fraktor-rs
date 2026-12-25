@@ -408,13 +408,34 @@ impl<C: MailboxCell> Mailbox<C> {
   /// The mailbox is the recipient of what is on its own queue. The queue of a
   /// balancing team holds messages for every member, and a sender to one of
   /// them may take the late message of another to dead letters, so there the
-  /// envelope names its recipient.
+  /// envelope names its recipient. A non-closing custom queue also keeps the
+  /// recipient so unwind cleanup inside [`offer`](Self::offer) can route late
+  /// envelopes to dead letters without losing their recipient.
   pub(crate) fn addressed(&self, envelope: Envelope, recipient: &ActorRef) -> Envelope {
-    if self.has_team() {
+    if self.has_team() || !self.queue.closes_on_drain() {
       envelope.or_recipient(recipient)
     } else {
       envelope
     }
+  }
+
+  /// Drains any envelopes left on a non-closing queue after its last drain and
+  /// routes them through the late-drain handler or refused route, ignoring any
+  /// secondary panic during unwind cleanup.
+  pub(super) fn route_late_unwound(&self) {
+    execution_host::ignore_unwind(|| {
+      let envelopes = self.take_late();
+      if envelopes.is_empty() {
+        return;
+      }
+      if let Some(flush) = &self.late_drain_route {
+        flush(envelopes);
+      } else {
+        for envelope in envelopes {
+          self.route_refused(envelope);
+        }
+      }
+    });
   }
 
   /// Runs `body`, which calls the queue for `recipient`, the actor of this
