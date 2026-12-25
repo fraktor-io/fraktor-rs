@@ -502,8 +502,6 @@ mbt-replays/remote-outbound-framing-mutants.json
 mbt-replays/remote-outbound-framing.json
 mbt-replays/remote-quarantine-mutants.json
 mbt-replays/remote-quarantine.json
-mbt-replays/remote-reliable-delivery-mutants.json
-mbt-replays/remote-reliable-delivery.json
 mbt-replays/remote-restart-counter-mutants.json
 mbt-replays/remote-restart-counter.json
 mbt-replays/remote-tcp-magic-settings-mutants.json
