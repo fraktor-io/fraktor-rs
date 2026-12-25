@@ -26,7 +26,7 @@ use std::{
   pin::Pin,
   sync::{
     atomic::{AtomicU32, Ordering},
-    Arc, Mutex, MutexGuard,
+    Arc, Mutex, MutexGuard, Weak,
   },
   task::{Context, Poll, Waker},
   time::Duration,
@@ -171,9 +171,22 @@ impl SharedStage {
       waker.wake();
     }
   }
+
+  /// Nobody waits for the replay of a stopped actor any more. The waker owns the task that polls the
+  /// answer, so it goes too.
+  fn abandon_replay(&self, actor: i64) {
+    let replay = self.stage().replays.remove(&actor);
+    let waker = replay.and_then(|replay| replay.answer.lock().expect("answer").waker.take());
+    drop(waker);
+  }
 }
 
-impl JournalPort for SharedStage {
+/// The stage keeps the callbacks of the open replays, and each callback owns its journal. So the
+/// journal does not own the stage.
+#[derive(Clone)]
+struct GatedJournal(Weak<Mutex<Stage>>);
+
+impl JournalPort for GatedJournal {
   type WriteFuture<'a> = Ready<WriteResult>;
   type ReplayFuture<'a> = GatedReplay;
   type HighestSeqNrFuture<'a> = Ready<Result<u64, JournalError>>;
@@ -193,8 +206,9 @@ impl JournalPort for SharedStage {
   ) -> Self::ReplayFuture<'a> {
     let actor = persistence_id.parse().expect("the number of an actor");
     let answer = Arc::new(Mutex::new(Answer::default()));
-    self.enter(actor, "Recovering");
-    self.stage().replays.insert(actor, OpenReplay { callback, answer: Arc::clone(&answer) });
+    let stage = SharedStage(self.0.upgrade().expect("the world drops its system before its stage"));
+    stage.enter(actor, "Recovering");
+    stage.stage().replays.insert(actor, OpenReplay { callback, answer: Arc::clone(&answer) });
     GatedReplay(answer)
   }
 
@@ -248,6 +262,7 @@ impl PersistentActorBehavior for Member {
 
   fn post_stop(&mut self, _: &mut ActorContext<'_>) -> Result<(), ActorError> {
     self.stage.enter(self.number, "Stopped");
+    self.stage.abandon_replay(self.number);
     Ok(())
   }
 }
@@ -303,7 +318,7 @@ impl World {
     for actor in 1..=4 {
       stage.enter(actor, "Idle");
     }
-    let port = stage.clone();
+    let port = GatedJournal(Arc::downgrade(&stage.0));
     let journal = JournalSettings::new()
       .with_recovery_event_timeout(RECOVERY_TIMEOUT)
       .with_replay_filter(ReplayFilterSettings::new().with_mode(ReplayFilterMode::Off));
@@ -439,6 +454,59 @@ fn a_stopped_holder_lets_one_waiter_recover() {
   world.tell(1, PoisonPill);
   let phases: Vec<_> = world.observed().phases.into_values().collect();
   assert_eq!(phases, ["Stopped", "Recovering", "Recovering", "Waiting"]);
+}
+
+/// Starts all actors, of which 1 and 2 recover first, lets `leave` end some recoveries, and asserts
+/// that the drop of the world releases the stage and the answers of all replays.
+fn assert_released_after(leave: impl FnOnce(&mut World)) {
+  let mut world = World::new();
+  for actor in 1..=4 {
+    world.start(actor);
+  }
+  let answers = |world: &World| -> Vec<_> {
+    world.stage.stage().replays.values().map(|replay| Arc::downgrade(&replay.answer)).collect()
+  };
+  let first = answers(&world);
+  leave(&mut world);
+  let last = answers(&world);
+  assert!(!last.is_empty(), "a replay is still open");
+  let stage = Arc::downgrade(&world.stage.0);
+  drop(world);
+  assert!(stage.upgrade().is_none(), "the stage is released");
+  assert!(first.iter().chain(&last).all(|answer| answer.upgrade().is_none()), "the answers are released");
+}
+
+#[test]
+fn the_stage_is_released_while_replays_are_open() {
+  assert_released_after(|_| ());
+}
+
+#[test]
+fn the_stage_is_released_after_the_stop_of_a_recovering_actor() {
+  assert_released_after(|world| world.tell(1, PoisonPill));
+}
+
+#[test]
+fn the_stage_is_released_after_a_recovery_timed_out() {
+  assert_released_after(|world| world.time_out(1));
+}
+
+#[test]
+fn the_stage_is_released_after_a_recovery_failed() {
+  let failure = Err(JournalError::IoFailure("unreadable".into()));
+  assert_released_after(|world| world.answer_replay(1, failure));
+}
+
+#[test]
+fn an_actor_that_stops_while_it_recovers_leaves_no_open_replay() {
+  let mut world = World::new();
+  for actor in 1..=4 {
+    world.start(actor);
+  }
+  world.tell(1, PoisonPill);
+  world.time_out(2);
+  let open: Vec<_> = world.stage.stage().replays.keys().copied().collect();
+  assert_eq!(open, [3, 4]);
 }
 
 #[test]
