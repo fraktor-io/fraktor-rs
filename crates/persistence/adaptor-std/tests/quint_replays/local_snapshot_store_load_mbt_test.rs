@@ -20,6 +20,7 @@
 
 use std::{
   cell::RefCell,
+  collections::BTreeSet,
   env, fmt, fs, io,
   num::NonZeroUsize,
   path::{Path, PathBuf},
@@ -50,6 +51,7 @@ const SPEC: &str = "specs/interface/local_snapshot_store_load_contract.qnt";
 const SEED: &str = "0x2603";
 const POSITIVE_SAMPLES: usize = 35;
 const POSITIVE_STEPS: usize = 18;
+const RELIST_SEED: &str = "0x2604";
 const MUTANT_SAMPLES: usize = 40;
 const MUTANT_STEPS: usize = 20;
 const TARGET_PID: &str = "orders";
@@ -106,9 +108,21 @@ struct InFlightLoad {
   resume_tx: Option<Sender<()>>,
   abandoned: Arc<AtomicBool>,
   handle: Option<JoinHandle<()>>,
+  /// First event after a re-listing, kept for the `attemptNext` step that it belongs to.
+  relisted_attempt: Option<LoadEvent>,
 }
 
 impl InFlightLoad {
+  /// Lets the load paused in the failure hook go on, and waits for its next event.
+  fn resume(&self) -> LoadEvent {
+    self.resume_tx.as_ref().expect("resume channel").send(()).expect("resume paused load");
+    self.next_event()
+  }
+
+  fn next_event(&self) -> LoadEvent {
+    self.events_rx.recv_timeout(io_timeout()).expect("load event")
+  }
+
   fn abort(&mut self) {
     self.abandoned.store(true, Ordering::Release);
     self.resume_tx.take();
@@ -142,10 +156,11 @@ struct LoadContractState {
 impl LoadContractState {
   fn first_mismatch(&self, rust: &Self) -> Option<(&'static str, String, String)> {
     let fields: [(&'static str, String, String); 10] = [
+      // First, so that a store that lists again is told apart from one with attempts left.
+      ("relists", self.relists.to_string(), rust.relists.to_string()),
       ("phase", self.phase.clone(), rust.phase.clone()),
       ("attempts", self.attempts.to_string(), rust.attempts.to_string()),
       ("attemptsInListing", self.attempts_in_listing.to_string(), rust.attempts_in_listing.to_string()),
-      ("relists", self.relists.to_string(), rust.relists.to_string()),
       ("lastAttemptedSeq", self.last_attempted_seq.to_string(), rust.last_attempted_seq.to_string()),
       ("remainingAttempts", self.remaining_attempts.to_string(), rust.remaining_attempts.to_string()),
       ("outcome", self.outcome.clone(), rust.outcome.clone()),
@@ -173,6 +188,8 @@ struct LocalSnapshotStoreLoadMbt {
   outcome: String,
   loaded_seq: i64,
   last_error_kind: String,
+  /// Outcomes of the loads that the store completed after it listed the directory again.
+  relisted_outcomes: Rc<RefCell<BTreeSet<String>>>,
 }
 
 impl LocalSnapshotStoreLoadMbt {
@@ -193,6 +210,7 @@ impl LocalSnapshotStoreLoadMbt {
       outcome: "none".into(),
       loaded_seq: 0,
       last_error_kind: "none".into(),
+      relisted_outcomes: Rc::default(),
     }
   }
 
@@ -317,27 +335,29 @@ impl LocalSnapshotStoreLoadMbt {
     }
   }
 
+  /// Resumes the load paused after its last `NotFound` failure and reports what the store decided.
   fn relist_matching(&mut self) {
-    self.relists += 1;
-    self.attempts_in_listing = 0;
-    self.remaining_attempts = 0;
-    if self.has_any_target_snapshot() {
-      self.phase = "listed".into();
-      self.outcome = "none".into();
-      self.loaded_seq = 0;
-    } else {
-      let load = self.in_flight.as_mut().expect("in-flight load paused before relist");
-      load.resume_tx.as_ref().expect("resume channel").send(()).expect("resume for empty relist");
-      let event = load.events_rx.recv_timeout(io_timeout()).expect("empty relist completion");
-      match event {
-        | LoadEvent::Completed(Ok(None)) => {
-          self.finish_in_flight();
-          self.phase = "done".into();
-          self.outcome = "empty".into();
-          self.loaded_seq = 0;
-        },
-        | other => panic!("expected Completed(Ok(None)) on empty relist, got {other:?}"),
-      }
+    let load = self.in_flight.as_mut().expect("in-flight load paused before relist");
+    match load.resume() {
+      | LoadEvent::Completed(Err(_)) => {
+        // The store gave up with the last failure instead of listing the directory again.
+        self.finish_in_flight();
+        self.phase = "done".into();
+        self.outcome = "failed".into();
+      },
+      | LoadEvent::Completed(Ok(None)) => {
+        self.finish_in_flight();
+        self.relists += 1;
+        self.attempts_in_listing = 0;
+        self.phase = "done".into();
+        self.outcome = "empty".into();
+      },
+      | event => {
+        load.relisted_attempt = Some(event);
+        self.relists += 1;
+        self.attempts_in_listing = 0;
+        self.phase = "listed".into();
+      },
     }
   }
 
@@ -373,18 +393,22 @@ impl LocalSnapshotStoreLoadMbt {
       let mapped = res.map(|opt| opt.map(|rec| rec.sequence_nr)).map_err(|err| err.to_string());
       drop(events_tx.send(LoadEvent::Completed(mapped)));
     });
-    self.in_flight = Some(InFlightLoad { events_rx, resume_tx: Some(resume_tx), abandoned, handle: Some(handle) });
+    self.in_flight = Some(InFlightLoad {
+      events_rx,
+      resume_tx: Some(resume_tx),
+      abandoned,
+      handle: Some(handle),
+      relisted_attempt: None,
+    });
   }
 
   fn attempt_next(&mut self) {
-    if let Some(load) = &mut self.in_flight {
-      load.resume_tx.as_ref().expect("resume channel").send(()).expect("resume next attempt");
+    let event = if let Some(load) = &mut self.in_flight {
+      load.relisted_attempt.take().unwrap_or_else(|| load.resume())
     } else {
       self.spawn_load();
-    }
-
-    let event =
-      self.in_flight.as_ref().expect("in-flight load").events_rx.recv_timeout(io_timeout()).expect("load event");
+      self.in_flight.as_ref().expect("in-flight load").next_event()
+    };
 
     match event {
       | LoadEvent::Completed(Ok(Some(seq))) => {
@@ -420,14 +444,12 @@ impl LocalSnapshotStoreLoadMbt {
           self.phase = "listed".into();
           self.outcome = "none".into();
         } else if is_not_found {
+          // The hook runs before the store decides; `relist_matching` observes the decision.
           self.phase = "relisting".into();
           self.outcome = "none".into();
         } else {
           // Last attempt failed with a non-NotFound error: unblock callback and collect Err.
-          let load = self.in_flight.as_mut().expect("in-flight load");
-          load.resume_tx.as_ref().expect("resume channel").send(()).expect("resume final failure");
-          let done = load.events_rx.recv_timeout(io_timeout()).expect("final failure completion");
-          match done {
+          match self.in_flight.as_ref().expect("in-flight load").resume() {
             | LoadEvent::Completed(Err(_)) => {
               self.finish_in_flight();
               self.phase = "done".into();
@@ -481,6 +503,9 @@ impl ReplayDriver for LocalSnapshotStoreLoadMbt {
       | "attemptNext" => self.attempt_next(),
       | "resetLoad" => self.reset_load_fields(),
       | action => panic!("unexpected Quint action: {action}"),
+    }
+    if self.phase == "done" && self.relists > 0 {
+      self.relisted_outcomes.borrow_mut().insert(self.outcome.clone());
     }
     Ok(())
   }
@@ -562,6 +587,7 @@ impl PartialEq for ObservedState {
 struct ObservingDriver {
   inner: LocalSnapshotStoreLoadMbt,
   observation: Rc<RefCell<Observation>>,
+  never_relist: bool,
 }
 
 impl ReplayDriver for ObservingDriver {
@@ -579,6 +605,10 @@ impl ReplayDriver for ObservingDriver {
     }
     if is_init || !self.observation.borrow().trace_diverged {
       ReplayDriver::step(&mut self.inner, step)?;
+      if self.never_relist && self.inner.phase == "relisting" {
+        // This model ends the load here, so no later step resumes it: observe the store's decision now.
+        self.inner.relist_matching();
+      }
     }
     Ok(())
   }
@@ -607,7 +637,11 @@ impl State<ObservingDriver> for ObservedState {
 
 fn replay_mutant(name: &str, init_action: &str) -> Vec<Divergence> {
   let observation = Rc::new(RefCell::new(Observation::default()));
-  let observer = ObservingDriver { inner: LocalSnapshotStoreLoadMbt::new(), observation: Rc::clone(&observation) };
+  let observer = ObservingDriver {
+    inner: LocalSnapshotStoreLoadMbt::new(),
+    observation: Rc::clone(&observation),
+    never_relist: init_action == "initNeverRelist",
+  };
   let outcome = match ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") {
     | ReplayMode::Cache => {
       let entry_id = format!("local_snapshot_store_load_contract/{init_action}");
@@ -635,32 +669,44 @@ fn replay_mutant(name: &str, init_action: &str) -> Vec<Divergence> {
   found
 }
 
-#[test]
-#[ignore = "requires quint CLI on PATH; run via quint job"]
-fn local_snapshot_store_load_matches_quint_spec() {
+fn replay_positive(entry: &str, step: Option<&str>, seed: &str, driver: LocalSnapshotStoreLoadMbt) {
   let outcome = match ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") {
-    | ReplayMode::Cache => ItfRunner::replay_entry(
-      Path::new(env!("CARGO_MANIFEST_DIR")),
-      "local_snapshot_store_load_contract/init",
-      LocalSnapshotStoreLoadMbt::new(),
-    ),
+    | ReplayMode::Cache => {
+      let entry_id = format!("local_snapshot_store_load_contract/{entry}");
+      ItfRunner::replay_entry(Path::new(env!("CARGO_MANIFEST_DIR")), &entry_id, driver)
+    },
     | ReplayMode::Live => {
       let cfg = Config {
-        test_name: "local_snapshot_store_load".into(),
+        test_name: format!("local_snapshot_store_load_{entry}"),
         gen_config: RunConfig {
           spec: SPEC.into(),
           main: Some("local_snapshot_store_load".into()),
           init: None,
-          step: None,
+          step: step.map(Into::into),
           max_samples: Some(POSITIVE_SAMPLES),
           max_steps: Some(POSITIVE_STEPS),
-          seed: SEED.into(),
+          seed: seed.into(),
         },
       };
-      run_test(LocalSnapshotStoreLoadMbt::new(), cfg)
+      run_test(driver, cfg)
     },
   };
-  outcome.unwrap_or_else(|err| panic!("positive quint-connect replay failed: {err:#}"));
+  outcome.unwrap_or_else(|err| panic!("positive quint-connect replay `{entry}` failed: {err:#}"));
+}
+
+#[test]
+#[ignore = "requires quint CLI on PATH; run via quint job"]
+fn local_snapshot_store_load_matches_quint_spec() {
+  replay_positive("init", None, SEED, LocalSnapshotStoreLoadMbt::new());
+
+  let driver = LocalSnapshotStoreLoadMbt::new();
+  let relisted_outcomes = Rc::clone(&driver.relisted_outcomes);
+  replay_positive("relistStep", Some("relistStep"), RELIST_SEED, driver);
+  assert_eq!(
+    *relisted_outcomes.borrow(),
+    BTreeSet::from(["empty", "failed", "loaded"].map(String::from)),
+    "the walks of `relistStep` must complete re-listed loads with every outcome"
+  );
 }
 
 #[test]
@@ -678,8 +724,11 @@ fn local_snapshot_store_load_rejects_mutants() {
   for div in replay_mutant("count-foreign-as-attempt", "initCountForeignAsAttempt") {
     assert_eq!(div.action, "attemptNext", "unexpected action for count-foreign-as-attempt mutant: {div:?}");
     assert!(
-      matches!(div.field, "phase" | "remainingAttempts"),
-      "count-foreign-as-attempt mutant diverged on unexpected field: {div:?}"
+      matches!(
+        (div.field, div.model.as_str(), div.rust.as_str()),
+        ("phase", "done", "listed") | ("remainingAttempts", "1", "2")
+      ),
+      "count-foreign-as-attempt mutant mismatch: {div:?}"
     );
   }
 
@@ -687,7 +736,7 @@ fn local_snapshot_store_load_rejects_mutants() {
     assert_eq!(div.action, "attemptNext", "unexpected action for never-relist mutant: {div:?}");
     assert_eq!(
       (div.field, div.model.as_str(), div.rust.as_str()),
-      ("phase", "done", "relisting"),
+      ("relists", "0", "1"),
       "never-relist mutant mismatch: {div:?}"
     );
   }
