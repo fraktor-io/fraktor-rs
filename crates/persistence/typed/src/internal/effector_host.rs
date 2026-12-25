@@ -23,6 +23,7 @@ use core::{any::Any, mem};
 use fraktor_actor_kernel::kernel::{actor::supervision::ActorError, message::Message};
 use fraktor_actor_port::execution_host;
 use fraktor_actor_typed::{
+  adapter::typed::TypedActorContextOps,
   behavior::{Behavior, Behaviors, DeathPactException, ExtensibleBehavior, Signal},
   context::{ActorContext, EffectorScope},
 };
@@ -46,9 +47,9 @@ use crate::{
   internal::{
     ack_replay_batch, cancel_replay, delete_events, delete_snapshots, deliver_config_signal,
     deliver_config_signal_logged, from_snapshot_selection, load_snapshot, recovery_bounds, replay_events,
-    save_snapshot, start_recovery_timer, try_return_recovery_permit, AdmitOutcome, ContinuationBehavior,
-    DroppedCommand, EffectorCell, Input, PersistContinuation, RecoveryTickEvent, SignalGuard, SnapshotAfterPersist,
-    StoredContinuation,
+    return_recovery_permit, save_snapshot, start_recovery_timer, try_return_recovery_permit, AdmitOutcome,
+    ContinuationBehavior, DroppedCommand, EffectorCell, IncarnationReply, Input, PersistContinuation,
+    RecoveryTickEvent, SignalGuard, SnapshotAfterPersist, StoredContinuation,
   },
   signal::{DeletionTarget, EffectorSignal, EventSourcedSignal, SnapshotMetadata},
   EffectorError, EventRejectedError, EventSourcedEffector, JournalFailureError, RecoveryTimedOutError,
@@ -80,7 +81,8 @@ where
   }
 
   fn is_protocol_message(message: &Message) -> bool {
-    message.is::<RecoveryPermitGranted>()
+    message.is::<IncarnationReply>()
+      || message.is::<RecoveryPermitGranted>()
       || message.is::<RecoveryTickEvent>()
       || message.is::<LoadSnapshotResult>()
       || message.is::<LoadSnapshotFailed>()
@@ -100,6 +102,18 @@ where
   /// Handles classic protocol messages sent by `/system/recoveryPermitter`, `/system/<journal>`,
   /// `/system/<snapshotStore>`, and the recovery timeout scheduler.
   fn handle_protocol(&self, ctx: &mut dyn ActorContext<M>, message: &Message) -> Result<Behavior<M>, ActorError> {
+    if let Some(reply) = message.downcast_ref::<IncarnationReply>() {
+      if reply.actor_instance_id != self.cell.setup.writer.instance_id {
+        return Ok(Behaviors::same());
+      }
+      if let Some(result) = self.handle_snapshot_protocol(ctx, &reply.payload) {
+        return result;
+      }
+      if let Some(result) = self.handle_delete_protocol(ctx, &reply.payload) {
+        return result;
+      }
+      return Ok(Behaviors::same());
+    }
     if message.is::<RecoveryPermitGranted>() {
       return Ok(self.on_recovery_permit_granted(ctx));
     }
@@ -112,19 +126,15 @@ where
       }
       return self.on_replay_response(ctx, &batch.response);
     }
-    if let Some(response) = message.downcast_ref::<ReplayResponse>() {
-      return self.on_replay_response(ctx, response);
+    if message.is::<ReplayResponse>() {
+      return Ok(Behaviors::same());
     }
     if let Some(response) = message.downcast_ref::<WriteResponse>() {
       return self.on_write_response(ctx, response);
     }
-    if let Some(result) = self.handle_snapshot_protocol(ctx, message) {
-      return result;
-    }
-    if let Some(result) = self.handle_delete_protocol(ctx, message) {
-      return result;
-    }
-    Ok(Behaviors::unhandled())
+    // Unwrapped snapshot or delete replies carry no incarnation id; ignore them so stale
+    // responses cannot cross restarts.
+    Ok(Behaviors::same())
   }
 
   fn handle_snapshot_protocol(
@@ -176,7 +186,8 @@ where
   /// Phase 1 -> Phase 2 (`RequestingRecoveryPermit.scala:56-57,84-89`).
   fn on_recovery_permit_granted(&self, ctx: &mut dyn ActorContext<M>) -> Behavior<M> {
     if !self.cell.enter_replaying_snapshot() {
-      return Behaviors::unhandled();
+      return_recovery_permit(&self.cell);
+      return Behaviors::same();
     }
     start_recovery_timer(ctx, &self.cell, true);
     load_snapshot(&self.cell);
@@ -302,16 +313,14 @@ where
     ctx: &mut dyn ActorContext<M>,
     repr: &PersistentRepr,
   ) -> Result<Behavior<M>, ActorError> {
+    self.cell.mark_replayed_message(repr.sequence_nr);
     let mut decoded = Err(ActorError::message("event adapter did not run"));
     let caught = execution_host().catch(&mut || {
       decoded = self.cell.setup.config.adapter.adapt_from_journal(&repr.payload, &repr.manifest);
     });
     let events = match caught.map_err(ActorError::from_panic_payload).and(decoded) {
       | Ok(events) => events,
-      | Err(cause) => {
-        self.cell.set_seq_nr(repr.sequence_nr);
-        return self.fail_event_recovery(ctx, cause);
-      },
+      | Err(cause) => return self.fail_event_recovery(ctx, cause),
     };
     for event in events {
       self.cell.record_replayed_event(repr.sequence_nr);
@@ -481,8 +490,10 @@ where
     ctx: &mut dyn ActorContext<M>,
     metadata: &KernelSnapshotMetadata,
   ) -> Result<Behavior<M>, ActorError> {
-    let Some((reason, events, continuation)) = self.cell.finish_storing_snapshot() else {
-      return Ok(Behaviors::unhandled());
+    let Some((reason, events, continuation)) =
+      self.cell.finish_storing_snapshot(&metadata.persistence_id, metadata.sequence_nr)
+    else {
+      return Ok(Behaviors::same());
     };
     if reason == SnapshotAfterPersist::SnapshotWithRetention {
       self.drive_retention_after_snapshot_save(metadata.sequence_nr);
@@ -490,8 +501,7 @@ where
     let typed_meta =
       SnapshotMetadata::new(metadata.persistence_id.clone(), metadata.sequence_nr, metadata.timestamp_millis);
     let signal = EffectorSignal::Persistence(EventSourcedSignal::SnapshotCompleted(typed_meta));
-    deliver_config_signal(ctx, &self.cell, &signal, false)?;
-    self.finish_persist(ctx, events, continuation)
+    self.finish_snapshot_store(ctx, signal, events, continuation)
   }
 
   /// Phase 4c (`Running.scala:945-981`).
@@ -501,8 +511,10 @@ where
     metadata: &KernelSnapshotMetadata,
     cause: &ActorError,
   ) -> Result<Behavior<M>, ActorError> {
-    let Some((reason, events, continuation)) = self.cell.finish_storing_snapshot() else {
-      return Ok(Behaviors::unhandled());
+    let Some((reason, events, continuation)) =
+      self.cell.finish_storing_snapshot(&metadata.persistence_id, metadata.sequence_nr)
+    else {
+      return Ok(Behaviors::same());
     };
     if reason == SnapshotAfterPersist::SnapshotWithRetention {
       self.cell.set_retention_in_progress(false);
@@ -511,8 +523,21 @@ where
       SnapshotMetadata::new(metadata.persistence_id.clone(), metadata.sequence_nr, metadata.timestamp_millis);
     let signal =
       EffectorSignal::Persistence(EventSourcedSignal::SnapshotFailed { metadata: typed_meta, cause: cause.clone() });
-    deliver_config_signal(ctx, &self.cell, &signal, false)?;
-    self.finish_persist(ctx, events, continuation)
+    self.finish_snapshot_store(ctx, signal, events, continuation)
+  }
+
+  /// Delivers the snapshot lifecycle signal and always completes the post-persist continuation
+  /// and internal stash drain even if the signal handler fails.
+  fn finish_snapshot_store(
+    &self,
+    ctx: &mut dyn ActorContext<M>,
+    signal: EffectorSignal,
+    events: Vec<E>,
+    continuation: Option<PersistContinuation<E, M>>,
+  ) -> Result<Behavior<M>, ActorError> {
+    let signal_result = deliver_config_signal(ctx, &self.cell, &signal, false);
+    let persist_result = self.finish_persist(ctx, events, continuation);
+    signal_result.and(persist_result)
   }
 
   fn drive_retention_after_snapshot_save(&self, snapshot_seq_nr: u64) {
@@ -742,7 +767,7 @@ where
     let mut scope = scope.unwrap_or_default();
     self.cell.add_unstashes(scope.take_unstashes());
     match outcome {
-      | Err(error) if !self.cell.is_running() && !self.cell.has_failed() => {
+      | Err(error) if (!self.cell.is_running() || !self.cell.has_state()) && !self.cell.has_failed() => {
         let clear_stash = self.cell.setup.config.on_persist_failure.is_none();
         self.fail(ctx, error, clear_stash)
       },
@@ -942,6 +967,7 @@ where
     if was_replaying {
       cancel_replay(&self.cell);
     }
+    ctx.to_classic(|classic| classic.stop(&self.cell.setup.reply_forwarder));
     try_return_recovery_permit(&self.cell);
     let clear_stash = matches!(signal, Signal::PostStop);
     self.cell.fail(clear_stash);

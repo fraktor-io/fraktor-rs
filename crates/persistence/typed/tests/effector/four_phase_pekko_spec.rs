@@ -61,7 +61,7 @@ const JOURNAL_ID: &str = "pekko.test.journal";
 const SNAPSHOT_ID: &str = "pekko.test.snapshot";
 
 #[derive(Clone, Copy, Debug)]
-enum OpReply {
+pub(super) enum OpReply {
   Ok,
   Fail,
   Reject,
@@ -74,13 +74,13 @@ struct GateSlot {
 }
 
 #[derive(Clone, Default)]
-struct OpGate {
+pub(super) struct OpGate {
   hold: Arc<Mutex<bool>>,
   queue: Arc<Mutex<VecDeque<Arc<Mutex<GateSlot>>>>>,
 }
 
 impl OpGate {
-  fn set_hold(&self, hold: bool) {
+  pub(super) fn set_hold(&self, hold: bool) {
     *self.hold.lock().expect("hold") = hold;
   }
 
@@ -88,11 +88,11 @@ impl OpGate {
     *self.hold.lock().expect("hold")
   }
 
-  fn pending(&self) -> usize {
+  pub(super) fn pending(&self) -> usize {
     self.queue.lock().expect("queue").len()
   }
 
-  fn release(&self, reply: OpReply) {
+  pub(super) fn release(&self, reply: OpReply) {
     let slot = self.queue.lock().expect("queue").pop_front().expect("a gated operation is waiting");
     let waker = {
       let mut slot = slot.lock().expect("slot");
@@ -131,12 +131,12 @@ impl OpGate {
 }
 
 #[derive(Clone, Default)]
-struct MemJournal {
-  rows: Arc<Mutex<Vec<JournalRecord>>>,
+pub(super) struct MemJournal {
+  pub(super) rows: Arc<Mutex<Vec<JournalRecord>>>,
   deleted_events_to: Arc<Mutex<Vec<u64>>>,
-  read_gate: OpGate,
-  write_gate: OpGate,
-  replay_gate: OpGate,
+  pub(super) read_gate: OpGate,
+  pub(super) write_gate: OpGate,
+  pub(super) replay_gate: OpGate,
 }
 
 impl MemJournal {
@@ -214,16 +214,16 @@ impl JournalPort for MemJournal {
 }
 
 #[derive(Clone, Default)]
-struct MemSnapshotStore {
-  snapshots: Arc<Mutex<Vec<SnapshotRecord>>>,
+pub(super) struct MemSnapshotStore {
+  pub(super) snapshots: Arc<Mutex<Vec<SnapshotRecord>>>,
   deleted_criteria: Arc<Mutex<Vec<SnapshotSelection>>>,
-  load_gate: OpGate,
-  save_gate: OpGate,
+  pub(super) load_gate: OpGate,
+  pub(super) save_gate: OpGate,
   delete_gate: OpGate,
 }
 
 impl MemSnapshotStore {
-  fn snapshots(&self) -> Vec<SnapshotRecord> {
+  pub(super) fn snapshots(&self) -> Vec<SnapshotRecord> {
     self.snapshots.lock().expect("snaps").clone()
   }
 
@@ -312,7 +312,7 @@ impl SnapshotStorePort for MemSnapshotStore {
   }
 }
 
-struct CsvStateAdapter;
+pub(super) struct CsvStateAdapter;
 
 impl SnapshotAdapter<State> for CsvStateAdapter {
   fn adapt_to_journal(&self, state: &State) -> Message {
@@ -335,13 +335,13 @@ impl SnapshotAdapter<State> for CsvStateAdapter {
 }
 
 #[derive(Clone, Debug)]
-enum Cmd {
+pub(super) enum Cmd {
   Add(u64),
   Read(Arc<Mutex<Vec<u64>>>),
   SeqNr(Arc<Mutex<u64>>),
 }
 
-fn build_kit(
+pub(super) fn build_kit(
   name: &str,
   journal: &MemJournal,
   snapshot_store: &MemSnapshotStore,
@@ -372,7 +372,7 @@ fn build_kit(
   test_kit_with_setup(name, setup.with_setup(persistence))
 }
 
-fn base_config(pid: &str) -> EventSourcedEffectorConfig<State, Event> {
+pub(super) fn base_config(pid: &str) -> EventSourcedEffectorConfig<State, Event> {
   EventSourcedEffectorConfig::new(
     pid,
     || State(Vec::new(), PhantomData),
@@ -385,7 +385,10 @@ fn base_config(pid: &str) -> EventSourcedEffectorConfig<State, Event> {
   .with_snapshot_adapter(CsvStateAdapter)
 }
 
-fn simple_behavior(config: EventSourcedEffectorConfig<State, Event>, log: Arc<Mutex<Vec<String>>>) -> Behavior<Cmd> {
+pub(super) fn simple_behavior(
+  config: EventSourcedEffectorConfig<State, Event>,
+  log: Arc<Mutex<Vec<String>>>,
+) -> Behavior<Cmd> {
   EventSourcedEffector::behavior(config, move |_, state: &State, effector| {
     log.lock().expect("log").push(format!("recovered:{:?}", state.0));
     let log = Arc::clone(&log);
@@ -409,7 +412,7 @@ fn simple_behavior(config: EventSourcedEffectorConfig<State, Event>, log: Arc<Mu
   })
 }
 
-fn seed_events(kit: &TestKit, pid: &str, values: &[u64]) {
+pub(super) fn seed_events(kit: &TestKit, pid: &str, values: &[u64]) {
   let cfg = base_config(pid).with_recovery(Recovery::None);
   let seeder = kit.spawn(simple_behavior(cfg, Arc::new(Mutex::new(Vec::new()))));
   run_until_idle(kit);

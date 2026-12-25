@@ -24,6 +24,7 @@ use fraktor_actor_kernel::kernel::{
   message::Message,
   sync::Arc as KernelArc,
 };
+use fraktor_actor_port::execution_host;
 use fraktor_actor_typed::{adapter::typed::TypedActorContextOps, context::ActorContext};
 use fraktor_persistence_domain::event_sourcing::{Recovery, SnapshotSelectionCriteria};
 use fraktor_persistence_kernel::{
@@ -69,11 +70,16 @@ pub(crate) fn request_recovery_permit<S, E, M: 'static>(cell: &EffectorCell<S, E
   cell.setup.recovery_permitter.tell(RequestRecoveryPermit, cell.setup.self_classic.clone());
 }
 
+/// Returns a recovery permit to `/system/recoveryPermitter` (`ExternalInteractions.scala:157-163`).
+pub(crate) fn return_recovery_permit<S, E, M: 'static>(cell: &EffectorCell<S, E, M>) {
+  cell.setup.recovery_permitter.tell(ReturnRecoveryPermit, cell.setup.self_classic.clone());
+}
+
 /// Returns the held recovery permit to `/system/recoveryPermitter`, if currently held
 /// (`ExternalInteractions.scala:157-163`).
 pub(crate) fn try_return_recovery_permit<S, E, M: 'static>(cell: &EffectorCell<S, E, M>) {
   if cell.take_holding_permit() {
-    cell.setup.recovery_permitter.tell(ReturnRecoveryPermit, cell.setup.self_classic.clone());
+    return_recovery_permit(cell);
   }
 }
 
@@ -82,7 +88,7 @@ pub(crate) fn load_snapshot<S, E, M: 'static>(cell: &EffectorCell<S, E, M>) {
   let (criteria, to_sequence_nr, _) = recovery_bounds(cell.setup.config.persistence.recovery);
   let request =
     LoadSnapshot { persistence_id: cell.setup.config.persistence.persistence_id.clone(), criteria, to_sequence_nr };
-  cell.setup.snapshot_store.tell(request, cell.setup.self_classic.clone());
+  cell.setup.snapshot_store.tell(request, cell.setup.reply_forwarder.clone());
 }
 
 /// Sends `ReplayControl::WithBatching` followed by `ReplayMessages` to `/system/<journal>`
@@ -126,14 +132,21 @@ pub(crate) fn save_snapshot<S: 'static, E, M: 'static>(cell: &EffectorCell<S, E,
   }
   let state_guard = cell.borrow_state();
   let state = state_guard.as_ref().ok_or(EffectorError::NotReady)?;
-  let snapshot = cell.setup.config.snapshot_adapter.adapt_to_journal(state);
+  let mut snapshot = None;
+  let mut timestamp_millis = 0;
+  let caught = execution_host().catch(&mut || {
+    snapshot = Some(cell.setup.config.snapshot_adapter.adapt_to_journal(state));
+    timestamp_millis = (cell.setup.config.clock)();
+  });
   drop(state_guard);
+  caught.map_err(ActorError::from_panic_payload)?;
+  let snapshot = snapshot.ok_or_else(|| ActorError::message("snapshot adapter did not run"))?;
   let metadata = SnapshotMetadata {
     persistence_id: cell.setup.config.persistence.persistence_id.clone(),
     sequence_nr: cell.seq_nr(),
-    timestamp_millis: 0,
+    timestamp_millis,
   };
-  cell.setup.snapshot_store.tell(SaveSnapshot { metadata, snapshot }, cell.setup.self_classic.clone());
+  cell.setup.snapshot_store.tell(SaveSnapshot { metadata, snapshot }, cell.setup.reply_forwarder.clone());
   Ok(())
 }
 
@@ -142,13 +155,13 @@ pub(crate) fn delete_events<S, E, M: 'static>(cell: &EffectorCell<S, E, M>, to_s
   if to_sequence_nr == 0 {
     return;
   }
-  let self_classic = cell.setup.self_classic.clone();
+  let reply_to = cell.setup.reply_forwarder.clone();
   let request = DeleteMessagesTo {
     persistence_id: cell.setup.config.persistence.persistence_id.clone(),
     to_sequence_nr,
-    persistent_actor: self_classic.clone(),
+    persistent_actor: reply_to.clone(),
   };
-  cell.setup.journal.tell(request, self_classic);
+  cell.setup.journal.tell(request, reply_to);
 }
 
 /// Sends `DeleteSnapshots` up to `to_sequence_nr` to `/system/<snapshotStore>`
@@ -164,7 +177,7 @@ pub(crate) fn delete_snapshots<S, E, M: 'static>(cell: &EffectorCell<S, E, M>, t
     max_timestamp_millis: u64::MAX,
   };
   let request = DeleteSnapshots { persistence_id: cell.setup.config.persistence.persistence_id.clone(), criteria };
-  cell.setup.snapshot_store.tell(request, cell.setup.self_classic.clone());
+  cell.setup.snapshot_store.tell(request, cell.setup.reply_forwarder.clone());
 }
 
 /// Starts either the single-shot snapshot load timer (`snapshot == true`) or the repeating event
@@ -203,25 +216,34 @@ pub(crate) fn apply_and_build_reprs<S, E: 'static, M: 'static>(
   cell: &EffectorCell<S, E, M>,
   events: &[E],
 ) -> Result<(u64, SnapshotAfterPersist, Vec<PersistentRepr>), ActorError> {
-  let mut state = cell.take_state().ok_or(EffectorError::NotReady)?;
+  let config = &cell.setup.config;
+  let mut encoded = Vec::with_capacity(events.len());
+  for event in events {
+    let payload = config.adapter.adapt_to_journal(event);
+    let manifest = config.adapter.manifest(event);
+    let timestamp_millis = (config.clock)();
+    encoded.push((payload, manifest, timestamp_millis));
+  }
+  let mut state_guard = cell.borrow_state();
+  if state_guard.as_ref().is_none() {
+    return Err(EffectorError::NotReady.into());
+  }
   let mut seq_nr = cell.seq_nr();
   let mut should_snapshot = SnapshotAfterPersist::NoSnapshot;
   let mut reprs = Vec::with_capacity(events.len());
-  let config = &cell.setup.config;
-  for event in events {
+  for (event, (payload, manifest, timestamp_millis)) in events.iter().zip(encoded) {
     seq_nr = seq_nr.saturating_add(1);
-    state = (config.apply_event)(state, event);
+    state_guard.update(|state| (config.apply_event)(state, event))?;
+    let state = state_guard.as_ref().ok_or(EffectorError::NotReady)?;
     if should_snapshot == SnapshotAfterPersist::NoSnapshot {
-      should_snapshot = cell.setup.should_snapshot(&state, event, seq_nr);
+      should_snapshot = cell.setup.should_snapshot(state, event, seq_nr);
     }
-    let tags = (config.tagger)(&state, event);
-    let payload = config.adapter.adapt_to_journal(event);
-    let manifest = config.adapter.manifest(event);
+    let tags = (config.tagger)(state, event);
     reprs.push(PersistentRepr {
       persistence_id: config.persistence.persistence_id.clone(),
       sequence_nr: seq_nr,
       writer_uuid: cell.setup.writer.writer_uuid.clone(),
-      timestamp_millis: (config.clock)(),
+      timestamp_millis,
       manifest,
       tags,
       deleted: false,
@@ -229,6 +251,6 @@ pub(crate) fn apply_and_build_reprs<S, E: 'static, M: 'static>(
       sender: None,
     });
   }
-  cell.put_state(state);
+  drop(state_guard);
   Ok((seq_nr, should_snapshot, reprs))
 }

@@ -60,6 +60,8 @@ pub(crate) enum EffectorPhaseState<E, M: 'static> {
   },
   /// Phase 4c: waiting for `/system/<snapshotStore>` to reply to `SaveSnapshot`.
   StoringSnapshot {
+    /// Sequence number of the in-flight snapshot save request.
+    expected_seq_nr: u64,
     /// Why this snapshot was triggered (`SnapshotWithRetention` vs `SnapshotWithoutRetention`).
     snapshot_reason: SnapshotAfterPersist,
     /// Events for the deferred post-persist continuation (empty for post-recovery snapshots).
