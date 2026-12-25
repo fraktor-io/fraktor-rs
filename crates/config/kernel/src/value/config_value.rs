@@ -117,22 +117,8 @@ impl ConfigValue {
         | _ => self.clone(),
       },
       | MergeDecision::DelayMerge => delay_merge(self.clone(), fallback.clone()),
-      | MergeDecision::CloseWinner => {
-        let closed = self.with_ignores_fallbacks();
-        if !self.is_resolved() {
-          delay_merge(closed, fallback.clone())
-        } else {
-          closed
-        }
-      },
-      | MergeDecision::KeepWinner => {
-        if !self.is_resolved() {
-          delay_merge(self.clone(), fallback.clone())
-        } else {
-          self.clone()
-        }
-      },
-      | MergeDecision::KeepAbsent => self.clone(),
+      | MergeDecision::CloseWinner => self.with_ignores_fallbacks(),
+      | MergeDecision::KeepWinner | MergeDecision::KeepAbsent => self.clone(),
       | MergeDecision::TakeFallback => fallback.clone(),
     }
   }

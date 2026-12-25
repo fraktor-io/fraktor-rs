@@ -35,6 +35,15 @@ enum ExtractOutcome {
   HiddenByNonObject,
 }
 
+/// What a self-reference may read while a layer of the merge stack at some path is evaluated.
+#[derive(Debug, Clone)]
+enum SelfRefWindow {
+  /// The layer is a substitution or a concatenation, so a self-reference reads the layers below it.
+  Below(Vec<ConfigValue>),
+  /// The layer is an array or an object. It never looks backward, so a self-reference is a cycle.
+  Container,
+}
+
 pub(crate) fn resolve_object(root: &ConfigObject, options: ResolveOptions) -> Result<ConfigObject, ConfigError> {
   let mut resolver = Resolver {
     root,
@@ -45,6 +54,7 @@ pub(crate) fn resolve_object(root: &ConfigObject, options: ResolveOptions) -> Re
     id_paths: Vec::new(),
     memo: BTreeMap::new(),
     self_ref_windows: Vec::new(),
+    container_floor: 0,
     cycle_broken: false,
   };
   let mut prefix = Vec::new();
@@ -59,7 +69,11 @@ struct Resolver<'a> {
   path_ids: BTreeMap<ConfigPath, u32>,
   id_paths: Vec<ConfigPath>,
   memo: BTreeMap<ConfigPath, ResolvedSlot>,
-  self_ref_windows: Vec<(ConfigPath, Vec<ConfigValue>)>,
+  self_ref_windows: Vec<(ConfigPath, SelfRefWindow)>,
+  /// Number of windows that were active when the innermost array or object was entered. A child path
+  /// such as `${a.b}` looks backward only in the later windows, whose definition it is a direct part
+  /// of. In the earlier ones it looks forward, and backward only to break a cycle.
+  container_floor: usize,
   cycle_broken: bool,
 }
 
@@ -98,13 +112,21 @@ impl Resolver<'_> {
     prefix: &mut Vec<String>,
     use_memo: bool,
   ) -> Result<ResolvedSlot, ConfigError> {
-    match value {
+    self.in_container(|resolver| match value {
       | ConfigValue::Object(child) => {
-        let resolved_child = self.resolve_entries(child, prefix, use_memo)?;
+        let resolved_child = resolver.resolve_entries(child, prefix, use_memo)?;
         Ok(ResolvedSlot::Value(ConfigValue::Object(resolved_child)))
       },
-      | _ => self.resolve_field(path, value, use_memo),
-    }
+      | _ => resolver.resolve_field(path, value, use_memo),
+    })
+  }
+
+  /// Runs `resolve` on the content of an array or an object.
+  fn in_container<T>(&mut self, resolve: impl FnOnce(&mut Self) -> T) -> T {
+    let outer = mem::replace(&mut self.container_floor, self.self_ref_windows.len());
+    let result = resolve(self);
+    self.container_floor = outer;
+    result
   }
 
   fn resolve_field(
@@ -160,7 +182,8 @@ impl Resolver<'_> {
   ) -> Result<ResolvedSlot, ConfigError> {
     let mut out = Vec::with_capacity(items.len());
     for item in items {
-      if let ResolvedSlot::Value(v) = self.eval_value(current_path, item, false)? {
+      let slot = self.in_container(|resolver| resolver.eval_value(current_path, item, false))?;
+      if let ResolvedSlot::Value(v) = slot {
         out.push(v);
       }
     }
@@ -185,8 +208,14 @@ impl Resolver<'_> {
     optional: bool,
     origin: &Origin,
   ) -> Result<ResolvedSlot, ConfigError> {
-    if let Some(below) = self.exact_window_for(target_path) {
-      return self.eval_exact_windowed_substitution(target_path, &below, optional, origin);
+    match self.exact_window_for(target_path).cloned() {
+      | Some(SelfRefWindow::Below(below)) => {
+        return self.eval_exact_windowed_substitution(target_path, &below, optional, origin);
+      },
+      | Some(SelfRefWindow::Container) => {
+        return self.eval_exact_windowed_substitution(target_path, &[], optional, origin);
+      },
+      | None => {},
     }
     let allow_memo = self.self_ref_windows.is_empty();
     if allow_memo {
@@ -194,11 +223,7 @@ impl Resolver<'_> {
         return self.finish_substitution(cached, target_path, optional, origin);
       }
     }
-    let raw_target = match self.lookup_raw_target(target_path, origin) {
-      | Ok(Some(val)) => Some(val),
-      | Ok(None) | Err(ConfigError::Cycle { .. }) => self.lookup_in_prefix_window(target_path, origin)?,
-      | Err(err) => return Err(err),
-    };
+    let (raw_target, from_window) = self.lookup_target(target_path, origin)?;
     let tree_present = raw_target.is_some();
     match ResolveVerdict::decide(optional, tree_present, false, false) {
       | ResolveVerdict::OmitOptional => Ok(ResolvedSlot::Omitted),
@@ -223,7 +248,11 @@ impl Resolver<'_> {
           },
         }
         let prev_cycle_broken = mem::replace(&mut self.cycle_broken, false);
-        let result = self.eval_value(target_path, &raw_val, allow_memo);
+        let result = if from_window {
+          self.in_container(|resolver| resolver.eval_value(target_path, &raw_val, allow_memo))
+        } else {
+          self.eval_value(target_path, &raw_val, allow_memo)
+        };
         let broke_here = self.cycle_broken;
         self.cycle_broken = prev_cycle_broken || broke_here;
         let popped = self.visit_stack.pop();
@@ -245,18 +274,61 @@ impl Resolver<'_> {
     }
   }
 
-  fn exact_window_for(&self, target_path: &ConfigPath) -> Option<Vec<ConfigValue>> {
-    self.self_ref_windows.iter().rev().find(|(win_path, _)| win_path == target_path).map(|(_, below)| below.clone())
-  }
-
-  fn lookup_in_prefix_window(
+  /// Returns the unresolved value at `target_path`, and whether it comes from a layer below a
+  /// definition that is being evaluated. A path that is merely absent or hidden in the merged value
+  /// is not looked up in the lower layers again.
+  fn lookup_target(
     &mut self,
     target_path: &ConfigPath,
     origin: &Origin,
+  ) -> Result<(Option<ConfigValue>, bool), ConfigError> {
+    if let Some(below) = self.lookup_below_definition(target_path, origin, &mut Vec::new())? {
+      return Ok((Some(below), true));
+    }
+    match self.lookup_raw_target(target_path, origin) {
+      | Ok(found) => Ok((found, false)),
+      | Err(ConfigError::Cycle { .. }) => {
+        Ok((self.lookup_in_prefix_window(target_path, 0, origin, &mut Vec::new())?, true))
+      },
+      | Err(err) => Err(err),
+    }
+  }
+
+  fn exact_window_for(&self, target_path: &ConfigPath) -> Option<&SelfRefWindow> {
+    self.self_ref_windows.iter().rev().find(|(win_path, _)| win_path == target_path).map(|(_, window)| window)
+  }
+
+  fn layers_below(&self, target_path: &ConfigPath) -> Option<Vec<ConfigValue>> {
+    match self.exact_window_for(target_path) {
+      | Some(SelfRefWindow::Below(below)) => Some(below.clone()),
+      | Some(SelfRefWindow::Container) | None => None,
+    }
+  }
+
+  /// Looks up a child path such as `${a.b}` below the definition of `a` that the substitution is a
+  /// direct part of.
+  fn lookup_below_definition(
+    &mut self,
+    target_path: &ConfigPath,
+    origin: &Origin,
+    seen_subs: &mut Vec<ConfigPath>,
   ) -> Result<Option<ConfigValue>, ConfigError> {
-    let Some((win_path, below)) = self
+    self.lookup_in_prefix_window(target_path, self.container_floor, origin, seen_subs)
+  }
+
+  /// Looks up `target_path` in the innermost window of one of its parents, leaving out the
+  /// outermost `skipped` windows.
+  fn lookup_in_prefix_window(
+    &mut self,
+    target_path: &ConfigPath,
+    skipped: usize,
+    origin: &Origin,
+    seen_subs: &mut Vec<ConfigPath>,
+  ) -> Result<Option<ConfigValue>, ConfigError> {
+    let Some((win_path, SelfRefWindow::Below(below))) = self
       .self_ref_windows
       .iter()
+      .skip(skipped)
       .rev()
       .find(|(win_path, _)| target_path.len() > win_path.len() && target_path.starts_with(win_path))
       .cloned()
@@ -264,8 +336,7 @@ impl Resolver<'_> {
       return Ok(None);
     };
     let rem = &target_path.segments()[win_path.len()..];
-    let mut seen_subs = Vec::new();
-    match self.extract_from_layers(Some(&win_path), &below, rem, origin, &mut seen_subs)? {
+    match self.extract_from_layers(Some(&win_path), &below, rem, origin, seen_subs)? {
       | ExtractOutcome::Found(val) => Ok(Some(val)),
       | ExtractOutcome::MissingInObject | ExtractOutcome::HiddenByNonObject => Ok(None),
     }
@@ -343,7 +414,7 @@ impl Resolver<'_> {
     origin: &Origin,
     seen_subs: &mut Vec<ConfigPath>,
   ) -> Result<Option<ConfigValue>, ConfigError> {
-    if let Some(below) = self.exact_window_for(target_path) {
+    if let Some(below) = self.layers_below(target_path) {
       return Ok(if below.is_empty() {
         None
       } else {
@@ -390,7 +461,7 @@ impl Resolver<'_> {
             },
             | None => None,
           };
-          self.extract_path(next_path.as_ref(), child, &segs[1..], origin, seen_subs)
+          self.in_container(|resolver| resolver.extract_path(next_path.as_ref(), child, &segs[1..], origin, seen_subs))
         },
         | None => {
           if obj.value_kind() == ValueKind::ClosedObject {
@@ -432,7 +503,8 @@ impl Resolver<'_> {
           return Err(ConfigError::ExpansionExceeded { limit: self.options.max_depth() as u64 });
         }
         let window = StackWindow::below(layers.len(), index);
-        self.self_ref_windows.push((path.clone(), layers[window.start()..window.end()].to_vec()));
+        let below = SelfRefWindow::Below(layers[window.start()..window.end()].to_vec());
+        self.self_ref_windows.push((path.clone(), below));
         true
       } else {
         false
@@ -476,7 +548,10 @@ impl Resolver<'_> {
     origin: &Origin,
     seen_subs: &mut Vec<ConfigPath>,
   ) -> Result<ExtractOutcome, ConfigError> {
-    let in_window = self.exact_window_for(sub_path).is_some();
+    if let Some(raw_sub) = self.lookup_below_definition(sub_path, sub_origin, seen_subs)? {
+      return self.in_container(|resolver| resolver.extract_from_target(sub_path, raw_sub, segs, origin, seen_subs));
+    }
+    let in_window = self.layers_below(sub_path).is_some();
     if !in_window && seen_subs.contains(sub_path) {
       if sub_opt {
         return Ok(ExtractOutcome::MissingInObject);
@@ -507,18 +582,27 @@ impl Resolver<'_> {
           Err(ConfigError::UnresolvedSubstitution { origin: sub_origin.clone(), path: sub_path.render() })
         }
       },
-      | Some(raw_sub) => {
-        let reopened = match raw_sub {
-          | ConfigValue::Object(obj) => ConfigValue::Object(obj.reopened()),
-          | other => other,
-        };
-        seen_subs.push(sub_path.clone());
-        let outcome = self.extract_path(Some(sub_path), &reopened, segs, origin, seen_subs);
-        let popped = seen_subs.pop();
-        debug_assert_eq!(popped.as_ref(), Some(sub_path));
-        outcome
-      },
+      | Some(raw_sub) => self.extract_from_target(sub_path, raw_sub, segs, origin, seen_subs),
     }
+  }
+
+  fn extract_from_target(
+    &mut self,
+    sub_path: &ConfigPath,
+    raw_sub: ConfigValue,
+    segs: &[String],
+    origin: &Origin,
+    seen_subs: &mut Vec<ConfigPath>,
+  ) -> Result<ExtractOutcome, ConfigError> {
+    let reopened = match raw_sub {
+      | ConfigValue::Object(obj) => ConfigValue::Object(obj.reopened()),
+      | other => other,
+    };
+    seen_subs.push(sub_path.clone());
+    let outcome = self.extract_path(Some(sub_path), &reopened, segs, origin, seen_subs);
+    let popped = seen_subs.pop();
+    debug_assert_eq!(popped.as_ref(), Some(sub_path));
+    outcome
   }
 
   fn eval_concat(
@@ -664,24 +748,18 @@ impl Resolver<'_> {
     below: Vec<ConfigValue>,
     shadow_mask: Option<&ConfigValue>,
   ) -> Result<ResolvedSlot, ConfigError> {
-    let is_open_object = matches!(layer, ConfigValue::Object(o) if o.value_kind() == ValueKind::Object);
-    if is_open_object {
-      return match (layer, shadow_mask) {
-        | (ConfigValue::Object(layer_obj), Some(ConfigValue::Object(mask_obj))) => {
-          let mut prefix = current_path.segments().to_vec();
-          self
-            .resolve_entries_masked(layer_obj, mask_obj, &mut prefix)
-            .map(|obj| ResolvedSlot::Value(ConfigValue::Object(obj)))
-        },
-        | _ => self.eval_value(current_path, layer, false),
-      };
+    let is_container = matches!(layer, ConfigValue::List(..) | ConfigValue::Object(_));
+    if is_container && self.exact_window_for(current_path).is_none() {
+      // The path of this layer is an active node, so a self-reference inside it is found as a cycle.
+      return self.eval_layer_value(current_path, layer, shadow_mask);
     }
     if self.self_ref_windows.len() >= self.options.max_depth() {
       return Err(ConfigError::ExpansionExceeded { limit: self.options.max_depth() as u64 });
     }
-    let has_below = !below.is_empty();
-    self.self_ref_windows.push((current_path.clone(), below));
-    let saved_stack = if has_below {
+    let restarts_visits = !is_container && !below.is_empty();
+    let window = if is_container { SelfRefWindow::Container } else { SelfRefWindow::Below(below) };
+    self.self_ref_windows.push((current_path.clone(), window));
+    let saved_stack = if restarts_visits {
       // The layers below may visit the active nodes again, so cycle detection starts anew. The
       // suspended nodes still count toward the depth.
       let remaining = self.visit_stack.capacity().saturating_sub(self.visit_stack.len());
@@ -689,7 +767,21 @@ impl Resolver<'_> {
     } else {
       None
     };
-    let result = match (layer, shadow_mask) {
+    let result = self.eval_layer_value(current_path, layer, shadow_mask);
+    if let Some(prev) = saved_stack {
+      self.visit_stack = prev;
+    }
+    self.self_ref_windows.pop();
+    result
+  }
+
+  fn eval_layer_value(
+    &mut self,
+    current_path: &ConfigPath,
+    layer: &ConfigValue,
+    shadow_mask: Option<&ConfigValue>,
+  ) -> Result<ResolvedSlot, ConfigError> {
+    match (layer, shadow_mask) {
       | (ConfigValue::Object(layer_obj), Some(ConfigValue::Object(mask_obj))) => {
         let mut prefix = current_path.segments().to_vec();
         self
@@ -697,12 +789,7 @@ impl Resolver<'_> {
           .map(|obj| ResolvedSlot::Value(ConfigValue::Object(obj)))
       },
       | _ => self.eval_value(current_path, layer, false),
-    };
-    if let Some(prev) = saved_stack {
-      self.visit_stack = prev;
     }
-    self.self_ref_windows.pop();
-    result
   }
 
   fn resolve_entries_masked(

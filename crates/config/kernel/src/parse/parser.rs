@@ -475,27 +475,12 @@ fn is_unresolved_parsed(value: &ParsedValue) -> bool {
   matches!(value, ParsedValue::Scalar(ConfigValue::Unresolved(_)))
 }
 
-fn contains_unresolved_parsed(value: &ParsedValue) -> bool {
-  let mut stack = vec![value];
-  while let Some(cur) = stack.pop() {
-    match cur {
-      | ParsedValue::Scalar(ConfigValue::Unresolved(_)) => return true,
-      | ParsedValue::Scalar(_) => {},
-      | ParsedValue::List(items, _) => stack.extend(items.iter()),
-      | ParsedValue::Object(obj) => stack.extend(obj.entries.values()),
-    }
-  }
-  false
-}
-
 fn try_merge_pair(
   entries: &mut BTreeMap<String, ParsedValue>,
   key: String,
   incoming: ParsedValue,
 ) -> Option<(String, ParsedObject, ParsedObject)> {
-  if is_unresolved_parsed(&incoming)
-    || (matches!(incoming, ParsedValue::List(..)) && contains_unresolved_parsed(&incoming))
-  {
+  if is_unresolved_parsed(&incoming) {
     let combined = match entries.remove(&key) {
       | Some(existing) => ParsedValue::Scalar(delay_merge(materialize_value(incoming), materialize_value(existing))),
       | None => incoming,
@@ -513,14 +498,8 @@ fn try_merge_pair(
       None
     },
     | Some(ParsedValue::Object(ext_obj)) if !inc_obj.replaced => Some((key, ext_obj, inc_obj)),
-    | Some(existing @ ParsedValue::Object(_)) => {
-      let inc_val = ParsedValue::Object(inc_obj);
-      let combined = if contains_unresolved_parsed(&inc_val) {
-        ParsedValue::Scalar(delay_merge(materialize_value(inc_val), materialize_value(existing)))
-      } else {
-        inc_val
-      };
-      entries.insert(key, combined);
+    | Some(ParsedValue::Object(_)) => {
+      entries.insert(key, ParsedValue::Object(inc_obj));
       None
     },
     | Some(existing @ ParsedValue::Scalar(ConfigValue::Unresolved(_))) if !inc_obj.replaced => {
@@ -528,15 +507,9 @@ fn try_merge_pair(
       entries.insert(key, ParsedValue::Scalar(combined));
       None
     },
-    | Some(existing) => {
+    | Some(_) => {
       inc_obj.replaced = true;
-      let inc_val = ParsedValue::Object(inc_obj);
-      let combined = if contains_unresolved_parsed(&inc_val) {
-        ParsedValue::Scalar(delay_merge(materialize_value(inc_val), materialize_value(existing)))
-      } else {
-        inc_val
-      };
-      entries.insert(key, combined);
+      entries.insert(key, ParsedValue::Object(inc_obj));
       None
     },
   }

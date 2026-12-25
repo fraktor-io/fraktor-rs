@@ -13,6 +13,13 @@ fn resolve_err(hocon: &str) -> ConfigError {
   Config::parse_str(hocon).expect("parse").resolve().expect_err("expected resolve error")
 }
 
+/// The two layers as duplicate definitions of one document, and as a programmatic fallback merge.
+fn parsed_and_merged(prior: &str, definition: &str) -> [Config; 2] {
+  let document = Config::parse_str(&format!("{prior}\n{definition}")).expect("parse");
+  let fallback = Config::parse_str(prior).expect("parse prior");
+  [document, Config::parse_str(definition).expect("parse definition").with_fallback(&fallback)]
+}
+
 // ConfigSubstitutionTest (3): substSelfReference, substSelfReferenceUndefined,
 // substSelfReferenceOptional.
 #[test]
@@ -69,11 +76,30 @@ fn self_reference_along_nested_paths() {
   assert_eq!(complex.get_int("a.b.d").unwrap(), 2);
   assert_eq!(complex.get_int("a.b.e").unwrap(), 3);
 
+  // substSelfReferenceAlongPathMoreComplex: a substitution that is the definition itself reads the
+  // layers below, also along a path that a later layer overrides (HOCON.md, `foo : ${foo.a}`).
+  let overridden = resolve("s = { t = { u = 7 } }\ns = ${s.t}\ns = { t = 8 }\nfrom_s = ${s.u}\nlast_t = ${s.t}");
+  assert_eq!(overridden.get_value("s").unwrap().render_json(), r#"{"t":8,"u":7}"#);
+  assert_eq!(overridden.get_int("from_s").unwrap(), 7);
+  assert_eq!(overridden.get_int("last_t").unwrap(), 8);
+
+  // What it finds there is the content of an object again, so that content looks forward.
+  let forward_again = resolve("s = { n = 1, t = { u = ${s.n} } }\ns = ${s.t}\ns = { n = 2 }\nfrom_s = ${s.u}");
+  assert_eq!(forward_again.get_int("s.u").unwrap(), 2);
+  assert_eq!(forward_again.get_int("from_s").unwrap(), 2);
+
+  let repeated = resolve("s = { t = { t = { u = 7 } } }\ns = ${s.t}\ns = ${s.t}\nfrom_s = ${s.u}");
+  assert_eq!(repeated.get_int("s.u").unwrap(), 7);
+  assert_eq!(repeated.get_int("from_s").unwrap(), 7);
+
   // substSelfReferenceAlongAPath
   let dotted = resolve("a.b = 1\na = { b = ${a.b} }");
   assert_eq!(dotted.get_int("a.b").unwrap(), 1);
 
-  // substSelfReferenceAlongAPathInsideObject
+  // substSelfReferenceAlongAPathInsideObject: a path inside an object looks forward.
+  let forward = resolve("s = { t = { u = 7 } }\ns = { v = ${s.t} }\ns = { t = 8 }");
+  assert_eq!(forward.get_int("s.v").unwrap(), 8);
+
   let inside_obj = resolve("a = {\n  b = 1\n  b = ${a.b}\n}");
   assert_eq!(inside_obj.get_int("a.b").unwrap(), 1);
 }
@@ -255,7 +281,7 @@ fn child_field_and_mutually_referring_substitutions_are_not_self_references() {
 // substSelfReferenceInConcatMultipleTimes, substSelfReferenceInArray, substSelfReferenceInObject,
 // selfReferentialObjectNotAffectedByOverriding.
 #[test]
-fn repeated_array_object_and_overridden_self_references() {
+fn repeated_self_references_and_containers_that_never_look_backward() {
   // substSelfReferenceMultipleTimes
   let multi = resolve("a = 1\na = ${a}\na = ${a}\na = ${a}");
   assert_eq!(multi.get_int("a").unwrap(), 1);
@@ -264,29 +290,69 @@ fn repeated_array_object_and_overridden_self_references() {
   let multi_concat = resolve("a = \"x\"\na = ${a}\"y\"\na = ${a}\"z\"");
   assert_eq!(multi_concat.get_string("a").unwrap(), "xyz");
 
-  // substSelfReferenceInArray
-  let in_arr = resolve("a = 1\na = [${a}, 2]");
-  assert_eq!(in_arr.get_int_list("a").unwrap(), vec![1, 2]);
+  // substSelfReferenceInArray and substSelfReferenceInObject: an array or an object is not a
+  // self-referential definition, so the prior value does not break the cycle.
+  for (prior, container) in [
+    ("a = 1", "a = [${a}, 2]"),
+    ("a = 1", "a = { x = ${a} }"),
+    ("a = 1", "a = [{ x = ${a} }]"),
+    ("a = 1", "a = { x = [${a}] }"),
+    ("a = [1]", "a = [${a}]"),
+    ("a = { y = 1 }", "a = { x = ${a} }"),
+    ("a = 1", "a = { x = ${a} }\na = { y = 2 }"),
+    // A self-reference above the container reads the container, which is still a cycle.
+    ("a = 1", "a = [${a}]\na = ${a} [2]"),
+    ("a = 1", "a = { x = ${a} }\na = ${a}"),
+    ("a = { y = 1 }", "a = { x = ${a} }\na = ${a} { z = 2 }"),
+  ] {
+    for config in parsed_and_merged(prior, container) {
+      let err = config.resolve().expect_err("a container must not look backward");
+      assert!(matches!(err, ConfigError::Cycle { .. }), "prior=`{prior}` container=`{container}` err={err:?}");
+    }
+  }
 
-  let in_arr_path = resolve("a = { b = 10 }\na = [${a.b}, 20]");
-  assert_eq!(in_arr_path.get_int_list("a").unwrap(), vec![10, 20]);
+  // An optional reference treats that cycle as a missing value.
+  for (container, expected) in [("a = [${?a}, 2]", "[2]"), ("a = { x = ${?a}, y = 3 }", r#"{"y":3}"#)] {
+    for config in parsed_and_merged("a = 1", container) {
+      let resolved = config.resolve().expect("optional cycle");
+      assert_eq!(resolved.get_value("a").unwrap().render_json(), expected, "container=`{container}`");
+    }
+  }
 
-  let base_arr = Config::parse_str("a = 1").unwrap();
-  let top_arr = Config::parse_str("a = [${a}, 2]").unwrap();
-  assert_eq!(top_arr.with_fallback(&base_arr).resolve().unwrap().get_int_list("a").unwrap(), vec![1, 2]);
-
-  // substSelfReferenceInObject
-  let in_obj = resolve("a = 1\na = { x = ${a} }");
-  assert_eq!(in_obj.get_int("a.x").unwrap(), 1);
-
-  let base_obj = Config::parse_str("a = 1").unwrap();
-  let top_obj = Config::parse_str("a = { x = ${a} }").unwrap();
-  assert_eq!(top_obj.with_fallback(&base_obj).resolve().unwrap().get_int("a.x").unwrap(), 1);
+  // The array hides the object below it, so a child path finds nothing there.
+  for config in parsed_and_merged("a = { b = 10 }", "a = [${a.b}, 20]") {
+    let err = config.resolve().expect_err("the array hides `a.b`");
+    assert!(matches!(err, ConfigError::UnresolvedSubstitution { ref path, .. } if path == "a.b"), "err={err:?}");
+  }
 
   // selfReferentialObjectNotAffectedByOverriding
-  let overridden = resolve("a = 1\na = { x = ${a} }\na = { y = 2 }");
-  assert_eq!(overridden.get_int("a.x").unwrap(), 1);
-  assert_eq!(overridden.get_int("a.y").unwrap(), 2);
+  for config in parsed_and_merged("a = 1", "a = { x = 42, y = ${a.x} }") {
+    assert_eq!(config.resolve().unwrap().get_value("a").unwrap().render_json(), r#"{"x":42,"y":42}"#);
+  }
+}
+
+// Inside the merged object `a.b` is a non-object, so `a.b.c` is absent. The reference must not fall
+// back to the layer that `b` hides (PR #2984 review).
+#[test]
+fn child_path_hidden_by_a_non_object_does_not_read_lower_layers() {
+  let prior = "a = { b = { c = 1 } }";
+  for definition in
+    ["a = ${a} { b = 2, x = ${a.b.c} }", "a = ${a} { b = null, x = ${a.b.c} }", "a = ${a} { b = [2], x = [${a.b.c}] }"]
+  {
+    for config in parsed_and_merged(prior, definition) {
+      let err = config.resolve().expect_err("`a.b.c` is hidden");
+      assert!(
+        matches!(err, ConfigError::UnresolvedSubstitution { ref path, .. } if path == "a.b.c"),
+        "definition=`{definition}` err={err:?}"
+      );
+    }
+  }
+
+  let optional = resolve("a = { b = { c = 1 } }\na = ${a} { b = 2, x = ${?a.b.c} }");
+  assert_eq!(optional.get_value("a").unwrap().render_json(), r#"{"b":2}"#);
+
+  let visible = resolve("a = { b = { c = 1 } }\na = ${a} { b = { d = 2 }, x = ${a.b.c} }");
+  assert_eq!(visible.get_int("a.x").unwrap(), 1);
 }
 
 // ConfigSubstitutionTest (5): substitutionHiddenByObjectFromSubstitutionIsNotEvaluated,
@@ -318,8 +384,8 @@ fn hidden_and_partially_shadowed_substitutions_are_not_evaluated() {
   assert_eq!(partial_shadow.get_int("a.y").unwrap(), 2);
 }
 
-// The whole-path reference sits inside the object that the concatenation merges, so it must read
-// the layers below just as `a = { x = ${a} }` does (PR #2984 review).
+// The definition is a concatenation and so is self-referential, unlike `a = { x = ${a} }`. The
+// whole-path reference inside its object reads the layers below (PR #2984 review).
 #[test]
 fn parent_self_reference_inside_merged_concat_object_reads_prior_layers() {
   let direct = resolve("a = { y = 1 }\na = ${a} { x = ${a} }");

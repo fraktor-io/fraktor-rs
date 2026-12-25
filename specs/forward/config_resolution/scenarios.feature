@@ -35,6 +35,6 @@ Feature: HOCON substitution cycle detection, lookup verdicts, and expansion budg
 
   @SCN-CRES-006 @EARS-CRES-008 @status:forward-draft
   Scenario: Resolve self-referential substitutions against layers strictly below the current definition
-    Given a parsed HOCON Config with direct, indirect, nested-path, array, object, or concatenated self-referential substitutions in a merge stack
+    Given a parsed HOCON Config with direct, indirect, nested-path, or concatenated self-referential substitutions, or with references to a field inside its own array or object, in a merge stack
     When StackWindow selects layers below the current index and Config::resolve evaluates the stack
-    Then each self-reference reads the prior definition strictly below its own layer, child sibling references keep seeing the merged object, and shadowed substitutions are not evaluated
+    Then each self-reference reads the prior definition strictly below its own layer, a reference inside an array or object never looks backward and is a cycle, child sibling references keep seeing the merged object, and shadowed substitutions are not evaluated
