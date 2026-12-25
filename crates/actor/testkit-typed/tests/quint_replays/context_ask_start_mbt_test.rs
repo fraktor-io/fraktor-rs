@@ -45,8 +45,10 @@ use fraktor_actor_kernel::kernel::{
     dead_letter::DeadLetter,
     scheduler::InlineTaskExecutor,
     setup::{ActorSystemSetup, BootstrapSetup},
+    Status,
   },
   event::EventClass,
+  message::Message,
   pattern::NonPositiveAskTimeoutError,
   routing::TimeoutException,
 };
@@ -69,7 +71,7 @@ const SPEC: &str = "../typed/specs/context_ask_start.qnt";
 const STEPS: usize = 10;
 /// Fewer walks than the replays without real waits, and still every action and
 /// every way in which a broken rule shows.
-const SAMPLES: usize = 100;
+const SAMPLES: usize = 200;
 /// Long enough for the steps between an ask and its reply.
 const TIMEOUT: Duration = Duration::from_millis(100);
 /// The limit of the wait for a timeout.
@@ -216,22 +218,26 @@ fn outcome(result: StdResult<u32, Arc<dyn Error + Send + Sync>>) -> ToAsker {
   let (kind, reason) = match &result {
     | Ok(_) => ("reply", "reply"),
     | Err(failure) => {
-      let kind = if failure.is::<TimeoutException>() {
-        "timeoutException"
-      } else if failure.is::<NonPositiveAskTimeoutError>() {
-        "illegalArgument"
+      if failure.is::<TestException>() {
+        ("statusFailure", "statusFailure")
       } else {
-        "another failure"
-      };
-      let text = failure.to_string();
-      let reason = if text.contains("had already been terminated") {
-        "recipientEnded"
-      } else if text.contains("must be positive") {
-        "noTimeout"
-      } else {
-        "timeout"
-      };
-      (kind, reason)
+        let kind = if failure.is::<TimeoutException>() {
+          "timeoutException"
+        } else if failure.is::<NonPositiveAskTimeoutError>() {
+          "illegalArgument"
+        } else {
+          "another failure"
+        };
+        let text = failure.to_string();
+        let reason = if text.contains("had already been terminated") {
+          "recipientEnded"
+        } else if text.contains("must be positive") {
+          "noTimeout"
+        } else {
+          "timeout"
+        };
+        (kind, reason)
+      }
     },
   };
   ToAsker::Outcome(Outcome { kind: kind.to_owned(), reason: reason.to_owned() })
@@ -302,6 +308,17 @@ impl Run {
   fn reply(&mut self) -> Result {
     let reply_to = self.record.lock().reply_to.clone();
     reply_to.ok_or_else(|| io::Error::other("no request function got a reply address"))?.tell(42);
+    self.waits = false;
+    Ok(())
+  }
+
+  fn fail_reply(&mut self) -> Result {
+    let reply_to = self.record.lock().reply_to.clone();
+    let classic = reply_to
+      .ok_or_else(|| io::Error::other("no request function got a reply address"))?
+      .classic_ref()
+      .ok_or_else(|| io::Error::other("reply address has no kernel reference"))?;
+    classic.tell(Message::new(Status::failure(TestException::new("recipient failure"))), classic.no_sender());
     self.waits = false;
     Ok(())
   }
@@ -391,6 +408,7 @@ impl ContextAsk {
       | "sendRequest" => run.end(Request::Sent),
       | "failRequest" => run.end(Request::Failed),
       | "reply" | "replyWhileMaking" | "replyAfterFailure" => run.reply(),
+      | "failReply" | "failReplyWhileMaking" | "failReplyAfterFailure" => run.fail_reply(),
       | "timePasses" | "timePassesWhileMaking" | "timePassesAfterFailure" => run.await_timeout(),
       | "stopRecipient" => {
         run.recipient.tell(ToRecipient::Stop);
@@ -448,10 +466,13 @@ fn context_ask_start_matches_quint_spec() {
     "sendRequest",
     "failRequest",
     "reply",
+    "failReply",
     "timePasses",
     "replyWhileMaking",
+    "failReplyWhileMaking",
     "timePassesWhileMaking",
     "replyAfterFailure",
+    "failReplyAfterFailure",
     "timePassesAfterFailure",
     "stopRecipient",
   ];
@@ -474,10 +495,26 @@ fn context_ask_start_rejects_each_mutant() {
     ("initTimeoutFirst", BTreeSet::from([way("sendRequest", "outcomes")])),
     (
       "initPipesFirst",
-      BTreeSet::from([way("failRequest", "outcomes"), way("reply", "outcomes"), way("timePasses", "outcomes")]),
+      BTreeSet::from([
+        way("failRequest", "outcomes"),
+        way("reply", "outcomes"),
+        way("failReply", "outcomes"),
+        way("timePasses", "outcomes"),
+      ]),
     ),
     ("initClosesTheAddress", BTreeSet::from([way("failRequest", "open")])),
-    ("initWaitsForATick", BTreeSet::from([way("reply", "outcomes"), way("timePasses", "outcomes")])),
+    (
+      "initWaitsForATick",
+      BTreeSet::from([way("reply", "outcomes"), way("failReply", "outcomes"), way("timePasses", "outcomes")]),
+    ),
+    (
+      "initIgnoresStatusFailure",
+      BTreeSet::from([
+        (String::from("failReply"), vec![String::from("open"), String::from("outcomes")]),
+        way("failReplyWhileMaking", "open"),
+        way("failReplyAfterFailure", "open"),
+      ]),
+    ),
   ];
   for (init, expected) in mutants {
     assert_eq!(replay(Host::Driven, init).divergences, expected, "`{init}`");

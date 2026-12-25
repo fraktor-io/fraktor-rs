@@ -657,11 +657,8 @@ impl<T: 'static> dyn ActorContext<T> + '_ {
   ///
   /// The failure is a [`TimeoutException`] when `target` had already ended or
   /// did not answer in time, a [`NonPositiveAskTimeoutError`] when
-  /// `response_timeout` is zero, and, with the feature `blocking-api`, the cause
-  /// of a `Status::failure` that `target` sent. Without that feature, which is
-  /// not a default one, such a failure is ignored, and the ask fails with a
-  /// [`TimeoutException`] once its time has passed
-  /// (`docs/pekko-differences/2475-context-ask-without-blocking-api.yaml`).
+  /// `response_timeout` is zero, and the cause of a `Status::failure` that
+  /// `target` sent.
   ///
   /// The request is made and sent also when the ask has already failed. A
   /// `create_request` that panics fails this actor, sends nothing, and leaves

@@ -22,7 +22,8 @@ extern crate alloc;
 
 use alloc::{format, string::String, sync::Arc, vec, vec::Vec};
 use core::{
-  hint, mem,
+  error::Error,
+  fmt, hint, mem,
   sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering},
   time::Duration,
 };
@@ -38,8 +39,10 @@ use fraktor_actor_kernel::kernel::{
     logging::{LoggerSpec, LoggersSetup},
     scheduler::{Cancellable, ScheduleError, Scheduler, SchedulerTask, TaskExecutor},
     setup::{ActorSystemSetup, ClockSetup, SchedulerSetup},
+    Status,
   },
   event::EventClass,
+  message::Message,
 };
 use fraktor_actor_port::Clock;
 use fraktor_actor_typed::{
@@ -441,4 +444,121 @@ fn an_ask_without_a_timeout_makes_no_request() {
   asked.assert_seen(&["panicked"]);
   assert!(asked.reply_to.lock().is_none(), "the request was made");
   asked.assert_dead(&[]);
+}
+
+#[derive(Debug)]
+struct UnprintableCause;
+
+impl fmt::Display for UnprintableCause {
+  fn fmt(&self, _formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+    panic!("cause text must not be formatted")
+  }
+}
+
+impl Error for UnprintableCause {}
+
+// #2646 AC1: `Status::failure(cause)` reaches `map_response` with the original
+// cause immediately, before the timeout, without `blocking-api`.
+#[test]
+fn status_failure_reaches_map_response_before_timeout_without_blocking_api() {
+  let seen = Arc::new(Mutex::new(Vec::<String>::new()));
+  let seen_for_asker = Arc::clone(&seen);
+  let target_behavior = Behaviors::receive_message(|Question { reply_to }| {
+    let classic = reply_to.classic_ref().expect("kernel reply ref");
+    classic.tell(Message::new(Status::failure(UnprintableCause)), classic.no_sender());
+    Behaviors::same()
+  });
+  let guardian = Behaviors::setup(move |ctx: &mut dyn ActorContext<String>| {
+    let target = ctx.spawn(target_behavior.clone(), "target");
+    let seen = Arc::clone(&seen_for_asker);
+    Behaviors::receive(move |ctx: &mut dyn ActorContext<String>, msg: String| {
+      if msg == "ask" {
+        ctx.ask(
+          &target,
+          TIMEOUT,
+          |reply_to| Question { reply_to },
+          |result| match result {
+            | Ok(v) => format!("ok:{v}"),
+            | Err(cause) if cause.is::<UnprintableCause>() => String::from("unprintable-cause"),
+            | Err(other) => format!("other:{other}"),
+          },
+        );
+      } else {
+        seen.lock().push(msg);
+      }
+      Behaviors::same()
+    })
+  });
+  let mut system = TypedActorSystem::with_setup(guardian, "ask-status-failure", Arc::new(LocalBoundary), ActorSystemSetup::empty());
+  let clock = Arc::new(HandClock::default());
+  system.classic().set_clock(Arc::<HandClock>::clone(&clock));
+  system.tell(String::from("ask"));
+  system.run_until_idle();
+
+  assert_eq!(*seen.lock(), vec!["unprintable-cause"]);
+}
+
+// #2646 AC2: When the asker stops before the reply arrives, the reply reference
+// stays alive until the reply completes it, so the first reply is not a dead letter.
+#[test]
+fn reply_before_timeout_completes_reply_ref_after_asker_stops_without_blocking_api() {
+  let reply_slot: Arc<Mutex<Option<ActorRef<String>>>> = Arc::new(Mutex::new(None));
+  let reply_for_asker = Arc::clone(&reply_slot);
+  let guardian = Behaviors::setup(move |ctx: &mut dyn ActorContext<String>| {
+    let target = ctx.spawn(Behaviors::ignore::<Question>(), "target");
+    let reply_for_asker = Arc::clone(&reply_for_asker);
+    let _asker = ctx.spawn(
+      Behaviors::setup(move |asker_ctx: &mut dyn ActorContext<String>| {
+        let slot = Arc::clone(&reply_for_asker);
+        asker_ctx.ask(
+          &target,
+          TIMEOUT,
+          move |reply_to| {
+            slot.lock().replace(reply_to.clone());
+            Question { reply_to }
+          },
+          |_| String::from("done"),
+        );
+        Behaviors::stopped()
+      }),
+      "stopping-asker",
+    );
+    Behaviors::ignore()
+  });
+  let mut system =
+    TypedActorSystem::with_setup(guardian, "ask-stopped-asker", Arc::new(LocalBoundary), ActorSystemSetup::empty());
+  let clock = Arc::new(HandClock::default());
+  system.classic().set_clock(Arc::<HandClock>::clone(&clock));
+  let dead = dead_letters_of(&system);
+  system.run_until_idle();
+
+  let reply_to = reply_slot.lock().clone().expect("asker created reply_to");
+  assert!(!reply_to.classic_ref().expect("kernel ref").is_terminated(), "reply_to must outlive stopped asker");
+  reply_to.tell(String::from("in-time"));
+  system.run_until_idle();
+
+  assert!(reply_to.classic_ref().expect("kernel ref").is_terminated(), "first reply completes reply_to");
+  assert!(dead.lock().is_empty(), "first reply before timeout must not be a dead letter: {:?}", *dead.lock());
+}
+
+// #2646 AC3: A late reply after the ask ends becomes a dead letter naming the
+// reply reference itself as its recipient.
+#[test]
+fn late_reply_dead_letter_names_reply_ref_as_recipient_without_blocking_api() {
+  let mut asked = Asked::start("ask-late-recipient", responder(), |reply_to| Question { reply_to });
+  let reply_to = asked.reply_to();
+  let expected_recipient = reply_to.classic_ref().expect("kernel reply ref");
+
+  let recipients = Arc::new(Mutex::new(Vec::<ClassicActorRef>::new()));
+  let recorded = Arc::clone(&recipients);
+  let classic = asked.system.classic();
+  let listener = classic.downgrade().function_ref("dead-letter-recipients", move |_: Option<&ClassicActorRef>, event| {
+    let letter = event.downcast_ref::<DeadLetter>().expect("a dead letter");
+    recorded.lock().push(letter.recipient().clone());
+  });
+  assert!(classic.event_stream().subscribe(Some(listener), EventClass::of::<DeadLetter>()));
+
+  asked.reply("too late");
+  let seen = recipients.lock();
+  assert_eq!(seen.as_slice(), &[expected_recipient]);
 }

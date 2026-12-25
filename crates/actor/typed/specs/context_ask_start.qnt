@@ -32,9 +32,7 @@
 // that ends before its request is sent. Those steps follow the lines above.
 // Late replies (`AskSpec.scala:145-202`) are in `typed_ask_pattern.qnt`.
 //
-// Deliberate differences: none in a build with `blocking-api`, which the replay
-// uses. `docs/pekko-differences/2475-context-ask-without-blocking-api.yaml` has
-// those of a build without it.
+// Deliberate differences: none.
 //
 // One asker and one recipient, with at most one ask under way. The asker
 // resumes when its request function fails. A second ask while one waits, message
@@ -72,6 +70,7 @@ module context_ask_start {
     reason: reason,
     kind:
       if (reason == "reply") "reply"
+      else if (reason == "statusFailure") "statusFailure"
       else if (reason == "noTimeout") "illegalArgument"
       else "timeoutException",
   }
@@ -105,6 +104,8 @@ module context_ask_start {
   action initClosesTheAddress = initWith("closesTheAddress")
   // Before the fix of #2682: the outcome waited for a tick of the scheduler.
   action initWaitsForATick = initWith("waitsForATick")
+  // Before the fix of #2646: without `blocking-api`, `Status::failure` was ignored.
+  action initIgnoresStatusFailure = initWith("ignoresStatusFailure")
 
   // An ask begins, and its request function runs. `failure` is "none" or the
   // reason why the ask has failed already.
@@ -161,16 +162,17 @@ module context_ask_start {
     }
   }
 
-  // A reply or the timeout ends the last ask, and an asker that waits has the
-  // outcome.
+  // A reply, a `Status::failure`, or the timeout ends the last ask, and an
+  // asker that waits has the outcome.
   action ends(during: str, reason: str): bool = {
-    val told = during == "waiting" and rule != "waitsForATick"
+    val ignored = rule == "ignoresStatusFailure" and reason == "statusFailure"
+    val told = during == "waiting" and rule != "waitsForATick" and not(ignored)
     all {
       stage == during,
       open,
-      open' = false,
+      open' = if (ignored) open else false,
       cause' = reason,
-      stage' = if (told) "over" else stage,
+      stage' = if (during == "waiting" and not(ignored)) "over" else stage,
       outcomes' = if (told) outcomes.append(outcomeOf(reason)) else outcomes,
       rule' = rule, alive' = alive, overtook' = overtook, asks' = asks, failed' = failed,
       received' = received, dead' = dead,
@@ -178,12 +180,15 @@ module context_ask_start {
   }
 
   action reply = ends("waiting", "reply")
+  action failReply = ends("waiting", "statusFailure")
   action timePasses = ends("waiting", "timeout")
   // The request function gave its reply address away, or takes too long.
   action replyWhileMaking = ends("making", "reply")
+  action failReplyWhileMaking = ends("making", "statusFailure")
   action timePassesWhileMaking = ends("making", "timeout")
   // The request function failed, and its reply address is still there.
   action replyAfterFailure = ends("over", "reply")
+  action failReplyAfterFailure = ends("over", "statusFailure")
   action timePassesAfterFailure = ends("over", "timeout")
 
   // The recipient ends. An ask that has begun is not told.
@@ -196,8 +201,9 @@ module context_ask_start {
   }
 
   action step = any {
-    ask, askWithoutTimeout, sendRequest, failRequest, reply, timePasses, replyWhileMaking, timePassesWhileMaking,
-    replyAfterFailure, timePassesAfterFailure, stopRecipient,
+    ask, askWithoutTimeout, sendRequest, failRequest, reply, failReply, timePasses, replyWhileMaking,
+    failReplyWhileMaking, timePassesWhileMaking, replyAfterFailure, failReplyAfterFailure, timePassesAfterFailure,
+    stopRecipient,
   }
 
   // Every request that was made went out once.
@@ -301,6 +307,16 @@ module context_ask_start {
   run brokenClosesTheAddressTest =
     initClosesTheAddress.then(ask).then(failRequest).expect(all { not(open), not(invariant) })
 
+  run aStatusFailureIsTheOutcomeAtOnceTest =
+    init.then(ask).then(sendRequest).then(failReply).expect(all {
+      outcomes == [outcomeOf("statusFailure")], not(open), invariant,
+    })
+
   run brokenWaitsForATickTest =
     initWaitsForATick.then(ask).then(sendRequest).then(reply).expect(all { outcomes == [], not(invariant) })
+
+  run brokenIgnoresStatusFailureTest =
+    initIgnoresStatusFailure.then(ask).then(sendRequest).then(failReply).expect(all {
+      outcomes == [], open, not(invariant),
+    })
 }

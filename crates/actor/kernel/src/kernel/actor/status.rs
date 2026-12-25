@@ -91,6 +91,14 @@ impl Status {
     }
   }
 
+  /// Returns a shared handle to the carried cause, if this is a failure.
+  pub fn failure_cause(&self) -> Option<Arc<dyn Error + Send + Sync>> {
+    match &self.repr {
+      | StatusRepr::Success(_) => None,
+      | StatusRepr::Failure(cause) => Some(cause.clone()),
+    }
+  }
+
   // The adaptor's ask futures, built under the blocking waits, are the only
   // readers. The adaptor is built only with `std`, and on a std target
   // `kernel::sync::Arc` is `alloc::sync::Arc`, so the adaptor passes its own
