@@ -5,6 +5,11 @@
 // How the run of a mailbox reaches an executor directly through the mailbox's
 // waiting-run slot without a shared list or end-time gather (#105, #1564, #2446).
 //
+// The executor gets the mailbox itself, called a box here (#2480). A box knows
+// no number, so the thread that runs it takes whichever run waits. The number
+// in `boxes` only names the hand-over that the box came from, for the replay.
+// The sender keeps the number of its run, to take back no newer one.
+//
 // Pekko v2.0.0, actor/src/main/scala/org/apache/pekko:
 //   dispatch/Dispatcher.scala:146-171 : `registerForExecution` hands the
 //       mailbox that won the scheduled bit to the executor, retries once on
@@ -107,6 +112,11 @@ module dispatcher_direct_run_impl {
       or on(t, m, Set("hand", "refused")).exists(c => t.no.get(c) == t.waiting.get(m))
   )
 
+  // Two boxes of one mailbox would compete for its only waiting run.
+  pure def oneBoxPerMailbox(t: State): bool = MAILBOXES.forall(m =>
+    size(t.boxes.filter(r => r._1 == m)) + size(on(t, m, Set("hand", "refused"))) <= 1
+  )
+
   pure def refusalTakesItsOwn(t: State): bool = not(t.tookNewer)
 
   pure def noStrandedMessage(t: State): bool = MAILBOXES.forall(m =>
@@ -180,12 +190,10 @@ module dispatcher_direct_run_impl {
 
   pure def ranBox(t: State, w: int, r: Ref): State = {
     val m = r._1
-    val n = r._2
     val u = { ...t, boxes: t.boxes.exclude(Set(r)) }
-    val mine = u.waiting.get(m) == n
-    if (not(u.open)) u
-    else if (mine) goto({ ...u, waiting: u.waiting.set(m, 0), at: u.at.set(w, m), no: u.no.set(w, n) }, w, "running")
-    else if (u.mode == "boxOwnsRun") goto({ ...u, at: u.at.set(w, m), no: u.no.set(w, n) }, w, "running")
+    val n = if (u.mode == "boxOwnsRun") r._2 else u.waiting.get(m)
+    if (not(u.open) or u.mode == "boxRunsNothing") u
+    else if (n != 0) goto({ ...u, waiting: u.waiting.set(m, 0), at: u.at.set(w, m), no: u.no.set(w, n) }, w, "running")
     else u
   }
 
@@ -298,6 +306,7 @@ module dispatcher_direct_run_impl {
     oneRunner(s),
     sharesBalanced(s),
     numberHasABox(s),
+    oneBoxPerMailbox(s),
     refusalTakesItsOwn(s),
     noStrandedMessage(s),
     closedKeepsNothing(s),
@@ -317,6 +326,21 @@ module dispatcher_direct_run_impl {
     val t5 = refusedTwice(t4, 1)
     all { s' = t5, seen' = observeContract(contract::fresh, t5) }
       .expect(not(refusalTakesItsOwn(s)) and not(contractKept))
+  }
+
+  // A box knows no number. If an executor kept a mailbox whose run was taken
+  // back, that box would run the newer run, and the box of that run nothing.
+  run boxTakesTheRunThatWaitsTest = {
+    val t0 = submitted(sent(start("none", CORE), 1, "a"), 1)
+    val t1 = { ...accepted(t0, 1), waiting: t0.waiting.set("a", 2), last: t0.last.set("a", 2) }
+    val t2 = { ...t1, boxes: Set(("a", 1), ("a", 2)) }
+    val t3 = ranBox(t2, 11, ("a", 1))
+    val t4 = ranBox(t3, 12, ("a", 2))
+    all { s' = t4, seen' = observeContract(contract::fresh, t4) }
+      .expect(and {
+        s.pc.get(11) == "running", s.no.get(11) == 2, s.pc.get(12) == "idle",
+        oneRunner(s), oneRunPerMailbox(s), contractKept,
+      })
   }
 }
 
@@ -494,6 +518,11 @@ module dispatcher_direct_run_replay {
   run closedBoxTest = closedBoxSeq("none").then(rRunBox(11, ("a", 1))).expect(invariant and quiet(s) and s.shares == 0)
   run closeKeepsNumberTest = closedBoxSeq("closeKeepsNumber").expect(not(closedKeepsNothing(s)))
   run closeKeepsShareTest = closedBoxSeq("closeKeepsShare").expect(not(sharesBalanced(s)))
+
+  // The box is the way of its run into the system, so a box that takes nothing
+  // leaves the run behind.
+  run boxRunsNothingTest = begin("boxRunsNothing").then(handsOver(1, "a")).then(rRunBox(11, ("a", 1)))
+    .expect(not(numberHasABox(s)) and not(quietMeansNothingLeft(s)))
 
   action secondMessageSeq(mode: str): bool =
     begin(mode).then(rSend(1, "a")).then(rSend(2, "a")).then(rSubmit(1)).then(rAccept(1))
