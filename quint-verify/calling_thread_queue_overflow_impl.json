@@ -1,9 +1,9 @@
 {
   "spec": "crates/actor/kernel/specs/impl/calling_thread_queue_overflow_impl.qnt",
-  "main": "calling_thread_queue_overflow_impl",
+  "main": "calling_thread_queue_overflow_induction",
   "invariant": "invariant",
-  "max_steps": 6,
-  "timeout_sec": 120,
-  "full_max_steps": 7,
-  "full_timeout_sec": 300
+  "max_steps": 1,
+  "timeout_sec": 60,
+  "full_max_steps": 1,
+  "full_timeout_sec": 120
 }
