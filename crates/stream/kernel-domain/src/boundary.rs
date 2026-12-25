@@ -21,6 +21,8 @@ mod boundary_demand_error;
 mod input_buffer_budget;
 mod input_buffer_config;
 mod input_buffer_error;
+mod output_batch_flush_kind;
+mod output_batch_policy;
 
 #[cfg(test)]
 #[path = "boundary_test.rs"]
@@ -31,3 +33,5 @@ pub use boundary_demand_error::BoundaryDemandError;
 pub use input_buffer_budget::InputBufferBudget;
 pub use input_buffer_config::InputBufferConfig;
 pub use input_buffer_error::InputBufferError;
+pub use output_batch_flush_kind::OutputBatchFlushKind;
+pub use output_batch_policy::OutputBatchPolicy;

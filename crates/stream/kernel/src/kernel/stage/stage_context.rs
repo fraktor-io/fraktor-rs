@@ -35,6 +35,7 @@ use super::{
 use crate::kernel::{
   error::{NoMoreElementsNeededError, StreamError},
   interpreter::Connection,
+  materializer::SubFusingActorMaterializer,
   shape::{InletId, OutletId},
   stage_actor::{StageActor, StageActorInput, StageActorReceive, StreamSupervisor},
 };
@@ -113,6 +114,14 @@ impl<'a> StageContext<'a> {
   #[must_use]
   pub fn supervisor(&self) -> Option<&StreamSupervisor> {
     self.async_parts.supervisor()
+  }
+
+  /// Returns the [`SubFusingActorMaterializer`] bound to this stage's enclosing
+  /// [`ActorGraphInterpreter`](crate::kernel::fusing::ActorGraphInterpreter), if hosted inside one
+  /// (`GraphStageLogic.subFusingMaterializer`, `GraphStage.scala:1633-1637`).
+  #[must_use]
+  pub fn sub_fusing_materializer(&self) -> Option<&SubFusingActorMaterializer> {
+    self.async_parts.sub_fusing_materializer()
   }
 
   /// Returns this stage's actor, creating it on the first call and replacing its behaviour on

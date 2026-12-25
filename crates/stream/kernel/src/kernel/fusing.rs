@@ -14,14 +14,18 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Island actor interpreter, subfused shell management, and Detacher stage (#1888).
+//! Island actor interpreter, subfused shell management, and Detacher stage (#1888, #2788).
 
 mod actor_graph_interpreter;
 mod actor_graph_interpreter_command;
+mod boundary_envelope;
 mod detacher_logic;
 mod graph_interpreter_shell;
+mod short_circuit_event;
 
 pub use actor_graph_interpreter::ActorGraphInterpreter;
 pub(crate) use actor_graph_interpreter_command::ActorGraphInterpreterCommand;
+pub(crate) use boundary_envelope::BoundaryEnvelope;
 pub use detacher_logic::DetacherLogic;
 pub use graph_interpreter_shell::GraphInterpreterShell;
+pub(crate) use short_circuit_event::ShortCircuitEvent;

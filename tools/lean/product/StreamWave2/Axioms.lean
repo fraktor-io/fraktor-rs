@@ -1,0 +1,7 @@
+import StreamWave2
+#print axioms StreamWave2.Proofs.shell_event_limit_always_positive
+#print axioms StreamWave2.Proofs.interpreter_limit_le_actor_and_shell
+#print axioms StreamWave2.Proofs.remaining_actor_quota_bounded
+#print axioms StreamWave2.Proofs.should_yield_turn_iff_zero
+#print axioms StreamWave2.Proofs.flush_kind_classifies_empty_single_batch
+#print axioms StreamWave2.Proofs.next_len_after_enqueue_bounded

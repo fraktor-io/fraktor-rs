@@ -39,8 +39,9 @@ use super::{
 use crate::kernel::{
   boundary::ActorOutputBoundary,
   error::{AbruptTerminationError, StreamError},
+  materializer::SubFusingActorMaterializer,
   shape::{InletId, OutletId},
-  stage::{AsyncBinding, AsyncInput, AsyncInputQueue, StageContext, StageLogic},
+  stage::{AsyncBinding, AsyncInput, AsyncInputQueue, InputAction, StageContext, StageLogic},
   stage_actor::{StageActorInput, StreamSupervisor},
   sync::Arc,
 };
@@ -74,6 +75,7 @@ pub struct GraphInterpreter {
   async_inputs: Arc<AsyncInputQueue>,
   deferred_stage_drains: Vec<usize>,
   supervisor: Option<StreamSupervisor>,
+  sub_fusing_materializer: Option<SubFusingActorMaterializer>,
   error_log: StageErrorLog,
   stage_errors_default_log_level: LogLevel,
   supervisor_abort: Option<(StreamSupervisor, u64)>,
@@ -106,6 +108,7 @@ impl GraphInterpreter {
       async_inputs: Arc::new(AsyncInputQueue::new()),
       deferred_stage_drains: Vec::new(),
       supervisor: None,
+      sub_fusing_materializer: None,
       error_log: StageErrorLog::default(),
       stage_errors_default_log_level: LogLevel::Error,
       supervisor_abort: None,
@@ -243,6 +246,27 @@ impl GraphInterpreter {
     self.push_hook = Some(Box::new(hook));
   }
 
+  /// Attaches the enclosing actor's [`SubFusingActorMaterializer`] before [`init`](Self::init)
+  /// (`GraphInterpreter.init(subMat)`, `ActorGraphInterpreter.scala:777`).
+  pub fn set_sub_fusing_materializer(&mut self, materializer: SubFusingActorMaterializer) {
+    self.sub_fusing_materializer = Some(materializer);
+  }
+
+  /// Returns the [`SubFusingActorMaterializer`] attached to this interpreter, if any
+  /// (`GraphInterpreter.subFusingMaterializer`).
+  #[must_use]
+  pub const fn sub_fusing_materializer(&self) -> Option<&SubFusingActorMaterializer> {
+    self.sub_fusing_materializer.as_ref()
+  }
+
+  /// Flushes sender-side batches on all output boundary stages in this interpreter
+  /// (`GraphInterpreterShell.flushOutputs`, `ActorGraphInterpreter.scala:878-885`).
+  pub fn flush_outputs(&self) {
+    for stage in &self.stages {
+      stage.flush_boundary();
+    }
+  }
+
   /// Runs `preStart` once on every stage in order (`GraphInterpreter.scala:358-376`).
   pub fn init(&mut self) {
     if self.initialized || self.finished {
@@ -253,7 +277,7 @@ impl GraphInterpreter {
     for stage_id in 0..self.stages.len() {
       // beforePreStart: the stage's async callbacks start before its preStart (GraphStage.scala:1647-1650).
       let binding = AsyncBinding::new(Arc::downgrade(&self.async_inputs), stage_id);
-      self.stages[stage_id].bind_async(binding, self.supervisor.clone());
+      self.stages[stage_id].bind_async(binding, self.supervisor.clone(), self.sub_fusing_materializer.clone());
       self.stages[stage_id].mark_started();
       self.initialized_stages = stage_id + 1;
       if let Some(hook) = self.stages[stage_id].take_pre_start() {
@@ -275,6 +299,10 @@ impl GraphInterpreter {
 
   pub(crate) fn bind_async_waker(&self, waker: Arc<dyn Fn() + Send + Sync>) {
     self.async_inputs.set_waker(waker);
+  }
+
+  pub(crate) fn bind_boundary_dispatcher(&self, dispatcher: Arc<dyn Fn(usize, InputAction) + Send + Sync>) {
+    self.async_inputs.set_boundary_dispatcher(dispatcher);
   }
 
   pub(crate) fn clear_async_waker(&self) {
@@ -368,9 +396,11 @@ impl GraphInterpreter {
         }
       }
     }
+    self.flush_outputs();
     if self.is_completed() {
       self.release_supervisor_abort();
       self.output_boundaries.clear();
+      self.sub_fusing_materializer = None;
     }
     budget.processed as usize
   }
@@ -919,6 +949,7 @@ impl GraphInterpreter {
     if self.is_completed() {
       self.release_supervisor_abort();
       self.output_boundaries.clear();
+      self.sub_fusing_materializer = None;
     }
   }
 }

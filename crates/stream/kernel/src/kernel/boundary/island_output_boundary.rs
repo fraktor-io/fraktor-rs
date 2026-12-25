@@ -14,10 +14,13 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Upstream-side async boundary stage (`ActorOutputBoundary`, `ActorGraphInterpreter.scala:426-607`).
+//! Upstream-side async boundary stage with sender-side `OnNextBatch` batching
+//! (`ActorOutputBoundary`, `ActorGraphInterpreter.scala:426-607`).
 
 use alloc::{boxed::Box, format, vec, vec::Vec};
-use core::mem;
+use core::{any::Any, mem};
+
+use fraktor_stream_kernel_domain::boundary::{OutputBatchFlushKind, OutputBatchPolicy};
 
 use super::{downstream_boundary_event::DownstreamBoundaryEvent, upstream_boundary_event::UpstreamBoundaryEvent};
 use crate::kernel::{
@@ -31,6 +34,7 @@ struct OutputState {
   demand: u64,
   downstream_cancelled: bool,
   upstream_finished: bool,
+  batch: Vec<Box<dyn Any + Send>>,
   to_downstream: Option<AsyncCallback<DownstreamBoundaryEvent>>,
 }
 
@@ -41,17 +45,28 @@ impl InHandler for OutputInHandler {
     let Some(elem) = cx.grab_any(InletId::new(0)) else {
       return Ok(());
     };
-    let (cb, pull) = self.0.with(|st| {
+    let mut elem_slot = Some(elem);
+    let (flushed, cb, pull) = self.0.with(|st| {
       if st.downstream_cancelled || st.upstream_finished {
-        return (None, false);
+        return (None, None, false);
       }
       st.demand = st.demand.saturating_sub(1);
-      (st.to_downstream.clone(), st.demand > 0)
+      let flushed = if OutputBatchPolicy::needs_flush_before_enqueue(st.batch.len() as u32) {
+        Some(mem::take(&mut st.batch))
+      } else {
+        None
+      };
+      if let Some(element) = elem_slot.take() {
+        if st.batch.capacity() == 0 {
+          st.batch.reserve(OutputBatchPolicy::INITIAL_BATCH_SIZE as usize);
+        }
+        st.batch.push(element);
+      }
+      (flushed, st.to_downstream.clone(), st.demand > 0)
     });
-    if let Some(cb) = cb {
-      cb.invoke(DownstreamBoundaryEvent::Next(elem));
-    } else {
-      drop(elem);
+    drop(elem_slot);
+    if let (Some(batch), Some(cb)) = (flushed, cb) {
+      dispatch_batch(&cb, batch);
     }
     pull_if_needed(cx, pull)
   }
@@ -80,22 +95,54 @@ impl IslandOutputBoundary {
       demand: 0,
       downstream_cancelled: false,
       upstream_finished: false,
+      batch: Vec::new(),
       to_downstream: None,
     }));
     let mut logic = StageLogic::new(vec![in_connection], Vec::new());
     logic.set_label("IslandOutputBoundary");
     logic.set_in_handler(0, Box::new(OutputInHandler(state.clone())));
-    let (cb_st, abort_st) = (state.clone(), state.clone());
+    let (cb_st, abort_st, flush_st) = (state.clone(), state.clone(), state.clone());
     let to_up = logic.async_callback(move |cx, ev| {
       handle_upstream_event(&cb_st, cx, ev);
       Ok(())
     });
     logic.set_boundary_abort(move |reason| finish_upstream(&abort_st, DownstreamBoundaryEvent::Error(reason)));
+    logic.set_boundary_flush(move || flush_batch(&flush_st));
     (Self { state }, logic, to_up)
   }
 
   pub(crate) fn connect_downstream(&self, callback: AsyncCallback<DownstreamBoundaryEvent>) {
     drop(self.state.with(|st| st.to_downstream.replace(callback)));
+  }
+}
+
+fn dispatch_batch(cb: &AsyncCallback<DownstreamBoundaryEvent>, mut batch: Vec<Box<dyn Any + Send>>) {
+  match OutputBatchPolicy::flush_kind(batch.len() as u32) {
+    | OutputBatchFlushKind::None => {},
+    | OutputBatchFlushKind::Single => {
+      if let Some(elem) = batch.pop() {
+        cb.invoke_boundary(DownstreamBoundaryEvent::Next(elem));
+      }
+    },
+    | OutputBatchFlushKind::Batch => {
+      cb.invoke_boundary(DownstreamBoundaryEvent::NextBatch(batch));
+    },
+  }
+}
+
+fn flush_batch(state: &Arc<LockCell<OutputState>>) {
+  let (batch, cb) = state.with(|st| {
+    if st.batch.is_empty() {
+      return (Vec::new(), None);
+    }
+    let batch = mem::take(&mut st.batch);
+    let cb = (!st.downstream_cancelled).then(|| st.to_downstream.clone()).flatten();
+    (batch, cb)
+  });
+  if let Some(cb) = cb {
+    dispatch_batch(&cb, batch);
+  } else {
+    drop(batch);
   }
 }
 
@@ -108,14 +155,20 @@ fn pull_if_needed(cx: &mut StageContext<'_>, pull: bool) -> Result<(), StreamErr
 }
 
 fn finish_upstream(state: &Arc<LockCell<OutputState>>, event: DownstreamBoundaryEvent) {
-  let cb = state.with(|st| {
+  let (batch, cb) = state.with(|st| {
+    let batch = mem::take(&mut st.batch);
     if mem::replace(&mut st.upstream_finished, true) {
-      return None;
+      return (batch, None);
     }
-    (!st.downstream_cancelled).then(|| st.to_downstream.clone()).flatten()
+    let cb = (!st.downstream_cancelled).then(|| st.to_downstream.clone()).flatten();
+    (batch, cb)
   });
   if let Some(cb) = cb {
-    cb.invoke(event);
+    dispatch_batch(&cb, batch);
+    cb.invoke_boundary(event);
+  } else {
+    drop(batch);
+    drop(event);
   }
 }
 
@@ -134,7 +187,13 @@ fn handle_upstream_event(state: &Arc<LockCell<OutputState>>, cx: &mut StageConte
       }
     },
     | UpstreamBoundaryEvent::Cancel(cause) => {
-      if !state.with(|st| mem::replace(&mut st.downstream_cancelled, true)) {
+      let (dropped, was_cancelled) = state.with(|st| {
+        let dropped = mem::take(&mut st.batch);
+        let was_cancelled = mem::replace(&mut st.downstream_cancelled, true);
+        (dropped, was_cancelled)
+      });
+      drop(dropped);
+      if !was_cancelled {
         cx.cancel_stage(cause);
       }
     },

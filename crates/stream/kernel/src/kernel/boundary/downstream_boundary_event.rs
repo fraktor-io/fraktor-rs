@@ -15,19 +15,21 @@
 // This file has been modified from the Apache Pekko original.
 
 //! Signals sent from an upstream island output boundary to a downstream island input boundary
-//! (`ActorGraphInterpreter.scala:153-325`).
+//! (`ActorGraphInterpreter.scala:59-148,153-325`).
 
-use alloc::boxed::Box;
+use alloc::{boxed::Box, vec::Vec};
 use core::any::Any;
 
 use crate::kernel::error::StreamError;
 
 /// Asynchronous signal crossing from an upstream island to a downstream island.
 pub(crate) enum DownstreamBoundaryEvent {
-  /// One element emitted by the upstream island.
+  /// One element emitted by the upstream island (`OnNext`).
   Next(Box<dyn Any + Send>),
-  /// Upstream island completed normally.
+  /// Multiple elements batched by the upstream island (`OnNextBatch`).
+  NextBatch(Vec<Box<dyn Any + Send>>),
+  /// Upstream island completed normally (`OnComplete`).
   Complete,
-  /// Upstream island failed with `StreamError`.
+  /// Upstream island failed with `StreamError` (`OnError`).
   Error(StreamError),
 }

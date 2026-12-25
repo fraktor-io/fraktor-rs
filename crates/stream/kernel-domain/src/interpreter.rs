@@ -19,6 +19,7 @@
 mod chase_budget;
 mod driver_resume_decision;
 mod event_budget;
+mod shell_event_budget;
 
 #[cfg(test)]
 #[path = "interpreter_test.rs"]
@@ -27,3 +28,4 @@ mod tests;
 pub use chase_budget::ChaseBudget;
 pub use driver_resume_decision::DriverResumeDecision;
 pub use event_budget::EventBudget;
+pub use shell_event_budget::ShellEventBudget;

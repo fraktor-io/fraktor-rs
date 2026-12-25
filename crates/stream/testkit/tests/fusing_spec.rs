@@ -58,33 +58,32 @@ fn same_island_stages_fuse_while_async_boundaries_create_cross_island_wires() {
   assert_eq!(s1, 1);
 }
 
-// FusingSpec: boundary batch delivery and failure
+// FusingSpec: two-tier shellEventLimit (InputBuffer.max * 16)
 #[test]
-fn boundary_batch_delivery_respects_demand_and_stops_on_failure() {
-  let mut actor = ActorGraphInterpreter::new("disp-a", 4, GraphInterpreterShell::new(1, "island-a"));
-  actor.receive_batch(vec![10, 20, 30], 2);
-  assert_eq!(actor.deliver_from_batch(), Some(10));
-  assert_eq!(actor.deliver_from_batch(), Some(20));
-  assert_eq!(actor.deliver_from_batch(), None);
-  assert_eq!(actor.batch_buffered_len(), 1);
-  actor.fail_batch_boundary();
-  assert!(actor.is_batch_failed());
-  assert_eq!(actor.deliver_from_batch(), None);
-  assert_eq!(actor.delivered_from_batch(), &[10, 20]);
+fn two_tier_shell_event_limit_scales_with_input_buffer_max() {
+  let default_shell = GraphInterpreterShell::new(1, "island-default");
+  assert_eq!(default_shell.shell_event_limit(), 256);
+
+  let small_shell = GraphInterpreterShell::new(2, "island-small").with_input_buffer_max(4);
+  assert_eq!(small_shell.shell_event_limit(), 64);
+
+  let clamped_shell = GraphInterpreterShell::new(3, "island-zero").with_input_buffer_max(0);
+  assert_eq!(clamped_shell.shell_event_limit(), 16);
 }
 
-// FusingSpec: sync processing limit resume
+// FusingSpec: subfused shell registration queues short-circuit Resume
 #[test]
-fn sync_processing_limit_one_yields_with_resume_and_continues() {
+fn register_shell_enqueues_short_circuit_resume_and_completes_cleanly() {
   let mut actor = ActorGraphInterpreter::new("disp-b", 1, GraphInterpreterShell::new(1, "island-b"));
-  actor.enqueue_short_circuit(1);
-  assert_eq!(actor.current_limit(), 0);
-  actor.enqueue_short_circuit(2);
-  assert!(actor.is_resume_pending());
-  actor.handle_resume();
-  assert!(!actor.is_resume_pending());
-  assert_eq!(actor.short_circuit_len(), 0);
-  assert_eq!(actor.current_limit(), 0);
+  actor.register_shell(GraphInterpreterShell::new(2, "subfused"));
+  assert_eq!(actor.new_shell_count(), 1);
+  assert_eq!(actor.short_circuit_len(), 1);
+  assert!(actor.finish_shell_registration());
+  assert_eq!(actor.active_shell_count(), 2);
+  assert!(actor.complete_shell(1));
+  assert!(!actor.is_stopped());
+  assert!(actor.complete_shell(2));
+  assert!(actor.is_stopped());
 }
 
 // FusingSpec: non-Sync element across async boundary
