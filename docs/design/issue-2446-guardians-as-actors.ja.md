@@ -879,8 +879,10 @@ Lean の 3 つの証明（`TerminationSettle`、`FatalDelivery`、`CallingThread
 | `fatal_delivery.qnt` | interface | 2 | 2 | 7 | システムがふつうに終了する（1.3 節） |
 | `actor_liveness.qnt` | impl | 3 | 0 | 7 | 強制的な終了によって、実行中のアクターが切り離されることがなくなる |
 
-ほかに 5 つのモデルで、コメントだけが変わる。`supervisor_hierarchy_stress.qnt`、`scheduler_close_order.qnt`、
-`guardian_delivery.qnt`、`dispatcher_creation.qnt`、`dispatcher_execution_context.qnt` である。
+ほかに 4 つのモデルで、コメントだけが変わる。`supervisor_hierarchy_stress.qnt`、`scheduler_close_order.qnt`、
+`dispatcher_creation.qnt`、`dispatcher_execution_context.qnt` である。`guardian_delivery_contract.qnt` では、`/` が
+自分の順番を持つ。ほかのガーディアンの失敗は、そのガーディアンの順番のあとで `/` が記録し、すでに止まり始めた
+ガーディアンへの `Kill` はメールボックスで待つ。
 `dispatcher_creation.qnt` の遷移 `terminate` は、段階 5 からは、終了できないシステムの drop を表す。
 `dispatcher_execution_context.qnt` には、システムが終了するまで、1 つの executor がすべてのタスクを実行すると書いてある。
 既定のロガーが同じディスパッチャーで動いていて、その executor は停止しないので、これは段階 5 のあとも変わらない。

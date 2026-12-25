@@ -99,7 +99,6 @@ crates/actor/bundle/specs/interface/fsm_transform_contract.qnt  # moved from cra
 crates/actor/bundle/specs/interface/fsm_transition_contract.qnt  # moved from crates/actor/bundle/specs/fsm_transition.qnt
 crates/actor/bundle/specs/interface/function_ref_contract.qnt  # moved from crates/actor/bundle/specs/function_ref.qnt
 crates/actor/bundle/specs/interface/graceful_stop_contract.qnt  # moved from crates/actor/bundle/specs/graceful_stop.qnt
-crates/actor/bundle/specs/interface/guardian_delivery_contract.qnt  # moved from crates/actor/bundle/specs/guardian_delivery.qnt
 crates/actor/bundle/specs/interface/guardian_strategy_contract.qnt  # moved from crates/actor/bundle/specs/guardian_strategy.qnt
 crates/actor/bundle/specs/interface/hot_swap_contract.qnt  # moved from crates/actor/bundle/specs/hot_swap.qnt
 crates/actor/bundle/specs/interface/listeners_order_contract.qnt  # moved from crates/actor/bundle/specs/listeners_order.qnt

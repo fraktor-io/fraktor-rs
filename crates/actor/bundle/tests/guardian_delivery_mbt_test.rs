@@ -209,8 +209,10 @@ impl Scene {
       | "KillUserDirect" => user.tell(Kill, nobody),
       | "PoisonUserSelected" => self.system.actor_selection(&path(&["user"])).tell(PoisonPill, nobody),
       | "KillRootSelected" => self.system.actor_selection(&path(&[])).tell(Kill, nobody),
-      | "KillSystemSelected" => self.system.actor_selection(&path(&["system"])).tell(Kill, nobody),
-      | "KillRootDirect" => self.root.tell(Kill, self.child.clone()),
+      // `/` has failed before these two, so both guardians are down and wait for
+      // their children: the message stays in the mailbox and gets no turn.
+      | "KillSystemSelected" => return self.system.actor_selection(&path(&["system"])).tell(Kill, nobody),
+      | "KillRootDirect" => return self.root.tell(Kill, self.child.clone()),
       | "TellChild" => return self.child.tell("hello", nobody),
       | "StopUser" => return self.system.stop(&user),
       | "StopChild" => return self.system.stop(&self.child),
@@ -376,8 +378,8 @@ fn each_broken_run_differs_at_its_input() {
     ("KillUserDirect Drain", vec!["childStopped", "systemTerminated"]),
     ("StopUser Drain", vec!["childStopped", "systemTerminated"]),
     // It has `/system` go on without `/`, and loses the second Kill of `/`.
-    ("PoisonUserSelected KillRootSelected KillSystemSelected", vec!["errors"]),
-    ("KillRootSelected KillRootDirect", vec!["rootKillLetters"]),
+    ("PoisonUserSelected KillRootSelected KillSystemSelected Drain", vec!["errors"]),
+    ("KillRootSelected KillRootDirect Drain", vec!["rootKillLetters"]),
     // It stops the child without `/user`.
     ("TellChild StopChild RunChild", vec!["childStopped", "childLetters"]),
   ];

@@ -954,9 +954,10 @@ These models change with a step. "Frozen" means that a registration is listed in
 | `fatal_delivery.qnt` | interface | 2 | 2 | 7 | the system ends in the ordinary way (section 1.3) |
 | `actor_liveness.qnt` | impl | 3 | 0 | 7 | no forced close cuts a running actor off |
 
-In five more models only the comments change: `supervisor_hierarchy_stress.qnt`,
-`scheduler_close_order.qnt`, `guardian_delivery.qnt`, `dispatcher_creation.qnt` and
-`dispatcher_execution_context.qnt`. In `dispatcher_creation.qnt` the step `terminate` stands for the drop
+In four more models only the comments change: `supervisor_hierarchy_stress.qnt`,
+`scheduler_close_order.qnt`, `dispatcher_creation.qnt` and `dispatcher_execution_context.qnt`.
+`guardian_delivery_contract.qnt` gives `/` a turn of its own: it logs the failure of another guardian
+after the turn of that guardian, and a `Kill` to a guardian that is down waits in its mailbox. In `dispatcher_creation.qnt` the step `terminate` stands for the drop
 of a system that cannot end from step 5 on. `dispatcher_execution_context.qnt` says that one executor
 serves every task until the system ends. That stays true, because the default logger runs on the same
 dispatcher and keeps its executor. After the end the dispatcher stops that executor itself, and the
