@@ -63,7 +63,8 @@ fn spawn_reader(conn: StdTcpConnection, timeout: Duration) -> (FrameReceiver, Re
   let handle = thread::spawn(move || {
     let mut c = conn;
     let mut sink = TestSink(tx);
-    c.read_frames_into(&mut sink)
+    let mut decoder = StdRemoteBundle::frame_decoder(c.config());
+    c.read_frames_into(&mut decoder, &mut sink)
   });
   (rx, handle)
 }

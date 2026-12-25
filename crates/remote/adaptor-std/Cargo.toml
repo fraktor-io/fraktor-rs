@@ -11,6 +11,7 @@ description = "Standard library TCP, timer, clock, and flight recorder adaptors 
 keywords = ["actor", "remoting", "tcp", "adaptor", "fraktor"]
 categories = ["concurrency", "network-programming"]
 publish = false
+autotests = false
 exclude = ["**/*.qnt"]
 
 [lints]
@@ -21,7 +22,6 @@ fraktor-remote-port = { workspace = true }
 tracing-core = { version = "0.1.36", default-features = false, features = ["std"] }
 
 [dev-dependencies]
-fraktor-remote-kernel = { workspace = true }
 serde_json = "1.0"
 
 [[test]]

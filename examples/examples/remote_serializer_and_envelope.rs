@@ -299,7 +299,10 @@ fn loopback_envelope_round_trip(
     .set_read_timeout(Some(dilated(Duration::from_secs(5))))
     .map_err(|err| io::Error::other(format!("set_read_timeout: {err}")))?;
   let mut sink = CollectSink::default();
-  let count = server.read_frames_into(&mut sink).map_err(|err| io::Error::other(format!("read_frames_into: {err}")))?;
+  let mut decoder = StdRemoteBundle::frame_decoder(server.config());
+  let count = server
+    .read_frames_into(&mut decoder, &mut sink)
+    .map_err(|err| io::Error::other(format!("read_frames_into: {err}")))?;
   server.close();
   listener.close(&recorder);
   sender
