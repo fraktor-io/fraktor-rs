@@ -79,6 +79,8 @@ pub(crate) struct ManualExecutor<C> {
   pending_dwms: AtomicUsize,
   /// Queued `UserGuardianFailure` tasks awaiting `/user`'s supervision decision.
   pending_user_failures: AtomicUsize,
+  /// How many `UserGuardianFailure` tasks have been taken so far.
+  taken_user_failures: AtomicUsize,
   /// Marked boundary snapshot envelopes that must be delivered before `/user`
   /// hands off to `/system` (#2611).
   pending_user_boundary_snapshots: AtomicUsize,
@@ -122,6 +124,7 @@ impl<C: MailboxCell> ManualExecutor<C> {
       key,
       pending_dwms: AtomicUsize::new(0),
       pending_user_failures: AtomicUsize::new(0),
+      taken_user_failures: AtomicUsize::new(0),
       pending_user_boundary_snapshots: AtomicUsize::new(0),
       #[cfg(feature = "blocking-api")]
       wait_drivers: None,
@@ -236,6 +239,12 @@ impl<C: MailboxCell> ManualExecutor<C> {
   /// Returns whether at least one `UserGuardianFailure` waits in the list.
   pub(crate) fn has_pending_user_failures(&self) -> bool {
     self.pending_user_failures.load(Ordering::Acquire) > 0
+  }
+
+  /// Returns how many `UserGuardianFailure` tasks have been taken so far. It
+  /// only grows, so a drive that finds it unchanged has taken none.
+  pub(crate) fn taken_user_failures(&self) -> usize {
+    self.taken_user_failures.load(Ordering::Acquire)
   }
 
   /// Marks every `ManualTask::Envelope` currently queued as part of `/user`'s
@@ -706,6 +715,7 @@ impl<C: MailboxCell> ManualExecutor<C> {
           .pending_user_failures
           .fetch_update(Ordering::AcqRel, Ordering::Relaxed, |n| Some(n.saturating_sub(1)))
           .ok();
+        this.taken_user_failures.fetch_add(1, Ordering::AcqRel);
       }
       let turn = if task.is_user_turn(this.user_guardian) {
         queue.user_busy = true;

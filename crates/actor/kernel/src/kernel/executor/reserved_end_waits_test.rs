@@ -222,6 +222,10 @@ pub(super) fn hand_driven_executor_on(name: &str, boundary: Arc<dyn ShardBoundar
 /// A system without a failure catcher, so that a panic leaves its run as a fatal
 /// error leaves Pekko's. Its default dispatcher runs on `pool`, or by hand.
 pub(super) fn executor_without_catcher(name: &str, pool: Option<&HeldPool>) -> Arc<Executor> {
+  executor_with_boundary(name, pool, Arc::new(ChannelBoundary::new()))
+}
+
+fn executor_with_boundary(name: &str, pool: Option<&HeldPool>, boundary: Arc<dyn ShardBoundary>) -> Arc<Executor> {
   let prerequisites = DispatcherPrerequisites::new(Arc::new(CondvarSignals)).with_lock_factory(Arc::new(WatchedLocks));
   let calling_thread = DispatcherConfig { id: CALLING_THREAD.to_string(), kind: DispatcherKind::CallingThread };
   let mut dispatchers = Dispatchers::new(vec![calling_thread]);
@@ -229,7 +233,6 @@ pub(super) fn executor_without_catcher(name: &str, pool: Option<&HeldPool>) -> A
     dispatchers = dispatchers.with_executor(DEFAULT_DISPATCHER_ID, Arc::new(pool.clone()), Throughput::new(5));
   }
   let setup = ActorSystemSetup::empty().with_setup(prerequisites).with_setup(dispatchers);
-  let boundary: Arc<dyn ShardBoundary> = Arc::new(ChannelBoundary::new());
   let root = ActorPath::from_root(RootActorPath::new(Address::new("pekko", name)));
   let parts = SystemParts::new(name, &boundary, &setup, None);
   Arc::new_cyclic(|own| {
@@ -763,6 +766,94 @@ fn a_fatal_error_of_a_callers_drive_skips_no_waiting_failure() {
 #[test]
 fn a_fatal_error_of_a_ticket_skips_no_waiting_failure() {
   a_fatal_error_skips_no_waiting_failure("FatalTicketFailures", Some(&HeldPool::default()));
+}
+
+/// A boundary whose `poll` panics once it is broken. It gives up after many
+/// calls, so that a drive that never stops fails the test and does not hang it.
+struct BreakingBoundary {
+  inner: ChannelBoundary,
+  broken: AtomicBool,
+  failed_polls: AtomicUsize,
+}
+
+impl ShardBoundary for BreakingBoundary {
+  fn post(&self, envelope: Envelope) {
+    self.inner.post(envelope);
+  }
+
+  fn poll(&self) -> Option<Envelope> {
+    if self.broken.load(Ordering::SeqCst) {
+      let earlier = self.failed_polls.fetch_add(1, Ordering::SeqCst);
+      assert!(earlier >= 100, "the boundary fails on purpose");
+    }
+    self.inner.poll()
+  }
+
+  fn poll_within(&self, max: Duration) -> Option<Envelope> {
+    self.inner.poll_within(max)
+  }
+
+  fn has_pending(&self) -> bool {
+    self.inner.has_pending()
+  }
+
+  fn close(&self) {
+    self.inner.close();
+  }
+}
+
+/// The boundary fails before the drive of the end takes the failure that waits
+/// for `/user`. The next round would fail in the same place, so the handler of
+/// the fatal error closes the system instead.
+#[test]
+fn a_fatal_end_that_makes_no_progress_closes_the_system() {
+  struct Failing;
+  impl Actor for Failing {
+    fn receive(&mut self, _: &mut ActorContext<'_>, _: Message) -> Result<(), ActorError> {
+      Err(ActorError::message("a failure on purpose"))
+    }
+  }
+
+  let boundary = Arc::new(BreakingBoundary {
+    inner: ChannelBoundary::new(),
+    broken: AtomicBool::new(false),
+    failed_polls: AtomicUsize::new(0),
+  });
+  let executor =
+    executor_with_boundary("FatalEndWithoutProgress", None, Arc::clone(&boundary) as Arc<dyn ShardBoundary>);
+  let callbacks = Arc::new(AtomicUsize::new(0));
+  let calls = Arc::clone(&callbacks);
+  Executor::register_on_termination(&executor, move || {
+    calls.fetch_add(1, Ordering::SeqCst);
+  })
+  .expect("the callback is registered");
+  let children = [(); 2].map(|()| executor.try_spawn_user(Props::new(|| Failing), None).unwrap());
+  executor.run_until_idle();
+  let (system, breaking) = (Arc::downgrade(&executor), Arc::clone(&boundary));
+  executor.set_guardian_strategy(SupervisorStrategy::default_strategy().with_decider(move |_, _| {
+    assert!(!breaking.broken.load(Ordering::SeqCst), "another fatal error of the decider");
+    let system = system.upgrade().expect("the system is there");
+    thread::scope(|scope| {
+      scope.spawn(|| {
+        while !system.manual.has_pending_user_failures() {
+          Executor::lend(&system, |e| e.run_one());
+        }
+      });
+    });
+    breaking.broken.store(true, Ordering::SeqCst);
+    panic!("a fatal error of the decider on purpose");
+  }));
+  for child in &children {
+    child.tell("fail", child.no_sender());
+  }
+
+  let raised = panic::catch_unwind(AssertUnwindSafe(|| Executor::lend(&executor, |e| e.run_until_idle())));
+
+  assert!(raised.is_err(), "the fatal error reaches the caller");
+  // The drive of the end asks the boundary once, and so does the close by force.
+  assert_eq!(boundary.failed_polls.load(Ordering::SeqCst), 2, "the drive of the end is not tried again");
+  assert!(executor.is_terminated(), "the fatal error ends the system");
+  assert_eq!(callbacks.load(Ordering::SeqCst), 1, "the termination callback runs");
 }
 
 // #2658: A panic leaving a calling-thread run on the thread of an external
