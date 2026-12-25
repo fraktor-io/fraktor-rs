@@ -93,6 +93,11 @@ scenarios:
     - crates/stream/testkit/tests/actor_graph_interpreter_spec.rs::abrupt_post_stop_aborts_both_active_and_uninitialized_shells
     - crates/stream/testkit/tests/actor_materializer_spec.rs::reject_materialization_after_shutdown
     - crates/stream/testkit/tests/flow_detacher_spec.rs::detacher_holds_last_element_across_upstream_completion_until_pulled
+    - crates/stream/bundle/tests/materializer_state_spec.rs::snapshot_a_running_stream
+    - crates/stream/bundle/tests/materializer_state_spec.rs::snapshot_a_running_stream_on_the_default_system_materializer
+    - crates/stream/bundle/tests/materializer_state_spec.rs::snapshot_a_stream_that_has_a_stopped_stage
+    - crates/stream/bundle/tests/materializer_state_spec.rs::snapshot_a_more_complicated_graph
+    - crates/stream/kernel/tests/quint_replays/stream_snapshot_collection_mbt_test.rs::stream_snapshot_collection_replays_all_runs
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/ActorGraphInterpreter.scala:1063-1081
     - stream/src/main/scala/org/apache/pekko/stream/impl/PhasedFusingActorMaterializer.scala:447-450
@@ -341,11 +346,11 @@ source_cases:
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/snapshot/MaterializerStateSpec.scala
   case: snapshot a running stream
   scenarios:
-  - SCN-SAI-001
+  - SCN-SAI-003
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/snapshot/MaterializerStateSpec.scala
   case: snapshot a running stream on the default dispatcher
   scenarios:
-  - SCN-SAI-001
+  - SCN-SAI-003
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/snapshot/MaterializerStateSpec.scala
   case: snapshot a running stream that includes a TLSActor
   gaps:
@@ -353,11 +358,11 @@ source_cases:
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/snapshot/MaterializerStateSpec.scala
   case: snapshot a stream that has a stopped stage
   scenarios:
-  - SCN-SAI-001
+  - SCN-SAI-003
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/snapshot/MaterializerStateSpec.scala
   case: snapshot a more complicated graph
   scenarios:
-  - SCN-SAI-001
+  - SCN-SAI-003
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowDetacherSpec.scala
   case: pass through all elements
   scenarios:
