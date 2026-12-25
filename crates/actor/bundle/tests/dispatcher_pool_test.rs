@@ -417,12 +417,16 @@ fn the_default_dispatcher_can_be_pinned() {
 /// every other task on the caller's thread.
 struct PanicsOnce {
   armed: Arc<atomic::AtomicBool>,
+  /// The tasks it runs now, on any thread.
+  running: Arc<AtomicUsize>,
 }
 
 impl TaskExecutor for PanicsOnce {
   fn execute(&self, task: Box<dyn FnOnce() + Send>) {
     assert!(!self.armed.swap(false, std::sync::atomic::Ordering::SeqCst), "the context refuses this task");
+    self.running.fetch_add(1, Ordering::SeqCst);
     task();
+    self.running.fetch_sub(1, Ordering::SeqCst);
   }
 }
 
@@ -433,7 +437,8 @@ impl TaskExecutor for PanicsOnce {
 #[test]
 fn the_default_dispatcher_hands_tasks_over_after_its_context_panicked() {
   let armed = Arc::new(atomic::AtomicBool::new(false));
-  let context = PanicsOnce { armed: Arc::clone(&armed) };
+  let running = Arc::new(AtomicUsize::new(0));
+  let context = PanicsOnce { armed: Arc::clone(&armed), running: Arc::clone(&running) };
   let setup = ActorSystemSetup::empty()
     .with_setup(DispatcherPrerequisites::new(Arc::new(CondvarSignalFactory)))
     .with_setup(BootstrapSetup::new().with_default_execution_context(Arc::new(context)))
@@ -447,6 +452,13 @@ fn the_default_dispatcher_hands_tasks_over_after_its_context_panicked() {
   let sender = system.dead_letters();
   first.tell("warm", sender.clone());
   named.recv_timeout(wait).expect("first actor started before arming panic");
+  // The answer comes from inside a run, on the thread of `/user` that started
+  // the actor. Only a mailbox whose run is over is handed over again.
+  let deadline = Instant::now() + wait;
+  while running.load(Ordering::SeqCst) > 0 && Instant::now() < deadline {
+    thread::yield_now();
+  }
+  assert_eq!(running.load(Ordering::SeqCst), 0, "the run that answered is over");
   armed.store(true, atomic::Ordering::SeqCst);
   first.tell("lost", sender.clone());
   assert!(!armed.load(atomic::Ordering::SeqCst), "the context panicked on the task it was handed");

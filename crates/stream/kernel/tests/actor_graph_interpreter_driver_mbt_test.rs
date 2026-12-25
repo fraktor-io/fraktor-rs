@@ -345,6 +345,17 @@ impl StepExecutor {
     let task = self.0.lock().unwrap().pop_front();
     task.map(Runnable::run).is_some()
   }
+
+  /// Drives `sys` until a run is queued. Other threads take part in that: a guardian starts an
+  /// actor in its own run (`ActorCell.scala:712-733`), on the internal dispatcher.
+  fn await_run(&self, sys: &mut ActorSystem) {
+    let deadline = Instant::now() + TestTime::dilated(WAIT);
+    while !self.pending() && Instant::now() < deadline {
+      sys.run_until_idle();
+      thread::sleep(TestTime::dilated(Duration::from_millis(1)));
+    }
+    assert!(self.pending(), "a run of the interpreter actor is queued");
+  }
 }
 impl DispatcherExecutor for StepExecutor {
   fn execute(&self, task: Runnable) -> Result<(), RejectedExecution> {
@@ -497,10 +508,12 @@ impl Harness {
         }
         if self.short_circuit == 0 {
           let aref = mat.materialize_interpreter(gi.with_chase_limit(0), Some(timers.clone())).expect("materialize");
+          self.mailbox.await_run(&mut sys);
           self.live = Some((sys, mat, aref, timers, cb, sub));
           self.run();
         } else {
           let aref = self.spawn_seeded(&mut sys, gi, &timers);
+          self.mailbox.await_run(&mut sys);
           self.live = Some((sys, mat, aref, timers, cb, sub));
           self.step_seeded();
           self.observe_backlog();
@@ -579,6 +592,9 @@ impl Harness {
             l.4.invoke(None);
           } else {
             l.1.shutdown();
+            if !l.2.is_terminated() {
+              self.mailbox.await_run(&mut l.0);
+            }
           }
         }
         self.run();
@@ -659,6 +675,22 @@ impl Harness {
   }
 }
 
+/// Takes the turns an interpreter actor that still runs has left, as the end of its system waits
+/// for them and nobody else runs its dispatcher.
+impl Drop for Harness {
+  fn drop(&mut self) {
+    let Some((sys, ..)) = &mut self.live else { return };
+    drop(sys.terminate());
+    let deadline = Instant::now() + TestTime::dilated(WAIT);
+    while !sys.is_terminated() && Instant::now() < deadline {
+      sys.run_until_idle();
+      if !self.mailbox.step() {
+        thread::sleep(TestTime::dilated(Duration::from_millis(1)));
+      }
+    }
+  }
+}
+
 fn start_pooled(name: &str) -> (ActorSystem, StreamSupervisor) {
   let b = Arc::new(ChannelBoundary::new());
   let disp = Dispatchers::with_defaults()
@@ -727,7 +759,7 @@ fn cancellation_waits_for_earlier_source_work() {
     let slot = Mutex::new(Some(Observed(actor, backlog.clone())));
     let props = Props::new(move || slot.lock().unwrap().take().expect("spawned once")).with_dispatcher(STEPPED);
     let driver = sys.actor_of(props);
-    sys.run_until_idle();
+    mailbox.await_run(&mut sys);
     while mailbox.step() {
       sys.run_until_idle();
     }
@@ -1079,10 +1111,13 @@ fn stage_that_stops_the_supervisor_during_start_still_gets_post_stop() {
 
 const INLINE: &str = "stream-test.inline-dispatcher";
 
-struct InlineExecutor;
+/// Runs each task on the caller's thread, and counts the ones that are over.
+#[derive(Clone, Default)]
+struct InlineExecutor(Arc<AtomicUsize>);
 impl DispatcherExecutor for InlineExecutor {
   fn execute(&self, task: Runnable) -> Result<(), RejectedExecution> {
     task.run();
+    self.0.fetch_add(1, SeqCst);
     Ok(())
   }
 
@@ -1090,17 +1125,18 @@ impl DispatcherExecutor for InlineExecutor {
 }
 impl DispatcherExecutorFactory for InlineExecutor {
   fn create(&self, _: &str) -> Box<dyn DispatcherExecutor> {
-    Box::new(InlineExecutor)
+    Box::new(self.clone())
   }
 
   fn create_pinned(&self, _: &str) -> Box<dyn DispatcherExecutor> {
-    Box::new(InlineExecutor)
+    Box::new(self.clone())
   }
 }
 
 #[test]
 fn async_input_wake_runs_an_inline_interpreter_without_deadlocking_the_producer() {
-  let disp = Dispatchers::with_defaults().with_executor(INLINE, Arc::new(InlineExecutor), Throughput::new(5));
+  let inline = InlineExecutor::default();
+  let disp = Dispatchers::with_defaults().with_executor(INLINE, Arc::new(inline.clone()), Throughput::new(5));
   let setup = ActorSystemSetup::empty().with_setup(std_dispatcher_prerequisites()).with_setup(disp);
   let mut sys = ActorSystem::with_setup("DriverInlineWake", Arc::new(ChannelBoundary::new()), setup);
   let sup = StreamSupervisor::start(&sys).expect("supervisor");
@@ -1109,7 +1145,14 @@ fn async_input_wake_runs_an_inline_interpreter_without_deadlocking_the_producer(
   let (m, bnd) = (Arc::new(Metrics::default()), ActorOutputBoundary::<i32>::new());
   let (gi, cb, sub, rx) = wire_graph(&bnd, None, None, &m);
   mat.materialize_interpreter(gi, None).expect("materialize");
-  sys.run_until_idle();
+  // `/system` starts the supervisor on a thread of its own. Only then does the supervisor, which
+  // this thread drives, have the interpreter to start.
+  let deadline = Instant::now() + TestTime::dilated(WAIT);
+  while inline.0.load(SeqCst) == 0 && Instant::now() < deadline {
+    sys.run_until_idle();
+    thread::sleep(TestTime::dilated(Duration::from_millis(1)));
+  }
+  assert!(inline.0.load(SeqCst) > 0, "the interpreter starts");
   let (done_tx, done_rx) = mpsc::channel();
   thread::spawn(move || {
     sub.request(1);
@@ -1336,7 +1379,7 @@ fn stopping_supervisor_refuses_spawn() -> bool {
   let disp = Dispatchers::with_defaults()
     .with_executor(DEFAULT_DISPATCHER_ID, b.default_dispatcher_executor_factory().unwrap(), Throughput::new(5))
     .with_executor(INTERNAL_DISPATCHER_ID, b.internal_dispatcher_executor_factory().unwrap(), Throughput::new(5))
-    .with_executor(INLINE, Arc::new(InlineExecutor), Throughput::new(5));
+    .with_executor(INLINE, Arc::new(InlineExecutor::default()), Throughput::new(5));
   let setup = ActorSystemSetup::empty().with_setup(std_dispatcher_prerequisites()).with_setup(disp);
   let sys = ActorSystem::with_setup("DriverSpawnRefused", b, setup);
   let sup = StreamSupervisor::start(&sys).expect("supervisor");
@@ -1575,6 +1618,7 @@ fn due_timer_does_not_starve_while_resume_is_pending() {
       sys.run_until_idle();
     }
   };
+  mailbox.await_run(&mut sys);
   drain(&mut sys);
 
   timers.stage_timers(0).schedule_once(TIMER_KEY, TIMER_DELAY);
@@ -1603,6 +1647,7 @@ fn due_timer_does_not_starve_while_resume_is_pending() {
 
   let (fired, ran) = (m.timer_fires.load(SeqCst), async_runs.load(SeqCst));
   mat.shutdown();
+  mailbox.await_run(&mut sys);
   drain(&mut sys);
   assert_eq!(
     fired, 1,
@@ -1644,6 +1689,7 @@ fn queued_async_callback_does_not_starve_under_repeating_timer_with_limit_one() 
       sys.run_until_idle();
     }
   };
+  mailbox.await_run(&mut sys);
   drain(&mut sys);
 
   timers.stage_timers(0).schedule_with_fixed_delay(TIMER_KEY, TIMER_DELAY, Duration::from_millis(1));
@@ -1674,6 +1720,7 @@ fn queued_async_callback_does_not_starve_under_repeating_timer_with_limit_one() 
 
   let (fired, ran) = (m.timer_fires.load(SeqCst), async_runs.load(SeqCst));
   mat.shutdown();
+  mailbox.await_run(&mut sys);
   drain(&mut sys);
   assert!(
     ran >= 2 && fired >= 1,
