@@ -23,6 +23,7 @@
 use std::{
   collections::{BTreeMap, BTreeSet},
   future::{ready, Future, Ready},
+  mem,
   pin::Pin,
   sync::{
     atomic::{AtomicU32, Ordering},
@@ -129,11 +130,14 @@ impl Future for GatedReplay {
   type Output = Result<(), JournalError>;
 
   fn poll(self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<Self::Output> {
+    let waker = context.waker().clone();
     let mut answer = self.0.lock().expect("answer");
     if let Some(result) = answer.result.take() {
       return Poll::Ready(result);
     }
-    answer.waker = Some(context.waker().clone());
+    let earlier = answer.waker.replace(waker);
+    drop(answer);
+    drop(earlier);
     Poll::Pending
   }
 }
@@ -208,7 +212,8 @@ impl JournalPort for GatedJournal {
     let answer = Arc::new(Mutex::new(Answer::default()));
     let stage = SharedStage(self.0.upgrade().expect("the world drops its system before its stage"));
     stage.enter(actor, "Recovering");
-    stage.stage().replays.insert(actor, OpenReplay { callback, answer: Arc::clone(&answer) });
+    let earlier = stage.stage().replays.insert(actor, OpenReplay { callback, answer: Arc::clone(&answer) });
+    assert!(earlier.is_none(), "an actor has one open replay at a time");
     GatedReplay(answer)
   }
 
@@ -362,12 +367,15 @@ impl World {
 
   /// The other actors see an event, so the time runs out for `actor` alone.
   fn time_out(&mut self, actor: i64) {
-    for (other, replay) in &mut self.stage.stage().replays {
+    // The callbacks run outside the lock of the stage.
+    let mut replays = mem::take(&mut self.stage.stage().replays);
+    for (other, replay) in &mut replays {
       if *other != actor {
         let event = event_of(*other);
         (replay.callback)(event).expect("the journal takes the event");
       }
     }
+    self.stage.stage().replays.append(&mut replays);
     self.system.run_until_idle();
     self.clock.0.fetch_add(1, Ordering::SeqCst);
     self.system.run_until_idle();
@@ -495,6 +503,29 @@ fn the_stage_is_released_after_a_recovery_timed_out() {
 fn the_stage_is_released_after_a_recovery_failed() {
   let failure = Err(JournalError::IoFailure("unreadable".into()));
   assert_released_after(|world| world.answer_replay(1, failure));
+}
+
+#[test]
+fn a_replay_callback_runs_outside_the_stage_lock() {
+  let mut world = World::new();
+  for actor in 1..=2 {
+    world.start(actor);
+  }
+  let calls = Arc::new(AtomicU32::new(0));
+  let (counted, stage) = (Arc::clone(&calls), Arc::downgrade(&world.stage.0));
+  let mut replay = world.stage.stage().replays.remove(&2).expect("an open replay");
+  let mut callback = replay.callback;
+  replay.callback = Box::new(move |event| {
+    let stage = stage.upgrade().expect("the world is alive");
+    assert!(stage.try_lock().is_ok(), "the stage is locked");
+    counted.fetch_add(1, Ordering::SeqCst);
+    callback(event)
+  });
+  world.stage.stage().replays.insert(2, replay);
+  world.time_out(1);
+  assert_eq!(calls.load(Ordering::SeqCst), 1);
+  let phases = world.observed().phases;
+  assert_eq!((phases[&1].as_str(), phases[&2].as_str()), ("Stopped", "Recovering"));
 }
 
 #[test]
