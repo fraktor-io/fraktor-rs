@@ -419,8 +419,10 @@ impl Fixture {
     let piped_count = Arc::new(AtomicUsize::new(0));
     let future = Arc::new(Mutex::new(Some(ask_future)));
     system.run_until_idle();
-    // Tick once at t=0 so the wheel accepts the scheduled task.
-    let _ = scheduler.next_tick();
+    // The wheel takes the reservation in once it has caught up with the clock
+    // (`LightArrayRevolverScheduler.scala:331-369`). A reservation that the clock
+    // overtakes in the queue counts from the later time.
+    while scheduler.next_tick() == TickOutcome::Advanced {}
     let first = Probe::new(&future, false);
     let second = Probe::new(&future, true);
     Self {

@@ -365,7 +365,10 @@ impl Fixture {
 
   fn start(&mut self) {
     self.stop = Some(graceful_stop_with(&self.target, TIMEOUT, Message::new(Linger)));
-    let _ = self.scheduler.next_tick();
+    // The wheel takes the reservation in once it has caught up with the clock
+    // (`LightArrayRevolverScheduler.scala:331-369`). A reservation that the clock
+    // overtakes in the queue counts from the later time.
+    while self.scheduler.next_tick() == TickOutcome::Advanced {}
   }
 
   /// Watches the temporary watcher from another reference, which gets the
