@@ -24,7 +24,7 @@ use fraktor_remote_adaptor_tokio::{
 };
 use fraktor_remote_kernel::kernel::{
   artery::artery_settings::ArterySettings, association::AssociationRegistry, control::UniqueAddress,
-  handshake::HandshakeSettings,
+  framing::TcpFramingDecoder, handshake::HandshakeSettings,
 };
 use fraktor_remote_port::RemoteFlightRecorderPort;
 
@@ -77,6 +77,12 @@ impl TokioRemoteBundle {
   pub async fn connect(addr: SocketAddr, config: &TokioBindConfig) -> Result<TokioTcpConnection, TokioTransportError> {
     TokioTcpConnection::connect(addr, config).await
   }
+  /// Builds a kernel [`TcpFramingDecoder`] matching the magic prefixes and frame limits of `config`.
+  #[must_use]
+  pub fn frame_decoder(config: &TokioBindConfig) -> TcpFramingDecoder {
+    TcpFramingDecoder::from_raw_parts(config.accepted_magic(), config.max_frame_size(), config.max_large_frame_size())
+  }
+
   /// Creates a Tokio monotonic remote clock.
   #[must_use]
   pub fn clock() -> TokioRemoteClock {

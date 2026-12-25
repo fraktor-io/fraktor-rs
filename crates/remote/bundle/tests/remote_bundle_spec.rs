@@ -65,7 +65,8 @@ fn std_remote_bundle_wires_settings_and_real_loopback_socket() {
   let mut srv = listener.accept().expect("accept");
   srv.set_read_timeout(Some(dilated(Duration::from_secs(5)))).expect("timeout");
   let mut sink = CollectSink::default();
-  assert_eq!((srv.read_frames_into(&mut sink).expect("read"), sink.0), (1, vec![(2, b"ping".to_vec())]));
+  let mut decoder = StdRemoteBundle::frame_decoder(srv.config());
+  assert_eq!((srv.read_frames_into(&mut decoder, &mut sink).expect("read"), sink.0), (1, vec![(2, b"ping".to_vec())]));
   srv.close();
   listener.close(&rec);
   w.join().expect("join");
@@ -93,8 +94,9 @@ async fn tokio_remote_bundle_wires_settings_and_real_loopback_socket() {
   });
   let mut srv = timeout(limit, listener.accept()).await.expect("accept").expect("accept");
   let mut sink = CollectSink::default();
+  let mut decoder = TokioRemoteBundle::frame_decoder(srv.config());
   assert_eq!(
-    (timeout(limit, srv.read_frames_into(&mut sink)).await.expect("read").expect("read"), sink.0),
+    (timeout(limit, srv.read_frames_into(&mut decoder, &mut sink)).await.expect("read").expect("read"), sink.0),
     (1, vec![(2, b"pong".to_vec())])
   );
   srv.close();
@@ -183,7 +185,8 @@ fn assert_std_policy_over_loopback(settings: &ArterySettings, expected_protocols
   let mut srv = listener.accept().expect("accept");
   srv.set_read_timeout(Some(dilated(Duration::from_secs(5)))).expect("timeout");
   let mut sink = CollectSink::default();
-  assert_eq!(srv.read_frames_into(&mut sink).expect("read"), 3);
+  let mut decoder = StdRemoteBundle::frame_decoder(srv.config());
+  assert_eq!(srv.read_frames_into(&mut decoder, &mut sink).expect("read"), 3);
   srv.close();
   listener.close(&rec);
   w.join().expect("join");
@@ -239,7 +242,8 @@ fn send_std_and_read(
   let mut srv = listener.accept().expect("accept");
   srv.set_read_timeout(Some(dilated(Duration::from_secs(5)))).expect("timeout");
   let mut sink = CollectSink::default();
-  assert_eq!(srv.read_frames_into(&mut sink).expect("read"), expected_frames);
+  let mut decoder = StdRemoteBundle::frame_decoder(srv.config());
+  assert_eq!(srv.read_frames_into(&mut decoder, &mut sink).expect("read"), expected_frames);
   srv.close();
   w.join().expect("join");
   sink.0
@@ -377,7 +381,8 @@ async fn assert_tokio_policy_over_loopback(settings: &ArterySettings, expected_p
   });
   let mut srv = timeout(limit, listener.accept()).await.expect("accept").expect("accept");
   let mut sink = CollectSink::default();
-  assert_eq!(timeout(limit, srv.read_frames_into(&mut sink)).await.expect("read").expect("read"), 3);
+  let mut decoder = TokioRemoteBundle::frame_decoder(srv.config());
+  assert_eq!(timeout(limit, srv.read_frames_into(&mut decoder, &mut sink)).await.expect("read").expect("read"), 3);
   srv.close();
   listener.close(&rec);
   w.await.expect("join");
@@ -433,7 +438,11 @@ async fn send_tokio_and_read(
   });
   let mut srv = timeout(limit, listener.accept()).await.expect("accept").expect("accept");
   let mut sink = CollectSink::default();
-  assert_eq!(timeout(limit, srv.read_frames_into(&mut sink)).await.expect("read").expect("read"), expected_frames);
+  let mut decoder = TokioRemoteBundle::frame_decoder(srv.config());
+  assert_eq!(
+    timeout(limit, srv.read_frames_into(&mut decoder, &mut sink)).await.expect("read").expect("read"),
+    expected_frames
+  );
   srv.close();
   w.await.expect("join");
   sink.0

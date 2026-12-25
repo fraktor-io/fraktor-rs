@@ -33,6 +33,8 @@
   clippy::needless_doctest_main
 )]
 
+mod frame_decode_error;
+mod frame_decoder_port;
 mod frame_sink_port;
 mod remote_clock_port;
 mod remote_flight_recorder_port;
@@ -41,6 +43,8 @@ mod remote_timer_port;
 mod remote_transport_port;
 mod timer_key;
 
+pub use frame_decode_error::FrameDecodeError;
+pub use frame_decoder_port::FrameDecoderPort;
 pub use frame_sink_port::FrameSinkPort;
 pub use remote_clock_port::RemoteClockPort;
 pub use remote_flight_recorder_port::RemoteFlightRecorderPort;
