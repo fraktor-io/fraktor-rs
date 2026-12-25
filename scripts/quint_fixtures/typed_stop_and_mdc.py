@@ -1,4 +1,4 @@
-"""The fixture of crates/actor/typed/specs/typed_stop_and_mdc.qnt (#425)."""
+"""The fixture of crates/actor/typed/specs/interface/typed_stop_and_mdc_contract.qnt (#425)."""
 
 from __future__ import annotations
 
@@ -33,7 +33,7 @@ def mutant(name: str, action: str, term: str) -> Mutant:
 
 
 FIXTURE = Fixture(
-    spec="crates/actor/typed/specs/typed_stop_and_mdc.qnt",
+    spec="crates/actor/typed/specs/interface/typed_stop_and_mdc_contract.qnt",
     out="crates/actor/testkit-typed/tests/typed_stop_and_mdc_traces.json",
     runs=(
         "poisonPillTypedTest",

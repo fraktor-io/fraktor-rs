@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/bundle/specs/dispatcher_lifecycle.qnt",
+  "spec": "crates/actor/kernel/specs/impl/dispatcher_lifecycle_impl.qnt",
   "source": "crates/actor/bundle/tests/dispatcher_after_drop_mbt.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor-kernel",

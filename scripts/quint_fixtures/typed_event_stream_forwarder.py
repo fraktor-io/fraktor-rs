@@ -1,12 +1,12 @@
 # SPDX-License-Identifier: Apache-2.0
-"""The fixture of crates/actor/typed/specs/typed_event_stream_forwarder.qnt (#431)."""
+"""The fixture of crates/actor/typed/specs/interface/typed_event_stream_forwarder_contract.qnt (#431)."""
 
 from __future__ import annotations
 
 from quint_fixtures import Fixture, Mutant, project_stream_value
 
 FIXTURE = Fixture(
-    spec="crates/actor/typed/specs/typed_event_stream_forwarder.qnt",
+    spec="crates/actor/typed/specs/interface/typed_event_stream_forwarder_contract.qnt",
     out="crates/actor/testkit-typed/tests/typed_event_stream_forwarder_traces.json",
     runs=(
         "subscribeAndPublishTest",

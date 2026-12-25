@@ -1,7 +1,7 @@
 {
   "issue": 2757,
   "behavior": "When the actor of an island stops, the inputs of the island from other islands fail first. The stages behind them see that failure, and only then does every remaining stage stop",
-  "spec": "crates/stream/kernel/specs/graph_interpreter_abort.qnt",
+  "spec": "crates/stream/kernel/specs/impl/graph_interpreter_abort_impl.qnt",
   "module": "graph_interpreter_abort",
   "run": "failsThroughTheStagesTest",
   "replay": "stream-graph-interpreter-abort",

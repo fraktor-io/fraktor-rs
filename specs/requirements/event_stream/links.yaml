@@ -7,21 +7,21 @@ quint:
   specs:
     - spec: crates/actor/kernel/specs/impl/event_stream_init_impl.qnt
       model_internal: [init, initWith, step]
-    - spec: crates/actor/bundle/specs/event_stream_subscriptions.qnt
+    - spec: crates/actor/bundle/specs/interface/event_stream_subscriptions_contract.qnt
       model_internal: [init, step]
-    - spec: crates/actor/bundle/specs/event_stream_subchannel.qnt
+    - spec: crates/actor/bundle/specs/interface/event_stream_subchannel_contract.qnt
       model_internal: [init, step]
-    - spec: crates/actor/bundle/specs/event_stream_logging.qnt
+    - spec: crates/actor/kernel/specs/impl/event_stream_logging_impl.qnt
       model_internal: [init, initWith, step]
-    - spec: crates/actor/bundle/specs/event_stream_unsubscribe_order.qnt
+    - spec: crates/actor/bundle/specs/interface/event_stream_unsubscribe_order_contract.qnt
       model_internal: [init, initWith, step]
     - spec: crates/actor/bundle/specs/interface/event_stream_unsubscriber_contract.qnt
       model_internal: [init, step, take]
     - spec: crates/actor/kernel/specs/impl/event_stream_unsubscriber_impl.qnt
       model_internal: [init, step, postWatchesImmediatelyBug, drainOwnedOnlyBug]
-    - spec: crates/actor/bundle/specs/actor_event_bus_order.qnt
+    - spec: crates/actor/bundle/specs/interface/actor_event_bus_order_contract.qnt
       model_internal: [init, step]
-    - spec: crates/actor/bundle/specs/actor_event_bus_swap.qnt
+    - spec: crates/actor/kernel/specs/impl/actor_event_bus_swap_impl.qnt
       model_internal:
         - init
         - initWith
@@ -32,13 +32,13 @@ quint:
         - watchesBeginAfterTheLine
         - endsAreToldOfTheEnded
         - nextStatesLieApart
-    - spec: crates/actor/bundle/specs/event_bus_classification.qnt
+    - spec: crates/actor/bundle/specs/interface/event_bus_classification_contract.qnt
       model_internal: [init, step]
-    - spec: crates/actor/bundle/specs/event_bus_cleanup.qnt
+    - spec: crates/actor/kernel/specs/impl/event_bus_cleanup_impl.qnt
       model_internal: [init, step]
-    - spec: crates/actor/bundle/specs/dead_letter_listener.qnt
+    - spec: crates/actor/bundle/specs/interface/dead_letter_listener_contract.qnt
       model_internal: [init, step]
-    - spec: crates/actor/testkit/specs/dead_letter_warning_subscription.qnt
+    - spec: crates/actor/testkit/specs/interface/dead_letter_warning_subscription_contract.qnt
       model_internal: [init, step]
 pekko:
   ref: v2.0.0
@@ -55,9 +55,9 @@ ledger:
 
 scenarios:
   SCN-ES-001:
-    quint_runs: [event_stream_subscriptions::lateHierarchyTest]
-    quint_invariants: [event_stream_subscriptions::inheritedSubscriptionsReachChildren]
-    quint_actions: [event_stream_subscriptions::subscribe, event_stream_subscriptions::declare, event_stream_subscriptions::publish]
+    quint_runs: [event_stream_subscriptions_contract::lateHierarchyTest]
+    quint_invariants: [event_stream_subscriptions_contract::inheritedSubscriptionsReachChildren]
+    quint_actions: [event_stream_subscriptions_contract::subscribe, event_stream_subscriptions_contract::declare, event_stream_subscriptions_contract::publish]
     mbt_replays: [mbt-replays/event-stream-subscriptions-mutants.json]
     rust_tests:
       - crates/actor/bundle/tests/event_stream_spec.rs::an_event_stream_must_manage_sub_channels_using_classes
@@ -68,9 +68,9 @@ scenarios:
       - actor/src/main/scala/org/apache/pekko/util/SubclassifiedIndex.scala:1-231
       - actor-tests/src/test/scala/org/apache/pekko/event/EventStreamSpec.scala:172-219
   SCN-ES-002:
-    quint_runs: [event_stream_subscriptions::lowerLoggerRestartTest]
-    quint_invariants: [event_stream_subscriptions::loggerHasExactSubscriptions]
-    quint_actions: [event_stream_subscriptions::startLoggers, event_stream_subscriptions::publishLog]
+    quint_runs: [event_stream_subscriptions_contract::lowerLoggerRestartTest]
+    quint_invariants: [event_stream_subscriptions_contract::loggerHasExactSubscriptions]
+    quint_actions: [event_stream_subscriptions_contract::startLoggers, event_stream_subscriptions_contract::publishLog]
     mbt_replays: [mbt-replays/event-stream-subscriptions-mutants.json]
     rust_tests:
       - crates/actor/bundle/tests/event_stream_spec.rs::an_event_stream_must_manage_log_levels
@@ -78,43 +78,43 @@ scenarios:
       - actor/src/main/scala/org/apache/pekko/event/Logging.scala:216-243
       - actor-tests/src/test/scala/org/apache/pekko/event/EventStreamSpec.scala:155-170
   SCN-ES-003:
-    quint_runs: [event_stream_subscriptions::publishFromNoSenderTest]
-    quint_invariants: [event_stream_subscriptions::deliveriesComeFromNoSender]
-    quint_actions: [event_stream_subscriptions::subscribe, event_stream_subscriptions::publish, event_stream_subscriptions::startLoggers, event_stream_subscriptions::publishLog]
+    quint_runs: [event_stream_subscriptions_contract::publishFromNoSenderTest]
+    quint_invariants: [event_stream_subscriptions_contract::deliveriesComeFromNoSender]
+    quint_actions: [event_stream_subscriptions_contract::subscribe, event_stream_subscriptions_contract::publish, event_stream_subscriptions_contract::startLoggers, event_stream_subscriptions_contract::publishLog]
     mbt_replays: [mbt-replays/event-stream-subscriptions-no-sender.json]
     rust_tests:
       - crates/actor/bundle/tests/event_stream_spec.rs::an_event_stream_must_manage_subscriptions
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/event/EventStream.scala:51-54
   SCN-ES-004:
-    quint_runs: [event_stream_subscriptions::startLoggersAskFromATemporaryReplyTest]
-    quint_invariants: [event_stream_subscriptions::loggersAreAskedFromATemporaryReply]
-    quint_actions: [event_stream_subscriptions::startLoggers, event_stream_subscriptions::publishLog]
+    quint_runs: [event_stream_subscriptions_contract::startLoggersAskFromATemporaryReplyTest]
+    quint_invariants: [event_stream_subscriptions_contract::loggersAreAskedFromATemporaryReply]
+    quint_actions: [event_stream_subscriptions_contract::startLoggers, event_stream_subscriptions_contract::publishLog]
     mbt_replays: [mbt-replays/event-stream-subscriptions-start-loggers-ask.json]
     rust_tests: []
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/event/Logging.scala:216-243
   SCN-ES-005:
-    quint_runs: [event_stream_logging::serializedCallsTest]
-    quint_invariants: [event_stream_logging::otherContextsWait, event_stream_logging::guardMatchesCalls, event_stream_logging::loggersFollowTheLevel]
-    quint_actions: [event_stream_logging::setEnter, event_stream_logging::setApply, event_stream_logging::setStore]
+    quint_runs: [event_stream_logging_impl::serializedCallsTest]
+    quint_invariants: [event_stream_logging_impl::otherContextsWait, event_stream_logging_impl::guardMatchesCalls, event_stream_logging_impl::loggersFollowTheLevel]
+    quint_actions: [event_stream_logging_impl::setEnter, event_stream_logging_impl::setApply, event_stream_logging_impl::setStore]
     mbt_replays: [mbt-replays/event-stream-logging.json]
     rust_tests:
       - crates/actor/bundle/tests/event_stream_spec.rs::an_event_stream_must_manage_log_levels
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/event/Logging.scala:51-90
   SCN-ES-006:
-    quint_runs: [event_stream_logging::sameContextEntersAgainTest]
-    quint_invariants: [event_stream_logging::noSelfWait, event_stream_logging::guardMatchesCalls]
-    quint_actions: [event_stream_logging::setEnter, event_stream_logging::setApply, event_stream_logging::setStore]
+    quint_runs: [event_stream_logging_impl::sameContextEntersAgainTest]
+    quint_invariants: [event_stream_logging_impl::noSelfWait, event_stream_logging_impl::guardMatchesCalls]
+    quint_actions: [event_stream_logging_impl::setEnter, event_stream_logging_impl::setApply, event_stream_logging_impl::setStore]
     mbt_replays: [mbt-replays/event-stream-logging.json]
     rust_tests: []
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/event/Logging.scala:51-90
   SCN-ES-007:
-    quint_runs: [event_stream_logging::oneForwarderTest]
-    quint_invariants: [event_stream_logging::oneForwarder]
-    quint_actions: [event_stream_logging::fwdStart]
+    quint_runs: [event_stream_logging_impl::oneForwarderTest]
+    quint_invariants: [event_stream_logging_impl::oneForwarder]
+    quint_actions: [event_stream_logging_impl::fwdStart]
     mbt_replays: [mbt-replays/event-stream-logging.json]
     rust_tests:
       - crates/actor/bundle/tests/event_stream_spec.rs::an_event_stream_must_be_able_to_log_unhandled_messages
@@ -148,9 +148,9 @@ scenarios:
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/event/EventStream.scala:104-136
   SCN-ES-011:
-    quint_runs: [event_stream_unsubscribe_order::failingRecipientStillUnwatchesTest, event_stream_unsubscribe_order::failingRecipientUnsubscribeAllTest, event_stream_unsubscribe_order::bugPublishFirstWithoutFailureUnwatchesTest]
-    quint_invariants: [event_stream_unsubscribe_order::noWatchWithoutSubscription, event_stream_unsubscribe_order::watchedWhileSubscribed]
-    quint_actions: [event_stream_unsubscribe_order::subscribe, event_stream_unsubscribe_order::unsubscribeOne, event_stream_unsubscribe_order::unsubscribeAll]
+    quint_runs: [event_stream_unsubscribe_order_contract::failingRecipientStillUnwatchesTest, event_stream_unsubscribe_order_contract::failingRecipientUnsubscribeAllTest, event_stream_unsubscribe_order_contract::bugPublishFirstWithoutFailureUnwatchesTest]
+    quint_invariants: [event_stream_unsubscribe_order_contract::noWatchWithoutSubscription, event_stream_unsubscribe_order_contract::watchedWhileSubscribed]
+    quint_actions: [event_stream_unsubscribe_order_contract::subscribe, event_stream_unsubscribe_order_contract::unsubscribeOne, event_stream_unsubscribe_order_contract::unsubscribeAll]
     mbt_replays: [mbt-replays/event-stream-unsubscribe-order.json]
     rust_tests:
       - crates/actor/bundle/tests/event_stream_spec.rs::an_event_stream_must_remove_one_unrelated_subscription_or_all_subscriptions_for_the_same_actor
@@ -189,9 +189,9 @@ scenarios:
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/event/EventStreamUnsubscriber.scala:28-60
   SCN-ES-015:
-    quint_runs: [actor_event_bus_order::publishIsInTheOrderTest, actor_event_bus_order::bugSubscriptionOrderInOrderIsUnseenTest, actor_event_bus_order::selfSubscribedClassifierRefusesLaterSubscribersTest]
-    quint_invariants: [actor_event_bus_order::publishFollowsTheOrder, actor_event_bus_order::selfSubscribedRefusesSubscribe]
-    quint_actions: [actor_event_bus_order::subscribe, actor_event_bus_order::unsubscribe]
+    quint_runs: [actor_event_bus_order_contract::publishIsInTheOrderTest, actor_event_bus_order_contract::bugSubscriptionOrderInOrderIsUnseenTest, actor_event_bus_order_contract::selfSubscribedClassifierRefusesLaterSubscribersTest]
+    quint_invariants: [actor_event_bus_order_contract::publishFollowsTheOrder, actor_event_bus_order_contract::selfSubscribedRefusesSubscribe]
+    quint_actions: [actor_event_bus_order_contract::subscribe, actor_event_bus_order_contract::unsubscribe]
     mbt_replays: [mbt-replays/actor-event-bus-order.json]
     rust_tests:
       - crates/actor/kernel/src/kernel/event/actor_event_bus_order_mbt_test.rs::self_subscribed_classifier_refuses_later_subscribers_until_it_unsubscribes
@@ -201,15 +201,15 @@ scenarios:
       - actor-tests/src/test/scala/org/apache/pekko/event/EventBusSpec.scala:61-86
   SCN-ES-016:
     quint_runs:
-      - actor_event_bus_order::stoppingASubscriberThatIsAClassifierDropsBothSidesTest
-      - actor_event_bus_order::stoppingAnUnwatchedActorKeepsTheTableTest
-      - actor_event_bus_order::subscribingAfterTheStopDissociatesTest
-      - actor_event_bus_order::terminationSequenceTest
-      - actor_event_bus_order::stoppedSelfSubscriptionBlocksSequenceTest
-      - event_bus_classification::subscriberDeathRemovesSubscriptionsTest
-      - event_bus_classification::classifierDeathKeepsSubscriptionsTest
-    quint_invariants: [actor_event_bus_order::dissociatedOnBothSides, actor_event_bus_order::unsubscribeEmitsUnregisterDebug, event_bus_classification::pairsChangeOnlyAsSpecified]
-    quint_actions: [actor_event_bus_order::subscribe, actor_event_bus_order::stop, event_bus_classification::stopSubscriber, event_bus_classification::stopClassifier]
+      - actor_event_bus_order_contract::stoppingASubscriberThatIsAClassifierDropsBothSidesTest
+      - actor_event_bus_order_contract::stoppingAnUnwatchedActorKeepsTheTableTest
+      - actor_event_bus_order_contract::subscribingAfterTheStopDissociatesTest
+      - actor_event_bus_order_contract::terminationSequenceTest
+      - actor_event_bus_order_contract::stoppedSelfSubscriptionBlocksSequenceTest
+      - event_bus_classification_contract::subscriberDeathRemovesSubscriptionsTest
+      - event_bus_classification_contract::classifierDeathKeepsSubscriptionsTest
+    quint_invariants: [actor_event_bus_order_contract::dissociatedOnBothSides, actor_event_bus_order_contract::unsubscribeEmitsUnregisterDebug, event_bus_classification_contract::pairsChangeOnlyAsSpecified]
+    quint_actions: [actor_event_bus_order_contract::subscribe, actor_event_bus_order_contract::stop, event_bus_classification_contract::stopSubscriber, event_bus_classification_contract::stopClassifier]
     mbt_replays: [mbt-replays/actor-event-bus-order.json, mbt-replays/event-bus-classification.json]
     rust_tests:
       - crates/actor/bundle/tests/event_bus_spec.rs::actor_event_bus_must_unsubscribe_subscriber_when_it_terminates
@@ -224,9 +224,9 @@ scenarios:
       - actor/src/main/scala/org/apache/pekko/event/ActorClassificationUnsubscriber.scala:35-73
       - actor-tests/src/test/scala/org/apache/pekko/event/EventBusSpec.scala:201-246
   SCN-ES-017:
-    quint_runs: [actor_event_bus_order::partialUnsubscribeUnwatchesTest, actor_event_bus_order::partialUnsubscribeEmitsDebugAndKeepsRemainingDeliveryTest, event_bus_classification::partialUnsubscribeEndsWatchTest, event_bus_classification::managedSubscriptionsTest]
-    quint_invariants: [actor_event_bus_order::unsubscribeUnwatches, actor_event_bus_order::unsubscribeEmitsUnregisterDebug, event_bus_classification::watchFollowsRegistration, event_bus_classification::deliveryMatchesPairs]
-    quint_actions: [actor_event_bus_order::subscribe, actor_event_bus_order::unsubscribe, actor_event_bus_order::stop, actor_event_bus_order::publish, event_bus_classification::unsubscribe, event_bus_classification::publish]
+    quint_runs: [actor_event_bus_order_contract::partialUnsubscribeUnwatchesTest, actor_event_bus_order_contract::partialUnsubscribeEmitsDebugAndKeepsRemainingDeliveryTest, event_bus_classification_contract::partialUnsubscribeEndsWatchTest, event_bus_classification_contract::managedSubscriptionsTest]
+    quint_invariants: [actor_event_bus_order_contract::unsubscribeUnwatches, actor_event_bus_order_contract::unsubscribeEmitsUnregisterDebug, event_bus_classification_contract::watchFollowsRegistration, event_bus_classification_contract::deliveryMatchesPairs]
+    quint_actions: [actor_event_bus_order_contract::subscribe, actor_event_bus_order_contract::unsubscribe, actor_event_bus_order_contract::stop, actor_event_bus_order_contract::publish, event_bus_classification_contract::unsubscribe, event_bus_classification_contract::publish]
     mbt_replays: [mbt-replays/actor-event-bus-order.json, mbt-replays/event-bus-classification.json]
     rust_tests:
       - crates/actor/bundle/tests/event_bus_spec.rs::actor_event_bus_must_unregister_subscriber_only_after_it_unsubscribes_from_all_of_its_subscriptions
@@ -237,9 +237,9 @@ scenarios:
       - actor/src/main/scala/org/apache/pekko/event/ActorClassificationUnsubscriber.scala:44-61
       - actor-tests/src/test/scala/org/apache/pekko/event/EventBusSpec.scala:248-280
   SCN-ES-018:
-    quint_runs: [actor_event_bus_order::publishFromNoSenderTest]
-    quint_invariants: [actor_event_bus_order::publishFromNoSender]
-    quint_actions: [actor_event_bus_order::subscribe, actor_event_bus_order::publish]
+    quint_runs: [actor_event_bus_order_contract::publishFromNoSenderTest]
+    quint_invariants: [actor_event_bus_order_contract::publishFromNoSender]
+    quint_actions: [actor_event_bus_order_contract::subscribe, actor_event_bus_order_contract::publish]
     mbt_replays: [mbt-replays/actor-event-bus-order.json]
     rust_tests: []
     pekko_sources:
@@ -247,13 +247,13 @@ scenarios:
       - actor-tests/src/test/scala/org/apache/pekko/event/EventBusSpec.scala:103-137
   SCN-ES-034:
     quint_runs:
-      - actor_event_bus_order::unsubscribeAllDropsEveryClassifierAndUnwatchesTest
-      - actor_event_bus_order::unsubscribeAllDropsBothSidesWhenSubscriberIsClassifierTest
-      - actor_event_bus_order::unsubscribeAllLogsOnlyForOtherClassifiersTest
-      - actor_event_bus_order::removingSelfClassifierStashesLaterMessagesTest
-      - actor_event_bus_order::removingEmptyClassifierStashesPairUnregisterTest
-    quint_invariants: [actor_event_bus_order::dissociatedOnBothSides, actor_event_bus_order::unsubscribeUnwatches, actor_event_bus_order::unsubscribeEmitsUnregisterDebug]
-    quint_actions: [actor_event_bus_order::subscribe, actor_event_bus_order::unsubscribe, actor_event_bus_order::unsubscribeAll, actor_event_bus_order::stop]
+      - actor_event_bus_order_contract::unsubscribeAllDropsEveryClassifierAndUnwatchesTest
+      - actor_event_bus_order_contract::unsubscribeAllDropsBothSidesWhenSubscriberIsClassifierTest
+      - actor_event_bus_order_contract::unsubscribeAllLogsOnlyForOtherClassifiersTest
+      - actor_event_bus_order_contract::removingSelfClassifierStashesLaterMessagesTest
+      - actor_event_bus_order_contract::removingEmptyClassifierStashesPairUnregisterTest
+    quint_invariants: [actor_event_bus_order_contract::dissociatedOnBothSides, actor_event_bus_order_contract::unsubscribeUnwatches, actor_event_bus_order_contract::unsubscribeEmitsUnregisterDebug]
+    quint_actions: [actor_event_bus_order_contract::subscribe, actor_event_bus_order_contract::unsubscribe, actor_event_bus_order_contract::unsubscribeAll, actor_event_bus_order_contract::stop]
     mbt_replays: [mbt-replays/actor-event-bus-order.json]
     rust_tests:
       - crates/actor/kernel/src/kernel/event/actor_event_bus_order_mbt_test.rs::unsubscribe_all_removes_every_subscription_and_keeps_other_deliveries
@@ -268,18 +268,18 @@ scenarios:
       - actor/src/main/scala/org/apache/pekko/event/ActorClassificationUnsubscriber.scala:35-64
       - actor-tests/src/test/scala/org/apache/pekko/event/EventBusSpec.scala:157-159
   SCN-ES-019:
-    quint_runs: [event_bus_cleanup::droppedActorBusTest, event_bus_cleanup::forwarderReleasesStreamTest]
-    quint_invariants: [event_bus_cleanup::droppedBusReleasesRegistration, event_bus_cleanup::droppedStreamReleasesTable]
-    quint_actions: [event_bus_cleanup::registerSubscriber, event_bus_cleanup::dropActorBus, event_bus_cleanup::startForwarder, event_bus_cleanup::publishUnhandled, event_bus_cleanup::dropStreamSystem]
+    quint_runs: [event_bus_cleanup_impl::droppedActorBusTest, event_bus_cleanup_impl::forwarderReleasesStreamTest]
+    quint_invariants: [event_bus_cleanup_impl::droppedBusReleasesRegistration, event_bus_cleanup_impl::droppedStreamReleasesTable]
+    quint_actions: [event_bus_cleanup_impl::registerSubscriber, event_bus_cleanup_impl::dropActorBus, event_bus_cleanup_impl::startForwarder, event_bus_cleanup_impl::publishUnhandled, event_bus_cleanup_impl::dropStreamSystem]
     mbt_excluded_reason: event_bus_cleanup.qnt is a formal specification of ownership release, checked by quint test and quint run
     rust_tests: []
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/event/EventBus.scala:279-320
       - actor/src/main/scala/org/apache/pekko/event/Logging.scala:163-176
   SCN-ES-020:
-    quint_runs: [dead_letter_listener::limit4Test, dead_letter_listener::limit1Test, dead_letter_listener::limit2shortTest, dead_letter_listener::unlimitedTest, dead_letter_listener::resetAfterDeadlineTest, dead_letter_listener::suppressedEventTest, dead_letter_listener::noLogWhileSuspendedTest, dead_letter_listener::staysSuspendedAtDeadlineTest, dead_letter_listener::resumeNotLoggedCountTest]
-    quint_invariants: [dead_letter_listener::countIsUnsuppressedSeen, dead_letter_listener::noLogWhileSuspended, dead_letter_listener::suspendAtLimit, dead_letter_listener::resumeResetsCount, dead_letter_listener::deadlineIsStrict, dead_letter_listener::resumeNotLoggedIsExact]
-    quint_actions: [dead_letter_listener::receiveDeadLetter, dead_letter_listener::receiveDropped, dead_letter_listener::receiveUnhandled, dead_letter_listener::receiveSuppressed, dead_letter_listener::tick]
+    quint_runs: [dead_letter_listener_contract::limit4Test, dead_letter_listener_contract::limit1Test, dead_letter_listener_contract::limit2shortTest, dead_letter_listener_contract::unlimitedTest, dead_letter_listener_contract::resetAfterDeadlineTest, dead_letter_listener_contract::suppressedEventTest, dead_letter_listener_contract::noLogWhileSuspendedTest, dead_letter_listener_contract::staysSuspendedAtDeadlineTest, dead_letter_listener_contract::resumeNotLoggedCountTest]
+    quint_invariants: [dead_letter_listener_contract::countIsUnsuppressedSeen, dead_letter_listener_contract::noLogWhileSuspended, dead_letter_listener_contract::suspendAtLimit, dead_letter_listener_contract::resumeResetsCount, dead_letter_listener_contract::deadlineIsStrict, dead_letter_listener_contract::resumeNotLoggedIsExact]
+    quint_actions: [dead_letter_listener_contract::receiveDeadLetter, dead_letter_listener_contract::receiveDropped, dead_letter_listener_contract::receiveUnhandled, dead_letter_listener_contract::receiveSuppressed, dead_letter_listener_contract::tick]
     mbt_replays: [mbt-replays/dead-letter-listener.json]
     rust_tests:
       - crates/actor/bundle/tests/dead_letter_suspension_spec.rs::suspend_dead_letters_logging_at_the_limit_and_re_enable
@@ -287,17 +287,17 @@ scenarios:
       - actor/src/main/scala/org/apache/pekko/event/DeadLetterListener.scala:40-168
       - actor-tests/src/test/scala/org/apache/pekko/actor/DeadLetterSuspensionSpec.scala:70-105
   SCN-ES-021:
-    quint_runs: [dead_letter_listener::unlimitedStoppedSubscriberTest, dead_letter_listener::staleListenerStopTest]
-    quint_invariants: [dead_letter_listener::noLifecycleCycle, dead_letter_listener::replacementNotKilledByStaleStop]
-    quint_actions: [dead_letter_listener::lifecycleStartUnlimited, dead_letter_listener::lifecycleStartCounted, dead_letter_listener::lifecycleStopSubscriber, dead_letter_listener::lifecycleSubscribeInfo, dead_letter_listener::lifecycleSendToStoppedSubscriber, dead_letter_listener::lifecycleReachLimit, dead_letter_listener::lifecycleReplaceListener, dead_letter_listener::lifecycleDrainStop]
+    quint_runs: [dead_letter_listener_contract::unlimitedStoppedSubscriberTest, dead_letter_listener_contract::staleListenerStopTest]
+    quint_invariants: [dead_letter_listener_contract::noLifecycleCycle, dead_letter_listener_contract::replacementNotKilledByStaleStop]
+    quint_actions: [dead_letter_listener_contract::lifecycleStartUnlimited, dead_letter_listener_contract::lifecycleStartCounted, dead_letter_listener_contract::lifecycleStopSubscriber, dead_letter_listener_contract::lifecycleSubscribeInfo, dead_letter_listener_contract::lifecycleSendToStoppedSubscriber, dead_letter_listener_contract::lifecycleReachLimit, dead_letter_listener_contract::lifecycleReplaceListener, dead_letter_listener_contract::lifecycleDrainStop]
     mbt_replays: [mbt-replays/dead-letter-listener.json]
     rust_tests: []
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/event/DeadLetterListener.scala:40-168
   SCN-ES-022:
-    quint_runs: [dead_letter_listener::shutdownOffSuppressesDuringTerminateTest]
-    quint_invariants: [dead_letter_listener::noLogWhenShutdownSuppressed]
-    quint_actions: [dead_letter_listener::shutdownBeginTerminating, dead_letter_listener::receiveDeadLetter, dead_letter_listener::receiveDropped, dead_letter_listener::receiveUnhandled]
+    quint_runs: [dead_letter_listener_contract::shutdownOffSuppressesDuringTerminateTest]
+    quint_invariants: [dead_letter_listener_contract::noLogWhenShutdownSuppressed]
+    quint_actions: [dead_letter_listener_contract::shutdownBeginTerminating, dead_letter_listener_contract::receiveDeadLetter, dead_letter_listener_contract::receiveDropped, dead_letter_listener_contract::receiveUnhandled]
     mbt_replays: [mbt-replays/dead-letter-listener.json]
     rust_tests: []
     pekko_sources:
@@ -305,9 +305,9 @@ scenarios:
       - actor/src/main/scala/org/apache/pekko/event/DeadLetterListener.scala:169-193
       - actor-tests/src/test/scala/org/apache/pekko/event/DeadLetterListenerShutdownSpec.scala:106-122
   SCN-ES-023:
-    quint_runs: [dead_letter_listener::shutdownOnLogsDuringTerminateTest, dead_letter_listener::shutdownOffLogsDuringNonTerminatingTest, dead_letter_listener::shutdownOffLogsDuringReasonOverrideTest]
-    quint_invariants: [dead_letter_listener::activeShutdownLogsDeadLetters]
-    quint_actions: [dead_letter_listener::shutdownBeginTerminating, dead_letter_listener::shutdownBeginNonTerminating, dead_letter_listener::shutdownBeginReasonOverrideNonTerminating, dead_letter_listener::receiveDeadLetter]
+    quint_runs: [dead_letter_listener_contract::shutdownOnLogsDuringTerminateTest, dead_letter_listener_contract::shutdownOffLogsDuringNonTerminatingTest, dead_letter_listener_contract::shutdownOffLogsDuringReasonOverrideTest]
+    quint_invariants: [dead_letter_listener_contract::activeShutdownLogsDeadLetters]
+    quint_actions: [dead_letter_listener_contract::shutdownBeginTerminating, dead_letter_listener_contract::shutdownBeginNonTerminating, dead_letter_listener_contract::shutdownBeginReasonOverrideNonTerminating, dead_letter_listener_contract::receiveDeadLetter]
     mbt_replays: [mbt-replays/dead-letter-listener.json]
     rust_tests: []
     pekko_sources:
@@ -315,17 +315,17 @@ scenarios:
       - actor/src/main/scala/org/apache/pekko/event/DeadLetterListener.scala:169-193
       - actor-tests/src/test/scala/org/apache/pekko/event/DeadLetterListenerShutdownSpec.scala:124-182
   SCN-ES-024:
-    quint_runs: [dead_letter_warning_subscription::directAndRoutedBeforeStopTest, dead_letter_warning_subscription::noWarningAfterStopTest]
-    quint_invariants: [dead_letter_warning_subscription::directWarningsMatch, dead_letter_warning_subscription::routedWarningsMatch, dead_letter_warning_subscription::removedOnStop]
-    quint_actions: [dead_letter_warning_subscription::start, dead_letter_warning_subscription::publishDirect, dead_letter_warning_subscription::publishRouted, dead_letter_warning_subscription::stop, dead_letter_warning_subscription::publishAfterStop]
+    quint_runs: [dead_letter_warning_subscription_contract::directAndRoutedBeforeStopTest, dead_letter_warning_subscription_contract::noWarningAfterStopTest]
+    quint_invariants: [dead_letter_warning_subscription_contract::directWarningsMatch, dead_letter_warning_subscription_contract::routedWarningsMatch, dead_letter_warning_subscription_contract::removedOnStop]
+    quint_actions: [dead_letter_warning_subscription_contract::start, dead_letter_warning_subscription_contract::publishDirect, dead_letter_warning_subscription_contract::publishRouted, dead_letter_warning_subscription_contract::stop, dead_letter_warning_subscription_contract::publishAfterStop]
     mbt_excluded_reason: dead_letter_warning_subscription.qnt is the fraktor-testkit subscription specification, checked by quint test and quint run
     rust_tests: []
     pekko_sources:
       - testkit/src/main/scala/org/apache/pekko/testkit/TestEventListener.scala:564-580
   SCN-ES-025:
-    quint_runs: [event_stream_subscriptions::answeringLoggerStartsTest, event_stream_subscriptions::silentLoggerIsNotStartedTest, event_stream_subscriptions::wrongLoggerIsNotStartedTest]
-    quint_invariants: [event_stream_subscriptions::onlyAnsweringLoggersStart]
-    quint_actions: [event_stream_subscriptions::startLoggers, event_stream_subscriptions::startSilentLogger, event_stream_subscriptions::startWrongLogger, event_stream_subscriptions::publishLog]
+    quint_runs: [event_stream_subscriptions_contract::answeringLoggerStartsTest, event_stream_subscriptions_contract::silentLoggerIsNotStartedTest, event_stream_subscriptions_contract::wrongLoggerIsNotStartedTest]
+    quint_invariants: [event_stream_subscriptions_contract::onlyAnsweringLoggersStart]
+    quint_actions: [event_stream_subscriptions_contract::startLoggers, event_stream_subscriptions_contract::startSilentLogger, event_stream_subscriptions_contract::startWrongLogger, event_stream_subscriptions_contract::publishLog]
     mbt_replays:
       - mbt-replays/event-stream-subscriptions-answering-logger.json
       - mbt-replays/event-stream-subscriptions-silent-logger.json
@@ -334,9 +334,9 @@ scenarios:
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/event/Logging.scala:216-243
   SCN-ES-026:
-    quint_runs: [event_stream_subscriptions::startLoggersPublishesDebugTest]
-    quint_invariants: [event_stream_subscriptions::startedLoggersPublishStartDebug]
-    quint_actions: [event_stream_subscriptions::startLoggers]
+    quint_runs: [event_stream_subscriptions_contract::startLoggersPublishesDebugTest]
+    quint_invariants: [event_stream_subscriptions_contract::startedLoggersPublishStartDebug]
+    quint_actions: [event_stream_subscriptions_contract::startLoggers]
     mbt_replays: [mbt-replays/event-stream-subscriptions-start-debug.json]
     rust_tests: []
     pekko_sources:
@@ -351,18 +351,18 @@ scenarios:
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/event/EventStream.scala:104-136
   SCN-ES-028:
-    quint_runs: [dead_letter_warning_subscription::classicErrorFilterTest, dead_letter_warning_subscription::typedErrorFilterTest, dead_letter_warning_subscription::noCauseErrorFilterTest, dead_letter_warning_subscription::classicWarningFilterTest]
-    quint_invariants: [dead_letter_warning_subscription::filterDecisionMatchesSpec, dead_letter_warning_subscription::filterCountsConsistent]
-    quint_actions: [dead_letter_warning_subscription::start, dead_letter_warning_subscription::armFilter, dead_letter_warning_subscription::disarmFilter, dead_letter_warning_subscription::publishLogEvent]
+    quint_runs: [dead_letter_warning_subscription_contract::classicErrorFilterTest, dead_letter_warning_subscription_contract::typedErrorFilterTest, dead_letter_warning_subscription_contract::noCauseErrorFilterTest, dead_letter_warning_subscription_contract::classicWarningFilterTest]
+    quint_invariants: [dead_letter_warning_subscription_contract::filterDecisionMatchesSpec, dead_letter_warning_subscription_contract::filterCountsConsistent]
+    quint_actions: [dead_letter_warning_subscription_contract::start, dead_letter_warning_subscription_contract::armFilter, dead_letter_warning_subscription_contract::disarmFilter, dead_letter_warning_subscription_contract::publishLogEvent]
     mbt_excluded_reason: The EventFilter specification of dead_letter_warning_subscription.qnt is checked by quint test and quint run
     rust_tests: []
     pekko_sources:
       - testkit/src/main/scala/org/apache/pekko/testkit/TestEventListener.scala:564-580
       - testkit/src/test/scala/org/apache/pekko/testkit/TestEventListenerSpec.scala:24-84
   SCN-ES-029:
-    quint_runs: [event_stream_subchannel::rejectNullSubscriberTest]
-    quint_invariants: [event_stream_subchannel::nullArgumentsAreRejected, event_stream_subchannel::publishDeliversExactEffectiveSubscribers]
-    quint_actions: [event_stream_subchannel::subscribe, event_stream_subchannel::publish]
+    quint_runs: [event_stream_subchannel_contract::rejectNullSubscriberTest]
+    quint_invariants: [event_stream_subchannel_contract::nullArgumentsAreRejected, event_stream_subchannel_contract::publishDeliversExactEffectiveSubscribers]
+    quint_actions: [event_stream_subchannel_contract::subscribe, event_stream_subchannel_contract::publish]
     mbt_replays: [mbt-replays/event-stream-subchannel.json]
     rust_tests:
       - crates/actor/bundle/tests/event_stream_spec.rs::an_event_stream_must_not_allow_null_as_subscriber
@@ -371,9 +371,9 @@ scenarios:
       - actor/src/main/scala/org/apache/pekko/event/EventStream.scala:56-103
       - actor-tests/src/test/scala/org/apache/pekko/event/EventStreamSpec.scala:124-128
   SCN-ES-030:
-    quint_runs: [event_stream_subchannel::rejectNullUnsubscriberTest]
-    quint_invariants: [event_stream_subchannel::nullArgumentsAreRejected, event_stream_subchannel::publishDeliversExactEffectiveSubscribers]
-    quint_actions: [event_stream_subchannel::subscribe, event_stream_subchannel::unsubscribe, event_stream_subchannel::unsubscribeAll, event_stream_subchannel::publish]
+    quint_runs: [event_stream_subchannel_contract::rejectNullUnsubscriberTest]
+    quint_invariants: [event_stream_subchannel_contract::nullArgumentsAreRejected, event_stream_subchannel_contract::publishDeliversExactEffectiveSubscribers]
+    quint_actions: [event_stream_subchannel_contract::subscribe, event_stream_subchannel_contract::unsubscribe, event_stream_subchannel_contract::unsubscribeAll, event_stream_subchannel_contract::publish]
     mbt_replays: [mbt-replays/event-stream-subchannel.json]
     rust_tests:
       - crates/actor/bundle/tests/event_stream_spec.rs::an_event_stream_must_not_allow_null_as_unsubscriber
@@ -382,9 +382,9 @@ scenarios:
       - actor/src/main/scala/org/apache/pekko/event/EventStream.scala:56-103
       - actor-tests/src/test/scala/org/apache/pekko/event/EventStreamSpec.scala:130-135
   SCN-ES-031:
-    quint_runs: [event_stream_subchannel::subchannelUpdateOnUnsubscribeTest]
-    quint_invariants: [event_stream_subchannel::inheritedSubclassBoundedBySuper, event_stream_subchannel::targetChannelClearedOnUnsubscribe, event_stream_subchannel::unrelatedBranchesPreservedOnUnsubscribe, event_stream_subchannel::publishDeliversExactEffectiveSubscribers]
-    quint_actions: [event_stream_subchannel::subscribe, event_stream_subchannel::unsubscribe, event_stream_subchannel::publish]
+    quint_runs: [event_stream_subchannel_contract::subchannelUpdateOnUnsubscribeTest]
+    quint_invariants: [event_stream_subchannel_contract::inheritedSubclassBoundedBySuper, event_stream_subchannel_contract::targetChannelClearedOnUnsubscribe, event_stream_subchannel_contract::unrelatedBranchesPreservedOnUnsubscribe, event_stream_subchannel_contract::publishDeliversExactEffectiveSubscribers]
+    quint_actions: [event_stream_subchannel_contract::subscribe, event_stream_subchannel_contract::unsubscribe, event_stream_subchannel_contract::publish]
     mbt_replays: [mbt-replays/event-stream-subchannel.json]
     rust_tests:
       - crates/actor/bundle/tests/event_stream_spec.rs::an_event_stream_must_manage_sub_channels_using_classes_and_traits_update_on_unsubscribe
@@ -393,9 +393,9 @@ scenarios:
       - actor/src/main/scala/org/apache/pekko/util/SubclassifiedIndex.scala:1-231
       - actor-tests/src/test/scala/org/apache/pekko/event/EventStreamSpec.scala:221-241
   SCN-ES-032:
-    quint_runs: [event_stream_subchannel::subchannelUpdateOnUnsubscribeAllTest]
-    quint_invariants: [event_stream_subchannel::inheritedSubclassBoundedBySuper, event_stream_subchannel::unsubscribeAllClearsSubscriber, event_stream_subchannel::publishDeliversExactEffectiveSubscribers]
-    quint_actions: [event_stream_subchannel::subscribe, event_stream_subchannel::unsubscribe, event_stream_subchannel::unsubscribeAll, event_stream_subchannel::publish]
+    quint_runs: [event_stream_subchannel_contract::subchannelUpdateOnUnsubscribeAllTest]
+    quint_invariants: [event_stream_subchannel_contract::inheritedSubclassBoundedBySuper, event_stream_subchannel_contract::unsubscribeAllClearsSubscriber, event_stream_subchannel_contract::publishDeliversExactEffectiveSubscribers]
+    quint_actions: [event_stream_subchannel_contract::subscribe, event_stream_subchannel_contract::unsubscribe, event_stream_subchannel_contract::unsubscribeAll, event_stream_subchannel_contract::publish]
     mbt_replays: [mbt-replays/event-stream-subchannel.json]
     rust_tests:
       - crates/actor/bundle/tests/event_stream_spec.rs::an_event_stream_must_manage_sub_channels_using_classes_and_traits_update_on_unsubscribe_all
@@ -404,9 +404,9 @@ scenarios:
       - actor/src/main/scala/org/apache/pekko/util/SubclassifiedIndex.scala:1-231
       - actor-tests/src/test/scala/org/apache/pekko/event/EventStreamSpec.scala:243-263
   SCN-ES-033:
-    quint_runs: [event_stream_subchannel::subchannelUnsubscribeClassesWithTraitTest, event_stream_subchannel::subchannelMultiParentBranchIsolationTest]
-    quint_invariants: [event_stream_subchannel::inheritedSubclassBoundedBySuper, event_stream_subchannel::targetChannelClearedOnUnsubscribe, event_stream_subchannel::unrelatedBranchesPreservedOnUnsubscribe, event_stream_subchannel::superclassPreservedOnSubclassUnsubscribe, event_stream_subchannel::publishDeliversExactEffectiveSubscribers]
-    quint_actions: [event_stream_subchannel::subscribe, event_stream_subchannel::unsubscribe, event_stream_subchannel::publish]
+    quint_runs: [event_stream_subchannel_contract::subchannelUnsubscribeClassesWithTraitTest, event_stream_subchannel_contract::subchannelMultiParentBranchIsolationTest]
+    quint_invariants: [event_stream_subchannel_contract::inheritedSubclassBoundedBySuper, event_stream_subchannel_contract::targetChannelClearedOnUnsubscribe, event_stream_subchannel_contract::unrelatedBranchesPreservedOnUnsubscribe, event_stream_subchannel_contract::superclassPreservedOnSubclassUnsubscribe, event_stream_subchannel_contract::publishDeliversExactEffectiveSubscribers]
+    quint_actions: [event_stream_subchannel_contract::subscribe, event_stream_subchannel_contract::unsubscribe, event_stream_subchannel_contract::publish]
     mbt_replays: [mbt-replays/event-stream-subchannel.json]
     rust_tests:
       - crates/actor/bundle/tests/event_stream_spec.rs::an_event_stream_must_manage_sub_channels_using_classes_and_traits_unsubscribe_classes_used_with_trait
@@ -419,9 +419,9 @@ scenarios:
       - actor/src/main/scala/org/apache/pekko/util/SubclassifiedIndex.scala:1-231
       - actor-tests/src/test/scala/org/apache/pekko/event/EventStreamSpec.scala:281-301
   SCN-ES-035:
-    quint_runs: [event_bus_classification::lookupSubscriptionsTest, event_bus_classification::scanningSubscriptionsTest, event_bus_classification::managedSubscriptionsTest]
-    quint_invariants: [event_bus_classification::replyMatchesPreviousPair, event_bus_classification::pairsChangeOnlyAsSpecified]
-    quint_actions: [event_bus_classification::subscribe, event_bus_classification::unsubscribe]
+    quint_runs: [event_bus_classification_contract::lookupSubscriptionsTest, event_bus_classification_contract::scanningSubscriptionsTest, event_bus_classification_contract::managedSubscriptionsTest]
+    quint_invariants: [event_bus_classification_contract::replyMatchesPreviousPair, event_bus_classification_contract::pairsChangeOnlyAsSpecified]
+    quint_actions: [event_bus_classification_contract::subscribe, event_bus_classification_contract::unsubscribe]
     mbt_replays: [mbt-replays/event-bus-classification.json]
     rust_tests:
       - crates/actor/kernel/src/kernel/event/event_bus_classification_mbt_test.rs::event_bus_classification_replays_the_quint_runs
@@ -452,9 +452,9 @@ scenarios:
       - actor-tests/src/test/scala/org/apache/pekko/event/EventBusSpec.scala:328
       - actor-tests/src/test/scala/org/apache/pekko/event/EventBusSpec.scala:359
   SCN-ES-036:
-    quint_runs: [event_bus_classification::lookupSubscriptionsTest, event_bus_classification::scanningSubscriptionsTest, event_bus_classification::managedSubscriptionsTest, event_bus_classification::scanningOverlappingMatchesTest]
-    quint_invariants: [event_bus_classification::deliveryMatchesPairs]
-    quint_actions: [event_bus_classification::publish]
+    quint_runs: [event_bus_classification_contract::lookupSubscriptionsTest, event_bus_classification_contract::scanningSubscriptionsTest, event_bus_classification_contract::managedSubscriptionsTest, event_bus_classification_contract::scanningOverlappingMatchesTest]
+    quint_invariants: [event_bus_classification_contract::deliveryMatchesPairs]
+    quint_actions: [event_bus_classification_contract::publish]
     mbt_replays: [mbt-replays/event-bus-classification.json]
     rust_tests:
       - crates/actor/kernel/src/kernel/event/event_bus_classification_mbt_test.rs::event_bus_classification_replays_the_quint_runs
@@ -477,17 +477,17 @@ scenarios:
       - actor-tests/src/test/scala/org/apache/pekko/event/EventBusSpec.scala:99-155
   SCN-ES-037:
     quint_runs:
-      - actor_event_bus_swap::aStopAndASubscribeBothTakeEffectTest
-      - actor_event_bus_swap::aHeldLockIsWaitedForTest
-      - actor_event_bus_swap::anUnsubscribeWinsAgainstTheEndTest
-      - actor_event_bus_swap::aSubscriberThatEndedBeforeLeavesTest
-      - actor_event_bus_swap::anEndDuringTheRegistrationIsLoggedAfterItTest
-      - actor_event_bus_swap::aSecondRegistrationKeepsTheWatchTest
-      - actor_event_bus_swap::anEndDuringASecondRegistrationTakesEffectAtOnceTest
-      - actor_event_bus_swap::anEndFoundTwiceIsLoggedOnceTest
-      - actor_event_bus_swap::aRemovalEndsTheWatchTest
-    quint_invariants: [actor_event_bus_swap::callsTakeEffect, actor_event_bus_swap::membersAreWatched, actor_event_bus_swap::endsTakeEffect, actor_event_bus_swap::endsAreLoggedOnce, actor_event_bus_swap::registrationsAreLoggedFirst, actor_event_bus_swap::answersAreTrue]
-    quint_actions: [actor_event_bus_swap::calls, actor_event_bus_swap::ends, actor_event_bus_swap::tells, actor_event_bus_swap::enters, actor_event_bus_swap::findsItHeld, actor_event_bus_swap::leaves, actor_event_bus_swap::goesOn]
+      - actor_event_bus_swap_impl::aStopAndASubscribeBothTakeEffectTest
+      - actor_event_bus_swap_impl::aHeldLockIsWaitedForTest
+      - actor_event_bus_swap_impl::anUnsubscribeWinsAgainstTheEndTest
+      - actor_event_bus_swap_impl::aSubscriberThatEndedBeforeLeavesTest
+      - actor_event_bus_swap_impl::anEndDuringTheRegistrationIsLoggedAfterItTest
+      - actor_event_bus_swap_impl::aSecondRegistrationKeepsTheWatchTest
+      - actor_event_bus_swap_impl::anEndDuringASecondRegistrationTakesEffectAtOnceTest
+      - actor_event_bus_swap_impl::anEndFoundTwiceIsLoggedOnceTest
+      - actor_event_bus_swap_impl::aRemovalEndsTheWatchTest
+    quint_invariants: [actor_event_bus_swap_impl::callsTakeEffect, actor_event_bus_swap_impl::membersAreWatched, actor_event_bus_swap_impl::endsTakeEffect, actor_event_bus_swap_impl::endsAreLoggedOnce, actor_event_bus_swap_impl::registrationsAreLoggedFirst, actor_event_bus_swap_impl::answersAreTrue]
+    quint_actions: [actor_event_bus_swap_impl::calls, actor_event_bus_swap_impl::ends, actor_event_bus_swap_impl::tells, actor_event_bus_swap_impl::enters, actor_event_bus_swap_impl::findsItHeld, actor_event_bus_swap_impl::leaves, actor_event_bus_swap_impl::goesOn]
     mbt_replays: [mbt-replays/actor-event-bus-swap.json]
     rust_tests:
       - crates/actor/kernel/src/kernel/event/actor_event_bus_mappings_test.rs::a_change_that_loses_the_race_starts_again_from_the_state_that_won
@@ -507,9 +507,9 @@ scenarios:
       - actor/src/main/scala/org/apache/pekko/event/EventBus.scala:366-383
       - actor/src/main/scala/org/apache/pekko/event/ActorClassificationUnsubscriber.scala:35-73
   SCN-ES-038:
-    quint_runs: [actor_event_bus_swap::anEventDoesNotReachTheEndedTest]
-    quint_invariants: [actor_event_bus_swap::eventsReachTheCurrentMembers, actor_event_bus_swap::sameAddressSameState]
-    quint_actions: [actor_event_bus_swap::calls, actor_event_bus_swap::tells, actor_event_bus_swap::enters, actor_event_bus_swap::leaves]
+    quint_runs: [actor_event_bus_swap_impl::anEventDoesNotReachTheEndedTest]
+    quint_invariants: [actor_event_bus_swap_impl::eventsReachTheCurrentMembers, actor_event_bus_swap_impl::sameAddressSameState]
+    quint_actions: [actor_event_bus_swap_impl::calls, actor_event_bus_swap_impl::tells, actor_event_bus_swap_impl::enters, actor_event_bus_swap_impl::leaves]
     mbt_replays: [mbt-replays/actor-event-bus-swap.json]
     rust_tests:
       - crates/actor/kernel/src/kernel/event/actor_event_bus_mappings_test.rs::a_state_that_is_still_current_is_not_read_again
@@ -518,11 +518,11 @@ scenarios:
       - actor/src/main/scala/org/apache/pekko/event/EventBus.scala:395-400
   SCN-ES-039:
     quint_runs:
-      - actor_event_bus_swap::anEndTakesOnePairAtATimeTest
-      - actor_event_bus_swap::anActorLeavesAsAClassifierFirstTest
-      - actor_event_bus_swap::aSubscriptionDuringTheRemovalsGoesTooTest
-    quint_invariants: [actor_event_bus_swap::membersAreWatched, actor_event_bus_swap::endsTakeEffect, actor_event_bus_swap::eventsReachTheCurrentMembers]
-    quint_actions: [actor_event_bus_swap::calls, actor_event_bus_swap::ends, actor_event_bus_swap::tells, actor_event_bus_swap::leaves, actor_event_bus_swap::goesOn]
+      - actor_event_bus_swap_impl::anEndTakesOnePairAtATimeTest
+      - actor_event_bus_swap_impl::anActorLeavesAsAClassifierFirstTest
+      - actor_event_bus_swap_impl::aSubscriptionDuringTheRemovalsGoesTooTest
+    quint_invariants: [actor_event_bus_swap_impl::membersAreWatched, actor_event_bus_swap_impl::endsTakeEffect, actor_event_bus_swap_impl::eventsReachTheCurrentMembers]
+    quint_actions: [actor_event_bus_swap_impl::calls, actor_event_bus_swap_impl::ends, actor_event_bus_swap_impl::tells, actor_event_bus_swap_impl::leaves, actor_event_bus_swap_impl::goesOn]
     mbt_replays: [mbt-replays/actor-event-bus-swap.json]
     rust_tests:
       - crates/actor/kernel/src/kernel/event/actor_event_bus_mappings_test.rs::an_actor_leaves_in_one_swap_for_each_part_that_there_is_to_remove
@@ -533,37 +533,37 @@ scenarios:
 
 # These runs violate invariants in deliberately broken versions (FaultMode / bug*). They link directly to EARS without scenarios.
 negative_control_runs:
-  event_stream_subscriptions::bugDeclareWithoutInheritingBreaksTheInvariantTest:
+  event_stream_subscriptions_contract::bugDeclareWithoutInheritingBreaksTheInvariantTest:
     ears_ids: [EARS-ES-001]
-    breaks: [event_stream_subscriptions::inheritedSubscriptionsReachChildren]
+    breaks: [event_stream_subscriptions_contract::inheritedSubscriptionsReachChildren]
     mbt_excluded_reason: Broken mode. quint test observes the violation
-  event_stream_subscriptions::bugStartLoggersKeepsStaleLevelsBreaksTheInvariantTest:
+  event_stream_subscriptions_contract::bugStartLoggersKeepsStaleLevelsBreaksTheInvariantTest:
     ears_ids: [EARS-ES-002]
-    breaks: [event_stream_subscriptions::loggerHasExactSubscriptions]
+    breaks: [event_stream_subscriptions_contract::loggerHasExactSubscriptions]
     mbt_excluded_reason: Broken mode. quint test observes the violation
-  event_stream_subscriptions::bugPublishFromSubscriberBreaksTheInvariantTest:
+  event_stream_subscriptions_contract::bugPublishFromSubscriberBreaksTheInvariantTest:
     ears_ids: [EARS-ES-003]
-    breaks: [event_stream_subscriptions::deliveriesComeFromNoSender]
+    breaks: [event_stream_subscriptions_contract::deliveriesComeFromNoSender]
     mbt_replays: [mbt-replays/event-stream-subscriptions-no-sender.json]
-  event_stream_subscriptions::bugStartLoggersFromLoggerBreaksTheInvariantTest:
+  event_stream_subscriptions_contract::bugStartLoggersFromLoggerBreaksTheInvariantTest:
     ears_ids: [EARS-ES-004]
-    breaks: [event_stream_subscriptions::loggersAreAskedFromATemporaryReply]
+    breaks: [event_stream_subscriptions_contract::loggersAreAskedFromATemporaryReply]
     mbt_replays: [mbt-replays/event-stream-subscriptions-start-loggers-ask.json]
-  event_stream_logging::bugSplitLocksViolatesTest:
+  event_stream_logging_impl::bugSplitLocksViolatesTest:
     ears_ids: [EARS-ES-005]
-    breaks: [event_stream_logging::loggersFollowTheLevel]
+    breaks: [event_stream_logging_impl::loggersFollowTheLevel]
     mbt_replays: [mbt-replays/event-stream-logging-split-locks.json]
-  event_stream_logging::bugSplitLocksRunsTwoContextsTest:
+  event_stream_logging_impl::bugSplitLocksRunsTwoContextsTest:
     ears_ids: [EARS-ES-005]
-    breaks: [event_stream_logging::otherContextsWait]
+    breaks: [event_stream_logging_impl::otherContextsWait]
     mbt_replays: [mbt-replays/event-stream-logging-split-locks.json]
-  event_stream_logging::bugNonReentrantWaitsForItselfTest:
+  event_stream_logging_impl::bugNonReentrantWaitsForItselfTest:
     ears_ids: [EARS-ES-006]
-    breaks: [event_stream_logging::noSelfWait]
+    breaks: [event_stream_logging_impl::noSelfWait]
     mbt_replays: [mbt-replays/event-stream-logging-non-reentrant.json]
-  event_stream_logging::bugForwarderSplitStartsTwoTest:
+  event_stream_logging_impl::bugForwarderSplitStartsTwoTest:
     ears_ids: [EARS-ES-007]
-    breaks: [event_stream_logging::oneForwarder]
+    breaks: [event_stream_logging_impl::oneForwarder]
     mbt_replays: [mbt-replays/event-stream-logging-forwarder-split.json]
   event_stream_init_impl::bugCheckStoreSplitViolatesSingleWinnerTest:
     ears_ids: [EARS-ES-008]
@@ -577,13 +577,13 @@ negative_control_runs:
     ears_ids: [EARS-ES-010]
     breaks: [event_stream_init_impl::noInstallWithoutBoundary]
     mbt_excluded_reason: Broken mode. quint test observes the violation
-  event_stream_unsubscribe_order::bugPublishFirstKeepsWatchTest:
+  event_stream_unsubscribe_order_contract::bugPublishFirstKeepsWatchTest:
     ears_ids: [EARS-ES-011]
-    breaks: [event_stream_unsubscribe_order::noWatchWithoutSubscription]
+    breaks: [event_stream_unsubscribe_order_contract::noWatchWithoutSubscription]
     mbt_replays: [mbt-replays/event-stream-unsubscribe-order-publish-first.json]
-  event_stream_unsubscribe_order::bugPublishFirstUnsubscribeAllKeepsWatchTest:
+  event_stream_unsubscribe_order_contract::bugPublishFirstUnsubscribeAllKeepsWatchTest:
     ears_ids: [EARS-ES-011]
-    breaks: [event_stream_unsubscribe_order::noWatchWithoutSubscription]
+    breaks: [event_stream_unsubscribe_order_contract::noWatchWithoutSubscription]
     mbt_replays: [mbt-replays/event-stream-unsubscribe-order-publish-first.json]
   event_stream_unsubscriber_impl::bugSystemWithoutUnsubscriberTest:
     ears_ids: [EARS-ES-012]
@@ -621,121 +621,121 @@ negative_control_runs:
     ears_ids: [EARS-ES-014]
     breaks: [event_stream_unsubscriber_contract::liveSubscribersAreWatched]
     mbt_replays: [mbt-replays/event-stream-unsubscriber-contract-mutants.json]
-  actor_event_bus_order::bugSubscriptionOrderBreaksTheOrderTest:
+  actor_event_bus_order_contract::bugSubscriptionOrderBreaksTheOrderTest:
     ears_ids: [EARS-ES-015]
-    breaks: [actor_event_bus_order::publishFollowsTheOrder]
+    breaks: [actor_event_bus_order_contract::publishFollowsTheOrder]
     mbt_replays: [mbt-replays/actor-event-bus-order-subscription-order.json]
-  actor_event_bus_order::bugSubscribeSelfSubscribedBreaksTheInvariantTest:
+  actor_event_bus_order_contract::bugSubscribeSelfSubscribedBreaksTheInvariantTest:
     ears_ids: [EARS-ES-015]
-    breaks: [actor_event_bus_order::selfSubscribedRefusesSubscribe]
+    breaks: [actor_event_bus_order_contract::selfSubscribedRefusesSubscribe]
     mbt_replays: [mbt-replays/actor-event-bus-order-self-subscribed.json]
-  actor_event_bus_order::bugStopKeepsClassifierBreaksTheInvariantTest:
+  actor_event_bus_order_contract::bugStopKeepsClassifierBreaksTheInvariantTest:
     ears_ids: [EARS-ES-016]
-    breaks: [actor_event_bus_order::dissociatedOnBothSides]
+    breaks: [actor_event_bus_order_contract::dissociatedOnBothSides]
     mbt_replays: [mbt-replays/actor-event-bus-order-stop-keeps-classifier.json]
-  actor_event_bus_order::bugUnsubscribeKeepsWatchBreaksTheInvariantTest:
+  actor_event_bus_order_contract::bugUnsubscribeKeepsWatchBreaksTheInvariantTest:
     ears_ids: [EARS-ES-017]
-    breaks: [actor_event_bus_order::unsubscribeUnwatches]
+    breaks: [actor_event_bus_order_contract::unsubscribeUnwatches]
     mbt_replays: [mbt-replays/actor-event-bus-order-unsubscribe-keeps-watch.json]
-  actor_event_bus_order::bugUnsubscribeDefersDebugBreaksTheInvariantTest:
+  actor_event_bus_order_contract::bugUnsubscribeDefersDebugBreaksTheInvariantTest:
     ears_ids: [EARS-ES-017]
-    breaks: [actor_event_bus_order::unsubscribeEmitsUnregisterDebug]
+    breaks: [actor_event_bus_order_contract::unsubscribeEmitsUnregisterDebug]
     mbt_replays: [mbt-replays/actor-event-bus-order-unsubscribe-defers-debug.json]
-  actor_event_bus_order::bugPublishFromSubscriberBreaksTheInvariantTest:
+  actor_event_bus_order_contract::bugPublishFromSubscriberBreaksTheInvariantTest:
     ears_ids: [EARS-ES-018]
-    breaks: [actor_event_bus_order::publishFromNoSender]
+    breaks: [actor_event_bus_order_contract::publishFromNoSender]
     mbt_replays: [mbt-replays/actor-event-bus-order-publish-from-subscriber.json]
-  actor_event_bus_order::bugUnsubscribeAllKeepsClassifierBreaksTheInvariantTest:
+  actor_event_bus_order_contract::bugUnsubscribeAllKeepsClassifierBreaksTheInvariantTest:
     ears_ids: [EARS-ES-031]
-    breaks: [actor_event_bus_order::dissociatedOnBothSides]
+    breaks: [actor_event_bus_order_contract::dissociatedOnBothSides]
     mbt_replays: [mbt-replays/actor-event-bus-order-unsubscribe-all-keeps-classifier.json]
-  actor_event_bus_order::bugUnsubscribeAllKeepsWatchBreaksTheInvariantTest:
+  actor_event_bus_order_contract::bugUnsubscribeAllKeepsWatchBreaksTheInvariantTest:
     ears_ids: [EARS-ES-031]
-    breaks: [actor_event_bus_order::unsubscribeUnwatches]
+    breaks: [actor_event_bus_order_contract::unsubscribeUnwatches]
     mbt_excluded_reason: Broken mode. quint test observes the violation
-  event_bus_cleanup::bugDropActorBusLeaksRegistrationTest:
+  event_bus_cleanup_impl::bugDropActorBusLeaksRegistrationTest:
     ears_ids: [EARS-ES-019]
-    breaks: [event_bus_cleanup::droppedBusReleasesRegistration]
+    breaks: [event_bus_cleanup_impl::droppedBusReleasesRegistration]
     mbt_excluded_reason: Broken mode. quint test observes the violation
-  event_bus_cleanup::bugForwarderStrongRefLeaksStreamTest:
+  event_bus_cleanup_impl::bugForwarderStrongRefLeaksStreamTest:
     ears_ids: [EARS-ES-019]
-    breaks: [event_bus_cleanup::droppedStreamReleasesTable]
+    breaks: [event_bus_cleanup_impl::droppedStreamReleasesTable]
     mbt_excluded_reason: Broken mode. quint test observes the violation
-  dead_letter_listener::bugSuppressedCountsBreaksCountTest:
+  dead_letter_listener_contract::bugSuppressedCountsBreaksCountTest:
     ears_ids: [EARS-ES-020]
-    breaks: [dead_letter_listener::countIsUnsuppressedSeen]
+    breaks: [dead_letter_listener_contract::countIsUnsuppressedSeen]
     mbt_excluded_reason: Broken mode. quint test observes the violation
-  dead_letter_listener::bugLogsWhileSuspendedBreaksNoLogTest:
+  dead_letter_listener_contract::bugLogsWhileSuspendedBreaksNoLogTest:
     ears_ids: [EARS-ES-020]
-    breaks: [dead_letter_listener::noLogWhileSuspended]
+    breaks: [dead_letter_listener_contract::noLogWhileSuspended]
     mbt_excluded_reason: Broken mode. quint test observes the violation
-  dead_letter_listener::bugSuspendsBeforeLimitBreaksSuspendAtLimitTest:
+  dead_letter_listener_contract::bugSuspendsBeforeLimitBreaksSuspendAtLimitTest:
     ears_ids: [EARS-ES-020]
-    breaks: [dead_letter_listener::suspendAtLimit]
+    breaks: [dead_letter_listener_contract::suspendAtLimit]
     mbt_excluded_reason: Broken mode. quint test observes the violation
-  dead_letter_listener::bugResumeNoResetBreaksResumeResetsCountTest:
+  dead_letter_listener_contract::bugResumeNoResetBreaksResumeResetsCountTest:
     ears_ids: [EARS-ES-020]
-    breaks: [dead_letter_listener::resumeResetsCount]
+    breaks: [dead_letter_listener_contract::resumeResetsCount]
     mbt_excluded_reason: Broken mode. quint test observes the violation
-  dead_letter_listener::bugResumeAtDeadlineBreaksDeadlineIsStrictTest:
+  dead_letter_listener_contract::bugResumeAtDeadlineBreaksDeadlineIsStrictTest:
     ears_ids: [EARS-ES-020]
-    breaks: [dead_letter_listener::deadlineIsStrict]
+    breaks: [dead_letter_listener_contract::deadlineIsStrict]
     mbt_excluded_reason: Broken mode. quint test observes the violation
-  dead_letter_listener::bugResumeOffByOneBreaksNotLoggedIsExactTest:
+  dead_letter_listener_contract::bugResumeOffByOneBreaksNotLoggedIsExactTest:
     ears_ids: [EARS-ES-020]
-    breaks: [dead_letter_listener::resumeNotLoggedIsExact]
+    breaks: [dead_letter_listener_contract::resumeNotLoggedIsExact]
     mbt_excluded_reason: Broken mode. quint test observes the violation
-  dead_letter_listener::noResetBreaksResumeTest:
+  dead_letter_listener_contract::noResetBreaksResumeTest:
     ears_ids: [EARS-ES-020]
-    breaks: [dead_letter_listener::resumeResetsCount]
+    breaks: [dead_letter_listener_contract::resumeResetsCount]
     mbt_excluded_reason: Broken mode. quint test observes the violation
-  dead_letter_listener::countsSuppressedBreaksCountTest:
+  dead_letter_listener_contract::countsSuppressedBreaksCountTest:
     ears_ids: [EARS-ES-020]
-    breaks: [dead_letter_listener::countIsUnsuppressedSeen]
+    breaks: [dead_letter_listener_contract::countIsUnsuppressedSeen]
     mbt_excluded_reason: Broken mode. quint test observes the violation
-  dead_letter_listener::logsWhileSuspendedBreaksNoLogTest:
+  dead_letter_listener_contract::logsWhileSuspendedBreaksNoLogTest:
     ears_ids: [EARS-ES-020]
-    breaks: [dead_letter_listener::noLogWhileSuspended]
+    breaks: [dead_letter_listener_contract::noLogWhileSuspended]
     mbt_excluded_reason: Broken mode. quint test observes the violation
-  dead_letter_listener::resumeAtDeadlineBreaksStrictTest:
+  dead_letter_listener_contract::resumeAtDeadlineBreaksStrictTest:
     ears_ids: [EARS-ES-020]
-    breaks: [dead_letter_listener::deadlineIsStrict]
+    breaks: [dead_letter_listener_contract::deadlineIsStrict]
     mbt_excluded_reason: Broken mode. quint test observes the violation
-  dead_letter_listener::offByOneBreaksNotLoggedTest:
+  dead_letter_listener_contract::offByOneBreaksNotLoggedTest:
     ears_ids: [EARS-ES-020]
-    breaks: [dead_letter_listener::resumeNotLoggedIsExact]
+    breaks: [dead_letter_listener_contract::resumeNotLoggedIsExact]
     mbt_excluded_reason: Broken mode. quint test observes the violation
-  dead_letter_listener::bugUnlimitedStoppedSubscriberCycleTest:
+  dead_letter_listener_contract::bugUnlimitedStoppedSubscriberCycleTest:
     ears_ids: [EARS-ES-021]
-    breaks: [dead_letter_listener::noLifecycleCycle]
+    breaks: [dead_letter_listener_contract::noLifecycleCycle]
     mbt_replays: [mbt-replays/dead-letter-listener.json]
-  dead_letter_listener::bugStaleStopKillsReplacementTest:
+  dead_letter_listener_contract::bugStaleStopKillsReplacementTest:
     ears_ids: [EARS-ES-021]
-    breaks: [dead_letter_listener::replacementNotKilledByStaleStop]
+    breaks: [dead_letter_listener_contract::replacementNotKilledByStaleStop]
     mbt_replays: [mbt-replays/dead-letter-listener.json]
-  dead_letter_listener::bugLogsDuringTerminatingShutdownTest:
+  dead_letter_listener_contract::bugLogsDuringTerminatingShutdownTest:
     ears_ids: [EARS-ES-022]
-    breaks: [dead_letter_listener::noLogWhenShutdownSuppressed]
+    breaks: [dead_letter_listener_contract::noLogWhenShutdownSuppressed]
     mbt_replays: [mbt-replays/dead-letter-listener.json]
-  dead_letter_listener::bugSuppressesNonTerminatingShutdownTest:
+  dead_letter_listener_contract::bugSuppressesNonTerminatingShutdownTest:
     ears_ids: [EARS-ES-023]
-    breaks: [dead_letter_listener::activeShutdownLogsDeadLetters]
+    breaks: [dead_letter_listener_contract::activeShutdownLogsDeadLetters]
     mbt_replays: [mbt-replays/dead-letter-listener.json]
-  dead_letter_listener::bugSuppressesReasonOverrideShutdownTest:
+  dead_letter_listener_contract::bugSuppressesReasonOverrideShutdownTest:
     ears_ids: [EARS-ES-023]
-    breaks: [dead_letter_listener::activeShutdownLogsDeadLetters]
+    breaks: [dead_letter_listener_contract::activeShutdownLogsDeadLetters]
     mbt_replays: [mbt-replays/dead-letter-listener.json]
-  event_stream_subscriptions::bugStartWithoutWaitingBreaksTheInvariantTest:
+  event_stream_subscriptions_contract::bugStartWithoutWaitingBreaksTheInvariantTest:
     ears_ids: [EARS-ES-025]
-    breaks: [event_stream_subscriptions::onlyAnsweringLoggersStart]
+    breaks: [event_stream_subscriptions_contract::onlyAnsweringLoggersStart]
     mbt_excluded_reason: Broken mode. quint test observes the violation
-  event_stream_subscriptions::bugAcceptingAnUnexpectedReplyBreaksTheInvariantTest:
+  event_stream_subscriptions_contract::bugAcceptingAnUnexpectedReplyBreaksTheInvariantTest:
     ears_ids: [EARS-ES-025]
-    breaks: [event_stream_subscriptions::onlyAnsweringLoggersStart]
+    breaks: [event_stream_subscriptions_contract::onlyAnsweringLoggersStart]
     mbt_replays: [mbt-replays/event-stream-subscriptions-mutants.json]
-  event_stream_subscriptions::bugStartWithoutDebugBreaksTheInvariantTest:
+  event_stream_subscriptions_contract::bugStartWithoutDebugBreaksTheInvariantTest:
     ears_ids: [EARS-ES-026]
-    breaks: [event_stream_subscriptions::startedLoggersPublishStartDebug]
+    breaks: [event_stream_subscriptions_contract::startedLoggersPublishStartDebug]
     mbt_excluded_reason: Broken mode. quint test observes the violation
   event_stream_init_impl::bugInitDebugEmittedWhenDisabledViolatesInvariantTest:
     ears_ids: [EARS-ES-027]
@@ -745,141 +745,141 @@ negative_control_runs:
     ears_ids: [EARS-ES-027]
     breaks: [event_stream_init_impl::noDebugWhenDisabled]
     mbt_excluded_reason: Broken mode. quint test observes the violation
-  dead_letter_warning_subscription::bugDropDirectWarningTest:
+  dead_letter_warning_subscription_contract::bugDropDirectWarningTest:
     ears_ids: [EARS-ES-024]
-    breaks: [dead_letter_warning_subscription::directWarningsMatch]
+    breaks: [dead_letter_warning_subscription_contract::directWarningsMatch]
     mbt_excluded_reason: Broken mode. quint test observes the violation
-  dead_letter_warning_subscription::bugStopLeavesSubscribedTest:
+  dead_letter_warning_subscription_contract::bugStopLeavesSubscribedTest:
     ears_ids: [EARS-ES-024]
-    breaks: [dead_letter_warning_subscription::removedOnStop]
+    breaks: [dead_letter_warning_subscription_contract::removedOnStop]
     mbt_excluded_reason: Broken mode. quint test observes the violation
-  dead_letter_warning_subscription::bugWarningAfterStopTest:
+  dead_letter_warning_subscription_contract::bugWarningAfterStopTest:
     ears_ids: [EARS-ES-024]
-    breaks: [dead_letter_warning_subscription::directWarningsMatch]
+    breaks: [dead_letter_warning_subscription_contract::directWarningsMatch]
     mbt_excluded_reason: Broken mode. quint test observes the violation
-  dead_letter_warning_subscription::bugTypedFilterMatchesNoCauseTest:
+  dead_letter_warning_subscription_contract::bugTypedFilterMatchesNoCauseTest:
     ears_ids: [EARS-ES-028]
-    breaks: [dead_letter_warning_subscription::filterDecisionMatchesSpec]
+    breaks: [dead_letter_warning_subscription_contract::filterDecisionMatchesSpec]
     mbt_excluded_reason: Broken mode. quint test observes the violation
-  dead_letter_warning_subscription::bugTypedFilterMatchesUnrelatedCauseTest:
+  dead_letter_warning_subscription_contract::bugTypedFilterMatchesUnrelatedCauseTest:
     ears_ids: [EARS-ES-028]
-    breaks: [dead_letter_warning_subscription::filterDecisionMatchesSpec]
+    breaks: [dead_letter_warning_subscription_contract::filterDecisionMatchesSpec]
     mbt_excluded_reason: Broken mode. quint test observes the violation
-  dead_letter_warning_subscription::bugNoCauseFilterRejectsCauseTest:
+  dead_letter_warning_subscription_contract::bugNoCauseFilterRejectsCauseTest:
     ears_ids: [EARS-ES-028]
-    breaks: [dead_letter_warning_subscription::filterDecisionMatchesSpec]
+    breaks: [dead_letter_warning_subscription_contract::filterDecisionMatchesSpec]
     mbt_excluded_reason: Broken mode. quint test observes the violation
-  dead_letter_warning_subscription::bugWarningFilterMatchesErrorTest:
+  dead_letter_warning_subscription_contract::bugWarningFilterMatchesErrorTest:
     ears_ids: [EARS-ES-028]
-    breaks: [dead_letter_warning_subscription::filterDecisionMatchesSpec]
+    breaks: [dead_letter_warning_subscription_contract::filterDecisionMatchesSpec]
     mbt_excluded_reason: Broken mode. quint test observes the violation
-  event_stream_subchannel::bugAcceptNullSubscribeBreaksInvariantTest:
+  event_stream_subchannel_contract::bugAcceptNullSubscribeBreaksInvariantTest:
     ears_ids: [EARS-ES-029]
-    breaks: [event_stream_subchannel::nullArgumentsAreRejected]
+    breaks: [event_stream_subchannel_contract::nullArgumentsAreRejected]
     mbt_replays: [mbt-replays/event-stream-subchannel-accept-null-subscribe.json]
-  event_stream_subchannel::bugAcceptNullUnsubscribeBreaksInvariantTest:
+  event_stream_subchannel_contract::bugAcceptNullUnsubscribeBreaksInvariantTest:
     ears_ids: [EARS-ES-029]
-    breaks: [event_stream_subchannel::nullArgumentsAreRejected]
+    breaks: [event_stream_subchannel_contract::nullArgumentsAreRejected]
     mbt_replays: [mbt-replays/event-stream-subchannel-accept-null-unsubscribe.json]
-  event_stream_subchannel::bugAcceptNullUnsubscribeAllBreaksInvariantTest:
+  event_stream_subchannel_contract::bugAcceptNullUnsubscribeAllBreaksInvariantTest:
     ears_ids: [EARS-ES-029]
-    breaks: [event_stream_subchannel::nullArgumentsAreRejected]
+    breaks: [event_stream_subchannel_contract::nullArgumentsAreRejected]
     mbt_replays: [mbt-replays/event-stream-subchannel-accept-null-unsubscribe-all.json]
-  event_stream_subchannel::bugUnsubscribeKeepsSubclassBreaksInvariantTest:
+  event_stream_subchannel_contract::bugUnsubscribeKeepsSubclassBreaksInvariantTest:
     ears_ids: [EARS-ES-030]
-    breaks: [event_stream_subchannel::inheritedSubclassBoundedBySuper]
+    breaks: [event_stream_subchannel_contract::inheritedSubclassBoundedBySuper]
     mbt_replays: [mbt-replays/event-stream-subchannel-unsubscribe-keeps-subclass.json]
-  event_stream_subchannel::bugUnsubscribeKeepsTargetBreaksInvariantTest:
+  event_stream_subchannel_contract::bugUnsubscribeKeepsTargetBreaksInvariantTest:
     ears_ids: [EARS-ES-030]
-    breaks: [event_stream_subchannel::targetChannelClearedOnUnsubscribe]
+    breaks: [event_stream_subchannel_contract::targetChannelClearedOnUnsubscribe]
     mbt_replays: [mbt-replays/event-stream-subchannel-unsubscribe-keeps-target.json]
-  event_stream_subchannel::bugUnsubscribeRemovesOtherBranchBreaksInvariantTest:
+  event_stream_subchannel_contract::bugUnsubscribeRemovesOtherBranchBreaksInvariantTest:
     ears_ids: [EARS-ES-030]
-    breaks: [event_stream_subchannel::unrelatedBranchesPreservedOnUnsubscribe]
+    breaks: [event_stream_subchannel_contract::unrelatedBranchesPreservedOnUnsubscribe]
     mbt_replays: [mbt-replays/event-stream-subchannel-unsubscribe-removes-other-branch.json]
-  event_stream_subchannel::bugUnsubscribeSubclassRemovesSuperBreaksInvariantTest:
+  event_stream_subchannel_contract::bugUnsubscribeSubclassRemovesSuperBreaksInvariantTest:
     ears_ids: [EARS-ES-030]
-    breaks: [event_stream_subchannel::superclassPreservedOnSubclassUnsubscribe]
+    breaks: [event_stream_subchannel_contract::superclassPreservedOnSubclassUnsubscribe]
     mbt_replays: [mbt-replays/event-stream-subchannel-unsubscribe-subclass-removes-super.json]
-  event_stream_subchannel::bugUnsubscribeAllKeepsSubclassBreaksInvariantTest:
+  event_stream_subchannel_contract::bugUnsubscribeAllKeepsSubclassBreaksInvariantTest:
     ears_ids: [EARS-ES-030]
-    breaks: [event_stream_subchannel::unsubscribeAllClearsSubscriber, event_stream_subchannel::inheritedSubclassBoundedBySuper]
+    breaks: [event_stream_subchannel_contract::unsubscribeAllClearsSubscriber, event_stream_subchannel_contract::inheritedSubclassBoundedBySuper]
     mbt_replays: [mbt-replays/event-stream-subchannel-unsubscribe-all-keeps-subclass.json]
-  event_stream_subchannel::bugPublishDeliversStaleBreaksInvariantTest:
+  event_stream_subchannel_contract::bugPublishDeliversStaleBreaksInvariantTest:
     ears_ids: [EARS-ES-030]
-    breaks: [event_stream_subchannel::publishDeliversExactEffectiveSubscribers]
+    breaks: [event_stream_subchannel_contract::publishDeliversExactEffectiveSubscribers]
     mbt_replays: [mbt-replays/event-stream-subchannel-publish-delivers-stale.json]
-  event_bus_classification::bugDuplicateSubscribeReturnsTrueTest:
+  event_bus_classification_contract::bugDuplicateSubscribeReturnsTrueTest:
     ears_ids: [EARS-ES-032]
-    breaks: [event_bus_classification::replyMatchesPreviousPair]
+    breaks: [event_bus_classification_contract::replyMatchesPreviousPair]
     mbt_replays: [mbt-replays/event-bus-classification-mutants.json]
-  event_bus_classification::bugMissingUnsubscribeReturnsTrueTest:
+  event_bus_classification_contract::bugMissingUnsubscribeReturnsTrueTest:
     ears_ids: [EARS-ES-032]
-    breaks: [event_bus_classification::replyMatchesPreviousPair]
+    breaks: [event_bus_classification_contract::replyMatchesPreviousPair]
     mbt_replays: [mbt-replays/event-bus-classification-mutants.json]
-  event_bus_classification::bugPublishDropsDeliveryTest:
+  event_bus_classification_contract::bugPublishDropsDeliveryTest:
     ears_ids: [EARS-ES-033]
-    breaks: [event_bus_classification::deliveryMatchesPairs]
+    breaks: [event_bus_classification_contract::deliveryMatchesPairs]
     mbt_replays: [mbt-replays/event-bus-classification-mutants.json]
-  actor_event_bus_swap::bugTheCallbackGivesUpTest:
+  actor_event_bus_swap_impl::bugTheCallbackGivesUpTest:
     ears_ids: [EARS-ES-034]
-    breaks: [actor_event_bus_swap::endsTakeEffect]
+    breaks: [actor_event_bus_swap_impl::endsTakeEffect]
     mbt_replays: [mbt-replays/actor-event-bus-swap-mutants.json, mbt-replays/actor-event-bus-swap-broken-versions.json]
-  actor_event_bus_swap::bugTheBusGivesUpTest:
+  actor_event_bus_swap_impl::bugTheBusGivesUpTest:
     ears_ids: [EARS-ES-034]
-    breaks: [actor_event_bus_swap::callsTakeEffect]
+    breaks: [actor_event_bus_swap_impl::callsTakeEffect]
     mbt_replays: [mbt-replays/actor-event-bus-swap-mutants.json, mbt-replays/actor-event-bus-swap-broken-versions.json]
-  actor_event_bus_swap::bugASubscriptionIsLostTest:
+  actor_event_bus_swap_impl::bugASubscriptionIsLostTest:
     ears_ids: [EARS-ES-034]
-    breaks: [actor_event_bus_swap::callsTakeEffect]
+    breaks: [actor_event_bus_swap_impl::callsTakeEffect]
     mbt_replays: [mbt-replays/actor-event-bus-swap-mutants.json, mbt-replays/actor-event-bus-swap-broken-versions.json]
-  actor_event_bus_swap::bugARetryLosesASubscriptionTest:
+  actor_event_bus_swap_impl::bugARetryLosesASubscriptionTest:
     ears_ids: [EARS-ES-034]
-    breaks: [actor_event_bus_swap::callsTakeEffect]
+    breaks: [actor_event_bus_swap_impl::callsTakeEffect]
     mbt_replays: [mbt-replays/actor-event-bus-swap-broken-versions.json]
-  actor_event_bus_swap::bugAWatchIsLostTest:
+  actor_event_bus_swap_impl::bugAWatchIsLostTest:
     ears_ids: [EARS-ES-034]
-    breaks: [actor_event_bus_swap::membersAreWatched]
+    breaks: [actor_event_bus_swap_impl::membersAreWatched]
     mbt_replays: [mbt-replays/actor-event-bus-swap-mutants.json, mbt-replays/actor-event-bus-swap-broken-versions.json]
-  actor_event_bus_swap::bugALostRaceIsLoggedTest:
+  actor_event_bus_swap_impl::bugALostRaceIsLoggedTest:
     ears_ids: [EARS-ES-034]
-    breaks: [actor_event_bus_swap::endsAreLoggedOnce]
+    breaks: [actor_event_bus_swap_impl::endsAreLoggedOnce]
     mbt_replays: [mbt-replays/actor-event-bus-swap-mutants.json]
-  actor_event_bus_swap::bugALostRaceAnswersTrueTest:
+  actor_event_bus_swap_impl::bugALostRaceAnswersTrueTest:
     ears_ids: [EARS-ES-034]
-    breaks: [actor_event_bus_swap::answersAreTrue]
+    breaks: [actor_event_bus_swap_impl::answersAreTrue]
     mbt_replays: [mbt-replays/actor-event-bus-swap-mutants.json]
-  actor_event_bus_swap::bugTheEndIsLoggedFirstTest:
+  actor_event_bus_swap_impl::bugTheEndIsLoggedFirstTest:
     ears_ids: [EARS-ES-034]
-    breaks: [actor_event_bus_swap::registrationsAreLoggedFirst]
+    breaks: [actor_event_bus_swap_impl::registrationsAreLoggedFirst]
     mbt_replays: [mbt-replays/actor-event-bus-swap-mutants.json, mbt-replays/actor-event-bus-swap-broken-versions.json]
-  actor_event_bus_swap::bugNobodyAsksTest:
+  actor_event_bus_swap_impl::bugNobodyAsksTest:
     ears_ids: [EARS-ES-016]
-    breaks: [actor_event_bus_swap::endsTakeEffect]
+    breaks: [actor_event_bus_swap_impl::endsTakeEffect]
     mbt_replays: [mbt-replays/actor-event-bus-swap-mutants.json, mbt-replays/actor-event-bus-swap-broken-versions.json]
-  actor_event_bus_swap::bugALiveSubscriberIsCalledEndedTest:
+  actor_event_bus_swap_impl::bugALiveSubscriberIsCalledEndedTest:
     ears_ids: [EARS-ES-034]
-    breaks: [actor_event_bus_swap::callsTakeEffect]
+    breaks: [actor_event_bus_swap_impl::callsTakeEffect]
     mbt_excluded_reason: Broken mode. quint test observes the violation
-  actor_event_bus_swap::bugThePairsGoFirstTest:
+  actor_event_bus_swap_impl::bugThePairsGoFirstTest:
     ears_ids: [EARS-ES-034]
-    breaks: [actor_event_bus_swap::membersAreWatched]
+    breaks: [actor_event_bus_swap_impl::membersAreWatched]
     mbt_replays: [mbt-replays/actor-event-bus-swap-broken-versions.json]
-  actor_event_bus_swap::bugARemovalEndsANewWatchTest:
+  actor_event_bus_swap_impl::bugARemovalEndsANewWatchTest:
     ears_ids: [EARS-ES-034]
-    breaks: [actor_event_bus_swap::membersAreWatched]
+    breaks: [actor_event_bus_swap_impl::membersAreWatched]
     mbt_replays: [mbt-replays/actor-event-bus-swap-mutants.json, mbt-replays/actor-event-bus-swap-broken-versions.json]
-  actor_event_bus_swap::bugAnOldListMissesASubscriptionTest:
+  actor_event_bus_swap_impl::bugAnOldListMissesASubscriptionTest:
     ears_ids: [EARS-ES-034]
-    breaks: [actor_event_bus_swap::membersAreWatched]
+    breaks: [actor_event_bus_swap_impl::membersAreWatched]
     mbt_replays: [mbt-replays/actor-event-bus-swap-broken-versions.json]
-  actor_event_bus_swap::bugAnEventReachesTheEndedTest:
+  actor_event_bus_swap_impl::bugAnEventReachesTheEndedTest:
     ears_ids: [EARS-ES-034]
-    breaks: [actor_event_bus_swap::eventsReachTheCurrentMembers]
+    breaks: [actor_event_bus_swap_impl::eventsReachTheCurrentMembers]
     mbt_replays: [mbt-replays/actor-event-bus-swap-mutants.json, mbt-replays/actor-event-bus-swap-broken-versions.json]
-  actor_event_bus_swap::bugAnAddressIsUsedAgainTest:
+  actor_event_bus_swap_impl::bugAnAddressIsUsedAgainTest:
     ears_ids: [EARS-ES-034]
-    breaks: [actor_event_bus_swap::sameAddressSameState, actor_event_bus_swap::eventsReachTheCurrentMembers]
+    breaks: [actor_event_bus_swap_impl::sameAddressSameState, actor_event_bus_swap_impl::eventsReachTheCurrentMembers]
     mbt_excluded_reason: Broken mode. quint test observes the violation
 
 # Upstream cases (parented by ledger/nodes.yaml node ID and case name).
@@ -1096,13 +1096,13 @@ source_cases:
     case: "must suppress message from default dead-letters logging (sent to dead: ${Logging.simpleName(deadActor)})"
     other_domain:
       domain: mailbox_dead_letter_routing
-      spec: crates/actor/bundle/specs/mailbox_dead_letter_routing.qnt
+      spec: crates/actor/bundle/specs/interface/mailbox_dead_letter_routing_contract.qnt
       reason: The routing between SuppressedDeadLetter and DeadLetter of DeadLetterSuppression is owned by mailbox_dead_letter_routing.qnt (#1878 resolved)
   - node: actor-tests/src/test/scala/org/apache/pekko/actor/DeadLetterSupressionSpec.scala
     case: "must suppress message from default dead-letters logging (sent to dead: ${Logging.simpleName(system.deadLetters)})"
     other_domain:
       domain: mailbox_dead_letter_routing
-      spec: crates/actor/bundle/specs/mailbox_dead_letter_routing.qnt
+      spec: crates/actor/bundle/specs/interface/mailbox_dead_letter_routing_contract.qnt
       reason: The routing between SuppressedDeadLetter and DeadLetter of DeadLetterSuppression is owned by mailbox_dead_letter_routing.qnt (#1878 resolved)
 
   # TestEventListenerSpec.scala (9 cases)

@@ -80,7 +80,7 @@ use crate::kernel::{
   },
 };
 
-const SPEC: &str = "../../crates/actor/bundle/specs/balancing_team.qnt";
+const SPEC: &str = "../../crates/actor/kernel/specs/impl/balancing_team_impl.qnt";
 const SEED: &str = "0x70";
 const SAMPLES: usize = 400;
 const STEPS: usize = 30;

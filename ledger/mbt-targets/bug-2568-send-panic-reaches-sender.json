@@ -1,7 +1,7 @@
 {
   "issue": 2568,
   "behavior": "A panic while a message is put into a mailbox, or into the dead letters for a stopped actor, is logged with the path of the receiver and never fails the sender, and the mailbox takes further messages (Pekko v2.0.0 actor/dungeon/Dispatch.scala:136-148,172-179, dispatch/Mailboxes.scala:54-55,69-72).",
-  "spec": "crates/actor/bundle/specs/send_failure.qnt",
+  "spec": "crates/actor/bundle/specs/interface/send_failure_contract.qnt",
   "module": "send_failure",
   "run": "bugSendPanicReachesSenderTest",
   "replay": "send-failure",

@@ -1,4 +1,4 @@
-"""The fixture of crates/actor/bundle/specs/tracing_logger_marker.qnt (#1354).
+"""The fixture of crates/actor/bundle/specs/interface/tracing_logger_marker_contract.qnt (#1354).
 
 Each emitted event's MDC is a Quint map; the fixture writes it as a list of
 `[name, text]` pairs in name order, the order the logger writes its fields.

@@ -1,5 +1,5 @@
 {
-  "spec": "crates/stream/kernel/specs/concat_interleave_orelse.qnt",
+  "spec": "crates/stream/kernel/specs/interface/concat_interleave_orelse_contract.qnt",
   "source": "crates/stream/kernel/tests/concat_interleave_orelse_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-stream-kernel",

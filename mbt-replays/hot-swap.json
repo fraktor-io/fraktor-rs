@@ -12,7 +12,7 @@
   "job": "check",
   "step": "cargo test",
   "generator": "scripts/quint_run_fixtures.py",
-  "spec": "crates/actor/bundle/specs/hot_swap.qnt",
+  "spec": "crates/actor/bundle/specs/interface/hot_swap_contract.qnt",
   "test": "hot_swap_replays_the_runs",
   "fixture": "crates/actor/bundle/tests/hot_swap_traces.json",
   "excluded_runs": {

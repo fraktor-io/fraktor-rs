@@ -50,6 +50,6 @@ Pekko v2.0.0 (`9fbd2283b1cf701c90a1223bf621942c191db61f`) の `actor-tests/.../p
 
 ## Quint と Rust の照合
 
-`crates/actor/bundle/specs/retry.qnt` は追加試行が0〜2回の `retry_with` をモデル化する。各待機は時計が2刻み進むと完了する。不変条件は、初回の即時開始、追加回数の上限、待機期限、1から始まる再試行番号を検査する。完了後と drop 後に遷移できないことはシナリオで確かめる。
+`crates/actor/bundle/specs/interface/retry_contract.qnt` は追加試行が0〜2回の `retry_with` をモデル化する。各待機は時計が2刻み進むと完了する。不変条件は、初回の即時開始、追加回数の上限、待機期限、1から始まる再試行番号を検査する。完了後と drop 後に遷移できないことはシナリオで確かめる。
 
 Rust の `retry_mbt_test` はモデルの操作を実際の `retry_with` に再生し、試行の開始時刻、待機関数への引数、最終結果、drop による Future の解放を照合する。待機時間が変わる場合、遅延なしの連続試行、試行を作る関数が返す `Err` は `retry_spec.rs` で検証する。

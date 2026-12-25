@@ -1,7 +1,7 @@
 {
   "issue": 1798,
   "behavior": "watch_with_registration.qnt の invariant は、同じ相手への2回目の watch・watch_with が登録を保ち、前と違うメッセージのときだけ1回失敗すること（DeathWatch.scala:126-131）と、相手の停止で直前の登録に当たる通知が届くこと（DeathWatch.scala:82-112）を縛る。#1468 の型だけで比べる形はこの invariant を破る",
-  "spec": "crates/actor/bundle/specs/watch_with_registration.qnt",
+  "spec": "crates/actor/bundle/specs/interface/watch_with_registration_contract.qnt",
   "module": "watch_with_registration",
   "run": "bugAcceptsAnotherValueTest",
   "replay": "watch-with-registration-mutants",

@@ -1,7 +1,7 @@
 {
   "issue": 2026,
   "behavior": "start_default_loggers は、原典の addLogger と同じく各ロガーの購読後に Debug(EventStream(<system>), ..., \"logger <name> started\") を出し、全ロガー開始後に Debug(EventStream(<system>), ..., \"Default Loggers started\") を出す。失敗時は execution host の標準エラーへ \"error while starting up loggers\" とエラー詳細を出力する",
-  "spec": "crates/actor/bundle/specs/event_stream_subscriptions.qnt",
+  "spec": "crates/actor/bundle/specs/interface/event_stream_subscriptions_contract.qnt",
   "module": "event_stream_subscriptions",
   "run": "startLoggersPublishesDebugTest",
   "replay": "event-stream-subscriptions-start-debug",

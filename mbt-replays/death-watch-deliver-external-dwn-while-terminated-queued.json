@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/bundle/specs/death_watch.qnt",
+  "spec": "crates/actor/kernel/specs/impl/death_watch_impl.qnt",
   "source": "crates/actor/kernel/src/kernel/executor/death_watch_mbt_test.rs",
   "manifest": "tools/kernel-source-tests/Cargo.toml",
   "target": "kernel_source_tests",

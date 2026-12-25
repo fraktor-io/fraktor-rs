@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
-//! Replays `specs/edge_gateway_proxy.qnt` on `EdgeGatewayProxy` talking to `EdgeClientBridge`.
+//! Replays `specs/interface/edge_gateway_proxy_contract.qnt` on `EdgeGatewayProxy` talking to `EdgeClientBridge`.
 
 use std::path::Path;
 
@@ -24,7 +24,7 @@ use crate::{
   test_time::{TestClock, TestTimer},
 };
 
-const SPEC: &str = "specs/edge_gateway_proxy.qnt";
+const SPEC: &str = "specs/interface/edge_gateway_proxy_contract.qnt";
 
 /// Fields of the spec's state that the public API shows.
 #[derive(Debug, PartialEq, Eq, Deserialize, Serialize)]

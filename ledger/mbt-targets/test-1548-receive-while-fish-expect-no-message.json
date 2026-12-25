@@ -2,7 +2,7 @@
   "issue": 1548,
   "tracking_issue": 1548,
   "behavior": "TestKit/TestProbe の fishForMessage・fishForSpecificMessage（非一致消費・一致返却・タイムアウト時の last 初期化）および expectNoMessage（失敗時の先頭引き抜きと last 保持）（Pekko v2.0.0 TestProbeSpec.scala:162,177,223）",
-  "spec": "crates/actor/testkit/specs/receive_while.qnt",
+  "spec": "crates/actor/testkit/specs/interface/receive_while_contract.qnt",
   "module": "receive_while",
   "run": "fishConsumesNonMatchingAndReturnsMatchTest",
   "replay": "receive-while",

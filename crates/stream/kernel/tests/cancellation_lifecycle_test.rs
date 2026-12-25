@@ -15,7 +15,7 @@
 // This file has been modified from the Apache Pekko original.
 
 //! Hand-written scenarios and independent per-operator Quint replays for
-//! `crates/stream/kernel/specs/cancellation_lifecycle.qnt`.
+//! `crates/stream/kernel/specs/interface/cancellation_lifecycle_contract.qnt`.
 //! They drive
 //! `CancellationStrategy`, `StageContext::cancel_stage`, deferred `AfterDelay` cancellation,
 //! `DoOnFirstStage`, `DoOnCancelStage`, and the `Sink.onComplete` once-only callback (#1889).

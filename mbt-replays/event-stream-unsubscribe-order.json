@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/bundle/specs/event_stream_unsubscribe_order.qnt",
+  "spec": "crates/actor/bundle/specs/interface/event_stream_unsubscribe_order_contract.qnt",
   "source": "crates/actor/kernel/src/kernel/event/event_stream_unsubscribe_order_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor-kernel",

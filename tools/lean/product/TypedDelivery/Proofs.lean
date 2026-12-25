@@ -1,7 +1,7 @@
 import TypedDelivery.Generated
 
 /-! Demand and confirmation boundaries of the extracted DeliveryWindow and DeliveryDemand.
-Translated from `crates/actor/typed/specs/typed_delivery.qnt`
+Translated from `crates/actor/typed/specs/impl/typed_delivery_impl.qnt`
 (actions `send`, `confirm`, `restart` and `replaced`; invariant `invariant`).
 The four-slot examples follow the Quint model and the twenty-slot
 examples cover the window used by ReliableDeliverySpec. A replacement
@@ -10,11 +10,11 @@ consumer opens its window at the first unconfirmed sequence.
 `DeliveryDemand` is the producer side. `send` answers an open request,
 `request` is `renews` in the same model and keeps the highest limit from
 any consumer, and `acknowledge` is the Ack of `confirm` in
-`crates/actor/typed/specs/typed_delivery_ask.qnt`, which raises the
+`crates/actor/typed/specs/impl/typed_delivery_ask_impl.qnt`, which raises the
 confirmation and never changes the demand.
 
 `DeliveryArrival.decide` is the choice of `arrive` in
-`crates/actor/typed/specs/typed_delivery_producer_change.qnt` for one message
+`crates/actor/typed/specs/impl/typed_delivery_producer_change_impl.qnt` for one message
 while no delivery is in flight. -/
 namespace TypedDelivery.Proofs
 

@@ -1,7 +1,7 @@
 /-
 What a caller that waits for the end of a system does next, translated from the Quint models
-`crates/actor/bundle/specs/system_end_waits.qnt` (#2480) and
-`crates/actor/bundle/specs/pool_drain_idle.qnt` (#2242, #2486).
+`crates/actor/kernel/specs/impl/system_end_waits_impl.qnt` (#2480) and
+`crates/actor/kernel/specs/impl/pool_drain_idle_impl.qnt` (#2242, #2486).
 
 What is translated:
 
@@ -55,7 +55,7 @@ def decide (l : Look) : Action :=
   else if l.endDue || l.completedSinceDrive then .redrive
   else .idle
 
-/-- `decide` of `crates/actor/bundle/specs/system_end_waits.qnt`, which has no internal tasks and
+/-- `decide` of `crates/actor/kernel/specs/impl/system_end_waits_impl.qnt`, which has no internal tasks and
 no deferred completions. -/
 def decideEndWait
     (workWaits endLeft insideOwnWork : Bool) (liveWork : Nat) (endHeld endDue : Bool) : Action :=
@@ -66,7 +66,7 @@ def decideEndWait
   else if endDue then .redrive
   else .idle
 
-/-- `decidePoolDrain("fixed", ...)` of `crates/actor/bundle/specs/pool_drain_idle.qnt`, for a
+/-- `decidePoolDrain("fixed", ...)` of `crates/actor/kernel/specs/impl/pool_drain_idle_impl.qnt`, for a
 caller outside the system's own work while no run is live. -/
 def decidePoolDrain
     (queueEmpty : Bool) (inFlightWorkers deferredCompletions : Nat)

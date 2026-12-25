@@ -31,7 +31,7 @@ use quint_connect::{
 };
 use serde::Deserialize;
 
-const SPEC: &str = "../typed/specs/typed_delivery_ask.qnt";
+const SPEC: &str = "../typed/specs/impl/typed_delivery_ask_impl.qnt";
 const WINDOW: u32 = 5;
 const HALF: u64 = 2;
 

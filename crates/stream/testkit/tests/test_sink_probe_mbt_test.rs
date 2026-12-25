@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! 1:1 MBT replay of `crates/stream/testkit/specs/test_sink_probe.qnt` against the
+//! 1:1 MBT replay of `crates/stream/testkit/specs/interface/test_sink_probe_contract.qnt` against the
 //! assertions of [`TestSubscriber`] (`StreamTestKitSpec.scala`).
 
 use std::{

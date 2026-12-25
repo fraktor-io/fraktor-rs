@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Fixture for `crates/stream/kernel/specs/io_compression.qnt` (#1900)."""
+"""Fixture for `crates/stream/kernel/specs/interface/io_compression_contract.qnt` (#1900)."""
 
 from __future__ import annotations
 

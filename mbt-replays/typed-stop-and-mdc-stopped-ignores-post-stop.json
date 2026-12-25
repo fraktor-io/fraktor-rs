@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/typed/specs/typed_stop_and_mdc.qnt",
+  "spec": "crates/actor/typed/specs/interface/typed_stop_and_mdc_contract.qnt",
   "source": "crates/actor/testkit-typed/tests/typed_stop_and_mdc_mbt_test.rs",
   "package": "fraktor-testkit-typed",
   "target": "typed_stop_and_mdc_mbt_test",

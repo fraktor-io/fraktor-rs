@@ -45,7 +45,7 @@ use crate::kernel::{
   tests::{assert_rejects_mutants, pick_bool, pick_value, run_mbt, ChannelBoundary, TraceMutant},
 };
 
-const SPEC: &str = "../../crates/actor/bundle/specs/empty_ref_routing.qnt";
+const SPEC: &str = "../../crates/actor/bundle/specs/interface/empty_ref_routing_contract.qnt";
 const SEED: &str = "0x2438";
 const SAMPLES: usize = 200;
 const STEPS: usize = 12;

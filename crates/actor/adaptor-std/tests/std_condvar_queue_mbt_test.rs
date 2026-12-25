@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Replays the named runs of `crates/actor/adaptor-std/specs/std_condvar_queue.qnt`
+//! Replays the named runs of `crates/actor/adaptor-std/specs/interface/std_condvar_queue_contract.qnt`
 //! from `std_condvar_queue_traces.json` (written by
 //! `python3 scripts/quint_run_fixtures.py std_condvar_queue`) on a real
 //! [`CondvarQueueCondition`] (#2176).

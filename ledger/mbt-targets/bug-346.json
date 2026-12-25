@@ -1,7 +1,7 @@
 {
   "issue": 346,
   "behavior": "同時に2本の shutdown_metrics が走るとき、報告のスレッドを join しない2本目も、スレッドが終わるまで待ってから返る",
-  "spec": "crates/actor/testkit/specs/console_reporter.qnt",
+  "spec": "crates/actor/testkit/specs/interface/console_reporter_contract.qnt",
   "module": "console_reporter",
   "run": "concurrentShutdownWaitsForTheJoinTest",
   "replay": "console-reporter-runs",

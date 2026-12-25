@@ -1,7 +1,7 @@
 {
   "issue": 2609,
   "behavior": "FromConfig に戦略を渡し deployment の /router1 を RoundRobinPool 3体に設定する（RoutingSpec.scala:33-35,172-183）。利用者の監督戦略が対象 routee の障害を受け取り、Escalate の後でヘッドの親が同じ障害を受け取る",
-  "spec": "crates/actor/bundle/specs/pool_routee_supervision.qnt",
+  "spec": "crates/actor/bundle/specs/interface/pool_routee_supervision_contract.qnt",
   "module": "pool_routee_supervision",
   "run": "suppliedFromConfigEscalatesTest",
   "replay": "pool-routee-supervision-supplied-from-config",

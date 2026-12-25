@@ -143,7 +143,7 @@ no_std: `Custom` の `String` が alloc、それ以外は core のみで書け�
 | `crates/actor/bundle/src/kernel/actor/dead_letter.rs`（#191 で新設。本 issue では新設しない） | #191 の `DeadLetter` の値の型をそのまま使う（§2.3。再レビュー2の中2で実物に合わせて修正） |
 | `crates/actor/bundle/tests/actor_with_bounded_stash_spec.rs` | 原典5ケース |
 | `crates/actor/bundle/tests/bounded_stash_property_test.rs` | PBT／モデル照合（§3。原典外で台帳の件数に含めない） |
-| `crates/actor/bundle/specs/bounded_stash.qnt` | Quint（§4） |
+| `crates/actor/bundle/specs/interface/bounded_stash_contract.qnt` | Quint（§4） |
 
 容量の型は、0を型で表せなくする形にする（レビュー M1）。原典の `Stash.scala:185` は `capacity <= 0` を**無制限**として扱い（既定の `stash-capacity` は -1）、mailbox の容量0は `LinkedBlockingDeque(0)` が例外を投げて作れない。したがって「容量0」を境界の意味として固定する以前の設計は取り下げる。
 
@@ -372,7 +372,7 @@ PBT（モデル照合）は足す。`crates/actor/bundle/tests/function_ref_mode
 
 stash は、件数・容量・滞留件数の3つの数と「stash 中／mailbox 滞留中／dead letters 済み／処理済み」の位置を持つ状態機械であり、B3（あふれで落ちるのが古い側であること）と B4（停止で全件が1回ずつ dead letters へ行くこと）は、遷移の列の全体で成り立つ性質である。容量の境界（ちょうど容量、容量＋1）を取り違える誤りは、固定のケースの組み合わせをすり抜けうる。
 
-- 置き場所は `crates/actor/bundle/specs/bounded_stash.qnt` の1ファイル、1モジュールとする（CI の `scripts/quint-check-specs.sh` の対象 `crates/*/specs/*.qnt` に載せる。TokenBucket の前例と同じ形）。
+- 置き場所は `crates/actor/bundle/specs/interface/bounded_stash_contract.qnt` の1ファイル、1モジュールとする（CI の `scripts/quint-check-specs.sh` の対象 `crates/*/specs/*.qnt` に載せる。TokenBucket の前例と同じ形）。
 - 状態：`stashed: List[int]`（メッセージの通し番号、古い順）、`queued: List[int]`（mailbox の滞留、古い順）、`dead: List[int]`（発行順）、`handled: List[int]`、設定は `pure val`（stash 容量と mailbox 容量の組。容量は `Unlimited` と小さい `Limited` 値のインスタンスを置き、0は置かない。M1）。
 - 遷移：`tell`（mailbox の上限つきで滞留へ積む。通常配送が滞留している状態を作るために要る。M3）、`stashNext`、`unstashAll`、`stop`、`handleOne`（滞留の先頭を処理済みにする）。`init` と `step` を明記する。`step` は `any { init, tell, stashNext, unstashAll, stop, handleOne }` の形で、stop の後も1手以上進むことを CI（`scripts/quint-check-specs.sh` の `quint run`）が確かめられるようにする（token_bucket の前例）。
 - 不変条件：`stashWithinCapacity`（B1）、`noLossNoDuplication`（すべての通し番号が、stash・滞留・dead・処理済みのどこか1か所にちょうど1回ずつ現れる）、`deadLettersAreOldestOnOverflow`（B3。あふれで dead へ行った集合は、その時点で最も古い分であり、dead の並びはその中で新しい被害者から先である）、まとめて `val invariant`。
@@ -383,7 +383,7 @@ stash は、件数・容量・滞留件数の3つの数と「stash 中／mailbox
 
 FunctionRef の登録表は、生成・除去・親の停止という3つの遷移で watch の対応が変わる状態機械であり、F2／F4 の「`Terminated` がちょうど1回」は列の性質である。除去と親の停止の片付けが二重に走る誤りは、固定ケースでは順序の組み合わせ次第で通ってしまう。
 
-- 置き場所は `crates/actor/bundle/specs/function_ref.qnt` の1ファイル、1モジュールとする。
+- 置き場所は `crates/actor/bundle/specs/interface/function_ref_contract.qnt` の1ファイル、1モジュールとする。
 - 状態：`registered: Set[int]`（FunctionRef の通し番号）、`parentOf: int -> int`（actor と FunctionRef の親子の木。祖先の停止の連鎖を探索するために置く。M8）、`deliveryWatchers: Set[(int, int)]`（配送の登録。通知のときに消える）、`watching: Set[(int, int)]`（FunctionRef の watching 集合。配送の登録とは別の変数であり、相手の終了では消えず、unwatch か自分の停止で消える。M4）、`terminatedSent: Set[(int, int)]`（届けた `Terminated` の組）。watcher は FunctionRef の番号と外部の probe を表す番兵の両方を含む。
 - 遷移：`addRef(parent)`、`removeRef(ref)`、`stopParent(parent)`（子と、その子が作った FunctionRef へ連鎖する）、`stopRef(ref)`（FunctionRef 自身の停止。watching を空にする）、`watch(watcher, ref)`、`unwatch(watcher, ref)`。`init` と `step` は bounded stash と同じ形で明記する。
 - 不変条件：`terminatedExactlyOnce`（同じ組の `Terminated` は1回まで）、`terminatedOnlyAfterEnd`（`Terminated` が届いた対象は登録から外れている）、`noForwardAfterRemoval`（登録外の番号へは転送が起きない。ゴーストの転送回数で表す）、`watchSurvivesUntilUnwatchOrSelfStop`（F3。相手が終わっても watching は残り、unwatch か自分の停止でだけ消える）、まとめて `val invariant`。

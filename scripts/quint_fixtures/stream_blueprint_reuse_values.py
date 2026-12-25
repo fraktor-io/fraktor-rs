@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Fixture for `crates/stream/kernel/specs/blueprint_reuse_values.qnt` (#107)."""
+"""Fixture for `crates/stream/kernel/specs/interface/blueprint_reuse_values_contract.qnt` (#107)."""
 
 from quint_fixtures import Mutant, stream_fixture
 

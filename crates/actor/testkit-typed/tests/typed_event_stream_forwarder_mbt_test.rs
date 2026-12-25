@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! 1:1 real-path MBT replay of `crates/actor/typed/specs/typed_event_stream_forwarder.qnt`
+//! 1:1 real-path MBT replay of `crates/actor/typed/specs/interface/typed_event_stream_forwarder_contract.qnt`
 //! (#431) against the typed event stream on `ActorTestKit`, plus negative controls.
 //!
 //! Class 0 of the model is `Base` and class 1 is `Derived`, declared a

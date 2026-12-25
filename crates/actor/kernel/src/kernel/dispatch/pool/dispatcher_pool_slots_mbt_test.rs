@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! #1565: replays `crates/actor/bundle/specs/dispatcher_pool_slots.qnt`
+//! #1565: replays `crates/actor/kernel/specs/impl/dispatcher_pool_slots_impl.qnt`
 //! traces (written by scripts/quint_run_fixtures.py) on a real
 //! [`DispatcherPool`](super::super::DispatcherPool): each action of the run is
 //! done on the pool, and the slots and the tickets they keep are compared with

@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/bundle/specs/post_restart_supervision.qnt",
+  "spec": "crates/actor/kernel/specs/impl/post_restart_supervision_impl.qnt",
   "source": "crates/actor/kernel/src/kernel/executor/stage4a/post_restart_supervision_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor-kernel",

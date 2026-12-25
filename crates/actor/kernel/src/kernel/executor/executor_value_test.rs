@@ -3432,13 +3432,13 @@ mod stage4a {
 
   // Replays specs/actor_termination.qnt on an actor tree (#739).
   mod actor_termination_mbt_test;
-  // Replays crates/actor/bundle/specs/child_order.qnt on `Siblings` (#333).
+  // Replays crates/actor/kernel/specs/impl/child_order_impl.qnt on `Siblings` (#333).
   mod child_order_mbt_test;
   // Replays specs/failure_cause.qnt on a grandparent, a parent and a child (#714).
   mod failure_cause_mbt_test;
   // Replays specs/post_restart_supervision.qnt on a parent and its child (#739).
   mod post_restart_supervision_mbt_test;
-  // Replays crates/actor/bundle/specs/restart_pending_child.qnt on a parent and its held child (#1413).
+  // Replays crates/actor/kernel/specs/impl/restart_pending_child_impl.qnt on a parent and its held child (#1413).
   mod restart_pending_child_mbt_test;
 
   type Log = Arc<Mutex<Vec<String>>>;

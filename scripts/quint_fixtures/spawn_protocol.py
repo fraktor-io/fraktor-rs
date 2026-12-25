@@ -1,4 +1,4 @@
-"""The fixture of crates/actor/typed/specs/spawn_protocol.qnt (#426).
+"""The fixture of crates/actor/typed/specs/interface/spawn_protocol_contract.qnt (#426).
 
 Sets of live child names as sorted lists of strings, integers as numbers.
 """
@@ -19,7 +19,7 @@ def project(field: str, value: object) -> object:
 
 
 FIXTURE = Fixture(
-    spec="crates/actor/typed/specs/spawn_protocol.qnt",
+    spec="crates/actor/typed/specs/interface/spawn_protocol_contract.qnt",
     out="crates/actor/testkit-typed/tests/spawn_protocol_traces.json",
     runs=("uniqueNameCollisionAndSkipTest", "anonymousAndNamedSpawnTest", "stopChildFreesNameForReuseTest"),
     fields=("children", "anonSeq", "lastReplyName", "lastSpawnKind", "spawnCount"),

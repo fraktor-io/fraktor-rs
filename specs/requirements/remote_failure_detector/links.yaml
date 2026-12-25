@@ -2,7 +2,7 @@
 domain: remote_failure_detector
 domain_code: RFD
 quint:
-  spec: crates/remote/kernel/specs/remote_failure_detector.qnt
+  spec: crates/remote/kernel/specs/interface/remote_failure_detector_contract.qnt
   invariant_root: invariant
   step_action: step
   model_internal:

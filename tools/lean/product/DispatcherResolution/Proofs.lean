@@ -4,7 +4,7 @@ import DispatcherResolution.Spec
 /-! Proofs about `DispatcherSelection::{resolve_for_actor, resolve_for_user_guardian}` and
 `DispatcherLookupVerdict::{is_builtin, resolve_inherited_ref, verify}`
 (`crates/actor/kernel-domain/src/dispatch/`, Issue #1511), against the Spec
-translated from `crates/actor/bundle/specs/dispatcher_inheritance.qnt`:
+translated from `crates/actor/bundle/specs/interface/dispatcher_inheritance_contract.qnt`:
 
 | `dispatcher_inheritance.qnt`         | theorem                                        |
 |--------------------------------------|------------------------------------------------|
@@ -17,7 +17,7 @@ translated from `crates/actor/bundle/specs/dispatcher_inheritance.qnt`:
 | `unexpandedSameAsParentRejected`     | `unexpanded_same_as_parent_rejected`           |
 | `inheritedNeverUnexpanded`           | `inherited_from_parent_never_same_as_parent`   |
 | `userGuardianNeverSameAsParent`      | `user_guardian_never_same_as_parent`           |
-| `crates/actor/bundle/specs/single_consumer_mailbox.qnt` | |
+| `crates/actor/kernel/specs/boundary/single_consumer_mailbox_boundary.qnt` | |
 | `selectKind` | `fifo_capacity_refines`, `fifo_unbounded_refines`, `fifo_sharing_refines` |
 | `invariant` (queue markers) | `single_consumer_unbounded_markers`, `non_blocking_bounded_markers` |
 | `default_pinned_dispatcher.qnt`      | `kind_after_registration_refines`              |

@@ -15,7 +15,7 @@
 // This file has been modified from the Apache Pekko original.
 
 //! Replays the runs of
-//! `crates/actor/typed/specs/typed_actor_system_close.qnt` on a real
+//! `crates/actor/typed/specs/interface/typed_actor_system_close_contract.qnt` on a real
 //! typed system (#583). The guardian spawns each child on a pinned
 //! dispatcher, so the children run on threads of their own, and the children
 //! count their `PostStop`. `holdHook` registers a termination hook in the

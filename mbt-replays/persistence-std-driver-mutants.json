@@ -1,5 +1,5 @@
 {
-  "spec": "crates/persistence/adaptor-std/specs/persistence_std_driver.qnt",
+  "spec": "crates/persistence/adaptor-std/specs/interface/persistence_std_driver_contract.qnt",
   "source": "crates/persistence/adaptor-std/tests/quint_replays/persistence_std_driver_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-persistence-adaptor-std",

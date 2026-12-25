@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-// Replays named runs of `crates/actor/testkit/specs/console_reporter.qnt`
+// Replays named runs of `crates/actor/testkit/specs/interface/console_reporter_contract.qnt`
 // from the fixed fixture `console_reporter_traces.json` (written by
 // `python3 scripts/quint_run_fixtures.py console_reporter`, whose module
 // `scripts/quint_fixtures/console_reporter.py` says which runs it selects and

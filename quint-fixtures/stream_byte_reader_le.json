@@ -1,5 +1,5 @@
 {
-  "spec": "crates/stream/kernel/specs/byte_reader_le.qnt",
+  "spec": "crates/stream/kernel/specs/interface/byte_reader_le_contract.qnt",
   "out": "crates/stream/kernel/tests/byte_reader_le_traces.json",
   "fields": [
     "offset",

@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/adaptor-wasm/specs/wasm_host_signal.qnt",
+  "spec": "crates/actor/adaptor-wasm/specs/boundary/wasm_host_signal_boundary.qnt",
   "source": "crates/actor/adaptor-wasm/tests/host_signal_mbt.rs",
   "layer": "io-adaptor",
   "target_crate": "fraktor-actor-adaptor-wasm",

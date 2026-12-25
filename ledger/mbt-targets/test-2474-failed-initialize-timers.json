@@ -1,7 +1,7 @@
 {
   "issue": 2474,
   "behavior": "未定義の初期状態で initialize が失敗した後は、失敗後に開始して取り消さなかったタイマーだけが残る。",
-  "spec": "crates/actor/bundle/specs/fsm_failed_initialize_timers.qnt",
+  "spec": "crates/actor/bundle/specs/interface/fsm_failed_initialize_timers_contract.qnt",
   "module": "fsm_failed_initialize_timers",
   "run": "stopAfterAFailedInitializeKeepsLaterTimersTest",
   "replay": "fsm-failed-initialize-timers",

@@ -20,7 +20,7 @@
 /// timer entry.
 ///
 /// Mirrors `TimerSchedulerImpl.interceptTimerMsg` (`TimerSchedulerImpl.scala:162-187`)
-/// and `crates/actor/typed/specs/actor_timers_real_system.qnt` (`receive`).
+/// and `crates/actor/typed/specs/interface/actor_timers_real_system_contract.qnt` (`receive`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum TimerInterceptDecision {
   /// Deliver the timer's message and remove the single-shot timer entry.

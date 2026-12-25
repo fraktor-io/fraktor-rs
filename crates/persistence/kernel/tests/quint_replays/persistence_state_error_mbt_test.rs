@@ -24,7 +24,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::mbt_support_test::{assert_rejects_mutants, pick, replay_mbt, Mutant};
 
-const SPEC: &str = "../port/specs/persistence_state_error.qnt";
+const SPEC: &str = "../port/specs/interface/persistence_state_error_contract.qnt";
 
 #[derive(Debug, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]

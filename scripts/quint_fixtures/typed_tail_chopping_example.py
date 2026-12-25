@@ -3,7 +3,7 @@
 from quint_fixtures import Fixture, Mutant
 
 FIXTURE = Fixture(
-    spec="crates/actor/typed/specs/typed_tail_chopping_example.qnt",
+    spec="crates/actor/typed/specs/boundary/typed_tail_chopping_example_boundary.qnt",
     out="examples/tests/fixtures/typed_tail_chopping_example_traces.json",
     runs=("primaryTest", "backupTest", "timeoutTest"),
     fields=("seen",),

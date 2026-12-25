@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Model-based tests that replay `specs/test_actor_ignore.qnt` traces against
+//! Model-based tests that replay `specs/interface/test_actor_ignore_contract.qnt` traces against
 //! a real [`TestActor`] via `quint-connect`.
 //!
 //! `send` tells the picked number to a test actor started below `/system`, and
@@ -48,7 +48,7 @@ use crate::{
 use core::any::Any;
 use core::result;
 use std::io;
-const SPEC: &str = "specs/test_actor_ignore.qnt";
+const SPEC: &str = "specs/interface/test_actor_ignore_contract.qnt";
 const SEED: &str = "0x1284";
 const SAMPLES: usize = 60;
 const STEPS: usize = 20;

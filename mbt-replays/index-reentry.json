@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/bundle/specs/index_reentry.qnt",
+  "spec": "crates/actor/kernel/specs/impl/index_reentry_impl.qnt",
   "source": "crates/actor/kernel/src/kernel/collections/index/index_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor-kernel",

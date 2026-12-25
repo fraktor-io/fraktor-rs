@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! 1:1 MBT replay of `crates/actor/typed/specs/typed_props_spawn.qnt`
+//! 1:1 MBT replay of `crates/actor/typed/specs/interface/typed_props_spawn_contract.qnt`
 //! (#1337) against real `Props`, `DispatcherSelector`, `MailboxSelector`,
 //! `BehaviorTestKit`, `Effect::Spawned`, and `Effect::SpawnedAnonymous`.
 

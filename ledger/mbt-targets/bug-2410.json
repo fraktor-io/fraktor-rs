@@ -1,7 +1,7 @@
 {
   "issue": 2410,
   "behavior": "A watch or an unwatch asked for from outside the run of the watcher is a system message to the watcher, which registers or cancels it in its own run and tells the watched actor by a Watch or an Unwatch message. The requests keep their order, so a watch behind an unwatch still hears of the end of the watched actor, and a watch that waits behind the stop of the watched actor gets the answer of the dead letters, with existenceConfirmed = false.",
-  "spec": "crates/actor/bundle/specs/death_watch.qnt",
+  "spec": "crates/actor/kernel/specs/impl/death_watch_impl.qnt",
   "module": "death_watch",
   "run": "askedWatchBehindUnwatchTest",
   "replay": "death-watch-outside",

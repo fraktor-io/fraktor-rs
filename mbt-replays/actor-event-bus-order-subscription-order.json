@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/bundle/specs/actor_event_bus_order.qnt",
+  "spec": "crates/actor/bundle/specs/interface/actor_event_bus_order_contract.qnt",
   "source": "crates/actor/kernel/src/kernel/event/actor_event_bus_order_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor-kernel",

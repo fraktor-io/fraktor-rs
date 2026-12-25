@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Fixture for `crates/stream/kernel/specs/io_framing.qnt` (#1900)."""
+"""Fixture for `crates/stream/kernel/specs/interface/io_framing_contract.qnt` (#1900)."""
 
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ def project(_field: str, value: object) -> object:
 
 
 FIXTURE = Fixture(
-    spec="crates/stream/kernel/specs/io_framing.qnt",
+    spec="crates/stream/kernel/specs/interface/io_framing_contract.qnt",
     out="crates/stream/kernel/tests/io_framing_traces.json",
     runs=(
         "delimiterTruncationTest",

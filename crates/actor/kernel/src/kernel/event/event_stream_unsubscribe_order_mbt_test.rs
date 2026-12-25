@@ -73,7 +73,7 @@ use crate::kernel::tests::run_mbt;
 use crate::kernel::tests::ChannelBoundary;
 
 use std::io;
-const SPEC: &str = "../../crates/actor/bundle/specs/event_stream_unsubscribe_order.qnt";
+const SPEC: &str = "../../crates/actor/bundle/specs/interface/event_stream_unsubscribe_order_contract.qnt";
 const SEED: &str = "0x1399";
 const SAMPLES: usize = 60;
 const STEPS: usize = 8;

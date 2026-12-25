@@ -19,7 +19,7 @@ def observed_state(_field: str, state: dict) -> dict:
 
 
 FIXTURE = Fixture(
-    spec="crates/actor/adaptor-std/specs/shutdown_handler_setup.qnt",
+    spec="crates/actor/adaptor-std/specs/impl/shutdown_handler_setup_impl.qnt",
     out="crates/actor/adaptor-std/tests/shutdown_handler_setup_traces.json",
     runs=(
         "retryFailedAtexitTest",

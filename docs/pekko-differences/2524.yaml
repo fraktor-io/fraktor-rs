@@ -47,6 +47,6 @@ resolution_plan: >-
   watch again, so the outcome that is missing here can occur. An actor that stops
   then leaves its classifiers in the order of Pekko's map, as far as Scala fixes
   it. Add the numbers and broken versions of their order to
-  crates/actor/bundle/specs/actor_event_bus_swap.qnt. Its broken versions in
+  crates/actor/kernel/specs/impl/actor_event_bus_swap_impl.qnt. Its broken versions in
   which a removal ends a new watch then show the right behavior, so change them.
 status: open

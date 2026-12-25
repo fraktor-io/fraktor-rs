@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-// Replays the traces of `specs/boundary_close.qnt` (#635) against a system
+// Replays the traces of `specs/interface/boundary_close_contract.qnt` (#635) against a system
 // whose shard boundary's `close` panics or returns. Pekko v2.0.0 closes its
 // scheduler from a termination callback that runs once
 // (`ActorSystem.scala:1093`); the callbacks are chained with `andThen`

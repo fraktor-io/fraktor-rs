@@ -3,11 +3,11 @@ domain: serialization_w1
 domain_code: SER
 quint:
   specs:
-    - spec: crates/actor/bundle/specs/serialization_extension_creation.qnt
+    - spec: crates/actor/bundle/specs/interface/serialization_extension_creation_contract.qnt
       invariant_root: invariant
       step_action: step
       model_internal: [init, idle]
-    - spec: crates/actor/bundle/specs/primitive_serializer_bounds_and_null.qnt
+    - spec: crates/actor/bundle/specs/interface/primitive_serializer_bounds_and_null_contract.qnt
       invariant_root: invariant
       step_action: step
       model_internal: [init, idle]
@@ -21,28 +21,28 @@ ledger:
     - actor-tests/src/test/scala/org/apache/pekko/serialization/PrimitivesSerializationSpec.scala
 scenarios:
   SCN-SER-001:
-    quint_runs: [serialization_extension_creation::duplicateIdTest]
-    quint_invariants: [serialization_extension_creation::firstOwnerKept, serialization_extension_creation::creationFailureKept, serialization_extension_creation::failedCreationNeverPublished]
-    quint_actions: [serialization_extension_creation::startCreation, serialization_extension_creation::registerSerializer]
+    quint_runs: [serialization_extension_creation_contract::duplicateIdTest]
+    quint_invariants: [serialization_extension_creation_contract::firstOwnerKept, serialization_extension_creation_contract::creationFailureKept, serialization_extension_creation_contract::failedCreationNeverPublished]
+    quint_actions: [serialization_extension_creation_contract::startCreation, serialization_extension_creation_contract::registerSerializer]
     mbt_replays: [mbt-replays/serialization-extension-creation.json]
     rust_tests:
       - crates/actor/bundle/tests/serialize_spec.rs::rejects_distinct_serializers_with_the_same_id_at_startup
   SCN-SER-002:
-    quint_runs: [serialization_extension_creation::twoAliasesSameInstanceTest]
-    quint_invariants: [serialization_extension_creation::firstOwnerKept, serialization_extension_creation::lookupAgreesWithCreation]
-    quint_actions: [serialization_extension_creation::startCreation, serialization_extension_creation::registerSerializer, serialization_extension_creation::finishCreation, serialization_extension_creation::lookup]
+    quint_runs: [serialization_extension_creation_contract::twoAliasesSameInstanceTest]
+    quint_invariants: [serialization_extension_creation_contract::firstOwnerKept, serialization_extension_creation_contract::lookupAgreesWithCreation]
+    quint_actions: [serialization_extension_creation_contract::startCreation, serialization_extension_creation_contract::registerSerializer, serialization_extension_creation_contract::finishCreation, serialization_extension_creation_contract::lookup]
     mbt_replays: [mbt-replays/serialization-extension-creation.json]
   SCN-SER-003:
-    quint_runs: [serialization_extension_creation::reentrantFactoryTest]
-    quint_invariants: [serialization_extension_creation::creationFailureKept, serialization_extension_creation::failedCreationNeverPublished, serialization_extension_creation::lookupAgreesWithCreation]
-    quint_actions: [serialization_extension_creation::startCreation, serialization_extension_creation::factoryAccessesExtension, serialization_extension_creation::lookup]
+    quint_runs: [serialization_extension_creation_contract::reentrantFactoryTest]
+    quint_invariants: [serialization_extension_creation_contract::creationFailureKept, serialization_extension_creation_contract::failedCreationNeverPublished, serialization_extension_creation_contract::lookupAgreesWithCreation]
+    quint_actions: [serialization_extension_creation_contract::startCreation, serialization_extension_creation_contract::factoryAccessesExtension, serialization_extension_creation_contract::lookup]
     mbt_replays: [mbt-replays/serialization-extension-creation.json]
     rust_tests:
       - crates/actor/bundle/tests/serialize_spec.rs::rejects_reentry_from_a_serializer_factory_at_startup
   SCN-SER-004:
-    quint_runs: [serialization_extension_creation::missingFactoryTest]
-    quint_invariants: [serialization_extension_creation::creationFailureKept, serialization_extension_creation::failedCreationNeverPublished]
-    quint_actions: [serialization_extension_creation::startCreation, serialization_extension_creation::failCreation]
+    quint_runs: [serialization_extension_creation_contract::missingFactoryTest]
+    quint_invariants: [serialization_extension_creation_contract::creationFailureKept, serialization_extension_creation_contract::failedCreationNeverPublished]
+    quint_actions: [serialization_extension_creation_contract::startCreation, serialization_extension_creation_contract::failCreation]
     mbt_replays: [mbt-replays/serialization-extension-creation.json]
     rust_tests:
       - crates/actor/bundle/tests/serialization_setup_spec.rs::startup_fails_when_the_configured_factory_name_cannot_be_found
@@ -68,9 +68,9 @@ scenarios:
       - crates/actor/bundle/tests/serialize_spec.rs::unsupported_classes_have_no_serializer_with_the_allow_java_fixture
       - crates/actor/bundle/tests/serialize_spec.rs::actor_cells_have_no_serializer_with_the_allow_java_fixture
   SCN-SER-008:
-    quint_runs: [serialization_extension_creation::panickedFactoryTest]
-    quint_invariants: [serialization_extension_creation::failedCreationNeverPublished]
-    quint_actions: [serialization_extension_creation::startCreation, serialization_extension_creation::factoryPanics]
+    quint_runs: [serialization_extension_creation_contract::panickedFactoryTest]
+    quint_invariants: [serialization_extension_creation_contract::failedCreationNeverPublished]
+    quint_actions: [serialization_extension_creation_contract::startCreation, serialization_extension_creation_contract::factoryPanics]
     mbt_replays: [mbt-replays/serialization-extension-creation.json]
   SCN-SER-009:
     quint_excluded_reason: Rust tests check each name and TypeId pair before startup.
@@ -106,17 +106,17 @@ scenarios:
       - crates/actor/bundle/tests/primitive_serializers_public_contract_test.rs::cases_tsv_rows_match_builtin_serializers_with_buffers_built_by_allocate_put_slice_flip
       - crates/actor/bundle/tests/primitive_serializers_public_contract_test.rs::serialization_bounds_tsv_rows_match_arrays_and_little_endian_buffers_built_by_allocate_put_slice_flip
   SCN-SER-013:
-    quint_runs: [primitive_serializer_bounds_and_null::shortArrayReturnsArrayUnderflowTest]
-    quint_invariants: [primitive_serializer_bounds_and_null::arrayUnderflowDistinctFromBuffer]
-    quint_actions: [primitive_serializer_bounds_and_null::checkFixedDecode]
+    quint_runs: [primitive_serializer_bounds_and_null_contract::shortArrayReturnsArrayUnderflowTest]
+    quint_invariants: [primitive_serializer_bounds_and_null_contract::arrayUnderflowDistinctFromBuffer]
+    quint_actions: [primitive_serializer_bounds_and_null_contract::checkFixedDecode]
     mbt_excluded_reason: MBT is not needed because this is a stateless boundary decision for fixed-length reads. Public contract tests check the real path.
     rust_tests:
       - crates/actor/bundle/tests/primitive_serializers_public_contract_test.rs::cases_tsv_rows_match_builtin_serializers_with_buffers_built_by_allocate_put_slice_flip
       - crates/actor/bundle/tests/primitive_serializers_public_contract_test.rs::serialization_bounds_tsv_rows_match_arrays_and_little_endian_buffers_built_by_allocate_put_slice_flip
   SCN-SER-014:
-    quint_runs: [primitive_serializer_bounds_and_null::booleanFlagByteBoundaryTest]
-    quint_invariants: [primitive_serializer_bounds_and_null::booleanOnlyZeroOrOne]
-    quint_actions: [primitive_serializer_bounds_and_null::checkFixedDecode]
+    quint_runs: [primitive_serializer_bounds_and_null_contract::booleanFlagByteBoundaryTest]
+    quint_invariants: [primitive_serializer_bounds_and_null_contract::booleanOnlyZeroOrOne]
+    quint_actions: [primitive_serializer_bounds_and_null_contract::checkFixedDecode]
     mbt_excluded_reason: MBT is not needed because this is a stateless 1-byte flag decision. An independent public contract test over all 256 values checks the real path.
     rust_tests:
       - crates/actor/bundle/tests/primitive_serializers_public_contract_test.rs::boolean_flag_bytes_cover_all_256_values_with_signed_byte_diagnostics_for_arrays_and_buffers
@@ -166,33 +166,33 @@ scenarios:
     rust_tests:
       - crates/actor/bundle/tests/primitive_serializers_public_contract_test.rs::cases_tsv_rows_match_builtin_serializers_with_buffers_built_by_allocate_put_slice_flip
   SCN-SER-024:
-    quint_runs: [primitive_serializer_bounds_and_null::nullEncodingBySerializerTest]
-    quint_invariants: [primitive_serializer_bounds_and_null::nullHandlingMatchesContract]
-    quint_actions: [primitive_serializer_bounds_and_null::checkNullEncode]
+    quint_runs: [primitive_serializer_bounds_and_null_contract::nullEncodingBySerializerTest]
+    quint_invariants: [primitive_serializer_bounds_and_null_contract::nullHandlingMatchesContract]
+    quint_actions: [primitive_serializer_bounds_and_null_contract::checkNullEncode]
     mbt_excluded_reason: MBT is not needed because this is a stateless missing-value decision for built-in serializers. Public contract tests check the real path.
     rust_tests:
       - crates/actor/bundle/tests/primitive_serializers_public_contract_test.rs::null_value_tsv_rows_match_the_null_message_given_to_builtin_and_null_serializers
       - crates/actor/bundle/tests/primitive_serializers_public_contract_test.rs::null_and_empty_string_share_empty_bytes_and_are_told_apart_by_serializer_id
 negative_control_runs:
-  serialization_extension_creation::duplicateIdTest:
+  serialization_extension_creation_contract::duplicateIdTest:
     ears_ids: [EARS-SER-001]
-    breaks: [serialization_extension_creation::firstOwnerKept, serialization_extension_creation::creationFailureKept, serialization_extension_creation::failedCreationNeverPublished]
+    breaks: [serialization_extension_creation_contract::firstOwnerKept, serialization_extension_creation_contract::creationFailureKept, serialization_extension_creation_contract::failedCreationNeverPublished]
     mbt_replays: [mbt-replays/serialization-extension-creation-mutants.json]
-  serialization_extension_creation::reentrantFactoryTest:
+  serialization_extension_creation_contract::reentrantFactoryTest:
     ears_ids: [EARS-SER-002]
-    breaks: [serialization_extension_creation::failedCreationNeverPublished]
+    breaks: [serialization_extension_creation_contract::failedCreationNeverPublished]
     mbt_replays: [mbt-replays/serialization-extension-creation-mutants.json]
-  primitive_serializer_bounds_and_null::mutantShortArrayAsBufferUnderflowTest:
+  primitive_serializer_bounds_and_null_contract::mutantShortArrayAsBufferUnderflowTest:
     ears_ids: [EARS-SER-012]
-    breaks: [primitive_serializer_bounds_and_null::arrayUnderflowDistinctFromBuffer]
+    breaks: [primitive_serializer_bounds_and_null_contract::arrayUnderflowDistinctFromBuffer]
     mbt_excluded_reason: This is a negative control for a stateless pure decision. MBT is not needed.
-  primitive_serializer_bounds_and_null::mutantLenientBooleanFlagTest:
+  primitive_serializer_bounds_and_null_contract::mutantLenientBooleanFlagTest:
     ears_ids: [EARS-SER-013]
-    breaks: [primitive_serializer_bounds_and_null::booleanOnlyZeroOrOne]
+    breaks: [primitive_serializer_bounds_and_null_contract::booleanOnlyZeroOrOne]
     mbt_excluded_reason: This is a negative control for a stateless pure decision. MBT is not needed.
-  primitive_serializer_bounds_and_null::mutantNullStringAsEmptyTest:
+  primitive_serializer_bounds_and_null_contract::mutantNullStringAsEmptyTest:
     ears_ids: [EARS-SER-023]
-    breaks: [primitive_serializer_bounds_and_null::nullHandlingMatchesContract]
+    breaks: [primitive_serializer_bounds_and_null_contract::nullHandlingMatchesContract]
     mbt_excluded_reason: This is a negative control for a stateless pure decision. MBT is not needed.
 gaps:
   - id: GAP-SER-LATER-WAVES

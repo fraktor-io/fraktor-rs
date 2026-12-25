@@ -1,7 +1,7 @@
 {
   "issue": 2271,
   "behavior": "classic ActorSystem は同じ typed adapter を返し続ける。typed ハンドルを破棄しても系は動き、typed からの明示的な terminate と classic 所有者の Drop は元の系を終了する。",
-  "spec": "crates/actor/typed/specs/classic_actor_system_to_typed.qnt",
+  "spec": "crates/actor/typed/specs/interface/classic_actor_system_to_typed_contract.qnt",
   "module": "classic_actor_system_to_typed",
   "run": "sameInstanceTest",
   "replay": "classic-actor-system-to-typed",

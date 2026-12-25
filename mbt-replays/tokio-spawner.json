@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/adaptor-tokio/specs/tokio_spawner.qnt",
+  "spec": "crates/actor/adaptor-tokio/specs/interface/tokio_spawner_contract.qnt",
   "source": "crates/actor/adaptor-tokio/tests/tokio_spawner_mbt_test.rs",
   "layer": "io-adaptor",
   "target_crate": "fraktor-actor-adaptor-tokio",

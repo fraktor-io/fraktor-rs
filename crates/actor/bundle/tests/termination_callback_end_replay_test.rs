@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-// #707, #836: replays the runs of `specs/termination_callback_end.qnt`
+// #707, #836: replays the runs of `specs/interface/termination_callback_end_contract.qnt`
 // against a real system. The fixture `termination_callback_end_traces.json`
 // holds the states of every run but the ones that show a defect;
 // `scripts/termination_callback_end_traces.py` regenerates it.

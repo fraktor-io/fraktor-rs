@@ -24,7 +24,7 @@ def observed_state(_field: str, state: dict) -> dict:
 
 
 FIXTURE = Fixture(
-    spec="crates/actor/adaptor-tokio/specs/tokio_channel.qnt",
+    spec="crates/actor/adaptor-tokio/specs/interface/tokio_channel_contract.qnt",
     out="crates/actor/adaptor-tokio/tests/tokio_channel_traces.json",
     runs=(
         "postPollFifoAndSignalTest",

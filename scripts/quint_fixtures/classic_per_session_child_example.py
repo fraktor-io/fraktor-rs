@@ -3,7 +3,7 @@
 from quint_fixtures import Fixture, Mutant
 
 FIXTURE = Fixture(
-    spec="crates/actor/bundle/specs/classic_per_session_child_example.qnt",
+    spec="crates/actor/bundle/specs/boundary/classic_per_session_child_example_boundary.qnt",
     out="examples/tests/fixtures/classic_per_session_child_example_traces.json",
     runs=("interleavedTest", "duplicateTest"),
     fields=("alice", "bobby"),

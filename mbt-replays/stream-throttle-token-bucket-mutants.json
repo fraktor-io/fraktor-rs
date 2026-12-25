@@ -1,5 +1,5 @@
 {
-  "spec": "crates/stream/kernel/specs/throttle_token_bucket.qnt",
+  "spec": "crates/stream/kernel/specs/interface/throttle_token_bucket_contract.qnt",
   "source": "crates/stream/kernel/tests/throttle_token_bucket_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-stream-kernel",

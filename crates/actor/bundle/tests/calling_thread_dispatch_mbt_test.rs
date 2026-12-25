@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Replays the named runs of `crates/actor/bundle/specs/calling_thread_dispatch.qnt`
+//! Replays the named runs of `crates/actor/kernel/specs/impl/calling_thread_dispatch_impl.qnt`
 //! from `calling_thread_dispatch_traces.json` (written by
 //! `python3 scripts/quint_run_fixtures.py calling_thread_dispatch`) on a real
 //! actor of the calling-thread dispatcher (#259).

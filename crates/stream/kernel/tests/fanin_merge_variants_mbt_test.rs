@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! 1:1 replay of `specs/fanin_merge_variants.qnt` on the real `Merge` and `MergePrioritized`
+//! 1:1 replay of `specs/interface/fanin_merge_variants_contract.qnt` on the real `Merge` and `MergePrioritized`
 //! stages wired by `GraphDsl` (#1891).
 //!
 //! `arriveNWith(v)` pushes `10 * N + v` from source `N` while the sink has no demand, so the

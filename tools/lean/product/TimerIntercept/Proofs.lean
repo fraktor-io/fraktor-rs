@@ -5,7 +5,7 @@ import TimerIntercept.Generated
 `crates/actor/typed/src/internal/timer/timer_generation.rs` (#1967).
 
 Source of specification (Quint master):
-`crates/actor/typed/specs/actor_timers_real_system.qnt`:
+`crates/actor/typed/specs/interface/actor_timers_real_system_contract.qnt`:
 * `init`: `nextGeneration' = 1`, `active' = Keys.mapBy(_ => 0)` (0 denotes inactive).
 * `start`: allocates `nextGeneration`, advances `nextGeneration' = nextGeneration + 1`,
   and retires the previous generation of the key.

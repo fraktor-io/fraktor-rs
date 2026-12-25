@@ -1,6 +1,6 @@
 /-
 Proofs about `fraktor-stream-kernel-domain::hub` (#2470, #2471, #2556). The producers of a MergeHub follow
-`crates/stream/bundle/specs/merge_hub_internals.qnt`, and the PartitionHub follows
+`crates/stream/kernel/specs/impl/merge_hub_internals_impl.qnt`, and the PartitionHub follows
 `crates/stream/kernel/specs/impl/partition_hub_impl.qnt`. `Accounted size s d coming unread` is the invariant
 `demandIsAccounted` for one producer with a buffer of `size` elements: `s` is the count of the hub, `d`
 the demand of the producer, `coming` the demand on its way to it, and `unread` its elements in the queue.

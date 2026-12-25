@@ -15,7 +15,7 @@
 // This file has been modified from the Apache Pekko original.
 
 //! Model-based replay tests for [`TokioChannel`] against
-//! `crates/actor/adaptor-tokio/specs/tokio_channel.qnt`, through its
+//! `crates/actor/adaptor-tokio/specs/interface/tokio_channel_contract.qnt`, through its
 //! public API only.
 //!
 //! The model's `pending` count is read through `has_pending`, which is `true`

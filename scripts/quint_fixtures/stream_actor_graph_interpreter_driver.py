@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Fixture for `crates/stream/kernel/specs/actor_graph_interpreter_driver.qnt` (#122, #355, #356, #376, #511)."""
+"""Fixture for `crates/stream/kernel/specs/interface/actor_graph_interpreter_driver_contract.qnt` (#122, #355, #356, #376, #511)."""
 
 from __future__ import annotations
 

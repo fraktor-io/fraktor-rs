@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! 1:1 MBT replay of `crates/persistence/domain/specs/persistence_effector.qnt`
+//! 1:1 MBT replay of `crates/persistence/domain/specs/interface/persistence_effector_contract.qnt`
 //! against `EffectorPhase` and `PersistenceMode`, plus negative controls. The
 //! replay lives here because the domain crate has no dependencies.
 //!
@@ -34,7 +34,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::mbt_support_test::{assert_rejects_mutants, pick, replay_mbt, Mutant};
 
-const SPEC: &str = "../domain/specs/persistence_effector.qnt";
+const SPEC: &str = "../domain/specs/interface/persistence_effector_contract.qnt";
 
 /// The spec's `STASH_CAPACITY`.
 const STASH_CAPACITY: u64 = 2;

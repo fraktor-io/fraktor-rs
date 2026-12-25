@@ -1,6 +1,6 @@
 /-
 The termination settle decision translated from the Quint model
-`crates/actor/bundle/specs/parallel_executor_lifecycle.qnt` (#1224, #2179).
+`crates/actor/bundle/specs/interface/parallel_executor_lifecycle_contract.qnt` (#1224, #2179).
 
 What is translated:
 
@@ -24,7 +24,7 @@ inductive Action where
   | advanceEnd
   deriving DecidableEq, Repr
 
-/-- `decideTerminationSettle` from `crates/actor/bundle/specs/parallel_executor_lifecycle.qnt`. -/
+/-- `decideTerminationSettle` from `crates/actor/bundle/specs/interface/parallel_executor_lifecycle_contract.qnt`. -/
 def decideTerminationSettle
     (activeRuns : Nat)
     (drivingCallbacks isTerminating fatalShutdownRequested

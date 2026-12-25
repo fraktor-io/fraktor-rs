@@ -7,7 +7,7 @@ Algebraic Trait Laws (reflexivity, antisymmetry, transitivity, totality, and
 `Ord` / `PartialOrd`-to-`Eq` coherence) for the hand-written `PartialOrd` / `Ord`
 and derived `PartialEq` / `Eq` implementations of
 `crates/actor/kernel-domain/src/actor/address.rs`, refining
-`compareAddresses` in `crates/actor/bundle/specs/actor_address.qnt`.
+`compareAddresses` in `crates/actor/bundle/specs/interface/actor_address_contract.qnt`.
 -/
 
 namespace Address.TraitLaws

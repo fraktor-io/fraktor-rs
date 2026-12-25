@@ -1,5 +1,5 @@
 /-! Specification of `ShutdownHookPolicy` translated directly from
-`crates/actor/bundle/specs/coordinated_shutdown_system.qnt` (#390):
+`crates/actor/bundle/specs/interface/coordinated_shutdown_system_contract.qnt` (#390):
 
 * `shouldRegisterSystemHook(jvmShutdownHooks, runByShutdownHook)`
 * `shouldAdmitUserHook(shutdownStarted, hasShutdownHooks)`

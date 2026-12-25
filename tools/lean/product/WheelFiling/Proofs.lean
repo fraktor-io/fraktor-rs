@@ -3,7 +3,7 @@ import WheelFiling.Funs
 /-! Proofs of the decisions of a scheduler step on a time read before the wheel lock (#2276):
 `WheelSlot::for_task`, `WheelSlot::reaches`, `tasks_to_file` and `sleep_before_tick`
 (`crates/actor/kernel-domain/src/actor/`), extracted by Aeneas into `WheelFiling.Funs`, against
-the rules of `crates/actor/bundle/specs/scheduler_clock_read.qnt`:
+the rules of `crates/actor/kernel/specs/impl/scheduler_clock_read_impl.qnt`:
 
 | `scheduler_clock_read.qnt` | theorem |
 |---|---|

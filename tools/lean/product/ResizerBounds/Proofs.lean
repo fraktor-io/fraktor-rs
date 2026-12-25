@@ -1,7 +1,7 @@
 /-
 Proofs about `ResizerBounds`
 (`crates/actor/kernel-domain/src/routing/resizer_bounds.rs`, #1771), against the
-Spec translated from `crates/actor/bundle/specs/resizable_pool.qnt`:
+Spec translated from `crates/actor/bundle/specs/interface/resizable_pool_contract.qnt`:
 
 | `resizable_pool.qnt`               | theorem                                   |
 |------------------------------------|-------------------------------------------|

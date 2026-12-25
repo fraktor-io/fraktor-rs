@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/bundle/specs/stdout_logger.qnt",
+  "spec": "crates/actor/bundle/specs/interface/stdout_logger_contract.qnt",
   "source": "crates/actor/kernel/src/kernel/event/event_stream_stdout_logger_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor-kernel",

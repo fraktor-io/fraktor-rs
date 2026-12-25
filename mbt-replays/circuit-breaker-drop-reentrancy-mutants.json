@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/bundle/specs/circuit_breaker_drop_reentrancy.qnt",
+  "spec": "crates/actor/bundle/specs/interface/circuit_breaker_drop_reentrancy_contract.qnt",
   "source": "crates/actor/bundle/tests/circuit_breaker_drop_reentrancy_mbt_test.rs",
   "package": "fraktor-actor",
   "target": "circuit_breaker_drop_reentrancy_mbt_test",

@@ -20,7 +20,7 @@
 ///
 /// Mirrors the variants of `org.apache.pekko.dispatch.sysmsg.SystemMessage`
 /// that `DeadLetterActorRef` and the closed-mailbox route distinguish
-/// (`crates/actor/bundle/specs/closed_mailbox_routing.qnt`).
+/// (`crates/actor/bundle/specs/interface/closed_mailbox_routing_contract.qnt`).
 #[derive(Clone, Copy, PartialEq, Eq)]
 #[cfg_attr(test, derive(Debug))]
 pub enum ClosedSystemMessageKind {

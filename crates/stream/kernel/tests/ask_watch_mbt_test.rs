@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Replays `crates/stream/kernel/specs/ask_watch.qnt` 1:1 against `AskStage` and
+//! Replays `crates/stream/kernel/specs/interface/ask_watch_contract.qnt` 1:1 against `AskStage` and
 //! `WatchStage` on a `GraphInterpreter` driven by a real actor system (#255).
 
 extern crate fraktor_actor;

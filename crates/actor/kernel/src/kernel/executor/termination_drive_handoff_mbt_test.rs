@@ -42,7 +42,7 @@ use crate::kernel::sync::Arc;
 use crate::kernel::tests::{assert_rejects_mutants_with_start, pick_i64, run_mbt, TraceMutant};
 
 use std::io;
-const SPEC: &str = "../../crates/actor/bundle/specs/termination_drive_handoff.qnt";
+const SPEC: &str = "../../crates/actor/kernel/specs/impl/termination_drive_handoff_impl.qnt";
 const SEED: &str = "0x2317";
 const SAMPLES: usize = 200;
 const NESTED_SAMPLES: usize = 3000;

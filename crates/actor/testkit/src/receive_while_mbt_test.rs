@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Model-based tests that replay `specs/receive_while.qnt` traces against
+//! Model-based tests that replay `specs/interface/receive_while_contract.qnt` traces against
 //! [`TestProbe::receive_while`], [`TestProbe::fish_for_message`],
 //! [`TestProbe::fish_for_specific_message`], and [`TestProbe::expect_no_message`]
 //! via `quint-connect`.
@@ -48,7 +48,7 @@ use crate::{
   tests::{assert_rejected_as_named_with_start, assert_rejects_mutants_with_start, pick, run_mbt, MbtMutant, Mutant},
 };
 
-const SPEC: &str = "specs/receive_while.qnt";
+const SPEC: &str = "specs/interface/receive_while_contract.qnt";
 const SEED: &str = "0x5ec";
 const SAMPLES: usize = 90;
 const STEPS: usize = 12;

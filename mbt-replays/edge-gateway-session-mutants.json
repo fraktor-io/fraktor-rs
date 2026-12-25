@@ -1,5 +1,5 @@
 {
-  "spec": "crates/edge/kernel/specs/edge_gateway_session.qnt",
+  "spec": "crates/edge/kernel/specs/interface/edge_gateway_session_contract.qnt",
   "source": "crates/edge/kernel/tests/edge_kernel/edge_gateway_session_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-edge-kernel",

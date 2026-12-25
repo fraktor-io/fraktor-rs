@@ -1,5 +1,5 @@
 /-
-Source: `crates/actor/bundle/specs/actor_event_bus_order.qnt` (#109).
+Source: `crates/actor/bundle/specs/interface/actor_event_bus_order_contract.qnt` (#109).
 `blocksSequence` determines whether `stopWith`, `unsubscribeAll` or registration
 of a stopped actor creates a gap. The `subscribe` and `unsubscribeWith` actions
 gate watch changes on this state. `unsubscribeEmitsUnregisterDebug` excludes

@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! 1:1 MBT replay of the Quint run traces of `crates/stream/kernel/specs/io_framing.qnt`
+//! 1:1 MBT replay of the Quint run traces of `crates/stream/kernel/specs/interface/io_framing_contract.qnt`
 //! (`io_framing_traces.json`, written by `scripts/quint_run_fixtures.py stream_io_framing`) on the
 //! real framing stages and `ByteStringParserStage` under one `GraphInterpreter` (#1900).
 //!

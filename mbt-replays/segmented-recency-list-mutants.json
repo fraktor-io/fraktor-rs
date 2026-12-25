@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/bundle/specs/segmented_recency_list.qnt",
+  "spec": "crates/actor/bundle/specs/interface/segmented_recency_list_contract.qnt",
   "source": "crates/actor/bundle/tests/segmented_recency_list_mbt_test.rs",
   "package": "fraktor-actor",
   "target": "segmented_recency_list_mbt_test",

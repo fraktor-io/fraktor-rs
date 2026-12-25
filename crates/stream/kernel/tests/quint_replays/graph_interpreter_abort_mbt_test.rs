@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Replays `specs/graph_interpreter_abort.qnt` over the islands of a real graph.
+//! Replays `specs/impl/graph_interpreter_abort_impl.qnt` over the islands of a real graph.
 
 use std::sync::{Arc, Mutex};
 
@@ -34,7 +34,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::mbt_support_test::{assert_rejects_mutants, pick, replay_mbt, Mutant};
 
-const SPEC: &str = "specs/graph_interpreter_abort.qnt";
+const SPEC: &str = "specs/impl/graph_interpreter_abort_impl.qnt";
 const LIMIT: usize = 100;
 const IN: InletId = InletId::new(0);
 const OUT: OutletId = OutletId::new(0);

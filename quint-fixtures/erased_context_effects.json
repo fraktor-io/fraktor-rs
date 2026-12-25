@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/typed/specs/erased_context_effects.qnt",
+  "spec": "crates/actor/typed/specs/boundary/erased_context_effects_boundary.qnt",
   "out": "crates/actor/testkit-typed/tests/erased_context_effects_traces.json",
   "fields": ["events"],
   "projection": {"bigint": "integer"},

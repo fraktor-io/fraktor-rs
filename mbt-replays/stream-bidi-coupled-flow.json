@@ -1,5 +1,5 @@
 {
-  "spec": "crates/stream/kernel/specs/bidi_coupled_flow.qnt",
+  "spec": "crates/stream/kernel/specs/interface/bidi_coupled_flow_contract.qnt",
   "source": "crates/stream/kernel/tests/bidi_coupled_flow_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-stream-kernel",

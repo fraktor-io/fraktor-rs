@@ -22,8 +22,8 @@ use super::PoolDrainInput;
 /// Action chosen by a caller that waits for the end of the system, after it
 /// has looked at what is left.
 ///
-/// Mirrors `decidePoolDrain` in `crates/actor/bundle/specs/pool_drain_idle.qnt`
-/// and `decide` in `crates/actor/bundle/specs/system_end_waits.qnt`.
+/// Mirrors `decidePoolDrain` in `crates/actor/kernel/specs/impl/pool_drain_idle_impl.qnt`
+/// and `decide` in `crates/actor/kernel/specs/impl/system_end_waits_impl.qnt`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PoolDrainDecision {
   /// Work waits that the caller runs by itself; drive the system.

@@ -2,7 +2,7 @@
 domain: supervision_recovery
 domain_code: SSR
 quint:
-  spec: crates/stream/kernel/specs/supervision_recovery.qnt
+  spec: crates/stream/kernel/specs/interface/supervision_recovery_contract.qnt
   invariant_root: invariant
   step_action: step
   model_internal:

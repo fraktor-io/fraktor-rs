@@ -1,7 +1,7 @@
 {
   "issue": 1802,
   "behavior": "受信タイムアウトが有限のとき、タイムアウトに影響するふつうのメッセージを処理すると、原典 checkReceiveTimeoutIfNeeded（ReceiveTimeout.scala:50-78）どおり reschedule = true で期限を張り直す（ReceiveTimeoutSpec.scala:122-142「reschedule timeout after regular receive」）",
-  "spec": "crates/actor/bundle/specs/receive_timeout.qnt",
+  "spec": "crates/actor/kernel/specs/impl/receive_timeout_impl.qnt",
   "module": "receive_timeout",
   "run": "influencingReschedulesTest",
   "replay": "receive-timeout-schedule",

@@ -1,4 +1,4 @@
-"""The fixture of crates/actor/typed/specs/typed_actor_system_close.qnt (#583)."""
+"""The fixture of crates/actor/typed/specs/interface/typed_actor_system_close_contract.qnt (#583)."""
 
 from __future__ import annotations
 
@@ -21,7 +21,7 @@ def mutant(name: str, action: str, term: str = "closeAwaitsTermination") -> Muta
 
 
 FIXTURE = Fixture(
-    spec="crates/actor/typed/specs/typed_actor_system_close.qnt",
+    spec="crates/actor/typed/specs/interface/typed_actor_system_close_contract.qnt",
     out="crates/actor/testkit-typed/tests/typed_actor_system_close_traces.json",
     runs=(
         "closeWithoutChildrenTest",

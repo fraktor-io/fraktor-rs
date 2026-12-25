@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! 1:1 replay of `specs/fanout_routing.qnt` on the real `Broadcast`, `Balance`, and `Partition`
+//! 1:1 replay of `specs/interface/fanout_routing_contract.qnt` on the real `Broadcast`, `Balance`, and `Partition`
 //! stages wired by `GraphDsl` (#1891).
 //!
 //! Each Quint action becomes the port signal that causes it (a downstream pull, cancel, or an

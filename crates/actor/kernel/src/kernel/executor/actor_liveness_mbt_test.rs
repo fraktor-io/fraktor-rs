@@ -74,7 +74,7 @@ use crate::kernel::{
   },
 };
 
-const SPEC: &str = "../../crates/actor/bundle/specs/actor_liveness.qnt";
+const SPEC: &str = "../../crates/actor/kernel/specs/impl/actor_liveness_impl.qnt";
 const SEED: &str = "0x2455";
 const SAMPLES: usize = 400;
 const STEPS: usize = 20;

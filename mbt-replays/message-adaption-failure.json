@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/typed/specs/message_adaption_failure.qnt",
+  "spec": "crates/actor/typed/specs/interface/message_adaption_failure_contract.qnt",
   "source": "crates/actor/testkit-typed/tests/quint_replays/message_adaption_failure_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor-typed",

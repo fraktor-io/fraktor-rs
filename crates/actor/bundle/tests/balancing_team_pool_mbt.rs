@@ -62,7 +62,7 @@ use quint_connect::{
 };
 use serde::{Deserialize, Deserializer};
 
-const SPEC: &str = "specs/balancing_team.qnt";
+const SPEC: &str = "../kernel/specs/impl/balancing_team_impl.qnt";
 const SEED: &str = "0x70";
 const SAMPLES: usize = 100;
 const STEPS: usize = 16;

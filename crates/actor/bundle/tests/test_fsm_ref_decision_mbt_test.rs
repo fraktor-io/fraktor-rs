@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Replays fixed traces of `specs/test_fsm_ref_decision.qnt` against a real `TestFsmRef`.
+//! Replays fixed traces of `specs/interface/test_fsm_ref_decision_contract.qnt` against a real `TestFsmRef`.
 //!
 //! The model says what Pekko's `TestFSMRef` observes while a failed
 //! machine's parent decides, and while the decision's stop or restart

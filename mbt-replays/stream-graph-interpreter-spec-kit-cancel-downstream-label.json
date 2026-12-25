@@ -1,5 +1,5 @@
 {
-  "spec": "crates/stream/testkit/specs/graph_interpreter_spec_kit.qnt",
+  "spec": "crates/stream/testkit/specs/interface/graph_interpreter_spec_kit_contract.qnt",
   "source": "crates/stream/testkit/tests/graph_interpreter_spec_kit_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-stream-testkit",

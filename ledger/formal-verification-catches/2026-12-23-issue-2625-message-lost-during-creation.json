@@ -10,7 +10,7 @@
   "issue": 2625,
   "pr": null,
   "evidence": {
-    "detail": "Found by comparing the creation of an actor with Pekko v2.0.0 (actor/dungeon/Children.scala:313-350, actor/dungeon/Dispatch.scala:78-115). No model had a state in which others can find the actor while its Create is not queued yet. crates/actor/bundle/specs/actor_creation.qnt has it now, as its broken version ShowBeforeCreate. With the product code of the commit below, the test below counts 0 messages instead of 1.",
+    "detail": "Found by comparing the creation of an actor with Pekko v2.0.0 (actor/dungeon/Children.scala:313-350, actor/dungeon/Dispatch.scala:78-115). No model had a state in which others can find the actor while its Create is not queued yet. crates/actor/kernel/specs/impl/actor_creation_impl.qnt has it now, as its broken version ShowBeforeCreate. With the product code of the commit below, the test below counts 0 messages instead of 1.",
     "commit": "7645e5de9cfba0cb734200c4bed43e30a370fee3",
     "command": "cargo test --locked --manifest-path tools/kernel-source-tests/Cargo.toml --lib --no-default-features --features test-support,blocking-api -- creation_window",
     "test": "a_message_sent_while_the_actor_is_being_created_arrives"

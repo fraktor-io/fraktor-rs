@@ -15,7 +15,7 @@
 // This file has been modified from the Apache Pekko original.
 
 //! Model-based replay tests for [`TokioSignal`](crate::TokioSignal) against
-//! `crates/actor/adaptor-tokio/specs/tokio_signal_wait.qnt`, the
+//! `crates/actor/adaptor-tokio/specs/impl/tokio_signal_wait_impl.qnt`, the
 //! mechanism of `wait`. The replay drives each phase of one `wait` through the
 //! signal's private fields, so it stays in the crate.
 

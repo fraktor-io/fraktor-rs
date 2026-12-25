@@ -1,9 +1,0 @@
-{
-  "spec": "crates/actor/bundle/specs/user_guardian_supervision.qnt",
-  "main": "user_guardian_supervision",
-  "invariant": "invariant",
-  "max_steps": 3,
-  "timeout_sec": 60,
-  "full_max_steps": 3,
-  "full_timeout_sec": 600
-}

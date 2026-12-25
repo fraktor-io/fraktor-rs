@@ -1,7 +1,7 @@
 {
   "issue": 1408,
   "behavior": "testkit-typed の LoggingEvent は Slf4jLogger の規則で文を作り、LoggingTestKit は欠けた文を contains と regex でだけ空文字として読む",
-  "spec": "crates/actor/testkit-typed/specs/logging_event_message.qnt",
+  "spec": "crates/actor/testkit-typed/specs/interface/logging_event_message_contract.qnt",
   "module": "logging_event_message",
   "run": "onlyAnErrorLeavesOutNoCauseTest",
   "replay": "logging-event-message",

@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Fixture for `crates/stream/kernel/specs/ask_watch.qnt` (Flow.ask / Flow.watch, #255)."""
+"""Fixture for `crates/stream/kernel/specs/interface/ask_watch_contract.qnt` (Flow.ask / Flow.watch, #255)."""
 
 from __future__ import annotations
 

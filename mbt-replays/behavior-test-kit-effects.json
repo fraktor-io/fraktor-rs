@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/testkit-typed/specs/behavior_test_kit_effects.qnt",
+  "spec": "crates/actor/testkit-typed/specs/interface/behavior_test_kit_effects_contract.qnt",
   "source": "crates/actor/testkit-typed/tests/behavior_test_kit_effects_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-testkit-typed",

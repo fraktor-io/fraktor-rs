@@ -9,5 +9,5 @@
   "job": "quint",
   "step": "quint-connect MBT",
   "test": "kernel_crate::kernel::actor::actor_system::actor_system_value::tests::terminated_system_operations_mbt_test::a_terminated_system_rejects_each_mutant_of_its_operations",
-  "spec": "crates/actor/bundle/specs/terminated_system_operations.qnt"
+  "spec": "crates/actor/bundle/specs/interface/terminated_system_operations_contract.qnt"
 }

@@ -1,5 +1,5 @@
 /-!
-The rules of `crates/persistence/kernel/specs/persistence_write_failure.qnt` for a failed write,
+The rules of `crates/persistence/kernel/specs/interface/persistence_write_failure_contract.qnt` for a failed write,
 for every policy, every minimum and maximum, and every number of restarts. The Quint model fixes the
 minimum at 2 and the maximum at 3.
 

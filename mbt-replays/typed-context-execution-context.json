@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/typed/specs/context_execution_context.qnt",
+  "spec": "crates/actor/typed/specs/interface/context_execution_context_contract.qnt",
   "source": "crates/actor/testkit-typed/tests/quint_replays/context_execution_context_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor-typed",

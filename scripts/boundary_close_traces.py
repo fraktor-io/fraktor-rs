@@ -1,6 +1,6 @@
 """Regenerates crates/actor/bundle/tests/boundary_close_traces.json (#635).
 
-Spec: crates/actor/bundle/specs/boundary_close.qnt, runs every `run` whose
+Spec: crates/actor/bundle/specs/interface/boundary_close_contract.qnt, runs every `run` whose
 name ends in Test, with seed 0x635 and the quint pinned in package-lock.json.
 The fixture maps each run to its states, keeping only the fields its replay in
 crates/actor/bundle/tests/boundary_close_replay_test.rs reads. Every field is
@@ -24,7 +24,7 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-SPEC = "crates/actor/bundle/specs/boundary_close.qnt"
+SPEC = "crates/actor/bundle/specs/interface/boundary_close_contract.qnt"
 FIXTURE = ROOT / "crates/actor/bundle/tests/boundary_close_traces.json"
 SEED = "0x635"
 FIELDS = (

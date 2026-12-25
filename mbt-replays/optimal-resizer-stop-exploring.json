@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/bundle/specs/optimal_resizer_stop_exploring.qnt",
+  "spec": "crates/actor/bundle/specs/interface/optimal_resizer_stop_exploring_contract.qnt",
   "source": "crates/actor/bundle/tests/optimal_resizer_stop_exploring_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor-kernel",

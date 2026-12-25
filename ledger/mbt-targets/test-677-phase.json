@@ -1,7 +1,7 @@
 {
   "issue": 677,
   "behavior": "Release phase outputs only after the last input.",
-  "spec": "crates/stream/testkit/specs/script_runner.qnt",
+  "spec": "crates/stream/testkit/specs/interface/script_runner_contract.qnt",
   "module": "script_runner",
   "run": "phaseTest",
   "replay": "stream-script-runner",

@@ -53,7 +53,7 @@ use quint_connect::{
 };
 use serde::{Deserialize, Deserializer};
 
-const SPEC: &str = "specs/dispatcher_lifecycle.qnt";
+const SPEC: &str = "../kernel/specs/impl/dispatcher_lifecycle_impl.qnt";
 const SEED: &str = "0x2699";
 const SAMPLES: usize = 100;
 const STEPS: usize = 12;

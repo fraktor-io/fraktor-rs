@@ -1,0 +1,9 @@
+{
+  "spec": "crates/stream/testkit/specs/interface/graph_seq_sink_contract.qnt",
+  "main": "graph_seq_sink",
+  "invariant": "invariant",
+  "max_steps": 6,
+  "timeout_sec": 45,
+  "full_max_steps": 8,
+  "full_timeout_sec": 90
+}

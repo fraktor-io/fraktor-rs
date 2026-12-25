@@ -2,7 +2,7 @@
 
 [English](./issue-1279-tokio-tick-shutdown-drop.md) | 日本語
 
-#1265 の続きである。#1265 の手の型（ロック区間・外部の呼び出し・再入・panic を独立した action に分け、修正前の振る舞いを `step` に入れない bug の action として置く）を、`crates/actor/adaptor-tokio/specs/tokio_tick_shutdown.qnt` に当てる。
+#1265 の続きである。#1265 の手の型（ロック区間・外部の呼び出し・再入・panic を独立した action に分け、修正前の振る舞いを `step` に入れない bug の action として置く）を、`crates/actor/adaptor-tokio/specs/interface/tokio_tick_shutdown_contract.qnt` に当てる。
 
 ## 対象の bug
 

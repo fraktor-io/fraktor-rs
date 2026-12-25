@@ -4,7 +4,7 @@
 from quint_fixtures import Fixture, Mutant
 
 FIXTURE = Fixture(
-    spec="crates/remote/kernel/specs/death_watch_heartbeat.qnt",
+    spec="crates/remote/kernel/specs/interface/death_watch_heartbeat_contract.qnt",
     out="crates/remote/kernel/tests/death_watch_heartbeat_traces.json",
     runs=("twoPeersTest",),
     fields=("watchedA", "watchedB", "scheduleA", "scheduleB", "sendA", "sendB", "triggered"),

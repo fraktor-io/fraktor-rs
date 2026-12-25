@@ -3,7 +3,7 @@ domain: classic_tail_chopping_example
 domain_code: CTC
 quint:
   specs:
-  - spec: crates/actor/bundle/specs/classic_tail_chopping_example.qnt
+  - spec: crates/actor/bundle/specs/boundary/classic_tail_chopping_example_boundary.qnt
     model_internal:
     - step
 pekko:
@@ -12,17 +12,17 @@ pekko:
 scenarios:
   SCN-CTC-001:
     quint_runs:
-    - classic_tail_chopping_example::primaryTest
-    - classic_tail_chopping_example::backupTest
-    - classic_tail_chopping_example::primaryWinsRaceTest
-    - classic_tail_chopping_example::timeoutTest
+    - classic_tail_chopping_example_boundary::primaryTest
+    - classic_tail_chopping_example_boundary::backupTest
+    - classic_tail_chopping_example_boundary::primaryWinsRaceTest
+    - classic_tail_chopping_example_boundary::timeoutTest
     quint_actions:
-    - classic_tail_chopping_example::tick
-    - classic_tail_chopping_example::reply
+    - classic_tail_chopping_example_boundary::tick
+    - classic_tail_chopping_example_boundary::reply
     quint_invariants:
-    - classic_tail_chopping_example::oneOutcome
-    - classic_tail_chopping_example::delayedBackup
-    - classic_tail_chopping_example::finalDeadline
+    - classic_tail_chopping_example_boundary::oneOutcome
+    - classic_tail_chopping_example_boundary::delayedBackup
+    - classic_tail_chopping_example_boundary::finalDeadline
     mbt_replays:
     - mbt-replays/classic-tail-chopping-example.json
     rust_tests:
@@ -30,11 +30,11 @@ scenarios:
     pekko_sources:
     - actor-typed-tests/src/test/scala/docs/org/apache/pekko/typed/TailChopping.scala:28-66
 negative_control_runs:
-  classic_tail_chopping_example::backupTest:
+  classic_tail_chopping_example_boundary::backupTest:
     ears_ids:
     - EARS-CTC-001
     breaks:
-    - classic_tail_chopping_example::oneOutcome
+    - classic_tail_chopping_example_boundary::oneOutcome
     mbt_replays:
     - mbt-replays/classic-tail-chopping-example-mutant.json
 source_cases: []

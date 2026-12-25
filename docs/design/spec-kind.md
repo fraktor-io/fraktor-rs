@@ -37,7 +37,7 @@ Every new spec, and every existing spec that a change edits, states three things
 
 A replay shows that the code follows the model. It does not show that the model follows Pekko. A spec of a mechanism that Pekko does not have can pass every check, and nobody notices the difference unless the spec names it.
 
-The statement is prose. It has no fixed format or tag, except for the `CAUTION` of an `interface` spec, described below. This example is modelled on `crates/actor/bundle/specs/scheduler_catch_up.qnt`:
+The statement is prose. It has no fixed format or tag, except for the `CAUTION` of an `interface` spec, described below. This example is modelled on `crates/actor/kernel/specs/impl/scheduler_catch_up_impl.qnt`:
 
 ```quint
 // SPDX-License-Identifier: Apache-2.0
@@ -72,7 +72,7 @@ How far a spec may differ depends on its kind:
 
 The note in an `interface` spec says `CAUTION` and what differs, in English, and cites the approval in the same paragraph as `(YYYY-MM-DD, #<issue>)`, never with an internal item or tracking ID. The command checks only the form of the citation.
 
-A spec of a tool, or of a module that Pekko does not have, states only that there is no counterpart. `crates/edge/kernel/specs/edge_frame_stream.qnt` does this.
+A spec of a tool, or of a module that Pekko does not have, states only that there is no counterpart. `crates/edge/kernel/specs/interface/edge_frame_stream_contract.qnt` does this.
 
 Read and cite only the sources that the [clean-room policy](../guides/porting-and-design.md#9-clean-room-policy-no-gpl-family-code-or-dependencies) allows. Where Pekko calls the JDK, cite the line in Pekko that makes the call, never JDK source.
 
@@ -244,7 +244,7 @@ A broken version of a model often breaks the contract as well, and quint then st
 `docs/verification/spec-separation.lock` names the specs of `crates/` that are not separated yet, one in each line and sorted by path:
 
 ```
-crates/actor/bundle/specs/boundary_turn.qnt
+crates/actor/kernel/specs/impl/boundary_turn_impl.qnt
 crates/actor/bundle/specs/new_model.qnt  # <the reason>
 ```
 

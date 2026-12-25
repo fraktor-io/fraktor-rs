@@ -1,0 +1,9 @@
+{
+  "spec": "crates/actor/testkit/specs/interface/test_probe_poison_pill_contract.qnt",
+  "main": "test_probe_poison_pill",
+  "invariant": "invariant",
+  "max_steps": 5,
+  "timeout_sec": 60,
+  "full_max_steps": 8,
+  "full_timeout_sec": 90
+}

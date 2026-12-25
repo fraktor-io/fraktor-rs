@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Fixture for `crates/stream/kernel/specs/async_callback_map.qnt`.
+"""Fixture for `crates/stream/kernel/specs/interface/async_callback_map_contract.qnt`.
 
 The async callback, mapAsync, scanAsync and mapAsyncUnordered runs are replayed on the real
 `AsyncCallback`, `MapAsyncStage`, `ScanAsyncStage` and `MapAsyncUnorderedStage`, with all 25 spec
@@ -13,7 +13,7 @@ from __future__ import annotations
 from quint_fixtures import Fixture, Mutant, project_stream_value
 
 FIXTURE = Fixture(
-    spec="crates/stream/kernel/specs/async_callback_map.qnt",
+    spec="crates/stream/kernel/specs/interface/async_callback_map_contract.qnt",
     out="crates/stream/kernel/tests/async_callback_map_traces.json",
     runs=(
         "asyncCallbackOrderAndStopTest",

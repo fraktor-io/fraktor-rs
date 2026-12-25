@@ -1,7 +1,7 @@
 {
   "issue": 886,
   "behavior": "Durable state dispatch preserves a revision conflict and the previously committed state.",
-  "spec": "crates/persistence/port/specs/persistence_state_port.qnt",
+  "spec": "crates/persistence/port/specs/interface/persistence_state_port_contract.qnt",
   "module": "persistence_state_port",
   "run": "staleTest",
   "replay": "persistence-state-port",

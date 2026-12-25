@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/bundle/specs/dispatcher_direct_run.qnt",
+  "spec": "crates/actor/kernel/specs/impl/dispatcher_direct_run_impl.qnt",
   "source": "crates/actor/kernel/src/kernel/executor/direct_run_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor-kernel",

@@ -1,5 +1,5 @@
 {
-  "spec": "crates/stream/kernel/specs/materialized_future_wake.qnt",
+  "spec": "crates/stream/kernel/specs/interface/materialized_future_wake_contract.qnt",
   "out": "crates/stream/kernel/tests/materialized_future_wake_traces.json",
   "fields": ["outcome", "wakesA", "wakesB", "seenA", "seenB", "polled"],
   "projection": {"bigint": "integer"},

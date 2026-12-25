@@ -1,0 +1,9 @@
+{
+  "spec": "crates/actor/bundle/specs/interface/mailbox_throughput_contract.qnt",
+  "main": "mailbox_throughput",
+  "invariant": "invariant",
+  "max_steps": 8,
+  "timeout_sec": 90,
+  "full_max_steps": 12,
+  "full_timeout_sec": 240
+}

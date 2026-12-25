@@ -15,7 +15,7 @@
 // This file has been modified from the Apache Pekko original.
 
 //! Replays the named runs of
-//! `crates/actor/adaptor-std/specs/std_shutdown_hooks.qnt` from
+//! `crates/actor/adaptor-std/specs/boundary/std_shutdown_hooks_boundary.qnt` from
 //! `std_shutdown_hooks_traces.json` on the real [`ShutdownHookRegistry`] (#143).
 //!
 //! Replayed hooks block until `completeHooks`, so the `Running` phase is real:

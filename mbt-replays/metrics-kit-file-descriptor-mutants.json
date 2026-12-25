@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/testkit/specs/file_descriptor.qnt",
+  "spec": "crates/actor/testkit/specs/interface/file_descriptor_contract.qnt",
   "source": "crates/actor/testkit/tests/metrics_kit_file_descriptor_regression_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-testkit",

@@ -2,7 +2,7 @@
 domain: byte_reader_integers
 domain_code: BRI
 quint:
-  spec: crates/stream/kernel/specs/byte_reader_integers.qnt
+  spec: crates/stream/kernel/specs/interface/byte_reader_integers_contract.qnt
   invariant_root: invariant
   step_action: step
   model_internal: [init, step, prefix, read]

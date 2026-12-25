@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Fixture for `crates/stream/kernel/specs/restart_retry_backoff.qnt` (#1893).
+"""Fixture for `crates/stream/kernel/specs/interface/restart_retry_backoff_contract.qnt` (#1893).
 
 The RetryFlow runs are replayed on `RetryFlowCoordinator`; the restart runs wait for
 `RestartSource` / `RestartFlow` / `RestartSink`, which need sub-stream inlets and outlets
@@ -18,7 +18,7 @@ def project(_field: str, value: object) -> object:
 
 
 FIXTURE = Fixture(
-    spec="crates/stream/kernel/specs/restart_retry_backoff.qnt",
+    spec="crates/stream/kernel/specs/interface/restart_retry_backoff_contract.qnt",
     out="crates/stream/kernel/tests/restart_retry_backoff_traces.json",
     runs=("retryFlowBackoffAndFinishTest", "retrySpuriousInnerPushFailsTest"),
     fields=("elemInProgress", "retryNo", "extUpstreamClosed", "retryStageFailed", "retryStageCompleted"),

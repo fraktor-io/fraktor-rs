@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/testkit-typed/specs/typed_test_probe_fishing.qnt",
+  "spec": "crates/actor/testkit-typed/specs/interface/typed_test_probe_fishing_contract.qnt",
   "source": "crates/actor/testkit-typed/tests/typed_test_probe_fishing_mbt_test.rs",
   "package": "fraktor-testkit-typed",
   "target": "typed_test_probe_fishing_mbt_test",

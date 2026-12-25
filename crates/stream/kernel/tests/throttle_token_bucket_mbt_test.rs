@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! 1:1 MBT replay of `crates/stream/kernel/specs/throttle_token_bucket.qnt`
+//! 1:1 MBT replay of `crates/stream/kernel/specs/interface/throttle_token_bucket_contract.qnt`
 //! against `ThrottleStage`, `StageTimerRegistry` and `GraphInterpreter` (#1893).
 //!
 //! The spec's `tokens` is the bucket's private balance; the replay checks it through what

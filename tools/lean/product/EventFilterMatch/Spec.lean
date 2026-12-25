@@ -1,6 +1,6 @@
 /-
 Whether an `EventFilter` eventMatches a log event, translated from the Quint model
-`crates/actor/testkit/specs/event_filter_match.qnt` (#1408), which is checked by
+`crates/actor/testkit/specs/interface/event_filter_match_contract.qnt` (#1408), which is checked by
 Quint Verify and replayed against `EventFilter::apply`
 (`crates/actor/testkit/src/event_filter/event_filter_impl.rs`) by
 `crates/actor/testkit/src/event_filter_match_mbt_test.rs`.

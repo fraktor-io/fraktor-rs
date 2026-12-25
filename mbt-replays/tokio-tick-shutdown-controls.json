@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/adaptor-tokio/specs/tokio_tick_shutdown.qnt",
+  "spec": "crates/actor/adaptor-tokio/specs/interface/tokio_tick_shutdown_contract.qnt",
   "source": "crates/actor/bundle/tests/port_contract/tick_shutdown_replay.rs",
   "layer": "io-adaptor",
   "target_crate": "fraktor-actor-adaptor-tokio",

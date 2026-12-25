@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/testkit/specs/dead_letter_warning_subscription.qnt",
+  "spec": "crates/actor/testkit/specs/interface/dead_letter_warning_subscription_contract.qnt",
   "source": "crates/actor/testkit/src/fraktorspec/dead_letter_warning_subscription_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-testkit",

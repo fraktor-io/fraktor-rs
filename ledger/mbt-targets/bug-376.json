@@ -1,7 +1,7 @@
 {
   "issue": 376,
   "behavior": "間隔 0 の繰り返しタイマーを同じ名前で始めると、古い予約を取り消してから失敗する",
-  "spec": "crates/actor/bundle/specs/fsm_timing.qnt",
+  "spec": "crates/actor/bundle/specs/interface/fsm_timing_contract.qnt",
   "module": "fsm_timing",
   "run": "zeroFixedDelayCancelsOldReservationTest",
   "replay": "fsm-timing-boundaries",

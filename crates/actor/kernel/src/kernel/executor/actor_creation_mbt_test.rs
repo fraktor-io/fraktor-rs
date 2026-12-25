@@ -65,7 +65,7 @@ use crate::kernel::tests::{
 };
 use alloc::boxed::Box;
 
-const SPEC: &str = "../../crates/actor/bundle/specs/actor_creation.qnt";
+const SPEC: &str = "../../crates/actor/kernel/specs/impl/actor_creation_impl.qnt";
 const SEED: &str = "0x2439";
 const SAMPLES: usize = 500;
 const STEPS: usize = 11;

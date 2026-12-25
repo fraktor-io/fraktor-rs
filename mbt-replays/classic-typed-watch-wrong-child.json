@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/typed/specs/classic_typed_watch.qnt",
+  "spec": "crates/actor/typed/specs/interface/classic_typed_watch_contract.qnt",
   "source": "crates/actor/testkit-typed/tests/classic_typed_watch_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor-typed",

@@ -42,7 +42,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::mbt_support_test::{assert_rejects_run_mutants, pick, replay_mbt};
 
-const SPEC: &str = "../bundle/specs/merge_hub_internals.qnt";
+const SPEC: &str = "specs/impl/merge_hub_internals_impl.qnt";
 const IN: InletId = InletId::new(0);
 const OUT: OutletId = OutletId::new(0);
 const EVENTS: usize = 1_000;

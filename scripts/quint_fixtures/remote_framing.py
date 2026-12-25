@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Fixture for `crates/remote/kernel/specs/remote_framing.qnt` (#2404)."""
+"""Fixture for `crates/remote/kernel/specs/interface/remote_framing_contract.qnt` (#2404)."""
 
 from __future__ import annotations
 
@@ -34,7 +34,7 @@ def project(field: str, value: object) -> object:
 
 
 FIXTURE = Fixture(
-    spec="crates/remote/kernel/specs/remote_framing.qnt",
+    spec="crates/remote/kernel/specs/interface/remote_framing_contract.qnt",
     out="crates/remote/kernel/tests/remote_framing_traces.json",
     runs=(
         "connectionHeaderTest",

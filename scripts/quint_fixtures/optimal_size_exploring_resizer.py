@@ -1,4 +1,4 @@
-"""The fixture of crates/actor/bundle/specs/optimal_size_exploring_resizer.qnt (#1693)."""
+"""The fixture of crates/actor/bundle/specs/interface/optimal_size_exploring_resizer_contract.qnt (#1693)."""
 
 from __future__ import annotations
 

@@ -15,7 +15,7 @@
 // This file has been modified from the Apache Pekko original.
 
 //! Replays the runs of
-//! `crates/actor/typed/specs/typed_receive_timeout.qnt` on a typed
+//! `crates/actor/typed/specs/interface/typed_receive_timeout_contract.qnt` on a typed
 //! actor of a real system (#2625). The system runs on the test thread with a
 //! clock the test moves, so the kernel's receive timeout passes only when a
 //! step moves the clock past it. `deadlineRacing` puts the command in the

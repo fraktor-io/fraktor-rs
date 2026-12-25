@@ -15,7 +15,7 @@
 // This file has been modified from the Apache Pekko original.
 
 //! Replays the runs of
-//! `crates/actor/typed/specs/actor_context_adapter_real_system.qnt` on
+//! `crates/actor/typed/specs/interface/actor_context_adapter_real_system_contract.qnt` on
 //! a real `ActorTestKit` / `ActorContextAdapter` (#1942). The fixtures come
 //! from `scripts/quint_fixtures/actor_context_adapter_real_system.py`.
 

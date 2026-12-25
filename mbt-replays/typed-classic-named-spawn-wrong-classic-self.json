@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/typed/specs/typed_classic_named_spawn.qnt",
+  "spec": "crates/actor/typed/specs/interface/typed_classic_named_spawn_contract.qnt",
   "source": "crates/actor/testkit-typed/tests/typed_classic_named_spawn_mbt_test.rs",
   "package": "fraktor-testkit-typed",
   "target": "typed_classic_named_spawn_mbt_test",

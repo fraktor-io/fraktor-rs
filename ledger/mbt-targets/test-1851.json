@@ -2,7 +2,7 @@
   "issue": 1851,
   "tracking_issue": 1851,
   "behavior": "TestActor の SetAutoPilot（KeepRunning/NoAutoPilot の連鎖とキュー投入）および Spawn（子生成・任意監督戦略登録・子 ref のキュー投入）の遷移・不変条件・負の対照を test_actor_auto_receive.qnt に記述する（Pekko v2.0.0 TestKit.scala:130-142・TestProbeSpec.scala:59-91,126-149）",
-  "spec": "crates/actor/testkit/specs/test_actor_auto_receive.qnt",
+  "spec": "crates/actor/testkit/specs/interface/test_actor_auto_receive_contract.qnt",
   "module": "test_actor_auto_receive",
   "run": "autoPilotChainsUntilNoAutoPilotTest",
   "replay": "test-actor-auto-receive",

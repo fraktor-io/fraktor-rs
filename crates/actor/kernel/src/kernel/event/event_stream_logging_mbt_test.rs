@@ -71,7 +71,7 @@ use crate::kernel::{
 };
 
 use std::io;
-const SPEC: &str = "../../crates/actor/bundle/specs/event_stream_logging.qnt";
+const SPEC: &str = "../../crates/actor/kernel/specs/impl/event_stream_logging_impl.qnt";
 const SEED: &str = "0x1225";
 const SAMPLES: usize = 80;
 const STEPS: usize = 20;

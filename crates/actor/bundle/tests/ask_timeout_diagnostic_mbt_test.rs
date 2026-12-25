@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! 1:1 MBT replay of `crates/actor/bundle/specs/ask_timeout_diagnostic.qnt` against a real
+//! 1:1 MBT replay of `crates/actor/bundle/specs/interface/ask_timeout_diagnostic_contract.qnt` against a real
 //! `ActorSystem` (`AskTimeoutException` target path, timeout milliseconds, and message type).
 
 use core::{any::type_name, time::Duration};

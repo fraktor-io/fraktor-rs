@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/bundle/specs/scheduler_catch_up.qnt",
+  "spec": "crates/actor/kernel/specs/impl/scheduler_catch_up_impl.qnt",
   "out": "crates/actor/bundle/tests/scheduler_catch_up_traces.json",
   "fields": ["budget", "now", "wheel", "queue", "fired", "catchingUp"],
   "projection": {"bigint": "integer"},

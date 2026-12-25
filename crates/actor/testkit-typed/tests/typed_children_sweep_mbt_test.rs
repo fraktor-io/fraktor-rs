@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! MBT replay of `crates/actor/typed/specs/typed_children_sweep.qnt`
+//! MBT replay of `crates/actor/typed/specs/interface/typed_children_sweep_contract.qnt`
 //! (#2367) against a typed parent of `fraktor-actor-typed`.
 //!
 //! The parent starts its typed children in batches, each child stops itself

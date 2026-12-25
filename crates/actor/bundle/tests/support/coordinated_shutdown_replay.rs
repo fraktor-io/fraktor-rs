@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Replays a run of `specs/coordinated_shutdown_system.qnt` on an actor system
+//! Replays a run of `specs/interface/coordinated_shutdown_system_contract.qnt` on an actor system
 //! and compares every field of the spec's `system` record after every step.
 //!
 //! The record is read with `deny_unknown_fields`, so a field the spec adds

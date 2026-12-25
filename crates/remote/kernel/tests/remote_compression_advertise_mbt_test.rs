@@ -15,7 +15,7 @@
 // This file has been modified from the Apache Pekko original.
 
 //! When a receiver offers its peer a table of the manifests it used: tests over bytes and the
-//! replay of `specs/remote_compression_advertise.qnt` (#451).
+//! replay of `specs/interface/remote_compression_advertise_contract.qnt` (#451).
 
 use std::{cell::RefCell, collections::BTreeSet, path::Path, rc::Rc, result};
 
@@ -573,7 +573,7 @@ fn replay(kind: TableKind, init: &str) -> (Result<()>, Log) {
       let config = Config {
         test_name: format!("remote_compression_advertise {kind:?} {init}"),
         gen_config: RunConfig {
-          spec: "specs/remote_compression_advertise.qnt".into(),
+          spec: "specs/interface/remote_compression_advertise_contract.qnt".into(),
           main: None,
           init: Some(init.to_owned()),
           step: None,

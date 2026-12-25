@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/typed/specs/typed_group_router.qnt",
+  "spec": "crates/actor/typed/specs/interface/typed_group_router_contract.qnt",
   "source": "crates/actor/testkit-typed/tests/typed_group_router_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor-typed",

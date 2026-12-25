@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/testkit/specs/injected_scheduler_timers.qnt",
+  "spec": "crates/actor/testkit/specs/interface/injected_scheduler_timers_contract.qnt",
   "source": "crates/actor/testkit/src/injected_scheduler_timers_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-testkit",

@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/bundle/specs/supervisor_misc_lifecycle.qnt",
+  "spec": "crates/actor/bundle/specs/interface/supervisor_misc_lifecycle_contract.qnt",
   "fixture": "crates/actor/bundle/tests/supervisor_misc_lifecycle_traces.json",
   "generator": "scripts/quint_run_fixtures.py",
   "package": "fraktor-actor",

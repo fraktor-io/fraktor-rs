@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/bundle/specs/extension_registry.qnt",
+  "spec": "crates/actor/bundle/specs/interface/extension_registry_contract.qnt",
   "source": "crates/actor/kernel/tests/extension_registry_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor-kernel",

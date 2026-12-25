@@ -1,7 +1,7 @@
 {
   "issue": 450,
   "behavior": "TestFsmRef からの遷移が panic したときも、ハンドラで取り消したタイマーは発火しない",
-  "spec": "crates/actor/bundle/specs/fsm_timing.qnt",
+  "spec": "crates/actor/bundle/specs/interface/fsm_timing_contract.qnt",
   "module": "fsm_timing",
   "run": "cancelFromFailingTestTransitionDoesNotDeliverTest",
   "replay": "fsm-timing-boundaries",

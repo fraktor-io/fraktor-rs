@@ -227,7 +227,7 @@ fn latch_op_sequences(length: usize) -> Vec<Vec<LatchOp>> {
   })
 }
 
-// Property (specs/test_latch.qnt, `counterInRange` and `readyOnlyWhenOpen`):
+// Property (specs/interface/test_latch_contract.qnt, `counterInRange` and `readyOnlyWhenOpen`):
 // for every count up to 4 and every sequence of up to 5 operations, the latch
 // is open exactly when the model's counter is zero, where count_down saturates
 // at zero, open sets it to zero, and reset restores the count. Checked over

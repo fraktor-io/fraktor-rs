@@ -23,9 +23,9 @@ import mbt_test_selection as selection  # noqa: E402
 from mbt_registry_fixture import write_registry  # noqa: E402
 
 SCRIPT = Path(__file__).resolve().parent / "mbt_test_selection.py"
-RECEIVE = "crates/actor/bundle/specs/terminate_from_receive.qnt"
-STASH = "crates/actor/bundle/specs/bounded_stash.qnt"
-DISPATCHER_CREATION = "crates/actor/bundle/specs/dispatcher_creation.qnt"
+RECEIVE = "crates/actor/bundle/specs/interface/terminate_from_receive_contract.qnt"
+STASH = "crates/actor/bundle/specs/interface/bounded_stash_contract.qnt"
+DISPATCHER_CREATION = "crates/actor/kernel/specs/impl/dispatcher_creation_impl.qnt"
 DISPATCHER_TEST = "dispatcher_creation_racing_host_replays_on_the_execution_context"
 STASH_TEST = "kernel::executor::executor_value::tests::bounded_stash_mbt_test::bounded_stash_matches_quint_spec"
 

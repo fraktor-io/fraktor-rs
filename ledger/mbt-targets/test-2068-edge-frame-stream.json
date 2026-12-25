@@ -1,7 +1,7 @@
 {
   "issue": 2068,
   "behavior": "EdgeFrameDecoder splits a stream of bytes, which arrives in pieces of any size, into the frames that the peer sent, and refuses an oversized or unknown frame from its header alone.",
-  "spec": "crates/edge/kernel/specs/edge_frame_stream.qnt",
+  "spec": "crates/edge/kernel/specs/interface/edge_frame_stream_contract.qnt",
   "module": "edge_frame_stream",
   "run": "oversizedFrameIsRefusedFromItsHeaderTest",
   "replay": "edge-frame-stream",

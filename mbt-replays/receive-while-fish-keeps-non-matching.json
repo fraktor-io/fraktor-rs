@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/testkit/specs/receive_while.qnt",
+  "spec": "crates/actor/testkit/specs/interface/receive_while_contract.qnt",
   "source": "crates/actor/testkit/src/receive_while_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-testkit",

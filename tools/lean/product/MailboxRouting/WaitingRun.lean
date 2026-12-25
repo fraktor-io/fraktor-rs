@@ -1,7 +1,7 @@
 /-
 Proofs about `WaitingRunWord` and `RunNumber`
 (`crates/actor/kernel-domain/src/dispatch/mailbox/`, Issue #105), against the Spec translated from
-`crates/actor/bundle/specs/dispatcher_direct_run.qnt`:
+`crates/actor/kernel/specs/impl/dispatcher_direct_run_impl.qnt`:
 
 | Quint spec | item | theorem |
 |---|---|---|

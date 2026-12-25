@@ -110,7 +110,7 @@ use crate::kernel::tests::{
 use std::io;
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::thread::{self, JoinHandle};
-const SPEC: &str = "../../crates/actor/bundle/specs/run_end_attention.qnt";
+const SPEC: &str = "../../crates/actor/kernel/specs/impl/run_end_attention_impl.qnt";
 const SEED: &str = "0x2323";
 const SAMPLES: usize = 300;
 const STEPS: usize = 14;

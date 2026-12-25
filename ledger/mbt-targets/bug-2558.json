@@ -1,7 +1,7 @@
 {
   "issue": 2558,
   "behavior": "A BroadcastHub that waits for a number of consumers asks its producer for the first element when that many consumers have attached, and not before",
-  "spec": "crates/stream/bundle/specs/broadcast_hub_internals.qnt",
+  "spec": "crates/stream/kernel/specs/impl/broadcast_hub_internals_impl.qnt",
   "module": "broadcast_hub_internals",
   "run": "startsAfterTwoConsumersTest",
   "replay": "stream-broadcast-hub",

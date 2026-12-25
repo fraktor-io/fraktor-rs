@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/bundle/specs/fsm_transition.qnt",
+  "spec": "crates/actor/bundle/specs/interface/fsm_transition_contract.qnt",
   "source": "crates/actor/kernel/src/kernel/actor/fsm/transition_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor-kernel",

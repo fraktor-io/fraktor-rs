@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Replays the named runs of `specs/resizable_pool.qnt` on a round robin pool
+//! Replays the named runs of `specs/interface/resizable_pool_contract.qnt` on a round robin pool
 //! of no routees whose resizer is the spec's (#1357). A run that starts with
 //! `initFromSection` replays on a pool that `FromConfig` takes from a round
 //! robin deployment section with a `DefaultResizer` of the spec's bounds

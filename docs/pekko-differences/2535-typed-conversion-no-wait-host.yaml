@@ -21,7 +21,7 @@ current_behavior: >-
   context succeeds, and every later call returns the same typed system. A host that can wait sleeps up to
   `creation-timeout` and then returns the system or a failure, as Pekko does. To avoid the failure, select
   the preparation, or convert the system once before sharing it with another context.
-  `crates/actor/bundle/specs/adapter_creation.qnt` models both kinds of host.
+  `crates/actor/bundle/specs/interface/adapter_creation_contract.qnt` models both kinds of host.
   `conversions_report_an_adapter_in_the_making_and_a_failed_one` and
   `classic_system_that_selects_the_preparation_shares_the_receptionist_without_a_wait_signal` in
   `crates/actor/typed/tests/receptionist_initialization_test.rs` test the error and the prepared system.

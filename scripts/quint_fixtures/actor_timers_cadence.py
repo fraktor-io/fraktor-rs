@@ -1,4 +1,4 @@
-"""The fixture of crates/actor/bundle/specs/actor_timers_cadence.qnt (#1115).
+"""The fixture of crates/actor/bundle/specs/interface/actor_timers_cadence_contract.qnt (#1115).
 
 Every positive run of the spec. Each mutant starts the spec in one of the
 broken modes its `bug*Test` runs check, and keeps the run in which the broken

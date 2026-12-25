@@ -1,7 +1,7 @@
 {
   "issue": 1796,
   "behavior": "ActorTestKit の系は、渡された setup の FailureDescriptions を保ったまま TestException を載せ、TestException で失敗した typed のアクターの Error に原典の getMessage に当たる文面と型名を入れる。&str・String・箱の Error は今までどおり文面を持ち、どの setup も載せない型は文面を持たない（Pekko v2.0.0 actor/FaultHandling.scala:404-412、actor/dungeon/FaultHandling.scala:256）",
-  "spec": "crates/actor/testkit-typed/specs/failure_description.qnt",
+  "spec": "crates/actor/testkit-typed/specs/interface/failure_description_contract.qnt",
   "module": "failure_description",
   "run": "bugKitListsNoTestExceptionTest",
   "replay": "failure-description",

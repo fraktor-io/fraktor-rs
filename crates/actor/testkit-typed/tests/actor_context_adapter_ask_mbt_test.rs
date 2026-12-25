@@ -15,7 +15,7 @@
 // This file has been modified from the Apache Pekko original.
 
 //! Replays the runs of
-//! `crates/actor/typed/specs/actor_context_adapter_ask.qnt` on a real
+//! `crates/actor/typed/specs/interface/actor_context_adapter_ask_contract.qnt` on a real
 //! `BehaviorTestKit` (#1334). The fixtures come from
 //! `scripts/quint_fixtures/actor_context_adapter_ask.py`.
 

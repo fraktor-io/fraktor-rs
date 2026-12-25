@@ -2,7 +2,7 @@
 domain: remote_watcher
 domain_code: RWT
 quint:
-  spec: crates/remote/kernel/specs/remote_watcher.qnt
+  spec: crates/remote/kernel/specs/interface/remote_watcher_contract.qnt
   invariant_root: invariant
   step_action: step
   model_internal:

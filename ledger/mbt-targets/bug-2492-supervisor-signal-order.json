@@ -1,7 +1,7 @@
 {
   "issue": 2492,
   "behavior": "An actor takes the signals of its supervisor's timers from its mailbox in the order in which they came, and no signal is cancelled (Pekko v2.0.0 Supervision.scala:386,403, ActorAdapter.scala:117-118).",
-  "spec": "crates/actor/typed/specs/supervisor_signal_order.qnt",
+  "spec": "crates/actor/typed/specs/interface/supervisor_signal_order_contract.qnt",
   "module": "supervisor_signal_order",
   "run": "aFullStashDropsTheMessageAheadOfTheRestartTest",
   "replay": "typed-supervisor-signal-order",

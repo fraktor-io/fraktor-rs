@@ -1,0 +1,9 @@
+{
+  "spec": "crates/actor/testkit-typed/specs/interface/logging_event_message_contract.qnt",
+  "main": "logging_event_message",
+  "invariant": "invariant",
+  "max_steps": 3,
+  "timeout_sec": 60,
+  "full_max_steps": 5,
+  "full_timeout_sec": 90
+}

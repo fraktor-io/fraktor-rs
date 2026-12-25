@@ -33,7 +33,7 @@ use super::{
 };
 use crate::mbt_support_test::{assert_rejects_mutants, pick, replay_mbt, Mutant};
 
-const SPEC: &str = "specs/persistence_journal_writes.qnt";
+const SPEC: &str = "specs/interface/persistence_journal_writes_contract.qnt";
 /// `MAX_FAILURES` of the model.
 const MAX_FAILURES: u32 = 2;
 const CALL_TIMEOUT: Duration = Duration::from_secs(10);

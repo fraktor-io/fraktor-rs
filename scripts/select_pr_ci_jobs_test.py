@@ -229,7 +229,7 @@ class SelectPrCiJobsFailClosedTests(unittest.TestCase):
     def test_a_merge_group_to_main_selects_as_a_pull_request_does(self) -> None:
         # #576: a merge group runs the heavy jobs its own change selects.
         for paths in (
-            ["crates/actor/bundle/specs/frequency_sketch.qnt"],
+            ["crates/actor/kernel/specs/impl/frequency_sketch_impl.qnt"],
             ["crates/stream/kernel/src/lib.rs"],
             ["tools/lean/Demo.lean"],
             ["crates/actor/kernel/src/lib.rs"],

@@ -1,4 +1,4 @@
-"""The fixture of crates/actor/bundle/specs/control_aware_mailbox.qnt (#1547).
+"""The fixture of crates/actor/bundle/specs/interface/control_aware_mailbox_contract.qnt (#1547).
 
 The runs the replay takes are the positive runs: the `bug*Test` runs use bug
 actions the replay has no call for. Each mutant changes the queue's own

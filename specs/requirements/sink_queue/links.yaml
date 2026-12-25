@@ -2,7 +2,7 @@
 domain: sink_queue
 domain_code: SSQ
 quint:
-  spec: crates/stream/kernel/specs/sink_queue.qnt
+  spec: crates/stream/kernel/specs/interface/sink_queue_contract.qnt
   invariant_root: invariant
   step_action: step
   model_internal:

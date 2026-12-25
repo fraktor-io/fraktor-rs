@@ -29,7 +29,7 @@ use super::super::FraktorSpec;
 use crate::event_filter::{EventFilter, EventSinkRegistry};
 use crate::tests::{assert_invariant_rejects, assert_rejects_mutants, run_mbt, MbtMutant};
 
-const SPEC: &str = "specs/event_filter_intercept.qnt";
+const SPEC: &str = "specs/interface/event_filter_intercept_contract.qnt";
 const SEED: &str = "0x2528";
 const SAMPLES: usize = 32;
 const STEPS: usize = 9;

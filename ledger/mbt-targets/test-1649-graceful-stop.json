@@ -2,7 +2,7 @@
   "issue": 1649,
   "tracking_issue": 1649,
   "behavior": "graceful_stop は一時の参照で対象を Watch してから停止のメッセージを送り、対象自身の Terminated なら true、ほかの返事・ほかの actor の Terminated なら Unwatch をちょうど1回送って false、期限なら Unwatch をちょうど1回送って AskTimedOut で確定する。確定のあと期限は残らず、呼び手が結果を読まずに捨てても期限は走って Unwatch を送る。結果は1回だけ決まる。既に止まった対象は Watch に Terminated で即答し、停止のメッセージを受け取らない（Pekko v2.0.0 GracefulStopSupport.scala:59-69・AskSupport.scala:727-745・PatternSpec.scala:37-58）",
-  "spec": "crates/actor/bundle/specs/graceful_stop.qnt",
+  "spec": "crates/actor/bundle/specs/interface/graceful_stop_contract.qnt",
   "module": "graceful_stop",
   "run": "unreadExpireTest",
   "replay": "graceful-stop",

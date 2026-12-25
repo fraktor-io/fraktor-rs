@@ -945,7 +945,7 @@ mod routed_startup_mbt_test {
       Config {
         test_name: "startupHandoffTest".into(),
         gen_config: RunConfig {
-          spec: "../../crates/actor/bundle/specs/routed_startup.qnt".into(),
+          spec: "../../crates/actor/kernel/specs/impl/routed_startup_impl.qnt".into(),
           main: None,
           init: None,
           step: None,

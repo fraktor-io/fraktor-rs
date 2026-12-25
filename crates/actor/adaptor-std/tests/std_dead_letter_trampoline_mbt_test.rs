@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Replays the named runs of `crates/actor/adaptor-std/specs/std_dead_letter_trampoline.qnt`
+//! Replays the named runs of `crates/actor/adaptor-std/specs/interface/std_dead_letter_trampoline_contract.qnt`
 //! from `std_dead_letter_trampoline_traces.json` (written by
 //! `python3 scripts/quint_run_fixtures.py std_dead_letter_trampoline`) on a
 //! real [`SenderThreadTrampoline`] (#2176).

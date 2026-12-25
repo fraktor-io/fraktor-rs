@@ -34,8 +34,8 @@ use crate::kernel::tests::{
   assert_all_rejected, pick_enum, pick_i64, pick_value, rejected_as_named, replay_mbt, run_mbt, ModelEntry,
 };
 
-const SPEC: &str = "../../crates/actor/bundle/specs/double_linked_list.qnt";
-const PROBE_SPEC: &str = "../../crates/actor/bundle/specs/double_linked_list_test.qnt";
+const SPEC: &str = "../../crates/actor/kernel/specs/impl/double_linked_list_impl.qnt";
+const PROBE_SPEC: &str = "../../crates/actor/kernel/specs/impl/double_linked_list_test_impl.qnt";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(tag = "tag")]

@@ -1,7 +1,7 @@
 {
   "issue": 2415,
   "behavior": "A failure that a behavior returns inside StashBuffer::unstash_all or unstash keeps its type, so a supervisor that names the type handles it (Pekko v2.0.0 Supervision.scala:78-79).",
-  "spec": "crates/actor/typed/specs/restart_stash.qnt",
+  "spec": "crates/actor/typed/specs/interface/restart_stash_contract.qnt",
   "module": "restart_stash",
   "run": "nestedFailureTest",
   "replay": "typed-restart-stash",

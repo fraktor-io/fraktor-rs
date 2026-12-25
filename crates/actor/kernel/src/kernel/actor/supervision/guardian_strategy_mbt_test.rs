@@ -52,7 +52,7 @@ use crate::kernel::{
   tests::{assert_rejects_mutants_at, pick_bool, pick_value, run_mbt, ChannelBoundary, TraceMutant},
 };
 
-const SPEC: &str = "../../crates/actor/bundle/specs/guardian_strategy.qnt";
+const SPEC: &str = "../../crates/actor/bundle/specs/interface/guardian_strategy_contract.qnt";
 const SEED: &str = "0x2606";
 const SAMPLES: usize = 200;
 const STEPS: usize = 10;

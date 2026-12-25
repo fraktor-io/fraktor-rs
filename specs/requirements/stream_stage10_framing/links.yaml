@@ -3,12 +3,12 @@ domain: stream_stage10_framing
 domain_code: SFR
 quint:
   specs:
-  - spec: crates/stream/kernel/specs/io_framing.qnt
+  - spec: crates/stream/kernel/specs/interface/io_framing_contract.qnt
     model_internal:
     - init
     - step
     - idle
-  - spec: crates/stream/kernel/specs/io_byte_cursor.qnt
+  - spec: crates/stream/kernel/specs/interface/io_byte_cursor_contract.qnt
     model_internal:
     - init
     - step
@@ -23,20 +23,20 @@ ledger:
 scenarios:
   SCN-SFR-001:
     quint_runs:
-    - io_framing::delimiterTruncationTest
-    - io_framing::allowTruncationEmitsFinalFrameTest
+    - io_framing_contract::delimiterTruncationTest
+    - io_framing_contract::allowTruncationEmitsFinalFrameTest
     quint_invariants:
-    - io_framing::frameWithinMaximum
-    - io_framing::completionLeavesNoTruncatedFrame
-    - io_framing::noCompletionWhileEmitting
+    - io_framing_contract::frameWithinMaximum
+    - io_framing_contract::completionLeavesNoTruncatedFrame
+    - io_framing_contract::noCompletionWhileEmitting
     quint_actions:
-    - io_framing::selectAllowTruncation
-    - io_framing::pushByte
-    - io_framing::pushDelimiter
-    - io_framing::beginEmit
-    - io_framing::finishEmit
-    - io_framing::onUpstreamFinish
-    - io_framing::onPullAfterFinish
+    - io_framing_contract::selectAllowTruncation
+    - io_framing_contract::pushByte
+    - io_framing_contract::pushDelimiter
+    - io_framing_contract::beginEmit
+    - io_framing_contract::finishEmit
+    - io_framing_contract::onUpstreamFinish
+    - io_framing_contract::onPullAfterFinish
     mbt_replays:
     - mbt-replays/stream-io-framing.json
     rust_tests:
@@ -50,11 +50,11 @@ scenarios:
     - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Framing.scala:235-335
   SCN-SFR-002:
     quint_runs:
-    - io_framing::lengthFieldDecisionTest
+    - io_framing_contract::lengthFieldDecisionTest
     quint_invariants:
-    - io_framing::frameWithinMaximum
+    - io_framing_contract::frameWithinMaximum
     quint_actions:
-    - io_framing::pushByte
+    - io_framing_contract::pushByte
     mbt_replays:
     - mbt-replays/stream-io-framing.json
     rust_tests:
@@ -69,18 +69,18 @@ scenarios:
     - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Framing.scala:407-449
   SCN-SFR-003:
     quint_runs:
-    - io_framing::jsonPartialObjectFailsTest
-    - io_framing::jsonObjectEmittedTest
+    - io_framing_contract::jsonPartialObjectFailsTest
+    - io_framing_contract::jsonObjectEmittedTest
     quint_invariants:
-    - io_framing::completionLeavesNoTruncatedFrame
-    - io_framing::jsonDepthNonNegative
+    - io_framing_contract::completionLeavesNoTruncatedFrame
+    - io_framing_contract::jsonDepthNonNegative
     quint_actions:
-    - io_framing::jsonOpen
-    - io_framing::jsonClose
-    - io_framing::beginEmit
-    - io_framing::finishEmit
-    - io_framing::onUpstreamFinish
-    - io_framing::onPullAfterFinish
+    - io_framing_contract::jsonOpen
+    - io_framing_contract::jsonClose
+    - io_framing_contract::beginEmit
+    - io_framing_contract::finishEmit
+    - io_framing_contract::onUpstreamFinish
+    - io_framing_contract::onPullAfterFinish
     mbt_replays:
     - mbt-replays/stream-io-framing.json
     rust_tests:
@@ -94,20 +94,20 @@ scenarios:
     - stream/src/main/scala/org/apache/pekko/stream/impl/JsonObjectParser.scala:96-168
   SCN-SFR-004:
     quint_runs:
-    - io_framing::parserRecursionLimitTest
-    - io_framing::parserReentrantPullDeferredTest
+    - io_framing_contract::parserRecursionLimitTest
+    - io_framing_contract::parserReentrantPullDeferredTest
     quint_invariants:
-    - io_framing::parseLoopBounded
-    - io_framing::noNestedParse
+    - io_framing_contract::parseLoopBounded
+    - io_framing_contract::noNestedParse
     quint_actions:
-    - io_framing::beginParse
-    - io_framing::parseNoProgress
-    - io_framing::reentrantPull
-    - io_framing::endParse
-    - io_framing::resumeDeferredPull
-    - io_framing::pushDelimiter
-    - io_framing::beginEmit
-    - io_framing::finishEmit
+    - io_framing_contract::beginParse
+    - io_framing_contract::parseNoProgress
+    - io_framing_contract::reentrantPull
+    - io_framing_contract::endParse
+    - io_framing_contract::resumeDeferredPull
+    - io_framing_contract::pushDelimiter
+    - io_framing_contract::beginEmit
+    - io_framing_contract::finishEmit
     mbt_replays:
     - mbt-replays/stream-io-framing.json
     rust_tests:
@@ -119,13 +119,13 @@ scenarios:
     - stream/src/main/scala/org/apache/pekko/stream/impl/io/ByteStringParser.scala:61-122
   SCN-SFR-005:
     quint_runs:
-    - io_framing::cancelDropsQueuedFramesTest
+    - io_framing_contract::cancelDropsQueuedFramesTest
     quint_invariants:
-    - io_framing::cancelDropsQueuedFrames
+    - io_framing_contract::cancelDropsQueuedFrames
     quint_actions:
-    - io_framing::pushDelimiter
-    - io_framing::beginEmit
-    - io_framing::downstreamCancel
+    - io_framing_contract::pushDelimiter
+    - io_framing_contract::beginEmit
+    - io_framing_contract::downstreamCancel
     mbt_replays:
     - mbt-replays/stream-io-framing.json
     rust_tests:
@@ -136,15 +136,15 @@ scenarios:
     - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Framing.scala:309-335
   SCN-SFR-006:
     quint_runs:
-    - io_byte_cursor::everyBoundaryTest
-    - io_byte_cursor::retryShortTest
-    - io_byte_cursor::exactTest
+    - io_byte_cursor_contract::everyBoundaryTest
+    - io_byte_cursor_contract::retryShortTest
+    - io_byte_cursor_contract::exactTest
     quint_invariants:
-    - io_byte_cursor::skipResult
-    - io_byte_cursor::skipOffset
-    - io_byte_cursor::partition
+    - io_byte_cursor_contract::skipResult
+    - io_byte_cursor_contract::skipOffset
+    - io_byte_cursor_contract::partition
     quint_actions:
-    - io_byte_cursor::skip
+    - io_byte_cursor_contract::skip
     mbt_replays:
     - mbt-replays/stream-io-byte-cursor.json
     rust_tests:
@@ -153,77 +153,77 @@ scenarios:
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/io/ByteStringParser.scala:185-264
 negative_control_runs:
-  io_byte_cursor::advanceOnShortTest:
+  io_byte_cursor_contract::advanceOnShortTest:
     ears_ids:
     - EARS-SFR-011
     breaks:
-    - io_byte_cursor::skipOffset
-    - io_byte_cursor::partition
+    - io_byte_cursor_contract::skipOffset
+    - io_byte_cursor_contract::partition
     mbt_replays:
     - mbt-replays/stream-io-byte-cursor-negative.json
-  io_framing::bugAcceptOversizedFrameTest:
+  io_framing_contract::bugAcceptOversizedFrameTest:
     ears_ids:
     - EARS-SFR-001
     - EARS-SFR-003
     breaks:
-    - io_framing::frameWithinMaximum
+    - io_framing_contract::frameWithinMaximum
     mbt_excluded_reason: 壊れたモード。quint test の負の run が不変条件の破綻を示す。Rust 側は crates/stream/kernel/tests/io_framing_mbt_test.rs
       が Quint の run のトレース（io_framing_traces.json、scripts/quint_fixtures/stream_io_framing.py）を実物の段へ再生し、io_framing_rejects_negative_controls
       が変異仕様のトレース（io_framing_double_count_emit_traces.json・io_framing_fail_allowed_truncation_traces.json）を退ける（#1900 段 10B-1）
-  io_framing::bugCompleteWithTruncatedFrameTest:
+  io_framing_contract::bugCompleteWithTruncatedFrameTest:
     ears_ids:
     - EARS-SFR-002
     - EARS-SFR-010
     breaks:
-    - io_framing::completionLeavesNoTruncatedFrame
+    - io_framing_contract::completionLeavesNoTruncatedFrame
     mbt_excluded_reason: 壊れたモード。quint test の負の run が不変条件の破綻を示す。Rust 側は crates/stream/kernel/tests/io_framing_mbt_test.rs
       が Quint の run のトレース（io_framing_traces.json、scripts/quint_fixtures/stream_io_framing.py）を実物の段へ再生し、io_framing_rejects_negative_controls
       が変異仕様のトレース（io_framing_double_count_emit_traces.json・io_framing_fail_allowed_truncation_traces.json）を退ける（#1900 段 10B-1）
-  io_framing::bugCompleteBeforeEmitCallbackTest:
+  io_framing_contract::bugCompleteBeforeEmitCallbackTest:
     ears_ids:
     - EARS-SFR-004
     breaks:
-    - io_framing::noCompletionWhileEmitting
+    - io_framing_contract::noCompletionWhileEmitting
     mbt_excluded_reason: 壊れたモード。quint test の負の run が不変条件の破綻を示す。Rust 側は crates/stream/kernel/tests/io_framing_mbt_test.rs
       が Quint の run のトレース（io_framing_traces.json、scripts/quint_fixtures/stream_io_framing.py）を実物の段へ再生し、io_framing_rejects_negative_controls
       が変異仕様のトレース（io_framing_double_count_emit_traces.json・io_framing_fail_allowed_truncation_traces.json）を退ける（#1900 段 10B-1）
-  io_framing::bugEmitQueuedAfterCancelTest:
+  io_framing_contract::bugEmitQueuedAfterCancelTest:
     ears_ids:
     - EARS-SFR-005
     breaks:
-    - io_framing::cancelDropsQueuedFrames
+    - io_framing_contract::cancelDropsQueuedFrames
     mbt_excluded_reason: 壊れたモード。quint test の負の run が不変条件の破綻を示す。Rust 側は crates/stream/kernel/tests/io_framing_mbt_test.rs
       が Quint の run のトレース（io_framing_traces.json、scripts/quint_fixtures/stream_io_framing.py）を実物の段へ再生し、io_framing_rejects_negative_controls
       が変異仕様のトレース（io_framing_double_count_emit_traces.json・io_framing_fail_allowed_truncation_traces.json）を退ける（#1900 段 10B-1）
-  io_framing::bugUnboundedParseLoopTest:
+  io_framing_contract::bugUnboundedParseLoopTest:
     ears_ids:
     - EARS-SFR-006
     breaks:
-    - io_framing::parseLoopBounded
+    - io_framing_contract::parseLoopBounded
     mbt_excluded_reason: 壊れたモード。quint test の負の run が不変条件の破綻を示す。Rust 側は crates/stream/kernel/tests/io_framing_mbt_test.rs
       が Quint の run のトレース（io_framing_traces.json、scripts/quint_fixtures/stream_io_framing.py）を実物の段へ再生し、io_framing_rejects_negative_controls
       が変異仕様のトレース（io_framing_double_count_emit_traces.json・io_framing_fail_allowed_truncation_traces.json）を退ける（#1900 段 10B-1）
-  io_framing::bugNestedParseOnPullTest:
+  io_framing_contract::bugNestedParseOnPullTest:
     ears_ids:
     - EARS-SFR-007
     breaks:
-    - io_framing::noNestedParse
+    - io_framing_contract::noNestedParse
     mbt_excluded_reason: 壊れたモード。quint test の負の run が不変条件の破綻を示す。Rust 側は crates/stream/kernel/tests/io_framing_mbt_test.rs
       が Quint の run のトレース（io_framing_traces.json、scripts/quint_fixtures/stream_io_framing.py）を実物の段へ再生し、io_framing_rejects_negative_controls
       が変異仕様のトレース（io_framing_double_count_emit_traces.json・io_framing_fail_allowed_truncation_traces.json）を退ける（#1900 段 10B-1）
-  io_framing::bugCompleteInsideJsonObjectTest:
+  io_framing_contract::bugCompleteInsideJsonObjectTest:
     ears_ids:
     - EARS-SFR-008
     breaks:
-    - io_framing::completionLeavesNoTruncatedFrame
+    - io_framing_contract::completionLeavesNoTruncatedFrame
     mbt_excluded_reason: 壊れたモード。quint test の負の run が不変条件の破綻を示す。Rust 側は crates/stream/kernel/tests/io_framing_mbt_test.rs
       が Quint の run のトレース（io_framing_traces.json、scripts/quint_fixtures/stream_io_framing.py）を実物の段へ再生し、io_framing_rejects_negative_controls
       が変異仕様のトレース（io_framing_double_count_emit_traces.json・io_framing_fail_allowed_truncation_traces.json）を退ける（#1900 段 10B-1）
-  io_framing::bugCloseWithoutOpenTest:
+  io_framing_contract::bugCloseWithoutOpenTest:
     ears_ids:
     - EARS-SFR-009
     breaks:
-    - io_framing::jsonDepthNonNegative
+    - io_framing_contract::jsonDepthNonNegative
     mbt_excluded_reason: 壊れたモード。quint test の負の run が不変条件の破綻を示す。Rust 側は crates/stream/kernel/tests/io_framing_mbt_test.rs
       が Quint の run のトレース（io_framing_traces.json、scripts/quint_fixtures/stream_io_framing.py）を実物の段へ再生し、io_framing_rejects_negative_controls
       が変異仕様のトレース（io_framing_double_count_emit_traces.json・io_framing_fail_allowed_truncation_traces.json）を退ける（#1900 段 10B-1）

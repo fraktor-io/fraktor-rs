@@ -2,7 +2,7 @@
   "issue": 1548,
   "tracking_issue": 1548,
   "behavior": "TestProbe の非空キュー時の watch/Terminated FIFO 順序と lastSender 更新・reply（Future/Probe 双方）（Pekko v2.0.0 TestProbeSpec.scala:32,41,50,200）",
-  "spec": "crates/actor/testkit/specs/test_actor_auto_receive.qnt",
+  "spec": "crates/actor/testkit/specs/interface/test_actor_auto_receive_contract.qnt",
   "module": "test_actor_auto_receive",
   "run": "watchWhenQueueNonEmptyPreservesOrderTest",
   "replay": "test-actor-auto-receive",

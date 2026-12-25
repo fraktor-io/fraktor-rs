@@ -21,7 +21,7 @@ def reader(field, state):
 
 
 FIXTURE = Fixture(
-    spec="crates/stream/kernel/specs/io_stream_converters.qnt",
+    spec="crates/stream/kernel/specs/interface/io_stream_converters_contract.qnt",
     out="crates/stream/kernel/tests/io_stream_converters_input_traces.json",
     fields=("st",),
     project=reader,

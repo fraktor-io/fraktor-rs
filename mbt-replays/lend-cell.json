@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/bundle/specs/lend_cell.qnt",
+  "spec": "crates/actor/kernel/specs/impl/lend_cell_impl.qnt",
   "source": "crates/actor/kernel/tests/lend_cell_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor-kernel",

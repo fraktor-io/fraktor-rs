@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! 1:1 MBT replay of `crates/stream/kernel/specs/numeric_ack_values.qnt` against the
+//! 1:1 MBT replay of `crates/stream/kernel/specs/interface/numeric_ack_values_contract.qnt` against the
 //! published Classic `ActorRefBackpressureSink` (#1898).
 //!
 //! Each run configures the sink with the row's `configured` acknowledgement as an `i64`, `f32` or

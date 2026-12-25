@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""The fixture of crates/actor/bundle/specs/dispatcher_fallback_executor.qnt."""
+"""The fixture of crates/actor/bundle/specs/interface/dispatcher_fallback_executor_contract.qnt."""
 
 from __future__ import annotations
 

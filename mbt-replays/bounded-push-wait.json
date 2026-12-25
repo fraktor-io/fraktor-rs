@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/bundle/specs/bounded_push_wait.qnt",
+  "spec": "crates/actor/kernel/specs/impl/bounded_push_wait_impl.qnt",
   "source": "crates/actor/kernel/src/kernel/dispatch/bounded_push_wait_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor-kernel",

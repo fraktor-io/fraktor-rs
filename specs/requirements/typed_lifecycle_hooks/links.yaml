@@ -3,11 +3,11 @@ domain: typed_lifecycle_hooks
 domain_code: TLH
 quint:
   specs:
-  - spec: crates/actor/typed/specs/typed_actor_system_close.qnt
+  - spec: crates/actor/typed/specs/interface/typed_actor_system_close_contract.qnt
     model_internal:
     - step
     - init
-  - spec: crates/actor/typed/specs/typed_stop_and_mdc.qnt
+  - spec: crates/actor/typed/specs/interface/typed_stop_and_mdc_contract.qnt
     model_internal:
     - step
     - init
@@ -17,19 +17,19 @@ pekko:
 scenarios:
   SCN-TLH-001:
     quint_runs:
-    - typed_actor_system_close::closeWithoutChildrenTest
-    - typed_actor_system_close::closeStopsPinnedChildrenTest
-    - typed_actor_system_close::closeTwiceTest
-    - typed_actor_system_close::closeTimesOutTest
-    - typed_actor_system_close::closeTimesOutWhileAChildStopsTest
+    - typed_actor_system_close_contract::closeWithoutChildrenTest
+    - typed_actor_system_close_contract::closeStopsPinnedChildrenTest
+    - typed_actor_system_close_contract::closeTwiceTest
+    - typed_actor_system_close_contract::closeTimesOutTest
+    - typed_actor_system_close_contract::closeTimesOutWhileAChildStopsTest
     quint_actions:
-    - typed_actor_system_close::spawnChild
-    - typed_actor_system_close::close
-    - typed_actor_system_close::holdHook
-    - typed_actor_system_close::blockChildStop
+    - typed_actor_system_close_contract::spawnChild
+    - typed_actor_system_close_contract::close
+    - typed_actor_system_close_contract::holdHook
+    - typed_actor_system_close_contract::blockChildStop
     quint_invariants:
-    - typed_actor_system_close::closeAwaitsTermination
-    - typed_actor_system_close::closeKeepsItsLimit
+    - typed_actor_system_close_contract::closeAwaitsTermination
+    - typed_actor_system_close_contract::closeKeepsItsLimit
     mbt_replays:
     - mbt-replays/typed-actor-system-close.json
     rust_tests:
@@ -38,14 +38,14 @@ scenarios:
     - actor-typed/src/main/scala/org/apache/pekko/actor/typed/ActorSystem.scala:150-168
   SCN-TLH-002:
     quint_runs:
-    - typed_stop_and_mdc::poisonPillTypedTest
-    - typed_stop_and_mdc::poisonPillAnyTest
-    - typed_stop_and_mdc::poisonPillSelfTest
+    - typed_stop_and_mdc_contract::poisonPillTypedTest
+    - typed_stop_and_mdc_contract::poisonPillAnyTest
+    - typed_stop_and_mdc_contract::poisonPillSelfTest
     quint_actions:
-    - typed_stop_and_mdc::spawn
-    - typed_stop_and_mdc::tellPoisonPill
+    - typed_stop_and_mdc_contract::spawn
+    - typed_stop_and_mdc_contract::tellPoisonPill
     quint_invariants:
-    - typed_stop_and_mdc::poisonPillIsSignal
+    - typed_stop_and_mdc_contract::poisonPillIsSignal
     mbt_replays:
     - mbt-replays/typed-stop-and-mdc.json
     rust_tests:
@@ -54,17 +54,17 @@ scenarios:
     - actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/adapter/ActorAdapter.scala:117-118
   SCN-TLH-003:
     quint_runs:
-    - typed_stop_and_mdc::stopCallbackTest
-    - typed_stop_and_mdc::stopCallbackAfterFailedPostStopTest
-    - typed_stop_and_mdc::initiallyStoppedTest
-    - typed_stop_and_mdc::kitPostStopTest
+    - typed_stop_and_mdc_contract::stopCallbackTest
+    - typed_stop_and_mdc_contract::stopCallbackAfterFailedPostStopTest
+    - typed_stop_and_mdc_contract::initiallyStoppedTest
+    - typed_stop_and_mdc_contract::kitPostStopTest
     quint_actions:
-    - typed_stop_and_mdc::tellStop
-    - typed_stop_and_mdc::signalPostStop
+    - typed_stop_and_mdc_contract::tellStop
+    - typed_stop_and_mdc_contract::signalPostStop
     quint_invariants:
-    - typed_stop_and_mdc::callbackOnlyAfterSuccessfulPostStop
-    - typed_stop_and_mdc::callbackAtMostOnce
-    - typed_stop_and_mdc::stoppedRunsCallback
+    - typed_stop_and_mdc_contract::callbackOnlyAfterSuccessfulPostStop
+    - typed_stop_and_mdc_contract::callbackAtMostOnce
+    - typed_stop_and_mdc_contract::stoppedRunsCallback
     mbt_replays:
     - mbt-replays/typed-stop-and-mdc.json
     rust_tests:
@@ -74,15 +74,15 @@ scenarios:
     - actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/adapter/ActorAdapter.scala:346-365
   SCN-TLH-004:
     quint_runs:
-    - typed_stop_and_mdc::mdcTest
+    - typed_stop_and_mdc_contract::mdcTest
     quint_actions:
-    - typed_stop_and_mdc::tellLog
-    - typed_stop_and_mdc::tellBoom
+    - typed_stop_and_mdc_contract::tellLog
+    - typed_stop_and_mdc_contract::tellBoom
     quint_invariants:
-    - typed_stop_and_mdc::mdcClearedAfterHandling
-    - typed_stop_and_mdc::failureLogHasNoMessageMdc
-    - typed_stop_and_mdc::outerMdcWins
-    - typed_stop_and_mdc::nestedMdcKeepsOuterKeys
+    - typed_stop_and_mdc_contract::mdcClearedAfterHandling
+    - typed_stop_and_mdc_contract::failureLogHasNoMessageMdc
+    - typed_stop_and_mdc_contract::outerMdcWins
+    - typed_stop_and_mdc_contract::nestedMdcKeepsOuterKeys
     mbt_replays:
     - mbt-replays/typed-stop-and-mdc.json
     rust_tests:
@@ -90,81 +90,81 @@ scenarios:
     pekko_sources:
     - actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/WithMdcBehaviorInterceptor.scala:51-105
 negative_control_runs:
-  typed_actor_system_close::bugCloseSingleDrainTest:
+  typed_actor_system_close_contract::bugCloseSingleDrainTest:
     ears_ids:
     - EARS-TLH-001
     breaks:
-    - typed_actor_system_close::closeAwaitsTermination
+    - typed_actor_system_close_contract::closeAwaitsTermination
     mbt_replays:
     - mbt-replays/typed-actor-system-close-single-drain.json
-  typed_stop_and_mdc::bugPoisonPillAsMessageTest:
+  typed_stop_and_mdc_contract::bugPoisonPillAsMessageTest:
     ears_ids:
     - EARS-TLH-002
     breaks:
-    - typed_stop_and_mdc::poisonPillIsSignal
+    - typed_stop_and_mdc_contract::poisonPillIsSignal
     mbt_replays:
     - mbt-replays/typed-stop-and-mdc-poison-pill-as-message.json
-  typed_stop_and_mdc::bugCallbackAfterFailedPostStopTest:
+  typed_stop_and_mdc_contract::bugCallbackAfterFailedPostStopTest:
     ears_ids:
     - EARS-TLH-003
     breaks:
-    - typed_stop_and_mdc::callbackOnlyAfterSuccessfulPostStop
+    - typed_stop_and_mdc_contract::callbackOnlyAfterSuccessfulPostStop
     mbt_replays:
     - mbt-replays/typed-stop-and-mdc-callback-after-failed-post-stop.json
-  typed_stop_and_mdc::bugCallbackTwiceTest:
+  typed_stop_and_mdc_contract::bugCallbackTwiceTest:
     ears_ids:
     - EARS-TLH-003
     breaks:
-    - typed_stop_and_mdc::callbackAtMostOnce
+    - typed_stop_and_mdc_contract::callbackAtMostOnce
     mbt_replays:
     - mbt-replays/typed-stop-and-mdc-callback-twice.json
-  typed_stop_and_mdc::bugStoppedIgnoresPostStopTest:
+  typed_stop_and_mdc_contract::bugStoppedIgnoresPostStopTest:
     ears_ids:
     - EARS-TLH-003
     breaks:
-    - typed_stop_and_mdc::stoppedRunsCallback
+    - typed_stop_and_mdc_contract::stoppedRunsCallback
     mbt_replays:
     - mbt-replays/typed-stop-and-mdc-stopped-ignores-post-stop.json
-  typed_stop_and_mdc::bugMdcNotClearedOnReturnTest:
+  typed_stop_and_mdc_contract::bugMdcNotClearedOnReturnTest:
     ears_ids:
     - EARS-TLH-004
     breaks:
-    - typed_stop_and_mdc::mdcClearedAfterHandling
+    - typed_stop_and_mdc_contract::mdcClearedAfterHandling
     mbt_replays:
     - mbt-replays/typed-stop-and-mdc-mdc-not-cleared-on-return.json
-  typed_stop_and_mdc::bugFailureLogKeepsMessageMdcTest:
+  typed_stop_and_mdc_contract::bugFailureLogKeepsMessageMdcTest:
     ears_ids:
     - EARS-TLH-004
     breaks:
-    - typed_stop_and_mdc::failureLogHasNoMessageMdc
+    - typed_stop_and_mdc_contract::failureLogHasNoMessageMdc
     mbt_replays:
     - mbt-replays/typed-stop-and-mdc-failure-log-keeps-message-mdc.json
-  typed_stop_and_mdc::bugInnerMdcWinsTest:
+  typed_stop_and_mdc_contract::bugInnerMdcWinsTest:
     ears_ids:
     - EARS-TLH-004
     breaks:
-    - typed_stop_and_mdc::outerMdcWins
+    - typed_stop_and_mdc_contract::outerMdcWins
     mbt_replays:
     - mbt-replays/typed-stop-and-mdc-inner-mdc-wins.json
-  typed_stop_and_mdc::bugMdcReplacesOuterKeysTest:
+  typed_stop_and_mdc_contract::bugMdcReplacesOuterKeysTest:
     ears_ids:
     - EARS-TLH-004
     breaks:
-    - typed_stop_and_mdc::nestedMdcKeepsOuterKeys
+    - typed_stop_and_mdc_contract::nestedMdcKeepsOuterKeys
     mbt_replays:
     - mbt-replays/typed-stop-and-mdc-mdc-replaces-outer-keys.json
-  typed_actor_system_close::bugTimeoutWithoutErrorTest:
+  typed_actor_system_close_contract::bugTimeoutWithoutErrorTest:
     ears_ids:
     - EARS-TLH-001
     breaks:
-    - typed_actor_system_close::closeAwaitsTermination
+    - typed_actor_system_close_contract::closeAwaitsTermination
     mbt_replays:
     - mbt-replays/typed-actor-system-close-timeout-without-error.json
-  typed_actor_system_close::bugCloseIgnoresLimitTest:
+  typed_actor_system_close_contract::bugCloseIgnoresLimitTest:
     ears_ids:
     - EARS-TLH-001
     breaks:
-    - typed_actor_system_close::closeKeepsItsLimit
+    - typed_actor_system_close_contract::closeKeepsItsLimit
     mbt_replays:
     - mbt-replays/typed-actor-system-close-ignores-limit.json
 source_cases:

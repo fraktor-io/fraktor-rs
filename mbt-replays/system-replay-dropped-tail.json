@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/bundle/specs/system_replay_tail.qnt",
+  "spec": "crates/actor/kernel/specs/impl/system_replay_tail_impl.qnt",
   "source": "crates/actor/kernel/src/kernel/executor/closed_mailbox_system_messages/system_replay_tail_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor-kernel",

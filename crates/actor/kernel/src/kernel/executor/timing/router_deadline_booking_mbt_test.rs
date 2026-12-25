@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Replays `crates/actor/bundle/specs/router_deadline_booking.qnt` on a real
+//! Replays `crates/actor/kernel/specs/impl/router_deadline_booking_impl.qnt` on a real
 //! system whose default dispatcher has threads and which nobody drives (#2409).
 //!
 //! The replay of `receive_timeout_booking.qnt` explains the stage: it lets one
@@ -56,7 +56,7 @@ use crate::kernel::tests::{
   assert_rejects_run_mutants, named_mbt_config, pick_bool, pick_i64, run_mbt_with_step, RunMutant,
 };
 
-const SPEC: &str = "../../crates/actor/bundle/specs/router_deadline_booking.qnt";
+const SPEC: &str = "../../crates/actor/kernel/specs/impl/router_deadline_booking_impl.qnt";
 const SEED: &str = "0x2409";
 const ASKER: usize = 0;
 const POOL: usize = 1;

@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Replays every state of the `specs/wasm_host_signal.qnt` runs on the real
+//! Replays every state of the `specs/boundary/wasm_host_signal_boundary.qnt` runs on the real
 //! `HostWakeSignal` and a fake host, comparing the host's armed timers and
 //! the waits' outcomes after each step. Regenerate the fixtures with
 //! `cargo run --example quint_trace`.

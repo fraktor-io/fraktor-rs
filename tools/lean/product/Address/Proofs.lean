@@ -3,7 +3,7 @@ import Address.Spec
 
 /-!
 Refinement of `inspect`, `compareAddresses`, and `parseAddress` in
-`crates/actor/bundle/specs/actor_address.qnt`. The constructor and scope
+`crates/actor/bundle/specs/interface/actor_address_contract.qnt`. The constructor and scope
 theorems support `inspectionMatches`, the authority cases support
 `parseMatches`, and field precedence supports `orderingMatches`.
 -/

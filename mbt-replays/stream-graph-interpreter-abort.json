@@ -1,5 +1,5 @@
 {
-  "spec": "crates/stream/kernel/specs/graph_interpreter_abort.qnt",
+  "spec": "crates/stream/kernel/specs/impl/graph_interpreter_abort_impl.qnt",
   "source": "crates/stream/kernel/tests/quint_replays/graph_interpreter_abort_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-stream-kernel",

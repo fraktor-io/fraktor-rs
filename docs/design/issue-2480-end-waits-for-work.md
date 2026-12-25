@@ -208,7 +208,7 @@ answer from outside can move the end on.
 ## Verification
 
 The model is
-[`system_end_waits.qnt`](../../crates/actor/bundle/specs/system_end_waits.qnt).
+[`system_end_waits.qnt`](../../crates/actor/kernel/specs/impl/system_end_waits_impl.qnt).
 One caller ends the system, two threads of a pool do its work, and a thread
 outside the system answers a termination hook or sends to an actor. A step is one
 access to shared state, or one section of a lock. The head of the file names the
@@ -294,7 +294,7 @@ the real code instead:
 | `countFirst` | `a_waiting_caller_finds_the_envelope_that_another_context_polls` |
 | `tablesFirst` | the signature of `look_at_end`, which takes the count that was read before |
 | `leavesNoMark` | `a_waiting_caller_finds_the_end_due_before_the_last_task_has_settled` |
-| `forgetsTheDebt` | [`termination_drive_handoff.qnt`](../../crates/actor/bundle/specs/termination_drive_handoff.qnt) and its replay |
+| `forgetsTheDebt` | [`termination_drive_handoff.qnt`](../../crates/actor/kernel/specs/impl/termination_drive_handoff_impl.qnt) and its replay |
 | `countsAfterTheBit` | `whoever_loses_the_bit_to_a_run_finds_it_in_the_count`, and `loom_finds_the_run_that_counts_only_after_it_has_the_bit` for the broken order |
 | `losesInSilence` | `a_thread_of_the_pool_starts_the_end_that_was_left_to_a_sender`, and `a_sender_whose_executor_unwinds_hands_the_end_on` for a run that no executor took |
 | `keptUncounted` | nothing yet, because no scheduler keeps a run |
@@ -350,15 +350,15 @@ returns only when none of the inputs calls for more.
 - The model leaves out timers, for which
   `a_timer_that_becomes_the_first_one_wakes_a_waiting_caller` checks the wake-up on
   the real code, a run whose code unwinds, the tickets and their refusals
-  ([`dispatcher_direct_run.qnt`](../../crates/actor/bundle/specs/dispatcher_direct_run.qnt)),
+  ([`dispatcher_direct_run.qnt`](../../crates/actor/kernel/specs/impl/dispatcher_direct_run_impl.qnt)),
   the turns of the guardians
-  ([`dispatcher_tickets.qnt`](../../crates/actor/bundle/specs/dispatcher_tickets.qnt)),
+  ([`dispatcher_tickets.qnt`](../../crates/actor/kernel/specs/impl/dispatcher_tickets_impl.qnt)),
   for which `the_end_of_a_delivery_to_the_system_guardian_wakes_a_waiting_caller` and
   `terminate_and_run_inside_a_delivery_of_a_guardian_leaves_the_next_one` check the look
   on the real code,
   the debt of a settle beside the termination callbacks
   (`termination_drive_handoff.qnt`), and the internal tasks
-  ([`pool_drain_idle.qnt`](../../crates/actor/bundle/specs/pool_drain_idle.qnt)).
+  ([`pool_drain_idle.qnt`](../../crates/actor/kernel/specs/impl/pool_drain_idle_impl.qnt)).
 - The model treats every access as one step for all threads. loom checks the
   memory order that this needs.
 - The complete searches ran with `quint verify --backend tlc` of Quint 0.35.0. Those

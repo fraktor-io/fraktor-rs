@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! MBT replay of `crates/actor/typed/specs/classic_actor_system_provider.qnt`
+//! MBT replay of `crates/actor/typed/specs/interface/classic_actor_system_provider_contract.qnt`
 //! (#1881) against a classic and a typed actor system, both driven only
 //! through `ClassicActorSystemProvider`.
 

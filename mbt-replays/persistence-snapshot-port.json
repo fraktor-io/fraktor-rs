@@ -1,5 +1,5 @@
 {
-  "spec": "crates/persistence/port/specs/persistence_snapshot_port.qnt",
+  "spec": "crates/persistence/port/specs/interface/persistence_snapshot_port_contract.qnt",
   "source": "crates/persistence/kernel/tests/quint_replays/persistence_snapshot_port_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-persistence-port",

@@ -1,11 +1,11 @@
-"""The fixture of crates/actor/testkit-typed/specs/manual_time.qnt (#574)."""
+"""The fixture of crates/actor/testkit-typed/specs/interface/manual_time_contract.qnt (#574)."""
 
 from __future__ import annotations
 
 from quint_fixtures import Fixture, Mutant, project_stream_value
 
 FIXTURE = Fixture(
-    spec="crates/actor/testkit-typed/specs/manual_time.qnt",
+    spec="crates/actor/testkit-typed/specs/interface/manual_time_contract.qnt",
     out="crates/actor/testkit-typed/tests/manual_time_traces.json",
     runs=(
         "nonRepeatedTicksTest",

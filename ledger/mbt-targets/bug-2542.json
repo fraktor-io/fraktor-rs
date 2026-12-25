@@ -2,7 +2,7 @@
   "issue": 2542,
   "tracking_issue": 2542,
   "behavior": "Address の URI パーサはホストの末尾ドットを保ち、ユーザー情報のパーセントエスケープを復号する。",
-  "spec": "crates/actor/bundle/specs/actor_address.qnt",
+  "spec": "crates/actor/bundle/specs/interface/actor_address_contract.qnt",
   "module": "actor_address",
   "run": "authorityTest",
   "replay": "actor-address",

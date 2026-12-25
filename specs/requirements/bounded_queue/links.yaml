@@ -2,7 +2,7 @@
 domain: bounded_queue
 domain_code: SBQ
 quint:
-  spec: crates/stream/kernel/specs/bounded_queue.qnt
+  spec: crates/stream/kernel/specs/interface/bounded_queue_contract.qnt
   invariant_root: invariant
   step_action: step
   model_internal:

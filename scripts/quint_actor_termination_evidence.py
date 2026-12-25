@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: Apache-2.0
-"""Rebuilds the evidence behind crates/actor/bundle/specs/actor_termination.qnt.
+"""Rebuilds the evidence behind crates/actor/kernel/specs/impl/actor_termination_impl.qnt.
 
 Design of #234, section 11.13.17 ((a) and (b)). Every check works on a copy in a
 temporary directory and never writes to the repository. Each edit must match its
@@ -24,8 +24,8 @@ import sys
 import tempfile
 from pathlib import Path
 
-MODEL = Path("crates/actor/bundle/specs/actor_termination.qnt")
-TESTS = Path("crates/actor/bundle/specs/actor_termination_tests.qnt")
+MODEL = Path("crates/actor/kernel/specs/impl/actor_termination_impl.qnt")
+TESTS = Path("crates/actor/kernel/specs/impl/actor_termination_tests_impl.qnt")
 QUINT = "./node_modules/.bin/quint"
 
 

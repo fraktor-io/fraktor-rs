@@ -1,5 +1,5 @@
 {
-  "spec": "crates/remote/kernel/specs/watcher_termination.qnt",
+  "spec": "crates/remote/kernel/specs/interface/watcher_termination_contract.qnt",
   "source": "crates/remote/kernel/tests/watcher_termination_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-remote-kernel",

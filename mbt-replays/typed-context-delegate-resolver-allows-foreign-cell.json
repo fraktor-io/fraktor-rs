@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/typed/specs/typed_context_delegate_resolver.qnt",
+  "spec": "crates/actor/typed/specs/interface/typed_context_delegate_resolver_contract.qnt",
   "source": "crates/actor/testkit-typed/tests/typed_context_delegate_resolver_mbt_test.rs",
   "package": "fraktor-testkit-typed",
   "target": "typed_context_delegate_resolver_mbt_test",

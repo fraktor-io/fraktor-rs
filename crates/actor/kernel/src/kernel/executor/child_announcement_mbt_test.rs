@@ -59,7 +59,7 @@ use crate::kernel::message::Message;
 use crate::kernel::sync::Arc;
 use crate::kernel::tests::{assert_rejects_mutants, pick_bool, run_mbt, ChannelBoundary, TraceMutant};
 
-const SPEC: &str = "../../crates/actor/bundle/specs/child_announcement.qnt";
+const SPEC: &str = "../../crates/actor/kernel/specs/impl/child_announcement_impl.qnt";
 const SEED: &str = "0x102";
 const SAMPLES: usize = 400;
 const STEPS: usize = 3;

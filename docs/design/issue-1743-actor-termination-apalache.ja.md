@@ -4,8 +4,8 @@
 
 親が監視している子に停止を要求するところから検査する。子のメールボックスが空の場合と、ユーザーメッセージが 1 件残っている場合を調べる。
 
-- [actor_termination.json](../../quint-verify/actor_termination.json) は `actor_termination_check` で `postStop` が成功する場合を検査する。
-- [actor_termination_tests.json](../../quint-verify/actor_termination_tests.json) は `actor_termination_tests_check` で `postStop` が例外を投げる場合を検査する。
+- [actor_termination.json](../../quint-verify/actor_termination_impl.json) は `actor_termination_check` で `postStop` が成功する場合を検査する。
+- [actor_termination_tests.json](../../quint-verify/actor_termination_tests_impl.json) は `actor_termination_tests_check` で `postStop` が例外を投げる場合を検査する。
 
 両方の検査で、停止要求により `Terminate` をキューに入れる。次に `finishTerminateWith` が子を閉じ、残ったメッセージをデッドレターに送り、例外があればログに記録し、親にシステムメッセージを送る。3 歩目で `tellRest` が監視者に通知する。閉鎖後に送ったユーザーメッセージと再度の停止要求がデッドレターに届くことも確認する。各ステップで統合モデルの不変条件を検査する。
 

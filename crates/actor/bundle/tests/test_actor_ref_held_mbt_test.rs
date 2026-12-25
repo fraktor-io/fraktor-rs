@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Replays the traces of `specs/test_actor_ref_held.qnt` against a real
+//! Replays the traces of `specs/interface/test_actor_ref_held_contract.qnt` against a real
 //! `TestActorRef`.
 //!
 //! The model says what Pekko's `underlyingActor` returns while a failure in

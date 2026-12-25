@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Replays the named runs of `crates/actor/adaptor-std/specs/std_scheduler_driver.qnt`
+//! Replays the named runs of `crates/actor/adaptor-std/specs/interface/std_scheduler_driver_contract.qnt`
 //! from `std_scheduler_driver_traces.json` (written by
 //! `python3 scripts/quint_run_fixtures.py std_scheduler_driver`) on a real
 //! [`RevolverSchedulerDriver`] (#2176).

@@ -67,7 +67,7 @@ use crate::kernel::tests::{assert_rejects_mutants, pick_i64, run_mbt, ChannelBou
 
 use std::io;
 use std::sync::Mutex;
-const SPEC: &str = "../../crates/actor/bundle/specs/pooled_boundary_delivery.qnt";
+const SPEC: &str = "../../crates/actor/kernel/specs/impl/pooled_boundary_delivery_impl.qnt";
 const SEED: &str = "0x2395";
 const SAMPLES: usize = 1000;
 const STEPS: usize = 14;

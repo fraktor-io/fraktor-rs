@@ -2,7 +2,7 @@
   "issue": 396,
   "tracking_issue": 891,
   "behavior": "トップレベルのアクターが終わるたびに、/user の戦略の handleChildTerminated のフックが一度走る",
-  "spec": "crates/actor/bundle/specs/escalate_supervision.qnt",
+  "spec": "crates/actor/bundle/specs/interface/escalate_supervision_contract.qnt",
   "module": "escalate_supervision",
   "run": "theUserHookRunsForEveryTopLevelEndTest",
   "replay": "user-guardian-hook"

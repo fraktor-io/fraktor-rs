@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/bundle/specs/pool_drain_idle.qnt",
+  "spec": "crates/actor/kernel/specs/impl/pool_drain_idle_impl.qnt",
   "source": "crates/actor/kernel/src/kernel/executor/pool_drain_idle_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor-kernel",

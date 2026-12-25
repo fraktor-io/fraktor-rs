@@ -4,7 +4,7 @@
 from quint_fixtures import Fixture, project_stream_value
 
 FIXTURE = Fixture(
-    spec="crates/stream/kernel/specs/cancellation_lifecycle.qnt",
+    spec="crates/stream/kernel/specs/interface/cancellation_lifecycle_contract.qnt",
     out="crates/stream/kernel/tests/cancellation_lifecycle_traces.json",
     project=project_stream_value,
     runs=(

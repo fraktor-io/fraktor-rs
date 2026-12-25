@@ -1,7 +1,7 @@
 {
   "issue": 1408,
   "behavior": "TracingLogger は、欠けた事象の文を、Error では NoCause 以外の原因の文、Warning では原因の文で埋め、それでも欠ければ null と書く。空文字の文はそのまま書く",
-  "spec": "crates/actor/bundle/specs/tracing_logger_message.qnt",
+  "spec": "crates/actor/bundle/specs/interface/tracing_logger_message_contract.qnt",
   "module": "tracing_logger_message",
   "run": "errorTakesTheRealCauseMessageTest",
   "replay": "tracing-logger-message",

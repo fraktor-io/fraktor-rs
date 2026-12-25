@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Replays `specs/stage_error_log.qnt` over `GraphInterpreter`, reading the logs from the event
+//! Replays `specs/interface/stage_error_log_contract.qnt` over `GraphInterpreter`, reading the logs from the event
 //! stream of a real actor system.
 
 use std::sync::{Arc, Mutex};
@@ -40,7 +40,7 @@ use crate::{
   mbt_support_test::{assert_rejects_mutants, pick, replay_mbt, Mutant},
 };
 
-const SPEC: &str = "specs/stage_error_log.qnt";
+const SPEC: &str = "specs/interface/stage_error_log_contract.qnt";
 const EVENT_LIMIT: usize = 100;
 const SOURCE: usize = 0;
 const SINK: usize = 1;

@@ -54,7 +54,7 @@ use crate::kernel::timing::timeout::Timeout;
 
 use crate::kernel::actor::supervision::ActorError;
 use core::result;
-const SPEC: &str = "../../crates/actor/bundle/specs/ask_start.qnt";
+const SPEC: &str = "../../crates/actor/bundle/specs/interface/ask_start_contract.qnt";
 const SEED: &str = "0x1299";
 const RUNS: [&str; 16] = [
   "deadLettersFailAtOnceTest",

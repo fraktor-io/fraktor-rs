@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! 1:1 MBT replay of `crates/remote/kernel/specs/remote_handshake.qnt` against
+//! 1:1 MBT replay of `crates/remote/kernel/specs/interface/remote_handshake_contract.qnt` against
 //! `ArteryAssociation` (#2404). The fake outlet, timers, and clock record the effects the
 //! association has on its ports.
 

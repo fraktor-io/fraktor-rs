@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/testkit/specs/watch_handle.qnt",
+  "spec": "crates/actor/testkit/specs/interface/watch_handle_contract.qnt",
   "source": "crates/actor/testkit/src/coroner/watch_handle_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-testkit",

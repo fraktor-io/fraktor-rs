@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/bundle/specs/router_deadline_booking.qnt",
+  "spec": "crates/actor/kernel/specs/impl/router_deadline_booking_impl.qnt",
   "source": "crates/actor/kernel/src/kernel/executor/timing/router_deadline_booking_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor-kernel",

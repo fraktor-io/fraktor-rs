@@ -1,7 +1,7 @@
 {
   "issue": 2461,
   "behavior": "A child that its supervisor stops after a failed start signals Terminated to its parent, and every failure past a supervisor signals ChildFailed (Pekko v2.0.0 ActorAdapter.scala:303-311).",
-  "spec": "crates/actor/typed/specs/child_end_signal.qnt",
+  "spec": "crates/actor/typed/specs/interface/child_end_signal_contract.qnt",
   "module": "child_end_signal",
   "run": "handledStartFailureTerminatesTest",
   "replay": "typed-child-end-signal",

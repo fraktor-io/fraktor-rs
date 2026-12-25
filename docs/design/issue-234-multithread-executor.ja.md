@@ -173,7 +173,7 @@ event stream の設定、バスの購読表）を共有するためのハンド�
 その購読者を表から順に外す。Pekko と同じく、まず分類としての削除で 1 回、そのあと購読 1 件ごとに 1 回ずつ差し替える
 （`event/EventBus.scala:332-364`）。`publish` は今も Acquire のロード 1 回で済む。バスが最後に見た状態のアドレスを今のものと比べ、
 その後に購読者が止まったときだけロックを取る。その代わり、`subscribe`、`unsubscribe`、購読者の終了は、表のうち変える部分を
-写す。2 本のスレッドの手順は `crates/actor/bundle/specs/actor_event_bus_swap.qnt` で仕様にした。
+写す。2 本のスレッドの手順は `crates/actor/kernel/specs/impl/actor_event_bus_swap_impl.qnt` で仕様にした。
 
 この変更も、Arc をシステムの中に広く入れることになり、所有権モデルの決定に触れる。そのため、段 1 の実装は
 D2 とあわせて待っていた（オーナーの訂正、2026-11-26）。D2 の承認を受けた決定文書の改訂では、この 4 か所を「制御
@@ -292,7 +292,7 @@ bounded のキューが満杯で、push の待ち時間だけ待つとき（`Blo
 `try_acquire` は、取らなかった理由を返す。`Held`（塞がっている）なら、kernel はすぐに `lock` で待つ。既定の答えである
 `SectionsOnly`（閉じた区間しか走らせない）なら、この 2 つを置く前と同じように、先に `try_lock` で取ってみる。このロックの
 1 回の費用は、`try_acquire` を呼ぶ分だけ、置く前より少し増える。割り込みを止めるロックがこの 2 つを書くときに守ることは、
-`RawLock` の説明に書いた。kernel の側の手順は `crates/actor/bundle/specs/lock_take_release.qnt` で仕様にした。
+`RawLock` の説明に書いた。kernel の側の手順は `crates/actor/kernel/specs/impl/lock_take_release_impl.qnt` で仕様にした。
 
 **ロックの中で利用者のコードを走らせない（§4.1 の I16）**：`LockCell::with` の closure は、受け取った `&mut T` のほかに
 触れない。closure の中で、`receive`、`pre_start` などのライフサイクルのフック、function ref の handler、`tell` を呼ばない。
@@ -1651,7 +1651,7 @@ I1 と同じく panic する（停止を捨てると、名前の解放と watche
   `condition-one-coverage` のジョブで流し、期待する数は上の表である。呼び出しの中で作って捨てる複製も数に入る
 - Rust（残る参照）：同じ試験が、送ったあと・受信の中・idle になったあとに `strong_count` を読み、待ち行列の封筒が宛先を
   持たないこと、実行が持つメールボックスの参照が 1 つであること、漏れた複製が無いことを確かめる
-- Quint：`crates/actor/bundle/specs/condition_one_clones.qnt` が、経路（予約に勝たない、勝つ、断られる）ごとの手順と
+- Quint：`crates/actor/kernel/specs/impl/condition_one_clones_impl.qnt` が、経路（予約に勝たない、勝つ、断られる）ごとの手順と
   上の表の上限を持つ。`withinTheTable` は区間の複製と原子操作が表を超えないこと、`releasedAtTheEnd` は区間の終わりに
   複製が残らないことである。`scripts/quint_condition_one_mutants.py` が、一時の複製を足す、宛先を残す、戻りの辺を 2 回
   たどる、の 3 つの変異に反例が出ることを確かめる（CI の quint の specs）。モデルが確かめるのは表の上限であり、コードとの
@@ -3948,7 +3948,7 @@ fresh な状態に `Create` を 1 通だけ先頭に置く。継承した Suspen
 再現はリポジトリのルートで行う。
 
 ```sh
-spec=crates/actor/bundle/specs/actor_termination.qnt
+spec=crates/actor/kernel/specs/impl/actor_termination_impl.qnt
 quint typecheck "$spec"
 quint test "$spec" --seed=0x349 --max-samples=1
 python3 scripts/quint_actor_termination_evidence.py witnesses --steps 20 --samples 1000 --seed 0x349
@@ -7085,11 +7085,11 @@ PR の 5 手が 60 秒に収まらなくなった（手元で約 390 秒。足�
 - **Pinned**：アクターごとの実行器は mailbox が閉じたときに止める（#1565）。既定の dispatcher が Pinned の場合、mailbox に属さない仕事の実行器はシステムの終了時に止める（#1566）
 - **`dispatcher_execution_context.qnt` の直し**：停止のあとのタスクが 2 回断られる run（`shutdownCausesDoubleRejectionTest`）は原典と違っていた。作り直して走る run（`shutdownRecreatesExecutorTest`）に替えた
 
-**形式検証**は `crates/actor/bundle/specs/dispatcher_lifecycle.qnt` が停止予約と住人の関係を定義し、`tools/lean/product/DispatcherLifecycle` が Rust の状態遷移との対応と不変条件を証明する。MBT は本物の実行器と scheduler で 8 本を再生する。scheduler を破棄した後に再度アイドルになったときも、予約数と停止回数を比較する。負の対照は `noRecreate`、`ignoreInhabitants`、`forgetSchedule` の 3 本である。
+**形式検証**は `crates/actor/kernel/specs/impl/dispatcher_lifecycle_impl.qnt` が停止予約と住人の関係を定義し、`tools/lean/product/DispatcherLifecycle` が Rust の状態遷移との対応と不変条件を証明する。MBT は本物の実行器と scheduler で 8 本を再生する。scheduler を破棄した後に再度アイドルになったときも、予約数と停止回数を比較する。負の対照は `noRecreate`、`ignoreInhabitants`、`forgetSchedule` の 3 本である。
 
 ### 11.15 段 7b の配送を段 6 より先に入れる（[Issue #259](https://github.com/fraktor-io/fraktor-rs/issues/259)）
 
-オーナーの可否（2026-12-07、可）により、段 7b のうち CallingThread の配送だけを、段 6（#257）より先に入れる。寿命（住人の数、自動停止、作り直し、システムの終了で止める）は #257 に残す。独立レビューの担当は立てない（オーナー 2026-12-03）。代わりに、下の Quint の確かめを書く。仕様は `crates/actor/bundle/specs/calling_thread_dispatch.qnt`。
+オーナーの可否（2026-12-07、可）により、段 7b のうち CallingThread の配送だけを、段 6（#257）より先に入れる。寿命（住人の数、自動停止、作り直し、システムの終了で止める）は #257 に残す。独立レビューの担当は立てない（オーナー 2026-12-03）。代わりに、下の Quint の確かめを書く。仕様は `crates/actor/kernel/specs/impl/calling_thread_dispatch_impl.qnt`。
 
 #### 配送が寿命に頼らないこと
 

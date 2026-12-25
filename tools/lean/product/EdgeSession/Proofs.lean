@@ -4,9 +4,9 @@ import EdgeSession.Spec
 
 /-! Proofs of `fraktor-edge-domain` (`crates/edge/domain/src/`, #2065), extracted by
 Aeneas into `EdgeSession.Funs`, against `EdgeSession.Spec` translated from
-`crates/edge/kernel/specs/edge_session.qnt`,
-`crates/edge/kernel/specs/edge_frame_stream.qnt`, and
-`crates/edge/kernel/specs/edge_gateway_proxy.qnt`, which shares the credit, queue, and
+`crates/edge/kernel/specs/interface/edge_session_contract.qnt`,
+`crates/edge/kernel/specs/interface/edge_frame_stream_contract.qnt`, and
+`crates/edge/kernel/specs/interface/edge_gateway_proxy_contract.qnt`, which shares the credit, queue, and
 deduplication rules:
 
 | `.qnt` | theorem |

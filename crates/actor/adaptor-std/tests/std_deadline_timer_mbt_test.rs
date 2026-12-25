@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Replays the named runs of `crates/actor/adaptor-std/specs/std_deadline_timer.qnt`
+//! Replays the named runs of `crates/actor/adaptor-std/specs/interface/std_deadline_timer_contract.qnt`
 //! from `std_deadline_timer_traces.json` (written by
 //! `python3 scripts/quint_run_fixtures.py std_deadline_timer`) on the real
 //! deadline timer of [`StdExecutionHost`] (#2176).

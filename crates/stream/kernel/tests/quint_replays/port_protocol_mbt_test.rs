@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Replays `crates/stream/kernel/specs/port_protocol.qnt` on `GraphInterpreter` (#1884).
+//! Replays `crates/stream/kernel/specs/interface/port_protocol_contract.qnt` on `GraphInterpreter` (#1884).
 //!
 //! An upstream and a downstream stage share one connection. Every step calls a stage operation
 //! through `StageContext` or lets `GraphInterpreter::execute` process one event, and the replay
@@ -49,7 +49,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::replay::{agreed_actions, assert_every_divergence, Divergence, LoggedDriver, SharedLog, SEED};
 
-const SPEC: &str = "specs/port_protocol.qnt";
+const SPEC: &str = "specs/interface/port_protocol_contract.qnt";
 const IN: InletId = InletId::new(0);
 const OUT: OutletId = OutletId::new(0);
 const UPSTREAM: usize = 0;

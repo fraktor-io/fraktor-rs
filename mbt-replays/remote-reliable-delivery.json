@@ -1,5 +1,5 @@
 {
-  "spec": "crates/remote/kernel/specs/remote_reliable_delivery.qnt",
+  "spec": "crates/remote/kernel/specs/interface/remote_reliable_delivery_contract.qnt",
   "source": "crates/remote/kernel/tests/remote_reliable_delivery_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-remote-kernel",

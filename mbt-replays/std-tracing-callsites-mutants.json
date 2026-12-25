@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/adaptor-std/specs/std_tracing_callsites.qnt",
+  "spec": "crates/actor/adaptor-std/specs/impl/std_tracing_callsites_impl.qnt",
   "source": "crates/actor/adaptor-std/src/tracing_callsites/runtime_callsite_mbt_test.rs",
   "layer": "io-adaptor",
   "target_crate": "fraktor-actor-adaptor-std",

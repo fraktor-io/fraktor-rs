@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Replays random traces of `specs/std_deadline_queue.qnt` on the real
+//! Replays random traces of `specs/interface/std_deadline_queue_contract.qnt` on the real
 //! [`DeadlineQueue`], with one millisecond for each of the model's instants
 //! (#2408).
 //!
@@ -37,7 +37,7 @@ use serde::Deserialize;
 
 use crate::deadline_queue::{DeadlineKey, DeadlineQueue, Sleep, Turn};
 
-const SPEC: &str = "specs/std_deadline_queue.qnt";
+const SPEC: &str = "specs/interface/std_deadline_queue_contract.qnt";
 const SEED: &str = "0x2408";
 const SAMPLES: usize = 200;
 const STEPS: usize = 14;

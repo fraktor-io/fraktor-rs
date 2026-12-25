@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Fixture for `crates/stream/kernel/specs/with_context_propagation.qnt` (#1893).
+"""Fixture for `crates/stream/kernel/specs/interface/with_context_propagation_contract.qnt` (#1893).
 
 `withContextCoreOpsTest` is replayed; the alsoTo / wireTap actions wait for a side sink
 graph (#1891).
@@ -17,7 +17,7 @@ def project(_field: str, value: object) -> object:
 
 
 FIXTURE = Fixture(
-    spec="crates/stream/kernel/specs/with_context_propagation.qnt",
+    spec="crates/stream/kernel/specs/interface/with_context_propagation_contract.qnt",
     out="crates/stream/kernel/tests/with_context_propagation_traces.json",
     runs=("withContextCoreOpsTest",),
     fields=(

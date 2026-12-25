@@ -1,7 +1,7 @@
 {
   "issue": 2065,
   "behavior": "EdgeGatewayProxy forwards cluster messages to the actors of one edge device under the device's credits, keeps a bounded queue of messages that cannot be sent yet (the device is away or has granted no credit), reports every message that a full queue loses, accepts a rebooted device, and repeats its acknowledgement without granting more.",
-  "spec": "crates/edge/kernel/specs/edge_gateway_proxy.qnt",
+  "spec": "crates/edge/kernel/specs/interface/edge_gateway_proxy_contract.qnt",
   "module": "edge_gateway_proxy",
   "run": "rebootedEdgeIsAcceptedTest",
   "replay": "edge-gateway-proxy",

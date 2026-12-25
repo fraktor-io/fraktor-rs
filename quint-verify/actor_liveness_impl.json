@@ -1,0 +1,9 @@
+{
+  "spec": "crates/actor/kernel/specs/impl/actor_liveness_impl.qnt",
+  "main": "actor_liveness",
+  "invariant": "invariant",
+  "max_steps": 20,
+  "timeout_sec": 90,
+  "full_max_steps": 30,
+  "full_timeout_sec": 600
+}

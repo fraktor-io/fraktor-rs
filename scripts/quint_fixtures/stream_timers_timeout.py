@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Fixture for `crates/stream/kernel/specs/stream_timers_timeout.qnt` (#1893).
+"""Fixture for `crates/stream/kernel/specs/interface/stream_timers_timeout_contract.qnt` (#1893).
 
 Only the timer generation run is replayed: the grouped-within, take-within and delay runs
 wait for those operators (stage 6C).
@@ -17,7 +17,7 @@ def project(_field: str, value: object) -> object:
 
 
 FIXTURE = Fixture(
-    spec="crates/stream/kernel/specs/stream_timers_timeout.qnt",
+    spec="crates/stream/kernel/specs/interface/stream_timers_timeout_contract.qnt",
     out="crates/stream/kernel/tests/stream_timers_timeout_traces.json",
     runs=("timerScheduleCancelDeliverTest",),
     fields=("timerGen", "activeGen", "timerActive", "pendingMsgGen", "onTimerCalls", "injectedKeepAliveCount"),

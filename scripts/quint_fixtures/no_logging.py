@@ -1,4 +1,4 @@
-"""The fixture of crates/actor/bundle/specs/no_logging.qnt (#1777).
+"""The fixture of crates/actor/bundle/specs/interface/no_logging_contract.qnt (#1777).
 
 The positive runs verify that NoLogging disables all log levels, emits zero
 events, performs zero formatting evaluations, and keeps MDC empty. Each mutant

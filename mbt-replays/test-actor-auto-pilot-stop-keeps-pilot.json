@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/testkit/specs/test_actor_auto_pilot.qnt",
+  "spec": "crates/actor/testkit/specs/interface/test_actor_auto_pilot_contract.qnt",
   "source": "crates/actor/testkit/tests/test_actor_auto_pilot_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-testkit",

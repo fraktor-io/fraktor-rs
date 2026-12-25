@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Model-based tests that replay `specs/watch_handle.qnt` traces against a
+//! Model-based tests that replay `specs/interface/watch_handle_contract.qnt` traces against a
 //! real [`WatchHandle`] via `quint-connect`.
 //!
 //! The replay plays the Coroner thread itself, one step per action, in the
@@ -51,7 +51,7 @@ use super::super::{super::report, WatchHandle};
 use crate::tests::{assert_rejected_as_named_with_start, run_mbt, Mutant};
 
 use std::thread;
-const SPEC: &str = "specs/watch_handle.qnt";
+const SPEC: &str = "specs/interface/watch_handle_contract.qnt";
 const SEED: &str = "0xc0";
 const SAMPLES: usize = 60;
 const STEPS: usize = 12;

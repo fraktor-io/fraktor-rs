@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Replays the named runs of `specs/actor_system_scope_termination.qnt`
+//! Replays the named runs of `specs/interface/actor_system_scope_termination_contract.qnt`
 //! (GAP-LC-004, #132) against real `ActorSystem` drop/scope-exit execution.
 
 use std::sync::atomic::{AtomicBool, Ordering};

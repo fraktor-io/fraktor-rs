@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/bundle/specs/logging_filter_marker.qnt",
+  "spec": "crates/actor/bundle/specs/interface/logging_filter_marker_contract.qnt",
   "source": "crates/actor/bundle/tests/logging_filter_marker_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor-kernel",

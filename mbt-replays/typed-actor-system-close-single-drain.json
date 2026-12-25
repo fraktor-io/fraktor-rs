@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/typed/specs/typed_actor_system_close.qnt",
+  "spec": "crates/actor/typed/specs/interface/typed_actor_system_close_contract.qnt",
   "source": "crates/actor/testkit-typed/tests/typed_actor_system_close_mbt_test.rs",
   "package": "fraktor-testkit-typed",
   "target": "typed_actor_system_close_mbt_test",

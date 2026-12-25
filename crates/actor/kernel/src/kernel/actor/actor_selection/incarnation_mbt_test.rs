@@ -83,7 +83,7 @@ use crate::kernel::{
 use crate::kernel::actor::supervision::ActorError;
 use core::result;
 use std::io;
-const SPEC: &str = "../../crates/actor/bundle/specs/selection_incarnation.qnt";
+const SPEC: &str = "../../crates/actor/bundle/specs/interface/selection_incarnation_contract.qnt";
 const SEED: &str = "0x1434";
 const SAMPLES: usize = 60;
 const STEPS: usize = 10;

@@ -1,4 +1,4 @@
-"""The fixture of crates/actor/typed/specs/typed_props_spawn.qnt (#1337).
+"""The fixture of crates/actor/typed/specs/interface/typed_props_spawn_contract.qnt (#1337).
 
 Integers as numbers, and each recorded spawn effect as
 `[kind, name, props, resolvedDispatcher]`.
@@ -25,7 +25,7 @@ def project(field: str, value: object) -> object:
 
 
 FIXTURE = Fixture(
-    spec="crates/actor/typed/specs/typed_props_spawn.qnt",
+    spec="crates/actor/typed/specs/interface/typed_props_spawn_contract.qnt",
     out="crates/actor/testkit-typed/tests/typed_props_spawn_traces.json",
     runs=("defaultAndOverridePropsTest", "interleavedMailboxAndDispatcherTest", "emptyPropsSpawnTest"),
     fields=("currentProps", "effects"),

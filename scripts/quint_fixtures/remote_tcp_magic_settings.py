@@ -6,7 +6,7 @@ from quint_fixtures import Fixture, Mutant
 BUILD = "action build = buildWith(true, true, true)"
 
 FIXTURE = Fixture(
-    spec="crates/remote/kernel/specs/remote_tcp_magic_settings.qnt",
+    spec="crates/remote/kernel/specs/interface/remote_tcp_magic_settings_contract.qnt",
     out="crates/remote/kernel/tests/remote_tcp_magic_settings_traces.json",
     runs=(
         "configurationOrderAndDuplicatesTest",

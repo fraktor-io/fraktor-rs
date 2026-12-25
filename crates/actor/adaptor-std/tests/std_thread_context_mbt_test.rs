@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Replays the named runs of `crates/actor/adaptor-std/specs/std_thread_context.qnt`
+//! Replays the named runs of `crates/actor/adaptor-std/specs/interface/std_thread_context_contract.qnt`
 //! from `std_thread_context_traces.json` (written by
 //! `python3 scripts/quint_run_fixtures.py std_thread_context`) on the real
 //! [`StdExecutionHost`], [`RandomIdGenerator`] and [`StdLockFactory`] (#2176).

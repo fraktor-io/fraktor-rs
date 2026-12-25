@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Fixture for `crates/stream/kernel/specs/io_tcp.qnt` (#708)."""
+"""Fixture for `crates/stream/kernel/specs/interface/io_tcp_contract.qnt` (#708)."""
 
 from quint_fixtures import Mutant, stream_fixture
 

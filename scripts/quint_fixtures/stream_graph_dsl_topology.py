@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Fixture for `crates/stream/kernel/specs/graph_dsl_topology.qnt` (#1891).
+"""Fixture for `crates/stream/kernel/specs/interface/graph_dsl_topology_contract.qnt` (#1891).
 
 The `SourceSink` subscription-timeout runs (`sourceSinkWarnThenSubscribeTest`,
 `sourceSinkCancelTimeoutTest`, `bugSourceSinkTimeoutAfterSubscribeTest`) need the sub-source
@@ -18,7 +18,7 @@ def project(_field: str, value: object) -> object:
 
 
 FIXTURE = Fixture(
-    spec="crates/stream/kernel/specs/graph_dsl_topology.qnt",
+    spec="crates/stream/kernel/specs/interface/graph_dsl_topology_contract.qnt",
     out="crates/stream/kernel/tests/graph_dsl_topology_traces.json",
     runs=("wireAndBuildPartialGraphTest", "autoAllocAndExhaustionRejectsTest", "duplicateWireAndPortOpsAttrRejectTest"),
     fields=("in0Wired", "in1Wired", "out0Wired", "out1Wired", "buildStatus", "portOpsAttrRejected"),

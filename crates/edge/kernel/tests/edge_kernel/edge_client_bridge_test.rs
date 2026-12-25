@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
-//! Behaviour of `EdgeClientBridge` that `specs/edge_session.qnt` leaves out.
+//! Behaviour of `EdgeClientBridge` that `specs/interface/edge_session_contract.qnt` leaves out.
 
 use fraktor_edge_domain::{offline::EdgeOfflinePolicy, session::EdgeSessionState, EdgeProfile};
 use fraktor_edge_kernel::{

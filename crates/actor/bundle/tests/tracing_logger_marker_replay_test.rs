@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-// Replays the run of crates/actor/bundle/specs/tracing_logger_marker.qnt
+// Replays the run of crates/actor/bundle/specs/interface/tracing_logger_marker_contract.qnt
 // (#1354) against `TracingLogger`: the same four events, logged in the same
 // order, must reach the `tracing` subscriber with the marker and the fields
 // the spec's `withMdc` gives (`Slf4jLogger.scala:137-152`). The mutant

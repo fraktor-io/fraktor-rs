@@ -2,7 +2,7 @@
 domain: with_context_propagation
 domain_code: SWC
 quint:
-  spec: crates/stream/kernel/specs/with_context_propagation.qnt
+  spec: crates/stream/kernel/specs/interface/with_context_propagation_contract.qnt
   invariant_root: invariant
   step_action: step
   model_internal:

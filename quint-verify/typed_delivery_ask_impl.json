@@ -1,0 +1,9 @@
+{
+  "spec": "crates/actor/typed/specs/impl/typed_delivery_ask_impl.qnt",
+  "main": "typed_delivery_ask",
+  "invariant": "invariant",
+  "max_steps": 10,
+  "timeout_sec": 48,
+  "full_max_steps": 14,
+  "full_timeout_sec": 600
+}

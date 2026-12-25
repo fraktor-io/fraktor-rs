@@ -86,7 +86,7 @@ use crate::kernel::{
 
 use core::mem;
 use std::io;
-const SPEC: &str = "../../crates/actor/bundle/specs/actor_event_bus_order.qnt";
+const SPEC: &str = "../../crates/actor/bundle/specs/interface/actor_event_bus_order_contract.qnt";
 const BUS_NAME: &str = "ActorEventBusOrderMbt.Bus";
 const SEED: &str = "0x1554";
 const SAMPLES: usize = 60;

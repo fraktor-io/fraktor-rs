@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/adaptor-std/specs/unix_shutdown_installer.qnt",
+  "spec": "crates/actor/adaptor-std/specs/impl/unix_shutdown_installer_impl.qnt",
   "source": "crates/actor/adaptor-std/src/shutdown_hooks/unix_shutdown_installer_mbt_test.rs",
   "layer": "io-adaptor",
   "target_crate": "fraktor-actor-adaptor-std",

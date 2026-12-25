@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/testkit/specs/explicitly_triggered_scheduler.qnt",
+  "spec": "crates/actor/testkit/specs/interface/explicitly_triggered_scheduler_contract.qnt",
   "source": "crates/actor/testkit/tests/explicitly_triggered_scheduler_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-testkit",

@@ -328,7 +328,7 @@ class DiffPathNegativeControlTest(unittest.TestCase):
 class SelectFormalTargetsTest(unittest.TestCase):
     def test_selects_changed_quint_and_lean_targets(self) -> None:
         q = select_formal_targets.select_quint_targets(
-            REPO_ROOT, {"crates/actor/testkit/specs/dead_letter_warning_subscription.qnt"}, run_all=False
+            REPO_ROOT, {"crates/actor/testkit/specs/interface/dead_letter_warning_subscription_contract.qnt"}, run_all=False
         )
         self.assertTrue(any(item["main"] == "dead_letter_warning_subscription" for item in q))
 

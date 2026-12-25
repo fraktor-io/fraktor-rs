@@ -1,5 +1,5 @@
 {
-  "spec": "crates/stream/bundle/specs/broadcast_hub_contract.qnt",
+  "spec": "crates/stream/bundle/specs/interface/broadcast_hub_contract.qnt",
   "main": "broadcast_hub_contract",
   "invariant": "invariant",
   "max_steps": 2,

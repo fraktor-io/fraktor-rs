@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/bundle/specs/restart_pending_child.qnt",
+  "spec": "crates/actor/kernel/specs/impl/restart_pending_child_impl.qnt",
   "source": "crates/actor/kernel/src/kernel/executor/stage4a/restart_pending_child_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor-kernel",

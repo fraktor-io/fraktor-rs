@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Replays the named runs of `crates/actor/adaptor-std/specs/std_raw_lock.qnt`
+//! Replays the named runs of `crates/actor/adaptor-std/specs/impl/std_raw_lock_impl.qnt`
 //! from `tests/std_raw_lock_traces.json` (written by
 //! `python3 scripts/quint_run_fixtures.py std_raw_lock`) on the real lock
 //! (#2325).
@@ -441,7 +441,7 @@ fn replay(name: &str, way_in: WayIn) -> Result<Vec<usize>, Diverged> {
 // `Waking` while thread 2 is still `PreSleep` (its swap done, its `wait` not
 // yet entered), and the real lock runs from the swap into `wait` with no place
 // to stop. `quint test` checks the run and Apalache the invariant
-// (`quint-verify/std_raw_lock.json`).
+// (`quint-verify/std_raw_lock_impl.json`).
 #[test]
 fn std_raw_lock_replays_positive_runs() {
   for way_in in EACH_WAY_IN {

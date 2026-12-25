@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/bundle/specs/detached_future.qnt",
+  "spec": "crates/actor/kernel/specs/impl/detached_future_impl.qnt",
   "source": "crates/actor/kernel/src/kernel/pattern/detached/detached_future_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor-kernel",

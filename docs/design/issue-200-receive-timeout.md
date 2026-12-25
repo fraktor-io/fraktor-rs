@@ -295,14 +295,14 @@ pub fn is_not_influence_receive_timeout(&self, message: &Message) -> bool;
 
 判断：書く。理由は、本件には状態遷移があり、3状態（なし／張ってある／発火済み）と、影響する／しないメッセージの処理・再設定・停止・再起動の組み合わせの中で、発火1回につき1件であることと、積んだ `ReceiveTimeout` の確実な配送（I1・I2・I4）を守ることが正しさの中心にあるためである（独立再レビュー R2。初版の「古い期限の発火を世代で抑えることが中心」という理由は H2 で原典の振る舞いと違うことが分かり、撤回した）。これは #181 の設計が FSM のタイマで Quint を書いた理由（取り消しと置き換えの誤りを固定テストが狭くしか見ない）と同じであり、#234 の設計も mailbox の予約で同じ判断をしている。逆に、状態遷移の無い移植（#185 の DurationSpec）では Quint を書かない判断が前例であり、本件はその場合に当たらない。
 
-- 置き場所は `crates/actor/bundle/specs/receive_timeout.qnt` と `crates/actor/bundle/specs/receive_timeout_test.qnt` とする（独立レビュー M5）。`scripts/quint-check-specs.sh` は `crates/*/specs/*.qnt` だけを読むため、`docs/design/specs/` では CI の検査の対象にならない。前例は状態遷移の `fsm_transition.qnt` と `mailbox_scheduling.qnt`（どちらも `crates/actor/bundle/specs/`）である。
+- 置き場所は `crates/actor/kernel/specs/impl/receive_timeout_impl.qnt` と `crates/actor/bundle/specs/receive_timeout_test.qnt` とする（独立レビュー M5）。`scripts/quint-check-specs.sh` は `crates/*/specs/*.qnt` だけを読むため、`docs/design/specs/` では CI の検査の対象にならない。前例は状態遷移の `fsm_transition.qnt` と `mailbox_scheduling.qnt`（どちらも `crates/actor/bundle/specs/`）である。
 - 状態は、設定（`Undefined`、`Infinite`、`Finite` の区別だけを持ち、期間の値は持たない）、期限の有無、**発火済み（未処理）の印**、**キューに入った `ReceiveTimeout` の件数（整数）と配送済みの件数**、セルの生死（運転中、停止済み）、再起動の有無である（H2、独立再レビュー R2）。件数を真偽ではなく整数にするのは、二重の配送と「発火で期限を消さない場合に2件以上積まれる」負の対照を表すためである。
 - 遷移は、設定する、影響するメッセージを処理する、影響しないメッセージを処理する、期限が来る、**キューに入った `ReceiveTimeout` を処理する（影響するメッセージとして消費し、配送済みの件数に数える）**、停止する、再起動する、の7つである。期限が来る手と処理の手は分ける（割り込みを置くためであり、#181 の「発行と受信を分ける」と同じ作りである）。`ReceiveTimeout` を処理する手を独立させるのは、I1 の「積まれたものは必ず届く」と「受信時に捨てる負の対照」を表すためである。
 - 不変条件は I1（有限のときだけ積まれ、積まれたものは必ず届く）、I2（影響しない処理では期限が動かない）、I4（発火1回につき1件）に対応するものを置く。#1802 と #1803 で、I2 の残りの半分（影響する処理の後は有限なら張り直す）と I3（設定を変えた処理の後は、有限なら張り直し、それ以外なら取り消す）を足し、それぞれを破る負の対照を置いた。
 - 負の対照として、受信の時点で積んだ `ReceiveTimeout` を捨てるものと、発火で期限を消さないものと、影響しないメッセージで期限を取り消すものを置き、それぞれ狙った不変条件が落ちることを確かめる（H2）。
 - モデルにしないものは、実時間そのもの（期限は「来たかどうか」の真偽で表す）と、期間の算術（PBT と単体テストの範囲）である。
 
-テストの担当が変えた点：Quint は `crates/actor/bundle/specs/receive_timeout.qnt` の1ファイルにし、`invariant` と、名前が Test で終わる run（負の対照を含む）を同じファイルに置いた。理由：`scripts/quint-check-specs.sh` はファイルごとに `invariant` を求め、前例の `fsm_transition.qnt` も1ファイルであるためである（運用判断、2026-11-27）。
+テストの担当が変えた点：Quint は `crates/actor/kernel/specs/impl/receive_timeout_impl.qnt` の1ファイルにし、`invariant` と、名前が Test で終わる run（負の対照を含む）を同じファイルに置いた。理由：`scripts/quint-check-specs.sh` はファイルごとに `invariant` を求め、前例の `fsm_transition.qnt` も1ファイルであるためである（運用判断、2026-11-27）。
 
 テストの担当が変えた点：I4 の不変条件は、発火と張り直しの累計の比較（`fires <= epoch`）をやめ、今の期限の発火の数（`firesThisEpoch`、張り直しで0に戻る）が1以下である形にし、張り直してから今の期限が二度発火する負の対照 `bugFiresTheCurrentDeadlineTwiceTest` を足した。理由：累計の比較では、一度も発火しなかった期限の分だけ、別の期限の二重発火が隠れるためである（PR #283 の Devin の指摘）。
 
@@ -350,7 +350,7 @@ pub fn is_not_influence_receive_timeout(&self, message: &Message) -> bool;
 
 1. 実装は #252 のマージの後とする。Claude Opus の担当が、`crates/actor/bundle/tests/receive_timeout_spec.rs` に §1 の14件を書き、台帳の対象ノードを red（15/14/14 の見込み）にして、失敗を確認する（red）。ケース1は kernel の公開型 `Identify` と、`test-support` の下の分類の口 `ActorSystem::is_not_influence_receive_timeout` を使う（§3）。ケース7は std のスレッドで送り続ける形で書く（§1 の注2）。
 2. 本書の担当が、§3 の本体だけを実装してテストを通す（green）。テストが誤りだと思った場合は、テストを書き換えず、triage への差し戻しとして報告する。
-3. §6 の PBT（単体テストと、公開の時計を使う `tests/` の2か所）と、§7 の Quint（`crates/actor/bundle/specs/receive_timeout.qnt` と `receive_timeout_test.qnt`）を足す。
+3. §6 の PBT（単体テストと、公開の時計を使う `tests/` の2か所）と、§7 の Quint（`crates/actor/kernel/specs/impl/receive_timeout_impl.qnt` と `receive_timeout_test.qnt`）を足す。
 4. 台帳の対象ノードを §10 の確定どおり（red、15/14/14）に更新し、`docs/baseline/v2.0.0-undocumented-nodes.tsv` を作り直す。
 5. CI と同じ検査を流す。`cargo fmt --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo test --workspace`、台帳の Python テスト（`ledger/tools`）、Quint の検査である。あわせて、`test-support` を無効にした状態の検査 `cargo clippy -p fraktor-actor --lib -- -D warnings` も流し、分類の口が通常のビルドに漏れていないことを確かめる（独立再レビュー R3）。必須のチェックが1つでも落ちたら、ほかの完了を待たずに直す。
 6. PR をドラフトから外し、マージできる状態にする。マージはしない。ボットの指摘とトップレベルのコメントには、それぞれ直した／別件／採らないと理由を書いて返信し、スレッドを解決する。
@@ -377,7 +377,7 @@ pub fn is_not_influence_receive_timeout(&self, message: &Message) -> bool;
 | M2 | 中 | 直す | テストの中の最小の型では組み込みの判定が働かずケース1が弱まる。kernel の公開型 `Identify` を足し、自動受信は後追いの issue に分けることを §3 に書いた |
 | M3 | 中 | 直す | `ActorContext` はセルに触れない。状態を `stack` と同じく文脈に貸す形にし、文脈を作る4か所（deliver、create、pre_restart、restart）の表を §3 に書いた（その後、独立再レビュー R4 で段3の実装に照らして6か所へ更新した） |
 | M4 | 中 | 直す | `ManualScheduler` は実行器の `Clock` とつながっておらず、誤った実装でもケース7が通る写し方がありうる。std のスレッドで100ミリ秒ごとに送り続け、latch が開いたら止める形に §1 の注2 を書き直した |
-| M5 | 中 | 直す | `docs/design/specs/` は CI の Quint 検査の対象外である。置き場所を `crates/actor/bundle/specs/receive_timeout.qnt` に §7 で直した |
+| M5 | 中 | 直す | `docs/design/specs/` は CI の Quint 検査の対象外である。置き場所を `crates/actor/kernel/specs/impl/receive_timeout_impl.qnt` に §7 で直した |
 | M6 | 中 | 直す | 状態は `pub(crate)` で `tests/` から見えない。PBT を単体テストと、公開の `set_clock` を使う `tests/` に分け、参照モデルとの完全一致の形に §6 を書き直した。P3 は H2 に合わせて置き換えた |
 | M7 | 中 | 直す | 「#181 と同じ線」は事実と違う。#181 は kernel が時間を数えず、本書は実行器が `Clock` を読む。違いと理由（本番の機能なので testkit に頼れない）を §3 と §11 に書き、問いの言い直しを §13-3 に置いた。表は重ねていない点は維持した |
 | L1 | 低 | 直す | `TimingTest` のタグは12件であり、ケース1、14、15には無い。§1 を数え直して直した |

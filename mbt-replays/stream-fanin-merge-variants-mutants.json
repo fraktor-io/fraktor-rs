@@ -1,5 +1,5 @@
 {
-  "spec": "crates/stream/kernel/specs/fanin_merge_variants.qnt",
+  "spec": "crates/stream/kernel/specs/interface/fanin_merge_variants_contract.qnt",
   "source": "crates/stream/kernel/tests/fanin_merge_variants_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-stream-kernel",

@@ -20,7 +20,7 @@
 
 ## 検証
 
-`crates/actor/testkit/specs/test_probe_poison_pill.qnt` は原典だけから書いた最小の仕様である。`tests/test_probe_poison_pill_mbt_test.rs` がその run を本物の 2 つの probe で再生する。負の対照は、`PoisonPill` を受信キューに積んで probe を動かしたままにする変異（修正前の振る舞い）で、再生は最初の `PoisonPill` の段で退ける。
+`crates/actor/testkit/specs/interface/test_probe_poison_pill_contract.qnt` は原典だけから書いた最小の仕様である。`tests/test_probe_poison_pill_mbt_test.rs` がその run を本物の 2 つの probe で再生する。負の対照は、`PoisonPill` を受信キューに積んで probe を動かしたままにする変異（修正前の振る舞い）で、再生は最初の `PoisonPill` の段で退ける。
 
 仕様の中では、修正前の振る舞いを `sendPoisonPillBugQueuesPill` として持つ。`step` には入れない。run `bugPillIsAMessageTest` はこれで `PoisonPill` を受信キューに積み、`pillNeverQueued` と `stoppedByTheFirstPill` が破れて `invariant` が成り立たないことを `quint test` で示す（#1190）。
 

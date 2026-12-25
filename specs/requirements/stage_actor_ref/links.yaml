@@ -2,7 +2,7 @@
 domain: stage_actor_ref
 domain_code: SSA
 quint:
-  spec: crates/stream/kernel/specs/stage_actor_ref.qnt
+  spec: crates/stream/kernel/specs/interface/stage_actor_ref_contract.qnt
   invariant_root: invariant
   step_action: step
   model_internal:

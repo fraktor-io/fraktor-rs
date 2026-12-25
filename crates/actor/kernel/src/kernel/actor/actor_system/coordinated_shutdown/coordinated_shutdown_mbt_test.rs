@@ -371,7 +371,7 @@ impl Driver for ShutdownDriver {
 fn coordinated_shutdown_tasks_matches_quint_spec() {
   run_mbt(
     "coordinated_shutdown_tasks_matches_quint_spec",
-    "../../crates/actor/bundle/specs/coordinated_shutdown_tasks.qnt",
+    "../../crates/actor/bundle/specs/interface/coordinated_shutdown_tasks_contract.qnt",
     None,
     "0x727",
     1_000,

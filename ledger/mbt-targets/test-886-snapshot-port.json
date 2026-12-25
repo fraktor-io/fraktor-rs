@@ -1,7 +1,7 @@
 {
   "issue": 886,
   "behavior": "Snapshot store dispatch distinguishes a missing snapshot from a failed load and preserves selection and deletion bounds.",
-  "spec": "crates/persistence/port/specs/persistence_snapshot_port.qnt",
+  "spec": "crates/persistence/port/specs/interface/persistence_snapshot_port_contract.qnt",
   "module": "persistence_snapshot_port",
   "run": "failureTest",
   "replay": "persistence-snapshot-port",

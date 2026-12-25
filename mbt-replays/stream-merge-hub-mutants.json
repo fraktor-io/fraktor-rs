@@ -1,5 +1,5 @@
 {
-  "spec": "crates/stream/bundle/specs/merge_hub_internals.qnt",
+  "spec": "crates/stream/kernel/specs/impl/merge_hub_internals_impl.qnt",
   "source": "crates/stream/kernel/tests/quint_replays/merge_hub_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-stream-kernel",

@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Replays `specs/runnable.qnt` on the two pools of this crate, with negative
+//! Replays `specs/interface/runnable_contract.qnt` on the two pools of this crate, with negative
 //! controls that name the action and the field in which each broken model
 //! differs (#2480).
 //!
@@ -55,7 +55,7 @@ use serde::{de::DeserializeOwned, Deserialize};
 mod test_support;
 use test_support::dilated;
 
-const SPEC: &str = "specs/runnable.qnt";
+const SPEC: &str = "specs/interface/runnable_contract.qnt";
 /// How long the thread of a pool gets to finish a task.
 const LIMIT: Duration = Duration::from_secs(5);
 

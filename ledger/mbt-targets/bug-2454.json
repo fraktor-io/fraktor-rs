@@ -1,7 +1,7 @@
 {
   "issue": 2454,
   "behavior": "ActorEventBus を使うスレッドと、購読者が止まるスレッドが購読の表を同時に変えても、どちらも panic せず、両方の変更が残る。表は書き換えない状態 1 つで、差し替えに競り負けた側は新しい状態から計算し直す（Pekko の ManagedActorClassification の associate・dissociate と同じ）。止まった購読者は表に残らず、終了のログは 1 回だけ出て、終了を知らされた後の publish はその購読者に送らない",
-  "spec": "crates/actor/bundle/specs/actor_event_bus_swap.qnt",
+  "spec": "crates/actor/kernel/specs/impl/actor_event_bus_swap_impl.qnt",
   "module": "actor_event_bus_swap",
   "run": "aStopAndASubscribeBothTakeEffectTest",
   "replay": "actor-event-bus-swap"

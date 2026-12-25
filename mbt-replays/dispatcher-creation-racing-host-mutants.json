@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/bundle/specs/dispatcher_creation.qnt",
+  "spec": "crates/actor/kernel/specs/impl/dispatcher_creation_impl.qnt",
   "source": "tools/no-std-reentry-verify/tests/dispatcher_creation_racing_mbt.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor-kernel",

@@ -4,7 +4,7 @@ import DeploySetting.Spec
 /-! Proofs about `DeploySetting::{with_fallback, given_or, name}`
 (`crates/actor/kernel-domain/src/actor/deploy_setting.rs`, #1358), the rule each member of
 `Deploy.withFallback` and each key of `DeploymentSection::with_fallback` goes through, against the
-Spec translated from `crates/actor/bundle/specs/deploy_fallback.qnt`:
+Spec translated from `crates/actor/bundle/specs/interface/deploy_fallback_contract.qnt`:
 
 | `deploy_fallback.qnt`                                     | theorem                                      |
 |-----------------------------------------------------------|----------------------------------------------|

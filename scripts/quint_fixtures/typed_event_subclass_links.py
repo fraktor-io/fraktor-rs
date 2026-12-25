@@ -1,4 +1,4 @@
-"""The fixture of crates/actor/typed/specs/typed_event_subclass_links.qnt (#431)."""
+"""The fixture of crates/actor/typed/specs/interface/typed_event_subclass_links_contract.qnt (#431)."""
 
 from __future__ import annotations
 
@@ -21,7 +21,7 @@ def project(field: str, value: object) -> object:
 
 
 FIXTURE = Fixture(
-    spec="crates/actor/typed/specs/typed_event_subclass_links.qnt",
+    spec="crates/actor/typed/specs/interface/typed_event_subclass_links_contract.qnt",
     out="crates/actor/typed-domain/tests/typed_event_subclass_links_traces.json",
     runs=(
         "declareChainTest",

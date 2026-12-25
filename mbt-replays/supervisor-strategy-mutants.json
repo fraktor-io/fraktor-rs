@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/bundle/specs/supervisor_strategy.qnt",
+  "spec": "crates/actor/bundle/specs/interface/supervisor_strategy_contract.qnt",
   "source": "crates/actor/bundle/tests/supervisor_strategy_mbt_test.rs",
   "package": "fraktor-actor",
   "target": "supervisor_strategy_mbt_test",

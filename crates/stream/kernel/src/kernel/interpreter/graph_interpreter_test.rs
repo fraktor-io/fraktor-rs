@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! 1:1 MBT replay of `crates/stream/kernel/specs/actor_ref_backpressure_source.qnt`
+//! 1:1 MBT replay of `crates/stream/kernel/specs/interface/actor_ref_backpressure_source_contract.qnt`
 //! against `ActorRefBackpressureSource` on `GraphInterpreter` (#1898).
 //!
 //! The eager stage actor delivers each message through its own async input; `popMailbox` marks

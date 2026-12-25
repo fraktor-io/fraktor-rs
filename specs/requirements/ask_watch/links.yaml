@@ -2,7 +2,7 @@
 domain: ask_watch
 domain_code: SAW
 quint:
-  spec: crates/stream/kernel/specs/ask_watch.qnt
+  spec: crates/stream/kernel/specs/interface/ask_watch_contract.qnt
   invariant_root: invariant
   step_action: step
   model_internal:

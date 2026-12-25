@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/typed/specs/typed_delivery_ask.qnt",
+  "spec": "crates/actor/typed/specs/impl/typed_delivery_ask_impl.qnt",
   "source": "crates/actor/testkit-typed/tests/reliable_delivery_ask_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor-typed",

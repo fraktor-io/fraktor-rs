@@ -1,0 +1,9 @@
+{
+  "spec": "crates/actor/kernel/specs/impl/scheduler_catch_up_impl.qnt",
+  "main": "scheduler_catch_up",
+  "invariant": "invariant",
+  "max_steps": 5,
+  "timeout_sec": 60,
+  "full_max_steps": 6,
+  "full_timeout_sec": 120
+}

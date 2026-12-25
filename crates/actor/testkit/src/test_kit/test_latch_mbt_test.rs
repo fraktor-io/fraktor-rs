@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Model-based tests that replay `specs/test_latch.qnt` traces against a real
+//! Model-based tests that replay `specs/interface/test_latch_contract.qnt` traces against a real
 //! [`TestLatch`] via `quint-connect`.
 //!
 //! `init` makes a latch with the picked count; `countDown`, `openLatch`, and
@@ -44,7 +44,7 @@ use crate::{
 };
 
 use std::io;
-const SPEC: &str = "specs/test_latch.qnt";
+const SPEC: &str = "specs/interface/test_latch_contract.qnt";
 const SEED: &str = "0x1a7c";
 const SAMPLES: usize = 60;
 const STEPS: usize = 20;

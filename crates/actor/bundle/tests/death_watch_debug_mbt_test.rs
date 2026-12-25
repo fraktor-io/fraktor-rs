@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Replays the named runs of `specs/death_watch_debug.qnt` on an actor system.
+//! Replays the named runs of `specs/interface/death_watch_debug_contract.qnt` on an actor system.
 
 use std::sync::{Arc, Mutex};
 

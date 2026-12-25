@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Replays the walks of `specs/thread_names.qnt` on real actor systems (#2399).
+//! Replays the walks of `specs/interface/thread_names_contract.qnt` on real actor systems (#2399).
 //!
 //! The platform of each system stands between the factory of the system and the
 //! threads of the standard library. It holds a request until the walk decides it,
@@ -74,7 +74,7 @@ use quint_connect::{
 use serde::Deserialize;
 use support::{pick, Board, Compared, Place, Seen, SpawnerBoundary, Trail};
 
-const SPEC: &str = "specs/thread_names.qnt";
+const SPEC: &str = "specs/interface/thread_names_contract.qnt";
 const SEED: &str = "0x2399";
 const STEPS: usize = 30;
 

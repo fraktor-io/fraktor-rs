@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Replays the supervision checkpoints of `specs/supervisor_failure_suspend.qnt`.
+//! Replays the supervision checkpoints of `specs/interface/supervisor_failure_suspend_contract.qnt`.
 
 use core::sync::atomic::Ordering;
 use core::time::Duration;

@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/adaptor-std/specs/runnable.qnt",
+  "spec": "crates/actor/adaptor-std/specs/interface/runnable_contract.qnt",
   "source": "crates/actor/adaptor-std/tests/runnable_mbt_test.rs",
   "layer": "io-adaptor",
   "target_crate": "fraktor-actor-adaptor-std",

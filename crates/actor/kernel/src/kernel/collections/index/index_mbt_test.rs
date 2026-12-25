@@ -42,7 +42,7 @@ use alloc::vec::Vec;
 use core::time::Duration;
 use std::io;
 use std::thread;
-const SPEC: &str = "../../crates/actor/bundle/specs/index_reentry.qnt";
+const SPEC: &str = "../../crates/actor/kernel/specs/impl/index_reentry_impl.qnt";
 const ACK_TIMEOUT: Duration = Duration::from_secs(5);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]

@@ -1,0 +1,9 @@
+{
+  "spec": "crates/actor/bundle/specs/interface/primitive_serializer_bounds_and_null_contract.qnt",
+  "main": "primitive_serializer_bounds_and_null",
+  "invariant": "invariant",
+  "max_steps": 2,
+  "timeout_sec": 30,
+  "full_max_steps": 3,
+  "full_timeout_sec": 60
+}

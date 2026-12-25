@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! 1:1 replay of `crates/stream/kernel/specs/connection_snapshot.qnt`
+//! 1:1 replay of `crates/stream/kernel/specs/interface/connection_snapshot_contract.qnt`
 //! against `GraphInterpreter::to_snapshot`. Each spec action is one call of
 //! the port API on a two-stage interpreter, and after each the test compares
 //! the port phase, both closed sides, and the `ConnectionSnapshotState` the

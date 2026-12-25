@@ -22,7 +22,7 @@
 
 ## 検証
 
-`crates/actor/testkit/specs/test_actor_auto_receive.qnt` は原典だけから書いた最小の仕様である。`tests/test_actor_auto_receive_mbt_test.rs` が、その run を本物の 2 つの probe で再生する。観測する側の probe が、送り、watch し、dead letters を購読する。負の対照は修正前の振る舞いの 3 つの変異で、どれも再生が退ける。止まったときに処理していたメッセージは、`src/test_kit/test_probe_test.rs` の `a_message_in_hand_when_the_probe_stops_goes_to_dead_letters` で確かめる。系を別のスレッドが駆動している間に送った `Identify`・`Kill` は、同じファイルの `an_identify_from_another_thread_while_the_system_runs_is_answered` と `a_kill_from_another_thread_while_the_system_runs_stops_the_probe` で確かめる。どの試験も、#1192 の最初の形（自分の ref をパスで引き直し、処理中のメッセージを受信キューに残す）では落ちる。
+`crates/actor/testkit/specs/interface/test_actor_auto_receive_contract.qnt` は原典だけから書いた最小の仕様である。`tests/test_actor_auto_receive_mbt_test.rs` が、その run を本物の 2 つの probe で再生する。観測する側の probe が、送り、watch し、dead letters を購読する。負の対照は修正前の振る舞いの 3 つの変異で、どれも再生が退ける。止まったときに処理していたメッセージは、`src/test_kit/test_probe_test.rs` の `a_message_in_hand_when_the_probe_stops_goes_to_dead_letters` で確かめる。系を別のスレッドが駆動している間に送った `Identify`・`Kill` は、同じファイルの `an_identify_from_another_thread_while_the_system_runs_is_answered` と `a_kill_from_another_thread_while_the_system_runs_stops_the_probe` で確かめる。どの試験も、#1192 の最初の形（自分の ref をパスで引き直し、処理中のメッセージを受信キューに残す）では落ちる。
 
 - `identify_is_a_message`：`Identify` が受信キューに入り、答えが返らない。最初の `sendIdentify` の段で退ける。
 - `kill_is_a_message`：`Kill` が受信キューに入り、target が動き続ける。`sendKill` の段で退ける。

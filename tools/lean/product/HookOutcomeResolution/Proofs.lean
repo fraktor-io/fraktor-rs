@@ -5,7 +5,7 @@ in `crates/actor/kernel-domain/src/supervision/hook_outcome_resolution.rs`
 (#2193, PR 1 of #2191).
 
 Source of specification (Quint master):
-`crates/actor/bundle/specs/actor_error_supervision.qnt`:
+`crates/actor/kernel/specs/impl/actor_error_supervision_impl.qnt`:
 * `resolveOutcome(caughtPanic, returnedError, hasDeathPact)`:
   - `caughtPanic = true` → `DeathPact` if `hasDeathPact`, else `Panic`.
   - `caughtPanic = false ∧ returnedError = true` → `DeathPact` if `hasDeathPact`, else `ActorError`.

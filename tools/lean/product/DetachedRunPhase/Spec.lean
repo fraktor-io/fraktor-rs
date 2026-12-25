@@ -1,6 +1,6 @@
 /-
 Pure phase transitions of a detached future run, translated from the Quint model
-`crates/actor/bundle/specs/detached_future.qnt` (#2587, #2684), which is checked by
+`crates/actor/kernel/specs/impl/detached_future_impl.qnt` (#2587, #2684), which is checked by
 Quint Verify and replayed against the Rust code by
 `crates/actor/kernel/src/kernel/pattern/detached/detached_future_mbt_test.rs`.
 The model cites Pekko v2.0.0:

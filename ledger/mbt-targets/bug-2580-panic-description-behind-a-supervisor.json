@@ -1,7 +1,7 @@
 {
   "issue": 2580,
   "behavior": "A panic that a supervisor of another failure type lets through, or that an unstashed message raises, reaches the parent with the text and the type it has without them (Pekko v2.0.0 Supervision.scala:148-151,166-170, ActorAdapter.scala:94-100,156-166,236-261,272-277).",
-  "spec": "crates/actor/testkit-typed/specs/failure_description.qnt",
+  "spec": "crates/actor/testkit-typed/specs/interface/failure_description_contract.qnt",
   "module": "failure_description",
   "run": "bugSupervisorHidesPanicTest",
   "replay": "failure-description",

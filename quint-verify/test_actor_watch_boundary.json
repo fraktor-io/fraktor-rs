@@ -1,0 +1,9 @@
+{
+  "spec": "crates/actor/testkit/specs/boundary/test_actor_watch_boundary.qnt",
+  "main": "test_actor_watch",
+  "invariant": "invariant",
+  "max_steps": 4,
+  "timeout_sec": 60,
+  "full_max_steps": 6,
+  "full_timeout_sec": 600
+}

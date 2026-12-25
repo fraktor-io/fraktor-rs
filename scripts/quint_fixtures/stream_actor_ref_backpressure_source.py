@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Fixture for `crates/stream/kernel/specs/actor_ref_backpressure_source.qnt` (Source.actorRefWithBackpressure, #1898)."""
+"""Fixture for `crates/stream/kernel/specs/interface/actor_ref_backpressure_source_contract.qnt` (Source.actorRefWithBackpressure, #1898)."""
 
 from __future__ import annotations
 

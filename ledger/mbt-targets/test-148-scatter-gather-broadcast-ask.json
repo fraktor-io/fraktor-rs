@@ -1,7 +1,7 @@
 {
   "issue": 148,
   "behavior": "ScatterGatherFirstCompleted group with a stopped routee receives a Broadcast ask and returns the surviving routee's reply (ScatterGatherFirstCompletedSpec.scala: return response, even if one of the actors has stopped)",
-  "spec": "crates/actor/bundle/specs/router_delivery_paths.qnt",
+  "spec": "crates/actor/bundle/specs/interface/router_delivery_paths_contract.qnt",
   "module": "router_delivery_paths",
   "run": "scatterGatherBroadcastAskSurvivingTest",
   "replay": "router-delivery-paths",

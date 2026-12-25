@@ -1,12 +1,12 @@
 # SPDX-License-Identifier: Apache-2.0
-"""The fixture of crates/actor/typed/specs/typed_extensions.qnt (#431)."""
+"""The fixture of crates/actor/typed/specs/interface/typed_extensions_contract.qnt (#431)."""
 
 from __future__ import annotations
 
 from quint_fixtures import Fixture, Mutant
 
 FIXTURE = Fixture(
-    spec="crates/actor/typed/specs/typed_extensions.qnt",
+    spec="crates/actor/typed/specs/interface/typed_extensions_contract.qnt",
     out="crates/actor/testkit-typed/tests/typed_extensions_traces.json",
     runs=("idempotentRegisterTest", "overrideSetupTest", "failedCreationNoRetryTest", "startupMissingTest"),
     fields=("status", "createCount", "source", "startupFailed", "lastOutcome"),

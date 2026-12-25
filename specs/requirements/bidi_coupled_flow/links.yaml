@@ -2,7 +2,7 @@
 domain: bidi_coupled_flow
 domain_code: BCF
 quint:
-  spec: crates/stream/kernel/specs/bidi_coupled_flow.qnt
+  spec: crates/stream/kernel/specs/interface/bidi_coupled_flow_contract.qnt
   invariant_root: invariant
   step_action: step
   model_internal:

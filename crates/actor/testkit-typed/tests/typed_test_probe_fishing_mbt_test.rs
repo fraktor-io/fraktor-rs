@@ -15,7 +15,7 @@
 // This file has been modified from the Apache Pekko original.
 
 //! Replays the runs of
-//! `crates/actor/testkit-typed/specs/typed_test_probe_fishing.qnt` on a
+//! `crates/actor/testkit-typed/specs/interface/typed_test_probe_fishing_contract.qnt` on a
 //! real `TestProbe` (#2297). An `enter` step runs `within` and replays the
 //! next steps inside its block, up to the `leave` or `failInside` that ends
 //! it; `failInside` panics in the block. A `send` step tells the probe a

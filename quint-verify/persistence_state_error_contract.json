@@ -1,0 +1,9 @@
+{
+  "spec": "crates/persistence/port/specs/interface/persistence_state_error_contract.qnt",
+  "main": "persistence_state_error",
+  "invariant": "invariant",
+  "max_steps": 4,
+  "timeout_sec": 45,
+  "full_max_steps": 5,
+  "full_timeout_sec": 48
+}

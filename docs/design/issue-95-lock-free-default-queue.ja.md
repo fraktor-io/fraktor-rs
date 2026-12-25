@@ -138,7 +138,7 @@
 
 | 内容 | 場所 |
 |:---|:---|
-| キューのモデル。止まった送信者と使い回したアドレスを含めて、順序、封筒を失わないこと、閉じたままになることを確かめる。封筒があるかどうかを見る手順は、コードと同じく 2 手である。「無い」と答えるのは、見ている間にキューが空だった時がある場合だけである。負の対照は 7 つ | `crates/actor/bundle/specs/unbounded_queue.qnt` |
+| キューのモデル。止まった送信者と使い回したアドレスを含めて、順序、封筒を失わないこと、閉じたままになることを確かめる。封筒があるかどうかを見る手順は、コードと同じく 2 手である。「無い」と答えるのは、見ている間にキューが空だった時がある場合だけである。負の対照は 7 つ | `crates/actor/kernel/specs/impl/unbounded_queue_impl.qnt` |
 | それを囲むメールボックスのモデル。閉じる間の送信、ドレイン、状態を見てからメッセージを取る実行、実行の終わりの予約、後から作られたキュー。負の対照は 8 つ | `crates/actor/bundle/specs/mailbox_closing_queue.qnt` |
 | ガーディアンが作ったばかりのキューへ移す手順のモデル。手順の間に、送信と、閉じる処理の各段が入る。負の対照は 4 つ | `crates/actor/bundle/specs/unstarted_queue.qnt` |
 | 3 つのモデルを、本物のキューと本物のメールボックスで再生する試験 | `unbounded_queue_mbt_test.rs`、`mailbox_closing_queue_mbt_test.rs`、`unstarted_queue_mbt_test.rs` |

@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-// Replays the runs of crates/actor/testkit-typed/specs/logging_test_kit.qnt
+// Replays the runs of crates/actor/testkit-typed/specs/interface/logging_test_kit_contract.qnt
 // on the real LoggingTestKit (#1395). An `arm` step runs `expect` and replays
 // the next steps inside its block, up to the `finish` that ends it; a
 // `publish` step publishes an info event whose source names the logger. An

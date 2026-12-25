@@ -545,7 +545,7 @@ git grep -nE "Flow::from_function|GraphDsl::new|create_logic|io_result\(" -- exa
 | `runIsolationSharedSlots` | `invariant` | `[violation]`、3 段目 | 3.7 秒（13 秒） |
 | `runIsolationFixedEnv` | `registeredInOwnEnv` | `[violation]`、1 段目（`noCrossRun` だけなら `quint run` で `[ok]`。狙った不変条件だけで破れる） | 3.5 秒（18 秒） |
 
-どれも 48 秒の目安に収まる。段 2 では、この 3 つを `crates/stream/kernel/specs/blueprint_reuse_values.qnt` に置き、`quint-verify/` の段数を full の段数のまま測り直す。
+どれも 48 秒の目安に収まる。段 2 では、この 3 つを `crates/stream/kernel/specs/interface/blueprint_reuse_values_contract.qnt` に置き、`quint-verify/` の段数を full の段数のまま測り直す。
 
 値の手順のほかの観察は、同じ分け方で仕様を足す。どれも 1 仕様 48 秒に収める。収まらなければ、さらに観察の組で分ける。
 

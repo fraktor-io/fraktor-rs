@@ -15,7 +15,7 @@
 // This file has been modified from the Apache Pekko original.
 
 //! Replays the runs of `fsm_timing_replay` in
-//! `crates/actor/bundle/specs/fsm_timing.qnt` that have a clock, with
+//! `crates/actor/bundle/specs/interface/fsm_timing_contract.qnt` that have a clock, with
 //! `quint-connect`. The machine stands behind a [`TestFsmRef`], and its timers
 //! are on the wheel of its system. The other runs are in
 //! `fsm_timing_mbt_test.rs`.
@@ -45,7 +45,7 @@ use super::traced_system_test::{failure_named, failure_of, ManualClock, TracedSy
 use crate::test_fsm_ref::TestFsmRef;
 use crate::tests::{assert_rejects_run_mutants, pick, replay_mbt, RunMutant, Traces};
 
-const SPEC: &str = "../bundle/specs/fsm_timing.qnt";
+const SPEC: &str = "../bundle/specs/interface/fsm_timing_contract.qnt";
 const RUNS: &str = "fsm_timing_replay";
 const NAMES: [&str; 2] = ["a", "b"];
 const DEFAULT_TICK_MS: u64 = 10;

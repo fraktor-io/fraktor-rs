@@ -1,9 +1,0 @@
-{
-  "spec": "crates/actor/typed/specs/classic_typed_watch.qnt",
-  "main": "classic_typed_watch",
-  "invariant": "invariant",
-  "max_steps": 5,
-  "timeout_sec": 60,
-  "full_max_steps": 6,
-  "full_timeout_sec": 120
-}

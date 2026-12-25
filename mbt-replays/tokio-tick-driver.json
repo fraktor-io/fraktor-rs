@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/adaptor-tokio/specs/tokio_tick_driver.qnt",
+  "spec": "crates/actor/adaptor-tokio/specs/interface/tokio_tick_driver_contract.qnt",
   "source": "crates/actor/adaptor-tokio/tests/tokio_tick_driver_mbt_test.rs",
   "layer": "io-adaptor",
   "target_crate": "fraktor-actor-adaptor-tokio",

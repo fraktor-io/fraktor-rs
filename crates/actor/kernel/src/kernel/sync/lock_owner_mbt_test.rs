@@ -52,7 +52,7 @@ use crate::kernel::{
 
 use core::any::Any;
 use std::io;
-const SPEC: &str = "../../crates/actor/bundle/specs/lock_owner.qnt";
+const SPEC: &str = "../../crates/actor/kernel/specs/impl/lock_owner_impl.qnt";
 const SEED: &str = "0x1294";
 const SAMPLES: usize = 60;
 const STEPS: usize = 14;

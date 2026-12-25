@@ -1,7 +1,7 @@
 {
   "issue": 2650,
   "behavior": "When a pool router's resizer throws while routing a message held during synchronous start, creation returns ConfigurationException and frees the child name immediately so another actor with the same name can be created in the same parent turn (RepointableActorRef.scala:129-131, 224-250; ActorRefProvider.scala:745-762; Children.scala:335-337)",
-  "spec": "crates/actor/bundle/specs/router_resizer_start.qnt",
+  "spec": "crates/actor/bundle/specs/interface/router_resizer_start_contract.qnt",
   "module": "router_resizer_start",
   "run": "throwingHeldMessageFreesNameTest",
   "replay": "router-resizer-start"

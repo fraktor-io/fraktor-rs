@@ -19,10 +19,10 @@ Following the one-domain-per-`.qnt` rule in `tools/requirements-trace/requiremen
 
 | Domain (`specs/requirements/<domain>/`) | Code | Clean-room `.qnt` (stage 1A location: `crates/actor/bundle/specs/`, moved to `crates/stream/kernel/specs/` in stage 1B) | `quint-verify/*.json` | Primary upstream `file:line` |
 |---|---|---|---|---|
-| `port_protocol` | `SPP` | `port_protocol.qnt` | `quint-verify/port_protocol.json` | `GraphInterpreter.scala:46-58,646-728,884-935`, `GraphStage.scala:735-752,872-893`, `SourceSpec.scala:56-64` |
-| `stage_lifecycle` | `SSL` | `stage_lifecycle.qnt` (assumes no pending `Emitting`; deferring `GraphStage.scala:971-974,1241-1246` belongs to stage 2 legacy-1886) | `quint-verify/stage_lifecycle.json` | `GraphStage.scala:904-975,1241-1246,1684-1690`, `GraphInterpreter.scala:60-61,752-781,825-868,900-916` |
-| `virtual_publisher` | `SVP` | `virtual_publisher.qnt` | `quint-verify/virtual_publisher.json` | `StreamLayout.scala:473-536`, `Sinks.scala:88-109`, `SourceSpec.scala:56-64,78-93` |
-| `boundary_demand` | `SBD` | `boundary_demand.qnt` | `quint-verify/boundary_demand.json` | `ActorGraphInterpreter.scala:153-325,426-607`, `ActorMaterializer.scala:259-265`, `StreamTestKitSpec.scala:31-209`, `TestPublisherSubscriberSpec.scala:30-85` |
+| `port_protocol` | `SPP` | `port_protocol.qnt` | `quint-verify/port_protocol_contract.json` | `GraphInterpreter.scala:46-58,646-728,884-935`, `GraphStage.scala:735-752,872-893`, `SourceSpec.scala:56-64` |
+| `stage_lifecycle` | `SSL` | `stage_lifecycle.qnt` (assumes no pending `Emitting`; deferring `GraphStage.scala:971-974,1241-1246` belongs to stage 2 legacy-1886) | `quint-verify/stage_lifecycle_contract.json` | `GraphStage.scala:904-975,1241-1246,1684-1690`, `GraphInterpreter.scala:60-61,752-781,825-868,900-916` |
+| `virtual_publisher` | `SVP` | `virtual_publisher.qnt` | `quint-verify/virtual_publisher_contract.json` | `StreamLayout.scala:473-536`, `Sinks.scala:88-109`, `SourceSpec.scala:56-64,78-93` |
+| `boundary_demand` | `SBD` | `boundary_demand.qnt` | `quint-verify/boundary_demand_contract.json` | `ActorGraphInterpreter.scala:153-325,426-607`, `ActorMaterializer.scala:259-265`, `StreamTestKitSpec.scala:31-209`, `TestPublisherSubscriberSpec.scala:30-85` |
 
 ---
 

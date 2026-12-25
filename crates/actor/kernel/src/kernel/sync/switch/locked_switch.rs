@@ -31,7 +31,7 @@ use super::switch_value::Switch;
 /// be carried out of the `locked` call, and the marker field makes it
 /// neither `Send` nor `Sync`: it cannot be handed to another thread, so a
 /// change through the window always comes from the context holding the
-/// monitor, as the Quint model in `crates/actor/bundle/specs/switch.qnt`
+/// monitor, as the Quint model in `crates/actor/kernel/specs/impl/switch_impl.qnt`
 /// assumes.
 pub struct LockedSwitch<'a> {
   switch: &'a Switch,

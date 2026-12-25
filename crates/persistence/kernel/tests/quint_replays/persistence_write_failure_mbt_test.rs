@@ -35,7 +35,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::mbt_support_test::{assert_rejects_mutants, pick, replay_mbt, Mutant};
 
-const SPEC: &str = "specs/persistence_write_failure.qnt";
+const SPEC: &str = "specs/interface/persistence_write_failure_contract.qnt";
 const ID: &str = "p1";
 
 type Started = (Vec<PersistenceOutcome<u64>>, Vec<PersistenceCommand>);

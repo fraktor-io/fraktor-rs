@@ -156,7 +156,7 @@ fn result_of_a_running_watch_is_false_when_max_passes_first() {
   coroner.cancel();
 }
 
-// Property (specs/watch_handle.qnt, `cancelledWritesNothing` and
+// Property (specs/interface/watch_handle_contract.qnt, `cancelledWritesNothing` and
 // `finishedConsistent`): whichever of cancel and expiry comes first, a watch
 // whose result is `true` (cancelled) wrote nothing, and one whose result is
 // `false` (expired) wrote the full report. The race is driven over every pair

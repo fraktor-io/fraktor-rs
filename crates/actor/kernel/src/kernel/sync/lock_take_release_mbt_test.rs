@@ -67,7 +67,7 @@ use crate::kernel::{
   },
 };
 
-const SPEC: &str = "../../crates/actor/bundle/specs/lock_take_release.qnt";
+const SPEC: &str = "../../crates/actor/kernel/specs/impl/lock_take_release_impl.qnt";
 const SEED: &str = "0x2379";
 const SAMPLES: usize = 60;
 const STEPS: usize = 24;

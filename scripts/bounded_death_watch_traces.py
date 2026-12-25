@@ -16,7 +16,7 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-SPEC = ROOT / "crates/actor/bundle/specs/bounded_death_watch.qnt"
+SPEC = ROOT / "crates/actor/kernel/specs/impl/bounded_death_watch_impl.qnt"
 FIXTURE = ROOT / "crates/actor/bundle/tests/bounded_death_watch_traces.json"
 RUNS = ("retainsOldValueTest", "unwatchClearsOldValueTest", "callingThreadDeliversTest")
 MUTANTS = {

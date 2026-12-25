@@ -19,7 +19,7 @@ Usage:
 Each test runs with FRAKTOR_CONDITION_ONE_MESSAGES set to 1000 and to 2000. The
 llvm tools come from the active toolchain's `llvm-tools` component.
 
-The bounds come from crates/actor/bundle/specs/condition_one_clones.qnt
+The bounds come from crates/actor/kernel/specs/impl/condition_one_clones_impl.qnt
 (#1158): crates/actor/bundle/tests/condition_one_clones_sections.json, written
 by scripts/condition_one_clones_sections.py from the spec's sections, holds the
 clones and walks back of one message of each path (Queued, Wins, Refused). A

@@ -103,7 +103,7 @@ use std::sync::Mutex;
 use std::thread::{self, JoinHandle};
 use std::thread_local;
 
-const SPEC: &str = "../../crates/actor/bundle/specs/system_end_waits.qnt";
+const SPEC: &str = "../../crates/actor/kernel/specs/impl/system_end_waits_impl.qnt";
 const MAIN: &str = "system_end_waits_replay";
 const SEED: &str = "0x2480";
 /// The caller that ends the system.

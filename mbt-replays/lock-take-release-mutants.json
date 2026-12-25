@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/bundle/specs/lock_take_release.qnt",
+  "spec": "crates/actor/kernel/specs/impl/lock_take_release_impl.qnt",
   "source": "crates/actor/kernel/src/kernel/sync/lock_take_release_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor-kernel",

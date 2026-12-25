@@ -1,7 +1,7 @@
 {
   "issue": 2441,
   "behavior": "Each unstash wraps a failure once, and a supervisor and the parent look below one layer, so neither sees the type of a failure two unstashes deep (Pekko v2.0.0 StashBufferImpl.scala:211, Supervision.scala:78-79, ActorAdapter.scala:156-166).",
-  "spec": "crates/actor/typed/specs/restart_stash.qnt",
+  "spec": "crates/actor/typed/specs/interface/restart_stash_contract.qnt",
   "module": "restart_stash",
   "run": "deepFailureTest",
   "replay": "typed-restart-stash",

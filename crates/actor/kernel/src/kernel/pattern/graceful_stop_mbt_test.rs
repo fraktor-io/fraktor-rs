@@ -82,7 +82,7 @@ use crate::kernel::pattern::{AskError, GracefulStopFuture};
 use crate::kernel::sync::Arc;
 use crate::kernel::tests::{assert_rejects_run_mutants, ChannelBoundary, RunMutant};
 
-const SPEC: &str = "../../crates/actor/bundle/specs/graceful_stop.qnt";
+const SPEC: &str = "../../crates/actor/bundle/specs/interface/graceful_stop_contract.qnt";
 const SEED: &str = "0x1649";
 const RUNS: [&str; 7] = [
   "stopTest",

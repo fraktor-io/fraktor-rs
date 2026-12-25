@@ -96,7 +96,7 @@ kernel はスレッドを止めません。止まるのは host の signal で�
 
 ## 5. Quint と MBT
 
-仕様は新しい [`bounded_push_wait.qnt`](../../crates/actor/bundle/specs/bounded_push_wait.qnt) です。`mailbox_scheduling.qnt` は予約の bit の仕様で、列の中身と送り手の待ちを持たないので、足さずに分けました。`bounded_stash.qnt` は stash の容量の仕様です。
+仕様は新しい [`bounded_push_wait.qnt`](../../crates/actor/kernel/specs/impl/bounded_push_wait_impl.qnt) です。`mailbox_scheduling.qnt` は予約の bit の仕様で、列の中身と送り手の待ちを持たないので、足さずに分けました。`bounded_stash.qnt` は stash の容量の仕様です。
 
 | 項目 | 中身 |
 |:---|:---|
@@ -113,8 +113,8 @@ Rust の再生は `crates/actor/kernel/src/kernel/dispatch/bounded_push_wait_mbt
 
 | コマンド | 結果 |
 |:---|:---|
-| `quint test crates/actor/bundle/specs/bounded_push_wait.qnt` | 6 件通る |
-| `quint run --invariant=invariant --max-steps=20 --max-samples=10000 crates/actor/bundle/specs/bounded_push_wait.qnt` | 違反なし |
-| `quint run --init=initLateEnqueue --invariant=invariant --max-steps=20 --max-samples=10000 crates/actor/bundle/specs/bounded_push_wait.qnt`（`--init=initCloseNoWake` も同じ） | どちらも違反を見つける |
+| `quint test crates/actor/kernel/specs/impl/bounded_push_wait_impl.qnt` | 6 件通る |
+| `quint run --invariant=invariant --max-steps=20 --max-samples=10000 crates/actor/kernel/specs/impl/bounded_push_wait_impl.qnt` | 違反なし |
+| `quint run --init=initLateEnqueue --invariant=invariant --max-steps=20 --max-samples=10000 crates/actor/kernel/specs/impl/bounded_push_wait_impl.qnt`（`--init=initCloseNoWake` も同じ） | どちらも違反を見つける |
 
 Rust の試験は、ローカルの Rust のビルドが止まっている間はブランチの CI で確かめます。結果は PR に書きます。

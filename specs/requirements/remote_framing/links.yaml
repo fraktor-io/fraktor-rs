@@ -3,11 +3,11 @@ domain: remote_framing
 domain_code: RFR
 quint:
   specs:
-  - spec: crates/remote/kernel/specs/remote_framing.qnt
+  - spec: crates/remote/kernel/specs/interface/remote_framing_contract.qnt
     model_internal: [init, step, reopen]
-  - spec: crates/remote/kernel/specs/remote_outbound_framing.qnt
+  - spec: crates/remote/kernel/specs/interface/remote_outbound_framing_contract.qnt
     model_internal: [init, step]
-  - spec: crates/remote/kernel/specs/remote_tcp_magic_settings.qnt
+  - spec: crates/remote/kernel/specs/interface/remote_tcp_magic_settings_contract.qnt
     model_internal: [init, step]
 pekko:
   ref: v2.0.0
@@ -19,11 +19,11 @@ ledger:
 scenarios:
   SCN-RFR-001:
     quint_runs:
-    - remote_framing::legacyAndCustomMagicTest
+    - remote_framing_contract::legacyAndCustomMagicTest
     quint_invariants:
-    - remote_framing::acceptedConnectionMagic
+    - remote_framing_contract::acceptedConnectionMagic
     quint_actions:
-    - remote_framing::readMagic
+    - remote_framing_contract::readMagic
     mbt_replays:
     - mbt-replays/remote-framing.json
     rust_tests:
@@ -34,13 +34,13 @@ scenarios:
     - remote/src/main/scala/org/apache/pekko/remote/artery/tcp/ArteryTcpTransport.scala:184-192
   SCN-RFR-002:
     quint_runs:
-    - remote_framing::connectionHeaderTest
-    - remote_framing::chunkedFramesTest
+    - remote_framing_contract::connectionHeaderTest
+    - remote_framing_contract::chunkedFramesTest
     quint_invariants:
-    - remote_framing::recognizedStream
-    - remote_framing::completeFramesOnly
+    - remote_framing_contract::recognizedStream
+    - remote_framing_contract::completeFramesOnly
     quint_actions:
-    - remote_framing::readStreamId
+    - remote_framing_contract::readStreamId
     mbt_replays:
     - mbt-replays/remote-framing.json
     rust_tests:
@@ -51,16 +51,16 @@ scenarios:
     - remote/src/main/scala/org/apache/pekko/remote/artery/tcp/ArteryTcpTransport.scala:337-348
   SCN-RFR-003:
     quint_runs:
-    - remote_framing::rejectsWrongHeaderTest
-    - remote_framing::unknownStreamWaitsForFrameTest
+    - remote_framing_contract::rejectsWrongHeaderTest
+    - remote_framing_contract::unknownStreamWaitsForFrameTest
     quint_invariants:
-    - remote_framing::acceptedConnectionMagic
-    - remote_framing::recognizedStream
+    - remote_framing_contract::acceptedConnectionMagic
+    - remote_framing_contract::recognizedStream
     quint_actions:
-    - remote_framing::readMagic
-    - remote_framing::readStreamId
-    - remote_framing::beginEmit
-    - remote_framing::endInput
+    - remote_framing_contract::readMagic
+    - remote_framing_contract::readStreamId
+    - remote_framing_contract::beginEmit
+    - remote_framing_contract::endInput
     mbt_replays:
     - mbt-replays/remote-framing.json
     rust_tests:
@@ -72,12 +72,12 @@ scenarios:
     - remote/src/main/scala/org/apache/pekko/remote/artery/tcp/ArteryTcpTransport.scala:337-348
   SCN-RFR-004:
     quint_runs:
-    - remote_framing::frameLimitsTest
-    - remote_framing::connectionHeaderTest
+    - remote_framing_contract::frameLimitsTest
+    - remote_framing_contract::connectionHeaderTest
     quint_invariants:
-    - remote_framing::boundedFrame
+    - remote_framing_contract::boundedFrame
     quint_actions:
-    - remote_framing::readLength
+    - remote_framing_contract::readLength
     mbt_replays:
     - mbt-replays/remote-framing.json
     rust_tests:
@@ -87,14 +87,14 @@ scenarios:
     - remote/src/test/scala/org/apache/pekko/remote/artery/tcp/TcpFramingSpec.scala:113-152
   SCN-RFR-005:
     quint_runs:
-    - remote_framing::chunkedFramesTest
+    - remote_framing_contract::chunkedFramesTest
     quint_invariants:
-    - remote_framing::completeFramesOnly
+    - remote_framing_contract::completeFramesOnly
     quint_actions:
-    - remote_framing::readLength
-    - remote_framing::readBody
-    - remote_framing::beginEmit
-    - remote_framing::finishEmit
+    - remote_framing_contract::readLength
+    - remote_framing_contract::readBody
+    - remote_framing_contract::beginEmit
+    - remote_framing_contract::finishEmit
     mbt_replays:
     - mbt-replays/remote-framing.json
     rust_tests:
@@ -104,13 +104,13 @@ scenarios:
     - remote/src/test/scala/org/apache/pekko/remote/artery/tcp/TcpFramingSpec.scala:89-110
   SCN-RFR-006:
     quint_runs:
-    - remote_framing::endOfInputTest
+    - remote_framing_contract::endOfInputTest
     quint_invariants:
-    - remote_framing::closedInputReleased
+    - remote_framing_contract::closedInputReleased
     quint_actions:
-    - remote_framing::readMagic
-    - remote_framing::endInput
-    - remote_framing::cancelConnection
+    - remote_framing_contract::readMagic
+    - remote_framing_contract::endInput
+    - remote_framing_contract::cancelConnection
     mbt_replays:
     - mbt-replays/remote-framing.json
     rust_tests:
@@ -124,18 +124,18 @@ scenarios:
     - stream/src/main/scala/org/apache/pekko/stream/impl/io/ByteStringParser.scala:165-172
   SCN-RFR-008:
     quint_runs:
-    - remote_framing::endAfterDeliveredFrameTest
-    - remote_framing::endDrainsCompleteFramesTest
+    - remote_framing_contract::endAfterDeliveredFrameTest
+    - remote_framing_contract::endDrainsCompleteFramesTest
     quint_invariants:
-    - remote_framing::endedInputSettles
-    - remote_framing::endDrainsCompleteFrames
-    - remote_framing::closedInputReleased
+    - remote_framing_contract::endedInputSettles
+    - remote_framing_contract::endDrainsCompleteFrames
+    - remote_framing_contract::closedInputReleased
     quint_actions:
-    - remote_framing::readLength
-    - remote_framing::readBodyThen
-    - remote_framing::endInputLater
-    - remote_framing::beginEmit
-    - remote_framing::finishEmit
+    - remote_framing_contract::readLength
+    - remote_framing_contract::readBodyThen
+    - remote_framing_contract::endInputLater
+    - remote_framing_contract::beginEmit
+    - remote_framing_contract::finishEmit
     mbt_replays:
     - mbt-replays/remote-framing.json
     - mbt-replays/remote-framing-mutants.json
@@ -148,12 +148,12 @@ scenarios:
     - remote/src/main/scala/org/apache/pekko/remote/artery/tcp/TcpFraming.scala:114-116
   SCN-RFR-007:
     quint_runs:
-    - remote_framing::chunkedFramesTest
+    - remote_framing_contract::chunkedFramesTest
     quint_invariants:
-    - remote_framing::emissionIsExclusive
+    - remote_framing_contract::emissionIsExclusive
     quint_actions:
-    - remote_framing::readDuringEmit
-    - remote_framing::finishEmit
+    - remote_framing_contract::readDuringEmit
+    - remote_framing_contract::finishEmit
     mbt_replays:
     - mbt-replays/remote-framing.json
     rust_tests:
@@ -162,20 +162,20 @@ scenarios:
     - stream/src/main/scala/org/apache/pekko/stream/impl/io/ByteStringParser.scala:65-80
     - stream/src/main/scala/org/apache/pekko/stream/impl/io/ByteStringParser.scala:120-138
   SCN-RFR-009:
-    quint_runs: [remote_outbound_framing::outboundLimitAndContinuationTest, remote_outbound_framing::chunkLimitsAndContinuationTest]
+    quint_runs: [remote_outbound_framing_contract::outboundLimitAndContinuationTest, remote_outbound_framing_contract::chunkLimitsAndContinuationTest]
     quint_invariants:
-    - remote_outbound_framing::framesFitLane
-    - remote_outbound_framing::headerPrecedesFrames
-    - remote_outbound_framing::headerUsesFirstMagic
-    - remote_outbound_framing::oneResultPerMessage
-    - remote_outbound_framing::chunkCapacity
-    - remote_outbound_framing::rejectedBufferIsFrozen
+    - remote_outbound_framing_contract::framesFitLane
+    - remote_outbound_framing_contract::headerPrecedesFrames
+    - remote_outbound_framing_contract::headerUsesFirstMagic
+    - remote_outbound_framing_contract::oneResultPerMessage
+    - remote_outbound_framing_contract::chunkCapacity
+    - remote_outbound_framing_contract::rejectedBufferIsFrozen
     quint_actions:
-    - remote_outbound_framing::openLane
-    - remote_outbound_framing::push
-    - remote_outbound_framing::beginChunks
-    - remote_outbound_framing::appendChunk
-    - remote_outbound_framing::finishChunks
+    - remote_outbound_framing_contract::openLane
+    - remote_outbound_framing_contract::push
+    - remote_outbound_framing_contract::beginChunks
+    - remote_outbound_framing_contract::appendChunk
+    - remote_outbound_framing_contract::finishChunks
     mbt_replays:
     - mbt-replays/remote-outbound-framing.json
     - mbt-replays/remote-outbound-framing-mutants.json
@@ -193,17 +193,17 @@ scenarios:
     - remote/src/main/scala/org/apache/pekko/remote/artery/tcp/TcpFraming.scala:59-60
   SCN-RFR-010:
     quint_runs:
-    - remote_tcp_magic_settings::configurationOrderAndDuplicatesTest
-    - remote_tcp_magic_settings::truncationBeforeDeduplicationTest
-    - remote_tcp_magic_settings::threeDistinctValuesTest
+    - remote_tcp_magic_settings_contract::configurationOrderAndDuplicatesTest
+    - remote_tcp_magic_settings_contract::truncationBeforeDeduplicationTest
+    - remote_tcp_magic_settings_contract::threeDistinctValuesTest
     quint_invariants:
-    - remote_tcp_magic_settings::acceptedStartsWithFirstSetting
-    - remote_tcp_magic_settings::acceptedIsDistinct
-    - remote_tcp_magic_settings::acceptedInFirstOccurrenceOrder
-    - remote_tcp_magic_settings::acceptedCoversSettings
+    - remote_tcp_magic_settings_contract::acceptedStartsWithFirstSetting
+    - remote_tcp_magic_settings_contract::acceptedIsDistinct
+    - remote_tcp_magic_settings_contract::acceptedInFirstOccurrenceOrder
+    - remote_tcp_magic_settings_contract::acceptedCoversSettings
     quint_actions:
-    - remote_tcp_magic_settings::add
-    - remote_tcp_magic_settings::build
+    - remote_tcp_magic_settings_contract::add
+    - remote_tcp_magic_settings_contract::build
     mbt_replays:
     - mbt-replays/remote-tcp-magic-settings.json
     rust_tests:
@@ -217,13 +217,13 @@ scenarios:
     - remote/src/main/scala/org/apache/pekko/remote/artery/ArterySettings.scala:136-142
   SCN-RFR-011:
     quint_runs:
-    - remote_tcp_magic_settings::rejectionTest
+    - remote_tcp_magic_settings_contract::rejectionTest
     quint_invariants:
-    - remote_tcp_magic_settings::acceptedSettingsAreLongEnough
-    - remote_tcp_magic_settings::rejectionNamesTheFirstShortSetting
+    - remote_tcp_magic_settings_contract::acceptedSettingsAreLongEnough
+    - remote_tcp_magic_settings_contract::rejectionNamesTheFirstShortSetting
     quint_actions:
-    - remote_tcp_magic_settings::add
-    - remote_tcp_magic_settings::build
+    - remote_tcp_magic_settings_contract::add
+    - remote_tcp_magic_settings_contract::build
     mbt_replays:
     - mbt-replays/remote-tcp-magic-settings.json
     rust_tests:
@@ -236,13 +236,13 @@ scenarios:
     - remote/src/main/scala/org/apache/pekko/remote/artery/ArterySettings.scala:138-140
   SCN-RFR-012:
     quint_runs:
-    - remote_tcp_magic_settings::configurationOrderAndDuplicatesTest
+    - remote_tcp_magic_settings_contract::configurationOrderAndDuplicatesTest
     quint_invariants:
-    - remote_tcp_magic_settings::acceptedStartsWithFirstSetting
-    - remote_tcp_magic_settings::acceptedInFirstOccurrenceOrder
+    - remote_tcp_magic_settings_contract::acceptedStartsWithFirstSetting
+    - remote_tcp_magic_settings_contract::acceptedInFirstOccurrenceOrder
     quint_actions:
-    - remote_tcp_magic_settings::add
-    - remote_tcp_magic_settings::build
+    - remote_tcp_magic_settings_contract::add
+    - remote_tcp_magic_settings_contract::build
     mbt_replays:
     - mbt-replays/remote-tcp-magic-settings.json
     rust_tests:
@@ -253,122 +253,122 @@ scenarios:
     - remote/src/main/scala/org/apache/pekko/remote/artery/ArterySettings.scala:127-132
     - remote/src/main/scala/org/apache/pekko/remote/artery/ArterySettings.scala:136-142
 negative_control_runs:
-  remote_outbound_framing::bugWriteWrongMagicTest:
+  remote_outbound_framing_contract::bugWriteWrongMagicTest:
     ears_ids: [EARS-RFR-001]
-    breaks: [remote_outbound_framing::headerUsesFirstMagic]
+    breaks: [remote_outbound_framing_contract::headerUsesFirstMagic]
     mbt_replays: [mbt-replays/remote-outbound-framing-mutants.json]
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/artery/ArterySettings.scala:127-132
     - remote/src/main/scala/org/apache/pekko/remote/artery/tcp/TcpFraming.scala:59-60
     - remote/src/main/scala/org/apache/pekko/remote/artery/tcp/ArteryTcpTransport.scala:184-192
-  remote_tcp_magic_settings::bugKeepDuplicatesTest:
+  remote_tcp_magic_settings_contract::bugKeepDuplicatesTest:
     ears_ids: [EARS-RFR-009]
-    breaks: [remote_tcp_magic_settings::acceptedIsDistinct]
+    breaks: [remote_tcp_magic_settings_contract::acceptedIsDistinct]
     mbt_replays: [mbt-replays/remote-tcp-magic-settings-mutants.json]
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/artery/ArterySettings.scala:136-142
-  remote_tcp_magic_settings::bugSwapOrderTest:
+  remote_tcp_magic_settings_contract::bugSwapOrderTest:
     ears_ids: [EARS-RFR-009]
-    breaks: [remote_tcp_magic_settings::acceptedInFirstOccurrenceOrder]
+    breaks: [remote_tcp_magic_settings_contract::acceptedInFirstOccurrenceOrder]
     mbt_replays: [mbt-replays/remote-tcp-magic-settings-mutants.json]
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/artery/ArterySettings.scala:136-142
-  remote_tcp_magic_settings::bugAcceptShortTest:
+  remote_tcp_magic_settings_contract::bugAcceptShortTest:
     ears_ids: [EARS-RFR-010]
-    breaks: [remote_tcp_magic_settings::acceptedSettingsAreLongEnough]
+    breaks: [remote_tcp_magic_settings_contract::acceptedSettingsAreLongEnough]
     mbt_replays: [mbt-replays/remote-tcp-magic-settings-mutants.json]
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/artery/ArterySettings.scala:138-140
-  remote_outbound_framing::bugReviveRejectedChunkTest:
+  remote_outbound_framing_contract::bugReviveRejectedChunkTest:
     ears_ids: [EARS-RFR-008]
-    breaks: [remote_outbound_framing::rejectedBufferIsFrozen]
+    breaks: [remote_outbound_framing_contract::rejectedBufferIsFrozen]
     mbt_replays: [mbt-replays/remote-outbound-framing-mutants.json]
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/artery/Codecs.scala:185-209
-  remote_outbound_framing::bugWriteOversizeFrameTest:
+  remote_outbound_framing_contract::bugWriteOversizeFrameTest:
     ears_ids: [EARS-RFR-008]
-    breaks: [remote_outbound_framing::framesFitLane]
+    breaks: [remote_outbound_framing_contract::framesFitLane]
     mbt_replays: [mbt-replays/remote-outbound-framing-mutants.json]
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/artery/ArteryTransport.scala:366-370
-  remote_framing::bugDiscardCompleteAtEofTest:
+  remote_framing_contract::bugDiscardCompleteAtEofTest:
     ears_ids:
     - EARS-RFR-006
     breaks:
-    - remote_framing::endDrainsCompleteFrames
+    - remote_framing_contract::endDrainsCompleteFrames
     mbt_replays:
     - mbt-replays/remote-framing-mutants.json
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/io/ByteStringParser.scala:82-105
-  remote_framing::bugSettleAtLengthOnlyTest:
+  remote_framing_contract::bugSettleAtLengthOnlyTest:
     ears_ids:
     - EARS-RFR-006
     breaks:
-    - remote_framing::endedInputSettles
+    - remote_framing_contract::endedInputSettles
     mbt_replays:
     - mbt-replays/remote-framing-mutants.json
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/io/ByteStringParser.scala:82-88
-  remote_framing::bugAcceptUnconfiguredMagicTest:
+  remote_framing_contract::bugAcceptUnconfiguredMagicTest:
     ears_ids:
     - EARS-RFR-002
     breaks:
-    - remote_framing::acceptedConnectionMagic
+    - remote_framing_contract::acceptedConnectionMagic
     mbt_replays:
     - mbt-replays/remote-framing-mutants.json
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/artery/tcp/TcpFraming.scala:92-101
-  remote_framing::bugAcceptDefaultOverConfiguredMagicTest:
+  remote_framing_contract::bugAcceptDefaultOverConfiguredMagicTest:
     ears_ids:
     - EARS-RFR-002
     breaks:
-    - remote_framing::acceptedConnectionMagic
+    - remote_framing_contract::acceptedConnectionMagic
     mbt_replays:
     - mbt-replays/remote-framing-mutants.json
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/artery/ArterySettings.scala:122-142
     - remote/src/main/scala/org/apache/pekko/remote/artery/tcp/TcpFraming.scala:92-101
-  remote_framing::bugRouteUnknownStreamTest:
+  remote_framing_contract::bugRouteUnknownStreamTest:
     ears_ids:
     - EARS-RFR-003
     breaks:
-    - remote_framing::recognizedStream
+    - remote_framing_contract::recognizedStream
     mbt_replays:
     - mbt-replays/remote-framing-mutants.json
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/artery/tcp/ArteryTcpTransport.scala:337-348
-  remote_framing::bugUseLargeLimitForOrdinaryTest:
+  remote_framing_contract::bugUseLargeLimitForOrdinaryTest:
     ears_ids:
     - EARS-RFR-004
     breaks:
-    - remote_framing::boundedFrame
+    - remote_framing_contract::boundedFrame
     mbt_replays:
     - mbt-replays/remote-framing-mutants.json
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/artery/tcp/TcpFraming.scala:104-131
-  remote_framing::bugEmitPartialFrameTest:
+  remote_framing_contract::bugEmitPartialFrameTest:
     ears_ids:
     - EARS-RFR-005
     breaks:
-    - remote_framing::completeFramesOnly
+    - remote_framing_contract::completeFramesOnly
     mbt_replays:
     - mbt-replays/remote-framing-mutants.json
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/artery/tcp/TcpFraming.scala:118-131
-  remote_framing::bugKeepInputAfterTruncationTest:
+  remote_framing_contract::bugKeepInputAfterTruncationTest:
     ears_ids:
     - EARS-RFR-006
     breaks:
-    - remote_framing::closedInputReleased
+    - remote_framing_contract::closedInputReleased
     mbt_replays:
     - mbt-replays/remote-framing-mutants.json
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/io/ByteStringParser.scala:82-105
-  remote_framing::bugReadDuringEmissionTest:
+  remote_framing_contract::bugReadDuringEmissionTest:
     ears_ids:
     - EARS-RFR-007
     breaks:
-    - remote_framing::emissionIsExclusive
+    - remote_framing_contract::emissionIsExclusive
     mbt_replays:
     - mbt-replays/remote-framing-mutants.json
     pekko_sources:

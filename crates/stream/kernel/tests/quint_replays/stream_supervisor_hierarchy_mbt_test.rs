@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Real-path `quint-connect` MBT replay of `specs/stream_supervisor_hierarchy_contract.qnt`
+//! Real-path `quint-connect` MBT replay of `specs/interface/stream_supervisor_hierarchy_contract.qnt`
 //! against `ActorSystem`, `StreamSupervisor`, `StreamMaterializer`, and `ActorGraphInterpreter`.
 
 use std::sync::{
@@ -47,7 +47,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::mbt_support_test::{assert_rejects_mutants, replay_mbt, Mutant};
 
-const SPEC: &str = "specs/stream_supervisor_hierarchy_contract.qnt";
+const SPEC: &str = "specs/interface/stream_supervisor_hierarchy_contract.qnt";
 
 const RUNS: &[(&str, usize)] = &[
   ("spawnAndQueryChildrenTest", 5),

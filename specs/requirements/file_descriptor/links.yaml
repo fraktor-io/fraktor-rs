@@ -3,9 +3,9 @@ domain: file_descriptor
 domain_code: FDG
 quint:
   specs:
-  - spec: crates/actor/testkit/specs/file_descriptor.qnt
+  - spec: crates/actor/testkit/specs/interface/file_descriptor_contract.qnt
     model_internal: [init, step]
-  - spec: crates/actor/testkit/specs/descriptor_reads.qnt
+  - spec: crates/actor/testkit/specs/boundary/descriptor_reads_boundary.qnt
     model_internal: [init, step]
 pekko:
   ref: v2.0.0
@@ -16,15 +16,15 @@ ledger:
 scenarios:
   SCN-FDG-001:
     quint_runs:
-    - file_descriptor::publicGaugesTest
-    - descriptor_reads::readsTest
+    - file_descriptor_contract::publicGaugesTest
+    - descriptor_reads_boundary::readsTest
     quint_actions:
-    - file_descriptor::gauges
-    - file_descriptor::read
-    - descriptor_reads::sample
+    - file_descriptor_contract::gauges
+    - file_descriptor_contract::read
+    - descriptor_reads_boundary::sample
     quint_invariants:
-    - file_descriptor::invariant
-    - descriptor_reads::invariant
+    - file_descriptor_contract::invariant
+    - descriptor_reads_boundary::invariant
     mbt_replays:
     - mbt-replays/metrics-kit-file-descriptor.json
     - mbt-replays/descriptor-reads.json
@@ -39,14 +39,14 @@ scenarios:
     - testkit/src/test/scala/org/apache/pekko/testkit/metrics/FileDescriptorMetricSet.scala:31-41
     - testkit/src/test/scala/org/apache/pekko/testkit/metrics/FileDescriptorMetricSetSpec.scala:30-40
 negative_control_runs:
-  file_descriptor::publicGaugesTest:
+  file_descriptor_contract::publicGaugesTest:
     ears_ids: [EARS-FDG-001]
-    breaks: [file_descriptor::invariant]
+    breaks: [file_descriptor_contract::invariant]
     mbt_replays:
     - mbt-replays/metrics-kit-file-descriptor-mutants.json
-  descriptor_reads::readsTest:
+  descriptor_reads_boundary::readsTest:
     ears_ids: [EARS-FDG-001]
-    breaks: [descriptor_reads::invariant]
+    breaks: [descriptor_reads_boundary::invariant]
     mbt_replays:
     - mbt-replays/descriptor-reads-mutants.json
 source_cases:

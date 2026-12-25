@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! 1:1 MBT replay of `crates/stream/kernel/specs/stream_timers_timeout.qnt`
+//! 1:1 MBT replay of `crates/stream/kernel/specs/interface/stream_timers_timeout_contract.qnt`
 //! (`timerScheduleCancelDeliverTest`) against `StageTimerRegistry`, `StageTimers` and
 //! `KeepAliveStage` on `GraphInterpreter` (#1893).
 //!

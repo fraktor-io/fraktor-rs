@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Fixture for `crates/stream/kernel/specs/stream_multi_island_materialization.qnt` (#888)."""
+"""Fixture for `crates/stream/kernel/specs/interface/stream_multi_island_materialization_contract.qnt` (#888)."""
 
 from quint_fixtures import Mutant, stream_fixture
 

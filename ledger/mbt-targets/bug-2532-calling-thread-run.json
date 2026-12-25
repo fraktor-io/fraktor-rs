@@ -1,7 +1,7 @@
 {
   "issue": 2532,
   "behavior": "A thread that sends to an actor of the calling-thread dispatcher runs that actor itself. When a message comes after the last look of such a run, the thread leaves its run frame with the next run in hand and settles before it enters the next frame. That run counts as live work, so a reserved end does not start before the actor has handled the message",
-  "spec": "crates/actor/bundle/specs/reserved_end_waits.qnt",
+  "spec": "crates/actor/kernel/specs/impl/reserved_end_waits_impl.qnt",
   "module": "reserved_end_waits",
   "run": "fixedKeptRunHoldsTheEndBackTest",
   "replay": "reserved-end-waits"

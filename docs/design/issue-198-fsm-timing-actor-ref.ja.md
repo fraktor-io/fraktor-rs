@@ -2,7 +2,7 @@
 
 [English](./issue-198-fsm-timing-actor-ref.md) | 日本語
 
-[Issue #198](https://github.com/fraktor-io/fraktor-rs/issues/198)（[PR #288](https://github.com/fraktor-io/fraktor-rs/pull/288)）の第 1 段（設計と設計に付く Quint 仕様のみ）の記録である。実装とテストは、この設計が独立レビューを通ってから第 2 段で行う。第 2 段では、テストを Claude Opus 5.5 の担当が先に red で書き、実装の担当はそのテストを書き換えずに通す実装だけを書く。この文書と `crates/actor/bundle/specs/fsm_timing.qnt` の段では実装・テスト・台帳を触らない。
+[Issue #198](https://github.com/fraktor-io/fraktor-rs/issues/198)（[PR #288](https://github.com/fraktor-io/fraktor-rs/pull/288)）の第 1 段（設計と設計に付く Quint 仕様のみ）の記録である。実装とテストは、この設計が独立レビューを通ってから第 2 段で行う。第 2 段では、テストを Claude Opus 5.5 の担当が先に red で書き、実装の担当はそのテストを書き換えずに通す実装だけを書く。この文書と `crates/actor/bundle/specs/interface/fsm_timing_contract.qnt` の段では実装・テスト・台帳を触らない。
 
 対象は Pekko v2.0.0（commit `9fbd2283b1cf701c90a1223bf621942c191db61f`）の actor-tests にある `FSMTimingSpec` と `ActorRefSpec` である。原典の本体は、actor の `FSM.scala`（名前付きタイマ、状態タイムアウト、`onTransition` からのタイマ操作、`stay()`・未処理イベントでの状態タイムアウト張り直し、`whenUnhandled` の動的差し替え）と `ActorRef.scala`／`Actor.scala`／`ActorCell.scala`／`LocalActorRefProvider`（非同期生成と `ActorInitializationException` のパス同梱、入れ子の生成、`context.child`、`EmptyLocalActorRef`、直列化）である。移植先は `crates/actor/bundle`（および不足している `EventFilter` 拡張について `crates/actor/testkit`）である。依存の [Issue #180](https://github.com/fraktor-io/fraktor-rs/issues/180)（`receiveWhile`、`TestLatch`）および [Issue #200](https://github.com/fraktor-io/fraktor-rs/issues/200)（[PR #283](https://github.com/fraktor-io/fraktor-rs/pull/283)、`Executor` の期限索引と `await_envelope` の期限カット）は `main`（`53014ed`）に入っている。
 
@@ -244,7 +244,7 @@ fn promise_intercept(tx: std::sync::mpsc::Sender<String>, make: impl FnOnce() ->
 - **原典の行**：`actor-tests/src/test/scala/org/apache/pekko/actor/FSMTimingSpec.scala:115-129`、`:262-277`
 - **今移せない理由**：外からの `ActorRefWithCell.suspend()`／`resume()` と `mailbox.hasMessages` の観測口が未実装であり、それらは [Issue #234](https://github.com/fraktor-io/fraktor-rs/issues/234) 段 6（[Issue #257](https://github.com/fraktor-io/fraktor-rs/issues/257)）の範囲である。
 - **決定と扱い**：`#257` の後に延ばす。`#257` が入ったら戻して数に入れる。除外・作らない区分にはせず、台帳 `cases.total: 10, ported: 8, passing: 8, status: unported` のまま残し、#257 完了後の後続 issue で移植する（§1.4）。
-- **代わりの裏付け**：名前付きタイマ受信時の状態タイマキャンセルと世代分離は、単体テスト・PBT（P1・P2：手動時計 `ActorSystem::set_clock` でメールボックス滞留順序を確定的に再現）・Quint（`crates/actor/bundle/specs/fsm_timing.qnt`）で先行検証する。ただしこれは裏付けであり、ケース 8 を今数に入れる理由にはしない。
+- **代わりの裏付け**：名前付きタイマ受信時の状態タイマキャンセルと世代分離は、単体テスト・PBT（P1・P2：手動時計 `ActorSystem::set_clock` でメールボックス滞留順序を確定的に再現）・Quint（`crates/actor/bundle/specs/interface/fsm_timing_contract.qnt`）で先行検証する。ただしこれは裏付けであり、ケース 8 を今数に入れる理由にはしない。
 - **裏付けの今の中身（#341、2026-11-28）**：P1・P2 のファイルはまだ無い（#314。§10 の申し送り）。今あるのは Quint だけで、ケース 8 の道は決まった筋書きの run 2 本（`namedTimerMarkCancelsStateTimerTest`：遷移先が張らない原典の形、`namedMarkRearmDropsOldStateMarkTest`：遷移先が張り直す形）と、滞留した印を見る不変条件 `currentGenStateMarkIsLive` で見る。名前付きの印で世代を進め忘れる変異（M05）は、この 3 つのどれでも落ちる（§6.5）。前の版は確率でしか捕まえなかった（1 本の trace あたり 0.02〜0.03%）。本番の `fsm.rs:965` のガードがある形（変異 G1M05）でも、不変条件と run 2 本は M05 を落とす。ただし原典の形の run が落ちるのは、`.expect` に入れた `invariant`（滞留した印を見る `currentGenStateMarkIsLive`）のためで、古い印の受理はガードが落とすので起きない。
 
 #### 決定 6：FSMTimingSpec ケース 7 も `#257` の後へ回す
@@ -631,9 +631,9 @@ impl FraktorSpec {
 
 ## 6. 状態遷移と Quint（1 ファイル仕様）
 
-**書く（本設計と同時に作成・検査済み。2026-11-28 に #341〜#344 で直した）。** 既存の `crates/actor/bundle/specs/test_fsm_ref.qnt`（#181）は `TestFsmRef` の外部 `set_state` とハンドル中心であり、通常の `Fsm` の状態タイムアウト選択（既定値・`forMax(Infinite)`・`forMax(After)`・`stay()`・未処理イベント・`StateTimeout` 受信時の再張り直し）と再起動時の `instance_id` 分離を持たない。
+**書く（本設計と同時に作成・検査済み。2026-11-28 に #341〜#344 で直した）。** 既存の `crates/actor/bundle/specs/interface/test_fsm_ref_contract.qnt`（#181）は `TestFsmRef` の外部 `set_state` とハンドル中心であり、通常の `Fsm` の状態タイムアウト選択（既定値・`forMax(Infinite)`・`forMax(After)`・`stay()`・未処理イベント・`StateTimeout` 受信時の再張り直し）と再起動時の `instance_id` 分離を持たない。
 
-`scripts/quint-check-specs.sh` の規約（`crates/*/specs/*.qnt` の各ファイルに `init`/`step`/`val invariant`・`*Test` で終わる `run` が 1 本以上・`quint run --invariant=invariant` で `max > 1`）に従い、本体・不変条件・正のテスト・負の対照を **`crates/actor/bundle/specs/fsm_timing.qnt` の 1 ファイル** にまとめる（レビュー M3）。変異・到達・本数の確かめは `scripts/quint_fsm_timing_mutants.py` で再現できる（§6.5）。
+`scripts/quint-check-specs.sh` の規約（`crates/*/specs/*.qnt` の各ファイルに `init`/`step`/`val invariant`・`*Test` で終わる `run` が 1 本以上・`quint run --invariant=invariant` で `max > 1`）に従い、本体・不変条件・正のテスト・負の対照を **`crates/actor/bundle/specs/interface/fsm_timing_contract.qnt` の 1 ファイル** にまとめる（レビュー M3）。変異・到達・本数の確かめは `scripts/quint_fsm_timing_mutants.py` で再現できる（§6.5）。
 
 **その後の `.qnt` の変更（#427 で main `c3641762` と照らした。2026-12-06）**：§6.1〜§6.5 は 2026-11-28 の形のまま残している。そのあと `fsm_timing.qnt` の中身は 4 回変わった（ほかに、#777 の注の 1 行と、#1122 の crate 分けがある。#1122 でファイルの場所は変わっていない）。
 
@@ -904,7 +904,7 @@ python3 scripts/quint_fsm_timing_mutants.py --full --samples 5000   # (a) の表
 | H4 | 直す（直し方の 1 つは別の形） | `executor_value.rs:1236-1330, 1591-1624` の非同期 `Create` を本文に書き、「参照を渡さない」の誤りを消した。ケース 1 の 13 の小ケースを §1.3.1 の表に 1 つずつ書き、「作れない：`ActorCell.contextStack` による直接の `new` の禁止（小ケース 1 と、小ケース 2〜12 の失敗の原因）」と「写せる：外側・内側・両方の失敗の `occurrences` 1・2、根の原因の文面の保持（小ケース 13）、失敗のあとの停止・名前の解放・次の生成」に分けた。`Props` の factory の中から `actor_of` を呼ぶ再入の panic は、テストの本体が先に内側を作って参照を外側の factory に渡す形で避けた。**採らない形**：レビューの「`pre_start` での入れ子の子の生成」。原典では外側も内側も `/user` の兄弟で、内側を外側の子にすると、外側の失敗中に内側の失敗が `entry.held` に保留されて捨てられ、`occurrences = 2` が 1 になるため（§1.3、§1.3.1、§1.5 決定 4、§4 I7、§7） |
 | M1 | 直す | `Fsm::new()` ごとに `portable_atomic::AtomicU64` から一意の `instance_id` を採番し、`state_generation` と `named_timer_gen` を分離して全印に `instance_id` を載せる設計にした。発火印は `pub(crate) enum FsmTimerMark` へ分離して `FsmControl` を `test-support` に留め、`FsmView` からのタイマ操作も `FsmHandle` へ同期する経路を明記した（§3.1(a)(b)、§4 I2、§6、§8）。その後：状態タイムアウトの印を `instance_id` でも照合する形は原典と違っていたので、#424 で世代だけの照合に戻した（PR #604、`673b726`。§3.1(a)）。`instance_id` で捨てるのは名前付きタイマの印だけになった |
 | M2 | 直す | `FsmView<S>` の破壊的変更を避け、`S` と `D` を既に持つ `FsmState<S, D>` に `with_unhandled`／`clear_unhandled` を置く形に確定した（既存テスト書き換え 0 件）（§3.1(d)、§3.2(c)、§8） |
-| M3 | 直す | 2 ファイル分割案を撤回し、`scripts/quint-check-specs.sh` の規約に合わせて `crates/actor/bundle/specs/fsm_timing.qnt` の 1 ファイルに本体・`val invariant`・正のテスト 11 本・負の対照 8 本（`bugStayDropsDefaultTimeoutTest`, `bugUnhandledDoesNotRearmTest`, `bugRestartReusesInstanceIdTest`, `bugNoOverrideNeverArmsTest`, `bugUnhandledOnlyNeverArmsTest` 等を含む）を作成・検査した（§6） |
+| M3 | 直す | 2 ファイル分割案を撤回し、`scripts/quint-check-specs.sh` の規約に合わせて `crates/actor/bundle/specs/interface/fsm_timing_contract.qnt` の 1 ファイルに本体・`val invariant`・正のテスト 11 本・負の対照 8 本（`bugStayDropsDefaultTimeoutTest`, `bugUnhandledDoesNotRearmTest`, `bugRestartReusesInstanceIdTest`, `bugNoOverrideNeverArmsTest`, `bugUnhandledOnlyNeverArmsTest` 等を含む）を作成・検査した（§6） |
 | M4 | 直す | `FSMTimingSpec.scala:29-31` の `ignore_msg`、`spec.test_kit_mut().expect_no_message(spec.remaining())`（二重 dilate 回避）、およびケースごとの独立した `FraktorSpec`＋`StateMachine` 起動を明記した（§1.2） |
 | M5 | 直す | ActorRefSpec ケース 5 の `EmptyLocalActorRef` 検証を 4 点（`path` 一致、`is_actor_terminated == true`、`DeadLetter` 発行、`watch` の即時 `Terminated(existence_confirmed = false)`）に強化し、§1.5 に「伺うこと」（ケース 3 の原典 Serialization grep 結果を含む）を正確に整理した（§1.3、§1.5） |
 | M6 | 直す | 案 C 採用により 1ms ポーリングスレッドを廃して CI 揺れを抑え、`StateMachine` の遅延と `WorkerActor` へ `TestKitSettings::dilated` を適用する一方 `StoppingActor` の 200ms は dilate しない原典どおりの区別を明記した（§1.2、§1.3） |
@@ -1523,7 +1523,7 @@ case TimeoutMarker(gen) =>
 
 ### 11.9 Quint（`fsm_timing.qnt`）の直しと、オーナーの決まりの (a)〜(d)
 
-この節の作業で `crates/actor/bundle/specs/fsm_timing.qnt` と `scripts/quint_fsm_timing_mutants.py` を直した。範囲は #356 と #361 で、#357 はモデルに写していない（下の「残り」）。
+この節の作業で `crates/actor/bundle/specs/interface/fsm_timing_contract.qnt` と `scripts/quint_fsm_timing_mutants.py` を直した。範囲は #356 と #361 で、#357 はモデルに写していない（下の「残り」）。
 
 **直したもの**：
 

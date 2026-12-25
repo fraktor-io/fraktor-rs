@@ -1,8 +1,8 @@
 /-
 Proofs about `PoolDrainDecision::decide`
 (`crates/actor/kernel-domain/src/executor/pool_drain_decision.rs`, #2242, #2480, #2486),
-against the Spec translated from `crates/actor/bundle/specs/system_end_waits.qnt` and
-`crates/actor/bundle/specs/pool_drain_idle.qnt`:
+against the Spec translated from `crates/actor/kernel/specs/impl/system_end_waits_impl.qnt` and
+`crates/actor/kernel/specs/impl/pool_drain_idle_impl.qnt`:
 
 | Spec | theorem |
 |---|---|

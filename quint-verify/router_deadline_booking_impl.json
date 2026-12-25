@@ -1,0 +1,9 @@
+{
+  "spec": "crates/actor/kernel/specs/impl/router_deadline_booking_impl.qnt",
+  "main": "router_deadline_booking",
+  "invariant": "invariant",
+  "max_steps": 5,
+  "timeout_sec": 60,
+  "full_max_steps": 7,
+  "full_timeout_sec": 240
+}

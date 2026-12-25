@@ -1,12 +1,12 @@
 -- SPDX-License-Identifier: Apache-2.0
 /-!
 Pure supervision decision specification translated from the Quint models:
-- `crates/actor/bundle/specs/death_pact_supervision.qnt` (`invI3DefaultStopsDeathPact`,
+- `crates/actor/bundle/specs/interface/death_pact_supervision_contract.qnt` (`invI3DefaultStopsDeathPact`,
   `supervisorDecide`, `invI5CustomRestartBudget`, `invI6CustomResumePreservesBudget`,
   `invI7CustomEscalatePropagatesToParent`)
-- `crates/actor/bundle/specs/escalate_supervision.qnt` (`onlyLocalDecisionsPublish`)
-- `crates/actor/bundle/specs/pool_routee_supervision.qnt` (`suppliedStrategyReceivesKill`)
-- `crates/actor/bundle/specs/post_restart_supervision.qnt` (`decide`,
+- `crates/actor/bundle/specs/interface/escalate_supervision_contract.qnt` (`onlyLocalDecisionsPublish`)
+- `crates/actor/bundle/specs/interface/pool_routee_supervision_contract.qnt` (`suppliedStrategyReceivesKill`)
+- `crates/actor/kernel/specs/impl/post_restart_supervision_impl.qnt` (`decide`,
   `retryHistoryCountsRefusedAttempts`)
 
 This module intentionally imports no proof or extracted modules (Spec/Proof isolation).

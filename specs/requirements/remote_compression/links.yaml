@@ -2,7 +2,7 @@
 domain: remote_compression
 domain_code: RCP
 quint:
-  spec: crates/remote/kernel/specs/remote_compression.qnt
+  spec: crates/remote/kernel/specs/interface/remote_compression_contract.qnt
   invariant_root: invariant
   step_action: step
   model_internal:

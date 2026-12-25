@@ -34,7 +34,7 @@ mod tests;
 /// meanwhile, and a caller holding an inhabitant gets a new executor after it.
 ///
 /// Each step returns the [`LifecycleStep`] the kernel must take outside its
-/// lock. The model is `crates/actor/bundle/specs/dispatcher_lifecycle.qnt`.
+/// lock. The model is `crates/actor/kernel/specs/impl/dispatcher_lifecycle_impl.qnt`.
 #[derive(Clone, Copy, PartialEq, Eq)]
 #[cfg_attr(test, derive(Debug))]
 pub struct DispatcherLifecycle {

@@ -2,7 +2,7 @@
 domain: substream_lifecycle
 domain_code: SSU
 quint:
-  spec: crates/stream/kernel/specs/substream_lifecycle.qnt
+  spec: crates/stream/kernel/specs/impl/substream_lifecycle_impl.qnt
   invariant_root: invariant
   step_action: step
   model_internal:

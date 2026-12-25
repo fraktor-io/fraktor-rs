@@ -1,6 +1,6 @@
 import StreamIteratorCompletion.Generated
 
-/- crates/stream/kernel/specs/basic_sources_sinks.qnt
+/- crates/stream/kernel/specs/interface/basic_sources_sinks_contract.qnt
    iteratorCompletesOnLastPush covers exact exhaustion. For await_positive_bound,
    iteratorPull preserves positiveBoundAwaitsDemand even with a filtered tail.
    unknownIteratorPull and unknownBoundAwaitsDemand

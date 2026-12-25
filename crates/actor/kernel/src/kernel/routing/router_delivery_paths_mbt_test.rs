@@ -55,7 +55,7 @@ use crate::kernel::tests::run_mbt;
 use crate::kernel::tests::ChannelBoundary;
 use crate::kernel::tests::TraceMutant;
 
-const SPEC: &str = "../../crates/actor/bundle/specs/router_delivery_paths.qnt";
+const SPEC: &str = "../../crates/actor/bundle/specs/interface/router_delivery_paths_contract.qnt";
 const SEED: &str = "0x148";
 const SAMPLES: usize = 50;
 const STEPS: usize = 10;

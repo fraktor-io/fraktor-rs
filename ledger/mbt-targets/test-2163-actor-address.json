@@ -2,7 +2,7 @@
   "issue": 2163,
   "tracking_issue": 2163,
   "behavior": "Address の構築、スコープ、ホスト判定、順序、URI の読み書き。",
-  "spec": "crates/actor/bundle/specs/actor_address.qnt",
+  "spec": "crates/actor/bundle/specs/interface/actor_address_contract.qnt",
   "module": "actor_address",
   "run": "constructionsTest",
   "replay": "actor-address",

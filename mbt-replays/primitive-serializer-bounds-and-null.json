@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/bundle/specs/primitive_serializer_bounds_and_null.qnt",
+  "spec": "crates/actor/bundle/specs/interface/primitive_serializer_bounds_and_null_contract.qnt",
   "source": "crates/actor/bundle/tests/primitive_serializer_bounds_and_null_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor-kernel",

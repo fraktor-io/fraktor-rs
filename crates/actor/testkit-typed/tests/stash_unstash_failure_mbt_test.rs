@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-// Replays the runs of crates/actor/typed/specs/stash_unstash_failure.qnt
+// Replays the runs of crates/actor/typed/specs/interface/stash_unstash_failure_contract.qnt
 // on a typed actor in a running system (#1713, #1295). The rows drive the
 // actor: each behavior reads the next row to learn whether to unstash, return
 // a behavior or fail, and an unstash takes as many messages as the run hands

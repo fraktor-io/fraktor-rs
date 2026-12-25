@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! 1:1 MBT replay of `crates/actor/typed/specs/typed_props_all_mailboxes.qnt`
+//! 1:1 MBT replay of `crates/actor/typed/specs/interface/typed_props_all_mailboxes_contract.qnt`
 //! (#1473) against `Props::all_mailboxes`, verifying head-to-tail order and
 //! multiplicity across empty props, repeated mailbox selectors, and interleaved
 //! dispatcher settings.

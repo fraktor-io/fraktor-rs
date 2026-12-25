@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Replays `specs/map_async_user_panic.qnt` over `MapAsyncStage` and `MapAsyncUnorderedStage` on
+//! Replays `specs/interface/map_async_user_panic_contract.qnt` over `MapAsyncStage` and `MapAsyncUnorderedStage` on
 //! `GraphInterpreter`, with user functions and futures that panic.
 
 use std::{
@@ -42,7 +42,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::mbt_support_test::{assert_rejects_mutants, pick, replay_mbt, Mutant};
 
-const SPEC: &str = "specs/map_async_user_panic.qnt";
+const SPEC: &str = "specs/interface/map_async_user_panic_contract.qnt";
 const EVENT_LIMIT: usize = 1_000;
 const PARALLELISM: i32 = 2;
 

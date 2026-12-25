@@ -2,7 +2,7 @@
 domain: port_protocol
 domain_code: SPP
 quint:
-  spec: crates/stream/kernel/specs/port_protocol.qnt
+  spec: crates/stream/kernel/specs/interface/port_protocol_contract.qnt
   invariant_root: invariant
   step_action: step
   model_internal: [init, step, idle]

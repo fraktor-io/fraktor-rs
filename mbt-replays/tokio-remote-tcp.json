@@ -1,5 +1,5 @@
 {
-  "spec": "crates/remote/kernel/specs/remote_framing.qnt",
+  "spec": "crates/remote/kernel/specs/interface/remote_framing_contract.qnt",
   "source": "crates/remote/adaptor-tokio/tests/tokio_remote_tcp_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-remote-adaptor-tokio",

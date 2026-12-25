@@ -1,5 +1,5 @@
 {
-  "spec": "crates/stream/testkit/specs/graph_seq_sink.qnt",
+  "spec": "crates/stream/testkit/specs/interface/graph_seq_sink_contract.qnt",
   "out": "crates/stream/testkit/tests/graph_seq_sink_traces.json",
   "fields": ["original", "cloned"],
   "projection": {"bigint": "integer"},

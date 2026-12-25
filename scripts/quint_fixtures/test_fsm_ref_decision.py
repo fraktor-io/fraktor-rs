@@ -1,11 +1,11 @@
-"""The fixture of crates/actor/bundle/specs/test_fsm_ref_decision.qnt."""
+"""The fixture of crates/actor/bundle/specs/interface/test_fsm_ref_decision_contract.qnt."""
 
 from __future__ import annotations
 
 from quint_fixtures import Fixture
 
 FIXTURE = Fixture(
-    spec="crates/actor/bundle/specs/test_fsm_ref_decision.qnt",
+    spec="crates/actor/bundle/specs/interface/test_fsm_ref_decision_contract.qnt",
     out="crates/actor/bundle/tests/fixtures/test_fsm_ref_decision/queued_restart_traces.json",
     runs=("queuedRestartLetsDirectCallsFinishTest",),
     fields=("decisions", "machine", "observed", "lastCall"),

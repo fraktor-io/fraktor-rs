@@ -51,7 +51,7 @@ use crate::kernel::tests::{
   TraceMutant,
 };
 
-const SPEC: &str = "../../crates/actor/bundle/specs/guardian_stop.qnt";
+const SPEC: &str = "../../crates/actor/kernel/specs/impl/guardian_stop_impl.qnt";
 const SEED: &str = "0x2656";
 const SAMPLES: usize = 400;
 const STEPS: usize = 10;

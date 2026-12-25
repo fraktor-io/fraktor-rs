@@ -35,7 +35,7 @@ use super::{
 };
 use crate::mbt_support_test::{assert_rejects_mutants, pick, replay_mbt, Mutant};
 
-const SPEC: &str = "specs/persistence_journal_replays.qnt";
+const SPEC: &str = "specs/interface/persistence_journal_replays_contract.qnt";
 /// `LAST_EVENT` and `BATCH_SIZE` of the model.
 const LAST_EVENT: u64 = 3;
 const BATCH_SIZE: u64 = 2;

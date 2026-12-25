@@ -50,7 +50,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::mbt_support_test::{assert_rejects_mutants, pick, replay_mbt, Mutant};
 
-const SPEC: &str = "specs/persistence_std_driver.qnt";
+const SPEC: &str = "specs/interface/persistence_std_driver_contract.qnt";
 
 static NEXT_MBT_DIR_ID: AtomicU64 = AtomicU64::new(1);
 

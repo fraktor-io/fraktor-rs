@@ -3,7 +3,7 @@
 """Writes the clones and walks back of each path of condition_one_clones.qnt (#1158).
 
 `quint run` with a fixed seed walks sections of every path of
-crates/actor/bundle/specs/condition_one_clones.qnt, one step of a section at a
+crates/actor/kernel/specs/impl/condition_one_clones_impl.qnt, one step of a section at a
 time. The state just before each `nextSection` is a finished section; its
 `clones` and `upgrades` are what one message of that path costs. Every finished
 section of a path must agree, and the trace must finish a section of each

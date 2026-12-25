@@ -2,7 +2,7 @@
 domain: async_callback_map
 domain_code: SAM
 quint:
-  spec: crates/stream/kernel/specs/async_callback_map.qnt
+  spec: crates/stream/kernel/specs/interface/async_callback_map_contract.qnt
   invariant_root: invariant
   step_action: step
   model_internal:

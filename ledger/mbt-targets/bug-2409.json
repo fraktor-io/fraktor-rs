@@ -1,7 +1,7 @@
 {
   "issue": 2409,
   "behavior": "既定のディスパッチャーがスレッドを持つ系では、誰も系を回さずアクターも動いていなくても、scatter-gather と tail chopping の期限が来る。期限 1 件ごとにスケジューラへ仕事を 1 つ予約し、scatter-gather の期限切れはスケジューラのスレッドで、tail chopping のものはルーターのディスパッチャーで 1 回だけ動く。返事は期限切れの処理が動くまで勝ち、ディスパッチャーが断った期限は失われる（Pekko v2.0.0 TailChopping.scala:91-112・202-204、AskSupport.scala:615-630・727-745、LightArrayRevolverScheduler.scala:403-413）",
-  "spec": "crates/actor/bundle/specs/router_deadline_booking.qnt",
+  "spec": "crates/actor/kernel/specs/impl/router_deadline_booking_impl.qnt",
   "module": "router_deadline_booking",
   "run": "idleSystemTest",
   "replay": "router-deadline-booking",

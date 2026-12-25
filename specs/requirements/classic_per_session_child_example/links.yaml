@@ -3,7 +3,7 @@ domain: classic_per_session_child_example
 domain_code: CPS
 quint:
   specs:
-  - spec: crates/actor/bundle/specs/classic_per_session_child_example.qnt
+  - spec: crates/actor/bundle/specs/boundary/classic_per_session_child_example_boundary.qnt
     model_internal:
     - step
 pekko:
@@ -12,13 +12,13 @@ pekko:
 scenarios:
   SCN-CPS-001:
     quint_runs:
-    - classic_per_session_child_example::interleavedTest
-    - classic_per_session_child_example::duplicateTest
+    - classic_per_session_child_example_boundary::interleavedTest
+    - classic_per_session_child_example_boundary::duplicateTest
     quint_actions:
-    - classic_per_session_child_example::deliver
-    - classic_per_session_child_example::waitForAlice
+    - classic_per_session_child_example_boundary::deliver
+    - classic_per_session_child_example_boundary::waitForAlice
     quint_invariants:
-    - classic_per_session_child_example::bothRequired
+    - classic_per_session_child_example_boundary::bothRequired
     mbt_replays:
     - mbt-replays/classic-per-session-child-example.json
     rust_tests:
@@ -27,11 +27,11 @@ scenarios:
     pekko_sources:
     - actor-typed-tests/src/test/scala/docs/org/apache/pekko/typed/InteractionPatternsSpec.scala:366-459
 negative_control_runs:
-  classic_per_session_child_example::duplicateTest:
+  classic_per_session_child_example_boundary::duplicateTest:
     ears_ids:
     - EARS-CPS-001
     breaks:
-    - classic_per_session_child_example::bothRequired
+    - classic_per_session_child_example_boundary::bothRequired
     mbt_replays:
     - mbt-replays/classic-per-session-child-example-first-reply.json
 source_cases:

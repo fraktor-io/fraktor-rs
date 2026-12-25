@@ -1,7 +1,7 @@
 import TypedReceptionist.Generated
 import TypedReceptionist.Spec
 
-/-! From `crates/actor/typed/specs/local_receptionist.qnt`, the
+/-! From `crates/actor/typed/specs/interface/local_receptionist_contract.qnt`, the
 membership updates in `registerStep`, `deregisterStep`, `subscribeStep`,
 and `deliverStep`. Project each update onto one key and actor. The watch
 decisions use the roles held by that actor across all keys. -/

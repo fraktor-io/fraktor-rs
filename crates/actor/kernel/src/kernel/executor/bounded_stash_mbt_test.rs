@@ -61,7 +61,7 @@ use crate::kernel::tests::run_mbt_with_step;
 use crate::kernel::tests::RunMutant;
 use crate::kernel::tests::TraceMutant;
 
-const SPEC: &str = "../../crates/actor/bundle/specs/bounded_stash.qnt";
+const SPEC: &str = "../../crates/actor/bundle/specs/interface/bounded_stash_contract.qnt";
 const SEED: &str = "0x12345";
 const TERMINATED_RUN: &str = "overflowedTerminatedIsReceivedOnceTest";
 const STASH_CAP: usize = 3;

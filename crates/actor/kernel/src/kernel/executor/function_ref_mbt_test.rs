@@ -67,7 +67,7 @@ use std::env;
 use std::io;
 use std::panic;
 const PROBE_ID: i64 = 999;
-const SPEC: &str = "../../crates/actor/bundle/specs/function_ref.qnt";
+const SPEC: &str = "../../crates/actor/bundle/specs/interface/function_ref_contract.qnt";
 const NAMED_RUN_SEED: &str = "0x896";
 const REMOVAL_RUN: &str = "removingARefReleasesOnlyItsOwnedKeyTest";
 const WRONG_PARENT_RUN: &str = "aDifferentParentCannotRemoveTheRefTest";

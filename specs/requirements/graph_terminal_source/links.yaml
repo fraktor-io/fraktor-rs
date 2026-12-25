@@ -2,7 +2,7 @@
 domain: graph_terminal_source
 domain_code: GTS
 quint:
-  spec: crates/stream/testkit/specs/graph_terminal_source.qnt
+  spec: crates/stream/testkit/specs/interface/graph_terminal_source_contract.qnt
   invariant_root: invariant
   step_action: step
 pekko:

@@ -18,7 +18,7 @@
 //!
 //! Mirrors `decidePoolSubmit`, `decidePoolSpawnFailure`, and
 //! `shouldRetirePoolWorker` in
-//! `crates/actor/adaptor-std/specs/std_deadline_timer.qnt`.
+//! `crates/actor/adaptor-std/specs/interface/std_deadline_timer_contract.qnt`.
 
 /// Action chosen by the deadline delivery pool when submitting a job or
 /// recovering from a worker thread spawn failure.

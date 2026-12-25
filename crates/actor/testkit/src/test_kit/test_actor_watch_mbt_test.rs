@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Replays `specs/test_actor_watch.qnt` on a real test kit (#2410).
+//! Replays `specs/boundary/test_actor_watch_boundary.qnt` on a real test kit (#2410).
 //!
 //! `watch` and `unwatch` are the methods of [`TestKitBase`]; `send` and
 //! `sendStop` tell its test actor a message, and the pilot stops the target
@@ -53,7 +53,7 @@ use crate::{
   tests::{assert_invariant_rejects, assert_rejects_mutants, pick, run_mbt, MbtMutant},
 };
 
-const SPEC: &str = "specs/test_actor_watch.qnt";
+const SPEC: &str = "specs/boundary/test_actor_watch_boundary.qnt";
 const SEED: &str = "0x2410";
 const SAMPLES: usize = 200;
 const STEPS: usize = 20;

@@ -1,0 +1,9 @@
+{
+  "spec": "crates/actor/typed/specs/interface/guardian_startup_contract.qnt",
+  "main": "guardian_startup",
+  "invariant": "invariant",
+  "max_steps": 6,
+  "timeout_sec": 60,
+  "full_max_steps": 7,
+  "full_timeout_sec": 120
+}

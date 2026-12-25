@@ -47,7 +47,7 @@ use super::SetOnce;
 use crate::kernel::sync::Arc;
 use crate::kernel::tests::{assert_rejects_mutants, dilated, pick_value, run_mbt, TraceMutant};
 
-const SPEC: &str = "../../crates/actor/bundle/specs/set_once.qnt";
+const SPEC: &str = "../../crates/actor/kernel/specs/impl/set_once_impl.qnt";
 const SEED: &str = "0x2535";
 const SAMPLES: usize = 200;
 const STEPS: usize = 16;

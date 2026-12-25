@@ -2,7 +2,7 @@
 domain: rate_buffer_ops
 domain_code: SRB
 quint:
-  spec: crates/stream/kernel/specs/rate_buffer_ops.qnt
+  spec: crates/stream/kernel/specs/interface/rate_buffer_ops_contract.qnt
   invariant_root: invariant
   step_action: step
   model_internal:

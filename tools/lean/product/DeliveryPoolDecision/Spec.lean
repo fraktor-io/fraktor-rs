@@ -1,5 +1,5 @@
 /-! Pure scheduling decisions of the standard-library ask deadline delivery pool,
-translated from `crates/actor/adaptor-std/specs/std_deadline_timer.qnt` (#163).
+translated from `crates/actor/adaptor-std/specs/interface/std_deadline_timer_contract.qnt` (#163).
 
 What is translated:
 
@@ -23,19 +23,19 @@ inductive Decision where
   | done
   deriving DecidableEq, Repr
 
-/-- `decidePoolSubmit` from `crates/actor/adaptor-std/specs/std_deadline_timer.qnt`. -/
+/-- `decidePoolSubmit` from `crates/actor/adaptor-std/specs/interface/std_deadline_timer_contract.qnt`. -/
 def decidePoolSubmit (queueLen idleWorkers : Nat) : Decision :=
   if queueLen == 0 then .done
   else if idleWorkers ≥ queueLen then .notifyIdle
   else .spawnWorker
 
-/-- `decidePoolSpawnFailure` from `crates/actor/adaptor-std/specs/std_deadline_timer.qnt`. -/
+/-- `decidePoolSpawnFailure` from `crates/actor/adaptor-std/specs/interface/std_deadline_timer_contract.qnt`. -/
 def decidePoolSpawnFailure (queueLen totalWorkers : Nat) : Decision :=
   if queueLen == 0 then .done
   else if totalWorkers == 0 then .runInline
   else .notifyExisting
 
-/-- `shouldRetirePoolWorker` from `crates/actor/adaptor-std/specs/std_deadline_timer.qnt`. -/
+/-- `shouldRetirePoolWorker` from `crates/actor/adaptor-std/specs/interface/std_deadline_timer_contract.qnt`. -/
 def shouldRetirePoolWorker (queueLen totalWorkers minIdleWorkers : Nat) (timedOut : Bool) : Bool :=
   queueLen == 0 && timedOut && decide (totalWorkers > minIdleWorkers)
 

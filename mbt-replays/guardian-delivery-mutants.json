@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/bundle/specs/guardian_delivery.qnt",
+  "spec": "crates/actor/bundle/specs/interface/guardian_delivery_contract.qnt",
   "source": "crates/actor/bundle/tests/guardian_delivery_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor",

@@ -44,7 +44,7 @@ def project(field: str, value: object) -> object:
 
 
 FIXTURE = Fixture(
-    spec="crates/actor/typed/specs/local_receptionist.qnt",
+    spec="crates/actor/typed/specs/interface/local_receptionist_contract.qnt",
     out="crates/actor/testkit-typed/tests/local_receptionist_traces.json",
     runs=(
         "duplicateRegistrationTest",

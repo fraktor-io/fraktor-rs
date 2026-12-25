@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! #1433: replays `crates/actor/bundle/specs/failure_catcher_replacement.qnt`
+//! #1433: replays `crates/actor/kernel/specs/impl/failure_catcher_replacement_impl.qnt`
 //! traces (written by scripts/quint_run_fixtures.py). The test installs
 //! catcher 1, then catcher 2, on one scheduler. The drop of catcher 1, which
 //! the second install replaces, reads the scheduler's catcher back. Each state

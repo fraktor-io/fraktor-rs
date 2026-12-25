@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/typed/specs/typed_behavior_interceptor.qnt",
+  "spec": "crates/actor/typed/specs/interface/typed_behavior_interceptor_contract.qnt",
   "source": "crates/actor/testkit-typed/tests/typed_behavior_interceptor_mbt_test.rs",
   "package": "fraktor-testkit-typed",
   "target": "typed_behavior_interceptor_mbt_test",

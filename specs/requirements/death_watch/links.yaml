@@ -5,7 +5,7 @@
 domain: death_watch
 domain_code: DW
 quint:
-  spec: crates/actor/bundle/specs/death_watch.qnt
+  spec: crates/actor/kernel/specs/impl/death_watch_impl.qnt
   invariant_root: invariant
   step_action: step
   # Model helpers not linked to a requirement (initialization and the step container).
@@ -378,7 +378,7 @@ source_cases:
     case: fail a monitor which does not handle Terminated()
     other_domain:
       domain: death_pact_supervision
-      spec: crates/actor/bundle/specs/death_pact_supervision.qnt
+      spec: crates/actor/bundle/specs/interface/death_pact_supervision_contract.qnt
       reason: DeathPactException from an unhandled Terminated and supervision Stop are owned by death_pact_supervision.qnt
   - node: actor-tests/src/test/scala/org/apache/pekko/actor/DeathWatchSpec.scala
     case: be able to watch a child with the same name after the old died
@@ -393,13 +393,13 @@ source_cases:
     case: watch with custom message
     other_domain:
       domain: watch_with_registration
-      spec: crates/actor/bundle/specs/watch_with_registration.qnt
+      spec: crates/actor/bundle/specs/interface/watch_with_registration_contract.qnt
       reason: Registration of the termination message for watchWith is owned by watch_with_registration.qnt (there is an invariant gap in #1798)
   - node: actor-tests/src/test/scala/org/apache/pekko/actor/DeathWatchSpec.scala
     case: stash watchWith termination message correctly
     other_domain:
       domain: watch_with_stash
-      spec: crates/actor/bundle/specs/watch_with_stash.qnt
+      spec: crates/actor/bundle/specs/interface/watch_with_stash_contract.qnt
       reason: watch_with_stash.qnt covers stash and unstashAll for the watchWith termination message
   - node: actor-tests/src/test/scala/org/apache/pekko/actor/UidClashTest.scala
     case: not arrive after restart
@@ -408,5 +408,5 @@ source_cases:
     case: log DeathWatch events if requested
     other_domain:
       domain: death_watch_debug
-      spec: crates/actor/bundle/specs/death_watch_debug.qnt
+      spec: crates/actor/bundle/specs/interface/death_watch_debug_contract.qnt
       reason: Logging of death watch under debug.lifecycle is owned by death_watch_debug.qnt

@@ -1,0 +1,9 @@
+{
+  "spec": "crates/stream/kernel/specs/impl/broadcast_hub_internals_impl.qnt",
+  "main": "broadcast_hub_internals_verify",
+  "invariant": "invariant",
+  "max_steps": 1,
+  "timeout_sec": 240,
+  "full_max_steps": 1,
+  "full_timeout_sec": 300
+}

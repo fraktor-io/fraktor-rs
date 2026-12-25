@@ -1,6 +1,6 @@
 /-
 The fatal delivery state transition table translated from the Quint model
-`crates/actor/bundle/specs/parallel_executor_lifecycle.qnt` (#1224, #2179).
+`crates/actor/bundle/specs/interface/parallel_executor_lifecycle_contract.qnt` (#1224, #2179).
 
 What is translated:
 

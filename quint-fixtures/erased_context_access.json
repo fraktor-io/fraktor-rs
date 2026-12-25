@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/typed/specs/erased_context_access.qnt",
+  "spec": "crates/actor/typed/specs/interface/erased_context_access_contract.qnt",
   "out": "crates/actor/testkit-typed/tests/erased_context_access_traces.json",
   "fields": ["child", "missing", "boundary", "lent", "callback"],
   "projection": {"bigint": "integer"},

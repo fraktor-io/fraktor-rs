@@ -4,7 +4,7 @@
 from quint_fixtures import Fixture, Mutant
 
 FIXTURE = Fixture(
-    spec="crates/actor/typed/specs/classic_typed_watch.qnt",
+    spec="crates/actor/typed/specs/interface/classic_typed_watch_contract.qnt",
     out="crates/actor/testkit-typed/tests/classic_typed_watch_traces.json",
     runs=("watchedTest", "cancelledTest", "renewedTest"),
     fields=("stopped", "watching", "notices"),

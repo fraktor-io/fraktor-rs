@@ -25,19 +25,19 @@ Rust の公開経路と Pekko v2.0.0 を照合したとき、どの条件で何�
 
 弱参照からの登録中に同じ ID を別の呼び出しから登録する。待機シグナルを提供しないホストでは、後続の登録は `ExtensionInProgress` を返す。シグナルを提供するホストでは、両方の実行文脈 ID が匿名でも待つ。このときファクトリ自身が再入すると、作成側と同じ実行文脈だと判定できず、classic の作成期限で戻る。Pekko の typed は期限なしで待つ。 [actor_system_extensions.rs:182](../../crates/actor/kernel/src/kernel/actor/actor_system/extensions.rs#L182)、[ActorSystem.scala:1208–1219](https://github.com/apache/pekko/blob/v2.0.0/actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala#L1208-L1219)、[ExtensionsImpl.scala:132–137](https://github.com/apache/pekko/blob/v2.0.0/actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/ExtensionsImpl.scala#L132-L137)
 
-`noWaitSignalTest`、`anonymousRegistrationTest`、`timedOutRegistrationTest` を実際の登録 API で再生する。作成の成否と待ち手の期限切れを別々に照合する。 [extension_registry.qnt](../../crates/actor/bundle/specs/extension_registry.qnt)
+`noWaitSignalTest`、`anonymousRegistrationTest`、`timedOutRegistrationTest` を実際の登録 API で再生する。作成の成否と待ち手の期限切れを別々に照合する。 [extension_registry.qnt](../../crates/actor/bundle/specs/interface/extension_registry_contract.qnt)
 
 ## StashBuffer の `clear` は貸し出し元のバッファを空にする
 
 Pekko の `clear` はバッファの先頭と末尾を外す。`foreach` や `exists` はノードから値を読んでコールバックを呼ぶ。Rust 版ではロックを外してコールバックを呼ぶため、読み手が値を持っている間に `clear` が実行されることがある。 [Pekko v2.0.0 の `StashBufferImpl.scala:93–98,136–155`](https://github.com/apache/pekko/blob/v2.0.0/actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/StashBufferImpl.scala#L93-L155)
 
-`clearWhileLentTest` は、先頭の値を貸し出してから `clear` を呼び、読み手が戻った後もバッファが空であることを確認する。貸し出し中の ID は返却まで残るため、バッファ内の貸し出し印とは別に追跡する。 [`stash_buffer_lending.qnt:215–220`](../../crates/actor/typed/specs/stash_buffer_lending.qnt#L215-L221)
+`clearWhileLentTest` は、先頭の値を貸し出してから `clear` を呼び、読み手が戻った後もバッファが空であることを確認する。貸し出し中の ID は返却まで残るため、バッファ内の貸し出し印とは別に追跡する。 [`stash_buffer_lending.qnt:215–220`](../../crates/actor/typed/specs/interface/stash_buffer_lending_contract.qnt#L215-L221)
 
 ## LoggingTestKit の計数と判定は `run` の期待値で照合する
 
 Pekko の `TestAppender` はロガーごとに、登録が新しいフィルタからイベントを渡し、最初に受理したフィルタで止まる。`LoggingTestKitImpl` は、計数が指定回数を超えたときに `checkExcess` が有効なら失敗する。 [Pekko v2.0.0 の `TestAppender.scala:115–126`](https://github.com/apache/pekko/blob/v2.0.0/actor-testkit-typed/src/main/scala/org/apache/pekko/actor/testkit/typed/internal/TestAppender.scala#L115-L126) [Pekko v2.0.0 の `LoggingTestKitImpl.scala:79–119`](https://github.com/apache/pekko/blob/v2.0.0/actor-testkit-typed/src/main/scala/org/apache/pekko/actor/testkit/typed/internal/LoggingTestKitImpl.scala#L79-L119)
 
-同じロガーのフィルタを二つ登録して一件を発行すると、期待する計数は新しいフィルタで 1、古いフィルタで 0 になる。指定回数 1 で二件を発行すると、期待する判定は `excess` になる。Quint の不変条件は購読の有無と結果のキーを検査する。具体的な計数と判定は `nestedSameLoggerTest` と `excessTest` の期待値を使って、負の対照と Rust のリプレイで照合する。 [`logging_test_kit.qnt:105–160`](../../crates/actor/testkit-typed/specs/logging_test_kit.qnt#L105-L161)
+同じロガーのフィルタを二つ登録して一件を発行すると、期待する計数は新しいフィルタで 1、古いフィルタで 0 になる。指定回数 1 で二件を発行すると、期待する判定は `excess` になる。Quint の不変条件は購読の有無と結果のキーを検査する。具体的な計数と判定は `nestedSameLoggerTest` と `excessTest` の期待値を使って、負の対照と Rust のリプレイで照合する。 [`logging_test_kit.qnt:105–160`](../../crates/actor/testkit-typed/specs/interface/logging_test_kit_contract.qnt#L105-L161)
 
 ## 致命的な停止は、フレームが残っていても実行器の表を取り出す
 
@@ -49,7 +49,7 @@ Pekko の `TestAppender` はロガーごとに、登録が新しいフィルタ�
 
 Pekko の監督は `BehaviorInterceptor[Any, I]` で、`InterceptorImpl.receive` は `interceptMessageClass` が `Any` なので、どの型のメッセージも `aroundReceive` に渡す。`unsafeUpcast` で届いた別の型のメッセージの失敗も、監督の戦略が決める。 [Pekko v2.0.0 の `Supervision.scala:73-74`](https://github.com/apache/pekko/blob/v2.0.0/actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/Supervision.scala#L73-L74)
 
-fraktor の監督は `BehaviorInterceptor<T>` なので、型の違うメッセージは `around_receive` を通らない。この経路の失敗は監督を素通りして actor を止めていた。`around_bypassed_message` で監督がこの失敗を扱い、再起動中は stash する（#1397）。 [`behavior_interceptor.rs`](../../crates/actor/typed/src/behavior/behavior_interceptor.rs) [`typed_supervision.qnt` の `bypassedFailuresSupervised`](../../crates/actor/typed/specs/typed_supervision.qnt)
+fraktor の監督は `BehaviorInterceptor<T>` なので、型の違うメッセージは `around_receive` を通らない。この経路の失敗は監督を素通りして actor を止めていた。`around_bypassed_message` で監督がこの失敗を扱い、再起動中は stash する（#1397）。 [`behavior_interceptor.rs`](../../crates/actor/typed/src/behavior/behavior_interceptor.rs) [`typed_supervision.qnt` の `bypassedFailuresSupervised`](../../crates/actor/typed/specs/interface/typed_supervision_contract.qnt)
 
 ## 持ち主のいない監督のタイマーの signal は behavior に届く
 

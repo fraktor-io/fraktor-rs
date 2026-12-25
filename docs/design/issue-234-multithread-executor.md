@@ -172,7 +172,7 @@ leaves the table step by step: one swap takes it out as a classifier, and one mo
 Pekko (`event/EventBus.scala:332-364`). `publish` still costs a single `Acquire` load: it compares the address of the state that
 the bus saw last with that of the current one, and takes the lock only when a subscriber has stopped since. In return `subscribe`,
 `unsubscribe`, and a termination copy the parts of the table that they change.
-`crates/actor/bundle/specs/actor_event_bus_swap.qnt` models the steps of the two threads.
+`crates/actor/kernel/specs/impl/actor_event_bus_swap_impl.qnt` models the steps of the two threads.
 
 This change also introduces `Arc` more broadly into the system and touches the ownership model decision. Stage 1
 implementation therefore waited together with D2 (owner correction, 2026-11-26). In the decision document revision following
@@ -292,7 +292,7 @@ caller to sleep, so the kernel calls it only for a lock that was found held, and
 `Held` the kernel waits in `lock` at once. After `SectionsOnly`, the answer of the default, it asks `try_lock` first, as it did
 for every lock before the two calls existed. A take of such a lock costs a little more than it did then, by the call of
 `try_acquire`. What a lock that masks interrupts must keep when it writes the two calls is in the documentation of `RawLock`. The
-kernel's side is specified in `crates/actor/bundle/specs/lock_take_release.qnt`.
+kernel's side is specified in `crates/actor/kernel/specs/impl/lock_take_release_impl.qnt`.
 
 **Never run user code while holding a lock (§4.1 I16)**: Closures passed to `LockCell::with` touch nothing except the
 `&mut T` they receive. They never call `receive`, lifecycle hooks such as `pre_start`, function ref handlers, or `tell`.
@@ -1668,7 +1668,7 @@ in production code (#985), Rust verifies via 2 mechanisms while Quint maintains 
   table above, capturing temporary clones too
 - Rust (retained refs): the same test checks `strong_count` after send, inside `receive`, and at idle to verify queued
   envelopes carry no recipient, an active run holds 1 mailbox ref, and no clones leak
-- Quint: `crates/actor/bundle/specs/condition_one_clones.qnt` models per-path steps (lose scheduling, win scheduling,
+- Quint: `crates/actor/kernel/specs/impl/condition_one_clones_impl.qnt` models per-path steps (lose scheduling, win scheduling,
   rejected) and the table bounds (`withinTheTable`, `releasedAtTheEnd`). `scripts/quint_condition_one_mutants.py` confirms 3
   mutations (extra temp clone, retained recipient, double back-ref `upgrade`) produce counterexamples in CI `quint` specs;
   the model checks table bounds while the Rust coverage test ties them to code
@@ -3645,7 +3645,7 @@ reaches an already-created or terminating actor under `Fixed`.
 Reproduce from repository root:
 
 ```sh
-spec=crates/actor/bundle/specs/actor_termination.qnt
+spec=crates/actor/kernel/specs/impl/actor_termination_impl.qnt
 quint typecheck "$spec"
 quint test "$spec" --seed=0x349 --max-samples=1
 python3 scripts/quint_actor_termination_evidence.py witnesses --steps 20 --samples 1000 --seed 0x349
@@ -5664,11 +5664,11 @@ Decisions:
 - **Pinned**: Per-actor executors stop when the mailbox closes (#1565). When the default dispatcher is Pinned, the executor for non-mailbox work stops at system shutdown (#1566)
 - **Fix to `dispatcher_execution_context.qnt`**: The run where a post-shutdown task was rejected twice (`shutdownCausesDoubleRejectionTest`) differed from upstream. Replaced with a run that recreates and executes (`shutdownRecreatesExecutorTest`)
 
-**Formal verification**: `crates/actor/bundle/specs/dispatcher_lifecycle.qnt` defines the relationship between shutdown scheduling and inhabitants, and `tools/lean/product/DispatcherLifecycle` proves correspondence with Rust state transitions and invariants. MBT replays 8 traces against real executors and the real scheduler, including comparing schedule counts and shutdown counts when going idle again after the scheduler is dropped. The three negative controls are `noRecreate`, `ignoreInhabitants`, and `forgetSchedule`.
+**Formal verification**: `crates/actor/kernel/specs/impl/dispatcher_lifecycle_impl.qnt` defines the relationship between shutdown scheduling and inhabitants, and `tools/lean/product/DispatcherLifecycle` proves correspondence with Rust state transitions and invariants. MBT replays 8 traces against real executors and the real scheduler, including comparing schedule counts and shutdown counts when going idle again after the scheduler is dropped. The three negative controls are `noRecreate`, `ignoreInhabitants`, and `forgetSchedule`.
 
 ### 11.15 Landing Stage 7b Dispatch Ahead of Stage 6 ([Issue #259](https://github.com/fraktor-io/fraktor-rs/issues/259))
 
-By owner approval (2026-12-07, approved), land only CallingThread dispatch from Stage 7b ahead of Stage 6 (#257). Lifecycle (inhabitant count, automatic shutdown, recreation, stopping on system shutdown) stays in #257. No separate independent reviewer is assigned (Owner, 2026-12-03); instead, write the Quint verification below. Spec: `crates/actor/bundle/specs/calling_thread_dispatch.qnt`.
+By owner approval (2026-12-07, approved), land only CallingThread dispatch from Stage 7b ahead of Stage 6 (#257). Lifecycle (inhabitant count, automatic shutdown, recreation, stopping on system shutdown) stays in #257. No separate independent reviewer is assigned (Owner, 2026-12-03); instead, write the Quint verification below. Spec: `crates/actor/kernel/specs/impl/calling_thread_dispatch_impl.qnt`.
 
 #### Dispatch Does Not Depend on Lifecycle
 

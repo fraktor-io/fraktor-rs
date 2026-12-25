@@ -1,4 +1,4 @@
-"""The fixture of crates/actor/bundle/specs/event_sink_replacement.qnt."""
+"""The fixture of crates/actor/bundle/specs/interface/event_sink_replacement_contract.qnt."""
 
 from __future__ import annotations
 

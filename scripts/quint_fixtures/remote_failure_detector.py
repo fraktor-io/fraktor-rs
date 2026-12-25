@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Fixture for `crates/remote/kernel/specs/remote_failure_detector.qnt` (#266).
+"""Fixture for `crates/remote/kernel/specs/interface/remote_failure_detector_contract.qnt` (#266).
 
 Covers the Stage 3a failure-detector runs and their five detector-level mutants.
 RemoteWatcher-specific runs (`firstResponseGraceAndSyntheticHeartbeatTest`,
@@ -20,7 +20,7 @@ def project_detector(field: str, value: object) -> object:
 
 
 FIXTURE = Fixture(
-    spec="crates/remote/kernel/specs/remote_failure_detector.qnt",
+    spec="crates/remote/kernel/specs/interface/remote_failure_detector_contract.qnt",
     out="crates/remote/kernel/tests/remote_failure_detector_traces.json",
     runs=(
         "bootstrappedHistoryAndBoundedFifoTest",

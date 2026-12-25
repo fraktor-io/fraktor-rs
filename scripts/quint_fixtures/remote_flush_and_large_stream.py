@@ -1,12 +1,12 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Fixture for `crates/remote/kernel/specs/remote_flush_and_large_stream.qnt` (#443)."""
+"""Fixture for `crates/remote/kernel/specs/interface/remote_flush_and_large_stream_contract.qnt` (#443)."""
 
 from __future__ import annotations
 
 from quint_fixtures import Fixture, Mutant
 
 FIXTURE = Fixture(
-    spec="crates/remote/kernel/specs/remote_flush_and_large_stream.qnt",
+    spec="crates/remote/kernel/specs/interface/remote_flush_and_large_stream_contract.qnt",
     out="crates/remote/kernel/tests/remote_flush_and_large_stream_traces.json",
     runs=("flushDedupAndDrainTest", "flushTimeoutPathTest", "largeStreamBudgetAndIsolationTest"),
     fields=(

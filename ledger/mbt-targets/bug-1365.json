@@ -1,7 +1,7 @@
 {
   "issue": 1365,
   "behavior": "ルーターの選択の関数（利用者の RoutingLogic::select）と、差し替えたルーターが持っていた利用者の routee の drop は、ルーターのロックの外で動く。選択の中から同じルーターへ送ると、その1通も選ばれて届く",
-  "spec": "crates/actor/bundle/specs/router_select_reentry.qnt",
+  "spec": "crates/actor/kernel/specs/impl/router_select_reentry_impl.qnt",
   "module": "router_select_reentry",
   "run": "aSelectionThatSendsAgainDeliversBothTest",
   "replay": "router-select-reentry",

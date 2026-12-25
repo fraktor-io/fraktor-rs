@@ -3,7 +3,7 @@
 from quint_fixtures import Fixture, Mutant
 
 FIXTURE = Fixture(
-    spec="crates/actor/bundle/specs/actor_address.qnt",
+    spec="crates/actor/bundle/specs/interface/actor_address_contract.qnt",
     out="crates/actor/kernel/src/kernel/actor/address/actor_address_traces.json",
     runs=("constructionsTest", "comparisonsTest", "authorityTest", "actorPathUidTest"),
     fields=("observed",),

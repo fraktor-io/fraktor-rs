@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/typed/specs/erased_context_access.qnt",
+  "spec": "crates/actor/typed/specs/interface/erased_context_access_contract.qnt",
   "source": "crates/actor/testkit-typed/tests/erased_context_access_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor-typed",

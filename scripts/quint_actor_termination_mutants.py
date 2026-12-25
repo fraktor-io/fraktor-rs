@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: Apache-2.0
-"""Checks that crates/actor/bundle/specs/actor_termination.qnt rejects its broken copies.
+"""Checks that crates/actor/kernel/specs/impl/actor_termination_impl.qnt rejects its broken copies.
 
 The broken copies are the ones of scripts/quint_actor_termination_evidence.py
 that must break an invariant. Each is applied to a copy in a temporary

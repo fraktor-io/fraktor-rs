@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Replays `crates/actor/bundle/specs/detached_future.qnt` on a real
+//! Replays `crates/actor/kernel/specs/impl/detached_future_impl.qnt` on a real
 //! [`DetachedFuture`] and the dispatchers of a real system, via `quint-connect`
 //! (#2587, stage 1b, #2684).
 //!
@@ -68,7 +68,7 @@ use crate::kernel::tests::{
   pick_bool, pick_value, rejected_as_named, run_mbt, ChannelBoundary, CondvarSignal, TraceMutant,
 };
 
-const SPEC: &str = "../../crates/actor/bundle/specs/detached_future.qnt";
+const SPEC: &str = "../../crates/actor/kernel/specs/impl/detached_future_impl.qnt";
 const SEED: &str = "0x2587";
 const SAMPLES: usize = 200;
 const STEPS: usize = 16;

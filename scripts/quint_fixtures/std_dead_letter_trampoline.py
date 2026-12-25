@@ -19,7 +19,7 @@ def observed_state(_field: str, state: dict) -> dict:
 
 
 FIXTURE = Fixture(
-    spec="crates/actor/adaptor-std/specs/std_dead_letter_trampoline.qnt",
+    spec="crates/actor/adaptor-std/specs/interface/std_dead_letter_trampoline_contract.qnt",
     out="crates/actor/adaptor-std/tests/std_dead_letter_trampoline_traces.json",
     runs=(
         "nestedRunsAreFlattenedTest",

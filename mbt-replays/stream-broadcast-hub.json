@@ -1,5 +1,5 @@
 {
-  "spec": "crates/stream/bundle/specs/broadcast_hub_internals.qnt",
+  "spec": "crates/stream/kernel/specs/impl/broadcast_hub_internals_impl.qnt",
   "source": "crates/stream/kernel/tests/quint_replays/broadcast_hub_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-stream-kernel",

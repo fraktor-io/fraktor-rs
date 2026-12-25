@@ -1,0 +1,9 @@
+{
+  "spec": "crates/actor/typed/specs/impl/event_message_lending_impl.qnt",
+  "main": "event_message_lending",
+  "invariant": "invariant",
+  "max_steps": 7,
+  "timeout_sec": 45,
+  "full_max_steps": 7,
+  "full_timeout_sec": 120
+}

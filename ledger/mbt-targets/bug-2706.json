@@ -1,7 +1,7 @@
 {
   "issue": 2706,
   "behavior": "A plugin that blocks its thread in the first poll of a call delays only the start of later calls to the same plugin. The replies to that call and to earlier calls still arrive.",
-  "spec": "crates/persistence/adaptor-tokio/specs/persistence_supervised_overlap.qnt",
+  "spec": "crates/persistence/adaptor-tokio/specs/interface/persistence_supervised_overlap_contract.qnt",
   "module": "persistence_supervised_overlap",
   "run": "answeredBesideBlockedTest",
   "replay": "persistence-supervised-overlap",

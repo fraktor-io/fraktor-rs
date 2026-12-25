@@ -1,5 +1,5 @@
 {
-  "spec": "crates/persistence/bundle/specs/persistence_bundle_stop.qnt",
+  "spec": "crates/persistence/bundle/specs/interface/persistence_bundle_stop_contract.qnt",
   "source": "crates/persistence/bundle/tests/persistence_bundle_stop_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-persistence",

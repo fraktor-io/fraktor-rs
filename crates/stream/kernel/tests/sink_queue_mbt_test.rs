@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Real-runtime 1:1 MBT replay for `crates/stream/kernel/specs/sink_queue.qnt`.
+//! Real-runtime 1:1 MBT replay for `crates/stream/kernel/specs/interface/sink_queue_contract.qnt`.
 
 extern crate fraktor_actor;
 

@@ -3,14 +3,14 @@ domain: remote_envelope
 domain_code: REN
 quint:
   specs:
-  - spec: crates/remote/kernel/specs/remote_envelope.qnt
+  - spec: crates/remote/kernel/specs/interface/remote_envelope_contract.qnt
     invariant_root: invariant
     step_action: step
     model_internal:
     - init
     - step
     - reopen
-  - spec: crates/remote/kernel/specs/remote_inbound_connection.qnt
+  - spec: crates/remote/kernel/specs/interface/remote_inbound_connection_contract.qnt
     invariant_root: invariant
     step_action: step
     model_internal:
@@ -28,12 +28,12 @@ ledger:
 scenarios:
   SCN-REN-001:
     quint_runs:
-    - remote_envelope::fixedOffsetsAndMixedTagsTest
+    - remote_envelope_contract::fixedOffsetsAndMixedTagsTest
     quint_invariants:
-    - remote_envelope::fixedHeaderPreserved
+    - remote_envelope_contract::fixedHeaderPreserved
     quint_actions:
-    - remote_envelope::acquire
-    - remote_envelope::decode
+    - remote_envelope_contract::acquire
+    - remote_envelope_contract::decode
     mbt_replays:
     - mbt-replays/remote-envelope.json
     rust_tests:
@@ -43,18 +43,18 @@ scenarios:
     - remote/src/main/scala/org/apache/pekko/remote/artery/EnvelopeBufferPool.scala:421-484
   SCN-REN-002:
     quint_runs:
-    - remote_envelope::fixedOffsetsAndMixedTagsTest
-    - remote_envelope::literalAndCompressedHeadersTest
-    - remote_envelope::metadataAndDeferredInputTest
+    - remote_envelope_contract::fixedOffsetsAndMixedTagsTest
+    - remote_envelope_contract::literalAndCompressedHeadersTest
+    - remote_envelope_contract::metadataAndDeferredInputTest
     quint_invariants:
-    - remote_envelope::fixedHeaderPreserved
-    - remote_envelope::payloadAdmitted
+    - remote_envelope_contract::fixedHeaderPreserved
+    - remote_envelope_contract::payloadAdmitted
     quint_actions:
-    - remote_envelope::acquire
-    - remote_envelope::decode
+    - remote_envelope_contract::acquire
+    - remote_envelope_contract::decode
     mbt_replays:
     - mbt-replays/remote-envelope.json
-    mbt_excluded_reason: The run remote_envelope::literalAndCompressedHeadersTest has state transitions, but the fixture generator cannot read the wire data constructed from bindings inside the run. The run is not replayed. The quint test command and the tests for literal and fully compressed headers in envelope_buffer_spec.rs cover it. The other runs are replayed.
+    mbt_excluded_reason: The run remote_envelope_contract::literalAndCompressedHeadersTest has state transitions, but the fixture generator cannot read the wire data constructed from bindings inside the run. The run is not replayed. The quint test command and the tests for literal and fully compressed headers in envelope_buffer_spec.rs cover it. The other runs are replayed.
     rust_tests:
     - crates/remote/kernel/tests/remote_envelope_mbt_test.rs::remote_envelope_runs_replay
     - crates/remote/kernel/tests/envelope_buffer_spec.rs::be_able_to_encode_and_decode_headers_with_mixed_literals
@@ -65,11 +65,11 @@ scenarios:
     - remote/src/main/scala/org/apache/pekko/remote/MessageSerializer.scala:105-112
   SCN-REN-003:
     quint_runs:
-    - remote_envelope::rejectShortOrFutureHeaderTest
+    - remote_envelope_contract::rejectShortOrFutureHeaderTest
     quint_invariants:
-    - remote_envelope::fixedHeaderAdmitted
+    - remote_envelope_contract::fixedHeaderAdmitted
     quint_actions:
-    - remote_envelope::decode
+    - remote_envelope_contract::decode
     mbt_replays:
     - mbt-replays/remote-envelope.json
     rust_tests:
@@ -79,19 +79,19 @@ scenarios:
     - remote/src/main/scala/org/apache/pekko/remote/artery/ArteryTransport.scala:1023-1024
   SCN-REN-004:
     quint_runs:
-    - remote_envelope::protobufControlLayoutsTest
-    - remote_envelope::rejectMalformedSectionsTest
-    - remote_envelope::redundantControlFieldWidthsTest
+    - remote_envelope_contract::protobufControlLayoutsTest
+    - remote_envelope_contract::rejectMalformedSectionsTest
+    - remote_envelope_contract::redundantControlFieldWidthsTest
     quint_invariants:
-    - remote_envelope::payloadAdmitted
-    - remote_envelope::conformingControlAccepted
+    - remote_envelope_contract::payloadAdmitted
+    - remote_envelope_contract::conformingControlAccepted
     quint_actions:
-    - remote_envelope::acquire
-    - remote_envelope::decode
+    - remote_envelope_contract::acquire
+    - remote_envelope_contract::decode
     mbt_replays:
     - mbt-replays/remote-envelope.json
     - mbt-replays/remote-envelope-mutants.json
-    mbt_excluded_reason: The run remote_envelope::redundantControlFieldWidthsTest checks how tags and lengths are read without any state transitions. The Rust test calls HandshakeRsp::decode with a response containing redundantly encoded tags and lengths and a large UID.
+    mbt_excluded_reason: The run remote_envelope_contract::redundantControlFieldWidthsTest checks how tags and lengths are read without any state transitions. The Rust test calls HandshakeRsp::decode with a response containing redundantly encoded tags and lengths and a large UID.
     rust_tests:
     - crates/remote/kernel/tests/remote_envelope_mbt_test.rs::remote_envelope_runs_replay
     - crates/remote/kernel/tests/remote_envelope_mbt_test.rs::remote_envelope_rejects_each_mutant
@@ -102,10 +102,10 @@ scenarios:
     - remote/src/main/scala/org/apache/pekko/remote/serialization/ArteryMessageSerializer.scala:121-150
   SCN-REN-005:
     quint_runs:
-    - remote_envelope::bufferCopyTest
+    - remote_envelope_contract::bufferCopyTest
     quint_invariants: []
     quint_actions: []
-    mbt_excluded_reason: The run remote_envelope::bufferCopyTest evaluates a stateless expression and is not replayed. The quint test command checks the expression. The Rust test envelope_buffer_spec.rs::produce_an_identical_copy verifies the same copy directly.
+    mbt_excluded_reason: The run remote_envelope_contract::bufferCopyTest evaluates a stateless expression and is not replayed. The quint test command checks the expression. The Rust test envelope_buffer_spec.rs::produce_an_identical_copy verifies the same copy directly.
     rust_tests:
     - crates/remote/kernel/tests/envelope_buffer_spec.rs::produce_an_identical_copy
     pekko_sources:
@@ -113,11 +113,11 @@ scenarios:
     - remote/src/test/scala/org/apache/pekko/remote/artery/EnvelopeBufferSpec.scala:226-245
   SCN-REN-006:
     quint_runs:
-    - remote_envelope::closeInFlightTest
+    - remote_envelope_contract::closeInFlightTest
     quint_invariants:
-    - remote_envelope::stoppedBufferReleased
+    - remote_envelope_contract::stoppedBufferReleased
     quint_actions:
-    - remote_envelope::closeDecoder
+    - remote_envelope_contract::closeDecoder
     mbt_replays:
     - mbt-replays/remote-envelope.json
     rust_tests:
@@ -127,12 +127,12 @@ scenarios:
     - remote/src/main/scala/org/apache/pekko/remote/artery/Codecs.scala:126-177
   SCN-REN-007:
     quint_runs:
-    - remote_envelope::metadataAndDeferredInputTest
+    - remote_envelope_contract::metadataAndDeferredInputTest
     quint_invariants:
-    - remote_envelope::callbackIsExclusive
+    - remote_envelope_contract::callbackIsExclusive
     quint_actions:
-    - remote_envelope::callbackInput
-    - remote_envelope::finishDelivery
+    - remote_envelope_contract::callbackInput
+    - remote_envelope_contract::finishDelivery
     mbt_replays:
     - mbt-replays/remote-envelope.json
     rust_tests:
@@ -143,17 +143,17 @@ scenarios:
     - stream/src/main/scala/org/apache/pekko/stream/impl/io/ByteStringParser.scala:65-80
   SCN-REN-008:
     quint_runs:
-    - remote_envelope::rejectNegativeLiteralLengthTest
-    - remote_inbound_connection::signedLiteralLengthInConnectionTest
+    - remote_envelope_contract::rejectNegativeLiteralLengthTest
+    - remote_inbound_connection_contract::signedLiteralLengthInConnectionTest
     quint_invariants:
-    - remote_envelope::payloadAdmitted
-    - remote_inbound_connection::signedLiteralLengthBound
+    - remote_envelope_contract::payloadAdmitted
+    - remote_inbound_connection_contract::signedLiteralLengthBound
     quint_actions:
-    - remote_envelope::acquire
-    - remote_envelope::decode
-    - remote_envelope::finishDelivery
-    - remote_inbound_connection::receiveHandshake
-    - remote_inbound_connection::receiveUser
+    - remote_envelope_contract::acquire
+    - remote_envelope_contract::decode
+    - remote_envelope_contract::finishDelivery
+    - remote_inbound_connection_contract::receiveHandshake
+    - remote_inbound_connection_contract::receiveUser
     mbt_replays:
     - mbt-replays/remote-envelope.json
     - mbt-replays/remote-envelope-mutants.json
@@ -170,17 +170,17 @@ scenarios:
     - remote/src/main/scala/org/apache/pekko/remote/artery/EnvelopeBufferPool.scala:547-560
   SCN-REN-009:
     quint_runs:
-    - remote_envelope::rejectShortOrFutureHeaderTest
-    - remote_inbound_connection::decodeFailureDropsAndContinuesTest
-    - remote_inbound_connection::endOfInputTest
+    - remote_envelope_contract::rejectShortOrFutureHeaderTest
+    - remote_inbound_connection_contract::decodeFailureDropsAndContinuesTest
+    - remote_inbound_connection_contract::endOfInputTest
     quint_actions:
-    - remote_envelope::acquire
-    - remote_envelope::decode
-    - remote_inbound_connection::receiveHandshake
-    - remote_inbound_connection::receiveUser
-    - remote_inbound_connection::receiveBadEnvelope
-    - remote_inbound_connection::receiveBadFraming
-    - remote_inbound_connection::endOfInput
+    - remote_envelope_contract::acquire
+    - remote_envelope_contract::decode
+    - remote_inbound_connection_contract::receiveHandshake
+    - remote_inbound_connection_contract::receiveUser
+    - remote_inbound_connection_contract::receiveBadEnvelope
+    - remote_inbound_connection_contract::receiveBadFraming
+    - remote_inbound_connection_contract::endOfInput
     mbt_replays:
     - mbt-replays/remote-envelope.json
     - mbt-replays/remote-inbound-connection.json
@@ -195,111 +195,111 @@ scenarios:
     - remote/src/main/scala/org/apache/pekko/remote/artery/Codecs.scala:560-564
     - remote/src/main/scala/org/apache/pekko/remote/artery/Codecs.scala:671-711
     quint_invariants:
-    - remote_inbound_connection::decodeFailureKeepsOpen
-    - remote_inbound_connection::continuesAfterDrop
+    - remote_inbound_connection_contract::decodeFailureKeepsOpen
+    - remote_inbound_connection_contract::continuesAfterDrop
 negative_control_runs:
-  remote_envelope::bugAcceptNegativeLiteralLengthTest:
+  remote_envelope_contract::bugAcceptNegativeLiteralLengthTest:
     ears_ids:
     - EARS-REN-009
     breaks:
-    - remote_envelope::payloadAdmitted
+    - remote_envelope_contract::payloadAdmitted
     mbt_replays:
     - mbt-replays/remote-envelope-mutants.json
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/artery/EnvelopeBufferPool.scala:528-536
-  remote_envelope::bugDecodeShortHeaderTest:
+  remote_envelope_contract::bugDecodeShortHeaderTest:
     ears_ids:
     - EARS-REN-002
     breaks:
-    - remote_envelope::fixedHeaderAdmitted
+    - remote_envelope_contract::fixedHeaderAdmitted
     mbt_replays:
     - mbt-replays/remote-envelope-mutants.json
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/artery/EnvelopeBufferPool.scala:468-491
-  remote_envelope::bugTruncateOriginUidTest:
+  remote_envelope_contract::bugTruncateOriginUidTest:
     ears_ids:
     - EARS-REN-001
     breaks:
-    - remote_envelope::fixedHeaderPreserved
+    - remote_envelope_contract::fixedHeaderPreserved
     mbt_replays:
     - mbt-replays/remote-envelope-mutants.json
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/artery/EnvelopeBufferPool.scala:107-112
     - remote/src/main/scala/org/apache/pekko/remote/artery/EnvelopeBufferPool.scala:481-484
-  remote_envelope::bugDecodeWrongWireTypeTest:
+  remote_envelope_contract::bugDecodeWrongWireTypeTest:
     ears_ids:
     - EARS-REN-005
     breaks:
-    - remote_envelope::payloadAdmitted
+    - remote_envelope_contract::payloadAdmitted
     mbt_replays:
     - mbt-replays/remote-envelope-mutants.json
     pekko_sources:
     - remote/src/main/protobuf/ArteryControlFormats.proto:24-36
-  remote_envelope::bugKeepDecodeBufferTest:
+  remote_envelope_contract::bugKeepDecodeBufferTest:
     ears_ids:
     - EARS-REN-007
     breaks:
-    - remote_envelope::stoppedBufferReleased
+    - remote_envelope_contract::stoppedBufferReleased
     mbt_replays:
     - mbt-replays/remote-envelope-mutants.json
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/artery/EnvelopeBufferPool.scala:36-54
     - remote/src/main/scala/org/apache/pekko/remote/artery/Codecs.scala:175-177
-  remote_envelope::bugReplaceInputDuringCallbackTest:
+  remote_envelope_contract::bugReplaceInputDuringCallbackTest:
     ears_ids:
     - EARS-REN-008
     breaks:
-    - remote_envelope::callbackIsExclusive
+    - remote_envelope_contract::callbackIsExclusive
     mbt_replays:
     - mbt-replays/remote-envelope-mutants.json
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/artery/Codecs.scala:421-428
     - stream/src/main/scala/org/apache/pekko/stream/impl/io/ByteStringParser.scala:65-80
-  remote_inbound_connection::bugDisconnectOnDecodeFailureTest:
+  remote_inbound_connection_contract::bugDisconnectOnDecodeFailureTest:
     ears_ids:
     - EARS-REN-010
     breaks:
-    - remote_inbound_connection::decodeFailureKeepsOpen
+    - remote_inbound_connection_contract::decodeFailureKeepsOpen
     mbt_replays:
     - mbt-replays/remote-inbound-connection-mutants.json
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/artery/Codecs.scala:420-425
     - remote/src/main/scala/org/apache/pekko/remote/artery/Codecs.scala:560-564
     - remote/src/main/scala/org/apache/pekko/remote/artery/Codecs.scala:671-711
-  remote_inbound_connection::bugDisconnectOnControlDecodeFailureTest:
+  remote_inbound_connection_contract::bugDisconnectOnControlDecodeFailureTest:
     ears_ids:
     - EARS-REN-010
     breaks:
-    - remote_inbound_connection::decodeFailureKeepsOpen
+    - remote_inbound_connection_contract::decodeFailureKeepsOpen
     mbt_replays:
     - mbt-replays/remote-inbound-connection-mutants.json
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/artery/Codecs.scala:671-711
-  remote_inbound_connection::bugStopReadingAfterDropTest:
+  remote_inbound_connection_contract::bugStopReadingAfterDropTest:
     ears_ids:
     - EARS-REN-010
     breaks:
-    - remote_inbound_connection::continuesAfterDrop
+    - remote_inbound_connection_contract::continuesAfterDrop
     mbt_replays:
     - mbt-replays/remote-inbound-connection-mutants.json
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/artery/Codecs.scala:420-425
     - remote/src/main/scala/org/apache/pekko/remote/artery/Codecs.scala:560-564
     - remote/src/main/scala/org/apache/pekko/remote/artery/Codecs.scala:671-711
-  remote_inbound_connection::bugStopReadingAfterControlDropTest:
+  remote_inbound_connection_contract::bugStopReadingAfterControlDropTest:
     ears_ids:
     - EARS-REN-010
     breaks:
-    - remote_inbound_connection::continuesAfterDrop
+    - remote_inbound_connection_contract::continuesAfterDrop
     mbt_replays:
     - mbt-replays/remote-inbound-connection-mutants.json
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/artery/Codecs.scala:671-711
-  remote_inbound_connection::bugAcceptUnsignedLiteralLengthTest:
+  remote_inbound_connection_contract::bugAcceptUnsignedLiteralLengthTest:
     ears_ids:
     - EARS-REN-009
     breaks:
-    - remote_inbound_connection::signedLiteralLengthBound
+    - remote_inbound_connection_contract::signedLiteralLengthBound
     mbt_replays:
     - mbt-replays/remote-inbound-connection-mutants.json
     pekko_sources:

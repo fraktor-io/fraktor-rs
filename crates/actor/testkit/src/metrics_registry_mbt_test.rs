@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Replays the registry operations of `specs/metrics_registry.qnt`.
+//! Replays the registry operations of `specs/interface/metrics_registry_contract.qnt`.
 //!
 //! ReportAndClear looks up a gauge from the real writer's first write.
 //! WriteFailure and FlushFailure inject one I/O error. After each operation
@@ -43,7 +43,7 @@ use crate::{
 };
 
 use std::str;
-const SPEC: &str = "specs/metrics_registry.qnt";
+const SPEC: &str = "specs/interface/metrics_registry_contract.qnt";
 const SEED: &str = "0x899";
 const CALLBACK_SAMPLE: i64 = 33;
 const NO_HANDLE: i64 = -1;

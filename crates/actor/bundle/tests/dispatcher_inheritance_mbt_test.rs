@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! 1:1 MBT replay of `crates/actor/bundle/specs/dispatcher_inheritance.qnt`
+//! 1:1 MBT replay of `crates/actor/bundle/specs/interface/dispatcher_inheritance_contract.qnt`
 //! against `ActorSystem`, `Dispatchers`, and `Deployer` (#1511).
 
 use fraktor_testkit::test_kit_extension::TestTimeFactor;

@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Replays `specs/injected_scheduler_timers.qnt` against a real `ActorSystem`
+//! Replays `specs/interface/injected_scheduler_timers_contract.qnt` against a real `ActorSystem`
 //! with `ManualScheduler` installed via `SchedulerSetup` (#575).
 
 use core::{result, time::Duration};
@@ -46,7 +46,7 @@ use serde::Deserialize;
 use crate::manual_scheduler::ManualScheduler;
 use crate::tests::{assert_invariant_rejects, assert_rejects_mutants, pick, run_mbt, MbtMutant};
 
-const SPEC: &str = "specs/injected_scheduler_timers.qnt";
+const SPEC: &str = "specs/interface/injected_scheduler_timers_contract.qnt";
 const SEED: &str = "0x575";
 const SAMPLES: usize = 60;
 const STEPS: usize = 20;

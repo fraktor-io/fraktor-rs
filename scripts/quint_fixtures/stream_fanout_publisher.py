@@ -4,7 +4,7 @@
 from quint_fixtures import Fixture, Mutant, project_stream_value
 
 FIXTURE = Fixture(
-    spec="crates/stream/kernel/specs/fanout_ring_buffer.qnt",
+    spec="crates/stream/kernel/specs/interface/fanout_ring_buffer_contract.qnt",
     out="crates/stream/kernel/tests/fanout_publisher_traces.json",
     runs=(
         "fanoutPartialCancelAndLateSubscriberTest",

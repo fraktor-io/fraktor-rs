@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Replays the named runs of `crates/actor/adaptor-std/specs/std_boundary.qnt`
+//! Replays the named runs of `crates/actor/adaptor-std/specs/interface/std_boundary_contract.qnt`
 //! from `std_boundary_traces.json` (written by
 //! `python3 scripts/quint_run_fixtures.py std_boundary`) on a real
 //! [`ChannelBoundary`] and the [`CondvarSignal`] it hands out (#2176).

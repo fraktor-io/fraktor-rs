@@ -60,7 +60,7 @@ enum Sleep {
 /// nobody: the thread wakes at the time it slept for, at most once for all the
 /// decisions cancelled meanwhile.
 ///
-/// Mirrors `crates/actor/adaptor-std/specs/std_deadline_queue.qnt`.
+/// Mirrors `crates/actor/adaptor-std/specs/interface/std_deadline_queue_contract.qnt`.
 pub(crate) struct DeadlineQueue<D> {
   waiting: BTreeMap<DeadlineKey, D>,
   next: u64,

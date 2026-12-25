@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
-//! Replays `specs/edge_gateway_session.qnt` on `EdgeGatewaySession` over a link with bounded slots.
+//! Replays `specs/interface/edge_gateway_session_contract.qnt` on `EdgeGatewaySession` over a link with bounded slots.
 
 use std::{io, path::Path};
 
@@ -25,7 +25,7 @@ use crate::{
   slot_link::{SlotLink, SlotTransport},
 };
 
-const SPEC: &str = "specs/edge_gateway_session.qnt";
+const SPEC: &str = "specs/interface/edge_gateway_session_contract.qnt";
 
 /// Fields of the spec's state that the session and the device show.
 #[derive(Debug, PartialEq, Eq, Deserialize, Serialize)]

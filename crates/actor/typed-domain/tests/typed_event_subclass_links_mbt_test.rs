@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! 1:1 MBT replay of `crates/actor/typed/specs/typed_event_subclass_links.qnt`
+//! 1:1 MBT replay of `crates/actor/typed/specs/interface/typed_event_subclass_links_contract.qnt`
 //! (#431) against `SubclassLinks`, plus negative controls. The fixtures hold
 //! integers, booleans, strings and lists only, so a small reader parses them
 //! without a JSON library, which this dependency-free crate cannot use.

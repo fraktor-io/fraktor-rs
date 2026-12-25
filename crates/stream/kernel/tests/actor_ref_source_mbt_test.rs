@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! 1:1 MBT replay of `crates/stream/kernel/specs/actor_ref_source.qnt` against
+//! 1:1 MBT replay of `crates/stream/kernel/specs/interface/actor_ref_source_contract.qnt` against
 //! `ActorRefSource` on `GraphInterpreter` (#1898).
 //!
 //! `popMailbox` takes the next async callback event into the model's `current`; the

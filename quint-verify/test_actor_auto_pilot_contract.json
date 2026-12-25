@@ -1,0 +1,9 @@
+{
+  "spec": "crates/actor/testkit/specs/interface/test_actor_auto_pilot_contract.qnt",
+  "main": "test_actor_auto_pilot",
+  "invariant": "invariant",
+  "max_steps": 5,
+  "timeout_sec": 60,
+  "full_max_steps": 8,
+  "full_timeout_sec": 90
+}

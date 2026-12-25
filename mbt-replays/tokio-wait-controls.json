@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/adaptor-tokio/specs/tokio_wait.qnt",
+  "spec": "crates/actor/adaptor-tokio/specs/impl/tokio_wait_impl.qnt",
   "source": "crates/actor/adaptor-tokio/src/tokio_wait_mbt_test.rs",
   "layer": "io-adaptor",
   "target_crate": "fraktor-actor-adaptor-tokio",

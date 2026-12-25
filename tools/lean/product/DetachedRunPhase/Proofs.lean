@@ -1,7 +1,7 @@
 /-
 Proofs about `RunPhase::{on_wake, on_poll_begins, on_poll_pends, on_turn_lost, on_release}`
 (`crates/actor/kernel-domain/src/pattern/detached/run_phase.rs`, #2684), against
-`DetachedRunPhase.Spec` translated from `crates/actor/bundle/specs/detached_future.qnt`:
+`DetachedRunPhase.Spec` translated from `crates/actor/kernel/specs/impl/detached_future_impl.qnt`:
 
 | Spec property / step       | theorem                              |
 |----------------------------|--------------------------------------|

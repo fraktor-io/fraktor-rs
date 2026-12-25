@@ -546,7 +546,7 @@ In Stage 1, all 3 modules were placed in one file and verified with Apalache (`p
 | `runIsolationSharedSlots` | `invariant` | `[violation]`, step 3 | 3.7 s (13 s) |
 | `runIsolationFixedEnv` | `registeredInOwnEnv` | `[violation]`, step 1 (`noCrossRun` alone is `[ok]` in `quint run`; violates only the targeted invariant) | 3.5 s (18 s) |
 
-All checks fit well within the 48-second budget. In Stage 2, place these 3 modules in `crates/stream/kernel/specs/blueprint_reuse_values.qnt` and re-measure at full step depth in `quint-verify/`.
+All checks fit well within the 48-second budget. In Stage 2, place these 3 modules in `crates/stream/kernel/specs/interface/blueprint_reuse_values_contract.qnt` and re-measure at full step depth in `quint-verify/`.
 
 Add specs for the other observations using the same partitioning strategy, keeping each spec within 48 seconds (splitting further by observation group if needed):
 

@@ -54,7 +54,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::walks::{Divergence, Recorder, Walks, SAMPLES, SEED};
 
-const SPEC: &str = "../typed/specs/supervisor_signal_order.qnt";
+const SPEC: &str = "../typed/specs/interface/supervisor_signal_order_contract.qnt";
 const STEPS: usize = 10;
 const TICK: Duration = Duration::from_millis(100);
 const MAX_RESTARTS: u32 = 2;

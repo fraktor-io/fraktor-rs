@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Replay of `specs/remote_subscriptions.qnt` on [`RemoteDeathWatch`] (#444).
+//! Replay of `specs/interface/remote_subscriptions_contract.qnt` on [`RemoteDeathWatch`] (#444).
 
 mod support {
   mod quint_replay;
@@ -145,7 +145,7 @@ fn config(step: &str) -> Config<RunConfig> {
   Config {
     test_name: format!("remote_subscriptions {step}"),
     gen_config: RunConfig {
-      spec: "specs/remote_subscriptions.qnt".into(),
+      spec: "specs/interface/remote_subscriptions_contract.qnt".into(),
       main: None,
       init: Some("init".to_owned()),
       step: Some(step.to_owned()),

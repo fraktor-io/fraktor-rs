@@ -1,9 +1,0 @@
-{
-  "spec": "crates/actor/bundle/specs/function_ref_watch.qnt",
-  "main": "function_ref_watch",
-  "invariant": "invariant",
-  "max_steps": 10,
-  "timeout_sec": 60,
-  "full_max_steps": 12,
-  "full_timeout_sec": 180
-}

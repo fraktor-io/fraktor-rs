@@ -62,7 +62,7 @@ use fraktor_actor_kernel_domain::actor::Address;
 
 use core::result;
 use std::io;
-const SPEC: &str = "../../crates/actor/bundle/specs/bounded_push_wait.qnt";
+const SPEC: &str = "../../crates/actor/kernel/specs/impl/bounded_push_wait_impl.qnt";
 const SEED: &str = "0x1223";
 const SAMPLES: usize = 300;
 const STEPS: usize = 20;

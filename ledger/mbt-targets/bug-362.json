@@ -1,7 +1,7 @@
 {
   "issue": 362,
   "behavior": "FSM のタイマーは上限ちょうどで予約でき、上限を超える期限は失敗する",
-  "spec": "crates/actor/bundle/specs/fsm_timing.qnt",
+  "spec": "crates/actor/bundle/specs/interface/fsm_timing_contract.qnt",
   "module": "fsm_timing",
   "run": "defaultTickNamedDelayLimitTest",
   "replay": "fsm-timing-boundaries",

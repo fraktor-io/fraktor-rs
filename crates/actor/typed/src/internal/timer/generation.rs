@@ -18,7 +18,7 @@
 
 /// Monotonic generation counter for an actor's timers.
 ///
-/// Mirrors `crates/actor/typed/specs/actor_timers_real_system.qnt`
+/// Mirrors `crates/actor/typed/specs/interface/actor_timers_real_system_contract.qnt`
 /// (`nextGeneration` starting at `1`, incremented by `1` on each `start`).
 /// Generation `0` denotes an inactive timer slot, so every allocated generation
 /// is strictly positive.

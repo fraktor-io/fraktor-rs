@@ -48,7 +48,7 @@ use crate::kernel::{
   tests::{assert_all_rejected, dilated, finishes_within, pick_bool, rejected_as_named_with_start},
 };
 
-const SPEC: &str = "../../crates/actor/bundle/specs/balancing_notice.qnt";
+const SPEC: &str = "../../crates/actor/kernel/specs/impl/balancing_notice_impl.qnt";
 const SEED: &str = "0x70";
 const SAMPLES: usize = 200;
 const STEPS: usize = 12;

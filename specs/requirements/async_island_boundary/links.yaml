@@ -2,7 +2,7 @@
 domain: async_island_boundary
 domain_code: SAI
 quint:
-  spec: crates/stream/kernel/specs/async_island_boundary.qnt
+  spec: crates/stream/kernel/specs/interface/async_island_boundary_contract.qnt
   invariant_root: invariant
   step_action: step
   model_internal:

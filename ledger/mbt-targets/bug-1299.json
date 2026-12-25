@@ -1,7 +1,7 @@
 {
   "issue": 1299,
   "behavior": "名前を解決できなかったパスの参照（原典の EmptyLocalActorRef）への ask は、問いを送ったうえで、期限を待たずに AskTimeoutException で失敗する",
-  "spec": "crates/actor/bundle/specs/ask_start.qnt",
+  "spec": "crates/actor/bundle/specs/interface/ask_start_contract.qnt",
   "module": "ask_start",
   "run": "emptyReferenceFailsAtOnceTest",
   "replay": "ask-start",

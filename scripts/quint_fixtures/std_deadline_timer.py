@@ -27,7 +27,7 @@ def observed_state(_field: str, state: dict) -> dict:
 
 
 FIXTURE = Fixture(
-    spec="crates/actor/adaptor-std/specs/std_deadline_timer.qnt",
+    spec="crates/actor/adaptor-std/specs/interface/std_deadline_timer_contract.qnt",
     out="crates/actor/adaptor-std/tests/std_deadline_timer_traces.json",
     runs=(
         "dueDecisionDeliversTest",

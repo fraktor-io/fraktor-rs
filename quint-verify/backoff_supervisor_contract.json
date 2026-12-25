@@ -1,0 +1,9 @@
+{
+  "spec": "crates/actor/bundle/specs/interface/backoff_supervisor_contract.qnt",
+  "main": "backoff_supervisor",
+  "invariant": "invariant",
+  "max_steps": 8,
+  "timeout_sec": 60,
+  "full_max_steps": 10,
+  "full_timeout_sec": 90
+}

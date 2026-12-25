@@ -19,7 +19,7 @@ current_behavior: >-
   of a call, no answer and no delivery. Only the time of a call that meets
   another one differs. No counted case observes this, because none measures that
   time. The lock has steps of its own in
-  crates/actor/bundle/specs/actor_event_bus_swap.qnt.
+  crates/actor/kernel/specs/impl/actor_event_bus_swap_impl.qnt.
 issue: '#2454'
 resolution_plan: >-
   It stays, for this reason. A pointer that counts its holders cannot be read

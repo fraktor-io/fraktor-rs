@@ -58,7 +58,7 @@ use crate::kernel::tests::{
   TraceMutant,
 };
 
-const SPEC: &str = "../../crates/actor/bundle/specs/unbounded_queue.qnt";
+const SPEC: &str = "../../crates/actor/kernel/specs/impl/unbounded_queue_impl.qnt";
 const SEED: &str = "0x95";
 const SAMPLES: usize = 3_000;
 const STEPS: usize = 16;

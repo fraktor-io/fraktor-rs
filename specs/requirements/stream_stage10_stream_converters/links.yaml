@@ -2,7 +2,7 @@
 domain: stream_stage10_stream_converters
 domain_code: SSC
 quint:
-  spec: crates/stream/kernel/specs/io_stream_converters.qnt
+  spec: crates/stream/kernel/specs/interface/io_stream_converters_contract.qnt
   invariant_root: invariant
   step_action: step
   model_internal:

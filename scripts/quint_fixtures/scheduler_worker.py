@@ -1,4 +1,4 @@
-"""The fixture of crates/actor/bundle/specs/scheduler_worker.qnt (#1513)."""
+"""The fixture of crates/actor/kernel/specs/impl/scheduler_worker_impl.qnt (#1513)."""
 
 from __future__ import annotations
 

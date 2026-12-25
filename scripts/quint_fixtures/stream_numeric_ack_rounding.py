@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Fixture for `crates/stream/kernel/specs/numeric_ack_rounding.qnt` (Classic numeric ACK, #1898)."""
+"""Fixture for `crates/stream/kernel/specs/interface/numeric_ack_rounding_contract.qnt` (Classic numeric ACK, #1898)."""
 
 from __future__ import annotations
 

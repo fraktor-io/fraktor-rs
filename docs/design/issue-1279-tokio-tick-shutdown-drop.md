@@ -2,7 +2,7 @@
 
 English | [日本語](./issue-1279-tokio-tick-shutdown-drop.ja.md)
 
-This continues #1265 by applying its action style (splitting lock sections, external calls, re-entry, and panics into standalone actions, and placing pre-fix behavior in bug actions excluded from `step`) to `crates/actor/adaptor-tokio/specs/tokio_tick_shutdown.qnt`.
+This continues #1265 by applying its action style (splitting lock sections, external calls, re-entry, and panics into standalone actions, and placing pre-fix behavior in bug actions excluded from `step`) to `crates/actor/adaptor-tokio/specs/interface/tokio_tick_shutdown_contract.qnt`.
 
 ## Target bug
 

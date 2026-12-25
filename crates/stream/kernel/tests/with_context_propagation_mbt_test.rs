@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! 1:1 MBT replay of `crates/stream/kernel/specs/with_context_propagation.qnt`
+//! 1:1 MBT replay of `crates/stream/kernel/specs/interface/with_context_propagation_contract.qnt`
 //! (`withContextCoreOpsTest`) against `FlowWithContext` stages on `GraphInterpreter` (#1893).
 //!
 //! Each action runs its operator on a real stage over `(element, context)` pairs whose

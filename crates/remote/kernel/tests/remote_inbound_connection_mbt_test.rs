@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! 1:1 MBT replay of `crates/remote/kernel/specs/remote_inbound_connection.qnt` against
+//! 1:1 MBT replay of `crates/remote/kernel/specs/interface/remote_inbound_connection_contract.qnt` against
 //! `InboundConnection`, `ArteryAssociation`, and `ControlConnection` (#108).
 
 mod support {

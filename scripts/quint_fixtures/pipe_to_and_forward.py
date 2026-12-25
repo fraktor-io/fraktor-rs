@@ -1,4 +1,4 @@
-"""The fixture of crates/actor/bundle/specs/pipe_to_and_forward.qnt (#1545).
+"""The fixture of crates/actor/bundle/specs/interface/pipe_to_and_forward_contract.qnt (#1545).
 
 The runs the replay takes are the positive runs: the `bug*Test` runs show a
 defect through a `bug` argument the replay has no call for. Each mutant takes

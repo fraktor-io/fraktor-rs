@@ -2,7 +2,7 @@ import Aeneas
 
 /-!
 The constructors, scope, host predicate and order from
-`crates/actor/bundle/specs/actor_address.qnt`. The byte fold resets at a dot,
+`crates/actor/bundle/specs/interface/actor_address_contract.qnt`. The byte fold resets at a dot,
 and the list comparator implements the model's finite UTF-16 ranks for
 arbitrary sequences of code units.
 -/

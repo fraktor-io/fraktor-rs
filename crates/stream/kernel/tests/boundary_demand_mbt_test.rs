@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! 1:1 MBT replay of `crates/stream/kernel/specs/boundary_demand.qnt`
+//! 1:1 MBT replay of `crates/stream/kernel/specs/interface/boundary_demand_contract.qnt`
 //! against `BatchingActorInputBoundary`, `ActorOutputBoundary`, and `BoundaryDemand` (#1884).
 
 extern crate fraktor_actor;

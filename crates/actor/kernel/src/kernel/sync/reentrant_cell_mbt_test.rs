@@ -56,7 +56,7 @@ use crate::kernel::tests::{
   assert_rejects_mutants, dilated, pick_bool, pick_value, run_mbt, CondvarSignal, StdLockFactory, TraceMutant,
 };
 
-const SPEC: &str = "../../crates/actor/bundle/specs/reentrant_lock.qnt";
+const SPEC: &str = "../../crates/actor/kernel/specs/impl/reentrant_lock_impl.qnt";
 const SEED: &str = "0x2535";
 const SAMPLES: usize = 200;
 const STEPS: usize = 30;

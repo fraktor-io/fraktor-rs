@@ -2,7 +2,7 @@
 domain: stream_stage10_tls
 domain_code: STL
 quint:
-  spec: crates/stream/kernel/specs/io_tls.qnt
+  spec: crates/stream/kernel/specs/impl/io_tls_impl.qnt
   invariant_root: invariant
   step_action: step
   model_internal:

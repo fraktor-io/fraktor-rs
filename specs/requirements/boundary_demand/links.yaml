@@ -4,9 +4,9 @@ domain_code: SBD
 # 複数の .qnt を持つため、シンボル名は <spec stem>::<symbol> で修飾する。
 quint:
   specs:
-    - spec: crates/stream/kernel/specs/boundary_demand.qnt
+    - spec: crates/stream/kernel/specs/interface/boundary_demand_contract.qnt
       model_internal: [init, step, idle]
-    - spec: crates/stream/testkit/specs/test_sink_probe.qnt
+    - spec: crates/stream/testkit/specs/interface/test_sink_probe_contract.qnt
       model_internal: [init, step, idle]
 pekko:
   ref: v2.0.0
@@ -19,9 +19,9 @@ ledger:
 
 scenarios:
   SCN-SBD-001:
-    quint_runs: [boundary_demand::singleSourceRequestOneDeliverAndCompleteTest]
-    quint_invariants: [boundary_demand::outputNoDeliveryWithoutDemand]
-    quint_actions: [boundary_demand::outRequestAny, boundary_demand::outDeliverNext, boundary_demand::outCompleteUpstream]
+    quint_runs: [boundary_demand_contract::singleSourceRequestOneDeliverAndCompleteTest]
+    quint_invariants: [boundary_demand_contract::outputNoDeliveryWithoutDemand]
+    quint_actions: [boundary_demand_contract::outRequestAny, boundary_demand_contract::outDeliverNext, boundary_demand_contract::outCompleteUpstream]
     mbt_replays: [mbt-replays/stream-boundary-demand.json]
     rust_tests:
       - crates/stream/kernel/tests/boundary_demand_mbt_test.rs::boundary_demand_runs_replay
@@ -36,9 +36,9 @@ scenarios:
       - stream-testkit/src/test/scala/org/apache/pekko/stream/testkit/TestPublisherSubscriberSpec.scala:33-55
       - stream-testkit/src/test/scala/org/apache/pekko/stream/testkit/TestPublisherSubscriberSpec.scala:72-82
   SCN-SBD-002:
-    quint_runs: [boundary_demand::inputBoundaryPrefetchAndBatchReplenishTest]
-    quint_invariants: [boundary_demand::inputBufferNeverOverruns, boundary_demand::inputRequestedMatchesBufferBudget]
-    quint_actions: [boundary_demand::inReceiveSubscribe, boundary_demand::inReceiveNext, boundary_demand::inDequeueToStage, boundary_demand::inCompleteUpstream, boundary_demand::inCancelDownstream]
+    quint_runs: [boundary_demand_contract::inputBoundaryPrefetchAndBatchReplenishTest]
+    quint_invariants: [boundary_demand_contract::inputBufferNeverOverruns, boundary_demand_contract::inputRequestedMatchesBufferBudget]
+    quint_actions: [boundary_demand_contract::inReceiveSubscribe, boundary_demand_contract::inReceiveNext, boundary_demand_contract::inDequeueToStage, boundary_demand_contract::inCompleteUpstream, boundary_demand_contract::inCancelDownstream]
     mbt_replays: [mbt-replays/stream-boundary-demand.json]
     rust_tests:
       - crates/stream/kernel/tests/boundary_demand_mbt_test.rs::boundary_demand_runs_replay
@@ -49,9 +49,9 @@ scenarios:
       - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/ActorGraphInterpreter.scala:209-248
       - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/ActorGraphInterpreter.scala:279-299
   SCN-SBD-003:
-    quint_runs: [boundary_demand::outputDemandSaturatesAndDecrementsOnDeliveryTest]
-    quint_invariants: [boundary_demand::outputDemandWithinBounds, boundary_demand::outputNoDeliveryAfterCancel]
-    quint_actions: [boundary_demand::outRequestAny, boundary_demand::outDeliverNext, boundary_demand::outCancelDownstream]
+    quint_runs: [boundary_demand_contract::outputDemandSaturatesAndDecrementsOnDeliveryTest]
+    quint_invariants: [boundary_demand_contract::outputDemandWithinBounds, boundary_demand_contract::outputNoDeliveryAfterCancel]
+    quint_actions: [boundary_demand_contract::outRequestAny, boundary_demand_contract::outDeliverNext, boundary_demand_contract::outCancelDownstream]
     mbt_replays: [mbt-replays/stream-boundary-demand.json]
     rust_tests:
       - crates/stream/kernel/tests/boundary_demand_mbt_test.rs::boundary_demand_runs_replay
@@ -61,9 +61,9 @@ scenarios:
       - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/ActorGraphInterpreter.scala:457-461
       - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/ActorGraphInterpreter.scala:589-603
   SCN-SBD-004:
-    quint_runs: [boundary_demand::nonPositiveRequestCancelsAndFailsTest]
-    quint_invariants: [boundary_demand::outputNonPositiveRequestFailsAndCancels]
-    quint_actions: [boundary_demand::outRequestNonPositive, boundary_demand::inCancelDownstream]
+    quint_runs: [boundary_demand_contract::nonPositiveRequestCancelsAndFailsTest]
+    quint_invariants: [boundary_demand_contract::outputNonPositiveRequestFailsAndCancels]
+    quint_actions: [boundary_demand_contract::outRequestNonPositive, boundary_demand_contract::inCancelDownstream]
     mbt_replays: [mbt-replays/stream-boundary-demand.json]
     rust_tests:
       - crates/stream/kernel/tests/boundary_demand_mbt_test.rs::boundary_demand_runs_replay
@@ -74,18 +74,18 @@ scenarios:
 
   SCN-SBD-005:
     quint_runs:
-      - test_sink_probe::expectNextElementsThenCompleteTest
-      - test_sink_probe::expectNextOrErrorAcceptsErrorTest
-      - test_sink_probe::expectErrorAcceptsErrorTest
-    quint_invariants: [test_sink_probe::probeVerdictFollowsSignal]
+      - test_sink_probe_contract::expectNextElementsThenCompleteTest
+      - test_sink_probe_contract::expectNextOrErrorAcceptsErrorTest
+      - test_sink_probe_contract::expectErrorAcceptsErrorTest
+    quint_invariants: [test_sink_probe_contract::probeVerdictFollowsSignal]
     quint_actions:
-      - test_sink_probe::emitNext
-      - test_sink_probe::emitError
-      - test_sink_probe::emitComplete
-      - test_sink_probe::expectNextElements
-      - test_sink_probe::expectNextOrError
-      - test_sink_probe::expectError
-      - test_sink_probe::expectComplete
+      - test_sink_probe_contract::emitNext
+      - test_sink_probe_contract::emitError
+      - test_sink_probe_contract::emitComplete
+      - test_sink_probe_contract::expectNextElements
+      - test_sink_probe_contract::expectNextOrError
+      - test_sink_probe_contract::expectError
+      - test_sink_probe_contract::expectComplete
     mbt_replays: [mbt-replays/stream-test-sink-probe.json]
     rust_tests:
       - crates/stream/testkit/tests/test_sink_probe_mbt_test.rs::test_sink_probe_runs_replay
@@ -102,21 +102,21 @@ scenarios:
       - stream-testkit/src/test/scala/org/apache/pekko/stream/testkit/StreamTestKitSpec.scala:203-208
   SCN-SBD-006:
     quint_runs:
-      - test_sink_probe::expectNextOrErrorRejectsWrongElementTest
-      - test_sink_probe::expectErrorRejectsNextTest
-      - test_sink_probe::expectCompleteRejectsErrorTest
-      - test_sink_probe::expectCompleteRejectsNextTest
-      - test_sink_probe::expectNextPFRejectsUnmatchedTest
-      - test_sink_probe::expectNextChainingPFRejectsUnmatchedTest
-    quint_invariants: [test_sink_probe::probeVerdictFollowsSignal]
+      - test_sink_probe_contract::expectNextOrErrorRejectsWrongElementTest
+      - test_sink_probe_contract::expectErrorRejectsNextTest
+      - test_sink_probe_contract::expectCompleteRejectsErrorTest
+      - test_sink_probe_contract::expectCompleteRejectsNextTest
+      - test_sink_probe_contract::expectNextPFRejectsUnmatchedTest
+      - test_sink_probe_contract::expectNextChainingPFRejectsUnmatchedTest
+    quint_invariants: [test_sink_probe_contract::probeVerdictFollowsSignal]
     quint_actions:
-      - test_sink_probe::emitNext
-      - test_sink_probe::emitError
-      - test_sink_probe::expectNextOrError
-      - test_sink_probe::expectError
-      - test_sink_probe::expectComplete
-      - test_sink_probe::expectNextPF
-      - test_sink_probe::expectNextChainingPF
+      - test_sink_probe_contract::emitNext
+      - test_sink_probe_contract::emitError
+      - test_sink_probe_contract::expectNextOrError
+      - test_sink_probe_contract::expectError
+      - test_sink_probe_contract::expectComplete
+      - test_sink_probe_contract::expectNextPF
+      - test_sink_probe_contract::expectNextChainingPF
     mbt_replays: [mbt-replays/stream-test-sink-probe.json]
     rust_tests:
       - crates/stream/testkit/tests/test_publisher_subscriber_spec.rs::handle_gracefully_partial_function_that_is_not_suitable
@@ -139,10 +139,10 @@ scenarios:
       - stream-testkit/src/test/scala/org/apache/pekko/stream/testkit/StreamTestKitSpec.scala:168-174
   SCN-SBD-007:
     quint_runs:
-      - test_sink_probe::expectNextWithTimeoutPFTimesOutTest
-      - test_sink_probe::expectNextChainingPFWithinTimesOutTest
-    quint_invariants: [test_sink_probe::probeTimesOutOnEmptyWindow]
-    quint_actions: [test_sink_probe::expectNextWithTimeoutPF, test_sink_probe::expectNextChainingPFWithin]
+      - test_sink_probe_contract::expectNextWithTimeoutPFTimesOutTest
+      - test_sink_probe_contract::expectNextChainingPFWithinTimesOutTest
+    quint_invariants: [test_sink_probe_contract::probeTimesOutOnEmptyWindow]
+    quint_actions: [test_sink_probe_contract::expectNextWithTimeoutPF, test_sink_probe_contract::expectNextChainingPFWithin]
     mbt_replays: [mbt-replays/stream-test-sink-probe.json]
     # Source.tick は未移植のため、Rust の試験では遅れて届く要素をスレッドが Probe へ渡す。
     rust_tests:
@@ -156,9 +156,9 @@ scenarios:
       - stream-testkit/src/test/scala/org/apache/pekko/stream/testkit/StreamTestKitSpec.scala:132-150
       - stream-testkit/src/test/scala/org/apache/pekko/stream/testkit/StreamTestKitSpec.scala:176-193
   SCN-SBD-008:
-    quint_runs: [test_sink_probe::toStrictFailsOnErrorWithPrefixTest]
-    quint_invariants: [test_sink_probe::toStrictReportsCollectedPrefix]
-    quint_actions: [test_sink_probe::emitNext, test_sink_probe::emitError, test_sink_probe::toStrict]
+    quint_runs: [test_sink_probe_contract::toStrictFailsOnErrorWithPrefixTest]
+    quint_invariants: [test_sink_probe_contract::toStrictReportsCollectedPrefix]
+    quint_actions: [test_sink_probe_contract::emitNext, test_sink_probe_contract::emitError, test_sink_probe_contract::toStrict]
     mbt_replays: [mbt-replays/stream-test-sink-probe.json]
     rust_tests:
       - crates/stream/testkit/tests/test_sink_probe_mbt_test.rs::test_sink_probe_runs_replay
@@ -168,45 +168,45 @@ scenarios:
       - stream-testkit/src/test/scala/org/apache/pekko/stream/testkit/StreamTestKitSpec.scala:36-65
 
 negative_control_runs:
-  boundary_demand::bugInputBufferOverrunTest:
+  boundary_demand_contract::bugInputBufferOverrunTest:
     ears_ids: [EARS-SBD-001]
-    breaks: [boundary_demand::inputBufferNeverOverruns]
+    breaks: [boundary_demand_contract::inputBufferNeverOverruns]
     mbt_excluded_reason: 壊れたモード。Stage 1A では quint test が不変条件破綻を検証し、Stage 1B（#1884）で Rust 負の対照へ接続する
-  boundary_demand::bugOverRequestBeyondBufferTest:
+  boundary_demand_contract::bugOverRequestBeyondBufferTest:
     ears_ids: [EARS-SBD-002]
-    breaks: [boundary_demand::inputRequestedMatchesBufferBudget]
+    breaks: [boundary_demand_contract::inputRequestedMatchesBufferBudget]
     mbt_excluded_reason: 壊れたモード。Stage 1A では quint test が不変条件破綻を検証し、Stage 1B（#1884）で Rust 負の対照へ接続する
-  boundary_demand::bugDeliverWithoutDemandTest:
+  boundary_demand_contract::bugDeliverWithoutDemandTest:
     ears_ids: [EARS-SBD-003]
-    breaks: [boundary_demand::outputNoDeliveryWithoutDemand]
+    breaks: [boundary_demand_contract::outputNoDeliveryWithoutDemand]
     mbt_excluded_reason: 壊れたモード。Stage 1A では quint test と Apalache mutantStep が不変条件破綻を検証し、Stage 1B（#1884）で Rust 負の対照へ接続する
-  boundary_demand::bugDemandOverflowWrapsNegativeTest:
+  boundary_demand_contract::bugDemandOverflowWrapsNegativeTest:
     ears_ids: [EARS-SBD-004]
-    breaks: [boundary_demand::outputDemandWithinBounds]
+    breaks: [boundary_demand_contract::outputDemandWithinBounds]
     mbt_excluded_reason: 壊れたモード。Stage 1A では quint test が不変条件破綻を検証し、Stage 1B（#1884）で Rust 負の対照へ接続する
-  boundary_demand::bugDeliverAfterCancelTest:
+  boundary_demand_contract::bugDeliverAfterCancelTest:
     ears_ids: [EARS-SBD-005]
-    breaks: [boundary_demand::outputNoDeliveryAfterCancel]
+    breaks: [boundary_demand_contract::outputNoDeliveryAfterCancel]
     mbt_excluded_reason: 壊れたモード。Stage 1A では quint test が不変条件破綻を検証し、Stage 1B（#1884）で Rust 負の対照へ接続する
-  boundary_demand::bugNonPositiveRequestLeavesOpenTest:
+  boundary_demand_contract::bugNonPositiveRequestLeavesOpenTest:
     ears_ids: [EARS-SBD-006]
-    breaks: [boundary_demand::outputNonPositiveRequestFailsAndCancels]
+    breaks: [boundary_demand_contract::outputNonPositiveRequestFailsAndCancels]
     mbt_excluded_reason: 壊れたモード。Stage 1A では quint test が不変条件破綻を検証し、Stage 1B（#1884）で Rust 負の対照へ接続する
-  test_sink_probe::bugExpectCompleteAcceptsErrorTest:
+  test_sink_probe_contract::bugExpectCompleteAcceptsErrorTest:
     ears_ids: [EARS-SBD-008]
-    breaks: [test_sink_probe::probeVerdictFollowsSignal]
+    breaks: [test_sink_probe_contract::probeVerdictFollowsSignal]
     mbt_replays: [mbt-replays/stream-test-sink-probe-mutants.json]
-  test_sink_probe::bugExpectErrorRejectsErrorTest:
+  test_sink_probe_contract::bugExpectErrorRejectsErrorTest:
     ears_ids: [EARS-SBD-007]
-    breaks: [test_sink_probe::probeVerdictFollowsSignal]
+    breaks: [test_sink_probe_contract::probeVerdictFollowsSignal]
     mbt_excluded_reason: 壊れたモード。quint test が不変条件破綻を検証する。Rust 側の負の対照は lenient の変異の fixture が受け持つ
-  test_sink_probe::bugTimedPFPassesOnEmptyWindowTest:
+  test_sink_probe_contract::bugTimedPFPassesOnEmptyWindowTest:
     ears_ids: [EARS-SBD-009]
-    breaks: [test_sink_probe::probeTimesOutOnEmptyWindow]
+    breaks: [test_sink_probe_contract::probeTimesOutOnEmptyWindow]
     mbt_replays: [mbt-replays/stream-test-sink-probe-mutants.json]
-  test_sink_probe::bugToStrictDropsPrefixTest:
+  test_sink_probe_contract::bugToStrictDropsPrefixTest:
     ears_ids: [EARS-SBD-010]
-    breaks: [test_sink_probe::toStrictReportsCollectedPrefix]
+    breaks: [test_sink_probe_contract::toStrictReportsCollectedPrefix]
     mbt_replays: [mbt-replays/stream-test-sink-probe-mutants.json]
 
 source_cases:

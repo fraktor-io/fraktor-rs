@@ -1,4 +1,4 @@
-"""The fixture of crates/actor/bundle/specs/death_watch.qnt."""
+"""The fixture of crates/actor/kernel/specs/impl/death_watch_impl.qnt."""
 
 from __future__ import annotations
 

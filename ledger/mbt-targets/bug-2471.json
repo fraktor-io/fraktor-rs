@@ -1,7 +1,7 @@
 {
   "issue": 2471,
   "behavior": "A MergeHub producer has at most per_producer_buffer_size unread elements and gets demand back after half of them, rounded up, have been read.",
-  "spec": "crates/stream/bundle/specs/merge_hub_internals.qnt",
+  "spec": "crates/stream/kernel/specs/impl/merge_hub_internals_impl.qnt",
   "module": "merge_hub_internals",
   "run": "portionsOfHalfTheBufferTest",
   "replay": "stream-merge-hub"

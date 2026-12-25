@@ -1,5 +1,5 @@
 {
-  "spec": "crates/stream/kernel/specs/virtual_publisher.qnt",
+  "spec": "crates/stream/kernel/specs/interface/virtual_publisher_contract.qnt",
   "source": "crates/stream/kernel/tests/virtual_publisher_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-stream-kernel",

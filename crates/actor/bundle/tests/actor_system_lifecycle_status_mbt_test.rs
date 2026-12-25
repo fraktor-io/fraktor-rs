@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Replays the named runs of `specs/actor_system_lifecycle_status.qnt` (#2097)
+//! Replays the named runs of `specs/interface/actor_system_lifecycle_status_contract.qnt` (#2097)
 //! against real `Actor`, `ActorSystem`, and `Settings` instances.
 
 use core::time::Duration;
