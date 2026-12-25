@@ -437,6 +437,7 @@ fn other_thread_call_between_fatal_delivery_and_handler_preserves_post_stop_and_
     let fatal = FatalErrorSettings::new(false);
     Executor::new_for_system(root, boundary, parts, None, fatal, &setup, None, own.clone(), None)
   });
+  executor.start_guardians();
   let post_stops = Arc::new(AtomicUsize::new(0));
   let callbacks = Arc::new(AtomicUsize::new(0));
   let ps = Arc::clone(&post_stops);
