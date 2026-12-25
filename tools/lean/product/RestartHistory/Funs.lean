@@ -6949,6 +6949,187 @@ def executor.pool_drain_input.PoolDrainInput.Insts.CoreCmpEq : core.cmp.Eq
     executor.pool_drain_input.PoolDrainInput.Insts.CoreCmpEq.assert_fields_are_eq
 }
 
+/-- [fraktor_actor_kernel_domain::executor::pool_ticket_phase::{impl core::clone::Clone for fraktor_actor_kernel_domain::executor::pool_ticket_phase::PoolTicketPhase}::clone]:
+    Source: 'crates/actor/kernel-domain/src/executor/pool_ticket_phase.rs', lines 30:9-30:14
+    Visibility: public -/
+def executor.pool_ticket_phase.PoolTicketPhase.Insts.CoreCloneClone.clone
+  (self : executor.pool_ticket_phase.PoolTicketPhase) :
+  Result executor.pool_ticket_phase.PoolTicketPhase
+  := do
+  ok self
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::executor::pool_ticket_phase::{impl core::clone::Clone for fraktor_actor_kernel_domain::executor::pool_ticket_phase::PoolTicketPhase}]
+    Source: 'crates/actor/kernel-domain/src/executor/pool_ticket_phase.rs', lines 30:9-30:14 -/
+@[reducible]
+def executor.pool_ticket_phase.PoolTicketPhase.Insts.CoreCloneClone :
+  core.clone.Clone executor.pool_ticket_phase.PoolTicketPhase := {
+  clone :=
+    executor.pool_ticket_phase.PoolTicketPhase.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::executor::pool_ticket_phase::{impl core::marker::Copy for fraktor_actor_kernel_domain::executor::pool_ticket_phase::PoolTicketPhase}]
+    Source: 'crates/actor/kernel-domain/src/executor/pool_ticket_phase.rs', lines 30:16-30:20 -/
+@[reducible]
+def executor.pool_ticket_phase.PoolTicketPhase.Insts.CoreMarkerCopy :
+  core.marker.Copy executor.pool_ticket_phase.PoolTicketPhase := {
+  cloneInst := executor.pool_ticket_phase.PoolTicketPhase.Insts.CoreCloneClone
+}
+
+/-- [fraktor_actor_kernel_domain::executor::pool_ticket_phase::{impl core::cmp::PartialEq<fraktor_actor_kernel_domain::executor::pool_ticket_phase::PoolTicketPhase> for fraktor_actor_kernel_domain::executor::pool_ticket_phase::PoolTicketPhase}::eq]:
+    Source: 'crates/actor/kernel-domain/src/executor/pool_ticket_phase.rs', lines 30:22-30:31
+    Visibility: public -/
+def
+  executor.pool_ticket_phase.PoolTicketPhase.Insts.CoreCmpPartialEqPoolTicketPhase.eq
+  (self : executor.pool_ticket_phase.PoolTicketPhase)
+  (other : executor.pool_ticket_phase.PoolTicketPhase) :
+  Result Bool
+  := do
+  let self1 := read_discriminant self
+  let other1 := read_discriminant other
+  ok (self1 = other1)
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::executor::pool_ticket_phase::{impl core::cmp::PartialEq<fraktor_actor_kernel_domain::executor::pool_ticket_phase::PoolTicketPhase> for fraktor_actor_kernel_domain::executor::pool_ticket_phase::PoolTicketPhase}]
+    Source: 'crates/actor/kernel-domain/src/executor/pool_ticket_phase.rs', lines 30:22-30:31 -/
+@[reducible]
+impl_def
+  executor.pool_ticket_phase.PoolTicketPhase.Insts.CoreCmpPartialEqPoolTicketPhase
+  : core.cmp.PartialEq executor.pool_ticket_phase.PoolTicketPhase
+  executor.pool_ticket_phase.PoolTicketPhase := {
+  eq :=
+    executor.pool_ticket_phase.PoolTicketPhase.Insts.CoreCmpPartialEqPoolTicketPhase.eq
+  ne := core.cmp.PartialEq.ne.trait_default
+    executor.pool_ticket_phase.PoolTicketPhase.Insts.CoreCmpPartialEqPoolTicketPhase
+}
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::executor::pool_ticket_phase::{impl core::marker::StructuralPartialEq for fraktor_actor_kernel_domain::executor::pool_ticket_phase::PoolTicketPhase}]
+    Source: 'crates/actor/kernel-domain/src/executor/pool_ticket_phase.rs', lines 30:22-30:31 -/
+@[reducible]
+def
+  executor.pool_ticket_phase.PoolTicketPhase.Insts.CoreMarkerStructuralPartialEq
+  : core.marker.StructuralPartialEq executor.pool_ticket_phase.PoolTicketPhase
+  := {
+}
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::executor::pool_ticket_phase::{impl core::cmp::Eq for fraktor_actor_kernel_domain::executor::pool_ticket_phase::PoolTicketPhase}]
+    Source: 'crates/actor/kernel-domain/src/executor/pool_ticket_phase.rs', lines 30:33-30:35 -/
+@[reducible]
+impl_def executor.pool_ticket_phase.PoolTicketPhase.Insts.CoreCmpEq :
+  core.cmp.Eq executor.pool_ticket_phase.PoolTicketPhase := {
+  partialEqInst :=
+    executor.pool_ticket_phase.PoolTicketPhase.Insts.CoreCmpPartialEqPoolTicketPhase
+  assert_fields_are_eq := core.cmp.Eq.assert_fields_are_eq.default
+    executor.pool_ticket_phase.PoolTicketPhase.Insts.CoreCmpEq
+}
+
+/-- [fraktor_actor_kernel_domain::executor::pool_ticket_phase::{fraktor_actor_kernel_domain::executor::pool_ticket_phase::PoolTicketPhase}::carries_settle]:
+    Source: 'crates/actor/kernel-domain/src/executor/pool_ticket_phase.rs', lines 49:2-51:3
+    Visibility: public -/
+def executor.pool_ticket_phase.PoolTicketPhase.carries_settle
+  (self : executor.pool_ticket_phase.PoolTicketPhase) : Result Bool := do
+  match self with
+  | executor.pool_ticket_phase.PoolTicketPhase.Offered => ok false
+  | executor.pool_ticket_phase.PoolTicketPhase.StartedEarly => ok false
+  | executor.pool_ticket_phase.PoolTicketPhase.LeftEarly => ok false
+  | executor.pool_ticket_phase.PoolTicketPhase.Waiting => ok true
+  | executor.pool_ticket_phase.PoolTicketPhase.Over => ok false
+
+/-- [fraktor_actor_kernel_domain::executor::pool_ticket_phase::{fraktor_actor_kernel_domain::executor::pool_ticket_phase::PoolTicketPhase}::serves_offerer]:
+    Source: 'crates/actor/kernel-domain/src/executor/pool_ticket_phase.rs', lines 56:2-58:3
+    Visibility: public -/
+def executor.pool_ticket_phase.PoolTicketPhase.serves_offerer
+  (self : executor.pool_ticket_phase.PoolTicketPhase) (accepted : Bool) :
+  Result Bool
+  := do
+  if accepted
+  then
+    match self with
+    | executor.pool_ticket_phase.PoolTicketPhase.Offered => ok true
+    | executor.pool_ticket_phase.PoolTicketPhase.StartedEarly => ok true
+    | executor.pool_ticket_phase.PoolTicketPhase.LeftEarly => ok false
+    | executor.pool_ticket_phase.PoolTicketPhase.Waiting => ok false
+    | executor.pool_ticket_phase.PoolTicketPhase.Over => ok false
+  else ok false
+
+/-- [fraktor_actor_kernel_domain::executor::pool_ticket_phase::{fraktor_actor_kernel_domain::executor::pool_ticket_phase::PoolTicketPhase}::leaves_to_caller]:
+    Source: 'crates/actor/kernel-domain/src/executor/pool_ticket_phase.rs', lines 64:2-66:3
+    Visibility: public -/
+def executor.pool_ticket_phase.PoolTicketPhase.leaves_to_caller
+  (self : executor.pool_ticket_phase.PoolTicketPhase) (by_offerer : Bool)
+  (while_handing : Bool) :
+  Result Bool
+  := do
+  if while_handing
+  then ok true
+  else
+    if by_offerer
+    then
+      match self with
+      | executor.pool_ticket_phase.PoolTicketPhase.Offered => ok true
+      | executor.pool_ticket_phase.PoolTicketPhase.StartedEarly => ok false
+      | executor.pool_ticket_phase.PoolTicketPhase.LeftEarly => ok false
+      | executor.pool_ticket_phase.PoolTicketPhase.Waiting => ok false
+      | executor.pool_ticket_phase.PoolTicketPhase.Over => ok false
+    else ok false
+
+/-- [fraktor_actor_kernel_domain::executor::pool_ticket_phase::{fraktor_actor_kernel_domain::executor::pool_ticket_phase::PoolTicketPhase}::answered]:
+    Source: 'crates/actor/kernel-domain/src/executor/pool_ticket_phase.rs', lines 70:2-76:3
+    Visibility: public -/
+def executor.pool_ticket_phase.PoolTicketPhase.answered
+  (self : executor.pool_ticket_phase.PoolTicketPhase) (accepted : Bool) :
+  Result executor.pool_ticket_phase.PoolTicketPhase
+  := do
+  match self with
+  | executor.pool_ticket_phase.PoolTicketPhase.Offered =>
+    if accepted
+    then ok executor.pool_ticket_phase.PoolTicketPhase.Waiting
+    else ok executor.pool_ticket_phase.PoolTicketPhase.Over
+  | executor.pool_ticket_phase.PoolTicketPhase.StartedEarly =>
+    ok executor.pool_ticket_phase.PoolTicketPhase.Over
+  | executor.pool_ticket_phase.PoolTicketPhase.LeftEarly =>
+    ok executor.pool_ticket_phase.PoolTicketPhase.Over
+  | executor.pool_ticket_phase.PoolTicketPhase.Waiting =>
+    ok executor.pool_ticket_phase.PoolTicketPhase.Waiting
+  | executor.pool_ticket_phase.PoolTicketPhase.Over =>
+    ok executor.pool_ticket_phase.PoolTicketPhase.Over
+
+/-- [fraktor_actor_kernel_domain::executor::pool_ticket_phase::{fraktor_actor_kernel_domain::executor::pool_ticket_phase::PoolTicketPhase}::started]:
+    Source: 'crates/actor/kernel-domain/src/executor/pool_ticket_phase.rs', lines 80:2-86:3
+    Visibility: public -/
+def executor.pool_ticket_phase.PoolTicketPhase.started
+  (self : executor.pool_ticket_phase.PoolTicketPhase) :
+  Result executor.pool_ticket_phase.PoolTicketPhase
+  := do
+  match self with
+  | executor.pool_ticket_phase.PoolTicketPhase.Offered =>
+    ok executor.pool_ticket_phase.PoolTicketPhase.StartedEarly
+  | executor.pool_ticket_phase.PoolTicketPhase.StartedEarly =>
+    ok executor.pool_ticket_phase.PoolTicketPhase.StartedEarly
+  | executor.pool_ticket_phase.PoolTicketPhase.LeftEarly =>
+    ok executor.pool_ticket_phase.PoolTicketPhase.LeftEarly
+  | executor.pool_ticket_phase.PoolTicketPhase.Waiting =>
+    ok executor.pool_ticket_phase.PoolTicketPhase.Over
+  | executor.pool_ticket_phase.PoolTicketPhase.Over =>
+    ok executor.pool_ticket_phase.PoolTicketPhase.Over
+
+/-- [fraktor_actor_kernel_domain::executor::pool_ticket_phase::{fraktor_actor_kernel_domain::executor::pool_ticket_phase::PoolTicketPhase}::left]:
+    Source: 'crates/actor/kernel-domain/src/executor/pool_ticket_phase.rs', lines 91:2-97:3
+    Visibility: public -/
+def executor.pool_ticket_phase.PoolTicketPhase.left
+  (self : executor.pool_ticket_phase.PoolTicketPhase) :
+  Result executor.pool_ticket_phase.PoolTicketPhase
+  := do
+  match self with
+  | executor.pool_ticket_phase.PoolTicketPhase.Offered =>
+    ok executor.pool_ticket_phase.PoolTicketPhase.LeftEarly
+  | executor.pool_ticket_phase.PoolTicketPhase.StartedEarly =>
+    ok executor.pool_ticket_phase.PoolTicketPhase.StartedEarly
+  | executor.pool_ticket_phase.PoolTicketPhase.LeftEarly =>
+    ok executor.pool_ticket_phase.PoolTicketPhase.LeftEarly
+  | executor.pool_ticket_phase.PoolTicketPhase.Waiting =>
+    ok executor.pool_ticket_phase.PoolTicketPhase.Over
+  | executor.pool_ticket_phase.PoolTicketPhase.Over =>
+    ok executor.pool_ticket_phase.PoolTicketPhase.Over
+
 /-- [fraktor_actor_kernel_domain::executor::termination_settle_decision::{impl core::clone::Clone for fraktor_actor_kernel_domain::executor::termination_settle_decision::TerminationSettleDecision}::clone]:
     Source: 'crates/actor/kernel-domain/src/executor/termination_settle_decision.rs', lines 22:9-22:14
     Visibility: public -/
