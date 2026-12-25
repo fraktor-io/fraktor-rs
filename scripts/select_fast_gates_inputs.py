@@ -141,6 +141,7 @@ GATE_INPUTS = {
         "ledger/formal-verification-catches.json",
         "scripts/collect_dev_metrics*.py",
         "mbt-replays/*",
+        "itf-cache/*",
         "quint-verify.json",
         "quint-verify/*",
         "scripts/gha_expr.py",

@@ -892,10 +892,10 @@ def gate_passes(
     full_check: str = "true",
     check: str = "success",
     quint_ran: str = "true",
+    itf_mbt_ran: str = "true",
     fast_gates: str = "success",
     merge_group_preflight: str = "success",
     merge_group_tests: str = "success",
-    pr_quint_mbt_mode: str = "",
 ) -> bool:
     env = {
         **os.environ,
@@ -908,7 +908,7 @@ def gate_passes(
         "FULL_CHECK": full_check,
         "QUINT_SPECS": specs,
         "QUINT_RAN": quint_ran,
-        "PR_CI_QUINT_MBT_MODE": pr_quint_mbt_mode,
+        "ITF_MBT_RAN": itf_mbt_ran,
     }
     return subprocess.run(["bash", "-c", script], env=env, capture_output=True).returncode == 0
 
@@ -979,56 +979,40 @@ class QuintSpecPartsOnPullRequests(unittest.TestCase):
         self.assertEqual(sorted(named - set(jobs)), [])
         self.assertNotIn("mbt", SPEC_PARTS)
 
-    def test_pr_quint_mbt_mode_toggle_in_ci_quint_parts_is_strict_and_fail_closed(self):
+    def test_ci_quint_parts_has_no_pr_mbt_toggle_and_accepts_itf_cache_input(self):
         script = str(Path(__file__).resolve().parent / "ci_quint_parts.py")
         env = {k: v for k, v in os.environ.items() if k != "GITHUB_OUTPUT"}
-
-        def invoke(*args: str) -> subprocess.CompletedProcess[str]:
-            return subprocess.run(
-                [sys.executable, script, *args], cwd=ROOT, env=env, check=True, capture_output=True, text=True
-            )
-
-        # Positive control: exact lowercase 'off' on pull_request sets skip-mbt=true, keeps specs=false, warns.
-        pr_off = invoke("--event", "pull_request", "--base-ref", "main", "--pr-mbt-mode", "off")
-        self.assertIn("specs=false", pr_off.stdout.splitlines())
-        self.assertIn("skip-mbt=true", pr_off.stdout.splitlines())
-        self.assertIn("::warning::PR_CI_QUINT_MBT_MODE=off:", pr_off.stderr)
-
-        # Fail-closed: unset, empty, 'on', and invalid/typo values keep skip-mbt=false with no warning.
-        for mode in (None, "", "on", "OFF", "Off", "false", "0", " off"):
-            args = ["--event", "pull_request", "--base-ref", "main"]
-            if mode is not None:
-                args += ["--pr-mbt-mode", mode]
-            with self.subTest(mode=mode):
-                res = invoke(*args)
-                self.assertIn("specs=false", res.stdout.splitlines())
-                self.assertIn("skip-mbt=false", res.stdout.splitlines())
-                self.assertNotIn("PR_CI_QUINT_MBT_MODE=off", res.stderr)
-
-        # Strict event scoping: non-pull_request events ignore 'off'.
-        for event in ("schedule", "workflow_dispatch", "push"):
+        for event in ("schedule", "workflow_dispatch"):
             with self.subTest(event=event):
-                res = invoke("--event", event, "--pr-mbt-mode", "off")
+                res = subprocess.run(
+                    [sys.executable, script, "--event", event],
+                    cwd=ROOT,
+                    env=env,
+                    check=True,
+                    capture_output=True,
+                    text=True,
+                )
                 self.assertIn("specs=true", res.stdout.splitlines())
-                self.assertIn("skip-mbt=false", res.stdout.splitlines())
-                self.assertNotIn("PR_CI_QUINT_MBT_MODE=off", res.stderr)
+                self.assertNotIn("skip-mbt=", res.stdout)
+        self.assertTrue(ci_quint_parts.touches_spec_inputs(["itf-cache/manifest.json"]))
 
     def test_the_quint_matrix_comes_from_the_chosen_parts(self):
         workflow = load("ci.yml")
         quint = workflow["jobs"]["quint"]
         self.assertEqual(quint["needs"], "quint-parts")
         self.assertEqual(quint["strategy"]["matrix"]["include"], "${{ fromJSON(needs.quint-parts.outputs.matrix) }}")
-        # quint runs when quint-parts succeeded, which skips a Markdown-only pull_request.
         self.assertIn("needs.quint-parts.result == 'success'", quint["if"])
-        self.assertIn("needs.pr-ci-jobs.outputs.docs-only != 'true'", workflow["jobs"]["quint-parts"]["if"])
+        self.assertIn("github.event_name != 'pull_request'", quint["if"])
+        self.assertIn("github.event_name != 'pull_request'", workflow["jobs"]["quint-parts"]["if"])
         outputs = workflow["on"]["workflow_call"]["outputs"]
         self.assertEqual(outputs["quint-specs"]["value"], "${{ jobs.quint-parts.outputs.specs }}")
+        self.assertEqual(outputs["itf-mbt-ran"]["value"], "${{ jobs.itf-mbt.outputs.ran }}")
         env = load("main-pr-ci.yml")["jobs"]["gate"]["steps"][0]["env"]
-        self.assertEqual(env["QUINT_SPECS"], "${{ needs.ci.outputs.quint-specs }}")
+        self.assertEqual(env["ITF_MBT_RAN"], "${{ needs.ci.outputs.itf-mbt-ran }}")
+        self.assertNotIn("PR_CI_QUINT_MBT_MODE", env)
         self.assertEqual(env["CI_RESULT"], "${{ needs.ci.result }}")
 
     def test_the_last_step_of_every_part_reports_that_it_ran(self):
-        # Fraktor CI Gate requires quint-ran=true (#2477); a step added after it would run unchecked.
         workflow = load("ci.yml")
         quint = workflow["jobs"]["quint"]
         last = quint["steps"][-1]
@@ -1037,10 +1021,16 @@ class QuintSpecPartsOnPullRequests(unittest.TestCase):
         for part in ("specs", "mbt", "fixtures"):
             self.assertEqual(steps_of_part(quint, part)[-1], last["name"], part)
         self.assertEqual(quint["outputs"]["ran"], "${{ steps.ran.outputs.ran }}")
+        itf_mbt = workflow["jobs"]["itf-mbt"]
+        itf_last = itf_mbt["steps"][-1]
+        self.assertEqual((itf_last.get("id"), itf_last.get("if")), ("ran", None))
+        self.assertIn('echo "ran=true"', itf_last["run"])
+        self.assertEqual(itf_mbt["outputs"]["ran"], "${{ steps.ran.outputs.ran }}")
         outputs = workflow["on"]["workflow_call"]["outputs"]
         self.assertEqual(outputs["quint-ran"]["value"], "${{ jobs.quint.outputs.ran }}")
+        self.assertEqual(outputs["itf-mbt-ran"]["value"], "${{ jobs.itf-mbt.outputs.ran }}")
         env = load("main-pr-ci.yml")["jobs"]["gate"]["steps"][0]["env"]
-        self.assertEqual(env["QUINT_RAN"], "${{ needs.ci.outputs.quint-ran }}")
+        self.assertEqual(env["ITF_MBT_RAN"], "${{ needs.ci.outputs.itf-mbt-ran }}")
 
     def test_each_spec_part_runs_its_checks(self):
         job = load("ci.yml")["jobs"]["quint"]
@@ -1112,6 +1102,7 @@ class QuintSpecPartsOnPullRequests(unittest.TestCase):
         self.assertEqual(
             mbt["env"],
             {
+                "FRAKTOR_MBT_MODE": "live",
                 "QUINT_SHARD": "${{ matrix.shard }}",
                 "QUINT_SHARDS": "${{ matrix.shards }}",
                 "FRAKTOR_MBT_TRACE_EVIDENCE": "${{ runner.temp }}/mbt-trace-evidence.jsonl",
@@ -1294,11 +1285,10 @@ class FraktorCiGateRequiresQuintSpecsInTheMergeGroup(unittest.TestCase):
     def test_a_pr_passes_with_full_check_and_only_the_mbt_part(self):
         self.assertTrue(gate_passes(self.script, "pull_request", "false", full_check="true"))
 
-    def test_a_pr_fails_when_the_spec_parts_ran_on_it(self):
-        # Negative control: the gate before the spec parts left the PRs passed specs=true;
-        # they run hourly on main now, so a PR that reports them fails.
-        self.assertTrue(gate_passes(GATE_WITH_SPECS_ON_PRS, "pull_request", "true", full_check="true"))
-        self.assertFalse(gate_passes(self.script, "pull_request", "true", full_check="true"))
+    def test_a_pr_fails_when_itf_mbt_did_not_run(self):
+        for bad in ("", "false", "skipped"):
+            with self.subTest(itf_mbt_ran=bad):
+                self.assertFalse(gate_passes(self.script, "pull_request", "false", full_check="true", itf_mbt_ran=bad))
 
     def test_a_pr_fails_when_full_check_is_not_true(self):
         # Negative control 1 (#2043): #1778's gate allowed FULL_CHECK=false on pull_request;
@@ -1307,13 +1297,6 @@ class FraktorCiGateRequiresQuintSpecsInTheMergeGroup(unittest.TestCase):
         for full_check in ("false", ""):
             with self.subTest(full_check=full_check):
                 self.assertFalse(gate_passes(self.script, "pull_request", "false", full_check=full_check))
-
-    def test_a_pr_fails_when_quint_parts_was_skipped(self):
-        # Negative control 2 (#2043): pull_request must report quint-specs as true or false.
-        self.assertTrue(gate_passes(BEFORE_GATE_1778, "pull_request", "", full_check="true"))
-        for specs in ("", "skipped", "unchanged"):
-            with self.subTest(specs=specs):
-                self.assertFalse(gate_passes(self.script, "pull_request", specs, full_check="true"))
 
     def test_a_pr_fails_when_check_fails(self):
         self.assertFalse(gate_passes(self.script, "pull_request", "false", full_check="true", check="failure"))
@@ -1352,7 +1335,7 @@ class FraktorCiGateRequiresQuintSpecsInTheMergeGroup(unittest.TestCase):
         self.assertTrue(gate_passes(BEFORE_GATE, "merge_group", "false", full_check="false"))
         self.assertTrue(gate_passes(BEFORE_GATE, "merge_group", "", full_check=""))
 
-    def test_pr_quint_mbt_mode_off_relaxes_only_quint_ran_on_pull_request_and_warns(self):
+    def test_pr_itf_mbt_gate_enforces_itf_mbt_ran_with_no_pr_quint_toggle(self):
         env = {
             **os.environ,
             "CI_RESULT": "success",
@@ -1360,44 +1343,20 @@ class FraktorCiGateRequiresQuintSpecsInTheMergeGroup(unittest.TestCase):
             "FAST_GATES_RESULT": "success",
             "EVENT": "pull_request",
             "FULL_CHECK": "true",
-            "QUINT_SPECS": "false",
-            "QUINT_RAN": "",
-            "PR_CI_QUINT_MBT_MODE": "off",
+            "ITF_MBT_RAN": "true",
             "GITHUB_STEP_SUMMARY": "",
         }
         res = subprocess.run(["bash", "-c", self.script], env=env, capture_output=True, text=True)
         self.assertEqual(res.returncode, 0, res.stderr)
-        self.assertIn("::warning::PR_CI_QUINT_MBT_MODE=off:", res.stdout)
+        self.assertNotIn("PR_CI_QUINT_MBT_MODE", self.script)
 
-        # Still strictly enforces CI_RESULT, CHECK_RESULT, FAST_GATES_RESULT, FULL_CHECK, QUINT_SPECS.
-        self.assertFalse(gate_passes(self.script, "pull_request", "false", ci="failure", quint_ran="", pr_quint_mbt_mode="off"))
-        self.assertFalse(gate_passes(self.script, "pull_request", "false", check="failure", quint_ran="", pr_quint_mbt_mode="off"))
-        self.assertFalse(gate_passes(self.script, "pull_request", "false", fast_gates="skipped", quint_ran="", pr_quint_mbt_mode="off"))
-        self.assertFalse(gate_passes(self.script, "pull_request", "false", full_check="false", quint_ran="", pr_quint_mbt_mode="off"))
-        self.assertFalse(gate_passes(self.script, "pull_request", "", quint_ran="", pr_quint_mbt_mode="off"))
-        self.assertFalse(gate_passes(self.script, "pull_request", "true", quint_ran="", pr_quint_mbt_mode="off"))
-
-        # Fail-closed on unset, empty, on, and typos.
-        for bad_mode in ("", "on", "OFF", "Off", "false", "0"):
-            with self.subTest(bad_mode=bad_mode):
-                self.assertFalse(
-                    gate_passes(self.script, "pull_request", "false", quint_ran="", pr_quint_mbt_mode=bad_mode)
-                )
-
-        # Non-pull_request events are unaffected by off.
-        for event in ("schedule", "workflow_dispatch", "push"):
-            with self.subTest(event=event):
-                self.assertFalse(gate_passes(self.script, event, "false", quint_ran="", pr_quint_mbt_mode="off"))
-        self.assertFalse(
-            gate_passes(
-                self.script,
-                "merge_group",
-                "",
-                merge_group_preflight="skipped",
-                quint_ran="",
-                pr_quint_mbt_mode="off",
-            )
-        )
+        # Strictly enforces CI_RESULT, CHECK_RESULT, FAST_GATES_RESULT, FULL_CHECK, ITF_MBT_RAN.
+        self.assertFalse(gate_passes(self.script, "pull_request", "false", ci="failure", itf_mbt_ran="true"))
+        self.assertFalse(gate_passes(self.script, "pull_request", "false", check="failure", itf_mbt_ran="true"))
+        self.assertFalse(gate_passes(self.script, "pull_request", "false", fast_gates="skipped", itf_mbt_ran="true"))
+        self.assertFalse(gate_passes(self.script, "pull_request", "false", full_check="false", itf_mbt_ran="true"))
+        self.assertFalse(gate_passes(self.script, "pull_request", "false", itf_mbt_ran=""))
+        self.assertFalse(gate_passes(self.script, "pull_request", "false", itf_mbt_ran="false"))
 
 
 # The pull_request check of the gate while the spec parts ran on PRs: it took true or false.
@@ -1589,8 +1548,14 @@ class HeavyPrCiAndLightMergeGroup(unittest.TestCase):
             ("workflow_dispatch", ""),
         ):
             for name in (*CORE_CI_JOBS, *PR_AND_PUSH_ONLY_CI_JOBS):
+                if event_name == "pull_request" and name in ("quint-parts", "quint"):
+                    with self.subTest(event=event_name, base_ref=base_ref, job=name):
+                        self.assertFalse(ci_job_runs(jobs, name, event_name, base_ref))
+                    continue
                 with self.subTest(event=event_name, base_ref=base_ref, job=name):
                     self.assertTrue(ci_job_runs(jobs, name, event_name, base_ref))
+            with self.subTest(event=event_name, base_ref=base_ref, job="itf-mbt"):
+                self.assertEqual(ci_job_runs(jobs, "itf-mbt", event_name, base_ref), event_name == "pull_request")
 
     def test_the_fast_gates_job_survives_the_skipped_pr_ci_jobs(self):
         # Negative control (#2477, #249): without `!cancelled()` the job is skipped
@@ -1829,9 +1794,9 @@ class HeavyPrCiAndLightMergeGroup(unittest.TestCase):
         # Fraktor CI Gate emits a visible ::warning:: when PR_CI_HOSTED_PLATFORM_CHECKS_MODE=off on pull_request
         # (Ready and Draft), and stays silent on unset/on/typos/merge_group while relaxing no core checks.
         gate = gate_script(load("main-pr-ci.yml"))
-        for draft, check, full_check, quint_specs, quint_ran in (
-            ("false", "success", "true", "false", "true"),
-            ("true", "skipped", "false", "", ""),
+        for draft, check, full_check, itf_mbt_ran in (
+            ("false", "success", "true", "true"),
+            ("true", "skipped", "false", ""),
         ):
             env = {
                 **os.environ,
@@ -1843,8 +1808,7 @@ class HeavyPrCiAndLightMergeGroup(unittest.TestCase):
                 "ATTEMPT": "1",
                 "DOCS_ONLY": "false",
                 "FULL_CHECK": full_check,
-                "QUINT_SPECS": quint_specs,
-                "QUINT_RAN": quint_ran,
+                "ITF_MBT_RAN": itf_mbt_ran,
                 "PR_CI_HOSTED_PLATFORM_CHECKS_MODE": "off",
                 "GITHUB_STEP_SUMMARY": "",
             }
@@ -1863,8 +1827,7 @@ class HeavyPrCiAndLightMergeGroup(unittest.TestCase):
                 "ATTEMPT": "1",
                 "DOCS_ONLY": "false",
                 "FULL_CHECK": "true",
-                "QUINT_SPECS": "false",
-                "QUINT_RAN": "true",
+                "ITF_MBT_RAN": "true",
                 "PR_CI_HOSTED_PLATFORM_CHECKS_MODE": mode,
                 "GITHUB_STEP_SUMMARY": "",
             }

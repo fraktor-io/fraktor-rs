@@ -40,6 +40,9 @@ on:
       quint-ran:
         description: Whether a part of the quint job ran through its last step (true, or empty when the job was skipped)
         value: ${{ jobs.quint.outputs.ran }}
+      itf-mbt-ran:
+        description: Whether the pull_request cached ITF MBT job ran through its last step (true, or empty when the job was skipped)
+        value: ${{ jobs.itf-mbt.outputs.ran }}
       docs-only:
         description: Whether pr-ci-jobs found a pull_request or merge_group to main that changes only allowed docs/website/doc-semantic-verify files (true, false, or empty when it did not run)
         value: ${{ jobs.pr-ci-jobs.outputs.docs-only }}
@@ -1077,9 +1080,63 @@ jobs:
   # (#2477). Its last step reports quint-ran, which Fraktor CI Gate requires on
   # pull_request.
   # The MBT part keeps the job id `quint`, which the MBT replay registrations name.
+  # Fast cached ITF MBT replay on Ready pull requests (#2879 Phase 3).
+  # Zero Node.js / quint CLI startup: verifies 1:1 manifest coverage and dual
+  # SHA-256 hashes, replays every registered `job == "quint"` MBT suite
+  # (including #[ignore] tests and tools/kernel-source-tests) in cache mode,
+  # checks zero silent skips, and verifies FRAKTOR_MBT_TRACE_EVIDENCE coverage.
+  itf-mbt:
+    needs: [pr-ci-jobs]
+    if: ${{ !cancelled() && github.event_name == 'pull_request' && needs.pr-ci-jobs.outputs.docs-only != 'true' && !github.event.pull_request.draft }}
+    # Rendered by `xtask workflow-route render heavy` from the routing table (#1319).
+    runs-on: >-
+      ${{ github.event_name == 'merge_group'
+        && fromJSON('["self-hosted", "linux", "fraktor-mq"]')
+        || (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' && inputs.hourly && github.ref == 'refs/heads/main' && github.triggering_actor == 'github-actions[bot]')
+        && fromJSON('["self-hosted", "linux", "fraktor", "fraktor-pr"]')
+        || github.event_name == 'pull_request'
+        && !github.event.pull_request.draft
+        && github.event.pull_request.head.repo.full_name == github.repository
+        && fromJSON('["self-hosted", "linux", "fraktor", "fraktor-pr"]')
+        || 'ubuntu-latest' }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    outputs:
+      ran: ${{ steps.ran.outputs.ran }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 2
+      - uses: ./.github/actions/workspace-rust
+      - uses: ./.github/actions/cargo-build-jobs
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          key: itf-mbt-${{ runner.arch }}
+          save-if: false
+          workspaces: tools/kernel-source-tests
+      - name: Verify ITF trace cache (1:1 coverage)
+        run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- itf-cache verify --require-full-coverage
+      - name: Cached ITF MBT replay
+        env:
+          FRAKTOR_MBT_MODE: cache
+          FRAKTOR_MBT_TRACE_EVIDENCE: ${{ runner.temp }}/mbt-trace-evidence.jsonl
+          FRAKTOR_REPO_ROOT: ${{ github.workspace }}
+        run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- replay-pool --all
+      - name: MBT replays are selected
+        if: ${{ !cancelled() }}
+        run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- replay-pool --all --check-selection
+      - name: Verify MBT trace evidence (#1982)
+        run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- mbt-trace-evidence --evidence "$RUNNER_TEMP/mbt-trace-evidence.jsonl" --root . --job quint --lists "$RUNNER_TEMP/mbt-test-lists"
+      # Keep this step last and without an `if`: it runs only when every
+      # step before it passed, and Fraktor CI Gate fails a run without it.
+      - name: Report that itf-mbt ran
+        id: ran
+        run: echo "ran=true" | tee -a "$GITHUB_OUTPUT"
+
   quint-parts:
     needs: [pr-ci-jobs, schedule-gate]
-    if: ${{ !cancelled() && github.event_name != 'merge_group' && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'quint') && needs.pr-ci-jobs.outputs.docs-only != 'true' && (github.event_name != 'schedule' || github.event.schedule == '17 3 * * *' || (needs.schedule-gate.result == 'success' && needs.schedule-gate.outputs.defer != 'true')) && !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}
+    if: ${{ !cancelled() && github.event_name != 'pull_request' && github.event_name != 'merge_group' && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'quint') && needs.pr-ci-jobs.outputs.docs-only != 'true' && (github.event_name != 'schedule' || github.event.schedule == '17 3 * * *' || (needs.schedule-gate.result == 'success' && needs.schedule-gate.outputs.defer != 'true')) }}
     # It runs only git and python3 for a few seconds, so it stays off the
     # self-hosted pool, where it waited a median 9.2 minutes for a runner (#1066).
     runs-on: ubuntu-latest
@@ -1089,7 +1146,6 @@ jobs:
     outputs:
       matrix: ${{ steps.choose.outputs.matrix }}
       specs: ${{ steps.choose.outputs.specs }}
-      skip-mbt: ${{ steps.choose.outputs.skip-mbt }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -1102,13 +1158,12 @@ jobs:
           BASE_REF: ${{ github.base_ref }}
           # A merge group is judged on the whole group's change (#1786).
           MERGE_GROUP_BASE: ${{ github.event.merge_group.base_sha }}
-          PR_CI_QUINT_MBT_MODE: ${{ vars.PR_CI_QUINT_MBT_MODE }}
-        run: python3 scripts/ci_quint_parts.py --event "$EVENT" --base-ref "$BASE_REF" --merge-group-base "$MERGE_GROUP_BASE" --pr-mbt-mode "$PR_CI_QUINT_MBT_MODE"
+        run: python3 scripts/ci_quint_parts.py --event "$EVENT" --base-ref "$BASE_REF" --merge-group-base "$MERGE_GROUP_BASE"
 
   quint:
     name: quint (${{ matrix.label }})
     needs: quint-parts
-    if: ${{ !cancelled() && github.event_name != 'merge_group' && needs.quint-parts.result == 'success' && !(github.event_name == 'pull_request' && vars.PR_CI_QUINT_MBT_MODE == 'off' && needs.quint-parts.outputs.skip-mbt == 'true') && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'quint') }}
+    if: ${{ !cancelled() && github.event_name != 'pull_request' && github.event_name != 'merge_group' && needs.quint-parts.result == 'success' && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'quint') }}
     # Merge groups run on `fraktor-mq`, same-repo PRs and the hourly run on main
     # on `fraktor-pr` (#2043, #1217), and fork PRs / workflow_dispatch stay on
     # `ubuntu-latest` unless a workflow_dispatch asks for `fraktor` with the
@@ -1190,6 +1245,7 @@ jobs:
       - name: quint-connect MBT
         if: ${{ matrix.part == 'mbt' }}
         env:
+          FRAKTOR_MBT_MODE: live
           QUINT_SHARD: ${{ matrix.shard }}
           QUINT_SHARDS: ${{ matrix.shards }}
           FRAKTOR_MBT_TRACE_EVIDENCE: ${{ runner.temp }}/mbt-trace-evidence.jsonl
@@ -1226,14 +1282,8 @@ jobs:
           QUINT_SHARD: ${{ matrix.shard }}
           QUINT_SHARDS: ${{ matrix.shards }}
         run: python3 scripts/quint_fixture_checks.py
-      # The specs a pull request adds or modifies, on MBT shard 2: with the replays of
-      # the open pull requests it was forecast to be the shortest on the slowest
-      # runners (2026-12-23).
-      - name: quint typecheck, test, and a short run of the changed specs
-        if: ${{ github.event_name == 'pull_request' && matrix.part == 'mbt' && matrix.shard == 2 }}
-        run: cargo run --locked --manifest-path tools/xtask/Cargo.toml --bin quint-pr-specs -- --base HEAD^1
       - name: quint declared fixtures match the specs
-        if: ${{ matrix.part == 'fixtures' || (github.event_name == 'pull_request' && matrix.part == 'mbt') }}
+        if: ${{ matrix.part == 'fixtures' }}
         env:
           QUINT_SHARD: ${{ matrix.shard }}
           QUINT_SHARDS: ${{ matrix.shards }}

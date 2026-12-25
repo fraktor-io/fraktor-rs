@@ -58,16 +58,8 @@ inductive merge_group_gate.DownstreamWorkflow where
 | QuintNet : merge_group_gate.DownstreamWorkflow
 | PrReadiness : merge_group_gate.DownstreamWorkflow
 
-/-- [check_domain::merge_group_gate::PrQuintMbtMode]
-    Source: 'check-domain/src/merge_group_gate.rs', lines 34:0-37:1
-    Visibility: public -/
-@[discriminant isize]
-inductive merge_group_gate.PrQuintMbtMode where
-| On : merge_group_gate.PrQuintMbtMode
-| Off : merge_group_gate.PrQuintMbtMode
-
 /-- [check_domain::merge_group_gate::FraktorGateInput]
-    Source: 'check-domain/src/merge_group_gate.rs', lines 40:0-54:1
+    Source: 'check-domain/src/merge_group_gate.rs', lines 34:0-46:1
     Visibility: public -/
 structure merge_group_gate.FraktorGateInput where
   event : merge_group_gate.TriggerEvent
@@ -78,14 +70,12 @@ structure merge_group_gate.FraktorGateInput where
   fast_gates_result : merge_group_gate.JobOutcome
   docs_check_result : merge_group_gate.JobOutcome
   full_check : Bool
-  quint_ran : Bool
-  quint_specs_valid : Bool
-  pr_quint_mbt_mode : merge_group_gate.PrQuintMbtMode
+  itf_mbt_ran : Bool
   merge_group_preflight_result : merge_group_gate.JobOutcome
   merge_group_tests_result : merge_group_gate.JobOutcome
 
 /-- [check_domain::merge_group_gate::QuintVerifyGateInput]
-    Source: 'check-domain/src/merge_group_gate.rs', lines 57:0-65:1
+    Source: 'check-domain/src/merge_group_gate.rs', lines 49:0-57:1
     Visibility: public -/
 structure merge_group_gate.QuintVerifyGateInput where
   event : merge_group_gate.TriggerEvent
@@ -97,7 +87,7 @@ structure merge_group_gate.QuintVerifyGateInput where
   verify_full_result : merge_group_gate.JobOutcome
 
 /-- [check_domain::merge_group_gate::LeanVerifyGateInput]
-    Source: 'check-domain/src/merge_group_gate.rs', lines 68:0-74:1
+    Source: 'check-domain/src/merge_group_gate.rs', lines 60:0-66:1
     Visibility: public -/
 structure merge_group_gate.LeanVerifyGateInput where
   event : merge_group_gate.TriggerEvent
@@ -107,7 +97,7 @@ structure merge_group_gate.LeanVerifyGateInput where
   verify_result : merge_group_gate.JobOutcome
 
 /-- [check_domain::merge_group_gate::IssueAction]
-    Source: 'check-domain/src/merge_group_gate.rs', lines 265:0-269:1
+    Source: 'check-domain/src/merge_group_gate.rs', lines 254:0-258:1
     Visibility: public -/
 @[discriminant isize]
 inductive merge_group_gate.IssueAction where

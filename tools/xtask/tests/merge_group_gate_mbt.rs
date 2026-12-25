@@ -29,12 +29,9 @@ use delivery::{Delivery, DeliveryView, GH_ECHO, GH_FAILS};
 use net::{FinishedRun, Net, NetView};
 
 // (event, docs_only, draft, dispatch_quint, due, ci, check, fast_gates, docs_check, full_check,
-// quint_ran, quint_specs, changes, should_run, full_needed, verify_pr, verify_full,
-// lean_should_run, lean_verify, mg_preflight, mg_tests, shard1, shard2, all_accounted,
-// pr_quint_mbt_mode)
+// itf_mbt_ran, changes, should_run, full_needed, verify_pr, verify_full,
+// lean_should_run, lean_verify, mg_preflight, mg_tests, shard1, shard2, all_accounted)
 type Row = (
-  &'static str,
-  &'static str,
   &'static str,
   &'static str,
   &'static str,
@@ -64,62 +61,62 @@ const SCENARIOS: [Row; 10] = [
   (
     "merge_group", "false", "false", "false", "true",
     "success", "skipped", "success", "skipped", "false",
-    "false", "false", "success", "true", "true", "skipped", "skipped",
-    "true", "success", "success", "success", "success", "success", "true", "on",
+    "false", "success", "true", "true", "skipped", "skipped",
+    "true", "success", "success", "success", "success", "success", "true",
   ),
   (
     "merge_group", "true", "false", "false", "false",
     "success", "skipped", "skipped", "success", "false",
-    "false", "false", "success", "false", "false", "skipped", "skipped",
-    "false", "skipped", "skipped", "skipped", "skipped", "skipped", "false", "on",
+    "false", "success", "false", "false", "skipped", "skipped",
+    "false", "skipped", "skipped", "skipped", "skipped", "skipped", "false",
   ),
   (
     "merge_group", "false", "false", "false", "true",
     "success", "skipped", "success", "skipped", "false",
-    "false", "false", "success", "true", "false", "skipped", "skipped",
-    "false", "skipped", "failure", "success", "success", "success", "true", "on",
+    "false", "success", "true", "false", "skipped", "skipped",
+    "false", "skipped", "failure", "success", "success", "success", "true",
   ),
   (
     "merge_group", "false", "false", "false", "true",
     "success", "skipped", "success", "skipped", "false",
-    "false", "false", "success", "true", "true", "failure", "skipped",
-    "false", "skipped", "success", "success", "success", "success", "true", "on",
+    "false", "success", "true", "true", "failure", "skipped",
+    "false", "skipped", "success", "success", "success", "success", "true",
   ),
   (
     "pull_request", "false", "false", "false", "true",
     "success", "success", "success", "skipped", "true",
-    "true", "true", "success", "true", "true", "success", "success",
-    "true", "success", "skipped", "skipped", "success", "success", "true", "on",
+    "true", "success", "true", "true", "success", "success",
+    "true", "success", "skipped", "skipped", "success", "success", "true",
   ),
   (
     "pull_request", "false", "false", "false", "true",
     "success", "success", "success", "skipped", "true",
-    "false", "false", "success", "true", "true", "skipped", "skipped",
-    "true", "skipped", "skipped", "skipped", "success", "skipped", "false", "on",
+    "false", "success", "true", "true", "skipped", "skipped",
+    "true", "skipped", "skipped", "skipped", "success", "skipped", "false",
   ),
   (
     "pull_request", "false", "true", "false", "true",
     "success", "skipped", "success", "skipped", "false",
-    "false", "false", "success", "true", "true", "skipped", "skipped",
-    "true", "skipped", "skipped", "skipped", "skipped", "skipped", "false", "on",
+    "false", "success", "true", "true", "skipped", "skipped",
+    "true", "skipped", "skipped", "skipped", "skipped", "skipped", "false",
   ),
   (
     "push_main", "false", "false", "false", "true",
     "success", "success", "success", "skipped", "true",
-    "true", "true", "success", "true", "true", "skipped", "skipped",
-    "true", "success", "skipped", "skipped", "success", "success", "true", "on",
+    "false", "success", "true", "true", "skipped", "skipped",
+    "true", "success", "skipped", "skipped", "success", "success", "true",
   ),
   (
     "schedule", "false", "false", "false", "true",
     "skipped", "skipped", "skipped", "skipped", "false",
-    "false", "false", "skipped", "false", "false", "skipped", "skipped",
-    "false", "skipped", "skipped", "skipped", "success", "success", "true", "on",
+    "false", "skipped", "false", "false", "skipped", "skipped",
+    "false", "skipped", "skipped", "skipped", "success", "success", "true",
   ),
   (
     "workflow_dispatch", "false", "false", "true", "false",
     "success", "skipped", "skipped", "skipped", "false",
-    "true", "true", "skipped", "false", "false", "skipped", "skipped",
-    "false", "skipped", "skipped", "skipped", "skipped", "skipped", "false", "on",
+    "false", "skipped", "false", "false", "skipped", "skipped",
+    "false", "skipped", "skipped", "skipped", "skipped", "skipped", "false",
   ),
 ];
 
@@ -358,6 +355,7 @@ struct View {
   last_event: String,
   last_report: bool,
   last_ci_quint_runs: bool,
+  last_ci_itf_mbt_runs: bool,
   last_qv_runs: bool,
   last_schedule_full: bool,
   last_tests_run: bool,
@@ -403,6 +401,7 @@ impl Replay {
       last_event: "merge_group".to_owned(),
       last_report: false,
       last_ci_quint_runs: false,
+      last_ci_itf_mbt_runs: false,
       last_qv_runs: false,
       last_schedule_full: false,
       last_tests_run: false,
@@ -438,8 +437,8 @@ impl Replay {
     let s = &SCENARIOS[pick::<usize>(step, "idx")];
     let or = |name: &str, broken: &'static str, real: &'static str| if fault == name { broken } else { real };
     let ev = or("force_pr_event", "pull_request", or("force_mg_event", "merge_group", s.0));
-    let preflight = or("skip_mg_preflight", "skipped", or("ignore_mg_preflight", "success", s.19));
-    let tests = or("skip_mg_tests", "skipped", s.20);
+    let preflight = or("skip_mg_preflight", "skipped", or("ignore_mg_preflight", "success", s.18));
+    let tests = or("skip_mg_tests", "skipped", s.19);
     let last_report = reports(&self.metadata(step, s.0, fault));
     self.delivery.advance(self.index);
     let failed: BTreeSet<String> = pick(step, "failed");
@@ -454,11 +453,12 @@ impl Replay {
     View {
       last_event: s.0.to_owned(),
       last_report,
-      last_ci_quint_runs: domain(&["ci-quint", ev, s.1, s.2, s.3, s.24]),
+      last_ci_quint_runs: domain(&["ci-quint", ev, s.1, s.2, s.3]),
+      last_ci_itf_mbt_runs: domain(&["ci-itf-mbt", ev, s.1, s.2]),
       last_qv_runs: domain(&["quint-verify", ev, s.4, s.2]),
       last_schedule_full: domain(&["quint-schedule", ev]),
       last_tests_run: domain(&["tests-run", ev, or("tests_wait", "true", s.1)]),
-      last_shards_complete: domain(&["shards-complete", s.21, or("skip_shard2", "skipped", s.22), s.23]),
+      last_shards_complete: domain(&["shards-complete", s.20, or("skip_shard2", "skipped", s.21), s.22]),
       last_fraktor_gate: gate(&[
         "fraktor-gate",
         ev,
@@ -470,8 +470,6 @@ impl Replay {
         s.8,
         s.9,
         or("skip_pr_quint", "false", s.10),
-        s.11,
-        s.24,
         preflight,
         tests,
       ]),
@@ -479,13 +477,13 @@ impl Replay {
         "quint-gate",
         ev,
         s.2,
+        s.11,
         s.12,
         s.13,
-        s.14,
-        or("skip_pr_verify", "skipped", s.15),
-        s.16,
+        or("skip_pr_verify", "skipped", s.14),
+        s.15,
       ]),
-      last_lean_gate: gate(&["lean-gate", ev, s.2, s.12, s.17, s.18]),
+      last_lean_gate: gate(&["lean-gate", ev, s.2, s.11, s.16, s.17]),
       last_downstream_record: domain(&["downstream", "quint_result_record", ev]),
       last_downstream_net: domain(&["downstream", "quint_net", or("drop_dispatch", "pull_request", ev)]),
       last_downstream_readiness: domain(&["downstream", "pr_readiness", ev]),
@@ -635,12 +633,12 @@ fn rejects_merge_group_gate_mutants() {
   assert_eq!(run_cli(&["merge-group-gate", "audit-workflows", dir.to_str().unwrap()]), "ok");
   let main_pr = wf.join("main-pr-ci.yml");
   let orig = fs::read_to_string(&main_pr).unwrap();
-  fs::write(&main_pr, orig.replace("if [[ \"$QUINT_RAN\" != true ]]; then", "if false; then")).unwrap();
+  fs::write(&main_pr, orig.replace("if [[ \"$ITF_MBT_RAN\" != true ]]; then", "if false; then")).unwrap();
   let audit = cli().args(["merge-group-gate", "audit-workflows", dir.to_str().unwrap()]).output().unwrap();
   assert_eq!(
     (audit.status.code(), String::from_utf8_lossy(&audit.stderr).lines().next()),
-    (Some(1), Some("workflow contract mismatch (main-pr-ci.yml): missing `if [[ \"$QUINT_RAN\" != true ]]; then`")),
-    "the audit must reject the mutant for the removed QUINT_RAN guard"
+    (Some(1), Some("workflow contract mismatch (main-pr-ci.yml): missing `if [[ \"$ITF_MBT_RAN\" != true ]]; then`")),
+    "the audit must reject the mutant for the removed ITF_MBT_RAN guard"
   );
   fs::remove_dir_all(&dir).unwrap();
 }
@@ -1016,8 +1014,6 @@ fn merge_group_gate_script_requires_every_parallel_job() {
           "skipped",
           "false",
           "false",
-          "false",
-          "on",
           preflight,
           tests,
         ]);
@@ -1046,8 +1042,6 @@ fn merge_group_gate_script_ignores_draft() {
       "skipped",
       "false",
       "false",
-      "false",
-      "on",
       "skipped",
       "skipped",
     ]),
@@ -1105,10 +1099,11 @@ fn run_fraktor_gate_script(script: &str, envs: &[(&str, &str)]) -> (Option<i32>,
 }
 
 #[test]
-fn pr_quint_mbt_toggle_script_and_domain_enforce_fail_closed_and_event_scoping() {
+fn pr_itf_mbt_cutover_script_and_domain_enforce_fail_closed_and_event_scoping() {
   let fraktor = extract_gate_script("main-pr-ci.yml", "Require CI success");
-  fn base_pr<'a>(mode: Option<&'a str>, quint_ran: &'a str, quint_specs: &'a str) -> Vec<(&'static str, &'a str)> {
-    let mut envs = vec![
+  assert!(!fraktor.contains("PR_CI_QUINT_MBT_MODE"), "legacy PR_CI_QUINT_MBT_MODE must be removed");
+  fn base_pr<'a>(itf_mbt_ran: &'a str) -> Vec<(&'static str, &'a str)> {
+    vec![
       ("EVENT", "pull_request"),
       ("DRAFT", "false"),
       ("ATTEMPT", "1"),
@@ -1118,22 +1113,12 @@ fn pr_quint_mbt_toggle_script_and_domain_enforce_fail_closed_and_event_scoping()
       ("FAST_GATES_RESULT", "success"),
       ("DOCS_CHECK_RESULT", ""),
       ("FULL_CHECK", "true"),
-      ("QUINT_SPECS", quint_specs),
-      ("QUINT_RAN", quint_ran),
-    ];
-    if let Some(m) = mode {
-      envs.push(("PR_CI_QUINT_MBT_MODE", m));
-    }
-    envs
+      ("ITF_MBT_RAN", itf_mbt_ran),
+    ]
   }
 
-  // Positive control: exact 'off' on pull_request relaxes ONLY QUINT_RAN and emits ::warning::.
-  let (code, stdout, stderr) = run_fraktor_gate_script(&fraktor, &base_pr(Some("off"), "", "false"));
-  assert_eq!(code, Some(0), "off on pull_request with QUINT_RAN='' must pass; stderr={stderr}");
-  assert!(
-    stdout.contains("::warning::PR_CI_QUINT_MBT_MODE=off:"),
-    "off on pull_request must emit a visible ::warning::; stdout={stdout}"
-  );
+  let (code, _, stderr) = run_fraktor_gate_script(&fraktor, &base_pr("true"));
+  assert_eq!(code, Some(0), "Ready PR with ITF_MBT_RAN=true must pass; stderr={stderr}");
   assert_eq!(
     run_cli(&[
       "merge-group-gate",
@@ -1146,33 +1131,30 @@ fn pr_quint_mbt_toggle_script_and_domain_enforce_fail_closed_and_event_scoping()
       "success",
       "skipped",
       "true",
-      "false",
       "true",
-      "off",
       "skipped",
       "skipped",
     ]),
     "pass"
   );
-  assert_eq!(run_cli(&["merge-group-gate", "ci-quint", "pull_request", "false", "false", "false", "off"]), "false");
+  assert_eq!(run_cli(&["merge-group-gate", "ci-itf-mbt", "pull_request", "false", "false"]), "true");
+  assert_eq!(run_cli(&["merge-group-gate", "ci-quint", "pull_request", "false", "false", "false"]), "false");
 
-  // Negative controls: 'off' on pull_request MUST still enforce CI_RESULT, CHECK_RESULT,
-  // FAST_GATES_RESULT, FULL_CHECK, and QUINT_SPECS.
-  for (key, bad, domain_ci, domain_chk, domain_fg, domain_fc, domain_qs) in [
+  for (key, bad, domain_ci, domain_chk, domain_fg, domain_fc, domain_imr) in [
     ("CI_RESULT", "failure", "failure", "success", "success", "true", "true"),
     ("CHECK_RESULT", "failure", "success", "failure", "success", "true", "true"),
     ("CHECK_RESULT", "skipped", "success", "skipped", "success", "true", "true"),
     ("FAST_GATES_RESULT", "failure", "success", "success", "failure", "true", "true"),
     ("FAST_GATES_RESULT", "skipped", "success", "success", "skipped", "true", "true"),
     ("FULL_CHECK", "false", "success", "success", "success", "false", "true"),
-    ("QUINT_SPECS", "", "success", "success", "success", "true", "false"),
-    ("QUINT_SPECS", "true", "success", "success", "success", "true", "false"),
+    ("ITF_MBT_RAN", "", "success", "success", "success", "true", "false"),
+    ("ITF_MBT_RAN", "false", "success", "success", "success", "true", "false"),
   ] {
-    let mut envs = base_pr(Some("off"), "", "false");
+    let mut envs = base_pr("true");
     envs.retain(|(k, _)| *k != key);
     envs.push((key, bad));
     let (code, _, _) = run_fraktor_gate_script(&fraktor, &envs);
-    assert_eq!(code, Some(1), "off on pull_request must still reject {key}={bad:?}");
+    assert_eq!(code, Some(1), "pull_request gate must reject {key}={bad:?}");
     assert_eq!(
       run_cli(&[
         "merge-group-gate",
@@ -1185,59 +1167,23 @@ fn pr_quint_mbt_toggle_script_and_domain_enforce_fail_closed_and_event_scoping()
         domain_fg,
         "skipped",
         domain_fc,
-        "false",
-        domain_qs,
-        "off",
+        domain_imr,
         "skipped",
         "skipped",
       ]),
       "fail",
-      "domain must reject {key}={bad:?} under off"
+      "domain must reject {key}={bad:?}"
     );
   }
 
-  // Fail-closed: unset, empty, 'on', and invalid/typo values MUST require QUINT_RAN=true.
-  for mode in [None, Some(""), Some("on"), Some("OFF"), Some("Off"), Some("false"), Some("0"), Some(" off")] {
-    let raw = mode.unwrap_or("");
-    assert_eq!(
-      run_cli(&["merge-group-gate", "ci-quint", "pull_request", "false", "false", "false", raw]),
-      "true",
-      "mode={mode:?} must run ci-quint"
-    );
-    assert_eq!(
-      run_cli(&[
-        "merge-group-gate",
-        "fraktor-gate",
-        "pull_request",
-        "false",
-        "false",
-        "success",
-        "success",
-        "success",
-        "skipped",
-        "true",
-        "false",
-        "true",
-        raw,
-        "skipped",
-        "skipped",
-      ]),
-      "fail",
-      "mode={mode:?} must fail closed when quint_ran=false"
-    );
-    let (code, _, stderr) = run_fraktor_gate_script(&fraktor, &base_pr(mode, "", "false"));
-    assert_eq!(code, Some(1), "mode={mode:?} must reject QUINT_RAN=''");
-    assert!(stderr.contains("The quint job must run through its last step"), "mode={mode:?}: {stderr}");
-    let (ok_code, ok_stdout, ok_stderr) = run_fraktor_gate_script(&fraktor, &base_pr(mode, "true", "false"));
-    assert_eq!(ok_code, Some(0), "mode={mode:?} with QUINT_RAN=true must pass; stderr={ok_stderr}");
-    assert!(!ok_stdout.contains("::warning::"), "mode={mode:?} must not emit suspension warning");
-  }
-
-  // Strict event scoping: 'off' never affects schedule, workflow_dispatch, push_main, or merge_group.
-  assert_eq!(run_cli(&["merge-group-gate", "ci-quint", "schedule", "false", "false", "false", "off"]), "true");
-  assert_eq!(run_cli(&["merge-group-gate", "ci-quint", "workflow_dispatch", "false", "false", "true", "off"]), "true");
-  assert_eq!(run_cli(&["merge-group-gate", "ci-quint", "push_main", "false", "false", "false", "off"]), "false");
-  assert_eq!(run_cli(&["merge-group-gate", "ci-quint", "merge_group", "false", "false", "false", "off"]), "false");
+  // Strict event scoping: schedule and workflow_dispatch run live quint and skip itf-mbt.
+  assert_eq!(run_cli(&["merge-group-gate", "ci-quint", "schedule", "false", "false", "false"]), "true");
+  assert_eq!(run_cli(&["merge-group-gate", "ci-quint", "workflow_dispatch", "false", "false", "true"]), "true");
+  assert_eq!(run_cli(&["merge-group-gate", "ci-quint", "push_main", "false", "false", "false"]), "false");
+  assert_eq!(run_cli(&["merge-group-gate", "ci-quint", "merge_group", "false", "false", "false"]), "false");
+  assert_eq!(run_cli(&["merge-group-gate", "ci-itf-mbt", "schedule", "false", "false"]), "false");
+  assert_eq!(run_cli(&["merge-group-gate", "ci-itf-mbt", "workflow_dispatch", "false", "false"]), "false");
+  assert_eq!(run_cli(&["merge-group-gate", "ci-itf-mbt", "merge_group", "false", "false"]), "false");
   for (event, domain_ev) in [("schedule", "schedule"), ("workflow_dispatch", "workflow_dispatch"), ("push", "push_main")]
   {
     let (code, _, stderr) = run_fraktor_gate_script(&fraktor, &[
@@ -1249,11 +1195,9 @@ fn pr_quint_mbt_toggle_script_and_domain_enforce_fail_closed_and_event_scoping()
       ("CHECK_RESULT", "success"),
       ("FAST_GATES_RESULT", "success"),
       ("FULL_CHECK", "true"),
-      ("QUINT_SPECS", "false"),
-      ("QUINT_RAN", ""),
-      ("PR_CI_QUINT_MBT_MODE", "off"),
+      ("ITF_MBT_RAN", "true"),
     ]);
-    assert_eq!(code, Some(1), "{event} must fail Fraktor CI Gate even when PR_CI_QUINT_MBT_MODE=off");
+    assert_eq!(code, Some(1), "{event} must fail Fraktor CI Gate");
     assert!(stderr.contains("Unexpected event for Fraktor CI Gate"), "{event}: {stderr}");
     assert_eq!(
       run_cli(&[
@@ -1267,9 +1211,7 @@ fn pr_quint_mbt_toggle_script_and_domain_enforce_fail_closed_and_event_scoping()
         "success",
         "skipped",
         "true",
-        "false",
         "true",
-        "off",
         "skipped",
         "skipped",
       ]),

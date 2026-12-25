@@ -16,7 +16,7 @@ use workflows_domain::{
   accepts_workflow, action_allowed, base_syn_fault,
   contract::{
     pinned_files, CARGO_MUTANTS_FILE, CARGO_MUTANTS_WORKFLOW, CI_SUCCESS_TAG_JOB, DRAFT_READINESS, DRAFT_ROUTES,
-    LEAN_PROOF_GROUP, LEAN_RUN_GROUP, QUINT_IF, QUINT_PARTS_IF, QUINT_VERIFY_HOURLY_STEPS,
+    ITF_MBT_IF, LEAN_PROOF_GROUP, LEAN_RUN_GROUP, QUINT_IF, QUINT_PARTS_IF, QUINT_VERIFY_HOURLY_STEPS,
     QUINT_VERIFY_SCHEDULE, READY_IF, READY_JOBS, SELECTOR_TIMEOUT_MINUTES,
   },
   lean_queue_fault, main_cadence_fault, main_push_fault, runs_both_modes, short_checks_complete, should_run_workflows,
@@ -288,6 +288,7 @@ fn layout(ci: &Value, kind: Layout) -> bool {
     && outputs["merge-group-tests-result"]["value"] == structural::MERGE_GROUP_TESTS_RESULT
     && outputs["quint-ran"]["value"] == "${{ jobs.quint.outputs.ran }}"
     && outputs["quint-specs"]["value"] == "${{ jobs.quint-parts.outputs.specs }}"
+    && outputs["itf-mbt-ran"]["value"] == "${{ jobs.itf-mbt.outputs.ran }}"
     && outputs["docs-only"]["value"] == "${{ jobs.pr-ci-jobs.outputs.docs-only }}"
     && outputs["docs-check-result"]["value"] == "${{ jobs.docs-check.outputs.last-step-result }}"
 }
@@ -565,10 +566,20 @@ fn main_cadence(ci: &Value) -> Check {
   }
 }
 
-// The mbt part of quint runs on every Ready pull request and gates merging; the hourly run on main
-// runs every part.
+// itf-mbt runs cached ITF MBT replay on every Ready pull request and gates merging; the hourly run
+// on main and workflow_dispatch run every quint part with FRAKTOR_MBT_MODE=live (#2879).
 fn quint_cadence(ci: &Value) -> Check {
   let jobs = &ci["jobs"];
+  if jobs["itf-mbt"]["if"] != ITF_MBT_IF
+    || jobs["itf-mbt"]["needs"] != json!(["pr-ci-jobs"])
+    || !quint_job::itf_mbt_job_structural(&jobs["itf-mbt"])
+  {
+    return Err(
+      "ci.yml: itf-mbt must run cached ITF MBT replay on every Ready pull request with zero Node.js/quint setup, \
+       1:1 itf-cache verify, full replay-pool --all, and trace evidence verification (ITF_MBT_IF, itf_mbt_job_structural)"
+        .into(),
+    );
+  }
   if jobs["quint-parts"]["if"] != QUINT_PARTS_IF
     || !quint_job::quint_parts_structural(&jobs["quint-parts"])
     || jobs["quint"]["if"] != QUINT_IF
@@ -576,7 +587,7 @@ fn quint_cadence(ci: &Value) -> Check {
     || !quint_job::quint_job_structural(&jobs["quint"])
   {
     return Err(
-      "ci.yml: quint-parts and quint must run on every Ready pull request and in the hourly run on main, and \
+      "ci.yml: quint-parts and quint must run live quint-connect MBT on schedule and workflow_dispatch only, and \
                 may not continue on error (QUINT_PARTS_IF, QUINT_IF, quint_job_structural)"
         .into(),
     );

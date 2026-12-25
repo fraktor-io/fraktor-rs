@@ -25,6 +25,7 @@ pub const ROUTED: &[(&str, &str, Job)] = &[
   ("ci.yml", "check-lints", Job::Heavy),
   ("ci.yml", "check-tools", Job::Heavy),
   ("ci.yml", "check", Job::Gate),
+  ("ci.yml", "itf-mbt", Job::Heavy),
   ("ci.yml", "quint", Job::Quint),
   ("ci.yml", "no-std-reentry", Job::Heavy),
   ("ci.yml", "kernel-no-std", Job::Heavy),
@@ -125,6 +126,7 @@ pub const LOCAL: &[&str] = &["check", "fast-gates", "docs-check", "no-std-reentr
 pub const CI_ONLY: &[&str] = &[
   "pr-ci-jobs",
   "schedule-gate",
+  "itf-mbt",
   "quint-parts",
   "quint",
   "windows",
@@ -413,18 +415,21 @@ pub fn pinned_files() -> impl Iterator<Item = &'static str> {
     .chain(READY_JOBS.iter().map(|job| job.file))
     .chain(DRAFT_ROUTES.iter().map(|(file, _)| *file))
 }
-/// ci.yml's quint-parts and quint run on every Ready pull request, where scripts/ci_quint_parts.py
-/// picks only the mbt part and Fraktor CI Gate requires quint-specs=false, and in the hourly run on
-/// main, which runs every part (owner decision of 2026-12-19).
-pub const QUINT_PARTS_IF: &str = "${{ !cancelled() && github.event_name != 'merge_group' && (github.event_name != \
+/// ci.yml's itf-mbt runs cached ITF MBT replay on every Ready non-docs pull request (#2879).
+pub const ITF_MBT_IF: &str = "${{ !cancelled() && github.event_name == 'pull_request' && \
+                              needs.pr-ci-jobs.outputs.docs-only != 'true' && \
+                              !github.event.pull_request.draft }}";
+/// ci.yml's quint-parts and quint run live quint-connect MBT and spec/fixture/mutant checks on
+/// schedule and workflow_dispatch (never on pull_request or merge_group, #2879).
+pub const QUINT_PARTS_IF: &str = "${{ !cancelled() && github.event_name != 'pull_request' && \
+                                  github.event_name != 'merge_group' && (github.event_name != \
                                   'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'quint') && \
                                   needs.pr-ci-jobs.outputs.docs-only != 'true' && (github.event_name != 'schedule' || \
                                   github.event.schedule == '17 3 * * *' || (needs.schedule-gate.result == 'success' && \
-                                  needs.schedule-gate.outputs.defer != 'true')) && !(github.event_name == \
-                                  'pull_request' && github.event.pull_request.draft) }}";
-pub const QUINT_IF: &str = "${{ !cancelled() && github.event_name != 'merge_group' && needs.quint-parts.result == \
-                            'success' && !(github.event_name == 'pull_request' && vars.PR_CI_QUINT_MBT_MODE == 'off' \
-                            && needs.quint-parts.outputs.skip-mbt == 'true') && (github.event_name != \
+                                  needs.schedule-gate.outputs.defer != 'true')) }}";
+pub const QUINT_IF: &str = "${{ !cancelled() && github.event_name != 'pull_request' && \
+                            github.event_name != 'merge_group' && needs.quint-parts.result == \
+                            'success' && (github.event_name != \
                             'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'quint') }}";
 /// Quint Verify's weekly Full cron, aligned to :37 so every gap in its cron union is 180 minutes
 /// (#2189).

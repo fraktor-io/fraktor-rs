@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 use check_domain::merge_group_gate::{
-  ci_quint_runs, downstream_workflow_run_triggered, fraktor_ci_gate, lean_verify_gate, merge_group_tests_run,
-  nextest_shards_complete, quint_verify_full_schedule_runs, quint_verify_gate, quint_verify_pr_runs,
-  DownstreamWorkflow, FraktorGateInput, GateVerdict, JobOutcome, LeanVerifyGateInput, PrQuintMbtMode,
+  ci_itf_mbt_runs, ci_quint_runs, downstream_workflow_run_triggered, fraktor_ci_gate, lean_verify_gate,
+  merge_group_tests_run, nextest_shards_complete, quint_verify_full_schedule_runs, quint_verify_gate,
+  quint_verify_pr_runs, DownstreamWorkflow, FraktorGateInput, GateVerdict, JobOutcome, LeanVerifyGateInput,
   QuintVerifyGateInput, TriggerEvent,
 };
 use std::{fs, path::Path};
@@ -36,14 +36,6 @@ pub(super) fn parse_outcome(raw: &str) -> Result<JobOutcome, String> {
   }
 }
 
-fn parse_pr_quint_mbt_mode(raw: &str) -> PrQuintMbtMode {
-  if raw == "off" {
-    PrQuintMbtMode::Off
-  } else {
-    PrQuintMbtMode::On
-  }
-}
-
 fn parse_downstream(raw: &str) -> Result<DownstreamWorkflow, String> {
   match raw {
     | "quint_result_record" => Ok(DownstreamWorkflow::QuintResultRecord),
@@ -74,18 +66,21 @@ fn check_wf(root: &Path, name: &str, needles: &[&str]) -> Result<(), String> {
 
 fn audit_workflows(root: &Path) -> Result<(), String> {
   check_wf(root, "ci.yml", &[
-    "if: ${{ !cancelled() && github.event_name != 'merge_group' && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'quint') && needs.pr-ci-jobs.outputs.docs-only != 'true' && (github.event_name != 'schedule' || github.event.schedule == '17 3 * * *' || (needs.schedule-gate.result == 'success' && needs.schedule-gate.outputs.defer != 'true')) && !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}",
-    "if: ${{ !cancelled() && github.event_name != 'merge_group' && needs.quint-parts.result == 'success' && !(github.event_name == 'pull_request' && vars.PR_CI_QUINT_MBT_MODE == 'off' && needs.quint-parts.outputs.skip-mbt == 'true') && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'quint') }}",
+    "if: ${{ !cancelled() && github.event_name == 'pull_request' && needs.pr-ci-jobs.outputs.docs-only != 'true' && !github.event.pull_request.draft }}",
+    "FRAKTOR_MBT_MODE: cache",
+    "FRAKTOR_MBT_MODE: live",
+    "itf-cache verify --require-full-coverage",
+    "if: ${{ !cancelled() && github.event_name != 'pull_request' && github.event_name != 'merge_group' && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'quint') && needs.pr-ci-jobs.outputs.docs-only != 'true' && (github.event_name != 'schedule' || github.event.schedule == '17 3 * * *' || (needs.schedule-gate.result == 'success' && needs.schedule-gate.outputs.defer != 'true')) }}",
+    "if: ${{ !cancelled() && github.event_name != 'pull_request' && github.event_name != 'merge_group' && needs.quint-parts.result == 'success' && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'quint') }}",
   ])?;
   check_wf(root, "main-pr-ci.yml", &[
     "name: Fraktor CI Gate",
-    "PR_CI_QUINT_MBT_MODE: ${{ vars.PR_CI_QUINT_MBT_MODE }}",
+    "ITF_MBT_RAN: ${{ needs.ci.outputs.itf-mbt-ran }}",
     "PR_CI_HOSTED_PLATFORM_CHECKS_MODE: ${{ vars.PR_CI_HOSTED_PLATFORM_CHECKS_MODE }}",
     "if [[ \"$EVENT\" == merge_group ]]; then",
-    "if [[ \"$EVENT\" == pull_request && \"$PR_CI_QUINT_MBT_MODE\" == off ]]; then",
     "if [[ \"$EVENT\" == pull_request && \"$PR_CI_HOSTED_PLATFORM_CHECKS_MODE\" == off ]]; then",
     "::warning::",
-    "if [[ \"$QUINT_RAN\" != true ]]; then",
+    "if [[ \"$ITF_MBT_RAN\" != true ]]; then",
   ])?;
   check_wf(
     root,
@@ -116,9 +111,11 @@ pub fn execute(args: &[String]) -> Result<(), String> {
       audit_workflows(Path::new(root))?;
       "ok".to_string()
     },
-    | ["merge-group-gate", "ci-quint", e, d, dr, disp, mode] => {
-      ci_quint_runs(parse_event(e)?, parse_bool(d)?, parse_bool(dr)?, parse_bool(disp)?, parse_pr_quint_mbt_mode(mode))
-        .to_string()
+    | ["merge-group-gate", "ci-quint", e, d, dr, disp] => {
+      ci_quint_runs(parse_event(e)?, parse_bool(d)?, parse_bool(dr)?, parse_bool(disp)?).to_string()
+    },
+    | ["merge-group-gate", "ci-itf-mbt", e, d, dr] => {
+      ci_itf_mbt_runs(parse_event(e)?, parse_bool(d)?, parse_bool(dr)?).to_string()
     },
     | ["merge-group-gate", "quint-verify", e, due, dr] => {
       quint_verify_pr_runs(parse_event(e)?, parse_bool(due)?, parse_bool(dr)?).to_string()
@@ -131,7 +128,7 @@ pub fn execute(args: &[String]) -> Result<(), String> {
     | ["merge-group-gate", "shards-complete", s1, s2, all_ok] => {
       nextest_shards_complete(parse_outcome(s1)?, parse_outcome(s2)?, parse_bool(all_ok)?).to_string()
     },
-    | ["merge-group-gate", "fraktor-gate", e, d, dr, ci, chk, fg, dc, fc, qr, qs, mode, mgp, mgt] => {
+    | ["merge-group-gate", "fraktor-gate", e, d, dr, ci, chk, fg, dc, fc, imr, mgp, mgt] => {
       verdict_str(fraktor_ci_gate(FraktorGateInput {
         event:                        parse_event(e)?,
         docs_only:                    parse_bool(d)?,
@@ -141,9 +138,7 @@ pub fn execute(args: &[String]) -> Result<(), String> {
         fast_gates_result:            parse_outcome(fg)?,
         docs_check_result:            parse_outcome(dc)?,
         full_check:                   parse_bool(fc)?,
-        quint_ran:                    parse_bool(qr)?,
-        quint_specs_valid:            parse_bool(qs)?,
-        pr_quint_mbt_mode:            parse_pr_quint_mbt_mode(mode),
+        itf_mbt_ran:                  parse_bool(imr)?,
         merge_group_preflight_result: parse_outcome(mgp)?,
         merge_group_tests_result:     parse_outcome(mgt)?,
       }))

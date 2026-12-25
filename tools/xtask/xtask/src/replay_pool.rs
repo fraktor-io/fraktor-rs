@@ -37,10 +37,12 @@ impl From<String> for Failure {
 }
 
 pub fn execute(args: &[String]) -> ExitCode {
-  let done = match args {
-    | [] => run(),
-    | [flag] if flag == "--check-selection" => check_selection(),
-    | _ => Err(Failure::from("usage: xtask replay-pool [--check-selection]".to_owned())),
+  let done = match args.iter().map(String::as_str).collect::<Vec<_>>().as_slice() {
+    | [] => run(false),
+    | ["--all"] => run(true),
+    | ["--check-selection"] => check_selection(false),
+    | ["--all", "--check-selection"] | ["--check-selection", "--all"] => check_selection(true),
+    | _ => Err(Failure::from("usage: xtask replay-pool [--all] [--check-selection]".to_owned())),
   };
   done.unwrap_or_else(|failure| {
     eprintln!("::error::replay-pool: {}", failure.message);
@@ -48,12 +50,12 @@ pub fn execute(args: &[String]) -> ExitCode {
   })
 }
 
-fn run() -> Result<ExitCode, Failure> {
-  let shard = shard_from(&variable("QUINT_SHARD"), &variable("QUINT_SHARDS"))?;
+fn run(all: bool) -> Result<ExitCode, Failure> {
+  let shard = if all { None } else { Some(shard_from(&variable("QUINT_SHARD"), &variable("QUINT_SHARDS"))?) };
   let root = env::current_dir().map_err(|error| format!("read the current directory: {error}"))?;
   let lists = lists_directory()?;
   let mut tests = Vec::new();
-  for (index, suite) in SUITES.iter().enumerate().filter(|(_, suite)| suite.runs_on(shard)) {
+  for (index, suite) in SUITES.iter().enumerate().filter(|(_, suite)| shard.is_none_or(|s| suite.runs_on(s))) {
     println!("::group::{}", suite.command().join(" "));
     let started = Instant::now();
     let listed = listing::build_and_list(suite, &root, shard);
@@ -71,12 +73,15 @@ fn run() -> Result<ExitCode, Failure> {
   Ok(ExitCode::from(pool::run(&tests, pool::processors())))
 }
 
-fn check_selection() -> Result<ExitCode, Failure> {
-  let shard = shard_from(&variable("QUINT_SHARD"), &variable("QUINT_SHARDS"))?;
+fn check_selection(all: bool) -> Result<ExitCode, Failure> {
   let mut command = Command::new("python3");
-  command.args(["scripts/mbt_test_selection.py", "--job", JOB, "check", "--shard", &format!("{shard}/{SHARDS}")]);
-  for (package, owner) in unit_owners() {
-    command.arg("--unit-owner").arg(format!("{package}={owner}"));
+  command.args(["scripts/mbt_test_selection.py", "--job", JOB, "check"]);
+  if !all {
+    let shard = shard_from(&variable("QUINT_SHARD"), &variable("QUINT_SHARDS"))?;
+    command.args(["--shard", &format!("{shard}/{SHARDS}")]);
+    for (package, owner) in unit_owners() {
+      command.arg("--unit-owner").arg(format!("{package}={owner}"));
+    }
   }
   let status = command.status().map_err(|error| format!("start the selection check: {error}"))?;
   Ok(ExitCode::from(pool::exit_code(status)))

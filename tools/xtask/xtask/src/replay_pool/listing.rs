@@ -55,7 +55,7 @@ pub(super) fn tests_of_shard(pool: &[String], shard: usize) -> Vec<String> {
   pool.iter().skip(shard - 1).step_by(SHARDS).cloned().collect()
 }
 
-pub(super) fn build_and_list(suite: &Suite, root: &Path, shard: usize) -> Result<Vec<Binary>, Failure> {
+pub(super) fn build_and_list(suite: &Suite, root: &Path, shard: Option<usize>) -> Result<Vec<Binary>, Failure> {
   let mut build = Command::new("cargo");
   build.arg("test").args(suite.args).args(suite.filter);
   // Cargo prints the compiler's messages itself, and only the artifacts go to our pipe.
@@ -78,7 +78,7 @@ pub(super) fn build_and_list(suite: &Suite, root: &Path, shard: usize) -> Result
   Ok(binaries)
 }
 
-fn list(suite: &Suite, message: &Value, executable: &str, root: &Path, shard: usize) -> Result<Binary, String> {
+fn list(suite: &Suite, message: &Value, executable: &str, root: &Path, shard: Option<usize>) -> Result<Binary, String> {
   let manifest = PathBuf::from(message["manifest_path"].as_str().ok_or("an artifact of cargo names no manifest")?);
   let directory = manifest.parent().ok_or("a manifest has no directory")?.to_owned();
   let target = message["target"]["name"].as_str().ok_or("an artifact of cargo names no target")?.to_owned();
@@ -86,7 +86,7 @@ fn list(suite: &Suite, message: &Value, executable: &str, root: &Path, shard: us
   let ignored = names(&["--ignored"])?;
   let filtered = names(suite.filter.as_slice())?;
   let selected: Vec<String> = filtered.into_iter().filter(|name| ignored.contains(name)).collect();
-  let split = suite.shards == Shards::Each;
+  let split = suite.shards == Shards::Each && shard.is_some();
   Ok(Binary {
     package: package_name(&manifest)?,
     manifest: relative(&manifest, root),
@@ -96,9 +96,12 @@ fn list(suite: &Suite, message: &Value, executable: &str, root: &Path, shard: us
     mode: "ignored",
     compiled: names(&[])?,
     ignored,
-    shard: split.then_some([shard, SHARDS]),
+    shard: shard.filter(|_| split).map(|s| [s, SHARDS]),
     shard_pool: split.then(|| selected.clone()),
-    selected: if split { tests_of_shard(&selected, shard) } else { selected },
+    selected: match shard.filter(|_| split) {
+      | Some(s) => tests_of_shard(&selected, s),
+      | None => selected,
+    },
     executable: executable.into(),
     directory,
   })
@@ -142,13 +145,13 @@ fn relative(manifest: &Path, root: &Path) -> String {
 pub(super) fn write_record(
   path: &Path,
   suite: &Suite,
-  shard: usize,
+  shard: Option<usize>,
   binaries: &[Binary],
   error: Option<&str>,
 ) -> Result<(), String> {
   let mut record =
     json!({ "job": JOB, "step": suite.step, "command": suite.command(), "error": error, "binaries": binaries });
-  if suite.shards == Shards::Each {
+  if let Some(shard) = shard.filter(|_| suite.shards == Shards::Each) {
     record["shard"] = json!([shard, SHARDS]);
     record["unit_owners"] = json!(unit_owners().collect::<BTreeMap<_, _>>());
   }
