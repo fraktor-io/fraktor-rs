@@ -44,7 +44,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::mbt_support_test::{assert_rejects_mutants, pick, replay_mbt, Mutant};
 
-const SPEC: &str = "specs/persistence_state_and_delivery.qnt";
+const SPEC: &str = "specs/interface/persistence_state_and_delivery_contract.qnt";
 
 const PID: &str = "entity-1";
 const PLUGIN_NAME: &str = "durable-state-mem";
@@ -683,7 +683,20 @@ fn step_delivery_action(driver: &mut Driver, step: &Step) {
     | "RestoreDeliverySnapshot" => {
       let snap = driver.del_snap.clone().expect("snapshot must be saved before restore");
       let mut restarted = AtLeastOnceDelivery::new(pick(step, "max"), driver.delivery.policy());
-      restarted.set_delivery_snapshot(snap).unwrap();
+      restarted.set_delivery_snapshot(snap);
+      driver.delivery = restarted;
+      driver.del_last_outcome = "snapshotRestored".into();
+    },
+    | "RestoreRawDeliverySnapshot" => {
+      let snap = DeliverySnapshot {
+        current_delivery_id: pick(step, "lastId"),
+        unconfirmed_deliveries: vec![
+          UnconfirmedDelivery { delivery_id: pick(step, "id0"), destination: "raw-0".into(), message: "m0".into() },
+          UnconfirmedDelivery { delivery_id: pick(step, "id1"), destination: "raw-1".into(), message: "m1".into() },
+        ],
+      };
+      let mut restarted = AtLeastOnceDelivery::new(pick(step, "max"), driver.delivery.policy());
+      restarted.set_delivery_snapshot(snap);
       driver.delivery = restarted;
       driver.del_last_outcome = "snapshotRestored".into();
     },
@@ -730,7 +743,8 @@ fn apply_action(driver: &mut Driver, step: &Step) {
     | "CompleteRecovery"
     | "RestartDelivery"
     | "SaveDeliverySnapshot"
-    | "RestoreDeliverySnapshot" => {
+    | "RestoreDeliverySnapshot"
+    | "RestoreRawDeliverySnapshot" => {
       step_delivery_action(driver, step);
     },
     | other => panic!("unexpected action {other}"),
@@ -759,7 +773,7 @@ impl State<Driver> for Observation {
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn state_and_delivery_replays_all_runs() {
-  let runs: [(&str, usize); 17] = [
+  let runs: [(&str, usize); 19] = [
     ("directLifecycleAndDeleteTest", 9),
     ("registryConflictAndTombstoneTest", 8),
     ("staleUncheckedDeleteReconcilesTest", 7),
@@ -777,6 +791,8 @@ fn state_and_delivery_replays_all_runs() {
     ("deliveryOverdueAgainAtRecoveryEndTest", 7),
     ("deliveryRestartWithoutSnapshotTest", 6),
     ("deliveryLoweredCapTest", 13),
+    ("deliveryRestoreUncheckedSnapshotTest", 6),
+    ("deliveryRestoreDuplicateKeepsLastTest", 4),
   ];
   replay_mbt(SPEC, &runs, new_driver);
 }
@@ -784,7 +800,7 @@ fn state_and_delivery_replays_all_runs() {
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn state_and_delivery_rejects_broken_traces() {
-  let mutants: [Mutant<'_>; 15] = [
+  let mutants: [Mutant<'_>; 16] = [
     Mutant {
       name: "BugLateResultApplied",
       run: "timeoutSettlementAndLateReplyTest",
@@ -942,6 +958,16 @@ fn state_and_delivery_rejects_broken_traces() {
       edits: &[("val atCap = delUnconfirmedCount >= delMax", "val atCap = delUnconfirmedCount >= DEL_MAX_UNCONFIRMED")],
       violates: ("deliveryWindowInvariant", "deliverMsg"),
       diverges: "deliveryLoweredCapTest step 10 DeliverMsg.delDeliveredId: expected 3, got 0",
+    },
+    Mutant {
+      name: "BugDeliverIncrementsOnReplace",
+      run: "deliveryRestoreUncheckedSnapshotTest",
+      edits: &[(
+        "delUnconfirmedCount' = if (atCap or replaces) delUnconfirmedCount else delUnconfirmedCount + 1,",
+        "delUnconfirmedCount' = if (atCap) delUnconfirmedCount else delUnconfirmedCount + 1,",
+      )],
+      violates: ("deliveryWindowInvariant", "deliverMsg"),
+      diverges: "deliveryRestoreUncheckedSnapshotTest step 3 DeliverMsg.delUnconfirmedCount: expected 3, got 2",
     },
   ];
   assert_rejects_mutants(SPEC, &mutants, new_driver);
@@ -1464,35 +1490,39 @@ fn at_least_once_delivery_validates_snapshots_and_preserves_continuity() {
   );
   assert!(format!("{}", DeliveryError::MaxUnconfirmedExceeded { max_unconfirmed: 2 }).contains("2"));
   assert!(!format!("{}", DeliveryError::DeliveryIdExhausted).is_empty());
-  assert!(!format!("{}", DeliveryError::InvalidSnapshot).is_empty());
 
   assert!(sender.confirm_delivery(1));
   assert!(!sender.confirm_delivery(1));
 
   let snap = sender.get_delivery_snapshot();
   let mut restored: AtLeastOnceDelivery<String, String> = AtLeastOnceDelivery::new(2, policy);
-  restored.set_delivery_snapshot(snap).unwrap();
+  restored.set_delivery_snapshot(snap);
   assert_eq!(restored.complete_recovery(100).redeliveries.len(), 1);
   assert_eq!(restored.last_delivery_id(), 2);
   assert_eq!(restored.unconfirmed_ids(), vec![2]);
   let d3 = restored.deliver("c".into(), |id| format!("p-{id}"), 100).unwrap().expect("sent");
   assert_eq!(d3.delivery_id, 3);
 
-  // Reject invalid snapshots (zero id, out-of-bounds id, duplicate id).
-  let bad_zero = DeliverySnapshot {
-    current_delivery_id: 2,
-    unconfirmed_deliveries: vec![UnconfirmedDelivery { delivery_id: 0, destination: "a".into(), message: "x".into() }],
-  };
-  assert_eq!(restored.set_delivery_snapshot(bad_zero), Err(DeliveryError::InvalidSnapshot));
-
-  let bad_dup = DeliverySnapshot {
+  // Follow Pekko (`AtLeastOnceDelivery.scala:371-377`): restore snapshots with id 0, id > current,
+  // and duplicate ids (keeping the last entry).
+  let raw_zero = DeliverySnapshot {
     current_delivery_id: 2,
     unconfirmed_deliveries: vec![
-      UnconfirmedDelivery { delivery_id: 2, destination: "a".into(), message: "x".into() },
-      UnconfirmedDelivery { delivery_id: 2, destination: "a".into(), message: "x".into() },
+      UnconfirmedDelivery { delivery_id: 0, destination: "a".into(), message: "x".into() },
+      UnconfirmedDelivery { delivery_id: 3, destination: "b".into(), message: "first".into() },
+      UnconfirmedDelivery { delivery_id: 3, destination: "c".into(), message: "last".into() },
     ],
   };
-  assert_eq!(restored.set_delivery_snapshot(bad_dup), Err(DeliveryError::InvalidSnapshot));
+  restored.set_delivery_snapshot(raw_zero);
+  assert_eq!(restored.last_delivery_id(), 2);
+  assert_eq!(restored.unconfirmed_ids(), vec![0, 3]);
+  assert_eq!(restored.number_of_unconfirmed(), 2);
+  let sent = restored.on_redeliver_tick(100);
+  assert_eq!(sent.redeliveries.len(), 2);
+  assert_eq!(sent.redeliveries[1].message, "last");
+  assert!(restored.confirm_delivery(0));
+  assert!(restored.confirm_delivery(3));
+  assert_eq!(restored.number_of_unconfirmed(), 0);
 }
 
 #[test]

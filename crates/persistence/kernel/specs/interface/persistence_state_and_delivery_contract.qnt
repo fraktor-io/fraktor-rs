@@ -62,6 +62,7 @@ module persistence_state_and_delivery {
     | RestartDelivery
     | SaveDeliverySnapshot
     | RestoreDeliverySnapshot({ max: int })
+    | RestoreRawDeliverySnapshot({ lastId: int, id0: int, id1: int, max: int })
 
   var lastAction: Action
   var viaRegistry: bool
@@ -831,6 +832,10 @@ module persistence_state_and_delivery {
     val sends = not(delRecovering)
     val sentAt = if (sends) delNow else DEL_NEVER_SENT
     val sentTimes = if (sends) 1 else 0
+    val rep0 = delUnconfirmedCount >= 1 and delId0 == nextId
+    val rep1 = delUnconfirmedCount >= 2 and delId1 == nextId
+    val replaces = rep0 or rep1
+    val insertBefore0 = not(replaces) and delUnconfirmedCount == 1 and nextId < delId0
     all {
       delRecovering' = delRecovering,
       delMax' = delMax,
@@ -846,16 +851,38 @@ module persistence_state_and_delivery {
       delSnapId1' = delSnapId1,
       delSkippedLower' = delSkippedLower,
       delLastId' = if (atCap) delLastId else nextId,
-      delUnconfirmedCount' = if (atCap) delUnconfirmedCount else delUnconfirmedCount + 1,
-      delId0' = if (atCap) delId0 else if (delUnconfirmedCount == 0) nextId else delId0,
-      delId1' = if (atCap) delId1 else if (delUnconfirmedCount == 1) nextId else delId1,
-      delSentAt0' = if (atCap) delSentAt0 else if (delUnconfirmedCount == 0) sentAt else delSentAt0,
-      delSentAt1' = if (atCap) delSentAt1 else if (delUnconfirmedCount == 1) sentAt else delSentAt1,
-      delAtt0' = if (atCap) delAtt0 else if (delUnconfirmedCount == 0) sentTimes else delAtt0,
-      delAtt1' = if (atCap) delAtt1 else if (delUnconfirmedCount == 1) sentTimes else delAtt1,
+      delUnconfirmedCount' = if (atCap or replaces) delUnconfirmedCount else delUnconfirmedCount + 1,
+      delId0' =
+        if (atCap or replaces) delId0
+        else if (delUnconfirmedCount == 0 or insertBefore0) nextId
+        else delId0,
+      delId1' =
+        if (atCap or replaces) delId1
+        else if (insertBefore0) delId0
+        else if (delUnconfirmedCount == 1) nextId
+        else delId1,
+      delSentAt0' =
+        if (atCap) delSentAt0
+        else if (rep0 or delUnconfirmedCount == 0 or insertBefore0) sentAt
+        else delSentAt0,
+      delSentAt1' =
+        if (atCap) delSentAt1
+        else if (insertBefore0) delSentAt0
+        else if (rep1 or delUnconfirmedCount == 1) sentAt
+        else delSentAt1,
+      delAtt0' =
+        if (atCap) delAtt0
+        else if (rep0 or delUnconfirmedCount == 0 or insertBefore0) sentTimes
+        else delAtt0,
+      delAtt1' =
+        if (atCap) delAtt1
+        else if (insertBefore0) delAtt0
+        else if (rep1 or delUnconfirmedCount == 1) sentTimes
+        else delAtt1,
       delUnconfirmedIds' =
-        if (atCap) delUnconfirmedIds
+        if (atCap or replaces) delUnconfirmedIds
         else if (delUnconfirmedCount == 0) [nextId]
+        else if (insertBefore0) [nextId, delId0]
         else if (delUnconfirmedCount == 1) [delId0, nextId]
         else [delId0, delId1, nextId],
       delLastOutcome' = if (atCap) "capExceeded" else if (sends) "delivered" else "recorded",
@@ -865,8 +892,8 @@ module persistence_state_and_delivery {
   action confirmMsg(id: int): bool = all {
     lastAction' = ConfirmMsg({ id: id }),
     keepState,
-    val match0 = delUnconfirmedCount >= 1 and id > 0 and id == delId0
-    val match1 = delUnconfirmedCount >= 2 and id > 0 and id == delId1
+    val match0 = delUnconfirmedCount >= 1 and id == delId0
+    val match1 = delUnconfirmedCount >= 2 and id == delId1
     val confirmed = match0 or match1
     val shift1 = match0 and delUnconfirmedCount >= 2
     all {
@@ -1018,6 +1045,42 @@ module persistence_state_and_delivery {
     delLastOutcome' = "snapshotRestored",
   }
 
+  // Restores an arbitrary snapshot as Pekko does (`AtLeastOnceDelivery.scala:371-377`), accepting
+  // id 0, ids above lastId, more entries than lastId, and duplicate ids (keeping the last one).
+  action restoreRawDeliverySnapshot(lastId: int, id0: int, id1: int, max: int): bool = all {
+    lastAction' = RestoreRawDeliverySnapshot({ lastId: lastId, id0: id0, id1: id1, max: max }),
+    keepState,
+    val dedup = id0 == id1
+    val lo = if (id0 <= id1) id0 else id1
+    val hi = if (id0 <= id1) id1 else id0
+    val cnt = if (dedup) 1 else 2
+    all {
+      delRecovering' = true,
+      delMax' = max,
+      delDeliveredId' = 0,
+      delOverCap' = delOverCap,
+      delLastId' = lastId,
+      delUnconfirmedIds' = if (dedup) [lo] else [lo, hi],
+      delUnconfirmedCount' = cnt,
+      delId0' = lo,
+      delId1' = if (dedup) 0 else hi,
+      delSentAt0' = DEL_NEVER_SENT,
+      delSentAt1' = if (dedup) 0 else DEL_NEVER_SENT,
+      delAtt0' = 0,
+      delAtt1' = 0,
+      delNow' = delNow,
+      delRedeliveredIds' = [],
+      delWarnedIds' = [],
+      delHasSnap' = delHasSnap,
+      delSnapLastId' = delSnapLastId,
+      delSnapCount' = delSnapCount,
+      delSnapId0' = delSnapId0,
+      delSnapId1' = delSnapId1,
+      delSkippedLower' = delSkippedLower,
+      delLastOutcome' = "snapshotRestored",
+    },
+  }
+
   // Starts again without a snapshot: the replay issues the same ids again.
   action restartDelivery = all {
     lastAction' = RestartDelivery,
@@ -1063,12 +1126,13 @@ module persistence_state_and_delivery {
     all { incarnation < 3, restartIncarnation },
     lateReplyOldIncarnation,
     deliverMsg,
-    { nondet id = Set(1, 2).oneOf(); confirmMsg(id) },
+    { nondet id = Set(0, 1, 2).oneOf(); confirmMsg(id) },
     { nondet delta = Set(1, 5).oneOf(); redeliverTick(delta) },
     completeRecovery,
     restartDelivery,
     saveDeliverySnapshot,
     { nondet max = Set(1, 2).oneOf(); restoreDeliverySnapshot(max) },
+    { nondet lastId = Set(0, 1).oneOf(); restoreRawDeliverySnapshot(lastId, 0, 2, 2) },
   }
 
   // --- Safety invariants ---
@@ -1085,11 +1149,11 @@ module persistence_state_and_delivery {
     and (storePresent implies (storeRev > 0))
   val committedRevMatchesStore =
     (lastStateOutcome == "upserted" or lastStateOutcome == "deleted") implies (coordRev > 0)
-  // A restored snapshot may hold more than a lowered cap, but deliver never goes over it.
+  // A restored snapshot may hold more than a lowered cap or entries with ids outside 1..=lastId,
+  // but deliver never goes over the cap and the count always equals the table length.
   val deliveryWindowInvariant =
     not(delOverCap)
     and (delMax == DEL_MAX_UNCONFIRMED implies delUnconfirmedCount <= delMax)
-    and delUnconfirmedCount <= delLastId
     and delUnconfirmedCount == delUnconfirmedIds.length()
   val lowestOverdueIdFirst = not(delSkippedLower)
   val deliverOnlyRecordsDuringRecovery = delRecovering implies delDeliveredId == 0
@@ -1360,4 +1424,24 @@ module persistence_state_and_delivery {
       .then(deliverMsg).expect(invariant and delLastOutcome == "capExceeded" and delUnconfirmedCount == 1)
       .then(confirmMsg(2))
       .then(deliverMsg).expect(invariant and delLastOutcome == "delivered" and delDeliveredId == 3)
+
+  // Pekko restores snapshots with id 0, id > currentDeliveryId, and more entries than currentDeliveryId.
+  // Delivering an id that already exists replaces the entry without inflating the unconfirmed count.
+  run deliveryRestoreUncheckedSnapshotTest =
+    init
+      .then(restoreRawDeliverySnapshot(1, 0, 2, 3))
+      .expect(invariant and delLastId == 1 and delUnconfirmedIds == [0, 2] and delUnconfirmedCount == 2)
+      .then(completeRecovery).expect(invariant and delRedeliveredIds == [0])
+      .then(deliverMsg)
+      .expect(invariant and delLastId == 2 and delDeliveredId == 2 and delUnconfirmedIds == [0, 2] and delUnconfirmedCount == 2)
+      .then(confirmMsg(0)).expect(invariant and delLastOutcome == "confirmed" and delUnconfirmedIds == [2] and delUnconfirmedCount == 1)
+      .then(confirmMsg(2)).expect(invariant and delLastOutcome == "confirmed" and delUnconfirmedIds == [] and delUnconfirmedCount == 0)
+
+  // Duplicate ids in a restored snapshot collapse to one entry (the last one kept).
+  run deliveryRestoreDuplicateKeepsLastTest =
+    init
+      .then(restoreRawDeliverySnapshot(2, 3, 3, 2))
+      .expect(invariant and delLastId == 2 and delUnconfirmedIds == [3] and delUnconfirmedCount == 1)
+      .then(completeRecovery).expect(invariant and delRedeliveredIds == [3])
+      .then(confirmMsg(3)).expect(invariant and delLastOutcome == "confirmed" and delUnconfirmedCount == 0)
 }

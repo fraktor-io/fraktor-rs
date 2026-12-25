@@ -18,7 +18,7 @@
 
 use core::{error::Error, fmt};
 
-/// Failure returned when issuing a delivery or restoring an invalid delivery snapshot.
+/// Failure returned when issuing a delivery.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DeliveryError {
   /// The unconfirmed delivery count has reached the configured `max_unconfirmed` cap.
@@ -28,8 +28,6 @@ pub enum DeliveryError {
   },
   /// Monotonic 64-bit delivery identifiers are exhausted.
   DeliveryIdExhausted,
-  /// A delivery snapshot violated delivery-id bounds or uniqueness.
-  InvalidSnapshot,
 }
 
 impl fmt::Display for DeliveryError {
@@ -39,7 +37,6 @@ impl fmt::Display for DeliveryError {
         write!(f, "max unconfirmed deliveries exceeded: {max_unconfirmed}")
       },
       | Self::DeliveryIdExhausted => write!(f, "delivery id space exhausted"),
-      | Self::InvalidSnapshot => write!(f, "invalid at-least-once delivery snapshot"),
     }
   }
 }

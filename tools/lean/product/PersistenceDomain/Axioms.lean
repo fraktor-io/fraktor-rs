@@ -18,6 +18,7 @@ import PersistenceDomain
 #print axioms PersistenceDomain.Proofs.persistence_mode_write_spec
 #print axioms PersistenceDomain.Proofs.window_new_invariant
 #print axioms PersistenceDomain.Proofs.window_restore_spec
+#print axioms PersistenceDomain.Proofs.deliver_with_existing_spec
 #print axioms PersistenceDomain.Proofs.deliver_spec
 #print axioms PersistenceDomain.Proofs.deliver_preserves_invariant
 #print axioms PersistenceDomain.Proofs.confirm_spec

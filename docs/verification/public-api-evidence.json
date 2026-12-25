@@ -2160,7 +2160,7 @@
       "persistence-state-and-delivery"
     ],
     "quint": [
-      "crates/persistence/kernel/specs/persistence_state_and_delivery.qnt#invariant"
+      "crates/persistence/kernel/specs/interface/persistence_state_and_delivery_contract.qnt#invariant"
     ],
     "scope": "Verify DurableStateCoordinator over direct (&self / &mut self) and registry (&mut dyn ErasedDurableStateStore) calls (missing (None, 0), tombstone (None, revision), optimistic CAS conflicts, tagged change emission, wake-is-not-success, timeout settlement, incarnation fencing) and AtLeastOnceDelivery (max-unconfirmed cap, idempotent confirmation, redelivery burst/warnings, snapshot/restore continuity, recovery phase that records deliveries and sends the unconfirmed ones at its end)."
   },

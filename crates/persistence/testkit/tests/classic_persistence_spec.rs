@@ -438,7 +438,7 @@ fn durable_state_coordinator_and_at_least_once_delivery_work_with_in_memory_stor
     }],
   };
   let mut restored: AtLeastOnceDelivery<String, String> = AtLeastOnceDelivery::new(2, policy);
-  restored.set_delivery_snapshot(restored_snap).unwrap();
+  restored.set_delivery_snapshot(restored_snap);
   assert_eq!(restored.complete_recovery(200).redeliveries.len(), 1);
   assert_eq!((restored.last_delivery_id(), restored.unconfirmed_ids()), (2, vec![2]));
   assert_eq!(restored.deliver("d3".into(), |id| format!("m-{id}"), 210).unwrap().expect("sent").delivery_id, 3);
