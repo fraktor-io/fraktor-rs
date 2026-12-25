@@ -19,7 +19,7 @@
 use alloc::vec::Vec;
 
 use super::HandshakeCompletion;
-use crate::kernel::control::HandshakeRsp;
+use crate::kernel::{control::HandshakeRsp, quarantine::Quarantined};
 
 /// Outcome of admitting an inbound handshake control message.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -47,5 +47,7 @@ pub enum HandshakeInboundOutcome<M> {
   Rejected {
     /// UID registration decision detailing the rejection or collision.
     completion: HandshakeCompletion,
+    /// `Quarantined` control message to send to the colliding peer (`ArteryTransport.scala:796-798`).
+    quarantined_notice: Option<Quarantined>,
   },
 }

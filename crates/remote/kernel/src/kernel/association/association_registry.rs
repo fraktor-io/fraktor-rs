@@ -15,10 +15,11 @@
 // This file has been modified from the Apache Pekko original.
 
 //! Sans-IO `AssociationRegistry` coordinating remote associations, UID ownership,
-//! handshake admission, retries, timeouts, and inbound delivery checks
-//! (`ArteryTransport.scala:107-221,775-800`, `Association.scala:289-330,1184-1204`).
+//! handshake admission, UID-collision `Quarantined` notices, retries, timeouts,
+//! and inbound delivery checks (`ArteryTransport.scala:107-221,775-800`,
+//! `Association.scala:289-330,1184-1204`).
 
-use alloc::{collections::BTreeMap, vec::Vec};
+use alloc::{collections::BTreeMap, string::String, vec::Vec};
 
 use fraktor_actor_kernel_domain::actor::Address;
 use fraktor_remote_kernel_domain::{
@@ -31,10 +32,14 @@ use crate::kernel::{
   artery::artery_settings::ArterySettings,
   control::{HandshakeReq, HandshakeRsp, UniqueAddress},
   handshake::HandshakeSettings,
+  quarantine::Quarantined,
 };
 
-/// Registry of remote associations keyed by address, monotonic association ID, and peer UID.
-#[derive(Debug, Clone, PartialEq, Eq)]
+type EndpointKey = (String, String, u16);
+
+/// Registry of remote associations keyed by address, canonical endpoint, monotonic association ID,
+/// and peer UID.
+#[derive(Debug)]
 pub struct AssociationRegistry<M> {
   local: UniqueAddress,
   settings: HandshakeSettings,
@@ -42,6 +47,7 @@ pub struct AssociationRegistry<M> {
   next_id: u32,
   associations: BTreeMap<u32, RemoteAssociation<M>>,
   address_to_id: BTreeMap<Address, u32>,
+  endpoint_to_id: BTreeMap<EndpointKey, u32>,
   uid_owners: BTreeMap<u64, u32>,
 }
 
@@ -59,6 +65,7 @@ impl<M> AssociationRegistry<M> {
       next_id: 1,
       associations: BTreeMap::new(),
       address_to_id: BTreeMap::new(),
+      endpoint_to_id: BTreeMap::new(),
       uid_owners: BTreeMap::new(),
     }
   }
@@ -87,38 +94,23 @@ impl<M> AssociationRegistry<M> {
     matches!(protocol, "fraktor" | "pekko")
   }
 
+  fn endpoint_key(address: &Address) -> Option<EndpointKey> {
+    if !Self::is_known_actor_protocol(address.protocol()) {
+      return None;
+    }
+    let host = address.host()?;
+    let port = address.port()?;
+    Some((String::from(address.system()), String::from(host), port))
+  }
+
   fn is_active_association(assoc: &RemoteAssociation<M>) -> bool {
     assoc.phase().is_running() || assoc.peer_uid().is_some()
   }
 
-  fn same_remote_endpoint(left: &Address, right: &Address) -> bool {
-    left.host().is_some()
-      && left.port().is_some()
-      && left.system() == right.system()
-      && left.host() == right.host()
-      && left.port() == right.port()
-  }
-
-  fn find_alias_association(&self, address: &Address) -> Option<u32> {
-    if !Self::is_known_actor_protocol(address.protocol()) {
-      return None;
-    }
-    let mut fallback = None;
-    for (&id, assoc) in &self.associations {
-      if !Self::same_remote_endpoint(assoc.remote(), address)
-        || !Self::is_known_actor_protocol(assoc.remote().protocol())
-        || !Self::is_active_association(assoc)
-      {
-        continue;
-      }
-      if assoc.phase() == HandshakePhase::Waiting {
-        return Some(id);
-      }
-      if fallback.is_none() {
-        fallback = Some(id);
-      }
-    }
-    fallback
+  fn active_endpoint_association(&self, address: &Address) -> Option<u32> {
+    let key = Self::endpoint_key(address)?;
+    let &id = self.endpoint_to_id.get(&key)?;
+    self.associations.get(&id).filter(|a| Self::is_active_association(a)).map(|_| id)
   }
 
   fn resolve_inbound_association(&mut self, address: &Address, now_nanos: u64) -> (u32, bool) {
@@ -126,12 +118,12 @@ impl<M> AssociationRegistry<M> {
       if self.associations.get(&id).is_some_and(Self::is_active_association) {
         return (id, false);
       }
-      if let Some(alias_id) = self.find_alias_association(address) {
-        return (alias_id, false);
+      if let Some(ep_id) = self.active_endpoint_association(address) {
+        return (ep_id, false);
       }
       return (id, false);
     }
-    if let Some(id) = self.find_alias_association(address) {
+    if let Some(id) = self.active_endpoint_association(address) {
       return (id, false);
     }
     (self.ensure_association(address.clone(), now_nanos), true)
@@ -142,17 +134,33 @@ impl<M> AssociationRegistry<M> {
       if self.associations.get(&id).is_some_and(Self::is_active_association) {
         return id;
       }
-      if let Some(alias_id) = self.find_alias_association(&remote) {
-        self.address_to_id.insert(remote, alias_id);
-        return alias_id;
+      if let Some(ep_id) = self.active_endpoint_association(&remote) {
+        self.address_to_id.insert(remote, ep_id);
+        return ep_id;
       }
       return id;
     }
-    if let Some(id) = self.find_alias_association(&remote) {
+    if let Some(id) = self.active_endpoint_association(&remote) {
       self.address_to_id.insert(remote, id);
       return id;
     }
     self.ensure_association(remote, now_nanos)
+  }
+
+  fn index_endpoint(&mut self, address: &Address, id: u32) {
+    if let Some(key) = Self::endpoint_key(address) {
+      let replace = match self.endpoint_to_id.get(&key) {
+        | None => true,
+        | Some(&existing_id) => {
+          let existing_active = self.associations.get(&existing_id).is_some_and(Self::is_active_association);
+          let new_waiting = self.associations.get(&id).is_some_and(|a| a.phase() == HandshakePhase::Waiting);
+          !existing_active || new_waiting
+        },
+      };
+      if replace {
+        self.endpoint_to_id.insert(key, id);
+      }
+    }
   }
 
   /// Ensures a [`RemoteAssociation`] exists for `remote`, returning its monotonic ID (`>= 1`).
@@ -163,7 +171,8 @@ impl<M> AssociationRegistry<M> {
     let id = self.next_id;
     self.next_id = self.next_id.saturating_add(1);
     self.address_to_id.insert(remote.clone(), id);
-    self.associations.insert(id, RemoteAssociation::new(id, remote, now_nanos));
+    self.associations.insert(id, RemoteAssociation::new(id, remote.clone(), now_nanos));
+    self.index_endpoint(&remote, id);
     id
   }
 
@@ -171,6 +180,11 @@ impl<M> AssociationRegistry<M> {
   #[must_use]
   pub fn association(&self, association_id: u32) -> Option<&RemoteAssociation<M>> {
     self.associations.get(&association_id)
+  }
+
+  /// Mutably looks up a remote association by its monotonic ID.
+  pub fn association_mut(&mut self, association_id: u32) -> Option<&mut RemoteAssociation<M>> {
+    self.associations.get_mut(&association_id)
   }
 
   /// Looks up a remote association by its canonical address.
@@ -211,8 +225,35 @@ impl<M> AssociationRegistry<M> {
     (HandshakeCompletion::new(registration, None), Vec::new())
   }
 
+  /// Completes a handshake for `peer`, emitting a [`Quarantined`] control notice on UID collision
+  /// (`ArteryTransport.scala:784-800`) without transferring ownership from the existing association.
+  pub fn complete_handshake(
+    &mut self,
+    peer: &UniqueAddress,
+    now_nanos: u64,
+  ) -> (HandshakeCompletion, Vec<M>, Option<Quarantined>) {
+    if self.matches_local_endpoint(peer.address()) {
+      let (completion, _) = self.complete_handshake_by_id(0, peer.uid(), now_nanos);
+      return (completion, Vec::new(), None);
+    }
+    let (assoc_id, created) = self.resolve_inbound_association(peer.address(), now_nanos);
+    let (completion, flushed) = self.complete_handshake_by_id(assoc_id, peer.uid(), now_nanos);
+    if completion.registration().permits_completion() {
+      if !created {
+        self.address_to_id.insert(peer.address().clone(), assoc_id);
+      }
+      self.index_endpoint(peer.address(), assoc_id);
+      (completion, flushed, None)
+    } else {
+      let notice =
+        completion.registration().sends_quarantined().then(|| Quarantined::new(self.local.clone(), peer.clone()));
+      (completion, Vec::new(), notice)
+    }
+  }
+
   /// Admits an inbound `HandshakeReq`, verifying target address, accepted protocol names,
-  /// UID ownership, and returning a `HandshakeRsp` plus any flushed outbound messages on success.
+  /// UID ownership, and returning a `HandshakeRsp` plus any flushed outbound messages on success,
+  /// or a `Quarantined` control notice on UID collision (`ArteryTransport.scala:784-800`).
   pub fn receive_handshake_req(&mut self, req: &HandshakeReq, now_nanos: u64) -> HandshakeInboundOutcome<M> {
     let targets_local = self.matches_local_endpoint(req.to()) && self.accepts_protocol(req.to().protocol());
     let from_addr = req.from().address();
@@ -223,43 +264,35 @@ impl<M> AssociationRegistry<M> {
     let from_peer = !self.matches_local_endpoint(from_addr);
     if !HandshakeAcceptance::completes(HandshakeKind::Request, true, targets_local, from_peer) {
       let (completion, _) = self.complete_handshake_by_id(0, req.from().uid(), now_nanos);
-      return HandshakeInboundOutcome::Rejected { completion };
+      return HandshakeInboundOutcome::Rejected { completion, quarantined_notice: None };
     }
-    let (assoc_id, created) = self.resolve_inbound_association(from_addr, now_nanos);
-    let (completion, flushed) = self.complete_handshake_by_id(assoc_id, req.from().uid(), now_nanos);
+    let (completion, flushed, quarantined_notice) = self.complete_handshake(req.from(), now_nanos);
     if completion.registration().permits_completion() {
-      if !created {
-        self.address_to_id.insert(from_addr.clone(), assoc_id);
-      }
       HandshakeInboundOutcome::AcceptedRequest { completion, reply: HandshakeRsp::new(self.local.clone()), flushed }
     } else {
-      HandshakeInboundOutcome::Rejected { completion }
+      HandshakeInboundOutcome::Rejected { completion, quarantined_notice }
     }
   }
 
   /// Admits an inbound `HandshakeRsp`, correlating canonical protocol responses with any pending
-  /// protocol-alias association for the same remote endpoint and flushing buffered outbound
-  /// messages when UID registration succeeds.
+  /// association for the same remote endpoint, flushing buffered outbound messages on success,
+  /// and emitting a `Quarantined` control notice on UID collision (`ArteryTransport.scala:784-800`).
   pub fn receive_handshake_rsp(&mut self, rsp: &HandshakeRsp, now_nanos: u64) -> HandshakeInboundOutcome<M> {
     let rsp_addr = rsp.from().address();
     let from_local = rsp_addr == self.local.address()
       || (self.matches_local_endpoint(rsp_addr) && self.accepts_protocol(rsp_addr.protocol()));
     if from_local {
       let (completion, _) = self.complete_handshake_by_id(0, rsp.from().uid(), now_nanos);
-      return HandshakeInboundOutcome::Rejected { completion };
+      return HandshakeInboundOutcome::Rejected { completion, quarantined_notice: None };
     }
     if !self.accepts_protocol(rsp_addr.protocol()) {
       return HandshakeInboundOutcome::DeniedUnknownLocalAddress;
     }
-    let (assoc_id, created) = self.resolve_inbound_association(rsp_addr, now_nanos);
-    let (completion, flushed) = self.complete_handshake_by_id(assoc_id, rsp.from().uid(), now_nanos);
+    let (completion, flushed, quarantined_notice) = self.complete_handshake(rsp.from(), now_nanos);
     if completion.registration().permits_completion() {
-      if !created {
-        self.address_to_id.insert(rsp_addr.clone(), assoc_id);
-      }
       HandshakeInboundOutcome::AcceptedResponse { completion, flushed }
     } else {
-      HandshakeInboundOutcome::Rejected { completion }
+      HandshakeInboundOutcome::Rejected { completion, quarantined_notice }
     }
   }
 

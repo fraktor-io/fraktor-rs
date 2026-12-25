@@ -51,7 +51,7 @@ const PEER_UID: u64 = 100;
 
 struct Harness {
   coordinator: FlushOnShutdownCoordinator,
-  router: LargeMessageRouter,
+  router: LargeMessageRouter<Vec<u8>>,
   enqueued: usize,
   last_stream_id: u8,
   last_payload: usize,
@@ -60,7 +60,7 @@ struct Harness {
 
 impl Harness {
   fn new() -> Self {
-    let min = LargeMessageRouter::MIN_FRAME_SIZE;
+    let min = LargeMessageRouter::<Vec<u8>>::MIN_FRAME_SIZE;
     let router = LargeMessageRouter::new(vec!["/user/large1".into()], 1, min, min).expect("router");
     Self {
       coordinator: FlushOnShutdownCoordinator::new(),
@@ -110,7 +110,7 @@ impl Harness {
         let (path, uid) = if name == "sendLarge" { ("/user/large1", 2) } else { ("/user/regular", 1) };
         self.last_payload = args[0].parse().expect("len");
         self.last_stream_id = self.router.select_route(path, uid).stream_id();
-        self.last_accepted = self.router.enqueue(path, uid, self.last_payload).is_ok();
+        self.last_accepted = self.router.enqueue(path, uid, self.last_payload, vec![0xAA]).is_ok();
       },
       | "drainOrdinary" => assert!(self.router.poll_ordinary(0).is_some()),
       | "drainLarge" => assert!(self.router.poll_large().is_some()),

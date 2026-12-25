@@ -1999,4 +1999,71 @@ theorem entry_match_decide_spec (l e : U8) :
   simp only [instrument_metadata.instrument_id.InstrumentId.value, bind_ok]
   split <;> [skip; split] <;> simp <;> scalar_tac
 
+-- ============================================================================
+-- Unified Artery Outbound Routing & Quarantine Piercing (`remote_unified_association_contract.qnt`)
+-- Pekko v2.0.0: `Association.scala:332-343,398-508`
+-- ============================================================================
+
+abbrev OutboundMessageKind := association_state.outbound_message_kind.OutboundMessageKind
+abbrev OutboundSendDecision := association_state.outbound_send_decision.OutboundSendDecision
+
+/- Informal: only ControlMessage, ClearSystemMessageDelivery, and ActorSelection messages
+pierce a quarantined association (`Association.scala:332-343,398-404`). -/
+theorem outbound_message_kind_pierces_quarantine_spec (k : OutboundMessageKind) :
+    association_state.outbound_message_kind.OutboundMessageKind.pierces_quarantine k =
+      ok (match k with
+        | .ControlMessage | .ClearSystemMessageDelivery
+        | .ActorSelectionPriority | .ActorSelectionOrdinary => true
+        | .SystemMessage | .DaemonMsgCreate | .UserMessage => false) := by
+  cases k <;> rfl
+
+/- Informal: when an association is quarantined, SystemMessage, DaemonMsgCreate, and UserMessage
+are always dropped regardless of destination policy or lane count (`Association.scala:401,474-480`). -/
+theorem outbound_send_quarantined_drops_non_piercing
+    (k : OutboundMessageKind)
+    (hnp : k = .SystemMessage ∨ k = .DaemonMsgCreate ∨ k = .UserMessage)
+    (is_priority large_enabled is_large : Bool) (lanes : Usize) (hash : U64) :
+    association_state.outbound_send_decision.OutboundSendDecision.evaluate
+      k true is_priority large_enabled is_large lanes hash =
+      ok OutboundSendDecision.DropQuarantined := by
+  rcases hnp with rfl | rfl | rfl <;>
+    simp [association_state.outbound_send_decision.OutboundSendDecision.evaluate,
+          association_state.outbound_message_kind.OutboundMessageKind.pierces_quarantine]
+
+/- Informal: ControlMessage, ClearSystemMessageDelivery, and ActorSelectionPriority always route
+to the control stream (`streamId = 1`, `queueIndex = 0`), even when quarantined (`Association.scala:332-343,434-459`). -/
+theorem outbound_send_control_pierces_quarantine
+    (k : OutboundMessageKind)
+    (hctrl : k = .ControlMessage ∨ k = .ClearSystemMessageDelivery ∨ k = .ActorSelectionPriority)
+    (is_quarantined is_priority large_enabled is_large : Bool) (lanes : Usize) (hash : U64) :
+    association_state.outbound_send_decision.OutboundSendDecision.evaluate
+      k is_quarantined is_priority large_enabled is_large lanes hash =
+      ok (OutboundSendDecision.Route 1#u8 0#usize) := by
+  rcases hctrl with rfl | rfl | rfl <;> cases is_quarantined <;>
+    simp [association_state.outbound_send_decision.OutboundSendDecision.evaluate,
+          association_state.outbound_message_kind.OutboundMessageKind.pierces_quarantine,
+          association_state.outbound_send_decision.OutboundSendDecision.CONTROL_STREAM_ID,
+          association_state.outbound_send_decision.OutboundSendDecision.CONTROL_QUEUE_INDEX]
+
+/- Informal: non-quarantined UserMessage to a priority destination routes to the control stream,
+and non-priority UserMessage to a large destination with large channel enabled routes to the large stream
+(`Association.scala:486-494`). -/
+theorem outbound_send_user_priority_routes_control
+    (large_enabled is_large : Bool) (lanes : Usize) (hash : U64) :
+    association_state.outbound_send_decision.OutboundSendDecision.evaluate
+      .UserMessage false true large_enabled is_large lanes hash =
+      ok (OutboundSendDecision.Route 1#u8 0#usize) := by
+  simp [association_state.outbound_send_decision.OutboundSendDecision.evaluate,
+        association_state.outbound_send_decision.OutboundSendDecision.CONTROL_STREAM_ID,
+        association_state.outbound_send_decision.OutboundSendDecision.CONTROL_QUEUE_INDEX]
+
+theorem outbound_send_user_large_routes_large
+    (lanes : Usize) (hash : U64) :
+    association_state.outbound_send_decision.OutboundSendDecision.evaluate
+      .UserMessage false false true true lanes hash =
+      ok (OutboundSendDecision.Route 3#u8 1#usize) := by
+  simp [association_state.outbound_send_decision.OutboundSendDecision.evaluate,
+        association_state.outbound_send_decision.OutboundSendDecision.LARGE_STREAM_ID,
+        association_state.outbound_send_decision.OutboundSendDecision.LARGE_QUEUE_INDEX]
+
 end RemoteDomain.Proofs
