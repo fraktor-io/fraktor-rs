@@ -16,8 +16,8 @@ use workflows_domain::{
   accepts_workflow, action_allowed, base_syn_fault,
   contract::{
     pinned_files, CARGO_MUTANTS_FILE, CARGO_MUTANTS_WORKFLOW, CI_SUCCESS_TAG_JOB, DRAFT_READINESS, DRAFT_ROUTES,
-    ITF_MBT_IF, LEAN_PROOF_GROUP, LEAN_RUN_GROUP, QUINT_IF, QUINT_PARTS_IF, QUINT_VERIFY_HOURLY_STEPS,
-    QUINT_VERIFY_SCHEDULE, READY_IF, READY_JOBS, SELECTOR_TIMEOUT_MINUTES,
+    ITF_MBT_IF, LEAN_PROOF_GROUP, LEAN_RUN_GROUP, QUINT_IF, QUINT_PARTS_IF, QUINT_PR_CHECKS_IF,
+    QUINT_VERIFY_HOURLY_STEPS, QUINT_VERIFY_SCHEDULE, READY_IF, READY_JOBS, SELECTOR_TIMEOUT_MINUTES,
   },
   lean_queue_fault, main_cadence_fault, main_push_fault, runs_both_modes, short_checks_complete, should_run_workflows,
   BaseSynFault, GateCall, Interpreter, Layers, Layout, LeanQueueFault, MainCadence, MainCadenceFault,
@@ -577,6 +577,16 @@ fn quint_cadence(ci: &Value) -> Check {
     return Err(
       "ci.yml: itf-mbt must run cached ITF MBT replay on every Ready pull request with zero Node.js/quint setup, \
        1:1 itf-cache verify, full replay-pool --all, and trace evidence verification (ITF_MBT_IF, itf_mbt_job_structural)"
+        .into(),
+    );
+  }
+  if jobs["quint-pr-checks"]["if"] != QUINT_PR_CHECKS_IF
+    || jobs["quint-pr-checks"]["needs"] != json!(["pr-ci-jobs"])
+    || !quint_job::quint_pr_checks_job_structural(&jobs["quint-pr-checks"])
+  {
+    return Err(
+      "ci.yml: quint-pr-checks must run changed-spec quint-pr-specs and quint-fixtures --check on pull requests \
+       touching spec/fixture inputs (QUINT_PR_CHECKS_IF, quint_pr_checks_job_structural)"
         .into(),
     );
   }

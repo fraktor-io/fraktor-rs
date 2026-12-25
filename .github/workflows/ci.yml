@@ -1134,6 +1134,37 @@ jobs:
         id: ran
         run: echo "ran=true" | tee -a "$GITHUB_OUTPUT"
 
+  # Lightweight PR spec & declared-fixture checks (#2879 Phase 3): runs on
+  # ubuntu-latest ONLY when a Ready non-docs pull_request touches `.qnt` specs,
+  # `quint-fixtures/**`, or Quint spec/fixture tooling, keeping Rust-only PRs
+  # at zero Node.js / quint CLI startup while catching broken specs or stale
+  # declared fixtures before merge.
+  quint-pr-checks:
+    needs: [pr-ci-jobs]
+    if: ${{ !cancelled() && github.event_name == 'pull_request' && needs.pr-ci-jobs.outputs.docs-only != 'true' && !github.event.pull_request.draft && needs.pr-ci-jobs.outputs.quint-pr-checks != 'false' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 2
+      - uses: ./.github/actions/workspace-rust
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "22"
+          cache: npm
+      - name: npm ci
+        run: npm ci
+      - uses: ./.github/actions/quint-evaluator
+        with:
+          token: ${{ github.token }}
+      - name: quint typecheck, test, and a short run of the changed specs
+        run: cargo run --locked --manifest-path tools/xtask/Cargo.toml --bin quint-pr-specs -- --base HEAD^1
+      - name: quint declared fixtures match the specs
+        run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- quint-fixtures --check
+
   quint-parts:
     needs: [pr-ci-jobs, schedule-gate]
     if: ${{ !cancelled() && github.event_name != 'pull_request' && github.event_name != 'merge_group' && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'quint') && needs.pr-ci-jobs.outputs.docs-only != 'true' && (github.event_name != 'schedule' || github.event.schedule == '17 3 * * *' || (needs.schedule-gate.result == 'success' && needs.schedule-gate.outputs.defer != 'true')) }}
@@ -1352,6 +1383,7 @@ jobs:
       condition-one-coverage: ${{ steps.select.outputs.condition-one-coverage }}
       docs-only: ${{ steps.select.outputs.docs-only }}
       run-check-tools: ${{ steps.select.outputs.run-check-tools }}
+      quint-pr-checks: ${{ steps.select.outputs.quint-pr-checks }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:

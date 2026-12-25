@@ -42,6 +42,26 @@ KERNEL_SOURCE_JOBS: frozenset[str] = frozenset({"kernel-no-std", "condition-one-
 MBT_HEAVY_JOBS: frozenset[str] = frozenset({"kernel-no-std", "no-std-reentry"})
 DOCS_ONLY = "docs-only"
 RUN_CHECK_TOOLS = "run-check-tools"
+QUINT_PR_CHECKS = "quint-pr-checks"
+QUINT_PR_CHECKS_PATTERNS: tuple[str, ...] = (
+    "*.qnt",
+    "quint-fixtures/*",
+    "quint-verify/*",
+    "quint-verify.json",
+    "mbt-replays/*",
+    "mbt-replays.json",
+    "tools/xtask/src/bin/quint-pr-specs.rs",
+    "tools/xtask/quint-pr-specs-domain/*",
+    "tools/xtask/src/quint_content.rs",
+    "tools/xtask/xtask/src/quint_fixtures*",
+    "tools/xtask/quint-fixtures-domain/*",
+    "scripts/quint-check-specs.sh",
+    "package.json",
+    "package-lock.json",
+    "patches/*",
+    ".github/actions/quint-evaluator/*",
+    ".github/workflows/ci.yml",
+)
 PRODUCT_CODE_SUBDIRS: frozenset[str] = frozenset({"src", "tests", "specs", "benches", "examples"})
 DOCS_ONLY_EVENTS: frozenset[str] = frozenset({"pull_request", "merge_group", "push"})
 DOCS_ONLY_PREFIXES: tuple[str, ...] = ("website/", "tools/doc-semantic-verify/")
@@ -373,10 +393,37 @@ def run_check_tools(
     return not all(is_product_code_path(path, repo_root=repo_root, crate_map=resolved_crates) for path in path_list)
 
 
+def needs_quint_pr_checks(
+    event: str,
+    paths: Iterable[str] | None,
+    *,
+    base_ref: str = "main",
+) -> bool:
+    """Fail-closed decision on whether `quint-pr-checks` must run on a pull_request (#2879)."""
+    if docs_only(event, paths, base_ref=base_ref):
+        return False
+    if event != "pull_request":
+        return False
+    if _normalize_base_ref(event, base_ref) != "main" or paths is None:
+        return True
+    path_list = [_normalize_path(p) for p in paths]
+    if not path_list:
+        return True
+    for path in path_list:
+        if not path or path.startswith("/") or ".." in path.split("/"):
+            return True
+        if any(fnmatchcase(path, pattern) for pattern in QUINT_PR_CHECKS_PATTERNS):
+            return True
+        if path.startswith("crates/") and path.endswith(".json"):
+            return True
+    return False
+
+
 def format_github_output(selection: dict[str, bool]) -> str:
     """Format selection as GitHub Actions GITHUB_OUTPUT key=value lines."""
     return "".join(
-        f"{key}={'true' if selection[key] else 'false'}\n" for key in (*HEAVY_JOBS, DOCS_ONLY, RUN_CHECK_TOOLS)
+        f"{key}={'true' if selection[key] else 'false'}\n"
+        for key in (*HEAVY_JOBS, DOCS_ONLY, RUN_CHECK_TOOLS, QUINT_PR_CHECKS)
     )
 
 
@@ -429,6 +476,7 @@ def main(argv: list[str] | None = None) -> int:
     else:
         selection = {**_all_true(), RUN_CHECK_TOOLS: True}
     selection[DOCS_ONLY] = docs_only(args.event, paths, base_ref=args.base_ref)
+    selection[QUINT_PR_CHECKS] = needs_quint_pr_checks(args.event, paths, base_ref=args.base_ref)
     print(json.dumps(selection, separators=(",", ":")))
     if args.github_output:
         with open(args.github_output, "a", encoding="utf-8") as handle:

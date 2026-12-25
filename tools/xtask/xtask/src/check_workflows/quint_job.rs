@@ -8,6 +8,10 @@ const SPECS_CMD: &str = "bash scripts/quint-check-specs.sh";
 const MUTANTS_CLONES_CMD: &str = "python3 scripts/quint_condition_one_mutants.py";
 const MUTANTS_TERM_CMD: &str = "python3 scripts/quint_actor_termination_mutants.py";
 const RUN_FIXTURES_CMD: &str = "python3 scripts/quint_fixture_checks.py";
+const PR_SPECS_CMD: &str =
+  "cargo run --locked --manifest-path tools/xtask/Cargo.toml --bin quint-pr-specs -- --base HEAD^1";
+const PR_DECLARED_FIXTURES_CMD: &str =
+  "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- quint-fixtures --check";
 const DECLARED_FIXTURES_CMD: &str = "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- quint-fixtures --check \"--shard=$QUINT_SHARD/$QUINT_SHARDS\"";
 const INSTALL_SHIM_CMD: &str =
   "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask --bin quint-shim -- --install node_modules/.bin";
@@ -105,6 +109,37 @@ pub(super) fn itf_mbt_job_structural(job: &Value) -> bool {
     && no_node_or_quint
     && order_ok
     && ran_last
+}
+
+/// Enforces the `quint-pr-checks` job's changed-spec and declared-fixture verification on
+/// `pull_request` when spec/fixture inputs change (#2879 Phase 3).
+pub(super) fn quint_pr_checks_job_structural(job: &Value) -> bool {
+  let Some(steps) = job["steps"].as_array() else { return false };
+  let no_hidden_continue = steps.iter().all(|step| step.get("continue-on-error").is_none());
+  let checkout_idx = steps
+    .iter()
+    .position(|s| s["uses"].as_str().is_some_and(|u| u.starts_with("actions/checkout@")) && s["with"]["fetch-depth"] == 2);
+  let rust_idx = steps.iter().position(|s| s["uses"] == "./.github/actions/workspace-rust" && s.get("if").is_none());
+  let node_idx = steps.iter().position(|s| s["uses"].as_str().is_some_and(|u| u.starts_with("actions/setup-node@")));
+  let npm_idx = steps.iter().position(|s| s["name"] == "npm ci" && s["run"] == "npm ci");
+  let evaluator_idx = steps.iter().position(|s| s["uses"] == "./.github/actions/quint-evaluator");
+  let pr_specs_idx = steps.iter().position(|s| {
+    s["name"] == "quint typecheck, test, and a short run of the changed specs"
+      && s.get("if").is_none()
+      && exact_single_command(s, PR_SPECS_CMD)
+  });
+  let fixtures_idx = steps.iter().position(|s| {
+    s["name"] == "quint declared fixtures match the specs"
+      && s.get("if").is_none()
+      && exact_single_command(s, PR_DECLARED_FIXTURES_CMD)
+  });
+  job["runs-on"] == "ubuntu-latest"
+    && no_hidden_continue
+    && matches!(
+      (checkout_idx, rust_idx, node_idx, npm_idx, evaluator_idx, pr_specs_idx, fixtures_idx),
+      (Some(c), Some(r), Some(n), Some(i), Some(e), Some(ps), Some(f))
+        if c < r && n < i && i < e && e < ps && ps < f
+    )
 }
 
 /// Enforces the `quint` job's reviewed steps, ordering, env bindings, and fail-closed

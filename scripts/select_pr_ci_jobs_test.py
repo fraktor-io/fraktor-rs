@@ -576,12 +576,15 @@ class SelectPrCiJobsCliTests(unittest.TestCase):
                     ]
                 )
             self.assertEqual(rc, 0)
-            self.assertEqual(json.loads(buf.getvalue()), {**ALL_FALSE, mod.DOCS_ONLY: True, mod.RUN_CHECK_TOOLS: False})
+            self.assertEqual(
+                json.loads(buf.getvalue()),
+                {**ALL_FALSE, mod.DOCS_ONLY: True, mod.RUN_CHECK_TOOLS: False, mod.QUINT_PR_CHECKS: False},
+            )
             lines = output_file.read_text(encoding="utf-8").splitlines()
             self.assertEqual(
                 lines,
                 [f"{job}=false" for job in mod.HEAVY_JOBS]
-                + [f"{mod.DOCS_ONLY}=true", f"{mod.RUN_CHECK_TOOLS}=false"],
+                + [f"{mod.DOCS_ONLY}=true", f"{mod.RUN_CHECK_TOOLS}=false", f"{mod.QUINT_PR_CHECKS}=false"],
             )
 
     def test_cli_git_diff_and_empty_or_invalid_base_fail_closed(self) -> None:
@@ -618,7 +621,8 @@ class SelectPrCiJobsCliTests(unittest.TestCase):
                         )
                     self.assertEqual(rc, 0)
                     self.assertEqual(
-                        json.loads(buf.getvalue()), {**ALL_FALSE, mod.DOCS_ONLY: True, mod.RUN_CHECK_TOOLS: False}
+                        json.loads(buf.getvalue()),
+                        {**ALL_FALSE, mod.DOCS_ONLY: True, mod.RUN_CHECK_TOOLS: False, mod.QUINT_PR_CHECKS: False},
                     )
 
             for event, base_ref in (
@@ -646,7 +650,13 @@ class SelectPrCiJobsCliTests(unittest.TestCase):
                             )
                         self.assertEqual(rc, 0)
                         self.assertEqual(
-                            json.loads(buf.getvalue()), {**ALL_TRUE, mod.DOCS_ONLY: False, mod.RUN_CHECK_TOOLS: True}
+                            json.loads(buf.getvalue()),
+                            {
+                                **ALL_TRUE,
+                                mod.DOCS_ONLY: False,
+                                mod.RUN_CHECK_TOOLS: True,
+                                mod.QUINT_PR_CHECKS: event == "pull_request",
+                            },
                         )
 
     def test_cli_reads_both_sides_of_a_renamed_or_deleted_png(self) -> None:
@@ -710,7 +720,7 @@ class SelectPrCiJobsCliTests(unittest.TestCase):
             self.assertEqual(rc, 0)
             self.assertEqual(
                 json.loads(buf.getvalue()),
-                {**_only("kernel-no-std"), mod.DOCS_ONLY: False, mod.RUN_CHECK_TOOLS: True},
+                {**_only("kernel-no-std"), mod.DOCS_ONLY: False, mod.RUN_CHECK_TOOLS: True, mod.QUINT_PR_CHECKS: True},
             )
 
 
@@ -760,6 +770,7 @@ DOCS_SKIPPED_JOBS = (
     "merge-group-preflight",
     "merge-group-tests",
     "itf-mbt",
+    "quint-pr-checks",
     "quint-parts",
     "windows",
     "id-allocator",
@@ -818,7 +829,7 @@ class CiWorkflowWiringTests(unittest.TestCase):
             selector["outputs"],
             {
                 job: f"${{{{ steps.select.outputs.{job} }}}}"
-                for job in (*mod.HEAVY_JOBS, mod.DOCS_ONLY, mod.RUN_CHECK_TOOLS)
+                for job in (*mod.HEAVY_JOBS, mod.DOCS_ONLY, mod.RUN_CHECK_TOOLS, mod.QUINT_PR_CHECKS)
             },
         )
         step = next(step for step in selector["steps"] if step.get("id") == "select")
@@ -949,8 +960,27 @@ class CiWorkflowWiringTests(unittest.TestCase):
         paths = ["itf-cache/manifest.json", "itf-cache/traces/demo/init.itf.json"]
         self.assertFalse(mod.docs_only("pull_request", paths, base_ref="main"))
         self.assertTrue(mod.run_check_tools("pull_request", paths, base_ref="main"))
+        self.assertFalse(mod.needs_quint_pr_checks("pull_request", paths, base_ref="main"))
         selection = mod.select_pr_ci_jobs("pull_request", paths, base_ref="main")
         self.assertEqual(selection, {job: False for job in mod.HEAVY_JOBS})
+
+    def test_quint_pr_checks_runs_only_when_spec_or_fixture_inputs_change(self) -> None:
+        self.assertFalse(mod.needs_quint_pr_checks("pull_request", ["crates/actor/kernel/src/lib.rs"], base_ref="main"))
+        self.assertTrue(
+            mod.needs_quint_pr_checks(
+                "pull_request", ["crates/actor/kernel/specs/interface/foo_contract.qnt"], base_ref="main"
+            )
+        )
+        self.assertTrue(
+            mod.needs_quint_pr_checks("pull_request", ["quint-fixtures/stream_byte_reader_le.json"], base_ref="main")
+        )
+        self.assertFalse(
+            mod.needs_quint_pr_checks("merge_group", ["quint-fixtures/stream_byte_reader_le.json"], base_ref="main")
+        )
+        all_false = {job: "false" for job in mod.HEAVY_JOBS}
+        pr_ctx = _context("pull_request", all_false, "all", "false")
+        self.assertTrue(self._runs("quint-pr-checks", {**pr_ctx, "needs.pr-ci-jobs.outputs.quint-pr-checks": "true"}))
+        self.assertFalse(self._runs("quint-pr-checks", {**pr_ctx, "needs.pr-ci-jobs.outputs.quint-pr-checks": "false"}))
 
     def test_docs_check_runs_only_for_docs_only_pr_or_merge_group_or_its_dispatch(self) -> None:
         for event in ("pull_request", "merge_group"):
@@ -1264,7 +1294,8 @@ class SelectPrCiJobsCrateLayoutTests(unittest.TestCase):
                 )
             self.assertEqual(rc, 0)
             self.assertEqual(
-                json.loads(buf.getvalue()), {**ALL_FALSE, mod.DOCS_ONLY: False, mod.RUN_CHECK_TOOLS: True}
+                json.loads(buf.getvalue()),
+                {**ALL_FALSE, mod.DOCS_ONLY: False, mod.RUN_CHECK_TOOLS: True, mod.QUINT_PR_CHECKS: False},
             )
 
             # 2. Renaming [package].name to a known skip pattern (fraktor-config-zz) must fail closed (ALL_TRUE).
@@ -1294,7 +1325,8 @@ class SelectPrCiJobsCrateLayoutTests(unittest.TestCase):
                 )
             self.assertEqual(rc, 0)
             self.assertEqual(
-                json.loads(buf.getvalue()), {**ALL_TRUE, mod.DOCS_ONLY: False, mod.RUN_CHECK_TOOLS: True}
+                json.loads(buf.getvalue()),
+                {**ALL_TRUE, mod.DOCS_ONLY: False, mod.RUN_CHECK_TOOLS: True, mod.QUINT_PR_CHECKS: False},
             )
             self.assertIn("warning:", err.getvalue())
 

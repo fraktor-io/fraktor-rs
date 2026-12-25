@@ -28,8 +28,7 @@ const MAKERS_RUN: &str = "        run: makers ci-check-workflows-download\n";
 const SYN_CHECK: &str = include_str!("../../../scripts/syn_check.sh");
 const SYN_SCAN: &str = "--manifest-path tools/syn-check/Cargo.toml -- --format text --workspace";
 const DECLARED_FIXTURES: &str = "quint declared fixtures match the specs";
-const DECLARED_FIXTURES_IF: &str =
-  "${{ matrix.part == 'fixtures' || (github.event_name == 'pull_request' && matrix.part == 'mbt') }}";
+const DECLARED_FIXTURES_IF: &str = "${{ matrix.part == 'fixtures' }}";
 
 fn xtask_binary() -> PathBuf {
   static BINARY: OnceLock<PathBuf> = OnceLock::new();
@@ -657,19 +656,27 @@ fn declared_fixture_routes() {
     "required freshness command",
   );
 
+  let pr_steps = ci["jobs"]["quint-pr-checks"]["steps"].as_array().unwrap();
+  assert!(
+    pr_steps.iter().any(|step| {
+      step["name"] == DECLARED_FIXTURES
+        && step["run"] == "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- quint-fixtures --check"
+    }),
+    "quint-pr-checks must run unsharded quint-fixtures --check on pull requests"
+  );
+
   let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-  for (event, base, input, part, count) in [
-    ("pull_request", "main", Some("quint-fixtures/stream_byte_reader_le.json"), "mbt", 6),
-    ("pull_request", "main", Some("tools/xtask/xtask/src/quint_fixtures.rs"), "mbt", 6),
-    ("schedule", "", None, "fixtures", 3),
-    ("workflow_dispatch", "", None, "fixtures", 3),
+  for path in ["quint-fixtures/stream_byte_reader_le.json", "tools/xtask/xtask/src/quint_fixtures.rs"] {
+    let selected =
+      selector(&repo, "scripts/select_pr_ci_jobs.py", &["--event", "pull_request", "--base-ref", "main", "--files", path]);
+    let selected: Value = serde_json::from_str(&selected).unwrap();
+    assert_eq!(selected["docs-only"].as_bool(), Some(false), "{path} must not be docs-only");
+    assert_eq!(selected["quint-pr-checks"].as_bool(), Some(true), "{path} must trigger quint-pr-checks on PR");
+  }
+  for (event, base, part, count) in [
+    ("schedule", "", "fixtures", 3),
+    ("workflow_dispatch", "", "fixtures", 3),
   ] {
-    if let Some(path) = input {
-      let selected =
-        selector(&repo, "scripts/select_pr_ci_jobs.py", &["--event", event, "--base-ref", base, "--files", path]);
-      let selected: Value = serde_json::from_str(&selected).unwrap();
-      assert_eq!(selected["docs-only"].as_bool(), Some(false), "{path} must reach the Quint job");
-    }
     let output = selector(&repo, "scripts/ci_quint_parts.py", &["--event", event, "--base-ref", base]);
     let matrix: Vec<Value> =
       serde_json::from_str(output.lines().find_map(|line| line.strip_prefix("matrix=")).unwrap()).unwrap();
@@ -679,8 +686,8 @@ fn declared_fixture_routes() {
       .map(|entry| (entry["shard"].as_u64().unwrap(), entry["shards"].as_u64().unwrap()))
       .collect();
     let every: Vec<_> = (1..=count).map(|shard| (shard, count)).collect();
-    assert_eq!(shards, every, "{event} {input:?} must check every {part} shard once");
-    eprintln!("{event} {input:?}: {part} {shards:?}");
+    assert_eq!(shards, every, "{event} must check every {part} shard once");
+    eprintln!("{event}: {part} {shards:?}");
   }
 }
 
@@ -828,7 +835,7 @@ fn rejects_declared_fixture_workflow_drift() {
 
   let marker = format!("      - name: {DECLARED_FIXTURES}\n");
   let next = "      # Keep this step last";
-  let (before, tail) = CI.split_once(&marker).unwrap();
+  let (before, tail) = CI.rsplit_once(&marker).unwrap();
   let (body, after) = tail.split_once(next).unwrap();
   for (scenario, replacement) in [
     ("missing", String::new()),
@@ -840,7 +847,7 @@ fn rejects_declared_fixture_workflow_drift() {
     let output = cli(root.path()).output().unwrap();
     let stderr = String::from_utf8_lossy(&output.stderr);
     let reason =
-      "ci.yml: quint-parts and quint must run on every Ready pull request and in the hourly run on main, and \
+      "ci.yml: quint-parts and quint must run live quint-connect MBT on schedule and workflow_dispatch only, and \
                   may not continue on error (QUINT_PARTS_IF, QUINT_IF, quint_job_structural)";
     assert_eq!(
       (output.status.code(), output.status.success(), stderr.lines().next()),
