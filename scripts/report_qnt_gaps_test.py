@@ -100,7 +100,13 @@ def commit_all(root, message):
     return git(root, "rev-parse", "HEAD").strip()
 
 
-def write_minimal_workspace(root, members=(("fraktor-actor", "crates/actor/bundle"),)):
+def write_minimal_workspace(
+    root,
+    members=(
+        ("fraktor-actor", "crates/actor/bundle"),
+        ("fraktor-actor-kernel", "crates/actor/kernel"),
+    ),
+):
     write_text(
         root,
         "Cargo.toml",
