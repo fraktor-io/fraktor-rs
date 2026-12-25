@@ -30,8 +30,9 @@ use std::{
 use fraktor_actor_kernel_domain::actor::Address;
 use fraktor_remote_kernel::kernel::{
   artery::artery_settings::ArterySettings,
-  association::{AssociationRegistry, HandshakeInboundOutcome},
+  association::{AssociationRegistry, HandshakeInboundOutcome, RoutedSend, RoutedSendOutcome},
   control::{HandshakeReq, HandshakeRsp, UniqueAddress},
+  control_junction::OutboundControlAction,
   flush::flush_on_shutdown::FlushShutdownState,
   framing::TcpFramingDecoder,
   handshake::{HandshakeSettings, HandshakeTransportSettings},
@@ -244,15 +245,17 @@ impl ReplayDriver for UnifiedDriver {
           .registry
           .send_routed(
             self.peer1_addr.clone(),
-            OutboundMessageKind::UserMessage,
-            "/user/ordinary",
-            1,
-            16,
-            b"ordinary".to_vec(),
+            RoutedSend {
+              kind: OutboundMessageKind::UserMessage,
+              path: "/user/ordinary",
+              path_uid: 1,
+              payload_len: 16,
+              message: b"ordinary".to_vec(),
+            },
             self.tick,
           )
           .expect("ordinary send")
-          .is_none()
+          == RoutedSendOutcome::Refused
         {
           self.dropped_quarantined += 1;
         }
@@ -262,15 +265,17 @@ impl ReplayDriver for UnifiedDriver {
           .registry
           .send_routed(
             self.peer1_addr.clone(),
-            OutboundMessageKind::UserMessage,
-            "/user/large1",
-            2,
-            512 * 1024,
-            b"large".to_vec(),
+            RoutedSend {
+              kind: OutboundMessageKind::UserMessage,
+              path: "/user/large1",
+              path_uid: 2,
+              payload_len: 512 * 1024,
+              message: b"large".to_vec(),
+            },
             self.tick,
           )
           .expect("large send")
-          .is_none()
+          == RoutedSendOutcome::Refused
         {
           self.dropped_quarantined += 1;
         }
@@ -280,30 +285,37 @@ impl ReplayDriver for UnifiedDriver {
           .registry
           .send_routed(
             self.peer1_addr.clone(),
-            OutboundMessageKind::ControlMessage,
-            "/system/control",
-            0,
-            8,
-            b"ctrl".to_vec(),
+            RoutedSend {
+              kind: OutboundMessageKind::ControlMessage,
+              path: "/system/control",
+              path_uid: 0,
+              payload_len: 8,
+              message: b"ctrl".to_vec(),
+            },
             self.tick,
           )
           .expect("control send");
-        assert!(routed.is_some(), "control message must pierce quarantine");
+        assert!(
+          matches!(routed, RoutedSendOutcome::Control { action: OutboundControlAction::Buffered, .. }),
+          "control message must pierce quarantine: {routed:?}"
+        );
       },
       | "SendActorSelectionPierce" => {
         let routed = self
           .registry
           .send_routed(
             self.peer1_addr.clone(),
-            OutboundMessageKind::ActorSelectionOrdinary,
-            "/user/sel",
-            3,
-            12,
-            b"sel".to_vec(),
+            RoutedSend {
+              kind: OutboundMessageKind::ActorSelectionOrdinary,
+              path: "/user/sel",
+              path_uid: 3,
+              payload_len: 12,
+              message: b"sel".to_vec(),
+            },
             self.tick,
           )
           .expect("selection send");
-        assert!(routed.is_some(), "actor selection must pierce quarantine");
+        assert!(matches!(routed, RoutedSendOutcome::Queued(_)), "actor selection must pierce quarantine: {routed:?}");
       },
       | "FrameRoundTrip" => {
         let mut decoder = TcpFramingDecoder::from_raw_parts(&[*b"PEKK"], 256 * 1024, 2 * 1024 * 1024);
@@ -414,10 +426,18 @@ fn actor_selection_ordinary_distributes_across_configured_lanes() {
   let assoc = registry.association_mut(assoc_id).expect("assoc");
   assoc.set_router(router);
 
-  let decision = assoc
-    .send_routed(OutboundMessageKind::ActorSelectionOrdinary, "/user/sel", 3, 12, b"sel-lane-3".to_vec())
+  let RoutedSendOutcome::Queued(decision) = assoc
+    .send_routed(RoutedSend {
+      kind: OutboundMessageKind::ActorSelectionOrdinary,
+      path: "/user/sel",
+      path_uid: 3,
+      payload_len: 12,
+      message: b"sel-lane-3".to_vec(),
+    })
     .expect("route")
-    .expect("not dropped");
+  else {
+    panic!("actor selection was not queued");
+  };
   assert_eq!(decision.stream_id(), LargeMessageRouter::<Vec<u8>>::ORDINARY_STREAM_ID);
   assert_eq!(decision.queue_index(), LargeMessageRouter::<Vec<u8>>::ORDINARY_QUEUE_INDEX + 3);
   assert_eq!(assoc.router_mut().poll_ordinary(3), Some(b"sel-lane-3".to_vec()));
@@ -477,10 +497,22 @@ fn system_messages_route_through_system_delivery_and_quarantine_gates_registry_s
   let assoc_id = registry.association_by_address(&peer).expect("assoc").id();
 
   // SystemMessage routes through SystemMessageDelivery (not router queues or outbound_control).
-  let sys_dec = registry
-    .send_routed(peer.clone(), OutboundMessageKind::SystemMessage, "/system/watch", 0, 16, b"watch".to_vec(), 2)
+  let RoutedSendOutcome::Queued(sys_dec) = registry
+    .send_routed(
+      peer.clone(),
+      RoutedSend {
+        kind: OutboundMessageKind::SystemMessage,
+        path: "/system/watch",
+        path_uid: 0,
+        payload_len: 16,
+        message: b"watch".to_vec(),
+      },
+      2,
+    )
     .expect("sys send")
-    .expect("accepted");
+  else {
+    panic!("system message was not accepted");
+  };
   assert_eq!(sys_dec.stream_id(), LargeMessageRouter::<Vec<u8>>::CONTROL_STREAM_ID);
   assert_eq!(registry.association(assoc_id).expect("assoc").pending_system_messages(), 1);
   assert_eq!(registry.association(assoc_id).expect("assoc").pending_control(), 0);
@@ -490,10 +522,22 @@ fn system_messages_route_through_system_delivery_and_quarantine_gates_registry_s
   registry.quarantine_uid(assoc_id, 10, false);
   let blocked = registry.send(peer.clone(), b"dropped".to_vec(), 3);
   assert!(blocked.delivered().is_empty() && blocked.handshake_req().is_none());
-  assert!(registry
-    .send_routed(peer.clone(), OutboundMessageKind::SystemMessage, "/system/watch", 0, 16, b"blocked".to_vec(), 4)
-    .expect("sys")
-    .is_none());
+  assert_eq!(
+    registry
+      .send_routed(
+        peer.clone(),
+        RoutedSend {
+          kind: OutboundMessageKind::SystemMessage,
+          path: "/system/watch",
+          path_uid: 0,
+          payload_len: 16,
+          message: b"blocked".to_vec()
+        },
+        4
+      )
+      .expect("sys"),
+    RoutedSendOutcome::Refused
+  );
 
   let req20 = HandshakeReq::new(UniqueAddress::new(peer.clone(), 20), local.address().clone());
   assert!(matches!(registry.receive_handshake_req(&req20, 5), HandshakeInboundOutcome::AcceptedRequest { .. }));

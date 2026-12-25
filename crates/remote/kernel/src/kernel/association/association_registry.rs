@@ -23,16 +23,19 @@ use alloc::{boxed::Box, collections::BTreeMap, string::String, vec::Vec};
 
 use fraktor_actor_kernel_domain::actor::Address;
 use fraktor_remote_kernel_domain::{
-  association_state::{InboundDeliveryDecision, OutboundMessageKind, UidQuarantineStatus, UidRegistrationDecision},
+  association_state::{InboundDeliveryDecision, UidQuarantineStatus, UidRegistrationDecision},
   handshake::{HandshakeAcceptance, HandshakeKind, HandshakePhase},
 };
 
-use super::{HandshakeCompletion, HandshakeInboundOutcome, OutboundDispatch, RemoteAssociation, TickOutcome};
+use super::{
+  HandshakeCompletion, HandshakeInboundOutcome, OutboundDispatch, RemoteAssociation, RoutedSend, RoutedSendOutcome,
+  TickOutcome,
+};
 use crate::kernel::{
   artery::artery_settings::ArterySettings,
   control::{HandshakeReq, HandshakeRsp, UniqueAddress},
   handshake::HandshakeSettings,
-  large_message::{LargeMessageError, StreamLaneDecision},
+  large_message::LargeMessageError,
   quarantine::Quarantined,
 };
 
@@ -340,7 +343,7 @@ impl<M> AssociationRegistry<M> {
     }
   }
 
-  /// Routes an outbound message of `kind` to `remote` through the unified [`RemoteAssociation`]
+  /// Routes the outbound message `send` to `remote` through the unified [`RemoteAssociation`]
   /// (enforcing quarantine gating/piercing, [`SystemMessageDelivery`] for system messages,
   /// [`OutboundControlJunction`] for control messages, and multi-lane routing/budgets).
   ///
@@ -351,17 +354,13 @@ impl<M> AssociationRegistry<M> {
   pub fn send_routed(
     &mut self,
     remote: Address,
-    kind: OutboundMessageKind,
-    path: &str,
-    path_uid: u64,
-    payload_len: usize,
-    message: M,
+    send: RoutedSend<'_, M>,
     now_nanos: u64,
-  ) -> Result<Option<StreamLaneDecision>, Box<LargeMessageError>> {
+  ) -> Result<RoutedSendOutcome<M>, Box<LargeMessageError>> {
     let assoc_id = self.resolve_outbound_association(remote, now_nanos);
     match self.associations.get_mut(&assoc_id) {
-      | Some(assoc) => assoc.send_routed(kind, path, path_uid, payload_len, message),
-      | None => Ok(None),
+      | Some(assoc) => assoc.send_routed(send),
+      | None => Ok(RoutedSendOutcome::Refused),
     }
   }
 

@@ -34,15 +34,19 @@ use fraktor_remote_kernel_domain::{
   handshake::HandshakePhase,
 };
 
-use super::OutboundDispatch;
+use super::{OutboundDispatch, RoutedSend, RoutedSendOutcome};
 use crate::kernel::{
   control::{HandshakeReq, UniqueAddress},
   control_junction::{InboundControlJunction, OutboundControlAction, OutboundControlJunction},
   flush::flush_on_shutdown::{FlushOnShutdownCoordinator, FlushShutdownState},
   handshake::HandshakeSettings,
-  large_message::{LargeMessageError, LargeMessageRouter, StreamLaneDecision},
+  large_message::{LargeMessageError, LargeMessageRouter},
   system_message::delivery::SystemMessageDelivery,
 };
+
+#[cfg(test)]
+#[path = "remote_association_test.rs"]
+mod tests;
 
 fn duration_nanos(duration: Duration) -> u64 {
   u64::try_from(duration.as_nanos()).unwrap_or(u64::MAX)
@@ -230,25 +234,20 @@ impl<M> RemoteAssociation<M> {
   /// [`SystemMessageDelivery`] for system messages, unified [`OutboundControlJunction`] for
   /// control-stream messages, and stream frame budgets for ordinary/large lanes.
   ///
-  /// Returns `Ok(None)` when the message is dropped because the active peer UID is quarantined
-  /// and `kind` does not pierce quarantine (or when `SystemMessageDelivery` refuses a system
-  /// message due to quarantine/queue overflow).
+  /// Returns [`RoutedSendOutcome::Refused`] when the message is dropped because the active peer
+  /// UID is quarantined and the kind does not pierce quarantine (or when `SystemMessageDelivery`
+  /// refuses a system message due to quarantine/queue overflow). A control-stream message comes
+  /// back with the action of the control junction, so the caller can emit it or report its drop.
   ///
   /// # Errors
   ///
   /// Returns [`LargeMessageError::FrameExceedsBudget`] when `payload_len` exceeds the target
   /// stream's frame budget.
-  pub fn send_routed(
-    &mut self,
-    kind: OutboundMessageKind,
-    path: &str,
-    path_uid: u64,
-    payload_len: usize,
-    message: M,
-  ) -> Result<Option<StreamLaneDecision>, Box<LargeMessageError>> {
+  pub fn send_routed(&mut self, send: RoutedSend<'_, M>) -> Result<RoutedSendOutcome<M>, Box<LargeMessageError>> {
+    let RoutedSend { kind, path, path_uid, payload_len, message } = send;
     let route = self.router.evaluate_route(kind, self.is_quarantined(), path, path_uid);
     let OutboundSendDecision::Route { queue_index, .. } = route else {
-      return Ok(None);
+      return Ok(RoutedSendOutcome::Refused);
     };
     let decision = self.router.decision_for_queue_index(queue_index);
     if payload_len > decision.max_frame_size() {
@@ -260,23 +259,23 @@ impl<M> RemoteAssociation<M> {
     }
     if kind == OutboundMessageKind::SystemMessage {
       match self.system_delivery.send(message) {
-        | Ok(()) => return Ok(Some(decision)),
+        | Ok(()) => return Ok(RoutedSendOutcome::Queued(decision)),
         | Err(_) => {
           if self.system_delivery.peer_quarantined() {
             if let Some(uid) = self.incarnation.peer_uid() {
               self.quarantined.insert(uid);
             }
           }
-          return Ok(None);
+          return Ok(RoutedSendOutcome::Refused);
         },
       }
     }
     if queue_index == LargeMessageRouter::<M>::CONTROL_QUEUE_INDEX {
-      drop(self.outbound_control.send_control_message(message));
-      return Ok(Some(decision));
+      let action = self.outbound_control.send_control_message(message);
+      return Ok(RoutedSendOutcome::Control { decision, action });
     }
     self.router.enqueue_for_decision(decision, payload_len, message)?;
-    Ok(Some(decision))
+    Ok(RoutedSendOutcome::Queued(decision))
   }
 
   /// Injects a side-channel control message into the outbound control junction
