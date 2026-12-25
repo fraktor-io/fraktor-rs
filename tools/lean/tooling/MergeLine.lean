@@ -5,7 +5,7 @@ open Aeneas Aeneas.Std Result
 namespace merge_line_domain
 
 open check_rollup merge_state_status mergeable_state mode pull_decision pull_facts queue_removal
-open review_gate_verdict review_status snapshot_evidence stage
+open review_gate_verdict review_status snapshot_evidence stage unread_pull_action
 
 /-- `evidence_is_complete` is total and always returns `ok b`. -/
 theorem evidence_is_complete_ok (evidence : SnapshotEvidence) :
@@ -672,5 +672,71 @@ theorem review_gate_success_ready (elapsed : U64) :
     evaluate_review_gate elapsed .Success false = ok .Ready := by
   unfold evaluate_review_gate coderabbit_is_waiting
   simp
+
+/-- `decide_unread_pull` is total over all stages and queue-listing flags. -/
+theorem decide_unread_pull_ok (s : Stage) (listed_in_queue : Bool) :
+    ∃ a : UnreadPullAction, decide_unread_pull s listed_in_queue = ok a := by
+  unfold decide_unread_pull
+  cases s <;> exact ⟨_, rfl⟩
+
+/-- An unreadable PR stops the pass iff the line runs in Stage 1 (`Serial`), where only the first
+    PR in the order may move (`tools/xtask/specs/merge_line_unread.qnt:43-50`, `stageOneKeepsTheOrder`). -/
+theorem decide_unread_pull_stops_iff_serial (s : Stage) (listed_in_queue : Bool) :
+    decide_unread_pull s listed_in_queue = ok .StopPass ↔ s = .Serial := by
+  unfold decide_unread_pull
+  cases s <;> simp
+
+/-- In Stage 2 (`Parallel`), an unreadable PR is left out instead of stopping the pass and keeps
+    its `listed_in_queue` membership intact (`tools/xtask/specs/merge_line_unread.qnt:43-50`, `othersMove`). -/
+theorem parallel_unread_leaves_out_preserving_queue (listed_in_queue : Bool) :
+    decide_unread_pull .Parallel listed_in_queue = ok (.LeaveOut listed_in_queue) := by
+  rfl
+
+/-- Safety (`neverArmsUnread` in `tools/xtask/specs/merge_line_unread.qnt:97`): even in Stage 2
+    when `decide_unread_pull` leaves an unreadable PR out so the pass continues, an unreadable
+    snapshot never authorizes enqueueing or any other GitHub write mutation. -/
+theorem unread_pull_never_authorizes_even_when_pass_continues
+    (m : Mode) (evidence : SnapshotEvidence) (facts : PullFacts)
+    (requested revalidated listed_in_queue : Bool)
+    (h : evidence.readable = false) :
+    decide_unread_pull .Parallel listed_in_queue = ok (.LeaveOut listed_in_queue) ∧
+    authorize_enqueue m evidence facts revalidated = ok false ∧
+    authorize_write m evidence requested revalidated = ok false := by
+  have hinc : evidence_is_complete evidence = ok false := by
+    apply evidence_is_complete_false_of_not
+    intro hc
+    have hspec := (evidence_is_complete_iff evidence).mp hc
+    rw [hspec.1] at h
+    exact Bool.noConfusion h
+  exact ⟨rfl,
+    incomplete_evidence_never_authorizes_enqueue m evidence facts revalidated hinc,
+    incomplete_evidence_never_authorizes_write m evidence requested revalidated hinc⟩
+
+/-- Progress (`othersMove` in `tools/xtask/specs/merge_line_unread.qnt:102-106`): in Stage 2,
+    a readable, green, ready, non-queued sibling PR with complete evidence and a revalidated head
+    still authorizes enqueueing in `Act` mode regardless of `any_in_queue` (including when an
+    unreadable PR left out of the pass was recorded in `queued_outside`) and `contains_main`. -/
+theorem parallel_ready_sibling_authorizes_despite_left_out_queued
+    (evidence : SnapshotEvidence) (facts : PullFacts)
+    (hev : evidence_is_complete evidence = ok true)
+    (hstage : facts.stage = .Parallel)
+    (hchecks : facts.checks = .Success)
+    (hthreads : facts.unresolved_threads = 0#u32)
+    (hmergeable : facts.mergeable = .Mergeable)
+    (hstate : facts.merge_state.is_ready = ok true)
+    (hhold : facts.hold_label = false)
+    (hejected : facts.ejected_head = false)
+    (hinq : facts.in_queue = false)
+    (hauto : facts.auto_merge = false)
+    (hrev : facts.review_waiting = false) :
+    authorize_enqueue .Act evidence facts true = ok true := by
+  cases facts with
+  | mk s checks unresolved mergeable merge_state hold contains_main auto_merge in_queue
+      any_in_queue ejected_head ejected_label conflict_noted review_waiting =>
+    dsimp only at hstage hchecks hthreads hmergeable hstate hhold hejected hinq hauto hrev
+    subst hstage; subst hchecks; subst hthreads; subst hmergeable; subst hhold
+    subst hejected; subst hinq; subst hauto; subst hrev
+    unfold authorize_enqueue decide_pull is_green is_skipped owner_must_act is_ejected is_ready
+    cases contains_main <;> simp [hev, hstate]
 
 end merge_line_domain

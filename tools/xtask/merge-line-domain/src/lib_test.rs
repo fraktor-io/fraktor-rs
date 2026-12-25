@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 use crate::{
-  authorize_enqueue, authorize_write, decide_pull, evaluate_review_gate, evidence_is_complete, is_head_ejected,
-  CheckRollup, MergeStateStatus, MergeableState, Mode, PullDecision, PullFacts, QueueRemoval, ReviewGateVerdict,
-  ReviewStatus, SnapshotEvidence, Stage, REVIEW_CAP_SECS, REVIEW_GRACE_SECS,
+  authorize_enqueue, authorize_write, decide_pull, decide_unread_pull, evaluate_review_gate, evidence_is_complete,
+  is_head_ejected, CheckRollup, MergeStateStatus, MergeableState, Mode, PullDecision, PullFacts, QueueRemoval,
+  ReviewGateVerdict, ReviewStatus, SnapshotEvidence, Stage, UnreadPullAction, REVIEW_CAP_SECS, REVIEW_GRACE_SECS,
 };
 
 fn complete_evidence() -> SnapshotEvidence {
@@ -152,4 +152,12 @@ fn only_a_head_first_seen_after_the_removal_is_released() {
     assert!(is_head_ejected(removal, Some(100)), "{removal:?}");
     assert!(!is_head_ejected(removal, Some(101)), "{removal:?}");
   }
+}
+
+#[test]
+fn unread_pull_stops_serial_and_leaves_out_parallel() {
+  assert_eq!(decide_unread_pull(Stage::Serial, false), UnreadPullAction::StopPass);
+  assert_eq!(decide_unread_pull(Stage::Serial, true), UnreadPullAction::StopPass);
+  assert_eq!(decide_unread_pull(Stage::Parallel, false), UnreadPullAction::LeaveOut { count_as_queued: false });
+  assert_eq!(decide_unread_pull(Stage::Parallel, true), UnreadPullAction::LeaveOut { count_as_queued: true });
 }

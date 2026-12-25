@@ -387,7 +387,7 @@ fn assert_act_fails_without_writes(fake: &mut FakeGh, expected_err: &str) {
   ])
   .unwrap();
   let err = match run_with_runner(&opts, fake) {
-    | Ok(report) => report.unread.join("; "),
+    | Ok(report) => report.all_errors().join("; "),
     | Err(err) => err,
   };
   assert!(err.contains(expected_err), "expected error containing `{expected_err}`, got `{err}`");
@@ -1025,6 +1025,71 @@ fn an_unread_pull_in_the_queue_still_counts_as_queued() {
   let line = read_line(&mut fake, REPO, Stage::Parallel, now).unwrap();
   assert_eq!(line.queued_outside, [2]);
   assert_eq!(line.unread.keys().copied().collect::<Vec<_>>(), [2]);
+}
+
+#[test]
+fn preserves_unread_diagnostics_when_apply_or_armed_files_fails() {
+  // PR #2 is unread and PR #1 fails head revalidation during `apply`: both diagnostics and the
+  // report must be preserved, and neither PR may be mutated.
+  let mut apply_fail = unread_second_pull(|p2| p2["queueRemovals"] = Value::Null);
+  apply_fail.set("pulls/1", RouteVal::Raw(head_sha(99)));
+  let report = run_with_runner(&options("2"), &mut apply_fail).expect("report must still be built on apply failure");
+  assert_eq!(report.unread.len(), 1, "{:?}", report.unread);
+  assert!(
+    report.unread[0].starts_with("#2 left out") && report.unread[0].contains("incomplete merge queue history"),
+    "{:?}",
+    report.unread
+  );
+  assert_eq!(report.errors.len(), 1, "{:?}", report.errors);
+  assert!(
+    report.errors[0].contains("arm #1") && report.errors[0].contains("head changed before write"),
+    "{:?}",
+    report.errors
+  );
+  let combined = report.all_errors().join("; ");
+  assert!(combined.contains(&report.unread[0]) && combined.contains(&report.errors[0]), "{combined}");
+  assert!(report.text.contains(&report.unread[0]), "summary must keep unread note: {}", report.text);
+  assert!(
+    report.json["waits"].as_array().unwrap().iter().any(|w| w.as_str() == Some(report.unread[0].as_str())),
+    "JSON waits must keep unread note: {}",
+    report.json
+  );
+  assert!(
+    !apply_fail.calls.iter().any(|call| call.join(" ").contains("mutation(")),
+    "neither PR may be mutated when #1 fails revalidation and #2 is unread: {:?}",
+    apply_fail.calls
+  );
+
+  // PR #2 is unread and `armed_files` fails after PR #1 is armed: both diagnostics and the report
+  // must be preserved, and only PR #1 may be mutated.
+  let mut files_fail = unread_second_pull(|p2| p2["queueRemovals"] = Value::Null);
+  files_fail.set("pulls/1/files", RouteVal::Err("HTTP 500 Internal Server Error".into()));
+  let report =
+    run_with_runner(&options("2"), &mut files_fail).expect("report must still be built on armed_files failure");
+  assert_eq!(report.unread.len(), 1, "{:?}", report.unread);
+  assert!(
+    report.unread[0].starts_with("#2 left out") && report.unread[0].contains("incomplete merge queue history"),
+    "{:?}",
+    report.unread
+  );
+  assert_eq!(report.errors.len(), 1, "{:?}", report.errors);
+  assert!(report.errors[0].contains("HTTP 500 Internal Server Error"), "{:?}", report.errors);
+  let combined = report.all_errors().join("; ");
+  assert!(combined.contains(&report.unread[0]) && combined.contains(&report.errors[0]), "{combined}");
+  assert!(report.text.contains(&report.unread[0]), "summary must keep unread note: {}", report.text);
+  assert!(
+    report.json["waits"].as_array().unwrap().iter().any(|w| w.as_str() == Some(report.unread[0].as_str())),
+    "JSON waits must keep unread note: {}",
+    report.json
+  );
+  let writes: Vec<String> = files_fail
+    .calls
+    .iter()
+    .map(|call| call.join(" "))
+    .filter(|call| ["mutation(", "-X POST", "-X PUT", "-X DELETE"].iter().any(|write| call.contains(write)))
+    .collect();
+  assert_eq!(writes.len(), 1, "only PR #1 may be mutated: {writes:?}");
+  assert!(writes[0].contains("id=PR_1"), "{writes:?}");
 }
 
 #[test]
