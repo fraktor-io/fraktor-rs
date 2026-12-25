@@ -43,7 +43,7 @@ pub(crate) struct ActorNode {
   tags: BTreeSet<String>,
   dispatcher_id: Option<String>,
   is_dead_letter_listener: bool,
-  branch: Guardian,
+  branch: Option<Guardian>,
   parent: WeakActorRef,
   activity: Arc<CellActivity>,
   /// `true` from commit in the parent's `ChildrenHub` until the end of
@@ -69,7 +69,7 @@ impl ActorNode {
     tags: BTreeSet<String>,
     dispatcher_id: Option<String>,
     is_dead_letter_listener: bool,
-    branch: Guardian,
+    branch: Option<Guardian>,
     parent: WeakActorRef,
     activity: Arc<CellActivity>,
     deferred_pool: Option<DeferredPool>,
@@ -117,8 +117,9 @@ impl ActorNode {
     self.is_dead_letter_listener
   }
 
-  /// Returns which top-level guardian branch (`/user`, `/system`, `/`) owns this actor.
-  pub(in super::super) const fn branch(&self) -> Guardian {
+  /// Returns which top-level guardian branch (`/user`, `/system`, `/`) owns this actor,
+  /// or `None` for an unparented test actor (and its descendants) attached to a non-cell supervisor.
+  pub(in super::super) const fn branch(&self) -> Option<Guardian> {
     self.branch
   }
 
@@ -141,6 +142,13 @@ impl ActorNode {
   /// `true` if this call transitioned `active` from `false` to `true`.
   pub(in super::super) fn mark_entered_parent(&self) -> bool {
     self.in_parent.store(true, Ordering::Release);
+    !self.active.swap(true, Ordering::AcqRel)
+  }
+
+  /// Marks an unparented test actor as active without entering any parent's
+  /// children container.
+  #[cfg(feature = "test-support")]
+  pub(in super::super) fn mark_active_unparented(&self) -> bool {
     !self.active.swap(true, Ordering::AcqRel)
   }
 

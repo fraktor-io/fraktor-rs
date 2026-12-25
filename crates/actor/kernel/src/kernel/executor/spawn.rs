@@ -467,7 +467,9 @@ impl SharedTables {
       let record = ChildRecord { child: self_ref.clone(), history: RestartHistory::new(), spawn_strategy };
       mailbox.enter_table();
       if node.mark_entered_parent() {
-        self.branch_hub(node.branch()).inc_active();
+        if let Some(branch) = node.branch() {
+          self.branch_hub(branch).inc_active();
+        }
       }
       if let Some(hub) = parent.children_hub() {
         hub.insert_direct(record, &strategy);
@@ -505,7 +507,13 @@ impl SharedTables {
     let actor_kind = props.actor_kind();
     let tags = props.tags().clone();
     let dispatcher_id = props.dispatcher().map(str::to_string);
-    let branch = Self::branch_of_path(&self_ref.path());
+    let branch = if self.is_guardian(creator) {
+      Some(Self::branch_of_path(&self_ref.path()))
+    } else if let Some(parent_node) = creator.actor_node() {
+      parent_node.branch()
+    } else {
+      None
+    };
     let activity = Arc::new(CellActivity::new());
     let cell = ActorCell::pending(self_ref.clone(), cell_parent, props, setup, Arc::clone(&activity));
     #[cfg(feature = "test-support")]
@@ -647,7 +655,7 @@ impl SharedTables {
     let spawn_strategy = (parent_ref.is_some() && origin != SpawnOrigin::Inherited).then(|| strategy.clone());
     let record = ChildRecord { child: self_ref.clone(), history: RestartHistory::new(), spawn_strategy };
     let parent_hub = Arc::clone(name.hub());
-    let branch_hub = self.branch_hub(node.branch());
+    let branch_hub = node.branch().map(|branch| self.branch_hub(branch));
     let name_str = name.path().name();
     let refused = parent_hub.state.with(|state| {
       if let Err(error) = self.check_parent_takes(state, &parent_hub, parent_ref, kind, origin, recheck_parent) {
@@ -661,7 +669,9 @@ impl SharedTables {
       }
       mailbox.enter_table();
       if node.mark_entered_parent() {
-        branch_hub.inc_active();
+        if let Some(branch_hub) = branch_hub {
+          branch_hub.inc_active();
+        }
       }
       None
     });
@@ -688,6 +698,67 @@ impl SharedTables {
     }
     if !deferred {
       self.start_installed_actor(&mailbox, parent_ref, &self_ref)?;
+    }
+    Ok(self_ref)
+  }
+
+  /// Installs and starts a `TestActorRef` attached to a non-cell supervisor
+  /// (such as a `FunctionRef`, `dead_letters`, or an ask reply ref) that owns
+  /// no [`ChildrenHub`] (`TestActorRef.scala:49-53`).
+  ///
+  /// The actor is tracked in `orphaned_stopping` (without incrementing any
+  /// guardian branch's active count) so `stop_all` still closes its mailbox
+  /// and descendants on shutdown while graceful guardian termination never
+  /// stalls waiting on an unsupervised branch.
+  #[cfg(feature = "test-support")]
+  pub(super) fn install_unparented_test_actor(
+    &self,
+    path: ActorPath,
+    props: Props,
+    plan: MailboxPlan,
+    parent: ActorRef,
+    handle: ActorHandle,
+  ) -> Result<ActorRef, ActorCreationError> {
+    let mailbox = match self.build_spawn_mailbox(plan, SpawnOrigin::Inherited) {
+      | Ok(built) => built,
+      | Err(payload) => {
+        let problem = Self::queue_problem(&path, &props);
+        return Err(Self::refuse_queue(problem, payload).into());
+      },
+    };
+    let self_ref = ActorRef::for_mailbox(self.spawn_actor_id(&path), path, Arc::clone(&mailbox.1));
+    let self_ref = self_ref.with_kind(ActorRefKind::TestActor).with_parent(&parent);
+    let strategy = SupervisorStrategy::default_strategy();
+    let (mailbox, node) = self.attach_cell_and_node(
+      &self_ref,
+      Some(parent.clone()),
+      &parent,
+      props,
+      mailbox,
+      None,
+      0,
+      false,
+      &strategy,
+    );
+    drop(mailbox.attach_handle(handle));
+    self.queue_create(&mailbox, Some(&parent), &self_ref);
+    let refused = self.inner.with(|s| {
+      if self.is_terminated() {
+        return true;
+      }
+      mailbox.enter_table();
+      node.mark_active_unparented();
+      s.orphaned_stopping.insert(self_ref.key(), self_ref.downgrade());
+      self.has_orphaned_stopping.store(true, Ordering::Release);
+      false
+    });
+    if refused {
+      drop(mailbox.close());
+      return Err(IllegalStateException::terminating().into());
+    }
+    if let Err(error) = self.start_installed_actor(&mailbox, Some(&parent), &self_ref) {
+      self.abort_unstarted_child(&self_ref);
+      return Err(error);
     }
     Ok(self_ref)
   }

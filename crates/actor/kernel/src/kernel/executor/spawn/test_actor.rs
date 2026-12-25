@@ -22,7 +22,7 @@
 
 //! Creation of the actors a test wraps for [`SharedTables`].
 
-use alloc::string::ToString;
+use alloc::{format, string::ToString};
 #[cfg(target_has_atomic = "64")]
 use portable_atomic::{AtomicU64, Ordering};
 
@@ -160,8 +160,22 @@ impl SharedTables {
         handle,
       );
     }
-    // Pekko's `TestActorRef` logs an error for a supervisor without a cell and
-    // starts anyway (`TestActorRef.scala:49-53`). Such a parent is refused here.
+    let non_actor_supervisor = !self.is_guardian(&parent) && parent.mailbox_endpoint().is_none();
+    if non_actor_supervisor {
+      let child_name = label();
+      let path = parent.path().with_child(&child_name);
+      let verified = self.verify_configuration(&props, &path)?;
+      let plan = if props.has_router() { self.plan_mailbox_of(&props) } else { verified };
+      let message = format!(
+        "trying to attach child {} to unknown type of supervisor {}, this is not going to end well",
+        child_name,
+        parent.path(),
+      );
+      self.publish_error(&parent, &message);
+      handle.set_dispatcher_kind(dispatcher_kind);
+      handle.set_dead_letters(self.dead_letters());
+      return self.install_unparented_test_actor(path, props, plan, parent, handle);
+    }
     self.check_new_child(&parent)?;
     if let Some(name) = name {
       self.check_named_child(&parent, name, true)?;
