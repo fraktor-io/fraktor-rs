@@ -64,11 +64,27 @@ class Fixture:
         return files
 
 
+def _resolve_spec_path(family: str, crate: str, name: str, subdir: str | None) -> str:
+    """Resolve a spec path across `specs/{interface,boundary,impl}/<name>_{contract,boundary,impl}.qnt`."""
+    spec_rel = f"{subdir}/{name}" if subdir else name
+    direct = f"crates/{family}/{crate}/specs/{spec_rel}.qnt"
+    if (ROOT / direct).is_file():
+        return direct
+    crates_to_try = [crate]
+    if family == "actor" and crate == "bundle":
+        crates_to_try.append("kernel")
+    for candidate_crate in crates_to_try:
+        for kind_dir, suffix in (("interface", "contract"), ("boundary", "boundary"), ("impl", "impl")):
+            candidate = f"crates/{family}/{candidate_crate}/specs/{kind_dir}/{name}_{suffix}.qnt"
+            if (ROOT / candidate).is_file():
+                return candidate
+    return direct
+
+
 def actor_fixture(name: str, *, crate: str = "bundle", subdir: str | None = None, **fixture) -> Fixture:
     """The fixture of `crates/actor/<crate>/specs/[<subdir>/]<name>.qnt`, written next to the actor's tests."""
     stem = Path(name).name
-    spec_rel = f"{subdir}/{name}" if subdir else name
-    spec = f"crates/actor/{crate}/specs/{spec_rel}.qnt"
+    spec = _resolve_spec_path("actor", crate, name, subdir)
     out = f"crates/actor/{crate}/tests/{stem}_traces.json"
     return Fixture(spec=spec, out=out, **fixture)
 
@@ -76,9 +92,8 @@ def actor_fixture(name: str, *, crate: str = "bundle", subdir: str | None = None
 def stream_fixture(name: str, *, crate: str = "kernel", subdir: str | None = None, **fixture) -> Fixture:
     """The stream fixture, with ITF integers decoded for Rust."""
     stem = Path(name).name
-    spec_rel = f"{subdir}/{name}" if subdir else name
     return Fixture(
-        spec=f"crates/stream/{crate}/specs/{spec_rel}.qnt",
+        spec=_resolve_spec_path("stream", crate, name, subdir),
         out=f"crates/stream/{crate}/tests/{stem}_traces.json",
         project=project_stream_value,
         **fixture,

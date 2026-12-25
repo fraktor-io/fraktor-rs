@@ -170,7 +170,8 @@ pub(crate) fn action_name(step: &dyn StepView) -> String {
   }
 }
 
-/// Replays one cached ITF entry over `driver`; a rejection names the step, action, field and values.
+/// Replays one cached ITF entry over `driver`; a rejection names the step, action, field and
+/// values.
 fn replay_cached_entry<D>(cache_prefix: &str, run: &str, driver: D) -> Result<usize, String>
 where
   D: ReplayDriver,
@@ -210,7 +211,8 @@ where
   }
 }
 
-/// Asserts that the production code leaves each cached mutant run with its expected first divergence.
+/// Asserts that the production code leaves each cached mutant run with its expected first
+/// divergence.
 pub(crate) fn assert_rejects_cached_run_mutants<D>(cache_prefix: &str, mutants: &[(&str, &str)], driver: impl Fn() -> D)
 where
   D: ReplayDriver,
@@ -222,6 +224,24 @@ where
   assert_eq!(actual, expected);
 }
 
+fn resolve_main(spec: &str) -> Option<String> {
+  let stem = Path::new(spec).file_stem().and_then(OsStr::to_str)?;
+  let stripped =
+    stem.strip_suffix("_contract").or_else(|| stem.strip_suffix("_boundary")).or_else(|| stem.strip_suffix("_impl"))?;
+  let source = fs::read_to_string(spec).ok()?;
+  let modules: Vec<&str> = source
+    .lines()
+    .filter_map(|line| {
+      let rest = line.trim_start().strip_prefix("module ")?;
+      rest.split(|c: char| !c.is_ascii_alphanumeric() && c != '_').next().filter(|name| !name.is_empty())
+    })
+    .collect();
+  if modules.len() > 1 && !modules.contains(&stem) && modules.contains(&stripped) {
+    return Some(stripped.to_string());
+  }
+  None
+}
+
 /// Replays `run` of `spec` over `driver`; a rejection names the step, action, field and values.
 fn replay<D>(spec: &str, run: &str, driver: D) -> Result<usize, String>
 where
@@ -231,7 +251,13 @@ where
   let progress = Rc::new(Progress::default());
   let config = Replay {
     test_name: run.into(),
-    gen_config: TestConfig { spec: spec.into(), main: None, test: run.into(), max_samples: Some(1), seed: SEED.into() },
+    gen_config: TestConfig {
+      spec: spec.into(),
+      main: resolve_main(spec),
+      test: run.into(),
+      max_samples: Some(1),
+      seed: SEED.into(),
+    },
   };
   let result = run_test(Observed { driver, progress: Rc::clone(&progress) }, config);
   let divergence = progress.divergence.take();

@@ -28,6 +28,7 @@ def generate(quint: str) -> str:
                 quint,
                 "test",
                 "--backend=typescript",
+                "--main=test_fsm_ref",
                 "--seed=0x2c6",
                 f"--match=^{RUN}$",
                 f"--out-itf={trace}",

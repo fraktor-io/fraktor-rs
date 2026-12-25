@@ -40,42 +40,45 @@
 //! that point, which delivers what the model still counts at a later `drive`.
 //! The walk up to there is probed as a whole one is.
 
-use core::{fmt, time::Duration};
-use std::cell::RefCell;
-use std::collections::BTreeSet;
-use std::io;
-use std::rc::Rc;
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{mpsc, Arc, Mutex};
+use core::{any::Any, fmt, time::Duration};
+use std::{
+  cell::RefCell,
+  collections::BTreeSet,
+  io,
+  rc::Rc,
+  sync::{
+    atomic::{AtomicU64, Ordering},
+    mpsc, Arc, Mutex,
+  },
+};
 
 use fraktor_actor::adaptor::ChannelBoundary;
-use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
-use fraktor_actor_kernel::kernel::actor::actor_system::configuration::SchedulerSettings;
-use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
-use fraktor_actor_kernel::kernel::actor::fsm::Fsm;
-use fraktor_actor_kernel::kernel::actor::fsm::FsmState;
-use fraktor_actor_kernel::kernel::actor::fsm::FsmView;
-use fraktor_actor_kernel::kernel::actor::logging::{Error as LogError, LogEvent};
-use fraktor_actor_kernel::kernel::actor::receive_timeout::ReceiveTimeout;
-use fraktor_actor_kernel::kernel::actor::receive_timeout::ReceiveTimeoutSetting;
-use fraktor_actor_kernel::kernel::actor::scheduler::{Cancellable, FnSchedulerTask, ScheduleError};
-use fraktor_actor_kernel::kernel::actor::setup::{ActorSystemSetup, ClockSetup};
-use fraktor_actor_kernel::kernel::actor::Actor;
-use fraktor_actor_kernel::kernel::actor::ActorContext;
-use fraktor_actor_kernel::kernel::actor::Props;
-use fraktor_actor_kernel::kernel::event::EventClass;
-use fraktor_actor_kernel::kernel::message::Message;
-use fraktor_actor_port::scheduler::TickOutcome;
-use fraktor_actor_port::Clock;
-use quint_connect::runner::{run_test, Config as TestConfig, RunConfig};
-use quint_connect::{Config, Driver, Result as ReplayResult, State, Step};
+use fraktor_actor_kernel::kernel::{
+  actor::{
+    actor_ref::ActorRef,
+    actor_system::{configuration::SchedulerSettings, ActorSystem},
+    fsm::{Fsm, FsmState, FsmView},
+    logging::{Error as LogError, LogEvent},
+    receive_timeout::{ReceiveTimeout, ReceiveTimeoutSetting},
+    scheduler::{Cancellable, FnSchedulerTask, ScheduleError},
+    setup::{ActorSystemSetup, ClockSetup},
+    supervision::ActorError,
+    Actor, ActorContext, Props,
+  },
+  event::EventClass,
+  message::Message,
+};
+use fraktor_actor_port::{scheduler::TickOutcome, Clock};
+use quint_connect::{
+  runner::{run_test, Config as TestConfig, RunConfig},
+  Config, Driver, Result as ReplayResult, State, Step,
+};
 use serde::{Deserialize, Deserializer};
 
-use crate::test_kit_extension::TestTimeFactor;
-use crate::tests::{assert_invariant_rejects, pick, MbtMutant, Mutant};
-
-use core::any::Any;
-use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
+use crate::{
+  test_kit_extension::TestTimeFactor,
+  tests::{assert_invariant_rejects, pick, MbtMutant, Mutant},
+};
 const PROBE_MS: i64 = 200;
 const CLOCK_READ_TIMEOUT: Duration = Duration::from_secs(5);
 
@@ -630,7 +633,7 @@ fn replay(name: &str, spec: &str, (init, step): (&str, &str), samples: usize) ->
     test_name: name.to_owned(),
     gen_config: RunConfig {
       spec: spec.to_owned(),
-      main: None,
+      main: Some("executor_timer_deadline".to_owned()),
       init: Some(init.to_owned()),
       step: Some(step.to_owned()),
       max_samples: Some(samples),

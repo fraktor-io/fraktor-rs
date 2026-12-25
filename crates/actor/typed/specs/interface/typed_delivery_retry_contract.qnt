@@ -247,4 +247,21 @@ module typed_delivery_retry {
     unconfirmedFrom >= 1 and unconfirmedFrom <= sent + 1,
     holding implies unconfirmedFrom == first,
   }
+
+  run sendAndConfirmTest =
+    init
+      .then(send)
+      .then(confirm)
+      .then(send)
+      .then(confirm)
+      .expect(confirmed == 2 and invariant)
+
+  run dropAndGapRecoverTest =
+    init
+      .then(send)
+      .then(confirm)
+      .then(sendAndDrop)
+      .then(send)
+      .then(confirm)
+      .expect(confirmed == 2 and lost == 0 and invariant)
 }

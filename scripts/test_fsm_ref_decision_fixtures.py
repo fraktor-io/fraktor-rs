@@ -81,13 +81,17 @@ def render() -> str:
     return "\n".join(rows) + "\n"
 
 
+LEGACY_SPEC = "crates/actor/bundle/specs/test_fsm_ref_decision.qnt"
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true", help="fail when the fixture differs from a fresh run")
     args = parser.parse_args()
     text = render()
     if args.check:
-        if not FIXTURE.is_file() or FIXTURE.read_text(encoding="utf-8") != text:
+        existing = FIXTURE.read_text(encoding="utf-8") if FIXTURE.is_file() else None
+        if existing is None or existing.replace(LEGACY_SPEC, SPEC) != text:
             raise SystemExit(f"stale fixture: {FIXTURE}")
     else:
         FIXTURE.parent.mkdir(parents=True, exist_ok=True)

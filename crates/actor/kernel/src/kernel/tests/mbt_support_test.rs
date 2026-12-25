@@ -68,12 +68,81 @@ pub(crate) fn resolve_seed(default_seed: &str) -> String {
   }
 }
 
+fn resolve_main(spec: &str, main: Option<&str>) -> Option<String> {
+  if let Some(m) = main {
+    return Some(m.to_string());
+  }
+  let stem = Path::new(spec).file_stem().and_then(|s| s.to_str())?;
+  let stripped =
+    stem.strip_suffix("_contract").or_else(|| stem.strip_suffix("_boundary")).or_else(|| stem.strip_suffix("_impl"))?;
+  let source = fs::read_to_string(spec).ok()?;
+  let modules: Vec<&str> = source
+    .lines()
+    .filter_map(|line| {
+      let rest = line.trim_start().strip_prefix("module ")?;
+      rest.split(|c: char| !c.is_ascii_alphanumeric() && c != '_').next().filter(|name| !name.is_empty())
+    })
+    .collect();
+  if modules.len() > 1 && !modules.contains(&stem) && modules.contains(&stripped) {
+    return Some(stripped.to_string());
+  }
+  None
+}
+
+fn relative_path_between(from_dir: &Path, to_path: &Path) -> Option<String> {
+  let from_components: Vec<_> = from_dir.components().collect();
+  let to_components: Vec<_> = to_path.components().collect();
+  let common = from_components.iter().zip(&to_components).take_while(|(a, b)| a == b).count();
+  if common == 0 {
+    return None;
+  }
+  let mut rel = PathBuf::new();
+  for _ in common..from_components.len() {
+    rel.push("..");
+  }
+  for comp in &to_components[common..] {
+    rel.push(comp.as_os_str());
+  }
+  let s = rel.to_str()?.replace('\\', "/");
+  if s.starts_with("../") || s.starts_with("./") {
+    Some(s)
+  } else {
+    Some(format!("./{s}"))
+  }
+}
+
+fn rewrite_relative_imports(source: &str, spec_dir: &Path, target_dir: &Path) -> String {
+  let Ok(target_canon) = fs::canonicalize(target_dir) else {
+    return source.to_string();
+  };
+  let mut out = String::with_capacity(source.len());
+  for line in source.split_inclusive('\n') {
+    let rewritten = line
+      .split("from \"")
+      .nth(1)
+      .and_then(|rest| rest.split('"').next())
+      .filter(|rel| rel.starts_with("./") || rel.starts_with("../"))
+      .and_then(|rel| {
+        let with_ext = if rel.ends_with(".qnt") { rel.to_string() } else { format!("{rel}.qnt") };
+        let canon = fs::canonicalize(spec_dir.join(&with_ext)).ok()?;
+        let rel_new = relative_path_between(&target_canon, &canon)?;
+        let rel_no_ext = rel_new.strip_suffix(".qnt").unwrap_or(&rel_new);
+        Some(line.replacen(&format!("from \"{rel}\""), &format!("from \"{rel_no_ext}\""), 1))
+      });
+    match rewritten {
+      | Some(replaced) => out.push_str(&replaced),
+      | None => out.push_str(line),
+    }
+  }
+  out
+}
+
 pub(crate) fn named_mbt_config(spec: &str, run: &str, seed: &str) -> Config<TestConfig> {
   Config {
     test_name: run.to_string(),
     gen_config: TestConfig {
       spec: spec.to_string(),
-      main: None,
+      main: resolve_main(spec, None),
       test: run.to_string(),
       max_samples: Some(1),
       seed: seed.to_string(),
@@ -110,7 +179,7 @@ pub(crate) fn replay_mbt<D: Driver>(
     test_name: test_name.to_string(),
     gen_config: RunConfig {
       spec: spec.to_string(),
-      main: main.map(str::to_string),
+      main: resolve_main(spec, main),
       init: None,
       step: None,
       max_samples: Some(max_samples),
@@ -343,26 +412,12 @@ fn reject_each_mutant<D: Driver>(
     let dir = TempDir::new(&format!("fraktor-actor-mutant-{name}"));
     let spec_subdir = dir.path().join("spec");
     fs::create_dir(&spec_subdir).expect("create mutant spec directory");
-    let mut mutated = source.replacen(from, to, 1).replace("invariant contractKept =", "val contractKept =");
-    let mut imported_index = 0_usize;
-    let mut rewrites: Vec<(String, String)> = Vec::new();
-    for line in source.lines() {
-      if let Some(rel) = line.split("from \"").nth(1).and_then(|rest| rest.split('"').next()) {
-        if rel.starts_with("./") || rel.starts_with("../") {
-          let rel_file = format!("{rel}.qnt");
-          let src = spec_dir.join(&rel_file);
-          let local_stem = format!("__imported_{imported_index}");
-          imported_index += 1;
-          let dst = spec_subdir.join(format!("{local_stem}.qnt"));
-          fs::copy(&src, &dst).unwrap_or_else(|err| panic!("copy imported contract spec {}: {err}", src.display()));
-          rewrites.push((format!("from \"{rel}\""), format!("from \"./{local_stem}\"")));
-        }
-      }
-    }
-    for (old, new) in rewrites {
-      mutated = mutated.replace(&old, &new);
-    }
     let path = spec_subdir.join(&file);
+    let mutated = rewrite_relative_imports(
+      &source.replacen(from, to, 1).replace("invariant contractKept =", "val contractKept ="),
+      spec_dir,
+      &spec_subdir,
+    );
     fs::write(&path, mutated).expect("write the mutant");
     let path = path.to_str().expect("a UTF-8 temporary path");
     let expectation = RejectionExpectation { at, differs, is_trace_start, expected_traces: Some(max_samples) };
@@ -667,12 +722,14 @@ pub(crate) fn assert_rejects_run_mutants<D: Driver>(
   driver: impl Fn() -> D,
 ) {
   let source = fs::read_to_string(spec).expect("read the spec");
+  let spec_dir = Path::new(spec).parent().expect("a spec directory");
   let file = Path::new(spec).file_name().expect("a spec file").to_owned();
   assert_all_rejected(mutants.iter().map(|&RunMutant { name, from, to, run, at, differs }| {
     assert_eq!(source.matches(from).count(), 1, "the {name} mutation names one place in {spec}");
     let dir = TempDir::new(&format!("fraktor-actor-run-mutant-{name}"));
     let path = dir.path().join(&file);
-    fs::write(&path, without_expects(&source.replacen(from, to, 1))).expect("write the mutant");
+    let rewritten = rewrite_relative_imports(&without_expects(&source.replacen(from, to, 1)), spec_dir, dir.path());
+    fs::write(&path, rewritten).expect("write the mutant");
     let mut config = named_mbt_config(path.to_str().expect("a UTF-8 temporary path"), run, seed);
     config.test_name = format!("{run} {name}");
     rejected_as_named(&format!("{run} {name}"), driver(), Some(at), differs, |observed| run_test(observed, config))
@@ -695,7 +752,7 @@ pub(crate) fn run_mbt_with_step<D: Driver>(
     test_name: test_name.to_string(),
     gen_config: RunConfig {
       spec: spec.to_string(),
-      main: None,
+      main: resolve_main(spec, None),
       init: None,
       step: Some(step.to_string()),
       max_samples: Some(max_samples),

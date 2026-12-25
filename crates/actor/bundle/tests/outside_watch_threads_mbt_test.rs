@@ -30,33 +30,33 @@ mod support {
   pub(super) use held_dispatcher::HeldDispatcher;
 }
 
-use std::cell::RefCell;
-use std::collections::{BTreeMap, BTreeSet};
-use std::env;
-use std::fmt;
-use std::fs;
-use std::io;
-use std::num::NonZeroUsize;
-use std::process;
-use std::rc::Rc;
-use std::sync::{mpsc, Arc};
-use std::time::Duration;
+use std::{
+  cell::RefCell,
+  collections::{BTreeMap, BTreeSet},
+  env, fmt, fs, io,
+  num::NonZeroUsize,
+  process,
+  rc::Rc,
+  sync::{mpsc, Arc},
+  time::Duration,
+};
 
 use fraktor_actor::adaptor::ChannelBoundary;
-use fraktor_actor_adaptor_std::condvar::CondvarSignalFactory;
-use fraktor_actor_adaptor_std::thread_pool::ThreadPoolExecutorFactory;
-use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
-use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
-use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
-use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
-use fraktor_actor_kernel::kernel::actor::{Actor, ActorContext, Props, Terminated};
-use fraktor_actor_kernel::kernel::dispatch::{DispatcherPrerequisites, Dispatchers, Throughput, DEFAULT_DISPATCHER_ID};
-use fraktor_actor_kernel::kernel::message::Message;
+use fraktor_actor_adaptor_std::{condvar::CondvarSignalFactory, thread_pool::ThreadPoolExecutorFactory};
+use fraktor_actor_kernel::kernel::{
+  actor::{
+    actor_ref::ActorRef, actor_system::ActorSystem, setup::ActorSystemSetup, supervision::ActorError, Actor,
+    ActorContext, Props, Terminated,
+  },
+  dispatch::{DispatcherPrerequisites, Dispatchers, Throughput, DEFAULT_DISPATCHER_ID},
+  message::Message,
+};
 use fraktor_testkit::test_kit_extension::TestKitSettings;
-use quint_connect::runner::{run_test, Config, RunConfig};
-use quint_connect::{Driver, Result as QuintResult, State, Step};
+use quint_connect::{
+  runner::{run_test, Config, RunConfig},
+  Driver, Result as QuintResult, State, Step,
+};
 use serde::Deserialize;
-
 use support::HeldDispatcher;
 
 /// The actors that live when a trace starts. Each names its dispatcher.
@@ -474,8 +474,8 @@ fn threads_reject_each_mutant_of_a_watch_from_outside() {
     // spec only when it lies outside the repository and has the same file name.
     let dir = env::temp_dir().join(format!("fraktor-outside-watch-{}-{name}", process::id()));
     fs::create_dir_all(&dir).expect("make a directory for the mutant");
-    fs::write(dir.join("death_watch.qnt"), source.replacen(from, to, 1)).expect("write the mutant");
-    let spec = dir.join("death_watch_delivery.qnt");
+    fs::write(dir.join("death_watch_impl.qnt"), source.replacen(from, to, 1)).expect("write the mutant");
+    let spec = dir.join("death_watch_delivery_impl.qnt");
     fs::copy(SPEC, &spec).expect("copy the spec next to the mutant");
     let log = replay(name, spec.to_str().expect("a UTF-8 path"));
     fs::remove_dir_all(&dir).expect("remove the directory of the mutant");
