@@ -1,0 +1,13 @@
+{
+  "spec": "crates/persistence/kernel/specs/interface/recovery_permitter_contract.qnt",
+  "source": "crates/persistence/kernel/tests/quint_replays/recovery_limit_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-persistence-kernel",
+  "role": "negative",
+  "mode": "quint-connect",
+  "package": "fraktor-persistence-kernel",
+  "target": "quint_replays",
+  "job": "quint",
+  "step": "Persistence kernel MBT",
+  "test": "recovery_limit_mbt_test::persistent_actors_reject_each_broken_recovery_limit"
+}
