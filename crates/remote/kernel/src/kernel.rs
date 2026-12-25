@@ -38,4 +38,5 @@ pub mod queue_distribution;
 pub mod remote_watcher;
 pub mod serialization;
 pub mod shutdown;
+pub(crate) mod sync;
 pub mod system_message;
