@@ -20,7 +20,10 @@ use std::{
   collections::{hash_map::RandomState, VecDeque},
   hash::{BuildHasher, Hasher},
   panic::{catch_unwind, resume_unwind, AssertUnwindSafe},
-  sync::{Arc, Mutex},
+  sync::{
+    atomic::{AtomicUsize, Ordering},
+    Arc, Mutex,
+  },
   time::Duration,
 };
 
@@ -35,6 +38,12 @@ use fraktor_actor_port::{
 };
 use fraktor_remote_kernel::kernel::serialization::ArterySerializationSetup;
 
+static NEXT_CONTEXT: AtomicUsize = AtomicUsize::new(1);
+
+thread_local! {
+  static CONTEXT: usize = NEXT_CONTEXT.fetch_add(1, Ordering::Relaxed);
+}
+
 struct TestHost;
 
 impl ExecutionHost for TestHost {
@@ -47,7 +56,7 @@ impl ExecutionHost for TestHost {
   }
 
   fn context_id(&self) -> Option<usize> {
-    Some(1)
+    Some(CONTEXT.with(|context| *context))
   }
 
   fn random_u64(&self) -> u64 {

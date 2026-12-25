@@ -45,6 +45,10 @@ mod message_serializer {
   mod system_message_serialization_spec;
 }
 
+mod resolve_cache {
+  mod actor_ref_resolve_cache_spec;
+}
+
 struct EmptyActor;
 
 impl Actor for EmptyActor {

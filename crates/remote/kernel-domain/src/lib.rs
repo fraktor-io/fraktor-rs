@@ -30,9 +30,11 @@ pub mod handshake;
 pub mod instrument_metadata;
 pub mod quarantine;
 pub mod remote_watcher;
+mod resolved_reference;
 mod restart_window;
 pub mod settings;
 pub mod system_message;
 pub mod timer;
 
+pub use resolved_reference::ResolvedReference;
 pub use restart_window::RestartWindow;

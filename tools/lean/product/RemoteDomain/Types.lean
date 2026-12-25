@@ -379,6 +379,15 @@ structure remote_watcher.watched_node_state.WatchedNodeState where
   watched_count : Std.U32
   reachability : remote_watcher.node_reachability.NodeReachability
 
+/-- [fraktor_remote_kernel_domain::resolved_reference::ResolvedReference]
+    Source: 'crates/remote/kernel-domain/src/resolved_reference.rs', lines 21:0-34:1
+    Visibility: public -/
+@[discriminant isize]
+inductive resolved_reference.ResolvedReference where
+| EmptyLocal : resolved_reference.ResolvedReference
+| Local : Bool → resolved_reference.ResolvedReference
+| Remote : Bool → resolved_reference.ResolvedReference
+
 /-- [fraktor_remote_kernel_domain::restart_window::RestartWindow]
     Source: 'crates/remote/kernel-domain/src/restart_window.rs', lines 29:0-34:1
     Visibility: public -/

@@ -2573,6 +2573,31 @@ def remote_watcher.watched_node_state.WatchedNodeState.mark_unreachable
       ok (self,
         remote_watcher.unreachable_decision.UnreachableDecision.AlreadyUnreachable)
 
+/-- [fraktor_remote_kernel_domain::resolved_reference::{fraktor_remote_kernel_domain::resolved_reference::ResolvedReference}::is_temporary]:
+    Source: 'crates/remote/kernel-domain/src/resolved_reference.rs', lines 40:2-46:3
+    Visibility: public -/
+def resolved_reference.ResolvedReference.is_temporary
+  (self : resolved_reference.ResolvedReference) : Result Bool := do
+  match self with
+  | resolved_reference.ResolvedReference.EmptyLocal => ok false
+  | resolved_reference.ResolvedReference.Local is_ask_reply => ok is_ask_reply
+  | resolved_reference.ResolvedReference.Remote is_below_temp =>
+    ok is_below_temp
+
+/-- [fraktor_remote_kernel_domain::resolved_reference::{fraktor_remote_kernel_domain::resolved_reference::ResolvedReference}::is_cacheable]:
+    Source: 'crates/remote/kernel-domain/src/resolved_reference.rs', lines 50:2-55:3
+    Visibility: public -/
+def resolved_reference.ResolvedReference.is_cacheable
+  (self : resolved_reference.ResolvedReference) : Result Bool := do
+  match self with
+  | resolved_reference.ResolvedReference.EmptyLocal => ok false
+  | resolved_reference.ResolvedReference.Local _ =>
+    let b ← resolved_reference.ResolvedReference.is_temporary self
+    ok (¬ b)
+  | resolved_reference.ResolvedReference.Remote _ =>
+    let b ← resolved_reference.ResolvedReference.is_temporary self
+    ok (¬ b)
+
 /-- [fraktor_remote_kernel_domain::restart_window::{fraktor_remote_kernel_domain::restart_window::RestartWindow}::new]:
     Source: 'crates/remote/kernel-domain/src/restart_window.rs', lines 40:2-42:3
     Visibility: public -/
