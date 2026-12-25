@@ -20,13 +20,18 @@ impl CacheKeyConfig for QuintConfig<RunConfig> {
     let init = self.gen_config.init.as_deref().filter(|s| !s.is_empty());
     let step = self.gen_config.step.as_deref().filter(|s| !s.is_empty());
     let main = self.gen_config.main.as_deref().filter(|s| !s.is_empty());
+    let base_stem = stem
+      .strip_suffix("_contract")
+      .or_else(|| stem.strip_suffix("_boundary"))
+      .or_else(|| stem.strip_suffix("_impl"))
+      .unwrap_or(stem);
     match (init, step, main) {
       | (Some(i), Some(s), _) if i != "init" && s != "step" => {
         format!("{stem}/{}__{}", sanitize_cache_key(i), sanitize_cache_key(s))
       },
       | (Some(i), _, _) if i != "init" => format!("{stem}/{}", sanitize_cache_key(i)),
       | (_, Some(s), _) if s != "step" => format!("{stem}/{}", sanitize_cache_key(s)),
-      | (_, _, Some(m)) if m != stem => format!("{stem}/{}", sanitize_cache_key(m)),
+      | (_, _, Some(m)) if m != stem && m != base_stem => format!("{stem}/{}", sanitize_cache_key(m)),
       | _ => format!("{stem}/init"),
     }
   }
