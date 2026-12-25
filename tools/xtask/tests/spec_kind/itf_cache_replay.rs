@@ -3,6 +3,7 @@
 //! (self-contained within `tools/xtask` so `pr_readiness` trusted tar-extract stays intact, #2846).
 
 use std::{
+  collections::{BTreeMap, BTreeSet},
   env,
   fs::{self, OpenOptions},
   io::Write,
@@ -79,8 +80,7 @@ where
   let want_itf =
     entry.get("itf_json_hash").and_then(Value::as_str).ok_or_else(|| "missing itf_json_hash".to_owned())?;
 
-  let qnt_bytes = fs::read(repo_root.join(spec_rel)).map_err(|e| format!("read {spec_rel}: {e}"))?;
-  let got_qnt = compute_single_closure_hash(spec_rel, &qnt_bytes);
+  let got_qnt = compute_closure_hash(repo_root, spec_rel)?;
   if got_qnt != want_qnt {
     return Err(format!("qnt_closure_hash mismatch for `{entry_id}`: expected {want_qnt}, got {got_qnt}"));
   }
@@ -134,7 +134,8 @@ where
           break 'outer;
         },
       };
-      let spec_state: S = match serde_json::from_value(state.clone()) {
+      let normalized = normalize_itf_bigints(state);
+      let spec_state: S = match serde_json::from_value(normalized) {
         | Ok(s) => s,
         | Err(e) => {
           result = Err(format!("deserialize spec state at step {step_idx}: {e}"));
@@ -161,6 +162,26 @@ where
   result
 }
 
+fn normalize_itf_bigints(val: &Value) -> Value {
+  match val {
+    | Value::Object(map) => {
+      if map.len() == 1 {
+        if let Some(raw) = map.get("#bigint").and_then(Value::as_str) {
+          if let Ok(n) = raw.parse::<i64>() {
+            return Value::from(n);
+          }
+          if let Ok(n) = raw.parse::<u64>() {
+            return Value::from(n);
+          }
+        }
+      }
+      Value::Object(map.iter().map(|(k, v)| (k.clone(), normalize_itf_bigints(v))).collect())
+    },
+    | Value::Array(items) => Value::Array(items.iter().map(normalize_itf_bigints).collect()),
+    | other => other.clone(),
+  }
+}
+
 fn record_evidence(path: &Path, spec: &str, steps: usize) -> Result<(), String> {
   let test_name = env::var(TEST_NAME_ENV)
     .ok()
@@ -181,15 +202,80 @@ fn record_evidence(path: &Path, spec: &str, steps: usize) -> Result<(), String> 
   file.write_all(line.as_bytes()).map_err(|e| e.to_string())
 }
 
-fn compute_single_closure_hash(path: &str, bytes: &[u8]) -> String {
+fn compute_closure_hash(repo_root: &Path, root_spec: &str) -> Result<String, String> {
+  let mut files = BTreeMap::new();
+  let mut visiting = BTreeSet::new();
+  visit_qnt_closure(repo_root, root_spec, &mut visiting, &mut files)?;
   let mut buf = Vec::new();
   buf.extend_from_slice(itf_cache_domain::CLOSURE_DOMAIN_TAG);
-  buf.extend_from_slice(&1u64.to_be_bytes());
-  buf.extend_from_slice(&(path.len() as u64).to_be_bytes());
-  buf.extend_from_slice(path.as_bytes());
-  buf.extend_from_slice(&(bytes.len() as u64).to_be_bytes());
-  buf.extend_from_slice(bytes);
-  sha256_hex(&buf)
+  buf.extend_from_slice(&(files.len() as u64).to_be_bytes());
+  for (path, bytes) in &files {
+    buf.extend_from_slice(&(path.len() as u64).to_be_bytes());
+    buf.extend_from_slice(path.as_bytes());
+    buf.extend_from_slice(&(bytes.len() as u64).to_be_bytes());
+    buf.extend_from_slice(bytes);
+  }
+  Ok(sha256_hex(&buf))
+}
+
+fn visit_qnt_closure(
+  repo_root: &Path,
+  rel_path: &str,
+  visiting: &mut BTreeSet<String>,
+  files: &mut BTreeMap<String, Vec<u8>>,
+) -> Result<(), String> {
+  if files.contains_key(rel_path) {
+    return Ok(());
+  }
+  if !visiting.insert(rel_path.to_owned()) {
+    return Err(format!("cyclic `.qnt` import involving `{rel_path}`"));
+  }
+  let bytes = fs::read(repo_root.join(rel_path)).map_err(|e| format!("read {rel_path}: {e}"))?;
+  let source = std::str::from_utf8(&bytes).map_err(|e| format!("utf8 {rel_path}: {e}"))?;
+  for raw_line in source.lines() {
+    let line = raw_line.split("//").next().unwrap_or("").trim();
+    if !(line.starts_with("import ") || line.starts_with("export ")) {
+      continue;
+    }
+    let Some((_, after_from)) = line.split_once(" from ") else {
+      continue;
+    };
+    let trimmed = after_from.trim();
+    let Some(rest) = trimmed.strip_prefix('"') else {
+      continue;
+    };
+    let Some((target, _)) = rest.split_once('"') else {
+      continue;
+    };
+    let Some(resolved) = resolve_import_path(rel_path, target) else {
+      return Err(format!("invalid import target `{target}` in `{rel_path}`"));
+    };
+    visit_qnt_closure(repo_root, &resolved, visiting, files)?;
+  }
+  visiting.remove(rel_path);
+  files.insert(rel_path.to_owned(), bytes);
+  Ok(())
+}
+
+fn resolve_import_path(spec_path: &str, raw_target: &str) -> Option<String> {
+  if raw_target.is_empty() || raw_target.starts_with('/') {
+    return None;
+  }
+  let mut parts: Vec<&str> = match spec_path.rsplit_once('/') {
+    | Some((parent, _)) => parent.split('/').filter(|part| !part.is_empty()).collect(),
+    | None => Vec::new(),
+  };
+  let with_ext = format!("{raw_target}.qnt");
+  for segment in with_ext.split('/') {
+    match segment {
+      | "" | "." => {},
+      | ".." => {
+        parts.pop()?;
+      },
+      | normal => parts.push(normal),
+    }
+  }
+  (!parts.is_empty()).then(|| parts.join("/"))
 }
 
 fn sha256_hex(input: &[u8]) -> String {

@@ -44,7 +44,7 @@ use fraktor_remote_kernel_domain::{
   framing::StreamId,
 };
 use fraktor_remote_port::{FrameDecoderPort, FrameSinkPort};
-use fraktor_testkit_itf::replay::{ReplayConfig, ReplayDriver, StepView};
+use fraktor_testkit_itf::replay::{ItfRunner, ReplayConfig, ReplayDriver, ReplayMode, StepView};
 use quint_connect::{
   runner::{run_test, Config as Replay, TestConfig},
   Config, Driver, Result as QuintResult, State, Step,
@@ -147,6 +147,25 @@ impl Driver for Observed<UnifiedDriver> {
     self.progress.steps.set(self.progress.steps.get() + 1);
     self.progress.action.replace(action);
     Driver::step(&mut self.driver, step)
+  }
+}
+
+impl ReplayDriver for Observed<UnifiedDriver> {
+  type State = ObservedState<UnifiedObservation>;
+
+  fn config() -> ReplayConfig {
+    <UnifiedDriver as ReplayDriver>::config()
+  }
+
+  fn step(&mut self, step: &dyn StepView) -> QuintResult {
+    let action = step.action_taken().to_owned();
+    self.progress.steps.set(self.progress.steps.get() + 1);
+    self.progress.action.replace(action);
+    ReplayDriver::step(&mut self.driver, step)
+  }
+
+  fn observe_state(&self) -> QuintResult<Self::State> {
+    Ok(ObservedState { state: self.driver.observe_state()?, progress: Some(Rc::clone(&self.progress)) })
   }
 }
 
@@ -375,14 +394,31 @@ impl State<UnifiedDriver> for UnifiedObservation {
   }
 }
 
-fn write_mutant_spec(name: &str, find: &str, replace: &str) -> PathBuf {
+fn write_mutant_spec(name: &str, find: &str, replace: &str) -> (PathBuf, PathBuf) {
   let src = fs::read_to_string(SPEC).expect("read spec");
   assert!(src.contains(find), "mutant {name}: target snippet not found");
   let mutated = src.replacen(find, replace, 1);
   let nanos = SystemTime::now().duration_since(UNIX_EPOCH).expect("clock").as_nanos();
-  let path = temp_dir().join(format!("remote_unified_assoc_{name}_{nanos}.qnt"));
+  let dir = temp_dir().join(format!("remote_unified_assoc_{name}_{nanos}"));
+  fs::create_dir_all(&dir).expect("create mutant spec dir");
+  let path = dir.join("remote_unified_association_contract.qnt");
   fs::write(&path, mutated).expect("write mutant spec");
-  path
+  (dir, path)
+}
+
+fn replay_cached(entry_id: &str, run: &str) -> Result<usize, String> {
+  let progress = Rc::new(Progress::default());
+  let result = ItfRunner::replay_entry(
+    Path::new(env!("CARGO_MANIFEST_DIR")),
+    entry_id,
+    Observed { driver: UnifiedDriver::default(), progress: Rc::clone(&progress) },
+  );
+  let divergence = progress.divergence.take();
+  match (result, divergence) {
+    | (Ok(()), None) => Ok(progress.steps.get()),
+    | (Err(_), Some(diff)) => Err(format!("{run} {diff}")),
+    | (other, _) => panic!("{run}: cached replay stopped without a recorded divergence: {other:?}"),
+  }
 }
 
 fn replay_run(spec_path: &Path, run: &str) -> Result<usize, String> {
@@ -546,6 +582,7 @@ fn system_messages_route_through_system_delivery_and_quarantine_gates_registry_s
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn remote_unified_association_replays_positive_runs() {
+  let mode = ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE");
   let path = Path::new(SPEC);
   for (run, expected_steps) in [
     ("uidCollisionQuarantineAndMultiStreamTest", 11),
@@ -553,13 +590,18 @@ fn remote_unified_association_replays_positive_runs() {
     ("quarantinedUidPersistsAcrossIncarnationTest", 8),
     ("terminationHintFollowsTheQuarantineTest", 7),
   ] {
-    assert_eq!(replay_run(path, run), Ok(expected_steps), "{run}");
+    let actual = match mode {
+      | ReplayMode::Cache => replay_cached(&format!("remote_unified_association_contract/{run}"), run),
+      | ReplayMode::Live => replay_run(path, run),
+    };
+    assert_eq!(actual, Ok(expected_steps), "{run}");
   }
 }
 
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn remote_unified_association_rejects_mutants() {
+  let mode = ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE");
   let mutants = [
     (
       "collision_skips_quarantined",
@@ -587,10 +629,20 @@ fn remote_unified_association_rejects_mutants() {
     ),
   ];
   for (name, find, replace, expected_divergence) in mutants {
-    let path = write_mutant_spec(name, find, replace);
     let run = expected_divergence.split(' ').next().expect("the run of the divergence");
-    let actual = replay_run(&path, run);
-    drop(fs::remove_file(&path));
+    let actual = match mode {
+      | ReplayMode::Cache => {
+        let src = fs::read_to_string(SPEC).expect("read spec");
+        assert!(src.contains(find), "mutant {name}: target snippet not found");
+        replay_cached(&format!("remote_unified_association_contract/mutant/{name}"), run)
+      },
+      | ReplayMode::Live => {
+        let (dir, path) = write_mutant_spec(name, find, replace);
+        let result = replay_run(&path, run);
+        drop(fs::remove_dir_all(&dir));
+        result
+      },
+    };
     assert_eq!(actual, Err(expected_divergence.to_owned()), "mutant {name}");
   }
 }

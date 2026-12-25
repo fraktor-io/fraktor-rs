@@ -22,9 +22,13 @@ use quint_connect::{
   Driver, Result, State, Step,
 };
 use serde::Deserialize;
-use serde_json::json;
+use serde_json::{json, Map, Value};
 use tempfile::TempDir;
 use workflow_verify::xtask_cli;
+
+#[path = "spec_kind/itf_cache_replay.rs"]
+mod itf_cache_replay;
+use itf_cache_replay::{json_bool, json_str, json_u32, replay_cached_entry, ReplayMode};
 
 const NAMED_RUNS: [&str; 6] =
   ["schemaBeforeIoTest", "qntDriftTest", "traceTamperTest", "traceStructureTest", "coverageTest", "fullLifecycleTest"];
@@ -628,6 +632,70 @@ impl Driver for Replay {
   }
 }
 
+impl Replay {
+  fn apply_json_step(&mut self, tag: &str, obj: &Map<String, Value>) -> std::result::Result<StateView, String> {
+    match tag {
+      | "Started" => {
+        self.schema_version = 1;
+        self.schema_fault = "valid".to_owned();
+        self.closure_obs = "hash_matches".to_owned();
+        self.trace = TraceStructureFacts {
+          trace_present: true,
+          hash_matches: true,
+          json_valid: true,
+          has_non_empty_states: true,
+          meta_valid: true,
+          kind: TraceKind::Run,
+          manifest_mbt: true,
+          trace_has_mbt_meta: true,
+          symbol_present_in_qnt: true,
+        };
+        self.require_full_coverage = true;
+        self.coverage =
+          CoverageFacts { replays_readable: true, required_targets: 2, uncovered_targets: 0, orphaned_entries: 0 };
+      },
+      | "EvalSchema" => {
+        self.schema_fault = json_str(obj, "fault")?;
+      },
+      | "EvalClosure" => {
+        self.closure_obs = json_str(obj, "obs")?;
+      },
+      | "EvalTrace" => {
+        self.trace = TraceStructureFacts {
+          trace_present: json_bool(obj, "present")?,
+          hash_matches: json_bool(obj, "hashOk")?,
+          json_valid: json_bool(obj, "jsonOk")?,
+          has_non_empty_states: json_bool(obj, "statesOk")?,
+          meta_valid: json_bool(obj, "metaOk")?,
+          kind: parse_kind(&json_str(obj, "k")?),
+          manifest_mbt: json_bool(obj, "mMbt")?,
+          trace_has_mbt_meta: json_bool(obj, "tMbt")?,
+          symbol_present_in_qnt: json_bool(obj, "symOk")?,
+        };
+      },
+      | "EvalCoverage" => {
+        self.require_full_coverage = json_bool(obj, "reqFull")?;
+        self.coverage = CoverageFacts {
+          replays_readable: json_bool(obj, "readable")?,
+          required_targets: json_u32(obj, "reqTargets")?,
+          uncovered_targets: json_u32(obj, "uncovered")?,
+          orphaned_entries: json_u32(obj, "orphaned")?,
+        };
+      },
+      | "SetSchemaVersion" => {
+        self.schema_version = json_u32(obj, "ver")?;
+      },
+      | other => return Err(format!("unknown itf_cache_impl event `{other}`")),
+    }
+    let view = self.view();
+    if self.verify_cli && self.mutant.is_none() {
+      self.assert_real_cli_parity(&view);
+    }
+    self.log.borrow_mut().push(Observation { event: tag.to_owned(), view: view.clone() });
+    Ok(view)
+  }
+}
+
 fn spec_path() -> String {
   Path::new(env!("CARGO_MANIFEST_DIR"))
     .join("itf-cache-domain/specs/impl/itf_cache_impl.qnt")
@@ -635,21 +703,33 @@ fn spec_path() -> String {
     .into_owned()
 }
 
-fn replay_named(run: &str, mutant: Option<Mutant>, verify_cli: bool) -> (Result<()>, Vec<Observation>) {
-  let (driver, log) = Replay::initial(mutant, verify_cli);
-  let result = run_test(
-    driver,
-    Config {
-      test_name: format!("itf_cache {run} {mutant:?}"),
-      gen_config: TestConfig {
-        spec: spec_path(),
-        main: Some("itf_cache_impl".into()),
-        test: run.into(),
-        max_samples: Some(1),
-        seed: "0x2887".into(),
-      },
+fn replay_named(
+  run: &str,
+  mutant: Option<Mutant>,
+  verify_cli: bool,
+) -> (std::result::Result<(), String>, Vec<Observation>) {
+  let (mut driver, log) = Replay::initial(mutant, verify_cli);
+  let result = match ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") {
+    | ReplayMode::Cache => {
+      replay_cached_entry(Path::new(env!("CARGO_MANIFEST_DIR")), &format!("itf_cache_impl/{run}"), |tag, obj| {
+        driver.apply_json_step(tag, obj)
+      })
     },
-  );
+    | ReplayMode::Live => run_test(
+      driver,
+      Config {
+        test_name: format!("itf_cache {run} {mutant:?}"),
+        gen_config: TestConfig {
+          spec: spec_path(),
+          main: Some("itf_cache_impl".into()),
+          test: run.into(),
+          max_samples: Some(1),
+          seed: "0x2887".into(),
+        },
+      },
+    )
+    .map_err(|err| format!("{err:#}")),
+  };
   let entries = log.borrow().clone();
   (result, entries)
 }
@@ -663,13 +743,13 @@ struct Divergence {
 
 fn assert_mutant_divergence(run: &str, mutant: Mutant, expected: Divergence) {
   let (clean_res, clean_log) = replay_named(run, None, false);
-  clean_res.unwrap_or_else(|err| panic!("{run} must pass without mutant: {err:#}"));
+  clean_res.unwrap_or_else(|err| panic!("{run} must pass without mutant: {err}"));
 
   let (mut_res, mut_log) = replay_named(run, Some(mutant), false);
   let err = mut_res.expect_err(&format!("{mutant:?} must fail on {run}"));
   assert!(
-    err.to_string().contains("State invariant failed"),
-    "{mutant:?} on {run} must fail with State invariant failed: {err:#}"
+    err.to_ascii_lowercase().contains("state invariant failed"),
+    "{mutant:?} on {run} must fail with State invariant failed: {err}"
   );
   assert!(!mut_log.is_empty(), "{mutant:?} recorded zero observations on {run}");
   let step = mut_log.len() - 1;
@@ -689,32 +769,40 @@ fn assert_mutant_divergence(run: &str, mutant: Mutant, expected: Divergence) {
 }
 
 #[test]
-#[ignore = "quint-connect live MBT (runs via xtask replay-pool)"]
+#[ignore = "quint-connect dual-mode MBT (runs via xtask replay-pool)"]
 fn replays_itf_cache_traces() {
   for run in NAMED_RUNS {
     let verify_cli = run == "fullLifecycleTest";
     let (res, log) = replay_named(run, None, verify_cli);
-    res.unwrap_or_else(|err| panic!("{run} replay failed: {err:#}"));
+    res.unwrap_or_else(|err| panic!("{run} replay failed: {err}"));
     assert!(!log.is_empty(), "{run} produced zero steps");
   }
 
-  let (driver, log) = Replay::initial(None, false);
-  run_test(
-    driver,
-    Config {
-      test_name: "itf_cache random simulation".into(),
-      gen_config: RunConfig {
-        spec: spec_path(),
-        main: Some("itf_cache_impl".into()),
-        init: Some("init".into()),
-        step: Some("step".into()),
-        max_samples: Some(25),
-        max_steps: Some(12),
-        seed: "0x2887".into(),
-      },
+  let (mut driver, log) = Replay::initial(None, false);
+  let res = match ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") {
+    | ReplayMode::Cache => {
+      replay_cached_entry(Path::new(env!("CARGO_MANIFEST_DIR")), "itf_cache_impl/init", |tag, obj| {
+        driver.apply_json_step(tag, obj)
+      })
     },
-  )
-  .expect("random quint-connect simulation must match itf_cache_domain");
+    | ReplayMode::Live => run_test(
+      driver,
+      Config {
+        test_name: "itf_cache random simulation".into(),
+        gen_config: RunConfig {
+          spec: spec_path(),
+          main: Some("itf_cache_impl".into()),
+          init: Some("init".into()),
+          step: Some("step".into()),
+          max_samples: Some(25),
+          max_steps: Some(12),
+          seed: "0x2887".into(),
+        },
+      },
+    )
+    .map_err(|err| format!("{err:#}")),
+  };
+  res.expect("random quint-connect simulation must match itf_cache_domain");
   assert!(log.borrow().len() >= 25, "random simulation must cover at least 25 steps");
 }
 
