@@ -127,6 +127,7 @@ pub const CI_ONLY: &[&str] = &[
   "pr-ci-jobs",
   "schedule-gate",
   "itf-mbt",
+  "quint-pr-checks",
   "quint-parts",
   "quint",
   "windows",
@@ -419,6 +420,12 @@ pub fn pinned_files() -> impl Iterator<Item = &'static str> {
 pub const ITF_MBT_IF: &str = "${{ !cancelled() && github.event_name == 'pull_request' && \
                               needs.pr-ci-jobs.outputs.docs-only != 'true' && \
                               !github.event.pull_request.draft }}";
+/// ci.yml's quint-pr-checks runs changed-spec `quint-pr-specs` and declared `quint-fixtures --check`
+/// on Ready non-docs pull requests that touch `.qnt` or fixture inputs (#2879).
+pub const QUINT_PR_CHECKS_IF: &str = "${{ !cancelled() && github.event_name == 'pull_request' && \
+                                      needs.pr-ci-jobs.outputs.docs-only != 'true' && \
+                                      !github.event.pull_request.draft && \
+                                      needs.pr-ci-jobs.outputs.quint-pr-checks != 'false' }}";
 /// ci.yml's quint-parts and quint run live quint-connect MBT and spec/fixture/mutant checks on
 /// schedule and workflow_dispatch (never on pull_request or merge_group, #2879).
 pub const QUINT_PARTS_IF: &str = "${{ !cancelled() && github.event_name != 'pull_request' && \
