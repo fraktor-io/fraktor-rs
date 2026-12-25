@@ -98,6 +98,7 @@ scenarios:
     - crates/stream/bundle/tests/materializer_state_spec.rs::snapshot_a_stream_that_has_a_stopped_stage
     - crates/stream/bundle/tests/materializer_state_spec.rs::snapshot_a_more_complicated_graph
     - crates/stream/kernel/tests/quint_replays/stream_snapshot_collection_mbt_test.rs::stream_snapshot_collection_replays_all_runs
+    - crates/stream/kernel/tests/quint_replays/traversal_phase_island_mbt_test.rs::traversal_phase_island_replays_all_runs
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/ActorGraphInterpreter.scala:1063-1081
     - stream/src/main/scala/org/apache/pekko/stream/impl/PhasedFusingActorMaterializer.scala:447-450

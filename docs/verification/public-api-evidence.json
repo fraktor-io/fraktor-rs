@@ -5883,6 +5883,15 @@
     ],
     "scope": "What a question for the snapshots of the running streams answers: the state that each stream has when it is asked, without the collectors of other questions and without streams that stopped before they answered, and a failure when a child does not answer in time."
   },
+  "stream-traversal-phase-island": {
+    "mbt": [
+      "stream-traversal-phase-island-contract"
+    ],
+    "quint": [
+      "crates/stream/kernel/specs/interface/traversal_phase_island_contract.qnt#invariant"
+    ],
+    "scope": "What the materialization of a linear stream shows from outside, for a Traversal and for a graph of GraphDsl: the stages that share an actor, the kept sides of the materialized value, the way of an element, and that a failed factory or a shutdown leaves no actor running."
+  },
   "stream-shell-event-budget": {
     "lean": [
       "tools/lean/product/StreamWave2/Proofs.lean#shell_event_limit_always_positive",
