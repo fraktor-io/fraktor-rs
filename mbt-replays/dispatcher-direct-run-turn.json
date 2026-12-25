@@ -1,0 +1,14 @@
+{
+  "spec": "crates/actor/kernel/specs/impl/dispatcher_direct_run_turn_impl.qnt",
+  "source": "crates/actor/kernel/src/kernel/executor/direct_run_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-kernel",
+  "role": "positive",
+  "mode": "quint-connect",
+  "negative_controls": ["dispatcher-direct-run-turn-mutants"],
+  "manifest": "tools/kernel-source-tests/Cargo.toml",
+  "target": "kernel_source_tests",
+  "test": "kernel_crate::kernel::executor::executor_value::tests::direct_run_mbt_test::direct_run_turn_matches_quint_spec",
+  "job": "quint",
+  "step": "quint-connect MBT"
+}

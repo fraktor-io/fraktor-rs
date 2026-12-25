@@ -80,3 +80,16 @@ module dispatcher_direct_run_refusal_induction {
     (if (isAnywhere) Set() else Set(true)).forall(_ => keptByEachStep),
   }
 }
+
+// Replays for the refusal and close steps, sharing `dispatcher_direct_run_replay`.
+module dispatcher_direct_run_refusal_replay {
+  import dispatcher_direct_run_steps.* from "./dispatcher_direct_run_impl"
+  import dispatcher_direct_run_model.* from "./dispatcher_direct_run_impl"
+  import dispatcher_direct_run_replay.* from "./dispatcher_direct_run_impl"
+
+  // An executor refuses the run twice while the mailbox closes in between.
+  run refusedAfterCloseTest =
+    begin("none").then(rSend(1, "a")).then(rSubmit(1)).then(rRefuse(1))
+      .then(rClose(2, "a")).then(rRefuseAgain(1))
+      .expect(invariant and quiet(s) and s.shares == 0 and s.closed.get("a"))
+}

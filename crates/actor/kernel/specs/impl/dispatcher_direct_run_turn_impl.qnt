@@ -82,3 +82,18 @@ module dispatcher_direct_run_turn_induction {
     (if (isAnywhere) Set() else Set(true)).forall(_ => keptByEachStep),
   }
 }
+
+// Replays for the run-turn steps, sharing `dispatcher_direct_run_replay`.
+module dispatcher_direct_run_turn_replay {
+  import dispatcher_direct_run_steps.* from "./dispatcher_direct_run_impl"
+  import dispatcher_direct_run_model.* from "./dispatcher_direct_run_impl"
+  import dispatcher_direct_run_replay.* from "./dispatcher_direct_run_impl"
+
+  // The run of the second message stops the actor.
+  run stopsInSecondRunTest =
+    begin("none").then(rSend(1, "a")).then(rSend(2, "a"))
+      .then(rSubmit(1)).then(rAccept(1))
+      .then(rRunBox(11, ("a", 1))).then(rFinish(11)).then(rAccept(11))
+      .then(rRunBox(11, ("a", 2))).expect(invariant and s.pc.get(11) == "running")
+      .then(rStopInRun(11)).expect(invariant and quiet(s) and s.shares == 0)
+}
