@@ -141,7 +141,7 @@ def delivery_window.DeliveryWindow.open_at
   ok { confirmed := 0#u64, through := i2, first }
 
 /-- [fraktor_actor_typed_domain::delivery_window::{fraktor_actor_typed_domain::delivery_window::DeliveryWindow}::confirm]:
-    Source: 'crates/actor/typed-domain/src/delivery_window.rs', lines 48:2-57:3
+    Source: 'crates/actor/typed-domain/src/delivery_window.rs', lines 53:2-62:3
     Visibility: public -/
 def delivery_window.DeliveryWindow.confirm
   (self : delivery_window.DeliveryWindow) (seq : Std.U64) (size : Std.U32) :
@@ -150,19 +150,7 @@ def delivery_window.DeliveryWindow.confirm
   let i ← size / 2#u32
   let half ← lift (UScalar.cast .U64 i)
   if seq = self.first
-  then
-    if seq <= self.through
-    then ok { self with confirmed := seq }
-    else
-      if seq <= self.through
-      then
-        let i1 ← self.through - seq
-        if i1 = half
-        then
-          let i2 ← lift (core.num.U64.saturating_add self.through half)
-          ok { self with confirmed := seq, through := i2 }
-        else ok self
-      else ok self
+  then ok { self with confirmed := seq }
   else
     if seq <= self.through
     then
