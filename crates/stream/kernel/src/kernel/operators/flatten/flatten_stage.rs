@@ -22,7 +22,7 @@ use core::{marker::PhantomData, num::NonZeroUsize};
 
 use crate::kernel::{
   error::StreamError,
-  operators::{FlowStage, SharedCore},
+  operators::{FlowStage, SharedCore, TypedFlowStage},
   shape::{InletId, OutletId},
   stage::{CreateContext, InHandler, OutHandler, StageContext, StageLogic},
   substream::sink::{SubSink, SubSinkInlet, SubSinkInletHandler},
@@ -301,6 +301,11 @@ impl<T: Send + 'static> OutHandler for Output<T> {
   fn on_pull(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
     self.0.run(|q| q.on_downstream_pull(cx))
   }
+}
+
+impl<T: Send + 'static> TypedFlowStage for FlattenStage<T> {
+  type In = FlattenSubSource<T>;
+  type Out = T;
 }
 
 impl<T: Send + 'static> FlowStage for FlattenStage<T> {

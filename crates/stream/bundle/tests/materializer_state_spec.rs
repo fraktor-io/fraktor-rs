@@ -18,6 +18,7 @@
 
 use std::{
   future::Future,
+  num::NonZeroUsize,
   pin::Pin,
   sync::{Arc, Mutex},
   task::{Context, Poll, Waker},
@@ -32,13 +33,20 @@ use fraktor_stream_kernel::kernel::{
     ClosedGraph, Detacher, GraphDsl, TypedFlow,
   },
   materializer::{InterpreterSnapshot, LogicSnapshot, MaterializerState, StreamMaterializer, SystemMaterializer},
-  operators::MapStage,
-  shape::Outlet,
+  operators::{
+    basic_sources_sinks::MaybeSource,
+    flatten::{FlattenStage, FlattenSubSource},
+    MapStage,
+  },
+  shape::{Inlet, Outlet},
+  substream::{source::SubSource, GroupByStage},
   traversal::NotUsed,
 };
 use fraktor_stream_testkit::testkit::graph::{GraphSeqSink, GraphSourceProbe, GraphVecSource};
 
-use crate::support::started_system;
+use crate::support::{started_system, SinkOf, SourceOf};
+
+const TWO: NonZeroUsize = NonZeroUsize::MIN.saturating_add(1);
 
 fn resolve<F: Future + Unpin>(system: &mut ActorSystem, mut future: F) -> F::Output {
   system.run_until_idle();
@@ -132,13 +140,28 @@ fn snapshot_a_stream_that_has_a_stopped_stage() {
   );
 }
 
-#[test]
-fn snapshot_a_more_complicated_graph() {
-  let (mut system, materializer) = started_system("SnapshotComplicated");
-  assert!(snapshot(&mut system, &materializer).is_empty(), "before anything is running");
+/// `groupBy(2, identity).mergeSubstreams`, from the inlet to the outlet.
+fn group_by_and_merge(b: &mut GraphDsl, materializer: &StreamMaterializer) -> (Inlet<String>, Outlet<String>) {
+  let group = b.add(TypedFlow::new(GroupByStage::new(TWO, |color: &String| Ok(color.clone()))));
+  let materializer = materializer.clone();
+  let bind = b.add(TypedFlow::new(MapStage::new(move |colors: SubSource<String>| -> FlattenSubSource<String> {
+    let materializer = materializer.clone();
+    Box::new(move |merged| {
+      let mut inner = GraphDsl::new();
+      let from = inner.add(SourceOf::<_, String>::new(colors));
+      let to = inner.add(SinkOf::<_, String>::new(merged));
+      inner.connect(from, to).expect("substream to mergeSubstreams");
+      materializer.materialize_graph(&inner.build_closed().expect("closed graph")).map(drop)
+    })
+  })));
+  let merge = b.add(TypedFlow::new(FlattenStage::merge(NonZeroUsize::MAX)));
+  b.connect(group.outlet(), bind.inlet()).expect("group to bind");
+  b.connect(bind.outlet(), merge.inlet()).expect("bind to merge");
+  (group.inlet(), merge.outlet())
+}
 
-  let mut b = GraphDsl::new();
-  let source = maybe(&mut b);
+/// The graph of `MaterializerStateSpec.scala:103-128` between `source` and `sink`.
+fn colors(b: &mut GraphDsl, materializer: &StreamMaterializer, source: Outlet<String>, sink: Inlet<String>) {
   let partition = b.add(
     Partition::new(4, |color: &String| match color.as_str() {
       | "green" => 0,
@@ -155,22 +178,55 @@ fn snapshot_a_more_complicated_graph() {
     TypedFlow::new(MapStage::new(|color: String| color.to_uppercase())),
     Attributes::async_boundary(),
   );
-  let sink = b.add(GraphSeqSink::<String>::new());
+  let (grouped, merged) = group_by_and_merge(b, materializer);
   b.connect(source, partition.inlet()).expect("source to partition");
   b.connect(partition.out(0), merge.in_port(0)).expect("green");
   b.connect(partition.out(1), upper.inlet()).expect("red to upper");
   b.connect(upper.outlet(), merge.in_port(1)).expect("upper to merge");
-  b.connect(partition.out(2), merge.in_port(2)).expect("blue");
+  b.connect(partition.out(2), grouped).expect("blue to groupBy");
+  b.connect(merged, merge.in_port(2)).expect("mergeSubstreams to merge");
   b.connect(partition.out(3), discard).expect("the rest");
   b.connect(purple, merge.in_port(3)).expect("purple");
   b.connect(merge.outlet(), sink).expect("merge to sink");
-  materializer.materialize_graph(&b.build_closed().expect("closed graph")).expect("stream");
+}
+
+/// `MaterializerStateSpec.scala:98-140`.
+#[test]
+fn snapshot_a_more_complicated_graph() {
+  let (mut system, materializer) = started_system("SnapshotComplicated");
+  assert!(snapshot(&mut system, &materializer).is_empty(), "before anything is running");
+
+  let mut b = GraphDsl::new();
+  let (source, call_me_maybe) = b.add_mat(SourceOf::<_, String>::new(MaybeSource::<String>::new()));
+  let sink = b.add(GraphSeqSink::<String>::new());
+  colors(&mut b, &materializer, source, sink);
+  let call_me_maybe = materializer.materialize_graph(&b.build(call_me_maybe).expect("closed graph")).expect("stream");
 
   assert_eq!(snapshot(&mut system, &materializer).len(), 3, "each island is a stream actor of its own");
+  assert!(call_me_maybe.try_success(Some(String::from("green"))));
+  let while_stopping = MaterializerState::stream_snapshots(&materializer).expect("a supervised materializer");
+  resolve(&mut system, while_stopping).expect("a stream that stops still answers or counts as gone");
+  assert!(snapshot(&mut system, &materializer).is_empty(), "every stream ended with its source");
 
   materializer.shutdown();
   system.run_until_idle();
   assert!(resolve_after_shutdown(&mut system, &materializer), "a stopped materializer does not answer");
+}
+
+#[test]
+fn elements_pass_group_by_and_merge_substreams_in_a_graph() {
+  let (mut system, materializer) = started_system("GroupByInAGraph");
+  let mut b = GraphDsl::new();
+  let source = b.add(GraphVecSource::new(["blue", "red", "blue", "green"].map(String::from)));
+  let (sink, seq) = b.add_mat(GraphSeqSink::<String>::new());
+  colors(&mut b, &materializer, source, sink);
+  let seq = materializer.materialize_graph(&b.build(seq).expect("closed graph")).expect("stream");
+  system.run_until_idle();
+
+  assert_eq!(seq.terminal(), Some(Ok(())));
+  let mut seen = seq.elements();
+  seen.sort();
+  assert_eq!(seen, ["RED", "blue", "blue", "green", "purple"]);
 }
 
 fn resolve_after_shutdown(system: &mut ActorSystem, materializer: &StreamMaterializer) -> bool {
