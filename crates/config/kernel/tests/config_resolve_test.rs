@@ -2,7 +2,11 @@
 
 //! CFG-10 substitution resolution conformance tests covering all 46 inventory cases (#1013).
 
-use fraktor_config_kernel::{resolve::ResolveOptions, Config, ConfigError};
+use fraktor_config_kernel::{
+  resolve::ResolveOptions,
+  value::{ConcatPart, ConfigValue, Unresolved},
+  Config, ConfigError,
+};
 
 fn resolve(input: &str) -> Config {
   Config::parse_str(input).expect("parse").resolve().expect("resolve")
@@ -10,6 +14,11 @@ fn resolve(input: &str) -> Config {
 
 fn resolve_err(input: &str) -> ConfigError {
   Config::parse_str(input).expect("parse").resolve().expect_err("expected resolve error")
+}
+
+fn resolve_partially(input: &str) -> Config {
+  let options = ResolveOptions::default().with_allow_unresolved(true);
+  Config::parse_str(input).expect("parse").resolve_with(options).expect("partial resolve")
 }
 
 // ConfigSubstitutionTest: resolveTrivialKey, resolveTrivialPath, resolveInt, resolveBool,
@@ -311,4 +320,128 @@ fn expansion_budget_rejects_fan_out_and_step_or_depth_overflow() {
   let deep = Config::parse_str("a = ${b}\nb = ${c}\nc = ${d}\nd = 1").unwrap();
   let err_depth = deep.resolve_with(ResolveOptions::default().with_max_depth(2)).unwrap_err();
   assert!(matches!(err_depth, ConfigError::ExpansionExceeded { limit: 2 }), "err_depth={err_depth:?}");
+}
+
+#[test]
+fn whitespace_between_substitutions_counts_only_for_simple_values() {
+  let c = resolve(
+    r#"
+    l1 = [1], l2 = [2, 3]
+    o1 = { p = 1, q = 1 }, o2 = { q = 2 }
+    s1 = left, s2 = right
+    lists = ${l1} ${l2}	[4]
+    objects = ${o1} { r = 3 } ${o2}
+    strings = ${s1}  ${s2} end
+    list_then_omitted = [7] ${?none}
+    omitted_then_list = ${?none} [8]
+    omitted_between = ${l1} ${?none} ${l2}
+    omitted_then_object = ${?none} ${o2}
+    text_around_omitted = x ${?none} y
+    text_before_omitted = x ${?none}
+    text_after_omitted = ${?none} y
+    only_gap = ${?none} ${?nothing}
+    no_gap = ${?none}${?nothing}
+    "#,
+  );
+  assert_eq!(c.get_int_list("lists").unwrap(), vec![1, 2, 3, 4]);
+  assert_eq!(c.get_value("objects").unwrap().render_json(), r#"{"p":1,"q":2,"r":3}"#);
+  assert_eq!(c.get_string("strings").unwrap(), "left  right end");
+  assert_eq!(c.get_int_list("list_then_omitted").unwrap(), vec![7]);
+  assert_eq!(c.get_int_list("omitted_then_list").unwrap(), vec![8]);
+  assert_eq!(c.get_int_list("omitted_between").unwrap(), vec![1, 2, 3]);
+  assert_eq!(c.get_int("omitted_then_object.q").unwrap(), 2);
+  assert_eq!(c.get_string("text_around_omitted").unwrap(), "x  y");
+  assert_eq!(c.get_string("text_before_omitted").unwrap(), "x ");
+  assert_eq!(c.get_string("text_after_omitted").unwrap(), " y");
+  assert_eq!(c.get_string("only_gap").unwrap(), " ");
+  assert!(!c.has_path("no_gap").unwrap());
+}
+
+#[test]
+fn quoted_whitespace_between_list_or_object_substitutions_is_an_error() {
+  for (input, actual_left) in [("v = [1]\nk = ${v}\" \"${v}", "list"), ("v = { p = 1 }\nk = ${v} \" \" ${v}", "object")]
+  {
+    let err = resolve_err(input);
+    assert!(
+      matches!(err, ConfigError::WrongType { ref path, expected, actual: "string" } if path == "k" && expected == actual_left),
+      "{input:?}: {err:?}"
+    );
+  }
+}
+
+#[test]
+fn partial_resolution_keeps_the_whitespace_and_omitted_parts_of_a_concatenation() {
+  let partial = resolve_partially("have = [1]\nk = ${have} ${?maybe} ${later}");
+  let Some(ConfigValue::Unresolved(Unresolved::Concatenation(parts, _))) = partial.root().get("k") else {
+    panic!("k must stay a concatenation: {partial:?}");
+  };
+  assert_eq!(parts.iter().map(ConcatPart::gap).collect::<Vec<_>>(), ["", " ", " "]);
+  assert_eq!(parts[0].value().type_name(), "list");
+
+  let done = partial.with_fallback(&Config::parse_str("later = [3], maybe = [2]").unwrap()).resolve().unwrap();
+  assert_eq!(done.get_int_list("k").unwrap(), vec![1, 2, 3]);
+}
+
+#[test]
+fn an_object_that_ignores_fallbacks_drops_unresolved_ones() {
+  let base = Config::parse_str("late = { z = 9 }\nk = ${late}").unwrap();
+  let closed = Config::parse_str("k = 0\nk = { p = 1 }").unwrap();
+  assert_eq!(closed.with_fallback(&base).resolve().unwrap().get_value("k").unwrap().render_json(), r#"{"p":1}"#);
+
+  let open = Config::parse_str("k = { p = 1 }").unwrap();
+  let merged = open.with_fallback(&base).resolve().unwrap();
+  assert_eq!(merged.get_value("k").unwrap().render_json(), r#"{"p":1,"z":9}"#);
+
+  let same_line = resolve("late = { z = 9 }\nk = { m = ${late} } { m = 0, m { p = 1 } }");
+  assert_eq!(same_line.get_value("k").unwrap().render_json(), r#"{"m":{"p":1}}"#);
+}
+
+#[test]
+fn resolution_keeps_which_objects_ignore_fallbacks() {
+  let more = Config::parse_str("k = { z = 9 }").unwrap();
+
+  let resolved = resolve("one = 1\nk = 0\nk = { p = ${one} }");
+  assert_eq!(resolved.with_fallback(&more).get_value("k").unwrap().render_json(), r#"{"p":1}"#);
+
+  let below_omitted = Config::parse_str("k = 0\nk = { p = 1 }\nk = ${?none}").unwrap().with_fallback(&more);
+  assert_eq!(below_omitted.resolve().unwrap().get_value("k").unwrap().render_json(), r#"{"p":1}"#);
+
+  let hidden_missing = Config::parse_str("k = 0\nk = { p = 1 }\nk = ${?none}")
+    .unwrap()
+    .with_fallback(&Config::parse_str("k = ${missing}").unwrap());
+  assert_eq!(hidden_missing.resolve().unwrap().get_int("k.p").unwrap(), 1);
+}
+
+#[test]
+fn a_substituted_object_merges_where_it_is_copied_to() {
+  let c = resolve("src = 0\nsrc = { p = 1, n = 0, n { a = 1 } }\nk = { z = 9, n { b = 2 } }\nk = ${src}");
+  assert_eq!(c.get_value("k").unwrap().render_json(), r#"{"n":{"a":1,"b":2},"p":1,"z":9}"#);
+}
+
+#[test]
+fn partial_resolution_keeps_every_layer_of_a_delayed_merge() {
+  let later = Config::parse_str("late = { m = 2, x = 0 }").unwrap();
+  for (input, expected) in [
+    ("k = { z = 3 }\nk = ${late}", r#"{"m":2,"x":0,"z":3}"#),
+    ("k = { z = 3 }\nk = ${late}\nk = { x = 1 }", r#"{"m":2,"x":1,"z":3}"#),
+    ("k = { z = 3 }\nk = ${?none}\nk = ${late}\nk = { x = 1 }", r#"{"m":2,"x":1,"z":3}"#),
+    ("k = 5\nk = ${late}\nk = { x = 1 }", r#"{"m":2,"x":1}"#),
+    ("one = 1\nk = { z = 3 }\nk = ${late}\nk = { x = ${one} }", r#"{"m":2,"x":1,"z":3}"#),
+  ] {
+    let partial = resolve_partially(input);
+    assert!(!partial.is_resolved(), "{input:?}");
+    let done = partial.with_fallback(&later).resolve().unwrap();
+    assert_eq!(done.get_value("k").unwrap().render_json(), expected, "{input:?}");
+  }
+}
+
+#[test]
+fn a_value_keeps_its_unresolved_fallback_until_resolution() {
+  let doc = |text: &str| Config::parse_str(text).unwrap();
+  let (open, closed) = (doc("k = { p = 1 }"), doc("k = 0\nk = { p = 1 }"));
+  let unresolved = doc("k = ${late}");
+  let fallback = unresolved.root().get("k").unwrap();
+
+  assert_eq!(open.root().get("k").unwrap().with_fallback(fallback).type_name(), "unresolved");
+  assert_eq!(closed.root().get("k").unwrap().with_fallback(fallback).render_json(), r#"{"p":1}"#);
 }

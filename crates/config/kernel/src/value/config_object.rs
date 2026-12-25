@@ -43,8 +43,27 @@ impl ConfigObject {
     }
   }
 
+  /// Drops the marks left by values that were hidden where this object was defined, so that a copy
+  /// of it merges with the fallbacks of the place it is copied to.
+  pub(crate) fn reopened(self) -> Self {
+    let entries = self
+      .entries
+      .into_iter()
+      .map(|(key, value)| match value {
+        | ConfigValue::Object(child) => (key, ConfigValue::Object(child.reopened())),
+        | other => (key, other),
+      })
+      .collect();
+    Self::new(entries, self.origin)
+  }
+
   pub(crate) fn with_ignores_fallbacks(&self) -> Self {
     Self { entries: self.entries.clone(), origin: self.origin.clone(), ignores_fallbacks: true }
+  }
+
+  /// Replaces the entries and keeps the origin and whether this object ignores fallbacks.
+  pub(crate) fn with_entries(&self, entries: BTreeMap<String, ConfigValue>) -> Self {
+    Self { entries, origin: self.origin.clone(), ignores_fallbacks: self.ignores_fallbacks }
   }
 
   /// Merges this object with `fallback`, letting this object win on key conflicts.
@@ -171,13 +190,11 @@ fn merge_objects_iter(winner: &ConfigObject, fallback: &ConfigObject) -> ConfigO
       frame.index += 1;
       let w_val = frame.winner.entries.get(key);
       let f_val = frame.fallback.entries.get(key);
-      if let (Some(w @ ConfigValue::Unresolved(_)), Some(f)) = (w_val, f_val) {
-        frame.out.insert(key.to_string(), delay_merge(w.clone(), f.clone()));
-        continue;
-      }
-      if let (Some(w @ ConfigValue::Object(_)), Some(f @ ConfigValue::Unresolved(_))) = (w_val, f_val) {
-        frame.out.insert(key.to_string(), delay_merge(w.clone(), f.clone()));
-        continue;
+      if let (Some(w), Some(f)) = (w_val, f_val) {
+        if w.delays_merge_with(f) {
+          frame.out.insert(key.to_string(), delay_merge(w.clone(), f.clone()));
+          continue;
+        }
       }
       let w_kind = w_val.map_or(ValueKind::Absent, ConfigValue::value_kind);
       let f_kind = f_val.map_or(ValueKind::Absent, ConfigValue::value_kind);

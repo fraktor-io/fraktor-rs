@@ -20,7 +20,8 @@ use crate::{
   config_error::ConfigError,
   parse::tokenizer::{Token, TokenKind, Tokenizer},
   value::{
-    delay_merge, indexed_values, render_path_segments, ConfigObject, ConfigPath, ConfigValue, Origin, Unresolved,
+    delay_merge, indexed_values, render_path_segments, ConcatPart, ConfigObject, ConfigPath, ConfigValue, Origin,
+    Unresolved,
   },
 };
 
@@ -340,12 +341,9 @@ impl HoconParser<'_> {
       let origin = left_val.origin().clone();
       let mut parts = match left_val {
         | ConfigValue::Unresolved(Unresolved::Concatenation(existing, _)) => existing,
-        | other => vec![other],
+        | other => vec![ConcatPart::new(String::new(), other)],
       };
-      if !gap.is_empty() {
-        parts.push(ConfigValue::String(gap.to_string(), origin.clone()));
-      }
-      parts.push(right_val);
+      parts.push(ConcatPart::new(gap.to_string(), right_val));
       return Ok(ParsedValue::Scalar(ConfigValue::Unresolved(Unresolved::Concatenation(parts, origin))));
     }
     let (left_kind, right_kind) = (left.value.concat_kind(&right), right.concat_kind(&left.value));
@@ -504,7 +502,7 @@ fn try_merge_pair(
       entries.insert(key, ParsedValue::Object(inc_obj));
       None
     },
-    | Some(existing @ ParsedValue::Scalar(ConfigValue::Unresolved(_))) => {
+    | Some(existing @ ParsedValue::Scalar(ConfigValue::Unresolved(_))) if !inc_obj.replaced => {
       let combined = delay_merge(materialize_value(ParsedValue::Object(inc_obj)), materialize_value(existing));
       entries.insert(key, ParsedValue::Scalar(combined));
       None

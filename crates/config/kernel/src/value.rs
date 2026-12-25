@@ -3,6 +3,7 @@
 //! Owned configuration value tree, paths, objects, and source origins.
 
 mod big_int;
+mod concat_part;
 mod config_object;
 mod config_path;
 mod config_value;
@@ -11,6 +12,7 @@ mod origin;
 mod unresolved;
 
 pub use big_int::BigInt;
+pub use concat_part::ConcatPart;
 pub(crate) use config_object::indexed_values;
 pub use config_object::ConfigObject;
 pub use config_path::ConfigPath;
