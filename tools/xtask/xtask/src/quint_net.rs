@@ -30,7 +30,7 @@ fn run_id(repo: &str, url: &str) -> Result<u64, String> {
     .ok_or_else(|| "expected a run URL in the current repository".into())
 }
 
-const HOURLY_SHARDS: u8 = 14;
+const HOURLY_SHARDS: u8 = 18;
 
 fn is_hourly_shard_job(job: &Value) -> bool {
   job["conclusion"] != "skipped"

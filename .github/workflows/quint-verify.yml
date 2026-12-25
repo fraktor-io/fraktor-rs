@@ -4,7 +4,7 @@ run-name: >-
 
 # Quint Verify checks the specs themselves, so it runs on main only, never on
 # a pull request or merge group (owner decision of 2026-12-19): every
-# registered spec in 14 PR-budget shards (max-parallel: 7) once an hour, and
+# registered spec in 18 PR-budget shards (max-parallel: 7) once an hour, and
 # every spec with its full budget once a week. GitHub delivers the hourly cron
 # late and rarely, so heavy-dispatch.yml also starts the hourly shards by a
 # workflow_dispatch without a spec (#1349). Quint Net opens a bug issue for a
@@ -16,14 +16,14 @@ on:
     # Weekly Sunday 03:37 JST (Saturday 18:37 UTC): the Full run, aligned to :37 so every gap in
     # the union of Quint Verify crons is at least 180 minutes (#2189).
     - cron: "37 18 * * 6"
-    # Every 3 hours (staggered): the 14 PR-budget shards over every spec (Saturday 18:37 belongs
+    # Every 3 hours (staggered): the 18 PR-budget shards over every spec (Saturday 18:37 belongs
     # to the weekly Full run).
     - cron: "37 */3 * * 0-5"
     - cron: "37 0,3,6,9,12,15,21 * * 6"
   workflow_dispatch:
     inputs:
       spec:
-        description: "Empty runs the 14 hourly shards over every spec; `all` runs the full verification of every spec; a `spec` of a file in quint-verify/ runs the full verification of that spec only."
+        description: "Empty runs the 18 hourly shards over every spec; `all` runs the full verification of every spec; a `spec` of a file in quint-verify/ runs the full verification of that spec only."
         required: false
         default: ""
       hourly:
@@ -521,14 +521,14 @@ jobs:
             echo "defer=false" >> "$GITHUB_OUTPUT"
           fi
 
-  # Every registered spec in 14 PR-budget shards (max-parallel: 7 to keep peak
+  # Every registered spec in 18 PR-budget shards (max-parallel: 7 to keep peak
   # self-hosted runner concurrency unchanged): the 3-hour cron, and a
   # workflow_dispatch without a spec, which heavy-dispatch.yml starts every 3
   # hours because the cron arrives late and rarely (#1349, #2098, #2173). Each
   # spec stops at its cutoff, 120 seconds or its registered timeout_sec if
   # longer (#1936).
   quint-verify-hourly:
-    name: Quint Verify (hourly ${{ matrix.shard }}/14)
+    name: Quint Verify (hourly ${{ matrix.shard }}/18)
     needs: schedule-gate
     if: >-
       !cancelled() && (github.event_name == 'schedule' && (github.event.schedule == '37 */3 * * 0-5' || github.event.schedule == '37 0,3,6,9,12,15,21 * * 6') && needs.schedule-gate.result == 'success' && needs.schedule-gate.outputs.defer != 'true'
@@ -548,14 +548,14 @@ jobs:
       fail-fast: false
       max-parallel: 7
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18]
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Assemble the Quint verify manifest
         env:
           SHARD: ${{ matrix.shard }}
-        run: python3 scripts/mbt_registry.py quint-manifest "$RUNNER_TEMP/quint-verify.json" --shard "$((SHARD - 1))" --shards 14 --cutoff-sec 120
+        run: python3 scripts/mbt_registry.py quint-manifest "$RUNNER_TEMP/quint-verify.json" --shard "$((SHARD - 1))" --shards 18 --cutoff-sec 120
       - uses: j5ik2o/ci/actions/quint-verify@fafa51715fd9a15a474b854218f75ef5baafc38a
         with:
           manifest: ${{ runner.temp }}/quint-verify.json
