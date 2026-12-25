@@ -14,8 +14,10 @@ use itf_cache_domain::{
   TraceStructureVerdict,
 };
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
+
+use crate::qnt_imports::{lex_quint, Token};
 
 #[cfg(test)]
 #[path = "domain_test.rs"]
@@ -138,12 +140,8 @@ impl fmt::Display for VerificationIssue {
       | Self::InvalidSchemaVersion { found } => {
         write!(f, "[INVALID_MANIFEST] unsupported schema_version `{found}` (expected `{SCHEMA_VERSION}`)")
       },
-      | Self::InvalidEntry { entry_id, detail } => {
-        write!(f, "[INVALID_ENTRY] {entry_id}: {detail}")
-      },
-      | Self::MissingQnt { entry_id, spec } => {
-        write!(f, "[MISSING_QNT] {entry_id}: spec `{spec}` does not exist")
-      },
+      | Self::InvalidEntry { entry_id, detail } => write!(f, "[INVALID_ENTRY] {entry_id}: {detail}"),
+      | Self::MissingQnt { entry_id, spec } => write!(f, "[MISSING_QNT] {entry_id}: spec `{spec}` does not exist"),
       | Self::MissingImport { entry_id, from_spec, missing } => {
         write!(f, "[MISSING_IMPORT] {entry_id}: `{from_spec}` imports missing `{missing}`")
       },
@@ -153,28 +151,22 @@ impl fmt::Display for VerificationIssue {
       | Self::UnparseableQnt { entry_id, path, detail } => {
         write!(f, "[UNPARSEABLE_QNT] {entry_id}: `{path}`: {detail}")
       },
-      | Self::UnreadableQnt { entry_id, path, detail } => {
-        write!(f, "[UNREADABLE_QNT] {entry_id}: `{path}`: {detail}")
-      },
-      | Self::QntDrift { entry_id, spec, expected, actual } => {
-        write!(
-          f,
-          "[QNT_DRIFT] {entry_id}: `{spec}` qnt_closure_hash mismatch (manifest={expected}, actual={actual}); \
-           regenerate with `cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- itf-cache generate \
-           {entry_id}`"
-        )
-      },
+      | Self::UnreadableQnt { entry_id, path, detail } => write!(f, "[UNREADABLE_QNT] {entry_id}: `{path}`: {detail}"),
+      | Self::QntDrift { entry_id, spec, expected, actual } => write!(
+        f,
+        "[QNT_DRIFT] {entry_id}: `{spec}` qnt_closure_hash mismatch (manifest={expected}, actual={actual}); \
+         regenerate with `cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- itf-cache generate \
+         {entry_id}`"
+      ),
       | Self::MissingTrace { entry_id, trace } => {
         write!(f, "[MISSING_TRACE] {entry_id}: cached ITF trace `{trace}` does not exist")
       },
-      | Self::TraceTamper { entry_id, trace, expected, actual } => {
-        write!(
-          f,
-          "[TRACE_TAMPER] {entry_id}: `{trace}` itf_json_hash mismatch (manifest={expected}, actual={actual}); \
-           regenerate with `cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- itf-cache generate \
-           {entry_id}`"
-        )
-      },
+      | Self::TraceTamper { entry_id, trace, expected, actual } => write!(
+        f,
+        "[TRACE_TAMPER] {entry_id}: `{trace}` itf_json_hash mismatch (manifest={expected}, actual={actual}); \
+         regenerate with `cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- itf-cache generate \
+         {entry_id}`"
+      ),
       | Self::InvalidTraceJson { entry_id, trace, detail } => {
         write!(f, "[INVALID_TRACE_JSON] {entry_id}: `{trace}` is not a valid ITF JSON document: {detail}")
       },
@@ -196,14 +188,13 @@ impl fmt::Display for VerificationIssue {
       | Self::NoQuintTargets => {
         write!(f, "[NO_QUINT_TARGETS] zero `job: \"quint\"` registrations found under `mbt-replays/`")
       },
-      | Self::UncoveredTarget { spec } => {
-        write!(f, "[UNCOVERED_TARGET] `{spec}` is registered in `mbt-replays/` (`job: \"quint\"`) but missing from `itf-cache/manifest.json`")
-      },
+      | Self::UncoveredTarget { spec } => write!(
+        f,
+        "[UNCOVERED_TARGET] `{spec}` is registered in `mbt-replays/` (`job: \"quint\"`) but missing from \
+         `itf-cache/manifest.json`"
+      ),
       | Self::OrphanedEntry { entry_id, spec } => {
-        write!(
-          f,
-          "[ORPHANED_ENTRY] `{entry_id}` (`{spec}`) has no matching `job: \"quint\"` registration in `mbt-replays/`"
-        )
+        write!(f, "[ORPHANED_ENTRY] `{entry_id}` (`{spec}`) has no matching `job: \"quint\"` registration in `mbt-replays/`")
       },
     }
   }
@@ -277,66 +268,39 @@ pub(crate) fn validate_entry_schema(
     return Vec::new();
   }
   let mut issues = Vec::new();
+  let mut push = |detail: String| {
+    issues.push(VerificationIssue::InvalidEntry { entry_id: entry_id.to_owned(), detail });
+  };
   if !facts.entry_id_valid {
-    issues.push(VerificationIssue::InvalidEntry {
-      entry_id: entry_id.to_owned(),
-      detail: "entry id must be non-empty without surrounding whitespace".to_owned(),
-    });
+    push("entry id must be non-empty without surrounding whitespace".to_owned());
   }
   if !facts.spec_path_valid {
-    issues.push(VerificationIssue::InvalidEntry {
-      entry_id: entry_id.to_owned(),
-      detail: format!("`spec` must be a safe repo-relative `.qnt` path, got `{}`", entry.spec),
-    });
+    push(format!("`spec` must be a safe repo-relative `.qnt` path, got `{}`", entry.spec));
   }
   if !facts.trace_path_valid {
-    issues.push(VerificationIssue::InvalidEntry {
-      entry_id: entry_id.to_owned(),
-      detail: format!("`trace` must be a safe repo-relative `.json` path, got `{}`", entry.trace),
-    });
+    push(format!("`trace` must be a safe repo-relative `.json` path, got `{}`", entry.trace));
   }
   match entry.kind {
-    | TraceKind::Run => {
-      if facts.has_test_field {
-        issues.push(VerificationIssue::InvalidEntry {
-          entry_id: entry_id.to_owned(),
-          detail: "`kind: \"run\"` cannot specify `test`".to_owned(),
-        });
-      }
-    },
+    | TraceKind::Run if facts.has_test_field => push("`kind: \"run\"` cannot specify `test`".to_owned()),
+    | TraceKind::Run => {},
     | TraceKind::Test => {
       if !facts.has_non_empty_test_name {
-        issues.push(VerificationIssue::InvalidEntry {
-          entry_id: entry_id.to_owned(),
-          detail: "`kind: \"test\"` requires a non-empty `test` name".to_owned(),
-        });
+        push("`kind: \"test\"` requires a non-empty `test` name".to_owned());
       }
       if facts.has_run_only_fields {
-        issues.push(VerificationIssue::InvalidEntry {
-          entry_id: entry_id.to_owned(),
-          detail: "`kind: \"test\"` cannot specify `init`, `step`, or `max_steps`".to_owned(),
-        });
+        push("`kind: \"test\"` cannot specify `init`, `step`, or `max_steps`".to_owned());
       }
       if facts.mbt_enabled {
-        issues.push(VerificationIssue::InvalidEntry {
-          entry_id: entry_id.to_owned(),
-          detail: "`kind: \"test\"` cannot enable `mbt: true`".to_owned(),
-        });
+        push("`kind: \"test\"` cannot enable `mbt: true`".to_owned());
       }
     },
   }
   if require_hashes {
     if !facts.qnt_hash_valid {
-      issues.push(VerificationIssue::InvalidEntry {
-        entry_id: entry_id.to_owned(),
-        detail: format!("`qnt_closure_hash` must be 64 lowercase hex chars, got `{}`", entry.qnt_closure_hash),
-      });
+      push(format!("`qnt_closure_hash` must be 64 lowercase hex chars, got `{}`", entry.qnt_closure_hash));
     }
     if !facts.itf_hash_valid {
-      issues.push(VerificationIssue::InvalidEntry {
-        entry_id: entry_id.to_owned(),
-        detail: format!("`itf_json_hash` must be 64 lowercase hex chars, got `{}`", entry.itf_json_hash),
-      });
+      push(format!("`itf_json_hash` must be 64 lowercase hex chars, got `{}`", entry.itf_json_hash));
     }
   }
   issues
@@ -351,201 +315,148 @@ struct ParsedTraceInspection {
   trace_has_mbt_meta: bool,
 }
 
-fn inspect_trace_json(bytes: &[u8], expected_spec: &str) -> ParsedTraceInspection {
-  let parsed: Value = match serde_json::from_slice(bytes) {
-    | Ok(v) => v,
-    | Err(err) => {
-      return ParsedTraceInspection {
-        json_valid: false,
-        json_detail: err.to_string(),
-        has_non_empty_states: false,
-        meta_valid: false,
-        meta_detail: String::new(),
-        trace_has_mbt_meta: false,
-      };
-    },
-  };
-  let Some(root_obj) = parsed.as_object() else {
-    return ParsedTraceInspection {
+impl ParsedTraceInspection {
+  fn invalid_json(detail: String) -> Self {
+    Self {
       json_valid: false,
-      json_detail: "top-level ITF payload must be a JSON object".to_owned(),
+      json_detail: detail,
       has_non_empty_states: false,
       meta_valid: false,
       meta_detail: String::new(),
       trace_has_mbt_meta: false,
-    };
-  };
-
-  let traces: Vec<&Value> = if let Some(bundle_traces) = root_obj.get("traces") {
-    if root_obj.get("format").and_then(Value::as_str) != Some(BUNDLE_FORMAT_V1) {
-      return ParsedTraceInspection {
-        json_valid: false,
-        json_detail: format!("bundle must declare `format: \"{BUNDLE_FORMAT_V1}\"`"),
-        has_non_empty_states: false,
-        meta_valid: false,
-        meta_detail: String::new(),
-        trace_has_mbt_meta: false,
-      };
     }
-    let Some(arr) = bundle_traces.as_array() else {
-      return ParsedTraceInspection {
-        json_valid: false,
-        json_detail: "bundle `traces` field must be a JSON array".to_owned(),
-        has_non_empty_states: false,
-        meta_valid: false,
-        meta_detail: String::new(),
-        trace_has_mbt_meta: false,
-      };
-    };
-    arr.iter().collect()
-  } else {
-    vec![&parsed]
-  };
+  }
 
-  if traces.is_empty() {
-    return ParsedTraceInspection {
+  fn empty_states() -> Self {
+    Self {
       json_valid: true,
       json_detail: String::new(),
       has_non_empty_states: false,
       meta_valid: true,
       meta_detail: String::new(),
       trace_has_mbt_meta: false,
-    };
+    }
   }
 
-  let mut any_mbt_meta = false;
-  let mut all_mbt_meta = true;
-
-  for trace in &traces {
-    let Some(obj) = trace.as_object() else {
-      return ParsedTraceInspection {
-        json_valid: false,
-        json_detail: "each trace entry must be a JSON object".to_owned(),
-        has_non_empty_states: false,
-        meta_valid: false,
-        meta_detail: String::new(),
-        trace_has_mbt_meta: false,
-      };
-    };
-    let Some(states) = obj.get("states").and_then(Value::as_array) else {
-      return ParsedTraceInspection {
-        json_valid: true,
-        json_detail: String::new(),
-        has_non_empty_states: false,
-        meta_valid: true,
-        meta_detail: String::new(),
-        trace_has_mbt_meta: false,
-      };
-    };
-    if states.is_empty() || !states.iter().all(Value::is_object) {
-      return ParsedTraceInspection {
-        json_valid: true,
-        json_detail: String::new(),
-        has_non_empty_states: false,
-        meta_valid: true,
-        meta_detail: String::new(),
-        trace_has_mbt_meta: false,
-      };
-    }
-    let Some(meta) = obj.get("#meta").and_then(Value::as_object) else {
-      return ParsedTraceInspection {
-        json_valid: true,
-        json_detail: String::new(),
-        has_non_empty_states: true,
-        meta_valid: false,
-        meta_detail: "missing `#meta` object".to_owned(),
-        trace_has_mbt_meta: false,
-      };
-    };
-    if meta.get("format").and_then(Value::as_str) != Some("ITF") {
-      return ParsedTraceInspection {
-        json_valid: true,
-        json_detail: String::new(),
-        has_non_empty_states: true,
-        meta_valid: false,
-        meta_detail: "`#meta.format` must equal \"ITF\"".to_owned(),
-        trace_has_mbt_meta: false,
-      };
-    }
-    if let Some(source) = meta.get("source").and_then(Value::as_str) {
-      if source != expected_spec {
-        return ParsedTraceInspection {
-          json_valid: true,
-          json_detail: String::new(),
-          has_non_empty_states: true,
-          meta_valid: false,
-          meta_detail: format!("`#meta.source` (`{source}`) does not match manifest spec `{expected_spec}`"),
-          trace_has_mbt_meta: false,
-        };
-      }
-    }
-    let state_has_mbt =
-      states.first().and_then(Value::as_object).is_some_and(|first| first.contains_key("mbt::actionTaken"));
-    any_mbt_meta |= state_has_mbt;
-    all_mbt_meta &= state_has_mbt;
-  }
-
-  let trace_has_mbt_meta = if any_mbt_meta && !all_mbt_meta {
-    return ParsedTraceInspection {
+  fn invalid_meta(detail: String) -> Self {
+    Self {
       json_valid: true,
       json_detail: String::new(),
       has_non_empty_states: true,
       meta_valid: false,
-      meta_detail: "bundle mixes traces with and without `mbt::actionTaken` metadata".to_owned(),
+      meta_detail: detail,
       trace_has_mbt_meta: false,
-    };
-  } else {
-    any_mbt_meta
-  };
+    }
+  }
 
-  ParsedTraceInspection {
-    json_valid: true,
-    json_detail: String::new(),
-    has_non_empty_states: true,
-    meta_valid: true,
-    meta_detail: String::new(),
-    trace_has_mbt_meta,
+  fn valid(trace_has_mbt_meta: bool) -> Self {
+    Self {
+      json_valid: true,
+      json_detail: String::new(),
+      has_non_empty_states: true,
+      meta_valid: true,
+      meta_detail: String::new(),
+      trace_has_mbt_meta,
+    }
   }
 }
 
-fn strip_qnt_comments(src: &str) -> String {
-  let bytes = src.as_bytes();
-  let mut out = String::with_capacity(src.len());
-  let mut i = 0usize;
-  while i < bytes.len() {
-    if i + 1 < bytes.len() && bytes[i] == b'/' && bytes[i + 1] == b'/' {
-      i += 2;
-      while i < bytes.len() && bytes[i] != b'\n' {
-        i += 1;
-      }
-      continue;
-    }
-    if i + 1 < bytes.len() && bytes[i] == b'/' && bytes[i + 1] == b'*' {
-      i += 2;
-      while i + 1 < bytes.len() && !(bytes[i] == b'*' && bytes[i + 1] == b'/') {
-        i += 1;
-      }
-      i = (i + 2).min(bytes.len());
-      out.push(' ');
-      continue;
-    }
-    out.push(bytes[i] as char);
-    i += 1;
+fn extract_trace_values(parsed: &Value) -> Result<Vec<&Value>, String> {
+  let root_obj = parsed.as_object().ok_or_else(|| "top-level ITF payload must be a JSON object".to_owned())?;
+  let Some(bundle_traces) = root_obj.get("traces") else {
+    return Ok(vec![parsed]);
+  };
+  if root_obj.get("format").and_then(Value::as_str) != Some(BUNDLE_FORMAT_V1) {
+    return Err(format!("bundle must declare `format: \"{BUNDLE_FORMAT_V1}\"`"));
   }
-  out
+  let arr = bundle_traces.as_array().ok_or_else(|| "bundle `traces` field must be a JSON array".to_owned())?;
+  Ok(arr.iter().collect())
+}
+
+fn validate_trace_meta(obj: &Map<String, Value>, expected_spec: &str) -> Result<(), String> {
+  let meta = obj.get("#meta").and_then(Value::as_object).ok_or_else(|| "missing `#meta` object".to_owned())?;
+  if meta.get("format").and_then(Value::as_str) != Some("ITF") {
+    return Err("`#meta.format` must equal \"ITF\"".to_owned());
+  }
+  if let Some(raw_source) = meta.get("source") {
+    let source = raw_source.as_str().ok_or_else(|| "`#meta.source` must be a string".to_owned())?;
+    if source != expected_spec {
+      return Err(format!("`#meta.source` (`{source}`) does not match manifest spec `{expected_spec}`"));
+    }
+  }
+  Ok(())
+}
+
+fn inspect_single_trace(trace: &Value, expected_spec: &str) -> Result<bool, ParsedTraceInspection> {
+  let obj = trace
+    .as_object()
+    .ok_or_else(|| ParsedTraceInspection::invalid_json("each trace entry must be a JSON object".to_owned()))?;
+  let states = obj.get("states").and_then(Value::as_array).ok_or_else(ParsedTraceInspection::empty_states)?;
+  if states.is_empty() || !states.iter().all(Value::is_object) {
+    return Err(ParsedTraceInspection::empty_states());
+  }
+  validate_trace_meta(obj, expected_spec).map_err(ParsedTraceInspection::invalid_meta)?;
+
+  let mut any_state_mbt = false;
+  let mut all_states_mbt = true;
+  for state in states {
+    let has_mbt = state.as_object().is_some_and(|s| s.contains_key("mbt::actionTaken"));
+    any_state_mbt |= has_mbt;
+    all_states_mbt &= has_mbt;
+  }
+  if any_state_mbt && !all_states_mbt {
+    return Err(ParsedTraceInspection::invalid_meta(
+      "trace mixes states with and without `mbt::actionTaken` metadata".to_owned(),
+    ));
+  }
+  Ok(any_state_mbt)
+}
+
+fn inspect_trace_json(bytes: &[u8], expected_spec: &str) -> ParsedTraceInspection {
+  let parsed: Value = match serde_json::from_slice(bytes) {
+    | Ok(v) => v,
+    | Err(err) => return ParsedTraceInspection::invalid_json(err.to_string()),
+  };
+  let traces = match extract_trace_values(&parsed) {
+    | Ok(list) => list,
+    | Err(detail) => return ParsedTraceInspection::invalid_json(detail),
+  };
+  if traces.is_empty() {
+    return ParsedTraceInspection::empty_states();
+  }
+
+  let mut any_mbt_meta = false;
+  let mut all_mbt_meta = true;
+  for trace in &traces {
+    match inspect_single_trace(trace, expected_spec) {
+      | Ok(has_mbt) => {
+        any_mbt_meta |= has_mbt;
+        all_mbt_meta &= has_mbt;
+      },
+      | Err(failure) => return failure,
+    }
+  }
+  if any_mbt_meta && !all_mbt_meta {
+    return ParsedTraceInspection::invalid_meta(
+      "bundle mixes traces with and without `mbt::actionTaken` metadata".to_owned(),
+    );
+  }
+  ParsedTraceInspection::valid(any_mbt_meta)
 }
 
 fn qnt_declares_symbol(closure: &BTreeMap<String, Vec<u8>>, keyword: &str, symbol: &str) -> bool {
   for raw in closure.values() {
     let Ok(text) = std::str::from_utf8(raw) else { continue };
-    let clean = strip_qnt_comments(text);
-    let tokens = clean.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_')).filter(|tok| !tok.is_empty());
-    let mut prev = "";
-    for tok in tokens {
-      if prev == keyword && tok == symbol {
-        return true;
-      }
-      prev = tok;
+    let Some(tokens) = lex_quint(text) else { continue };
+    let declared = tokens.windows(2).enumerate().any(|(idx, pair)| {
+      let after_qualifier = idx > 0
+        && matches!(tokens.get(idx - 1), Some(Token::Symbol(sym)) if sym == "." || sym == "::");
+      !after_qualifier
+        && matches!(&pair[0], Token::Ident(kw) if kw == keyword)
+        && matches!(&pair[1], Token::Ident(name) if name == symbol)
+    });
+    if declared {
+      return true;
     }
   }
   false
@@ -558,10 +469,9 @@ fn missing_entry_symbol(entry: &ManifestEntry, closure: &BTreeMap<String, Vec<u8
       if !qnt_declares_symbol(closure, "action", init_name) {
         return Some(format!("action {init_name}"));
       }
-      if let Some(step_name) = entry.step.as_deref() {
-        if !qnt_declares_symbol(closure, "action", step_name) {
-          return Some(format!("action {step_name}"));
-        }
+      let step_name = entry.step.as_deref().unwrap_or("step");
+      if !qnt_declares_symbol(closure, "action", step_name) {
+        return Some(format!("action {step_name}"));
       }
       None
     },
@@ -575,16 +485,11 @@ fn missing_entry_symbol(entry: &ManifestEntry, closure: &BTreeMap<String, Vec<u8
   }
 }
 
-/// Pure dual SHA-256, ITF structural validity, trace kind, and `.qnt` symbol verification of one
-/// manifest entry against its observed files, driven by `itf_cache_domain::entry_verdict`.
-pub(crate) fn verify_entry(entry_id: &str, entry: &ManifestEntry, observed: &ObservedEntry) -> Vec<VerificationIssue> {
-  let schema_facts = extract_schema_facts(entry_id, entry);
-  let schema_issues = validate_entry_schema(entry_id, entry, true);
-  if !schema_issues.is_empty() {
-    return schema_issues;
-  }
-
-  let (closure_obs, actual_qnt_hash, missing_symbol) = match &observed.qnt_closure {
+fn observe_closure(
+  entry: &ManifestEntry,
+  observed: &ObservedEntry,
+) -> (ClosureObservation, Option<String>, Option<String>) {
+  match &observed.qnt_closure {
     | Ok(files) => {
       let actual = compute_qnt_closure_hash(files);
       let obs = if actual == entry.qnt_closure_hash {
@@ -599,38 +504,16 @@ pub(crate) fn verify_entry(entry_id: &str, entry: &ManifestEntry, observed: &Obs
     | Err(QntClosureError::CyclicImport { .. }) => (ClosureObservation::CyclicImport, None, None),
     | Err(QntClosureError::ParseFailed { .. }) => (ClosureObservation::ParseFailed, None, None),
     | Err(QntClosureError::Unreadable { .. }) => (ClosureObservation::Unreadable, None, None),
-  };
+  }
+}
 
-  let (trace_facts, actual_trace_hash, trace_detail) = match &observed.trace_bytes {
-    | Some(bytes) => {
-      let actual = compute_sha256_hex(bytes);
-      let hash_matches = actual == entry.itf_json_hash;
-      let inspection = if hash_matches {
-        inspect_trace_json(bytes, &entry.spec)
-      } else {
-        ParsedTraceInspection {
-          json_valid: false,
-          json_detail: String::new(),
-          has_non_empty_states: false,
-          meta_valid: false,
-          meta_detail: String::new(),
-          trace_has_mbt_meta: false,
-        }
-      };
-      let facts = TraceStructureFacts {
-        trace_present: true,
-        hash_matches,
-        json_valid: inspection.json_valid,
-        has_non_empty_states: inspection.has_non_empty_states,
-        meta_valid: inspection.meta_valid,
-        kind: entry.kind.into_domain(),
-        manifest_mbt: entry.mbt,
-        trace_has_mbt_meta: inspection.trace_has_mbt_meta,
-        symbol_present_in_qnt: missing_symbol.is_none(),
-      };
-      (facts, Some(actual), Some(inspection))
-    },
-    | None => (
+fn observe_trace(
+  entry: &ManifestEntry,
+  observed: &ObservedEntry,
+  symbol_present: bool,
+) -> (TraceStructureFacts, Option<String>, Option<ParsedTraceInspection>) {
+  let Some(bytes) = &observed.trace_bytes else {
+    return (
       TraceStructureFacts {
         trace_present: false,
         hash_matches: false,
@@ -640,125 +523,173 @@ pub(crate) fn verify_entry(entry_id: &str, entry: &ManifestEntry, observed: &Obs
         kind: entry.kind.into_domain(),
         manifest_mbt: entry.mbt,
         trace_has_mbt_meta: false,
-        symbol_present_in_qnt: missing_symbol.is_none(),
+        symbol_present_in_qnt: symbol_present,
       },
       None,
       None,
-    ),
+    );
   };
+  let actual = compute_sha256_hex(bytes);
+  let hash_matches = actual == entry.itf_json_hash;
+  let inspection = if hash_matches {
+    inspect_trace_json(bytes, &entry.spec)
+  } else {
+    ParsedTraceInspection::invalid_json(String::new())
+  };
+  let facts = TraceStructureFacts {
+    trace_present: true,
+    hash_matches,
+    json_valid: inspection.json_valid,
+    has_non_empty_states: inspection.has_non_empty_states,
+    meta_valid: inspection.meta_valid,
+    kind: entry.kind.into_domain(),
+    manifest_mbt: entry.mbt,
+    trace_has_mbt_meta: inspection.trace_has_mbt_meta,
+    symbol_present_in_qnt: symbol_present,
+  };
+  (facts, Some(actual), Some(inspection))
+}
+
+fn push_closure_issue(
+  issues: &mut Vec<VerificationIssue>,
+  entry_id: &str,
+  entry: &ManifestEntry,
+  observed: &ObservedEntry,
+  closure: ClosureVerdict,
+  actual_qnt_hash: Option<String>,
+) {
+  match closure {
+    | ClosureVerdict::Ok => {},
+    | ClosureVerdict::QntDrift => issues.push(VerificationIssue::QntDrift {
+      entry_id: entry_id.to_owned(),
+      spec: entry.spec.clone(),
+      expected: entry.qnt_closure_hash.clone(),
+      actual: actual_qnt_hash.unwrap_or_default(),
+    }),
+    | ClosureVerdict::MissingQnt => {
+      let spec = match &observed.qnt_closure {
+        | Err(QntClosureError::MissingRoot { spec }) => spec.clone(),
+        | _ => entry.spec.clone(),
+      };
+      issues.push(VerificationIssue::MissingQnt { entry_id: entry_id.to_owned(), spec });
+    },
+    | ClosureVerdict::MissingImport => {
+      if let Err(QntClosureError::MissingImport { from_spec, missing }) = &observed.qnt_closure {
+        issues.push(VerificationIssue::MissingImport {
+          entry_id: entry_id.to_owned(),
+          from_spec: from_spec.clone(),
+          missing: missing.clone(),
+        });
+      }
+    },
+    | ClosureVerdict::CyclicImport => {
+      if let Err(QntClosureError::CyclicImport { path }) = &observed.qnt_closure {
+        issues.push(VerificationIssue::CyclicImport { entry_id: entry_id.to_owned(), path: path.clone() });
+      }
+    },
+    | ClosureVerdict::UnparseableQnt => {
+      if let Err(QntClosureError::ParseFailed { path, detail }) = &observed.qnt_closure {
+        issues.push(VerificationIssue::UnparseableQnt {
+          entry_id: entry_id.to_owned(),
+          path: path.clone(),
+          detail: detail.clone(),
+        });
+      }
+    },
+    | ClosureVerdict::UnreadableQnt => {
+      if let Err(QntClosureError::Unreadable { path, detail }) = &observed.qnt_closure {
+        issues.push(VerificationIssue::UnreadableQnt {
+          entry_id: entry_id.to_owned(),
+          path: path.clone(),
+          detail: detail.clone(),
+        });
+      }
+    },
+  }
+}
+
+struct TraceIssueContext<'a> {
+  entry_id: &'a str,
+  entry: &'a ManifestEntry,
+  verdict: TraceStructureVerdict,
+  facts: TraceStructureFacts,
+  actual_hash: Option<String>,
+  detail: Option<ParsedTraceInspection>,
+  missing_symbol: Option<String>,
+}
+
+fn push_trace_issue(issues: &mut Vec<VerificationIssue>, ctx: TraceIssueContext<'_>) {
+  let entry_id = ctx.entry_id;
+  let entry = ctx.entry;
+  match ctx.verdict {
+    | TraceStructureVerdict::Valid => {},
+    | TraceStructureVerdict::MissingTrace => {
+      issues.push(VerificationIssue::MissingTrace { entry_id: entry_id.to_owned(), trace: entry.trace.clone() });
+    },
+    | TraceStructureVerdict::TraceTamper => issues.push(VerificationIssue::TraceTamper {
+      entry_id: entry_id.to_owned(),
+      trace: entry.trace.clone(),
+      expected: entry.itf_json_hash.clone(),
+      actual: ctx.actual_hash.unwrap_or_default(),
+    }),
+    | TraceStructureVerdict::InvalidTraceJson => issues.push(VerificationIssue::InvalidTraceJson {
+      entry_id: entry_id.to_owned(),
+      trace: entry.trace.clone(),
+      detail: ctx.detail.map(|d| d.json_detail).unwrap_or_default(),
+    }),
+    | TraceStructureVerdict::EmptyTraceStates => {
+      issues.push(VerificationIssue::EmptyTraceStates { entry_id: entry_id.to_owned(), trace: entry.trace.clone() });
+    },
+    | TraceStructureVerdict::InvalidTraceMeta => issues.push(VerificationIssue::InvalidTraceMeta {
+      entry_id: entry_id.to_owned(),
+      trace: entry.trace.clone(),
+      detail: ctx.detail.map(|d| d.meta_detail).unwrap_or_default(),
+    }),
+    | TraceStructureVerdict::TraceKindMismatch => issues.push(VerificationIssue::TraceKindMismatch {
+      entry_id: entry_id.to_owned(),
+      trace: entry.trace.clone(),
+      detail: format!(
+        "manifest declares kind={:?}, mbt={}, but trace has mbt::actionTaken={}",
+        entry.kind, entry.mbt, ctx.facts.trace_has_mbt_meta
+      ),
+    }),
+    | TraceStructureVerdict::MissingSpecSymbol => issues.push(VerificationIssue::MissingSpecSymbol {
+      entry_id: entry_id.to_owned(),
+      spec: entry.spec.clone(),
+      symbol: ctx.missing_symbol.unwrap_or_default(),
+    }),
+  }
+}
+
+/// Pure dual SHA-256, ITF structural validity, trace kind, and `.qnt` symbol verification of one
+/// manifest entry against its observed files, driven by `itf_cache_domain::entry_verdict`.
+pub(crate) fn verify_entry(entry_id: &str, entry: &ManifestEntry, observed: &ObservedEntry) -> Vec<VerificationIssue> {
+  let schema_facts = extract_schema_facts(entry_id, entry);
+  let schema_issues = validate_entry_schema(entry_id, entry, true);
+  if !schema_issues.is_empty() {
+    return schema_issues;
+  }
+
+  let (closure_obs, actual_qnt_hash, missing_symbol) = observe_closure(entry, observed);
+  let (trace_facts, actual_trace_hash, trace_detail) = observe_trace(entry, observed, missing_symbol.is_none());
 
   let verdict = entry_verdict(schema_facts, closure_obs, trace_facts);
   let mut issues = Vec::new();
   match verdict {
     | EntryVerdict::Pass => {},
-    | EntryVerdict::SchemaFailed(_) => {
-      issues.extend(validate_entry_schema(entry_id, entry, true));
-    },
+    | EntryVerdict::SchemaFailed(_) => issues.extend(validate_entry_schema(entry_id, entry, true)),
     | EntryVerdict::Failed { closure, trace } => {
       debug_assert_eq!(closure, closure_verdict(closure_obs));
-      match closure {
-        | ClosureVerdict::Ok => {},
-        | ClosureVerdict::QntDrift => {
-          issues.push(VerificationIssue::QntDrift {
-            entry_id: entry_id.to_owned(),
-            spec: entry.spec.clone(),
-            expected: entry.qnt_closure_hash.clone(),
-            actual: actual_qnt_hash.unwrap_or_default(),
-          });
-        },
-        | ClosureVerdict::MissingQnt => {
-          let spec = match &observed.qnt_closure {
-            | Err(QntClosureError::MissingRoot { spec }) => spec.clone(),
-            | _ => entry.spec.clone(),
-          };
-          issues.push(VerificationIssue::MissingQnt { entry_id: entry_id.to_owned(), spec });
-        },
-        | ClosureVerdict::MissingImport => {
-          if let Err(QntClosureError::MissingImport { from_spec, missing }) = &observed.qnt_closure {
-            issues.push(VerificationIssue::MissingImport {
-              entry_id: entry_id.to_owned(),
-              from_spec: from_spec.clone(),
-              missing: missing.clone(),
-            });
-          }
-        },
-        | ClosureVerdict::CyclicImport => {
-          if let Err(QntClosureError::CyclicImport { path }) = &observed.qnt_closure {
-            issues.push(VerificationIssue::CyclicImport { entry_id: entry_id.to_owned(), path: path.clone() });
-          }
-        },
-        | ClosureVerdict::UnparseableQnt => {
-          if let Err(QntClosureError::ParseFailed { path, detail }) = &observed.qnt_closure {
-            issues.push(VerificationIssue::UnparseableQnt {
-              entry_id: entry_id.to_owned(),
-              path: path.clone(),
-              detail: detail.clone(),
-            });
-          }
-        },
-        | ClosureVerdict::UnreadableQnt => {
-          if let Err(QntClosureError::Unreadable { path, detail }) = &observed.qnt_closure {
-            issues.push(VerificationIssue::UnreadableQnt {
-              entry_id: entry_id.to_owned(),
-              path: path.clone(),
-              detail: detail.clone(),
-            });
-          }
-        },
-      }
-
-      match trace {
-        | TraceStructureVerdict::Valid => {},
-        | TraceStructureVerdict::MissingTrace => {
-          issues.push(VerificationIssue::MissingTrace { entry_id: entry_id.to_owned(), trace: entry.trace.clone() });
-        },
-        | TraceStructureVerdict::TraceTamper => {
-          issues.push(VerificationIssue::TraceTamper {
-            entry_id: entry_id.to_owned(),
-            trace: entry.trace.clone(),
-            expected: entry.itf_json_hash.clone(),
-            actual: actual_trace_hash.unwrap_or_default(),
-          });
-        },
-        | TraceStructureVerdict::InvalidTraceJson => {
-          let detail = trace_detail.map(|d| d.json_detail).unwrap_or_default();
-          issues.push(VerificationIssue::InvalidTraceJson {
-            entry_id: entry_id.to_owned(),
-            trace: entry.trace.clone(),
-            detail,
-          });
-        },
-        | TraceStructureVerdict::EmptyTraceStates => {
-          issues
-            .push(VerificationIssue::EmptyTraceStates { entry_id: entry_id.to_owned(), trace: entry.trace.clone() });
-        },
-        | TraceStructureVerdict::InvalidTraceMeta => {
-          let detail = trace_detail.map(|d| d.meta_detail).unwrap_or_default();
-          issues.push(VerificationIssue::InvalidTraceMeta {
-            entry_id: entry_id.to_owned(),
-            trace: entry.trace.clone(),
-            detail,
-          });
-        },
-        | TraceStructureVerdict::TraceKindMismatch => {
-          let detail = format!(
-            "manifest declares kind={:?}, mbt={}, but trace has mbt::actionTaken={}",
-            entry.kind, entry.mbt, trace_facts.trace_has_mbt_meta
-          );
-          issues.push(VerificationIssue::TraceKindMismatch {
-            entry_id: entry_id.to_owned(),
-            trace: entry.trace.clone(),
-            detail,
-          });
-        },
-        | TraceStructureVerdict::MissingSpecSymbol => {
-          issues.push(VerificationIssue::MissingSpecSymbol {
-            entry_id: entry_id.to_owned(),
-            spec: entry.spec.clone(),
-            symbol: missing_symbol.unwrap_or_default(),
-          });
-        },
-      }
+      push_closure_issue(&mut issues, entry_id, entry, observed, closure, actual_qnt_hash);
+      push_trace_issue(&mut issues, TraceIssueContext {
+        entry_id,
+        entry,
+        verdict: trace,
+        facts: trace_facts,
+        actual_hash: actual_trace_hash,
+        detail: trace_detail,
+        missing_symbol,
+      });
     },
   }
   issues
@@ -802,14 +733,10 @@ pub(crate) fn verify_coverage(
   let mut issues = Vec::new();
   match verdict {
     | CoverageVerdict::Covered | CoverageVerdict::NotRequired => {},
-    | CoverageVerdict::ReplaysUnreadable => {
-      issues.push(VerificationIssue::UnreadableReplays {
-        detail: read_err.unwrap_or_else(|| "unreadable mbt-replays".to_owned()),
-      });
-    },
-    | CoverageVerdict::NoQuintTargets => {
-      issues.push(VerificationIssue::NoQuintTargets);
-    },
+    | CoverageVerdict::ReplaysUnreadable => issues.push(VerificationIssue::UnreadableReplays {
+      detail: read_err.unwrap_or_else(|| "unreadable mbt-replays".to_owned()),
+    }),
+    | CoverageVerdict::NoQuintTargets => issues.push(VerificationIssue::NoQuintTargets),
     | CoverageVerdict::UncoveredTargets | CoverageVerdict::OrphanedEntries | CoverageVerdict::UncoveredAndOrphaned => {
       for spec in uncovered {
         issues.push(VerificationIssue::UncoveredTarget { spec });

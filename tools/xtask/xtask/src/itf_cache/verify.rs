@@ -49,6 +49,9 @@ fn load_quint_replay_specs(root: &Path) -> Result<BTreeSet<String>, String> {
     }
     let raw = fs::read_to_string(&path).map_err(|err| format!("read {}: {err}", path.display()))?;
     let parsed: Value = serde_json::from_str(&raw).map_err(|err| format!("parse {}: {err}", path.display()))?;
+    if !parsed.is_object() {
+      return Err(format!("{} must contain a JSON object", path.display()));
+    }
     if parsed.get("job").and_then(Value::as_str) != Some("quint") {
       continue;
     }
@@ -65,6 +68,13 @@ fn load_quint_replay_specs(root: &Path) -> Result<BTreeSet<String>, String> {
 /// Verify selected entries (or all entries if `selected_entries` is empty) in `manifest_rel`, and
 /// optionally enforce fail-closed 1:1 coverage against `mbt-replays/*.json` (`job == "quint"`).
 pub(crate) fn run_verify(options: &VerifyOptions) -> Result<(), String> {
+  if options.require_full_coverage && !options.selected_entries.is_empty() {
+    return Err(
+      "`--require-full-coverage` cannot be combined with `--entry` or explicit entry filters (full coverage must \
+       verify every manifest entry)"
+        .to_owned(),
+    );
+  }
   let started = Instant::now();
   let manifest_path = options.root.join(&options.manifest_rel);
   let manifest = load_manifest(&manifest_path)?;

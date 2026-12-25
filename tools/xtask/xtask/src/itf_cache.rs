@@ -56,6 +56,13 @@ fn execute_verify(args: &[String]) -> Result<(), String> {
     }
   }
 
+  if require_full_coverage && !entries.is_empty() {
+    return Err(format!(
+      "`--require-full-coverage` cannot be combined with `--entry` or explicit entry filters (full coverage must \
+       verify every manifest entry)\n{USAGE}"
+    ));
+  }
+
   run_verify(&VerifyOptions { root, manifest_rel, selected_entries: entries, require_full_coverage })
 }
 

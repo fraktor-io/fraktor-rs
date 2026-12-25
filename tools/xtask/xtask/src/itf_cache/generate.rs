@@ -128,6 +128,7 @@ fn absolutize_executable_path(path: &Path) -> PathBuf {
     if joined.is_file() {
       return joined;
     }
+    return fs::canonicalize(path).unwrap_or(joined);
   }
   fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
 }
