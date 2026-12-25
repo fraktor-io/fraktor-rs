@@ -6507,7 +6507,12 @@ impl SharedTables {
     // A close by force ends `/` too. After an ordinary end, or a failure of
     // `/`, the bubble walker has decided already and ignores this.
     self.tell_parent_of_root();
-    let drops_callbacks = was_fatal || !self.bubble_walker.has_ended();
+    // The mark of an error that has not reached its handler yet is no close by
+    // force: another thread has driven the ordinary end, and Pekko's
+    // `terminate()` runs the callbacks without waiting for the handler (#2612;
+    // `ActorSystem.scala:1120-1135,1335-1363`).
+    let is_forced = was_fatal && !self.inner.with(|s| s.lifecycle.has_active_fatal_delivery());
+    let drops_callbacks = is_forced || !self.bubble_walker.has_ended();
     self.end_reply_deadlines_at_termination();
     self.close_user_guardian_watch();
     let (pending, nc_watching, orphaned, teams) = self.inner.with(|s| {
