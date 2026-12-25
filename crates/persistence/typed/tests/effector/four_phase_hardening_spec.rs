@@ -22,7 +22,10 @@ use std::{
   future::{poll_fn, ready, Future, Ready},
   marker::PhantomData,
   pin::Pin,
-  sync::{Arc, Mutex},
+  sync::{
+    atomic::{AtomicBool, Ordering},
+    Arc, Mutex,
+  },
   task::{Poll, Waker},
   time::Duration,
 };
@@ -291,6 +294,113 @@ fn should_store_and_load_the_state_itself_without_a_snapshot_adapter() {
   let _second = spawn();
   run_until_idle(&kit);
   assert_eq!(*recovered.lock().expect("recovered"), ["", "42"]);
+}
+
+/// A reader does not take the state away: a write and a snapshot that finish while it reads neither
+/// lose their state nor skip the signal handler.
+#[test]
+fn should_keep_the_committed_state_available_while_it_is_read() {
+  let (journal, snaps) = (MemJournal::default(), MemSnapshotStore::default());
+  journal.write_gate.set_hold(true);
+  snaps.save_gate.set_hold(true);
+  let kit = build_kit("Reader", &journal, &snaps, JournalSettings::new(), SnapshotStoreSettings::new(), 4, false);
+  let seen = Arc::new(Mutex::new(Vec::new()));
+  let noted = Arc::clone(&seen);
+  let cfg = base_config("reader")
+    .with_retention(RetentionCriteria::snapshot_every(1, 2, false).expect("valid"))
+    .with_signal_handler(move |state, signal| {
+      if matches!(signal, EffectorSignal::Persistence(EventSourcedSignal::SnapshotCompleted(_))) {
+        noted.lock().expect("seen").push(state.0.clone());
+      }
+      Ok(true)
+    });
+  let handle = Arc::new(Mutex::new(None));
+  let handed_out = Arc::clone(&handle);
+  let actor = kit.spawn(EventSourcedEffector::behavior(cfg, move |_, _, effector| {
+    *handed_out.lock().expect("handle") = Some(effector.clone());
+    Ok(Behaviors::try_receive(move |ctx: &mut dyn ActorContext<u64>, id| {
+      effector.persist_event(ctx, Event(id, PhantomData), |_, _| Ok(Behaviors::same()))
+    }))
+  }));
+  actor.tell(1);
+  run_until_idle(&kit);
+  let effector = handle.lock().expect("handle").take().expect("an effector");
+  let read_during = |gate: &dyn Fn()| {
+    effector.with_state(|state| {
+      gate();
+      run_until_idle(&kit);
+      state.0.clone()
+    })
+  };
+  assert_eq!(read_during(&|| journal.write_gate.release(OpReply::Ok)), Ok(vec![]), "the reader keeps what it read");
+  assert_eq!(effector.with_state(|state| state.0.clone()), Ok(vec![1]), "the confirmed event stays");
+  assert_eq!(read_during(&|| snaps.save_gate.release(OpReply::Ok)), Ok(vec![1]));
+  assert_eq!(*seen.lock().expect("seen"), [vec![1]], "the handler sees the finished snapshot");
+}
+
+/// A state whose copy panics once after `fails` is set.
+struct Fragile {
+  ids: Vec<u64>,
+  fails: Arc<AtomicBool>,
+}
+
+impl Clone for Fragile {
+  fn clone(&self) -> Self {
+    assert!(!self.fails.swap(false, Ordering::SeqCst), "clone boom");
+    Self { ids: self.ids.clone(), fails: Arc::clone(&self.fails) }
+  }
+}
+
+/// A `Clone` that panics during the replay fails the recovery as `apply_event` does, so the backoff
+/// recovers again (`ReplayingEvents.scala:195-198,268-291`). During a persist, nothing is written.
+#[test]
+fn should_handle_a_state_that_fails_to_clone() {
+  let (journal, snaps) = (MemJournal::default(), MemSnapshotStore::default());
+  let kit = build_kit("Fragile", &journal, &snaps, JournalSettings::new(), SnapshotStoreSettings::new(), 1, true);
+  seed_events(&kit, "fragile", &[1]);
+  let fails = Arc::new(AtomicBool::new(true));
+  let (initial, log) = (Arc::clone(&fails), Arc::new(Mutex::new(Vec::new())));
+  let (signals, recovered) = (Arc::clone(&log), Arc::clone(&log));
+  let cfg = EventSourcedEffectorConfig::new(
+    "fragile",
+    move || Fragile { ids: Vec::new(), fails: Arc::clone(&initial) },
+    |mut state: Fragile, event: &Event| {
+      state.ids.push(event.0);
+      state
+    },
+    IdAdapter,
+  )
+  .with_on_persist_failure(SupervisorStrategy::restart_with_backoff(
+    Duration::from_secs(1),
+    Duration::from_secs(1),
+    0.0,
+  ))
+  .with_signal_handler(move |_, signal| {
+    if let EffectorSignal::Persistence(EventSourcedSignal::RecoveryFailed(cause)) = signal {
+      signals.lock().expect("log").push(format!("failed: {cause}"));
+    }
+    Ok(true)
+  });
+  let inner = EventSourcedEffector::behavior(cfg, move |_, state: &Fragile, effector| {
+    recovered.lock().expect("log").push(format!("recovered: {:?}", state.ids));
+    Ok(Behaviors::try_receive(move |ctx: &mut dyn ActorContext<u64>, id| {
+      effector.persist_event(ctx, Event(id, PhantomData), |_, _| Ok(Behaviors::same()))
+    }))
+  });
+  let actor = kit.spawn(Behaviors::supervise(inner).on_failure_any(SupervisorStrategy::resume()));
+  run_until_idle(&kit);
+  assert_eq!(*log.lock().expect("log"), ["failed: clone boom"]);
+  ManualTime::from_system(kit.system()).time_passes(Duration::from_secs(1));
+  run_until_idle(&kit);
+  assert_eq!(*log.lock().expect("log"), ["failed: clone boom", "recovered: [1]"]);
+
+  fails.store(true, Ordering::SeqCst);
+  actor.tell(2);
+  actor.tell(3);
+  run_until_idle(&kit);
+  let rows = journal.rows.lock().expect("rows");
+  let written: Vec<_> = rows.iter().map(|row| (row.sequence_nr, row.payload.as_slice())).collect();
+  assert_eq!(written, [(1, b"1".as_slice()), (2, b"3".as_slice())]);
 }
 
 /// Pekko asks the predicate with the state after a single event, but with the state before each event

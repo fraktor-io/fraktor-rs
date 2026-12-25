@@ -32,27 +32,6 @@ use crate::{
 #[path = "effector_cell_test.rs"]
 mod tests;
 
-/// RAII guard that temporarily removes `S` from the cell's mutex so user code can borrow `&S`
-/// with zero locks held, and restores `S` even if the callback unwinds.
-pub(crate) struct StateBorrow<'a, S> {
-  slot: &'a Mutex<Option<S>>,
-  value: Option<S>,
-}
-
-impl<S> StateBorrow<'_, S> {
-  pub(crate) fn as_ref(&self) -> Option<&S> {
-    self.value.as_ref()
-  }
-}
-
-impl<S> Drop for StateBorrow<'_, S> {
-  fn drop(&mut self) {
-    if let Some(value) = self.value.take() {
-      *self.slot.lock() = Some(value);
-    }
-  }
-}
-
 /// Completed write or snapshot batch handed back to `EffectorHost` to drive snapshotting or
 /// post-persist side effects.
 pub(crate) type CompletedPersist<E, M> = (SnapshotAfterPersist, Vec<E>, Option<PersistContinuation<E, M>>);
@@ -90,12 +69,12 @@ struct CellMeta<E, M: 'static> {
 /// [`EventSourcedEffector`](crate::EventSourcedEffector) handles.
 ///
 /// The host owns the cell strongly and handles reference it weakly. `state` lives in a separate
-/// mutex from `meta` and is borrowed through [`StateBorrow`] so no lock is held across user code.
+/// mutex from `meta` and is shared, so no lock is held across user code.
 /// `state` is what the journal has confirmed; `updated_state` exists only during a write.
 pub(crate) struct EffectorCell<S, E, M: 'static> {
   pub(crate) setup: BehaviorSetup<S, E>,
   pub(crate) stash: Arc<SharedStash<M>>,
-  state: Mutex<Option<S>>,
+  state: Mutex<Arc<S>>,
   updated_state: Mutex<Option<S>>,
   meta: Mutex<CellMeta<E, M>>,
 }
@@ -116,30 +95,23 @@ impl<S, E, M: 'static> EffectorCell<S, E, M> {
     Self {
       setup,
       stash,
-      state: Mutex::new(Some(initial_state)),
+      state: Mutex::new(Arc::new(initial_state)),
       updated_state: Mutex::new(None),
       meta: Mutex::new(meta),
     }
   }
 
-  /// Borrows `&S` without holding any lock across the caller's execution.
-  pub(crate) fn borrow_state(&self) -> StateBorrow<'_, S> {
-    let value = self.state.lock().take();
-    StateBorrow { slot: &self.state, value }
+  /// Returns the committed state. It stays in the cell, so a reader on another thread neither hides
+  /// it nor puts an old one back, and no lock is held while user code reads it.
+  pub(crate) fn state(&self) -> Arc<S> {
+    Arc::clone(&self.state.lock())
   }
 
-  /// Replaces the stored state.
+  /// Replaces the committed state, and drops the old one with no lock held.
   pub(crate) fn replace_state(&self, new_state: S) {
-    let previous = self.state.lock().replace(new_state);
+    let new_state = Arc::new(new_state);
+    let previous = mem::replace(&mut *self.state.lock(), new_state);
     drop(previous);
-  }
-
-  /// Returns a copy of `S` for `apply_event`, made with no lock held.
-  pub(crate) fn clone_state(&self) -> Option<S>
-  where
-    S: Clone,
-  {
-    self.borrow_state().as_ref().cloned()
   }
 
   /// Keeps the state with the events of the write that just began. Until the journal has confirmed

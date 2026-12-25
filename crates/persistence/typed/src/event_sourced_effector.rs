@@ -119,13 +119,10 @@ where
   ///
   /// # Errors
   ///
-  /// Returns [`EffectorError::NotReady`] if the aggregate has stopped or its state is currently
-  /// borrowed on the same call stack.
+  /// Returns [`EffectorError::NotReady`] if the aggregate has stopped.
   pub fn with_state<R>(&self, read: impl FnOnce(&S) -> R) -> Result<R, EffectorError> {
     let cell = self.cell.upgrade().ok_or(EffectorError::NotReady)?;
-    let guard = cell.borrow_state();
-    let state = guard.as_ref().ok_or(EffectorError::NotReady)?;
-    Ok(read(state))
+    Ok(read(&cell.state()))
   }
 
   /// Returns the highest sequence number recovered or persisted by this incarnation
@@ -194,7 +191,7 @@ where
     if events.is_empty() {
       return on_persisted(ctx, events);
     }
-    let (state, new_seq_nr, should_snapshot, reprs) = apply_and_build_reprs(&cell, &events, snapshot_sees)?;
+    let (state, new_seq_nr, should_snapshot, reprs) = apply_and_build_reprs(&cell, &events, snapshot_sees);
     let expected_events = reprs.len();
     let payload: Vec<_> = reprs.into_iter().map(KernelArc::new).collect();
     let atomic_write = AtomicWrite::new(payload).map_err(|err| EffectorError::EventConversion(err.to_string()))?;

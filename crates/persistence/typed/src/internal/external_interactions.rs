@@ -35,10 +35,7 @@ use fraktor_persistence_kernel::{
 };
 use fraktor_persistence_port::snapshot::SnapshotSelection;
 
-use crate::{
-  internal::{EffectorCell, PredicateState, RecoveryTickEvent, SnapshotAfterPersist},
-  EffectorError,
-};
+use crate::internal::{EffectorCell, PredicateState, RecoveryTickEvent, SnapshotAfterPersist};
 
 /// Converts domain [`SnapshotSelectionCriteria`] to port [`SnapshotSelection`].
 pub(crate) const fn to_snapshot_selection(criteria: SnapshotSelectionCriteria) -> SnapshotSelection {
@@ -127,13 +124,11 @@ pub(crate) fn ack_replay_batch<S, E, M: 'static>(cell: &EffectorCell<S, E, M>, r
 /// Sends `SaveSnapshot` for the current state to `/system/<snapshotStore>`, which stamps it
 /// (`ExternalInteractions.scala:202-218`).
 pub(crate) fn save_snapshot<S: 'static, E, M: 'static>(cell: &EffectorCell<S, E, M>) -> Result<(), ActorError> {
-  let state_guard = cell.borrow_state();
-  let state = state_guard.as_ref().ok_or(EffectorError::NotReady)?;
+  let state = cell.state();
   let mut snapshot = None;
   let caught = execution_host().catch(&mut || {
-    snapshot = Some(cell.setup.config.snapshot_adapter.adapt_to_journal(state));
+    snapshot = Some(cell.setup.config.snapshot_adapter.adapt_to_journal(&state));
   });
-  drop(state_guard);
   caught.map_err(ActorError::from_panic_payload)?;
   let snapshot = snapshot.ok_or_else(|| ActorError::message("snapshot adapter did not run"))?;
   let metadata = SnapshotMetadata {
@@ -214,7 +209,7 @@ pub(crate) fn apply_and_build_reprs<S: Clone, E: 'static, M: 'static>(
   cell: &EffectorCell<S, E, M>,
   events: &[E],
   snapshot_sees: PredicateState,
-) -> Result<(S, u64, SnapshotAfterPersist, Vec<PersistentRepr>), ActorError> {
+) -> (S, u64, SnapshotAfterPersist, Vec<PersistentRepr>) {
   let config = &cell.setup.config;
   let mut encoded = Vec::with_capacity(events.len());
   for event in events {
@@ -223,7 +218,7 @@ pub(crate) fn apply_and_build_reprs<S: Clone, E: 'static, M: 'static>(
     let timestamp_millis = (config.clock)();
     encoded.push((payload, manifest, timestamp_millis));
   }
-  let mut state = cell.clone_state().ok_or(EffectorError::NotReady)?;
+  let mut state = S::clone(&cell.state());
   let mut seq_nr = cell.seq_nr();
   let mut should_snapshot = SnapshotAfterPersist::NoSnapshot;
   let mut reprs = Vec::with_capacity(events.len());
@@ -249,5 +244,5 @@ pub(crate) fn apply_and_build_reprs<S: Clone, E: 'static, M: 'static>(
       sender: None,
     });
   }
-  Ok((state, seq_nr, should_snapshot, reprs))
+  (state, seq_nr, should_snapshot, reprs)
 }
