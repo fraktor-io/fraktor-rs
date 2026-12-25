@@ -23,7 +23,7 @@ use std::{
   num::NonZeroUsize,
   path::{Path, PathBuf},
   sync::{
-    atomic::{AtomicBool, Ordering},
+    atomic::{AtomicU64, Ordering},
     Arc,
   },
 };
@@ -52,13 +52,15 @@ type LoadFailureReceiver = Box<dyn Fn(&SnapshotLoadFailure<'_>) + Send + Sync>;
 
 struct LocalSnapshotCore {
   root_lock: RootLock,
-  pending_dir_sync: AtomicBool,
+  dirty_dir_sync: AtomicU64,
+  synced_dir_sync: AtomicU64,
   max_load_attempts: NonZeroUsize,
   on_load_failure: LoadFailureReceiver,
 }
 
 /// Crash-safe file-based [`SnapshotStorePort`] storing one checksummed file per snapshot.
 ///
+/// Each load, save, and delete runs in parallel on a dynamic worker pool (`LocalSnapshotStore.scala:53-100`, #2479).
 /// A load that cannot read the newest matching snapshot tries the next older ones, up to the maximum
 /// number of attempts, and fails only when none of them can be read. It reports every snapshot that it
 /// could not read (`LocalSnapshotStore.scala:53-127`).
@@ -111,10 +113,11 @@ impl LocalSnapshotStore {
     let canonical = root_lock.canonical_root();
     cleanup_temp_files(canonical)?;
     sync_dir(canonical)?;
-    let executor = Arc::new(IoExecutor::try_new("fraktor-local-snapshot-store")?);
+    let executor = Arc::new(IoExecutor::try_parallel("fraktor-local-snapshot-store")?);
     let core = LocalSnapshotCore {
       root_lock,
-      pending_dir_sync: AtomicBool::new(false),
+      dirty_dir_sync: AtomicU64::new(0),
+      synced_dir_sync: AtomicU64::new(0),
       max_load_attempts,
       on_load_failure: Box::new(on_load_failure),
     };
@@ -162,8 +165,9 @@ impl LocalSnapshotCore {
     sync_parent: impl FnOnce(&Path) -> io::Result<()>,
   ) -> Result<Option<SnapshotRecord>, SnapshotError> {
     if self.has_pending_dir_sync() {
+      let dirty = self.dirty_dir_sync.load(Ordering::Acquire);
       sync_parent(self.root()).map_err(io_err)?;
-      self.pending_dir_sync.store(false, Ordering::Release);
+      self.synced_dir_sync.fetch_max(dirty, Ordering::Release);
     }
     loop {
       match self.load_newest_readable(pid, criteria)? {
@@ -208,7 +212,7 @@ impl LocalSnapshotCore {
   }
 
   fn has_pending_dir_sync(&self) -> bool {
-    self.pending_dir_sync.load(Ordering::Acquire)
+    self.synced_dir_sync.load(Ordering::Acquire) < self.dirty_dir_sync.load(Ordering::Acquire)
   }
 
   fn exec_save(&self, snap: SnapshotRecord) -> Result<(), SnapshotError> {
@@ -222,9 +226,9 @@ impl LocalSnapshotCore {
   ) -> Result<(), SnapshotError> {
     let path = self.snapshot_path(&snap.persistence_id, snap.sequence_nr, snap.timestamp_millis);
     let bytes = encode_snapshot(&snap).map_err(io_err)?;
-    self.pending_dir_sync.store(true, Ordering::Release);
+    let generation = self.dirty_dir_sync.fetch_add(1, Ordering::AcqRel) + 1;
     atomic_write_file(self.root(), &path, &bytes, sync_parent).map_err(io_err)?;
-    self.pending_dir_sync.store(false, Ordering::Release);
+    self.synced_dir_sync.fetch_max(generation, Ordering::Release);
     Ok(())
   }
 
@@ -240,13 +244,18 @@ impl LocalSnapshotCore {
   ) -> Result<(), SnapshotError> {
     for (seq, ts, path) in self.matching_files(pid)? {
       if pred(seq, ts) && belongs_to_entity(&path, pid)? {
-        self.pending_dir_sync.store(true, Ordering::Release);
-        fs::remove_file(&path).map_err(io_err)?;
+        self.dirty_dir_sync.fetch_add(1, Ordering::AcqRel);
+        match fs::remove_file(&path) {
+          | Ok(()) => {},
+          | Err(err) if err.kind() == io::ErrorKind::NotFound => {},
+          | Err(err) => return Err(io_err(err)),
+        }
       }
     }
     if self.has_pending_dir_sync() {
+      let dirty = self.dirty_dir_sync.load(Ordering::Acquire);
       sync_parent(self.root()).map_err(io_err)?;
-      self.pending_dir_sync.store(false, Ordering::Release);
+      self.synced_dir_sync.fetch_max(dirty, Ordering::Release);
     }
     Ok(())
   }
@@ -309,7 +318,12 @@ fn belongs_to_entity(path: &Path, pid: &str) -> Result<bool, SnapshotError> {
   if pid.len() <= 64 {
     return Ok(true);
   }
-  Ok(decode_snapshot(&fs::read(path).map_err(io_err)?).map_err(io_err)?.persistence_id == pid)
+  let bytes = match fs::read(path) {
+    | Ok(bytes) => bytes,
+    | Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(false),
+    | Err(err) => return Err(io_err(err)),
+  };
+  Ok(decode_snapshot(&bytes).map_err(io_err)?.persistence_id == pid)
 }
 
 fn encode_snapshot(r: &SnapshotRecord) -> io::Result<Vec<u8>> {

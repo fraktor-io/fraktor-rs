@@ -1,0 +1,18 @@
+{
+  "issue": 2479,
+  "behavior": "FileJournal runs replays and reads of the highest sequence number in parallel alongside writes while keeping writes and deletes serialized one at a time; LocalSnapshotStore runs loads, saves, and deletes in parallel.",
+  "spec": "crates/persistence/adaptor-std/specs/interface/persistence_file_store_parallel_contract.qnt",
+  "module": "persistence_file_store_parallel",
+  "run": "parallelFileStoreCallsCompleteWhileOtherCallBlockedTest",
+  "replay": "persistence-file-store-parallel",
+  "evidence": {
+    "operation": "Block a FileJournal replay via its public recovery callback and run concurrent writes, reads, replays, and deletes for another persistence ID; block a LocalSnapshotStore load via its public load-failure hook and run concurrent load, save, and delete for other persistence IDs.",
+    "observation": "Concurrent journal operations and snapshot calls complete immediately while another call is blocked inside the store, and single-worker mutants diverge on journalBlockedOps and snapshotBlockedCalls.",
+    "pending": {
+      "reach": "The CI job for persistence_file_store_parallel_matches_quint_spec is known once the pull request is open.",
+      "quint": "The CI job for the invariants journalOpsNeverBlockedByReplay and snapshotCallsNeverBlockedByOtherCall is known once the pull request is open.",
+      "rust": "The CI job for persistence_file_store_parallel_rejects_mutants is known once the pull request is open. initSingleWorkerJournal and initSingleWorkerSnapshot model the single-worker behavior before the fix.",
+      "before_fix": "On main, FileJournal and LocalSnapshotStore each ran all calls on one worker thread so overlapping calls timed out behind a blocked call."
+    }
+  }
+}

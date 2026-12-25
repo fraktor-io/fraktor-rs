@@ -17,5 +17,6 @@
 //! Replays of the persistence specs on the standard-library driver and journals through `quint-connect`.
 
 mod mbt_support_test;
+mod persistence_file_store_parallel_mbt_test;
 mod persistence_journal_plugin_mbt_test;
 mod persistence_std_driver_mbt_test;

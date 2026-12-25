@@ -19,7 +19,7 @@
 use std::{
   collections::{BTreeMap, BTreeSet},
   fs::{self, File, OpenOptions},
-  io::{self, ErrorKind, Seek, SeekFrom, Write},
+  io::{self, ErrorKind, Read, Seek, SeekFrom, Write},
   path::{Path, PathBuf},
   sync::{Arc, Mutex},
 };
@@ -56,10 +56,22 @@ enum JournalFrame {
   HighWater { pid: String, highest: u64 },
 }
 
+#[derive(Clone, Copy, Default)]
+struct LogFileState {
+  /// Monotonically incremented before and after file rewrites (`delete_messages_to`).
+  epoch: u64,
+  /// Byte length of the durable, fully synced log prefix. Only advances after a write finishes
+  /// persisting and syncing, so concurrent replays never read partial or rolled-back bytes (#2479).
+  committed_len: u64,
+  /// `true` while `delete_messages_to` is rewriting the log via atomic rename.
+  deleting: bool,
+}
+
 struct JournalMeta {
   highest: BTreeMap<String, u64>,
   pending_truncate: BTreeMap<String, u64>,
   pending_dir_sync: BTreeSet<String>,
+  log_state: BTreeMap<String, LogFileState>,
 }
 
 struct FileJournalCore {
@@ -69,11 +81,13 @@ struct FileJournalCore {
 
 /// Crash-safe file-based [`JournalPort`] storing checksummed append-only per-entity logs.
 ///
-/// A deletion only marks the events. A recovery skips them, but their payload stays in the file, so do
-/// not rely on `delete_messages_to` to erase data.
+/// Writes and deletes run one at a time on a dedicated write worker (`LeveldbStore.scala:86-151`).
+/// Replays and reads of the highest sequence number run in parallel on a separate read executor so
+/// a slow write never blocks reads (`LeveldbRecovery.scala:36-45`, #2479).
 pub struct FileJournal {
   core: Arc<FileJournalCore>,
-  executor: Arc<IoExecutor>,
+  write_executor: Arc<IoExecutor>,
+  read_executor: Arc<IoExecutor>,
 }
 
 impl FileJournal {
@@ -84,29 +98,42 @@ impl FileJournal {
   /// # Errors
   ///
   /// Returns an [`io::Error`] if `root` is already open by another handle, cannot be created,
-  /// scanned, or repaired, if its worker thread cannot be spawned, or if a log file contains
+  /// scanned, or repaired, if its worker threads cannot be spawned, or if a log file contains
   /// corrupted frames that are not an incomplete EOF tail.
   pub fn open(root: impl AsRef<Path>) -> io::Result<Self> {
     let root_lock = RootLock::acquire(root.as_ref())?;
     let canonical = root_lock.canonical_root();
     cleanup_temp_files(canonical)?;
     let mut highest = BTreeMap::new();
+    let mut log_state = BTreeMap::new();
     for entry in fs::read_dir(canonical)? {
       let path = entry?.path();
-      if path.is_file()
-        && path.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with("j_") && n.ends_with(".log"))
+      if let Some(stem) = path
+        .is_file()
+        .then(|| path.file_name().and_then(|n| n.to_str()))
+        .flatten()
+        .and_then(|n| n.strip_prefix("j_"))
+        .and_then(|n| n.strip_suffix(".log"))
       {
-        recover_log_file(&path, &mut highest)?;
+        let committed_len = recover_log_file(&path, &mut highest)?;
+        log_state.insert(stem.to_owned(), LogFileState { epoch: 0, committed_len, deleting: false });
       }
     }
     sync_dir(canonical)?;
-    let executor = Arc::new(IoExecutor::try_new("fraktor-file-journal")?);
+    let write_executor = Arc::new(IoExecutor::try_new("fraktor-file-journal-write")?);
+    let read_executor = Arc::new(IoExecutor::try_parallel("fraktor-file-journal-read")?);
     Ok(Self {
       core: Arc::new(FileJournalCore {
         root_lock,
-        meta: Mutex::new(JournalMeta { highest, pending_truncate: BTreeMap::new(), pending_dir_sync: BTreeSet::new() }),
+        meta: Mutex::new(JournalMeta {
+          highest,
+          pending_truncate: BTreeMap::new(),
+          pending_dir_sync: BTreeSet::new(),
+          log_state,
+        }),
       }),
-      executor,
+      write_executor,
+      read_executor,
     })
   }
 
@@ -210,7 +237,10 @@ impl FileJournalCore {
       }
       self.clear_pending_dir_sync(pid);
     }
+    let committed_len = prev_len.saturating_add(frame.len() as u64);
     drop(file);
+    let key = encode_entity_key(pid);
+    self.meta.lock().unwrap_or_else(|e| e.into_inner()).log_state.entry(key).or_default().committed_len = committed_len;
     Ok(())
   }
 
@@ -251,9 +281,44 @@ impl FileJournalCore {
       sync_parent(self.root()).map_err(io_err)?;
       self.clear_pending_dir_sync(&read.pid);
     }
-    match read_optional(&self.log_path(&read.pid))? {
+    match self.read_committed_log(&read.pid)? {
       | Some(data) => replay_events(&data, read, recovery_callback),
       | None => Ok(()),
+    }
+  }
+
+  fn log_file_state(&self, key: &str) -> LogFileState {
+    self.meta.lock().unwrap_or_else(|e| e.into_inner()).log_state.get(key).copied().unwrap_or_default()
+  }
+
+  /// Reads a durable, complete snapshot of `pid`'s log without observing in-flight appends or
+  /// torn writes during concurrent deletes (#2479).
+  fn read_committed_log(&self, pid: &str) -> Result<Option<Vec<u8>>, JournalError> {
+    let key = encode_entity_key(pid);
+    let path = self.log_path(pid);
+    loop {
+      let before = self.log_file_state(&key);
+      let data = if before.deleting {
+        read_optional(&path)?
+      } else if before.committed_len == 0 {
+        None
+      } else {
+        read_prefix(&path, before.committed_len)?
+      };
+      let after = self.log_file_state(&key);
+      if after.epoch != before.epoch || after.deleting != before.deleting {
+        continue;
+      }
+      if !before.deleting {
+        if let Some(bytes) = &data {
+          if bytes.len() as u64 != before.committed_len {
+            continue;
+          }
+        } else if before.committed_len > 0 {
+          continue;
+        }
+      }
+      return Ok(data);
     }
   }
 
@@ -268,6 +333,7 @@ impl FileJournalCore {
     sync_parent: impl FnOnce(&Path) -> io::Result<()>,
   ) -> Result<(), JournalError> {
     let path = self.log_path(pid);
+    let key = encode_entity_key(pid);
     if let Some(target_len) = self.pending_truncate(pid) {
       let mut file = OpenOptions::new().write(true).open(&path).map_err(io_err)?;
       truncate_and_sync(&mut file, target_len).map_err(io_err)?;
@@ -290,7 +356,23 @@ impl FileJournalCore {
       rewrite_frame(frame, pid, to_seq, &mut rewritten)?;
     }
     self.record_pending_dir_sync(pid);
-    atomic_write_file(self.root(), &path, &rewritten, sync_parent).map_err(io_err)?;
+    {
+      let mut meta = self.meta.lock().unwrap_or_else(|e| e.into_inner());
+      let entry = meta.log_state.entry(key.clone()).or_default();
+      entry.deleting = true;
+      entry.epoch = entry.epoch.wrapping_add(1);
+    }
+    let write_res = atomic_write_file(self.root(), &path, &rewritten, sync_parent).map_err(io_err);
+    {
+      let mut meta = self.meta.lock().unwrap_or_else(|e| e.into_inner());
+      let entry = meta.log_state.entry(key).or_default();
+      if write_res.is_ok() {
+        entry.committed_len = rewritten.len() as u64;
+      }
+      entry.deleting = false;
+      entry.epoch = entry.epoch.wrapping_add(1);
+    }
+    write_res?;
     self.clear_pending_dir_sync(pid);
     Ok(())
   }
@@ -309,7 +391,7 @@ impl JournalPort for FileJournal {
   fn write_messages(&self, batches: Vec<JournalWriteBatch>) -> Self::WriteFuture<'_> {
     let core = Arc::clone(&self.core);
     BlockingPortFuture::new(
-      Arc::clone(&self.executor),
+      Arc::clone(&self.write_executor),
       move || core.exec_write(batches),
       |msg| Err(JournalError::IoFailure(msg.into_boxed_str())),
     )
@@ -326,7 +408,7 @@ impl JournalPort for FileJournal {
     let read = OwnedRead { pid: persistence_id.to_owned(), from: from_sequence_nr, to: to_sequence_nr, max };
     let core = Arc::clone(&self.core);
     BlockingPortFuture::new(
-      Arc::clone(&self.executor),
+      Arc::clone(&self.read_executor),
       move || core.exec_replay(&read, recovery_callback),
       |msg| Err(JournalError::IoFailure(msg.into_boxed_str())),
     )
@@ -335,7 +417,7 @@ impl JournalPort for FileJournal {
   fn delete_messages_to<'a>(&'a self, pid: &'a str, to_seq: u64) -> Self::DeleteFuture<'a> {
     let (pid, core) = (pid.to_owned(), Arc::clone(&self.core));
     BlockingPortFuture::new(
-      Arc::clone(&self.executor),
+      Arc::clone(&self.write_executor),
       move || core.exec_delete(&pid, to_seq),
       |msg| Err(JournalError::IoFailure(msg.into_boxed_str())),
     )
@@ -344,11 +426,22 @@ impl JournalPort for FileJournal {
   fn read_highest_sequence_nr<'a>(&'a self, pid: &'a str, _from_seq: u64) -> Self::HighestSeqNrFuture<'a> {
     let (pid, core) = (pid.to_owned(), Arc::clone(&self.core));
     BlockingPortFuture::new(
-      Arc::clone(&self.executor),
+      Arc::clone(&self.read_executor),
       move || Ok(core.exec_read_highest(&pid)),
       |msg| Err(JournalError::IoFailure(msg.into_boxed_str())),
     )
   }
+}
+
+fn read_prefix(path: &Path, len: u64) -> Result<Option<Vec<u8>>, JournalError> {
+  let file = match File::open(path) {
+    | Ok(file) => file,
+    | Err(err) if err.kind() == ErrorKind::NotFound => return Ok(None),
+    | Err(err) => return Err(io_err(err)),
+  };
+  let mut bytes = Vec::with_capacity(usize::try_from(len).unwrap_or(0));
+  file.take(len).read_to_end(&mut bytes).map_err(io_err)?;
+  Ok(Some(bytes))
 }
 
 fn read_optional(path: &Path) -> Result<Option<Vec<u8>>, JournalError> {
@@ -365,7 +458,7 @@ fn truncate_and_sync(file: &mut File, len: u64) -> io::Result<()> {
   file.sync_all()
 }
 
-fn recover_log_file(path: &Path, highest: &mut BTreeMap<String, u64>) -> io::Result<()> {
+fn recover_log_file(path: &Path, highest: &mut BTreeMap<String, u64>) -> io::Result<u64> {
   let data = fs::read(path)?;
   let (mut offset, mut truncated) = (0usize, false);
   while offset < data.len() {
@@ -387,7 +480,7 @@ fn recover_log_file(path: &Path, highest: &mut BTreeMap<String, u64>) -> io::Res
     let mut file = OpenOptions::new().write(true).open(path)?;
     truncate_and_sync(&mut file, offset as u64)?;
   }
-  Ok(())
+  Ok(offset as u64)
 }
 
 fn apply_highest(frame: &JournalFrame, highest: &mut BTreeMap<String, u64>) {
