@@ -23,8 +23,8 @@ use fraktor_actor_kernel::kernel::actor::{actor_ref::ActorRef, error::ActorCreat
 use portable_atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use super::{
-  retained_registry::{CleanupFn, RebindFn, TimeoutFn},
-  FlowNames, RegisterShellFn, RetainedRegistry,
+  retained_registry::{CleanupFn, Migration, TimeoutFn},
+  FlowNames, RegisterShellFn, RetainedRegistry, RetentionHandle,
 };
 use crate::{
   async_time::{SharedClock, StageTimerRegistry},
@@ -169,6 +169,12 @@ impl StreamMaterializer {
   /// Attaches the supervisor under which this materializer runs the islands of a graph and with
   /// whose lifetime it ends. A materializer without one cannot materialize a graph.
   ///
+  /// The first attachment moves the boundaries retained so far to `supervisor`, and the clones made
+  /// before it share that lifecycle from then on, as the copies of a Pekko materializer share
+  /// `haveShutDown` and `supervisor` (`PhasedFusingActorMaterializer.scala:431-452`). Attaching a
+  /// materializer that has a supervisor moves no boundary: they stay with the supervisor that runs
+  /// them. A materializer that has shut down stays closed.
+  ///
   /// A factory of a traversal finds the same supervisor in the environment of its context.
   ///
   /// ```
@@ -242,17 +248,47 @@ impl StreamMaterializer {
   pub fn with_supervisor(mut self, supervisor: &StreamSupervisor) -> Self {
     let actor = supervisor.actor_ref().clone();
     let stopped: Box<dyn Fn() -> bool + Send + Sync> = Box::new(move || actor.is_terminated());
+    if self.adopt_lifecycle(supervisor) {
+      self.follow(supervisor);
+    }
     self.supervisor_stopped = Some(Arc::from(stopped));
     self.flow_names = self.flow_names.with_shared_counter(supervisor.flow_counter());
     self.supervisor = Some(supervisor.clone());
-    if !self.is_shutdown() {
-      let target_registry = supervisor.retained_registry();
-      if RetainedRegistry::migrate_into(&self.registry, &target_registry) {
-        self.shutdown_flag = supervisor.have_shut_down().clone();
-        self.registry = target_registry;
-      }
-    }
     self
+  }
+
+  /// Hands the boundaries of a materializer without a supervisor over to `supervisor`. Returns
+  /// `false` when this materializer has shut down and therefore keeps its closed lifecycle.
+  fn adopt_lifecycle(&mut self, supervisor: &StreamSupervisor) -> bool {
+    if self.supervisor.is_some() {
+      return !self.is_shutdown();
+    }
+    match RetainedRegistry::migrate_into(&self.registry, supervisor) {
+      | Migration::Adopted => true,
+      | Migration::AlreadyShutDown => false,
+      | Migration::AlreadyAdopted(earlier) => {
+        self.follow(&earlier);
+        !earlier.have_shut_down().load(Ordering::Acquire)
+      },
+    }
+  }
+
+  fn follow(&mut self, supervisor: &StreamSupervisor) {
+    self.shutdown_flag = supervisor.have_shut_down().clone();
+    self.registry = supervisor.retained_registry();
+  }
+
+  /// Returns the supervisor that adopted the lifecycle of this materializer through a clone, while
+  /// this materializer has none of its own.
+  fn adopter(&self) -> Option<Arc<StreamSupervisor>> {
+    if self.supervisor.is_some() {
+      return None;
+    }
+    self.registry.adopter()
+  }
+
+  fn current_registry(&self) -> Arc<RetainedRegistry> {
+    self.adopter().map_or_else(|| self.registry.clone(), |adopter| adopter.retained_registry())
   }
 
   pub(crate) fn effective_clock(&self, supervisor: &StreamSupervisor) -> Option<SharedClock> {
@@ -502,16 +538,9 @@ impl StreamMaterializer {
     let stop_ref = actor_ref.clone();
     let on_shutdown: CleanupFn =
       Box::new(move || stop_ref.tell(ActorGraphInterpreterCommand::Shutdown, stop_ref.no_sender()));
-    match self.retain_boundary(Arc::new(actor_ref.clone()), Some(on_shutdown), None, None) {
-      | Ok((reg_weak, token)) => {
-        release_on_stop(
-          &stop_releases,
-          Box::new(move || {
-            if let Some(reg) = reg_weak.upgrade() {
-              reg.release(token);
-            }
-          }),
-        );
+    match self.retain_boundary(Arc::new(actor_ref.clone()), Some(on_shutdown), None) {
+      | Ok(retention) => {
+        release_on_stop(&stop_releases, Box::new(move || retention.release()));
         Ok(actor_ref)
       },
       | Err(err) => {
@@ -582,18 +611,17 @@ impl StreamMaterializer {
   /// all active retained boundaries
   /// (`PhasedFusingActorMaterializer.scala:447-448`).
   pub fn shutdown(&self) {
-    if self.shutdown_flag.compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire).is_ok() {
-      if let Some(supervisor) = &self.supervisor {
-        supervisor.actor_ref().tell(PoisonPill, supervisor.actor_ref().no_sender());
-      }
+    close(&self.shutdown_flag, self.supervisor.as_ref());
+    if let Some(adopter) = self.registry.shutdown_all() {
+      close(adopter.have_shut_down(), Some(&adopter));
+      adopter.retained_registry().shutdown_all();
     }
-    self.registry.shutdown_all();
   }
 
   /// Advances all active subscription-timeout timers retained by this materializer to
   /// `elapsed_millis`, firing any expired timeout hooks strictly outside internal locks.
   pub fn advance_subscription_timeouts(&self, elapsed_millis: u64) {
-    self.registry.advance_timeouts(elapsed_millis);
+    self.current_registry().advance_timeouts(elapsed_millis);
   }
 
   /// Creates and retains a [`FanoutPublisherBridge`] configured from merged attributes
@@ -611,7 +639,6 @@ impl StreamMaterializer {
       stream_attrs.subscription_timeout_mode(),
       stream_attrs.subscription_timeout_millis(),
     )?;
-    let created_at = self.registry.elapsed_millis();
     let weak_for_shutdown = Arc::downgrade(&bridge);
     let on_shutdown: CleanupFn = Box::new(move || {
       if let Some(b) = weak_for_shutdown.upgrade() {
@@ -619,21 +646,14 @@ impl StreamMaterializer {
       }
     });
     let weak_for_timeout = Arc::downgrade(&bridge);
-    let timeout_fn: Box<dyn Fn(u64) + Send + Sync> = Box::new(move |now_millis| {
+    let timeout_fn: Box<dyn Fn(u64) + Send + Sync> = Box::new(move |waited_millis| {
       if let Some(b) = weak_for_timeout.upgrade() {
-        b.check_timeout(now_millis.saturating_sub(created_at));
+        b.check_timeout(waited_millis);
       }
     });
     let on_timeout: TimeoutFn = Arc::from(timeout_fn);
-    let weak_for_rebind = Arc::downgrade(&bridge);
-    let rebind_fn: Box<dyn Fn(Weak<RetainedRegistry>, u64) + Send + Sync> = Box::new(move |reg, token| {
-      if let Some(b) = weak_for_rebind.upgrade() {
-        b.set_retention(reg, token);
-      }
-    });
-    let on_rebind: RebindFn = Arc::from(rebind_fn);
-    let (reg, token) = self.retain_boundary(bridge.clone(), Some(on_shutdown), Some(on_timeout), Some(on_rebind))?;
-    bridge.set_retention(reg, token);
+    let retention = self.retain_boundary(bridge.clone(), Some(on_shutdown), Some(on_timeout))?;
+    bridge.set_retention(retention);
     Ok(bridge)
   }
 
@@ -642,12 +662,13 @@ impl StreamMaterializer {
   #[must_use]
   pub fn is_shutdown(&self) -> bool {
     self.shutdown_flag.load(Ordering::Acquire)
+      || self.adopter().is_some_and(|adopter| adopter.have_shut_down().load(Ordering::Acquire))
   }
 
   /// Returns the number of currently active boundaries retained by this materializer.
   #[must_use]
   pub fn retained_count(&self) -> usize {
-    self.registry.len()
+    self.current_registry().len()
   }
 
   fn traversal_is_closed(&self) -> bool {
@@ -657,26 +678,25 @@ impl StreamMaterializer {
   /// Returns a weak handle to the internal retention registry for `RetainedPublisher`.
   #[must_use]
   pub(crate) fn registry_weak(&self) -> Weak<RetainedRegistry> {
-    Arc::downgrade(&self.registry)
+    Arc::downgrade(&self.current_registry())
   }
 
   /// Returns the shared explicit shutdown flag for `RetainedPublisher`.
   #[must_use]
   pub(crate) fn shutdown_flag_arc(&self) -> Arc<AtomicBool> {
-    self.shutdown_flag.clone()
+    self.adopter().map_or_else(|| self.shutdown_flag.clone(), |adopter| adopter.have_shut_down().clone())
   }
 
   /// Retains `resource` with an abort hook for `shutdown()` and a hook for the subscription
-  /// timeout, until it is released through the returned registry and token.
+  /// timeout, until it is released through the returned handle.
   pub(crate) fn retain_boundary(
     &self,
     resource: Arc<dyn Any + Send + Sync>,
     on_shutdown: Option<CleanupFn>,
     on_timeout: Option<TimeoutFn>,
-    on_rebind: Option<RebindFn>,
-  ) -> Result<(Weak<RetainedRegistry>, u64), StreamError> {
-    match self.registry.try_retain_with_hooks(resource, on_shutdown, on_timeout, on_rebind) {
-      | Ok(token) => Ok((Arc::downgrade(&self.registry), token)),
+  ) -> Result<Arc<RetentionHandle>, StreamError> {
+    match RetainedRegistry::try_retain_with_hooks(&self.registry, resource, on_shutdown, on_timeout) {
+      | Ok(retention) => Ok(retention),
       | Err(hook) => {
         if let Some(hook) = hook {
           hook();
@@ -690,6 +710,16 @@ impl StreamMaterializer {
 impl Default for StreamMaterializer {
   fn default() -> Self {
     Self::defaults()
+  }
+}
+
+/// Sets the shutdown flag and stops `supervisor` when the flag was not set before
+/// (`PhasedFusingActorMaterializer.scala:447-448`).
+fn close(shutdown_flag: &AtomicBool, supervisor: Option<&StreamSupervisor>) {
+  if shutdown_flag.compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire).is_ok() {
+    if let Some(supervisor) = supervisor {
+      supervisor.actor_ref().tell(PoisonPill, supervisor.actor_ref().no_sender());
+    }
   }
 }
 

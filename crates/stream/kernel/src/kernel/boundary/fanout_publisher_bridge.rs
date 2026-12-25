@@ -29,7 +29,7 @@ use crate::kernel::{
   attributes::SubscriptionTimeoutMode,
   buffer::{ResizableMultiReaderRingBuffer, RingCursor},
   error::{SpecViolationError, StreamError, SubscriptionTimeoutError},
-  materializer::RetainedRegistry,
+  materializer::RetentionHandle,
   sync::{Arc, LockCell, Weak},
 };
 
@@ -133,7 +133,7 @@ impl<T: Clone + Send + Sync + 'static> Subscription for FanoutSubscription<T> {
 /// per step through a single non-reentrant `drain` loop.
 pub struct FanoutPublisherBridge<T: Clone + Send + Sync + 'static> {
   self_ref: LockCell<Option<Weak<Self>>>,
-  retention: LockCell<Option<(Weak<RetainedRegistry>, u64)>>,
+  retention: LockCell<Option<Arc<RetentionHandle>>>,
   state: LockCell<FanoutBridgeState<T>>,
 }
 
@@ -185,9 +185,9 @@ impl<T: Clone + Send + Sync + 'static> FanoutPublisherBridge<T> {
     Ok(bridge)
   }
 
-  /// Attaches the materializer retention token released automatically when this bridge terminates.
-  pub(crate) fn set_retention(&self, registry: Weak<RetainedRegistry>, token: u64) {
-    let prev = self.retention.with(|slot| slot.replace((registry, token)));
+  /// Attaches the materializer retention released automatically when this bridge terminates.
+  pub(crate) fn set_retention(&self, retention: Arc<RetentionHandle>) {
+    let prev = self.retention.with(|slot| slot.replace(retention));
     drop(prev);
     let already_terminal =
       self.state.with(|st| st.stage_completed || (st.stage_failed.is_some() && st.subscribers.is_empty()));
@@ -197,11 +197,8 @@ impl<T: Clone + Send + Sync + 'static> FanoutPublisherBridge<T> {
   }
 
   fn release_retention(&self) {
-    let entry = self.retention.with(Option::take);
-    if let Some((registry, token)) = entry {
-      if let Some(reg) = registry.upgrade() {
-        reg.release(token);
-      }
+    if let Some(retention) = self.retention.with(Option::take) {
+      retention.release();
     }
   }
 
