@@ -38,6 +38,7 @@ use crate::{
   boundary_stages::{command, Command, CommandedSink, CommandedSource, Shared},
   hosted_island::HostedIsland,
   mbt_support_test::{assert_rejects_mutants, replay_mbt, Mutant},
+  started_supervisor::await_supervisor,
   step_executor::StepExecutor,
 };
 
@@ -169,6 +170,7 @@ impl HostedBoundary {
     graph.connect(outlet, inlet).expect("cross-island edge");
     materializer.materialize_graph(&graph.build_closed().expect("closed graph")).expect("materialize");
     let mut hosted = Self { system, _materializer: materializer, source, sink, shared };
+    StepExecutor::await_runs(&mut hosted.system, &[&hosted.source, &hosted.sink]);
     hosted.settle();
     hosted
   }
@@ -200,12 +202,19 @@ impl HostedBoundary {
   }
 }
 
+impl Drop for HostedBoundary {
+  fn drop(&mut self) {
+    StepExecutor::end(&mut self.system, &[&self.source, &self.sink]);
+  }
+}
+
 /// Hosts a root that fuses `fused` and then goes on or ends. Returns whether the island stopped by
 /// itself. The materializer that the root got then shuts the stream down.
 fn run_root(started: &Starts, fused: Vec<GraphInterpreter>, goes_on: bool) -> bool {
   let mut system = ActorSystem::new("NestedShells", Arc::new(ChannelBoundary::new()));
   let supervisor = StreamSupervisor::start(&system).expect("supervisor");
   let materializer = StreamMaterializer::defaults().with_supervisor(&supervisor);
+  await_supervisor(&mut system, &materializer);
   let host = Arc::new(Mutex::new(None));
   let root = shell(0, started, fused, goes_on, Some(Arc::clone(&host)));
   let island = materializer.materialize_interpreter(root, None).expect("materialize");

@@ -20,6 +20,13 @@
 
 extern crate fraktor_actor;
 
+mod quint_replays {
+  mod drive;
+  mod started_supervisor;
+
+  pub(super) use started_supervisor::await_supervisor;
+}
+
 use std::sync::{
   atomic::{AtomicBool, AtomicUsize, Ordering},
   mpsc, Arc, Mutex,
@@ -43,12 +50,14 @@ use fraktor_stream_kernel_domain::{
   boundary::{OutputBatchFlushKind, OutputBatchPolicy},
   interpreter::ShellEventBudget,
 };
+use quint_replays::await_supervisor;
 
 #[test]
 fn sub_fusing_materializer_fuses_child_shell_into_hosting_actor() {
   let mut system = ActorSystem::new("SubFusingWave2Spec", Arc::new(ChannelBoundary::new()));
   let supervisor = StreamSupervisor::start(&system).expect("supervisor");
   let materializer = StreamMaterializer::defaults().with_supervisor(&supervisor);
+  await_supervisor(&mut system, &materializer);
 
   let sub_mat_seen = Arc::new(AtomicBool::new(false));
   let sub_shell_ran = Arc::new(AtomicBool::new(false));
@@ -102,6 +111,7 @@ fn nested_sub_fused_shell_runs_when_its_registering_shell_ends_first() {
   let mut system = ActorSystem::new("NestedSubFusing", Arc::new(ChannelBoundary::new()));
   let supervisor = StreamSupervisor::start(&system).expect("supervisor");
   let materializer = StreamMaterializer::defaults().with_supervisor(&supervisor);
+  await_supervisor(&mut system, &materializer);
   let ran = Arc::new(AtomicBool::new(false));
   let grandchild_ran = ran.clone();
 
@@ -139,6 +149,7 @@ fn shell_registered_while_the_root_stops_starts_in_post_stop() {
   let mut system = ActorSystem::new("FusedInPostStop", Arc::new(ChannelBoundary::new()));
   let supervisor = StreamSupervisor::start(&system).expect("supervisor");
   let materializer = StreamMaterializer::defaults().with_supervisor(&supervisor);
+  await_supervisor(&mut system, &materializer);
   let started = Arc::new(AtomicBool::new(false));
   let child_started = started.clone();
 
@@ -174,6 +185,7 @@ fn running_shell_of_a_root_that_ended_at_the_start_is_aborted() {
   let mut system = ActorSystem::new("AbortedInPostStop", Arc::new(ChannelBoundary::new()));
   let supervisor = StreamSupervisor::start(&system).expect("supervisor");
   let materializer = StreamMaterializer::defaults().with_supervisor(&supervisor);
+  await_supervisor(&mut system, &materializer);
   let calls = Arc::new(Mutex::new(Vec::new()));
   let (started, stopped) = (calls.clone(), calls.clone());
 
@@ -203,6 +215,7 @@ fn root_pre_start_gets_the_island_actor_as_the_host() {
   let mut system = ActorSystem::new("SubFusingHost", Arc::new(ChannelBoundary::new()));
   let supervisor = StreamSupervisor::start(&system).expect("supervisor");
   let materializer = StreamMaterializer::defaults().with_supervisor(&supervisor);
+  await_supervisor(&mut system, &materializer);
   let (tx, rx) = mpsc::channel();
 
   let mut root = StageLogic::new(vec![], vec![]);
@@ -265,6 +278,7 @@ fn sub_fuse_graph(with_default: bool, dispatcher: Option<&'static str>) -> (bool
   let mut system = ActorSystem::new("SubFusedGraph", Arc::new(ChannelBoundary::new()));
   let supervisor = StreamSupervisor::start(&system).expect("supervisor");
   let materializer = StreamMaterializer::defaults().with_supervisor(&supervisor);
+  await_supervisor(&mut system, &materializer);
   let (fused, spawned) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)));
 
   let mut builder = GraphDsl::new();
@@ -418,6 +432,7 @@ fn hosted_asynchronous_boundary_preserves_elements_at_low_sync_processing_limits
     let supervisor = StreamSupervisor::start(&system).expect("supervisor");
     let attributes = Attributes::from_attribute(SyncProcessingLimitAttribute::new(limit));
     let materializer = StreamMaterializer::from_attributes(attributes).with_supervisor(&supervisor);
+    await_supervisor(&mut system, &materializer);
     let sink = Collect::default();
     let mut builder = GraphDsl::new();
     let source = GraphFragment::from_stage(Numbers { next: 1, last: 5000 }).async_boundary();

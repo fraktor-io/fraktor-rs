@@ -19,6 +19,7 @@
 use std::{
   collections::VecDeque,
   sync::{Arc, Mutex},
+  thread,
 };
 
 use fraktor_actor::adaptor::{std_dispatcher_prerequisites, ChannelBoundary};
@@ -27,6 +28,8 @@ use fraktor_actor_kernel::kernel::{
   dispatch::{Dispatchers, Throughput},
 };
 use fraktor_actor_port::{DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable};
+
+use super::drive::drive_until;
 
 /// Queues every mailbox run. With a throughput of one, a run handles at most one message.
 #[derive(Clone, Default)]
@@ -46,6 +49,23 @@ impl StepExecutor {
   pub(crate) fn step(&self) -> bool {
     let task = self.0.lock().unwrap().pop_front();
     task.map(Runnable::run).is_some()
+  }
+
+  /// Waits until each of `executors` has a run queued.
+  pub(crate) fn await_runs(system: &mut ActorSystem, executors: &[&Self]) {
+    let queued = |executor: &&Self| !executor.0.lock().unwrap().is_empty();
+    assert!(drive_until(system, |_| executors.iter().all(queued)), "every actor has a run queued");
+  }
+
+  /// Terminates `system` and takes the turns that its actors have left on `executors`: the end of
+  /// the system waits for them, and nobody else runs these dispatchers.
+  pub(crate) fn end(system: &mut ActorSystem, executors: &[&Self]) {
+    drop(system.terminate());
+    let ended = drive_until(system, |system| {
+      while executors.iter().any(|executor| executor.step()) {}
+      system.is_terminated()
+    });
+    assert!(ended || thread::panicking(), "the system ends");
   }
 
   /// Takes runs, and the work of the other dispatchers of `system`, until none is left.
