@@ -36,14 +36,20 @@
 //   persistence/src/test/scala/org/apache/pekko/persistence/AtLeastOnceDeliverySpec.scala
 //     181-458    deliver, redeliver, restart, snapshot, unconfirmed warnings, and burst limit tests
 //
-// Time abstraction: each Running tick advances the clock by redeliverInterval so all currently
-// unconfirmed entries are overdue. Real-time timer period (redeliverInterval / 2) is verified by
-// the companion integration tests on the real actor system.
+// Time abstraction: each `tick` advances the clock by redeliverInterval, so every unconfirmed entry
+// is overdue when a running timer fires. `inFlightTick` advances no clock: it is a tick that the timer
+// of the previous incarnation sent before the restart cancelled that timer. It may arrive anywhere in
+// the recovery, and redelivers what is overdue at once instead of being stashed. The real-time timer
+// period (redeliverInterval / 2) is verified by the companion integration tests on the real actor
+// system.
 module at_least_once_delivery_lifecycle_contract {
   pure val WARN_AFTER: int = 2
   pure val BURST_LIMIT: int = 2
   pure val MAX_UNCONFIRMED: int = 3
   pure val MAX_RESTARTS: int = 2
+  // `deliverCommand` issues no delivery ID above MAX_UNCONFIRMED.
+  pure val DELIVERY_IDS: Set[int] = Set(1, 2, 3)
+  pure val SORTED_DELIVERY_IDS: List[int] = [1, 2, 3]
 
   type Action =
     | Init
@@ -53,6 +59,7 @@ module at_least_once_delivery_lifecycle_contract {
     | DeliverCommand
     | ConfirmOldest
     | Tick
+    | InFlightTick
     | RestartActor
     | StopActor
 
@@ -70,6 +77,7 @@ module at_least_once_delivery_lifecycle_contract {
   var obs: Obs
   var recoveryRunning: bool
   var timerActive: bool
+  var tickInFlight: bool
   var nextDeliveryId: int
   var unconfirmedIds: Set[int]
   var attempts: int -> int
@@ -81,20 +89,11 @@ module at_least_once_delivery_lifecycle_contract {
   var expectedWarnings: List[List[int]]
   var lastAction: Action
 
-  pure def insertSorted(xs: List[int], x: int): List[int] = {
-    val smaller = xs.select(v => v < x)
-    val larger = xs.select(v => v >= x)
-    smaller.append(x).concat(larger)
-  }
-
   pure def canonicalSorted(ids: Set[int]): List[int] =
-    ids.fold([], (acc, id) => insertSorted(acc, id))
+    SORTED_DELIVERY_IDS.select(id => ids.contains(id))
 
-  pure def takeUpTo(xs: List[int], limit: int): List[int] =
-    if (xs.length() <= limit) xs else xs.slice(0, limit)
-
-  pure def listToSet(xs: List[int]): Set[int] =
-    xs.foldl(Set(), (acc, x) => acc.union(Set(x)))
+  pure def firstOf(ids: Set[int]): Set[int] =
+    ids.filter(id => ids.filter(other => other < id).size() < BURST_LIMIT)
 
   pure def redeliverBatch(
     dueIds: Set[int],
@@ -111,13 +110,13 @@ module at_least_once_delivery_lifecycle_contract {
     timerActive: bool,
     warnBatch: List[int]
   } = {
-    val batch = takeUpTo(canonicalSorted(dueIds), BURST_LIMIT)
-    val nextSent = curSent.concat(batch)
-    val nextAttempts = batch.foldl(curAttempts, (m, id) => m.put(id, m.get(id) + 1))
-    val warnIds = batch.select(id => curAttempts.get(id) == WARN_AFTER)
+    val batch = firstOf(dueIds)
+    val nextSent = curSent.concat(canonicalSorted(batch))
+    val nextAttempts = DELIVERY_IDS.mapBy(id => if (batch.contains(id)) curAttempts.get(id) + 1 else curAttempts.get(id))
+    val warnIds = canonicalSorted(batch.filter(id => curAttempts.get(id) == WARN_AFTER))
     val nextWarnings = if (warnIds.length() > 0) curWarnings.append(warnIds) else curWarnings
-    val nextOverdue = curOverdue.exclude(listToSet(batch))
-    val nextTimer = (curTimer or batch.length() > 0)
+    val nextOverdue = curOverdue.exclude(batch)
+    val nextTimer = (curTimer or batch.size() > 0)
     {
       attempts: nextAttempts,
       sent: nextSent,
@@ -141,9 +140,10 @@ module at_least_once_delivery_lifecycle_contract {
     },
     recoveryRunning' = true,
     timerActive' = false,
+    tickInFlight' = false,
     nextDeliveryId' = 1,
     unconfirmedIds' = Set(),
-    attempts' = Map(),
+    attempts' = DELIVERY_IDS.mapBy(_ => 0),
     overdue' = Set(),
     journalDeliveries' = 0,
     journalConfirmed' = Set(),
@@ -156,9 +156,8 @@ module at_least_once_delivery_lifecycle_contract {
   action replayAll = all {
     obs.phase == "Recovering",
     replayedDeliveries < journalDeliveries,
-    val ids = 1.to(journalDeliveries)
+    val ids = DELIVERY_IDS.filter(id => id <= journalDeliveries)
     val active = ids.exclude(journalConfirmed)
-    val newAttempts = active.mapBy(_ => 0)
     all {
       obs' = {
         ...obs,
@@ -166,9 +165,10 @@ module at_least_once_delivery_lifecycle_contract {
       },
       recoveryRunning' = recoveryRunning,
       timerActive' = timerActive,
+      tickInFlight' = tickInFlight,
       nextDeliveryId' = journalDeliveries + 1,
       unconfirmedIds' = active,
-      attempts' = newAttempts,
+      attempts' = DELIVERY_IDS.mapBy(_ => 0),
       overdue' = active,
       journalDeliveries' = journalDeliveries,
       journalConfirmed' = journalConfirmed,
@@ -208,6 +208,7 @@ module at_least_once_delivery_lifecycle_contract {
       },
       recoveryRunning' = false,
       timerActive' = res.timerActive,
+      tickInFlight' = false,
       nextDeliveryId' = nextDeliveryId,
       unconfirmedIds' = unconfirmedIds,
       attempts' = res.attempts,
@@ -233,6 +234,7 @@ module at_least_once_delivery_lifecycle_contract {
       },
       recoveryRunning' = true,
       timerActive' = false,
+      tickInFlight' = false,
       nextDeliveryId' = nextDeliveryId,
       unconfirmedIds' = unconfirmedIds,
       attempts' = attempts,
@@ -260,9 +262,10 @@ module at_least_once_delivery_lifecycle_contract {
       },
       recoveryRunning' = recoveryRunning,
       timerActive' = true,
+      tickInFlight' = tickInFlight,
       nextDeliveryId' = id + 1,
       unconfirmedIds' = nextUnconfirmed,
-      attempts' = attempts.put(id, 1),
+      attempts' = attempts.set(id, 1),
       overdue' = overdue.exclude(Set(id)),
       journalDeliveries' = journalDeliveries + 1,
       journalConfirmed' = journalConfirmed,
@@ -286,6 +289,7 @@ module at_least_once_delivery_lifecycle_contract {
       },
       recoveryRunning' = recoveryRunning,
       timerActive' = nextTimer,
+      tickInFlight' = tickInFlight,
       nextDeliveryId' = nextDeliveryId,
       unconfirmedIds' = nextUnconfirmed,
       attempts' = attempts,
@@ -299,8 +303,9 @@ module at_least_once_delivery_lifecycle_contract {
     }
   }
 
+  // The timer runs in a recovery too, once an in-flight tick has redelivered (`send` starts it).
   action tick = all {
-    obs.phase == "Running",
+    obs.phase != "Stopped",
     val res = if (timerActive)
       redeliverBatch(unconfirmedIds, attempts, obs.sent, obs.warnings, unconfirmedIds, timerActive)
     else
@@ -321,6 +326,7 @@ module at_least_once_delivery_lifecycle_contract {
       },
       recoveryRunning' = recoveryRunning,
       timerActive' = res.timerActive,
+      tickInFlight' = tickInFlight,
       nextDeliveryId' = nextDeliveryId,
       unconfirmedIds' = unconfirmedIds,
       attempts' = res.attempts,
@@ -331,6 +337,34 @@ module at_least_once_delivery_lifecycle_contract {
       replayedConfirmed' = replayedConfirmed,
       expectedWarnings' = nextExpectedWarnings,
       lastAction' = Tick,
+    }
+  }
+
+  action inFlightTick = all {
+    obs.phase == "Recovering",
+    tickInFlight,
+    val dueInRecovery = unconfirmedIds.intersect(overdue)
+    val res = redeliverBatch(dueInRecovery, attempts, obs.sent, obs.warnings, overdue, timerActive)
+    val nextExpectedWarnings = if (res.warnBatch.length() > 0) expectedWarnings.append(res.warnBatch) else expectedWarnings
+    all {
+      obs' = {
+        ...obs,
+        sent: res.sent,
+        warnings: res.warnings,
+      },
+      recoveryRunning' = recoveryRunning,
+      timerActive' = res.timerActive,
+      tickInFlight' = false,
+      nextDeliveryId' = nextDeliveryId,
+      unconfirmedIds' = unconfirmedIds,
+      attempts' = res.attempts,
+      overdue' = res.overdue,
+      journalDeliveries' = journalDeliveries,
+      journalConfirmed' = journalConfirmed,
+      replayedDeliveries' = replayedDeliveries,
+      replayedConfirmed' = replayedConfirmed,
+      expectedWarnings' = nextExpectedWarnings,
+      lastAction' = InFlightTick,
     }
   }
 
@@ -346,9 +380,10 @@ module at_least_once_delivery_lifecycle_contract {
       },
       recoveryRunning' = true,
       timerActive' = false,
+      tickInFlight' = timerActive,
       nextDeliveryId' = 1,
       unconfirmedIds' = Set(),
-      attempts' = Map(),
+      attempts' = DELIVERY_IDS.mapBy(_ => 0),
       overdue' = Set(),
       journalDeliveries' = journalDeliveries,
       journalConfirmed' = journalConfirmed,
@@ -368,6 +403,7 @@ module at_least_once_delivery_lifecycle_contract {
       },
       recoveryRunning' = recoveryRunning,
       timerActive' = false,
+      tickInFlight' = false,
       nextDeliveryId' = nextDeliveryId,
       unconfirmedIds' = unconfirmedIds,
       attempts' = attempts,
@@ -388,6 +424,7 @@ module at_least_once_delivery_lifecycle_contract {
     deliverCommand,
     confirmOldest,
     tick,
+    inFlightTick,
     restartActor,
     stopActor,
   }
@@ -415,6 +452,11 @@ module at_least_once_delivery_lifecycle_contract {
   val invRestartClearsUnconfirmed: bool =
     (lastAction == RestartActor) implies (unconfirmedIds.size() == 0)
 
+  // A stashed tick would redeliver nothing here, and `send` would not start the timer.
+  val invRecoveryTickRedelivers: bool =
+    (lastAction == InFlightTick and unconfirmedIds.size() > 0) implies
+      (timerActive and obs.sent.length() > 0 and unconfirmedIds.intersect(overdue) != unconfirmedIds)
+
   val invariant: bool = and {
     invTimerMatchesLifecycle,
     invRecoveryEndsBeforeRecoveryCompleted,
@@ -422,6 +464,7 @@ module at_least_once_delivery_lifecycle_contract {
     invWarningsEmittedAtThreshold,
     invRecoveryPhaseFlag,
     invRestartClearsUnconfirmed,
+    invRecoveryTickRedelivers,
   }
 
   run happyDeliverAndConfirmTest =
@@ -468,6 +511,23 @@ module at_least_once_delivery_lifecycle_contract {
       .expect(obs.warnings == [[1]] and obs.sent == [1, 1, 1])
       .then(tick)
       .expect(obs.warnings == [[1]] and obs.sent == [1, 1, 1, 1])
+      .then(confirmOldest)
+      .expect(not(timerActive) and invariant)
+
+  run inFlightTickDuringRecoveryTest =
+    init
+      .then(completeRecovery)
+      .then(deliverCommand)
+      .then(restartActor)
+      .expect(tickInFlight and not(timerActive))
+      .then(replayAll)
+      .expect(obs.sent == [1] and not(timerActive))
+      .then(inFlightTick)
+      .expect(obs.phase == "Recovering" and obs.sent == [1, 1] and timerActive and obs.recoveryCompletedCount == 1)
+      .then(tick)
+      .expect(obs.phase == "Recovering" and obs.sent == [1, 1, 1])
+      .then(completeRecovery)
+      .expect(obs.phase == "Running" and obs.sent == [1, 1, 1] and obs.sentBeforeRecoveryCompleted == [1, 1, 1])
       .then(confirmOldest)
       .expect(not(timerActive) and invariant)
 }

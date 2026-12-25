@@ -24,8 +24,8 @@ use std::{
   mem,
   pin::Pin,
   sync::{
-    atomic::{AtomicU64, Ordering},
-    Arc, Mutex,
+    atomic::{AtomicBool, AtomicU64, Ordering},
+    Arc, Mutex, OnceLock,
   },
   task::{Context, Poll, Waker},
   time::Duration,
@@ -37,16 +37,18 @@ use fraktor_actor_kernel::kernel::{
     actor_path::ActorPath,
     actor_ref::ActorRef,
     actor_system::ActorSystem,
+    dispatch_settings::{DispatchSettings, MailboxKind, MailboxSemantics},
     error::IllegalStateException,
     setup::{ActorSystemSetup, ClockSetup},
     supervision::{ActorError, FailureCause},
     Actor, ActorContext, Props,
   },
+  dispatch::message_queue::{ClassifiedEnvelope, MessageQueue, MessageQueueFactory, UnboundedQueue},
   executor::ShardBoundary,
   message::{Envelope, Message},
   sync::Arc as KernelArc,
 };
-use fraktor_actor_port::{supervision::FailureCatcher, Clock};
+use fraktor_actor_port::{supervision::FailureCatcher, sync::LockFactory, Clock};
 use fraktor_persistence_kernel::{
   classic::{
     AtLeastOnceDeliveryConfig, CommandContext, EventsourcedActor, PersistentActorBehavior, RecoveryContext,
@@ -142,6 +144,96 @@ impl ShardBoundary for ManualBoundary {
 
   fn close(&self) {
     self.0.close();
+  }
+}
+
+const HOLDING_MAILBOX: &str = "holding-mailbox";
+
+/// The mailbox of the persistent actor. It keeps back what is sent between [`hold`](Self::hold) and
+/// [`stop_holding`](Self::stop_holding) until [`release`](Self::release).
+struct HoldingQueue {
+  arrived: UnboundedQueue,
+  holding: AtomicBool,
+  held: Mutex<Vec<ClassifiedEnvelope>>,
+}
+
+impl HoldingQueue {
+  fn hold(&self) {
+    self.held.lock().expect("held envelopes").clear();
+    self.holding.store(true, Ordering::SeqCst);
+  }
+
+  /// Returns how many envelopes are held.
+  fn stop_holding(&self) -> usize {
+    self.holding.store(false, Ordering::SeqCst);
+    self.held.lock().expect("held envelopes").len()
+  }
+
+  /// Queues the held envelopes and returns their number. It does not wake the actor.
+  fn release(&self) -> usize {
+    let held = mem::take(&mut *self.held.lock().expect("held envelopes"));
+    let count = held.len();
+    for envelope in held {
+      assert!(self.arrived.enqueue_classified(envelope).is_ok(), "the mailbox is open");
+    }
+    count
+  }
+}
+
+impl MessageQueue for HoldingQueue {
+  fn enqueue_classified(&self, envelope: ClassifiedEnvelope) -> Result<(), Envelope> {
+    if self.holding.load(Ordering::SeqCst) {
+      self.held.lock().expect("held envelopes").push(envelope);
+      return Ok(());
+    }
+    self.arrived.enqueue_classified(envelope)
+  }
+
+  fn dequeue(&self) -> Option<Envelope> {
+    self.arrived.dequeue()
+  }
+
+  fn has_messages(&self) -> bool {
+    self.arrived.has_messages()
+  }
+
+  fn number_of_messages(&self) -> usize {
+    self.arrived.number_of_messages()
+  }
+
+  fn drain(&self) -> Vec<Envelope> {
+    self.arrived.drain()
+  }
+
+  fn closes_on_drain(&self) -> bool {
+    self.arrived.closes_on_drain()
+  }
+
+  fn enqueue_first(&self, envelopes: Vec<Envelope>) -> Result<(), Vec<Envelope>> {
+    self.arrived.enqueue_first(envelopes)
+  }
+}
+
+/// Makes the one [`HoldingQueue`] of a world.
+#[derive(Default)]
+struct HoldingMailbox(OnceLock<Arc<HoldingQueue>>);
+
+impl HoldingMailbox {
+  fn queue(&self) -> &HoldingQueue {
+    self.0.get().expect("the persistent actor has its mailbox")
+  }
+}
+
+impl MessageQueueFactory for HoldingMailbox {
+  fn create_queue(&self, locks: &dyn LockFactory) -> Arc<dyn MessageQueue> {
+    let queue = self.0.get_or_init(|| {
+      Arc::new(HoldingQueue {
+        arrived: UnboundedQueue::new(locks),
+        holding: AtomicBool::new(false),
+        held: Mutex::new(Vec::new()),
+      })
+    });
+    Arc::clone(queue) as Arc<dyn MessageQueue>
   }
 }
 
@@ -346,6 +438,9 @@ struct DeliveredMsg(u64);
 #[derive(Clone, Debug)]
 struct RecoveryCompletedMarker;
 
+/// Makes the actor look at a released envelope. The recovery stashes it, and the behavior ignores it.
+struct WakeUp;
+
 struct DestinationActor {
   obs: Arc<Mutex<Obs>>,
 }
@@ -502,6 +597,7 @@ impl PersistentActorBehavior for LifecycleBehavior {
 struct LifecycleWorld {
   system: ActorSystem,
   actor: ActorRef,
+  mailbox: Arc<HoldingMailbox>,
   journal: ControlledReplayJournal,
   clock: ManualClock,
   obs: Arc<Mutex<Obs>>,
@@ -527,8 +623,14 @@ impl LifecycleWorld {
       )
       .with_default_journal(JOURNAL);
     let clock = ManualClock::default();
-    let setup =
-      ActorSystemSetup::empty().with_setup(persistence).with_setup(ClockSetup::new(KernelArc::new(clock.clone())));
+    let mailbox = Arc::new(HoldingMailbox::default());
+    let factory: Arc<dyn MessageQueueFactory> = mailbox.clone();
+    let mut dispatch = DispatchSettings::new();
+    dispatch.set_mailbox_kind(HOLDING_MAILBOX, MailboxKind::Custom(factory, MailboxSemantics::Unbounded));
+    let setup = ActorSystemSetup::empty()
+      .with_setup(persistence)
+      .with_setup(ClockSetup::new(KernelArc::new(clock.clone())))
+      .with_setup(dispatch);
     let boundary = Arc::new(ManualBoundary(ChannelBoundary::new()));
     let mut system = ActorSystem::with_setup("AtLeastOnceLifecycle", boundary, setup);
     let obs = Arc::new(Mutex::new(Obs::default()));
@@ -537,13 +639,14 @@ impl LifecycleWorld {
     let destination = system.actor_of(Props::new(move || DestinationActor { obs: Arc::clone(&dest_obs) })).path();
     let actor_obs = Arc::clone(&obs);
     let actor_notes = Arc::clone(&notes);
-    let actor = system.actor_of(EventsourcedActor::props(move || LifecycleBehavior {
+    let props = EventsourcedActor::props(move || LifecycleBehavior {
       obs: Arc::clone(&actor_obs),
       notes: Arc::clone(&actor_notes),
       destination: destination.clone(),
-    }));
+    });
+    let actor = system.actor_of(props.with_mailbox(HOLDING_MAILBOX));
     system.run_until_idle();
-    Self { system, actor, journal, clock, obs, notes }
+    Self { system, actor, mailbox, journal, clock, obs, notes }
   }
 
   fn new() -> Self {
@@ -585,7 +688,23 @@ impl LifecycleWorld {
     self.system.run_until_idle();
   }
 
+  /// Lets the redelivery timer fire once, if it runs, and keeps its tick from arriving: the tick is
+  /// in flight. Returns how many ticks there are.
+  fn put_tick_in_flight(&mut self) -> usize {
+    self.mailbox.queue().hold();
+    self.clock.advance(HALF_INTERVAL);
+    self.system.run_until_idle();
+    self.mailbox.queue().stop_holding()
+  }
+
+  fn in_flight_tick(&mut self) {
+    assert_eq!(self.mailbox.queue().release(), 1, "one redelivery tick is in flight");
+    self.actor.tell(WakeUp, self.actor.no_sender());
+    self.system.run_until_idle();
+  }
+
   fn restart_actor(&mut self) {
+    assert!(self.put_tick_in_flight() <= 1, "only the redelivery timer fires before the restart");
     self.actor.tell(ActorCmd::Boom, self.actor.no_sender());
     self.system.run_until_idle();
   }
@@ -627,6 +746,7 @@ impl ReplayDriver for LifecycleDriver {
       | "DeliverCommand" => self.world().deliver_command(),
       | "ConfirmOldest" => self.world().confirm_oldest(),
       | "Tick" => self.world().tick(),
+      | "InFlightTick" => self.world().in_flight_tick(),
       | "RestartActor" => self.world().restart_actor(),
       | "StopActor" => self.world().stop_actor(),
       | other => panic!("unknown action {other}"),
@@ -725,21 +845,26 @@ fn in_mailbox_redelivery_tick_during_recovery_is_handled_before_stash() {
   world.deliver_command();
   assert_eq!(world.observed().sent, [1]);
 
-  // Queue Boom and a user command, then advance the clock by HALF_INTERVAL so the scheduler
-  // enqueues RedeliveryTickMessage into the actor's mailbox alongside recovery.
+  // The timer has sent its tick when the restart cancels it, and the tick has not arrived yet.
+  assert_eq!(world.put_tick_in_flight(), 1);
   world.actor.tell(ActorCmd::Boom, world.actor.no_sender());
   world.actor.tell(ActorCmd::UserNote("after-recovery".to_owned()), world.actor.no_sender());
-  world.clock.advance(HALF_INTERVAL);
   world.system.run_until_idle();
-
-  // The actor restarted into Recovering; the user command is stashed, not handled yet.
+  world.replay_all();
   assert_eq!(world.observed().phase, "Recovering");
+  assert_eq!(world.observed().sent, [1]);
+
+  // The tick redelivers the replayed delivery while the replay is still open. A stashed tick would
+  // send nothing before the recovery ends, as the user command shows.
+  world.in_flight_tick();
+  assert_eq!(world.observed().phase, "Recovering");
+  assert_eq!(world.observed().sent, [1, 1]);
   assert!(world.notes.lock().expect("notes").is_empty());
 
-  // Complete replay and recovery; stashed user command runs after RecoveryCompleted.
-  world.replay_all();
+  // The end of the recovery finds nothing overdue, and then runs the stashed user command.
   world.complete_recovery();
   assert_eq!(world.observed().phase, "Running");
+  assert_eq!(world.observed().sent, [1, 1]);
   assert_eq!(world.observed().sent_before_recovery_completed, [1, 1]);
   assert_eq!(*world.notes.lock().expect("notes"), vec!["after-recovery".to_owned()]);
 }
@@ -777,6 +902,7 @@ fn at_least_once_delivery_lifecycle_follows_the_model() {
     ("restartRedeliversBeforeRecoveryCompletedTest", 7),
     ("failedRecoveryDoesNotCompleteTest", 6),
     ("unconfirmedWarningTest", 7),
+    ("inFlightTickDuringRecoveryTest", 9),
   ];
   replay_mbt(SPEC, &runs, LifecycleDriver::default);
 }
@@ -796,8 +922,8 @@ fn at_least_once_delivery_lifecycle_rejects_each_broken_model() {
       name: "BugCompletesDeliveryOnFailedRecovery",
       run: "failedRecoveryDoesNotCompleteTest",
       edits: &[
-        ("val nextSent = obs.sent", "val nextSent = obs.sent.concat(takeUpTo(canonicalSorted(unconfirmedIds), BURST_LIMIT))"),
-        ("recoveryRunning' = true,\n      timerActive' = false,\n      nextDeliveryId' = nextDeliveryId,", "recoveryRunning' = false,\n      timerActive' = false,\n      nextDeliveryId' = nextDeliveryId,"),
+        ("val nextSent = obs.sent", "val nextSent = obs.sent.concat(canonicalSorted(firstOf(unconfirmedIds)))"),
+        ("recoveryRunning' = true,\n      timerActive' = false,\n      tickInFlight' = false,\n      nextDeliveryId' = nextDeliveryId,", "recoveryRunning' = false,\n      timerActive' = false,\n      tickInFlight' = false,\n      nextDeliveryId' = nextDeliveryId,"),
       ],
       violates: ("invNoSendOnFailedRecovery", "failRecovery"),
       diverges: "failedRecoveryDoesNotCompleteTest step 5 FailRecovery.sent: expected [1,1], got [1]",
@@ -821,6 +947,13 @@ fn at_least_once_delivery_lifecycle_rejects_each_broken_model() {
       ],
       violates: ("invRestartClearsUnconfirmed", "restartActor"),
       diverges: "restartRedeliversBeforeRecoveryCompletedTest step 3 RestartActor.unconfirmed: expected [1], got []",
+    },
+    Mutant {
+      name: "BugStashesTheRecoveryTick",
+      run: "inFlightTickDuringRecoveryTest",
+      edits: &[("val dueInRecovery = unconfirmedIds.intersect(overdue)", "val dueInRecovery = Set()")],
+      violates: ("invRecoveryTickRedelivers", "inFlightTick"),
+      diverges: "inFlightTickDuringRecoveryTest step 5 InFlightTick.sent: expected [1], got [1,1]",
     },
   ];
   assert_rejects_mutants(SPEC, &mutants, LifecycleDriver::default);
