@@ -5976,5 +5976,48 @@
       "crates/persistence/adaptor-tokio/tests/tokio_persistence_plugin_spec.rs#tokio_journal_and_snapshot_store_run_as_persistence_extension_actors"
     ],
     "scope": "Verify TokioPortFuture, TokioJournal, and TokioSnapshotStore enter the Tokio runtime handle on creation, polling, and drop when running inside Persistence extension actors."
+  },
+  "remote-message-serializer": {
+    "mbt": [
+      "remote-message-serializer"
+    ],
+    "pbt": [
+      "crates/remote/kernel/tests/message_serializer/message_serializer_spec.rs#a_connection_gets_the_identifier_the_manifest_and_the_bytes",
+      "crates/remote/kernel/tests/message_serializer/message_serializer_spec.rs#received_bytes_are_read_by_the_serializer_of_the_identifier"
+    ],
+    "quint": [
+      "crates/remote/kernel/specs/interface/remote_message_serializer_contract.qnt#sendsOnlyTheSerializable",
+      "crates/remote/kernel/specs/interface/remote_message_serializer_contract.qnt#headerIsThatOfTheBinding",
+      "crates/remote/kernel/specs/interface/remote_message_serializer_contract.qnt#deliversOnlyWithinTheBound"
+    ],
+    "scope": "An OutboundConnection and an InboundConnection carry messages with the MessageSerializer of a real actor system: which identifier and manifest a message gets, which messages are dropped at the sender, and which headers the receiver refuses, with negative controls naming the action and the fields that differ."
+  },
+  "remote-actor-message-serializers": {
+    "pbt": [
+      "crates/remote/kernel/tests/message_serializer/system_message_serialization_spec.rs#serialize_and_deserialize_each_system_message",
+      "crates/remote/kernel/tests/message_serializer/message_container_serializer_spec.rs#serialize_and_deserialize_actor_selection_message",
+      "crates/remote/kernel/tests/message_serializer/misc_message_serializer_spec.rs#identify_and_actor_identity",
+      "crates/remote/kernel/tests/message_serializer/misc_message_serializer_spec.rs#reject_deserialization_with_invalid_manifest"
+    ],
+    "scope": "The ported Pekko specs send system messages with their causes, selections, statuses, replies and pools through their bytes, and compare every part that crosses the wire."
+  },
+  "serialization-nesting-bound": {
+    "pbt": [
+      "crates/remote/kernel/tests/message_serializer/nested_payload_depth_spec.rs#accept_nesting_within_the_configured_depth",
+      "crates/remote/kernel/tests/message_serializer/nested_payload_depth_spec.rs#reject_nesting_beyond_the_configured_depth"
+    ],
+    "quint": [
+      "crates/remote/kernel/specs/interface/remote_message_serializer_contract.qnt#deliversOnlyWithinTheBound"
+    ],
+    "mbt": [
+      "remote-message-serializer"
+    ],
+    "scope": "Payloads nested up to the bound are read, deeper ones are refused, and the depth does not carry over to the next message."
+  },
+  "received-selection": {
+    "pbt": [
+      "crates/remote/kernel/tests/message_serializer/message_container_serializer_spec.rs#serialize_and_deserialize_actor_selection_message"
+    ],
+    "scope": "The elements of a received ActorSelectionMessage and its fan-out flag. The kernel's unit tests in received_selection_test.rs cover how an actor resumes such a selection."
   }
 }
