@@ -935,8 +935,15 @@ fn workflow_and_local_drift_are_rejected() {
       "      cancel-in-progress: true",
       "lean-verify.yml: keep every waiting full proof",
     ),
-    (sonar, "  push:", "  pull_request:\n  push:", contract),
-    (sonar, "branches: [main]", "branches: [topic]", contract),
+    (sonar, "  schedule:", "  pull_request:\n  schedule:", contract),
+    (
+      sonar,
+      "  schedule:",
+      "  push:\n    branches: [main]\n  schedule:",
+      "sonarqube-cloud.yml: the concurrency group of a push to main lacks github.sha, so a newer push replaces the \
+       pending run (#1217)",
+    ),
+    (sonar, "47 2 * * *", "0 0 * * *", contract),
     (sonar, "ubuntu-latest", "self-hosted", contract),
     (sonar, "contents: read", "contents: write", contract),
     (sonar, "jobs:", "env:\n  SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}\njobs:", contract),
@@ -948,19 +955,8 @@ fn workflow_and_local_drift_are_rejected() {
       "        env:\n          EXTRA: ${{ secrets.SONAR_TOKEN }}\n        with:",
       &step("actions/checkout"),
     ),
-    (
-      sonar,
-      "cancel-in-progress: false",
-      "cancel-in-progress: true",
-      "sonarqube-cloud.yml: cancel-in-progress is not in MAIN_PUSH_CANCEL and can cancel a push run on main (#1217)",
-    ),
-    (
-      sonar,
-      "format('sonarqube-cloud-push-{0}', github.sha)",
-      "format('sonarqube-cloud-push-{0}', github.ref)",
-      "sonarqube-cloud.yml: the concurrency group of a push to main lacks github.sha, so a newer push replaces the \
-       pending run (#1217)",
-    ),
+    (sonar, "cancel-in-progress: false", "cancel-in-progress: true", contract),
+    (sonar, "format('sonarqube-cloud-{0}', github.ref)", "format('sonarqube-cloud-{0}', github.sha)", contract),
     (sonar, "    runs-on:", "    continue-on-error: true\n    runs-on:", contract),
     (sonar, "github.ref != 'refs/heads/main'", "false", &step("Skip other refs")),
     (

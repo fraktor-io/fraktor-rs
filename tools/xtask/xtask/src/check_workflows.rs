@@ -834,12 +834,12 @@ fn events(name: &str, doc: &Value) -> bool {
   let on = &doc["on"];
   if name == "sonarqube-cloud.yml" {
     let scan = &doc["jobs"]["scan"];
-    if on != &json!({"push":{"branches":["main"]},"schedule":[{"cron":"47 2 * * *"}],"workflow_dispatch":null})
+    if on != &json!({"schedule":[{"cron":"47 2 * * *"}],"workflow_dispatch":null})
       || doc["permissions"] != json!({"contents":"read"})
       || doc.get("env").is_some()
       || doc.get("defaults").is_some()
       || doc["concurrency"]
-        != json!({"group":"${{ github.event_name == 'push' && format('sonarqube-cloud-push-{0}', github.sha) || format('sonarqube-cloud-{0}', github.ref) }}","cancel-in-progress":false})
+        != json!({"group":"${{ format('sonarqube-cloud-{0}', github.ref) }}","cancel-in-progress":false})
       || scan["env"] != json!({"HAS_TOKEN":"${{ secrets.SONAR_TOKEN != '' }}"})
       || !scan.as_object().is_some_and(|job| {
         job.keys().all(|key| matches!(key.as_str(), "runs-on" | "timeout-minutes" | "env" | "steps"))
