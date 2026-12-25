@@ -269,6 +269,15 @@ impl RoutedEndpoint {
     }
   }
 
+  /// Gives what is held to the head that did not start, and stops holding. An
+  /// unstarted head keeps the messages in its mailbox, and a closed one sends
+  /// them to dead letters.
+  pub(crate) fn return_held_to_head(&self) {
+    if ActorError::catch(|| self.started()).is_err() {
+      self.abandon_holding();
+    }
+  }
+
   /// Stops holding messages when the pool could not start, dropping any held
   /// messages outside the lock without calling the resizer.
   pub(crate) fn abandon_holding(&self) {

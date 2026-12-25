@@ -22,30 +22,20 @@
 
 //! Child supervision and delayed pointing for [`SharedTables`].
 
-use alloc::{
-  boxed::Box,
-  format,
-  string::{String, ToString},
-};
+use alloc::{boxed::Box, format, string::ToString};
 use core::any::type_name;
 
-use super::super::{
-  executor_value::SharedTables,
-  guardian::Guardian,
-  routing::{DeferredPool, PoolPlan},
-  ActorCell,
-};
+use super::super::{executor_value::SharedTables, guardian::Guardian, routing::DeferredPool, ActorCell};
+use super::start_failure::StartFailure;
 use crate::kernel::{
   actor::{
     actor_ref::ActorRef,
     actor_system::RejectedExecutionException,
-    supervision::{ErrorCause, FailureKind},
+    supervision::{ActorError, ErrorCause, FailureKind},
   },
   dispatch::{mailbox::Mailbox, Failure},
   execution_host::{catch_unwind, describe_panic_payload},
   message::Envelope,
-  routing::routed_endpoint::RoutedEndpoint,
-  sync::Arc,
 };
 
 impl SharedTables {
@@ -70,9 +60,9 @@ impl SharedTables {
       self.abort_unstarted_child(child);
       return;
     }
-    match catch_unwind(|| self.point_child(child)) {
-      | Ok(Ok(())) => {},
-      | Ok(Err(rejected)) => {
+    match self.point_child(child) {
+      | Ok(()) => {},
+      | Err(StartFailure::Rejected(rejected)) => {
         // The guardian fails with the rejection, and waits only for actors
         // that have started (`dungeon/Children.scala:132-146`,
         // `ActorRefProvider.scala:525-529`).
@@ -86,7 +76,7 @@ impl SharedTables {
         );
         return;
       },
-      | Err(payload) => {
+      | Err(StartFailure::Thrown(payload)) => {
         // The guardian fails with it, and waits only for actors that have started
         // (`dungeon/Children.scala:132-146`).
         self.abort_unstarted_child(child);
@@ -127,9 +117,9 @@ impl SharedTables {
         .publish_error(&parent, &format!("received Supervise from unregistered child {child}, this will not end well"));
       return;
     }
-    match catch_unwind(|| self.point_child(child)) {
-      | Ok(Ok(())) => self.publish_now_supervising(&parent, child),
-      | Ok(Err(rejected)) => {
+    match self.point_child(child) {
+      | Ok(()) => self.publish_now_supervising(&parent, child),
+      | Err(StartFailure::Rejected(rejected)) => {
         let message = rejected.to_string();
         let failure = Failure {
           child: parent,
@@ -145,7 +135,7 @@ impl SharedTables {
         };
         self.handle_invoke_failure(cell, mailbox, failure, &[]);
       },
-      | Err(payload) => self.fail_with_panic(cell, mailbox, payload),
+      | Err(StartFailure::Thrown(payload)) => self.fail_with_panic(cell, mailbox, payload),
     }
   }
 
@@ -157,7 +147,13 @@ impl SharedTables {
     }
   }
 
-  pub(in super::super) fn point_child(&self, child: &ActorRef) -> Result<(), RejectedExecutionException> {
+  /// Starts `child` and routes what a pool held meanwhile, as
+  /// `RepointableActorRef.point` does (`RepointableActorRef.scala:112-133`).
+  pub(in super::super) fn point_child(&self, child: &ActorRef) -> Result<(), StartFailure> {
+    catch_unwind(|| self.point_child_inner(child)).unwrap_or_else(|payload| Err(StartFailure::Thrown(payload)))
+  }
+
+  fn point_child_inner(&self, child: &ActorRef) -> Result<(), StartFailure> {
     let Some(node) = child.actor_node().filter(|node| node.is_active()) else {
       return Ok(());
     };
@@ -182,15 +178,10 @@ impl SharedTables {
       }
       child.clear_routed_routees();
       if !Mailbox::point_and_enqueue_create(mailbox) {
-        return Err(RejectedExecutionException::execution_rejected());
+        return Err(StartFailure::Rejected(RejectedExecutionException::execution_rejected()));
       }
       return Ok(());
     }
-    enum PendingPool {
-      Prepared(Arc<RoutedEndpoint>, String, Box<PoolPlan>),
-      OnSupervise(Arc<RoutedEndpoint>, String, ActorRef),
-    }
-
     let mut pending_pool = None;
     match pool {
       | Some(DeferredPool::Prepared(pool, retry)) => {
@@ -199,13 +190,13 @@ impl SharedTables {
         // `Restart` retries pool initialization once the failed attempt's
         // children have stopped.
         match self.start_pool_routees_holding(child, pool) {
-          | Ok((endpoint, problem)) => pending_pool = Some(PendingPool::Prepared(endpoint, problem, retry)),
+          | Ok((endpoint, _)) => pending_pool = Some(endpoint),
           | Err(error) => {
             Self::hold_creation_failure(mailbox, Some(Box::new(error)));
             child.clear_routed_routees();
             node.replace_deferred_pool(DeferredPool::Retry(retry));
             if !Mailbox::point_and_enqueue_create(mailbox) {
-              return Err(RejectedExecutionException::execution_rejected());
+              return Err(StartFailure::Rejected(RejectedExecutionException::execution_rejected()));
             }
             return Ok(());
           },
@@ -214,7 +205,7 @@ impl SharedTables {
       | Some(DeferredPool::OnSupervise(plan)) => {
         let guardian = plan.guardian.clone();
         match self.start_planned_pool_holding(child, *plan) {
-          | Ok((endpoint, problem)) => pending_pool = Some(PendingPool::OnSupervise(endpoint, problem, guardian)),
+          | Ok((endpoint, _)) => pending_pool = Some(endpoint),
           | Err(error) => {
             self.fail_guardian_for_routees(&guardian, child, error);
             return Ok(());
@@ -226,26 +217,23 @@ impl SharedTables {
       },
       | None => {},
     }
-    let attached = child.open_routing_if_empty_after(|| Mailbox::point_and_enqueue_create(mailbox));
-    if !attached {
-      return Err(RejectedExecutionException::execution_rejected());
+    let attached = catch_unwind(|| child.open_routing_if_empty_after(|| Mailbox::point_and_enqueue_create(mailbox)));
+    if !matches!(attached, Ok(true)) {
+      if let Some(endpoint) = &pending_pool {
+        endpoint.return_held_to_head();
+      }
     }
-    // Only route held messages after the head is scheduled
-    // (`RepointableActorRef.scala:129-131, 224-250`, #2652).
-    match pending_pool {
-      | Some(PendingPool::Prepared(endpoint, problem, retry)) => {
-        if let Err(error) = self.finish_pool_routees_start(child, &endpoint, problem) {
-          Self::hold_creation_failure(mailbox, Some(Box::new(error)));
-          child.clear_routed_routees();
-          node.replace_deferred_pool(DeferredPool::Retry(retry));
-        }
-      },
-      | Some(PendingPool::OnSupervise(endpoint, problem, guardian)) => {
-        if let Err(error) = self.finish_pool_routees_start(child, &endpoint, problem) {
-          self.fail_guardian_for_routees(&guardian, child, error);
-        }
-      },
-      | None => {},
+    if !attached.map_err(StartFailure::Thrown)? {
+      return Err(StartFailure::Rejected(RejectedExecutionException::execution_rejected()));
+    }
+    // Only route held messages after the head is scheduled. When the routing
+    // throws, the head and its routees go on and the parent fails with what was
+    // thrown (`RepointableActorRef.scala:129-131, 224-250`, #2652).
+    if let Some(endpoint) = pending_pool {
+      if let Err(payload) = ActorError::catch(|| endpoint.started()) {
+        endpoint.abandon_holding();
+        return Err(StartFailure::Thrown(payload));
+      }
     }
     Ok(())
   }

@@ -108,7 +108,7 @@ module rejected_actor_start_contract {
     lastErrorCount' = 2,
     attachedRouteeDelivered' = attachedRouteeDelivered,
     refusedPoolRouteesAlive' = refusedPoolRouteesAlive,
-    unregisteredSuperviseError' = unregisteredSuperviseError,
+    unregisteredSuperviseError' = true,
   }
 
   // Resizable pool router whose initial_resize routee dispatcher rejects rolls
@@ -124,7 +124,7 @@ module rejected_actor_start_contract {
     lastErrorCount' = 2,
     attachedRouteeDelivered' = attachedRouteeDelivered,
     refusedPoolRouteesAlive' = refusedPoolRouteesAlive,
-    unregisteredSuperviseError' = unregisteredSuperviseError,
+    unregisteredSuperviseError' = true,
   }
 
   // Parent suspended N = 1 time spawning a child on a rejecting dispatcher
@@ -224,7 +224,7 @@ module rejected_actor_start_contract {
     lastErrorCount' = 2,
     attachedRouteeDelivered' = attachedRouteeDelivered,
     refusedPoolRouteesAlive' = refusedPoolRouteesAlive,
-    unregisteredSuperviseError' = unregisteredSuperviseError,
+    unregisteredSuperviseError' = true,
   }
 
   action mutantSuspendedWrongErrorCount = all {
@@ -309,6 +309,11 @@ module rejected_actor_start_contract {
   val inv_refused_pool_keeps_routees_and_reports_unregistered =
     (lastOutcome == "pool_head_rejected_config_err") implies (refusedPoolRouteesAlive and unregisteredSuperviseError)
 
+  // `initialize` sends `Supervise` before `point` throws, whichever part of the
+  // router was refused (RepointableActorRef.scala:100-101, ActorCell.scala:712-727).
+  val inv_router_reports_unregistered =
+    routerOutcomes.contains(lastOutcome) implies unregisteredSuperviseError
+
   val invariant = all {
     inv_plain_keeps_child,
     inv_router_frees_name,
@@ -317,6 +322,7 @@ module rejected_actor_start_contract {
     inv_unhandled_restarts,
     inv_attached_pool_no_routee_delivery,
     inv_refused_pool_keeps_routees_and_reports_unregistered,
+    inv_router_reports_unregistered,
   }
 
   run rejectedStartLifecycleTest =
