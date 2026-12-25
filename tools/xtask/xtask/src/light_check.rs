@@ -104,9 +104,9 @@ fn tool_steps(package: &Package) -> Vec<Step> {
   if !package.tests.is_empty() {
     let mut args = on_package("test");
     if package.workspace == KERNEL_LOOM_TESTS {
-      args.push("--release".to_owned());
+      args.extend(["--color=never".to_owned(), "--release".to_owned()]);
       args.extend(test_args(&package.tests));
-      args.extend(["--".to_owned(), "--test-threads=1".to_owned()]);
+      args.extend(["--".to_owned(), "--test-threads=1".to_owned(), "--color=never".to_owned()]);
       steps.push(Step {
         env: Some(("RUSTFLAGS", "--cfg loom")),
         require_tests_run: true,
@@ -212,18 +212,26 @@ fn tests_executed(stdout: &[u8]) -> usize {
     .sum()
 }
 
-/// Runs one step and prints its output in one piece, so that the two lanes do not interleave.
-fn run_step(root: &Path, step: &Step, envs: &BTreeMap<&str, OsString>) -> Outcome {
-  let started = Instant::now();
-  let command = Command::new(step.program)
+fn step_command(root: &Path, step: &Step, envs: &BTreeMap<&str, OsString>) -> Command {
+  let mut command = Command::new(step.program);
+  command
     .args(&step.args)
     .envs(envs)
     .envs(step.env)
     .current_dir(root)
     .stdin(Stdio::null())
     .stderr(Stdio::piped())
-    .stdout(Stdio::piped())
-    .output();
+    .stdout(Stdio::piped());
+  if step.require_tests_run {
+    command.env("CARGO_TERM_COLOR", "never");
+  }
+  command
+}
+
+/// Runs one step and prints its output in one piece, so that the two lanes do not interleave.
+fn run_step(root: &Path, step: &Step, envs: &BTreeMap<&str, OsString>) -> Outcome {
+  let started = Instant::now();
+  let command = step_command(root, step, envs).output();
   let seconds = started.elapsed().as_secs_f64();
   let (passed, text) = match command {
     | Ok(output) => {
