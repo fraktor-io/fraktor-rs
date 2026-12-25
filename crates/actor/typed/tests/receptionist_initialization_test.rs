@@ -346,14 +346,11 @@ struct Contest {
 }
 
 impl Contest {
-  fn start(mode: HostMode, name: &str, occupied: bool, panics: bool, deadline: Option<Duration>) -> Self {
+  fn start(mode: HostMode, name: &str, panics: bool, deadline: Option<Duration>) -> Self {
     let setup = deadline.map_or_else(ActorSystemSetup::empty, |deadline| {
       ActorSystemSetup::empty().with_setup(ExtensionCreationTimeout::new(deadline))
     });
     let classic = Arc::new(ClassicSystem::with_setup(name, Arc::new(Boundary::default()), setup));
-    if occupied {
-      classic.to_typed().unwrap().system_actor_of(Behaviors::empty::<()>(), "localReceptionist").unwrap();
-    }
     let (hold, entered, release) = hold(panics);
     let owner = Arc::clone(&classic);
     let leader = spawn(mode, move || {
@@ -382,23 +379,33 @@ impl Contest {
 
 #[test]
 fn waitable_followers_share_the_unprepared_receptionist_past_the_classic_deadline() {
-  for occupied in [false, true] {
-    on_host(HostMode::Waitable, move || {
-      let deadline = dilated(Duration::from_millis(40));
-      let contest = Contest::start(HostMode::Waitable, "receptionist-v4-wait", occupied, false, Some(deadline));
-      receive(contest.follower_waits.as_ref().unwrap(), "the follower waits for the publication");
-      let early = contest.follower.recv_timeout(deadline * 3);
-      assert!(matches!(early, Err(RecvTimeoutError::Timeout)), "the typed follower kept the classic deadline");
-      let path = receptionist_path(&contest.classic);
-      let (leader, follower, later) = contest.finish();
-      assert_eq!(leader, follower);
-      assert_eq!(leader, later);
-      if occupied {
-        let failure = leader.unwrap_err();
-        assert!(failure.contains("ActorCreationError") && failure.contains("localReceptionist"), "{failure}");
-      } else {
-        assert_eq!(leader.unwrap().path(), &path);
-      }
+  on_host(HostMode::Waitable, || {
+    let deadline = dilated(Duration::from_millis(40));
+    let contest = Contest::start(HostMode::Waitable, "receptionist-v4-wait", false, Some(deadline));
+    receive(contest.follower_waits.as_ref().unwrap(), "the follower waits for the publication");
+    let early = contest.follower.recv_timeout(deadline * 3);
+    assert!(matches!(early, Err(RecvTimeoutError::Timeout)), "the typed follower kept the classic deadline");
+    let path = receptionist_path(&contest.classic);
+    let (leader, follower, later) = contest.finish();
+    assert_eq!(leader, follower);
+    assert_eq!(leader, later);
+    assert_eq!(leader.unwrap().path(), &path);
+  });
+}
+
+/// A taken name is refused before the spawn does anything else
+/// (`dungeon/Children.scala:260-318`), and the registry keeps that failure.
+#[test]
+fn every_access_gets_the_failure_of_a_receptionist_whose_name_is_taken() {
+  for mode in HOSTS {
+    on_host(mode, move || {
+      let classic = Arc::new(ClassicSystem::new("receptionist-v4-taken", Arc::new(Boundary::default())));
+      classic.to_typed().unwrap().system_actor_of(Behaviors::empty::<()>(), "localReceptionist").unwrap();
+      let first = access(|| classic.to_typed().unwrap().receptionist()).unwrap_err();
+      assert!(first.contains("ActorCreationError") && first.contains("[localReceptionist] is not unique"), "{first}");
+      let other = Arc::clone(&classic);
+      let elsewhere = spawn(mode, move || access(|| Receptionist::get(&*other).actor_ref().clone()));
+      assert_eq!(receive(&elsewhere, "the access of another thread").unwrap().unwrap_err(), first);
     });
   }
 }
@@ -406,7 +413,7 @@ fn waitable_followers_share_the_unprepared_receptionist_past_the_classic_deadlin
 #[test]
 fn panicking_leader_keeps_its_panic_and_releases_the_waiting_follower() {
   on_host(HostMode::Waitable, || {
-    let contest = Contest::start(HostMode::Waitable, "receptionist-v4-panic", false, true, None);
+    let contest = Contest::start(HostMode::Waitable, "receptionist-v4-panic", true, None);
     receive(contest.follower_waits.as_ref().unwrap(), "the follower waits for the publication");
     let (leader, follower, later) = contest.finish();
     let leader = leader.unwrap_err();
@@ -442,7 +449,7 @@ fn known_reentry_returns_without_waiting_on_itself() {
 #[test]
 fn no_signal_follower_of_an_unprepared_classic_system_gets_the_in_progress_failure() {
   on_host(HostMode::NoSignal, || {
-    let contest = Contest::start(HostMode::NoSignal, "receptionist-v4-nosignal", false, false, None);
+    let contest = Contest::start(HostMode::NoSignal, "receptionist-v4-nosignal", false, None);
     let follower = receive(&contest.follower, "the follower returned while the leader is held").unwrap();
     contest.release.send(()).unwrap();
     let leader = receive(&contest.leader, "the leader returned").unwrap();
