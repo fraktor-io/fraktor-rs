@@ -54,7 +54,7 @@ impl<C: MailboxCell> Mailbox<C> {
       if team.has_ended() {
         return Err(envelopes);
       }
-      let result = self.queue.enqueue_first(envelopes);
+      let result = self.with_late_cleanup(true, || self.queue.enqueue_first(envelopes));
       self.routing.note_enqueue();
       return Self::with_late(result, self.take_late());
     }
@@ -62,7 +62,7 @@ impl<C: MailboxCell> Mailbox<C> {
     if !closes_on_drain && self.status.is_closed() {
       return Err(envelopes);
     }
-    let result = self.queue.enqueue_first(envelopes);
+    let result = self.with_late_cleanup(!closes_on_drain, || self.queue.enqueue_first(envelopes));
     // Noted once the envelopes are on the queue, so that a sender that found
     // the queue empty before does not open the routing of a router's head.
     self.routing.note_enqueue();
@@ -219,7 +219,7 @@ impl<C: MailboxCell> Mailbox<C> {
   /// or not, for the rest of the team, until the system ends.
   fn offer_settled(&self, envelope: ClassifiedEnvelope) -> Offer {
     if let Some(team) = &self.team {
-      return match team.put(envelope) {
+      return match self.with_late_cleanup(true, || team.put(envelope)) {
         | Ok(()) => Self::accepted_unless(self.take_late()),
         | Err(refused) if team.has_ended() => Offer::Closed(refused),
         | Err(refused) => Offer::Full(refused),
@@ -229,7 +229,7 @@ impl<C: MailboxCell> Mailbox<C> {
     if !closes_on_drain && self.status.is_closed() {
       return Offer::Closed(envelope.into_envelope());
     }
-    match self.queue.enqueue_classified(envelope) {
+    match self.with_late_cleanup(!closes_on_drain, || self.queue.enqueue_classified(envelope)) {
       | Ok(()) if closes_on_drain => Offer::Accepted,
       | Ok(()) => Self::accepted_unless(self.take_late()),
       // A drained queue has room, so a sender told that it is full would
@@ -237,6 +237,29 @@ impl<C: MailboxCell> Mailbox<C> {
       | Err(refused) if self.status.is_closed() => Offer::Closed(refused),
       | Err(refused) => Offer::Full(refused),
     }
+  }
+
+  /// Runs `body` with an unwind guard that drains and routes any late-enqueued
+  /// envelopes from a non-closing queue if `body` panics after `close()`
+  /// completed (#2881).
+  fn with_late_cleanup<R>(&self, armed: bool, body: impl FnOnce() -> R) -> R {
+    struct LateEnqueueGuard<'a, C: MailboxCell> {
+      mailbox: &'a Mailbox<C>,
+      armed: bool,
+    }
+
+    impl<C: MailboxCell> Drop for LateEnqueueGuard<'_, C> {
+      fn drop(&mut self) {
+        if self.armed {
+          self.mailbox.route_late_unwound();
+        }
+      }
+    }
+
+    let mut guard = LateEnqueueGuard { mailbox: self, armed };
+    let result = body();
+    guard.armed = false;
+    result
   }
 
   /// The queue took the envelope, unless something came `late`.

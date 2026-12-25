@@ -1283,3 +1283,99 @@ fn late_drained_logger_queue_envelope_flushes_instead_of_dead_letters() {
     "Offer::Closed on closed logger mailbox still routes to dead letters"
   );
 }
+
+/// Proves #2881: when a non-closing custom queue (`closes_on_drain() == false`)
+/// appends an envelope while `close()` completes concurrently and then panics
+/// before returning from `enqueue_classified`, `Mailbox::offer` runs unwind-safe
+/// late-enqueue cleanup so no envelope remains on the already-closed queue.
+#[test]
+fn non_closing_queue_panic_after_close_drains_late_envelope_in_offer() {
+  use std::panic::{catch_unwind, AssertUnwindSafe};
+
+  struct PanickingCustomQueue {
+    inner: Mutex<Vec<Envelope>>,
+    entered: Mutex<mpsc::Sender<()>>,
+    release: Mutex<mpsc::Receiver<()>>,
+  }
+
+  impl MessageQueue for PanickingCustomQueue {
+    fn enqueue_classified(&self, envelope: ClassifiedEnvelope) -> result::Result<(), Envelope> {
+      self.entered.lock().unwrap().send(()).expect("test waits for sender");
+      self.release.lock().unwrap().recv().expect("test releases sender");
+      self.inner.lock().unwrap().push(envelope.into_envelope());
+      panic!("custom queue panicked after appending late envelope");
+    }
+
+    fn dequeue(&self) -> Option<Envelope> {
+      let mut guard = self.inner.lock().unwrap();
+      if guard.is_empty() {
+        None
+      } else {
+        Some(guard.remove(0))
+      }
+    }
+
+    fn has_messages(&self) -> bool {
+      !self.inner.lock().unwrap().is_empty()
+    }
+
+    fn number_of_messages(&self) -> usize {
+      self.inner.lock().unwrap().len()
+    }
+
+    fn drain(&self) -> Vec<Envelope> {
+      self.inner.lock().unwrap().drain(..).collect()
+    }
+
+    fn closes_on_drain(&self) -> bool {
+      false
+    }
+  }
+
+  let (entered_tx, entered) = mpsc::channel();
+  let (release, release_rx) = mpsc::channel();
+  let queue = Arc::new(PanickingCustomQueue {
+    inner: Mutex::new(Vec::new()),
+    entered: Mutex::new(entered_tx),
+    release: Mutex::new(release_rx),
+  });
+  assert!(!queue.closes_on_drain(), "custom queue does not close on drain");
+
+  let routed: Arc<Mutex<Vec<u32>>> = Arc::new(Mutex::new(Vec::new()));
+  let routed_recorder = Arc::clone(&routed);
+  let refused_route: Arc<dyn Fn(Envelope) + Send + Sync> = Arc::new(move |env: Envelope| {
+    if let Some(value) = env.message().downcast_ref::<u32>() {
+      routed_recorder.lock().unwrap().push(*value);
+    }
+  });
+
+  let mailbox = Arc::new(Mailbox::<Keeper>::for_actor(
+    Arc::clone(&queue) as Arc<dyn MessageQueue>,
+    RunLimits::new(Throughput::new(1)),
+    Weak::new(),
+    refused_route,
+  ));
+  let root = RootActorPath::new(Address::new("fraktor", "late-unwind-test"));
+  let recipient = next_actor_ref(ActorPath::from_root(root), Arc::new(NoOpBoundary));
+
+  let held_mailbox = Arc::clone(&mailbox);
+  let held_recipient = recipient;
+  let held_sender = thread::spawn(move || {
+    let env = held_mailbox
+      .addressed(Envelope::without_recipient(Message::new(42_u32), held_recipient.no_sender()), &held_recipient);
+    catch_unwind(AssertUnwindSafe(|| {
+      drop(held_mailbox.offer(env));
+    }))
+  });
+
+  entered.recv_timeout(dilated(Duration::from_secs(5))).expect("sender entered custom queue");
+
+  let drained = mailbox.close();
+  assert!(drained.messages.is_empty(), "close() completed before late append");
+
+  release.send(()).expect("release sender to append and panic");
+  let outcome = held_sender.join().expect("sender thread joined");
+  assert!(outcome.is_err(), "panic from enqueue_classified must still propagate");
+  assert!(!queue.has_messages(), "late-enqueued envelope must be drained on unwind");
+  assert_eq!(*routed.lock().unwrap(), [42_u32], "drained late envelope must be routed to dead letters");
+}
