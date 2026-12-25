@@ -491,24 +491,22 @@ fn system_end_waits_matches_quint_spec() {
     "hookWaitsAndReturnsTest",
     "endsBeforeSignalReadyTest",
   ] {
-    if let Err(error) = {
-      if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
-        ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &(directed(run)), Replay::default())
-      } else {
-        run_test(Replay::default(), directed(run))
-      }
-    } {
+    let replay_result = if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+      ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &(directed(run)), Replay::default())
+    } else {
+      run_test(Replay::default(), directed(run))
+    };
+    if let Err(error) = replay_result {
       panic!("{run}: {error:#}");
     }
   }
   let steps = Rc::<RefCell<BTreeSet<String>>>::default();
-  if let Err(error) = {
-    if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
-      ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &(random(200, 30)), Replay::recording(Rc::clone(&steps)))
-    } else {
-      run_test(Replay::recording(Rc::clone(&steps)), random(200, 30))
-    }
-  } {
+  let replay_result = if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+    ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &(random(200, 30)), Replay::recording(Rc::clone(&steps)))
+  } else {
+    run_test(Replay::recording(Rc::clone(&steps)), random(200, 30))
+  };
+  if let Err(error) = replay_result {
     panic!("{error:#}");
   }
   assert_eq!(*steps.borrow(), STEPS.map(String::from).into(), "the random traces take every step of the model");

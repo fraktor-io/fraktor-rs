@@ -254,13 +254,12 @@ fn fsm_logging_matches_quint_spec() {
     "depthZeroRecordsNothingTest",
   ] {
     let config = named_mbt_config(SPEC, run, SEED);
-    if let Err(error) = {
-      if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
-        ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &config, LoggingDriver::default())
-      } else {
-        run_test(LoggingDriver::default(), config)
-      }
-    } {
+    let replay_result = if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+      ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &config, LoggingDriver::default())
+    } else {
+      run_test(LoggingDriver::default(), config)
+    };
+    if let Err(error) = replay_result {
       panic!("{run}: {error:#}");
     }
   }

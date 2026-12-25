@@ -349,7 +349,15 @@ fn rust_rejects_frequency_sketch_model_mutants() {
   assert_all_rejected(BROKEN_COUNTER_MODELS.iter().map(|&(bug, _, differs)| {
     let entry = ModelEntry::new("frequency_sketch", "narrow", &narrow_params(bug), None);
     rejected_as_named(bug, NarrowDriver::default(), None, differs, |observed| {
-      replay_mbt("frequency_sketch_model_broken_model", entry.spec(), Some("narrow"), "0x2a01", 40, 25, observed)
+      replay_mbt(
+        &format!("frequency_sketch_model_broken_model_{bug}"),
+        entry.spec(),
+        Some("narrow"),
+        "0x2a01",
+        40,
+        25,
+        observed,
+      )
     })
   }));
 }

@@ -310,7 +310,7 @@ fn fsm_timing_replays_timer_boundaries() {
     "stateDeadlineCheckedAfterTransition",
     "infiniteTimeoutSkipsDelayCheck",
   ] {
-    if let Err(error) = replay_mbt(SPEC, &[], Traces::Run { main: RUNS, run }, Replay::default()) {
+    if let Err(error) = replay_mbt(SPEC, Traces::Run { main: RUNS, run }, Replay::default()) {
       panic!("{run}: {error:#}");
     }
   }

@@ -270,13 +270,12 @@ fn run_config(run: &str) -> TestRunner<TestConfig> {
 fn watch_with_termination_message_stashes_and_unstashes_mbt() {
   let mut failures = Vec::new();
   for run in RUNS {
-    if let Err(error) = {
-      if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
-        ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &(run_config(run)), WatchWithStashDriver::default())
-      } else {
-        run_test(WatchWithStashDriver::default(), run_config(run))
-      }
-    } {
+    let replay_result = if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+      ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &(run_config(run)), WatchWithStashDriver::default())
+    } else {
+      run_test(WatchWithStashDriver::default(), run_config(run))
+    };
+    if let Err(error) = replay_result {
       failures.push(format!("{run}: {error:#}"));
     }
   }

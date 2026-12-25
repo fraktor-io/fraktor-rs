@@ -600,13 +600,12 @@ fn an_awaited_ask_follows_each_run_of_its_model_mbt() {
         seed: SEED.to_string(),
       },
     };
-    if let Err(error) = {
-      if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
-        ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &config, AwaitDriver::default())
-      } else {
-        run_test(AwaitDriver::default(), config)
-      }
-    } {
+    let replay_result = if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+      ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &config, AwaitDriver::default())
+    } else {
+      run_test(AwaitDriver::default(), config)
+    };
+    if let Err(error) = replay_result {
       failures.push(format!("{run}: {error:#}"));
     }
   }

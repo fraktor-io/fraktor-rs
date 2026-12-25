@@ -170,12 +170,10 @@ const ACTIONS: [&str; 6] = ["init", "sendMessage", "handlerReturns", "turnBegins
 
 fn replay(stage: SharedThread, walks: Walks) -> Outcome {
   let log = SharedLog::default();
-  let replayed = {
-    if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
-      ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &(walks.config()), Replay::new(stage, &log))
-    } else {
-      run_test(Replay::new(stage, &log), walks.config())
-    }
+  let replayed = if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+    ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &(walks.config()), Replay::new(stage, &log))
+  } else {
+    run_test(Replay::new(stage, &log), walks.config())
   };
   Outcome::new(walks, replayed, &log)
 }

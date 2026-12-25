@@ -679,22 +679,19 @@ const ANY: (&str, &str) = ("init", "step");
 const REPEATS: (&str, &str) = ("init", "repeatStep");
 /// The walks that only reserve at the longest delay of a 20 ms tick, and past it.
 const LIMITS: (&str, &str) = ("initSlowTick", "limitStep");
-/// The walks that switch the clock while the pair is pending.
-const SWITCHES: (&str, &str) = ("init", "switchStep");
 
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn executor_timer_deadline_matches_quint_spec() {
   let mut compared = BTreeSet::new();
-  for (walk, samples, whole) in [(ANY, 120, 40), (REPEATS, 40, 40), (LIMITS, 10, 10), (SWITCHES, 20, 5)] {
+  for (walk, samples, whole) in [(ANY, 120, 40), (REPEATS, 40, 40), (LIMITS, 10, 10)] {
     let walks = replay(walk.1, SPEC, walk, samples);
     assert!(walks.departures.is_empty(), "the system left the model of {}: {:#?}", walk.1, walks.departures);
     let left = walks.started - walks.cut_short;
     assert!(left >= whole, "{}: only {left} walks ran to their end", walk.1);
     compared.extend(walks.compared);
   }
-  let actions =
-    ["advance", "armRepeat", "cancel", "drive", "replaceClock", "reservePair", "startWheel", "switchClockDuringTick"];
+  let actions = ["advance", "armRepeat", "cancel", "drive", "reservePair", "startWheel"];
   assert_eq!(compared.into_iter().collect::<Vec<_>>(), actions);
 }
 

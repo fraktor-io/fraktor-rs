@@ -311,13 +311,12 @@ fn after_and_timeout_follow_each_run_of_their_model() {
         seed: SEED.to_string(),
       },
     };
-    if let Err(error) = {
-      if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
-        ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &config, RaceDriver::default())
-      } else {
-        run_test(RaceDriver::default(), config)
-      }
-    } {
+    let replay_result = if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+      ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &config, RaceDriver::default())
+    } else {
+      run_test(RaceDriver::default(), config)
+    };
+    if let Err(error) = replay_result {
       failures.push(format!("{run}: {error:#}"));
     }
   }

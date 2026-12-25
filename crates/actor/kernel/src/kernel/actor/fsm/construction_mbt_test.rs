@@ -475,17 +475,16 @@ fn fsm_construction_matches_quint_spec() {
     "secondInitializeArmsAnotherTimeoutTest",
     "endedStateIsEnteredSilentlyTest",
   ] {
-    if let Err(error) = {
-      if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
-        ItfRunner::replay_config(
-          env!("CARGO_MANIFEST_DIR"),
-          &(named_mbt_config(SPEC, run, SEED)),
-          ConstructionDriver::default(),
-        )
-      } else {
-        run_test(ConstructionDriver::default(), named_mbt_config(SPEC, run, SEED))
-      }
-    } {
+    let replay_result = if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+      ItfRunner::replay_config(
+        env!("CARGO_MANIFEST_DIR"),
+        &(named_mbt_config(SPEC, run, SEED)),
+        ConstructionDriver::default(),
+      )
+    } else {
+      run_test(ConstructionDriver::default(), named_mbt_config(SPEC, run, SEED))
+    };
+    if let Err(error) = replay_result {
       panic!("{run}: {error:#}");
     }
   }
@@ -624,13 +623,12 @@ impl State<FailedInitializeTimersDriver> for TimersLeft {
 fn fsm_failed_initialize_timers_matches_quint_spec() {
   for run in ["timersAfterAFailedInitializeStandTest", "stopAfterAFailedInitializeKeepsLaterTimersTest"] {
     let config = named_mbt_config(FAILED_INITIALIZE_TIMERS, run, SEED);
-    if let Err(error) = {
-      if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
-        ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &config, FailedInitializeTimersDriver::default())
-      } else {
-        run_test(FailedInitializeTimersDriver::default(), config)
-      }
-    } {
+    let replay_result = if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+      ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &config, FailedInitializeTimersDriver::default())
+    } else {
+      run_test(FailedInitializeTimersDriver::default(), config)
+    };
+    if let Err(error) = replay_result {
       panic!("{run}: {error:#}");
     }
   }

@@ -209,13 +209,12 @@ fn boundary_turn_matches_quint_spec() {
     "fixedASecondThreadWaitsForTheEnvelopeOfTheFirstTest",
     "fixedAnEmptyBoundaryPassesTheTurnOnTest",
   ] {
-    if let Err(error) = {
-      if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
-        ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &(named_run(run)), BoundaryTurnDriver::default())
-      } else {
-        run_test(BoundaryTurnDriver::default(), named_run(run))
-      }
-    } {
+    let replay_result = if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+      ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &(named_run(run)), BoundaryTurnDriver::default())
+    } else {
+      run_test(BoundaryTurnDriver::default(), named_run(run))
+    };
+    if let Err(error) = replay_result {
       panic!("{run}: {error:#}");
     }
   }

@@ -484,13 +484,12 @@ fn embassy_host_signal_matches_quint_spec() {
       seed: resolve_seed(SEED),
     },
   };
-  if let Err(err) = {
-    if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
-      ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &config, EmbassySignalDriver::default())
-    } else {
-      run_test(EmbassySignalDriver::default(), config)
-    }
-  } {
+  let replay_result = if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+    ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &config, EmbassySignalDriver::default())
+  } else {
+    run_test(EmbassySignalDriver::default(), config)
+  };
+  if let Err(err) = replay_result {
     panic!("embassy_host_signal replay failed: {err:#}");
   }
 }
@@ -669,13 +668,12 @@ fn embassy_host_signal_rejects_each_mutant() {
         seed: String::from(SEED),
       },
     };
-    if let Err(error) = {
-      if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
-        ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &config, driver)
-      } else {
-        run_test(driver, config)
-      }
-    } {
+    let replay_result = if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+      ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &config, driver)
+    } else {
+      run_test(driver, config)
+    };
+    if let Err(error) = replay_result {
       panic!("mutant `{}` stopped the replay: {error:#}", mutant.name);
     }
     assert_every_divergence(mutant, &watch.take().found);

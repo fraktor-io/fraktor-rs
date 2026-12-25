@@ -485,13 +485,12 @@ fn bounded_stash_matches_quint_spec() {
     "doubleStashRejectedTest",
     "preRestartUnstashesAllTest",
   ] {
-    if let Err(error) = {
-      if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
-        ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &(named_run(run)), BoundedStashDriver::default())
-      } else {
-        run_test(BoundedStashDriver::default(), named_run(run))
-      }
-    } {
+    let replay_result = if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+      ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &(named_run(run)), BoundedStashDriver::default())
+    } else {
+      run_test(BoundedStashDriver::default(), named_run(run))
+    };
+    if let Err(error) = replay_result {
       panic!("{run}: {error:#}");
     }
   }

@@ -43,7 +43,7 @@ use serde::Deserialize;
 
 use super::traced_system_test::{ManualClock, TracedSystem};
 use crate::test_fsm_ref::TestFsmRef;
-use crate::tests::{assert_rejected_at, replay_mbt, Traces};
+use crate::tests::{assert_rejected_at, replay_mbt, replay_mutant_mbt, Traces};
 
 const SPEC: &str = "../bundle/specs/interface/fsm_timer_cadence_contract.qnt";
 const WALKS: Traces<'static> =
@@ -222,7 +222,7 @@ impl State<Replay> for Seen {
 fn fsm_timer_cadence_replays_random_walks() {
   let replay = Replay::default();
   let played = Rc::clone(&replay.played);
-  if let Err(error) = replay_mbt(SPEC, &[], WALKS, replay) {
+  if let Err(error) = replay_mbt(SPEC, WALKS, replay) {
     panic!("{error:#}");
   }
   let steps =
@@ -247,7 +247,7 @@ fn fsm_timer_cadence_rejects_each_mutant() {
   for (bug, differs) in mutants {
     let broken = format!("Bug = \"{bug}\"");
     assert_rejected_at(bug, Replay::default(), &["fireTimer", "fireTimerLate"], differs, |driver| {
-      replay_mbt(SPEC, &[("Bug = \"Fixed\"", &broken)], WALKS, driver)
+      replay_mutant_mbt(bug, SPEC, &[("Bug = \"Fixed\"", &broken)], WALKS, driver)
     });
   }
 }

@@ -631,12 +631,10 @@ fn replay(host: Host, init: &str) -> Walks {
       seed: SEED.to_owned(),
     },
   };
-  let outcome = {
-    if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
-      ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &config, recorder)
-    } else {
-      run_test(recorder, config)
-    }
+  let outcome = if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+    ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &config, recorder)
+  } else {
+    run_test(recorder, config)
   };
   walks.finish(outcome)
 }

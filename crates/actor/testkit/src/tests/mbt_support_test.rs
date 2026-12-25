@@ -75,9 +75,8 @@ pub(crate) enum Traces<'a> {
   Run { main: &'a str, run: &'a str },
 }
 
-/// Replays `traces` of `spec` against `driver`. With `edits`, the traces are
-/// those of a broken version, a [`Mutant`] of the spec.
-pub(crate) fn replay_mbt<D>(spec: &str, edits: &[(&str, &str)], traces: Traces<'_>, driver: D) -> Result
+/// Replays `traces` of `spec` against `driver`.
+pub(crate) fn replay_mbt<D>(spec: &str, traces: Traces<'_>, driver: D) -> Result
 where
   D: Driver + ReplayDriver<State = <D as Driver>::State>,
 {
@@ -85,9 +84,39 @@ where
     | Traces::Walks { main, step, .. } => (main, step),
     | Traces::Run { main, run } => (main, run),
   };
-  let mutant = (!edits.is_empty()).then(|| Mutant::with_edits(name, spec, edits));
-  let spec = String::from(mutant.as_ref().map_or(spec, Mutant::spec));
-  let (test_name, main) = (format!("{main}::{name}"), Some(String::from(main)));
+  replay_mbt_with_test_name(format!("{main}::{name}"), String::from(spec), traces, driver)
+}
+
+/// Replays `traces` of a mutated copy of `spec` against `driver`.
+///
+/// The explicit `mutant_name` becomes part of `test_name` so every mutant has
+/// its own deterministic ITF cache entry key.
+pub(crate) fn replay_mutant_mbt<D>(
+  mutant_name: &str,
+  spec: &str,
+  edits: &[(&str, &str)],
+  traces: Traces<'_>,
+  driver: D,
+) -> Result
+where
+  D: Driver + ReplayDriver<State = <D as Driver>::State>,
+{
+  assert!(!edits.is_empty(), "{mutant_name}: replay_mutant_mbt requires at least one spec edit");
+  let (main, name) = match traces {
+    | Traces::Walks { main, step, .. } => (main, step),
+    | Traces::Run { main, run } => (main, run),
+  };
+  let mutant = Mutant::with_edits(mutant_name, spec, edits);
+  replay_mbt_with_test_name(format!("{main}::{name}::{mutant_name}"), String::from(mutant.spec()), traces, driver)
+}
+
+fn replay_mbt_with_test_name<D>(test_name: String, spec: String, traces: Traces<'_>, driver: D) -> Result
+where
+  D: Driver + ReplayDriver<State = <D as Driver>::State>,
+{
+  let main = Some(String::from(match traces {
+    | Traces::Walks { main, .. } | Traces::Run { main, .. } => main,
+  }));
   let cache_mode = ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache;
   match traces {
     | Traces::Walks { step, seed, samples, steps, .. } => {
