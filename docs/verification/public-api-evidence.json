@@ -5925,6 +5925,15 @@
     ],
     "scope": "What a hosted island shows from outside: the two-tier event limit of a shell, sub-fused shells that start newest first in the hosting actor (in postStop when their root ended at the start), and the batches that an asynchronous boundary flushes."
   },
+  "stream-snapshot-collection": {
+    "mbt": [
+      "stream-snapshot-collection-contract"
+    ],
+    "quint": [
+      "crates/stream/kernel/specs/interface/stream_snapshot_collection_contract.qnt#invariant"
+    ],
+    "scope": "What a question for the snapshots of the running streams answers: the state that each stream has when it is asked, without the collectors of other questions and without streams that stopped before they answered, and a failure when a child does not answer in time."
+  },
   "stream-shell-event-budget": {
     "lean": [
       "tools/lean/product/StreamWave2/Proofs.lean#shell_event_limit_always_positive",

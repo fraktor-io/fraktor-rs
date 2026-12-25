@@ -1,0 +1,18 @@
+category: Temporary
+topic: Streams of the linear DSL that no stream actor runs are missing from the snapshots
+pekko_source: >-
+  stream/src/main/scala/org/apache/pekko/stream/impl/PhasedFusingActorMaterializer.scala:475-596,845-875,
+  stream/src/main/scala/org/apache/pekko/stream/snapshot/MaterializerState.scala:43-72
+current_behavior: >-
+  Pekko materializes every graph into islands that ActorGraphInterpreter actors run, so
+  MaterializerState.streamSnapshots shows every running stream. In fraktor, a Source of the linear DSL
+  is a publisher, and only a stage that Source::via_stage attaches under a StreamSupervisor runs in an
+  actor. MaterializerState::stream_snapshots asks the stream actors, so it shows the streams of
+  StreamMaterializer::materialize_graph and those stages. It does not show the other sources of the
+  linear DSL, the fan-out publishers, or anything that runs without a supervisor. A materializer
+  without a supervisor returns an error.
+issue: '#2789'
+resolution_plan: >-
+  Materialize Source, Flow, Sink and RunnableGraph through the island pipeline of ClosedGraph, delete
+  StageBridgeState, and delete this entry.
+status: open

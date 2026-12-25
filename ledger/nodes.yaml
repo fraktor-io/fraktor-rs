@@ -35803,7 +35803,7 @@ nodes:
   status: red
   triage:
     kind: pending
-    reason: "Stage 3B (#1888) で代表ケース 2 件を materializer_state_spec.rs へ移植・緑化済み（残余ケース/GAP 追跡中）。"
+    reason: "3 of 5 cases run on live stream actors (L31-46, L48-60, L77-96, #2789). L98-140 is ported without groupBy and without completing the source, so it is not counted. L62-75 needs a TLS actor."
   needs:
     testkit: ['extends-pekko-spec', 'pekko-spec', 'await-assert', 'stream-testkit']
     premise_flags: ['thread-sleep']
@@ -35812,12 +35812,19 @@ nodes:
     coverage: approx
   cases:
     total: 5
-    ported: 2
-    passing: 2
+    ported: 3
+    passing: 3
     excluded: []
   rust:
-    crate: fraktor-stream-testkit
-    test_file: crates/stream/testkit/tests/materializer_state_spec.rs
+    crate: fraktor-stream
+    test_file: crates/stream/bundle/tests/materializer_state_spec.rs
+    tests_not_counted:
+    - test: snapshot_a_more_complicated_graph
+      kind: deferred
+      reason: "#2789: MaterializerStateSpec.scala:98-140 also has groupBy with mergeSubstreams and completes the source between two snapshots; this test has neither."
+    - test: a_materializer_without_a_supervisor_is_not_supported
+      kind: auxiliary
+      reason: "MaterializerState.scala:47,58 refuse other materializers; no original case covers it (#2789)."
   goal: null
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/MaybeSourceSpec.scala
   name: stream-tests:MaybeSourceSpec
