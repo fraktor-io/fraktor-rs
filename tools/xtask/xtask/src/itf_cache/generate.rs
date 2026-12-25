@@ -111,12 +111,24 @@ fn resolve_targets(
   Ok(selected.into_iter().collect())
 }
 
-fn absolutize_if_path(raw: &str) -> String {
+fn absolutize_if_path(repo_root: &Path, raw: &str) -> String {
   let path = Path::new(raw);
   if path.is_absolute() || path.components().count() <= 1 {
     return raw.to_owned();
   }
-  absolutize_executable_path(path).to_string_lossy().into_owned()
+  // Preserve `--root`-relative resolution first (matching `current_dir(repo_root)`), and fall back
+  // to the caller's working directory when the relative path only exists under `cwd`.
+  let under_root = repo_root.join(path);
+  if under_root.is_file() {
+    return absolutize_executable_path(&under_root).to_string_lossy().into_owned();
+  }
+  if let Ok(cwd) = env::current_dir() {
+    let under_cwd = cwd.join(path);
+    if under_cwd.is_file() {
+      return under_cwd.to_string_lossy().into_owned();
+    }
+  }
+  raw.to_owned()
 }
 
 fn absolutize_executable_path(path: &Path) -> PathBuf {
@@ -135,11 +147,11 @@ fn absolutize_executable_path(path: &Path) -> PathBuf {
 
 fn resolve_quint_binary(repo_root: &Path, explicit: Option<&str>) -> String {
   if let Some(bin) = explicit {
-    return absolutize_if_path(bin);
+    return absolutize_if_path(repo_root, bin);
   }
   if let Ok(env_bin) = env::var("QUINT_BIN") {
     if !env_bin.trim().is_empty() {
-      return absolutize_if_path(&env_bin);
+      return absolutize_if_path(repo_root, &env_bin);
     }
   }
   let bin_name = if cfg!(windows) { "quint.cmd" } else { "quint" };
