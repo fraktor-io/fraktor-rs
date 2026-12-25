@@ -14,7 +14,9 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Replays `specs/impl/dispatcher_direct_run_impl.qnt` on a real [`Executor`]
+//! Replays `specs/impl/dispatcher_direct_run_impl.qnt`,
+//! `specs/impl/dispatcher_direct_run_refusal_impl.qnt`, and
+//! `specs/impl/dispatcher_direct_run_turn_impl.qnt` on a real [`Executor`]
 //! whose pool hands every mailbox to the replay (#105, #1564, #2446, #2480).
 //!
 //! Each context of the model is a thread. It makes one call at a time and
@@ -67,6 +69,10 @@ use std::thread_local;
 
 const SPEC: &str = "../../crates/actor/kernel/specs/impl/dispatcher_direct_run_impl.qnt";
 const MAIN: &str = "dispatcher_direct_run_replay";
+const REFUSAL_SPEC: &str = "../../crates/actor/kernel/specs/impl/dispatcher_direct_run_refusal_impl.qnt";
+const REFUSAL_MAIN: &str = "dispatcher_direct_run_refusal_replay";
+const TURN_SPEC: &str = "../../crates/actor/kernel/specs/impl/dispatcher_direct_run_turn_impl.qnt";
+const TURN_MAIN: &str = "dispatcher_direct_run_turn_replay";
 const SEED: &str = "0x105";
 const CONTEXTS: [i64; 5] = [1, 2, 3, 11, 12];
 const MAILBOXES: [&str; 2] = ["a", "b"];
@@ -525,12 +531,12 @@ impl State<Replay> for Observed {
   }
 }
 
-fn directed(run: &str) -> TestRunner<TestConfig> {
+fn directed_of(spec: &str, main: &str, run: &str) -> TestRunner<TestConfig> {
   TestRunner {
     test_name: run.into(),
     gen_config: TestConfig {
-      spec: SPEC.into(),
-      main: Some(MAIN.into()),
+      spec: spec.into(),
+      main: Some(main.into()),
       test: run.into(),
       max_samples: Some(1),
       seed: SEED.into(),
@@ -538,12 +544,16 @@ fn directed(run: &str) -> TestRunner<TestConfig> {
   }
 }
 
-fn random(step: &str, max_samples: usize, max_steps: usize) -> TestRunner<RunConfig> {
+fn directed(run: &str) -> TestRunner<TestConfig> {
+  directed_of(SPEC, MAIN, run)
+}
+
+fn random_of(spec: &str, main: &str, step: &str, max_samples: usize, max_steps: usize) -> TestRunner<RunConfig> {
   TestRunner {
     test_name: step.into(),
     gen_config: RunConfig {
-      spec: SPEC.into(),
-      main: Some(MAIN.into()),
+      spec: spec.into(),
+      main: Some(main.into()),
       init: Some("replayInit".into()),
       step: Some(step.into()),
       max_samples: Some(max_samples),
@@ -551,6 +561,10 @@ fn random(step: &str, max_samples: usize, max_steps: usize) -> TestRunner<RunCon
       seed: resolve_seed(SEED),
     },
   }
+}
+
+fn random(step: &str, max_samples: usize, max_steps: usize) -> TestRunner<RunConfig> {
+  random_of(SPEC, MAIN, step, max_samples, max_steps)
 }
 
 const STEPS: [&str; 13] = [
@@ -625,5 +639,69 @@ const CONTROLS: [(&str, &str, Differs); 10] = [
 fn direct_run_rejects_each_broken_protocol() {
   assert_all_rejected(CONTROLS.map(|(run, step, differs)| {
     rejected_as_named(run, Replay::default(), Some(step), differs, |replay| run_test(replay, directed(run)))
+  }));
+}
+
+#[test]
+#[ignore = "requires quint CLI on PATH; run via quint job"]
+fn direct_run_refusal_matches_quint_spec() {
+  for run in ["refusedAfterCloseTest", "refusedTwiceTest", "closedLateTest", "closedBoxTest"] {
+    if let Err(error) = run_test(Replay::default(), directed_of(REFUSAL_SPEC, REFUSAL_MAIN, run)) {
+      panic!("{run}: {error:#}");
+    }
+  }
+  if let Err(error) = run_test(Replay::default(), random_of(REFUSAL_SPEC, REFUSAL_MAIN, "replayStep", 50, 40)) {
+    panic!("replayStep: {error:#}");
+  }
+}
+
+const REFUSAL_CONTROLS: [(&str, &str, Differs); 6] = [
+  ("refusedStaysScheduledTest", "RefuseAgain", |model, real| {
+    model.0.mailboxes["a"].scheduled == Some(true) && real.0.mailboxes["a"].scheduled == Some(false)
+  }),
+  ("refusedKeepsNumberTest", "RefuseAgain", |model, real| waiting(model) == 1 && waiting(real) == 0),
+  ("refusedLeavesTest", "RefuseAgain", |model, real| waiting(model) == 1 && waiting(real) == 0),
+  ("noRecheckTest", "Submit", |model, real| waiting(model) == 1 && waiting(real) == 0),
+  ("closeKeepsNumberTest", "Close", |model, real| waiting(model) == 1 && waiting(real) == 0),
+  ("closeKeepsShareTest", "Close", |model, real| shares(model) == 1 && shares(real) == 0),
+];
+
+#[test]
+#[ignore = "requires quint CLI on PATH; run via quint job"]
+fn direct_run_refusal_rejects_each_broken_protocol() {
+  assert_all_rejected(REFUSAL_CONTROLS.map(|(run, step, differs)| {
+    rejected_as_named(run, Replay::default(), Some(step), differs, |replay| {
+      run_test(replay, directed_of(REFUSAL_SPEC, REFUSAL_MAIN, run))
+    })
+  }));
+}
+
+#[test]
+#[ignore = "requires quint CLI on PATH; run via quint job"]
+fn direct_run_turn_matches_quint_spec() {
+  for run in ["stopsInSecondRunTest", "secondMessageTest", "shutWithABoxTest"] {
+    if let Err(error) = run_test(Replay::default(), directed_of(TURN_SPEC, TURN_MAIN, run)) {
+      panic!("{run}: {error:#}");
+    }
+  }
+  if let Err(error) = run_test(Replay::default(), random_of(TURN_SPEC, TURN_MAIN, "replayStep", 50, 40)) {
+    panic!("replayStep: {error:#}");
+  }
+}
+
+const TURN_CONTROLS: [(&str, &str, Differs); 2] = [
+  ("boxRunsNothingTest", "RunBox", |model, real| waiting(model) == 1 && waiting(real) == 0),
+  ("noLookAgainTest", "Finish", |model, real| {
+    *place(model, 11) == Place::Idle && matches!(place(real, 11), Place::InExecute { again: false, .. })
+  }),
+];
+
+#[test]
+#[ignore = "requires quint CLI on PATH; run via quint job"]
+fn direct_run_turn_rejects_each_broken_protocol() {
+  assert_all_rejected(TURN_CONTROLS.map(|(run, step, differs)| {
+    rejected_as_named(run, Replay::default(), Some(step), differs, |replay| {
+      run_test(replay, directed_of(TURN_SPEC, TURN_MAIN, run))
+    })
   }));
 }
