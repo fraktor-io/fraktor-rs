@@ -28,6 +28,7 @@ mod support {
 
 use std::{
   alloc::{GlobalAlloc, Layout, System},
+  borrow::Cow,
   cell::Cell,
 };
 
@@ -96,12 +97,12 @@ struct FailsOnBad;
 impl RemoteSerializerPort<Text> for FailsOnBad {
   type Error = ();
 
-  fn identifier(&self, _: &Text) -> u32 {
-    99
+  fn identifier(&self, _: &Text) -> Result<u32, Self::Error> {
+    Ok(99)
   }
 
-  fn manifest<'a>(&'a self, _: &'a Text) -> &'a str {
-    "t"
+  fn manifest<'a>(&'a self, _: &'a Text) -> Result<Cow<'a, str>, Self::Error> {
+    Ok(Cow::Borrowed("t"))
   }
 
   fn serialize(&self, message: &Text, write: &mut dyn FnMut(&[u8])) -> Result<(), ()> {

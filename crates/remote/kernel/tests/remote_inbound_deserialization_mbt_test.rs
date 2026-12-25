@@ -18,6 +18,7 @@
 //! origin is checked, and delivered only after (#446, #1471). Ids are resolved on the ordinary stream
 //! only.
 
+use std::borrow::Cow;
 use std::{cell::RefCell, collections::BTreeSet, mem::take, path::Path, rc::Rc};
 
 use fraktor_actor_kernel_domain::actor::Address;
@@ -63,12 +64,12 @@ struct RecordingSerializer(Rc<RefCell<Vec<DecodeCall>>>);
 impl RemoteSerializerPort<String> for RecordingSerializer {
   type Error = ();
 
-  fn identifier(&self, _: &String) -> u32 {
-    99
+  fn identifier(&self, _: &String) -> Result<u32, Self::Error> {
+    Ok(99)
   }
 
-  fn manifest<'a>(&'a self, _: &'a String) -> &'a str {
-    "s"
+  fn manifest<'a>(&'a self, _: &'a String) -> Result<Cow<'a, str>, Self::Error> {
+    Ok(Cow::Borrowed("s"))
   }
 
   fn serialize(&self, _: &String, _: &mut dyn FnMut(&[u8])) -> Result<(), ()> {

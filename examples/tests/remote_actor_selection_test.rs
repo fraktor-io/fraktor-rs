@@ -5,6 +5,7 @@
 //! `ActorIdentity` resolution.
 
 use std::{
+  borrow::Cow,
   collections::BTreeSet,
   str,
   sync::{mpsc, Arc, Mutex},
@@ -122,16 +123,16 @@ struct TestSelectionSerializer;
 impl RemoteSerializerPort<TestWire> for TestSelectionSerializer {
   type Error = ();
 
-  fn identifier(&self, _message: &TestWire) -> u32 {
-    SELECTION_SERIALIZER_ID
+  fn identifier(&self, _message: &TestWire) -> Result<u32, Self::Error> {
+    Ok(SELECTION_SERIALIZER_ID)
   }
 
-  fn manifest<'a>(&'a self, message: &'a TestWire) -> &'a str {
-    match message {
+  fn manifest<'a>(&'a self, message: &'a TestWire) -> Result<Cow<'a, str>, Self::Error> {
+    Ok(Cow::Borrowed(match message {
       | TestWire::OutboundSelection(_) | TestWire::InboundSelection(_) => "selection-envelope",
       | TestWire::Identity { .. } => "actor-identity",
       | TestWire::Reply { .. } => "selection-reply",
-    }
+    }))
   }
 
   fn serialize(&self, message: &TestWire, write: &mut dyn FnMut(&[u8])) -> Result<(), ()> {

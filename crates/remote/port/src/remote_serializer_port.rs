@@ -16,16 +16,29 @@
 
 //! Serialization of user messages for the envelope (`EnvelopeBufferPool.scala:425-434`).
 
+use alloc::borrow::Cow;
+
 /// Serializes and deserializes the user messages the kernel carries.
 pub trait RemoteSerializerPort<M> {
   /// Why a message could not be serialized.
   type Error;
 
-  /// The serializer identifier written into the envelope header.
-  fn identifier(&self, message: &M) -> u32;
+  /// The identifier of the serializer that takes `message`, written into the envelope header.
+  ///
+  /// # Errors
+  ///
+  /// The error of the lookup when no serializer takes `message`. The message is then not sent, as
+  /// when [`serialize`](Self::serialize) fails (`MessageSerializer.scala:87, 93`).
+  fn identifier(&self, message: &M) -> Result<u32, Self::Error>;
 
   /// The manifest of `message`, written as a literal of the envelope header.
-  fn manifest<'a>(&'a self, message: &'a M) -> &'a str;
+  ///
+  /// A serializer builds it for each message (`MessageSerializer.scala:94`), so it can be owned.
+  ///
+  /// # Errors
+  ///
+  /// The serializer's error when it has no manifest for `message`. The message is then not sent.
+  fn manifest<'a>(&'a self, message: &'a M) -> Result<Cow<'a, str>, Self::Error>;
 
   /// Hands the serialized bytes of `message` to `write`.
   ///

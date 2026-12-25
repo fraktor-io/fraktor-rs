@@ -18,12 +18,14 @@
 //! tests and the replay of `specs/interface/remote_compression_wire_contract.qnt` (#451).
 
 use std::{
+  borrow::Cow,
   cell::RefCell,
   collections::{BTreeSet, VecDeque},
   mem::take,
   path::Path,
   rc::Rc,
   result,
+  result::Result as PortResult,
 };
 
 use fraktor_actor_kernel_domain::actor::Address;
@@ -75,12 +77,12 @@ struct ManifestEcho;
 impl RemoteSerializerPort<String> for ManifestEcho {
   type Error = ();
 
-  fn identifier(&self, _: &String) -> u32 {
-    99
+  fn identifier(&self, _: &String) -> PortResult<u32, Self::Error> {
+    Ok(99)
   }
 
-  fn manifest<'a>(&'a self, message: &'a String) -> &'a str {
-    message
+  fn manifest<'a>(&'a self, message: &'a String) -> PortResult<Cow<'a, str>, Self::Error> {
+    Ok(Cow::Borrowed(message))
   }
 
   fn serialize(&self, _: &String, _: &mut dyn FnMut(&[u8])) -> result::Result<(), ()> {

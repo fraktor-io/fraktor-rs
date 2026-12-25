@@ -26,6 +26,7 @@ mod support {
 }
 
 use core::{cell::RefCell, mem::take, time::Duration};
+use std::borrow::Cow;
 use std::rc::Rc;
 
 use fraktor_actor_kernel_domain::actor::Address;
@@ -147,12 +148,12 @@ struct NoopSerializer;
 impl RemoteSerializerPort<()> for NoopSerializer {
   type Error = ();
 
-  fn identifier(&self, _message: &()) -> u32 {
-    99
+  fn identifier(&self, _message: &()) -> Result<u32, Self::Error> {
+    Ok(99)
   }
 
-  fn manifest<'a>(&'a self, _message: &'a ()) -> &'a str {
-    "u"
+  fn manifest<'a>(&'a self, _message: &'a ()) -> Result<Cow<'a, str>, Self::Error> {
+    Ok(Cow::Borrowed("u"))
   }
 
   fn serialize(&self, _message: &(), _write: &mut dyn FnMut(&[u8])) -> Result<(), ()> {

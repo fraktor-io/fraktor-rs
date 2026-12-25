@@ -33,6 +33,8 @@
   clippy::needless_doctest_main
 )]
 
+extern crate alloc;
+
 mod frame_decode_error;
 mod frame_decoder_port;
 mod frame_sink_port;

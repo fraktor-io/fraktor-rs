@@ -23,6 +23,7 @@ mod support {
   pub(super) use remote_mbt::{call, load, mismatch};
 }
 
+use std::borrow::Cow;
 use std::{cell::RefCell, rc::Rc, time::Duration};
 
 use fraktor_actor_kernel_domain::actor::Address;
@@ -336,12 +337,12 @@ struct TextSerializer;
 impl RemoteSerializerPort<String> for TextSerializer {
   type Error = ();
 
-  fn identifier(&self, _: &String) -> u32 {
-    99
+  fn identifier(&self, _: &String) -> Result<u32, Self::Error> {
+    Ok(99)
   }
 
-  fn manifest<'a>(&'a self, _: &'a String) -> &'a str {
-    "s"
+  fn manifest<'a>(&'a self, _: &'a String) -> Result<Cow<'a, str>, Self::Error> {
+    Ok(Cow::Borrowed("s"))
   }
 
   fn serialize(&self, message: &String, write: &mut dyn FnMut(&[u8])) -> Result<(), ()> {

@@ -3,6 +3,7 @@
 //! Integration tests for the remote testkit, custom serializer/envelope, and
 //! diagnostics/quarantine examples (#1137).
 
+use std::borrow::Cow;
 use std::{cell::RefCell, rc::Rc, time::Duration};
 
 use fraktor_actor_kernel::kernel::actor::address::AddressFromUriString;
@@ -89,12 +90,12 @@ struct StrictSerializer {
 impl RemoteSerializerPort<String> for StrictSerializer {
   type Error = &'static str;
 
-  fn identifier(&self, _message: &String) -> u32 {
-    301
+  fn identifier(&self, _message: &String) -> Result<u32, Self::Error> {
+    Ok(301)
   }
 
-  fn manifest<'a>(&'a self, _message: &'a String) -> &'a str {
-    self.accepted_manifest
+  fn manifest<'a>(&'a self, _message: &'a String) -> Result<Cow<'a, str>, Self::Error> {
+    Ok(Cow::Borrowed(self.accepted_manifest))
   }
 
   fn serialize(&self, message: &String, write: &mut dyn FnMut(&[u8])) -> Result<(), Self::Error> {
