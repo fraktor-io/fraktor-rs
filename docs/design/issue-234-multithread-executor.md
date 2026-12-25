@@ -1580,7 +1580,7 @@ Ownership model revision conditions (§3.4):
 
 | Condition | Stage 3 Shape | Verification |
 |:---|:---|:---|
-| 1 | Counts in "Condition 1 counts" below: satisfied on delivered paths, except that a send that wins scheduling through a pool exceeds it by one (#2480), and exceeded on rejected paths (closed or bounded full) | "Condition 1 counting" below |
+| 1 | Counts in "Condition 1 counts" below: satisfied on delivered paths, and exceeded on rejected paths (closed or bounded full) | "Condition 1 counting" below |
 | 2 | Only the single `Weak<ManualExecutor<C>>` in 11.11.4 | Inspected in types |
 | 3 | Drain what `close` returns to dead letters on stop in 11.11.5 | Existing stash and dead-letter tests plus 11.11.5 (b) |
 | 4 | 11.11.5 | 11.11.5 (a) and (b) |
@@ -1600,9 +1600,9 @@ decrements match the baseline 4-for-4 and are omitted from comparison).
 | Current (`main`), all paths | 2 | 2 | — | — | 4 | 4 |
 | Delivered, sender does not win scheduling (recipient running or scheduled: S1 batch send, S2/S3 self-send) | 2 | 0 | 0 | 0 | 2 | 2 |
 | Delivered, sender wins scheduling (recipient idle: S4 ping-pong, testkit external 1-msg + `run_one`) | 2 | 0 | 1 | 1 | 3 | 4 |
-| Delivered through a pool, sender wins scheduling | 2 | 0 | 2 (`MailboxRun` and its ticket) | 1 | 4 | 5 |
+| Delivered through a pool, sender wins scheduling | 2 | 0 | 1 (moves into the executor) | 1 | 3 | 4 |
 | End-of-run re-reservation (`RunOutcome::Again`), driven by hand | — | — | 0 (moves `MailboxRun`) | 0 (driver holds `ManualExecutor`) | 0 | 0 |
-| End-of-run re-reservation (`RunOutcome::Again`) on a pool, once per run | — | — | 1 (moves `MailboxRun` and clones the handle for its ticket) | 0 (driver holds `ManualExecutor`) | 1 | 1 |
+| End-of-run re-reservation (`RunOutcome::Again`) on a pool, once per run | — | — | 1 (moves `MailboxRun` into the executor and keeps a clone for a refusal) | 0 (driver holds `ManualExecutor`) | 1 | 1 |
 | Rejected (closed or bounded full) | 2 | 2 (`Envelope` forwarded to executor needs recipient) | 0 | 1 | 4 | 5 |
 
 Effect of driving mode: counts depend on whether the sender wins scheduling, not on `run_until_idle` vs `run_one`. In a
@@ -1611,21 +1611,17 @@ continuously sending to itself under `run_one` (throughput 1, S3) costs 2 per me
 then calling `run_one` finds the recipient idle every time and costs 4 atomic ops. Condition 1-1 ("do not clone mailbox
 `Arc` per message") holds because the sender winning scheduling corresponds to "once per reservation."
 
-On a pool, end-of-run re-reservation clones the mailbox handle once, for the ticket of the next run. That is once per
+On a pool, end-of-run re-reservation clones the mailbox handle once, to take the next run back if the executor refuses it. That is once per
 reservation, so 1-1 holds. A run delivers up to the throughput of the dispatcher, so in a long batch a message costs
 2 + 1/throughput clones on average and as many atomic ops, 2.2 at the default throughput of 5.
 
 Verdict:
 
-- Delivered paths satisfy Condition 1, except the one below: at most 3 `Arc` clones (matching §3.4 "totaling 3") and at
+- Delivered paths satisfy Condition 1: at most 3 `Arc` clones (matching §3.4 "totaling 3") and at
   most 4 atomic ops (within current 4)
-- A send that wins scheduling through a pool exceeds Condition 1 by one clone: 4 `Arc` clones and 5 atomic ops. The ticket
-  owns a handle of the mailbox, and the sender keeps its own until the executor has answered, so that it can take a refused
-  run back. The excess is older than #105. The way through the shared list cloned the handle for the same reason and made
-  the same 4 and 5, but no test counted them. #105 does not change these numbers and counts them for the first time. It
-  lowers the locks of such a message from 12 to 10, because the run no longer goes in and out of the list. The owner
-  accepted the excess on 2026-12-23 until #2480 hands the mailbox itself to the executor, as Pekko does
-  (`Dispatcher.scala:146-171`), without a ticket and without a number
+- A send that wins scheduling through a pool satisfies it too. Until #2480 it made 4 `Arc` clones and 5 atomic ops. Now the
+  handle of the `MailboxRun` moves into the executor as the mailbox itself, as in Pekko (`Dispatcher.scala:146-171`). The
+  sender takes a refused run back through the reference it sends to, which it borrows until the executor has answered
 - Rejected paths do not satisfy Condition 1: 4 `Arc` clones (cloning recipient handle clones mailbox `Arc` per message,
   violating 1-1) and 5 atomic ops (exceeding current 4 by 1, violating 1-2). Reason: keeping dead-letter delivery timing
   identical to today (11.11.1) attaches the recipient and forwards to the executor, which requires `upgrade` on the `Weak`
@@ -1651,9 +1647,10 @@ Verdict:
 built-in clone counter, and reading `strong_count` misses temporary clones dropped beforehand. Without placing test counters
 in production code (#985), Rust verifies via 2 mechanisms while Quint maintains the table upper bounds:
 
-- Confine clone sites: keep `Arc<Mailbox<ActorCell>>` private inside `Endpoint`, `MailboxRun`, `RunRef`, and
+- Confine clone sites: keep `Arc<Mailbox<ActorCell>>` private inside `Endpoint`, `MailboxRun`, and
   `ActorEntry`; permit clones only in manual `Endpoint::clone` (1 line per variant), in `Mailbox::try_schedule`
-  (1 scheduling site), and where the name of a run on a pool is copied for its ticket (`RunRef::clone`; #105). Creation clones (into map and `ActorRef`) happen outside the
+  (1 scheduling site), and where a run that leaves messages keeps its
+  mailbox for a refusal (`ManualExecutor::enqueue`; #105, #2480). Creation clones (into map and `ActorRef`) happen outside the
   send/receive window
 - The counts are those of the sites listed here, not of every atomic operation. They leave out what a ticket holds besides
   the mailbox (the `Weak` handle of the system, which the worker upgrades, and the handles of the slot and of its
@@ -1662,7 +1659,7 @@ in production code (#985), Rust verifies via 2 mechanisms while Quint maintains 
   `-C instrument-coverage` at N = 1,000 and N = 2,000 and divides the execution-count delta by 1,000 (setup/teardown cancels
   out). Counts (a) `path` clone in `ActorRef::clone` (1 `Arc` clone, since an `ActorPath` is 1 shared pointer), (b)
   `Endpoint::clone` (split by `Mailbox`, `Boundary` variants, `Routed`), (c) `MailboxRun` clone on scheduling, (d)
-  the clone in the ticket of a pool (#105), and (e) back-reference `upgrade` (`Mailbox::executor`). Lock acquisitions
+  the clone that a hand-over to a pool keeps for a refusal (#2480), and (e) back-reference `upgrade` (`Mailbox::executor`). Lock acquisitions
   (`LockCell::with`) are reported for visibility only, not gated. Run in CI job `condition-one-coverage` against the
   table above, capturing temporary clones too
 - Rust (retained refs): the same test checks `strong_count` after send, inside `receive`, and at idle to verify queued
@@ -1672,8 +1669,8 @@ in production code (#985), Rust verifies via 2 mechanisms while Quint maintains 
   mutations (extra temp clone, retained recipient, double back-ref `upgrade`) produce counterexamples in CI `quint` specs;
   the model checks table bounds while the Rust coverage test ties them to code
 - Test rows cover S1 (batch external send + `run_until_idle`), S3 (self-send + `run_one`), testkit (1 external send per
-  `run_one`), S4 (2-actor ping-pong), a pool (1 external send per ticket), a batch through a pool (N external sends, then
-  every ticket), rejected (N sends to stopped actor), and rejected to default dead-letter listener
+  `run_one`), S4 (2-actor ping-pong), a pool (1 external send per task of the executor), a batch through a pool (N external
+  sends, then every task), rejected (N sends to stopped actor), and rejected to default dead-letter listener
 
 In Stage 3, I1 is upheld by single-threaded execution and the coarse lock, panicking if cell cannot be taken. I16 is upheld
 by taking the cell before `receive` and dropping outside locks. I9 is verified by P5 below.
@@ -5616,7 +5613,7 @@ Two fixes to `await_envelope` sleeping (PR #1376 review):
 - Manual callers (`run_until_idle`, `run_one`, and `await_envelope`'s "is there work?" check) inspect only tasks without an executor. Running an executor-backed task on the caller's thread would change the thread name. Waiting callers release the permit and sleep via `sleep_released` (11.14.7)
 - Shutdown-time drivers (`drive_termination_hooks`, `drive_branch`, `deliver_pending_notices`) finish synchronously while holding the permit, so they run any task (`pop_any`)
 - System shutdown (`close`) shuts down all executors. Already-queued tickets may run, but the queue is closed so they do nothing
-- If an executor rejects a ticket, retry once; if rejected again, remove that mailbox's Run from the queue and, only if removal succeeded, clear the scheduled bit and publish `Error` (`"registerForExecution was rejected twice!"`, source `org.apache.pekko.dispatch.Dispatcher`) to the event stream (I15). Failure to remove means a spare ticket already ran it, and that run clears the bit. Nothing is published once the mailbox or the queue has closed, because the ticket has nothing left to run (upstream offers no closed mailbox to an executor, `Mailbox.scala:255-260`, [Issue #2628](https://github.com/fraktor-io/fraktor-rs/issues/2628)). The refused caller looks after the end of the system in every case, because its ticket may have been the last thing that would (`dispatcher_direct_run.qnt`)
+- If an executor rejects a ticket, retry once; if rejected again, remove that mailbox's Run from the queue and, only if removal succeeded, clear the scheduled bit and publish `Error` (`"registerForExecution was rejected twice!"`, source `org.apache.pekko.dispatch.Dispatcher`) to the event stream (I15). Failure to remove means a spare ticket already ran it, and that run clears the bit. Nothing is published once the mailbox or the queue has closed, because the ticket has nothing left to run (upstream offers no closed mailbox to an executor, `Mailbox.scala:255-260`, [Issue #2628](https://github.com/fraktor-io/fraktor-rs/issues/2628)). The refused caller looks after the end of the system in every case, because its ticket may have been the last thing that would (`dispatcher_direct_run_impl.qnt`)
 
 A system with executors requires a permit-waiting gate (11.14.7). A setup that registers an executor without `DispatcherPrerequisites` panics when constructing the system (`with_setup` returns `Self` and has no fallible return).
 
