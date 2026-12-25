@@ -3,146 +3,170 @@
 //
 // Copyright (c) 2026 fraktor-rs contributors
 //
-// Clean-room model of CoordinatedShutdown running its phases and phase
-// timeouts on the internal dispatcher rather than the default dispatcher
-// (#2608; Pekko v2.0.0 `actor/CoordinatedShutdown.scala:715-717,741-766`,
-// `actor/src/main/resources/reference.conf:638-651`).
-//
-// The default dispatcher may be blocked by user actors. Because
-// CoordinatedShutdown submits its phase work and timeouts to the internal
-// dispatcher, a phase starts and times out even while the default dispatcher
-// is blocked. The negative-control mutant `runsOnDefault` submits shutdown
-// work to the default dispatcher instead, so work cannot run while the
-// default dispatcher is blocked.
+// Contract of where `CoordinatedShutdown` and the end of the system run
+// (#2608). Pekko v2.0.0:
+// - actor/src/main/scala/org/apache/pekko/actor/CoordinatedShutdown.scala:715-717,741-766
+//   (the phases and their timeouts run on `internalDispatcher`)
+// - actor/src/main/resources/reference.conf:638-651
+//   (a blocked default dispatcher must not hold them up)
+// - actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala:1031,1335-1363
+//   (the termination callbacks run on `dispatcher`, the default one)
 module coordinated_shutdown_dispatcher {
-  type Dispatcher = Default | Internal
-  type PhaseState = Idle | Running | TimedOut | Done
+  type Place = Nowhere | OnDefault | OnInternal
+  type Phase = Idle | Running | Over
 
+  // Whether an actor blocks the only thread of the default dispatcher.
   var defaultBlocked: bool
-  var shutdownTarget: Dispatcher
-  var phaseState: PhaseState
-  var pendingWork: bool
-  var pendingTimeout: bool
-  var ranOn: Option[Dispatcher]
+  var phase: Phase
+  // Where the task of the first phase, the task of the next phase and the
+  // termination callback ran.
+  var workOn: Place
+  var nextPhaseOn: Place
+  var callbacksOn: Place
 
-  type Option[a] = None | Some(a)
-
-  action initWith(target: Dispatcher): bool = all {
+  action init: bool = all {
     defaultBlocked' = false,
-    shutdownTarget' = target,
-    phaseState' = Idle,
-    pendingWork' = false,
-    pendingTimeout' = false,
-    ranOn' = None,
+    phase' = Idle,
+    workOn' = Nowhere,
+    nextPhaseOn' = Nowhere,
+    callbacksOn' = Nowhere,
   }
-
-  action init = initWith(Internal)
-
-  pure def canRun(target: Dispatcher, blocked: bool): bool =
-    target == Internal or not(blocked)
 
   action blockDefault: bool = all {
     not(defaultBlocked),
+    phase != Over,
     defaultBlocked' = true,
-    shutdownTarget' = shutdownTarget,
-    phaseState' = phaseState,
-    pendingWork' = pendingWork,
-    pendingTimeout' = pendingTimeout,
-    ranOn' = ranOn,
+    phase' = phase,
+    workOn' = workOn,
+    nextPhaseOn' = nextPhaseOn,
+    callbacksOn' = callbacksOn,
   }
 
+  // The end of the system waits for the actor that blocks the thread.
   action unblockDefault: bool = all {
     defaultBlocked,
     defaultBlocked' = false,
-    shutdownTarget' = shutdownTarget,
-    phaseState' = phaseState,
-    pendingWork' = pendingWork,
-    pendingTimeout' = pendingTimeout,
-    ranOn' = ranOn,
+    phase' = phase,
+    workOn' = workOn,
+    nextPhaseOn' = nextPhaseOn,
+    callbacksOn' = if (phase == Over) OnDefault else callbacksOn,
   }
 
   action startShutdown: bool = all {
-    phaseState == Idle,
-    not(pendingWork),
+    phase == Idle,
     defaultBlocked' = defaultBlocked,
-    shutdownTarget' = shutdownTarget,
-    phaseState' = phaseState,
-    pendingWork' = true,
-    pendingTimeout' = pendingTimeout,
-    ranOn' = ranOn,
+    phase' = Running,
+    workOn' = OnInternal,
+    nextPhaseOn' = nextPhaseOn,
+    callbacksOn' = callbacksOn,
   }
 
-  action fireTimeout: bool = all {
-    phaseState == Running,
-    not(pendingTimeout),
+  action phaseCompletes: bool = all {
+    phase == Running,
     defaultBlocked' = defaultBlocked,
-    shutdownTarget' = shutdownTarget,
-    phaseState' = phaseState,
-    pendingWork' = pendingWork,
-    pendingTimeout' = true,
-    ranOn' = ranOn,
+    phase' = Over,
+    workOn' = workOn,
+    nextPhaseOn' = OnInternal,
+    callbacksOn' = if (defaultBlocked) Nowhere else OnDefault,
   }
 
-  action driveShutdown: bool = all {
-    pendingWork or pendingTimeout,
-    canRun(shutdownTarget, defaultBlocked),
+  action phaseTimesOut: bool = all {
+    phase == Running,
     defaultBlocked' = defaultBlocked,
-    shutdownTarget' = shutdownTarget,
-    phaseState' =
-      if (pendingWork and phaseState == Idle) Running
-      else if (pendingTimeout and phaseState == Running) TimedOut
-      else phaseState,
-    pendingWork' = false,
-    pendingTimeout' = false,
-    ranOn' = Some(shutdownTarget),
+    phase' = Over,
+    workOn' = workOn,
+    nextPhaseOn' = OnInternal,
+    callbacksOn' = if (defaultBlocked) Nowhere else OnDefault,
   }
 
-  action completePhase: bool = all {
-    phaseState == Running or phaseState == TimedOut,
-    not(pendingWork),
-    not(pendingTimeout),
+  action stayOver: bool = all {
+    phase == Over,
+    not(defaultBlocked),
     defaultBlocked' = defaultBlocked,
-    shutdownTarget' = shutdownTarget,
-    phaseState' = Done,
-    pendingWork' = false,
-    pendingTimeout' = false,
-    ranOn' = ranOn,
+    phase' = phase,
+    workOn' = workOn,
+    nextPhaseOn' = nextPhaseOn,
+    callbacksOn' = callbacksOn,
   }
 
   action step = any {
     blockDefault,
     unblockDefault,
     startShutdown,
-    fireTimeout,
-    driveShutdown,
-    completePhase,
+    phaseCompletes,
+    phaseTimesOut,
+    stayOver,
   }
 
-  // Shutdown work never runs on the default dispatcher and always makes
-  // progress even when the default dispatcher is blocked.
-  val runsOnInternalDispatcher =
-    ranOn != Some(Default)
+  // The broken versions of the negative controls.
+  action mutantWorkWaitsForDefault: bool = all {
+    phase == Idle,
+    defaultBlocked,
+    defaultBlocked' = defaultBlocked,
+    phase' = Running,
+    workOn' = workOn,
+    nextPhaseOn' = nextPhaseOn,
+    callbacksOn' = callbacksOn,
+  }
 
-  val blockedDefaultDoesNotStallShutdown =
-    (pendingWork or pendingTimeout) implies canRun(shutdownTarget, defaultBlocked)
+  action mutantWorkOnDefault: bool = all {
+    phase == Idle,
+    defaultBlocked' = defaultBlocked,
+    phase' = Running,
+    workOn' = OnDefault,
+    nextPhaseOn' = nextPhaseOn,
+    callbacksOn' = callbacksOn,
+  }
+
+  action mutantTimeoutWaitsForDefault: bool = all {
+    phase == Running,
+    defaultBlocked,
+    defaultBlocked' = defaultBlocked,
+    phase' = Over,
+    workOn' = workOn,
+    nextPhaseOn' = nextPhaseOn,
+    callbacksOn' = callbacksOn,
+  }
+
+  action mutantCallbacksOnInternal: bool = all {
+    phase == Running,
+    not(defaultBlocked),
+    defaultBlocked' = defaultBlocked,
+    phase' = Over,
+    workOn' = workOn,
+    nextPhaseOn' = OnInternal,
+    callbacksOn' = OnInternal,
+  }
+
+  // The steps of the negative controls.
+  action stepMutantWorkWaitsForDefault = any { step, mutantWorkWaitsForDefault }
+  action stepMutantWorkOnDefault = any { step, mutantWorkOnDefault }
+  action stepMutantTimeoutWaitsForDefault = any { step, mutantTimeoutWaitsForDefault }
+  action stepMutantCallbacksOnInternal = any { step, mutantCallbacksOnInternal }
+
+  val shutdownNeverWaits = all {
+    phase != Idle implies workOn == OnInternal,
+    phase == Over implies nextPhaseOn == OnInternal,
+  }
+  val callbacksRunOnDefault = callbacksOn != OnInternal
 
   val invariant = all {
-    runsOnInternalDispatcher,
-    blockedDefaultDoesNotStallShutdown,
+    shutdownNeverWaits,
+    callbacksRunOnDefault,
   }
 
   run blockedDefaultStillRunsAndTimesOutTest =
     init
       .then(blockDefault)
-      .then(startShutdown)
-      .then(driveShutdown).expect(phaseState == Running and ranOn == Some(Internal) and invariant)
-      .then(fireTimeout)
-      .then(driveShutdown).expect(phaseState == TimedOut and ranOn == Some(Internal) and invariant)
-      .then(completePhase).expect(phaseState == Done and invariant)
+      .then(startShutdown).expect(workOn == OnInternal and invariant)
+      .then(phaseTimesOut).expect(nextPhaseOn == OnInternal and callbacksOn == Nowhere and invariant)
+      .then(unblockDefault).expect(callbacksOn == OnDefault and invariant)
 
-  run runsOnDefaultMutantBlockedTest =
-    initWith(Default)
-      .then(blockDefault)
-      .then(startShutdown)
-      .expect(not(blockedDefaultDoesNotStallShutdown) and not(invariant))
+  run mutantWorkWaitsForDefaultTest =
+    init.then(blockDefault).then(mutantWorkWaitsForDefault).expect(not(invariant))
+  run mutantWorkOnDefaultTest = init.then(mutantWorkOnDefault).expect(not(invariant))
+  run mutantTimeoutWaitsForDefaultTest =
+    init.then(blockDefault).then(startShutdown).then(mutantTimeoutWaitsForDefault).expect(not(invariant))
+  run mutantCallbacksOnInternalTest =
+    init.then(startShutdown).then(mutantCallbacksOnInternal).expect(not(invariant))
 }

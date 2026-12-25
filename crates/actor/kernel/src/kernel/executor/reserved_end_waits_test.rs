@@ -21,13 +21,16 @@
 //! none of them and has done what the test waits for ([`StopPoint`]). Another
 //! thread can look at the system only at such a moment.
 
+use super::pooled_ticket_test::HeldPool;
 use super::*;
 use crate::kernel::actor::actor_path::RootActorPath;
 use crate::kernel::actor::dispatch_settings::{DispatchSettings, MailboxKind, MailboxSemantics};
 use crate::kernel::actor::setup::ActorSystemSetup;
 use crate::kernel::actor::ActorContext;
 use crate::kernel::dispatch::message_queue::{ClassifiedEnvelope, MessageQueue, MessageQueueFactory, UnboundedQueue};
-use crate::kernel::dispatch::{DispatcherConfig, DispatcherKind, DispatcherPrerequisites, Dispatchers};
+use crate::kernel::dispatch::{
+  DispatcherConfig, DispatcherKind, DispatcherPrerequisites, Dispatchers, Throughput, DEFAULT_DISPATCHER_ID,
+};
 use crate::kernel::tests::{CondvarSignal, StdLockFactory, UnwindCatcher};
 use alloc::rc::Rc;
 use core::cell::{Cell, RefCell};
@@ -120,7 +123,7 @@ impl WakeSignalFactory for CondvarSignals {
 
 /// The dispatcher that runs an actor on the thread that sends to it, and the
 /// mailbox with a [`QueueThatTells`].
-const CALLING_THREAD: &str = "calling-thread";
+pub(super) const CALLING_THREAD: &str = "calling-thread";
 const TELLS_WHEN_EMPTY: &str = "tells-when-empty";
 
 thread_local! {
@@ -213,6 +216,25 @@ pub(super) fn hand_driven_executor_on(name: &str, boundary: Arc<dyn ShardBoundar
   Arc::new_cyclic(|own| {
     let fatal = FatalErrorSettings::new(false);
     Executor::new_for_system(root, boundary, parts, Some(catcher), fatal, &setup, None, own.clone(), None)
+  })
+}
+
+/// A system without a failure catcher, so that a panic leaves its run as a fatal
+/// error leaves Pekko's. Its default dispatcher runs on `pool`, or by hand.
+pub(super) fn executor_without_catcher(name: &str, pool: Option<&HeldPool>) -> Arc<Executor> {
+  let prerequisites = DispatcherPrerequisites::new(Arc::new(CondvarSignals)).with_lock_factory(Arc::new(WatchedLocks));
+  let calling_thread = DispatcherConfig { id: CALLING_THREAD.to_string(), kind: DispatcherKind::CallingThread };
+  let mut dispatchers = Dispatchers::new(vec![calling_thread]);
+  if let Some(pool) = pool {
+    dispatchers = dispatchers.with_executor(DEFAULT_DISPATCHER_ID, Arc::new(pool.clone()), Throughput::new(5));
+  }
+  let setup = ActorSystemSetup::empty().with_setup(prerequisites).with_setup(dispatchers);
+  let boundary: Arc<dyn ShardBoundary> = Arc::new(ChannelBoundary::new());
+  let root = ActorPath::from_root(RootActorPath::new(Address::new("pekko", name)));
+  let parts = SystemParts::new(name, &boundary, &setup, None);
+  Arc::new_cyclic(|own| {
+    let fatal = FatalErrorSettings::new(false);
+    Executor::new_for_system(root, boundary, parts, None, fatal, &setup, None, own.clone(), None)
   })
 }
 
@@ -619,37 +641,10 @@ fn hand_driven_user_boundary_messages_reach_system_dead_letter_subscriber() {
   assert!(system.when_terminated().is_completed(), "system must terminate even under continuous boundary sends");
 }
 
-// #2639: All three execution paths (`run_task`, `run_ticket_task`,
-// `drain_calling_thread`) must unwind in the order: release `/user` turn ->
-// mark system fatal -> leave run frame, so neither `/user`'s next decision nor
-// termination callbacks are lost.
+// #2639: `fatal_run_end_mbt_test` replays the order of the unwind on each path.
+// Here the fatal error comes from the `Drop` of an actor.
 #[test]
-fn fatal_run_end_orders_turn_mark_and_frame_across_all_paths() {
-  let source = include_str!("executor_value.rs");
-
-  // 1. `run_task`: `in_run` declared before `fatal`, `turn` bound after `fatal`.
-  let run_task_start = source.find("pub(super) fn run_task(").expect("run_task");
-  let run_task_body = &source[run_task_start..run_task_start + source[run_task_start..].find("\n  }\n").unwrap()];
-  let rt_in_run = run_task_body.find("InRunGuard::try_enter").expect("run_task in_run");
-  let rt_fatal = run_task_body.find("FatalOnUnwind::delivery").expect("run_task fatal");
-  let rt_turn = run_task_body.find("let turn = turn;").expect("run_task turn binding after fatal");
-  assert!(rt_in_run < rt_fatal && rt_fatal < rt_turn, "run_task unwind must be turn -> fatal -> in_run");
-
-  // 2. `run_ticket_task`: `in_run` is parameter, `turn` bound after `fatal`.
-  let ticket_start = source.find("pub(super) fn run_ticket_task(").expect("run_ticket_task");
-  let ticket_body = &source[ticket_start..ticket_start + source[ticket_start..].find("\n  }\n").unwrap()];
-  let tk_fatal = ticket_body.find("FatalOnUnwind::delivery").expect("run_ticket_task fatal");
-  let tk_turn = ticket_body.find("let turn = turn;").expect("run_ticket_task turn binding after fatal");
-  assert!(tk_fatal < tk_turn, "run_ticket_task unwind must be turn -> fatal -> in_run");
-
-  // 3. `drain_calling_thread`: `in_run` declared before `fatal`.
-  let ctd_start = source.find("fn drain_calling_thread(").expect("drain_calling_thread");
-  let ctd_body = &source[ctd_start..ctd_start + source[ctd_start..].find("\n  }\n").unwrap()];
-  let ctd_in_run = ctd_body.find("InRunGuard::try_enter").expect("drain_calling_thread in_run");
-  let ctd_fatal = ctd_body.find("FatalOnUnwind::delivery").expect("drain_calling_thread fatal");
-  assert!(ctd_in_run < ctd_fatal, "drain_calling_thread unwind must be fatal -> in_run");
-
-  // 4. Runtime verification: fatal Drop unwind runs termination callback once.
+fn a_fatal_drop_ends_the_system_and_runs_the_termination_callback_once() {
   struct PanicOnDrop;
   impl Actor for PanicOnDrop {
     fn receive(&mut self, _: &mut ActorContext<'_>, _: Message) -> Result<(), ActorError> {
@@ -687,16 +682,7 @@ fn fatal_run_end_orders_turn_mark_and_frame_across_all_paths() {
 fn calling_thread_sender_panic_leaves_system_open_and_releases_lock() {
   // 1. External sender on a system without a failure catcher: panic reaches
   // the sender, lock is released, and the system stays open.
-  let prerequisites = DispatcherPrerequisites::new(Arc::new(CondvarSignals));
-  let calling_thread = DispatcherConfig { id: CALLING_THREAD.to_string(), kind: DispatcherKind::CallingThread };
-  let setup = ActorSystemSetup::empty().with_setup(prerequisites).with_setup(Dispatchers::new(vec![calling_thread]));
-  let boundary: Arc<dyn ShardBoundary> = Arc::new(ChannelBoundary::new());
-  let root = ActorPath::from_root(RootActorPath::new(Address::new("pekko", "CallingThreadSenderPanic")));
-  let parts = SystemParts::new("CallingThreadSenderPanic", &boundary, &setup, None);
-  let executor = Arc::new_cyclic(|own| {
-    let fatal = FatalErrorSettings::new(false);
-    Executor::new_for_system(root, boundary, parts, None, fatal, &setup, None, own.clone(), None)
-  });
+  let executor = executor_without_catcher("CallingThreadSenderPanic", None);
 
   struct PanicOnce {
     should_panic: Arc<AtomicBool>,

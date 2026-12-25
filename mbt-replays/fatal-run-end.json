@@ -1,16 +1,16 @@
 {
-  "spec": "crates/actor/bundle/specs/interface/fatal_run_end_contract.qnt",
-  "source": "crates/actor/bundle/tests/fatal_run_end_mbt_test.rs",
+  "spec": "crates/actor/kernel/specs/impl/fatal_run_end_impl.qnt",
+  "source": "crates/actor/kernel/src/kernel/executor/fatal_run_end_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor-kernel",
-  "mode": "quint-connect",
-  "package": "fraktor-actor",
-  "target": "fatal_run_end_mbt_test",
-  "job": "quint",
-  "step": "Actor bundle MBT",
   "role": "positive",
+  "mode": "quint-connect",
   "negative_controls": [
     "fatal-run-end-mutants"
   ],
-  "test": "fatal_run_end_matches_quint_spec"
+  "manifest": "tools/kernel-source-tests/Cargo.toml",
+  "target": "kernel_source_tests",
+  "test": "kernel_crate::kernel::executor::executor_value::tests::fatal_run_end_mbt_test::fatal_run_end_matches_quint_spec",
+  "job": "quint",
+  "step": "quint-connect MBT"
 }

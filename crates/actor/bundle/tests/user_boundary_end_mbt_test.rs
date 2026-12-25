@@ -14,218 +14,229 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Replays `specs/interface/user_boundary_end_contract.qnt` against a hand-driven `ActorSystem`
-//! (#2611).
+//! Replays `specs/interface/user_boundary_end_contract.qnt` against a real
+//! `ActorSystem` that its caller drives (#2611).
+//!
+//! A step of the model runs one piece of work after another until the system
+//! shows something new. The fields but `subscriberOpen` are read from the system.
+//! A closed subscriber shows as a dead letter that does not arrive. So the replay sees the order of what the end does.
 
+mod support {
+  mod replay_trail;
+  pub(super) use replay_trail::{walks, Compared, Differences, Fields, Trail};
+}
+
+use std::cell::RefCell;
 use std::io;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::rc::Rc;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
+use std::thread;
+use std::time::{Duration, Instant};
 
 use fraktor_actor::adaptor::ChannelBoundary;
+use fraktor_actor_adaptor_std::condvar::CondvarSignalFactory;
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
 use fraktor_actor_kernel::kernel::actor::dead_letter::DeadLetter;
 use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
-use fraktor_actor_kernel::kernel::actor::supervision::{ActorError, FailureCause};
+use fraktor_actor_kernel::kernel::actor::supervision::{
+  ActorError, Directive, GuardianSupervisorStrategy, SupervisorStrategy,
+};
 use fraktor_actor_kernel::kernel::actor::{Actor, ActorContext, Props};
+use fraktor_actor_kernel::kernel::dispatch::{DispatcherConfig, DispatcherKind, DispatcherPrerequisites, Dispatchers};
 use fraktor_actor_kernel::kernel::event::EventClass;
 use fraktor_actor_kernel::kernel::message::Message;
-use quint_connect::runner::{run_test, Config, RunConfig};
+use fraktor_testkit::test_kit_extension::TestTimeFactor;
+use quint_connect::runner::run_test;
 use quint_connect::{Driver, Result as QuintResult, State, Step};
 use serde::Deserialize;
 
-const SPEC: &str = "specs/interface/user_boundary_end_contract.qnt";
+use support::{walks, Compared, Differences, Fields, Trail};
+
+const MODEL: (&str, &str, &str) = ("specs/interface/user_boundary_end_contract.qnt", "user_boundary_end", "0x2611");
+/// The random walks of a replay, and the steps of each.
+const WALKS: (usize, usize) = (60, 12);
+const CALLING_THREAD: &str = "calling-thread-mbt";
+/// More pieces of work than any step of the model needs.
+const WORK: usize = 64;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
-#[serde(tag = "tag")]
-enum EndPhase {
-  Open,
-  UserStopping,
-  SystemStopping,
-  Closed,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct ModelState {
-  phase: EndPhase,
-  dead_letters_delivered: i64,
+struct Observed {
+  delivered: usize,
   failure_decided: bool,
-  system_sub_open: bool,
+  system_closed: bool,
 }
 
-struct DeadLetterCounter(Arc<AtomicUsize>);
-impl Actor for DeadLetterCounter {
+impl Fields for Observed {
+  fn fields(&self) -> Vec<(&'static str, String)> {
+    vec![
+      ("delivered", self.delivered.to_string()),
+      ("failureDecided", self.failure_decided.to_string()),
+      ("systemClosed", self.system_closed.to_string()),
+    ]
+  }
+}
+
+/// Counts the dead letters below `/system`. It runs on the thread that publishes
+/// them, so a dead letter counts as soon as it is published while the actor is
+/// open. The contract does not say how long one may wait in a mailbox.
+struct Subscriber(Arc<AtomicUsize>);
+
+impl Actor for Subscriber {
   fn receive(&mut self, _: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
     if message.downcast_ref::<DeadLetter>().is_some() {
-      self.0.fetch_add(1, Ordering::AcqRel);
+      self.0.fetch_add(1, Ordering::SeqCst);
     }
     Ok(())
   }
 }
 
-struct FailingChild(Arc<AtomicUsize>);
+struct FailingChild;
+
 impl Actor for FailingChild {
   fn receive(&mut self, _: &mut ActorContext<'_>, _: Message) -> Result<(), ActorError> {
     Err(ActorError::message("boom"))
   }
+}
 
-  fn pre_restart(&mut self, _: &mut ActorContext<'_>, _: &FailureCause, _: Option<&Message>) -> Result<(), ActorError> {
-    self.0.fetch_add(1, Ordering::AcqRel);
-    Ok(())
+struct Bench {
+  system: ActorSystem,
+  child: ActorRef,
+  delivered: Arc<AtomicUsize>,
+  decided: Arc<AtomicBool>,
+}
+
+impl Bench {
+  fn new() -> Self {
+    let calling_thread = DispatcherConfig { id: CALLING_THREAD.to_string(), kind: DispatcherKind::CallingThread };
+    let decided = Arc::new(AtomicBool::new(false));
+    let note = Arc::clone(&decided);
+    let strategy = move || {
+      let note = Arc::clone(&note);
+      SupervisorStrategy::default_strategy().with_decider(move |_, _| {
+        note.store(true, Ordering::SeqCst);
+        Directive::Restart
+      })
+    };
+    let setup = ActorSystemSetup::empty()
+      .with_setup(GuardianSupervisorStrategy::new(strategy))
+      .with_setup(DispatcherPrerequisites::new(Arc::new(CondvarSignalFactory)))
+      .with_setup(Dispatchers::new(vec![calling_thread]));
+    let mut system = ActorSystem::with_setup("UserBoundaryEndMbt", Arc::new(ChannelBoundary::new()), setup);
+    let delivered = Arc::new(AtomicUsize::new(0));
+    let count = Arc::clone(&delivered);
+    let subscriber = Props::new(move || Subscriber(Arc::clone(&count))).with_dispatcher(CALLING_THREAD);
+    let subscriber = system.system_actor_of(subscriber, "dead-letters").expect("the name is free");
+    system.event_stream().subscribe(Some(subscriber), EventClass::of::<DeadLetter>());
+    let child = system.actor_of(Props::new(|| FailingChild));
+    system.run_until_idle();
+    Self { system, child, delivered, decided }
   }
-}
 
-struct UserBoundaryEndDriver {
-  drop_dead_letters_mutant: bool,
-  system: Option<ActorSystem>,
-  failing_child: Option<ActorRef>,
-  dead_letters: Arc<AtomicUsize>,
-  restarts: Arc<AtomicUsize>,
-  phase: EndPhase,
-  system_sub_open: bool,
-}
-
-impl UserBoundaryEndDriver {
-  fn new(drop_dead_letters_mutant: bool) -> Self {
-    Self {
-      drop_dead_letters_mutant,
-      system: None,
-      failing_child: None,
-      dead_letters: Arc::new(AtomicUsize::new(0)),
-      restarts: Arc::new(AtomicUsize::new(0)),
-      phase: EndPhase::Open,
-      system_sub_open: true,
+  fn observe(&self) -> Observed {
+    Observed {
+      delivered: self.delivered.load(Ordering::SeqCst),
+      failure_decided: self.decided.load(Ordering::SeqCst),
+      system_closed: self.system.when_terminated().is_completed(),
     }
   }
 
-  fn reset(&mut self) {
-    let mut system =
-      ActorSystem::with_setup("UserBoundaryEndMbt", Arc::new(ChannelBoundary::new()), ActorSystemSetup::empty());
-    self.dead_letters = Arc::new(AtomicUsize::new(0));
-    self.restarts = Arc::new(AtomicUsize::new(0));
-    let dl = Arc::clone(&self.dead_letters);
-    let sub = system.system_actor_of(Props::new(move || DeadLetterCounter(Arc::clone(&dl))), "dl-sub").unwrap();
-    system.event_stream().subscribe(Some(sub), EventClass::of::<DeadLetter>());
-    let restarts = Arc::clone(&self.restarts);
-    let child = system.actor_of(Props::new(move || FailingChild(Arc::clone(&restarts))));
-    system.run_until_idle();
-    self.failing_child = Some(child);
-    self.system = Some(system);
-    self.phase = EndPhase::Open;
-    self.system_sub_open = true;
+  /// Runs the system until it shows something new.
+  fn run_to_the_next_change(&mut self) {
+    let before = self.observe();
+    for _ in 0..WORK {
+      self.system.run_one();
+      if self.observe() != before {
+        return;
+      }
+    }
   }
 }
 
-impl State<UserBoundaryEndDriver> for ModelState {
-  fn from_driver(driver: &UserBoundaryEndDriver) -> QuintResult<Self> {
-    let delivered =
-      if driver.drop_dead_letters_mutant { 0 } else { driver.dead_letters.load(Ordering::Acquire) as i64 };
-    Ok(Self {
-      phase: driver.phase,
-      dead_letters_delivered: delivered,
-      failure_decided: driver.restarts.load(Ordering::Acquire) > 0,
-      system_sub_open: driver.system_sub_open,
-    })
+struct UserEndDriver {
+  trail: Rc<RefCell<Trail>>,
+  bench: Option<Bench>,
+}
+
+impl UserEndDriver {
+  fn new(trail: Rc<RefCell<Trail>>) -> Self {
+    Self { trail, bench: None }
   }
 }
 
-impl Driver for UserBoundaryEndDriver {
-  type State = ModelState;
+impl State<UserEndDriver> for Compared<Observed> {
+  fn from_driver(driver: &UserEndDriver) -> QuintResult<Self> {
+    let bench = driver.bench.as_ref().ok_or_else(|| io::Error::other("the trace starts with `init`"))?;
+    Ok(Self::observed(bench.observe(), &driver.trail))
+  }
+}
+
+impl Driver for UserEndDriver {
+  type State = Compared<Observed>;
 
   fn step(&mut self, step: &Step) -> QuintResult {
+    if !self.trail.borrow_mut().begin(&step.action_taken) {
+      return Ok(());
+    }
+    if step.action_taken == "init" {
+      self.bench = Some(Bench::new());
+      return Ok(());
+    }
+    let bench = self.bench.as_mut().ok_or_else(|| io::Error::other("the trace starts with `init`"))?;
     match step.action_taken.as_str() {
-      | "init" => self.reset(),
       | "sendToUser" => {
-        let system = self.system.as_ref().expect("initialized");
-        let user = system.guardian();
+        let user = bench.system.guardian();
         user.tell("waiting", user.no_sender());
       },
-      | "queueUserFailure" => {
-        let child = self.failing_child.as_ref().expect("initialized");
-        child.tell("fail", child.no_sender());
-        let system = self.system.as_mut().expect("initialized");
-        system.run_one();
+      | "failChild" => {
+        bench.child.tell("fail", bench.child.no_sender());
+        assert!(bench.system.run_one(), "the child handles its message");
       },
-      | "decideFailure" => {
-        let system = self.system.as_mut().expect("initialized");
-        system.run_until_idle();
-      },
-      | "startUserEnd" => {
-        let system = self.system.as_mut().expect("initialized");
-        drop(system.terminate());
-        self.phase = EndPhase::UserStopping;
-      },
-      | "deliverBoundaryDeadLetter" => {
-        let system = self.system.as_mut().expect("initialized");
-        let before = self.dead_letters.load(Ordering::Acquire);
-        for _ in 0..32 {
-          if self.dead_letters.load(Ordering::Acquire) > before {
-            break;
-          }
-          if !system.run_one() {
-            break;
-          }
+      | "requestEnd" => drop(bench.system.terminate()),
+      | "decideFailure" | "deliverDeadLetter" => bench.run_to_the_next_change(),
+      | "endSystem" | "mutantEndLosesWaiting" | "mutantEndSkipsFailure" => {
+        let limit = Instant::now() + TestTimeFactor::from_env().dilated(Duration::from_secs(5));
+        while !bench.observe().system_closed && Instant::now() < limit {
+          bench.system.run_until_idle();
+          thread::sleep(Duration::from_millis(1));
         }
       },
-      | "startSystemEnd" => {
-        let system = self.system.as_mut().expect("initialized");
-        system.run_until_idle();
-        self.phase = EndPhase::SystemStopping;
-        self.system_sub_open = false;
-      },
-      | "finishSystem" => {
-        let system = self.system.as_mut().expect("initialized");
-        system.run_until_idle();
-        if !system.when_terminated().is_completed() {
-          return Err(io::Error::other("system did not complete termination").into());
-        }
-        self.phase = EndPhase::Closed;
-      },
+      | "stayClosed" => {},
       | other => return Err(io::Error::other(format!("unexpected action {other}")).into()),
     }
     Ok(())
   }
 }
 
+/// Replays walks that take the steps of the action `step`.
+fn replay(step: &str) -> (usize, Differences) {
+  let trail = Rc::default();
+  run_test(UserEndDriver::new(Rc::clone(&trail)), walks(MODEL, step, WALKS))
+    .unwrap_or_else(|error| panic!("{error:#}"));
+  let outcome = trail.borrow().outcome();
+  outcome
+}
+
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn user_boundary_end_matches_quint_spec() {
-  let config = Config {
-    test_name: "user_boundary_end".into(),
-    gen_config: RunConfig {
-      spec: SPEC.into(),
-      main: Some("user_boundary_end".into()),
-      init: None,
-      step: None,
-      max_samples: Some(30),
-      max_steps: Some(10),
-      seed: "0x2611".into(),
-    },
-  };
-  run_test(UserBoundaryEndDriver::new(false), config).expect("hand-driven /user boundary end must match Quint spec");
+  let (steps, differences) = replay("step");
+  assert!(steps > WALKS.0, "the walks take steps");
+  assert_eq!(differences, Differences::new(), "the system follows the model");
 }
 
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn user_boundary_end_rejects_missed_dead_letter_mutant() {
-  let config = Config {
-    test_name: "user_boundary_end_mutant".into(),
-    gen_config: RunConfig {
-      spec: SPEC.into(),
-      main: Some("user_boundary_end".into()),
-      init: None,
-      step: None,
-      max_samples: Some(30),
-      max_steps: Some(10),
-      seed: "0x2611".into(),
-    },
-  };
-  let err = run_test(UserBoundaryEndDriver::new(true), config)
-    .expect_err("mutant dropping /user boundary DeadLetters must diverge");
-  let msg = format!("{err:?}");
-  assert!(
-    msg.contains("dead_letters_delivered") || msg.contains("deadLettersDelivered"),
-    "expected dead_letters_delivered divergence on mutant, got: {msg}"
-  );
+  let mutants = [
+    ("stepMutantEndLosesWaiting", "mutantEndLosesWaiting", &["delivered"][..]),
+    ("stepMutantEndSkipsFailure", "mutantEndSkipsFailure", &["failureDecided"][..]),
+  ];
+  for (step, action, fields) in mutants {
+    let (_, differences) = replay(step);
+    let expected = Differences::from([(action.to_string(), fields.iter().copied().collect())]);
+    assert_eq!(differences, expected, "{step} differs after `{action}` in {fields:?}");
+  }
 }

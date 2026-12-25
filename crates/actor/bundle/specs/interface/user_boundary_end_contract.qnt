@@ -3,144 +3,192 @@
 //
 // Copyright (c) 2026 fraktor-rs contributors
 //
-// Clean-room model of hand-driven `/user` shutdown draining waiting boundary
-// envelopes to `DeadLetter` subscribers below `/system` before `/system`
-// stops, and deciding queued `/user` failures before `/user` stops (#2611;
-// Pekko v2.0.0 `actor/dungeon/FaultHandling.scala:180-212,247-276`,
-// `dispatch/Mailbox.scala:303-317,354-368`,
-// `actor/ActorRefProvider.scala:345-376`).
+// Contract of the end of `/user` on a system that its caller drives, while
+// messages for `/user` and a failure of its child still wait (#2611). A
+// subscriber below `/system` receives the dead letters. Pekko v2.0.0:
+// - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:303-317,354-368
+//   (a system message such as `Failed` comes before the rest, and `cleanUp`
+//   sends what is left to the dead letters)
+// - actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:180-212,247-276
+// - actor/src/main/scala/org/apache/pekko/actor/ActorRefProvider.scala:345-376
+//   (`/system` stops what is below it after `/user` has ended)
 module user_boundary_end {
-  type EndPhase = Open | UserStopping | SystemStopping | Closed
-
-  var phase: EndPhase
-  var boundaryMsgs: int
-  var snapshotRemaining: int
-  var deadLettersDelivered: int
-  var pendingFailure: bool
+  // The messages for `/user` that nobody has taken yet.
+  var waiting: int
+  // The dead letters that the subscriber below `/system` has received.
+  var delivered: int
+  // Whether the failure of a child waits for the decision of `/user`.
+  var failing: bool
   var failureDecided: bool
-  var systemSubOpen: bool
+  var endRequested: bool
+  var subscriberOpen: bool
+  var systemClosed: bool
 
-  action init = all {
-    phase' = Open,
-    boundaryMsgs' = 0,
-    snapshotRemaining' = 0,
-    deadLettersDelivered' = 0,
-    pendingFailure' = false,
+  action init: bool = all {
+    waiting' = 0,
+    delivered' = 0,
+    failing' = false,
     failureDecided' = false,
-    systemSubOpen' = true,
+    endRequested' = false,
+    subscriberOpen' = true,
+    systemClosed' = false,
   }
 
-  action sendToUser = all {
-    phase == Open,
-    boundaryMsgs < 3,
-    phase' = phase,
-    boundaryMsgs' = boundaryMsgs + 1,
-    snapshotRemaining' = snapshotRemaining,
-    deadLettersDelivered' = deadLettersDelivered,
-    pendingFailure' = pendingFailure,
+  action sendToUser: bool = all {
+    not(endRequested),
+    waiting + delivered < 3,
+    waiting' = waiting + 1,
+    delivered' = delivered,
+    failing' = failing,
     failureDecided' = failureDecided,
-    systemSubOpen' = systemSubOpen,
+    endRequested' = endRequested,
+    subscriberOpen' = subscriberOpen,
+    systemClosed' = systemClosed,
   }
 
-  action queueUserFailure = all {
-    phase == Open,
-    not(pendingFailure),
+  // The child handles a message and fails.
+  action failChild: bool = all {
+    not(endRequested),
+    waiting == 0,
+    not(failing),
     not(failureDecided),
-    phase' = phase,
-    boundaryMsgs' = boundaryMsgs,
-    snapshotRemaining' = snapshotRemaining,
-    deadLettersDelivered' = deadLettersDelivered,
-    pendingFailure' = true,
+    waiting' = waiting,
+    delivered' = delivered,
+    failing' = true,
     failureDecided' = failureDecided,
-    systemSubOpen' = systemSubOpen,
+    endRequested' = endRequested,
+    subscriberOpen' = subscriberOpen,
+    systemClosed' = systemClosed,
   }
 
-  action decideFailure = all {
-    phase == Open,
-    pendingFailure,
-    phase' = phase,
-    boundaryMsgs' = boundaryMsgs,
-    snapshotRemaining' = snapshotRemaining,
-    deadLettersDelivered' = deadLettersDelivered,
-    pendingFailure' = false,
+  action requestEnd: bool = all {
+    not(endRequested),
+    waiting' = waiting,
+    delivered' = delivered,
+    failing' = failing,
+    failureDecided' = failureDecided,
+    endRequested' = true,
+    subscriberOpen' = subscriberOpen,
+    systemClosed' = systemClosed,
+  }
+
+  // `/user` decides before it stops.
+  action decideFailure: bool = all {
+    endRequested,
+    failing,
+    waiting' = waiting,
+    delivered' = delivered,
+    failing' = false,
     failureDecided' = true,
-    systemSubOpen' = systemSubOpen,
+    endRequested' = endRequested,
+    subscriberOpen' = subscriberOpen,
+    systemClosed' = systemClosed,
   }
 
-  action startUserEnd = all {
-    phase == Open,
-    not(pendingFailure),
-    phase' = UserStopping,
-    boundaryMsgs' = 0,
-    snapshotRemaining' = boundaryMsgs,
-    deadLettersDelivered' = deadLettersDelivered,
-    pendingFailure' = false,
+  // `/user` has stopped, so what waited for it is a dead letter. Before the end
+  // it would only be unhandled, which is no part of this contract.
+  action deliverDeadLetter: bool = all {
+    endRequested,
+    not(failing),
+    waiting > 0,
+    waiting' = waiting - 1,
+    delivered' = delivered + 1,
+    failing' = failing,
     failureDecided' = failureDecided,
-    systemSubOpen' = systemSubOpen,
+    endRequested' = endRequested,
+    subscriberOpen' = subscriberOpen,
+    systemClosed' = systemClosed,
   }
 
-  action deliverBoundaryDeadLetter = all {
-    phase == UserStopping,
-    snapshotRemaining > 0,
-    phase' = phase,
-    boundaryMsgs' = boundaryMsgs,
-    snapshotRemaining' = snapshotRemaining - 1,
-    deadLettersDelivered' = deadLettersDelivered + 1,
-    pendingFailure' = pendingFailure,
+  action endSystem: bool = all {
+    endRequested,
+    not(systemClosed),
+    not(failing),
+    waiting == 0,
+    waiting' = waiting,
+    delivered' = delivered,
+    failing' = failing,
     failureDecided' = failureDecided,
-    systemSubOpen' = systemSubOpen,
+    endRequested' = endRequested,
+    subscriberOpen' = false,
+    systemClosed' = true,
   }
 
-  action startSystemEnd = all {
-    phase == UserStopping,
-    snapshotRemaining == 0,
-    phase' = SystemStopping,
-    boundaryMsgs' = boundaryMsgs,
-    snapshotRemaining' = 0,
-    deadLettersDelivered' = deadLettersDelivered,
-    pendingFailure' = pendingFailure,
+  action stayClosed: bool = all {
+    systemClosed,
+    waiting' = waiting,
+    delivered' = delivered,
+    failing' = failing,
     failureDecided' = failureDecided,
-    systemSubOpen' = false,
-  }
-
-  action finishSystem = all {
-    phase == SystemStopping,
-    phase' = Closed,
-    boundaryMsgs' = boundaryMsgs,
-    snapshotRemaining' = 0,
-    deadLettersDelivered' = deadLettersDelivered,
-    pendingFailure' = pendingFailure,
-    failureDecided' = failureDecided,
-    systemSubOpen' = false,
+    endRequested' = endRequested,
+    subscriberOpen' = subscriberOpen,
+    systemClosed' = systemClosed,
   }
 
   action step = any {
     sendToUser,
-    queueUserFailure,
+    failChild,
+    requestEnd,
     decideFailure,
-    startUserEnd,
-    deliverBoundaryDeadLetter,
-    startSystemEnd,
-    finishSystem,
+    deliverDeadLetter,
+    endSystem,
+    stayClosed,
   }
 
-  val systemSubOpenWhileDraining =
-    snapshotRemaining > 0 implies systemSubOpen
+  // The broken versions of the negative controls: the end does not wait.
+  action mutantEndLosesWaiting: bool = all {
+    endRequested,
+    not(failing),
+    waiting > 0,
+    waiting' = waiting,
+    delivered' = delivered,
+    failing' = failing,
+    failureDecided' = failureDecided,
+    endRequested' = endRequested,
+    subscriberOpen' = false,
+    systemClosed' = true,
+  }
 
-  val failureDecidedBeforeUserStops =
-    phase != Open implies not(pendingFailure)
+  action mutantEndSkipsFailure: bool = all {
+    endRequested,
+    failing,
+    waiting == 0,
+    waiting' = waiting,
+    delivered' = delivered,
+    failing' = failing,
+    failureDecided' = failureDecided,
+    endRequested' = endRequested,
+    subscriberOpen' = false,
+    systemClosed' = true,
+  }
+
+  // The steps of the negative controls.
+  action stepMutantEndLosesWaiting = any { step, mutantEndLosesWaiting }
+  action stepMutantEndSkipsFailure = any { step, mutantEndSkipsFailure }
+
+  val nothingWaitsAtTheEnd = systemClosed implies (waiting == 0 and not(failing))
+  val subscriberOutlivesDeadLetters = waiting > 0 implies subscriberOpen
 
   val invariant = all {
-    systemSubOpenWhileDraining,
-    failureDecidedBeforeUserStops,
+    nothingWaitsAtTheEnd,
+    subscriberOutlivesDeadLetters,
   }
 
-  run boundaryMessagesDeliveredBeforeSystemStopsTest =
+  run deadLettersArriveBeforeTheEndTest =
     init
       .then(sendToUser).then(sendToUser)
-      .then(startUserEnd).expect(snapshotRemaining == 2 and systemSubOpen and invariant)
-      .then(deliverBoundaryDeadLetter).expect(deadLettersDelivered == 1 and systemSubOpen and invariant)
-      .then(deliverBoundaryDeadLetter).expect(deadLettersDelivered == 2 and snapshotRemaining == 0 and invariant)
-      .then(startSystemEnd).expect(not(systemSubOpen) and invariant)
-      .then(finishSystem).expect(phase == Closed and deadLettersDelivered == 2 and invariant)
+      .then(requestEnd).expect(waiting == 2 and invariant)
+      .then(deliverDeadLetter).then(deliverDeadLetter).expect(delivered == 2 and subscriberOpen and invariant)
+      .then(endSystem).expect(systemClosed and invariant)
+
+  run failureIsDecidedBeforeTheEndTest =
+    init
+      .then(failChild).then(sendToUser).then(requestEnd)
+      .then(decideFailure).expect(failureDecided and waiting == 1 and invariant)
+      .then(deliverDeadLetter).then(endSystem).expect(delivered == 1 and invariant)
+
+  run mutantEndLosesWaitingTest =
+    init.then(sendToUser).then(requestEnd).then(mutantEndLosesWaiting).expect(not(invariant))
+  run mutantEndSkipsFailureTest =
+    init.then(failChild).then(requestEnd).then(mutantEndSkipsFailure).expect(not(invariant))
 }
