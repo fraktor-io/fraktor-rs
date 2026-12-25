@@ -28,10 +28,10 @@ use std::{
 
 use fraktor_actor_port::{
   executor::{ExecutorKind, ExecutorSettings},
-  DispatcherExecutor, DispatcherExecutorFactory, Runnable,
+  DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable,
 };
 
-use super::{AffinityPoolConfig, AffinityPoolExecutor, FairDistributionHashCache, QueueSelector};
+use super::{AffinityPoolConfig, AffinityPoolExecutor, FairDistributionHashCache, QueueSelector, RejectionHandler};
 use crate::{affinity_pool::AffinityPoolExecutorFactory, thread_pool::ForkJoinExecutorFactory};
 
 fn dilated(base: Duration) -> Duration {
@@ -198,6 +198,7 @@ fn fair_distribution_hash_cache_is_deterministic_and_respects_threshold() {
   let v1 = 1_u64;
   let v2 = 2_u64;
   let v3 = 3_u64;
+  let v4 = 4_u64;
   let t1 = Runnable::new(move || {
     black_box(v1);
   });
@@ -207,19 +208,25 @@ fn fair_distribution_hash_cache_is_deterministic_and_respects_threshold() {
   let t3 = Runnable::new(move || {
     black_box(v3);
   });
+  let t4 = Runnable::new(move || {
+    black_box(v4);
+  });
 
+  // Pekko `AffinityPool.scala:451`: `prev.size > threshold`, so with
+  // `threshold = 2`, entries at len 0, 1, 2 are cached round-robin (0, 1, 2)
+  // and the 4th (len 3 > 2) falls back to `sbhash`.
   let q1a = selector.select_queue(&t1, 4);
   let q1b = selector.select_queue(&t1, 4);
   assert_eq!(q1a, q1b);
   assert_eq!(q1a, 0);
 
-  let q2 = selector.select_queue(&t2, 4);
-  assert_eq!(q2, 1);
+  assert_eq!(selector.select_queue(&t2, 4), 1);
+  assert_eq!(selector.select_queue(&t3, 4), 2);
 
-  let q3a = selector.select_queue(&t3, 4);
-  let q3b = selector.select_queue(&t3, 4);
-  assert_eq!(q3a, q3b);
-  assert!(q3a < 4);
+  let q4a = selector.select_queue(&t4, 4);
+  let q4b = selector.select_queue(&t4, 4);
+  assert_eq!(q4a, q4b);
+  assert!(q4a < 4);
 
   let zero = FairDistributionHashCache::new(0);
   let z1 = zero.select_queue(&t1, 4);
@@ -320,11 +327,43 @@ fn panic_during_shutdown_does_not_spawn_replacement_worker() {
 
   pool.shutdown();
   release.wait();
+  // Pekko `AffinityPool.scala:194`: `!abruptTermination` prevents abrupt exit
+  // of the last worker during `ShuttingDown` from transitioning to `Terminated`
+  // until `shutdown_now()` is called.
   assert!(
-    pool.await_termination(dilated(Duration::from_secs(5))),
-    "pool must terminate without spawning a replacement worker on panic during ShuttingDown"
+    !pool.await_termination(dilated(Duration::from_millis(50))),
+    "abrupt exit of last worker during ShuttingDown must stay in ShuttingDown until shutdown_now"
   );
+  assert!(!pool.is_terminated());
+
+  pool.shutdown_now();
+  assert!(pool.await_termination(dilated(Duration::from_secs(5))));
   assert!(pool.is_terminated());
+}
+
+struct CountingRejectionHandler(Arc<AtomicUsize>);
+
+impl RejectionHandler for CountingRejectionHandler {
+  fn reject(&self, task: Runnable) -> Result<(), RejectedExecution> {
+    self.0.fetch_add(1, Ordering::SeqCst);
+    Err(RejectedExecution::new(task))
+  }
+}
+
+#[test]
+fn factory_wires_custom_queue_selector_and_rejection_handler() {
+  let rejections = Arc::new(AtomicUsize::new(0));
+  let rejections_clone = Arc::clone(&rejections);
+  let config = AffinityPoolConfig::new(NonZeroUsize::new(1).unwrap());
+  let factory = AffinityPoolExecutorFactory::new(config)
+    .with_queue_selector_factory(|| Arc::new(FixedQueueSelector(0)))
+    .with_rejection_handler_factory(move || Arc::new(CountingRejectionHandler(Arc::clone(&rejections_clone))));
+
+  let pool = factory.create("sys-custom-handlers");
+  pool.shutdown();
+  let result = pool.execute(Runnable::new(|| {}));
+  assert!(result.is_err());
+  assert_eq!(rejections.load(Ordering::SeqCst), 1);
 }
 
 #[test]

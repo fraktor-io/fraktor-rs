@@ -9,7 +9,9 @@
     "crates/actor/adaptor-std/src/affinity_pool/fair_distribution_hash_cache.rs",
     "crates/actor/adaptor-std/src/affinity_pool/idle_strategy.rs",
     "crates/actor/adaptor-std/src/affinity_pool/worker_queue.rs",
-    "crates/actor/adaptor-std/src/affinity_pool/pool_state.rs"
+    "crates/actor/adaptor-std/src/affinity_pool/pool_state.rs",
+    "crates/actor/adaptor-std/src/affinity_pool/rejection_handler.rs",
+    "crates/actor/adaptor-std/src/affinity_pool/throw_on_overflow_rejection_handler.rs"
   ],
   "role": "positive",
   "mode": "quint-connect",

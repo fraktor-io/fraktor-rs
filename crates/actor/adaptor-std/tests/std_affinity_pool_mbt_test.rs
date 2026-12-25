@@ -26,6 +26,7 @@ use std::{
   collections::BTreeMap,
   env,
   num::NonZeroUsize,
+  panic,
   rc::Rc,
   result,
   sync::mpsc::{self, Receiver, Sender},
@@ -75,9 +76,10 @@ struct Observed {
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct ModelWorker {
   running: i64,
-  queue: Vec<i64>,
+  queued_len: usize,
   renewed: bool,
 }
 
@@ -85,7 +87,8 @@ struct ModelWorker {
 #[serde(rename_all = "camelCase")]
 struct ModelState {
   pool_state: serde_json::Value,
-  workers: BTreeMap<i64, ModelWorker>,
+  w0: ModelWorker,
+  w1: ModelWorker,
   completed: i64,
   rejected: i64,
 }
@@ -99,11 +102,11 @@ impl From<ModelState> for Observed {
       | "Terminated" | "ShutDown" => PoolPhase::Terminated,
       | other => panic!("unexpected PoolState tag: {other}"),
     };
-    let workers = model
-      .workers
-      .into_iter()
-      .map(|(k, w)| (k, ObservedWorker { running: w.running, queued: w.queue.len(), renewed: w.renewed }))
-      .collect();
+    let mut workers = BTreeMap::new();
+    workers
+      .insert(0, ObservedWorker { running: model.w0.running, queued: model.w0.queued_len, renewed: model.w0.renewed });
+    workers
+      .insert(1, ObservedWorker { running: model.w1.running, queued: model.w1.queued_len, renewed: model.w1.renewed });
     Self { pool_phase, workers, completed: model.completed, rejected: model.rejected }
   }
 }
@@ -111,6 +114,14 @@ impl From<ModelState> for Observed {
 enum Command {
   Finish,
   Panic,
+}
+
+struct PanicSignal(Sender<usize>, usize);
+
+impl Drop for PanicSignal {
+  fn drop(&mut self) {
+    let _ = self.0.send(self.1);
+  }
 }
 
 struct RunningHandle {
@@ -130,16 +141,20 @@ struct Replay {
   completed: i64,
   rejected: i64,
   shutting_down: bool,
+  abrupt_during_shutdown: bool,
   started_rx: Receiver<(usize, i64, String, Sender<Command>)>,
   started_tx: Sender<(usize, i64, String, Sender<Command>)>,
   finished_rx: Receiver<usize>,
   finished_tx: Sender<usize>,
+  panicked_rx: Receiver<usize>,
+  panicked_tx: Sender<usize>,
 }
 
 impl Replay {
   fn new() -> Self {
     let (started_tx, started_rx) = mpsc::channel();
     let (finished_tx, finished_rx) = mpsc::channel();
+    let (panicked_tx, panicked_rx) = mpsc::channel();
     Self {
       pool: None,
       initial_threads: [None, None],
@@ -152,24 +167,30 @@ impl Replay {
       completed: 0,
       rejected: 0,
       shutting_down: false,
+      abrupt_during_shutdown: false,
       started_rx,
       started_tx,
       finished_rx,
       finished_tx,
+      panicked_rx,
+      panicked_tx,
     }
   }
 
   fn reset(&mut self) {
     self.cleanup();
-    let config = AffinityPoolConfig::new(NonZeroUsize::new(2).unwrap())
-      .with_task_queue_size(NonZeroUsize::new(2).unwrap())
+    let config = AffinityPoolConfig::new(NonZeroUsize::new(1).unwrap().saturating_add(1))
+      .with_task_queue_size(NonZeroUsize::new(1).unwrap())
       .with_idle_cpu_level(1);
     let (started_tx, started_rx) = mpsc::channel();
     let (finished_tx, finished_rx) = mpsc::channel();
+    let (panicked_tx, panicked_rx) = mpsc::channel();
     self.started_tx = started_tx;
     self.started_rx = started_rx;
     self.finished_tx = finished_tx;
     self.finished_rx = finished_rx;
+    self.panicked_tx = panicked_tx;
+    self.panicked_rx = panicked_rx;
     self.initial_threads = [None, None];
     self.current_threads = [None, None];
     self.running = [None, None];
@@ -180,6 +201,7 @@ impl Replay {
     self.completed = 0;
     self.rejected = 0;
     self.shutting_down = false;
+    self.abrupt_during_shutdown = false;
     self.pool = Some(AffinityPoolExecutor::new("mbt-affinity", config));
   }
 
@@ -226,6 +248,7 @@ impl Replay {
     let task_id = self.next_task;
     let started_tx = self.started_tx.clone();
     let finished_tx = self.finished_tx.clone();
+    let panicked_tx = self.panicked_tx.clone();
     let was_idle = self.live[key] && self.running[key].is_none() && self.queued[key] == 0;
     let pool = self.pool.as_ref().expect("pool initialized");
     let runnable = Runnable::new(move || {
@@ -237,7 +260,7 @@ impl Replay {
           let _ = finished_tx.send(key);
         },
         | Ok(Command::Panic) => {
-          panic!("mbt intentional panic on key {key}");
+          panic::panic_any(PanicSignal(panicked_tx, key));
         },
       }
     })
@@ -278,10 +301,24 @@ impl Replay {
 
   fn panic_slot(&mut self, key: usize) {
     let handle = self.running[key].take().expect("worker must be running");
+    if self.shutting_down && !self.live[1 - key] {
+      // Allow the already-idle peer worker unparked by `shutdown()` to finish
+      // `on_worker_exit` first, matching the model's `settle` on `shutdown`.
+      thread::sleep(dilated(Duration::from_millis(5)));
+    }
     handle.cmd_tx.send(Command::Panic).unwrap();
+    // Wait until `handle_worker_panic` has finished and dropped the panic payload.
+    let deadline = Instant::now() + dilated(SETTLE_LIMIT);
+    loop {
+      let remaining = deadline.saturating_duration_since(Instant::now());
+      let panicked_key = self.panicked_rx.recv_timeout(remaining).unwrap();
+      if panicked_key == key {
+        break;
+      }
+    }
     if self.shutting_down {
       self.live[key] = false;
-      self.settle_termination();
+      self.abrupt_during_shutdown = true;
       return;
     }
     if self.queued[key] > 0 {
@@ -303,7 +340,7 @@ impl Replay {
   }
 
   fn settle_termination(&mut self) {
-    if self.shutting_down && !self.live[0] && !self.live[1] {
+    if self.shutting_down && !self.abrupt_during_shutdown && !self.live[0] && !self.live[1] {
       if let Some(pool) = self.pool.as_ref() {
         assert!(pool.await_termination(dilated(SETTLE_LIMIT)), "pool failed to terminate after workers exited");
       }

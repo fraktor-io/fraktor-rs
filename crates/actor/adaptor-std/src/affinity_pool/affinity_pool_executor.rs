@@ -31,7 +31,9 @@ use fraktor_actor_port::{DispatcherExecutor, RejectedExecution, Runnable};
 
 use super::{
   affinity_pool_config::AffinityPoolConfig, fair_distribution_hash_cache::FairDistributionHashCache,
-  idle_strategy::IdleStrategy, pool_state::PoolState, queue_selector::QueueSelector, worker_queue::WorkerQueue,
+  idle_strategy::IdleStrategy, pool_state::PoolState, queue_selector::QueueSelector,
+  rejection_handler::RejectionHandler, throw_on_overflow_rejection_handler::ThrowOnOverflowRejectionHandler,
+  worker_queue::WorkerQueue,
 };
 
 #[cfg(test)]
@@ -78,6 +80,7 @@ struct Shared {
   started_threads: AtomicU64,
   slots: Vec<WorkerSlot>,
   queue_selector: Arc<dyn QueueSelector>,
+  rejection_handler: Arc<dyn RejectionHandler>,
   bookkeeping: Mutex<Bookkeeping>,
   termination_cv: Condvar,
 }
@@ -95,13 +98,30 @@ impl AffinityPoolExecutor {
     Self::with_queue_selector(name, config, selector)
   }
 
-  /// Creates and starts an affinity pool with a custom [`QueueSelector`].
+  /// Creates and starts an affinity pool with a custom [`QueueSelector`] and
+  /// default [`ThrowOnOverflowRejectionHandler`].
   ///
   /// # Panics
   ///
   /// Panics if `name` contains a NUL byte or if initial worker threads cannot
   /// be spawned.
   pub fn with_queue_selector(name: &str, config: AffinityPoolConfig, queue_selector: Arc<dyn QueueSelector>) -> Self {
+    Self::with_handlers(name, config, queue_selector, Arc::new(ThrowOnOverflowRejectionHandler::new()))
+  }
+
+  /// Creates and starts an affinity pool with custom [`QueueSelector`] and
+  /// [`RejectionHandler`] (`AffinityPool.scala:116-124`).
+  ///
+  /// # Panics
+  ///
+  /// Panics if `name` contains a NUL byte or if initial worker threads cannot
+  /// be spawned.
+  pub fn with_handlers(
+    name: &str,
+    config: AffinityPoolConfig,
+    queue_selector: Arc<dyn QueueSelector>,
+    rejection_handler: Arc<dyn RejectionHandler>,
+  ) -> Self {
     assert!(!name.contains('\0'), "the name of an affinity pool cannot contain a NUL byte: {name:?}");
     let parallelism = config.parallelism().get();
     let capacity = config.task_queue_size().get();
@@ -122,6 +142,7 @@ impl AffinityPoolExecutor {
       started_threads: AtomicU64::new(0),
       slots,
       queue_selector,
+      rejection_handler,
       bookkeeping: Mutex::new(Bookkeeping { live_workers: 0 }),
       termination_cv: Condvar::new(),
     });
@@ -186,7 +207,7 @@ impl DispatcherExecutor for AffinityPoolExecutor {
     let index = self.shared.queue_selector.select_queue(&task, self.shared.parallelism) % self.shared.parallelism;
     let slot = &self.shared.slots[index];
     if !self.shared.state().accepts_tasks() {
-      return Err(RejectedExecution::new(task));
+      return self.shared.rejection_handler.reject(task);
     }
     match slot.queue.try_push_while_accepting(task, &self.shared.pool_state) {
       | Ok(()) => {
@@ -195,7 +216,7 @@ impl DispatcherExecutor for AffinityPoolExecutor {
         }
         Ok(())
       },
-      | Err(rejected) => Err(RejectedExecution::new(rejected)),
+      | Err(rejected) => self.shared.rejection_handler.reject(rejected),
     }
   }
 
@@ -320,14 +341,14 @@ impl Shared {
   /// Spawns a replacement ONLY when `poolState == Running`. If spawning fails
   /// during `Running`, reports the error to the panic hook and returns `false`
   /// so the current thread retains ownership of `slot_index` and keeps draining.
-  /// During `ShuttingDown` or later, does not spawn a replacement, decrements
-  /// `live_workers` via `on_worker_exit`, and returns `true`.
+  /// During `ShuttingDown` or later, does not spawn a replacement and does not
+  /// transition `ShuttingDown` to `ShutDown`/`Terminated` (`!abruptTermination`
+  /// guard at `AffinityPool.scala:194`); `shutdown_now` terminates the pool.
   fn handle_worker_panic(shared: &Arc<Self>, slot_index: usize) -> bool {
     let mut bookkeeping = shared.lock_bookkeeping();
     let state = shared.state();
     if state != PoolState::Running {
-      drop(bookkeeping);
-      Self::on_worker_exit(shared);
+      bookkeeping.live_workers = bookkeeping.live_workers.saturating_sub(1);
       return true;
     }
     match Self::spawn_worker(shared, slot_index, &mut bookkeeping) {
