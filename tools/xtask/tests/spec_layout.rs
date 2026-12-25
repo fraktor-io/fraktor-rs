@@ -107,7 +107,10 @@ module scheduler_impl {
 #[test]
 fn conforming_specs_pass_layout_check_cleanly() {
   let root = fresh_workspace();
-  write(&root, "crates/actor/bundle/specs/interface/actor_system_contract.qnt", CONFORMING_INTERFACE);
+  write(&root, "crates/actor/bundle/src/adaptor.rs", "pub mod tracing_logger;\n");
+  write(&root, "crates/actor/bundle/src/adaptor/tracing_logger.rs", "");
+  write(&root, "crates/actor/bundle/specs/interface/tracing_logger_marker_contract.qnt", CONFORMING_INTERFACE);
+  write(&root, "crates/actor/kernel/specs/interface/actor_system_contract.qnt", CONFORMING_INTERFACE);
   write(&root, "crates/actor/kernel/specs/boundary/mailbox_boundary.qnt", CONFORMING_BOUNDARY);
   write(&root, "crates/actor/kernel/specs/impl/scheduler_impl.qnt", CONFORMING_IMPL);
   write(
@@ -191,7 +194,7 @@ fn ratchet_warns_on_untouched_grandfathered_and_fails_on_touched_or_grown_or_unu
   // 4. Migrating legacy.qnt without removing its lock row -> LAYOUT_ROW_UNUSED error.
   fs::remove_file(root.join("crates/actor/bundle/specs/added.qnt")).unwrap();
   fs::remove_file(root.join("crates/actor/bundle/specs/legacy.qnt")).unwrap();
-  write(&root, "crates/actor/bundle/specs/interface/legacy_contract.qnt", CONFORMING_INTERFACE);
+  write(&root, "crates/actor/kernel/specs/interface/legacy_contract.qnt", CONFORMING_INTERFACE);
   write(&root, "docs/verification/spec-layout.lock", "crates/actor/bundle/specs/legacy.qnt\n");
   let unused = run_spec_kind(&root, &[], false);
   let unused_err = String::from_utf8_lossy(&unused.stderr);
@@ -263,7 +266,8 @@ module importer_rules {
   let out = run_spec_kind(&root, &[], false);
   let stderr = String::from_utf8_lossy(&out.stderr);
   assert_eq!(out.status.code(), Some(0), "expected no Catch-22 and no SPEC_LAYOUT_TOUCHED:\n{stderr}");
-  assert!(!stderr.contains("SPEC_OWNING_CRATE"), "{stderr}");
+  assert!(!stderr.contains("scheduler_impl.qnt"), "{stderr}");
+  assert!(!stderr.contains("[SPEC_OWNING_CRATE]"), "{stderr}");
   assert!(!stderr.contains("SPEC_LAYOUT_TOUCHED"), "{stderr}");
   assert!(stderr.contains("warning[spec-layout]: crates/actor/bundle/specs/grandfathered_importer.qnt:"), "{stderr}");
 
@@ -284,5 +288,84 @@ module importer_rules {
   assert!(
     touched_err.contains("[SPEC_LAYOUT_TOUCHED] crates/actor/bundle/specs/grandfathered_importer.qnt:"),
     "{touched_err}"
+  );
+}
+
+#[test]
+fn bundle_interface_spec_without_bundle_src_module_fails_spec_owning_crate() {
+  let root = fresh_workspace();
+  write(&root, "crates/actor/bundle/src/adaptor.rs", "pub mod tracing_logger;\n");
+  write(&root, "crates/actor/bundle/src/adaptor/tracing_logger.rs", "");
+  // Unlocked interface spec whose subject does NOT live in `crates/actor/bundle/src/`.
+  write(&root, "crates/actor/bundle/specs/interface/actor_address_contract.qnt", CONFORMING_INTERFACE);
+  // Unlocked boundary spec whose subject does NOT live in `crates/actor/bundle/src/`.
+  write(&root, "crates/actor/bundle/specs/boundary/classic_pipe_example_boundary.qnt", CONFORMING_BOUNDARY);
+  // Unlocked interface spec whose subject DOES live in
+  // `crates/actor/bundle/src/adaptor/tracing_logger.rs`.
+  write(&root, "crates/actor/bundle/specs/interface/tracing_logger_marker_contract.qnt", CONFORMING_INTERFACE);
+
+  let out = run_spec_kind(&root, &["--check-layout"], false);
+  fs::remove_dir_all(&root).unwrap();
+  let stderr = String::from_utf8_lossy(&out.stderr);
+  assert_eq!(out.status.code(), Some(1), "stderr:\n{stderr}");
+  assert!(
+    stderr.contains("[SPEC_OWNING_CRATE] crates/actor/bundle/specs/interface/actor_address_contract.qnt:"),
+    "{stderr}"
+  );
+  assert!(
+    stderr.contains("[SPEC_OWNING_CRATE] crates/actor/bundle/specs/boundary/classic_pipe_example_boundary.qnt:"),
+    "{stderr}"
+  );
+  assert!(
+    !stderr.contains("tracing_logger_marker_contract.qnt"),
+    "bundle-owned adaptor spec must pass cleanly, got:\n{stderr}"
+  );
+}
+
+#[test]
+fn bundle_owning_crate_lock_warns_and_rejects_widening() {
+  let root = fresh_workspace();
+  write(&root, "crates/actor/bundle/specs/interface/actor_address_contract.qnt", CONFORMING_INTERFACE);
+  write(
+    &root,
+    "docs/verification/spec-layout.lock",
+    "# spec-layout-epoch: 2\ncrates/actor/bundle/specs/interface/actor_address_contract.qnt\n",
+  );
+  git(&root, &["add", "-A"]);
+  git(&root, &["commit", "-qm", "base"]);
+  git(&root, &["checkout", "-q", "-b", "feature"]);
+
+  // 1. Locked pre-existing bundle violation -> exit 0 with visible warnings + CI annotation.
+  let out = run_spec_kind(&root, &["--check-layout"], true);
+  let stdout = String::from_utf8_lossy(&out.stdout);
+  let stderr = String::from_utf8_lossy(&out.stderr);
+  assert_eq!(out.status.code(), Some(0), "stderr:\n{stderr}");
+  assert!(
+    stderr.contains(
+      "warning[spec-layout]: crates/actor/bundle/specs/interface/actor_address_contract.qnt: SPEC_OWNING_CRATE"
+    ),
+    "{stderr}"
+  );
+  assert!(
+    stdout.contains(
+      "::warning title=spec-layout::crates/actor/bundle/specs/interface/actor_address_contract.qnt: SPEC_OWNING_CRATE"
+    ),
+    "{stdout}"
+  );
+
+  // 2. Widening the lockfile with a second violation at epoch 2 -> LAYOUT_ROW_ADDED error.
+  write(&root, "crates/actor/bundle/specs/interface/another_kernel_contract.qnt", CONFORMING_INTERFACE);
+  write(
+    &root,
+    "docs/verification/spec-layout.lock",
+    "# spec-layout-epoch: 2\ncrates/actor/bundle/specs/interface/actor_address_contract.qnt\ncrates/actor/bundle/specs/interface/another_kernel_contract.qnt\n",
+  );
+  let widened = run_spec_kind(&root, &["--check-layout"], false);
+  fs::remove_dir_all(&root).unwrap();
+  let widened_err = String::from_utf8_lossy(&widened.stderr);
+  assert_eq!(widened.status.code(), Some(1), "stderr:\n{widened_err}");
+  assert!(
+    widened_err.contains("[LAYOUT_ROW_ADDED] crates/actor/bundle/specs/interface/another_kernel_contract.qnt:"),
+    "{widened_err}"
   );
 }
