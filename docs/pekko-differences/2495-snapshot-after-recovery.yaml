@@ -1,7 +1,0 @@
-category: Temporary (to follow Pekko)
-topic: Snapshot after a long recovery in `PersistentActor` of `fraktor-persistence-kernel`
-pekko_source: '`ReplayingEvents.scala:324-329`'
-current_behavior: Pekko v2.0.0 saves a snapshot after a recovery that replayed at least one period of `RetentionCriteria`, and deletes nothing for it. fraktor recommends a snapshot only for new events.
-issue: '#2495'
-resolution_plan: Recommend that snapshot, without deletions (#2495).
-status: open

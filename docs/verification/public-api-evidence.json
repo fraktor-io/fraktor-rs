@@ -2110,7 +2110,7 @@
       "persistence-retention"
     ],
     "quint": [
-      "crates/persistence/kernel/specs/persistence_retention.qnt#invariant"
+      "crates/persistence/kernel/specs/interface/persistence_retention_contract.qnt#invariant"
     ],
     "scope": "PersistentActor deletes old events after a snapshot was saved, and old snapshots only after that deletion succeeded, so that every remaining event keeps the snapshot it is replayed on."
   },

@@ -61,6 +61,18 @@ impl RetentionCriteria {
     }
   }
 
+  /// Returns `true` when a recovery that replayed `events_replayed` events recommends saving a
+  /// snapshot without running retention deletions (`ReplayingEvents.scala:324-329`).
+  #[must_use]
+  pub const fn snapshot_after_recovery(self, events_replayed: u64) -> bool {
+    match self {
+      | Self::Disabled => false,
+      | Self::SnapshotEvery { number_of_events, .. } => {
+        number_of_events != 0 && events_replayed >= number_of_events
+      },
+    }
+  }
+
   /// Returns the highest sequence number older than the kept batches of a snapshot at
   /// `snapshot_sequence_nr`: the snapshot minus `keep_n_snapshots * number_of_events`, at least `0`.
   #[must_use]

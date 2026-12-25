@@ -84,6 +84,11 @@ fn snapshot_every_rejects_zero_counts_and_snapshots_at_multiples() {
   let zero =
     RetentionCriteria::SnapshotEvery { number_of_events: 0, keep_n_snapshots: 1, delete_events_on_snapshot: true };
   assert!(!zero.snapshot_when(0));
+  assert!(!zero.snapshot_after_recovery(0));
+  assert!(!RetentionCriteria::Disabled.snapshot_after_recovery(10));
+  assert!(!retention.snapshot_after_recovery(2));
+  assert!(retention.snapshot_after_recovery(3));
+  assert!(retention.snapshot_after_recovery(5));
 }
 
 #[test]

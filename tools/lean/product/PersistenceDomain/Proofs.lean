@@ -124,6 +124,23 @@ theorem snapshot_when_spec (r : RetentionCriteria) (s : U64) :
     · have hv : n.val ≠ 0 := by scalar_tac
       simp [hv, core.num.U64.is_multiple_of, UScalar.is_multiple_of]
 
+/- A recovery snapshot without retention is due exactly when retention is enabled with a positive
+period and at least `number_of_events` events were replayed (`ReplayingEvents.scala:324-329`). -/
+theorem snapshot_after_recovery_spec (r : RetentionCriteria) (replayed : U64) :
+    RetentionCriteria.snapshot_after_recovery r replayed ⦃ b =>
+      b = true ↔ ∃ n k d, r = RetentionCriteria.SnapshotEvery n k d ∧ 0 < n.val ∧ n.val ≤ replayed.val ⦄ := by
+  unfold RetentionCriteria.snapshot_after_recovery
+  cases r with
+  | Disabled => simp
+  | SnapshotEvery n k d =>
+    by_cases hn : n = 0#u64
+    · subst hn
+      simp
+    · have hpos : 0 < n.val := by
+        have hne : n.val ≠ 0 := fun h => hn (UScalar.eq_of_val_eq (h.trans (by simp)))
+        scalar_tac
+      simp [hn, hpos]
+
 /- The retention deletion bound never exceeds the saved snapshot (`RetentionCriteriaImpl.scala:42-45`). -/
 theorem delete_upper_never_beyond_snapshot (r : RetentionCriteria) (s : U64) :
     RetentionCriteria.delete_upper_sequence_nr r s ⦃ u => u.val ≤ s.val ⦄ := by

@@ -1414,3 +1414,42 @@ fn persistent_repr_keeps_string_manifest_serializer_separate_from_adapter_manife
   assert_eq!(empty_decoded.manifest, "");
   assert_eq!(empty_decoded.payload.downcast_ref::<DomainEvent>(), Some(&DomainEvent(String::from("plain"))));
 }
+
+#[test]
+fn recovery_replaying_full_period_recommends_snapshot_without_deletions() {
+  let recover_with = |criteria: RetentionCriteria, replayed: u64| -> PersistentActor<String> {
+    let mut cfg = PersistenceConfig::new("p-rec-snap".into());
+    cfg.retention = criteria;
+    let mut actor: PersistentActor<String> = PersistentActor::new(cfg, writer("w-rec"));
+    let (_, start_cmds) = actor.start();
+    assert!(matches!(start_cmds.as_slice(), [PersistenceCommand::LoadSnapshot { .. }]));
+    let (_, hi_cmds) = actor.on_snapshot_loaded(actor.session_id(), Ok(None));
+    assert!(matches!(hi_cmds.as_slice(), [PersistenceCommand::ReadHighestSequenceNr { .. }]));
+    let (_, page_cmds) = actor.on_highest_sequence_nr(actor.session_id(), Ok(replayed));
+    if replayed > 0 {
+      let [PersistenceCommand::ReplayPage { session_id, batch_id, .. }] = page_cmds.as_slice() else {
+        panic!("expected ReplayPage, got {page_cmds:?}");
+      };
+      let rows: Vec<JournalRecord> = (1..=replayed).map(|s| rec("p-rec-snap", s, "w1", false)).collect();
+      let (outcomes, _) = actor.on_replay_page(*session_id, *batch_id, Ok(rows));
+      assert!(outcomes.iter().any(|o| matches!(o, PersistenceOutcome::RecoveryCompleted { last_sequence_nr, .. } if *last_sequence_nr == replayed)));
+    }
+    actor
+  };
+
+  // Replaying 5 events with snapshot_every(5, 1, true) recommends a snapshot at 5 whose save deletes nothing.
+  let mut full = recover_with(RetentionCriteria::snapshot_every(5, 1, true).expect("valid"), 5);
+  assert!(full.snapshot_recommended());
+  let (saved_out, del_cmds) = full.on_snapshot_saved(full.session_id(), 5, Ok(()), false);
+  assert!(matches!(saved_out.as_slice(), [PersistenceOutcome::SnapshotSaved { sequence_nr: 5 }]));
+  assert!(del_cmds.is_empty(), "recovery snapshot must use SnapshotWithoutRetention");
+  assert!(!full.snapshot_recommended());
+
+  // Replaying fewer than 5 events recommends no snapshot.
+  let short = recover_with(RetentionCriteria::snapshot_every(5, 1, true).expect("valid"), 4);
+  assert!(!short.snapshot_recommended());
+
+  // Disabled retention recommends no snapshot regardless of replayed count.
+  let disabled = recover_with(RetentionCriteria::Disabled, 5);
+  assert!(!disabled.snapshot_recommended());
+}

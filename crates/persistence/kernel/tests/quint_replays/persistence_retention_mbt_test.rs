@@ -20,7 +20,7 @@ use std::{collections::BTreeSet, time::Duration};
 
 use fraktor_persistence_domain::{
   effector::EffectorPhase,
-  event_sourcing::{Recovery, RetentionCriteria},
+  event_sourcing::{Recovery, RetentionCriteria, SnapshotSelectionCriteria},
   journal_failure::{JournalFailureBackoff, JournalFailurePolicy},
 };
 use fraktor_persistence_kernel::lifecycle::{PersistenceCommand, PersistenceConfig, PersistentActor};
@@ -33,7 +33,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::mbt_support_test::{assert_rejects_mutants, pick, replay_mbt, Mutant};
 
-const SPEC: &str = "specs/persistence_retention.qnt";
+const SPEC: &str = "specs/interface/persistence_retention_contract.qnt";
 
 #[derive(Debug, Deserialize, PartialEq, Serialize)]
 struct Request {
@@ -65,7 +65,11 @@ struct Retention {
 impl Retention {
   fn configure(&mut self, criteria: RetentionCriteria, only_one: bool) {
     let mut config = PersistenceConfig::new("p1".into());
-    config.recovery = Recovery::None;
+    config.recovery = Recovery::Custom {
+      from_snapshot: SnapshotSelectionCriteria::NONE,
+      to_sequence_nr: u64::MAX,
+      replay_max: u64::MAX,
+    };
     config.retention = criteria;
     let backoff = JournalFailureBackoff::new(Duration::from_millis(1), Duration::from_millis(1));
     config.journal_failure_policy = JournalFailurePolicy::RestartWithBackoff(backoff.expect("valid delays"));
@@ -102,10 +106,37 @@ impl Retention {
     actor.restart(next_writer).expect("a pending restart");
   }
 
-  fn recovered(&mut self) {
+  fn recovered(&mut self, replayed: u64) {
     let last_seq = self.last_seq;
     let actor = self.actor();
-    actor.on_highest_sequence_nr(actor.session_id(), Ok(last_seq));
+    let session_id = actor.session_id();
+    let (_, mut cmds) = actor.on_highest_sequence_nr(session_id, Ok(last_seq));
+    let start_seq = last_seq.saturating_sub(replayed).saturating_add(1);
+    let mut emitted = 0_u64;
+    while let Some(cmd) = cmds.pop() {
+      let PersistenceCommand::ReplayPage { session_id, batch_id, from_sequence_nr, to_sequence_nr, max, .. } = cmd
+      else {
+        continue;
+      };
+      let remaining = replayed.saturating_sub(emitted);
+      let limit = usize::try_from(max.min(remaining)).unwrap_or(usize::MAX);
+      let rows: Vec<JournalRecord> = (from_sequence_nr..=to_sequence_nr)
+        .filter(|&seq| replayed > 0 && seq >= start_seq)
+        .take(limit)
+        .map(|seq| {
+          let mut rec = event();
+          rec.sequence_nr = seq;
+          rec.writer_uuid = "w1".into();
+          rec
+        })
+        .collect();
+      emitted = emitted.saturating_add(u64::try_from(rows.len()).unwrap_or(u64::MAX));
+      let (_, next_cmds) = actor.on_replay_page(session_id, batch_id, Ok(rows));
+      cmds.extend(next_cmds);
+      if let Some(next_page) = actor.ack_replay_batch(session_id, batch_id) {
+        cmds.push(next_page);
+      }
+    }
     assert_eq!(actor.last_sequence_nr(), last_seq, "last sequence number");
   }
 
@@ -175,7 +206,7 @@ impl Driver for Retention {
       | "Save" => self.save(pick(step, "seq"), pick(step, "ok")),
       | "Delete" => self.answer_oldest(pick(step, "ok")),
       | "Restart" => self.restart(),
-      | "Recovered" => self.recovered(),
+      | "Recovered" => self.recovered(pick(step, "replayed")),
       | other => panic!("unknown stimulus {other}"),
     }
     Ok(())
@@ -224,6 +255,8 @@ fn retention_replays_all_runs() {
     ("restartForgetsDueSnapshotTest", 7),
     ("lateAnswerTest", 13),
     ("lateFailureDuringSaveTest", 12),
+    ("recoveryFullPeriodRecommendsSnapshotNoDeleteTest", 8),
+    ("recoveryShortReplayRecommendsNoneTest", 5),
   ];
   replay_mbt(SPEC, &runs, Retention::default);
 }
@@ -273,7 +306,7 @@ fn retention_rejects_broken_traces() {
     Mutant {
       name: "BugOwnSnapshotDeletes",
       run: "ownSnapshotTest",
-      edits: &[("requests' = if (ok and asked)", "requests' = if (ok)")],
+      edits: &[("requests' = if (ok and runsRetention)", "requests' = if (ok)")],
       violates: ("onlyAskedSnapshotsDelete", "save"),
       diverges: r#"ownSnapshotTest step 5 Save.requests: expected [{"bound":1,"kind":"events"}], got []"#,
     },
@@ -287,7 +320,7 @@ fn retention_rejects_broken_traces() {
     Mutant {
       name: "BugOverlappingRetention",
       run: "deletionsSkipPeriodTest",
-      edits: &[("endsPeriod and due == 0 and not(inProgress)", "endsPeriod and due == 0")],
+      edits: &[("endsPeriod and not(dueWithRetention) and not(inProgress)", "endsPeriod and not(dueWithRetention)")],
       violates: ("oneRetentionAtATime", "persist"),
       diverges: "deletionsSkipPeriodTest step 6 Persist.recommended: expected true, got false",
     },
@@ -301,7 +334,10 @@ fn retention_rejects_broken_traces() {
     Mutant {
       name: "BugRestartKeepsWaiting",
       run: "lateAnswerTest",
-      edits: &[("due' = 0,\n    inProgress' = false,\n    recommended'", "due' = 0,\n    inProgress' = inProgress,\n    recommended'")],
+      edits: &[(
+        "due' = 0,\n    dueWithRetention' = false,\n    inProgress' = false,\n    recommended'",
+        "due' = 0,\n    dueWithRetention' = false,\n    inProgress' = inProgress,\n    recommended'",
+      )],
       violates: ("restartEndsRetention", "restart"),
       diverges: "lateAnswerTest step 8 Persist.recommended: expected false, got true",
     },
@@ -318,6 +354,20 @@ fn retention_rejects_broken_traces() {
       edits: &[("if (c.onlyOne) [] else request(\"snapshots\", bound - 1)", "[]")],
       violates: ("oldSnapshotsGo", "delete"),
       diverges: r#"snapshotsWaitForEventsTest step 6 Delete.requests: expected [], got [{"bound":1,"kind":"snapshots"}]"#,
+    },
+    Mutant {
+      name: "BugNoRecoverySnapshot",
+      run: "recoveryFullPeriodRecommendsSnapshotNoDeleteTest",
+      edits: &[("val wantsSnapshot = replayed >= config.every", "val wantsSnapshot = false")],
+      violates: ("recoveryPeriodRecommendation", "recoveredInStep"),
+      diverges: "recoveryFullPeriodRecommendsSnapshotNoDeleteTest step 4 Recovered.recommended: expected false, got true",
+    },
+    Mutant {
+      name: "BugRecoverySnapshotDeletesEvents",
+      run: "recoveryFullPeriodRecommendsSnapshotNoDeleteTest",
+      edits: &[("due' = nextDue,\n      dueWithRetention' = false,", "due' = nextDue,\n      dueWithRetention' = wantsSnapshot,")],
+      violates: ("recoveryPeriodRecommendation", "recoveredInStep"),
+      diverges: r#"recoveryFullPeriodRecommendsSnapshotNoDeleteTest step 5 Save.requests: expected [{"bound":2,"kind":"events"}], got []"#,
     },
   ];
   assert_rejects_mutants(SPEC, &mutants, Retention::default);

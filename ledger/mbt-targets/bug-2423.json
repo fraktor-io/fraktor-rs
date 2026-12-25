@@ -1,7 +1,7 @@
 {
   "issue": 2423,
   "behavior": "A snapshot that retention did not ask for deletes no event and no snapshot. That includes one that the application saves after a failed save for retention, and only one retention process runs at a time.",
-  "spec": "crates/persistence/kernel/specs/persistence_retention.qnt",
+  "spec": "crates/persistence/kernel/specs/interface/persistence_retention_contract.qnt",
   "module": "persistence_retention",
   "run": "ownSnapshotTest",
   "replay": "persistence-retention",

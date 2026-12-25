@@ -7,6 +7,7 @@ import PersistenceDomain
 #print axioms PersistenceDomain.Proofs.recovery_none_and_default_bounds
 #print axioms PersistenceDomain.Proofs.snapshot_every_rejects_zero
 #print axioms PersistenceDomain.Proofs.snapshot_when_spec
+#print axioms PersistenceDomain.Proofs.snapshot_after_recovery_spec
 #print axioms PersistenceDomain.Proofs.delete_upper_never_beyond_snapshot
 #print axioms PersistenceDomain.Proofs.events_to_delete_never_beyond_snapshot
 #print axioms PersistenceDomain.Proofs.events_deleted_only_on_request
