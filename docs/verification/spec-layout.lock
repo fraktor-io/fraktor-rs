@@ -68,7 +68,6 @@ crates/actor/bundle/specs/interface/event_stream_subchannel_contract.qnt
 crates/actor/bundle/specs/interface/event_stream_subscriptions_contract.qnt
 crates/actor/bundle/specs/interface/event_stream_unsubscribe_order_contract.qnt
 crates/actor/bundle/specs/interface/event_stream_unsubscriber_contract.qnt
-crates/actor/bundle/specs/interface/executor_timer_deadline_contract.qnt
 crates/actor/bundle/specs/interface/explicit_ask_contract.qnt
 crates/actor/bundle/specs/interface/extension_registry_contract.qnt
 crates/actor/bundle/specs/interface/failure_cause_contract.qnt

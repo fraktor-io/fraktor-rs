@@ -82,7 +82,6 @@ crates/actor/bundle/specs/interface/event_sink_replacement_contract.qnt  # moved
 crates/actor/bundle/specs/interface/event_stream_subchannel_contract.qnt  # moved from crates/actor/bundle/specs/event_stream_subchannel.qnt
 crates/actor/bundle/specs/interface/event_stream_subscriptions_contract.qnt  # moved from crates/actor/bundle/specs/event_stream_subscriptions.qnt
 crates/actor/bundle/specs/interface/event_stream_unsubscribe_order_contract.qnt  # moved from crates/actor/bundle/specs/event_stream_unsubscribe_order.qnt
-crates/actor/bundle/specs/interface/executor_timer_deadline_contract.qnt  # moved from crates/actor/bundle/specs/executor_timer_deadline.qnt
 crates/actor/bundle/specs/interface/explicit_ask_contract.qnt  # moved from crates/actor/bundle/specs/explicit_ask.qnt
 crates/actor/bundle/specs/interface/failure_cause_contract.qnt  # moved from crates/actor/bundle/specs/failure_cause.qnt
 crates/actor/bundle/specs/interface/fatal_delivery_contexts_contract.qnt  # moved from crates/actor/bundle/specs/fatal_delivery_contexts.qnt
@@ -213,6 +212,7 @@ crates/actor/kernel/specs/impl/set_once_impl.qnt  # moved from crates/actor/bund
 crates/actor/kernel/specs/impl/switch_impl.qnt  # moved from crates/actor/bundle/specs/switch.qnt
 crates/actor/kernel/specs/impl/system_replay_tail_impl.qnt  # moved from crates/actor/bundle/specs/system_replay_tail.qnt
 crates/actor/kernel/specs/impl/unbounded_queue_impl.qnt  # moved from crates/actor/bundle/specs/unbounded_queue.qnt
+crates/actor/kernel/specs/interface/executor_timer_deadline_contract.qnt  # moved from crates/actor/bundle/specs/interface/executor_timer_deadline_contract.qnt
 crates/actor/testkit-typed/specs/interface/behavior_test_kit_effects_contract.qnt  # moved from crates/actor/testkit-typed/specs/behavior_test_kit_effects.qnt
 crates/actor/testkit-typed/specs/interface/behavior_test_kit_tasks_contract.qnt  # moved from crates/actor/testkit-typed/specs/behavior_test_kit_tasks.qnt
 crates/actor/testkit-typed/specs/interface/failure_description_contract.qnt  # moved from crates/actor/testkit-typed/specs/failure_description.qnt

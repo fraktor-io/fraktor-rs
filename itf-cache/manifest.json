@@ -8425,7 +8425,7 @@
       "itf_json_hash": "5b9b3a0d700f8e7b07c64e45a70d6b92eaf80224947ab484667fbd627ea03a09"
     },
     "executor_timer_deadline_contract/default_tick_limit": {
-      "spec": "crates/actor/bundle/specs/interface/executor_timer_deadline_contract.qnt",
+      "spec": "crates/actor/kernel/specs/interface/executor_timer_deadline_contract.qnt",
       "trace": "itf-cache/traces/executor_timer_deadline_contract/default_tick_limit.itf.json",
       "kind": "run",
       "main": "executor_timer_deadline",
@@ -8435,11 +8435,11 @@
       "max_samples": 10,
       "max_steps": 12,
       "mbt": true,
-      "qnt_closure_hash": "0bc086544bf6bc613f3cba970cb1964129f6111d2a69307cec4df48e8569ae9f",
-      "itf_json_hash": "35d2e0bcca2f75ea65826522763641579d80d6edaa20992a1995bb14f50980f1"
+      "qnt_closure_hash": "041fa6db3a57966e93357c3b4761c29c3f011f576959bd0a1a5a5bcbf5f3ea12",
+      "itf_json_hash": "ad1affc030e9e4c2a478f8f8bbe8cc9318cf1927676d6959c23e1bb7ba143787"
     },
     "executor_timer_deadline_contract/drifting_occurrence": {
-      "spec": "crates/actor/bundle/specs/interface/executor_timer_deadline_contract.qnt",
+      "spec": "crates/actor/kernel/specs/interface/executor_timer_deadline_contract.qnt",
       "trace": "itf-cache/traces/executor_timer_deadline_contract/drifting_occurrence.itf.json",
       "kind": "run",
       "main": "executor_timer_deadline",
@@ -8449,11 +8449,11 @@
       "max_samples": 40,
       "max_steps": 12,
       "mbt": true,
-      "qnt_closure_hash": "0bc086544bf6bc613f3cba970cb1964129f6111d2a69307cec4df48e8569ae9f",
-      "itf_json_hash": "d7b5705ba412edc94e47ba529afac5fbc996e95f1362d54917b5f49761a4225a"
+      "qnt_closure_hash": "041fa6db3a57966e93357c3b4761c29c3f011f576959bd0a1a5a5bcbf5f3ea12",
+      "itf_json_hash": "eb35db97fe0f8183b384c53af5a683e26b5a3551e83038cea1b37a19e24f8ae6"
     },
     "executor_timer_deadline_contract/init": {
-      "spec": "crates/actor/bundle/specs/interface/executor_timer_deadline_contract.qnt",
+      "spec": "crates/actor/kernel/specs/interface/executor_timer_deadline_contract.qnt",
       "trace": "itf-cache/traces/executor_timer_deadline_contract/init.itf.json",
       "kind": "run",
       "main": "executor_timer_deadline",
@@ -8462,11 +8462,11 @@
       "max_samples": 120,
       "max_steps": 12,
       "mbt": true,
-      "qnt_closure_hash": "0bc086544bf6bc613f3cba970cb1964129f6111d2a69307cec4df48e8569ae9f",
-      "itf_json_hash": "091c4a2ae3da9eb32a579c38dda1c1b319bc1b64213933e750e5de263296e2bf"
+      "qnt_closure_hash": "041fa6db3a57966e93357c3b4761c29c3f011f576959bd0a1a5a5bcbf5f3ea12",
+      "itf_json_hash": "28f6514b9f325821bb488c14b8619df873e577b6a8f6ab9be6161039d273b9c4"
     },
     "executor_timer_deadline_contract/initSlowTick": {
-      "spec": "crates/actor/bundle/specs/interface/executor_timer_deadline_contract.qnt",
+      "spec": "crates/actor/kernel/specs/interface/executor_timer_deadline_contract.qnt",
       "trace": "itf-cache/traces/executor_timer_deadline_contract/initSlowTick.itf.json",
       "kind": "run",
       "main": "executor_timer_deadline",
@@ -8475,11 +8475,11 @@
       "max_samples": 10,
       "max_steps": 15,
       "mbt": true,
-      "qnt_closure_hash": "0bc086544bf6bc613f3cba970cb1964129f6111d2a69307cec4df48e8569ae9f",
-      "itf_json_hash": "afad9aeb864bc9441efb50f7032e02e22fe2dc95df498bdec4e70324de0d4efc"
+      "qnt_closure_hash": "041fa6db3a57966e93357c3b4761c29c3f011f576959bd0a1a5a5bcbf5f3ea12",
+      "itf_json_hash": "89c6ff566cda657ed2b1faf888c6ad231c7a5adf0639d6c1571d23b74f7d43c9"
     },
     "executor_timer_deadline_contract/initSlowTick__limitStep": {
-      "spec": "crates/actor/bundle/specs/interface/executor_timer_deadline_contract.qnt",
+      "spec": "crates/actor/kernel/specs/interface/executor_timer_deadline_contract.qnt",
       "trace": "itf-cache/traces/executor_timer_deadline_contract/initSlowTick__limitStep.itf.json",
       "kind": "run",
       "main": "executor_timer_deadline",
@@ -8489,11 +8489,11 @@
       "max_samples": 10,
       "max_steps": 12,
       "mbt": true,
-      "qnt_closure_hash": "0bc086544bf6bc613f3cba970cb1964129f6111d2a69307cec4df48e8569ae9f",
-      "itf_json_hash": "5813b83cbb7dbabc512eb4ce9a6d9c1d0d603581f8c6985ca2bd2b951237783b"
+      "qnt_closure_hash": "041fa6db3a57966e93357c3b4761c29c3f011f576959bd0a1a5a5bcbf5f3ea12",
+      "itf_json_hash": "770056828195d8064c7d0923066e4ab759da7c40aa6432819173db7b630758f6"
     },
     "executor_timer_deadline_contract/invariant_mutant/drifting_occurrence": {
-      "spec": "crates/actor/bundle/specs/interface/executor_timer_deadline_contract.qnt",
+      "spec": "crates/actor/kernel/specs/interface/executor_timer_deadline_contract.qnt",
       "trace": "itf-cache/traces/executor_timer_deadline_contract/invariant_mutant/drifting_occurrence.itf.json",
       "kind": "run",
       "main": "executor_timer_deadline",
@@ -8502,11 +8502,11 @@
       "max_samples": 200,
       "max_steps": 12,
       "mbt": true,
-      "qnt_closure_hash": "0bc086544bf6bc613f3cba970cb1964129f6111d2a69307cec4df48e8569ae9f",
-      "itf_json_hash": "13d7913bd201a7a5f4ae1de88f4db1c651ffe6a03f8d4ff1f782049dde9df09b"
+      "qnt_closure_hash": "041fa6db3a57966e93357c3b4761c29c3f011f576959bd0a1a5a5bcbf5f3ea12",
+      "itf_json_hash": "a15321d5b6ef406535bb1620bbc0724125bc723b1e9375c89670d4560680d35d"
     },
     "executor_timer_deadline_contract/invariant_mutant/receive_own_phase": {
-      "spec": "crates/actor/bundle/specs/interface/executor_timer_deadline_contract.qnt",
+      "spec": "crates/actor/kernel/specs/interface/executor_timer_deadline_contract.qnt",
       "trace": "itf-cache/traces/executor_timer_deadline_contract/invariant_mutant/receive_own_phase.itf.json",
       "kind": "run",
       "main": "executor_timer_deadline",
@@ -8515,11 +8515,11 @@
       "max_samples": 200,
       "max_steps": 12,
       "mbt": true,
-      "qnt_closure_hash": "0bc086544bf6bc613f3cba970cb1964129f6111d2a69307cec4df48e8569ae9f",
-      "itf_json_hash": "ac22f24258e186cdf3988ff263007bf32e8016a56225850f796ad4333ed096b4"
+      "qnt_closure_hash": "041fa6db3a57966e93357c3b4761c29c3f011f576959bd0a1a5a5bcbf5f3ea12",
+      "itf_json_hash": "43335501dd0e04d87815224c387a5b9ddd7325e7947c1fc09f5a7d3e084a953a"
     },
     "executor_timer_deadline_contract/invariant_mutant/rest_rounded_up": {
-      "spec": "crates/actor/bundle/specs/interface/executor_timer_deadline_contract.qnt",
+      "spec": "crates/actor/kernel/specs/interface/executor_timer_deadline_contract.qnt",
       "trace": "itf-cache/traces/executor_timer_deadline_contract/invariant_mutant/rest_rounded_up.itf.json",
       "kind": "run",
       "main": "executor_timer_deadline",
@@ -8528,11 +8528,11 @@
       "max_samples": 200,
       "max_steps": 12,
       "mbt": true,
-      "qnt_closure_hash": "0bc086544bf6bc613f3cba970cb1964129f6111d2a69307cec4df48e8569ae9f",
-      "itf_json_hash": "faf05ff882a588fa21e7565cb3c08b38bea302ed414fc729fff861d0822e101f"
+      "qnt_closure_hash": "041fa6db3a57966e93357c3b4761c29c3f011f576959bd0a1a5a5bcbf5f3ea12",
+      "itf_json_hash": "15875cce06a595b88ac87bee5d30d7ce3e3419540d5178181ef030cd8a1fafe9"
     },
     "executor_timer_deadline_contract/invariant_mutant/stale_floor": {
-      "spec": "crates/actor/bundle/specs/interface/executor_timer_deadline_contract.qnt",
+      "spec": "crates/actor/kernel/specs/interface/executor_timer_deadline_contract.qnt",
       "trace": "itf-cache/traces/executor_timer_deadline_contract/invariant_mutant/stale_floor.itf.json",
       "kind": "run",
       "main": "executor_timer_deadline",
@@ -8541,11 +8541,11 @@
       "max_samples": 200,
       "max_steps": 12,
       "mbt": true,
-      "qnt_closure_hash": "0bc086544bf6bc613f3cba970cb1964129f6111d2a69307cec4df48e8569ae9f",
-      "itf_json_hash": "9ee8b305420d6235e84ebdc41c8704b6a116a2ba6d0be610e5317806a737140f"
+      "qnt_closure_hash": "041fa6db3a57966e93357c3b4761c29c3f011f576959bd0a1a5a5bcbf5f3ea12",
+      "itf_json_hash": "f1af265c8789402e4d24fee6a7f128df3c2b19079d9c4917e43c7a78c0d7b054"
     },
     "executor_timer_deadline_contract/invariant_mutant/unrounded_receive_timeout": {
-      "spec": "crates/actor/bundle/specs/interface/executor_timer_deadline_contract.qnt",
+      "spec": "crates/actor/kernel/specs/interface/executor_timer_deadline_contract.qnt",
       "trace": "itf-cache/traces/executor_timer_deadline_contract/invariant_mutant/unrounded_receive_timeout.itf.json",
       "kind": "run",
       "main": "executor_timer_deadline",
@@ -8554,11 +8554,11 @@
       "max_samples": 200,
       "max_steps": 12,
       "mbt": true,
-      "qnt_closure_hash": "0bc086544bf6bc613f3cba970cb1964129f6111d2a69307cec4df48e8569ae9f",
-      "itf_json_hash": "fa0db3c2342b76046615a46891e34878335719610fdce1cc9786d313b18a679b"
+      "qnt_closure_hash": "041fa6db3a57966e93357c3b4761c29c3f011f576959bd0a1a5a5bcbf5f3ea12",
+      "itf_json_hash": "b0f8493a5a8de097d570a431f4214812b6756f0d63625d847cdfd54620557187"
     },
     "executor_timer_deadline_contract/receive_own_phase": {
-      "spec": "crates/actor/bundle/specs/interface/executor_timer_deadline_contract.qnt",
+      "spec": "crates/actor/kernel/specs/interface/executor_timer_deadline_contract.qnt",
       "trace": "itf-cache/traces/executor_timer_deadline_contract/receive_own_phase.itf.json",
       "kind": "run",
       "main": "executor_timer_deadline",
@@ -8567,11 +8567,11 @@
       "max_samples": 240,
       "max_steps": 12,
       "mbt": true,
-      "qnt_closure_hash": "0bc086544bf6bc613f3cba970cb1964129f6111d2a69307cec4df48e8569ae9f",
-      "itf_json_hash": "0f76b3e5b2eebf7e5a204a96a50cf74ad914d03ae78a5f16244e73bb9d9a7892"
+      "qnt_closure_hash": "041fa6db3a57966e93357c3b4761c29c3f011f576959bd0a1a5a5bcbf5f3ea12",
+      "itf_json_hash": "cfcc96349e9ff179c4824a367558e81127aa4d29c5e4b3d2174f1825094200f7"
     },
     "executor_timer_deadline_contract/repeatStep": {
-      "spec": "crates/actor/bundle/specs/interface/executor_timer_deadline_contract.qnt",
+      "spec": "crates/actor/kernel/specs/interface/executor_timer_deadline_contract.qnt",
       "trace": "itf-cache/traces/executor_timer_deadline_contract/repeatStep.itf.json",
       "kind": "run",
       "main": "executor_timer_deadline",
@@ -8581,11 +8581,11 @@
       "max_samples": 40,
       "max_steps": 12,
       "mbt": true,
-      "qnt_closure_hash": "0bc086544bf6bc613f3cba970cb1964129f6111d2a69307cec4df48e8569ae9f",
-      "itf_json_hash": "004b531539ec3fb67cf74e74a841579010b3a98ce695d0416b8bca08a0b7ae5e"
+      "qnt_closure_hash": "041fa6db3a57966e93357c3b4761c29c3f011f576959bd0a1a5a5bcbf5f3ea12",
+      "itf_json_hash": "6dc111547ce7a5fc32daa1edbe94a8e30849e3ed1f30908704deea1d6cc19f0a"
     },
     "executor_timer_deadline_contract/rest_rounded_up": {
-      "spec": "crates/actor/bundle/specs/interface/executor_timer_deadline_contract.qnt",
+      "spec": "crates/actor/kernel/specs/interface/executor_timer_deadline_contract.qnt",
       "trace": "itf-cache/traces/executor_timer_deadline_contract/rest_rounded_up.itf.json",
       "kind": "run",
       "main": "executor_timer_deadline",
@@ -8595,11 +8595,11 @@
       "max_samples": 40,
       "max_steps": 12,
       "mbt": true,
-      "qnt_closure_hash": "0bc086544bf6bc613f3cba970cb1964129f6111d2a69307cec4df48e8569ae9f",
-      "itf_json_hash": "e7cfb3b1239f3a63f8f5a6b844d3881b9ab6ace2c19242f9852efccd3e061058"
+      "qnt_closure_hash": "041fa6db3a57966e93357c3b4761c29c3f011f576959bd0a1a5a5bcbf5f3ea12",
+      "itf_json_hash": "7c959bb089fa10df275b67c7f2506832e37a29a790d72762e4b52f12c73281b8"
     },
     "executor_timer_deadline_contract/stale_floor": {
-      "spec": "crates/actor/bundle/specs/interface/executor_timer_deadline_contract.qnt",
+      "spec": "crates/actor/kernel/specs/interface/executor_timer_deadline_contract.qnt",
       "trace": "itf-cache/traces/executor_timer_deadline_contract/stale_floor.itf.json",
       "kind": "run",
       "main": "executor_timer_deadline",
@@ -8608,11 +8608,11 @@
       "max_samples": 240,
       "max_steps": 12,
       "mbt": true,
-      "qnt_closure_hash": "0bc086544bf6bc613f3cba970cb1964129f6111d2a69307cec4df48e8569ae9f",
-      "itf_json_hash": "9cb2656ff5b37f550a2b9a5033479021e91120d04be20ef6766082711c379104"
+      "qnt_closure_hash": "041fa6db3a57966e93357c3b4761c29c3f011f576959bd0a1a5a5bcbf5f3ea12",
+      "itf_json_hash": "16c5af51444de80479388b58feb0212c4e6a695f5a07aa8342cdfec6dcbafb6e"
     },
     "executor_timer_deadline_contract/unbounded_receive_timeout": {
-      "spec": "crates/actor/bundle/specs/interface/executor_timer_deadline_contract.qnt",
+      "spec": "crates/actor/kernel/specs/interface/executor_timer_deadline_contract.qnt",
       "trace": "itf-cache/traces/executor_timer_deadline_contract/unbounded_receive_timeout.itf.json",
       "kind": "run",
       "main": "executor_timer_deadline",
@@ -8622,11 +8622,11 @@
       "max_samples": 10,
       "max_steps": 12,
       "mbt": true,
-      "qnt_closure_hash": "0bc086544bf6bc613f3cba970cb1964129f6111d2a69307cec4df48e8569ae9f",
-      "itf_json_hash": "0fcdc40e96c22b64e241d7605bfaf237d2f9fd1b9af4fc82f89edf4c8589ba34"
+      "qnt_closure_hash": "041fa6db3a57966e93357c3b4761c29c3f011f576959bd0a1a5a5bcbf5f3ea12",
+      "itf_json_hash": "e327feb36320127aad590ccc351f21801270a426ea2d4f31cbb4cdbad277f91e"
     },
     "executor_timer_deadline_contract/unrounded_receive_timeout": {
-      "spec": "crates/actor/bundle/specs/interface/executor_timer_deadline_contract.qnt",
+      "spec": "crates/actor/kernel/specs/interface/executor_timer_deadline_contract.qnt",
       "trace": "itf-cache/traces/executor_timer_deadline_contract/unrounded_receive_timeout.itf.json",
       "kind": "run",
       "main": "executor_timer_deadline",
@@ -8635,8 +8635,8 @@
       "max_samples": 240,
       "max_steps": 12,
       "mbt": true,
-      "qnt_closure_hash": "0bc086544bf6bc613f3cba970cb1964129f6111d2a69307cec4df48e8569ae9f",
-      "itf_json_hash": "d58fad25ecf289675bdf82702c3acc77cd68e5ddd6fb41d2f2546913565b6b3e"
+      "qnt_closure_hash": "041fa6db3a57966e93357c3b4761c29c3f011f576959bd0a1a5a5bcbf5f3ea12",
+      "itf_json_hash": "bb422c089d296dfe6d3494c38e3e9ccf8de9a111376aa9f5bd109d8864b1ed8c"
     },
     "explicit_ask_contract/expiryNamesTheBuiltQuestionTest": {
       "spec": "crates/actor/bundle/specs/interface/explicit_ask_contract.qnt",
