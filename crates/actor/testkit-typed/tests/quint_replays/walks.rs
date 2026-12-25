@@ -120,8 +120,8 @@ where
 
   fn step(&mut self, step: &Step) -> Result {
     let mut walks = self.walks.0.borrow_mut();
-    // Only the first action of a walk is an `init`.
-    walks.diverged &= !step.action_taken.starts_with("init");
+    // Only the first action of a walk is an `init` / `Init`.
+    walks.diverged &= !(step.action_taken == "Init" || step.action_taken.starts_with("init"));
     if walks.diverged {
       return Ok(());
     }

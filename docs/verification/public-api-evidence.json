@@ -751,6 +751,19 @@
     "scope": "生成した登録先に対して、ワイルドカード参照実装と文字列・要素列の検索結果を比較する。"
   },
   "detached-future": {
+    "lean": [
+      "tools/lean/product/DetachedRunPhase/Proofs.lean#on_wake_refines",
+      "tools/lean/product/DetachedRunPhase/Proofs.lean#on_poll_begins_refines",
+      "tools/lean/product/DetachedRunPhase/Proofs.lean#on_poll_pends_refines",
+      "tools/lean/product/DetachedRunPhase/Proofs.lean#on_turn_lost_refines",
+      "tools/lean/product/DetachedRunPhase/Proofs.lean#on_release_refines",
+      "tools/lean/product/DetachedRunPhase/Proofs.lean#only_waiting_hands_over_on_wake",
+      "tools/lean/product/DetachedRunPhase/Proofs.lean#only_scheduled_begins_poll",
+      "tools/lean/product/DetachedRunPhase/Proofs.lean#wake_during_poll_is_kept",
+      "tools/lean/product/DetachedRunPhase/Proofs.lean#ended_stays_ended",
+      "tools/lean/product/DetachedRunPhase/Proofs.lean#lost_turn_reenables_wake",
+      "tools/lean/product/DetachedRunPhase/Proofs.lean#release_drops_once"
+    ],
     "mbt": [
       "detached-future"
     ],
@@ -2192,31 +2205,6 @@
       "crates/persistence/kernel/specs/persistence_write_failure.qnt#invariant"
     ],
     "scope": "After an uncertain write, PersistentActor stops by default or waits for a restart as a new writer. It hands over stashed commands only when it stops. A late record of an earlier writer does not remove confirmed events, as long as replay has seen that writer before."
-  },
-  "pipe-poll-state": {
-    "lean": [
-      "tools/lean/product/PipePoll/Proofs.lean#on_wake_refines",
-      "tools/lean/product/PipePoll/Proofs.lean#on_poll_start_refines",
-      "tools/lean/product/PipePoll/Proofs.lean#on_poll_end_refines",
-      "tools/lean/product/PipePoll/Proofs.lean#only_idle_schedules_on_wake",
-      "tools/lean/product/PipePoll/Proofs.lean#only_scheduled_run_polls",
-      "tools/lean/product/PipePoll/Proofs.lean#wake_during_poll_is_kept",
-      "tools/lean/product/PipePoll/Proofs.lean#done_stays_done",
-      "tools/lean/product/PipePoll/Proofs.lean#on_run_dropped_refines",
-      "tools/lean/product/PipePoll/Proofs.lean#a_dropped_run_releases",
-      "tools/lean/product/PipePoll/Proofs.lean#on_system_stop_refines",
-      "tools/lean/product/PipePoll/Proofs.lean#a_system_stop_releases",
-      "tools/lean/product/PipePoll/Proofs.lean#on_pending_poll_end_refines",
-      "tools/lean/product/PipePoll/Proofs.lean#a_run_releases_only_when_stopped_during_its_poll"
-    ],
-    "mbt": [
-      "pipe-poller"
-    ],
-    "quint": [
-      "crates/actor/typed/specs/pipe_poller.qnt#invariant",
-      "crates/actor/typed/specs/typed_pipe_to_self.qnt#invariant"
-    ],
-    "scope": "pipe_to_self が送る future の poller の遷移。待っている poller だけが wake で1回分の poll を後の番へ渡し（通知をまとめる）、渡された番だけが poll し、poll 中の wake は失わずに次の番を渡し、done は done のまま。系の停止ではすべて done になり、poll 中でない future は今、poll 中の future は poll の終わりに解放する。"
   },
   "pool-drain": {
     "lean": [
@@ -5247,9 +5235,9 @@
       "message-adaption-failure",
       "typed-children-sweep",
       "typed-classic-adapter",
-      "typed-pipe-to-self-deferred"
+      "typed-pipe-to-self-tasks"
     ],
-    "scope": "Each adapter operation is called on the replay path of one of these MBT runs: typed-classic-adapter calls ClassicActorContextOps::spawn_anonymous, ClassicActorRefOps::to_typed, TypedActorContextOps::actor_of, and TypedActorRefOps::to_classic; message-adaption-failure calls ClassicActorContextOps::spawn; typed-pipe-to-self-deferred calls ClassicActorSystemOps::spawn; typed-children-sweep calls ClassicActorSystemOps::spawn_anonymous; classic-actor-system-to-typed calls TypedActorSystemOps::to_classic."
+    "scope": "Each adapter operation is called on the replay path of one of these MBT runs: typed-classic-adapter calls ClassicActorContextOps::spawn_anonymous, ClassicActorRefOps::to_typed, TypedActorContextOps::actor_of, and TypedActorRefOps::to_classic; message-adaption-failure calls ClassicActorContextOps::spawn; typed-pipe-to-self-tasks calls ClassicActorSystemOps::spawn; typed-children-sweep calls ClassicActorSystemOps::spawn_anonymous; classic-actor-system-to-typed calls TypedActorSystemOps::to_classic."
   },
   "typed-classic-named-spawn": {
     "mbt": [
@@ -5513,23 +5501,16 @@
   },
   "typed-pipe-to-self": {
     "mbt": [
-      "typed-pipe-to-self"
+      "typed-pipe-to-self-contract",
+      "typed-pipe-to-self-tasks",
+      "typed-pipe-to-self-panic"
     ],
     "quint": [
-      "crates/actor/typed/specs/typed_pipe_to_self.qnt#deliver",
-      "crates/actor/typed/specs/typed_pipe_to_self.qnt#pipeReady",
-      "crates/actor/typed/specs/typed_pipe_to_self.qnt#pipePending",
-      "crates/actor/typed/specs/typed_pipe_to_self.qnt#complete",
-      "crates/actor/typed/specs/typed_pipe_to_self.qnt#completeReentrant",
-      "crates/actor/typed/specs/typed_pipe_to_self.qnt#completeBehindStop",
-      "crates/actor/typed/specs/typed_pipe_to_self.qnt#dropSource",
-      "crates/actor/typed/specs/typed_pipe_to_self.qnt#wakeSpurious",
-      "crates/actor/typed/specs/typed_pipe_to_self.qnt#wakeTwice",
-      "crates/actor/typed/specs/typed_pipe_to_self.qnt#stopSystem",
-      "crates/actor/typed/specs/typed_pipe_to_self.qnt#wakeAfterStop",
-      "crates/actor/typed/specs/typed_pipe_to_self.qnt#takePollerName"
+      "crates/actor/typed/specs/interface/typed_pipe_to_self_contract.qnt#invariant",
+      "crates/actor/typed/specs/impl/typed_pipe_to_self_tasks_impl.qnt#invariant",
+      "crates/actor/typed/specs/pipe_to_self_panic.qnt#invariant"
     ],
-    "scope": "pipe_to_self は future の結果を変換の関数とともに AdaptMessage として自分へ送り、関数は actor の中で動く。future は wake のスタックで poll されず、系の poll 役が後の番で1回ずつ poll する。関数の失敗は MessageAdaptionFailure として監督が受け、止まった actor への結果は dead letters へ行き関数は動かない。系が止まるとき、系の poll 役が pending の future を自分のスレッドで解放し、その後の wake は何もしない。"
+    "scope": "ActorContext::pipe_to_self polls each piped future once on the caller and runs each later poll as an independent DetachedFuture task on the actor's own dispatcher, sending AdaptMessage directly from the poll that finds the outcome. map_result runs inside the actor under supervision; results for a stopped actor or terminated system go to dead letters without running map_result; panics and dispatcher refusals reach map_result as PipedFailure::Panicked without failing the actor or panicking the waking thread."
   },
   "typed-pool-router": {
     "lean": [

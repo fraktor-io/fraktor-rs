@@ -31,4 +31,6 @@ mod runs;
 mod send_failure_mbt_test;
 mod supervisor_signal_order_mbt_test;
 mod typed_actor_adapter_receive_mbt_test;
+mod typed_pipe_to_self_contract_mbt_test;
+mod typed_pipe_to_self_tasks_mbt_test;
 mod walks;

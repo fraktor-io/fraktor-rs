@@ -25,9 +25,13 @@ use std::{
   future::poll_fn,
   io,
   panic::panic_any,
-  sync::{Arc, Mutex, MutexGuard},
+  sync::{
+    atomic::{AtomicBool, Ordering},
+    Arc, Mutex, MutexGuard,
+  },
   task::{Context, Poll, Waker},
-  time::Duration,
+  thread,
+  time::{Duration, Instant},
 };
 
 use fraktor_actor_kernel::kernel::{
@@ -36,10 +40,10 @@ use fraktor_actor_kernel::kernel::{
 };
 use fraktor_actor_typed::{
   actor_ref::ActorRef,
-  behavior::{Behavior, Behaviors, SupervisorStrategy},
+  behavior::{Behavior, Behaviors, Signal, SupervisorStrategy},
   context::{ActorContext, PipedFailure},
 };
-use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, ManualTime, TestException};
+use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, TestException, TestKitSettings};
 use quint_connect::{
   runner::{run_test, Config, RunConfig},
   Driver, Result, State, Step,
@@ -75,6 +79,10 @@ impl Gate {
     self.0.lock().expect("no panic holds the gate")
   }
 
+  fn has_waker(&self) -> bool {
+    self.lock().1.is_some()
+  }
+
   fn open(&self, end: End) {
     let waker = {
       let mut slot = self.lock();
@@ -106,38 +114,56 @@ enum Command {
 }
 
 #[derive(Clone, Default)]
-struct SharedObserved(Arc<Mutex<Observed>>);
+struct SharedObserved {
+  observed: Arc<Mutex<Observed>>,
+  stopped: Arc<AtomicBool>,
+}
 
 impl SharedObserved {
   fn lock(&self) -> MutexGuard<'_, Observed> {
-    self.0.lock().expect("no panic holds the record")
+    self.observed.lock().expect("no panic holds the record")
+  }
+
+  fn total_outcomes(&self) -> usize {
+    let obs = self.lock();
+    obs.handled.len() + usize::try_from(obs.dead).unwrap_or(0)
   }
 
   fn supervised(&self) -> Behavior<Command> {
     let observed = self.clone();
     Behaviors::setup(move |_ctx| {
       observed.lock().starts += 1;
-      let observed = observed.clone();
-      Behaviors::receive(move |ctx: &mut dyn ActorContext<Command>, command: Command| match command {
-        | Command::Pipe(number, gate) => {
-          let future = async move {
-            if poll_fn(|context| gate.poll(context)).await == End::Panic {
-              panic_any(TestException::new("the future panics"));
-            }
-            Ok::<i64, ()>(number)
-          };
-          ctx.pipe_to_self(future, move |result| match result {
-            | Err(PipedFailure::Panicked(_)) => Command::Result(-number),
-            | _ => Command::Result(number),
-          });
-          Behaviors::same()
+      let on_msg = observed.clone();
+      let on_sig = observed.clone();
+      Behaviors::receive_with_signal(
+        move |ctx: &mut dyn ActorContext<Command>, command: Command| match command {
+          | Command::Pipe(number, gate) => {
+            let future = async move {
+              if poll_fn(|context| gate.poll(context)).await == End::Panic {
+                panic_any(TestException::new("the future panics"));
+              }
+              Ok::<i64, ()>(number)
+            };
+            ctx.pipe_to_self(future, move |result| match result {
+              | Err(PipedFailure::Panicked(_)) => Command::Result(-number),
+              | _ => Command::Result(number),
+            });
+            Behaviors::same()
+          },
+          | Command::Result(number) => {
+            on_msg.lock().handled.push(number);
+            Behaviors::same()
+          },
+          | Command::Stop => Behaviors::stopped(),
         },
-        | Command::Result(number) => {
-          observed.lock().handled.push(number);
-          Behaviors::same()
+        move |_ctx, signal| match signal {
+          | Signal::PostStop => {
+            on_sig.stopped.store(true, Ordering::SeqCst);
+            Behaviors::same()
+          },
+          | _ => Behaviors::unhandled(),
         },
-        | Command::Stop => Behaviors::stopped(),
-      })
+      )
     })
     .on_failure::<TestException>(SupervisorStrategy::restart())
   }
@@ -145,7 +171,6 @@ impl SharedObserved {
 
 struct Run {
   kit: ActorTestKit,
-  time: ManualTime,
   actor: ActorRef<Command>,
   observed: SharedObserved,
   piped: i64,
@@ -155,14 +180,25 @@ struct Run {
 
 impl Run {
   fn start() -> Self {
-    let kit = ActorTestKit::with_setup("PipePanicReplay", ManualTime::config());
-    let time = ManualTime::from_system(kit.system());
+    let kit = ActorTestKit::new("PipePanicReplay");
     let observed = SharedObserved::default();
-    let actor = kit.spawn(observed.supervised());
-    let run = Self { kit, time, actor, observed, piped: 0, gates: Vec::new() };
+    let run = Self { actor: kit.spawn(observed.supervised()), kit, observed, piped: 0, gates: Vec::new() };
     run.listen();
-    run.settle();
+    let obs = run.observed.clone();
+    run.wait_until(|| obs.lock().starts == 1, "actor start");
     run
+  }
+
+  fn wait_until(&self, mut cond: impl FnMut() -> bool, what: &str) {
+    let deadline = Instant::now() + TestKitSettings::new().dilated(Duration::from_secs(5));
+    let weak = self.kit.system().classic().downgrade();
+    while !cond() {
+      if weak.run_one() {
+        continue;
+      }
+      assert!(Instant::now() < deadline, "timed out waiting for {what}");
+      thread::yield_now();
+    }
   }
 
   /// Counts the dead letters on the thread that publishes them.
@@ -173,20 +209,26 @@ impl Run {
     assert!(system.event_stream().subscribe(Some(listener), EventClass::of::<DeadLetter>()), "the stream subscribes");
   }
 
-  fn settle(&self) {
-    self.time.time_passes(Duration::ZERO);
+  fn pipe_pending(&mut self, gate: Gate) {
+    self.piped += 1;
+    self.actor.tell(Command::Pipe(self.piped, gate.clone()));
+    self.wait_until(|| gate.has_waker(), "pending future first poll");
   }
 
-  fn pipe(&mut self, gate: Gate) {
+  fn pipe_panicking(&mut self, gate: Gate) {
+    let before = self.observed.total_outcomes();
     self.piped += 1;
     self.actor.tell(Command::Pipe(self.piped, gate));
-    self.settle();
+    let obs = self.observed.clone();
+    self.wait_until(|| obs.total_outcomes() == before + 1, "immediate panic delivery");
   }
 
   fn end(&mut self, oldest: bool, end: End) -> Result {
+    let before = self.observed.total_outcomes();
     let gate = if oldest && !self.gates.is_empty() { Some(self.gates.remove(0)) } else { self.gates.pop() };
     gate.ok_or_else(|| io::Error::other("no future is pending"))?.open(end);
-    self.settle();
+    let obs = self.observed.clone();
+    self.wait_until(|| obs.total_outcomes() == before + 1, "future completion or dead letter");
     Ok(())
   }
 }
@@ -208,12 +250,12 @@ impl Driver for PipePanic {
       | "pipePending" => {
         let gate = Gate::default();
         run.gates.push(gate.clone());
-        run.pipe(gate);
+        run.pipe_pending(gate);
       },
       | "pipePanicking" => {
         let gate = Gate::default();
         gate.open(End::Panic);
-        run.pipe(gate);
+        run.pipe_panicking(gate);
       },
       | "completeOldest" => run.end(true, End::Ready)?,
       | "completeNewest" => run.end(false, End::Ready)?,
@@ -221,7 +263,8 @@ impl Driver for PipePanic {
       | "panicNewest" => run.end(false, End::Panic)?,
       | "stop" => {
         run.actor.tell(Command::Stop);
-        run.settle();
+        let obs = run.observed.clone();
+        run.wait_until(|| obs.stopped.load(Ordering::SeqCst), "actor stop");
       },
       | other => return Err(io::Error::other(format!("the driver does not know the action `{other}`")).into()),
     }
@@ -239,16 +282,21 @@ impl State<PipePanic> for Observed {
 /// Replays the walks that start with the action `init` of the spec.
 fn replay(init: &str) -> Walks {
   let (recorder, walks) = Recorder::over(PipePanic::default());
-  let gen_config = RunConfig {
-    spec: SPEC.to_owned(),
-    main: None,
-    init: Some(init.to_owned()),
-    step: None,
-    max_samples: Some(SAMPLES),
-    max_steps: Some(STEPS),
-    seed: SEED.to_owned(),
-  };
-  let outcome = run_test(recorder, Config { test_name: format!("pipe_to_self_panic {init}"), gen_config });
+  let outcome = run_test(
+    recorder,
+    Config {
+      test_name: format!("pipe_to_self_panic {init}"),
+      gen_config: RunConfig {
+        spec: SPEC.to_string(),
+        main: None,
+        init: Some(init.to_owned()),
+        step: None,
+        max_samples: Some(SAMPLES),
+        max_steps: Some(STEPS),
+        seed: SEED.to_owned(),
+      },
+    },
+  );
   walks.finish(outcome)
 }
 

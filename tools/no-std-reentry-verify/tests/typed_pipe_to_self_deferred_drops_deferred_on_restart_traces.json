@@ -1,3 +1,0 @@
-{
-"deferredPipeSurvivesRestartTest":[{"action":"init","status":"running","starts":1,"handled":[],"signals":[],"polls":0,"live":0,"mapRuns":0,"deadLettered":0},{"action":"pipePendingWhilePollerCreating","status":"running","starts":1,"handled":[],"signals":[],"polls":0,"live":1,"mapRuns":0,"deadLettered":0},{"action":"restartActor","status":"running","starts":2,"handled":[],"signals":["PreRestart"],"polls":0,"live":0,"mapRuns":0,"deadLettered":0},{"action":"pollerCreationCompletes","status":"running","starts":2,"handled":[],"signals":["PreRestart"],"polls":0,"live":0,"mapRuns":0,"deadLettered":0},{"action":"complete(Ok)","status":"running","starts":2,"handled":[],"signals":["PreRestart"],"polls":0,"live":0,"mapRuns":0,"deadLettered":0}]
-}

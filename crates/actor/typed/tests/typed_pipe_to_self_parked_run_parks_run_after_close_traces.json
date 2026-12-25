@@ -1,3 +1,0 @@
-{
-"delayedRunRefusedAfterCloseTest":[{"action":"init","live":0,"parkedClosed":false,"parkedRuns":0},{"action":"pipePending","live":1,"parkedClosed":false,"parkedRuns":0},{"action":"stopSystem","live":0,"parkedClosed":false,"parkedRuns":0},{"action":"pipePending","live":0,"parkedClosed":false,"parkedRuns":0},{"action":"closeParkedRun","live":0,"parkedClosed":true,"parkedRuns":0},{"action":"parkDelayedRun","live":0,"parkedClosed":true,"parkedRuns":1}]
-}

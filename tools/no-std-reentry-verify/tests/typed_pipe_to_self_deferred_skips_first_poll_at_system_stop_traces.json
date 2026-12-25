@@ -1,3 +1,0 @@
-{
-"systemStopReleasesDeferredPipeTest":[{"action":"init","status":"running","starts":1,"handled":[],"signals":[],"polls":0,"live":0,"mapRuns":0,"deadLettered":0},{"action":"pipePendingWhilePollerCreating","status":"running","starts":1,"handled":[],"signals":[],"polls":0,"live":1,"mapRuns":0,"deadLettered":0},{"action":"stopSystem","status":"running","starts":1,"handled":[],"signals":[],"polls":0,"live":0,"mapRuns":0,"deadLettered":0}]
-}
