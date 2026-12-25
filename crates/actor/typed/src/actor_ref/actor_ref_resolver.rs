@@ -106,7 +106,7 @@ impl ActorRefResolver {
   #[must_use]
   pub fn resolve_actor_ref<T: Send + 'static>(&self, serialized_actor_ref: &str) -> ActorRef<T> {
     let resolved = self.resolve_classic(serialized_actor_ref);
-    ActorRef::new(Arc::new(ClassicRef::new(resolved, self.system.dead_letters())))
+    ActorRef::new(Arc::new(ClassicRef::new(resolved)))
   }
 
   fn log_invalid_path(&self, serialized_actor_ref: &str) {

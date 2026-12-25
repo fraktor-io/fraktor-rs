@@ -37,41 +37,32 @@ use crate::internal::{actor_ref::ActorRefImpl, adapter::carried::CarriedMessage}
 /// without ever asking this one for it.
 pub(crate) struct ErasedClassicRef {
   target: ClassicActorRef,
-  no_sender: ClassicActorRef,
   path: Once<ActorPath>,
-  tell: fn(&ClassicActorRef, Box<dyn Any + Send>, ClassicActorRef),
+  tell: fn(&ClassicActorRef, Box<dyn Any + Send>),
   spawned: bool,
 }
 
 impl ErasedClassicRef {
   /// Wraps `target`, sending a message of the erased type through `tell`.
-  pub(crate) fn new(
-    target: ClassicActorRef,
-    no_sender: ClassicActorRef,
-    tell: fn(&ClassicActorRef, Box<dyn Any + Send>, ClassicActorRef),
-  ) -> Self {
-    Self { target, no_sender, path: Once::new(), tell, spawned: false }
+  pub(crate) fn new(target: ClassicActorRef, tell: fn(&ClassicActorRef, Box<dyn Any + Send>)) -> Self {
+    Self { target, path: Once::new(), tell, spawned: false }
   }
 
   /// Wraps `target`, a child the context spawned for a behavior, sending a
   /// message of the erased type through `tell`, which the child's
   /// [`ChildBehavior`](crate::context::ChildBehavior) made.
-  pub(crate) fn spawned(
-    target: ClassicActorRef,
-    no_sender: ClassicActorRef,
-    tell: fn(&ClassicActorRef, Box<dyn Any + Send>, ClassicActorRef),
-  ) -> Self {
-    Self { spawned: true, ..Self::new(target, no_sender, tell) }
+  pub(crate) fn spawned(target: ClassicActorRef, tell: fn(&ClassicActorRef, Box<dyn Any + Send>)) -> Self {
+    Self { spawned: true, ..Self::new(target, tell) }
   }
 }
 
 impl ActorRefImpl<Box<dyn Any + Send>> for ErasedClassicRef {
   fn tell(&self, message: Box<dyn Any + Send>) {
-    (self.tell)(&self.target, message, self.no_sender.clone());
+    (self.tell)(&self.target, message);
   }
 
   fn tell_any(&self, message: Box<dyn Any + Send>) {
-    self.target.tell(CarriedMessage::new(message).into_message(), self.no_sender.clone());
+    self.target.tell(CarriedMessage::new(message).into_message(), self.target.no_sender());
   }
 
   fn path(&self) -> &ActorPath {
@@ -86,7 +77,7 @@ impl ActorRefImpl<Box<dyn Any + Send>> for ErasedClassicRef {
     Some(self.target.clone())
   }
 
-  fn spawned_classic_child(&self) -> Option<(ClassicActorRef, ClassicActorRef)> {
-    self.spawned.then(|| (self.target.clone(), self.no_sender.clone()))
+  fn spawned_classic_child(&self) -> Option<ClassicActorRef> {
+    self.spawned.then(|| self.target.clone())
   }
 }

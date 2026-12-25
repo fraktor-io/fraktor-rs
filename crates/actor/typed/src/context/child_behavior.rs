@@ -53,7 +53,7 @@ pub struct ChildBehavior {
   behavior: Arc<dyn ErasedBehavior>,
   same_instance: fn(&dyn Any, &dyn Any) -> bool,
   describe: fn(&dyn Any, &mut fmt::Formatter<'_>) -> fmt::Result,
-  tell_classic: fn(&ClassicActorRef, Box<dyn Any + Send>, ClassicActorRef),
+  tell_classic: fn(&ClassicActorRef, Box<dyn Any + Send>),
 }
 
 /// A behavior whose message type is erased, which still starts in a context
@@ -124,7 +124,7 @@ impl ChildBehavior {
 
   /// Returns how to send a message of the erased type to the actor that
   /// runs this behavior.
-  pub(crate) fn tell_classic(&self) -> fn(&ClassicActorRef, Box<dyn Any + Send>, ClassicActorRef) {
+  pub(crate) fn tell_classic(&self) -> fn(&ClassicActorRef, Box<dyn Any + Send>) {
     self.tell_classic
   }
 }
@@ -137,13 +137,13 @@ impl ChildBehavior {
 /// reference [`ActorContext::spawn_child`](crate::context::ActorContext::spawn_child)
 /// returns takes any message, and a caller that restores the child's type
 /// sends only messages of that type.
-fn tell_classic<U: Send + 'static>(target: &ClassicActorRef, message: Box<dyn Any + Send>, sender: ClassicActorRef) {
+fn tell_classic<U: Send + 'static>(target: &ClassicActorRef, message: Box<dyn Any + Send>) {
   if TypeId::of::<U>() == TypeId::of::<Box<dyn Any + Send>>() {
-    target.tell(CarriedMessage::new(message).into_message(), sender);
+    target.tell(CarriedMessage::new(message).into_message(), target.no_sender());
     return;
   }
   match message.downcast::<U>() {
-    | Ok(message) => target.tell(CarriedMessage::new(*message).into_message(), sender),
+    | Ok(message) => target.tell(CarriedMessage::new(*message).into_message(), target.no_sender()),
     | Err(_) => panic!("a child whose messages are of type {} was sent a message of another type", type_name::<U>()),
   }
 }

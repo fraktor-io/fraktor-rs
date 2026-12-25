@@ -462,9 +462,8 @@ impl<T: Send + 'static> ActorAdapter<T> {
       || message.downcast_ref::<Box<dyn Any + Send>>().is_some_and(|inner| inner.is::<PoisonPill>())
   }
 
-  fn terminated(&self, classic: &ClassicActorContext<'_>, terminated: &ClassicTerminated) -> Signal {
-    let actor_ref: ActorRef<Infallible> =
-      ActorRef::new(Arc::new(ClassicRef::new(terminated.target().clone(), classic.dead_letters())));
+  fn terminated(&self, terminated: &ClassicTerminated) -> Signal {
+    let actor_ref: ActorRef<Infallible> = ActorRef::new(Arc::new(ClassicRef::new(terminated.target().clone())));
     let cause = {
       let mut failures = self.state.child_failures.lock();
       failures.iter().position(|(child, _)| child == terminated.target()).map(|idx| failures.swap_remove(idx).1)
@@ -519,7 +518,7 @@ impl<T: Send + 'static> Actor for ActorAdapter<T> {
         | None => {},
       }
     } else if let Some(terminated) = message.downcast_ref::<ClassicTerminated>() {
-      let signal = self.terminated(classic, terminated);
+      let signal = self.terminated(terminated);
       self.handle_signal(classic, &signal)?;
     } else if let Some(signal) = message.downcast_ref::<SupervisorSignal>() {
       self.handle_supervisor_signal(classic, *signal)?;
