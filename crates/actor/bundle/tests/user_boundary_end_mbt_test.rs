@@ -26,7 +26,7 @@ mod support {
   mod no_catcher_boundary;
   mod replay_trail;
   pub(super) use no_catcher_boundary::NoCatcherBoundary;
-  pub(super) use replay_trail::{walks, Compared, Differences, Fields, Trail};
+  pub(super) use replay_trail::{differences_after, walks, Compared, Differences, Fields, Trail};
 }
 
 use std::cell::RefCell;
@@ -56,7 +56,7 @@ use quint_connect::runner::run_test;
 use quint_connect::{Driver, Result as QuintResult, State, Step};
 use serde::Deserialize;
 
-use support::{walks, Compared, Differences, Fields, NoCatcherBoundary, Trail};
+use support::{differences_after, walks, Compared, Differences, Fields, NoCatcherBoundary, Trail};
 
 const MODEL: (&str, &str, &str) = ("specs/interface/user_boundary_end_contract.qnt", "user_boundary_end", "0x2611");
 /// The random walks of a replay, and the steps of each.
@@ -257,14 +257,17 @@ fn user_boundary_end_matches_quint_spec() {
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn user_boundary_end_rejects_missed_dead_letter_mutant() {
+  // The end loses one, two or three of the at most three envelopes.
+  let lost = [("0", "1"), ("0", "2"), ("0", "3"), ("1", "2"), ("1", "3"), ("2", "3")];
+  let lost = lost.map(|(model, system)| ("delivered", model, system));
+  let undecided = [("failureDecided", "false", "true")];
   let mutants = [
-    ("stepMutantFatalErrorSkipsFailure", "mutantFatalErrorSkipsFailure", &["failureDecided"][..]),
-    ("stepMutantEndLosesWaiting", "mutantEndLosesWaiting", &["delivered"][..]),
-    ("stepMutantEndSkipsFailure", "mutantEndSkipsFailure", &["failureDecided"][..]),
+    ("stepMutantFatalErrorSkipsFailure", "mutantFatalErrorSkipsFailure", &undecided[..]),
+    ("stepMutantEndLosesWaiting", "mutantEndLosesWaiting", &lost[..]),
+    ("stepMutantEndSkipsFailure", "mutantEndSkipsFailure", &undecided[..]),
   ];
-  for (step, action, fields) in mutants {
+  for (step, action, found) in mutants {
     let (_, differences) = replay(step);
-    let expected = Differences::from([(action.to_string(), fields.iter().copied().collect())]);
-    assert_eq!(differences, expected, "{step} differs after `{action}` in {fields:?}");
+    assert_eq!(differences, differences_after(action, found), "{step} differs after `{action}`");
   }
 }
