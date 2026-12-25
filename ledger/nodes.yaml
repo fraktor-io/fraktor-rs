@@ -8304,6 +8304,9 @@ nodes:
     - test: ask_pattern_fails_at_call_when_asked_system_scheduler_is_closed
       kind: auxiliary
       reason: "Regression test for #2475. Pins AskPattern::ask failing at call time when the asked system's scheduler has already shut down. Not an upstream AskSpec case."
+    - test: ask_pattern_returns_recipient_replied_schedule_error_without_panicking
+      kind: auxiliary
+      reason: "Regression test for #2902. Pins AskPattern::ask distinguishing a recipient-replied ScheduleError from a reservation-time scheduler failure. Not an upstream AskSpec case."
   goal: null
   verified_against: v2.0.0
 - id: actor-typed-tests/src/test/java/org/apache/pekko/actor/typed/javadsl/BehaviorBuilderTest.java
@@ -10215,6 +10218,12 @@ nodes:
     - test: a_window_of_one_or_two_stops_after_one_message_as_in_pekko
       kind: auxiliary
       reason: 'Auxiliary test (#433, #2518) that pins the Pekko demand rule for the two smallest windows (ProducerControllerImpl.scala:499-512, ConsumerControllerImpl.scala:564-584). Not an upstream case.'
+    - test: a_window_of_zero_delivers_first_message_and_fails_on_confirmation
+      kind: auxiliary
+      reason: 'Regression test (#2615) that pins ConsumerController::with_window(0) accepting 0, delivering the first message, and failing on confirmation with IllegalArgumentException (ConsumerController.scala:217,239-245, ProducerControllerImpl.scala:102-108). Not an upstream case.'
+    - test: a_replacement_with_window_of_one_fails_repeated_request_past_window
+      kind: auxiliary
+      reason: 'Regression test (#2615) that pins a replacement ConsumerController with window 1 failing its repeated Request with IllegalArgumentException when confirmedSeqNr > requestUpToSeqNr (ConsumerControllerImpl.scala:722-734, ProducerControllerImpl.scala:102-108). Not an upstream case.'
     - test: a_window_of_three_keeps_delivering_one_message_at_a_time
       kind: auxiliary
       reason: 'Auxiliary test (#2518) for the smallest window that keeps asking the producer (ConsumerControllerImpl.scala:575-576). Not an upstream case.'

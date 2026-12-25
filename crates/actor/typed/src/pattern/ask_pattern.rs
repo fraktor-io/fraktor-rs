@@ -65,6 +65,7 @@ impl AskPattern {
     let classic_target = target.classic_ref().unwrap_or_else(|| {
       panic!("AskPattern only supports references backed by a kernel actor, got [{}]", target.path())
     });
+    let mut sent = false;
     let mut ask = classic_target.ask_with_reply_to_via(
       Timeout::new(timeout),
       any::type_name::<Req>(),
@@ -72,9 +73,12 @@ impl AskPattern {
         let no_sender = replier.no_sender();
         create_request(ActorRef::new(Arc::new(ClassicRef::new(replier, no_sender))))
       },
-      |request| target.tell(request),
+      |request| {
+        sent = true;
+        target.tell(request);
+      },
     );
-    if ask.is_completed() {
+    if !sent && ask.is_completed() {
       if let Poll::Ready(Err(AskError::Failed(cause))) =
         Pin::new(&mut ask).poll(&mut Context::from_waker(Waker::noop()))
       {
