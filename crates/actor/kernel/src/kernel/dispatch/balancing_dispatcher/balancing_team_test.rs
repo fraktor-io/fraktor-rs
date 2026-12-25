@@ -19,6 +19,7 @@
 use alloc::{boxed::Box, vec, vec::Vec};
 use core::{mem, result, time::Duration};
 use std::{
+  panic::{catch_unwind, AssertUnwindSafe},
   sync::{
     mpsc::{channel, Receiver, Sender},
     Condvar, Mutex,
@@ -37,12 +38,12 @@ use super::BalancingTeam;
 use crate::kernel::{
   actor::{
     actor_path::{ActorPath, RootActorPath},
-    actor_ref::next_actor_ref,
+    actor_ref::{next_actor_ref, ActorRef},
     dispatch_settings::PushTimeout,
   },
   dispatch::{
     calling_thread::{ManualExecutor, ManualTask},
-    mailbox::{Mailbox, MailboxCell, MailboxRun, Next, RunOutcome},
+    mailbox::{Mailbox, MailboxCell, MailboxRun, Next, Refused, RunOutcome},
     message_queue::{
       BlockingBoundedQueue, BoundedQueue, ClassifiedEnvelope, MessageQueue, RoomSignal, UnboundedQueue, UnstartedQueue,
     },
@@ -444,6 +445,139 @@ fn an_ended_team_hands_back_what_it_held_and_takes_nothing() {
     let refused = Mailbox::send_first(&member, vec![envelope(3)]).expect_err("the system has ended");
     assert_eq!(numbers(&refused), [3]);
     assert!(!bench.team.queue().has_messages());
+  }
+}
+
+/// A queue that, once armed, ends its team from inside a call, and then holds
+/// what it was given and a late message of another member. It may panic then.
+struct EndsItsTeam {
+  inner: BoundedQueue,
+  end: Mutex<Option<(Arc<BalancingTeam<Worker>>, Envelope)>>,
+  panics: bool,
+}
+
+impl EndsItsTeam {
+  fn armed(panics: bool, late: Envelope) -> (Bench, Arc<Self>) {
+    let queue = Arc::new(Self { inner: BoundedQueue::new(5, &SpinLockFactory), end: Mutex::new(None), panics });
+    let bench = Bench::new(Arc::from(Box::new(Arc::clone(&queue)) as Box<dyn MessageQueue>), true);
+    *queue.end.lock().unwrap() = Some((Arc::clone(&bench.team), late));
+    (bench, queue)
+  }
+
+  fn end_team(&self) {
+    let Some((team, late)) = self.end.lock().unwrap().take() else { return };
+    assert!(team.end().is_empty());
+    assert!(self.inner.enqueue(late).is_ok());
+  }
+}
+
+impl MessageQueue for EndsItsTeam {
+  fn enqueue_classified(&self, envelope: ClassifiedEnvelope) -> result::Result<(), Envelope> {
+    self.end_team();
+    let put = self.inner.enqueue_classified(envelope);
+    assert!(!self.panics, "the queue panics once it holds the message");
+    put
+  }
+
+  fn enqueue_first(&self, envelopes: Vec<Envelope>) -> result::Result<(), Vec<Envelope>> {
+    self.end_team();
+    let put = self.inner.enqueue_first(envelopes);
+    assert!(!self.panics, "the queue panics once it holds the messages");
+    put
+  }
+
+  fn dequeue(&self) -> Option<Envelope> {
+    self.inner.dequeue()
+  }
+
+  fn has_messages(&self) -> bool {
+    self.inner.has_messages()
+  }
+
+  fn number_of_messages(&self) -> usize {
+    self.inner.number_of_messages()
+  }
+
+  fn drain(&self) -> Vec<Envelope> {
+    self.inner.drain()
+  }
+}
+
+fn actor() -> ActorRef {
+  let root = RootActorPath::new(Address::new("fraktor", "balancing-team-test"));
+  next_actor_ref(ActorPath::from_root(root), Arc::new(NoOpBoundary))
+}
+
+/// How a message gets on the queue of the team.
+#[derive(Clone, Copy, Debug)]
+enum Way {
+  Send,
+  Unstash,
+  Startup,
+}
+
+/// Sends 1 to a member while the queue ends the team and takes the late 2 of
+/// another member. Returns who got which dead letter.
+fn dead_letters_of_an_ending_team(way: Way, panics: bool) -> [bool; 2] {
+  let [own, other] = [actor(), actor()];
+  let without = |value: u32| Envelope::without_recipient(Message::new(value), own.clone());
+  let (bench, queue) = EndsItsTeam::armed(panics, without(2).with_recipient(other.clone()));
+  let letters = Arc::new(Mutex::new(Vec::new()));
+  let route = {
+    let letters = Arc::clone(&letters);
+    Arc::from(Box::new(move |envelope| letters.lock().unwrap().push(envelope)) as Box<dyn Fn(Envelope) + Send + Sync>)
+  };
+  let unstarted = Arc::new(UnstartedQueue::shared(Arc::clone(bench.team.queue()), &SpinLockFactory));
+  let queue_of_member: Arc<dyn MessageQueue> = match way {
+    | Way::Startup => Arc::from(Box::new(Arc::clone(&unstarted)) as Box<dyn MessageQueue>),
+    | Way::Send | Way::Unstash => Arc::clone(bench.team.queue()),
+  };
+  let mut mailbox =
+    Mailbox::for_actor(queue_of_member, RunLimits::new(Throughput::new(5)), Arc::downgrade(&bench.executor), route)
+      .with_team(Some(Arc::clone(&bench.team)));
+  if matches!(way, Way::Startup) {
+    mailbox = mailbox.with_unstarted_queue(unstarted).with_deferred_start(true);
+  }
+  let mailbox = Arc::new(mailbox);
+  let envelope = mailbox.addressed(without(1), &own);
+  let sent = catch_unwind(AssertUnwindSafe(|| {
+    mailbox.refuse_late_on_unwind(&own, || match way {
+      | Way::Send => {
+        if let Err(refused) = Mailbox::send(&mailbox, envelope) {
+          mailbox.route_refused_all(refused, &own);
+        }
+      },
+      | Way::Unstash => {
+        if let Err(refused) = Mailbox::send_first(&mailbox, vec![envelope]) {
+          mailbox.route_refused_all(Refused::from_vec(refused), &own);
+        }
+      },
+      | Way::Startup => {
+        assert!(Mailbox::send(&mailbox, envelope).is_ok(), "the member keeps it until it starts");
+        assert!(mailbox.build_unstarted_queue(|late| mailbox.route_refused(late.or_recipient(&own)), || {}).is_none());
+      },
+    });
+  }));
+  assert_eq!(sent.is_err(), panics, "{way:?}: the panic goes on to the sender");
+  assert!(!queue.has_messages(), "{way:?}: the queue of the ended team keeps nothing");
+  let letters = letters.lock().unwrap();
+  assert_eq!(letters.len(), 2, "{way:?}: every message is one dead letter");
+  [(1, &own), (2, &other)].map(|(value, recipient)| {
+    letters.iter().any(|letter| number(letter) == value && letter.recipient() == Some(recipient))
+  })
+}
+
+#[test]
+fn a_late_message_of_another_member_keeps_its_recipient() {
+  for way in [Way::Send, Way::Unstash, Way::Startup] {
+    assert_eq!(dead_letters_of_an_ending_team(way, false), [true, true], "{way:?}");
+  }
+}
+
+#[test]
+fn a_queue_that_panics_after_the_end_of_its_team_leaves_nothing_behind() {
+  for way in [Way::Send, Way::Unstash, Way::Startup] {
+    assert_eq!(dead_letters_of_an_ending_team(way, true), [true, true], "{way:?}");
   }
 }
 

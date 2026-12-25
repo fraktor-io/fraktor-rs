@@ -513,7 +513,7 @@ impl ActorRef {
       | Endpoint::Mailbox(mailbox) => {
         self.catch_send(mailbox, || {
           mailbox.observer.dispatch(self);
-          match Mailbox::send(mailbox, Envelope::without_recipient(message, sender)) {
+          match Mailbox::send(mailbox, mailbox.addressed(Envelope::without_recipient(message, sender), self)) {
             | Ok(dispatched) => self.report_unless(dispatched, mailbox),
             | Err(refused) => mailbox.route_refused_all(refused, self),
           }
@@ -539,7 +539,7 @@ impl ActorRef {
   /// cannot catch, and the panic unwinds to the sender.
   pub(crate) fn catch_send(&self, mailbox: &Mailbox<ActorCell>, send: impl FnOnce()) {
     let Some(catcher) = mailbox.failure_catcher() else {
-      return send();
+      return mailbox.refuse_late_on_unwind(self, send);
     };
     let mut send = Some(send);
     let outcome = catcher.run(&mut || {
@@ -548,6 +548,7 @@ impl ActorRef {
       }
     });
     if matches!(outcome, RunOutcome::Failed { .. }) {
+      mailbox.refuse_late(self);
       self.report_failed_send(mailbox, outcome, catcher);
     }
   }

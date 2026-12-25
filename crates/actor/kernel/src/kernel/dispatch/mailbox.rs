@@ -51,6 +51,7 @@ use crate::kernel::{
     pool::PoolAttachment,
     RunLimits, SystemMessage,
   },
+  execution_host,
   executor::children::ActorNode,
   message::Envelope,
   sync::{
@@ -371,9 +372,40 @@ impl<C: MailboxCell> Mailbox<C> {
     (self.refused_route)(envelope);
   }
 
-  /// Routes every refused envelope in `refused`, attaching `recipient` to each.
+  /// Routes every refused envelope in `refused`, attaching `recipient` to each
+  /// that does not name its own ([`addressed`](Self::addressed)).
   pub(crate) fn route_refused_all(&self, refused: Refused, recipient: &ActorRef) {
-    refused.for_each(|envelope| self.route_refused(envelope.with_recipient(recipient.clone())));
+    refused.for_each(|envelope| self.route_refused(envelope.or_recipient(recipient)));
+  }
+
+  /// Returns `envelope` as the queue takes it when it is sent to `recipient`,
+  /// the actor of this mailbox.
+  ///
+  /// The mailbox is the recipient of what is on its own queue. The queue of a
+  /// balancing team holds messages for every member, and a sender to one of
+  /// them may take the late message of another to dead letters, so there the
+  /// envelope names its recipient.
+  pub(crate) fn addressed(&self, envelope: Envelope, recipient: &ActorRef) -> Envelope {
+    if self.has_team() {
+      envelope.or_recipient(recipient)
+    } else {
+      envelope
+    }
+  }
+
+  /// Runs `body`, which calls the queue for `recipient`, the actor of this
+  /// mailbox. When the queue unwinds, what is [late](Self::refuse_late) goes
+  /// to dead letters before the panic goes on.
+  pub(crate) fn refuse_late_on_unwind<R>(&self, recipient: &ActorRef, body: impl FnOnce() -> R) -> R {
+    execution_host::settle_unwind(body, || self.refuse_late(recipient))
+  }
+
+  /// Takes what lies on the queue after its last drain to dead letters, for a
+  /// sender whose call into the queue unwound: the queue may hold its envelope
+  /// all the same, and no later sender gets that far. Before the last drain
+  /// this does nothing. A second panic of the queue is ignored.
+  pub(crate) fn refuse_late(&self, recipient: &ActorRef) {
+    execution_host::ignore_unwind(|| self.route_refused_all(Refused::from_vec(self.take_late()), recipient));
   }
 
   /// Runs the refused system-message route on this (the sender's) thread when

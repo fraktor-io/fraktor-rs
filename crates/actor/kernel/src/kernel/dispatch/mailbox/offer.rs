@@ -56,7 +56,7 @@ impl<C: MailboxCell> Mailbox<C> {
       }
       let result = self.queue.enqueue_first(envelopes);
       self.routing.note_enqueue();
-      return Self::with_late(result, team.take_late());
+      return Self::with_late(result, self.take_late());
     }
     let closes_on_drain = self.queue.closes_on_drain();
     if !closes_on_drain && self.status.is_closed() {
@@ -69,7 +69,17 @@ impl<C: MailboxCell> Mailbox<C> {
     if closes_on_drain {
       return result;
     }
-    Self::with_late(result, self.final_drain.take_late(&*self.queue))
+    Self::with_late(result, self.take_late())
+  }
+
+  /// Takes what lies on the queue after its last drain
+  /// ([`FinalDrain::take_late`](super::FinalDrain::take_late)).
+  pub(super) fn take_late(&self) -> Vec<Envelope> {
+    match &self.team {
+      | Some(team) => team.take_late(),
+      | None if self.queue.closes_on_drain() => Vec::new(),
+      | None => self.final_drain.take_late(&*self.queue),
+    }
   }
 
   /// Adds the envelopes that came `late` to what a front insertion got back.
@@ -210,7 +220,7 @@ impl<C: MailboxCell> Mailbox<C> {
   fn offer_settled(&self, envelope: ClassifiedEnvelope) -> Offer {
     if let Some(team) = &self.team {
       return match team.put(envelope) {
-        | Ok(()) => Self::accepted_unless(team.take_late()),
+        | Ok(()) => Self::accepted_unless(self.take_late()),
         | Err(refused) if team.has_ended() => Offer::Closed(refused),
         | Err(refused) => Offer::Full(refused),
       };
@@ -221,7 +231,7 @@ impl<C: MailboxCell> Mailbox<C> {
     }
     match self.queue.enqueue_classified(envelope) {
       | Ok(()) if closes_on_drain => Offer::Accepted,
-      | Ok(()) => Self::accepted_unless(self.final_drain.take_late(&*self.queue)),
+      | Ok(()) => Self::accepted_unless(self.take_late()),
       // A drained queue has room, so a sender told that it is full would
       // offer again for good.
       | Err(refused) if self.status.is_closed() => Offer::Closed(refused),
