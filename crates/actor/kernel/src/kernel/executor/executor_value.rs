@@ -4285,7 +4285,19 @@ impl SharedTables {
             },
           );
         },
-        | Some(parent) => self.child_ended_under(parent, target),
+        | Some(parent) => {
+          self.child_ended_under(parent, target);
+          if parent.mailbox_endpoint().is_none() && !self.is_guardian(parent) {
+            self.send_system_message(
+              parent,
+              SystemMessage::DeathWatchNotification {
+                actor: target.clone(),
+                existence_confirmed: true,
+                address_terminated: false,
+              },
+            );
+          }
+        },
         | None => self.child_ended_under(self.user_guardian(), target),
       }
       if target.actor_node().is_some_and(|node| node.is_dead_letter_listener()) {
@@ -4334,7 +4346,19 @@ impl SharedTables {
           true
         } else {
           self.child_ended_under(parent, target);
-          false
+          if parent.mailbox_endpoint().is_none() && !self.is_guardian(parent) {
+            self.send_system_message(
+              parent,
+              SystemMessage::DeathWatchNotification {
+                actor: target.clone(),
+                existence_confirmed: true,
+                address_terminated: false,
+              },
+            );
+            true
+          } else {
+            false
+          }
         }
       },
       | None => {
@@ -6444,7 +6468,9 @@ impl SharedTables {
     while let Some(current) = stack.pop() {
       if let Some(node) = current.actor_node() {
         if node.claim_inactive() {
-          self.branch_hub(node.branch()).dec_active();
+          if let Some(branch) = node.branch() {
+            self.branch_hub(branch).dec_active();
+          }
           actors.push(current.clone());
         }
       }
@@ -7000,6 +7026,10 @@ impl SharedTables {
       | Some(parent) => {
         if self.has_entry(&parent) {
           self.send_system(&parent, SystemMessage::Failed(Box::new(failure)));
+        } else if parent.mailbox_endpoint().is_none() && !self.is_guardian(&parent) {
+          // A non-cell supervisor (FunctionRef, deadLetters, ask reply ref)
+          // ignores `Failed` (`ActorRef.scala:875-883`), leaving the failed
+          // child suspended until somebody stops it.
         } else {
           self.inline_decide(cell, failure, parent);
         }
@@ -8770,13 +8800,15 @@ impl GatheredRuns {
 /// both normal completion and unwind once `ActorNode::claim_inactive` succeeds.
 struct ActiveBranchGuard<'a> {
   shared: &'a SharedTables,
-  branch: Guardian,
+  branch: Option<Guardian>,
   key: ActorKey,
 }
 
 impl Drop for ActiveBranchGuard<'_> {
   fn drop(&mut self) {
-    self.shared.branch_hub(self.branch).dec_active();
+    if let Some(branch) = self.branch {
+      self.shared.branch_hub(branch).dec_active();
+    }
     self.shared.prune_orphaned_stopping(self.key);
   }
 }

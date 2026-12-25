@@ -996,3 +996,123 @@ fn allows_creation_with_a_specified_supervisor_and_a_name_from_props() {
   assert_eq!(supervisor, parent_ref);
   spec.terminate();
 }
+
+// #2623: A supervisor without a cell (FunctionRef, deadLetters) logs Pekko's
+// error, starts the TestActorRef below that reference's path, ignores failures
+// (leaving the actor suspended until stopped), and delivers `Terminated` to a
+// FunctionRef supervisor when the actor stops (`TestActorRef.scala:49-53`,
+// `ActorRef.scala:875-883`).
+#[test]
+fn non_actor_supervisor_logs_error_ignores_failure_and_notifies_function_ref_on_stop() {
+  use std::sync::{
+    atomic::{AtomicUsize, Ordering},
+    Mutex,
+  };
+  use fraktor_actor_kernel::kernel::{
+    actor::{
+      logging::{Error as LogError, LogEvent},
+      Terminated,
+    },
+    event::EventClass,
+  };
+
+  struct CountingFailActor {
+    seen: Arc<AtomicUsize>,
+  }
+
+  impl Actor for CountingFailActor {
+    fn receive(&mut self, _ctx: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
+      if message.downcast_ref::<&str>() == Some(&"fail") {
+        return Err(ActorError::message("boom"));
+      }
+      self.seen.fetch_add(1, Ordering::SeqCst);
+      Ok(())
+    }
+  }
+
+  let mut spec = FraktorSpec::new(SPEC_SYSTEM_NAME);
+  let errors: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
+  let errors_writer = Arc::clone(&errors);
+  let log_watcher = spec.system_mut().function_ref("error-log-watcher", move |_: Option<&ActorRef>, msg: Message| {
+    if let Some(err) = msg.downcast_ref::<LogError>() {
+      if let Some(text) = err.message() {
+        errors_writer.lock().expect("errors lock").push(text.to_string());
+      }
+    }
+  });
+  assert!(spec.system().event_stream().subscribe(Some(log_watcher), EventClass::of::<LogError>()));
+
+  let terminated: Arc<Mutex<Vec<ActorRef>>> = Arc::new(Mutex::new(Vec::new()));
+  let terminated_writer = Arc::clone(&terminated);
+  let func_supervisor =
+    spec.system_mut().function_ref("non-actor-supervisor", move |_: Option<&ActorRef>, msg: Message| {
+      if let Some(t) = msg.downcast_ref::<Terminated>() {
+        terminated_writer.lock().expect("terminated lock").push(t.target().clone());
+      }
+    });
+
+  let seen = Arc::new(AtomicUsize::new(0));
+  let seen_for_actor = Arc::clone(&seen);
+  let child = TestActorRef::from_props_with_supervisor_and_name(
+    spec.system_mut(),
+    Props::new(move || CountingFailActor { seen: Arc::clone(&seen_for_actor) }),
+    &func_supervisor,
+    "child",
+  )
+  .expect("TestActorRef starts below a non-actor supervisor");
+
+  assert_eq!(child.actor_ref().path(), func_supervisor.path().with_child("child"));
+  assert!(
+    errors
+      .lock()
+      .expect("errors lock")
+      .iter()
+      .any(|text| text.contains("trying to attach child child to unknown type of supervisor")
+        && text.contains("this is not going to end well")),
+    "expected Pekko error log, got: {:?}",
+    *errors.lock().expect("errors lock")
+  );
+
+  // Normal message works before failure.
+  child.tell("ok", spec.test_actor());
+  spec.system_mut().run_until_idle();
+  assert_eq!(seen.load(Ordering::SeqCst), 1);
+
+  // Failure is ignored by the non-actor supervisor: child stays suspended and
+  // does not process subsequent messages until stopped.
+  child.tell("fail", spec.test_actor());
+  child.tell("after-fail", spec.test_actor());
+  spec.system_mut().run_until_idle();
+  assert!(!child.is_terminated(), "non-actor supervisor does not stop the failed child");
+  assert_eq!(seen.load(Ordering::SeqCst), 1, "failed child stays suspended and processes no further messages");
+
+  // Stopping the child delivers `Terminated` to the FunctionRef supervisor.
+  let child_ref = child.actor_ref();
+  spec.system_mut().stop(&child_ref);
+  spec.system_mut().run_until_idle();
+  assert!(child.is_terminated());
+  assert_eq!(*terminated.lock().expect("terminated lock"), vec![child_ref]);
+
+  // `dead_letters` also logs the error and starts the actor below its path.
+  let dead_letters = spec.system().dead_letters();
+  let dl_child = TestActorRef::from_props_with_supervisor_and_name(
+    spec.system_mut(),
+    Props::empty(),
+    &dead_letters,
+    "under-dead-letters",
+  )
+  .expect("TestActorRef starts below dead_letters");
+  assert_eq!(dl_child.actor_ref().path(), dead_letters.path().with_child("under-dead-letters"));
+  spec.system_mut().stop(&dl_child.actor_ref());
+
+  // A terminated real actor is still refused as a supervisor.
+  let ended = TestActorRef::from_props(spec.system_mut(), Props::empty());
+  let ended_ref = ended.actor_ref();
+  spec.system_mut().stop(&ended_ref);
+  spec.system_mut().run_until_idle();
+  let refused =
+    TestActorRef::from_props_with_supervisor_and_name(spec.system_mut(), Props::empty(), &ended_ref, "after-end");
+  assert!(refused.is_err(), "an ended actor must still be refused as a supervisor");
+
+  spec.terminate();
+}

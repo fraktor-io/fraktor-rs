@@ -5051,9 +5051,6 @@ mod stage4a {
   /// only an actor has function references (`dungeon/Children.scala:81-95`).
   #[test]
   fn nothing_is_started_below_a_function_reference() {
-    #[cfg(feature = "test-support")]
-    use crate::kernel::actor::test_support::ActorHandle;
-
     let mut system = with_catcher("Stage4aFunctionRefParent");
     let owner = system.actor_of(Props::empty());
     system.run_until_idle();
@@ -5069,11 +5066,6 @@ mod stage4a {
       let panicked = std_panic::AssertUnwindSafe(|| weak.spawn_child(&parent, kid(), name, strategy()));
       let payload = std_panic::catch_unwind(panicked).unwrap_err();
       assert_eq!(payload.downcast_ref::<String>(), Some(&refusal));
-      #[cfg(feature = "test-support")]
-      {
-        let refused = weak.try_spawn_test_actor(Some(&parent), kid(), name, ActorHandle::new());
-        assert_eq!(refused.unwrap_err().to_string(), refusal);
-      }
       assert!(weak.try_add_function_ref(&parent, "", |_, _| {}).is_none(), "{} owns no reference", parent.path());
     }
     system.run_until_idle();
