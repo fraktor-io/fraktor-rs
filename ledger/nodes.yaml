@@ -10881,13 +10881,17 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: 14
-    ported: 14
-    passing: 14
+    total: 13
+    ported: 13
+    passing: 13
     excluded: []
   rust:
     crate: fraktor-testkit-typed
     test_file: crates/actor/testkit-typed/tests/timer_spec.rs
+    tests_not_counted:
+    - test: logs_debug_when_discarding_removed_and_old_generation_timers
+      kind: auxiliary
+      reason: 'Auxiliary test verifying debug logging when discarding removed and old-generation timers (TimerSchedulerImpl.scala:145-167, #2878); not one of the 13 upstream TimerSpec.scala:98-404 cases.'
   goal: null
   verified_against: v2.0.0
 - id: actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/TransformMessagesSpec.scala
