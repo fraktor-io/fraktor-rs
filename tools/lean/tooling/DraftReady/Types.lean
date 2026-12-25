@@ -87,6 +87,14 @@ inductive queued_page.queued_page_decision.QueuedPageDecision where
 | RetryAfter : Std.U64 → queued_page.queued_page_decision.QueuedPageDecision
 | Stop : queued_page.queued_page_decision.QueuedPageDecision
 
+/-- [draft_ready_domain::queued_run::queued_run_event::QueuedRunEvent]
+    Source: 'src/queued_run/queued_run_event.rs', lines 5:0-10:1
+    Visibility: public -/
+@[discriminant isize]
+inductive queued_run.queued_run_event.QueuedRunEvent where
+| MergeGroup : queued_run.queued_run_event.QueuedRunEvent
+| Other : queued_run.queued_run_event.QueuedRunEvent
+
 /-- [draft_ready_domain::review_gate::review_gate_input::ReviewGateInput]
     Source: 'src/review_gate/review_gate_input.rs', lines 6:0-19:1
     Visibility: public -/
