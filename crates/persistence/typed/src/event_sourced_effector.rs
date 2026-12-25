@@ -33,7 +33,10 @@ use fraktor_actor_typed::{
 use fraktor_persistence_kernel::journal::protocol::{AtomicWrite, PersistentEnvelope, WriteMessages};
 
 use crate::{
-  internal::{apply_and_build_reprs, request_recovery_permit, BehaviorSetup, EffectorCell, EffectorHost, SharedStash},
+  internal::{
+    apply_and_build_reprs, request_recovery_permit, BehaviorSetup, EffectorCell, EffectorHost, PersistContinuation,
+    PredicateState, SharedStash,
+  },
   EffectorError, EventSourcedEffectorConfig, JournalFailureError,
 };
 
@@ -41,9 +44,10 @@ use crate::{
 /// state machine (`RequestingRecoveryPermit` -> `ReplayingSnapshot` -> `ReplayingEvents` ->
 /// `Running`) on shared `/system` plugin actors and `/system/recoveryPermitter`.
 ///
-/// `S` is the aggregate's state, `E` its events, and `M` its commands. They only need to be `Send`:
-/// state `S` stays owned inside the effector host and is borrowed through [`Self::with_state`], so
-/// `S` never needs `Clone` or `Sync`.
+/// `S` is the aggregate's state, `E` its events, and `M` its commands. Events and commands only need
+/// to be `Send`. State `S` is also `Clone` and `Sync`: Pekko shares immutable states, so it can keep
+/// the state before a write next to the one after it (`Running.scala:719-722`). Every write and every
+/// replayed event clones the state once, so put a large state into an `Arc`.
 ///
 /// ```
 /// use fraktor_actor_typed::{
@@ -67,7 +71,7 @@ pub struct EventSourcedEffector<S, E, M: 'static> {
 
 impl<S, E, M> EventSourcedEffector<S, E, M>
 where
-  S: Send + 'static,
+  S: Clone + Send + Sync + 'static,
   E: Send + 'static,
   M: Send + 'static,
 {
@@ -91,8 +95,9 @@ where
       let inner_on_recovered = Arc::clone(&on_recovered);
       let inner_stash = Arc::clone(&stash);
       let inner = Behaviors::try_setup(move |ctx: &mut dyn ActorContext<M>| {
-        let setup = BehaviorSetup::resolve(ctx, Arc::clone(&inner_config))?;
+        // `resolve` starts the reply forwarder, which only a host can stop, so nothing after it may fail.
         let initial_state = (inner_config.initial_state)();
+        let setup = BehaviorSetup::resolve(ctx, Arc::clone(&inner_config))?;
         let cell = Arc::new(EffectorCell::new(setup, Arc::clone(&inner_stash), initial_state));
         request_recovery_permit(&cell);
         let effector = Self { cell: Arc::downgrade(&cell) };
@@ -108,9 +113,9 @@ where
 
   /// Borrows the aggregate's current state `&S` without holding any internal lock during `read`.
   ///
-  /// Because state updates are applied via `apply_event` before post-persist callbacks run,
-  /// `with_state` always reflects all persisted events even if a post-persist side effect fails
-  /// under a resuming supervisor (`Running.scala:797-833,1009-1041`).
+  /// The state holds every event that the journal has confirmed, and no other. A write shows up right
+  /// before its post-persist callback runs, and stays when that callback fails under a resuming
+  /// supervisor (`Running.scala:719-722,815,1009-1041`).
   ///
   /// # Errors
   ///
@@ -137,6 +142,9 @@ where
   ///
   /// Returns [`EffectorError::NotReady`] when a write or snapshot is already in flight or the
   /// aggregate has stopped.
+  ///
+  /// If `apply_event`, the tagger, or the snapshot predicate panics, nothing is written, and a
+  /// resuming supervisor goes on with the state before `event`.
   pub fn persist_event<F>(
     &self,
     ctx: &mut dyn ActorContext<M>,
@@ -146,10 +154,11 @@ where
   where
     F: FnOnce(&mut dyn ActorContext<M>, E) -> Result<Behavior<M>, ActorError> + Send + 'static,
   {
-    self.persist_events(ctx, vec![event], move |ctx, events| match events.into_iter().next() {
+    let on_persisted: PersistContinuation<E, M> = Box::new(move |ctx, events| match events.into_iter().next() {
       | Some(event) => on_persisted(ctx, event),
       | None => Err(EffectorError::NotReady.into()),
-    })
+    });
+    self.write(ctx, vec![event], PredicateState::AfterEvent, on_persisted)
   }
 
   /// Persists `events` as one atomic batch, updates state via `apply_event` before writing, and
@@ -170,17 +179,27 @@ where
   where
     F: FnOnce(&mut dyn ActorContext<M>, Vec<E>) -> Result<Behavior<M>, ActorError> + Send + 'static,
   {
+    self.write(ctx, events, PredicateState::BeforeEvent, Box::new(on_persisted))
+  }
+
+  fn write(
+    &self,
+    ctx: &mut dyn ActorContext<M>,
+    events: Vec<E>,
+    snapshot_sees: PredicateState,
+    on_persisted: PersistContinuation<E, M>,
+  ) -> Result<Behavior<M>, ActorError> {
     let cell = self.cell.upgrade().ok_or(EffectorError::NotReady)?;
+    cell.ensure_ready()?;
     if events.is_empty() {
-      cell.ensure_ready()?;
       return on_persisted(ctx, events);
     }
-    cell.ensure_ready()?;
-    let (new_seq_nr, should_snapshot, reprs) = apply_and_build_reprs(&cell, &events)?;
+    let (state, new_seq_nr, should_snapshot, reprs) = apply_and_build_reprs(&cell, &events, snapshot_sees)?;
     let expected_events = reprs.len();
     let payload: Vec<_> = reprs.into_iter().map(KernelArc::new).collect();
     let atomic_write = AtomicWrite::new(payload).map_err(|err| EffectorError::EventConversion(err.to_string()))?;
-    cell.begin_persist(new_seq_nr, expected_events, should_snapshot, events, Box::new(on_persisted))?;
+    cell.begin_persist(new_seq_nr, expected_events, should_snapshot, events, on_persisted)?;
+    cell.hold_updated_state(state);
     let self_classic = cell.setup.self_classic.clone();
     let request = WriteMessages::new(
       vec![PersistentEnvelope::Atomic(atomic_write)],

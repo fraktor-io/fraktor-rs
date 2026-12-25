@@ -452,7 +452,7 @@ fn should_limit_concurrent_recoveries_via_shared_recovery_permitter() {
 
 /// `EventSourcedSnapshotAdapterSpec.scala` & `SnapshotRecoveryWithEmptyJournalSpec.scala`.
 #[test]
-fn should_adapt_move_only_state_and_recover_from_snapshot_with_empty_journal() {
+fn should_adapt_state_and_recover_from_snapshot_with_empty_journal() {
   let (journal, snaps) = (MemJournal::default(), MemSnapshotStore::default());
   let kit = build_kit("SnapAdapter", &journal, &snaps, JournalSettings::new(), SnapshotStoreSettings::new(), 10, false);
   let log = Arc::new(Mutex::new(Vec::new()));

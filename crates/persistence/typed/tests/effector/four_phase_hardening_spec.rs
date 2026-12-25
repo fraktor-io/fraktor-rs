@@ -27,10 +27,14 @@ use std::{
   time::Duration,
 };
 
-use fraktor_actor_kernel::kernel::{actor::supervision::ActorError, message::Message};
+use fraktor_actor_kernel::kernel::{
+  actor::{scheduler::ScheduleError, supervision::ActorError},
+  message::Message,
+};
 use fraktor_actor_typed::{
   adapter::typed::TypedActorRefOps,
-  behavior::{Behaviors, SupervisorStrategy},
+  behavior::{Behaviors, Signal, SupervisorStrategy},
+  context::ActorContext,
 };
 use fraktor_persistence_domain::event_sourcing::RetentionCriteria;
 use fraktor_persistence_kernel::{
@@ -48,7 +52,7 @@ use fraktor_persistence_port::journal::{
 };
 use fraktor_persistence_typed::{
   signal::{EffectorSignal, EventSourcedSignal},
-  EventAdapter, EventSourcedEffectorConfig,
+  EventAdapter, EventSourcedEffector, EventSourcedEffectorConfig,
 };
 use fraktor_testkit_typed::ManualTime;
 
@@ -85,55 +89,48 @@ fn should_return_unexpected_recovery_permit_granted_without_leaking_slots() {
   assert_eq!(*log_b.lock().expect("log_b"), ["recovered:[]"]);
 }
 
-/// Regression #2: a panic in a persist callback (tagger/adapter) must restore `S` so a resuming
-/// supervisor keeps valid state, and an `apply_event` panic that consumes `S` must fail the cell
-/// rather than leaving `HandlingCommands` with an empty state slot.
+/// Regression #2: when `apply_event`, the tagger, or the snapshot predicate fails, nothing is written
+/// and a resumed aggregate goes on with the state before the event (`Running.scala:548,634`).
 #[test]
-fn should_preserve_or_fail_state_cleanly_on_persist_callback_panic() {
-  let (journal, snaps) = (MemJournal::default(), MemSnapshotStore::default());
-  let kit = build_kit("PersistPanic", &journal, &snaps, JournalSettings::new(), SnapshotStoreSettings::new(), 4, false);
-
-  // Case A: tagger panics -> StateBorrow restores state under SupervisorStrategy::resume().
-  let cfg_tagger = base_config("panic-tagger").with_tagger(|ev: &Event| {
-    assert!(ev.0 != 99, "tagger boom");
-    vec!["ok".to_owned()]
-  });
-  let supervised_tagger = Behaviors::supervise(simple_behavior(cfg_tagger, Arc::new(Mutex::new(Vec::new()))))
-    .on_failure_any(SupervisorStrategy::resume());
-  let actor_a = kit.spawn(supervised_tagger);
-  run_until_idle(&kit);
-  actor_a.tell(Cmd::Add(1));
-  run_until_idle(&kit);
-  actor_a.tell(Cmd::Add(99));
-  run_until_idle(&kit);
-  let out = Arc::new(Mutex::new(Vec::new()));
-  actor_a.tell(Cmd::Read(Arc::clone(&out)));
-  run_until_idle(&kit);
-  assert!(!out.lock().expect("out").is_empty(), "state must remain accessible after tagger panic");
-
-  // Case B: apply_event panics (consuming non-Clone S) -> cell transitions to Stopped instead of
-  // remaining in HandlingCommands with an empty state slot.
-  let cfg_apply = EventSourcedEffectorConfig::new(
-    "panic-apply",
-    || State(Vec::new(), PhantomData),
-    |mut state: State, event: &Event| {
-      assert!(event.0 != 77, "apply_event boom");
-      state.0.push(event.0);
-      state
-    },
-    IdAdapter,
-  )
-  .with_snapshot_adapter(CsvStateAdapter);
-  let supervised_apply = Behaviors::supervise(simple_behavior(cfg_apply, Arc::new(Mutex::new(Vec::new()))))
-    .on_failure_any(SupervisorStrategy::resume());
-  let actor_b = kit.spawn(supervised_apply);
-  run_until_idle(&kit);
-  actor_b.tell(Cmd::Add(77));
-  run_until_idle(&kit);
-  let out_b = Arc::new(Mutex::new(Vec::new()));
-  actor_b.tell(Cmd::Read(Arc::clone(&out_b)));
-  run_until_idle(&kit);
-  assert!(out_b.lock().expect("out_b").is_empty(), "cell failed cleanly once S was consumed by apply_event panic");
+fn should_keep_the_state_before_an_event_whose_callback_fails() {
+  for failing in ["apply_event", "tagger", "snapshot_when"] {
+    let (journal, snaps) = (MemJournal::default(), MemSnapshotStore::default());
+    let kit =
+      build_kit("PersistPanic", &journal, &snaps, JournalSettings::new(), SnapshotStoreSettings::new(), 4, false);
+    let cfg = EventSourcedEffectorConfig::new(
+      "persist-panic",
+      || State(Vec::new(), PhantomData),
+      move |mut state: State, event: &Event| {
+        state.0.push(event.0);
+        assert!(failing != "apply_event" || event.0 != 99, "apply_event boom");
+        state
+      },
+      IdAdapter,
+    )
+    .with_tagger(move |event| {
+      assert!(failing != "tagger" || event.0 != 99, "tagger boom");
+      Vec::new()
+    })
+    .with_snapshot_when(move |_, event, _| {
+      assert!(failing != "snapshot_when" || event.0 != 99, "snapshot_when boom");
+      false
+    });
+    let log = Arc::new(Mutex::new(Vec::new()));
+    let actor = kit
+      .spawn(Behaviors::supervise(simple_behavior(cfg, Arc::clone(&log))).on_failure_any(SupervisorStrategy::resume()));
+    let (held, seq_nr) = (Arc::new(Mutex::new(vec![u64::MAX])), Arc::new(Mutex::new(u64::MAX)));
+    for command in [Cmd::Add(1), Cmd::Add(99), Cmd::Read(Arc::clone(&held)), Cmd::SeqNr(Arc::clone(&seq_nr))] {
+      actor.tell(command);
+      run_until_idle(&kit);
+    }
+    assert_eq!(*held.lock().expect("held"), [1], "{failing}: the unwritten event is not visible");
+    assert_eq!(*seq_nr.lock().expect("seq nr"), 1, "{failing}");
+    actor.tell(Cmd::Add(2));
+    run_until_idle(&kit);
+    assert_eq!(*log.lock().expect("log"), ["recovered:[]", "persisted:1", "persisted:2"], "{failing}");
+    let written: Vec<_> = journal.rows.lock().expect("rows").iter().map(|row| row.sequence_nr).collect();
+    assert_eq!(written, [1, 2], "{failing}");
+  }
 }
 
 /// Regression #3: bare `ReplayResponse` messages lack `actor_instance_id` and must be ignored
@@ -162,22 +159,16 @@ fn should_ignore_bare_replay_response_without_actor_instance_id() {
   assert_eq!(*log.lock().expect("log"), ["recovered:[10, 20]"]);
 }
 
-/// Regression #4: `save_snapshot` must use the configured clock for snapshot timestamps.
+/// Regression #4: the snapshot store stamps snapshots itself, whatever clock the aggregate uses for
+/// its events (`SnapshotStore.scala:65-70`).
 #[test]
-fn should_stamp_saved_snapshots_with_configured_clock() {
+fn should_leave_the_snapshot_timestamp_to_the_store() {
+  const EVENT_CLOCK: u64 = 123;
   let (journal, snaps) = (MemJournal::default(), MemSnapshotStore::default());
   let kit = build_kit("SnapClock", &journal, &snaps, JournalSettings::new(), SnapshotStoreSettings::new(), 4, false);
-  let observed_ts = Arc::new(Mutex::new(Vec::new()));
-  let observed_ref = Arc::clone(&observed_ts);
   let cfg = base_config("snap-clock")
-    .with_clock(|| 1_700_000_123_456)
-    .with_retention(RetentionCriteria::snapshot_every(1, 2, false).expect("valid"))
-    .with_signal_handler(move |_, sig| {
-      if let EffectorSignal::Persistence(EventSourcedSignal::SnapshotCompleted(meta)) = sig {
-        observed_ref.lock().expect("ts").push(meta.timestamp_millis);
-      }
-      Ok(true)
-    });
+    .with_clock(|| EVENT_CLOCK)
+    .with_retention(RetentionCriteria::snapshot_every(1, 2, false).expect("valid"));
   let actor = kit.spawn(simple_behavior(cfg, Arc::new(Mutex::new(Vec::new()))));
   run_until_idle(&kit);
   actor.tell(Cmd::Add(5));
@@ -185,24 +176,29 @@ fn should_stamp_saved_snapshots_with_configured_clock() {
 
   let stored = snaps.snapshots();
   assert_eq!(stored.len(), 1);
-  assert_eq!(stored[0].timestamp_millis, 1_700_000_123_456);
-  assert_eq!(*observed_ts.lock().expect("ts"), [1_700_000_123_456]);
+  assert_ne!(stored[0].timestamp_millis, EVENT_CLOCK);
+  assert_eq!(journal.rows.lock().expect("rows")[0].timestamp_millis, EVENT_CLOCK);
 }
 
-/// Regression #5: if `SnapshotCompleted` or `SnapshotFailed` signal handler fails under a
-/// resuming supervisor, the post-persist continuation and internal stash drain must still execute.
+/// Regression #5: if the handler of `SnapshotCompleted` or `SnapshotFailed` fails, the side effects of
+/// the command do not run. A resumed aggregate keeps storing the snapshot (`Running.scala:958-980`).
 #[test]
-fn should_run_continuation_and_drain_stash_when_snapshot_signal_handler_fails() {
+fn should_hold_the_effects_when_the_snapshot_signal_handler_fails() {
   for reply in [OpReply::Ok, OpReply::Fail] {
     let (journal, snaps) = (MemJournal::default(), MemSnapshotStore::default());
     let kit =
       build_kit("SnapSigFail", &journal, &snaps, JournalSettings::new(), SnapshotStoreSettings::new(), 4, false);
+    let failures = Arc::new(Mutex::new(0));
+    let failed = Arc::clone(&failures);
     let cfg = base_config("snap-sig-fail")
       .with_retention(RetentionCriteria::snapshot_every(1, 2, false).expect("valid"))
-      .with_signal_handler(|_, sig| match sig {
+      .with_signal_handler(move |_, sig| match sig {
         | EffectorSignal::Persistence(
           EventSourcedSignal::SnapshotCompleted(_) | EventSourcedSignal::SnapshotFailed { .. },
-        ) => Err(ActorError::message("snapshot signal handler failed")),
+        ) => {
+          *failed.lock().expect("failures") += 1;
+          Err(ActorError::message("snapshot signal handler failed"))
+        },
         | _ => Ok(true),
       });
     let log = Arc::new(Mutex::new(Vec::new()));
@@ -213,20 +209,179 @@ fn should_run_continuation_and_drain_stash_when_snapshot_signal_handler_fails() 
 
     snaps.save_gate.set_hold(true);
     actor.tell(Cmd::Add(42));
-    let stashed_read = Arc::new(Mutex::new(Vec::new()));
-    actor.tell(Cmd::Read(Arc::clone(&stashed_read)));
+    let read = Arc::new(Mutex::new(Vec::new()));
+    actor.tell(Cmd::Read(Arc::clone(&read)));
     run_until_idle(&kit);
-    assert_eq!(snaps.save_gate.pending(), 1);
-    assert!(stashed_read.lock().expect("read").is_empty(), "Read is stashed during snapshot save");
-
     snaps.save_gate.release(reply);
     run_until_idle(&kit);
-    assert!(
-      log.lock().expect("log").iter().any(|entry| entry == "persisted:42"),
-      "post-persist continuation must still run for reply {reply:?}"
-    );
-    assert_eq!(*stashed_read.lock().expect("read"), [42], "stashed command must be drained for reply {reply:?}");
+    assert_eq!(*failures.lock().expect("failures"), 1, "{reply:?}");
+    assert_eq!(*log.lock().expect("log"), ["recovered:[]"], "{reply:?}: the callback must not run");
+    assert!(read.lock().expect("read").is_empty(), "{reply:?}: the command stays in the stash");
   }
+}
+
+/// A signal during a write sees the state before it, and only `JournalPersistFailed` sees the event
+/// that was refused (`Running.scala:731-734,853,863,878-889`).
+#[test]
+fn should_show_signals_the_committed_state_until_the_write_succeeds() {
+  let during = ("terminated", vec![1]);
+  for (reply, seen) in [(OpReply::Ok, vec![during.clone()]), (OpReply::Fail, vec![during, ("failed", vec![1, 2])])] {
+    let (journal, snaps) = (MemJournal::default(), MemSnapshotStore::default());
+    let kit = build_kit("Visible", &journal, &snaps, JournalSettings::new(), SnapshotStoreSettings::new(), 4, false);
+    let watched = kit.spawn(Behaviors::receive_message(|()| Behaviors::stopped()));
+    let states = Arc::new(Mutex::new(Vec::new()));
+    let noted = Arc::clone(&states);
+    let cfg = base_config("visible").with_signal_handler(move |state, signal| {
+      let name = match signal {
+        | EffectorSignal::Actor(Signal::Terminated(_)) => "terminated",
+        | EffectorSignal::Persistence(EventSourcedSignal::JournalPersistFailed(_)) => "failed",
+        | _ => return Ok(true),
+      };
+      noted.lock().expect("states").push((name, state.0.clone()));
+      Ok(true)
+    });
+    let inner = simple_behavior(cfg, Arc::new(Mutex::new(Vec::new())));
+    let target = watched.clone();
+    let actor = kit.spawn(Behaviors::setup(move |ctx: &mut dyn ActorContext<Cmd>| {
+      ctx.watch(&target);
+      inner.clone()
+    }));
+    actor.tell(Cmd::Add(1));
+    run_until_idle(&kit);
+    journal.write_gate.set_hold(true);
+    actor.tell(Cmd::Add(2));
+    run_until_idle(&kit);
+    watched.tell(());
+    run_until_idle(&kit);
+    journal.write_gate.release(reply);
+    run_until_idle(&kit);
+    assert_eq!(*states.lock().expect("states"), seen, "{reply:?}");
+  }
+}
+
+/// `NoOpSnapshotAdapter.scala:24-26`: without an adapter, the snapshot is the state itself.
+#[test]
+fn should_store_and_load_the_state_itself_without_a_snapshot_adapter() {
+  let (journal, snaps) = (MemJournal::default(), MemSnapshotStore::default());
+  let kit = build_kit("Identity", &journal, &snaps, JournalSettings::new(), SnapshotStoreSettings::new(), 4, false);
+  let recovered = Arc::new(Mutex::new(Vec::new()));
+  let spawn = || {
+    let cfg = EventSourcedEffectorConfig::new(
+      "identity",
+      String::new,
+      |state: String, event: &Event| format!("{state}{}", event.0),
+      IdAdapter,
+    )
+    .with_retention(RetentionCriteria::snapshot_every(2, 1, false).expect("valid"));
+    let recovered = Arc::clone(&recovered);
+    kit.spawn(EventSourcedEffector::behavior(cfg, move |_, state: &String, effector| {
+      recovered.lock().expect("recovered").push(state.clone());
+      Ok(Behaviors::try_receive(move |ctx: &mut dyn ActorContext<u64>, id| {
+        effector.persist_event(ctx, Event(id, PhantomData), |_, _| Ok(Behaviors::same()))
+      }))
+    }))
+  };
+  let first = spawn();
+  first.tell(4);
+  first.tell(2);
+  run_until_idle(&kit);
+  assert_eq!(snaps.snapshots().len(), 1);
+  journal.rows.lock().expect("rows").clear();
+  kit.stop(&first);
+  let _second = spawn();
+  run_until_idle(&kit);
+  assert_eq!(*recovered.lock().expect("recovered"), ["", "42"]);
+}
+
+/// Pekko asks the predicate with the state after a single event, but with the state before each event
+/// of a batch (`Running.scala:579,618-619`), and not at all when retention already asks for a snapshot
+/// (`BehaviorSetup.scala:193-196`).
+#[test]
+fn should_ask_the_snapshot_predicate_as_pekko_does() {
+  for (batch, every, asked) in
+    [(vec![7], None, vec![vec![7]]), (vec![7, 8], None, vec![vec![], vec![7]]), (vec![7, 8], Some(2), vec![vec![]])]
+  {
+    let (journal, snaps) = (MemJournal::default(), MemSnapshotStore::default());
+    let kit = build_kit("Predicate", &journal, &snaps, JournalSettings::new(), SnapshotStoreSettings::new(), 4, false);
+    let states = Arc::new(Mutex::new(Vec::new()));
+    let noted = Arc::clone(&states);
+    let mut cfg = base_config("predicate").with_snapshot_when(move |state, _, _| {
+      noted.lock().expect("states").push(state.0.clone());
+      false
+    });
+    if let Some(every) = every {
+      cfg = cfg.with_retention(RetentionCriteria::snapshot_every(every, 1, false).expect("valid"));
+    }
+    let actor = kit.spawn(EventSourcedEffector::behavior(cfg, |_, _, effector| {
+      Ok(Behaviors::try_receive(move |ctx: &mut dyn ActorContext<Vec<u64>>, ids: Vec<u64>| match *ids.as_slice() {
+        | [id] => effector.persist_event(ctx, Event(id, PhantomData), |_, _| Ok(Behaviors::same())),
+        | _ => {
+          let events = ids.into_iter().map(|id| Event(id, PhantomData)).collect();
+          effector.persist_events(ctx, events, |_, _| Ok(Behaviors::same()))
+        },
+      }))
+    }));
+    actor.tell(batch.clone());
+    run_until_idle(&kit);
+    assert_eq!(*states.lock().expect("states"), asked, "{batch:?}, {every:?}");
+    assert_eq!(snaps.snapshots().len(), usize::from(every.is_some()));
+  }
+}
+
+/// The failure that a parent sees leads to what the journal reported
+/// (`JournalFailureException.scala:26-30`).
+#[test]
+fn should_attach_the_cause_of_a_failed_write() {
+  for reply in [OpReply::Fail, OpReply::Reject] {
+    let (journal, snaps) = (MemJournal::default(), MemSnapshotStore::default());
+    journal.write_gate.set_hold(true);
+    let kit = build_kit("Cause", &journal, &snaps, JournalSettings::new(), SnapshotStoreSettings::new(), 4, false);
+    let causes = Arc::new(Mutex::new(Vec::new()));
+    let noted = Arc::clone(&causes);
+    let _parent = kit.spawn(Behaviors::setup(move |ctx: &mut dyn ActorContext<()>| {
+      let child = ctx.spawn_anonymous(simple_behavior(base_config("cause"), Arc::new(Mutex::new(Vec::new()))));
+      ctx.watch(&child);
+      child.tell(Cmd::Add(1));
+      let noted = Arc::clone(&noted);
+      Behaviors::receive_signal(move |_: &mut dyn ActorContext<()>, signal: &Signal| {
+        if let Signal::ChildFailed(failed) = signal {
+          noted
+            .lock()
+            .expect("causes")
+            .push(failed.cause().cause().and_then(|cause| cause.message().map(str::to_owned)));
+        }
+        Behaviors::same()
+      })
+    }));
+    run_until_idle(&kit);
+    journal.write_gate.release(reply);
+    run_until_idle(&kit);
+    let causes = causes.lock().expect("causes");
+    let [Some(cause)] = causes.as_slice() else { panic!("{reply:?}: one failure with a cause: {causes:?}") };
+    assert!(cause.contains(if matches!(reply, OpReply::Fail) { "write failed" } else { "rejected" }), "{cause}");
+  }
+}
+
+/// A recovery without its timer could wait for ever, so a delay that the scheduler refuses fails it.
+#[test]
+fn should_fail_recovery_when_the_timer_cannot_start() {
+  let (journal, snaps) = (MemJournal::default(), MemSnapshotStore::default());
+  snaps.load_gate.set_hold(true);
+  let settings = JournalSettings::new().with_recovery_event_timeout(Duration::from_secs(u64::from(u32::MAX)));
+  let kit = build_kit("NoTimer", &journal, &snaps, settings, SnapshotStoreSettings::new(), 4, false);
+  let causes = Arc::new(Mutex::new(Vec::new()));
+  let noted = Arc::clone(&causes);
+  let cfg = base_config("no-timer").with_signal_handler(move |_, signal| {
+    if let EffectorSignal::Persistence(EventSourcedSignal::RecoveryFailed(cause)) = signal {
+      noted.lock().expect("causes").push(cause.is::<ScheduleError>());
+    }
+    Ok(true)
+  });
+  let actor = kit.spawn(simple_behavior(cfg, Arc::new(Mutex::new(Vec::new()))));
+  run_until_idle(&kit);
+  assert_eq!(*causes.lock().expect("causes"), [true]);
+  assert_eq!(snaps.load_gate.pending(), 0, "nothing is asked of the store without a timer");
+  assert!(kit.system().classic().is_actor_terminated(&actor.to_classic().expect("classic")));
 }
 
 /// Filtering adapter that drops event `1` (returns empty `Vec`) and keeps all other events.
@@ -345,10 +500,10 @@ impl JournalPort for SteppingReplayJournal {
   }
 }
 
-/// Regression #6: a replayed message filtered out by `EventAdapter::adapt_from_journal` (empty
-/// list) must still count as replay progress so `recovery-event-timeout` does not fire.
+/// Regression #6: a replayed message that the event adapter filters out is no progress. Only an
+/// applied event or the end of a batch renews the timeout (`ReplayingEvents.scala:176-202`).
 #[test]
-fn should_count_filtered_replay_events_as_recovery_progress() {
+fn should_not_count_a_filtered_replay_event_as_recovery_progress() {
   let journal = SteppingReplayJournal::default();
   let snaps = MemSnapshotStore::default();
   let j = journal.clone();
@@ -379,6 +534,8 @@ fn should_count_filtered_replay_events_as_recovery_progress() {
   // Seed 2 events: event `1` (will be filtered out on replay) and event `2` (kept).
   seed_events(&kit, "filtered-rec", &[1, 2]);
 
+  let failures = Arc::new(Mutex::new(0));
+  let noted = Arc::clone(&failures);
   let cfg = EventSourcedEffectorConfig::new(
     "filtered-rec",
     || State(Vec::new(), PhantomData),
@@ -388,20 +545,24 @@ fn should_count_filtered_replay_events_as_recovery_progress() {
     },
     DropOneAdapter,
   )
-  .with_snapshot_adapter(CsvStateAdapter);
+  .with_snapshot_adapter(CsvStateAdapter)
+  .with_signal_handler(move |_, signal| {
+    let failed = matches!(signal, EffectorSignal::Persistence(EventSourcedSignal::RecoveryFailed(_)));
+    *noted.lock().expect("failures") += usize::from(failed);
+    Ok(true)
+  });
   let log = Arc::new(Mutex::new(Vec::new()));
   let _actor = kit.spawn(simple_behavior(cfg, Arc::clone(&log)));
   run_until_idle(&kit);
 
-  // Event `1` was delivered and filtered to `vec![]`. Advancing by 2s fires the first replay
-  // timeout tick, which must observe progress and NOT fail recovery.
+  // Event `1` was delivered and filtered to nothing, and the batch has not ended: no progress.
   ManualTime::from_system(kit.system()).time_passes(Duration::from_secs(2));
   run_until_idle(&kit);
-  assert!(log.lock().expect("log").is_empty(), "still waiting for event 2, not timed out");
+  assert_eq!(*failures.lock().expect("failures"), 1, "the filtered event does not renew the timeout");
 
   journal.release_second_half();
   run_until_idle(&kit);
-  assert_eq!(*log.lock().expect("log"), ["recovered:[2]"]);
+  assert!(log.lock().expect("log").is_empty(), "the failed recovery does not complete later");
 }
 
 /// Regression #7: delayed `LoadSnapshotResult` and `SaveSnapshotSuccess` replies from prior

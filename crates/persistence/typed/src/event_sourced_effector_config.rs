@@ -35,7 +35,8 @@ type SignalHandler<S> = Arc<dyn Fn(&S, &EffectorSignal) -> Result<bool, ActorErr
 type Clock = Arc<dyn Fn() -> u64 + Send + Sync>;
 
 /// Configuration of an [`EventSourcedEffector`](crate::EventSourcedEffector) for state `S` and
-/// events `E`.
+/// events `E`. The state is `Clone` and `Sync`, because the aggregate keeps the state before a write
+/// next to the one after it; put a large state into an `Arc`.
 ///
 /// Connects directly to the shared `/system` journal, snapshot store, and `/system/recoveryPermitter`
 /// actors registered in [`PersistenceSetup`](fraktor_persistence_kernel::extension::PersistenceSetup).
@@ -46,7 +47,6 @@ pub struct EventSourcedEffectorConfig<S, E> {
   pub(crate) apply_event: ApplyEvent<S, E>,
   pub(crate) adapter: Arc<dyn EventAdapter<E>>,
   pub(crate) snapshot_adapter: Arc<dyn SnapshotAdapter<S>>,
-  pub(crate) has_snapshot_adapter: bool,
   pub(crate) tagger: Tagger<S, E>,
   pub(crate) snapshot_when: SnapshotWhen<S, E>,
   pub(crate) on_persist_failure: Option<BackoffSupervisorStrategy>,
@@ -54,7 +54,10 @@ pub struct EventSourcedEffectorConfig<S, E> {
   pub(crate) clock: Clock,
 }
 
-impl<S, E> EventSourcedEffectorConfig<S, E> {
+impl<S, E> EventSourcedEffectorConfig<S, E>
+where
+  S: Clone + Send + Sync + 'static,
+{
   /// Creates the configuration for entity `persistence_id` backed by the actor system's shared
   /// [`Persistence`](fraktor_persistence_kernel::extension::Persistence) plugin actors.
   ///
@@ -82,7 +85,6 @@ impl<S, E> EventSourcedEffectorConfig<S, E> {
       apply_event: Arc::new(apply_event),
       adapter: Arc::new(adapter),
       snapshot_adapter: Arc::new(NoOpSnapshotAdapter),
-      has_snapshot_adapter: false,
       tagger: Arc::new(|_, _| Vec::new()),
       snapshot_when: Arc::new(|_, _, _| false),
       on_persist_failure: None,
@@ -128,11 +130,11 @@ impl<S, E> EventSourcedEffectorConfig<S, E> {
   }
 
   /// Configures the [`SnapshotAdapter`] converting state `S` to and from snapshot store payloads
-  /// (`EventSourcedBehavior.snapshotAdapter`).
+  /// (`EventSourcedBehavior.snapshotAdapter`). Without one, the state itself is the payload, so its
+  /// type needs a serializer (`NoOpSnapshotAdapter.scala:24-26`).
   #[must_use]
   pub fn with_snapshot_adapter(mut self, adapter: impl SnapshotAdapter<S>) -> Self {
     self.snapshot_adapter = Arc::new(adapter);
-    self.has_snapshot_adapter = true;
     self
   }
 
@@ -201,10 +203,10 @@ impl<S, E> EventSourcedEffectorConfig<S, E> {
     self
   }
 
-  /// Sets the source of event and snapshot timestamps, in milliseconds since the Unix epoch.
+  /// Sets the source of event timestamps, in milliseconds since the Unix epoch.
   ///
-  /// Without a configured clock, events are stored with timestamp `0` and snapshots use the
-  /// snapshot store wall clock.
+  /// Without a configured clock, events are stored with timestamp `0`. The snapshot store stamps
+  /// snapshots with its own wall clock (`SnapshotStore.scala:65-70`).
   #[must_use]
   pub fn with_clock(mut self, clock: impl Fn() -> u64 + Send + Sync + 'static) -> Self {
     self.clock = Arc::new(clock);

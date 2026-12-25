@@ -46,9 +46,9 @@ use spin::Mutex;
 use crate::{
   internal::{
     ack_replay_batch, cancel_replay, delete_events, delete_snapshots, deliver_config_signal,
-    deliver_config_signal_logged, from_snapshot_selection, load_snapshot, recovery_bounds, replay_events,
-    return_recovery_permit, save_snapshot, start_recovery_timer, try_return_recovery_permit, AdmitOutcome,
-    ContinuationBehavior, DroppedCommand, EffectorCell, IncarnationReply, Input, PersistContinuation,
+    deliver_config_signal_logged, deliver_failed_write_signal, from_snapshot_selection, load_snapshot, recovery_bounds,
+    replay_events, return_recovery_permit, save_snapshot, start_recovery_timer, try_return_recovery_permit,
+    AdmitOutcome, ContinuationBehavior, DroppedCommand, EffectorCell, IncarnationReply, Input, PersistContinuation,
     RecoveryTickEvent, SignalGuard, SnapshotAfterPersist, StoredContinuation,
   },
   signal::{DeletionTarget, EffectorSignal, EventSourcedSignal, SnapshotMetadata},
@@ -68,7 +68,7 @@ pub(crate) struct EffectorHost<S, E, M: 'static> {
 
 impl<S, E, M> EffectorHost<S, E, M>
 where
-  S: Send + 'static,
+  S: Clone + Send + Sync + 'static,
   E: Send + 'static,
   M: Send + 'static,
 {
@@ -115,7 +115,7 @@ where
       return Ok(Behaviors::same());
     }
     if message.is::<RecoveryPermitGranted>() {
-      return Ok(self.on_recovery_permit_granted(ctx));
+      return self.on_recovery_permit_granted(ctx);
     }
     if let Some(tick) = message.downcast_ref::<RecoveryTickEvent>() {
       return self.on_recovery_tick(ctx, *tick);
@@ -184,14 +184,16 @@ where
   }
 
   /// Phase 1 -> Phase 2 (`RequestingRecoveryPermit.scala:56-57,84-89`).
-  fn on_recovery_permit_granted(&self, ctx: &mut dyn ActorContext<M>) -> Behavior<M> {
+  fn on_recovery_permit_granted(&self, ctx: &mut dyn ActorContext<M>) -> Result<Behavior<M>, ActorError> {
     if !self.cell.enter_replaying_snapshot() {
       return_recovery_permit(&self.cell);
-      return Behaviors::same();
+      return Ok(Behaviors::same());
     }
-    start_recovery_timer(ctx, &self.cell, true);
+    if let Err(cause) = start_recovery_timer(ctx, &self.cell, true) {
+      return self.fail_snapshot_recovery(ctx, cause);
+    }
     load_snapshot(&self.cell);
-    Behaviors::same()
+    Ok(Behaviors::same())
   }
 
   /// Phase 2 (`ReplayingSnapshot.scala:163-197`).
@@ -219,8 +221,7 @@ where
       },
       | None => 0,
     };
-    self.transition_to_replaying_events(ctx, seq_nr, result.to_sequence_nr);
-    Ok(Behaviors::same())
+    self.transition_to_replaying_events(ctx, seq_nr, result.to_sequence_nr)
   }
 
   /// Phase 2 (`ReplayingSnapshot.scala:199-209`).
@@ -238,18 +239,25 @@ where
         self.cell.setup.config.persistence.persistence_id
       ));
       let (_, to_sequence_nr, _) = recovery_bounds(self.cell.setup.config.persistence.recovery);
-      self.transition_to_replaying_events(ctx, 0, to_sequence_nr);
-      return Ok(Behaviors::same());
+      return self.transition_to_replaying_events(ctx, 0, to_sequence_nr);
     }
     self.fail_snapshot_recovery(ctx, failed.cause.clone())
   }
 
-  fn transition_to_replaying_events(&self, ctx: &mut dyn ActorContext<M>, seq_nr: u64, to_sequence_nr: u64) {
+  fn transition_to_replaying_events(
+    &self,
+    ctx: &mut dyn ActorContext<M>,
+    seq_nr: u64,
+    to_sequence_nr: u64,
+  ) -> Result<Behavior<M>, ActorError> {
     self.cell.cancel_recovery_timer();
     if self.cell.enter_replaying_events(seq_nr) {
-      start_recovery_timer(ctx, &self.cell, false);
+      if let Err(cause) = start_recovery_timer(ctx, &self.cell, false) {
+        return self.fail_event_recovery(ctx, cause);
+      }
       replay_events(&self.cell, seq_nr.saturating_add(1), to_sequence_nr);
     }
+    Ok(Behaviors::same())
   }
 
   /// Phase 2 & 3 timeout handling (`ReplayingSnapshot.scala:135-142`, `ReplayingEvents.scala:238-251`).
@@ -332,9 +340,7 @@ where
   }
 
   fn fold_replayed_event(&self, event: &E) -> Result<(), ActorError> {
-    let Some(state) = self.cell.take_state() else {
-      return Err(EffectorError::NotReady.into());
-    };
+    let state = self.cell.clone_state().ok_or(EffectorError::NotReady)?;
     let mut state_slot = Some(state);
     let mut updated = None;
     let caught = execution_host().catch(&mut || {
@@ -344,7 +350,7 @@ where
     });
     caught.map_err(ActorError::from_panic_payload)?;
     if let Some(next_state) = updated {
-      self.cell.put_state(next_state);
+      self.cell.replace_state(next_state);
     }
     Ok(())
   }
@@ -433,6 +439,7 @@ where
     let Some((should_snapshot, events, continuation)) = self.cell.on_write_message_success(sequence_nr) else {
       return Ok(Behaviors::same());
     };
+    self.cell.publish_updated_state();
     let skip_retention =
       should_snapshot == SnapshotAfterPersist::SnapshotWithRetention && self.cell.is_retention_in_progress();
     if should_snapshot == SnapshotAfterPersist::NoSnapshot || skip_retention {
@@ -456,12 +463,12 @@ where
       return Ok(Behaviors::same());
     }
     let signal = EffectorSignal::Persistence(EventSourcedSignal::JournalPersistRejected(cause.clone()));
-    if let Err(handler_err) = deliver_config_signal(ctx, &self.cell, &signal, false) {
+    if let Err(handler_err) = deliver_failed_write_signal(ctx, &self.cell, &signal) {
       return self.fail(ctx, handler_err, true);
     }
     let err =
       EventRejectedError::new(self.cell.setup.config.persistence.persistence_id.clone(), sequence_nr, cause.clone());
-    self.fail(ctx, err.into(), true)
+    self.fail(ctx, ActorError::from(err).with_cause(cause.clone()), true)
   }
 
   fn on_write_message_failure(
@@ -475,13 +482,13 @@ where
       return Ok(Behaviors::same());
     }
     let signal = EffectorSignal::Persistence(EventSourcedSignal::JournalPersistFailed(cause.clone()));
-    if let Err(handler_err) = deliver_config_signal(ctx, &self.cell, &signal, false) {
+    if let Err(handler_err) = deliver_failed_write_signal(ctx, &self.cell, &signal) {
       return self.fail(ctx, handler_err, true);
     }
     let err =
       JournalFailureError::persist(&self.cell.setup.config.persistence.persistence_id, sequence_nr, cause.clone());
     let clear_stash = self.cell.setup.config.on_persist_failure.is_none();
-    self.fail(ctx, err.into(), clear_stash)
+    self.fail(ctx, ActorError::from(err).with_cause(cause.clone()), clear_stash)
   }
 
   /// Phase 4c (`Running.scala:912-981`).
@@ -490,9 +497,7 @@ where
     ctx: &mut dyn ActorContext<M>,
     metadata: &KernelSnapshotMetadata,
   ) -> Result<Behavior<M>, ActorError> {
-    let Some((reason, events, continuation)) =
-      self.cell.finish_storing_snapshot(&metadata.persistence_id, metadata.sequence_nr)
-    else {
+    let Some(reason) = self.cell.storing_snapshot(&metadata.persistence_id, metadata.sequence_nr) else {
       return Ok(Behaviors::same());
     };
     if reason == SnapshotAfterPersist::SnapshotWithRetention {
@@ -501,7 +506,7 @@ where
     let typed_meta =
       SnapshotMetadata::new(metadata.persistence_id.clone(), metadata.sequence_nr, metadata.timestamp_millis);
     let signal = EffectorSignal::Persistence(EventSourcedSignal::SnapshotCompleted(typed_meta));
-    self.finish_snapshot_store(ctx, signal, events, continuation)
+    self.finish_snapshot_store(ctx, &signal)
   }
 
   /// Phase 4c (`Running.scala:945-981`).
@@ -511,9 +516,7 @@ where
     metadata: &KernelSnapshotMetadata,
     cause: &ActorError,
   ) -> Result<Behavior<M>, ActorError> {
-    let Some((reason, events, continuation)) =
-      self.cell.finish_storing_snapshot(&metadata.persistence_id, metadata.sequence_nr)
-    else {
+    let Some(reason) = self.cell.storing_snapshot(&metadata.persistence_id, metadata.sequence_nr) else {
       return Ok(Behaviors::same());
     };
     if reason == SnapshotAfterPersist::SnapshotWithRetention {
@@ -523,21 +526,22 @@ where
       SnapshotMetadata::new(metadata.persistence_id.clone(), metadata.sequence_nr, metadata.timestamp_millis);
     let signal =
       EffectorSignal::Persistence(EventSourcedSignal::SnapshotFailed { metadata: typed_meta, cause: cause.clone() });
-    self.finish_snapshot_store(ctx, signal, events, continuation)
+    self.finish_snapshot_store(ctx, &signal)
   }
 
-  /// Delivers the snapshot lifecycle signal and always completes the post-persist continuation
-  /// and internal stash drain even if the signal handler fails.
+  /// Delivers the snapshot lifecycle signal, then runs the post-persist continuation and drains the
+  /// internal stash. If the handler fails, neither happens and a resumed aggregate stays in
+  /// `StoringSnapshot` (`Running.scala:958-980`).
   fn finish_snapshot_store(
     &self,
     ctx: &mut dyn ActorContext<M>,
-    signal: EffectorSignal,
-    events: Vec<E>,
-    continuation: Option<PersistContinuation<E, M>>,
+    signal: &EffectorSignal,
   ) -> Result<Behavior<M>, ActorError> {
-    let signal_result = deliver_config_signal(ctx, &self.cell, &signal, false);
-    let persist_result = self.finish_persist(ctx, events, continuation);
-    signal_result.and(persist_result)
+    deliver_config_signal(ctx, &self.cell, signal, false)?;
+    let Some((events, continuation)) = self.cell.finish_storing_snapshot() else {
+      return Ok(Behaviors::same());
+    };
+    self.finish_persist(ctx, events, continuation)
   }
 
   fn drive_retention_after_snapshot_save(&self, snapshot_seq_nr: u64) {
@@ -677,9 +681,9 @@ where
     deliver_config_signal_logged(ctx, &self.cell, &signal);
     self.cell.cancel_recovery_timer();
     try_return_recovery_permit(&self.cell);
-    let err = JournalFailureError::snapshot_recovery(&self.cell.setup.config.persistence.persistence_id, cause);
+    let err = JournalFailureError::snapshot_recovery(&self.cell.setup.config.persistence.persistence_id, cause.clone());
     let clear_stash = self.cell.setup.config.on_persist_failure.is_none();
-    self.fail(ctx, err.into(), clear_stash)
+    self.fail(ctx, ActorError::from(err).with_cause(cause), clear_stash)
   }
 
   fn fail_event_recovery(&self, ctx: &mut dyn ActorContext<M>, cause: ActorError) -> Result<Behavior<M>, ActorError> {
@@ -688,10 +692,13 @@ where
     deliver_config_signal_logged(ctx, &self.cell, &signal);
     self.cell.cancel_recovery_timer();
     try_return_recovery_permit(&self.cell);
-    let err =
-      JournalFailureError::recovery(&self.cell.setup.config.persistence.persistence_id, self.cell.seq_nr(), cause);
+    let err = JournalFailureError::recovery(
+      &self.cell.setup.config.persistence.persistence_id,
+      self.cell.seq_nr(),
+      cause.clone(),
+    );
     let clear_stash = self.cell.setup.config.on_persist_failure.is_none();
-    self.fail(ctx, err.into(), clear_stash)
+    self.fail(ctx, ActorError::from(err).with_cause(cause), clear_stash)
   }
 
   /// Used when `RecoveryCompleted` signal handler throws (`ReplayingEvents.scala:217-222,303`).
@@ -702,10 +709,13 @@ where
   ) -> Result<Behavior<M>, ActorError> {
     let signal = EffectorSignal::Persistence(EventSourcedSignal::RecoveryFailed(cause.clone()));
     deliver_config_signal_logged(ctx, &self.cell, &signal);
-    let err =
-      JournalFailureError::recovery(&self.cell.setup.config.persistence.persistence_id, self.cell.seq_nr(), cause);
+    let err = JournalFailureError::recovery(
+      &self.cell.setup.config.persistence.persistence_id,
+      self.cell.seq_nr(),
+      cause.clone(),
+    );
     let clear_stash = self.cell.setup.config.on_persist_failure.is_none();
-    self.fail(ctx, err.into(), clear_stash)
+    self.fail(ctx, ActorError::from(err).with_cause(cause), clear_stash)
   }
 
   fn admit(&self, ctx: &mut dyn ActorContext<M>, input: Input<M>) -> Result<Behavior<M>, ActorError> {
@@ -767,7 +777,7 @@ where
     let mut scope = scope.unwrap_or_default();
     self.cell.add_unstashes(scope.take_unstashes());
     match outcome {
-      | Err(error) if (!self.cell.is_running() || !self.cell.has_state()) && !self.cell.has_failed() => {
+      | Err(error) if !self.cell.is_running() && !self.cell.has_failed() => {
         let clear_stash = self.cell.setup.config.on_persist_failure.is_none();
         self.fail(ctx, error, clear_stash)
       },
@@ -984,7 +994,7 @@ where
 
 impl<S, E, M> ExtensibleBehavior<M> for EffectorHost<S, E, M>
 where
-  S: Send + 'static,
+  S: Clone + Send + Sync + 'static,
   E: Send + 'static,
   M: Send + 'static,
 {

@@ -141,27 +141,16 @@ impl<S, E> BehaviorSetup<S, E> {
     })
   }
 
-  /// Determines whether a snapshot should follow persisting `event` at `sequence_nr`
+  /// Determines whether a snapshot should follow persisting `event` at `sequence_nr`. The custom
+  /// predicate runs only when retention does not already ask for a snapshot
   /// (`BehaviorSetup.scala:189-200`).
   pub(crate) fn should_snapshot(&self, state: &S, event: &E, sequence_nr: u64) -> SnapshotAfterPersist {
-    let custom = (self.config.snapshot_when)(state, event, sequence_nr);
-    match self.config.persistence.retention {
-      | RetentionCriteria::Disabled => {
-        if custom {
-          SnapshotAfterPersist::SnapshotWithoutRetention
-        } else {
-          SnapshotAfterPersist::NoSnapshot
-        }
-      },
-      | criteria => {
-        if criteria.snapshot_when(sequence_nr) {
-          SnapshotAfterPersist::SnapshotWithRetention
-        } else if custom {
-          SnapshotAfterPersist::SnapshotWithoutRetention
-        } else {
-          SnapshotAfterPersist::NoSnapshot
-        }
-      },
+    if self.config.persistence.retention.snapshot_when(sequence_nr) {
+      SnapshotAfterPersist::SnapshotWithRetention
+    } else if (self.config.snapshot_when)(state, event, sequence_nr) {
+      SnapshotAfterPersist::SnapshotWithoutRetention
+    } else {
+      SnapshotAfterPersist::NoSnapshot
     }
   }
 }

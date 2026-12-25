@@ -17,7 +17,7 @@
 //! Protocol messages sent to `/system/recoveryPermitter`, `/system/<journal>`,
 //! `/system/<snapshotStore>`, and the recovery timeout scheduler (`ExternalInteractions.scala`).
 
-use alloc::{string::ToString, vec::Vec};
+use alloc::vec::Vec;
 
 use fraktor_actor_kernel::kernel::{
   actor::{scheduler::Cancellable, supervision::ActorError},
@@ -36,7 +36,7 @@ use fraktor_persistence_kernel::{
 use fraktor_persistence_port::snapshot::SnapshotSelection;
 
 use crate::{
-  internal::{EffectorCell, RecoveryTickEvent, SnapshotAfterPersist},
+  internal::{EffectorCell, PredicateState, RecoveryTickEvent, SnapshotAfterPersist},
   EffectorError,
 };
 
@@ -124,19 +124,14 @@ pub(crate) fn ack_replay_batch<S, E, M: 'static>(cell: &EffectorCell<S, E, M>, r
   cell.setup.journal.tell(ReplayControl::BatchAck { replay_id }, cell.setup.self_classic.clone());
 }
 
-/// Sends `SaveSnapshot` for the current state to `/system/<snapshotStore>`
+/// Sends `SaveSnapshot` for the current state to `/system/<snapshotStore>`, which stamps it
 /// (`ExternalInteractions.scala:202-218`).
 pub(crate) fn save_snapshot<S: 'static, E, M: 'static>(cell: &EffectorCell<S, E, M>) -> Result<(), ActorError> {
-  if !cell.setup.config.has_snapshot_adapter {
-    return Err(EffectorError::SnapshotConversion("no snapshot adapter configured".to_string()).into());
-  }
   let state_guard = cell.borrow_state();
   let state = state_guard.as_ref().ok_or(EffectorError::NotReady)?;
   let mut snapshot = None;
-  let mut timestamp_millis = 0;
   let caught = execution_host().catch(&mut || {
     snapshot = Some(cell.setup.config.snapshot_adapter.adapt_to_journal(state));
-    timestamp_millis = (cell.setup.config.clock)();
   });
   drop(state_guard);
   caught.map_err(ActorError::from_panic_payload)?;
@@ -144,7 +139,7 @@ pub(crate) fn save_snapshot<S: 'static, E, M: 'static>(cell: &EffectorCell<S, E,
   let metadata = SnapshotMetadata {
     persistence_id: cell.setup.config.persistence.persistence_id.clone(),
     sequence_nr: cell.seq_nr(),
-    timestamp_millis,
+    timestamp_millis: 0,
   };
   cell.setup.snapshot_store.tell(SaveSnapshot { metadata, snapshot }, cell.setup.reply_forwarder.clone());
   Ok(())
@@ -182,40 +177,44 @@ pub(crate) fn delete_snapshots<S, E, M: 'static>(cell: &EffectorCell<S, E, M>, t
 
 /// Starts either the single-shot snapshot load timer (`snapshot == true`) or the repeating event
 /// replay timer (`snapshot == false`) using `recovery-event-timeout` (`BehaviorSetup.scala:139-151`).
+///
+/// Fails when the scheduler refuses the timer, because recovery could then wait without a limit.
 pub(crate) fn start_recovery_timer<S, E, M: 'static>(
   ctx: &mut dyn ActorContext<M>,
   cell: &EffectorCell<S, E, M>,
   snapshot: bool,
-) {
+) -> Result<(), ActorError> {
   let generation = cell.next_recovery_generation();
   let timeout = cell.setup.recovery_event_timeout;
   let tick = RecoveryTickEvent { snapshot, generation, actor_instance_id: cell.setup.writer.instance_id };
-  let scheduled: Option<KernelArc<dyn Cancellable>> = ctx
+  let timer: KernelArc<dyn Cancellable> = ctx
     .to_classic(|classic| {
       let scheduler = classic.system().scheduler();
       let executor = classic.task_executor();
       let self_ref = classic.self_ref();
       let no_sender = self_ref.no_sender();
       let message = Message::new(tick);
-      let handle = if snapshot {
+      if snapshot {
         scheduler.schedule_once_message(timeout, self_ref, message, no_sender, executor)
       } else {
         scheduler.schedule_with_fixed_delay_message(timeout, timeout, self_ref, message, no_sender, executor)
-      };
-      handle.ok()
+      }
     })
-    .flatten();
-  if let Some(timer) = scheduled {
-    cell.set_recovery_timer(generation, timer);
-  }
+    .ok_or_else(|| ActorError::message("a recovery timer requires a running actor system"))??;
+  cell.set_recovery_timer(generation, timer);
+  Ok(())
 }
 
-/// Encodes `events` into `PersistentRepr` sequence while applying `apply_event` and evaluating
-/// `tagger` and `should_snapshot` (`Running.scala:558-585,614-644`).
-pub(crate) fn apply_and_build_reprs<S, E: 'static, M: 'static>(
+/// Encodes `events` into a `PersistentRepr` sequence while applying `apply_event` and evaluating
+/// `tagger` and `should_snapshot` (`Running.scala:544-585,593-657`).
+///
+/// Works on a copy and gives the updated state back, so the state of the cell stays as it was
+/// when a callback fails (`Running.scala:548,634`).
+pub(crate) fn apply_and_build_reprs<S: Clone, E: 'static, M: 'static>(
   cell: &EffectorCell<S, E, M>,
   events: &[E],
-) -> Result<(u64, SnapshotAfterPersist, Vec<PersistentRepr>), ActorError> {
+  snapshot_sees: PredicateState,
+) -> Result<(S, u64, SnapshotAfterPersist, Vec<PersistentRepr>), ActorError> {
   let config = &cell.setup.config;
   let mut encoded = Vec::with_capacity(events.len());
   for event in events {
@@ -224,21 +223,20 @@ pub(crate) fn apply_and_build_reprs<S, E: 'static, M: 'static>(
     let timestamp_millis = (config.clock)();
     encoded.push((payload, manifest, timestamp_millis));
   }
-  let mut state_guard = cell.borrow_state();
-  if state_guard.as_ref().is_none() {
-    return Err(EffectorError::NotReady.into());
-  }
+  let mut state = cell.clone_state().ok_or(EffectorError::NotReady)?;
   let mut seq_nr = cell.seq_nr();
   let mut should_snapshot = SnapshotAfterPersist::NoSnapshot;
   let mut reprs = Vec::with_capacity(events.len());
   for (event, (payload, manifest, timestamp_millis)) in events.iter().zip(encoded) {
     seq_nr = seq_nr.saturating_add(1);
-    state_guard.update(|state| (config.apply_event)(state, event))?;
-    let state = state_guard.as_ref().ok_or(EffectorError::NotReady)?;
-    if should_snapshot == SnapshotAfterPersist::NoSnapshot {
-      should_snapshot = cell.setup.should_snapshot(state, event, seq_nr);
+    if snapshot_sees == PredicateState::BeforeEvent && should_snapshot == SnapshotAfterPersist::NoSnapshot {
+      should_snapshot = cell.setup.should_snapshot(&state, event, seq_nr);
     }
-    let tags = (config.tagger)(state, event);
+    state = (config.apply_event)(state, event);
+    let tags = (config.tagger)(&state, event);
+    if snapshot_sees == PredicateState::AfterEvent && should_snapshot == SnapshotAfterPersist::NoSnapshot {
+      should_snapshot = cell.setup.should_snapshot(&state, event, seq_nr);
+    }
     reprs.push(PersistentRepr {
       persistence_id: config.persistence.persistence_id.clone(),
       sequence_nr: seq_nr,
@@ -251,6 +249,5 @@ pub(crate) fn apply_and_build_reprs<S, E: 'static, M: 'static>(
       sender: None,
     });
   }
-  drop(state_guard);
-  Ok((seq_nr, should_snapshot, reprs))
+  Ok((state, seq_nr, should_snapshot, reprs))
 }

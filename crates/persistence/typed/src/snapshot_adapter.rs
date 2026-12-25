@@ -21,8 +21,6 @@ use fraktor_actor_kernel::kernel::{actor::supervision::ActorError, message::Mess
 /// Converts aggregate state `S` to and from the [`Message`] payload stored by a snapshot store.
 ///
 /// Mirrors `org.apache.pekko.persistence.typed.SnapshotAdapter[State]` (`SnapshotAdapter.scala:22-35`).
-/// Because [`adapt_to_journal`](Self::adapt_to_journal) borrows `&S`, the aggregate state `S`
-/// does not need to implement `Clone` or `Sync`.
 pub trait SnapshotAdapter<S>: Send + Sync + 'static {
   /// Returns the snapshot store payload form of `state`.
   fn adapt_to_journal(&self, state: &S) -> Message;
