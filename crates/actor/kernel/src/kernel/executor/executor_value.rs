@@ -3518,8 +3518,8 @@ impl SharedTables {
       });
     }
     run_step(&mut || {
-      self.tell_watchers_we_died(cleanup.cell, cleanup.parent_notified_via_dwn);
       cleanup.watchers_notified = true;
+      self.tell_watchers_we_died(cleanup.cell, cleanup.parent_notified_via_dwn);
     });
     run_step(&mut || {
       self.unwatch_watched_actors(cleanup.cell);
@@ -3550,6 +3550,14 @@ impl SharedTables {
     }
     drop(cleanup);
 
+    // Mirrors `ActorCell.systemInvoke` catching an exception thrown out of
+    // `finishTerminate` (`ActorCell.scala:542-544`, `FaultHandling.scala:263-266`)
+    // and forwarding `Failed` to `parent` (`FaultHandling.scala:215-234`).
+    // For `/user` and `/system`, `/` has already removed the child and logs the
+    // dropped `Failed` at debug level (`FaultHandling.scala:323`). For `/`,
+    // `BubbleWalker` has already processed `DeathWatchNotification(/)` and
+    // transitioned out of `Walking`, so it ignores `Failed(/)` without failing
+    // system termination (`ActorRefProvider.scala:483-493`, #2860).
     if let Some(RunOutcome::Failed { message, cause_type, payload }) = deferred_failure {
       let failure = Failure {
         child: target,
