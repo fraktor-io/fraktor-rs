@@ -57,6 +57,7 @@ use crate::kernel::{
     Arc, SetOnce, Weak,
   },
 };
+use fraktor_actor_kernel_domain::executor::CallingThreadLockDecision;
 use fraktor_actor_port::supervision::FailureCatcher;
 use fraktor_actor_port::PanicPayload;
 
@@ -533,13 +534,17 @@ impl<C: MailboxCell> Mailbox<C> {
       return true;
     }
     loop {
-      if mailbox.is_closed()
-        || (!is_system && mailbox.is_suspended())
-        || mailbox.reservations.as_ref().is_some_and(|reservations| reservations.is_closed())
-      {
+      if mailbox.is_closed() || mailbox.reservations.as_ref().is_some_and(|reservations| reservations.is_closed()) {
         return true;
       }
-      if (is_system && !mailbox.has_system_messages()) || (!is_system && !mailbox.queue.has_own_messages()) {
+      // Another thread may take the system message this call came for. What
+      // waits in this thread's own queue, such as the messages it took over in
+      // `build_unstarted_queue`, `point` or `resume`, is still for this thread
+      // to handle: `runQueue` takes both once it has the lock
+      // (`CallingThreadDispatcher.scala:279-306`, `:331-332`).
+      let own_work = !mailbox.is_suspended() && mailbox.queue.has_own_messages();
+      let has_work = own_work || (is_system && mailbox.has_system_messages());
+      if mailbox.ctd_lock.decision(context, has_work) == CallingThreadLockDecision::Done {
         return true;
       }
       let reserved = if is_system { Self::try_schedule(mailbox) } else { Self::reserve_for_message(mailbox) };
