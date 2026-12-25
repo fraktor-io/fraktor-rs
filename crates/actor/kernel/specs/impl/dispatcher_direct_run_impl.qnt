@@ -10,6 +10,10 @@
 // in `boxes` only names the hand-over that the box came from, for the replay.
 // The sender keeps the number of its run, to take back no newer one.
 //
+// The rules count contexts by sums and not by the sizes of filtered sets, and
+// `owned` counts the boxes that own a run. The solver of `quint verify` compares
+// all pairs of elements for the size of a set.
+//
 // Pekko v2.0.0, actor/src/main/scala/org/apache/pekko:
 //   dispatch/Dispatcher.scala:146-171 : `registerForExecution` hands the
 //       mailbox that won the scheduled bit to the executor, retries once on
@@ -43,6 +47,8 @@ module dispatcher_direct_run_impl {
     last: str -> int,
     msgs: str -> int,
     boxes: Set[Ref],
+    // The boxes of each mailbox that own their run, which only `boxOwnsRun` has.
+    owned: str -> int,
     shares: int,
     alive: bool,
     open: bool,
@@ -71,6 +77,7 @@ module dispatcher_direct_run_impl {
     last: MAILBOXES.mapBy(_ => 0),
     msgs: MAILBOXES.mapBy(_ => 0),
     boxes: Set(),
+    owned: MAILBOXES.mapBy(_ => 0),
     shares: 0,
     alive: true,
     open: true,
@@ -84,38 +91,62 @@ module dispatcher_direct_run_impl {
   }
 
   pure def among(t: State, pcs: Set[str]): Set[int] = CTX.filter(c => pcs.contains(t.pc.get(c)))
-  pure def on(t: State, m: str, pcs: Set[str]): Set[int] = among(t, pcs).filter(c => t.at.get(c) == m)
+
+  pure def bit(b: bool): int = if (b) 1 else 0
+
+  pure def isAt(t: State, c: int, m: str, p: str): bool = t.pc.get(c) == p and t.at.get(c) == m
+
+  pure def handing(t: State, c: int, m: str): bool = isAt(t, c, m, "hand") or isAt(t, c, m, "refused")
+
+  // How many of the five contexts are in one place. These are the members of CTX.
+  pure def sumOf(one: int, two: int, three: int, eleven: int, twelve: int): int = one + two + three + eleven + twelve
+
+  pure def handingOn(t: State, m: str): int =
+    sumOf(bit(handing(t, 1, m)), bit(handing(t, 2, m)), bit(handing(t, 3, m)), bit(handing(t, 11, m)), bit(handing(t, 12, m)))
+
+  pure def runningOn(t: State, m: str): int =
+    sumOf(
+      bit(isAt(t, 1, m, "running")), bit(isAt(t, 2, m, "running")), bit(isAt(t, 3, m, "running")),
+      bit(isAt(t, 11, m, "running")), bit(isAt(t, 12, m, "running")),
+    )
+
+  pure def wonOn(t: State, m: str): int =
+    sumOf(
+      bit(isAt(t, 1, m, "won")), bit(isAt(t, 2, m, "won")), bit(isAt(t, 3, m, "won")),
+      bit(isAt(t, 11, m, "won")), bit(isAt(t, 12, m, "won")),
+    )
 
   pure def inBoxes(t: State, m: str): int =
-    if (t.mode != "boxOwnsRun") 0
-    else size(t.boxes.filter(r => r._1 == m)) + size(on(t, m, Set("hand", "refused")))
+    if (t.mode != "boxOwnsRun") 0 else t.owned.get(m) + handingOn(t, m)
 
   pure def places(t: State, m: str): int =
-    size(on(t, m, Set("won", "running"))) + inBoxes(t, m) + (if (t.waiting.get(m) != 0) 1 else 0)
+    wonOn(t, m) + runningOn(t, m) + inBoxes(t, m) + bit(t.waiting.get(m) != 0)
 
   pure def oneRunPerMailbox(t: State): bool = MAILBOXES.forall(m =>
-    t.closed.get(m) or places(t, m) == (if (t.sched.get(m)) 1 else 0)
+    t.closed.get(m) or places(t, m) == bit(t.sched.get(m))
   )
 
-  pure def oneRunner(t: State): bool = MAILBOXES.forall(m => size(on(t, m, Set("running"))) <= 1)
+  pure def oneRunner(t: State): bool = MAILBOXES.forall(m => runningOn(t, m) <= 1)
 
-  pure def live(t: State): int =
-    size(MAILBOXES.filter(m => t.waiting.get(m) != 0))
-      + size(among(t, Set("won", "running")))
-      + inBoxes(t, "a") + inBoxes(t, "b")
+  // Every context is at "a" or "b", so the places of both are all live work.
+  pure def live(t: State): int = places(t, "a") + places(t, "b")
 
   pure def sharesBalanced(t: State): bool = t.shares == live(t)
 
   pure def numberHasABox(t: State): bool = MAILBOXES.forall(m =>
     t.waiting.get(m) == 0 or not(t.alive)
       or t.boxes.contains((m, t.waiting.get(m)))
-      or on(t, m, Set("hand", "refused")).exists(c => t.no.get(c) == t.waiting.get(m))
+      or CTX.exists(c => handing(t, c, m) and t.no.get(c) == t.waiting.get(m))
   )
 
-  // Two boxes of one mailbox would compete for its only waiting run.
-  pure def oneBoxPerMailbox(t: State): bool = MAILBOXES.forall(m =>
-    size(t.boxes.filter(r => r._1 == m)) + size(on(t, m, Set("hand", "refused"))) <= 1
-  )
+  // Two boxes of one mailbox would compete for its only waiting run. A box has
+  // the last number of its mailbox, so a mailbox has one box at most, and nobody
+  // hands the mailbox over while the executor has it. This says more than that
+  // the boxes and the hand-overs of a mailbox are one at most.
+  pure def oneBoxPerMailbox(t: State): bool = and {
+    t.boxes.forall(r => r._2 == t.last.get(r._1) and CTX.forall(c => not(handing(t, c, r._1)))),
+    MAILBOXES.forall(m => handingOn(t, m) <= 1),
+  }
 
   pure def refusalTakesItsOwn(t: State): bool = not(t.tookNewer)
 
@@ -166,7 +197,11 @@ module dispatcher_direct_run_impl {
   }
 
   pure def accepted(t: State, c: int): State =
-    done({ ...t, boxes: t.boxes.union(Set((t.at.get(c), t.no.get(c)))) }, c)
+    done({
+      ...t,
+      boxes: t.boxes.union(Set((t.at.get(c), t.no.get(c)))),
+      owned: if (t.mode == "boxOwnsRun") t.owned.setBy(t.at.get(c), x => x + 1) else t.owned,
+    }, c)
 
   pure def refusedOnce(t: State, c: int): State =
     goto({ ...t, refusals: if (t.alive) t.refusals + 1 else t.refusals }, c, "refused")
@@ -190,7 +225,11 @@ module dispatcher_direct_run_impl {
 
   pure def ranBox(t: State, w: int, r: Ref): State = {
     val m = r._1
-    val u = { ...t, boxes: t.boxes.exclude(Set(r)) }
+    val u = {
+      ...t,
+      boxes: t.boxes.exclude(Set(r)),
+      owned: if (t.mode == "boxOwnsRun") t.owned.setBy(m, x => x - 1) else t.owned,
+    }
     val n = if (u.mode == "boxOwnsRun") r._2 else u.waiting.get(m)
     if (not(u.open) or u.mode == "boxRunsNothing") u
     else if (n != 0) goto({ ...u, waiting: u.waiting.set(m, 0), at: u.at.set(w, m), no: u.no.set(w, n) }, w, "running")
@@ -227,7 +266,7 @@ module dispatcher_direct_run_impl {
   }
 
   pure def shutSystem(t: State): State = {
-    val dropped = size(MAILBOXES.filter(m => t.waiting.get(m) != 0))
+    val dropped = bit(t.waiting.get("a") != 0) + bit(t.waiting.get("b") != 0)
     {
       ...t,
       open: t.mode == "silentClose",
@@ -242,7 +281,8 @@ module dispatcher_direct_run_impl {
     ...t,
     alive: false,
     boxes: Set(),
-    shares: if (t.mode == "boxOwnsRun") t.shares - size(t.boxes) else t.shares,
+    owned: MAILBOXES.mapBy(_ => 0),
+    shares: t.shares - t.owned.get("a") - t.owned.get("b"),
   }
 
   action startWith(mode: str, scope: Scope): bool = {
@@ -255,9 +295,10 @@ module dispatcher_direct_run_impl {
     startWith("none", scope)
   }
 
-  action applyState(t: State): bool = all {
-    s' = t,
-    seen' = observeContract(seen, t),
+  // The name keeps the solver from working the state out once for each use.
+  action applyState(t: State): bool = {
+    val after = t
+    all { s' = after, seen' = observeContract(seen, after) }
   }
 
   def free(c: int, group: Set[int]): bool =
@@ -292,9 +333,9 @@ module dispatcher_direct_run_impl {
     all { s.pc.get(w) == "running", applyState(stoppedInRun(s, w)) },
     nondet c = oneOf(CALLERS)
     nondet m = oneOf(MAILBOXES)
-    all { free(c, CALLERS), s.open, not(s.closed.get(m)), on(s, m, Set("running")) == Set(), applyState(closedMailbox(s, m)) },
+    all { free(c, CALLERS), s.open, not(s.closed.get(m)), CTX.forall(d => not(isAt(s, d, m, "running"))), applyState(closedMailbox(s, m)) },
     nondet c = oneOf(CALLERS)
-    all { s.scope.shut, free(c, CALLERS), s.open, among(s, Set("running")) == Set(), applyState(shutSystem(s)) },
+    all { s.scope.shut, free(c, CALLERS), s.open, CTX.forall(d => s.pc.get(d) != "running"), applyState(shutSystem(s)) },
     all { s.scope.dies, s.alive, applyState(died(s)) },
   }
 
@@ -417,13 +458,13 @@ module dispatcher_direct_run_replay {
     free(c, CALLERS),
     s.open,
     not(s.closed.get(m)),
-    on(s, m, Set("running")) == Set(),
+    CTX.forall(d => not(isAt(s, d, m, "running"))),
     takeStep(closedMailbox(s, m), Close({ c: c, m: m })),
   }
   action rShut(c: int): bool = all {
     free(c, CALLERS),
     s.open,
-    among(s, Set("running")) == Set(),
+    CTX.forall(d => s.pc.get(d) != "running"),
     takeStep(shutSystem(s), Shut({ c: c })),
   }
   action rDie: bool = all {
