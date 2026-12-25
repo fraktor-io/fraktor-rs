@@ -380,7 +380,7 @@ impl SupervisorStrategy {
   }
 
   /// Returns this strategy with a decider that also receives kernel facts
-  /// about the parent's watch state and the failing child's [`ActorKind`].
+  /// about the parent's watch state and the failing child's [`ActorKind`](super::ActorKind).
   ///
   /// Mirrors Pekko's `ActorAdapter.supervisorStrategy` (`ActorAdapter.scala:236-277`),
   /// which queries `ActorCell.isWatching(ref)` and the child's actor class

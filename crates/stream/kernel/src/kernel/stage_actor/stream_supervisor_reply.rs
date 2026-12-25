@@ -14,14 +14,14 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Replies sent by [`StreamSupervisorActor`](super::StreamSupervisorActor)
+//! Replies sent by `StreamSupervisorActor`
 //! (`StreamSupervisor.{Children, StoppedChildren}`, `ActorMaterializerImpl.scala:213-221`).
 
 use alloc::vec::Vec;
 
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
 
-/// Replies sent by [`StreamSupervisorActor`](super::StreamSupervisorActor).
+/// Replies sent by `StreamSupervisorActor`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum StreamSupervisorReply {
   /// Live child actors of the supervisor (excluding function references), ordered by name.

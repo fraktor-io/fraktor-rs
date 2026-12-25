@@ -682,7 +682,7 @@ impl<T: 'static> dyn ActorContext<T> + '_ {
   /// Sends a request created by `create_request` to `target` expecting a
   /// [`StatusReply<Res>`], unwrapping a successful reply into `Ok(Res)` and a
   /// failed one into its error. Any other failure of the ask reaches
-  /// `map_response` as it is, as in [`ask`](Self::ask).
+  /// `map_response` as it is, as in [`ask`](#method.ask).
   ///
   /// Mirrors `ActorContext.askWithStatus` (`ActorContextImpl.scala:236-243`).
   pub fn ask_with_status<Req: Clone + Send + Sync + 'static, Res: Send + 'static>(
