@@ -19,6 +19,13 @@
 
 extern crate fraktor_actor;
 
+mod quint_replays {
+  mod drive;
+  mod started_supervisor;
+
+  pub(super) use started_supervisor::await_supervisor;
+}
+
 mod support {
   mod stream_mbt;
   mod test_time;
@@ -54,6 +61,7 @@ use fraktor_stream_kernel::{
     stage_actor::StreamSupervisor,
   },
 };
+use quint_replays::await_supervisor;
 use serde::Deserialize;
 use support::{load, mismatch, Mismatch, Row, TestTime};
 
@@ -883,6 +891,7 @@ fn failed_island_timers_are_cleared_synchronously_when_hosting_fails_after_actor
   let sup = StreamSupervisor::start(&sys).expect("supervisor");
   let clock = Arc::new(ManualClock::new(Duration::ZERO));
   let mat = Arc::new(StreamMaterializer::defaults().with_supervisor(&sup).with_clock(SharedClock::new(clock)));
+  await_supervisor(&mut sys, &mat);
 
   let reg_0 = Arc::new(Mutex::new(None));
   let reg_1 = Arc::new(Mutex::new(None));
