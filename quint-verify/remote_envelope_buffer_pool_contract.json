@@ -1,0 +1,9 @@
+{
+  "spec": "crates/remote/kernel/specs/interface/remote_envelope_buffer_pool_contract.qnt",
+  "main": "remote_envelope_buffer_pool",
+  "invariant": "invariant",
+  "max_steps": 6,
+  "timeout_sec": 48,
+  "full_max_steps": 8,
+  "full_timeout_sec": 90
+}
