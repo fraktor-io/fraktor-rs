@@ -4889,6 +4889,23 @@
     ],
     "scope": "Typed ActorSource and ActorSink builders (actor_ref and actor_ref_with_backpressure) and Stage 9B-1 custom delivery hooks (#258)."
   },
+  "stream-system-materializer-guardian": {
+    "mbt": [
+      "system-materializer-guardian-contract"
+    ],
+    "quint": [
+      "crates/stream/kernel/specs/interface/system_materializer_guardian_contract.qnt#createAdditional",
+      "crates/stream/kernel/specs/interface/system_materializer_guardian_contract.qnt#createContextMat",
+      "crates/stream/kernel/specs/interface/system_materializer_guardian_contract.qnt#materializeOnDefault",
+      "crates/stream/kernel/specs/interface/system_materializer_guardian_contract.qnt#materializeOnAdditional",
+      "crates/stream/kernel/specs/interface/system_materializer_guardian_contract.qnt#materializeOnContext",
+      "crates/stream/kernel/specs/interface/system_materializer_guardian_contract.qnt#shutdownAdditional",
+      "crates/stream/kernel/specs/interface/system_materializer_guardian_contract.qnt#stopParentActor",
+      "crates/stream/kernel/specs/interface/system_materializer_guardian_contract.qnt#terminateSystem",
+      "crates/stream/kernel/specs/interface/system_materializer_guardian_contract.qnt#invariant"
+    ],
+    "scope": "SystemMaterializer eager extension registration (SYSTEM_MATERIALIZER / SystemMaterializerId), /system/Materializers guardian parenting, additional system materializer isolation, and context-bound StreamMaterializer lifecycle (#2787, #2845)."
+  },
   "stream-typed-materializer": {
     "mbt": [
       "stream-typed-materializer"
@@ -4902,7 +4919,7 @@
       "crates/stream/kernel/specs/interface/stream_typed_materializer_pubsub_contract.qnt#stoppedMaterializerReleasesLifecycleChild",
       "crates/stream/kernel/specs/interface/stream_typed_materializer_pubsub_contract.qnt#noReentrantDoubleAbrupt"
     ],
-    "scope": "Typed SystemMaterializer extension registration, additional system materializers, actor-context-bound TypedMaterializer abrupt termination and re-entrant stop idempotency (#257), and explicit shutdown stopping the lifecycle actor (#310)."
+    "scope": "TypedMaterializer system and actor-context-bound materializers, abrupt termination and re-entrant stop idempotency (#257), and explicit shutdown stopping the lifecycle actor (#310)."
   },
   "stream-typed-pub-sub": {
     "mbt": [

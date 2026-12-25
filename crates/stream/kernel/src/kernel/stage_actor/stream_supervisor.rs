@@ -22,6 +22,7 @@ use alloc::{format, string::String};
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
 use fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem;
+use fraktor_actor_kernel::kernel::actor::deploy::{Deploy, Scope};
 use fraktor_actor_kernel::kernel::actor::error::ActorCreationError;
 use fraktor_actor_kernel::kernel::actor::logging::LogClass;
 use fraktor_actor_kernel::kernel::actor::logging::LogLevel;
@@ -48,6 +49,10 @@ use crate::{
     sync::{Arc, LockCell},
   },
 };
+
+#[cfg(test)]
+#[path = "stream_supervisor_test.rs"]
+mod tests;
 
 /// `pekko.stream.materializer.stage-actor-drain-batch` (`reference.conf:91`).
 const DEFAULT_DRAIN_BATCH: usize = 16;
@@ -216,7 +221,9 @@ impl StreamSupervisor {
       .get::<DispatcherAttribute>()
       .map_or(DispatcherAttribute::DEFAULT_DISPATCHER, DispatcherAttribute::dispatcher);
     let guard = UnstartedSupervisorGuard::new(String::from(dispatcher), aborts, have_shut_down, retained_registry);
+    let local_deploy = Deploy { scope: Scope::Local.into(), ..Deploy::default() };
     Props::new(move || guard.start_actor())
+      .with_deploy(&local_deploy)
       .with_dispatcher(dispatcher)
       .with_mailbox(DispatcherAttribute::STREAM_MAILBOX_CONFIG_NAME)
   }
