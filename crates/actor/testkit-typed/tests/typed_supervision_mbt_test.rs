@@ -1380,10 +1380,20 @@ fn dilated(duration: Duration) -> Duration {
   TestKitSettings::new().dilated(duration)
 }
 
+/// The type of the inputs that a full restart stash drops: the model's
+/// `Dropped` carries an input of any type (`Supervision.scala:282-290`).
+#[derive(Clone, Copy, Debug)]
+enum Overflow {
+  Command,
+  /// A [`Bypassed`] that a classic actor sends.
+  Bypassed,
+}
+
 /// Replays `rows` on a real `ActorTestKit`, step by step: what the model says
 /// a step does must be observed on the system, and what it says a step does
 /// not do must not be. A step that parts from the model fails the test there.
-fn replay_on_real_system(run_name: &str, rows: &[Row]) {
+/// The inputs that overflow the restart stash are of the type `overflow`.
+fn replay_on_real_system(run_name: &str, rows: &[Row], overflow: Overflow) {
   let first = &rows.first().unwrap_or_else(|| panic!("{run_name}: empty trace")).state;
   let clock = Arc::new(ManualClock::default());
   let kit = ActorTestKit::with_setup(
@@ -1451,7 +1461,7 @@ fn replay_on_real_system(run_name: &str, rows: &[Row]) {
   let mut pings = 0;
   let mut previous = first.clone();
   for (step, row) in rows.iter().enumerate() {
-    let at = format!("{run_name} step {step} ({})", row.action);
+    let at = format!("{run_name} step {step} ({}) with {overflow:?} overflow", row.action);
     let expected = &row.state;
     match row.action.as_str() {
       | init if init.starts_with("initWith(") => {},
@@ -1484,10 +1494,22 @@ fn replay_on_real_system(run_name: &str, rows: &[Row]) {
       },
       | "receiveWhileRestarting" => {
         pings += 1;
-        actor.as_ref().expect("a started actor").tell(LiveCmd::Ping(pings));
+        let target = actor.as_ref().expect("a started actor");
+        match overflow {
+          | Overflow::Bypassed if expected.dropped_count > previous.dropped_count => {
+            let classic = target.classic_ref().expect("a local actor");
+            classic.tell(Message::new(Bypassed), classic.no_sender());
+          },
+          | _ => target.tell(LiveCmd::Ping(pings)),
+        }
         if expected.dropped_with_input > previous.dropped_with_input {
           let event = dropped.receive_message();
-          assert_eq!(event.with_message(|cmd: &LiveCmd| cmd.clone()), Some(LiveCmd::Ping(pings)), "{at}");
+          match overflow {
+            | Overflow::Command => {
+              assert_eq!(event.with_message(|cmd: &LiveCmd| cmd.clone()), Some(LiveCmd::Ping(pings)), "{at}");
+            },
+            | Overflow::Bypassed => assert!(event.with_message(|_: &Bypassed| ()).is_some(), "{at}: the input itself"),
+          }
         } else {
           dropped.expect_no_message_within(quiet);
         }
@@ -1538,7 +1560,9 @@ fn typed_supervision_replays_selected_runs() {
       }
     }
     if REAL_SYSTEM_RUNS.contains(&run_name.as_str()) {
-      replay_on_real_system(run_name, rows);
+      for overflow in [Overflow::Command, Overflow::Bypassed] {
+        replay_on_real_system(run_name, rows, overflow);
+      }
     }
   }
 }
