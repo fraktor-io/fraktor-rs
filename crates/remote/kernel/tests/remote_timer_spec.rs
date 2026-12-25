@@ -19,6 +19,7 @@
 
 mod support {
   mod quint_replay;
+  mod test_host;
   mod test_node;
   mod test_time;
 

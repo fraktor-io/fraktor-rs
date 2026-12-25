@@ -29,7 +29,7 @@ fraktor-remote-kernel-domain = { workspace = true }
 fraktor-remote-port = { workspace = true }
 
 [dev-dependencies]
-fraktor-actor = { workspace = true }
+fraktor-actor-kernel = { workspace = true, features = ["blocking-api"] }
 fraktor-remote-testkit = { workspace = true }
 fraktor-testkit-itf = { workspace = true }
 quint-connect = "0.1.2"

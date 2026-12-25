@@ -305,6 +305,7 @@ class CrateDependenciesTest(unittest.TestCase):
             ("fraktor-remote-kernel-domain", "spin"),
             ("fraktor-remote-port", "spin"),
             ("fraktor-remote-kernel", "fraktor-remote-adaptor-std"),
+            ("fraktor-remote-kernel", "fraktor-actor"),
             ("fraktor-remote-kernel", "fraktor-stream"),
             ("fraktor-remote-adaptor-std", "fraktor-remote-kernel"),
             ("fraktor-remote-adaptor-tokio", "fraktor-remote-kernel"),
@@ -320,17 +321,6 @@ class CrateDependenciesTest(unittest.TestCase):
                     metadata = workspace(package("fraktor-actor-adaptor-std"))
                     metadata["packages"].append(package(source, (target, kind)))
                     self.assertEqual(violations(metadata), [f"{source} depends on {target} ({kind or 'normal'})"])
-
-    def test_the_remote_kernel_may_use_the_actor_bundle_only_in_its_tests(self) -> None:
-        for kind, expected in (
-            (None, ["fraktor-remote-kernel depends on fraktor-actor (normal)"]),
-            ("build", ["fraktor-remote-kernel depends on fraktor-actor (build)"]),
-            ("dev", []),
-        ):
-            with self.subTest(kind=kind):
-                metadata = workspace(package("fraktor-actor-adaptor-std"))
-                metadata["packages"].append(package("fraktor-remote-kernel", ("fraktor-actor", kind)))
-                self.assertEqual(violations(metadata), expected)
 
     def test_remote_kernel_cannot_use_a_logging_facade(self) -> None:
         metadata = workspace(package("fraktor-actor-adaptor-std"))
