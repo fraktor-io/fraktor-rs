@@ -97,6 +97,7 @@ pub const fn fraktor_actor_kernel::kernel::actor::dispatch_settings::PushTimeout
 pub const fn fraktor_actor_kernel::kernel::actor::dispatch_settings::PushTimeout::from_signed_nanos(nanos: i64) -> Self	gap-actor-executor
 pub const fn fraktor_actor_kernel::kernel::actor::dispatch_settings::PushTimeout::is_immediate(self) -> bool	gap-actor-executor
 pub const fn fraktor_actor_kernel::kernel::actor::dispatch_settings::PushTimeout::resolve(explicit: Option<Self>, default_mailbox: Option<Self>, is_bounded_capacity_id: bool) -> Self	gap-actor-executor
+pub const fn fraktor_actor_kernel::kernel::actor::error::ActorInitializationException::new(message: String) -> Self	data-value
 pub const fn fraktor_actor_kernel::kernel::actor::extension::ExtensionCreationTimeout::new(timeout: Duration) -> Self	extension-registration
 pub const fn fraktor_actor_kernel::kernel::actor::extension::LibraryExtension::registered_by_library(register: RegisterFn) -> Self	gap-actor-executor
 pub const fn fraktor_actor_kernel::kernel::actor::extension::WasmManifest::new() -> Self	extension-linked-startup
@@ -647,6 +648,12 @@ pub const fn fraktor_persistence_domain::effector::EffectorPhase::on_command(sel
 pub const fn fraktor_persistence_domain::effector::EffectorPhase::on_command_with_backlog(self, stashed: u64, stash_capacity: Option<u64>) -> CommandDecision	persistence-recovery-and-journal
 pub const fn fraktor_persistence_domain::effector::EffectorPhase::on_event(self, event: EffectorEvent) -> Option<Self>	persistence-effector-phase
 pub const fn fraktor_persistence_domain::effector::EffectorPhase::on_stash_overflow(self, strategy: StashOverflowStrategy) -> Self	persistence-stash-capacity
+pub const fn fraktor_persistence_domain::effector::EventsourcedMode::can_persist(self) -> bool	persistence-eventsourced-mode
+pub const fn fraktor_persistence_domain::effector::EventsourcedMode::delete_messages_allowed(to_sequence_nr: u64, last_sequence_nr: u64) -> bool	persistence-eventsourced-mode
+pub const fn fraktor_persistence_domain::effector::EventsourcedMode::internal_stash_decision(stashed: u64, capacity: Option<u64>) -> CommandDecision	persistence-eventsourced-mode
+pub const fn fraktor_persistence_domain::effector::EventsourcedMode::next_processing_mode(pending_stashing: u64) -> Self	persistence-eventsourced-mode
+pub const fn fraktor_persistence_domain::effector::EventsourcedMode::on_stashing_complete(pending_stashing: u64) -> u64	persistence-eventsourced-mode
+pub const fn fraktor_persistence_domain::effector::EventsourcedMode::recovery_running(self) -> bool	persistence-eventsourced-mode
 pub const fn fraktor_persistence_domain::effector::StashOverflowStrategy::stops_actor(self) -> bool	persistence-stash-capacity
 pub const fn fraktor_persistence_domain::event_sourcing::Recovery::from_snapshot(self) -> SnapshotSelectionCriteria	persistence-recovery
 pub const fn fraktor_persistence_domain::event_sourcing::Recovery::replay_max(self) -> u64	persistence-recovery
@@ -688,6 +695,13 @@ pub const fn fraktor_persistence_domain::journal_failure::JournalFailureBackoff:
 pub const fn fraktor_persistence_domain::journal_failure::JournalFailurePolicy::next_restart(self, restarts: u32, stop_requested: bool) -> Option<PendingRestart>	persistence-failure-backoff
 pub const fn fraktor_persistence_kernel::OperationTimeout::limit(self) -> Option<Duration>	persistence-operation-timeouts
 pub const fn fraktor_persistence_kernel::OperationTimeouts::uniform(timeout: OperationTimeout) -> Self	persistence-operation-timeouts
+pub const fn fraktor_persistence_kernel::classic::AtLeastOnceDeliveryConfig::new() -> Self	data-value
+pub const fn fraktor_persistence_kernel::classic::CommandContext::last_sequence_nr(&self) -> u64	persistence-classic-eventsourced
+pub const fn fraktor_persistence_kernel::classic::CommandContext::recovery_finished(&self) -> bool	persistence-classic-context-operations
+pub const fn fraktor_persistence_kernel::classic::CommandContext::recovery_running(&self) -> bool	persistence-classic-context-operations
+pub const fn fraktor_persistence_kernel::classic::RecoveryContext::last_sequence_nr(&self) -> u64	persistence-classic-context-operations
+pub const fn fraktor_persistence_kernel::classic::RecoveryContext::recovery_finished(&self) -> bool	persistence-classic-context-operations
+pub const fn fraktor_persistence_kernel::classic::RecoveryContext::recovery_running(&self) -> bool	persistence-classic-context-operations
 pub const fn fraktor_persistence_kernel::delivery::AtLeastOnceDelivery::last_delivery_id(&self) -> u64	persistence-state-and-delivery
 pub const fn fraktor_persistence_kernel::delivery::AtLeastOnceDelivery::max_unconfirmed(&self) -> u64	persistence-state-and-delivery
 pub const fn fraktor_persistence_kernel::delivery::AtLeastOnceDelivery::number_of_unconfirmed(&self) -> u64	persistence-state-and-delivery
@@ -2162,12 +2176,15 @@ pub enum fraktor_persistence_domain::PersistenceMode	data-value
 pub enum fraktor_persistence_domain::effector::CommandDecision	data-value
 pub enum fraktor_persistence_domain::effector::EffectorEvent	data-value
 pub enum fraktor_persistence_domain::effector::EffectorPhase	data-value
+pub enum fraktor_persistence_domain::effector::EventsourcedMode	data-value
 pub enum fraktor_persistence_domain::effector::StashOverflowStrategy	persistence-stash-capacity
 pub enum fraktor_persistence_domain::event_sourcing::Recovery	data-value
 pub enum fraktor_persistence_domain::event_sourcing::RetentionCriteria	data-value
 pub enum fraktor_persistence_domain::journal::ReplayFilterConfigError	data-value
 pub enum fraktor_persistence_domain::journal_failure::JournalFailurePolicy	data-value
 pub enum fraktor_persistence_kernel::OperationTimeout	persistence-operation-timeouts
+pub enum fraktor_persistence_kernel::classic::InternalStashOverflowStrategy	data-value
+pub enum fraktor_persistence_kernel::classic::RecoveryEvent	data-value
 pub enum fraktor_persistence_kernel::delivery::DeliveryError	data-value
 pub enum fraktor_persistence_kernel::durable_state::DurableStateOutcome	data-value
 pub enum fraktor_persistence_kernel::journal::protocol::PersistentEnvelope	persistence-journal-actor
@@ -2476,9 +2493,11 @@ pub fn fraktor_actor_kernel::kernel::actor::ActorContext::add_function_ref_with_
 pub fn fraktor_actor_kernel::kernel::actor::ActorContext::change_behavior<F>(&mut self, behavior: F) where F: FnMut(&mut ActorContext<'_>, Message) -> Result<(), ActorError> + Send + 'static	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::ActorContext::child(&self, name: &str) -> Option<ActorRef>	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::ActorContext::children(&self) -> Vec<ActorRef>	gap-actor-executor
+pub fn fraktor_actor_kernel::kernel::actor::ActorContext::clear_stash(&mut self) -> Vec<(Message, ActorRef)>	persistence-classic-eventsourced
 pub fn fraktor_actor_kernel::kernel::actor::ActorContext::dead_letters(&self) -> ActorRef	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::ActorContext::default_task_executor(&self) -> Arc<dyn TaskExecutor>	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::ActorContext::dispatcher(&self) -> Arc<dyn TaskExecutor>	detached-future
+pub fn fraktor_actor_kernel::kernel::actor::ActorContext::enqueue_first(&mut self, messages: Vec<(Message, ActorRef)>)	persistence-classic-eventsourced
 pub fn fraktor_actor_kernel::kernel::actor::ActorContext::event_stream(&self) -> Option<EventStream>	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::ActorContext::function_ref_is_watching(&self, watcher: &FunctionRef, target: &ActorRef) -> bool	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::ActorContext::function_ref_unwatch(&mut self, watcher: &FunctionRef, target: &ActorRef) -> ActorRef	gap-actor-executor
@@ -4929,6 +4948,57 @@ pub fn fraktor_persistence_kernel::adapter::PersistentRepr::to_journal_record(&s
 pub fn fraktor_persistence_kernel::adapter::ReadEventAdapter::from_journal(&self, event: &Message, manifest: &str) -> Result<Vec<Message>, ActorError>	persistence-event-adapters
 pub fn fraktor_persistence_kernel::adapter::WriteEventAdapter::manifest(&self, event: &Message) -> Result<String, ActorError>	persistence-event-adapters
 pub fn fraktor_persistence_kernel::adapter::WriteEventAdapter::to_journal(&self, event: &Message) -> Result<Message, ActorError>	persistence-event-adapters
+pub fn fraktor_persistence_kernel::classic::AtLeastOnceDeliveryConfig::redelivery_policy(&self) -> RedeliveryPolicy	persistence-classic-eventsourced
+pub fn fraktor_persistence_kernel::classic::CommandContext::actor_context(&self) -> &ActorContext<'ctx>	persistence-classic-context-operations
+pub fn fraktor_persistence_kernel::classic::CommandContext::actor_context_mut(&mut self) -> &mut ActorContext<'ctx>	persistence-classic-context-operations
+pub fn fraktor_persistence_kernel::classic::CommandContext::confirm_delivery(&mut self, delivery_id: u64) -> bool	persistence-classic-eventsourced
+pub fn fraktor_persistence_kernel::classic::CommandContext::defer<F>(&mut self, behavior: &mut B, event: Message, handler: F) -> Result<(), ActorError> where F: FnOnce(&mut B, &mut CommandContext<'_, '_, B>, Message) -> Result<(), ActorError> + Send + 'static	persistence-classic-eventsourced
+pub fn fraktor_persistence_kernel::classic::CommandContext::defer_async<F>(&mut self, behavior: &mut B, event: Message, handler: F) -> Result<(), ActorError> where F: FnOnce(&mut B, &mut CommandContext<'_, '_, B>, Message) -> Result<(), ActorError> + Send + 'static	persistence-classic-eventsourced
+pub fn fraktor_persistence_kernel::classic::CommandContext::delete_messages(&self, to_sequence_nr: u64)	persistence-classic-eventsourced
+pub fn fraktor_persistence_kernel::classic::CommandContext::delete_snapshot(&self, sequence_nr: u64)	persistence-classic-context-operations
+pub fn fraktor_persistence_kernel::classic::CommandContext::delete_snapshots(&self, criteria: SnapshotSelectionCriteria)	persistence-classic-context-operations
+pub fn fraktor_persistence_kernel::classic::CommandContext::deliver(&mut self, destination: ActorPath, build_message: impl FnOnce(u64) -> Message) -> Result<(), DeliveryError>	persistence-classic-eventsourced
+pub fn fraktor_persistence_kernel::classic::CommandContext::get_delivery_snapshot(&self) -> Option<DeliverySnapshot<ActorPath, Message>>	persistence-classic-eventsourced
+pub fn fraktor_persistence_kernel::classic::CommandContext::number_of_unconfirmed(&self) -> u64	persistence-classic-eventsourced
+pub fn fraktor_persistence_kernel::classic::CommandContext::persist<F>(&mut self, event: Message, handler: F) -> Result<(), ActorError> where F: FnOnce(&mut B, &mut CommandContext<'_, '_, B>, Message) -> Result<(), ActorError> + Send + 'static	persistence-classic-eventsourced
+pub fn fraktor_persistence_kernel::classic::CommandContext::persist_all<F>(&mut self, events: Vec<Message>, handler: F) -> Result<(), ActorError> where F: FnMut(&mut B, &mut CommandContext<'_, '_, B>, Message) -> Result<(), ActorError> + Send + Clone + 'static	persistence-classic-context-operations
+pub fn fraktor_persistence_kernel::classic::CommandContext::persist_all_async<F>(&mut self, events: Vec<Message>, handler: F) -> Result<(), ActorError> where F: FnMut(&mut B, &mut CommandContext<'_, '_, B>, Message) -> Result<(), ActorError> + Send + Clone + 'static	persistence-classic-context-operations
+pub fn fraktor_persistence_kernel::classic::CommandContext::persist_async<F>(&mut self, event: Message, handler: F) -> Result<(), ActorError> where F: FnOnce(&mut B, &mut CommandContext<'_, '_, B>, Message) -> Result<(), ActorError> + Send + 'static	persistence-classic-eventsourced
+pub fn fraktor_persistence_kernel::classic::CommandContext::save_snapshot(&self, snapshot: Message)	persistence-classic-context-operations
+pub fn fraktor_persistence_kernel::classic::CommandContext::self_ref(&self) -> ActorRef	persistence-classic-context-operations
+pub fn fraktor_persistence_kernel::classic::CommandContext::sender(&self) -> ActorRef	persistence-classic-context-operations
+pub fn fraktor_persistence_kernel::classic::CommandContext::set_delivery_snapshot(&mut self, snapshot: DeliverySnapshot<ActorPath, Message>)	persistence-classic-eventsourced
+pub fn fraktor_persistence_kernel::classic::CommandContext::stash(&mut self) -> Result<(), ActorError>	persistence-classic-eventsourced
+pub fn fraktor_persistence_kernel::classic::CommandContext::unstash_all(&mut self)	persistence-classic-eventsourced
+pub fn fraktor_persistence_kernel::classic::EventsourcedActor::props(factory: impl Fn() -> B + Send + Sync + 'static) -> Props	persistence-classic-eventsourced
+pub fn fraktor_persistence_kernel::classic::PersistentActorBehavior::at_least_once_delivery_config(&self) -> Option<AtLeastOnceDeliveryConfig>	persistence-classic-eventsourced
+pub fn fraktor_persistence_kernel::classic::PersistentActorBehavior::internal_stash_capacity(&self) -> Option<usize>	persistence-classic-eventsourced
+pub fn fraktor_persistence_kernel::classic::PersistentActorBehavior::internal_stash_overflow_strategy(&self) -> InternalStashOverflowStrategy	persistence-classic-eventsourced
+pub fn fraktor_persistence_kernel::classic::PersistentActorBehavior::journal_plugin_id(&self) -> &str	persistence-classic-context-operations
+pub fn fraktor_persistence_kernel::classic::PersistentActorBehavior::on_persist_failure(&mut self, _cause: &ActorError, _event: &Message, _sequence_nr: u64)	persistence-classic-failure-hooks
+pub fn fraktor_persistence_kernel::classic::PersistentActorBehavior::on_persist_rejected(&mut self, _cause: &ActorError, _event: &Message, _sequence_nr: u64)	persistence-classic-eventsourced
+pub fn fraktor_persistence_kernel::classic::PersistentActorBehavior::on_recovery_failure(&mut self, _cause: &ActorError, _event: Option<&Message>)	persistence-classic-failure-hooks
+pub fn fraktor_persistence_kernel::classic::PersistentActorBehavior::on_replay_success(&mut self, _ctx: &mut CommandContext<'_, '_, Self>)	persistence-classic-context-operations
+pub fn fraktor_persistence_kernel::classic::PersistentActorBehavior::persistence_id(&self) -> &str	persistence-classic-eventsourced
+pub fn fraktor_persistence_kernel::classic::PersistentActorBehavior::post_restart(&mut self, ctx: &mut ActorContext<'_>, _reason: &FailureCause) -> Result<(), ActorError>	persistence-classic-eventsourced
+pub fn fraktor_persistence_kernel::classic::PersistentActorBehavior::post_stop(&mut self, _ctx: &mut ActorContext<'_>) -> Result<(), ActorError>	persistence-classic-failure-hooks
+pub fn fraktor_persistence_kernel::classic::PersistentActorBehavior::pre_restart(&mut self, ctx: &mut ActorContext<'_>, _reason: &FailureCause, _message: Option<&Message>) -> Result<(), ActorError>	persistence-classic-eventsourced
+pub fn fraktor_persistence_kernel::classic::PersistentActorBehavior::pre_start(&mut self, _ctx: &mut ActorContext<'_>) -> Result<(), ActorError>	persistence-classic-context-operations
+pub fn fraktor_persistence_kernel::classic::PersistentActorBehavior::receive_command(&mut self, ctx: &mut CommandContext<'_, '_, Self>, message: Message) -> Result<(), ActorError>	persistence-classic-eventsourced
+pub fn fraktor_persistence_kernel::classic::PersistentActorBehavior::receive_recover(&mut self, ctx: &mut RecoveryContext<'_, '_, Self>, event: RecoveryEvent) -> Result<(), ActorError>	persistence-classic-eventsourced
+pub fn fraktor_persistence_kernel::classic::PersistentActorBehavior::recovery(&self) -> Recovery	persistence-classic-context-operations
+pub fn fraktor_persistence_kernel::classic::PersistentActorBehavior::snapshot_plugin_id(&self) -> &str	persistence-classic-context-operations
+pub fn fraktor_persistence_kernel::classic::RecoveryContext::actor_context(&self) -> &ActorContext<'ctx>	persistence-classic-context-operations
+pub fn fraktor_persistence_kernel::classic::RecoveryContext::confirm_delivery(&mut self, delivery_id: u64) -> bool	persistence-classic-context-operations
+pub fn fraktor_persistence_kernel::classic::RecoveryContext::defer<F>(&mut self, behavior: &mut B, event: Message, handler: F) -> Result<(), ActorError> where F: FnOnce(&mut B, &mut CommandContext<'_, '_, B>, Message) -> Result<(), ActorError> + Send + 'static	persistence-classic-context-operations
+pub fn fraktor_persistence_kernel::classic::RecoveryContext::defer_async<F>(&mut self, behavior: &mut B, event: Message, handler: F) -> Result<(), ActorError> where F: FnOnce(&mut B, &mut CommandContext<'_, '_, B>, Message) -> Result<(), ActorError> + Send + 'static	persistence-classic-context-operations
+pub fn fraktor_persistence_kernel::classic::RecoveryContext::deliver(&mut self, destination: ActorPath, build_message: impl FnOnce(u64) -> Message) -> Result<(), DeliveryError>	persistence-classic-context-operations
+pub fn fraktor_persistence_kernel::classic::RecoveryContext::get_delivery_snapshot(&self) -> Option<DeliverySnapshot<ActorPath, Message>>	persistence-classic-context-operations
+pub fn fraktor_persistence_kernel::classic::RecoveryContext::number_of_unconfirmed(&self) -> u64	persistence-classic-context-operations
+pub fn fraktor_persistence_kernel::classic::RecoveryContext::persist<F>(&mut self, event: Message, handler: F) -> Result<(), ActorError> where F: FnOnce(&mut B, &mut CommandContext<'_, '_, B>, Message) -> Result<(), ActorError> + Send + 'static	persistence-classic-context-operations
+pub fn fraktor_persistence_kernel::classic::RecoveryContext::persist_async<F>(&mut self, event: Message, handler: F) -> Result<(), ActorError> where F: FnOnce(&mut B, &mut CommandContext<'_, '_, B>, Message) -> Result<(), ActorError> + Send + 'static	persistence-classic-context-operations
+pub fn fraktor_persistence_kernel::classic::RecoveryContext::self_ref(&self) -> ActorRef	persistence-classic-context-operations
+pub fn fraktor_persistence_kernel::classic::RecoveryContext::set_delivery_snapshot(&mut self, snapshot: DeliverySnapshot<ActorPath, Message>)	persistence-classic-context-operations
 pub fn fraktor_persistence_kernel::delivery::AtLeastOnceDelivery::complete_recovery(&mut self, now: u64) -> RedeliveryTick<D, M> where D: Clone, M: Clone	persistence-state-and-delivery
 pub fn fraktor_persistence_kernel::delivery::AtLeastOnceDelivery::confirm_delivery(&mut self, delivery_id: u64) -> bool	persistence-state-and-delivery
 pub fn fraktor_persistence_kernel::delivery::AtLeastOnceDelivery::deliver(&mut self, destination: D, build_message: impl FnOnce(u64) -> M, now: u64) -> Result<Option<UnconfirmedDelivery<D, M>>, DeliveryError> where D: Clone, M: Clone	persistence-state-and-delivery
@@ -8186,6 +8256,12 @@ pub fraktor_persistence_domain::effector::EffectorPhase::Ready	data-value
 pub fraktor_persistence_domain::effector::EffectorPhase::Recovering { stop_requested: bool }	data-value
 pub fraktor_persistence_domain::effector::EffectorPhase::Stopped	data-value
 pub fraktor_persistence_domain::effector::EffectorPhase::Stopping	data-value
+pub fraktor_persistence_domain::effector::EventsourcedMode::PersistingEvents	data-value
+pub fraktor_persistence_domain::effector::EventsourcedMode::ProcessingCommands	data-value
+pub fraktor_persistence_domain::effector::EventsourcedMode::Recovering	data-value
+pub fraktor_persistence_domain::effector::EventsourcedMode::RecoveryStarted	data-value
+pub fraktor_persistence_domain::effector::EventsourcedMode::Stopped	data-value
+pub fraktor_persistence_domain::effector::EventsourcedMode::WaitingRecoveryPermit	data-value
 pub fraktor_persistence_domain::effector::StashOverflowStrategy::Discard	persistence-stash-capacity
 pub fraktor_persistence_domain::effector::StashOverflowStrategy::Fail	persistence-stash-capacity
 pub fraktor_persistence_domain::effector::StashOverflowStrategy::Reply	persistence-stash-capacity
@@ -8216,6 +8292,17 @@ pub fraktor_persistence_kernel::adapter::PersistentRepr::sequence_nr: u64	data-v
 pub fraktor_persistence_kernel::adapter::PersistentRepr::tags: Vec<String>	data-value
 pub fraktor_persistence_kernel::adapter::PersistentRepr::timestamp_millis: u64	data-value
 pub fraktor_persistence_kernel::adapter::PersistentRepr::writer_uuid: String	data-value
+pub fraktor_persistence_kernel::classic::AtLeastOnceDeliveryConfig::max_unconfirmed_messages: u64	data-value
+pub fraktor_persistence_kernel::classic::AtLeastOnceDeliveryConfig::redeliver_interval: Duration	data-value
+pub fraktor_persistence_kernel::classic::AtLeastOnceDeliveryConfig::redelivery_burst_limit: u64	data-value
+pub fraktor_persistence_kernel::classic::AtLeastOnceDeliveryConfig::warn_after_number_of_unconfirmed_attempts: u64	data-value
+pub fraktor_persistence_kernel::classic::InternalStashOverflowStrategy::DiscardToDeadLetter	data-value
+pub fraktor_persistence_kernel::classic::InternalStashOverflowStrategy::ReplyTo(Message)	data-value
+pub fraktor_persistence_kernel::classic::InternalStashOverflowStrategy::ThrowOverflowException	data-value
+pub fraktor_persistence_kernel::classic::RecoveryEvent::Event(Arc<PersistentRepr>)	data-value
+pub fraktor_persistence_kernel::classic::RecoveryEvent::RecoveryCompleted	data-value
+pub fraktor_persistence_kernel::classic::RecoveryEvent::SnapshotOffer(SelectedSnapshot)	data-value
+pub fraktor_persistence_kernel::classic::UnconfirmedWarning::unconfirmed_deliveries: Vec<UnconfirmedDelivery<ActorPath, Message>>	data-value
 pub fraktor_persistence_kernel::delivery::DeliveryError::DeliveryIdExhausted	data-value
 pub fraktor_persistence_kernel::delivery::DeliveryError::MaxUnconfirmedExceeded { max_unconfirmed: u64 }	data-value
 pub fraktor_persistence_kernel::delivery::DeliverySnapshot::current_delivery_id: u64	data-value
@@ -9458,6 +9545,7 @@ pub mod fraktor_persistence_domain::event_sourcing	namespace
 pub mod fraktor_persistence_domain::journal	persistence-journal-domain
 pub mod fraktor_persistence_domain::journal_failure	namespace
 pub mod fraktor_persistence_kernel::adapter	namespace
+pub mod fraktor_persistence_kernel::classic	namespace
 pub mod fraktor_persistence_kernel::delivery	namespace
 pub mod fraktor_persistence_kernel::durable_state	namespace
 pub mod fraktor_persistence_kernel::extension	persistence-plugins
@@ -9737,6 +9825,7 @@ pub struct fraktor_actor_kernel::kernel::actor::deploy::OptimalSizeExploringResi
 pub struct fraktor_actor_kernel::kernel::actor::deploy::ResizerSection	gap-actor-config
 pub struct fraktor_actor_kernel::kernel::actor::dispatch_settings::DispatchSettings	gap-actor-executor
 pub struct fraktor_actor_kernel::kernel::actor::dispatch_settings::MailboxDefinition	gap-actor-executor
+pub struct fraktor_actor_kernel::kernel::actor::error::ActorInitializationException	data-value
 pub struct fraktor_actor_kernel::kernel::actor::error::ActorKilledException	data-value
 pub struct fraktor_actor_kernel::kernel::actor::error::ConfigurationException	data-value
 pub struct fraktor_actor_kernel::kernel::actor::error::IllegalArgumentException	data-value
@@ -10155,6 +10244,11 @@ pub struct fraktor_persistence_kernel::adapter::EventAdapter	persistence-event-a
 pub struct fraktor_persistence_kernel::adapter::EventAdapterSettings	persistence-event-adapters
 pub struct fraktor_persistence_kernel::adapter::EventAdapters	persistence-event-adapters
 pub struct fraktor_persistence_kernel::adapter::PersistentRepr	data-value
+pub struct fraktor_persistence_kernel::classic::AtLeastOnceDeliveryConfig	data-value
+pub struct fraktor_persistence_kernel::classic::CommandContext<'a, 'ctx, B: PersistentActorBehavior>	data-value
+pub struct fraktor_persistence_kernel::classic::EventsourcedActor<B: PersistentActorBehavior>	data-value
+pub struct fraktor_persistence_kernel::classic::RecoveryContext<'a, 'ctx, B: PersistentActorBehavior>	data-value
+pub struct fraktor_persistence_kernel::classic::UnconfirmedWarning	data-value
 pub struct fraktor_persistence_kernel::delivery::AtLeastOnceDelivery<D, M>	persistence-state-and-delivery
 pub struct fraktor_persistence_kernel::delivery::DeliverySnapshot<D, M>	data-value
 pub struct fraktor_persistence_kernel::delivery::RedeliveryTick<D, M>	data-value
@@ -10909,6 +11003,7 @@ pub trait fraktor_edge_port::EdgeLinkPort	edge-port-dto
 pub trait fraktor_edge_port::EdgeTimerPort	edge-port-dto
 pub trait fraktor_persistence_kernel::adapter::ReadEventAdapter: Send + Sync + 'static	persistence-event-adapters
 pub trait fraktor_persistence_kernel::adapter::WriteEventAdapter: Send + Sync + 'static	persistence-event-adapters
+pub trait fraktor_persistence_kernel::classic::PersistentActorBehavior: Send + 'static + Sized	persistence-classic-eventsourced
 pub trait fraktor_persistence_port::PersistencePluginRegistry: Send + Sync + 'static	persistence-plugin-registry
 pub trait fraktor_persistence_port::PortFuture: Future	persistence-port-future
 pub trait fraktor_persistence_port::PortFuture: Future + Send	persistence-port-future

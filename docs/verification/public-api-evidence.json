@@ -5963,5 +5963,43 @@
       "crates/stream/kernel/specs/interface/stream_sub_fusing_boundary_contract.qnt#elementsConserved"
     ],
     "scope": "How the output of an asynchronous boundary is flushed: nothing, one OnNext, or one batch, with a flush before a full buffer takes the next element."
+  },
+  "persistence-classic-eventsourced": {
+    "mbt": [
+      "persistence-classic-eventsourced"
+    ],
+    "quint": [
+      "crates/persistence/kernel/specs/interface/persistence_classic_eventsourced_contract.qnt#invariant"
+    ],
+    "scope": "A real EventsourcedActor follows the contract in the order of the two stashes, persist, persist_async, defer and defer_async, a rejected write, a full internal stash, a restart, the range of delete_messages, and deliver, confirm_delivery, set_delivery_snapshot and the redelivery timer."
+  },
+  "persistence-classic-context-operations": {
+    "pbt": [
+      "crates/persistence/kernel/tests/classic_eventsourced_spec/context_operations_test.rs#classic_context_operations_write_recover_and_answer",
+      "crates/persistence/kernel/tests/classic_eventsourced_spec/context_operations_test.rs#classic_plugin_ids_choose_the_plugins"
+    ],
+    "scope": "Real actors, for every pair of batch sizes from none to three events: the batch writes, the snapshot requests (answered by the store that refuses them), the queries of both contexts, the plugin ids, and what RecoveryContext refuses during a replay and allows on RecoveryCompleted. A snapshot store that accepts requests is not covered here."
+  },
+  "persistence-classic-failure-hooks": {
+    "pbt": [
+      "crates/persistence/kernel/tests/classic_eventsourced_spec/context_operations_test.rs#classic_failure_hooks_run_before_the_actor_stops"
+    ],
+    "scope": "Real actors, for one to four stored events and every place of the unreadable one: a failed write and a failed replay call their hook with the event, and the actor then stops."
+  },
+  "persistence-eventsourced-mode": {
+    "lean": [
+      "tools/lean/product/PersistenceDomain/Proofs.lean#eventsourced_mode_recovery_and_persist_disjoint",
+      "tools/lean/product/PersistenceDomain/Proofs.lean#eventsourced_next_processing_mode_spec",
+      "tools/lean/product/PersistenceDomain/Proofs.lean#eventsourced_stashing_complete_decrements",
+      "tools/lean/product/PersistenceDomain/Proofs.lean#eventsourced_delete_messages_allowed_spec",
+      "tools/lean/product/PersistenceDomain/Proofs.lean#eventsourced_internal_stash_decision_spec"
+    ],
+    "mbt": [
+      "persistence-classic-eventsourced"
+    ],
+    "quint": [
+      "crates/persistence/kernel/specs/interface/persistence_classic_eventsourced_contract.qnt#invariant"
+    ],
+    "scope": "The pure decisions of the classic persistent actor: when it recovers or may persist, when it stashes commands, which deletions are in range, and when the internal stash is full."
   }
 }
