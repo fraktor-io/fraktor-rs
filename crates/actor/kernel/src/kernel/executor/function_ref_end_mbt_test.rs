@@ -537,7 +537,12 @@ impl Replay {
       | ("visitor", Visit::Watch) => drop(scene.other.function_ref_watch(&scene.late, &reference)),
       | ("visitor", Visit::Unwatch) => drop(scene.other.function_ref_unwatch(&scene.first, &reference)),
       | ("visitor", Visit::EndSystem) => scene.end_system()(),
-      | _ => while self.thread(thread).next() && (is_last || !self.sees_a_change()) {},
+      | _ => {
+        // A thread that has just begun may have closed the reference on its way to
+        // the first section.
+        self.thread(thread);
+        while (is_last || !self.sees_a_change()) && self.thread(thread).next() {}
+      },
     }
     self.sees_a_change();
   }
