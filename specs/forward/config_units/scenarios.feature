@@ -16,7 +16,7 @@ Feature: HOCON duration and memory-size unit queries
   Scenario: Read power-of-two and power-of-ten memory sizes
     Given memory sizes across byte, binary (1024^k), and decimal (1000^k) units including sizes above u64::MAX
     When get_bytes and get_memory_size read those paths
-    Then exact byte counts are returned and MemorySize exposes exact u128 values and unit conversions
+    Then get_bytes returns exact byte counts for values within u64::MAX while values above u64::MAX succeed through get_memory_size with exact u128 values and unit conversions and fail through get_bytes with a bad-value error
   @SCN-CUNT-004 @EARS-CUNT-004 @status:forward-draft
   Scenario: Reject unknown units, uppercase durations, negative durations, and u64 overflows
     Given invalid unit spellings, uppercase duration units, negative durations, and sizes exceeding u64::MAX
