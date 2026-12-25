@@ -1,7 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 // spec-kind: interface
 // Each input before Drain is one delivery turn, except TellChild, StopChild
-// and StopUser, which are calls from outside the actors. The child is a
+// and StopUser, which are calls from outside the actors, and a Kill to a
+// guardian that is down already. A `/` that fails is stopped in the same turn
+// (ActorRefProvider.scala:485-488), and it stops its children and suspends its
+// mailbox until they have ended (dungeon/FaultHandling.scala:187-203). So such
+// a Kill gets no turn. It waits in the mailbox and goes to the dead letters
+// when the guardian has ended (Mailbox.scala:354-368). The child is a
 // top-level actor that is already running. Drain abstracts the remaining
 // shutdown. A down guardian can still receive an envelope while the system's
 // delivery boundary is open. A `/` that has failed stops everybody, but the
@@ -37,13 +42,19 @@ module guardian_delivery {
     childLetters: List[str],
     pendingHookSenders: List[str],
     hookSenders: List[str],
+    // What `/` logs once it has its turn.
+    pendingErrors: List[(str, str, str)],
     errors: List[(str, str, str)],
+    // What the mailbox of the failed `/` holds until its children have ended.
+    heldRootKills: List[(str, str)],
     rootKillLetters: List[(str, str)],
   }
 
   pure val rootFailure = ("ActorKilledException", "LocalActorRefProvider", "guardian Actor[fraktor://Stop/] failed, shutting down!")
   // `/` logs the failure of `/user` or `/system`, and its strategy logs the
-  // cause (ActorRefProvider.scala:525-529, FaultHandling.scala:381-383).
+  // cause (ActorRefProvider.scala:525-529, FaultHandling.scala:381-383). The
+  // failed guardian only sends `/` a system message (dungeon/FaultHandling.scala:230-233),
+  // so both come in a later turn, the one of `/` (ActorCell.scala:530).
   pure def failureOf(guardian: str): List[(str, str, str)] = [
     ("ActorKilledException", "LocalActorRefProvider", "guardian failed, shutting down system"),
     ("ActorKilledException", guardian, "Kill"),
@@ -58,7 +69,8 @@ module guardian_delivery {
     userStopping: false, rootDown: false, systemDown: false,
     childStopped: false, systemTerminated: false,
     childQueue: [], childTerminate: false, stopChildQueued: false, childLetters: [],
-    pendingHookSenders: [], hookSenders: [], errors: [], rootKillLetters: [],
+    pendingHookSenders: [], hookSenders: [], pendingErrors: [], errors: [],
+    heldRootKills: [], rootKillLetters: [],
   }
 
   action initDirect = start(true, [KillUserDirect, Drain])
@@ -69,12 +81,12 @@ module guardian_delivery {
   action init = any { initDirect, initOverlap, initRepeat, initUserStop, initTopLevelStop }
 
   pure def receiveRoot(s: State, sender: str): State =
-    if (s.rootDown) { ...s, rootKillLetters: s.rootKillLetters.append((sender, "root")) }
+    if (s.rootDown) { ...s, heldRootKills: s.heldRootKills.append((sender, "root")) }
     else { ...s, rootDown: true, systemDown: true, userStopping: true, errors: s.errors.append(rootFailure) }
 
   pure def receiveSystem(s: State): State =
     if (s.systemDown) s
-    else { ...s, systemDown: true, userStopping: true, errors: s.errors.concat(systemFailure) }
+    else { ...s, systemDown: true, userStopping: true, pendingErrors: s.pendingErrors.concat(systemFailure) }
 
   action take(input: Input, update: (State) => State): bool = all {
     state.remaining.length() > 0,
@@ -83,7 +95,7 @@ module guardian_delivery {
   }
 
   pure def receiveUser(s: State): State =
-    { ...s, userStopping: true, pendingHookSenders: ["deadLetters"], errors: s.errors.concat(userFailure) }
+    { ...s, userStopping: true, pendingHookSenders: ["deadLetters"], pendingErrors: s.pendingErrors.concat(userFailure) }
 
   action killUserDirect = take(KillUserDirect, receiveUser)
   action poisonUserSelected = take(PoisonUserSelected, s => { ...s, userStopping: true })
@@ -111,10 +123,14 @@ module guardian_delivery {
     childStopped: s.childStopped or s.userStopping or s.stopChildQueued or s.childTerminate,
     systemTerminated: s.userStopping and not(s.rootDown),
     hookSenders: s.pendingHookSenders,
+    pendingErrors: [],
+    errors: s.errors.concat(s.pendingErrors),
     childQueue: [],
     childTerminate: false,
     stopChildQueued: false,
     childLetters: if (s.childTerminate) s.childLetters.concat(s.childQueue) else s.childLetters,
+    heldRootKills: [],
+    rootKillLetters: s.rootKillLetters.concat(s.heldRootKills),
   })
 
   action step = any {
@@ -137,6 +153,8 @@ module guardian_delivery {
   val invariant = all {
     state.rootDown implies state.systemDown,
     state.rootKillLetters.length() > 0 implies state.rootDown,
+    // `/` ends after its children, and its mailbox is emptied after that.
+    state.rootKillLetters.length() > 0 implies state.childStopped,
     state.systemTerminated implies state.childStopped,
     state.rootDown implies not(state.systemTerminated),
     state.systemTerminated implies state.remaining.length() == 0,
