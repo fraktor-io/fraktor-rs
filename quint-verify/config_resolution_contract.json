@@ -1,9 +1,9 @@
 {
   "spec": "crates/config/kernel/specs/interface/config_resolution_contract.qnt",
-  "main": "config_resolution",
+  "main": "config_resolution_induction",
   "invariant": "invariant",
-  "max_steps": 6,
+  "max_steps": 1,
   "timeout_sec": 60,
-  "full_max_steps": 10,
+  "full_max_steps": 1,
   "full_timeout_sec": 90
 }

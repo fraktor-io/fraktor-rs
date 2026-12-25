@@ -219,7 +219,7 @@ impl Resolver<'_> {
             return Err(ConfigError::Cycle { chain: self.build_cycle_chain(target_id) });
           },
           | Err(VisitError::DepthExceeded) => {
-            return Err(ConfigError::ExpansionExceeded { limit: self.visit_stack.capacity() as u64 });
+            return Err(ConfigError::ExpansionExceeded { limit: self.depth_limit() });
           },
         }
         let prev_cycle_broken = mem::replace(&mut self.cycle_broken, false);
@@ -564,24 +564,11 @@ impl Resolver<'_> {
         if joined.is_resolved() {
           Ok(ResolvedSlot::Value(joined))
         } else {
-          let popped_self = self.pop_matching_window(current_path);
-          let resolved = self.eval_value(current_path, &joined, false);
-          if let Some(entry) = popped_self {
-            self.self_ref_windows.push(entry);
-          }
-          resolved
+          self.eval_value(current_path, &joined, false)
         }
       },
       | None if gap.is_empty() => Ok(ResolvedSlot::Omitted),
       | None => Ok(ResolvedSlot::Value(ConfigValue::String(gap, origin.clone()))),
-    }
-  }
-
-  fn pop_matching_window(&mut self, current_path: &ConfigPath) -> Option<(ConfigPath, Vec<ConfigValue>)> {
-    if self.self_ref_windows.last().is_some_and(|(p, _)| p == current_path) {
-      self.self_ref_windows.pop()
-    } else {
-      None
     }
   }
 
@@ -695,8 +682,10 @@ impl Resolver<'_> {
     let has_below = !below.is_empty();
     self.self_ref_windows.push((current_path.clone(), below));
     let saved_stack = if has_below {
-      let rem_cap = self.options.max_depth().saturating_sub(self.self_ref_windows.len()).max(1);
-      Some(mem::replace(&mut self.visit_stack, VisitStack::new(rem_cap)))
+      // The layers below may visit the active nodes again, so cycle detection starts anew. The
+      // suspended nodes still count toward the depth.
+      let remaining = self.visit_stack.capacity().saturating_sub(self.visit_stack.len());
+      Some(mem::replace(&mut self.visit_stack, VisitStack::new(remaining)))
     } else {
       None
     };
@@ -760,8 +749,12 @@ impl Resolver<'_> {
   fn push_node(&mut self, node_id: u32) -> Result<(), ConfigError> {
     self.visit_stack.push(node_id).map_err(|err| match err {
       | VisitError::Cycle => ConfigError::Cycle { chain: self.build_cycle_chain(node_id) },
-      | VisitError::DepthExceeded => ConfigError::ExpansionExceeded { limit: self.visit_stack.capacity() as u64 },
+      | VisitError::DepthExceeded => ConfigError::ExpansionExceeded { limit: self.depth_limit() },
     })
+  }
+
+  fn depth_limit(&self) -> u64 {
+    self.options.max_depth().min(VisitStack::MAX_CAPACITY) as u64
   }
 
   fn build_cycle_chain(&self, repeated: u32) -> Vec<String> {

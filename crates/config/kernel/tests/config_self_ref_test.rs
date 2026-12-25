@@ -3,7 +3,7 @@
 //! Self-referential substitution resolution conformance tests covering all 42 CFG-12 inventory
 //! cases (#1015).
 
-use fraktor_config_kernel::{Config, ConfigError};
+use fraktor_config_kernel::{resolve::ResolveOptions, Config, ConfigError};
 
 fn resolve(hocon: &str) -> Config {
   Config::parse_str(hocon).expect("parse").resolve().expect("resolve")
@@ -316,4 +316,58 @@ fn hidden_and_partially_shadowed_substitutions_are_not_evaluated() {
   let partial_shadow = resolve("b = { x = 1 }\na = { x = ${missing}, y = 2 }\na = ${b}");
   assert_eq!(partial_shadow.get_int("a.x").unwrap(), 1);
   assert_eq!(partial_shadow.get_int("a.y").unwrap(), 2);
+}
+
+// The whole-path reference sits inside the object that the concatenation merges, so it must read
+// the layers below just as `a = { x = ${a} }` does (PR #2984 review).
+#[test]
+fn parent_self_reference_inside_merged_concat_object_reads_prior_layers() {
+  let direct = resolve("a = { y = 1 }\na = ${a} { x = ${a} }");
+  assert_eq!(direct.get_int("a.y").unwrap(), 1);
+  assert_eq!(direct.get_int("a.x.y").unwrap(), 1);
+  assert!(!direct.has_path("a.x.x").unwrap());
+
+  let nested = resolve("a = { y = 1 }\na = ${a} { b = { x = ${a} } }");
+  assert_eq!(nested.get_int("a.b.x.y").unwrap(), 1);
+
+  let in_list = resolve("a = { y = 1 }\na = ${a} { x = [${a.y}, 2], z = ${?a} }");
+  assert_eq!(in_list.get_int_list("a.x").unwrap(), vec![1, 2]);
+  assert_eq!(in_list.get_int("a.z.y").unwrap(), 1);
+
+  // Each layer reads only the layers below its own definition.
+  let stacked = resolve("a = { y = 1 }\na = ${a} { p = ${a} }\na = ${a} { q = ${a} }");
+  assert_eq!(stacked.get_int("a.p.y").unwrap(), 1);
+  assert_eq!(stacked.get_int("a.q.p.y").unwrap(), 1);
+  assert!(!stacked.has_path("a.p.p").unwrap());
+  assert!(!stacked.has_path("a.q.q").unwrap());
+
+  // A child path still reads the merged object, next to the whole-path reference.
+  let mixed = resolve("a = { b = 1 }\na = ${a} { b = 2, c = ${a.b}, d = ${a} }");
+  assert_eq!(mixed.get_int("a.c").unwrap(), 2);
+  assert_eq!(mixed.get_int("a.d.b").unwrap(), 1);
+
+  let no_prior = resolve_err("a = ${?a} { x = ${a} }");
+  assert!(matches!(no_prior, ConfigError::Cycle { .. }), "no_prior={no_prior:?}");
+}
+
+#[test]
+fn self_reference_layers_do_not_shrink_the_substitution_depth() {
+  // Three active nodes (`a`, `b`, `c`) below two self-referential layers fit a depth of four.
+  let within = Config::parse_str("a = 0\na = ${b}\na = ${a}\"y\"\na = ${a}\"z\"\nb = ${c}\nc = \"x\"").expect("parse");
+  let resolved = within.resolve_with(ResolveOptions::default().with_max_depth(4)).expect("chain within the depth");
+  assert_eq!(resolved.get_string("a").unwrap(), "xyz");
+}
+
+#[test]
+fn substitution_depth_counts_the_nodes_above_a_self_reference_window() {
+  // Six active nodes: `a1`, `a2`, `a3`, `z`, `z1`, `z2`.
+  let chain =
+    Config::parse_str("a1 = ${a2}\na2 = ${a3}\na3 = ${z}\nz = 0\nz = ${z1}\nz1 = ${z2}\nz2 = 1").expect("parse");
+  let exact = chain.resolve_with(ResolveOptions::default().with_max_depth(6)).expect("depth equal to the chain");
+  assert_eq!(exact.get_int("a1").unwrap(), 1);
+  // Four leaves no node for the window; five leaves one.
+  for depth in [4, 5] {
+    let err = chain.resolve_with(ResolveOptions::default().with_max_depth(depth)).expect_err("chain beyond the depth");
+    assert_eq!(err, ConfigError::ExpansionExceeded { limit: depth as u64 });
+  }
 }

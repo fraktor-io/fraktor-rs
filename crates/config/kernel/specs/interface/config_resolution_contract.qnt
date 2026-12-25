@@ -22,6 +22,9 @@
 //
 // `rule` is `"hocon"` for the contract. The other values break one rule each
 // for negative control MBT replay.
+//
+// `quint verify` proves `invariant` by induction, in
+// `config_resolution_induction` below.
 module config_resolution {
   pure val KEYS: Set[str] = Set("a", "b", "c")
   pure val TARGETS: Set[str] = Set("a", "b", "c", "m")
@@ -472,4 +475,57 @@ module config_resolution {
       .then(setReq("a", "b"))
       .then(runResolve)
       .expect(phase == "error" and errKind == "budget" and stepsUsed == 1)
+}
+
+// The proof by induction that `quint verify` checks. A trace starts in the
+// first state or in any state that edits can lead to, and takes one step. The
+// step leads to such a state again or to an outcome, and `invariant` holds
+// before and after it. An outcome only takes `idle`, which changes nothing, so
+// `invariant` holds after any number of steps.
+module config_resolution_induction {
+  import config_resolution as resolution
+
+  // What `phase == "edit"` stands for: the starts below, and nothing else.
+  val editing = all {
+    resolution::rule == "hocon",
+    resolution::KEYS.forall(k => all {
+      resolution::kind.get(k).in(Set("absent", "lit", "req", "opt")),
+      resolution::target.get(k).in(resolution::TARGETS.union(Set(""))),
+      resolution::fbKind.get(k).in(Set("absent", "lit")),
+      resolution::resolvedKeys.get(k) == "absent",
+    }),
+    resolution::budgetLimit.in(Set(1, 2, 4)),
+    resolution::errKind == "none",
+    resolution::stepsUsed == 0,
+  }
+
+  action anyEdit = {
+    nondet kind = resolution::KEYS.setOfMaps(Set("absent", "lit", "req", "opt")).oneOf()
+    nondet target = resolution::KEYS.setOfMaps(resolution::TARGETS.union(Set(""))).oneOf()
+    nondet fbKind = resolution::KEYS.setOfMaps(Set("absent", "lit")).oneOf()
+    nondet budgetLimit = Set(1, 2, 4).oneOf()
+    all {
+      resolution::rule' = "hocon",
+      resolution::kind' = kind,
+      resolution::target' = target,
+      resolution::fbKind' = fbKind,
+      resolution::budgetLimit' = budgetLimit,
+      resolution::phase' = "edit",
+      resolution::errKind' = "none",
+      resolution::resolvedKeys' = resolution::emptyResolved,
+      resolution::stepsUsed' = 0,
+    }
+  }
+
+  action init = any {
+    resolution::init,
+    anyEdit,
+  }
+
+  action step = resolution::step
+
+  val invariant = all {
+    resolution::invariant,
+    resolution::phase == "edit" implies editing,
+  }
 }
