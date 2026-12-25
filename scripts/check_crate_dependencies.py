@@ -140,6 +140,8 @@ DEV_ONLY = {
     EDGE_ADAPTOR_TOKIO: {BUNDLE, TESTKIT_ITF},
     STREAM_KERNEL: {BUNDLE, TESTKIT_ITF},
     STREAM_BUNDLE: {BUNDLE, STREAM_TESTKIT, TESTKIT_ITF, TESTKIT_PBT},
+    # The specs start the actor system that hosts their streams (`StreamSpec.scala:30-44`).
+    STREAM_TESTKIT: {KERNEL},
     STREAM_TYPED: {BUNDLE, STREAM_TESTKIT, "fraktor-testkit", TESTKIT_TYPED},
     # The codec-only port of CompressionWithoutZstdSpec runs the kernel stages on the deflate adaptor alone.
     STREAM_ADAPTOR_DEFLATE: {KERNEL, STREAM_KERNEL, BUNDLE, STREAM_TESTKIT},

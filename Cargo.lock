@@ -736,6 +736,7 @@ name = "fraktor-stream-testkit"
 version = "0.0.0"
 dependencies = [
  "fraktor-actor",
+ "fraktor-actor-kernel",
  "fraktor-stream-kernel",
  "serde",
  "serde_json",
