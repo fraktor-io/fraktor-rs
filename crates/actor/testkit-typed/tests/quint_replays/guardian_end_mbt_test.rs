@@ -25,6 +25,7 @@ use std::{
     Arc, Mutex,
   },
   thread,
+  time::{Duration, Instant},
 };
 
 use fraktor_actor::adaptor::{std_dispatcher_prerequisites, ChannelBoundary};
@@ -49,7 +50,7 @@ use fraktor_actor_typed::{
   props::Props,
 };
 use fraktor_testkit_itf::replay::{ItfRunner, ReplayDriver, ReplayMode, StepView};
-use fraktor_testkit_typed::TestException;
+use fraktor_testkit_typed::{TestException, TestKitSettings};
 use quint_connect::{
   runner::{run_test, Config, RunConfig},
   Driver, Result, State, Step,
@@ -59,6 +60,7 @@ use serde::{Deserialize, Serialize};
 use crate::{
   runs::Runs,
   walks::{Recorder, Walks, SAMPLES, SEED},
+  worker_pool::WorkerPool,
 };
 
 const SPEC: &str = "../typed/specs/interface/guardian_end_contract.qnt";
@@ -110,7 +112,7 @@ impl Actor for Listener {
   }
 
   fn post_stop(&mut self) -> result::Result<(), ActorError> {
-    self.has_stopped.store(true, Ordering::Relaxed);
+    self.has_stopped.store(true, Ordering::Release);
     Ok(())
   }
 }
@@ -325,5 +327,211 @@ fn guardian_end_rejects_each_mutant() {
   for (init, ways) in mutants {
     let ways = ways.iter().map(|&(action, fields)| (action.to_owned(), fields.iter().map(|&f| f.to_owned()).collect()));
     assert_eq!(replay(init).divergences, ways.collect(), "`{init}`");
+  }
+}
+
+/// A worker-driven multi-thread system backed by `ThreadPoolExecutorFactory`
+/// that never calls `run_next` or `run_until_idle`.
+struct ThreadedEnding {
+  guardian: WorkerPool,
+  listener: WorkerPool,
+  others: WorkerPool,
+  system: ActorSystem<Told>,
+  hears: ClassicActorRef,
+  has_stopped: Arc<AtomicBool>,
+  words: i64,
+  record: Record,
+}
+
+impl ThreadedEnding {
+  fn dilated(millis: u64) -> Duration {
+    TestKitSettings::new().dilated(Duration::from_millis(millis))
+  }
+
+  fn new() -> Self {
+    let factory = WorkerPool::thread_pool_factory();
+    let guardian = WorkerPool::new_open(Arc::clone(&factory));
+    let listener = WorkerPool::new_open(Arc::clone(&factory));
+    let others = WorkerPool::new_open(factory);
+    let mut dispatchers = Dispatchers::with_defaults();
+    for (id, pool) in [
+      (GUARDIAN, &guardian),
+      (LISTENER, &listener),
+      (DEFAULT_DISPATCHER_ID, &others),
+      (INTERNAL_DISPATCHER_ID, &others),
+    ] {
+      dispatchers = dispatchers.with_executor(id, Arc::new(pool.clone()), Throughput::new(1));
+    }
+    let logging = LoggingSettings::defaults().with_log_level(LogLevel::Error);
+    let setup = ActorSystemSetup::empty().with_setup(std_dispatcher_prerequisites()).with_setup(logging);
+    let setup = setup.with_setup(dispatchers);
+    let record = Record::default();
+    let behavior = guardian_behavior(&record);
+    let props = Props::empty().with_dispatcher_from_config(GUARDIAN);
+    let system =
+      ActorSystem::with_setup_and_props(behavior, "GuardianEndThreads", Arc::new(ChannelBoundary::new()), setup, props);
+    system.classic().set_event_sink(Arc::new(record.clone()));
+    let has_stopped = Arc::<AtomicBool>::default();
+    let hearing = (record.clone(), Arc::clone(&has_stopped));
+    let listener_props =
+      ClassicProps::new(move || Listener { record: hearing.0.clone(), has_stopped: Arc::clone(&hearing.1) });
+    let hears = system.classic().downgrade().system_actor_of(listener_props.with_dispatcher(LISTENER), "listener");
+    let hears = hears.expect("a free name");
+    let limit = Self::dilated(10_000);
+    let deadline = Instant::now() + limit;
+    while guardian.has_pending() || listener.has_pending() || others.has_pending() {
+      assert!(Instant::now() < deadline, "the threaded system does not settle after start");
+      assert!(
+        guardian.wait_idle(limit) && listener.wait_idle(limit) && others.wait_idle(limit),
+        "worker threads settle after start"
+      );
+    }
+    guardian.close();
+    listener.close();
+    others.close();
+    Self { guardian, listener, others, system, hears, has_stopped, words: 0, record }
+  }
+
+  fn step(&mut self, step: &dyn StepView) -> Result {
+    let limit = Self::dilated(10_000);
+    match step.action_taken() {
+      | "tells" => {
+        let message = step.nondet_pick("message").ok_or_else(|| io::Error::other("the step picks a message"))?;
+        let message = String::deserialize(message.clone())?;
+        self.words += i64::from(message != "stop");
+        self.system.tell(Told { message, word: self.words, listener: self.hears.clone() });
+      },
+      | "asks" => {
+        drop(self.system.terminate());
+        if !self.others.drain(limit) {
+          return Err(io::Error::other("others did not settle after asks").into());
+        }
+      },
+      | "runsGuardian" => {
+        self.guardian.run_one(limit);
+      },
+      | "runsSystem" => {
+        if !self.others.drain(limit) {
+          return Err(io::Error::other("others did not settle after runsSystem").into());
+        }
+      },
+      | "runsListener" => {
+        self.listener.run_one(limit);
+        if self.has_stopped.load(Ordering::Acquire) {
+          if !self.others.drain(limit) {
+            return Err(io::Error::other("others did not settle after listener stopped").into());
+          }
+          drop(self.system.when_terminated().try_await_result(limit));
+        }
+      },
+      | "over" => {},
+      | other => return Err(io::Error::other(format!("the driver does not know the action `{other}`")).into()),
+    }
+    Ok(())
+  }
+
+  fn observed(&self) -> Observed {
+    let shutdown = self.system.classic().extension(&CoordinatedShutdownId).ok();
+    let reason = shutdown.and_then(|shutdown| shutdown.shutdown_reason()).map(|reason| reason as Arc<dyn Any>);
+    Observed {
+      shut_down: reason.is_some_and(|reason| reason.is::<ActorSystemTerminateReason>()),
+      ended: self.system.when_terminated().is_completed(),
+      ..self.record.0.lock().unwrap().clone()
+    }
+  }
+}
+
+impl Drop for ThreadedEnding {
+  fn drop(&mut self) {
+    let limit = Self::dilated(10_000);
+    self.guardian.open();
+    self.listener.open();
+    self.others.open();
+    drop(self.system.terminate());
+    drop(self.system.when_terminated().try_await_result(limit));
+  }
+}
+
+struct ThreadedReplay(Option<ThreadedEnding>);
+
+impl ReplayDriver for ThreadedReplay {
+  type State = Observed;
+
+  fn step(&mut self, step: &dyn StepView) -> Result {
+    if step.action_taken().starts_with("init") {
+      self.0 = None;
+      self.0 = Some(ThreadedEnding::new());
+      return Ok(());
+    }
+    self.0.as_mut().ok_or_else(|| io::Error::other("a walk starts with an init action"))?.step(step)
+  }
+
+  fn observe_state(&self) -> Result<Self::State> {
+    State::from_driver(self)
+  }
+}
+
+impl Driver for ThreadedReplay {
+  type State = Observed;
+
+  fn step(&mut self, step: &Step) -> Result {
+    ReplayDriver::step(self, step)
+  }
+}
+
+impl State<ThreadedReplay> for Observed {
+  fn from_driver(replay: &ThreadedReplay) -> Result<Self> {
+    let ending = replay.0.as_ref().ok_or_else(|| io::Error::other("a walk starts with an init action"))?;
+    Ok(ending.observed())
+  }
+}
+
+/// Replays the walks starting with `init` on a worker-driven multi-thread pool.
+fn replay_on_threads(init: &str) -> Walks {
+  let (recorder, walks) = Recorder::over(ThreadedReplay(None));
+  let gen_config = RunConfig {
+    spec: SPEC.to_owned(),
+    main: None,
+    init: Some(init.to_owned()),
+    step: None,
+    max_samples: Some(SAMPLES),
+    max_steps: Some(STEPS),
+    seed: SEED.to_owned(),
+  };
+  let outcome = if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+    ItfRunner::replay_config(
+      env!("CARGO_MANIFEST_DIR"),
+      &(Config { test_name: format!("guardian_end_threads {init}"), gen_config }),
+      recorder,
+    )
+  } else {
+    run_test(recorder, Config { test_name: format!("guardian_end_threads {init}"), gen_config })
+  };
+  walks.finish(outcome)
+}
+
+#[test]
+#[ignore = "requires quint CLI on PATH; run via quint job"]
+fn guardian_end_matches_quint_spec_on_threads() {
+  let walks = replay_on_threads("init");
+  assert!(walks.divergences.is_empty(), "the threaded system diverges at {:?}", walks.divergences);
+  let actions = ["init", "tells", "asks", "runsGuardian", "runsSystem", "runsListener", "over"];
+  assert_eq!(walks.actions, BTreeSet::from(actions.map(str::to_owned)), "the walks take every action");
+}
+
+/// Each broken rule must part from the worker-driven multi-thread system at the
+/// exact diverging action and state fields.
+#[test]
+#[ignore = "requires quint CLI on PATH; run via quint job"]
+fn guardian_end_rejects_each_mutant_on_threads() {
+  type Way = (&'static str, &'static [&'static str]);
+  let mutants: [(&str, &[Way]); 3] = [
+    ("initOnlyStops", &[("runsGuardian", &["shutDown"])]),
+    ("initRethrows", &[("runsGuardian", &["failed"])]),
+    ("initTakesNoTurn", &[("runsListener", &["ended"]), ("runsListener", &["ended", "heard"])]),
+  ];
+  for (init, ways) in mutants {
+    let ways = ways.iter().map(|&(action, fields)| (action.to_owned(), fields.iter().map(|&f| f.to_owned()).collect()));
+    assert_eq!(replay_on_threads(init).divergences, ways.collect(), "`{init}` on threads");
   }
 }

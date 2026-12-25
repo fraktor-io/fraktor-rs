@@ -1,0 +1,231 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+
+//! A worker-driven multi-thread dispatcher backed by `ChannelBoundary`'s
+//! `ThreadPoolExecutorFactory` (`blocking_io_dispatcher_executor_factory`).
+//!
+//! Every scheduled task executes on a real pool worker thread (never driven by
+//! hand on the test thread via `run_next` or `run_until_idle`). When gated, a
+//! worker thread waits for a permit before running `task.run()`, allowing a
+//! Quint replay to observe scheduled work and release one worker turn or drain
+//! all queued work deterministically.
+
+use std::{
+  result,
+  sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError},
+  time::Duration,
+};
+
+use fraktor_actor::adaptor::ChannelBoundary;
+use fraktor_actor_kernel::kernel::executor::ShardBoundary;
+use fraktor_actor_port::{DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable};
+
+struct PoolState {
+  pending: usize,
+  permits: usize,
+  open: bool,
+  submitted: usize,
+  completed: usize,
+}
+
+struct PoolInner {
+  state: Mutex<PoolState>,
+  changed: Condvar,
+}
+
+impl PoolInner {
+  fn lock(&self) -> MutexGuard<'_, PoolState> {
+    self.state.lock().unwrap_or_else(PoisonError::into_inner)
+  }
+}
+
+/// Owns one `pending` increment for a submitted `Runnable`.
+///
+/// Pairing the increment 1:1 with this RAII guard ensures `pending` is
+/// decremented exactly once regardless of whether the wrapped runnable runs on
+/// a pool worker, is dropped on shutdown, or is returned inside
+/// `RejectedExecution` and run or dropped by the caller.
+struct PendingGuard {
+  inner: Arc<PoolInner>,
+  ran: bool,
+}
+
+impl Drop for PendingGuard {
+  fn drop(&mut self) {
+    let mut state = self.inner.lock();
+    state.pending -= 1;
+    if self.ran {
+      state.completed += 1;
+    }
+    self.inner.changed.notify_all();
+  }
+}
+
+/// A `DispatcherExecutorFactory` wrapping a real `ThreadPoolExecutorFactory`
+/// with optional per-turn gating on the worker threads.
+#[derive(Clone)]
+pub(crate) struct WorkerPool {
+  inner: Arc<PoolInner>,
+  factory: Arc<dyn DispatcherExecutorFactory>,
+}
+
+impl WorkerPool {
+  /// Returns `ChannelBoundary`'s `ThreadPoolExecutorFactory`.
+  pub(crate) fn thread_pool_factory() -> Arc<dyn DispatcherExecutorFactory> {
+    ChannelBoundary::new()
+      .blocking_io_dispatcher_executor_factory()
+      .expect("ChannelBoundary provides ThreadPoolExecutorFactory")
+  }
+
+  /// Creates a pool whose worker threads wait for permits before running tasks.
+  pub(crate) fn new_gated(factory: Arc<dyn DispatcherExecutorFactory>) -> Self {
+    Self::with_open(factory, false)
+  }
+
+  /// Creates a pool whose worker threads run submitted tasks immediately.
+  pub(crate) fn new_open(factory: Arc<dyn DispatcherExecutorFactory>) -> Self {
+    Self::with_open(factory, true)
+  }
+
+  fn with_open(factory: Arc<dyn DispatcherExecutorFactory>, open: bool) -> Self {
+    let state = PoolState { pending: 0, permits: 0, open, submitted: 0, completed: 0 };
+    Self { inner: Arc::new(PoolInner { state: Mutex::new(state), changed: Condvar::new() }), factory }
+  }
+
+  /// Returns whether at least one task is queued or running on this pool.
+  pub(crate) fn has_pending(&self) -> bool {
+    self.inner.lock().pending > 0
+  }
+
+  /// Returns the total number of tasks submitted to this pool so far.
+  pub(crate) fn submitted(&self) -> usize {
+    self.inner.lock().submitted
+  }
+
+  /// Lets all waiting and future worker tasks run without permits.
+  pub(crate) fn open(&self) {
+    let mut state = self.inner.lock();
+    state.open = true;
+    self.inner.changed.notify_all();
+  }
+
+  /// Gates future worker tasks so each turn requires a permit from `run_one`.
+  pub(crate) fn close(&self) {
+    let mut state = self.inner.lock();
+    state.open = false;
+    state.permits = 0;
+  }
+
+  /// Releases one queued task on a worker thread and waits until it finishes.
+  /// Returns `false` if no task was scheduled or `limit` expires.
+  pub(crate) fn run_one(&self, limit: Duration) -> bool {
+    let mut state = self.inner.lock();
+    if state.pending == 0 {
+      return false;
+    }
+    let target = state.completed + 1;
+    state.permits += 1;
+    self.inner.changed.notify_all();
+    let (state, _) = self
+      .inner
+      .changed
+      .wait_timeout_while(state, limit, |s| s.completed < target)
+      .unwrap_or_else(PoisonError::into_inner);
+    state.completed >= target
+  }
+
+  /// Waits until an open pool has no pending or in-flight tasks.
+  pub(crate) fn wait_idle(&self, limit: Duration) -> bool {
+    let state = self.inner.lock();
+    let (state, _) =
+      self.inner.changed.wait_timeout_while(state, limit, |s| s.pending > 0).unwrap_or_else(PoisonError::into_inner);
+    state.pending == 0
+  }
+
+  /// Waits until at least one new task beyond `prev_submitted` has been
+  /// submitted and all pending tasks on this open pool have finished.
+  pub(crate) fn wait_submitted_and_idle(&self, prev_submitted: usize, limit: Duration) -> bool {
+    let state = self.inner.lock();
+    let (state, _) = self
+      .inner
+      .changed
+      .wait_timeout_while(state, limit, |s| s.submitted <= prev_submitted || s.pending > 0)
+      .unwrap_or_else(PoisonError::into_inner);
+    state.submitted > prev_submitted && state.pending == 0
+  }
+
+  /// Temporarily opens the pool so worker threads finish all pending tasks,
+  /// then restores its prior gated state.
+  pub(crate) fn drain(&self, limit: Duration) -> bool {
+    let mut state = self.inner.lock();
+    let was_open = state.open;
+    state.open = true;
+    self.inner.changed.notify_all();
+    let (mut state, _) =
+      self.inner.changed.wait_timeout_while(state, limit, |s| s.pending > 0).unwrap_or_else(PoisonError::into_inner);
+    let drained = state.pending == 0;
+    if !was_open {
+      state.open = false;
+      state.permits = 0;
+    }
+    drained
+  }
+}
+
+struct WorkerExecutor {
+  inner: Arc<PoolInner>,
+  executor: Box<dyn DispatcherExecutor>,
+}
+
+impl DispatcherExecutor for WorkerExecutor {
+  fn execute(&self, task: Runnable) -> result::Result<(), RejectedExecution> {
+    {
+      let mut state = self.inner.lock();
+      state.pending += 1;
+      state.submitted += 1;
+      self.inner.changed.notify_all();
+    }
+    let mut guard = PendingGuard { inner: Arc::clone(&self.inner), ran: false };
+    let wrapped = Runnable::new(move || {
+      {
+        let mut state = guard.inner.lock();
+        while !state.open && state.permits == 0 {
+          state = guard.inner.changed.wait(state).unwrap_or_else(PoisonError::into_inner);
+        }
+        if !state.open {
+          state.permits -= 1;
+        }
+      }
+      guard.ran = true;
+      task.run();
+      drop(guard);
+    });
+    self.executor.execute(wrapped)
+  }
+
+  fn shutdown(&self) {
+    {
+      let mut state = self.inner.lock();
+      state.open = true;
+      self.inner.changed.notify_all();
+    }
+    self.executor.shutdown();
+  }
+}
+
+impl DispatcherExecutorFactory for WorkerPool {
+  fn create(&self, name: &str) -> Box<dyn DispatcherExecutor> {
+    Box::new(WorkerExecutor { inner: Arc::clone(&self.inner), executor: self.factory.create(name) })
+  }
+
+  fn create_pinned(&self, name: &str) -> Box<dyn DispatcherExecutor> {
+    Box::new(WorkerExecutor { inner: Arc::clone(&self.inner), executor: self.factory.create_pinned(name) })
+  }
+}

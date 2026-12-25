@@ -36,3 +36,4 @@ mod typed_parent_classic_child_failure_test;
 mod typed_pipe_to_self_contract_mbt_test;
 mod typed_pipe_to_self_tasks_mbt_test;
 mod walks;
+mod worker_pool;
