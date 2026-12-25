@@ -29,7 +29,6 @@ use crate::kernel::{
   sync::{Arc, LockCell, Weak},
 };
 
-use core::mem;
 struct RetainedSubState<T> {
   upstream: Option<Arc<dyn Subscription>>,
   downstream: Option<Arc<dyn Subscriber<T>>>,
@@ -108,20 +107,17 @@ struct ReleasingSubscriber<T> {
 
 impl<T: Send + 'static> Subscriber<T> for ReleasingSubscriber<T> {
   fn on_subscribe(&self, subscription: Arc<dyn Subscription>) {
-    let mut sub_opt = Some(subscription.clone());
-    let (aborted, down, prev_up) = self.shared.with(|st| {
-      if st.aborted || st.terminated {
-        (true, None, None)
-      } else {
-        st.subscribing = true;
-        st.subscribed = true;
-        let prev = mem::replace(&mut st.upstream, sub_opt.take());
-        (false, st.downstream.clone(), prev)
+    let (refused, down) = self.shared.with(|st| {
+      // The first subscription stays (Reactive Streams 2.5, `ActorGraphInterpreter.scala:293-294`).
+      if st.aborted || st.terminated || st.subscribed {
+        return (true, None);
       }
+      st.subscribing = true;
+      st.subscribed = true;
+      st.upstream = Some(subscription.clone());
+      (false, st.downstream.clone())
     });
-    drop(prev_up);
-    drop(sub_opt);
-    if aborted {
+    if refused {
       subscription.cancel();
       return;
     }
