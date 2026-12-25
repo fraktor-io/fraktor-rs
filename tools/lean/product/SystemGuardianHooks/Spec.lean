@@ -16,7 +16,7 @@ inductive Phase where
 
 /-- Classified message delivered to `/system` (`ActorRefProvider.scala:344-381`). -/
 inductive Event where
-  | registerHook (fromDeadLetters : Bool) (isSelf : Bool)
+  | registerHook (fromDeadLetters : Bool)
   | stopChild
   | userTerminated (hasHooks : Bool)
   | hookTerminated (remainingAfterRemoval : Nat)
@@ -42,9 +42,8 @@ def transition (phase : Phase) (event : Event) : Phase × Action :=
   match phase with
   | .running =>
     match event with
-    | .registerHook true _ => (.running, .unhandled)
-    | .registerHook false true => (.running, .ignore)
-    | .registerHook false false => (.running, .registerAndWatchHook)
+    | .registerHook true => (.running, .unhandled)
+    | .registerHook false => (.running, .registerAndWatchHook)
     | .stopChild => (.running, .stopChild)
     | .userTerminated true => (.terminating, .notifyHooks)
     | .userTerminated false => (.stopped, .stopLoggersAndSelf)
@@ -58,13 +57,13 @@ def transition (phase : Phase) (event : Event) : Phase × Action :=
     | .hookTerminated 0 => (.stopped, .stopLoggersAndSelf)
     | .hookTerminated (_ + 1) => (.terminating, .removeHook)
     | .userTerminated _ => (.terminating, .ignore)
-    | .registerHook _ _ => (.terminating, .unhandled)
+    | .registerHook _ => (.terminating, .unhandled)
     | .stopChild => (.terminating, .unhandled)
     | .other => (.terminating, .unhandled)
   | .stopped =>
     match event with
     | .userTerminated _ | .hookTerminated _ | .hookDone _ => (.stopped, .ignore)
-    | .registerHook _ _ | .stopChild | .other => (.stopped, .unhandled)
+    | .registerHook _ | .stopChild | .other => (.stopped, .unhandled)
 
 /-- Phase reached after processing a sequence of events. -/
 def after : Phase → List Event → Phase

@@ -19,18 +19,11 @@ use super::{SystemGuardianAction, SystemGuardianEvent, SystemGuardianPhase};
 #[test]
 fn running_phase_handles_registration_stop_child_and_user_termination() {
   assert_eq!(
-    SystemGuardianPhase::Running
-      .transition(SystemGuardianEvent::RegisterHook { from_dead_letters: true, is_self: false }),
+    SystemGuardianPhase::Running.transition(SystemGuardianEvent::RegisterHook { from_dead_letters: true }),
     (SystemGuardianPhase::Running, SystemGuardianAction::Unhandled)
   );
   assert_eq!(
-    SystemGuardianPhase::Running
-      .transition(SystemGuardianEvent::RegisterHook { from_dead_letters: false, is_self: true }),
-    (SystemGuardianPhase::Running, SystemGuardianAction::Ignore)
-  );
-  assert_eq!(
-    SystemGuardianPhase::Running
-      .transition(SystemGuardianEvent::RegisterHook { from_dead_letters: false, is_self: false }),
+    SystemGuardianPhase::Running.transition(SystemGuardianEvent::RegisterHook { from_dead_letters: false }),
     (SystemGuardianPhase::Running, SystemGuardianAction::RegisterAndWatchHook)
   );
   assert_eq!(
@@ -58,8 +51,7 @@ fn running_phase_handles_registration_stop_child_and_user_termination() {
 #[test]
 fn terminating_phase_waits_for_last_hook_and_leaves_register_and_stop_child_unhandled() {
   assert_eq!(
-    SystemGuardianPhase::Terminating
-      .transition(SystemGuardianEvent::RegisterHook { from_dead_letters: false, is_self: false }),
+    SystemGuardianPhase::Terminating.transition(SystemGuardianEvent::RegisterHook { from_dead_letters: false }),
     (SystemGuardianPhase::Terminating, SystemGuardianAction::Unhandled)
   );
   assert_eq!(
@@ -89,7 +81,7 @@ fn terminating_phase_waits_for_last_hook_and_leaves_register_and_stop_child_unha
 #[test]
 fn stopped_phase_never_stops_again() {
   for event in [
-    SystemGuardianEvent::RegisterHook { from_dead_letters: false, is_self: false },
+    SystemGuardianEvent::RegisterHook { from_dead_letters: false },
     SystemGuardianEvent::StopChild,
     SystemGuardianEvent::UserTerminated { has_hooks: false },
     SystemGuardianEvent::HookTerminated { remaining_hooks_after_removal: 0 },

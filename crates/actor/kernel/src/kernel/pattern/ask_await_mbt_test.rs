@@ -315,6 +315,18 @@ impl QueuedDispatcher {
   fn hold(&self) {
     self.holding.store(true, Ordering::SeqCst);
   }
+
+  /// Runs what waits, and each later task on the thread that brings it.
+  fn release(&self) {
+    self.holding.store(false, Ordering::SeqCst);
+    loop {
+      let next = self.tasks.lock().pop_front();
+      let Some(task) = next else {
+        return;
+      };
+      task.run();
+    }
+  }
 }
 
 struct QueuedExecutor {
@@ -354,6 +366,8 @@ struct Fixture {
   /// A separate system with a queued dispatcher holding a piped recipient, so
   /// any synchronous timeout delivery during `poll` is observed directly.
   observer: ActorSystem,
+  /// The default dispatcher of `observer`.
+  dispatcher: QueuedDispatcher,
   piped: bool,
   piped_count: Arc<AtomicUsize>,
   observer_deliveries: usize,
@@ -367,6 +381,8 @@ struct Fixture {
 
 impl Drop for Fixture {
   fn drop(&mut self) {
+    // The end of the system waits for its default dispatcher.
+    self.dispatcher.release();
     drop(self.observer.terminate_and_run());
   }
 }
@@ -412,6 +428,7 @@ impl Fixture {
       scheduler,
       armed,
       observer,
+      dispatcher,
       piped: false,
       piped_count,
       observer_deliveries: 0,

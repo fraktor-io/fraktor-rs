@@ -584,6 +584,8 @@ fn a_store_wakes_a_read_whose_dispatcher_refuses() {
   let waker = answer_in(&store);
   in_store(move || waker.wake());
   expect_steps(&steps, &["drop", "failure"], &host.threads(host.ends));
+  // The end of the system waits for each of its actors.
+  pool.refuses.store(false, Ordering::SeqCst);
 }
 
 /// Pipes the outcome of its read to itself, and notes where the answer arrives.

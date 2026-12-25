@@ -267,7 +267,7 @@ fn invalid_top_level_names_are_refused_with_the_validation_message() {
 #[test]
 fn named_actor_on_a_terminated_system_returns_terminating() {
   let mut system = new_system();
-  system.terminate();
+  system.terminate_and_run();
 
   for error in [
     system.actor_of_named(Props::empty(), "late").expect_err("the system is terminated"),

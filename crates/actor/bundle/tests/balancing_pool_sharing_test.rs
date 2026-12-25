@@ -149,9 +149,10 @@ fn balancing_pool_with(
 type Tasks = Arc<Mutex<VecDeque<Runnable>>>;
 
 /// An executor without threads, which keeps every task until the test runs it,
-/// and says that it is full when told so.
+/// and says that it is full when told so. Once it is released, a task runs on
+/// the thread that brings it.
 #[derive(Clone, Default)]
-struct StepExecutor(Tasks, Arc<AtomicBool>);
+struct StepExecutor(Tasks, Arc<AtomicBool>, Arc<AtomicBool>);
 
 impl StepExecutor {
   fn next(&self) -> Option<Runnable> {
@@ -163,10 +164,20 @@ impl StepExecutor {
       task.run();
     }
   }
+
+  /// Keeps no task any more: the end of the system waits for its actors.
+  fn release(&self) {
+    self.2.store(true, Ordering::SeqCst);
+    self.run_all();
+  }
 }
 
 impl DispatcherExecutor for StepExecutor {
   fn execute(&self, task: Runnable) -> Result<(), RejectedExecution> {
+    if self.2.load(Ordering::SeqCst) {
+      task.run();
+      return Ok(());
+    }
     self.0.lock().unwrap().push_back(task);
     Ok(())
   }
@@ -210,6 +221,7 @@ fn an_idle_routee_is_scheduled_for_a_message_that_arrives_while_the_first_one_is
   let (message, second) = second.expect("the idle routee takes the message while the first one is busy");
   assert_eq!(message, "work");
   assert_ne!(first, second, "a busy routee takes no second message");
+  executor.release();
 }
 
 /// Sends a message to a busy routee, runs every task that brought, and returns
@@ -229,7 +241,7 @@ fn taken_beside_a_busy_routee(executor: &StepExecutor, settings: ExecutorSetting
   gate.0.open();
   busy.join().unwrap();
   executor.1.store(false, Ordering::SeqCst);
-  executor.run_all();
+  executor.release();
   assert!(messages.len() == 2 || taken.try_recv().is_ok(), "the busy routee takes the message in the end");
   messages
 }

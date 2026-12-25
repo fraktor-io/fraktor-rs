@@ -25,8 +25,6 @@ pub enum SystemGuardianEvent {
   RegisterHook {
     /// Whether the sender is the system's dead-letters reference.
     from_dead_letters: bool,
-    /// Whether the sender is `/system` itself.
-    is_self: bool,
   },
   /// A `StopChild` message requesting `/system` to stop one of its children.
   StopChild,

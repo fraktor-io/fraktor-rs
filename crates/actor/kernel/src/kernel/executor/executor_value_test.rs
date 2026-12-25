@@ -156,7 +156,7 @@ impl SharedTables {
     self.is_local(target) && target.actor_node().is_some_and(|node| node.activity().runs_frame())
   }
 
-  pub(super) fn collect_branch_actors(&self, root: &ActorRef) -> Vec<ActorRef> {
+  pub(super) fn collect_branch_actors(root: &ActorRef) -> Vec<ActorRef> {
     let mut result = Vec::new();
     let mut stack = vec![root.clone()];
     while let Some(current) = stack.pop() {
@@ -173,11 +173,11 @@ impl SharedTables {
   }
 
   fn user_branch_active_count(&self) -> usize {
-    self.collect_branch_actors(self.user_guardian()).len()
+    Self::collect_branch_actors(self.user_guardian()).len()
   }
 
   fn actor_count(&self) -> usize {
-    self.collect_branch_actors(&self.root_guardian).len()
+    Self::collect_branch_actors(&self.root_guardian).len()
   }
 
   fn has_parent_entry(&self, parent: &ActorRef) -> bool {
@@ -282,7 +282,7 @@ fn queued_system_messages(executor: &Executor) -> Vec<(ActorRef, Vec<String>, Ve
   if let Some(mailbox) = executor.root_guardian.mailbox_endpoint() {
     mailboxes.push((executor.root_guardian.clone(), Arc::clone(mailbox)));
   }
-  for actor in executor.collect_branch_actors(&executor.root_guardian) {
+  for actor in SharedTables::collect_branch_actors(&executor.root_guardian) {
     if let Some(mailbox) = actor.mailbox_endpoint() {
       mailboxes.push((actor.clone(), Arc::clone(mailbox)));
     }
@@ -1836,7 +1836,7 @@ impl Executor {
   /// and is not part of the crate's API.
   pub(crate) fn parent_entry_count(&self) -> usize {
     let mut count = usize::from(self.root_children.has_strategy());
-    for actor in self.collect_branch_actors(&self.root_guardian) {
+    for actor in SharedTables::collect_branch_actors(&self.root_guardian) {
       if actor.children_hub().is_some_and(|hub| hub.has_strategy()) {
         count += 1;
       }
@@ -2184,7 +2184,7 @@ fn a_stopped_actor_sends_its_stash_to_dead_letters_with_the_original_senders_in_
   assert_eq!(*delivered.lock().unwrap(), alloc::vec![(first_sender, "a"), (second_sender, "b")]);
   let mailboxes: Vec<_> = [&executor.root_guardian, executor.user_guardian(), &executor.system_guardian]
     .into_iter()
-    .flat_map(|guardian| executor.collect_branch_actors(guardian))
+    .flat_map(SharedTables::collect_branch_actors)
     .filter_map(|actor| actor.mailbox_endpoint().cloned())
     .collect();
   assert!(mailboxes.iter().all(|m| m.with_cell(|c| c.stash().is_empty()).unwrap_or(true)));
@@ -2801,7 +2801,7 @@ mod stage3 {
   /// this is the port's counterpart of Pekko's fatal path.
   #[cfg(feature = "test-support")]
   #[test]
-  fn a_panic_without_a_catcher_reaches_the_caller_and_the_system_terminates() {
+  fn a_panic_without_a_catcher_reaches_the_caller_and_starts_the_end_of_the_system() {
     let mut system = without_catcher("FatalReceive");
     let drops = Arc::new(AtomicUsize::new(0));
     let counted = Arc::clone(&drops);
@@ -2815,10 +2815,9 @@ mod stage3 {
     let unwound = std_panic::catch_unwind(std_panic::AssertUnwindSafe(|| system.run_until_idle()));
 
     assert!(unwound.is_err(), "the panic did not reach the caller");
+    system.run_until_idle();
     assert!(system.is_terminated(), "the panic did not terminate the system");
     assert_eq!(drops.load(Ordering::SeqCst), 1, "terminating did not drop the actor");
-    system.run_until_idle();
-    assert!(entries(&log).is_empty(), "a message was delivered after the panic: {:?}", entries(&log));
     drop(failing);
     drop(other);
     assert!(mailboxes.iter().all(|mailbox| mailbox.upgrade().is_none()), "a mailbox outlived the terminated system");
@@ -2862,12 +2861,13 @@ mod stage3 {
   }
 
   /// With `jvm-exit-on-fatal-error` off, the uncaught handler calls
-  /// `terminate()` (`ActorSystem.scala:894-896`): the system ends, with its
-  /// `post_stop` and termination callbacks, before the panic reaches the
-  /// caller, and no user type is dropped while the panic unwinds.
+  /// `terminate()` (`ActorSystem.scala:894-896`), which only starts the end.
+  /// The panic reaches the caller, and the system then ends in the ordinary
+  /// way, with its `post_stop` and termination callbacks. No user type is
+  /// dropped while the panic unwinds.
   #[cfg(feature = "test-support")]
   #[test]
-  fn a_panic_without_a_catcher_terminates_the_system_before_it_reaches_the_caller() {
+  fn a_system_ends_in_the_ordinary_way_after_a_panic_without_a_catcher() {
     let mut system = without_catcher("FatalReceiveTerminates");
     let counts = Arc::new(EndCounts::default());
     let actor_counts = Arc::clone(&counts);
@@ -2883,14 +2883,16 @@ mod stage3 {
 
     let unwound = std_panic::catch_unwind(std_panic::AssertUnwindSafe(|| system.run_until_idle()));
 
+    assert!(unwound.is_err(), "the panic did not reach the caller");
+    assert_eq!(counts.drops.load(Ordering::SeqCst), 0, "the panic dropped the actor before the system stopped it");
+    system.run_until_idle();
     let ended = (
       future.is_completed(),
       counts.post_stops.load(Ordering::SeqCst),
       counts.drops.load(Ordering::SeqCst),
       counts.callbacks.load(Ordering::SeqCst),
     );
-    assert!(unwound.is_err(), "the panic did not reach the caller");
-    assert_eq!(ended, (true, 1, 1, 1), "(terminated, post_stop, drop, callback) when the panic returned");
+    assert_eq!(ended, (true, 1, 1, 1), "(terminated, post_stop, drop, callback) after the end");
     assert_eq!(
       counts.drops_while_unwinding.load(Ordering::SeqCst),
       0,
@@ -2928,6 +2930,7 @@ mod stage3 {
     let unwound = std_panic::catch_unwind(std_panic::AssertUnwindSafe(|| system.run_until_idle()));
 
     assert!(unwound.is_err());
+    system.run_until_idle();
     assert!(system.is_terminated());
   }
 
@@ -2987,13 +2990,14 @@ mod stage3 {
     let unwound = std_panic::catch_unwind(std_panic::AssertUnwindSafe(|| system.run_until_idle()));
 
     assert!(unwound.is_err(), "the post_stop panic did not reach the caller");
-    assert!(system.is_terminated(), "the post_stop panic did not terminate the system");
     assert!(
       failing.mailbox_endpoint().is_some_and(|endpoint| endpoint.is_closed()),
       "the mailbox stayed open after unwinding out of post_stop"
     );
     assert_eq!(actor_drops.load(Ordering::SeqCst), 1, "unwinding out of post_stop leaked the actor cell");
     assert_eq!(queued_drops.load(Ordering::SeqCst), 1, "unwinding out of post_stop leaked queued messages");
+    system.run_until_idle();
+    assert!(system.is_terminated(), "the post_stop panic did not terminate the system");
     drop(failing);
     assert!(mailbox.upgrade().is_none(), "a mailbox outlived the terminated system");
   }
@@ -8360,7 +8364,7 @@ mod actor_creation_configuration {
         let user = executor.user_guardian();
         let with_sys_msgs = [&executor.root_guardian, executor.user_guardian(), &executor.system_guardian]
           .into_iter()
-          .flat_map(|guardian| executor.collect_branch_actors(guardian))
+          .flat_map(SharedTables::collect_branch_actors)
           .filter(|actor| actor.mailbox_endpoint().is_some_and(|mailbox| mailbox.has_system_messages()))
           .count();
         (
@@ -8753,7 +8757,7 @@ mod actor_creation_configuration {
       system.actor_of_named(router.clone(), "occupied"),
       Err(ActorCreationError::InvalidName(InvalidActorNameException::name_taken("occupied"))),
     );
-    system.terminate();
+    system.terminate_and_run();
     assert_eq!(
       system.actor_of_named(router, "free"),
       Err(ActorCreationError::IllegalState(IllegalStateException::terminating())),
@@ -11186,14 +11190,14 @@ fn terminate_and_run_waits_for_a_pool_without_flooding_it() {
     .expect("register termination callback");
 
   let ended = Arc::new(AtomicBool::new(false));
-  let (worker_pool, worker_ended) = (pool.clone(), Arc::clone(&ended));
-  let worker = std::thread::spawn(move || {
+  let (worker_pool, worker_ended) = (pool, Arc::clone(&ended));
+  let worker = thread::spawn(move || {
     let mut tickets = 0_usize;
     while !worker_ended.load(Ordering::SeqCst) {
       if worker_pool.run_next() {
         tickets += 1;
       } else {
-        std::thread::yield_now();
+        thread::yield_now();
       }
     }
     tickets

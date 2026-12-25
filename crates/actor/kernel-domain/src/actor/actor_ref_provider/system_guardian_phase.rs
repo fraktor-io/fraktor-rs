@@ -49,13 +49,10 @@ impl SystemGuardianPhase {
   pub const fn transition(self, event: SystemGuardianEvent) -> (Self, SystemGuardianAction) {
     match self {
       | Self::Running => match event {
-        | SystemGuardianEvent::RegisterHook { from_dead_letters: true, .. } => {
+        | SystemGuardianEvent::RegisterHook { from_dead_letters: true } => {
           (Self::Running, SystemGuardianAction::Unhandled)
         },
-        | SystemGuardianEvent::RegisterHook { from_dead_letters: false, is_self: true } => {
-          (Self::Running, SystemGuardianAction::Ignore)
-        },
-        | SystemGuardianEvent::RegisterHook { from_dead_letters: false, is_self: false } => {
+        | SystemGuardianEvent::RegisterHook { from_dead_letters: false } => {
           (Self::Running, SystemGuardianAction::RegisterAndWatchHook)
         },
         | SystemGuardianEvent::StopChild => (Self::Running, SystemGuardianAction::StopChild),

@@ -967,15 +967,12 @@ def
     match self with
     |
       actor.actor_ref_provider.system_guardian_event.SystemGuardianEvent.RegisterHook
-      __self_0 __self_1 =>
+      __self_0 =>
       match other with
       |
         actor.actor_ref_provider.system_guardian_event.SystemGuardianEvent.RegisterHook
-        __arg1_0 __arg1_1 =>
-        let b ← core.cmp.impls.PartialEqBool.eq __self_0 __arg1_0
-        if b
-        then core.cmp.impls.PartialEqBool.eq __self_1 __arg1_1
-        else ok false
+        __arg1_0 =>
+        core.cmp.impls.PartialEqBool.eq __self_0 __arg1_0
       |
         actor.actor_ref_provider.system_guardian_event.SystemGuardianEvent.StopChild
         =>
@@ -1006,7 +1003,7 @@ def
       match other with
       |
         actor.actor_ref_provider.system_guardian_event.SystemGuardianEvent.RegisterHook
-        _ _ =>
+        _ =>
         ok true
       |
         actor.actor_ref_provider.system_guardian_event.SystemGuardianEvent.StopChild
@@ -1034,7 +1031,7 @@ def
       match other with
       |
         actor.actor_ref_provider.system_guardian_event.SystemGuardianEvent.RegisterHook
-        _ _ =>
+        _ =>
         ok true
       |
         actor.actor_ref_provider.system_guardian_event.SystemGuardianEvent.StopChild
@@ -1062,7 +1059,7 @@ def
       match other with
       |
         actor.actor_ref_provider.system_guardian_event.SystemGuardianEvent.RegisterHook
-        _ _ =>
+        _ =>
         ok true
       |
         actor.actor_ref_provider.system_guardian_event.SystemGuardianEvent.StopChild
@@ -1218,7 +1215,7 @@ impl_def
 }
 
 /-- [fraktor_actor_kernel_domain::actor::actor_ref_provider::system_guardian_phase::{fraktor_actor_kernel_domain::actor::actor_ref_provider::system_guardian_phase::SystemGuardianPhase}::transition]:
-    Source: 'crates/actor/kernel-domain/src/actor/actor_ref_provider/system_guardian_phase.rs', lines 49:2-93:3
+    Source: 'crates/actor/kernel-domain/src/actor/actor_ref_provider/system_guardian_phase.rs', lines 49:2-92:3
     Visibility: public -/
 def
   actor.actor_ref_provider.system_guardian_phase.SystemGuardianPhase.transition
@@ -1234,22 +1231,16 @@ def
     match event with
     |
       actor.actor_ref_provider.system_guardian_event.SystemGuardianEvent.RegisterHook
-      b b1 =>
+      b =>
       if b
       then
         ok
           (actor.actor_ref_provider.system_guardian_phase.SystemGuardianPhase.Running,
           actor.actor_ref_provider.system_guardian_action.SystemGuardianAction.Unhandled)
       else
-        if b1
-        then
-          ok
-            (actor.actor_ref_provider.system_guardian_phase.SystemGuardianPhase.Running,
-            actor.actor_ref_provider.system_guardian_action.SystemGuardianAction.Ignore)
-        else
-          ok
-            (actor.actor_ref_provider.system_guardian_phase.SystemGuardianPhase.Running,
-            actor.actor_ref_provider.system_guardian_action.SystemGuardianAction.RegisterAndWatchHook)
+        ok
+          (actor.actor_ref_provider.system_guardian_phase.SystemGuardianPhase.Running,
+          actor.actor_ref_provider.system_guardian_action.SystemGuardianAction.RegisterAndWatchHook)
     |
       actor.actor_ref_provider.system_guardian_event.SystemGuardianEvent.StopChild
       =>
@@ -1291,7 +1282,7 @@ def
     match event with
     |
       actor.actor_ref_provider.system_guardian_event.SystemGuardianEvent.RegisterHook
-      _ _ =>
+      _ =>
       ok
         (actor.actor_ref_provider.system_guardian_phase.SystemGuardianPhase.Terminating,
         actor.actor_ref_provider.system_guardian_action.SystemGuardianAction.Unhandled)
@@ -1341,7 +1332,7 @@ def
     match event with
     |
       actor.actor_ref_provider.system_guardian_event.SystemGuardianEvent.RegisterHook
-      _ _ =>
+      _ =>
       ok
         (actor.actor_ref_provider.system_guardian_phase.SystemGuardianPhase.Stopped,
         actor.actor_ref_provider.system_guardian_action.SystemGuardianAction.Unhandled)

@@ -67,13 +67,7 @@ impl Actor for SystemGuardian {
     let sender = context.sender();
     let self_ref = context.self_ref();
     let (event, removed_target) = if message.is::<RegisterTerminationHook>() {
-      (
-        SystemGuardianEvent::RegisterHook {
-          from_dead_letters: sender.is_dead_letters(),
-          is_self: sender == self_ref || sender.is_detached(),
-        },
-        None,
-      )
+      (SystemGuardianEvent::RegisterHook { from_dead_letters: sender.is_dead_letters() }, None)
     } else if message.is::<StopChild>() {
       (SystemGuardianEvent::StopChild, None)
     } else if let Some(terminated) = message.downcast_ref::<Terminated>() {
@@ -109,9 +103,6 @@ impl Actor for SystemGuardian {
       | SystemGuardianAction::RemoveHook => {
         if let Some(target) = removed_target {
           self.termination_hooks.retain(|hook| hook != &target);
-          if message.is::<TerminationHookDone>() {
-            context.unwatch(&target);
-          }
         }
       },
       | SystemGuardianAction::NotifyHooks => {
@@ -120,11 +111,6 @@ impl Actor for SystemGuardian {
         }
       },
       | SystemGuardianAction::StopLoggersAndSelf => {
-        if let Some(target) = removed_target {
-          if message.is::<TerminationHookDone>() {
-            context.unwatch(&target);
-          }
-        }
         self.termination_hooks.clear();
         Self::stop_default_loggers(context);
         context.stop(&self_ref);
@@ -133,15 +119,6 @@ impl Actor for SystemGuardian {
         context.unhandled(message);
       },
       | SystemGuardianAction::Ignore => {},
-    }
-    Ok(())
-  }
-
-  fn post_stop_with_context(&mut self, context: &mut ActorContext<'_>) -> Result<(), ActorError> {
-    self.termination_hooks.clear();
-    if self.phase != SystemGuardianPhase::Stopped {
-      self.phase = SystemGuardianPhase::Stopped;
-      Self::stop_default_loggers(context);
     }
     Ok(())
   }
