@@ -51,7 +51,6 @@ use crate::kernel::{
     pool::PoolAttachment,
     RunLimits, SystemMessage,
   },
-  execution_host,
   executor::children::ActorNode,
   message::Envelope,
   sync::{
@@ -368,97 +367,6 @@ impl<C: MailboxCell> Mailbox<C> {
   /// has a failure catcher.
   pub(crate) fn failure_catcher(&self) -> Option<&dyn FailureCatcher> {
     self.failure_catcher.as_deref()
-  }
-
-  /// Runs the refused route on this (the sender's) thread. The route is
-  /// called through the reference the mailbox holds, so a routing clones
-  /// no handle and walks no way back.
-  pub(crate) fn route_refused(&self, envelope: Envelope) {
-    (self.refused_route)(envelope);
-  }
-
-  /// Routes every refused envelope in `refused`, attaching `recipient` to each
-  /// that does not name its own ([`addressed`](Self::addressed)).
-  ///
-  /// When `refused` carries [`Refused::Late`] envelopes drained from a
-  /// non-closing queue after `close()` completed and a `late_drain_route` is
-  /// installed (for [`LoggerQueue`](super::message_queue::LoggerQueue)), those
-  /// envelopes are flushed through the logger fallback instead of dead letters
-  /// (`LoggerMailbox.scala:52-74`, #2885).
-  pub(crate) fn route_refused_all(&self, refused: Refused, recipient: &ActorRef) {
-    match refused {
-      | Refused::Late(envelopes) => {
-        if let Some(flush) = &self.late_drain_route {
-          if !envelopes.is_empty() {
-            flush(envelopes);
-          }
-        } else {
-          for envelope in envelopes {
-            self.route_refused(envelope.or_recipient(recipient));
-          }
-        }
-      },
-      | other => other.for_each(|envelope| self.route_refused(envelope.or_recipient(recipient))),
-    }
-  }
-
-  /// Returns `envelope` as the queue takes it when it is sent to `recipient`,
-  /// the actor of this mailbox.
-  ///
-  /// The mailbox is the recipient of what is on its own queue. The queue of a
-  /// balancing team holds messages for every member, and a sender to one of
-  /// them may take the late message of another to dead letters, so there the
-  /// envelope names its recipient. A non-closing custom queue also keeps the
-  /// recipient so unwind cleanup inside [`offer`](Self::offer) can route late
-  /// envelopes to dead letters without losing their recipient.
-  pub(crate) fn addressed(&self, envelope: Envelope, recipient: &ActorRef) -> Envelope {
-    if self.has_team() || !self.queue.closes_on_drain() {
-      envelope.or_recipient(recipient)
-    } else {
-      envelope
-    }
-  }
-
-  /// Drains any envelopes left on a non-closing queue after its last drain and
-  /// routes them through the late-drain handler or refused route, ignoring any
-  /// secondary panic during unwind cleanup.
-  pub(super) fn route_late_unwound(&self) {
-    execution_host::ignore_unwind(|| {
-      let envelopes = self.take_late();
-      if envelopes.is_empty() {
-        return;
-      }
-      if let Some(flush) = &self.late_drain_route {
-        flush(envelopes);
-      } else {
-        for envelope in envelopes {
-          self.route_refused(envelope);
-        }
-      }
-    });
-  }
-
-  /// Runs `body`, which calls the queue for `recipient`, the actor of this
-  /// mailbox. When the queue unwinds, what is [late](Self::refuse_late) goes
-  /// to dead letters before the panic goes on.
-  pub(crate) fn refuse_late_on_unwind<R>(&self, recipient: &ActorRef, body: impl FnOnce() -> R) -> R {
-    execution_host::settle_unwind(body, || self.refuse_late(recipient))
-  }
-
-  /// Takes what lies on the queue after its last drain to dead letters, for a
-  /// sender whose call into the queue unwound: the queue may hold its envelope
-  /// all the same, and no later sender gets that far. Before the last drain
-  /// this does nothing. A second panic of the queue is ignored.
-  pub(crate) fn refuse_late(&self, recipient: &ActorRef) {
-    execution_host::ignore_unwind(|| self.route_refused_all(Refused::Late(self.take_late()), recipient));
-  }
-
-  /// Runs the refused system-message route on this (the sender's) thread when
-  /// the mailbox is closed.
-  pub(crate) fn route_refused_system(&self, message: SystemMessage, recipient: ActorRef) {
-    if let Some(route) = &self.refused_system_route {
-      route(message, recipient);
-    }
   }
 
   /// Puts a normal message on the queue and, when this send wins the

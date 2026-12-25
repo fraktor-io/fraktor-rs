@@ -3550,29 +3550,45 @@ impl SharedTables {
     }
     drop(cleanup);
 
-    // Mirrors `ActorCell.systemInvoke` catching an exception thrown out of
-    // `finishTerminate` (`ActorCell.scala:542-544`, `FaultHandling.scala:263-266`)
-    // and forwarding `Failed` to `parent` (`FaultHandling.scala:215-234`).
-    // For `/user` and `/system`, `/` has already removed the child and logs the
-    // dropped `Failed` at debug level (`FaultHandling.scala:323`). For `/`,
-    // `BubbleWalker` has already processed `DeathWatchNotification(/)` and
-    // transitioned out of `Walking`, so it ignores `Failed(/)` without failing
-    // system termination (`ActorRefProvider.scala:483-493`, #2860).
-    if let Some(RunOutcome::Failed { message, cause_type, payload }) = deferred_failure {
-      let failure = Failure {
-        child: target,
-        kind: FailureKind::MessageHandling,
-        cause_name: cause_type,
-        message,
-        cause_type,
-        cause_payload: payload.map(ErrorCause::from_payload),
-        original_actor: None,
-        initialization_path: None,
-        restart_cause: None,
-        escalation: false,
-      };
-      self.handle_invoke_failure(cell, mailbox, failure, &[]);
+    if let Some(failure) = deferred_failure {
+      self.fail_finish_terminate(cell, mailbox, target, failure);
     }
+  }
+
+  /// Hands what a step of [`finish_terminate`](Self::finish_terminate) threw to
+  /// `handle_invoke_failure`.
+  ///
+  /// Mirrors `ActorCell.systemInvoke` catching an exception thrown out of
+  /// `finishTerminate` (`ActorCell.scala:542-544`, `FaultHandling.scala:263-266`)
+  /// and forwarding `Failed` to `parent` (`FaultHandling.scala:215-234`).
+  /// For `/user` and `/system`, `/` has already removed the child and logs the
+  /// dropped `Failed` at debug level (`FaultHandling.scala:323`). For `/`,
+  /// `BubbleWalker` has already processed `DeathWatchNotification(/)` and
+  /// transitioned out of `Walking`, so it ignores `Failed(/)` without failing
+  /// system termination (`ActorRefProvider.scala:483-493`, #2860).
+  fn fail_finish_terminate(
+    &self,
+    cell: &mut ActorCell,
+    mailbox: &Mailbox<ActorCell>,
+    child: ActorRef,
+    outcome: RunOutcome,
+  ) {
+    let RunOutcome::Failed { message, cause_type, payload } = outcome else {
+      return;
+    };
+    let failure = Failure {
+      child,
+      kind: FailureKind::MessageHandling,
+      cause_name: cause_type,
+      message,
+      cause_type,
+      cause_payload: payload.map(ErrorCause::from_payload),
+      original_actor: None,
+      initialization_path: None,
+      restart_cause: None,
+      escalation: false,
+    };
+    self.handle_invoke_failure(cell, mailbox, failure, &[]);
   }
 
   /// Closes the mailbox if it is still open (for example when unwinding out of
