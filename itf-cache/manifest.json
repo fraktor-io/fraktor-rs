@@ -22085,6 +22085,128 @@
       "qnt_closure_hash": "cdf1c4aa2ecead987611fbfc893e3d4db9d4fbd8aa934eb18ac87396e6d38c59",
       "itf_json_hash": "bf3ecfd734284100d8d19c0c167140b315bcdf193a4677adcfcdba131b84a371"
     },
+    "recovery_permitter_contract/commandWaitsForTheRecoveryTest": {
+      "spec": "crates/persistence/kernel/specs/interface/recovery_permitter_contract.qnt",
+      "trace": "itf-cache/traces/recovery_permitter_contract/commandWaitsForTheRecoveryTest.itf.json",
+      "kind": "test",
+      "test": "commandWaitsForTheRecoveryTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "ea6b8e3187f4ca758c217c645ae1f49e29f953efd23824369049fc6591c46c84",
+      "itf_json_hash": "643e98e2d60d2d6c6091285e3725cc262a990119a6ee518e4165c5388177f5fa"
+    },
+    "recovery_permitter_contract/mutant/BugGrantsTheLastWaiter": {
+      "spec": "crates/persistence/kernel/specs/interface/recovery_permitter_contract.qnt",
+      "trace": "itf-cache/traces/recovery_permitter_contract/mutant/BugGrantsTheLastWaiter.itf.json",
+      "kind": "test",
+      "test": "waitersFollowInOrderTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "ea6b8e3187f4ca758c217c645ae1f49e29f953efd23824369049fc6591c46c84",
+      "itf_json_hash": "e8637aa600174dccf58fa32639df844f37473d71097e43476141ef9c1c2e76fa"
+    },
+    "recovery_permitter_contract/mutant/BugKeepsTheStoppedWaiter": {
+      "spec": "crates/persistence/kernel/specs/interface/recovery_permitter_contract.qnt",
+      "trace": "itf-cache/traces/recovery_permitter_contract/mutant/BugKeepsTheStoppedWaiter.itf.json",
+      "kind": "test",
+      "test": "stoppedWaiterTakesNoPermitTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "ea6b8e3187f4ca758c217c645ae1f49e29f953efd23824369049fc6591c46c84",
+      "itf_json_hash": "5aacdfb8053f78023c22f8d68f16c7f9c2e54734f56c2c299a928a411e9d6f09"
+    },
+    "recovery_permitter_contract/mutant/BugOneRecoveryTooMany": {
+      "spec": "crates/persistence/kernel/specs/interface/recovery_permitter_contract.qnt",
+      "trace": "itf-cache/traces/recovery_permitter_contract/mutant/BugOneRecoveryTooMany.itf.json",
+      "kind": "test",
+      "test": "waitersFollowInOrderTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "ea6b8e3187f4ca758c217c645ae1f49e29f953efd23824369049fc6591c46c84",
+      "itf_json_hash": "9379c9d7e9f7901e960ede51a2f662958b5ef44fd8dfb2989c3b360b88fde0b0"
+    },
+    "recovery_permitter_contract/mutant/BugReturnsThePermitTwice": {
+      "spec": "crates/persistence/kernel/specs/interface/recovery_permitter_contract.qnt",
+      "trace": "itf-cache/traces/recovery_permitter_contract/mutant/BugReturnsThePermitTwice.itf.json",
+      "kind": "test",
+      "test": "permitReturnsOnlyOnceTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "ea6b8e3187f4ca758c217c645ae1f49e29f953efd23824369049fc6591c46c84",
+      "itf_json_hash": "b68ab51a793821c5161b813837899d5e8377884e1119276a7f55d0cfc8c8d773"
+    },
+    "recovery_permitter_contract/mutant/BugStoppedHolderKeepsThePermit": {
+      "spec": "crates/persistence/kernel/specs/interface/recovery_permitter_contract.qnt",
+      "trace": "itf-cache/traces/recovery_permitter_contract/mutant/BugStoppedHolderKeepsThePermit.itf.json",
+      "kind": "test",
+      "test": "stoppedHolderReturnsItsPermitTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "ea6b8e3187f4ca758c217c645ae1f49e29f953efd23824369049fc6591c46c84",
+      "itf_json_hash": "0b716ef97bc29f377201e6f36abb76d76715f902b0090e1b485d18cb05e56237"
+    },
+    "recovery_permitter_contract/permitReturnsOnlyOnceTest": {
+      "spec": "crates/persistence/kernel/specs/interface/recovery_permitter_contract.qnt",
+      "trace": "itf-cache/traces/recovery_permitter_contract/permitReturnsOnlyOnceTest.itf.json",
+      "kind": "test",
+      "test": "permitReturnsOnlyOnceTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "ea6b8e3187f4ca758c217c645ae1f49e29f953efd23824369049fc6591c46c84",
+      "itf_json_hash": "98a0d97753fc839a616c2a16206e71d19892de269bf69081f9af602b782b32bb"
+    },
+    "recovery_permitter_contract/restartFromRecoveryCompletedGoesBehindTheWaitersTest": {
+      "spec": "crates/persistence/kernel/specs/interface/recovery_permitter_contract.qnt",
+      "trace": "itf-cache/traces/recovery_permitter_contract/restartFromRecoveryCompletedGoesBehindTheWaitersTest.itf.json",
+      "kind": "test",
+      "test": "restartFromRecoveryCompletedGoesBehindTheWaitersTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "ea6b8e3187f4ca758c217c645ae1f49e29f953efd23824369049fc6591c46c84",
+      "itf_json_hash": "101dc7d4a3fc94d99aefba7dc1916b900725951dacb55b56cc07fe75a5042274"
+    },
+    "recovery_permitter_contract/step": {
+      "spec": "crates/persistence/kernel/specs/interface/recovery_permitter_contract.qnt",
+      "trace": "itf-cache/traces/recovery_permitter_contract/step.itf.json",
+      "kind": "run",
+      "step": "step",
+      "seed": "0x739",
+      "max_samples": 20,
+      "max_steps": 15,
+      "mbt": true,
+      "qnt_closure_hash": "ea6b8e3187f4ca758c217c645ae1f49e29f953efd23824369049fc6591c46c84",
+      "itf_json_hash": "ab83d422cead7e4fe9bad247786d37d76624e66a9dddecafbd89f6db8a406572"
+    },
+    "recovery_permitter_contract/stoppedHolderReturnsItsPermitTest": {
+      "spec": "crates/persistence/kernel/specs/interface/recovery_permitter_contract.qnt",
+      "trace": "itf-cache/traces/recovery_permitter_contract/stoppedHolderReturnsItsPermitTest.itf.json",
+      "kind": "test",
+      "test": "stoppedHolderReturnsItsPermitTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "ea6b8e3187f4ca758c217c645ae1f49e29f953efd23824369049fc6591c46c84",
+      "itf_json_hash": "78ad57bd8195ef58120febbba62eab8081a68d4ff248b8e96fea1366b4b0e6e1"
+    },
+    "recovery_permitter_contract/stoppedWaiterTakesNoPermitTest": {
+      "spec": "crates/persistence/kernel/specs/interface/recovery_permitter_contract.qnt",
+      "trace": "itf-cache/traces/recovery_permitter_contract/stoppedWaiterTakesNoPermitTest.itf.json",
+      "kind": "test",
+      "test": "stoppedWaiterTakesNoPermitTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "ea6b8e3187f4ca758c217c645ae1f49e29f953efd23824369049fc6591c46c84",
+      "itf_json_hash": "699b6199ffdfd39cc63a747adb07a94ce08eeeb5b844af905310be1207ae3c0f"
+    },
+    "recovery_permitter_contract/waitersFollowInOrderTest": {
+      "spec": "crates/persistence/kernel/specs/interface/recovery_permitter_contract.qnt",
+      "trace": "itf-cache/traces/recovery_permitter_contract/waitersFollowInOrderTest.itf.json",
+      "kind": "test",
+      "test": "waitersFollowInOrderTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "ea6b8e3187f4ca758c217c645ae1f49e29f953efd23824369049fc6591c46c84",
+      "itf_json_hash": "809d12f71aeea3f8e0958185229fa4e1f4a1a121b77ac10a9a57c0b00ee1073e"
+    },
     "reentrant_lock_impl/init": {
       "spec": "crates/actor/kernel/specs/impl/reentrant_lock_impl.qnt",
       "trace": "itf-cache/traces/reentrant_lock_impl/init.itf.json",

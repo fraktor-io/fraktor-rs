@@ -1,0 +1,9 @@
+{
+  "spec": "crates/persistence/kernel/specs/interface/recovery_permitter_contract.qnt",
+  "main": "recovery_permitter_contract",
+  "invariant": "invariant",
+  "max_steps": 5,
+  "timeout_sec": 180,
+  "full_max_steps": 6,
+  "full_timeout_sec": 600
+}
