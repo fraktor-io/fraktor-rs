@@ -79,9 +79,14 @@ use crate::kernel::sync::Arc;
 use crate::kernel::actor::supervision::ActorError;
 use crate::kernel::actor::supervision::FailureCause;
 use crate::kernel::actor::Actor;
+use alloc::format;
+
+#[cfg(test)]
+#[path = "routing_test.rs"]
+mod tests;
+
 /// Mode of a [`RouterHeadActor`]: pool routers own child routees and handle
 /// `AdjustPoolSize`; group routers reference external routees by selection.
-use alloc::format;
 enum RouterHeadMode {
   Pool { routee_props: Box<Props>, strategy: SupervisorStrategy },
   Group,
@@ -119,7 +124,7 @@ impl PoolRoutees {
   /// it closes (#256).
   pub(super) fn abandon(self) {
     for routee in self.routees {
-      drop(routee.mailbox.1.close());
+      routee.abandon();
     }
   }
 }
@@ -165,6 +170,14 @@ struct PreparedRoutee {
   path: ActorPath,
   props: Props,
   mailbox: BuiltMailbox,
+}
+
+impl PreparedRoutee {
+  /// Closes a prepared routee's mailbox before it enters the actor table,
+  /// releasing any dedicated executor such as a pinned dispatcher (#256, #2883).
+  fn abandon(self) {
+    drop(self.mailbox.1.close());
+  }
 }
 
 /// How long a removed child routee keeps receiving before its [`PoisonPill`].
@@ -751,7 +764,7 @@ impl SharedTables {
           // A mailbox that never reached the table lets its own executor go
           // here, as a pinned routee's does when it closes (#256).
           for routee in prepared {
-            drop(routee.mailbox.1.close());
+            routee.abandon();
           }
           return Err(error);
         },
@@ -799,21 +812,34 @@ impl SharedTables {
   /// its endpoint holds what is sent to the pool.
   fn start_held_pool_routees(&self, head: &ActorRef, pool: PoolRoutees) -> Result<(), ConfigurationException> {
     let mut initial_routees = Vec::with_capacity(pool.routees.len());
-    for PreparedRoutee { path, props, mailbox } in pool.routees {
+    let mut pending = pool.routees.into_iter();
+    while let Some(PreparedRoutee { path, props, mailbox }) = pending.next() {
       let routee_ref = ActorRef::for_mailbox(self.spawn_actor_id(&path), path.clone(), Arc::clone(&mailbox.1));
-      let installed = self.reserve_child(head, path).and_then(|name| {
-        let routee = NewActor::new(name, routee_ref, ActorRefKind::Child, props, mailbox);
-        let strategy = SupervisorStrategy::default_strategy();
-        self.install_actor(routee, Some(head.clone()), strategy, SpawnOrigin::Inherited, false)
-      });
+      let installed = match self.reserve_child(head, path) {
+        | Ok(name) => {
+          let routee = NewActor::new(name, routee_ref, ActorRefKind::Child, props, mailbox);
+          let strategy = SupervisorStrategy::default_strategy();
+          self.install_actor(routee, Some(head.clone()), strategy, SpawnOrigin::Inherited, false)
+        },
+        | Err(error) => {
+          drop(mailbox.1.close());
+          Err(error)
+        },
+      };
       let routee_ref = match installed {
         | Ok(routee_ref) => routee_ref,
         | Err(ActorCreationError::RejectedExecution(rejected)) => {
+          for routee in pending {
+            routee.abandon();
+          }
           pool.endpoint.set_routees(initial_routees);
           self.abandon_initial_routees(head, &pool.endpoint);
           return Err(Self::refuse_queue(pool.problem, Box::new(rejected)));
         },
         | Err(_) => {
+          for routee in pending {
+            routee.abandon();
+          }
           pool.endpoint.set_routees(initial_routees);
           return Ok(());
         },
