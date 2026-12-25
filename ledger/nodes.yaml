@@ -34092,9 +34092,6 @@ nodes:
     - test: graph_dsl_diamond_splits_async_branch_and_nested_fragments_keep_distinct_islands
       kind: auxiliary
       reason: "Auxiliary GraphDsl diamond and nested async-fragment island-splitting test added in #114; not an upstream FusingSpec.scala case."
-    - test: hosted_asynchronous_boundary_preserves_elements_at_low_sync_processing_limits
-      kind: auxiliary
-      reason: "Regression test for boundary events that arrive while a Resume is pending (#2788); not an upstream FusingSpec.scala case."
   goal: null
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphBackedFlowSpec.scala
   name: stream-tests:GraphBackedFlowSpec

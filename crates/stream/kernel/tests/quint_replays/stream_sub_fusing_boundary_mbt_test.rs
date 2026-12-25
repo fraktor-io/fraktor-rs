@@ -18,10 +18,7 @@
 //! `ActorGraphInterpreter` actors (#2788). Every value comes from what the stages of a real stream
 //! saw, or from what the actor reports after a turn.
 
-use std::sync::{
-  atomic::{AtomicUsize, Ordering},
-  Arc,
-};
+use std::sync::{Arc, Mutex};
 
 use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
@@ -51,10 +48,15 @@ const WIDE_LIMIT: u32 = 1000;
 const SOURCE: &str = "stream-test.source-dispatcher";
 const SINK: &str = "stream-test.sink-dispatcher";
 
+/// The ids of the shells, in the order in which they started.
+type Starts = Arc<Mutex<Vec<usize>>>;
+
 const RUNS: &[(&str, usize)] = &[
   ("turnBudgetTest", 4),
   ("callInsideTurnTest", 2),
   ("nestedShellTest", 2),
+  ("endedRootTest", 2),
+  ("startOrderTest", 2),
   ("boundaryBatchesTest", 7),
   ("cancelledBoundaryTest", 5),
   ("lowLimitTest", 2),
@@ -74,6 +76,20 @@ const MUTANTS: &[Mutant<'_>] = &[
     edits: &[("insideTurns' = 1,", "insideTurns' = 2,")],
     violates: ("insideNeedsNoTurn", "callInsideTurn"),
     diverges: "callInsideTurnTest step 1 CallInsideTurn.insideTurns: expected 2, got 1",
+  },
+  Mutant {
+    name: "StoppedHostStartsNestedShellMutant",
+    run: "endedRootTest",
+    edits: &[("val startedInPostStop = 1", "val startedInPostStop = 2")],
+    violates: ("endedRootStartsNoMore", "endRootAtStart"),
+    diverges: "endedRootTest step 1 EndRootAtStart.endedRootStarted: expected 3, got 2",
+  },
+  Mutant {
+    name: "OldestShellStartsFirstMutant",
+    run: "startOrderTest",
+    edits: &[("val newShells = [2].concat(afterFirst)", "val newShells = afterFirst.concat([2])")],
+    violates: ("newestShellStartsFirst", "fuseTwo"),
+    diverges: "startOrderTest step 1 FuseTwo.startOrder: expected [1,2], got [2,1]",
   },
   Mutant {
     name: "FlushSendsOneElementMutant",
@@ -108,6 +124,8 @@ struct IslandState {
   pending_b: usize,
   inside_turns: usize,
   nested_started: usize,
+  ended_root_started: usize,
+  start_order: Vec<usize>,
   sent: u32,
   delivered: usize,
   boundary_cancelled: bool,
@@ -173,31 +191,53 @@ impl HostedBoundary {
   }
 }
 
-/// Hosts a root that fuses a shell which fuses another one and ends, and counts their starts.
-fn start_nested_shells() -> usize {
+/// Hosts a root that fuses `fused` and then goes on or ends. Returns whether the island stopped.
+fn run_root(started: &Starts, fused: Vec<GraphInterpreter>, goes_on: bool) -> bool {
   let mut system = ActorSystem::new("NestedShells", Arc::new(ChannelBoundary::new()));
   let supervisor = StreamSupervisor::start(&system).expect("supervisor");
   let materializer = StreamMaterializer::defaults().with_supervisor(&supervisor);
-  let started = Arc::new(AtomicUsize::new(0));
-  let shells = fusing_shell(2, &started);
-  materializer.materialize_interpreter(shells, None).expect("materialize");
+  let island = materializer.materialize_interpreter(shell(0, started, fused, goes_on), None).expect("materialize");
   system.run_until_idle();
-  started.load(Ordering::SeqCst)
+  island.is_terminated()
 }
 
-fn fusing_shell(nested: usize, started: &Arc<AtomicUsize>) -> GraphInterpreter {
+/// A shell of one stage that records its `id` when it starts, fuses `fused`, and goes on or ends.
+fn shell(id: usize, started: &Starts, fused: Vec<GraphInterpreter>, goes_on: bool) -> GraphInterpreter {
   let mut stage = StageLogic::new(vec![], vec![]);
   let started = Arc::clone(started);
   stage.set_pre_start(move |cx| {
-    started.fetch_add(1, Ordering::SeqCst);
-    if nested > 0 {
+    started.lock().unwrap().push(id);
+    for interpreter in fused {
       let host = cx.sub_fusing_materializer().expect("a hosted stage has a sub-fusing materializer");
-      host.materialize_interpreter(fusing_shell(nested - 1, &started), None)?;
+      host.materialize_interpreter(interpreter, None)?;
     }
-    cx.complete_stage();
+    if goes_on {
+      cx.set_keep_going(true);
+    } else {
+      cx.complete_stage();
+    }
     Ok(())
   });
   GraphInterpreter::new(vec![stage], vec![])
+}
+
+/// Counts the starts of a root, the shell it fuses, and the shell which that one fuses and ends.
+fn start_nested_shells(root_goes_on: bool) -> usize {
+  let started = Starts::default();
+  let nested = shell(1, &started, vec![shell(2, &started, vec![], false)], false);
+  let stopped = run_root(&started, vec![nested], root_goes_on);
+  assert_eq!(stopped, !root_goes_on, "the island stops exactly when its root ended at the start");
+  let count = started.lock().unwrap().len();
+  count
+}
+
+/// The order in which the shells 1 and 2, registered in this order by a running root, started.
+fn start_two_shells() -> Vec<usize> {
+  let started = Starts::default();
+  let fused = vec![shell(1, &started, vec![], false), shell(2, &started, vec![], false)];
+  assert!(!run_root(&started, fused, true), "the root keeps the island alive");
+  let order = started.lock().unwrap()[1..].to_vec();
+  order
 }
 
 struct Harness {
@@ -242,7 +282,9 @@ impl Harness {
           self.seen.inside_turns += 1;
         }
       },
-      | "FuseNested" => self.seen.nested_started = start_nested_shells(),
+      | "FuseNested" => self.seen.nested_started = start_nested_shells(true),
+      | "EndRootAtStart" => self.seen.ended_root_started = start_nested_shells(false),
+      | "FuseTwo" => self.seen.start_order = start_two_shells(),
       | "EmitOne" => self.wide.emit(1),
       | "EmitThree" => self.wide.emit(3),
       | "Receive" => assert!(self.wide.sink.step(), "a batch waits in the sink's mailbox"),
@@ -284,7 +326,7 @@ impl ReplayDriver for IslandDriver {
   type State = IslandState;
 
   fn config() -> ReplayConfig {
-    ReplayConfig { state: &[], nondet: &[] }
+    ReplayConfig { state: &[], nondet: &["lastAction"] }
   }
 
   fn step(&mut self, step: &dyn StepView) -> QuintResult {
@@ -321,18 +363,26 @@ impl Driver for IslandDriver {
 fn hosted_islands_end_each_run_as_the_contract_says() {
   let mut harness = Harness::new();
   let zero = IslandState::default();
-  let offered =
-    IslandState { first_batch: 16, ran_this_turn: 24, resume_pending: true, pending_a: 4, pending_b: 12, ..zero };
+  let offered = IslandState {
+    first_batch: 16,
+    ran_this_turn: 24,
+    resume_pending: true,
+    pending_a: 4,
+    pending_b: 12,
+    ..zero.clone()
+  };
   assert_eq!(harness.apply("OfferWork"), offered);
-  assert_eq!(harness.apply("HandleResume"), IslandState { first_batch: 4, ran_this_turn: 16, ..zero });
-  let inside = IslandState { first_batch: 2, ran_this_turn: 2, inside_turns: 1, ..zero };
+  assert_eq!(harness.apply("HandleResume"), IslandState { first_batch: 4, ran_this_turn: 16, ..zero.clone() });
+  let inside = IslandState { first_batch: 2, ran_this_turn: 2, inside_turns: 1, ..zero.clone() };
   assert_eq!(harness.apply("CallInsideTurn"), inside);
   harness.shells.send(0, WORK, false);
   harness.shells.stop();
   assert_eq!(harness.shells.pending(0), 0, "a stopped island drops its callbacks");
 
   assert_eq!(harness.apply("Init"), zero);
-  assert_eq!(harness.apply("FuseNested"), IslandState { nested_started: 3, ..zero });
+  assert_eq!(harness.apply("FuseNested").nested_started, 3);
+  assert_eq!(harness.apply("EndRootAtStart").ended_root_started, 2, "postStop starts one shell and no more");
+  assert_eq!(harness.apply("FuseTwo").start_order, [2, 1], "the newest shell starts first");
   let crossed = |harness: &mut Harness, action: &str| {
     let state = harness.apply(action);
     (state.sent, state.delivered)

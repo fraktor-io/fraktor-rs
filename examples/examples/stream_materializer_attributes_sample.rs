@@ -153,18 +153,16 @@ fn show_fusing_and_async_boundary(out: &mut dyn Write) -> io::Result<()> {
 
   let shell = GraphInterpreterShell::new(1, "fused-island");
   let mut actor = ActorGraphInterpreter::new("stream-dispatcher", 2, shell);
-  actor.enqueue_short_circuit(10);
-  actor.enqueue_short_circuit(20);
-  actor.enqueue_short_circuit(30);
-  let before_resume = (actor.current_limit(), actor.short_circuit_len(), actor.is_resume_pending());
+  actor.register_shell(GraphInterpreterShell::new(2, "sub-fused-island"));
+  let registered = (actor.active_shell_count(), actor.new_shell_count(), actor.short_circuit_len());
 
-  actor.handle_resume();
-  let after_resume = (actor.current_limit(), actor.short_circuit_len(), actor.is_resume_pending());
-  let completed = actor.complete_shell(1);
+  let started = actor.finish_shell_registration();
+  let hosted = (actor.active_shell_count(), actor.new_shell_count());
+  let completed = actor.complete_shell(1) && actor.complete_shell(2);
 
   writeln!(
     out,
-    "island-actor: before_resume={before_resume:?} after_resume={after_resume:?} completed={completed} stopped={}",
+    "island-actor: registered={registered:?} started={started} hosted={hosted:?} completed={completed} stopped={}",
     actor.is_stopped()
   )
 }

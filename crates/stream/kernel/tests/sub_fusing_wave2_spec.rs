@@ -22,19 +22,20 @@ extern crate fraktor_actor;
 
 use std::sync::{
   atomic::{AtomicBool, AtomicUsize, Ordering},
-  mpsc, Arc,
+  mpsc, Arc, Mutex,
 };
 
 use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
 use fraktor_stream_kernel::kernel::{
-  attributes::{Attributes, DispatcherAttribute},
+  attributes::{Attributes, DispatcherAttribute, SyncProcessingLimitAttribute},
   error::StreamError,
   fusing::GraphInterpreterShell,
   graph_ops::{GraphDsl, GraphFragment, GraphStage},
   interpreter::GraphInterpreter,
   materializer::StreamMaterializer,
-  stage::{CreateContext, StageLogic},
+  shape::{Inlet, InletId, Outlet, OutletId},
+  stage::{CreateContext, InHandler, OutHandler, StageContext, StageLogic},
   stage_actor::StreamSupervisor,
   traversal::NotUsed,
 };
@@ -121,7 +122,7 @@ fn nested_sub_fused_shell_runs_when_its_registering_shell_ends_first() {
     });
     let fused = GraphInterpreter::new(vec![child], vec![]);
     cx.sub_fusing_materializer().expect("host").materialize_interpreter(fused, None)?;
-    cx.complete_stage();
+    cx.set_keep_going(true);
     Ok(())
   });
 
@@ -130,7 +131,42 @@ fn nested_sub_fused_shell_runs_when_its_registering_shell_ends_first() {
     .expect("materialize parent");
   system.run_until_idle();
   assert!(ran.load(Ordering::SeqCst), "the grandchild shell must run");
-  assert!(actor.is_terminated(), "the host stops once its last shell ended");
+  assert!(!actor.is_terminated(), "the root keeps the host alive");
+}
+
+#[test]
+fn shell_registered_while_the_root_stops_starts_in_post_stop() {
+  let mut system = ActorSystem::new("FusedInPostStop", Arc::new(ChannelBoundary::new()));
+  let supervisor = StreamSupervisor::start(&system).expect("supervisor");
+  let materializer = StreamMaterializer::defaults().with_supervisor(&supervisor);
+  let started = Arc::new(AtomicBool::new(false));
+  let child_started = started.clone();
+
+  let mut root = StageLogic::new(vec![], vec![]);
+  let host = Arc::new(Mutex::new(None));
+  let seen = host.clone();
+  root.set_pre_start(move |cx| {
+    cx.set_keep_going(true);
+    *seen.lock().unwrap() = cx.sub_fusing_materializer().cloned();
+    Ok(())
+  });
+  root.set_post_stop_fallible(move || {
+    let mut child = StageLogic::new(vec![], vec![]);
+    child.set_pre_start(move |cx| {
+      child_started.store(true, Ordering::SeqCst);
+      cx.complete_stage();
+      Ok(())
+    });
+    let host = host.lock().unwrap().take().expect("host");
+    host.materialize_interpreter(GraphInterpreter::new(vec![child], vec![]), None).map(drop)
+  });
+  let island =
+    materializer.materialize_interpreter(GraphInterpreter::new(vec![root], vec![]), None).expect("materialize root");
+  system.run_until_idle();
+  assert!(!started.load(Ordering::SeqCst));
+  system.stop(&island);
+  system.run_until_idle();
+  assert!(started.load(Ordering::SeqCst), "the shell starts while the island stops");
 }
 
 #[test]
@@ -243,4 +279,126 @@ fn failed_async_island_leaves_no_default_island_in_the_host() {
 fn explicit_async_island_is_spawned_even_without_a_default_island() {
   assert_eq!(sub_fuse_graph(false, None), (true, 0, 1));
   assert_eq!(sub_fuse_graph(false, Some("missing-dispatcher")), (false, 0, 1));
+}
+
+/// Emits `next..=last` and completes.
+#[derive(Clone)]
+struct Numbers {
+  next: i32,
+  last: i32,
+}
+
+impl OutHandler for Numbers {
+  fn on_pull(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
+    cx.push(OutletId::new(0), self.next).expect("the outlet was pulled");
+    self.next += 1;
+    if self.next > self.last {
+      cx.complete_stage();
+    }
+    Ok(())
+  }
+}
+
+impl GraphStage for Numbers {
+  type Mat = NotUsed;
+  type Shape = Outlet<i32>;
+
+  fn inlet_count(&self) -> usize {
+    0
+  }
+
+  fn outlet_count(&self) -> usize {
+    1
+  }
+
+  fn shape(&self, stage: usize) -> Outlet<i32> {
+    Outlet::new(stage, 0)
+  }
+
+  fn create_logic_and_materialized_value(
+    &self,
+    _: Vec<usize>,
+    outlets: Vec<usize>,
+    _: &CreateContext<'_>,
+  ) -> Result<(StageLogic, NotUsed), StreamError> {
+    let mut logic = StageLogic::new(vec![], outlets);
+    logic.set_out_handler(0, Box::new(self.clone()));
+    Ok((logic, NotUsed))
+  }
+}
+
+/// Collects the elements, and records whether the upstream finished.
+#[derive(Clone, Default)]
+struct Collect {
+  elements: Arc<Mutex<Vec<i32>>>,
+  finished: Arc<AtomicBool>,
+}
+
+impl InHandler for Collect {
+  fn on_push(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
+    let element = cx.grab(InletId::new(0))?;
+    self.elements.lock().unwrap().push(element);
+    cx.pull(InletId::new(0)).expect("the inlet is open");
+    Ok(())
+  }
+
+  fn on_upstream_finish(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
+    self.finished.store(true, Ordering::SeqCst);
+    cx.complete_stage();
+    Ok(())
+  }
+}
+
+impl GraphStage for Collect {
+  type Mat = NotUsed;
+  type Shape = Inlet<i32>;
+
+  fn inlet_count(&self) -> usize {
+    1
+  }
+
+  fn outlet_count(&self) -> usize {
+    0
+  }
+
+  fn shape(&self, stage: usize) -> Inlet<i32> {
+    Inlet::new(stage, 0)
+  }
+
+  fn create_logic_and_materialized_value(
+    &self,
+    inlets: Vec<usize>,
+    _: Vec<usize>,
+    _: &CreateContext<'_>,
+  ) -> Result<(StageLogic, NotUsed), StreamError> {
+    let mut logic = StageLogic::new(inlets, vec![]);
+    logic.set_pre_start(|cx| {
+      cx.pull(InletId::new(0)).expect("the inlet is open");
+      Ok(())
+    });
+    logic.set_in_handler(0, Box::new(self.clone()));
+    Ok((logic, NotUsed))
+  }
+}
+
+#[test]
+fn hosted_asynchronous_boundary_preserves_elements_at_low_sync_processing_limits() {
+  let numbers: Vec<i32> = (1..=5000).collect();
+  for limit in [1, 2, 3, 5, 10, 1000] {
+    let mut system = ActorSystem::new("HostedLowLimit", Arc::new(ChannelBoundary::new()));
+    let supervisor = StreamSupervisor::start(&system).expect("supervisor");
+    let attributes = Attributes::from_attribute(SyncProcessingLimitAttribute::new(limit));
+    let materializer = StreamMaterializer::from_attributes(attributes).with_supervisor(&supervisor);
+    let sink = Collect::default();
+    let mut builder = GraphDsl::new();
+    let source = GraphFragment::from_stage(Numbers { next: 1, last: 5000 }).async_boundary();
+    let (outlet, value) = source.add_to(&mut builder).expect("source island");
+    builder.discard(value).expect("discard the value");
+    let inlet = builder.add(sink.clone());
+    builder.connect(outlet, inlet).expect("cross-island edge");
+    materializer.materialize_graph(&builder.build_closed().expect("closed graph")).expect("materialize");
+    system.run_until_idle();
+    assert!(sink.finished.load(Ordering::SeqCst), "limit {limit}");
+    assert_eq!(*sink.elements.lock().unwrap(), numbers, "limit {limit}");
+  }
 }

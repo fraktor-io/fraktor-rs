@@ -5913,5 +5913,44 @@
       "crates/persistence/domain/src/journal_test.rs#responses_are_delivered_by_their_numbers_whatever_comes_first"
     ],
     "scope": "ResponseOrder delivers each response once and after all earlier ones. ReplaySession splits a replay into batches within its bounds and limit, and goes on only after the awaited acknowledgement."
+  },
+  "stream-sub-fusing-boundary": {
+    "mbt": [
+      "stream-sub-fusing-boundary-contract"
+    ],
+    "quint": [
+      "crates/stream/kernel/specs/interface/stream_sub_fusing_boundary_contract.qnt#invariant"
+    ],
+    "scope": "What a hosted island shows from outside: the two-tier event limit of a shell, sub-fused shells that start newest first in the hosting actor (in postStop when their root ended at the start), and the batches that an asynchronous boundary flushes."
+  },
+  "stream-shell-event-budget": {
+    "lean": [
+      "tools/lean/product/StreamWave2/Proofs.lean#shell_event_limit_always_positive",
+      "tools/lean/product/StreamWave2/Proofs.lean#interpreter_limit_le_actor_and_shell",
+      "tools/lean/product/StreamWave2/Proofs.lean#remaining_actor_quota_bounded",
+      "tools/lean/product/StreamWave2/Proofs.lean#should_yield_turn_iff_zero"
+    ],
+    "mbt": [
+      "stream-sub-fusing-boundary-contract"
+    ],
+    "quint": [
+      "crates/stream/kernel/specs/interface/stream_sub_fusing_boundary_contract.qnt#turnBounded",
+      "crates/stream/kernel/specs/interface/stream_sub_fusing_boundary_contract.qnt#shellCapped",
+      "crates/stream/kernel/specs/interface/stream_sub_fusing_boundary_contract.qnt#pendingHasResume"
+    ],
+    "scope": "The two-tier event limit: a batch runs at most the smaller of the actor quota and InputBuffer.max * 16, and the actor yields its turn when no quota is left."
+  },
+  "stream-output-batch-policy": {
+    "lean": [
+      "tools/lean/product/StreamWave2/Proofs.lean#flush_kind_classifies_empty_single_batch",
+      "tools/lean/product/StreamWave2/Proofs.lean#next_len_after_enqueue_bounded"
+    ],
+    "mbt": [
+      "stream-sub-fusing-boundary-contract"
+    ],
+    "quint": [
+      "crates/stream/kernel/specs/interface/stream_sub_fusing_boundary_contract.qnt#elementsConserved"
+    ],
+    "scope": "How the output of an asynchronous boundary is flushed: nothing, one OnNext, or one batch, with a flush before a full buffer takes the next element."
   }
 }
