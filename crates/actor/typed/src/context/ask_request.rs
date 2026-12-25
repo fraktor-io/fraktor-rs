@@ -21,35 +21,24 @@ use core::{
   any::{self, Any, TypeId},
   convert::Infallible,
   error::Error,
-  hint,
   time::Duration,
 };
 
-use fraktor_actor_kernel::kernel::message::Message;
+use fraktor_actor_kernel::kernel::{message::Message, pattern::ErrorMessage};
 
 use crate::{actor_ref::ActorRef, context::SentAsk, internal::adapter::carried::CarriedMessage};
 
-/// Bounded retries for a raw `Message` reply that is momentarily still shared
-/// while `AskHandle` finishes dropping its clone on the replying thread.
-const SHARED_REPLY_RETRIES: usize = 64;
-
-/// Unwraps a raw `Message` reply into `Res` without spinning forever if the
-/// sender retained a clone of the message.
-fn unwrap_raw_reply<Res: Send + 'static>(mut msg: Message) -> Res {
-  for _ in 0..SHARED_REPLY_RETRIES {
-    match msg.try_into_inner::<Res>() {
-      | Ok(value) => return value,
-      | Err(returned) if returned.downcast_ref::<Res>().is_some() => {
-        msg = returned;
-        hint::spin_loop();
-      },
-      | Err(_) => panic!("ask response type mismatch"),
-    }
-  }
+/// Unwraps a raw `Message` reply into `Result<Res, Arc<dyn Error + Send + Sync>>`
+/// without spinning or panicking if an external caller still holds a clone of
+/// the payload. Type mismatches still panic so `ActorAdapter` surfaces
+/// `Signal::MessageAdaptionFailure` as Pekko does for `ClassCastException`.
+fn unwrap_raw_reply<Res: Send + 'static>(msg: Message) -> Result<Res, Arc<dyn Error + Send + Sync>> {
   match msg.try_into_inner::<Res>() {
-    | Ok(value) => value,
+    | Ok(value) => Ok(value),
     | Err(returned) if returned.downcast_ref::<Res>().is_some() => {
-      panic!("ask response payload is still shared and cannot be moved out by value")
+      let err: Box<dyn Error + Send + Sync> =
+        Box::new(ErrorMessage::new("ask response payload is still shared and cannot be moved out by value"));
+      Err(Arc::from(err))
     },
     | Err(_) => panic!("ask response type mismatch"),
   }
@@ -121,8 +110,8 @@ impl<T: 'static> AskRequest<T> {
       })
     });
     let mapper: ErasedAskResponseMapper<T> = Arc::new(move |res| {
-      let typed = res.map(|boxed| match boxed.downcast::<Res>() {
-        | Ok(value) => *value,
+      let typed = res.and_then(|boxed| match boxed.downcast::<Res>() {
+        | Ok(value) => Ok(*value),
         | Err(boxed) => match boxed.downcast::<Message>() {
           | Ok(kernel_msg) => unwrap_raw_reply::<Res>(*kernel_msg),
           | Err(_) => panic!("ask response type mismatch"),

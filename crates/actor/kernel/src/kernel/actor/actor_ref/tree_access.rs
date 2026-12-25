@@ -210,7 +210,7 @@ impl ActorRef {
   /// (or, for a built-in guardian, has not completed final termination).
   pub(crate) fn is_registered_in_tree(&self) -> bool {
     if let Some(node) = self.actor_node() {
-      return node.is_in_parent();
+      return node.is_live_in_hierarchy();
     }
     if let Endpoint::RoutedBoundary(routed) = &self.endpoint {
       if let Some(fn_state) = &routed.function_ref {

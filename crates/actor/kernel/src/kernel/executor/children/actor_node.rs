@@ -55,6 +55,10 @@ pub(crate) struct ActorNode {
   /// `ActorSelection` walks (`..`, `*`, `getSingleChild`) see termination
   /// immediately even if another handle still keeps the parent's `ActorRef`.
   in_parent: AtomicBool,
+  /// `true` for an unparented `TestActorRef` attached to a non-cell
+  /// supervisor; keeps it out of guardian branch accounting while letting its
+  /// descendants resolve it as their live parent while `active` is `true`.
+  unparented: AtomicBool,
   deferred_pool: LockCell<Option<DeferredPool>>,
   children: Arc<ChildrenHub>,
 }
@@ -87,6 +91,7 @@ impl ActorNode {
       activity,
       active: AtomicBool::new(false),
       in_parent: AtomicBool::new(false),
+      unparented: AtomicBool::new(false),
       deferred_pool: LockCell::new(locks.new_lock(), "ActorNode::deferred_pool", deferred_pool),
       children,
     }
@@ -149,6 +154,7 @@ impl ActorNode {
   /// children container.
   #[cfg(feature = "test-support")]
   pub(in super::super) fn mark_active_unparented(&self) -> bool {
+    self.unparented.store(true, Ordering::Release);
     !self.active.swap(true, Ordering::AcqRel)
   }
 
@@ -169,9 +175,11 @@ impl ActorNode {
     self.active.load(Ordering::Acquire)
   }
 
-  /// Returns whether this actor is still registered in its parent's container.
-  pub(crate) fn is_in_parent(&self) -> bool {
+  /// Returns whether this actor is live as a parent in the actor hierarchy:
+  /// registered in its parent's container, or an active unparented test actor.
+  pub(crate) fn is_live_in_hierarchy(&self) -> bool {
     self.in_parent.load(Ordering::Acquire)
+      || (self.unparented.load(Ordering::Acquire) && self.active.load(Ordering::Acquire))
   }
 
   /// Takes any pending deferred pool out of this node, outside every other lock.

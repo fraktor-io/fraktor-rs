@@ -23,8 +23,13 @@
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use fraktor_actor::adaptor::std_dispatcher_prerequisites;
 use fraktor_actor_kernel::kernel::{
-  actor::{Status, UnhandledMessage},
+  actor::{
+    scheduler::InlineTaskExecutor,
+    setup::{ActorSystemSetup, BootstrapSetup},
+    Status, UnhandledMessage,
+  },
   event::EventClass,
   message::Message,
 };
@@ -280,8 +285,8 @@ fn shared_status_success_reply_does_not_hang_asker() {
     Behaviors::same()
   }));
 
-  let signal_probe = kit.create_test_probe::<String>();
-  let signal_probe_ref = signal_probe.actor_ref().clone();
+  let result_probe = kit.create_test_probe::<String>();
+  let result_probe_ref = result_probe.actor_ref().clone();
   let _asker = kit.spawn(Behaviors::setup(move |ctx| {
     ctx.ask(
       &responder,
@@ -292,15 +297,70 @@ fn shared_status_success_reply_does_not_hang_asker() {
         | Err(err) => format!("failed: {err}"),
       },
     );
-    let signal_ref = signal_probe_ref.clone();
-    Behaviors::receive_signal(move |_, signal| {
-      if matches!(signal, Signal::MessageAdaptionFailure(_)) {
-        signal_ref.tell(String::from("adaption-failure"));
-      }
-      Behaviors::same::<String>()
+    let result_ref = result_probe_ref.clone();
+    Behaviors::receive_message(move |msg: String| {
+      result_ref.tell(msg);
+      Behaviors::same()
     })
   }));
 
-  assert_eq!(signal_probe.receive_message(), "adaption-failure");
+  let outcome = result_probe.receive_message();
+  assert!(
+    outcome.starts_with("failed: "),
+    "externally shared reply must fail via Result without panicking, got {outcome}"
+  );
+  kit.shutdown_test_kit();
+}
+
+#[test]
+fn raw_reply_and_status_success_succeed_on_inline_executor() {
+  let setup = ActorSystemSetup::empty()
+    .with_setup(std_dispatcher_prerequisites())
+    .with_setup(BootstrapSetup::new().with_default_execution_context(Arc::new(InlineTaskExecutor)));
+  let mut kit = ActorTestKit::with_setup("InlineRawAskReply", setup);
+  let timeout = kit.test_kit_settings().dilated(Duration::from_secs(3));
+
+  let raw_responder = kit.spawn(Behaviors::receive_message(|req: AskReq| {
+    let classic = req.reply_to.classic_ref().expect("kernel reply ref");
+    classic.tell(Message::new(42_u32), classic.no_sender());
+    Behaviors::same()
+  }));
+  let status_responder = kit.spawn(Behaviors::receive_message(|req: AskReq| {
+    let classic = req.reply_to.classic_ref().expect("kernel reply ref");
+    classic.tell(Message::new(Status::success(99_u32)), classic.no_sender());
+    Behaviors::same()
+  }));
+
+  let probe = kit.create_test_probe::<String>();
+  let probe_ref = probe.actor_ref().clone();
+  let _asker = kit.spawn(Behaviors::setup(move |ctx| {
+    ctx.ask(
+      &raw_responder,
+      timeout,
+      |reply_to| AskReq { reply_to },
+      |res| match res {
+        | Ok(v) => format!("raw:{v}"),
+        | Err(err) => format!("raw-err:{err}"),
+      },
+    );
+    ctx.ask(
+      &status_responder,
+      timeout,
+      |reply_to| AskReq { reply_to },
+      |res| match res {
+        | Ok(v) => format!("status:{v}"),
+        | Err(err) => format!("status-err:{err}"),
+      },
+    );
+    let probe_ref = probe_ref.clone();
+    Behaviors::receive_message(move |msg: String| {
+      probe_ref.tell(msg);
+      Behaviors::same()
+    })
+  }));
+
+  let mut results = vec![probe.receive_message(), probe.receive_message()];
+  results.sort();
+  assert_eq!(results, vec!["raw:42", "status:99"]);
   kit.shutdown_test_kit();
 }

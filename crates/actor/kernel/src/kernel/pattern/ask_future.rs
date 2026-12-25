@@ -161,6 +161,17 @@ impl AskFuture {
   pub fn on_complete(&self, callback: impl FnOnce(Result<Message, AskError>) + Send + 'static) {
     self.handle.on_settle(Box::new(move |result| callback(result.map_err(ask_error))));
   }
+
+  /// Consumes this future and runs `callback` with the ask's result without
+  /// retaining a second internal handle to the reply payload.
+  ///
+  /// Because no caller can await or pipe the future afterward, a single
+  /// callback receives the reply [`Message`] by move rather than clone,
+  /// allowing non-`Clone` raw replies to be moved out via
+  /// [`Message::try_into_inner`].
+  pub fn into_on_complete(self, callback: impl FnOnce(Result<Message, AskError>) + Send + 'static) {
+    self.handle.on_settle_once(Box::new(move |result| callback(result.map_err(ask_error))));
+  }
 }
 
 impl Future for AskFuture {

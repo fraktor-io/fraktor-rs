@@ -98,8 +98,9 @@ fn new_slot(state: AskState) -> AskSlot {
 
 /// The temporary reply address of one ask: it ends once, through
 /// [`TemporaryReply::try_finish`], and hands its outcome to the reply slot.
-/// The piped recipients and forwarded payload produced by the first completion.
-type CompletedAsk = (Vec<PipedRecipient>, Message);
+/// The piped recipients and optional forwarded payload produced by the first
+/// completion (only cloned when at least one piped recipient is waiting).
+type CompletedAsk = (Vec<PipedRecipient>, Option<Message>);
 
 /// Owns the ask deadline, its terminal result, and the recipients piped to
 /// before it.
@@ -114,6 +115,11 @@ struct AskState {
   wakers: Vec<Waker>,
   awaiter: AskAwaiter<Waker>,
   on_settle: Vec<AskSettle>,
+  /// `true` while an [`AskFuture`] still owns the handle and may read
+  /// `outcome` later. Cleared when the future drops or is consumed by
+  /// `into_on_complete`, allowing the sole settle callback to take `outcome`
+  /// by move without cloning its payload.
+  future_alive: bool,
 }
 
 /// When an ask expires, and the failure it expires with.
@@ -173,6 +179,7 @@ impl AskState {
       wakers: Vec::new(),
       awaiter: AskAwaiter::Idle,
       on_settle: Vec::new(),
+      future_alive: true,
     }
   }
 
@@ -181,6 +188,16 @@ impl AskState {
       | AskOutcome::Reply { message } => Ok(message.clone()),
       | AskOutcome::Failed { cause } => Err(AskFailure::Failed(Arc::clone(cause))),
       | AskOutcome::TimedOut(cause) => Err(AskFailure::AskTimedOut(cause.clone())),
+    })
+  }
+
+  /// Moves the settled outcome out of this slot once no [`AskFuture`] remains
+  /// to inspect it later.
+  fn take_final_result(&mut self) -> Option<Result<Message, AskFailure>> {
+    Some(match self.outcome.take()? {
+      | AskOutcome::Reply { message } => Ok(message),
+      | AskOutcome::Failed { cause } => Err(AskFailure::Failed(cause)),
+      | AskOutcome::TimedOut(cause) => Err(AskFailure::AskTimedOut(cause)),
     })
   }
 
@@ -229,7 +246,8 @@ impl AskState {
     if self.on_settle.is_empty() {
       return None;
     }
-    self.final_result().map(|result| (mem::take(&mut self.on_settle), result))
+    let result = if self.future_alive { self.final_result()? } else { self.take_final_result()? };
+    Some((mem::take(&mut self.on_settle), result))
   }
 
   fn release_awaiter(&mut self) -> Option<Waker> {
@@ -239,12 +257,23 @@ impl AskState {
   }
 
   fn complete(&mut self, message: Message) -> Option<CompletedAsk> {
+    let has_pending = !self.pending.is_empty();
     let (outcome, forwarded) = match message.downcast_ref::<Status>() {
       | Some(status) => match status.result() {
-        | Ok(inner) => (AskOutcome::Reply { message: inner.clone() }, inner),
-        | Err(cause) => (AskOutcome::Failed { cause }, message.clone()),
+        | Ok(inner) => {
+          drop(message);
+          let forward = has_pending.then(|| inner.clone());
+          (AskOutcome::Reply { message: inner }, forward)
+        },
+        | Err(cause) => {
+          let forward = has_pending.then_some(message);
+          (AskOutcome::Failed { cause }, forward)
+        },
       },
-      | None => (AskOutcome::Reply { message: message.clone() }, message),
+      | None => {
+        let forward = has_pending.then(|| message.clone());
+        (AskOutcome::Reply { message }, forward)
+      },
     };
     let flush = if matches!(outcome, AskOutcome::Failed { .. }) {
       matches!(self.lifecycle.fail_reply(), AskCompletionAction::FlushFailure)
@@ -259,12 +288,12 @@ impl AskState {
   }
 
   fn time_out(&mut self, cause: AskTimeoutException) -> Option<CompletedAsk> {
-    let failure = timed_out_failure(&cause);
     if !matches!(self.lifecycle.expire(), AskCompletionAction::FlushTimeout) {
       return None;
     }
+    let forwarded = (!self.pending.is_empty()).then(|| timed_out_failure(&cause));
     self.outcome = Some(AskOutcome::TimedOut(cause));
-    Some((mem::take(&mut self.pending), failure))
+    Some((mem::take(&mut self.pending), forwarded))
   }
 
   fn pipe(&mut self, recipient: ActorRef, sender: ActorRef) -> Piped {
@@ -371,12 +400,14 @@ impl AskSink {
     } else {
       TemporaryReply::<Self>::notify_watchers(sync_watchers, |notice| self.guard(notice));
     }
-    for PipedRecipient { recipient, sender } in pending {
-      let message = forwarded.clone();
-      let target = recipient.clone();
-      dispatch_on_target(&target, self.asked_system.as_ref(), timed_out, move || {
-        recipient.tell(message, sender);
-      });
+    if let Some(forwarded) = forwarded {
+      for PipedRecipient { recipient, sender } in pending {
+        let message = forwarded.clone();
+        let target = recipient.clone();
+        dispatch_on_target(&target, self.asked_system.as_ref(), timed_out, move || {
+          recipient.tell(message, sender);
+        });
+      }
     }
     run_settles(settles);
   }
@@ -470,12 +501,16 @@ fn wake_all(wakers: Vec<Waker>) {
 }
 
 fn run_settles(settles: Option<(Vec<AskSettle>, Result<Message, AskFailure>)>) {
-  let Some((settles, result)) = settles else {
+  let Some((mut settles, result)) = settles else {
+    return;
+  };
+  let Some(last) = settles.pop() else {
     return;
   };
   for settle in settles {
     run_settle(settle, result.clone());
   }
+  run_settle(last, result);
 }
 
 fn run_settle(settle: AskSettle, result: Result<Message, AskFailure>) {
@@ -599,13 +634,36 @@ impl AskHandle {
   }
 
   pub(crate) fn release_awaiter(&self) {
-    let released = self.slot.with(AskState::release_awaiter);
+    let (released, dropped_outcome) = self.slot.with(|state| {
+      state.future_alive = false;
+      let released = state.release_awaiter();
+      let dropped_outcome = if state.on_settle.is_empty() { state.outcome.take() } else { None };
+      (released, dropped_outcome)
+    });
     drop(released);
+    drop(dropped_outcome);
   }
 
   pub(crate) fn on_settle(&self, settle: AskSettle) {
     let settled = self.slot.with(|state| {
       let Some(result) = state.final_result() else {
+        state.on_settle.push(settle);
+        return None;
+      };
+      Some((settle, result))
+    });
+    if let Some((settle, result)) = settled {
+      run_settle(settle, result);
+    }
+  }
+
+  /// Hands `settle` the ask's final outcome while releasing future ownership so
+  /// the callback receives the reply payload by move without retaining a clone
+  /// in `AskState::outcome`.
+  pub(crate) fn on_settle_once(&self, settle: AskSettle) {
+    let settled = self.slot.with(|state| {
+      state.future_alive = false;
+      let Some(result) = state.take_final_result() else {
         state.on_settle.push(settle);
         return None;
       };
