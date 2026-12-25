@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-use super::{CommandDecision, EffectorEvent, EffectorPhase};
+use super::{CommandDecision, EffectorEvent, EffectorPhase, StashOverflowStrategy};
 
 const EVENTS: [EffectorEvent; 5] = [
   EffectorEvent::RecoveryCompleted,
@@ -71,4 +71,60 @@ fn commands_are_handled_only_when_ready_and_stashed_up_to_capacity() {
   ] {
     assert_eq!(phase.on_command(0, 2), CommandDecision::Discard);
   }
+}
+
+#[test]
+fn ready_with_backlog_stashes_or_overflows_without_jumping_fifo_order() {
+  assert_eq!(EffectorPhase::Ready.on_command_with_backlog(0, None), CommandDecision::Handle);
+  assert_eq!(EffectorPhase::Ready.on_command_with_backlog(0, Some(0)), CommandDecision::Handle);
+  assert_eq!(EffectorPhase::Ready.on_command_with_backlog(0, Some(2)), CommandDecision::Handle);
+
+  assert_eq!(EffectorPhase::Ready.on_command_with_backlog(1, None), CommandDecision::Stash);
+  assert_eq!(EffectorPhase::Ready.on_command_with_backlog(u64::MAX, None), CommandDecision::Stash);
+  assert_eq!(EffectorPhase::Ready.on_command_with_backlog(1, Some(2)), CommandDecision::Stash);
+  assert_eq!(EffectorPhase::Ready.on_command_with_backlog(2, Some(2)), CommandDecision::Overflow);
+  assert_eq!(EffectorPhase::Ready.on_command_with_backlog(1, Some(0)), CommandDecision::Overflow);
+  assert_eq!(EffectorPhase::Ready.on_command_with_backlog(u64::MAX, Some(u64::MAX)), CommandDecision::Overflow);
+
+  for phase in [EffectorPhase::INITIAL, EffectorPhase::Persisting { stop_requested: false }] {
+    assert_eq!(phase.on_command_with_backlog(0, None), CommandDecision::Stash);
+    assert_eq!(phase.on_command_with_backlog(u64::MAX, None), CommandDecision::Stash);
+    assert_eq!(phase.on_command_with_backlog(0, Some(0)), CommandDecision::Overflow);
+    assert_eq!(phase.on_command_with_backlog(1, Some(2)), CommandDecision::Stash);
+    assert_eq!(phase.on_command_with_backlog(2, Some(2)), CommandDecision::Overflow);
+  }
+  for phase in [
+    EffectorPhase::Recovering { stop_requested: true },
+    EffectorPhase::Persisting { stop_requested: true },
+    EffectorPhase::Stopping,
+    EffectorPhase::Stopped,
+  ] {
+    assert_eq!(phase.on_command_with_backlog(0, None), CommandDecision::Discard);
+    assert_eq!(phase.on_command_with_backlog(2, Some(2)), CommandDecision::Discard);
+  }
+}
+
+#[test]
+fn overflow_strategy_and_classic_capacity_cover_all_boundaries() {
+  assert!(StashOverflowStrategy::Fail.stops_actor());
+  assert!(!StashOverflowStrategy::Discard.stops_actor());
+  assert!(!StashOverflowStrategy::Reply.stops_actor());
+
+  for phase in [
+    EffectorPhase::INITIAL,
+    EffectorPhase::Ready,
+    EffectorPhase::Persisting { stop_requested: false },
+    EffectorPhase::Stopping,
+    EffectorPhase::Stopped,
+  ] {
+    assert_eq!(phase.on_stash_overflow(StashOverflowStrategy::Fail), EffectorPhase::Stopped);
+    assert_eq!(phase.on_stash_overflow(StashOverflowStrategy::Discard), phase);
+    assert_eq!(phase.on_stash_overflow(StashOverflowStrategy::Reply), phase);
+  }
+
+  assert_eq!(EffectorPhase::classic_stash_capacity(i64::MIN), None);
+  assert_eq!(EffectorPhase::classic_stash_capacity(-1), None);
+  assert_eq!(EffectorPhase::classic_stash_capacity(0), None);
+  assert_eq!(EffectorPhase::classic_stash_capacity(1), Some(1));
+  assert_eq!(EffectorPhase::classic_stash_capacity(i64::MAX), Some(i64::MAX as u64));
 }

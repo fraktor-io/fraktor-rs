@@ -33,7 +33,6 @@ use crate::replay::{ReplayFilter, ReplayPager, ReplayResult};
 
 use super::{
   write_decisions::decisions_per_batch, PersistenceCommand, PersistenceConfig, PersistenceOutcome, RestartError,
-  StashOverflowStrategy,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -346,19 +345,11 @@ impl<M> PersistentActor<M> {
     pager.next_read()
   }
 
-  /// Routes an incoming command according to [`EffectorPhase::on_command`], keeping FIFO order
-  /// behind any commands still waiting in the stash.
+  /// Routes an incoming command according to [`EffectorPhase::on_command_with_backlog`], keeping
+  /// FIFO order behind any commands still waiting in the stash.
   pub fn on_command(&mut self, command: M) -> PersistenceOutcome<M> {
-    let capacity = self.config.stash_capacity.map_or(u64::MAX, NonZeroU64::get);
-    match self.phase.on_command(self.stash.len() as u64, capacity) {
-      | CommandDecision::Handle if !self.stash.is_empty() => {
-        if (self.stash.len() as u64) < capacity {
-          self.stash.push_back(command);
-          PersistenceOutcome::CommandStashed
-        } else {
-          self.handle_stash_overflow(command)
-        }
-      },
+    let capacity = self.config.stash_capacity.map(NonZeroU64::get);
+    match self.phase.on_command_with_backlog(self.stash.len() as u64, capacity) {
       | CommandDecision::Handle => PersistenceOutcome::CommandReady(command),
       | CommandDecision::Stash => {
         self.stash.push_back(command);
@@ -370,14 +361,15 @@ impl<M> PersistentActor<M> {
   }
 
   fn handle_stash_overflow(&mut self, command: M) -> PersistenceOutcome<M> {
-    if self.config.stash_overflow_strategy == StashOverflowStrategy::Fail {
+    let next = self.phase.on_stash_overflow(self.config.stash_overflow_strategy);
+    if next == EffectorPhase::Stopped {
       self.recovery_stage = RecoveryStage::Done;
       self.pager = None;
       self.active_recovery_batch_id = None;
       self.in_flight_write = None;
       self.pending_restart = None;
-      self.phase = EffectorPhase::Stopped;
     }
+    self.phase = next;
     PersistenceOutcome::StashOverflow(command)
   }
 

@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Overflow strategy when a bounded [`crate::lifecycle::PersistentActor`] stash is full.
+//! Overflow strategy when a bounded persistence stash is full.
 
 /// Action taken when a command arrives for a full bounded stash.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -25,4 +25,13 @@ pub enum StashOverflowStrategy {
   Discard,
   /// Keeps the actor running and returns the command so the host replies to its sender.
   Reply,
+}
+
+impl StashOverflowStrategy {
+  /// Returns whether a stash overflow stops the actor rather than keeping it running
+  /// (`Eventsourced.scala:222-235`, `persistence/src/main/resources/reference.conf:20-23`).
+  #[must_use]
+  pub const fn stops_actor(self) -> bool {
+    matches!(self, Self::Fail)
+  }
 }

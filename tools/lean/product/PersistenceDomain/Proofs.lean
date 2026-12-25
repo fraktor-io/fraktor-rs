@@ -9,6 +9,7 @@ open event_sourcing.sequence_nr event_sourcing.snapshot_selection_criteria event
 open event_sourcing.retention_criteria durable_state_revision persistence_mode
 open at_least_once_delivery.delivery_window at_least_once_delivery.redelivery_policy
 open effector.effector_phase effector.effector_event effector.command_decision
+open effector.stash_overflow_strategy
 open journal.replay_session journal.response_order
 
 private theorem u64_saturating_sub_val (x y : U64) :
@@ -446,6 +447,133 @@ theorem command_gate_spec (p : EffectorPhase) (n c : U64) :
       (d = CommandDecision.Discard ↔ StopPending p) ⦄ := by
   cases p <;> simp only [EffectorPhase.on_command, StopPending] <;> (try split_ifs) <;> simp_all
 
+/- Classic FIFO command admission (`persistence_recovery_and_journal_contract.qnt`: `stashCommand`,
+`readyNeverJumpsStash`; `persistence_stash_capacity_contract.qnt`: `arrive`, `unboundedNeverOverflows`,
+`onlyFullStashOverflows`; `Eventsourced.scala:280-313`, `Stash.scala:148-186`):
+- `Handle` iff `Ready` with an empty stash (`n = 0`);
+- `Discard` iff a stop is pending (`StopPending p`);
+- `Stash` iff `Ready` with a non-empty stash or actively recovering/persisting, and either unbounded
+  (`cap = none`) or strictly below capacity (`n < c`);
+- `Overflow` iff `Ready` with a non-empty stash or actively recovering/persisting, and bounded at or
+  above capacity (`cap = some c` with `c ≤ n`). -/
+theorem command_with_backlog_gate_spec (p : EffectorPhase) (n : U64) (cap : Option U64) :
+    EffectorPhase.on_command_with_backlog p n cap ⦃ d =>
+      (d = CommandDecision.Handle ↔ p = EffectorPhase.Ready ∧ n.val = 0) ∧
+      (d = CommandDecision.Discard ↔ StopPending p) ∧
+      (d = CommandDecision.Stash ↔
+        ((p = EffectorPhase.Ready ∧ 0 < n.val) ∨
+          p = EffectorPhase.Recovering false ∨
+          p = EffectorPhase.Persisting false) ∧
+        ∀ c, cap = some c → n.val < c.val) ∧
+      (d = CommandDecision.Overflow ↔
+        ((p = EffectorPhase.Ready ∧ 0 < n.val) ∨
+          p = EffectorPhase.Recovering false ∨
+          p = EffectorPhase.Persisting false) ∧
+        ∃ c, cap = some c ∧ c.val ≤ n.val) ⦄ := by
+  cases p with
+  | Recovering b =>
+    cases b with
+    | true =>
+      simp [EffectorPhase.on_command_with_backlog, StopPending]
+    | false =>
+      cases cap with
+      | none =>
+        simp [EffectorPhase.on_command_with_backlog, StopPending]
+      | some c =>
+        unfold EffectorPhase.on_command_with_backlog
+        simp only [StopPending, Bool.false_eq_true, ↓reduceIte]
+        split_ifs with hlt
+        · simp only [WP.spec_ok, reduceCtorEq, false_and, iff_false, false_iff, true_iff, not_false_eq_true,
+            Option.some.injEq, forall_eq', exists_eq_left', or_true, true_or, true_and]
+          exact ⟨by scalar_tac, fun hle => by scalar_tac⟩
+        · simp only [WP.spec_ok, reduceCtorEq, false_and, iff_false, false_iff, true_iff, not_false_eq_true,
+            Option.some.injEq, forall_eq', exists_eq_left', or_true, true_or, true_and]
+          exact ⟨fun hlt' => by scalar_tac, by scalar_tac⟩
+  | Ready =>
+    unfold EffectorPhase.on_command_with_backlog
+    simp only [StopPending]
+    split_ifs with hz
+    · have hzv : n.val = 0 := by simp [hz]
+      simp [hzv]
+    · have hpos : 0 < n.val := by
+        have hne : n.val ≠ 0 := fun h => hz (UScalar.eq_of_val_eq (h.trans (by simp)))
+        scalar_tac
+      have hne0 : n.val ≠ 0 := by scalar_tac
+      cases cap with
+      | none =>
+        simp [hpos, hne0]
+      | some c =>
+        dsimp only
+        split_ifs with hlt
+        · simp only [WP.spec_ok, reduceCtorEq, hpos, hne0, and_false, iff_false, false_iff, true_iff,
+            not_false_eq_true, Option.some.injEq, forall_eq', exists_eq_left', true_and, true_or]
+          exact ⟨by scalar_tac, fun hle => by scalar_tac⟩
+        · simp only [WP.spec_ok, reduceCtorEq, hpos, hne0, and_false, iff_false, false_iff, true_iff,
+            not_false_eq_true, Option.some.injEq, forall_eq', exists_eq_left', true_and, true_or]
+          exact ⟨fun hlt' => by scalar_tac, by scalar_tac⟩
+  | Persisting b =>
+    cases b with
+    | true =>
+      simp [EffectorPhase.on_command_with_backlog, StopPending]
+    | false =>
+      cases cap with
+      | none =>
+        simp [EffectorPhase.on_command_with_backlog, StopPending]
+      | some c =>
+        unfold EffectorPhase.on_command_with_backlog
+        simp only [StopPending, Bool.false_eq_true, ↓reduceIte]
+        split_ifs with hlt
+        · simp only [WP.spec_ok, reduceCtorEq, false_and, iff_false, false_iff, true_iff, not_false_eq_true,
+            Option.some.injEq, forall_eq', exists_eq_left', or_true, true_and]
+          exact ⟨by scalar_tac, fun hle => by scalar_tac⟩
+        · simp only [WP.spec_ok, reduceCtorEq, false_and, iff_false, false_iff, true_iff, not_false_eq_true,
+            Option.some.injEq, forall_eq', exists_eq_left', or_true, true_and]
+          exact ⟨fun hlt' => by scalar_tac, by scalar_tac⟩
+  | Stopping =>
+    simp [EffectorPhase.on_command_with_backlog, StopPending]
+  | Stopped =>
+    simp [EffectorPhase.on_command_with_backlog, StopPending]
+
+/- An unbounded stash (`cap = none`) never overflows in any phase, even at `u64::MAX`
+(`persistence_stash_capacity_contract.qnt`: `unboundedNeverOverflows`). -/
+theorem command_with_backlog_unbounded_never_overflows (p : EffectorPhase) (n : U64) :
+    EffectorPhase.on_command_with_backlog p n none ⦃ d => d ≠ CommandDecision.Overflow ⦄ := by
+  cases p <;> simp only [EffectorPhase.on_command_with_backlog] <;> (try split_ifs) <;> simp
+
+/- Only `StashOverflowStrategy::Fail` stops the actor on overflow; `Discard` and `Reply` preserve
+the current phase (`persistence_stash_capacity_contract.qnt`: `classicOverflowStopsActor`,
+`Eventsourced.scala:222-235`, `persistence/src/main/resources/reference.conf:20-23`). -/
+theorem stash_overflow_strategy_spec (p : EffectorPhase) (s : StashOverflowStrategy) :
+    StashOverflowStrategy.stops_actor s ⦃ stops => stops = true ↔ s = StashOverflowStrategy.Fail ⦄ ∧
+    EffectorPhase.on_stash_overflow p s ⦃ p' =>
+      (s = StashOverflowStrategy.Fail → p' = EffectorPhase.Stopped) ∧
+      (s ≠ StashOverflowStrategy.Fail → p' = p) ⦄ := by
+  cases s <;>
+    simp [StashOverflowStrategy.stops_actor, EffectorPhase.on_stash_overflow, bind_ok]
+
+/- Classic `stash-capacity` interprets every non-positive `i64` (`I64.min..=0`) as unbounded (`none`)
+and every positive `i64` (`1..=I64.max`) as an exact positive `u64` bound
+(`persistence_stash_capacity_contract.qnt`: `chooseClassic`, `zeroIsRefused`, `Stash.scala:148-186`). -/
+theorem classic_stash_capacity_spec (limit : I64) :
+    EffectorPhase.classic_stash_capacity limit ⦃ r =>
+      (r = none ↔ limit.val ≤ 0) ∧
+      ∀ c, r = some c → 0 < c.val ∧ (c.val : Int) = limit.val ⦄ := by
+  unfold EffectorPhase.classic_stash_capacity
+  split_ifs with hle
+  · simp only [WP.spec_ok, true_iff, reduceCtorEq, false_imp_iff, implies_true, and_true]
+    scalar_tac
+  · have hpos : 0 < limit.val := by scalar_tac
+    have hbounds : 0 ≤ limit.val ∧ limit.val ≤ UScalar.max .U64 := by scalar_tac
+    have hcast := IScalar.hcast_inBounds_spec .U64 limit hbounds
+    simp only [lift, bind_ok, WP.spec_ok] at hcast ⊢
+    refine ⟨?_, ?_⟩
+    · simp only [reduceCtorEq, false_iff]
+      scalar_tac
+    · intro c hc
+      injection hc with hEq
+      subst hEq
+      exact ⟨by scalar_tac, hcast⟩
+
 /- A response is delivered only right after its predecessor (`AsyncWriteJournal.scala:591-594`). So none is
 skipped, and none comes twice. -/
 theorem response_deliver_spec (o : ResponseOrder) (n : U64) :
@@ -487,33 +615,31 @@ theorem replay_session_new_spec (first last limit highest : U64) :
   have hto : ∃ u : U64, u.val = min last.val highest.val ∧
       (if last < highest then ok last else ok highest : Result U64) = ok u := by
     by_cases hlt : last < highest
-    · exact ⟨last, by scalar_tac, by rw [if_pos hlt]⟩
-    · exact ⟨highest, by scalar_tac, by rw [if_neg hlt]⟩
+    · exact ⟨last, by scalar_tac, by simp only [hlt, ↓reduceIte]⟩
+    · exact ⟨highest, by scalar_tac, by simp only [hlt, ↓reduceIte]⟩
   obtain ⟨u, hu, he⟩ := hto
   unfold ReplaySession.new
   rw [he]
   simp only [bind_ok]
   rw [← hu]
   by_cases h0 : u = 0#u64
-  · rw [if_pos h0]
-    have hv : u.val = 0 := by simp [h0]
+  · simp only [h0, ↓reduceIte]
     simp only [WP.spec_ok, true_iff, reduceCtorEq, false_imp_iff, implies_true, and_true]
-    exact Or.inl hv
-  · rw [if_neg h0]
+    exact Or.inl (by simp)
+  · simp only [h0, ↓reduceIte]
     have hv : u.val ≠ 0 := fun h => h0 (UScalar.eq_of_val_eq (h.trans (by simp)))
     by_cases h1 : first > u
-    · rw [if_pos h1]
+    · simp only [h1, ↓reduceIte]
       have hf : u.val < first.val := by scalar_tac
       simp only [WP.spec_ok, true_iff, reduceCtorEq, false_imp_iff, implies_true, and_true]
       exact Or.inr (Or.inl hf)
-    · rw [if_neg h1]
+    · simp only [h1, ↓reduceIte]
       have hf : ¬ u.val < first.val := by scalar_tac
       by_cases h2 : limit = 0#u64
-      · rw [if_pos h2]
-        have hl : limit.val = 0 := by simp [h2]
+      · simp only [h2, ↓reduceIte]
         simp only [WP.spec_ok, true_iff, reduceCtorEq, false_imp_iff, implies_true, and_true]
-        exact Or.inr (Or.inr hl)
-      · rw [if_neg h2]
+        exact Or.inr (Or.inr (by simp))
+      · simp only [h2, ↓reduceIte]
         have hl : limit.val ≠ 0 := fun h => h2 (UScalar.eq_of_val_eq (h.trans (by simp)))
         simp only [WP.spec_ok, reduceCtorEq, false_iff, Option.some.injEq]
         refine ⟨fun hc => hc.elim hv (fun hc => hc.elim hf hl), ?_⟩
@@ -534,13 +660,13 @@ theorem replay_batch_end_spec (s : ReplaySession) (batch_size : U64) :
   have hmax : s.to.val ≤ U64.max := by scalar_tac
   rw [hsub, hone] at hadd
   by_cases h : core.num.U64.saturating_add s.next (core.num.U64.saturating_sub batch_size 1#u64) < s.to
-  · rw [if_pos h]
+  · simp only [h, ↓reduceIte]
     have hlt : (core.num.U64.saturating_add s.next (core.num.U64.saturating_sub batch_size 1#u64)).val
         < s.to.val := by scalar_tac
     simp only [WP.spec_ok]
     rw [hadd] at hlt ⊢
     scalar_tac
-  · rw [if_neg h]
+  · simp only [h, ↓reduceIte]
     have hge : s.to.val ≤
         (core.num.U64.saturating_add s.next (core.num.U64.saturating_sub batch_size 1#u64)).val := by
       scalar_tac
@@ -560,21 +686,21 @@ theorem replay_complete_batch_spec (s : ReplaySession) (batch_end replayed : U64
   simp only [lift, bind_ok]
   have hrem := u64_saturating_sub_val s.remaining replayed
   by_cases h0 : core.num.U64.saturating_sub s.remaining replayed = 0#u64
-  · rw [if_pos h0]
+  · simp only [h0, ↓reduceIte]
     have hv : (0#u64).val = s.remaining.val - replayed.val := by rw [← h0]; exact hrem
     have hz : (0#u64).val = 0 := by simp
     have hle : s.remaining.val ≤ replayed.val := Nat.le_of_sub_eq_zero (hv.symm.trans hz)
     simp only [WP.spec_ok, true_iff, reduceCtorEq, false_imp_iff, implies_true, and_true]
     exact Or.inl hle
-  · rw [if_neg h0]
+  · simp only [h0, ↓reduceIte]
     have hv : ¬ s.remaining.val ≤ replayed.val := fun h =>
       h0 (UScalar.eq_of_val_eq ((hrem.trans (Nat.sub_eq_zero_of_le h)).trans (by simp)))
     by_cases h1 : batch_end ≥ s.to
-    · rw [if_pos h1]
+    · simp only [h1, ↓reduceIte]
       have hle : s.to.val ≤ batch_end.val := by scalar_tac
       simp only [WP.spec_ok, true_iff, reduceCtorEq, false_imp_iff, implies_true, and_true]
       exact Or.inr hle
-    · rw [if_neg h1]
+    · simp only [h1, ↓reduceIte]
       have hlt : batch_end.val < s.to.val := by scalar_tac
       have hspec := U64.checked_add_bv_spec batch_end 1#u64
       cases h : U64.checked_add batch_end 1#u64 with

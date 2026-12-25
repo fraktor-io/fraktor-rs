@@ -297,6 +297,86 @@ def effector.effector_phase.EffectorPhase.on_command
   | effector.effector_phase.EffectorPhase.Stopped =>
     ok effector.command_decision.CommandDecision.Discard
 
+/-- [fraktor_persistence_domain::effector::effector_phase::{fraktor_persistence_domain::effector::effector_phase::EffectorPhase}::on_command_with_backlog]:
+    Source: 'crates/persistence/domain/src/effector/effector_phase.rs', lines 87:2-118:3
+    Visibility: public -/
+def effector.effector_phase.EffectorPhase.on_command_with_backlog
+  (self : effector.effector_phase.EffectorPhase) (stashed : Std.U64)
+  (stash_capacity : Option Std.U64) :
+  Result effector.command_decision.CommandDecision
+  := do
+  match self with
+  | effector.effector_phase.EffectorPhase.Recovering b =>
+    if b
+    then ok effector.command_decision.CommandDecision.Discard
+    else
+      match stash_capacity with
+      | none => ok effector.command_decision.CommandDecision.Stash
+      | some capacity =>
+        if stashed < capacity
+        then ok effector.command_decision.CommandDecision.Stash
+        else ok effector.command_decision.CommandDecision.Overflow
+  | effector.effector_phase.EffectorPhase.Ready =>
+    if stashed = 0#u64
+    then ok effector.command_decision.CommandDecision.Handle
+    else
+      match stash_capacity with
+      | none => ok effector.command_decision.CommandDecision.Stash
+      | some capacity =>
+        if stashed < capacity
+        then ok effector.command_decision.CommandDecision.Stash
+        else ok effector.command_decision.CommandDecision.Overflow
+  | effector.effector_phase.EffectorPhase.Persisting b =>
+    if b
+    then ok effector.command_decision.CommandDecision.Discard
+    else
+      match stash_capacity with
+      | none => ok effector.command_decision.CommandDecision.Stash
+      | some capacity =>
+        if stashed < capacity
+        then ok effector.command_decision.CommandDecision.Stash
+        else ok effector.command_decision.CommandDecision.Overflow
+  | effector.effector_phase.EffectorPhase.Stopping =>
+    ok effector.command_decision.CommandDecision.Discard
+  | effector.effector_phase.EffectorPhase.Stopped =>
+    ok effector.command_decision.CommandDecision.Discard
+
+/-- [fraktor_persistence_domain::effector::stash_overflow_strategy::{fraktor_persistence_domain::effector::stash_overflow_strategy::StashOverflowStrategy}::stops_actor]:
+    Source: 'crates/persistence/domain/src/effector/stash_overflow_strategy.rs', lines 34:2-36:3
+    Visibility: public -/
+def effector.stash_overflow_strategy.StashOverflowStrategy.stops_actor
+  (self : effector.stash_overflow_strategy.StashOverflowStrategy) :
+  Result Bool
+  := do
+  match self with
+  | effector.stash_overflow_strategy.StashOverflowStrategy.Fail => ok true
+  | effector.stash_overflow_strategy.StashOverflowStrategy.Discard => ok false
+  | effector.stash_overflow_strategy.StashOverflowStrategy.Reply => ok false
+
+/-- [fraktor_persistence_domain::effector::effector_phase::{fraktor_persistence_domain::effector::effector_phase::EffectorPhase}::on_stash_overflow]:
+    Source: 'crates/persistence/domain/src/effector/effector_phase.rs', lines 123:2-129:3
+    Visibility: public -/
+def effector.effector_phase.EffectorPhase.on_stash_overflow
+  (self : effector.effector_phase.EffectorPhase)
+  (strategy : effector.stash_overflow_strategy.StashOverflowStrategy) :
+  Result effector.effector_phase.EffectorPhase
+  := do
+  let b ←
+    effector.stash_overflow_strategy.StashOverflowStrategy.stops_actor strategy
+  if b
+  then ok effector.effector_phase.EffectorPhase.Stopped
+  else ok self
+
+/-- [fraktor_persistence_domain::effector::effector_phase::{fraktor_persistence_domain::effector::effector_phase::EffectorPhase}::classic_stash_capacity]:
+    Source: 'crates/persistence/domain/src/effector/effector_phase.rs', lines 134:2-140:3
+    Visibility: public -/
+def effector.effector_phase.EffectorPhase.classic_stash_capacity
+  (limit : Std.I64) : Result (Option Std.U64) := do
+  if limit <= 0#i64
+  then ok none
+  else let i ← lift (IScalar.hcast .U64 limit)
+       ok (some i)
+
 /-- [fraktor_persistence_domain::event_sourcing::snapshot_selection_criteria::{fraktor_persistence_domain::event_sourcing::snapshot_selection_criteria::SnapshotSelectionCriteria}::new]:
     Source: 'crates/persistence/domain/src/event_sourcing/snapshot_selection_criteria.rs', lines 39:2-41:3
     Visibility: public -/

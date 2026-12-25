@@ -20,14 +20,13 @@ use alloc::string::String;
 use core::num::NonZeroU64;
 
 use fraktor_persistence_domain::{
+  effector::{EffectorPhase, StashOverflowStrategy},
   event_sourcing::{Recovery, RetentionCriteria},
   journal_failure::JournalFailurePolicy,
 };
 use fraktor_persistence_port::PersistencePluginId;
 
 use crate::replay::ReplayFilterMode;
-
-use super::StashOverflowStrategy;
 
 /// Configuration governing recovery, replay filtering, stashing, retention, and write failures.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -103,10 +102,9 @@ impl PersistenceConfig {
   /// `actor/src/main/scala/org/apache/pekko/actor/Stash.scala:148-186`).
   #[must_use]
   pub const fn classic_stash_capacity(limit: i64) -> Option<NonZeroU64> {
-    if limit <= 0 {
-      None
-    } else {
-      NonZeroU64::new(limit.cast_unsigned())
+    match EffectorPhase::classic_stash_capacity(limit) {
+      | Some(value) => NonZeroU64::new(value),
+      | None => None,
     }
   }
 }

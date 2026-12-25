@@ -74,6 +74,15 @@ inductive effector.effector_phase.EffectorPhase where
 | Stopping : effector.effector_phase.EffectorPhase
 | Stopped : effector.effector_phase.EffectorPhase
 
+/-- [fraktor_persistence_domain::effector::stash_overflow_strategy::StashOverflowStrategy]
+    Source: 'crates/persistence/domain/src/effector/stash_overflow_strategy.rs', lines 21:0-28:1
+    Visibility: public -/
+@[discriminant isize]
+inductive effector.stash_overflow_strategy.StashOverflowStrategy where
+| Fail : effector.stash_overflow_strategy.StashOverflowStrategy
+| Discard : effector.stash_overflow_strategy.StashOverflowStrategy
+| Reply : effector.stash_overflow_strategy.StashOverflowStrategy
+
 /-- [fraktor_persistence_domain::event_sourcing::snapshot_selection_criteria::SnapshotSelectionCriteria]
     Source: 'crates/persistence/domain/src/event_sourcing/snapshot_selection_criteria.rs', lines 24:0-29:1
     Visibility: public -/

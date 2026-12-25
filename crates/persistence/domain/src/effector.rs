@@ -20,6 +20,7 @@
 mod command_decision;
 mod effector_event;
 mod effector_phase;
+mod stash_overflow_strategy;
 
 #[cfg(test)]
 #[path = "effector_test.rs"]
@@ -28,3 +29,4 @@ mod tests;
 pub use command_decision::CommandDecision;
 pub use effector_event::EffectorEvent;
 pub use effector_phase::EffectorPhase;
+pub use stash_overflow_strategy::StashOverflowStrategy;
