@@ -2,9 +2,7 @@
 // spec-kind: impl
 //
 // Per-future dispatcher tasks backing `ActorContext::pipe_to_self` via
-// `DetachedFuture` (#2684). Keeps what `typed_pipe_to_self.qnt` and
-// `pipe_poller.qnt` stated about mechanisms that still exist now that
-// `/system/pipe-to-self` is gone:
+// `DetachedFuture` (#2684). The mechanisms it states:
 // - First poll runs inside `pipe_to_self`.
 // - Multiple wakes before a poll coalesce into one poll (`wakeTwice`).
 // - Spurious wakes poll once and stay pending (`wakeSpurious`).
@@ -88,16 +86,15 @@ module typed_pipe_to_self_tasks_impl {
   // Source wakes twice before the dispatcher runs the poll: coalesced to 1 poll.
   action wakeTwice: bool = all {
     phase == Pending,
-    val over = rule == "pollsOnEveryWake"
-    val added = if (over) 2 else 1
+    val nextPolls = polls + (if (rule == "pollsOnEveryWake") 2 else 1)
     all {
       lastAction' = WakeTwice,
       phase' = Pending,
-      polls' = polls + added,
+      polls' = nextPolls,
       live' = live,
       handled' = handled,
       mapRuns' = mapRuns,
-      seen' = contract::observe(seen, false, over, false, false),
+      seen' = contract::observe(seen, false, nextPolls - polls > 1, false, false),
       rule' = rule,
     }
   }
@@ -105,15 +102,15 @@ module typed_pipe_to_self_tasks_impl {
   // Source completes the future: polled once, future dropped, result adapted.
   action complete: bool = all {
     phase == Pending,
-    val leaked = rule == "keepsDoneFuture"
+    val nextLive = if (rule == "keepsDoneFuture") live else live - 1
     all {
       lastAction' = Complete,
       phase' = Idle,
       polls' = polls + 1,
-      live' = if (leaked) live else live - 1,
+      live' = nextLive,
       handled' = handled.append("ok"),
       mapRuns' = mapRuns + 1,
-      seen' = contract::observe(seen, false, false, leaked, false),
+      seen' = contract::observe(seen, false, false, nextLive > 0, false),
       rule' = rule,
     }
   }
@@ -122,16 +119,17 @@ module typed_pipe_to_self_tasks_impl {
   // the follow-up poll: 2 polls total, future dropped, result adapted.
   action completeReentrant: bool = all {
     phase == Pending,
-    val lost = rule == "losesWakeDuringPoll"
-    val leaked = not(lost) and rule == "keepsDoneFuture"
+    val nextPolls = polls + (if (rule == "losesWakeDuringPoll") 1 else 2)
+    val lost = nextPolls - polls < 2
+    val nextLive = if (lost or rule == "keepsDoneFuture") live else live - 1
     all {
       lastAction' = CompleteReentrant,
       phase' = if (lost) Pending else Idle,
-      polls' = polls + (if (lost) 1 else 2),
-      live' = if (lost or leaked) live else live - 1,
+      polls' = nextPolls,
+      live' = nextLive,
       handled' = if (lost) handled else handled.append("ok"),
       mapRuns' = if (lost) mapRuns else mapRuns + 1,
-      seen' = contract::observe(seen, lost, false, leaked, false),
+      seen' = contract::observe(seen, lost, false, not(lost) and nextLive > 0, false),
       rule' = rule,
     }
   }
@@ -139,15 +137,15 @@ module typed_pipe_to_self_tasks_impl {
   // Source drops the last waker without waking: future is dropped, nothing sent.
   action dropSource: bool = all {
     phase == Pending,
-    val leaked = rule == "keepsAbandonedFuture"
+    val nextLive = if (rule == "keepsAbandonedFuture") live else live - 1
     all {
       lastAction' = DropSource,
       phase' = Idle,
       polls' = polls,
-      live' = if (leaked) live else live - 1,
+      live' = nextLive,
       handled' = handled,
       mapRuns' = mapRuns,
-      seen' = contract::observe(seen, false, false, leaked, false),
+      seen' = contract::observe(seen, false, false, nextLive > 0, false),
       rule' = rule,
     }
   }
@@ -156,14 +154,15 @@ module typed_pipe_to_self_tasks_impl {
   // receives a `PipedFailure::Panicked` refusal failure inside the actor.
   action refusePoll: bool = all {
     phase == Pending,
-    val swallowed = rule == "swallowsRefusal"
+    val nextMapRuns = if (rule == "swallowsRefusal") mapRuns else mapRuns + 1
+    val swallowed = nextMapRuns == mapRuns
     all {
       lastAction' = RefusePoll,
       phase' = if (swallowed) Pending else Idle,
       polls' = polls,
       live' = if (swallowed) live else live - 1,
       handled' = if (swallowed) handled else handled.append("refused"),
-      mapRuns' = if (swallowed) mapRuns else mapRuns + 1,
+      mapRuns' = nextMapRuns,
       seen' = contract::observe(seen, false, false, false, swallowed),
       rule' = rule,
     }
@@ -207,21 +206,21 @@ module typed_pipe_to_self_tasks_impl {
 
   run brokenLosesWakeDuringPollTest =
     initLosesWakeDuringPoll.then(pipePending).then(completeReentrant)
-      .expect(all { polls == 2, handled == [], not(contractKept) })
+      .expect(all { polls == 2, handled == [], not(contractKept), not(invariant) })
 
   run brokenPollsOnEveryWakeTest =
     initPollsOnEveryWake.then(pipePending).then(wakeTwice)
-      .expect(all { polls == 3, not(contractKept) })
+      .expect(all { polls == 3, not(contractKept), not(invariant) })
 
   run brokenKeepsDoneFutureTest =
     initKeepsDoneFuture.then(pipePending).then(complete)
-      .expect(all { live == 1, not(liveMatchesPhase), not(contractKept) })
+      .expect(all { live == 1, not(liveMatchesPhase), not(contractKept), not(invariant) })
 
   run brokenSwallowsRefusalTest =
     initSwallowsRefusal.then(pipePending).then(refusePoll)
-      .expect(all { handled == [], live == 1, not(contractKept) })
+      .expect(all { handled == [], live == 1, not(contractKept), not(invariant) })
 
   run brokenKeepsAbandonedFutureTest =
     initKeepsAbandonedFuture.then(pipePending).then(dropSource)
-      .expect(all { live == 1, not(liveMatchesPhase), not(contractKept) })
+      .expect(all { live == 1, not(liveMatchesPhase), not(contractKept), not(invariant) })
 }

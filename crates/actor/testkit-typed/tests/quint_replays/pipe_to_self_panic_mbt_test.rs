@@ -18,7 +18,7 @@
 //!
 //! The replay drives the system on its own thread and stops only when nothing
 //! is left to run. The gate of each piped future decides whether its next poll
-//! is ready or panics; the poller of the system makes that poll.
+//! is ready or panics; a task on the actor's dispatcher makes that poll.
 
 use std::{
   collections::BTreeSet,

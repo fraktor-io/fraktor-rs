@@ -26,7 +26,7 @@ use std::{
     Arc, Mutex,
   },
   task::{Context, Poll, Waker},
-  thread,
+  thread::{self, ThreadId},
   time::Duration,
 };
 
@@ -99,7 +99,7 @@ struct GatedFuture {
   entered_second_poll: Option<Sender<String>>,
   release_second_poll: Option<Receiver<()>>,
   poll_thread: Sender<String>,
-  drop_lock_free: Option<Sender<bool>>,
+  dropped_on: Option<Sender<ThreadId>>,
 }
 
 impl Future for GatedFuture {
@@ -134,9 +134,8 @@ impl Future for GatedFuture {
 
 impl Drop for GatedFuture {
   fn drop(&mut self) {
-    if let Some(tx) = self.drop_lock_free.take() {
-      let free = self.source.0.try_lock().is_ok();
-      let _ = tx.send(free);
+    if let Some(tx) = self.dropped_on.take() {
+      let _ = tx.send(thread::current().id());
     }
   }
 }
@@ -167,14 +166,14 @@ fn a_slow_poll_does_not_hold_up_another_actors_piped_future_while_the_clock_stan
     entered_second_poll: Some(entered_tx),
     release_second_poll: Some(release_rx),
     poll_thread: poll_tx_one,
-    drop_lock_free: None,
+    dropped_on: None,
   }));
   let future_two = Mutex::new(Some(GatedFuture {
     source: source_two.clone(),
     entered_second_poll: None,
     release_second_poll: None,
     poll_thread: poll_tx_two,
-    drop_lock_free: None,
+    dropped_on: None,
   }));
 
   let piped_one = piped_probe.actor_ref().clone();
@@ -256,7 +255,7 @@ fn a_piped_future_polls_on_the_actors_own_dispatcher_with_manual_time_and_no_sys
       entered_second_poll: None,
       release_second_poll: None,
       poll_thread: poll_tx,
-      drop_lock_free: None,
+      dropped_on: None,
     }));
     let piped_ref = piped_probe.actor_ref().clone();
     let reply_ref = result_probe.actor_ref().clone();
@@ -318,7 +317,7 @@ fn a_piped_future_arrives_with_inline_default_ec_and_standing_manual_time() {
     entered_second_poll: None,
     release_second_poll: None,
     poll_thread: poll_tx,
-    drop_lock_free: None,
+    dropped_on: None,
   }));
   let piped_ref = piped_probe.actor_ref().clone();
   let reply_ref = result_probe.actor_ref().clone();
@@ -361,7 +360,7 @@ fn a_source_that_drops_the_last_waker_under_its_lock_does_not_drop_the_future_on
     entered_second_poll: None,
     release_second_poll: None,
     poll_thread: poll_tx,
-    drop_lock_free: Some(drop_tx),
+    dropped_on: Some(drop_tx),
   }));
   let piped_ref = piped_probe.actor_ref().clone();
   kit.spawn(Behaviors::setup(move |context: &mut dyn ActorContext<&'static str>| {
@@ -372,18 +371,13 @@ fn a_source_that_drops_the_last_waker_under_its_lock_does_not_drop_the_future_on
   }));
   piped_probe.expect_message("piped");
 
-  // Drop the last waker while holding the source's lock.
-  let guard = source.0.lock().unwrap();
-  let waker = guard.waker.as_ref().expect("first poll left waker").clone();
+  // The store holds its lock from the drop of the last waker until the future is gone,
+  // so a drop on this stack cannot be mistaken for one that came after the unlock.
+  let mut guard = source.0.lock().unwrap();
+  drop(guard.waker.take().expect("the first poll left its waker"));
+  let dropped_on = drop_rx.recv_timeout(limit()).expect("the future is dropped while the source holds its lock");
   drop(guard);
-  {
-    let mut guard = source.0.lock().unwrap();
-    let stored = guard.waker.take();
-    drop(stored);
-    drop(waker);
-  }
-  let lock_was_free = drop_rx.recv_timeout(limit()).expect("future was dropped off-stack");
-  assert!(lock_was_free, "future was dropped while the source still held its lock");
+  assert_ne!(dropped_on, thread::current().id(), "the future was dropped on the stack of the source");
 }
 
 /// Dispatcher executor that refuses the next `refuse_remaining` submissions,
@@ -450,7 +444,7 @@ fn a_refused_poll_delivers_a_failure_to_map_result_without_panicking_the_waking_
     entered_second_poll: None,
     release_second_poll: None,
     poll_thread: poll_tx,
-    drop_lock_free: None,
+    dropped_on: None,
   }));
   let piped_ref = piped_probe.actor_ref().clone();
   let reply_ref = result_probe.actor_ref().clone();
@@ -518,7 +512,7 @@ fn a_pending_future_outlives_system_termination_and_delivers_to_dead_letters() {
     entered_second_poll: None,
     release_second_poll: None,
     poll_thread: poll_tx,
-    drop_lock_free: None,
+    dropped_on: None,
   }));
   let piped_ref = piped_probe.actor_ref().clone();
   kit.spawn(Behaviors::setup(move |context: &mut dyn ActorContext<&'static str>| {

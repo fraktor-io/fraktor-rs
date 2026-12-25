@@ -85,8 +85,7 @@ fn a_piped_future_that_panics_at_a_later_poll_gives_the_function_a_failure() {
   gate.complete(Ok("go"));
   assert_panic_is_a_failure(&seen.receive_message());
 
-  // The actor did not fail, and the poller of the system still polls the
-  // other futures.
+  // The actor did not fail, and its other futures are still polled.
   other.complete(Ok("fine"));
   seen.expect_message("other: Ok(\"fine\")".to_owned());
   seen.expect_no_message();
