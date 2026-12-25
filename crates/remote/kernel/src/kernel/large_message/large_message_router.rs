@@ -140,6 +140,12 @@ impl<M> LargeMessageRouter<M> {
     self
   }
 
+  /// Returns the configured number of ordinary outbound lanes (`>= 1`).
+  #[must_use]
+  pub const fn outbound_lanes(&self) -> usize {
+    self.outbound_lanes
+  }
+
   /// Returns the cached send-queue index for `path`, if previously resolved.
   #[must_use]
   pub fn cached_send_queue_index(&self, path: &str) -> Option<usize> {

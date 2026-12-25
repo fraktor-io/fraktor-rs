@@ -234,7 +234,8 @@ impl<M> RemoteAssociation<M> {
       | OutboundMessageKind::DaemonMsgCreate
       | OutboundMessageKind::ActorSelectionPriority => self.router.enqueue_control(payload_len, message)?,
       | OutboundMessageKind::ActorSelectionOrdinary => {
-        let route = OutboundSendDecision::evaluate(kind, false, false, false, false, 1, path_uid);
+        let route =
+          OutboundSendDecision::evaluate(kind, false, false, false, false, self.router.outbound_lanes(), path_uid);
         let queue_index = match route {
           | OutboundSendDecision::Route { queue_index, .. } => queue_index,
           | OutboundSendDecision::DropQuarantined => LargeMessageRouter::<M>::ORDINARY_QUEUE_INDEX,

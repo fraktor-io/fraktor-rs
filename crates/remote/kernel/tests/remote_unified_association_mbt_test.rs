@@ -19,18 +19,21 @@
 //! unified `RemoteAssociation`, `LargeMessageRouter`, and `TcpFramingDecoder`.
 
 use std::{
-  fs,
+  cell::{Cell, RefCell},
+  fmt, fs,
   path::{Path, PathBuf},
-  time::{SystemTime, UNIX_EPOCH},
+  rc::Rc,
+  time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
 use fraktor_actor_kernel_domain::actor::Address;
 use fraktor_remote_kernel::kernel::{
+  artery::artery_settings::ArterySettings,
   association::{AssociationRegistry, HandshakeInboundOutcome},
-  control::{HandshakeReq, UniqueAddress},
+  control::{HandshakeReq, HandshakeRsp, UniqueAddress},
   flush::flush_on_shutdown::FlushShutdownState,
   framing::TcpFramingDecoder,
-  handshake::HandshakeTransportSettings,
+  handshake::{HandshakeSettings, HandshakeTransportSettings},
   large_message::LargeMessageRouter,
 };
 use fraktor_remote_kernel_domain::{
@@ -43,7 +46,8 @@ use quint_connect::{
   runner::{run_test, Config as Replay, TestConfig},
   Config, Driver, Result as QuintResult, State, Step,
 };
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
+use serde_json::Value;
 
 const SPEC: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/specs/interface/remote_unified_association_contract.qnt");
 const SEED: &str = "0x2801";
@@ -63,6 +67,85 @@ struct UnifiedObservation {
   dropped_quarantined: i64,
   flush_state: String,
   framed_delivered: i64,
+}
+
+#[derive(Default)]
+struct Progress {
+  steps: Cell<usize>,
+  action: RefCell<String>,
+  divergence: RefCell<Option<String>>,
+}
+
+impl fmt::Debug for Progress {
+  fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    write!(f, "step {} {}", self.steps.get(), self.action.borrow())
+  }
+}
+
+struct Observed<D> {
+  driver: D,
+  progress: Rc<Progress>,
+}
+
+#[derive(Debug)]
+struct ObservedState<S> {
+  state: S,
+  progress: Option<Rc<Progress>>,
+}
+
+impl<'de, S: Deserialize<'de>> Deserialize<'de> for ObservedState<S> {
+  fn deserialize<De: Deserializer<'de>>(deserializer: De) -> Result<Self, De::Error> {
+    S::deserialize(deserializer).map(|state| Self { state, progress: None })
+  }
+}
+
+fn first_field_difference(model: &Value, actual: &Value) -> Option<String> {
+  for (field, want) in model.as_object().expect("object state") {
+    let got = actual.get(field);
+    if got != Some(want) {
+      let got_str = got.map_or_else(|| String::from("missing"), Value::to_string);
+      return Some(format!("{field}: expected {want}, got {got_str}"));
+    }
+  }
+  None
+}
+
+impl<S: Serialize> PartialEq for ObservedState<S> {
+  fn eq(&self, implementation: &Self) -> bool {
+    let progress = implementation.progress.as_ref().expect("implementation state on RHS");
+    let model = serde_json::to_value(&self.state).expect("model state");
+    let actual = serde_json::to_value(&implementation.state).expect("implementation state");
+    let Some(diff) = first_field_difference(&model, &actual) else {
+      return true;
+    };
+    let step = progress.steps.get().saturating_sub(1);
+    *progress.divergence.borrow_mut() = Some(format!("step {step} {}.{diff}", progress.action.borrow()));
+    false
+  }
+}
+
+impl State<Observed<UnifiedDriver>> for ObservedState<UnifiedObservation> {
+  fn from_driver(observed: &Observed<UnifiedDriver>) -> QuintResult<Self> {
+    Ok(Self { state: observed.driver.observe_state()?, progress: Some(Rc::clone(&observed.progress)) })
+  }
+}
+
+impl Driver for Observed<UnifiedDriver> {
+  type State = ObservedState<UnifiedObservation>;
+
+  fn config() -> Config {
+    <UnifiedDriver as Driver>::config()
+  }
+
+  fn step(&mut self, step: &Step) -> QuintResult {
+    let action = step
+      .nondet_pick("lastAction")
+      .and_then(|v| String::deserialize(v.clone()).ok())
+      .unwrap_or_else(|| step.action_taken().to_owned());
+    self.progress.steps.set(self.progress.steps.get() + 1);
+    self.progress.action.replace(action);
+    Driver::step(&mut self.driver, step)
+  }
 }
 
 #[derive(Default)]
@@ -264,7 +347,8 @@ fn write_mutant_spec(name: &str, find: &str, replace: &str) -> PathBuf {
   path
 }
 
-fn replay_run(spec_path: &Path, run: &str) -> Result<(), String> {
+fn replay_run(spec_path: &Path, run: &str) -> Result<usize, String> {
+  let progress = Rc::new(Progress::default());
   let config = Replay {
     test_name: run.into(),
     gen_config: TestConfig {
@@ -275,15 +359,86 @@ fn replay_run(spec_path: &Path, run: &str) -> Result<(), String> {
       seed: SEED.into(),
     },
   };
-  run_test(UnifiedDriver::default(), config).map_err(|err| format!("{err:?}"))
+  let result = run_test(Observed { driver: UnifiedDriver::default(), progress: Rc::clone(&progress) }, config);
+  let divergence = progress.divergence.take();
+  match (result, divergence) {
+    | (Ok(()), None) => Ok(progress.steps.get()),
+    | (Err(_), Some(diff)) => Err(format!("{run} {diff}")),
+    | (other, _) => panic!("{run}: replay stopped without a recorded divergence: {other:?}"),
+  }
+}
+
+#[test]
+fn actor_selection_ordinary_distributes_across_configured_lanes() {
+  let local = UniqueAddress::new(Address::with_host_port("pekko", "local", "127.0.0.1", 2550), 100);
+  let peer = Address::with_host_port("pekko", "peer1", "127.0.0.1", 2551);
+  let mut registry: AssociationRegistry<Vec<u8>> =
+    AssociationRegistry::new(local, HandshakeTransportSettings::DEFAULT.lane(StreamId::Control));
+  let assoc_id = registry.ensure_association(peer, 0);
+  let router = LargeMessageRouter::new(Vec::new(), 4, 256 * 1024, 2 * 1024 * 1024).expect("4-lane router");
+  let assoc = registry.association_mut(assoc_id).expect("assoc");
+  assoc.set_router(router);
+
+  let decision = assoc
+    .send_routed(OutboundMessageKind::ActorSelectionOrdinary, "/user/sel", 3, 12, b"sel-lane-3".to_vec())
+    .expect("route")
+    .expect("not dropped");
+  assert_eq!(decision.stream_id(), LargeMessageRouter::<Vec<u8>>::ORDINARY_STREAM_ID);
+  assert_eq!(decision.queue_index(), LargeMessageRouter::<Vec<u8>>::ORDINARY_QUEUE_INDEX + 3);
+  assert_eq!(assoc.router_mut().poll_ordinary(3), Some(b"sel-lane-3".to_vec()));
+  assert_eq!(assoc.router_mut().poll_ordinary(0), None);
+}
+
+#[test]
+fn timed_out_alias_does_not_hide_other_active_endpoint_association() {
+  let dual = ArterySettings::default().with_accept_protocol_name_strings(&["fraktor", "pekko"]);
+  let local = UniqueAddress::new(Address::with_host_port("fraktor", "sysA", "127.0.0.1", 2550), 100);
+  let hs = HandshakeSettings {
+    timeout: Duration::from_secs(5),
+    retry_interval: Duration::from_secs(1),
+    inject_interval: Duration::from_secs(30),
+    liveness_probe_interval: None,
+  };
+  let mut reg: AssociationRegistry<&'static str> = AssociationRegistry::new(local, hs).with_artery_settings(&dual);
+  let pekko_peer = Address::with_host_port("pekko", "sysB", "127.0.0.1", 2552);
+  let fraktor_peer = Address::with_host_port("fraktor", "sysB", "127.0.0.1", 2552);
+
+  // Establish assoc 1 via fraktor://, then create a separate assoc 2 via pekko:// (e.g. if created first and timed out).
+  let id1 = reg.ensure_association(fraktor_peer.clone(), 0);
+  let rsp = HandshakeRsp::new(UniqueAddress::new(fraktor_peer, 202));
+  assert!(matches!(reg.receive_handshake_rsp(&rsp, 1), HandshakeInboundOutcome::AcceptedResponse { .. }));
+
+  // Even if pekko_peer is sent later, it must reuse active assoc 1 rather than splitting the endpoint.
+  let dispatch = reg.send(pekko_peer.clone(), "reused", 2);
+  assert_eq!(dispatch.association_id(), id1);
+  assert_eq!(dispatch.delivered(), &["reused"]);
+
+  // Now test the reverse: pekko_peer starts and times out, then fraktor_peer completes; a subsequent
+  // send to pekko_peer must resolve to the active fraktor_peer association (id2), not restart timed-out id1.
+  let mut reg2: AssociationRegistry<&'static str> = AssociationRegistry::new(
+    UniqueAddress::new(Address::with_host_port("fraktor", "sysA", "127.0.0.1", 2550), 100),
+    hs,
+  )
+  .with_artery_settings(&dual);
+  let d1 = reg2.send(pekko_peer.clone(), "will-timeout", 0);
+  let _ = reg2.on_tick(Duration::from_secs(6).as_nanos() as u64);
+  let id2 = reg2.ensure_association(Address::with_host_port("fraktor", "sysB", "127.0.0.1", 2552), 7);
+  assert_ne!(d1.association_id(), id2);
+  let rsp2 = HandshakeRsp::new(UniqueAddress::new(Address::with_host_port("fraktor", "sysB", "127.0.0.1", 2552), 303));
+  assert!(matches!(reg2.receive_handshake_rsp(&rsp2, 8), HandshakeInboundOutcome::AcceptedResponse { .. }));
+  let d2 = reg2.send(pekko_peer, "after-fallback", 9);
+  assert_eq!(d2.association_id(), id2);
+  assert_eq!(d2.delivered(), &["after-fallback"]);
 }
 
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn remote_unified_association_replays_positive_runs() {
   let path = Path::new(SPEC);
-  for run in ["uidCollisionQuarantineAndMultiStreamTest", "newIncarnationClearsQuarantineGateTest"] {
-    replay_run(path, run).unwrap_or_else(|e| panic!("positive run {run} diverged: {e}"));
+  for (run, expected_steps) in
+    [("uidCollisionQuarantineAndMultiStreamTest", 12), ("newIncarnationClearsQuarantineGateTest", 7)]
+  {
+    assert_eq!(replay_run(path, run), Ok(expected_steps), "{run}");
   }
 }
 
@@ -295,26 +450,25 @@ fn remote_unified_association_rejects_mutants() {
       "collision_skips_quarantined",
       "s' = { ...s, quarantinedNotices: s.quarantinedNotices + 1 },",
       "s' = { ...s, quarantinedNotices: s.quarantinedNotices },",
-      "quarantined_notices",
+      "uidCollisionQuarantineAndMultiStreamTest step 2 HandshakePeer2Collision.quarantinedNotices: expected 0, got 1",
     ),
     (
       "quarantined_allows_user_send",
       "s' = { ...s, droppedQuarantined: s.droppedQuarantined + 1 }",
       "s' = { ...s, ordinaryQueued: s.ordinaryQueued + 1 }",
-      "dropped_quarantined",
+      "uidCollisionQuarantineAndMultiStreamTest step 6 SendUserOrdinary.ordinaryQueued: expected 2, got 1",
     ),
     (
       "quarantined_blocks_control_pierce",
       "s' = { ...s, controlQueued: s.controlQueued + 1 },",
       "s' = { ...s, droppedQuarantined: s.droppedQuarantined + 1 },",
-      "control_queued",
+      "uidCollisionQuarantineAndMultiStreamTest step 7 SendControlPierce.controlQueued: expected 0, got 1",
     ),
   ];
-  for (name, find, replace, expected_field) in mutants {
+  for (name, find, replace, expected_divergence) in mutants {
     let path = write_mutant_spec(name, find, replace);
-    let err = replay_run(&path, "uidCollisionQuarantineAndMultiStreamTest")
-      .expect_err(&format!("mutant {name} must diverge from real runtime"));
+    let actual = replay_run(&path, "uidCollisionQuarantineAndMultiStreamTest");
     drop(fs::remove_file(&path));
-    assert!(err.contains(expected_field), "mutant {name} diverged on wrong field (expected `{expected_field}`): {err}");
+    assert_eq!(actual, Err(expected_divergence.to_owned()), "mutant {name}");
   }
 }
