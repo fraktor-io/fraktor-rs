@@ -1,4 +1,4 @@
-attributes: name=app-pipeline-source buf=Some((2, 4)) dispatcher=Some("io-dispatcher") is_async=true
+attributes: name=app-pipeline-setup-source buf=Some((2, 4)) dispatcher=Some("io-dispatcher") is_async=true
 graph-mat: materialized-ok
 keep-direct: ("left-direct", 99)
 traversal-keep-both: (src-mat, 42)

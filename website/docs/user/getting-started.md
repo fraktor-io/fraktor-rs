@@ -150,7 +150,7 @@ Expected output:
 
 ```text
 single: items=[42] completed=true error=None
-flow(scale-x10) after request(2): items=[10, 20] completed=false
+flow(scale-x10) after request(2): items=[10, 20] completed=false error=None
 flow(scale-x10) after request(2): items=[10, 20, 30, 40] completed=true error=None
 failing: items=[7, 8] completed=false error=Some("upstream boom")
 materializer: is_shutdown=true retained=0
