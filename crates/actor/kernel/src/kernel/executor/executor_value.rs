@@ -2388,6 +2388,12 @@ impl SharedTables {
     self.internal_task_executor.drain();
   }
 
+  /// Takes the mark of a settle that a lost ticket has left, for a caller that
+  /// drives the system next.
+  pub(crate) fn take_left_settle(&self) {
+    self.internal_task_executor.take_left_settle();
+  }
+
   /// Drops queued internal tasks that have not started yet, without waiting
   /// for tasks already running on another thread (for `Drop`).
   pub(crate) fn clear_pending_internal_tasks(&self) {
@@ -2399,7 +2405,8 @@ impl SharedTables {
     self.internal_task_executor.release_waiting();
   }
 
-  /// Returns whether queued internal tasks await draining.
+  /// Returns whether queued internal tasks, or a settle that a lost ticket has
+  /// left, wait for a caller's drive.
   pub(crate) fn has_internal_tasks(&self) -> bool {
     self.internal_task_executor.has_pending()
   }
@@ -5282,20 +5289,20 @@ impl SharedTables {
     }
   }
 
-  /// Lets a thread of the pool drive the end of the system, as Pekko's
-  /// dispatcher threads complete `terminate`: no further run or call into the
-  /// system has to follow (#2317, #2543). An executor that runs the task
-  /// inline leaves it to the caller's drive (#1229), and without a pool that
-  /// drive is all there is.
   /// Tries to hand deferred end-of-system work to the default pool thread.
-  /// Returns `true` only when the default dispatcher has a pool executor that
-  /// accepted a coalesced settle ticket for asynchronous execution (not inline
-  /// on the caller).
+  /// Returns `true` only when a ticket that the pool has accepted, and that does
+  /// not run inline on the caller, settles the system after this call. Calls
+  /// that come before that ticket starts share it.
   pub(crate) fn try_hand_end_to_pool(&self) -> bool {
     self.manual.pool().is_some_and(|pool| pool.has_default_executor())
       && self.internal_task_executor.try_schedule_settle_async()
   }
 
+  /// Lets a thread of the pool drive the end of the system, as Pekko's
+  /// dispatcher threads complete `terminate`: no further run or call into the
+  /// system has to follow (#2317, #2543). An executor that runs the task
+  /// inline leaves it to the caller's drive (#1229), and without a pool that
+  /// drive is all there is.
   fn hand_end_to_pool(&self) {
     if self.manual.pool().is_some() {
       self.internal_task_executor.execute(Box::new(|| {}));
@@ -8490,6 +8497,7 @@ impl Executor {
   /// outside its permit, until neither finds more.
   pub(crate) fn drain(executor: &Executor, run: impl Fn(&Executor)) {
     loop {
+      executor.take_left_settle();
       executor.drain_internal_tasks();
       Self::lend(executor, &run);
       if !executor.has_internal_tasks() {

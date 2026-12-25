@@ -1,0 +1,16 @@
+{
+  "spec": "crates/actor/kernel/specs/impl/settle_ticket_impl.qnt",
+  "source": "crates/actor/kernel/src/kernel/executor/settle_ticket_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-kernel",
+  "role": "positive",
+  "mode": "quint-connect",
+  "negative_controls": [
+    "settle-ticket-mutants"
+  ],
+  "manifest": "tools/kernel-source-tests/Cargo.toml",
+  "target": "kernel_source_tests",
+  "test": "kernel_crate::kernel::executor::executor_value::tests::settle_ticket_mbt_test::settle_ticket_matches_quint_spec",
+  "job": "quint",
+  "step": "quint-connect MBT"
+}
