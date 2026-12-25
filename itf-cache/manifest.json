@@ -10,8 +10,8 @@
       "max_samples": 15,
       "max_steps": 30,
       "mbt": true,
-      "qnt_closure_hash": "2522672ac65380c62b7edb1f09c07f4408917f12f34f60724a0b0068d4fa9c59",
-      "itf_json_hash": "279cebdde56b63737d8c90ce5b618842f70a75f6c5a6fd9fb1756c916aea458b"
+      "qnt_closure_hash": "0eb8f9b6e8b32a70b696caa7bbe380c78d72658697212f1dc2cd19957157a13a",
+      "itf_json_hash": "a8b5e71f0d40e51bc0fe9661d0c33df83986a67b907cb4a0606d8520c874de5e"
     },
     "edge_frame_stream/initKeepsHeaderOfTakenFrame": {
       "spec": "crates/edge/kernel/specs/interface/edge_frame_stream_contract.qnt",
@@ -22,8 +22,8 @@
       "max_samples": 60,
       "max_steps": 30,
       "mbt": true,
-      "qnt_closure_hash": "2522672ac65380c62b7edb1f09c07f4408917f12f34f60724a0b0068d4fa9c59",
-      "itf_json_hash": "4ff546c896cfa22cc45d8772901468f47eec967c45ac75341f01b30e5c7b6bfc"
+      "qnt_closure_hash": "0eb8f9b6e8b32a70b696caa7bbe380c78d72658697212f1dc2cd19957157a13a",
+      "itf_json_hash": "98b1a961d6c414e9fddbe4c10db90741f2ff226f64966da1ea84f16b0424bc6f"
     },
     "edge_frame_stream/initLosesFrameAfterFrame": {
       "spec": "crates/edge/kernel/specs/interface/edge_frame_stream_contract.qnt",
@@ -34,8 +34,8 @@
       "max_samples": 15,
       "max_steps": 30,
       "mbt": true,
-      "qnt_closure_hash": "2522672ac65380c62b7edb1f09c07f4408917f12f34f60724a0b0068d4fa9c59",
-      "itf_json_hash": "9f39d43a70d07f226e8d113d63aa7d41ea8d069fad6f39fffd71e8fb052ddf2d"
+      "qnt_closure_hash": "0eb8f9b6e8b32a70b696caa7bbe380c78d72658697212f1dc2cd19957157a13a",
+      "itf_json_hash": "a3eb4838cb910e64b22399a899f0e293526de545a11cab429dc363f0d36b7326"
     },
     "edge_frame_stream/initRefusesLargestPayload": {
       "spec": "crates/edge/kernel/specs/interface/edge_frame_stream_contract.qnt",
@@ -46,8 +46,8 @@
       "max_samples": 15,
       "max_steps": 30,
       "mbt": true,
-      "qnt_closure_hash": "2522672ac65380c62b7edb1f09c07f4408917f12f34f60724a0b0068d4fa9c59",
-      "itf_json_hash": "b36a18b515f330830d1faaa95a9d894405019623839792f2ce32793f8c2d6b64"
+      "qnt_closure_hash": "0eb8f9b6e8b32a70b696caa7bbe380c78d72658697212f1dc2cd19957157a13a",
+      "itf_json_hash": "580932494ae09c07951b22194676a318bf3a85073af7457a4f368cc4ba56ae4b"
     },
     "edge_frame_stream/initSkipsUnknownKind": {
       "spec": "crates/edge/kernel/specs/interface/edge_frame_stream_contract.qnt",
@@ -58,8 +58,8 @@
       "max_samples": 15,
       "max_steps": 30,
       "mbt": true,
-      "qnt_closure_hash": "2522672ac65380c62b7edb1f09c07f4408917f12f34f60724a0b0068d4fa9c59",
-      "itf_json_hash": "2c170383c4618302314014bb56965af9d307dda2765ee8911b8a103585d60ba4"
+      "qnt_closure_hash": "0eb8f9b6e8b32a70b696caa7bbe380c78d72658697212f1dc2cd19957157a13a",
+      "itf_json_hash": "e8d366d5b4a30569e3b04b253197cb757cfdbc4d3c1babdbd3a5082b72bfa24e"
     },
     "edge_frame_stream/initTakesCutOffPayload": {
       "spec": "crates/edge/kernel/specs/interface/edge_frame_stream_contract.qnt",
@@ -70,8 +70,8 @@
       "max_samples": 15,
       "max_steps": 30,
       "mbt": true,
-      "qnt_closure_hash": "2522672ac65380c62b7edb1f09c07f4408917f12f34f60724a0b0068d4fa9c59",
-      "itf_json_hash": "4b149ca950f072c7fff2a3e16bfd4b540a9f010feff253141fbb73d9523f17fd"
+      "qnt_closure_hash": "0eb8f9b6e8b32a70b696caa7bbe380c78d72658697212f1dc2cd19957157a13a",
+      "itf_json_hash": "a70255c0c5423545c945ccbe5c7602427e0be70f213ea4e49cc62355dc110039"
     },
     "edge_frame_stream/initWaitsForOversizedPayload": {
       "spec": "crates/edge/kernel/specs/interface/edge_frame_stream_contract.qnt",
@@ -82,8 +82,8 @@
       "max_samples": 15,
       "max_steps": 30,
       "mbt": true,
-      "qnt_closure_hash": "2522672ac65380c62b7edb1f09c07f4408917f12f34f60724a0b0068d4fa9c59",
-      "itf_json_hash": "692703c8e1b5ba8c2da8c2d56079457898863220949ac726a367e2a60eaeedbc"
+      "qnt_closure_hash": "0eb8f9b6e8b32a70b696caa7bbe380c78d72658697212f1dc2cd19957157a13a",
+      "itf_json_hash": "a3fb7e9232507270eb832096c9ea23bd1aaae99a9d89fb33f687ae41e2bcf07c"
     },
     "partition_hub_impl/bugAsksWithoutConsumersTest": {
       "spec": "crates/stream/kernel/specs/impl/partition_hub_impl.qnt",
