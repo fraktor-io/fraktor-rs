@@ -16,11 +16,11 @@ const MUTANT_SAMPLES: usize = 40;
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Mismatch {
   trace_index: usize,
-  step_index:  usize,
-  action:      String,
-  field:       &'static str,
-  expected:    String,
-  actual:      String,
+  step_index: usize,
+  action: String,
+  field: &'static str,
+  expected: String,
+  actual: String,
 }
 
 fn build_hocon(

@@ -19,7 +19,7 @@ const KEYS: [&str; 8] = ["k0", "k1", "k2", "k3", "k4", "k5", "k6", "k7"];
 
 struct ByteCursor<'a> {
   data: &'a [u8],
-  pos:  usize,
+  pos: usize,
 }
 
 impl<'a> ByteCursor<'a> {
