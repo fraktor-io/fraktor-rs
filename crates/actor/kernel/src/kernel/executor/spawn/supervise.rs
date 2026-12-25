@@ -22,10 +22,19 @@
 
 //! Child supervision and delayed pointing for [`SharedTables`].
 
-use alloc::{boxed::Box, format, string::ToString};
+use alloc::{
+  boxed::Box,
+  format,
+  string::{String, ToString},
+};
 use core::any::type_name;
 
-use super::super::{executor_value::SharedTables, guardian::Guardian, routing::DeferredPool, ActorCell};
+use super::super::{
+  executor_value::SharedTables,
+  guardian::Guardian,
+  routing::{DeferredPool, PoolPlan},
+  ActorCell,
+};
 use crate::kernel::{
   actor::{
     actor_ref::ActorRef,
@@ -35,6 +44,8 @@ use crate::kernel::{
   dispatch::{mailbox::Mailbox, Failure},
   execution_host::{catch_unwind, describe_panic_payload},
   message::Envelope,
+  routing::routed_endpoint::RoutedEndpoint,
+  sync::Arc,
 };
 
 impl SharedTables {
@@ -172,27 +183,39 @@ impl SharedTables {
       }
       return Ok(());
     }
+    enum PendingPool {
+      Prepared(Arc<RoutedEndpoint>, String, Box<PoolPlan>),
+      OnSupervise(Arc<RoutedEndpoint>, String, ActorRef),
+    }
+
+    let mut pending_pool = None;
     match pool {
       | Some(DeferredPool::Prepared(pool, retry)) => {
         // A routee that the initial resize cannot create fails the head's
         // creation, as a queue that throws does. Keep the plan so a parent's
         // `Restart` retries pool initialization once the failed attempt's
         // children have stopped.
-        if let Err(error) = self.start_pool_routees(child, pool) {
-          Self::hold_creation_failure(mailbox, Some(Box::new(error)));
-          child.clear_routed_routees();
-          node.replace_deferred_pool(DeferredPool::Retry(retry));
-          if !Mailbox::point_and_enqueue_create(mailbox) {
-            return Err(RejectedExecutionException::execution_rejected());
-          }
-          return Ok(());
+        match self.start_pool_routees_holding(child, pool) {
+          | Ok((endpoint, problem)) => pending_pool = Some(PendingPool::Prepared(endpoint, problem, retry)),
+          | Err(error) => {
+            Self::hold_creation_failure(mailbox, Some(Box::new(error)));
+            child.clear_routed_routees();
+            node.replace_deferred_pool(DeferredPool::Retry(retry));
+            if !Mailbox::point_and_enqueue_create(mailbox) {
+              return Err(RejectedExecutionException::execution_rejected());
+            }
+            return Ok(());
+          },
         }
       },
       | Some(DeferredPool::OnSupervise(plan)) => {
         let guardian = plan.guardian.clone();
-        if let Err(error) = self.start_planned_pool(child, *plan) {
-          self.fail_guardian_for_routees(&guardian, child, error);
-          return Ok(());
+        match self.start_planned_pool_holding(child, *plan) {
+          | Ok((endpoint, problem)) => pending_pool = Some(PendingPool::OnSupervise(endpoint, problem, guardian)),
+          | Err(error) => {
+            self.fail_guardian_for_routees(&guardian, child, error);
+            return Ok(());
+          },
         }
       },
       | Some(DeferredPool::Retry(plan)) => {
@@ -203,6 +226,23 @@ impl SharedTables {
     let attached = child.open_routing_if_empty_after(|| Mailbox::point_and_enqueue_create(mailbox));
     if !attached {
       return Err(RejectedExecutionException::execution_rejected());
+    }
+    // Only route held messages after the head is scheduled
+    // (`RepointableActorRef.scala:129-131, 224-250`, #2652).
+    match pending_pool {
+      | Some(PendingPool::Prepared(endpoint, problem, retry)) => {
+        if let Err(error) = self.finish_pool_routees_start(child, &endpoint, problem) {
+          Self::hold_creation_failure(mailbox, Some(Box::new(error)));
+          child.clear_routed_routees();
+          node.replace_deferred_pool(DeferredPool::Retry(retry));
+        }
+      },
+      | Some(PendingPool::OnSupervise(endpoint, problem, guardian)) => {
+        if let Err(error) = self.finish_pool_routees_start(child, &endpoint, problem) {
+          self.fail_guardian_for_routees(&guardian, child, error);
+        }
+      },
+      | None => {},
     }
     Ok(())
   }

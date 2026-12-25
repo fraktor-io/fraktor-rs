@@ -16,6 +16,7 @@ module rejected_actor_start_contract {
   var parentRestarts: int
   var lastOutcome: str
   var lastErrorCount: int
+  var attachedRouteeDelivered: int
 
   action init = all {
     systemAlive' = true,
@@ -24,6 +25,7 @@ module rejected_actor_start_contract {
     parentRestarts' = 0,
     lastOutcome' = "init",
     lastErrorCount' = 0,
+    attachedRouteeDelivered' = 0,
   }
 
   // context.actor_of on a rejecting dispatcher: returns RejectedExecution,
@@ -37,6 +39,7 @@ module rejected_actor_start_contract {
     parentRestarts' = parentRestarts,
     lastOutcome' = "plain_rejected_retained",
     lastErrorCount' = 1,
+    attachedRouteeDelivered' = attachedRouteeDelivered,
   }
 
   // Unhandled rejection from context.actor_of fails the parent to its supervisor;
@@ -51,6 +54,7 @@ module rejected_actor_start_contract {
     parentRestarts' = parentRestarts + 1,
     lastOutcome' = "unhandled_parent_restarted",
     lastErrorCount' = 3,
+    attachedRouteeDelivered' = attachedRouteeDelivered,
   }
 
   // Pool router whose router dispatcher rejects returns ConfigurationException
@@ -63,6 +67,7 @@ module rejected_actor_start_contract {
     parentRestarts' = parentRestarts,
     lastOutcome' = "pool_head_rejected_config_err",
     lastErrorCount' = 1,
+    attachedRouteeDelivered' = attachedRouteeDelivered,
   }
 
   // Group router whose router dispatcher rejects returns ConfigurationException
@@ -75,6 +80,7 @@ module rejected_actor_start_contract {
     parentRestarts' = parentRestarts,
     lastOutcome' = "group_head_rejected_config_err",
     lastErrorCount' = 1,
+    attachedRouteeDelivered' = attachedRouteeDelivered,
   }
 
   // Fixed pool router with accepting head dispatcher and rejecting routee
@@ -88,6 +94,7 @@ module rejected_actor_start_contract {
     parentRestarts' = parentRestarts,
     lastOutcome' = "fixed_pool_routee_rejected_config_err",
     lastErrorCount' = 2,
+    attachedRouteeDelivered' = attachedRouteeDelivered,
   }
 
   // Resizable pool router whose initial_resize routee dispatcher rejects rolls
@@ -101,6 +108,7 @@ module rejected_actor_start_contract {
     parentRestarts' = parentRestarts,
     lastOutcome' = "resizable_pool_routee_rejected_config_err",
     lastErrorCount' = 2,
+    attachedRouteeDelivered' = attachedRouteeDelivered,
   }
 
   // Parent suspended N = 1 time spawning a child on a rejecting dispatcher
@@ -113,6 +121,7 @@ module rejected_actor_start_contract {
     parentRestarts' = parentRestarts,
     lastOutcome' = "suspended_parent_2n_plus_1",
     lastErrorCount' = 3,
+    attachedRouteeDelivered' = attachedRouteeDelivered,
   }
 
   // system.actor_of on a rejecting dispatcher fails the guardian and terminates
@@ -125,6 +134,21 @@ module rejected_actor_start_contract {
     parentRestarts' = parentRestarts,
     lastOutcome' = "system_actor_of_terminated",
     lastErrorCount' = 1,
+    attachedRouteeDelivered' = attachedRouteeDelivered,
+  }
+
+  // Attached pool router whose head dispatcher rejects must not route held or
+  // later messages to its routees (#2652, RepointableActorRef.scala:129-131,
+  // 224-250).
+  action attachedPoolHeadRejected = all {
+    systemAlive,
+    systemAlive' = true,
+    childRegistered' = childRegistered,
+    routerNameFree' = routerNameFree,
+    parentRestarts' = parentRestarts,
+    lastOutcome' = "attached_pool_head_rejected_no_routee_delivery",
+    lastErrorCount' = 1,
+    attachedRouteeDelivered' = 0,
   }
 
   action stayTerminated = all {
@@ -135,6 +159,7 @@ module rejected_actor_start_contract {
     parentRestarts' = parentRestarts,
     lastOutcome' = lastOutcome,
     lastErrorCount' = lastErrorCount,
+    attachedRouteeDelivered' = attachedRouteeDelivered,
   }
 
   action step = any {
@@ -145,6 +170,7 @@ module rejected_actor_start_contract {
     spawnFixedPoolRouteeRejected,
     spawnResizablePoolRouteeRejected,
     spawnWhileSuspended,
+    attachedPoolHeadRejected,
     systemActorOfRejected,
     stayTerminated,
   }
@@ -159,6 +185,7 @@ module rejected_actor_start_contract {
     parentRestarts' = parentRestarts,
     lastOutcome' = "plain_rejected_retained",
     lastErrorCount' = 1,
+    attachedRouteeDelivered' = attachedRouteeDelivered,
   }
 
   action mutantResizableLeaksRouterName = all {
@@ -169,6 +196,7 @@ module rejected_actor_start_contract {
     parentRestarts' = parentRestarts,
     lastOutcome' = "resizable_pool_routee_rejected_config_err",
     lastErrorCount' = 2,
+    attachedRouteeDelivered' = attachedRouteeDelivered,
   }
 
   action mutantSuspendedWrongErrorCount = all {
@@ -179,6 +207,7 @@ module rejected_actor_start_contract {
     parentRestarts' = parentRestarts,
     lastOutcome' = "suspended_parent_2n_plus_1",
     lastErrorCount' = 1,
+    attachedRouteeDelivered' = attachedRouteeDelivered,
   }
 
   action mutantSystemActorOfStaysAlive = all {
@@ -189,6 +218,18 @@ module rejected_actor_start_contract {
     parentRestarts' = parentRestarts,
     lastOutcome' = "system_actor_of_terminated",
     lastErrorCount' = 1,
+    attachedRouteeDelivered' = attachedRouteeDelivered,
+  }
+
+  action mutantAttachedPoolRoutesHeldMessages = all {
+    systemAlive,
+    systemAlive' = true,
+    childRegistered' = childRegistered,
+    routerNameFree' = routerNameFree,
+    parentRestarts' = parentRestarts,
+    lastOutcome' = "attached_pool_head_rejected_no_routee_delivery",
+    lastErrorCount' = 1,
+    attachedRouteeDelivered' = 1,
   }
 
   pure val routerOutcomes = Set(
@@ -213,12 +254,16 @@ module rejected_actor_start_contract {
   val inv_unhandled_restarts =
     (lastOutcome == "unhandled_parent_restarted") implies (parentRestarts >= 1)
 
+  val inv_attached_pool_no_routee_delivery =
+    (lastOutcome == "attached_pool_head_rejected_no_routee_delivery") implies (attachedRouteeDelivered == 0)
+
   val invariant = all {
     inv_plain_keeps_child,
     inv_router_frees_name,
     inv_suspended_2n_plus_1,
     inv_system_actor_of_terminates,
     inv_unhandled_restarts,
+    inv_attached_pool_no_routee_delivery,
   }
 
   run rejectedStartLifecycleTest =
@@ -230,6 +275,7 @@ module rejected_actor_start_contract {
       .then(spawnFixedPoolRouteeRejected).expect(invariant)
       .then(spawnResizablePoolRouteeRejected).expect(invariant)
       .then(spawnWhileSuspended).expect(invariant)
+      .then(attachedPoolHeadRejected).expect(invariant)
       .then(systemActorOfRejected).expect(invariant)
 
   run mutantPlainFreesChildBreaksInvariantTest =
@@ -243,4 +289,7 @@ module rejected_actor_start_contract {
 
   run mutantSystemActorOfStaysAliveBreaksInvariantTest =
     init.then(mutantSystemActorOfStaysAlive).expect(not(inv_system_actor_of_terminates))
+
+  run mutantAttachedPoolRoutesHeldMessagesBreaksInvariantTest =
+    init.then(mutantAttachedPoolRoutesHeldMessages).expect(not(inv_attached_pool_no_routee_delivery))
 }

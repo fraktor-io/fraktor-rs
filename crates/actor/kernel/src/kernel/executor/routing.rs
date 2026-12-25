@@ -731,6 +731,19 @@ impl SharedTables {
   }
 
   pub(super) fn start_pool_routees(&self, head: &ActorRef, pool: PoolRoutees) -> Result<(), ConfigurationException> {
+    let (endpoint, problem) = self.start_pool_routees_holding(head, pool)?;
+    self.finish_pool_routees_start(head, &endpoint, problem)
+  }
+
+  /// Starts the initial routees and runs the initial resize while keeping
+  /// `endpoint` holding normal messages until [`finish_pool_routees_start`]
+  /// runs after the head is scheduled (`RepointableActorRef.scala:129-131,
+  /// 224-250`, #2652).
+  pub(super) fn start_pool_routees_holding(
+    &self,
+    head: &ActorRef,
+    pool: PoolRoutees,
+  ) -> Result<(Arc<RoutedEndpoint>, String), ConfigurationException> {
     let endpoint = Arc::clone(&pool.endpoint);
     let problem = pool.problem.clone();
     endpoint.hold_until_started(head);
@@ -738,9 +751,20 @@ impl SharedTables {
       endpoint.abandon_holding();
       return Err(error);
     }
+    Ok((endpoint, problem))
+  }
+
+  /// Flushes messages held during pool startup once the router head has been
+  /// scheduled (`RepointableActorRef.scala:129-131, 224-250`, #2652).
+  pub(super) fn finish_pool_routees_start(
+    &self,
+    head: &ActorRef,
+    endpoint: &RoutedEndpoint,
+    problem: String,
+  ) -> Result<(), ConfigurationException> {
     if let Err(payload) = ActorError::catch(|| endpoint.started()) {
       endpoint.abandon_holding();
-      self.abandon_initial_routees(head, &endpoint);
+      self.abandon_initial_routees(head, endpoint);
       return Err(Self::refuse_queue(problem, payload));
     }
     Ok(())
@@ -869,13 +893,28 @@ impl SharedTables {
     }
   }
 
-  /// Prepares and starts the first routees of an attached pool in its
-  /// guardian's turn, with the deployment for each routee's path applied.
+  /// Prepares and starts the first routees of an attached pool and flushes
+  /// held messages (used on restart retry when the head is already running).
   pub(super) fn start_planned_pool(&self, head: &ActorRef, plan: PoolPlan) -> Result<(), ConfigurationException> {
+    let (endpoint, problem) = self.start_planned_pool_holding(head, plan)?;
+    self.finish_pool_routees_start(head, &endpoint, problem)
+  }
+
+  /// Prepares and starts the first routees of an attached pool in its
+  /// guardian's turn while keeping `endpoint` holding until the head is
+  /// scheduled (`RepointableActorRef.scala:129-131, 224-250`, #2652).
+  pub(super) fn start_planned_pool_holding(
+    &self,
+    head: &ActorRef,
+    plan: PoolPlan,
+  ) -> Result<(Arc<RoutedEndpoint>, String), ConfigurationException> {
     let PoolPlan { endpoint, props, head_dispatcher, routee_props, count, .. } = plan;
     let routees = self.prepare_pool_routees(&head.path(), &props, &head_dispatcher, &routee_props, count)?;
     let problem = Self::router_queue_problem(&head.path(), &props);
-    self.start_pool_routees(head, PoolRoutees { endpoint, routees, routee_props: Box::new(routee_props), problem })
+    self.start_pool_routees_holding(
+      head,
+      PoolRoutees { endpoint, routees, routee_props: Box::new(routee_props), problem },
+    )
   }
 
   /// Fails `guardian` for a routee of an attached pool that was refused:
