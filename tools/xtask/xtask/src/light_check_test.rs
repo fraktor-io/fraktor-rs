@@ -1,8 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
+use std::{
+  collections::BTreeMap,
+  ffi::{OsStr, OsString},
+  path::Path,
+};
+
 use super::{
   cargo_steps,
   changes::{Changes, Package, Tests},
-  gate_steps, placements, tests_executed, tool_steps, Step,
+  gate_steps, placements, run_step, step_command, tests_executed, tool_steps, Step,
 };
 
 fn package(name: &str, workspace: &str, tests: Tests) -> Package {
@@ -119,7 +125,7 @@ fn a_kernel_loom_tests_change_runs_cargo_test_with_cfg_loom_and_requires_tests()
     steps.iter().map(Step::command_line).collect::<Vec<_>>(),
     [
       "cargo check --locked --manifest-path tools/kernel-loom-tests/Cargo.toml --all-targets",
-      "RUSTFLAGS=\"--cfg loom\" cargo test --locked --manifest-path tools/kernel-loom-tests/Cargo.toml --release --test mailbox -- --test-threads=1",
+      "RUSTFLAGS=\"--cfg loom\" cargo test --locked --manifest-path tools/kernel-loom-tests/Cargo.toml --color=never --release --test mailbox -- --test-threads=1 --color=never",
     ]
   );
   assert!(!steps[0].require_tests_run);
@@ -130,4 +136,30 @@ fn a_kernel_loom_tests_change_runs_cargo_test_with_cfg_loom_and_requires_tests()
 fn tests_executed_counts_running_tests_and_rejects_zero() {
   assert_eq!(tests_executed(b"running 0 tests\n\ntest result: ok. 0 passed; 0 failed\n"), 0);
   assert_eq!(tests_executed(b"running 1 test\nrunning 3 tests\n"), 4);
+}
+
+#[test]
+fn require_tests_run_overrides_cargo_term_color_to_never() {
+  let envs = BTreeMap::from([("CARGO_TERM_COLOR", OsString::from("always"))]);
+  let required = Step { require_tests_run: true, ..Step::new("required", "cargo", ["test"]) };
+  let required_cmd = step_command(Path::new("."), &required, &envs);
+  let required_color = required_cmd.get_envs().find(|(key, _)| *key == OsStr::new("CARGO_TERM_COLOR"));
+  assert_eq!(required_color, Some((OsStr::new("CARGO_TERM_COLOR"), Some(OsStr::new("never")))));
+
+  let regular = Step::new("regular", "cargo", ["check"]);
+  let regular_cmd = step_command(Path::new("."), &regular, &envs);
+  let regular_color = regular_cmd.get_envs().find(|(key, _)| *key == OsStr::new("CARGO_TERM_COLOR"));
+  assert_eq!(regular_color, Some((OsStr::new("CARGO_TERM_COLOR"), Some(OsStr::new("always")))));
+}
+
+#[cfg(unix)]
+#[test]
+fn run_step_forces_uncolored_output_when_tests_are_required() {
+  let envs = BTreeMap::from([("CARGO_TERM_COLOR", OsString::from("always"))]);
+  let script = r#"if [ "$CARGO_TERM_COLOR" = "never" ]; then printf 'running 1 test\n'; else printf '\033[32mrunning 1 test\033[0m\n'; fi"#;
+  let passing = Step { require_tests_run: true, ..Step::new("loom", "sh", ["-c", script]) };
+  assert!(run_step(Path::new("."), &passing, &envs).passed);
+
+  let zero = Step { require_tests_run: true, ..Step::new("loom-zero", "sh", ["-c", "printf 'running 0 tests\\n'"]) };
+  assert!(!run_step(Path::new("."), &zero, &envs).passed);
 }
