@@ -17,11 +17,11 @@
 //! Command-handling context passed to [`PersistentActorBehavior::receive_command`](super::PersistentActorBehavior::receive_command)
 //! and persist/defer callbacks.
 
-use alloc::{boxed::Box, vec::Vec};
+use alloc::{boxed::Box, string::ToString, vec::Vec};
 
 use fraktor_actor_kernel::kernel::{
   actor::{
-    actor_path::ActorPath, actor_ref::ActorRef, error::StashOverflowException, supervision::ActorError, ActorContext,
+    actor_path::ActorPath, actor_ref::ActorRef, error::IllegalStateException, supervision::ActorError, ActorContext,
   },
   message::Message,
 };
@@ -37,13 +37,12 @@ use crate::delivery::{DeliveryError, DeliverySnapshot};
 /// operations, and integrated `AtLeastOnceDelivery` operations.
 pub struct CommandContext<'a, 'ctx, B: PersistentActorBehavior> {
   pub(super) actor_ctx: &'a mut ActorContext<'ctx>,
-  pub(super) runtime: &'a mut RuntimeState<B>,
-  pub(super) immediate_defers: Vec<(PersistCallback<B>, Message)>,
+  pub(super) state: &'a mut RuntimeState<B>,
 }
 
 impl<'a, 'ctx, B: PersistentActorBehavior> CommandContext<'a, 'ctx, B> {
-  pub(super) fn new(actor_ctx: &'a mut ActorContext<'ctx>, runtime: &'a mut RuntimeState<B>) -> Self {
-    Self { actor_ctx, runtime, immediate_defers: Vec::new() }
+  pub(super) fn new(actor_ctx: &'a mut ActorContext<'ctx>, state: &'a mut RuntimeState<B>) -> Self {
+    Self { actor_ctx, state }
   }
 
   /// Returns a shared reference to the underlying [`ActorContext`].
@@ -53,6 +52,9 @@ impl<'a, 'ctx, B: PersistentActorBehavior> CommandContext<'a, 'ctx, B> {
   }
 
   /// Returns a mutable reference to the underlying [`ActorContext`].
+  ///
+  /// Stash through [`Self::stash`] and [`Self::unstash_all`], which keep the order with the internal
+  /// stash; the methods of [`ActorContext`] do not know it.
   pub fn actor_context_mut(&mut self) -> &mut ActorContext<'ctx> {
     self.actor_ctx
   }
@@ -72,23 +74,23 @@ impl<'a, 'ctx, B: PersistentActorBehavior> CommandContext<'a, 'ctx, B> {
   /// Returns the highest persisted or replayed sequence number so far.
   #[must_use]
   pub const fn last_sequence_nr(&self) -> u64 {
-    self.runtime.last_sequence_nr
+    self.state.last_sequence_nr
   }
 
   /// Returns `true` if recovery is still running.
   #[must_use]
   pub const fn recovery_running(&self) -> bool {
-    self.runtime.mode.recovery_running()
+    self.state.mode.recovery_running()
   }
 
   /// Returns `true` if recovery has completed.
   #[must_use]
   pub const fn recovery_finished(&self) -> bool {
-    !self.runtime.mode.recovery_running()
+    !self.state.mode.recovery_running()
   }
 
   /// Persists one `event` and stashes incoming commands until `handler` finishes
-  /// (`Eventsourced.scala:405-420`).
+  /// (`Eventsourced.scala:403-418`).
   ///
   /// # Errors
   ///
@@ -98,11 +100,11 @@ impl<'a, 'ctx, B: PersistentActorBehavior> CommandContext<'a, 'ctx, B> {
     F: FnOnce(&mut B, &mut CommandContext<'_, '_, B>, Message) -> Result<(), ActorError> + Send + 'static,
   {
     let sender = Some(self.actor_ctx.sender());
-    self.runtime.enqueue_persist(sender, event, true, Box::new(handler))
+    self.state.enqueue_persist(sender, event, true, Box::new(handler))
   }
 
   /// Persists `events` atomically and stashes incoming commands until all handlers finish
-  /// (`Eventsourced.scala:422-444`).
+  /// (`Eventsourced.scala:423-447`).
   ///
   /// # Errors
   ///
@@ -119,11 +121,11 @@ impl<'a, 'ctx, B: PersistentActorBehavior> CommandContext<'a, 'ctx, B> {
           as PersistCallback<B>
       })
       .collect();
-    self.runtime.enqueue_persist_all(sender, events, true, handlers)
+    self.state.enqueue_persist_all(sender, events, true, handlers)
   }
 
   /// Persists one `event` asynchronously without stashing incoming commands
-  /// (`Eventsourced.scala:446-462`).
+  /// (`Eventsourced.scala:453-465`).
   ///
   /// # Errors
   ///
@@ -133,11 +135,11 @@ impl<'a, 'ctx, B: PersistentActorBehavior> CommandContext<'a, 'ctx, B> {
     F: FnOnce(&mut B, &mut CommandContext<'_, '_, B>, Message) -> Result<(), ActorError> + Send + 'static,
   {
     let sender = Some(self.actor_ctx.sender());
-    self.runtime.enqueue_persist(sender, event, false, Box::new(handler))
+    self.state.enqueue_persist(sender, event, false, Box::new(handler))
   }
 
   /// Persists `events` atomically without stashing incoming commands
-  /// (`Eventsourced.scala:464-484`).
+  /// (`Eventsourced.scala:471-489`).
   ///
   /// # Errors
   ///
@@ -154,41 +156,43 @@ impl<'a, 'ctx, B: PersistentActorBehavior> CommandContext<'a, 'ctx, B> {
           as PersistCallback<B>
       })
       .collect();
-    self.runtime.enqueue_persist_all(sender, events, false, handlers)
+    self.state.enqueue_persist_all(sender, events, false, handlers)
   }
 
   /// Defers `handler` until all prior persist/defer callbacks complete, stashing incoming commands
-  /// while pending (`Eventsourced.scala:499-513`). If no invocations are pending, runs immediately.
+  /// while pending (`Eventsourced.scala:510-521`). If no invocations are pending, `handler` runs with
+  /// `behavior` before this returns.
   ///
   /// # Errors
   ///
-  /// Returns an error if called during replay.
-  pub fn defer<F>(&mut self, event: Message, handler: F) -> Result<(), ActorError>
+  /// Returns an error if called during replay, or the error of a `handler` that ran at once.
+  pub fn defer<F>(&mut self, behavior: &mut B, event: Message, handler: F) -> Result<(), ActorError>
   where
     F: FnOnce(&mut B, &mut CommandContext<'_, '_, B>, Message) -> Result<(), ActorError> + Send + 'static,
   {
     let sender = Some(self.actor_ctx.sender());
-    if let Some(immediate) = self.runtime.enqueue_defer(sender, event, true, Box::new(handler))? {
-      self.immediate_defers.push(immediate);
+    match self.state.enqueue_defer(sender, event, true, Box::new(handler))? {
+      | Some((handler, event)) => handler(behavior, self, event),
+      | None => Ok(()),
     }
-    Ok(())
   }
 
   /// Defers `handler` until all prior persist/defer callbacks complete without stashing incoming
-  /// commands (`Eventsourced.scala:486-497`). If no invocations are pending, runs immediately.
+  /// commands (`Eventsourced.scala:494-504`). If no invocations are pending, `handler` runs with
+  /// `behavior` before this returns.
   ///
   /// # Errors
   ///
-  /// Returns an error if called during replay.
-  pub fn defer_async<F>(&mut self, event: Message, handler: F) -> Result<(), ActorError>
+  /// Returns an error if called during replay, or the error of a `handler` that ran at once.
+  pub fn defer_async<F>(&mut self, behavior: &mut B, event: Message, handler: F) -> Result<(), ActorError>
   where
     F: FnOnce(&mut B, &mut CommandContext<'_, '_, B>, Message) -> Result<(), ActorError> + Send + 'static,
   {
     let sender = Some(self.actor_ctx.sender());
-    if let Some(immediate) = self.runtime.enqueue_defer(sender, event, false, Box::new(handler))? {
-      self.immediate_defers.push(immediate);
+    match self.state.enqueue_defer(sender, event, false, Box::new(handler))? {
+      | Some((handler, event)) => handler(behavior, self, event),
+      | None => Ok(()),
     }
-    Ok(())
   }
 
   /// Deletes all journal messages up to `to_sequence_nr` inclusive (`Eventsourced.scala:536-544`).
@@ -196,53 +200,54 @@ impl<'a, 'ctx, B: PersistentActorBehavior> CommandContext<'a, 'ctx, B> {
   /// If `to_sequence_nr != u64::MAX && to_sequence_nr > last_sequence_nr()`, sends
   /// `DeleteMessagesFailure` to `self` without contacting the journal.
   pub fn delete_messages(&self, to_sequence_nr: u64) {
-    self.runtime.delete_messages(self.actor_ctx, to_sequence_nr);
+    self.state.delete_messages(self.actor_ctx, to_sequence_nr);
   }
 
   /// Saves `snapshot` at `last_sequence_nr()` to the configured snapshot store.
   pub fn save_snapshot(&self, snapshot: Message) {
-    self.runtime.save_snapshot(self.actor_ctx, snapshot);
+    self.state.save_snapshot(self.actor_ctx, snapshot);
   }
 
   /// Deletes the snapshot at `sequence_nr`.
   pub fn delete_snapshot(&self, sequence_nr: u64) {
-    self.runtime.delete_snapshot(self.actor_ctx, sequence_nr);
+    self.state.delete_snapshot(self.actor_ctx, sequence_nr);
   }
 
   /// Deletes all snapshots matching `criteria`.
   pub fn delete_snapshots(&self, criteria: SnapshotSelectionCriteria) {
-    self.runtime.delete_snapshots(self.actor_ctx, criteria);
+    self.state.delete_snapshots(self.actor_ctx, criteria);
   }
 
   /// Stashes the current message into the **user stash** (separate from the internal stash).
   ///
-  /// # Panics
-  ///
-  /// Panics if the user stash overflows or the same message is stashed twice.
-  pub fn stash(&mut self) {
-    self.actor_ctx.stash();
-  }
-
-  /// Attempts to stash the current message into the **user stash** without panicking on overflow.
-  ///
   /// # Errors
   ///
-  /// Returns [`StashOverflowException`] if the user stash is at capacity.
+  /// Returns an [`IllegalStateException`] while a journal response is handled, as inside a persist
+  /// or defer callback that the journal answered (`Eventsourced.scala:582-588`), and a
+  /// [`StashOverflowException`](fraktor_actor_kernel::kernel::actor::error::StashOverflowException)
+  /// if the user stash is at capacity.
   ///
   /// # Panics
   ///
-  /// Panics if called outside message handling or on a duplicate stash.
-  pub fn try_stash(&mut self) -> Result<(), StashOverflowException> {
-    self.actor_ctx.try_stash()
+  /// Panics if the same message is stashed twice.
+  pub fn stash(&mut self) -> Result<(), ActorError> {
+    if self.state.handling_journal_response {
+      return Err(
+        IllegalStateException::new("Do not call stash inside of persist callback or during recovery.".to_string())
+          .into(),
+      );
+    }
+    Ok(self.actor_ctx.try_stash()?)
   }
 
-  /// Unstashes all messages from the **user stash** to the front of the actor's mailbox.
+  /// Puts all messages of the **user stash** in front of the internal stash, from which they return
+  /// to the mailbox one by one (`Eventsourced.scala:590-595`).
   pub fn unstash_all(&mut self) {
-    self.actor_ctx.unstash_all();
+    self.state.unstash_user_stash(self.actor_ctx);
   }
 
   /// Delivers a message with at-least-once semantics to `destination`
-  /// (`AtLeastOnceDelivery.scala:271-288`).
+  /// (`AtLeastOnceDelivery.scala:272-287`).
   ///
   /// # Errors
   ///
@@ -252,29 +257,30 @@ impl<'a, 'ctx, B: PersistentActorBehavior> CommandContext<'a, 'ctx, B> {
     destination: ActorPath,
     build_message: impl FnOnce(u64) -> Message,
   ) -> Result<(), DeliveryError> {
-    self.runtime.deliver(self.actor_ctx, destination, build_message)
+    self.state.deliver(self.actor_ctx, destination, build_message)
   }
 
   /// Confirms delivery `delivery_id`, returning `true` on the first confirmation
-  /// (`AtLeastOnceDelivery.scala:307-313`).
+  /// (`AtLeastOnceDelivery.scala:309-317`).
   pub fn confirm_delivery(&mut self, delivery_id: u64) -> bool {
-    self.runtime.confirm_delivery(delivery_id)
+    self.state.confirm_delivery(delivery_id)
   }
 
   /// Returns the number of unconfirmed at-least-once deliveries.
   #[must_use]
   pub fn number_of_unconfirmed(&self) -> u64 {
-    self.runtime.number_of_unconfirmed()
+    self.state.number_of_unconfirmed()
   }
 
   /// Captures the current at-least-once delivery state for snapshotting.
   #[must_use]
   pub fn get_delivery_snapshot(&self) -> Option<DeliverySnapshot<ActorPath, Message>> {
-    self.runtime.get_delivery_snapshot()
+    self.state.get_delivery_snapshot()
   }
 
-  /// Restores at-least-once delivery state from a snapshot.
+  /// Replaces the at-least-once delivery state with `snapshot`. It neither sends nor starts the
+  /// redelivery timer (`AtLeastOnceDelivery.scala:371-377`).
   pub fn set_delivery_snapshot(&mut self, snapshot: DeliverySnapshot<ActorPath, Message>) {
-    self.runtime.set_delivery_snapshot(self.actor_ctx, snapshot);
+    self.state.set_delivery_snapshot(snapshot);
   }
 }

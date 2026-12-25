@@ -16,12 +16,11 @@
 
 //! Real `fraktor-actor` host for Classic `PersistentActor` (`Eventsourced.scala`).
 
-use alloc::{format, string::ToString, vec::Vec};
-use core::mem;
+use alloc::{format, string::ToString};
 
 use fraktor_actor_kernel::kernel::{
   actor::{
-    error::{IllegalArgumentException, IllegalStateException},
+    error::{ActorInitializationException, IllegalArgumentException, IllegalStateException},
     supervision::{ActorError, FailureCause},
     Actor, ActorContext, Props,
   },
@@ -31,23 +30,26 @@ use fraktor_persistence_domain::effector::EventsourcedMode;
 use fraktor_persistence_port::snapshot::SnapshotSelection;
 
 use super::{
-  pending_handler_invocation::{PendingHandlerInvocation, PersistCallback},
-  runtime_state::{InternalUnstashed, RecoveryTick, RedeliveryTickMessage, RuntimeState},
+  pending_handler_invocation::PendingHandlerInvocation,
+  runtime_state::{RecoveryTick, RedeliveryTickMessage, RuntimeState},
   CommandContext, PersistentActorBehavior, RecoveryContext, RecoveryEvent,
 };
 use crate::{
   extension::Persistence,
-  journal::protocol::{ReplayBatchResponse, ReplayControl, ReplayMessages, ReplayResponse, WriteResponse},
+  journal::protocol::{
+    DeleteMessagesFailure, DeleteMessagesSuccess, ReplayBatchResponse, ReplayControl, ReplayMessages, ReplayResponse,
+    WriteResponse,
+  },
   permitter::{RecoveryPermitGranted, RequestRecoveryPermit},
   snapshot::protocol::{LoadSnapshot, LoadSnapshotFailed, LoadSnapshotResult, SelectedSnapshot},
 };
 
 /// Hosts a [`PersistentActorBehavior`] as a real [`Actor`] wired to `/system/recoveryPermitter`,
 /// shared journal and snapshot store actors, dual stashes, and optional integrated
-/// `AtLeastOnceDelivery` (`Eventsourced.scala:55-61,251-314,440-571,704-994`).
+/// `AtLeastOnceDelivery` (`Eventsourced.scala:62-995`).
 pub struct EventsourcedActor<B: PersistentActorBehavior> {
   behavior: B,
-  runtime: RuntimeState<B>,
+  state: RuntimeState<B>,
 }
 
 impl<B: PersistentActorBehavior> EventsourcedActor<B> {
@@ -56,13 +58,13 @@ impl<B: PersistentActorBehavior> EventsourcedActor<B> {
   pub fn props(factory: impl Fn() -> B + Send + Sync + 'static) -> Props {
     Props::new(move || {
       let behavior = factory();
-      let runtime = RuntimeState::new(&behavior);
-      Self { behavior, runtime }
+      let state = RuntimeState::new(&behavior);
+      Self { behavior, state }
     })
   }
 
   fn initialize_plugins(&mut self, context: &mut ActorContext<'_>) -> Result<(), ActorError> {
-    if self.runtime.persistence_id.trim().is_empty() {
+    if self.state.persistence_id.trim().is_empty() {
       return Err(
         IllegalArgumentException::new(format!(
           "persistenceId cannot be empty for PersistentActor [{}]",
@@ -83,26 +85,26 @@ impl<B: PersistentActorBehavior> EventsourcedActor<B> {
     let snapshot_settings = persistence
       .snapshot_store_settings_for(snapshot_id)
       .map_err(|err| IllegalStateException::new(err.to_string()))?;
-    self.runtime.journal = Some(journal);
-    self.runtime.snapshot_store = Some(snapshot_store);
-    self.runtime.recovery_permitter = Some(persistence.recovery_permitter());
-    self.runtime.recovery_event_timeout = journal_settings.recovery_event_timeout();
-    self.runtime.snapshot_is_optional = snapshot_settings.snapshot_is_optional();
+    self.state.journal = Some(journal);
+    self.state.snapshot_store = Some(snapshot_store);
+    self.state.recovery_permitter = Some(persistence.recovery_permitter());
+    self.state.recovery_event_timeout = journal_settings.recovery_event_timeout();
+    self.state.snapshot_is_optional = snapshot_settings.snapshot_is_optional();
     self.request_recovery_permit(context);
     Ok(())
   }
 
   fn request_recovery_permit(&mut self, context: &ActorContext<'_>) {
-    self.runtime.mode = EventsourcedMode::WaitingRecoveryPermit;
-    if let Some(permitter) = &self.runtime.recovery_permitter {
+    self.state.mode = EventsourcedMode::WaitingRecoveryPermit;
+    if let Some(permitter) = &self.state.recovery_permitter {
       permitter.tell(RequestRecoveryPermit, context.self_ref());
     }
   }
 
   fn start_recovery(&mut self, context: &ActorContext<'_>) {
     let recovery = self.behavior.recovery();
-    self.runtime.mode = EventsourcedMode::RecoveryStarted;
-    self.runtime.holding_recovery_permit = true;
+    self.state.mode = EventsourcedMode::RecoveryStarted;
+    self.state.holding_recovery_permit = true;
     self.schedule_recovery_tick(context, true);
     let criteria = recovery.snapshot_criteria();
     let selection = SnapshotSelection {
@@ -111,10 +113,10 @@ impl<B: PersistentActorBehavior> EventsourcedActor<B> {
       min_timestamp_millis: criteria.min_timestamp(),
       max_timestamp_millis: criteria.max_timestamp(),
     };
-    if let Some(store) = &self.runtime.snapshot_store {
+    if let Some(store) = &self.state.snapshot_store {
       store.tell(
         LoadSnapshot {
-          persistence_id: self.runtime.persistence_id.clone(),
+          persistence_id: self.state.persistence_id.clone(),
           criteria: selection,
           to_sequence_nr: recovery.to_sequence_nr(),
         },
@@ -124,8 +126,8 @@ impl<B: PersistentActorBehavior> EventsourcedActor<B> {
   }
 
   fn schedule_recovery_tick(&mut self, context: &ActorContext<'_>, snapshot: bool) {
-    self.runtime.cancel_recovery_timer();
-    let timeout = self.runtime.recovery_event_timeout;
+    self.state.cancel_recovery_timer();
+    let timeout = self.state.recovery_event_timeout;
     if timeout.is_zero() {
       return;
     }
@@ -145,7 +147,7 @@ impl<B: PersistentActorBehavior> EventsourcedActor<B> {
       )
     };
     if let Ok(handle) = result {
-      self.runtime.recovery_timer = Some(handle);
+      self.state.recovery_timer = Some(handle);
     }
   }
 
@@ -154,49 +156,48 @@ impl<B: PersistentActorBehavior> EventsourcedActor<B> {
     context: &mut ActorContext<'_>,
     snapshot: Option<SelectedSnapshot>,
     to_sequence_nr: u64,
-  ) -> Result<(), ActorError> {
-    self.runtime.cancel_recovery_timer();
+  ) {
+    self.state.cancel_recovery_timer();
     if let Some(selected) = snapshot {
-      self.runtime.update_last_sequence_nr(selected.metadata.sequence_nr);
-      self.runtime.sequence_nr = self.runtime.last_sequence_nr;
+      self.state.update_last_sequence_nr(selected.metadata.sequence_nr);
+      self.state.sequence_nr = self.state.last_sequence_nr;
       let res = {
-        let mut rctx = RecoveryContext::new(context, &mut self.runtime);
+        let mut rctx = RecoveryContext::new(context, &mut self.state);
         self.behavior.receive_recover(&mut rctx, RecoveryEvent::SnapshotOffer(selected))
       };
       if let Err(err) = res {
         self.fail_recovery(context, &err, None);
-        return Ok(());
+        return;
       }
     }
     let recovery = self.behavior.recovery();
-    let from_sequence_nr = self.runtime.last_sequence_nr.saturating_add(1);
-    self.runtime.mode = EventsourcedMode::Recovering;
-    self.runtime.event_seen_in_interval = false;
+    let from_sequence_nr = self.state.last_sequence_nr.saturating_add(1);
+    self.state.mode = EventsourcedMode::Recovering;
+    self.state.event_seen_in_interval = false;
     self.schedule_recovery_tick(context, false);
-    if let Some(journal) = &self.runtime.journal {
+    if let Some(journal) = &self.state.journal {
       let self_ref = context.self_ref();
-      journal.tell(ReplayControl::WithBatching { actor_instance_id: self.runtime.instance_id }, self_ref.clone());
+      journal.tell(ReplayControl::WithBatching { actor_instance_id: self.state.instance_id }, self_ref.clone());
       journal.tell(
         ReplayMessages {
           from_sequence_nr,
           to_sequence_nr,
           max: recovery.replay_max(),
-          persistence_id: self.runtime.persistence_id.clone(),
+          persistence_id: self.state.persistence_id.clone(),
           persistent_actor: self_ref.clone(),
         },
         self_ref,
       );
     }
-    Ok(())
   }
 
   fn fail_recovery(&mut self, context: &mut ActorContext<'_>, cause: &ActorError, event: Option<&Message>) {
-    self.runtime.cancel_recovery_timer();
-    self.runtime.mode = EventsourcedMode::Stopped;
+    self.state.cancel_recovery_timer();
+    self.state.mode = EventsourcedMode::Stopped;
     self.behavior.on_recovery_failure(cause, event);
     let self_ref = context.self_ref();
     context.stop(&self_ref);
-    self.runtime.return_recovery_permit(context);
+    self.state.return_recovery_permit(context);
   }
 
   fn handle_replay_response(
@@ -206,11 +207,11 @@ impl<B: PersistentActorBehavior> EventsourcedActor<B> {
   ) -> Result<(), ActorError> {
     match response {
       | ReplayResponse::ReplayedMessage(repr) => {
-        self.runtime.event_seen_in_interval = true;
-        self.runtime.update_last_sequence_nr(repr.sequence_nr);
+        self.state.event_seen_in_interval = true;
+        self.state.update_last_sequence_nr(repr.sequence_nr);
         let payload = repr.payload.clone();
         let res = {
-          let mut rctx = RecoveryContext::new(context, &mut self.runtime);
+          let mut rctx = RecoveryContext::new(context, &mut self.state);
           self.behavior.receive_recover(&mut rctx, RecoveryEvent::Event(repr))
         };
         if let Err(err) = res {
@@ -219,38 +220,33 @@ impl<B: PersistentActorBehavior> EventsourcedActor<B> {
         Ok(())
       },
       | ReplayResponse::ReplayBatchReady { replay_id } => {
-        self.runtime.event_seen_in_interval = true;
-        if let Some(journal) = &self.runtime.journal {
+        self.state.event_seen_in_interval = true;
+        if let Some(journal) = &self.state.journal {
           journal.tell(ReplayControl::BatchAck { replay_id }, context.self_ref());
         }
         Ok(())
       },
       | ReplayResponse::RecoverySuccess { highest_sequence_nr } => {
-        self.runtime.cancel_recovery_timer();
-        self.runtime.complete_delivery_recovery(context);
-        let highest = highest_sequence_nr.max(self.runtime.last_sequence_nr);
-        self.runtime.sequence_nr = highest;
-        self.runtime.last_sequence_nr = highest;
-        self.runtime.mode = EventsourcedMode::ProcessingCommands;
-        {
-          let mut cctx = CommandContext::new(context, &mut self.runtime);
-          self.behavior.on_replay_success(&mut cctx);
-          let defers = mem::take(&mut cctx.immediate_defers);
-          self.run_immediate_defers(context, defers)?;
-        }
-        let recover_res = {
-          let mut rctx = RecoveryContext::new(context, &mut self.runtime);
-          let res = self.behavior.receive_recover(&mut rctx, RecoveryEvent::RecoveryCompleted);
-          let defers = mem::take(&mut rctx.immediate_defers);
-          (res, defers)
+        self.state.cancel_recovery_timer();
+        self.state.complete_delivery_recovery(context);
+        self.behavior.on_replay_success(&mut CommandContext::new(context, &mut self.state));
+        let highest = highest_sequence_nr.max(self.state.last_sequence_nr);
+        self.state.sequence_nr = highest;
+        self.state.last_sequence_nr = highest;
+        self.state.mode = EventsourcedMode::ProcessingCommands;
+        let res = {
+          let mut rctx = RecoveryContext::new(context, &mut self.state);
+          self.behavior.receive_recover(&mut rctx, RecoveryEvent::RecoveryCompleted)
         };
-        let (res, defers) = recover_res;
-        if res.is_ok() {
-          self.run_immediate_defers(context, defers)?;
-        }
         self.transit_to_processing_state(context);
-        self.runtime.return_recovery_permit(context);
-        res
+        self.state.return_recovery_permit(context);
+        res.map_err(|cause| {
+          ActorError::from(ActorInitializationException::new(format!(
+            "Exception in receiveRecover when handling RecoveryCompleted for persistenceId [{}]",
+            self.state.persistence_id
+          )))
+          .with_cause(cause)
+        })
       },
       | ReplayResponse::ReplayMessagesFailure { cause } => {
         self.fail_recovery(context, &cause, None);
@@ -259,30 +255,12 @@ impl<B: PersistentActorBehavior> EventsourcedActor<B> {
     }
   }
 
-  fn transit_to_processing_state(&mut self, context: &ActorContext<'_>) {
-    self.runtime.flush_batch(context);
-    self.runtime.mode = EventsourcedMode::next_processing_mode(self.runtime.pending_stashing_persist_invocations);
-    if self.runtime.mode == EventsourcedMode::ProcessingCommands {
-      self.runtime.unstash_one_internal(context);
+  fn transit_to_processing_state(&mut self, context: &mut ActorContext<'_>) {
+    self.state.flush_batch(context);
+    self.state.mode = EventsourcedMode::next_processing_mode(self.state.pending_stashing_persist_invocations);
+    if self.state.mode == EventsourcedMode::ProcessingCommands {
+      self.state.unstash_internally(context, true);
     }
-  }
-
-  fn run_immediate_defers(
-    &mut self,
-    context: &mut ActorContext<'_>,
-    mut defers: Vec<(PersistCallback<B>, Message)>,
-  ) -> Result<(), ActorError> {
-    while !defers.is_empty() {
-      let current = mem::take(&mut defers);
-      for (handler, msg) in current {
-        let mut cctx = CommandContext::new(context, &mut self.runtime);
-        let res = handler(&mut self.behavior, &mut cctx, msg);
-        let nested = mem::take(&mut cctx.immediate_defers);
-        defers.extend(nested);
-        res?;
-      }
-    }
-    Ok(())
   }
 
   fn handle_write_response(
@@ -292,120 +270,119 @@ impl<B: PersistentActorBehavior> EventsourcedActor<B> {
   ) -> Result<(), ActorError> {
     match response {
       | WriteResponse::WriteMessageSuccess { persistent, actor_instance_id } => {
-        if actor_instance_id != self.runtime.instance_id {
+        if actor_instance_id != self.state.instance_id {
           return Ok(());
         }
-        self.runtime.update_last_sequence_nr(persistent.sequence_nr);
+        self.state.update_last_sequence_nr(persistent.sequence_nr);
         let res = self.invoke_front_handler(context, persistent.payload.clone());
-        self.runtime.flush_batch(context);
+        self.state.flush_batch(context);
         let is_err = res.is_err();
         self.on_write_message_complete(context, is_err);
         res
       },
       | WriteResponse::WriteMessageRejected { message, cause, actor_instance_id } => {
-        if actor_instance_id != self.runtime.instance_id {
+        if actor_instance_id != self.state.instance_id {
           return Ok(());
         }
-        self.runtime.update_last_sequence_nr(message.sequence_nr);
-        drop(self.pop_front_invocation());
+        self.state.update_last_sequence_nr(message.sequence_nr);
         self.on_write_message_complete(context, false);
         self.behavior.on_persist_rejected(&cause, &message.payload, message.sequence_nr);
         Ok(())
       },
       | WriteResponse::WriteMessageFailure { message, cause, actor_instance_id } => {
-        if actor_instance_id != self.runtime.instance_id {
+        if actor_instance_id != self.state.instance_id {
           return Ok(());
         }
-        drop(self.pop_front_invocation());
         self.on_write_message_complete(context, false);
         self.behavior.on_persist_failure(&cause, &message.payload, message.sequence_nr);
-        self.runtime.mode = EventsourcedMode::Stopped;
+        self.state.mode = EventsourcedMode::Stopped;
         let self_ref = context.self_ref();
         context.stop(&self_ref);
         Ok(())
       },
       | WriteResponse::LoopMessageSuccess { message, actor_instance_id } => {
-        if actor_instance_id != self.runtime.instance_id {
+        if actor_instance_id != self.state.instance_id {
           return Ok(());
         }
         let res = self.invoke_front_handler(context, message);
-        self.runtime.flush_batch(context);
+        self.state.flush_batch(context);
         let is_err = res.is_err();
         self.on_write_message_complete(context, is_err);
         res
       },
       | WriteResponse::WriteMessagesSuccessful => {
-        self.runtime.write_in_progress = false;
-        self.runtime.flush_journal_batch(context);
+        self.state.write_in_progress = false;
+        self.state.flush_journal_batch(context);
         Ok(())
       },
       | WriteResponse::WriteMessagesFailed { write_count, .. } => {
         if write_count == 0 {
-          self.runtime.write_in_progress = false;
+          self.state.write_in_progress = false;
         }
         Ok(())
       },
     }
   }
 
-  fn pop_front_invocation(&mut self) -> Option<PendingHandlerInvocation<B>> {
-    let invocation = self.runtime.pending_invocations.pop_front()?;
-    if invocation.is_stashing() {
-      self.runtime.pending_stashing_persist_invocations =
-        EventsourcedMode::on_stashing_complete(self.runtime.pending_stashing_persist_invocations);
-    }
-    Some(invocation)
-  }
-
   fn invoke_front_handler(&mut self, context: &mut ActorContext<'_>, payload: Message) -> Result<(), ActorError> {
-    let Some(invocation) = self.pop_front_invocation() else {
-      return Ok(());
-    };
-    let handler = invocation.into_handler();
-    let (res, defers) = {
-      let mut cctx = CommandContext::new(context, &mut self.runtime);
-      let res = handler(&mut self.behavior, &mut cctx, payload);
-      let defers = mem::take(&mut cctx.immediate_defers);
-      (res, defers)
-    };
-    if res.is_ok() {
-      self.run_immediate_defers(context, defers)?;
-    }
-    res
+    let handler = self.state.pending_invocations.front_mut().and_then(PendingHandlerInvocation::take_handler);
+    handler.map_or(Ok(()), |handler| {
+      handler(&mut self.behavior, &mut CommandContext::new(context, &mut self.state), payload)
+    })
   }
 
-  fn on_write_message_complete(&mut self, context: &ActorContext<'_>, err: bool) {
-    if self.runtime.mode != EventsourcedMode::Stopped {
-      self.runtime.mode = EventsourcedMode::next_processing_mode(self.runtime.pending_stashing_persist_invocations);
-    }
-    if self.runtime.mode == EventsourcedMode::ProcessingCommands {
-      if err {
-        self.runtime.unstash_all_internal_to_mailbox(context);
-      } else {
-        self.runtime.unstash_one_internal(context);
+  /// Pops the front invocation. `processingCommands` only unstashes after it
+  /// (`Eventsourced.scala:961-964`): a stashing invocation that an async handler added takes effect
+  /// with the next command (`Eventsourced.scala:954-959`). `persistingEvents` counts the stashing
+  /// invocations down and unstashes when none is left (`Eventsourced.scala:979-993`).
+  fn on_write_message_complete(&mut self, context: &mut ActorContext<'_>, err: bool) {
+    let invocation = self.state.pending_invocations.pop_front();
+    if self.state.mode == EventsourcedMode::PersistingEvents {
+      if invocation.is_some_and(|invocation| invocation.is_stashing()) {
+        self.state.pending_stashing_persist_invocations =
+          EventsourcedMode::on_stashing_complete(self.state.pending_stashing_persist_invocations);
       }
+      self.state.mode = EventsourcedMode::next_processing_mode(self.state.pending_stashing_persist_invocations);
+    }
+    if self.state.mode == EventsourcedMode::ProcessingCommands {
+      self.state.unstash_internally(context, err);
     }
   }
 
   fn dispatch_command(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
-    let (res, defers) = {
-      let mut cctx = CommandContext::new(context, &mut self.runtime);
-      let res = self.behavior.receive_command(&mut cctx, message);
-      let defers = mem::take(&mut cctx.immediate_defers);
-      (res, defers)
-    };
-    let final_res = if res.is_ok() { self.run_immediate_defers(context, defers) } else { res };
-    self.runtime.flush_batch(context);
-    self.runtime.mode = EventsourcedMode::next_processing_mode(self.runtime.pending_stashing_persist_invocations);
-    if self.runtime.mode == EventsourcedMode::ProcessingCommands {
-      if final_res.is_err() {
-        self.runtime.unstash_all_internal_to_mailbox(context);
-      } else {
-        self.runtime.unstash_one_internal(context);
-      }
+    let res = self.behavior.receive_command(&mut CommandContext::new(context, &mut self.state), message);
+    self.state.flush_batch(context);
+    self.state.mode = EventsourcedMode::next_processing_mode(self.state.pending_stashing_persist_invocations);
+    if self.state.mode == EventsourcedMode::ProcessingCommands {
+      self.state.unstash_internally(context, res.is_err());
     }
-    final_res
+    res
   }
+}
+
+/// Returns whether `message` is a `JournalProtocol.Response`, which `stash()` refuses
+/// (`Eventsourced.scala:582-588`, `JournalProtocol.scala:33,276,281`).
+fn is_journal_response(message: &Message) -> bool {
+  message.is::<WriteResponse>()
+    || message.is::<ReplayResponse>()
+    || message.is::<ReplayBatchResponse>()
+    || message.is::<DeleteMessagesSuccess>()
+    || message.is::<DeleteMessagesFailure>()
+}
+
+/// Returns what `pre_restart` is told of the failed `message`: the event of a journal response
+/// instead of the response (`Eventsourced.scala:284-298`).
+fn restart_message(message: &Message) -> Message {
+  if let Some(WriteResponse::WriteMessageSuccess { persistent, .. }) = message.downcast_ref::<WriteResponse>() {
+    return Message::new(persistent.clone());
+  }
+  if let Some(WriteResponse::LoopMessageSuccess { message, .. }) = message.downcast_ref::<WriteResponse>() {
+    return message.clone();
+  }
+  if let Some(ReplayResponse::ReplayedMessage(persistent)) = message.downcast_ref::<ReplayResponse>() {
+    return Message::new(persistent.clone());
+  }
+  message.clone()
 }
 
 impl<B: PersistentActorBehavior> Actor for EventsourcedActor<B> {
@@ -415,46 +392,42 @@ impl<B: PersistentActorBehavior> Actor for EventsourcedActor<B> {
   }
 
   fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
+    self.state.handling_journal_response = is_journal_response(&message);
     if message.is::<RedeliveryTickMessage>() {
-      self.runtime.redeliver_overdue(context);
+      self.state.redeliver_overdue(context);
       return Ok(());
     }
     if let Some(batch) = message.downcast_ref::<ReplayBatchResponse>() {
-      if batch.actor_instance_id == self.runtime.instance_id && self.runtime.mode.recovery_running() {
+      if batch.actor_instance_id == self.state.instance_id && self.state.mode.recovery_running() {
         let response = batch.response.clone();
         return self.handle_replay_response(context, response);
       }
       return Ok(());
     }
-    if message.is::<WriteResponse>() && self.runtime.mode.recovery_running() {
+    if message.is::<WriteResponse>() && self.state.mode.recovery_running() {
       // Stale journal write reply from a previous incarnation; never stash as a user command.
       return Ok(());
     }
-    let (from_internal_stash, message) = match message.downcast_ref::<InternalUnstashed>() {
-      | Some(wrapped) => {
-        self.runtime.internal_unstash_in_flight = false;
-        (true, wrapped.0.clone())
-      },
-      | None => (false, message),
-    };
-    match self.runtime.mode {
+    match self.state.mode {
       | EventsourcedMode::WaitingRecoveryPermit => {
         if message.is::<RecoveryPermitGranted>() {
           self.start_recovery(context);
           Ok(())
         } else {
-          self.runtime.stash_internally(context, message)
+          self.state.stash_internally(context, message)
         }
       },
       | EventsourcedMode::RecoveryStarted => {
         if let Some(res) = message.downcast_ref::<LoadSnapshotResult>() {
           let snapshot = res.snapshot.clone();
           let to_seq = res.to_sequence_nr;
-          self.handle_load_snapshot_result(context, snapshot, to_seq)
+          self.handle_load_snapshot_result(context, snapshot, to_seq);
+          Ok(())
         } else if let Some(failed) = message.downcast_ref::<LoadSnapshotFailed>() {
-          if self.runtime.snapshot_is_optional {
+          if self.state.snapshot_is_optional {
             let to_seq = self.behavior.recovery().to_sequence_nr();
-            self.handle_load_snapshot_result(context, None, to_seq)
+            self.handle_load_snapshot_result(context, None, to_seq);
+            Ok(())
           } else {
             let cause = failed.cause.clone();
             self.fail_recovery(context, &cause, None);
@@ -464,14 +437,14 @@ impl<B: PersistentActorBehavior> Actor for EventsourcedActor<B> {
           if tick.snapshot {
             let cause = IllegalStateException::new(format!(
               "Recovery timed out, didn't get snapshot within {:?}",
-              self.runtime.recovery_event_timeout
+              self.state.recovery_event_timeout
             ))
             .into();
             self.fail_recovery(context, &cause, None);
           }
           Ok(())
         } else {
-          self.runtime.stash_internally(context, message)
+          self.state.stash_internally(context, message)
         }
       },
       | EventsourcedMode::Recovering => {
@@ -480,20 +453,20 @@ impl<B: PersistentActorBehavior> Actor for EventsourcedActor<B> {
           self.handle_replay_response(context, response)
         } else if let Some(tick) = message.downcast_ref::<RecoveryTick>() {
           if !tick.snapshot {
-            if !self.runtime.event_seen_in_interval {
+            if !self.state.event_seen_in_interval {
               let cause = IllegalStateException::new(format!(
                 "Recovery timed out, didn't get event within {:?}, highest sequence number seen {}",
-                self.runtime.recovery_event_timeout, self.runtime.last_sequence_nr
+                self.state.recovery_event_timeout, self.state.last_sequence_nr
               ))
               .into();
               self.fail_recovery(context, &cause, None);
             } else {
-              self.runtime.event_seen_in_interval = false;
+              self.state.event_seen_in_interval = false;
             }
           }
           Ok(())
         } else {
-          self.runtime.stash_internally(context, message)
+          self.state.stash_internally(context, message)
         }
       },
       | EventsourcedMode::ProcessingCommands => {
@@ -502,10 +475,6 @@ impl<B: PersistentActorBehavior> Actor for EventsourcedActor<B> {
           self.handle_write_response(context, write_resp)
         } else if message.is::<RecoveryTick>() {
           Ok(())
-        } else if !from_internal_stash
-          && (self.runtime.internal_unstash_in_flight || !self.runtime.internal_stash.is_empty())
-        {
-          self.runtime.stash_internally(context, message)
         } else {
           self.dispatch_command(context, message)
         }
@@ -517,7 +486,7 @@ impl<B: PersistentActorBehavior> Actor for EventsourcedActor<B> {
         } else if message.is::<RecoveryTick>() {
           Ok(())
         } else {
-          self.runtime.stash_internally(context, message)
+          self.state.stash_internally(context, message)
         }
       },
       | EventsourcedMode::Stopped => Ok(()),
@@ -530,29 +499,24 @@ impl<B: PersistentActorBehavior> Actor for EventsourcedActor<B> {
     reason: &FailureCause,
     message: Option<&Message>,
   ) -> Result<(), ActorError> {
-    self.runtime.cancel_all_timers();
-    self.runtime.return_recovery_permit(context);
-    self.runtime.unstash_all_internal_to_mailbox(context);
+    self.state.cancel_all_timers();
+    self.state.return_recovery_permit(context);
+    self.state.unstash_internally(context, true);
     context.unstash_all();
-    self.runtime.flush_journal_batch(context);
-    for child in context.children() {
-      context.unwatch(&child);
-      context.stop(&child);
-    }
-    self.behavior.pre_restart(context, reason, message)?;
-    self.behavior.post_stop(context)
+    self.state.flush_journal_batch(context);
+    let message = message.map(restart_message);
+    self.behavior.pre_restart(context, reason, message.as_ref())
   }
 
   fn post_restart(&mut self, context: &mut ActorContext<'_>, reason: &FailureCause) -> Result<(), ActorError> {
-    self.runtime.reset_for_restart(&self.behavior);
     self.initialize_plugins(context)?;
     self.behavior.post_restart(context, reason)
   }
 
   fn post_stop_with_context(&mut self, context: &mut ActorContext<'_>) -> Result<(), ActorError> {
-    self.runtime.cancel_all_timers();
-    self.runtime.return_recovery_permit(context);
-    self.runtime.unstash_all_internal_to_mailbox(context);
+    self.state.cancel_all_timers();
+    self.state.return_recovery_permit(context);
+    self.state.unstash_internally(context, true);
     context.unstash_all();
     self.behavior.post_stop(context)
   }
