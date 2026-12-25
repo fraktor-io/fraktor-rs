@@ -20,7 +20,7 @@
 use alloc::{format, string::String, vec::Vec};
 
 use fraktor_actor_kernel::kernel::{
-  actor::{actor_path::ActorPath, actor_ref::ActorRef, actor_system::WeakActorSystem, address::AddressDisplay},
+  actor::{actor_ref::ActorRef, actor_system::WeakActorSystem},
   message::Message,
   serialization::{
     DeserializeContext, SerializableType, SerializationError, SerializationErrorKind, SerializationExtension,
@@ -31,6 +31,7 @@ use fraktor_actor_kernel_domain::actor::Address;
 use fraktor_remote_kernel_domain::envelope_header::{ControlManifest, Varint, WireType};
 
 use super::{
+  actor_ref_format::ActorRefFormat,
   artery::{
     ActorRefCompressionAdvertisement, ActorRefCompressionAdvertisementAck, ActorSystemTerminating,
     ActorSystemTerminatingAck, ArteryHeartbeat, ArteryHeartbeatRsp, ClassManifestCompressionAdvertisement,
@@ -228,61 +229,18 @@ impl ArteryMessageSerializer {
   }
 
   fn serialize_actor_ref(&self, reference: &ActorRef) -> String {
-    if reference.is_no_sender() || *reference == self.system.dead_letters() {
+    if *reference == self.system.dead_letters() {
       return String::from(Self::DEAD_LETTERS_REPRESENTATION);
     }
-    let address = self.serialization_address(reference);
-    let base = reference.path().to_string_with_address(&address);
-    let uid = reference.uid();
-    if uid == 0 {
-      base
-    } else {
-      format!("{base}#{uid}")
-    }
-  }
-
-  fn serialization_address(&self, reference: &ActorRef) -> Address {
-    if let Some(origin) = self.system.foreign_cell_origin_address(reference) {
-      return origin;
-    }
-    self.default_address.clone().unwrap_or_else(|| self.local_root_address())
-  }
-
-  fn local_root_address(&self) -> Address {
-    self.system.dead_letters().path().root().address().clone()
-  }
-
-  fn with_local_root(path: &ActorPath, local_root_address: &Address) -> Option<ActorPath> {
-    let mut rebuilt = format!("{}{}", AddressDisplay::new(local_root_address), path.to_string_without_address());
-    if let Some((_, fragment)) = path.to_serialization_format().rsplit_once('#') {
-      rebuilt.push('#');
-      rebuilt.push_str(fragment);
-    }
-    ActorPath::from_string(&rebuilt)
+    self.actor_refs().serialized_path(reference)
   }
 
   fn deserialize_actor_ref(&self, text: &str) -> ActorRef {
-    if text == Self::DEAD_LETTERS_REPRESENTATION {
-      return self.system.dead_letters();
-    }
-    let Some(path) = ActorPath::from_string(text) else {
-      return self.system.dead_letters();
-    };
-    let local_root_address = self.local_root_address();
-    let path_address = path.root().address();
-    if *path_address == local_root_address {
-      return self.system.resolve_actor_ref(&path);
-    }
-    if self.default_address.as_ref() == Some(path_address) {
-      return match Self::with_local_root(&path, &local_root_address) {
-        | Some(local_path) => self.system.resolve_actor_ref(&local_path),
-        | None => self.system.dead_letters(),
-      };
-    }
-    if path_address.host().is_some() {
-      return ActorRef::for_remote_path(path);
-    }
-    self.system.dead_letters()
+    self.actor_refs().resolve(text)
+  }
+
+  fn actor_refs(&self) -> ActorRefFormat<'_> {
+    ActorRefFormat::new(&self.system, self.default_address.as_ref())
   }
 
   pub(crate) fn encode_compression_advertisement<T>(
@@ -662,6 +620,10 @@ impl SerializerWithStringManifest for ArteryMessageSerializer {
       | Ok(manifest) => String::from(manifest),
       | Err(error) => panic!("{error}"),
     }
+  }
+
+  fn try_manifest(&self, message: &Message) -> Result<String, SerializationError> {
+    self.manifest_for(message).map(String::from)
   }
 
   fn deserialize_binary_with_manifest(

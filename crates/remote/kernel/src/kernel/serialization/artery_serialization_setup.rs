@@ -14,12 +14,23 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Registers [`ArteryMessageSerializer`] and its 16 control message bindings in a
-//! [`SerializationSetup`].
+//! Registers the serializers of remoting and their bindings in a [`SerializationSetup`]
+//! (`reference.conf:21-122`).
 
 use alloc::{boxed::Box, vec, vec::Vec};
 
 use fraktor_actor_kernel::kernel::{
+  actor::{
+    actor_ref::ActorRef,
+    actor_selection::ActorSelectionMessage,
+    deploy::{DefaultResizer, Scope},
+    error::ActorInitializationException,
+    ActorIdentity, Identify, Kill, PoisonPill, Status,
+  },
+  dispatch::SystemMessage,
+  message::Message,
+  pattern::StatusReply,
+  routing::router_config::{FromConfig, RouterConfig},
   serialization::{
     setup::{SerializationSetup, SerializerDetails, SerializerFactoryContext},
     SerializableType, Serializer,
@@ -35,12 +46,14 @@ use super::{
     ClassManifestCompressionAdvertisementAck, Flush, FlushAck, Quarantined, SystemMessageDeliveryAck,
     SystemMessageDeliveryEnvelope, SystemMessageDeliveryNack,
   },
-  ArteryMessageSerializer, CompressionLimits,
+  ArteryMessageSerializer, CompressionLimits, MessageContainerSerializer, MiscMessageSerializer,
+  SystemMessageSerializer, ThrowableNotSerializableException,
 };
-use crate::kernel::control::{HandshakeReq, HandshakeRsp};
+use crate::kernel::control::{HandshakeReq, HandshakeRsp, UniqueAddress};
 
-/// Builds a [`SerializationSetup`] that installs [`ArteryMessageSerializer`] for all Artery
-/// control messages.
+/// Builds a [`SerializationSetup`] that installs the serializers of remoting: the one of the Artery
+/// control messages, and those of system messages, selections, and the small messages of the actor
+/// module.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct ArterySerializationSetup;
 
@@ -72,15 +85,64 @@ impl ArterySerializationSetup {
 
   fn build_setup(limits: CompressionLimits, default_address: Option<Address>) -> SerializationSetup {
     SerializationSetup::new(move |cx: &mut SerializerFactoryContext<'_>| {
-      let id = cx.identifier_from_config(ArteryMessageSerializer::NAME).unwrap_or(ArteryMessageSerializer::DEFAULT_ID);
-      let mut artery = ArteryMessageSerializer::with_config(cx.system().downgrade(), id, limits);
+      let id = |cx: &SerializerFactoryContext<'_>, name, default| cx.identifier_from_config(name).unwrap_or(default);
+      let artery_id = id(cx, ArteryMessageSerializer::NAME, ArteryMessageSerializer::DEFAULT_ID);
+      let container_id = id(cx, MessageContainerSerializer::NAME, MessageContainerSerializer::DEFAULT_ID);
+      let misc_id = id(cx, MiscMessageSerializer::NAME, MiscMessageSerializer::DEFAULT_ID);
+      let system_id = id(cx, SystemMessageSerializer::NAME, SystemMessageSerializer::DEFAULT_ID);
+      let system = cx.system().downgrade();
+      let mut artery = ArteryMessageSerializer::with_config(system.clone(), artery_id, limits);
       if let Some(address) = default_address.clone() {
         artery = artery.with_default_address(address);
       }
-      let serializer: Arc<dyn Serializer> = Arc::from(Box::new(artery) as Box<dyn Serializer>);
-      let bindings = Self::register_types(cx);
-      vec![SerializerDetails::new("pekko-artery", serializer, bindings)]
+      let containers = MessageContainerSerializer::new(system.clone(), container_id);
+      let misc = MiscMessageSerializer::new(system.clone(), misc_id, default_address.clone());
+      let system_messages = SystemMessageSerializer::new(system, system_id, default_address.clone());
+      vec![
+        SerializerDetails::new("artery", Self::shared(artery), Self::register_types(cx)),
+        SerializerDetails::new("pekko-containers", Self::shared(containers), Self::register_container_types(cx)),
+        SerializerDetails::new("pekko-misc", Self::shared(misc), Self::register_misc_types(cx)),
+        SerializerDetails::new("pekko-system-msg", Self::shared(system_messages), Self::register_system_types(cx)),
+      ]
     })
+  }
+
+  fn shared(serializer: impl Serializer) -> Arc<dyn Serializer> {
+    Arc::from(Box::new(serializer) as Box<dyn Serializer>)
+  }
+
+  fn register_container_types(cx: &mut SerializerFactoryContext<'_>) -> Vec<SerializableType> {
+    vec![cx.types().register::<ActorSelectionMessage>("org.apache.pekko.actor.ActorSelectionMessage")]
+  }
+
+  fn register_system_types(cx: &mut SerializerFactoryContext<'_>) -> Vec<SerializableType> {
+    vec![cx.types().register::<SystemMessage>("org.apache.pekko.dispatch.sysmsg.SystemMessage")]
+  }
+
+  /// Binds the types of `reference.conf` that the workspace has. One Rust type stands for the
+  /// subclasses of `Status`, `Option` and the pools, so it has the name of their common parent.
+  fn register_misc_types(cx: &mut SerializerFactoryContext<'_>) -> Vec<SerializableType> {
+    let types = cx.types();
+    vec![
+      types.register::<Identify>("org.apache.pekko.actor.Identify"),
+      types.register::<ActorIdentity>("org.apache.pekko.actor.ActorIdentity"),
+      types.register::<Option<Message>>("scala.Option"),
+      types.register::<Status>("org.apache.pekko.actor.Status$Status"),
+      types.register::<ActorRef>("org.apache.pekko.actor.ActorRef"),
+      types.register::<PoisonPill>("org.apache.pekko.actor.PoisonPill$"),
+      types.register::<Kill>("org.apache.pekko.actor.Kill$"),
+      types.register::<Address>("org.apache.pekko.actor.Address"),
+      types.register::<UniqueAddress>("org.apache.pekko.remote.UniqueAddress"),
+      types.register::<ActorInitializationException>("org.apache.pekko.actor.ActorInitializationException"),
+      types.register::<ThrowableNotSerializableException>(
+        "org.apache.pekko.remote.serialization.ThrowableNotSerializableException",
+      ),
+      types.register::<Scope>("org.apache.pekko.actor.LocalScope$"),
+      types.register::<FromConfig>("org.apache.pekko.routing.FromConfig"),
+      types.register::<DefaultResizer>("org.apache.pekko.routing.DefaultResizer"),
+      types.register::<RouterConfig>("org.apache.pekko.routing.Pool"),
+      types.register::<StatusReply>("org.apache.pekko.pattern.StatusReply"),
+    ]
   }
 
   fn register_types(cx: &mut SerializerFactoryContext<'_>) -> Vec<SerializableType> {

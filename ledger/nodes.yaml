@@ -26397,10 +26397,10 @@ nodes:
     module: remote
     class: MessageContainerSerializerSpec
     test_cases_approx: 3
-  status: unported
+  status: red
   triage:
     kind: pending
-    reason: null
+    reason: 'Two of the three cases (lines 32 and 36) are ported (#2803). The DaemonMsgCreate case (line 50) waits for DaemonMsgCreateSerializer (#2931).'
   needs:
     testkit: ['extends-pekko-spec', 'pekko-spec']
     premise_flags: []
@@ -26408,13 +26408,20 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 3
+    ported: 2
+    passing: 2
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-remote-kernel
+    test_file: crates/remote/kernel/tests/message_serializer/message_container_serializer_spec.rs
+    tests_not_counted:
+    - test: a_selection_without_a_fan_out_flag_has_none
+      kind: auxiliary
+      reason: 'MessageContainerSerializer.scala:93, a peer that does not send the optional flag (#2803).'
+    - test: other_messages_are_refused
+      kind: auxiliary
+      reason: 'MessageContainerSerializer.scala:36-41, the refusal of other objects (#2803).'
   goal: null
 - id: remote/src/test/scala/org/apache/pekko/remote/MessageLoggingSpec.scala
   name: remote:MessageLoggingSpec
@@ -26475,10 +26482,10 @@ nodes:
     module: remote
     class: MiscMessageSerializerSpec
     test_cases_approx: 12
-  status: unported
+  status: red
   triage:
     kind: pending
-    reason: null
+    reason: 'Five of the twelve cases (lines 180, 187, 210, 274 and 289) are ported (#2803). The scenarios of lines 153 and 158 run for every message that the workspace has, and are not counted until Done and the exceptions of ThrowableSupport arrive (#2933). The four ActorInitializationException cases (lines 216-272) are not counted because the exception has no actor and no cause yet (#2933). The Config case (line 163) has no serializer for Config.'
   needs:
     testkit: ['extends-pekko-spec', 'pekko-spec', 'test-actor']
     premise_flags: ['java-serialization']
@@ -26486,13 +26493,44 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 12
+    ported: 5
+    passing: 5
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-remote-kernel
+    test_file: crates/remote/kernel/tests/message_serializer/misc_message_serializer_spec.rs
+    tests_not_counted:
+    - test: identify_and_actor_identity
+      kind: auxiliary
+      reason: 'Scenarios of lines 100-104 (#2803).'
+    - test: options_and_actor_refs
+      kind: auxiliary
+      reason: 'The Option and ActorRef scenarios of lines 100-150 (#2803).'
+    - test: messages_without_content
+      kind: auxiliary
+      reason: 'The PoisonPill, Kill and LocalScope scenarios of lines 100-150 (#2803).'
+    - test: status_and_status_reply
+      kind: auxiliary
+      reason: 'The Status and StatusReply scenarios of lines 100-150 (#2803).'
+    - test: addresses
+      kind: auxiliary
+      reason: 'The Address and UniqueAddress scenarios of lines 100-150, and MiscMessageSerializer.scala:190,201 (#2803).'
+    - test: serialize_and_deserialize_actor_initialization_exception
+      kind: auxiliary
+      reason: 'The part of lines 216-272 that the exception of the workspace can carry (#2803).'
+    - test: pools
+      kind: auxiliary
+      reason: 'The pool scenarios of lines 100-150 (#2803).'
+    - test: what_pekko_does_not_read_of_a_pool
+      kind: auxiliary
+      reason: 'MiscMessageSerializer.scala:568-573,608-620 (#2803).'
+    - test: from_config_and_the_default_resizer
+      kind: auxiliary
+      reason: 'The FromConfig and DefaultResizer scenarios of lines 100-150 (#2803).'
+    - test: unreadable_durations_are_refused
+      kind: auxiliary
+      reason: 'WireFormats.proto:154-167, units and lengths that no FiniteDuration has (#2803).'
   goal: null
 - id: remote/src/test/scala/org/apache/pekko/remote/serialization/NestedPayloadDepthSpec.scala
   name: remote:NestedPayloadDepthSpec
@@ -26501,7 +26539,7 @@ nodes:
     module: remote
     class: NestedPayloadDepthSpec
     test_cases_approx: 5
-  status: unported
+  status: green
   triage:
     kind: pending
     reason: null
@@ -26512,14 +26550,15 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 5
+    ported: 5
+    passing: 5
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-remote-kernel
+    test_file: crates/remote/kernel/tests/message_serializer/nested_payload_depth_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: remote/src/test/scala/org/apache/pekko/remote/transport/NettyTransportSpec.scala
   name: remote:NettyTransportSpec
   kind: test
@@ -27973,10 +28012,10 @@ nodes:
     module: remote
     class: SystemMessageSerializationSpec
     test_cases_approx: 6
-  status: unported
+  status: red
   triage:
     kind: pending
-    reason: null
+    reason: 'Four of the six cases (lines 60, 65, 100 and 112) are ported (#2803). The cases of lines 76 and 88 need a Create that carries a failure (#2933).'
   needs:
     testkit: ['extends-pekko-spec', 'pekko-spec', 'test-probe']
     premise_flags: []
@@ -27984,13 +28023,20 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 6
+    ported: 4
+    passing: 4
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-remote-kernel
+    test_file: crates/remote/kernel/tests/message_serializer/system_message_serialization_spec.rs
+    tests_not_counted:
+    - test: the_type_numbers_are_those_of_the_wire_format
+      kind: auxiliary
+      reason: 'The numbers of SystemMessageFormats.proto (#2803).'
+    - test: malformed_system_messages_are_refused
+      kind: auxiliary
+      reason: 'SystemMessageSerializer.scala:100-153, messages that lack their data (#2803).'
   goal: null
 - id: remote/src/test/scala/org/apache/pekko/remote/artery/tcp/TcpFramingSpec.scala
   name: remote:TcpFramingSpec

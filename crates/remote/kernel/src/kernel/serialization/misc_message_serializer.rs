@@ -1,0 +1,505 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+//! `MiscMessageSerializer` (`MiscMessageSerializer.scala:43-673`, `ContainerFormats.proto:42-98`,
+//! `WireFormats.proto:154-215`).
+
+use alloc::{
+  format,
+  string::{String, ToString},
+  vec::Vec,
+};
+use core::error::Error;
+
+use fraktor_actor_kernel::kernel::{
+  actor::{
+    actor_ref::ActorRef,
+    actor_system::WeakActorSystem,
+    deploy::{DefaultResizer, Scope},
+    error::ActorInitializationException,
+    supervision::ActorError,
+    ActorIdentity, Identify, Kill, PoisonPill, Status,
+  },
+  message::Message,
+  pattern::{ErrorMessage, StatusReply, StatusReplyAck},
+  routing::router_config::{FromConfig, PoolKind, RouterConfig},
+  serialization::{
+    DeserializeContext, NullSerializer, SerializableType, SerializationError, SerializationErrorKind, Serializer,
+    SerializerId, SerializerWithStringManifest,
+  },
+};
+use fraktor_actor_kernel_domain::actor::Address;
+
+use super::{
+  actor_ref_format::ActorRefFormat, payload_support::PayloadSupport, router_format::RouterFormat,
+  wire_fields::WireFields, ThrowableNotSerializableException,
+};
+use crate::kernel::control::{ControlPayload, ProtoWriter, UniqueAddress};
+
+/// Wire serializer of the small messages of the actor module (`serializer id = 16`).
+///
+/// Mirrors `org.apache.pekko.remote.serialization.MiscMessageSerializer` for the types this
+/// workspace has. Scala's `Option[Any]` is an `Option<Message>`.
+#[derive(Clone)]
+pub struct MiscMessageSerializer {
+  system: WeakActorSystem,
+  identifier: SerializerId,
+  default_address: Option<Address>,
+}
+
+impl MiscMessageSerializer {
+  const ACTOR_IDENTITY: &'static str = "B";
+  const ACTOR_INITIALIZATION_EXCEPTION: &'static str = "AIEX";
+  const ACTOR_REF: &'static str = "G";
+  const ADDRESS: &'static str = "AD";
+  const BALANCING_POOL: &'static str = "ROBAP";
+  const BROADCAST_POOL: &'static str = "ROBP";
+  const DEFAULT_RESIZER: &'static str = "DR";
+  /// Default Pekko wire identifier (`16`).
+  pub const DEFAULT_ID: SerializerId = SerializerId::new(16);
+  const FROM_CONFIG: &'static str = "FC";
+  const IDENTIFY: &'static str = "A";
+  const KILL: &'static str = "K";
+  const LOCAL_SCOPE: &'static str = "LS";
+  /// Upstream class name used in serialization configuration.
+  pub const NAME: &'static str = "org.apache.pekko.remote.serialization.MiscMessageSerializer";
+  const OPTION: &'static str = "C";
+  const POISON_PILL: &'static str = "P";
+  const RANDOM_POOL: &'static str = "RORP";
+  const ROUND_ROBIN_POOL: &'static str = "RORRP";
+  const SCATTER_GATHER_POOL: &'static str = "ROSGP";
+  const STATUS_FAILURE: &'static str = "E";
+  const STATUS_REPLY_ACK: &'static str = "SA";
+  const STATUS_REPLY_ERROR_EXCEPTION: &'static str = "SE";
+  const STATUS_REPLY_ERROR_MESSAGE: &'static str = "SM";
+  const STATUS_REPLY_SUCCESS: &'static str = "S";
+  const STATUS_SUCCESS: &'static str = "D";
+  const TAIL_CHOPPING_POOL: &'static str = "ROTCP";
+  const THROWABLE_NOT_SERIALIZABLE_EXCEPTION: &'static str = "TNSEX";
+  const UNIQUE_ADDRESS: &'static str = "UD";
+
+  /// Creates a serializer that writes local references with `default_address`, the address the
+  /// system is reached at, or with the address of the system itself when there is none.
+  #[must_use]
+  pub const fn new(system: WeakActorSystem, identifier: SerializerId, default_address: Option<Address>) -> Self {
+    Self { system, identifier, default_address }
+  }
+
+  const fn actor_refs(&self) -> ActorRefFormat<'_> {
+    ActorRefFormat::new(&self.system, self.default_address.as_ref())
+  }
+
+  const fn payloads(&self) -> PayloadSupport<'_> {
+    PayloadSupport::new(&self.system)
+  }
+
+  const fn routers(&self) -> RouterFormat<'_> {
+    RouterFormat::new(&self.system)
+  }
+
+  fn manifest_of(message: &Message) -> Option<&'static str> {
+    if message.is::<Identify>() {
+      return Some(Self::IDENTIFY);
+    }
+    if message.is::<ActorIdentity>() {
+      return Some(Self::ACTOR_IDENTITY);
+    }
+    if message.is::<Option<Message>>() {
+      return Some(Self::OPTION);
+    }
+    if message.is::<ActorRef>() {
+      return Some(Self::ACTOR_REF);
+    }
+    if let Some(status) = message.downcast_ref::<Status>() {
+      return Some(if status.is_success() { Self::STATUS_SUCCESS } else { Self::STATUS_FAILURE });
+    }
+    if let Some(reply) = message.downcast_ref::<StatusReply>() {
+      return Some(Self::status_reply_manifest(reply));
+    }
+    if message.is::<ActorInitializationException>() {
+      return Some(Self::ACTOR_INITIALIZATION_EXCEPTION);
+    }
+    if message.is::<ThrowableNotSerializableException>() {
+      return Some(Self::THROWABLE_NOT_SERIALIZABLE_EXCEPTION);
+    }
+    Self::value_manifest(message)
+  }
+
+  fn value_manifest(message: &Message) -> Option<&'static str> {
+    if message.is::<PoisonPill>() {
+      return Some(Self::POISON_PILL);
+    }
+    if message.is::<Kill>() {
+      return Some(Self::KILL);
+    }
+    if message.is::<Address>() {
+      return Some(Self::ADDRESS);
+    }
+    if message.is::<UniqueAddress>() {
+      return Some(Self::UNIQUE_ADDRESS);
+    }
+    if message.is::<Scope>() {
+      return Some(Self::LOCAL_SCOPE);
+    }
+    if message.is::<FromConfig>() {
+      return Some(Self::FROM_CONFIG);
+    }
+    if message.is::<DefaultResizer>() {
+      return Some(Self::DEFAULT_RESIZER);
+    }
+    message.downcast_ref::<RouterConfig>().and_then(Self::pool_manifest)
+  }
+
+  fn status_reply_manifest(reply: &StatusReply) -> &'static str {
+    match reply.get_value() {
+      | Ok(value) if value.is::<StatusReplyAck>() => Self::STATUS_REPLY_ACK,
+      | Ok(_) => Self::STATUS_REPLY_SUCCESS,
+      | Err(error) if error.is::<ErrorMessage>() => Self::STATUS_REPLY_ERROR_MESSAGE,
+      | Err(_) => Self::STATUS_REPLY_ERROR_EXCEPTION,
+    }
+  }
+
+  /// Returns the manifest of the pools the wire knows. A smallest mailbox pool is bound to this
+  /// serializer, which then refuses it (`reference.conf`, `MiscMessageSerializer.scala:429-430`).
+  const fn pool_manifest(router: &RouterConfig) -> Option<&'static str> {
+    match &router.pool {
+      | PoolKind::Balancing => Some(Self::BALANCING_POOL),
+      | PoolKind::Broadcast => Some(Self::BROADCAST_POOL),
+      | PoolKind::Random => Some(Self::RANDOM_POOL),
+      | PoolKind::RoundRobin => Some(Self::ROUND_ROBIN_POOL),
+      | PoolKind::ScatterGatherFirstCompleted { .. } => Some(Self::SCATTER_GATHER_POOL),
+      | PoolKind::TailChopping { .. } => Some(Self::TAIL_CHOPPING_POOL),
+      | PoolKind::SmallestMailbox | PoolKind::ConsistentHashing { .. } => None,
+    }
+  }
+
+  fn encode(&self, message: &Message) -> Option<Result<Vec<u8>, SerializationError>> {
+    if let Some(identify) = message.downcast_ref::<Identify>() {
+      return Some(self.payloads().encode(identify.message_id()).map(|id| Self::enclose(&id)));
+    }
+    if let Some(identity) = message.downcast_ref::<ActorIdentity>() {
+      return Some(self.encode_identity(identity));
+    }
+    if let Some(option) = message.downcast_ref::<Option<Message>>() {
+      return Some(match option {
+        | Some(value) => self.payloads().encode(value).map(|value| Self::enclose(&value)),
+        | None => Ok(Vec::new()),
+      });
+    }
+    if let Some(reference) = message.downcast_ref::<ActorRef>() {
+      return Some(Ok(self.actor_refs().encode(reference)));
+    }
+    if let Some(status) = message.downcast_ref::<Status>() {
+      return Some(self.encode_status(status));
+    }
+    if let Some(reply) = message.downcast_ref::<StatusReply>() {
+      return Some(self.encode_status_reply(reply));
+    }
+    if let Some(exception) = message.downcast_ref::<ActorInitializationException>() {
+      return Some(self.encode_initialization_exception(exception));
+    }
+    if let Some(exception) = message.downcast_ref::<ThrowableNotSerializableException>() {
+      return Some(Ok(Self::encode_not_serializable(exception)));
+    }
+    self.encode_value(message)
+  }
+
+  fn encode_value(&self, message: &Message) -> Option<Result<Vec<u8>, SerializationError>> {
+    if message.is::<PoisonPill>() || message.is::<Kill>() || message.is::<Scope>() {
+      return Some(Ok(Vec::new()));
+    }
+    if let Some(address) = message.downcast_ref::<Address>() {
+      return Some(Self::encode_address(address));
+    }
+    if let Some(address) = message.downcast_ref::<UniqueAddress>() {
+      return Some(address.encode().map_err(|_| Self::incomplete_address(address.address())));
+    }
+    if let Some(config) = message.downcast_ref::<FromConfig>() {
+      return Some(self.routers().encode_from_config(config));
+    }
+    if let Some(resizer) = message.downcast_ref::<DefaultResizer>() {
+      return Some(Ok(RouterFormat::encode_default_resizer(resizer)));
+    }
+    let router = message.downcast_ref::<RouterConfig>()?;
+    Self::pool_manifest(router).map(|_| self.routers().encode_pool(router))
+  }
+
+  /// Writes a message whose only field, number 1, is an embedded message.
+  fn enclose(embedded: &[u8]) -> Vec<u8> {
+    let mut writer = ProtoWriter::new();
+    writer.bytes::<1>(embedded);
+    writer.finish()
+  }
+
+  fn encode_identity(&self, identity: &ActorIdentity) -> Result<Vec<u8>, SerializationError> {
+    let mut writer = ProtoWriter::new();
+    writer.bytes::<1>(&self.payloads().encode(identity.correlation_id())?);
+    if let Some(reference) = identity.actor_ref() {
+      writer.bytes::<2>(&self.actor_refs().encode(reference));
+    }
+    Ok(writer.finish())
+  }
+
+  fn encode_status(&self, status: &Status) -> Result<Vec<u8>, SerializationError> {
+    match (status.value(), status.cause()) {
+      | (Some(value), _) => self.payloads().encode(value),
+      | (None, Some(cause)) => self.encode_cause(cause, status.cause_type()),
+      | (None, None) => self.payloads().encode(&NullSerializer::null_message()),
+    }
+  }
+
+  fn encode_status_reply(&self, reply: &StatusReply) -> Result<Vec<u8>, SerializationError> {
+    match reply.get_value() {
+      | Ok(value) if value.is::<StatusReplyAck>() => Ok(Vec::new()),
+      | Ok(value) => self.payloads().encode(value),
+      | Err(error) => match error.downcast_ref::<ErrorMessage>() {
+        | Some(text) => Ok(Self::enclose(text.message().as_bytes())),
+        | None => self.encode_cause(error, reply.error_type()),
+      },
+    }
+  }
+
+  fn encode_cause(
+    &self,
+    cause: &(dyn Error + 'static),
+    class_name: Option<&str>,
+  ) -> Result<Vec<u8>, SerializationError> {
+    self.payloads().encode_error(cause, class_name.unwrap_or("java.lang.Throwable"))
+  }
+
+  /// Writes the message alone: the exception of this workspace names neither the actor nor a cause.
+  fn encode_initialization_exception(
+    &self,
+    exception: &ActorInitializationException,
+  ) -> Result<Vec<u8>, SerializationError> {
+    let mut writer = ProtoWriter::new();
+    writer.bytes::<2>(exception.to_string().as_bytes());
+    writer.bytes::<3>(&self.payloads().encode(&NullSerializer::null_message())?);
+    Ok(writer.finish())
+  }
+
+  fn encode_not_serializable(exception: &ThrowableNotSerializableException) -> Vec<u8> {
+    let mut writer = ProtoWriter::new();
+    writer.bytes::<1>(exception.to_string().as_bytes());
+    writer.bytes::<2>(exception.original_message().as_bytes());
+    writer.bytes::<3>(exception.original_class_name().as_bytes());
+    writer.finish()
+  }
+
+  fn encode_address(address: &Address) -> Result<Vec<u8>, SerializationError> {
+    let (host, port) = address.host().zip(address.port()).ok_or_else(|| Self::incomplete_address(address))?;
+    let mut writer = ProtoWriter::new();
+    writer.bytes::<1>(address.system().as_bytes());
+    writer.bytes::<2>(host.as_bytes());
+    writer.varint::<3>(u64::from(port));
+    writer.bytes::<4>(address.protocol().as_bytes());
+    Ok(writer.finish())
+  }
+
+  fn incomplete_address(address: &Address) -> SerializationError {
+    SerializationError::new(
+      SerializationErrorKind::IllegalArgument,
+      format!("Address [{}://{}] could not be serialized: host or port missing.", address.protocol(), address.system()),
+    )
+  }
+
+  fn decode(
+    &self,
+    bytes: &[u8],
+    manifest: &str,
+    cx: &mut DeserializeContext<'_>,
+  ) -> Result<Message, SerializationError> {
+    let payload = ControlPayload::Message(bytes);
+    match manifest {
+      | Self::IDENTIFY => Ok(Message::new(Identify::from_message(PayloadSupport::decode(&payload.nested(1), cx)?))),
+      | Self::ACTOR_IDENTITY => self.decode_identity(&payload, cx),
+      | Self::OPTION if bytes.is_empty() => Ok(Message::new(None::<Message>)),
+      | Self::OPTION => Self::decode_some(&payload, cx),
+      | Self::ACTOR_REF => self.actor_refs().decode(&payload).map(Message::new),
+      | Self::STATUS_SUCCESS => {
+        PayloadSupport::decode(&payload, cx).map(|value| Message::new(Status::success_message(value)))
+      },
+      | Self::STATUS_FAILURE => Self::decode_failure(&payload, cx, Status::failure, Status::failure),
+      | Self::STATUS_REPLY_ACK => Ok(Message::new(StatusReply::ack())),
+      | Self::STATUS_REPLY_SUCCESS => {
+        PayloadSupport::decode(&payload, cx).map(|value| Message::new(StatusReply::success_message(value)))
+      },
+      | Self::STATUS_REPLY_ERROR_MESSAGE => {
+        let text = WireFields::new("StatusReplyErrorMessage", &payload).text(1, "errorMessage")?;
+        Ok(Message::new(StatusReply::error_message(text)))
+      },
+      | Self::STATUS_REPLY_ERROR_EXCEPTION => {
+        Self::decode_failure(&payload, cx, StatusReply::error, StatusReply::error)
+      },
+      | Self::ACTOR_INITIALIZATION_EXCEPTION => self.decode_initialization_exception(&payload),
+      | Self::THROWABLE_NOT_SERIALIZABLE_EXCEPTION => {
+        let fields = WireFields::new("ThrowableNotSerializable", &payload);
+        let (text, class_name) = (fields.text(2, "originalMessage")?, fields.text(3, "originalClassName")?);
+        Ok(Message::new(ThrowableNotSerializableException::new(text, class_name)))
+      },
+      | _ => Self::decode_value(bytes, manifest, cx),
+    }
+  }
+
+  fn decode_value(
+    bytes: &[u8],
+    manifest: &str,
+    cx: &mut DeserializeContext<'_>,
+  ) -> Result<Message, SerializationError> {
+    match manifest {
+      | Self::POISON_PILL => Ok(Message::new(PoisonPill)),
+      | Self::KILL => Ok(Message::new(Kill)),
+      | Self::LOCAL_SCOPE => Ok(Message::new(Scope::Local)),
+      | Self::ADDRESS => Self::decode_address(bytes),
+      | Self::UNIQUE_ADDRESS => UniqueAddress::decode(bytes).map(Message::new).map_err(|error| {
+        SerializationError::new(SerializationErrorKind::NotSerializable, format!("Invalid UniqueAddress: {error:?}"))
+      }),
+      | Self::FROM_CONFIG => RouterFormat::decode_from_config(bytes, cx).map(Message::new),
+      | Self::DEFAULT_RESIZER => RouterFormat::decode_default_resizer(bytes).map(Message::new),
+      | Self::BALANCING_POOL => RouterFormat::decode_generic_pool(PoolKind::Balancing, bytes, cx).map(Message::new),
+      | Self::BROADCAST_POOL => RouterFormat::decode_generic_pool(PoolKind::Broadcast, bytes, cx).map(Message::new),
+      | Self::RANDOM_POOL => RouterFormat::decode_generic_pool(PoolKind::Random, bytes, cx).map(Message::new),
+      | Self::ROUND_ROBIN_POOL => RouterFormat::decode_generic_pool(PoolKind::RoundRobin, bytes, cx).map(Message::new),
+      | Self::SCATTER_GATHER_POOL => RouterFormat::decode_scatter_gather_pool(bytes, cx).map(Message::new),
+      | Self::TAIL_CHOPPING_POOL => RouterFormat::decode_tail_chopping_pool(bytes, cx).map(Message::new),
+      | _ => Err(SerializationError::new(
+        SerializationErrorKind::NotSerializable,
+        format!("Unimplemented deserialization of message with manifest [{manifest}] in [{}]", Self::NAME),
+      )),
+    }
+  }
+
+  fn decode_identity(
+    &self,
+    payload: &ControlPayload<'_>,
+    cx: &mut DeserializeContext<'_>,
+  ) -> Result<Message, SerializationError> {
+    let correlation_id = PayloadSupport::decode(&payload.nested(1), cx)?;
+    let reference = match WireFields::new("ActorIdentity", payload).optional_bytes(2)? {
+      | Some(_) => Some(self.actor_refs().decode(&payload.nested(2))?),
+      | None => None,
+    };
+    Ok(Message::new(ActorIdentity::from_message(correlation_id, reference)))
+  }
+
+  fn decode_some(payload: &ControlPayload<'_>, cx: &mut DeserializeContext<'_>) -> Result<Message, SerializationError> {
+    let value = match WireFields::new("Option", payload).optional_bytes(1)? {
+      | Some(_) => PayloadSupport::decode(&payload.nested(1), cx)?,
+      | None => NullSerializer::null_message(),
+    };
+    Ok(Message::new(Some(value)))
+  }
+
+  /// Reads an enclosed failure and gives it, with its own type, to the constructor for that type.
+  fn decode_failure<T: Send + Sync + 'static>(
+    payload: &ControlPayload<'_>,
+    cx: &mut DeserializeContext<'_>,
+    replaced: impl FnOnce(ThrowableNotSerializableException) -> T,
+    initialization: impl FnOnce(ActorInitializationException) -> T,
+  ) -> Result<Message, SerializationError> {
+    let error: ActorError = PayloadSupport::decode_error(payload, cx)?;
+    if let Some(exception) = error.downcast_ref::<ThrowableNotSerializableException>() {
+      return Ok(Message::new(replaced(exception.clone())));
+    }
+    match error.downcast_ref::<ActorInitializationException>() {
+      | Some(exception) => Ok(Message::new(initialization(exception.clone()))),
+      | None => Err(WireFields::new("Payload", payload).invalid("the enclosed failure has an unknown type")),
+    }
+  }
+
+  /// Reads the message without the path of the actor that Pekko puts in front of it
+  /// (`MiscMessageSerializer.scala:527-541`).
+  fn decode_initialization_exception(&self, payload: &ControlPayload<'_>) -> Result<Message, SerializationError> {
+    let fields = WireFields::new("ActorInitializationException", payload);
+    let text = fields.text(2, "message")?;
+    fields.bytes(3, "cause")?;
+    let own = match fields.optional_bytes(1)? {
+      | Some(_) => {
+        let path = self.actor_refs().decode(&payload.nested(1))?.path().to_string();
+        text.strip_prefix(&path).map(|rest| rest.chars().skip(2).collect::<String>())
+      },
+      | None => None,
+    };
+    Ok(Message::new(ActorInitializationException::new(own.unwrap_or(text))))
+  }
+
+  fn decode_address(bytes: &[u8]) -> Result<Message, SerializationError> {
+    let payload = ControlPayload::Message(bytes);
+    let fields = WireFields::new("AddressData", &payload);
+    let (system, host) = (fields.text(1, "system")?, fields.text(2, "hostname")?);
+    let port = fields.varint(3, "port")?;
+    let port = u16::try_from(port).map_err(|_| fields.invalid(&format!("the port [{port}] is out of range")))?;
+    let protocol = fields.optional_text(4)?.unwrap_or_default();
+    Ok(Message::new(Address::with_host_port(&protocol, &system, &host, port)))
+  }
+
+  fn unsupported(message: &Message) -> SerializationError {
+    SerializationError::new(
+      SerializationErrorKind::IllegalArgument,
+      format!("Can't serialize object of type {} in [{}]", message.payload_type_name(), Self::NAME),
+    )
+  }
+}
+
+impl Serializer for MiscMessageSerializer {
+  fn identifier(&self) -> SerializerId {
+    self.identifier
+  }
+
+  fn class_name(&self) -> &str {
+    Self::NAME
+  }
+
+  fn include_manifest(&self) -> bool {
+    true
+  }
+
+  fn to_binary(&self, message: &Message) -> Result<Vec<u8>, SerializationError> {
+    self.encode(message).unwrap_or_else(|| Err(Self::unsupported(message)))
+  }
+
+  fn deserialize_binary(
+    &self,
+    bytes: &[u8],
+    manifest: Option<&SerializableType>,
+    cx: &mut DeserializeContext<'_>,
+  ) -> Result<Message, SerializationError> {
+    self.decode(bytes, manifest.map_or("", SerializableType::name), cx)
+  }
+
+  fn as_string_manifest(&self) -> Option<&dyn SerializerWithStringManifest> {
+    Some(self)
+  }
+}
+
+impl SerializerWithStringManifest for MiscMessageSerializer {
+  fn manifest(&self, message: &Message) -> String {
+    self.try_manifest(message).unwrap_or_else(|error| panic!("{error}"))
+  }
+
+  fn try_manifest(&self, message: &Message) -> Result<String, SerializationError> {
+    Self::manifest_of(message).map(String::from).ok_or_else(|| Self::unsupported(message))
+  }
+
+  fn deserialize_binary_with_manifest(
+    &self,
+    bytes: &[u8],
+    manifest: &str,
+    cx: &mut DeserializeContext<'_>,
+  ) -> Result<Message, SerializationError> {
+    self.decode(bytes, manifest, cx)
+  }
+}
