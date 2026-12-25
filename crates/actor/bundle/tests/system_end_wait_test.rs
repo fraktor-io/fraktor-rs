@@ -281,13 +281,46 @@ fn a_drop_sleeps_until_the_run_on_a_fork_join_pool_ends() {
   a_caller_sleeps_until_the_run_ends("DropForkJoin", fork_join_pool(2), drop, || {});
 }
 
-/// The pool refuses every task from the moment the caller sleeps, so the caller
-/// has to wake for the rest of the end and do it all by itself.
+/// When the default dispatcher's executor refuses the termination-callbacks task
+/// twice, Pekko logs the rejection, runs no callback, and `when_terminated` does
+/// not complete (`ActorSystem.scala:1031-1033`, `AbstractDispatcher.scala:220-224`);
+/// dropping the system releases its scheduler and pools cleanly without hanging.
 #[test]
-fn a_sleeping_caller_does_the_work_that_the_pool_refuses() {
+fn a_refusing_default_dispatcher_logs_and_leaves_termination_incomplete() {
   let refuses = Arc::new(AtomicBool::new(false));
   let pool = Arc::new(RefusingPool { pool: thread_pool(2), refuses: Arc::clone(&refuses) });
-  a_caller_sleeps_until_the_run_ends("TerminateRefusingPool", pool, ends, || refuses.store(true, Ordering::SeqCst));
+  let sleeps = Arc::new(Sleeps::default());
+  let limit = dilated(Duration::from_millis(80));
+  let config = CoordinatedShutdownConfig {
+    run_by_actor_system_terminate: false,
+    close_actor_system_timeout: limit,
+    ..Default::default()
+  };
+  let shutdown = CoordinatedShutdownSettings::try_from(config).expect("valid shutdown settings");
+  let setup = ActorSystemSetup::empty()
+    .with_setup(DispatcherPrerequisites::new(Arc::new(WatchedSignals(Arc::clone(&sleeps)))))
+    .with_setup(shutdown)
+    .with_setup(Dispatchers::with_defaults().with_executor(DEFAULT_DISPATCHER_ID, pool, Throughput::new(5)));
+  let system = ActorSystem::with_setup("TerminateRefusingPool", Arc::new(ChannelBoundary::new()), setup);
+  let callback_ran = Arc::new(AtomicBool::new(false));
+  system
+    .register_on_termination({
+      let callback_ran = Arc::clone(&callback_ran);
+      move || {
+        callback_ran.store(true, Ordering::SeqCst);
+      }
+    })
+    .expect("callback registration succeeds");
+  let end = system.when_terminated();
+
+  refuses.store(true, Ordering::SeqCst);
+  drop(system.terminate());
+  // Dropping the system after close_actor_system_timeout finishes cleanly while
+  // no callback ran and `when_terminated` stayed incomplete.
+  let dropped = on_the_waiter(move || drop(system));
+  dropped.recv_timeout(soon()).expect("drop releases refused system cleanly");
+  assert!(!callback_ran.load(Ordering::SeqCst), "refused default dispatcher ran no callback");
+  assert!(!end.is_completed(), "when_terminated does not complete when callbacks task is refused");
 }
 
 /// A guardian takes what it is sent one at a time. The function that gets the

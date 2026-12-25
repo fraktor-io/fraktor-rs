@@ -89,6 +89,11 @@ impl QueueNeed for Bounded {
   const REQUIREMENT: Option<MailboxRequirement> = Some(MailboxRequirement::Semantics(MailboxSemantics::Bounded));
 }
 
+struct Unbounded;
+impl QueueNeed for Unbounded {
+  const REQUIREMENT: Option<MailboxRequirement> = Some(MailboxRequirement::Semantics(MailboxSemantics::Unbounded));
+}
+
 struct BoundedControl;
 impl QueueNeed for BoundedControl {
   const REQUIREMENT: Option<MailboxRequirement> =
@@ -378,11 +383,9 @@ fn actor_binding_can_fall_back_to_dispatcher_binding() {
 #[test]
 fn an_invalid_actor_binding_is_reported_even_if_the_default_queue_would_fit() {
   let mut settings = fixture();
-  settings
-    .set_mailbox_kind(DEFAULT, MailboxKind::Bounded)
-    .bind_mailbox_requirement(MailboxSemantics::Bounded.into(), "absent");
+  settings.bind_mailbox_requirement(MailboxSemantics::Unbounded.into(), "absent");
   let mut system = system(settings, Dispatchers::default());
-  let error = system.actor_of_named(recorder::<Bounded>().0, "invalid").unwrap_err();
+  let error = system.actor_of_named(recorder::<Unbounded>().0, "invalid").unwrap_err();
   assert!(matches!(error, ActorCreationError::Configuration(_)));
 }
 

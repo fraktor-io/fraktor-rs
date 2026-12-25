@@ -278,9 +278,10 @@ fn named_timer_deliveries_follow_due_time_then_reservation_order() {
       world.advance(by);
       assert_eq!(*world.trace.lock().unwrap(), expected, "seed {seed} step {step} {op:?}");
     }
-    // The machine handles what this drive sends before its guardian stops it.
+    // Drive the final due tick at `now` before stopping the machine via `/user`.
     let now = world.clock.now();
     expected.extend(wheel.drive(now).into_iter().map(|(_, id)| (now, id)));
+    world.advance(0);
     world.system.stop(&world.actor);
     world.system.run_until_idle();
     let before = world.dead.load(Ordering::SeqCst);

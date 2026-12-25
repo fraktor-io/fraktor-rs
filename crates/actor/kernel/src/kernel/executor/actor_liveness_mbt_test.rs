@@ -49,6 +49,7 @@ use std::thread;
 use std::thread_local;
 
 use fraktor_actor_kernel_domain::actor::Address;
+use fraktor_actor_port::supervision::{FailureCatcher, RunOutcome};
 use fraktor_actor_port::sync::LockFactory;
 use quint_connect::{Driver, Result, State, Step};
 use serde::Deserialize;
@@ -58,6 +59,7 @@ use crate::kernel::{
   actor::{
     actor_path::{ActorPath, RootActorPath},
     actor_ref::ActorRef,
+    actor_system::configuration::{FatalErrorSettings, SchedulerSettings},
     dispatch_settings::{DispatchSettings, MailboxKind, MailboxSemantics},
     supervision::ActorError,
     Actor, ActorContext, Props,
@@ -70,7 +72,7 @@ use crate::kernel::{
   sync::Arc,
   tests::{
     assert_all_rejected, assert_rejects_mutants, assert_rejects_mutants_at, dilated, rejected_as_named, replay_mbt,
-    run_mbt, run_mbt_with_step, ChannelBoundary, TraceMutant,
+    run_mbt, run_mbt_with_step, ChannelBoundary, TraceMutant, UnwindCatcher,
   },
 };
 
@@ -149,9 +151,6 @@ impl MessageQueue for StoppingQueue {
   }
 
   fn number_of_messages(&self) -> usize {
-    if HOOK_RETURNED.replace(false) {
-      stop_at(STOPPED);
-    }
     self.0.number_of_messages()
   }
 
@@ -169,6 +168,22 @@ struct StoppingQueues;
 impl MessageQueueFactory for StoppingQueues {
   fn create_queue(&self, locks: &dyn LockFactory) -> Arc<dyn MessageQueue> {
     Arc::new(StoppingQueue(UnboundedQueue::new(locks)))
+  }
+}
+
+struct StoppingCatcher {
+  mailbox: Mutex<Option<Arc<Mailbox<ActorCell>>>>,
+}
+
+impl FailureCatcher for StoppingCatcher {
+  fn run(&self, work: &mut dyn FnMut()) -> RunOutcome {
+    if HOOK_RETURNED.replace(false) {
+      let open = self.mailbox.lock().unwrap().as_ref().is_some_and(|mailbox| !mailbox.is_closed());
+      if open {
+        stop_at(STOPPED);
+      }
+    }
+    UnwindCatcher.run(work)
   }
 }
 
@@ -270,7 +285,15 @@ fn mismatch(message: String) -> io::Error {
 impl LivenessDriver {
   fn new(question: Question, reached: Reached) -> Self {
     let root = ActorPath::from_root(RootActorPath::new(Address::new("pekko", "ActorLivenessMbt")));
-    let executor = Executor::new(root, Arc::new(ChannelBoundary::new()));
+    let catcher = Arc::new(StoppingCatcher { mailbox: Mutex::new(None) });
+    let executor = Executor::new_with_scheduler(
+      root,
+      Arc::new(ChannelBoundary::new()),
+      SchedulerSettings::defaults(),
+      Some(Arc::clone(&catcher) as Arc<dyn FailureCatcher>),
+      FatalErrorSettings::defaults(),
+      false,
+    );
     let mut mailboxes = DispatchSettings::new();
     mailboxes.set_mailbox_kind(MAILBOX, MailboxKind::Custom(Arc::new(StoppingQueues), MailboxSemantics::Unbounded));
     executor.set_dispatch_settings(mailboxes);
@@ -307,6 +330,7 @@ impl LivenessDriver {
     });
     entered_rx.recv_timeout(dilated(PATIENCE)).expect("parent entered receive");
     let mailbox = executor.mailbox_of(&actor).expect("a live actor has a mailbox");
+    *catcher.mailbox.lock().unwrap() = Some(Arc::clone(&mailbox));
     let worker = Worker::spawn(executor.shared_arc());
     Self {
       worker,
@@ -382,10 +406,7 @@ impl Driver for LivenessDriver {
       },
       | "sends" => self.actor.tell(1_u32, self.executor.dead_letters()),
       | "asksToStop" => self.executor.stop(&self.actor),
-      | "cutsOff" => {
-        self.executor.mark_fatal();
-        self.executor.stop_all();
-      },
+      | "cutsOff" => self.executor.force_release(),
       | "parentRemoves" => self.parent_removes()?,
       | "startsRun" | "takes" | "findsNothing" | "receiveReturns" | "postStopReturns" | "closes" | "leaves" => {
         self.go_on()?;

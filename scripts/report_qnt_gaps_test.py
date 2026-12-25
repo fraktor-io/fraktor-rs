@@ -20,7 +20,7 @@ REPLAYS = mbt_registry.REPLAYS_FILE
 TARGETS = mbt_registry.TARGETS_FILE
 RECEIVE_SPEC = "crates/actor/bundle/specs/interface/terminate_from_receive_contract.qnt"
 SYSTEM_SPEC = "crates/actor/bundle/specs/system_termination.qnt"
-FATAL_SPEC = "crates/actor/kernel/specs/impl/fatal_stop_unwind_impl.qnt"
+FATAL_SPEC = "crates/actor/bundle/specs/interface/death_watch_debug_contract.qnt"
 
 SYNTHETIC_REPLAYS = {
     SYSTEM_SPEC: {
@@ -300,15 +300,15 @@ class ReportTests(unittest.TestCase):
         self.assertIn("## 期待する run の欠落 (1)\n\n- `bug-634`", self.report())
 
     def test_seeded_replay_needs_reach_evidence_and_bounds(self):
-        replay = "fatal-stop-unwind-runs"
+        replay = "death-watch-debug"
         row = dict(mbt_registry.load_replays(mbt_registry.GitTree(ROOT, "HEAD"))[FATAL_SPEC][replay])
         row.pop("fixture", None)
         self.edit_json(REPLAYS, lambda rows: rows.update({FATAL_SPEC: {replay: row}}))
         target = {
-            "issue": 983,
-            "behavior": "致命停止後の巻き戻りでも印が残り次の駆動で終了する",
+            "issue": 1180,
+            "behavior": "debug.lifecycle が有効なとき、監視者の追加と削除につき監視対象が Debug を1件ずつ出す",
             "spec": FATAL_SPEC,
-            "module": "fatal_stop_unwind",
+            "module": "death_watch_debug",
             "replay": replay,
             "evidence": {
                 "operation": "致命の印が付いた状態で巻き戻り、次の駆動を実行する",
@@ -336,19 +336,19 @@ class EvidencePolicyTests(unittest.TestCase):
         self.addCleanup(directory.cleanup)
         self.root = Path(directory.name)
         write_minimal_workspace(self.root)
-        target = read_registry(ROOT, TARGETS)["targets"]["bug-983"]
+        target = read_registry(ROOT, TARGETS)["targets"]["bug-1180"]
         entries = read_registry(ROOT, REPLAYS)[FATAL_SPEC]
         replay_ids = (target["replay"], target["evidence"]["rust"]["replay"])
         self.replays = {FATAL_SPEC: {replay_id: entries[replay_id] for replay_id in replay_ids}}
         self.targets = {
-            "bug-983-pending": {
-                "issue": 983,
+            "bug-1180-pending": {
+                "issue": 1180,
                 "tracking_issue": 1088,
                 "behavior": "未到達の経路を保留として記録する",
                 "spec": FATAL_SPEC,
-                "module": "fatal_stop_unwind",
-                "run": "endsWithoutPanicTest",
-                "replay": "fatal-stop-unwind-runs",
+                "module": "death_watch_debug",
+                "run": "lifecycleDisabledTest",
+                "replay": "death-watch-debug",
                 "evidence": {"pending": {"reach": "#1091 の公開 API の試験は二段目に到達しなかった"}},
             }
         }
@@ -360,7 +360,7 @@ class EvidencePolicyTests(unittest.TestCase):
             self.copy_file(entry["fixture"])
         git(self.root, "init", "-q")
         self.base = self.snapshot()
-        self.targets["bug-983"] = target
+        self.targets["bug-1180"] = target
 
     def write(self, path, value):
         if path in READERS:
@@ -409,22 +409,22 @@ class EvidencePolicyTests(unittest.TestCase):
     def test_new_evidence_passes_and_old_gap_is_reported(self):
         result = self.report("--enforce")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertIn("## 基点からある未充足 (1)\n\n- `bug-983-pending`", result.stdout)
+        self.assertIn("## 基点からある未充足 (1)\n\n- `bug-1180-pending`", result.stdout)
         self.assertIn("二段目に到達しなかった", result.stdout)
         for label in ("到達", "Quint の変異検出", "Rust の変異拒否", "修正前の失敗"):
             self.assertIn(f"{label}（記録あり）", result.stdout)
 
     def test_reusing_a_control_from_another_target_fails(self):
-        evidence = self.targets["bug-983"]["evidence"]
-        evidence["rust"]["target"] = "bug-983-pending"
-        self.targets["bug-983"]["tracking_issue"] = 1088
+        evidence = self.targets["bug-1180"]["evidence"]
+        evidence["rust"]["target"] = "bug-1180-pending"
+        self.targets["bug-1180"]["tracking_issue"] = 1088
         result = self.report("--enforce")
         self.assertEqual(result.returncode, 1, result.stderr)
-        self.assertIn("Rust の変異拒否（未充足）対象 `bug-983-pending` の証跡", result.stdout)
+        self.assertIn("Rust の変異拒否（未充足）対象 `bug-1180-pending` の証跡", result.stdout)
         self.assertEqual(self.report().returncode, 0)
 
     def test_missing_reach_or_seed_fails(self):
-        target = self.targets["bug-983"]
+        target = self.targets["bug-1180"]
         reach = target["evidence"].pop("reach")
         result = self.report("--enforce")
         self.assertEqual(result.returncode, 1, result.stderr)
@@ -443,13 +443,13 @@ class EvidencePolicyTests(unittest.TestCase):
         self.write_targets()
         self.base = self.snapshot()
         spec = self.root / FATAL_SPEC
-        spec.write_text(spec.read_text().replace("run unwindBugLeavesTheEndOpenTest", "run renamedMutantTest"))
+        spec.write_text(spec.read_text().replace("run missingLogsTest", "run renamedMutantTest"))
         result = self.report("--enforce")
         self.assertEqual(result.returncode, 1, result.stderr)
-        self.assertIn("## 必須化候補で未充足の証跡 (1)\n\n- `bug-983`", result.stdout)
+        self.assertIn("## 必須化候補で未充足の証跡 (1)\n\n- `bug-1180`", result.stdout)
 
     def test_explicit_fixture_key_can_differ_from_the_named_run(self):
-        target = self.targets["bug-983"]
+        target = self.targets["bug-1180"]
         replay = self.replays[FATAL_SPEC][target["replay"]]
         fixture = json.loads((self.root / replay["fixture"]).read_text())
         fixture["scenarioTrace"] = fixture.pop(target["run"])
@@ -459,7 +459,7 @@ class EvidencePolicyTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
     def test_new_trace_key_makes_old_missing_evidence_required(self):
-        target = self.targets["bug-983"]
+        target = self.targets["bug-1180"]
         target["tracking_issue"] = 923
         evidence = target["evidence"]
         evidence.pop("quint")
@@ -469,14 +469,14 @@ class EvidencePolicyTests(unittest.TestCase):
         evidence["reach"]["fixture_key"] = target["run"]
         self.assertEqual(self.report("--enforce").returncode, 0)
 
-        evidence["reach"]["fixture_key"] = "endsWithoutPanicTest"
+        evidence["reach"]["fixture_key"] = "lifecycleDisabledTest"
         result = self.report("--enforce")
         self.assertEqual(result.returncode, 1, result.stderr)
-        self.assertIn("## 必須化候補で未充足の証跡 (1)\n\n- `bug-983`", result.stdout)
+        self.assertIn("## 必須化候補で未充足の証跡 (1)\n\n- `bug-1180`", result.stdout)
 
     def test_losing_the_spec_is_new_even_when_evidence_was_missing(self):
-        self.targets.pop("bug-983-pending")
-        target = self.targets["bug-983"]
+        self.targets.pop("bug-1180-pending")
+        target = self.targets["bug-1180"]
         target.pop("evidence")
         target["tracking_issue"] = 923
         self.write_targets()
@@ -485,10 +485,10 @@ class EvidencePolicyTests(unittest.TestCase):
         (self.root / FATAL_SPEC).unlink()
         result = self.report("--enforce")
         self.assertEqual(result.returncode, 1, result.stderr)
-        self.assertIn("## 必須化候補で未充足の証跡 (1)\n\n- `bug-983`", result.stdout)
+        self.assertIn("## 必須化候補で未充足の証跡 (1)\n\n- `bug-1180`", result.stdout)
 
     def test_before_fix_can_be_pending_with_a_reason_and_tracking_issue(self):
-        target = self.targets["bug-983"]
+        target = self.targets["bug-1180"]
         target["evidence"].pop("before_fix")
         result = self.report("--enforce")
         self.assertEqual(result.returncode, 1, result.stderr)
@@ -498,10 +498,10 @@ class EvidencePolicyTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
     def test_before_fix_can_be_a_negative_control_that_states_the_old_behavior(self):
-        target = self.targets["bug-983"]
+        target = self.targets["bug-1180"]
         mutant = target["evidence"]["rust"]
         before_fix = {
-            "target": "bug-983",
+            "target": "bug-1180",
             "replay": mutant["replay"],
             "fixture_key": mutant["fixture_key"],
             "detail": "修正前の読み取りの拒否を表す変異を退けた",
@@ -540,7 +540,7 @@ class EvidencePolicyTests(unittest.TestCase):
         self.assertIn("負の対照の再生 ID が必要", result.stdout)
 
     def test_losing_the_pending_red_reason_or_tracking_issue_fails(self):
-        target = self.targets["bug-983"]
+        target = self.targets["bug-1180"]
         target["evidence"].pop("before_fix")
         target["tracking_issue"] = 923
         pending = {"before_fix": "修正前の実装の実測待ち"}
@@ -558,8 +558,8 @@ class EvidencePolicyTests(unittest.TestCase):
     def test_positive_and_negative_replays_must_each_be_selected(self):
         selected = [row["test"] for row in self.replays[FATAL_SPEC].values()]
         binary = {
-            "target": "kernel_source_tests",
-            "manifest": "tools/kernel-source-tests/Cargo.toml",
+            "target": "death_watch_debug_mbt_test",
+            "package": "fraktor-actor",
             "listed": True,
             "mode": "normal",
             "selected": selected,
@@ -567,21 +567,21 @@ class EvidencePolicyTests(unittest.TestCase):
             "ignored": [],
         }
         record = {
-            "job": "kernel-no-std",
-            "step": "kernel unit tests with the blocking waits (#950)",
+            "job": "check",
+            "step": "cargo test",
             "command": ["cargo", "test"],
             "error": None,
             "binaries": [binary],
         }
         lists = str(self.root / "lists")
-        args = ("--enforce", "--selection-job", "kernel-no-std", "--lists", lists)
+        args = ("--enforce", "--selection-job", "check", "--lists", lists)
         gate = [
             sys.executable,
             str(ROOT / "scripts/mbt_test_selection.py"),
             "--root",
             str(self.root),
             "--job",
-            "kernel-no-std",
+            "check",
             "--lists",
             lists,
             "check",
@@ -643,7 +643,7 @@ class EvidencePolicyTests(unittest.TestCase):
                 "issue": 168,
                 "behavior": f"replay {rid}",
                 "spec": FATAL_SPEC,
-                "module": "fatal_stop_unwind",
+                "module": "death_watch_debug",
                 "replay": rid,
             }
             for rid in self.replays[FATAL_SPEC]
@@ -754,7 +754,7 @@ class EvidencePolicyTests(unittest.TestCase):
         self.assertIn("`actor-r`", result.stdout)
 
     def test_pr_time_pending_evidence_passes_and_rejects_regression_or_missing_structure(self):
-        target = self.targets["bug-983"]
+        target = self.targets["bug-1180"]
         orig = json.loads(json.dumps(target["evidence"]))
         target["evidence"] = {
             "operation": target["evidence"]["operation"],
@@ -798,7 +798,7 @@ class EvidencePolicyTests(unittest.TestCase):
     def test_regressing_recorded_ci_url_to_pending_fails(self):
         self.write_targets()
         self.base = self.snapshot()
-        target = self.targets["bug-983"]
+        target = self.targets["bug-1180"]
         target["evidence"].pop("reach")
         target["evidence"]["pending"] = {"reach": "URL を消して pending に戻す後退"}
         result = self.report("--enforce")
@@ -807,7 +807,7 @@ class EvidencePolicyTests(unittest.TestCase):
     def test_prefer_merge_parent_uses_first_parent_on_test_merge(self):
         # Simulate a stale event base SHA while main advanced with a tracked gap target
         stale_base = self.base
-        target = self.targets["bug-983"]
+        target = self.targets["bug-1180"]
         target["evidence"].pop("reach")
         target["tracking_issue"] = 923
         self.write_targets()

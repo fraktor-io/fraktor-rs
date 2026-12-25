@@ -447,7 +447,8 @@ impl FunctionRefDriver {
     let mut keys = BTreeSet::new();
     for (parent_id, parent) in [(1, Some(&self.actor1)), (2, Some(&self.actor2)), (2, self.previous_actor2.as_ref())] {
       if let Some(hub) = parent.and_then(ActorRef::children_hub) {
-        for reference in hub.snapshot_function_refs() {
+        let refs: Vec<ActorRef> = hub.state.with(|s| s.function_refs.values().flatten().cloned().collect());
+        for reference in refs {
           if let Some(&id) = ids.get(&reference.key()) {
             keys.insert((id, parent_id));
           }

@@ -34,7 +34,6 @@ use fraktor_actor_kernel::kernel::collections::bounded_blocking_queue::{
 use fraktor_actor_kernel::kernel::dispatch::message_queue::{
   BoundedPriorityQueue, MessagePriority, MessageQueue, PriorityQueue,
 };
-use fraktor_actor_kernel::kernel::executor::ShardBoundary;
 use fraktor_actor_kernel::kernel::message::{Envelope, Message};
 use fraktor_actor_kernel::kernel::sync::SpinLockFactory;
 use fraktor_actor_port::{ConditionTicket, QueueCondition};
@@ -264,21 +263,19 @@ impl EntryReader {
 
 struct Envelopes {
   system: ActorSystem,
-  boundary: Arc<ChannelBoundary>,
   recipient: ActorRef,
 }
 
 impl Envelopes {
   fn new() -> Self {
     let boundary = Arc::new(ChannelBoundary::new());
-    let system = ActorSystem::new("PriorityMailboxMbt", boundary.clone());
+    let system = ActorSystem::new("PriorityMailboxMbt", boundary);
     let recipient = system.guardian();
-    Self { system, boundary, recipient }
+    Self { system, recipient }
   }
 
   fn envelope(&self, entry: Entry) -> Envelope {
-    self.recipient.tell(entry, self.system.dead_letters());
-    self.boundary.poll().expect("tell posted the envelope")
+    Envelope::new(self.recipient.clone(), Message::new(entry), self.system.dead_letters())
   }
 }
 

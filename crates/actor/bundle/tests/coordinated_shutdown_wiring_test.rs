@@ -840,9 +840,12 @@ fn coordinated_shutdown_panicking_default_executor_falls_back_to_manual_drive() 
       active_tasks: Arc::clone(&active_tasks),
       inner: ThreadPoolExecutorFactory::new(num::NonZeroUsize::new(1).unwrap()),
     });
-    let dispatchers = Dispatchers::with_defaults().with_executor(INTERNAL_DISPATCHER_ID, factory, Throughput::new(5));
+    let mut dispatch = DispatchSettings::new();
+    dispatch.alias_dispatcher(INTERNAL_DISPATCHER_ID, DEFAULT_DISPATCHER_ID);
+    let dispatchers = Dispatchers::with_defaults().with_executor(DEFAULT_DISPATCHER_ID, factory, Throughput::new(5));
     let setup = ActorSystemSetup::empty()
       .with_setup(DispatcherPrerequisites::new(Arc::new(CondvarSignalFactory)))
+      .with_setup(dispatch)
       .with_setup(dispatchers);
     let mut system =
       ActorSystem::with_setup("CoordinatedShutdownPanickingExecutor", Arc::new(ChannelBoundary::new()), setup);

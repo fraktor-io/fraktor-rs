@@ -127,7 +127,7 @@ impl ContainerDriver {
   }
 
   fn wait_kind(&self) -> WaitKind {
-    if self.hub.is_terminated_final() {
+    if self.hub.state.with(|s| s.is_terminated_final()) {
       return WaitKind::NoWait;
     }
     if self.hub.is_terminating() {
@@ -141,7 +141,7 @@ impl ContainerDriver {
 
   fn assert_single_child_precedence(&self, name: &str) -> ReplayResult {
     let picked = self.hub.get_single_child(true, name, UidSelector::ANY);
-    let expected = if self.hub.is_terminated_final() {
+    let expected = if self.hub.state.with(|s| s.is_terminated_final()) {
       None
     } else if let Some(cell) = self.hub.child(name) {
       Some(cell)
@@ -167,12 +167,12 @@ impl State<ContainerDriver> for ModelState {
     let dying: BTreeSet<String> =
       driver.hub.dying_children_for_test().into_iter().map(|child| child.path().name().to_string()).collect();
     let fn_refs: BTreeSet<String> =
-      driver.hub.snapshot_function_refs().into_iter().map(|r| r.path().name().to_string()).collect();
+      driver.hub.state.with(|s| s.function_refs.values().flatten().map(|r| r.path().name().to_string()).collect());
     Ok(Self {
       slots,
       dying,
       wait: driver.wait_kind(),
-      terminated: driver.hub.is_terminated_final(),
+      terminated: driver.hub.state.with(|s| s.is_terminated_final()),
       fn_refs,
       fn_closed: driver.hub.is_function_ref_registration_closed(),
       last_outcome: driver.last_outcome,
@@ -240,7 +240,7 @@ impl Driver for ContainerDriver {
         }
       },
       | "beginStopForCreation" | "beginStopForTermination" => {
-        if self.hub.is_terminated_final() {
+        if self.hub.state.with(|s| s.is_terminated_final()) {
           self.last_outcome = Outcome::NoOp;
         } else {
           let wait_reason =
@@ -254,7 +254,7 @@ impl Driver for ContainerDriver {
         if let Some(child) = self.children.remove(&name) {
           match self.hub.remove_child(&child) {
             | Some((_, Some(_), _)) => {
-              if self.hub.is_terminated_final() {
+              if self.hub.state.with(|s| s.is_terminated_final()) {
                 self.reserved.clear();
                 self.children.clear();
               }

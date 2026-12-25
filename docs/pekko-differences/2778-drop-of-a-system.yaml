@@ -13,15 +13,12 @@ current_behavior: >-
   `close-actor-system-timeout`; if the limit passes, it logs a warning (in
   place of throwing in `Drop`) and keeps the runtime alive until background
   threads finish terminating and complete `when_terminated`. On a caller-driven
-  system without threads (and until #2446 moves guardians and coordinated
-  shutdown to an internal dispatcher, systems with an inline default execution
-  context or only named pools), `Drop` drives termination as far as possible
-  within the limit and releases waiting work if it has not ended, leaving
-  `when_terminated` incomplete with no callbacks run.
-issue: '#2446'
+  or mixed system (without background threads for the default dispatcher, or
+  with an inline default execution context), `Drop` drives termination as far as
+  possible within the limit and releases waiting work if it has not ended,
+  leaving `when_terminated` incomplete with no callbacks run.
+issue: '#2480'
 resolution_plan: >-
-  Keep the owner-approved `Drop` semantics (2026-12-24). Once #2446 introduces
-  the internal dispatcher for guardians and coordinated shutdown, systems with
-  named pools or inline default execution contexts will also terminate on the
-  internal dispatcher rather than being treated as caller-driven.
+  Keep the owner-approved `Drop` semantics (2026-12-24). Track remaining
+  forced-release and live-work waiting refinements under #2480.
 status: open

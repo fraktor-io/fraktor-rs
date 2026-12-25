@@ -72,8 +72,7 @@ impl EnvelopeProbe {
   }
 
   fn envelope(&self, payload: impl Any + Send + Sync) -> Envelope {
-    self.recipient.tell(payload, self.system.dead_letters());
-    self.boundary.poll().expect("tell posted the envelope")
+    Envelope::new(self.recipient.clone(), Message::new(payload), self.system.dead_letters())
   }
 
   fn payload(&mut self, envelope: Envelope) -> &'static str {

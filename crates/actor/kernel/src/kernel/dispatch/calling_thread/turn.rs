@@ -23,14 +23,12 @@ use crate::kernel::sync::Arc;
 /// Whose turn a running task is.
 #[derive(Clone, Copy)]
 pub(crate) enum TurnOf {
-  /// The `/user` guardian's.
-  User,
-  /// That of another recipient without a mailbox, on a thread of the pool.
+  /// A recipient without a mailbox, on a thread of the pool.
   Recipient((u64, u32)),
 }
 
-/// Keeps a nested drive from taking a second /user turn while this one runs,
-/// and a second thread of the pool from delivering to the same recipient.
+/// Keeps a second thread of the pool from delivering concurrently to the same
+/// non-mailbox recipient.
 pub(crate) struct Turn<C: MailboxCell> {
   manual: Option<Arc<ManualExecutor<C>>>,
   of: TurnOf,

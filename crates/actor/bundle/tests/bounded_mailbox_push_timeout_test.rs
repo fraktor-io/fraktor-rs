@@ -35,7 +35,9 @@ use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_adaptor_std::{condvar::CondvarSignalFactory, thread_pool::ThreadPoolExecutorFactory, UnwindCatcher};
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
-use fraktor_actor_kernel::kernel::actor::dispatch_settings::{DispatchSettings, MailboxDefinition, PushTimeout};
+use fraktor_actor_kernel::kernel::actor::dispatch_settings::{
+  DispatchSettings, MailboxDefinition, MailboxKind, PushTimeout,
+};
 use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
 use fraktor_actor_kernel::kernel::actor::{dead_letter::DeadLetter, Actor, ActorContext, Props};
 use fraktor_actor_kernel::kernel::dispatch::{DispatcherPrerequisites, Dispatchers, Throughput, DEFAULT_DISPATCHER_ID};
@@ -214,10 +216,12 @@ fn bounded_mailbox_routes_overflow_to_dead_letters_on_sender_thread_after_push_t
 fn builtin_bounded_mailbox_inherits_default_mailbox_push_timeout() {
   let push_timeout = TestTimeFactor::from_env().dilated(Duration::from_millis(80));
   let mut settings = DispatchSettings::new();
-  settings.define_mailbox(
-    DEFAULT_MAILBOX_ID,
-    MailboxDefinition::bounded(1, 0).with_push_timeout(PushTimeout::from_duration(push_timeout)),
-  );
+  settings
+    .define_mailbox(
+      DEFAULT_MAILBOX_ID,
+      MailboxDefinition::bounded(1, 0).with_push_timeout(PushTimeout::from_duration(push_timeout)),
+    )
+    .set_mailbox_kind(DEFAULT_MAILBOX_ID, MailboxKind::Unbounded);
   let mut system = pooled_system(settings);
   let dead_letters = subscribe_dead_letters(&mut system);
   let (entered_tx, entered_rx) = mpsc::channel();
@@ -250,7 +254,8 @@ fn builtin_bounded_mailbox_inherits_default_mailbox_push_timeout() {
 fn bounded_capacity_id_refuses_immediately_even_when_default_mailbox_waits() {
   let mut settings = DispatchSettings::new();
   settings
-    .define_mailbox(DEFAULT_MAILBOX_ID, MailboxDefinition::bounded(10, 0).with_push_timeout(PushTimeout::DEFAULT));
+    .define_mailbox(DEFAULT_MAILBOX_ID, MailboxDefinition::bounded(10, 0).with_push_timeout(PushTimeout::DEFAULT))
+    .set_mailbox_kind(DEFAULT_MAILBOX_ID, MailboxKind::Unbounded);
   let mut system = pooled_system(settings);
   let dead_letters = subscribe_dead_letters(&mut system);
   let (entered_tx, entered_rx) = mpsc::channel();

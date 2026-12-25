@@ -1,0 +1,13 @@
+import SystemGuardianHooks
+
+#print axioms SystemGuardianHooks.Proofs.transition_refines
+#print axioms SystemGuardianHooks.Proofs.stopped_is_absorbing
+#print axioms SystemGuardianHooks.Proofs.stopped_never_stops_again
+#print axioms SystemGuardianHooks.Proofs.stopped_never_notifies_again
+#print axioms SystemGuardianHooks.Proofs.terminating_never_notifies_again
+#print axioms SystemGuardianHooks.Proofs.terminating_stops_at_most_once
+#print axioms SystemGuardianHooks.Proofs.stops_at_most_once
+#print axioms SystemGuardianHooks.Proofs.notifies_hooks_at_most_once
+#print axioms SystemGuardianHooks.Proofs.stops_only_when_no_hook_left
+#print axioms SystemGuardianHooks.Proofs.dead_letters_register_always_unhandled
+#print axioms SystemGuardianHooks.Proofs.terminating_leaves_register_and_stop_child_unhandled

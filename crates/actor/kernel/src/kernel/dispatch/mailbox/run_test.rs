@@ -34,6 +34,7 @@ use crate::kernel::actor::actor_path::RootActorPath;
 use crate::kernel::actor::actor_ref::next_actor_ref;
 use crate::kernel::dispatch::mailbox::Mailbox;
 use crate::kernel::dispatch::mailbox::MailboxCell;
+use crate::kernel::dispatch::mailbox::MailboxRun;
 use crate::kernel::dispatch::mailbox::Next;
 use crate::kernel::dispatch::mailbox::RunOutcome;
 use crate::kernel::dispatch::message_queue::UnboundedQueue;
@@ -47,16 +48,15 @@ use crate::kernel::message::Message;
 use crate::kernel::sync::Arc;
 use crate::kernel::sync::SpinLockFactory;
 use fraktor_actor_kernel_domain::actor::Address;
-use fraktor_actor_kernel_domain::dispatch::mailbox::WaitingRunWord;
 use fraktor_actor_port::Clock;
 
 use core::mem;
 
-impl<C> super::MailboxRun<C> {
-  /// Returns the number of the run, for a replay that compares it with its
-  /// model.
-  pub(crate) fn number_for_replay(&self) -> Option<u64> {
-    self.number.map(|number| WaitingRunWord::waiting(number).raw() / WaitingRunWord::NUMBER_UNIT)
+impl<C: MailboxCell> Mailbox<C> {
+  /// Takes the run that waits in `this`, if any (for MBT replays driving
+  /// individual mailbox runs).
+  pub(crate) fn take_waiting_run(this: &Arc<Self>) -> Option<MailboxRun<C>> {
+    this.waiting.take_any().map(|_| MailboxRun::new(Arc::clone(this)))
   }
 }
 

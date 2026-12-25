@@ -1,9 +1,0 @@
-{
-  "spec": "crates/actor/kernel/specs/impl/guardian_stop_impl.qnt",
-  "main": "guardian_stop",
-  "invariant": "invariant",
-  "max_steps": 9,
-  "timeout_sec": 60,
-  "full_max_steps": 10,
-  "full_timeout_sec": 120
-}

@@ -208,7 +208,7 @@ answer from outside can move the end on.
 ## Verification
 
 The model is
-[`system_end_waits.qnt`](../../crates/actor/kernel/specs/impl/system_end_waits_impl.qnt).
+[`system_end_waits_impl.qnt`](../../crates/actor/kernel/specs/impl/system_end_waits_impl.qnt).
 One caller ends the system, two threads of a pool do its work, and a thread
 outside the system answers a termination hook or sends to an actor. A step is one
 access to shared state, or one section of a lock. The head of the file names the
@@ -253,7 +253,7 @@ the system calls one of them.
 | --- | --- |
 | the request, a ticket that is taken, `receive` and `post_stop` of the actor, the callback, the poll of the boundary, the look of a drive at an open hook, the making of the signal, the sleep, the post, the wake | compared right after the step: the count, the waiting work, the run frames, the stage, who drives, who sleeps, whether the signal is raised, the completion, and where each thread stands |
 | entering and leaving the run frame, giving a place in the count back, the four parts of a look, the close | together, when the call reaches its next stop |
-| what another thread does between two of those steps | not reachable without a hook in production code. The model covers it, and the tests in [`end_stage_work_test.rs`](../../crates/actor/kernel/src/kernel/executor/end_stage_work_test.rs) set up some of these moments on real code |
+| what another thread does between two of those steps | not reachable without a hook in production code. The model covers it, and the unit tests (formerly `end_stage_work_test.rs`, superseded by #2446 Stage 2 guardian actors) set up some of these moments on real code |
 | the steps of a sender from its place in the count to the hand-over of its run | the same, and loom runs the real mailbox with the real count ([`unlocked_send_loom.rs`](../../tools/kernel-loom-tests/tests/unlocked_send_loom.rs)) |
 | a run that a scheduler keeps | not reachable, because no scheduler does it yet |
 
@@ -294,7 +294,7 @@ the real code instead:
 | `countFirst` | `a_waiting_caller_finds_the_envelope_that_another_context_polls` |
 | `tablesFirst` | the signature of `look_at_end`, which takes the count that was read before |
 | `leavesNoMark` | `a_waiting_caller_finds_the_end_due_before_the_last_task_has_settled` |
-| `forgetsTheDebt` | [`termination_drive_handoff.qnt`](../../crates/actor/kernel/specs/impl/termination_drive_handoff_impl.qnt) and its replay |
+| `forgetsTheDebt` | `termination_drive_handoff.qnt` (superseded by #2446 Stage 2) and its replay |
 | `countsAfterTheBit` | `whoever_loses_the_bit_to_a_run_finds_it_in_the_count`, and `loom_finds_the_run_that_counts_only_after_it_has_the_bit` for the broken order |
 | `losesInSilence` | `a_thread_of_the_pool_starts_the_end_that_was_left_to_a_sender`, and `a_sender_whose_executor_unwinds_hands_the_end_on` for a run that no executor took |
 | `keptUncounted` | nothing yet, because no scheduler keeps a run |
@@ -350,9 +350,9 @@ returns only when none of the inputs calls for more.
 - The model leaves out timers, for which
   `a_timer_that_becomes_the_first_one_wakes_a_waiting_caller` checks the wake-up on
   the real code, a run whose code unwinds, the tickets and their refusals
-  ([`dispatcher_direct_run.qnt`](../../crates/actor/kernel/specs/impl/dispatcher_direct_run_impl.qnt)),
+  ([`dispatcher_direct_run_impl.qnt`](../../crates/actor/kernel/specs/impl/dispatcher_direct_run_impl.qnt)),
   the turns of the guardians
-  ([`dispatcher_tickets.qnt`](../../crates/actor/kernel/specs/impl/dispatcher_tickets_impl.qnt)),
+  (`dispatcher_tickets.qnt`, superseded by #2446 Stage 2 guardian actors),
   for which `the_end_of_a_delivery_to_the_system_guardian_wakes_a_waiting_caller` and
   `terminate_and_run_inside_a_delivery_of_a_guardian_leaves_the_next_one` check the look
   on the real code,

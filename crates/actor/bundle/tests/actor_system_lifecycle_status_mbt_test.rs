@@ -205,7 +205,6 @@ impl Actor for SelfStoppingActor {
 struct ReplayHarness {
   system: ActorSystem,
   root_path: ActorPath,
-  actor: ActorRef,
   actor_stopped: Arc<AtomicBool>,
   reply_receiver: ActorRef,
   captured_system: Arc<Mutex<Option<WeakActorSystem>>>,
@@ -235,16 +234,6 @@ impl ReplayHarness {
     let captured_system = Arc::new(Mutex::new(None));
     let reply_to = Arc::new(Mutex::new(None));
     let actor_stopped = Arc::new(AtomicBool::new(false));
-    let actor = system.actor_of(Props::new({
-      let captured_system = Arc::clone(&captured_system);
-      let reply_to = Arc::clone(&reply_to);
-      let stopped_flag = Arc::clone(&actor_stopped);
-      move || SelfStoppingActor {
-        captured_system: Arc::clone(&captured_system),
-        reply_to: Arc::clone(&reply_to),
-        stopped_flag: Arc::clone(&stopped_flag),
-      }
-    }));
     let received_pong = Arc::new(Mutex::new(false));
     let reply_receiver = system.function_ref("reply-sink", {
       let received_pong = Arc::clone(&received_pong);
@@ -258,7 +247,6 @@ impl ReplayHarness {
     Self {
       system,
       root_path,
-      actor,
       actor_stopped,
       reply_receiver,
       captured_system,
@@ -288,7 +276,15 @@ impl ReplayHarness {
       | "initWrongTerminatedPayload"
       | "initUnredactedSettings" => {},
       | "stopSelfActor" => {
-        self.actor.tell("ping", self.reply_receiver.clone());
+        let captured_system = Arc::clone(&self.captured_system);
+        let reply_to = Arc::clone(&self.reply_to);
+        let stopped_flag = Arc::clone(&self.actor_stopped);
+        let actor = self.system.actor_of(Props::new(move || SelfStoppingActor {
+          captured_system: Arc::clone(&captured_system),
+          reply_to: Arc::clone(&reply_to),
+          stopped_flag: Arc::clone(&stopped_flag),
+        }));
+        actor.tell("ping", self.reply_receiver.clone());
         self.system.run_until_idle();
       },
       | "runPostTerminationContinuation" => {

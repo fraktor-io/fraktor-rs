@@ -65,7 +65,7 @@ pub(in super::super) struct ChildrenState {
   /// Whether this parent has completed termination (`TerminatedChildrenContainer`).
   pub(super) terminated: bool,
   /// Function references attached to this parent, oldest first per name.
-  function_refs: BTreeMap<ElementName, Vec<ActorRef>>,
+  pub(in super::super) function_refs: BTreeMap<ElementName, Vec<ActorRef>>,
   /// Whether `finishTerminate` has closed function reference registration.
   function_ref_registration_closed: bool,
 }
@@ -101,20 +101,6 @@ impl ChildrenState {
   /// Returns whether a child or pending reservation holds `name`.
   pub(super) fn has_name(&self, name: &str) -> bool {
     self.by_name.contains_key(name)
-  }
-
-  /// Returns whether any visible cell child is currently registered.
-  pub(super) fn has_cell_children(&self) -> bool {
-    self.live_children > 0
-  }
-
-  /// Returns whether any installed child or live function reference (excluding
-  /// `ignore_ref`, e.g. `deadLetters`) remains in this container.
-  pub(super) fn has_branch_entries(&self, ignore_ref: Option<&ActorRef>) -> bool {
-    if self.installed_children > 0 {
-      return true;
-    }
-    self.function_refs.values().flatten().any(|reference| ignore_ref != Some(reference))
   }
 
   /// Returns whether `child` is installed in this parent's table by handle key.
@@ -337,7 +323,7 @@ impl ChildrenState {
       self.terminated = true;
       self.live_children = 0;
       self.installed_children = 0;
-      mem::take(&mut self.by_name).into_values().collect()
+      self.drain_installed_entries()
     } else {
       Vec::new()
     };
@@ -413,14 +399,25 @@ impl ChildrenState {
     self.function_refs.values().flatten().cloned().collect()
   }
 
-  /// Returns a snapshot of all currently registered function references.
-  pub(super) fn snapshot_function_refs(&self) -> Vec<ActorRef> {
-    self.function_refs.values().flatten().cloned().collect()
-  }
-
   /// Returns whether function reference registration is closed.
   pub(super) fn is_function_ref_registration_closed(&self) -> bool {
     self.function_ref_registration_closed
+  }
+
+  /// Removes and returns every installed child entry while preserving
+  /// unclaimed [`ChildStats::Reserved`] slots until their `ReservedChild`
+  /// guards release them on drop (`Children.scala:164-167`).
+  fn drain_installed_entries(&mut self) -> Vec<ChildStats> {
+    let all = mem::take(&mut self.by_name);
+    let mut removed = Vec::new();
+    for (name, entry) in all {
+      if entry.is_unclaimed() {
+        self.by_name.insert(name, entry);
+      } else {
+        removed.push(entry);
+      }
+    }
+    removed
   }
 
   /// Transitions this container to `TerminatedChildrenContainer`, clearing and
@@ -436,7 +433,7 @@ impl ChildrenState {
     self.dying.clear();
     let strategy = self.strategy.take();
     let waiting = self.waiting.take();
-    let children: Vec<ChildStats> = mem::take(&mut self.by_name).into_values().collect();
+    let children = self.drain_installed_entries();
     let function_refs: Vec<ActorRef> = mem::take(&mut self.function_refs).into_values().flatten().collect();
     (strategy, waiting, children, function_refs)
   }

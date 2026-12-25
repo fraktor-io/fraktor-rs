@@ -20,8 +20,6 @@ use alloc::boxed::Box;
 use core::mem::ManuallyDrop;
 use core::ptr;
 
-use fraktor_actor_kernel_domain::dispatch::mailbox::RunNumber;
-
 use crate::kernel::dispatch::calling_thread::ManualExecutor;
 use crate::kernel::dispatch::calling_thread::ManualTask;
 use crate::kernel::dispatch::mailbox::AcquireCell;
@@ -45,34 +43,21 @@ mod tests;
 /// [`Mailbox::try_schedule`] makes one.
 pub(crate) struct MailboxRun<C> {
   mailbox: Arc<Mailbox<C>>,
-  /// The number of this run once it has waited for an executor, so that a
-  /// refusal takes back only the run it refused.
-  number: Option<RunNumber>,
 }
 
 impl<C> MailboxRun<C> {
-  /// The run `number` of `mailbox`, taken out of it.
-  pub(super) fn numbered(mailbox: Arc<Mailbox<C>>, number: RunNumber) -> Self {
-    Self { mailbox, number: Some(number) }
-  }
-
   /// Gives the reservation of the run up without releasing it.
   fn into_mailbox(self) -> Arc<Mailbox<C>> {
     let this = ManuallyDrop::new(self);
     // SAFETY: `this` is never dropped and never read again, so the mailbox
-    // moves out once, and the number beside it needs no drop.
+    // moves out once.
     unsafe { ptr::read(&this.mailbox) }
   }
 }
 
 impl<C: MailboxCell> MailboxRun<C> {
   pub(crate) fn new(mailbox: Arc<Mailbox<C>>) -> Self {
-    Self { mailbox, number: None }
-  }
-
-  /// Returns the number of this run, once it has one.
-  pub(super) fn number(&self) -> Option<RunNumber> {
-    self.number
+    Self { mailbox }
   }
 
   /// Leaves the run in its mailbox under the next number, for whoever takes
@@ -87,13 +72,6 @@ impl<C: MailboxCell> MailboxRun<C> {
       | Some(number) => Ok(RunRef::new(self.into_mailbox(), number)),
       | None => Err(self),
     }
-  }
-
-  /// Returns the name of a run that waits in the list of the system. The run
-  /// draws its number here, unless it has waited in the mailbox before.
-  pub(crate) fn name(&mut self) -> RunRef<C> {
-    let number = *self.number.get_or_insert_with(|| self.mailbox.waiting.draw());
-    RunRef::new(Arc::clone(&self.mailbox), number)
   }
 
   /// Marks the mailbox of this run idle and drops the run, for a run no
@@ -152,7 +130,7 @@ impl<C: MailboxCell> MailboxRun<C> {
   /// When the actor panics out of the run, steps 3 to 5 still happen, as
   /// they do in the `finally` of Pekko's `Mailbox.run`, and a run won in step 5
   /// goes to the dispatcher. The panic goes on to the caller.
-  pub(crate) fn run(mut self, env: &mut C::Env<'_>, budget: Option<Throughput>) -> RunReport<C> {
+  pub(crate) fn run(self, env: &mut C::Env<'_>, budget: Option<Throughput>) -> RunReport<C> {
     let mailbox = &*self.mailbox;
     let mut delivered = 0;
     match mailbox.acquire_cell_for_run() {
@@ -172,12 +150,7 @@ impl<C: MailboxCell> MailboxRun<C> {
       | AcquireCell::Occupied => panic!("two runs of one mailbox at once (invariant I1)"),
     }
     mailbox.set_as_idle();
-    let outcome = if mailbox.reserve() {
-      self.number = None;
-      RunOutcome::Again(self)
-    } else {
-      RunOutcome::Idle
-    };
+    let outcome = if mailbox.reserve() { RunOutcome::Again(self) } else { RunOutcome::Idle };
     RunReport { outcome, delivered }
   }
 }
@@ -271,11 +244,6 @@ impl<C: MailboxCell> Mailbox<C> {
   /// Returns whether a run waits in the mailbox.
   pub(crate) fn has_waiting_run(&self) -> bool {
     self.waiting.is_waiting()
-  }
-
-  /// Takes the run that waits in `mailbox`, for the end of the system.
-  pub(crate) fn take_waiting_run(mailbox: &Arc<Self>) -> Option<MailboxRun<C>> {
-    mailbox.waiting.take_any().map(|number| MailboxRun::numbered(Arc::clone(mailbox), number))
   }
 }
 

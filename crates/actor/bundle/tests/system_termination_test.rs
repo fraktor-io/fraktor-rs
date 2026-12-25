@@ -1134,22 +1134,40 @@ fn poison_pill_alone_runs_the_post_stop_of_the_system_branch() {
   assert!(system.is_terminated());
 }
 
-/// Watches `target` from `pre_start` and records its `Terminated`.
+/// Watches `target` from `pre_start`, registers a termination hook with
+/// `/system`, and records `Terminated(target)` before releasing the hook.
 struct Observer {
   target: ActorRef,
+  system_guardian: ActorRef,
+  observed_user: bool,
+  hook_requested: bool,
   log: Log,
 }
 
+impl Observer {
+  fn maybe_done(&self, context: &mut ActorContext<'_>) {
+    if self.observed_user && self.hook_requested {
+      context.tell(&self.system_guardian, TerminationHookDone);
+    }
+  }
+}
+
 impl Actor for Observer {
-  fn receive(&mut self, _context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
+  fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
     if message.downcast_ref::<Terminated>().is_some_and(|terminated| *terminated.target() == self.target) {
       self.log.push("observed:user");
+      self.observed_user = true;
+      self.maybe_done(context);
+    } else if message.is::<TerminationHook>() {
+      self.hook_requested = true;
+      self.maybe_done(context);
     };
     Ok(())
   }
 
   fn pre_start(&mut self, context: &mut ActorContext<'_>) -> Result<(), ActorError> {
     context.watch(&self.target);
+    context.tell(&self.system_guardian, RegisterTerminationHook);
     Ok(())
   }
 
@@ -1159,10 +1177,9 @@ impl Actor for Observer {
   }
 }
 
-// Section 3 (needs #431/#441): an actor below `/system` that watches the user
-// guardian handles that notice before it is stopped
-// (ActorRefProvider.scala:346-352, :620-627). Unlike a function ref, a real
-// cell takes the notice from its mailbox in a later run.
+// Section 3 (needs #431/#441): an actor below `/system` that registers a
+// termination hook and watches the user guardian handles that notice before
+// `/system` stops it (ActorRefProvider.scala:342-356, :620-627).
 #[test]
 fn system_actor_handles_the_user_guardian_notice_before_it_stops() {
   let log = Log::default();
@@ -1172,7 +1189,14 @@ fn system_actor_handles_the_user_guardian_notice_before_it_stops() {
   let (user, _) = guardians(&system).swap_remove(0);
   let observer = Props::new({
     let log = log.clone();
-    move || Observer { target: user.clone(), log: log.clone() }
+    let guardian = guardian.clone();
+    move || Observer {
+      target: user.clone(),
+      system_guardian: guardian.clone(),
+      observed_user: false,
+      hook_requested: false,
+      log: log.clone(),
+    }
   });
   system
     .downgrade()
@@ -2766,6 +2790,7 @@ fn register_on_termination_runs_callbacks_once_after_fatal_unwind() {
     system.run_until_idle();
   }));
   assert!(unwound.is_err(), "uncaught actor panic must unwind");
+  system.run_until_idle();
 
   assert_eq!(runs.load(Ordering::SeqCst), 1, "terminate() after the fatal unwind runs the callback once");
   assert!(system.is_terminated(), "the fatal unwind terminates the system");

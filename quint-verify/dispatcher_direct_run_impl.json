@@ -1,9 +1,9 @@
 {
   "spec": "crates/actor/kernel/specs/impl/dispatcher_direct_run_impl.qnt",
-  "main": "dispatcher_direct_run",
+  "main": "dispatcher_direct_run_impl",
   "invariant": "invariant",
-  "max_steps": 2,
+  "max_steps": 6,
   "timeout_sec": 60,
-  "full_max_steps": 2,
-  "full_timeout_sec": 120
+  "full_max_steps": 10,
+  "full_timeout_sec": 300
 }

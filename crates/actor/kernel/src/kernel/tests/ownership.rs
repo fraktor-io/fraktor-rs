@@ -32,6 +32,7 @@ use std::{
 
 use crate::kernel::{
   actor::actor_ref::ActorRef,
+  actor::actor_system::coordinated_shutdown::CoordinatedShutdownSettings,
   actor::actor_system::ActorSystem,
   actor::setup::ActorSystemSetup,
   actor::{
@@ -47,7 +48,7 @@ use crate::kernel::{
 };
 
 use crate::kernel::actor::supervision::ActorError;
-use core::mem;
+use core::{mem, time::Duration};
 use fraktor_actor_port::{
   DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable, WakeSignal, WakeSignalFactory,
 };
@@ -267,6 +268,7 @@ fn pooled_system(name: &str, tickets: &HeldTickets) -> ActorSystem {
   let setup = ActorSystemSetup::empty()
     .with_setup(DispatcherPrerequisites::new(Arc::new(CondvarSignals)))
     .with_setup(dispatchers)
+    .with_setup(CoordinatedShutdownSettings::defaults().with_close_actor_system_timeout(Duration::from_millis(1)))
     .with_setup(LoggersSetup::defaults().with_loggers(vec![LoggerSpec::standard_out_logger()]));
   ActorSystem::with_setup(name, Arc::new(ChannelBoundary::new()), setup)
 }
@@ -289,8 +291,6 @@ fn pooled_a_send_that_wins_the_reservation_releases_its_run_and_its_ticket() {
   }
 
   assert_eq!(target.mailbox_strong_count(), strong_before, "a clone of the mailbox leaked");
-  // Nobody runs the tickets any more, and the drop would wait for them.
-  drop(system.terminate_and_run());
 }
 
 // A batch through a thread pool: only the first send wins the reservation, and
@@ -316,8 +316,6 @@ fn pooled_a_run_that_leaves_messages_releases_its_next_ticket() {
 
   assert_eq!(runs, n.div_ceil(POOL_THROUGHPUT as usize), "one ticket for the messages of one run");
   assert_eq!(target.mailbox_strong_count(), strong_before, "a clone of the mailbox leaked");
-  // Nobody runs the tickets any more, and the drop would wait for them.
-  drop(system.terminate_and_run());
 }
 
 // Sends every message it receives back to its peer, until the count runs out.

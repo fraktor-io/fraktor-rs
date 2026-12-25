@@ -116,7 +116,7 @@ The caller may be inside a run, and a fatal end waits for that run.
 
 ## Verification
 
-The model is [`dispatcher_direct_run.qnt`](../../crates/actor/kernel/specs/impl/dispatcher_direct_run_impl.qnt).
+The model is [`dispatcher_direct_run_impl.qnt`](../../crates/actor/kernel/specs/impl/dispatcher_direct_run_impl.qnt).
 Three callers send, close mailboxes, and ask for the end, while two workers run
 tickets. A step is one access to shared state, or one section of a lock. The head
 of the file names the code of Pekko that it follows and each deliberate change.
@@ -201,4 +201,4 @@ The schedule for `mixedNumbers` is a directed run of the model.
   task ([#2322](https://github.com/fraktor-io/fraktor-rs/issues/2322)).
   `crates/actor/kernel/specs/impl/reserved_end_waits_impl.qnt` covers this.
 - Who waits for the end, and how the last work wakes that caller, is in a model of
-  its own, [`system_end_waits.qnt`](../../crates/actor/kernel/specs/impl/system_end_waits_impl.qnt).
+  its own, [`system_end_waits_impl.qnt`](../../crates/actor/kernel/specs/impl/system_end_waits_impl.qnt).

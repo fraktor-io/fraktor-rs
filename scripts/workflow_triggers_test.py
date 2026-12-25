@@ -820,7 +820,7 @@ SPEC_INPUT_PATHS = [
     "tools/xtask/tests/workflows.json",
     "scripts/quint-check-specs.sh",
     "scripts/quint_fixtures/death_watch.py",
-    "scripts/boundary_close_traces.py",
+    "scripts/bounded_death_watch_traces.py",
     "tools/xtask/draft-ready/generate.sh",
     "tools/xtask/draft-ready/tests/decisions.json",
     "scripts/condition_one_clones_sections.py",

@@ -29,13 +29,11 @@ use fraktor_actor_port::PanicPayload;
 #[cfg(feature = "test-support")]
 use portable_atomic::Ordering;
 
-use self::start_failure::StartFailure;
 use super::{
   cell::CellActivity,
   children::{ActorNode, ChildRecord, ChildrenState, ReserveError, ReservedName},
   dispatcher_mailbox::{BuiltMailbox, MailboxPlan},
   executor_value::{SharedTables, TERMINATED_MESSAGE},
-  guardian::Guardian,
   routing::DeferredPool,
   ActorCell,
 };
@@ -50,8 +48,7 @@ use crate::kernel::{
     supervision::SupervisorStrategy,
     Props,
   },
-  dispatch::{calling_thread::ManualTask, mailbox::Mailbox, SystemMessage},
-  execution_host::resume_panic,
+  dispatch::{mailbox::Mailbox, SystemMessage},
   sync::Arc,
 };
 
@@ -68,10 +65,14 @@ pub(super) enum SpawnOrigin {
   /// A child that somebody else attaches to an actor (Pekko's `attachChild`),
   /// which starts it in its own turn, or to `/`.
   External,
-  /// A top-level actor of `ActorSystem::actor_of` (Pekko's `attachChild`):
-  /// the handle returns at once and the user guardian starts the actor in
-  /// its own turn.
+  /// A top-level actor of `ActorSystem::actor_of` or `system_actor_of`
+  /// (Pekko's `attachChild`): the handle returns at once, uses an unstarted
+  /// queue, inherits its guardian's strategy, and the guardian starts it on
+  /// `Supervise`.
   Attach,
+  /// A child attached from a `WeakActorSystem` below a built-in guardian with
+  /// an explicit per-child strategy (#350).
+  AttachExplicit,
 }
 
 /// An actor about to be created: the name reserved for it, its recipe after the
@@ -145,7 +146,18 @@ impl NewActor {
 impl SpawnOrigin {
   /// Returns whether the actor waits for its parent's `Supervise` before it starts.
   pub(super) fn is_deferred(self) -> bool {
-    matches!(self, Self::External | Self::Attach)
+    matches!(self, Self::External | Self::Attach | Self::AttachExplicit)
+  }
+
+  /// Returns whether the actor uses an unstarted queue pointed by its guardian
+  /// on `Supervise` (`RepointableActorRef`).
+  pub(super) fn is_attached(self) -> bool {
+    matches!(self, Self::Attach | Self::AttachExplicit)
+  }
+
+  /// Returns whether the caller supplied an explicit per-child strategy (#350).
+  pub(super) fn has_spawn_strategy(self) -> bool {
+    matches!(self, Self::Explicit | Self::External | Self::AttachExplicit)
   }
 }
 
@@ -203,7 +215,7 @@ impl SharedTables {
   /// configuration checks, as the user guardian's own `context.actorOf`
   /// does (`async = false`).
   pub(crate) fn try_spawn_user(&self, props: Props, name: Option<&str>) -> Result<ActorRef, ActorCreationError> {
-    self.try_start_user(props, name, SpawnOrigin::Explicit)
+    self.try_start_user(props, name, SpawnOrigin::Inherited)
   }
 
   /// Attaches a top-level actor, as `ActorSystem.actorOf` does through the
@@ -244,7 +256,7 @@ impl SharedTables {
       | None => self.next_child_path(guardian),
     };
     let draft = self.draft(path, props, Some(guardian))?;
-    self.try_spawn_router(draft, None, SupervisorStrategy::default_strategy(), origin, name.is_some())
+    self.try_spawn_router(draft, Some(guardian.clone()), SupervisorStrategy::default_strategy(), origin, name.is_some())
   }
 
   /// Reserves the name of `path` on `parent`'s [`ChildrenHub`] for a child
@@ -406,7 +418,7 @@ impl SharedTables {
     plan: MailboxPlan,
     origin: SpawnOrigin,
   ) -> Result<BuiltMailbox, PanicPayload> {
-    self.build_mailbox(plan, origin.is_deferred(), origin == SpawnOrigin::Attach)
+    self.build_mailbox(plan, origin.is_deferred(), origin.is_attached())
   }
 
   /// Makes the recipe of an attached router head fail once its guardian
@@ -461,18 +473,14 @@ impl SharedTables {
     if !origin.is_deferred() {
       self.queue_create(&mailbox, Some(&parent), &self_ref);
     }
-    let refused = self.inner.with(|s| {
-      if self.is_terminated() || s.lifecycle.is_down(Guardian::System) {
+    let refused = self.inner.with(|_| {
+      if self.is_terminated() || self.is_system_guardian_down() {
         return true;
       }
-      let spawn_strategy = (origin != SpawnOrigin::Inherited).then(|| strategy.clone());
+      let spawn_strategy = origin.has_spawn_strategy().then(|| strategy.clone());
       let record = ChildRecord { child: self_ref.clone(), history: RestartHistory::new(), spawn_strategy };
       mailbox.enter_table();
-      if node.mark_entered_parent() {
-        if let Some(branch) = node.branch() {
-          self.branch_hub(branch).inc_active();
-        }
-      }
+      let _entered = node.mark_entered_parent();
       if let Some(hub) = parent.children_hub() {
         hub.insert_direct(record, &strategy);
       }
@@ -483,7 +491,7 @@ impl SharedTables {
       panic!("{TERMINATED_MESSAGE}");
     }
     if !origin.is_deferred() {
-      if let Err(error) = self.start_installed_actor(&mailbox, Some(&parent), &self_ref) {
+      if let Err(error) = Self::start_installed_actor(&mailbox) {
         panic!("{error}");
       }
     }
@@ -493,7 +501,7 @@ impl SharedTables {
   /// Puts the cell of `self_ref` into its mailbox and attaches its per-actor
   /// [`ActorNode`] directly to the mailbox.
   #[allow(clippy::too_many_arguments)]
-  fn attach_cell_and_node(
+  pub(super) fn attach_cell_and_node(
     &self,
     self_ref: &ActorRef,
     cell_parent: Option<ActorRef>,
@@ -509,13 +517,6 @@ impl SharedTables {
     let actor_kind = props.actor_kind();
     let tags = props.tags().clone();
     let dispatcher_id = props.dispatcher().map(str::to_string);
-    let branch = if self.is_guardian(creator) {
-      Some(Self::branch_of_path(&self_ref.path()))
-    } else if let Some(parent_node) = creator.actor_node() {
-      parent_node.branch()
-    } else {
-      None
-    };
     let activity = Arc::new(CellActivity::new());
     let cell = ActorCell::pending(self_ref.clone(), cell_parent, props, setup, Arc::clone(&activity));
     #[cfg(feature = "test-support")]
@@ -527,7 +528,6 @@ impl SharedTables {
       tags,
       dispatcher_id,
       is_dead_letter_listener,
-      branch,
       creator.downgrade(),
       activity,
       deferred_pool,
@@ -537,24 +537,6 @@ impl SharedTables {
     mailbox.put_back_cell(Box::new(cell));
     mailbox.attach_observer(self_ref);
     (mailbox, node)
-  }
-
-  /// Lets the guardian of `node` wait for it, unless `creator` runs on without a
-  /// guardian by now.
-  ///
-  /// The caller holds the lock of the creator's [`ChildrenHub`].
-  /// `leave_running_without_parent` takes the creator out of its branch before
-  /// it reads the children under the same lock. So it finds this child there and
-  /// takes it off the count, or this call sees that the creator has left, which
-  /// may have happened since the child got its branch (#2651).
-  fn count_in_branch(&self, creator: &ActorRef, node: &ActorNode) {
-    let creator_has_left =
-      !self.is_guardian(creator) && creator.actor_node().is_some_and(|creator| creator.branch().is_none());
-    if creator_has_left {
-      node.claim_branch_release();
-    } else if let Some(branch) = node.branch() {
-      self.branch_hub(branch).inc_active();
-    }
   }
 
   /// Queues `Create` for an actor that starts at once, while nobody else knows
@@ -574,20 +556,9 @@ impl SharedTables {
   }
 
   /// Asks the parent of an actor to start it (`RepointableActorRef.scala:95-104`).
-  /// `/` takes no `Supervise`, so whoever creates an actor there starts it.
-  fn ask_to_supervise(&self, parent: Option<&ActorRef>, origin: SpawnOrigin, child: &ActorRef) {
-    let child = child.clone();
-    match parent {
-      | Some(parent) if parent.mailbox_endpoint().is_some() => {
-        self.send_system(parent, SystemMessage::Supervise { child });
-      },
-      | Some(parent) if parent == &self.system_guardian => {
-        self.manual.enqueue_system_supervise(ManualTask::SystemGuardianSupervise(child), parent.key());
-      },
-      | _ if origin == SpawnOrigin::Attach => {
-        self.manual.enqueue_user_supervise(ManualTask::UserGuardianSupervise(child));
-      },
-      | _ => {},
+  fn ask_to_supervise(&self, parent: Option<&ActorRef>, child: &ActorRef) {
+    if let Some(parent) = parent {
+      self.send_system(parent, SystemMessage::Supervise { child: child.clone() });
     }
   }
 
@@ -607,21 +578,10 @@ impl SharedTables {
   /// If the executor rejects the first run twice, returns
   /// [`RejectedExecutionException`] to the caller without catching it
   /// (`Dispatcher.scala:146-171`).
-  pub(super) fn start_installed_actor(
-    &self,
-    mailbox: &Arc<Mailbox<ActorCell>>,
-    parent: Option<&ActorRef>,
-    self_ref: &ActorRef,
-  ) -> Result<(), ActorCreationError> {
+  pub(super) fn start_installed_actor(mailbox: &Arc<Mailbox<ActorCell>>) -> Result<(), ActorCreationError> {
     mailbox.observer.notify_registered();
     if !Mailbox::attach(mailbox) {
       return Err(RejectedExecutionException::execution_rejected().into());
-    }
-    // A guardian has no turn and logs here.
-    if parent.and_then(ActorRef::mailbox_endpoint).is_none() {
-      if let Some(guardian) = self.guardian_at(&self_ref.path().parent()) {
-        self.publish_now_supervising(&guardian, self_ref);
-      }
     }
     Ok(())
   }
@@ -688,7 +648,7 @@ impl SharedTables {
     }
     let suspend_count = || parent_ref.and_then(ActorRef::mailbox_endpoint).map_or(0, |parent| parent.suspend_count());
     let is_ready = !deferred && suspend_count() == 0;
-    let spawn_strategy = (parent_ref.is_some() && origin != SpawnOrigin::Inherited).then(|| strategy.clone());
+    let spawn_strategy = origin.has_spawn_strategy().then(|| strategy.clone());
     let record = ChildRecord { child: self_ref.clone(), history: RestartHistory::new(), spawn_strategy };
     let parent_hub = Arc::clone(name.hub());
     let name_str = name.path().name();
@@ -703,9 +663,7 @@ impl SharedTables {
         state.strategy = Some(strategy.clone());
       }
       mailbox.enter_table();
-      if node.mark_entered_parent() {
-        self.count_in_branch(creator, &node);
-      }
+      let _entered = node.mark_entered_parent();
       None
     });
     match refused {
@@ -721,7 +679,7 @@ impl SharedTables {
       },
     }
     if deferred {
-      self.ask_to_supervise(parent_ref, origin, &self_ref);
+      self.ask_to_supervise(parent_ref.or(Some(creator)), &self_ref);
     }
     if !is_ready {
       for _ in 0..suspend_count() {
@@ -730,7 +688,7 @@ impl SharedTables {
       parent_hub.init_child(&self_ref);
     }
     if !deferred && start_immediately {
-      self.start_installed_actor(&mailbox, parent_ref, &self_ref)?;
+      Self::start_installed_actor(&mailbox)?;
     }
     Ok(self_ref)
   }
@@ -779,7 +737,7 @@ impl SharedTables {
       drop(mailbox.close());
       return Err(IllegalStateException::terminating().into());
     }
-    if let Err(error) = self.start_installed_actor(&mailbox, Some(&parent), &self_ref) {
+    if let Err(error) = Self::start_installed_actor(&mailbox) {
       self.abort_rejected_router_head(&self_ref, Some(&parent));
       return Err(error);
     }
@@ -853,7 +811,12 @@ impl SharedTables {
 
   /// Records the strategy `parent` applies to the children it starts.
   pub(crate) fn register_parent_strategy(&self, parent: ActorRef, strategy: SupervisorStrategy) {
-    self.require_restart_clock(&strategy);
+    // A built-in `/user` guardian may be configured with a windowed strategy
+    // before the caller installs a monotonic clock; the clock check runs when a
+    // child is added instead (design §4.3).
+    if self.builtin_user_guardian() != Some(&parent) {
+      self.require_restart_clock(&strategy);
+    }
     if !self.owns(&parent) {
       return;
     }
@@ -965,6 +928,19 @@ impl SharedTables {
     name: Option<&str>,
     strategy: SupervisorStrategy,
   ) -> Result<ActorRef, ActorCreationError> {
+    self.try_attach_child(parent, props, name, strategy, true)
+  }
+
+  /// Attaches a child to `parent` asynchronously via `Supervise`. When
+  /// `explicit_strategy` is `false`, the child inherits `parent`'s strategy.
+  pub(super) fn try_attach_child(
+    &self,
+    parent: &ActorRef,
+    props: Props,
+    name: Option<&str>,
+    strategy: SupervisorStrategy,
+    explicit_strategy: bool,
+  ) -> Result<ActorRef, ActorCreationError> {
     if let Some(name) = name {
       validate_actor_name(name)?;
     }
@@ -981,11 +957,13 @@ impl SharedTables {
       }
     }
     self.check_new_child(parent)?;
-    // A guardian without a cell attaches the child as `attachChild` does
-    // (`async = true`, `dungeon/Children.scala:63-66`): the handle returns at
-    // once and the guardian starts the child in its own turn.
     let is_attached = self.builtin_user_guardian() == Some(parent) || parent == &self.system_guardian;
-    let origin = if is_attached { SpawnOrigin::Attach } else { SpawnOrigin::External };
+    let origin = match (is_attached, explicit_strategy) {
+      | (true, false) => SpawnOrigin::Attach,
+      | (true, true) => SpawnOrigin::AttachExplicit,
+      | (false, true) => SpawnOrigin::External,
+      | (false, false) => SpawnOrigin::Attach,
+    };
     let path = match name {
       | Some(name) => {
         self.check_named_child(parent, name, true)?;
@@ -994,22 +972,7 @@ impl SharedTables {
       | None => self.next_child_path(parent),
     };
     let draft = self.draft(path, props, Some(parent))?;
-    let child = self.spawn_child_at(parent, draft, strategy, origin, name.is_some())?;
-    // `/` has no turn in which it could start the child, or fail with it.
-    if origin == SpawnOrigin::External && parent.mailbox_endpoint().is_none() {
-      match self.point_child(&child) {
-        | Ok(()) => self.publish_now_supervising(parent, &child),
-        | Err(StartFailure::Rejected(rejected)) => {
-          self.abort_unstarted_child(&child);
-          return Err(rejected.into());
-        },
-        | Err(StartFailure::Thrown(payload)) => {
-          self.abort_unstarted_child(&child);
-          resume_panic(payload);
-        },
-      }
-    }
-    Ok(child)
+    self.spawn_child_at(parent, draft, strategy, origin, name.is_some())
   }
 
   /// Returns the path for the next unnamed child of `parent`, under the name

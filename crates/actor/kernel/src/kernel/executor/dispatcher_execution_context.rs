@@ -363,9 +363,8 @@ impl DispatcherExecutionContext {
     })
   }
 
-  /// Logs that an executor refused a task twice and panics, as
-  /// `Dispatcher.executeTask` logs and throws (`Dispatcher.scala:103-118`).
-  pub(super) fn reject_twice(&self) -> ! {
+  /// Logs that an executor refused a task twice without panicking.
+  pub(super) fn log_reject_twice(&self) {
     let refusal = RejectedExecution::new(Runnable::new(|| {}));
     let error = Error::with_cause_and_message(
       String::from(any::type_name::<RejectedExecution>()),
@@ -376,6 +375,38 @@ impl DispatcherExecutionContext {
     )
     .with_captured_cause(ErrorCause::from_payload(Box::new(refusal)));
     publish_error(&self.event_stream, &self.event_sink, error);
+  }
+
+  /// Submits the system termination callbacks task on the default dispatcher.
+  /// Returns `false` after logging `executeTask was rejected twice!` if the
+  /// executor refused the task twice (`Dispatcher.scala:103-118`, design §4.4).
+  pub(crate) fn try_execute_termination_task(&self, task: Box<dyn FnOnce() + Send>) -> bool {
+    let resolved = self.resolve_executor();
+    let invocation = self.invocation(task);
+    let refused = match resolved {
+      | ResolvedExecutor::PoolSlot(manual, slot) => match manual.pool() {
+        | Some(pool) => pool.execute_on(slot, invocation).err(),
+        | None => None,
+      },
+      | ResolvedExecutor::Dispatcher(dispatcher) => dispatcher.execute(invocation).err(),
+      | ResolvedExecutor::Gone => Some(RejectedExecution::new(invocation)),
+      | ResolvedExecutor::Inline => {
+        invocation.run();
+        None
+      },
+    };
+    if let Some(refused) = refused {
+      drop(refused);
+      self.log_reject_twice();
+      return false;
+    }
+    true
+  }
+
+  /// Logs that an executor refused a task twice and panics, as
+  /// `Dispatcher.executeTask` logs and throws (`Dispatcher.scala:103-118`).
+  pub(super) fn reject_twice(&self) -> ! {
+    self.log_reject_twice();
     panic!("{EXECUTE_TASK_REJECTED_TWICE}");
   }
 }

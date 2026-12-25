@@ -220,4 +220,6 @@ fn a_failed_handler_reports_the_failure_before_it_books_the_receive_timeout() {
 
   let events = platform.with(|seen| seen.events.take()).expect("the child handled the message");
   assert_eq!(events, [Event::FailureReported, Event::TimeoutBooked]);
+  // `TestExecutor` only runs tasks when `platform.run_tasks()` is called.
+  system.executor_for_test().force_release();
 }

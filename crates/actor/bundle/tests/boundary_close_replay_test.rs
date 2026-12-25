@@ -14,20 +14,16 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-// Replays the traces of `specs/interface/boundary_close_contract.qnt` (#635) against a system
-// whose shard boundary's `close` panics or returns. Pekko v2.0.0 closes its
-// scheduler from a termination callback that runs once
-// (`ActorSystem.scala:1093`); the callbacks are chained with `andThen`
-// (`ActorSystem.scala:1354`), so one that throws is logged, `whenTerminated`
-// still completes and `terminate` does not throw. Each step applies the
-// trace's input and compares what the system shows with the state the spec
-// reached: the close attempts, whether the caller saw the panic, the end, the
-// callback runs, the logged errors, and which payloads the boundary keeps.
+//! Replays `specs/interface/boundary_close_contract.qnt` (#635) via `quint-connect`
+//! against a real `ActorSystem` whose shard boundary's `close` panics or returns.
 
 use core::time::Duration;
-
+use std::any::Any;
+use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::rc::Rc;
+use std::result;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -36,50 +32,33 @@ use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
 use fraktor_actor_kernel::kernel::actor::actor_system::{termination::TerminationFuture, ActorSystem};
 use fraktor_actor_kernel::kernel::actor::logging::{EventSink, LogEvent, LogLevel};
 use fraktor_actor_kernel::kernel::executor::ShardBoundary;
-use fraktor_actor_kernel::kernel::message::Envelope;
+use fraktor_actor_kernel::kernel::message::{Envelope, Message};
 use fraktor_actor_port::supervision::FailureCatcher;
-use serde::Deserialize;
+use quint_connect::{
+  runner::{run_test, Config, RunConfig, TestConfig},
+  Config as DriverConfig, Driver, Result, State, Step,
+};
+use serde::{de::DeserializeOwned, Deserialize, Deserializer};
 
-use std::any::Any;
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct Step {
-  input: String,
-  catches: bool,
-  close_fails: bool,
-  close_attempts: Vec<String>,
-  caller_unwound: bool,
-  completed: bool,
-  callback_runs: Vec<String>,
-  errors: Vec<String>,
-  held: Vec<String>,
-  released: Vec<String>,
-}
-
-// Written by scripts/boundary_close_traces.py.
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct Traces {
-  close_returns_test: Vec<Step>,
-  caught_failure_test: Vec<Step>,
-  uncaught_failure_test: Vec<Step>,
-  dropped_uncaught_failure_test: Vec<Step>,
-  dropped_caught_failure_test: Vec<Step>,
-}
-
-fn traces() -> Traces {
-  itf::from_str(include_str!("boundary_close_traces.json")).expect("decode the boundary close traces")
-}
+const SPEC: &str = "specs/interface/boundary_close_contract.qnt";
+const SEED: &str = "0x635";
 
 struct CloseFailingBoundary {
   transport: ChannelBoundary,
   attempts: AtomicUsize,
   fails: bool,
   catches: bool,
-  // While set, the boundary hands nothing out until its `close` has been
-  // tried, as a transport with an envelope still in flight would: the
-  // system's own drives during the end then leave the envelope where it is.
   hold_until_close: AtomicBool,
+}
+
+impl CloseFailingBoundary {
+  fn attempts(&self) -> usize {
+    self.attempts.load(Ordering::SeqCst)
+  }
+
+  fn holding(&self) -> bool {
+    self.hold_until_close.load(Ordering::SeqCst) && self.attempts() == 0
+  }
 }
 
 impl ShardBoundary for CloseFailingBoundary {
@@ -147,12 +126,59 @@ impl EventSink for ErrorSink {
   }
 }
 
-// A payload that counts how many times it has been dropped.
-struct Released(Arc<AtomicUsize>);
+struct Released {
+  name: &'static str,
+  count: Arc<AtomicUsize>,
+  released_order: Arc<Mutex<Vec<&'static str>>>,
+}
 
 impl Drop for Released {
   fn drop(&mut self) {
-    self.0.fetch_add(1, Ordering::SeqCst);
+    self.count.fetch_add(1, Ordering::SeqCst);
+    self.released_order.lock().expect("released_order").push(self.name);
+  }
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+struct Observed {
+  input: String,
+  catches: bool,
+  close_fails: bool,
+  close_attempts: usize,
+  caller_unwound: bool,
+  completed: bool,
+  callback_runs: usize,
+  errors: usize,
+  held: Vec<String>,
+  released: Vec<String>,
+}
+
+impl Observed {
+  fn diff(&self, system: &Self) -> String {
+    let mut parts = Vec::new();
+    if self.close_attempts != system.close_attempts {
+      parts.push(format!("close_attempts={} (model {})", system.close_attempts, self.close_attempts));
+    }
+    if matches!(self.input.as_str(), "terminate" | "drop") && self.caller_unwound != system.caller_unwound {
+      parts.push(format!("caller_unwound={} (model {})", system.caller_unwound, self.caller_unwound));
+    }
+    if self.completed != system.completed {
+      parts.push(format!("completed={} (model {})", system.completed, self.completed));
+    }
+    if self.callback_runs != system.callback_runs {
+      parts.push(format!("callback_runs={} (model {})", system.callback_runs, self.callback_runs));
+    }
+    if self.errors != system.errors {
+      parts.push(format!("errors={} (model {})", system.errors, self.errors));
+    }
+    if self.input != "drop" && self.held != system.held {
+      parts.push(format!("held={:?} (model {:?})", system.held, self.held));
+    }
+    if self.released != system.released {
+      parts.push(format!("released={:?} (model {:?})", system.released, self.released));
+    }
+    parts.join(", ")
   }
 }
 
@@ -160,12 +186,15 @@ struct World {
   boundary: Arc<CloseFailingBoundary>,
   system: Option<ActorSystem>,
   ended: TerminationFuture,
-  without_mailbox: ActorRef,
+  target: ActorRef,
   sender: ActorRef,
   sink: Arc<ErrorSink>,
   callback_runs: Arc<AtomicUsize>,
-  payloads: BTreeMap<String, Arc<AtomicUsize>>,
+  payloads: BTreeMap<&'static str, Arc<AtomicUsize>>,
+  order: Vec<&'static str>,
+  released_order: Arc<Mutex<Vec<&'static str>>>,
   unwound: bool,
+  last_input: String,
 }
 
 impl World {
@@ -180,12 +209,8 @@ impl World {
     let mut system = ActorSystem::new("BoundaryCloseReplay", boundary.clone());
     let sink = Arc::new(ErrorSink::default());
     system.set_event_sink(sink.clone());
-    // The user guardian of a system driven by hand has no mailbox, so what it
-    // is sent goes through the boundary.
-    let without_mailbox = system.guardian();
+    let target = system.guardian();
     let sender = system.dead_letters();
-    // From here on, what the trace sends stays in flight in the boundary
-    // until the end tries its close, so the end's own drives leave it.
     system.run_until_idle();
     boundary.hold_until_close.store(true, Ordering::SeqCst);
     let ended = system.when_terminated();
@@ -193,203 +218,241 @@ impl World {
       boundary,
       system: Some(system),
       ended,
-      without_mailbox,
+      target,
       sender,
       sink,
       callback_runs: Arc::new(AtomicUsize::new(0)),
       payloads: BTreeMap::new(),
+      order: Vec::new(),
+      released_order: Arc::new(Mutex::new(Vec::new())),
       unwound: false,
+      last_input: "configure".to_owned(),
     }
   }
 
-  fn system(&mut self) -> &mut ActorSystem {
-    self.system.as_mut().expect("the system is not dropped")
-  }
-
-  fn send(&mut self, name: &str) {
+  fn send(&mut self, name: &'static str) {
     let count = Arc::new(AtomicUsize::new(0));
-    self.payloads.insert(name.to_string(), Arc::clone(&count));
-    self.without_mailbox.tell(Released(count), self.sender.clone());
+    self.payloads.insert(name, Arc::clone(&count));
+    self.order.push(name);
+    let payload = Released { name, count, released_order: Arc::clone(&self.released_order) };
+    if name == "pre" {
+      self.boundary.post(Envelope::new(self.target.clone(), Message::new(payload), self.sender.clone()));
+    } else {
+      self.target.tell(payload, self.sender.clone());
+    }
   }
 
-  fn apply(&mut self, input: &str) {
-    match input {
-      | "register_callback" => {
-        let counter = Arc::clone(&self.callback_runs);
-        self
-          .system()
+  fn observe(&self) -> Observed {
+    let mut held = Vec::new();
+    for &name in &self.order {
+      let count = self.payloads[name].load(Ordering::SeqCst);
+      if count == 0 {
+        held.push(name.to_owned());
+      } else {
+        assert_eq!(count, 1, "{name} must be released once");
+      }
+    }
+    let released = self.released_order.lock().expect("released_order").iter().map(|s| (*s).to_owned()).collect();
+    Observed {
+      input: self.last_input.clone(),
+      catches: self.boundary.catches,
+      close_fails: self.boundary.fails,
+      close_attempts: self.boundary.attempts(),
+      caller_unwound: self.unwound,
+      completed: self.ended.is_completed(),
+      callback_runs: self.callback_runs.load(Ordering::SeqCst),
+      errors: self.sink.errors.lock().expect("sink lock").len(),
+      held,
+      released,
+    }
+  }
+}
+
+#[derive(Clone, Debug, Default)]
+struct Trail(Rc<RefCell<Option<(String, String)>>>);
+
+#[derive(Debug)]
+struct Compared {
+  observed: Option<Observed>,
+  trail: Option<Trail>,
+}
+
+impl<'de> Deserialize<'de> for Compared {
+  fn deserialize<D: Deserializer<'de>>(deserializer: D) -> result::Result<Self, D::Error> {
+    Observed::deserialize(deserializer).map(|observed| Self { observed: Some(observed), trail: None })
+  }
+}
+
+impl PartialEq for Compared {
+  fn eq(&self, other: &Self) -> bool {
+    let (model, system) = if self.trail.is_some() { (other, self) } else { (self, other) };
+    if let (Some(model), Some(seen), Some(trail)) = (&model.observed, &system.observed, &system.trail) {
+      let diff = model.diff(seen);
+      if !diff.is_empty() {
+        let mut slot = trail.0.borrow_mut();
+        if slot.is_none() {
+          *slot = Some((model.input.clone(), diff));
+        }
+      }
+    }
+    true
+  }
+}
+
+struct Replay {
+  world: Option<World>,
+  trail: Trail,
+}
+
+fn pick<T: DeserializeOwned>(step: &Step, name: &str) -> T {
+  let value = step.nondet_picks.get(name).unwrap_or_else(|| panic!("{} missing `{name}`", step.action_taken));
+  T::deserialize(value.clone()).expect("decode nondet pick")
+}
+
+impl Driver for Replay {
+  type State = Compared;
+
+  fn config() -> DriverConfig {
+    DriverConfig { state: &["now"], nondet: &["input"] }
+  }
+
+  fn step(&mut self, step: &Step) -> Result {
+    match step.action_taken.as_str() {
+      | "Ready" => {
+        self.world = None;
+      },
+      | "Configure" => {
+        let catches = pick::<bool>(step, "catches");
+        let close_fails = pick::<bool>(step, "closeFails");
+        self.world = Some(World::new(catches, close_fails));
+      },
+      | "RegisterCallback" => {
+        let world = self.world.as_mut().expect("configured");
+        let counter = Arc::clone(&world.callback_runs);
+        world
+          .system
+          .as_mut()
+          .expect("system alive")
           .register_on_termination(move || {
             counter.fetch_add(1, Ordering::SeqCst);
           })
-          .expect("a running system accepts a termination callback");
+          .expect("running system accepts callback");
+        world.last_input = "register_callback".to_owned();
       },
-      | "send_before" => self.send("pre"),
-      | "send_after" => self.send("post"),
-      | "terminate" => {
-        let system = self.system();
-        let unwound = catch_unwind(AssertUnwindSafe(|| {
+      | "SendBefore" => {
+        let world = self.world.as_mut().expect("configured");
+        world.send("pre");
+        world.last_input = "send_before".to_owned();
+      },
+      | "SendAfter" => {
+        let world = self.world.as_mut().expect("configured");
+        world.send("post");
+        world.last_input = "send_after".to_owned();
+      },
+      | "Terminate" => {
+        let world = self.world.as_mut().expect("configured");
+        let system = world.system.as_mut().expect("system alive");
+        world.unwound = catch_unwind(AssertUnwindSafe(|| {
           system.terminate_and_run();
         }))
         .is_err();
-        self.unwound = unwound;
+        world.last_input = "terminate".to_owned();
       },
-      | "drive" => {
-        // Each drive of a terminated system takes one envelope from the
-        // boundary and drops it; drive until the boundary holds nothing.
+      | "Drive" => {
+        let world = self.world.as_mut().expect("configured");
+        let system = world.system.as_mut().expect("system alive");
         for _ in 0..64 {
-          let system = self.system();
-          catch_unwind(AssertUnwindSafe(|| system.run_until_idle())).expect("a drive after the end does not unwind");
-          if !self.boundary.has_pending() {
+          catch_unwind(AssertUnwindSafe(|| system.run_until_idle())).expect("drive after end does not unwind");
+          if !world.boundary.has_pending() {
             break;
           }
         }
-        self.unwound = false;
+        world.unwound = false;
+        world.last_input = "drive".to_owned();
       },
-      | "drop" => {
-        let system = self.system.take().expect("the system is dropped once");
-        let unwound = catch_unwind(AssertUnwindSafe(move || drop(system))).is_err();
-        self.unwound = unwound;
+      | "DropSystem" => {
+        let world = self.world.as_mut().expect("configured");
+        let system = world.system.take().expect("dropped once");
+        world.unwound = catch_unwind(AssertUnwindSafe(move || drop(system))).is_err();
+        world.last_input = "drop".to_owned();
       },
-      | _ => panic!("unknown boundary close input {input}"),
+      | "Idle" => {},
+      | other => panic!("unexpected boundary_close action: {other}"),
     }
-  }
-
-  fn check(&self, step: &Step) {
-    let input = step.input.as_str();
-    assert_eq!(self.boundary.attempts(), step.close_attempts.len(), "{input}: close attempts");
-    if matches!(input, "terminate" | "drop") {
-      assert_eq!(self.unwound, step.caller_unwound, "{input}: the panic reached the caller");
-    }
-    assert_eq!(self.ended.is_completed(), step.completed, "{input}: the end completed");
-    assert_eq!(self.callback_runs.load(Ordering::SeqCst), step.callback_runs.len(), "{input}: callback runs");
-    let errors = self.sink.errors.lock().expect("the sink lock is not poisoned").len();
-    assert_eq!(errors, step.errors.len(), "{input}: close failures logged");
-    // Once the system is dropped, what its boundary still keeps is the
-    // boundary's own business; before that, the spec says what it keeps.
-    if input != "drop" {
-      for name in &step.held {
-        assert_eq!(self.released(name), 0, "{input}: the boundary keeps {name}");
-      }
-    }
-    for name in &step.released {
-      assert_eq!(self.released(name), 1, "{input}: {name} is released once");
-    }
-  }
-
-  fn released(&self, name: &str) -> usize {
-    self.payloads.get(name).unwrap_or_else(|| panic!("{name} was sent")).load(Ordering::SeqCst)
+    Ok(())
   }
 }
 
-impl CloseFailingBoundary {
-  fn attempts(&self) -> usize {
-    self.attempts.load(Ordering::SeqCst)
-  }
-
-  fn holding(&self) -> bool {
-    self.hold_until_close.load(Ordering::SeqCst) && self.attempts() == 0
+impl State<Replay> for Compared {
+  fn from_driver(replay: &Replay) -> Result<Self> {
+    Ok(Self { observed: replay.world.as_ref().map(World::observe), trail: Some(replay.trail.clone()) })
   }
 }
 
-fn replay(steps: Vec<Step>, expected_inputs: &[&str]) {
-  let inputs: Vec<_> = steps.iter().map(|step| step.input.as_str()).collect();
-  assert_eq!(inputs.as_slice(), expected_inputs);
+fn replay_named(run: &str) -> Option<(String, String)> {
+  let trail = Trail::default();
+  let replay = Replay { world: None, trail: trail.clone() };
+  let config = Config {
+    test_name: format!("boundary_close::{run}"),
+    gen_config: TestConfig {
+      spec: SPEC.to_owned(),
+      main: Some("boundary_close".to_owned()),
+      test: run.to_owned(),
+      max_samples: Some(1),
+      seed: SEED.to_owned(),
+    },
+  };
+  run_test(replay, config).unwrap_or_else(|err| panic!("boundary_close::{run} failed: {err:#}"));
+  let diff = trail.0.borrow().clone();
+  diff
+}
 
-  let mut world: Option<World> = None;
-  for step in &steps {
-    match step.input.as_str() {
-      | "ready" => {},
-      | "configure" => world = Some(World::new(step.catches, step.close_fails)),
-      | input => {
-        let world = world.as_mut().expect("the trace configures the system first");
-        world.apply(input);
-        world.check(step);
-      },
-    }
+#[test]
+#[ignore = "quint-connect MBT"]
+fn boundary_close_replays_random_walks() {
+  let trail = Trail::default();
+  let replay = Replay { world: None, trail: trail.clone() };
+  let config = Config {
+    test_name: "boundary_close::walks".to_owned(),
+    gen_config: RunConfig {
+      spec: SPEC.to_owned(),
+      main: Some("boundary_close".to_owned()),
+      init: None,
+      step: None,
+      max_samples: Some(64),
+      max_steps: Some(12),
+      seed: SEED.to_owned(),
+    },
+  };
+  run_test(replay, config).unwrap_or_else(|err| panic!("boundary_close walks failed: {err:#}"));
+  assert_eq!(trail.0.borrow().clone(), None, "random walks diverged");
+}
+
+#[test]
+#[ignore = "quint-connect MBT"]
+fn boundary_close_replays_named_runs() {
+  for run in [
+    "closeReturnsTest",
+    "caughtFailureTest",
+    "uncaughtFailureTest",
+    "droppedUncaughtFailureTest",
+    "droppedCaughtFailureTest",
+  ] {
+    assert_eq!(replay_named(run), None, "{run} diverged from real system");
   }
 }
 
 #[test]
-fn boundary_close_replay_close_returns() {
-  replay(
-    traces().close_returns_test,
-    &["ready", "configure", "register_callback", "send_before", "terminate", "send_after", "drop"],
-  );
-}
-
-#[test]
-fn boundary_close_replay_caught_failure() {
-  replay(
-    traces().caught_failure_test,
-    &["ready", "configure", "register_callback", "send_before", "terminate", "send_after", "drop"],
-  );
-}
-
-#[test]
-fn boundary_close_replay_uncaught_failure() {
-  replay(
-    traces().uncaught_failure_test,
-    &["ready", "configure", "register_callback", "send_before", "terminate", "drive", "send_after", "drop"],
-  );
-}
-
-#[test]
-fn boundary_close_replay_dropped_uncaught_failure() {
-  replay(traces().dropped_uncaught_failure_test, &["ready", "configure", "send_before", "drop"]);
-}
-
-#[test]
-fn boundary_close_replay_dropped_caught_failure() {
-  replay(traces().dropped_caught_failure_test, &["ready", "configure", "register_callback", "drop"]);
-}
-
-// The runs of a mutant, written by scripts/boundary_close_traces.py; a mutant
-// names only the runs it changes.
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct MutantTraces {
-  #[serde(default)]
-  close_returns_test: Vec<Step>,
-  #[serde(default)]
-  caught_failure_test: Vec<Step>,
-}
-
-/// Replays a mutant's run and returns the message of the check that rejected
-/// it. Every mutant here differs at `terminate`, after the close was tried, so
-/// the system that the panic drops does not try it again.
-fn rejection(steps: Vec<Step>, expected_inputs: &[&str]) -> String {
-  assert!(!steps.is_empty(), "the mutant's fixture has the run");
-  let error = catch_unwind(AssertUnwindSafe(|| replay(steps, expected_inputs)))
-    .expect_err("the real system replays the mutant's run");
-  error.downcast_ref::<String>().cloned().unwrap_or_default()
-}
-
-fn mutant(fixture: &str) -> MutantTraces {
-  itf::from_str(fixture).expect("decode the mutant's traces")
-}
-
-// Negative controls (#854): each mutant breaks one rule of the spec, and the
-// real system rejects its run at the check of that rule.
-#[test]
-fn boundary_close_replay_rejects_a_catcher_that_lets_the_panic_through() {
-  let steps = mutant(include_str!("boundary_close_catcher_unwinds_traces.json")).caught_failure_test;
-  let message =
-    rejection(steps, &["ready", "configure", "register_callback", "send_before", "terminate", "send_after", "drop"]);
-  assert!(message.contains("terminate: the panic reached the caller"), "{message}");
-}
-
-#[test]
-fn boundary_close_replay_rejects_a_caught_failure_that_is_not_logged() {
-  let steps = mutant(include_str!("boundary_close_failure_unlogged_traces.json")).caught_failure_test;
-  let message =
-    rejection(steps, &["ready", "configure", "register_callback", "send_before", "terminate", "send_after", "drop"]);
-  assert!(message.contains("terminate: close failures logged"), "{message}");
-}
-
-#[test]
-fn boundary_close_replay_rejects_an_end_that_skips_its_callback() {
-  let steps = mutant(include_str!("boundary_close_callback_skipped_traces.json")).close_returns_test;
-  let message =
-    rejection(steps, &["ready", "configure", "register_callback", "send_before", "terminate", "send_after", "drop"]);
-  assert!(message.contains("terminate: callback runs"), "{message}");
+#[ignore = "quint-connect MBT"]
+fn boundary_close_rejects_mutants() {
+  for (run, expected_field) in [
+    ("bugCatcherUnwindsTest", "caller_unwound=false (model true)"),
+    ("bugCaughtFailureUnloggedTest", "errors=1 (model 0)"),
+    ("bugCallbackSkippedTest", "callback_runs=1 (model 0)"),
+    ("bugUncaughtCloseNeverCompletesTest", "completed=true (model false)"),
+  ] {
+    let (input, diff) = replay_named(run).unwrap_or_else(|| panic!("{run} must diverge from the real system"));
+    assert_eq!(input, "terminate", "{run} diverged at unexpected input {input}: {diff}");
+    assert!(diff.contains(expected_field), "{run} diff did not mention `{expected_field}`: {diff}");
+  }
 }

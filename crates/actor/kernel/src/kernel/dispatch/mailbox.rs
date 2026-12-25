@@ -146,9 +146,6 @@ pub(crate) struct Mailbox<C> {
   /// Calling-thread context currently running `resume` gather + status transition,
   /// or `usize::MAX` when idle (`CallingThreadDispatcher.scala:209-218`).
   pub(super) resume_owner: AtomicUsize,
-  /// How many death notices came to this mailbox, with [`NOTICES_LEFT`] set
-  /// once nobody will ever take them.
-  notices: AtomicUsize,
   /// Count of calling-thread senders currently inside `offer_classified` +
   /// `is_suspended` observation.
   calling_enqueues: AtomicUsize,
@@ -242,7 +239,6 @@ impl<C: MailboxCell> Mailbox<C> {
       started: AtomicBool::new(true),
       ctd_lock: super::calling_thread::CallingThreadLock::new(),
       resume_owner: AtomicUsize::new(usize::MAX),
-      notices: AtomicUsize::new(0),
       calling_enqueues: AtomicUsize::new(0),
       cell: CellSlot::new(cell),
       routing: RoutingStartup::open(),
@@ -635,42 +631,7 @@ impl<C: MailboxCell> Mailbox<C> {
   /// to dead letters, which answer a `Watch` with a `DeathWatchNotification`
   /// (Pekko's `Mailbox.systemEnqueue`, invariant I12).
   pub(crate) fn system_enqueue(&self, message: SystemMessage) -> Result<(), SystemMessage> {
-    // Counted before a run can take the message and count it down.
-    let executor =
-      if matches!(&message, SystemMessage::DeathWatchNotification { .. }) { self.executor() } else { None };
-    if let Some(executor) = &executor {
-      executor.inc_pending_dwms();
-    }
-    let pushed = self.system.push(message);
-    if let Some(executor) = &executor {
-      // The notice is taken off the count by whoever comes second here: this
-      // sender, or `leave_notices`.
-      if pushed.is_err() || self.count_notice() & NOTICES_LEFT != 0 {
-        executor.dec_pending_dwms();
-      }
-    }
-    pushed
-  }
-
-  /// Counts a death notice and returns the value before. The count stops below
-  /// [`NOTICES_LEFT`], which a long-lived actor could reach on a 32-bit target.
-  fn count_notice(&self) -> usize {
-    let count = |notices: usize| (notices < NOTICES_LEFT - 1).then(|| notices + 1);
-    self.notices.fetch_update(Ordering::AcqRel, Ordering::Acquire, count).unwrap_or_else(|notices| notices)
-  }
-
-  /// Lets the end of the system wait no more for the death notices of an actor
-  /// that never starts. Those that wait here and those that come later stay in
-  /// the mailbox, as in Pekko's `UnstartedCell`.
-  pub(crate) fn leave_notices(&self) {
-    let before = self.notices.fetch_or(NOTICES_LEFT, Ordering::AcqRel);
-    if before & NOTICES_LEFT == 0 {
-      if let Some(executor) = self.executor() {
-        for _ in 0..before {
-          executor.dec_pending_dwms();
-        }
-      }
-    }
+    self.system.push(message)
   }
 
   /// Reserves the mailbox for a run: reads whether a run would have work, takes
@@ -707,9 +668,6 @@ impl<C: MailboxCell> Mailbox<C> {
       return Some(MailboxRun::new(Arc::clone(mailbox)));
     }
     mailbox.release_reservation();
-    if let Some(executor) = mailbox.executor() {
-      executor.hand_end_on();
-    }
     None
   }
 
@@ -1060,9 +1018,6 @@ impl Drop for CallingEnqueueGuard<'_> {
     self.counter.fetch_sub(1, Ordering::Release);
   }
 }
-
-/// Marks the count of [`Mailbox::leave_notices`].
-const NOTICES_LEFT: usize = 1 << (usize::BITS - 1);
 
 /// Announces that `owner` is gathering suspended or starting queues in
 /// `Mailbox::resume` / `Mailbox::point_and_enqueue_create`, giving the slot up

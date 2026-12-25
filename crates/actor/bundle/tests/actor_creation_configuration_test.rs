@@ -289,7 +289,9 @@ fn bounded_capacity_names_make_a_bounded_queue_of_that_capacity() {
   }
 
   let mut settings = DispatchSettings::new();
-  settings.define_mailbox("pekko.actor.default-mailbox", MailboxDefinition::bounded(2, 0));
+  settings
+    .define_mailbox("pekko.actor.default-mailbox", MailboxDefinition::bounded(2, 0))
+    .set_mailbox_kind("pekko.actor.default-mailbox", MailboxKind::Unbounded);
   let setup = ActorSystemSetup::empty().with_setup(settings);
   let mut system = ActorSystem::with_setup("BoundedCapacityNames", Arc::new(ChannelBoundary::new()), setup);
   let refused = Arc::new(Mutex::new(Vec::new()));
@@ -569,7 +571,7 @@ fn undefined_dispatcher_has_no_source_and_preserves_debug_format() {
 
   let invalid_name = system.actor_of_named(Props::empty(), "").expect_err("empty name must fail");
   assert!(invalid_name.source().is_none());
-  system.terminate();
+  system.terminate_and_run();
   let illegal_state = system.actor_of_named(Props::empty(), "late").expect_err("terminated system must fail");
   assert!(illegal_state.source().is_none());
 }
@@ -745,7 +747,7 @@ fn actor_creation_error_distinguishes_invalid_name_illegal_state_and_configurati
     UNKNOWN_DISPATCHER,
   );
 
-  system.terminate();
+  system.terminate_and_run();
   for result in [
     system.actor_of_named(Props::empty(), "after-stop"),
     system.try_actor_of(Props::empty(), Some("after-stop")),
@@ -1355,7 +1357,7 @@ mod test_actor_creation {
       assert_illegal_state(result, IllegalStateException::terminating());
     }
 
-    system.terminate();
+    system.terminate_and_run();
     for name in [Some("late"), None] {
       let result = weak.try_spawn_test_actor(None, Props::empty(), name, ActorHandle::new());
       assert_illegal_state(result, IllegalStateException::terminating());
@@ -1855,15 +1857,17 @@ fn attached_actor_builds_its_queue_in_the_guardians_turn() {
   }
 }
 
-// A system that ends before the guardian's turn never builds the queue.
+// An actor attached after `terminate` has already queued `Terminate` on `/user`
+// never builds its queue (Pekko `ActorRefProvider.scala:565-591`,
+// `dungeon/Children.scala:313-314`).
 #[test]
 fn attached_actor_of_a_system_that_ends_first_never_builds_its_queue() {
   let built = Arc::new(AtomicUsize::new(0));
   let mut system = mailbox_system("QueueNeverBuilt", Arc::new(CountingQueue(Arc::clone(&built))));
   let received = Arc::new(Mutex::new(Vec::new()));
+  system.terminate();
   system.try_actor_of(recording_props(&received).with_mailbox(ERROR_MAILBOX), Some("top")).unwrap();
 
-  system.terminate();
   system.run_until_idle();
 
   assert!(system.is_terminated());

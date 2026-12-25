@@ -95,7 +95,6 @@ Address の段では、オーナー裁定 に従い、値と判定を kernel-dom
 | `executor/fatal_delivery_state.rs` | `FatalDeliveryState` | FatalDelivery | 抽出 |
 | `executor/permit_acquire_decision.rs` | `PermitAcquireDecision` | PermitAcquire | 手書きの模型（`rust_paths` が空） |
 | `executor/pool_drain_decision.rs`・`pool_drain_input.rs` | `PoolDrainDecision`・`PoolDrainInput` | PoolDrain | 抽出 |
-| `executor/pool_ticket_phase.rs` | `PoolTicketPhase` | PoolTicketPhase | 抽出 |
 | `executor/termination_settle_decision.rs`・`termination_settle_input.rs` | `TerminationSettleDecision`・`TerminationSettleInput` | TerminationSettle | 抽出 |
 | `receive_timeout/*` | `ReceiveTimeoutSetting`・`ReceiveTimeoutState`・`ReceiveTimeoutTask` | ReceiveTimeout | 抽出 |
 | `routing/resizer_bounds.rs` | `ResizerBounds` | ResizerBounds | 手書きの模型（`rust_paths` が空） |
@@ -736,7 +735,7 @@ kernel の中に、抽出で証明済みのターゲットが4つある。Frakto
 | `crates/actor/kernel/src/kernel/executor/failed_message.rs:30` | `FailedMessage` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`actor_ref`、`message_value` |
 | `crates/actor/kernel/src/kernel/executor/function_boundary.rs:33` | `Handler`、`FunctionBoundary` | ランタイム機構 | kernel 残置 | — | — | — | アトミック、共有所有（Arc/Weak）、トレイトオブジェクト、閉包を保持 |
 | `crates/actor/kernel/src/kernel/executor/gated_executor.rs:78` | `GatedExecutor`、`CallingThreadContextGuard`、`CallingThreadRun`、`CallingThreadWaiter`、`Retake`、`ReuseRecord`、`WaitingPermit`、`WaitingState`、`Waiter`、`Permit`、`HolderRecord` | ランタイム機構 | kernel 残置 | — | — | — | 内部可変性・ロック・一度だけの初期化、アトミック、共有所有（Arc/Weak）、トレイトオブジェクト |
-| `crates/actor/kernel/src/kernel/executor/internal_task_executor.rs:47` | `PoolTicket`、`InternalTaskState`、`InFlightGuard`、`DeferredCompletionGuard`、`InternalTaskExecutor` | ランタイム機構 | kernel 残置 | — | — | — | 内部可変性・ロック・一度だけの初期化、アトミック、共有所有（Arc/Weak）、トレイトオブジェクト、閉包を保持 |
+| `crates/actor/kernel/src/kernel/executor/internal_task_executor.rs:47` | `ExecuteGuard`、`InternalTaskState`、`InFlightGuard`、`DeferredCompletionGuard`、`InternalTaskExecutor` | ランタイム機構 | kernel 残置 | — | — | — | 内部可変性・ロック・一度だけの初期化、アトミック、共有所有（Arc/Weak）、トレイトオブジェクト、閉包を保持 |
 | `crates/actor/kernel/src/kernel/executor/live_actors.rs:47` | `ChildKind`、`Registration`、`TreeNode`、`ActorTreeState`、`ActorTree` | ランタイム機構 | kernel 残置 | — | — | — | 内部可変性・ロック・一度だけの初期化、トレイトオブジェクト |
 | `crates/actor/kernel/src/kernel/executor/noop_boundary.rs:29` | `NoOpBoundary` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`shard_boundary` |
 | `crates/actor/kernel/src/kernel/executor/timing/receive_timeout.rs:40` | `ReceiveTimeoutIndex`、`ReceiveTimeoutIndexed` | ランタイム機構 | kernel 残置 | — | — | — | 内部可変性・ロック・一度だけの初期化、共有所有（Arc/Weak）、トレイトオブジェクト、閉包を保持 |

@@ -343,21 +343,26 @@ fn reject_each_mutant<D: Driver>(
     let dir = TempDir::new(&format!("fraktor-actor-mutant-{name}"));
     let spec_subdir = dir.path().join("spec");
     fs::create_dir(&spec_subdir).expect("create mutant spec directory");
+    let mut mutated = source.replacen(from, to, 1).replace("invariant contractKept =", "val contractKept =");
+    let mut imported_index = 0_usize;
+    let mut rewrites: Vec<(String, String)> = Vec::new();
     for line in source.lines() {
       if let Some(rel) = line.split("from \"").nth(1).and_then(|rest| rest.split('"').next()) {
-        if rel.starts_with("./") || (rel.starts_with("../") && !rel[3..].contains("..")) {
+        if rel.starts_with("./") || rel.starts_with("../") {
           let rel_file = format!("{rel}.qnt");
           let src = spec_dir.join(&rel_file);
-          let dst = spec_subdir.join(&rel_file);
-          if let Some(parent) = dst.parent() {
-            fs::create_dir_all(parent).expect("create imported contract directory");
-          }
-          fs::copy(&src, &dst).expect("copy imported contract spec");
+          let local_stem = format!("__imported_{imported_index}");
+          imported_index += 1;
+          let dst = spec_subdir.join(format!("{local_stem}.qnt"));
+          fs::copy(&src, &dst).unwrap_or_else(|err| panic!("copy imported contract spec {}: {err}", src.display()));
+          rewrites.push((format!("from \"{rel}\""), format!("from \"./{local_stem}\"")));
         }
       }
     }
+    for (old, new) in rewrites {
+      mutated = mutated.replace(&old, &new);
+    }
     let path = spec_subdir.join(&file);
-    let mutated = source.replacen(from, to, 1).replace("invariant contractKept =", "val contractKept =");
     fs::write(&path, mutated).expect("write the mutant");
     let path = path.to_str().expect("a UTF-8 temporary path");
     let expectation = RejectionExpectation { at, differs, is_trace_start, expected_traces: Some(max_samples) };

@@ -39,7 +39,7 @@ use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 use fraktor_actor_kernel::kernel::actor::{Actor, ActorContext, Props, Terminated};
 use fraktor_actor_kernel::kernel::dispatch::{
   message_queue::{ClassifiedEnvelope, MessageQueue, MessageQueueFactory, UnboundedQueue},
-  DispatcherPrerequisites, Dispatchers, Throughput,
+  DispatcherPrerequisites, Dispatchers, Throughput, DEFAULT_DISPATCHER_ID, INTERNAL_DISPATCHER_ID,
 };
 use fraktor_actor_kernel::kernel::event::ActorEventBus;
 use fraktor_actor_kernel::kernel::message::{Envelope, Message};
@@ -131,6 +131,7 @@ impl Running {
     let mut mailboxes = DispatchSettings::new();
     let queues = Arc::new(StoppingQueues(Arc::clone(&stop)));
     mailboxes.set_mailbox_kind(STOPPING_MAILBOX, MailboxKind::Custom(queues, MailboxSemantics::Unbounded));
+    mailboxes.alias_dispatcher(INTERNAL_DISPATCHER_ID, DEFAULT_DISPATCHER_ID);
     let threads = Arc::new(ThreadPoolExecutorFactory::new(NonZeroUsize::MIN));
     let setup = ActorSystemSetup::empty()
       .with_setup(DispatcherPrerequisites::new(Arc::new(CondvarSignalFactory)))

@@ -488,3 +488,8 @@ required-features = ["std"]
 name = "panicking_watcher_termination_mbt_test"
 path = "tests/panicking_watcher_termination_mbt_test.rs"
 required-features = ["std"]
+
+[[test]]
+name = "guardian_mailbox_acceptance_test"
+path = "tests/guardian_mailbox_acceptance_test.rs"
+required-features = ["std"]

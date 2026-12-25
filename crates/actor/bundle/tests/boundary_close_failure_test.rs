@@ -334,10 +334,10 @@ fn a_message_sent_after_an_interrupted_close_is_not_kept() {
 
 #[test]
 fn an_envelope_accepted_before_an_interrupted_close_is_released() {
-  let (mut system, _boundary) = system_catching_with("InterruptedCloseReleasesAccepted", ALWAYS);
+  let (mut system, boundary) = system_catching_with("InterruptedCloseReleasesAccepted", ALWAYS);
   let handles = BoundaryHandles::of(&mut system);
   let (accepted, released) = payload();
-  handles.user_guardian.tell(accepted, handles.sender.clone());
+  boundary.post(Envelope::new(handles.user_guardian.clone(), Message::new(accepted), handles.sender));
 
   terminate_and_drive(&mut system);
 
@@ -448,7 +448,7 @@ fn without_a_catcher_an_envelope_accepted_before_the_close_waits_for_the_next_dr
   system.run_until_idle();
   boundary.hold_until_close.store(true, Ordering::SeqCst);
   let (accepted, released) = payload();
-  handles.user_guardian.tell(accepted, handles.sender.clone());
+  boundary.post(Envelope::new(handles.user_guardian.clone(), Message::new(accepted), handles.sender));
 
   let unwound = catch_unwind(AssertUnwindSafe(|| {
     system.terminate_and_run();
@@ -489,7 +489,7 @@ fn a_close_that_returns_ends_the_system_once() {
   let ended = system.when_terminated();
   let handles = BoundaryHandles::of(&mut system);
   let (accepted, released) = payload();
-  handles.user_guardian.tell(accepted, handles.sender.clone());
+  boundary.post(Envelope::new(handles.user_guardian.clone(), Message::new(accepted), handles.sender.clone()));
 
   terminate_and_drive(&mut system);
 

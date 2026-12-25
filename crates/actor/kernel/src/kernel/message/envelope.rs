@@ -36,7 +36,8 @@ pub struct Envelope {
 }
 
 impl Envelope {
-  pub(crate) fn new(recipient: ActorRef, message: Message, sender: ActorRef) -> Self {
+  /// Creates an envelope carrying `message` from `sender` to `recipient`.
+  pub fn new(recipient: ActorRef, message: Message, sender: ActorRef) -> Self {
     Self { recipient: Some(Box::new(recipient)), message, sender }
   }
 

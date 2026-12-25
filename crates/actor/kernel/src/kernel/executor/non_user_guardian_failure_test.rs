@@ -57,19 +57,19 @@ impl EventSink for ProviderTrace {
   }
 }
 
-fn failure(child: &ActorRef, message: &str, payload: Option<ErrorCause>) -> Failure {
-  Failure {
+fn failure(child: &ActorRef, message: &str, payload: Option<ErrorCause>) -> Box<Failure> {
+  Box::new(Failure {
     child: child.clone(),
     kind: FailureKind::MessageHandling,
     cause_name: "EscalationProbe",
     cause_type: "EscalationProbe",
     message: Some(message.to_string()),
     cause_payload: payload,
-    original_actor: None,
+    original_actor: Some(child.path()),
     initialization_path: None,
     restart_cause: None,
     escalation: true,
-  }
+  })
 }
 
 fn drain_shutdown(executor: &Executor) {
@@ -110,16 +110,26 @@ fn non_user_guardian_failure_system_then_root_leaves_the_termination_open() {
     .is_ok());
   let future = executor.termination_future();
 
-  executor.guardian_failed_with_failure(&executor.system_guardian, &failure(&system_child, "system first", None));
-  assert!(executor.inner.with(|s| s.lifecycle.is_system_guardian_stopping()));
+  executor.send_system_message(
+    &executor.root_guardian,
+    SystemMessage::Failed(failure(&executor.system_guardian, "system first", None)),
+  );
+  // Process `/` handling `/system`'s failure before `/system` finishes stopping.
+  let root_turn = ManualExecutor::pop(&executor.manual).expect("/ has a Failed run queued");
+  run_popped_task(&executor, root_turn);
   assert!(!executor.bubble_walker.has_failed());
   assert!(!executor.guardian_is_down(&executor.root_guardian));
   assert!(!executor.is_actor_terminated(&system_child));
   assert!(future.result().is_none());
 
-  executor.guardian_failed_with_failure(&executor.root_guardian, &failure(&root_child, "root cause", None));
+  let mut root_failure = failure(&executor.root_guardian, "root cause", None);
+  root_failure.original_actor = Some(root_child.path());
+  executor.send_system_message(&executor.root_guardian_parent, SystemMessage::Failed(root_failure));
   assert!(executor.bubble_walker.has_failed());
-  executor.guardian_failed_with_failure(&executor.root_guardian, &failure(&root_child, "too late", None));
+  executor.send_system_message(
+    &executor.root_guardian_parent,
+    SystemMessage::Failed(failure(&executor.root_guardian, "too late", None)),
+  );
   drain_shutdown(&executor);
   let late = executor.termination_future();
   assert!(future.result().is_none() && late.result().is_none());
@@ -136,19 +146,24 @@ fn non_user_guardian_failure_system_then_root_leaves_the_termination_open() {
 
 fn assert_reentry_is_claimed(under_system: bool) {
   let executor = death_watch_executor();
-  let guardian = if under_system { &executor.system_guardian } else { &executor.root_guardian };
+  let (parent, failed_child) = if under_system {
+    (executor.root_guardian.clone(), executor.system_guardian.clone())
+  } else {
+    (executor.root_guardian_parent.clone(), executor.root_guardian.clone())
+  };
   let shared = Arc::downgrade(&executor.shared);
-  let nested_guardian = guardian.clone();
+  let nested_parent = parent.clone();
+  let nested_child = failed_child.clone();
   let trace = Arc::new(ProviderTrace {
     on_first: Some(Box::new(move || {
       let tables = shared.upgrade().unwrap();
-      tables.guardian_failed_with_failure(&nested_guardian, &failure(&nested_guardian, "reentry", None));
+      tables.send_system_message(&nested_parent, SystemMessage::Failed(failure(&nested_child, "reentry", None)));
     })),
     ..ProviderTrace::default()
   });
   executor.set_event_sink(trace.clone());
 
-  executor.guardian_failed_with_failure(guardian, &failure(guardian, "selected", None));
+  executor.send_system_message(&parent, SystemMessage::Failed(failure(&failed_child, "selected", None)));
   drain_shutdown(&executor);
   assert_eq!(trace.messages.lock().unwrap().len(), 1, "the upper failure was already claimed before publishing");
   assert_eq!(executor.termination_future().is_completed(), under_system);
@@ -180,12 +195,16 @@ fn non_user_guardian_failure_root_blocks_a_second_thread_during_notification() {
   executor.set_event_sink(trace.clone());
   let selected = executor.shared.clone();
   let thread = thread::spawn(move || {
-    let guardian = &selected.root_guardian;
-    selected.guardian_failed_with_failure(guardian, &failure(guardian, "first root", None));
+    selected.send_system_message(
+      &selected.root_guardian_parent,
+      SystemMessage::Failed(failure(&selected.root_guardian, "first root", None)),
+    );
   });
   receipt.recv_timeout(dilated(Duration::from_secs(10))).unwrap();
-  let guardian = &executor.root_guardian;
-  executor.guardian_failed_with_failure(guardian, &failure(guardian, "second root", None));
+  executor.send_system_message(
+    &executor.root_guardian_parent,
+    SystemMessage::Failed(failure(&executor.root_guardian, "second root", None)),
+  );
   release.send(()).unwrap();
   thread.join().unwrap();
   drain_shutdown(&executor);
@@ -232,7 +251,7 @@ fn non_user_guardian_failure_root_post_restart_retains_its_origin_and_value() {
   restart_failed.cause_name = POST_RESTART_CAUSE;
   restart_failed.restart_cause = Some(Box::new((origin.clone(), RestartCause::of(&original))));
 
-  executor.guardian_failed_with_failure(guardian, &restart_failed);
+  executor.send_system_message(&executor.root_guardian_parent, SystemMessage::Failed(restart_failed));
   drain_shutdown(&executor);
   let errors = errors.lock().unwrap();
   let provider = errors.iter().find(|error| error.log_source() == "LocalActorRefProvider").unwrap();
@@ -241,25 +260,29 @@ fn non_user_guardian_failure_root_post_restart_retains_its_origin_and_value() {
   assert!(provider.cause_message().is_some_and(|text| text.contains(&origin.to_string())));
 }
 
-/// The first of the end and the failure of `/` decides (`ActorRefProvider.scala:462-493`),
-/// also while a piece of work still holds the completion back.
+/// The first of the end and the failure of `/` decides (`ActorRefProvider.scala:462-493`).
 #[test]
 fn non_user_guardian_failure_after_the_end_of_the_root_changes_nothing() {
   let executor = death_watch_executor();
   let trace = Arc::new(ProviderTrace::default());
   executor.set_event_sink(trace.clone());
   let future = executor.termination_future();
-  assert!(executor.reservations.try_acquire());
-  executor.tell_parent_of_root();
-  executor.complete_termination();
-  assert!(!executor.reservations.try_acquire(), "publication has already been armed");
-  assert!(future.result().is_none(), "the active reservation still defers publication");
+  executor.send_system_message(
+    &executor.root_guardian_parent,
+    SystemMessage::DeathWatchNotification {
+      actor: executor.root_guardian.clone(),
+      existence_confirmed: true,
+      address_terminated: false,
+    },
+  );
+  assert!(executor.bubble_walker.has_ended());
 
-  executor
-    .guardian_failed_with_failure(&executor.root_guardian, &failure(&executor.root_guardian, "after the end", None));
+  executor.send_system_message(
+    &executor.root_guardian_parent,
+    SystemMessage::Failed(failure(&executor.root_guardian, "after the end", None)),
+  );
   assert!(!executor.bubble_walker.has_failed() && trace.messages.lock().unwrap().is_empty());
-  assert!(future.result().is_none());
-  executor.reservations.release();
+  drain_shutdown(&executor);
   assert!(future.is_completed());
 }
 
@@ -275,13 +298,15 @@ fn non_user_guardian_failure_before_a_close_by_force_leaves_the_termination_open
     };
     assert!(executor.register_system_termination(callback).is_ok());
     if root_fails {
-      executor.guardian_failed_with_failure(
-        &executor.root_guardian,
-        &failure(&executor.root_guardian, "before the close", None),
+      executor.send_system_message(
+        &executor.root_guardian_parent,
+        SystemMessage::Failed(failure(&executor.root_guardian, "before the close", None)),
       );
+      executor.force_release();
+    } else {
+      end_now(&executor);
     }
 
-    Executor::lend(&executor, |executor| executor.finish_termination());
     assert!(executor.is_terminated());
     assert_eq!(executor.termination_future().is_completed(), !root_fails, "/ fails: {root_fails}");
     assert_eq!(runs.load(Ordering::Relaxed), usize::from(!root_fails), "/ fails: {root_fails}");

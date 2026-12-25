@@ -27,7 +27,6 @@ use crate::kernel::actor::actor_ref::WeakActorRef;
 use crate::kernel::actor::logging::ActorLogClass;
 use crate::kernel::actor::supervision::ActorKind;
 use crate::kernel::executor::cell::CellActivity;
-use crate::kernel::executor::guardian::Guardian;
 use crate::kernel::executor::routing::DeferredPool;
 use crate::kernel::sync::{Arc, LockCell};
 
@@ -43,7 +42,6 @@ pub(crate) struct ActorNode {
   tags: BTreeSet<String>,
   dispatcher_id: Option<String>,
   is_dead_letter_listener: bool,
-  branch: Option<Guardian>,
   parent: WeakActorRef,
   activity: Arc<CellActivity>,
   /// `true` from commit in the parent's `ChildrenHub` until the end of
@@ -56,13 +54,9 @@ pub(crate) struct ActorNode {
   /// immediately even if another handle still keeps the parent's `ActorRef`.
   in_parent: AtomicBool,
   /// `true` for an unparented `TestActorRef` or detached router routee whose
-  /// head was rejected; keeps it out of guardian branch accounting while
-  /// letting its descendants resolve it as their live parent while `active` is
-  /// `true`.
+  /// head was rejected; lets its descendants resolve it as their live parent
+  /// while `active` is `true`.
   unparented: AtomicBool,
-  /// Ensures `branch_hub.dec_active()` runs at most once even if a detached
-  /// routee releases its branch count before `stop_all` tears it down (#2651).
-  branch_released: AtomicBool,
   /// `true` once the start of this actor in its parent's run was refused. Such
   /// an actor stays unstarted for ever (`RepointableActorRef.scala:129-131`).
   start_refused: AtomicBool,
@@ -80,7 +74,6 @@ impl ActorNode {
     tags: BTreeSet<String>,
     dispatcher_id: Option<String>,
     is_dead_letter_listener: bool,
-    branch: Option<Guardian>,
     parent: WeakActorRef,
     activity: Arc<CellActivity>,
     deferred_pool: Option<DeferredPool>,
@@ -93,13 +86,11 @@ impl ActorNode {
       tags,
       dispatcher_id,
       is_dead_letter_listener,
-      branch,
       parent,
       activity,
       active: AtomicBool::new(false),
       in_parent: AtomicBool::new(false),
       unparented: AtomicBool::new(false),
-      branch_released: AtomicBool::new(false),
       start_refused: AtomicBool::new(false),
       deferred_pool: LockCell::new(locks.new_lock(), "ActorNode::deferred_pool", deferred_pool),
       children,
@@ -129,18 +120,6 @@ impl ActorNode {
   /// Returns whether this actor is the system's dead letter listener.
   pub(in super::super) const fn is_dead_letter_listener(&self) -> bool {
     self.is_dead_letter_listener
-  }
-
-  /// Returns which top-level guardian branch (`/user`, `/system`, `/`) owns this actor,
-  /// or `None` for an unparented test actor (and its descendants) attached to a non-cell supervisor,
-  /// and for an actor that its guardian no longer waits for. What such an actor
-  /// creates later is not waited for either.
-  pub(in super::super) fn branch(&self) -> Option<Guardian> {
-    if self.branch_released.load(Ordering::Acquire) {
-      None
-    } else {
-      self.branch
-    }
   }
 
   /// Records that the start of this actor in its parent's run was refused.
@@ -181,15 +160,6 @@ impl ActorNode {
   pub(in super::super) fn mark_active_unparented(&self) -> bool {
     self.unparented.store(true, Ordering::Release);
     !self.active.swap(true, Ordering::AcqRel)
-  }
-
-  /// Claims the one-time release of this node's guardian branch active count.
-  pub(in super::super) fn claim_branch_release(&self) -> Option<Guardian> {
-    if !self.branch_released.swap(true, Ordering::AcqRel) {
-      self.branch
-    } else {
-      None
-    }
   }
 
   /// Detaches a running routee from its refused router head so it continues

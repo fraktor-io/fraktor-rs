@@ -694,11 +694,11 @@ fn r8_decider_panicked_normal_parent_publishes_only_grandparent_error() {
   system.terminate();
 }
 
-// R8 (`inline_decide` / `/system` guardian path): when an inline decider
-// panics, the child's original failure is not published; only the decider panic
-// is published directly on `inline_decide`, and the created child resumes. The
-// guardian asks the strategy given at the spawn for every failure only when it
-// is all-for-one.
+// R8 (`/system` guardian path): `/system` is an ordinary actor supervised by `/`
+// (`ActorRefProvider.scala:593-606`). When a decider panics during `handle_failed`
+// below `/system`, the child's original failure is not published; instead `/system`
+// fails with the decider panic and `/` stops `/system` (logging the guardian
+// shutdown notice and the decider panic) and shuts down the system.
 #[test]
 fn r8_decider_panicked_below_the_system_guardian_publishes_only_decider_panic() {
   let (mut system, sink) = system_with_sink(ActorSystemSetup::empty());
@@ -720,13 +720,18 @@ fn r8_decider_panicked_below_the_system_guardian_publishes_only_decider_panic() 
   child.tell("ping", system.dead_letters());
   system.run_until_idle();
 
-  assert!(!system.is_actor_terminated(&child));
-  assert_eq!(entries(&log), ["inline-child:ping", "inline-child:ping"]);
+  assert!(system.is_actor_terminated(&child));
+  assert!(system.is_terminated());
+  assert_eq!(entries(&log), ["inline-child:ping", "inline-child:post_stop"]);
   let errors = sink.snapshot();
-  assert_eq!(errors.len(), 1, "original child failure must not be published when inline decider panics: {errors:?}");
-  assert_eq!(errors[0].source, child.path().to_string());
-  assert_eq!(errors[0].cause_name.as_deref(), Some(core::any::type_name::<&str>()));
-  assert_eq!(errors[0].message, "inline decider panic");
-
-  system.terminate();
+  assert!(
+    errors.iter().all(|error| error.message != "inline-child-original-boom"),
+    "original child failure must not be published when decider panics: {errors:?}"
+  );
+  assert!(
+    errors.iter().any(|error| error.source == guardian.path().to_string()
+      && error.cause_name.as_deref() == Some(core::any::type_name::<&str>())
+      && error.message == "inline decider panic"),
+    "decider panic must be logged against /system: {errors:?}"
+  );
 }

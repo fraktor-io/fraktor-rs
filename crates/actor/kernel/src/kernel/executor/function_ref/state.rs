@@ -215,7 +215,7 @@ impl FunctionRefState {
 
   /// Atomically marks this function reference stopped and extracts all watches
   /// and watchers to release and notify outside the lock (`Take`).
-  pub(in super::super) fn take_on_stop(&self) -> Option<FunctionStopWatches> {
+  pub(crate) fn take_on_stop(&self) -> Option<FunctionStopWatches> {
     self.watch.with(FunctionWatchState::take_on_stop)
   }
 }

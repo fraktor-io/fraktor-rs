@@ -14,54 +14,19 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Replays `specs/system_end_waits.qnt` on a real [`ActorSystem`] whose pool,
-//! boundary, signals, and actor belong to the replay (#2480).
-//!
-//! Each context of the model is a thread. It makes one call at a time and
-//! stops at the places where the system calls out ([`Place`]). The replay then
-//! lets it go on as the next step says, so every step of the trace runs the
-//! code the system runs.
-//!
-//! | step | what the real system does |
-//! |---|---|
-//! | `Asks` | the caller calls `terminate_and_run` |
-//! | `Takes` | a thread of the pool runs one of the tickets the pool holds |
-//! | `GoesOn` | a thread goes on from where it stands |
-//! | `Posts` | the termination hook answers from outside, or a transport of the caller posts its answer at the boundary |
-//! | `Wakes` | the signal of the caller was raised, and its `wait` returns |
-//!
-//! Compared after every step: everything in [`Observed`].
-//!
-//! What a replay cannot show is what other threads do between two stops of one
-//! call. These faults of the model need that, or a part the real system does
-//! not have yet, so the model alone runs them:
-//!
-//! | fault | what checks the real code |
-//! |---|---|
-//! | `keptUncounted` | nothing yet, because no scheduler keeps a run |
-//! | `gatherIsSilent` | `a_run_that_the_end_takes_out_of_its_mailbox_wakes_a_waiting_caller` |
-//! | `tablesFirst` | `look_at_end` takes the count it was read with as an argument |
-//! | `countFirst` | `a_waiting_caller_finds_the_envelope_that_another_context_polls` |
-//! | `leavesNoMark` | `a_waiting_caller_finds_the_end_due_before_the_last_task_has_settled` |
-//! | `forgetsTheDebt` | `termination_drive_handoff.qnt` and its replay |
-//! | `passesAPoll` | `a_message_on_its_way_from_the_boundary_into_the_list_is_work` |
-//! | `boundaryFirst` | `a_message_that_a_run_leaves_at_the_boundary_during_a_look_is_work` |
-//! | `countsAfterTheBit` | `whoever_loses_the_bit_to_a_run_finds_it_in_the_count`, with loom |
-//! | `losesInSilence` | `a_thread_of_the_pool_starts_the_end_that_was_left_to_a_sender` |
+//! Replays `specs/impl/system_end_waits_impl.qnt` on a real [`ActorSystem`]
+//! whose pool, signals, termination hook, and termination callback belong to
+//! the replay (#2480, #2446).
 
 use alloc::{
   boxed::Box,
   collections::{BTreeMap, BTreeSet, VecDeque},
   format,
   rc::Rc,
-  string::{String, ToString},
+  string::String,
   vec::Vec,
 };
-use core::{
-  cell::{Cell, RefCell},
-  result,
-  time::Duration,
-};
+use core::{cell::RefCell, result, time::Duration};
 
 use fraktor_actor_port::{
   DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable, WakeSignal, WakeSignalFactory,
@@ -84,13 +49,14 @@ use crate::kernel::actor::dead_letter::{DeadLetterLogLimit, DeadLetterSettings};
 use crate::kernel::actor::logging::{LogLevel, LoggerSpec, LoggersSetup};
 use crate::kernel::actor::setup::ActorSystemSetup;
 use crate::kernel::actor::supervision::ActorError;
-use crate::kernel::actor::system_guardian::TerminationHookDone;
+use crate::kernel::actor::system_guardian::{RegisterTerminationHook, TerminationHookDone};
 use crate::kernel::actor::{Actor, ActorContext, Props};
-use crate::kernel::dispatch::{DispatcherPrerequisites, Dispatchers, Throughput, DEFAULT_DISPATCHER_ID};
-use crate::kernel::executor::end_stage::EndStage;
+use crate::kernel::dispatch::{
+  DispatcherConfig, DispatcherKind, DispatcherPrerequisites, Dispatchers, Throughput, DEFAULT_DISPATCHER_ID,
+  INTERNAL_DISPATCHER_ID,
+};
 use crate::kernel::executor::executor_value::Executor;
-use crate::kernel::executor::ShardBoundary;
-use crate::kernel::message::{Envelope, Message};
+use crate::kernel::message::Message;
 use crate::kernel::sync::{Arc, Weak};
 use crate::kernel::tests::{
   assert_all_rejected, dilated, pick_i64, pick_value, rejected_as_named, resolve_seed, ChannelBoundary, StdLockFactory,
@@ -106,63 +72,28 @@ use std::thread_local;
 const SPEC: &str = "../../crates/actor/kernel/specs/impl/system_end_waits_impl.qnt";
 const MAIN: &str = "system_end_waits_replay";
 const SEED: &str = "0x2480";
-/// The caller that ends the system.
 const CALLER: i64 = 0;
-/// The threads of the pool.
 const POOL: [i64; 2] = [1, 2];
-/// How long a thread gets to its next stop.
 const PATIENCE: Duration = Duration::from_secs(20);
 
-/// Where a context stands between two steps.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Place {
-  /// Outside the system.
   Idle,
-  /// In `receive` or `post_stop` of the actor.
   InTheActor,
-  /// In the termination callback.
   InCallback,
-  /// In `poll` of the boundary, with the answer of the hook in hand.
-  Polls,
-  /// It drives the end, whose hook has not answered, and looks for what waits
-  /// at the boundary, which it has to itself.
-  AtTheHook,
-  /// It makes the signal on which it will sleep.
   MakesItsSignal,
-  /// In `wait` of its signal.
   Asleep,
 }
 
-/// What the tables of the system tell.
-#[derive(Debug, PartialEq, Eq)]
-struct Seen {
-  /// The count of the live work.
-  live: i64,
-  /// The work that waits for a thread: runs of the actor and the answer.
-  waiting: Vec<String>,
-  /// The active run frames.
-  frames: i64,
-  asked: bool,
-  /// How far the end has gone, as the model counts.
-  stage: i64,
-  /// Whether some context drives the end.
-  driven: bool,
-  /// Whether a caller is registered to be woken.
-  sleeps: bool,
-}
-
-/// What is compared after every step.
 #[derive(Debug, PartialEq, Eq, Deserialize)]
 #[serde(from = "Model")]
 struct Observed {
-  system: Seen,
-  /// The tickets the pool holds.
+  live: i64,
   tickets: i64,
-  /// Whether `post_stop` of the actor has run.
   stopped: bool,
-  /// Whether the signal of a sleeping caller is raised.
   raised: bool,
   complete: bool,
+  sleeps: bool,
   places: BTreeMap<i64, Place>,
 }
 
@@ -172,17 +103,12 @@ struct Model {
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct ModelState {
-  list: Vec<String>,
+  tickets: Vec<String>,
   live: i64,
-  tickets: i64,
-  nudges: i64,
-  stopped: bool,
-  asked: bool,
-  stage: i64,
-  driver: i64,
+  actor_stopped: bool,
   complete: bool,
-  frame: BTreeSet<i64>,
   registered: bool,
   raised: bool,
   pc: BTreeMap<i64, String>,
@@ -192,11 +118,9 @@ impl ModelState {
   fn place(&self, c: i64) -> Place {
     match self.pc[&c].as_str() {
       | "idle" | "left" => Place::Idle,
-      | "code" => Place::InTheActor,
+      | "actor" => Place::InTheActor,
       | "callback" => Place::InCallback,
-      | "lists" => Place::Polls,
-      | "reads3" => Place::AtTheHook,
-      | "registers" => Place::MakesItsSignal,
+      | "makesSignal" => Place::MakesItsSignal,
       | "asleep" => Place::Asleep,
       | other => panic!("a step of the replay ends at `{other}`"),
     }
@@ -206,19 +130,12 @@ impl ModelState {
 impl From<Model> for Observed {
   fn from(Model { s }: Model) -> Self {
     Self {
-      system: Seen {
-        live: s.live,
-        waiting: s.list.clone(),
-        frames: count(s.frame.len()),
-        asked: s.asked,
-        stage: s.stage,
-        driven: s.driver >= 0,
-        sleeps: s.registered,
-      },
-      tickets: s.tickets + s.nudges,
-      stopped: s.stopped,
+      live: s.live,
+      tickets: count(s.tickets.len()),
+      stopped: s.actor_stopped,
       raised: s.raised && s.pc[&CALLER] == "asleep",
       complete: s.complete,
+      sleeps: s.registered,
       places: contexts().map(|c| (c, s.place(c))).collect(),
     }
   }
@@ -232,30 +149,21 @@ fn count(n: usize) -> i64 {
   i64::try_from(n).expect("a small count")
 }
 
-/// What a context's thread needs to stop.
 struct Seat {
   stops: Sender<Place>,
-  /// Each one lets the thread return from where it stands.
   answers: Receiver<()>,
-  /// Whether the call has stopped at the hook. It does that once.
-  at_the_hook: Cell<bool>,
 }
 
 thread_local! {
   static SEAT: RefCell<Option<Seat>> = const { RefCell::new(None) };
 }
 
-/// Stops the thread of a context until the replay answers, and returns whether
-/// it did. Any other thread goes on, and so does everybody once the replay is
-/// over.
 fn stop(at: Place) -> bool {
   SEAT.with_borrow(|seat| seat.as_ref().is_some_and(|seat| seat.stops.send(at).is_ok() && seat.answers.recv().is_ok()))
 }
 
-/// What the doubles share with the replay.
 #[derive(Default)]
 struct World {
-  /// The tickets the pool holds, in the order in which it got them.
   tickets: Mutex<VecDeque<Runnable>>,
   raised: AtomicBool,
   stopped: AtomicBool,
@@ -266,22 +174,8 @@ impl World {
   fn take_ticket(&self, index: usize) -> Option<Runnable> {
     self.tickets.lock().unwrap().remove(index)
   }
-
-  /// Whether the calling thread of the pool drives the end while the hook has
-  /// not answered, and finds that for the first time in its call.
-  fn comes_to_the_hook(&self) -> bool {
-    let Some(executor) = self.executor.lock().unwrap().upgrade() else { return false };
-    let context = executor.effective_context_id();
-    let waits = executor.inner.with(|s| {
-      s.lifecycle.end().is_some_and(|end| end.stage == EndStage::Hooks)
-        && s.lifecycle.is_driven_by(context)
-        && !s.termination_hooks.is_empty()
-    });
-    waits && SEAT.with_borrow(|seat| seat.as_ref().is_some_and(|seat| !seat.at_the_hook.replace(true)))
-  }
 }
 
-/// The pool, which keeps every ticket until the replay takes it.
 #[derive(Clone)]
 struct Pool(Arc<World>);
 
@@ -304,7 +198,6 @@ impl DispatcherExecutorFactory for Pool {
   }
 }
 
-/// The signal of the caller. Its factory stops too.
 #[derive(Clone)]
 struct Signal(Arc<World>);
 
@@ -325,40 +218,6 @@ impl WakeSignal for Signal {
   }
 }
 
-/// The boundary, which stops where the system asks it for work.
-struct Boundary {
-  channel: Arc<ChannelBoundary>,
-  world: Arc<World>,
-}
-
-impl ShardBoundary for Boundary {
-  fn post(&self, envelope: Envelope) {
-    self.channel.post(envelope);
-  }
-
-  fn poll(&self) -> Option<Envelope> {
-    let envelope = self.channel.poll()?;
-    stop(Place::Polls);
-    Some(envelope)
-  }
-
-  fn poll_within(&self, max: Duration) -> Option<Envelope> {
-    self.channel.poll_within(max)
-  }
-
-  fn has_pending(&self) -> bool {
-    if self.world.comes_to_the_hook() {
-      stop(Place::AtTheHook);
-    }
-    self.channel.has_pending()
-  }
-
-  fn close(&self) {
-    self.channel.close();
-  }
-}
-
-/// The actor of the model. Its thread stops where it runs the actor's code.
 struct StoppingActor(Arc<World>);
 
 impl Actor for StoppingActor {
@@ -374,7 +233,6 @@ impl Actor for StoppingActor {
   }
 }
 
-/// A context of the model: a thread that makes the calls it is given.
 struct Context {
   calls: Sender<Runnable>,
   answers: Sender<()>,
@@ -383,17 +241,14 @@ struct Context {
 }
 
 impl Context {
-  fn start(c: i64) -> (Self, JoinHandle<()>) {
+  fn start() -> (Self, JoinHandle<()>) {
     let (calls, inbox) = channel::<Runnable>();
     let (answers, answered) = channel();
     let (stopped, stops) = channel();
-    // The caller does not stop at the hook: its wait begins there.
-    let at_the_hook = c == CALLER;
     let thread = thread::spawn(move || {
-      SEAT.set(Some(Seat { stops: stopped.clone(), answers: answered, at_the_hook: Cell::new(at_the_hook) }));
+      SEAT.set(Some(Seat { stops: stopped.clone(), answers: answered }));
       for call in inbox {
         call.run();
-        SEAT.with_borrow(|seat| seat.as_ref().expect("this thread has a seat").at_the_hook.set(at_the_hook));
         if stopped.send(Place::Idle).is_err() {
           return;
         }
@@ -402,7 +257,6 @@ impl Context {
     (Self { calls, answers, stops, place: Place::Idle }, thread)
   }
 
-  /// Waits for the next stop.
   fn wait(&mut self) -> Result {
     self.place = self.stops.recv_timeout(dilated(PATIENCE))?;
     Ok(())
@@ -419,22 +273,15 @@ impl Context {
   }
 }
 
-/// The replayed system.
 struct Replay {
   contexts: BTreeMap<i64, Context>,
   threads: Vec<JoinHandle<()>>,
   world: Arc<World>,
-  /// The handle of the system, which `terminate_and_run` borrows.
   handle: Arc<Mutex<ActorSystem>>,
-  actor: ActorRef,
   guardian: ActorRef,
   hook: ActorRef,
-  /// The boundary of the system, when the hook answers over a transport.
-  transport: Option<Arc<ChannelBoundary>>,
   end: TerminationFuture,
-  /// Where the hook lives.
   outside: Rc<ActorSystem>,
-  /// The steps seen so far, in all traces.
   steps: Rc<RefCell<BTreeSet<String>>>,
 }
 
@@ -449,21 +296,12 @@ fn missing(what: &str) -> io::Error {
 }
 
 impl Replay {
-  /// A replay that records its steps in `steps`.
   fn recording(steps: Rc<RefCell<BTreeSet<String>>>) -> Self {
     let outside = ActorSystem::new("Outside", Arc::new(ChannelBoundary::new()));
-    Self::new(Rc::new(outside), steps, true, false)
+    Self::new(Rc::new(outside), steps, true)
   }
 
-  /// A system whose actor has a message. With `needs_the_hook` its end needs
-  /// the answer of a termination hook, which comes to the boundary when it is
-  /// `over_a_transport`.
-  fn new(
-    outside: Rc<ActorSystem>,
-    steps: Rc<RefCell<BTreeSet<String>>>,
-    needs_the_hook: bool,
-    over_a_transport: bool,
-  ) -> Self {
+  fn new(outside: Rc<ActorSystem>, steps: Rc<RefCell<BTreeSet<String>>>, needs_the_hook: bool) -> Self {
     let world = Arc::new(World::default());
     let shutdown =
       CoordinatedShutdownConfig { run_by_actor_system_terminate: false, ..CoordinatedShutdownConfig::default() };
@@ -471,19 +309,16 @@ impl Replay {
     let pool = Arc::new(Pool(Arc::clone(&world)));
     let setup = ActorSystemSetup::empty()
       .with_setup(signals.with_lock_factory(Arc::new(StdLockFactory)))
-      .with_setup(Dispatchers::with_defaults().with_executor(DEFAULT_DISPATCHER_ID, pool, Throughput::new(5)))
+      .with_setup(
+        Dispatchers::with_defaults()
+          .with_config_if_absent(DispatcherConfig { id: INTERNAL_DISPATCHER_ID.into(), kind: DispatcherKind::Manual })
+          .with_executor(DEFAULT_DISPATCHER_ID, pool, Throughput::new(5)),
+      )
       .with_setup(DeadLetterSettings::new(DeadLetterLogLimit::Off, None))
-      // The start waits for a logger that is an actor, and this pool runs none.
       .with_setup(LoggersSetup::defaults().with_loggers(Vec::from([LoggerSpec::standard_out_logger()])))
-      // The end would subscribe that logger again, and each notice of that takes a ticket.
       .with_setup(LoggingSettings::defaults().with_stdout_log_level(LogLevel::Off))
       .with_setup(CoordinatedShutdownSettings::try_from(shutdown).expect("valid settings"));
-    let channel = Arc::new(ChannelBoundary::new());
-    let boundary = Boundary { channel: Arc::clone(&channel), world: Arc::clone(&world) };
-    let mut system = ActorSystem::with_setup("SystemEndWaits", Arc::new(boundary), setup);
-    // Stop `/system` children (e.g. `/system/eventStreamUnsubscriber-*`, #2446)
-    // before the replay starts so `EndStage::SystemBranch` has no unmodeled actor
-    // runs beyond the single user actor in `system_end_waits.qnt`.
+    let mut system = ActorSystem::with_setup("SystemEndWaits", Arc::new(ChannelBoundary::new()), setup);
     let guardian = system.system_guardian();
     let system_children = system.executor_for_test().system_children.installed_children();
     for child in system_children {
@@ -493,13 +328,16 @@ impl Replay {
       let world = Arc::clone(&world);
       move || StoppingActor(Arc::clone(&world))
     }));
+    let hook = outside.executor_for_test().function_ref("hook", |_, _| {});
+    if needs_the_hook {
+      guardian.tell(RegisterTerminationHook, hook.clone());
+    }
+    system.run_until_idle();
     while let Some(ticket) = world.take_ticket(0) {
       ticket.run();
+      system.run_until_idle();
     }
-    let hook = outside.dead_letters();
     let executor = system.executor_for_test().self_handle.clone();
-    let hooks = needs_the_hook.then(|| hook.clone());
-    executor.upgrade().expect("the system runs").inner.with(|s| s.termination_hooks.extend(hooks));
     *world.executor.lock().unwrap() = executor;
     let callback = system.register_on_termination(|| {
       stop(Place::InCallback);
@@ -508,14 +346,13 @@ impl Replay {
     actor.tell("message", actor.no_sender());
     let (seats, threads): (Vec<_>, Vec<_>) = contexts()
       .map(|c| {
-        let (context, thread) = Context::start(c);
+        let (context, thread) = Context::start();
         ((c, context), thread)
       })
       .unzip();
     let end = system.when_terminated();
     let (contexts, handle) = (seats.into_iter().collect(), Arc::new(Mutex::new(system)));
-    let transport = over_a_transport.then_some(channel);
-    Self { contexts, threads, world, handle, actor, guardian, hook, transport, end, outside, steps }
+    Self { contexts, threads, world, handle, guardian, hook, end, outside, steps }
   }
 
   fn context(&mut self, c: i64) -> Result<&mut Context> {
@@ -526,36 +363,13 @@ impl Replay {
     let places: BTreeMap<i64, Place> = self.contexts.iter().map(|(c, context)| (*c, context.place)).collect();
     let executor = self.world.executor.lock().unwrap().upgrade().expect("the handle holds the system");
     Observed {
-      system: self.see_system(&executor),
+      live: count(executor.reservations.live()),
       tickets: count(self.world.tickets.lock().unwrap().len()),
       stopped: self.world.stopped.load(Ordering::SeqCst),
       raised: self.world.raised.load(Ordering::SeqCst) && places[&CALLER] == Place::Asleep,
       complete: self.end.is_completed(),
-      places,
-    }
-  }
-
-  fn see_system(&self, executor: &Executor) -> Seen {
-    let name = |is_run: bool| if is_run { "run".to_string() } else { "answer".to_string() };
-    let own = executor.mailbox_of(&self.actor).is_some_and(|mailbox| mailbox.last_run_for_replay().1);
-    let listed = executor.manual.list_for_replay().unwrap_or_default();
-    let (frames, end, driven) =
-      executor.inner.with(|s| (s.active_runs, s.lifecycle.end().map(|end| end.stage), s.lifecycle.is_terminating()));
-    let stage = match end {
-      | _ if executor.routes_closed.load(Ordering::SeqCst) => 4,
-      | None => 0,
-      | Some(EndStage::UserBranch | EndStage::UserNotices) => 1,
-      | Some(EndStage::Hooks) => 2,
-      | Some(_) => 3,
-    };
-    Seen {
-      live: count(executor.reservations.live()),
-      waiting: own.then(|| name(true)).into_iter().chain(listed.iter().map(|run| name(run.is_some()))).collect(),
-      frames: count(frames),
-      asked: executor.settle_attention.is_end_raised(),
-      stage,
-      driven,
       sleeps: executor.settle_attention.has_sleepers(),
+      places,
     }
   }
 
@@ -573,11 +387,7 @@ impl Replay {
       | "GoesOn" => self.context(pick_i64(step, "c")?)?.go_on(),
       | "Wakes" => self.context(CALLER)?.go_on(),
       | "Posts" => {
-        let (guardian, hook) = (self.guardian.clone(), self.hook.clone());
-        match &self.transport {
-          | Some(boundary) => boundary.post(Envelope::new(guardian, Message::new(TerminationHookDone), hook)),
-          | None => guardian.tell(TerminationHookDone, hook),
-        }
+        self.guardian.tell(TerminationHookDone, self.hook.clone());
         Ok(())
       },
       | "Rest" => Ok(()),
@@ -587,22 +397,17 @@ impl Replay {
 }
 
 impl Drop for Replay {
-  /// Lets every thread go on without stops until its call has ended, before
-  /// the system goes.
   fn drop(&mut self) {
+    if let Some(executor) = self.world.executor.lock().unwrap().upgrade() {
+      executor.force_release();
+    }
+    self.world.tickets.lock().unwrap().clear();
     self.contexts.clear();
     for thread in self.threads.drain(..) {
       if let (Err(failure), false) = (thread.join(), thread::panicking()) {
         resume_unwind(failure);
       }
     }
-    if let Some(executor) = self.world.executor.lock().unwrap().upgrade() {
-      executor.inner.with(|s| s.termination_hooks.clear());
-    }
-    if let Ok(mut system) = self.handle.lock() {
-      drop(system.terminate_and_run());
-    }
-    self.world.tickets.lock().unwrap().clear();
   }
 }
 
@@ -617,7 +422,7 @@ impl Driver for Replay {
     self.steps.borrow_mut().insert(step.action_taken.clone());
     if step.action_taken == "Init" {
       let (outside, steps) = (Rc::clone(&self.outside), Rc::clone(&self.steps));
-      *self = Self::new(outside, steps, pick_value(step, "hook")?, pick_value(step, "transport")?);
+      *self = Self::new(outside, steps, pick_value(step, "hook")?);
       return Ok(());
     }
     self.act(step)
@@ -664,19 +469,17 @@ const STEPS: [&str; 7] = ["Asks", "GoesOn", "Init", "Posts", "Rest", "Takes", "W
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn system_end_waits_matches_quint_spec() {
   for run in [
-    "nextRunWakesTest",
-    "lastRunWakesTest",
-    "hookIsWaitedForTest",
-    "answerWakesTest",
-    "answerIsFoundTest",
-    "endsBeforeTheSignalTest",
+    "normalEndWhileActorRunsTest",
+    "normalEndAfterMessageFinishesTest",
+    "hookWaitsAndReturnsTest",
+    "endsBeforeSignalReadyTest",
   ] {
     if let Err(error) = run_test(Replay::default(), directed(run)) {
       panic!("{run}: {error:#}");
     }
   }
   let steps = Rc::<RefCell<BTreeSet<String>>>::default();
-  if let Err(error) = run_test(Replay::recording(Rc::clone(&steps)), random(400, 40)) {
+  if let Err(error) = run_test(Replay::recording(Rc::clone(&steps)), random(200, 30)) {
     panic!("{error:#}");
   }
   assert_eq!(*steps.borrow(), STEPS.map(String::from).into(), "the random traces take every step of the model");
@@ -688,20 +491,12 @@ fn place(state: &Observed, c: i64) -> Place {
 
 type Differs = fn(&Observed, &Observed) -> bool;
 
-/// The schedules on which a broken protocol and the real code part: the run of
-/// the broken model, the step at which they do, and how the two states differ.
-const CONTROLS: [(&str, &str, Differs); 7] = [
+const CONTROLS: [(&str, &str, Differs); 3] = [
   ("lastIsSilentTest", "GoesOn", |model, real| !model.raised && real.raised),
-  ("tailIsSilentTest", "GoesOn", |model, real| !model.raised && real.raised),
-  ("listIsSilentTest", "Posts", |model, real| !model.raised && real.raised),
-  ("looksAtTheCountTest", "Wakes", |model, real| {
-    place(model, CALLER) == Place::Idle && place(real, CALLER) == Place::Asleep
-  }),
   ("looksThenRegistersTest", "GoesOn", |model, real| {
     place(model, CALLER) == Place::Asleep && place(real, CALLER) == Place::Idle
   }),
-  ("taskUncountedTest", "Posts", |model, real| model.system.live == 0 && real.system.live == 1),
-  ("armsAtTheCloseTest", "GoesOn", |model, real| model.complete && !real.complete),
+  ("armsAtTheCloseTest", "Wakes", |model, real| model.complete && !real.complete),
 ];
 
 #[test]

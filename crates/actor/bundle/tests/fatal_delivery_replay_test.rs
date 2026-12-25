@@ -244,6 +244,9 @@ fn replay(steps: Vec<Step>, exit_on: bool, expected_inputs: &[&str]) -> Result<(
       | "fatal" => {
         worker.tell("fatal", system.dead_letters());
         failure_returned = panic::catch_unwind(AssertUnwindSafe(|| system.run_until_idle())).is_err();
+        if !exit_on {
+          system.run_until_idle();
+        }
       },
       | other => panic!("unknown fatal delivery input {other}"),
     }
@@ -339,6 +342,7 @@ fn returned_fatal<R>(drive: impl FnOnce() -> R) -> bool {
 struct NestedDriver {
   worker: ActorRef,
   target: WeakActorSystem,
+  drive_nested: bool,
   boundary: Arc<ExitRecordingBoundary>,
   future: TerminationFuture,
   caught: Arc<Mutex<Observation>>,
@@ -348,6 +352,9 @@ impl Actor for NestedDriver {
   fn receive(&mut self, context: &mut ActorContext<'_>, _message: Message) -> Result<(), ActorError> {
     self.worker.tell("fatal", context.self_ref());
     let panic_returned = returned_fatal(|| self.target.run_one());
+    if self.drive_nested {
+      self.target.run_until_idle();
+    }
     *self.caught.lock().unwrap() = Observation {
       panic_returned,
       nested_exits: self.boundary.exits.lock().unwrap().len().try_into().unwrap(),
@@ -441,7 +448,9 @@ fn drive_during_shutdown(
       system.actor_of(worker_props(boundary));
       system.run_until_idle();
       worker.tell("fatal", system.dead_letters());
-      returned_fatal(|| system.terminate_and_run())
+      let returned = returned_fatal(|| system.terminate_and_run());
+      system.run_until_idle();
+      returned
     },
     | ShutdownDrive::Reserved => {
       let sender = system.dead_letters();
@@ -449,9 +458,15 @@ fn drive_during_shutdown(
       system.run_until_idle();
       let user = system.dead_letters().path().parent().with_child("user");
       system.actor_selection(&user).tell(PoisonPill, system.dead_letters());
-      returned_fatal(|| system.run_until_idle())
+      let returned = returned_fatal(|| system.run_until_idle());
+      system.run_until_idle();
+      returned
     },
-    | ShutdownDrive::WaitingForHook => drive_with_hook_wait(system, &worker),
+    | ShutdownDrive::WaitingForHook => {
+      let returned = drive_with_hook_wait(system, &worker);
+      system.run_until_idle();
+      returned
+    },
   };
   Observation { panic_returned, ..Observation::default() }
 }
@@ -462,6 +477,7 @@ fn drive_context(system: &mut ActorSystem, boundary: &Arc<ExitRecordingBoundary>
       let driver = NestedDriver {
         worker: system.actor_of(worker_props(boundary)),
         target: system.downgrade(),
+        drive_nested: matches!(drive, Drive::OtherSystem),
         boundary: Arc::clone(boundary),
         future: system.when_terminated(),
         caught: Arc::new(Mutex::new(Observation::default())),

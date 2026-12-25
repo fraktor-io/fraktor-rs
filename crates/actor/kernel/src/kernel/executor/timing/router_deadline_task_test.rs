@@ -32,6 +32,7 @@ use fraktor_actor_port::{
   DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable, WakeSignal, WakeSignalFactory,
 };
 
+use crate::kernel::actor::actor_system::coordinated_shutdown::CoordinatedShutdownSettings;
 use crate::kernel::actor::actor_system::ActorSystem;
 use crate::kernel::actor::logging::{LoggerSpec, LoggersSetup};
 use crate::kernel::actor::setup::ActorSystemSetup;
@@ -111,6 +112,7 @@ fn a_deadline_set_before_the_scheduler_has_a_thread_comes_once_it_runs() {
   let setup = ActorSystemSetup::empty()
     .with_setup(DispatcherPrerequisites::new(Arc::new(Signals)))
     .with_setup(dispatchers)
+    .with_setup(CoordinatedShutdownSettings::defaults().with_close_actor_system_timeout(Duration::from_millis(1)))
     .with_setup(LoggersSetup::defaults().with_loggers([LoggerSpec::standard_out_logger()].into()));
   // The boundary names no threads, so the start leaves the scheduler alone.
   let system = ActorSystem::with_setup("RouterDeadlineStart", Arc::clone(&boundary) as Arc<dyn ShardBoundary>, setup);

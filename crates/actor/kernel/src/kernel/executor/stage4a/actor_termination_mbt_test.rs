@@ -75,8 +75,8 @@ use alloc::{
 
 use serde::Deserialize;
 
+use super::resuming_supervisor_deciding_with;
 use super::run_popped_task;
-use super::system_guardian_deciding_with;
 use crate::kernel::{
   actor::actor_path::ActorPath,
   actor::actor_ref::ActorRef,
@@ -826,7 +826,7 @@ impl World {
       },
       | "rootIsAFunctionRef" => {
         let decides = strategy(&self.shared, ROOT);
-        self.root = Some(system_guardian_deciding_with(self.system.executor_for_test(), decides));
+        self.root = Some(resuming_supervisor_deciding_with(self.system.executor_for_test(), decides));
       },
       | "sysStep" | "runSys" | "runSysWith" | "runSysPostStopFail" | "runChildTermWithRespawn" | "receive" => {
         if self.pace != Pace::Idle {

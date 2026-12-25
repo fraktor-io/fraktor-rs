@@ -565,23 +565,16 @@ impl SharedTables {
 
   /// Runs the run `named` if it still waits in its mailbox, and else the first
   /// runnable task of the executor `slot` of the pools in the list, on a
-  /// thread of that executor (#256), in the one run frame of the ticket (#94).
-  ///
-  /// The frame comes before the run is taken (#105). A system that has closed
-  /// lets no frame in, and no run waits in a mailbox then, because the close
-  /// has moved them into the list.
+  /// thread of that executor (#256).
   pub(super) fn run_ticket(&self, slot: usize, named: Option<RunRef<ActorCell>>) {
-    let Some(in_run) = super::executor_value::InRunGuard::try_enter(self) else {
+    if self.is_terminated() {
       return;
-    };
+    }
     self.fire_due_timers();
     let claimed = named.and_then(|run| run.claim().ok()).map(|run| (run.into(), None));
     match claimed.or_else(|| ManualExecutor::pop_for(&self.manual, slot)) {
-      | Some(task) => self.run_ticket_task(in_run, task),
-      | None => {
-        self.manual.park_ticket(slot);
-        in_run.finish();
-      },
+      | Some(task) => self.run_ticket_task(task),
+      | None => self.manual.park_ticket(slot),
     }
   }
 
@@ -989,6 +982,7 @@ impl SharedTables {
       | place => mailbox.with_pool_slot(place.map(|(slot, _, _)| slot)),
     };
     let mailbox = self.finish_mailbox(mailbox, deferred, is_logger_queue, has_bounded_deque);
+    mailbox.enter_table();
     Ok((CellSetup { capacities, wrong_queue: None }, mailbox))
   }
 

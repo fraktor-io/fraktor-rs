@@ -89,7 +89,9 @@ impl<'a> EndWait<'a> {
   /// the system closed after a root-guardian failure), and `false` if `limit`
   /// elapsed first (or the host has no wait clock).
   pub(super) fn wait_for_pooled_drop(mut self, limit: Duration) -> bool {
-    if self.system.executor.end_is_over() {
+    let done = || self.system.executor.end_is_over() && self.system.executor.reservations().live() == 0;
+    while Executor::lend(&self.system.executor, |executor| executor.run_one_manual_ready()) {}
+    if done() {
       return true;
     }
     let Some(start) = execution_host().wait_time() else {
@@ -101,7 +103,11 @@ impl<'a> EndWait<'a> {
       if let Some(signal) = &self.signal {
         self.system.executor.reservations().register(signal);
       }
-      if self.system.executor.end_is_over() {
+      if Executor::lend(&self.system.executor, |executor| executor.run_one_manual_ready()) {
+        while Executor::lend(&self.system.executor, |executor| executor.run_one_manual_ready()) {}
+        continue;
+      }
+      if done() {
         return true;
       }
       let remaining = match (deadline, execution_host().wait_time()) {
@@ -131,14 +137,15 @@ impl<'a> EndWait<'a> {
   /// (`when_terminated` completed or the system closed after a root-guardian
   /// failure).
   pub(super) fn run_bounded(mut self, limit: Duration) -> bool {
+    let done = || self.system.executor.end_is_over() && self.system.executor.reservations().live() == 0;
     let deadline = execution_host().wait_time().and_then(|now| now.checked_add(limit));
     self.drive();
     loop {
-      if self.system.executor.end_is_over() {
+      if done() {
         return true;
       }
       match self.look() {
-        | PoolDrainDecision::Idle => return self.system.executor.end_is_over(),
+        | PoolDrainDecision::Idle => return done(),
         | PoolDrainDecision::DrainQueued | PoolDrainDecision::Redrive => {
           if let (Some(deadline), Some(now)) = (deadline, execution_host().wait_time()) {
             if deadline.checked_sub(now).is_none_or(|rem| rem.is_zero()) {
@@ -171,10 +178,9 @@ impl<'a> EndWait<'a> {
 
   fn drive(&mut self) {
     let executor = &self.system.executor;
-    executor.take_left_settle();
     executor.drain_internal_tasks();
     self.epoch = executor.pool_drain_epoch();
-    Executor::lend_for_end_drive(executor, |executor| executor.run_end_until_idle());
+    Executor::lend(executor, |executor| executor.run_end_until_idle());
   }
 
   /// Decides what to do next. When that is to sleep, the signal is registered

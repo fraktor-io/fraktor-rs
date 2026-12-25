@@ -31,11 +31,11 @@ use serde::Deserialize;
 
 use super::pooled_ticket_test::{executor_under, HeldPool};
 use super::{
-  ActorRef, Arc, AtomicUsize, ChannelBoundary, EventSink, Executor, Failure, FailureKind, LockFactory, Mutex, Ordering,
-  Props, RestartCause, SystemMessage,
+  ActorRef, Arc, AtomicUsize, ChannelBoundary, EventSink, Executor, Failure, FailureKind, Kill, LockFactory, Mutex,
+  Ordering, Props, RestartCause, SystemMessage,
 };
 use crate::kernel::actor::logging::LogEvent;
-use crate::kernel::dispatch::{Dispatchers, Throughput, DEFAULT_DISPATCHER_ID};
+use crate::kernel::dispatch::{Dispatchers, Throughput, DEFAULT_DISPATCHER_ID, INTERNAL_DISPATCHER_ID};
 use crate::kernel::tests::{
   assert_rejects_mutants, assert_rejects_mutants_at, at_every_place, pick_bool, pick_value, run_mbt, step_by_step,
   SectionLocks, TraceMutant,
@@ -151,6 +151,7 @@ impl Scene {
     let (pool, actor_pool) = (HeldPool::default(), HeldPool::default());
     let dispatchers = Dispatchers::with_defaults()
       .with_executor(DEFAULT_DISPATCHER_ID, Arc::new(pool.clone()), Throughput::new(5))
+      .with_executor(INTERNAL_DISPATCHER_ID, Arc::new(pool.clone()), Throughput::new(5))
       .with_executor("actor", Arc::new(actor_pool.clone()), Throughput::new(5));
     let locks: Arc<dyn LockFactory> = Arc::new(SectionLocks::default());
     let system = executor_under(None, "Home", &Arc::new(ChannelBoundary::new()), dispatchers, locks);
@@ -180,7 +181,9 @@ impl Scene {
   /// `/` fails, as a `Kill` makes it.
   fn fail_root(&self) -> impl FnOnce() + Send + 'static {
     let system = Arc::clone(&self.system);
-    move || Executor::lend(&system, |system| system.guardian_failed(&system.root_guardian, "Failure", None, None))
+    move || {
+      system.root_guardian.tell(Kill, system.dead_letters.as_ref().clone());
+    }
   }
 
   /// The last handle of the system is dropped.
@@ -204,10 +207,9 @@ impl Scene {
     }
   }
 
-  /// A panic that has left the system closes it.
+  /// A forced release closes the system from outside.
   fn close_by_force(&self) {
-    self.system.mark_fatal();
-    Executor::lend(&self.system, |_| ());
+    self.system.force_release();
     self.run_all();
   }
 

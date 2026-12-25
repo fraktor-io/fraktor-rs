@@ -839,7 +839,7 @@ fn a_non_empty_dead_letter_selection_wraps_a_dead_letter_payload_in_an_outer_dea
 
 #[test]
 fn parent_of_a_stopped_child_does_not_return_a_later_parent_incarnation_with_an_earlier_id() {
-  use crate::kernel::executor::children::ChildrenHub;
+  use crate::kernel::executor::function_ref::FunctionRefState;
   use crate::kernel::sync::SpinLockFactory;
 
   let system = ActorSystem::new("ParentInterleave", Arc::new(ChannelBoundary::new()));
@@ -850,20 +850,20 @@ fn parent_of_a_stopped_child_does_not_return_a_later_parent_incarnation_with_an_
     Arc::from(Box::new(NoOpBoundary) as Box<dyn executor::ShardBoundary>);
   let route: SystemRoute = Arc::new(|_, _| {});
 
-  let p1_hub = Arc::new(ChildrenHub::new(&SpinLockFactory));
+  let p1_state = Arc::new(FunctionRefState::new(&SpinLockFactory));
   let p1 = ActorRef::new(100, 1, p_path.clone(), Arc::clone(&boundary))
     .with_system_route(Arc::clone(&route))
-    .with_children_hub(Arc::clone(&p1_hub));
+    .with_function_ref_state(Arc::clone(&p1_state));
 
   // p2 draws its identifier (101) on another thread before p1 creates c (102).
-  let p2_hub = Arc::new(ChildrenHub::new(&SpinLockFactory));
+  let p2_state = Arc::new(FunctionRefState::new(&SpinLockFactory));
   let _p2 = ActorRef::new(101, 2, p_path, Arc::clone(&boundary))
     .with_system_route(Arc::clone(&route))
-    .with_children_hub(p2_hub);
+    .with_function_ref_state(p2_state);
   let c = ActorRef::new(102, 3, c_path, boundary).with_system_route(route).with_parent(&p1);
   assert_eq!(c.parent_if_live(), Some(p1), "c names p1 while p1 is registered");
 
-  p1_hub.clear_on_terminate_for_test();
+  let _ = p1_state.take_on_stop();
   assert_eq!(c.parent_if_live(), None, "stopped child c resolved .. to the later incarnation p2");
 }
 

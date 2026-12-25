@@ -1,0 +1,20 @@
+category: Temporary
+topic: A count of the live work of a system, read by Drop and terminate_and_run
+pekko_source: >-
+  actor/src/main/scala/org/apache/pekko/actor/ActorRefProvider.scala:322-381,455-494,
+  actor/src/main/scala/org/apache/pekko/dispatch/AbstractDispatcher.scala:208-218,262,279-295,
+  actor/src/main/scala/org/apache/pekko/dispatch/Dispatcher.scala:146-171,
+  actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:216-238
+current_behavior: >-
+  In Pekko, nobody counts the runs of the mailboxes, and the garbage collector frees what a run used.
+  In fraktor, termination now follows from the stop of the guardian actors and completes whenTerminated
+  immediately after the termination callbacks, without waiting for the count (#2446). However, each
+  system still maintains one shared live-work count (ReservationTracker) because two callers that Pekko
+  does not have — ActorSystem::drop and terminate_and_run — wait until no live run remains so that actor
+  values are released before returning. Every mailbox run holds a reservation from just before its
+  scheduled bit is raised until it is dropped. No user can observe the count itself.
+issue: '#2480'
+resolution_plan: >-
+  Remove the live-work reservation count once #2480 hands mailboxes directly to executors and defines
+  drop/shutdown waiting without per-run reservation tracking.
+status: open

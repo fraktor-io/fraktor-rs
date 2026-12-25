@@ -401,17 +401,6 @@ impl Message {
     inner.ok_or(message)
   }
 
-  /// Returns whether `other` is a handle on the very payload this one holds,
-  /// rather than on an equal one.
-  pub(crate) fn is_same_instance(&self, other: &Message) -> bool {
-    Arc::ptr_eq(&self.payload, &other.payload)
-  }
-
-  /// Returns whether another handle shares the payload.
-  pub(crate) fn is_shared(&self) -> bool {
-    Arc::strong_count(&self.payload) > 1
-  }
-
   /// Returns the type of the payload it carries.
   ///
   /// A publisher that receives a `Message` needs this to route the message by

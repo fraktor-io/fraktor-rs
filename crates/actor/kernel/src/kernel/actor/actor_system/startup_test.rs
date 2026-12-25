@@ -365,6 +365,8 @@ fn the_scheduler_thread_starts_before_a_pinned_user_guardian_factory_runs() {
     ["thread:pinned-order-scheduler-1", "pinned:pinned-order-pinned-guardian"],
     "the scheduler thread must start before guardian mailbox creation runs"
   );
+  // `RecordingPinnedFactory` is a recording stub that never executes tasks.
+  system.executor_for_test().force_release();
   drop(system);
   for handle in handles.lock().unwrap().drain(..) {
     handle.join().expect("scheduler thread exits cleanly");

@@ -166,7 +166,7 @@ fn watch_probe(unwatch: bool) {
   assert!(!before_control.iter().any(|entry| entry == "ordinary Terminated(C) reached /user"));
   if let Some(ping) = barrier_ping {
     assert_eq!(count(&ping), 1);
-    assert_eq!(count("ordinary Terminated(C) reached /user"), 1);
+    assert_eq!(count("ordinary Terminated(C) reached /user"), 0);
     assert!(!sys.is_terminated(), "the copied notice must not stop /user");
     sys.stop(&observer);
     sys.terminate();

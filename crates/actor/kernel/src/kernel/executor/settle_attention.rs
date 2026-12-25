@@ -16,33 +16,8 @@
 
 use portable_atomic::{fence, AtomicBool, Ordering};
 
-/// Whether a settle at the end of a run can find anything to do, readable
-/// without the executor's lock.
-///
-/// A settle acts only once the system's end or its fatal shutdown has been
-/// asked for, or while the termination callbacks are driven (a settle turned
-/// away then is owed to their drive). Both are raised inside the executor's
-/// lock, in the same section as the change they announce. A run that reads
-/// both lowered after its own section of that lock decides as the locked
-/// settle would have decided right after that section: nothing to do. Pekko's
-/// `Mailbox.run` ends a run without touching the system's tables either
-/// (`Mailbox.scala:262-272`); the end moves on only once it is asked for
-/// (`ActorSystem.scala:1120-1148`).
-///
-/// What else a ticket of the pool owes when it ends reads the attention for
-/// the same reason (#94): the hand-over of the boundary's envelopes to the
-/// pool, and the take of what the close of the system left for the call that
-/// drove it. The close raises the attention itself.
-///
-/// A sender asks for the end through [`is_end_raised`](Self::is_end_raised)
-/// (#105). It takes no lock, so that read and the raise are `SeqCst`, as
-/// every access to the run it left in the mailbox is.
-///
-/// One more flag stands here because the end of every call into the system
-/// reads it, and this memory changes only a few times in the life of a
-/// system, unlike the count of the live work beside which it is used: whether
-/// a caller sleeps until the end has moved on
-/// ([`has_sleepers`](Self::has_sleepers)).
+/// Whether a caller sleeps until the end of the system has moved on, readable
+/// without taking a lock.
 ///
 /// The caller raises its flag and then looks for what it waits for, and a
 /// context makes its change and then reads the flag. One of them has to see
@@ -53,44 +28,26 @@ use portable_atomic::{fence, AtomicBool, Ordering};
 /// makes its change with a `SeqCst` access, or puts a fence behind it
 /// ([`has_sleepers_after_a_post`](Self::has_sleepers_after_a_post)).
 pub(crate) struct SettleAttention {
-  end: AtomicBool,
-  callbacks: AtomicBool,
   sleepers: AtomicBool,
+  end: AtomicBool,
 }
 
 impl SettleAttention {
-  /// A running system: no end is asked for and no callback is driven.
+  /// A running system with no waiting end callers and no termination begun.
   pub(crate) const fn new() -> Self {
-    Self { end: AtomicBool::new(false), callbacks: AtomicBool::new(false), sleepers: AtomicBool::new(false) }
+    Self { sleepers: AtomicBool::new(false), end: AtomicBool::new(false) }
   }
 
-  /// Records that the end or the fatal shutdown of the system has been asked
-  /// for, or that the system closes. It is never lowered: the system goes on
-  /// to terminate.
+  /// Records that system termination has begun (`begin_termination` /
+  /// `finalTerminate`) with `SeqCst` ordering so concurrent child creation and
+  /// waiters observe it consistently.
   pub(crate) fn raise_end(&self) {
     self.end.store(true, Ordering::SeqCst);
   }
 
-  /// Returns whether the end or the fatal shutdown of the system has been
-  /// asked for, in the one order of all `SeqCst` accesses. The thread that
-  /// has just left a run in its mailbox asks this: when it reads `false`, the
-  /// end finds the run.
+  /// Returns whether system termination has begun (`SeqCst`).
   pub(crate) fn is_end_raised(&self) -> bool {
     self.end.load(Ordering::SeqCst)
-  }
-
-  /// Records whether the termination callbacks are being driven.
-  pub(super) fn set_callbacks(&self, driving: bool) {
-    self.callbacks.store(driving, Ordering::Release);
-  }
-
-  /// Returns whether a settle can find anything to do.
-  ///
-  /// A run asks this after it has given back its place in the count of live
-  /// work. When it reads that no end is asked for, the end finds the lower count
-  /// (`ReservationTracker::release`).
-  pub(crate) fn needs_settle(&self) -> bool {
-    self.is_end_raised() || self.callbacks.load(Ordering::Acquire)
   }
 
   /// Records whether a caller sleeps until the end of the system has moved

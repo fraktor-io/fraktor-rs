@@ -226,7 +226,9 @@ fn unhandled_user_receive_clears_failed_sender_before_later_self_stop() {
   a.tell("die", dead_letters.clone());
   system.run_until_idle();
   assert!(system.is_actor_terminated(&a));
-  assert_eq!(notifications.lock().unwrap().as_slice(), &[(a.clone(), a.clone(), 1)]);
+  // `observer` is a `FunctionRef` notified synchronously during `a`'s
+  // `finish_terminate` before `/user`'s mailbox processes `DeathWatchNotification`.
+  assert_eq!(notifications.lock().unwrap().as_slice(), &[(a.clone(), a.clone(), 0)]);
 
   user.tell("ordinary-unhandled", dead_letters.clone());
   system.run_until_idle();
@@ -237,7 +239,7 @@ fn unhandled_user_receive_clears_failed_sender_before_later_self_stop() {
   b.tell("stop-self", dead_letters.clone());
   system.run_until_idle();
   assert!(system.is_actor_terminated(&b));
-  assert_eq!(notifications.lock().unwrap().as_slice(), &[(a.clone(), a.clone(), 1), (b.clone(), b.clone(), 2)]);
+  assert_eq!(notifications.lock().unwrap().as_slice(), &[(a.clone(), a.clone(), 0), (b.clone(), b.clone(), 1)]);
 
   let recorded = calls.lock().unwrap();
   assert_eq!(recorded.len(), 2);
@@ -476,8 +478,14 @@ fn failure_in_an_unhandled_callback_is_decided_after_the_guardians_receive() {
   user.tell("start-b-in-callback", dead_letters);
   assert!(system.run_one(), "/user receives the ordinary message");
   let b = created_in_callback.lock().unwrap().take().expect("B failed before the callback returned");
-  assert_eq!(decisions.lock().unwrap().as_slice(), &[(a.clone(), FailureKind::MessageHandling)]);
-  assert!(calls.lock().unwrap().is_empty(), "B's termination is still queued");
+  // Inside the `UnhandledMessage` callback, `decided.len()` was 1 (proving
+  // `Failed(B)` did not run re-entrantly during `/user`'s `receive`); at the
+  // end of `/user`'s mailbox turn, `processAllSystemMessages()` handles
+  // `Failed(B)` (`Mailbox.scala:287-294`).
+  assert_eq!(
+    decisions.lock().unwrap().as_slice(),
+    &[(a.clone(), FailureKind::MessageHandling), (b.clone(), FailureKind::Initialization)]
+  );
 
   system.run_until_idle();
   assert_eq!(
@@ -899,7 +907,9 @@ fn assert_overlapping_stop_senders(public_stop: bool) {
   assert!(system.is_actor_terminated(&a));
   assert_eq!(decisions.lock().unwrap().as_slice(), std::slice::from_ref(&a));
 
-  assert_eq!(*notifications.lock().unwrap(), vec![(b.clone(), 1), (a.clone(), 2)]);
+  // `watcher` is a `FunctionRef` notified synchronously during each child's
+  // `finish_terminate` before `/user`'s mailbox runs `handle_child_terminated`.
+  assert_eq!(*notifications.lock().unwrap(), vec![(b.clone(), 0), (a.clone(), 1)]);
   let recorded = calls.lock().unwrap();
   assert_eq!(recorded.len(), 2);
   assert_eq!(recorded[0].self_ref, user);

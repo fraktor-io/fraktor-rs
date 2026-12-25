@@ -1,9 +1,0 @@
-{
-  "spec": "crates/actor/kernel/specs/impl/fatal_stop_unwind_impl.qnt",
-  "main": "fatal_stop_unwind",
-  "invariant": "invariant",
-  "max_steps": 12,
-  "timeout_sec": 60,
-  "full_max_steps": 16,
-  "full_timeout_sec": 90
-}

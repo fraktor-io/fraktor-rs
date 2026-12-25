@@ -716,10 +716,13 @@ impl Drop for ActorSystem {
     let executor = Arc::clone(&self.executor);
     execution_host::settle_unwind(
       || {
-        self.terminate();
         self.executor.abandon();
-        if self.executor.try_hand_end_to_pool() {
+        self.terminate();
+        if self.executor.is_fully_pooled() && self.executor.uses_async_pool_for_drop() {
           if self.wait_for_pooled_drop(limit) {
+            if !self.executor.termination_completed() {
+              self.executor.force_release();
+            }
             self.executor.release_waiting_work();
           } else {
             let message = format!(
@@ -732,6 +735,9 @@ impl Drop for ActorSystem {
         } else {
           if !self.wait_for_bounded_drop(limit) {
             self.executor.clear_pending_internal_tasks();
+          }
+          if !self.executor.termination_completed() {
+            self.executor.force_release();
           }
           self.executor.release_waiting_work();
         }

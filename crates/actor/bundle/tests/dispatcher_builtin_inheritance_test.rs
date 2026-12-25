@@ -27,11 +27,15 @@ use std::time::Duration;
 use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_adaptor_std::{condvar::CondvarSignalFactory, thread_pool::ThreadPoolExecutorFactory};
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
+use fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::{
+  CoordinatedShutdownConfig, CoordinatedShutdownSettings,
+};
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
 use fraktor_actor_kernel::kernel::actor::deploy::{Deployer, DeploymentSection, DISPATCHER_SAME_AS_PARENT};
 use fraktor_actor_kernel::kernel::actor::dispatch_settings::DispatchSettings;
 use fraktor_actor_kernel::kernel::actor::error::ActorCreationError;
 use fraktor_actor_kernel::kernel::actor::error::ConfigurationException;
+use fraktor_actor_kernel::kernel::actor::logging::{LoggerSpec, LoggersSetup};
 use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 use fraktor_actor_kernel::kernel::actor::Actor;
@@ -343,7 +347,16 @@ fn blocking_io_mailbox_processes_one_message_per_run_while_internal_processes_fi
     internal_queue: Arc::clone(&internal_queue),
     blocking_queue: Arc::clone(&blocking_queue),
   });
-  let setup = ActorSystemSetup::empty().with_setup(DispatcherPrerequisites::new(Arc::new(CondvarSignalFactory)));
+  let setup = ActorSystemSetup::empty()
+    .with_setup(DispatcherPrerequisites::new(Arc::new(CondvarSignalFactory)))
+    .with_setup(LoggersSetup::defaults().with_loggers(vec![LoggerSpec::standard_out_logger()]))
+    .with_setup(
+      CoordinatedShutdownSettings::try_from(CoordinatedShutdownConfig {
+        run_by_actor_system_terminate: false,
+        ..Default::default()
+      })
+      .expect("valid shutdown settings"),
+    );
   let mut system = ActorSystem::with_setup("ThroughputCheck", boundary, setup);
 
   let blocking_count = Arc::new(Mutex::new(0_usize));
@@ -362,14 +375,33 @@ fn blocking_io_mailbox_processes_one_message_per_run_while_internal_processes_fi
     })
     .with_dispatcher(INTERNAL_DISPATCHER_ID),
   );
-  // Point both actors and drain their `Create` tasks.
-  system.run_until_idle();
-  while let Some(task) = blocking_queue.lock().unwrap().pop_front() {
-    task.run();
-  }
-  while let Some(task) = internal_queue.lock().unwrap().pop_front() {
-    task.run();
-  }
+  // Drain `/user` (on `internal-dispatcher`) and both actors' `Create` tasks.
+  let drain_all = |system: &mut ActorSystem| loop {
+    let mut ran = false;
+    while system.run_one() {
+      ran = true;
+    }
+    loop {
+      let next = internal_queue.lock().unwrap().pop_front();
+      let Some(task) = next else {
+        break;
+      };
+      task.run();
+      ran = true;
+    }
+    loop {
+      let next = blocking_queue.lock().unwrap().pop_front();
+      let Some(task) = next else {
+        break;
+      };
+      task.run();
+      ran = true;
+    }
+    if !ran {
+      break;
+    }
+  };
+  drain_all(&mut system);
 
   // Enqueue 6 messages to each actor, then run exactly ONE executor ticket
   // for each mailbox to observe the actual `RunLimits` throughput applied.
@@ -385,4 +417,8 @@ fn blocking_io_mailbox_processes_one_message_per_run_while_internal_processes_fi
   let internal_ticket = internal_queue.lock().unwrap().pop_front().expect("internal ticket scheduled");
   internal_ticket.run();
   assert_eq!(*internal_count.lock().unwrap(), 5, "internal-dispatcher must process 5 messages per run");
+
+  drop(system.terminate());
+  drain_all(&mut system);
+  assert!(system.is_terminated());
 }

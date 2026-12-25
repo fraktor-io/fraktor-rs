@@ -294,9 +294,10 @@ impl ActorSystem {
       setup,
       extensions,
     };
-    // LocalActorRefProvider.init starts the guardian before the default
-    // loggers (ActorRefProvider.scala:620-627).
-    Executor::lend(&system.executor, |executor| executor.start_user_guardian());
+    // LocalActorRefProvider.init starts `/`, `/user`, and `/system` and wires
+    // `/system` watching `/user` and `/` watching `/system` before the default
+    // loggers (`ActorRefProvider.scala:620-628`).
+    Executor::lend(&system.executor, |executor| executor.start_guardians());
     // A system whose typed use is fixed at creation prepares the extension on
     // every host here: the logging filter cannot reach the system, and the
     // configured loggers come later. Only a guardian that was given to the

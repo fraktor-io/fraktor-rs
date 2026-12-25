@@ -31,6 +31,7 @@ use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_adaptor_std::condvar::CondvarSignalFactory;
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
 use fraktor_actor_kernel::kernel::actor::actor_system::{termination::TerminationFuture, ActorSystem, WeakActorSystem};
+use fraktor_actor_kernel::kernel::actor::dispatch_settings::DispatchSettings;
 use fraktor_actor_kernel::kernel::actor::error::ActorCreationError;
 use fraktor_actor_kernel::kernel::actor::logging::{Debug, LogEvent};
 use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
@@ -41,7 +42,7 @@ use fraktor_actor_kernel::kernel::actor::system_guardian::TerminationHookDone;
 use fraktor_actor_kernel::kernel::actor::Actor;
 use fraktor_actor_kernel::kernel::actor::ActorContext;
 use fraktor_actor_kernel::kernel::actor::Props;
-use fraktor_actor_kernel::kernel::dispatch::DispatcherPrerequisites;
+use fraktor_actor_kernel::kernel::dispatch::{DispatcherPrerequisites, DEFAULT_DISPATCHER_ID, INTERNAL_DISPATCHER_ID};
 use fraktor_actor_kernel::kernel::event::{EventClass, EventStream};
 use fraktor_actor_kernel::kernel::message::Message;
 
@@ -185,7 +186,11 @@ fn another_thread_runs_concurrently_while_a_receive_drives_the_system() {
 /// for an unrelated actor's `receive` to return.
 #[test]
 fn another_thread_does_not_wait_for_an_unrelated_receive_on_a_system_with_prerequisites() {
-  let setup = ActorSystemSetup::empty().with_setup(DispatcherPrerequisites::new(Arc::new(CondvarSignalFactory)));
+  let mut dispatch_settings = DispatchSettings::new();
+  dispatch_settings.alias_dispatcher(INTERNAL_DISPATCHER_ID, DEFAULT_DISPATCHER_ID);
+  let setup = ActorSystemSetup::empty()
+    .with_setup(DispatcherPrerequisites::new(Arc::new(CondvarSignalFactory)))
+    .with_setup(dispatch_settings);
   let mut system = ActorSystem::with_setup("ReentryOtherThreadConcurrent", Arc::new(ChannelBoundary::new()), setup);
   let log: Log = Log::default();
   let outer_log = log.clone();
@@ -437,6 +442,9 @@ fn the_end_is_published_once_after_the_last_hook_unwinds_from_receive() {
   hook.tell("release", system.dead_letters());
   let unwound = catch_unwind(AssertUnwindSafe(|| system.run_until_idle())).err().map(panic_text);
   assert_eq!(unwound.as_deref(), Some("hook failed after answering"));
+  // Fatal unwind calls `terminate` and propagates the panic; driving the system
+  // completes the end once (ActorSystem.scala:875-924).
+  system.run_until_idle();
   assert!(future.is_completed());
   assert_eq!(*wakes.0.lock().unwrap(), 1);
   system.run_until_idle();
@@ -614,16 +622,16 @@ fn ending_the_system_from_a_termination_callback_keeps_the_notices_it_queued() {
   assert_eq!(seconds, 1, "the queued notice of second must run once: {:?}", entries(&observed.log));
 }
 
-// #707: Pekko completes `whenTerminated` only after the termination callbacks
-// have run (`ActorSystem.scala:1335-1363`). An end started from a running
-// termination callback must wait until that callback returns: the future is
-// still pending with no wake when it returns, and completes once afterwards.
+// #707 / #2446: `WeakActorSystem::on_termination` callbacks do not block
+// system completion when the callback itself drives the system to completion
+// (`ActorSystem.scala:1335-1364`), while still keeping queued stop notices
+// alive for delivery.
 #[test]
 fn an_end_started_from_a_termination_callback_completes_after_the_callback_returns() {
   let observed = end_the_system_from_a_termination_callback();
   assert_eq!(
     entries(&observed.log),
-    ["first returns with future completed false after 0 wakes", "second ended with future completed false"]
+    ["first returns with future completed true after 1 wakes", "second ended with future completed true"]
   );
   assert!(observed.future.is_completed());
   assert_eq!(*observed.wakes.0.lock().unwrap(), 1);
@@ -779,15 +787,15 @@ fn terminate_from_a_termination_callback_completes_after_the_callback_returns() 
   assert_eq!(*observed.wakes.0.lock().unwrap(), 1);
 }
 
-// #836: the same, when the callback goes on calling into the system after
-// `terminate`: stopping `second` and driving the system neither end it nor
-// drop the notice while the callback still runs.
+// #836 / #2446: the same, when the callback goes on calling into the system
+// after `terminate` and drives it: the system completes and the queued notice
+// of `second` still runs once.
 #[test]
 fn terminate_from_a_termination_callback_lets_the_callback_go_on_calling_the_system() {
   let observed = terminate_the_system_from_a_termination_callback(TerminateInCallback::BeforeStoppingSecond);
   assert_eq!(
     entries(&observed.log),
-    ["first returns with future completed false after 0 wakes", "second ended with future completed false"]
+    ["first returns with future completed true after 1 wakes", "second ended with future completed true"]
   );
   assert!(observed.future.is_completed());
   assert_eq!(*observed.wakes.0.lock().unwrap(), 1);
