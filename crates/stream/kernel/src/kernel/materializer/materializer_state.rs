@@ -14,20 +14,49 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Stream inspection entry point (`MaterializerState.scala:38-89`).
+//! Stream inspection entry point (`MaterializerState.scala:38-82`).
 
-use alloc::vec::Vec;
+use core::time::Duration;
 
-use super::{StreamMaterializer, StreamSnapshot};
+use fraktor_actor_kernel::kernel::{actor::ClassicActorSystemProvider, timing::timeout::Timeout};
 
-/// Inspection entry point for capturing [`StreamSnapshot`]s from a [`StreamMaterializer`].
+use super::{StreamMaterializer, StreamSnapshotsFuture, SystemMaterializer};
+use crate::kernel::{error::StreamError, stage_actor::StreamSupervisorCommand};
+
+/// "Arbitrary timeout: operation should always be quick, when it times out it will be because the
+/// materializer stopped" (`MaterializerState.scala:66`).
+const SNAPSHOT_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// Inspection entry point for the running streams of a [`StreamMaterializer`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct MaterializerState;
 
 impl MaterializerState {
-  /// Captures snapshots of all streams currently registered in `materializer`.
-  #[must_use]
-  pub fn stream_snapshots(materializer: &StreamMaterializer) -> Vec<StreamSnapshot> {
-    materializer.stream_snapshots()
+  /// Asks the actors of all running streams of `materializer` for their snapshots
+  /// (`MaterializerState.scala:54-60`).
+  ///
+  /// # Errors
+  ///
+  /// Returns [`StreamError`] when `materializer` has no supervisor, so that no actor runs its
+  /// streams.
+  pub fn stream_snapshots(materializer: &StreamMaterializer) -> Result<StreamSnapshotsFuture, StreamError> {
+    let supervisor = materializer.supervisor().ok_or_else(|| {
+      StreamError::from_message("IllegalArgumentException: Unsupported Materializer without a StreamSupervisor")
+    })?;
+    let question = StreamSupervisorCommand::GetChildrenSnapshots(SNAPSHOT_TIMEOUT);
+    Ok(StreamSnapshotsFuture::new(supervisor.actor_ref().ask_with_status(question, Timeout::new(SNAPSHOT_TIMEOUT))))
+  }
+
+  /// Asks the actors of all running streams of the default materializer of `system` for their
+  /// snapshots (`MaterializerState.scala:43-49`).
+  ///
+  /// # Errors
+  ///
+  /// Returns [`StreamError`] when `system` refuses its [`SystemMaterializer`] extension.
+  pub fn stream_snapshots_of_system(
+    system: &(impl ClassicActorSystemProvider + ?Sized),
+  ) -> Result<StreamSnapshotsFuture, StreamError> {
+    let extension = SystemMaterializer::try_get(system).map_err(StreamError::from_error)?;
+    Self::stream_snapshots(extension.materializer())
   }
 }

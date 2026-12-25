@@ -22,6 +22,7 @@ mod boundary_envelope;
 mod detacher_logic;
 mod graph_interpreter_shell;
 mod short_circuit_event;
+mod snapshot_request;
 
 pub use actor_graph_interpreter::ActorGraphInterpreter;
 pub(crate) use actor_graph_interpreter_command::ActorGraphInterpreterCommand;
@@ -29,3 +30,4 @@ pub(crate) use boundary_envelope::BoundaryEnvelope;
 pub use detacher_logic::DetacherLogic;
 pub use graph_interpreter_shell::GraphInterpreterShell;
 pub(crate) use short_circuit_event::ShortCircuitEvent;
+pub(crate) use snapshot_request::SnapshotRequest;

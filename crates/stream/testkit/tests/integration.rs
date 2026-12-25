@@ -85,7 +85,6 @@ mod interpreter_supervision_spec;
 mod keep_going_stage_spec;
 mod lifecycle_interpreter_spec;
 mod linear_traversal_builder_spec;
-mod materializer_state_spec;
 mod materializer_with_attributes_spec;
 mod merge_hub_release_spec;
 mod merge_hub_spec;

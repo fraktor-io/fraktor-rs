@@ -50,19 +50,14 @@ fn shutdown_rejected_publisher<Out: Send + 'static>() -> Arc<dyn Publisher<Out>>
   boundary
 }
 
-fn retain_output_boundary<Out: Send + 'static>(
-  boundary: &Arc<ActorOutputBoundary<Out>>,
-  mat: &StreamMaterializer,
-  attrs: &Attributes,
-) {
-  let name = attrs.name_lifted().unwrap_or_else(|| String::from("source"));
+fn retain_output_boundary<Out: Send + 'static>(boundary: &Arc<ActorOutputBoundary<Out>>, mat: &StreamMaterializer) {
   let weak_boundary = Arc::downgrade(boundary);
   let on_shutdown: Box<dyn FnOnce() + Send> = Box::new(move || {
     if let Some(b) = weak_boundary.upgrade() {
       b.abort(StreamError::from_error(AbruptTerminationError::new("StreamMaterializer shut down abruptly")));
     }
   });
-  if let Ok((registry, token)) = mat.retain_boundary(name, boundary.clone(), Some(on_shutdown)) {
+  if let Ok((registry, token)) = mat.retain_boundary(boundary.clone(), Some(on_shutdown), None) {
     boundary.set_retention(registry, token);
   }
 }
@@ -87,14 +82,14 @@ impl<Out: Send + 'static> Source<Out> {
   where
     Out: Clone,
   {
-    let build: BoxedBuildPublisherFn<Out> = Box::new(move |mat, attrs| {
+    let build: BoxedBuildPublisherFn<Out> = Box::new(move |mat, _attrs| {
       if mat.is_shutdown() {
         return shutdown_rejected_publisher();
       }
       let boundary = ActorOutputBoundary::new();
       boundary.offer_upstream(element.clone());
       boundary.complete_upstream();
-      retain_output_boundary(&boundary, mat, attrs);
+      retain_output_boundary(&boundary, mat);
       let publisher: Arc<dyn Publisher<Out>> = boundary;
       publisher
     });
@@ -108,7 +103,7 @@ impl<Out: Send + 'static> Source<Out> {
     Out: Clone,
   {
     let elements = Arc::new(elements);
-    let build: BoxedBuildPublisherFn<Out> = Box::new(move |mat, attrs| {
+    let build: BoxedBuildPublisherFn<Out> = Box::new(move |mat, _attrs| {
       if mat.is_shutdown() {
         return shutdown_rejected_publisher();
       }
@@ -117,7 +112,7 @@ impl<Out: Send + 'static> Source<Out> {
         boundary.offer_upstream(element);
       }
       boundary.complete_upstream();
-      retain_output_boundary(&boundary, mat, attrs);
+      retain_output_boundary(&boundary, mat);
       let publisher: Arc<dyn Publisher<Out>> = boundary;
       publisher
     });
@@ -131,7 +126,7 @@ impl<Out: Send + 'static> Source<Out> {
     Out: Clone,
   {
     let elements = Arc::new(elements);
-    let build: BoxedBuildPublisherFn<Out> = Box::new(move |mat, attrs| {
+    let build: BoxedBuildPublisherFn<Out> = Box::new(move |mat, _attrs| {
       if mat.is_shutdown() {
         return shutdown_rejected_publisher();
       }
@@ -140,7 +135,7 @@ impl<Out: Send + 'static> Source<Out> {
         boundary.offer_upstream(element);
       }
       boundary.fail_after_pending_elements(error.clone());
-      retain_output_boundary(&boundary, mat, attrs);
+      retain_output_boundary(&boundary, mat);
       let publisher: Arc<dyn Publisher<Out>> = boundary;
       publisher
     });
@@ -150,13 +145,13 @@ impl<Out: Send + 'static> Source<Out> {
   /// Fails immediately with `error` (`Source.failed`).
   #[must_use]
   pub fn failed(error: StreamError) -> Self {
-    let build: BoxedBuildPublisherFn<Out> = Box::new(move |mat, attrs| {
+    let build: BoxedBuildPublisherFn<Out> = Box::new(move |mat, _attrs| {
       if mat.is_shutdown() {
         return shutdown_rejected_publisher();
       }
       let boundary = ActorOutputBoundary::new();
       boundary.fail_upstream(error.clone());
-      retain_output_boundary(&boundary, mat, attrs);
+      retain_output_boundary(&boundary, mat);
       let publisher: Arc<dyn Publisher<Out>> = boundary;
       publisher
     });
@@ -195,7 +190,7 @@ impl<Out: Send + 'static> Source<Out> {
         | Err(err) => {
           let boundary = ActorOutputBoundary::new();
           boundary.fail_upstream(err);
-          retain_output_boundary(&boundary, mat, outer_attrs);
+          retain_output_boundary(&boundary, mat);
           let publisher: Arc<dyn Publisher<Out>> = boundary;
           publisher
         },

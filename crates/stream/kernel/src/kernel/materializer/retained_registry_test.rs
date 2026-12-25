@@ -33,10 +33,8 @@ fn retain_counting(registry: &RetainedRegistry, aborted: &Arc<AtomicUsize>, pani
     counter.fetch_add(1, Ordering::AcqRel);
     assert!(!panics, "downstream on_error panicked during shutdown");
   });
-  let released = aborted.clone();
-  let on_release: CleanupFn = Box::new(move || drop(released));
   let resource: Arc<dyn Any + Send + Sync> = Arc::new(());
-  assert!(registry.try_retain_with_hooks(resource, Some(on_shutdown), Some(on_release), None).is_ok());
+  assert!(registry.try_retain_with_hooks(resource, Some(on_shutdown), None).is_ok());
 }
 
 #[test]
@@ -52,5 +50,5 @@ fn shutdown_all_aborts_every_boundary_and_returns_when_hooks_panic() {
   assert!(unwound.is_ok(), "a hook panic is discarded as Pekko tryAbort discards it");
   assert_eq!(aborted.load(Ordering::Acquire), 3, "every boundary must be aborted");
   assert_eq!(registry.len(), 0);
-  assert_eq!(Arc::strong_count(&aborted), 1, "every release hook must run");
+  assert_eq!(Arc::strong_count(&aborted), 1, "no hook may stay behind");
 }

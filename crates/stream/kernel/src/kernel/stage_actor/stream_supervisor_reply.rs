@@ -15,17 +15,21 @@
 // This file has been modified from the Apache Pekko original.
 
 //! Replies sent by `StreamSupervisorActor`
-//! (`StreamSupervisor.{Children, StoppedChildren}`, `ActorMaterializerImpl.scala:213-221`).
+//! (`StreamSupervisor.{ChildrenSnapshots, Children, StoppedChildren}`, `ActorMaterializerImpl.scala:210-221`).
 
 use alloc::vec::Vec;
 
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
+
+use crate::kernel::materializer::StreamSnapshot;
 
 /// Replies sent by `StreamSupervisorActor`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum StreamSupervisorReply {
   /// Live child actors of the supervisor (excluding function references), ordered by name.
   Children(Vec<ActorRef>),
+  /// Snapshots of the running streams, the last answer first.
+  ChildrenSnapshots(Vec<StreamSnapshot>),
   /// Confirmation that stop has been requested for all live child actors.
   StoppedChildren,
 }

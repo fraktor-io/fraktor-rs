@@ -17,24 +17,33 @@
 //! The actor whose cell hosts stream island actors and stage actors
 //! (`StreamSupervisor`, `ActorMaterializerImpl.scala:223-251`).
 
+use alloc::{string::String, vec::Vec};
+
 use fraktor_actor_kernel::kernel::{
   actor::{
+    actor_ref::ActorRef,
     supervision::{ActorError, SupervisorStrategy},
-    Actor, ActorContext,
+    Actor, ActorContext, Props,
   },
   message::Message,
 };
 use portable_atomic::{AtomicBool, Ordering};
 
-use super::{StreamSupervisorCommand, StreamSupervisorReply, SupervisorAborts};
+use super::{SnapshotCollector, StreamSupervisorCommand, StreamSupervisorReply, SupervisorAborts};
 use crate::kernel::{
   materializer::RetainedRegistry,
   sync::{Arc, LockCell},
 };
 
+/// The collector is done (`CollectorCompleted`, `ActorMaterializerImpl.scala:213`).
+#[derive(PartialEq)]
+struct CollectorCompleted(ActorRef);
+
 /// The stream supervisor actor; island actors are its children and stage actors are function
 /// references on its cell.
 pub(crate) struct StreamSupervisorActor {
+  dispatcher: String,
+  snapshot_collectors: Vec<ActorRef>,
   aborts: Arc<LockCell<SupervisorAborts>>,
   have_shut_down: Arc<AtomicBool>,
   retained_registry: Arc<RetainedRegistry>,
@@ -42,11 +51,12 @@ pub(crate) struct StreamSupervisorActor {
 
 impl StreamSupervisorActor {
   pub(crate) const fn new(
+    dispatcher: String,
     aborts: Arc<LockCell<SupervisorAborts>>,
     have_shut_down: Arc<AtomicBool>,
     retained_registry: Arc<RetainedRegistry>,
   ) -> Self {
-    Self { aborts, have_shut_down, retained_registry }
+    Self { dispatcher, snapshot_collectors: Vec::new(), aborts, have_shut_down, retained_registry }
   }
 
   /// Marks the materializer shut down, aborts retained boundaries, and runs non-actor abort hooks
@@ -76,6 +86,10 @@ impl Actor for StreamSupervisorActor {
   }
 
   fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
+    if let Some(CollectorCompleted(collector)) = message.downcast_ref::<CollectorCompleted>() {
+      self.snapshot_collectors.retain(|running| running != collector);
+      return Ok(());
+    }
     let Some(command) = message.downcast_ref::<StreamSupervisorCommand>() else {
       context.unhandled(message);
       return Ok(());
@@ -90,6 +104,16 @@ impl Actor for StreamSupervisorActor {
       | StreamSupervisorCommand::GetChildren => {
         let children = context.children();
         sender.tell(StreamSupervisorReply::Children(children), self_ref);
+      },
+      | StreamSupervisorCommand::GetChildrenSnapshots(timeout) => {
+        let mut streams = context.children();
+        streams.retain(|child| !self.snapshot_collectors.contains(child));
+        let timeout = *timeout;
+        let props = Props::new(move || SnapshotCollector::new(streams.clone(), timeout, sender.clone()))
+          .with_dispatcher(&self.dispatcher);
+        let collector = context.actor_of_anonymous(props);
+        context.watch_with(&collector, CollectorCompleted(collector.clone()));
+        self.snapshot_collectors.push(collector);
       },
       | StreamSupervisorCommand::StopChildren => {
         for child in context.children() {

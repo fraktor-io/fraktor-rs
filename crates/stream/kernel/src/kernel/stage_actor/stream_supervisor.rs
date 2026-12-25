@@ -215,7 +215,7 @@ impl StreamSupervisor {
     let dispatcher = attributes
       .get::<DispatcherAttribute>()
       .map_or(DispatcherAttribute::DEFAULT_DISPATCHER, DispatcherAttribute::dispatcher);
-    let guard = UnstartedSupervisorGuard::new(aborts, have_shut_down, retained_registry);
+    let guard = UnstartedSupervisorGuard::new(String::from(dispatcher), aborts, have_shut_down, retained_registry);
     Props::new(move || guard.start_actor())
       .with_dispatcher(dispatcher)
       .with_mailbox(DispatcherAttribute::STREAM_MAILBOX_CONFIG_NAME)

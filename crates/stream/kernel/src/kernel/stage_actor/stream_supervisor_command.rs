@@ -15,9 +15,11 @@
 // This file has been modified from the Apache Pekko original.
 
 //! Control messages handled by `StreamSupervisorActor`
-//! (`StreamSupervisor.{Materialize, GetChildren, StopChildren}`, `ActorMaterializerImpl.scala:205-221`).
+//! (`StreamSupervisor.{Materialize, GetChildren, GetChildrenSnapshots, StopChildren}`,
+//! `ActorMaterializerImpl.scala:205-226`).
 
 use alloc::{boxed::Box, string::String};
+use core::time::Duration;
 
 use fraktor_actor_kernel::kernel::actor::Props;
 
@@ -35,6 +37,11 @@ pub enum StreamSupervisorCommand {
   /// Queries the supervisor's live child actors, replying with
   /// [`StreamSupervisorReply::Children`](super::StreamSupervisorReply::Children).
   GetChildren,
+  /// Asks every running stream for its snapshot, replying with a successful
+  /// [`StatusReply`](fraktor_actor_kernel::kernel::pattern::StatusReply) of
+  /// [`StreamSupervisorReply::ChildrenSnapshots`](super::StreamSupervisorReply::ChildrenSnapshots),
+  /// or with a failed one when a stream does not answer within the timeout.
+  GetChildrenSnapshots(Duration),
   /// Stops every live child actor of the supervisor, replying with
   /// [`StreamSupervisorReply::StoppedChildren`](super::StreamSupervisorReply::StoppedChildren).
   StopChildren,

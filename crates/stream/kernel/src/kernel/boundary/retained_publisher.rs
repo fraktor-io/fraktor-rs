@@ -237,13 +237,13 @@ impl<T: Send + 'static> Publisher<T> for RetainedPublisher<T> {
     let on_shutdown: Box<dyn FnOnce() + Send> = Box::new(move || {
       RetainedSubState::abort_shared(&shared_for_shutdown);
     });
-    match reg.try_retain_with_hooks(Arc::from(holder), Some(on_shutdown), None, None) {
+    match reg.try_retain_with_hooks(Arc::from(holder), Some(on_shutdown), None) {
       | Ok(token) => {
         let wrapped: Box<dyn Subscriber<T>> =
           Box::new(ReleasingSubscriber { shared, registry: self.registry.clone(), token });
         self.inner.subscribe(Arc::from(wrapped));
       },
-      | Err((_sh, _rel)) => {
+      | Err(_on_shutdown) => {
         let sub: Box<dyn Subscription> = Box::new(NoopSubscription);
         subscriber.on_subscribe(Arc::from(sub));
         subscriber.on_error(StreamError::from_message("IllegalStateException: Materializer has been shut down"));
