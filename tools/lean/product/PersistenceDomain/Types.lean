@@ -83,6 +83,18 @@ inductive effector.stash_overflow_strategy.StashOverflowStrategy where
 | Discard : effector.stash_overflow_strategy.StashOverflowStrategy
 | Reply : effector.stash_overflow_strategy.StashOverflowStrategy
 
+/-- [fraktor_persistence_domain::effector::eventsourced_mode::EventsourcedMode]
+    Source: 'crates/persistence/domain/src/effector/eventsourced_mode.rs', lines 24:0-37:1
+    Visibility: public -/
+@[discriminant isize]
+inductive effector.eventsourced_mode.EventsourcedMode where
+| WaitingRecoveryPermit : effector.eventsourced_mode.EventsourcedMode
+| RecoveryStarted : effector.eventsourced_mode.EventsourcedMode
+| Recovering : effector.eventsourced_mode.EventsourcedMode
+| ProcessingCommands : effector.eventsourced_mode.EventsourcedMode
+| PersistingEvents : effector.eventsourced_mode.EventsourcedMode
+| Stopped : effector.eventsourced_mode.EventsourcedMode
+
 /-- [fraktor_persistence_domain::event_sourcing::snapshot_selection_criteria::SnapshotSelectionCriteria]
     Source: 'crates/persistence/domain/src/event_sourcing/snapshot_selection_criteria.rs', lines 24:0-29:1
     Visibility: public -/

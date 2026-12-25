@@ -20,6 +20,7 @@
 mod command_decision;
 mod effector_event;
 mod effector_phase;
+mod eventsourced_mode;
 mod stash_overflow_strategy;
 
 #[cfg(test)]
@@ -29,4 +30,5 @@ mod tests;
 pub use command_decision::CommandDecision;
 pub use effector_event::EffectorEvent;
 pub use effector_phase::EffectorPhase;
+pub use eventsourced_mode::EventsourcedMode;
 pub use stash_overflow_strategy::StashOverflowStrategy;
