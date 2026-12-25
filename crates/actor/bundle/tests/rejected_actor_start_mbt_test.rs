@@ -36,12 +36,13 @@ use fraktor_actor_kernel::kernel::{
   actor::{
     actor_ref::ActorRef,
     actor_system::{configuration::LoggingSettings, ActorSystem, RejectedExecutionException},
+    dead_letter::DeadLetter,
     deploy::{DefaultResizer, GroupKind},
     error::ActorCreationError,
     logging::{Error, LogEvent, LoggerSpec, LoggersSetup},
     setup::ActorSystemSetup,
     supervision::{ActorError, Directive, FailureCause, GuardianSupervisorStrategy, SupervisorStrategy},
-    Actor, ActorContext, Props,
+    Actor, ActorContext, Props, Terminated,
   },
   dispatch::{DispatcherPrerequisites, Dispatchers, Throughput, DEFAULT_DISPATCHER_ID},
   event::EventClass,
@@ -168,6 +169,7 @@ struct ComparedState {
   attached_routee_delivered: i64,
   refused_pool_routees_alive: bool,
   unregistered_supervise_error: bool,
+  refused_child_released: bool,
   #[serde(skip)]
   trail: Option<Rc<RefCell<Trail>>>,
 }
@@ -202,6 +204,9 @@ impl ComparedState {
     if self.unregistered_supervise_error != other.unregistered_supervise_error {
       fields.push("unregisteredSuperviseError");
     }
+    if self.refused_child_released != other.refused_child_released {
+      fields.push("refusedChildReleased");
+    }
     fields
   }
 }
@@ -223,6 +228,7 @@ impl Harness {
         attached_routee_delivered: 0,
         refused_pool_routees_alive: false,
         unregistered_supervise_error: false,
+        refused_child_released: false,
         trail: None,
       },
     }
@@ -564,6 +570,74 @@ impl Harness {
     self.state.last_outcome = String::from("attached_pool_head_rejected_no_routee_delivery");
   }
 
+  fn run_refused_child_outlives_parent(&mut self) {
+    let refusing = Rejecting::default();
+    refusing.set(true);
+    let dispatchers = Dispatchers::with_defaults()
+      .with_executor(DEFAULT_DISPATCHER_ID, Arc::new(pool(2)), Throughput::new(5))
+      .with_executor(REJECTING_DISPATCHER, Arc::new(refusing.clone()), Throughput::new(5));
+    let mut system = pooled_system(dispatchers);
+    let reports = record_reports(&mut system);
+    // `KeepsChildren` does not stop the child as it restarts.
+    struct KeepsChildren;
+    impl Actor for KeepsChildren {
+      fn receive(&mut self, _context: &mut ActorContext<'_>, _message: Message) -> Result<(), ActorError> {
+        Ok(())
+      }
+      fn pre_restart(
+        &mut self,
+        _context: &mut ActorContext<'_>,
+        _reason: &FailureCause,
+        _message: Option<&Message>,
+      ) -> Result<(), ActorError> {
+        Ok(())
+      }
+    }
+    let parent = system.actor_of(Props::new(|| KeepsChildren));
+    parent.tell("warmup", system.dead_letters());
+    let child = system
+      .downgrade()
+      .try_spawn_child(
+        &parent,
+        Props::new(|| CountingActor).with_dispatcher(REJECTING_DISPATCHER),
+        Some("refused"),
+        SupervisorStrategy::default_strategy(),
+      )
+      .expect("attach returns ref");
+    assert!(wait_until(|| count_rejection_reports(&reports) == 1));
+
+    let ended = Arc::new(Mutex::new(Vec::new()));
+    let sink = Arc::clone(&ended);
+    let watcher = system.function_ref("end-recorder", move |_, message: Message| {
+      if let Some(terminated) = message.downcast_ref::<Terminated>() {
+        sink.lock().unwrap().push(terminated.target().clone());
+      }
+    });
+    let lost = Arc::new(AtomicUsize::new(0));
+    let (count, recipient) = (Arc::clone(&lost), child.clone());
+    let letters = system.function_ref("letter-recorder", move |_, message: Message| {
+      if message.downcast_ref::<DeadLetter>().is_some_and(|letter| letter.recipient() == &recipient) {
+        count.fetch_add(1, Ordering::SeqCst);
+      }
+    });
+    system.event_stream().subscribe(Some(letters), EventClass::of::<DeadLetter>());
+    system.watch(&watcher, &child);
+    system.watch(&watcher, &parent);
+    child.tell("before the end", system.dead_letters());
+    system.stop(&parent);
+    assert!(wait_until(|| ended.lock().unwrap().contains(&parent)), "the parent does not wait for the child");
+    child.tell("after the end", system.dead_letters());
+    thread::sleep(TestTimeFactor::from_env().dilated(Duration::from_millis(50)));
+
+    self.state.refused_child_released = ended.lock().unwrap().contains(&child) || lost.load(Ordering::SeqCst) > 0;
+    self.state.system_alive = !system.is_terminated();
+    self.state.last_error_count = count_rejection_reports(&reports);
+    self.state.last_outcome = String::from("refused_child_outlived_parent");
+    drop(system.terminate());
+    assert!(wait_until(|| system.is_terminated()), "nothing waits for the refused child");
+    refusing.set(false);
+  }
+
   fn apply(&mut self, action: &str) {
     match action {
       | "spawnPlainRejected" | "mutantPlainFreesChild" => self.run_plain_rejected(),
@@ -580,6 +654,7 @@ impl Harness {
       },
       | "spawnWhileSuspended" | "mutantSuspendedWrongErrorCount" => self.run_suspended_parent(),
       | "attachedPoolHeadRejected" | "mutantAttachedPoolRoutesHeldMessages" => self.run_attached_pool_head_rejected(),
+      | "refusedChildOutlivesParent" | "mutantRefusedChildReleased" => self.run_refused_child_outlives_parent(),
       | "systemActorOfRejected" | "mutantSystemActorOfStaysAlive" => self.run_system_actor_of_rejected(),
       | "stayTerminated" => {},
       | other => panic!("unexpected Quint action: {other}"),
@@ -683,6 +758,7 @@ fn rejected_actor_start_matches_quint() {
     "spawnResizablePoolRouteeRejected",
     "spawnWhileSuspended",
     "attachedPoolHeadRejected",
+    "refusedChildOutlivesParent",
     "systemActorOfRejected",
   ] {
     let single = replay_action(action, 1, 1);
@@ -704,6 +780,7 @@ fn rejected_actor_start_rejects_mutants() {
     ("mutantSuspendedWrongErrorCount", vec!["lastErrorCount"]),
     ("mutantSystemActorOfStaysAlive", vec!["systemAlive"]),
     ("mutantAttachedPoolRoutesHeldMessages", vec!["attachedRouteeDelivered"]),
+    ("mutantRefusedChildReleased", vec!["refusedChildReleased"]),
     ("mutantRefusedPoolOmitsUnregisteredError", vec!["refusedPoolRouteesAlive", "unregisteredSuperviseError"]),
   ];
   for (action, fields) in mutants {

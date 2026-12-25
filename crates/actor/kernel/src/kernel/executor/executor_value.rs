@@ -3672,12 +3672,7 @@ impl SharedTables {
       self.abort_unstarted_child(child);
     }
     for child in &started {
-      if let Some(child_node) = child.actor_node() {
-        child_node.mark_detached_unparented();
-        if let Some(branch) = child_node.claim_branch_release() {
-          self.branch_hub(branch).dec_active();
-        }
-      }
+      self.leave_running_without_parent(child);
     }
   }
 
@@ -3765,10 +3760,48 @@ impl SharedTables {
       self.stop_function_ref(reference);
     }
     for child in &unstarted {
-      self.abort_unstarted_child(child);
+      if Self::is_start_refused(child) {
+        self.leave_refused_child(child);
+      } else {
+        self.abort_unstarted_child(child);
+      }
     }
     for child in &started {
       self.stop(child);
+    }
+  }
+
+  fn is_start_refused(child: &ActorRef) -> bool {
+    child.actor_node().is_some_and(|node| node.is_start_refused())
+  }
+
+  /// Leaves a child whose start was refused behind its ended parent. It stays
+  /// unstarted and keeps what is sent to it: its watchers are not told, nothing
+  /// goes to dead letters, and the routees of a refused pool go on
+  /// (`RepointableActorRef.scala:129-131`, `dungeon/Children.scala:132-146`,
+  /// #2651). Nothing waits for it, and `stop_all` closes it through
+  /// `orphaned_stopping`.
+  fn leave_refused_child(&self, child: &ActorRef) {
+    if let Some(mailbox) = child.mailbox_endpoint() {
+      mailbox.leave_notices();
+    }
+    self.leave_running_without_parent(child);
+  }
+
+  /// Takes `actor` out of its parent and lets no guardian wait for it or for
+  /// what is below it.
+  fn leave_running_without_parent(&self, actor: &ActorRef) {
+    if let Some(node) = actor.actor_node() {
+      node.mark_detached_unparented();
+    }
+    let mut below = vec![actor.clone()];
+    while let Some(next) = below.pop() {
+      if let Some(node) = next.actor_node() {
+        if let Some(branch) = node.claim_branch_release() {
+          self.branch_hub(branch).dec_active();
+        }
+        below.extend(node.children().installed_children());
+      }
     }
   }
 
@@ -4053,8 +4086,8 @@ impl SharedTables {
   ///
   /// Nobody waits for a child that has not started, or whose start panicked
   /// (`dungeon/Children.scala:132-146`). When `parent` ends, such a child never
-  /// starts any more. Upstream it goes with its parent; here it leaves the table
-  /// of all actors, too.
+  /// starts any more, and leaves the table of all actors. A child whose start was
+  /// refused only gets `Terminate`, which waits in it for ever.
   pub(super) fn stop_children_and_wait(&self, parent: &ActorRef, reason: WaitReason) -> bool {
     if !self.owns(parent) {
       return false;
@@ -4068,7 +4101,7 @@ impl SharedTables {
       self.stop(child);
     }
     for child in &unstarted {
-      if parent_ends {
+      if parent_ends && !Self::is_start_refused(child) {
         self.abort_unstarted_child(child);
       } else {
         self.stop(child);

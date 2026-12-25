@@ -347,10 +347,9 @@ fn a_child_that_fails_to_start_fails_the_parent_that_starts_it() {
 
     executor.stop(&parent);
     while pool.run_next() {}
-    assert!(!executor.has_entry(&parent) && !executor.has_entry(&child), "both go");
-    let letters = texts_of(&letters, &child);
-    let got = |text: &str| letters.iter().any(|letter| letter == text);
-    assert!(got("Suspend") && !got("Create"), "{name} was sent {letters:?}");
+    // `Terminate` waits in the unstarted child for ever (`RepointableActorRef.scala:292-304`).
+    assert!(!executor.has_entry(&parent) && !child.mailbox_is_closed(), "only the parent goes");
+    assert_eq!(texts_of(&letters, &child), Vec::<String>::new(), "{name} keeps what it was sent");
     executor.begin_termination();
     while pool.run_next() {}
     assert!(executor.is_terminated(), "nothing holds the end of the system up");
@@ -383,8 +382,8 @@ fn a_deferred_router_that_fails_to_register_keeps_messages_buffered() {
 
   executor.stop(&parent);
   while pool.run_next() {}
-  let normal_letters = texts_of(&letters, &router).into_iter().filter(|text| text == "a normal message").count();
-  assert_eq!(normal_letters, 2, "both buffered messages become dead letters when the router goes");
+  assert_eq!(executor.mailbox_of(&router).unwrap().number_of_messages(), 2, "the unstarted router keeps both messages");
+  assert_eq!(texts_of(&letters, &router), Vec::<String>::new(), "nothing goes to dead letters");
   executor.begin_termination();
   while pool.run_next() {}
   assert!(executor.is_terminated(), "nothing holds the end of the system up");

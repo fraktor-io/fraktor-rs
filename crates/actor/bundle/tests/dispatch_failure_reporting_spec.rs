@@ -1310,3 +1310,70 @@ fn issue2651_a_parent_that_reuses_the_name_of_a_refused_router_reports_no_unregi
   assert!(!reported.load(Ordering::SeqCst), "a name in use counts as registered");
   rejecting.set(false);
 }
+
+// The routees of a refused attached pool outlive the parent of the pool, with
+// their own children, and their end tells a head that never starts. Nothing of it
+// holds up the end of the system, and nothing is left behind (#2651).
+#[test]
+fn issue2651_a_refused_attached_pool_outlives_its_parent_and_does_not_hold_up_the_end_of_the_system() {
+  struct Nesting {
+    routees: Arc<Mutex<Vec<ActorRef>>>,
+    nested: Arc<AtomicUsize>,
+  }
+  impl Actor for Nesting {
+    fn pre_start(&mut self, context: &mut ActorContext<'_>) -> Result<(), ActorError> {
+      self.routees.lock().unwrap().push(context.self_ref());
+      Ok(())
+    }
+    fn receive(&mut self, context: &mut ActorContext<'_>, _message: Message) -> Result<(), ActorError> {
+      let received = Arc::new(AtomicUsize::new(0));
+      context.actor_of_anonymous(Props::new(move || Counting { received: Arc::clone(&received) }));
+      self.nested.fetch_add(1, Ordering::SeqCst);
+      Ok(())
+    }
+  }
+
+  let rejecting = Rejecting::default();
+  rejecting.set(true);
+  let dispatchers = Dispatchers::with_defaults()
+    .with_executor(DEFAULT_DISPATCHER_ID, Arc::new(pool(2)), Throughput::new(5))
+    .with_executor(REJECTING_DISPATCHER, Arc::new(rejecting.clone()), Throughput::new(5));
+  let mut system = pooled_system(dispatchers, Directive::Stop);
+  let received = Arc::new(AtomicUsize::new(0));
+  let parent = system.actor_of(Props::new(move || Counting { received: Arc::clone(&received) }));
+  parent.tell("warmup", system.dead_letters());
+
+  let routees = Arc::new(Mutex::new(Vec::new()));
+  let nested = Arc::new(AtomicUsize::new(0));
+  let props = Props::new({
+    let (routees, nested) = (Arc::clone(&routees), Arc::clone(&nested));
+    move || Nesting { routees: Arc::clone(&routees), nested: Arc::clone(&nested) }
+  })
+  .with_dispatcher(DEFAULT_DISPATCHER_ID)
+  .with_router(RouterConfig::new(PoolKind::RoundRobin, 2).with_router_dispatcher(REJECTING_DISPATCHER));
+  let router = system
+    .downgrade()
+    .try_spawn_child(&parent, props, Some("pool"), SupervisorStrategy::default_strategy())
+    .expect("attach returns ref");
+  let payload = Arc::new(());
+  router.tell(Arc::clone(&payload), system.dead_letters());
+
+  assert!(wait_until(|| system.is_actor_terminated(&parent)), "the parent stops and waits for no unstarted child");
+  assert!(wait_until(|| routees.lock().unwrap().len() == 2), "the routees have started");
+  let started = routees.lock().unwrap().clone();
+  for routee in &started {
+    routee.tell("nest", system.dead_letters());
+  }
+  assert!(wait_until(|| nested.load(Ordering::SeqCst) == 2), "the routees go on");
+  system.stop(&started[0]);
+  assert!(wait_until(|| system.is_actor_terminated(&started[0])));
+  assert!(!system.is_actor_terminated(&router), "the head stays unstarted");
+  assert_eq!(Arc::strong_count(&payload), 2, "the head keeps what it was sent");
+
+  drop(system.terminate());
+  assert!(wait_until(|| system.is_terminated()), "nothing waits for the refused pool");
+  routees.lock().unwrap().clear();
+  drop((started, router, parent, system));
+  assert!(wait_until(|| Arc::strong_count(&payload) == 1), "the refused pool is released with the system");
+  rejecting.set(false);
+}
