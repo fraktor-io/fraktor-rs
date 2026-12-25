@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Replays `specs/interface/executor_timer_deadline_contract.qnt` of the actor crate with
+//! Replays `specs/interface/executor_timer_deadline_contract.qnt` of the actor kernel with
 //! `quint-connect` on a real system with a controlled clock and a 10 or 20 ms
 //! scheduler tick (#739).
 //!
@@ -77,7 +77,7 @@ use crate::tests::{assert_invariant_rejects, pick, MbtMutant, Mutant};
 
 const PROBE_MS: i64 = 200;
 
-const SPEC: &str = "../bundle/specs/interface/executor_timer_deadline_contract.qnt";
+const SPEC: &str = "../kernel/specs/interface/executor_timer_deadline_contract.qnt";
 const SEED: &str = "0x777";
 const STEPS: usize = 12;
 
