@@ -1,0 +1,9 @@
+{
+  "spec": "crates/actor/typed/specs/impl/typed_pipe_to_self_tasks_impl.qnt",
+  "main": "typed_pipe_to_self_tasks_impl",
+  "invariant": "invariant",
+  "max_steps": 6,
+  "timeout_sec": 60,
+  "full_max_steps": 8,
+  "full_timeout_sec": 120
+}

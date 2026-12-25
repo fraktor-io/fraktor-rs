@@ -1,0 +1,16 @@
+{
+  "spec": "crates/actor/typed/specs/impl/typed_pipe_to_self_tasks_impl.qnt",
+  "source": "crates/actor/testkit-typed/tests/quint_replays/typed_pipe_to_self_tasks_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-typed",
+  "role": "positive",
+  "mode": "quint-connect",
+  "negative_controls": [
+    "typed-pipe-to-self-tasks-mutants"
+  ],
+  "package": "fraktor-testkit-typed",
+  "target": "quint_replays",
+  "test": "typed_pipe_to_self_tasks_mbt_test::typed_pipe_to_self_tasks_matches_quint_spec",
+  "job": "quint",
+  "step": "Typed actor MBT"
+}

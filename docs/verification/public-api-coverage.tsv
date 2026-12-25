@@ -373,6 +373,11 @@ pub const fn fraktor_actor_kernel_domain::pattern::ResetTimeoutBackoff::max_rese
 pub const fn fraktor_actor_kernel_domain::pattern::ResetTimeoutBackoff::new(reset_timeout: Duration, max_reset_timeout: Duration) -> Self	circuit-breaker-backoff
 pub const fn fraktor_actor_kernel_domain::pattern::ResetTimeoutBackoff::reset_timeout(&self) -> Duration	circuit-breaker-backoff
 pub const fn fraktor_actor_kernel_domain::pattern::circuit_breaker_duration_millis(nanos: u128) -> Option<u64>	circuit-breaker-registry-duration
+pub const fn fraktor_actor_kernel_domain::pattern::detached::RunPhase::on_poll_begins(self) -> (Self, bool)	detached-future
+pub const fn fraktor_actor_kernel_domain::pattern::detached::RunPhase::on_poll_pends(self) -> (Self, PollEnd)	detached-future
+pub const fn fraktor_actor_kernel_domain::pattern::detached::RunPhase::on_release(self) -> (Self, bool)	detached-future
+pub const fn fraktor_actor_kernel_domain::pattern::detached::RunPhase::on_turn_lost(self) -> Self	detached-future
+pub const fn fraktor_actor_kernel_domain::pattern::detached::RunPhase::on_wake(self) -> (Self, bool)	detached-future
 pub const fn fraktor_actor_kernel_domain::routing::ConsistentHashRing::default_virtual_nodes_factor(&self) -> u32	gap-actor-domain
 pub const fn fraktor_actor_kernel_domain::routing::ConsistentHashRing::new(default_virtual_nodes_factor: u32) -> Self	gap-actor-domain
 pub const fn fraktor_actor_kernel_domain::routing::MailboxDepth::score(self) -> i64	smallest-mailbox-routing
@@ -523,12 +528,6 @@ pub const fn fraktor_actor_typed_domain::DeliveryWindow::open(size: u32) -> Self
 pub const fn fraktor_actor_typed_domain::DeliveryWindow::open_at(first: u64, size: u32) -> Self	typed-delivery
 pub const fn fraktor_actor_typed_domain::behavior::CanonicalStep::of(tag: BehaviorTag) -> Self	typed-canonical-step
 pub const fn fraktor_actor_typed_domain::behavior::NextBehaviorStep::of(tag: BehaviorTag) -> Self	typed-next-behavior-step
-pub const fn fraktor_actor_typed_domain::context::PipePollState::on_pending_poll_end(self) -> (Self, PipePollEnd)	pipe-poll-state
-pub const fn fraktor_actor_typed_domain::context::PipePollState::on_poll_end(self, ready: bool) -> (Self, bool)	pipe-poll-state
-pub const fn fraktor_actor_typed_domain::context::PipePollState::on_poll_start(self) -> (Self, bool)	pipe-poll-state
-pub const fn fraktor_actor_typed_domain::context::PipePollState::on_run_dropped(self) -> (Self, bool)	pipe-poll-state
-pub const fn fraktor_actor_typed_domain::context::PipePollState::on_system_stop(self) -> (Self, bool)	pipe-poll-state
-pub const fn fraktor_actor_typed_domain::context::PipePollState::on_wake(self) -> (Self, bool)	pipe-poll-state
 pub const fn fraktor_actor_typed_domain::eventstream::SubclassLinks::new() -> Self	typed-event-subclass-links
 pub const fn fraktor_actor_typed_domain::eventstream::SubclassRoute::continues_above(&self) -> bool	typed-event-subclass-links
 pub const fn fraktor_actor_typed_domain::eventstream::SubclassRoute::continues_below(&self) -> bool	typed-event-subclass-links
@@ -2028,6 +2027,8 @@ pub enum fraktor_actor_kernel_domain::pattern::AskPipeDelivery	ask-lifecycle-pip
 pub enum fraktor_actor_kernel_domain::pattern::AwaiterPoll<W>	data-value
 pub enum fraktor_actor_kernel_domain::pattern::CircuitBreakerFailureClass<'a>	circuit-breaker-registry-allowlist
 pub enum fraktor_actor_kernel_domain::pattern::CircuitBreakerPhase	data-value
+pub enum fraktor_actor_kernel_domain::pattern::detached::PollEnd	detached-future
+pub enum fraktor_actor_kernel_domain::pattern::detached::RunPhase	detached-future
 pub enum fraktor_actor_kernel_domain::receive_timeout::ReceiveTimeoutSetting	gap-actor-domain
 pub enum fraktor_actor_kernel_domain::receive_timeout::ReceiveTimeoutTask	gap-actor-domain
 pub enum fraktor_actor_kernel_domain::routing::MailboxDepth	smallest-mailbox-routing
@@ -2070,8 +2071,6 @@ pub enum fraktor_actor_typed_domain::DeliveryArrival	typed-delivery
 pub enum fraktor_actor_typed_domain::behavior::BehaviorTag	gap-actor-domain
 pub enum fraktor_actor_typed_domain::behavior::CanonicalStep	gap-actor-domain
 pub enum fraktor_actor_typed_domain::behavior::NextBehaviorStep	gap-actor-domain
-pub enum fraktor_actor_typed_domain::context::PipePollEnd	pipe-poll-state
-pub enum fraktor_actor_typed_domain::context::PipePollState	pipe-poll-state
 pub enum fraktor_actor_typed_domain::receptionist::ReceptionistAction	data-value
 pub enum fraktor_actor_typed_domain::routing::GroupRouteeSource	typed-group-router
 pub enum fraktor_config_domain::concat::ConcatDecision	config-concat-domain
@@ -4312,12 +4311,10 @@ pub fn fraktor_actor_typed::context::EffectorScope::has_refused_restart(&self) -
 pub fn fraktor_actor_typed::context::EffectorScope::running() -> Self	persistence-typed-effector
 pub fn fraktor_actor_typed::context::EffectorScope::take_unstashes(&mut self) -> Vec<EffectorUnstash>	persistence-typed-effector
 pub fn fraktor_actor_typed::context::EffectorScope::with_current<M: Send + 'static, R>(ctx: &mut dyn ActorContext<M>, current: &Behavior<M>, body: impl FnOnce(&mut dyn ActorContext<M>) -> R) -> R	persistence-typed-effector
-pub fn fraktor_actor_typed::context::PipeHandle::is_held(&self) -> bool	typed-pipe-to-self
-pub fn fraktor_actor_typed::context::PipeHandle::release(&self)	typed-pipe-to-self
+pub fn fraktor_actor_typed::context::PipeToSelfRequest::into_future(self) -> Pin<Box<dyn Future<Output = PipedAdaptation<T>> + Send>>	typed-pipe-to-self
 pub fn fraktor_actor_typed::context::PipeToSelfRequest::map_target<U: 'static>(self, map: impl FnOnce(T) -> U + Send + 'static) -> PipeToSelfRequest<U>	typed-pipe-to-self
 pub fn fraktor_actor_typed::context::PipeToSelfRequest::new<V: Send + 'static, E: Send + 'static>(future: impl Future<Output = Result<V, E>> + Send + 'static, map_result: impl FnOnce(Result<V, PipedFailure<E>>) -> T + Send + 'static) -> Self	typed-pipe-to-self
-pub fn fraktor_actor_typed::context::PipeToSelfRequest::pipe(self, schedule: impl Fn(PipedRun) + Send + Sync + 'static, deliver: impl FnOnce(PipedAdaptation<T>) + Send + 'static, keep: impl FnOnce(&PipeHandle) -> bool) -> Option<PipeHandle>	typed-pipe-to-self
-pub fn fraktor_actor_typed::context::PipedRun::run(mut self)	typed-pipe-to-self
+pub fn fraktor_actor_typed::context::PipeToSelfRequest::pipe_on(self, dispatcher: Arc<dyn TaskExecutor>, deliver: impl FnOnce(PipedAdaptation<T>) + Send + 'static)	typed-pipe-to-self
 pub fn fraktor_actor_typed::context::ScheduleOncePayload::deliver(self: Box<Self>)	gap-typed-runtime
 pub fn fraktor_actor_typed::context::ScheduleOncePayload::into_any(self: Box<Self>) -> Arc<dyn Any + Send + Sync>	gap-typed-runtime
 pub fn fraktor_actor_typed::context::SentAsk::ask_message(&self) -> Option<&Arc<dyn Any + Send + Sync>>	gap-typed-runtime
@@ -7681,6 +7678,14 @@ pub fraktor_actor_kernel_domain::pattern::CircuitBreakerFailureClass::Direct(&'a
 pub fraktor_actor_kernel_domain::pattern::CircuitBreakerPhase::Closed	data-value
 pub fraktor_actor_kernel_domain::pattern::CircuitBreakerPhase::HalfOpen	data-value
 pub fraktor_actor_kernel_domain::pattern::CircuitBreakerPhase::Open	data-value
+pub fraktor_actor_kernel_domain::pattern::detached::PollEnd::Again	detached-future
+pub fraktor_actor_kernel_domain::pattern::detached::PollEnd::Release	detached-future
+pub fraktor_actor_kernel_domain::pattern::detached::PollEnd::Wait	detached-future
+pub fraktor_actor_kernel_domain::pattern::detached::RunPhase::Ended	detached-future
+pub fraktor_actor_kernel_domain::pattern::detached::RunPhase::Polling	detached-future
+pub fraktor_actor_kernel_domain::pattern::detached::RunPhase::Scheduled	detached-future
+pub fraktor_actor_kernel_domain::pattern::detached::RunPhase::Waiting	detached-future
+pub fraktor_actor_kernel_domain::pattern::detached::RunPhase::Woken	detached-future
 pub fraktor_actor_kernel_domain::receive_timeout::ReceiveTimeoutSetting::Finite(Duration)	gap-actor-domain
 pub fraktor_actor_kernel_domain::receive_timeout::ReceiveTimeoutSetting::Infinite	gap-actor-domain
 pub fraktor_actor_kernel_domain::receive_timeout::ReceiveTimeoutSetting::Undefined	gap-actor-domain
@@ -7875,14 +7880,6 @@ pub fraktor_actor_typed_domain::behavior::NextBehaviorStep::Replace	gap-actor-do
 pub fraktor_actor_typed_domain::behavior::NextBehaviorStep::Resolve	gap-actor-domain
 pub fraktor_actor_typed_domain::behavior::NextBehaviorStep::Stop	gap-actor-domain
 pub fraktor_actor_typed_domain::behavior::NextBehaviorStep::Unhandled	gap-actor-domain
-pub fraktor_actor_typed_domain::context::PipePollEnd::Again	pipe-poll-state
-pub fraktor_actor_typed_domain::context::PipePollEnd::Release	pipe-poll-state
-pub fraktor_actor_typed_domain::context::PipePollEnd::Wait	pipe-poll-state
-pub fraktor_actor_typed_domain::context::PipePollState::Done	pipe-poll-state
-pub fraktor_actor_typed_domain::context::PipePollState::Idle	pipe-poll-state
-pub fraktor_actor_typed_domain::context::PipePollState::Notified	pipe-poll-state
-pub fraktor_actor_typed_domain::context::PipePollState::Polling	pipe-poll-state
-pub fraktor_actor_typed_domain::context::PipePollState::Scheduled	pipe-poll-state
 pub fraktor_actor_typed_domain::receptionist::Membership::registered: bool	data-value
 pub fraktor_actor_typed_domain::receptionist::Membership::subscribed: bool	data-value
 pub fraktor_actor_typed_domain::receptionist::ReceptionistAction::Deregister { has_registration: bool }	data-value
@@ -9264,6 +9261,7 @@ pub mod fraktor_actor_kernel_domain::executor	namespace
 pub mod fraktor_actor_kernel_domain::extension	extension-reentry
 pub mod fraktor_actor_kernel_domain::fsm	namespace
 pub mod fraktor_actor_kernel_domain::pattern	namespace
+pub mod fraktor_actor_kernel_domain::pattern::detached	namespace
 pub mod fraktor_actor_kernel_domain::receive_timeout	namespace
 pub mod fraktor_actor_kernel_domain::routing	namespace
 pub mod fraktor_actor_kernel_domain::serialization	namespace
@@ -9309,7 +9307,6 @@ pub mod fraktor_actor_typed::spawn_protocol	namespace
 pub mod fraktor_actor_typed::stash	namespace
 pub mod fraktor_actor_typed::timer	namespace
 pub mod fraktor_actor_typed_domain::behavior	namespace
-pub mod fraktor_actor_typed_domain::context	namespace
 pub mod fraktor_actor_typed_domain::eventstream	namespace
 pub mod fraktor_actor_typed_domain::receptionist	namespace
 pub mod fraktor_actor_typed_domain::routing	namespace
@@ -9916,9 +9913,7 @@ pub struct fraktor_actor_typed::context::AskRequest<T: 'static>	gap-typed-runtim
 pub struct fraktor_actor_typed::context::ChildBehavior	gap-typed-runtime
 pub struct fraktor_actor_typed::context::EffectorScope	persistence-typed-effector
 pub struct fraktor_actor_typed::context::EffectorTurn	persistence-typed-effector
-pub struct fraktor_actor_typed::context::PipeHandle	typed-pipe-to-self
 pub struct fraktor_actor_typed::context::PipeToSelfRequest<T: 'static>	typed-pipe-to-self
-pub struct fraktor_actor_typed::context::PipedRun	typed-pipe-to-self
 pub struct fraktor_actor_typed::context::SentAsk<T: 'static>	gap-typed-runtime
 pub struct fraktor_actor_typed::delivery::Confirmed	typed-delivery
 pub struct fraktor_actor_typed::delivery::ConsumerController<T>	typed-delivery

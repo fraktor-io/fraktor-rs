@@ -140,10 +140,6 @@ name = "typed_group_router_mbt_test"
 path = "tests/typed_group_router_mbt_test.rs"
 
 [[test]]
-name = "typed_pipe_to_self_mbt_test"
-path = "tests/typed_pipe_to_self_mbt_test.rs"
-
-[[test]]
 name = "typed_pool_router_mbt_test"
 path = "tests/typed_pool_router_mbt_test.rs"
 

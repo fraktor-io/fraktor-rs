@@ -281,7 +281,6 @@ crates/actor/typed/specs/local_pubsub_topic.qnt
 crates/actor/typed/specs/local_receptionist.qnt
 crates/actor/typed/specs/message_adaption_failure.qnt
 crates/actor/typed/specs/nested_failure.qnt
-crates/actor/typed/specs/pipe_poller.qnt
 crates/actor/typed/specs/pipe_to_self_panic.qnt
 crates/actor/typed/specs/restart_stash.qnt
 crates/actor/typed/specs/spawn_protocol.qnt
@@ -309,7 +308,6 @@ crates/actor/typed/specs/typed_event_subclass_links.qnt
 crates/actor/typed/specs/typed_extensions.qnt
 crates/actor/typed/specs/typed_group_router.qnt
 crates/actor/typed/specs/typed_mini_rate_limiter_example.qnt
-crates/actor/typed/specs/typed_pipe_to_self.qnt
 crates/actor/typed/specs/typed_pool_router.qnt
 crates/actor/typed/specs/typed_props_all_mailboxes.qnt
 crates/actor/typed/specs/typed_props_spawn.qnt

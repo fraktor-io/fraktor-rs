@@ -1,0 +1,35 @@
+category: Environment (a Rust future runs only when polled; approved by the owner on 2026-12-24)
+topic: Completion order between a piped future and other messages or futures in `ActorContext::pipe_to_self`
+pekko_source: >-
+  `actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/ActorContextImpl.scala:280-294`
+  (`future.onComplete(value => self ! AdaptMessage(value, mapResult))(ExecutionContext.parasitic)`).
+  In Pekko, a Scala `Future` that is already completed before `pipeToSelf` runs its parasitic
+  callback immediately on the actor thread, so `AdaptMessage` is enqueued before any subsequent
+  `self ! msg`; a pending `Future` runs its callback directly on the thread that completes it,
+  so two completions that happen in order on that thread enqueue their `AdaptMessage`s in that
+  order, and a thread that completes a future before sending another message enqueues the
+  `AdaptMessage` ahead of that message.
+current_behavior: >-
+  A Rust `Future` has no completion callback and only produces a result when polled.
+  `ActorContext::pipe_to_self` polls the future once inside `pipe_to_self` and schedules each
+  later poll as an independent `DetachedFuture` task on the actor's own dispatcher.
+  When the future is already ready, that first poll enqueues `AdaptMessage` directly before
+  any later `self_ref().tell(...)` from the same handler, matching Pekko's completed `Future`
+  path. Two cross-future and cross-message completion ordering differences remain for pending
+  futures:
+  (1) When an outside thread completes two pending futures in order, each wake submits an
+  independent poll task to the actor's dispatcher, so a multi-threaded dispatcher may poll
+  the second future first and enqueue its `AdaptMessage` ahead of the first.
+  (2) When an outside thread completes a pending future and immediately tells the actor
+  another message, the tell enters the actor's mailbox directly while the future's result
+  waits for a poll task on the actor's dispatcher, so the direct message can arrive before
+  the `AdaptMessage`.
+  Scope: applies only to `ActorContext::pipe_to_self` with pending Rust futures on
+  multi-threaded or queued dispatchers. `ctx.ask` uses a completion callback and preserves
+  Pekko's ordering.
+issue: '#2684'
+resolution_plan: >-
+  It stays as long as Rust futures only expose polling via `Waker::wake` without a completion
+  callback carrying the result. It can be removed if future completion callbacks deliver the
+  outcome directly on the completing thread.
+status: —

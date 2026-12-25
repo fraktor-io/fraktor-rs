@@ -1,3 +1,0 @@
-{
-"droppedScheduledRunReleasesFutureTest":[{"action":"init","status":"running","starts":1,"handled":[],"signals":[],"polls":0,"live":0,"mapRuns":0,"deadLettered":0},{"action":"pipePending","status":"running","starts":1,"handled":[],"signals":[],"polls":1,"live":1,"mapRuns":0,"deadLettered":0},{"action":"dropScheduledRun","status":"stopped","starts":1,"handled":[],"signals":[],"polls":1,"live":1,"mapRuns":0,"deadLettered":0}]
-}

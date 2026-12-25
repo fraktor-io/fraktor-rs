@@ -14,8 +14,9 @@
 //   so: that a body which throws completes a `Future` with a `Failure` is a rule
 //   of `scala.concurrent.Future`, and a panic is taken for such an exception.
 // - A Rust future runs only when it is polled. `pipe_to_self` polls it once on
-//   the stack of the actor; the poller of the system makes every later poll.
-//   `typed_pipe_to_self.qnt` and `pipe_poller.qnt` cover those polls.
+//   the stack of the actor; each later poll runs as a `DetachedFuture` task on
+//   the actor's dispatcher. `interface/typed_pipe_to_self_contract.qnt` and
+//   `impl/typed_pipe_to_self_tasks_impl.qnt` cover those polls.
 //
 // One actor under a supervisor that restarts it pipes up to two futures at a
 // time. It handles `n` for the value of the future `n`, and `-n` for its panic.
