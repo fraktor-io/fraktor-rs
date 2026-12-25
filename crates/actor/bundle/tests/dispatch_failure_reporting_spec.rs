@@ -1067,3 +1067,75 @@ fn issue2483_suspended_parent_starting_child_on_rejecting_executor_reports_2n_pl
   rejecting.set(false);
   assert_eq!(count_after_spawn.lock().unwrap().unwrap(), 3, "N=1 suspended parent must produce 2N + 1 = 3 errors");
 }
+
+// #2652: an attached pool router (via `system.actor_of` or
+// `WeakActorSystem::try_spawn_child`) whose head dispatcher rejects must NOT
+// route held or later messages to its routees (`RepointableActorRef.scala:129-131,
+// 224-250`).
+#[test]
+fn issue2652_attached_pool_router_with_rejected_head_does_not_route_held_or_later_messages() {
+  let rejecting = Rejecting::default();
+  rejecting.set(true);
+  let dispatchers = Dispatchers::with_defaults()
+    .with_executor(DEFAULT_DISPATCHER_ID, Arc::new(pool(2)), Throughput::new(5))
+    .with_executor(REJECTING_DISPATCHER, Arc::new(rejecting.clone()), Throughput::new(5));
+  let mut system = pooled_system(dispatchers, Directive::Restart);
+
+  // Spawn a parent actor that survives child start failure via Restart.
+  let parent_restarts = Arc::new(AtomicUsize::new(0));
+  struct SurvivingParent {
+    restarts: Arc<AtomicUsize>,
+  }
+  impl Actor for SurvivingParent {
+    fn receive(&mut self, _context: &mut ActorContext<'_>, _message: Message) -> Result<(), ActorError> {
+      Ok(())
+    }
+    fn pre_restart(
+      &mut self,
+      _context: &mut ActorContext<'_>,
+      _reason: &FailureCause,
+      _message: Option<&Message>,
+    ) -> Result<(), ActorError> {
+      Ok(())
+    }
+    fn post_restart(&mut self, _context: &mut ActorContext<'_>, _reason: &FailureCause) -> Result<(), ActorError> {
+      self.restarts.fetch_add(1, Ordering::SeqCst);
+      Ok(())
+    }
+  }
+  let parent = system.actor_of(Props::new({
+    let restarts = Arc::clone(&parent_restarts);
+    move || SurvivingParent { restarts: Arc::clone(&restarts) }
+  }));
+  // Ensure parent is started before attaching a child under it.
+  parent.tell("warmup", system.dead_letters());
+  let weak = system.downgrade();
+
+  let routee_received = Arc::new(AtomicUsize::new(0));
+  let router_props = Props::new({
+    let received = Arc::clone(&routee_received);
+    move || Counting { received: Arc::clone(&received) }
+  })
+  .with_dispatcher(DEFAULT_DISPATCHER_ID)
+  .with_router(RouterConfig::new(PoolKind::RoundRobin, 1).with_router_dispatcher(REJECTING_DISPATCHER));
+
+  let router = weak
+    .try_spawn_child(&parent, router_props, Some("attached-pool"), SupervisorStrategy::default_strategy())
+    .expect("attach returns ref");
+  // Send a message before / during parent's Supervise pointing of the pool.
+  router.tell("held-before-start", system.dead_letters());
+  assert!(
+    wait_until(|| parent_restarts.load(Ordering::SeqCst) >= 1),
+    "parent must fail and restart when attached pool head is rejected"
+  );
+  // Send another message after the refused start while parent goes on.
+  router.tell("sent-after-refusal", system.dead_letters());
+  thread::sleep(TestTimeFactor::from_env().dilated(Duration::from_millis(50)));
+  rejecting.set(false);
+
+  assert_eq!(
+    routee_received.load(Ordering::SeqCst),
+    0,
+    "no held or later message may reach a routee of an attached router whose head was rejected"
+  );
+}
