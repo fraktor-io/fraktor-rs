@@ -9,7 +9,7 @@ open event_sourcing.sequence_nr event_sourcing.snapshot_selection_criteria event
 open event_sourcing.retention_criteria durable_state_revision persistence_mode
 open at_least_once_delivery.delivery_window at_least_once_delivery.redelivery_policy
 open effector.effector_phase effector.effector_event effector.command_decision
-open effector.stash_overflow_strategy
+open effector.eventsourced_mode effector.stash_overflow_strategy
 open journal.replay_filter_bounds journal.replay_filter_config_error
 open journal.replay_session journal.response_order
 
@@ -798,5 +798,77 @@ theorem replay_filter_bounds_default_valid :
     ReplayFilterBounds.new ReplayFilterBounds.DEFAULT.window_size ReplayFilterBounds.DEFAULT.max_old_writers =
       ok (core.result.Result.Ok ReplayFilterBounds.DEFAULT) := by
   simp [ReplayFilterBounds.new, ReplayFilterBounds.DEFAULT]
+
+/- Classic `Eventsourced` cannot persist while recovery is running (`Eventsourced.scala:448,465,488,501,558-561`),
+and `Stopped` neither recovers nor persists. -/
+theorem eventsourced_mode_recovery_and_persist_disjoint (m : EventsourcedMode) :
+    EventsourcedMode.recovery_running m ⦃ rec =>
+      EventsourcedMode.can_persist m ⦃ per =>
+        ¬(rec = true ∧ per = true) ∧
+        (m = EventsourcedMode.Stopped → rec = false ∧ per = false) ⦄ ⦄ := by
+  cases m <;> simp [EventsourcedMode.recovery_running, EventsourcedMode.can_persist]
+
+/- `EventsourcedMode::next_processing_mode` enters `PersistingEvents` iff at least one stashing
+handler invocation is pending, and `ProcessingCommands` otherwise (`Eventsourced.scala:830-835,947-950,981-984`). -/
+theorem eventsourced_next_processing_mode_spec (pending : U64) :
+    EventsourcedMode.next_processing_mode pending ⦃ mode =>
+      (mode = EventsourcedMode.PersistingEvents ↔ 0 < pending.val) ∧
+      (mode = EventsourcedMode.ProcessingCommands ↔ pending.val = 0) ⦄ := by
+  unfold EventsourcedMode.next_processing_mode
+  split_ifs with h
+  · have hpos : 0 < pending.val := by scalar_tac
+    simp [hpos, Nat.ne_of_gt hpos]
+  · have hzero : pending.val = 0 := by scalar_tac
+    simp [hzero]
+
+/- Completing one stashing invocation decrements the pending count saturating at 0 (`Eventsourced.scala:976-984`). -/
+theorem eventsourced_stashing_complete_decrements (pending : U64) :
+    EventsourcedMode.on_stashing_complete pending ⦃ rem =>
+      rem.val = pending.val - 1 ∧ (0 < pending.val → rem.val < pending.val) ⦄ := by
+  unfold EventsourcedMode.on_stashing_complete
+  simp only [WP.spec_ok, u64_saturating_sub_val]
+  constructor
+  · scalar_tac
+  · intro hpos
+    scalar_tac
+
+/- `deleteMessages(toSequenceNr)` is allowed iff `toSequenceNr = u64::MAX` (delete all) or
+`toSequenceNr <= lastSequenceNr` (`Eventsourced.scala:536-544`). -/
+theorem eventsourced_delete_messages_allowed_spec (toSeq lastSeq : U64) :
+    EventsourcedMode.delete_messages_allowed toSeq lastSeq ⦃ allowed =>
+      allowed = true ↔ toSeq.val = U64.max ∨ toSeq.val ≤ lastSeq.val ⦄ := by
+  unfold EventsourcedMode.delete_messages_allowed
+  have hmax_val : core.num.U64.MAX.val = U64.max := by
+    simp [core.num.U64.MAX, U64.max_eq, U64.rMax]
+  by_cases hmax : toSeq = core.num.U64.MAX
+  · subst hmax
+    simp [hmax_val]
+  · have hne : toSeq.val ≠ U64.max := by
+      intro hval
+      apply hmax
+      apply UScalar.eq_of_val_eq
+      exact hval.trans hmax_val.symm
+    simp only [hmax, ↓reduceIte, WP.spec_ok, decide_eq_true_eq, hne, false_or]
+    constructor <;> intro h <;> scalar_tac
+
+/- Internal stash admits a command when unbounded or strictly below capacity, and overflows
+at or above capacity (`Eventsourced.scala:224-239`). -/
+theorem eventsourced_internal_stash_decision_spec (stashed : U64) (cap : Option U64) :
+    EventsourcedMode.internal_stash_decision stashed cap ⦃ d =>
+      match cap with
+      | none => d = CommandDecision.Stash
+      | some c =>
+        (d = CommandDecision.Stash ↔ stashed.val < c.val) ∧
+        (d = CommandDecision.Overflow ↔ c.val ≤ stashed.val) ⦄ := by
+  unfold EventsourcedMode.internal_stash_decision
+  cases cap with
+  | none => simp
+  | some c =>
+    dsimp only
+    split_ifs with h
+    · have hlt : stashed.val < c.val := by scalar_tac
+      simp [hlt, Nat.not_le_of_gt hlt]
+    · have hge : c.val ≤ stashed.val := by scalar_tac
+      simp [hge, Nat.not_lt_of_ge hge]
 
 end PersistenceDomain.Proofs

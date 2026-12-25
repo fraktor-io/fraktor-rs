@@ -383,6 +383,75 @@ def effector.effector_phase.EffectorPhase.classic_stash_capacity
   else let i ← lift (IScalar.hcast .U64 limit)
        ok (some i)
 
+/-- [fraktor_persistence_domain::effector::eventsourced_mode::{fraktor_persistence_domain::effector::eventsourced_mode::EventsourcedMode}::recovery_running]:
+    Source: 'crates/persistence/domain/src/effector/eventsourced_mode.rs', lines 42:2-44:3
+    Visibility: public -/
+def effector.eventsourced_mode.EventsourcedMode.recovery_running
+  (self : effector.eventsourced_mode.EventsourcedMode) : Result Bool := do
+  match self with
+  | effector.eventsourced_mode.EventsourcedMode.WaitingRecoveryPermit =>
+    ok true
+  | effector.eventsourced_mode.EventsourcedMode.RecoveryStarted => ok true
+  | effector.eventsourced_mode.EventsourcedMode.Recovering => ok true
+  | effector.eventsourced_mode.EventsourcedMode.ProcessingCommands => ok false
+  | effector.eventsourced_mode.EventsourcedMode.PersistingEvents => ok false
+  | effector.eventsourced_mode.EventsourcedMode.Stopped => ok false
+
+/-- [fraktor_persistence_domain::effector::eventsourced_mode::{fraktor_persistence_domain::effector::eventsourced_mode::EventsourcedMode}::can_persist]:
+    Source: 'crates/persistence/domain/src/effector/eventsourced_mode.rs', lines 49:2-51:3
+    Visibility: public -/
+def effector.eventsourced_mode.EventsourcedMode.can_persist
+  (self : effector.eventsourced_mode.EventsourcedMode) : Result Bool := do
+  match self with
+  | effector.eventsourced_mode.EventsourcedMode.WaitingRecoveryPermit =>
+    ok false
+  | effector.eventsourced_mode.EventsourcedMode.RecoveryStarted => ok false
+  | effector.eventsourced_mode.EventsourcedMode.Recovering => ok false
+  | effector.eventsourced_mode.EventsourcedMode.ProcessingCommands => ok true
+  | effector.eventsourced_mode.EventsourcedMode.PersistingEvents => ok true
+  | effector.eventsourced_mode.EventsourcedMode.Stopped => ok false
+
+/-- [fraktor_persistence_domain::effector::eventsourced_mode::{fraktor_persistence_domain::effector::eventsourced_mode::EventsourcedMode}::next_processing_mode]:
+    Source: 'crates/persistence/domain/src/effector/eventsourced_mode.rs', lines 56:2-62:3
+    Visibility: public -/
+def effector.eventsourced_mode.EventsourcedMode.next_processing_mode
+  (pending_stashing : Std.U64) :
+  Result effector.eventsourced_mode.EventsourcedMode
+  := do
+  if pending_stashing > 0#u64
+  then ok effector.eventsourced_mode.EventsourcedMode.PersistingEvents
+  else ok effector.eventsourced_mode.EventsourcedMode.ProcessingCommands
+
+/-- [fraktor_persistence_domain::effector::eventsourced_mode::{fraktor_persistence_domain::effector::eventsourced_mode::EventsourcedMode}::on_stashing_complete]:
+    Source: 'crates/persistence/domain/src/effector/eventsourced_mode.rs', lines 67:2-69:3
+    Visibility: public -/
+def effector.eventsourced_mode.EventsourcedMode.on_stashing_complete
+  (pending_stashing : Std.U64) : Result Std.U64 := do
+  ok (core.num.U64.saturating_sub pending_stashing 1#u64)
+
+/-- [fraktor_persistence_domain::effector::eventsourced_mode::{fraktor_persistence_domain::effector::eventsourced_mode::EventsourcedMode}::delete_messages_allowed]:
+    Source: 'crates/persistence/domain/src/effector/eventsourced_mode.rs', lines 76:2-78:3
+    Visibility: public -/
+def effector.eventsourced_mode.EventsourcedMode.delete_messages_allowed
+  (to_sequence_nr : Std.U64) (last_sequence_nr : Std.U64) : Result Bool := do
+  if to_sequence_nr = core.num.U64.MAX
+  then ok true
+  else ok (to_sequence_nr <= last_sequence_nr)
+
+/-- [fraktor_persistence_domain::effector::eventsourced_mode::{fraktor_persistence_domain::effector::eventsourced_mode::EventsourcedMode}::internal_stash_decision]:
+    Source: 'crates/persistence/domain/src/effector/eventsourced_mode.rs', lines 83:2-94:3
+    Visibility: public -/
+def effector.eventsourced_mode.EventsourcedMode.internal_stash_decision
+  (stashed : Std.U64) (capacity : Option Std.U64) :
+  Result effector.command_decision.CommandDecision
+  := do
+  match capacity with
+  | none => ok effector.command_decision.CommandDecision.Stash
+  | some cap =>
+    if stashed < cap
+    then ok effector.command_decision.CommandDecision.Stash
+    else ok effector.command_decision.CommandDecision.Overflow
+
 /-- [fraktor_persistence_domain::event_sourcing::snapshot_selection_criteria::{fraktor_persistence_domain::event_sourcing::snapshot_selection_criteria::SnapshotSelectionCriteria}::new]:
     Source: 'crates/persistence/domain/src/event_sourcing/snapshot_selection_criteria.rs', lines 39:2-41:3
     Visibility: public -/

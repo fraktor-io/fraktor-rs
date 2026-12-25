@@ -43,3 +43,8 @@ import PersistenceDomain
 #print axioms PersistenceDomain.Proofs.replay_acknowledged_once
 #print axioms PersistenceDomain.Proofs.replay_filter_bounds_spec
 #print axioms PersistenceDomain.Proofs.replay_filter_bounds_default_valid
+#print axioms PersistenceDomain.Proofs.eventsourced_mode_recovery_and_persist_disjoint
+#print axioms PersistenceDomain.Proofs.eventsourced_next_processing_mode_spec
+#print axioms PersistenceDomain.Proofs.eventsourced_stashing_complete_decrements
+#print axioms PersistenceDomain.Proofs.eventsourced_delete_messages_allowed_spec
+#print axioms PersistenceDomain.Proofs.eventsourced_internal_stash_decision_spec
