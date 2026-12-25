@@ -26,6 +26,21 @@
 // around any call into its queue and `close` never waits for a sender, the
 // queue always gets an answer (`Taken` while open, `TurnedAway` once closed).
 //
+// The queue may also stop its own actor. On a calling-thread dispatcher the
+// stop runs the actor at once, on the thread that is still inside the queue, so
+// the sender itself closes the mailbox (`closeInside`). That close must not
+// wait for the senders inside the queue, because the one it would wait for is
+// its own caller. The rule needs no name for the calling context, so it holds
+// on a host that names none (`no_std`) as well. Pekko's `systemDispatch` runs
+// the queue of the mailbox on the caller in the same way
+// (`testkit/src/main/scala/org/apache/pekko/testkit/CallingThreadDispatcher.scala:223-230`,
+// `:310-336`), and its `cleanUp` waits for nobody.
+//
+// The queue of a balancing team goes through the same steps when the system
+// ends (`BalancingTeam::end`). Pekko's `BalancingDispatcher` puts a message on
+// the shared queue outside every lock and has no close of that queue to wait in
+// (`dispatch/BalancingDispatcher.scala:75-90`, `:106-109`).
+//
 // Pekko v2.0.0 (commit 9fbd2283b1cf701c90a1223bf621942c191db61f) calls the queue
 // outside every lock and never waits for senders during `cleanUp`:
 // - `Mailbox.enqueue` (`actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:106`)
@@ -96,6 +111,7 @@ module mailbox_send_admission {
   pure val DoubleReserve: Mode = 6
   pure val BlockInsideQueue: Mode = 7
   pure val PutFirstInsideTheGate: Mode = 8
+  pure val WaitForTheSenderInside: Mode = 9
 
   // What the mailbox said to the last system message of its own queue.
   type Answer = int
@@ -116,6 +132,7 @@ module mailbox_send_admission {
     | EndRun
     | RescheduleRun
     | Close
+    | CloseInside({ s: str })
     | FirstDrain
     | FinishClose
   pure val replayMode = Normal
@@ -449,7 +466,40 @@ module mailbox_send_admission {
     unchangedQueue, unchangedSenders, unchangedFates, unchangedRun,
   }
 
+  // The queue stops its own actor before it takes the message of `sender`, and
+  // the whole close runs on that thread, between two steps of the sender. The
+  // sender then goes on, and its own message is late.
+  action closeInside(sender: str, mode: Mode): bool = {
+    val waits = mode == WaitForTheSenderInside
+    val nextCloser = if (waits) Closing else Closed
+    val nextQLen = if (waits) qLen else 0
+    val nextS1Fate = if (not(waits) and s1Fate == Queued) DrainedOut else s1Fate
+    val nextS2Fate = if (not(waits) and s2Fate == Queued) DrainedOut else s2Fate
+    val nextAnswer = if (waits) NoAnswer else answer
+    all {
+      phaseOf(sender) == Sending,
+      closer == Open,
+      lastAction' = CloseInside({ s: sender }),
+      answer' = nextAnswer,
+      closed' = true,
+      closer' = nextCloser,
+      s1Fate' = nextS1Fate,
+      s2Fate' = nextS2Fate,
+      qLen' = nextQLen,
+      q0' = if (waits) q0 else 0,
+      q1' = if (waits) q1 else 0,
+      enteredAfterClose' = enteredAfterClose,
+      seen' = track(
+        seen, true, nextCloser, nextQLen, s1Phase, s2Phase,
+        nextS1Fate, nextS2Fate, pendingRuns, runner, nextAnswer, enteredAfterClose,
+      ),
+      unchangedSenders, unchangedRun,
+    }
+  }
+
   // First drain runs immediately without waiting for any sender inside the queue.
+  // `KeepQueue` marks the message it keeps in the unused `q1`, so that the
+  // second drain keeps that one too, and none that came between the drains.
   action firstDrain(mode: Mode): bool = {
     val keep = mode == KeepQueue and qLen == 1 and q0 == 1
     val nextQLen = if (keep) qLen else 0
@@ -465,7 +515,7 @@ module mailbox_send_admission {
       s2Fate' = nextS2Fate,
       qLen' = nextQLen,
       q0' = if (keep) q0 else 0,
-      q1' = if (keep) q1 else 0,
+      q1' = if (keep) q0 else 0,
       enteredAfterClose' = enteredAfterClose,
       seen' = track(
         seen, closed, Draining, nextQLen, s1Phase, s2Phase,
@@ -478,7 +528,7 @@ module mailbox_send_admission {
   // Publishes `drained = true` (`SeqCst`) and performs the conditional second
   // drain if any sender pushed between the first drain and `drained = true`.
   action finishClose(mode: Mode): bool = {
-    val skipsSecond = (mode == SkipSecondDrain and qLen > 0) or (mode == KeepQueue and qLen == 1 and q0 == 1)
+    val skipsSecond = (mode == SkipSecondDrain and qLen > 0) or (mode == KeepQueue and qLen == 1 and q0 == 1 and q1 == 1)
     val nextQLen = if (skipsSecond) qLen else 0
     val nextS1Fate = if (not(skipsSecond) and s1Fate == Queued) DrainedOut else s1Fate
     val nextS2Fate = if (not(skipsSecond) and s2Fate == Queued) DrainedOut else s2Fate
@@ -520,9 +570,14 @@ module mailbox_send_admission {
       else if (runner == Running) endRun
       else all { not(take), rescheduleRun(replayMode) }
     },
-    if (closer == Open) close
-    else if (closer == Closing) firstDrain(replayMode)
-    else finishClose(replayMode),
+    {
+      // Another thread closes the mailbox, or a sender that is inside the queue.
+      nondet closedBy = Set("another", "s1", "s2").oneOf()
+      if (closer == Open and closedBy != "another") closeInside(closedBy, replayMode)
+      else if (closer == Open) close
+      else if (closer == Closing) firstDrain(replayMode)
+      else finishClose(replayMode)
+    },
   }
 
   // ---- invariants ----------------------------------------------------------
@@ -541,12 +596,15 @@ module mailbox_send_admission {
 
   // A message that left its sender is in exactly one place: the queue (as
   // many entries as queued messages), handled by the run, drained by the
-  // close, or routed to dead letters; one that has not is nowhere.
+  // close, or routed to dead letters; one that has not is nowhere. A sender
+  // that got envelopes back (`Refused`) is done with its own message, but what
+  // it carries may be the late message of the other sender: its own one may
+  // have been handled or drained before its check.
   val noMessageLost = all {
     beforeThePush(s1Phase) iff s1Fate == Unsent,
     beforeThePush(s2Phase) iff s2Fate == Unsent,
-    s1Phase == Refused implies s1Fate == DeadLetter,
-    s2Phase == Refused implies s2Fate == DeadLetter,
+    s1Phase == Refused implies s1Fate != Queued,
+    s2Phase == Refused implies s2Fate != Queued,
     qLen == (if (s1Fate == Queued) 1 else 0) + (if (s2Fate == Queued) 1 else 0),
   }
 
@@ -622,6 +680,33 @@ module mailbox_send_admission {
       .then(push("s1", Normal)).then(push("s2", Normal))
       .then(finishPush("s1", Normal)).then(finishPush("s2", Normal))
       .expect(fate.get("s1") == DeadLetter and fate.get("s2") == DeadLetter and queue.length() == 0 and invariant)
+
+  // The close drained the message of s1 already, and s1 then takes the late
+  // message of s2 to dead letters.
+  run aDrainedSenderCarriesTheLateMessageOfAnotherTest =
+    init.then(checkClosed("s1", Normal)).then(checkClosed("s2", Normal)).then(push("s1", Normal))
+      .then(close).then(firstDrain(Normal)).then(finishClose(Normal)).then(push("s2", Normal))
+      .then(finishPush("s1", Normal))
+      .expect(fate.get("s1") == DrainedOut and fate.get("s2") == DeadLetter and invariant)
+      .then(finishPush("s2", Normal)).expect(queue.length() == 0 and invariant)
+
+  // The queue stops its own actor from inside `enqueue`: the close of the
+  // sender's own thread returns, and the message becomes a dead letter once.
+  run aSenderClosesFromInsideItsQueueTest =
+    init.then(checkClosed("s1", Normal)).then(closeInside("s1", Normal))
+      .expect(closer == Closed and senders.get("s1") == Sending and invariant)
+      .then(push("s1", Normal)).expect(answer == TurnedAway and queue == List("s1") and invariant)
+      .then(finishPush("s1", Normal))
+      .expect(fate.get("s1") == DeadLetter and queue.length() == 0 and invariant)
+
+  // The same from inside `enqueue_first`, with a message of another sender on
+  // the queue: the close drains that one, and the actor's own one is late.
+  run theActorClosesFromInsideItsQueueTest =
+    init.then(checkClosed("s1", Normal)).then(push("s1", Normal)).then(checkClosed("s2", Normal))
+      .then(closeInside("s2", Normal))
+      .expect(fate.get("s1") == DrainedOut and queue.length() == 0 and invariant)
+      .then(finishPush("s1", Normal)).then(push("s2", Normal)).then(finishPush("s2", Normal))
+      .expect(fate.get("s1") == DrainedOut and fate.get("s2") == DeadLetter and invariant)
 
   // The actor puts a message ahead of the queued one, and the queue calls the
   // mailbox back meanwhile.
@@ -713,6 +798,12 @@ module mailbox_send_admission {
   run blockInsideQueueTest =
     init.then(checkClosed("s1", Normal)).then(close).expect(invariant).then(push("s1", BlockInsideQueue))
       .expect(not(theQueueGetsAnAnswer))
+
+  // `close` waited for every sender inside the queue before #2439, and so for
+  // its own caller (cause 6 of #2528).
+  run waitForTheSenderInsideTest =
+    init.then(checkClosed("s1", Normal)).expect(invariant).then(closeInside("s1", WaitForTheSenderInside))
+      .expect(not(theQueueGetsAnAnswer) and closer == Closing and senders.get("s1") == Sending)
 
   // enqueue_first ran inside the gate before #2528.
   run putFirstInsideTheGateTest =

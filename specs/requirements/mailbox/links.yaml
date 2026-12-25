@@ -529,9 +529,9 @@ scenarios:
       - actor/src/main/scala/org/apache/pekko/actor/RepointableActorRef.scala:267-290
       - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:354-370
   SCN-MBX-045:
-    quint_runs: [mailbox_send_admission_impl::aQueueCallsBackWhileTheClosePassesTest, mailbox_send_admission_impl::theActorPutsItsMessageFirstTest, mailbox_closing_queue_impl::aSendDuringTheCloseIsDrainedTest, unstarted_queue_impl::aCloseDuringTheMoveDoesNotWaitTest]
+    quint_runs: [mailbox_send_admission_impl::aQueueCallsBackWhileTheClosePassesTest, mailbox_send_admission_impl::theActorPutsItsMessageFirstTest, mailbox_send_admission_impl::aDrainedSenderCarriesTheLateMessageOfAnotherTest, mailbox_send_admission_impl::aSenderClosesFromInsideItsQueueTest, mailbox_send_admission_impl::theActorClosesFromInsideItsQueueTest, mailbox_closing_queue_impl::aSendDuringTheCloseIsDrainedTest, unstarted_queue_impl::aCloseDuringTheMoveDoesNotWaitTest]
     quint_invariants: [mailbox_send_admission_impl::theQueueGetsAnAnswer, mailbox_closing_queue_impl::theDrainGetsAnAnswer, unstarted_queue_impl::theQueueGetsAnAnswer]
-    quint_actions: [mailbox_send_admission_impl::checkClosed, mailbox_send_admission_impl::push, mailbox_send_admission_impl::finishPush, mailbox_send_admission_impl::close, mailbox_send_admission_impl::firstDrain, mailbox_send_admission_impl::finishClose, mailbox_closing_queue_impl::close, mailbox_closing_queue_impl::drain, unstarted_queue_impl::putOnTheQueue, unstarted_queue_impl::reentrantSend, unstarted_queue_impl::close, unstarted_queue_impl::drain]
+    quint_actions: [mailbox_send_admission_impl::checkClosed, mailbox_send_admission_impl::push, mailbox_send_admission_impl::finishPush, mailbox_send_admission_impl::close, mailbox_send_admission_impl::closeInside, mailbox_send_admission_impl::firstDrain, mailbox_send_admission_impl::finishClose, mailbox_closing_queue_impl::close, mailbox_closing_queue_impl::drain, unstarted_queue_impl::putOnTheQueue, unstarted_queue_impl::reentrantSend, unstarted_queue_impl::close, unstarted_queue_impl::drain]
     mbt_replays: [mbt-replays/mailbox-send-admission.json, mbt-replays/mailbox-closing-queue.json, mbt-replays/unstarted-queue.json]
     rust_tests:
       - crates/actor/kernel/src/kernel/dispatch/mailbox_send_admission_mbt_test.rs::mailbox_send_admission_mbt
@@ -547,6 +547,15 @@ scenarios:
       - crates/actor/bundle/tests/custom_queue_own_actor_test.rs::calling_thread_router_head_enqueue_may_stop_its_actor
       - crates/actor/bundle/tests/custom_queue_own_actor_test.rs::enqueue_of_a_kept_message_may_send_normal_message_to_its_actor
       - crates/actor/bundle/tests/custom_queue_own_actor_test.rs::enqueue_of_a_kept_message_may_stop_its_actor
+      - crates/actor/kernel/tests/custom_queue_unnamed_host_test.rs::a_send_from_drain_returns
+      - crates/actor/kernel/tests/custom_queue_unnamed_host_test.rs::a_send_from_enqueue_returns
+      - crates/actor/kernel/tests/custom_queue_unnamed_host_test.rs::a_send_from_enqueue_first_returns
+      - crates/actor/kernel/tests/custom_queue_unnamed_host_test.rs::a_send_from_classify_or_dequeue_returns
+      - crates/actor/kernel/tests/custom_queue_unnamed_host_test.rs::a_send_from_the_enqueue_of_a_kept_message_returns
+      - crates/actor/kernel/tests/custom_queue_unnamed_host_test.rs::a_send_from_the_queue_of_a_calling_thread_actor_returns
+      - crates/actor/kernel/tests/custom_queue_unnamed_host_test.rs::a_send_from_the_queue_of_a_router_head_returns
+      - crates/actor/kernel/tests/custom_queue_unnamed_host_test.rs::a_send_from_the_queue_of_a_team_returns
+      - crates/actor/kernel/tests/custom_queue_unnamed_host_test.rs::a_queue_may_end_its_system
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:100-110
       - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:354-370
@@ -842,6 +851,11 @@ negative_control_runs:
     mbt_replays: [mbt-replays/mailbox-send-admission-mutants.json]
     rust_tests: [crates/actor/kernel/src/kernel/dispatch/mailbox_send_admission_mbt_test.rs::mailbox_send_admission_mbt_rejects_each_mutant]
   mailbox_send_admission_impl::blockInsideQueueTest:
+    ears_ids: [EARS-MBX-011]
+    breaks: [mailbox_send_admission_impl::theQueueGetsAnAnswer]
+    mbt_replays: [mbt-replays/mailbox-send-admission-mutants.json]
+    rust_tests: [crates/actor/kernel/src/kernel/dispatch/mailbox_send_admission_mbt_test.rs::mailbox_send_admission_mbt_rejects_each_mutant]
+  mailbox_send_admission_impl::waitForTheSenderInsideTest:
     ears_ids: [EARS-MBX-011]
     breaks: [mailbox_send_admission_impl::theQueueGetsAnAnswer]
     mbt_replays: [mbt-replays/mailbox-send-admission-mutants.json]

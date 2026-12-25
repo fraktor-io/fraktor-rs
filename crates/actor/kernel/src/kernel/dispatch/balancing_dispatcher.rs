@@ -19,7 +19,5 @@
 //! Mirrors `org.apache.pekko.dispatch.BalancingDispatcher`.
 
 mod balancing_team;
-mod sender_admissions;
 
 pub(crate) use balancing_team::BalancingTeam;
-pub(crate) use sender_admissions::SenderAdmissions;

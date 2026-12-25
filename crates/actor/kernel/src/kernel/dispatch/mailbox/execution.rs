@@ -18,8 +18,6 @@
 
 use alloc::vec::Vec;
 
-use portable_atomic::{fence, Ordering};
-
 use super::{CloseDrain, Mailbox, MailboxCell, Next, ProcessingGuard};
 use crate::kernel::dispatch::{message_queue::MessageQueue, Throughput};
 
@@ -47,16 +45,7 @@ impl<C: MailboxCell> Mailbox<C> {
     let messages = if self.has_team() {
       self.unstarted.as_ref().map_or_else(Vec::new, |unstarted| unstarted.drain())
     } else {
-      let mut drained = self.queue.drain();
-      self.drained.store(true, Ordering::SeqCst);
-      // Pair with the sender's `SeqCst` fence before reading `self.drained`
-      // (`offer.rs`, `unstarted_queue.rs`) so store buffering cannot hide an
-      // enqueue from `has_messages()` while hiding `drained` from the sender.
-      fence(Ordering::SeqCst);
-      if !self.queue.closes_on_drain() && self.queue.has_messages() {
-        drained.extend(self.queue.drain());
-      }
-      drained
+      self.final_drain.run(&*self.queue)
     };
     // The run goes after the closed bit is up, so a sender that leaves
     // one later finds the mailbox closed and takes it back.
