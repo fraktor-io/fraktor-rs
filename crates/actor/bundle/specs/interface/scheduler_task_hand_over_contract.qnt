@@ -117,4 +117,15 @@ module scheduler_task_hand_over {
 
   val dueTaskHandedOver =
     fastDue implies (fastCompleted and fastRanOnDispatcher)
+
+  val invariant = dueTaskHandedOver
+
+  run dueTaskHandedOverTest =
+    init
+      .then(scheduleSlow)
+      .then(startSlow)
+      .then(scheduleFast)
+      .then(dueFast)
+      .then(releaseSlow)
+      .expect(fastCompleted and fastRanOnDispatcher and invariant)
 }

@@ -16,7 +16,7 @@
 
 module narrow {
   import frequency_sketch_model(Depth = 2, Width = 4, Slots = 32, MaxCount = 3, ResetSize = 10, Bug = "none").*
-    from "./frequency_sketch"
+    from "./frequency_sketch_impl"
 
   // Two values on distinct counters: the counts are exact until the maximum.
   run incrementCountersToMaxValue =
@@ -87,62 +87,62 @@ module narrow {
 
 module fast {
   import frequency_sketch_model(Depth = 4, Width = 16, Slots = 16, MaxCount = 15, ResetSize = 20, Bug = "none").*
-    from "./frequency_sketch"
+    from "./frequency_sketch_impl"
 }
 
 module wide {
   import frequency_sketch_model(Depth = 3, Width = 32, Slots = 8, MaxCount = 255, ResetSize = 12, Bug = "none").*
-    from "./frequency_sketch"
+    from "./frequency_sketch_impl"
 }
 
 module noReset {
   import frequency_sketch_model(Depth = 2, Width = 4, Slots = 32, MaxCount = 3, ResetSize = 0, Bug = "none").*
-    from "./frequency_sketch"
+    from "./frequency_sketch_impl"
 }
 
 module single {
   import frequency_sketch_model(Depth = 1, Width = 4, Slots = 32, MaxCount = 3, ResetSize = 10, Bug = "none").*
-    from "./frequency_sketch"
+    from "./frequency_sketch_impl"
 }
 
 module noRows {
   import frequency_sketch_model(Depth = 0, Width = 4, Slots = 16, MaxCount = 15, ResetSize = 5, Bug = "none").*
-    from "./frequency_sketch"
+    from "./frequency_sketch_impl"
 }
 
 module bugNoOddAdjust {
   import frequency_sketch_model(Depth = 2, Width = 4, Slots = 32, MaxCount = 3, ResetSize = 10, Bug = "noOddAdjust").*
-    from "./frequency_sketch"
+    from "./frequency_sketch_impl"
 }
 
 module bugNoSaturation {
   import frequency_sketch_model(Depth = 2, Width = 4, Slots = 32, MaxCount = 3, ResetSize = 10, Bug = "noSaturation").*
-    from "./frequency_sketch"
+    from "./frequency_sketch_impl"
 }
 
 module bugStaleSize {
   import frequency_sketch_model(Depth = 2, Width = 4, Slots = 32, MaxCount = 3, ResetSize = 10, Bug = "staleSize").*
-    from "./frequency_sketch"
+    from "./frequency_sketch_impl"
 }
 
 module bugFirstRowSize {
   import frequency_sketch_model(Depth = 2, Width = 4, Slots = 32, MaxCount = 3, ResetSize = 10, Bug = "firstRowSize").*
-    from "./frequency_sketch"
+    from "./frequency_sketch_impl"
 }
 
 module bugCountSaturated {
   import frequency_sketch_model(Depth = 1, Width = 4, Slots = 32, MaxCount = 3, ResetSize = 10, Bug = "countSaturated").*
-    from "./frequency_sketch"
+    from "./frequency_sketch_impl"
 }
 
 module bugMaxFrequency {
   import frequency_sketch_model(Depth = 2, Width = 4, Slots = 32, MaxCount = 3, ResetSize = 10, Bug = "maxFrequency").*
-    from "./frequency_sketch"
+    from "./frequency_sketch_impl"
 }
 
 module frequency_sketch_test {
   import frequency_sketch_model(Depth = 2, Width = 4, Slots = 4, MaxCount = 3, ResetSize = 10, Bug = "none").*
-    from "./frequency_sketch"
+    from "./frequency_sketch_impl"
 
   val invariant = inv
 

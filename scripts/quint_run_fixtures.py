@@ -115,10 +115,26 @@ def spec_copy(fixture: Fixture, source: str):
         yield spec
 
 
+def resolve_main_arg(fixture: Fixture, source: str) -> list[str]:
+    """Return `--main=<module>` when explicitly set or needed for a renamed multi-module spec."""
+    if fixture.main:
+        return [f"--main={fixture.main}"]
+    modules = re.findall(r"^\s*module\s+([A-Za-z_][A-Za-z0-9_]*)\b", source, re.M)
+    if len(modules) <= 1:
+        return []
+    stem = Path(fixture.spec).stem
+    if stem in modules:
+        return []
+    stripped = re.sub(r"_(contract|boundary|impl)$", "", stem)
+    if stripped != stem and stripped in modules:
+        return [f"--main={stripped}"]
+    return []
+
+
 def generate(fixture: Fixture, source: str, runs: tuple[str, ...], mutant: str | None) -> str:
     with spec_copy(fixture, source) as spec:
         out = spec.parent
-        main_arg = [f"--main={fixture.main}"] if fixture.main else []
+        main_arg = resolve_main_arg(fixture, source)
         result = subprocess.run(
             [
                 str(ROOT / "node_modules/.bin/quint"),
@@ -170,7 +186,7 @@ def failing_trace(fixture: Fixture, spec: Path, invariant: str) -> list[dict] | 
     """The ITF states up to `invariant`'s first failure in a seeded simulation of `spec`, or None if it holds."""
     itf = spec.parent / "violation.itf.json"
     itf.unlink(missing_ok=True)
-    main_arg = [f"--main={fixture.main}"] if fixture.main else []
+    main_arg = resolve_main_arg(fixture, spec.read_text())
     env = {key: value for key, value in os.environ.items() if key != "FORCE_COLOR"}
     env["NO_COLOR"] = "1"
     result = subprocess.run(

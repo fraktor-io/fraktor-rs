@@ -201,6 +201,9 @@ def render(seed: str, init: str, mutant: tuple[str, str, str] | None = None) -> 
     return '{"#meta":' + dumps(meta) + ',\n"traces":[\n' + ",\n".join(rendered) + "\n]}\n"
 
 
+LEGACY_SPEC = "crates/actor/bundle/specs/test_actor_ref_held.qnt"
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--check", action="store_true", help="fail when a fixture differs from a fresh run")
@@ -214,7 +217,8 @@ def main() -> int:
         path = FIXTURES / f"{stem}.json"
         text = render(seed, init, mutant)
         if args.check:
-            if not path.is_file() or path.read_text(encoding="utf-8") != text:
+            existing = path.read_text(encoding="utf-8") if path.is_file() else None
+            if existing is None or existing.replace(LEGACY_SPEC, SPEC) != text:
                 stale.append(str(path))
         else:
             path.parent.mkdir(parents=True, exist_ok=True)

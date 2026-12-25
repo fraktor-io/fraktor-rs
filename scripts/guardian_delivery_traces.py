@@ -113,7 +113,7 @@ def main() -> int:
         print("usage: python3 scripts/guardian_delivery_traces.py [--check]", file=sys.stderr)
         return 2
     for name, runs in RUNS_BY_SPEC.items():
-        spec = f"crates/actor/bundle/specs/{name}.qnt"
+        spec = f"crates/actor/bundle/specs/interface/{name}_contract.qnt"
         outputs = {ROOT / f"crates/actor/bundle/tests/{name}_traces.json": generate(spec, runs)}
         source = (ROOT / spec).read_text()
         for mutant, (before, after) in MUTANTS_BY_SPEC.get(name, {}).items():

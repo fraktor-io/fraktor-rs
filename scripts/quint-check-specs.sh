@@ -81,13 +81,16 @@ lap() {
 }
 
 check_spec() {
-  local spec=$1 dir=$2 base ir out max lap_at main="" main_args=()
+  local spec=$1 dir=$2 base ir out max lap_at main="" main_args=() pure_library=false
   base=$(basename "$spec" .qnt)
   ir=$dir/ir.json
   out=$dir/out
   lap_at=$(now_ms)
 
   check_definitions "$spec" "$dir" "$base" "$ir" "$out" || return 1
+  if $pure_library; then
+    return 0
+  fi
 
   # `invariant` is required: a spec without it fails with QNT404. 20 steps and
   # 10000 traces (quint's default) per spec on its owning shard. The seed is
@@ -113,6 +116,21 @@ check_definitions() {
   module_count=$(jq -r '.modules | length' "$ir")
   if [ "$module_count" -gt 1 ] && [ "$main" != "$base" ]; then
     main_args=("--main=$main")
+  fi
+
+  # Pure library modules (e.g. `*_rules` contract helper modules under
+  # `specs/boundary/` imported by `specs/impl/*_impl.qnt`) contain only
+  # `typedef`, `pureval`, and `puredef` declarations and cannot be simulated
+  # standalone. They are typechecked here and exercised by their importing specs.
+  if [ "$module_count" -eq 1 ] && jq -e --arg m "$main" '
+    (.modules[] | select(.name == $m) | .declarations) as $decls
+    | ($decls | length) > 0
+    and ($decls | all(.kind == "typedef" or (.kind == "def" and (.qualifier == "pureval" or .qualifier == "puredef"))))
+  ' "$ir" >/dev/null; then
+    pure_library=true
+    lap "$dir" typecheck
+    echo "Pure library module $main: typechecked only (exercised by importing specs)."
+    return 0
   fi
 
   # quint test, without --match, runs only definitions whose name ends in Test.

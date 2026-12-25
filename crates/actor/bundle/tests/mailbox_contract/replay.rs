@@ -166,8 +166,8 @@ impl<'de, O: Observation> Deserialize<'de> for Seen<O> {
   }
 }
 
-/// Names a difference that is no part of an observation: the system has shown something that the spec
-/// does not permit before a user acts.
+/// Names a difference that is no part of an observation: the system has shown something that the
+/// spec does not permit before a user acts.
 pub(crate) const UNASKED: &str = "unasked";
 
 impl<O: Observation> PartialEq for Seen<O> {
@@ -237,10 +237,15 @@ pub(crate) struct Walks {
 
 impl Walks {
   pub(crate) fn config(self) -> TestRun<RunConfig> {
+    let spec = if self.spec.ends_with("_contract") {
+      format!("specs/interface/{}.qnt", self.spec)
+    } else {
+      format!("specs/interface/{}_contract.qnt", self.spec)
+    };
     TestRun {
       test_name: format!("{} by {}", self.spec, self.step),
       gen_config: RunConfig {
-        spec: format!("specs/{}.qnt", self.spec),
+        spec,
         main: Some(self.spec.to_owned()),
         init: Some(self.init.to_owned()),
         step: Some(self.step.to_owned()),

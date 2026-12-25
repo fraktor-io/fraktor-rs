@@ -21,15 +21,14 @@ use serde::de::DeserializeOwned;
 
 mod mbt_support_test;
 
+/// Reads the nondeterministic pick `name` of `step`.
+use std::path::Path;
+use std::{fs, io, process::Command};
+
 pub(crate) use mbt_support_test::{
   assert_rejected_as_named, assert_rejected_as_named_with_start, assert_rejected_at, replay_mbt, run_mbt, Mutant,
   Traces,
 };
-
-/// Reads the nondeterministic pick `name` of `step`.
-use std::path::Path;
-use std::process::Command;
-use std::{fs, io};
 
 pub(crate) fn pick<T: DeserializeOwned>(step: &Step, name: &str) -> Result<T> {
   let value = step.nondet_picks.get(name).ok_or_else(|| io::Error::other(format!("missing nondet pick `{name}`")))?;
@@ -115,8 +114,27 @@ pub(crate) fn assert_invariant_rejects<S>(spec: &str, seed: &str, steps: usize, 
   let printed = trace.with_extension("out");
   let stdout = fs::File::create(&printed).expect("create the file for Quint's output");
   let stderr = stdout.try_clone().expect("share the file for Quint's output");
-  let status = Command::new("quint")
-    .args(["run", model.spec(), "--invariant=invariant", "--mbt", "--seed", seed, "--max-samples=200"])
+  let mut cmd = Command::new("quint");
+  cmd.args(["run", model.spec(), "--invariant=invariant", "--mbt", "--seed", seed, "--max-samples=200"]);
+  if let Some(stem) = Path::new(spec).file_stem().and_then(|s| s.to_str()) {
+    if let Some(stripped) =
+      stem.strip_suffix("_contract").or_else(|| stem.strip_suffix("_boundary")).or_else(|| stem.strip_suffix("_impl"))
+    {
+      if let Ok(source) = fs::read_to_string(model.spec()) {
+        let modules: Vec<&str> = source
+          .lines()
+          .filter_map(|line| {
+            let rest = line.trim_start().strip_prefix("module ")?;
+            rest.split(|c: char| !c.is_ascii_alphanumeric() && c != '_').next().filter(|name| !name.is_empty())
+          })
+          .collect();
+        if modules.len() > 1 && !modules.contains(&stem) && modules.contains(&stripped) {
+          cmd.arg(format!("--main={stripped}"));
+        }
+      }
+    }
+  }
+  let status = cmd
     .arg(format!("--max-steps={steps}"))
     .arg("--out-itf")
     .arg(&trace)
