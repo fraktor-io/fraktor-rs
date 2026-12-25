@@ -595,3 +595,32 @@ fn empty_default_island_with_unconfigured_dispatcher_fails_and_aborts_nested_isl
   assert!(received.lock().unwrap().is_empty());
   assert_eq!(base_mat.retained_count(), 0);
 }
+
+/// The actor of the empty default island stops in its `preStart`
+/// (`ActorGraphInterpreter.scala:953-967,1003-1010`), so only the island that has stages is retained.
+#[test]
+fn empty_default_island_is_not_retained_as_a_running_island() {
+  let (mut system, supervisor) = TestSystem::start("EmptyDefaultIslandRetention");
+  let materializer = StreamMaterializer::defaults().with_supervisor(&supervisor);
+
+  let mut graph = TraversalBuilder::linear();
+  graph.push_atomic(1, 0, 0, |ins, outs, _| {
+    let mut logic = StageLogic::new(ins, outs);
+    logic.set_pre_start(|cx| {
+      cx.set_keep_going(true);
+      Ok(())
+    });
+    Ok((logic, MatValue::not_used()))
+  });
+  graph.set_attributes(Attributes::dispatcher(DEFAULT_DISPATCHER_ID));
+  graph.complete().unwrap();
+  materializer.materialize_traversal(&graph.build_traversal().unwrap()).expect("the graph runs");
+
+  assert_eq!(materializer.retained_count(), 1, "no island actor has started yet");
+  system.run_until_idle();
+  assert_eq!(materializer.retained_count(), 1, "the island with a stage runs");
+
+  materializer.shutdown();
+  system.run_until_idle();
+  assert_eq!(materializer.retained_count(), 0);
+}
