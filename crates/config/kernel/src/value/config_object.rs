@@ -20,8 +20,8 @@ use crate::value::{config_value::write_json_string, delay_merge, ConfigValue, Or
 /// Deterministically ordered configuration object (HOCON analogue: `ConfigObject`).
 #[derive(Debug, Clone)]
 pub struct ConfigObject {
-  entries:           BTreeMap<String, ConfigValue>,
-  origin:            Origin,
+  entries: BTreeMap<String, ConfigValue>,
+  origin: Origin,
   ignores_fallbacks: bool,
 }
 
@@ -148,14 +148,14 @@ pub(crate) fn indexed_values<K: AsRef<str>, V>(entries: impl IntoIterator<Item =
 }
 
 struct FallbackFrame<'a> {
-  origin:            Origin,
+  origin: Origin,
   ignores_fallbacks: bool,
-  winner:            &'a ConfigObject,
-  fallback:          &'a ConfigObject,
-  keys:              Vec<&'a str>,
-  index:             usize,
-  out:               BTreeMap<String, ConfigValue>,
-  pending_key:       Option<String>,
+  winner: &'a ConfigObject,
+  fallback: &'a ConfigObject,
+  keys: Vec<&'a str>,
+  index: usize,
+  out: BTreeMap<String, ConfigValue>,
+  pending_key: Option<String>,
 }
 
 impl<'a> FallbackFrame<'a> {

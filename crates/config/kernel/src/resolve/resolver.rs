@@ -49,13 +49,13 @@ pub(crate) fn resolve_object(root: &ConfigObject, options: ResolveOptions) -> Re
 }
 
 struct Resolver<'a> {
-  root:        &'a ConfigObject,
-  options:     ResolveOptions,
+  root: &'a ConfigObject,
+  options: ResolveOptions,
   visit_stack: VisitStack,
-  budget:      ExpansionBudget,
-  path_ids:    BTreeMap<ConfigPath, u32>,
-  id_paths:    Vec<ConfigPath>,
-  memo:        BTreeMap<ConfigPath, ResolvedSlot>,
+  budget: ExpansionBudget,
+  path_ids: BTreeMap<ConfigPath, u32>,
+  id_paths: Vec<ConfigPath>,
+  memo: BTreeMap<ConfigPath, ResolvedSlot>,
 }
 
 impl Resolver<'_> {
@@ -398,9 +398,9 @@ impl Resolver<'_> {
           combined.extend_from_slice(segs);
           let combined_path = ConfigPath::from_segments(combined)?;
           Ok(ExtractOutcome::Found(ConfigValue::Unresolved(Unresolved::Substitution {
-            path:     combined_path,
+            path: combined_path,
             optional: false,
-            origin:   sub_origin.clone(),
+            origin: sub_origin.clone(),
           })))
         } else {
           Err(ConfigError::UnresolvedSubstitution { origin: sub_origin.clone(), path: sub_path.render() })
@@ -507,9 +507,9 @@ impl Resolver<'_> {
         Ok(ConfigValue::Object(b.with_fallback(&a)))
       },
       | _ => Err(ConfigError::WrongType {
-        path:     current_path.render(),
+        path: current_path.render(),
         expected: concat_kind_label(left_kind),
-        actual:   concat_kind_label(right_kind),
+        actual: concat_kind_label(right_kind),
       }),
     }
   }
