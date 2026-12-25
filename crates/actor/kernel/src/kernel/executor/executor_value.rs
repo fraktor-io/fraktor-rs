@@ -93,6 +93,7 @@ use crate::kernel::actor::dead_letter::DeadLettersShared;
 use crate::kernel::actor::deploy::Deployer;
 use crate::kernel::actor::dispatch_settings::CapacityLimit;
 use crate::kernel::actor::dispatch_settings::DispatchSettings;
+use crate::kernel::actor::error::ActorInitializationException;
 use crate::kernel::actor::error::ActorKilledException;
 use crate::kernel::actor::error::IllegalStateException;
 use crate::kernel::actor::logging::Error;
@@ -152,7 +153,6 @@ use crate::kernel::dispatch::mailbox::Next;
 use crate::kernel::dispatch::mailbox::ReservationTracker;
 use crate::kernel::dispatch::mailbox::RunOutcome as MailboxOutcome;
 use crate::kernel::dispatch::message_queue::LoggerQueue;
-use crate::kernel::dispatch::ActorInitializationException;
 use crate::kernel::dispatch::CauseOrigin;
 use crate::kernel::dispatch::DispatcherKind;
 use crate::kernel::dispatch::Dispatchers;
@@ -4512,17 +4512,23 @@ impl SharedTables {
         any::type_name::<DeathPactException>(),
         Some(ErrorCause::from_payload(Box::new(exception))),
       ),
+      | None if cause.as_ref().is_some_and(ErrorCause::is::<ActorInitializationException>) => {
+        (FailureKind::Initialization, ACTOR_INITIALIZATION_CAUSE, message, cause_type, cause)
+      },
       | None => (FailureKind::MessageHandling, cause_type, message, cause_type, cause),
     };
+    let child = cell.self_ref();
+    let initialization_path = (kind == FailureKind::Initialization)
+      .then(|| Arc::new(CauseOrigin::new(child.path(), InitializationWrapper::Raised)));
     let failure = Failure {
-      child: cell.self_ref(),
+      child,
       kind,
       cause_name,
       message,
       cause_type,
       cause_payload,
       original_actor: None,
-      initialization_path: None,
+      initialization_path,
       restart_cause: None,
       escalation: false,
     };
@@ -6182,6 +6188,10 @@ impl SharedTables {
       | InitializationWrapper::WrongQueue => CauseLink::uncaused(FailureKind::Initialization, text, origin.clone()),
       | InitializationWrapper::Creation | InitializationWrapper::CellCreation => {
         CauseLink::wrapping(FailureKind::Initialization, text, origin.clone(), thrown)
+      },
+      | InitializationWrapper::Raised => match thrown.cause() {
+        | Some(cause) => CauseLink::wrapping(FailureKind::Initialization, text, origin.clone(), cause.clone()),
+        | None => CauseLink::uncaused(FailureKind::Initialization, text, origin.clone()),
       },
     }
   }

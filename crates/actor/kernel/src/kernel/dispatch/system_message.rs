@@ -214,16 +214,6 @@ impl Debug for CauseMessage {
   }
 }
 
-/// The marker whose type name stands for Pekko's
-/// `ActorInitializationException` as the original cause of a restart.
-///
-/// Pekko's `create` wraps a failure of the start in an
-/// `ActorInitializationException`, so that class is the original cause a
-/// `PreRestartException` names for a restart that answers a failed start.
-/// The port keeps no value of this type; only its name travels, as the
-/// `cause_type` of the failure of a start.
-pub(crate) struct ActorInitializationException;
-
 /// A message that drives the life of an actor rather than its behaviour.
 ///
 /// Mirrors `org.apache.pekko.dispatch.sysmsg.SystemMessage`. A mailbox

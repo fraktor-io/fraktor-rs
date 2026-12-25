@@ -53,6 +53,6 @@ pub(crate) use initialization_wrapper::InitializationWrapper;
 pub use message_dispatcher::MessageDispatcher;
 pub use message_dispatcher_interceptor::MessageDispatcherInterceptor;
 pub use run_limits::RunLimits;
-pub(crate) use system_message::{ActorInitializationException, Failure, RestartCause, SystemMessage};
+pub(crate) use system_message::{Failure, RestartCause, SystemMessage};
 pub use throughput::Throughput;
 pub use throughput_deadline::ThroughputDeadline;
