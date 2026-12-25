@@ -34,15 +34,15 @@ on:
       fast-gates-result:
         description: Outcome of the fast-gates job's last step, check:aislop (empty when the job did not run)
         value: ${{ jobs.fast-gates.outputs.last-step-result }}
-      quint-specs:
-        description: Whether quint-parts chose the spec and fixture parts (true, false, or unchanged for a merge group whose change has no Quint input)
-        value: ${{ jobs.quint-parts.outputs.specs }}
-      quint-ran:
-        description: Whether a part of the quint job ran through its last step (true, or empty when the job was skipped)
-        value: ${{ jobs.quint.outputs.ran }}
       itf-mbt-ran:
         description: Whether the pull_request cached ITF MBT job ran through its last step (true, or empty when the job was skipped)
         value: ${{ jobs.itf-mbt.outputs.ran }}
+      quint-pr-checks-needed:
+        description: Whether pr-ci-jobs required quint-pr-checks for this pull_request (true, false, or empty)
+        value: ${{ jobs.pr-ci-jobs.outputs.quint-pr-checks }}
+      quint-pr-checks-ran:
+        description: Whether quint-pr-checks ran through its last step (true, or empty when the job was skipped)
+        value: ${{ jobs.quint-pr-checks.outputs.ran }}
       docs-only:
         description: Whether pr-ci-jobs found a pull_request or merge_group to main that changes only allowed docs/website/doc-semantic-verify files (true, false, or empty when it did not run)
         value: ${{ jobs.pr-ci-jobs.outputs.docs-only }}
@@ -1060,25 +1060,14 @@ jobs:
   # (#169, #1066). Fixtures run as three since the second shard reached
   # 1161 s of its 1500 on ubuntu-latest on 2026-12-13 (#2691).
   #
-  # A pull request runs only the MBT part, whatever it changes, and Fraktor CI
-  # Gate requires quint-specs=false there: the spec, fixture and mutant parts
-  # check the specs themselves and run in the hourly run on main, where Quint
-  # Net opens a bug issue for a failure (owner decision of 2026-12-19; on that
-  # day the four parts took about 75 self-hosted runner-minutes per PR).
-  # The second MBT shard of a pull request still typechecks, tests and briefly
-  # runs the workspace crate specs/*.qnt files the pull request adds or modifies, and
-  # nothing when it changes none (owner decision of 2026-12-19, Refs #1352):
-  # quint-pr-specs in tools/xtask picks them (quint_pr_specs.qnt) and passes
-  # them to scripts/quint-check-specs.sh.
-  # scripts/ci_quint_parts.py picks the parts. In merge_group, quint-parts and
-  # quint are skipped (#959) because PRs pass the MBT part before enqueueing and
-  # the hourly run on main runs every part.
-  # `quint` needs quint-parts and runs when it succeeded, so the chosen parts
-  # run and their result is part of the workflow's result. Its `if` holds
-  # `!cancelled()`: pr-ci-jobs runs only on pull_request and merge_group, and
-  # without it the skipped pr-ci-jobs skipped every part on main
-  # (#2477). Its last step reports quint-ran, which Fraktor CI Gate requires on
-  # pull_request.
+  # A Ready pull request runs `itf-mbt` (cached ITF replay with zero Node.js /
+  # quint CLI startup) plus conditional `quint-pr-checks` when specs, declared
+  # fixtures, or Quint tooling change (#2879 Phase 3). Fraktor CI Gate requires
+  # `itf-mbt-ran=true` and, whenever `quint-pr-checks-needed != false`,
+  # `quint-pr-checks-ran=true` (#2477). The full live `quint` matrix (specs,
+  # fixtures, mutants, and live MBT) runs on `schedule` and `workflow_dispatch`
+  # only, where Quint Net opens a bug issue for a failure. In `merge_group`,
+  # `itf-mbt`, `quint-pr-checks`, `quint-parts`, and `quint` are skipped (#959).
   # The MBT part keeps the job id `quint`, which the MBT replay registrations name.
   # Fast cached ITF MBT replay on Ready pull requests (#2879 Phase 3).
   # Zero Node.js / quint CLI startup: verifies 1:1 manifest coverage and dual
@@ -1112,7 +1101,7 @@ jobs:
       - uses: ./.github/actions/cargo-build-jobs
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
-          key: itf-mbt-${{ runner.arch }}
+          key: quint-mbt
           save-if: false
           workspaces: tools/kernel-source-tests
       - name: Verify ITF trace cache (1:1 coverage)
@@ -1146,6 +1135,8 @@ jobs:
     timeout-minutes: 25
     permissions:
       contents: read
+    outputs:
+      ran: ${{ steps.ran.outputs.ran }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -1164,6 +1155,11 @@ jobs:
         run: cargo run --locked --manifest-path tools/xtask/Cargo.toml --bin quint-pr-specs -- --base HEAD^1
       - name: quint declared fixtures match the specs
         run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- quint-fixtures --check
+      # Keep this step last and without an `if`: it runs only when every
+      # step before it passed, and Fraktor CI Gate fails a run without it.
+      - name: Report that quint-pr-checks ran
+        id: ran
+        run: echo "ran=true" | tee -a "$GITHUB_OUTPUT"
 
   quint-parts:
     needs: [pr-ci-jobs, schedule-gate]

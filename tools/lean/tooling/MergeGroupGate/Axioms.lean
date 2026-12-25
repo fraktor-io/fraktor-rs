@@ -15,6 +15,7 @@ import MergeGroupGate
 #print axioms MergeGroupGate.nextest_skipped_shard_rejected
 #print axioms MergeGroupGate.merge_group_quint_verify_gate_requires_changes_and_skip
 #print axioms MergeGroupGate.pr_ready_fraktor_gate_requires_itf_mbt
+#print axioms MergeGroupGate.pr_ready_quint_pr_checks_skipped_fails_closed
 #print axioms MergeGroupGate.pr_ready_quint_verify_gate_requires_pr_success
 #print axioms MergeGroupGate.pr_ready_quint_verify_gate_requires_full_success
 #print axioms MergeGroupGate.pr_ready_itf_mbt_skipped_fails_closed

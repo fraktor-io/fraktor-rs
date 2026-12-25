@@ -554,6 +554,8 @@ pub(super) fn gate_structural(caller: &Value) -> bool {
     && env["DOCS_CHECK_RESULT"] == "${{ needs.ci.outputs.docs-check-result }}"
     && env["FULL_CHECK"] == "${{ needs.ci.outputs.full-check }}"
     && env["ITF_MBT_RAN"] == "${{ needs.ci.outputs.itf-mbt-ran }}"
+    && env["QUINT_PR_CHECKS_NEEDED"] == "${{ needs.ci.outputs.quint-pr-checks-needed }}"
+    && env["QUINT_PR_CHECKS_RAN"] == "${{ needs.ci.outputs.quint-pr-checks-ran }}"
     && env.get("PR_CI_QUINT_MBT_MODE").is_none()
     && env["PR_CI_HOSTED_PLATFORM_CHECKS_MODE"] == "${{ vars.PR_CI_HOSTED_PLATFORM_CHECKS_MODE }}"
     && run.contains("MERGE_GROUP_PREFLIGHT_RESULT")
@@ -565,6 +567,7 @@ pub(super) fn gate_structural(caller: &Value) -> bool {
     && run.contains("PR_CI_HOSTED_PLATFORM_CHECKS_MODE=off:")
     && run.matches("printf '::warning::%s\\n' \"$hosted_reason\"").count() == 2
     && run.contains("if [[ \"$ITF_MBT_RAN\" != true ]]; then")
+    && run.contains("if [[ \"$QUINT_PR_CHECKS_NEEDED\" != false && \"$QUINT_PR_CHECKS_RAN\" != true ]]; then")
 }
 
 const KERNEL_NO_STD_IF: &str = "${{ !cancelled() && github.event_name != 'merge_group' && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'kernel-no-std') && (needs.pr-ci-jobs.outputs.kernel-no-std != 'false' || needs.pr-ci-jobs.outputs.execution-host-link-check != 'false' || needs.pr-ci-jobs.outputs.embedded-link-check != 'false' || needs.pr-ci-jobs.outputs.condition-one-coverage != 'false') && (github.event_name != 'schedule' || github.event.schedule == '17 3 * * *' || (needs.schedule-gate.result == 'success' && needs.schedule-gate.outputs.defer != 'true')) && !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}";
