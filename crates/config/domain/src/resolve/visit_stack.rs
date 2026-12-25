@@ -25,6 +25,12 @@ impl VisitStack {
     Self { entries: [0; Self::MAX_CAPACITY], len: 0, capacity: clamped }
   }
 
+  /// Creates the empty stack that takes over while the nodes of this one are suspended. The
+  /// suspended nodes still count toward the depth, so it holds only the nodes that are left.
+  pub fn restarted(&self) -> Self {
+    Self::new(self.capacity.saturating_sub(self.len))
+  }
+
   /// Returns the number of active nodes currently on the stack.
   pub fn len(&self) -> usize {
     self.len

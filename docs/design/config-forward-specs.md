@@ -224,7 +224,7 @@ Proofs live in `tools/lean/<src_dir>/<Name>/Proofs.lean`. No `sorry`, `admit`, o
 | `ConfigConcat` | `concat_strings_is_string`, `concat_lists_is_list`, `concat_objects_merges`, `concat_mixed_rejected`, `whitespace_kept_between_strings_only`, `index_key_non_negative_only`, `index_order_numeric` |
 | `ConfigUnits` | `memory_size_narrow_iff_le_u64_max`, `duration_lookup_documented`, `duration_lookup_rejects_uppercase`, `memory_lookup_documented`, `kibi_is_1024`, `kilo_is_1000`, `binary_multiplier_pow_1024`, `decimal_multiplier_pow_1000`, `integer_converts_exactly`, `fraction_truncates_toward_zero`, `fraction_within_one_unit`, `overflow_iff_exceeds_range`, `zero_is_zero`, `negative_duration_rejected` |
 | `ConfigMerge` | `decide_total`, `object_object_merges`, `non_object_hides_fallback`, `unresolved_winner_delays`, `absent_takes_fallback`, `fallback_assoc_on_kinds`, `resolved_non_object_idempotent`, `list_never_merges` |
-| `ConfigResolve` | `push_rejects_iff_member`, `push_depth_le_capacity`, `pop_push_id`, `optional_missing_not_error`, `required_missing_not_value`, `window_excludes_current`, `window_strictly_below`, `expansion_bytes_le_max`, `expansion_steps_le_max`, `expansion_exhaust_sticky` |
+| `ConfigResolve` | `push_rejects_iff_member`, `push_depth_le_capacity`, `pop_push_id`, `optional_missing_not_error`, `required_missing_not_value`, `window_excludes_current`, `window_strictly_below`, `layer_sees_only_earlier_definitions`, `layer_replaces_open_window`, `layer_restarts_iff_earlier_definition`, `restarted_depth_le_capacity`, `restarted_push_iff_room`, `cycle_is_a_missing_value`, `cycle_elsewhere_is_an_error`, `expansion_bytes_le_max`, `expansion_steps_le_max`, `expansion_exhaust_sticky` |
 | `ConfigEnv` | `mangle_requires_prefix`, `mangle_triple_to_underscore`, `mangle_double_to_dash`, `mangle_single_to_dot`, `mangle_len_le_input`, `mangle_deterministic`, `probe_stops_at_first_gap`, `probe_count_eq_gap_index` |
 | `ConfigInclude` | `accepted_never_above_root`, `parent_escape_rejected_default`, `absolute_rejected_default`, `opt_in_accepts_valid`, `include_depth_le_max`, `include_bytes_le_max`, `include_enter_leave_id` |
 
@@ -257,7 +257,7 @@ Each regression file links to its scenario in `links.yaml` under `fuzz_regressio
 | Scenarios (minimum, excluding SRS-CLOD-005) | 128 |
 | Quint specs | 4, with 19 invariants and 14 fault-mode negative-control runs |
 | MBT registrations | 4 positive, 11 negative (resolution 5, include 2, sandbox 2, load layering 2). The other 3 fault-mode runs (`noCycleCheck`, `includedOverridesIncluder`, `rootOnlyLookup`) stay Quint-only in `negative_control_runs`. |
-| Lean targets (product) | 8, with 81 theorems |
+| Lean targets (product) | 8, with 88 theorems |
 | Benchmarks | 1 CodSpeed case, `config/parse_resolve` |
 | Lean targets (tooling) | 2, with 13 theorems |
 | Quint specs (tooling) | 2 (`crate_boundary`, `forward_trace`), each with MBT against the real command |

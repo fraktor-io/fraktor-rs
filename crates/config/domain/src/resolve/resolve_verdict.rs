@@ -32,6 +32,17 @@ impl ResolveVerdict {
     }
   }
 
+  /// Decides the outcome of a substitution whose target ran into a cycle. An optional substitution on
+  /// the cycle treats it as a missing value (`HOCON.md` "Self-Referential Substitutions"). A cycle
+  /// that the substitution only leads to stays an error.
+  pub fn decide_cycle(optional: bool, on_cycle: bool) -> Self {
+    if optional && on_cycle {
+      Self::OmitOptional
+    } else {
+      Self::ErrorUnresolved
+    }
+  }
+
   /// Returns `true` when this verdict represents a resolution error.
   pub fn is_error(self) -> bool {
     matches!(self, Self::ErrorUnresolved)

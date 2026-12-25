@@ -11,3 +11,10 @@ import ConfigResolve
 #print axioms fraktor_config_domain.expansion_exhaust_sticky
 #print axioms fraktor_config_domain.window_excludes_current
 #print axioms fraktor_config_domain.window_strictly_below
+#print axioms fraktor_config_domain.layer_sees_only_earlier_definitions
+#print axioms fraktor_config_domain.layer_replaces_open_window
+#print axioms fraktor_config_domain.layer_restarts_iff_earlier_definition
+#print axioms fraktor_config_domain.restarted_depth_le_capacity
+#print axioms fraktor_config_domain.restarted_push_iff_room
+#print axioms fraktor_config_domain.cycle_is_a_missing_value
+#print axioms fraktor_config_domain.cycle_elsewhere_is_an_error

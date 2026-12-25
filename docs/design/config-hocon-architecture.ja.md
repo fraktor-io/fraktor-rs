@@ -83,7 +83,7 @@ crates/config/domain/src/
   units/       duration_unit.rs, memory_unit.rs, memory_size.rs, decimal_quantity.rs, unit_error.rs,
                unit_suffix.rs
   merge/       merge_decision.rs, value_kind.rs
-  resolve/     visit_stack.rs, resolve_verdict.rs, stack_window.rs, expansion_budget.rs
+  resolve/     visit_stack.rs, resolve_verdict.rs, stack_window.rs, layer_window.rs, expansion_budget.rs
   env/         force_key_mangling.rs, mangle_error.rs, list_index_probe.rs
   include/     include_budget.rs, include_path_policy.rs, path_verdict.rs, include_error.rs
 ```
@@ -108,9 +108,10 @@ crates/config/domain/src/
 | `MemoryUnit` | `B`、`b`、`byte`、`bytes`、10 の累乗の系列（`kB`、`MB`、… `YB`）、2 の累乗の系列（`K`、`k`、`Ki`、`KiB`、… `Y`、`YiB`）を、`HOCON.md` の "Size in bytes format" が挙げるとおりに引く。単位の無い数はバイトとする | `ConfigUnits` | `K` は 1024、`kB` は 1000。倍率はそれぞれ 1024 と 1000 の累乗である。 |
 | `DecimalQuantity` | 正確な小数：符号なし整数の仮数、10 進の桁、符号。検査つきの `u128` の計算でナノ秒かバイトに変え、0 の方向へ切り捨てる。浮動小数点は使わない | `ConfigUnits` | 整数の入力は正確に変わる。小数の結果は正確な値との差が 1 単位未満で、0 の方向へ切り捨てる。正確な値が範囲を超えるときにちょうど `Err` になる。どの単位でも 0 は 0 である。 |
 | `ValueKind`, `MergeDecision` | 値の種類の上の `withFallback` の判定表：オブジェクト同士はマージ、オブジェクトでない値は後ろの値を隠す、未解決の勝者は遅延マージになる、値の無い側は後ろの値を取る | `ConfigMerge` | 表は全域である。後ろの値の連鎖は種類の上で結合的である。解決済みのオブジェクトでない値は、どの後ろの値に対しても冪等である。 |
-| `VisitStack` | 節の識別子の固定容量のスタック。`push` は、節がすでに積まれていれば `Cycle`、容量に達していれば `DepthExceeded` を返す。置換の循環と include の循環に使う | `ConfigResolve` | `push` は節がすでに積まれているときにちょうど拒む。深さは容量の中にある。`push` のあと `pop` すると元に戻る。 |
-| `ResolveVerdict` | 引いた結果を決める：見つかった、省略可能で無い（フィールドか配列の要素を除く）、必須で無い（誤り）、環境変数に頼る | `ConfigResolve` | 省略可能で無いときは誤りにならない。必須で無いときは値を返さない。 |
+| `VisitStack` | 節の識別子の固定容量のスタック。`push` は、節がすでに積まれていれば `Cycle`、容量に達していれば `DepthExceeded` を返す。置換の循環と include の循環に使う | `ConfigResolve` | `push` は節がすでに積まれているときにちょうど拒む。深さは容量の中にある。`push` のあと `pop` すると元に戻る。始め直したスタックと、その間止めておく節は、合わせて容量の中にある。 |
+| `ResolveVerdict` | 引いた結果を決める：見つかった、省略可能で無い（フィールドか配列の要素を除く）、必須で無い（誤り）、環境変数に頼る。循環の結果も決める | `ConfigResolve` | 省略可能で無いときは誤りにならない。必須で無いときは値を返さない。循環の上にある置換は、値が無いときと同じ結果になる。よその循環に行き着くだけの置換は誤りになる。 |
 | `StackWindow` | 自分を参照するフィールドについて、マージのスタックのうち今の定義より厳密に下の部分を選ぶ | `ConfigResolve` | 窓は今の添字を含まないので、自己参照がそれ自身の循環になることはない。 |
+| `LayerWindow` | マージのスタックの層を評価する間、自己参照が読んでよいものを決める：置換か連結ならその下の層、配列かオブジェクトなら何も読まない | `ConfigResolve` | 自己参照に見えるのは前の定義だけで、見えるのは置換か連結からだけである。前の定義があるときにちょうど、循環の検出を始め直す。 |
 | `ExpansionBudget` | 解決したバイト数と解決の手数に上限を設け、置換の広がり（`a = ${b}${b}`、`b = ${c}${c}`、…）をメモリの枯渇ではなく誤りにする | `ConfigResolve` | 積み上げたバイト数と手数は上限を超えない。使い切った状態は戻らない。 |
 | `ForceKeyMangling` | `CONFIG_FORCE_` の接頭辞を持つ環境変数の名前を、呼び出し側のバッファに設定のパスとして書く。左から読み、長い並びを先に当て、`___` を `_`、`__` を `-`、`_` を `.` にする（`README.md` の "Optional system or env variable overrides"） | `ConfigEnv` | 接頭辞の無い名前は何も生まない。出力の長さは入力の長さ以下である。3 つの並びの規則が成り立つ。 |
 | `ListIndexProbe` | `${NAME[]}` について `NAME_0`、`NAME_1`、… を順に調べ、最初に欠けた添字で止まる（`HOCON.md` の "List values from environment variables"） | `ConfigEnv` | 最初の欠けで止まる。集めた数は欠けた添字に等しい。 |

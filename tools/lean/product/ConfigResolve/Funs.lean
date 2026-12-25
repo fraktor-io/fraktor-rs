@@ -77,6 +77,40 @@ def resolve.expansion_budget.ExpansionBudget.consume
             ok (core.result.Result.Ok (),
               { self with bytes := i2, steps := i3 })
 
+/-- [fraktor_config_domain::resolve::layer_window::{fraktor_config_domain::resolve::layer_window::LayerWindow}::select]:
+    Source: 'crates/config/domain/src/resolve/layer_window.rs', lines 27:2-35:3
+    Visibility: public -/
+def resolve.layer_window.LayerWindow.select
+  (is_container : Bool) (path_windowed : Bool)
+  (below : resolve.stack_window.StackWindow) :
+  Result resolve.layer_window.LayerWindow
+  := do
+  if is_container
+  then
+    if path_windowed
+    then ok resolve.layer_window.LayerWindow.Closed
+    else ok resolve.layer_window.LayerWindow.Unwindowed
+  else ok (resolve.layer_window.LayerWindow.Below below)
+
+/-- [fraktor_config_domain::resolve::stack_window::{fraktor_config_domain::resolve::stack_window::StackWindow}::is_empty]:
+    Source: 'crates/config/domain/src/resolve/stack_window.rs', lines 49:2-51:3
+    Visibility: public -/
+def resolve.stack_window.StackWindow.is_empty
+  (self : resolve.stack_window.StackWindow) : Result Bool := do
+  ok (self.start >= self.end)
+
+/-- [fraktor_config_domain::resolve::layer_window::{fraktor_config_domain::resolve::layer_window::LayerWindow}::reads_layers]:
+    Source: 'crates/config/domain/src/resolve/layer_window.rs', lines 39:2-44:3
+    Visibility: public -/
+def resolve.layer_window.LayerWindow.reads_layers
+  (self : resolve.layer_window.LayerWindow) : Result Bool := do
+  match self with
+  | resolve.layer_window.LayerWindow.Unwindowed => ok false
+  | resolve.layer_window.LayerWindow.Closed => ok false
+  | resolve.layer_window.LayerWindow.Below window =>
+    let b ← resolve.stack_window.StackWindow.is_empty window
+    ok (¬ b)
+
 /-- [fraktor_config_domain::resolve::resolve_verdict::{fraktor_config_domain::resolve::resolve_verdict::ResolveVerdict}::decide]:
     Source: 'crates/config/domain/src/resolve/resolve_verdict.rs', lines 21:2-33:3
     Visibility: public -/
@@ -101,8 +135,22 @@ def resolve.resolve_verdict.ResolveVerdict.decide
       then ok resolve.resolve_verdict.ResolveVerdict.OmitOptional
       else ok resolve.resolve_verdict.ResolveVerdict.ErrorUnresolved
 
+/-- [fraktor_config_domain::resolve::resolve_verdict::{fraktor_config_domain::resolve::resolve_verdict::ResolveVerdict}::decide_cycle]:
+    Source: 'crates/config/domain/src/resolve/resolve_verdict.rs', lines 38:2-44:3
+    Visibility: public -/
+def resolve.resolve_verdict.ResolveVerdict.decide_cycle
+  (optional : Bool) (on_cycle : Bool) :
+  Result resolve.resolve_verdict.ResolveVerdict
+  := do
+  if optional
+  then
+    if on_cycle
+    then ok resolve.resolve_verdict.ResolveVerdict.OmitOptional
+    else ok resolve.resolve_verdict.ResolveVerdict.ErrorUnresolved
+  else ok resolve.resolve_verdict.ResolveVerdict.ErrorUnresolved
+
 /-- [fraktor_config_domain::resolve::resolve_verdict::{fraktor_config_domain::resolve::resolve_verdict::ResolveVerdict}::is_error]:
-    Source: 'crates/config/domain/src/resolve/resolve_verdict.rs', lines 36:2-38:3
+    Source: 'crates/config/domain/src/resolve/resolve_verdict.rs', lines 47:2-49:3
     Visibility: public -/
 def resolve.resolve_verdict.ResolveVerdict.is_error
   (self : resolve.resolve_verdict.ResolveVerdict) : Result Bool := do
@@ -113,7 +161,7 @@ def resolve.resolve_verdict.ResolveVerdict.is_error
   | resolve.resolve_verdict.ResolveVerdict.ErrorUnresolved => ok true
 
 /-- [fraktor_config_domain::resolve::resolve_verdict::{fraktor_config_domain::resolve::resolve_verdict::ResolveVerdict}::yields_value]:
-    Source: 'crates/config/domain/src/resolve/resolve_verdict.rs', lines 41:2-43:3
+    Source: 'crates/config/domain/src/resolve/resolve_verdict.rs', lines 52:2-54:3
     Visibility: public -/
 def resolve.resolve_verdict.ResolveVerdict.yields_value
   (self : resolve.resolve_verdict.ResolveVerdict) : Result Bool := do
@@ -159,13 +207,6 @@ def resolve.stack_window.StackWindow.len
   (self : resolve.stack_window.StackWindow) : Result Std.Usize := do
   ok (core.num.Usize.saturating_sub self.end self.start)
 
-/-- [fraktor_config_domain::resolve::stack_window::{fraktor_config_domain::resolve::stack_window::StackWindow}::is_empty]:
-    Source: 'crates/config/domain/src/resolve/stack_window.rs', lines 49:2-51:3
-    Visibility: public -/
-def resolve.stack_window.StackWindow.is_empty
-  (self : resolve.stack_window.StackWindow) : Result Bool := do
-  ok (self.start >= self.end)
-
 /-- [fraktor_config_domain::resolve::stack_window::{fraktor_config_domain::resolve::stack_window::StackWindow}::contains]:
     Source: 'crates/config/domain/src/resolve/stack_window.rs', lines 54:2-56:3
     Visibility: public -/
@@ -195,8 +236,18 @@ def resolve.visit_stack.VisitStack.new
   let a := Array.repeat 64#usize 0#u32
   ok { entries := a, len := 0#usize, capacity := clamped }
 
+/-- [fraktor_config_domain::resolve::visit_stack::{fraktor_config_domain::resolve::visit_stack::VisitStack}::restarted]:
+    Source: 'crates/config/domain/src/resolve/visit_stack.rs', lines 30:2-32:3
+    Visibility: public -/
+def resolve.visit_stack.VisitStack.restarted
+  (self : resolve.visit_stack.VisitStack) :
+  Result resolve.visit_stack.VisitStack
+  := do
+  let i ← lift (core.num.Usize.saturating_sub self.capacity self.len)
+  resolve.visit_stack.VisitStack.new i
+
 /-- [fraktor_config_domain::resolve::visit_stack::{fraktor_config_domain::resolve::visit_stack::VisitStack}::contains]: loop 0:
-    Source: 'crates/config/domain/src/resolve/visit_stack.rs', lines 53:4-60:3
+    Source: 'crates/config/domain/src/resolve/visit_stack.rs', lines 59:4-66:3
     Visibility: public -/
 @[rust_loop]
 def resolve.visit_stack.VisitStack.contains_loop
@@ -216,7 +267,7 @@ def resolve.visit_stack.VisitStack.contains_loop
 partial_fixpoint
 
 /-- [fraktor_config_domain::resolve::visit_stack::{fraktor_config_domain::resolve::visit_stack::VisitStack}::contains]:
-    Source: 'crates/config/domain/src/resolve/visit_stack.rs', lines 50:2-60:3
+    Source: 'crates/config/domain/src/resolve/visit_stack.rs', lines 56:2-66:3
     Visibility: public -/
 def resolve.visit_stack.VisitStack.contains
   (self : resolve.visit_stack.VisitStack) (node : Std.U32) : Result Bool := do
@@ -227,7 +278,7 @@ def resolve.visit_stack.VisitStack.contains
   resolve.visit_stack.VisitStack.contains_loop self.entries node limit 0#usize
 
 /-- [fraktor_config_domain::resolve::visit_stack::{fraktor_config_domain::resolve::visit_stack::VisitStack}::push]:
-    Source: 'crates/config/domain/src/resolve/visit_stack.rs', lines 66:2-76:3
+    Source: 'crates/config/domain/src/resolve/visit_stack.rs', lines 72:2-82:3
     Visibility: public -/
 def resolve.visit_stack.VisitStack.push
   (self : resolve.visit_stack.VisitStack) (node : Std.U32) :
@@ -253,7 +304,7 @@ def resolve.visit_stack.VisitStack.push
         ok (core.result.Result.Ok (), { self with entries := a, len := i })
 
 /-- [fraktor_config_domain::resolve::visit_stack::{fraktor_config_domain::resolve::visit_stack::VisitStack}::pop]:
-    Source: 'crates/config/domain/src/resolve/visit_stack.rs', lines 79:2-88:3
+    Source: 'crates/config/domain/src/resolve/visit_stack.rs', lines 85:2-94:3
     Visibility: public -/
 def resolve.visit_stack.VisitStack.pop
   (self : resolve.visit_stack.VisitStack) :

@@ -437,3 +437,76 @@ fn substitution_depth_counts_the_nodes_above_a_self_reference_window() {
     assert_eq!(err, ConfigError::ExpansionExceeded { limit: depth as u64 });
   }
 }
+
+// `HOCON.md` lines 778-788: a hidden substitution is never evaluated. The layer that holds it may be
+// reached through self-references (PR #2984 review).
+#[test]
+fn fields_hidden_above_a_self_reference_are_not_evaluated() {
+  for (hocon, expected) in [
+    ("a = { x = ${a.x} }\na = ${?a}\na = { x = 1 } { y = ${a.x} }", r#"{"x":1,"y":1}"#),
+    ("a = { x = ${a.x} }\na = ${?a}\na = { x = 1 }", r#"{"x":1}"#),
+    // Every layer between the hiding value and the hidden one passes the hidden fields on.
+    ("a = { x = ${a.x}, z = 3 }\na = ${a}\na = ${?a}\na = { x = 1 }", r#"{"x":1,"z":3}"#),
+    // The hiding value is itself in the middle of the stack that the self-reference reads.
+    ("a = { x = ${a.x} }\na = { x = 1 }\na = ${a}\na = { y = 2 }", r#"{"x":1,"y":2}"#),
+    // One field is hidden above the self-reference and one in the layers that it reads.
+    ("a = { x = ${a.x}, y = ${a.y} }\na = { y = 2 }\na = ${a}\na = { x = 1 }", r#"{"x":1,"y":2}"#),
+    // A nested object hides only the fields it has.
+    ("a = { x = { p = ${a.x.p}, q = 2 } }\na = ${a}\na = { x = { p = 1 } }", r#"{"x":{"p":1,"q":2}}"#),
+    ("a = { x = { p = ${a.x.p} } }\na.x = ${a.x}\na = ${?a}\na = { x = { p = 1 } }", r#"{"x":{"p":1}}"#),
+    // The self-reference is a part of a concatenation.
+    ("a = { x = ${a.x} }\na = ${?a} { z = 3 }\na = { x = 1 }", r#"{"x":1,"z":3}"#),
+    ("a = { x = ${a.x} } ${?missing}\na = { x = 1 }", r#"{"x":1}"#),
+    // The self-reference is indirect.
+    ("a = { x = ${a.x} }\na = ${b}\na = { x = 1 }\nb = ${a}", r#"{"x":1}"#),
+  ] {
+    let resolved = Config::parse_str(hocon).expect("parse").resolve();
+    let rendered = resolved.map(|config| config.get_value("a").unwrap().render_json());
+    assert_eq!(rendered.as_deref(), Ok(expected), "hocon=`{hocon}`");
+  }
+
+  // Only definitions of `a` are hidden. The value of another path is read as a whole, so a cycle in it
+  // is still a cycle.
+  let other_path = resolve_err("a = ${b}\na = { x = 1 }\nb = { x = ${a} }");
+  assert!(matches!(other_path, ConfigError::Cycle { .. }), "other_path={other_path:?}");
+  let whole = resolve("a = { z = ${?a} }\na = { y = 7 }\na = { z = { z = [1] } }");
+  assert_eq!(whole.get_value("a").unwrap().render_json(), r#"{"y":7,"z":{"z":[1]}}"#);
+  let shared = resolve("a = { x = ${b} }\na = { x = { p = 1 } } ${?missing}\nb = { p = 2, q = 3, r = ${?missing} }");
+  assert_eq!(shared.get_value("a").unwrap().render_json(), r#"{"x":{"p":1,"q":3}}"#);
+  assert_eq!(shared.get_value("b").unwrap().render_json(), r#"{"p":2,"q":3}"#);
+
+  // A field that nothing hides is still evaluated.
+  let visible = resolve_err("a = { x = ${a.x} }\na = ${?a}\na = { y = 1 }");
+  assert!(matches!(visible, ConfigError::Cycle { .. }), "visible={visible:?}");
+
+  // The keys of a hidden list-like object still take part in the concatenation that reads it.
+  let list_like = resolve("a = { 0 = 5 }\na = [1] ${?a}\na = { 0 = 1 }");
+  assert_eq!(list_like.get_value("a").unwrap().render_json(), r#"{"0":1}"#);
+}
+
+// `HOCON.md` lines 714-717: an optional substitution treats a cycle as a missing value, also when it
+// reads the layers below a definition (PR #2984 review).
+#[test]
+fn optional_references_break_cycles_that_pass_through_a_window() {
+  for (hocon, a, b) in [
+    ("a = ${b}\na = { x = 1 } ${b}\nb = ${?a}\nb = {}", r#"{"x":1}"#, "{}"),
+    ("b = ${?a}\nb = {}\na = ${b}\na = { x = 1 } ${b}", r#"{"x":1}"#, "{}"),
+    // The optional reference is an element of an array, which never looks backward.
+    ("a = ${b}\na = ${b}\nb = [${?a}]\nb = ${b} [1]", "[1]", "[1]"),
+  ] {
+    let resolved = Config::parse_str(hocon).expect("parse").resolve();
+    let config = resolved.unwrap_or_else(|err| panic!("hocon=`{hocon}` err={err:?}"));
+    assert_eq!(config.get_value("a").unwrap().render_json(), a, "hocon=`{hocon}`");
+    assert_eq!(config.get_value("b").unwrap().render_json(), b, "hocon=`{hocon}`");
+  }
+
+  // Without the `?` the same cycle is an error.
+  let required = resolve_err("a = ${b}\na = { x = 1 } ${b}\nb = ${a}\nb = {}");
+  assert!(matches!(required, ConfigError::Cycle { .. }), "required={required:?}");
+
+  // An optional reference to a cycle that it is not a part of fails as well.
+  for hocon in ["a = ${c}\na = ${?b}\"z\"\nb = ${a}\nc = ${a}", "a = { y = 1 }\na = ${?b}\nb = ${c}\nc = ${b}"] {
+    let outside = resolve_err(hocon);
+    assert!(matches!(outside, ConfigError::Cycle { .. }), "hocon=`{hocon}` outside={outside:?}");
+  }
+}

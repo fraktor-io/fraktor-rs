@@ -2,15 +2,15 @@
 import ConfigResolve.Funs
 
 /-! Formal proofs for `fraktor-config-domain::resolve` (`VisitStack`, `ResolveVerdict`,
-`StackWindow`, `ExpansionBudget`, #1012, #1015).
+`StackWindow`, `LayerWindow`, `ExpansionBudget`, #1012, #1015).
 
-Covers all 10 cycle-detection, lookup-verdict, self-reference stack-window, and expansion-budget
+Covers all 17 cycle-detection, lookup-verdict, self-reference window, and expansion-budget
 theorems of `ConfigResolve` per `docs/design/config-forward-specs.md`. -/
 
 open Aeneas Aeneas.Std Result
 
 namespace fraktor_config_domain
-open resolve.expansion_budget resolve.expansion_error resolve.resolve_verdict
+open resolve.expansion_budget resolve.expansion_error resolve.layer_window resolve.resolve_verdict
   resolve.stack_window resolve.visit_error resolve.visit_stack
 
 /-- Whether `node` occurs in the active prefix `[0, min len MAX_CAPACITY)` of `s`. -/
@@ -421,5 +421,151 @@ theorem window_strictly_below (stack_len current_index idx : Std.Usize) :
       constructor
       · intro hf; cases hf
       · rintro ⟨h1, h2⟩; exfalso; scalar_tac
+
+/-- The definition at `idx` of a merge stack is visible to a self-reference through `w`. -/
+def visible (w : LayerWindow) (idx : Nat) : Prop :=
+  match w with
+  | .Below s => s.start.val ≤ idx ∧ idx < s.«end».val
+  | _ => False
+
+private theorem below_spec (stack_len current_index : Std.Usize) :
+    StackWindow.below stack_len current_index ⦃ w =>
+      w.«end» = stack_len ∧ w.start.val = min (current_index.val + 1) stack_len.val ⦄ := by
+  unfold StackWindow.below
+  by_cases hlt : current_index < stack_len
+  · simp only [hlt, ↓reduceIte]
+    step as ⟨next, hnext⟩
+    by_cases hnext_lt : next < stack_len
+    · simp only [hnext_lt, ↓reduceIte, WP.spec_ok, true_and]; scalar_tac
+    · simp only [hnext_lt, ↓reduceIte, WP.spec_ok, true_and]; scalar_tac
+  · simp only [hlt, ↓reduceIte, WP.spec_ok, true_and]; scalar_tac
+
+/-- A self-reference sees a definition if and only if the field value is a substitution or a value
+    concatenation and the definition is an earlier one. An array or an object sees none.
+    Source: Lightbend config v1.4.9 `HOCON.md:669-694` (self-referential field) and
+    `HOCON.md:745-748` (the earlier value). -/
+theorem layer_sees_only_earlier_definitions (is_container path_windowed : Bool)
+    (stack_len current_index : Std.Usize) (idx : Nat) :
+    (do let below ← StackWindow.below stack_len current_index
+        LayerWindow.select is_container path_windowed below) ⦃ w =>
+      visible w idx ↔
+        is_container = false ∧ current_index.val < idx ∧ idx < stack_len.val ⦄ := by
+  refine WP.spec_bind (below_spec stack_len current_index) ?_
+  rintro s ⟨hend, hstart⟩
+  cases is_container <;> cases path_windowed <;>
+    simp only [LayerWindow.select, visible, Bool.false_eq_true, ↓reduceIte, WP.spec_ok, hend,
+      hstart, true_and, false_and, reduceCtorEq] <;>
+    constructor <;> rintro ⟨h1, h2⟩ <;> constructor <;> scalar_tac
+
+/-- A layer never leaves the window of an outer definition of the same path in force. An array or an
+    object inside a self-referential field therefore stays an unbreakable cycle.
+    Source: Lightbend config v1.4.9 `HOCON.md:684-694`. -/
+theorem layer_replaces_open_window (is_container : Bool) (below : StackWindow) :
+    LayerWindow.select is_container true below ⦃ w => w ≠ .Unwindowed ⦄ := by
+  cases is_container <;> simp [LayerWindow.select]
+
+/-- Cycle detection starts anew if and only if an earlier definition exists for the self-reference to
+    read. Without one the cycle stands.
+    Source: Lightbend config v1.4.9 `HOCON.md:849-853`. -/
+theorem layer_restarts_iff_earlier_definition (is_container path_windowed : Bool)
+    (stack_len current_index : Std.Usize) :
+    (do let below ← StackWindow.below stack_len current_index
+        let w ← LayerWindow.select is_container path_windowed below
+        LayerWindow.reads_layers w) ⦃ b =>
+      b = true ↔
+        is_container = false ∧ ∃ idx : Nat, current_index.val < idx ∧ idx < stack_len.val ⦄ := by
+  refine WP.spec_bind (below_spec stack_len current_index) ?_
+  rintro s ⟨hend, hstart⟩
+  cases is_container with
+  | true =>
+    cases path_windowed <;> simp [LayerWindow.select, LayerWindow.reads_layers]
+  | false =>
+    simp only [LayerWindow.select, LayerWindow.reads_layers, StackWindow.is_empty,
+      Bool.false_eq_true, ↓reduceIte, bind_ok, WP.spec_ok, true_and]
+    constructor
+    · intro hb
+      refine ⟨current_index.val + 1, Nat.lt_succ_self _, ?_⟩
+      have hlt : ¬ (s.start >= s.«end») := by simpa using hb
+      scalar_tac
+    · rintro ⟨idx, h1, h2⟩
+      have hlt : ¬ (s.start >= s.«end») := by scalar_tac
+      simpa using hlt
+
+private theorem usize_saturating_sub_val (x y : Std.Usize) :
+    (core.num.Usize.saturating_sub x y).val = x.val - y.val := by
+  simp only [core.num.Usize.saturating_sub, UScalar.saturating_sub, UScalar.val, BitVec.toNat_ofNat]
+  rw [Nat.max_eq_right (Nat.zero_le _)]
+  exact Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (Nat.sub_le _ _) x.bv.isLt)
+
+private theorem restarted_spec (s : VisitStack) :
+    VisitStack.restarted s ⦃ t =>
+      t.len.val = 0 ∧
+      t.capacity.val = min (s.capacity.val - s.len.val) VisitStack.MAX_CAPACITY.val ⦄ := by
+  have hsub := usize_saturating_sub_val s.capacity s.len
+  unfold VisitStack.restarted VisitStack.new
+  simp only [lift, bind_ok]
+  by_cases hgt : core.num.Usize.saturating_sub s.capacity s.len > VisitStack.MAX_CAPACITY
+  · simp only [hgt, ↓reduceIte, bind_ok, WP.spec_ok]
+    constructor <;> scalar_tac
+  · simp only [hgt, ↓reduceIte, bind_ok, WP.spec_ok]
+    constructor <;> scalar_tac
+
+/-- However deep the restarted stack grows, the suspended nodes and the new ones together stay within
+    the capacity of the suspended stack. -/
+theorem restarted_depth_le_capacity (s : VisitStack) (depth : Nat) :
+    VisitStack.restarted s ⦃ t =>
+      t.len.val = 0 ∧
+      (0 < depth → depth ≤ t.capacity.val → s.len.val + depth ≤ s.capacity.val) ⦄ := by
+  refine WP.spec_mono (restarted_spec s) ?_
+  rintro t ⟨hlen, hcap⟩
+  exact ⟨hlen, fun h1 h2 => by scalar_tac⟩
+
+/-- A restarted stack accepts every node, also a suspended one, exactly when the suspended stack has
+    room for one more. It never reports a cycle for the first node. -/
+theorem restarted_push_iff_room (s : VisitStack) (node : Std.U32) :
+    (do let t ← VisitStack.restarted s
+        VisitStack.push t node) ⦃ res =>
+      (res.1 = .Ok () ↔ s.len.val < s.capacity.val) ∧ res.1 ≠ .Err .Cycle ⦄ := by
+  refine WP.spec_bind (restarted_spec s) ?_
+  rintro t ⟨hlen, hcap⟩
+  have hmax : VisitStack.MAX_CAPACITY.val = 64 := by unfold VisitStack.MAX_CAPACITY; rfl
+  have hfresh : ¬ isMember t node := by
+    rintro ⟨j, hj, _⟩
+    scalar_tac
+  unfold VisitStack.push
+  refine WP.spec_bind (contains_spec t node) ?_
+  intro b hb
+  cases b with
+  | true => exact absurd (hb.mp rfl) hfresh
+  | false =>
+    simp only [Bool.false_eq_true, ↓reduceIte]
+    by_cases hfull : t.len >= t.capacity
+    · simp only [hfull, ↓reduceIte, WP.spec_ok]
+      have hno : ¬ s.len.val < s.capacity.val := by scalar_tac
+      simp [hno]
+    · simp only [hfull, ↓reduceIte]
+      have hroom : s.len.val < s.capacity.val := by scalar_tac
+      have hnmax : ¬ (t.len >= VisitStack.MAX_CAPACITY) := by scalar_tac
+      have hlt_a : t.len.val < t.entries.val.length := by
+        have ha : t.entries.val.length = 64 := t.entries.property
+        scalar_tac
+      simp only [hnmax, ↓reduceIte, array_update_ok t.entries t.len node hlt_a, bind_ok]
+      step as ⟨i, hi⟩
+      simp [hroom]
+
+/-- A substitution on a cycle gets the verdict of a substitution whose target is missing.
+    Source: Lightbend config v1.4.9 `HOCON.md:714-717` and `HOCON.md:851-853`. -/
+theorem cycle_is_a_missing_value (optional : Bool) :
+    ResolveVerdict.decide_cycle optional true =
+      ResolveVerdict.decide optional false false false := by
+  cases optional <;> simp [ResolveVerdict.decide_cycle, ResolveVerdict.decide]
+
+/-- A substitution that only leads to a cycle between other fields fails, also when it is optional.
+    Source: Lightbend config v1.4.9
+    `ConfigSubstitutionTest.scala::throwOnOptionalReferenceToNonOptionalCycle`. -/
+theorem cycle_elsewhere_is_an_error (optional : Bool) :
+    (do let v ← ResolveVerdict.decide_cycle optional false
+        ResolveVerdict.is_error v) = ok true := by
+  cases optional <;> simp [ResolveVerdict.decide_cycle, ResolveVerdict.is_error]
 
 end fraktor_config_domain

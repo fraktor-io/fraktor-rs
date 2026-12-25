@@ -3,7 +3,7 @@
 //! Unit and property tests for `VisitStack`, `ResolveVerdict`, and `ExpansionBudget` (#1012).
 
 use fraktor_config_domain::resolve::{
-  ExpansionBudget, ExpansionError, ResolveVerdict, StackWindow, VisitError, VisitStack,
+  ExpansionBudget, ExpansionError, LayerWindow, ResolveVerdict, StackWindow, VisitError, VisitStack,
 };
 
 #[test]
@@ -171,4 +171,46 @@ fn stack_window_selects_strictly_below_current_index() {
   let max_edge = StackWindow::below(usize::MAX, usize::MAX);
   assert!(max_edge.is_empty());
   assert!(!max_edge.contains(usize::MAX));
+}
+
+#[test]
+fn layer_window_looks_backward_only_from_substitutions_and_concatenations() {
+  for (stack_len, index) in [(0, 0), (1, 0), (2, 0), (3, 1), (3, 2), (3, 9), (usize::MAX, usize::MAX)] {
+    let below = StackWindow::below(stack_len, index);
+    for path_windowed in [false, true] {
+      let window = LayerWindow::select(false, path_windowed, below);
+      assert_eq!(window, LayerWindow::Below(below));
+      assert_eq!(window.reads_layers(), index < stack_len && index + 1 < stack_len);
+    }
+    assert_eq!(LayerWindow::select(true, false, below), LayerWindow::Unwindowed);
+    assert_eq!(LayerWindow::select(true, true, below), LayerWindow::Closed);
+  }
+  assert!(!LayerWindow::Unwindowed.reads_layers());
+  assert!(!LayerWindow::Closed.reads_layers());
+}
+
+#[test]
+fn restarted_visit_stack_accepts_suspended_nodes_within_the_remaining_depth() {
+  let mut stack = VisitStack::new(3);
+  assert_eq!(stack.push(1), Ok(()));
+  let mut inner = stack.restarted();
+  assert!(inner.is_empty());
+  assert_eq!(inner.capacity(), 2);
+  assert_eq!(inner.push(1), Ok(()));
+  assert_eq!(inner.push(2), Ok(()));
+  assert_eq!(inner.push(3), Err(VisitError::DepthExceeded));
+  assert_eq!(stack.as_slice(), &[1]);
+
+  let mut full = inner.restarted();
+  assert_eq!(full.capacity(), 0);
+  assert_eq!(full.push(1), Err(VisitError::DepthExceeded));
+  assert_eq!(VisitStack::new(usize::MAX).restarted().capacity(), VisitStack::MAX_CAPACITY);
+}
+
+#[test]
+fn only_an_optional_substitution_on_the_cycle_is_omitted() {
+  assert_eq!(ResolveVerdict::decide_cycle(true, true), ResolveVerdict::OmitOptional);
+  for (optional, on_cycle) in [(true, false), (false, true), (false, false)] {
+    assert_eq!(ResolveVerdict::decide_cycle(optional, on_cycle), ResolveVerdict::ErrorUnresolved);
+  }
 }

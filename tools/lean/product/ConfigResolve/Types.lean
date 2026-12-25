@@ -39,6 +39,22 @@ inductive resolve.expansion_error.ExpansionError where
 | StepsExceeded : resolve.expansion_error.ExpansionError
 | Exhausted : resolve.expansion_error.ExpansionError
 
+/-- [fraktor_config_domain::resolve::stack_window::StackWindow]
+    Source: 'crates/config/domain/src/resolve/stack_window.rs', lines 11:0-14:1
+    Visibility: public -/
+structure resolve.stack_window.StackWindow where
+  start : Std.Usize
+  «end» : Std.Usize
+
+/-- [fraktor_config_domain::resolve::layer_window::LayerWindow]
+    Source: 'crates/config/domain/src/resolve/layer_window.rs', lines 13:0-21:1
+    Visibility: public -/
+@[discriminant isize]
+inductive resolve.layer_window.LayerWindow where
+| Unwindowed : resolve.layer_window.LayerWindow
+| Closed : resolve.layer_window.LayerWindow
+| Below : resolve.stack_window.StackWindow → resolve.layer_window.LayerWindow
+
 /-- [fraktor_config_domain::resolve::resolve_verdict::ResolveVerdict]
     Source: 'crates/config/domain/src/resolve/resolve_verdict.rs', lines 7:0-16:1
     Visibility: public -/
@@ -48,13 +64,6 @@ inductive resolve.resolve_verdict.ResolveVerdict where
 | UseEnvFallback : resolve.resolve_verdict.ResolveVerdict
 | OmitOptional : resolve.resolve_verdict.ResolveVerdict
 | ErrorUnresolved : resolve.resolve_verdict.ResolveVerdict
-
-/-- [fraktor_config_domain::resolve::stack_window::StackWindow]
-    Source: 'crates/config/domain/src/resolve/stack_window.rs', lines 11:0-14:1
-    Visibility: public -/
-structure resolve.stack_window.StackWindow where
-  start : Std.Usize
-  «end» : Std.Usize
 
 /-- [fraktor_config_domain::resolve::visit_error::VisitError]
     Source: 'crates/config/domain/src/resolve/visit_error.rs', lines 7:0-12:1
