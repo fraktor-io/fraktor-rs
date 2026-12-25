@@ -21,7 +21,7 @@ set_option maxRecDepth 2048
 namespace fraktor_actor_kernel_domain
 
 /-- [fraktor_actor_kernel_domain::pattern::detached::poll_end::PollEnd]
-    Source: 'crates/actor/kernel-domain/src/pattern/detached/poll_end.rs', lines 22:0-29:1
+    Source: 'crates/actor/kernel-domain/src/pattern/detached/poll_end.rs', lines 23:0-30:1
     Visibility: public -/
 @[discriminant isize]
 inductive pattern.detached.poll_end.PollEnd where
@@ -30,7 +30,7 @@ inductive pattern.detached.poll_end.PollEnd where
 | Release : pattern.detached.poll_end.PollEnd
 
 /-- [fraktor_actor_kernel_domain::pattern::detached::run_phase::RunPhase]
-    Source: 'crates/actor/kernel-domain/src/pattern/detached/run_phase.rs', lines 34:0-45:1
+    Source: 'crates/actor/kernel-domain/src/pattern/detached/run_phase.rs', lines 35:0-46:1
     Visibility: public -/
 @[discriminant isize]
 inductive pattern.detached.run_phase.RunPhase where
@@ -41,7 +41,7 @@ inductive pattern.detached.run_phase.RunPhase where
 | Ended : pattern.detached.run_phase.RunPhase
 
 /-- [fraktor_actor_kernel_domain::pattern::detached::run_phase::{fraktor_actor_kernel_domain::pattern::detached::run_phase::RunPhase}::on_wake]:
-    Source: 'crates/actor/kernel-domain/src/pattern/detached/run_phase.rs', lines 51:2-57:3
+    Source: 'crates/actor/kernel-domain/src/pattern/detached/run_phase.rs', lines 52:2-58:3
     Visibility: public -/
 def pattern.detached.run_phase.RunPhase.on_wake
   (self : pattern.detached.run_phase.RunPhase) :
@@ -60,7 +60,7 @@ def pattern.detached.run_phase.RunPhase.on_wake
     ok (pattern.detached.run_phase.RunPhase.Ended, false)
 
 /-- [fraktor_actor_kernel_domain::pattern::detached::run_phase::{fraktor_actor_kernel_domain::pattern::detached::run_phase::RunPhase}::on_poll_begins]:
-    Source: 'crates/actor/kernel-domain/src/pattern/detached/run_phase.rs', lines 62:2-67:3
+    Source: 'crates/actor/kernel-domain/src/pattern/detached/run_phase.rs', lines 63:2-68:3
     Visibility: public -/
 def pattern.detached.run_phase.RunPhase.on_poll_begins
   (self : pattern.detached.run_phase.RunPhase) :
@@ -79,7 +79,7 @@ def pattern.detached.run_phase.RunPhase.on_poll_begins
     ok (pattern.detached.run_phase.RunPhase.Ended, false)
 
 /-- [fraktor_actor_kernel_domain::pattern::detached::run_phase::{fraktor_actor_kernel_domain::pattern::detached::run_phase::RunPhase}::on_poll_pends]:
-    Source: 'crates/actor/kernel-domain/src/pattern/detached/run_phase.rs', lines 71:2-78:3
+    Source: 'crates/actor/kernel-domain/src/pattern/detached/run_phase.rs', lines 72:2-79:3
     Visibility: public -/
 def pattern.detached.run_phase.RunPhase.on_poll_pends
   (self : pattern.detached.run_phase.RunPhase) :
@@ -104,7 +104,7 @@ def pattern.detached.run_phase.RunPhase.on_poll_pends
       pattern.detached.poll_end.PollEnd.Release)
 
 /-- [fraktor_actor_kernel_domain::pattern::detached::run_phase::{fraktor_actor_kernel_domain::pattern::detached::run_phase::RunPhase}::on_turn_lost]:
-    Source: 'crates/actor/kernel-domain/src/pattern/detached/run_phase.rs', lines 83:2-88:3
+    Source: 'crates/actor/kernel-domain/src/pattern/detached/run_phase.rs', lines 84:2-89:3
     Visibility: public -/
 def pattern.detached.run_phase.RunPhase.on_turn_lost
   (self : pattern.detached.run_phase.RunPhase) :
@@ -123,7 +123,7 @@ def pattern.detached.run_phase.RunPhase.on_turn_lost
     ok pattern.detached.run_phase.RunPhase.Ended
 
 /-- [fraktor_actor_kernel_domain::pattern::detached::run_phase::{fraktor_actor_kernel_domain::pattern::detached::run_phase::RunPhase}::on_release]:
-    Source: 'crates/actor/kernel-domain/src/pattern/detached/run_phase.rs', lines 94:2-99:3
+    Source: 'crates/actor/kernel-domain/src/pattern/detached/run_phase.rs', lines 95:2-100:3
     Visibility: public -/
 def pattern.detached.run_phase.RunPhase.on_release
   (self : pattern.detached.run_phase.RunPhase) :
