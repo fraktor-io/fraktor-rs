@@ -136,11 +136,14 @@ impl LightArrayRevolverScheduler {
   }
 
   /// Returns whether a budgeted turn left due work behind: the scheduler has
-  /// a catch-up budget, is open, holds a task, and its wheel is behind its
-  /// clock. Without a budget it is always `false`, so the driver of a system
-  /// without one behaves as before (#1710).
+  /// a catch-up budget, is open, holds an uncancelled task, and its wheel is
+  /// behind its clock. Without a budget it is always `false`, so the driver of
+  /// a system without one behaves as before (#1710).
   pub(crate) fn is_catching_up(&self) -> bool {
-    self.inner.catch_up_tick_budget.is_some() && self.needs_drive()
+    self.inner.catch_up_tick_budget.is_some()
+      && !self.is_closed()
+      && self.inner.has_active_scheduled()
+      && self.ticks_behind() > 0
   }
 
   fn ticks_behind(&self) -> u64 {
