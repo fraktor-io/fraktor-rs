@@ -531,12 +531,12 @@ impl State<Replay> for Observed {
   }
 }
 
-fn directed_of(spec: &str, main: &str, run: &str) -> TestRunner<TestConfig> {
+fn directed(run: &str) -> TestRunner<TestConfig> {
   TestRunner {
     test_name: run.into(),
     gen_config: TestConfig {
-      spec: spec.into(),
-      main: Some(main.into()),
+      spec: SPEC.into(),
+      main: Some(MAIN.into()),
       test: run.into(),
       max_samples: Some(1),
       seed: SEED.into(),
@@ -544,16 +544,12 @@ fn directed_of(spec: &str, main: &str, run: &str) -> TestRunner<TestConfig> {
   }
 }
 
-fn directed(run: &str) -> TestRunner<TestConfig> {
-  directed_of(SPEC, MAIN, run)
-}
-
-fn random_of(spec: &str, main: &str, step: &str, max_samples: usize, max_steps: usize) -> TestRunner<RunConfig> {
+fn random(step: &str, max_samples: usize, max_steps: usize) -> TestRunner<RunConfig> {
   TestRunner {
     test_name: step.into(),
     gen_config: RunConfig {
-      spec: spec.into(),
-      main: Some(main.into()),
+      spec: SPEC.into(),
+      main: Some(MAIN.into()),
       init: Some("replayInit".into()),
       step: Some(step.into()),
       max_samples: Some(max_samples),
@@ -563,8 +559,60 @@ fn random_of(spec: &str, main: &str, step: &str, max_samples: usize, max_steps: 
   }
 }
 
-fn random(step: &str, max_samples: usize, max_steps: usize) -> TestRunner<RunConfig> {
-  random_of(SPEC, MAIN, step, max_samples, max_steps)
+fn refusal_directed(run: &str) -> TestRunner<TestConfig> {
+  TestRunner {
+    test_name: run.into(),
+    gen_config: TestConfig {
+      spec: REFUSAL_SPEC.into(),
+      main: Some(REFUSAL_MAIN.into()),
+      test: run.into(),
+      max_samples: Some(1),
+      seed: SEED.into(),
+    },
+  }
+}
+
+fn refusal_random(step: &str, max_samples: usize, max_steps: usize) -> TestRunner<RunConfig> {
+  TestRunner {
+    test_name: step.into(),
+    gen_config: RunConfig {
+      spec: REFUSAL_SPEC.into(),
+      main: Some(REFUSAL_MAIN.into()),
+      init: Some("replayInit".into()),
+      step: Some(step.into()),
+      max_samples: Some(max_samples),
+      max_steps: Some(max_steps),
+      seed: resolve_seed(SEED),
+    },
+  }
+}
+
+fn turn_directed(run: &str) -> TestRunner<TestConfig> {
+  TestRunner {
+    test_name: run.into(),
+    gen_config: TestConfig {
+      spec: TURN_SPEC.into(),
+      main: Some(TURN_MAIN.into()),
+      test: run.into(),
+      max_samples: Some(1),
+      seed: SEED.into(),
+    },
+  }
+}
+
+fn turn_random(step: &str, max_samples: usize, max_steps: usize) -> TestRunner<RunConfig> {
+  TestRunner {
+    test_name: step.into(),
+    gen_config: RunConfig {
+      spec: TURN_SPEC.into(),
+      main: Some(TURN_MAIN.into()),
+      init: Some("replayInit".into()),
+      step: Some(step.into()),
+      max_samples: Some(max_samples),
+      max_steps: Some(max_steps),
+      seed: resolve_seed(SEED),
+    },
+  }
 }
 
 const STEPS: [&str; 13] = [
@@ -646,11 +694,11 @@ fn direct_run_rejects_each_broken_protocol() {
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn direct_run_refusal_matches_quint_spec() {
   for run in ["refusedAfterCloseTest", "refusedTwiceTest", "closedLateTest", "closedBoxTest"] {
-    if let Err(error) = run_test(Replay::default(), directed_of(REFUSAL_SPEC, REFUSAL_MAIN, run)) {
+    if let Err(error) = run_test(Replay::default(), refusal_directed(run)) {
       panic!("{run}: {error:#}");
     }
   }
-  if let Err(error) = run_test(Replay::default(), random_of(REFUSAL_SPEC, REFUSAL_MAIN, "replayStep", 50, 40)) {
+  if let Err(error) = run_test(Replay::default(), refusal_random("replayStep", 50, 40)) {
     panic!("replayStep: {error:#}");
   }
 }
@@ -670,9 +718,7 @@ const REFUSAL_CONTROLS: [(&str, &str, Differs); 6] = [
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn direct_run_refusal_rejects_each_broken_protocol() {
   assert_all_rejected(REFUSAL_CONTROLS.map(|(run, step, differs)| {
-    rejected_as_named(run, Replay::default(), Some(step), differs, |replay| {
-      run_test(replay, directed_of(REFUSAL_SPEC, REFUSAL_MAIN, run))
-    })
+    rejected_as_named(run, Replay::default(), Some(step), differs, |replay| run_test(replay, refusal_directed(run)))
   }));
 }
 
@@ -680,11 +726,11 @@ fn direct_run_refusal_rejects_each_broken_protocol() {
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn direct_run_turn_matches_quint_spec() {
   for run in ["stopsInSecondRunTest", "secondMessageTest", "shutWithABoxTest"] {
-    if let Err(error) = run_test(Replay::default(), directed_of(TURN_SPEC, TURN_MAIN, run)) {
+    if let Err(error) = run_test(Replay::default(), turn_directed(run)) {
       panic!("{run}: {error:#}");
     }
   }
-  if let Err(error) = run_test(Replay::default(), random_of(TURN_SPEC, TURN_MAIN, "replayStep", 50, 40)) {
+  if let Err(error) = run_test(Replay::default(), turn_random("replayStep", 50, 40)) {
     panic!("replayStep: {error:#}");
   }
 }
@@ -700,8 +746,6 @@ const TURN_CONTROLS: [(&str, &str, Differs); 2] = [
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn direct_run_turn_rejects_each_broken_protocol() {
   assert_all_rejected(TURN_CONTROLS.map(|(run, step, differs)| {
-    rejected_as_named(run, Replay::default(), Some(step), differs, |replay| {
-      run_test(replay, directed_of(TURN_SPEC, TURN_MAIN, run))
-    })
+    rejected_as_named(run, Replay::default(), Some(step), differs, |replay| run_test(replay, turn_directed(run)))
   }));
 }
