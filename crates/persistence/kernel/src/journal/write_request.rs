@@ -28,14 +28,13 @@ use fraktor_actor_kernel::kernel::{
 };
 use fraktor_actor_port::execution_host;
 use fraktor_persistence_port::{journal::JournalWriteBatch, registry::ErasedJournal};
+pub(super) use stored::Stored;
 
 use super::{
   protocol::{AtomicWrite, PersistentEnvelope, WriteMessages, WriteResponse},
   resequencer::Desequenced,
 };
 use crate::adapter::{EventAdapters, PersistentRepr};
-
-pub(super) use stored::Stored;
 
 /// The events of a request as the plugin stores them, one group for each atomic
 /// write.
@@ -44,12 +43,12 @@ pub(super) type Prepared = Vec<Vec<Arc<PersistentRepr>>>;
 /// Applies the event adapters to the events of `messages`, turning panics into
 /// rejections (`WriteJournalBase.scala:27-32,43-59`, `AsyncWriteJournal.scala:247-263`).
 pub(super) fn prepare(messages: &[PersistentEnvelope], adapters: &EventAdapters) -> Result<Prepared, ActorError> {
-  catch_prepare(|| {
+  catch_panic(|| {
     atomic_writes(messages).map(|write| write.payload().iter().map(|repr| adapt(repr, adapters)).collect()).collect()
   })
 }
 
-fn catch_prepare<R>(body: impl FnOnce() -> Result<R, ActorError>) -> Result<R, ActorError> {
+fn catch_panic<R>(body: impl FnOnce() -> Result<R, ActorError>) -> Result<R, ActorError> {
   let mut body = Some(body);
   let mut outcome = None;
   match execution_host().catch(&mut || {
@@ -81,8 +80,10 @@ fn adapt(repr: &Arc<PersistentRepr>, adapters: &EventAdapters) -> Result<Arc<Per
 }
 
 /// Serializes the events and has the plugin store them. In Pekko a plugin
-/// serializes the events itself and rejects an atomic write that fails
-/// (`AsyncWriteJournal.scala:474-484`). Here all plugins share this step.
+/// serializes the events itself and rejects an atomic write that fails or throws
+/// (`AsyncWriteJournal.scala:474-484`). Here all plugins share this step, catching
+/// serializer panics per `AtomicWrite` so healthy writes still proceed without
+/// tripping the circuit breaker.
 pub(super) async fn store(
   journal: Arc<dyn ErasedJournal>,
   serialization: Arc<Serialization>,
@@ -100,8 +101,10 @@ pub(super) async fn store(
 }
 
 fn serialize(write: &[Arc<PersistentRepr>], serialization: &Serialization) -> Result<JournalWriteBatch, ActorError> {
-  let records = write.iter().map(|repr| repr.to_journal_record(serialization)).collect::<Result<Vec<_>, _>>()?;
-  Ok(JournalWriteBatch::new(write[0].persistence_id.clone(), records)?)
+  catch_panic(|| {
+    let records = write.iter().map(|repr| repr.to_journal_record(serialization)).collect::<Result<Vec<_>, _>>()?;
+    Ok(JournalWriteBatch::new(write[0].persistence_id.clone(), records)?)
+  })
 }
 
 /// Sends the responses to one request.
