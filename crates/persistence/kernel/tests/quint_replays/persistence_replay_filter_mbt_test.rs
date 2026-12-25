@@ -16,6 +16,7 @@
 
 //! Replays the writer and sequence-number checks of `ReplayFilter` (#2404).
 
+use fraktor_persistence_domain::journal::ReplayFilterConfigError;
 use fraktor_persistence_kernel::replay::{ReplayFilter, ReplayFilterMode};
 use fraktor_persistence_port::journal::JournalRecord;
 use quint_connect::{Config, Driver, Result, State, Step};
@@ -23,7 +24,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::mbt_support_test::{assert_rejects_mutants, pick, replay_mbt, Mutant};
 
-const SPEC: &str = "specs/persistence_replay_filter.qnt";
+const SPEC: &str = "specs/interface/persistence_replay_filter_contract.qnt";
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 struct Row {
@@ -32,16 +33,19 @@ struct Row {
 }
 
 #[derive(Debug, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
 struct Output {
   emitted: Vec<Row>,
   warnings: u64,
   failed: bool,
+  config_error: String,
 }
 
 #[derive(Default)]
 struct Filter {
   filter: Option<ReplayFilter>,
   emitted: Vec<Row>,
+  config_error: String,
 }
 
 impl Filter {
@@ -90,7 +94,20 @@ impl Driver for Filter {
       | "Init" => *self = Self::default(),
       | "Configure" => {
         let name: String = pick(step, "mode");
-        self.filter = Some(ReplayFilter::new(mode(&name), pick(step, "window"), pick(step, "maxOld")));
+        match ReplayFilter::new(mode(&name), pick(step, "window"), pick(step, "maxOld")) {
+          | Ok(filter) => {
+            self.filter = Some(filter);
+            self.config_error.clear();
+          },
+          | Err(ReplayFilterConfigError::ZeroWindowSize) => {
+            self.filter = None;
+            self.config_error = "windowSize".into();
+          },
+          | Err(ReplayFilterConfigError::ZeroMaxOldWriters) => {
+            self.filter = None;
+            self.config_error = "maxOldWriters".into();
+          },
+        }
       },
       | "Push" => {
         let pushed = self.configured().push(record(pick(step, "seq"), pick(step, "writer")));
@@ -114,6 +131,7 @@ impl State<Filter> for Output {
       emitted: driver.emitted.clone(),
       warnings: filter.map_or(0, ReplayFilter::warnings),
       failed: filter.is_some_and(ReplayFilter::is_failed),
+      config_error: driver.config_error.clone(),
     })
   }
 }
@@ -122,6 +140,9 @@ impl State<Filter> for Output {
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn replay_filter_replays_all_runs() {
   let runs = [
+    ("rejectZeroWindowTest", 2),
+    ("rejectZeroMaxOldWritersTest", 2),
+    ("unitBoundsWorkTest", 6),
     ("repairGoesBackTest", 8),
     ("warnGoesBackTest", 6),
     ("failGoesBackTest", 7),
@@ -139,6 +160,20 @@ fn replay_filter_replays_all_runs() {
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn replay_filter_rejects_broken_traces() {
   let mutants = [
+    Mutant {
+      name: "BugAcceptZeroWindow",
+      run: "rejectZeroWindowTest",
+      edits: &[("if (window <= 0) \"windowSize\"", "if (false) \"windowSize\"")],
+      violates: ("zeroConfigRefused", "configure"),
+      diverges: "rejectZeroWindowTest step 1 Configure.configError: expected \"\", got \"windowSize\"",
+    },
+    Mutant {
+      name: "BugAcceptZeroMaxOldWriters",
+      run: "rejectZeroMaxOldWritersTest",
+      edits: &[("else if (maxOld <= 0) \"maxOldWriters\"", "else if (false) \"maxOldWriters\"")],
+      violates: ("zeroConfigRefused", "configure"),
+      diverges: "rejectZeroMaxOldWritersTest step 1 Configure.configError: expected \"\", got \"maxOldWriters\"",
+    },
     Mutant {
       name: "BugIgnoreNumberThatGoesBack",
       run: "repairGoesBackTest",

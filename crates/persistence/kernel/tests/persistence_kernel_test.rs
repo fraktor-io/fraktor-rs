@@ -20,7 +20,7 @@
 
 use std::{
   future::{ready, Ready},
-  num::{NonZeroU32, NonZeroU64},
+  num::{NonZeroU32, NonZeroU64, NonZeroUsize},
   sync::Arc,
   task::Waker,
   time::Duration,
@@ -39,6 +39,7 @@ use fraktor_actor_kernel::kernel::{
 use fraktor_persistence_domain::{
   effector::EffectorPhase,
   event_sourcing::{Recovery, RetentionCriteria, SnapshotSelectionCriteria},
+  journal::ReplayFilterConfigError,
   journal_failure::{JournalFailureBackoff, JournalFailurePolicy, PendingRestart},
 };
 use fraktor_persistence_kernel::{
@@ -90,7 +91,7 @@ fn replay_filter_repairs_overlapping_writers_together_or_split() {
   let records =
     vec![rec("p1", 13, "A", false), rec("p1", 14, "A", false), rec("p1", 15, "A", false), rec("p1", 15, "B", false)];
 
-  let mut single = ReplayFilter::new(ReplayFilterMode::RepairByDiscardOld, 100, 10);
+  let mut single = ReplayFilter::new(ReplayFilterMode::RepairByDiscardOld, 100, 10).expect("valid bounds");
   let mut out = Vec::new();
   for r in records.clone() {
     out.extend(single.push(r).unwrap());
@@ -99,7 +100,7 @@ fn replay_filter_repairs_overlapping_writers_together_or_split() {
   let pairs: Vec<(u64, &str)> = out.iter().map(|r| (r.sequence_nr, r.writer_uuid.as_str())).collect();
   assert_eq!(pairs, vec![(13, "A"), (14, "A"), (15, "B")]);
 
-  let mut split = ReplayFilter::new(ReplayFilterMode::RepairByDiscardOld, 2, 10);
+  let mut split = ReplayFilter::new(ReplayFilterMode::RepairByDiscardOld, 2, 10).expect("valid bounds");
   let mut out2 = Vec::new();
   for r in records {
     out2.extend(split.push(r).unwrap());
@@ -110,8 +111,35 @@ fn replay_filter_repairs_overlapping_writers_together_or_split() {
 }
 
 #[test]
+fn replay_filter_refuses_zero_window_size_and_max_old_writers() {
+  let err_both = ReplayFilter::new(ReplayFilterMode::RepairByDiscardOld, 0, 0).unwrap_err();
+  assert_eq!(err_both, ReplayFilterConfigError::ZeroWindowSize);
+  assert!(err_both.to_string().contains("windowSize"));
+
+  let err_window = ReplayFilter::new(ReplayFilterMode::Warn, 0, 10).unwrap_err();
+  assert_eq!(err_window, ReplayFilterConfigError::ZeroWindowSize);
+  assert!(err_window.to_string().contains("windowSize"));
+
+  let err_writers = ReplayFilter::new(ReplayFilterMode::Fail, 100, 0).unwrap_err();
+  assert_eq!(err_writers, ReplayFilterConfigError::ZeroMaxOldWriters);
+  assert!(err_writers.to_string().contains("maxOldWriters"));
+
+  let cfg_err = PersistenceConfig::new("p1".into()).with_replay_window_size(0).unwrap_err();
+  assert_eq!(cfg_err, ReplayFilterConfigError::ZeroWindowSize);
+  assert!(cfg_err.to_string().contains("windowSize"));
+
+  let unit_cfg = PersistenceConfig::new("p1".into()).with_replay_window_size(1).expect("1 is accepted");
+  assert_eq!(unit_cfg.replay_window_size, NonZeroUsize::new(1).expect("non-zero"));
+
+  assert_eq!(
+    run_filter(ReplayFilterMode::RepairByDiscardOld, 1, 1, &[(1, "A"), (2, "B"), (3, "A")]),
+    (owned(&[(1, "A"), (2, "B")]), 1, None)
+  );
+}
+
+#[test]
 fn replay_filter_fail_clears_buffer_and_cancels_at_marker() {
-  let mut filter = ReplayFilter::new(ReplayFilterMode::Fail, 100, 10);
+  let mut filter = ReplayFilter::new(ReplayFilterMode::Fail, 100, 10).expect("valid bounds");
   assert!(filter.push(rec("p1", 13, "A", false)).unwrap().is_empty());
   assert!(filter.push(rec("p1", 15, "A", false)).unwrap().is_empty());
   let err = filter.push(rec("p1", 15, "B", false)).unwrap_err();
@@ -129,7 +157,7 @@ fn run_filter(
   max_old_writers: usize,
   rows: &[FilterRow],
 ) -> (Vec<(u64, String)>, u64, Option<JournalError>) {
-  let mut filter = ReplayFilter::new(mode, window, max_old_writers);
+  let mut filter = ReplayFilter::new(mode, window, max_old_writers).expect("valid bounds");
   let (mut emitted, mut error) = (Vec::new(), None);
   for (seq, writer) in rows {
     match filter.push(rec("p1", *seq, writer, false)) {
@@ -644,7 +672,7 @@ fn custom_recovery_forwards_full_snapshot_selection_bounds() {
 fn replay_filter_failure_preserves_previously_released_events() {
   let mut config = PersistenceConfig::new("p1".into());
   config.replay_filter_mode = ReplayFilterMode::Fail;
-  config.replay_window_size = 2;
+  config.replay_window_size = NonZeroUsize::new(2).expect("non-zero");
   let mut actor: PersistentActor<String> = PersistentActor::new(config, writer("w1"));
   let _ = actor.start();
   let _ = actor.on_snapshot_loaded(1, Ok(None));

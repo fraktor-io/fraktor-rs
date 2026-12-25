@@ -17,11 +17,12 @@
 //! Configuration for a [`crate::lifecycle::PersistentActor`].
 
 use alloc::string::String;
-use core::num::NonZeroU64;
+use core::num::{NonZeroU64, NonZeroUsize};
 
 use fraktor_persistence_domain::{
   effector::{EffectorPhase, StashOverflowStrategy},
   event_sourcing::{Recovery, RetentionCriteria},
+  journal::{ReplayFilterBounds, ReplayFilterConfigError},
   journal_failure::JournalFailurePolicy,
 };
 use fraktor_persistence_port::PersistencePluginId;
@@ -49,8 +50,8 @@ pub struct PersistenceConfig {
   pub stash_overflow_strategy: StashOverflowStrategy,
   /// Policy for overlapping writers detected during replay.
   pub replay_filter_mode: ReplayFilterMode,
-  /// Sliding window size for [`crate::replay::ReplayFilter`].
-  pub replay_window_size: usize,
+  /// Sliding window size for [`crate::replay::ReplayFilter`] (`ReplayFilter.scala:40`).
+  pub replay_window_size: NonZeroUsize,
   /// Number of sequence numbers that one request of a replay covers.
   pub replay_page_size: u64,
   /// Optional explicit journal plugin identifier; falls back to registry default when `None`.
@@ -67,6 +68,8 @@ pub struct PersistenceConfig {
 impl PersistenceConfig {
   /// `stash-capacity` in `reference.conf:29` of Pekko's `persistence-typed`.
   pub const TYPED_DEFAULT_STASH_CAPACITY: NonZeroU64 = NonZeroU64::new(4096).expect("not zero");
+  /// `replay-filter.window-size` in `reference.conf:252`.
+  pub const DEFAULT_REPLAY_WINDOW_SIZE: NonZeroUsize = NonZeroUsize::new(100).expect("not zero");
 
   /// Constructs a classic configuration with Pekko-aligned defaults for `persistence_id`
   /// (unbounded stash, failing on bounded overflow).
@@ -79,7 +82,7 @@ impl PersistenceConfig {
       stash_capacity: None,
       stash_overflow_strategy: StashOverflowStrategy::Fail,
       replay_filter_mode: ReplayFilterMode::RepairByDiscardOld,
-      replay_window_size: 100,
+      replay_window_size: Self::DEFAULT_REPLAY_WINDOW_SIZE,
       replay_page_size: 128,
       journal_plugin_id: None,
       snapshot_plugin_id: None,
@@ -106,5 +109,20 @@ impl PersistenceConfig {
       | Some(value) => NonZeroU64::new(value),
       | None => None,
     }
+  }
+
+  /// Validates and sets `replay_window_size` (`ReplayFilter.scala:40`).
+  ///
+  /// # Errors
+  ///
+  /// Returns [`ReplayFilterConfigError::ZeroWindowSize`] when `window_size == 0`.
+  pub fn with_replay_window_size(mut self, window_size: usize) -> Result<Self, ReplayFilterConfigError> {
+    let bounds = ReplayFilterBounds::new(
+      u64::try_from(window_size).unwrap_or(u64::MAX),
+      ReplayFilterBounds::DEFAULT.max_old_writers(),
+    )?;
+    let validated = usize::try_from(bounds.window_size()).unwrap_or(window_size);
+    self.replay_window_size = NonZeroUsize::new(validated).ok_or(ReplayFilterConfigError::ZeroWindowSize)?;
+    Ok(self)
   }
 }

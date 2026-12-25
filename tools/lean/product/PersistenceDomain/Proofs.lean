@@ -10,6 +10,7 @@ open event_sourcing.retention_criteria durable_state_revision persistence_mode
 open at_least_once_delivery.delivery_window at_least_once_delivery.redelivery_policy
 open effector.effector_phase effector.effector_event effector.command_decision
 open effector.stash_overflow_strategy
+open journal.replay_filter_bounds journal.replay_filter_config_error
 open journal.replay_session journal.response_order
 
 private theorem u64_saturating_sub_val (x y : U64) :
@@ -740,5 +741,51 @@ theorem replay_acknowledged_once (s s' : ReplaySession) (h : ReplaySession.ackno
   simp only [WP.spec_ok] at hs
   have hw := (hs.2 s' rfl).2.2.2
   simp [ReplaySession.acknowledge, hw]
+
+/- `ReplayFilterBounds::new` enforces Pekko's strict positivity requirements (`ReplayFilter.scala:40-41`,
+`persistence_replay_filter_contract.qnt`: `positiveBoundsOnly`, `zeroConfigRefused`):
+- `ZeroWindowSize` iff `window_size = 0`;
+- `ZeroMaxOldWriters` iff `window_size > 0` and `max_old_writers = 0`;
+- `Ok b` iff both are strictly positive, preserving both bounds. -/
+theorem replay_filter_bounds_spec (w m : U64) :
+    ReplayFilterBounds.new w m ⦃ r =>
+      (r = core.result.Result.Err ReplayFilterConfigError.ZeroWindowSize ↔ w.val = 0) ∧
+      (r = core.result.Result.Err ReplayFilterConfigError.ZeroMaxOldWriters ↔ 0 < w.val ∧ m.val = 0) ∧
+      (∀ b, r = core.result.Result.Ok b ↔ 0 < w.val ∧ 0 < m.val ∧ b.window_size = w ∧ b.max_old_writers = m) ⦄ := by
+  unfold ReplayFilterBounds.new
+  by_cases hw : w = 0#u64
+  · subst hw
+    simp
+  · have hw_pos : 0 < w.val := by
+      have hne : w.val ≠ 0 := fun h => hw (UScalar.eq_of_val_eq (h.trans (by simp)))
+      scalar_tac
+    have hw_ne0 : w.val ≠ 0 := by scalar_tac
+    by_cases hm : m = 0#u64
+    · subst hm
+      simp [hw, hw_ne0, hw_pos]
+    · have hm_pos : 0 < m.val := by
+        have hne : m.val ≠ 0 := fun h => hm (UScalar.eq_of_val_eq (h.trans (by simp)))
+        scalar_tac
+      have hm_ne0 : m.val ≠ 0 := by scalar_tac
+      simp only [hw, hm, ↓reduceIte, WP.spec_ok, reduceCtorEq, hw_ne0, hm_ne0, hw_pos, hm_pos,
+        and_false, true_and, core.result.Result.Ok.injEq, iff_false, not_false_eq_true]
+      intro b
+      constructor
+      · intro hb
+        subst hb
+        exact ⟨rfl, rfl⟩
+      · rintro ⟨hbw, hbm⟩
+        cases b
+        simp only at hbw hbm
+        subst hbw
+        subst hbm
+        rfl
+
+/- Pekko's default replay-filter bounds (`window-size = 100`, `max-old-writers = 10`,
+`persistence/src/main/resources/reference.conf:252-253`) are accepted by `ReplayFilterBounds::new`. -/
+theorem replay_filter_bounds_default_valid :
+    ReplayFilterBounds.new ReplayFilterBounds.DEFAULT.window_size ReplayFilterBounds.DEFAULT.max_old_writers =
+      ok (core.result.Result.Ok ReplayFilterBounds.DEFAULT) := by
+  simp [ReplayFilterBounds.new, ReplayFilterBounds.DEFAULT]
 
 end PersistenceDomain.Proofs

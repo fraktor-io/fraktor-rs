@@ -15,10 +15,11 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-// Filtering of replayed events by writer and sequence number (#2404).
+// Filtering of replayed events by writer and sequence number (#2404, #2506).
 //
 // Pekko v2.0.0 source:
 //   persistence/src/main/scala/org/apache/pekko/persistence/journal/ReplayFilter.scala
+//     40-41    windowSize > 0 and maxOldWriters > 0 are required
 //     75-78    buffer, old writers, current writer and its sequence number
 //     85-88    a full window releases its first event
 //     90-108   event from the current writer
@@ -33,7 +34,6 @@
 //   - The window releases an event when it fills, not when the next event arrives. The kernel
 //     returns events from a call and has no later message to wait for. The same events come out
 //     in the same order.
-//   - A violation adds to a counter where Pekko logs a warning. The kernel has no logging.
 //   - In Fail mode `push` returns an error, where Pekko sends ReplayMessagesFailure and cancels
 //     the replay session. The kernel stops the recovery on that error.
 module persistence_replay_filter {
@@ -62,6 +62,7 @@ module persistence_replay_filter {
   var pekko: Filter
   var received: List[Row]
   var open: bool
+  var configError: str
   // What a replay compares.
   var emitted: List[Row]
   var warnings: int
@@ -72,6 +73,11 @@ module persistence_replay_filter {
 
   pure def remembers(writers: List[str], writer: str): bool =
     writers.indices().exists(i => writers[i] == writer)
+
+  pure def validateConfig(window: int, maxOld: int): str =
+    if (window <= 0) "windowSize"
+    else if (maxOld <= 0) "maxOldWriters"
+    else ""
 
   // --- Pekko's receive ---
 
@@ -169,22 +175,28 @@ module persistence_replay_filter {
     pekko' = empty,
     received' = [],
     open' = false,
+    configError' = "",
     emitted' = [],
     warnings' = 0,
     failed' = false,
   }
 
-  action configure(mode: str, window: int, maxOld: int): bool = all {
-    config.mode == "none",
-    lastAction' = Configure({ mode: mode, window: window, maxOld: maxOld }),
-    config' = { mode: mode, window: window, maxOld: maxOld },
-    kernel' = kernel,
-    pekko' = pekko,
-    received' = received,
-    open' = true,
-    emitted' = emitted,
-    warnings' = warnings,
-    failed' = failed,
+  action configure(mode: str, window: int, maxOld: int): bool = {
+    val err = validateConfig(window, maxOld)
+    val valid = err == ""
+    all {
+      config.mode == "none",
+      lastAction' = Configure({ mode: mode, window: window, maxOld: maxOld }),
+      config' = if (valid) { mode: mode, window: window, maxOld: maxOld } else { mode: "rejected", window: window, maxOld: maxOld },
+      kernel' = kernel,
+      pekko' = pekko,
+      received' = received,
+      open' = valid,
+      configError' = err,
+      emitted' = emitted,
+      warnings' = warnings,
+      failed' = failed,
+    }
   }
 
   action push(seq: int, writer: str): bool = {
@@ -198,6 +210,7 @@ module persistence_replay_filter {
       pekko' = pekkoReceive(pekko, config, row),
       received' = received.append(row),
       open' = open,
+      configError' = configError,
       emitted' = after.emitted,
       warnings' = after.warnings,
       failed' = after.failed,
@@ -214,6 +227,7 @@ module persistence_replay_filter {
       pekko' = flushed(pekko),
       received' = received,
       open' = false,
+      configError' = configError,
       emitted' = after.emitted,
       warnings' = after.warnings,
       failed' = after.failed,
@@ -223,8 +237,8 @@ module persistence_replay_filter {
   action step = any {
     {
       nondet mode = oneOf(Set("repair", "warn", "fail"))
-      nondet window = oneOf(Set(1, 2, 4))
-      nondet maxOld = oneOf(Set(1, 2))
+      nondet window = oneOf(Set(0, 1, 2, 4))
+      nondet maxOld = oneOf(Set(0, 1, 2))
       configure(mode, window, maxOld)
     },
     {
@@ -244,6 +258,17 @@ module persistence_replay_filter {
     delivered == pekko.emitted.concat(pekko.buffer),
     kernel.warnings == pekko.warnings,
     kernel.failed == pekko.failed,
+  }
+
+  // Zero bounds are never accepted (`ReplayFilter.scala:40-41`).
+  val positiveBoundsOnly = open implies (config.window > 0 and config.maxOld > 0 and configError == "")
+
+  val zeroConfigRefused = match lastAction {
+    | Configure(c) =>
+      if (c.window <= 0) not(open) and configError == "windowSize"
+      else if (c.maxOld <= 0) not(open) and configError == "maxOldWriters"
+      else open and configError == ""
+    | _ => true
   }
 
   // One writer after another, each continuing from the numbers of the writer before it. A row
@@ -270,6 +295,8 @@ module persistence_replay_filter {
 
   val invariant = and {
     matchesPekko,
+    positiveBoundsOnly,
+    zeroConfigRefused,
     correctHistoryIsKept,
     lossIsReported,
     warnKeepsEverything,
@@ -279,6 +306,22 @@ module persistence_replay_filter {
   // --- runs ---
 
   pure def row(seq: int, writer: str): Row = { seq: seq, writer: writer }
+
+  run rejectZeroWindowTest = init
+    .then(configure("repair", 0, 10))
+    .expect(invariant and not(open) and configError == "windowSize")
+
+  run rejectZeroMaxOldWritersTest = init
+    .then(configure("repair", 10, 0))
+    .expect(invariant and not(open) and configError == "maxOldWriters")
+
+  run unitBoundsWorkTest = init
+    .then(configure("repair", 1, 1))
+    .then(push(1, "a"))
+    .then(push(2, "b"))
+    .then(push(3, "a"))
+    .then(flush)
+    .expect(invariant and warnings == 1 and emitted == [row(1, "a"), row(2, "b")])
 
   run repairGoesBackTest = init
     .then(configure("repair", 100, 10))

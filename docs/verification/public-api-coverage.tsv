@@ -663,6 +663,9 @@ pub const fn fraktor_persistence_domain::event_sourcing::SnapshotSelectionCriter
 pub const fn fraktor_persistence_domain::event_sourcing::SnapshotSelectionCriteria::min_sequence_nr(self) -> u64	stored-value
 pub const fn fraktor_persistence_domain::event_sourcing::SnapshotSelectionCriteria::min_timestamp(self) -> u64	stored-value
 pub const fn fraktor_persistence_domain::event_sourcing::SnapshotSelectionCriteria::new(max_sequence_nr: u64, max_timestamp: u64, min_sequence_nr: u64, min_timestamp: u64) -> Self	data-value
+pub const fn fraktor_persistence_domain::journal::ReplayFilterBounds::max_old_writers(self) -> u64	persistence-replay-filter
+pub const fn fraktor_persistence_domain::journal::ReplayFilterBounds::new(window_size: u64, max_old_writers: u64) -> Result<Self, ReplayFilterConfigError>	persistence-replay-filter
+pub const fn fraktor_persistence_domain::journal::ReplayFilterBounds::window_size(self) -> u64	persistence-replay-filter
 pub const fn fraktor_persistence_domain::journal::ReplaySession::acknowledge(self) -> Option<Self>	persistence-journal-domain
 pub const fn fraktor_persistence_domain::journal::ReplaySession::batch_end(self, batch_size: u64) -> u64	persistence-journal-domain
 pub const fn fraktor_persistence_domain::journal::ReplaySession::complete_batch(self, batch_end: u64, replayed: u64) -> Option<Self>	persistence-journal-domain
@@ -714,6 +717,7 @@ pub const fn fraktor_persistence_kernel::lifecycle::PersistentActor::phase(&self
 pub const fn fraktor_persistence_kernel::lifecycle::PersistentActor::replay_warnings(&self) -> u64	persistence-replay-warnings
 pub const fn fraktor_persistence_kernel::lifecycle::PersistentActor::session_id(&self) -> u64	persistence-recovery-and-journal
 pub const fn fraktor_persistence_kernel::lifecycle::PersistentActor::snapshot_recommended(&self) -> bool	persistence-recovery-and-journal
+pub const fn fraktor_persistence_kernel::replay::ReplayFilter::from_non_zero(mode: ReplayFilterMode, window_size: NonZeroUsize, max_old_writers: NonZeroUsize) -> Self	persistence-replay-filter
 pub const fn fraktor_persistence_kernel::replay::ReplayFilter::is_failed(&self) -> bool	persistence-replay-filter
 pub const fn fraktor_persistence_kernel::replay::ReplayFilter::warnings(&self) -> u64	persistence-replay-filter
 pub const fn fraktor_persistence_kernel::replay::ReplayPager::is_closed(&self) -> bool	persistence-recovery-and-journal
@@ -1827,6 +1831,8 @@ pub const fraktor_persistence_domain::effector::EffectorPhase::INITIAL: Self	per
 pub const fraktor_persistence_domain::event_sourcing::SequenceNr::ZERO: Self	data-value
 pub const fraktor_persistence_domain::event_sourcing::SnapshotSelectionCriteria::LATEST: Self	persistence-snapshot-selection
 pub const fraktor_persistence_domain::event_sourcing::SnapshotSelectionCriteria::NONE: Self	persistence-snapshot-selection
+pub const fraktor_persistence_domain::journal::ReplayFilterBounds::DEFAULT: Self	data-value
+pub const fraktor_persistence_kernel::lifecycle::PersistenceConfig::DEFAULT_REPLAY_WINDOW_SIZE: NonZeroUsize	data-value
 pub const fraktor_persistence_kernel::lifecycle::PersistenceConfig::TYPED_DEFAULT_STASH_CAPACITY: NonZeroU64	persistence-stash-capacity
 pub const fraktor_remote_kernel::kernel::event_log::RollingEventLog::COMMITTED: u8	remote-rolling-event-log
 pub const fraktor_remote_kernel::kernel::event_log::RollingEventLog::DIRTY: u8	remote-rolling-event-log
@@ -2106,6 +2112,7 @@ pub enum fraktor_persistence_domain::effector::EffectorPhase	data-value
 pub enum fraktor_persistence_domain::effector::StashOverflowStrategy	persistence-stash-capacity
 pub enum fraktor_persistence_domain::event_sourcing::Recovery	data-value
 pub enum fraktor_persistence_domain::event_sourcing::RetentionCriteria	data-value
+pub enum fraktor_persistence_domain::journal::ReplayFilterConfigError	data-value
 pub enum fraktor_persistence_domain::journal_failure::JournalFailurePolicy	data-value
 pub enum fraktor_persistence_kernel::OperationTimeout	persistence-operation-timeouts
 pub enum fraktor_persistence_kernel::delivery::DeliveryError	data-value
@@ -4901,6 +4908,7 @@ pub fn fraktor_persistence_kernel::journal::protocol::AtomicWrite::payload(&self
 pub fn fraktor_persistence_kernel::journal::protocol::AtomicWrite::persistence_id(&self) -> &str	persistence-journal-actor
 pub fn fraktor_persistence_kernel::lifecycle::PersistenceConfig::new(persistence_id: String) -> Self	persistence-recovery-and-journal
 pub fn fraktor_persistence_kernel::lifecycle::PersistenceConfig::typed(persistence_id: String) -> Self	persistence-stash-capacity
+pub fn fraktor_persistence_kernel::lifecycle::PersistenceConfig::with_replay_window_size(mut self, window_size: usize) -> Result<Self, ReplayFilterConfigError>	persistence-replay-filter
 pub fn fraktor_persistence_kernel::lifecycle::PersistentActor::accept_snapshot(&mut self, accepted: bool) -> Vec<PersistenceCommand>	persistence-recovery-and-journal
 pub fn fraktor_persistence_kernel::lifecycle::PersistentActor::ack_replay_batch(&mut self, session_id: u64, batch_id: u64) -> Option<PersistenceCommand>	persistence-recovery-and-journal
 pub fn fraktor_persistence_kernel::lifecycle::PersistentActor::mark_terminated(&mut self) -> Option<PersistenceOutcome<M>>	persistence-recovery-and-journal
@@ -4928,7 +4936,7 @@ pub fn fraktor_persistence_kernel::lifecycle::WriteCoordinator::new() -> Self	pe
 pub fn fraktor_persistence_kernel::lifecycle::WriteCoordinator::take_ready_batches(&mut self, max_batches: usize) -> Vec<JournalWriteBatch>	persistence-recovery-and-journal
 pub fn fraktor_persistence_kernel::permitter::RecoveryPermitter::props(max_permits: usize) -> Props	persistence-recovery-permitter
 pub fn fraktor_persistence_kernel::replay::ReplayFilter::flush(&mut self) -> Vec<JournalRecord>	persistence-replay-filter
-pub fn fraktor_persistence_kernel::replay::ReplayFilter::new(mode: ReplayFilterMode, window_size: usize, max_old_writers: usize) -> Self	persistence-replay-filter
+pub fn fraktor_persistence_kernel::replay::ReplayFilter::new(mode: ReplayFilterMode, window_size: usize, max_old_writers: usize) -> Result<Self, ReplayFilterConfigError>	persistence-replay-filter
 pub fn fraktor_persistence_kernel::replay::ReplayFilter::push(&mut self, record: JournalRecord) -> Result<Vec<JournalRecord>, JournalError>	persistence-replay-filter
 pub fn fraktor_persistence_kernel::replay::ReplayPager::accept_page(&mut self, session_id: u64, batch_id: u64, result: ReplayResult) -> Option<ReplayResult>	persistence-recovery-and-journal
 pub fn fraktor_persistence_kernel::replay::ReplayPager::ack_batch(&mut self, session_id: u64, batch_id: u64) -> bool	persistence-recovery-and-journal
@@ -8051,6 +8059,8 @@ pub fraktor_persistence_domain::event_sourcing::Recovery::Default	data-value
 pub fraktor_persistence_domain::event_sourcing::Recovery::None	data-value
 pub fraktor_persistence_domain::event_sourcing::RetentionCriteria::Disabled	data-value
 pub fraktor_persistence_domain::event_sourcing::RetentionCriteria::SnapshotEvery { number_of_events: u64, keep_n_snapshots: u64, delete_events_on_snapshot: bool }	data-value
+pub fraktor_persistence_domain::journal::ReplayFilterConfigError::ZeroMaxOldWriters	data-value
+pub fraktor_persistence_domain::journal::ReplayFilterConfigError::ZeroWindowSize	data-value
 pub fraktor_persistence_domain::journal_failure::JournalFailurePolicy::RestartWithBackoff(JournalFailureBackoff)	data-value
 pub fraktor_persistence_domain::journal_failure::JournalFailurePolicy::Stop	data-value
 pub fraktor_persistence_domain::journal_failure::PendingRestart::attempt: u32	data-value
@@ -8145,7 +8155,7 @@ pub fraktor_persistence_kernel::lifecycle::PersistenceConfig::persistence_id: St
 pub fraktor_persistence_kernel::lifecycle::PersistenceConfig::recovery: Recovery	data-value
 pub fraktor_persistence_kernel::lifecycle::PersistenceConfig::replay_filter_mode: ReplayFilterMode	data-value
 pub fraktor_persistence_kernel::lifecycle::PersistenceConfig::replay_page_size: u64	data-value
-pub fraktor_persistence_kernel::lifecycle::PersistenceConfig::replay_window_size: usize	data-value
+pub fraktor_persistence_kernel::lifecycle::PersistenceConfig::replay_window_size: NonZeroUsize	data-value
 pub fraktor_persistence_kernel::lifecycle::PersistenceConfig::retention: RetentionCriteria	data-value
 pub fraktor_persistence_kernel::lifecycle::PersistenceConfig::snapshot_is_optional: bool	persistence-snapshot-store
 pub fraktor_persistence_kernel::lifecycle::PersistenceConfig::snapshot_plugin_id: Option<PersistencePluginId>	data-value
@@ -10019,6 +10029,7 @@ pub struct fraktor_persistence_domain::at_least_once_delivery::DeliveryWindow	da
 pub struct fraktor_persistence_domain::at_least_once_delivery::RedeliveryPolicy	data-value
 pub struct fraktor_persistence_domain::event_sourcing::SequenceNr	data-value
 pub struct fraktor_persistence_domain::event_sourcing::SnapshotSelectionCriteria	data-value
+pub struct fraktor_persistence_domain::journal::ReplayFilterBounds	persistence-replay-filter
 pub struct fraktor_persistence_domain::journal::ReplaySession	persistence-journal-domain
 pub struct fraktor_persistence_domain::journal::ResponseOrder	persistence-journal-domain
 pub struct fraktor_persistence_domain::journal_failure::JournalFailureBackoff	persistence-failure-backoff
