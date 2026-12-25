@@ -696,17 +696,17 @@ fn classic_eventsourced_rejects_each_broken_model() {
         "internalStash: a.userStash.concat(a.internalStash),",
         "internalStash: a.internalStash.concat(a.userStash),",
       )],
-      violates: ("unstashedRunFirst", "answerWrite"),
+      violates: ("unstashedRunFirst", "nextCommand"),
       diverges: "userStashBeforeInternalStashTest step 7 AnswerWrite.log: expected [3,4,5,105,1,2], got [3,4,1,2,5,105]",
     },
     Mutant {
       name: "BugInternalStashIsReversed",
       run: "internalStashKeepsOrderTest",
       edits: &[(
-        "unstash({ ...counted, mode: ProcessingCommands }, failed)",
-        "unstash({ ...counted, mode: ProcessingCommands, internalStash: counted.internalStash.foldl([], (acc, entry) => [entry].concat(acc)) }, failed)",
+        "val resumed = { ...counted, mode: ProcessingCommands }",
+        "val resumed = { ...counted, mode: ProcessingCommands, internalStash: counted.internalStash.foldl([], (acc, entry) => [entry].concat(acc)) }",
       )],
-      violates: ("commandsRunInArrivalOrder", "answerWrite"),
+      violates: ("commandsRunInArrivalOrder", "nextEvent"),
       diverges: "internalStashKeepsOrderTest step 4 AnswerWrite.log: expected [1,3,103], got [1]",
     },
     Mutant {
@@ -716,17 +716,17 @@ fn classic_eventsourced_rejects_each_broken_model() {
         "note(a, -entry.id)",
         "{ ...a, userStash: a.userStash.append(entry) }",
       )],
-      violates: ("onlyCommandsAreStashed", "answerWrite"),
+      violates: ("onlyCommandsAreStashed", "nextEvent"),
       diverges: "stashInHandlerIsRefusedTest step 2 AnswerWrite.log: expected [], got [-1]",
     },
     Mutant {
       name: "BugRejectedWriteRunsItsHandler",
       run: "rejectedWriteTest",
       edits: &[(
-        "val done = complete(seen(a, entry), false)",
-        "val done = complete(flush(runHandler(seen(a, entry), entry)), false)",
+        "val done = complete(numbered, false)",
+        "val done = complete(flush(runHandler(numbered, entry)), false)",
       )],
-      violates: ("rejectedHandlersNeverRun", "answerWrite"),
+      violates: ("rejectedHandlersNeverRun", "nextRejected"),
       diverges: "rejectedWriteTest step 3 AnswerWrite.log: expected [1], got []",
     },
     Mutant {
@@ -736,7 +736,7 @@ fn classic_eventsourced_rejects_each_broken_model() {
         "if (a.internalStash.length() < CAP)",
         "if (a.internalStash.length() <= CAP)",
       )],
-      violates: ("internalStashIsBounded", "send"),
+      violates: ("internalStashIsBounded", "receive"),
       diverges: "overflowTest step 5 Send.overflowed: expected 0, got 1",
     },
     Mutant {
@@ -746,7 +746,7 @@ fn classic_eventsourced_rejects_each_broken_model() {
         "val allowed = upTo == DELETE_ALL or upTo <= a.lastSequenceNr",
         "val allowed = true",
       )],
-      violates: ("deletionsStayInRange", "send"),
+      violates: ("deletionsStayInRange", "nextCommand"),
       diverges: "deleteMessagesTest step 2 Send.deleted: expected [1], got []",
     },
     Mutant {
@@ -756,7 +756,7 @@ fn classic_eventsourced_rejects_each_broken_model() {
         "val allowed = upTo == DELETE_ALL or upTo <= a.lastSequenceNr",
         "val allowed = upTo <= a.lastSequenceNr",
       )],
-      violates: ("deletingAllIsNeverRefused", "send"),
+      violates: ("deletingAllIsNeverRefused", "nextCommand"),
       diverges: "deleteMessagesTest step 6 Send.deleted: expected [1], got [1,999]",
     },
     Mutant {
@@ -766,7 +766,7 @@ fn classic_eventsourced_rejects_each_broken_model() {
         "unconfirmed: left,",
         "unconfirmed: a.unconfirmed,",
       )],
-      violates: ("confirmedAreForgotten", "answerWrite"),
+      violates: ("confirmedAreForgotten", "receive"),
       diverges: "deliverUntilConfirmedTest step 4 Send.unconfirmed: expected [1,2], got [2]",
     },
     Mutant {
@@ -776,7 +776,7 @@ fn classic_eventsourced_rejects_each_broken_model() {
         "redelivering: a.redelivering and left.length() > 0,",
         "redelivering: a.redelivering,",
       )],
-      violates: ("timerNeedsADelivery", "send"),
+      violates: ("timerNeedsADelivery", "receive"),
       diverges: "restoreWaitsForATimerTest step 4 Tick.delivered: expected [1,50], got [1]",
     },
   ];
