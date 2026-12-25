@@ -12565,6 +12565,54 @@
       "qnt_closure_hash": "fc97d8ffcdb330b0ac3ea1432a1400628ecf3c7894954d3b8d1f781cbfd93aa6",
       "itf_json_hash": "71617b9b422e5b472329ec927b5c94f8c8e72a213a9e3d94eb61418c6277dbb7"
     },
+    "local_snapshot_store_load_contract/init": {
+      "spec": "crates/persistence/adaptor-std/specs/interface/local_snapshot_store_load_contract.qnt",
+      "trace": "itf-cache/traces/local_snapshot_store_load_contract/init.itf.json",
+      "kind": "run",
+      "init": "init",
+      "seed": "0x2603",
+      "max_samples": 25,
+      "max_steps": 18,
+      "mbt": true,
+      "qnt_closure_hash": "ded6899f0011549fe6fc1dc59c9c63fea833c6810ec497b533c496ea926c4da0",
+      "itf_json_hash": "dd8255eb17cb0a8b2eb5bb8cc3d5a1d3c41c72145a3ca604983eddc2c8931e95"
+    },
+    "local_snapshot_store_load_contract/initCountForeignAsAttempt": {
+      "spec": "crates/persistence/adaptor-std/specs/interface/local_snapshot_store_load_contract.qnt",
+      "trace": "itf-cache/traces/local_snapshot_store_load_contract/initCountForeignAsAttempt.itf.json",
+      "kind": "run",
+      "init": "initCountForeignAsAttempt",
+      "seed": "0x2603",
+      "max_samples": 20,
+      "max_steps": 20,
+      "mbt": true,
+      "qnt_closure_hash": "ded6899f0011549fe6fc1dc59c9c63fea833c6810ec497b533c496ea926c4da0",
+      "itf_json_hash": "e66928552fe973c40b509463f1af29076a7e42092d1ba2b02bbefacea5807ce5"
+    },
+    "local_snapshot_store_load_contract/initFailOnFirstDamaged": {
+      "spec": "crates/persistence/adaptor-std/specs/interface/local_snapshot_store_load_contract.qnt",
+      "trace": "itf-cache/traces/local_snapshot_store_load_contract/initFailOnFirstDamaged.itf.json",
+      "kind": "run",
+      "init": "initFailOnFirstDamaged",
+      "seed": "0x2603",
+      "max_samples": 20,
+      "max_steps": 20,
+      "mbt": true,
+      "qnt_closure_hash": "ded6899f0011549fe6fc1dc59c9c63fea833c6810ec497b533c496ea926c4da0",
+      "itf_json_hash": "864a18400b6de78651e6a2ab35624dbc89e056c94f0b904abb333ac3552a5739"
+    },
+    "local_snapshot_store_load_contract/initNeverRelist": {
+      "spec": "crates/persistence/adaptor-std/specs/interface/local_snapshot_store_load_contract.qnt",
+      "trace": "itf-cache/traces/local_snapshot_store_load_contract/initNeverRelist.itf.json",
+      "kind": "run",
+      "init": "initNeverRelist",
+      "seed": "0x2603",
+      "max_samples": 35,
+      "max_steps": 20,
+      "mbt": true,
+      "qnt_closure_hash": "ded6899f0011549fe6fc1dc59c9c63fea833c6810ec497b533c496ea926c4da0",
+      "itf_json_hash": "2e462552d91137c0f69b5d5043783293d0cc76edbc865b5a9df141177a2b370e"
+    },
     "lock_owner_impl/init": {
       "spec": "crates/actor/kernel/specs/impl/lock_owner_impl.qnt",
       "trace": "itf-cache/traces/lock_owner_impl/init.itf.json",

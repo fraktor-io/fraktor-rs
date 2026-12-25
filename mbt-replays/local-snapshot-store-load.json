@@ -1,0 +1,16 @@
+{
+  "spec": "crates/persistence/adaptor-std/specs/interface/local_snapshot_store_load_contract.qnt",
+  "source": "crates/persistence/adaptor-std/tests/quint_replays/local_snapshot_store_load_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-persistence-adaptor-std",
+  "role": "positive",
+  "mode": "quint-connect",
+  "negative_controls": [
+    "local-snapshot-store-load-mutants"
+  ],
+  "package": "fraktor-persistence-adaptor-std",
+  "target": "quint_replays",
+  "job": "quint",
+  "step": "Persistence std driver MBT",
+  "test": "local_snapshot_store_load_mbt_test::local_snapshot_store_load_matches_quint_spec"
+}
