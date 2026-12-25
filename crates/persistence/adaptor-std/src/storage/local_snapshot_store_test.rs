@@ -20,9 +20,10 @@ use std::{
   path::{Path, PathBuf},
   process,
   sync::{
-    atomic::{AtomicU64, AtomicUsize, Ordering},
-    Arc, Mutex,
+    atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering},
+    mpsc, Arc, Mutex,
   },
+  thread,
   time::Duration,
 };
 
@@ -457,4 +458,78 @@ fn panic_in_load_failure_hook_returns_error_and_keeps_store_usable() {
     .expect("subsequent load must succeed")
     .expect("snapshot exists");
   assert_eq!(loaded_other.sequence_nr, 1);
+}
+
+#[test]
+fn blocked_save_does_not_block_load_save_or_delete_for_another_pid() {
+  let dir = TempDir::new("parallel-snaps");
+  let store = LocalSnapshotStore::open(dir.path()).expect("open");
+  let drv = driver();
+  drv.drive(store.save_snapshot(snapshot("pid-b", 1, 10))).expect("driver").expect("seed pid-b");
+
+  // Block a worker with a slow save for pid-a.
+  let (started_tx, started_rx) = mpsc::channel::<()>();
+  let (release_tx, release_rx) = mpsc::channel::<()>();
+  let core = Arc::clone(&store.core);
+  let snap_a = snapshot("pid-a", 1, 10);
+  store.executor.submit(Box::new(move || {
+    drop(core.exec_save_with(snap_a, |root| {
+      started_tx.send(()).ok();
+      release_rx.recv().expect("released");
+      sync_dir(root)
+    }));
+  }));
+  started_rx.recv().expect("pid-a save blocked");
+
+  let hasty = SyncDriver::new().with_timeout(dilated(Duration::from_millis(200)));
+  // Load, save, and delete for other persistence IDs complete while pid-a's save is blocked.
+  let loaded_b = hasty
+    .drive(store.load_snapshot("pid-b", SnapshotSelection::latest()))
+    .expect("parallel load must not block")
+    .expect("load ok")
+    .expect("snapshot present");
+  assert_eq!(loaded_b.sequence_nr, 1);
+
+  hasty.drive(store.save_snapshot(snapshot("pid-c", 2, 20))).expect("parallel save must not block").expect("save ok");
+
+  hasty.drive(store.delete_snapshot("pid-b", 1, None)).expect("parallel delete must not block").expect("delete ok");
+  assert_eq!(
+    hasty.drive(store.load_snapshot("pid-b", SnapshotSelection::latest())).expect("load after delete").expect("ok"),
+    None
+  );
+
+  release_tx.send(()).expect("release pid-a save");
+}
+
+#[test]
+fn load_next_to_concurrent_saves_and_deletes_never_sees_partial_snapshot() {
+  let dir = TempDir::new("concurrent-save-delete");
+  let store = Arc::new(LocalSnapshotStore::open(dir.path()).expect("open"));
+  let stop = Arc::new(AtomicBool::new(false));
+
+  let writer_store = Arc::clone(&store);
+  let writer_stop = Arc::clone(&stop);
+  let writer = thread::spawn(move || {
+    let drv = SyncDriver::new().with_timeout(dilated(Duration::from_secs(5)));
+    let mut seq = 1_u64;
+    while !writer_stop.load(Ordering::Relaxed) && seq <= 40 {
+      let mut rec = snapshot("hot", seq, seq * 10);
+      rec.payload = vec![seq as u8; 4096];
+      drv.drive(writer_store.save_snapshot(rec)).expect("driver").expect("save");
+      if seq > 2 {
+        drv.drive(writer_store.delete_snapshot("hot", seq - 2, None)).expect("driver").expect("delete");
+      }
+      seq += 1;
+    }
+  });
+
+  let drv = SyncDriver::new().with_timeout(dilated(Duration::from_secs(5)));
+  for _ in 0..40 {
+    let loaded = drv.drive(store.load_snapshot("hot", SnapshotSelection::latest())).expect("driver").expect("load");
+    if let Some(rec) = loaded {
+      assert_eq!(rec.payload, vec![rec.sequence_nr as u8; 4096], "snapshot payload must never be partly written");
+    }
+  }
+  stop.store(true, Ordering::Relaxed);
+  writer.join().expect("writer join");
 }

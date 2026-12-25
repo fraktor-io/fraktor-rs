@@ -14,20 +14,22 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Lazy blocking-I/O future isolating file storage work onto a dedicated background worker.
+//! Lazy blocking-I/O future isolating file storage work onto serial or parallel background workers.
 
 use std::{
   any::Any,
+  collections::VecDeque,
   future::Future,
   io,
   panic::{self, AssertUnwindSafe},
   pin::Pin,
   sync::{
     mpsc::{self, Sender},
-    Arc, Mutex,
+    Arc, Condvar, Mutex,
   },
   task::{Context, Poll, Waker},
   thread,
+  time::Duration,
 };
 
 #[cfg(test)]
@@ -37,11 +39,93 @@ mod tests;
 type Job = Box<dyn FnOnce() + Send + 'static>;
 type PanicHandler<T> = Box<dyn FnOnce(String) -> T + Send + 'static>;
 
+const PARALLEL_IDLE_TIMEOUT: Duration = Duration::from_secs(1);
+
+struct ParallelState {
+  queue: VecDeque<Job>,
+  idle_workers: usize,
+  closed: bool,
+}
+
+struct ParallelPool {
+  name: String,
+  state: Mutex<ParallelState>,
+  cv: Condvar,
+}
+
+impl ParallelPool {
+  fn spawn_worker(self: &Arc<Self>) -> io::Result<()> {
+    let pool = Arc::clone(self);
+    thread::Builder::new().name(self.name.clone()).spawn(move || pool.worker_loop())?;
+    Ok(())
+  }
+
+  fn worker_loop(&self) {
+    loop {
+      let job = {
+        let mut state = self.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        loop {
+          if let Some(job) = state.queue.pop_front() {
+            break Some(job);
+          }
+          if state.closed {
+            break None;
+          }
+          state.idle_workers += 1;
+          let (guard, timeout) =
+            self.cv.wait_timeout(state, PARALLEL_IDLE_TIMEOUT).unwrap_or_else(|poisoned| poisoned.into_inner());
+          state = guard;
+          state.idle_workers -= 1;
+          if timeout.timed_out() && state.queue.is_empty() {
+            break None;
+          }
+        }
+      };
+      let Some(task) = job else {
+        return;
+      };
+      let _outcome = panic::catch_unwind(AssertUnwindSafe(task));
+    }
+  }
+
+  fn submit(self: &Arc<Self>, job: Job) {
+    let need_worker = {
+      let mut state = self.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+      if state.closed {
+        return;
+      }
+      state.queue.push_back(job);
+      state.queue.len() > state.idle_workers
+    };
+    if need_worker {
+      if self.spawn_worker().is_err() {
+        self.cv.notify_one();
+      }
+    } else {
+      self.cv.notify_one();
+    }
+  }
+
+  fn close(&self) {
+    {
+      let mut state = self.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+      state.closed = true;
+    }
+    self.cv.notify_all();
+  }
+}
+
+enum ExecutorMode {
+  Serial { sender: Option<Sender<Job>> },
+  Parallel(Arc<ParallelPool>),
+}
+
 pub(crate) struct IoExecutor {
-  sender: Option<Sender<Job>>,
+  mode: ExecutorMode,
 }
 
 impl IoExecutor {
+  /// Creates a single-worker FIFO executor that runs submitted jobs strictly one at a time.
   pub(crate) fn try_new(name: impl Into<String>) -> io::Result<Self> {
     let (tx, rx) = mpsc::channel::<Job>();
     thread::Builder::new().name(name.into()).spawn(move || {
@@ -49,19 +133,41 @@ impl IoExecutor {
         let _outcome = panic::catch_unwind(AssertUnwindSafe(task));
       }
     })?;
-    Ok(Self { sender: Some(tx) })
+    Ok(Self { mode: ExecutorMode::Serial { sender: Some(tx) } })
+  }
+
+  /// Creates a dynamic parallel worker pool that reuses idle threads and spawns additional workers
+  /// on demand so blocked calls never starve concurrent calls (#2479).
+  pub(crate) fn try_parallel(name: impl Into<String>) -> io::Result<Self> {
+    let pool = Arc::new(ParallelPool {
+      name: name.into(),
+      state: Mutex::new(ParallelState { queue: VecDeque::new(), idle_workers: 0, closed: false }),
+      cv: Condvar::new(),
+    });
+    pool.spawn_worker()?;
+    Ok(Self { mode: ExecutorMode::Parallel(pool) })
   }
 
   pub(crate) fn submit(&self, job: Job) {
-    if let Some(sender) = &self.sender {
-      sender.send(job).ok();
+    match &self.mode {
+      | ExecutorMode::Serial { sender } => {
+        if let Some(sender) = sender {
+          sender.send(job).ok();
+        }
+      },
+      | ExecutorMode::Parallel(pool) => pool.submit(job),
     }
   }
 }
 
 impl Drop for IoExecutor {
   fn drop(&mut self) {
-    self.sender.take();
+    match &mut self.mode {
+      | ExecutorMode::Serial { sender } => {
+        sender.take();
+      },
+      | ExecutorMode::Parallel(pool) => pool.close(),
+    }
   }
 }
 

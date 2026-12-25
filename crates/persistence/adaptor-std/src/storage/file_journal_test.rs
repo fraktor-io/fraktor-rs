@@ -22,8 +22,9 @@ use std::{
   process, slice,
   sync::{
     atomic::{AtomicU64, AtomicUsize, Ordering},
-    mpsc,
+    mpsc, Arc,
   },
+  thread,
   time::Duration,
 };
 
@@ -679,20 +680,89 @@ fn relative_root_anchors_all_storage_plugins_to_canonical_locked_directory() {
 }
 
 #[test]
-fn highest_sequence_nr_waits_for_a_write_that_the_driver_gave_up() {
-  let dir = TempDir::new("late-write");
+fn reads_run_in_parallel_with_blocked_write_while_writes_and_deletes_serialize() {
+  let dir = TempDir::new("parallel-reads");
   let journal = FileJournal::open(dir.path()).expect("open");
+  let drv = driver();
+  let seed_batch = JournalWriteBatch::new("other".into(), vec![record("other", 1)]).expect("batch");
+  assert_eq!(drv.drive(journal.write_messages(vec![seed_batch])).expect("driver"), Ok(vec![Ok(())]));
+
   let hasty = SyncDriver::new().with_timeout(dilated(Duration::from_millis(50)));
-  let (release, held) = mpsc::channel::<()>();
-  journal.executor.submit(Box::new(move || held.recv().expect("released")));
+  let (started_tx, started_rx) = mpsc::channel::<()>();
+  let (release_tx, release_rx) = mpsc::channel::<()>();
+  journal.write_executor.submit(Box::new(move || {
+    started_tx.send(()).ok();
+    release_rx.recv().expect("released");
+  }));
+  started_rx.recv().expect("write worker blocked");
 
-  let batch = JournalWriteBatch::new("late".into(), vec![record("late", 1)]).expect("batch");
-  assert_eq!(hasty.drive(journal.write_messages(vec![batch])), Err(DriverError::TimedOut));
-  let early = hasty.drive(journal.read_highest_sequence_nr("late", 0));
-  assert_eq!(early, Err(DriverError::TimedOut), "the write has not finished");
+  // A write for PID A blocks behind the held write worker.
+  let blocked_write = JournalWriteBatch::new("late".into(), vec![record("late", 1)]).expect("batch");
+  assert_eq!(hasty.drive(journal.write_messages(vec![blocked_write])), Err(DriverError::TimedOut));
 
-  release.send(()).expect("the worker waits");
-  assert_eq!(driver().drive(journal.read_highest_sequence_nr("late", 0)).expect("driver"), Ok(1));
+  // While PID A's write is blocked, replay and read_highest_sequence_nr for PID B complete immediately.
+  assert_eq!(hasty.drive(journal.read_highest_sequence_nr("other", 0)).expect("parallel highest"), Ok(1));
+  let replayed = replay_all(&journal, "other").expect("parallel replay");
+  assert_eq!(replayed.len(), 1);
+  assert_eq!(replayed[0].sequence_nr, 1);
+  assert_eq!(hasty.drive(journal.read_highest_sequence_nr("late", 0)).expect("parallel highest late"), Ok(0));
+
+  // A delete still serializes on the write worker behind the blocked write.
+  assert_eq!(hasty.drive(journal.delete_messages_to("other", 1)), Err(DriverError::TimedOut));
+
+  // Once unblocked, the queued write and delete complete in order.
+  release_tx.send(()).expect("unblock write worker");
+  // Wait for queued write + delete to drain by submitting a barrier on write_executor.
+  let (drained_tx, drained_rx) = mpsc::channel::<()>();
+  journal.write_executor.submit(Box::new(move || {
+    drained_tx.send(()).ok();
+  }));
+  drained_rx.recv().expect("write worker drained");
+  assert_eq!(drv.drive(journal.read_highest_sequence_nr("late", 0)).expect("driver"), Ok(1));
+  assert!(replay_all(&journal, "other").expect("replay after delete").is_empty());
+}
+
+#[test]
+fn replay_next_to_in_flight_and_rolled_back_append_never_returns_partial_record() {
+  let dir = TempDir::new("partial-append-race");
+  let journal = FileJournal::open(dir.path()).expect("open");
+  let drv = driver();
+  let r1 = record("race", 1);
+  let b1 = JournalWriteBatch::new("race".into(), vec![r1.clone()]).expect("batch");
+  assert_eq!(drv.drive(journal.write_messages(vec![b1])).expect("driver"), Ok(vec![Ok(())]));
+
+  let frame2 = encode_batch_frame(&[record("race", 2)]).expect("encode frame 2");
+  assert!(frame2.len() > 8);
+  let (partial_written_tx, partial_written_rx) = mpsc::channel::<()>();
+  let (allow_fail_tx, allow_fail_rx) = mpsc::channel::<()>();
+  let core = Arc::clone(&journal.core);
+  let writer = thread::spawn(move || {
+    core.append_log_frame_with(
+      "race",
+      &frame2,
+      |file, bytes| {
+        let half = bytes.len() / 2;
+        file.write_all(&bytes[..half])?;
+        file.flush()?;
+        partial_written_tx.send(()).ok();
+        allow_fail_rx.recv().expect("allow fail");
+        Err(io::Error::new(ErrorKind::BrokenPipe, "simulated partial append failure"))
+      },
+      sync_dir,
+    )
+  });
+
+  partial_written_rx.recv().expect("partial bytes on disk");
+  // Concurrent replay while half of frame 2 is on disk must only see committed record 1.
+  let during_partial = replay_all(&journal, "race").expect("replay during partial append");
+  assert_eq!(during_partial, vec![r1.clone()]);
+
+  allow_fail_tx.send(()).expect("trigger rollback");
+  assert!(writer.join().expect("writer join").is_err());
+
+  // After rollback, replay still sees only committed record 1.
+  let after_rollback = replay_all(&journal, "race").expect("replay after rollback");
+  assert_eq!(after_rollback, vec![r1]);
 }
 
 #[test]
