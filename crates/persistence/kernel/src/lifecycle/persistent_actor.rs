@@ -29,7 +29,7 @@ use fraktor_persistence_port::{
   snapshot::{SnapshotError, SnapshotRecord, SnapshotSelection},
 };
 
-use crate::replay::{ReplayFilter, ReplayPager, ReplayResult};
+use crate::replay::{ReplayFilter, ReplayFilterIssue, ReplayPager, ReplayResult};
 
 use super::{
   write_decisions::decisions_per_batch, PersistenceCommand, PersistenceConfig, PersistenceOutcome, RestartError,
@@ -145,6 +145,19 @@ impl<M> PersistentActor<M> {
   #[must_use]
   pub const fn replay_warnings(&self) -> u64 {
     self.filter.warnings()
+  }
+
+  /// Returns the undrained invalid-event diagnostics recorded during the latest recovery.
+  #[must_use]
+  pub fn replay_issues(&self) -> &[ReplayFilterIssue] {
+    self.filter.issues()
+  }
+
+  /// Drains and returns invalid-event diagnostics recorded during recovery so the host can log
+  /// them (`ReplayFilter.scala:92-103, 181-185`).
+  #[must_use]
+  pub fn drain_replay_issues(&mut self) -> Vec<ReplayFilterIssue> {
+    self.filter.drain_issues()
   }
 
   /// Returns the active session identifier used to reject stale replies.

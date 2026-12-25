@@ -295,6 +295,80 @@ fn recovery_discards_every_sequence_number_that_goes_back_and_counts_it() {
   }
 }
 
+#[test]
+fn replay_filter_records_issues_with_event_metadata_across_modes() {
+  let records =
+    vec![rec("p1", 13, "A", false), rec("p1", 14, "A", false), rec("p1", 15, "A", false), rec("p1", 15, "B", false)];
+
+  // RepairByDiscardOld: new writer B at 15 overtakes buffered (15, A), discarding A and recording warning naming both.
+  let mut repair = ReplayFilter::new(ReplayFilterMode::RepairByDiscardOld, 100, 10).expect("bounds");
+  for r in records.clone() {
+    drop(repair.push(r).expect("repair"));
+  }
+  drop(repair.flush());
+  let issues = repair.drain_issues();
+  assert_eq!(issues.len(), 1);
+  assert_eq!(issues[0].persistence_id, "p1");
+  assert_eq!(issues[0].sequence_nr, 15);
+  assert_eq!(issues[0].writer_uuid, "B");
+  assert!(!issues[0].is_error);
+  assert!(issues[0].message.contains("Invalid replayed event [sequenceNr=15, writerUUID=B]"));
+  assert!(issues[0].message.contains("[sequenceNr=15, writerUUID=A]"));
+  assert!(issues[0].message.contains("persistenceId [p1]"));
+  assert!(repair.issues().is_empty());
+
+  // OldWriter branch: old writer A arrives after newer writer B and is discarded + logged.
+  let mut old_writer = ReplayFilter::new(ReplayFilterMode::RepairByDiscardOld, 100, 10).expect("bounds");
+  for r in [rec("p1", 1, "A", false), rec("p1", 2, "B", false), rec("p1", 3, "A", false)] {
+    drop(old_writer.push(r).expect("old writer"));
+  }
+  drop(old_writer.flush());
+  let old_issues = old_writer.drain_issues();
+  assert_eq!(old_issues.len(), 1);
+  assert_eq!((old_issues[0].sequence_nr, old_issues[0].writer_uuid.as_str(), old_issues[0].is_error), (3, "A", false));
+  assert!(old_issues[0].message.contains("Invalid replayed event [sequenceNr=3, writerUUID=A]"));
+
+  // Warn: keeps all events and records warning naming the offending event.
+  let mut warn = ReplayFilter::new(ReplayFilterMode::Warn, 100, 10).expect("bounds");
+  for r in records.clone() {
+    drop(warn.push(r).expect("warn"));
+  }
+  drop(warn.flush());
+  let warn_issues = warn.drain_issues();
+  assert_eq!(warn_issues.len(), 1);
+  assert_eq!(
+    (warn_issues[0].sequence_nr, warn_issues[0].writer_uuid.as_str(), warn_issues[0].is_error),
+    (15, "B", false)
+  );
+  assert!(warn_issues[0].message.contains("Invalid replayed event [sequenceNr=15, writerUUID=B]"));
+
+  // Fail: rejects and records an error-level issue naming the offending event.
+  let mut fail = ReplayFilter::new(ReplayFilterMode::Fail, 100, 10).expect("bounds");
+  let mut err = None;
+  for r in records {
+    if let Err(e) = fail.push(r) {
+      err = Some(e);
+      break;
+    }
+  }
+  assert!(err.is_some());
+  let fail_issues = fail.drain_issues();
+  assert_eq!(fail_issues.len(), 1);
+  assert_eq!(
+    (fail_issues[0].sequence_nr, fail_issues[0].writer_uuid.as_str(), fail_issues[0].is_error),
+    (15, "B", true)
+  );
+  assert!(fail_issues[0].message.contains("Invalid replayed event [sequenceNr=15, writerUUID=B]"));
+
+  // Clean history emits zero issues.
+  let mut clean = ReplayFilter::new(ReplayFilterMode::RepairByDiscardOld, 100, 10).expect("bounds");
+  for seq in 1..=3 {
+    drop(clean.push(rec("p1", seq, "A", false)).expect("clean"));
+  }
+  drop(clean.flush());
+  assert!(clean.drain_issues().is_empty());
+}
+
 fn batch_of(pager: &ReplayPager) -> (u64, u64, u64) {
   match pager.next_read() {
     | Some(PersistenceCommand::ReplayPage { from_sequence_nr, to_sequence_nr, max, .. }) => {
@@ -1432,7 +1506,9 @@ fn recovery_replaying_full_period_recommends_snapshot_without_deletions() {
       };
       let rows: Vec<JournalRecord> = (1..=replayed).map(|s| rec("p-rec-snap", s, "w1", false)).collect();
       let (outcomes, _) = actor.on_replay_page(*session_id, *batch_id, Ok(rows));
-      assert!(outcomes.iter().any(|o| matches!(o, PersistenceOutcome::RecoveryCompleted { last_sequence_nr, .. } if *last_sequence_nr == replayed)));
+      assert!(outcomes.iter().any(
+        |o| matches!(o, PersistenceOutcome::RecoveryCompleted { last_sequence_nr, .. } if *last_sequence_nr == replayed)
+      ));
     }
     actor
   };

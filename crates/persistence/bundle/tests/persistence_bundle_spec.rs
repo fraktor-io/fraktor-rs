@@ -995,3 +995,187 @@ async fn tokio_bundle_returns_empty_outcome_for_empty_persist() {
   assert_eq!(actor.phase(), EffectorPhase::Ready);
   assert_eq!(actor.last_sequence_nr(), 0);
 }
+
+#[test]
+fn std_bundle_logs_replay_filter_issues_with_event_metadata() {
+  use fraktor_persistence_kernel::replay::ReplayFilterMode;
+
+  let (j_id, s_id) = (plugin_id("std.rf.j"), plugin_id("std.rf.s"));
+  let journal = InMemoryJournal::new();
+  let pid = "rf-std-1";
+  let make_row = |seq: u64, writer: &str| JournalRecord {
+    persistence_id: pid.into(),
+    sequence_nr: seq,
+    payload: vec![seq as u8],
+    serializer_id: 1,
+    manifest: "evt".into(),
+    adapter_manifest: String::new(),
+    writer_uuid: writer.into(),
+    timestamp_millis: 100,
+    tags: Vec::new(),
+    deleted: false,
+  };
+  let driver = StdPersistenceBundle::sync_driver_with_timeout(dilated(Duration::from_secs(5)));
+  let mut reg = StdPluginRegistry::new();
+  reg.register_journal(j_id.clone(), journal);
+  reg.set_default_journal(j_id);
+  reg.register_snapshot_store(s_id.clone(), InMemorySnapshotStore::new());
+  reg.set_default_snapshot_store(s_id);
+  driver
+    .drive_journal(&reg, None, |j| {
+      j.write_messages_erased(vec![JournalWriteBatch::new(
+        pid.into(),
+        vec![make_row(1, "A"), make_row(2, "A"), make_row(2, "B")],
+      )
+      .expect("batch")])
+    })
+    .expect("driver")
+    .expect("seed");
+
+  // RepairByDiscardOld: discards (2, A) and logs one warning naming seq=2, writer=A, pid.
+  let mut cfg_repair = PersistenceConfig::new(pid.into());
+  cfg_repair.replay_filter_mode = ReplayFilterMode::RepairByDiscardOld;
+  let mut actor_repair = StdPersistenceBundle::persistent_actor::<String>(cfg_repair.clone(), new_writer());
+  let mut logged_repair = Vec::new();
+  let outcomes =
+    StdPersistenceBundle::recover_actor_with_replay_log(&driver, &reg, &cfg_repair, &mut actor_repair, |i| {
+      logged_repair.push(i.clone());
+    })
+    .expect("recover repair");
+  assert_eq!(outcomes.iter().filter(|o| matches!(o, PersistenceOutcome::RecoveredEvent(_))).count(), 2);
+  assert_eq!(logged_repair.len(), 1);
+  assert_eq!(
+    (
+      logged_repair[0].persistence_id.as_str(),
+      logged_repair[0].sequence_nr,
+      logged_repair[0].writer_uuid.as_str(),
+      logged_repair[0].is_error,
+    ),
+    (pid, 2, "B", false),
+  );
+  assert!(logged_repair[0].message.contains("writerUUID=A"));
+  assert!(actor_repair.replay_issues().is_empty());
+
+  // Warn: keeps all 3 and logs one warning naming seq=2, writer=B.
+  let mut cfg_warn = PersistenceConfig::new(pid.into());
+  cfg_warn.replay_filter_mode = ReplayFilterMode::Warn;
+  let mut actor_warn = StdPersistenceBundle::persistent_actor::<String>(cfg_warn.clone(), new_writer());
+  let mut logged_warn = Vec::new();
+  let outcomes_warn =
+    StdPersistenceBundle::recover_actor_with_replay_log(&driver, &reg, &cfg_warn, &mut actor_warn, |i| {
+      logged_warn.push(i.clone());
+    })
+    .expect("recover warn");
+  assert_eq!(outcomes_warn.iter().filter(|o| matches!(o, PersistenceOutcome::RecoveredEvent(_))).count(), 3);
+  assert_eq!(logged_warn.len(), 1);
+  assert_eq!(
+    (logged_warn[0].sequence_nr, logged_warn[0].writer_uuid.as_str(), logged_warn[0].is_error),
+    (2, "B", false)
+  );
+
+  // Fail: stops recovery with error and logs one error-level issue naming seq=2, writer=B.
+  let mut cfg_fail = PersistenceConfig::new(pid.into());
+  cfg_fail.replay_filter_mode = ReplayFilterMode::Fail;
+  let mut actor_fail = StdPersistenceBundle::persistent_actor::<String>(cfg_fail.clone(), new_writer());
+  let mut logged_fail = Vec::new();
+  let outcomes_fail =
+    StdPersistenceBundle::recover_actor_with_replay_log(&driver, &reg, &cfg_fail, &mut actor_fail, |i| {
+      logged_fail.push(i.clone());
+    })
+    .expect("recover fail outcome");
+  assert!(outcomes_fail.iter().any(|o| matches!(o, PersistenceOutcome::RecoveryFailed(_))));
+  assert_eq!(logged_fail.len(), 1);
+  assert_eq!(
+    (logged_fail[0].sequence_nr, logged_fail[0].writer_uuid.as_str(), logged_fail[0].is_error),
+    (2, "B", true)
+  );
+
+  // Clean stream emits zero log entries.
+  let clean_cfg = PersistenceConfig::new("rf-std-clean".into());
+  let mut clean_actor = StdPersistenceBundle::persistent_actor::<String>(clean_cfg.clone(), new_writer());
+  let mut logged_clean = Vec::new();
+  StdPersistenceBundle::recover_actor_with_replay_log(&driver, &reg, &clean_cfg, &mut clean_actor, |i| {
+    logged_clean.push(i.clone());
+  })
+  .expect("recover clean");
+  assert!(logged_clean.is_empty());
+}
+
+#[cfg(feature = "tokio")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn tokio_bundle_logs_replay_filter_issues_with_event_metadata() {
+  use fraktor_persistence_kernel::replay::ReplayFilterMode;
+
+  let (j_id, s_id) = (plugin_id("tokio.rf.j"), plugin_id("tokio.rf.s"));
+  let journal = InMemoryJournal::new();
+  let pid = "rf-tokio-1";
+  let make_row = |seq: u64, writer: &str| JournalRecord {
+    persistence_id: pid.into(),
+    sequence_nr: seq,
+    payload: vec![seq as u8],
+    serializer_id: 1,
+    manifest: "evt".into(),
+    adapter_manifest: String::new(),
+    writer_uuid: writer.into(),
+    timestamp_millis: 100,
+    tags: Vec::new(),
+    deleted: false,
+  };
+  let driver = TokioPersistenceBundle::tokio_driver_with_timeout(dilated(Duration::from_secs(5)));
+  let mut reg = TokioPersistenceBundle::plugin_registry();
+  reg.register_journal(j_id.clone(), journal);
+  reg.set_default_journal(j_id);
+  reg.register_snapshot_store(s_id.clone(), InMemorySnapshotStore::new());
+  reg.set_default_snapshot_store(s_id);
+  driver
+    .drive_journal(&reg, None, |j| {
+      j.write_messages_erased(vec![JournalWriteBatch::new(
+        pid.into(),
+        vec![make_row(1, "A"), make_row(2, "A"), make_row(2, "B")],
+      )
+      .expect("batch")])
+    })
+    .await
+    .expect("driver")
+    .expect("seed");
+
+  let mut cfg_repair = PersistenceConfig::new(pid.into());
+  cfg_repair.replay_filter_mode = ReplayFilterMode::RepairByDiscardOld;
+  let mut actor_repair = TokioPersistenceBundle::persistent_actor::<String>(cfg_repair.clone(), new_writer());
+  let mut logged_repair = Vec::new();
+  let outcomes =
+    TokioPersistenceBundle::recover_actor_with_replay_log(&driver, &reg, &cfg_repair, &mut actor_repair, |i| {
+      logged_repair.push(i.clone());
+    })
+    .await
+    .expect("recover repair");
+  assert_eq!(outcomes.iter().filter(|o| matches!(o, PersistenceOutcome::RecoveredEvent(_))).count(), 2);
+  assert_eq!(logged_repair.len(), 1);
+  assert_eq!(
+    (
+      logged_repair[0].persistence_id.as_str(),
+      logged_repair[0].sequence_nr,
+      logged_repair[0].writer_uuid.as_str(),
+      logged_repair[0].is_error,
+    ),
+    (pid, 2, "B", false),
+  );
+  assert!(logged_repair[0].message.contains("writerUUID=A"));
+
+  let mut cfg_fail = PersistenceConfig::new(pid.into());
+  cfg_fail.replay_filter_mode = ReplayFilterMode::Fail;
+  let mut actor_fail = TokioPersistenceBundle::persistent_actor::<String>(cfg_fail.clone(), new_writer());
+  let mut logged_fail = Vec::new();
+  let outcomes_fail =
+    TokioPersistenceBundle::recover_actor_with_replay_log(&driver, &reg, &cfg_fail, &mut actor_fail, |i| {
+      logged_fail.push(i.clone());
+    })
+    .await
+    .expect("recover fail");
+  assert!(outcomes_fail.iter().any(|o| matches!(o, PersistenceOutcome::RecoveryFailed(_))));
+  assert_eq!(logged_fail.len(), 1);
+  assert_eq!(
+    (logged_fail[0].sequence_nr, logged_fail[0].writer_uuid.as_str(), logged_fail[0].is_error),
+    (2, "B", true)
+  );
+}

@@ -1,7 +1,0 @@
-category: Temporary
-topic: Warnings of `ReplayFilter` in recoveries that bypass the journal actor
-pekko_source: '`ReplayFilter.scala:92-103,110-122,134-153,181-185`'
-current_behavior: Pekko v2.0.0 logs a warning for each invalid replayed event in the `RepairByDiscardOld` and `Warn` modes. The replay filter of the journal actor does the same. `PersistentActor` does not recover through that actor yet, and its own filter only counts those events. The host reads the count through `PersistentActor::replay_warnings` after the recovery. The count does not name the events.
-issue: '#2587'
-resolution_plan: Recover persistent actors through the journal actor, then remove the counting filter and delete this entry.
-status: open
