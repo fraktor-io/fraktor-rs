@@ -107,16 +107,16 @@ struct ReleasingSubscriber<T> {
 
 impl<T: Send + 'static> Subscriber<T> for ReleasingSubscriber<T> {
   fn on_subscribe(&self, subscription: Arc<dyn Subscription>) {
-    let (refused, down) = self.shared.with(|st| {
+    let (refused, down, replaced) = self.shared.with(|st| {
       // The first subscription stays (Reactive Streams 2.5, `ActorGraphInterpreter.scala:293-294`).
       if st.aborted || st.terminated || st.subscribed {
-        return (true, None);
+        return (true, None, None);
       }
       st.subscribing = true;
       st.subscribed = true;
-      st.upstream = Some(subscription.clone());
-      (false, st.downstream.clone())
+      (false, st.downstream.clone(), st.upstream.replace(subscription.clone()))
     });
+    drop(replaced);
     if refused {
       subscription.cancel();
       return;

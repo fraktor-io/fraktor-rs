@@ -26,6 +26,7 @@ mod support {
 
   pub(super) use log_probe::{CapturedLog, LogProbe};
   pub(super) use test_system::TestSystem;
+  pub(super) use test_time::TestTime;
 }
 
 use std::{
@@ -34,6 +35,8 @@ use std::{
     atomic::{AtomicUsize, Ordering},
     Arc, Mutex,
   },
+  thread,
+  time::{Duration, Instant},
 };
 
 use fraktor_actor_kernel::kernel::actor::{
@@ -50,7 +53,7 @@ use fraktor_stream_kernel::kernel::{
   supervision::SupervisionDecider,
   traversal::NotUsed,
 };
-use support::{CapturedLog, LogProbe, TestSystem};
+use support::{CapturedLog, LogProbe, TestSystem, TestTime};
 
 #[derive(Debug, Clone)]
 struct TestException;
@@ -276,12 +279,17 @@ fn flow_log_with_marker_on_source_allow_configuring_log_levels_via_attributes() 
 
 #[test]
 fn flow_log_with_marker_on_source_follow_supervision_strategy_when_exception_thrown() {
-  let (_sys, _sup, mat, _probe) = setup("FlowLogWithMarkerSpec-9");
+  let (mut sys, _sup, mat, _probe) = setup("FlowLogWithMarkerSpec-9");
   let src = Source::from_vec(vec![1, 2, 3, 4, 5])
     .log_with_marker_and_extract("hi", |_| LogMarker::new("marker-hi"), |_| -> String { panic!("boom") })
     .with_attributes(Attributes::supervision_strategy(SupervisionDecider::resuming()));
   let acc = Arc::new(Mutex::new((Ok(Vec::new()), false)));
   let () = src.run_with(&Sink::from_subscriber(Arc::new(DrainSub(Some(acc.clone())))), &mat);
+  let deadline = Instant::now() + TestTime::dilated(Duration::from_secs(3));
+  while !acc.lock().expect("drain").1 && Instant::now() < deadline {
+    sys.run_until_idle();
+    thread::sleep(TestTime::dilated(Duration::from_millis(1)));
+  }
   let (items, completed) = acc.lock().expect("drain").clone();
   assert!(completed);
   assert!(items.expect("resumed").is_empty());
