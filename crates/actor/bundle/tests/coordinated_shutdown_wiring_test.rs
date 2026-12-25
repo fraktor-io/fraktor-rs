@@ -1431,3 +1431,42 @@ fn a_shutdown_task_runs_and_times_out_while_the_default_dispatcher_is_blocked() 
   assert!(ran.is_ok(), "shutdown task did not run while the default dispatcher was blocked");
   assert!(after_timeout.is_ok(), "phase timeout did not fire while the default dispatcher was blocked");
 }
+
+// #2608: the shutdown phases run on the internal dispatcher, and the termination
+// callbacks still run on the default one (`ActorSystem.scala:1031,1335-1363`).
+#[test]
+fn termination_callbacks_run_on_the_default_dispatcher() {
+  const SYSTEM_NAME: &str = "CallbacksDefaultDispatcher";
+  let threads = Arc::new(ThreadPoolExecutorFactory::new(num::NonZeroUsize::new(2).unwrap()));
+  let dispatchers = Dispatchers::with_defaults().with_executor(DEFAULT_DISPATCHER_ID, threads, Throughput::new(5));
+  let setup = ActorSystemSetup::empty()
+    .with_setup(DispatcherPrerequisites::new(Arc::new(CondvarSignalFactory)))
+    .with_setup(dispatchers);
+  let system = ActorSystem::with_setup(SYSTEM_NAME, Arc::new(ChannelBoundary::new()), setup);
+  let (report, thread_names) = mpsc::channel();
+  system
+    .register_on_termination(move || {
+      let _ = report.send(thread::current().name().unwrap_or("").to_string());
+    })
+    .expect("the callback is registered");
+  drop(system.terminate());
+
+  let thread_name = thread_names
+    .recv_timeout(TestTimeFactor::from_env().dilated(Duration::from_secs(5)))
+    .expect("the termination callback ran");
+  let default = format!("{SYSTEM_NAME}-{DEFAULT_DISPATCHER_ID}-");
+  assert!(thread_name.starts_with(&default), "the callback ran on {thread_name:?}, expected prefix {default:?}");
+}
+
+// #2608: a system without a default executor is driven by its caller. Its drop
+// must not wait for threads that never end the system.
+#[test]
+fn dropping_a_caller_driven_system_does_not_wait_for_a_pool() {
+  let setup = ActorSystemSetup::empty().with_setup(DispatcherPrerequisites::new(Arc::new(CondvarSignalFactory)));
+  let mut system = ActorSystem::with_setup("CallerDrivenDrop", Arc::new(ChannelBoundary::new()), setup);
+  system.run_until_idle();
+  let started = Instant::now();
+  drop(system);
+  let took = started.elapsed();
+  assert!(took < TestTimeFactor::from_env().dilated(Duration::from_secs(10)), "the drop took {took:?}");
+}

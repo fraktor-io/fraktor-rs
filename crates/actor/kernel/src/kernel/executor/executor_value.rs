@@ -5293,19 +5293,22 @@ impl SharedTables {
       }
     }
     // Yield the worker after one finite batch so a 1-worker pool can run the
-    // submitted tickets, scheduling a follow-up ticket on the internal
-    // dispatcher if more envelopes wait.
+    // submitted tickets, scheduling a follow-up ticket if more envelopes wait.
     if self.boundary.has_pending() {
-      self.internal_task_executor.execute(Box::new(|| {}));
+      self.internal_task_executor.move_end_on();
     }
   }
 
-  /// Tries to hand deferred end-of-system work to the default pool thread.
-  /// Returns `true` only when a ticket that the pool has accepted, and that does
-  /// not run inline on the caller, settles the system after this call. Calls
-  /// that come before that ticket starts share it.
+  /// Tries to hand deferred end-of-system work to a thread of the default
+  /// dispatcher, where the guardians and the termination callbacks run
+  /// (`ActorSystem.scala:1031,1335-1363`). Returns `true` only when a ticket that
+  /// this dispatcher has accepted, and that does not run inline on the caller,
+  /// settles the system after this call. Calls that come before that ticket
+  /// starts share it. An internal dispatcher with threads is no reason to answer
+  /// `true`: without a default executor the guardians run in the caller's drive,
+  /// and the end would wait for it.
   pub(crate) fn try_hand_end_to_pool(&self) -> bool {
-    self.manual.pool().is_some_and(|pool| pool.has_internal_executor())
+    self.manual.pool().is_some_and(|pool| pool.has_default_executor())
       && self.internal_task_executor.try_schedule_settle_async()
   }
 
@@ -5316,7 +5319,7 @@ impl SharedTables {
   /// drive is all there is.
   fn hand_end_to_pool(&self) {
     if self.manual.pool().is_some() {
-      self.internal_task_executor.execute(Box::new(|| {}));
+      self.internal_task_executor.move_end_on();
     }
   }
 
@@ -5334,7 +5337,7 @@ impl SharedTables {
     let context = self.effective_context_id();
     let goes_on_itself = self.inner.with(|s| s.has_run_frame(context) || s.lifecycle.is_driven_by(context));
     if !goes_on_itself {
-      self.internal_task_executor.execute(Box::new(|| {}));
+      self.internal_task_executor.move_end_on();
     }
   }
 
@@ -6147,7 +6150,7 @@ impl SharedTables {
     if !self.branch_complete(&self.user_guardian().clone()) {
       return false;
     }
-    if self.manual.pool().is_some() {
+    if self.delivers_on_pool() {
       return true;
     }
     if self.inner.with(|s| s.lifecycle.start_user_boundary_drain()) {
@@ -8564,13 +8567,24 @@ impl Executor {
   }
 
   pub(super) fn settle_on_pool(executor: &Executor) {
+    Self::settle_from(executor, true);
+  }
+
+  /// Settles as [`settle_on_pool`](Self::settle_on_pool) does, on a thread of
+  /// the internal dispatcher. It leaves a deferred end to the default
+  /// dispatcher, as any other call from outside it does.
+  pub(super) fn settle_off_pool(executor: &Executor) {
+    Self::settle_from(executor, false);
+  }
+
+  fn settle_from(executor: &Executor, on_pool_thread: bool) {
     Self::lend_inner(
       executor,
       |executor| {
         executor.settle_after_run();
         executor.hand_boundary_to_pool();
       },
-      true,
+      on_pool_thread,
     );
   }
 

@@ -428,10 +428,10 @@ impl DispatcherPool {
     self.default_slot == Some(slot)
   }
 
-  /// Returns whether the pool has a slot for internal dispatcher work
-  /// (`internal_slot` or fallback `default_slot`).
-  pub(crate) fn has_internal_executor(&self) -> bool {
-    self.internal_slot.or(self.default_slot).is_some_and(|slot| self.has_executor(slot))
+  /// Returns whether the internal dispatcher has a slot of its own, and is not
+  /// the default dispatcher.
+  pub(crate) fn has_separate_internal_slot(&self) -> bool {
+    self.internal_slot.is_some() && self.internal_slot != self.default_slot
   }
 
   /// Returns whether `slot` has an executor. A pinned actor's leaves the pool
@@ -455,7 +455,24 @@ impl DispatcherPool {
   /// Returns `task` inside [`RejectedExecution`] when neither an internal nor
   /// a default pool executor exists, or the executor refused it twice.
   pub(crate) fn execute_internal(&self, task: Runnable) -> Result<(), RejectedExecution> {
-    match self.internal_slot.or(self.default_slot) {
+    self.execute_on_any(self.internal_slot.or(self.default_slot), task)
+  }
+
+  /// Hands `task` to the executor of `default_slot`, as
+  /// [`execute_internal`](Self::execute_internal) does for the internal one.
+  /// The end of the system moves on there, and its termination callbacks run
+  /// there (`ActorSystem.scala:1031,1335-1363`).
+  ///
+  /// # Errors
+  ///
+  /// Returns `task` inside [`RejectedExecution`] when no default pool executor
+  /// exists, or the executor refused it twice.
+  pub(crate) fn execute_default(&self, task: Runnable) -> Result<(), RejectedExecution> {
+    self.execute_on_any(self.default_slot, task)
+  }
+
+  fn execute_on_any(&self, slot: Option<usize>, task: Runnable) -> Result<(), RejectedExecution> {
+    match slot {
       | Some(slot) => self.execute_on(slot, task),
       | None => Err(RejectedExecution::new(task)),
     }
