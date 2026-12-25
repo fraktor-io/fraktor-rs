@@ -174,7 +174,9 @@ impl<M: Send + 'static> ClosedGraph<M> {
         return Err(err);
       },
     };
-    let interpreters: Vec<GraphInterpreter> = run.islands.into_iter().map(|island| island.interpreter).collect();
+    let skip = usize::from(run.empty_default_island);
+    let interpreters: Vec<GraphInterpreter> =
+      run.islands.into_iter().skip(skip).map(|island| island.interpreter).collect();
     Ok((IslandGraph::new(interpreters, run.cross_island_wire_count), value))
   }
 

@@ -18,38 +18,49 @@
 
 mod support {
   mod test_system;
+  mod test_time;
 
   pub(super) use test_system::TestSystem;
+  pub(super) use test_time::TestTime;
 }
 
 use std::{
   panic::{catch_unwind, AssertUnwindSafe},
   sync::{
-    atomic::{AtomicBool, Ordering},
+    atomic::{AtomicBool, AtomicUsize, Ordering},
     Arc, Mutex,
   },
-  time::Duration,
+  thread,
+  time::{Duration, Instant},
 };
 
+use fraktor_actor::adaptor::{std_dispatcher_prerequisites, ChannelBoundary};
 use fraktor_actor_kernel::kernel::{
-  actor::{actor_ref::ActorRef, supervision::ActorError, Actor, ActorContext, Props},
+  actor::{
+    actor_ref::ActorRef, actor_system::ActorSystem, setup::ActorSystemSetup, supervision::ActorError, Actor,
+    ActorContext, Props,
+  },
+  dispatch::{Dispatchers, Throughput, DEFAULT_DISPATCHER_ID, INTERNAL_DISPATCHER_ID},
+  executor::ShardBoundary,
   message::Message,
 };
+use fraktor_actor_port::{DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable};
 use fraktor_stream_kernel::{
   async_time::{ManualClock, SharedClock, StageTimerRegistry, TimerKey},
   kernel::{
     actor_interop::{ActorRefSource, CompletionMatcher, FailureMatcher},
     attributes::Attributes,
     error::StreamError,
+    graph_ops::{GraphDsl, GraphFragment, GraphStage},
     materializer::StreamMaterializer,
     operators::{OverflowStrategy, SourceStage},
-    shape::{InletId, OutletId},
+    shape::{Inlet, InletId, Outlet, OutletId},
     stage::{CreateContext, InHandler, OutHandler, StageContext, StageLogic},
-    stage_actor::StageActorReceive,
+    stage_actor::{StageActorReceive, StreamSupervisor},
     traversal::{MatValue, TraversalBuilder},
   },
 };
-use support::TestSystem;
+use support::{TestSystem, TestTime};
 
 type Received = Arc<Mutex<Vec<(&'static str, i32)>>>;
 
@@ -297,4 +308,290 @@ fn connection_mismatch_aborts_both_earlier_stages_and_the_mismatched_stage() {
     "mismatched stage's child must also stop"
   );
   assert_eq!(aborted_count.lock().unwrap().len(), 2, "both stages must receive boundary_abort");
+}
+
+#[derive(Clone, Default)]
+struct CountingExecutor(Arc<AtomicUsize>);
+
+impl DispatcherExecutor for CountingExecutor {
+  fn execute(&self, task: Runnable) -> Result<(), RejectedExecution> {
+    self.0.fetch_add(1, Ordering::SeqCst);
+    task.run();
+    Ok(())
+  }
+
+  fn shutdown(&self) {}
+}
+
+impl DispatcherExecutorFactory for CountingExecutor {
+  fn create(&self, _: &str) -> Box<dyn DispatcherExecutor> {
+    Box::new(self.clone())
+  }
+
+  fn create_pinned(&self, _: &str) -> Box<dyn DispatcherExecutor> {
+    Box::new(self.clone())
+  }
+}
+
+struct SingleStage(i32);
+
+impl GraphStage for SingleStage {
+  type Mat = ();
+  type Shape = Outlet<i32>;
+
+  fn inlet_count(&self) -> usize {
+    0
+  }
+
+  fn outlet_count(&self) -> usize {
+    1
+  }
+
+  fn shape(&self, stage: usize) -> Self::Shape {
+    Outlet::new(stage, 0)
+  }
+
+  fn create_logic_and_materialized_value(
+    &self,
+    ins: Vec<usize>,
+    outs: Vec<usize>,
+    _: &CreateContext<'_>,
+  ) -> Result<(StageLogic, Self::Mat), StreamError> {
+    let mut logic = StageLogic::new(ins, outs);
+    logic.set_out_handler(0, Box::new(Single(self.0)));
+    Ok((logic, ()))
+  }
+}
+
+struct CollectStage(&'static str, Received);
+
+impl GraphStage for CollectStage {
+  type Mat = ();
+  type Shape = Inlet<i32>;
+
+  fn inlet_count(&self) -> usize {
+    1
+  }
+
+  fn outlet_count(&self) -> usize {
+    0
+  }
+
+  fn shape(&self, stage: usize) -> Self::Shape {
+    Inlet::new(stage, 0)
+  }
+
+  fn create_logic_and_materialized_value(
+    &self,
+    ins: Vec<usize>,
+    outs: Vec<usize>,
+    _: &CreateContext<'_>,
+  ) -> Result<(StageLogic, Self::Mat), StreamError> {
+    let mut logic = StageLogic::new(ins, outs);
+    logic.set_in_handler(0, Box::new(Collect(self.0, self.1.clone())));
+    logic.set_pre_start(|cx| cx.pull(InletId::new(0)).map_err(StreamError::from_protocol));
+    Ok((logic, ()))
+  }
+}
+
+fn wait_until(system: &mut ActorSystem, mut cond: impl FnMut() -> bool, what: &str) {
+  let deadline = Instant::now() + TestTime::dilated(Duration::from_secs(3));
+  while !cond() {
+    system.run_until_idle();
+    if cond() {
+      return;
+    }
+    assert!(Instant::now() < deadline, "timed out waiting for: {what}");
+    thread::sleep(TestTime::dilated(Duration::from_millis(2)));
+  }
+}
+
+#[test]
+fn empty_default_island_starts_actor_on_default_dispatcher_and_terminates_cleanly() {
+  const DEFAULT_ISLAND_DISP: &str = "empty-default-island-disp";
+  let boundary = Arc::new(ChannelBoundary::new());
+  let default_island_runs = Arc::new(AtomicUsize::new(0));
+  let dispatchers = Dispatchers::with_defaults()
+    .with_executor(DEFAULT_DISPATCHER_ID, boundary.default_dispatcher_executor_factory().unwrap(), Throughput::new(5))
+    .with_executor(INTERNAL_DISPATCHER_ID, boundary.internal_dispatcher_executor_factory().unwrap(), Throughput::new(5))
+    .with_executor(DEFAULT_ISLAND_DISP, Arc::new(CountingExecutor(default_island_runs.clone())), Throughput::new(5));
+  let setup = ActorSystemSetup::empty().with_setup(std_dispatcher_prerequisites()).with_setup(dispatchers);
+  let mut system = ActorSystem::with_setup("EmptyDefaultIslandStarts", boundary, setup);
+  let supervisor = StreamSupervisor::start(&system).expect("stream supervisor");
+  let materializer = StreamMaterializer::defaults()
+    .with_supervisor(&supervisor)
+    .with_attributes(Attributes::dispatcher(DEFAULT_ISLAND_DISP));
+
+  // GraphDsl path: every stage is in an explicit island on DEFAULT_DISPATCHER_ID, leaving the default island empty.
+  let received = Received::default();
+  let mut dsl = GraphDsl::new();
+  let (src_out, src_mat) = GraphFragment::from_stage(SingleStage(42))
+    .add_attributes(Attributes::dispatcher(DEFAULT_DISPATCHER_ID))
+    .add_to(&mut dsl)
+    .unwrap();
+  let (sink_in, sink_mat) = GraphFragment::from_stage(CollectStage("dsl", received.clone()))
+    .add_attributes(Attributes::dispatcher(DEFAULT_DISPATCHER_ID))
+    .add_to(&mut dsl)
+    .unwrap();
+  dsl.discard(src_mat).unwrap();
+  dsl.connect(src_out, sink_in).unwrap();
+  let closed = dsl.build(sink_mat).unwrap();
+
+  materializer.materialize_graph(&closed).expect("graph with empty default island materializes");
+  wait_until(
+    &mut system,
+    || *received.lock().unwrap() == vec![("dsl", 42)] && materializer.retained_count() == 0,
+    "dsl graph completes and releases all island actors including empty default island",
+  );
+
+  assert!(
+    default_island_runs.load(Ordering::SeqCst) > 0,
+    "empty default island must start an actor on its resolved dispatcher"
+  );
+
+  // Traversal path: every stage is in an explicit island on DEFAULT_DISPATCHER_ID, leaving the default island empty.
+  let before_traversal = default_island_runs.load(Ordering::SeqCst);
+  let mut src_builder = TraversalBuilder::linear();
+  src_builder.push_atomic(1, 0, 1, |ins, outs, _| {
+    let mut logic = StageLogic::new(ins, outs);
+    logic.set_out_handler(0, Box::new(Single(99)));
+    Ok((logic, MatValue::not_used()))
+  });
+  src_builder.set_attributes(Attributes::dispatcher(DEFAULT_DISPATCHER_ID));
+
+  let received_for_sink = received.clone();
+  let mut sink_builder = TraversalBuilder::linear();
+  sink_builder.push_atomic(2, 1, 0, move |ins, outs, _| {
+    let mut logic = StageLogic::new(ins, outs);
+    logic.set_in_handler(0, Box::new(Collect("traversal", received_for_sink.clone())));
+    logic.set_pre_start(|cx| cx.pull(InletId::new(0)).map_err(StreamError::from_protocol));
+    Ok((logic, MatValue::not_used()))
+  });
+  sink_builder.set_attributes(Attributes::dispatcher(DEFAULT_DISPATCHER_ID));
+
+  let mut graph = TraversalBuilder::linear();
+  graph.import_steps(src_builder);
+  graph.import_steps(sink_builder);
+  graph.add_keep_none();
+  graph.complete().unwrap();
+
+  materializer
+    .materialize_traversal(&graph.build_traversal().unwrap())
+    .expect("traversal with empty default island materializes");
+  wait_until(
+    &mut system,
+    || *received.lock().unwrap() == vec![("dsl", 42), ("traversal", 99)] && materializer.retained_count() == 0,
+    "traversal completes and releases all island actors including empty default island",
+  );
+
+  assert!(
+    default_island_runs.load(Ordering::SeqCst) > before_traversal,
+    "traversal with empty default island must also start an actor on its resolved dispatcher"
+  );
+}
+
+#[test]
+fn empty_default_island_with_unconfigured_dispatcher_fails_and_aborts_nested_islands() {
+  const MISSING_DISP: &str = "unconfigured-empty-default-disp";
+  let (mut system, supervisor) = TestSystem::start("EmptyDefaultIslandMissingDisp");
+  let clock = SharedClock::new(Arc::new(ManualClock::new(Duration::ZERO)));
+  let base_mat = StreamMaterializer::defaults().with_supervisor(&supervisor).with_clock(clock);
+
+  // Reference error from a non-empty default island using the same unconfigured dispatcher.
+  let mut baseline = TraversalBuilder::linear();
+  baseline.push_atomic(1, 0, 0, |ins, outs, _| Ok((StageLogic::new(ins, outs), MatValue::not_used())));
+  baseline.complete().unwrap();
+  let expected_err = base_mat
+    .with_attributes(Attributes::dispatcher(MISSING_DISP))
+    .materialize_traversal(&baseline.build_traversal().unwrap())
+    .expect_err("unconfigured dispatcher on non-empty default island must fail");
+  system.run_until_idle();
+
+  // Case 1: unconfigured dispatcher on materializer defaults; every stage runs on DEFAULT_DISPATCHER_ID.
+  let owned_child: Arc<Mutex<Option<ActorRef>>> = Arc::default();
+  let stage_timers: Arc<Mutex<Option<StageTimerRegistry>>> = Arc::default();
+  let aborted = Arc::new(AtomicBool::new(false));
+  let child_slot = owned_child.clone();
+  let timers_slot = stage_timers.clone();
+  let aborted_flag = aborted.clone();
+
+  let mut src_builder = TraversalBuilder::linear();
+  src_builder.push_atomic(1, 0, 1, move |ins, outs, cx| {
+    let mut logic = StageLogic::new(ins, outs);
+    let child = cx.env().supervisor().expect("supervisor").actor_of(Props::new(|| IdleActor), "nested-owned").unwrap();
+    logic.own_actor(child.clone());
+    let registry = cx.env().timers().expect("timers").clone();
+    registry.stage_timers(0).schedule_once(TimerKey::STAGE, Duration::from_secs(1));
+    let flag = aborted_flag.clone();
+    logic.set_boundary_abort(move |_| flag.store(true, Ordering::SeqCst));
+    *child_slot.lock().unwrap() = Some(child);
+    *timers_slot.lock().unwrap() = Some(registry);
+    logic.set_out_handler(0, Box::new(Single(7)));
+    Ok((logic, MatValue::not_used()))
+  });
+  src_builder.set_attributes(Attributes::dispatcher(DEFAULT_DISPATCHER_ID));
+
+  let received = Received::default();
+  let received_for_sink = received.clone();
+  let mut sink_builder = TraversalBuilder::linear();
+  sink_builder.push_atomic(2, 1, 0, move |ins, outs, _| {
+    let mut logic = StageLogic::new(ins, outs);
+    logic.set_in_handler(0, Box::new(Collect("never", received_for_sink.clone())));
+    logic.set_pre_start(|cx| cx.pull(InletId::new(0)).map_err(StreamError::from_protocol));
+    Ok((logic, MatValue::not_used()))
+  });
+  sink_builder.set_attributes(Attributes::dispatcher(DEFAULT_DISPATCHER_ID));
+
+  let mut graph = TraversalBuilder::linear();
+  graph.import_steps(src_builder);
+  graph.import_steps(sink_builder);
+  graph.add_keep_none();
+  graph.complete().unwrap();
+
+  let empty_default_err = base_mat
+    .with_attributes(Attributes::dispatcher(MISSING_DISP))
+    .materialize_traversal(&graph.build_traversal().unwrap())
+    .expect_err("unconfigured dispatcher on empty default island must fail");
+  system.run_until_idle();
+
+  assert_eq!(
+    empty_default_err.to_string(),
+    expected_err.to_string().replace("/flow-0-0-", "/flow-1-0-"),
+    "empty default island must fail with the same dispatcher-lookup error as a non-empty default island"
+  );
+  assert!(
+    owned_child.lock().unwrap().as_ref().expect("owned child").is_terminated(),
+    "nested island owned child actor must be stopped when empty default island fails"
+  );
+  assert_eq!(
+    stage_timers.lock().unwrap().as_ref().expect("timers").queued(),
+    0,
+    "nested island timers must be cleared when empty default island fails"
+  );
+  assert!(aborted.load(Ordering::SeqCst), "nested island boundary abort hook must run on rollback");
+  assert!(received.lock().unwrap().is_empty(), "nested stages must not run after default island failure");
+  assert_eq!(base_mat.retained_count(), 0, "no island actor may remain retained after failure");
+
+  // Case 2: unconfigured dispatcher on ClosedGraph outer attributes; every stage runs on DEFAULT_DISPATCHER_ID.
+  let mut dsl = GraphDsl::new();
+  let (src_out, src_mat) = GraphFragment::from_stage(SingleStage(11))
+    .add_attributes(Attributes::dispatcher(DEFAULT_DISPATCHER_ID))
+    .add_to(&mut dsl)
+    .unwrap();
+  let (sink_in, sink_mat) = GraphFragment::from_stage(CollectStage("never-dsl", received.clone()))
+    .add_attributes(Attributes::dispatcher(DEFAULT_DISPATCHER_ID))
+    .add_to(&mut dsl)
+    .unwrap();
+  dsl.discard(src_mat).unwrap();
+  dsl.connect(src_out, sink_in).unwrap();
+  let closed = dsl.build(sink_mat).unwrap().add_attributes(Attributes::dispatcher(MISSING_DISP));
+
+  let dsl_err = base_mat
+    .materialize_graph(&closed)
+    .expect_err("ClosedGraph with unconfigured dispatcher on empty default island must fail");
+  system.run_until_idle();
+
+  assert_eq!(dsl_err.to_string(), expected_err.to_string().replace("/flow-0-0-", "/flow-2-0-"));
+  assert!(received.lock().unwrap().is_empty());
+  assert_eq!(base_mat.retained_count(), 0);
 }

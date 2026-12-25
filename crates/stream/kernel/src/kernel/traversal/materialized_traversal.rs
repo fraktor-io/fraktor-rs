@@ -42,10 +42,12 @@ type TakePublisherFn = Box<dyn FnOnce(ErasedSource) + Send>;
 
 /// The islands of a traversal, which are ready but do not run yet, and its materialized value.
 pub(crate) struct MaterializedTraversal {
-  /// The islands in the order in which the traversal enters them.
+  /// The islands in the order in which the traversal enters them, always starting with the default
+  /// island even when every stage lies in an explicit island
+  /// (`PhasedFusingActorMaterializer.scala:586,829-871`).
   pub(crate) islands: Vec<PhaseIsland>,
-  /// Whether the first island is the default one. It is not when every stage lies in an async island.
-  pub(crate) has_default_island: bool,
+  /// Whether `islands[0]` is a synthesized empty default island omitted by `TraversalWiring`.
+  pub(crate) empty_default_island: bool,
   pub(crate) cross_island_wire_count: usize,
   pub(crate) value: MatValue,
 }
@@ -101,7 +103,7 @@ impl MaterializedTraversal {
       },
     };
     visit.connect_boundaries(&wiring);
-    let islands = mem::take(&mut visit.logics)
+    let mut islands: Vec<PhaseIsland> = mem::take(&mut visit.logics)
       .into_iter()
       .zip(pending.into_timers())
       .enumerate()
@@ -111,12 +113,20 @@ impl MaterializedTraversal {
         timers,
       })
       .collect();
-    Ok(Self {
-      islands,
-      has_default_island: wiring.islands.first() == Some(&0),
-      cross_island_wire_count: wiring.cross_island_wire_count(),
-      value,
-    })
+    let empty_default_island = wiring.islands.first() != Some(&0);
+    if empty_default_island {
+      // Pekko calls `onIslandReady()` on the default island even when it has no logics
+      // (`PhasedFusingActorMaterializer.scala:586,829-871`).
+      islands.insert(
+        0,
+        PhaseIsland {
+          interpreter: GraphInterpreter::new(Vec::new(), Vec::new()),
+          attributes: visit.entered[0].clone(),
+          timers: None,
+        },
+      );
+    }
+    Ok(Self { islands, empty_default_island, cross_island_wire_count: wiring.cross_island_wire_count(), value })
   }
 }
 

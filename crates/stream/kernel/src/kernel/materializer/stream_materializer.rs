@@ -318,9 +318,7 @@ impl StreamMaterializer {
     let run = MaterializedTraversal::run(traversal, attributes, root_attributes, &env, clock.as_ref())?;
     let mut spawned = Vec::with_capacity(run.islands.len());
     let mut islands = run.islands.into_iter().enumerate();
-    let fused = register_shell
-      .filter(|_| run.has_default_island)
-      .and_then(|register_shell| islands.next().map(|(_, island)| (island, register_shell)));
+    let fused = register_shell.and_then(|register_shell| islands.next().map(|(_, island)| (island, register_shell)));
     if let Err(err) = self.host_islands(&mut islands, &mut spawned) {
       let remaining = fused.into_iter().map(|(island, _)| island).chain(islands.map(|(_, island)| island));
       rollback_islands(spawned, remaining, &err);
