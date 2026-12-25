@@ -439,6 +439,7 @@ class LeadingBlocks(unittest.TestCase):
     def test_third_party_owner_lines_skip_asf_and_lightbend_only(self):
         lines = [
             "Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>",
+            "Copyright (C) extends Event 2009-2019 Lightbend Inc. <https://www.lightbend.com>",
             "Copyright EPFL and Lightbend, Inc.",
         ]
         owners = [line for line in lines if p.COPYRIGHT.search(line) and not p.OWN_NOTICE.search(line)]
