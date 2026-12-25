@@ -17,7 +17,14 @@
 //! Integration tests proving Tokio-backed journal and snapshot store plugins run as
 //! `Persistence` extension actors on a non-Tokio actor system dispatcher (#2587, #2799).
 
-use std::{future::Future, num::NonZeroUsize, pin::Pin, sync::Arc, time::Duration};
+use std::{
+  future::Future,
+  num::NonZeroUsize,
+  pin::Pin,
+  sync::{mpsc, Arc},
+  thread,
+  time::Duration,
+};
 
 use fraktor_actor::adaptor::{std_dispatcher_prerequisites, ChannelBoundary};
 use fraktor_actor_adaptor_std::thread_pool::ForkJoinExecutorFactory;
@@ -40,9 +47,13 @@ use fraktor_persistence_port::{
 use fraktor_persistence_testkit::{
   dilated,
   memory::{InMemoryJournal, InMemorySnapshotStore},
+  tck::drive_port_future,
 };
 use fraktor_testkit::test_kit::TestProbe;
-use tokio::{runtime::Builder, time::sleep};
+use tokio::{
+  runtime::{Builder, Handle, Id as RuntimeId},
+  time::sleep,
+};
 
 struct TokioTimerJournal {
   inner: Arc<InMemoryJournal>,
@@ -283,6 +294,217 @@ fn tokio_journal_and_snapshot_store_run_as_persistence_extension_actors() {
     assert_eq!(loaded.snapshot.expect("snapshot").metadata.sequence_nr, seq);
   }
 
-  system.terminate();
+  let term = system.terminate();
+  drive_port_future(term, wait).expect("system terminated");
+  drop(system);
+  runtime.shutdown_timeout(wait);
+}
+
+struct DropRequiresTokioJournal {
+  expected_runtime: RuntimeId,
+  dropped_in_runtime: mpsc::Sender<RuntimeId>,
+  inner: InMemoryJournal,
+}
+
+impl Drop for DropRequiresTokioJournal {
+  fn drop(&mut self) {
+    let current = Handle::current().id();
+    assert_eq!(current, self.expected_runtime, "journal Drop must run inside its Tokio handle");
+    self.dropped_in_runtime.send(current).ok();
+  }
+}
+
+impl JournalPort for DropRequiresTokioJournal {
+  type DeleteFuture<'a>
+    = <InMemoryJournal as JournalPort>::DeleteFuture<'a>
+  where
+    Self: 'a;
+  type HighestSeqNrFuture<'a>
+    = <InMemoryJournal as JournalPort>::HighestSeqNrFuture<'a>
+  where
+    Self: 'a;
+  type ReplayFuture<'a>
+    = <InMemoryJournal as JournalPort>::ReplayFuture<'a>
+  where
+    Self: 'a;
+  type WriteFuture<'a>
+    = <InMemoryJournal as JournalPort>::WriteFuture<'a>
+  where
+    Self: 'a;
+
+  fn write_messages(&self, batches: Vec<JournalWriteBatch>) -> Self::WriteFuture<'_> {
+    self.inner.write_messages(batches)
+  }
+
+  fn replay_messages<'a>(
+    &'a self,
+    persistence_id: &'a str,
+    from_sequence_nr: u64,
+    to_sequence_nr: u64,
+    max: u64,
+    recovery_callback: RecoveryCallback,
+  ) -> Self::ReplayFuture<'a> {
+    self.inner.replay_messages(persistence_id, from_sequence_nr, to_sequence_nr, max, recovery_callback)
+  }
+
+  fn delete_messages_to<'a>(&'a self, persistence_id: &'a str, to_sequence_nr: u64) -> Self::DeleteFuture<'a> {
+    self.inner.delete_messages_to(persistence_id, to_sequence_nr)
+  }
+
+  fn read_highest_sequence_nr<'a>(
+    &'a self,
+    persistence_id: &'a str,
+    from_sequence_nr: u64,
+  ) -> Self::HighestSeqNrFuture<'a> {
+    self.inner.read_highest_sequence_nr(persistence_id, from_sequence_nr)
+  }
+}
+
+struct DropRequiresTokioSnapshotStore {
+  expected_runtime: RuntimeId,
+  dropped_in_runtime: mpsc::Sender<RuntimeId>,
+  inner: InMemorySnapshotStore,
+}
+
+impl Drop for DropRequiresTokioSnapshotStore {
+  fn drop(&mut self) {
+    let current = Handle::current().id();
+    assert_eq!(current, self.expected_runtime, "snapshot store Drop must run inside its Tokio handle");
+    self.dropped_in_runtime.send(current).ok();
+  }
+}
+
+impl SnapshotStorePort for DropRequiresTokioSnapshotStore {
+  type DeleteFuture<'a>
+    = <InMemorySnapshotStore as SnapshotStorePort>::DeleteFuture<'a>
+  where
+    Self: 'a;
+  type DeleteManyFuture<'a>
+    = <InMemorySnapshotStore as SnapshotStorePort>::DeleteManyFuture<'a>
+  where
+    Self: 'a;
+  type LoadFuture<'a>
+    = <InMemorySnapshotStore as SnapshotStorePort>::LoadFuture<'a>
+  where
+    Self: 'a;
+  type SaveFuture<'a>
+    = <InMemorySnapshotStore as SnapshotStorePort>::SaveFuture<'a>
+  where
+    Self: 'a;
+
+  fn load_snapshot<'a>(&'a self, persistence_id: &'a str, criteria: SnapshotSelection) -> Self::LoadFuture<'a> {
+    self.inner.load_snapshot(persistence_id, criteria)
+  }
+
+  fn save_snapshot(&self, snapshot: SnapshotRecord) -> Self::SaveFuture<'_> {
+    self.inner.save_snapshot(snapshot)
+  }
+
+  fn delete_snapshot<'a>(
+    &'a self,
+    persistence_id: &'a str,
+    sequence_nr: u64,
+    timestamp_millis: Option<u64>,
+  ) -> Self::DeleteFuture<'a> {
+    self.inner.delete_snapshot(persistence_id, sequence_nr, timestamp_millis)
+  }
+
+  fn delete_snapshots<'a>(
+    &'a self,
+    persistence_id: &'a str,
+    criteria: SnapshotSelection,
+  ) -> Self::DeleteManyFuture<'a> {
+    self.inner.delete_snapshots(persistence_id, criteria)
+  }
+}
+
+#[test]
+fn tokio_journal_and_snapshot_store_enter_runtime_on_drop_on_non_tokio_thread() {
+  let runtime = Builder::new_multi_thread().worker_threads(1).enable_time().build().expect("tokio runtime");
+  let handle = runtime.handle().clone();
+  let runtime_id = handle.id();
+  let wait = dilated(Duration::from_secs(5));
+
+  // Direct drop on a plain OS thread without an entered Tokio context.
+  let (direct_j_tx, direct_j_rx) = mpsc::channel();
+  let (direct_s_tx, direct_s_rx) = mpsc::channel();
+  let j_wrapped = TokioJournal::new(
+    DropRequiresTokioJournal {
+      expected_runtime: runtime_id,
+      dropped_in_runtime: direct_j_tx,
+      inner: InMemoryJournal::new(),
+    },
+    handle.clone(),
+  );
+  let s_wrapped = TokioSnapshotStore::new(
+    DropRequiresTokioSnapshotStore {
+      expected_runtime: runtime_id,
+      dropped_in_runtime: direct_s_tx,
+      inner: InMemorySnapshotStore::new(),
+    },
+    handle.clone(),
+  );
+  thread::spawn(move || drop((j_wrapped, s_wrapped))).join().expect("non-Tokio drop must not panic");
+  assert_eq!(direct_j_rx.recv_timeout(wait).expect("direct journal drop observed"), runtime_id);
+  assert_eq!(direct_s_rx.recv_timeout(wait).expect("direct snapshot drop observed"), runtime_id);
+
+  // Drop through Persistence extension actor teardown on non-Tokio ForkJoin dispatcher threads.
+  let (actor_j_tx, actor_j_rx) = mpsc::channel();
+  let (actor_s_tx, actor_s_rx) = mpsc::channel();
+  let persistence_setup = PersistenceSetup::new()
+    .with_plugin(
+      "tokio.drop-journal",
+      TokioJournal::plugin_settings(handle.clone(), move || DropRequiresTokioJournal {
+        expected_runtime: runtime_id,
+        dropped_in_runtime: actor_j_tx.clone(),
+        inner: InMemoryJournal::new(),
+      }),
+    )
+    .with_default_journal("tokio.drop-journal")
+    .with_plugin(
+      "tokio.drop-snapshot",
+      TokioSnapshotStore::plugin_settings(handle, move || DropRequiresTokioSnapshotStore {
+        expected_runtime: runtime_id,
+        dropped_in_runtime: actor_s_tx.clone(),
+        inner: InMemorySnapshotStore::new(),
+      }),
+    )
+    .with_default_snapshot_store("tokio.drop-snapshot");
+
+  let mut system = system_with_persistence(persistence_setup);
+  let persistence = Persistence::get(&system.downgrade()).expect("persistence extension");
+  let journal_actor = persistence.journal_for("").expect("journal actor");
+  let snapshot_actor = persistence.snapshot_store_for("").expect("snapshot store actor");
+
+  let mut probe = TestProbe::new(&mut system);
+  journal_actor.tell(
+    ReplayMessages {
+      from_sequence_nr: 1,
+      to_sequence_nr: u64::MAX,
+      max: u64::MAX,
+      persistence_id: String::from("drop-check"),
+      persistent_actor: probe.ref_handle(),
+    },
+    probe.ref_handle(),
+  );
+  assert!(matches!(probe.expect_msg_type::<ReplayResponse>(), ReplayResponse::RecoverySuccess { .. }));
+
+  snapshot_actor.tell(
+    LoadSnapshot {
+      persistence_id: String::from("drop-check"),
+      criteria: SnapshotSelection::latest(),
+      to_sequence_nr: u64::MAX,
+    },
+    probe.ref_handle(),
+  );
+  assert!(probe.expect_msg_type::<LoadSnapshotResult>().snapshot.is_none());
+
+  drop((probe, persistence));
+  let term = system.terminate();
+  drive_port_future(term, wait).expect("system terminated");
+  drop(system);
+
+  assert_eq!(actor_j_rx.recv_timeout(wait).expect("journal actor drop ran inside Tokio handle"), runtime_id);
+  assert_eq!(actor_s_rx.recv_timeout(wait).expect("snapshot actor drop ran inside Tokio handle"), runtime_id);
   runtime.shutdown_timeout(wait);
 }

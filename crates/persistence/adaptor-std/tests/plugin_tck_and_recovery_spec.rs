@@ -21,7 +21,7 @@ use std::{
   env,
   fs::{self, OpenOptions},
   future::Future,
-  io::Write,
+  io::{ErrorKind, Write},
   num::NonZeroUsize,
   panic::{catch_unwind, AssertUnwindSafe},
   path::{Path, PathBuf},
@@ -246,7 +246,55 @@ fn file_journal_and_local_snapshot_store_run_via_persistence_extension() {
     assert_eq!(loaded.snapshot.expect("saved snapshot").metadata.sequence_nr, seq);
   }
 
-  system.terminate();
+  let term = system.terminate();
+  drive_port_future(term, dilated(Duration::from_secs(5))).expect("system terminated");
+}
+
+#[test]
+fn file_plugin_settings_hold_root_lock_without_reopen_and_reject_locked_roots() {
+  let root = TempDir::new("plugin-root-lock");
+  let journal_dir = root.path().join("journal");
+  let snapshot_dir = root.path().join("snapshots");
+
+  let held_journal = FileJournal::open(&journal_dir).expect("hold journal root lock");
+  let held_snapshot = LocalSnapshotStore::open(&snapshot_dir).expect("hold snapshot root lock");
+
+  let persistence_setup = PersistenceSetup::new()
+    .with_plugin("std.file-journal", FileJournal::plugin_settings(&journal_dir))
+    .with_default_journal("std.file-journal")
+    .with_plugin("std.local-snapshot", LocalSnapshotStore::plugin_settings(&snapshot_dir))
+    .with_default_snapshot_store("std.local-snapshot");
+
+  let threads = Arc::new(ForkJoinExecutorFactory::new(NonZeroUsize::new(2).expect("two threads")));
+  let setup = ActorSystemSetup::empty()
+    .with_setup(std_dispatcher_prerequisites())
+    .with_setup(Dispatchers::with_defaults().with_executor(DEFAULT_DISPATCHER_ID, threads, Throughput::new(5)))
+    .with_setup(persistence_setup);
+  let system = ActorSystem::with_setup("StdFileLockCheck", Arc::new(ChannelBoundary::new()), setup);
+  let persistence = Persistence::get(&system.downgrade()).expect("persistence extension");
+
+  let j_err = persistence.journal_for("").expect_err("locked journal root must fail plugin startup");
+  assert_eq!(j_err.cause_name(), "IoError");
+  let s_err = persistence.snapshot_store_for("").expect_err("locked snapshot root must fail plugin startup");
+  assert_eq!(s_err.cause_name(), "IoError");
+
+  drop((held_journal, held_snapshot));
+
+  let _journal_actor = persistence.journal_for("").expect("journal starts after root lock is released");
+  let _snapshot_actor = persistence.snapshot_store_for("").expect("snapshot store starts after root lock is released");
+
+  let competing_j = FileJournal::open(&journal_dir).err().expect("running journal actor must keep root lock");
+  assert_eq!(competing_j.kind(), ErrorKind::WouldBlock);
+  let competing_s = LocalSnapshotStore::open(&snapshot_dir).err().expect("running snapshot actor must keep root lock");
+  assert_eq!(competing_s.kind(), ErrorKind::WouldBlock);
+
+  drop(persistence);
+  let term = system.terminate();
+  drive_port_future(term, dilated(Duration::from_secs(5))).expect("system terminated");
+  drop(system);
+
+  FileJournal::open(&journal_dir).expect("journal root lock released after system termination");
+  LocalSnapshotStore::open(&snapshot_dir).expect("snapshot root lock released after system termination");
 }
 
 #[test]
