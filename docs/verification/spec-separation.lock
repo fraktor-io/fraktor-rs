@@ -48,6 +48,7 @@ crates/actor/bundle/specs/interface/ask_temp_path_contract.qnt  # moved from cra
 crates/actor/bundle/specs/interface/async_serializer_sync_call_contract.qnt  # moved from crates/actor/bundle/specs/async_serializer_sync_call.qnt
 crates/actor/bundle/specs/interface/auto_receive_contract.qnt  # moved from crates/actor/bundle/specs/auto_receive.qnt
 crates/actor/bundle/specs/interface/backoff_supervisor_contract.qnt  # moved from crates/actor/bundle/specs/backoff_supervisor.qnt
+crates/actor/bundle/specs/interface/boundary_close_contract.qnt  # moved from crates/actor/bundle/specs/boundary_close.qnt
 crates/actor/bundle/specs/interface/bounded_blocking_queue_contract.qnt  # moved from crates/actor/bundle/specs/bounded_blocking_queue.qnt
 crates/actor/bundle/specs/interface/bounded_blocking_queue_iterator_contract.qnt  # moved from crates/actor/bundle/specs/bounded_blocking_queue_iterator.qnt
 crates/actor/bundle/specs/interface/bounded_stash_contract.qnt  # moved from crates/actor/bundle/specs/bounded_stash.qnt
@@ -99,6 +100,7 @@ crates/actor/bundle/specs/interface/fsm_transform_contract.qnt  # moved from cra
 crates/actor/bundle/specs/interface/fsm_transition_contract.qnt  # moved from crates/actor/bundle/specs/fsm_transition.qnt
 crates/actor/bundle/specs/interface/function_ref_contract.qnt  # moved from crates/actor/bundle/specs/function_ref.qnt
 crates/actor/bundle/specs/interface/graceful_stop_contract.qnt  # moved from crates/actor/bundle/specs/graceful_stop.qnt
+crates/actor/bundle/specs/interface/guardian_delivery_contract.qnt  # moved from crates/actor/bundle/specs/guardian_delivery.qnt
 crates/actor/bundle/specs/interface/guardian_strategy_contract.qnt  # moved from crates/actor/bundle/specs/guardian_strategy.qnt
 crates/actor/bundle/specs/interface/hot_swap_contract.qnt  # moved from crates/actor/bundle/specs/hot_swap.qnt
 crates/actor/bundle/specs/interface/listeners_order_contract.qnt  # moved from crates/actor/bundle/specs/listeners_order.qnt
@@ -145,6 +147,7 @@ crates/actor/bundle/specs/interface/temp_container_contract.qnt  # moved from cr
 crates/actor/bundle/specs/interface/temporary_reply_contract.qnt  # moved from crates/actor/bundle/specs/temporary_reply.qnt
 crates/actor/bundle/specs/interface/terminate_from_receive_contract.qnt  # moved from crates/actor/bundle/specs/terminate_from_receive.qnt
 crates/actor/bundle/specs/interface/terminated_system_operations_contract.qnt  # moved from crates/actor/bundle/specs/terminated_system_operations.qnt
+crates/actor/bundle/specs/interface/termination_callback_end_contract.qnt  # moved from crates/actor/bundle/specs/termination_callback_end.qnt
 crates/actor/bundle/specs/interface/test_actor_ref_contract.qnt  # moved from crates/actor/bundle/specs/test_actor_ref.qnt
 crates/actor/bundle/specs/interface/test_actor_ref_held_contract.qnt  # moved from crates/actor/bundle/specs/test_actor_ref_held.qnt
 crates/actor/bundle/specs/interface/test_fsm_ref_contract.qnt  # moved from crates/actor/bundle/specs/test_fsm_ref.qnt

@@ -41,11 +41,11 @@ module fatal_run_end_impl {
     postStops: int,
     callbacksRan: int,
     systemClosed: bool,
-    // What a user has seen of the end.
-    seen: contract::Contract,
   }
 
   var runEnd: RunEnd
+  // What a user has seen of the end.
+  var seen: contract::Contract
 
   pure def started(path: Path, mailboxes: int): RunEnd = {
     path: path,
@@ -58,7 +58,6 @@ module fatal_run_end_impl {
     postStops: 0,
     callbacksRan: 0,
     systemClosed: false,
-    seen: contract::fresh,
   }
 
   // The system ends. `/user` takes the failure that waits before its `Terminate`.
@@ -71,14 +70,25 @@ module fatal_run_end_impl {
       postStops: r.postStops + 1,
       callbacksRan: r.callbacksRan + 1,
       systemClosed: true,
-      seen: contract::ends(r.seen),
     }
 
+  // What a user sees when the system ends in `runEnd`: an end that comes second shows nothing.
+  val seenAfterEnd = if (runEnd.systemClosed) seen else contract::ends(seen)
+
   // The strategy of `/user` raises the fatal error, while a second child has failed.
-  action startOnCallerDrive: bool = runEnd' = started(CallerDrive, 1)
-  action startOnPoolTicket: bool = runEnd' = started(PoolTicket, 1)
+  action startOnCallerDrive: bool = all {
+    runEnd' = started(CallerDrive, 1),
+    seen' = contract::fresh,
+  }
+  action startOnPoolTicket: bool = all {
+    runEnd' = started(PoolTicket, 1),
+    seen' = contract::fresh,
+  }
   // The actor that the sender runs raises it.
-  action startOnSenderThread: bool = runEnd' = started(SenderThread, 2)
+  action startOnSenderThread: bool = all {
+    runEnd' = started(SenderThread, 2),
+    seen' = contract::fresh,
+  }
 
   action init = any {
     startOnCallerDrive,
@@ -90,6 +100,7 @@ module fatal_run_end_impl {
   action releaseMailbox: bool = all {
     runEnd.mailboxesHeld > 0,
     runEnd' = { ...runEnd, mailboxesHeld: runEnd.mailboxesHeld - 1 },
+    seen' = seen,
   }
 
   // The thread is out of every run, and its error asks for the end.
@@ -97,6 +108,7 @@ module fatal_run_end_impl {
     runEnd.mailboxesHeld == 0,
     not(runEnd.endRequested),
     runEnd' = { ...runEnd, endRequested: true, runOver: true },
+    seen' = seen,
   }
 
   // The call that ran the actor gets the error, and the system runs what is left.
@@ -104,6 +116,7 @@ module fatal_run_end_impl {
     runEnd.endRequested,
     not(runEnd.returned),
     runEnd' = { ...ended(runEnd), returned: true },
+    seen' = seenAfterEnd,
   }
 
   // Another thread runs the next turn of `/user`.
@@ -113,6 +126,7 @@ module fatal_run_end_impl {
     not(runEnd.endRequested),
     not(runEnd.secondChildDecided),
     runEnd' = { ...runEnd, secondChildDecided: true },
+    seen' = seen,
   }
 
   // Another thread makes a call into the system, which changes nothing.
@@ -120,6 +134,7 @@ module fatal_run_end_impl {
     not(runEnd.returned),
     not(runEnd.otherCalled),
     runEnd' = { ...runEnd, otherCalled: true },
+    seen' = seen,
   }
 
   // Another thread asks for the end before the error does.
@@ -127,6 +142,7 @@ module fatal_run_end_impl {
     runEnd.mailboxesHeld == 0,
     not(runEnd.endRequested),
     runEnd' = { ...runEnd, endRequested: true },
+    seen' = seen,
   }
 
   // Another thread ends the system before the caller gets the error.
@@ -135,11 +151,13 @@ module fatal_run_end_impl {
     runEnd.runOver,
     not(runEnd.systemClosed),
     runEnd' = ended(runEnd),
+    seen' = seenAfterEnd,
   }
 
   action stayClosed: bool = all {
     runEnd.returned,
     runEnd' = runEnd,
+    seen' = seen,
   }
 
   action step = any {
@@ -160,12 +178,14 @@ module fatal_run_end_impl {
     runEnd.mailboxesHeld > 0,
     not(runEnd.endRequested),
     runEnd' = { ...runEnd, endRequested: true },
+    seen' = seen,
   }
 
   // The run of the actor that the sender runs ends the system by itself (#2658).
   action mutantInnerRunEndsSystem: bool = all {
     runEnd.mailboxesHeld == 2,
     runEnd' = { ...runEnd, mailboxesHeld: 1, endRequested: true },
+    seen' = seen,
   }
 
   // The end passes over the failure that waits (#2611).
@@ -176,14 +196,18 @@ module fatal_run_end_impl {
     not(runEnd.systemClosed),
     not(runEnd.secondChildDecided),
     runEnd' = { ...ended(runEnd), returned: true, secondChildDecided: false },
+    seen' = seenAfterEnd,
   }
 
-  // A call of another thread closes the system without the hooks (#2612).
+  // A call of another thread closes the system without the hooks (#2612). It does
+  // not tell the contract: `quint run` would stop at the broken contract, before
+  // the replay can refuse the step. `everyEndRunsHooksOnce` names it here.
   action mutantOtherCallCloses: bool = all {
     runEnd.runOver,
     not(runEnd.returned),
     not(runEnd.systemClosed),
     runEnd' = { ...runEnd, otherCalled: true, systemClosed: true },
+    seen' = seen,
   }
 
   // The error is lost, and the system stays open.
@@ -192,6 +216,7 @@ module fatal_run_end_impl {
     not(runEnd.returned),
     not(runEnd.systemClosed),
     runEnd' = { ...runEnd, returned: true },
+    seen' = seen,
   }
 
   // The steps of the negative controls.
@@ -201,7 +226,7 @@ module fatal_run_end_impl {
   action stepMutantOtherCallCloses = any { step, mutantOtherCallCloses }
   action stepMutantErrorEndsNothing = any { step, mutantErrorEndsNothing }
 
-  val contractKept = contract::contractHolds(runEnd.seen)
+  invariant contractKept = contract::contractHolds(seen)
   val mailboxesBackBeforeTheRequest = runEnd.endRequested implies runEnd.mailboxesHeld == 0
   val everyEndRunsHooksOnce = runEnd.systemClosed iff (runEnd.postStops == 1 and runEnd.callbacksRan == 1)
   val errorEndsTheSystem = runEnd.returned implies runEnd.systemClosed
