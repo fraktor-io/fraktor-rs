@@ -16,8 +16,11 @@
 
 //! Helpers shared by the tests of the crate.
 
-use fraktor_testkit_itf::replay::{ReplayDriver, ReplayMode, StepView};
-use quint_connect::{Driver, Result};
+use fraktor_testkit_itf::replay::{ItfRunner, ReplayDriver, ReplayMode, StepView};
+use quint_connect::{
+  runner::{Config, RunConfig},
+  Driver, Result,
+};
 use serde::de::DeserializeOwned;
 
 mod mbt_support_test;
@@ -68,10 +71,29 @@ pub(crate) fn assert_rejects_mutants_with_start<D>(
 ) where
   D: Driver + ReplayDriver<State = <D as Driver>::State> + Default,
 {
-  let expected_traces =
-    (ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Live).then_some(samples);
+  let cache_mode = ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache;
   for &MbtMutant { name, from, to, at, differs } in mutants {
     let mutant = mbt_support_test::Mutant::new(name, spec, from, to);
+    let expected_traces = if cache_mode {
+      let config = Config {
+        test_name: String::from(name),
+        gen_config: RunConfig {
+          spec: String::from(mutant.spec()),
+          main: None,
+          init: None,
+          step: None,
+          max_samples: Some(samples),
+          max_steps: Some(steps),
+          seed: String::from(seed),
+        },
+      };
+      Some(
+        ItfRunner::verified_trace_count_for_config(env!("CARGO_MANIFEST_DIR"), &config)
+          .unwrap_or_else(|err| panic!("{name}: failed to verify cached trace count: {err:#}")),
+      )
+    } else {
+      Some(samples)
+    };
     let expectation = mbt_support_test::RejectionExpectation { at: &[at], differs, is_trace_start, expected_traces };
     mbt_support_test::assert_rejected_with_expectation(name, D::default(), expectation, |driver| {
       mbt_support_test::run_mbt(name, mutant.spec(), seed, samples, steps, driver)
@@ -116,10 +138,15 @@ pub(crate) fn assert_rejects_run_mutants<D>(
 /// Asserts that Quint finds `mutant` breaking the spec's `invariant` at the
 /// action the mutant changes.
 pub(crate) fn assert_invariant_rejects<S>(spec: &str, seed: &str, steps: usize, mutant: &MbtMutant<S>) {
+  let model = Mutant::new(mutant.name, spec, mutant.from, mutant.to);
   if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+    let stem = Path::new(spec).file_stem().and_then(|s| s.to_str()).expect("UTF-8 spec stem");
+    let entry_id = format!("{stem}/invariant_mutant/{}", mutant.name);
+    ItfRunner::verify_counterexample_action(env!("CARGO_MANIFEST_DIR"), &entry_id, mutant.at).unwrap_or_else(|err| {
+      panic!("{} must violate the invariant at `{}` in cache mode: {err:#}", mutant.name, mutant.at)
+    });
     return;
   }
-  let model = Mutant::new(mutant.name, spec, mutant.from, mutant.to);
   let trace = Path::new(model.spec()).with_extension("itf.json");
   // Quint exits right after printing, and Node then drops what a full pipe has not taken yet. A
   // regular file takes every write at once.

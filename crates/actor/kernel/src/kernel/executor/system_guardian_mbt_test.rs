@@ -490,7 +490,14 @@ fn replay_named(run: &str) -> Option<(String, String)> {
       seed: SEED.to_owned(),
     },
   };
-  { if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache { ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &config, replay) } else { run_test(replay, config) } }.unwrap_or_else(|err| panic!("system_guardian_impl::{run} failed: {err:#}"));
+  {
+    if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+      ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &config, replay)
+    } else {
+      run_test(replay, config)
+    }
+  }
+  .unwrap_or_else(|err| panic!("system_guardian_impl::{run} failed: {err:#}"));
   let diff = trail.0.borrow().clone();
   diff
 }
@@ -523,7 +530,14 @@ fn system_guardian_matches_quint_spec() {
       seed: SEED.to_owned(),
     },
   };
-  { if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache { ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &config, replay) } else { run_test(replay, config) } }.unwrap_or_else(|err| panic!("system_guardian_impl walks failed: {err:#}"));
+  {
+    if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+      ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &config, replay)
+    } else {
+      run_test(replay, config)
+    }
+  }
+  .unwrap_or_else(|err| panic!("system_guardian_impl walks failed: {err:#}"));
   assert_eq!(trail.0.borrow().clone(), None, "random walks diverged");
 }
 

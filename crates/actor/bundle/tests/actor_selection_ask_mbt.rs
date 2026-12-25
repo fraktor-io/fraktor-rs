@@ -739,7 +739,7 @@ fn replay_mutant(mutant: &Mutant, read: Read) -> result::Result<(), String> {
     source = source.replacen(from, to, 1);
   }
   let dir = TempDir::new(&format!("fraktor-selection-ask-mutant-{}", mutant.name));
-  let spec = dir.path().join("actor_selection_ask.qnt");
+  let spec = dir.path().join("actor_selection_ask_contract.qnt");
   fs::write(&spec, without_expects(&source)).expect("write the mutant");
   let config = runner::Config {
     test_name: format!("{} {} ({read:?})", mutant.run, mutant.name),
@@ -753,8 +753,9 @@ fn replay_mutant(mutant: &Mutant, read: Read) -> result::Result<(), String> {
   };
   let watch = Rc::new(RefCell::new(Watch::default()));
   let driver = WatchedDriver { driver: SelectionAskDriver::new(read), watch: Rc::clone(&watch) };
+  let entry_id = format!("actor_selection_ask_contract/mutant/{}", mutant.name);
   let result = if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
-    ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &config, driver)
+    ItfRunner::replay_entry(Path::new(env!("CARGO_MANIFEST_DIR")), &entry_id, driver)
   } else {
     run_test(driver, config)
   };

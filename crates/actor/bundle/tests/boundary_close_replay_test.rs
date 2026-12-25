@@ -419,7 +419,14 @@ fn replay_named(run: &str) -> Option<(String, String)> {
       seed: SEED.to_owned(),
     },
   };
-  { if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache { ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &config, replay) } else { run_test(replay, config) } }.unwrap_or_else(|err| panic!("boundary_close::{run} failed: {err:#}"));
+  {
+    if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+      ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &config, replay)
+    } else {
+      run_test(replay, config)
+    }
+  }
+  .unwrap_or_else(|err| panic!("boundary_close::{run} failed: {err:#}"));
   let diff = trail.0.borrow().clone();
   diff
 }
@@ -441,7 +448,14 @@ fn boundary_close_replays_random_walks() {
       seed: SEED.to_owned(),
     },
   };
-  { if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache { ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &config, replay) } else { run_test(replay, config) } }.unwrap_or_else(|err| panic!("boundary_close walks failed: {err:#}"));
+  {
+    if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+      ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &config, replay)
+    } else {
+      run_test(replay, config)
+    }
+  }
+  .unwrap_or_else(|err| panic!("boundary_close walks failed: {err:#}"));
   assert_eq!(trail.0.borrow().clone(), None, "random walks diverged");
 }
 

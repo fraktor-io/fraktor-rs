@@ -352,8 +352,14 @@ fn collect_run(run: &str) -> Vec<ModelState> {
       seed: SEED.to_owned(),
     },
   };
-  { if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache { ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &config, SharedDriver(Arc::clone(&shared))) } else { run_test(SharedDriver(Arc::clone(&shared)), config) } }
-    .unwrap_or_else(|err| panic!("quint-connect trace collection failed: {err:#}"));
+  {
+    if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+      ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &config, SharedDriver(Arc::clone(&shared)))
+    } else {
+      run_test(SharedDriver(Arc::clone(&shared)), config)
+    }
+  }
+  .unwrap_or_else(|err| panic!("quint-connect trace collection failed: {err:#}"));
   let steps = shared.lock().expect("steps").clone();
   steps
 }

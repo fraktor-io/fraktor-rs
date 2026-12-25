@@ -451,8 +451,6 @@ pub(crate) fn assert_rejected_as_named_with_start<D: Driver>(
   expected_traces: Option<usize>,
   replay: impl FnOnce(ObservedDriver<D>) -> Result,
 ) {
-  let expected_traces =
-    if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache { None } else { expected_traces };
   let expectation = RejectionExpectation { at: &[], differs, is_trace_start, expected_traces };
   assert_rejected_with_expectation(name, driver, expectation, replay);
 }

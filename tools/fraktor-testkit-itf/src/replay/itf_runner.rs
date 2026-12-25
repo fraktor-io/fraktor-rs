@@ -118,6 +118,84 @@ impl ItfRunner {
     let entry_id = config.cache_entry_id();
     Self::replay_entry(start_dir.as_ref(), &entry_id, driver)
   }
+
+  /// Verifies the cached ITF manifest entry `entry_id` and returns the number of traces contained
+  /// in its verified ITF payload.
+  ///
+  /// # Errors
+  ///
+  /// Returns an error if verification fails, the JSON is malformed, or the payload has zero traces.
+  pub fn verified_trace_count(start_dir: impl AsRef<Path>, entry_id: &str) -> Result<usize> {
+    let repo_root = resolve_repo_root(start_dir.as_ref())?;
+    let verifier = CacheVerifier::open(&repo_root)?;
+    let trace_bytes = verifier.verify_and_load_trace(entry_id)?;
+    let traces = parse_traces(&trace_bytes)?;
+    ensure!(!traces.is_empty(), "cached ITF payload for `{entry_id}` contains zero traces");
+    Ok(traces.len())
+  }
+
+  /// Verifies the cached ITF manifest entry derived from `config` and returns its trace count.
+  ///
+  /// # Errors
+  ///
+  /// Returns an error if verification fails, the JSON is malformed, or the payload has zero traces.
+  #[cfg(not(target_arch = "wasm32"))]
+  pub fn verified_trace_count_for_config<C: CacheKeyConfig>(start_dir: impl AsRef<Path>, config: &C) -> Result<usize> {
+    let entry_id = config.cache_entry_id();
+    Self::verified_trace_count(start_dir, &entry_id)
+  }
+
+  /// Verifies a cached invariant-violation counterexample ITF trace (both `qnt_closure_hash` and
+  /// `itf_json_hash`), records trace evidence when `FRAKTOR_MBT_TRACE_EVIDENCE` is set, and asserts
+  /// that the final state's `mbt::actionTaken` equals `expected_action`.
+  ///
+  /// # Errors
+  ///
+  /// Returns an error if hash verification fails, ITF parsing fails, any trace is empty, evidence
+  /// recording fails, or the final action does not match `expected_action`.
+  pub fn verify_counterexample_action(
+    start_dir: impl AsRef<Path>,
+    entry_id: &str,
+    expected_action: &str,
+  ) -> Result<()> {
+    let repo_root = resolve_repo_root(start_dir.as_ref())?;
+    let verifier = CacheVerifier::open(&repo_root)?;
+    let trace_bytes = verifier.verify_and_load_trace(entry_id)?;
+    let spec = verifier
+      .manifest()
+      .entries
+      .get(entry_id)
+      .map(|entry| entry.spec.as_str())
+      .ok_or_else(|| anyhow!("verified manifest entry `{entry_id}` disappeared"))?;
+    let traces = parse_traces(&trace_bytes)?;
+    ensure!(!traces.is_empty(), "cached counterexample `{entry_id}` contains zero traces");
+    let mut total_steps = 0_usize;
+    let mut last_action: Option<String> = None;
+    for (idx, trace) in traces.iter().enumerate() {
+      ensure!(!trace.states.is_empty(), "cached counterexample `{entry_id}` trace {} has zero states", idx + 1);
+      total_steps += trace.states.len();
+      if let Some(last) = trace.states.last() {
+        if let Value::Record(record) = &last.value {
+          if let Some(Value::String(action)) = record.get("mbt::actionTaken") {
+            last_action = Some(action.clone());
+          }
+        }
+      }
+    }
+    if total_steps > 0 {
+      let evidence_path = env::var_os(EVIDENCE_ENV_VAR).filter(|v| !v.is_empty()).map(PathBuf::from);
+      let test_name = resolve_test_name()?;
+      if let Some(path) = evidence_path.as_deref() {
+        record_trace_evidence(path, spec, test_name.as_deref(), total_steps)?;
+      }
+    }
+    ensure!(
+      last_action.as_deref() == Some(expected_action),
+      "cached counterexample `{entry_id}` violated invariant at {:?}, expected `{expected_action}`",
+      last_action
+    );
+    Ok(())
+  }
 }
 
 fn replay_bytes_counting<D: ReplayDriver>(trace_bytes: &[u8], mut driver: D) -> (usize, Result<()>) {

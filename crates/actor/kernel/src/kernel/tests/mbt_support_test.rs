@@ -449,8 +449,7 @@ fn reject_each_mutant<D>(
   let source = fs::read_to_string(target.spec).expect("read the spec");
   let spec_dir = Path::new(target.spec).parent().expect("a spec directory");
   let file = Path::new(target.spec).file_name().expect("a spec file").to_owned();
-  let expected_traces =
-    (ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Live).then_some(max_samples);
+  let cache_mode = ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache;
   assert_all_rejected(mutants.iter().map(|&(&TraceMutant { name, from, to, differs }, at)| {
     assert_eq!(source.matches(from).count(), 1, "the {name} mutation names one place in {}", target.spec);
     let dir = TempDir::new(&format!("fraktor-actor-mutant-{name}"));
@@ -464,8 +463,28 @@ fn reject_each_mutant<D>(
     );
     fs::write(&path, mutated).expect("write the mutant");
     let path = path.to_str().expect("a UTF-8 temporary path");
-    let expectation = RejectionExpectation { at, differs, is_trace_start, expected_traces };
     let label = format!("{} {name}", target.test_name);
+    let expected_traces = if cache_mode {
+      let config = Config {
+        test_name: label.clone(),
+        gen_config: RunConfig {
+          spec: path.to_string(),
+          main: target.main.map(str::to_string),
+          init: None,
+          step: None,
+          max_samples: Some(max_samples),
+          max_steps: Some(max_steps),
+          seed: seed.to_string(),
+        },
+      };
+      Some(
+        ItfRunner::verified_trace_count_for_config(env!("CARGO_MANIFEST_DIR"), &config)
+          .unwrap_or_else(|err| panic!("{label}: failed to verify cached trace count: {err:#}")),
+      )
+    } else {
+      Some(max_samples)
+    };
+    let expectation = RejectionExpectation { at, differs, is_trace_start, expected_traces };
     rejected_with_expectation(&label, driver(), expectation, |observed| {
       replay_mbt(&label, path, target.main, seed, max_samples, max_steps, observed)
     })
@@ -761,8 +780,6 @@ pub(crate) fn rejected_as_named_with_start<D: Driver>(
   expected_traces: Option<usize>,
   replay: impl FnOnce(ObservedDriver<D>) -> Result,
 ) -> result::Result<(), String> {
-  let expected_traces =
-    if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache { None } else { expected_traces };
   let expectation = RejectionExpectation { at, differs, is_trace_start, expected_traces };
   rejected_with_expectation(name, driver, expectation, replay)
 }
