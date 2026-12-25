@@ -9919,6 +9919,7 @@ mod stage4c2_tests {
   // closes the boundary and completes the end. Were the cell dropped after
   // the boundary's close, `mark_fatal` would pass the unwind over and the
   // end would complete before the drop ran.
+  #[cfg(feature = "test-support")]
   #[test]
   fn a_panic_in_the_drop_of_a_closed_mailboxs_cell_is_marked_fatal_and_the_next_drive_ends_the_system() {
     use core::future::Future;
