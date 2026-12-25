@@ -9,7 +9,13 @@ read, a GraphQL error or a change between pages raises Indeterminate.
 import json
 import re
 import subprocess
+import sys
 from dataclasses import dataclass
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import mbt_registry  # noqa: E402
 
 BUG_LABEL = "bug"
 
@@ -56,8 +62,12 @@ query($owner: String!, $name: String!, $branch: String!, $after: String) {
         totalCount
         pageInfo { hasNextPage endCursor }
         nodes {
+          baseCommit { oid }
           headCommit { oid }
-          pullRequest { number }
+          pullRequest {
+            number
+            commits { totalCount }
+          }
         }
       }
     }
@@ -175,3 +185,164 @@ def parse_queue_ref(head_ref):
     if match is None:
         raise Indeterminate(f"マージキューの ref を読めない: {head_ref}")
     return match[1], int(match[2])
+
+
+def git(root, *args):
+    result = subprocess.run(["git", "-C", str(root), *args], capture_output=True, text=True)
+    if result.returncode != 0:
+        raise Indeterminate(f"git {' '.join(args)}: {result.stderr.strip()}")
+    return result.stdout
+
+
+@dataclass(frozen=True)
+class Snapshot:
+    root: Path
+    commit: str
+
+    def read(self, path):
+        listed = git(self.root, "ls-tree", self.commit, "--", path).split()
+        if len(listed) < 2 or listed[1] != "blob":
+            return None
+        return git(self.root, "show", f"{self.commit}:{path}")
+
+    def names(self, directory):
+        return mbt_registry.json_blob_names(git(self.root, "ls-tree", "-z", self.commit, "--", f"{directory}/"))
+
+
+def renamed_paths(base, head):
+    """Map each path that base..head renames to its path in base."""
+    fields = git(head.root, "diff", "--name-status", "-M", "-z", base.commit, head.commit).split("\0")
+    renames, index = {}, 0
+    while index + 1 < len(fields):
+        if fields[index].startswith("R"):
+            renames[fields[index + 2]] = fields[index + 1]
+            index += 3
+        else:
+            index += 2
+    return renames
+
+
+def commit_id(root, ref):
+    return git(root, "rev-parse", "--verify", "--end-of-options", f"{ref}^{{commit}}").strip()
+
+
+def linear_commits(root, base_sha, head_sha):
+    """Return the linear single-parent commits of `base_sha..head_sha` in chronological order."""
+    lines = git(root, "rev-list", "--first-parent", "--reverse", "--parents", f"{base_sha}..{head_sha}").splitlines()
+    if not lines:
+        raise Indeterminate(f"{base_sha}..{head_sha} にコミットがない")
+    commits = []
+    expected_parent = base_sha
+    for line in lines:
+        parts = line.split()
+        commit, parents = parts[0], parts[1:]
+        if len(parents) != 1:
+            raise Indeterminate(f"{commit} は線形コミットではない（親が {len(parents)} 件）")
+        if parents[0] != expected_parent:
+            raise Indeterminate(f"{commit} の親が {expected_parent} ではない")
+        commits.append(commit)
+        expected_parent = commit
+    if commits[-1] != head_sha:
+        raise Indeterminate(f"{base_sha}..{head_sha} の末尾が {head_sha} ではない")
+    return commits
+
+
+@dataclass(frozen=True)
+class _QueueRange:
+    base: str
+    head: str
+    base_sha: str
+    commit_index: dict
+
+
+def _queue_start_index(entries, queue_range):
+    seen_heads, seen_prs, base_entry_index = set(), set(), None
+    for entry_index, entry in enumerate(entries):
+        head_oid = (entry.get("headCommit") or {}).get("oid")
+        pr_number = (entry.get("pullRequest") or {}).get("number")
+        if head_oid is not None:
+            if head_oid in seen_heads:
+                raise Indeterminate(f"マージキューの項目に重複した headCommit {head_oid} がある")
+            seen_heads.add(head_oid)
+            if head_oid == queue_range.base_sha:
+                base_entry_index = entry_index
+        if pr_number is not None:
+            if pr_number in seen_prs:
+                raise Indeterminate(f"マージキューの項目に重複した PR #{pr_number} がある")
+            seen_prs.add(pr_number)
+    # Stacked merge-queue entry: GitHub may set base_sha to an earlier queued PR's headCommit.
+    start_index = 0 if base_entry_index is None else base_entry_index + 1
+    for prior in entries[:start_index]:
+        prior_oid = (prior.get("headCommit") or {}).get("oid")
+        if prior_oid in queue_range.commit_index:
+            prior_pr = (prior.get("pullRequest") or {}).get("number")
+            raise Indeterminate(
+                f"マージキューの項目 PR #{prior_pr} ({prior_oid}) の順序が {queue_range.base}..{queue_range.head} と合わない"
+            )
+    return start_index
+
+
+def _parse_queue_entry(entry, queue_range, prev_index, prev_boundary, has_group):
+    base_oid = (entry.get("baseCommit") or {}).get("oid")
+    head_oid = (entry.get("headCommit") or {}).get("oid")
+    pr_data = entry.get("pullRequest") or {}
+    pr_number = pr_data.get("number")
+    commit_count = (pr_data.get("commits") or {}).get("totalCount")
+    if not head_oid or pr_number is None:
+        raise Indeterminate("マージキューの項目に headCommit または pullRequest.number がない")
+    if not base_oid:
+        raise Indeterminate(f"マージキューの項目 PR #{pr_number} に baseCommit がない")
+    if type(commit_count) is not int or commit_count <= 0:
+        raise Indeterminate(f"マージキューの項目 PR #{pr_number} の commits.totalCount が不正（{commit_count!r}）")
+    index = queue_range.commit_index.get(head_oid)
+    if index is None:
+        raise Indeterminate(
+            f"マージキューの項目 PR #{pr_number} の headCommit {head_oid} が {queue_range.base}..{queue_range.head} にない"
+        )
+    if index <= prev_index:
+        raise Indeterminate(
+            f"マージキューの項目 PR #{pr_number} ({head_oid}) の順序が {queue_range.base}..{queue_range.head} と合わない"
+        )
+    allowed_bases = (prev_boundary, queue_range.base_sha) if has_group else (queue_range.base_sha,)
+    if base_oid not in allowed_bases:
+        raise Indeterminate(
+            f"マージキューの項目 PR #{pr_number} の baseCommit {base_oid} が期待する境界 {prev_boundary} と合わない"
+        )
+    span_len = index - prev_index
+    if span_len > commit_count:
+        raise Indeterminate(
+            f"マージキューの項目 PR #{pr_number} の差分コミット数（{span_len}）が PR のコミット数（{commit_count}）を超える"
+        )
+    return pr_number, head_oid, index
+
+
+def group_pull_requests(root, entries, base, head, last_number):
+    """Map each queued PR of the merge group to its linear commit span `(pr_number, prev_boundary, head_commit)`."""
+    base_sha = commit_id(root, base)
+    head_sha = commit_id(root, head)
+    commits = linear_commits(root, base_sha, head_sha)
+    commit_index = {commit: index for index, commit in enumerate(commits)}
+    queue_range = _QueueRange(base, head, base_sha, commit_index)
+    start_index = _queue_start_index(entries, queue_range)
+
+    group, prev_boundary, prev_index, reached_head_at = [], base_sha, -1, None
+    for entry_index, entry in enumerate(entries[start_index:], start=start_index):
+        pr_number, head_oid, index = _parse_queue_entry(entry, queue_range, prev_index, prev_boundary, bool(group))
+        group.append((pr_number, prev_boundary, head_oid))
+        prev_boundary, prev_index = head_oid, index
+        if head_oid == head_sha:
+            reached_head_at = entry_index
+            break
+
+    if reached_head_at is None or prev_boundary != head_sha:
+        raise Indeterminate(f"マージキューの項目に {head_sha} がない")
+
+    for later in entries[reached_head_at + 1 :]:
+        later_oid = (later.get("headCommit") or {}).get("oid")
+        if later_oid in commit_index:
+            later_pr = (later.get("pullRequest") or {}).get("number")
+            raise Indeterminate(f"マージキューの項目 PR #{later_pr} ({later_oid}) の順序が {base}..{head} と合わない")
+
+    if group[-1][0] != last_number:
+        raise Indeterminate(f"ref の PR #{last_number} とグループの最後の PR #{group[-1][0]} が合わない")
+    return group

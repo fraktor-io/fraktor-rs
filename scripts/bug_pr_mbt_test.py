@@ -789,14 +789,17 @@ class BugPullRequestTests(unittest.TestCase):
 
     # --- merge groups -------------------------------------------------------
 
-    def merge_group(self, pulls, queue_from_commits, head_ref_number=None):
+    def merge_group(self, pulls, queue_from_commits, head_ref_number=None, base_override=None):
         commits = []
-        parent = self.base
+        parent = self.repo.git("rev-parse", self.base)
         for number, edit in pulls:
-            edit()
-            commit = self.repo.commit(f"#{number}")
-            commits.append((number, parent, commit))
-            parent = commit
+            edits = edit if isinstance(edit, (list, tuple)) else (edit,)
+            span_base = parent
+            for idx, step in enumerate(edits, start=1):
+                step()
+                commit = self.repo.commit(f"#{number} ({idx}/{len(edits)})")
+                parent = commit
+            commits.append((number, span_base, parent, len(edits)))
         queue = queue_from_commits(commits)
         github = FakeGitHub(
             {
@@ -806,12 +809,24 @@ class BugPullRequestTests(unittest.TestCase):
             queue,
         )
         number = head_ref_number or commits[-1][0]
-        head_ref = f"refs/heads/gh-readonly-queue/main/pr-{number}-{self.base}"
-        return bug_pr_mbt.evaluate_merge_group(self.repo.root, github, REPO, self.base, parent, head_ref)
+        base_arg = base_override if base_override is not None else self.base
+        head_ref = f"refs/heads/gh-readonly-queue/main/pr-{number}-{base_arg}"
+        return bug_pr_mbt.evaluate_merge_group(self.repo.root, github, REPO, base_arg, parent, head_ref)
 
     @staticmethod
-    def chained(commits):
-        return [{"headCommit": {"oid": commit}, "pullRequest": {"number": number}} for number, _, commit in commits]
+    def queue_entry(number, base_commit, head_commit, commit_count):
+        return {
+            "baseCommit": {"oid": base_commit} if base_commit is not None else None,
+            "headCommit": {"oid": head_commit} if head_commit is not None else None,
+            "pullRequest": {"number": number, "commits": {"totalCount": commit_count}},
+        }
+
+    @classmethod
+    def chained(cls, commits):
+        return [
+            cls.queue_entry(number, span_base, commit, count)
+            for number, span_base, commit, count in commits
+        ]
 
     def test_another_queued_pr_does_not_satisfy_a_bug_pr(self):
         self.bodies = {21: ("MBT #2: bug-2", (2,)), 22: ("MBT #1: bug-1", (1,))}
@@ -827,16 +842,279 @@ class BugPullRequestTests(unittest.TestCase):
         self.assertEqual([(verdict.number, verdict.passed) for verdict in verdicts], [(21, True), (22, False)])
         self.assertIn("経路の内容の追加・変更がない", verdicts[1].issues[0].details[0])
 
+    def test_single_commit_squash_or_rebase_pr_passes(self):
+        self.bodies = {21: ("MBT #1: bug-1", (1,))}
+
+        def change():
+            self.repo.edit(SPEC, "run aTest = init.then(step)", "run aTest = init")
+
+        [verdict] = self.merge_group([(21, change)], self.chained)
+        self.assertIsNone(verdict.indeterminate)
+        self.assertEqual((verdict.number, verdict.passed), (21, True))
+
+    def test_single_multi_commit_rebase_pr_evaluates_full_commit_span(self):
+        self.bodies = {21: ("MBT #1: bug-1", (1,))}
+
+        def commit_1_bug_fix():
+            self.repo.write(OTHER_SPEC, "module other {\n  val x = 10\n}\n")
+
+        def commit_2_mbt_spec():
+            self.repo.edit(SPEC, "run aTest = init.then(step)", "run aTest = init")
+
+        def commit_3_followup_docs():
+            self.repo.write("docs/note.md", "follow-up\n")
+
+        # MBT change is in commit 2 (not the tip commit 3); full span base..commit_3 must satisfy.
+        [verdict] = self.merge_group(
+            [(21, [commit_1_bug_fix, commit_2_mbt_spec, commit_3_followup_docs])],
+            self.chained,
+        )
+        self.assertIsNone(verdict.indeterminate)
+        self.assertEqual((verdict.number, verdict.passed), (21, True))
+
+    def test_single_multi_commit_rebase_pr_with_mbt_in_last_commit_passes(self):
+        self.bodies = {21: ("MBT #1: bug-1", (1,))}
+
+        def commit_1_bug_fix():
+            self.repo.write(OTHER_SPEC, "module other {\n  val x = 11\n}\n")
+
+        def commit_2_refactor():
+            self.repo.write(OTHER_SPEC, "module other {\n  val x = 12\n}\n")
+
+        def commit_3_mbt():
+            self.repo.edit(SPEC, "run aTest = init.then(step)", "run aTest = init")
+
+        [verdict] = self.merge_group(
+            [(21, [commit_1_bug_fix, commit_2_refactor, commit_3_mbt])],
+            self.chained,
+        )
+        self.assertIsNone(verdict.indeterminate)
+        self.assertEqual((verdict.number, verdict.passed), (21, True))
+
+    def test_multi_commit_rebase_pr_with_dropped_empty_commit_passes(self):
+        self.bodies = {21: ("MBT #1: bug-1", (1,))}
+
+        def commit_1():
+            self.repo.edit(SPEC, "run aTest = init.then(step)", "run aTest = init")
+
+        def commit_2():
+            self.repo.write(OTHER_SPEC, "module other {\n  val x = 13\n}\n")
+
+        # PR had 3 commits before rebase, 1 empty commit was dropped leaving span_len=2 <= totalCount=3.
+        [verdict] = self.merge_group(
+            [(21, [commit_1, commit_2])],
+            lambda commits: [self.queue_entry(21, commits[0][1], commits[0][2], 3)],
+        )
+        self.assertIsNone(verdict.indeterminate)
+        self.assertEqual((verdict.number, verdict.passed), (21, True))
+
+    def test_stacked_multi_commit_rebase_merge_group_isolates_each_pr_span(self):
+        self.bodies = {21: ("MBT #1: bug-1", (1,)), 22: ("MBT #2: bug-2", (2,))}
+
+        def pr21_c1():
+            self.repo.edit(SPEC, "run aTest = init.then(step)", "run aTest = init")
+
+        def pr21_c2():
+            self.repo.write(OTHER_SPEC, "module other {\n  val x = 21\n}\n")
+
+        def pr22_c1():
+            self.repo.edit(SPEC, "run bTest = init.then(step).then(step)", "run bTest = init")
+
+        def pr22_c2():
+            self.repo.write(OTHER_SPEC, "module other {\n  val x = 22\n}\n")
+
+        verdicts = self.merge_group([(21, [pr21_c1, pr21_c2]), (22, [pr22_c1, pr22_c2])], self.chained)
+        self.assertEqual(
+            [(verdict.number, verdict.passed, verdict.indeterminate) for verdict in verdicts],
+            [(21, True, None), (22, True, None)],
+        )
+
+    def test_stacked_second_entry_with_base_equal_to_first_entry_head_passes(self):
+        # Live GitHub merge queue (maximumEntriesToBuild=2): base_sha = PR1.headCommit while
+        # mergeQueue.entries still lists [PR1, PR2].
+        for pr2_edits in (
+            [lambda: self.repo.edit(SPEC, "run bTest = init.then(step).then(step)", "run bTest = init")],
+            [
+                lambda: self.repo.write(OTHER_SPEC, "module other {\n  val x = 25\n}\n"),
+                lambda: self.repo.edit(SPEC, "run bTest = init.then(step).then(step)", "run bTest = init"),
+            ],
+        ):
+            with self.subTest(pr2_commit_count=len(pr2_edits)):
+                self.setUp()
+                self.bodies = {21: ("MBT #1: bug-1", (1,)), 22: ("MBT #2: bug-2", (2,))}
+                self.repo.edit(SPEC, "run aTest = init.then(step)", "run aTest = init")
+                p1 = self.repo.commit("pr 21")
+                p2_head = p1
+                for idx, edit in enumerate(pr2_edits, start=1):
+                    edit()
+                    p2_head = self.repo.commit(f"pr 22 ({idx}/{len(pr2_edits)})")
+                queue = [
+                    self.queue_entry(21, self.base, p1, 1),
+                    self.queue_entry(22, p1, p2_head, len(pr2_edits)),
+                ]
+                github = FakeGitHub(
+                    {
+                        21: pull_request(21, "MBT #1: bug-1", [issue(1)], "pr21"),
+                        22: pull_request(22, "MBT #2: bug-2", [issue(2)], "pr22"),
+                    },
+                    queue,
+                )
+                head_ref = f"refs/heads/gh-readonly-queue/main/pr-22-{p1}"
+                [verdict] = bug_pr_mbt.evaluate_merge_group(self.repo.root, github, REPO, p1, p2_head, head_ref)
+                self.assertIsNone(verdict.indeterminate)
+                self.assertEqual((verdict.number, verdict.passed), (22, True))
+
+    def test_stacked_multi_commit_rebase_does_not_credit_earlier_pr_change_to_later_pr(self):
+        self.bodies = {21: ("MBT #2: bug-2", (2,)), 22: ("MBT #1: bug-1", (1,))}
+
+        def pr21_c1():
+            self.repo.edit(SPEC, "run aTest = init.then(step)", "run aTest = init")
+
+        def pr21_c2():
+            self.repo.edit(SPEC, "run bTest = init.then(step).then(step)", "run bTest = init")
+
+        def pr22_c1():
+            self.repo.write(OTHER_SPEC, "module other {\n  val x = 31\n}\n")
+
+        def pr22_c2():
+            self.repo.write(OTHER_SPEC, "module other {\n  val x = 32\n}\n")
+
+        verdicts = self.merge_group([(21, [pr21_c1, pr21_c2]), (22, [pr22_c1, pr22_c2])], self.chained)
+        self.assertEqual([(verdict.number, verdict.passed) for verdict in verdicts], [(21, True), (22, False)])
+        self.assertIn("経路の内容の追加・変更がない", verdicts[1].issues[0].details[0])
+
+    def test_later_parallel_queue_entry_after_head_is_ignored(self):
+        self.bodies = {21: ("MBT #1: bug-1", (1,))}
+
+        def pr21_c1():
+            self.repo.edit(SPEC, "run aTest = init.then(step)", "run aTest = init")
+
+        def pr21_c2():
+            self.repo.write(OTHER_SPEC, "module other {\n  val x = 40\n}\n")
+
+        def with_later_entry(commits):
+            return self.chained(commits) + [
+                self.queue_entry(22, commits[0][2], "f" * 40, 1),
+                self.queue_entry(23, None, None, 1),
+            ]
+
+        [verdict] = self.merge_group([(21, [pr21_c1, pr21_c2])], with_later_entry)
+        self.assertIsNone(verdict.indeterminate)
+        self.assertEqual((verdict.number, verdict.passed), (21, True))
+
     def test_an_abbreviated_base_is_resolved(self):
         self.bodies = {21: ("", ())}
         self.base = self.base[:10]
         [verdict] = self.merge_group([(21, lambda: None)], self.chained)
         self.assertIsNone(verdict.indeterminate)
 
-    def test_a_group_commit_without_its_queue_entry_is_indeterminate(self):
+    def test_unregistered_leading_commit_is_indeterminate(self):
+        # Missing leading PR entry: baseCommit=c1 != base fails closed.
         self.bodies = {21: ("", ()), 22: ("", ())}
         verdicts = self.merge_group([(21, lambda: None), (22, lambda: None)], lambda commits: self.chained(commits[1:]))
+        self.assertIn("baseCommit", verdicts[0].indeterminate)
+
+        # Even if baseCommit is forged to match base, span_len (2) > commits.totalCount (1) fails closed.
+        self.setUp()
+        self.bodies = {21: ("", ()), 22: ("", ())}
+        verdicts = self.merge_group(
+            [(21, lambda: None), (22, lambda: None)],
+            lambda commits: [self.queue_entry(22, self.base, commits[1][2], 1)],
+        )
+        self.assertIn("差分コミット数", verdicts[0].indeterminate)
+
+    def test_a_trailing_unregistered_commit_after_last_entry_is_indeterminate(self):
+        self.bodies = {21: ("", ()), 22: ("", ())}
+        verdicts = self.merge_group([(21, lambda: None), (22, lambda: None)], lambda commits: self.chained(commits[:-1]))
         self.assertIn("マージキューの項目に", verdicts[0].indeterminate)
+
+    def test_a_missing_entry_head_commit_not_in_range_is_indeterminate(self):
+        self.bodies = {21: ("", ()), 22: ("", ())}
+
+        def missing_first(commits):
+            return [
+                self.queue_entry(21, self.base, "a" * 40, 1),
+                self.queue_entry(22, commits[1][1], commits[1][2], 1),
+            ]
+
+        verdicts = self.merge_group([(21, lambda: None), (22, lambda: None)], missing_first)
+        self.assertIn("にない", verdicts[0].indeterminate)
+
+        self.setUp()
+        self.bodies = {21: ("", ()), 22: ("", ())}
+
+        def missing_head_commit_field(commits):
+            return [
+                self.queue_entry(21, self.base, None, 1),
+                self.queue_entry(22, commits[1][1], commits[1][2], 1),
+            ]
+
+        verdicts = self.merge_group([(21, lambda: None), (22, lambda: None)], missing_head_commit_field)
+        self.assertIn("headCommit", verdicts[0].indeterminate)
+
+    def test_out_of_order_queue_entries_are_indeterminate(self):
+        self.bodies = {21: ("", ()), 22: ("", ())}
+        verdicts = self.merge_group(
+            [(21, [lambda: None, lambda: None]), (22, [lambda: None, lambda: None])],
+            lambda commits: list(reversed(self.chained(commits))),
+        )
+        self.assertIsNotNone(verdicts[0].indeterminate)
+
+        self.setUp()
+        self.bodies = {21: ("", ()), 22: ("", ()), 23: ("", ())}
+        verdicts = self.merge_group(
+            [(21, lambda: None), (22, lambda: None), (23, lambda: None)],
+            lambda commits: [
+                self.queue_entry(22, self.base, commits[1][2], 2),
+                self.queue_entry(21, self.base, commits[0][2], 1),
+                self.queue_entry(23, commits[1][2], commits[2][2], 1),
+            ],
+        )
+        self.assertIn("順序が", verdicts[0].indeterminate)
+
+    def test_duplicate_head_commit_in_queue_entries_is_indeterminate(self):
+        self.bodies = {21: ("", ()), 22: ("", ())}
+
+        def duplicate(commits):
+            head = commits[-1][2]
+            return [
+                self.queue_entry(21, self.base, head, 2),
+                self.queue_entry(22, self.base, head, 2),
+            ]
+
+        verdicts = self.merge_group([(21, lambda: None), (22, lambda: None)], duplicate)
+        self.assertIn("重複した headCommit", verdicts[0].indeterminate)
+
+    def test_duplicate_pr_number_across_queue_entries_is_indeterminate(self):
+        self.bodies = {21: ("", ())}
+
+        def duplicate_pr(commits):
+            return [
+                self.queue_entry(21, commits[0][1], commits[0][2], 1),
+                self.queue_entry(21, commits[1][1], commits[1][2], 1),
+            ]
+
+        verdicts = self.merge_group([(21, lambda: None), (21, lambda: None)], duplicate_pr)
+        self.assertIn("重複した PR #21", verdicts[0].indeterminate)
+
+    def test_non_linear_merge_commit_inside_base_to_head_is_indeterminate(self):
+        self.bodies = {21: ("", ())}
+        self.repo.checkout(self.base, "side")
+        self.repo.write("side.txt", "side\n")
+        side_commit = self.repo.commit("side")
+        self.repo.checkout("topic")
+        self.repo.write("topic.txt", "topic\n")
+        self.repo.commit("topic")
+        self.repo.git("merge", "--no-ff", "-m", "merge side", side_commit)
+        merge_head = self.repo.git("rev-parse", "HEAD")
+
+        github = FakeGitHub(
+            {21: pull_request(21, "", [], "pr21")},
+            [self.queue_entry(21, self.base, merge_head, 2)],
+        )
+        head_ref = f"refs/heads/gh-readonly-queue/main/pr-21-{self.base}"
+        verdicts = bug_pr_mbt.evaluate_merge_group(self.repo.root, github, REPO, self.base, merge_head, head_ref)
+        self.assertIn("線形コミットではない", verdicts[0].indeterminate)
 
     def test_a_queue_ref_for_another_pr_is_indeterminate(self):
         self.bodies = {21: ("", ())}
