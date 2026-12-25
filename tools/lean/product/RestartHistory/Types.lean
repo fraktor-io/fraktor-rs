@@ -91,13 +91,12 @@ inductive actor.actor_ref_provider.system_guardian_action.SystemGuardianAction
 | Ignore : actor.actor_ref_provider.system_guardian_action.SystemGuardianAction
 
 /-- [fraktor_actor_kernel_domain::actor::actor_ref_provider::system_guardian_event::SystemGuardianEvent]
-    Source: 'crates/actor/kernel-domain/src/actor/actor_ref_provider/system_guardian_event.rs', lines 23:0-50:1
+    Source: 'crates/actor/kernel-domain/src/actor/actor_ref_provider/system_guardian_event.rs', lines 23:0-48:1
     Visibility: public -/
 @[discriminant isize]
 inductive actor.actor_ref_provider.system_guardian_event.SystemGuardianEvent
   where
 | RegisterHook :
-  Bool →
   Bool →
   actor.actor_ref_provider.system_guardian_event.SystemGuardianEvent
 | StopChild :

@@ -33,7 +33,7 @@ def absAction : RustAction → SystemGuardianHooks.Spec.Action
 
 /-- Abstraction from extracted `SystemGuardianEvent` to `Spec.Event`. -/
 def absEvent : RustEvent → SystemGuardianHooks.Spec.Event
-  | .RegisterHook fromDeadLetters isSelf => .registerHook fromDeadLetters isSelf
+  | .RegisterHook fromDeadLetters => .registerHook fromDeadLetters
   | .StopChild => .stopChild
   | .UserTerminated hasHooks => .userTerminated hasHooks
   | .HookTerminated rem => .hookTerminated rem.val
@@ -50,8 +50,8 @@ theorem transition_refines (phase : RustPhase) (event : RustEvent) :
   cases phase with
   | Running =>
     cases event with
-    | RegisterHook b1 b2 =>
-      cases b1 <;> cases b2 <;> exact ⟨_, _, rfl, rfl⟩
+    | RegisterHook b =>
+      cases b <;> exact ⟨_, _, rfl, rfl⟩
     | StopChild => exact ⟨_, _, rfl, rfl⟩
     | UserTerminated b =>
       cases b <;> exact ⟨_, _, rfl, rfl⟩
@@ -60,7 +60,7 @@ theorem transition_refines (phase : RustPhase) (event : RustEvent) :
     | Other => exact ⟨_, _, rfl, rfl⟩
   | Terminating =>
     cases event with
-    | RegisterHook _ _ => exact ⟨_, _, rfl, rfl⟩
+    | RegisterHook _ => exact ⟨_, _, rfl, rfl⟩
     | StopChild => exact ⟨_, _, rfl, rfl⟩
     | UserTerminated _ => exact ⟨_, _, rfl, rfl⟩
     | HookTerminated rem =>
@@ -144,7 +144,7 @@ theorem terminating_never_notifies_again (events : List SystemGuardianHooks.Spec
           stopped_never_notifies_again]
       | succ k =>
         simp [SystemGuardianHooks.Spec.notifyCount, SystemGuardianHooks.Spec.transition, ih]
-    | registerHook _ _ =>
+    | registerHook _ =>
       simp [SystemGuardianHooks.Spec.notifyCount, SystemGuardianHooks.Spec.transition, ih]
     | stopChild =>
       simp [SystemGuardianHooks.Spec.notifyCount, SystemGuardianHooks.Spec.transition, ih]
@@ -173,7 +173,7 @@ theorem terminating_stops_at_most_once (events : List SystemGuardianHooks.Spec.E
           stopped_never_stops_again]
       | succ k =>
         simpa [SystemGuardianHooks.Spec.stopCount, SystemGuardianHooks.Spec.transition] using ih
-    | registerHook _ _ =>
+    | registerHook _ =>
       simpa [SystemGuardianHooks.Spec.stopCount, SystemGuardianHooks.Spec.transition] using ih
     | stopChild =>
       simpa [SystemGuardianHooks.Spec.stopCount, SystemGuardianHooks.Spec.transition] using ih
@@ -198,8 +198,8 @@ theorem stops_at_most_once (phase : SystemGuardianHooks.Spec.Phase)
     | nil => simp [SystemGuardianHooks.Spec.stopCount]
     | cons e rest ih =>
       cases e with
-      | registerHook b1 b2 =>
-        cases b1 <;> cases b2 <;>
+      | registerHook b =>
+        cases b <;>
           simpa [SystemGuardianHooks.Spec.stopCount, SystemGuardianHooks.Spec.transition] using ih
       | stopChild =>
         simpa [SystemGuardianHooks.Spec.stopCount, SystemGuardianHooks.Spec.transition] using ih
@@ -233,8 +233,8 @@ theorem notifies_hooks_at_most_once (phase : SystemGuardianHooks.Spec.Phase)
     | nil => simp [SystemGuardianHooks.Spec.notifyCount]
     | cons e rest ih =>
       cases e with
-      | registerHook b1 b2 =>
-        cases b1 <;> cases b2 <;>
+      | registerHook b =>
+        cases b <;>
           simpa [SystemGuardianHooks.Spec.notifyCount, SystemGuardianHooks.Spec.transition] using ih
       | stopChild =>
         simpa [SystemGuardianHooks.Spec.notifyCount, SystemGuardianHooks.Spec.transition] using ih
@@ -260,7 +260,7 @@ theorem stops_only_when_no_hook_left (phase : SystemGuardianHooks.Spec.Phase)
       (phase = .running ∧ event = .userTerminated false) ∨
       (phase = .terminating ∧ (event = .hookDone 0 ∨ event = .hookTerminated 0)) := by
   cases phase <;> cases event with
-  | registerHook b1 b2 => cases b1 <;> cases b2 <;> simp [SystemGuardianHooks.Spec.transition]
+  | registerHook b => cases b <;> simp [SystemGuardianHooks.Spec.transition]
   | stopChild => simp [SystemGuardianHooks.Spec.transition]
   | userTerminated b => cases b <;> simp [SystemGuardianHooks.Spec.transition]
   | hookTerminated n => cases n <;> simp [SystemGuardianHooks.Spec.transition]
@@ -268,15 +268,14 @@ theorem stops_only_when_no_hook_left (phase : SystemGuardianHooks.Spec.Phase)
   | other => simp [SystemGuardianHooks.Spec.transition]
 
 /- Informal: registering a hook from `deadLetters` is always unhandled (`ActorRefProvider.scala:358`). -/
-theorem dead_letters_register_always_unhandled (phase : SystemGuardianHooks.Spec.Phase)
-    (isSelf : Bool) :
-    (SystemGuardianHooks.Spec.transition phase (.registerHook true isSelf)).2 = .unhandled := by
+theorem dead_letters_register_always_unhandled (phase : SystemGuardianHooks.Spec.Phase) :
+    (SystemGuardianHooks.Spec.transition phase (.registerHook true)).2 = .unhandled := by
   cases phase <;> rfl
 
 /- Informal: while `terminating`, both `RegisterTerminationHook` and `StopChild` are unhandled
 (`ActorRefProvider.scala:364-371`). -/
-theorem terminating_leaves_register_and_stop_child_unhandled (fromDeadLetters isSelf : Bool) :
-    SystemGuardianHooks.Spec.transition .terminating (.registerHook fromDeadLetters isSelf) =
+theorem terminating_leaves_register_and_stop_child_unhandled (fromDeadLetters : Bool) :
+    SystemGuardianHooks.Spec.transition .terminating (.registerHook fromDeadLetters) =
       (.terminating, .unhandled) ∧
     SystemGuardianHooks.Spec.transition .terminating .stopChild =
       (.terminating, .unhandled) :=

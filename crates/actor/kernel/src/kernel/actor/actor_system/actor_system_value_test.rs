@@ -476,7 +476,7 @@ fn terminating_then_telling_then_dropping_every_handle_releases_the_boundary() {
 fn actor_of_after_terminate_is_rejected() {
   let mut system = system("PekkoCustomSpec");
 
-  system.terminate();
+  system.terminate_and_run();
   system.actor_of(Props::new(|| NoOp));
 }
 
@@ -3010,7 +3010,7 @@ fn named_top_level_creation_reuses_name_after_pre_start_stop() {
 #[test]
 fn named_top_level_creation_on_terminated_system_returns_error() {
   let mut system = system("PekkoCustomSpec");
-  system.terminate();
+  system.terminate_and_run();
 
   let error = system.actor_of_named(Props::empty(), "late").expect_err("terminated system must return Err");
   assert_eq!(error.to_string(), "cannot create children while terminating or terminated");

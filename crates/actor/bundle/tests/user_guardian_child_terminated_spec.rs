@@ -602,11 +602,14 @@ fn r5_panic_in_user_guardian_hook_logs_three_errors_and_shuts_down_system() {
 
 // R6: during system termination (`ActorSystem::terminate` or `PoisonPill` to
 // `/user`), the hook still runs for each stopping child; a panic or refused
-// `context.actor_of` inside the hook publishes `handleChildTerminated failed`
-// without double-failing `/user`, creates no new child, and lets termination
-// complete.
+// `context.actor_of` inside the hook publishes `handleChildTerminated failed`,
+// creates no new child, and lets termination complete. `handleInvokeFailure`
+// sends `Failed` to the parent also while `/user` terminates, and `/user` is
+// still a child of `/`, so the strategy of `/` logs each of them
+// (`dungeon/FaultHandling.scala:216-242`, `:322-333`,
+// `ActorRefProvider.scala:525-529`).
 #[test]
-fn r6_hook_runs_during_system_termination_and_failures_do_not_double_fail_guardian() {
+fn r6_hook_runs_during_system_termination_and_each_failure_reaches_the_root_guardian() {
   // (a) `ActorSystem::terminate` with panicking hook
   {
     let hook_count = Arc::new(AtomicUsize::new(0));
@@ -639,8 +642,8 @@ fn r6_hook_runs_during_system_termination_and_failures_do_not_double_fail_guardi
     );
     assert_eq!(
       errors.iter().filter(|e| e.message == GUARDIAN_FAILED_MESSAGE).count(),
-      0,
-      "guardian must not double-fail during termination: {errors:?}"
+      2,
+      "`/` decides on the `Failed` of each hook: {errors:?}"
     );
   }
 
@@ -681,8 +684,8 @@ fn r6_hook_runs_during_system_termination_and_failures_do_not_double_fail_guardi
     );
     assert_eq!(
       errors.iter().filter(|e| e.message == GUARDIAN_FAILED_MESSAGE).count(),
-      0,
-      "guardian must not emit guardian failed during PoisonPill termination: {errors:?}"
+      1,
+      "`/` decides on the `Failed` of the hook: {errors:?}"
     );
   }
 }

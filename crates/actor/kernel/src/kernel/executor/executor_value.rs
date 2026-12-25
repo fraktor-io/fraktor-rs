@@ -660,9 +660,6 @@ pub(crate) struct SharedTables {
   /// `DispatcherPrerequisites` names them.
   pub(super) locks: Arc<dyn LockFactory>,
   initialized: AtomicBool,
-  /// Whether somebody has told the system to end (`terminating`,
-  /// `ActorSystem.scala:1118`). It is set before the coordinated shutdown runs.
-  told_to_end: AtomicBool,
   /// Claims the first failure of `/system` handled by `/` so reentrant
   /// `Failed(/system)` notices during provider logging do not re-publish
   /// (`ActorRefProvider.scala:525-529`).
@@ -899,7 +896,6 @@ impl Executor {
         reservations,
         inner: LockCell::new(locks.new_lock(), "SharedTables::inner", state),
         initialized: AtomicBool::new(false),
-        told_to_end: AtomicBool::new(false),
         system_guardian_failure_claimed: AtomicBool::new(false),
         locks,
       };
@@ -934,12 +930,12 @@ impl Executor {
   /// Notes that the system has been told to end, as `terminate()` does first
   /// (`ActorSystem.scala:1121`).
   pub(crate) fn mark_told_to_end(&self) {
-    self.shared.told_to_end.store(true, Ordering::Release);
+    self.shared.settle_attention.raise_end();
   }
 
   /// Returns whether the system has been told to end.
   pub(crate) fn is_told_to_end(&self) -> bool {
-    self.shared.told_to_end.load(Ordering::Acquire)
+    self.shared.settle_attention.is_end_raised()
   }
 }
 
@@ -1004,11 +1000,6 @@ impl SharedTables {
   /// Returns whether `/user` is down or stopping.
   pub(super) fn is_user_guardian_down(&self) -> bool {
     self.is_terminated() || self.user_guardian.mailbox_is_closed() || self.is_terminating(&self.user_guardian)
-  }
-
-  /// Returns whether `/user` refuses new children.
-  pub(super) fn user_guardian_refuses_children(&self) -> bool {
-    self.settle_attention.is_end_raised() || self.is_user_guardian_down()
   }
 
   /// Returns whether `/system` is down or stopping.
@@ -2249,7 +2240,7 @@ impl SharedTables {
   /// completes `when_terminated`, and drops any `self_keep_alive` handle.
   fn finish_after_termination_callbacks(&self) {
     let complete_guard = CompleteTerminationOnDrop { shared: self, complete_future: self.bubble_walker.has_ended() };
-    let scheduler_guard = StopSchedulerOnDrop { shared: self, shutdown_pools: false };
+    let scheduler_guard = StopSchedulerOnDrop { shared: self };
     self.cleanup_tables_and_boundary(true);
     drop(scheduler_guard);
     drop(complete_guard);
@@ -2291,7 +2282,7 @@ impl SharedTables {
     self.bubble_walker.mark_forced_close();
     let complete_future = self.bubble_walker.has_ended();
     let release_guard = ForceReleaseOnDrop { shared: self, complete_future };
-    let scheduler_guard = StopSchedulerOnDrop { shared: self, shutdown_pools: true };
+    let scheduler_guard = StopSchedulerOnDrop { shared: self };
     self.cleanup_tables_and_boundary(false);
     drop(scheduler_guard);
     drop(release_guard);
@@ -4835,13 +4826,12 @@ impl SharedTables {
   /// Starts the ordinary end of the system and returns at once.
   ///
   /// Mirrors Pekko's `ActorSystemImpl.finalTerminate` (`ActorSystem.scala:1143-1148`):
-  /// marks `told_to_end`, unsubscribes and stops the dead-letter listener if
+  /// marks the system as told to end, unsubscribes and stops the dead-letter listener if
   /// still registered, ensures an unstarted user guardian is offered, and sends
   /// `Terminate` to `/user`. Termination then cascades through `/user` ->
   /// `/system` (hooks + loggers) -> `/` -> `BubbleWalker` -> termination
   /// callbacks on the default dispatcher -> scheduler close -> `when_terminated`.
   pub(crate) fn begin_termination(&self) {
-    self.told_to_end.store(true, Ordering::Release);
     self.settle_attention.raise_end();
     if self.is_terminated() {
       return;
@@ -5021,9 +5011,9 @@ impl SharedTables {
 
   /// Closes the scheduler once, after the last termination callback and before
   /// `when_terminated` completes (`ActorSystem.scala:1093`,
-  /// `AbstractDispatcher.scala:245-259, 287-305`). When `shutdown_pools` is
-  /// `true` (forced release), shuts down all pool executors immediately.
-  fn stop_scheduler_only(&self, shutdown_pools: bool) {
+  /// `AbstractDispatcher.scala:245-259, 287-305`), and then shuts the
+  /// executors of the dispatchers down.
+  fn stop_scheduler_only(&self) {
     if !self.inner.with(|s| !mem::replace(&mut s.scheduler_stopped, true)) {
       return;
     }
@@ -5031,13 +5021,11 @@ impl SharedTables {
       self.report_unwind(|| scheduler.close());
     }
     self.report_unwind(|| self.scheduler.close());
-    if shutdown_pools {
-      self.report_unwind(|| {
-        if let Some(pool) = self.manual.pool() {
-          pool.shutdown();
-        }
-      });
-    }
+    self.report_unwind(|| {
+      if let Some(pool) = self.manual.pool() {
+        pool.shutdown();
+      }
+    });
     self.report_unwind(|| self.dispatcher_execution_context.shutdown());
   }
 
@@ -5360,7 +5348,7 @@ impl SharedTables {
       };
       self.publish_debug(&self_ref, &text);
       if self.is_builtin_guardian(&self_ref) {
-        cell.set_failed_message(None);
+        cell.release_failed_payload();
       }
       return;
     }
@@ -5374,7 +5362,6 @@ impl SharedTables {
           if Self::same_watch_target(&failure.child, &self.system_guardian)
             && self.system_guardian_failure_claimed.swap(true, Ordering::AcqRel)
           {
-            cell.set_failed_message(None);
             return;
           }
           // `LocalActorRefProvider.rootGuardianStrategy` logs this notice in
@@ -5422,7 +5409,7 @@ impl SharedTables {
         let cause = RestartCause::of(&failure);
         self.apply_directive(Some(&self_ref), &failure, local, &strategy, all_for_one, cause);
         if self.is_builtin_guardian(&self_ref) {
-          cell.set_failed_message(None);
+          cell.release_failed_payload();
         }
       },
       | Decision::DeciderPanicked { message, cause_type, payload } => {
@@ -6652,18 +6639,17 @@ impl Drop for FinishTerminationOnDrop<'_> {
   }
 }
 
-/// Stops the scheduler (and pools on forced release) even if cleanup unwinds.
+/// Stops the scheduler and the pools even if cleanup unwinds.
 /// Declared inside [`CompleteTerminationOnDrop`] / [`ForceReleaseOnDrop`] so
 /// that if `scheduler.close()` itself panics on a catcherless host, the outer
 /// guard still completes `when_terminated` and releases `self_keep_alive`.
 struct StopSchedulerOnDrop<'a> {
   shared: &'a SharedTables,
-  shutdown_pools: bool,
 }
 
 impl Drop for StopSchedulerOnDrop<'_> {
   fn drop(&mut self) {
-    self.shared.stop_scheduler_only(self.shutdown_pools);
+    self.shared.stop_scheduler_only();
   }
 }
 

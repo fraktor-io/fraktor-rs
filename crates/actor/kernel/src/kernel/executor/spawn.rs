@@ -245,7 +245,7 @@ impl SharedTables {
     if let Some(name) = name {
       validate_actor_name(name)?;
     }
-    if self.is_terminated() || self.user_guardian_refuses_children() {
+    if self.is_user_guardian_down() {
       return Err(IllegalStateException::terminating().into());
     }
     let guardian_strategy = self.guardian_strategy();

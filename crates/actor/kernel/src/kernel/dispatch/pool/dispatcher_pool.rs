@@ -465,8 +465,10 @@ impl DispatcherPool {
     }
   }
 
-  /// Shuts every executor down, for forced teardown of a system that cannot
-  /// terminate normally. The tasks the executors already took still run.
+  /// Shuts every executor down, for a system that ends, after the system lets
+  /// go of the default dispatcher. The tasks the executors already took still
+  /// run. A task handed over afterwards makes its dispatcher's executor again,
+  /// which shuts down once the task ends.
   pub(crate) fn shutdown(&self) {
     let default_slot = self.default_slot;
     let (entries, default) = self.slots.with(|slots| {

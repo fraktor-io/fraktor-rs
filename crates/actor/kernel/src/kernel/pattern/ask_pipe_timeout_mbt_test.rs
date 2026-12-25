@@ -131,6 +131,12 @@ impl QueuedDispatcher {
     self.holding.store(true, Ordering::SeqCst);
   }
 
+  /// Runs what waits, and each later task on the thread that brings it.
+  fn release(&self) {
+    self.holding.store(false, Ordering::SeqCst);
+    self.drain();
+  }
+
   fn drain(&self) {
     loop {
       let next = self.tasks.lock().pop_front();
@@ -197,6 +203,8 @@ struct Recipient {
 
 impl Drop for Recipient {
   fn drop(&mut self) {
+    // The end of the system waits for its default dispatcher.
+    self.dispatcher.release();
     drop(self.system.terminate_and_run());
   }
 }

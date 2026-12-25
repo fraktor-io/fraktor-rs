@@ -197,13 +197,22 @@ impl Stage {
     self.take_in();
   }
 
-  /// Holds nothing any more, and waits for the threads that run.
-  pub(super) fn let_go(&self) {
+  /// Holds nothing any more, and waits for the threads that run. From then on
+  /// a dispatcher runs a task on the thread that brings it, as the end of the
+  /// system waits for its actors.
+  pub(super) fn let_go(self: &StdArc<Self>) {
     self.with(|state| {
       state.open = true;
       state.booking.clear();
     });
     self.wait_until("the runs end", |state| state.running.is_empty());
+    let (tasks, handed) = self.with(|state| (mem::take(&mut state.tasks), mem::take(&mut state.handed)));
+    for (thread, tasks) in tasks {
+      self.run_on(thread, false, move || tasks.into_iter().for_each(Runnable::run));
+    }
+    for (thread, tasks) in handed {
+      self.run_on(thread, false, move || tasks.into_iter().for_each(Runnable::run));
+    }
   }
 
   fn wait_for(&self, thread: usize) {
@@ -319,6 +328,10 @@ struct StageExecutor {
 impl DispatcherExecutor for StageExecutor {
   fn execute(&self, task: Task) -> result::Result<(), RejectedExecution> {
     let given = THREAD.get().is_some_and(|giver| giver != self.thread);
+    if self.stage.with(|state| state.open) {
+      task.run();
+      return Ok(());
+    }
     self.stage.with(|state| {
       if state.refusing.contains(&self.thread) {
         return Err(RejectedExecution::new(task));

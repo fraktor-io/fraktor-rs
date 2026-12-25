@@ -7571,7 +7571,7 @@ pub fraktor_actor_kernel_domain::actor::actor_ref_provider::SystemGuardianAction
 pub fraktor_actor_kernel_domain::actor::actor_ref_provider::SystemGuardianEvent::HookDone { remaining_hooks_after_removal: usize }	system-guardian-hooks
 pub fraktor_actor_kernel_domain::actor::actor_ref_provider::SystemGuardianEvent::HookTerminated { remaining_hooks_after_removal: usize }	system-guardian-hooks
 pub fraktor_actor_kernel_domain::actor::actor_ref_provider::SystemGuardianEvent::Other	system-guardian-hooks
-pub fraktor_actor_kernel_domain::actor::actor_ref_provider::SystemGuardianEvent::RegisterHook { from_dead_letters: bool, is_self: bool }	system-guardian-hooks
+pub fraktor_actor_kernel_domain::actor::actor_ref_provider::SystemGuardianEvent::RegisterHook { from_dead_letters: bool }	system-guardian-hooks
 pub fraktor_actor_kernel_domain::actor::actor_ref_provider::SystemGuardianEvent::StopChild	system-guardian-hooks
 pub fraktor_actor_kernel_domain::actor::actor_ref_provider::SystemGuardianEvent::UserTerminated { has_hooks: bool }	system-guardian-hooks
 pub fraktor_actor_kernel_domain::actor::actor_ref_provider::SystemGuardianPhase::Running	system-guardian-hooks

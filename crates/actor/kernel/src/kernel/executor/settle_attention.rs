@@ -33,19 +33,19 @@ pub(crate) struct SettleAttention {
 }
 
 impl SettleAttention {
-  /// A running system with no waiting end callers and no termination begun.
+  /// A system with no waiting end callers, which nobody told to end.
   pub(crate) const fn new() -> Self {
     Self { sleepers: AtomicBool::new(false), end: AtomicBool::new(false) }
   }
 
-  /// Records that system termination has begun (`begin_termination` /
-  /// `finalTerminate`) with `SeqCst` ordering so concurrent child creation and
-  /// waiters observe it consistently.
+  /// Records that somebody told the system to end, before its coordinated
+  /// shutdown runs (`ActorSystem.scala:1118-1135`). `/user` takes children until
+  /// its own stop begins (`dungeon/Children.scala:313`).
   pub(crate) fn raise_end(&self) {
     self.end.store(true, Ordering::SeqCst);
   }
 
-  /// Returns whether system termination has begun (`SeqCst`).
+  /// Returns whether somebody told the system to end.
   pub(crate) fn is_end_raised(&self) -> bool {
     self.end.load(Ordering::SeqCst)
   }

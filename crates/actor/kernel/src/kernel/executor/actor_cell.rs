@@ -687,6 +687,13 @@ impl ActorCell {
     self.failed_message.as_ref().map(|failed| failed.message_type)
   }
 
+  /// Gives back the message of the record and what it holds of the user's, and
+  /// keeps its sender. A built-in guardian shows its hook only the sender.
+  pub(crate) fn release_failed_payload(&mut self) {
+    let message = self.failed_message.as_mut().and_then(|failed| failed.message.take());
+    drop(message);
+  }
+
   /// Records or clears the failed message as one record.
   pub(crate) fn set_failed_message(&mut self, failed_message: Option<FailedMessage>) {
     self.failed_message = failed_message;

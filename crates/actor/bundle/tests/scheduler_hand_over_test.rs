@@ -440,6 +440,8 @@ fn a_dispatcher_that_refuses_a_receive_timeout_does_not_stop_the_scheduler() {
 
   assert_eq!(wait(&reported), Report::Got("timeout"));
   assert!(refused.try_recv().is_err());
+  // The end of the system waits for each of its actors.
+  closed.store(false, Ordering::SeqCst);
 }
 
 /// Regression test for #2396: a slow task scheduled with `default_task_executor()`
@@ -549,12 +551,14 @@ impl SharedThreadedScheduler {
 impl Scheduler for SharedThreadedScheduler {
   fn schedule_once(
     &self,
-    _delay: Duration,
+    delay: Duration,
     task: Arc<dyn SchedulerTask>,
     executor: Arc<dyn TaskExecutor>,
   ) -> Result<Arc<dyn Cancellable>, ScheduleError> {
     let tick_thread = Arc::clone(&self.tick_thread);
     thread::spawn(move || {
+      // The limit of a logger's start must not pass at once.
+      thread::sleep(delay);
       *tick_thread.lock().expect("lock tick_thread") = Some(thread::current().id());
       executor.execute(Box::new(move || task.run()));
       *tick_thread.lock().expect("lock tick_thread") = None;

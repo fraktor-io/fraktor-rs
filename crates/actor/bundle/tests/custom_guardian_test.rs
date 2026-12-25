@@ -32,6 +32,7 @@ use fraktor_actor_adaptor_std::thread_pool::ThreadPoolExecutorFactory;
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
 use fraktor_actor_kernel::kernel::actor::dead_letter::SuppressedDeadLetter;
+use fraktor_actor_kernel::kernel::actor::dispatch_settings::DispatchSettings;
 use fraktor_actor_kernel::kernel::actor::error::ActorCreationError;
 use fraktor_actor_kernel::kernel::actor::error::UnsupportedOperationException;
 use fraktor_actor_kernel::kernel::actor::extension::{Extension, ExtensionError, ExtensionId, ExtensionPreparation};
@@ -43,7 +44,7 @@ use fraktor_actor_kernel::kernel::actor::Kill;
 use fraktor_actor_kernel::kernel::actor::PoisonPill;
 use fraktor_actor_kernel::kernel::actor::Props;
 use fraktor_actor_kernel::kernel::actor::Terminated;
-use fraktor_actor_kernel::kernel::dispatch::{Dispatchers, Throughput, DEFAULT_DISPATCHER_ID};
+use fraktor_actor_kernel::kernel::dispatch::{Dispatchers, Throughput, DEFAULT_DISPATCHER_ID, INTERNAL_DISPATCHER_ID};
 use fraktor_actor_kernel::kernel::event::EventClass;
 use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_actor_kernel::kernel::routing::router_config::FromConfig;
@@ -263,12 +264,17 @@ impl Actor for LastWords {
 
 // `/system` gets the end of `/user` as a message (`dungeon/DeathWatch.scala:100-116`)
 // and stops its children in the turn in which it takes that message
-// (`ActorRefProvider.scala:346-377`). One thread runs the listener before.
+// (`ActorRefProvider.scala:346-377`). One thread for all of them runs the listener before.
 #[test]
 fn an_actor_of_system_hears_the_last_words_of_the_guardian() {
   let one = Arc::new(ThreadPoolExecutorFactory::new(NonZeroUsize::MIN));
   let dispatchers = Dispatchers::with_defaults().with_executor(DEFAULT_DISPATCHER_ID, one, Throughput::new(5));
-  let one_thread = ActorSystemSetup::empty().with_setup(std_dispatcher_prerequisites()).with_setup(dispatchers);
+  let mut internal_is_default = DispatchSettings::new();
+  internal_is_default.alias_dispatcher(INTERNAL_DISPATCHER_ID, DEFAULT_DISPATCHER_ID);
+  let one_thread = ActorSystemSetup::empty()
+    .with_setup(std_dispatcher_prerequisites())
+    .with_setup(dispatchers)
+    .with_setup(internal_is_default);
   for (how, setup) in [("by hand", ActorSystemSetup::empty()), ("on one thread", one_thread)] {
     let log = Log::default();
     let listens = log.clone();

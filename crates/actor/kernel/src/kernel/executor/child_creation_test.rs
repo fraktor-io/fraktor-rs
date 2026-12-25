@@ -130,7 +130,7 @@ fn a_guardian_of_the_user_takes_every_child_until_it_handles_its_stop() {
     executor.run_until_idle();
     let user = executor.user_guardian().clone();
     executor.begin_termination();
-    assert!(executor.told_to_end.load(Ordering::Acquire) && !executor.is_actor_terminated(&user));
+    assert!(executor.settle_attention.is_end_raised() && !executor.is_actor_terminated(&user));
 
     let child = create(&executor, &user, SupervisorStrategy::default_strategy());
 

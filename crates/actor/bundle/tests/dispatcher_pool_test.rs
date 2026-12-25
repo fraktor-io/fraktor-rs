@@ -436,7 +436,10 @@ fn the_default_dispatcher_hands_tasks_over_after_its_context_panicked() {
   let context = PanicsOnce { armed: Arc::clone(&armed) };
   let setup = ActorSystemSetup::empty()
     .with_setup(DispatcherPrerequisites::new(Arc::new(CondvarSignalFactory)))
-    .with_setup(BootstrapSetup::new().with_default_execution_context(Arc::new(context)));
+    .with_setup(BootstrapSetup::new().with_default_execution_context(Arc::new(context)))
+    // The mailbox whose hand-over panicked stays scheduled, as nothing sets it
+    // idle (`Dispatcher.scala:146-171`), so the system never ends.
+    .with_setup(CoordinatedShutdownSettings::defaults().with_close_actor_system_timeout(Duration::from_millis(1)));
   let mut system = ActorSystem::with_setup("PoolContextPanic", Arc::new(ChannelBoundary::new()), setup);
   let wait = dilated_wait(&system);
   let (names, named) = mpsc::channel();
@@ -955,6 +958,8 @@ fn a_refusal_on_another_thread_during_a_report_is_reported_too() {
   reporting.join().unwrap();
   other.join().unwrap();
   assert_eq!(sink.refusals.load(Ordering::SeqCst), 2, "both refusals are reported");
+  // The end of the system waits for each of its actors.
+  refuse.store(false, Ordering::SeqCst);
 }
 
 /// Holds its system's permit while waiting on `release`.

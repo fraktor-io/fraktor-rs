@@ -395,6 +395,12 @@ impl QueuedDispatcher {
     self.holding.store(true, Ordering::SeqCst);
   }
 
+  /// Runs what waits, and each later task on the thread that brings it.
+  fn release(&self) -> usize {
+    self.holding.store(false, Ordering::SeqCst);
+    self.drain()
+  }
+
   fn drain(&self) -> usize {
     let mut ran = 0;
     loop {
@@ -471,8 +477,10 @@ fn timeout_dispatches_pipe_to_on_dispatcher_instead_of_scheduler_thread() {
   observer.run_until_idle();
   assert_eq!(seen.lock().unwrap().len(), 1);
   assert!(is_timed_out_failure(&seen.lock().unwrap()[0]));
-  // Nobody runs the held dispatcher any more, and the drop would wait for it.
-  drop(observer.terminate_and_run());
+  // The end of the system waits for its default dispatcher
+  // (`ActorSystem.scala:1137-1141`).
+  dispatcher.release();
+  assert!(observer.terminate_and_run().is_completed());
 }
 
 #[test]

@@ -379,7 +379,7 @@ fn a_ticket_starts_the_end_its_own_run_asked_for() {
   actor.tell("end", actor.no_sender());
   assert!(pool.run_next(), "the message hands the pool a ticket");
 
-  assert!(executor.told_to_end.load(Ordering::Acquire), "the actor asked for the end of the system");
+  assert!(executor.settle_attention.is_end_raised(), "the actor asked for the end of the system");
 }
 
 /// When a mailbox finishes one run with more messages waiting (`RunOutcome::Again`),
