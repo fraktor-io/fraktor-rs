@@ -2678,6 +2678,35 @@
     ],
     "scope": "PhiAccrualSettings builders: the failure detector replay builds its settings through every builder, and the case-grid tests pin the exact FailureDetectorError of each reject branch, last-write-wins updates, and commuting builders."
   },
+  "remote-timer": {
+    "mbt": [
+      "remote-timer"
+    ],
+    "quint": [
+      "crates/remote/kernel/specs/interface/remote_timer_contract.qnt#noScheduleRunsAfterItWasGivenUp",
+      "crates/remote/kernel/specs/interface/remote_timer_contract.qnt#everyActiveTimerIsBooked",
+      "crates/remote/kernel/specs/interface/remote_timer_contract.qnt#givenUpTimersAreNotActive",
+      "crates/remote/kernel/specs/interface/remote_timer_contract.qnt#singleShotTimerFreesItsKey",
+      "crates/remote/kernel/specs/interface/remote_timer_contract.qnt#nothingIsActiveAfterTheStop",
+      "crates/remote/kernel/specs/interface/remote_timer_contract.qnt#repeatingTimersKeepTheirPace"
+    ],
+    "scope": "The keyed timers of a remote stage run on the scheduler of the actor system. A schedule replaces the earlier one of its key, a firing that was sent before a cancellation does nothing, a repeating timer keeps its pace, and the end of the stage gives up every timer, with a negative control for each rule. A handshake stage takes the same signals in remote_timer_spec."
+  },
+  "remote-firing-verdict": {
+    "lean": [
+      "tools/lean/product/RemoteDomain/Proofs.lean#firing_verdict_stale_iff",
+      "tools/lean/product/RemoteDomain/Proofs.lean#firing_verdict_last_iff",
+      "tools/lean/product/RemoteDomain/Proofs.lean#firing_verdict_repeats_iff"
+    ],
+    "mbt": [
+      "remote-timer"
+    ],
+    "quint": [
+      "crates/remote/kernel/specs/interface/remote_timer_contract.qnt#noScheduleRunsAfterItWasGivenUp",
+      "crates/remote/kernel/specs/interface/remote_timer_contract.qnt#singleShotTimerFreesItsKey"
+    ],
+    "scope": "A firing counts only while its schedule has the key, and only a single-shot timer frees the key."
+  },
   "remote-owed-acks": {
     "lean": [
       "tools/lean/product/RemoteDomain/Proofs.lean#owed_acks_after_ack_none_iff",

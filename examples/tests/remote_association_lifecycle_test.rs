@@ -10,7 +10,7 @@ use fraktor_actor_kernel::kernel::actor::address::AddressFromUriString;
 use fraktor_remote::StdRemoteBundle;
 use fraktor_remote_adaptor_std::{
   tcp::{StdTcpConnection, StdTcpListener, TcpBindConfig, TcpTransportError},
-  RecordingFlightRecorder, StdRemoteClock, StdRemoteTimer,
+  RecordingFlightRecorder, StdRemoteClock,
 };
 use fraktor_remote_kernel::kernel::{
   artery::artery_settings::ArterySettings,
@@ -27,6 +27,7 @@ use fraktor_remote_kernel::kernel::{
   shutdown::{ArteryTransportShutdown, TransportShutdownPhase},
 };
 use fraktor_remote_port::{FrameSinkPort, RemoteClockPort, RemoteSerializerPort};
+use fraktor_remote_testkit::{FakeClock, FakeTimer};
 use fraktor_testkit::test_kit_extension::TestTimeFactor;
 
 const CONTROL_STREAM_ID: u8 = 1;
@@ -87,7 +88,7 @@ impl FrameSinkPort for TestSink {
 type TestAssoc = ArteryAssociation<
   OutboundEnvelope<String>,
   ControlConnection<String, StdTcpConnection, TextSerializer>,
-  StdRemoteTimer,
+  FakeTimer,
   StdRemoteClock,
 >;
 
@@ -127,7 +128,7 @@ impl TcpPeer {
       HandshakeTransportSettings::DEFAULT.control_lane(),
       state,
       ControlConnection::new(out_conn, TextSerializer, magic, local_uid),
-      StdRemoteBundle::timer(),
+      FakeTimer::new(FakeClock::new(0)),
       StdRemoteBundle::clock(),
     );
     Self {

@@ -20,7 +20,7 @@ use std::net::SocketAddr;
 
 use fraktor_remote_adaptor_tokio::{
   tcp::{TokioTcpConnection, TokioTcpListener},
-  TokioBindConfig, TokioRemoteClock, TokioRemoteTimer, TokioTransportError,
+  TokioBindConfig, TokioRemoteClock, TokioTransportError,
 };
 use fraktor_remote_kernel::kernel::{
   artery::artery_settings::ArterySettings, association::AssociationRegistry, control::UniqueAddress,
@@ -87,10 +87,5 @@ impl TokioRemoteBundle {
   #[must_use]
   pub fn clock() -> TokioRemoteClock {
     TokioRemoteClock::new()
-  }
-  /// Creates a Tokio remote timer table.
-  #[must_use]
-  pub fn timer() -> TokioRemoteTimer {
-    TokioRemoteTimer::new()
   }
 }

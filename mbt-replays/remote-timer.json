@@ -1,0 +1,16 @@
+{
+  "spec": "crates/remote/kernel/specs/interface/remote_timer_contract.qnt",
+  "source": "crates/remote/kernel/tests/remote_timer/replay.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-remote-kernel",
+  "role": "positive",
+  "mode": "quint-connect",
+  "negative_controls": [
+    "remote-timer-mutants"
+  ],
+  "package": "fraktor-remote-kernel",
+  "target": "remote_timer_spec",
+  "test": "remote_timer::replay::remote_timer_matches_quint_spec",
+  "job": "quint",
+  "step": "Remote kernel MBT"
+}

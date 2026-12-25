@@ -30,7 +30,7 @@ use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_remote::StdRemoteBundle;
 use fraktor_remote_adaptor_std::{
   tcp::{StdTcpConnection, StdTcpListener, TcpBindConfig, TcpTransportError},
-  RecordingFlightRecorder, StdRemoteClock, StdRemoteTimer,
+  RecordingFlightRecorder, StdRemoteClock,
 };
 use fraktor_remote_kernel::kernel::{
   artery::artery_settings::ArterySettings,
@@ -41,6 +41,7 @@ use fraktor_remote_kernel::kernel::{
   queue_distribution::{ActorSelectionQueueDistributor, SelectionEnvelope, SelectionPathElement},
 };
 use fraktor_remote_port::{FrameSinkPort, RemoteSerializerPort};
+use fraktor_remote_testkit::{FakeClock, FakeTimer};
 use fraktor_testkit::test_kit_extension::TestTimeFactor;
 
 const SELECTION_SERIALIZER_ID: u32 = 100;
@@ -194,7 +195,7 @@ type ReaderJoin = thread::JoinHandle<Result<usize, TcpTransportError>>;
 type SelectionAssoc = ArteryAssociation<
   OutboundEnvelope<TestWire>,
   ControlConnection<TestWire, StdTcpConnection, TestSelectionSerializer>,
-  StdRemoteTimer,
+  FakeTimer,
   StdRemoteClock,
 >;
 
@@ -232,7 +233,7 @@ impl SelectionPeer {
       HandshakeTransportSettings::DEFAULT.control_lane(),
       AssociationState::new(),
       ControlConnection::new(out_conn, TestSelectionSerializer, magic, local_uid),
-      StdRemoteBundle::timer(),
+      FakeTimer::new(FakeClock::new(0)),
       StdRemoteBundle::clock(),
     );
     Self {

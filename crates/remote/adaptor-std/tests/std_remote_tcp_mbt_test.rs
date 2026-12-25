@@ -20,15 +20,13 @@
 use std::collections::BTreeMap;
 use std::env;
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use fraktor_remote_adaptor_std::{
   tcp::{StdTcpConnection, StdTcpListener, TcpBindConfig, TcpTransportError},
-  RecordingFlightRecorder, StdRemoteClock, StdRemoteTimer, TracingFlightRecorder,
+  RecordingFlightRecorder, StdRemoteClock, TracingFlightRecorder,
 };
-use fraktor_remote_port::{
-  FrameSinkPort, RemoteClockPort, RemoteFlightRecorderPort, RemoteTimerPort, RemoteTransportPort, TimerKey,
-};
+use fraktor_remote_port::{FrameSinkPort, RemoteClockPort, RemoteFlightRecorderPort, RemoteTransportPort};
 use serde_json::Value;
 use tracing_core::dispatcher::{self, Dispatch};
 use tracing_core::span::{Attributes, Id, Record};
@@ -190,16 +188,8 @@ fn segments(steps: &[Value]) -> Vec<&[Value]> {
 
 #[test]
 fn std_remote_tcp_replays_positive_runs() {
-  let (clock, mut timer) = (StdRemoteClock::new(), StdRemoteTimer::new());
+  let clock = StdRemoteClock::new();
   let t0 = clock.now_nanos();
-  timer.schedule_once(TimerKey::HandshakeTimeout, dilated(Duration::from_secs(60)));
-  timer.schedule_once(TimerKey::HandshakeTimeout, Duration::ZERO);
-  timer.schedule_with_fixed_delay(TimerKey::HandshakeRetry, Duration::ZERO);
-  timer.schedule_once(TimerKey::LivenessProbe, Duration::ZERO);
-  timer.cancel(TimerKey::LivenessProbe);
-  let now = Instant::now();
-  assert_eq!(timer.poll_due(now), vec![TimerKey::HandshakeTimeout, TimerKey::HandshakeRetry]);
-  assert_eq!(timer.poll_due(now), vec![TimerKey::HandshakeRetry]);
   assert!(clock.now_nanos() >= t0);
   let runs: BTreeMap<String, Vec<Value>> =
     serde_json::from_str(include_str!("../../kernel/tests/remote_framing_traces.json")).expect("json");

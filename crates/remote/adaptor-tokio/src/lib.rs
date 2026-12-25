@@ -23,12 +23,10 @@ pub mod tcp;
 
 mod tokio_bind_config;
 mod tokio_remote_clock;
-mod tokio_remote_timer;
 mod tokio_transport_error;
 mod tokio_transport_kind;
 
 pub use tokio_bind_config::TokioBindConfig;
 pub use tokio_remote_clock::TokioRemoteClock;
-pub use tokio_remote_timer::TokioRemoteTimer;
 pub use tokio_transport_error::TokioTransportError;
 pub use tokio_transport_kind::TokioTransportKind;

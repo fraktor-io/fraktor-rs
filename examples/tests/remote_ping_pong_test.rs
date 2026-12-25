@@ -19,6 +19,7 @@ use fraktor_remote_kernel::kernel::{
   handshake::{ArteryAssociation, AssociationState, HandshakeTransportSettings},
 };
 use fraktor_remote_port::{FrameSinkPort, RemoteSerializerPort};
+use fraktor_remote_testkit::{FakeClock, FakeTimer};
 use fraktor_testkit::test_kit_extension::TestTimeFactor;
 
 #[derive(Clone, Copy)]
@@ -130,7 +131,7 @@ fn two_nodes_exchange_ping_pong_over_ephemeral_artery_tcp() {
     HandshakeTransportSettings::DEFAULT.control_lane(),
     AssociationState::new(),
     ControlConnection::new(out_a, PingSerializer, magic, 101),
-    StdRemoteBundle::timer(),
+    FakeTimer::new(FakeClock::new(0)),
     StdRemoteBundle::clock(),
   );
   let mut assoc_b = ArteryAssociation::new(
@@ -139,7 +140,7 @@ fn two_nodes_exchange_ping_pong_over_ephemeral_artery_tcp() {
     HandshakeTransportSettings::DEFAULT.control_lane(),
     AssociationState::new(),
     ControlConnection::new(out_b, PingSerializer, magic, 202),
-    StdRemoteBundle::timer(),
+    FakeTimer::new(FakeClock::new(0)),
     StdRemoteBundle::clock(),
   );
   let mut inbound_a = InboundConnection::with_default_limits(artery.advanced().tcp_magic_values(), PingSerializer);
