@@ -83,6 +83,8 @@ mod reserved_end_waits_mbt_test;
 mod reserved_end_waits_test;
 mod router_mailbox_selection_mbt_test;
 mod run_end_attention_mbt_test;
+mod settle_ticket_mbt_test;
+mod settle_ticket_test;
 mod system_end_waits_mbt_test;
 #[cfg(feature = "blocking-api")]
 mod temporary_reply_mbt_test;

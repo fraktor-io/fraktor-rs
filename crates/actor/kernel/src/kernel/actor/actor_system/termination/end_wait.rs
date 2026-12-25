@@ -171,6 +171,7 @@ impl<'a> EndWait<'a> {
 
   fn drive(&mut self) {
     let executor = &self.system.executor;
+    executor.take_left_settle();
     executor.drain_internal_tasks();
     self.epoch = executor.pool_drain_epoch();
     Executor::lend_for_end_drive(executor, |executor| executor.run_end_until_idle());
