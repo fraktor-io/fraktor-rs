@@ -18,6 +18,8 @@ use crate::{
 };
 
 pub const LOCK_PATH: &str = "docs/verification/spec-layout.lock";
+const LOCK_EPOCH_PREFIX: &str = "# spec-layout-epoch:";
+const CURRENT_LOCK_EPOCH: u32 = 2;
 
 /// A layout violation on one crate spec.
 pub struct LayoutFinding {
@@ -44,12 +46,72 @@ pub fn expected_suffix(kind: Kind) -> &'static str {
   }
 }
 
+/// Collects real implementation leaf module stems under `<crate_dir>/src/**` (excluding `lib.rs`,
+/// `mod.rs`, `tests.rs`, `*_test.rs`, and parent module-wiring files `<dir>.rs` that declare a
+/// sibling `<dir>/` directory).
+///
+/// When `crates/<group>/bundle` contains one or more `<prefix>_<group>_bundle.rs` modules (such as
+/// `std_persistence_bundle.rs` / `tokio_persistence_bundle.rs`), the shared `<group>_bundle` stem
+/// is also recognized for specs covering both runtime bundles.
+fn bundle_impl_stems(root: &Path, crate_dir: &str) -> BTreeSet<String> {
+  let src_dir = root.join(crate_dir).join("src");
+  let mut stems = BTreeSet::new();
+  collect_leaf_rs_stems(&src_dir, &mut stems);
+  if let Some(group) = crate_dir.strip_prefix("crates/").and_then(|rest| rest.strip_suffix("/bundle")) {
+    let group_bundle = format!("{group}_bundle");
+    let suffix = format!("_{group_bundle}");
+    if stems.iter().any(|stem| stem == &group_bundle || stem.ends_with(&suffix)) {
+      stems.insert(group_bundle);
+    }
+  }
+  stems
+}
+
+fn collect_leaf_rs_stems(dir: &Path, out: &mut BTreeSet<String>) {
+  let Ok(entries) = fs::read_dir(dir) else { return };
+  let mut subdirs = BTreeSet::new();
+  let mut rs_files = Vec::new();
+  for entry in entries.flatten() {
+    let path = entry.path();
+    let name = entry.file_name().to_string_lossy().into_owned();
+    if path.is_dir() {
+      subdirs.insert(name);
+      collect_leaf_rs_stems(&path, out);
+    } else if let Some(stem) = name.strip_suffix(".rs") {
+      rs_files.push(stem.to_owned());
+    }
+  }
+  for stem in rs_files {
+    if matches!(stem.as_str(), "lib" | "mod" | "tests") || stem.ends_with("_test") || subdirs.contains(&stem) {
+      continue;
+    }
+    out.insert(stem);
+  }
+}
+
+fn spec_stem(file_name: &str) -> &str {
+  for suffix in ["_contract.qnt", "_boundary.qnt", "_impl.qnt", ".qnt"] {
+    if let Some(stem) = file_name.strip_suffix(suffix) {
+      return stem;
+    }
+  }
+  file_name
+}
+
+fn spec_matches_bundle_src(file_name: &str, bundle_stems: &BTreeSet<String>) -> bool {
+  let stem = spec_stem(file_name);
+  bundle_stems
+    .iter()
+    .any(|module| stem == module.as_str() || stem.strip_prefix(module.as_str()).is_some_and(|r| r.starts_with('_')))
+}
+
 /// Checks owning-crate placement, subdirectory match, and filename convention for one crate spec.
 pub fn check_spec_layout(
   path: &str,
   declared: Declared,
   replay_target_crates: &BTreeSet<String>,
   product_crates: &[WorkspaceCrate],
+  bundle_stems: &BTreeSet<String>,
 ) -> Vec<LayoutFinding> {
   if !path.starts_with("crates/") {
     return vec![];
@@ -94,19 +156,52 @@ pub fn check_spec_layout(
   let dir_by_name: BTreeMap<&str, &str> =
     product_crates.iter().map(|c| (c.name.as_str(), c.rel_dir.as_str())).collect();
 
-  if kind == Kind::Impl {
-    if let Some(group_dir) = crate_dir.strip_suffix("/bundle") {
-      let kernel_dir = format!("{group_dir}/kernel");
-      if crate_dirs.contains(kernel_dir.as_str()) {
-        out.push(LayoutFinding {
-          code:   "SPEC_OWNING_CRATE",
-          detail: format!("`impl` spec lives in bundle crate `{crate_dir}` while `{kernel_dir}` exists"),
-          fix:    format!("move the spec to owning crate `{kernel_dir}/specs/impl/`"),
-        });
-      }
+  // 3a. Any spec (`interface`, `boundary`, or `impl`) under `crates/<group>/bundle/specs/*`
+  // must model a subject that actually lives in `crates/<group>/bundle/src/**`.
+  if let Some(group_dir) = crate_dir.strip_suffix("/bundle") {
+    let kernel_dir = format!("{group_dir}/kernel");
+    let has_sibling_kernel = crate_dirs.contains(kernel_dir.as_str());
+    let single_non_bundle_target = (replay_target_crates.len() == 1)
+      .then(|| replay_target_crates.iter().next().cloned())
+      .flatten()
+      .and_then(|target_crate| {
+        let target_dir = dir_by_name.get(target_crate.as_str()).copied();
+        if target_dir == Some(crate_dir) {
+          None
+        } else {
+          Some((target_crate, target_dir))
+        }
+      });
+
+    if let Some((target_crate, target_dir)) = single_non_bundle_target {
+      let target_hint = match target_dir {
+        | Some(dir) => format!("owning crate `{dir}/specs/{want_dir}/`"),
+        | None => format!("the owning crate for `{target_crate}`"),
+      };
+      out.push(LayoutFinding {
+        code:   "SPEC_OWNING_CRATE",
+        detail: format!(
+          "`{want_dir}` spec lives in bundle crate `{crate_dir}` but its positive replay targets `{target_crate}`"
+        ),
+        fix:    format!("move the spec to {target_hint}"),
+      });
+    } else if has_sibling_kernel && !spec_matches_bundle_src(file_name, bundle_stems) {
+      out.push(LayoutFinding {
+        code:   "SPEC_OWNING_CRATE",
+        detail: format!(
+          "`{want_dir}` spec lives in bundle crate `{crate_dir}` with no matching implementation module under \
+           `{crate_dir}/src/`"
+        ),
+        fix:    format!(
+          "move the spec to its owning crate (e.g. `{kernel_dir}/specs/{want_dir}/`, or the owning \
+           adaptor/typed/domain crate)"
+        ),
+      });
     }
   }
 
+  // 3b. Non-bundle `boundary`/`impl` specs whose single positive replay targets another library
+  // crate belong in that target crate (except kernel `impl` specs driven via the sibling bundle).
   if matches!(kind, Kind::Impl | Kind::Boundary) && replay_target_crates.len() == 1 {
     if let Some(target_crate) = replay_target_crates.iter().next() {
       if let Some(&target_dir) = dir_by_name.get(target_crate.as_str()) {
@@ -121,7 +216,8 @@ pub fn check_spec_layout(
             out.push(LayoutFinding {
               code:   "SPEC_OWNING_CRATE",
               detail: format!(
-                "`{want_dir}` spec lives in `{crate_dir}` but its positive replay targets `{target_crate}` (`{target_dir}`)"
+                "`{want_dir}` spec lives in `{crate_dir}` but its positive replay targets `{target_crate}` \
+                 (`{target_dir}`)"
               ),
               fix:    format!("move the spec to owning crate `{target_dir}/specs/{want_dir}/`"),
             });
@@ -136,6 +232,10 @@ pub fn check_spec_layout(
 
 fn parse_lock(text: &str) -> BTreeSet<String> {
   text.lines().map(str::trim).filter(|line| !line.is_empty() && !line.starts_with('#')).map(str::to_owned).collect()
+}
+
+fn parse_lock_epoch(text: &str) -> u32 {
+  text.lines().find_map(|line| line.trim().strip_prefix(LOCK_EPOCH_PREFIX)?.trim().parse::<u32>().ok()).unwrap_or(1)
 }
 
 /// Normalizes only the quoted path literal in `from "..."` / `from '...'` on `import`/`export`
@@ -186,8 +286,9 @@ pub fn evaluate_layout(
   let lock_file = root.join(LOCK_PATH);
   let has_lock = lock_file.is_file();
   let base_rev = resolve_base(root, None, false).unwrap_or(None);
-  let base_lock =
-    base_rev.as_deref().and_then(|rev| git_show(root, rev, LOCK_PATH).ok().flatten()).map(|t| parse_lock(&t));
+  let base_lock_text = base_rev.as_deref().and_then(|rev| git_show(root, rev, LOCK_PATH).ok().flatten());
+  let base_lock = base_lock_text.as_deref().map(parse_lock);
+  let base_epoch = base_lock_text.as_deref().map(parse_lock_epoch).unwrap_or(0);
 
   if !force_check && !has_lock && base_lock.is_none() {
     return Ok(vec![]);
@@ -201,11 +302,11 @@ pub fn evaluate_layout(
     ));
   }
 
-  let here_lock = if has_lock {
+  let (here_lock, here_epoch) = if has_lock {
     let text = fs::read_to_string(&lock_file).map_err(|err| format!("[SPEC_KIND_INPUT] {LOCK_PATH}: {err}"))?;
-    parse_lock(&text)
+    (parse_lock(&text), parse_lock_epoch(&text))
   } else {
-    BTreeSet::new()
+    (BTreeSet::new(), 0)
   };
 
   let in_ci = env::var("GITHUB_ACTIONS").as_deref() == Ok("true");
@@ -223,8 +324,15 @@ pub fn evaluate_layout(
     );
   }
 
+  let epoch_upgrade = base_epoch > 0 && base_epoch < CURRENT_LOCK_EPOCH && here_epoch == CURRENT_LOCK_EPOCH;
   if let Some(ref base_rows) = base_lock {
     for row in here_lock.difference(base_rows) {
+      if epoch_upgrade {
+        let existed_in_base = base_rev.as_deref().and_then(|rev| git_show(root, rev, row).ok().flatten()).is_some();
+        if existed_in_base {
+          continue;
+        }
+      }
       errors.push(format!(
         "[LAYOUT_ROW_ADDED] {row}: cannot add new rows to {LOCK_PATH}\n  fix: move/rename the spec to conform to \
          owning-crate `specs/{{interface,boundary,impl}}/` layout instead of grandfathering it"
@@ -232,6 +340,12 @@ pub fn evaluate_layout(
     }
   }
 
+  let bundle_stems_by_dir: BTreeMap<&str, BTreeSet<String>> = product_crates
+    .iter()
+    .filter(|c| c.rel_dir.ends_with("/bundle"))
+    .map(|c| (c.rel_dir.as_str(), bundle_impl_stems(root, &c.rel_dir)))
+    .collect();
+  let empty_stems = BTreeSet::new();
   let empty_targets = BTreeSet::new();
   let mut findings_by_spec: BTreeMap<&str, Vec<LayoutFinding>> = BTreeMap::new();
   for (path, declared) in specs {
@@ -239,7 +353,9 @@ pub fn evaluate_layout(
       continue;
     }
     let targets = replay_targets.get(path).unwrap_or(&empty_targets);
-    let found = check_spec_layout(path, *declared, targets, product_crates);
+    let stems =
+      path.rsplit_once("/specs/").and_then(|(crate_dir, _)| bundle_stems_by_dir.get(crate_dir)).unwrap_or(&empty_stems);
+    let found = check_spec_layout(path, *declared, targets, product_crates, stems);
     if !found.is_empty() {
       findings_by_spec.insert(path.as_str(), found);
     }
