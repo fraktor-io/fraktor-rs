@@ -64,8 +64,18 @@ class Fixture:
         return files
 
 
+_KIND_SUFFIX_BY_DIR = {
+    "interface": "contract",
+    "boundary": "boundary",
+    "impl": "impl",
+}
+
+
 def _resolve_spec_path(family: str, crate: str, name: str, subdir: str | None) -> str:
-    """Resolve a spec path across `specs/{interface,boundary,impl}/<name>_{contract,boundary,impl}.qnt`."""
+    """Resolve a spec path across `specs/{interface,boundary,impl}/<name>_{contract,boundary,impl}.qnt`.
+
+    Respects an explicit `subdir` and fails closed when more than one candidate matches.
+    """
     spec_rel = f"{subdir}/{name}" if subdir else name
     direct = f"crates/{family}/{crate}/specs/{spec_rel}.qnt"
     if (ROOT / direct).is_file():
@@ -73,11 +83,21 @@ def _resolve_spec_path(family: str, crate: str, name: str, subdir: str | None) -
     crates_to_try = [crate]
     if family == "actor" and crate == "bundle":
         crates_to_try.append("kernel")
+    if subdir is not None:
+        suffix = _KIND_SUFFIX_BY_DIR.get(subdir)
+        kind_pairs = ((subdir, suffix),) if suffix is not None else ()
+    else:
+        kind_pairs = tuple(_KIND_SUFFIX_BY_DIR.items())
+    matches: list[str] = []
     for candidate_crate in crates_to_try:
-        for kind_dir, suffix in (("interface", "contract"), ("boundary", "boundary"), ("impl", "impl")):
+        for kind_dir, suffix in kind_pairs:
             candidate = f"crates/{family}/{candidate_crate}/specs/{kind_dir}/{name}_{suffix}.qnt"
             if (ROOT / candidate).is_file():
-                return candidate
+                matches.append(candidate)
+    if len(matches) == 1:
+        return matches[0]
+    if len(matches) > 1:
+        raise ValueError(f"ambiguous spec path for {family}/{crate}/{spec_rel}: {matches}")
     return direct
 
 
