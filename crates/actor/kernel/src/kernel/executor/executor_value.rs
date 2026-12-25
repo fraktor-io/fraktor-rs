@@ -3541,8 +3541,11 @@ impl SharedTables {
     }
   }
 
-  /// Releases a router head whose start was rejected during `context.actor_of`
-  /// so that its name is free again (`ActorRefProvider.scala:752-762`,
+  /// Releases an actor whose startup was rejected (router head during
+  /// `context.actor_of` or unparented test actor whose dispatcher rejected
+  /// attachment), closing its already-started mailbox, dropping any queued
+  /// manual runs, freeing its parent reservation if any, and pruning
+  /// `orphaned_stopping` (`ActorRefProvider.scala:752-762`,
   /// `dungeon/Children.scala:322-335`).
   pub(super) fn abort_rejected_router_head(&self, head: &ActorRef, parent: Option<&ActorRef>) {
     if !self.is_local(head) {
@@ -3568,6 +3571,8 @@ impl SharedTables {
     head.clear_routed_routees();
     self.close_and_stop_function_refs_of(head);
     let mut drain = mailbox.close();
+    let runs = self.manual.take_runs_of(mailbox);
+    drop(runs);
     let parent = drain
       .cell
       .as_ref()
@@ -3577,6 +3582,10 @@ impl SharedTables {
     self.child_ended_under(&parent, head);
     if let Some(mut cell) = drain.cell.take() {
       self.unwatch_watched_actors(&mut cell);
+      #[cfg(feature = "test-support")]
+      if let Some(handle) = cell.handle() {
+        handle.mark_terminated();
+      }
     }
     let (children, leftover_fn_refs) = node.children().clear_on_terminate();
     self.teardown_leftover_children(children, leftover_fn_refs);
@@ -4309,16 +4318,16 @@ impl SharedTables {
         },
         | None => self.child_ended_under(self.user_guardian(), target),
       }
-      if target.actor_node().is_some_and(|node| node.is_dead_letter_listener()) {
-        let cleared_listener = self.inner.with(|s| {
-          if s.dead_letter_listener.as_ref() == Some(target) {
-            s.dead_letter_listener.take()
-          } else {
-            None
-          }
-        });
-        drop(cleared_listener);
-      }
+    }
+    if target.actor_node().is_some_and(|node| node.is_dead_letter_listener()) {
+      let cleared_listener = self.inner.with(|s| {
+        if s.dead_letter_listener.as_ref() == Some(target) {
+          s.dead_letter_listener.take()
+        } else {
+          None
+        }
+      });
+      drop(cleared_listener);
     }
     self.finalize_actor_node(target);
     // A provided guardian is watched by `/system` in the original, which
@@ -4343,6 +4352,7 @@ impl SharedTables {
   ) -> bool {
     let parent_notified_via_dwn = match parent {
       | Some(parent) => {
+        *parent_notified = true;
         if self.has_entry(parent) {
           self.send_system_message(
             parent,
@@ -4371,11 +4381,11 @@ impl SharedTables {
         }
       },
       | None => {
+        *parent_notified = true;
         self.child_ended_under(self.user_guardian(), target);
         false
       },
     };
-    *parent_notified = true;
     if target.actor_node().is_some_and(|node| node.is_dead_letter_listener()) {
       let cleared_listener = self.inner.with(|s| {
         if s.dead_letter_listener.as_ref() == Some(target) {

@@ -52,6 +52,10 @@ name = "test_actor_auto_receive_mbt_test"
 path = "tests/test_actor_auto_receive_mbt_test.rs"
 
 [[test]]
+name = "test_actor_ref_non_actor_supervisor_mbt_test"
+path = "tests/test_actor_ref_non_actor_supervisor_mbt_test.rs"
+
+[[test]]
 name = "test_probe_poison_pill_mbt_test"
 path = "tests/test_probe_poison_pill_mbt_test.rs"
 

@@ -1,0 +1,8 @@
+{
+  "issue": 2623,
+  "behavior": "TestActorRef attached to a non-cell supervisor (FunctionRef, panicking FunctionRef, or deadLetters) logs Pekko's unknown-supervisor error, starts anyway, ignores Failed escalation (leaving the child suspended), preserves live parent lookup for descendants, notifies FunctionRef supervisors with Terminated at most once even under watch or panic unwind, cleans up immediately on rejected dispatcher startup, and tears down without stalling or leaking on system termination (Pekko v2.0.0 TestActorRef.scala:49-53, ActorRef.scala:875-883, FaultHandling.scala:263-274, Dispatcher.scala:146-171).",
+  "spec": "crates/actor/testkit/specs/interface/test_actor_ref_non_actor_supervisor_contract.qnt",
+  "module": "test_actor_ref_non_actor_supervisor_contract",
+  "run": "lifecycleUnderFunctionRefTest",
+  "replay": "test-actor-ref-non-actor-supervisor"
+}

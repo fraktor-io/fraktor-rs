@@ -125,7 +125,7 @@ impl<'a, 'k, T: Send + 'static> ActorContextAdapter<'a, 'k, T> {
         assert!(!cause.is::<ScheduleError>(), "{cause}");
       }
     }
-    ask.on_complete(move |outcome| {
+    ask.into_on_complete(move |outcome| {
       on_complete(match outcome {
         | Ok(reply) => Ok(match take_reply(reply) {
           | Ok(boxed) => boxed,

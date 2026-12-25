@@ -53,6 +53,12 @@ pub(super) const SUITES: &[Suite] = &[
     filter: Some("_mbt_test::"),
   },
   Suite {
+    shards: Shards::One(1),
+    step:   "Testkit external MBT",
+    args:   &["-p", "fraktor-testkit", "--test", "test_actor_ref_non_actor_supervisor_mbt_test"],
+    filter: None,
+  },
+  Suite {
     shards: Shards::One(4),
     step:   "Typed actor MBT",
     args:   &["-p", "fraktor-testkit-typed", "--test", "quint_replays"],

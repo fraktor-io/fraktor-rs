@@ -747,7 +747,7 @@ impl SharedTables {
       return Err(IllegalStateException::terminating().into());
     }
     if let Err(error) = self.start_installed_actor(&mailbox, Some(&parent), &self_ref) {
-      self.abort_unstarted_child(&self_ref);
+      self.abort_rejected_router_head(&self_ref, Some(&parent));
       return Err(error);
     }
     Ok(self_ref)
