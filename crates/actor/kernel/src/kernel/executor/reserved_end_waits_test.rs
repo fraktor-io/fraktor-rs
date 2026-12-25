@@ -599,10 +599,9 @@ fn hand_driven_user_boundary_messages_reach_system_dead_letter_subscriber() {
   // Case 5: Continuously filled boundary still ends without waiting forever.
   let mut system =
     ActorSystem::with_setup("UserBoundaryFlood", Arc::new(ChannelBoundary::new()), ActorSystemSetup::empty());
-  let user = system.guardian();
+  let flood_user = system.guardian();
   let flood_stop = Arc::new(AtomicBool::new(false));
   let flood_flag = Arc::clone(&flood_stop);
-  let flood_user = user.clone();
   let flood = thread::spawn(move || {
     while !flood_flag.load(Ordering::Acquire) {
       flood_user.tell("flood", flood_user.no_sender());
@@ -705,9 +704,7 @@ fn calling_thread_sender_panic_leaves_system_open_and_releases_lock() {
   }
   impl Actor for PanicOnce {
     fn receive(&mut self, _: &mut ActorContext<'_>, _: Message) -> Result<(), ActorError> {
-      if self.should_panic.swap(false, Ordering::AcqRel) {
-        panic!("calling-thread sender panic");
-      }
+      assert!(!self.should_panic.swap(false, Ordering::AcqRel), "calling-thread sender panic");
       self.received.fetch_add(1, Ordering::AcqRel);
       Ok(())
     }
