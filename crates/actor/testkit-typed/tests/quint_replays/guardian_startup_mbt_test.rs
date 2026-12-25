@@ -117,6 +117,8 @@ struct Startup {
   handles: Handles,
   system: Option<ActorSystem<i64>>,
   sent: i64,
+  /// Whether the guardian has been asked to stop, so that its next run ends it.
+  asked: bool,
   record: Arc<Mutex<Observed>>,
 }
 
@@ -150,7 +152,7 @@ impl Startup {
     };
     Self::listen(&handles.classic, &record);
     let constructor = Some(constructor);
-    Self { guardian, others, loads, verdicts, constructor, handles, system: None, sent: 0, record }
+    Self { guardian, others, loads, verdicts, constructor, handles, system: None, sent: 0, asked: false, record }
   }
 
   /// The behavior that a user gives the system.
@@ -201,7 +203,10 @@ impl Startup {
         // The system has gone, and all of its work with it.
         return Ok(());
       },
-      | "asks" => drop(self.handles.classic.terminate()),
+      | "asks" => {
+        drop(self.handles.classic.terminate());
+        self.asked = true;
+      },
       | "runs" => {
         if !self.guardian.run_next() {
           return Err(io::Error::other("the guardian has no run").into());
@@ -221,19 +226,22 @@ impl Startup {
     }
   }
 
-  /// Lets the start fail. The constructor then runs whatever is left to do. Returns
-  /// whether the system goes.
+  /// Lets the start fail, and runs whatever is left to do until the constructor has
+  /// returned. Returns whether it has.
+  ///
+  /// A guardian that was asked to stop before gets its runs at once. Otherwise the
+  /// failed start asks it, on the default dispatcher, which has nothing else to do by
+  /// then. A run of the guardian before that would handle a message that the failed
+  /// start owes to the dead letters.
   fn fail(&mut self) -> bool {
+    self.run_the_others();
     self.verdicts.send(false).ok();
     let deadline = Instant::now() + Self::dilated(10_000);
-    let mut saw_others = false;
     loop {
       while self.others.run_next() {
-        saw_others = true;
+        self.asked = true;
       }
-      if saw_others {
-        while self.guardian.run_next() {}
-      }
+      while self.asked && (self.guardian.run_next() || self.others.run_next()) {}
       match self.loads.recv_timeout(Self::dilated(1)) {
         | Err(RecvTimeoutError::Disconnected) => {
           while self.guardian.run_next() || self.others.run_next() {}
