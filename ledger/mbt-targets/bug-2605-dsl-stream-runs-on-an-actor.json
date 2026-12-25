@@ -1,0 +1,18 @@
+{
+  "issue": 2605,
+  "behavior": "A stage of a DSL stream runs on a stream actor and not on the thread that runs the stream",
+  "spec": "crates/stream/kernel/specs/interface/dsl_materialization_contract.qnt",
+  "module": "dsl_materialization_contract",
+  "run": "fusedStreamTest",
+  "replay": "stream-dsl-materialization-contract",
+  "evidence": {
+    "operation": "Build a Source, a Flow and a Sink with the DSL, run them under a stream supervisor, and then ask for all elements",
+    "observation": "The run starts one stream actor, the calling thread runs no stage, and the dispatcher of the actor runs the Flow",
+    "pending": {
+      "quint": "Locally, quint test passes the 10 runs and 50,000 random traces do not violate the invariant. The CI job URL is filled in after the merge (docs/design/qnt-gap-check.md)",
+      "reach": "The CI job URL of the positive replay is filled in after the merge (docs/design/qnt-gap-check.md)",
+      "rust": "The negative control CallerRunsTheStreamMutant (stream-dsl-materialization-contract-mutants) names the step and the field in which the broken version differs. The CI job URL is filled in after the merge (docs/design/qnt-gap-check.md)",
+      "before_fix": "The old DSL returned the value itself from run and had no way to refuse a run, so the replay does not compile against it"
+    }
+  }
+}
