@@ -1,0 +1,9 @@
+{
+  "spec": "crates/actor/bundle/specs/interface/recency_list_contract.qnt",
+  "main": "recency_list",
+  "invariant": "invariant",
+  "max_steps": 4,
+  "timeout_sec": 90,
+  "full_max_steps": 4,
+  "full_timeout_sec": 120
+}

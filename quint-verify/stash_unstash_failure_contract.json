@@ -1,0 +1,9 @@
+{
+  "spec": "crates/actor/typed/specs/interface/stash_unstash_failure_contract.qnt",
+  "main": "stash_unstash_failure",
+  "invariant": "invariant",
+  "max_steps": 8,
+  "timeout_sec": 45,
+  "full_max_steps": 10,
+  "full_timeout_sec": 120
+}

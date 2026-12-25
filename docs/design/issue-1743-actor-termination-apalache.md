@@ -4,8 +4,8 @@ English | [日本語](./issue-1743-actor-termination-apalache.ja.md)
 
 Apalache starts with a live child watched by its parent. The child has either an empty mailbox or one queued user message.
 
-- [actor_termination.json](../../quint-verify/actor_termination.json) selects `actor_termination_check` for a successful `postStop`.
-- [actor_termination_tests.json](../../quint-verify/actor_termination_tests.json) selects `actor_termination_tests_check` for a throwing `postStop`.
+- [actor_termination.json](../../quint-verify/actor_termination_impl.json) selects `actor_termination_check` for a successful `postStop`.
+- [actor_termination_tests.json](../../quint-verify/actor_termination_tests_impl.json) selects `actor_termination_tests_check` for a throwing `postStop`.
 
 Both checks enqueue `Terminate` with `stopMode`. Next, `finishTerminateWith` must close the child, dead-letter queued messages, log any failure and send the parent a system message. In step three, `tellRest` delivers the watcher notification. The checks also verify that a late user message and a second stop go to dead letters. Each step must satisfy the integrated invariant.
 

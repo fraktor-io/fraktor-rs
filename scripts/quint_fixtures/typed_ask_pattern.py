@@ -10,7 +10,7 @@ def project(field: str, value: object) -> object:
 
 
 FIXTURE = Fixture(
-    spec="crates/actor/typed/specs/typed_ask_pattern.qnt",
+    spec="crates/actor/typed/specs/interface/typed_ask_pattern_contract.qnt",
     out="crates/actor/testkit-typed/tests/typed_ask_pattern_traces.json",
     fields=("targetAlive", "askState", "tempAlive", "deadLetters", "sentRequests"),
     project=project,

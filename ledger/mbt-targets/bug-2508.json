@@ -1,7 +1,7 @@
 {
   "issue": 2508,
   "behavior": "One section takes a function reference off the live ones together with those who watch it and those it watches. It lets go of those it watched before it tells anybody, and an actor tells its own end after the end of all of its references, also when somebody else is stopping one of them",
-  "spec": "crates/actor/bundle/specs/function_ref_end.qnt",
+  "spec": "crates/actor/kernel/specs/impl/function_ref_end_impl.qnt",
   "module": "function_ref_end",
   "run": "ownerEndsInsideTheRemovalTest",
   "replay": "function-ref-end"

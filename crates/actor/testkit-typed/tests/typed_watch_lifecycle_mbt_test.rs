@@ -15,7 +15,7 @@
 // This file has been modified from the Apache Pekko original.
 
 //! Replays the runs of
-//! `crates/actor/typed/specs/typed_watch_lifecycle.qnt` on a real
+//! `crates/actor/typed/specs/interface/typed_watch_lifecycle_contract.qnt` on a real
 //! typed watcher and target (#2297). The test kit's system runs on the test
 //! thread, so each step tells its messages and then delivers until the
 //! system is idle. `stopTargetRacing` delivers only until the target has

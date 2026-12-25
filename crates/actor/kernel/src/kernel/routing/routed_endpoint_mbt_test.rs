@@ -48,7 +48,7 @@ use crate::kernel::{
 use crate::kernel::actor::supervision::ActorError;
 use core::result;
 use std::io;
-const SPEC: &str = "../../crates/actor/bundle/specs/router_select_reentry.qnt";
+const SPEC: &str = "../../crates/actor/kernel/specs/impl/router_select_reentry_impl.qnt";
 
 /// What the user code observed, shared by the logic and the routees.
 #[derive(Default)]

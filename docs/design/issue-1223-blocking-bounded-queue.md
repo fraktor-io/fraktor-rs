@@ -96,7 +96,7 @@ One interaction must be checked with 5a (and 5c) in part 2. If a thread holding 
 
 ## 5. Quint and MBT
 
-The spec is the new [`bounded_push_wait.qnt`](../../crates/actor/bundle/specs/bounded_push_wait.qnt). `mailbox_scheduling.qnt` models reservation bits without queue contents or waiting senders, and `bounded_stash.qnt` models stash capacity, so this spec is kept separate.
+The spec is the new [`bounded_push_wait.qnt`](../../crates/actor/kernel/specs/impl/bounded_push_wait_impl.qnt). `mailbox_scheduling.qnt` models reservation bits without queue contents or waiting senders, and `bounded_stash.qnt` models stash capacity, so this spec is kept separate.
 
 | Item | Details |
 |:---|:---|
@@ -113,8 +113,8 @@ Real waiting (using the test host's Condvar signal and clock) is verified with a
 
 | Command | Result |
 |:---|:---|
-| `quint test crates/actor/bundle/specs/bounded_push_wait.qnt` | 6 passed |
-| `quint run --invariant=invariant --max-steps=20 --max-samples=10000 crates/actor/bundle/specs/bounded_push_wait.qnt` | No violations |
-| `quint run --init=initLateEnqueue --invariant=invariant --max-steps=20 --max-samples=10000 crates/actor/bundle/specs/bounded_push_wait.qnt` (same for `--init=initCloseNoWake`) | Both find violations |
+| `quint test crates/actor/kernel/specs/impl/bounded_push_wait_impl.qnt` | 6 passed |
+| `quint run --invariant=invariant --max-steps=20 --max-samples=10000 crates/actor/kernel/specs/impl/bounded_push_wait_impl.qnt` | No violations |
+| `quint run --init=initLateEnqueue --invariant=invariant --max-steps=20 --max-samples=10000 crates/actor/kernel/specs/impl/bounded_push_wait_impl.qnt` (same for `--init=initCloseNoWake`) | Both find violations |
 
 Rust tests are verified in branch CI while local Rust builds are paused, with results recorded in the PR.

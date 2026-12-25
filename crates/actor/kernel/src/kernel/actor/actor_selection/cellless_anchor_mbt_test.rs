@@ -73,7 +73,7 @@ use crate::kernel::actor::supervision::ActorError;
 use core::result;
 use core::time;
 use std::io;
-const SPEC: &str = "../../crates/actor/bundle/specs/selection_cellless_anchor.qnt";
+const SPEC: &str = "../../crates/actor/bundle/specs/interface/selection_cellless_anchor_contract.qnt";
 const SEED: &str = "0x1919";
 const SAMPLES: usize = 60;
 const STEPS: usize = 10;

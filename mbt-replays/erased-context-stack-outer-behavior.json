@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/typed/specs/erased_context_stack.qnt",
+  "spec": "crates/actor/typed/specs/boundary/erased_context_stack_boundary.qnt",
   "source": "crates/actor/testkit-typed/tests/erased_context_stack_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor-typed",

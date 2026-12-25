@@ -1,5 +1,5 @@
 {
-  "spec": "crates/stream/kernel/specs/sink_queue.qnt",
+  "spec": "crates/stream/kernel/specs/interface/sink_queue_contract.qnt",
   "source": "crates/stream/kernel/tests/sink_queue_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-stream-kernel",

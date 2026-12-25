@@ -1,7 +1,7 @@
 {
   "issue": 1790,
   "behavior": "unwatch による監視解除を watchCycles から減算し、unwatch 後に再 watch していない相手へ deliverDWN が Terminated を積む誤動作を noTerminatedWithoutWatch が拒否する（再 watch 後の正当な 1 回配送は許可する）",
-  "spec": "crates/actor/bundle/specs/death_watch.qnt",
+  "spec": "crates/actor/kernel/specs/impl/death_watch_impl.qnt",
   "module": "death_watch",
   "run": "unwatchRewatchWitnessTest",
   "replay": "death-watch",

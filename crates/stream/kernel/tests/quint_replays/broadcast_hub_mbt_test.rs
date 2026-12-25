@@ -32,7 +32,7 @@ use crate::{
   mbt_support_test::{assert_rejects_run_mutants, pick, replay_mbt},
 };
 
-const SPEC: &str = "../bundle/specs/broadcast_hub_internals.qnt";
+const SPEC: &str = "specs/impl/broadcast_hub_internals_impl.qnt";
 
 #[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]

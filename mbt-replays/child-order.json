@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/bundle/specs/child_order.qnt",
+  "spec": "crates/actor/kernel/specs/impl/child_order_impl.qnt",
   "source": "crates/actor/kernel/src/kernel/executor/stage4a/child_order_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor-kernel",

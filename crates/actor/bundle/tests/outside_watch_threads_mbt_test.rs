@@ -409,9 +409,9 @@ fn failure(step: &str, missing: &str) -> io::Error {
   io::Error::other(format!("{step} has no {missing}"))
 }
 
-const SPEC: &str = "specs/death_watch_delivery.qnt";
+const SPEC: &str = "../kernel/specs/impl/death_watch_delivery_impl.qnt";
 /// The model that `SPEC` imports. The mutants break it.
-const MODEL: &str = "specs/death_watch.qnt";
+const MODEL: &str = "../kernel/specs/impl/death_watch_impl.qnt";
 
 fn replay(test_name: &str, spec: &str) -> Log {
   let log = Rc::<RefCell<Log>>::default();

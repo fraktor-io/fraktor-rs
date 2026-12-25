@@ -1,5 +1,5 @@
 {
-  "spec": "crates/stream/testkit/specs/graph_terminal_source.qnt",
+  "spec": "crates/stream/testkit/specs/interface/graph_terminal_source_contract.qnt",
   "out": "crates/stream/testkit/tests/graph_terminal_source_traces.json",
   "fields": ["eagerEmpty", "eagerError", "lazyEmpty", "lazyError"],
   "projection": {"bigint": "integer"},

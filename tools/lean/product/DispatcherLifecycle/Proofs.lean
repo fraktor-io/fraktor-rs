@@ -1,7 +1,7 @@
 /-
 Proofs about `DispatcherLifecycle`
 (`crates/actor/kernel-domain/src/dispatch/dispatcher_lifecycle.rs`, #1513), against the
-Spec translated from `crates/actor/bundle/specs/dispatcher_lifecycle.qnt`:
+Spec translated from `crates/actor/kernel/specs/impl/dispatcher_lifecycle_impl.qnt`:
 
 | `dispatcher_lifecycle.qnt` | theorem |
 |---|---|

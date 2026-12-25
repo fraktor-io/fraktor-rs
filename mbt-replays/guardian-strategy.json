@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/bundle/specs/guardian_strategy.qnt",
+  "spec": "crates/actor/bundle/specs/interface/guardian_strategy_contract.qnt",
   "source": "crates/actor/kernel/src/kernel/actor/supervision/guardian_strategy_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor-kernel",

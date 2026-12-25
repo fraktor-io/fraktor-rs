@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Real-runtime 1:1 MBT replay for `crates/stream/kernel/specs/materialized_future_wake.qnt`.
+//! Real-runtime 1:1 MBT replay for `crates/stream/kernel/specs/interface/materialized_future_wake_contract.qnt`.
 //!
 //! Every trace runs three times, once per materialized handle: `SinkValue` from `HeadSink`,
 //! `SinkCompletion` from `ForeachSink` and `IoResultFuture` from `OutputStreamSinkStage`, each on

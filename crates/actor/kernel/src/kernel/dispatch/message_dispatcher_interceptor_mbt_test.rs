@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! #1750: replays `crates/actor/bundle/specs/dispatcher_interceptor.qnt`
+//! #1750: replays `crates/actor/kernel/specs/impl/dispatcher_interceptor_impl.qnt`
 //! traces (written by scripts/quint_run_fixtures.py) on a system whose
 //! dispatchers hold every task until the replay runs them. Each action of a
 //! run is done on one actor of an intercepted dispatcher, including the

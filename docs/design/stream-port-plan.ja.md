@@ -303,7 +303,7 @@ Rust の形：switch は `Arc` の共有の状態（スレッドの境目）。`
 
 原典：`MergeHub`（`scaladsl/Hub.scala:189`）、`BroadcastHub`（`:540`）、`PartitionHub`（`:1003`）は、原子的な参照の上の状態と、生産者・消費者ごとの非同期の callback で動く。
 
-Rust の形：`BroadcastHub` は Pekko と同じく、非同期の callback をやり取りする 2 種類の stage で作る。車輪（wheel）と先頭の位置はハブの stage だけが持ち、共有するのは登録の一覧とハブの終わり方、消費者が読む環状バッファだけである（`crates/stream/bundle/specs/broadcast_hub_internals.qnt`）。`MergeHub` も同じく 2 種類の stage で作る。登録と要素は 1 つのキューを通り、共有するのはそのキューとハブの終わり方だけである（`crates/stream/bundle/specs/merge_hub_internals.qnt`）。`PartitionHub` は `BroadcastHub` と同じ形で、消費者ごとに 1 つのキューから読む点だけが違う。共有するのは登録の一覧とハブの終わり方、そのキューである（`crates/stream/kernel/specs/impl/partition_hub_impl.qnt`）。
+Rust の形：`BroadcastHub` は Pekko と同じく、非同期の callback をやり取りする 2 種類の stage で作る。車輪（wheel）と先頭の位置はハブの stage だけが持ち、共有するのは登録の一覧とハブの終わり方、消費者が読む環状バッファだけである（`crates/stream/kernel/specs/impl/broadcast_hub_internals_impl.qnt`）。`MergeHub` も同じく 2 種類の stage で作る。登録と要素は 1 つのキューを通り、共有するのはそのキューとハブの終わり方だけである（`crates/stream/kernel/specs/impl/merge_hub_internals_impl.qnt`）。`PartitionHub` は `BroadcastHub` と同じ形で、消費者ごとに 1 つのキューから読む点だけが違う。共有するのは登録の一覧とハブの終わり方、そのキューである（`crates/stream/kernel/specs/impl/partition_hub_impl.qnt`）。
 
 ### 2.14 SubFlow
 

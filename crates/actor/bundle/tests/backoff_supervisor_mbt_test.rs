@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Replays the runs of `crates/actor/bundle/specs/backoff_supervisor.qnt`
+//! Replays the runs of `crates/actor/bundle/specs/interface/backoff_supervisor_contract.qnt`
 //! step by step against the real `BackoffSupervisor` (`on_stop` and
 //! `on_failure`). The fixtures are written by
 //! `scripts/quint_run_fixtures.py backoff_supervisor`.

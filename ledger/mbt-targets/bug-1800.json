@@ -1,7 +1,7 @@
 {
   "issue": 1800,
   "behavior": "listener_lifecycle（#457 の Unlimited 停止済み Info 購読者循環と、#240/#496 の古い停止封筒による後継リスナー停止）の遷移と安全性不変条件を dead_letter_listener::step と invariant に組み込み、両変異を invariant 違反で退ける",
-  "spec": "crates/actor/bundle/specs/dead_letter_listener.qnt",
+  "spec": "crates/actor/bundle/specs/interface/dead_letter_listener_contract.qnt",
   "module": "dead_letter_listener",
   "run": "bugUnlimitedStoppedSubscriberCycleTest",
   "replay": "dead-letter-listener",

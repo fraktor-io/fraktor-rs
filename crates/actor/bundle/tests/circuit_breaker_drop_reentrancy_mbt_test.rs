@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Replays `crates/actor/bundle/specs/circuit_breaker_drop_reentrancy.qnt`
+//! Replays `crates/actor/bundle/specs/interface/circuit_breaker_drop_reentrancy_contract.qnt`
 //! (#908) against the public `CircuitBreaker` and `WeakCircuitBreaker`.
 //!
 //! Verifies Rust-specific ownership and `Drop` reentrancy transitions:

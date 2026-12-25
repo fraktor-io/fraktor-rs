@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/adaptor-embassy/specs/embassy_host_signal.qnt",
+  "spec": "crates/actor/adaptor-embassy/specs/boundary/embassy_host_signal_boundary.qnt",
   "source": "crates/actor/adaptor-embassy/tests/embassy_host_signal_mbt.rs",
   "layer": "io-adaptor",
   "target_crate": "fraktor-actor-adaptor-embassy",

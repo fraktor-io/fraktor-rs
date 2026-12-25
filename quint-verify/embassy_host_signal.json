@@ -1,9 +1,0 @@
-{
-  "spec": "crates/actor/adaptor-embassy/specs/embassy_host_signal.qnt",
-  "main": "embassy_host_signal",
-  "invariant": "invariant",
-  "max_steps": 6,
-  "timeout_sec": 45,
-  "full_max_steps": 7,
-  "full_timeout_sec": 90
-}

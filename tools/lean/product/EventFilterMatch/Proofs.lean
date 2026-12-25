@@ -1,6 +1,6 @@
 /-
 Proofs that the matching rule of `EventFilter` satisfies the invariants of
-`crates/actor/testkit/specs/event_filter_match.qnt` (#1408):
+`crates/actor/testkit/specs/interface/event_filter_match_contract.qnt` (#1408):
 
 | `event_filter_match.qnt`                | theorem                                        |
 |-----------------------------------------|------------------------------------------------|

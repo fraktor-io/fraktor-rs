@@ -3,9 +3,9 @@ domain: lazy_future_unfold
 domain_code: SLF
 quint:
   specs:
-  - spec: crates/stream/kernel/specs/lazy_future_unfold.qnt
+  - spec: crates/stream/kernel/specs/interface/lazy_future_unfold_contract.qnt
     model_internal: [init, step, idle]
-  - spec: crates/stream/kernel/specs/stream_future_source.qnt
+  - spec: crates/stream/kernel/specs/interface/stream_future_source_contract.qnt
     model_internal: [init, step, idle]
 pekko:
   ref: v2.0.0
@@ -25,22 +25,22 @@ ledger:
 scenarios:
   SCN-SLF-001:
     quint_runs:
-    - lazy_future_unfold::lazyTriggerAndResourceLifecycleTest
+    - lazy_future_unfold_contract::lazyTriggerAndResourceLifecycleTest
     quint_invariants:
-    - lazy_future_unfold::factoryNeverCalledBeforeTrigger
-    - lazy_future_unfold::closeAtMostOncePerGeneration
-    - lazy_future_unfold::noCloseWhileAsyncReadPending
-    - lazy_future_unfold::noCloseWithoutCreate
+    - lazy_future_unfold_contract::factoryNeverCalledBeforeTrigger
+    - lazy_future_unfold_contract::closeAtMostOncePerGeneration
+    - lazy_future_unfold_contract::noCloseWhileAsyncReadPending
+    - lazy_future_unfold_contract::noCloseWithoutCreate
     quint_actions:
-    - lazy_future_unfold::triggerLazyCreate
-    - lazy_future_unfold::eagerFutureSinkResolve
-    - lazy_future_unfold::resourceCreate
-    - lazy_future_unfold::resourceStartAsyncRead
-    - lazy_future_unfold::resourceFinishAsyncRead
-    - lazy_future_unfold::resourceClose
-    - lazy_future_unfold::resourceRestartClose
-    - lazy_future_unfold::aggregateFlushBoundary
-    - lazy_future_unfold::completeLazyStage
+    - lazy_future_unfold_contract::triggerLazyCreate
+    - lazy_future_unfold_contract::eagerFutureSinkResolve
+    - lazy_future_unfold_contract::resourceCreate
+    - lazy_future_unfold_contract::resourceStartAsyncRead
+    - lazy_future_unfold_contract::resourceFinishAsyncRead
+    - lazy_future_unfold_contract::resourceClose
+    - lazy_future_unfold_contract::resourceRestartClose
+    - lazy_future_unfold_contract::aggregateFlushBoundary
+    - lazy_future_unfold_contract::completeLazyStage
     mbt_replays: [mbt-replays/stream-lazy-future-unfold.json]
     rust_tests:
     - crates/stream/kernel/src/kernel/operators/lazy_future_unfold/lazy_future_unfold_mbt_test.rs::replays_lazy_future_unfold
@@ -51,12 +51,12 @@ scenarios:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/AggregateWithBoundary.scala:30-182
   SCN-SLF-002:
     quint_runs:
-    - lazy_future_unfold::lazyCancelBeforeTriggerTest
+    - lazy_future_unfold_contract::lazyCancelBeforeTriggerTest
     quint_invariants:
-    - lazy_future_unfold::factoryNeverCalledBeforeTrigger
-    - lazy_future_unfold::neverMatHasZeroFactoryCalls
+    - lazy_future_unfold_contract::factoryNeverCalledBeforeTrigger
+    - lazy_future_unfold_contract::neverMatHasZeroFactoryCalls
     quint_actions:
-    - lazy_future_unfold::cancelBeforeLazyTrigger
+    - lazy_future_unfold_contract::cancelBeforeLazyTrigger
     mbt_replays: [mbt-replays/stream-lazy-future-unfold.json]
     rust_tests:
     - crates/stream/kernel/src/kernel/operators/lazy_future_unfold/lazy_future_unfold_mbt_test.rs::replays_lazy_future_unfold
@@ -64,13 +64,13 @@ scenarios:
     - stream/src/main/scala/org/apache/pekko/stream/impl/LazySource.scala:48-52
   SCN-SLF-003:
     quint_runs:
-    - stream_future_source::demandFirstTest
-    - stream_future_source::valueFirstTest
-    quint_invariants: [stream_future_source::invariant]
+    - stream_future_source_contract::demandFirstTest
+    - stream_future_source_contract::valueFirstTest
+    quint_invariants: [stream_future_source_contract::invariant]
     quint_actions:
-    - stream_future_source::resolve
-    - stream_future_source::dispatch
-    - stream_future_source::request
+    - stream_future_source_contract::resolve
+    - stream_future_source_contract::dispatch
+    - stream_future_source_contract::request
     mbt_replays: [mbt-replays/stream-future-source.json]
     rust_tests:
     - crates/stream/testkit/tests/stream_future_source_mbt_test.rs::replays_future_source
@@ -78,12 +78,12 @@ scenarios:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphStages.scala:406-433
   SCN-SLF-004:
     quint_runs:
-    - stream_future_source::failureTest
-    - stream_future_source::emptyTest
-    quint_invariants: [stream_future_source::invariant]
+    - stream_future_source_contract::failureTest
+    - stream_future_source_contract::emptyTest
+    quint_invariants: [stream_future_source_contract::invariant]
     quint_actions:
-    - stream_future_source::resolve
-    - stream_future_source::dispatch
+    - stream_future_source_contract::resolve
+    - stream_future_source_contract::dispatch
     mbt_replays: [mbt-replays/stream-future-source.json]
     rust_tests:
     - crates/stream/testkit/tests/stream_future_source_mbt_test.rs::replays_future_source
@@ -91,62 +91,62 @@ scenarios:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphStages.scala:406-433
   SCN-SLF-005:
     quint_runs:
-    - stream_future_source::lateTest
-    - stream_future_source::queuedTest
-    - stream_future_source::bufferedTest
-    quint_invariants: [stream_future_source::invariant]
+    - stream_future_source_contract::lateTest
+    - stream_future_source_contract::queuedTest
+    - stream_future_source_contract::bufferedTest
+    quint_invariants: [stream_future_source_contract::invariant]
     quint_actions:
-    - stream_future_source::resolve
-    - stream_future_source::cancel
-    - stream_future_source::request
-    - stream_future_source::dispatch
+    - stream_future_source_contract::resolve
+    - stream_future_source_contract::cancel
+    - stream_future_source_contract::request
+    - stream_future_source_contract::dispatch
     mbt_replays: [mbt-replays/stream-future-source.json]
     rust_tests:
     - crates/stream/testkit/tests/stream_future_source_mbt_test.rs::replays_future_source
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphStages.scala:406-433
 negative_control_runs:
-  stream_future_source::bugEarlyValueTest:
+  stream_future_source_contract::bugEarlyValueTest:
     ears_ids: [EARS-SLF-006]
-    breaks: [stream_future_source::invariant]
+    breaks: [stream_future_source_contract::invariant]
     mbt_replays: [mbt-replays/stream-future-source-mutant.json]
-  stream_future_source::bugSilentFailureTest:
+  stream_future_source_contract::bugSilentFailureTest:
     ears_ids: [EARS-SLF-007]
-    breaks: [stream_future_source::invariant]
+    breaks: [stream_future_source_contract::invariant]
     mbt_replays: [mbt-replays/stream-future-source-mutant.json]
-  stream_future_source::bugAfterCancelTest:
+  stream_future_source_contract::bugAfterCancelTest:
     ears_ids: [EARS-SLF-008]
-    breaks: [stream_future_source::invariant]
+    breaks: [stream_future_source_contract::invariant]
     mbt_replays: [mbt-replays/stream-future-source-mutant.json]
-  lazy_future_unfold::bugEagerCreateInLazySourceTest:
+  lazy_future_unfold_contract::bugEagerCreateInLazySourceTest:
     ears_ids:
     - EARS-SLF-001
     breaks:
-    - lazy_future_unfold::factoryNeverCalledBeforeTrigger
+    - lazy_future_unfold_contract::factoryNeverCalledBeforeTrigger
     mbt_replays: [mbt-replays/stream-lazy-future-unfold-mutants.json]
-  lazy_future_unfold::bugFactoryCalledAfterNeverMatTest:
+  lazy_future_unfold_contract::bugFactoryCalledAfterNeverMatTest:
     ears_ids:
     - EARS-SLF-002
     breaks:
-    - lazy_future_unfold::neverMatHasZeroFactoryCalls
+    - lazy_future_unfold_contract::neverMatHasZeroFactoryCalls
     mbt_replays: [mbt-replays/stream-lazy-future-unfold-mutants.json]
-  lazy_future_unfold::bugDoubleCloseResourceTest:
+  lazy_future_unfold_contract::bugDoubleCloseResourceTest:
     ears_ids:
     - EARS-SLF-003
     breaks:
-    - lazy_future_unfold::closeAtMostOncePerGeneration
+    - lazy_future_unfold_contract::closeAtMostOncePerGeneration
     mbt_replays: [mbt-replays/stream-lazy-future-unfold-mutants.json]
-  lazy_future_unfold::bugCloseDuringPendingReadTest:
+  lazy_future_unfold_contract::bugCloseDuringPendingReadTest:
     ears_ids:
     - EARS-SLF-004
     breaks:
-    - lazy_future_unfold::noCloseWhileAsyncReadPending
+    - lazy_future_unfold_contract::noCloseWhileAsyncReadPending
     mbt_replays: [mbt-replays/stream-lazy-future-unfold-mutants.json]
-  lazy_future_unfold::bugCloseWithoutCreateTest:
+  lazy_future_unfold_contract::bugCloseWithoutCreateTest:
     ears_ids:
     - EARS-SLF-005
     breaks:
-    - lazy_future_unfold::noCloseWithoutCreate
+    - lazy_future_unfold_contract::noCloseWithoutCreate
     mbt_replays: [mbt-replays/stream-lazy-future-unfold-mutants.json]
 source_cases:
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFromFutureSpec.scala

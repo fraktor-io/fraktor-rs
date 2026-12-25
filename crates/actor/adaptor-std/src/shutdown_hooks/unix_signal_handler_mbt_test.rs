@@ -15,7 +15,7 @@
 // This file has been modified from the Apache Pekko original.
 
 //! Replays the named runs of
-//! `crates/actor/adaptor-std/specs/std_shutdown_hooks.qnt` from
+//! `crates/actor/adaptor-std/specs/boundary/std_shutdown_hooks_boundary.qnt` from
 //! `std_shutdown_hooks_traces.json` through the real Unix `SIGTERM` path (#143).
 //!
 //! Each run executes in a child test process, because the process-wide

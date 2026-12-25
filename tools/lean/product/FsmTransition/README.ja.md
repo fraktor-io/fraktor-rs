@@ -2,7 +2,7 @@
 
 [English](README.md) | 日本語
 
-`crates/actor/kernel-domain/src/fsm/` の純粋判定（`FsmTerminationDecision::decide`・`FsmTransitionDecision::decide`・`FsmMachineState::terminate`・`FsmMachineState::make_transition`）が、Quint 模型 `crates/actor/bundle/specs/fsm_termination.qnt`（不変条件 5 件・遷移 6 件）と `crates/actor/bundle/specs/fsm_transition.qnt`（分類 P の不変条件 4 件・遷移 4 件）を満たすことを Lean 4 で証明する。
+`crates/actor/kernel-domain/src/fsm/` の純粋判定（`FsmTerminationDecision::decide`・`FsmTransitionDecision::decide`・`FsmMachineState::terminate`・`FsmMachineState::make_transition`）が、Quint 模型 `crates/actor/bundle/specs/interface/fsm_termination_contract.qnt`（不変条件 5 件・遷移 6 件）と `crates/actor/bundle/specs/interface/fsm_transition_contract.qnt`（分類 P の不変条件 4 件・遷移 4 件）を満たすことを Lean 4 で証明する。
 
 停止リスナへの非同期 `Terminated` 通知競合（分類 M）は Quint と MBT の受け持ちであり、ここでは扱わない。
 

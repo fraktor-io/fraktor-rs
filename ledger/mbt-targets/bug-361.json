@@ -1,7 +1,7 @@
 {
   "issue": 361,
   "behavior": "止めても機械の状態タイマの枠は残る（原典の terminate は timeoutFuture を None にしない）",
-  "spec": "crates/actor/bundle/specs/fsm_timing.qnt",
+  "spec": "crates/actor/bundle/specs/interface/fsm_timing_contract.qnt",
   "module": "fsm_timing",
   "run": "stopKeepsStateTimerSlotTest",
   "replay": "fsm-timing-fix-runs",

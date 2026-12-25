@@ -3,12 +3,12 @@ domain: stream_stage10_file_io
 domain_code: SFI
 quint:
   specs:
-  - spec: crates/stream/kernel/specs/io_file.qnt
+  - spec: crates/stream/kernel/specs/interface/io_file_contract.qnt
     model_internal:
-    - io_file::init
-    - io_file::step
-    - io_file::idle
-  - spec: crates/stream/adaptor-std/specs/std_file_channel_opener.qnt
+    - io_file_contract::init
+    - io_file_contract::step
+    - io_file_contract::idle
+  - spec: crates/stream/adaptor-std/specs/interface/std_file_channel_opener_contract.qnt
     # Each linked run begins at init and follows step under the invariant root.
 pekko:
   ref: v2.0.0
@@ -20,22 +20,22 @@ ledger:
 scenarios:
   SCN-SFI-001:
     quint_runs:
-    - std_file_channel_opener::positionTest
-    - std_file_channel_opener::createTest
-    - io_file::sinkWritesAndSucceedsTest
+    - std_file_channel_opener_contract::positionTest
+    - std_file_channel_opener_contract::createTest
+    - io_file_contract::sinkWritesAndSucceedsTest
     quint_invariants:
-    - std_file_channel_opener::writesCreateFile
-    - io_file::sinkReportsWrittenBytes
-    - io_file::ioResultCompletedOnce
+    - std_file_channel_opener_contract::writesCreateFile
+    - io_file_contract::sinkReportsWrittenBytes
+    - io_file_contract::ioResultCompletedOnce
     quint_actions:
-    - std_file_channel_opener::createNew
-    - std_file_channel_opener::overwrite
-    - std_file_channel_opener::writeAtTwo
-    - std_file_channel_opener::appendAtOne
-    - io_file::sinkOpen
-    - io_file::sinkPush
-    - io_file::sinkWrite
-    - io_file::sinkUpstreamFinish
+    - std_file_channel_opener_contract::createNew
+    - std_file_channel_opener_contract::overwrite
+    - std_file_channel_opener_contract::writeAtTwo
+    - std_file_channel_opener_contract::appendAtOne
+    - io_file_contract::sinkOpen
+    - io_file_contract::sinkPush
+    - io_file_contract::sinkWrite
+    - io_file_contract::sinkUpstreamFinish
     mbt_replays:
     - mbt-replays/stream-std-file-channel-opener.json
     - mbt-replays/stream-io-file.json
@@ -50,26 +50,26 @@ scenarios:
     - stream/src/main/scala/org/apache/pekko/stream/impl/io/FileOutputStage.scala:56-90
   SCN-SFI-002:
     quint_runs:
-    - std_file_channel_opener::exclusiveTest
-    - io_file::sinkUpstreamFailureReportsBytesTest
-    - io_file::sinkOpenFailureTest
-    - io_file::sinkAbruptStopWithPendingWriteTest
+    - std_file_channel_opener_contract::exclusiveTest
+    - io_file_contract::sinkUpstreamFailureReportsBytesTest
+    - io_file_contract::sinkOpenFailureTest
+    - io_file_contract::sinkAbruptStopWithPendingWriteTest
     quint_invariants:
-    - std_file_channel_opener::failureMatchesPath
-    - io_file::sinkReportsWrittenBytes
-    - io_file::stoppedSinkClosedOnce
-    - io_file::sinkSuccessOnlyWithoutPendingWrite
+    - std_file_channel_opener_contract::failureMatchesPath
+    - io_file_contract::sinkReportsWrittenBytes
+    - io_file_contract::stoppedSinkClosedOnce
+    - io_file_contract::sinkSuccessOnlyWithoutPendingWrite
     quint_actions:
-    - std_file_channel_opener::requireExisting
-    - std_file_channel_opener::createNew
-    - std_file_channel_opener::conflictingFlags
-    - io_file::sinkOpen
-    - io_file::sinkOpenFails
-    - io_file::sinkPush
-    - io_file::sinkWrite
-    - io_file::sinkWriteFails
-    - io_file::sinkUpstreamFails
-    - io_file::sinkAbruptStop
+    - std_file_channel_opener_contract::requireExisting
+    - std_file_channel_opener_contract::createNew
+    - std_file_channel_opener_contract::conflictingFlags
+    - io_file_contract::sinkOpen
+    - io_file_contract::sinkOpenFails
+    - io_file_contract::sinkPush
+    - io_file_contract::sinkWrite
+    - io_file_contract::sinkWriteFails
+    - io_file_contract::sinkUpstreamFails
+    - io_file_contract::sinkAbruptStop
     mbt_replays:
     - mbt-replays/stream-std-file-channel-opener.json
     - mbt-replays/stream-io-file.json
@@ -83,24 +83,24 @@ scenarios:
     - stream/src/main/scala/org/apache/pekko/stream/impl/io/FileOutputStage.scala:56-110
   SCN-SFI-003:
     quint_runs:
-    - std_file_channel_opener::positionTest
-    - std_file_channel_opener::createTest
-    - io_file::sourceReadsWholeFileTest
-    - io_file::sourcePullAtEofTest
+    - std_file_channel_opener_contract::positionTest
+    - std_file_channel_opener_contract::createTest
+    - io_file_contract::sourceReadsWholeFileTest
+    - io_file_contract::sourcePullAtEofTest
     quint_invariants:
-    - std_file_channel_opener::readMatchesFile
-    - io_file::sourceCompletesAfterAllChunks
-    - io_file::readAheadBounded
-    - io_file::ioResultCompletedOnce
+    - std_file_channel_opener_contract::readMatchesFile
+    - io_file_contract::sourceCompletesAfterAllChunks
+    - io_file_contract::readAheadBounded
+    - io_file_contract::ioResultCompletedOnce
     quint_actions:
-    - std_file_channel_opener::readFile
-    - io_file::srcOpen
-    - io_file::srcReadAhead
-    - io_file::srcReadEof
-    - io_file::srcBeginEmit
-    - io_file::srcReentrantPull
-    - io_file::srcFinishEmit
-    - io_file::srcPullAtEof
+    - std_file_channel_opener_contract::readFile
+    - io_file_contract::srcOpen
+    - io_file_contract::srcReadAhead
+    - io_file_contract::srcReadEof
+    - io_file_contract::srcBeginEmit
+    - io_file_contract::srcReentrantPull
+    - io_file_contract::srcFinishEmit
+    - io_file_contract::srcPullAtEof
     mbt_replays:
     - mbt-replays/stream-std-file-channel-opener.json
     - mbt-replays/stream-io-file.json
@@ -115,25 +115,25 @@ scenarios:
     - stream/src/main/scala/org/apache/pekko/stream/impl/io/IOSources.scala:92-133
   SCN-SFI-004:
     quint_runs:
-    - std_file_channel_opener::readFailuresTest
-    - io_file::sourceCancelSucceedsAtPositionTest
-    - io_file::sourceFailuresTest
-    - io_file::sourceReadAndCancelFailuresTest
-    - io_file::sourceCancelWithFailureTest
+    - std_file_channel_opener_contract::readFailuresTest
+    - io_file_contract::sourceCancelSucceedsAtPositionTest
+    - io_file_contract::sourceFailuresTest
+    - io_file_contract::sourceReadAndCancelFailuresTest
+    - io_file_contract::sourceCancelWithFailureTest
     quint_invariants:
-    - std_file_channel_opener::failureMatchesPath
-    - io_file::stoppedSourceClosedOnce
-    - io_file::ioResultCompletedOnce
+    - std_file_channel_opener_contract::failureMatchesPath
+    - io_file_contract::stoppedSourceClosedOnce
+    - io_file_contract::ioResultCompletedOnce
     quint_actions:
-    - std_file_channel_opener::readFile
-    - std_file_channel_opener::readDirectory
-    - io_file::srcOpen
-    - io_file::srcOpenFails
-    - io_file::srcReadAhead
-    - io_file::srcBeginEmit
-    - io_file::srcCancel
-    - io_file::srcCancelWithFailure
-    - io_file::srcReadFails
+    - std_file_channel_opener_contract::readFile
+    - std_file_channel_opener_contract::readDirectory
+    - io_file_contract::srcOpen
+    - io_file_contract::srcOpenFails
+    - io_file_contract::srcReadAhead
+    - io_file_contract::srcBeginEmit
+    - io_file_contract::srcCancel
+    - io_file_contract::srcCancelWithFailure
+    - io_file_contract::srcReadFails
     mbt_replays:
     - mbt-replays/stream-std-file-channel-opener.json
     - mbt-replays/stream-io-file.json
@@ -147,60 +147,60 @@ scenarios:
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/io/IOSources.scala:75-149
 negative_control_runs:
-  io_file::bugCompleteIoResultTwiceTest:
+  io_file_contract::bugCompleteIoResultTwiceTest:
     ears_ids:
     - EARS-SFI-005
     breaks:
-    - io_file::ioResultCompletedOnce
+    - io_file_contract::ioResultCompletedOnce
     mbt_excluded_reason: 壊れたモード。quint test の負の run が不変条件の破綻を示す。Rust 側は crates/stream/kernel/tests/io_file_mbt_test.rs
       が Quint の run のトレース（io_file_traces.json、scripts/quint_fixtures/stream_io_file.py）を実物の段へ再生し、io_file_rejects_negative_controls
       が変異仕様のトレース（io_file_sink_finish_fails_traces.json・io_file_source_never_completes_traces.json）を退ける（#1900 段 10B-1）
-  io_file::bugReportStaleBytesTest:
+  io_file_contract::bugReportStaleBytesTest:
     ears_ids:
     - EARS-SFI-001
     - EARS-SFI-002
     breaks:
-    - io_file::sinkReportsWrittenBytes
+    - io_file_contract::sinkReportsWrittenBytes
     mbt_excluded_reason: 壊れたモード。quint test の負の run が不変条件の破綻を示す。Rust 側は crates/stream/kernel/tests/io_file_mbt_test.rs
       が Quint の run のトレース（io_file_traces.json、scripts/quint_fixtures/stream_io_file.py）を実物の段へ再生し、io_file_rejects_negative_controls
       が変異仕様のトレース（io_file_sink_finish_fails_traces.json・io_file_source_never_completes_traces.json）を退ける（#1900 段 10B-1）
-  io_file::bugSucceedWithUnwrittenElementTest:
+  io_file_contract::bugSucceedWithUnwrittenElementTest:
     ears_ids:
     - EARS-SFI-003
     breaks:
-    - io_file::sinkSuccessOnlyWithoutPendingWrite
+    - io_file_contract::sinkSuccessOnlyWithoutPendingWrite
     mbt_excluded_reason: 壊れたモード。quint test の負の run が不変条件の破綻を示す。Rust 側は crates/stream/kernel/tests/io_file_mbt_test.rs
       が Quint の run のトレース（io_file_traces.json、scripts/quint_fixtures/stream_io_file.py）を実物の段へ再生し、io_file_rejects_negative_controls
       が変異仕様のトレース（io_file_sink_finish_fails_traces.json・io_file_source_never_completes_traces.json）を退ける（#1900 段 10B-1）
-  io_file::bugAbruptStopLeaksChannelTest:
+  io_file_contract::bugAbruptStopLeaksChannelTest:
     ears_ids:
     - EARS-SFI-003
     breaks:
-    - io_file::stoppedSinkClosedOnce
+    - io_file_contract::stoppedSinkClosedOnce
     mbt_excluded_reason: 壊れたモード。quint test の負の run が不変条件の破綻を示す。Rust 側は crates/stream/kernel/tests/io_file_mbt_test.rs
       が Quint の run のトレース（io_file_traces.json、scripts/quint_fixtures/stream_io_file.py）を実物の段へ再生し、io_file_rejects_negative_controls
       が変異仕様のトレース（io_file_sink_finish_fails_traces.json・io_file_source_never_completes_traces.json）を退ける（#1900 段 10B-1）
-  io_file::bugSourceCancelLeaksChannelTest:
+  io_file_contract::bugSourceCancelLeaksChannelTest:
     ears_ids:
     - EARS-SFI-006
     breaks:
-    - io_file::stoppedSourceClosedOnce
+    - io_file_contract::stoppedSourceClosedOnce
     mbt_excluded_reason: 壊れたモード。quint test の負の run が不変条件の破綻を示す。Rust 側は crates/stream/kernel/tests/io_file_mbt_test.rs
       が Quint の run のトレース（io_file_traces.json、scripts/quint_fixtures/stream_io_file.py）を実物の段へ再生し、io_file_rejects_negative_controls
       が変異仕様のトレース（io_file_sink_finish_fails_traces.json・io_file_source_never_completes_traces.json）を退ける（#1900 段 10B-1）
-  io_file::bugCompleteBeforeChunksDeliveredTest:
+  io_file_contract::bugCompleteBeforeChunksDeliveredTest:
     ears_ids:
     - EARS-SFI-005
     breaks:
-    - io_file::sourceCompletesAfterAllChunks
+    - io_file_contract::sourceCompletesAfterAllChunks
     mbt_excluded_reason: 壊れたモード。quint test の負の run が不変条件の破綻を示す。Rust 側は crates/stream/kernel/tests/io_file_mbt_test.rs
       が Quint の run のトレース（io_file_traces.json、scripts/quint_fixtures/stream_io_file.py）を実物の段へ再生し、io_file_rejects_negative_controls
       が変異仕様のトレース（io_file_sink_finish_fails_traces.json・io_file_source_never_completes_traces.json）を退ける（#1900 段 10B-1）
-  io_file::bugReadAheadOnReentrantPullTest:
+  io_file_contract::bugReadAheadOnReentrantPullTest:
     ears_ids:
     - EARS-SFI-004
     breaks:
-    - io_file::readAheadBounded
+    - io_file_contract::readAheadBounded
     mbt_excluded_reason: 壊れたモード。quint test の負の run が不変条件の破綻を示す。Rust 側は crates/stream/kernel/tests/io_file_mbt_test.rs
       が Quint の run のトレース（io_file_traces.json、scripts/quint_fixtures/stream_io_file.py）を実物の段へ再生し、io_file_rejects_negative_controls
       が変異仕様のトレース（io_file_sink_finish_fails_traces.json・io_file_source_never_completes_traces.json）を退ける（#1900 段 10B-1）

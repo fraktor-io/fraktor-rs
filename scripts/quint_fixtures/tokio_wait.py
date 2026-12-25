@@ -23,7 +23,7 @@ def observed_state(_field: str, state: dict) -> dict:
 
 
 FIXTURE = Fixture(
-    spec="crates/actor/adaptor-tokio/specs/tokio_wait.qnt",
+    spec="crates/actor/adaptor-tokio/specs/impl/tokio_wait_impl.qnt",
     out="crates/actor/adaptor-tokio/tests/tokio_wait_traces.json",
     runs=(
         "readyBeforeDeadlineReturnsSomeTest",

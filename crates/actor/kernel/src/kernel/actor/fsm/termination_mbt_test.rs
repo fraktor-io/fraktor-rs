@@ -52,7 +52,7 @@ use crate::kernel::tests::ChannelBoundary;
 use crate::kernel::tests::{assert_rejects_mutants, run_mbt, TraceMutant};
 
 use std::io;
-const SPEC: &str = "../../crates/actor/bundle/specs/fsm_termination.qnt";
+const SPEC: &str = "../../crates/actor/bundle/specs/interface/fsm_termination_contract.qnt";
 const TEST_NAME: &str = "fsm_termination_matches_quint_spec";
 const SEED: &str = "0x302";
 const MAX_SAMPLES: usize = 200;

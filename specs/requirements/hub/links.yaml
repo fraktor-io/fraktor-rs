@@ -3,11 +3,11 @@ domain: hub
 domain_code: SHB
 quint:
   specs:
-  - spec: crates/stream/bundle/specs/broadcast_hub_internals.qnt
+  - spec: crates/stream/kernel/specs/impl/broadcast_hub_internals_impl.qnt
     invariant_root: invariant
     step_action: step
     model_internal: [init, step]
-  - spec: crates/stream/bundle/specs/merge_hub_internals.qnt
+  - spec: crates/stream/kernel/specs/impl/merge_hub_internals_impl.qnt
     invariant_root: invariant
     step_action: step
     model_internal: [init, step]
@@ -24,18 +24,18 @@ ledger:
 scenarios:
   SCN-SHB-001:
     quint_runs:
-    - merge_hub_internals::elementsArriveInTheirOrderTest
-    - merge_hub_internals::producersComeAndGoTest
+    - merge_hub_internals_impl::elementsArriveInTheirOrderTest
+    - merge_hub_internals_impl::producersComeAndGoTest
     quint_invariants:
-    - merge_hub_internals::keepsTheContract
-    - merge_hub_internals::keepsNoLeaver
+    - merge_hub_internals_impl::keepsTheContract
+    - merge_hub_internals_impl::keepsNoLeaver
     quint_actions:
-    - merge_hub_internals::hubStarts
-    - merge_hub_internals::producerJoins
-    - merge_hub_internals::producerGives
-    - merge_hub_internals::consumerAsks
-    - merge_hub_internals::producerHandles
-    - merge_hub_internals::producerEnds
+    - merge_hub_internals_impl::hubStarts
+    - merge_hub_internals_impl::producerJoins
+    - merge_hub_internals_impl::producerGives
+    - merge_hub_internals_impl::consumerAsks
+    - merge_hub_internals_impl::producerHandles
+    - merge_hub_internals_impl::producerEnds
     mbt_replays: [mbt-replays/stream-merge-hub.json]
     rust_tests:
     - crates/stream/kernel/tests/quint_replays/merge_hub_mbt_test.rs::merge_hub_replays_the_runs
@@ -46,21 +46,21 @@ scenarios:
     - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:377-430
   SCN-SHB-002:
     quint_runs:
-    - merge_hub_internals::aFullHubRefusesNewcomersTest
-    - merge_hub_internals::aDrainWaitsForItsProducersTest
-    - merge_hub_internals::aDrainReadsWhatWaitsTest
+    - merge_hub_internals_impl::aFullHubRefusesNewcomersTest
+    - merge_hub_internals_impl::aDrainWaitsForItsProducersTest
+    - merge_hub_internals_impl::aDrainReadsWhatWaitsTest
     quint_invariants:
-    - merge_hub_internals::keepsTheContract
-    - merge_hub_internals::keepsNoLeaver
+    - merge_hub_internals_impl::keepsTheContract
+    - merge_hub_internals_impl::keepsNoLeaver
     quint_actions:
-    - merge_hub_internals::hubStarts
-    - merge_hub_internals::producerJoins
-    - merge_hub_internals::producerGives
-    - merge_hub_internals::consumerAsks
-    - merge_hub_internals::producerHandles
-    - merge_hub_internals::producerEnds
-    - merge_hub_internals::drainIsCalled
-    - merge_hub_internals::hubHandles
+    - merge_hub_internals_impl::hubStarts
+    - merge_hub_internals_impl::producerJoins
+    - merge_hub_internals_impl::producerGives
+    - merge_hub_internals_impl::consumerAsks
+    - merge_hub_internals_impl::producerHandles
+    - merge_hub_internals_impl::producerEnds
+    - merge_hub_internals_impl::drainIsCalled
+    - merge_hub_internals_impl::hubHandles
     mbt_replays: [mbt-replays/stream-merge-hub.json]
     rust_tests:
     - crates/stream/kernel/tests/quint_replays/merge_hub_mbt_test.rs::merge_hub_replays_the_runs
@@ -73,16 +73,16 @@ scenarios:
     - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:384-398
   SCN-SHB-003:
     quint_runs:
-    - merge_hub_internals::everybodyIsReleasedTest
+    - merge_hub_internals_impl::everybodyIsReleasedTest
     quint_invariants:
-    - merge_hub_internals::keepsTheContract
+    - merge_hub_internals_impl::keepsTheContract
     quint_actions:
-    - merge_hub_internals::hubStarts
-    - merge_hub_internals::producerJoins
-    - merge_hub_internals::producerGives
-    - merge_hub_internals::consumerAsks
-    - merge_hub_internals::producerHandles
-    - merge_hub_internals::consumerLeaves
+    - merge_hub_internals_impl::hubStarts
+    - merge_hub_internals_impl::producerJoins
+    - merge_hub_internals_impl::producerGives
+    - merge_hub_internals_impl::consumerAsks
+    - merge_hub_internals_impl::producerHandles
+    - merge_hub_internals_impl::consumerLeaves
     mbt_replays: [mbt-replays/stream-merge-hub.json]
     rust_tests:
     - crates/stream/kernel/tests/quint_replays/merge_hub_mbt_test.rs::merge_hub_replays_the_runs
@@ -92,16 +92,16 @@ scenarios:
     - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:346-362
   SCN-SHB-011:
     quint_runs:
-    - merge_hub_internals::portionsOfHalfTheBufferTest
+    - merge_hub_internals_impl::portionsOfHalfTheBufferTest
     quint_invariants:
-    - merge_hub_internals::keepsTheContract
-    - merge_hub_internals::demandIsAccounted
+    - merge_hub_internals_impl::keepsTheContract
+    - merge_hub_internals_impl::demandIsAccounted
     quint_actions:
-    - merge_hub_internals::hubStarts
-    - merge_hub_internals::producerJoins
-    - merge_hub_internals::producerGives
-    - merge_hub_internals::consumerAsks
-    - merge_hub_internals::producerHandles
+    - merge_hub_internals_impl::hubStarts
+    - merge_hub_internals_impl::producerJoins
+    - merge_hub_internals_impl::producerGives
+    - merge_hub_internals_impl::consumerAsks
+    - merge_hub_internals_impl::producerHandles
     mbt_replays: [mbt-replays/stream-merge-hub.json]
     rust_tests:
     - crates/stream/kernel/tests/quint_replays/merge_hub_mbt_test.rs::merge_hub_replays_the_runs
@@ -112,19 +112,19 @@ scenarios:
     - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:377-430
   SCN-SHB-004:
     quint_runs:
-    - broadcast_hub_internals::everyConsumerGetsEverythingTest
-    - broadcast_hub_internals::wakeupIsNotLostTest
-    - broadcast_hub_internals::hubHearsOfHalfABufferTest
+    - broadcast_hub_internals_impl::everyConsumerGetsEverythingTest
+    - broadcast_hub_internals_impl::wakeupIsNotLostTest
+    - broadcast_hub_internals_impl::hubHearsOfHalfABufferTest
     quint_invariants:
-    - broadcast_hub_internals::keepsTheContract
-    - broadcast_hub_internals::staysInTheBuffer
+    - broadcast_hub_internals_impl::keepsTheContract
+    - broadcast_hub_internals_impl::staysInTheBuffer
     quint_actions:
-    - broadcast_hub_internals::hubStarts
-    - broadcast_hub_internals::consumerJoins
-    - broadcast_hub_internals::consumerHandles
-    - broadcast_hub_internals::hubHandles
-    - broadcast_hub_internals::producerGives
-    - broadcast_hub_internals::consumerAsks
+    - broadcast_hub_internals_impl::hubStarts
+    - broadcast_hub_internals_impl::consumerJoins
+    - broadcast_hub_internals_impl::consumerHandles
+    - broadcast_hub_internals_impl::hubHandles
+    - broadcast_hub_internals_impl::producerGives
+    - broadcast_hub_internals_impl::consumerAsks
     mbt_replays: [mbt-replays/stream-broadcast-hub.json]
     rust_tests:
     - crates/stream/kernel/tests/quint_replays/broadcast_hub_mbt_test.rs::broadcast_hub_replays_the_runs
@@ -137,21 +137,21 @@ scenarios:
     - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:854-861
   SCN-SHB-005:
     quint_runs:
-    - broadcast_hub_internals::completesWithoutConsumersTest
-    - broadcast_hub_internals::completesAfterTheLastConsumerTest
-    - broadcast_hub_internals::fullHubCompletesLaterTest
-    - broadcast_hub_internals::failureReachesEverybodyTest
+    - broadcast_hub_internals_impl::completesWithoutConsumersTest
+    - broadcast_hub_internals_impl::completesAfterTheLastConsumerTest
+    - broadcast_hub_internals_impl::fullHubCompletesLaterTest
+    - broadcast_hub_internals_impl::failureReachesEverybodyTest
     quint_invariants:
-    - broadcast_hub_internals::keepsTheContract
+    - broadcast_hub_internals_impl::keepsTheContract
     quint_actions:
-    - broadcast_hub_internals::hubStarts
-    - broadcast_hub_internals::consumerJoins
-    - broadcast_hub_internals::consumerHandles
-    - broadcast_hub_internals::hubHandles
-    - broadcast_hub_internals::producerGives
-    - broadcast_hub_internals::consumerAsks
-    - broadcast_hub_internals::producerCompletes
-    - broadcast_hub_internals::producerFails
+    - broadcast_hub_internals_impl::hubStarts
+    - broadcast_hub_internals_impl::consumerJoins
+    - broadcast_hub_internals_impl::consumerHandles
+    - broadcast_hub_internals_impl::hubHandles
+    - broadcast_hub_internals_impl::producerGives
+    - broadcast_hub_internals_impl::consumerAsks
+    - broadcast_hub_internals_impl::producerCompletes
+    - broadcast_hub_internals_impl::producerFails
     mbt_replays: [mbt-replays/stream-broadcast-hub.json]
     rust_tests:
     - crates/stream/kernel/tests/quint_replays/broadcast_hub_mbt_test.rs::broadcast_hub_replays_the_runs
@@ -161,21 +161,21 @@ scenarios:
     - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:917-921
   SCN-SHB-006:
     quint_runs:
-    - broadcast_hub_internals::newcomerStartsWhereTheHubWasToldTest
-    - broadcast_hub_internals::nextConsumerStartsWhereTheLastStoppedTest
-    - broadcast_hub_internals::leavesBeforeItHearsTest
-    - broadcast_hub_internals::staysAfterItLeftTest
+    - broadcast_hub_internals_impl::newcomerStartsWhereTheHubWasToldTest
+    - broadcast_hub_internals_impl::nextConsumerStartsWhereTheLastStoppedTest
+    - broadcast_hub_internals_impl::leavesBeforeItHearsTest
+    - broadcast_hub_internals_impl::staysAfterItLeftTest
     quint_invariants:
-    - broadcast_hub_internals::keepsTheContract
-    - broadcast_hub_internals::keepsNoLeaver
+    - broadcast_hub_internals_impl::keepsTheContract
+    - broadcast_hub_internals_impl::keepsNoLeaver
     quint_actions:
-    - broadcast_hub_internals::hubStarts
-    - broadcast_hub_internals::consumerJoins
-    - broadcast_hub_internals::consumerHandles
-    - broadcast_hub_internals::hubHandles
-    - broadcast_hub_internals::producerGives
-    - broadcast_hub_internals::consumerAsks
-    - broadcast_hub_internals::consumerLeaves
+    - broadcast_hub_internals_impl::hubStarts
+    - broadcast_hub_internals_impl::consumerJoins
+    - broadcast_hub_internals_impl::consumerHandles
+    - broadcast_hub_internals_impl::hubHandles
+    - broadcast_hub_internals_impl::producerGives
+    - broadcast_hub_internals_impl::consumerAsks
+    - broadcast_hub_internals_impl::consumerLeaves
     mbt_replays: [mbt-replays/stream-broadcast-hub.json]
     rust_tests:
     - crates/stream/kernel/tests/quint_replays/broadcast_hub_mbt_test.rs::broadcast_hub_replays_the_runs
@@ -311,24 +311,24 @@ scenarios:
     - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:1403-1420
   SCN-SHB-015:
     quint_runs:
-    - broadcast_hub_internals::leavesBeforeItHearsTest
-    - merge_hub_internals::producersComeAndGoTest
+    - broadcast_hub_internals_impl::leavesBeforeItHearsTest
+    - merge_hub_internals_impl::producersComeAndGoTest
     - partition_hub_impl::othersGoOnWithoutTheLeaverTest
     quint_invariants:
-    - broadcast_hub_internals::keepsNoLeaver
-    - merge_hub_internals::keepsNoLeaver
+    - broadcast_hub_internals_impl::keepsNoLeaver
+    - merge_hub_internals_impl::keepsNoLeaver
     - partition_hub_impl::keepsNoLeaver
     quint_actions:
-    - broadcast_hub_internals::hubStarts
-    - broadcast_hub_internals::consumerJoins
-    - broadcast_hub_internals::consumerHandles
-    - broadcast_hub_internals::hubHandles
-    - broadcast_hub_internals::consumerLeaves
-    - merge_hub_internals::hubStarts
-    - merge_hub_internals::producerJoins
-    - merge_hub_internals::producerGives
-    - merge_hub_internals::producerEnds
-    - merge_hub_internals::consumerAsks
+    - broadcast_hub_internals_impl::hubStarts
+    - broadcast_hub_internals_impl::consumerJoins
+    - broadcast_hub_internals_impl::consumerHandles
+    - broadcast_hub_internals_impl::hubHandles
+    - broadcast_hub_internals_impl::consumerLeaves
+    - merge_hub_internals_impl::hubStarts
+    - merge_hub_internals_impl::producerJoins
+    - merge_hub_internals_impl::producerGives
+    - merge_hub_internals_impl::producerEnds
+    - merge_hub_internals_impl::consumerAsks
     - partition_hub_impl::hubStarts
     - partition_hub_impl::consumerJoins
     - partition_hub_impl::consumerHandles
@@ -349,25 +349,25 @@ scenarios:
     - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:1552-1555
   SCN-SHB-016:
     quint_runs:
-    - broadcast_hub_internals::stopReachesEverybodyTest
-    - merge_hub_internals::aStoppedHubReleasesEverybodyTest
+    - broadcast_hub_internals_impl::stopReachesEverybodyTest
+    - merge_hub_internals_impl::aStoppedHubReleasesEverybodyTest
     - partition_hub_impl::stopReachesEverybodyTest
     quint_invariants:
-    - broadcast_hub_internals::keepsTheContract
-    - merge_hub_internals::keepsTheContract
+    - broadcast_hub_internals_impl::keepsTheContract
+    - merge_hub_internals_impl::keepsTheContract
     - partition_hub_impl::keepsTheContract
     quint_actions:
-    - broadcast_hub_internals::hubStarts
-    - broadcast_hub_internals::consumerJoins
-    - broadcast_hub_internals::consumerHandles
-    - broadcast_hub_internals::hubHandles
-    - broadcast_hub_internals::hubIsStopped
-    - merge_hub_internals::hubStarts
-    - merge_hub_internals::producerJoins
-    - merge_hub_internals::producerGives
-    - merge_hub_internals::consumerAsks
-    - merge_hub_internals::producerHandles
-    - merge_hub_internals::hubIsStopped
+    - broadcast_hub_internals_impl::hubStarts
+    - broadcast_hub_internals_impl::consumerJoins
+    - broadcast_hub_internals_impl::consumerHandles
+    - broadcast_hub_internals_impl::hubHandles
+    - broadcast_hub_internals_impl::hubIsStopped
+    - merge_hub_internals_impl::hubStarts
+    - merge_hub_internals_impl::producerJoins
+    - merge_hub_internals_impl::producerGives
+    - merge_hub_internals_impl::consumerAsks
+    - merge_hub_internals_impl::producerHandles
+    - merge_hub_internals_impl::hubIsStopped
     - partition_hub_impl::hubStarts
     - partition_hub_impl::consumerJoins
     - partition_hub_impl::consumerHandles
@@ -406,16 +406,16 @@ scenarios:
     - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:1552-1555
   SCN-SHB-018:
     quint_runs:
-    - broadcast_hub_internals::startsAfterTwoConsumersTest
+    - broadcast_hub_internals_impl::startsAfterTwoConsumersTest
     quint_invariants:
-    - broadcast_hub_internals::keepsTheContract
+    - broadcast_hub_internals_impl::keepsTheContract
     quint_actions:
-    - broadcast_hub_internals::hubStarts
-    - broadcast_hub_internals::consumerJoins
-    - broadcast_hub_internals::consumerHandles
-    - broadcast_hub_internals::hubHandles
-    - broadcast_hub_internals::producerGives
-    - broadcast_hub_internals::consumerAsks
+    - broadcast_hub_internals_impl::hubStarts
+    - broadcast_hub_internals_impl::consumerJoins
+    - broadcast_hub_internals_impl::consumerHandles
+    - broadcast_hub_internals_impl::hubHandles
+    - broadcast_hub_internals_impl::producerGives
+    - broadcast_hub_internals_impl::consumerAsks
     mbt_replays: [mbt-replays/stream-broadcast-hub.json]
     rust_tests:
     - crates/stream/kernel/tests/quint_replays/broadcast_hub_mbt_test.rs::broadcast_hub_replays_the_runs
@@ -425,17 +425,17 @@ scenarios:
     - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:671-674
   SCN-SHB-019:
     quint_runs:
-    - merge_hub_internals::aWaitingHubIsWokenTest
-    - merge_hub_internals::anElementWaitsForARequestTest
+    - merge_hub_internals_impl::aWaitingHubIsWokenTest
+    - merge_hub_internals_impl::anElementWaitsForARequestTest
     quint_invariants:
-    - merge_hub_internals::keepsTheContract
+    - merge_hub_internals_impl::keepsTheContract
     quint_actions:
-    - merge_hub_internals::hubStarts
-    - merge_hub_internals::producerJoins
-    - merge_hub_internals::producerGives
-    - merge_hub_internals::consumerAsks
-    - merge_hub_internals::producerHandles
-    - merge_hub_internals::hubHandles
+    - merge_hub_internals_impl::hubStarts
+    - merge_hub_internals_impl::producerJoins
+    - merge_hub_internals_impl::producerGives
+    - merge_hub_internals_impl::consumerAsks
+    - merge_hub_internals_impl::producerHandles
+    - merge_hub_internals_impl::hubHandles
     mbt_replays: [mbt-replays/stream-merge-hub.json]
     rust_tests:
     - crates/stream/kernel/tests/quint_replays/merge_hub_mbt_test.rs::merge_hub_replays_the_runs
@@ -444,16 +444,16 @@ scenarios:
     - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:306-343
   SCN-SHB-020:
     quint_runs:
-    - merge_hub_internals::sendsBeforeTheHubReadsTest
+    - merge_hub_internals_impl::sendsBeforeTheHubReadsTest
     quint_invariants:
-    - merge_hub_internals::keepsTheContract
-    - merge_hub_internals::demandIsAccounted
+    - merge_hub_internals_impl::keepsTheContract
+    - merge_hub_internals_impl::demandIsAccounted
     quint_actions:
-    - merge_hub_internals::hubStarts
-    - merge_hub_internals::producerJoins
-    - merge_hub_internals::producerGives
-    - merge_hub_internals::consumerAsks
-    - merge_hub_internals::producerHandles
+    - merge_hub_internals_impl::hubStarts
+    - merge_hub_internals_impl::producerJoins
+    - merge_hub_internals_impl::producerGives
+    - merge_hub_internals_impl::consumerAsks
+    - merge_hub_internals_impl::producerHandles
     mbt_replays: [mbt-replays/stream-merge-hub.json]
     rust_tests:
     - crates/stream/kernel/tests/quint_replays/merge_hub_mbt_test.rs::merge_hub_replays_the_runs
@@ -462,14 +462,14 @@ scenarios:
     - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:377-399
   SCN-SHB-021:
     quint_runs:
-    - merge_hub_internals::aDrainWithoutProducersEndsAtOnceTest
+    - merge_hub_internals_impl::aDrainWithoutProducersEndsAtOnceTest
     quint_invariants:
-    - merge_hub_internals::keepsTheContract
+    - merge_hub_internals_impl::keepsTheContract
     quint_actions:
-    - merge_hub_internals::drainIsCalled
-    - merge_hub_internals::hubStarts
-    - merge_hub_internals::hubHandles
-    - merge_hub_internals::producerJoins
+    - merge_hub_internals_impl::drainIsCalled
+    - merge_hub_internals_impl::hubStarts
+    - merge_hub_internals_impl::hubHandles
+    - merge_hub_internals_impl::producerJoins
     mbt_replays: [mbt-replays/stream-merge-hub.json]
     rust_tests:
     - crates/stream/kernel/tests/quint_replays/merge_hub_mbt_test.rs::merge_hub_replays_the_runs
@@ -538,143 +538,143 @@ scenarios:
     - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:1383-1429
     - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:1479-1487
 negative_control_runs:
-  broadcast_hub_internals::bugLosesTheWakeupTest:
+  broadcast_hub_internals_impl::bugLosesTheWakeupTest:
     ears_ids:
     - EARS-SHB-005
     breaks:
-    - broadcast_hub_internals::keepsTheContract
+    - broadcast_hub_internals_impl::keepsTheContract
     mbt_replays: [mbt-replays/stream-broadcast-hub-mutants.json]
-  broadcast_hub_internals::bugStaysOpenWithoutConsumersTest:
+  broadcast_hub_internals_impl::bugStaysOpenWithoutConsumersTest:
     ears_ids:
     - EARS-SHB-006
     breaks:
-    - broadcast_hub_internals::keepsTheContract
+    - broadcast_hub_internals_impl::keepsTheContract
     mbt_replays: [mbt-replays/stream-broadcast-hub-mutants.json]
-  broadcast_hub_internals::bugStaysOpenAfterTheLastConsumerTest:
+  broadcast_hub_internals_impl::bugStaysOpenAfterTheLastConsumerTest:
     ears_ids:
     - EARS-SHB-006
     breaks:
-    - broadcast_hub_internals::keepsTheContract
+    - broadcast_hub_internals_impl::keepsTheContract
     mbt_replays: [mbt-replays/stream-broadcast-hub-mutants.json]
-  broadcast_hub_internals::bugReportsEveryReadTest:
+  broadcast_hub_internals_impl::bugReportsEveryReadTest:
     ears_ids:
     - EARS-SHB-007
     breaks:
-    - broadcast_hub_internals::keepsTheContract
+    - broadcast_hub_internals_impl::keepsTheContract
     mbt_replays: [mbt-replays/stream-broadcast-hub-mutants.json]
-  broadcast_hub_internals::bugStartsAtOnceTest:
+  broadcast_hub_internals_impl::bugStartsAtOnceTest:
     ears_ids:
     - EARS-SHB-018
     breaks:
-    - broadcast_hub_internals::keepsTheContract
+    - broadcast_hub_internals_impl::keepsTheContract
     mbt_replays: [mbt-replays/stream-broadcast-hub-mutants.json]
-  broadcast_hub_internals::bugPassesTheSlowestTest:
+  broadcast_hub_internals_impl::bugPassesTheSlowestTest:
     ears_ids:
     - EARS-SHB-005
     breaks:
-    - broadcast_hub_internals::keepsTheContract
+    - broadcast_hub_internals_impl::keepsTheContract
     mbt_replays: [mbt-replays/stream-broadcast-hub-mutants.json]
-  broadcast_hub_internals::bugStartsAtTheNewestTest:
+  broadcast_hub_internals_impl::bugStartsAtTheNewestTest:
     ears_ids:
     - EARS-SHB-005
     breaks:
-    - broadcast_hub_internals::keepsTheContract
+    - broadcast_hub_internals_impl::keepsTheContract
     mbt_replays: [mbt-replays/stream-broadcast-hub-mutants.json]
-  broadcast_hub_internals::bugKeepsWhatTheLastReadTest:
+  broadcast_hub_internals_impl::bugKeepsWhatTheLastReadTest:
     ears_ids:
     - EARS-SHB-005
     breaks:
-    - broadcast_hub_internals::keepsTheContract
+    - broadcast_hub_internals_impl::keepsTheContract
     mbt_replays: [mbt-replays/stream-broadcast-hub-mutants.json]
-  broadcast_hub_internals::bugForgetsTheDetachedTest:
+  broadcast_hub_internals_impl::bugForgetsTheDetachedTest:
     ears_ids:
     - EARS-SHB-016
     breaks:
-    - broadcast_hub_internals::keepsNoLeaver
+    - broadcast_hub_internals_impl::keepsNoLeaver
     mbt_replays: [mbt-replays/stream-broadcast-hub-mutants.json]
-  broadcast_hub_internals::bugForgetsThePendingTest:
+  broadcast_hub_internals_impl::bugForgetsThePendingTest:
     ears_ids:
     - EARS-SHB-006
     breaks:
-    - broadcast_hub_internals::keepsTheContract
+    - broadcast_hub_internals_impl::keepsTheContract
     mbt_replays: [mbt-replays/stream-broadcast-hub-mutants.json]
-  broadcast_hub_internals::bugMarksTheEndWhileFullTest:
+  broadcast_hub_internals_impl::bugMarksTheEndWhileFullTest:
     ears_ids:
     - EARS-SHB-004
     breaks:
-    - broadcast_hub_internals::staysInTheBuffer
+    - broadcast_hub_internals_impl::staysInTheBuffer
     mbt_replays: [mbt-replays/stream-broadcast-hub-mutants.json]
-  broadcast_hub_internals::bugLosesTheWaitingEndTest:
+  broadcast_hub_internals_impl::bugLosesTheWaitingEndTest:
     ears_ids:
     - EARS-SHB-006
     breaks:
-    - broadcast_hub_internals::keepsTheContract
+    - broadcast_hub_internals_impl::keepsTheContract
     mbt_replays: [mbt-replays/stream-broadcast-hub-mutants.json]
-  merge_hub_internals::bugForgetsToWaitTest:
+  merge_hub_internals_impl::bugForgetsToWaitTest:
     ears_ids:
     - EARS-SHB-019
     breaks:
-    - merge_hub_internals::keepsTheContract
+    - merge_hub_internals_impl::keepsTheContract
     mbt_replays: [mbt-replays/stream-merge-hub-mutants.json]
-  merge_hub_internals::bugAsksAfterRegistrationTest:
+  merge_hub_internals_impl::bugAsksAfterRegistrationTest:
     ears_ids:
     - EARS-SHB-020
     breaks:
-    - merge_hub_internals::keepsTheContract
+    - merge_hub_internals_impl::keepsTheContract
     mbt_replays: [mbt-replays/stream-merge-hub-mutants.json]
-  merge_hub_internals::bugSignalsEveryElementTest:
+  merge_hub_internals_impl::bugSignalsEveryElementTest:
     ears_ids:
     - EARS-SHB-012
     breaks:
-    - merge_hub_internals::demandIsAccounted
+    - merge_hub_internals_impl::demandIsAccounted
     mbt_replays: [mbt-replays/stream-merge-hub-mutants.json]
-  merge_hub_internals::bugAdmitsWhenFullTest:
+  merge_hub_internals_impl::bugAdmitsWhenFullTest:
     ears_ids:
     - EARS-SHB-001
     breaks:
-    - merge_hub_internals::keepsTheContract
+    - merge_hub_internals_impl::keepsTheContract
     mbt_replays: [mbt-replays/stream-merge-hub-mutants.json]
-  merge_hub_internals::bugAdmitsWhileDrainingTest:
+  merge_hub_internals_impl::bugAdmitsWhileDrainingTest:
     ears_ids:
     - EARS-SHB-001
     breaks:
-    - merge_hub_internals::keepsTheContract
+    - merge_hub_internals_impl::keepsTheContract
     mbt_replays: [mbt-replays/stream-merge-hub-mutants.json]
-  merge_hub_internals::bugFailsWithItsProducerTest:
+  merge_hub_internals_impl::bugFailsWithItsProducerTest:
     ears_ids:
     - EARS-SHB-016
     breaks:
-    - merge_hub_internals::keepsTheContract
+    - merge_hub_internals_impl::keepsTheContract
     mbt_replays: [mbt-replays/stream-merge-hub-mutants.json]
-  merge_hub_internals::bugDropsWhatWaitsTest:
+  merge_hub_internals_impl::bugDropsWhatWaitsTest:
     ears_ids:
     - EARS-SHB-003
     breaks:
-    - merge_hub_internals::keepsTheContract
+    - merge_hub_internals_impl::keepsTheContract
     mbt_replays: [mbt-replays/stream-merge-hub-mutants.json]
-  merge_hub_internals::bugCompletesOnlyWhenAskedTest:
+  merge_hub_internals_impl::bugCompletesOnlyWhenAskedTest:
     ears_ids:
     - EARS-SHB-021
     breaks:
-    - merge_hub_internals::keepsTheContract
+    - merge_hub_internals_impl::keepsTheContract
     mbt_replays: [mbt-replays/stream-merge-hub-mutants.json]
-  merge_hub_internals::bugKeepsTheLeaverTest:
+  merge_hub_internals_impl::bugKeepsTheLeaverTest:
     ears_ids:
     - EARS-SHB-016
     breaks:
-    - merge_hub_internals::keepsNoLeaver
+    - merge_hub_internals_impl::keepsNoLeaver
     mbt_replays: [mbt-replays/stream-merge-hub-mutants.json]
-  merge_hub_internals::bugForgetsThePendingTest:
+  merge_hub_internals_impl::bugForgetsThePendingTest:
     ears_ids:
     - EARS-SHB-002
     breaks:
-    - merge_hub_internals::keepsTheContract
+    - merge_hub_internals_impl::keepsTheContract
     mbt_replays: [mbt-replays/stream-merge-hub-mutants.json]
-  merge_hub_internals::bugForgetsTheConnectedTest:
+  merge_hub_internals_impl::bugForgetsTheConnectedTest:
     ears_ids:
     - EARS-SHB-002
     breaks:
-    - merge_hub_internals::keepsTheContract
+    - merge_hub_internals_impl::keepsTheContract
     mbt_replays: [mbt-replays/stream-merge-hub-mutants.json]
   partition_hub_impl::bugIgnoresTheBufferTest:
     ears_ids:

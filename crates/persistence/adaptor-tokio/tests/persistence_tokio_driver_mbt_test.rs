@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! 1:1 `quint-connect` MBT replay of `specs/persistence_tokio_driver.qnt` over real
+//! 1:1 `quint-connect` MBT replay of `specs/interface/persistence_tokio_driver_contract.qnt` over real
 //! `TokioDriver`, `TokioPluginRegistry`, and `TokioTaskSupervisor` across direct and
 //! registry routes, with named-divergence negative controls (#946).
 
@@ -60,7 +60,7 @@ use tokio::{
   time::timeout,
 };
 
-const SPEC: &str = "specs/persistence_tokio_driver.qnt";
+const SPEC: &str = "specs/interface/persistence_tokio_driver_contract.qnt";
 const SEED: &str = "0x946";
 const SAMPLES: usize = 60;
 const STEPS: usize = 12;

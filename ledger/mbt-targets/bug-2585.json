@@ -1,7 +1,7 @@
 {
   "issue": 2585,
   "behavior": "Every request to the Tokio supervisor has exactly one reply, also when the Tokio runtime that runs its call stops.",
-  "spec": "crates/persistence/adaptor-tokio/specs/persistence_supervised_runtime_stop.qnt",
+  "spec": "crates/persistence/adaptor-tokio/specs/interface/persistence_supervised_runtime_stop_contract.qnt",
   "module": "persistence_supervised_runtime_stop",
   "run": "stopTest",
   "replay": "persistence-supervised-runtime-stop",

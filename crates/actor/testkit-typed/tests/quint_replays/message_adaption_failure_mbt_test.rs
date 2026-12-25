@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Replays `crates/actor/typed/specs/message_adaption_failure.qnt` (#2316,
+//! Replays `crates/actor/typed/specs/interface/message_adaption_failure_contract.qnt` (#2316,
 //! #2793) through `quint-connect` against `ActorAdapter` in
 //! `fraktor-actor-typed`.
 
@@ -56,7 +56,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::walks::{Divergence, Recorder, Walks, SAMPLES, SEED};
 
-const SPEC: &str = "../typed/specs/message_adaption_failure.qnt";
+const SPEC: &str = "../typed/specs/interface/message_adaption_failure_contract.qnt";
 const STEPS: usize = 6;
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]

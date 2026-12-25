@@ -1,5 +1,5 @@
 {
-  "spec": "crates/stream/adaptor-std/specs/std_file_channel.qnt",
+  "spec": "crates/stream/adaptor-std/specs/interface/std_file_channel_contract.qnt",
   "source": "crates/stream/adaptor-std/tests/std_file_channel_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-stream-adaptor-std",

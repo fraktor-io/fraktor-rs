@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Replays `crates/remote/kernel/specs/remote_failure_detector.qnt` traces against
+//! Replays `crates/remote/kernel/specs/interface/remote_failure_detector_contract.qnt` traces against
 //! `FailureDetectorRegistry` and `PhiAccrualFailureDetector` (#266).
 
 mod support {

@@ -2,7 +2,7 @@
 domain: fanout_routing
 domain_code: FOR
 quint:
-  spec: crates/stream/kernel/specs/fanout_routing.qnt
+  spec: crates/stream/kernel/specs/interface/fanout_routing_contract.qnt
   invariant_root: invariant
   step_action: step
   model_internal:

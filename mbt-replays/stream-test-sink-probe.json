@@ -1,5 +1,5 @@
 {
-  "spec": "crates/stream/testkit/specs/test_sink_probe.qnt",
+  "spec": "crates/stream/testkit/specs/interface/test_sink_probe_contract.qnt",
   "source": "crates/stream/testkit/tests/test_sink_probe_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-stream-testkit",

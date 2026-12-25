@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/bundle/specs/dispatcher_pool_slots.qnt",
+  "spec": "crates/actor/kernel/specs/impl/dispatcher_pool_slots_impl.qnt",
   "source": "crates/actor/kernel/src/kernel/dispatch/pool/dispatcher_pool_slots_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor-kernel",

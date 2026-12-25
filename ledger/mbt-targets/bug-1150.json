@@ -1,7 +1,7 @@
 {
   "issue": 1150,
   "behavior": "停止していない子に Recreate が届くと、faultRecreate の assert の失敗がその子自身の失敗として巻き戻り、親へ Failed が届く。プロセスは落ちず、再起動も続けない",
-  "spec": "crates/actor/bundle/specs/actor_termination_tests.qnt",
+  "spec": "crates/actor/kernel/specs/impl/actor_termination_tests_impl.qnt",
   "module": "actor_termination_tests",
   "run": "aStaleFailedEnvelopeSkipsSuspendAndRecreatesUnsuspendedTest",
   "replay": "actor-termination",

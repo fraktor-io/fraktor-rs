@@ -1,7 +1,7 @@
 /-
 Proofs about `ReceiveTimeoutState`
 (`crates/actor/kernel-domain/src/receive_timeout/receive_timeout_state.rs`, #1704),
-against the Spec translated from `crates/actor/bundle/specs/receive_timeout.qnt`:
+against the Spec translated from `crates/actor/kernel/specs/impl/receive_timeout_impl.qnt`:
 
 | `receive_timeout.qnt`           | theorem                                          |
 |---------------------------------|--------------------------------------------------|

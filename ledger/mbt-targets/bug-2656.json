@@ -1,7 +1,7 @@
 {
   "issue": 2656,
   "behavior": "/system takes no function once it stops, however it comes to stop, and ends each that it has taken before it tells its own end. So a function that is registered while the system ends cannot hold the end",
-  "spec": "crates/actor/bundle/specs/guardian_stop.qnt",
+  "spec": "crates/actor/kernel/specs/impl/guardian_stop_impl.qnt",
   "module": "guardian_stop",
   "run": "functionThatComesAfterTheStopIsRefusedTest",
   "replay": "guardian-stop"

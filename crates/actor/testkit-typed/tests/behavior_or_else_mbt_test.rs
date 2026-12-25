@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Replays the runs of `crates/actor/typed/specs/behavior_or_else.qnt`
+//! Replays the runs of `crates/actor/typed/specs/interface/behavior_or_else_contract.qnt`
 //! directly against real `fraktor-actor-typed` composed `Behavior`s and
 //! delegating `BehaviorInterceptor` (#1552).
 

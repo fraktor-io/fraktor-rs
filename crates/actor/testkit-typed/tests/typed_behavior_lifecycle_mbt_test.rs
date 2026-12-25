@@ -15,7 +15,7 @@
 // This file has been modified from the Apache Pekko original.
 
 //! Replays the runs of
-//! `crates/actor/typed/specs/typed_behavior_lifecycle.qnt` on a real
+//! `crates/actor/typed/specs/interface/typed_behavior_lifecycle_contract.qnt` on a real
 //! typed actor (#2297). The actor's receive counts the messages it handles
 //! and `PostStop`, and answers each message with the behavior it names; a
 //! setup counts its factory calls. An event stream subscriber counts the

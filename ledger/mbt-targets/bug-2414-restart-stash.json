@@ -1,7 +1,7 @@
 {
   "issue": 2414,
   "behavior": "Every message that waits for a supervised restart is handled, published as unhandled, or sent to the dead letters, and a failure among them signals the behavior that took the message (Pekko v2.0.0 Supervision.scala:396-423, StashBufferImpl.scala:192-257).",
-  "spec": "crates/actor/typed/specs/restart_stash.qnt",
+  "spec": "crates/actor/typed/specs/interface/restart_stash_contract.qnt",
   "module": "restart_stash",
   "run": "stopSendsTheRestToDeadLettersTest",
   "replay": "typed-restart-stash",

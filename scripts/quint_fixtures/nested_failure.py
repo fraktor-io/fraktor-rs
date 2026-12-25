@@ -4,7 +4,7 @@
 from quint_fixtures import Fixture, Mutant
 
 FIXTURE = Fixture(
-    spec="crates/actor/typed/specs/nested_failure.qnt",
+    spec="crates/actor/typed/specs/interface/nested_failure_contract.qnt",
     out="crates/actor/testkit-typed/tests/nested_failure_traces.json",
     runs=("depthTest", "typeTest"),
     fields=("outer", "first", "second", "result"),

@@ -1128,7 +1128,7 @@ fn workflow_and_local_drift_are_rejected() {
     (
       ci,
       "        run: bash scripts/quint-check-specs.sh\n",
-      "        run: bash scripts/quint-check-specs.sh crates/actor/bundle/specs/child_order.qnt\n",
+      "        run: bash scripts/quint-check-specs.sh crates/actor/kernel/specs/impl/child_order_impl.qnt\n",
       QUINT_CADENCE,
     ),
     (

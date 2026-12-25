@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Replays the named runs of `specs/actor_system_name.qnt` (GAP-LC-003, #132)
+//! Replays the named runs of `specs/interface/actor_system_name_contract.qnt` (GAP-LC-003, #132)
 //! against real `ActorSystem::try_new` calls.
 
 use std::sync::Arc;

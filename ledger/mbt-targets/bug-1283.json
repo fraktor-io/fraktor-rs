@@ -1,7 +1,7 @@
 {
   "issue": 1283,
   "behavior": "Index の比較関数と、キーと値の Ord・PartialEq・Clone から同じ Index を読んでも戻る。比較関数の中で同じ Index に書くと、その書き込みは残り、外側の書き込みは新しい表でやり直す",
-  "spec": "crates/actor/bundle/specs/index_reentry.qnt",
+  "spec": "crates/actor/kernel/specs/impl/index_reentry_impl.qnt",
   "module": "index_reentry",
   "run": "nestedReadFromTheComparatorReturnsTest",
   "replay": "index-reentry",

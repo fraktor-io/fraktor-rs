@@ -2,7 +2,7 @@
 domain: graph_interpreter
 domain_code: SGI
 quint:
-  spec: crates/stream/kernel/specs/graph_interpreter.qnt
+  spec: crates/stream/kernel/specs/interface/graph_interpreter_contract.qnt
   invariant_root: invariant
   step_action: step
   model_internal: [init, step, idle]
@@ -168,7 +168,7 @@ source_cases:
     case: emit all things before completing
     other_domain:
       domain: stage_lifecycle
-      spec: crates/stream/kernel/specs/stage_lifecycle.qnt
+      spec: crates/stream/kernel/specs/interface/stage_lifecycle_contract.qnt
       reason: 保留 Emitting ハンドラによる completeStage の延期（EmittingCompletion）は stage_lifecycle 領域が担当する
   - node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/GraphStageLogicSpec.scala
     case: read N and emit N before completing
@@ -252,13 +252,13 @@ source_cases:
     case: implement Zip
     other_domain:
       domain: zip_unzip_alignment
-      spec: crates/stream/kernel/specs/zip_unzip_alignment.qnt
+      spec: crates/stream/kernel/specs/interface/zip_unzip_alignment_contract.qnt
       reason: Zip の全入力揃いペア放出は zip_unzip_alignment 領域（SCN-ZUA-001）が担当する
   - node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreterSpec.scala
     case: implement Broadcast
     other_domain:
       domain: fanout_routing
-      spec: crates/stream/kernel/specs/fanout_routing.qnt
+      spec: crates/stream/kernel/specs/interface/fanout_routing_contract.qnt
       reason: Broadcast の全出力同期配布は fanout_routing 領域（SCN-FOR-001）が担当する
   - node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreterSpec.scala
     case: implement broadcast-zip
@@ -270,7 +270,7 @@ source_cases:
     case: implement merge
     other_domain:
       domain: fanin_merge_variants
-      spec: crates/stream/kernel/specs/fanin_merge_variants.qnt
+      spec: crates/stream/kernel/specs/interface/fanin_merge_variants_contract.qnt
       reason: Merge の複数入力合流選択は fanin_merge_variants 領域（SCN-FMV-001）が担当する
   - node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreterSpec.scala
     case: implement balance

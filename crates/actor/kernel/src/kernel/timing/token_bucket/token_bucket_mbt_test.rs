@@ -133,7 +133,7 @@ impl Driver for TokenBucketDriver {
 fn token_bucket_matches_quint_spec() {
   run_mbt(
     stringify!(token_bucket_matches_quint_spec),
-    "../../crates/actor/bundle/specs/token_bucket.qnt",
+    "../../crates/actor/bundle/specs/interface/token_bucket_contract.qnt",
     None,
     "0x12345",
     50,
@@ -151,7 +151,7 @@ type Mutant = TraceMutant<'static, TokenBucketState>;
 fn token_bucket_rejects_each_mutant() {
   assert_rejects_mutants(
     stringify!(token_bucket_matches_quint_spec),
-    "../../crates/actor/bundle/specs/token_bucket.qnt",
+    "../../crates/actor/bundle/specs/interface/token_bucket_contract.qnt",
     None,
     ("0x12345", 50, 20),
     &[

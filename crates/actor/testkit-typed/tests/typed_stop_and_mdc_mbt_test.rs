@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Replays the runs of `crates/actor/typed/specs/typed_stop_and_mdc.qnt`
+//! Replays the runs of `crates/actor/typed/specs/interface/typed_stop_and_mdc_contract.qnt`
 //! on real typed actors (#425). Each run spawns one actor of the kind the
 //! spec names; the stop callbacks and `PostStop` handlers bump counters, and
 //! a subscriber keeps the info and error log events with their MDC. The test

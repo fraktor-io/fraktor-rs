@@ -13,7 +13,7 @@ def project(_field: str, value: object) -> object:
 
 
 FIXTURE = Fixture(
-    spec="crates/stream/kernel/specs/fanout_routing.qnt",
+    spec="crates/stream/kernel/specs/interface/fanout_routing_contract.qnt",
     out="crates/stream/kernel/tests/fanout_routing_traces.json",
     runs=(
         "broadcastSyncPullPushTest",

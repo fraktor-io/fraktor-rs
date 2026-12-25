@@ -491,7 +491,7 @@ impl Driver for OutsideDriver {
   }
 }
 
-const SPEC: &str = "../../crates/actor/bundle/specs/death_watch.qnt";
+const SPEC: &str = "../../crates/actor/kernel/specs/impl/death_watch_impl.qnt";
 const MAIN: Option<&str> = Some("death_watch_outside_replay");
 const SEED: &str = "0x2410";
 const TRACES: usize = 200;

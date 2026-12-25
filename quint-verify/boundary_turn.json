@@ -1,9 +1,0 @@
-{
-  "spec": "crates/actor/bundle/specs/boundary_turn.qnt",
-  "main": "boundary_turn",
-  "invariant": "invariant",
-  "max_steps": 8,
-  "timeout_sec": 60,
-  "full_max_steps": 9,
-  "full_timeout_sec": 90
-}

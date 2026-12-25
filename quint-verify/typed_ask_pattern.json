@@ -1,9 +1,0 @@
-{
-  "spec": "crates/actor/typed/specs/typed_ask_pattern.qnt",
-  "main": "typed_ask_pattern",
-  "invariant": "invariant",
-  "max_steps": 5,
-  "timeout_sec": 45,
-  "full_max_steps": 7,
-  "full_timeout_sec": 45
-}

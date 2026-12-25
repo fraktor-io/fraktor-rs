@@ -2,7 +2,7 @@
 domain: serialization_w6
 domain_code: ASER
 quint:
-  spec: crates/actor/bundle/specs/async_serializer_sync_call.qnt
+  spec: crates/actor/bundle/specs/interface/async_serializer_sync_call_contract.qnt
   invariant_root: invariant
   step_action: step
   model_internal: [init, initWith, idle]

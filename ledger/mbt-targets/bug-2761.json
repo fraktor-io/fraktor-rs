@@ -1,7 +1,7 @@
 {
   "issue": 2761,
   "behavior": "A timer and an initialize of an FSM constructor act at the call. The timer is on the scheduler, the handlers have heard the first transition, and the state timeout is armed before the constructor goes on. An exception of the constructor takes none of it back",
-  "spec": "crates/actor/bundle/specs/fsm_construction.qnt",
+  "spec": "crates/actor/bundle/specs/interface/fsm_construction_contract.qnt",
   "module": "fsm_construction",
   "run": "throwKeepsWhatTheConstructorDidTest",
   "replay": "fsm-construction"

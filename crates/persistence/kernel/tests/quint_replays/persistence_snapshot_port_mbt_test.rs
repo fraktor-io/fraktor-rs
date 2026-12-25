@@ -38,7 +38,7 @@ use crate::{
   port_route::{Route, Signal},
 };
 
-const SPEC: &str = "../port/specs/persistence_snapshot_port.qnt";
+const SPEC: &str = "../port/specs/interface/persistence_snapshot_port_contract.qnt";
 
 const ID: &str = "orders";
 const BOUNDED: SnapshotSelection =

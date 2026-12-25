@@ -18,7 +18,7 @@
 //! before it handles a message, as Pekko's `makeChild` suspends the child
 //! before `actor.start()` (`dungeon/Children.scala:339-349`, #259). The
 //! model is `noReceiveUnderAFailedParent` in
-//! `crates/actor/bundle/specs/actor_termination.qnt`, negative control
+//! `crates/actor/kernel/specs/impl/actor_termination_impl.qnt`, negative control
 //! `NoSuspendInheritance`.
 
 use std::sync::{Arc, Mutex};

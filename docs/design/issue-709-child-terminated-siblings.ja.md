@@ -66,7 +66,7 @@ B の注意点は次のとおりである。
 
 既存の Quint の仕様（`actor_termination.qnt` ほか）は、フックに渡す子の一覧をモデルにしていない。そこで、原典だけを読んで最小の仕様を足した。
 
-- 仕様：`crates/actor/bundle/specs/child_terminated_siblings.qnt`。親が 1 つ、子が `a` と `b` の 2 つである。子は `beginReceive` から `endReceive` までメッセージを処理し、処理していない間だけ止まれる（`stop`、通知は親の列に積まれる）。`parentRun` は、原典の `processAllSystemMessages` と同じく、積まれた通知を順にすべて処理し、そのたびにフックの呼び出し（終わった子と、残りの子の集合）を記録する。
+- 仕様：`crates/actor/bundle/specs/interface/child_terminated_siblings_contract.qnt`。親が 1 つ、子が `a` と `b` の 2 つである。子は `beginReceive` から `endReceive` までメッセージを処理し、処理していない間だけ止まれる（`stop`、通知は親の列に積まれる）。`parentRun` は、原典の `processAllSystemMessages` と同じく、積まれた通知を順にすべて処理し、そのたびにフックの呼び出し（終わった子と、残りの子の集合）を記録する。
 - 不変条件 `invariant`：i 番目のフックの呼び出しが受け取る子は、全部の子から、i 番目までに処理した子を除いたものと等しい。実行中の子も、止まり終えて通知を待っている子も含む。
 - `quint test` の run は 2 本で、§5 の 2 つの筋書きに当たる（`runningSiblingTest`、`queuedSiblingTest`）。CI の quint ジョブ（`scripts/quint-check-specs.sh`）が、型検査、run、`invariant` の 20 手 1 万本のランダム実行を流す。
 - fixture：`crates/actor/bundle/tests/child_terminated_siblings_traces.json`。`scripts/child_terminated_siblings_traces.py` が、seed `0x709` の `quint test --out-itf` から、`input`、`target`、`calls` だけを平文 JSON に書き出す（`--check` で差分を確かめられる）。

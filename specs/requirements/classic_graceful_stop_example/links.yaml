@@ -10,7 +10,7 @@ domain: classic_graceful_stop_example
 domain_code: CGS
 quint:
   specs:
-  - spec: crates/actor/bundle/specs/classic_graceful_stop_example.qnt
+  - spec: crates/actor/bundle/specs/boundary/classic_graceful_stop_example_boundary.qnt
     model_internal:
     - step
     - handleCoordinator
@@ -21,11 +21,11 @@ pekko:
 scenarios:
   SCN-CGS-001:
     quint_runs:
-    - classic_graceful_stop_example::runningJobTest
+    - classic_graceful_stop_example_boundary::runningJobTest
     quint_actions:
-    - classic_graceful_stop_example::job
+    - classic_graceful_stop_example_boundary::job
     quint_invariants:
-    - classic_graceful_stop_example::forwardedAllJobs
+    - classic_graceful_stop_example_boundary::forwardedAllJobs
     mbt_replays:
     - mbt-replays/classic-graceful-stop-example.json
     rust_tests:
@@ -34,17 +34,17 @@ scenarios:
     - docs/src/test/scala/docs/actor/ActorDocSpec.scala:241-244
   SCN-CGS-002:
     quint_runs:
-    - classic_graceful_stop_example::shutdownHandledTest
-    - classic_graceful_stop_example::gracefulStopTest
+    - classic_graceful_stop_example_boundary::shutdownHandledTest
+    - classic_graceful_stop_example_boundary::gracefulStopTest
     quint_actions:
-    - classic_graceful_stop_example::shutdown
-    - classic_graceful_stop_example::lateJob
-    - classic_graceful_stop_example::deliverCoordinator
-    - classic_graceful_stop_example::deliverWorker
+    - classic_graceful_stop_example_boundary::shutdown
+    - classic_graceful_stop_example_boundary::lateJob
+    - classic_graceful_stop_example_boundary::deliverCoordinator
+    - classic_graceful_stop_example_boundary::deliverWorker
     quint_invariants:
-    - classic_graceful_stop_example::refusedAllLateJobs
-    - classic_graceful_stop_example::stopsAfterWorker
-    - classic_graceful_stop_example::stopDecision
+    - classic_graceful_stop_example_boundary::refusedAllLateJobs
+    - classic_graceful_stop_example_boundary::stopsAfterWorker
+    - classic_graceful_stop_example_boundary::stopDecision
     mbt_replays:
     - mbt-replays/classic-graceful-stop-example.json
     rust_tests:
@@ -54,25 +54,25 @@ scenarios:
     - docs/src/test/scala/docs/actor/ActorDocSpec.scala:245-253
     - docs/src/test/scala/docs/actor/ActorDocSpec.scala:660-675
 negative_control_runs:
-  classic_graceful_stop_example::runningJobTest:
+  classic_graceful_stop_example_boundary::runningJobTest:
     ears_ids:
     - EARS-CGS-001
     breaks:
-    - classic_graceful_stop_example::forwardedAllJobs
+    - classic_graceful_stop_example_boundary::forwardedAllJobs
     mbt_replays:
     - mbt-replays/classic-graceful-stop-example-dropped-job.json
-  classic_graceful_stop_example::gracefulStopTest:
+  classic_graceful_stop_example_boundary::gracefulStopTest:
     ears_ids:
     - EARS-CGS-002
     breaks:
-    - classic_graceful_stop_example::refusedAllLateJobs
+    - classic_graceful_stop_example_boundary::refusedAllLateJobs
     mbt_replays:
     - mbt-replays/classic-graceful-stop-example-unrefused-late-job.json
-  classic_graceful_stop_example::shutdownHandledTest:
+  classic_graceful_stop_example_boundary::shutdownHandledTest:
     ears_ids:
     - EARS-CGS-002
     breaks:
-    - classic_graceful_stop_example::stopsAfterWorker
+    - classic_graceful_stop_example_boundary::stopsAfterWorker
     mbt_replays:
     - mbt-replays/classic-graceful-stop-example-stop-on-shutdown.json
 source_cases:

@@ -1,7 +1,7 @@
 import Aeneas
 
 /-!
-Pure specification of `parseUidBytes` from `crates/actor/bundle/specs/actor_address.qnt`.
+Pure specification of `parseUidBytes` from `crates/actor/bundle/specs/interface/actor_address_contract.qnt`.
 Accepts an optional leading ASCII `+` (43) or `-` (45) followed by one or more
 UTF-8-encoded Unicode BMP `Nd` decimal digits whose signed value lies in
 `[-2147483648, 2147483647]`.

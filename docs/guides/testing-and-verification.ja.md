@@ -73,7 +73,7 @@ MBT のレイヤ別定義基準（案 B）・成立条件・`mbt-replays/*.json`
   - Pekko v2.0.0 のテストと文書が約束する振る舞いを Quint に記述する。状態遷移や順序を持たない振る舞いを修正・追加する場合も、対応する値や判定を `.qnt` に記述する。
   - 原典のケースと Quint の対応は、領域の `specs/requirements/<領域>/links.yaml` で記録する。原典のケースは `ledger/nodes.yaml` のノード ID とケース名で指定する。ケース除外や環境差で範囲から外す場合は、理由と承認の根拠を記録する。
   - Pekko 互換の振る舞いを表す `.qnt` の作成・更新は、原則として Pekko v2.0.0 原典のコードとテストのみを読んで書く（実装側の癖を仕様に持ち込まない）。
-  - ただし、Pekko に対応物が無い Rust 固有の経路（例：`crates/actor/adaptor-tokio/specs/tokio_tick_shutdown.qnt` の Tokio worker 上の Future drop）や、並行・再試行の不具合修正で失敗経路を既存 `.qnt` に追加する場合は、対象の Rust 実装の経路を確認してモデル化してよい。そのうち原典に無い固有経路である場合に限り、原典に無い固有経路である旨を `.qnt` のコメントおよび PR 本文（または設計文書）に明記する。
+  - ただし、Pekko に対応物が無い Rust 固有の経路（例：`crates/actor/adaptor-tokio/specs/interface/tokio_tick_shutdown_contract.qnt` の Tokio worker 上の Future drop）や、並行・再試行の不具合修正で失敗経路を既存 `.qnt` に追加する場合は、対象の Rust 実装の経路を確認してモデル化してよい。そのうち原典に無い固有経路である場合に限り、原典に無い固有経路である旨を `.qnt` のコメントおよび PR 本文（または設計文書）に明記する。
   - 新しく作る `.qnt` と変更する `.qnt` の冒頭に、対応する Pekko v2.0.0 のファイルと行、意図して変えた点とその理由を書く。仕様の全体または一部について Pekko に対応物が無ければ、そのことを書く。[原典と意図した違いの書き方](../design/spec-kind.md#11-the-pekko-source-and-the-intended-differences)を参照する。
   - 出どころ：開発原則（2026-11-29、オーナー承認 2026-12-01）、`docs/guides/coding-rules.md`。`.qnt` 冒頭の記載はオーナー（2026-12-23）
 - **Quint の合格条件（4 点）**：

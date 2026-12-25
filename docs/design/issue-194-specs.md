@@ -403,7 +403,7 @@ FSM に書く理由：
 
 - リスナーの集合は、購読、解除、リスナーの停止、遷移という 4 種類の出来事で変わる状態であり、守る性質（F4、F5）は 1 回の遷移ではなく遷移の列の全体で成り立つ。特に「停止したリスナーが次の遷移までに外れる」ことは、停止の通知と次の遷移の順序に依存し、単純なケースでは通り、順序を取り違えた実装でもケース 3 と 4 の写し方によっては通ってしまう余地がある。FrequencySketch の前例（PR #205）でも、誤りの種類によっては原典のケースと PBT を通り、Quint だけが落とした。
 - モデルは小さくできる。状態は、現在の状態名（0 と 1 の 2 値で足りる）、リスナーの集合、各リスナーが生きているかどうか、最後に通知した遷移である。遷移は `subscribe`、`unsubscribe`、`stopListener`、`processNotice`、`tick`（goto）、`stay` の 6 つである。停止と、その通知の処理は別の遷移にする（M3）。停止と通知の処理の間に `tick` が来る列をモデルが表せなければ、言い直した F5 を確かめられない。`subscribe` は、相手がすでに停止している場合は通知をその場で積む（fraktor の `watch` が停止済みの相手へその場で `Terminated` を積むことの写し）。これが無いと、言い直した F5 がモデルでも破れる。
-- 置き場所は `crates/actor/bundle/specs/fsm_transition.qnt` の 1 ファイル、1 モジュールにし、モジュール名はファイル名と同じ `fsm_transition` にする。CI（`scripts/quint-check-specs.sh`）が見るのは `crates/*/specs/*.qnt` である。CI の形の決まり 3 点を守る。全体の不変条件は `val invariant` にまとめること、run の名前は `Test` で終わること、設定は `pure val` に置くこと（`const` を持つ本体は `quint run` が通らない）。不変条件は F1（`stay` は通知しない）、F2（同じ状態への `goto` は通知する）、F4（生きている購読者へは遷移ごとにちょうど 1 回）、F5（言い直した形。通知を処理した後は集合に無く、停止済みのリスナーへの配送は生きた配送にならない）を書く。負の対照は、#188 の前例と同じく同じモジュールの中で誤りの種類を引数で選び、`Test` で終わる run に `.expect(not(...))` を書く形にする。誤りは、`stay` でも通知する誤りと、停止したリスナーを外さない誤りである。
+- 置き場所は `crates/actor/bundle/specs/interface/fsm_transition_contract.qnt` の 1 ファイル、1 モジュールにし、モジュール名はファイル名と同じ `fsm_transition` にする。CI（`scripts/quint-check-specs.sh`）が見るのは `crates/*/specs/*.qnt` である。CI の形の決まり 3 点を守る。全体の不変条件は `val invariant` にまとめること、run の名前は `Test` で終わること、設定は `pure val` に置くこと（`const` を持つ本体は `quint run` が通らない）。不変条件は F1（`stay` は通知しない）、F2（同じ状態への `goto` は通知する）、F4（生きている購読者へは遷移ごとにちょうど 1 回）、F5（言い直した形。通知を処理した後は集合に無く、停止済みのリスナーへの配送は生きた配送にならない）を書く。負の対照は、#188 の前例と同じく同じモジュールの中で誤りの種類を引数で選び、`Test` で終わる run に `.expect(not(...))` を書く形にする。誤りは、`stay` でも通知する誤りと、停止したリスナーを外さない誤りである。
 - モデルにしないもの：データ `D` の中身（F6 は Rust のテストで確かめる）、実時間（この Spec の遷移は時間に依存しない）。
 
 ほかの 2 本に書かない理由：
@@ -447,7 +447,7 @@ FSM に書く理由：
 - 既存の 4 つのテストファイル（`fsm_test.rs`、`abstract_fsm_actor_test.rs`、`abstract_fsm_with_stash_actor_test.rs` の `when` の引数と、`actor_system_value_test.rs` の名前）の機械的な直しは、red の工程（テストを書く工程）で行う。移植の規約は「実装ステップはテストファイルを編集しない」と定めているため、署名の変更で既存のテストがコンパイルできなくなる直しを実装の工程へ残さない。
 - ルーターの振り分けと、子の生成への設定の検証の、後続の issue 2 件は、実装に入る前に立て、rustdoc からリンクする。
 - 台帳の対象ノードを §7 のとおりに更新する。null の名前は None で移した（オーナー決定 2026-11-26、#289）ため、作らない・除外の承認待ちは残っていない。
-- CI と同じ検査を流す（`cargo fmt --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo test --workspace`、ledger/tools の Python テスト、Quint は CI の `scripts/quint-check-specs.sh` をそのまま流し、`crates/actor/bundle/specs/fsm_transition.qnt` が対象に入っていることを確かめる）。
+- CI と同じ検査を流す（`cargo fmt --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo test --workspace`、ledger/tools の Python テスト、Quint は CI の `scripts/quint-check-specs.sh` をそのまま流し、`crates/actor/bundle/specs/interface/fsm_transition_contract.qnt` が対象に入っていることを確かめる）。
 - PR をドラフトから外し、マージできる状態まで持つ。マージはしない。
 
 ## 10. 設計レビュー（PR #244、HEAD f4eb2b0）への回答

@@ -6,7 +6,7 @@ import TypedInterceptor.Generated
 (#1822, #1311).
 
 Source of specification (Pekko v2.0.0 `InterceptorImpl.scala:90-130, 210-246`
-and `crates/actor/typed/specs/typed_behavior_interceptor.qnt`):
+and `crates/actor/typed/specs/interface/typed_behavior_interceptor_contract.qnt`):
 * `decide_message_routing` (Quint `decideMessageRouting`, action `receiveMessage`,
   invariant `bypassNeverIntercepted`):
   - Returns `Intercept` iff `accepts_any = true` or `type_matches = true`.

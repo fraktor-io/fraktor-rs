@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! #1513: replays `crates/actor/bundle/specs/dispatcher_lifecycle.qnt`
+//! #1513: replays `crates/actor/kernel/specs/impl/dispatcher_lifecycle_impl.qnt`
 //! traces (written by scripts/quint_run_fixtures.py) on a real
 //! [`LazyDispatcherExecutor`](super::super::LazyDispatcherExecutor) and the
 //! system's revolving-wheel scheduler on a hand-driven clock. Each action of

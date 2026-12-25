@@ -1,6 +1,6 @@
 import ClassicPerSessionChildExample.Spec
 
-/-! From `crates/actor/bundle/specs/classic_per_session_child_example.qnt`.
+/-! From `crates/actor/bundle/specs/boundary/classic_per_session_child_example_boundary.qnt`.
 `collect` models updating the matching field in Session::receive. The per-child
 `complete` invariant gives `bothRequired` for Alice and Bobby independently.
 `ready` models the value returned before receive sends the reply and stops. -/

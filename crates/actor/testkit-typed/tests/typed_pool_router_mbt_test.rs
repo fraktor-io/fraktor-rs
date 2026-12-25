@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! 1:1 MBT replay of `crates/actor/typed/specs/typed_pool_router.qnt`
+//! 1:1 MBT replay of `crates/actor/typed/specs/interface/typed_pool_router_contract.qnt`
 //! (#2626) against pools from `Routers::pool` on the actor system of an
 //! `ActorTestKit`: a round robin pool, a random one, and a consistent hashing
 //! one that its supervisor resumes.

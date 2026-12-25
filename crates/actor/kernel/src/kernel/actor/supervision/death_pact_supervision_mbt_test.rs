@@ -83,7 +83,7 @@ use crate::kernel::actor::supervision;
 use crate::kernel::actor::supervision::ActorError;
 use core::result;
 use std::io;
-const SPEC: &str = "../../crates/actor/bundle/specs/death_pact_supervision.qnt";
+const SPEC: &str = "../../crates/actor/bundle/specs/interface/death_pact_supervision_contract.qnt";
 const SEED: &str = "0x219";
 const SAMPLES: usize = 60;
 const STEPS: usize = 14;

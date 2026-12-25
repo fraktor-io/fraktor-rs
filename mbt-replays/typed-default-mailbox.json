@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/typed/specs/typed_default_mailbox.qnt",
+  "spec": "crates/actor/kernel/specs/boundary/typed_default_mailbox_boundary.qnt",
   "source": "crates/actor/kernel/src/kernel/executor/typed_default_mailbox_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor-kernel",

@@ -1,7 +1,7 @@
 {
   "issue": 2545,
   "behavior": "A new MergeHub producer registers itself in the queue of its elements and asks its upstream at once, for as many elements as its buffer holds, before the hub has read anything",
-  "spec": "crates/stream/bundle/specs/merge_hub_internals.qnt",
+  "spec": "crates/stream/kernel/specs/impl/merge_hub_internals_impl.qnt",
   "module": "merge_hub_internals",
   "run": "sendsBeforeTheHubReadsTest",
   "replay": "stream-merge-hub",

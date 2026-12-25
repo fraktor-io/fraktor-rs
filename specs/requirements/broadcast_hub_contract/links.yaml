@@ -3,7 +3,7 @@ domain: broadcast_hub_contract
 domain_code: SBH
 quint:
   specs:
-  - spec: crates/stream/bundle/specs/broadcast_hub_contract.qnt
+  - spec: crates/stream/bundle/specs/interface/broadcast_hub_contract.qnt
     model_internal: [init, step, settledStep, nobodyActs]
 pekko:
   ref: v2.0.0

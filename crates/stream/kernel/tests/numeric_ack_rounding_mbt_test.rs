@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! 1:1 MBT replay of `crates/stream/kernel/specs/numeric_ack_rounding.qnt` against the
+//! 1:1 MBT replay of `crates/stream/kernel/specs/interface/numeric_ack_rounding_contract.qnt` against the
 //! published Classic `ActorRefBackpressureSink` with a Long ACK and Float replies (#1898).
 //!
 //! Each `targetReplies` step sends the row's `lastReply` as an `f32`; the values are exact in

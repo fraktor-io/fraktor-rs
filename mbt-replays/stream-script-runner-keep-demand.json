@@ -1,5 +1,5 @@
 {
-  "spec": "crates/stream/testkit/specs/script_runner.qnt",
+  "spec": "crates/stream/testkit/specs/interface/script_runner_contract.qnt",
   "source": "crates/stream/testkit/src/testkit/script_runner/script_runner_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-stream-testkit",

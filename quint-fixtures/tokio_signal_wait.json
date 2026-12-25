@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/adaptor-tokio/specs/tokio_signal_wait.qnt",
+  "spec": "crates/actor/adaptor-tokio/specs/impl/tokio_signal_wait_impl.qnt",
   "out": "crates/actor/adaptor-tokio/tests/tokio_signal_wait_traces.json",
   "fields": ["s"],
   "projection": {"bigint": "integer", "keys": ["raised", "hasPendingNotified", "waiter", "secondHasPendingNotified", "secondWaiter", "notifyCount", "consumeCount"]},

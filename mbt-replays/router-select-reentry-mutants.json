@@ -9,5 +9,5 @@
   "job": "quint",
   "step": "quint-connect MBT",
   "test": "kernel_crate::kernel::routing::routed_endpoint::tests::routed_endpoint_mbt_test::router_select_reentry_mbt_rejects_each_mutant",
-  "spec": "crates/actor/bundle/specs/router_select_reentry.qnt"
+  "spec": "crates/actor/kernel/specs/impl/router_select_reentry_impl.qnt"
 }

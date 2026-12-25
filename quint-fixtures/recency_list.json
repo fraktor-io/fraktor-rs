@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/bundle/specs/recency_list.qnt",
+  "spec": "crates/actor/bundle/specs/interface/recency_list_contract.qnt",
   "out": "crates/actor/kernel/tests/recency_list_traces.json",
   "fields": ["order", "removed"],
   "projection": {"bigint": "integer"},

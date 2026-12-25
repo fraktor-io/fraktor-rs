@@ -1,7 +1,7 @@
 {
   "issue": 886,
   "behavior": "Read journal pages resume strictly after a tag offset and terminate on a finite empty page.",
-  "spec": "crates/persistence/port/specs/persistence_read_journal_port.qnt",
+  "spec": "crates/persistence/port/specs/interface/persistence_read_journal_port_contract.qnt",
   "module": "persistence_read_journal_port",
   "run": "tagTest",
   "replay": "persistence-read-journal-port",

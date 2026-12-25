@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/testkit-typed/specs/logging_event_message.qnt",
+  "spec": "crates/actor/testkit-typed/specs/interface/logging_event_message_contract.qnt",
   "source": "crates/actor/testkit-typed/tests/logging_event_message_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-testkit-typed",

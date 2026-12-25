@@ -37,7 +37,7 @@ use quint_connect::{
 };
 use serde::Deserialize;
 
-const SPEC: &str = "../typed/specs/typed_delivery_producer_change.qnt";
+const SPEC: &str = "../typed/specs/impl/typed_delivery_producer_change_impl.qnt";
 
 /// What the actors around the controllers see after one step. The producer of the
 /// last delivery is the current one.

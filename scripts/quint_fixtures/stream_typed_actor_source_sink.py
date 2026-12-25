@@ -1,12 +1,12 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Fixture for crates/stream/kernel/specs/stream_typed_actor_source_sink.qnt (#258)."""
+"""Fixture for crates/stream/kernel/specs/interface/stream_typed_actor_source_sink_contract.qnt (#258)."""
 
 from __future__ import annotations
 
 from quint_fixtures import Fixture, Mutant, project_stream_value
 
 FIXTURE = Fixture(
-    spec="crates/stream/kernel/specs/stream_typed_actor_source_sink.qnt",
+    spec="crates/stream/kernel/specs/interface/stream_typed_actor_source_sink_contract.qnt",
     out="crates/stream/typed/tests/stream_typed_actor_source_sink_traces.json",
     runs=(
         "actorSourceDrainAndAckTest",

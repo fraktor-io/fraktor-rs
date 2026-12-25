@@ -49,7 +49,7 @@
 
 ### 2.3 1 仕様小試作の実測結果
 
-- **対象仕様**：`crates/actor/testkit/specs/dead_letter_warning_subscription.qnt`（73 行、`quint-verify/dead_letter_warning_subscription.json` 登録済み、登録済み仕様で最小）。
+- **対象仕様**：`crates/actor/testkit/specs/interface/dead_letter_warning_subscription_contract.qnt`（73 行、`quint-verify/dead_letter_warning_subscription_contract.json` 登録済み、登録済み仕様で最小）。
 - **実行環境**：Mac、`heavy-queue run --kind lean`、`LEAN_NUM_THREADS=4`、`./node_modules/.bin/quint`（`0.35.0`）、`elan` Lean `v4.35.0`、warm `~/.quint/veil/workspace-1f711585ad60c8a2` キャッシュ。
 
 | 実験 | コマンド / 条件 | 結果 | 所要時間（wall） | 備考 |
@@ -214,7 +214,7 @@ Under the finalized #1353 policy, implementation verification (Aeneas/Charon) ru
   - Triggers are strictly `schedule` and `workflow_dispatch` (hourly `main` runs via #1349 `Heavy Dispatch`), never `pull_request` or `merge_group`. The job starts with `xtask veil hourly` checking `GITHUB_REF` (`refs/heads/main`) and `GITHUB_EVENT_NAME` by exact byte equality.
   - `veil-verify` is kept out of `Lean Verify Gate` `needs` and `scripts/check_pr.sh`; routing, guards, and steps are structurally verified by `xtask check-workflows` (`veil_verify_structural`).
 - **Ordered rollout plan across registered Quint specs (tracked in #1837)**:
-  - **Pilot (this PR, #1353)**: `crates/actor/testkit/specs/dead_letter_warning_subscription.qnt` with `tools/lean-veil/DeadLetterWarningSubscription.lean` (zero `sorry`, no `--trust-smt`, `--backend veil` + `--proofs`).
+  - **Pilot (this PR, #1353)**: `crates/actor/testkit/specs/interface/dead_letter_warning_subscription_contract.qnt` with `tools/lean-veil/DeadLetterWarningSubscription.lean` (zero `sorry`, no `--trust-smt`, `--backend veil` + `--proofs`).
   - **Classification rule (`--backend veil` vs `--proofs`)**:
     - Specs with bounded finite-state safety invariants or pure decision/protocol state machines target `--backend veil` + `--proofs` (Lean kernel proof under `tools/lean-veil/`).
     - Specs relying on Apalache-specific SMT/unbounded arithmetic or temporal properties start with `"veil": {}` (or remain Apalache-checked with explicit rationale) before incremental proof promotion.

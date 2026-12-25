@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/bundle/specs/child_announcement.qnt",
+  "spec": "crates/actor/kernel/specs/impl/child_announcement_impl.qnt",
   "source": "crates/actor/kernel/src/kernel/executor/child_announcement_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor-kernel",

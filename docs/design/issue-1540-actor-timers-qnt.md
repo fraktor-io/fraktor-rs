@@ -1,8 +1,8 @@
 # Issue #1540: `actor_timers.qnt` 設計メモ（Pekko v2.0.0 クリーンルームモデル）
 
 - 対象 issue：`#1540`（通常アクターの `Timers`・監督・Stash 連動）
-- モデル：`crates/actor/bundle/specs/actor_timers.qnt`（module `actor_timers`）
-- 登録：`quint-verify/actor_timers.json`
+- モデル：`crates/actor/bundle/specs/interface/actor_timers_contract.qnt`（module `actor_timers`）
+- 登録：`quint-verify/actor_timers_contract.json`
 - 作成方針：Pekko v2.0.0 の原典ソースおよび試験のみから作成（fraktor 側のコードは参照していない）。後続の Opus 担当が 1:1 の Rust MBT（`actor_timers_mbt_test.rs`）および `ledger/mbt-targets/`・`mbt-replays/` へ接続する前提の仕様モデル。
 
 ---
@@ -107,7 +107,7 @@
 - `step` が登録するペイロードは、単発なら `Tick(1)`、`Tick(2)`、`TickWithoutTimeout`、`Scheduled`、`PoisonPill`、反復なら `Tick(1)` と `Tick(2)`。
 - メールボックス上限：`MAX_MAILBOX = 4`
 - `quint typecheck`、`quint test --main=actor_timers`（正例 19 本と負の対照 9 本）、`quint run --main=actor_timers --invariant=invariant --max-samples=10000 --max-steps=20` を `heavy-queue` で実行する。
-- `quint-verify/actor_timers.json` の `max_steps = 6` は通常の CI（上限 60 秒）、`full_max_steps = 10` は Full（上限 120 秒）で使う。witness の run の手数は alt 1 が 8 手、alt 2 が 9 手で、10 手は両方の後続の Tick の配信と停止まで届く。
+- `quint-verify/actor_timers_contract.json` の `max_steps = 6` は通常の CI（上限 60 秒）、`full_max_steps = 10` は Full（上限 120 秒）で使う。witness の run の手数は alt 1 が 8 手、alt 2 が 9 手で、10 手は両方の後続の Tick の配信と停止まで届く。
 
 ### 状態の持ち方（#1678）
 
@@ -135,7 +135,7 @@ Apalache の検査の重さを抑えるため、状態を次の形で持つ。�
 - 9 種の負の対照では `MODE` を `<Mode>` に替えた .qnt の `run` を再生し、振る舞いが変わる手で実際の系と食い違うことを確かめる。
 - 再起動で Stash が戻ることは、witness の run `restartUnstashesStashedTimerMessageTest`（Stash.scala:88-90）で見る。負の対照は、再起動で stash を捨てる写し（`RestartDropsStash`）で、再起動のあとの配信を除いた run を再生し、系が退けることを確かめる。
 - Stash を使う run の deque のメールボックスでは、制御メッセージも、再起動がメールボックスの先頭に戻した stash を追い越せない。そこで、Stash 中に再起動する run では、アクターがタイマーのメッセージより先に、観測に入らない印のメッセージを stash する。再起動を終わらせる drive は、その印を渡す。
-- 登録：`mbt-replays/actor-timers.json`・`mbt-replays/actor-timers-mutants.json`・`quint-verify/actor_timers.json`。`ledger/mbt-targets/` は bug ごとの行なので、bug が出ていない #1540 では足さない。
+- 登録：`mbt-replays/actor-timers.json`・`mbt-replays/actor-timers-mutants.json`・`quint-verify/actor_timers_contract.json`。`ledger/mbt-targets/` は bug ごとの行なので、bug が出ていない #1540 では足さない。
 
 ## 7. 単発のキュー投入と受信タイムアウト
 
@@ -149,7 +149,7 @@ Apalache の検査の重さを抑えるため、状態を次の形で持つ。�
 
 ## 8. 時刻・初期遅延・`cancelAll`（`actor_timers_cadence.qnt`, #1115）
 
-- モデル：`crates/actor/bundle/specs/actor_timers_cadence.qnt`（module `actor_timers_cadence`）。登録：`quint-verify/actor_timers_cadence.json`、`mbt-replays/actor-timers-cadence.json`・`mbt-replays/actor-timers-cadence-mutants.json`。fixture は `scripts/quint_fixtures/actor_timers_cadence.py`。
+- モデル：`crates/actor/bundle/specs/interface/actor_timers_cadence_contract.qnt`（module `actor_timers_cadence`）。登録：`quint-verify/actor_timers_cadence_contract.json`、`mbt-replays/actor-timers-cadence.json`・`mbt-replays/actor-timers-cadence-mutants.json`。fixture は `scripts/quint_fixtures/actor_timers_cadence.py`。
 - `actor_timers.qnt` に時刻を足すと、10 手の Apalache が 35 秒台から 85 秒を超えた。キー・世代・インカーネーション・再起動・Stash は `actor_timers.qnt` に任せ、時刻を持つ部分だけを別の仕様にした。
 - 原典：`Timers.scala:162-180, 224-276, 377-380`、`dungeon/TimerSchedulerImpl.scala:70-109, 126-138`、`Scheduler.scala:81-91, 223-225`、`LightArrayRevolverScheduler.scala:143-157, 288-300`。固定遅延の次の実行はこの実行から `delay` 後、固定レートの次の実行はドリフトを引いて前の期限から間隔 1 つ後になる。LARS は遅れて置かれたタスクを実時計から数える（`checkQueue`）。
 - 状態：`now`、キーごとの期限 `due`、`fixedRate`、約束の記録（`firstDue`・`fired`・`lastDue`・`lastRun`）、投入済みの包み（キーと世代）、受け取った件数と最新の値、破棄した件数。遅延・間隔は `DELAY = 2`、反復の初期遅延は `Set(1, 3)` か `DELAY`、遅れは `LAG = 1`。再生では 1 単位を 100 ms とする。

@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! #1513: replays `crates/actor/bundle/specs/scheduler_worker.qnt` traces
+//! #1513: replays `crates/actor/kernel/specs/impl/scheduler_worker_impl.qnt` traces
 //! (written by scripts/quint_run_fixtures.py) on a real
 //! [`LightArrayRevolverScheduler`](super::super::LightArrayRevolverScheduler)
 //! with its background driver on a real clock. Each tick of a run is a task

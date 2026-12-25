@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Fixture for `crates/stream/kernel/specs/stage_actor_ref.qnt` (GraphStage.StageActor / LazyDispatch, #1898)."""
+"""Fixture for `crates/stream/kernel/specs/interface/stage_actor_ref_contract.qnt` (GraphStage.StageActor / LazyDispatch, #1898)."""
 
 from __future__ import annotations
 

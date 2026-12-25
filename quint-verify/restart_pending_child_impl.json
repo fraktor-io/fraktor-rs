@@ -1,0 +1,9 @@
+{
+  "spec": "crates/actor/kernel/specs/impl/restart_pending_child_impl.qnt",
+  "main": "restart_pending_child",
+  "invariant": "invariant",
+  "max_steps": 6,
+  "timeout_sec": 60,
+  "full_max_steps": 8,
+  "full_timeout_sec": 120
+}

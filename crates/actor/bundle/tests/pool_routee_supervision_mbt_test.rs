@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Replays the named runs of `specs/pool_routee_supervision.qnt` on round
+//! Replays the named runs of `specs/interface/pool_routee_supervision_contract.qnt` on round
 //! robin pools with a restarting supervisor or the system's user guardian.
 
 use core::{any::Any, time::Duration};

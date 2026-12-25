@@ -1,5 +1,5 @@
 {
-  "spec": "crates/remote/kernel/specs/remote_heavy_hitters.qnt",
+  "spec": "crates/remote/kernel/specs/interface/remote_heavy_hitters_contract.qnt",
   "source": "crates/remote/kernel/tests/heavy_hitters_spec.rs",
   "layer": "runtime",
   "target_crate": "fraktor-remote-kernel",

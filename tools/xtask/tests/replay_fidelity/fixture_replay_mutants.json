@@ -1,5 +1,5 @@
 {
-  "spec": "crates/persistence/kernel/specs/persistence_port_future.qnt",
+  "spec": "crates/persistence/kernel/specs/interface/persistence_port_future_contract.qnt",
   "source": "crates/persistence/kernel/tests/persistence_port_future_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-persistence-kernel",

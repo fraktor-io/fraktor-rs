@@ -706,7 +706,7 @@ fn collecting_destination(end: ActorRef<Vec<u64>>, end_seq: u64) -> Behavior<Del
   })
 }
 
-const SPEC: &str = "../typed/specs/typed_delivery.qnt";
+const SPEC: &str = "../typed/specs/impl/typed_delivery_impl.qnt";
 
 #[derive(Debug, Deserialize, PartialEq, Eq)]
 struct Observation {

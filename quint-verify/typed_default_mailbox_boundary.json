@@ -1,0 +1,9 @@
+{
+  "spec": "crates/actor/kernel/specs/boundary/typed_default_mailbox_boundary.qnt",
+  "main": "typed_default_mailbox",
+  "invariant": "invariant",
+  "max_steps": 2,
+  "timeout_sec": 60,
+  "full_max_steps": 2,
+  "full_timeout_sec": 90
+}

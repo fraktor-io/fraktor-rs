@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Replays crates/actor/testkit-typed/specs/watch_with_failure_text.qnt on
+//! Replays crates/actor/testkit-typed/specs/interface/watch_with_failure_text_contract.qnt on
 //! the system of a real `ActorTestKit` (#1574): a typed watcher registers
 //! each `watchWith` row with `watch_with`, `watch_with_debug` or `watch`, and
 //! the two sides of the failure the system logs must render the messages as

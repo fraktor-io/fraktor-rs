@@ -15,7 +15,7 @@
 // This file has been modified from the Apache Pekko original.
 
 //! 1:1 MBT replay of the RetryFlow runs of
-//! `crates/stream/kernel/specs/restart_retry_backoff.qnt` against `RetryFlowCoordinator`
+//! `crates/stream/kernel/specs/interface/restart_retry_backoff_contract.qnt` against `RetryFlowCoordinator`
 //! between four probes on `GraphInterpreter` (#1893).
 //!
 //! The replay observes the coordinator from outside: an element is in progress from the

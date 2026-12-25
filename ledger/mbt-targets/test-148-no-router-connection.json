@@ -1,7 +1,7 @@
 {
   "issue": 148,
   "behavior": "An actor spawned with NoRouter.props delivers sent messages (hello, end) to the underlying actor in FIFO order (RoutingSpec.scala:222-235: send message to connection)",
-  "spec": "crates/actor/bundle/specs/router_delivery_paths.qnt",
+  "spec": "crates/actor/bundle/specs/interface/router_delivery_paths_contract.qnt",
   "module": "router_delivery_paths",
   "run": "noRouterConnectionDeliveryTest",
   "replay": "router-delivery-paths",

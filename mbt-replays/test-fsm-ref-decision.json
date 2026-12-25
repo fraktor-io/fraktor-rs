@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/bundle/specs/test_fsm_ref_decision.qnt",
+  "spec": "crates/actor/bundle/specs/interface/test_fsm_ref_decision_contract.qnt",
   "source": "crates/actor/bundle/tests/test_fsm_ref_decision_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-testkit",

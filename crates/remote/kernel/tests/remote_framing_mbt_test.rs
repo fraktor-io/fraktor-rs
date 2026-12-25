@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! 1:1 MBT replay of `crates/remote/kernel/specs/remote_framing.qnt` against
+//! 1:1 MBT replay of `crates/remote/kernel/specs/interface/remote_framing_contract.qnt` against
 //! `TcpFramingDecoder` (#2404).
 
 mod support {

@@ -1,7 +1,7 @@
 {
   "issue": 2491,
   "behavior": "When the save of a snapshot fails or exceeds its limit, the supervisor deletes every snapshot with that sequence number before the caller gets the failure. The deletion has no reply.",
-  "spec": "crates/persistence/adaptor-tokio/specs/persistence_failed_snapshot_save.qnt",
+  "spec": "crates/persistence/adaptor-tokio/specs/interface/persistence_failed_snapshot_save_contract.qnt",
   "module": "persistence_failed_snapshot_save",
   "run": "failedSaveTest",
   "replay": "persistence-failed-snapshot-save",

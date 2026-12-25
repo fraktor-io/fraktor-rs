@@ -1,7 +1,7 @@
 {
   "issue": 662,
   "behavior": "A source post-stop error leaves its queued element available to the sink before completion.",
-  "spec": "crates/stream/kernel/specs/graph_interpreter.qnt",
+  "spec": "crates/stream/kernel/specs/interface/graph_interpreter_contract.qnt",
   "module": "graph_interpreter_replay",
   "run": "postStopFailureAndDeliveryReplayTest",
   "replay": "stream-graph-interpreter",

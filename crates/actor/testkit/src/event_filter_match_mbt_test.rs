@@ -29,7 +29,7 @@ use crate::{
   tests::{assert_invariant_rejects, assert_rejects_mutants, pick, run_mbt, MbtMutant},
 };
 
-const SPEC: &str = "specs/event_filter_match.qnt";
+const SPEC: &str = "specs/interface/event_filter_match_contract.qnt";
 const SEED: &str = "0x1408";
 const SAMPLES: usize = 64;
 const STEPS: usize = 8;

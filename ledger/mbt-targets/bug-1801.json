@@ -1,7 +1,7 @@
 {
   "issue": 1801,
   "behavior": "log-dead-letters-during-shutdown = off かつ終了型 CoordinatedShutdown 中は dead letter をログせず、log-dead-letters-during-shutdown = on または非終了型（terminate-actor-system = off・reason-overrides）の CoordinatedShutdown ではログを継続する（Pekko v2.0.0 DeadLetterListener.scala:43,53,169-193・DeadLetterListenerShutdownSpec.scala:106-183）",
-  "spec": "crates/actor/bundle/specs/dead_letter_listener.qnt",
+  "spec": "crates/actor/bundle/specs/interface/dead_letter_listener_contract.qnt",
   "module": "dead_letter_listener",
   "run": "shutdownOffSuppressesDuringTerminateTest",
   "replay": "dead-letter-listener",

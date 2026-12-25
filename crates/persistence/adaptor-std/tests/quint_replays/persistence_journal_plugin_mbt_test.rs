@@ -46,7 +46,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::mbt_support_test::{pick, run_mbt, Walks};
 
-const SPEC: &str = "../bundle/specs/persistence_journal_plugin_contract.qnt";
+const SPEC: &str = "../bundle/specs/interface/persistence_journal_plugin_contract.qnt";
 /// The contract writes `Long.MaxValue` as this number.
 const NO_BOUND: u64 = 9;
 

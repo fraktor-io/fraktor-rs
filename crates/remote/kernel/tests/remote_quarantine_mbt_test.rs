@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! 1:1 MBT replay of `crates/remote/kernel/specs/remote_quarantine.qnt` against
+//! 1:1 MBT replay of `crates/remote/kernel/specs/interface/remote_quarantine_contract.qnt` against
 //! `QuarantineAssociation` and `InboundQuarantineCheck` (#265).
 
 mod support {

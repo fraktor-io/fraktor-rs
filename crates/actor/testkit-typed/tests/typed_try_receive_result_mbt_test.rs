@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Replays the runs of `crates/actor/typed/specs/typed_try_receive_result.qnt`
+//! Replays the runs of `crates/actor/typed/specs/interface/typed_try_receive_result_contract.qnt`
 //! directly against real `fraktor-actor-typed` behaviors, interceptors, and
 //! `ActorAdapter` (#2195).
 

@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Replays the runs of `specs/logging_filter_marker.qnt` on a real actor
+//! Replays the runs of `specs/interface/logging_filter_marker_contract.qnt` on a real actor
 //! system (#1160), and rejects the runs of each mutant of the spec at the
 //! step, action and field the mutant breaks.
 //!

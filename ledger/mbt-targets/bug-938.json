@@ -1,7 +1,7 @@
 {
   "issue": 938,
   "behavior": "ActorSystem と WeakActorSystem の run_one・run_until_idle は、はじめに系の scheduler の仕事のうち期限の来たものを、期限の早い順（同じ刻みの中は預けた順）に撃ち、そのメッセージを宛先の mailbox の後ろに積む。受信の期限のように表に残る期限も、同じ順に入る（同じ刻みの中では scheduler の仕事のあと）。run_until_idle は同じ呼び出しで配り終える。run_one は1回に1件だけを配るので、撃った仕事のメッセージは、同じ mailbox で先に待つメッセージが配られたあとの呼び出しで届く（別のアクターの mailbox との順は決めない）。手で回す系では、遅延を頼んだ時から数えるので、頼んだあと初めての駆動が期限を過ぎていれば、その呼び出しで撃つ。await_envelope は、scheduler の仕事の期限が来た刻みで待ちを終え、仕事は次の駆動に残す（#36）",
-  "spec": "crates/actor/bundle/specs/system_scheduler_drive.qnt",
+  "spec": "crates/actor/bundle/specs/interface/system_scheduler_drive_contract.qnt",
   "module": "system_scheduler_drive",
   "run": "scheduledWorkFiresOnRunUntilIdleTest",
   "replay": "system-scheduler-drive",

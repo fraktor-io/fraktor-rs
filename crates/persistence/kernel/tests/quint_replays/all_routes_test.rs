@@ -27,7 +27,7 @@ use crate::{
   port_route::Route,
 };
 
-const SPEC: &str = "../port/specs/persistence_state_error.qnt";
+const SPEC: &str = "../port/specs/interface/persistence_state_error_contract.qnt";
 const RUNS: [(&str, usize); 1] = [("conflictRevisionsTest", 5)];
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]

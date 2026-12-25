@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Replays the named runs of `specs/router_management.qnt` on real round-robin
+//! Replays the named runs of `specs/interface/router_management_contract.qnt` on real round-robin
 //! pool routers, covering empty-pool `AdjustPoolSize(<=0)` growth (#145),
 //! duplicate routees during `AdjustPoolSize` shrink (#146), and the 100 ms
 //! `PoisonPill` grace period for removed direct children (#147)

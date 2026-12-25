@@ -15,7 +15,7 @@
 // This file has been modified from the Apache Pekko original.
 
 //! When an association drops its compression tables: tests over the wire and the replay of
-//! `specs/remote_compression_drop.qnt` (#451).
+//! `specs/interface/remote_compression_drop_contract.qnt` (#451).
 
 use std::{cell::RefCell, collections::BTreeSet, path::Path, rc::Rc, result};
 
@@ -504,7 +504,7 @@ fn replay(init: &str) -> (Result<()>, Log) {
       let config = Config {
         test_name: format!("remote_compression_drop {init}"),
         gen_config: RunConfig {
-          spec: "specs/remote_compression_drop.qnt".into(),
+          spec: "specs/interface/remote_compression_drop_contract.qnt".into(),
           main: None,
           init: Some(init.to_owned()),
           step: None,

@@ -9,7 +9,7 @@ def project(_field: str, observation: object) -> object:
 
 
 FIXTURE = Fixture(
-    spec="crates/actor/typed/specs/typed_scheduler_adapter.qnt",
+    spec="crates/actor/typed/specs/interface/typed_scheduler_adapter_contract.qnt",
     out="crates/actor/testkit-typed/tests/typed_scheduler_adapter_traces.json",
     fields=("seen",),
     project=project,

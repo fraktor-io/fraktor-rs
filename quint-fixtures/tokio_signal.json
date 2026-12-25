@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/adaptor-tokio/specs/tokio_signal.qnt",
+  "spec": "crates/actor/adaptor-tokio/specs/interface/tokio_signal_contract.qnt",
   "out": "crates/actor/adaptor-tokio/tests/tokio_signal_traces.json",
   "fields": ["blocked", "pending", "trues", "falses"],
   "projection": {"bigint": "integer"},

@@ -9,7 +9,7 @@
   "job": "check",
   "step": "cargo test",
   "generator": "scripts/quint_run_fixtures.py",
-  "spec": "crates/actor/bundle/specs/hot_swap.qnt",
+  "spec": "crates/actor/bundle/specs/interface/hot_swap_contract.qnt",
   "test": "hot_swap_rejects_each_mutant",
   "fixtures": [
     "crates/actor/bundle/tests/hot_swap_discard_drops_all_traces.json",

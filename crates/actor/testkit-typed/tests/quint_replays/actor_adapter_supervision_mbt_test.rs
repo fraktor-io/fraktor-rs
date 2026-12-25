@@ -51,7 +51,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::walks::{Recorder, Walks, SAMPLES, SEED};
 
-const SPEC: &str = "../typed/specs/actor_adapter_supervision.qnt";
+const SPEC: &str = "../typed/specs/interface/actor_adapter_supervision_contract.qnt";
 const STEPS: usize = 6;
 const WAIT: Duration = Duration::from_secs(2);
 

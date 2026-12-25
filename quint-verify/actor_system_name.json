@@ -1,9 +1,0 @@
-{
-  "spec": "crates/actor/bundle/specs/actor_system_name.qnt",
-  "main": "actor_system_name",
-  "invariant": "invariant",
-  "max_steps": 4,
-  "timeout_sec": 60,
-  "full_max_steps": 6,
-  "full_timeout_sec": 90
-}

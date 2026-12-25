@@ -4,7 +4,7 @@
   "target": "kernel_source_tests",
   "job": "quint",
   "step": "quint-connect MBT",
-  "spec": "crates/actor/bundle/specs/fsm_failed_initialize_timers.qnt",
+  "spec": "crates/actor/bundle/specs/interface/fsm_failed_initialize_timers_contract.qnt",
   "test": "kernel_crate::kernel::actor::fsm::construction_mbt_test::fsm_failed_initialize_timers_rejects_each_mutant",
   "layer": "runtime",
   "target_crate": "fraktor-actor-kernel",

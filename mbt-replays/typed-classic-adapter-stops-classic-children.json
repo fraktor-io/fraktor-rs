@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/typed/specs/typed_classic_adapter.qnt",
+  "spec": "crates/actor/typed/specs/interface/typed_classic_adapter_contract.qnt",
   "source": "crates/actor/testkit-typed/tests/typed_classic_adapter_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor-typed",

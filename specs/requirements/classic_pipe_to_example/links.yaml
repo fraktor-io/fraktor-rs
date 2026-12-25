@@ -3,7 +3,7 @@ domain: classic_pipe_to_example
 domain_code: CPT
 quint:
   specs:
-  - spec: crates/actor/bundle/specs/classic_pipe_to_example.qnt
+  - spec: crates/actor/bundle/specs/boundary/classic_pipe_to_example_boundary.qnt
     model_internal:
     - step
 pekko:
@@ -12,15 +12,15 @@ pekko:
 scenarios:
   SCN-CPT-001:
     quint_runs:
-    - classic_pipe_to_example::repliesTest
-    - classic_pipe_to_example::capacityTest
-    - classic_pipe_to_example::refillTest
+    - classic_pipe_to_example_boundary::repliesTest
+    - classic_pipe_to_example_boundary::capacityTest
+    - classic_pipe_to_example_boundary::refillTest
     quint_actions:
-    - classic_pipe_to_example::update
-    - classic_pipe_to_example::complete
+    - classic_pipe_to_example_boundary::update
+    - classic_pipe_to_example_boundary::complete
     quint_invariants:
-    - classic_pipe_to_example::bounded
-    - classic_pipe_to_example::rejectedOnlyAtCapacity
+    - classic_pipe_to_example_boundary::bounded
+    - classic_pipe_to_example_boundary::rejectedOnlyAtCapacity
     mbt_replays:
     - mbt-replays/classic-pipe-to-example.json
     rust_tests:
@@ -30,12 +30,12 @@ scenarios:
     - actor/src/main/scala/org/apache/pekko/pattern/PipeToSupport.scala:31-35
   SCN-CPT-002:
     quint_runs:
-    - classic_pipe_to_example::restartTest
+    - classic_pipe_to_example_boundary::restartTest
     quint_actions:
-    - classic_pipe_to_example::restart
-    - classic_pipe_to_example::completeOld
+    - classic_pipe_to_example_boundary::restart
+    - classic_pipe_to_example_boundary::completeOld
     quint_invariants:
-    - classic_pipe_to_example::staleIsolated
+    - classic_pipe_to_example_boundary::staleIsolated
     mbt_replays:
     - mbt-replays/classic-pipe-to-example.json
     rust_tests:
@@ -47,20 +47,20 @@ scenarios:
     - actor/src/main/scala/org/apache/pekko/actor/FaultHandling.scala:214-223
     - actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:278-296
 negative_control_runs:
-  classic_pipe_to_example::capacityTest:
+  classic_pipe_to_example_boundary::capacityTest:
     ears_ids:
     - EARS-CPT-001
     breaks:
-    - classic_pipe_to_example::bounded
-    - classic_pipe_to_example::rejectedOnlyAtCapacity
+    - classic_pipe_to_example_boundary::bounded
+    - classic_pipe_to_example_boundary::rejectedOnlyAtCapacity
     mbt_replays:
     - mbt-replays/classic-pipe-to-example-over-capacity.json
     - mbt-replays/classic-pipe-to-example-early-rejection.json
-  classic_pipe_to_example::restartTest:
+  classic_pipe_to_example_boundary::restartTest:
     ears_ids:
     - EARS-CPT-002
     breaks:
-    - classic_pipe_to_example::staleIsolated
+    - classic_pipe_to_example_boundary::staleIsolated
     mbt_replays:
     - mbt-replays/classic-pipe-to-example-stale-completion.json
 source_cases:

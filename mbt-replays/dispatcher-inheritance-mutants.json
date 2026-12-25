@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/bundle/specs/dispatcher_inheritance.qnt",
+  "spec": "crates/actor/bundle/specs/interface/dispatcher_inheritance_contract.qnt",
   "source": "crates/actor/bundle/tests/dispatcher_inheritance_mbt_test.rs",
   "package": "fraktor-actor",
   "target": "dispatcher_inheritance_mbt_test",

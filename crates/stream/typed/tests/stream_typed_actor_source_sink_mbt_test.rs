@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! 1:1 MBT replay of `crates/stream/kernel/specs/stream_typed_actor_source_sink.qnt` (#258).
+//! 1:1 MBT replay of `crates/stream/kernel/specs/interface/stream_typed_actor_source_sink_contract.qnt` (#258).
 
 extern crate fraktor_actor;
 

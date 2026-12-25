@@ -17,7 +17,7 @@ def observed_state(_field: str, state: dict) -> dict:
 
 
 FIXTURE = Fixture(
-    spec="crates/actor/adaptor-std/specs/std_condvar_queue.qnt",
+    spec="crates/actor/adaptor-std/specs/interface/std_condvar_queue_contract.qnt",
     out="crates/actor/adaptor-std/tests/std_condvar_queue_traces.json",
     runs=(
         "signalReachesEarliestWaiterTest",

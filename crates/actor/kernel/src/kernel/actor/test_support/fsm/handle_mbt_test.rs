@@ -40,7 +40,7 @@ use crate::kernel::{
 };
 
 use std::io;
-const SPEC: &str = "../../crates/actor/bundle/specs/fsm_handle_reentry.qnt";
+const SPEC: &str = "../../crates/actor/kernel/specs/impl/fsm_handle_reentry_impl.qnt";
 
 /// What the user code read, recorded when the hook runs.
 #[derive(Clone, Copy, Default)]

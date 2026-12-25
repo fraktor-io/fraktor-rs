@@ -1,9 +1,0 @@
-{
-  "spec": "crates/actor/bundle/specs/actor_creation.qnt",
-  "main": "actor_creation",
-  "invariant": "invariant",
-  "max_steps": 11,
-  "timeout_sec": 120,
-  "full_max_steps": 11,
-  "full_timeout_sec": 240
-}

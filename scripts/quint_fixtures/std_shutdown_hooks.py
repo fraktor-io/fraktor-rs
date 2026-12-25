@@ -20,7 +20,7 @@ def observed_state(_field: str, state: dict) -> dict:
 
 
 FIXTURE = Fixture(
-    spec="crates/actor/adaptor-std/specs/std_shutdown_hooks.qnt",
+    spec="crates/actor/adaptor-std/specs/boundary/std_shutdown_hooks_boundary.qnt",
     out="crates/actor/adaptor-std/tests/std_shutdown_hooks_traces.json",
     runs=(
         "addRemoveAndTriggerTest",

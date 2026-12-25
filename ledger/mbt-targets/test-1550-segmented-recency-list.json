@@ -2,7 +2,7 @@
   "issue": 1550,
   "tracking_issue": 1550,
   "behavior": "Pekko v2.0.0 の SegmentedRecencyList は再参照した値を昇格し、保護段があふれたら古い値を降格する。上限超過時は上段から保護段を調整し、最下段の古い値を退避する。期限切れは全段で最後の参照が古い順に返す。",
-  "spec": "crates/actor/bundle/specs/segmented_recency_list.qnt",
+  "spec": "crates/actor/bundle/specs/interface/segmented_recency_list_contract.qnt",
   "module": "segmented_recency_list",
   "run": "twoSegmentsTest",
   "replay": "segmented-recency-list",

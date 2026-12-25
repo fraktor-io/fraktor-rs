@@ -58,7 +58,7 @@ use quint_connect::{
 use serde::Deserialize;
 use support::{Difference, WatchedDriver};
 
-const SPEC: &str = "../bundle/specs/lend_cell.qnt";
+const SPEC: &str = "specs/impl/lend_cell_impl.qnt";
 const SEED: &str = "0x2535";
 const SAMPLES: usize = 300;
 const STEPS: usize = 24;

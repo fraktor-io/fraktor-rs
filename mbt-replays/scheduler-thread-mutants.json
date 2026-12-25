@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/bundle/specs/scheduler_thread.qnt",
+  "spec": "crates/actor/bundle/specs/interface/scheduler_thread_contract.qnt",
   "source": "crates/actor/bundle/tests/scheduler_thread_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor",

@@ -3,7 +3,7 @@ domain: classic_aggregator_example
 domain_code: CAG
 quint:
   specs:
-  - spec: crates/actor/bundle/specs/classic_aggregator_example.qnt
+  - spec: crates/actor/bundle/specs/boundary/classic_aggregator_example_boundary.qnt
     model_internal:
     - step
 pekko:
@@ -12,15 +12,15 @@ pekko:
 scenarios:
   SCN-CAG-001:
     quint_runs:
-    - classic_aggregator_example::completeTest
-    - classic_aggregator_example::partialTest
-    - classic_aggregator_example::emptyTest
+    - classic_aggregator_example_boundary::completeTest
+    - classic_aggregator_example_boundary::partialTest
+    - classic_aggregator_example_boundary::emptyTest
     quint_actions:
-    - classic_aggregator_example::tick
-    - classic_aggregator_example::quote
+    - classic_aggregator_example_boundary::tick
+    - classic_aggregator_example_boundary::quote
     quint_invariants:
-    - classic_aggregator_example::onlyOnce
-    - classic_aggregator_example::completeOrIdle
+    - classic_aggregator_example_boundary::onlyOnce
+    - classic_aggregator_example_boundary::completeOrIdle
     mbt_replays:
     - mbt-replays/classic-aggregator-example.json
     rust_tests:
@@ -30,11 +30,11 @@ scenarios:
     - actor-typed-tests/src/test/scala/docs/org/apache/pekko/typed/Aggregator.scala:29-61
     - actor-typed-tests/src/test/scala/docs/org/apache/pekko/typed/AggregatorSpec.scala:86-123
 negative_control_runs:
-  classic_aggregator_example::emptyTest:
+  classic_aggregator_example_boundary::emptyTest:
     ears_ids:
     - EARS-CAG-001
     breaks:
-    - classic_aggregator_example::completeOrIdle
+    - classic_aggregator_example_boundary::completeOrIdle
     mbt_replays:
     - mbt-replays/classic-aggregator-example-mutant.json
 source_cases:

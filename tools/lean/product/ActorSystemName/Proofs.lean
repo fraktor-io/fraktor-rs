@@ -2,7 +2,7 @@ import ActorSystemName.Funs
 import ActorSystemName.Spec
 /-
 Proofs that the ActorSystem name validation rule satisfies the invariants of
-`crates/actor/bundle/specs/actor_system_name.qnt` (GAP-LC-003, #132) and
+`crates/actor/bundle/specs/interface/actor_system_name_contract.qnt` (GAP-LC-003, #132) and
 that the Aeneas-extracted `InvalidActorSystemNameException::check` refines
 `isValidSystemName` for all byte slices of arbitrary length.
 

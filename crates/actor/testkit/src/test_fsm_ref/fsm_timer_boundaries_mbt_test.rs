@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Replays random walks of `crates/actor/bundle/specs/fsm_timer_boundaries.qnt`
+//! Replays random walks of `crates/actor/bundle/specs/interface/fsm_timer_boundaries_contract.qnt`
 //! on a [`TestFsmRef`] with `quint-connect`. The timers are on the wheel of the
 //! system, whose tick is the one of the spec, and the replay moves its clock.
 //!
@@ -56,7 +56,7 @@ use super::traced_system_test::{failure_of, ManualClock, TracedSystem};
 use crate::test_fsm_ref::TestFsmRef;
 use crate::tests::{assert_rejected_at, replay_mbt, Traces};
 
-const SPEC: &str = "../bundle/specs/fsm_timer_boundaries.qnt";
+const SPEC: &str = "../bundle/specs/interface/fsm_timer_boundaries_contract.qnt";
 const SEED: &str = "0x2474";
 const SAMPLES: usize = 200;
 const STEPS: usize = 12;

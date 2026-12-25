@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/bundle/specs/circuit_breaker.qnt",
+  "spec": "crates/actor/bundle/specs/interface/circuit_breaker_contract.qnt",
   "source": "crates/actor/bundle/tests/circuit_breaker_mbt_test.rs",
   "package": "fraktor-actor",
   "target": "circuit_breaker_mbt_test",

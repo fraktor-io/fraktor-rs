@@ -2,7 +2,7 @@
 
 English | [日本語](./issue-1278-actor-termination-assert-unwind.ja.md)
 
-This continues #1265 by applying its action style (splitting lock sections, external calls, re-entry, and panics into standalone actions, and placing pre-fix behavior in bug actions excluded from `step`) to `crates/actor/bundle/specs/actor_termination.qnt`.
+This continues #1265 by applying its action style (splitting lock sections, external calls, re-entry, and panics into standalone actions, and placing pre-fix behavior in bug actions excluded from `step`) to `crates/actor/kernel/specs/impl/actor_termination_impl.qnt`.
 
 ## Target bug
 

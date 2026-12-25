@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""The fixture of crates/actor/bundle/specs/parallel_executor_lifecycle.qnt (#1224, #2209).
+"""The fixture of crates/actor/bundle/specs/interface/parallel_executor_lifecycle_contract.qnt (#1224, #2209).
 
 Replays the system termination settling, reverse-order callback draining,
 closed-callback rejection, and fatal delivery lifecycle runs on a real

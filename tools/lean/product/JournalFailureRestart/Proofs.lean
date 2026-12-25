@@ -1,7 +1,7 @@
 /-
 Proofs about `JournalFailurePolicy` and `JournalFailureBackoff`
 (`crates/persistence/domain/src/journal_failure/`, #2400), against the Spec translated from
-`crates/persistence/kernel/specs/persistence_write_failure.qnt`:
+`crates/persistence/kernel/specs/interface/persistence_write_failure_contract.qnt`:
 
 | `persistence_write_failure.qnt` | theorem                                                    |
 |---------------------------------|------------------------------------------------------------|

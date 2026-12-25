@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! MBT replay of `crates/actor/typed/specs/actor_timers_real_system.qnt`
+//! MBT replay of `crates/actor/typed/specs/interface/actor_timers_real_system_contract.qnt`
 //! (#1967) against the typed timers of an actor on the actor system.
 //!
 //! The system's clock is the test's: a `fire` step moves it past the delay

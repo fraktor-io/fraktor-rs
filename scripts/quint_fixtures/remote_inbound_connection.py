@@ -4,7 +4,7 @@
 from quint_fixtures import Fixture, Mutant, project_stream_value
 
 FIXTURE = Fixture(
-    spec="crates/remote/kernel/specs/remote_inbound_connection.qnt",
+    spec="crates/remote/kernel/specs/interface/remote_inbound_connection_contract.qnt",
     out="crates/remote/kernel/tests/remote_inbound_connection_traces.json",
     runs=(
         "decodeFailureDropsAndContinuesTest",

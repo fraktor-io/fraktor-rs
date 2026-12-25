@@ -4,7 +4,7 @@
 from quint_fixtures import Fixture, Mutant, project_stream_value
 
 FIXTURE = Fixture(
-    spec="crates/stream/kernel/specs/actor_graph_interpreter_driver.qnt",
+    spec="crates/stream/kernel/specs/interface/actor_graph_interpreter_driver_contract.qnt",
     main="driver_lifecycle_replay",
     out="crates/stream/kernel/tests/driver_lifecycle_traces.json",
     project=project_stream_value,

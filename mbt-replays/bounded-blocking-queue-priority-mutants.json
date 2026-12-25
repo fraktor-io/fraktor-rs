@@ -9,7 +9,7 @@
   "job": "check",
   "step": "cargo test",
   "generator": "scripts/quint_run_fixtures.py",
-  "spec": "crates/actor/bundle/specs/bounded_blocking_queue.qnt",
+  "spec": "crates/actor/bundle/specs/interface/bounded_blocking_queue_contract.qnt",
   "test": "bounded_blocking_queue_on_a_priority_backing_queue_rejects_each_mutant",
   "fixture": "crates/actor/bundle/tests/bounded_blocking_queue_panic_empties_traces.json"
 }

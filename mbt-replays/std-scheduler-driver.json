@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/adaptor-std/specs/std_scheduler_driver.qnt",
+  "spec": "crates/actor/adaptor-std/specs/interface/std_scheduler_driver_contract.qnt",
   "source": "crates/actor/adaptor-std/tests/std_scheduler_driver_mbt_test.rs",
   "layer": "io-adaptor",
   "target_crate": "fraktor-actor-adaptor-std",

@@ -1,7 +1,7 @@
 {
   "issue": 2068,
   "behavior": "EdgeGatewaySession serves one edge device over the connections that it opens. A protocol violation ends the connection, a link that fails ends it too, a lack of send slots or a repeated frame costs only that frame, waiting messages survive to the next connection, a new connection that greets takes the place of the current one, the messages that arrived before the end are still delivered, and stopping returns every message that was never sent.",
-  "spec": "crates/edge/kernel/specs/edge_gateway_session.qnt",
+  "spec": "crates/edge/kernel/specs/interface/edge_gateway_session_contract.qnt",
   "module": "edge_gateway_session",
   "run": "queueOutlivesTheConnectionTest",
   "replay": "edge-gateway-session",

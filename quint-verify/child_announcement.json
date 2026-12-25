@@ -1,9 +1,0 @@
-{
-  "spec": "crates/actor/bundle/specs/child_announcement.qnt",
-  "main": "child_announcement",
-  "invariant": "invariant",
-  "max_steps": 2,
-  "timeout_sec": 60,
-  "full_max_steps": 3,
-  "full_timeout_sec": 120
-}

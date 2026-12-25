@@ -46,7 +46,7 @@
 
 ## 検証
 
-- `crates/actor/testkit/specs/test_probe_poison_pill.qnt` に、別のスレッドから送る段 `sendPoisonPillFromAnotherThread` と、送り手が失敗したかを表す `senderFailed` を足した。原典では送り手は失敗せず、この段は `sendPoisonPill` と同じように probe を止める。run は `poisonPillFromAnotherThreadStopsTheWatchedProbeTest` である。
+- `crates/actor/testkit/specs/interface/test_probe_poison_pill_contract.qnt` に、別のスレッドから送る段 `sendPoisonPillFromAnotherThread` と、送り手が失敗したかを表す `senderFailed` を足した。原典では送り手は失敗せず、この段は `sendPoisonPill` と同じように probe を止める。run は `poisonPillFromAnotherThreadStopsTheWatchedProbeTest` である。
 - `tests/test_probe_poison_pill_mbt_test.rs` の再生では、中継のアクターが自分の `receive` の中で新しいスレッドを起こし、そこから `PoisonPill` を送って join する。系を駆動するスレッドが送りのあいだずっと permit を持つので、時間の競り合いに頼らずに場面を作れる。
 - 負の対照は、修正前の振る舞いを表す変異 `sender_enters_the_system` である。送り手が系に入って失敗し、probe は動いたままになる。再生は `sendPoisonPillFromAnotherThread` の段でこれを退ける。#1166 の変異 `pill_is_a_message` は、もとの 2 つの run だけで使う。仕様の中でも、#1190 にならい、修正前の振る舞いを `sendPoisonPillFromAnotherThreadBugSenderFails` として持つ（`step` には入れない）。run `bugSenderEntersTheSystemTest` は、`senderNeverFails` と `stoppedByTheFirstPill` が破れて `invariant` が成り立たないことを `quint test` で示す。
 - `PoisonPill` と次の駆動のあいだに送ったメッセージは、`test_probe_test.rs` の `a_message_sent_after_the_poison_pill_goes_to_dead_letters` で確かめる。dead letters を購読した probe でそのあいだに送っても戻ることは、`a_probe_that_subscribes_to_dead_letters_does_not_receive_its_own_after_the_poison_pill` で確かめる。

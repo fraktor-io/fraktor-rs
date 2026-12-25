@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Replays the named runs of `specs/coordinated_shutdown_dag.qnt` (#2097)
+//! Replays the named runs of `specs/interface/coordinated_shutdown_dag_contract.qnt` (#2097)
 //! against real `CoordinatedShutdownConfig` and `CoordinatedShutdownSettings`.
 
 use core::time::Duration;

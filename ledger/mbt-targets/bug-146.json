@@ -1,7 +1,7 @@
 {
   "issue": 146,
   "behavior": "When AdjustPoolSize shrinks a non-resizable pool router containing duplicate routees, RoutedActorCell removes every entry equal to each abandoned routee, unwatches each abandoned routee, stops direct children via stopIfChild, and keeps the router head alive (Pekko v2.0.0 RoutedActorCell.scala:82-89, 101-112, 206-214)",
-  "spec": "crates/actor/bundle/specs/router_management.qnt",
+  "spec": "crates/actor/bundle/specs/interface/router_management_contract.qnt",
   "module": "router_management",
   "run": "duplicateChildShrinkTest",
   "replay": "router-management",

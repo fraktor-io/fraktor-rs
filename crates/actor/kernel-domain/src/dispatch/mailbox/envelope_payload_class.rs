@@ -19,7 +19,7 @@
 /// The payload category of an undeliverable or rejected user envelope.
 ///
 /// Mirrors the dispatch cases of `DeadLettersShared::route_undeliverable` and
-/// `crates/actor/bundle/specs/mailbox_dead_letter_routing.qnt`.
+/// `crates/actor/bundle/specs/interface/mailbox_dead_letter_routing_contract.qnt`.
 #[derive(Clone, Copy, PartialEq, Eq)]
 #[cfg_attr(test, derive(Debug))]
 pub enum EnvelopePayloadClass {

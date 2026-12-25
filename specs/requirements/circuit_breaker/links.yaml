@@ -3,8 +3,8 @@ domain: circuit_breaker
 domain_code: CBR
 quint:
   specs:
-  - spec: crates/actor/bundle/specs/circuit_breaker.qnt
-  - spec: crates/actor/bundle/specs/circuit_breaker_drop_reentrancy.qnt
+  - spec: crates/actor/bundle/specs/interface/circuit_breaker_contract.qnt
+  - spec: crates/actor/bundle/specs/interface/circuit_breaker_drop_reentrancy_contract.qnt
     invariant_root: invariant
     step_action: step
     model_internal:
@@ -16,24 +16,24 @@ pekko:
 scenarios:
   SCN-CBR-001:
     quint_runs:
-    - circuit_breaker::timeoutListenerTest
-    - circuit_breaker::tripsAtMaxFailuresTest
-    - circuit_breaker::successResetsCountTest
-    - circuit_breaker::definedVerdictTest
-    - circuit_breaker::zeroCallTimeoutIgnoresDefinitionTest
-    - circuit_breaker::callTimeoutCountsFailureTest
-    - circuit_breaker::staleClosedFailureWhileOpenTest
-    - circuit_breaker::reentrantFailBeforeSuccessTest
-    - circuit_breaker::reentrantFailInClosedTest
-    - circuit_breaker::reentrantSucceedAfterTimedFailureTest
-    - circuit_breaker::reentrantSucceedBeforeUntimedFailureTest
+    - circuit_breaker_contract::timeoutListenerTest
+    - circuit_breaker_contract::tripsAtMaxFailuresTest
+    - circuit_breaker_contract::successResetsCountTest
+    - circuit_breaker_contract::definedVerdictTest
+    - circuit_breaker_contract::zeroCallTimeoutIgnoresDefinitionTest
+    - circuit_breaker_contract::callTimeoutCountsFailureTest
+    - circuit_breaker_contract::staleClosedFailureWhileOpenTest
+    - circuit_breaker_contract::reentrantFailBeforeSuccessTest
+    - circuit_breaker_contract::reentrantFailInClosedTest
+    - circuit_breaker_contract::reentrantSucceedAfterTimedFailureTest
+    - circuit_breaker_contract::reentrantSucceedBeforeUntimedFailureTest
     quint_actions:
-    - circuit_breaker::completeInStep
-    - circuit_breaker::timeout
+    - circuit_breaker_contract::completeInStep
+    - circuit_breaker_contract::timeout
     quint_invariants:
-    - circuit_breaker::settledOnce
-    - circuit_breaker::timeoutJudgedFirst
-    - circuit_breaker::failureNotedAfterJudgment
+    - circuit_breaker_contract::settledOnce
+    - circuit_breaker_contract::timeoutJudgedFirst
+    - circuit_breaker_contract::failureNotedAfterJudgment
     mbt_replays:
     - mbt-replays/circuit-breaker.json
     rust_tests:
@@ -42,19 +42,19 @@ scenarios:
     - actor/src/main/scala/org/apache/pekko/pattern/CircuitBreaker.scala:804-857
   SCN-CBR-002:
     quint_runs:
-    - circuit_breaker::panicHoldsProbeTest
-    - circuit_breaker::halfOpenSingleProbeTest
-    - circuit_breaker::halfOpenProbeFailureReopensTest
-    - circuit_breaker::droppedProbeTimesOutTest
-    - circuit_breaker::staleProbeClosesLaterEpochTest
-    - circuit_breaker::refusedCallTimerSkipsBodyTest
+    - circuit_breaker_contract::panicHoldsProbeTest
+    - circuit_breaker_contract::halfOpenSingleProbeTest
+    - circuit_breaker_contract::halfOpenProbeFailureReopensTest
+    - circuit_breaker_contract::droppedProbeTimesOutTest
+    - circuit_breaker_contract::staleProbeClosesLaterEpochTest
+    - circuit_breaker_contract::refusedCallTimerSkipsBodyTest
     quint_actions:
-    - circuit_breaker::dropCall
-    - circuit_breaker::manualSucceed
+    - circuit_breaker_contract::dropCall
+    - circuit_breaker_contract::manualSucceed
     quint_invariants:
-    - circuit_breaker::singleProbe
-    - circuit_breaker::probeResolvable
-    - circuit_breaker::closedBelowMax
+    - circuit_breaker_contract::singleProbe
+    - circuit_breaker_contract::probeResolvable
+    - circuit_breaker_contract::closedBelowMax
     mbt_replays:
     - mbt-replays/circuit-breaker.json
     rust_tests:
@@ -63,20 +63,20 @@ scenarios:
     - actor/src/main/scala/org/apache/pekko/pattern/CircuitBreaker.scala:927-994
   SCN-CBR-003:
     quint_runs:
-    - circuit_breaker::laterOverflowTest
-    - circuit_breaker::backoffGrowsBelowMaxTest
-    - circuit_breaker::refusedResetStaysOpenTest
-    - circuit_breaker::laterResetRefusedTest
-    - circuit_breaker::backoffOverflowKeepsResetTest
-    - circuit_breaker::inlineResetBeforeOpenNotificationTest
-    - circuit_breaker::delayedResetAfterOpenNotificationTest
+    - circuit_breaker_contract::laterOverflowTest
+    - circuit_breaker_contract::backoffGrowsBelowMaxTest
+    - circuit_breaker_contract::refusedResetStaysOpenTest
+    - circuit_breaker_contract::laterResetRefusedTest
+    - circuit_breaker_contract::backoffOverflowKeepsResetTest
+    - circuit_breaker_contract::inlineResetBeforeOpenNotificationTest
+    - circuit_breaker_contract::delayedResetAfterOpenNotificationTest
     quint_actions:
-    - circuit_breaker::resetTimerFires
+    - circuit_breaker_contract::resetTimerFires
     quint_invariants:
-    - circuit_breaker::resetTimerIffOpen
-    - circuit_breaker::transitionAccounting
-    - circuit_breaker::resetTimeoutBounded
-    - circuit_breaker::inlineOrder
+    - circuit_breaker_contract::resetTimerIffOpen
+    - circuit_breaker_contract::transitionAccounting
+    - circuit_breaker_contract::resetTimeoutBounded
+    - circuit_breaker_contract::inlineOrder
     mbt_replays:
     - mbt-replays/circuit-breaker.json
     rust_tests:
@@ -85,13 +85,13 @@ scenarios:
     - actor/src/main/scala/org/apache/pekko/pattern/CircuitBreaker.scala:1052-1065
   SCN-CBR-004:
     quint_runs:
-    - circuit_breaker::expiredOpenTest
-    - circuit_breaker::stalledOpeningTest
+    - circuit_breaker_contract::expiredOpenTest
+    - circuit_breaker_contract::stalledOpeningTest
     quint_actions:
-    - circuit_breaker::invoke
-    - circuit_breaker::manualFailStalled
+    - circuit_breaker_contract::invoke
+    - circuit_breaker_contract::manualFailStalled
     quint_invariants:
-    - circuit_breaker::openedAtMatchesReset
+    - circuit_breaker_contract::openedAtMatchesReset
     mbt_replays:
     - mbt-replays/circuit-breaker.json
     rust_tests:
@@ -100,12 +100,12 @@ scenarios:
     - actor/src/main/scala/org/apache/pekko/pattern/CircuitBreaker.scala:1007-1045
   SCN-CBR-005:
     quint_runs:
-    - circuit_breaker_drop_reentrancy::weakUpgradeExpiresAfterLastDropTest
+    - circuit_breaker_drop_reentrancy_contract::weakUpgradeExpiresAfterLastDropTest
     quint_actions:
-    - circuit_breaker_drop_reentrancy::upgradeAndFail
-    - circuit_breaker_drop_reentrancy::dropStrongOwner
+    - circuit_breaker_drop_reentrancy_contract::upgradeAndFail
+    - circuit_breaker_drop_reentrancy_contract::dropStrongOwner
     quint_invariants:
-    - circuit_breaker_drop_reentrancy::expiredWeakNeverUpgrades
+    - circuit_breaker_drop_reentrancy_contract::expiredWeakNeverUpgrades
     mbt_replays:
     - mbt-replays/circuit-breaker-drop-reentrancy.json
     rust_tests:
@@ -113,15 +113,15 @@ scenarios:
     - crates/actor/kernel/src/kernel/pattern/circuit_breaker/value_test.rs::weak_upgrade_tracks_live_owners_across_drop_sequences
   SCN-CBR-006:
     quint_runs:
-    - circuit_breaker_drop_reentrancy::syncCancelReleasesJudgmentBeforeReturnTest
-    - circuit_breaker_drop_reentrancy::syncCancelRetainsUntilSchedulerDropsTest
-    - circuit_breaker_drop_reentrancy::retainedTaskDroppedAfterLastOwnerSkipsReentrantFailTest
+    - circuit_breaker_drop_reentrancy_contract::syncCancelReleasesJudgmentBeforeReturnTest
+    - circuit_breaker_drop_reentrancy_contract::syncCancelRetainsUntilSchedulerDropsTest
+    - circuit_breaker_drop_reentrancy_contract::retainedTaskDroppedAfterLastOwnerSkipsReentrantFailTest
     quint_actions:
-    - circuit_breaker_drop_reentrancy::syncCallCancelReleasesTask
-    - circuit_breaker_drop_reentrancy::syncCallCancelRetainsTask
-    - circuit_breaker_drop_reentrancy::releaseRetainedTasks
+    - circuit_breaker_drop_reentrancy_contract::syncCallCancelReleasesTask
+    - circuit_breaker_drop_reentrancy_contract::syncCallCancelRetainsTask
+    - circuit_breaker_drop_reentrancy_contract::releaseRetainedTasks
     quint_invariants:
-    - circuit_breaker_drop_reentrancy::cancelReleaseDropsBeforeReturn
+    - circuit_breaker_drop_reentrancy_contract::cancelReleaseDropsBeforeReturn
     mbt_replays:
     - mbt-replays/circuit-breaker-drop-reentrancy.json
     rust_tests:
@@ -129,110 +129,110 @@ scenarios:
     - crates/actor/kernel/src/kernel/pattern/circuit_breaker/value_test.rs::sync_return_includes_reentrant_drop_when_cancellation_releases_the_task
     - crates/actor/kernel/src/kernel/pattern/circuit_breaker/value_test.rs::a_failure_judgment_that_calls_back_on_drop_is_dropped_outside_the_lock
 negative_control_runs:
-  circuit_breaker::bugDoubleSettleTest:
+  circuit_breaker_contract::bugDoubleSettleTest:
     ears_ids:
     - EARS-CBR-001
     breaks:
-    - circuit_breaker::settledOnce
+    - circuit_breaker_contract::settledOnce
     mbt_replays:
     - mbt-replays/circuit-breaker-mutants.json
     rust_tests:
     - crates/actor/bundle/tests/circuit_breaker_mbt_test.rs::circuit_breaker_rejects_broken_mutants
-  circuit_breaker::bugNotifiesFailureFirstTest:
+  circuit_breaker_contract::bugNotifiesFailureFirstTest:
     ears_ids:
     - EARS-CBR-001
     breaks:
-    - circuit_breaker::failureNotedAfterJudgment
+    - circuit_breaker_contract::failureNotedAfterJudgment
     mbt_replays:
     - mbt-replays/circuit-breaker-mutants.json
     rust_tests:
     - crates/actor/bundle/tests/circuit_breaker_mbt_test.rs::circuit_breaker_rejects_broken_mutants
-  circuit_breaker::bugNotifiesTimeoutFirstTest:
+  circuit_breaker_contract::bugNotifiesTimeoutFirstTest:
     ears_ids:
     - EARS-CBR-001
     breaks:
-    - circuit_breaker::timeoutJudgedFirst
+    - circuit_breaker_contract::timeoutJudgedFirst
     mbt_replays:
     - mbt-replays/circuit-breaker-mutants.json
     rust_tests:
     - crates/actor/bundle/tests/circuit_breaker_mbt_test.rs::circuit_breaker_rejects_broken_mutants
-  circuit_breaker::bugProbeTwiceTest:
+  circuit_breaker_contract::bugProbeTwiceTest:
     ears_ids:
     - EARS-CBR-002
     breaks:
-    - circuit_breaker::singleProbe
+    - circuit_breaker_contract::singleProbe
     mbt_replays:
     - mbt-replays/circuit-breaker-mutants.json
     rust_tests:
     - crates/actor/bundle/tests/circuit_breaker_mbt_test.rs::circuit_breaker_rejects_broken_mutants
-  circuit_breaker::bugKeepCountOnCloseTest:
+  circuit_breaker_contract::bugKeepCountOnCloseTest:
     ears_ids:
     - EARS-CBR-002
     breaks:
-    - circuit_breaker::closedBelowMax
+    - circuit_breaker_contract::closedBelowMax
     mbt_replays:
     - mbt-replays/circuit-breaker-mutants.json
     rust_tests:
     - crates/actor/bundle/tests/circuit_breaker_mbt_test.rs::circuit_breaker_rejects_broken_mutants
-  circuit_breaker::bugDropCancelsTimerTest:
+  circuit_breaker_contract::bugDropCancelsTimerTest:
     ears_ids:
     - EARS-CBR-002
     breaks:
-    - circuit_breaker::probeResolvable
+    - circuit_breaker_contract::probeResolvable
     mbt_replays:
     - mbt-replays/circuit-breaker-mutants.json
     rust_tests:
     - crates/actor/bundle/tests/circuit_breaker_mbt_test.rs::circuit_breaker_rejects_broken_mutants
-  circuit_breaker::bugArmsRefusedResetTest:
+  circuit_breaker_contract::bugArmsRefusedResetTest:
     ears_ids:
     - EARS-CBR-003
     breaks:
-    - circuit_breaker::resetTimerIffOpen
+    - circuit_breaker_contract::resetTimerIffOpen
     mbt_replays:
     - mbt-replays/circuit-breaker-mutants.json
     rust_tests:
     - crates/actor/bundle/tests/circuit_breaker_mbt_test.rs::circuit_breaker_rejects_broken_mutants
-  circuit_breaker::bugNotifiesQuietOpenTest:
+  circuit_breaker_contract::bugNotifiesQuietOpenTest:
     ears_ids:
     - EARS-CBR-003
     breaks:
-    - circuit_breaker::transitionAccounting
+    - circuit_breaker_contract::transitionAccounting
     mbt_replays:
     - mbt-replays/circuit-breaker-mutants.json
     rust_tests:
     - crates/actor/bundle/tests/circuit_breaker_mbt_test.rs::circuit_breaker_rejects_broken_mutants
-  circuit_breaker::bugNotifiesOpenBeforeResetTest:
+  circuit_breaker_contract::bugNotifiesOpenBeforeResetTest:
     ears_ids:
     - EARS-CBR-003
     breaks:
-    - circuit_breaker::inlineOrder
+    - circuit_breaker_contract::inlineOrder
     mbt_replays:
     - mbt-replays/circuit-breaker-mutants.json
     rust_tests:
     - crates/actor/bundle/tests/circuit_breaker_mbt_test.rs::circuit_breaker_rejects_broken_mutants
-  circuit_breaker::bugStampsBeforeTransitionTest:
+  circuit_breaker_contract::bugStampsBeforeTransitionTest:
     ears_ids:
     - EARS-CBR-004
     breaks:
-    - circuit_breaker::openedAtMatchesReset
+    - circuit_breaker_contract::openedAtMatchesReset
     mbt_replays:
     - mbt-replays/circuit-breaker-mutants.json
     rust_tests:
     - crates/actor/bundle/tests/circuit_breaker_mbt_test.rs::circuit_breaker_rejects_broken_mutants
-  circuit_breaker_drop_reentrancy::weakUpgradeExpiresAfterLastDropTest:
+  circuit_breaker_drop_reentrancy_contract::weakUpgradeExpiresAfterLastDropTest:
     ears_ids:
     - EARS-CBR-005
     breaks:
-    - circuit_breaker_drop_reentrancy::expiredWeakNeverUpgrades
+    - circuit_breaker_drop_reentrancy_contract::expiredWeakNeverUpgrades
     mbt_replays:
     - mbt-replays/circuit-breaker-drop-reentrancy-mutants.json
     rust_tests:
     - crates/actor/bundle/tests/circuit_breaker_drop_reentrancy_mbt_test.rs::circuit_breaker_drop_reentrancy_rejects_broken_mutants
-  circuit_breaker_drop_reentrancy::syncCancelReleasesJudgmentBeforeReturnTest:
+  circuit_breaker_drop_reentrancy_contract::syncCancelReleasesJudgmentBeforeReturnTest:
     ears_ids:
     - EARS-CBR-006
     breaks:
-    - circuit_breaker_drop_reentrancy::cancelReleaseDropsBeforeReturn
+    - circuit_breaker_drop_reentrancy_contract::cancelReleaseDropsBeforeReturn
     mbt_replays:
     - mbt-replays/circuit-breaker-drop-reentrancy-mutants.json
     rust_tests:

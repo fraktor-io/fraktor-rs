@@ -1,0 +1,9 @@
+{
+  "spec": "crates/actor/adaptor-std/specs/interface/std_dead_letter_trampoline_contract.qnt",
+  "main": "std_dead_letter_trampoline",
+  "invariant": "invariant",
+  "max_steps": 5,
+  "timeout_sec": 60,
+  "full_max_steps": 6,
+  "full_timeout_sec": 600
+}

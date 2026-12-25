@@ -9,7 +9,7 @@
   "job": "check",
   "step": "cargo test",
   "generator": "scripts/quint_run_fixtures.py",
-  "spec": "crates/actor/bundle/specs/ask_deadline_delivery.qnt",
+  "spec": "crates/actor/bundle/specs/interface/ask_deadline_delivery_contract.qnt",
   "test": "ask_deadline_delivery_rejects_fixed_pool_starvation_mutant",
   "fixture": "crates/actor/bundle/tests/ask_deadline_delivery_fixed_pool_starves_fast_ask_traces.json"
 }

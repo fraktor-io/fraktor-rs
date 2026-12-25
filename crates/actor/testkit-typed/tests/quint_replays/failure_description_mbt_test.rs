@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Replays crates/actor/testkit-typed/specs/failure_description.qnt on the
+//! Replays crates/actor/testkit-typed/specs/interface/failure_description_contract.qnt on the
 //! system of a real `ActorTestKit` (#1796, #2580): each `panicWith` spawns an
 //! actor that panics with a value of a kind and sends it to the system by a
 //! route, and the Error the system publishes must describe it as the model
@@ -48,7 +48,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::walks::{Divergence, Recorder, Walks, SAMPLES, SEED};
 
-const SPEC: &str = "specs/failure_description.qnt";
+const SPEC: &str = "specs/interface/failure_description_contract.qnt";
 const STEPS: usize = 8;
 
 /// The type the given setup lists.

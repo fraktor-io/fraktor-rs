@@ -13,7 +13,7 @@ def project(_field: str, value: object) -> object:
 
 
 FIXTURE = Fixture(
-    spec="crates/stream/kernel/specs/concat_interleave_orelse.qnt",
+    spec="crates/stream/kernel/specs/interface/concat_interleave_orelse_contract.qnt",
     out="crates/stream/kernel/tests/concat_interleave_orelse_traces.json",
     runs=(
         "concatSequentialSwitchTest",

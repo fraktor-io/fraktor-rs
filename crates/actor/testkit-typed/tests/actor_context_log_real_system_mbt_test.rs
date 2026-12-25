@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! MBT replay of `crates/actor/typed/specs/actor_context_log_real_system.qnt`
+//! MBT replay of `crates/actor/typed/specs/interface/actor_context_log_real_system_contract.qnt`
 //! (#2037) against the real-system typed `ActorContext::log()` and `set_logger_name`.
 
 use std::{

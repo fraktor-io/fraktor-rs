@@ -1,0 +1,9 @@
+{
+  "spec": "crates/actor/bundle/specs/interface/child_terminated_siblings_contract.qnt",
+  "main": "child_terminated_siblings",
+  "invariant": "invariant",
+  "max_steps": 5,
+  "timeout_sec": 60,
+  "full_max_steps": 8,
+  "full_timeout_sec": 120
+}

@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Replays `specs/behavior_test_kit_effects.qnt` against a real
+//! Replays `specs/interface/behavior_test_kit_effects_contract.qnt` against a real
 //! `BehaviorTestKit` (#1301): each step sends the behavior under test one
 //! command, then drains the effects the stubbed context recorded and compares
 //! their count and the kind, name and overriding flag of the last one with the

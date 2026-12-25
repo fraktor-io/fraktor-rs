@@ -15,7 +15,7 @@
 // This file has been modified from the Apache Pekko original.
 
 //! The order of the stages that `Quarantined` and the tables for compression take through an inbound
-//! connection: tests over the wire and the replay of `specs/remote_quarantine_notice.qnt`.
+//! connection: tests over the wire and the replay of `specs/interface/remote_quarantine_notice_contract.qnt`.
 
 use std::{cell::RefCell, collections::BTreeSet, path::Path, rc::Rc, result};
 
@@ -441,7 +441,7 @@ fn replay(init: &str) -> (Result<()>, Log) {
       let config = Config {
         test_name: format!("remote_quarantine_notice {init}"),
         gen_config: RunConfig {
-          spec: "specs/remote_quarantine_notice.qnt".into(),
+          spec: "specs/interface/remote_quarantine_notice_contract.qnt".into(),
           main: None,
           init: Some(init.to_owned()),
           step: None,

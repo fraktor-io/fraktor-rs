@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Replays the named runs of `crates/actor/adaptor-tokio/specs/tokio_clock.qnt`
+//! Replays the named runs of `crates/actor/adaptor-tokio/specs/interface/tokio_clock_contract.qnt`
 //! from `tokio_clock_traces.json` (written by
 //! `python3 scripts/quint_run_fixtures.py tokio_clock`) on a real
 //! [`TokioClock`] (#2176).

@@ -2,7 +2,7 @@
 domain: stream_stage12_typed_materializer_pubsub
 domain_code: TMP
 quint:
-  spec: crates/stream/kernel/specs/stream_typed_materializer_pubsub.qnt
+  spec: crates/stream/kernel/specs/interface/stream_typed_materializer_pubsub_contract.qnt
   invariant_root: invariant
   step_action: step
   model_internal:

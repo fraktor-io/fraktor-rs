@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Fixture for `crates/stream/kernel/specs/stage_lifecycle.qnt`."""
+"""Fixture for `crates/stream/kernel/specs/interface/stage_lifecycle_contract.qnt`."""
 
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ def project(_field: str, value: object) -> object:
 
 
 FIXTURE = Fixture(
-    spec="crates/stream/kernel/specs/stage_lifecycle.qnt",
+    spec="crates/stream/kernel/specs/interface/stage_lifecycle_contract.qnt",
     out="crates/stream/kernel/tests/stage_lifecycle_traces.json",
     runs=(
         "normalPortCloseFinalizesStageTest",

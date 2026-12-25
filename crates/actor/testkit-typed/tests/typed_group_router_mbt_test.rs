@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! 1:1 real-path MBT replay of `crates/actor/typed/specs/typed_group_router.qnt`
+//! 1:1 real-path MBT replay of `crates/actor/typed/specs/interface/typed_group_router_contract.qnt`
 //! (#134) against `Routers::group` on `ActorTestKit`, plus negative controls.
 
 use std::{

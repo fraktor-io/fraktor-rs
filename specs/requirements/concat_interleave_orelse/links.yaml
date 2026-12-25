@@ -2,7 +2,7 @@
 domain: concat_interleave_orelse
 domain_code: CIO
 quint:
-  spec: crates/stream/kernel/specs/concat_interleave_orelse.qnt
+  spec: crates/stream/kernel/specs/interface/concat_interleave_orelse_contract.qnt
   invariant_root: invariant
   step_action: step
   model_internal:

@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Replays `crates/actor/adaptor-tokio/specs/tokio_signal.qnt` from
+//! Replays `crates/actor/adaptor-tokio/specs/interface/tokio_signal_contract.qnt` from
 //! `tokio_signal_traces.json` (written by `xtask quint-fixtures tokio_signal`)
 //! on a real [`TokioSignal`], through its public API only.
 //!

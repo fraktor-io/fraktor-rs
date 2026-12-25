@@ -1,0 +1,9 @@
+{
+  "spec": "crates/actor/typed/specs/interface/typed_event_stream_forwarder_contract.qnt",
+  "main": "typed_event_stream_forwarder",
+  "invariant": "invariant",
+  "max_steps": 6,
+  "timeout_sec": 45,
+  "full_max_steps": 7,
+  "full_timeout_sec": 300
+}

@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Replay `crates/stream/kernel/specs/io_tcp.qnt` traces step-by-step against
+//! Replay `crates/stream/kernel/specs/interface/io_tcp_contract.qnt` traces step-by-step against
 //! `TcpConnectionStage` running in `GraphInterpreter`, with negative-control mutants (#708).
 
 extern crate fraktor_actor;

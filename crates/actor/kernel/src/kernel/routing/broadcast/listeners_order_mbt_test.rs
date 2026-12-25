@@ -50,7 +50,7 @@ use crate::kernel::tests::{assert_all_rejected, pick_i64, rejected_as_named, run
 use fraktor_actor_kernel_domain::actor::Address;
 
 use std::io;
-const SPEC: &str = "../../crates/actor/bundle/specs/listeners_order.qnt";
+const SPEC: &str = "../../crates/actor/bundle/specs/interface/listeners_order_contract.qnt";
 const SEED: &str = "0x1510";
 const SAMPLES: usize = 100;
 const STEPS: usize = 10;

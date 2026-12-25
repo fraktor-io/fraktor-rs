@@ -77,7 +77,7 @@ The layout follows existing `crates/actor/testkit` conventions (1 module = 1 fol
 | `.../metrics_kit/metrics_reporter_kind.rs` | `MetricsReporterKind` (sole public type) |
 | `.../metrics_kit/console_reporter_settings.rs` | `ConsoleReporterSettings` (sole public type) |
 | `.../metrics_kit/console_reporter.rs` | `ConsoleReporter` (report formatting and output) |
-| `crates/actor/testkit/specs/console_reporter.qnt` | Quint specification for the periodic reporter thread lifecycle (§6) |
+| `crates/actor/testkit/specs/interface/console_reporter_contract.qnt` | Quint specification for the periodic reporter thread lifecycle (§6) |
 | `crates/actor/testkit/tests/metrics_kit_spec.rs` | Port of the 5 upstream cases (retains upstream path at the top) |
 | `crates/actor/testkit/tests/metrics_kit_property_test.rs` | PBT (§5; non-upstream, excluded from ledger counts) |
 
@@ -241,7 +241,7 @@ On non-unix platforms (including Windows CI), the 3 gauges are still registered 
 
 #### Line number notation
 
-In this section, upstream lines are written as "filename line N" and refer to Pekko v2.0.0 (`9fbd2283b1cf701c90a1223bf621942c191db61f`), always including the filename. Repository lines are written as "`path` line N (ed9fba5)" and refer to `origin/main` commit `ed9fba5d5bb071c6ac32373e2d50b871d087bb3d`. Because that branch only added design docs, `docs/design/issue-299/`, and `crates/actor/testkit/specs/console_reporter.qnt` on top of ed9fba5 (verifiable with `git diff --name-only ed9fba5`), Rust line numbers matched ed9fba5. On the PR #354 branch, production code changed too, so additions in the §17 revision cite "`path` line N (ff00fe4)" without rewriting earlier `(ed9fba5)` citations. Upstream files are:
+In this section, upstream lines are written as "filename line N" and refer to Pekko v2.0.0 (`9fbd2283b1cf701c90a1223bf621942c191db61f`), always including the filename. Repository lines are written as "`path` line N (ed9fba5)" and refer to `origin/main` commit `ed9fba5d5bb071c6ac32373e2d50b871d087bb3d`. Because that branch only added design docs, `docs/design/issue-299/`, and `crates/actor/testkit/specs/interface/console_reporter_contract.qnt` on top of ed9fba5 (verifiable with `git diff --name-only ed9fba5`), Rust line numbers matched ed9fba5. On the PR #354 branch, production code changed too, so additions in the §17 revision cite "`path` line N (ff00fe4)" without rewriting earlier `(ed9fba5)` citations. Upstream files are:
 
 | Full name | Location |
 |:---|:---|
@@ -654,7 +654,7 @@ If reporting fails on acquisition, write, flush, or formatting, any drained metr
 
 ## 6. Whether to write Quint
 
-**Yes, for the periodic reporter thread lifecycle.** Target file is `crates/actor/testkit/specs/console_reporter.qnt`. Rather than a single state enum, the model tracks 3 state variables, a report phase (`Print`), a stop flag, a stop lock, the output `Mutex`, and the writer's lock (the output lock was added on 2026-11-28 and split into two locks in the 3rd revision on the same day; see "Revising `console_reporter.qnt`" below).
+**Yes, for the periodic reporter thread lifecycle.** Target file is `crates/actor/testkit/specs/interface/console_reporter_contract.qnt`. Rather than a single state enum, the model tracks 3 state variables, a report phase (`Print`), a stop flag, a stop lock, the output `Mutex`, and the writer's lock (the output lock was added on 2026-11-28 and split into two locks in the 3rd revision on the same day; see "Revising `console_reporter.qnt`" below).
 
 - Thread state `Thread`: `NotStarted`, `Waiting`, `Reporting`, `Finished`. The thread starts only when both `console` (Console reporter enabled) and `positiveInterval` hold; these two flags are tracked separately.
 - Handle state `Handle`: `Running`, `Joining`, `Joined`. Maps to implementation `ReporterThreadState` (`Running`, `Joining`, `Finished`), naming `Finished` as `Joined` in the model.
@@ -872,7 +872,7 @@ The two "also" items from issue #299 were already merged in PR #306 (`68a48a7`, 
 
 ## 14. Revision (2026-11-28, round 2): addressing §2 review
 
-Verified every item from a separate review of §13 against upstream sources and measurements, then updated §2 "Reporter and report format" (rewritten), §3 I5, §6 (output format paragraph and `console_reporter.qnt` review), §7, §13 addendum, `crates/actor/testkit/specs/console_reporter.qnt`, and new `docs/design/issue-299/` (derivation script, driver, expected output). Policy followed `pekko-semantics-first.md` and owner decision (2026-11-28): match upstream wherever Rust can, and report public-API-gated differences in §2 "Differences from upstream".
+Verified every item from a separate review of §13 against upstream sources and measurements, then updated §2 "Reporter and report format" (rewritten), §3 I5, §6 (output format paragraph and `console_reporter.qnt` review), §7, §13 addendum, `crates/actor/testkit/specs/interface/console_reporter_contract.qnt`, and new `docs/design/issue-299/` (derivation script, driver, expected output). Policy followed `pekko-semantics-first.md` and owner decision (2026-11-28): match upstream wherever Rust can, and report public-API-gated differences in §2 "Differences from upstream".
 
 | Finding | Action | Verification and updated section |
 |:---|:---|:---|

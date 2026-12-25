@@ -1,5 +1,5 @@
 {
-  "spec": "crates/stream/kernel/specs/materialized_future_wake.qnt",
+  "spec": "crates/stream/kernel/specs/interface/materialized_future_wake_contract.qnt",
   "source": "crates/stream/kernel/tests/materialized_future_wake_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-stream-kernel",

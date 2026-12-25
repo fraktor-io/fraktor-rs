@@ -1,5 +1,5 @@
 {
-  "spec": "crates/stream/kernel/specs/substream_lifecycle.qnt",
+  "spec": "crates/stream/kernel/specs/impl/substream_lifecycle_impl.qnt",
   "source": "crates/stream/kernel/src/kernel/substream/substream_lifecycle_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-stream-kernel",

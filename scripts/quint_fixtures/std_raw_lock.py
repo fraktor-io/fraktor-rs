@@ -19,7 +19,7 @@ def project(field: str, value: object) -> object:
 
 
 FIXTURE = Fixture(
-    spec="crates/actor/adaptor-std/specs/std_raw_lock.qnt",
+    spec="crates/actor/adaptor-std/specs/impl/std_raw_lock_impl.qnt",
     out="crates/actor/adaptor-std/tests/std_raw_lock_traces.json",
     runs=(
         "sleeperTakesTheLockOnReleaseTest",

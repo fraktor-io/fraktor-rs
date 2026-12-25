@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! #1564: replays `crates/actor/bundle/specs/dispatcher_tickets.qnt` traces
+//! #1564: replays `crates/actor/kernel/specs/impl/dispatcher_tickets_impl.qnt` traces
 //! (written by scripts/quint_run_fixtures.py) on a real list
 //! ([`ManualExecutor`]) and pool ([`DispatcherPool`]) whose one executor
 //! keeps the tickets it takes, so that the replay runs them when the trace

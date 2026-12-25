@@ -1,7 +1,7 @@
 {
   "issue": 1192,
   "behavior": "test actor（TestProbe と TestKit の testActor）は Identify に自分を名乗る ActorIdentity を返し、Kill で止まる。Identify と Kill は受信キューに入らない。何で止まっても、受信キューに残る各メッセージを DeadLetter として dead letters に送る",
-  "spec": "crates/actor/testkit/specs/test_actor_auto_receive.qnt",
+  "spec": "crates/actor/testkit/specs/interface/test_actor_auto_receive_contract.qnt",
   "module": "test_actor_auto_receive",
   "run": "killStopsTheWatchedTargetTest",
   "replay": "test-actor-auto-receive",

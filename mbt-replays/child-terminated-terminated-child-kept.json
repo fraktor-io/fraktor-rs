@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/bundle/specs/child_terminated_siblings.qnt",
+  "spec": "crates/actor/bundle/specs/interface/child_terminated_siblings_contract.qnt",
   "source": "crates/actor/bundle/tests/child_terminated_siblings_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor-kernel",

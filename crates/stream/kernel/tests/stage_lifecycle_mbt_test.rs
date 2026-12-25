@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! 1:1 MBT replay of `crates/stream/kernel/specs/stage_lifecycle.qnt`
+//! 1:1 MBT replay of `crates/stream/kernel/specs/interface/stage_lifecycle_contract.qnt`
 //! against `GraphInterpreter`, `StageLogic`, and `ShutdownCounter` (#1884).
 
 extern crate fraktor_actor;

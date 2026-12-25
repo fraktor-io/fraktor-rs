@@ -55,7 +55,7 @@ use serde::Deserialize;
 use super::boundary_turn_test::{Place, Readers};
 use crate::kernel::tests::{assert_all_rejected, pick_bool, pick_i64, rejected_as_named, run_mbt_with_step};
 
-const SPEC: &str = "../../crates/actor/bundle/specs/boundary_turn.qnt";
+const SPEC: &str = "../../crates/actor/kernel/specs/impl/boundary_turn_impl.qnt";
 const SEED: &str = "0x2628";
 
 #[derive(Debug, PartialEq, Eq, Deserialize)]

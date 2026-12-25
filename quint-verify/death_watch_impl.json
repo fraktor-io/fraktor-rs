@@ -1,0 +1,9 @@
+{
+  "spec": "crates/actor/kernel/specs/impl/death_watch_impl.qnt",
+  "main": "death_watch",
+  "invariant": "allButDelivery",
+  "max_steps": 5,
+  "timeout_sec": 60,
+  "full_max_steps": 6,
+  "full_timeout_sec": 210
+}

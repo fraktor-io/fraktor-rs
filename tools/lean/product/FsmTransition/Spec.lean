@@ -3,11 +3,11 @@ import Mathlib.Data.Finset.SDiff
 /-
 The FSM termination and pure transition specification, translated from the
 Quint models:
-- `crates/actor/bundle/specs/fsm_termination.qnt` (invariants: `oncePerReason`,
+- `crates/actor/bundle/specs/interface/fsm_termination_contract.qnt` (invariants: `oncePerReason`,
   `handlerSawKeptState`, `handlerSawStoppingArgs`, `stoppedCalledHandler`,
   `stoppedShowsNothing`; transitions: `stopFromState`, `stopWithData`,
   `stopExternally`, `gotoMissing`, `tick`, `bump`)
-- `crates/actor/bundle/specs/fsm_transition.qnt` (Classification P pure
+- `crates/actor/bundle/specs/interface/fsm_transition_contract.qnt` (Classification P pure
   invariants: `notifiedAreLiveListeners`,
   `stayNotifiesNobody`, `nextStateDataClearedAfterTransition`,
   `onTransitionSawPrevAndNextData`; transitions: `tick`, `gotoSameState`,

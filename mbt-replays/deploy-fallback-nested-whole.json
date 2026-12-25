@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/bundle/specs/deploy_fallback.qnt",
+  "spec": "crates/actor/bundle/specs/interface/deploy_fallback_contract.qnt",
   "source": "crates/actor/bundle/tests/deploy_fallback_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor",

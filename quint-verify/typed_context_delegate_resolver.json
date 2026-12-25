@@ -1,9 +1,0 @@
-{
-  "spec": "crates/actor/typed/specs/typed_context_delegate_resolver.qnt",
-  "main": "typed_context_delegate_resolver",
-  "invariant": "invariant",
-  "max_steps": 4,
-  "timeout_sec": 45,
-  "full_max_steps": 6,
-  "full_timeout_sec": 45
-}

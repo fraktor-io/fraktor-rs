@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/adaptor-std/specs/std_raw_lock.qnt",
+  "spec": "crates/actor/adaptor-std/specs/impl/std_raw_lock_impl.qnt",
   "source": "crates/actor/adaptor-std/src/std_raw_lock_mbt_test.rs",
   "layer": "io-adaptor",
   "target_crate": "fraktor-actor-adaptor-std",

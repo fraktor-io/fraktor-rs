@@ -1,0 +1,9 @@
+{
+  "spec": "crates/actor/kernel/specs/impl/bounded_push_wait_impl.qnt",
+  "main": "bounded_push_wait",
+  "invariant": "invariant",
+  "max_steps": 5,
+  "timeout_sec": 60,
+  "full_max_steps": 6,
+  "full_timeout_sec": 600
+}

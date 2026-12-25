@@ -15,7 +15,7 @@
 // This file has been modified from the Apache Pekko original.
 
 //! Metadata of remote instruments: malformed sections, the hooks around a message, and the replay
-//! of `specs/remote_instruments.qnt` (#446).
+//! of `specs/interface/remote_instruments_contract.qnt` (#446).
 
 use std::{
   cell::RefCell,
@@ -442,7 +442,7 @@ fn replay(init: &str) -> (ReplayResult<()>, Log) {
       let config = Config {
         test_name: format!("remote_instruments {init}"),
         gen_config: RunConfig {
-          spec: "specs/remote_instruments.qnt".into(),
+          spec: "specs/interface/remote_instruments_contract.qnt".into(),
           main: None,
           init: Some(init.to_owned()),
           step: None,

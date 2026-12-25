@@ -1,5 +1,5 @@
 {
-  "spec": "crates/stream/kernel/specs/kill_switch.qnt",
+  "spec": "crates/stream/kernel/specs/interface/kill_switch_contract.qnt",
   "out": "crates/stream/kernel/tests/kill_switch_traces.json",
   "fields": [
     "st"

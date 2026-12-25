@@ -1,7 +1,7 @@
 /-! Bounded-queue wait decisions (#1512).
 
 Source specification (Quint):
-* `crates/actor/bundle/specs/bounded_push_wait.qnt`:
+* `crates/actor/kernel/specs/impl/bounded_push_wait_impl.qnt`:
   - `immediateNeverBlocks`
   - `infiniteNeverTimesOut`
   - `enterWait` / `timeOut`

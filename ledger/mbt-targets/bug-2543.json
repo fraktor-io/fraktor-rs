@@ -1,7 +1,7 @@
 {
   "issue": 2543,
   "behavior": "A thread that runs no actor stops /user or /system when nothing is below it. The system hands the rest of its end to the pool, and ends without another call",
-  "spec": "crates/actor/bundle/specs/guardian_stop.qnt",
+  "spec": "crates/actor/kernel/specs/impl/guardian_stop_impl.qnt",
   "module": "guardian_stop",
   "run": "stopOfAnEmptyUserGuardianEndsTheSystemTest",
   "replay": "guardian-stop"

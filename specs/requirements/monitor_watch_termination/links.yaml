@@ -2,7 +2,7 @@
 domain: monitor_watch_termination
 domain_code: SMW
 quint:
-  spec: crates/stream/kernel/specs/monitor_watch_termination.qnt
+  spec: crates/stream/kernel/specs/interface/monitor_watch_termination_contract.qnt
   invariant_root: invariant
   step_action: step
   model_internal:

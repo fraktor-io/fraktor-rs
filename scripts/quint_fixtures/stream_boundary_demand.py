@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Fixture for `crates/stream/kernel/specs/boundary_demand.qnt`."""
+"""Fixture for `crates/stream/kernel/specs/interface/boundary_demand_contract.qnt`."""
 
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ def project(_field: str, value: object) -> object:
 
 
 FIXTURE = Fixture(
-    spec="crates/stream/kernel/specs/boundary_demand.qnt",
+    spec="crates/stream/kernel/specs/interface/boundary_demand_contract.qnt",
     out="crates/stream/kernel/tests/boundary_demand_traces.json",
     runs=(
         "singleSourceRequestOneDeliverAndCompleteTest",

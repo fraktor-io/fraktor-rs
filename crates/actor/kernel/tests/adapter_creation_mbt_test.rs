@@ -64,7 +64,7 @@ use quint_connect::{
 use serde::Deserialize;
 use support::{Difference, WatchedDriver};
 
-const SPEC: &str = "../bundle/specs/adapter_creation.qnt";
+const SPEC: &str = "../bundle/specs/interface/adapter_creation_contract.qnt";
 const SEED: &str = "0x2535";
 const SAMPLES: usize = 300;
 const STEPS: usize = 16;

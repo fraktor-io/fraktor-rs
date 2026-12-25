@@ -1,0 +1,9 @@
+{
+  "spec": "crates/actor/kernel/specs/impl/lock_take_release_impl.qnt",
+  "main": "lock_take_release",
+  "invariant": "invariant",
+  "max_steps": 8,
+  "timeout_sec": 120,
+  "full_max_steps": 12,
+  "full_timeout_sec": 600
+}

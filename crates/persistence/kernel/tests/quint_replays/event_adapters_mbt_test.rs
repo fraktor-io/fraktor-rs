@@ -33,7 +33,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::mbt_support_test::{assert_rejects_mutants, pick, replay_mbt, Mutant};
 
-const SPEC: &str = "specs/event_adapters.qnt";
+const SPEC: &str = "specs/impl/event_adapters_impl.qnt";
 
 struct Sample;
 struct Precise;

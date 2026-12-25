@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/typed/specs/typed_watch_lifecycle.qnt",
+  "spec": "crates/actor/typed/specs/interface/typed_watch_lifecycle_contract.qnt",
   "source": "crates/actor/testkit-typed/tests/typed_watch_lifecycle_mbt_test.rs",
   "package": "fraktor-testkit-typed",
   "target": "typed_watch_lifecycle_mbt_test",

@@ -5,7 +5,7 @@ import DeliveryPoolDecision.Spec
 `crates/actor/adaptor-std/src/delivery_pool_decision.rs` (#163).
 
 Source of specification (Quint):
-`crates/actor/adaptor-std/specs/std_deadline_timer.qnt`
+`crates/actor/adaptor-std/specs/interface/std_deadline_timer_contract.qnt`
 (`decidePoolSubmit`, `decidePoolSpawnFailure`, `shouldRetirePoolWorker`,
 `deliveryNeverWaits`, `SpawnFailStalls`). -/
 

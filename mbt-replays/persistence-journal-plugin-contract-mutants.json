@@ -1,5 +1,5 @@
 {
-  "spec": "crates/persistence/bundle/specs/persistence_journal_plugin_contract.qnt",
+  "spec": "crates/persistence/bundle/specs/interface/persistence_journal_plugin_contract.qnt",
   "source": "crates/persistence/adaptor-std/tests/quint_replays/persistence_journal_plugin_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-persistence-adaptor-std",

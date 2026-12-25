@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/bundle/specs/function_ref_end.qnt",
+  "spec": "crates/actor/kernel/specs/impl/function_ref_end_impl.qnt",
   "source": "crates/actor/kernel/src/kernel/executor/function_ref_end_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor-kernel",

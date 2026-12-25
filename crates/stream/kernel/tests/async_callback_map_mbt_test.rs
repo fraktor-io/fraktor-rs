@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! 1:1 MBT replay of `crates/stream/kernel/specs/async_callback_map.qnt`
+//! 1:1 MBT replay of `crates/stream/kernel/specs/interface/async_callback_map_contract.qnt`
 //! (`asyncCallbackOrderAndStopTest`, `mapAsyncOrderedAndReversePartitionTest`,
 //! `scanAsyncZeroBeforeElemsTest`, `mapAsyncUnorderedAndFailFastTest`) against `AsyncCallback`,
 //! `MapAsyncStage`, `ScanAsyncStage` and `MapAsyncUnorderedStage` on `GraphInterpreter`.

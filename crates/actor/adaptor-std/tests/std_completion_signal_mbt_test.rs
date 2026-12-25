@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Replays the named runs of `crates/actor/adaptor-std/specs/std_completion_signal.qnt`
+//! Replays the named runs of `crates/actor/adaptor-std/specs/interface/std_completion_signal_contract.qnt`
 //! from `std_completion_signal_traces.json` (written by
 //! `python3 scripts/quint_run_fixtures.py std_completion_signal`) on the
 //! completion signal of the real [`StdExecutionHost`] (#2598).

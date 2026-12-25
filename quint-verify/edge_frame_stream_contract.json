@@ -1,0 +1,9 @@
+{
+  "spec": "crates/edge/kernel/specs/interface/edge_frame_stream_contract.qnt",
+  "main": "edge_frame_stream",
+  "invariant": "invariant",
+  "max_steps": 6,
+  "timeout_sec": 45,
+  "full_max_steps": 6,
+  "full_timeout_sec": 60
+}

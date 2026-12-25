@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Fixture for `crates/stream/kernel/specs/virtual_publisher.qnt`."""
+"""Fixture for `crates/stream/kernel/specs/interface/virtual_publisher_contract.qnt`."""
 
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ def project(_field: str, value: object) -> object:
 
 
 FIXTURE = Fixture(
-    spec="crates/stream/kernel/specs/virtual_publisher.qnt",
+    spec="crates/stream/kernel/specs/interface/virtual_publisher_contract.qnt",
     out="crates/stream/kernel/tests/virtual_publisher_traces.json",
     runs=(
         "subscribeBeforeRegisterAttachesOnceTest",

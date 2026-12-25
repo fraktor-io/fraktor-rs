@@ -1,4 +1,4 @@
-"""The fixture of crates/actor/bundle/specs/failure_catcher_replacement.qnt."""
+"""The fixture of crates/actor/kernel/specs/impl/failure_catcher_replacement_impl.qnt."""
 
 from __future__ import annotations
 

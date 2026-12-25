@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Reproduces the checks of crates/actor/testkit/specs/console_reporter.qnt
+# Reproduces the checks of crates/actor/testkit/specs/interface/console_reporter_contract.qnt
 # that docs/design/issue-183-metrics-kit.md §6 reports:
 #
 #   (0) typecheck, every run as a test, and `invariant` over 10000 traces;
@@ -18,7 +18,7 @@
 set -euo pipefail
 
 quint=./node_modules/.bin/quint
-spec=crates/actor/testkit/specs/console_reporter.qnt
+spec=crates/actor/testkit/specs/interface/console_reporter_contract.qnt
 seed=0x2a
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT

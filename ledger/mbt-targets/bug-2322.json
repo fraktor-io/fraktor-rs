@@ -1,7 +1,7 @@
 {
   "issue": 2322,
   "behavior": "When two threads drive a system without an executor and the end of the system is reserved, the end waits for a task that one of them has taken from the run list. Every task counts as live work from the moment it is queued until its run is over, and the decision of the other thread reads that count, so it finds the task also between the list and the run frame. A drive that finds no task enters no frame, so it never turns away the settle that starts the end",
-  "spec": "crates/actor/bundle/specs/reserved_end_waits.qnt",
+  "spec": "crates/actor/kernel/specs/impl/reserved_end_waits_impl.qnt",
   "module": "reserved_end_waits",
   "run": "fixedIdleDriveLeavesTheEndToTheLastRunTest",
   "replay": "reserved-end-waits"

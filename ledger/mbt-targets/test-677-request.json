@@ -1,7 +1,7 @@
 {
   "issue": 677,
   "behavior": "Consume one unit of outstanding demand per delivery.",
-  "spec": "crates/stream/testkit/specs/script_runner.qnt",
+  "spec": "crates/stream/testkit/specs/interface/script_runner_contract.qnt",
   "module": "script_runner",
   "run": "requestFirstTest",
   "replay": "stream-script-runner",

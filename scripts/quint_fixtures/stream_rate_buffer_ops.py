@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Fixture for `crates/stream/kernel/specs/rate_buffer_ops.qnt`."""
+"""Fixture for `crates/stream/kernel/specs/interface/rate_buffer_ops_contract.qnt`."""
 
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ def project(_field: str, value: object) -> object:
 
 
 FIXTURE = Fixture(
-    spec="crates/stream/kernel/specs/rate_buffer_ops.qnt",
+    spec="crates/stream/kernel/specs/interface/rate_buffer_ops_contract.qnt",
     out="crates/stream/kernel/tests/rate_buffer_ops_traces.json",
     runs=(
         "bufferBackpressureAndDrainTest",

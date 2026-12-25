@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/bundle/specs/recency_list.qnt",
+  "spec": "crates/actor/bundle/specs/interface/recency_list_contract.qnt",
   "source": "crates/actor/kernel/tests/recency_list_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor-kernel",

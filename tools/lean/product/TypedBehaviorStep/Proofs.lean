@@ -5,7 +5,7 @@ import TypedBehaviorStep.Spec
 (`crates/actor/typed-domain/src/behavior/next_behavior_step.rs` and
 `canonical_step.rs`, Issue #2321), against `TypedBehaviorStep.Spec` (Pekko v2.0.0
 `ActorAdapter.next` and `Behavior.canonicalize`) and
-`crates/actor/typed/specs/typed_actor_adapter_receive.qnt`:
+`crates/actor/typed/specs/interface/typed_actor_adapter_receive_contract.qnt`:
 
 | Theorem | Quint invariant / action |
 |---|---|

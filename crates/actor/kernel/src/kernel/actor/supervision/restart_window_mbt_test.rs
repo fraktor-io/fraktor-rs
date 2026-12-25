@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Replays the runs of `crates/actor/bundle/specs/restart_window.qnt` (#1542)
+//! Replays the runs of `crates/actor/bundle/specs/interface/restart_window_contract.qnt` (#1542)
 //! from the fixture `crates/actor/bundle/tests/restart_window_traces.json`
 //! (written by scripts/quint_run_fixtures.py) on [`RestartHistory`] and
 //! [`ActorSystem`].

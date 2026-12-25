@@ -221,7 +221,7 @@ class TraceRulesOnThisRepository(unittest.TestCase):
         )
         del replays["actor-system-close-mutants"]
         violations = check_trace_rules(ROOT, replays)
-        self.assertIn("crates/actor/bundle/specs/actor_system_close.qnt", [v.path for v in violations])
+        self.assertIn("crates/actor/bundle/specs/interface/actor_system_close_contract.qnt", [v.path for v in violations])
 
     def test_pointing_a_real_replay_at_an_unread_fixture_is_caught(self) -> None:
         replays = dict(self.replays)

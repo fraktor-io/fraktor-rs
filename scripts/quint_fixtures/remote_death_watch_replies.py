@@ -4,7 +4,7 @@
 from quint_fixtures import Fixture, Mutant, project_stream_value
 
 FIXTURE = Fixture(
-    spec="crates/remote/kernel/specs/remote_death_watch_replies.qnt",
+    spec="crates/remote/kernel/specs/interface/remote_death_watch_replies_contract.qnt",
     out="crates/remote/kernel/tests/remote_death_watch_replies_traces.json",
     runs=("identityTest", "terminationTest", "restartTest"),
     fields=("a", "b", "uid", "pendingA", "pendingB", "output"),

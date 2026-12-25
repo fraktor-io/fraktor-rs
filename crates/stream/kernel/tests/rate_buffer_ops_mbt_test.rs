@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! 1:1 MBT replay of `crates/stream/kernel/specs/rate_buffer_ops.qnt` driving `BufferStage`,
+//! 1:1 MBT replay of `crates/stream/kernel/specs/interface/rate_buffer_ops_contract.qnt` driving `BufferStage`,
 //! `BatchStage` (`batch` and `conflate`), `ExpandStage`, and `BatchBudget` /
 //! `BufferOverflowPolicy` on one real `GraphInterpreter` (#1889).
 //!

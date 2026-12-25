@@ -1,7 +1,7 @@
 {
   "issue": 1596,
   "behavior": "ActorEventBus で watch している購読者が止まったとき、Pekko の dissociate(actor) と同じく、そのアクターを購読者とする組に加えて classifier とする組も消す。classifier の組の購読者の watch は残す",
-  "spec": "crates/actor/bundle/specs/actor_event_bus_order.qnt",
+  "spec": "crates/actor/bundle/specs/interface/actor_event_bus_order_contract.qnt",
   "module": "actor_event_bus_order",
   "run": "stoppingASubscriberThatIsAClassifierDropsBothSidesTest",
   "replay": "actor-event-bus-order",

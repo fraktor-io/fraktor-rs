@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/bundle/specs/failure_catcher_replacement.qnt",
+  "spec": "crates/actor/kernel/specs/impl/failure_catcher_replacement_impl.qnt",
   "source": "crates/actor/kernel/src/kernel/actor/scheduler/failure_catcher_replacement_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor-kernel",

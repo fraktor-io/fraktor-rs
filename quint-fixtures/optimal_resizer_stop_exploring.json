@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/bundle/specs/optimal_resizer_stop_exploring.qnt",
+  "spec": "crates/actor/bundle/specs/interface/optimal_resizer_stop_exploring_contract.qnt",
   "out": "crates/actor/bundle/tests/optimal_resizer_stop_exploring_traces.json",
   "fields": ["settings", "poolSize", "stopExploring"],
   "projection": {"bigint": "integer"},

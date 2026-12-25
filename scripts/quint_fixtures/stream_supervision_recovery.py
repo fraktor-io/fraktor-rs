@@ -17,7 +17,7 @@ def mutant(name: str, action: str, term: str) -> Mutant:
 
 
 FIXTURE = Fixture(
-    spec="crates/stream/kernel/specs/supervision_recovery.qnt",
+    spec="crates/stream/kernel/specs/interface/supervision_recovery_contract.qnt",
     out="crates/stream/kernel/tests/supervision_recovery_traces.json",
     project=observable,
     fields=("st",),

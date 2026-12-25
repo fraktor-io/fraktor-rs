@@ -20,7 +20,7 @@ The handler looks up its own ref by path before stopping it. Holding the ref dir
 
 ## Verification
 
-`crates/actor/testkit/specs/test_probe_poison_pill.qnt` is a minimal specification written solely from upstream behavior. `tests/test_probe_poison_pill_mbt_test.rs` replays its run using two real probes. The negative control mutates behavior to enqueue `PoisonPill` and leave the probe running (the pre-fix behavior), and the replay rejects it on the first `PoisonPill` step.
+`crates/actor/testkit/specs/interface/test_probe_poison_pill_contract.qnt` is a minimal specification written solely from upstream behavior. `tests/test_probe_poison_pill_mbt_test.rs` replays its run using two real probes. The negative control mutates behavior to enqueue `PoisonPill` and leave the probe running (the pre-fix behavior), and the replay rejects it on the first `PoisonPill` step.
 
 In the specification, `sendPoisonPillBugQueuesPill` captures the pre-fix behavior and is excluded from `step`. The run `bugPillIsAMessageTest` uses it to enqueue `PoisonPill` and demonstrates with `quint test` that `pillNeverQueued` and `stoppedByTheFirstPill` fail, breaking `invariant` (#1190).
 

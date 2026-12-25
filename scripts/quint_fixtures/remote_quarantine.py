@@ -1,12 +1,12 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Fixture for `crates/remote/kernel/specs/remote_quarantine.qnt` (#265)."""
+"""Fixture for `crates/remote/kernel/specs/interface/remote_quarantine_contract.qnt` (#265)."""
 
 from __future__ import annotations
 
 from quint_fixtures import Fixture, Mutant, project_stream_value
 
 FIXTURE = Fixture(
-    spec="crates/remote/kernel/specs/remote_quarantine.qnt",
+    spec="crates/remote/kernel/specs/interface/remote_quarantine_contract.qnt",
     out="crates/remote/kernel/tests/remote_quarantine_traces.json",
     runs=(
         "onlyMatchingKnownUidTest",

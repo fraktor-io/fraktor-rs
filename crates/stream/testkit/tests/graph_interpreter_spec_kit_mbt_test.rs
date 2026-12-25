@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! 1:1 MBT replay of `crates/stream/testkit/specs/graph_interpreter_spec_kit.qnt` against
+//! 1:1 MBT replay of `crates/stream/testkit/specs/interface/graph_interpreter_spec_kit_contract.qnt` against
 //! materialized graph probes and [`GraphInterpreterSpecKit::one_bounded`] (`GraphInterpreterSpecKit.scala`).
 
 use std::{

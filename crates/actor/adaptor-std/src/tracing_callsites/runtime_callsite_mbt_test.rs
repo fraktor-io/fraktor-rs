@@ -15,7 +15,7 @@
 // This file has been modified from the Apache Pekko original.
 
 //! 1:1 `quint-connect` model-based tests that replay
-//! `specs/std_tracing_callsites.qnt` against the real table, with negative
+//! `specs/impl/std_tracing_callsites_impl.qnt` against the real table, with negative
 //! controls that name the first divergence of each walk of a broken model.
 //!
 //! Each walk starts with a table that has room for two more shapes, and with a
@@ -55,7 +55,7 @@ use super::{
 };
 use crate::tracing_callsites::{callsite, fallback, RuntimeCallsite};
 
-const SPEC: &str = "specs/std_tracing_callsites.qnt";
+const SPEC: &str = "specs/impl/std_tracing_callsites_impl.qnt";
 const MAIN: &str = "std_tracing_callsites_replay";
 const SEED: &str = "0x2535";
 const SAMPLES: usize = 100;

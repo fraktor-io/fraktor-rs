@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
-//! Replays `specs/edge_session.qnt` on `EdgeClientBridge` talking to `EdgeGatewayProxy`.
+//! Replays `specs/interface/edge_session_contract.qnt` on `EdgeClientBridge` talking to `EdgeGatewayProxy`.
 
 use std::path::Path;
 
@@ -24,7 +24,7 @@ use crate::{
   test_time::{TestClock, TestTimer},
 };
 
-const SPEC: &str = "specs/edge_session.qnt";
+const SPEC: &str = "specs/interface/edge_session_contract.qnt";
 const TARGET: EdgeActorId = EdgeActorId::new(7);
 
 /// Fields of the spec's state that the public API shows.

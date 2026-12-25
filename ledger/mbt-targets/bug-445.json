@@ -2,7 +2,7 @@
   "issue": 445,
   "tracking_issue": 884,
   "behavior": "system message の再生の途中で閉じたとき、再生列の残りを dead letters へ流す",
-  "spec": "crates/actor/bundle/specs/system_replay_tail.qnt",
+  "spec": "crates/actor/kernel/specs/impl/system_replay_tail_impl.qnt",
   "module": "system_replay_tail",
   "run": "replayTailTest",
   "replay": "system-replay-tail"

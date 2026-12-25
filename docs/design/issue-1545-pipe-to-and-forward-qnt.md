@@ -5,8 +5,8 @@ English | [日本語](./issue-1545-pipe-to-and-forward-qnt.ja.md)
 - Target issue: [#1545](https://github.com/fraktor-io/fraktor-rs/issues/1545) (asynchronous forwarding and `sender` preservation in `PipeToSpec` and `ForwardActorSpec`)
 - Authoring family and model: `antigravity / gemini-4-neon-medium`
 - Upstream reference: Apache Pekko `v2.0.0` (commit `879512455865e4a81433c8c96fd11c2b95c5bd7d`, `git -C <pekko-checkout> show v2.0.0:<path>`). Modeled strictly from upstream without reading fraktor Rust code.
-- Quint specification: `crates/actor/bundle/specs/pipe_to_and_forward.qnt`
-- Quint verification registration: `quint-verify/pipe_to_and_forward.json` (one file per entry, following `#1341`)
+- Quint specification: `crates/actor/bundle/specs/interface/pipe_to_and_forward_contract.qnt`
+- Quint verification registration: `quint-verify/pipe_to_and_forward_contract.json` (one file per entry, following `#1341`)
 
 ---
 
@@ -76,7 +76,7 @@ English | [日本語](./issue-1545-pipe-to-and-forward-qnt.ja.md)
   - An `ask` to a stopped entry actor fails immediately without waiting for a reply (no temporary ref wait). Because `ask_start.qnt` covers that case, `sendAskChain` now requires a live entry actor.
   - `ForwardActorSpec` L56-59 runs `chain.ask(ExpectedMessage).pipeTo(testActor)`, sending the `ask` reply itself to the test actor with no sender (`pipeTo` default `Actor.noSender`). The earlier run started a separate pipe value after the reply. Added action `pipeAskReply` to deliver the completed `ask` reply to `OriginTell` (the test actor) with sender 0, constrained by invariant `askReplyPipedWithoutSender`.
 - **Mapping to production functions.** In fraktor, `pattern::pipe_to` and `pipe_to_selection` (`crates/actor/kernel/src/kernel/pattern/pipe.rs`) send values as-is and wrap failures in `Status::failure` using the supplied sender. `ActorRef::forward` sends with the received message's sender. Upstream `NoSender` corresponds in fraktor to using the system dead letters as sender.
-- **Verification size.** After the review fixes, Apalache (`quint verify`) took about 3 seconds at 6 steps and about 6 seconds at 8 steps, well below half of the 60-second and 90-second budgets in `quint-verify/pipe_to_and_forward.json`.
+- **Verification size.** After the review fixes, Apalache (`quint verify`) took about 3 seconds at 6 steps and about 6 seconds at 8 steps, well below half of the 60-second and 90-second budgets in `quint-verify/pipe_to_and_forward_contract.json`.
 
 ### Rust replay
 

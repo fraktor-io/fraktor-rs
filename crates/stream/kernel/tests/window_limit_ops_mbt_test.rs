@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! 1:1 replay of `specs/window_limit_ops.qnt` on the real windowing, limit, take, drop and
+//! 1:1 replay of `specs/interface/window_limit_ops_contract.qnt` on the real windowing, limit, take, drop and
 //! intersperse stages, one `GraphInterpreter` per run (#717).
 //!
 //! | `opMode` | Rust operator |

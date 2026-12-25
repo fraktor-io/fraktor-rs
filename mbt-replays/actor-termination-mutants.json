@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/bundle/specs/actor_termination_tests.qnt",
+  "spec": "crates/actor/kernel/specs/impl/actor_termination_tests_impl.qnt",
   "source": "crates/actor/kernel/src/kernel/executor/stage4a/actor_termination_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor-kernel",

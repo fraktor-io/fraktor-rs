@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
-//! Replays `specs/edge_frame_stream.qnt` on `EdgeFrameDecoder`.
+//! Replays `specs/interface/edge_frame_stream_contract.qnt` on `EdgeFrameDecoder`.
 
 use std::{
   collections::VecDeque,
@@ -25,7 +25,7 @@ use crate::{
   replay::{agreed_actions, assert_every_divergence, Divergence, LoggedDriver, SharedLog, SAMPLES, SEED, STEPS},
 };
 
-const SPEC: &str = "specs/edge_frame_stream.qnt";
+const SPEC: &str = "specs/interface/edge_frame_stream_contract.qnt";
 const DATA: u8 = 4;
 const UNKNOWN_KIND: u8 = 0xff;
 
@@ -240,7 +240,7 @@ fn edge_frame_stream_cached_itf_positive_negative_and_tamper_checks() {
     dst
   };
   let _manifest = copy_rel("itf-cache/manifest.json");
-  let qnt_copy = copy_rel("crates/edge/kernel/specs/edge_frame_stream.qnt");
+  let qnt_copy = copy_rel("crates/edge/kernel/specs/interface/edge_frame_stream_contract.qnt");
   let trace_copy = copy_rel("itf-cache/traces/edge_frame_stream/init.itf.json");
 
   let run_cached = |root: &PathBuf| {

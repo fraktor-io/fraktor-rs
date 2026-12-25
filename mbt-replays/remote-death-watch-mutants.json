@@ -1,5 +1,5 @@
 {
-  "spec": "crates/remote/kernel/specs/remote_death_watch.qnt",
+  "spec": "crates/remote/kernel/specs/interface/remote_death_watch_contract.qnt",
   "source": "crates/remote/kernel/tests/remote_death_watch_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-remote-kernel",

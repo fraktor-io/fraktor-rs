@@ -5,7 +5,7 @@ open fraktor_actor_kernel_domain.dispatch.push_timeout (PushTimeout)
 
 /-! The `fromSignedNanos`, `resolvePushTimeout`, `fromDuration`, `isImmediate`,
 `zeroPushTimeout`, and `infinitePushTimeout` rules in
-`crates/actor/bundle/specs/bounded_push_wait.qnt`, proved for the extracted Rust methods.
+`crates/actor/kernel/specs/impl/bounded_push_wait_impl.qnt`, proved for the extracted Rust methods.
 The sign selects the timeout, and a positive count becomes the same number of
 nanoseconds in a finite duration. A bounded-capacity ID overrides both settings.
 Otherwise resolution checks the explicit setting, then the default mailbox, then

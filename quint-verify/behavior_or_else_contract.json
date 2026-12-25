@@ -1,0 +1,9 @@
+{
+  "spec": "crates/actor/typed/specs/interface/behavior_or_else_contract.qnt",
+  "main": "behavior_or_else",
+  "invariant": "invariant",
+  "max_steps": 8,
+  "timeout_sec": 60,
+  "full_max_steps": 10,
+  "full_timeout_sec": 120
+}

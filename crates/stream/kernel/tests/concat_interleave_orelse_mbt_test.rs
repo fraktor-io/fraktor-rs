@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! 1:1 replay of `specs/concat_interleave_orelse.qnt` on the three junctions wired by `GraphDsl`.
+//! 1:1 replay of `specs/interface/concat_interleave_orelse_contract.qnt` on the three junctions wired by `GraphDsl`.
 //!
 //! The sink pulls again after every element, so the junction always holds demand on exactly one
 //! input: `activeIdx` is that input. `segCount` is measured on a fresh replay of the same prefix by

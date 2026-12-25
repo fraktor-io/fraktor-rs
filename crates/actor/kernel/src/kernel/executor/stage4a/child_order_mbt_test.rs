@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Model-based tests that replay `crates/actor/bundle/specs/child_order.qnt`
+//! Model-based tests that replay `crates/actor/kernel/specs/impl/child_order_impl.qnt`
 //! traces against an ordinary all-for-one parent via `quint-connect` (#333).
 //!
 //! The parent creates b, then a, and supervises them with `all_for_one(1)`
@@ -158,7 +158,7 @@ fn workspace_root_from(manifest_dir: &path::Path) -> path::PathBuf {
 }
 
 fn design_spec() -> path::PathBuf {
-  workspace_root_from(path::Path::new(env!("CARGO_MANIFEST_DIR"))).join("crates/actor/bundle/specs/child_order.qnt")
+  workspace_root_from(path::Path::new(env!("CARGO_MANIFEST_DIR"))).join("crates/actor/kernel/specs/impl/child_order_impl.qnt")
 }
 
 // The model's whole trace: both permitted at round 1, then a refused first

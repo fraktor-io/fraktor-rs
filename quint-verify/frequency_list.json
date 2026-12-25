@@ -1,9 +1,0 @@
-{
-  "spec": "crates/actor/bundle/specs/frequency_list.qnt",
-  "main": "frequency_list_verify",
-  "invariant": "invariant",
-  "max_steps": 3,
-  "timeout_sec": 30,
-  "full_max_steps": 3,
-  "full_timeout_sec": 30
-}

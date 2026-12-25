@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! 1:1 MBT replay of `crates/remote/kernel/specs/remote_envelope.qnt` against
+//! 1:1 MBT replay of `crates/remote/kernel/specs/interface/remote_envelope_contract.qnt` against
 //! `EnvelopeDecoder` (#2404). Each `acquire` builds the wire from the action argument.
 
 mod support {

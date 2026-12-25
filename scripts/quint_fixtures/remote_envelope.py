@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Fixture for `crates/remote/kernel/specs/remote_envelope.qnt` (#2404).
+"""Fixture for `crates/remote/kernel/specs/interface/remote_envelope_contract.qnt` (#2404).
 
 `literalAndCompressedHeadersTest` binds its wires in a block, which the run parser does not
 read, and `bufferCopyTest` has no actions; `envelope_buffer_spec.rs` covers both.
@@ -10,7 +10,7 @@ from __future__ import annotations
 from quint_fixtures import Fixture, Mutant, project_stream_value
 
 FIXTURE = Fixture(
-    spec="crates/remote/kernel/specs/remote_envelope.qnt",
+    spec="crates/remote/kernel/specs/interface/remote_envelope_contract.qnt",
     out="crates/remote/kernel/tests/remote_envelope_traces.json",
     runs=(
         "fixedOffsetsAndMixedTagsTest",

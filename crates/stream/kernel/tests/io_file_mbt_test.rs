@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! 1:1 MBT replay of the Quint run traces of `crates/stream/kernel/specs/io_file.qnt`
+//! 1:1 MBT replay of the Quint run traces of `crates/stream/kernel/specs/interface/io_file_contract.qnt`
 //! (`io_file_traces.json`, written by `scripts/quint_run_fixtures.py stream_io_file`) on
 //! `FileSourceStage` and `FileSinkStage` over in-memory file ports (#1900).
 //!

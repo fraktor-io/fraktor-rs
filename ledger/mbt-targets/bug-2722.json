@@ -1,7 +1,7 @@
 {
   "issue": 2722,
   "behavior": "A typed system whose guardian stops on a message or is stopped by its supervisor after a failure runs the coordinated shutdown, and the root guardian sees no failure. /system takes the end of /user as a message, so an actor below it first handles what it was sent before",
-  "spec": "crates/actor/typed/specs/guardian_end.qnt",
+  "spec": "crates/actor/typed/specs/interface/guardian_end_contract.qnt",
   "module": "guardian_end",
   "run": "guardianStopsTest",
   "replay": "typed-guardian-end"

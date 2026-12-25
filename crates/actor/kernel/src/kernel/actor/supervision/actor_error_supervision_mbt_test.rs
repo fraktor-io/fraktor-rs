@@ -43,7 +43,7 @@ use crate::kernel::{
 use core::any;
 use core::result;
 use std::io;
-const SPEC: &str = "../../crates/actor/bundle/specs/actor_error_supervision.qnt";
+const SPEC: &str = "../../crates/actor/kernel/specs/impl/actor_error_supervision_impl.qnt";
 const SEED: &str = "0x2193";
 const SAMPLES: usize = 120;
 const STEPS: usize = 12;

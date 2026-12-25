@@ -1,0 +1,9 @@
+{
+  "spec": "crates/actor/kernel/specs/boundary/single_consumer_mailbox_boundary.qnt",
+  "main": "single_consumer_mailbox",
+  "invariant": "invariant",
+  "max_steps": 3,
+  "timeout_sec": 60,
+  "full_max_steps": 3,
+  "full_timeout_sec": 90
+}

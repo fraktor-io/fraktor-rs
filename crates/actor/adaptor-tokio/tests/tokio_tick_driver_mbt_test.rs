@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Model-based tests for [`TokioTickDriver`] replaying `specs/tokio_tick_driver.qnt`
+//! Model-based tests for [`TokioTickDriver`] replaying `specs/interface/tokio_tick_driver_contract.qnt`
 //! through `quint-connect` on a real multi-threaded Tokio runtime (#2594).
 
 use core::{
@@ -44,7 +44,7 @@ use tokio::runtime::{Builder, Runtime};
 use tokio::task::JoinError;
 use tokio::time::{sleep, timeout, Instant};
 
-const SPEC: &str = "specs/tokio_tick_driver.qnt";
+const SPEC: &str = "specs/interface/tokio_tick_driver_contract.qnt";
 const LONG_SLEEP: Duration = Duration::from_secs(3600);
 const STEP_TIMEOUT: Duration = Duration::from_secs(5);
 const NO_STEP_WINDOW: Duration = Duration::from_millis(100);

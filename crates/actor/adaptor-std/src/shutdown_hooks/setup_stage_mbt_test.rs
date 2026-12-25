@@ -15,7 +15,7 @@
 // This file has been modified from the Apache Pekko original.
 
 //! Replays the named runs of
-//! `crates/actor/adaptor-std/specs/shutdown_handler_setup.qnt` from
+//! `crates/actor/adaptor-std/specs/impl/shutdown_handler_setup_impl.qnt` from
 //! `shutdown_handler_setup_traces.json` on two real [`SetupStage`] values,
 //! the `atexit` stage and the interrupt handler stage that
 //! `StdShutdownHooks::add_hook` sets up (#553). `racingAddHook` reaches the

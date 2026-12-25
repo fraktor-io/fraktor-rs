@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! #1710: replays `crates/actor/bundle/specs/scheduler_catch_up.qnt` traces
+//! #1710: replays `crates/actor/kernel/specs/impl/scheduler_catch_up_impl.qnt` traces
 //! (written by `tools/xtask/xtask/src/quint_fixtures.rs`) on a real
 //! [`LightArrayRevolverScheduler`](super::super::LightArrayRevolverScheduler)
 //! driven by a manual clock. `drive` is the turn of `run_one`

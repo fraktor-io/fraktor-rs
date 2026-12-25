@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/adaptor-std/specs/std_condvar_factories.qnt",
+  "spec": "crates/actor/adaptor-std/specs/interface/std_condvar_factories_contract.qnt",
   "source": "crates/actor/adaptor-std/tests/std_condvar_factories_mbt_test.rs",
   "layer": "io-adaptor",
   "target_crate": "fraktor-actor-adaptor-std",

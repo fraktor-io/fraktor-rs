@@ -1,7 +1,7 @@
 {
   "issue": 424,
   "behavior": "状態タイムアウトの印は世代だけで照合し、前の個体の印も世代が合えば受理する（instance_id で落とさない）",
-  "spec": "crates/actor/bundle/specs/fsm_timing.qnt",
+  "spec": "crates/actor/bundle/specs/interface/fsm_timing_contract.qnt",
   "module": "fsm_timing",
   "run": "restartAcceptsPriorStateMarkInUnarmedStateTest",
   "replay": "fsm-timing-fix-runs",

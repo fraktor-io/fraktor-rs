@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Replays `crates/actor/bundle/specs/recency_list.qnt` against the kernel
+//! Replays `crates/actor/bundle/specs/interface/recency_list_contract.qnt` against the kernel
 //! `RecencyList` and compares every observable after each step. The
 //! `trackRecencyTest` run follows Pekko v2.0.0's `RecencyListSpec.scala:34-119`.
 

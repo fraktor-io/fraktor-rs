@@ -10,7 +10,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Replays `crates/actor/bundle/specs/condition_one_clones.qnt` call by
+//! Replays `crates/actor/kernel/specs/impl/condition_one_clones_impl.qnt` call by
 //! call on an actor system (#1158), reading the handles a message holds
 //! from the strong counts between the calls.
 //!

@@ -22,7 +22,7 @@ def observed_state(_field, state):
 
 
 FIXTURE = Fixture(
-    spec="crates/actor/adaptor-tokio/specs/tokio_tick_driver.qnt",
+    spec="crates/actor/adaptor-tokio/specs/interface/tokio_tick_driver_contract.qnt",
     out="crates/actor/adaptor-tokio/tests/tokio_tick_driver_traces.json",
     runs=(
         "advanceSleepAndShutdownIdempotentTest",

@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! 1:1 real-path MBT replay of `crates/actor/typed/specs/spawn_protocol.qnt`
+//! 1:1 real-path MBT replay of `crates/actor/typed/specs/interface/spawn_protocol_contract.qnt`
 //! (#426) against a real `ActorSystem` whose guardian runs `SpawnProtocol::behavior()`.
 
 use std::{collections::BTreeMap, sync::Arc};

@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! 1:1 MBT replay of `crates/remote/kernel/specs/remote_compression.qnt` against
+//! 1:1 MBT replay of `crates/remote/kernel/specs/interface/remote_compression_contract.qnt` against
 //! `PeerCompression` (#2404). The model's state of a session past 126 advertisements is reached
 //! through the product API.
 

@@ -25,19 +25,19 @@ This table records exact expectations when matching public Rust paths against Ap
 
 When another call registers the same ID while registration via weak reference is in progress, a host without a wait signal returns `ExtensionInProgress`. On a host with a wait signal, it waits even if both execution context IDs are anonymous; if the factory itself reenters in that case, it cannot recognize the creator's context and returns on classic's creation timeout (Pekko typed waits without timeout). See [actor_system_extensions.rs:182](../../crates/actor/kernel/src/kernel/actor/actor_system/extensions.rs#L182), [ActorSystem.scala:1208–1219](https://github.com/apache/pekko/blob/v2.0.0/actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala#L1208-L1219), and [ExtensionsImpl.scala:132–137](https://github.com/apache/pekko/blob/v2.0.0/actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/ExtensionsImpl.scala#L132-L137).
 
-`noWaitSignalTest`, `anonymousRegistrationTest`, and `timedOutRegistrationTest` replay through the real registration API, checking creation outcome and waiter timeout independently. See [extension_registry.qnt](../../crates/actor/bundle/specs/extension_registry.qnt).
+`noWaitSignalTest`, `anonymousRegistrationTest`, and `timedOutRegistrationTest` replay through the real registration API, checking creation outcome and waiter timeout independently. See [extension_registry.qnt](../../crates/actor/bundle/specs/interface/extension_registry_contract.qnt).
 
 ## `StashBuffer::clear` Empties the Buffer Even While an Element Is Lent
 
 Pekko's `clear` detaches head and tail while `foreach` and `exists` read values from nodes and invoke callbacks. Because Rust releases the lock before invoking the callback, `clear` can run while a reader holds a lent value. See [Pekko v2.0.0 `StashBufferImpl.scala:93–98,136–155`](https://github.com/apache/pekko/blob/v2.0.0/actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/StashBufferImpl.scala#L93-L155).
 
-`clearWhileLentTest` lends the head element, calls `clear`, and confirms the buffer remains empty after the reader returns. Lent IDs stay tracked until return separately from in-buffer lend markers. See [`stash_buffer_lending.qnt:215–220`](../../crates/actor/typed/specs/stash_buffer_lending.qnt#L215-L221).
+`clearWhileLentTest` lends the head element, calls `clear`, and confirms the buffer remains empty after the reader returns. Lent IDs stay tracked until return separately from in-buffer lend markers. See [`stash_buffer_lending.qnt:215–220`](../../crates/actor/typed/specs/interface/stash_buffer_lending_contract.qnt#L215-L221).
 
 ## `LoggingTestKit` Counts and Verdicts Match Against `run` Expectations
 
 Pekko's `TestAppender` dispatches events per logger starting from the most recently registered filter and stops at the first matching filter. `LoggingTestKitImpl` fails when count exceeds occurrences and `checkExcess` is enabled. See [Pekko v2.0.0 `TestAppender.scala:115–126`](https://github.com/apache/pekko/blob/v2.0.0/actor-testkit-typed/src/main/scala/org/apache/pekko/actor/testkit/typed/internal/TestAppender.scala#L115-L126) and [Pekko v2.0.0 `LoggingTestKitImpl.scala:79–119`](https://github.com/apache/pekko/blob/v2.0.0/actor-testkit-typed/src/main/scala/org/apache/pekko/actor/testkit/typed/internal/LoggingTestKitImpl.scala#L79-L119).
 
-Registering two filters on the same logger and emitting one event yields count 1 for the newer filter and 0 for the older filter. Emitting two events with occurrences 1 yields verdict `excess`. Quint invariants check subscription presence and result keys; exact counts and verdicts are checked via `nestedSameLoggerTest` and `excessTest` expectations with negative controls and Rust replay. See [`logging_test_kit.qnt:105–160`](../../crates/actor/testkit-typed/specs/logging_test_kit.qnt#L105-L161).
+Registering two filters on the same logger and emitting one event yields count 1 for the newer filter and 0 for the older filter. Emitting two events with occurrences 1 yields verdict `excess`. Quint invariants check subscription presence and result keys; exact counts and verdicts are checked via `nestedSameLoggerTest` and `excessTest` expectations with negative controls and Rust replay. See [`logging_test_kit.qnt:105–160`](../../crates/actor/testkit-typed/specs/interface/logging_test_kit_contract.qnt#L105-L161).
 
 ## A Fatal Stop Takes the Actor Table Away While a Frame May Still Run
 
@@ -49,7 +49,7 @@ A message delivery is in this state in [executor_value_test.rs, `fatal_stop_all_
 
 Pekko supervision uses `BehaviorInterceptor[Any, I]` with `interceptMessageClass = Any`, routing every message type through `aroundReceive`, so failures from `unsafeUpcast` messages are also governed by the supervisor strategy. See [Pekko v2.0.0 `Supervision.scala:73-74`](https://github.com/apache/pekko/blob/v2.0.0/actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/Supervision.scala#L73-L74).
 
-Because fraktor's supervisor is `BehaviorInterceptor<T>`, messages of another type bypassed `around_receive` and stopped the actor unsupervised. `around_bypassed_message` now handles those failures under supervision and stashes them during restarts (#1397). See [`behavior_interceptor.rs`](../../crates/actor/typed/src/behavior/behavior_interceptor.rs) and `bypassedFailuresSupervised` in [`typed_supervision.qnt`](../../crates/actor/typed/specs/typed_supervision.qnt).
+Because fraktor's supervisor is `BehaviorInterceptor<T>`, messages of another type bypassed `around_receive` and stopped the actor unsupervised. `around_bypassed_message` now handles those failures under supervision and stashes them during restarts (#1397). See [`behavior_interceptor.rs`](../../crates/actor/typed/src/behavior/behavior_interceptor.rs) and `bypassedFailuresSupervised` in [`typed_supervision.qnt`](../../crates/actor/typed/specs/interface/typed_supervision_contract.qnt).
 
 ## Orphaned Supervisor Timer Signals Reach the Behavior
 

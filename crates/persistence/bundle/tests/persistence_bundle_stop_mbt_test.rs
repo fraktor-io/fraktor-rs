@@ -63,7 +63,7 @@ use crate::{
   mbt_support_test::{assert_rejects_mutants, pick, replay_mbt, Mutant},
 };
 
-const SPEC: &str = "specs/persistence_bundle_stop.qnt";
+const SPEC: &str = "specs/interface/persistence_bundle_stop_contract.qnt";
 
 const NOTHING: u8 = 0;
 const SNAPSHOT: u8 = 1;

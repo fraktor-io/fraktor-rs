@@ -5,38 +5,38 @@ domain: routing
 domain_code: ROU
 quint:
   specs:
-    - spec: crates/actor/bundle/specs/pool_routee_supervision.qnt
+    - spec: crates/actor/bundle/specs/interface/pool_routee_supervision_contract.qnt
       invariant_root: invariant
       step_action: step
       model_internal: [init, initWith, initRestartInPool, initGrownRestartsAlone, suppliedDone, step]
-    - spec: crates/actor/bundle/specs/resizable_pool.qnt
+    - spec: crates/actor/bundle/specs/interface/resizable_pool_contract.qnt
       invariant_root: invariant
       step_action: step
       model_internal: [init, initWith, initManagementCounts, initFlagNeverCleared, initNoClamp, initStopsWhenEmpty, initNoInitialResize, step]
-    - spec: crates/actor/bundle/specs/routed_startup.qnt
+    - spec: crates/actor/kernel/specs/impl/routed_startup_impl.qnt
       invariant_root: invariant
       step_action: step
       model_internal: [init, step]
-    - spec: crates/actor/bundle/specs/router_select_reentry.qnt
+    - spec: crates/actor/kernel/specs/impl/router_select_reentry_impl.qnt
       invariant_root: invariant
       step_action: step
       # MaxRoutees is an upper bound for exploring finite models.
       model_internal: [init, step, routeeCountBounded]
-    - spec: crates/actor/bundle/specs/router_mailbox_selection.qnt
+    - spec: crates/actor/bundle/specs/interface/router_mailbox_selection_contract.qnt
       invariant_root: invariant
       step_action: step
       extra_invariants: [refusedRouteeLeavesNoPool]
       model_internal: [init, step]
-    - spec: crates/actor/bundle/specs/deploy_fallback.qnt
+    - spec: crates/actor/bundle/specs/interface/deploy_fallback_contract.qnt
       invariant_root: invariant
       step_action: step
       model_internal: [init, step]
-    - spec: crates/actor/bundle/specs/listeners_order.qnt
+    - spec: crates/actor/bundle/specs/interface/listeners_order_contract.qnt
       invariant_root: invariant
       step_action: step
       # The bugRegistrationOrderInOrderIsUnseenTest control run shows that registering in ascending order hides the bug.
       model_internal: [init, step, bugRegistrationOrderInOrderIsUnseenTest]
-    - spec: crates/actor/bundle/specs/router_delivery_paths.qnt
+    - spec: crates/actor/bundle/specs/interface/router_delivery_paths_contract.qnt
       invariant_root: invariant
       step_action: step
       # MaxConnMessages is an upper bound for exploring finite models.
@@ -60,9 +60,9 @@ ledger:
 
 scenarios:
   SCN-ROU-001:
-    quint_runs: [pool_routee_supervision::poolEscalatesTest]
-    quint_invariants: [pool_routee_supervision::poolLifecycleMatchesStrategy]
-    quint_actions: [pool_routee_supervision::grow, pool_routee_supervision::failFirst, pool_routee_supervision::failLast]
+    quint_runs: [pool_routee_supervision_contract::poolEscalatesTest]
+    quint_invariants: [pool_routee_supervision_contract::poolLifecycleMatchesStrategy]
+    quint_actions: [pool_routee_supervision_contract::grow, pool_routee_supervision_contract::failFirst, pool_routee_supervision_contract::failLast]
     mbt_replays: [mbt-replays/pool-routee-supervision.json]
     rust_tests:
       - crates/actor/bundle/tests/routing_spec.rs::default_to_all_for_one_always_escalate_strategy
@@ -72,15 +72,15 @@ scenarios:
       - actor-tests/src/test/scala/org/apache/pekko/routing/RoutingSpec.scala:185-204
   SCN-ROU-002:
     quint_runs:
-      - resizable_pool::resizeEveryOtherMessageTest
-      - resizable_pool::coalescedResizesTest
-      - resizable_pool::allActionsReachableTest
-      - resizable_pool::sectionPoolStartsAtLowerBoundTest
+      - resizable_pool_contract::resizeEveryOtherMessageTest
+      - resizable_pool_contract::coalescedResizesTest
+      - resizable_pool_contract::allActionsReachableTest
+      - resizable_pool_contract::sectionPoolStartsAtLowerBoundTest
     quint_invariants:
-      - resizable_pool::counterCountsNormalMessages
-      - resizable_pool::flagMatchesPendingResize
-      - resizable_pool::startsAtLowerBound
-    quint_actions: [resizable_pool::send, resizable_pool::sendManagement, resizable_pool::drain]
+      - resizable_pool_contract::counterCountsNormalMessages
+      - resizable_pool_contract::flagMatchesPendingResize
+      - resizable_pool_contract::startsAtLowerBound
+    quint_actions: [resizable_pool_contract::send, resizable_pool_contract::sendManagement, resizable_pool_contract::drain]
     mbt_replays: [mbt-replays/resizable-pool.json]
     rust_tests:
       - crates/actor/bundle/tests/resizer_spec.rs::be_possible_to_define_programmatically
@@ -89,9 +89,9 @@ scenarios:
       - actor/src/main/scala/org/apache/pekko/routing/Resizer.scala:295-325
       - actor-tests/src/test/scala/org/apache/pekko/routing/ResizerSpec.scala:138-213
   SCN-ROU-003:
-    quint_runs: [resizable_pool::clampAdjustPoolSizeTest]
-    quint_invariants: [resizable_pool::withinUpperBound, resizable_pool::startsAtLowerBound]
-    quint_actions: [resizable_pool::adjustUp, resizable_pool::adjustDown]
+    quint_runs: [resizable_pool_contract::clampAdjustPoolSizeTest]
+    quint_invariants: [resizable_pool_contract::withinUpperBound, resizable_pool_contract::startsAtLowerBound]
+    quint_actions: [resizable_pool_contract::adjustUp, resizable_pool_contract::adjustDown]
     mbt_replays: [mbt-replays/resizable-pool.json]
     rust_tests:
       - crates/actor/bundle/tests/resizer_spec.rs::clamp_adjust_pool_size_growth_to_upper_bound
@@ -100,9 +100,9 @@ scenarios:
       - actor/src/main/scala/org/apache/pekko/routing/Resizer.scala:359-372
       - actor-tests/src/test/scala/org/apache/pekko/routing/ResizerSpec.scala:252-282
   SCN-ROU-004:
-    quint_runs: [resizable_pool::notTerminateWhenEmptyTest]
-    quint_invariants: [resizable_pool::headStaysAlive, resizable_pool::startsAtLowerBound]
-    quint_actions: [resizable_pool::stopAll, resizable_pool::send, resizable_pool::drain]
+    quint_runs: [resizable_pool_contract::notTerminateWhenEmptyTest]
+    quint_invariants: [resizable_pool_contract::headStaysAlive, resizable_pool_contract::startsAtLowerBound]
+    quint_actions: [resizable_pool_contract::stopAll, resizable_pool_contract::send, resizable_pool_contract::drain]
     mbt_replays: [mbt-replays/resizable-pool.json]
     rust_tests:
       - crates/actor/bundle/tests/routing_spec.rs::not_terminate_when_resizer_is_used
@@ -110,15 +110,15 @@ scenarios:
       - actor/src/main/scala/org/apache/pekko/routing/RouterConfig.scala:249-250
       - actor-tests/src/test/scala/org/apache/pekko/routing/RoutingSpec.scala:90-110
   SCN-ROU-005:
-    quint_runs: [routed_startup::startupHandoffTest]
-    quint_invariants: [routed_startup::invariant]
+    quint_runs: [routed_startup_impl::startupHandoffTest]
+    quint_invariants: [routed_startup_impl::invariant]
     quint_actions:
-      - routed_startup::beginSend
-      - routed_startup::point
-      - routed_startup::sendBeforeCreate
-      - routed_startup::drainHead
-      - routed_startup::sendAfterDrain
-      - routed_startup::finishSend
+      - routed_startup_impl::beginSend
+      - routed_startup_impl::point
+      - routed_startup_impl::sendBeforeCreate
+      - routed_startup_impl::drainHead
+      - routed_startup_impl::sendAfterDrain
+      - routed_startup_impl::finishSend
     mbt_replays: [mbt-replays/routed-startup.json]
     rust_tests:
       - crates/actor/kernel/src/kernel/dispatch/mailbox_test.rs::routed_startup_matches_quint
@@ -128,9 +128,9 @@ scenarios:
       - actor/src/main/scala/org/apache/pekko/routing/RoutedActorCell.scala:114-129
       - actor-tests/src/test/scala/org/apache/pekko/routing/RoutingSpec.scala:206-220
   SCN-ROU-006:
-    quint_runs: [router_select_reentry::aSelectionThatSendsAgainDeliversBothTest]
-    quint_invariants: [router_select_reentry::noUserCodeUnderTheLock, router_select_reentry::nestedSendIsDelivered]
-    quint_actions: [router_select_reentry::route]
+    quint_runs: [router_select_reentry_impl::aSelectionThatSendsAgainDeliversBothTest]
+    quint_invariants: [router_select_reentry_impl::noUserCodeUnderTheLock, router_select_reentry_impl::nestedSendIsDelivered]
+    quint_actions: [router_select_reentry_impl::route]
     mbt_replays: [mbt-replays/router-select-reentry.json]
     rust_tests:
       - crates/actor/bundle/tests/custom_router_lock_test.rs::a_selection_that_tells_its_own_router_routes_both_messages
@@ -138,18 +138,18 @@ scenarios:
       - actor/src/main/scala/org/apache/pekko/routing/RoutedActorCell.scala:30-95
       - actor-tests/src/test/scala/org/apache/pekko/routing/ConfiguredLocalRoutingSpec.scala:190-195
   SCN-ROU-007:
-    quint_runs: [router_select_reentry::clearingDropsEachRouteeTest]
-    quint_invariants: [router_select_reentry::noUserCodeUnderTheLock, router_select_reentry::clearRouteesDropsAll]
-    quint_actions: [router_select_reentry::addRoutee, router_select_reentry::clearRoutees, router_select_reentry::route]
+    quint_runs: [router_select_reentry_impl::clearingDropsEachRouteeTest]
+    quint_invariants: [router_select_reentry_impl::noUserCodeUnderTheLock, router_select_reentry_impl::clearRouteesDropsAll]
+    quint_actions: [router_select_reentry_impl::addRoutee, router_select_reentry_impl::clearRoutees, router_select_reentry_impl::route]
     mbt_replays: [mbt-replays/router-select-reentry.json]
     rust_tests:
       - crates/actor/bundle/tests/custom_router_lock_test.rs::the_users_router_is_freed_with_the_system
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/routing/RoutedActorCell.scala:30-95
   SCN-ROU-008:
-    quint_runs: [router_mailbox_selection::selectsRouterMailboxesTest, router_mailbox_selection::refusedRouteeLeavesNoPoolTest]
-    quint_invariants: [router_mailbox_selection::invariant, router_mailbox_selection::refusedRouteeLeavesNoPool]
-    quint_actions: [router_mailbox_selection::create]
+    quint_runs: [router_mailbox_selection_contract::selectsRouterMailboxesTest, router_mailbox_selection_contract::refusedRouteeLeavesNoPoolTest]
+    quint_invariants: [router_mailbox_selection_contract::invariant, router_mailbox_selection_contract::refusedRouteeLeavesNoPool]
+    quint_actions: [router_mailbox_selection_contract::create]
     mbt_replays: [mbt-replays/router-mailbox-selection.json]
     rust_tests:
       - crates/actor/bundle/tests/resizer_spec.rs::a_top_level_pool_whose_initial_resize_is_refused_does_not_start
@@ -159,9 +159,9 @@ scenarios:
       - actor/src/main/scala/org/apache/pekko/actor/ActorRefProvider.scala:739-762
       - actor/src/main/scala/org/apache/pekko/dispatch/Mailboxes.scala:157-200
   SCN-ROU-009:
-    quint_runs: [listeners_order::listenersAreWalkedInTheOrderTest]
-    quint_invariants: [listeners_order::walkFollowsTheOrder]
-    quint_actions: [listeners_order::listen, listeners_order::deafen]
+    quint_runs: [listeners_order_contract::listenersAreWalkedInTheOrderTest]
+    quint_invariants: [listeners_order_contract::walkFollowsTheOrder]
+    quint_actions: [listeners_order_contract::listen, listeners_order_contract::deafen]
     mbt_replays: [mbt-replays/listeners-order.json]
     rust_tests:
       - crates/actor/bundle/tests/listener_spec.rs::listen
@@ -171,14 +171,14 @@ scenarios:
       - actor-tests/src/test/scala/org/apache/pekko/actor/routing/ListenerSpec.scala:29-52
   SCN-ROU-010:
     quint_runs:
-      - pool_routee_supervision::customRestartTest
-      - pool_routee_supervision::customStopRemovesAndStopsRouterTest
-    quint_invariants: [pool_routee_supervision::poolLifecycleMatchesStrategy]
+      - pool_routee_supervision_contract::customRestartTest
+      - pool_routee_supervision_contract::customStopRemovesAndStopsRouterTest
+    quint_invariants: [pool_routee_supervision_contract::poolLifecycleMatchesStrategy]
     quint_actions:
-      - pool_routee_supervision::grow
-      - pool_routee_supervision::failFirst
-      - pool_routee_supervision::failLast
-      - pool_routee_supervision::idle
+      - pool_routee_supervision_contract::grow
+      - pool_routee_supervision_contract::failFirst
+      - pool_routee_supervision_contract::failLast
+      - pool_routee_supervision_contract::idle
     mbt_replays: [mbt-replays/pool-routee-supervision-custom-stop.json]
     rust_tests:
       - crates/actor/bundle/tests/pool_routee_supervision_mbt_test.rs::pool_custom_restart_restarts_failed_routee_alone
@@ -189,19 +189,19 @@ scenarios:
       - actor-tests/src/test/scala/org/apache/pekko/routing/RoutingSpec.scala:62-88
   SCN-ROU-011:
     quint_runs:
-      - resizable_pool::refusedResizeLeavesTheFlagTest
-      - resizable_pool::refusedInitialResizeTest
-      - resizable_pool::resizerThrowingAtStartTest
-      - resizable_pool::heldMessageAtStartReachesRouteeTest
+      - resizable_pool_contract::refusedResizeLeavesTheFlagTest
+      - resizable_pool_contract::refusedInitialResizeTest
+      - resizable_pool_contract::resizerThrowingAtStartTest
+      - resizable_pool_contract::heldMessageAtStartReachesRouteeTest
     quint_invariants:
-      - resizable_pool::flagMatchesPendingResize
-      - resizable_pool::startsAtLowerBound
-      - resizable_pool::refusedPoolIsNotCreated
-      - resizable_pool::messagesDeliveredWhenRoutable
+      - resizable_pool_contract::flagMatchesPendingResize
+      - resizable_pool_contract::startsAtLowerBound
+      - resizable_pool_contract::refusedPoolIsNotCreated
+      - resizable_pool_contract::messagesDeliveredWhenRoutable
     quint_actions:
-      - resizable_pool::send
-      - resizable_pool::sendWhileHeadFull
-      - resizable_pool::drain
+      - resizable_pool_contract::send
+      - resizable_pool_contract::sendWhileHeadFull
+      - resizable_pool_contract::drain
     mbt_replays: [mbt-replays/resizable-pool.json]
     rust_tests:
       - crates/actor/bundle/tests/resizable_pool_mbt_test.rs::resizable_pool_replays_the_runs
@@ -210,16 +210,16 @@ scenarios:
       - actor/src/main/scala/org/apache/pekko/routing/Resizer.scala:295-325
       - actor/src/main/scala/org/apache/pekko/routing/RoutedActorCell.scala:114-128
   SCN-ROU-012:
-    quint_runs: [router_select_reentry::noRouteeForwardsToDeadLettersTest]
-    quint_invariants: [router_select_reentry::noRouteeForwardsToDeadLetters, router_select_reentry::noUserCodeUnderTheLock]
-    quint_actions: [router_select_reentry::routeNoRoutee]
+    quint_runs: [router_select_reentry_impl::noRouteeForwardsToDeadLettersTest]
+    quint_invariants: [router_select_reentry_impl::noRouteeForwardsToDeadLetters, router_select_reentry_impl::noUserCodeUnderTheLock]
+    quint_actions: [router_select_reentry_impl::routeNoRoutee]
     mbt_replays: [mbt-replays/router-select-reentry.json]
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/routing/Router.scala:122-144
   SCN-ROU-013:
-    quint_runs: [router_select_reentry::broadcastDeliversToAllRouteesAndSkipsDeadLettersWhenEmptyTest]
-    quint_invariants: [router_select_reentry::broadcastDeliversToAllRouteesWithoutDeadLetters, router_select_reentry::noUserCodeUnderTheLock]
-    quint_actions: [router_select_reentry::addRoutee, router_select_reentry::broadcast]
+    quint_runs: [router_select_reentry_impl::broadcastDeliversToAllRouteesAndSkipsDeadLettersWhenEmptyTest]
+    quint_invariants: [router_select_reentry_impl::broadcastDeliversToAllRouteesWithoutDeadLetters, router_select_reentry_impl::noUserCodeUnderTheLock]
+    quint_actions: [router_select_reentry_impl::addRoutee, router_select_reentry_impl::broadcast]
     mbt_replays: [mbt-replays/router-select-reentry.json]
     rust_tests:
       - crates/actor/bundle/tests/scatter_gather_first_completed_spec.rs::group_broadcast_tell_reaches_each_routee_with_the_original_sender
@@ -228,9 +228,9 @@ scenarios:
       - actor/src/main/scala/org/apache/pekko/routing/Router.scala:122-132
       - actor-tests/src/test/scala/org/apache/pekko/routing/ScatterGatherFirstCompletedSpec.scala:62-90
   SCN-ROU-014:
-    quint_runs: [router_select_reentry::removeRouteeShrinksPoolAndDropsRemovedRouteeTest]
-    quint_invariants: [router_select_reentry::removeRouteeDropsOneAndShrinksPool, router_select_reentry::noUserCodeUnderTheLock]
-    quint_actions: [router_select_reentry::addRoutee, router_select_reentry::removeRoutee, router_select_reentry::broadcast]
+    quint_runs: [router_select_reentry_impl::removeRouteeShrinksPoolAndDropsRemovedRouteeTest]
+    quint_invariants: [router_select_reentry_impl::removeRouteeDropsOneAndShrinksPool, router_select_reentry_impl::noUserCodeUnderTheLock]
+    quint_actions: [router_select_reentry_impl::addRoutee, router_select_reentry_impl::removeRoutee, router_select_reentry_impl::broadcast]
     mbt_replays: [mbt-replays/router-select-reentry.json]
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/routing/RoutedActorCell.scala:75-89
@@ -238,19 +238,19 @@ scenarios:
 
   SCN-ROU-015:
     quint_runs:
-      - deploy_fallback::givenPoolFillsUnsetFromPropsPoolTest
-      - deploy_fallback::givenFromConfigReplacesPoolTest
-      - deploy_fallback::givenGroupAndCustomReplaceTest
-      - deploy_fallback::noRouterKeepsPropsRouterTest
-      - deploy_fallback::consecutiveNamesTest
-      - deploy_fallback::pathScopeAndConfigTest
-      - deploy_fallback::givenBalancingPoolTakesOnlyTheStrategyTest
-      - deploy_fallback::givenHashingPoolTakesTheHashMappingTest
-      - deploy_fallback::resizerObjectsLayerKeyByKeyTest
-      - deploy_fallback::explicitZeroIsHeldTest
-      - deploy_fallback::exploringObjectsLayerKeyByKeyTest
-    quint_invariants: [deploy_fallback::givenSettingsWin, deploy_fallback::givenRouterLayers, deploy_fallback::mismatchedHashingThrows]
-    quint_actions: [deploy_fallback::withRouter, deploy_fallback::withDeploy]
+      - deploy_fallback_contract::givenPoolFillsUnsetFromPropsPoolTest
+      - deploy_fallback_contract::givenFromConfigReplacesPoolTest
+      - deploy_fallback_contract::givenGroupAndCustomReplaceTest
+      - deploy_fallback_contract::noRouterKeepsPropsRouterTest
+      - deploy_fallback_contract::consecutiveNamesTest
+      - deploy_fallback_contract::pathScopeAndConfigTest
+      - deploy_fallback_contract::givenBalancingPoolTakesOnlyTheStrategyTest
+      - deploy_fallback_contract::givenHashingPoolTakesTheHashMappingTest
+      - deploy_fallback_contract::resizerObjectsLayerKeyByKeyTest
+      - deploy_fallback_contract::explicitZeroIsHeldTest
+      - deploy_fallback_contract::exploringObjectsLayerKeyByKeyTest
+    quint_invariants: [deploy_fallback_contract::givenSettingsWin, deploy_fallback_contract::givenRouterLayers, deploy_fallback_contract::mismatchedHashingThrows]
+    quint_actions: [deploy_fallback_contract::withRouter, deploy_fallback_contract::withDeploy]
     mbt_replays: [mbt-replays/deploy-fallback.json]
     rust_tests:
       - crates/actor/kernel/src/kernel/actor/props_test.rs::the_deployment_reads_back_what_was_layered
@@ -261,13 +261,13 @@ scenarios:
       - actor/src/main/scala/org/apache/pekko/routing/RouterConfig.scala:114-133
   SCN-ROU-016:
     quint_runs:
-      - deploy_fallback::overridableInExplicitDeploymentTest
-      - deploy_fallback::overridableInConfigEvenWithExplicitDeploymentTest
-      - deploy_fallback::givenHashingGroupAndSectionHashingPoolTest
-      - deploy_fallback::sectionHashingPoolRefusesAPoolTest
-      - deploy_fallback::sectionNamesWinForPlainActorTest
-    quint_invariants: [deploy_fallback::sectionRouterWins, deploy_fallback::refusalHasACause, deploy_fallback::sectionNamesWin]
-    quint_actions: [deploy_fallback::withDeploy, deploy_fallback::spawnAt]
+      - deploy_fallback_contract::overridableInExplicitDeploymentTest
+      - deploy_fallback_contract::overridableInConfigEvenWithExplicitDeploymentTest
+      - deploy_fallback_contract::givenHashingGroupAndSectionHashingPoolTest
+      - deploy_fallback_contract::sectionHashingPoolRefusesAPoolTest
+      - deploy_fallback_contract::sectionNamesWinForPlainActorTest
+    quint_invariants: [deploy_fallback_contract::sectionRouterWins, deploy_fallback_contract::refusalHasACause, deploy_fallback_contract::sectionNamesWin]
+    quint_actions: [deploy_fallback_contract::withDeploy, deploy_fallback_contract::spawnAt]
     mbt_replays: [mbt-replays/deploy-fallback.json]
     rust_tests:
       - crates/actor/bundle/tests/configured_local_routing_spec.rs::be_overridable_in_explicit_deployment
@@ -277,9 +277,9 @@ scenarios:
       - actor-tests/src/test/scala/org/apache/pekko/routing/ConfiguredLocalRoutingSpec.scala:159-173
 
   SCN-ROU-017:
-    quint_runs: [deploy_fallback::resizerSelectionTest]
-    quint_invariants: [deploy_fallback::resizerSelection]
-    quint_actions: [deploy_fallback::parseSection]
+    quint_runs: [deploy_fallback_contract::resizerSelectionTest]
+    quint_invariants: [deploy_fallback_contract::resizerSelection]
+    quint_actions: [deploy_fallback_contract::parseSection]
     mbt_replays: [mbt-replays/deploy-fallback.json]
     rust_tests:
       - crates/actor/kernel/src/kernel/actor/deploy/deployer_value_test.rs::a_users_router_is_given_the_resizer_enabled_when_the_section_holds_it
@@ -290,18 +290,18 @@ scenarios:
   # RoutingSpec.scala:155 and :164 both correspond to Rust's
   # RouterConfig::new(PoolKind::RoundRobin, 1).with_supervisor_strategy(...).
   SCN-ROU-018:
-    quint_runs: [pool_routee_supervision::suppliedDirectEscalatesTest]
-    quint_invariants: [pool_routee_supervision::poolLifecycleMatchesStrategy, pool_routee_supervision::suppliedStrategyReceivesKill, pool_routee_supervision::suppliedKillReachesParent]
-    quint_actions: [pool_routee_supervision::killFirst]
+    quint_runs: [pool_routee_supervision_contract::suppliedDirectEscalatesTest]
+    quint_invariants: [pool_routee_supervision_contract::poolLifecycleMatchesStrategy, pool_routee_supervision_contract::suppliedStrategyReceivesKill, pool_routee_supervision_contract::suppliedKillReachesParent]
+    quint_actions: [pool_routee_supervision_contract::killFirst]
     mbt_replays: [mbt-replays/pool-routee-supervision-supplied-direct.json]
     rust_tests:
       - crates/actor/bundle/tests/pool_routee_supervision_mbt_test.rs::supplied_direct_pool_strategy_receives_kill_and_escalates
     pekko_sources:
       - actor-tests/src/test/scala/org/apache/pekko/routing/RoutingSpec.scala:147-170
   SCN-ROU-019:
-    quint_runs: [pool_routee_supervision::suppliedFromConfigEscalatesTest]
-    quint_invariants: [pool_routee_supervision::poolLifecycleMatchesStrategy, pool_routee_supervision::suppliedStrategyReceivesKill, pool_routee_supervision::suppliedKillReachesParent]
-    quint_actions: [pool_routee_supervision::killFirst]
+    quint_runs: [pool_routee_supervision_contract::suppliedFromConfigEscalatesTest]
+    quint_invariants: [pool_routee_supervision_contract::poolLifecycleMatchesStrategy, pool_routee_supervision_contract::suppliedStrategyReceivesKill, pool_routee_supervision_contract::suppliedKillReachesParent]
+    quint_actions: [pool_routee_supervision_contract::killFirst]
     mbt_replays: [mbt-replays/pool-routee-supervision-supplied-from-config.json]
     rust_tests:
       - crates/actor/bundle/tests/pool_routee_supervision_mbt_test.rs::supplied_from_config_pool_strategy_receives_kill_and_escalates
@@ -309,9 +309,9 @@ scenarios:
       - actor-tests/src/test/scala/org/apache/pekko/routing/RoutingSpec.scala:33-35
       - actor-tests/src/test/scala/org/apache/pekko/routing/RoutingSpec.scala:172-183
   SCN-ROU-020:
-    quint_runs: [router_delivery_paths::scatterGatherBroadcastAskSurvivingTest]
-    quint_invariants: [router_delivery_paths::survivingRouteeReplies]
-    quint_actions: [router_delivery_paths::stopRoutee1, router_delivery_paths::stopRoutee14, router_delivery_paths::broadcastAsk]
+    quint_runs: [router_delivery_paths_contract::scatterGatherBroadcastAskSurvivingTest]
+    quint_invariants: [router_delivery_paths_contract::survivingRouteeReplies]
+    quint_actions: [router_delivery_paths_contract::stopRoutee1, router_delivery_paths_contract::stopRoutee14, router_delivery_paths_contract::broadcastAsk]
     mbt_replays: [mbt-replays/router-delivery-paths.json]
     rust_tests:
       - crates/actor/bundle/tests/scatter_gather_first_completed_spec.rs::group_broadcast_ask_gets_the_surviving_routees_response
@@ -319,9 +319,9 @@ scenarios:
       - actor/src/main/scala/org/apache/pekko/routing/Router.scala:81-99
       - actor-tests/src/test/scala/org/apache/pekko/routing/ScatterGatherFirstCompletedSpec.scala:92-115
   SCN-ROU-021:
-    quint_runs: [router_delivery_paths::noRouterConnectionDeliveryTest, router_delivery_paths::noRouterConnectionSendThenDrainTest]
-    quint_invariants: [router_delivery_paths::connectionPreservesOrder]
-    quint_actions: [router_delivery_paths::sendConnection, router_delivery_paths::drainConnection]
+    quint_runs: [router_delivery_paths_contract::noRouterConnectionDeliveryTest, router_delivery_paths_contract::noRouterConnectionSendThenDrainTest]
+    quint_invariants: [router_delivery_paths_contract::connectionPreservesOrder]
+    quint_actions: [router_delivery_paths_contract::sendConnection, router_delivery_paths_contract::drainConnection]
     mbt_replays: [mbt-replays/router-delivery-paths.json]
     rust_tests:
       - crates/actor/bundle/tests/routing_spec.rs::send_message_to_connection
@@ -330,181 +330,181 @@ scenarios:
       - actor-tests/src/test/scala/org/apache/pekko/routing/RoutingSpec.scala:222-235
 
 negative_control_runs:
-  pool_routee_supervision::suppliedFromConfigSwallowedTest:
+  pool_routee_supervision_contract::suppliedFromConfigSwallowedTest:
     ears_ids: [EARS-ROU-027]
-    breaks: [pool_routee_supervision::suppliedKillReachesParent]
+    breaks: [pool_routee_supervision_contract::suppliedKillReachesParent]
     mbt_replays: [mbt-replays/pool-routee-supervision-supplied-swallowed.json]
-  pool_routee_supervision::suppliedFromConfigDefaultTest:
+  pool_routee_supervision_contract::suppliedFromConfigDefaultTest:
     ears_ids: [EARS-ROU-027]
-    breaks: [pool_routee_supervision::suppliedStrategyReceivesKill]
+    breaks: [pool_routee_supervision_contract::suppliedStrategyReceivesKill]
     mbt_replays: [mbt-replays/pool-routee-supervision-supplied-default.json]
-  pool_routee_supervision::suppliedDirectSwallowedTest:
+  pool_routee_supervision_contract::suppliedDirectSwallowedTest:
     ears_ids: [EARS-ROU-026]
-    breaks: [pool_routee_supervision::suppliedKillReachesParent]
+    breaks: [pool_routee_supervision_contract::suppliedKillReachesParent]
     mbt_replays: [mbt-replays/pool-routee-supervision-supplied-swallowed.json]
-  pool_routee_supervision::suppliedDirectDefaultTest:
+  pool_routee_supervision_contract::suppliedDirectDefaultTest:
     ears_ids: [EARS-ROU-026]
-    breaks: [pool_routee_supervision::suppliedStrategyReceivesKill]
+    breaks: [pool_routee_supervision_contract::suppliedStrategyReceivesKill]
     mbt_replays: [mbt-replays/pool-routee-supervision-supplied-default.json]
-  deploy_fallback::bugFactorySeesKeptSectionTest:
+  deploy_fallback_contract::bugFactorySeesKeptSectionTest:
     ears_ids: [EARS-ROU-025]
-    breaks: [deploy_fallback::resizerSelection]
+    breaks: [deploy_fallback_contract::resizerSelection]
     mbt_replays: [mbt-replays/deploy-fallback-factory-sees-kept.json]
-  deploy_fallback::bugBothEnabledNotRefusedTest:
+  deploy_fallback_contract::bugBothEnabledNotRefusedTest:
     ears_ids: [EARS-ROU-025]
-    breaks: [deploy_fallback::resizerSelection]
+    breaks: [deploy_fallback_contract::resizerSelection]
     mbt_replays: [mbt-replays/deploy-fallback-both-enabled-not-refused.json]
-  deploy_fallback::bugWholeObjectTest:
+  deploy_fallback_contract::bugWholeObjectTest:
     ears_ids: [EARS-ROU-023]
-    breaks: [deploy_fallback::givenSettingsWin]
+    breaks: [deploy_fallback_contract::givenSettingsWin]
     mbt_replays: [mbt-replays/deploy-fallback-nested-whole.json]
-  deploy_fallback::bugEmptyNameOverridesTest:
+  deploy_fallback_contract::bugEmptyNameOverridesTest:
     ears_ids: [EARS-ROU-023]
-    breaks: [deploy_fallback::givenSettingsWin]
+    breaks: [deploy_fallback_contract::givenSettingsWin]
     mbt_replays: [mbt-replays/deploy-fallback-empty-name-overrides.json]
-  deploy_fallback::bugCodeBeatsSectionTest:
+  deploy_fallback_contract::bugCodeBeatsSectionTest:
     ears_ids: [EARS-ROU-024]
-    breaks: [deploy_fallback::sectionRouterWins]
+    breaks: [deploy_fallback_contract::sectionRouterWins]
     mbt_replays: [mbt-replays/deploy-fallback-code-beats-section.json]
-  pool_routee_supervision::restartInPoolTest:
+  pool_routee_supervision_contract::restartInPoolTest:
     ears_ids: [EARS-ROU-001]
-    breaks: [pool_routee_supervision::poolLifecycleMatchesStrategy]
+    breaks: [pool_routee_supervision_contract::poolLifecycleMatchesStrategy]
     mbt_replays: [mbt-replays/pool-routee-supervision-restart-in-pool.json]
-  pool_routee_supervision::grownRestartsAloneTest:
+  pool_routee_supervision_contract::grownRestartsAloneTest:
     ears_ids: [EARS-ROU-002]
-    breaks: [pool_routee_supervision::poolLifecycleMatchesStrategy]
+    breaks: [pool_routee_supervision_contract::poolLifecycleMatchesStrategy]
     mbt_replays: [mbt-replays/pool-routee-supervision-grown-restarts-alone.json]
-  pool_routee_supervision::customRestartEscalatesTest:
+  pool_routee_supervision_contract::customRestartEscalatesTest:
     ears_ids: [EARS-ROU-015]
-    breaks: [pool_routee_supervision::poolLifecycleMatchesStrategy]
+    breaks: [pool_routee_supervision_contract::poolLifecycleMatchesStrategy]
     mbt_replays: [mbt-replays/pool-routee-supervision-custom-restart-escalates.json]
-  pool_routee_supervision::customStopKeepsRouteeTest:
+  pool_routee_supervision_contract::customStopKeepsRouteeTest:
     ears_ids: [EARS-ROU-016]
-    breaks: [pool_routee_supervision::poolLifecycleMatchesStrategy]
+    breaks: [pool_routee_supervision_contract::poolLifecycleMatchesStrategy]
     mbt_replays: [mbt-replays/pool-routee-supervision-custom-stop-keeps-routee.json]
-  pool_routee_supervision::customStopKeepsRouterAliveTest:
+  pool_routee_supervision_contract::customStopKeepsRouterAliveTest:
     ears_ids: [EARS-ROU-016]
-    breaks: [pool_routee_supervision::poolLifecycleMatchesStrategy]
+    breaks: [pool_routee_supervision_contract::poolLifecycleMatchesStrategy]
     mbt_replays: [mbt-replays/pool-routee-supervision-custom-stop-keeps-router-alive.json]
-  resizable_pool::bugManagementCountsTest:
+  resizable_pool_contract::bugManagementCountsTest:
     ears_ids: [EARS-ROU-004]
-    breaks: [resizable_pool::counterCountsNormalMessages]
+    breaks: [resizable_pool_contract::counterCountsNormalMessages]
     mbt_replays: [mbt-replays/resizable-pool-management-counts.json]
-  resizable_pool::bugFlagNeverClearedTest:
+  resizable_pool_contract::bugFlagNeverClearedTest:
     ears_ids: [EARS-ROU-005]
-    breaks: [resizable_pool::flagMatchesPendingResize]
+    breaks: [resizable_pool_contract::flagMatchesPendingResize]
     mbt_replays: [mbt-replays/resizable-pool-flag-never-cleared.json]
-  resizable_pool::bugNoClampTest:
+  resizable_pool_contract::bugNoClampTest:
     ears_ids: [EARS-ROU-006]
-    breaks: [resizable_pool::withinUpperBound]
+    breaks: [resizable_pool_contract::withinUpperBound]
     mbt_replays: [mbt-replays/resizable-pool-no-clamp.json]
-  resizable_pool::bugStopsWhenEmptyTest:
+  resizable_pool_contract::bugStopsWhenEmptyTest:
     ears_ids: [EARS-ROU-007]
-    breaks: [resizable_pool::headStaysAlive]
+    breaks: [resizable_pool_contract::headStaysAlive]
     mbt_replays: [mbt-replays/resizable-pool-stops-when-empty.json]
-  resizable_pool::bugNoInitialResizeTest:
+  resizable_pool_contract::bugNoInitialResizeTest:
     ears_ids: [EARS-ROU-003]
-    breaks: [resizable_pool::startsAtLowerBound]
+    breaks: [resizable_pool_contract::startsAtLowerBound]
     mbt_replays: [mbt-replays/resizable-pool-no-initial-resize.json]
-  resizable_pool::bugSectionResizerDroppedTest:
+  resizable_pool_contract::bugSectionResizerDroppedTest:
     ears_ids: [EARS-ROU-003]
-    breaks: [resizable_pool::startsAtLowerBound]
+    breaks: [resizable_pool_contract::startsAtLowerBound]
     mbt_replays: [mbt-replays/resizable-pool-section-resizer-dropped.json]
-  resizable_pool::bugClearsRefusedFlagTest:
+  resizable_pool_contract::bugClearsRefusedFlagTest:
     ears_ids: [EARS-ROU-019]
-    breaks: [resizable_pool::flagMatchesPendingResize]
+    breaks: [resizable_pool_contract::flagMatchesPendingResize]
     mbt_replays: [mbt-replays/resizable-pool-clears-refused-flag.json]
-  resizable_pool::bugKeepsRefusedPoolTest:
+  resizable_pool_contract::bugKeepsRefusedPoolTest:
     ears_ids: [EARS-ROU-017]
-    breaks: [resizable_pool::refusedPoolIsNotCreated]
+    breaks: [resizable_pool_contract::refusedPoolIsNotCreated]
     mbt_replays: [mbt-replays/resizable-pool-keeps-refused-pool.json]
-  resizable_pool::bugRoutesWhileStartingTest:
+  resizable_pool_contract::bugRoutesWhileStartingTest:
     ears_ids: [EARS-ROU-018]
-    breaks: [resizable_pool::messagesDeliveredWhenRoutable]
+    breaks: [resizable_pool_contract::messagesDeliveredWhenRoutable]
     mbt_replays: [mbt-replays/resizable-pool-routes-while-starting.json]
-  routed_startup::prematureRoutingTest:
+  routed_startup_impl::prematureRoutingTest:
     ears_ids: [EARS-ROU-008]
-    breaks: [routed_startup::invariant]
+    breaks: [routed_startup_impl::invariant]
     mbt_replays: [mbt-replays/routed-startup-mutants.json]
-  routed_startup::staleBufferChoiceTest:
+  routed_startup_impl::staleBufferChoiceTest:
     ears_ids: [EARS-ROU-009]
-    breaks: [routed_startup::invariant]
+    breaks: [routed_startup_impl::invariant]
     mbt_replays: [mbt-replays/routed-startup-mutants.json]
-  router_select_reentry::bugSelectUnderLockViolatesInvariantTest:
+  router_select_reentry_impl::bugSelectUnderLockViolatesInvariantTest:
     ears_ids: [EARS-ROU-010]
-    breaks: [router_select_reentry::noUserCodeUnderTheLock]
+    breaks: [router_select_reentry_impl::noUserCodeUnderTheLock]
     mbt_replays: [mbt-replays/router-select-reentry-mutants.json]
-  router_select_reentry::bugClearRouteesUnderLockViolatesInvariantTest:
+  router_select_reentry_impl::bugClearRouteesUnderLockViolatesInvariantTest:
     ears_ids: [EARS-ROU-011]
-    breaks: [router_select_reentry::noUserCodeUnderTheLock]
+    breaks: [router_select_reentry_impl::noUserCodeUnderTheLock]
     mbt_replays: [mbt-replays/router-select-reentry-mutants.json]
-  router_select_reentry::bugNoRouteeSilentDropViolatesInvariantTest:
+  router_select_reentry_impl::bugNoRouteeSilentDropViolatesInvariantTest:
     ears_ids: [EARS-ROU-020]
-    breaks: [router_select_reentry::noRouteeForwardsToDeadLetters]
+    breaks: [router_select_reentry_impl::noRouteeForwardsToDeadLetters]
     mbt_replays: [mbt-replays/router-select-reentry-mutants.json]
-  router_select_reentry::bugBroadcastEmptyToDeadLettersViolatesInvariantTest:
+  router_select_reentry_impl::bugBroadcastEmptyToDeadLettersViolatesInvariantTest:
     ears_ids: [EARS-ROU-021]
-    breaks: [router_select_reentry::broadcastDeliversToAllRouteesWithoutDeadLetters]
+    breaks: [router_select_reentry_impl::broadcastDeliversToAllRouteesWithoutDeadLetters]
     mbt_excluded_reason: Quint checks the mutant that sends a Broadcast to dead letters when there are no routees. The Rust Broadcast control detects when all deliveries are dropped despite routees being present.
-  router_select_reentry::bugBroadcastOnlyOneRouteeViolatesInvariantTest:
+  router_select_reentry_impl::bugBroadcastOnlyOneRouteeViolatesInvariantTest:
     ears_ids: [EARS-ROU-021]
-    breaks: [router_select_reentry::broadcastDeliversToAllRouteesWithoutDeadLetters]
+    breaks: [router_select_reentry_impl::broadcastDeliversToAllRouteesWithoutDeadLetters]
     mbt_excluded_reason: Quint checks the mutant that delivers to only 1 routee. The Rust Broadcast control detects when all deliveries are dropped.
-  router_select_reentry::bugRemoveRouteeWithoutDropViolatesInvariantTest:
+  router_select_reentry_impl::bugRemoveRouteeWithoutDropViolatesInvariantTest:
     ears_ids: [EARS-ROU-022]
-    breaks: [router_select_reentry::removeRouteeDropsOneAndShrinksPool]
+    breaks: [router_select_reentry_impl::removeRouteeDropsOneAndShrinksPool]
     mbt_excluded_reason: The mutant that retains the routee's reference after removal is checked in Quint. Rust observes the release in a positive replay.
-  router_select_reentry::bugRemoveRouteeUnderLockViolatesInvariantTest:
+  router_select_reentry_impl::bugRemoveRouteeUnderLockViolatesInvariantTest:
     ears_ids: [EARS-ROU-022]
-    breaks: [router_select_reentry::noUserCodeUnderTheLock]
+    breaks: [router_select_reentry_impl::noUserCodeUnderTheLock]
     mbt_excluded_reason: The mutant that releases an individual routee under the lock is checked in Quint. The Rust control for release under the lock targets clearing the list.
-  listeners_order::bugRegistrationOrderBreaksTheOrderTest:
+  listeners_order_contract::bugRegistrationOrderBreaksTheOrderTest:
     ears_ids: [EARS-ROU-014]
-    breaks: [listeners_order::walkFollowsTheOrder]
+    breaks: [listeners_order_contract::walkFollowsTheOrder]
     mbt_replays: [mbt-replays/listeners-order-registration-order.json]
-  router_mailbox_selection::bugDropHeadMailboxTest:
+  router_mailbox_selection_contract::bugDropHeadMailboxTest:
     ears_ids: [EARS-ROU-012]
-    breaks: [router_mailbox_selection::invariant]
+    breaks: [router_mailbox_selection_contract::invariant]
     mbt_replays: [mbt-replays/router-mailbox-selection-mutants.json]
-  router_mailbox_selection::bugSkipHeadCheckTest:
+  router_mailbox_selection_contract::bugSkipHeadCheckTest:
     ears_ids: [EARS-ROU-012]
-    breaks: [router_mailbox_selection::invariant]
+    breaks: [router_mailbox_selection_contract::invariant]
     mbt_replays: [mbt-replays/router-mailbox-selection-mutants.json]
-  router_mailbox_selection::bugSkipRouteeDispatcherCheckTest:
+  router_mailbox_selection_contract::bugSkipRouteeDispatcherCheckTest:
     ears_ids: [EARS-ROU-012]
-    breaks: [router_mailbox_selection::invariant]
+    breaks: [router_mailbox_selection_contract::invariant]
     mbt_replays: [mbt-replays/router-mailbox-selection-mutants.json]
-  router_mailbox_selection::bugSkipRouteeActorCheckTest:
+  router_mailbox_selection_contract::bugSkipRouteeActorCheckTest:
     ears_ids: [EARS-ROU-012]
-    breaks: [router_mailbox_selection::invariant]
+    breaks: [router_mailbox_selection_contract::invariant]
     mbt_replays: [mbt-replays/router-mailbox-selection-mutants.json]
-  router_mailbox_selection::bugDropRefusedRouteeTest:
+  router_mailbox_selection_contract::bugDropRefusedRouteeTest:
     ears_ids: [EARS-ROU-013]
-    breaks: [router_mailbox_selection::invariant, router_mailbox_selection::refusedRouteeLeavesNoPool]
+    breaks: [router_mailbox_selection_contract::invariant, router_mailbox_selection_contract::refusedRouteeLeavesNoPool]
     mbt_replays: [mbt-replays/router-mailbox-selection-mutants.json]
-  router_mailbox_selection::bugIgnoreGrowthRefusalTest:
+  router_mailbox_selection_contract::bugIgnoreGrowthRefusalTest:
     ears_ids: [EARS-ROU-013]
-    breaks: [router_mailbox_selection::invariant, router_mailbox_selection::refusedRouteeLeavesNoPool]
+    breaks: [router_mailbox_selection_contract::invariant, router_mailbox_selection_contract::refusedRouteeLeavesNoPool]
     mbt_replays: [mbt-replays/router-mailbox-selection-mutants.json]
-  router_mailbox_selection::bugUnwindRefusedRouteeQueueTest:
+  router_mailbox_selection_contract::bugUnwindRefusedRouteeQueueTest:
     ears_ids: [EARS-ROU-013]
-    breaks: [router_mailbox_selection::invariant, router_mailbox_selection::refusedRouteeLeavesNoPool]
+    breaks: [router_mailbox_selection_contract::invariant, router_mailbox_selection_contract::refusedRouteeLeavesNoPool]
     mbt_replays: [mbt-replays/router-mailbox-selection-mutants.json]
-  router_delivery_paths::bugBroadcastAskStoppedFailsTest:
+  router_delivery_paths_contract::bugBroadcastAskStoppedFailsTest:
     ears_ids: [EARS-ROU-028]
-    breaks: [router_delivery_paths::survivingRouteeReplies]
+    breaks: [router_delivery_paths_contract::survivingRouteeReplies]
     mbt_replays: [mbt-replays/router-delivery-paths-mutants.json]
-  router_delivery_paths::bugBroadcastAskDeadRouteeRepliesTest:
+  router_delivery_paths_contract::bugBroadcastAskDeadRouteeRepliesTest:
     ears_ids: [EARS-ROU-028]
-    breaks: [router_delivery_paths::survivingRouteeReplies]
+    breaks: [router_delivery_paths_contract::survivingRouteeReplies]
     mbt_replays: [mbt-replays/router-delivery-paths-mutants.json]
-  router_delivery_paths::bugNoRouterDropsMessageTest:
+  router_delivery_paths_contract::bugNoRouterDropsMessageTest:
     ears_ids: [EARS-ROU-029]
-    breaks: [router_delivery_paths::connectionPreservesOrder]
+    breaks: [router_delivery_paths_contract::connectionPreservesOrder]
     mbt_replays: [mbt-replays/router-delivery-paths-mutants.json]
-  router_delivery_paths::bugNoRouterReordersMessageTest:
+  router_delivery_paths_contract::bugNoRouterReordersMessageTest:
     ears_ids: [EARS-ROU-029]
-    breaks: [router_delivery_paths::connectionPreservesOrder]
+    breaks: [router_delivery_paths_contract::connectionPreservesOrder]
     mbt_replays: [mbt-replays/router-delivery-paths-mutants.json]
 
 source_cases:

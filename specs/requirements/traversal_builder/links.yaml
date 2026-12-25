@@ -2,7 +2,7 @@
 domain: traversal_builder
 domain_code: STB
 quint:
-  spec: crates/stream/kernel/specs/traversal_builder.qnt
+  spec: crates/stream/kernel/specs/interface/traversal_builder_contract.qnt
   invariant_root: invariant
   step_action: step
   model_internal:

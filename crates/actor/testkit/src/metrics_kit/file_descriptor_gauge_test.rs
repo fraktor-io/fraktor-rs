@@ -333,7 +333,7 @@ mod descriptor_reads_mbt_test {
     tests::{assert_rejects_mutants, pick, run_mbt, MbtMutant},
   };
 
-  const SPEC: &str = "specs/descriptor_reads.qnt";
+  const SPEC: &str = "specs/boundary/descriptor_reads_boundary.qnt";
   const SEED: &str = "0x1265";
 
   fn sample(opened: Option<u64>, limit: Option<u64>) -> [io::Result<FileDescriptorValue>; 3] {

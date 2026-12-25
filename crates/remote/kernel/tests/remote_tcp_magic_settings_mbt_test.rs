@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! 1:1 MBT replay of `crates/remote/kernel/specs/remote_tcp_magic_settings.qnt` against
+//! 1:1 MBT replay of `crates/remote/kernel/specs/interface/remote_tcp_magic_settings_contract.qnt` against
 //! `ArterySettings::from_tcp_magic_strings`, which validates through
 //! `AdvancedSettings::from_tcp_magic_strings`.
 

@@ -2,7 +2,7 @@
   "schema_version": 1,
   "entries": {
     "edge_frame_stream/init": {
-      "spec": "crates/edge/kernel/specs/edge_frame_stream.qnt",
+      "spec": "crates/edge/kernel/specs/interface/edge_frame_stream_contract.qnt",
       "trace": "itf-cache/traces/edge_frame_stream/init.itf.json",
       "kind": "run",
       "init": "init",
@@ -14,7 +14,7 @@
       "itf_json_hash": "279cebdde56b63737d8c90ce5b618842f70a75f6c5a6fd9fb1756c916aea458b"
     },
     "edge_frame_stream/initKeepsHeaderOfTakenFrame": {
-      "spec": "crates/edge/kernel/specs/edge_frame_stream.qnt",
+      "spec": "crates/edge/kernel/specs/interface/edge_frame_stream_contract.qnt",
       "trace": "itf-cache/traces/edge_frame_stream/initKeepsHeaderOfTakenFrame.itf.json",
       "kind": "run",
       "init": "initKeepsHeaderOfTakenFrame",
@@ -26,7 +26,7 @@
       "itf_json_hash": "4ff546c896cfa22cc45d8772901468f47eec967c45ac75341f01b30e5c7b6bfc"
     },
     "edge_frame_stream/initLosesFrameAfterFrame": {
-      "spec": "crates/edge/kernel/specs/edge_frame_stream.qnt",
+      "spec": "crates/edge/kernel/specs/interface/edge_frame_stream_contract.qnt",
       "trace": "itf-cache/traces/edge_frame_stream/initLosesFrameAfterFrame.itf.json",
       "kind": "run",
       "init": "initLosesFrameAfterFrame",
@@ -38,7 +38,7 @@
       "itf_json_hash": "9f39d43a70d07f226e8d113d63aa7d41ea8d069fad6f39fffd71e8fb052ddf2d"
     },
     "edge_frame_stream/initRefusesLargestPayload": {
-      "spec": "crates/edge/kernel/specs/edge_frame_stream.qnt",
+      "spec": "crates/edge/kernel/specs/interface/edge_frame_stream_contract.qnt",
       "trace": "itf-cache/traces/edge_frame_stream/initRefusesLargestPayload.itf.json",
       "kind": "run",
       "init": "initRefusesLargestPayload",
@@ -50,7 +50,7 @@
       "itf_json_hash": "b36a18b515f330830d1faaa95a9d894405019623839792f2ce32793f8c2d6b64"
     },
     "edge_frame_stream/initSkipsUnknownKind": {
-      "spec": "crates/edge/kernel/specs/edge_frame_stream.qnt",
+      "spec": "crates/edge/kernel/specs/interface/edge_frame_stream_contract.qnt",
       "trace": "itf-cache/traces/edge_frame_stream/initSkipsUnknownKind.itf.json",
       "kind": "run",
       "init": "initSkipsUnknownKind",
@@ -62,7 +62,7 @@
       "itf_json_hash": "2c170383c4618302314014bb56965af9d307dda2765ee8911b8a103585d60ba4"
     },
     "edge_frame_stream/initTakesCutOffPayload": {
-      "spec": "crates/edge/kernel/specs/edge_frame_stream.qnt",
+      "spec": "crates/edge/kernel/specs/interface/edge_frame_stream_contract.qnt",
       "trace": "itf-cache/traces/edge_frame_stream/initTakesCutOffPayload.itf.json",
       "kind": "run",
       "init": "initTakesCutOffPayload",
@@ -74,7 +74,7 @@
       "itf_json_hash": "4b149ca950f072c7fff2a3e16bfd4b540a9f010feff253141fbb73d9523f17fd"
     },
     "edge_frame_stream/initWaitsForOversizedPayload": {
-      "spec": "crates/edge/kernel/specs/edge_frame_stream.qnt",
+      "spec": "crates/edge/kernel/specs/interface/edge_frame_stream_contract.qnt",
       "trace": "itf-cache/traces/edge_frame_stream/initWaitsForOversizedPayload.itf.json",
       "kind": "run",
       "init": "initWaitsForOversizedPayload",

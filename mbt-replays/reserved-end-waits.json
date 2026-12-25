@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/bundle/specs/reserved_end_waits.qnt",
+  "spec": "crates/actor/kernel/specs/impl/reserved_end_waits_impl.qnt",
   "source": "crates/actor/kernel/src/kernel/executor/reserved_end_waits_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor-kernel",

@@ -4,7 +4,7 @@
 from quint_fixtures import Fixture, Mutant, project_stream_value
 
 FIXTURE = Fixture(
-    spec="crates/stream/testkit/specs/script_runner.qnt",
+    spec="crates/stream/testkit/specs/interface/script_runner_contract.qnt",
     out="crates/stream/testkit/tests/script_runner_traces.json",
     runs=("phaseTest", "inputFirstTest", "requestFirstTest"),
     fields=("s",),

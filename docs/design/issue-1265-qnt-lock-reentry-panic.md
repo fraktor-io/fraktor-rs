@@ -23,7 +23,7 @@ Rust の再生は、仕様が分けた手を1回の呼び出しの中で走ら�
 
 | .qnt | 今あるもの | 足す action | bug | 進め方 |
 |---|---|---|---|---|
-| `crates/actor/bundle/specs/fatal_stop_unwind.qnt`（新規） | — | stop を、ロックの中で取る手、解放、セルの drop（panic の分かれ）、巻き戻し、boundary の close、完了に分けた | #983（#971 の兄弟） | この PR |
+| `crates/actor/kernel/specs/impl/fatal_stop_unwind_impl.qnt`（新規） | — | stop を、ロックの中で取る手、解放、セルの drop（panic の分かれ）、巻き戻し、boundary の close、完了に分けた | #983（#971 の兄弟） | この PR |
 | `coordinated_shutdown_tasks.qnt` | 登録・取り消し・phase の開閉 | 通知（`wake`）と poll を分け、通知元が future の読む lock を持つ手を足す | #1229 | #1229（系と結線する子 C で直すときに、同じ PR で足す） |
 | `execution_permit.qnt` | 同じスレッドの再入、`unwindAll` | permit を持たない別のスレッドからの `lend` | #1191・#1257 | #1277 |
 | `actor_termination.qnt` | system message の処理の成否（`ok`） | `faultRecreate` の assert の失敗と、その巻き戻し | #1150（issue と当初の表は #1142 と書いた） | #1278（`docs/design/issue-1278-actor-termination-assert-unwind.md`） |

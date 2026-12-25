@@ -315,7 +315,7 @@ All other tests in `fraktor-actor` and `fraktor-testkit` passed on prototype C2.
 
 ### 5.1 Decision
 
-- Do **not** modify existing `crates/actor/bundle/specs/dead_letter_listener.qnt` or `docs/design/specs/dead_letter_listener_test.qnt`. Both model only the listener's counting state machine, which this design does not change, and neither mentions explicit startup (0 grep matches for `start_dead_letter_listener`, `explicit`, or `start-up`).
+- Do **not** modify existing `crates/actor/bundle/specs/interface/dead_letter_listener_contract.qnt` or `docs/design/specs/dead_letter_listener_test.qnt`. Both model only the listener's counting state machine, which this design does not change, and neither mentions explicit startup (0 grep matches for `start_dead_letter_listener`, `explicit`, or `start-up`).
 - The startup sequence itself (`listener -> unsubscriber`) is a single sequential path inside `with_setup` before the system is returned, with no interleaving, so it needs no model on its own.
 - Because §3.3's watch protocol allows two caller threads to interleave table mutations and posts, `crates/actor/bundle/specs/event_stream_unsubscriber.qnt` was rewritten for shape C2 (the prior version modeled both inline and posted paths).
 

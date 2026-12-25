@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/testkit/specs/test_probe_poison_pill.qnt",
+  "spec": "crates/actor/testkit/specs/interface/test_probe_poison_pill_contract.qnt",
   "source": "crates/actor/testkit/tests/test_probe_poison_pill_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-testkit",

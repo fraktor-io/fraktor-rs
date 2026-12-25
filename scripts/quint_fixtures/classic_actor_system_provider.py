@@ -1,4 +1,4 @@
-"""The fixture of crates/actor/typed/specs/classic_actor_system_provider.qnt (#1881).
+"""The fixture of crates/actor/typed/specs/interface/classic_actor_system_provider_contract.qnt (#1881).
 
 Integers as numbers, maps as objects and sets as sorted lists.
 """
@@ -19,7 +19,7 @@ def project(field: str, value: object) -> object:
 
 
 FIXTURE = Fixture(
-    spec="crates/actor/typed/specs/classic_actor_system_provider.qnt",
+    spec="crates/actor/typed/specs/interface/classic_actor_system_provider_contract.qnt",
     out="crates/actor/testkit-typed/tests/classic_actor_system_provider_traces.json",
     runs=("registerAndLookUpTest", "keepsFailedCreationTest", "systemActorsAndTerminationTest"),
     fields=("terminated", "extState", "creations", "systemActors", "lastProvider", "lastResult"),

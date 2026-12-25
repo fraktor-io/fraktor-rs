@@ -1,4 +1,4 @@
-"""The fixture of crates/actor/typed/specs/event_message_lending.qnt (#2476)."""
+"""The fixture of crates/actor/typed/specs/impl/event_message_lending_impl.qnt (#2476)."""
 
 from __future__ import annotations
 
@@ -28,7 +28,7 @@ def project(field: str, value: object) -> object:
 
 
 FIXTURE = Fixture(
-    spec="crates/actor/typed/specs/event_message_lending.qnt",
+    spec="crates/actor/typed/specs/impl/event_message_lending_impl.qnt",
     out="crates/actor/typed/tests/event_message_lending_traces.json",
     runs=(
         "secondReaderWaitsTest",

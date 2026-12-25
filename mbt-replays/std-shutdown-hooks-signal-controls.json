@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/adaptor-std/specs/std_shutdown_hooks.qnt",
+  "spec": "crates/actor/adaptor-std/specs/boundary/std_shutdown_hooks_boundary.qnt",
   "source": "crates/actor/adaptor-std/src/shutdown_hooks/unix_signal_handler_mbt_test.rs",
   "layer": "io-adaptor",
   "target_crate": "fraktor-actor-adaptor-std",

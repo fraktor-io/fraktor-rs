@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! The replay of `specs/remote_inbound_deserialization.qnt`: a user message is decoded before its
+//! The replay of `specs/interface/remote_inbound_deserialization_contract.qnt`: a user message is decoded before its
 //! origin is checked, and delivered only after (#446, #1471). Ids are resolved on the ordinary stream
 //! only.
 
@@ -406,7 +406,7 @@ fn replay(init: &str) -> (ReplayResult<()>, Log) {
       let config = Config {
         test_name: format!("remote_inbound_deserialization {init}"),
         gen_config: RunConfig {
-          spec: "specs/remote_inbound_deserialization.qnt".into(),
+          spec: "specs/interface/remote_inbound_deserialization_contract.qnt".into(),
           main: None,
           init: Some(init.to_owned()),
           step: None,

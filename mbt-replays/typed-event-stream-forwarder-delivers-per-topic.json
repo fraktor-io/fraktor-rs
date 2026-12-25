@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/typed/specs/typed_event_stream_forwarder.qnt",
+  "spec": "crates/actor/typed/specs/interface/typed_event_stream_forwarder_contract.qnt",
   "source": "crates/actor/testkit-typed/tests/typed_event_stream_forwarder_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor-typed",

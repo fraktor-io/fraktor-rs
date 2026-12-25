@@ -1,9 +1,0 @@
-{
-  "spec": "crates/actor/testkit/specs/file_descriptor.qnt",
-  "main": "file_descriptor",
-  "invariant": "invariant",
-  "max_steps": 2,
-  "timeout_sec": 60,
-  "full_max_steps": 3,
-  "full_timeout_sec": 600
-}

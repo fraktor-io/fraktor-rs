@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/bundle/specs/failure_cause.qnt",
+  "spec": "crates/actor/bundle/specs/interface/failure_cause_contract.qnt",
   "source": "crates/actor/kernel/src/kernel/executor/stage4a/failure_cause_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor-kernel",

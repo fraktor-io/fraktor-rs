@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/bundle/specs/dispatcher_interceptor.qnt",
+  "spec": "crates/actor/kernel/specs/impl/dispatcher_interceptor_impl.qnt",
   "source": "crates/actor/kernel/src/kernel/dispatch/message_dispatcher_interceptor_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor-kernel",

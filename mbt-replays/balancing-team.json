@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/bundle/specs/balancing_team.qnt",
+  "spec": "crates/actor/kernel/specs/impl/balancing_team_impl.qnt",
   "source": "crates/actor/kernel/src/kernel/dispatch/balancing_dispatcher/balancing_team_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor-kernel",

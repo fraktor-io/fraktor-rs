@@ -77,7 +77,7 @@
 | `.../metrics_kit/metrics_reporter_kind.rs` | `MetricsReporterKind`（公開型はこの1つだけ） |
 | `.../metrics_kit/console_reporter_settings.rs` | `ConsoleReporterSettings`（公開型はこの1つだけ） |
 | `.../metrics_kit/console_reporter.rs` | `ConsoleReporter`（報告の整形と出力） |
-| `crates/actor/testkit/specs/console_reporter.qnt` | 定期報告スレッドのライフサイクルの Quint 仕様（§6） |
+| `crates/actor/testkit/specs/interface/console_reporter_contract.qnt` | 定期報告スレッドのライフサイクルの Quint 仕様（§6） |
 | `crates/actor/testkit/tests/metrics_kit_spec.rs` | 原典5件の移植（冒頭に原典のパスを残す） |
 | `crates/actor/testkit/tests/metrics_kit_property_test.rs` | PBT（§5。原典外で、台帳の件数に含めない） |
 
@@ -240,7 +240,7 @@ unix でないプラットフォーム（CI の Windows を含む）でも、3�
 
 #### 行番号の書き方
 
-本項では、原典の行は「ファイル名 N行」と書き、Pekko v2.0.0（`9fbd2283b1cf701c90a1223bf621942c191db61f`）の行番号である。ファイル名を省かない。リポジトリの行は「`パス` N行（ed9fba5）」と書き、`origin/main` の `ed9fba5d5bb071c6ac32373e2d50b871d087bb3d` の行番号である。このブランチは ed9fba5 の上に、設計の文書と `docs/design/issue-299/` と `crates/actor/testkit/specs/console_reporter.qnt` だけを足したものなので（`git diff --name-only ed9fba5` で確かめる）、Rust のコードの行は ed9fba5 と同じである。ただし、PR #354 の枝では本番のコードも変わったので、§17 の改訂で足した文は、その枝の行を「`パス` N行（ff00fe4）」と書く。前の改訂の「（ed9fba5）」の行は書き換えない。原典のファイルは次のとおりである。
+本項では、原典の行は「ファイル名 N行」と書き、Pekko v2.0.0（`9fbd2283b1cf701c90a1223bf621942c191db61f`）の行番号である。ファイル名を省かない。リポジトリの行は「`パス` N行（ed9fba5）」と書き、`origin/main` の `ed9fba5d5bb071c6ac32373e2d50b871d087bb3d` の行番号である。このブランチは ed9fba5 の上に、設計の文書と `docs/design/issue-299/` と `crates/actor/testkit/specs/interface/console_reporter_contract.qnt` だけを足したものなので（`git diff --name-only ed9fba5` で確かめる）、Rust のコードの行は ed9fba5 と同じである。ただし、PR #354 の枝では本番のコードも変わったので、§17 の改訂で足した文は、その枝の行を「`パス` N行（ff00fe4）」と書く。前の改訂の「（ed9fba5）」の行は書き換えない。原典のファイルは次のとおりである。
 
 | 略さない名前 | 置き場所 |
 |:---|:---|
@@ -653,7 +653,7 @@ ff00fe4 の本番の文書（`metrics_kit_value.rs` 149〜160・173〜175行（f
 
 ## 6. Quint を書くかどうか
 
-**定期報告スレッドのライフサイクルについて書く。** 対象は `crates/actor/testkit/specs/console_reporter.qnt` である。モデルは1つの状態列挙ではなく、次の3つの状態と、報告の段階（`Print`）と、停止フラグ・停止ロック・出力の `Mutex`・書き手のロックで表す（出力のロックは 2026-11-28 に足し、同じ日の3回目の改訂で2つのロックに分けた。下の「`console_reporter.qnt` の見直し」）。
+**定期報告スレッドのライフサイクルについて書く。** 対象は `crates/actor/testkit/specs/interface/console_reporter_contract.qnt` である。モデルは1つの状態列挙ではなく、次の3つの状態と、報告の段階（`Print`）と、停止フラグ・停止ロック・出力の `Mutex`・書き手のロックで表す（出力のロックは 2026-11-28 に足し、同じ日の3回目の改訂で2つのロックに分けた。下の「`console_reporter.qnt` の見直し」）。
 
 - スレッドの状態 `Thread`：`NotStarted`（未起動）・`Waiting`（待機中）・`Reporting`（報告中）・`Finished`（終了）。スレッドが起動するのは、Console レポーターが有効であること（`console`）と、間隔が正であること（`positiveInterval`）の両方が成り立つときだけであり、この2つの条件は分けて持つ。
 - ハンドルの状態 `Handle`：`Running`・`Joining`・`Joined`。実装の `ReporterThreadState`（`Running`・`Joining`・`Finished`）に対応し、実装の `Finished` をモデルでは `Joined` と呼ぶ。
@@ -872,7 +872,7 @@ issue #299 の「あわせて」の2点は、PR #306（`68a48a7`、コミット 
 
 ## 14. 改訂（2026-11-28、2回目）：§2 のレビューへの対応
 
-§13 の改訂に対する別のレビューの一覧を、1件ずつ原典と実測で確かめてから直した。直した場所は §2「レポーターと報告の形」（書き直し）、§3 の I5、§6（出力の形の段落と `console_reporter.qnt` の見直し）、§7、§13 の追記、`crates/actor/testkit/specs/console_reporter.qnt`、新しい `docs/design/issue-299/`（出力の例を原典から導くスクリプト・駆動のプログラム・期待の出力）である。方針は `pekko-semantics-first.md` とオーナー決定（2026-11-28）による。Rust で同じ振る舞いを作れるものは原典どおりにし、直すのに公開 API の判断が要るものは §2「原典と違う点」に書いて報告に上げた。
+§13 の改訂に対する別のレビューの一覧を、1件ずつ原典と実測で確かめてから直した。直した場所は §2「レポーターと報告の形」（書き直し）、§3 の I5、§6（出力の形の段落と `console_reporter.qnt` の見直し）、§7、§13 の追記、`crates/actor/testkit/specs/interface/console_reporter_contract.qnt`、新しい `docs/design/issue-299/`（出力の例を原典から導くスクリプト・駆動のプログラム・期待の出力）である。方針は `pekko-semantics-first.md` とオーナー決定（2026-11-28）による。Rust で同じ振る舞いを作れるものは原典どおりにし、直すのに公開 API の判断が要るものは §2「原典と違う点」に書いて報告に上げた。
 
 | 指摘 | 対応 | 確かめたことと直した場所 |
 |:---|:---|:---|

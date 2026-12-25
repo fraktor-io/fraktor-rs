@@ -35,7 +35,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::walks::{Divergence, Recorder, Walks, SAMPLES, SEED};
 
-const SPEC: &str = "specs/behavior_test_kit_tasks.qnt";
+const SPEC: &str = "specs/interface/behavior_test_kit_tasks_contract.qnt";
 const STEPS: usize = 8;
 
 /// What a call shows: the tasks and the ends of turns in their order, and

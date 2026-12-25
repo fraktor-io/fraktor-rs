@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! 1:1 MBT replay of `crates/stream/kernel/specs/stage_actor_ref.qnt` against the stage
+//! 1:1 MBT replay of `crates/stream/kernel/specs/interface/stage_actor_ref_contract.qnt` against the stage
 //! actor of a sink stage on `GraphInterpreter` (#1898).
 //!
 //! The drain batch is 1, so `drainHandle` is one async input: the drain takes the queue's head,

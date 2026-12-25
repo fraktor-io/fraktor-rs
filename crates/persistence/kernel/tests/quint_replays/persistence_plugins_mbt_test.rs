@@ -49,7 +49,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::mbt_support_test::{assert_rejects_mutants, pick, replay_mbt, Mutant};
 
-const SPEC: &str = "specs/persistence_plugins.qnt";
+const SPEC: &str = "specs/impl/persistence_plugins_impl.qnt";
 
 const PLUGIN: &str = "my.plugin";
 const CALLERS: [&str; 3] = ["a", "b", "c"];

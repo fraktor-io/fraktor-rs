@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! 1:1 replay of `specs/zip_unzip_alignment.qnt` on the real `Zip`, `ZipAll`, `ZipLatest` and
+//! 1:1 replay of `specs/interface/zip_unzip_alignment_contract.qnt` on the real `Zip`, `ZipAll`, `ZipLatest` and
 //! `Unzip` stages wired by `GraphDsl` (#718).
 //!
 //! A push action pushes from a source, an emit, zip-all pull or unzip pull is a sink pull, a close

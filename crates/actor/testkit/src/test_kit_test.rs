@@ -538,7 +538,7 @@ fn bounded_queues(max_length: usize, values: usize) -> Vec<Vec<usize>> {
   queues
 }
 
-// Property (specs/receive_while.qnt, `nothingLostOrReordered`,
+// Property (specs/interface/receive_while_contract.qnt, `nothingLostOrReordered`,
 // `pickedOnlyAccepted`, `withinLimit` and `lastIsLastPicked`): for every queue
 // of up to 4 messages from 0..4, with even messages accepted, and every limit
 // from none to 4, the call returns the longest accepted prefix cut at the

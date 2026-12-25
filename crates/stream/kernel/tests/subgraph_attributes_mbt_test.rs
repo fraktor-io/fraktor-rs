@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! 1:1 MBT replay of `crates/stream/kernel/specs/subgraph_attributes.qnt` (#113).
+//! 1:1 MBT replay of `crates/stream/kernel/specs/interface/subgraph_attributes_contract.qnt` (#113).
 
 extern crate fraktor_actor;
 

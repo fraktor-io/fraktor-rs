@@ -1,4 +1,4 @@
-"""The fixture of crates/actor/bundle/specs/supervisor_hierarchy_stress.qnt."""
+"""The fixture of crates/actor/bundle/specs/interface/supervisor_hierarchy_stress_contract.qnt."""
 
 from quint_fixtures import Mutant, actor_fixture
 

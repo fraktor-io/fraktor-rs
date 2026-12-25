@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/typed/specs/local_receptionist.qnt",
+  "spec": "crates/actor/typed/specs/interface/local_receptionist_contract.qnt",
   "source": "crates/actor/testkit-typed/tests/local_receptionist_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor-typed",

@@ -47,7 +47,7 @@ use std::env;
 use std::io;
 use std::thread;
 use std::time::Instant;
-const SPEC: &str = "../../crates/actor/bundle/specs/event_stream_subscriptions.qnt";
+const SPEC: &str = "../../crates/actor/bundle/specs/interface/event_stream_subscriptions_contract.qnt";
 const SEED: &str = "0x888";
 const LATE_HIERARCHY: &str = "lateHierarchyTest";
 const LOWER_LOGGER_RESTART: &str = "lowerLoggerRestartTest";

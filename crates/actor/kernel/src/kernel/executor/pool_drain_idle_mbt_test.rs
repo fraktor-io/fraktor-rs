@@ -57,7 +57,7 @@ use crate::kernel::tests::{assert_rejects_mutants_with_start, dilated, run_mbt, 
 use std::io;
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::thread::{self, JoinHandle};
-const SPEC: &str = "../../crates/actor/bundle/specs/pool_drain_idle.qnt";
+const SPEC: &str = "../../crates/actor/kernel/specs/impl/pool_drain_idle_impl.qnt";
 const SEED: &str = "0x2242";
 const SAMPLES: usize = 120;
 const STEPS: usize = 12;

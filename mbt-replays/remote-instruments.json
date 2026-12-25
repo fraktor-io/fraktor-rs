@@ -1,5 +1,5 @@
 {
-  "spec": "crates/remote/kernel/specs/remote_instruments.qnt",
+  "spec": "crates/remote/kernel/specs/interface/remote_instruments_contract.qnt",
   "source": "crates/remote/kernel/tests/remote_instruments_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-remote-kernel",

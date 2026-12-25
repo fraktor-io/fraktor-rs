@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-// Replays the runs of crates/actor/testkit-typed/specs/manual_time.qnt on
+// Replays the runs of crates/actor/testkit-typed/specs/interface/manual_time_contract.qnt on
 // a real ActorTestKit configured with ManualTime (#574). The ticker starts
 // its timer in its setup and tells the probe on every tick; `delivered`
 // counts the ticks it handled, and `lastNoMessage` is whether the last

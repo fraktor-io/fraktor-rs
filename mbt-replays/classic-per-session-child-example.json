@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/bundle/specs/classic_per_session_child_example.qnt",
+  "spec": "crates/actor/bundle/specs/boundary/classic_per_session_child_example_boundary.qnt",
   "source": "examples/tests/classic_per_session_child_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-examples",

@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/adaptor-std/specs/std_retry_jitter_seed.qnt",
+  "spec": "crates/actor/adaptor-std/specs/impl/std_retry_jitter_seed_impl.qnt",
   "source": "crates/actor/adaptor-std/src/retry_jitter_mbt_test.rs",
   "layer": "io-adaptor",
   "target_crate": "fraktor-actor-adaptor-std",

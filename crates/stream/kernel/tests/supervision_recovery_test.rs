@@ -15,7 +15,7 @@
 // This file has been modified from the Apache Pekko original.
 
 //! Hand-written scenarios and per-operator replays of
-//! `crates/stream/kernel/specs/supervision_recovery.qnt`.
+//! `crates/stream/kernel/specs/interface/supervision_recovery_contract.qnt`.
 //! They drive
 //! `MapStage`, `DoOnFirstStage`, `RecoverStage`, `RecoverWithStage`, `MapErrorStage`,
 //! `OnErrorCompleteStage`, `WireTapStage`, `SupervisionDecider`, and `RecoverWithBudget` (#1889).

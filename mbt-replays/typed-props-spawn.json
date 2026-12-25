@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/typed/specs/typed_props_spawn.qnt",
+  "spec": "crates/actor/typed/specs/interface/typed_props_spawn_contract.qnt",
   "source": "crates/actor/testkit-typed/tests/typed_props_spawn_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor-typed",

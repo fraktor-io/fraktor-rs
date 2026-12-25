@@ -266,7 +266,7 @@ impl Driver for SelectionAnchorDriver {
 fn selection_anchor_matches_quint_spec() {
   run_mbt(
     "selection_anchor_matches_quint_spec",
-    "../../crates/actor/bundle/specs/selection_anchor.qnt",
+    "../../crates/actor/bundle/specs/interface/selection_anchor_contract.qnt",
     None,
     SEED,
     SAMPLES,
@@ -280,7 +280,7 @@ fn selection_anchor_matches_quint_spec() {
 fn rust_rejects_foreign_address_anchored_at_root() {
   assert_rejects_mutants_at(
     "selection_anchor_matches_quint_spec",
-    "../../crates/actor/bundle/specs/selection_anchor.qnt",
+    "../../crates/actor/bundle/specs/interface/selection_anchor_contract.qnt",
     None,
     (SEED, SAMPLES, STEPS),
     &[(

@@ -2,7 +2,7 @@
 domain: actor_ref_backpressure_source
 domain_code: SAP
 quint:
-  spec: crates/stream/kernel/specs/actor_ref_backpressure_source.qnt
+  spec: crates/stream/kernel/specs/interface/actor_ref_backpressure_source_contract.qnt
   invariant_root: invariant
   step_action: step
   model_internal:

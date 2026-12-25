@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! 1:1 replay of `specs/graph_dsl_topology.qnt` on the real `GraphDsl` builder (#1891).
+//! 1:1 replay of `specs/interface/graph_dsl_topology_contract.qnt` on the real `GraphDsl` builder (#1891).
 //!
 //! The spec's ports `in0`/`in1` are the inlets of a two-input `Merge` and `out0`/`out1` the
 //! outlets of a two-output `Broadcast`; port 1 of each, the merge outlet, and the broadcast inlet

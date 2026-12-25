@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/testkit/specs/test_actor_ignore.qnt",
+  "spec": "crates/actor/testkit/specs/interface/test_actor_ignore_contract.qnt",
   "source": "crates/actor/testkit/src/test_kit/test_actor_ignore_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-testkit",

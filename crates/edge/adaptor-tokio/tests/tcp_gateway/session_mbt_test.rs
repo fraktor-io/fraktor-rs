@@ -27,7 +27,7 @@ use crate::{
   },
 };
 
-const SPEC: &str = "../kernel/specs/edge_gateway_session.qnt";
+const SPEC: &str = "../kernel/specs/interface/edge_gateway_session_contract.qnt";
 const MESSAGE: [u8; 5] = [0, 0, 0, 1, 7];
 
 /// What arrives at the two ends of the gateway, named as in the spec.

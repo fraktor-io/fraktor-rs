@@ -73,7 +73,7 @@ use crate::kernel::{
   tests::{assert_rejects_mutants_at, dilated, pick_bool, pick_i64, pick_value, run_mbt, ChannelBoundary, TraceMutant},
 };
 
-const SPEC: &str = "../../crates/actor/bundle/specs/actor_event_bus_swap.qnt";
+const SPEC: &str = "../../crates/actor/kernel/specs/impl/actor_event_bus_swap_impl.qnt";
 const SEED: &str = "0x2379";
 const SAMPLES: usize = 100;
 const STEPS: usize = 40;

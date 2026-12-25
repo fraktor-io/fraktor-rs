@@ -1,7 +1,7 @@
 {
   "issue": 677,
   "behavior": "Record completion after the final output.",
-  "spec": "crates/stream/testkit/specs/script_runner.qnt",
+  "spec": "crates/stream/testkit/specs/interface/script_runner_contract.qnt",
   "module": "script_runner",
   "run": "inputFirstTest",
   "replay": "stream-script-runner",

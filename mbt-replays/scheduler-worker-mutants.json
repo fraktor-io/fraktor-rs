@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/bundle/specs/scheduler_worker.qnt",
+  "spec": "crates/actor/kernel/specs/impl/scheduler_worker_impl.qnt",
   "source": "crates/actor/kernel/src/kernel/actor/scheduler/scheduler_worker_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor-kernel",

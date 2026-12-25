@@ -42,7 +42,7 @@
 
 ```json
 {
-  "spec": "crates/actor/bundle/specs/bounded_stash.qnt",
+  "spec": "crates/actor/bundle/specs/interface/bounded_stash_contract.qnt",
   "source": "crates/actor/bundle/tests/bounded_stash_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor-kernel",
@@ -116,7 +116,7 @@
     2. 自身のファイル内に `run` 定義も `action` 定義も持たない（純粋な型・関数・定数ライブラリである）。
   - 逆に、他から `import` されていても自身に `action` や `run` を持つ `.qnt`（例: `mailbox_selection.qnt`）は実行可能仕様として扱い、登録を必須とする。
 - **ツール入力の除外は無い**:
-  - `scripts/` の専用スクリプトが読む `.qnt` も、`mbt-replays` と `quint-verify` への登録が要る。`scripts/condition_one_clones_sections.py` と `scripts/condition_one_coverage.py` が読む `crates/actor/bundle/specs/condition_one_clones.qnt` には、呼び出し単位の再生がある（#1158）。手順ごとの複製数の比較は #1291 で扱う。
+  - `scripts/` の専用スクリプトが読む `.qnt` も、`mbt-replays` と `quint-verify` への登録が要る。`scripts/condition_one_clones_sections.py` と `scripts/condition_one_coverage.py` が読む `crates/actor/kernel/specs/impl/condition_one_clones_impl.qnt` には、呼び出し単位の再生がある（#1158）。手順ごとの複製数の比較は #1291 で扱う。
 
 ## 5. 厳守ゲート `scripts/check_mbt_gate.py` と違反コード一覧
 

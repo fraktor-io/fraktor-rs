@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! 1:1 MBT replay of `crates/stream/kernel/specs/blueprint_reuse_values.qnt` (#107).
+//! 1:1 MBT replay of `crates/stream/kernel/specs/interface/blueprint_reuse_values_contract.qnt` (#107).
 
 extern crate fraktor_actor;
 

@@ -1,0 +1,9 @@
+{
+  "spec": "crates/actor/typed/specs/interface/stash_buffer_contract.qnt",
+  "main": "stash_buffer",
+  "invariant": "invariant",
+  "max_steps": 5,
+  "timeout_sec": 45,
+  "full_max_steps": 6,
+  "full_timeout_sec": 120
+}

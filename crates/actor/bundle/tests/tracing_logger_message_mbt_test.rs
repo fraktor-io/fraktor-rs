@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-// Replays crates/actor/bundle/specs/tracing_logger_message.qnt (#1408) on a
+// Replays crates/actor/bundle/specs/interface/tracing_logger_message_contract.qnt (#1408) on a
 // system whose default logger is `TracingLogger`. Each step publishes the
 // kernel event the spec names on the event stream and compares the `message`
 // field the logger wrote with the spec's. The traces are written by

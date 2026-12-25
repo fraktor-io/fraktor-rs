@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! 1:1 MBT replay of `crates/stream/kernel/specs/virtual_publisher.qnt`
+//! 1:1 MBT replay of `crates/stream/kernel/specs/interface/virtual_publisher_contract.qnt`
 //! against `VirtualPublisher` and `ActorOutputBoundary` (#1884).
 
 extern crate fraktor_actor;

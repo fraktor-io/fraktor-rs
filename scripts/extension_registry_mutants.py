@@ -44,7 +44,7 @@ def verify(spec: Path, max_steps: int, label: str, expected: str) -> None:
 def check_quint() -> None:
     spec = ROOT / FIXTURE.spec
     source = spec.read_text()
-    gate = json.loads((ROOT / "quint-verify/extension_registry.json").read_text())
+    gate = json.loads((ROOT / "quint-verify/extension_registry_contract.json").read_text())
     verify(spec, gate["full_max_steps"], "unmodified specification", "[ok]")
     with TemporaryDirectory() as temp:
         for mutant in FIXTURE.mutants:

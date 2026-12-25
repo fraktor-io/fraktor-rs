@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Replays the runs of `crates/actor/typed/specs/typed_context_delegate_resolver.qnt`
+//! Replays the runs of `crates/actor/typed/specs/interface/typed_context_delegate_resolver_contract.qnt`
 //! directly against real `fraktor-actor-typed` `ActorContext::delegate` and
 //! `ActorRefResolver` (#264).
 

@@ -168,18 +168,18 @@ fn real_spec_weights_flag_fsm_timing() {
   assert_eq!(value(&report, "floor_ms"), "515000");
   assert_eq!(value(&report, "k_eff"), "3");
   assert_eq!(value(&report, "over_sharded"), "true");
-  assert_eq!(outlier_names(&report), ["crates/actor/bundle/specs/fsm_timing.qnt"]);
+  assert_eq!(outlier_names(&report), ["crates/actor/bundle/specs/interface/fsm_timing_contract.qnt"]);
 
   // The 459 s that issue #1065 cites is still the only outlier, but then 4 shards are not too many.
   let issue: String = weights
     .lines()
     .map(|line| match line.split_once(' ') {
-      | Some((name @ "crates/actor/bundle/specs/fsm_timing.qnt", _)) => format!("{name} 459000\n"),
+      | Some((name @ "crates/actor/bundle/specs/interface/fsm_timing_contract.qnt", _)) => format!("{name} 459000\n"),
       | _ => format!("{line}\n"),
     })
     .collect();
   let report = quint_shards(&["--shards", "4", "--workers", "4"], &issue);
-  assert_eq!(outlier_names(&report), ["crates/actor/bundle/specs/fsm_timing.qnt"]);
+  assert_eq!(outlier_names(&report), ["crates/actor/bundle/specs/interface/fsm_timing_contract.qnt"]);
   assert_eq!(value(&report, "k_eff"), "4");
   assert_eq!(value(&report, "over_sharded"), "false");
 }

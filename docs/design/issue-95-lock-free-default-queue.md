@@ -138,7 +138,7 @@ Rust can have this shape too. The only consumer frees a node only after it has f
 
 | What | Where |
 |:---|:---|
-| Model of the queue, with a stopped sender and reused addresses: the order, no envelope lost, closed for good. A look at whether the queue holds an envelope takes two steps, as in the code, and says no only if the queue was empty at some moment of it. Seven negative controls | `crates/actor/bundle/specs/unbounded_queue.qnt` |
+| Model of the queue, with a stopped sender and reused addresses: the order, no envelope lost, closed for good. A look at whether the queue holds an envelope takes two steps, as in the code, and says no only if the queue was empty at some moment of it. Seven negative controls | `crates/actor/kernel/specs/impl/unbounded_queue_impl.qnt` |
 | Model of the mailbox around it: sends during a close, the drain, a run that looks at the status and then takes a message, the reservation at the end of a run, a queue built late. Eight negative controls | `crates/actor/bundle/specs/mailbox_closing_queue.qnt` |
 | Model of the move to a queue that the guardian has just built, with sends and the steps of a close between its steps. Four negative controls | `crates/actor/bundle/specs/unstarted_queue.qnt` |
 | Replays of the three models on the real queue and the real mailbox | `unbounded_queue_mbt_test.rs`, `mailbox_closing_queue_mbt_test.rs`, `unstarted_queue_mbt_test.rs` |

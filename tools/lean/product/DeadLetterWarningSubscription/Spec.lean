@@ -1,6 +1,6 @@
 /-!
 The dead-letter warning subscription and event-filter state machine, translated from the Quint
-model `crates/actor/testkit/specs/dead_letter_warning_subscription.qnt` (#1399), which is
+model `crates/actor/testkit/specs/interface/dead_letter_warning_subscription_contract.qnt` (#1399), which is
 checked by Quint Verify and replayed against `FraktorSpec` by
 `crates/actor/testkit/src/fraktorspec/dead_letter_warning_subscription_mbt_test.rs`.
 

@@ -1,6 +1,6 @@
 /-
 Declared subclass links of the typed event stream, translated from the Quint
-model `crates/actor/typed/specs/typed_event_subclass_links.qnt`
+model `crates/actor/typed/specs/interface/typed_event_subclass_links_contract.qnt`
 (#431), which Quint Verify checks and
 `crates/actor/typed-domain/tests/typed_event_subclass_links_mbt_test.rs`
 replays against `SubclassLinks::declare`

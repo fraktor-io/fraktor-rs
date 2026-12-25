@@ -19,7 +19,7 @@ Each row carries the expected `.qnt` path, module name, and replay ID from the m
 
 | Example target | Expected spec and path | Rust replay and CI |
 |---|---|---|
-| legacy-708: calling `terminate` during receive so `post_stop` runs after receive returns | `terminateFromReceiveTest` in [`terminate_from_receive.qnt`](../../crates/actor/bundle/specs/terminate_from_receive.qnt) | `terminate_from_receive_replay` in `crates/actor/bundle/tests/terminate_from_receive_replay_test.rs`; `cargo test --workspace` in `check` |
+| legacy-708: calling `terminate` during receive so `post_stop` runs after receive returns | `terminateFromReceiveTest` in [`terminate_from_receive.qnt`](../../crates/actor/bundle/specs/interface/terminate_from_receive_contract.qnt) | `terminate_from_receive_replay` in `crates/actor/bundle/tests/terminate_from_receive_replay_test.rs`; `cargo test --workspace` in `check` |
 | legacy-634: `StopChild` while `/system` awaits termination hooks | Proposal to add a dedicated `run` to [`system_termination_contract.qnt`](../../crates/actor/bundle/specs/interface/system_termination_contract.qnt) (provisionally `stopChildWhileWaitingForHooksTest`) | Proposal to add the path to `system_termination_runs_replay_on_the_system` in `crates/actor/bundle/tests/system_termination_mbt_test.rs`; `cargo test --workspace` in `check` |
 | Upstream `ActorSystemSpec.scala` lines 215-235: invoke termination callbacks once each in reverse registration order | Proposal to add `callbacksRunInReverseOrderTest` to `system_termination.qnt` | Proposal to replay the added `run` in `system_termination_runs_replay_on_the_system`; `cargo test --workspace` in `check`. [Ledger node](../../ledger/nodes.yaml#L1144), legacy-883 |
 

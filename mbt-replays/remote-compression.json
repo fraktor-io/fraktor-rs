@@ -1,5 +1,5 @@
 {
-  "spec": "crates/remote/kernel/specs/remote_compression.qnt",
+  "spec": "crates/remote/kernel/specs/interface/remote_compression_contract.qnt",
   "source": "crates/remote/kernel/tests/remote_compression_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-remote-kernel",

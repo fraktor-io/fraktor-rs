@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Real-runtime 1:1 MBT replay for `crates/stream/kernel/specs/monitor_watch_termination.qnt`.
+//! Real-runtime 1:1 MBT replay for `crates/stream/kernel/specs/interface/monitor_watch_termination_contract.qnt`.
 //!
 //! The stream is `upstream -> WatchTerminationFlow -> MonitorFlow -> downstream` on one
 //! `GraphInterpreter`. The interpreter runs a stage's `postStop` in the same event as its terminal

@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! MBT replay of `crates/actor/typed/specs/typed_classic_adapter.qnt`
+//! MBT replay of `crates/actor/typed/specs/interface/typed_classic_adapter_contract.qnt`
 //! (#1882) against the public adapter of `fraktor-actor-typed`.
 //!
 //! A typed parent started through `ClassicActorContextOps::spawn_anonymous`,

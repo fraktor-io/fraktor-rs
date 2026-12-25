@@ -1,4 +1,4 @@
-"""The fixture of crates/actor/typed/specs/stash_buffer_lending.qnt (#1312)."""
+"""The fixture of crates/actor/typed/specs/interface/stash_buffer_lending_contract.qnt (#1312)."""
 
 from __future__ import annotations
 
@@ -19,7 +19,7 @@ def project(field: str, value: object) -> object:
 
 
 FIXTURE = Fixture(
-    spec="crates/actor/typed/specs/stash_buffer_lending.qnt",
+    spec="crates/actor/typed/specs/interface/stash_buffer_lending_contract.qnt",
     out="crates/actor/testkit-typed/tests/stash_buffer_lending_traces.json",
     runs=("takeLentHeadTest", "lendAgainTest", "nestedReadsTest", "clearWhileLentTest", "takeHeadWhileLaterLentTest"),
     fields=("entries", "loans", "delivered", "failures"),

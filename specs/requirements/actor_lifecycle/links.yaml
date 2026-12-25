@@ -4,28 +4,28 @@ domain: actor_lifecycle
 domain_code: LC
 quint:
   specs:
-  - spec: crates/actor/bundle/specs/actor_system_name.qnt
+  - spec: crates/actor/bundle/specs/interface/actor_system_name_contract.qnt
     invariant_root: invariant
     step_action: step
-  - spec: crates/actor/bundle/specs/actor_system_scope_termination.qnt
+  - spec: crates/actor/bundle/specs/interface/actor_system_scope_termination_contract.qnt
     invariant_root: invariant
     step_action: step
     model_internal:
     - idle
-  - spec: crates/actor/bundle/specs/actor_system_lifecycle_status.qnt
+  - spec: crates/actor/bundle/specs/interface/actor_system_lifecycle_status_contract.qnt
     invariant_root: invariant
     step_action: step
     model_internal:
     - init
     - step
     - idle
-  - spec: crates/actor/bundle/specs/top_level_attach.qnt
+  - spec: crates/actor/bundle/specs/interface/top_level_attach_contract.qnt
     invariant_root: invariant
     step_action: step
     model_internal:
     - init
     - step
-  - spec: crates/actor/bundle/specs/termination_callback_end.qnt
+  - spec: crates/actor/bundle/specs/interface/termination_callback_end_contract.qnt
     invariant_root: invariant
     step_action: step
     model_internal:
@@ -44,85 +44,85 @@ quint:
     model_internal:
     - init
     - step
-  - spec: crates/actor/bundle/specs/actor_system_close.qnt
+  - spec: crates/actor/bundle/specs/interface/actor_system_close_contract.qnt
     invariant_root: invariant
     step_action: step
     model_internal:
     - init
     - step
-  - spec: crates/actor/bundle/specs/custom_guardian.qnt
-    invariant_root: invariant
-    step_action: step
-    model_internal:
-    - init
-    - step
-    - idle
-  - spec: crates/actor/bundle/specs/coordinated_shutdown_dag.qnt
+  - spec: crates/actor/bundle/specs/interface/custom_guardian_contract.qnt
     invariant_root: invariant
     step_action: step
     model_internal:
     - init
     - step
     - idle
-  - spec: crates/actor/bundle/specs/coordinated_shutdown_tasks.qnt
-    invariant_root: invariant
-    step_action: step
-    model_internal:
-    - init
-    - step
-  - spec: crates/actor/bundle/specs/coordinated_shutdown_system.qnt
+  - spec: crates/actor/bundle/specs/interface/coordinated_shutdown_dag_contract.qnt
     invariant_root: invariant
     step_action: step
     model_internal:
     - init
     - step
     - idle
-  - spec: crates/actor/bundle/specs/coordinated_shutdown_duplicate_drop.qnt
+  - spec: crates/actor/bundle/specs/interface/coordinated_shutdown_tasks_contract.qnt
+    invariant_root: invariant
+    step_action: step
+    model_internal:
+    - init
+    - step
+  - spec: crates/actor/bundle/specs/interface/coordinated_shutdown_system_contract.qnt
     invariant_root: invariant
     step_action: step
     model_internal:
     - init
     - step
     - idle
-  - spec: crates/actor/bundle/specs/coordinated_shutdown_watcher.qnt
+  - spec: crates/actor/bundle/specs/interface/coordinated_shutdown_duplicate_drop_contract.qnt
     invariant_root: invariant
     step_action: step
     model_internal:
     - init
     - step
     - idle
-  - spec: crates/actor/bundle/specs/constructor_children.qnt
+  - spec: crates/actor/bundle/specs/interface/coordinated_shutdown_watcher_contract.qnt
     invariant_root: invariant
     step_action: step
     model_internal:
     - init
     - step
     - idle
-  - spec: crates/actor/bundle/specs/child_name_reservation.qnt
+  - spec: crates/actor/bundle/specs/interface/constructor_children_contract.qnt
     invariant_root: invariant
     step_action: step
     model_internal:
     - init
     - step
-  - spec: crates/actor/bundle/specs/child_terminated_siblings.qnt
+    - idle
+  - spec: crates/actor/bundle/specs/interface/child_name_reservation_contract.qnt
     invariant_root: invariant
     step_action: step
     model_internal:
     - init
     - step
-  - spec: crates/actor/bundle/specs/user_guardian_supervision.qnt
+  - spec: crates/actor/bundle/specs/interface/child_terminated_siblings_contract.qnt
     invariant_root: invariant
     step_action: step
     model_internal:
     - init
     - step
-  - spec: crates/actor/adaptor-std/specs/unix_shutdown_installer.qnt
+  - spec: crates/actor/bundle/specs/interface/user_guardian_supervision_contract.qnt
     invariant_root: invariant
     step_action: step
     model_internal:
     - init
     - step
-  - spec: crates/actor/bundle/specs/actor_liveness.qnt
+  - spec: crates/actor/adaptor-std/specs/impl/unix_shutdown_installer_impl.qnt
+    invariant_root: invariant
+    step_action: step
+    model_internal:
+    - init
+    - step
+  - spec: crates/actor/kernel/specs/impl/actor_liveness_impl.qnt
     invariant_root: invariant
     step_action: step
     model_internal:
@@ -139,13 +139,13 @@ ledger:
 scenarios:
   SCN-LC-001:
     quint_runs:
-    - actor_system_lifecycle_status::nonNullContextAfterTerminationTest
+    - actor_system_lifecycle_status_contract::nonNullContextAfterTerminationTest
     quint_invariants:
-    - actor_system_lifecycle_status::contextNonNullAfterTermination
-    - actor_system_lifecycle_status::continuationSucceedsAfterTermination
+    - actor_system_lifecycle_status_contract::contextNonNullAfterTermination
+    - actor_system_lifecycle_status_contract::continuationSucceedsAfterTermination
     quint_actions:
-    - actor_system_lifecycle_status::stopSelfActor
-    - actor_system_lifecycle_status::runPostTerminationContinuation
+    - actor_system_lifecycle_status_contract::stopSelfActor
+    - actor_system_lifecycle_status_contract::runPostTerminationContinuation
     mbt_replays:
     - mbt-replays/actor-system-lifecycle-status.json
     rust_tests:
@@ -155,13 +155,13 @@ scenarios:
     - actor-tests/src/test/scala/org/apache/pekko/actor/ActorLifeCycleSpec.scala:193-230
   SCN-LC-002:
     quint_runs:
-    - actor_system_lifecycle_status::isTerminatedStatusTransitionTest
+    - actor_system_lifecycle_status_contract::isTerminatedStatusTransitionTest
     quint_invariants:
-    - actor_system_lifecycle_status::notTerminatedBeforeRequest
-    - actor_system_lifecycle_status::isTerminatedMatchesWhenTerminated
-    - actor_system_lifecycle_status::terminatedPayloadMatchesRootGuardian
+    - actor_system_lifecycle_status_contract::notTerminatedBeforeRequest
+    - actor_system_lifecycle_status_contract::isTerminatedMatchesWhenTerminated
+    - actor_system_lifecycle_status_contract::terminatedPayloadMatchesRootGuardian
     quint_actions:
-    - actor_system_lifecycle_status::terminateSystem
+    - actor_system_lifecycle_status_contract::terminateSystem
     mbt_replays:
     - mbt-replays/actor-system-lifecycle-status.json
     rust_tests:
@@ -172,11 +172,11 @@ scenarios:
     - actor-tests/src/test/scala/org/apache/pekko/actor/ActorSystemSpec.scala:253-264
   SCN-LC-003:
     quint_runs:
-    - actor_system_lifecycle_status::settingsToStringRedactsUsernameTest
+    - actor_system_lifecycle_status_contract::settingsToStringRedactsUsernameTest
     quint_invariants:
-    - actor_system_lifecycle_status::settingsToStringRedactsUsername
+    - actor_system_lifecycle_status_contract::settingsToStringRedactsUsername
     quint_actions:
-    - actor_system_lifecycle_status::renderSettingsToString
+    - actor_system_lifecycle_status_contract::renderSettingsToString
     mbt_replays:
     - mbt-replays/actor-system-lifecycle-status.json
     rust_tests:
@@ -187,26 +187,26 @@ scenarios:
     - actor-tests/src/test/scala/org/apache/pekko/actor/ActorSystemSpec.scala:412-428
   SCN-LC-004:
     quint_runs:
-    - termination_callback_end::registerOnTerminationReverseOrderTest
-    - termination_callback_end::registerOnTerminationRejectedAfterEndTest
-    - termination_callback_end::registerOnTerminationDuringShutdownTest
-    - termination_callback_end::registerOnTerminationFailureReportedTest
+    - termination_callback_end_contract::registerOnTerminationReverseOrderTest
+    - termination_callback_end_contract::registerOnTerminationRejectedAfterEndTest
+    - termination_callback_end_contract::registerOnTerminationDuringShutdownTest
+    - termination_callback_end_contract::registerOnTerminationFailureReportedTest
     - system_termination_contract::callbacksRunInReverseTest
     - system_termination_contract::aCallbackIsRefusedAfterTheEndTest
     - system_termination_contract::aCallbackThatRegistersAnotherIsRefusedTest
     quint_invariants:
-    - termination_callback_end::registeredCallbacksRunInReverseOrder
-    - termination_callback_end::registeredCallbacksRunOnlyOnEnd
-    - termination_callback_end::postTerminationRegistrationRejected
-    - termination_callback_end::callbackFailureReportedOnceAndReturns
+    - termination_callback_end_contract::registeredCallbacksRunInReverseOrder
+    - termination_callback_end_contract::registeredCallbacksRunOnlyOnEnd
+    - termination_callback_end_contract::postTerminationRegistrationRejected
+    - termination_callback_end_contract::callbackFailureReportedOnceAndReturns
     - system_termination_contract::runsTheCallbacksAtTheEnd
     - system_termination_contract::refusesCallbacksFromTheEndOn
     - system_termination_contract::dropsWhatItRefuses
     quint_actions:
-    - termination_callback_end::registerCb1
-    - termination_callback_end::registerCb2
-    - termination_callback_end::registerAfterEnd
-    - termination_callback_end::registerCbFail
+    - termination_callback_end_contract::registerCb1
+    - termination_callback_end_contract::registerCb2
+    - termination_callback_end_contract::registerAfterEnd
+    - termination_callback_end_contract::registerCbFail
     - system_termination_contract::registerCallback
     mbt_replays:
     - mbt-replays/termination-callback-end.json
@@ -227,26 +227,26 @@ scenarios:
     - actor-tests/src/test/scala/org/apache/pekko/actor/ActorSystemSpec.scala:266-289
   SCN-LC-005:
     quint_runs:
-    - termination_callback_end::endFromACallbackTest
-    - termination_callback_end::endFromACallbackWithoutASiblingTest
-    - termination_callback_end::endOnTheNextDriveTest
-    - termination_callback_end::noEndTest
-    - termination_callback_end::terminateFromACallbackTest
-    - termination_callback_end::terminateFromACallbackWithoutASiblingTest
-    - termination_callback_end::terminateThenGoOnTest
+    - termination_callback_end_contract::endFromACallbackTest
+    - termination_callback_end_contract::endFromACallbackWithoutASiblingTest
+    - termination_callback_end_contract::endOnTheNextDriveTest
+    - termination_callback_end_contract::noEndTest
+    - termination_callback_end_contract::terminateFromACallbackTest
+    - termination_callback_end_contract::terminateFromACallbackWithoutASiblingTest
+    - termination_callback_end_contract::terminateThenGoOnTest
     quint_invariants:
-    - termination_callback_end::completedOnlyAfterTheCallbacks
-    - termination_callback_end::everyAcceptedNoticeRuns
-    - termination_callback_end::noticesRunOnce
-    - termination_callback_end::wokenOnce
+    - termination_callback_end_contract::completedOnlyAfterTheCallbacks
+    - termination_callback_end_contract::everyAcceptedNoticeRuns
+    - termination_callback_end_contract::noticesRunOnce
+    - termination_callback_end_contract::wokenOnce
     quint_actions:
-    - termination_callback_end::callbackReturns
-    - termination_callback_end::drive
-    - termination_callback_end::nestedRun
-    - termination_callback_end::stopFirst
-    - termination_callback_end::stopSecond
-    - termination_callback_end::stopUser
-    - termination_callback_end::terminate
+    - termination_callback_end_contract::callbackReturns
+    - termination_callback_end_contract::drive
+    - termination_callback_end_contract::nestedRun
+    - termination_callback_end_contract::stopFirst
+    - termination_callback_end_contract::stopSecond
+    - termination_callback_end_contract::stopUser
+    - termination_callback_end_contract::terminate
     mbt_replays:
     - mbt-replays/termination-callback-end.json
     - mbt-replays/termination-callback-end-terminate.json
@@ -289,20 +289,20 @@ scenarios:
     - actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala:1120-1135
   SCN-LC-007:
     quint_runs:
-    - top_level_attach::startsInTheGuardianTurnTest
-    - top_level_attach::poolStartsInTheGuardianTurnTest
-    - top_level_attach::systemStartsInTheGuardianTurnTest
-    - top_level_attach::queueIsBuiltInTheGuardianTurnTest
+    - top_level_attach_contract::startsInTheGuardianTurnTest
+    - top_level_attach_contract::poolStartsInTheGuardianTurnTest
+    - top_level_attach_contract::systemStartsInTheGuardianTurnTest
+    - top_level_attach_contract::queueIsBuiltInTheGuardianTurnTest
     quint_invariants:
-    - top_level_attach::healthyActorStartsOnce
-    - top_level_attach::keepsTheOrder
-    - top_level_attach::queueBuiltInTheGuardianTurn
-    - top_level_attach::waitsForTheGuardian
-    - top_level_attach::systemStateMatchesDown
+    - top_level_attach_contract::healthyActorStartsOnce
+    - top_level_attach_contract::keepsTheOrder
+    - top_level_attach_contract::queueBuiltInTheGuardianTurn
+    - top_level_attach_contract::waitsForTheGuardian
+    - top_level_attach_contract::systemStateMatchesDown
     quint_actions:
-    - top_level_attach::attach
-    - top_level_attach::drive
-    - top_level_attach::tell
+    - top_level_attach_contract::attach
+    - top_level_attach_contract::drive
+    - top_level_attach_contract::tell
     mbt_replays:
     - mbt-replays/top-level-attach.json
     rust_tests:
@@ -313,20 +313,20 @@ scenarios:
     - actor-tests/src/test/scala/org/apache/pekko/actor/ActorSystemSpec.scala:291-296
   SCN-LC-008:
     quint_runs:
-    - top_level_attach::queueFailureReturnsTheHandleTest
-    - top_level_attach::queueFailureFailsInitializationTest
-    - top_level_attach::routeeRefusalReturnsTheHandleTest
-    - top_level_attach::routeeRefusalFailsTheGuardianTest
-    - top_level_attach::systemQueueFailureReturnsTheHandleTest
-    - top_level_attach::systemQueueFailureFailsInitializationTest
-    - top_level_attach::systemRouteeRefusalFailsTheGuardianTest
+    - top_level_attach_contract::queueFailureReturnsTheHandleTest
+    - top_level_attach_contract::queueFailureFailsInitializationTest
+    - top_level_attach_contract::routeeRefusalReturnsTheHandleTest
+    - top_level_attach_contract::routeeRefusalFailsTheGuardianTest
+    - top_level_attach_contract::systemQueueFailureReturnsTheHandleTest
+    - top_level_attach_contract::systemQueueFailureFailsInitializationTest
+    - top_level_attach_contract::systemRouteeRefusalFailsTheGuardianTest
     quint_invariants:
-    - top_level_attach::queueFailureFailsInitialization
-    - top_level_attach::routeeRefusalFailsTheGuardian
-    - top_level_attach::onlyARefusedRouteeStopsTheSystem
+    - top_level_attach_contract::queueFailureFailsInitialization
+    - top_level_attach_contract::routeeRefusalFailsTheGuardian
+    - top_level_attach_contract::onlyARefusedRouteeStopsTheSystem
     quint_actions:
-    - top_level_attach::attach
-    - top_level_attach::drive
+    - top_level_attach_contract::attach
+    - top_level_attach_contract::drive
     mbt_replays:
     - mbt-replays/top-level-attach.json
     rust_tests:
@@ -335,18 +335,18 @@ scenarios:
     - actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala:944-965
   SCN-LC-009:
     quint_runs:
-    - top_level_attach::invalidActorNameIsRefusedTest
-    - top_level_attach::duplicateActorNameIsRefusedTest
-    - top_level_attach::terminatingSystemRefusesActorOfTest
-    - top_level_attach::completeShutdownDrainsPendingToDeadLettersTest
+    - top_level_attach_contract::invalidActorNameIsRefusedTest
+    - top_level_attach_contract::duplicateActorNameIsRefusedTest
+    - top_level_attach_contract::terminatingSystemRefusesActorOfTest
+    - top_level_attach_contract::completeShutdownDrainsPendingToDeadLettersTest
     quint_invariants:
-    - top_level_attach::invalidActorNameIsRefused
-    - top_level_attach::duplicateActorNameIsRefused
-    - top_level_attach::shuttingDownRefusesActorOf
+    - top_level_attach_contract::invalidActorNameIsRefused
+    - top_level_attach_contract::duplicateActorNameIsRefused
+    - top_level_attach_contract::shuttingDownRefusesActorOf
     quint_actions:
-    - top_level_attach::attemptRefusedAttach
-    - top_level_attach::beginShutdown
-    - top_level_attach::completeShutdown
+    - top_level_attach_contract::attemptRefusedAttach
+    - top_level_attach_contract::beginShutdown
+    - top_level_attach_contract::completeShutdown
     mbt_replays:
     - mbt-replays/top-level-attach.json
     rust_tests:
@@ -391,17 +391,17 @@ scenarios:
     - actor-tests/src/test/scala/org/apache/pekko/actor/ActorSystemSpec.scala:331-337
   SCN-LC-011:
     quint_runs:
-    - actor_system_close::closeDrivesToTheEndTest
-    - actor_system_close::closeTimesOutTest
-    - actor_system_close::recloseAfterOkIsIdempotentTest
+    - actor_system_close_contract::closeDrivesToTheEndTest
+    - actor_system_close_contract::closeTimesOutTest
+    - actor_system_close_contract::recloseAfterOkIsIdempotentTest
     quint_invariants:
-    - actor_system_close::invariant
+    - actor_system_close_contract::invariant
     quint_actions:
-    - actor_system_close::answer
-    - actor_system_close::callClose
-    - actor_system_close::closeLoop
-    - actor_system_close::recloseAfterOk
-    - actor_system_close::returned
+    - actor_system_close_contract::answer
+    - actor_system_close_contract::callClose
+    - actor_system_close_contract::closeLoop
+    - actor_system_close_contract::recloseAfterOk
+    - actor_system_close_contract::returned
     mbt_replays:
     - mbt-replays/actor-system-close.json
     rust_tests:
@@ -414,31 +414,31 @@ scenarios:
     - actor-tests/src/test/scala/org/apache/pekko/actor/ActorSystemSpec.scala:339-343
   SCN-LC-012:
     quint_runs:
-    - custom_guardian::guardianStopsItselfTest
-    - custom_guardian::guardianTakesAPoisonPillTest
-    - custom_guardian::guardianFailsTest
-    - custom_guardian::terminateStopsTheGuardianTest
-    - custom_guardian::endOfSystemReachesTheGuardianTest
-    - custom_guardian::endOfRootReachesTheGuardianTest
-    - custom_guardian::busyGuardianReturnsTest
-    - custom_guardian::busyGuardianFailsTest
-    - custom_guardian::busyGuardianIsAskedToStopTest
-    - custom_guardian::lateKillOfRootTest
+    - custom_guardian_contract::guardianStopsItselfTest
+    - custom_guardian_contract::guardianTakesAPoisonPillTest
+    - custom_guardian_contract::guardianFailsTest
+    - custom_guardian_contract::terminateStopsTheGuardianTest
+    - custom_guardian_contract::endOfSystemReachesTheGuardianTest
+    - custom_guardian_contract::endOfRootReachesTheGuardianTest
+    - custom_guardian_contract::busyGuardianReturnsTest
+    - custom_guardian_contract::busyGuardianFailsTest
+    - custom_guardian_contract::busyGuardianIsAskedToStopTest
+    - custom_guardian_contract::lateKillOfRootTest
     quint_invariants:
-    - custom_guardian::childrenStopWithTheGuardian
-    - custom_guardian::endWaitsOnlyForABusyGuardian
-    - custom_guardian::endsInOrder
-    - custom_guardian::rootStopsWithTheGuardian
-    - custom_guardian::neverAccepted
-    - custom_guardian::neverDenied
-    - custom_guardian::nothingRunsBelowAStoppedRoot
+    - custom_guardian_contract::childrenStopWithTheGuardian
+    - custom_guardian_contract::endWaitsOnlyForABusyGuardian
+    - custom_guardian_contract::endsInOrder
+    - custom_guardian_contract::rootStopsWithTheGuardian
+    - custom_guardian_contract::neverAccepted
+    - custom_guardian_contract::neverDenied
+    - custom_guardian_contract::nothingRunsBelowAStoppedRoot
     quint_actions:
-    - custom_guardian::createChild
-    - custom_guardian::createOutside
-    - custom_guardian::end
-    - custom_guardian::finishWork
-    - custom_guardian::startWork
-    - custom_guardian::tellGuardian
+    - custom_guardian_contract::createChild
+    - custom_guardian_contract::createOutside
+    - custom_guardian_contract::end
+    - custom_guardian_contract::finishWork
+    - custom_guardian_contract::startWork
+    - custom_guardian_contract::tellGuardian
     mbt_replays:
     - mbt-replays/custom-guardian.json
     - mbt-replays/custom-guardian-threads.json
@@ -461,17 +461,17 @@ scenarios:
     - actor-tests/src/test/scala/org/apache/pekko/actor/ActorSystemSpec.scala:394-411
   SCN-LC-013:
     quint_runs:
-    - coordinated_shutdown_dag::topologicalSortDiamondTest
-    - coordinated_shutdown_dag::detectSelfCycleTest
-    - coordinated_shutdown_dag::detectTwoCycleTest
-    - coordinated_shutdown_dag::detectThreeCycleTest
+    - coordinated_shutdown_dag_contract::topologicalSortDiamondTest
+    - coordinated_shutdown_dag_contract::detectSelfCycleTest
+    - coordinated_shutdown_dag_contract::detectTwoCycleTest
+    - coordinated_shutdown_dag_contract::detectThreeCycleTest
     quint_invariants:
-    - coordinated_shutdown_dag::acyclicSortedInTopoOrder
-    - coordinated_shutdown_dag::cycleRejectedBySort
+    - coordinated_shutdown_dag_contract::acyclicSortedInTopoOrder
+    - coordinated_shutdown_dag_contract::cycleRejectedBySort
     quint_actions:
-    - coordinated_shutdown_dag::addNode
-    - coordinated_shutdown_dag::addDependency
-    - coordinated_shutdown_dag::sortPhases
+    - coordinated_shutdown_dag_contract::addNode
+    - coordinated_shutdown_dag_contract::addDependency
+    - coordinated_shutdown_dag_contract::sortPhases
     mbt_replays:
     - mbt-replays/coordinated-shutdown-dag.json
     rust_tests:
@@ -483,17 +483,17 @@ scenarios:
     - actor-tests/src/test/scala/org/apache/pekko/actor/CoordinatedShutdownSpec.scala:72-123
   SCN-LC-014:
     quint_runs:
-    - coordinated_shutdown_dag::defaultPhasesAndConfigTest
-    - coordinated_shutdown_dag::defaultExitCodeNoneTest
-    - coordinated_shutdown_dag::clusterDowningExitCodeTest
+    - coordinated_shutdown_dag_contract::defaultPhasesAndConfigTest
+    - coordinated_shutdown_dag_contract::defaultExitCodeNoneTest
+    - coordinated_shutdown_dag_contract::clusterDowningExitCodeTest
     quint_invariants:
-    - coordinated_shutdown_dag::defaultPhasesCanonical
-    - coordinated_shutdown_dag::configDefaultsApplied
-    - coordinated_shutdown_dag::exitCodeMatchesReason
+    - coordinated_shutdown_dag_contract::defaultPhasesCanonical
+    - coordinated_shutdown_dag_contract::configDefaultsApplied
+    - coordinated_shutdown_dag_contract::exitCodeMatchesReason
     quint_actions:
-    - coordinated_shutdown_dag::loadDefaultPhases
-    - coordinated_shutdown_dag::parseConfigPhases
-    - coordinated_shutdown_dag::resolveExitCode
+    - coordinated_shutdown_dag_contract::loadDefaultPhases
+    - coordinated_shutdown_dag_contract::parseConfigPhases
+    - coordinated_shutdown_dag_contract::resolveExitCode
     mbt_replays:
     - mbt-replays/coordinated-shutdown-dag.json
     rust_tests:
@@ -508,30 +508,30 @@ scenarios:
     - actor-tests/src/test/scala/org/apache/pekko/actor/CoordinatedShutdownSpec.scala:502-535
   SCN-LC-015:
     quint_runs:
-    - coordinated_shutdown_tasks::runOrderedPhasesTest
-    - coordinated_shutdown_tasks::cancelShutdownTasksTest
-    - coordinated_shutdown_tasks::cancelAcrossThreadsBeforePhaseOpensTest
-    - coordinated_shutdown_tasks::cancelAcrossThreadsAfterPhaseOpensTest
-    - coordinated_shutdown_tasks::registerAndCancelWhileRunningTest
-    - coordinated_shutdown_tasks::runFromPhaseOnceTest
-    - coordinated_shutdown_tasks::startFromUnknownPhaseTest
-    - coordinated_shutdown_tasks::wakeQueuesWithoutPollingTest
+    - coordinated_shutdown_tasks_contract::runOrderedPhasesTest
+    - coordinated_shutdown_tasks_contract::cancelShutdownTasksTest
+    - coordinated_shutdown_tasks_contract::cancelAcrossThreadsBeforePhaseOpensTest
+    - coordinated_shutdown_tasks_contract::cancelAcrossThreadsAfterPhaseOpensTest
+    - coordinated_shutdown_tasks_contract::registerAndCancelWhileRunningTest
+    - coordinated_shutdown_tasks_contract::runFromPhaseOnceTest
+    - coordinated_shutdown_tasks_contract::startFromUnknownPhaseTest
+    - coordinated_shutdown_tasks_contract::wakeQueuesWithoutPollingTest
     quint_invariants:
-    - coordinated_shutdown_tasks::cancelIsFinal
-    - coordinated_shutdown_tasks::cancelReportsTheWinner
-    - coordinated_shutdown_tasks::phasesOpenInOrder
-    - coordinated_shutdown_tasks::phaseEndsWhenSettled
-    - coordinated_shutdown_tasks::reasonIsKept
-    - coordinated_shutdown_tasks::resultIsFinal
-    - coordinated_shutdown_tasks::runsOnlyWhenItsPhaseOpens
-    - coordinated_shutdown_tasks::taskExecutesAtMostOnce
-    - coordinated_shutdown_tasks::wakeDoesNotPoll
+    - coordinated_shutdown_tasks_contract::cancelIsFinal
+    - coordinated_shutdown_tasks_contract::cancelReportsTheWinner
+    - coordinated_shutdown_tasks_contract::phasesOpenInOrder
+    - coordinated_shutdown_tasks_contract::phaseEndsWhenSettled
+    - coordinated_shutdown_tasks_contract::reasonIsKept
+    - coordinated_shutdown_tasks_contract::resultIsFinal
+    - coordinated_shutdown_tasks_contract::runsOnlyWhenItsPhaseOpens
+    - coordinated_shutdown_tasks_contract::taskExecutesAtMostOnce
+    - coordinated_shutdown_tasks_contract::wakeDoesNotPoll
     quint_actions:
-    - coordinated_shutdown_tasks::cancelAcrossThreads
-    - coordinated_shutdown_tasks::complete
-    - coordinated_shutdown_tasks::drive
-    - coordinated_shutdown_tasks::register
-    - coordinated_shutdown_tasks::start
+    - coordinated_shutdown_tasks_contract::cancelAcrossThreads
+    - coordinated_shutdown_tasks_contract::complete
+    - coordinated_shutdown_tasks_contract::drive
+    - coordinated_shutdown_tasks_contract::register
+    - coordinated_shutdown_tasks_contract::start
     mbt_replays:
     - mbt-replays/coordinated-shutdown-tasks-runs.json
     rust_tests:
@@ -551,15 +551,15 @@ scenarios:
     - actor-tests/src/test/scala/org/apache/pekko/actor/CoordinatedShutdownSpec.scala:486-501
   SCN-LC-016:
     quint_runs:
-    - coordinated_shutdown_tasks::continueAfterTimeoutOrFailureTest
-    - coordinated_shutdown_tasks::abortAtDeadlineTest
-    - coordinated_shutdown_tasks::abortOnFailureTest
-    - coordinated_shutdown_tasks::lateStartTimesOutTest
-    - coordinated_shutdown_tasks::skipDisabledPhaseTest
+    - coordinated_shutdown_tasks_contract::continueAfterTimeoutOrFailureTest
+    - coordinated_shutdown_tasks_contract::abortAtDeadlineTest
+    - coordinated_shutdown_tasks_contract::abortOnFailureTest
+    - coordinated_shutdown_tasks_contract::lateStartTimesOutTest
+    - coordinated_shutdown_tasks_contract::skipDisabledPhaseTest
     quint_invariants:
-    - coordinated_shutdown_tasks::failsOnlyWithoutRecover
+    - coordinated_shutdown_tasks_contract::failsOnlyWithoutRecover
     quint_actions:
-    - coordinated_shutdown_tasks::tick
+    - coordinated_shutdown_tasks_contract::tick
     mbt_replays:
     - mbt-replays/coordinated-shutdown-tasks-runs.json
     rust_tests:
@@ -572,24 +572,24 @@ scenarios:
     - actor-tests/src/test/scala/org/apache/pekko/actor/CoordinatedShutdownSpec.scala:403-485
   SCN-LC-017:
     quint_runs:
-    - coordinated_shutdown_system::terminateWaitsForTheActorTest
-    - coordinated_shutdown_system::terminateWithoutTasksTest
-    - coordinated_shutdown_system::runEndsTheSystemTest
-    - coordinated_shutdown_system::notRunByTerminateTest
-    - coordinated_shutdown_system::terminateDirectlyWhileARunWaitsTest
-    - coordinated_shutdown_system::terminateOffRunLeavesSystemAliveTest
-    - coordinated_shutdown_system::terminateOffWaitsForActorAndLeavesSystemAliveTest
-    - coordinated_shutdown_system::conflictingConfigIsRejectedTest
-    - coordinated_shutdown_system::exitProcessAfterTerminateTest
-    - coordinated_shutdown_system::exitProcessImmediateWhenTerminateOffTest
-    - coordinated_shutdown_system::exitProcessOnPhaseTimeoutTest
-    - coordinated_shutdown_system::exitProcessWaitsWithoutWaitClockTest
+    - coordinated_shutdown_system_contract::terminateWaitsForTheActorTest
+    - coordinated_shutdown_system_contract::terminateWithoutTasksTest
+    - coordinated_shutdown_system_contract::runEndsTheSystemTest
+    - coordinated_shutdown_system_contract::notRunByTerminateTest
+    - coordinated_shutdown_system_contract::terminateDirectlyWhileARunWaitsTest
+    - coordinated_shutdown_system_contract::terminateOffRunLeavesSystemAliveTest
+    - coordinated_shutdown_system_contract::terminateOffWaitsForActorAndLeavesSystemAliveTest
+    - coordinated_shutdown_system_contract::conflictingConfigIsRejectedTest
+    - coordinated_shutdown_system_contract::exitProcessAfterTerminateTest
+    - coordinated_shutdown_system_contract::exitProcessImmediateWhenTerminateOffTest
+    - coordinated_shutdown_system_contract::exitProcessOnPhaseTimeoutTest
+    - coordinated_shutdown_system_contract::exitProcessWaitsWithoutWaitClockTest
     quint_invariants:
-    - coordinated_shutdown_system::invariant
+    - coordinated_shutdown_system_contract::invariant
     quint_actions:
-    - coordinated_shutdown_system::runCustom
-    - coordinated_shutdown_system::stopActor
-    - coordinated_shutdown_system::terminate
+    - coordinated_shutdown_system_contract::runCustom
+    - coordinated_shutdown_system_contract::stopActor
+    - coordinated_shutdown_system_contract::terminate
     mbt_replays:
     - mbt-replays/coordinated-shutdown-system.json
     - mbt-replays/coordinated-shutdown-timeout-exit.json
@@ -605,30 +605,30 @@ scenarios:
     - actor-tests/src/test/scala/org/apache/pekko/actor/CoordinatedShutdownSpec.scala:536-583
   SCN-LC-018:
     quint_runs:
-    - coordinated_shutdown_watcher::reRegisterSameTaskAndCancelOneTest
-    - coordinated_shutdown_watcher::accessExtensionAfterTerminationTest
-    - coordinated_shutdown_watcher::actorTerminationWithoutStopMsgTest
-    - coordinated_shutdown_watcher::actorTerminationAlreadyStoppedTest
-    - coordinated_shutdown_watcher::watchSameActorTwiceInSamePhaseTest
-    - coordinated_shutdown_watcher::watchSameActorTwiceInDifferentPhasesTest
+    - coordinated_shutdown_watcher_contract::reRegisterSameTaskAndCancelOneTest
+    - coordinated_shutdown_watcher_contract::accessExtensionAfterTerminationTest
+    - coordinated_shutdown_watcher_contract::actorTerminationWithoutStopMsgTest
+    - coordinated_shutdown_watcher_contract::actorTerminationAlreadyStoppedTest
+    - coordinated_shutdown_watcher_contract::watchSameActorTwiceInSamePhaseTest
+    - coordinated_shutdown_watcher_contract::watchSameActorTwiceInDifferentPhasesTest
     quint_invariants:
-    - coordinated_shutdown_watcher::duplicateTasksRunUncancelledCount
-    - coordinated_shutdown_watcher::extensionAccessibleAfterTermination
-    - coordinated_shutdown_watcher::latePhaseWaitsForEarlyPhase
-    - coordinated_shutdown_watcher::startedWatchesCompleteWhenActorTerminates
-    - coordinated_shutdown_watcher::stopMessagesMatchConfig
-    - coordinated_shutdown_watcher::watchDoneOnlyAfterActorTerminates
+    - coordinated_shutdown_watcher_contract::duplicateTasksRunUncancelledCount
+    - coordinated_shutdown_watcher_contract::extensionAccessibleAfterTermination
+    - coordinated_shutdown_watcher_contract::latePhaseWaitsForEarlyPhase
+    - coordinated_shutdown_watcher_contract::startedWatchesCompleteWhenActorTerminates
+    - coordinated_shutdown_watcher_contract::stopMessagesMatchConfig
+    - coordinated_shutdown_watcher_contract::watchDoneOnlyAfterActorTerminates
     quint_actions:
-    - coordinated_shutdown_watcher::accessExtension
-    - coordinated_shutdown_watcher::cancelFirstTask
-    - coordinated_shutdown_watcher::registerSameNameTask
-    - coordinated_shutdown_watcher::registerWatch1
-    - coordinated_shutdown_watcher::registerWatch2
-    - coordinated_shutdown_watcher::runDuplicateTaskPhase
-    - coordinated_shutdown_watcher::runEarlyPhase
-    - coordinated_shutdown_watcher::runLatePhase
-    - coordinated_shutdown_watcher::stopWatchedActor
-    - coordinated_shutdown_watcher::terminateSystem
+    - coordinated_shutdown_watcher_contract::accessExtension
+    - coordinated_shutdown_watcher_contract::cancelFirstTask
+    - coordinated_shutdown_watcher_contract::registerSameNameTask
+    - coordinated_shutdown_watcher_contract::registerWatch1
+    - coordinated_shutdown_watcher_contract::registerWatch2
+    - coordinated_shutdown_watcher_contract::runDuplicateTaskPhase
+    - coordinated_shutdown_watcher_contract::runEarlyPhase
+    - coordinated_shutdown_watcher_contract::runLatePhase
+    - coordinated_shutdown_watcher_contract::stopWatchedActor
+    - coordinated_shutdown_watcher_contract::terminateSystem
     mbt_replays:
     - mbt-replays/coordinated-shutdown-watcher.json
     rust_tests:
@@ -645,20 +645,20 @@ scenarios:
     - actor-tests/src/test/scala/org/apache/pekko/actor/CoordinatedShutdownSpec.scala:651-757
   SCN-LC-019:
     quint_runs:
-    - constructor_children::childAvailableBeforePreStartTest
-    - constructor_children::stopAfterDuplicateTest
-    - constructor_children::retryAfterDuplicateThenRestartTest
+    - constructor_children_contract::childAvailableBeforePreStartTest
+    - constructor_children_contract::stopAfterDuplicateTest
+    - constructor_children_contract::retryAfterDuplicateThenRestartTest
     quint_invariants:
-    - constructor_children::constructorCanRegisterChild
-    - constructor_children::failedConstructorSkipsHooks
-    - constructor_children::stopsBeforeReusingName
-    - constructor_children::stopsWithoutOrphan
+    - constructor_children_contract::constructorCanRegisterChild
+    - constructor_children_contract::failedConstructorSkipsHooks
+    - constructor_children_contract::stopsBeforeReusingName
+    - constructor_children_contract::stopsWithoutOrphan
     quint_actions:
-    - constructor_children::complete
-    - constructor_children::crash
-    - constructor_children::ping
-    - constructor_children::reserve
-    - constructor_children::stop
+    - constructor_children_contract::complete
+    - constructor_children_contract::crash
+    - constructor_children_contract::ping
+    - constructor_children_contract::reserve
+    - constructor_children_contract::stop
     mbt_replays:
     - mbt-replays/constructor-children.json
     rust_tests:
@@ -667,16 +667,16 @@ scenarios:
     - actor/src/main/scala/org/apache/pekko/actor/dungeon/Children.scala:132-295
   SCN-LC-020:
     quint_runs:
-    - child_terminated_siblings::runningSiblingTest
-    - child_terminated_siblings::queuedSiblingTest
+    - child_terminated_siblings_contract::runningSiblingTest
+    - child_terminated_siblings_contract::queuedSiblingTest
     quint_invariants:
-    - child_terminated_siblings::invariant
+    - child_terminated_siblings_contract::invariant
     quint_actions:
-    - child_terminated_siblings::beginReceive
-    - child_terminated_siblings::endReceive
-    - child_terminated_siblings::parentRun
-    - child_terminated_siblings::stop
-    mbt_excluded_reason: child_terminated_siblings::runningSiblingTest and child_terminated_siblings::queuedSiblingTest are replayed directly from ITF fixtures in crates/actor/bundle/tests/child_terminated_siblings_test.rs without a separate mbt-replays/*.json registration yet.
+    - child_terminated_siblings_contract::beginReceive
+    - child_terminated_siblings_contract::endReceive
+    - child_terminated_siblings_contract::parentRun
+    - child_terminated_siblings_contract::stop
+    mbt_excluded_reason: child_terminated_siblings_contract::runningSiblingTest and child_terminated_siblings_contract::queuedSiblingTest are replayed directly from ITF fixtures in crates/actor/bundle/tests/child_terminated_siblings_test.rs without a separate mbt-replays/*.json registration yet.
     rust_tests:
     - crates/actor/bundle/tests/child_terminated_siblings_test.rs::replay_running_sibling_test
     - crates/actor/bundle/tests/child_terminated_siblings_test.rs::replay_queued_sibling_test
@@ -684,43 +684,43 @@ scenarios:
     - actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:327-355
   SCN-LC-021:
     quint_runs:
-    - coordinated_shutdown_system::userHookWithRunByHookOffTerminateOffTest
-    - coordinated_shutdown_system::userHookWithRunByHookOnTerminateOffTest
-    - coordinated_shutdown_system::userHookWithRunByHookOnTerminateOnTest
-    - coordinated_shutdown_system::userHookWithRunByHookOnJvmHooksOffTest
-    - coordinated_shutdown_system::accessExtensionAfterTerminationTest
-    - coordinated_shutdown_system::exitProcessSkippedWhenHookRunningTest
-    - coordinated_shutdown_system::exitProcessImmediateWhileHookRunningTest
-    - coordinated_shutdown_system::cancelRefusedDuringShutdownInProgressThenSucceedsTest
-    - coordinated_shutdown_system::addUserHookRefusedDuringShutdownInProgressTest
-    - coordinated_shutdown_system::discardedUserHookClearsRegistrationTest
-    - coordinated_shutdown_system::reentrantHookCallbackSucceedsTest
-    - coordinated_shutdown_duplicate_drop::duplicateCandidateRaceCancelsLoserHookTest
-    - coordinated_shutdown_duplicate_drop::duplicateCandidateRacePreservesUserHookTest
-    - coordinated_shutdown_duplicate_drop::dropPublishedWithoutTerminationCancelsOnlySystemHookTest
-    - coordinated_shutdown_duplicate_drop::hooksDisabledSkipsSystemHookRegistrationTest
-    - coordinated_shutdown_duplicate_drop::runByHookOffSkipsSystemHookRegistrationTest
+    - coordinated_shutdown_system_contract::userHookWithRunByHookOffTerminateOffTest
+    - coordinated_shutdown_system_contract::userHookWithRunByHookOnTerminateOffTest
+    - coordinated_shutdown_system_contract::userHookWithRunByHookOnTerminateOnTest
+    - coordinated_shutdown_system_contract::userHookWithRunByHookOnJvmHooksOffTest
+    - coordinated_shutdown_system_contract::accessExtensionAfterTerminationTest
+    - coordinated_shutdown_system_contract::exitProcessSkippedWhenHookRunningTest
+    - coordinated_shutdown_system_contract::exitProcessImmediateWhileHookRunningTest
+    - coordinated_shutdown_system_contract::cancelRefusedDuringShutdownInProgressThenSucceedsTest
+    - coordinated_shutdown_system_contract::addUserHookRefusedDuringShutdownInProgressTest
+    - coordinated_shutdown_system_contract::discardedUserHookClearsRegistrationTest
+    - coordinated_shutdown_system_contract::reentrantHookCallbackSucceedsTest
+    - coordinated_shutdown_duplicate_drop_contract::duplicateCandidateRaceCancelsLoserHookTest
+    - coordinated_shutdown_duplicate_drop_contract::duplicateCandidateRacePreservesUserHookTest
+    - coordinated_shutdown_duplicate_drop_contract::dropPublishedWithoutTerminationCancelsOnlySystemHookTest
+    - coordinated_shutdown_duplicate_drop_contract::hooksDisabledSkipsSystemHookRegistrationTest
+    - coordinated_shutdown_duplicate_drop_contract::runByHookOffSkipsSystemHookRegistrationTest
     quint_invariants:
-    - coordinated_shutdown_system::invariant
-    - coordinated_shutdown_duplicate_drop::droppedLoserNeverRetainsSystemHook
-    - coordinated_shutdown_duplicate_drop::droppedWinnerNeverRetainsSystemHook
-    - coordinated_shutdown_duplicate_drop::terminatedSystemNeverRetainsWinnerHook
-    - coordinated_shutdown_duplicate_drop::disabledHooksNeverRegister
-    - coordinated_shutdown_duplicate_drop::hookBookkeepingBalances
+    - coordinated_shutdown_system_contract::invariant
+    - coordinated_shutdown_duplicate_drop_contract::droppedLoserNeverRetainsSystemHook
+    - coordinated_shutdown_duplicate_drop_contract::droppedWinnerNeverRetainsSystemHook
+    - coordinated_shutdown_duplicate_drop_contract::terminatedSystemNeverRetainsWinnerHook
+    - coordinated_shutdown_duplicate_drop_contract::disabledHooksNeverRegister
+    - coordinated_shutdown_duplicate_drop_contract::hookBookkeepingBalances
     quint_actions:
-    - coordinated_shutdown_system::addUserHook
-    - coordinated_shutdown_system::cancelUserHook
-    - coordinated_shutdown_system::accessExtensionAfterTermination
-    - coordinated_shutdown_system::terminate
-    - coordinated_shutdown_system::beginShutdownInProgress
-    - coordinated_shutdown_system::endShutdownInProgress
-    - coordinated_shutdown_system::discardUserHook
-    - coordinated_shutdown_system::reenterAddUserHook
-    - coordinated_shutdown_duplicate_drop::racePublish
-    - coordinated_shutdown_duplicate_drop::publishSingle
-    - coordinated_shutdown_duplicate_drop::addUserHook
-    - coordinated_shutdown_duplicate_drop::completeTermination
-    - coordinated_shutdown_duplicate_drop::dropPublishedWithoutTermination
+    - coordinated_shutdown_system_contract::addUserHook
+    - coordinated_shutdown_system_contract::cancelUserHook
+    - coordinated_shutdown_system_contract::accessExtensionAfterTermination
+    - coordinated_shutdown_system_contract::terminate
+    - coordinated_shutdown_system_contract::beginShutdownInProgress
+    - coordinated_shutdown_system_contract::endShutdownInProgress
+    - coordinated_shutdown_system_contract::discardUserHook
+    - coordinated_shutdown_system_contract::reenterAddUserHook
+    - coordinated_shutdown_duplicate_drop_contract::racePublish
+    - coordinated_shutdown_duplicate_drop_contract::publishSingle
+    - coordinated_shutdown_duplicate_drop_contract::addUserHook
+    - coordinated_shutdown_duplicate_drop_contract::completeTermination
+    - coordinated_shutdown_duplicate_drop_contract::dropPublishedWithoutTermination
     mbt_replays:
     - mbt-replays/coordinated-shutdown-system.json
     - mbt-replays/coordinated-shutdown-duplicate-drop.json
@@ -740,19 +740,19 @@ scenarios:
     - actor-tests/src/test/scala/org/apache/pekko/actor/CoordinatedShutdownSpec.scala:585-649
   SCN-LC-022:
     quint_runs:
-    - user_guardian_supervision::deferredDecisionTest
-    - user_guardian_supervision::queuedKillTest
-    - user_guardian_supervision::configuredStopStrategyTest
-    - user_guardian_supervision::configuredEscalateStrategyTest
+    - user_guardian_supervision_contract::deferredDecisionTest
+    - user_guardian_supervision_contract::queuedKillTest
+    - user_guardian_supervision_contract::configuredStopStrategyTest
+    - user_guardian_supervision_contract::configuredEscalateStrategyTest
     quint_invariants:
-    - user_guardian_supervision::invariant
+    - user_guardian_supervision_contract::invariant
     quint_actions:
-    - user_guardian_supervision::failChild
-    - user_guardian_supervision::queueKill
-    - user_guardian_supervision::drainRestart
-    - user_guardian_supervision::drainStop
-    - user_guardian_supervision::drainEscalate
-    - user_guardian_supervision::receiveKill
+    - user_guardian_supervision_contract::failChild
+    - user_guardian_supervision_contract::queueKill
+    - user_guardian_supervision_contract::drainRestart
+    - user_guardian_supervision_contract::drainStop
+    - user_guardian_supervision_contract::drainEscalate
+    - user_guardian_supervision_contract::receiveKill
     mbt_replays:
     - mbt-replays/user-guardian-supervision.json
     rust_tests:
@@ -764,18 +764,18 @@ scenarios:
     - actor-tests/src/test/scala/org/apache/pekko/actor/ActorSystemSpec.scala:353-392
   SCN-LC-023:
     quint_runs:
-    - unix_shutdown_installer::retryAndHandBackTest
-    - unix_shutdown_installer::replaceBothTest
-    - unix_shutdown_installer::independentFailuresTest
-    - unix_shutdown_installer::retryIntTest
+    - unix_shutdown_installer_impl::retryAndHandBackTest
+    - unix_shutdown_installer_impl::replaceBothTest
+    - unix_shutdown_installer_impl::independentFailuresTest
+    - unix_shutdown_installer_impl::retryIntTest
     quint_invariants:
-    - unix_shutdown_installer::retryPending
-    - unix_shutdown_installer::restoreReplacedOnly
-    - unix_shutdown_installer::terminalHandBack
+    - unix_shutdown_installer_impl::retryPending
+    - unix_shutdown_installer_impl::restoreReplacedOnly
+    - unix_shutdown_installer_impl::terminalHandBack
     quint_actions:
-    - unix_shutdown_installer::addHook
-    - unix_shutdown_installer::applicationInstallsInt
-    - unix_shutdown_installer::handBack
+    - unix_shutdown_installer_impl::addHook
+    - unix_shutdown_installer_impl::applicationInstallsInt
+    - unix_shutdown_installer_impl::handBack
     mbt_replays:
     - mbt-replays/unix-shutdown-installer.json
     rust_tests:
@@ -785,20 +785,20 @@ scenarios:
     - actor/src/main/scala/org/apache/pekko/actor/CoordinatedShutdown.scala:829-915
   SCN-LC-024:
     quint_runs:
-    - actor_system_name::rejectEmptyNameTest
-    - actor_system_name::rejectLeadingSymbolNamesTest
-    - actor_system_name::rejectInvalidInnerNameTest
+    - actor_system_name_contract::rejectEmptyNameTest
+    - actor_system_name_contract::rejectLeadingSymbolNamesTest
+    - actor_system_name_contract::rejectInvalidInnerNameTest
     quint_invariants:
-    - actor_system_name::emptyAlwaysRejected
-    - actor_system_name::leadingSymbolAlwaysRejected
-    - actor_system_name::invalidInnerAlwaysRejected
-    - actor_system_name::outcomeMatchesPredicate
-    - actor_system_name::createdIffAccepted
+    - actor_system_name_contract::emptyAlwaysRejected
+    - actor_system_name_contract::leadingSymbolAlwaysRejected
+    - actor_system_name_contract::invalidInnerAlwaysRejected
+    - actor_system_name_contract::outcomeMatchesPredicate
+    - actor_system_name_contract::createdIffAccepted
     quint_actions:
-    - actor_system_name::checkEmpty
-    - actor_system_name::checkLeadingHyphen
-    - actor_system_name::checkLeadingUnderscore
-    - actor_system_name::checkInvalidInner
+    - actor_system_name_contract::checkEmpty
+    - actor_system_name_contract::checkLeadingHyphen
+    - actor_system_name_contract::checkLeadingUnderscore
+    - actor_system_name_contract::checkInvalidInner
     mbt_replays:
     - mbt-replays/actor-system-name.json
     rust_tests:
@@ -809,14 +809,14 @@ scenarios:
     - actor-tests/src/test/scala/org/apache/pekko/actor/ActorSystemSpec.scala:138-162
   SCN-LC-025:
     quint_runs:
-    - actor_system_name::acceptValidNamesTest
+    - actor_system_name_contract::acceptValidNamesTest
     quint_invariants:
-    - actor_system_name::validAlwaysAccepted
-    - actor_system_name::outcomeMatchesPredicate
-    - actor_system_name::createdIffAccepted
+    - actor_system_name_contract::validAlwaysAccepted
+    - actor_system_name_contract::outcomeMatchesPredicate
+    - actor_system_name_contract::createdIffAccepted
     quint_actions:
-    - actor_system_name::checkValidSingle
-    - actor_system_name::checkValidWithSymbols
+    - actor_system_name_contract::checkValidSingle
+    - actor_system_name_contract::checkValidWithSymbols
     mbt_replays:
     - mbt-replays/actor-system-name.json
     rust_tests:
@@ -826,20 +826,20 @@ scenarios:
     - actor-tests/src/test/scala/org/apache/pekko/actor/ActorSystemSpec.scala:163-165
   SCN-LC-026:
     quint_runs:
-    - actor_system_scope_termination::scopeExitTerminatesSystemTest
-    - actor_system_scope_termination::scopeExitWithIdleSystemTest
+    - actor_system_scope_termination_contract::scopeExitTerminatesSystemTest
+    - actor_system_scope_termination_contract::scopeExitWithIdleSystemTest
     quint_invariants:
-    - actor_system_scope_termination::exitedScopeTerminatesSystem
-    - actor_system_scope_termination::exitedScopeReleasesActor
-    - actor_system_scope_termination::exitedScopeDrainsAndRejectsBoundary
-    - actor_system_scope_termination::actorAliveWhileInScope
-    - actor_system_scope_termination::notTerminatedWhileInScope
+    - actor_system_scope_termination_contract::exitedScopeTerminatesSystem
+    - actor_system_scope_termination_contract::exitedScopeReleasesActor
+    - actor_system_scope_termination_contract::exitedScopeDrainsAndRejectsBoundary
+    - actor_system_scope_termination_contract::actorAliveWhileInScope
+    - actor_system_scope_termination_contract::notTerminatedWhileInScope
     quint_actions:
-    - actor_system_scope_termination::enterScope
-    - actor_system_scope_termination::spawnActor
-    - actor_system_scope_termination::sendInScope
-    - actor_system_scope_termination::leaveScope
-    - actor_system_scope_termination::sendAfterScope
+    - actor_system_scope_termination_contract::enterScope
+    - actor_system_scope_termination_contract::spawnActor
+    - actor_system_scope_termination_contract::sendInScope
+    - actor_system_scope_termination_contract::leaveScope
+    - actor_system_scope_termination_contract::sendAfterScope
     mbt_replays:
     - mbt-replays/actor-system-scope-termination.json
     rust_tests:
@@ -849,19 +849,19 @@ scenarios:
     - actor-tests/src/test/scala/org/apache/pekko/actor/ActorSystemSpec.scala:345-351
   SCN-LC-027:
     quint_runs:
-    - child_name_reservation::reservedNameTest
-    - child_name_reservation::childrenByNameTest
-    - child_name_reservation::stoppingSoleChildTest
-    - child_name_reservation::reuseBothNamesTest
+    - child_name_reservation_contract::reservedNameTest
+    - child_name_reservation_contract::childrenByNameTest
+    - child_name_reservation_contract::stoppingSoleChildTest
+    - child_name_reservation_contract::reuseBothNamesTest
     quint_invariants:
-    - child_name_reservation::heldWhileOwed
-    - child_name_reservation::incarnationsAreUnique
-    - child_name_reservation::acceptedIsHeld
-    - child_name_reservation::childrenByName
+    - child_name_reservation_contract::heldWhileOwed
+    - child_name_reservation_contract::incarnationsAreUnique
+    - child_name_reservation_contract::acceptedIsHeld
+    - child_name_reservation_contract::childrenByName
     quint_actions:
-    - child_name_reservation::spawn
-    - child_name_reservation::stop
-    - child_name_reservation::settle
+    - child_name_reservation_contract::spawn
+    - child_name_reservation_contract::stop
+    - child_name_reservation_contract::settle
     mbt_replays:
     - mbt-replays/child-name-reservation.json
     # The Quint replay is single-threaded. The slow dispatcher race of the upstream case runs in the actor_system_spec test.
@@ -873,31 +873,31 @@ scenarios:
     - actor-tests/src/test/scala/org/apache/pekko/actor/ActorSystemSpec.scala:298-301
   SCN-LC-028:
     quint_runs:
-    - actor_liveness::anActorLivesBetweenTwoMessagesTest
-    - actor_liveness::anActorLivesUntilItsMailboxClosesTest
-    - actor_liveness::aRequestToStopGoesFirstTest
-    - actor_liveness::aFrameOutlivesTheEndOfTheSystemTest
-    - actor_liveness::anActorThatIsCutOffBetweenTwoMessagesHasEndedTest
-    - actor_liveness::guardianLivesUntilItEndsTest
+    - actor_liveness_impl::anActorLivesBetweenTwoMessagesTest
+    - actor_liveness_impl::anActorLivesUntilItsMailboxClosesTest
+    - actor_liveness_impl::aRequestToStopGoesFirstTest
+    - actor_liveness_impl::aFrameOutlivesTheEndOfTheSystemTest
+    - actor_liveness_impl::anActorThatIsCutOffBetweenTwoMessagesHasEndedTest
+    - actor_liveness_impl::guardianLivesUntilItEndsTest
     quint_invariants:
-    - actor_liveness::anOpenMailboxMeansLive
-    - actor_liveness::lookupMatchesParentContainer
-    - actor_liveness::codeRunsInALiveActor
-    - actor_liveness::whoIsToldFindsItEnded
-    - actor_liveness::anEndIsFinal
-    - actor_liveness::guardianLivenessMatchesTold
+    - actor_liveness_impl::anOpenMailboxMeansLive
+    - actor_liveness_impl::lookupMatchesParentContainer
+    - actor_liveness_impl::codeRunsInALiveActor
+    - actor_liveness_impl::whoIsToldFindsItEnded
+    - actor_liveness_impl::anEndIsFinal
+    - actor_liveness_impl::guardianLivenessMatchesTold
     quint_actions:
-    - actor_liveness::sends
-    - actor_liveness::asksToStop
-    - actor_liveness::startsRun
-    - actor_liveness::takes
-    - actor_liveness::findsNothing
-    - actor_liveness::receiveReturns
-    - actor_liveness::postStopReturns
-    - actor_liveness::closes
-    - actor_liveness::leaves
-    - actor_liveness::parentRemoves
-    - actor_liveness::cutsOff
+    - actor_liveness_impl::sends
+    - actor_liveness_impl::asksToStop
+    - actor_liveness_impl::startsRun
+    - actor_liveness_impl::takes
+    - actor_liveness_impl::findsNothing
+    - actor_liveness_impl::receiveReturns
+    - actor_liveness_impl::postStopReturns
+    - actor_liveness_impl::closes
+    - actor_liveness_impl::leaves
+    - actor_liveness_impl::parentRemoves
+    - actor_liveness_impl::cutsOff
     mbt_replays:
     - mbt-replays/actor-liveness.json
     rust_tests:
@@ -916,15 +916,15 @@ scenarios:
     quint_runs:
     - system_termination_contract::nothingCompletesAfterAFailureOfTheRootTest
     - system_termination_contract::aFailureOfTheRootEndsTheWaitOfSystemTest
-    - custom_guardian::nothingCompletesAfterAKillOfTheRootTest
-    - custom_guardian::aBusyGuardianStopsAfterAKillOfTheRootTest
+    - custom_guardian_contract::nothingCompletesAfterAKillOfTheRootTest
+    - custom_guardian_contract::aBusyGuardianStopsAfterAKillOfTheRootTest
     quint_invariants:
     - system_termination_contract::completesUnlessTheRootHasFailed
-    - custom_guardian::completesUnlessTheRootHasFailed
+    - custom_guardian_contract::completesUnlessTheRootHasFailed
     quint_actions:
     - system_termination_contract::end
     - system_termination_contract::registerCallback
-    - custom_guardian::end
+    - custom_guardian_contract::end
     mbt_replays:
     - mbt-replays/system-termination.json
     - mbt-replays/system-termination-threads.json
@@ -951,215 +951,215 @@ scenarios:
     - actor/src/main/scala/org/apache/pekko/actor/ActorRefProvider.scala:455-494
     - actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala:1339-1357
 negative_control_runs:
-  actor_liveness::bugALiveActorIsCalledEndedTest:
+  actor_liveness_impl::bugALiveActorIsCalledEndedTest:
     ears_ids:
     - EARS-LC-023
     breaks:
-    - actor_liveness::anOpenMailboxMeansLive
+    - actor_liveness_impl::anOpenMailboxMeansLive
     mbt_replays:
     - mbt-replays/actor-liveness-mutants.json
     pekko_sources:
     - actor/src/main/scala/org/apache/pekko/actor/dungeon/Dispatch.scala:71
-  actor_liveness::bugAnEndIsTakenBackTest:
+  actor_liveness_impl::bugAnEndIsTakenBackTest:
     ears_ids:
     - EARS-LC-023
     breaks:
-    - actor_liveness::anEndIsFinal
+    - actor_liveness_impl::anEndIsFinal
     mbt_replays:
     - mbt-replays/actor-liveness-mutants.json
     pekko_sources:
     - actor/src/main/scala/org/apache/pekko/actor/dungeon/Dispatch.scala:71
-  actor_liveness::bugAFrameRunsInAnEndedActorTest:
+  actor_liveness_impl::bugAFrameRunsInAnEndedActorTest:
     ears_ids:
     - EARS-LC-023
     breaks:
-    - actor_liveness::codeRunsInALiveActor
+    - actor_liveness_impl::codeRunsInALiveActor
     mbt_replays:
     - mbt-replays/actor-liveness-mutants.json
     pekko_sources:
     - actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:247-276
-  actor_liveness::bugAWatcherFindsItAliveTest:
+  actor_liveness_impl::bugAWatcherFindsItAliveTest:
     ears_ids:
     - EARS-LC-023
     breaks:
-    - actor_liveness::whoIsToldFindsItEnded
+    - actor_liveness_impl::whoIsToldFindsItEnded
     mbt_replays:
     - mbt-replays/actor-liveness-mutants.json
     pekko_sources:
     - actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:247-276
-  actor_liveness::bugTheWatchersAreToldFirstTest:
+  actor_liveness_impl::bugTheWatchersAreToldFirstTest:
     ears_ids:
     - EARS-LC-023
     breaks:
-    - actor_liveness::whoIsToldFindsItEnded
+    - actor_liveness_impl::whoIsToldFindsItEnded
     mbt_replays:
     - mbt-replays/actor-liveness-mutants.json
     pekko_sources:
     - actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:247-276
-  actor_liveness::bugTheMailboxClosesBeforePostStopTest:
+  actor_liveness_impl::bugTheMailboxClosesBeforePostStopTest:
     ears_ids:
     - EARS-LC-023
     breaks:
-    - actor_liveness::codeRunsInALiveActor
+    - actor_liveness_impl::codeRunsInALiveActor
     mbt_replays:
     - mbt-replays/actor-liveness-mutants.json
     pekko_sources:
     - actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:247-276
-  actor_liveness::bugLookupAsksForLiveActorTest:
+  actor_liveness_impl::bugLookupAsksForLiveActorTest:
     ears_ids:
     - EARS-LC-023
     breaks:
-    - actor_liveness::lookupMatchesParentContainer
+    - actor_liveness_impl::lookupMatchesParentContainer
     mbt_replays:
     - mbt-replays/actor-liveness-mutants.json
     pekko_sources:
     - actor/src/main/scala/org/apache/pekko/actor/ActorRefProvider.scala:636-661
-  actor_liveness::bugGuardianCalledEndedWhileRunningTest:
+  actor_liveness_impl::bugGuardianCalledEndedWhileRunningTest:
     ears_ids:
     - EARS-LC-023
     breaks:
-    - actor_liveness::guardianLivenessMatchesTold
+    - actor_liveness_impl::guardianLivenessMatchesTold
     mbt_excluded_reason: Broken mode. quint test observes the violation
     pekko_sources:
     - actor/src/main/scala/org/apache/pekko/actor/ActorRefProvider.scala:545-605
   # The stop_frees_name mutant (scripts/quint_fixtures/child_name_reservation.py) loses the child before its termination.
-  child_name_reservation::reservedNameTest:
+  child_name_reservation_contract::reservedNameTest:
     ears_ids:
     - EARS-LC-022
     breaks:
-    - child_name_reservation::heldWhileOwed
+    - child_name_reservation_contract::heldWhileOwed
     mbt_replays:
     - mbt-replays/child-name-reservation-mutants.json
     pekko_sources:
     - actor/src/main/scala/org/apache/pekko/actor/dungeon/Children.scala:313-351
-  unix_shutdown_installer::noRetryTest:
+  unix_shutdown_installer_impl::noRetryTest:
     ears_ids:
     - EARS-LC-019
     breaks:
-    - unix_shutdown_installer::retryPending
+    - unix_shutdown_installer_impl::retryPending
     mbt_replays:
     - mbt-replays/unix-shutdown-installer-controls.json
     pekko_sources:
     - actor/src/main/scala/org/apache/pekko/actor/CoordinatedShutdown.scala:829-915
-  unix_shutdown_installer::restoreUntouchedTest:
+  unix_shutdown_installer_impl::restoreUntouchedTest:
     ears_ids:
     - EARS-LC-019
     breaks:
-    - unix_shutdown_installer::restoreReplacedOnly
+    - unix_shutdown_installer_impl::restoreReplacedOnly
     mbt_replays:
     - mbt-replays/unix-shutdown-installer-controls.json
     pekko_sources:
     - actor/src/main/scala/org/apache/pekko/actor/CoordinatedShutdown.scala:829-915
-  unix_shutdown_installer::noGuardTest:
+  unix_shutdown_installer_impl::noGuardTest:
     ears_ids:
     - EARS-LC-019
     breaks:
-    - unix_shutdown_installer::terminalHandBack
+    - unix_shutdown_installer_impl::terminalHandBack
     mbt_replays:
     - mbt-replays/unix-shutdown-installer-controls.json
     pekko_sources:
     - actor/src/main/scala/org/apache/pekko/actor/CoordinatedShutdown.scala:829-915
-  actor_system_lifecycle_status::nullContextOnStopBreaksInvariantTest:
+  actor_system_lifecycle_status_contract::nullContextOnStopBreaksInvariantTest:
     ears_ids:
     - EARS-LC-001
     breaks:
-    - actor_system_lifecycle_status::contextNonNullAfterTermination
-    - actor_system_lifecycle_status::continuationSucceedsAfterTermination
+    - actor_system_lifecycle_status_contract::contextNonNullAfterTermination
+    - actor_system_lifecycle_status_contract::continuationSucceedsAfterTermination
     mbt_replays:
     - mbt-replays/actor-system-lifecycle-status-negative.json
     pekko_sources:
     - actor-tests/src/test/scala/org/apache/pekko/actor/ActorLifeCycleSpec.scala:193-230
-  actor_system_lifecycle_status::earlyTerminatedBreaksInvariantTest:
+  actor_system_lifecycle_status_contract::earlyTerminatedBreaksInvariantTest:
     ears_ids:
     - EARS-LC-002
     breaks:
-    - actor_system_lifecycle_status::notTerminatedBeforeRequest
-    - actor_system_lifecycle_status::terminatedPayloadMatchesRootGuardian
+    - actor_system_lifecycle_status_contract::notTerminatedBeforeRequest
+    - actor_system_lifecycle_status_contract::terminatedPayloadMatchesRootGuardian
     mbt_replays:
     - mbt-replays/actor-system-lifecycle-status-negative.json
     pekko_sources:
     - actor-tests/src/test/scala/org/apache/pekko/actor/ActorSystemSpec.scala:253-264
-  actor_system_lifecycle_status::statusMismatchBreaksInvariantTest:
+  actor_system_lifecycle_status_contract::statusMismatchBreaksInvariantTest:
     ears_ids:
     - EARS-LC-002
     breaks:
-    - actor_system_lifecycle_status::isTerminatedMatchesWhenTerminated
+    - actor_system_lifecycle_status_contract::isTerminatedMatchesWhenTerminated
     mbt_replays:
     - mbt-replays/actor-system-lifecycle-status-negative.json
     pekko_sources:
     - actor-tests/src/test/scala/org/apache/pekko/actor/ActorSystemSpec.scala:253-264
-  actor_system_lifecycle_status::wrongTerminatedPayloadBreaksInvariantTest:
+  actor_system_lifecycle_status_contract::wrongTerminatedPayloadBreaksInvariantTest:
     ears_ids:
     - EARS-LC-002
     breaks:
-    - actor_system_lifecycle_status::terminatedPayloadMatchesRootGuardian
+    - actor_system_lifecycle_status_contract::terminatedPayloadMatchesRootGuardian
     mbt_replays:
     - mbt-replays/actor-system-lifecycle-status-negative.json
     pekko_sources:
     - actor-tests/src/test/scala/org/apache/pekko/actor/ActorSystemSpec.scala:253-264
-  actor_system_lifecycle_status::unredactedSettingsBreaksInvariantTest:
+  actor_system_lifecycle_status_contract::unredactedSettingsBreaksInvariantTest:
     ears_ids:
     - EARS-LC-003
     breaks:
-    - actor_system_lifecycle_status::settingsToStringRedactsUsername
+    - actor_system_lifecycle_status_contract::settingsToStringRedactsUsername
     mbt_replays:
     - mbt-replays/actor-system-lifecycle-status-negative.json
     pekko_sources:
     - actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala:491-495
     - actor-tests/src/test/scala/org/apache/pekko/actor/ActorSystemSpec.scala:412-428
-  termination_callback_end::bugEndsInsideTheCallbackTest:
+  termination_callback_end_contract::bugEndsInsideTheCallbackTest:
     ears_ids:
     - EARS-LC-005
     breaks:
-    - termination_callback_end::completedOnlyAfterTheCallbacks
-    - termination_callback_end::everyAcceptedNoticeRuns
+    - termination_callback_end_contract::completedOnlyAfterTheCallbacks
+    - termination_callback_end_contract::everyAcceptedNoticeRuns
     mbt_replays:
     - mbt-replays/termination-callback-end-defects.json
     pekko_sources:
     - actor-tests/src/test/scala/org/apache/pekko/actor/ActorSystemSpec.scala:237-251
-  termination_callback_end::bugTerminateEndsInsideTheCallbackTest:
+  termination_callback_end_contract::bugTerminateEndsInsideTheCallbackTest:
     ears_ids:
     - EARS-LC-005
     breaks:
-    - termination_callback_end::completedOnlyAfterTheCallbacks
-    - termination_callback_end::everyAcceptedNoticeRuns
+    - termination_callback_end_contract::completedOnlyAfterTheCallbacks
+    - termination_callback_end_contract::everyAcceptedNoticeRuns
     mbt_replays:
     - mbt-replays/termination-callback-end-defects.json
     pekko_sources:
     - actor-tests/src/test/scala/org/apache/pekko/actor/ActorSystemSpec.scala:237-251
-  termination_callback_end::bugRegisterOnTerminationFifoOrderTest:
+  termination_callback_end_contract::bugRegisterOnTerminationFifoOrderTest:
     ears_ids:
     - EARS-LC-004
     breaks:
-    - termination_callback_end::registeredCallbacksRunInReverseOrder
+    - termination_callback_end_contract::registeredCallbacksRunInReverseOrder
     mbt_replays:
     - mbt-replays/termination-callback-end-defects.json
     pekko_sources:
     - actor-tests/src/test/scala/org/apache/pekko/actor/ActorSystemSpec.scala:215-235
-  termination_callback_end::bugRegisterAfterTerminationAcceptedTest:
+  termination_callback_end_contract::bugRegisterAfterTerminationAcceptedTest:
     ears_ids:
     - EARS-LC-004
     breaks:
-    - termination_callback_end::postTerminationRegistrationRejected
-    - termination_callback_end::registeredCallbacksRunInReverseOrder
+    - termination_callback_end_contract::postTerminationRegistrationRejected
+    - termination_callback_end_contract::registeredCallbacksRunInReverseOrder
     mbt_replays:
     - mbt-replays/termination-callback-end-defects.json
     pekko_sources:
     - actor-tests/src/test/scala/org/apache/pekko/actor/ActorSystemSpec.scala:266-289
-  termination_callback_end::bugRegisterOnTerminationFailureUnreportedTest:
+  termination_callback_end_contract::bugRegisterOnTerminationFailureUnreportedTest:
     ears_ids:
     - EARS-LC-004
     breaks:
-    - termination_callback_end::callbackFailureReportedOnceAndReturns
+    - termination_callback_end_contract::callbackFailureReportedOnceAndReturns
     mbt_replays:
     - mbt-replays/termination-callback-end-callback-failure-defects.json
     pekko_sources:
     - actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala:1339-1357
-  termination_callback_end::bugRegisterOnTerminationFailureRethrownTest:
+  termination_callback_end_contract::bugRegisterOnTerminationFailureRethrownTest:
     ears_ids:
     - EARS-LC-004
     breaks:
-    - termination_callback_end::callbackFailureReportedOnceAndReturns
+    - termination_callback_end_contract::callbackFailureReportedOnceAndReturns
     mbt_replays:
     - mbt-replays/termination-callback-end-callback-failure-defects.json
     pekko_sources:
@@ -1380,658 +1380,658 @@ negative_control_runs:
     - mbt-replays/last-messages-mutants.json
     pekko_sources:
     - actor/src/main/scala/org/apache/pekko/actor/dungeon/Children.scala:97-120
-  top_level_attach::acceptInvalidNameViolatesInvariantTest:
+  top_level_attach_contract::acceptInvalidNameViolatesInvariantTest:
     ears_ids:
     - EARS-LC-008
     breaks:
-    - top_level_attach::invalidActorNameIsRefused
+    - top_level_attach_contract::invalidActorNameIsRefused
     mbt_replays:
     - mbt-replays/top-level-attach.json
     pekko_sources:
     - actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala:944-965
-  top_level_attach::acceptDuplicateNameViolatesInvariantTest:
+  top_level_attach_contract::acceptDuplicateNameViolatesInvariantTest:
     ears_ids:
     - EARS-LC-008
     breaks:
-    - top_level_attach::duplicateActorNameIsRefused
+    - top_level_attach_contract::duplicateActorNameIsRefused
     mbt_replays:
     - mbt-replays/top-level-attach.json
     pekko_sources:
     - actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala:944-965
-  top_level_attach::acceptWhileTerminatingViolatesInvariantTest:
+  top_level_attach_contract::acceptWhileTerminatingViolatesInvariantTest:
     ears_ids:
     - EARS-LC-008
     breaks:
-    - top_level_attach::shuttingDownRefusesActorOf
+    - top_level_attach_contract::shuttingDownRefusesActorOf
     mbt_replays:
     - mbt-replays/top-level-attach.json
     pekko_sources:
     - actor-tests/src/test/scala/org/apache/pekko/actor/ActorSystemSpec.scala:303-329
-  top_level_attach::acceptAfterTerminatedViolatesInvariantTest:
+  top_level_attach_contract::acceptAfterTerminatedViolatesInvariantTest:
     ears_ids:
     - EARS-LC-008
     breaks:
-    - top_level_attach::shuttingDownRefusesActorOf
+    - top_level_attach_contract::shuttingDownRefusesActorOf
     mbt_replays:
     - mbt-replays/top-level-attach.json
     pekko_sources:
     - actor-tests/src/test/scala/org/apache/pekko/actor/ActorSystemSpec.scala:303-329
-  top_level_attach::refuseQueueViolatesInvariantTest:
+  top_level_attach_contract::refuseQueueViolatesInvariantTest:
     ears_ids:
     - EARS-LC-007
     breaks:
-    - top_level_attach::queueFailureFailsInitialization
+    - top_level_attach_contract::queueFailureFailsInitialization
     mbt_replays:
     - mbt-replays/top-level-attach-refuse-queue.json
     - mbt-replays/top-level-attach-refuse-system-queue.json
     pekko_sources:
     - actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala:944-965
-  top_level_attach::skipInitFailureViolatesInvariantTest:
+  top_level_attach_contract::skipInitFailureViolatesInvariantTest:
     ears_ids:
     - EARS-LC-007
     breaks:
-    - top_level_attach::queueFailureFailsInitialization
+    - top_level_attach_contract::queueFailureFailsInitialization
     mbt_replays:
     - mbt-replays/top-level-attach.json
     pekko_sources:
     - actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala:944-965
-  top_level_attach::refusePoolViolatesInvariantTest:
+  top_level_attach_contract::refusePoolViolatesInvariantTest:
     ears_ids:
     - EARS-LC-007
     breaks:
-    - top_level_attach::routeeRefusalFailsTheGuardian
+    - top_level_attach_contract::routeeRefusalFailsTheGuardian
     mbt_replays:
     - mbt-replays/top-level-attach-refuse-pool.json
     pekko_sources:
     - actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala:944-965
-  top_level_attach::buildAtAttachViolatesInvariantTest:
+  top_level_attach_contract::buildAtAttachViolatesInvariantTest:
     ears_ids:
     - EARS-LC-007
     breaks:
-    - top_level_attach::queueBuiltInTheGuardianTurn
+    - top_level_attach_contract::queueBuiltInTheGuardianTurn
     mbt_replays:
     - mbt-replays/top-level-attach-build-at-attach.json
     pekko_sources:
     - actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala:944-965
-  actor_system_close::bugCloseDoesNotDriveTest:
+  actor_system_close_contract::bugCloseDoesNotDriveTest:
     ears_ids:
     - EARS-LC-009
     breaks:
-    - actor_system_close::invariant
+    - actor_system_close_contract::invariant
     mbt_replays:
     - mbt-replays/actor-system-close-mutants.json
     pekko_sources:
     - actor-tests/src/test/scala/org/apache/pekko/actor/ActorSystemSpec.scala:339-343
-  actor_system_close::bugCloseOkWithoutTerminationTest:
+  actor_system_close_contract::bugCloseOkWithoutTerminationTest:
     ears_ids:
     - EARS-LC-009
     breaks:
-    - actor_system_close::invariant
+    - actor_system_close_contract::invariant
     mbt_replays:
     - mbt-replays/actor-system-close-mutants.json
     pekko_sources:
     - actor-tests/src/test/scala/org/apache/pekko/actor/ActorSystemSpec.scala:339-343
-  actor_system_close::bugRecloseRenotifiesHookTest:
+  actor_system_close_contract::bugRecloseRenotifiesHookTest:
     ears_ids:
     - EARS-LC-009
     breaks:
-    - actor_system_close::invariant
+    - actor_system_close_contract::invariant
     mbt_replays:
     - mbt-replays/actor-system-close-mutants.json
     pekko_sources:
     - actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala:1137-1155
-  actor_system_close::bugRecloseTimesOutTest:
+  actor_system_close_contract::bugRecloseTimesOutTest:
     ears_ids:
     - EARS-LC-009
     breaks:
-    - actor_system_close::invariant
+    - actor_system_close_contract::invariant
     mbt_replays:
     - mbt-replays/actor-system-close-mutants.json
     pekko_sources:
     - actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala:1137-1155
-  actor_system_close::bugRecloseResetsTerminatedTest:
+  actor_system_close_contract::bugRecloseResetsTerminatedTest:
     ears_ids:
     - EARS-LC-009
     breaks:
-    - actor_system_close::invariant
+    - actor_system_close_contract::invariant
     mbt_replays:
     - mbt-replays/actor-system-close-mutants.json
     pekko_sources:
     - actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala:1137-1155
-  custom_guardian::bugAcceptsOutsideCreationTest:
+  custom_guardian_contract::bugAcceptsOutsideCreationTest:
     ears_ids:
     - EARS-LC-010
     breaks:
-    - custom_guardian::neverAccepted
+    - custom_guardian_contract::neverAccepted
     mbt_replays:
     - mbt-replays/custom-guardian-mutants.json
     - mbt-replays/custom-guardian-threads-mutants.json
     pekko_sources:
     - actor-tests/src/test/scala/org/apache/pekko/actor/ActorSystemSpec.scala:394-411
-  custom_guardian::bugReversedEndOrderTest:
+  custom_guardian_contract::bugReversedEndOrderTest:
     ears_ids:
     - EARS-LC-010
     breaks:
-    - custom_guardian::endsInOrder
+    - custom_guardian_contract::endsInOrder
     mbt_replays:
     - mbt-replays/custom-guardian-mutants.json
     - mbt-replays/custom-guardian-threads-mutants.json
     pekko_sources:
     - actor-tests/src/test/scala/org/apache/pekko/actor/ActorSystemSpec.scala:331-337
-  custom_guardian::bugGuardianEndKeepsSystemRunningTest:
+  custom_guardian_contract::bugGuardianEndKeepsSystemRunningTest:
     ears_ids:
     - EARS-LC-010
     breaks:
-    - custom_guardian::rootStopsWithTheGuardian
+    - custom_guardian_contract::rootStopsWithTheGuardian
     mbt_replays:
     - mbt-replays/custom-guardian-mutants.json
     - mbt-replays/custom-guardian-threads-mutants.json
     pekko_sources:
     - actor-tests/src/test/scala/org/apache/pekko/actor/ActorSystemSpec.scala:331-337
-  custom_guardian::bugSystemStopsLastTest:
+  custom_guardian_contract::bugSystemStopsLastTest:
     ears_ids:
     - EARS-LC-010
     breaks:
-    - custom_guardian::endsInOrder
+    - custom_guardian_contract::endsInOrder
     mbt_replays:
     - mbt-replays/custom-guardian-mutants.json
     - mbt-replays/custom-guardian-threads-mutants.json
     pekko_sources:
     - actor/src/main/scala/org/apache/pekko/actor/ActorRefProvider.scala:327
     - actor/src/main/scala/org/apache/pekko/actor/ActorRefProvider.scala:620-627
-  custom_guardian::bugNothingCompletesTest:
+  custom_guardian_contract::bugNothingCompletesTest:
     ears_ids:
     - EARS-LC-010
     breaks:
-    - custom_guardian::completesUnlessTheRootHasFailed
+    - custom_guardian_contract::completesUnlessTheRootHasFailed
     mbt_replays:
     - mbt-replays/custom-guardian-mutants.json
     - mbt-replays/custom-guardian-threads-mutants.json
     pekko_sources:
     - actor-tests/src/test/scala/org/apache/pekko/actor/ActorSystemSpec.scala:331-337
-  custom_guardian::bugTheEndCompletesAfterAFailureOfTheRootTest:
+  custom_guardian_contract::bugTheEndCompletesAfterAFailureOfTheRootTest:
     ears_ids:
     - EARS-LC-024
     breaks:
-    - custom_guardian::completesUnlessTheRootHasFailed
+    - custom_guardian_contract::completesUnlessTheRootHasFailed
     mbt_replays:
     - mbt-replays/custom-guardian-mutants.json
     - mbt-replays/custom-guardian-threads-mutants.json
     pekko_sources:
     - actor/src/main/scala/org/apache/pekko/actor/ActorRefProvider.scala:470-492
-  custom_guardian::bugGuardianIsLeftOutTest:
+  custom_guardian_contract::bugGuardianIsLeftOutTest:
     ears_ids:
     - EARS-LC-010
     breaks:
-    - custom_guardian::endWaitsOnlyForABusyGuardian
+    - custom_guardian_contract::endWaitsOnlyForABusyGuardian
     mbt_replays:
     - mbt-replays/custom-guardian-mutants.json
     - mbt-replays/custom-guardian-threads-mutants.json
     pekko_sources:
     - actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:180-212
-  custom_guardian::bugBusyGuardianIsLeftOutTest:
+  custom_guardian_contract::bugBusyGuardianIsLeftOutTest:
     ears_ids:
     - EARS-LC-010
     breaks:
-    - custom_guardian::childrenStopWithTheGuardian
+    - custom_guardian_contract::childrenStopWithTheGuardian
     mbt_replays:
     - mbt-replays/custom-guardian-busy-mutants.json
     pekko_sources:
     - actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:180-212
-  custom_guardian::bugBusyGuardianGetsNoChildTest:
+  custom_guardian_contract::bugBusyGuardianGetsNoChildTest:
     ears_ids:
     - EARS-LC-010
     breaks:
-    - custom_guardian::neverDenied
+    - custom_guardian_contract::neverDenied
     mbt_replays:
     - mbt-replays/custom-guardian-busy-mutants.json
     pekko_sources:
     - actor/src/main/scala/org/apache/pekko/actor/dungeon/Children.scala:313-314
-  custom_guardian::bugBusyGuardianAndLateKillTest:
+  custom_guardian_contract::bugBusyGuardianAndLateKillTest:
     ears_ids:
     - EARS-LC-010
     breaks:
-    - custom_guardian::completesUnlessTheRootHasFailed
+    - custom_guardian_contract::completesUnlessTheRootHasFailed
     mbt_replays:
     - mbt-replays/custom-guardian-busy-mutants.json
     pekko_sources:
     - actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:200-203
-  coordinated_shutdown_dag::allowCycleBreaksInvariantTest:
+  coordinated_shutdown_dag_contract::allowCycleBreaksInvariantTest:
     ears_ids:
     - EARS-LC-011
     breaks:
-    - coordinated_shutdown_dag::cycleRejectedBySort
+    - coordinated_shutdown_dag_contract::cycleRejectedBySort
     mbt_replays:
     - mbt-replays/coordinated-shutdown-dag-negative.json
     pekko_sources:
     - actor-tests/src/test/scala/org/apache/pekko/actor/CoordinatedShutdownSpec.scala:104-123
-  coordinated_shutdown_dag::reverseTopoOrderBreaksInvariantTest:
+  coordinated_shutdown_dag_contract::reverseTopoOrderBreaksInvariantTest:
     ears_ids:
     - EARS-LC-011
     breaks:
-    - coordinated_shutdown_dag::acyclicSortedInTopoOrder
+    - coordinated_shutdown_dag_contract::acyclicSortedInTopoOrder
     mbt_replays:
     - mbt-replays/coordinated-shutdown-dag-negative.json
     pekko_sources:
     - actor-tests/src/test/scala/org/apache/pekko/actor/CoordinatedShutdownSpec.scala:72-103
-  coordinated_shutdown_dag::missingDefaultPhaseBreaksInvariantTest:
+  coordinated_shutdown_dag_contract::missingDefaultPhaseBreaksInvariantTest:
     ears_ids:
     - EARS-LC-011
     breaks:
-    - coordinated_shutdown_dag::defaultPhasesCanonical
+    - coordinated_shutdown_dag_contract::defaultPhasesCanonical
     mbt_replays:
     - mbt-replays/coordinated-shutdown-dag-negative.json
     pekko_sources:
     - actor-tests/src/test/scala/org/apache/pekko/actor/CoordinatedShutdownSpec.scala:124-140
-  coordinated_shutdown_dag::wrongConfigDefaultsBreaksInvariantTest:
+  coordinated_shutdown_dag_contract::wrongConfigDefaultsBreaksInvariantTest:
     ears_ids:
     - EARS-LC-011
     breaks:
-    - coordinated_shutdown_dag::configDefaultsApplied
+    - coordinated_shutdown_dag_contract::configDefaultsApplied
     mbt_replays:
     - mbt-replays/coordinated-shutdown-dag-negative.json
     pekko_sources:
     - actor-tests/src/test/scala/org/apache/pekko/actor/CoordinatedShutdownSpec.scala:502-522
-  coordinated_shutdown_dag::wrongExitCodeBreaksInvariantTest:
+  coordinated_shutdown_dag_contract::wrongExitCodeBreaksInvariantTest:
     ears_ids:
     - EARS-LC-011
     breaks:
-    - coordinated_shutdown_dag::exitCodeMatchesReason
+    - coordinated_shutdown_dag_contract::exitCodeMatchesReason
     mbt_replays:
     - mbt-replays/coordinated-shutdown-dag-negative.json
     pekko_sources:
     - actor-tests/src/test/scala/org/apache/pekko/actor/CoordinatedShutdownSpec.scala:523-535
-  coordinated_shutdown_tasks::bugFailsOnlyWithoutRecoverTest:
+  coordinated_shutdown_tasks_contract::bugFailsOnlyWithoutRecoverTest:
     ears_ids:
     - EARS-LC-012
     breaks:
-    - coordinated_shutdown_tasks::failsOnlyWithoutRecover
+    - coordinated_shutdown_tasks_contract::failsOnlyWithoutRecover
     mbt_replays:
     - mbt-replays/coordinated-shutdown-tasks-mutants.json
     pekko_sources:
     - actor-tests/src/test/scala/org/apache/pekko/actor/CoordinatedShutdownSpec.scala:403-464
-  coordinated_shutdown_tasks::bugReasonIsKeptTest:
+  coordinated_shutdown_tasks_contract::bugReasonIsKeptTest:
     ears_ids:
     - EARS-LC-012
     breaks:
-    - coordinated_shutdown_tasks::reasonIsKept
+    - coordinated_shutdown_tasks_contract::reasonIsKept
     mbt_replays:
     - mbt-replays/coordinated-shutdown-tasks-mutants.json
     pekko_sources:
     - actor-tests/src/test/scala/org/apache/pekko/actor/CoordinatedShutdownSpec.scala:386-402
-  coordinated_shutdown_tasks::bugResultIsFinalTest:
+  coordinated_shutdown_tasks_contract::bugResultIsFinalTest:
     ears_ids:
     - EARS-LC-012
     breaks:
-    - coordinated_shutdown_tasks::resultIsFinal
+    - coordinated_shutdown_tasks_contract::resultIsFinal
     mbt_replays:
     - mbt-replays/coordinated-shutdown-tasks-mutants.json
     pekko_sources:
     - actor-tests/src/test/scala/org/apache/pekko/actor/CoordinatedShutdownSpec.scala:386-402
-  coordinated_shutdown_tasks::bugRunsOnlyWhenItsPhaseOpensTest:
+  coordinated_shutdown_tasks_contract::bugRunsOnlyWhenItsPhaseOpensTest:
     ears_ids:
     - EARS-LC-012
     breaks:
-    - coordinated_shutdown_tasks::runsOnlyWhenItsPhaseOpens
+    - coordinated_shutdown_tasks_contract::runsOnlyWhenItsPhaseOpens
     mbt_replays:
     - mbt-replays/coordinated-shutdown-tasks-mutants.json
     pekko_sources:
     - actor-tests/src/test/scala/org/apache/pekko/actor/CoordinatedShutdownSpec.scala:142-170
-  coordinated_shutdown_tasks::bugCancelIsFinalTest:
+  coordinated_shutdown_tasks_contract::bugCancelIsFinalTest:
     ears_ids:
     - EARS-LC-012
     breaks:
-    - coordinated_shutdown_tasks::cancelIsFinal
+    - coordinated_shutdown_tasks_contract::cancelIsFinal
     mbt_replays:
     - mbt-replays/coordinated-shutdown-tasks-mutants.json
     pekko_sources:
     - actor-tests/src/test/scala/org/apache/pekko/actor/CoordinatedShutdownSpec.scala:171-205
-  coordinated_shutdown_tasks::bugPhasesOpenInOrderTest:
+  coordinated_shutdown_tasks_contract::bugPhasesOpenInOrderTest:
     ears_ids:
     - EARS-LC-012
     breaks:
-    - coordinated_shutdown_tasks::phasesOpenInOrder
+    - coordinated_shutdown_tasks_contract::phasesOpenInOrder
     mbt_replays:
     - mbt-replays/coordinated-shutdown-tasks-mutants.json
     pekko_sources:
     - actor-tests/src/test/scala/org/apache/pekko/actor/CoordinatedShutdownSpec.scala:142-170
-  coordinated_shutdown_tasks::bugPhaseEndsWhenSettledTest:
+  coordinated_shutdown_tasks_contract::bugPhaseEndsWhenSettledTest:
     ears_ids:
     - EARS-LC-012
     breaks:
-    - coordinated_shutdown_tasks::phaseEndsWhenSettled
+    - coordinated_shutdown_tasks_contract::phaseEndsWhenSettled
     mbt_replays:
     - mbt-replays/coordinated-shutdown-tasks-mutants.json
     pekko_sources:
     - actor-tests/src/test/scala/org/apache/pekko/actor/CoordinatedShutdownSpec.scala:142-170
-  coordinated_shutdown_system::unwiredTest:
+  coordinated_shutdown_system_contract::unwiredTest:
     ears_ids:
     - EARS-LC-013
     breaks:
-    - coordinated_shutdown_system::invariant
+    - coordinated_shutdown_system_contract::invariant
     mbt_replays:
     - mbt-replays/coordinated-shutdown-system-unwired.json
     pekko_sources:
     - actor-tests/src/test/scala/org/apache/pekko/actor/CoordinatedShutdownSpec.scala:536-572
-  coordinated_shutdown_system::terminateOffBugTerminatesOnRunTest:
+  coordinated_shutdown_system_contract::terminateOffBugTerminatesOnRunTest:
     ears_ids:
     - EARS-LC-013
     breaks:
-    - coordinated_shutdown_system::invariant
+    - coordinated_shutdown_system_contract::invariant
     mbt_replays:
     - mbt-replays/coordinated-shutdown-system-unwired.json
     pekko_sources:
     - actor-tests/src/test/scala/org/apache/pekko/actor/CoordinatedShutdownSpec.scala:558-572
-  coordinated_shutdown_system::terminateOffBugTerminatesAfterActorStopsTest:
+  coordinated_shutdown_system_contract::terminateOffBugTerminatesAfterActorStopsTest:
     ears_ids:
     - EARS-LC-013
     breaks:
-    - coordinated_shutdown_system::invariant
+    - coordinated_shutdown_system_contract::invariant
     mbt_replays:
     - mbt-replays/coordinated-shutdown-system-unwired.json
     pekko_sources:
     - actor-tests/src/test/scala/org/apache/pekko/actor/CoordinatedShutdownSpec.scala:558-572
-  coordinated_shutdown_system::conflictingConfigBugAcceptedTest:
+  coordinated_shutdown_system_contract::conflictingConfigBugAcceptedTest:
     ears_ids:
     - EARS-LC-013
     breaks:
-    - coordinated_shutdown_system::invariant
+    - coordinated_shutdown_system_contract::invariant
     mbt_replays:
     - mbt-replays/coordinated-shutdown-system-unwired.json
     pekko_sources:
     - actor-tests/src/test/scala/org/apache/pekko/actor/CoordinatedShutdownSpec.scala:573-583
-  coordinated_shutdown_system::exitProcessBugExitsWhenOffTest:
+  coordinated_shutdown_system_contract::exitProcessBugExitsWhenOffTest:
     ears_ids:
     - EARS-LC-013
     breaks:
-    - coordinated_shutdown_system::invariant
+    - coordinated_shutdown_system_contract::invariant
     mbt_replays:
     - mbt-replays/coordinated-shutdown-system-unwired.json
     pekko_sources:
     - actor/src/main/scala/org/apache/pekko/actor/CoordinatedShutdown.scala:238-276
-  coordinated_shutdown_system::exitProcessBugExitsDuringHookTest:
+  coordinated_shutdown_system_contract::exitProcessBugExitsDuringHookTest:
     ears_ids:
     - EARS-LC-017
     breaks:
-    - coordinated_shutdown_system::invariant
+    - coordinated_shutdown_system_contract::invariant
     mbt_replays:
     - mbt-replays/coordinated-shutdown-hook-exit-negative.json
     pekko_sources:
     - actor/src/main/scala/org/apache/pekko/actor/CoordinatedShutdown.scala:216-296
-  coordinated_shutdown_system::bugRegistersSystemHookWhenJvmHooksOffTest:
+  coordinated_shutdown_system_contract::bugRegistersSystemHookWhenJvmHooksOffTest:
     ears_ids:
     - EARS-LC-017
     breaks:
-    - coordinated_shutdown_system::invariant
+    - coordinated_shutdown_system_contract::invariant
     mbt_replays:
     - mbt-replays/coordinated-shutdown-system-unwired.json
     pekko_sources:
     - actor-tests/src/test/scala/org/apache/pekko/actor/CoordinatedShutdownSpec.scala:635-649
-  coordinated_shutdown_system::bugLeaksSystemHookOnTerminationTest:
+  coordinated_shutdown_system_contract::bugLeaksSystemHookOnTerminationTest:
     ears_ids:
     - EARS-LC-017
     breaks:
-    - coordinated_shutdown_system::invariant
+    - coordinated_shutdown_system_contract::invariant
     mbt_replays:
     - mbt-replays/coordinated-shutdown-system-unwired.json
     pekko_sources:
     - actor-tests/src/test/scala/org/apache/pekko/actor/CoordinatedShutdownSpec.scala:620-633
-  coordinated_shutdown_system::bugPostTerminationExtensionLeaksHookTest:
+  coordinated_shutdown_system_contract::bugPostTerminationExtensionLeaksHookTest:
     ears_ids:
     - EARS-LC-017
     breaks:
-    - coordinated_shutdown_system::invariant
+    - coordinated_shutdown_system_contract::invariant
     mbt_replays:
     - mbt-replays/coordinated-shutdown-system-unwired.json
     pekko_sources:
     - actor-tests/src/test/scala/org/apache/pekko/actor/CoordinatedShutdownSpec.scala:651-663
-  coordinated_shutdown_system::bugCancelUserHookClearsDuringShutdownInProgressTest:
+  coordinated_shutdown_system_contract::bugCancelUserHookClearsDuringShutdownInProgressTest:
     ears_ids:
     - EARS-LC-017
     breaks:
-    - coordinated_shutdown_system::invariant
+    - coordinated_shutdown_system_contract::invariant
     mbt_replays:
     - mbt-replays/coordinated-shutdown-system-unwired.json
     pekko_sources:
     - actor/src/main/scala/org/apache/pekko/actor/CoordinatedShutdown.scala:829-915
-  coordinated_shutdown_system::bugAddUserHookAdmitsDuringShutdownInProgressTest:
+  coordinated_shutdown_system_contract::bugAddUserHookAdmitsDuringShutdownInProgressTest:
     ears_ids:
     - EARS-LC-017
     breaks:
-    - coordinated_shutdown_system::invariant
+    - coordinated_shutdown_system_contract::invariant
     mbt_replays:
     - mbt-replays/coordinated-shutdown-system-unwired.json
     pekko_sources:
     - actor/src/main/scala/org/apache/pekko/actor/CoordinatedShutdown.scala:829-915
-  coordinated_shutdown_system::bugDiscardUserHookLeavesRegisteredTest:
+  coordinated_shutdown_system_contract::bugDiscardUserHookLeavesRegisteredTest:
     ears_ids:
     - EARS-LC-017
     breaks:
-    - coordinated_shutdown_system::invariant
+    - coordinated_shutdown_system_contract::invariant
     mbt_replays:
     - mbt-replays/coordinated-shutdown-system-unwired.json
     pekko_sources:
     - actor/src/main/scala/org/apache/pekko/actor/CoordinatedShutdown.scala:829-915
-  coordinated_shutdown_watcher::deduplicateByNameBreaksInvariantTest:
+  coordinated_shutdown_watcher_contract::deduplicateByNameBreaksInvariantTest:
     ears_ids:
     - EARS-LC-014
     breaks:
-    - coordinated_shutdown_watcher::duplicateTasksRunUncancelledCount
+    - coordinated_shutdown_watcher_contract::duplicateTasksRunUncancelledCount
     mbt_replays:
     - mbt-replays/coordinated-shutdown-watcher-negative.json
     pekko_sources:
     - actor-tests/src/test/scala/org/apache/pekko/actor/CoordinatedShutdownSpec.scala:206-237
-  coordinated_shutdown_watcher::failExtensionAfterTerminationBreaksInvariantTest:
+  coordinated_shutdown_watcher_contract::failExtensionAfterTerminationBreaksInvariantTest:
     ears_ids:
     - EARS-LC-014
     breaks:
-    - coordinated_shutdown_watcher::extensionAccessibleAfterTermination
+    - coordinated_shutdown_watcher_contract::extensionAccessibleAfterTermination
     mbt_replays:
     - mbt-replays/coordinated-shutdown-watcher-negative.json
     pekko_sources:
     - actor-tests/src/test/scala/org/apache/pekko/actor/CoordinatedShutdownSpec.scala:651-695
-  coordinated_shutdown_watcher::alwaysSendStopMsgBreaksInvariantTest:
+  coordinated_shutdown_watcher_contract::alwaysSendStopMsgBreaksInvariantTest:
     ears_ids:
     - EARS-LC-014
     breaks:
-    - coordinated_shutdown_watcher::stopMessagesMatchConfig
+    - coordinated_shutdown_watcher_contract::stopMessagesMatchConfig
     mbt_replays:
     - mbt-replays/coordinated-shutdown-watcher-negative.json
     pekko_sources:
     - actor-tests/src/test/scala/org/apache/pekko/actor/CoordinatedShutdownSpec.scala:708-719
-  coordinated_shutdown_watcher::prematureWatchCompleteBreaksInvariantTest:
+  coordinated_shutdown_watcher_contract::prematureWatchCompleteBreaksInvariantTest:
     ears_ids:
     - EARS-LC-014
     breaks:
-    - coordinated_shutdown_watcher::watchDoneOnlyAfterActorTerminates
+    - coordinated_shutdown_watcher_contract::watchDoneOnlyAfterActorTerminates
     mbt_replays:
     - mbt-replays/coordinated-shutdown-watcher-negative.json
     pekko_sources:
     - actor-tests/src/test/scala/org/apache/pekko/actor/CoordinatedShutdownSpec.scala:696-719
-  coordinated_shutdown_watcher::ignoreSecondWatchBreaksInvariantTest:
+  coordinated_shutdown_watcher_contract::ignoreSecondWatchBreaksInvariantTest:
     ears_ids:
     - EARS-LC-014
     breaks:
-    - coordinated_shutdown_watcher::startedWatchesCompleteWhenActorTerminates
+    - coordinated_shutdown_watcher_contract::startedWatchesCompleteWhenActorTerminates
     mbt_replays:
     - mbt-replays/coordinated-shutdown-watcher-negative.json
     pekko_sources:
     - actor-tests/src/test/scala/org/apache/pekko/actor/CoordinatedShutdownSpec.scala:732-743
-  coordinated_shutdown_watcher::skipEarlyPhaseWaitBreaksInvariantTest:
+  coordinated_shutdown_watcher_contract::skipEarlyPhaseWaitBreaksInvariantTest:
     ears_ids:
     - EARS-LC-014
     breaks:
-    - coordinated_shutdown_watcher::latePhaseWaitsForEarlyPhase
+    - coordinated_shutdown_watcher_contract::latePhaseWaitsForEarlyPhase
     mbt_replays:
     - mbt-replays/coordinated-shutdown-watcher-negative.json
     pekko_sources:
     - actor-tests/src/test/scala/org/apache/pekko/actor/CoordinatedShutdownSpec.scala:744-757
-  coordinated_shutdown_watcher::waitAfterKnownTerminationBreaksInvariantTest:
+  coordinated_shutdown_watcher_contract::waitAfterKnownTerminationBreaksInvariantTest:
     ears_ids:
     - EARS-LC-014
     breaks:
-    - coordinated_shutdown_watcher::startedWatchesCompleteWhenActorTerminates
+    - coordinated_shutdown_watcher_contract::startedWatchesCompleteWhenActorTerminates
     mbt_replays:
     - mbt-replays/coordinated-shutdown-watcher-negative.json
     pekko_sources:
     - actor-tests/src/test/scala/org/apache/pekko/actor/CoordinatedShutdownSpec.scala:744-757
-  coordinated_shutdown_watcher::waitForAlreadyStoppedActorBreaksInvariantTest:
+  coordinated_shutdown_watcher_contract::waitForAlreadyStoppedActorBreaksInvariantTest:
     ears_ids:
     - EARS-LC-014
     breaks:
-    - coordinated_shutdown_watcher::startedWatchesCompleteWhenActorTerminates
+    - coordinated_shutdown_watcher_contract::startedWatchesCompleteWhenActorTerminates
     mbt_replays:
     - mbt-replays/coordinated-shutdown-watcher-negative.json
     pekko_sources:
     - actor-tests/src/test/scala/org/apache/pekko/actor/CoordinatedShutdownSpec.scala:720-731
-  constructor_children::rejectFirstChildBreaksInvariantTest:
+  constructor_children_contract::rejectFirstChildBreaksInvariantTest:
     ears_ids:
     - EARS-LC-015
     breaks:
-    - constructor_children::constructorCanRegisterChild
+    - constructor_children_contract::constructorCanRegisterChild
     mbt_replays:
     - mbt-replays/constructor-children-mutants.json
     pekko_sources:
     - actor/src/main/scala/org/apache/pekko/actor/dungeon/Children.scala:159-295
-  constructor_children::skipStopCleanupBreaksInvariantTest:
+  constructor_children_contract::skipStopCleanupBreaksInvariantTest:
     ears_ids:
     - EARS-LC-015
     breaks:
-    - constructor_children::stopsWithoutOrphan
+    - constructor_children_contract::stopsWithoutOrphan
     mbt_replays:
     - mbt-replays/constructor-children-mutants.json
     pekko_sources:
     - actor/src/main/scala/org/apache/pekko/actor/dungeon/Children.scala:132-295
-  constructor_children::retryBeforeCleanupBreaksInvariantTest:
+  constructor_children_contract::retryBeforeCleanupBreaksInvariantTest:
     ears_ids:
     - EARS-LC-015
     breaks:
-    - constructor_children::stopsBeforeReusingName
+    - constructor_children_contract::stopsBeforeReusingName
     mbt_replays:
     - mbt-replays/constructor-children-mutants.json
     pekko_sources:
     - actor/src/main/scala/org/apache/pekko/actor/dungeon/Children.scala:159-295
-  constructor_children::runHooksOnFailedConstructorBreaksInvariantTest:
+  constructor_children_contract::runHooksOnFailedConstructorBreaksInvariantTest:
     ears_ids:
     - EARS-LC-015
     breaks:
-    - constructor_children::failedConstructorSkipsHooks
+    - constructor_children_contract::failedConstructorSkipsHooks
     mbt_replays:
     - mbt-replays/constructor-children-mutants.json
     pekko_sources:
     - actor/src/main/scala/org/apache/pekko/actor/dungeon/Children.scala:159-295
-  child_terminated_siblings::bugRunningSiblingLeftOutBreaksInvariantTest:
+  child_terminated_siblings_contract::bugRunningSiblingLeftOutBreaksInvariantTest:
     ears_ids:
     - EARS-LC-016
     breaks:
-    - child_terminated_siblings::invariant
-    mbt_excluded_reason: child_terminated_siblings::bugRunningSiblingLeftOutBreaksInvariantTest is replayed directly from ITF fixtures in crates/actor/bundle/tests/child_terminated_siblings_test.rs::replay_rejects_a_hook_that_leaves_out_a_running_sibling without a separate mbt-replays/*.json registration yet.
+    - child_terminated_siblings_contract::invariant
+    mbt_excluded_reason: child_terminated_siblings_contract::bugRunningSiblingLeftOutBreaksInvariantTest is replayed directly from ITF fixtures in crates/actor/bundle/tests/child_terminated_siblings_test.rs::replay_rejects_a_hook_that_leaves_out_a_running_sibling without a separate mbt-replays/*.json registration yet.
     rust_tests:
     - crates/actor/bundle/tests/child_terminated_siblings_test.rs::replay_rejects_a_hook_that_leaves_out_a_running_sibling
     pekko_sources:
     - actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:327-355
-  child_terminated_siblings::bugQueuedSiblingLeftOutBreaksInvariantTest:
+  child_terminated_siblings_contract::bugQueuedSiblingLeftOutBreaksInvariantTest:
     ears_ids:
     - EARS-LC-016
     breaks:
-    - child_terminated_siblings::invariant
-    mbt_excluded_reason: child_terminated_siblings::bugQueuedSiblingLeftOutBreaksInvariantTest is replayed directly from ITF fixtures in crates/actor/bundle/tests/child_terminated_siblings_test.rs::replay_rejects_a_hook_that_leaves_out_a_queued_sibling without a separate mbt-replays/*.json registration yet.
+    - child_terminated_siblings_contract::invariant
+    mbt_excluded_reason: child_terminated_siblings_contract::bugQueuedSiblingLeftOutBreaksInvariantTest is replayed directly from ITF fixtures in crates/actor/bundle/tests/child_terminated_siblings_test.rs::replay_rejects_a_hook_that_leaves_out_a_queued_sibling without a separate mbt-replays/*.json registration yet.
     rust_tests:
     - crates/actor/bundle/tests/child_terminated_siblings_test.rs::replay_rejects_a_hook_that_leaves_out_a_queued_sibling
     pekko_sources:
     - actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:327-355
-  child_terminated_siblings::bugTerminatedChildKeptBreaksInvariantTest:
+  child_terminated_siblings_contract::bugTerminatedChildKeptBreaksInvariantTest:
     ears_ids:
     - EARS-LC-016
     breaks:
-    - child_terminated_siblings::invariant
-    mbt_excluded_reason: child_terminated_siblings::bugTerminatedChildKeptBreaksInvariantTest is replayed directly from ITF fixtures in crates/actor/bundle/tests/child_terminated_siblings_test.rs::replay_rejects_a_hook_that_keeps_the_terminated_child without a separate mbt-replays/*.json registration yet.
+    - child_terminated_siblings_contract::invariant
+    mbt_excluded_reason: child_terminated_siblings_contract::bugTerminatedChildKeptBreaksInvariantTest is replayed directly from ITF fixtures in crates/actor/bundle/tests/child_terminated_siblings_test.rs::replay_rejects_a_hook_that_keeps_the_terminated_child without a separate mbt-replays/*.json registration yet.
     rust_tests:
     - crates/actor/bundle/tests/child_terminated_siblings_test.rs::replay_rejects_a_hook_that_keeps_the_terminated_child
     pekko_sources:
     - actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:327-355
-  user_guardian_supervision::bugDecidedInChildTurnTest:
+  user_guardian_supervision_contract::bugDecidedInChildTurnTest:
     ears_ids:
     - EARS-LC-018
     breaks:
-    - user_guardian_supervision::invariant
+    - user_guardian_supervision_contract::invariant
     mbt_replays:
     - mbt-replays/user-guardian-supervision-mutants.json
     pekko_sources:
     - actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:215-233
-  user_guardian_supervision::bugStopTerminatesSystemTest:
+  user_guardian_supervision_contract::bugStopTerminatesSystemTest:
     ears_ids:
     - EARS-LC-018
     breaks:
-    - user_guardian_supervision::invariant
+    - user_guardian_supervision_contract::invariant
     mbt_replays:
     - mbt-replays/user-guardian-supervision-mutants.json
     pekko_sources:
     - actor-tests/src/test/scala/org/apache/pekko/actor/ActorSystemSpec.scala:353-374
-  user_guardian_supervision::bugStopWrongTerminatedFlagsTest:
+  user_guardian_supervision_contract::bugStopWrongTerminatedFlagsTest:
     ears_ids:
     - EARS-LC-018
     breaks:
-    - user_guardian_supervision::invariant
+    - user_guardian_supervision_contract::invariant
     mbt_replays:
     - mbt-replays/user-guardian-supervision-mutants.json
     pekko_sources:
     - actor-tests/src/test/scala/org/apache/pekko/actor/ActorSystemSpec.scala:353-374
-  user_guardian_supervision::bugEscalateLeavesSystemAliveTest:
+  user_guardian_supervision_contract::bugEscalateLeavesSystemAliveTest:
     ears_ids:
     - EARS-LC-018
     breaks:
-    - user_guardian_supervision::invariant
+    - user_guardian_supervision_contract::invariant
     mbt_replays:
     - mbt-replays/user-guardian-supervision-mutants.json
     pekko_sources:
     - actor-tests/src/test/scala/org/apache/pekko/actor/ActorSystemSpec.scala:376-392
-  actor_system_name::allowsEmptyBreaksInvariantTest:
+  actor_system_name_contract::allowsEmptyBreaksInvariantTest:
     ears_ids:
     - EARS-LC-020
     breaks:
-    - actor_system_name::emptyAlwaysRejected
-    - actor_system_name::outcomeMatchesPredicate
+    - actor_system_name_contract::emptyAlwaysRejected
+    - actor_system_name_contract::outcomeMatchesPredicate
     mbt_replays:
     - mbt-replays/actor-system-name-negative.json
     pekko_sources:
     - actor-tests/src/test/scala/org/apache/pekko/actor/ActorSystemSpec.scala:138-162
-  actor_system_name::allowsLeadingSymbolBreaksInvariantTest:
+  actor_system_name_contract::allowsLeadingSymbolBreaksInvariantTest:
     ears_ids:
     - EARS-LC-020
     breaks:
-    - actor_system_name::leadingSymbolAlwaysRejected
-    - actor_system_name::outcomeMatchesPredicate
+    - actor_system_name_contract::leadingSymbolAlwaysRejected
+    - actor_system_name_contract::outcomeMatchesPredicate
     mbt_replays:
     - mbt-replays/actor-system-name-negative.json
     pekko_sources:
     - actor-tests/src/test/scala/org/apache/pekko/actor/ActorSystemSpec.scala:138-162
-  actor_system_name::allowsInvalidInnerBreaksInvariantTest:
+  actor_system_name_contract::allowsInvalidInnerBreaksInvariantTest:
     ears_ids:
     - EARS-LC-020
     breaks:
-    - actor_system_name::invalidInnerAlwaysRejected
-    - actor_system_name::outcomeMatchesPredicate
+    - actor_system_name_contract::invalidInnerAlwaysRejected
+    - actor_system_name_contract::outcomeMatchesPredicate
     mbt_replays:
     - mbt-replays/actor-system-name-negative.json
     pekko_sources:
     - actor-tests/src/test/scala/org/apache/pekko/actor/ActorSystemSpec.scala:138-162
-  actor_system_scope_termination::dropSkipsTerminationBreaksInvariantTest:
+  actor_system_scope_termination_contract::dropSkipsTerminationBreaksInvariantTest:
     ears_ids:
     - EARS-LC-021
     breaks:
-    - actor_system_scope_termination::exitedScopeTerminatesSystem
-    - actor_system_scope_termination::exitedScopeReleasesActor
-    - actor_system_scope_termination::exitedScopeDrainsAndRejectsBoundary
+    - actor_system_scope_termination_contract::exitedScopeTerminatesSystem
+    - actor_system_scope_termination_contract::exitedScopeReleasesActor
+    - actor_system_scope_termination_contract::exitedScopeDrainsAndRejectsBoundary
     mbt_replays:
     - mbt-replays/actor-system-scope-termination-negative.json
     pekko_sources:
     - actor-tests/src/test/scala/org/apache/pekko/actor/ActorSystemSpec.scala:345-351
-  actor_system_scope_termination::dropLeavesBoundaryPendingBreaksInvariantTest:
+  actor_system_scope_termination_contract::dropLeavesBoundaryPendingBreaksInvariantTest:
     ears_ids:
     - EARS-LC-021
     breaks:
-    - actor_system_scope_termination::exitedScopeDrainsAndRejectsBoundary
+    - actor_system_scope_termination_contract::exitedScopeDrainsAndRejectsBoundary
     mbt_replays:
     - mbt-replays/actor-system-scope-termination-negative.json
     pekko_sources:
@@ -2041,37 +2041,37 @@ source_cases:
   case: invoke preRestart, preStart, postRestart when using OneForOneStrategy
   other_domain:
     domain: actor_termination
-    spec: crates/actor/bundle/specs/actor_termination.qnt
+    spec: crates/actor/kernel/specs/impl/actor_termination_impl.qnt
     reason: Restart hook ordering (preRestart, preStart, postRestart) under OneForOneStrategy is modeled in actor_termination.qnt (pending domain ledger).
 - node: actor-tests/src/test/scala/org/apache/pekko/actor/ActorLifeCycleSpec.scala
   case: default for preRestart and postRestart is to call postStop and preStart respectively
   other_domain:
     domain: actor_termination
-    spec: crates/actor/bundle/specs/actor_termination.qnt
+    spec: crates/actor/kernel/specs/impl/actor_termination_impl.qnt
     reason: Default preRestart/postRestart delegation to postStop and preStart is modeled in actor_termination.qnt.
 - node: actor-tests/src/test/scala/org/apache/pekko/actor/ActorLifeCycleSpec.scala
   case: not invoke preRestart and postRestart when never restarted using OneForOneStrategy
   other_domain:
     domain: actor_termination
-    spec: crates/actor/bundle/specs/actor_termination.qnt
+    spec: crates/actor/kernel/specs/impl/actor_termination_impl.qnt
     reason: Normal actor stop without restart skipping preRestart and postRestart is modeled in actor_termination.qnt.
 - node: actor-tests/src/test/scala/org/apache/pekko/actor/ActorLifeCycleSpec.scala
   case: log failures in postStop
   other_domain:
     domain: actor_termination
-    spec: crates/actor/bundle/specs/actor_termination.qnt
+    spec: crates/actor/kernel/specs/impl/actor_termination_impl.qnt
     reason: postStop failure logging and termination completion are modeled in actor_termination.qnt (tracked in #59).
 - node: actor-tests/src/test/scala/org/apache/pekko/actor/ActorLifeCycleSpec.scala
   case: clear the behavior stack upon restart
   other_domain:
     domain: hot_swap
-    spec: crates/actor/bundle/specs/hot_swap.qnt
+    spec: crates/actor/bundle/specs/interface/hot_swap_contract.qnt
     reason: Behavior stack (become/unbecome) reset upon actor restart is modeled in hot_swap.qnt.
 - node: actor-tests/src/test/scala/org/apache/pekko/actor/ActorLifeCycleSpec.scala
   case: not break supervisor strategy due to unhandled exception in preStart
   other_domain:
     domain: actor_termination
-    spec: crates/actor/bundle/specs/actor_termination.qnt
+    spec: crates/actor/kernel/specs/impl/actor_termination_impl.qnt
     reason: Unhandled preStart failure supervision and retry budget are modeled in actor_termination.qnt.
 - node: actor-tests/src/test/scala/org/apache/pekko/actor/ActorLifeCycleSpec.scala
   case: have a non null context after termination
@@ -2093,13 +2093,13 @@ source_cases:
   case: log dead letters
   other_domain:
     domain: event_stream
-    spec: crates/actor/bundle/specs/dead_letter_listener.qnt
+    spec: crates/actor/bundle/specs/interface/dead_letter_listener_contract.qnt
     reason: Dead-letter logging is owned by the event_stream domain (dead_letter_listener.qnt).
 - node: actor-tests/src/test/scala/org/apache/pekko/actor/ActorSystemSpec.scala
   case: log dead letters sent without sender reference
   other_domain:
     domain: event_stream
-    spec: crates/actor/bundle/specs/dead_letter_listener.qnt
+    spec: crates/actor/bundle/specs/interface/dead_letter_listener_contract.qnt
     reason: Dead-letter logging without sender reference is owned by the event_stream domain (dead_letter_listener.qnt).
 - node: actor-tests/src/test/scala/org/apache/pekko/actor/ActorSystemSpec.scala
   case: run termination callbacks in order

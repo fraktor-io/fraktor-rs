@@ -3,9 +3,9 @@ domain: basic_sources_sinks
 domain_code: SBS
 quint:
   specs:
-  - spec: crates/stream/kernel/specs/basic_sources_sinks.qnt
+  - spec: crates/stream/kernel/specs/interface/basic_sources_sinks_contract.qnt
     model_internal: [init, step, idle]
-  - spec: crates/stream/testkit/specs/graph_seq_sink.qnt
+  - spec: crates/stream/testkit/specs/interface/graph_seq_sink_contract.qnt
     model_internal: [init, step]
 pekko:
   ref: v2.0.0
@@ -28,24 +28,24 @@ ledger:
 scenarios:
   SCN-SBS-001:
     quint_runs:
-    - basic_sources_sinks::singleAndIteratorSourceTest
-    - basic_sources_sinks::iteratorExhaustionTest
-    - basic_sources_sinks::unknownIteratorBoundTest
-    - basic_sources_sinks::positiveIteratorBoundTest
-    - basic_sources_sinks::failedSourceEmitsErrorImmediatelyTest
+    - basic_sources_sinks_contract::singleAndIteratorSourceTest
+    - basic_sources_sinks_contract::iteratorExhaustionTest
+    - basic_sources_sinks_contract::unknownIteratorBoundTest
+    - basic_sources_sinks_contract::positiveIteratorBoundTest
+    - basic_sources_sinks_contract::failedSourceEmitsErrorImmediatelyTest
     quint_invariants:
-    - basic_sources_sinks::singleEmitsAtMostOne
-    - basic_sources_sinks::iteratorBoundedBySource
-    - basic_sources_sinks::iteratorCompletesOnLastPush
-    - basic_sources_sinks::unknownBoundAwaitsDemand
-    - basic_sources_sinks::positiveBoundAwaitsDemand
-    - basic_sources_sinks::failedSourceNeverEmits
+    - basic_sources_sinks_contract::singleEmitsAtMostOne
+    - basic_sources_sinks_contract::iteratorBoundedBySource
+    - basic_sources_sinks_contract::iteratorCompletesOnLastPush
+    - basic_sources_sinks_contract::unknownBoundAwaitsDemand
+    - basic_sources_sinks_contract::positiveBoundAwaitsDemand
+    - basic_sources_sinks_contract::failedSourceNeverEmits
     quint_actions:
-    - basic_sources_sinks::singleSourcePull
-    - basic_sources_sinks::iteratorPull
-    - basic_sources_sinks::unknownIteratorPull
-    - basic_sources_sinks::observeIteratorEnd
-    - basic_sources_sinks::failedSourcePreStart
+    - basic_sources_sinks_contract::singleSourcePull
+    - basic_sources_sinks_contract::iteratorPull
+    - basic_sources_sinks_contract::unknownIteratorPull
+    - basic_sources_sinks_contract::observeIteratorEnd
+    - basic_sources_sinks_contract::failedSourcePreStart
     mbt_replays: [mbt-replays/stream-basic-sources-sinks.json]
     rust_tests:
     - crates/stream/kernel/tests/basic_sources_sinks_mbt_test.rs::basic_sources_replay
@@ -54,15 +54,15 @@ scenarios:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/IteratorSource.scala:30-95
   SCN-SBS-002:
     quint_runs:
-    - basic_sources_sinks::maybeSourceCancelAndResolveTest
-    - basic_sources_sinks::maybeSourceSomeTest
-    - basic_sources_sinks::maybeSourceAbruptStopTest
+    - basic_sources_sinks_contract::maybeSourceCancelAndResolveTest
+    - basic_sources_sinks_contract::maybeSourceSomeTest
+    - basic_sources_sinks_contract::maybeSourceAbruptStopTest
     quint_invariants:
-    - basic_sources_sinks::maybeTerminalResolvesPromise
+    - basic_sources_sinks_contract::maybeTerminalResolvesPromise
     quint_actions:
-    - basic_sources_sinks::maybeResolveSome
-    - basic_sources_sinks::maybeDownstreamCancel
-    - basic_sources_sinks::maybeAbruptStop
+    - basic_sources_sinks_contract::maybeResolveSome
+    - basic_sources_sinks_contract::maybeDownstreamCancel
+    - basic_sources_sinks_contract::maybeAbruptStop
     mbt_replays: [mbt-replays/stream-basic-sources-sinks.json]
     rust_tests:
     - crates/stream/kernel/tests/basic_sources_sinks_mbt_test.rs::basic_sources_replay
@@ -70,20 +70,20 @@ scenarios:
     - stream/src/main/scala/org/apache/pekko/stream/impl/MaybeSource.scala:30-95
   SCN-SBS-003:
     quint_runs:
-    - basic_sources_sinks::headAndTakeLastSinkTest
-    - basic_sources_sinks::headEmptyFailsTest
-    - basic_sources_sinks::takeLastAndNeverSinkTest
-    - basic_sources_sinks::neverSinkCompletesWithoutPullTest
+    - basic_sources_sinks_contract::headAndTakeLastSinkTest
+    - basic_sources_sinks_contract::headEmptyFailsTest
+    - basic_sources_sinks_contract::takeLastAndNeverSinkTest
+    - basic_sources_sinks_contract::neverSinkCompletesWithoutPullTest
     quint_invariants:
-    - basic_sources_sinks::headCancelsAfterFirst
-    - basic_sources_sinks::headEmptyFailsHeadOptionSucceeds
-    - basic_sources_sinks::takeLastNeverExceedsCap
-    - basic_sources_sinks::neverSinkNeverPulls
+    - basic_sources_sinks_contract::headCancelsAfterFirst
+    - basic_sources_sinks_contract::headEmptyFailsHeadOptionSucceeds
+    - basic_sources_sinks_contract::takeLastNeverExceedsCap
+    - basic_sources_sinks_contract::neverSinkNeverPulls
     quint_actions:
-    - basic_sources_sinks::headReceiveFirst
-    - basic_sources_sinks::headUpstreamCompleteEmpty
-    - basic_sources_sinks::takeLastReceive
-    - basic_sources_sinks::neverSinkUpstreamComplete
+    - basic_sources_sinks_contract::headReceiveFirst
+    - basic_sources_sinks_contract::headUpstreamCompleteEmpty
+    - basic_sources_sinks_contract::takeLastReceive
+    - basic_sources_sinks_contract::neverSinkUpstreamComplete
     mbt_replays: [mbt-replays/stream-basic-sources-sinks.json]
     rust_tests:
     - crates/stream/kernel/tests/basic_sources_sinks_mbt_test.rs::basic_sources_replay
@@ -92,17 +92,17 @@ scenarios:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphStages.scala:494-510
   SCN-SBS-004:
     quint_runs:
-    - graph_seq_sink::interleavedTest
-    - graph_seq_sink::emptyTest
+    - graph_seq_sink_contract::interleavedTest
+    - graph_seq_sink_contract::emptyTest
     quint_invariants:
-    - graph_seq_sink::demandTracksPrefix
-    - graph_seq_sink::independentOutcomes
+    - graph_seq_sink_contract::demandTracksPrefix
+    - graph_seq_sink_contract::independentOutcomes
     quint_actions:
-    - graph_seq_sink::pushOriginal
-    - graph_seq_sink::pushClone
-    - graph_seq_sink::finishOriginal
-    - graph_seq_sink::failClone
-    - graph_seq_sink::drain
+    - graph_seq_sink_contract::pushOriginal
+    - graph_seq_sink_contract::pushClone
+    - graph_seq_sink_contract::finishOriginal
+    - graph_seq_sink_contract::failClone
+    - graph_seq_sink_contract::drain
     mbt_replays:
     - mbt-replays/stream-graph-seq-sink.json
     - mbt-replays/stream-graph-seq-sink-negative.json
@@ -112,50 +112,50 @@ scenarios:
     pekko_sources:
     - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SeqSinkSpec.scala:29-42
 negative_control_runs:
-  graph_seq_sink::bugLostFailureTest:
+  graph_seq_sink_contract::bugLostFailureTest:
     ears_ids: [EARS-SBS-007]
-    breaks: [graph_seq_sink::independentOutcomes]
+    breaks: [graph_seq_sink_contract::independentOutcomes]
     mbt_replays: [mbt-replays/stream-graph-seq-sink-negative.json]
-  basic_sources_sinks::bugSingleEmitsTwiceTest:
+  basic_sources_sinks_contract::bugSingleEmitsTwiceTest:
     ears_ids:
     - EARS-SBS-001
     breaks:
-    - basic_sources_sinks::singleEmitsAtMostOne
+    - basic_sources_sinks_contract::singleEmitsAtMostOne
     mbt_excluded_reason: 壊れたモード。Stage 4A では quint test と Apalache ミュータントが不変条件破綻を検証し、Stage
       4B〜4F（#1889）で Rust 負の対照へ接続する
-  basic_sources_sinks::bugMaybeCancelLeavesPromisePendingTest:
+  basic_sources_sinks_contract::bugMaybeCancelLeavesPromisePendingTest:
     ears_ids:
     - EARS-SBS-002
     breaks:
-    - basic_sources_sinks::maybeTerminalResolvesPromise
+    - basic_sources_sinks_contract::maybeTerminalResolvesPromise
     mbt_excluded_reason: 壊れたモード。Stage 4A では quint test と Apalache ミュータントが不変条件破綻を検証し、Stage
       4B〜4F（#1889）で Rust 負の対照へ接続する
-  basic_sources_sinks::bugIteratorOverEmitsTest:
+  basic_sources_sinks_contract::bugIteratorOverEmitsTest:
     ears_ids:
     - EARS-SBS-003
     breaks:
-    - basic_sources_sinks::iteratorBoundedBySource
+    - basic_sources_sinks_contract::iteratorBoundedBySource
     mbt_excluded_reason: 壊れたモード。Stage 4A では quint test と Apalache ミュータントが不変条件破綻を検証し、Stage
       4B〜4F（#1889）で Rust 負の対照へ接続する
-  basic_sources_sinks::bugHeadCompletesOnEmptyTest:
+  basic_sources_sinks_contract::bugHeadCompletesOnEmptyTest:
     ears_ids:
     - EARS-SBS-004
     breaks:
-    - basic_sources_sinks::headEmptyFailsHeadOptionSucceeds
+    - basic_sources_sinks_contract::headEmptyFailsHeadOptionSucceeds
     mbt_excluded_reason: 壊れたモード。Stage 4A では quint test と Apalache ミュータントが不変条件破綻を検証し、Stage
       4B〜4F（#1889）で Rust 負の対照へ接続する
-  basic_sources_sinks::bugTakeLastExceedsCapTest:
+  basic_sources_sinks_contract::bugTakeLastExceedsCapTest:
     ears_ids:
     - EARS-SBS-005
     breaks:
-    - basic_sources_sinks::takeLastNeverExceedsCap
+    - basic_sources_sinks_contract::takeLastNeverExceedsCap
     mbt_excluded_reason: 壊れたモード。Stage 4A では quint test と Apalache ミュータントが不変条件破綻を検証し、Stage
       4B〜4F（#1889）で Rust 負の対照へ接続する
-  basic_sources_sinks::bugNeverSinkPullsUpstreamTest:
+  basic_sources_sinks_contract::bugNeverSinkPullsUpstreamTest:
     ears_ids:
     - EARS-SBS-006
     breaks:
-    - basic_sources_sinks::neverSinkNeverPulls
+    - basic_sources_sinks_contract::neverSinkNeverPulls
     mbt_excluded_reason: 壊れたモード。Stage 4A では quint test と Apalache ミュータントが不変条件破綻を検証し、Stage
       4B〜4F（#1889）で Rust 負の対照へ接続する
 source_cases:

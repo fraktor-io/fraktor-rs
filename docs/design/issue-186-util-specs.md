@@ -100,7 +100,7 @@
 | `crates/actor/bundle/tests/switch_spec.rs` | 原典6件 |
 | `crates/actor/bundle/tests/switch_model_test.rs` | PBT／モデル照合（§3、原典外） |
 | `crates/actor/bundle/tests/switch_extra_test.rs` | 原典の外（S5、panic のときの戻し） |
-| `crates/actor/bundle/specs/switch.qnt` | Quint（§4） |
+| `crates/actor/kernel/specs/impl/switch_impl.qnt` | Quint（§4） |
 | `ledger/nodes.yaml` | 対象3ノードを green に（第2段） |
 | `docs/goals/issue-186-util-specs.md` | ゴール文書（第2段で作る） |
 
@@ -268,7 +268,7 @@ S5 の確かめ方（原典の外のテスト、`switch_extra_test.rs`）：チ�
 
 書く。理由は、Switch がロックと CAS と失敗のときの戻しという状態遷移を持ち、S1 から S5 までは実行列の性質だからである。PrettyDuration は入力から出力への純粋な変換であり、Glob は状態を持たない照合であるため、この2つには Quint を書かない。
 
-置き場所は `crates/actor/bundle/specs/switch.qnt` の **1ファイル** とする。CI の検査（`scripts/quint-check-specs.sh`、quint 0.32.0 固定）は `crates/*/specs/*.qnt` の直下のファイルだけを対象にし、ファイルごとに次を求めるため、モデルと `run` を同じファイルに置く（レビューの L4）。
+置き場所は `crates/actor/kernel/specs/impl/switch_impl.qnt` の **1ファイル** とする。CI の検査（`scripts/quint-check-specs.sh`、quint 0.32.0 固定）は `crates/*/specs/*.qnt` の直下のファイルだけを対象にし、ファイルごとに次を求めるため、モデルと `run` を同じファイルに置く（レビューの L4）。
 
 - 主のモジュールは `switch`（またはファイル内の唯一のモジュール）である
 - 名前がちょうど `invariant` の不変条件を定義する（検査は `--invariant=invariant` で呼ぶ）

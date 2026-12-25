@@ -34,7 +34,7 @@ mod tests;
 /// number of times, and then the waiter sleeps on a `Condvar` until the holder
 /// lets the lock go. Only the standard library is used, so that no dependency
 /// is added. The protocol is specified in
-/// `specs/std_raw_lock.qnt`.
+/// `specs/impl/std_raw_lock_impl.qnt`.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct StdLockFactory;
 

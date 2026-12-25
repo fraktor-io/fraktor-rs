@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! #1513: replays the runs of `crates/actor/bundle/specs/dispatcher_creation.qnt`
+//! #1513: replays the runs of `crates/actor/kernel/specs/impl/dispatcher_creation_impl.qnt`
 //! on a host that cannot block a caller (`initRacingHost`), through a
 //! system's execution context on a boundary whose factory makes the
 //! executor. Without `std` this crate's host names no execution context and

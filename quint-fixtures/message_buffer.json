@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/bundle/specs/message_buffer.qnt",
+  "spec": "crates/actor/bundle/specs/interface/message_buffer_contract.qnt",
   "out": "crates/actor/kernel/tests/message_buffer_traces.json",
   "fields": ["buffer", "buffers"],
   "projection": {"bigint": "integer"},

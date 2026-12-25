@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Real-path MBT replay of `crates/actor/bundle/specs/priority_mailbox.qnt`
+//! Real-path MBT replay of `crates/actor/bundle/specs/interface/priority_mailbox_contract.qnt`
 //! (#119) against `PriorityQueue`, `BoundedPriorityQueue`, and
 //! `BoundedBlockingQueue<_, PriorityBackingQueue<_>>`, plus mutant negative
 //! controls.

@@ -1,4 +1,4 @@
-"""The fixture of crates/actor/bundle/specs/dispatcher_lifecycle.qnt (#1513)."""
+"""The fixture of crates/actor/kernel/specs/impl/dispatcher_lifecycle_impl.qnt (#1513)."""
 
 from __future__ import annotations
 

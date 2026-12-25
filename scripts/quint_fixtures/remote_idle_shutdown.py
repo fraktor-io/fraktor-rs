@@ -1,12 +1,12 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Fixture for `crates/remote/kernel/specs/remote_idle_shutdown.qnt` (#443)."""
+"""Fixture for `crates/remote/kernel/specs/interface/remote_idle_shutdown_contract.qnt` (#443)."""
 
 from __future__ import annotations
 
 from quint_fixtures import Fixture, Mutant
 
 FIXTURE = Fixture(
-    spec="crates/remote/kernel/specs/remote_idle_shutdown.qnt",
+    spec="crates/remote/kernel/specs/interface/remote_idle_shutdown_contract.qnt",
     out="crates/remote/kernel/tests/remote_idle_shutdown_traces.json",
     runs=(
         "idleStopAndResumeTest",

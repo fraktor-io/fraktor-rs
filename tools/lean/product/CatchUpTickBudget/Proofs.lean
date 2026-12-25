@@ -3,7 +3,7 @@ import CatchUpTickBudget.Funs
 /-! Proofs of `CatchUpTickBudget::{new, turn}`
 (`crates/actor/kernel-domain/src/actor/`, #1710), extracted by Aeneas into
 `CatchUpTickBudget.Funs`, against the Spec translated from
-`crates/actor/bundle/specs/scheduler_catch_up.qnt`:
+`crates/actor/kernel/specs/impl/scheduler_catch_up_impl.qnt`:
 
 | `scheduler_catch_up.qnt` | theorem |
 |---|---|

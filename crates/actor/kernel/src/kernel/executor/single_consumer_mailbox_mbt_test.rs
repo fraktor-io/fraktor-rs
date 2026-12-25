@@ -40,7 +40,7 @@ use serde::Deserialize;
 use spin::Mutex;
 use std::io;
 
-const SPEC: &str = "../../crates/actor/bundle/specs/single_consumer_mailbox.qnt";
+const SPEC: &str = "../../crates/actor/kernel/specs/boundary/single_consumer_mailbox_boundary.qnt";
 const SEED: &str = "0x60";
 
 #[derive(Default, Debug, Deserialize, PartialEq, Eq, Clone)]

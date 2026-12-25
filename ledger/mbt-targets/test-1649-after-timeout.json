@@ -2,7 +2,7 @@
   "issue": 1649,
   "tracking_issue": 1649,
   "behavior": "after は待ちが終わるまで値を始めず（時間 0 なら待たずに始め）、値の成功・失敗をそのまま1回返す。timeout は値をすぐ始め、始めから完了した値には待ちを始めず、値と期限の先に完了した方で1回確定し（同じ poll で両方が完了していたら値を返し）、値が先なら待ちを、期限が先なら値を取り消す。呼び手が途中で捨てると値も待ちも残らず、値が自分の poll の中で自分を起こしても待ちを2回始めない（Pekko v2.0.0 FutureTimeoutSupport.scala:48-62・97-122・PatternSpec.scala:60-95）",
-  "spec": "crates/actor/bundle/specs/after_timeout.qnt",
+  "spec": "crates/actor/bundle/specs/interface/after_timeout_contract.qnt",
   "module": "after_timeout",
   "run": "timeoutValueFirstTest",
   "replay": "after-timeout",

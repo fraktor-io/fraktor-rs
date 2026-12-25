@@ -37,7 +37,7 @@ use crate::kernel::{
 };
 
 use std::io;
-const SPEC: &str = "../../crates/actor/bundle/specs/event_bus_cleanup.qnt";
+const SPEC: &str = "../../crates/actor/kernel/specs/impl/event_bus_cleanup_impl.qnt";
 const SEED: &str = "0x889";
 const DROPPED_ACTOR_BUS: &str = "droppedActorBusTest";
 const FORWARDER_RELEASES_STREAM: &str = "forwarderReleasesStreamTest";

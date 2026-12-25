@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/testkit/specs/file_descriptor.qnt",
+  "spec": "crates/actor/testkit/specs/interface/file_descriptor_contract.qnt",
   "out": "crates/actor/testkit/tests/file_descriptor_traces.json",
   "fields": ["names", "unix", "unsupported"],
   "projection": {"bigint": "integer"},

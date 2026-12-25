@@ -1,0 +1,9 @@
+{
+  "spec": "crates/stream/adaptor-std/specs/interface/std_blocking_byte_sink_contract.qnt",
+  "main": "std_blocking_byte_sink",
+  "invariant": "invariant",
+  "max_steps": 6,
+  "timeout_sec": 60,
+  "full_max_steps": 6,
+  "full_timeout_sec": 600
+}

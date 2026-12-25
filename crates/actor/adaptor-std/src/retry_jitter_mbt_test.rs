@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Model-based tests that replay `specs/std_retry_jitter_seed.qnt` against the
+//! Model-based tests that replay `specs/impl/std_retry_jitter_seed_impl.qnt` against the
 //! real mark, with negative controls (#2535).
 //!
 //! Each caller of the model is a thread. The function that it hands over stops
@@ -35,7 +35,7 @@ use serde::{Deserialize, Deserializer};
 
 use crate::retry_jitter::seed_unless_seeded;
 
-const SPEC: &str = "specs/std_retry_jitter_seed.qnt";
+const SPEC: &str = "specs/impl/std_retry_jitter_seed_impl.qnt";
 const MAIN: &str = "std_retry_jitter_seed_replay";
 const SEED: &str = "0x2535";
 const SAMPLES: usize = 100;

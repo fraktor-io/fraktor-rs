@@ -44,7 +44,7 @@ use crate::kernel::tests::{
   TraceMutant,
 };
 
-const SPEC: &str = "../../crates/actor/bundle/specs/function_ref_watch.qnt";
+const SPEC: &str = "../../crates/actor/kernel/specs/impl/function_ref_watch_impl.qnt";
 const SEED: &str = "0x2520";
 const SAMPLES: usize = 400;
 const STEPS: usize = 12;

@@ -1,0 +1,9 @@
+{
+  "spec": "crates/actor/bundle/specs/interface/circuit_breaker_drop_reentrancy_contract.qnt",
+  "main": "circuit_breaker_drop_reentrancy",
+  "invariant": "invariant",
+  "max_steps": 5,
+  "timeout_sec": 60,
+  "full_max_steps": 6,
+  "full_timeout_sec": 90
+}

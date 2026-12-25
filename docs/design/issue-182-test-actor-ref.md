@@ -2,7 +2,7 @@
 
 状態：**未承認（設計の独立レビュー第1回の指摘と、第2回の敵対的読みの指摘を反映した改訂版。伺うことは §8 に3件ある）**。
 
-[Issue #182](https://github.com/fraktor-io/fraktor-rs/issues/182) の第1段（設計だけ）の記録である。実装は、この設計が通ってから行う。この文書は実装を含まない。第2段では、テストを Claude Opus の担当が先に red で書き、実装の担当はそのテストを書き換えずに通す実装だけを書く。設計に付く Quint の仕様（`crates/actor/bundle/specs/test_actor_ref.qnt`）は、この段で置く（§6）。
+[Issue #182](https://github.com/fraktor-io/fraktor-rs/issues/182) の第1段（設計だけ）の記録である。実装は、この設計が通ってから行う。この文書は実装を含まない。第2段では、テストを Claude Opus の担当が先に red で書き、実装の担当はそのテストを書き換えずに通す実装だけを書く。設計に付く Quint の仕様（`crates/actor/bundle/specs/interface/test_actor_ref_contract.qnt`）は、この段で置く（§6）。
 
 対象は Pekko v2.0.0 の `testkit/src/test/scala/org/apache/pekko/testkit/TestActorRefSpec.scala` である。原典の本体は `testkit/src/main/scala/org/apache/pekko/testkit/TestActorRef.scala`（`LocalActorRef` を継承し、Props に dispatcher の指定が無ければ `CallingThreadDispatcher` へ差し替え、`underlyingActor` と `receive` の直接呼び出しと `watch`／`unwatch` を足したもの。API 文書 `TestActorRef.scala:27-31` は「`receiveTimeout` を `None` にする」と書くが、v2.0.0 の本体にはその処理が無い。移植も触らない（§1 の注4、I3））と、`testkit/src/main/scala/org/apache/pekko/testkit/CallingThreadDispatcher.scala`、testkit の `reference.conf`（`pekko.test.calling-thread-dispatcher` の定義）である。
 
@@ -25,7 +25,7 @@
 7. **dispatcher の取り違え**：`DispatchSettings` ではなく `Dispatchers`／`DispatcherConfig` を使う。`FraktorSpec` が作るシステムは、原典の testkit の `reference.conf` と同じく `pekko.test.calling-thread-dispatcher`（種類 `CallingThread`）を既定で知る。ケース11のために `FraktorSpec::with_dispatchers` を足す（§3.3）。
 8. **EventFilter**：初版の提案2（例外の型での絞り込みを外す）は取り下げた。既存の `EventFilter::typed` で写せる。原典の `occurrences` の既定（`Int.MaxValue`＝数を見ずに黙らせるだけ）を写す `EventFilter::intercept_any` を足す（ケース4）。
 9. **公開 API の整理**：生成の口は、factory を受ける4つと `Props` を受ける4つに分けた（同じ形の口の重複をやめた）。`watch`／`unwatch` は、包んだアクター自身を監視者にし、`subject` を返す。`Display` は原典の `toString` と同じ `TestActor[<path>]`。番兵の番号を公開 API に出すのはやめた。
-10. **Quint の仕様を置いた**：`crates/actor/bundle/specs/test_actor_ref.qnt`。プローブが配送中の停止、再起動の失敗による停止、直接の受信での自分の停止、を遷移に入れた（§6）。
+10. **Quint の仕様を置いた**：`crates/actor/bundle/specs/interface/test_actor_ref_contract.qnt`。プローブが配送中の停止、再起動の失敗による停止、直接の受信での自分の停止、を遷移に入れた（§6）。
 11. **`TestFsmRef` は変えない**：初版の「生成の補助を `TestFsmRef` と共有する」はやめた。`TestFsmRef` にも同じ監督戦略と dispatcher のずれがあることを見つけたので、別件として報告する（§9）。
 
 ### 0.2 初版（2026-11-27、`e74d123`）
@@ -597,9 +597,9 @@ I7 の3列（(a) 止まった後に読み始めた、(b) 送った直後に止�
 
 ### Quint は書いた
 
-判断：書く。`TestActorRef` の中核は状態遷移である。個体は「開始前→稼働→（再起動で世代が変わる）→停止」と移り、プローブの処理済み番号、読み取りの結果、停止の印は、その遷移と送信と読み取りが交差する列の全体で成り立つ必要がある。既存の仕様（`crates/actor/bundle/specs/test_fsm_ref.qnt` は FSM のタイマと状態、`crates/actor/testkit/specs/watch_handle.qnt` は watch のハンドル）は、汎用のアクターの個体とプローブを捉えていない。
+判断：書く。`TestActorRef` の中核は状態遷移である。個体は「開始前→稼働→（再起動で世代が変わる）→停止」と移り、プローブの処理済み番号、読み取りの結果、停止の印は、その遷移と送信と読み取りが交差する列の全体で成り立つ必要がある。既存の仕様（`crates/actor/bundle/specs/interface/test_fsm_ref_contract.qnt` は FSM のタイマと状態、`crates/actor/testkit/specs/interface/watch_handle_contract.qnt` は watch のハンドル）は、汎用のアクターの個体とプローブを捉えていない。
 
-置き場所は、状態の実体（`ActorHandle`、`ActorCell`）がある fraktor-actor の `crates/actor/bundle/specs/test_actor_ref.qnt` にした（`test_fsm_ref.qnt` と並べる）。CI の決まり（`docs/design/quint-in-ci.md`）に合わせ、不変条件は `val invariant` にまとめ、`run` の名前は `Test` で終え、負の対照は `run bug…Test` で `.expect(not(...))` を期待する。
+置き場所は、状態の実体（`ActorHandle`、`ActorCell`）がある fraktor-actor の `crates/actor/bundle/specs/interface/test_actor_ref_contract.qnt` にした（`test_fsm_ref.qnt` と並べる）。CI の決まり（`docs/design/quint-in-ci.md`）に合わせ、不変条件は `val invariant` にまとめ、`run` の名前は `Test` で終え、負の対照は `run bug…Test` で `.expect(not(...))` を期待する。
 
 **流し方（Quint と `jq` が要る）**：リポジトリの根で次を流す。`package.json` は `@informalsystems/quint` を `0.32.0` に固定しており、`scripts/quint-check-specs.sh` は `./node_modules/.bin/quint` を使う。`quint` と `jq` が入った環境（CI の `quint` ジョブと同じ）では `npm ci` の後に流せばそのまま通る。`node_modules` が無い環境では、先に `npm ci` を流す（`npm ci --ignore-scripts` でも足りる）。`jq` が無いと `main_module` が空になるので、`jq` も要る。
 
@@ -607,9 +607,9 @@ I7 の3列（(a) 止まった後に読み始めた、(b) 送った直後に止�
 npm ci                    # ./node_modules/.bin/quint (0.32.0) と jq が要る
 bash scripts/quint-check-specs.sh
 # 1本だけ流すなら
-./node_modules/.bin/quint typecheck crates/actor/bundle/specs/test_actor_ref.qnt
-./node_modules/.bin/quint test crates/actor/bundle/specs/test_actor_ref.qnt
-./node_modules/.bin/quint run --invariant=invariant --max-steps=20 --max-samples=10000 --verbosity=2 crates/actor/bundle/specs/test_actor_ref.qnt
+./node_modules/.bin/quint typecheck crates/actor/bundle/specs/interface/test_actor_ref_contract.qnt
+./node_modules/.bin/quint test crates/actor/bundle/specs/interface/test_actor_ref_contract.qnt
+./node_modules/.bin/quint run --invariant=invariant --max-steps=20 --max-samples=10000 --verbosity=2 crates/actor/bundle/specs/interface/test_actor_ref_contract.qnt
 ```
 
 2026-11-27 にこの手順で流し、`quint test` が13件の `run` を全部通し（`13 passing`）、`quint run --invariant=invariant --max-steps=20 --max-samples=10000` が `Trace length statistics: max=21` で通り、スクリプト全体（`crates/*/specs/*.qnt` の15本）が exit 0 になった。前の版の「13件が通る」は、`node_modules` が無い環境で流せていなかった（Quint 不在で exit 2）ので、上の手順を書いた。

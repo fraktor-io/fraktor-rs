@@ -29,7 +29,7 @@ use crate::event_filter::{EventFilter, EventSinkRegistry};
 use crate::tests::{assert_rejected_as_named, pick, run_mbt, Mutant};
 
 use std::io;
-const SPEC: &str = "specs/dead_letter_warning_subscription.qnt";
+const SPEC: &str = "specs/interface/dead_letter_warning_subscription_contract.qnt";
 const SEED: &str = "0x865";
 const SAMPLES: usize = 48;
 const STEPS: usize = 9;

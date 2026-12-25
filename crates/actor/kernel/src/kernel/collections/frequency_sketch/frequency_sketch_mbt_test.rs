@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Model-based tests that replay `crates/actor/bundle/specs/frequency_sketch_test.qnt`
+//! Model-based tests that replay `crates/actor/kernel/specs/impl/frequency_sketch_test_impl.qnt`
 //! (`main = "narrow"` and `main = "wide"`) traces against
 //! [`CounterMatrix`](super::super::counter_matrix::CounterMatrix) via `quint-connect`.
 
@@ -234,7 +234,7 @@ fn frequency_sketch_narrow_mbt() {
   assert_frequency_sketch_returns_smallest_counter();
   run_mbt(
     "frequency_sketch_narrow_mbt",
-    "../../crates/actor/bundle/specs/frequency_sketch_test.qnt",
+    "../../crates/actor/kernel/specs/impl/frequency_sketch_test_impl.qnt",
     Some("narrow"),
     "0x2a01",
     40,
@@ -248,7 +248,7 @@ fn frequency_sketch_narrow_mbt() {
 fn frequency_sketch_wide_mbt() {
   run_mbt(
     "frequency_sketch_wide_mbt",
-    "../../crates/actor/bundle/specs/frequency_sketch_test.qnt",
+    "../../crates/actor/kernel/specs/impl/frequency_sketch_test_impl.qnt",
     Some("wide"),
     "0x2a02",
     40,
@@ -266,7 +266,7 @@ fn narrow_params(bug: &str) -> String {
   format!("Depth = 2, Width = 4, Slots = 32, MaxCount = 3, ResetSize = 10, Bug = \"{bug}\"")
 }
 
-// The model `crates/actor/bundle/specs/frequency_sketch.qnt` on its own (#739, item
+// The model `crates/actor/kernel/specs/impl/frequency_sketch_impl.qnt` on its own (#739, item
 // 31), with the `narrow` parameters, from a seed of its own.
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
@@ -305,7 +305,7 @@ fn rust_rejects_the_broken_counter_models() {
     rejected_as_named(bug, NarrowDriver::default(), None, differs, |observed| {
       replay_mbt(
         "frequency_sketch_broken_model",
-        "../../crates/actor/bundle/specs/frequency_sketch_test.qnt",
+        "../../crates/actor/kernel/specs/impl/frequency_sketch_test_impl.qnt",
         Some(module),
         "0x2a01",
         40,

@@ -1,7 +1,7 @@
 {
   "issue": 1282,
   "behavior": "実行ホストが呼び手の文脈を名付ける（context_id が Some の）host では、Switch の action・fold の枝・locked の中から同じ Switch のロックを取る操作を呼んでも、原典の再入できるモニタと同じく戻り、別の文脈は外側の操作が戻るまで待つ。context_id が None の host（no_std の NoopExecutionHost など）では入り直しは戻らず、locked が渡す LockedSwitch の窓を使う",
-  "spec": "crates/actor/bundle/specs/switch.qnt",
+  "spec": "crates/actor/kernel/specs/impl/switch_impl.qnt",
   "module": "switch",
   "run": "actionSwitchesTheSameSwitchOffTest",
   "replay": "switch",

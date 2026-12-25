@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
-//! Byte format of frames, which `specs/edge_frame_stream.qnt` leaves out.
+//! Byte format of frames, which `specs/interface/edge_frame_stream_contract.qnt` leaves out.
 
 use fraktor_edge_domain::EdgeProfile;
 use fraktor_edge_kernel::wire::{EdgeFrameDecoder, EdgeWireCodec};

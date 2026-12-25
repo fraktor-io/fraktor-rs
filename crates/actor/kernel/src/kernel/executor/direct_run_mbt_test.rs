@@ -102,7 +102,7 @@ use std::sync::Mutex;
 use std::thread::{self, JoinHandle};
 use std::thread_local;
 
-const SPEC: &str = "../../crates/actor/bundle/specs/dispatcher_direct_run.qnt";
+const SPEC: &str = "../../crates/actor/kernel/specs/impl/dispatcher_direct_run_impl.qnt";
 const MAIN: &str = "dispatcher_direct_run_replay";
 const SEED: &str = "0x105";
 const CONTEXTS: [i64; 5] = [1, 2, 3, 11, 12];

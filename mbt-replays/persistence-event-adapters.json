@@ -1,5 +1,5 @@
 {
-  "spec": "crates/persistence/kernel/specs/event_adapters.qnt",
+  "spec": "crates/persistence/kernel/specs/impl/event_adapters_impl.qnt",
   "source": "crates/persistence/kernel/tests/quint_replays/event_adapters_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-persistence-kernel",

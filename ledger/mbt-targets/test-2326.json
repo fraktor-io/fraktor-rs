@@ -2,7 +2,7 @@
   "issue": 2326,
   "tracking_issue": 2326,
   "behavior": "子の名前は生成の前に予約され、同じ名前の生成は拒否される。停止を頼んだ子の名前は親がその終了を処理するまで予約されたまま残り、child(name)・children()・パスからの解決はその子を返し続ける。終了の処理の後は同じ名前で新しい子を作れる。children() は名前の順に並ぶ。",
-  "spec": "crates/actor/bundle/specs/child_name_reservation.qnt",
+  "spec": "crates/actor/bundle/specs/interface/child_name_reservation_contract.qnt",
   "module": "child_name_reservation",
   "run": "reservedNameTest",
   "replay": "child-name-reservation",

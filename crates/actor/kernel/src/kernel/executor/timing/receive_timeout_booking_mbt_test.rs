@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Replays `crates/actor/bundle/specs/receive_timeout_booking.qnt` on a real
+//! Replays `crates/actor/kernel/specs/impl/receive_timeout_booking_impl.qnt` on a real
 //! system whose actors run on threads and which nobody drives (#36).
 //!
 //! The two actors run on dispatchers of their own. Their executors hold every
@@ -66,7 +66,7 @@ use crate::kernel::tests::{
   assert_rejects_run_mutants, dilated, named_mbt_config, pick_i64, run_mbt_with_step, ChannelBoundary, RunMutant,
 };
 
-const SPEC: &str = "../../crates/actor/bundle/specs/receive_timeout_booking.qnt";
+const SPEC: &str = "../../crates/actor/kernel/specs/impl/receive_timeout_booking_impl.qnt";
 const SEED: &str = "0x24";
 /// The scheduler ticks every 10 ms, and the model counts half ticks.
 pub(super) const HALF_TICK: u64 = 5;

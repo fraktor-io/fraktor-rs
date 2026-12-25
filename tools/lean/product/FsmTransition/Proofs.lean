@@ -4,8 +4,8 @@ Proofs of the pure FSM termination and transition judgments in
 `FsmTransitionDecision::decide`, `FsmMachineState::new`,
 `FsmMachineState::terminate`, `FsmMachineState::make_transition`), against the
 specification translated from:
-- `crates/actor/bundle/specs/fsm_termination.qnt`
-- `crates/actor/bundle/specs/fsm_transition.qnt` (Classification P)
+- `crates/actor/bundle/specs/interface/fsm_termination_contract.qnt`
+- `crates/actor/bundle/specs/interface/fsm_transition_contract.qnt` (Classification P)
 
 | Quint source & item                                | theorem                                        |
 |----------------------------------------------------|------------------------------------------------|

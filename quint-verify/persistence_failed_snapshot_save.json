@@ -1,9 +1,0 @@
-{
-  "spec": "crates/persistence/adaptor-tokio/specs/persistence_failed_snapshot_save.qnt",
-  "main": "persistence_failed_snapshot_save",
-  "invariant": "invariant",
-  "max_steps": 5,
-  "timeout_sec": 45,
-  "full_max_steps": 6,
-  "full_timeout_sec": 90
-}

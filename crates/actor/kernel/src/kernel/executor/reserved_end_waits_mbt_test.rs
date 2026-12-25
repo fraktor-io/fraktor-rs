@@ -99,7 +99,7 @@ use std::sync::mpsc::{channel, Receiver, Sender};
 use std::thread::{self, JoinHandle};
 use std::thread_local;
 
-const SPEC: &str = "../../crates/actor/bundle/specs/reserved_end_waits.qnt";
+const SPEC: &str = "../../crates/actor/kernel/specs/impl/reserved_end_waits_impl.qnt";
 const SEED: &str = "0x2322";
 const SAMPLES: usize = 300;
 const STEPS: usize = 16;

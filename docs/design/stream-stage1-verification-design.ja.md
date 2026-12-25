@@ -19,10 +19,10 @@
 
 | 領域（`specs/requirements/<domain>/`） | コード | クリーンルーム `.qnt`（段 1A 配置：`crates/actor/bundle/specs/`、段 1B で `crates/stream/kernel/specs/` へ移設） | `quint-verify/*.json` | 主な原典 `file:line` |
 |---|---|---|---|---|
-| `port_protocol` | `SPP` | `port_protocol.qnt` | `quint-verify/port_protocol.json` | `GraphInterpreter.scala:46-58,646-728,884-935`、`GraphStage.scala:735-752,872-893`、`SourceSpec.scala:56-64` |
-| `stage_lifecycle` | `SSL` | `stage_lifecycle.qnt`（保留 `Emitting` なし前提、`GraphStage.scala:971-974,1241-1246` の延期は段 2 legacy-1886） | `quint-verify/stage_lifecycle.json` | `GraphStage.scala:904-975,1241-1246,1684-1690`、`GraphInterpreter.scala:60-61,752-781,825-868,900-916` |
-| `virtual_publisher` | `SVP` | `virtual_publisher.qnt` | `quint-verify/virtual_publisher.json` | `StreamLayout.scala:473-536`、`Sinks.scala:88-109`、`SourceSpec.scala:56-64,78-93` |
-| `boundary_demand` | `SBD` | `boundary_demand.qnt` | `quint-verify/boundary_demand.json` | `ActorGraphInterpreter.scala:153-325,426-607`、`ActorMaterializer.scala:259-265`、`StreamTestKitSpec.scala:31-209`、`TestPublisherSubscriberSpec.scala:30-85` |
+| `port_protocol` | `SPP` | `port_protocol.qnt` | `quint-verify/port_protocol_contract.json` | `GraphInterpreter.scala:46-58,646-728,884-935`、`GraphStage.scala:735-752,872-893`、`SourceSpec.scala:56-64` |
+| `stage_lifecycle` | `SSL` | `stage_lifecycle.qnt`（保留 `Emitting` なし前提、`GraphStage.scala:971-974,1241-1246` の延期は段 2 legacy-1886） | `quint-verify/stage_lifecycle_contract.json` | `GraphStage.scala:904-975,1241-1246,1684-1690`、`GraphInterpreter.scala:60-61,752-781,825-868,900-916` |
+| `virtual_publisher` | `SVP` | `virtual_publisher.qnt` | `quint-verify/virtual_publisher_contract.json` | `StreamLayout.scala:473-536`、`Sinks.scala:88-109`、`SourceSpec.scala:56-64,78-93` |
+| `boundary_demand` | `SBD` | `boundary_demand.qnt` | `quint-verify/boundary_demand_contract.json` | `ActorGraphInterpreter.scala:153-325,426-607`、`ActorMaterializer.scala:259-265`、`StreamTestKitSpec.scala:31-209`、`TestPublisherSubscriberSpec.scala:30-85` |
 
 ---
 

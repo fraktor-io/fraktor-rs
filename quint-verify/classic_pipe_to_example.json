@@ -1,9 +1,0 @@
-{
-  "spec": "crates/actor/bundle/specs/classic_pipe_to_example.qnt",
-  "main": "classic_pipe_to_example",
-  "invariant": "invariant",
-  "max_steps": 11,
-  "timeout_sec": 45,
-  "full_max_steps": 13,
-  "full_timeout_sec": 90
-}

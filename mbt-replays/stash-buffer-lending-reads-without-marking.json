@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/typed/specs/stash_buffer_lending.qnt",
+  "spec": "crates/actor/typed/specs/interface/stash_buffer_lending_contract.qnt",
   "source": "crates/actor/testkit-typed/tests/stash_buffer_lending_mbt_test.rs",
   "package": "fraktor-testkit-typed",
   "target": "stash_buffer_lending_mbt_test",

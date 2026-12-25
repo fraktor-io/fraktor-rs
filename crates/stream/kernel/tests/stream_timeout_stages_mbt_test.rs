@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! 1:1 MBT replay of `crates/stream/kernel/specs/stream_timeout_stages.qnt` against
+//! 1:1 MBT replay of `crates/stream/kernel/specs/interface/stream_timeout_stages_contract.qnt` against
 //! `InitialTimeoutStage`, `CompletionTimeoutStage`, `IdleTimeoutStage`,
 //! `BackpressureTimeoutStage` and `InitialDelayStage` on the real `GraphInterpreter` and
 //! `StageTimerRegistry` (#1272).

@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Real-path `quint-connect` MBT replay of `specs/actor_ref_materializer_supervisor.qnt`
+//! Real-path `quint-connect` MBT replay of `specs/interface/actor_ref_materializer_supervisor_contract.qnt`
 //! against a real stream supervisor, a materializer bound to it, and the stage references
 //! registered on its cell (#1898, #2787).
 
@@ -66,7 +66,7 @@ fn start_system(name: &str) -> (ActorSystem, StreamSupervisor) {
   (system, supervisor)
 }
 
-const SPEC: &str = "specs/actor_ref_materializer_supervisor.qnt";
+const SPEC: &str = "specs/interface/actor_ref_materializer_supervisor_contract.qnt";
 
 const RUNS: &[(&str, usize)] = &[
   ("registrationWhileStoppingTest", 4),

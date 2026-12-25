@@ -1,7 +1,7 @@
 {
   "issue": 2395,
   "behavior": "既定 dispatcher が実行器を持つ系では、mailbox の無い宛先（`/`・`/user`・`/system`、event stream の購読解除役）への送りを、誰も系を回さなくてもプールのスレッドが届ける。同じ宛先への順番を守り、1 つの宛先には同時に 1 つだけ届け、系の終わりと重なった送りは DeadLetter になって失われない",
-  "spec": "crates/actor/bundle/specs/pooled_boundary_delivery.qnt",
+  "spec": "crates/actor/kernel/specs/impl/pooled_boundary_delivery_impl.qnt",
   "module": "pooled_boundary_delivery",
   "run": "fixedIdlePoolDeliversInOrderTest",
   "replay": "pooled-boundary-delivery",

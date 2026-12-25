@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/bundle/specs/frequency_sketch_test.qnt",
+  "spec": "crates/actor/kernel/specs/impl/frequency_sketch_test_impl.qnt",
   "source": "crates/actor/kernel/src/kernel/collections/frequency_sketch/frequency_sketch_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor-kernel",

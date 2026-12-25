@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/bundle/specs/tracing_logger_marker.qnt",
+  "spec": "crates/actor/bundle/specs/interface/tracing_logger_marker_contract.qnt",
   "source": "crates/actor/bundle/tests/tracing_logger_marker_replay_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor",

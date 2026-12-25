@@ -1,0 +1,9 @@
+{
+  "spec": "crates/actor/bundle/specs/interface/no_logging_contract.qnt",
+  "main": "no_logging",
+  "invariant": "invariant",
+  "max_steps": 6,
+  "timeout_sec": 45,
+  "full_max_steps": 8,
+  "full_timeout_sec": 60
+}

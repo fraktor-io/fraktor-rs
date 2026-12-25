@@ -1,9 +1,0 @@
-{
-  "spec": "crates/actor/bundle/specs/actor_event_bus_swap.qnt",
-  "main": "actor_event_bus_swap_induction",
-  "invariant": "invariant",
-  "max_steps": 1,
-  "timeout_sec": 300,
-  "full_max_steps": 1,
-  "full_timeout_sec": 600
-}

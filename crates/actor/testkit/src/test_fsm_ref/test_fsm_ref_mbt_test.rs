@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Replays random walks of `crates/actor/bundle/specs/test_fsm_ref.qnt` on a
+//! Replays random walks of `crates/actor/bundle/specs/interface/test_fsm_ref_contract.qnt` on a
 //! real [`TestFsmRef`] with `quint-connect`.
 //!
 //! The machine has the states of the spec: 1 without a state timeout, 2 with a
@@ -62,7 +62,7 @@ use super::traced_system_test::{failure_of, TracedSystem};
 use crate::test_fsm_ref::TestFsmRef;
 use crate::tests::{assert_rejected_at, pick, replay_mbt, Traces};
 
-const SPEC: &str = "../bundle/specs/test_fsm_ref.qnt";
+const SPEC: &str = "../bundle/specs/interface/test_fsm_ref_contract.qnt";
 const WALKS: Traces<'static> = walks("test_fsm_ref", "step");
 const SEED: &str = "0x181";
 const SAMPLES: usize = 200;

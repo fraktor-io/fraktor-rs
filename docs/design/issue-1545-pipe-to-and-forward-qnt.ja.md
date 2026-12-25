@@ -5,8 +5,8 @@
 - 対象 issue：[#1545](https://github.com/fraktor-io/fraktor-rs/issues/1545)（`PipeToSpec`・`ForwardActorSpec` の非同期転送と `sender` 保持）
 - 作成系統・モデル：`antigravity / gemini-4-neon-medium`
 - 原典参照：Apache Pekko `v2.0.0`（commit `879512455865e4a81433c8c96fd11c2b95c5bd7d`、`git -C <pekko-checkout> show v2.0.0:<path>`）。fraktor 側の Rust コードは参照せず、原典のみからモデル化した。
-- Quint 仕様：`crates/actor/bundle/specs/pipe_to_and_forward.qnt`
-- Quint 検証登録：`quint-verify/pipe_to_and_forward.json`（1 件 1 ファイル、`#1341` 規約準拠）
+- Quint 仕様：`crates/actor/bundle/specs/interface/pipe_to_and_forward_contract.qnt`
+- Quint 検証登録：`quint-verify/pipe_to_and_forward_contract.json`（1 件 1 ファイル、`#1341` 規約準拠）
 
 ---
 
@@ -76,7 +76,7 @@
   - 止まった入口への `ask` は、返信を待たずにすぐ失敗する（一時の参照で待たない）。これは `ask_start.qnt` が持つので、`sendAskChain` は生きている入口にだけ取る。
   - `ForwardActorSpec` L56-59 は `chain.ask(ExpectedMessage).pipeTo(testActor)` で、`ask` の返信そのものを、送り手なし（`pipeTo` の既定の `Actor.noSender`）で試験のアクターへ送る。以前の run は、返信のあとに別の値の pipe を始めていた。手 `pipeAskReply` を足し、完了した `ask` の返信を `OriginTell`（試験のアクター）へ送り手 0 で届けるようにした。不変条件 `askReplyPipedWithoutSender` で縛る。
 - **本番の関数との対応**：fraktor の `pattern::pipe_to`・`pipe_to_selection`（`crates/actor/kernel/src/kernel/pattern/pipe.rs`）は、値をそのまま、失敗を `Status::failure` で、渡された送り手から送る。`ActorRef::forward` は受けたメッセージの送り手のまま送る。原典の `NoSender` は、fraktor では系の dead letters を送り手にすることに当たる。
-- **検査の大きさ**：Apalache（`quint verify`）は、レビューの直しのあとで 6 手が約3秒、8 手が約6秒（`quint-verify/pipe_to_and_forward.json` の上限 60 秒・90 秒の半分を下回る）。
+- **検査の大きさ**：Apalache（`quint verify`）は、レビューの直しのあとで 6 手が約3秒、8 手が約6秒（`quint-verify/pipe_to_and_forward_contract.json` の上限 60 秒・90 秒の半分を下回る）。
 
 ### Rust の再生
 

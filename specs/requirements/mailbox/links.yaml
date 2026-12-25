@@ -5,11 +5,11 @@ domain: mailbox
 domain_code: MBX
 quint:
   specs:
-    - spec: crates/actor/bundle/specs/single_consumer_mailbox.qnt
+    - spec: crates/actor/kernel/specs/boundary/single_consumer_mailbox_boundary.qnt
       model_internal: [init, step]
-    - spec: crates/actor/bundle/specs/closed_mailbox_routing.qnt
+    - spec: crates/actor/bundle/specs/interface/closed_mailbox_routing_contract.qnt
       model_internal: [init, step]
-    - spec: crates/actor/bundle/specs/mailbox_dead_letter_routing.qnt
+    - spec: crates/actor/bundle/specs/interface/mailbox_dead_letter_routing_contract.qnt
       model_internal: [init, step]
     - spec: crates/actor/kernel/specs/impl/mailbox_close_drain_impl.qnt
       model_internal: [init, initWith, step]
@@ -17,31 +17,31 @@ quint:
       model_internal: [init, initWith, step]
     - spec: crates/actor/bundle/specs/interface/mailbox_selection_contract.qnt
       model_internal: [init, step]
-    - spec: crates/actor/bundle/specs/control_aware_mailbox.qnt
+    - spec: crates/actor/bundle/specs/interface/control_aware_mailbox_contract.qnt
       model_internal: [init, initWith, step]
-    - spec: crates/actor/bundle/specs/bounded_blocking_queue.qnt
+    - spec: crates/actor/bundle/specs/interface/bounded_blocking_queue_contract.qnt
       model_internal: [init, step]
-    - spec: crates/actor/bundle/specs/bounded_blocking_queue_iterator.qnt
+    - spec: crates/actor/bundle/specs/interface/bounded_blocking_queue_iterator_contract.qnt
       model_internal: [init, step]
-    - spec: crates/actor/bundle/specs/bounded_push_wait.qnt
+    - spec: crates/actor/kernel/specs/impl/bounded_push_wait_impl.qnt
       model_internal: [init, initWith, step]
     - spec: crates/actor/kernel/specs/impl/mailbox_send_admission_impl.qnt
       model_internal: [init, step]
     - spec: crates/actor/kernel/specs/impl/mailbox_closing_queue_impl.qnt
       model_internal: [init, step]
-    - spec: crates/actor/bundle/specs/unbounded_queue.qnt
+    - spec: crates/actor/kernel/specs/impl/unbounded_queue_impl.qnt
       model_internal: [init, step]
     - spec: crates/actor/kernel/specs/impl/system_message_list_impl.qnt
       model_internal: [init, step, twoAreTakenTest, theFactsHoldAtTheStartTest, anyState]
     - spec: crates/actor/kernel/specs/impl/unstarted_queue_impl.qnt
       model_internal: [init, step]
-    - spec: crates/actor/bundle/specs/priority_mailbox.qnt
+    - spec: crates/actor/bundle/specs/interface/priority_mailbox_contract.qnt
       model_internal: [init, initWith, step]
-    - spec: crates/actor/bundle/specs/mailbox_contract.qnt
+    - spec: crates/actor/bundle/specs/interface/mailbox_contract.qnt
       model_internal: [init, step, settledStep]
-    - spec: crates/actor/bundle/specs/mailbox_throughput.qnt
+    - spec: crates/actor/bundle/specs/interface/mailbox_throughput_contract.qnt
       model_internal: [init, step, settledStep]
-    - spec: crates/actor/bundle/specs/mailbox_ownership.qnt
+    - spec: crates/actor/bundle/specs/interface/mailbox_ownership_contract.qnt
       model_internal: [init, step, settledStep, settledTeamStep]
 pekko:
   ref: v2.0.0
@@ -68,9 +68,9 @@ scenarios:
       - actor/src/main/scala/org/apache/pekko/dispatch/Mailboxes.scala:105-214
       - actor-tests/src/test/scala/org/apache/pekko/actor/ActorMailboxSpec.scala:256-461
   SCN-MBX-002:
-    quint_runs: [closed_mailbox_routing::closedChildTest]
-    quint_invariants: [closed_mailbox_routing::closedWatchAnswered, closed_mailbox_routing::lettersMatchSent]
-    quint_actions: [closed_mailbox_routing::stopChild, closed_mailbox_routing::watchClosed, closed_mailbox_routing::stopClosed]
+    quint_runs: [closed_mailbox_routing_contract::closedChildTest]
+    quint_invariants: [closed_mailbox_routing_contract::closedWatchAnswered, closed_mailbox_routing_contract::lettersMatchSent]
+    quint_actions: [closed_mailbox_routing_contract::stopChild, closed_mailbox_routing_contract::watchClosed, closed_mailbox_routing_contract::stopClosed]
     mbt_replays: [mbt-replays/closed-mailbox-watch.json]
     rust_tests:
       - crates/actor/bundle/tests/closed_mailbox_routing_replay_test.rs::closed_child_matches_quint
@@ -79,18 +79,18 @@ scenarios:
       - actor/src/main/scala/org/apache/pekko/actor/ActorRef.scala:705-724
       - actor/src/main/scala/org/apache/pekko/actor/ActorRef.scala:688-697
   SCN-MBX-003:
-    quint_runs: [mailbox_dead_letter_routing::overflowAndRecoveryTest, mailbox_dead_letter_routing::suppressedOverflowAndRecoveryTest]
-    quint_invariants: [mailbox_dead_letter_routing::eachTellAccountedFor, mailbox_dead_letter_routing::rejectedOnSender, mailbox_dead_letter_routing::suppressedRoutedAsSuppressedDeadLetter]
-    quint_actions: [mailbox_dead_letter_routing::tellAccepted, mailbox_dead_letter_routing::tellOverflow, mailbox_dead_letter_routing::tellOverflowSuppressed, mailbox_dead_letter_routing::drain]
+    quint_runs: [mailbox_dead_letter_routing_contract::overflowAndRecoveryTest, mailbox_dead_letter_routing_contract::suppressedOverflowAndRecoveryTest]
+    quint_invariants: [mailbox_dead_letter_routing_contract::eachTellAccountedFor, mailbox_dead_letter_routing_contract::rejectedOnSender, mailbox_dead_letter_routing_contract::suppressedRoutedAsSuppressedDeadLetter]
+    quint_actions: [mailbox_dead_letter_routing_contract::tellAccepted, mailbox_dead_letter_routing_contract::tellOverflow, mailbox_dead_letter_routing_contract::tellOverflowSuppressed, mailbox_dead_letter_routing_contract::drain]
     mbt_replays: [mbt-replays/bounded-mailbox-overflow.json]
     rust_tests:
       - crates/actor/bundle/tests/mailbox_dead_letter_replay_test.rs::overflow_tells_match_quint
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:581-596
   SCN-MBX-004:
-    quint_runs: [mailbox_dead_letter_routing::tellAfterStopTest, mailbox_dead_letter_routing::suppressedTellAfterStopTest]
-    quint_invariants: [mailbox_dead_letter_routing::eachTellAccountedFor, mailbox_dead_letter_routing::rejectedOnSender, mailbox_dead_letter_routing::suppressedRoutedAsSuppressedDeadLetter]
-    quint_actions: [mailbox_dead_letter_routing::stop, mailbox_dead_letter_routing::tellStopped, mailbox_dead_letter_routing::tellStoppedSuppressed]
+    quint_runs: [mailbox_dead_letter_routing_contract::tellAfterStopTest, mailbox_dead_letter_routing_contract::suppressedTellAfterStopTest]
+    quint_invariants: [mailbox_dead_letter_routing_contract::eachTellAccountedFor, mailbox_dead_letter_routing_contract::rejectedOnSender, mailbox_dead_letter_routing_contract::suppressedRoutedAsSuppressedDeadLetter]
+    quint_actions: [mailbox_dead_letter_routing_contract::stop, mailbox_dead_letter_routing_contract::tellStopped, mailbox_dead_letter_routing_contract::tellStoppedSuppressed]
     mbt_replays: [mbt-replays/stopped-mailbox-tell.json]
     rust_tests:
       - crates/actor/bundle/tests/mailbox_dead_letter_replay_test.rs::stopped_tells_match_quint
@@ -212,9 +212,9 @@ scenarios:
       - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:262-302
       - actor/src/main/scala/org/apache/pekko/dispatch/Dispatcher.scala:146-171
   SCN-MBX-017:
-    quint_runs: [control_aware_mailbox::priorityAndFifoTest, control_aware_mailbox::controlFifoTest]
-    quint_invariants: [control_aware_mailbox::controlPriorityRespected, control_aware_mailbox::controlFifoPreserved, control_aware_mailbox::normalFifoPreserved, control_aware_mailbox::noMessageLostOrDuplicated, control_aware_mailbox::enqueuedOwnNumber]
-    quint_actions: [control_aware_mailbox::enqueueControl, control_aware_mailbox::enqueueNormal, control_aware_mailbox::dequeue]
+    quint_runs: [control_aware_mailbox_contract::priorityAndFifoTest, control_aware_mailbox_contract::controlFifoTest]
+    quint_invariants: [control_aware_mailbox_contract::controlPriorityRespected, control_aware_mailbox_contract::controlFifoPreserved, control_aware_mailbox_contract::normalFifoPreserved, control_aware_mailbox_contract::noMessageLostOrDuplicated, control_aware_mailbox_contract::enqueuedOwnNumber]
+    quint_actions: [control_aware_mailbox_contract::enqueueControl, control_aware_mailbox_contract::enqueueNormal, control_aware_mailbox_contract::dequeue]
     mbt_replays: [mbt-replays/control-aware-mailbox.json]
     rust_tests:
       - crates/actor/kernel/src/kernel/dispatch/control_aware_mailbox_mbt_test.rs::control_aware_mailbox_replays_the_runs
@@ -222,18 +222,18 @@ scenarios:
       - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:897-916
       - actor-tests/src/test/scala/org/apache/pekko/dispatch/ControlAwareDispatcherSpec.scala:36-46
   SCN-MBX-018:
-    quint_runs: [control_aware_mailbox::boundedOverflowToDeadLettersTest, control_aware_mailbox::unboundedAcceptsPastCapTest]
-    quint_invariants: [control_aware_mailbox::sizeWithinCapacity, control_aware_mailbox::noMessageLostOrDuplicated, control_aware_mailbox::enqueuedOwnNumber]
-    quint_actions: [control_aware_mailbox::enqueueControl, control_aware_mailbox::enqueueNormal, control_aware_mailbox::dequeue]
+    quint_runs: [control_aware_mailbox_contract::boundedOverflowToDeadLettersTest, control_aware_mailbox_contract::unboundedAcceptsPastCapTest]
+    quint_invariants: [control_aware_mailbox_contract::sizeWithinCapacity, control_aware_mailbox_contract::noMessageLostOrDuplicated, control_aware_mailbox_contract::enqueuedOwnNumber]
+    quint_actions: [control_aware_mailbox_contract::enqueueControl, control_aware_mailbox_contract::enqueueNormal, control_aware_mailbox_contract::dequeue]
     mbt_replays: [mbt-replays/control-aware-mailbox.json]
     rust_tests:
       - crates/actor/kernel/src/kernel/dispatch/control_aware_mailbox_mbt_test.rs::control_aware_mailbox_replays_the_runs
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:946-1024
   SCN-MBX-019:
-    quint_runs: [bounded_push_wait::roomWakesTheWaiterTest, bounded_push_wait::takenRoomWaitsAgainTest, bounded_push_wait::timedOutSenderIsADeadLetterTest, bounded_push_wait::immediateRefusesWithoutBlockingTest, bounded_push_wait::pushTimeoutConfigResolutionTest]
-    quint_invariants: [bounded_push_wait::withinCapacity, bounded_push_wait::noLossNoDuplication, bounded_push_wait::roomWakesWaiters, bounded_push_wait::immediateNeverBlocks]
-    quint_actions: [bounded_push_wait::offer, bounded_push_wait::enterWait, bounded_push_wait::wake, bounded_push_wait::sleepEnds, bounded_push_wait::timeOut, bounded_push_wait::dequeue]
+    quint_runs: [bounded_push_wait_impl::roomWakesTheWaiterTest, bounded_push_wait_impl::takenRoomWaitsAgainTest, bounded_push_wait_impl::timedOutSenderIsADeadLetterTest, bounded_push_wait_impl::immediateRefusesWithoutBlockingTest, bounded_push_wait_impl::pushTimeoutConfigResolutionTest]
+    quint_invariants: [bounded_push_wait_impl::withinCapacity, bounded_push_wait_impl::noLossNoDuplication, bounded_push_wait_impl::roomWakesWaiters, bounded_push_wait_impl::immediateNeverBlocks]
+    quint_actions: [bounded_push_wait_impl::offer, bounded_push_wait_impl::enterWait, bounded_push_wait_impl::wake, bounded_push_wait_impl::sleepEnds, bounded_push_wait_impl::timeOut, bounded_push_wait_impl::dequeue]
     mbt_replays: [mbt-replays/bounded-push-wait.json]
     rust_tests:
       - crates/actor/kernel/src/kernel/dispatch/bounded_push_wait_mbt_test.rs::bounded_push_wait_matches_quint_spec
@@ -241,9 +241,9 @@ scenarios:
       - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:581-596
       - actor-tests/src/test/scala/org/apache/pekko/dispatch/MailboxConfigSpec.scala:57-95
   SCN-MBX-020:
-    quint_runs: [bounded_push_wait::closeWakesTheWaiterTest, bounded_push_wait::infiniteWaitsUntilCloseTest]
-    quint_invariants: [bounded_push_wait::withinCapacity, bounded_push_wait::noLateEnqueue, bounded_push_wait::noLossNoDuplication, bounded_push_wait::closeWakesWaiters, bounded_push_wait::infiniteNeverTimesOut]
-    quint_actions: [bounded_push_wait::offer, bounded_push_wait::enterWait, bounded_push_wait::wake, bounded_push_wait::close]
+    quint_runs: [bounded_push_wait_impl::closeWakesTheWaiterTest, bounded_push_wait_impl::infiniteWaitsUntilCloseTest]
+    quint_invariants: [bounded_push_wait_impl::withinCapacity, bounded_push_wait_impl::noLateEnqueue, bounded_push_wait_impl::noLossNoDuplication, bounded_push_wait_impl::closeWakesWaiters, bounded_push_wait_impl::infiniteNeverTimesOut]
+    quint_actions: [bounded_push_wait_impl::offer, bounded_push_wait_impl::enterWait, bounded_push_wait_impl::wake, bounded_push_wait_impl::close]
     mbt_replays: [mbt-replays/bounded-push-wait.json]
     rust_tests:
       - crates/actor/kernel/src/kernel/dispatch/bounded_push_wait_mbt_test.rs::bounded_push_wait_matches_quint_spec
@@ -252,9 +252,9 @@ scenarios:
       - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:542-550
       - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:581-595
   SCN-MBX-021:
-    quint_runs: [bounded_blocking_queue::putThenTakeTest, bounded_blocking_queue::putBlocksUntilTakeTest, bounded_blocking_queue::takeBlocksUntilPutTest, bounded_blocking_queue::pollWakesPutterTest, bounded_blocking_queue::clearWakesPutterTest, bounded_blocking_queue::puttersWakeInEnrolmentOrderTest, bounded_blocking_queue::takersWakeInEnrolmentOrderTest, bounded_blocking_queue::removeWakesPutterAndHandlesMissingTest, bounded_blocking_queue::drainToMovesFifoAndWakesPutterTest]
-    quint_invariants: [bounded_blocking_queue::bounded, bounded_blocking_queue::noLostWakeup, bounded_blocking_queue::oneWokenAtATime, bounded_blocking_queue::removeResultMatches, bounded_blocking_queue::drainMovesPrefix]
-    quint_actions: [bounded_blocking_queue::enqueueStep, bounded_blocking_queue::takeOrPollTimeoutStep, bounded_blocking_queue::clearOrDrainStep, bounded_blocking_queue::pollOrRemoveStep, bounded_blocking_queue::wakePutter, bounded_blocking_queue::wakeTaker]
+    quint_runs: [bounded_blocking_queue_contract::putThenTakeTest, bounded_blocking_queue_contract::putBlocksUntilTakeTest, bounded_blocking_queue_contract::takeBlocksUntilPutTest, bounded_blocking_queue_contract::pollWakesPutterTest, bounded_blocking_queue_contract::clearWakesPutterTest, bounded_blocking_queue_contract::puttersWakeInEnrolmentOrderTest, bounded_blocking_queue_contract::takersWakeInEnrolmentOrderTest, bounded_blocking_queue_contract::removeWakesPutterAndHandlesMissingTest, bounded_blocking_queue_contract::drainToMovesFifoAndWakesPutterTest]
+    quint_invariants: [bounded_blocking_queue_contract::bounded, bounded_blocking_queue_contract::noLostWakeup, bounded_blocking_queue_contract::oneWokenAtATime, bounded_blocking_queue_contract::removeResultMatches, bounded_blocking_queue_contract::drainMovesPrefix]
+    quint_actions: [bounded_blocking_queue_contract::enqueueStep, bounded_blocking_queue_contract::takeOrPollTimeoutStep, bounded_blocking_queue_contract::clearOrDrainStep, bounded_blocking_queue_contract::pollOrRemoveStep, bounded_blocking_queue_contract::wakePutter, bounded_blocking_queue_contract::wakeTaker]
     mbt_replays: [mbt-replays/bounded-blocking-queue.json]
     rust_tests:
       - crates/actor/bundle/tests/bounded_queue_spec.rs::put_blocks_when_the_queue_is_full
@@ -266,9 +266,9 @@ scenarios:
       - actor/src/main/scala/org/apache/pekko/util/BoundedBlockingQueue.scala:132-182
       - actor-tests/src/test/scala/org/apache/pekko/util/BoundedBlockingQueueSpec.scala:92-235
   SCN-MBX-022:
-    quint_runs: [bounded_blocking_queue::offerRefusesWhenFullTest, bounded_blocking_queue::peekPreservesQueueTest]
-    quint_invariants: [bounded_blocking_queue::bounded, bounded_blocking_queue::peekPreservesQueue]
-    quint_actions: [bounded_blocking_queue::enqueueStep, bounded_blocking_queue::pollOrRemoveStep, bounded_blocking_queue::readOnlyStep]
+    quint_runs: [bounded_blocking_queue_contract::offerRefusesWhenFullTest, bounded_blocking_queue_contract::peekPreservesQueueTest]
+    quint_invariants: [bounded_blocking_queue_contract::bounded, bounded_blocking_queue_contract::peekPreservesQueue]
+    quint_actions: [bounded_blocking_queue_contract::enqueueStep, bounded_blocking_queue_contract::pollOrRemoveStep, bounded_blocking_queue_contract::readOnlyStep]
     mbt_replays: [mbt-replays/bounded-blocking-queue.json]
     rust_tests:
       - crates/actor/bundle/tests/bounded_queue_spec.rs::offer_rejects_the_message_when_full
@@ -280,9 +280,9 @@ scenarios:
       - actor/src/main/scala/org/apache/pekko/util/BoundedBlockingQueue.scala:132-143
       - actor-tests/src/test/scala/org/apache/pekko/util/BoundedBlockingQueueSpec.scala:246-274
   SCN-MBX-023:
-    quint_runs: [bounded_blocking_queue::wokenPutterChecksAgainTest, bounded_blocking_queue::wokenTakerChecksAgainTest]
-    quint_invariants: [bounded_blocking_queue::bounded, bounded_blocking_queue::noLostWakeup, bounded_blocking_queue::oneWokenAtATime]
-    quint_actions: [bounded_blocking_queue::enqueueStep, bounded_blocking_queue::takeOrPollTimeoutStep, bounded_blocking_queue::signalOutsideStep, bounded_blocking_queue::wakePutter, bounded_blocking_queue::wakeTaker]
+    quint_runs: [bounded_blocking_queue_contract::wokenPutterChecksAgainTest, bounded_blocking_queue_contract::wokenTakerChecksAgainTest]
+    quint_invariants: [bounded_blocking_queue_contract::bounded, bounded_blocking_queue_contract::noLostWakeup, bounded_blocking_queue_contract::oneWokenAtATime]
+    quint_actions: [bounded_blocking_queue_contract::enqueueStep, bounded_blocking_queue_contract::takeOrPollTimeoutStep, bounded_blocking_queue_contract::signalOutsideStep, bounded_blocking_queue_contract::wakePutter, bounded_blocking_queue_contract::wakeTaker]
     mbt_replays: [mbt-replays/bounded-blocking-queue.json]
     rust_tests:
       - crates/actor/bundle/tests/bounded_queue_spec.rs::put_checks_the_queue_size_again_after_a_wake_up
@@ -291,9 +291,9 @@ scenarios:
       - actor/src/main/scala/org/apache/pekko/util/BoundedBlockingQueue.scala:50-85
       - actor-tests/src/test/scala/org/apache/pekko/util/BoundedBlockingQueueSpec.scala:144-235
   SCN-MBX-024:
-    quint_runs: [bounded_blocking_queue::lateRetryTakesRoomTest, bounded_blocking_queue::lateRetryGivesUpWhenFullTest, bounded_blocking_queue::offerTimeoutAcceptsAndWakesTakerTest, bounded_blocking_queue::offerTimeoutExpiresWhenFullTest, bounded_blocking_queue::offerTimeoutExpiresBehindPutTest, bounded_blocking_queue::offerTimeoutWakesOnRoomTest, bounded_blocking_queue::pollTimeoutTakesAndWakesPutterTest, bounded_blocking_queue::pollTimeoutExpiresWhenEmptyTest, bounded_blocking_queue::pollTimeoutExpiresBehindTakeTest, bounded_blocking_queue::pollTimeoutWakesOnPutTest]
-    quint_invariants: [bounded_blocking_queue::bounded, bounded_blocking_queue::lateRetryTakesRoom, bounded_blocking_queue::noLostWakeup]
-    quint_actions: [bounded_blocking_queue::enqueueStep, bounded_blocking_queue::takeOrPollTimeoutStep, bounded_blocking_queue::offerTimeoutExpires, bounded_blocking_queue::pollTimeoutExpires, bounded_blocking_queue::wakePutter, bounded_blocking_queue::wakeTaker]
+    quint_runs: [bounded_blocking_queue_contract::lateRetryTakesRoomTest, bounded_blocking_queue_contract::lateRetryGivesUpWhenFullTest, bounded_blocking_queue_contract::offerTimeoutAcceptsAndWakesTakerTest, bounded_blocking_queue_contract::offerTimeoutExpiresWhenFullTest, bounded_blocking_queue_contract::offerTimeoutExpiresBehindPutTest, bounded_blocking_queue_contract::offerTimeoutWakesOnRoomTest, bounded_blocking_queue_contract::pollTimeoutTakesAndWakesPutterTest, bounded_blocking_queue_contract::pollTimeoutExpiresWhenEmptyTest, bounded_blocking_queue_contract::pollTimeoutExpiresBehindTakeTest, bounded_blocking_queue_contract::pollTimeoutWakesOnPutTest]
+    quint_invariants: [bounded_blocking_queue_contract::bounded, bounded_blocking_queue_contract::lateRetryTakesRoom, bounded_blocking_queue_contract::noLostWakeup]
+    quint_actions: [bounded_blocking_queue_contract::enqueueStep, bounded_blocking_queue_contract::takeOrPollTimeoutStep, bounded_blocking_queue_contract::offerTimeoutExpires, bounded_blocking_queue_contract::pollTimeoutExpires, bounded_blocking_queue_contract::wakePutter, bounded_blocking_queue_contract::wakeTaker]
     mbt_replays: [mbt-replays/bounded-blocking-queue.json]
     rust_tests:
       - crates/actor/bundle/tests/bounded_queue_spec.rs::offer_with_timeout_returns_early_when_the_queue_gets_room
@@ -302,18 +302,18 @@ scenarios:
       - actor/src/main/scala/org/apache/pekko/util/BoundedBlockingQueue.scala:99-114
       - actor-tests/src/test/scala/org/apache/pekko/util/BoundedBlockingQueueSpec.scala:275-355
   SCN-MBX-025:
-    quint_runs: [bounded_blocking_queue::panickingRemoveKeepsElementsTest]
-    quint_invariants: [bounded_blocking_queue::bounded, bounded_blocking_queue::panickingRemoveKeepsElements]
-    quint_actions: [bounded_blocking_queue::enqueueStep, bounded_blocking_queue::takeOrPollTimeoutStep, bounded_blocking_queue::pollOrRemoveStep]
+    quint_runs: [bounded_blocking_queue_contract::panickingRemoveKeepsElementsTest]
+    quint_invariants: [bounded_blocking_queue_contract::bounded, bounded_blocking_queue_contract::panickingRemoveKeepsElements]
+    quint_actions: [bounded_blocking_queue_contract::enqueueStep, bounded_blocking_queue_contract::takeOrPollTimeoutStep, bounded_blocking_queue_contract::pollOrRemoveStep]
     mbt_replays: [mbt-replays/bounded-blocking-queue.json]
     rust_tests:
       - crates/actor/bundle/tests/bounded_blocking_queue_mbt_test.rs::bounded_blocking_queue_replays_the_runs
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/util/BoundedBlockingQueue.scala:144-160
   SCN-MBX-026:
-    quint_runs: [bounded_blocking_queue_iterator::removeWhileHeldTest, bounded_blocking_queue_iterator::reinsertedSameObjectIsRemovedTest, bounded_blocking_queue_iterator::equalOtherObjectStaysTest]
-    quint_invariants: [bounded_blocking_queue_iterator::bounded, bounded_blocking_queue_iterator::removeTakesTheSameObject]
-    quint_actions: [bounded_blocking_queue_iterator::putNew, bounded_blocking_queue_iterator::iterateHead, bounded_blocking_queue_iterator::pollHead, bounded_blocking_queue_iterator::reinsertTaken, bounded_blocking_queue_iterator::putEqualCopy, bounded_blocking_queue_iterator::iteratorRemove]
+    quint_runs: [bounded_blocking_queue_iterator_contract::removeWhileHeldTest, bounded_blocking_queue_iterator_contract::reinsertedSameObjectIsRemovedTest, bounded_blocking_queue_iterator_contract::equalOtherObjectStaysTest]
+    quint_invariants: [bounded_blocking_queue_iterator_contract::bounded, bounded_blocking_queue_iterator_contract::removeTakesTheSameObject]
+    quint_actions: [bounded_blocking_queue_iterator_contract::putNew, bounded_blocking_queue_iterator_contract::iterateHead, bounded_blocking_queue_iterator_contract::pollHead, bounded_blocking_queue_iterator_contract::reinsertTaken, bounded_blocking_queue_iterator_contract::putEqualCopy, bounded_blocking_queue_iterator_contract::iteratorRemove]
     mbt_replays: [mbt-replays/bounded-blocking-queue-iterator.json]
     rust_tests:
       - crates/actor/bundle/tests/bounded_blocking_queue_iterator_mbt_test.rs::bounded_blocking_queue_iterator_replays_the_runs
@@ -321,10 +321,10 @@ scenarios:
       - actor/src/main/scala/org/apache/pekko/util/BoundedBlockingQueue.scala:244-275
 
   SCN-MBX-027:
-    quint_runs: [closed_mailbox_routing::closedNonSuppressedAndUnwatchTest]
-    quint_invariants: [closed_mailbox_routing::closedWatchAnswered, closed_mailbox_routing::lettersMatchSent]
-    quint_actions: [closed_mailbox_routing::stopChild, closed_mailbox_routing::resumeClosed, closed_mailbox_routing::unwatchClosed, closed_mailbox_routing::recreateClosed, closed_mailbox_routing::stopClosed]
-    mbt_excluded_reason: closed_mailbox_routing::closedNonSuppressedAndUnwatchTest は closed-mailbox-watch の fixture にも closed_mailbox_routing_replay_test.rs にも無く、Rust で再生していない（run ごとの Rust の再生は #2550 で追う）
+    quint_runs: [closed_mailbox_routing_contract::closedNonSuppressedAndUnwatchTest]
+    quint_invariants: [closed_mailbox_routing_contract::closedWatchAnswered, closed_mailbox_routing_contract::lettersMatchSent]
+    quint_actions: [closed_mailbox_routing_contract::stopChild, closed_mailbox_routing_contract::resumeClosed, closed_mailbox_routing_contract::unwatchClosed, closed_mailbox_routing_contract::recreateClosed, closed_mailbox_routing_contract::stopClosed]
+    mbt_excluded_reason: closed_mailbox_routing_contract::closedNonSuppressedAndUnwatchTest は closed-mailbox-watch の fixture にも closed_mailbox_routing_replay_test.rs にも無く、Rust で再生していない（run ごとの Rust の再生は #2550 で追う）
     rust_tests: []
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/dispatch/Mailboxes.scala:54-66
@@ -363,8 +363,8 @@ scenarios:
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:262-276
   SCN-MBX-031:
-    quint_runs: [bounded_push_wait::pushTimeoutConversionsTest]
-    quint_invariants: [bounded_push_wait::durationConversionPreservesValue]
+    quint_runs: [bounded_push_wait_impl::pushTimeoutConversionsTest]
+    quint_invariants: [bounded_push_wait_impl::durationConversionPreservesValue]
     mbt_excluded_reason: 状態遷移を持たない純粋な変換。抽出した from_duration・is_immediate・ZERO・INFINITE を tools/lean/product/BoundedPushWait/PushTimeoutProofs.lean の7定理が全入力で縛る
     rust_tests:
       - crates/actor/bundle/tests/bounded_mailbox_push_timeout_test.rs::bounded_mailbox_routes_overflow_to_dead_letters_on_sender_thread_after_push_timeout
@@ -373,9 +373,9 @@ scenarios:
       - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:581-591
       - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:729-735
   SCN-MBX-032:
-    quint_runs: [priority_mailbox::unboundedPriorityOrderTest, priority_mailbox::boundedPriorityOrderTest]
-    quint_invariants: [priority_mailbox::withinCapacity, priority_mailbox::noLossOrDuplication, priority_mailbox::priorityRespected]
-    quint_actions: [priority_mailbox::enqueue, priority_mailbox::dequeue]
+    quint_runs: [priority_mailbox_contract::unboundedPriorityOrderTest, priority_mailbox_contract::boundedPriorityOrderTest]
+    quint_invariants: [priority_mailbox_contract::withinCapacity, priority_mailbox_contract::noLossOrDuplication, priority_mailbox_contract::priorityRespected]
+    quint_actions: [priority_mailbox_contract::enqueue, priority_mailbox_contract::dequeue]
     mbt_replays: [mbt-replays/priority-mailbox.json]
     rust_tests:
       - crates/actor/bundle/tests/priority_mailbox_mbt_test.rs::priority_mailbox_replays_the_runs
@@ -387,9 +387,9 @@ scenarios:
       - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:755-805
       - actor-tests/src/test/scala/org/apache/pekko/dispatch/PriorityDispatcherSpec.scala:1-100
   SCN-MBX-033:
-    quint_runs: [priority_mailbox::unboundedStablePriorityOrderTest, priority_mailbox::boundedStablePriorityOrderTest]
-    quint_invariants: [priority_mailbox::withinCapacity, priority_mailbox::noLossOrDuplication, priority_mailbox::priorityRespected, priority_mailbox::stabilityRespected]
-    quint_actions: [priority_mailbox::enqueue, priority_mailbox::dequeue]
+    quint_runs: [priority_mailbox_contract::unboundedStablePriorityOrderTest, priority_mailbox_contract::boundedStablePriorityOrderTest]
+    quint_invariants: [priority_mailbox_contract::withinCapacity, priority_mailbox_contract::noLossOrDuplication, priority_mailbox_contract::priorityRespected, priority_mailbox_contract::stabilityRespected]
+    quint_actions: [priority_mailbox_contract::enqueue, priority_mailbox_contract::dequeue]
     mbt_replays: [mbt-replays/priority-mailbox.json]
     rust_tests:
       - crates/actor/bundle/tests/priority_mailbox_mbt_test.rs::priority_mailbox_replays_the_runs
@@ -400,9 +400,9 @@ scenarios:
       - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:806-846
       - actor-tests/src/test/scala/org/apache/pekko/dispatch/StablePriorityDispatcherSpec.scala:1-107
   SCN-MBX-034:
-    quint_runs: [priority_mailbox::boundedPriorityDrainToTest]
-    quint_invariants: [priority_mailbox::withinCapacity, priority_mailbox::noLossOrDuplication, priority_mailbox::drainToRespectsOrder, priority_mailbox::drainToWakesPutters]
-    quint_actions: [priority_mailbox::enqueue, priority_mailbox::drainTo]
+    quint_runs: [priority_mailbox_contract::boundedPriorityDrainToTest]
+    quint_invariants: [priority_mailbox_contract::withinCapacity, priority_mailbox_contract::noLossOrDuplication, priority_mailbox_contract::drainToRespectsOrder, priority_mailbox_contract::drainToWakesPutters]
+    quint_actions: [priority_mailbox_contract::enqueue, priority_mailbox_contract::drainTo]
     mbt_replays: [mbt-replays/priority-mailbox.json]
     rust_tests:
       - crates/actor/bundle/tests/priority_mailbox_mbt_test.rs::priority_mailbox_replays_the_runs
@@ -411,9 +411,9 @@ scenarios:
       - actor/src/main/scala/org/apache/pekko/util/BoundedBlockingQueue.scala:191-209
       - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:791-795
   SCN-MBX-035:
-    quint_runs: [priority_mailbox::priorityCleanUpOrderTest]
-    quint_invariants: [priority_mailbox::closedHoldsNothing, priority_mailbox::noLossOrDuplication, priority_mailbox::cleanUpRespectsOrder]
-    quint_actions: [priority_mailbox::enqueue, priority_mailbox::closeAndCleanUp]
+    quint_runs: [priority_mailbox_contract::priorityCleanUpOrderTest]
+    quint_invariants: [priority_mailbox_contract::closedHoldsNothing, priority_mailbox_contract::noLossOrDuplication, priority_mailbox_contract::cleanUpRespectsOrder]
+    quint_actions: [priority_mailbox_contract::enqueue, priority_mailbox_contract::closeAndCleanUp]
     mbt_replays: [mbt-replays/priority-mailbox.json]
     rust_tests:
       - crates/actor/bundle/tests/priority_mailbox_mbt_test.rs::priority_mailbox_replays_the_runs
@@ -423,9 +423,9 @@ scenarios:
       - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:559-562
       - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:764-769
   SCN-MBX-036:
-    quint_runs: [single_consumer_mailbox::unboundedTest, single_consumer_mailbox::boundedTest]
-    quint_invariants: [single_consumer_mailbox::invariant]
-    quint_actions: [single_consumer_mailbox::selectKind, single_consumer_mailbox::burst, single_consumer_mailbox::ping]
+    quint_runs: [single_consumer_mailbox_boundary::unboundedTest, single_consumer_mailbox_boundary::boundedTest]
+    quint_invariants: [single_consumer_mailbox_boundary::invariant]
+    quint_actions: [single_consumer_mailbox_boundary::selectKind, single_consumer_mailbox_boundary::burst, single_consumer_mailbox_boundary::ping]
     mbt_replays: [mbt-replays/single-consumer-mailbox.json]
     rust_tests:
       - crates/actor/kernel/src/kernel/executor/single_consumer_mailbox_mbt_test.rs::single_consumer_matches_quint_spec
@@ -460,9 +460,9 @@ scenarios:
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:262-276
   SCN-MBX-039:
-    quint_runs: [unbounded_queue::aStoppedSenderHoldsUpNobodyTest, unbounded_queue::aReusedAddressLeadsToTheNewNodeTest]
-    quint_invariants: [unbounded_queue::firstInFirstOut, unbounded_queue::theFrontLeadsToAll]
-    quint_actions: [unbounded_queue::link, unbounded_queue::publish, unbounded_queue::dequeue, unbounded_queue::count]
+    quint_runs: [unbounded_queue_impl::aStoppedSenderHoldsUpNobodyTest, unbounded_queue_impl::aReusedAddressLeadsToTheNewNodeTest]
+    quint_invariants: [unbounded_queue_impl::firstInFirstOut, unbounded_queue_impl::theFrontLeadsToAll]
+    quint_actions: [unbounded_queue_impl::link, unbounded_queue_impl::publish, unbounded_queue_impl::dequeue, unbounded_queue_impl::count]
     mbt_replays: [mbt-replays/unbounded-queue.json]
     rust_tests:
       - crates/actor/kernel/src/kernel/dispatch/message_queue/unbounded_queue_mbt_test.rs::unbounded_queue_mbt
@@ -473,9 +473,9 @@ scenarios:
       - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:538-562
       - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:677-690
   SCN-MBX-040:
-    quint_runs: [unbounded_queue::theDrainTakesTheBufferAndTheListTest, unbounded_queue::aStoppedSenderIsRefusedAfterTheDrainTest]
-    quint_invariants: [unbounded_queue::firstInFirstOut, unbounded_queue::closedForGood]
-    quint_actions: [unbounded_queue::link, unbounded_queue::publish, unbounded_queue::drain]
+    quint_runs: [unbounded_queue_impl::theDrainTakesTheBufferAndTheListTest, unbounded_queue_impl::aStoppedSenderIsRefusedAfterTheDrainTest]
+    quint_invariants: [unbounded_queue_impl::firstInFirstOut, unbounded_queue_impl::closedForGood]
+    quint_actions: [unbounded_queue_impl::link, unbounded_queue_impl::publish, unbounded_queue_impl::drain]
     mbt_replays: [mbt-replays/unbounded-queue.json]
     rust_tests:
       - crates/actor/kernel/src/kernel/dispatch/message_queue/unbounded_queue_mbt_test.rs::unbounded_queue_mbt
@@ -506,9 +506,9 @@ scenarios:
       - actor/src/main/scala/org/apache/pekko/actor/RepointableActorRef.scala:112-131
       - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:354-370
   SCN-MBX-043:
-    quint_runs: [unbounded_queue::aLookFindsWhatMovesMeanwhileTest]
-    quint_invariants: [unbounded_queue::noHiddenMessage]
-    quint_actions: [unbounded_queue::glance, unbounded_queue::lookAgain, unbounded_queue::link, unbounded_queue::publish, unbounded_queue::count, unbounded_queue::dequeue]
+    quint_runs: [unbounded_queue_impl::aLookFindsWhatMovesMeanwhileTest]
+    quint_invariants: [unbounded_queue_impl::noHiddenMessage]
+    quint_actions: [unbounded_queue_impl::glance, unbounded_queue_impl::lookAgain, unbounded_queue_impl::link, unbounded_queue_impl::publish, unbounded_queue_impl::count, unbounded_queue_impl::dequeue]
     mbt_replays: [mbt-replays/unbounded-queue.json]
     rust_tests:
       - crates/actor/kernel/src/kernel/dispatch/message_queue/unbounded_queue_mbt_test.rs::unbounded_queue_mbt
@@ -612,19 +612,19 @@ scenarios:
       - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:283-292
       - actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:259-266
   SCN-MBX-050:
-    quint_runs: [mailbox_throughput::otherActorGetsItsTurnTest, mailbox_throughput::aloneActorGoesOnTest, mailbox_throughput::turnMayEndEarlyTest, mailbox_throughput::otherActorMayWaitLongerTest]
-    quint_invariants: [mailbox_throughput::everyExecutor, mailbox_throughput::inTheOrderOfTheRequests]
-    quint_actions: [mailbox_throughput::sendMessage, mailbox_throughput::handlerReturns, mailbox_throughput::turnBegins, mailbox_throughput::messageBegins, mailbox_throughput::turnEnds]
+    quint_runs: [mailbox_throughput_contract::otherActorGetsItsTurnTest, mailbox_throughput_contract::aloneActorGoesOnTest, mailbox_throughput_contract::turnMayEndEarlyTest, mailbox_throughput_contract::otherActorMayWaitLongerTest]
+    quint_invariants: [mailbox_throughput_contract::everyExecutor, mailbox_throughput_contract::inTheOrderOfTheRequests]
+    quint_actions: [mailbox_throughput_contract::sendMessage, mailbox_throughput_contract::handlerReturns, mailbox_throughput_contract::turnBegins, mailbox_throughput_contract::messageBegins, mailbox_throughput_contract::turnEnds]
     mbt_replays: [mbt-replays/mailbox-throughput-thread-pool.json]
-    mbt_excluded_reason: 再生は結果が 1 つに決まる settledStep の歩みだけを使う。mailbox_throughput::turnMayEndEarlyTest は番を早く終え、mailbox_throughput::otherActorMayWaitLongerTest は順番を約束しない executor を使うので、その歩みに無い。quint test が検査する
+    mbt_excluded_reason: 再生は結果が 1 つに決まる settledStep の歩みだけを使う。mailbox_throughput_contract::turnMayEndEarlyTest は番を早く終え、mailbox_throughput_contract::otherActorMayWaitLongerTest は順番を約束しない executor を使うので、その歩みに無い。quint test が検査する
     rust_tests:
       - crates/actor/bundle/tests/mailbox_contract/shared_thread.rs::two_actors_on_one_pool_thread_take_turns
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:262-294
   SCN-MBX-051:
-    quint_runs: [mailbox_ownership::backlogOfOneLeavesTheOtherTest, mailbox_ownership::suspensionOfOneLeavesTheOtherTest, mailbox_ownership::stopOfOneLeavesTheOtherTest]
-    quint_invariants: [mailbox_ownership::invariant]
-    quint_actions: [mailbox_ownership::messageBegins, mailbox_ownership::sendMessage, mailbox_ownership::handlerReturns, mailbox_ownership::handlerFails, mailbox_ownership::supervisorResumes, mailbox_ownership::handlerStopsActor]
+    quint_runs: [mailbox_ownership_contract::backlogOfOneLeavesTheOtherTest, mailbox_ownership_contract::suspensionOfOneLeavesTheOtherTest, mailbox_ownership_contract::stopOfOneLeavesTheOtherTest]
+    quint_invariants: [mailbox_ownership_contract::invariant]
+    quint_actions: [mailbox_ownership_contract::messageBegins, mailbox_ownership_contract::sendMessage, mailbox_ownership_contract::handlerReturns, mailbox_ownership_contract::handlerFails, mailbox_ownership_contract::supervisorResumes, mailbox_ownership_contract::handlerStopsActor]
     mbt_replays: [mbt-replays/mailbox-ownership.json, mbt-replays/mailbox-ownership-thread-pool.json]
     rust_tests:
       - crates/actor/bundle/tests/mailbox_contract/separate_mailboxes.rs::two_actors_on_a_fork_join_pool_have_mailboxes_of_their_own
@@ -635,11 +635,11 @@ scenarios:
       - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:542-550
       - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:681-682
   SCN-MBX-052:
-    quint_runs: [mailbox_ownership::teamMemberTakesTheMessageOfABusyOneTest, mailbox_ownership::teamMemberTakesTheMessageOfASuspendedOneTest, mailbox_ownership::teamMemberTakesTheMessageOfAStoppedOneTest]
-    quint_invariants: [mailbox_ownership::invariant]
-    quint_actions: [mailbox_ownership::messageBegins, mailbox_ownership::sendMessage, mailbox_ownership::handlerFails, mailbox_ownership::handlerStopsActor]
+    quint_runs: [mailbox_ownership_contract::teamMemberTakesTheMessageOfABusyOneTest, mailbox_ownership_contract::teamMemberTakesTheMessageOfASuspendedOneTest, mailbox_ownership_contract::teamMemberTakesTheMessageOfAStoppedOneTest]
+    quint_invariants: [mailbox_ownership_contract::invariant]
+    quint_actions: [mailbox_ownership_contract::messageBegins, mailbox_ownership_contract::sendMessage, mailbox_ownership_contract::handlerFails, mailbox_ownership_contract::handlerStopsActor]
     mbt_replays: [mbt-replays/mailbox-ownership-team.json, mbt-replays/mailbox-ownership-team-thread-pool.json]
-    mbt_excluded_reason: 再生は settledTeamStep の歩みだけを使う。mailbox_ownership::teamMemberTakesTheMessageOfASuspendedOneTest と mailbox_ownership::teamMemberTakesTheMessageOfAStoppedOneTest は、空いている仲間が処理できるメッセージがあるうちに失敗か停止をさせるので、その歩みに無い。quint test が検査する。一時停止中の仲間への送信と、両方が処理中のときに一方が停止しても残るメッセージは再生が比べる
+    mbt_excluded_reason: 再生は settledTeamStep の歩みだけを使う。mailbox_ownership_contract::teamMemberTakesTheMessageOfASuspendedOneTest と mailbox_ownership_contract::teamMemberTakesTheMessageOfAStoppedOneTest は、空いている仲間が処理できるメッセージがあるうちに失敗か停止をさせるので、その歩みに無い。quint test が検査する。一時停止中の仲間への送信と、両方が処理中のときに一方が停止しても残るメッセージは再生が比べる
     rust_tests:
       - crates/actor/bundle/tests/mailbox_contract/balancing_team.rs::a_balancing_team_on_a_fork_join_pool_shares_one_mailbox
       - crates/actor/bundle/tests/mailbox_contract/balancing_team.rs::a_balancing_team_on_a_thread_pool_shares_one_mailbox
@@ -753,23 +753,23 @@ negative_control_runs:
     breaks: [mailbox_selection_contract::invariant]
     mbt_replays: [mbt-replays/mailbox-selection-mutants.json]
     rust_tests: [crates/actor/bundle/tests/actor_mailbox_spec.rs::mailbox_selection_rejects_quint_counterexamples]
-  closed_mailbox_routing::droppedClosedWatchTest: {ears_ids: [EARS-MBX-002], breaks: [closed_mailbox_routing::closedWatchAnswered], mbt_excluded_reason: 壊れたモード。quint test が破れを見て、replay_rejects_each_mutant_at_its_send がこの run のトレースを Rust で退ける, rust_tests: [crates/actor/bundle/tests/closed_mailbox_routing_replay_test.rs::replay_rejects_each_mutant_at_its_send]}
-  closed_mailbox_routing::droppedResentStopTest: {ears_ids: [EARS-MBX-003], breaks: [closed_mailbox_routing::lettersMatchSent], mbt_excluded_reason: 壊れたモード。quint test が破れを見て、replay_rejects_each_mutant_at_its_send がこの run のトレースを Rust で退ける, rust_tests: [crates/actor/bundle/tests/closed_mailbox_routing_replay_test.rs::replay_rejects_each_mutant_at_its_send]}
-  closed_mailbox_routing::watchClosedDropBreaksInvariantTest: {ears_ids: [EARS-MBX-002], breaks: [closed_mailbox_routing::closedWatchAnswered], mbt_excluded_reason: 壊れたモード。quint test が破れを見る}
-  closed_mailbox_routing::watchClosedDeadLetterBreaksInvariantTest: {ears_ids: [EARS-MBX-002], breaks: [closed_mailbox_routing::closedWatchAnswered, closed_mailbox_routing::lettersMatchSent], mbt_excluded_reason: 壊れたモード。quint test が破れを見る}
-  closed_mailbox_routing::resumeClosedDropBreaksInvariantTest: {ears_ids: [EARS-MBX-003], breaks: [closed_mailbox_routing::lettersMatchSent], mbt_excluded_reason: 壊れたモード。quint test が破れを見る}
-  closed_mailbox_routing::resumeClosedSuppressedBreaksInvariantTest: {ears_ids: [EARS-MBX-003], breaks: [closed_mailbox_routing::lettersMatchSent], mbt_excluded_reason: 壊れたモード。quint test が破れを見る}
-  closed_mailbox_routing::recreateClosedDropBreaksInvariantTest: {ears_ids: [EARS-MBX-003], breaks: [closed_mailbox_routing::lettersMatchSent], mbt_excluded_reason: 壊れたモード。quint test が破れを見る}
-  closed_mailbox_routing::recreateClosedWrongRecipientBreaksInvariantTest: {ears_ids: [EARS-MBX-003], breaks: [closed_mailbox_routing::lettersMatchSent], mbt_excluded_reason: 壊れたモード。quint test が破れを見る}
-  closed_mailbox_routing::unwatchClosedDeadLetterBreaksInvariantTest: {ears_ids: [EARS-MBX-003], breaks: [closed_mailbox_routing::lettersMatchSent], mbt_excluded_reason: 壊れたモード。quint test が破れを見る}
-  closed_mailbox_routing::unwatchClosedNoticeBreaksInvariantTest: {ears_ids: [EARS-MBX-003], breaks: [closed_mailbox_routing::closedWatchAnswered], mbt_excluded_reason: 壊れたモード。quint test が破れを見る}
-  closed_mailbox_routing::stopClosedPlainDeadLetterBreaksInvariantTest: {ears_ids: [EARS-MBX-003], breaks: [closed_mailbox_routing::lettersMatchSent], mbt_excluded_reason: 壊れたモード。quint test が破れを見る}
-  mailbox_dead_letter_routing::droppedOverflowTest: {ears_ids: [EARS-MBX-004], breaks: [mailbox_dead_letter_routing::rejectedOnSender], mbt_excluded_reason: 壊れたモード。quint test が破れを見て、replay_rejects_each_mutant_at_the_refused_tell がこの run のトレースを Rust で退ける, rust_tests: [crates/actor/bundle/tests/mailbox_dead_letter_replay_test.rs::replay_rejects_each_mutant_at_the_refused_tell]}
-  mailbox_dead_letter_routing::deferredStoppedTellTest: {ears_ids: [EARS-MBX-005], breaks: [mailbox_dead_letter_routing::rejectedOnSender], mbt_excluded_reason: 壊れたモード。quint test が破れを見て、replay_rejects_each_mutant_at_the_refused_tell がこの run のトレースを Rust で退ける, rust_tests: [crates/actor/bundle/tests/mailbox_dead_letter_replay_test.rs::replay_rejects_each_mutant_at_the_refused_tell]}
-  mailbox_dead_letter_routing::suppressedOverflowAsDeadLetterFailsTest: {ears_ids: [EARS-MBX-004], breaks: [mailbox_dead_letter_routing::suppressedRoutedAsSuppressedDeadLetter, mailbox_dead_letter_routing::rejectedOnSender], mbt_excluded_reason: 壊れたモード。quint test が破れを見る}
-  mailbox_dead_letter_routing::suppressedStoppedAsDeadLetterFailsTest: {ears_ids: [EARS-MBX-005], breaks: [mailbox_dead_letter_routing::suppressedRoutedAsSuppressedDeadLetter, mailbox_dead_letter_routing::rejectedOnSender], mbt_excluded_reason: 壊れたモード。quint test が破れを見る}
-  mailbox_dead_letter_routing::plainOverflowAsSuppressedFailsTest: {ears_ids: [EARS-MBX-004], breaks: [mailbox_dead_letter_routing::suppressedRoutedAsSuppressedDeadLetter, mailbox_dead_letter_routing::rejectedOnSender], mbt_excluded_reason: 壊れたモード。quint test が破れを見る}
-  mailbox_dead_letter_routing::suppressedOverflowDroppedFailsTest: {ears_ids: [EARS-MBX-004], breaks: [mailbox_dead_letter_routing::eachTellAccountedFor, mailbox_dead_letter_routing::rejectedOnSender], mbt_excluded_reason: 壊れたモード。quint test が破れを見る}
+  closed_mailbox_routing_contract::droppedClosedWatchTest: {ears_ids: [EARS-MBX-002], breaks: [closed_mailbox_routing_contract::closedWatchAnswered], mbt_excluded_reason: 壊れたモード。quint test が破れを見て、replay_rejects_each_mutant_at_its_send がこの run のトレースを Rust で退ける, rust_tests: [crates/actor/bundle/tests/closed_mailbox_routing_replay_test.rs::replay_rejects_each_mutant_at_its_send]}
+  closed_mailbox_routing_contract::droppedResentStopTest: {ears_ids: [EARS-MBX-003], breaks: [closed_mailbox_routing_contract::lettersMatchSent], mbt_excluded_reason: 壊れたモード。quint test が破れを見て、replay_rejects_each_mutant_at_its_send がこの run のトレースを Rust で退ける, rust_tests: [crates/actor/bundle/tests/closed_mailbox_routing_replay_test.rs::replay_rejects_each_mutant_at_its_send]}
+  closed_mailbox_routing_contract::watchClosedDropBreaksInvariantTest: {ears_ids: [EARS-MBX-002], breaks: [closed_mailbox_routing_contract::closedWatchAnswered], mbt_excluded_reason: 壊れたモード。quint test が破れを見る}
+  closed_mailbox_routing_contract::watchClosedDeadLetterBreaksInvariantTest: {ears_ids: [EARS-MBX-002], breaks: [closed_mailbox_routing_contract::closedWatchAnswered, closed_mailbox_routing_contract::lettersMatchSent], mbt_excluded_reason: 壊れたモード。quint test が破れを見る}
+  closed_mailbox_routing_contract::resumeClosedDropBreaksInvariantTest: {ears_ids: [EARS-MBX-003], breaks: [closed_mailbox_routing_contract::lettersMatchSent], mbt_excluded_reason: 壊れたモード。quint test が破れを見る}
+  closed_mailbox_routing_contract::resumeClosedSuppressedBreaksInvariantTest: {ears_ids: [EARS-MBX-003], breaks: [closed_mailbox_routing_contract::lettersMatchSent], mbt_excluded_reason: 壊れたモード。quint test が破れを見る}
+  closed_mailbox_routing_contract::recreateClosedDropBreaksInvariantTest: {ears_ids: [EARS-MBX-003], breaks: [closed_mailbox_routing_contract::lettersMatchSent], mbt_excluded_reason: 壊れたモード。quint test が破れを見る}
+  closed_mailbox_routing_contract::recreateClosedWrongRecipientBreaksInvariantTest: {ears_ids: [EARS-MBX-003], breaks: [closed_mailbox_routing_contract::lettersMatchSent], mbt_excluded_reason: 壊れたモード。quint test が破れを見る}
+  closed_mailbox_routing_contract::unwatchClosedDeadLetterBreaksInvariantTest: {ears_ids: [EARS-MBX-003], breaks: [closed_mailbox_routing_contract::lettersMatchSent], mbt_excluded_reason: 壊れたモード。quint test が破れを見る}
+  closed_mailbox_routing_contract::unwatchClosedNoticeBreaksInvariantTest: {ears_ids: [EARS-MBX-003], breaks: [closed_mailbox_routing_contract::closedWatchAnswered], mbt_excluded_reason: 壊れたモード。quint test が破れを見る}
+  closed_mailbox_routing_contract::stopClosedPlainDeadLetterBreaksInvariantTest: {ears_ids: [EARS-MBX-003], breaks: [closed_mailbox_routing_contract::lettersMatchSent], mbt_excluded_reason: 壊れたモード。quint test が破れを見る}
+  mailbox_dead_letter_routing_contract::droppedOverflowTest: {ears_ids: [EARS-MBX-004], breaks: [mailbox_dead_letter_routing_contract::rejectedOnSender], mbt_excluded_reason: 壊れたモード。quint test が破れを見て、replay_rejects_each_mutant_at_the_refused_tell がこの run のトレースを Rust で退ける, rust_tests: [crates/actor/bundle/tests/mailbox_dead_letter_replay_test.rs::replay_rejects_each_mutant_at_the_refused_tell]}
+  mailbox_dead_letter_routing_contract::deferredStoppedTellTest: {ears_ids: [EARS-MBX-005], breaks: [mailbox_dead_letter_routing_contract::rejectedOnSender], mbt_excluded_reason: 壊れたモード。quint test が破れを見て、replay_rejects_each_mutant_at_the_refused_tell がこの run のトレースを Rust で退ける, rust_tests: [crates/actor/bundle/tests/mailbox_dead_letter_replay_test.rs::replay_rejects_each_mutant_at_the_refused_tell]}
+  mailbox_dead_letter_routing_contract::suppressedOverflowAsDeadLetterFailsTest: {ears_ids: [EARS-MBX-004], breaks: [mailbox_dead_letter_routing_contract::suppressedRoutedAsSuppressedDeadLetter, mailbox_dead_letter_routing_contract::rejectedOnSender], mbt_excluded_reason: 壊れたモード。quint test が破れを見る}
+  mailbox_dead_letter_routing_contract::suppressedStoppedAsDeadLetterFailsTest: {ears_ids: [EARS-MBX-005], breaks: [mailbox_dead_letter_routing_contract::suppressedRoutedAsSuppressedDeadLetter, mailbox_dead_letter_routing_contract::rejectedOnSender], mbt_excluded_reason: 壊れたモード。quint test が破れを見る}
+  mailbox_dead_letter_routing_contract::plainOverflowAsSuppressedFailsTest: {ears_ids: [EARS-MBX-004], breaks: [mailbox_dead_letter_routing_contract::suppressedRoutedAsSuppressedDeadLetter, mailbox_dead_letter_routing_contract::rejectedOnSender], mbt_excluded_reason: 壊れたモード。quint test が破れを見る}
+  mailbox_dead_letter_routing_contract::suppressedOverflowDroppedFailsTest: {ears_ids: [EARS-MBX-004], breaks: [mailbox_dead_letter_routing_contract::eachTellAccountedFor, mailbox_dead_letter_routing_contract::rejectedOnSender], mbt_excluded_reason: 壊れたモード。quint test が破れを見る}
   mailbox_close_drain_impl::currentOrderTest: {ears_ids: [EARS-MBX-006], breaks: [mailbox_close_drain_impl::placementOrder], mbt_excluded_reason: 壊れたモード。mbt-replays/mailbox-close-drain-mutants.json が変異として退ける}
   mailbox_close_drain_impl::closedUnwindRestoresQueueBugTest: {ears_ids: [EARS-MBX-006], breaks: [mailbox_close_drain_impl::closedUnwindDiscipline], mbt_excluded_reason: 壊れたモード。quint test が破れを見る。Rust では再生していない（mbt-replays/mailbox-close-drain-mutants.json はcurrentOrderTest だけを退ける）。Rust での退けは（#2550）で追う}
   mailbox_close_drain_impl::throwingSubscriberAbortsTailBugTest: {ears_ids: [EARS-MBX-006], breaks: [mailbox_close_drain_impl::doneHasPublishedEverything], mbt_excluded_reason: 壊れたモード。quint test が破れを見る。Rust では再生していない（mbt-replays/mailbox-close-drain-mutants.json はcurrentOrderTest だけを退ける）。Rust での退けは（#2550）で追う}
@@ -789,28 +789,28 @@ negative_control_runs:
   mailbox_scheduling_impl::externalSuspendInterruptsReceiveTest: {ears_ids: [EARS-MBX-009], breaks: [mailbox_scheduling_impl::noInvokeWhileSuspended], mbt_excluded_reason: 壊れたモード。quint test が破れを見る。Rust では再生していない（mbt-replays/mailbox-scheduling-mutants.json は別の 8 つの変異（submits-twice ほか）を持ち、この壊れたモードを持たない）。Rust での退けは（#2550）で追う}
   mailbox_scheduling_impl::lateEnqueueLeavesAMessageInAClosedMailboxTest: {ears_ids: [EARS-MBX-011], breaks: [mailbox_scheduling_impl::closedHoldsNothing], mbt_excluded_reason: 壊れたモード。quint test が破れを見る。Rust では再生していない（mbt-replays/mailbox-scheduling-mutants.json は別の 8 つの変異（submits-twice ほか）を持ち、この壊れたモードを持たない）。Rust での退けは（#2550）で追う}
   mailbox_scheduling_impl::rejectKeepsScheduledStrandsTheMailboxTest: {ears_ids: [EARS-MBX-014], breaks: [mailbox_scheduling_impl::scheduledMatchesTheRun, mailbox_scheduling_impl::refusedLeavesTheBitDown], mbt_excluded_reason: 壊れたモード。mbt-replays/mailbox-scheduling-mutants.json が変異として退ける}
-  control_aware_mailbox::bugNormalBeforeControlTest: {ears_ids: [EARS-MBX-015], breaks: [control_aware_mailbox::controlPriorityRespected], mbt_excluded_reason: 壊れたモード。mbt-replays/control-aware-mailbox-mutants.json が変異として退ける}
-  control_aware_mailbox::bugExceedsCapacityTest: {ears_ids: [EARS-MBX-017], breaks: [control_aware_mailbox::sizeWithinCapacity], mbt_excluded_reason: 壊れたモード。mbt-replays/control-aware-mailbox-mutants.json が変異として退ける}
-  control_aware_mailbox::bugControlLifoTest: {ears_ids: [EARS-MBX-016], breaks: [control_aware_mailbox::controlFifoPreserved], mbt_excluded_reason: 壊れたモード。mbt-replays/control-aware-mailbox-mutants.json が変異として退ける}
-  control_aware_mailbox::bugReusesRejectedIdTest: {ears_ids: [EARS-MBX-016], breaks: [control_aware_mailbox::enqueuedOwnNumber], mbt_excluded_reason: 壊れたモード。quint test が破れを見る}
-  bounded_blocking_queue::bugSignalDroppedTest: {ears_ids: [EARS-MBX-020], breaks: [bounded_blocking_queue::noLostWakeup], mbt_excluded_reason: 壊れたモード。mbt-replays/bounded-blocking-queue-mutants.json が変異として退ける}
-  bounded_blocking_queue::bugPollNoSignalTest: {ears_ids: [EARS-MBX-020], breaks: [bounded_blocking_queue::noLostWakeup], mbt_excluded_reason: 壊れたモード。mbt-replays/bounded-blocking-queue-mutants.json が変異として退ける}
-  bounded_blocking_queue::bugPutNoSignalTest: {ears_ids: [EARS-MBX-020], breaks: [bounded_blocking_queue::noLostWakeup], mbt_excluded_reason: 壊れたモード。mbt-replays/bounded-blocking-queue-mutants.json が変異として退ける}
-  bounded_blocking_queue::bugNoRecheckTest: {ears_ids: [EARS-MBX-021], breaks: [bounded_blocking_queue::bounded], mbt_excluded_reason: 壊れたモード。mbt-replays/bounded-blocking-queue-mutants.json が変異として退ける}
-  bounded_blocking_queue::bugGivesUpAtDeadlineTest: {ears_ids: [EARS-MBX-022], breaks: [bounded_blocking_queue::lateRetryTakesRoom], mbt_excluded_reason: 壊れたモード。mbt-replays/bounded-blocking-queue-mutants.json が変異として退ける}
-  bounded_blocking_queue::bugPanicEmptiesTest: {ears_ids: [EARS-MBX-023], breaks: [bounded_blocking_queue::panickingRemoveKeepsElements], mbt_excluded_reason: 壊れたモード。mbt-replays/bounded-blocking-queue-mutants.json が変異として退ける}
-  bounded_blocking_queue::bugOfferTimeoutNoSignalTest: {ears_ids: [EARS-MBX-022], breaks: [bounded_blocking_queue::noLostWakeup], mbt_excluded_reason: 壊れたモード。mbt-replays/bounded-blocking-queue-mutants.json が変異として退ける}
-  bounded_blocking_queue::bugPollTimeoutNoSignalTest: {ears_ids: [EARS-MBX-022], breaks: [bounded_blocking_queue::noLostWakeup], mbt_excluded_reason: 壊れたモード。mbt-replays/bounded-blocking-queue-mutants.json が変異として退ける}
-  bounded_blocking_queue::bugRemoveNoSignalTest: {ears_ids: [EARS-MBX-027], breaks: [bounded_blocking_queue::noLostWakeup], mbt_excluded_reason: 壊れたモード。mbt-replays/bounded-blocking-queue-mutants.json が変異として退ける}
-  bounded_blocking_queue::bugPeekRemovesTest: {ears_ids: [EARS-MBX-026], breaks: [bounded_blocking_queue::peekPreservesQueue], mbt_excluded_reason: 壊れたモード。mbt-replays/bounded-blocking-queue-mutants.json が変異として退ける}
-  bounded_blocking_queue::bugDrainNoSignalTest: {ears_ids: [EARS-MBX-027], breaks: [bounded_blocking_queue::noLostWakeup], mbt_excluded_reason: 壊れたモード。mbt-replays/bounded-blocking-queue-mutants.json が変異として退ける}
-  bounded_blocking_queue_iterator::bugByInsertOnlyTest: {ears_ids: [EARS-MBX-024], breaks: [bounded_blocking_queue_iterator::removeTakesTheSameObject], mbt_excluded_reason: 壊れたモード。mbt-replays/bounded-blocking-queue-iterator-mutants.json が変異として退ける}
-  bounded_blocking_queue_iterator::bugByValueTest: {ears_ids: [EARS-MBX-024], breaks: [bounded_blocking_queue_iterator::removeTakesTheSameObject], mbt_excluded_reason: 壊れたモード。mbt-replays/bounded-blocking-queue-iterator-mutants.json が変異として退ける}
-  bounded_push_wait::lateEnqueueBreaksTheGateTest: {ears_ids: [EARS-MBX-019], breaks: [bounded_push_wait::noLateEnqueue], mbt_excluded_reason: 壊れたモード。mbt-replays/bounded-push-wait-mutants.json が変異として退ける}
-  bounded_push_wait::closeWithoutWakeStrandsTheWaiterTest: {ears_ids: [EARS-MBX-019], breaks: [bounded_push_wait::closeWakesWaiters], mbt_excluded_reason: 壊れたモード。mbt-replays/bounded-push-wait-mutants.json が変異として退ける}
-  bounded_push_wait::immediateWaitsBreaksInvariantTest: {ears_ids: [EARS-MBX-018], breaks: [bounded_push_wait::immediateNeverBlocks], mbt_excluded_reason: 壊れたモード。mbt-replays/bounded-push-wait-mutants.json が変異として退ける}
-  bounded_push_wait::infiniteTimesOutBreaksInvariantTest: {ears_ids: [EARS-MBX-019], breaks: [bounded_push_wait::infiniteNeverTimesOut], mbt_excluded_reason: 壊れたモード。mbt-replays/bounded-push-wait-mutants.json が変異として退ける}
-  bounded_push_wait::swappedDurationFieldsBreakTheValueTest: {ears_ids: [EARS-MBX-028], breaks: [bounded_push_wait::durationConversionPreservesValue], mbt_excluded_reason: 壊れたモード。quint test が破れを見る。Rust の変換は Lean の定理が縛る}
+  control_aware_mailbox_contract::bugNormalBeforeControlTest: {ears_ids: [EARS-MBX-015], breaks: [control_aware_mailbox_contract::controlPriorityRespected], mbt_excluded_reason: 壊れたモード。mbt-replays/control-aware-mailbox-mutants.json が変異として退ける}
+  control_aware_mailbox_contract::bugExceedsCapacityTest: {ears_ids: [EARS-MBX-017], breaks: [control_aware_mailbox_contract::sizeWithinCapacity], mbt_excluded_reason: 壊れたモード。mbt-replays/control-aware-mailbox-mutants.json が変異として退ける}
+  control_aware_mailbox_contract::bugControlLifoTest: {ears_ids: [EARS-MBX-016], breaks: [control_aware_mailbox_contract::controlFifoPreserved], mbt_excluded_reason: 壊れたモード。mbt-replays/control-aware-mailbox-mutants.json が変異として退ける}
+  control_aware_mailbox_contract::bugReusesRejectedIdTest: {ears_ids: [EARS-MBX-016], breaks: [control_aware_mailbox_contract::enqueuedOwnNumber], mbt_excluded_reason: 壊れたモード。quint test が破れを見る}
+  bounded_blocking_queue_contract::bugSignalDroppedTest: {ears_ids: [EARS-MBX-020], breaks: [bounded_blocking_queue_contract::noLostWakeup], mbt_excluded_reason: 壊れたモード。mbt-replays/bounded-blocking-queue-mutants.json が変異として退ける}
+  bounded_blocking_queue_contract::bugPollNoSignalTest: {ears_ids: [EARS-MBX-020], breaks: [bounded_blocking_queue_contract::noLostWakeup], mbt_excluded_reason: 壊れたモード。mbt-replays/bounded-blocking-queue-mutants.json が変異として退ける}
+  bounded_blocking_queue_contract::bugPutNoSignalTest: {ears_ids: [EARS-MBX-020], breaks: [bounded_blocking_queue_contract::noLostWakeup], mbt_excluded_reason: 壊れたモード。mbt-replays/bounded-blocking-queue-mutants.json が変異として退ける}
+  bounded_blocking_queue_contract::bugNoRecheckTest: {ears_ids: [EARS-MBX-021], breaks: [bounded_blocking_queue_contract::bounded], mbt_excluded_reason: 壊れたモード。mbt-replays/bounded-blocking-queue-mutants.json が変異として退ける}
+  bounded_blocking_queue_contract::bugGivesUpAtDeadlineTest: {ears_ids: [EARS-MBX-022], breaks: [bounded_blocking_queue_contract::lateRetryTakesRoom], mbt_excluded_reason: 壊れたモード。mbt-replays/bounded-blocking-queue-mutants.json が変異として退ける}
+  bounded_blocking_queue_contract::bugPanicEmptiesTest: {ears_ids: [EARS-MBX-023], breaks: [bounded_blocking_queue_contract::panickingRemoveKeepsElements], mbt_excluded_reason: 壊れたモード。mbt-replays/bounded-blocking-queue-mutants.json が変異として退ける}
+  bounded_blocking_queue_contract::bugOfferTimeoutNoSignalTest: {ears_ids: [EARS-MBX-022], breaks: [bounded_blocking_queue_contract::noLostWakeup], mbt_excluded_reason: 壊れたモード。mbt-replays/bounded-blocking-queue-mutants.json が変異として退ける}
+  bounded_blocking_queue_contract::bugPollTimeoutNoSignalTest: {ears_ids: [EARS-MBX-022], breaks: [bounded_blocking_queue_contract::noLostWakeup], mbt_excluded_reason: 壊れたモード。mbt-replays/bounded-blocking-queue-mutants.json が変異として退ける}
+  bounded_blocking_queue_contract::bugRemoveNoSignalTest: {ears_ids: [EARS-MBX-027], breaks: [bounded_blocking_queue_contract::noLostWakeup], mbt_excluded_reason: 壊れたモード。mbt-replays/bounded-blocking-queue-mutants.json が変異として退ける}
+  bounded_blocking_queue_contract::bugPeekRemovesTest: {ears_ids: [EARS-MBX-026], breaks: [bounded_blocking_queue_contract::peekPreservesQueue], mbt_excluded_reason: 壊れたモード。mbt-replays/bounded-blocking-queue-mutants.json が変異として退ける}
+  bounded_blocking_queue_contract::bugDrainNoSignalTest: {ears_ids: [EARS-MBX-027], breaks: [bounded_blocking_queue_contract::noLostWakeup], mbt_excluded_reason: 壊れたモード。mbt-replays/bounded-blocking-queue-mutants.json が変異として退ける}
+  bounded_blocking_queue_iterator_contract::bugByInsertOnlyTest: {ears_ids: [EARS-MBX-024], breaks: [bounded_blocking_queue_iterator_contract::removeTakesTheSameObject], mbt_excluded_reason: 壊れたモード。mbt-replays/bounded-blocking-queue-iterator-mutants.json が変異として退ける}
+  bounded_blocking_queue_iterator_contract::bugByValueTest: {ears_ids: [EARS-MBX-024], breaks: [bounded_blocking_queue_iterator_contract::removeTakesTheSameObject], mbt_excluded_reason: 壊れたモード。mbt-replays/bounded-blocking-queue-iterator-mutants.json が変異として退ける}
+  bounded_push_wait_impl::lateEnqueueBreaksTheGateTest: {ears_ids: [EARS-MBX-019], breaks: [bounded_push_wait_impl::noLateEnqueue], mbt_excluded_reason: 壊れたモード。mbt-replays/bounded-push-wait-mutants.json が変異として退ける}
+  bounded_push_wait_impl::closeWithoutWakeStrandsTheWaiterTest: {ears_ids: [EARS-MBX-019], breaks: [bounded_push_wait_impl::closeWakesWaiters], mbt_excluded_reason: 壊れたモード。mbt-replays/bounded-push-wait-mutants.json が変異として退ける}
+  bounded_push_wait_impl::immediateWaitsBreaksInvariantTest: {ears_ids: [EARS-MBX-018], breaks: [bounded_push_wait_impl::immediateNeverBlocks], mbt_excluded_reason: 壊れたモード。mbt-replays/bounded-push-wait-mutants.json が変異として退ける}
+  bounded_push_wait_impl::infiniteTimesOutBreaksInvariantTest: {ears_ids: [EARS-MBX-019], breaks: [bounded_push_wait_impl::infiniteNeverTimesOut], mbt_excluded_reason: 壊れたモード。mbt-replays/bounded-push-wait-mutants.json が変異として退ける}
+  bounded_push_wait_impl::swappedDurationFieldsBreakTheValueTest: {ears_ids: [EARS-MBX-028], breaks: [bounded_push_wait_impl::durationConversionPreservesValue], mbt_excluded_reason: 壊れたモード。quint test が破れを見る。Rust の変換は Lean の定理が縛る}
   mailbox_send_admission_impl::skipLateDrainTest:
     ears_ids: [EARS-MBX-011]
     breaks: [mailbox_send_admission_impl::nothingStrandedAfterClose]
@@ -916,39 +916,39 @@ negative_control_runs:
     breaks: [unstarted_queue_impl::refusedOnlyOnceClosed]
     mbt_replays: [mbt-replays/unstarted-queue-mutants.json]
     rust_tests: [crates/actor/kernel/src/kernel/dispatch/unstarted_queue_mbt_test.rs::unstarted_queue_mbt_rejects_each_mutant]
-  unbounded_queue::ignoreAChangedFrontTest:
+  unbounded_queue_impl::ignoreAChangedFrontTest:
     ears_ids: [EARS-MBX-030]
-    breaks: [unbounded_queue::firstInFirstOut]
+    breaks: [unbounded_queue_impl::firstInFirstOut]
     mbt_replays: [mbt-replays/unbounded-queue-mutants.json]
     rust_tests: [crates/actor/kernel/src/kernel/dispatch/message_queue/unbounded_queue_mbt_test.rs::unbounded_queue_mbt_rejects_each_mutant]
-  unbounded_queue::latestFirstTest:
+  unbounded_queue_impl::latestFirstTest:
     ears_ids: [EARS-MBX-030]
-    breaks: [unbounded_queue::firstInFirstOut]
+    breaks: [unbounded_queue_impl::firstInFirstOut]
     mbt_replays: [mbt-replays/unbounded-queue-mutants.json]
     rust_tests: [crates/actor/kernel/src/kernel/dispatch/message_queue/unbounded_queue_mbt_test.rs::unbounded_queue_mbt_rejects_each_mutant]
-  unbounded_queue::lookAtTheListOnlyTest:
+  unbounded_queue_impl::lookAtTheListOnlyTest:
     ears_ids: [EARS-MBX-030]
-    breaks: [unbounded_queue::noHiddenMessage]
+    breaks: [unbounded_queue_impl::noHiddenMessage]
     mbt_replays: [mbt-replays/unbounded-queue-mutants.json]
     rust_tests: [crates/actor/kernel/src/kernel/dispatch/message_queue/unbounded_queue_mbt_test.rs::unbounded_queue_mbt_rejects_each_mutant]
-  unbounded_queue::lookAtTheBufferFirstTest:
+  unbounded_queue_impl::lookAtTheBufferFirstTest:
     ears_ids: [EARS-MBX-030]
-    breaks: [unbounded_queue::noHiddenMessage]
+    breaks: [unbounded_queue_impl::noHiddenMessage]
     mbt_replays: [mbt-replays/unbounded-queue-mutants.json]
     rust_tests: [crates/actor/kernel/src/kernel/dispatch/message_queue/unbounded_queue_mbt_test.rs::unbounded_queue_mbt_rejects_each_mutant]
-  unbounded_queue::drainTheBufferOnlyTest:
+  unbounded_queue_impl::drainTheBufferOnlyTest:
     ears_ids: [EARS-MBX-006]
-    breaks: [unbounded_queue::closedForGood]
+    breaks: [unbounded_queue_impl::closedForGood]
     mbt_replays: [mbt-replays/unbounded-queue-mutants.json]
     rust_tests: [crates/actor/kernel/src/kernel/dispatch/message_queue/unbounded_queue_mbt_test.rs::unbounded_queue_mbt_rejects_each_mutant]
-  unbounded_queue::leaveOpenTest:
+  unbounded_queue_impl::leaveOpenTest:
     ears_ids: [EARS-MBX-011]
-    breaks: [unbounded_queue::closedForGood]
+    breaks: [unbounded_queue_impl::closedForGood]
     mbt_replays: [mbt-replays/unbounded-queue-mutants.json]
     rust_tests: [crates/actor/kernel/src/kernel/dispatch/message_queue/unbounded_queue_mbt_test.rs::unbounded_queue_mbt_rejects_each_mutant]
-  unbounded_queue::reopenOnTakeTest:
+  unbounded_queue_impl::reopenOnTakeTest:
     ears_ids: [EARS-MBX-011]
-    breaks: [unbounded_queue::closedForGood]
+    breaks: [unbounded_queue_impl::closedForGood]
     mbt_replays: [mbt-replays/unbounded-queue-mutants.json]
     rust_tests: [crates/actor/kernel/src/kernel/dispatch/message_queue/unbounded_queue_mbt_test.rs::unbounded_queue_mbt_rejects_each_mutant]
   system_message_list_impl::enterAfterTheMarkTest:
@@ -994,29 +994,29 @@ negative_control_runs:
     ears_ids: [EARS-MBX-007, EARS-MBX-038]
     breaks: [system_message_list_impl::nothingIsStranded]
     mbt_excluded_reason: 壊れたモード。quint test が破れを見る。再生は Mailbox::system_send と MailboxRun::run を段に分けて自分で見直しを呼ぶので、見直しを忘れた版を見分けられない。見直しを含めた全体は run_test.rs と tools/kernel-loom-tests の system_list.rs が見る
-  priority_mailbox::bugFifoInsteadOfPriorityTest:
+  priority_mailbox_contract::bugFifoInsteadOfPriorityTest:
     ears_ids: [EARS-MBX-029]
-    breaks: [priority_mailbox::priorityRespected]
+    breaks: [priority_mailbox_contract::priorityRespected]
     mbt_excluded_reason: 壊れたモード。quint test が破れを見て、mbt-replays/priority-mailbox-fifo-instead-of-priority.json が変異として Rust で退ける
     rust_tests: [crates/actor/bundle/tests/priority_mailbox_mbt_test.rs::priority_mailbox_rejects_fifo_instead_of_priority]
-  priority_mailbox::bugLifoSamePriorityTest:
+  priority_mailbox_contract::bugLifoSamePriorityTest:
     ears_ids: [EARS-MBX-029]
-    breaks: [priority_mailbox::stabilityRespected]
+    breaks: [priority_mailbox_contract::stabilityRespected]
     mbt_excluded_reason: 壊れたモード。quint test が破れを見て、mbt-replays/priority-mailbox-lifo-same-priority.json が変異として Rust で退ける
     rust_tests: [crates/actor/bundle/tests/priority_mailbox_mbt_test.rs::priority_mailbox_rejects_lifo_same_priority]
-  priority_mailbox::bugBoundedExceedsCapacityTest:
+  priority_mailbox_contract::bugBoundedExceedsCapacityTest:
     ears_ids: [EARS-MBX-029]
-    breaks: [priority_mailbox::withinCapacity]
+    breaks: [priority_mailbox_contract::withinCapacity]
     mbt_excluded_reason: 壊れたモード。quint test が破れを見て、mbt-replays/priority-mailbox-bounded-exceeds-capacity.json が変異として Rust で退ける
     rust_tests: [crates/actor/bundle/tests/priority_mailbox_mbt_test.rs::priority_mailbox_rejects_bounded_exceeds_capacity]
-  priority_mailbox::bugDrainToFifoOrderTest:
+  priority_mailbox_contract::bugDrainToFifoOrderTest:
     ears_ids: [EARS-MBX-027]
-    breaks: [priority_mailbox::drainToRespectsOrder]
+    breaks: [priority_mailbox_contract::drainToRespectsOrder]
     mbt_excluded_reason: 壊れたモード。quint test が破れを見て、mbt-replays/priority-mailbox-drain-to-fifo-order.json が変異として Rust で退ける
     rust_tests: [crates/actor/bundle/tests/priority_mailbox_mbt_test.rs::priority_mailbox_rejects_drain_to_fifo_order]
-  priority_mailbox::bugCleanUpFifoOrderTest:
+  priority_mailbox_contract::bugCleanUpFifoOrderTest:
     ears_ids: [EARS-MBX-006]
-    breaks: [priority_mailbox::cleanUpRespectsOrder]
+    breaks: [priority_mailbox_contract::cleanUpRespectsOrder]
     mbt_excluded_reason: 壊れたモード。quint test が破れを見て、mbt-replays/priority-mailbox-cleanup-fifo-order.json が変異として Rust で退ける
     rust_tests: [crates/actor/bundle/tests/priority_mailbox_mbt_test.rs::priority_mailbox_rejects_cleanup_fifo_order]
 
@@ -1119,49 +1119,49 @@ negative_control_runs:
     breaks: [mailbox_contract::invariant]
     mbt_replays: [mbt-replays/mailbox-contract-mutants.json]
     rust_tests: [crates/actor/bundle/tests/mailbox_contract/one_actor.rs::one_actor_differs_from_each_broken_contract]
-  mailbox_throughput::turnBugHasNoLimitTest:
+  mailbox_throughput_contract::turnBugHasNoLimitTest:
     ears_ids: [EARS-MBX-035]
-    breaks: [mailbox_throughput::everyExecutor, mailbox_throughput::inTheOrderOfTheRequests]
+    breaks: [mailbox_throughput_contract::everyExecutor, mailbox_throughput_contract::inTheOrderOfTheRequests]
     mbt_replays: [mbt-replays/mailbox-throughput-mutants.json]
     rust_tests: [crates/actor/bundle/tests/mailbox_contract/shared_thread.rs::two_actors_on_one_thread_differ_from_each_broken_turn]
-  mailbox_throughput::turnBugForgetsActorTest:
+  mailbox_throughput_contract::turnBugForgetsActorTest:
     ears_ids: [EARS-MBX-035]
-    breaks: [mailbox_throughput::everyExecutor]
+    breaks: [mailbox_throughput_contract::everyExecutor]
     mbt_replays: [mbt-replays/mailbox-throughput-mutants.json]
     rust_tests: [crates/actor/bundle/tests/mailbox_contract/shared_thread.rs::two_actors_on_one_thread_differ_from_each_broken_turn]
-  mailbox_ownership::sharedMailboxTakesAMessageTest:
+  mailbox_ownership_contract::sharedMailboxTakesAMessageTest:
     ears_ids: [EARS-MBX-036]
-    breaks: [mailbox_ownership::invariant]
+    breaks: [mailbox_ownership_contract::invariant]
     mbt_replays: [mbt-replays/mailbox-ownership-mutants.json]
     rust_tests: [crates/actor/bundle/tests/mailbox_contract/separate_mailboxes.rs::two_actors_differ_from_actors_that_share_a_mailbox]
-  mailbox_ownership::sharedMailboxOverflowsForTheOtherTest:
+  mailbox_ownership_contract::sharedMailboxOverflowsForTheOtherTest:
     ears_ids: [EARS-MBX-036]
-    breaks: [mailbox_ownership::invariant]
+    breaks: [mailbox_ownership_contract::invariant]
     mbt_replays: [mbt-replays/mailbox-ownership-mutants.json]
     rust_tests: [crates/actor/bundle/tests/mailbox_contract/separate_mailboxes.rs::two_actors_differ_from_actors_that_share_a_mailbox]
-  mailbox_ownership::sharedMailboxIsEmptiedByTheOtherTest:
+  mailbox_ownership_contract::sharedMailboxIsEmptiedByTheOtherTest:
     ears_ids: [EARS-MBX-036]
-    breaks: [mailbox_ownership::invariant]
+    breaks: [mailbox_ownership_contract::invariant]
     mbt_replays: [mbt-replays/mailbox-ownership-mutants.json]
     rust_tests: [crates/actor/bundle/tests/mailbox_contract/separate_mailboxes.rs::two_actors_differ_from_actors_that_share_a_mailbox]
-  mailbox_ownership::membersApartLeaveTheMessageTest:
+  mailbox_ownership_contract::membersApartLeaveTheMessageTest:
     ears_ids: [EARS-MBX-037]
-    breaks: [mailbox_ownership::invariant]
+    breaks: [mailbox_ownership_contract::invariant]
     mbt_replays: [mbt-replays/mailbox-ownership-team-mutants.json]
     rust_tests: [crates/actor/bundle/tests/mailbox_contract/balancing_team.rs::a_balancing_team_differs_from_each_broken_team]
-  mailbox_ownership::stopBugEmptiesTheTeamTest:
+  mailbox_ownership_contract::stopBugEmptiesTheTeamTest:
     ears_ids: [EARS-MBX-037]
-    breaks: [mailbox_ownership::invariant]
+    breaks: [mailbox_ownership_contract::invariant]
     mbt_replays: [mbt-replays/mailbox-ownership-team-mutants.json]
     rust_tests: [crates/actor/bundle/tests/mailbox_contract/balancing_team.rs::a_balancing_team_differs_from_each_broken_team]
-  mailbox_ownership::beginBugLeavesTheMessageTest:
+  mailbox_ownership_contract::beginBugLeavesTheMessageTest:
     ears_ids: [EARS-MBX-037]
-    breaks: [mailbox_ownership::invariant]
+    breaks: [mailbox_ownership_contract::invariant]
     mbt_replays: [mbt-replays/mailbox-ownership-team-mutants.json]
     rust_tests: [crates/actor/bundle/tests/mailbox_contract/balancing_team.rs::a_balancing_team_differs_from_each_broken_team]
-  mailbox_ownership::beginBugChangesTheMessageTest:
+  mailbox_ownership_contract::beginBugChangesTheMessageTest:
     ears_ids: [EARS-MBX-037]
-    breaks: [mailbox_ownership::invariant]
+    breaks: [mailbox_ownership_contract::invariant]
     mbt_replays: [mbt-replays/mailbox-ownership-team-mutants.json]
     rust_tests: [crates/actor/bundle/tests/mailbox_contract/balancing_team.rs::a_balancing_team_differs_from_each_broken_team]
 source_cases:

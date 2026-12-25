@@ -1,7 +1,7 @@
 {
   "issue": 2512,
   "behavior": "A BroadcastHub ends when its producer has completed and no consumer is attached, or when its last consumer has read everything or left. A consumer that comes later completes at once and gets no element",
-  "spec": "crates/stream/bundle/specs/broadcast_hub_internals.qnt",
+  "spec": "crates/stream/kernel/specs/impl/broadcast_hub_internals_impl.qnt",
   "module": "broadcast_hub_internals",
   "run": "completesWithoutConsumersTest",
   "replay": "stream-broadcast-hub",

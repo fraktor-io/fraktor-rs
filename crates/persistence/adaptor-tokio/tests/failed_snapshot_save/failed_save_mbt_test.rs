@@ -44,7 +44,7 @@ use crate::{
   mbt_support_test::{assert_rejects_mutants, pick, replay_mbt, Mutant},
 };
 
-const SPEC: &str = "specs/persistence_failed_snapshot_save.qnt";
+const SPEC: &str = "specs/interface/persistence_failed_snapshot_save_contract.qnt";
 const TICK: Duration = Duration::from_secs(10);
 /// How long the threads get for one step. No outcome is decided by it.
 const HUNG: Duration = Duration::from_secs(10);

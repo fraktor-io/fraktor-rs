@@ -62,7 +62,7 @@ use crate::{
   walks::{Recorder, Walks, SAMPLES, SEED},
 };
 
-const SPEC: &str = "../typed/specs/guardian_startup.qnt";
+const SPEC: &str = "../typed/specs/interface/guardian_startup_contract.qnt";
 const STEPS: usize = 12;
 const GUARDIAN: &str = "guardian-dispatcher";
 

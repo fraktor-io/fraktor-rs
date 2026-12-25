@@ -1,9 +1,0 @@
-{
-  "spec": "crates/edge/kernel/specs/edge_gateway_proxy.qnt",
-  "main": "edge_gateway_proxy",
-  "invariant": "invariant",
-  "max_steps": 6,
-  "timeout_sec": 60,
-  "full_max_steps": 6,
-  "full_timeout_sec": 90
-}

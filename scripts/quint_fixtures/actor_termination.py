@@ -1,4 +1,4 @@
-"""The fixture of crates/actor/bundle/specs/actor_termination.qnt."""
+"""The fixture of crates/actor/kernel/specs/impl/actor_termination_impl.qnt."""
 
 from __future__ import annotations
 
@@ -76,7 +76,7 @@ def project_world(world: dict) -> dict:
 # the system until idle between inputs, or, for the runs that leave system
 # messages pending before an input, by stepping its actors.
 FIXTURE = Fixture(
-    spec="crates/actor/bundle/specs/actor_termination_tests.qnt",
+    spec="crates/actor/kernel/specs/impl/actor_termination_tests_impl.qnt",
     out="crates/actor/bundle/tests/actor_termination_traces.json",
     runs=RUNS,
     fields=("w",),

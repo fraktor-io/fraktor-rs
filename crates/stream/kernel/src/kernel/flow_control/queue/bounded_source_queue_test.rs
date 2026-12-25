@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! 1:1 replay of the bounded-queue runs of `specs/bounded_queue.qnt` against
+//! 1:1 replay of the bounded-queue runs of `specs/interface/bounded_queue_contract.qnt` against
 //! the state the queue keeps (`BoundedState`), read from the queue itself.
 //! `tests/bounded_queue_mbt_test.rs` replays the whole spec through the public
 //! API, which cannot read the state; this replay drives the same bounded

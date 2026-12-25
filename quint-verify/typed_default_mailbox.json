@@ -1,9 +1,0 @@
-{
-  "spec": "crates/actor/typed/specs/typed_default_mailbox.qnt",
-  "main": "typed_default_mailbox",
-  "invariant": "invariant",
-  "max_steps": 2,
-  "timeout_sec": 60,
-  "full_max_steps": 2,
-  "full_timeout_sec": 90
-}

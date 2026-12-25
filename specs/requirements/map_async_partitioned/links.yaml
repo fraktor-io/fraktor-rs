@@ -2,7 +2,7 @@
 domain: map_async_partitioned
 domain_code: MAP
 quint:
-  spec: crates/stream/kernel/specs/map_async_partitioned.qnt
+  spec: crates/stream/kernel/specs/interface/map_async_partitioned_contract.qnt
   invariant_root: invariant
   step_action: step
   model_internal: [init, initWith, step, idle]

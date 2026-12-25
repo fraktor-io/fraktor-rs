@@ -1,11 +1,11 @@
-"""The fixture of crates/actor/typed/specs/typed_receive_timeout.qnt (#2625)."""
+"""The fixture of crates/actor/typed/specs/interface/typed_receive_timeout_contract.qnt (#2625)."""
 
 from __future__ import annotations
 
 from quint_fixtures import Fixture, Mutant
 
 FIXTURE = Fixture(
-    spec="crates/actor/typed/specs/typed_receive_timeout.qnt",
+    spec="crates/actor/typed/specs/interface/typed_receive_timeout_contract.qnt",
     out="crates/actor/testkit-typed/tests/typed_receive_timeout_traces.json",
     runs=(
         "setThenDeadlineTest",

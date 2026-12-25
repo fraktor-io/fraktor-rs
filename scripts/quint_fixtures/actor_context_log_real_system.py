@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""The fixture of crates/actor/typed/specs/actor_context_log_real_system.qnt (#2037).
+"""The fixture of crates/actor/typed/specs/interface/actor_context_log_real_system_contract.qnt (#2037).
 
 Integers as numbers, and each published entry as `[level, logger, marker, hasCause, tags, hasSourceThread]`.
 """
@@ -27,7 +27,7 @@ def project(field: str, value: object) -> object:
 
 
 FIXTURE = Fixture(
-    spec="crates/actor/typed/specs/actor_context_log_real_system.qnt",
+    spec="crates/actor/typed/specs/interface/actor_context_log_real_system_contract.qnt",
     out="crates/actor/testkit-typed/tests/actor_context_log_real_system_traces.json",
     runs=(
         "defaultInfoAndFilterTest",

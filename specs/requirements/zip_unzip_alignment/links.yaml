@@ -2,7 +2,7 @@
 domain: zip_unzip_alignment
 domain_code: ZUA
 quint:
-  spec: crates/stream/kernel/specs/zip_unzip_alignment.qnt
+  spec: crates/stream/kernel/specs/interface/zip_unzip_alignment_contract.qnt
   invariant_root: invariant
   step_action: step
   model_internal:

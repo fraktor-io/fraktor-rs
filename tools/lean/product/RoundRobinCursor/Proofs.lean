@@ -1,7 +1,7 @@
 /-
 Proofs about `RoundRobinCursor` (`crates/actor/typed-domain/src/routing/round_robin_cursor.rs`,
 #2626) against `RoundRobinCursor.Spec`, translated from
-`crates/actor/typed/specs/typed_pool_router.qnt`: `selectIdx` and the `nextIdx' = idx + 1`
+`crates/actor/typed/specs/interface/typed_pool_router_contract.qnt`: `selectIdx` and the `nextIdx' = idx + 1`
 of the action `route`, `firstDiffIndex` and `updatedIdx` of the action `handleTerminated`, and the
 invariant `cursorBounded`. `no_skip_on_removal` states the run `keepsRoutingAfterStopTest`
 (Pekko v2.0.0 `RoutingLogicSpec.scala:47-61`, "not skip one on removal") for any sorted routees.

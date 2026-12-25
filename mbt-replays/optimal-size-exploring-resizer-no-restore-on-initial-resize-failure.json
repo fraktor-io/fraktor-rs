@@ -9,7 +9,7 @@
   "job": "check",
   "step": "cargo test",
   "generator": "scripts/quint_run_fixtures.py",
-  "spec": "crates/actor/bundle/specs/optimal_size_exploring_resizer.qnt",
+  "spec": "crates/actor/bundle/specs/interface/optimal_size_exploring_resizer_contract.qnt",
   "test": "optimal_size_exploring_resizer_rejects_no_restore_on_initial_resize_failure",
   "fixture": "crates/actor/bundle/tests/optimal_size_exploring_resizer_no_restore_on_initial_resize_failure_traces.json"
 }

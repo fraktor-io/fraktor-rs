@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""The fixture of crates/actor/bundle/specs/backoff_supervisor.qnt (#1748).
+"""The fixture of crates/actor/bundle/specs/interface/backoff_supervisor_contract.qnt (#1748).
 
 Every run projects the supervisor's and the child's liveness, the child's
 generation, the restart count and the last reply. Each mutant breaks one rule

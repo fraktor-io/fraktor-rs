@@ -1,7 +1,7 @@
 {
   "issue": 1564,
   "behavior": "dispatcher の実行器が切符を 2 回断ったとき、断った予約がまだ列で待つなら取り下げて mailbox を idle にし（I15）、その予約が別の切符でもう走っていたり mailbox の無い仕事の切符だったり、系の終了が手で回していたりするなら、新しい予約を取り下げずに slot が切符を預かり、待つ仕事がどれも切符を持つ",
-  "spec": "crates/actor/bundle/specs/dispatcher_tickets.qnt",
+  "spec": "crates/actor/kernel/specs/impl/dispatcher_tickets_impl.qnt",
   "module": "dispatcher_tickets",
   "run": "takenReservationKeepsATicketTest",
   "replay": "dispatcher-tickets",

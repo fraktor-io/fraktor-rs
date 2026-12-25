@@ -42,7 +42,7 @@ No compatibility shim accepts the legacy schema. Every `mbt-replays/<id>.json` f
 
 ```json
 {
-  "spec": "crates/actor/bundle/specs/bounded_stash.qnt",
+  "spec": "crates/actor/bundle/specs/interface/bounded_stash_contract.qnt",
   "source": "crates/actor/bundle/tests/bounded_stash_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor-kernel",
@@ -116,7 +116,7 @@ Files containing none of the listed primitives (module wiring and re-exports, er
     2. The file itself defines neither `run` nor `action` (pure types, functions, and constants).
   - Conversely, a `.qnt` file that is imported elsewhere but also defines `action` or `run` (for example, `mailbox_selection.qnt`) is treated as an executable spec and requires registration.
 - **No tool-input exemption.**
-  - A spec that dedicated scripts under `scripts/` also read still needs its `mbt-replays` and `quint-verify` registrations. `crates/actor/bundle/specs/condition_one_clones.qnt`, which `scripts/condition_one_clones_sections.py` and `scripts/condition_one_coverage.py` read, has a call-level replay (#1158). Its per-step clone counts are tracked in #1291.
+  - A spec that dedicated scripts under `scripts/` also read still needs its `mbt-replays` and `quint-verify` registrations. `crates/actor/kernel/specs/impl/condition_one_clones_impl.qnt`, which `scripts/condition_one_clones_sections.py` and `scripts/condition_one_coverage.py` read, has a call-level replay (#1158). Its per-step clone counts are tracked in #1291.
 
 ## 5. Strict gate `scripts/check_mbt_gate.py` and violation codes
 

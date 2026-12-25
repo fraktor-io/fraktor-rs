@@ -2,7 +2,7 @@
 domain: remote_system_message
 domain_code: RSM
 quint:
-  spec: crates/remote/kernel/specs/remote_system_message.qnt
+  spec: crates/remote/kernel/specs/interface/remote_system_message_contract.qnt
   invariant_root: safetyProperties
   step_action: step
   model_internal:

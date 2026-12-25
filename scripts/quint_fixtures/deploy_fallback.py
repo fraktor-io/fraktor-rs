@@ -1,4 +1,4 @@
-"""The fixture of crates/actor/bundle/specs/deploy_fallback.qnt (#1358)."""
+"""The fixture of crates/actor/bundle/specs/interface/deploy_fallback_contract.qnt (#1358)."""
 
 from __future__ import annotations
 

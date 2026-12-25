@@ -1,0 +1,9 @@
+{
+  "spec": "crates/actor/bundle/specs/interface/message_buffer_contract.qnt",
+  "main": "message_buffer",
+  "invariant": "invariant",
+  "max_steps": 4,
+  "timeout_sec": 90,
+  "full_max_steps": 4,
+  "full_timeout_sec": 120
+}

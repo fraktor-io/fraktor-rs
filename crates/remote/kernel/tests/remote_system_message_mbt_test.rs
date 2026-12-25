@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Replay of `specs/remote_system_message.qnt` on `SystemMessageDelivery` and `SystemMessageAcker`
+//! Replay of `specs/interface/remote_system_message_contract.qnt` on `SystemMessageDelivery` and `SystemMessageAcker`
 //! (#441).
 
 mod support {
@@ -319,7 +319,7 @@ fn config(init: &str, step: &str, samples: usize) -> Config<RunConfig> {
   Config {
     test_name: format!("remote_system_message {init} {step}"),
     gen_config: RunConfig {
-      spec: "specs/remote_system_message.qnt".into(),
+      spec: "specs/interface/remote_system_message_contract.qnt".into(),
       main: None,
       init: Some(init.to_owned()),
       step: Some(step.to_owned()),

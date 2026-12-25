@@ -2,7 +2,7 @@
 domain: stage_lifecycle
 domain_code: SSL
 quint:
-  spec: crates/stream/kernel/specs/stage_lifecycle.qnt
+  spec: crates/stream/kernel/specs/interface/stage_lifecycle_contract.qnt
   invariant_root: invariant
   step_action: step
   model_internal: [init, step, idle]

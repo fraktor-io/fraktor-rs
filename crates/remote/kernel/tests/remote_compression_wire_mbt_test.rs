@@ -15,7 +15,7 @@
 // This file has been modified from the Apache Pekko original.
 
 //! A class-manifest table is advertised, acknowledged, and used between two systems over bytes:
-//! tests and the replay of `specs/remote_compression_wire.qnt` (#451).
+//! tests and the replay of `specs/interface/remote_compression_wire_contract.qnt` (#451).
 
 use std::{
   cell::RefCell,
@@ -702,7 +702,7 @@ fn replay(kind: TableKind, init: &str) -> (Result<()>, Log) {
       let config = Config {
         test_name: format!("remote_compression_wire {kind:?} {init}"),
         gen_config: RunConfig {
-          spec: "specs/remote_compression_wire.qnt".into(),
+          spec: "specs/interface/remote_compression_wire_contract.qnt".into(),
           main: None,
           init: Some(init.to_owned()),
           step: None,

@@ -15,7 +15,7 @@ def observed_state(_field: str, state: dict) -> dict:
 
 
 FIXTURE = Fixture(
-    spec="crates/actor/adaptor-std/specs/std_completion_signal.qnt",
+    spec="crates/actor/adaptor-std/specs/interface/std_completion_signal_contract.qnt",
     out="crates/actor/adaptor-std/tests/std_completion_signal_traces.json",
     runs=(
         "waitBlocksUntilNotifyTest",

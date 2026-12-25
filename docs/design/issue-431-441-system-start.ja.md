@@ -463,7 +463,7 @@ G5〜G7 は反論型の読みの `a07`・`a06`/`a06b`・`a08` で、原典（Pek
 
 ### 5.1 判断
 
-- 既存の `crates/actor/bundle/specs/dead_letter_listener.qnt` と `docs/design/specs/dead_letter_listener_test.qnt` は**直さない**。
+- 既存の `crates/actor/bundle/specs/interface/dead_letter_listener_contract.qnt` と `docs/design/specs/dead_letter_listener_test.qnt` は**直さない**。
   どちらもリスナーの数え上げの状態機械だけを表している。この設計は数え上げを変えない。2 つとも、明示の開始を前提にした文を持たない
   （`start_dead_letter_listener`・`explicit`・`start-up` で grep して 0 件）。
 - 起動の順そのもの（リスナー→unsubscriber）は、`with_setup` の中の一本道で、系を渡す前に終わる。入れ替わりは無いので、

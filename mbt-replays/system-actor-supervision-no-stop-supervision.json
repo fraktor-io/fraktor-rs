@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/typed/specs/system_actor_supervision.qnt",
+  "spec": "crates/actor/typed/specs/interface/system_actor_supervision_contract.qnt",
   "source": "crates/actor/testkit-typed/tests/system_actor_supervision_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor-typed",

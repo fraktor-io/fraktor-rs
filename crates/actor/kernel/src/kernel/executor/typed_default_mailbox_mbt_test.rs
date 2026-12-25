@@ -42,7 +42,7 @@ use serde::Deserialize;
 use spin::Mutex;
 use std::io;
 
-const SPEC: &str = "../../crates/actor/typed/specs/typed_default_mailbox.qnt";
+const SPEC: &str = "../../crates/actor/kernel/specs/boundary/typed_default_mailbox_boundary.qnt";
 const SEED: &str = "0x139";
 const TYPED_DEFAULT: &str = "pekko.actor.typed.default-mailbox";
 const BALANCING_ID: &str = "balancing";

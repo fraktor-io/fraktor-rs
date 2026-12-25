@@ -3,13 +3,13 @@ domain: remote_handshake
 domain_code: RHS
 quint:
   specs:
-  - spec: crates/remote/kernel/specs/remote_handshake.qnt
+  - spec: crates/remote/kernel/specs/interface/remote_handshake_contract.qnt
     invariant_root: invariant
     step_action: step
     model_internal:
     - init
     - step
-  - spec: crates/remote/kernel/specs/remote_inbound_connection.qnt
+  - spec: crates/remote/kernel/specs/interface/remote_inbound_connection_contract.qnt
     invariant_root: invariant
     step_action: step
     model_internal:
@@ -40,11 +40,11 @@ ledger:
 scenarios:
   SCN-RHS-001:
     quint_runs:
-    - remote_handshake::firstPullSendsRequestTest
+    - remote_handshake_contract::firstPullSendsRequestTest
     quint_invariants:
-    - remote_handshake::beginsWithRequest
+    - remote_handshake_contract::beginsWithRequest
     quint_actions:
-    - remote_handshake::firstPull
+    - remote_handshake_contract::firstPull
     mbt_replays:
     - mbt-replays/remote-handshake.json
     rust_tests:
@@ -55,21 +55,21 @@ scenarios:
     - remote/src/main/scala/org/apache/pekko/remote/artery/Handshake.scala:191-198
   SCN-RHS-002:
     quint_runs:
-    - remote_handshake::waitAndRetryTest
-    - remote_handshake::firstPullDuringCallbackTest
+    - remote_handshake_contract::waitAndRetryTest
+    - remote_handshake_contract::firstPullDuringCallbackTest
     quint_invariants:
-    - remote_handshake::userAfterCompletion
-    - remote_handshake::callbackDoesNotSend
-    - remote_handshake::timersMatchLanePhase
+    - remote_handshake_contract::userAfterCompletion
+    - remote_handshake_contract::callbackDoesNotSend
+    - remote_handshake_contract::timersMatchLanePhase
     quint_actions:
-    - remote_handshake::offerUser
-    - remote_handshake::nextPull
-    - remote_handshake::retryTick
-    - remote_handshake::receiveHandshake
-    - remote_handshake::completeHandshake
-    - remote_handshake::reentrantPull
-    - remote_handshake::finishCallback
-    - remote_handshake::sendUser
+    - remote_handshake_contract::offerUser
+    - remote_handshake_contract::nextPull
+    - remote_handshake_contract::retryTick
+    - remote_handshake_contract::receiveHandshake
+    - remote_handshake_contract::completeHandshake
+    - remote_handshake_contract::reentrantPull
+    - remote_handshake_contract::finishCallback
+    - remote_handshake_contract::sendUser
     mbt_replays:
     - mbt-replays/remote-handshake.json
     rust_tests:
@@ -81,13 +81,13 @@ scenarios:
     - remote/src/main/scala/org/apache/pekko/remote/artery/Handshake.scala:247-266
   SCN-RHS-003:
     quint_runs:
-    - remote_handshake::requestCompletesAndRespondsTest
+    - remote_handshake_contract::requestCompletesAndRespondsTest
     quint_invariants:
-    - remote_handshake::canonicalDestination
+    - remote_handshake_contract::canonicalDestination
     quint_actions:
-    - remote_handshake::receiveHandshake
-    - remote_handshake::completeHandshake
-    - remote_handshake::finishCallback
+    - remote_handshake_contract::receiveHandshake
+    - remote_handshake_contract::completeHandshake
+    - remote_handshake_contract::finishCallback
     mbt_replays:
     - mbt-replays/remote-handshake.json
     rust_tests:
@@ -98,11 +98,11 @@ scenarios:
     - remote/src/main/scala/org/apache/pekko/remote/artery/Handshake.scala:282-315
   SCN-RHS-004:
     quint_runs:
-    - remote_handshake::requestCompletesAndRespondsTest
+    - remote_handshake_contract::requestCompletesAndRespondsTest
     quint_invariants:
-    - remote_handshake::retiredUidNeverDelivered
+    - remote_handshake_contract::retiredUidNeverDelivered
     quint_actions:
-    - remote_handshake::receiveUser
+    - remote_handshake_contract::receiveUser
     mbt_replays:
     - mbt-replays/remote-handshake.json
     rust_tests:
@@ -112,13 +112,13 @@ scenarios:
     - remote/src/main/scala/org/apache/pekko/remote/artery/Handshake.scala:318-335
   SCN-RHS-005:
     quint_runs:
-    - remote_handshake::timeoutAndCancellationTest
+    - remote_handshake_contract::timeoutAndCancellationTest
     quint_invariants:
-    - remote_handshake::terminalLaneClean
+    - remote_handshake_contract::terminalLaneClean
     quint_actions:
-    - remote_handshake::timeout
-    - remote_handshake::cancelLane
-    - remote_handshake::restartLane
+    - remote_handshake_contract::timeout
+    - remote_handshake_contract::cancelLane
+    - remote_handshake_contract::restartLane
     mbt_replays:
     - mbt-replays/remote-handshake.json
     rust_tests:
@@ -129,20 +129,20 @@ scenarios:
     - remote/src/main/scala/org/apache/pekko/remote/artery/Handshake.scala:200-219
   SCN-RHS-006:
     quint_runs:
-    - remote_handshake::quarantinedRequestRepliesTest
-    - remote_handshake::quarantinedHandshakeCompletesTest
+    - remote_handshake_contract::quarantinedRequestRepliesTest
+    - remote_handshake_contract::quarantinedHandshakeCompletesTest
     quint_invariants:
-    - remote_handshake::retiredHandshakeCompletes
-    - remote_handshake::retiredUidNeverDelivered
-    - remote_handshake::responseRenews
+    - remote_handshake_contract::retiredHandshakeCompletes
+    - remote_handshake_contract::retiredUidNeverDelivered
+    - remote_handshake_contract::responseRenews
     quint_actions:
-    - remote_handshake::retirePeer
-    - remote_handshake::idleElapsed
-    - remote_handshake::receiveHandshake
-    - remote_handshake::completeHandshake
-    - remote_handshake::finishCallback
-    - remote_handshake::firstPull
-    - remote_handshake::receiveUser
+    - remote_handshake_contract::retirePeer
+    - remote_handshake_contract::idleElapsed
+    - remote_handshake_contract::receiveHandshake
+    - remote_handshake_contract::completeHandshake
+    - remote_handshake_contract::finishCallback
+    - remote_handshake_contract::firstPull
+    - remote_handshake_contract::receiveUser
     mbt_replays:
     - mbt-replays/remote-handshake.json
     - mbt-replays/remote-handshake-mutants.json
@@ -156,13 +156,13 @@ scenarios:
     - remote/src/main/scala/org/apache/pekko/remote/artery/InboundQuarantineCheck.scala:43-76
   SCN-RHS-015:
     quint_runs:
-    - remote_handshake::responseFromLocalUidTouchesTest
+    - remote_handshake_contract::responseFromLocalUidTouchesTest
     quint_invariants:
-    - remote_handshake::canonicalDestination
-    - remote_handshake::responseRenews
+    - remote_handshake_contract::canonicalDestination
+    - remote_handshake_contract::responseRenews
     quint_actions:
-    - remote_handshake::receiveHandshake
-    - remote_handshake::completeHandshake
+    - remote_handshake_contract::receiveHandshake
+    - remote_handshake_contract::completeHandshake
     mbt_replays:
     - mbt-replays/remote-handshake.json
     rust_tests:
@@ -174,14 +174,14 @@ scenarios:
     - remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:1184-1204
   SCN-RHS-007:
     quint_runs:
-    - remote_handshake::injectThenDrainPendingTest
+    - remote_handshake_contract::injectThenDrainPendingTest
     quint_invariants:
-    - remote_handshake::userAfterCompletion
+    - remote_handshake_contract::userAfterCompletion
     quint_actions:
-    - remote_handshake::injectTick
-    - remote_handshake::offerUser
-    - remote_handshake::nextPull
-    - remote_handshake::sendUser
+    - remote_handshake_contract::injectTick
+    - remote_handshake_contract::offerUser
+    - remote_handshake_contract::nextPull
+    - remote_handshake_contract::sendUser
     mbt_replays:
     - mbt-replays/remote-handshake.json
     rust_tests:
@@ -192,13 +192,13 @@ scenarios:
     - remote/src/test/scala/org/apache/pekko/remote/artery/OutboundHandshakeSpec.scala:128-150
   SCN-RHS-008:
     quint_runs:
-    - remote_handshake::idleLivenessProbeTest
+    - remote_handshake_contract::idleLivenessProbeTest
     quint_invariants:
-    - remote_handshake::beginsWithRequest
+    - remote_handshake_contract::beginsWithRequest
     quint_actions:
-    - remote_handshake::idleElapsed
-    - remote_handshake::nextPull
-    - remote_handshake::livenessTick
+    - remote_handshake_contract::idleElapsed
+    - remote_handshake_contract::nextPull
+    - remote_handshake_contract::livenessTick
     mbt_replays:
     - mbt-replays/remote-handshake.json
     rust_tests:
@@ -208,26 +208,26 @@ scenarios:
     - remote/src/test/scala/org/apache/pekko/remote/artery/OutboundHandshakeSpec.scala:152-165
   SCN-RHS-016:
     quint_runs:
-    - remote_handshake::livenessSettingsTest
+    - remote_handshake_contract::livenessSettingsTest
     quint_invariants: []
     quint_actions: []
-    mbt_excluded_reason: remote_handshake::livenessSettingsTest は設定値から時間とレーンを決める純粋な計算を確かめる。quint test と下記の Rust 試験で例を照合し、liveness_probe_interval_max と liveness_probe_only_on_control が Rust の判定を全入力について証明する。
+    mbt_excluded_reason: remote_handshake_contract::livenessSettingsTest は設定値から時間とレーンを決める純粋な計算を確かめる。quint test と下記の Rust 試験で例を照合し、liveness_probe_interval_max と liveness_probe_only_on_control が Rust の判定を全入力について証明する。
     rust_tests:
     - crates/remote/kernel/tests/artery_minimal_connection_test.rs::transport_settings_probe_liveness_on_the_control_lane_only
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/artery/ArteryTransport.scala:849-880
   SCN-RHS-009:
     quint_runs:
-    - remote_handshake::deadlineBeforeFirstPullTest
+    - remote_handshake_contract::deadlineBeforeFirstPullTest
     quint_invariants:
-    - remote_handshake::timersMatchLanePhase
-    - remote_handshake::terminalLaneClean
+    - remote_handshake_contract::timersMatchLanePhase
+    - remote_handshake_contract::terminalLaneClean
     quint_actions:
-    - remote_handshake::receiveHandshake
-    - remote_handshake::completeHandshake
-    - remote_handshake::finishCallback
-    - remote_handshake::firstPull
-    - remote_handshake::timeout
+    - remote_handshake_contract::receiveHandshake
+    - remote_handshake_contract::completeHandshake
+    - remote_handshake_contract::finishCallback
+    - remote_handshake_contract::firstPull
+    - remote_handshake_contract::timeout
     mbt_replays:
     - mbt-replays/remote-handshake.json
     rust_tests:
@@ -240,16 +240,16 @@ scenarios:
     - remote/src/main/scala/org/apache/pekko/remote/artery/ArteryTransport.scala:174-193
   SCN-RHS-010:
     quint_runs:
-    - remote_handshake::requestTimestampsTest
-    - remote_handshake::requestAfterQuarantineRenewsTest
+    - remote_handshake_contract::requestTimestampsTest
+    - remote_handshake_contract::requestAfterQuarantineRenewsTest
     quint_invariants:
-    - remote_handshake::renewsOnlyOnReplacement
+    - remote_handshake_contract::renewsOnlyOnReplacement
     quint_actions:
-    - remote_handshake::retirePeer
-    - remote_handshake::idleElapsed
-    - remote_handshake::receiveHandshake
-    - remote_handshake::completeHandshake
-    - remote_handshake::finishCallback
+    - remote_handshake_contract::retirePeer
+    - remote_handshake_contract::idleElapsed
+    - remote_handshake_contract::receiveHandshake
+    - remote_handshake_contract::completeHandshake
+    - remote_handshake_contract::finishCallback
     mbt_replays:
     - mbt-replays/remote-handshake.json
     - mbt-replays/remote-handshake-mutants.json
@@ -263,20 +263,20 @@ scenarios:
     - remote/src/main/scala/org/apache/pekko/remote/artery/ArteryTransport.scala:211-221
   SCN-RHS-011:
     quint_runs:
-    - remote_handshake::injectBeforeCompletionTest
-    - remote_handshake::injectDuringCallbackTest
-    - remote_handshake::injectThenLivenessProbeTest
+    - remote_handshake_contract::injectBeforeCompletionTest
+    - remote_handshake_contract::injectDuringCallbackTest
+    - remote_handshake_contract::injectThenLivenessProbeTest
     quint_invariants:
-    - remote_handshake::tickMarksInjection
+    - remote_handshake_contract::tickMarksInjection
     quint_actions:
-    - remote_handshake::firstPull
-    - remote_handshake::injectTick
-    - remote_handshake::offerUser
-    - remote_handshake::nextPull
-    - remote_handshake::receiveHandshake
-    - remote_handshake::completeHandshake
-    - remote_handshake::finishCallback
-    - remote_handshake::sendUser
+    - remote_handshake_contract::firstPull
+    - remote_handshake_contract::injectTick
+    - remote_handshake_contract::offerUser
+    - remote_handshake_contract::nextPull
+    - remote_handshake_contract::receiveHandshake
+    - remote_handshake_contract::completeHandshake
+    - remote_handshake_contract::finishCallback
+    - remote_handshake_contract::sendUser
     mbt_replays:
     - mbt-replays/remote-handshake.json
     - mbt-replays/remote-handshake-mutants.json
@@ -289,18 +289,18 @@ scenarios:
     - remote/src/main/scala/org/apache/pekko/remote/artery/Handshake.scala:206-215
   SCN-RHS-012:
     quint_runs:
-    - remote_handshake::stoppedLaneStillRegistersTest
-    - remote_handshake::stoppedLaneAdmitsRequestTest
-    - remote_handshake::stoppedLaneCompletionTest
+    - remote_handshake_contract::stoppedLaneStillRegistersTest
+    - remote_handshake_contract::stoppedLaneAdmitsRequestTest
+    - remote_handshake_contract::stoppedLaneCompletionTest
     quint_invariants:
-    - remote_handshake::terminalLaneClean
-    - remote_handshake::receiptDeferred
+    - remote_handshake_contract::terminalLaneClean
+    - remote_handshake_contract::receiptDeferred
     quint_actions:
-    - remote_handshake::firstPull
-    - remote_handshake::timeout
-    - remote_handshake::receiveHandshake
-    - remote_handshake::completeHandshake
-    - remote_handshake::restartLane
+    - remote_handshake_contract::firstPull
+    - remote_handshake_contract::timeout
+    - remote_handshake_contract::receiveHandshake
+    - remote_handshake_contract::completeHandshake
+    - remote_handshake_contract::restartLane
     mbt_replays:
     - mbt-replays/remote-handshake.json
     - mbt-replays/remote-handshake-mutants.json
@@ -313,11 +313,11 @@ scenarios:
     - remote/src/main/scala/org/apache/pekko/remote/artery/Handshake.scala:232-287
   SCN-RHS-013:
     quint_runs:
-    - remote_inbound_connection::handshakeReplyAlwaysUsesControlStreamTest
+    - remote_inbound_connection_contract::handshakeReplyAlwaysUsesControlStreamTest
     quint_invariants:
-    - remote_inbound_connection::repliesOnControlStream
+    - remote_inbound_connection_contract::repliesOnControlStream
     quint_actions:
-    - remote_inbound_connection::receiveHandshake
+    - remote_inbound_connection_contract::receiveHandshake
     mbt_replays:
     - mbt-replays/remote-inbound-connection.json
     - mbt-replays/remote-inbound-connection-mutants.json
@@ -331,17 +331,17 @@ scenarios:
     - remote/src/main/scala/org/apache/pekko/remote/artery/ArteryTransport.scala:750-752
   SCN-RHS-014:
     quint_runs:
-    - remote_handshake::zeroUidPeerTest
+    - remote_handshake_contract::zeroUidPeerTest
     quint_invariants:
-    - remote_handshake::deliveredFromPeer
-    - remote_handshake::renewsOnlyOnReplacement
+    - remote_handshake_contract::deliveredFromPeer
+    - remote_handshake_contract::renewsOnlyOnReplacement
     quint_actions:
-    - remote_handshake::receiveUser
-    - remote_handshake::firstPull
-    - remote_handshake::receiveHandshake
-    - remote_handshake::completeHandshake
-    - remote_handshake::finishCallback
-    - remote_handshake::idleElapsed
+    - remote_handshake_contract::receiveUser
+    - remote_handshake_contract::firstPull
+    - remote_handshake_contract::receiveHandshake
+    - remote_handshake_contract::completeHandshake
+    - remote_handshake_contract::finishCallback
+    - remote_handshake_contract::idleElapsed
     mbt_replays:
     - mbt-replays/remote-handshake.json
     - mbt-replays/remote-handshake-mutants.json
@@ -354,14 +354,14 @@ scenarios:
     - remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:289-330
   SCN-RHS-017:
     quint_runs:
-    - remote_handshake::inputAfterLivenessProbeTest
+    - remote_handshake_contract::inputAfterLivenessProbeTest
     quint_invariants:
-    - remote_handshake::probedInputWaitsForPull
+    - remote_handshake_contract::probedInputWaitsForPull
     quint_actions:
-    - remote_handshake::acceptProbedInput
-    - remote_handshake::livenessTick
-    - remote_handshake::nextPull
-    - remote_handshake::sendUser
+    - remote_handshake_contract::acceptProbedInput
+    - remote_handshake_contract::livenessTick
+    - remote_handshake_contract::nextPull
+    - remote_handshake_contract::sendUser
     mbt_replays:
     - mbt-replays/remote-handshake.json
     - mbt-replays/remote-handshake-mutants.json
@@ -374,14 +374,14 @@ scenarios:
     - remote/src/main/scala/org/apache/pekko/remote/artery/Handshake.scala:167-186
   SCN-RHS-018:
     quint_runs:
-    - remote_handshake::callbackDeadlineTest
+    - remote_handshake_contract::callbackDeadlineTest
     quint_invariants:
-    - remote_handshake::deadlineSettlesAtReturn
+    - remote_handshake_contract::deadlineSettlesAtReturn
     quint_actions:
-    - remote_handshake::timeout
-    - remote_handshake::finishCallback
-    - remote_handshake::reentrantPull
-    - remote_handshake::pullStoppedLane
+    - remote_handshake_contract::timeout
+    - remote_handshake_contract::finishCallback
+    - remote_handshake_contract::reentrantPull
+    - remote_handshake_contract::pullStoppedLane
     mbt_replays:
     - mbt-replays/remote-handshake.json
     - mbt-replays/remote-handshake-mutants.json
@@ -395,13 +395,13 @@ scenarios:
     - remote/src/main/scala/org/apache/pekko/remote/artery/Handshake.scala:200-219
   SCN-RHS-019:
     quint_runs:
-    - remote_handshake::stoppedLaneUserDeliveryTest
+    - remote_handshake_contract::stoppedLaneUserDeliveryTest
     quint_invariants:
-    - remote_handshake::admissionFollowsOrigin
+    - remote_handshake_contract::admissionFollowsOrigin
     quint_actions:
-    - remote_handshake::receiveUser
-    - remote_handshake::cancelLane
-    - remote_handshake::completeHandshake
+    - remote_handshake_contract::receiveUser
+    - remote_handshake_contract::cancelLane
+    - remote_handshake_contract::completeHandshake
     mbt_replays:
     - mbt-replays/remote-handshake.json
     - mbt-replays/remote-handshake-mutants.json
@@ -412,186 +412,186 @@ scenarios:
     - remote/src/main/scala/org/apache/pekko/remote/artery/Handshake.scala:232-256
     - remote/src/main/scala/org/apache/pekko/remote/artery/Handshake.scala:263-287
 negative_control_runs:
-  remote_handshake::bugWaitForAnotherPullAfterProbeTest:
+  remote_handshake_contract::bugWaitForAnotherPullAfterProbeTest:
     ears_ids:
     - EARS-RHS-009
     - EARS-RHS-010
     breaks:
-    - remote_handshake::probedInputWaitsForPull
+    - remote_handshake_contract::probedInputWaitsForPull
     mbt_replays:
     - mbt-replays/remote-handshake-mutants.json
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/artery/Handshake.scala:112-143
     - remote/src/main/scala/org/apache/pekko/remote/artery/Handshake.scala:167-186
-  remote_handshake::bugDiscardCallbackDeadlineTest:
+  remote_handshake_contract::bugDiscardCallbackDeadlineTest:
     ears_ids:
     - EARS-RHS-005
     breaks:
-    - remote_handshake::deadlineSettlesAtReturn
+    - remote_handshake_contract::deadlineSettlesAtReturn
     mbt_replays:
     - mbt-replays/remote-handshake-mutants.json
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/artery/Handshake.scala:98-108
     - remote/src/main/scala/org/apache/pekko/remote/artery/Handshake.scala:145-161
     - remote/src/main/scala/org/apache/pekko/remote/artery/Handshake.scala:200-219
-  remote_handshake::bugDropKnownWhileStoppedTest:
+  remote_handshake_contract::bugDropKnownWhileStoppedTest:
     ears_ids:
     - EARS-RHS-008
     - EARS-RHS-015
     breaks:
-    - remote_handshake::admissionFollowsOrigin
+    - remote_handshake_contract::admissionFollowsOrigin
     mbt_replays:
     - mbt-replays/remote-handshake-mutants.json
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/artery/Handshake.scala:232-256
     - remote/src/main/scala/org/apache/pekko/remote/artery/Handshake.scala:263-287
-  remote_handshake::bugRejectLocalUidTest:
+  remote_handshake_contract::bugRejectLocalUidTest:
     ears_ids:
     - EARS-RHS-018
     breaks:
-    - remote_handshake::receiptDeferred
+    - remote_handshake_contract::receiptDeferred
     mbt_replays:
     - mbt-replays/remote-handshake-mutants.json
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/artery/ArteryTransport.scala:774-798
-  remote_handshake::bugDeliverToUnregisteredZeroTest:
+  remote_handshake_contract::bugDeliverToUnregisteredZeroTest:
     ears_ids:
     - EARS-RHS-017
     breaks:
-    - remote_handshake::deliveredFromPeer
+    - remote_handshake_contract::deliveredFromPeer
     mbt_replays:
     - mbt-replays/remote-handshake-mutants.json
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/artery/Handshake.scala:318-335
-  remote_handshake::bugKeepDeferredAfterCompletionTest:
+  remote_handshake_contract::bugKeepDeferredAfterCompletionTest:
     ears_ids:
     - EARS-RHS-015
     breaks:
-    - remote_handshake::receiptDeferred
+    - remote_handshake_contract::receiptDeferred
     mbt_replays:
     - mbt-replays/remote-handshake-mutants.json
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/artery/Handshake.scala:283-289
-  remote_handshake::bugIgnoreWhileStoppedTest:
+  remote_handshake_contract::bugIgnoreWhileStoppedTest:
     ears_ids:
     - EARS-RHS-015
     breaks:
-    - remote_handshake::receiptDeferred
+    - remote_handshake_contract::receiptDeferred
     mbt_replays:
     - mbt-replays/remote-handshake-mutants.json
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/artery/Handshake.scala:232-287
-  remote_handshake::bugNotifyStoppedLaneTest:
+  remote_handshake_contract::bugNotifyStoppedLaneTest:
     ears_ids:
     - EARS-RHS-005
     breaks:
-    - remote_handshake::terminalLaneClean
+    - remote_handshake_contract::terminalLaneClean
     mbt_replays:
     - mbt-replays/remote-handshake-mutants.json
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/artery/Handshake.scala:82-88
     - remote/src/main/scala/org/apache/pekko/remote/artery/Handshake.scala:106-108
-  remote_handshake::bugDropEarlyInjectTest:
+  remote_handshake_contract::bugDropEarlyInjectTest:
     ears_ids:
     - EARS-RHS-014
     breaks:
-    - remote_handshake::tickMarksInjection
+    - remote_handshake_contract::tickMarksInjection
     mbt_replays:
     - mbt-replays/remote-handshake-mutants.json
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/artery/Handshake.scala:206-210
-  remote_handshake::bugRenewEveryRegistrationTest:
+  remote_handshake_contract::bugRenewEveryRegistrationTest:
     ears_ids:
     - EARS-RHS-012
     breaks:
-    - remote_handshake::renewsOnlyOnReplacement
+    - remote_handshake_contract::renewsOnlyOnReplacement
     mbt_replays:
     - mbt-replays/remote-handshake-mutants.json
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:289-326
     - remote/src/main/scala/org/apache/pekko/remote/artery/ArteryTransport.scala:203-209
-  remote_handshake::bugSkipResponseTouchTest:
+  remote_handshake_contract::bugSkipResponseTouchTest:
     ears_ids:
     - EARS-RHS-013
     breaks:
-    - remote_handshake::responseRenews
+    - remote_handshake_contract::responseRenews
     mbt_replays:
     - mbt-replays/remote-handshake-mutants.json
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/artery/Handshake.scala:253-263
-  remote_handshake::bugKeepDeadlineAfterLaneCompletesTest:
+  remote_handshake_contract::bugKeepDeadlineAfterLaneCompletesTest:
     ears_ids:
     - EARS-RHS-011
     breaks:
-    - remote_handshake::timersMatchLanePhase
+    - remote_handshake_contract::timersMatchLanePhase
     mbt_replays:
     - mbt-replays/remote-handshake-mutants.json
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/artery/Handshake.scala:200-219
-  remote_handshake::bugSkipFirstRequestForKnownPeerTest:
+  remote_handshake_contract::bugSkipFirstRequestForKnownPeerTest:
     ears_ids:
     - EARS-RHS-001
     breaks:
-    - remote_handshake::beginsWithRequest
+    - remote_handshake_contract::beginsWithRequest
     mbt_replays:
     - mbt-replays/remote-handshake-mutants.json
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/artery/Handshake.scala:146-161
-  remote_handshake::bugSendUserBeforeResponseTest:
+  remote_handshake_contract::bugSendUserBeforeResponseTest:
     ears_ids:
     - EARS-RHS-002
     breaks:
-    - remote_handshake::userAfterCompletion
+    - remote_handshake_contract::userAfterCompletion
     mbt_replays:
     - mbt-replays/remote-handshake-mutants.json
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/artery/Handshake.scala:112-115
     - remote/src/main/scala/org/apache/pekko/remote/artery/Handshake.scala:146-164
-  remote_handshake::bugAcceptWrongDestinationTest:
+  remote_handshake_contract::bugAcceptWrongDestinationTest:
     ears_ids:
     - EARS-RHS-004
     breaks:
-    - remote_handshake::canonicalDestination
+    - remote_handshake_contract::canonicalDestination
     mbt_replays:
     - mbt-replays/remote-handshake-mutants.json
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/artery/Handshake.scala:282-302
-  remote_handshake::bugRejectRetiredUidTest:
+  remote_handshake_contract::bugRejectRetiredUidTest:
     ears_ids:
     - EARS-RHS-007
     breaks:
-    - remote_handshake::retiredHandshakeCompletes
+    - remote_handshake_contract::retiredHandshakeCompletes
     mbt_replays:
     - mbt-replays/remote-handshake-mutants.json
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/artery/ArteryTransport.scala:165-221
     - remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:289-330
     - remote/src/main/scala/org/apache/pekko/remote/artery/Handshake.scala:253-289
-  remote_handshake::bugKeepLaneStateAtTimeoutTest:
+  remote_handshake_contract::bugKeepLaneStateAtTimeoutTest:
     ears_ids:
     - EARS-RHS-005
     breaks:
-    - remote_handshake::terminalLaneClean
+    - remote_handshake_contract::terminalLaneClean
     mbt_replays:
     - mbt-replays/remote-handshake-mutants.json
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/artery/Handshake.scala:98-109
     - remote/src/main/scala/org/apache/pekko/remote/artery/Handshake.scala:213-219
-  remote_handshake::bugSendRequestFromCompletionCallbackTest:
+  remote_handshake_contract::bugSendRequestFromCompletionCallbackTest:
     ears_ids:
     - EARS-RHS-006
     breaks:
-    - remote_handshake::callbackDoesNotSend
+    - remote_handshake_contract::callbackDoesNotSend
     mbt_replays:
     - mbt-replays/remote-handshake-mutants.json
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/artery/Handshake.scala:85-95
     - remote/src/main/scala/org/apache/pekko/remote/artery/Handshake.scala:200-204
-  remote_inbound_connection::bugReplyOnRequestLaneTest:
+  remote_inbound_connection_contract::bugReplyOnRequestLaneTest:
     ears_ids:
     - EARS-RHS-016
     breaks:
-    - remote_inbound_connection::repliesOnControlStream
+    - remote_inbound_connection_contract::repliesOnControlStream
     mbt_replays:
     - mbt-replays/remote-inbound-connection-mutants.json
     pekko_sources:

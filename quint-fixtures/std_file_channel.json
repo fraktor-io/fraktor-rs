@@ -1,5 +1,5 @@
 {
-  "spec": "crates/stream/adaptor-std/specs/std_file_channel.qnt",
+  "spec": "crates/stream/adaptor-std/specs/interface/std_file_channel_contract.qnt",
   "out": "crates/stream/adaptor-std/tests/std_file_channel_traces.json",
   "fields": ["contents", "position", "closed", "outcome"],
   "projection": {"bigint": "integer"},

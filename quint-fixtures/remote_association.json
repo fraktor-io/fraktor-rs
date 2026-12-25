@@ -1,5 +1,5 @@
 {
-  "spec": "crates/remote/kernel/specs/remote_association.qnt",
+  "spec": "crates/remote/kernel/specs/interface/remote_association_contract.qnt",
   "out": "crates/remote/kernel/tests/remote_association_traces.json",
   "fields": [
     "inc1",

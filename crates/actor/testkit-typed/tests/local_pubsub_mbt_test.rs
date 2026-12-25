@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! 1:1 real-path MBT replay of `crates/actor/typed/specs/local_pubsub_topic.qnt`
+//! 1:1 real-path MBT replay of `crates/actor/typed/specs/interface/local_pubsub_topic_contract.qnt`
 //! (#432) against a real `ActorTestKit` running `Topic::create::<String>()`.
 
 use std::{

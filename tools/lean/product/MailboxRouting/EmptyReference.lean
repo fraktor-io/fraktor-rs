@@ -1,7 +1,7 @@
 /-
 Proofs about `EmptyReferenceRoute`
 (`crates/actor/kernel-domain/src/dispatch/mailbox/empty_reference_route.rs`, Issue #2395), against
-the Spec translated from `crates/actor/bundle/specs/empty_ref_routing.qnt`:
+the Spec translated from `crates/actor/bundle/specs/interface/empty_ref_routing_contract.qnt`:
 
 | Quint spec | item | theorem |
 |---|---|---|

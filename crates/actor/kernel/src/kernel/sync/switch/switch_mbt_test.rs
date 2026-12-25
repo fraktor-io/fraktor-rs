@@ -316,7 +316,7 @@ impl Driver for SwitchDriver {
 fn switch_mbt() {
   let driver = SwitchDriver::default();
   let reached = Arc::clone(&driver.reached);
-  run_mbt("switch_mbt", "../../crates/actor/bundle/specs/switch.qnt", None, "0x2a03", 50, 25, driver);
+  run_mbt("switch_mbt", "../../crates/actor/kernel/specs/impl/switch_impl.qnt", None, "0x2a03", 50, 25, driver);
   // The traces are random; the replay counts only when it took the steps
   // that enter the switch again (#1282), which a monitor that is not
   // reentrant never acknowledges.
@@ -333,7 +333,7 @@ type Mutant = TraceMutant<'static, SwitchState>;
 fn switch_mbt_rejects_each_mutant() {
   assert_rejects_mutants_with_start(
     "switch_mbt",
-    "../../crates/actor/bundle/specs/switch.qnt",
+    "../../crates/actor/kernel/specs/impl/switch_impl.qnt",
     ("0x2a03", 50, 25),
     &[
       // A failing action leaves the switch flipped.

@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! 1:1 MBT replay of `crates/stream/kernel/specs/actor_ref_sink.qnt` against
+//! 1:1 MBT replay of `crates/stream/kernel/specs/interface/actor_ref_sink_contract.qnt` against
 //! `ActorRefSink` and `ActorRefBackpressureSink` on `GraphInterpreter` (#1898).
 //!
 //! The stage actor drains one message per async input (drain batch 1): `popStageQueue` marks the

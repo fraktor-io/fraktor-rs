@@ -20,7 +20,7 @@ use super::{EnvelopePayloadClass, SelectionCarriage};
 
 /// What an empty reference does with a message.
 ///
-/// Translates `crates/actor/bundle/specs/empty_ref_routing.qnt`, the model of
+/// Translates `crates/actor/bundle/specs/interface/empty_ref_routing_contract.qnt`, the model of
 /// `EmptyLocalActorRef`.
 #[derive(Clone, Copy, PartialEq, Eq)]
 #[cfg_attr(test, derive(Debug))]

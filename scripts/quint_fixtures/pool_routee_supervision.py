@@ -1,4 +1,4 @@
-"""The fixture of crates/actor/bundle/specs/pool_routee_supervision.qnt."""
+"""The fixture of crates/actor/bundle/specs/interface/pool_routee_supervision_contract.qnt."""
 
 from quint_fixtures import Mutant, actor_fixture
 

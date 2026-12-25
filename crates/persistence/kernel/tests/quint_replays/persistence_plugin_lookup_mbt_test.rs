@@ -57,7 +57,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::mbt_support_test::{pick, run_mbt, Walks};
 
-const SPEC: &str = "../bundle/specs/persistence_plugin_lookup_contract.qnt";
+const SPEC: &str = "../bundle/specs/interface/persistence_plugin_lookup_contract.qnt";
 const WITHOUT_OWN_CONFIGURATION: (&str, &str) =
   ("pure val Givens = Set(NoSection, having(1, 2, 3), having(0, 0, 4))", "pure val Givens = Set(NoSection)");
 

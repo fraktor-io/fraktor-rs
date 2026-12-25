@@ -42,7 +42,7 @@ use crate::{
   open_journal::{open_supervisor, write},
 };
 
-const SPEC: &str = "specs/persistence_supervised_runtime_stop.qnt";
+const SPEC: &str = "specs/interface/persistence_supervised_runtime_stop_contract.qnt";
 /// Polls that let every task of a single-threaded runtime reach its next wait.
 const SETTLE_POLLS: usize = 50;
 

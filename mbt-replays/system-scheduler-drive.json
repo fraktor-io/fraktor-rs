@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/bundle/specs/system_scheduler_drive.qnt",
+  "spec": "crates/actor/bundle/specs/interface/system_scheduler_drive_contract.qnt",
   "source": "crates/actor/kernel/src/kernel/actor/actor_system/system_scheduler_drive_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor-kernel",

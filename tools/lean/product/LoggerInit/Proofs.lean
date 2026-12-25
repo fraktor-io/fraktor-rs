@@ -1,7 +1,7 @@
 /-
 Proofs about `LoggerInitVerdict::{decide, should_start, should_warn}`
 (`crates/actor/kernel-domain/src/event/logger_init_verdict.rs`, #1925), against the
-Spec translated from `crates/actor/bundle/specs/event_stream_subscriptions.qnt`:
+Spec translated from `crates/actor/bundle/specs/interface/event_stream_subscriptions_contract.qnt`:
 
 | `event_stream_subscriptions.qnt` | theorem                            |
 |----------------------------------|------------------------------------|

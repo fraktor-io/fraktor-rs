@@ -3,17 +3,17 @@ domain: stream_stage11_stream_refs
 domain_code: SRF
 quint:
   specs:
-  - spec: crates/stream/kernel/specs/stream_ref_source_stage.qnt
+  - spec: crates/stream/kernel/specs/interface/stream_ref_source_stage_contract.qnt
     model_internal:
     - init
     - initWith
     - step
-  - spec: crates/stream/kernel/specs/stream_ref_sink_stage.qnt
+  - spec: crates/stream/kernel/specs/interface/stream_ref_sink_stage_contract.qnt
     model_internal:
     - init
     - initWith
     - step
-  - spec: crates/stream/kernel/specs/stream_ref_pairing.qnt
+  - spec: crates/stream/kernel/specs/interface/stream_ref_pairing_contract.qnt
     model_internal:
     - init
     - step
@@ -27,25 +27,25 @@ ledger:
 scenarios:
   SCN-SRF-001:
     quint_runs:
-    - stream_ref_source_stage::sourceOrderedFlowTest
-    - stream_ref_source_stage::sourceStaleSubscriptionTimerTest
-    - stream_ref_source_stage::sourceSequenceGapTest
+    - stream_ref_source_stage_contract::sourceOrderedFlowTest
+    - stream_ref_source_stage_contract::sourceStaleSubscriptionTimerTest
+    - stream_ref_source_stage_contract::sourceSequenceGapTest
     quint_invariants:
-    - stream_ref_source_stage::noSequenceGap
-    - stream_ref_source_stage::elementsConserved
-    - stream_ref_source_stage::demandBoundedByBuffer
-    - stream_ref_source_stage::subscriptionTimeoutNeverFailsRunning
-    - stream_ref_source_stage::completionDrainsBuffer
-    - stream_ref_source_stage::noNestedHandling
+    - stream_ref_source_stage_contract::noSequenceGap
+    - stream_ref_source_stage_contract::elementsConserved
+    - stream_ref_source_stage_contract::demandBoundedByBuffer
+    - stream_ref_source_stage_contract::subscriptionTimeoutNeverFailsRunning
+    - stream_ref_source_stage_contract::completionDrainsBuffer
+    - stream_ref_source_stage_contract::noNestedHandling
     quint_actions:
-    - stream_ref_source_stage::deliverHandshake
-    - stream_ref_source_stage::downstreamPull
-    - stream_ref_source_stage::deliverElement
-    - stream_ref_source_stage::completeElement
-    - stream_ref_source_stage::deliverRemoteCompleted
-    - stream_ref_source_stage::subTimerFires
-    - stream_ref_source_stage::redeliverDemand
-    - stream_ref_source_stage::deliverSequenceGap
+    - stream_ref_source_stage_contract::deliverHandshake
+    - stream_ref_source_stage_contract::downstreamPull
+    - stream_ref_source_stage_contract::deliverElement
+    - stream_ref_source_stage_contract::completeElement
+    - stream_ref_source_stage_contract::deliverRemoteCompleted
+    - stream_ref_source_stage_contract::subTimerFires
+    - stream_ref_source_stage_contract::redeliverDemand
+    - stream_ref_source_stage_contract::deliverSequenceGap
     mbt_replays: [mbt-replays/stream-ref-source-stage.json]
     rust_tests:
     - crates/stream/kernel/src/kernel/stream_ref/source_ref_stage_test.rs::replays_stream_ref_source_stage
@@ -55,17 +55,17 @@ scenarios:
     - stream/src/main/scala/org/apache/pekko/stream/impl/streamref/SourceRefImpl.scala:483-559
   SCN-SRF-002:
     quint_runs:
-    - stream_ref_source_stage::sourceCancelExchangeTest
-    - stream_ref_source_stage::sourceCancelDeadlineTest
-    - stream_ref_source_stage::sourceCancelBeforePartnerTest
+    - stream_ref_source_stage_contract::sourceCancelExchangeTest
+    - stream_ref_source_stage_contract::sourceCancelDeadlineTest
+    - stream_ref_source_stage_contract::sourceCancelBeforePartnerTest
     quint_invariants:
-    - stream_ref_source_stage::cancellingNeverEmits
-    - stream_ref_source_stage::cancelExchangeArmsDeadline
+    - stream_ref_source_stage_contract::cancellingNeverEmits
+    - stream_ref_source_stage_contract::cancelExchangeArmsDeadline
     quint_actions:
-    - stream_ref_source_stage::downstreamFinish
-    - stream_ref_source_stage::deliverAck
-    - stream_ref_source_stage::cancelTimerFires
-    - stream_ref_source_stage::termTimerFires
+    - stream_ref_source_stage_contract::downstreamFinish
+    - stream_ref_source_stage_contract::deliverAck
+    - stream_ref_source_stage_contract::cancelTimerFires
+    - stream_ref_source_stage_contract::termTimerFires
     mbt_replays: [mbt-replays/stream-ref-source-stage.json]
     rust_tests:
     - crates/stream/kernel/src/kernel/stream_ref/source_ref_stage_test.rs::replays_stream_ref_source_stage
@@ -77,18 +77,18 @@ scenarios:
     - stream/src/main/scala/org/apache/pekko/stream/impl/streamref/SourceRefImpl.scala:421-481
   SCN-SRF-003:
     quint_runs:
-    - stream_ref_source_stage::sourceSubscriptionTimeoutTest
-    - stream_ref_source_stage::sourceTerminatedDeadlineTest
-    - stream_ref_source_stage::sourceLateFinalSignalAfterTerminatedTest
+    - stream_ref_source_stage_contract::sourceSubscriptionTimeoutTest
+    - stream_ref_source_stage_contract::sourceTerminatedDeadlineTest
+    - stream_ref_source_stage_contract::sourceLateFinalSignalAfterTerminatedTest
     quint_invariants:
-    - stream_ref_source_stage::subscriptionTimeoutFailsUnsubscribed
-    - stream_ref_source_stage::terminatedArmsDeadline
-    - stream_ref_source_stage::noEffectAfterTerminal
+    - stream_ref_source_stage_contract::subscriptionTimeoutFailsUnsubscribed
+    - stream_ref_source_stage_contract::terminatedArmsDeadline
+    - stream_ref_source_stage_contract::noEffectAfterTerminal
     quint_actions:
-    - stream_ref_source_stage::subTimerFires
-    - stream_ref_source_stage::deliverTerminated
-    - stream_ref_source_stage::termTimerFires
-    - stream_ref_source_stage::lateMessageDropped
+    - stream_ref_source_stage_contract::subTimerFires
+    - stream_ref_source_stage_contract::deliverTerminated
+    - stream_ref_source_stage_contract::termTimerFires
+    - stream_ref_source_stage_contract::lateMessageDropped
     mbt_replays: [mbt-replays/stream-ref-source-stage.json]
     rust_tests:
     - crates/stream/kernel/src/kernel/stream_ref/source_ref_stage_test.rs::replays_stream_ref_source_stage
@@ -97,14 +97,14 @@ scenarios:
     - stream/src/main/scala/org/apache/pekko/stream/impl/streamref/SourceRefImpl.scala:333-395
   SCN-SRF-004:
     quint_runs:
-    - stream_ref_source_stage::sourceRemoteFailureTest
-    - stream_ref_source_stage::sourceRemoteFailureBeforeHandshakeTest
-    - stream_ref_source_stage::sourceImpostorTest
+    - stream_ref_source_stage_contract::sourceRemoteFailureTest
+    - stream_ref_source_stage_contract::sourceRemoteFailureBeforeHandshakeTest
+    - stream_ref_source_stage_contract::sourceImpostorTest
     quint_invariants:
-    - stream_ref_source_stage::impostorRejected
+    - stream_ref_source_stage_contract::impostorRejected
     quint_actions:
-    - stream_ref_source_stage::deliverRemoteFailure
-    - stream_ref_source_stage::deliverImpostor
+    - stream_ref_source_stage_contract::deliverRemoteFailure
+    - stream_ref_source_stage_contract::deliverImpostor
     mbt_replays: [mbt-replays/stream-ref-source-stage.json]
     rust_tests:
     - crates/stream/kernel/src/kernel/stream_ref/source_ref_stage_test.rs::replays_stream_ref_source_stage
@@ -113,22 +113,22 @@ scenarios:
     - stream/src/main/scala/org/apache/pekko/stream/impl/streamref/SourceRefImpl.scala:540-547
   SCN-SRF-005:
     quint_runs:
-    - stream_ref_sink_stage::sinkDemandFlowTest
-    - stream_ref_sink_stage::sinkEagerDemandAfterCompleteTest
+    - stream_ref_sink_stage_contract::sinkDemandFlowTest
+    - stream_ref_sink_stage_contract::sinkEagerDemandAfterCompleteTest
     # The pairing replay checks the wait for Terminated immediately after completion.
-    - stream_ref_pairing::bugStayRunningAfterCompletionTest
+    - stream_ref_pairing_contract::bugStayRunningAfterCompletionTest
     quint_invariants:
-    - stream_ref_sink_stage::consumedWithinDemand
-    - stream_ref_sink_stage::demandMonotone
-    - stream_ref_sink_stage::sequenceNumbersAdvance
-    - stream_ref_sink_stage::stopsOnlyAfterPartnerSignal
+    - stream_ref_sink_stage_contract::consumedWithinDemand
+    - stream_ref_sink_stage_contract::demandMonotone
+    - stream_ref_sink_stage_contract::sequenceNumbersAdvance
+    - stream_ref_sink_stage_contract::stopsOnlyAfterPartnerSignal
     quint_actions:
-    - stream_ref_sink_stage::receiveDemand
-    - stream_ref_sink_stage::upstreamPush
-    - stream_ref_sink_stage::upstreamFinish
-    - stream_ref_pairing::snkUpstreamComplete
-    - stream_ref_sink_stage::partnerTerminates
-    - stream_ref_sink_stage::lateMessageDropped
+    - stream_ref_sink_stage_contract::receiveDemand
+    - stream_ref_sink_stage_contract::upstreamPush
+    - stream_ref_sink_stage_contract::upstreamFinish
+    - stream_ref_pairing_contract::snkUpstreamComplete
+    - stream_ref_sink_stage_contract::partnerTerminates
+    - stream_ref_sink_stage_contract::lateMessageDropped
     mbt_replays:
     - mbt-replays/stream-ref-sink-stage.json
     - mbt-replays/stream-ref-pairing-mutants.json
@@ -140,19 +140,19 @@ scenarios:
     - stream/src/main/scala/org/apache/pekko/stream/impl/streamref/SinkRefImpl.scala:233-303
   SCN-SRF-006:
     quint_runs:
-    - stream_ref_sink_stage::sinkCompletedBeforeConnectTest
-    - stream_ref_sink_stage::sinkSubscriptionTimeoutTest
+    - stream_ref_sink_stage_contract::sinkCompletedBeforeConnectTest
+    - stream_ref_sink_stage_contract::sinkSubscriptionTimeoutTest
     quint_invariants:
-    - stream_ref_sink_stage::pendingOutcomeReplayed
-    - stream_ref_sink_stage::subscriptionTimerOnlyWithoutPartner
-    - stream_ref_sink_stage::unconnectedTimeoutFails
-    - stream_ref_sink_stage::noSendAfterTerminal
+    - stream_ref_sink_stage_contract::pendingOutcomeReplayed
+    - stream_ref_sink_stage_contract::subscriptionTimerOnlyWithoutPartner
+    - stream_ref_sink_stage_contract::unconnectedTimeoutFails
+    - stream_ref_sink_stage_contract::noSendAfterTerminal
     quint_actions:
-    - stream_ref_sink_stage::upstreamFinish
-    - stream_ref_sink_stage::receiveDemand
-    - stream_ref_sink_stage::partnerTerminates
-    - stream_ref_sink_stage::subTimerFires
-    - stream_ref_sink_stage::lateMessageDropped
+    - stream_ref_sink_stage_contract::upstreamFinish
+    - stream_ref_sink_stage_contract::receiveDemand
+    - stream_ref_sink_stage_contract::partnerTerminates
+    - stream_ref_sink_stage_contract::subTimerFires
+    - stream_ref_sink_stage_contract::lateMessageDropped
     mbt_replays: [mbt-replays/stream-ref-sink-stage.json]
     rust_tests:
     - crates/stream/kernel/src/kernel/stream_ref/sink_ref_stage_test.rs::replays_stream_ref_sink_stage
@@ -162,17 +162,17 @@ scenarios:
     - stream/src/main/scala/org/apache/pekko/stream/impl/streamref/SinkRefImpl.scala:275-337
   SCN-SRF-007:
     quint_runs:
-    - stream_ref_sink_stage::sinkRemoteCancelTest
-    - stream_ref_sink_stage::sinkRemoteCancelBeforeDemandTest
-    - stream_ref_sink_stage::sinkPartnerTerminatedDeadlineTest
-    - stream_ref_sink_stage::sinkPartnerTerminatedTimeoutTest
+    - stream_ref_sink_stage_contract::sinkRemoteCancelTest
+    - stream_ref_sink_stage_contract::sinkRemoteCancelBeforeDemandTest
+    - stream_ref_sink_stage_contract::sinkPartnerTerminatedDeadlineTest
+    - stream_ref_sink_stage_contract::sinkPartnerTerminatedTimeoutTest
     quint_invariants:
-    - stream_ref_sink_stage::terminatedWithoutFinalArmsDeadline
-    - stream_ref_sink_stage::partnerCancelAcked
+    - stream_ref_sink_stage_contract::terminatedWithoutFinalArmsDeadline
+    - stream_ref_sink_stage_contract::partnerCancelAcked
     quint_actions:
-    - stream_ref_sink_stage::partnerCancel
-    - stream_ref_sink_stage::partnerTerminates
-    - stream_ref_sink_stage::termTimerFires
+    - stream_ref_sink_stage_contract::partnerCancel
+    - stream_ref_sink_stage_contract::partnerTerminates
+    - stream_ref_sink_stage_contract::termTimerFires
     mbt_replays: [mbt-replays/stream-ref-sink-stage.json]
     rust_tests:
     - crates/stream/kernel/src/kernel/stream_ref/sink_ref_stage_test.rs::replays_stream_ref_sink_stage
@@ -181,11 +181,11 @@ scenarios:
     - stream/src/main/scala/org/apache/pekko/stream/impl/streamref/SinkRefImpl.scala:255-264
   SCN-SRF-008:
     quint_runs:
-    - stream_ref_pairing::singleUseClaimTest
+    - stream_ref_pairing_contract::singleUseClaimTest
     quint_invariants:
-    - stream_ref_pairing::singleMaterialization
+    - stream_ref_pairing_contract::singleMaterialization
     quint_actions:
-    - stream_ref_pairing::materialize
+    - stream_ref_pairing_contract::materialize
     mbt_replays: [mbt-replays/stream-ref-pairing.json]
     rust_tests:
     - crates/stream/kernel/src/kernel/stream_ref/pairing_test.rs::replays_stream_ref_pairing
@@ -196,12 +196,12 @@ scenarios:
     - stream/src/main/scala/org/apache/pekko/stream/impl/streamref/SinkRefImpl.scala:77-83
   SCN-SRF-009:
     quint_runs:
-    - stream_ref_pairing::resolverRoundTripTest
-    - stream_ref_pairing::sinkRefResolverRoundTripTest
+    - stream_ref_pairing_contract::resolverRoundTripTest
+    - stream_ref_pairing_contract::sinkRefResolverRoundTripTest
     quint_invariants:
-    - stream_ref_pairing::resolverRoundTrip
+    - stream_ref_pairing_contract::resolverRoundTrip
     quint_actions:
-    - stream_ref_pairing::resolveRef
+    - stream_ref_pairing_contract::resolveRef
     mbt_replays: [mbt-replays/stream-ref-pairing.json]
     rust_tests:
     - crates/stream/kernel/src/kernel/stream_ref/pairing_test.rs::replays_stream_ref_pairing
@@ -209,22 +209,22 @@ scenarios:
     - stream/src/main/scala/org/apache/pekko/stream/impl/streamref/StreamRefResolverImpl.scala:28-44
   SCN-SRF-010:
     quint_runs:
-    - stream_ref_pairing::concurrentCancelAndCompleteTest
-    - stream_ref_pairing::cancelAckedBeforeCompletionTest
-    - stream_ref_pairing::completionBeforeCancelTest
-    - stream_ref_pairing::sourceDiesBeforeFinalSignalTest
-    - stream_ref_pairing::sinkDeadlineAfterSourceDiedTest
+    - stream_ref_pairing_contract::concurrentCancelAndCompleteTest
+    - stream_ref_pairing_contract::cancelAckedBeforeCompletionTest
+    - stream_ref_pairing_contract::completionBeforeCancelTest
+    - stream_ref_pairing_contract::sourceDiesBeforeFinalSignalTest
+    - stream_ref_pairing_contract::sinkDeadlineAfterSourceDiedTest
     quint_invariants:
-    - stream_ref_pairing::pairNeverHangs
+    - stream_ref_pairing_contract::pairNeverHangs
     quint_actions:
-    - stream_ref_pairing::srcDownstreamCancel
-    - stream_ref_pairing::snkUpstreamComplete
-    - stream_ref_pairing::deliverToSnk
-    - stream_ref_pairing::deliverToSrc
-    - stream_ref_pairing::srcCancelTimerFires
-    - stream_ref_pairing::deliverSrcTerminated
-    - stream_ref_pairing::snkDeadlineFires
-    - stream_ref_pairing::deliverSnkTerminated
+    - stream_ref_pairing_contract::srcDownstreamCancel
+    - stream_ref_pairing_contract::snkUpstreamComplete
+    - stream_ref_pairing_contract::deliverToSnk
+    - stream_ref_pairing_contract::deliverToSrc
+    - stream_ref_pairing_contract::srcCancelTimerFires
+    - stream_ref_pairing_contract::deliverSrcTerminated
+    - stream_ref_pairing_contract::snkDeadlineFires
+    - stream_ref_pairing_contract::deliverSnkTerminated
     mbt_replays: [mbt-replays/stream-ref-pairing.json]
     rust_tests:
     - crates/stream/kernel/src/kernel/stream_ref/pairing_test.rs::replays_stream_ref_pairing
@@ -236,149 +236,149 @@ scenarios:
     - stream/src/main/scala/org/apache/pekko/stream/impl/streamref/SinkRefImpl.scala:209-217
     - stream/src/main/scala/org/apache/pekko/stream/impl/streamref/SinkRefImpl.scala:291-297
 negative_control_runs:
-  stream_ref_source_stage::bugAcceptSequenceGapTest:
+  stream_ref_source_stage_contract::bugAcceptSequenceGapTest:
     ears_ids:
     - EARS-SRF-001
     breaks:
-    - stream_ref_source_stage::noSequenceGap
+    - stream_ref_source_stage_contract::noSequenceGap
     mbt_replays: [mbt-replays/stream-ref-source-stage-mutants.json]
-  stream_ref_source_stage::bugDemandIgnoresBufferTest:
+  stream_ref_source_stage_contract::bugDemandIgnoresBufferTest:
     ears_ids:
     - EARS-SRF-002
     breaks:
-    - stream_ref_source_stage::demandBoundedByBuffer
+    - stream_ref_source_stage_contract::demandBoundedByBuffer
     mbt_replays: [mbt-replays/stream-ref-source-stage-mutants.json]
-  stream_ref_source_stage::bugSubscriptionTimeoutFailsRunningTest:
+  stream_ref_source_stage_contract::bugSubscriptionTimeoutFailsRunningTest:
     ears_ids:
     - EARS-SRF-003
     breaks:
-    - stream_ref_source_stage::subscriptionTimeoutNeverFailsRunning
+    - stream_ref_source_stage_contract::subscriptionTimeoutNeverFailsRunning
     mbt_replays: [mbt-replays/stream-ref-source-stage-mutants.json]
-  stream_ref_source_stage::bugIgnoreSubscriptionTimeoutTest:
+  stream_ref_source_stage_contract::bugIgnoreSubscriptionTimeoutTest:
     ears_ids:
     - EARS-SRF-004
     breaks:
-    - stream_ref_source_stage::subscriptionTimeoutFailsUnsubscribed
+    - stream_ref_source_stage_contract::subscriptionTimeoutFailsUnsubscribed
     mbt_replays: [mbt-replays/stream-ref-source-stage-mutants.json]
-  stream_ref_source_stage::bugEmitWhileCancellingTest:
+  stream_ref_source_stage_contract::bugEmitWhileCancellingTest:
     ears_ids:
     - EARS-SRF-005
     breaks:
-    - stream_ref_source_stage::cancellingNeverEmits
+    - stream_ref_source_stage_contract::cancellingNeverEmits
     mbt_replays: [mbt-replays/stream-ref-source-stage-mutants.json]
-  stream_ref_source_stage::bugCompleteWithBufferedElementsTest:
+  stream_ref_source_stage_contract::bugCompleteWithBufferedElementsTest:
     ears_ids:
     - EARS-SRF-006
     breaks:
-    - stream_ref_source_stage::completionDrainsBuffer
+    - stream_ref_source_stage_contract::completionDrainsBuffer
     mbt_replays: [mbt-replays/stream-ref-source-stage-mutants.json]
-  stream_ref_source_stage::bugTerminatedWithoutDeadlineTest:
+  stream_ref_source_stage_contract::bugTerminatedWithoutDeadlineTest:
     ears_ids:
     - EARS-SRF-007
     breaks:
-    - stream_ref_source_stage::terminatedArmsDeadline
+    - stream_ref_source_stage_contract::terminatedArmsDeadline
     mbt_replays: [mbt-replays/stream-ref-source-stage-mutants.json]
-  stream_ref_source_stage::bugAcceptImpostorTest:
+  stream_ref_source_stage_contract::bugAcceptImpostorTest:
     ears_ids:
     - EARS-SRF-008
     breaks:
-    - stream_ref_source_stage::impostorRejected
+    - stream_ref_source_stage_contract::impostorRejected
     mbt_replays: [mbt-replays/stream-ref-source-stage-mutants.json]
-  stream_ref_source_stage::bugApplyAfterTerminalTest:
+  stream_ref_source_stage_contract::bugApplyAfterTerminalTest:
     ears_ids:
     - EARS-SRF-009
     breaks:
-    - stream_ref_source_stage::noEffectAfterTerminal
+    - stream_ref_source_stage_contract::noEffectAfterTerminal
     mbt_replays: [mbt-replays/stream-ref-source-stage-mutants.json]
-  stream_ref_source_stage::bugReenterWhileHoldingTest:
+  stream_ref_source_stage_contract::bugReenterWhileHoldingTest:
     ears_ids:
     - EARS-SRF-010
     breaks:
-    - stream_ref_source_stage::noNestedHandling
+    - stream_ref_source_stage_contract::noNestedHandling
     mbt_replays: [mbt-replays/stream-ref-source-stage-mutants.json]
-  stream_ref_sink_stage::bugPushWithoutDemandTest:
+  stream_ref_sink_stage_contract::bugPushWithoutDemandTest:
     ears_ids:
     - EARS-SRF-011
     breaks:
-    - stream_ref_sink_stage::consumedWithinDemand
+    - stream_ref_sink_stage_contract::consumedWithinDemand
     mbt_replays: [mbt-replays/stream-ref-sink-stage-mutants.json]
-  stream_ref_sink_stage::bugDemandOverwriteTest:
+  stream_ref_sink_stage_contract::bugDemandOverwriteTest:
     ears_ids:
     - EARS-SRF-012
     breaks:
-    - stream_ref_sink_stage::demandMonotone
+    - stream_ref_sink_stage_contract::demandMonotone
     mbt_replays: [mbt-replays/stream-ref-sink-stage-mutants.json]
-  stream_ref_sink_stage::bugSeqNotAdvancedBeforeReentryTest:
+  stream_ref_sink_stage_contract::bugSeqNotAdvancedBeforeReentryTest:
     ears_ids:
     - EARS-SRF-013
     breaks:
-    - stream_ref_sink_stage::sequenceNumbersAdvance
+    - stream_ref_sink_stage_contract::sequenceNumbersAdvance
     mbt_replays: [mbt-replays/stream-ref-sink-stage-mutants.json]
-  stream_ref_sink_stage::bugDropPendingOutcomeTest:
+  stream_ref_sink_stage_contract::bugDropPendingOutcomeTest:
     ears_ids:
     - EARS-SRF-014
     breaks:
-    - stream_ref_sink_stage::pendingOutcomeReplayed
+    - stream_ref_sink_stage_contract::pendingOutcomeReplayed
     mbt_replays: [mbt-replays/stream-ref-sink-stage-mutants.json]
-  stream_ref_sink_stage::bugStopOnLateDemandTest:
+  stream_ref_sink_stage_contract::bugStopOnLateDemandTest:
     ears_ids:
     - EARS-SRF-015
     breaks:
-    - stream_ref_sink_stage::stopsOnlyAfterPartnerSignal
+    - stream_ref_sink_stage_contract::stopsOnlyAfterPartnerSignal
     mbt_replays: [mbt-replays/stream-ref-sink-stage-mutants.json]
-  stream_ref_sink_stage::bugTerminatedWithoutDeadlineTest:
+  stream_ref_sink_stage_contract::bugTerminatedWithoutDeadlineTest:
     ears_ids:
     - EARS-SRF-016
     breaks:
-    - stream_ref_sink_stage::terminatedWithoutFinalArmsDeadline
+    - stream_ref_sink_stage_contract::terminatedWithoutFinalArmsDeadline
     mbt_replays: [mbt-replays/stream-ref-sink-stage-mutants.json]
-  stream_ref_sink_stage::bugKeepSubscriptionTimerTest:
+  stream_ref_sink_stage_contract::bugKeepSubscriptionTimerTest:
     ears_ids:
     - EARS-SRF-017
     breaks:
-    - stream_ref_sink_stage::subscriptionTimerOnlyWithoutPartner
+    - stream_ref_sink_stage_contract::subscriptionTimerOnlyWithoutPartner
     mbt_replays: [mbt-replays/stream-ref-sink-stage-mutants.json]
-  stream_ref_sink_stage::bugIgnoreSubscriptionTimeoutTest:
+  stream_ref_sink_stage_contract::bugIgnoreSubscriptionTimeoutTest:
     ears_ids:
     - EARS-SRF-018
     breaks:
-    - stream_ref_sink_stage::unconnectedTimeoutFails
+    - stream_ref_sink_stage_contract::unconnectedTimeoutFails
     mbt_replays: [mbt-replays/stream-ref-sink-stage-mutants.json]
-  stream_ref_sink_stage::bugCancelWithoutAckTest:
+  stream_ref_sink_stage_contract::bugCancelWithoutAckTest:
     ears_ids:
     - EARS-SRF-019
     breaks:
-    - stream_ref_sink_stage::partnerCancelAcked
+    - stream_ref_sink_stage_contract::partnerCancelAcked
     mbt_replays: [mbt-replays/stream-ref-sink-stage-mutants.json]
-  stream_ref_sink_stage::bugSendAfterTerminalTest:
+  stream_ref_sink_stage_contract::bugSendAfterTerminalTest:
     ears_ids:
     - EARS-SRF-020
     breaks:
-    - stream_ref_sink_stage::noSendAfterTerminal
+    - stream_ref_sink_stage_contract::noSendAfterTerminal
     mbt_replays: [mbt-replays/stream-ref-sink-stage-mutants.json]
-  stream_ref_pairing::bugRematerializeTest:
+  stream_ref_pairing_contract::bugRematerializeTest:
     ears_ids:
     - EARS-SRF-021
     breaks:
-    - stream_ref_pairing::singleMaterialization
+    - stream_ref_pairing_contract::singleMaterialization
     mbt_replays: [mbt-replays/stream-ref-pairing-mutants.json]
-  stream_ref_pairing::bugCheckThenSetTest:
+  stream_ref_pairing_contract::bugCheckThenSetTest:
     ears_ids:
     - EARS-SRF-022
     breaks:
-    - stream_ref_pairing::singleMaterialization
+    - stream_ref_pairing_contract::singleMaterialization
     mbt_replays: [mbt-replays/stream-ref-pairing-mutants.json]
-  stream_ref_pairing::bugResolveWithoutAddressTest:
+  stream_ref_pairing_contract::bugResolveWithoutAddressTest:
     ears_ids:
     - EARS-SRF-023
     breaks:
-    - stream_ref_pairing::resolverRoundTrip
+    - stream_ref_pairing_contract::resolverRoundTrip
     mbt_replays: [mbt-replays/stream-ref-pairing-mutants.json]
-  stream_ref_pairing::bugCancelWithoutDeadlineTest:
+  stream_ref_pairing_contract::bugCancelWithoutDeadlineTest:
     ears_ids:
     - EARS-SRF-024
     breaks:
-    - stream_ref_pairing::pairNeverHangs
+    - stream_ref_pairing_contract::pairNeverHangs
     mbt_replays: [mbt-replays/stream-ref-pairing-mutants.json]
 source_cases:
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/StreamRefsSpec.scala

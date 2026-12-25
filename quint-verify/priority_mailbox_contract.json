@@ -1,0 +1,9 @@
+{
+  "spec": "crates/actor/bundle/specs/interface/priority_mailbox_contract.qnt",
+  "main": "priority_mailbox",
+  "invariant": "invariant",
+  "max_steps": 5,
+  "timeout_sec": 60,
+  "full_max_steps": 7,
+  "full_timeout_sec": 90
+}

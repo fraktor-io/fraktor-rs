@@ -1,5 +1,5 @@
 {
-  "spec": "crates/remote/kernel/specs/remote_outbound_framing.qnt",
+  "spec": "crates/remote/kernel/specs/interface/remote_outbound_framing_contract.qnt",
   "source": "crates/remote/kernel/tests/remote_outbound_framing_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-remote-kernel",

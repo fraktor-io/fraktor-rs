@@ -2,7 +2,7 @@
   "issue": 1869,
   "tracking_issue": 1869,
   "behavior": "debug.lifecycle 有効時に親が子を受け持ったステップでは now supervising を必ず出力し、restarting・restarted・stopping・stopped のライフサイクルログも双方向不変条件で縛る（Pekko v2.0.0 ActorCell.scala:674-675,712-719・FaultHandling.scala:99,206,270-271,290）",
-  "spec": "crates/actor/bundle/specs/death_watch_debug.qnt",
+  "spec": "crates/actor/bundle/specs/interface/death_watch_debug_contract.qnt",
   "module": "death_watch_debug",
   "run": "supervisionOrderTest",
   "replay": "death-watch-debug-supervision",

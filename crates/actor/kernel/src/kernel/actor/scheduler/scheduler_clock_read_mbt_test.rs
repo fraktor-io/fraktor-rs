@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! #2276: replays `crates/actor/bundle/specs/scheduler_clock_read.qnt` traces
+//! #2276: replays `crates/actor/kernel/specs/impl/scheduler_clock_read_impl.qnt` traces
 //! on a real [`LightArrayRevolverScheduler`](super::super::LightArrayRevolverScheduler),
 //! via `quint-connect`.
 //!
@@ -55,7 +55,7 @@ use crate::kernel::tests::{
 use fraktor_actor_port::scheduler::TickOutcome;
 use fraktor_actor_port::Clock;
 
-const SPEC: &str = "../../crates/actor/bundle/specs/scheduler_clock_read.qnt";
+const SPEC: &str = "../../crates/actor/kernel/specs/impl/scheduler_clock_read_impl.qnt";
 const SEED: &str = "0x2276";
 const SAMPLES: usize = 200;
 const STEPS: usize = 20;

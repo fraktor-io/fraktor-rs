@@ -29,7 +29,7 @@ use super::PollEnd;
 /// and no second one while that poll is on its way. A poll takes the work out, and a
 /// wake that comes meanwhile asks for another poll after it.
 ///
-/// Mirrors the steps of `crates/actor/bundle/specs/detached_future.qnt`.
+/// Mirrors the steps of `crates/actor/kernel/specs/impl/detached_future_impl.qnt`.
 #[derive(Clone, Copy, PartialEq, Eq)]
 #[cfg_attr(test, derive(Debug))]
 pub enum RunPhase {

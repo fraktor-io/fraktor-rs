@@ -12,7 +12,7 @@
   "job": "check",
   "step": "cargo test",
   "generator": "scripts/quint_run_fixtures.py",
-  "spec": "crates/actor/bundle/specs/actor_timers.qnt",
+  "spec": "crates/actor/bundle/specs/interface/actor_timers_contract.qnt",
   "test": "actor_timers_replays_the_runs",
   "fixture": "crates/actor/bundle/tests/actor_timers_traces.json"
 }

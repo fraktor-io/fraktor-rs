@@ -83,7 +83,7 @@ const MSG_REGULAR: i64 = 0;
 const MSG_IDENTIFY: i64 = 1;
 const MSG_NOT_INFLUENCE: i64 = 2;
 const MSG_TIMER_NOT_INFLUENCE: i64 = 3;
-const SPEC: &str = "../../crates/actor/bundle/specs/receive_timeout.qnt";
+const SPEC: &str = "../../crates/actor/kernel/specs/impl/receive_timeout_impl.qnt";
 const SEED: &str = "0x2a04";
 const TIMEOUT_MAILBOX: &str = "observe-receive-timeout";
 

@@ -4,7 +4,7 @@
 from quint_fixtures import Fixture, Mutant, project_stream_value
 
 FIXTURE = Fixture(
-    spec="crates/remote/kernel/specs/remote_outbound_framing.qnt",
+    spec="crates/remote/kernel/specs/interface/remote_outbound_framing_contract.qnt",
     out="crates/remote/kernel/tests/remote_outbound_framing_traces.json",
     runs=("outboundLimitAndContinuationTest", "chunkLimitsAndContinuationTest"),
     fields=("outbound",),

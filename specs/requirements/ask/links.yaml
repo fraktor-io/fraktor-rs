@@ -5,7 +5,7 @@ domain: ask
 domain_code: ASK
 quint:
   specs:
-    - spec: crates/actor/bundle/specs/ask_start.qnt
+    - spec: crates/actor/bundle/specs/interface/ask_start_contract.qnt
       model_internal: [init, step, idle]
     - spec: crates/actor/bundle/specs/interface/ask_pipe_timeout_contract.qnt
       model_internal: [init, step, idle]
@@ -13,13 +13,13 @@ quint:
       model_internal: [init, step, idle]
     - spec: crates/actor/bundle/specs/interface/temporary_reply_contract.qnt
       model_internal: [init, step, idle]
-    - spec: crates/actor/bundle/specs/pipe_to_and_forward.qnt
+    - spec: crates/actor/bundle/specs/interface/pipe_to_and_forward_contract.qnt
       model_internal: [init, step, idle]
-    - spec: crates/actor/bundle/specs/temp_container.qnt
+    - spec: crates/actor/bundle/specs/interface/temp_container_contract.qnt
       model_internal: [init, step, idle, bugFinish]
-    - spec: crates/actor/bundle/specs/ask_timeout_diagnostic.qnt
+    - spec: crates/actor/bundle/specs/interface/ask_timeout_diagnostic_contract.qnt
       model_internal: [init, step, reset]
-    - spec: crates/actor/bundle/specs/ask_temp_path.qnt
+    - spec: crates/actor/bundle/specs/interface/ask_temp_path_contract.qnt
       model_internal: [init, step, startAsk, bugAskActorRefWithSelectionPrefix, bugAskActorSelectionWithRefPrefix, bugCompleteDropsPath]
 pekko:
   ref: v2.0.0
@@ -33,10 +33,10 @@ ledger:
 scenarios:
   SCN-ASK-001:
     quint_runs:
-      - ask_start::positiveTimeoutRepliedTest
-      - ask_start::positiveTimeoutExpiresTest
-    quint_invariants: [ask_start::invariant]
-    quint_actions: [ask_start::askPositive, ask_start::stop, ask_start::reply, ask_start::expire]
+      - ask_start_contract::positiveTimeoutRepliedTest
+      - ask_start_contract::positiveTimeoutExpiresTest
+    quint_invariants: [ask_start_contract::invariant]
+    quint_actions: [ask_start_contract::askPositive, ask_start_contract::stop, ask_start_contract::reply, ask_start_contract::expire]
     mbt_replays: [mbt-replays/ask-start.json]
     rust_tests:
       - crates/actor/bundle/tests/ask_spec.rs::send_request_to_actor_and_wrap_the_answer_in_future
@@ -45,11 +45,11 @@ scenarios:
       - actor-tests/src/test/scala/org/apache/pekko/pattern/AskSpec.scala:34-39
   SCN-ASK-002:
     quint_runs:
-      - ask_start::deadLettersFailAtOnceTest
-      - ask_start::emptyReferenceFailsAtOnceTest
-      - ask_start::stoppedRecipientFailsBeforeTheTimeoutIsCheckedTest
-    quint_invariants: [ask_start::invariant]
-    quint_actions: [ask_start::askPositive, ask_start::askZero, ask_start::stop]
+      - ask_start_contract::deadLettersFailAtOnceTest
+      - ask_start_contract::emptyReferenceFailsAtOnceTest
+      - ask_start_contract::stoppedRecipientFailsBeforeTheTimeoutIsCheckedTest
+    quint_invariants: [ask_start_contract::invariant]
+    quint_actions: [ask_start_contract::askPositive, ask_start_contract::askZero, ask_start_contract::stop]
     mbt_replays: [mbt-replays/ask-start.json]
     rust_tests:
       - crates/actor/bundle/tests/ask_spec.rs::return_broken_promises_on_dead_letters
@@ -61,23 +61,23 @@ scenarios:
     # 停止済み ActorRef への期限0は SCN-ASK-002 の
     # stoppedRecipientFailsBeforeTheTimeoutIsCheckedTest（dead letter が1件）で確認する。
     quint_runs:
-      - ask_start::zeroTimeoutIsNotSentTest
-      - ask_start::negativeTimeoutIsNotSentTest
-      - ask_start::selectionZeroAfterTerminationIsNotSentTest
-      - ask_start::selectionNegativeAfterTerminationIsNotSentTest
-    quint_invariants: [ask_start::invariant]
+      - ask_start_contract::zeroTimeoutIsNotSentTest
+      - ask_start_contract::negativeTimeoutIsNotSentTest
+      - ask_start_contract::selectionZeroAfterTerminationIsNotSentTest
+      - ask_start_contract::selectionNegativeAfterTerminationIsNotSentTest
+    quint_invariants: [ask_start_contract::invariant]
     quint_actions:
-      - ask_start::askZero
-      - ask_start::askNegative
-      - ask_start::selectZero
-      - ask_start::selectNegative
-      - ask_start::terminateSystem
+      - ask_start_contract::askZero
+      - ask_start_contract::askNegative
+      - ask_start_contract::selectZero
+      - ask_start_contract::selectNegative
+      - ask_start_contract::terminateSystem
     # ask_start_mbt_test.rs の RUNS で zeroTimeoutIsNotSentTest と
     # selectionZeroAfterTerminationIsNotSentTest を再生する。
     mbt_replays: [mbt-replays/ask-start.json]
     mbt_excluded_reason: >-
-      ask_start::negativeTimeoutIsNotSentTest と
-      ask_start::selectionNegativeAfterTerminationIsNotSentTest は Quint のみ。
+      ask_start_contract::negativeTimeoutIsNotSentTest と
+      ask_start_contract::selectionNegativeAfterTerminationIsNotSentTest は Quint のみ。
       Rust の Duration は負の値を表せないため、再生関数の RUNS に含まれない。
     rust_tests:
       - crates/actor/bundle/tests/ask_spec.rs::return_broken_promises_on_0_timeout
@@ -88,13 +88,13 @@ scenarios:
       - actor-tests/src/test/scala/org/apache/pekko/pattern/AskSpec.scala:72-92
   SCN-ASK-004:
     quint_runs:
-      - ask_start::unsupportedRecipientFailsAtOnceWithoutSendingTest
-      - ask_start::selectionUnsupportedAnchorFailsAtOnceWithoutSendingTest
-    quint_invariants: [ask_start::invariant]
-    quint_actions: [ask_start::askPositive, ask_start::selectPositive]
+      - ask_start_contract::unsupportedRecipientFailsAtOnceWithoutSendingTest
+      - ask_start_contract::selectionUnsupportedAnchorFailsAtOnceWithoutSendingTest
+    quint_invariants: [ask_start_contract::invariant]
+    quint_actions: [ask_start_contract::askPositive, ask_start_contract::selectPositive]
     mbt_excluded_reason: >-
-      ask_start::unsupportedRecipientFailsAtOnceWithoutSendingTest と
-      ask_start::selectionUnsupportedAnchorFailsAtOnceWithoutSendingTest は Quint のみ。
+      ask_start_contract::unsupportedRecipientFailsAtOnceWithoutSendingTest と
+      ask_start_contract::selectionUnsupportedAnchorFailsAtOnceWithoutSendingTest は Quint のみ。
       再生関数の RUNS に含まれず、Pekko の未対応参照や未対応アンカーに当たる fixture がない。
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/pattern/AskSupport.scala:382-382
@@ -102,9 +102,9 @@ scenarios:
       - actor-tests/src/test/scala/org/apache/pekko/pattern/AskSpec.scala:61-70
   SCN-ASK-005:
     quint_runs:
-      - ask_start::selectionAfterTerminationIsRefusedTest
-    quint_invariants: [ask_start::invariant]
-    quint_actions: [ask_start::selectPositive, ask_start::terminateSystem]
+      - ask_start_contract::selectionAfterTerminationIsRefusedTest
+    quint_invariants: [ask_start_contract::invariant]
+    quint_actions: [ask_start_contract::selectPositive, ask_start_contract::terminateSystem]
     mbt_replays: [mbt-replays/ask-start.json]
     # 原典では予約時に IllegalStateException が送出される。Rust の ask は失敗済みの Future を返す。
     # docs/decisions/scala-java-to-rust-correspondence.md:36 の裁定に従い、
@@ -120,16 +120,16 @@ scenarios:
       - actor/src/main/scala/org/apache/pekko/actor/LightArrayRevolverScheduler.scala:225-238
   SCN-ASK-006:
     quint_runs:
-      - ask_start::selectionPositiveRepliedTest
+      - ask_start_contract::selectionPositiveRepliedTest
       # ActorSelection モデルは resolveOne の識別結果と Fraktor の時計差し替え時の挙動も検証する。
       - actor_selection_ask_contract::repliesAcrossClockReplacementTest
       - actor_selection_ask_contract::identifyAfterZeroWaitTest
       - actor_selection_ask_contract::timedAskDeadlineExpiredTest
       - actor_selection_ask_contract::resolveMissingActorNotFoundTest
-    quint_invariants: [ask_start::invariant, actor_selection_ask_contract::invariant]
+    quint_invariants: [ask_start_contract::invariant, actor_selection_ask_contract::invariant]
     quint_actions:
-      - ask_start::selectPositive
-      - ask_start::reply
+      - ask_start_contract::selectPositive
+      - ask_start_contract::reply
       - actor_selection_ask_contract::askTimed
       - actor_selection_ask_contract::askTimedShort
       - actor_selection_ask_contract::askUntimed
@@ -163,16 +163,16 @@ scenarios:
       - actor/src/main/scala/org/apache/pekko/actor/ActorSelection.scala:75-82
   SCN-ASK-007:
     quint_runs:
-      - temp_container::replyThroughSelectionTest
-      - temp_container::endedAskIsUnregisteredTest
+      - temp_container_contract::replyThroughSelectionTest
+      - temp_container_contract::endedAskIsUnregisteredTest
     quint_invariants:
-      - temp_container::registeredWhilePending
-      - temp_container::noEndedAskIsReached
-      - temp_container::onlyANameReaches
+      - temp_container_contract::registeredWhilePending
+      - temp_container_contract::noEndedAskIsReached
+      - temp_container_contract::onlyANameReaches
     quint_actions:
-      - temp_container::ask
-      - temp_container::finish
-      - temp_container::selectName
+      - temp_container_contract::ask
+      - temp_container_contract::finish
+      - temp_container_contract::selectName
     mbt_replays: [mbt-replays/temp-container.json]
     rust_tests:
       - crates/actor/bundle/tests/ask_spec.rs::work_when_reply_uses_actor_selection
@@ -180,17 +180,17 @@ scenarios:
       - actor/src/main/scala/org/apache/pekko/actor/ActorRef.scala:735-805
       - actor-tests/src/test/scala/org/apache/pekko/pattern/AskSpec.scala:138-151
   SCN-ASK-008:
-    quint_runs: [temp_container::otherElementsGoToDeadLettersTest]
+    quint_runs: [temp_container_contract::otherElementsGoToDeadLettersTest]
     quint_invariants:
-      - temp_container::registeredWhilePending
-      - temp_container::onlyANameReaches
+      - temp_container_contract::registeredWhilePending
+      - temp_container_contract::onlyANameReaches
     quint_actions:
-      - temp_container::ask
-      - temp_container::selectWildcard
-      - temp_container::selectParent
-      - temp_container::selectMissing
-      - temp_container::selectGrandchild
-      - temp_container::selectContainer
+      - temp_container_contract::ask
+      - temp_container_contract::selectWildcard
+      - temp_container_contract::selectParent
+      - temp_container_contract::selectMissing
+      - temp_container_contract::selectGrandchild
+      - temp_container_contract::selectContainer
     mbt_replays: [mbt-replays/temp-container.json]
     rust_tests:
       - crates/actor/bundle/tests/ask_spec.rs::throw_ask_timeout_exception_on_using_wildcard
@@ -314,13 +314,13 @@ scenarios:
       - actor/src/main/scala/org/apache/pekko/pattern/PipeToSupport.scala:31-36
   SCN-ASK-014:
     quint_runs:
-      - pipe_to_and_forward::pipeToActorRefSuccessAndSenderTest
-      - pipe_to_and_forward::pipeToStoppedTargetDeadLettersTest
-    quint_invariants: [pipe_to_and_forward::pipeSuccessDeliversValueAndSender]
+      - pipe_to_and_forward_contract::pipeToActorRefSuccessAndSenderTest
+      - pipe_to_and_forward_contract::pipeToStoppedTargetDeadLettersTest
+    quint_invariants: [pipe_to_and_forward_contract::pipeSuccessDeliversValueAndSender]
     quint_actions:
-      - pipe_to_and_forward::startPipeStep
-      - pipe_to_and_forward::completePipeSuccessWith
-      - pipe_to_and_forward::stopActorStep
+      - pipe_to_and_forward_contract::startPipeStep
+      - pipe_to_and_forward_contract::completePipeSuccessWith
+      - pipe_to_and_forward_contract::stopActorStep
     mbt_replays: [mbt-replays/pipe-to-and-forward.json]
     rust_tests:
       - crates/actor/bundle/tests/pipe_to_spec.rs::pipe_to_actor_sends_value
@@ -331,11 +331,11 @@ scenarios:
       - actor/src/main/scala/org/apache/pekko/pattern/PipeToSupport.scala:31-47
       - actor-tests/src/test/scala/org/apache/pekko/pattern/PipeToSpec.scala:29-60
   SCN-ASK-015:
-    quint_runs: [pipe_to_and_forward::pipeToActorRefFailureTest]
-    quint_invariants: [pipe_to_and_forward::pipeFailureWrapsStatusFailureAndSender]
+    quint_runs: [pipe_to_and_forward_contract::pipeToActorRefFailureTest]
+    quint_invariants: [pipe_to_and_forward_contract::pipeFailureWrapsStatusFailureAndSender]
     quint_actions:
-      - pipe_to_and_forward::startPipeStep
-      - pipe_to_and_forward::completePipeFailureWith
+      - pipe_to_and_forward_contract::startPipeStep
+      - pipe_to_and_forward_contract::completePipeFailureWith
     mbt_replays: [mbt-replays/pipe-to-and-forward.json]
     rust_tests:
       - crates/actor/bundle/tests/pipe_to_spec.rs::pipe_to_actor_sends_failure
@@ -343,14 +343,14 @@ scenarios:
       - actor/src/main/scala/org/apache/pekko/pattern/PipeToSupport.scala:34-35
       - actor-tests/src/test/scala/org/apache/pekko/pattern/PipeToSpec.scala:35-39
   SCN-ASK-016:
-    quint_runs: [pipe_to_and_forward::pipeToSelectionSuccessFailureAndSenderTest]
+    quint_runs: [pipe_to_and_forward_contract::pipeToSelectionSuccessFailureAndSenderTest]
     quint_invariants:
-      - pipe_to_and_forward::pipeSuccessDeliversValueAndSender
-      - pipe_to_and_forward::pipeFailureWrapsStatusFailureAndSender
+      - pipe_to_and_forward_contract::pipeSuccessDeliversValueAndSender
+      - pipe_to_and_forward_contract::pipeFailureWrapsStatusFailureAndSender
     quint_actions:
-      - pipe_to_and_forward::startPipeStep
-      - pipe_to_and_forward::completePipeSuccessWith
-      - pipe_to_and_forward::completePipeFailureWith
+      - pipe_to_and_forward_contract::startPipeStep
+      - pipe_to_and_forward_contract::completePipeSuccessWith
+      - pipe_to_and_forward_contract::completePipeFailureWith
     mbt_replays: [mbt-replays/pipe-to-and-forward.json]
     rust_tests:
       - crates/actor/bundle/tests/pipe_to_spec.rs::pipe_to_selection_sends_value
@@ -363,24 +363,24 @@ scenarios:
       - actor-tests/src/test/scala/org/apache/pekko/pattern/PipeToSpec.scala:66-102
   SCN-ASK-017:
     quint_runs:
-      - pipe_to_and_forward::forwardOnTellTest
-      - pipe_to_and_forward::forwardOnAskWithPipeToTest
-      - pipe_to_and_forward::stopChainHolderDeadLettersTest
-      - pipe_to_and_forward::allActionsReachableTest
+      - pipe_to_and_forward_contract::forwardOnTellTest
+      - pipe_to_and_forward_contract::forwardOnAskWithPipeToTest
+      - pipe_to_and_forward_contract::stopChainHolderDeadLettersTest
+      - pipe_to_and_forward_contract::allActionsReachableTest
     quint_invariants:
-      - pipe_to_and_forward::validForwardHop
-      - pipe_to_and_forward::chainHolderAlive
-      - pipe_to_and_forward::stopDeadLettersChainMessage
-      - pipe_to_and_forward::askReplyPipedWithoutSender
-      - pipe_to_and_forward::forwardPreservesOriginalSender
-      - pipe_to_and_forward::replyReachesOriginalSender
+      - pipe_to_and_forward_contract::validForwardHop
+      - pipe_to_and_forward_contract::chainHolderAlive
+      - pipe_to_and_forward_contract::stopDeadLettersChainMessage
+      - pipe_to_and_forward_contract::askReplyPipedWithoutSender
+      - pipe_to_and_forward_contract::forwardPreservesOriginalSender
+      - pipe_to_and_forward_contract::replyReachesOriginalSender
     quint_actions:
-      - pipe_to_and_forward::sendTellChainStep
-      - pipe_to_and_forward::sendAskChain
-      - pipe_to_and_forward::forwardHopWith
-      - pipe_to_and_forward::replierReply
-      - pipe_to_and_forward::stopActorStep
-      - pipe_to_and_forward::pipeAskReply
+      - pipe_to_and_forward_contract::sendTellChainStep
+      - pipe_to_and_forward_contract::sendAskChain
+      - pipe_to_and_forward_contract::forwardHopWith
+      - pipe_to_and_forward_contract::replierReply
+      - pipe_to_and_forward_contract::stopActorStep
+      - pipe_to_and_forward_contract::pipeAskReply
     mbt_replays: [mbt-replays/pipe-to-and-forward.json]
     rust_tests:
       - crates/actor/bundle/tests/forward_actor_spec.rs::forward_actor_reference_when_invoking_forward_on_tell
@@ -484,27 +484,27 @@ scenarios:
       - actor/src/main/scala/org/apache/pekko/pattern/AskSupport.scala:725-728
   SCN-ASK-025:
     quint_runs:
-      - ask_start::namedSenderExpiresTest
-      - ask_start::namedSenderDeadLettersFailAtOnceTest
-      - ask_start::namedSenderZeroTimeoutIsNotSentTest
-      - ask_start::namedSenderRepliedTest
-      - ask_start::selectionNamedSenderExpiresTest
-      - ask_start::selectionNamedSenderZeroIsNotSentTest
-      - ask_start::selectionNamedSenderAfterTerminationIsRefusedTest
-      - ask_start::unsupportedRecipientNamesSenderTest
-    quint_invariants: [ask_start::invariant]
+      - ask_start_contract::namedSenderExpiresTest
+      - ask_start_contract::namedSenderDeadLettersFailAtOnceTest
+      - ask_start_contract::namedSenderZeroTimeoutIsNotSentTest
+      - ask_start_contract::namedSenderRepliedTest
+      - ask_start_contract::selectionNamedSenderExpiresTest
+      - ask_start_contract::selectionNamedSenderZeroIsNotSentTest
+      - ask_start_contract::selectionNamedSenderAfterTerminationIsRefusedTest
+      - ask_start_contract::unsupportedRecipientNamesSenderTest
+    quint_invariants: [ask_start_contract::invariant]
     quint_actions:
-      - ask_start::nameSender
-      - ask_start::askPositive
-      - ask_start::askZero
-      - ask_start::selectPositive
-      - ask_start::selectZero
-      - ask_start::expire
-      - ask_start::reply
-      - ask_start::terminateSystem
+      - ask_start_contract::nameSender
+      - ask_start_contract::askPositive
+      - ask_start_contract::askZero
+      - ask_start_contract::selectPositive
+      - ask_start_contract::selectZero
+      - ask_start_contract::expire
+      - ask_start_contract::reply
+      - ask_start_contract::terminateSystem
     mbt_replays: [mbt-replays/ask-start.json]
     mbt_excluded_reason: >-
-      ask_start::unsupportedRecipientNamesSenderTest は Quint のみ。
+      ask_start_contract::unsupportedRecipientNamesSenderTest は Quint のみ。
       Pekko の未対応参照に当たる fixture がなく、再生関数の RUNS に含まれない（SCN-ASK-004 と同じ）。
     rust_tests:
       - crates/actor/bundle/tests/ask_spec.rs::include_sender_information_in_ask_timeout
@@ -531,15 +531,15 @@ scenarios:
       - actor-tests/src/test/scala/org/apache/pekko/pattern/AskSpec.scala:111-118
   SCN-ASK-026:
     quint_runs:
-      - ask_timeout_diagnostic::targetDiagnosticDistinguishesTargetsTest
-      - ask_timeout_diagnostic::repliedAskHasNoTimeoutDiagnosticTest
+      - ask_timeout_diagnostic_contract::targetDiagnosticDistinguishesTargetsTest
+      - ask_timeout_diagnostic_contract::repliedAskHasNoTimeoutDiagnosticTest
     quint_invariants:
-      - ask_timeout_diagnostic::pendingHasValidRequest
-      - ask_timeout_diagnostic::targetDiagnosticMatches
+      - ask_timeout_diagnostic_contract::pendingHasValidRequest
+      - ask_timeout_diagnostic_contract::targetDiagnosticMatches
     quint_actions:
-      - ask_timeout_diagnostic::startAsk
-      - ask_timeout_diagnostic::expire
-      - ask_timeout_diagnostic::reply
+      - ask_timeout_diagnostic_contract::startAsk
+      - ask_timeout_diagnostic_contract::expire
+      - ask_timeout_diagnostic_contract::reply
     mbt_replays: [mbt-replays/ask-timeout-diagnostic.json]
     rust_tests:
       - crates/actor/bundle/tests/ask_spec.rs::include_target_information_in_ask_timeout
@@ -548,13 +548,13 @@ scenarios:
       - actor-tests/src/test/scala/org/apache/pekko/pattern/AskSpec.scala:94-101
   SCN-ASK-027:
     quint_runs:
-      - ask_timeout_diagnostic::timeoutDiagnosticDistinguishesDurationsTest
+      - ask_timeout_diagnostic_contract::timeoutDiagnosticDistinguishesDurationsTest
     quint_invariants:
-      - ask_timeout_diagnostic::pendingHasValidRequest
-      - ask_timeout_diagnostic::timeoutDiagnosticMatches
+      - ask_timeout_diagnostic_contract::pendingHasValidRequest
+      - ask_timeout_diagnostic_contract::timeoutDiagnosticMatches
     quint_actions:
-      - ask_timeout_diagnostic::startAsk
-      - ask_timeout_diagnostic::expire
+      - ask_timeout_diagnostic_contract::startAsk
+      - ask_timeout_diagnostic_contract::expire
     mbt_replays: [mbt-replays/ask-timeout-diagnostic.json]
     rust_tests:
       - crates/actor/bundle/tests/ask_spec.rs::include_timeout_information_in_ask_timeout
@@ -563,13 +563,13 @@ scenarios:
       - actor-tests/src/test/scala/org/apache/pekko/pattern/AskSpec.scala:103-109
   SCN-ASK-028:
     quint_runs:
-      - ask_timeout_diagnostic::messageTypeDiagnosticDistinguishesTypesTest
+      - ask_timeout_diagnostic_contract::messageTypeDiagnosticDistinguishesTypesTest
     quint_invariants:
-      - ask_timeout_diagnostic::pendingHasValidRequest
-      - ask_timeout_diagnostic::messageTypeDiagnosticMatches
+      - ask_timeout_diagnostic_contract::pendingHasValidRequest
+      - ask_timeout_diagnostic_contract::messageTypeDiagnosticMatches
     quint_actions:
-      - ask_timeout_diagnostic::startAsk
-      - ask_timeout_diagnostic::expire
+      - ask_timeout_diagnostic_contract::startAsk
+      - ask_timeout_diagnostic_contract::expire
     mbt_replays: [mbt-replays/ask-timeout-diagnostic.json]
     rust_tests:
       - crates/actor/bundle/tests/ask_spec.rs::include_message_class_information_in_ask_timeout
@@ -578,15 +578,15 @@ scenarios:
       - actor-tests/src/test/scala/org/apache/pekko/pattern/AskSpec.scala:120-126
   SCN-ASK-029:
     quint_runs:
-      - ask_temp_path::encodeTargetNameActorRefAndSelectionTest
+      - ask_temp_path_contract::encodeTargetNameActorRefAndSelectionTest
     quint_invariants:
-      - ask_temp_path::actorRefPrefixMatches
-      - ask_temp_path::actorSelectionPrefixMatches
-      - ask_temp_path::registeredMatchesPending
+      - ask_temp_path_contract::actorRefPrefixMatches
+      - ask_temp_path_contract::actorSelectionPrefixMatches
+      - ask_temp_path_contract::registeredMatchesPending
     quint_actions:
-      - ask_temp_path::askActorRef
-      - ask_temp_path::askActorSelection
-      - ask_temp_path::completeAsk
+      - ask_temp_path_contract::askActorRef
+      - ask_temp_path_contract::askActorSelection
+      - ask_temp_path_contract::completeAsk
     mbt_replays: [mbt-replays/ask-temp-path.json]
     rust_tests:
       - crates/actor/bundle/tests/ask_spec.rs::encode_target_name_in_temporary_actor_name
@@ -597,17 +597,17 @@ scenarios:
       - actor-tests/src/test/scala/org/apache/pekko/pattern/AskSpec.scala:248-266
   SCN-ASK-030:
     quint_runs:
-      - ask_temp_path::properPathAfterPromiseTerminatedTest
-      - ask_temp_path::selectionProperPathAfterPromiseTerminatedTest
+      - ask_temp_path_contract::properPathAfterPromiseTerminatedTest
+      - ask_temp_path_contract::selectionProperPathAfterPromiseTerminatedTest
     quint_invariants:
-      - ask_temp_path::pathPreservedAfterCompletion
-      - ask_temp_path::readPathPreservesTarget
-      - ask_temp_path::registeredMatchesPending
+      - ask_temp_path_contract::pathPreservedAfterCompletion
+      - ask_temp_path_contract::readPathPreservesTarget
+      - ask_temp_path_contract::registeredMatchesPending
     quint_actions:
-      - ask_temp_path::askActorRef
-      - ask_temp_path::askActorSelection
-      - ask_temp_path::completeAsk
-      - ask_temp_path::readPath
+      - ask_temp_path_contract::askActorRef
+      - ask_temp_path_contract::askActorSelection
+      - ask_temp_path_contract::completeAsk
+      - ask_temp_path_contract::readPath
     mbt_replays: [mbt-replays/ask-temp-path.json]
     rust_tests:
       - crates/actor/bundle/tests/ask_spec.rs::proper_path_when_promise_actor_terminated
@@ -617,62 +617,62 @@ scenarios:
       - actor-tests/src/test/scala/org/apache/pekko/pattern/AskSpec.scala:268-289
 
 negative_control_runs:
-  ask_start::bugZeroTimeoutSendsTest:
+  ask_start_contract::bugZeroTimeoutSendsTest:
     ears_ids: [EARS-ASK-003]
     # Rust の zero-timeout-sends は zeroTimeoutIsNotSentTest の AskZero で発散する。
-    breaks: [ask_start::invariant]
+    breaks: [ask_start_contract::invariant]
     mbt_replays: [mbt-replays/ask-start-mutants.json]
-  ask_start::bugNegativeTimeoutSendsTest:
+  ask_start_contract::bugNegativeTimeoutSendsTest:
     ears_ids: [EARS-ASK-003]
-    breaks: [ask_start::invariant]
+    breaks: [ask_start_contract::invariant]
     mbt_excluded_reason: Quint のみ。Rust の Duration に負値がなく、Rust の変異8本に入らない。
-  ask_start::bugUnsupportedRecipientSendsToDeadLettersTest:
+  ask_start_contract::bugUnsupportedRecipientSendsToDeadLettersTest:
     ears_ids: [EARS-ASK-004]
-    breaks: [ask_start::invariant]
+    breaks: [ask_start_contract::invariant]
     mbt_excluded_reason: Quint のみ。未対応の参照を作る Rust fixture がなく、Rust の変異8本に入らない。
-  ask_start::bugStoppedCheckedAfterTimeoutTest:
+  ask_start_contract::bugStoppedCheckedAfterTimeoutTest:
     ears_ids: [EARS-ASK-002]
-    breaks: [ask_start::invariant]
+    breaks: [ask_start_contract::invariant]
     mbt_replays: [mbt-replays/ask-start-mutants.json]
-  ask_start::bugDeadLettersWaitTest:
+  ask_start_contract::bugDeadLettersWaitTest:
     ears_ids: [EARS-ASK-002]
-    breaks: [ask_start::invariant]
+    breaks: [ask_start_contract::invariant]
     mbt_replays: [mbt-replays/ask-start-mutants.json]
-  ask_start::bugSelectionAfterTerminationWaitsTest:
+  ask_start_contract::bugSelectionAfterTerminationWaitsTest:
     ears_ids: [EARS-ASK-005]
-    breaks: [ask_start::invariant]
+    breaks: [ask_start_contract::invariant]
     mbt_replays: [mbt-replays/ask-start-mutants.json]
-  ask_start::bugExpiredAskDropsSenderTest:
+  ask_start_contract::bugExpiredAskDropsSenderTest:
     ears_ids: [EARS-ASK-019]
     # Rust の sender-never-named は namedSenderExpiresTest の Expire、
     # terminated-recipient-drops-sender は namedSenderDeadLettersFailAtOnceTest の AskPositive、
     # zero-timeout-drops-sender は selectionNamedSenderZeroIsNotSentTest の SelectZero で
     # failureNamesSender が食い違う。
-    breaks: [ask_start::invariant]
+    breaks: [ask_start_contract::invariant]
     mbt_replays: [mbt-replays/ask-start-mutants.json]
-  temp_container::bugFinishKeepsTheAddressTest:
+  temp_container_contract::bugFinishKeepsTheAddressTest:
     ears_ids: [EARS-ASK-007]
-    breaks: [temp_container::noEndedAskIsReached]
+    breaks: [temp_container_contract::noEndedAskIsReached]
     mbt_replays: [mbt-replays/temp-container-mutants.json]
-  temp_container::bugParentReachesTheAddressTest:
+  temp_container_contract::bugParentReachesTheAddressTest:
     ears_ids: [EARS-ASK-008]
-    breaks: [temp_container::onlyANameReaches]
+    breaks: [temp_container_contract::onlyANameReaches]
     mbt_replays: [mbt-replays/temp-container-mutants.json]
-  pipe_to_and_forward::bugForwardOverwritesSenderTest:
+  pipe_to_and_forward_contract::bugForwardOverwritesSenderTest:
     ears_ids: [EARS-ASK-016]
-    breaks: [pipe_to_and_forward::forwardPreservesOriginalSender]
+    breaks: [pipe_to_and_forward_contract::forwardPreservesOriginalSender]
     mbt_replays: [mbt-replays/pipe-to-and-forward-mutants.json]
-  pipe_to_and_forward::bugPipeDropsFailureTest:
+  pipe_to_and_forward_contract::bugPipeDropsFailureTest:
     ears_ids: [EARS-ASK-015]
-    breaks: [pipe_to_and_forward::pipeFailureWrapsStatusFailureAndSender]
+    breaks: [pipe_to_and_forward_contract::pipeFailureWrapsStatusFailureAndSender]
     mbt_replays: [mbt-replays/pipe-to-and-forward-mutants.json]
-  pipe_to_and_forward::bugPipeRawFailureTest:
+  pipe_to_and_forward_contract::bugPipeRawFailureTest:
     ears_ids: [EARS-ASK-015]
-    breaks: [pipe_to_and_forward::pipeFailureWrapsStatusFailureAndSender]
+    breaks: [pipe_to_and_forward_contract::pipeFailureWrapsStatusFailureAndSender]
     mbt_replays: [mbt-replays/pipe-to-and-forward-mutants.json]
-  pipe_to_and_forward::bugPipeDropsSenderTest:
+  pipe_to_and_forward_contract::bugPipeDropsSenderTest:
     ears_ids: [EARS-ASK-014]
-    breaks: [pipe_to_and_forward::pipeSuccessDeliversValueAndSender]
+    breaks: [pipe_to_and_forward_contract::pipeSuccessDeliversValueAndSender]
     mbt_replays: [mbt-replays/pipe-to-and-forward-mutants.json]
   actor_selection_ask_contract::clockReplacementBugExpiresTimedAskTest:
     ears_ids: [EARS-ASK-006]
@@ -812,41 +812,41 @@ negative_control_runs:
     ears_ids: [EARS-ASK-017]
     breaks: [temporary_reply_contract::timerInvariant, temporary_reply_contract::transitionInvariant]
     mbt_replays: [mbt-replays/temporary-reply-mutants.json]
-  ask_timeout_diagnostic::bugDropTargetDiagnosticTest:
+  ask_timeout_diagnostic_contract::bugDropTargetDiagnosticTest:
     ears_ids: [EARS-ASK-001]
-    breaks: [ask_timeout_diagnostic::targetDiagnosticMatches]
+    breaks: [ask_timeout_diagnostic_contract::targetDiagnosticMatches]
     mbt_replays: [mbt-replays/ask-timeout-diagnostic-mutants.json]
-  ask_timeout_diagnostic::bugWrongTargetDiagnosticTest:
+  ask_timeout_diagnostic_contract::bugWrongTargetDiagnosticTest:
     ears_ids: [EARS-ASK-001]
-    breaks: [ask_timeout_diagnostic::targetDiagnosticMatches]
+    breaks: [ask_timeout_diagnostic_contract::targetDiagnosticMatches]
     mbt_replays: [mbt-replays/ask-timeout-diagnostic-mutants.json]
-  ask_timeout_diagnostic::bugDropTimeoutDiagnosticTest:
+  ask_timeout_diagnostic_contract::bugDropTimeoutDiagnosticTest:
     ears_ids: [EARS-ASK-001]
-    breaks: [ask_timeout_diagnostic::timeoutDiagnosticMatches]
+    breaks: [ask_timeout_diagnostic_contract::timeoutDiagnosticMatches]
     mbt_replays: [mbt-replays/ask-timeout-diagnostic-mutants.json]
-  ask_timeout_diagnostic::bugWrongTimeoutDiagnosticTest:
+  ask_timeout_diagnostic_contract::bugWrongTimeoutDiagnosticTest:
     ears_ids: [EARS-ASK-001]
-    breaks: [ask_timeout_diagnostic::timeoutDiagnosticMatches]
+    breaks: [ask_timeout_diagnostic_contract::timeoutDiagnosticMatches]
     mbt_replays: [mbt-replays/ask-timeout-diagnostic-mutants.json]
-  ask_timeout_diagnostic::bugDropMessageTypeDiagnosticTest:
+  ask_timeout_diagnostic_contract::bugDropMessageTypeDiagnosticTest:
     ears_ids: [EARS-ASK-001]
-    breaks: [ask_timeout_diagnostic::messageTypeDiagnosticMatches]
+    breaks: [ask_timeout_diagnostic_contract::messageTypeDiagnosticMatches]
     mbt_replays: [mbt-replays/ask-timeout-diagnostic-mutants.json]
-  ask_timeout_diagnostic::bugWrongMessageTypeDiagnosticTest:
+  ask_timeout_diagnostic_contract::bugWrongMessageTypeDiagnosticTest:
     ears_ids: [EARS-ASK-001]
-    breaks: [ask_timeout_diagnostic::messageTypeDiagnosticMatches]
+    breaks: [ask_timeout_diagnostic_contract::messageTypeDiagnosticMatches]
     mbt_replays: [mbt-replays/ask-timeout-diagnostic-mutants.json]
-  ask_temp_path::bugRefUsesSelectionPrefixTest:
+  ask_temp_path_contract::bugRefUsesSelectionPrefixTest:
     ears_ids: [EARS-ASK-020]
-    breaks: [ask_temp_path::actorRefPrefixMatches]
+    breaks: [ask_temp_path_contract::actorRefPrefixMatches]
     mbt_replays: [mbt-replays/ask-temp-path-mutants.json]
-  ask_temp_path::bugSelectionUsesRefPrefixTest:
+  ask_temp_path_contract::bugSelectionUsesRefPrefixTest:
     ears_ids: [EARS-ASK-020]
-    breaks: [ask_temp_path::actorSelectionPrefixMatches]
+    breaks: [ask_temp_path_contract::actorSelectionPrefixMatches]
     mbt_replays: [mbt-replays/ask-temp-path-mutants.json]
-  ask_temp_path::bugCompleteDropsPathTest:
+  ask_temp_path_contract::bugCompleteDropsPathTest:
     ears_ids: [EARS-ASK-021]
-    breaks: [ask_temp_path::pathPreservedAfterCompletion, ask_temp_path::readPathPreservesTarget]
+    breaks: [ask_temp_path_contract::pathPreservedAfterCompletion, ask_temp_path_contract::readPathPreservesTarget]
     mbt_replays: [mbt-replays/ask-temp-path-mutants.json]
 
 source_cases:

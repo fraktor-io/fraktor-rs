@@ -1,4 +1,4 @@
-"""The fixture of crates/actor/typed/specs/typed_watch_lifecycle.qnt (#2297)."""
+"""The fixture of crates/actor/typed/specs/interface/typed_watch_lifecycle_contract.qnt (#2297)."""
 
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ def project(field: str, value: object) -> object:
 
 
 FIXTURE = Fixture(
-    spec="crates/actor/typed/specs/typed_watch_lifecycle.qnt",
+    spec="crates/actor/typed/specs/interface/typed_watch_lifecycle_contract.qnt",
     out="crates/actor/testkit-typed/tests/typed_watch_lifecycle_traces.json",
     runs=(
         "idempotentWatchTest",

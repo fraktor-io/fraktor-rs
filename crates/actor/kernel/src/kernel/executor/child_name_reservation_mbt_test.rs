@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Replays the runs of `crates/actor/bundle/specs/child_name_reservation.qnt` against
+//! Replays the runs of `crates/actor/bundle/specs/interface/child_name_reservation_contract.qnt` against
 //! one parent of a real system (#2326).
 //!
 //! Each step runs in the parent's own receive, through `receive_directly`, so

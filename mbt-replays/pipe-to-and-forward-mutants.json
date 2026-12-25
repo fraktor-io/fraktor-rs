@@ -9,7 +9,7 @@
   "job": "check",
   "step": "cargo test",
   "generator": "scripts/quint_run_fixtures.py",
-  "spec": "crates/actor/bundle/specs/pipe_to_and_forward.qnt",
+  "spec": "crates/actor/bundle/specs/interface/pipe_to_and_forward_contract.qnt",
   "test": "pipe_to_and_forward_rejects_each_mutant",
   "fixture": "crates/actor/bundle/tests/pipe_to_and_forward_forward_overwrites_sender_traces.json"
 }

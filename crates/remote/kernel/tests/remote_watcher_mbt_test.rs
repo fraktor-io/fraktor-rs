@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Replay of `specs/remote_watcher.qnt` on the sans-IO [`RemoteWatcher`] (#444).
+//! Replay of `specs/interface/remote_watcher_contract.qnt` on the sans-IO [`RemoteWatcher`] (#444).
 
 mod support {
   mod quint_replay;
@@ -194,7 +194,7 @@ fn config(init: &str) -> Config<RunConfig> {
   Config {
     test_name: format!("remote_watcher {init}"),
     gen_config: RunConfig {
-      spec: "specs/remote_watcher.qnt".into(),
+      spec: "specs/interface/remote_watcher_contract.qnt".into(),
       main: None,
       init: Some(init.to_owned()),
       step: Some("step".to_owned()),

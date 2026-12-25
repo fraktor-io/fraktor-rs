@@ -21,7 +21,7 @@ use super::ClosedSystemMessageKind;
 /// The routing decision for a system message refused by a closed mailbox.
 ///
 /// Translates the pure routing rules of
-/// `crates/actor/bundle/specs/closed_mailbox_routing.qnt`:
+/// `crates/actor/bundle/specs/interface/closed_mailbox_routing_contract.qnt`:
 /// - `Watch` (when neither watchee nor watcher is `deadLetters`) answers with
 ///   `DeathWatchNotification(watchee, false, false)` and publishes no dead letter.
 /// - `Unwatch` (and a `Watch` involving `deadLetters`) is ignored silently.

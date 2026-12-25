@@ -1,5 +1,5 @@
 {
-  "spec": "crates/stream/kernel/specs/bounded_queue.qnt",
+  "spec": "crates/stream/kernel/specs/interface/bounded_queue_contract.qnt",
   "source": "crates/stream/kernel/src/kernel/flow_control/queue/bounded_source_queue_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-stream-kernel",

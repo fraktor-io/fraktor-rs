@@ -1,5 +1,5 @@
 {
-  "spec": "crates/stream/kernel/specs/stream_supervisor_hierarchy_contract.qnt",
+  "spec": "crates/stream/kernel/specs/interface/stream_supervisor_hierarchy_contract.qnt",
   "main": "stream_supervisor_hierarchy_contract",
   "invariant": "invariant",
   "max_steps": 6,

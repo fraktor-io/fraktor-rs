@@ -42,7 +42,7 @@
 
 ## Quint の正負対照
 
-基点の `actor_termination.qnt` にある `Fixed` と `aFailedRestartOnlyStops` は、段 4b の即時停止を表していた。#301 を統合したモデルでは、`finishRecreate` からの `PostRestart` 通知を親の `Failed` 処理から独立した遷移にする。参照と世代、失敗の種類と試行を区別し、suspend 深さ、fatal、セル内の個体番号、親の方針と再試行枠を別に持つ。ログの文と FSM タイマーはランタイムの回帰で確かめる。 [統合した actor_termination.qnt](../../crates/actor/bundle/specs/actor_termination.qnt)
+基点の `actor_termination.qnt` にある `Fixed` と `aFailedRestartOnlyStops` は、段 4b の即時停止を表していた。#301 を統合したモデルでは、`finishRecreate` からの `PostRestart` 通知を親の `Failed` 処理から独立した遷移にする。参照と世代、失敗の種類と試行を区別し、suspend 深さ、fatal、セル内の個体番号、親の方針と再試行枠を別に持つ。ログの文と FSM タイマーはランタイムの回帰で確かめる。 [統合した actor_termination.qnt](../../crates/actor/kernel/specs/impl/actor_termination_impl.qnt)
 
 | 確認する性質 | 正しい遷移を通る例 | 一箇所を誤らせる負の対照 |
 | --- | --- | --- |

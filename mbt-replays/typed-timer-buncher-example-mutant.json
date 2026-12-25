@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/typed/specs/typed_timer_buncher_example.qnt",
+  "spec": "crates/actor/typed/specs/boundary/typed_timer_buncher_example_boundary.qnt",
   "source": "examples/tests/typed_timer_patterns_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-examples",

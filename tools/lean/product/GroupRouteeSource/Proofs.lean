@@ -1,7 +1,7 @@
 /-
 Proofs about `GroupRouteeSource` (`crates/actor/typed-domain/src/routing/group_routee_source.rs`,
 #134) against `GroupRouteeSource.Spec`, translated from
-`crates/actor/typed/specs/typed_group_router.qnt`.
+`crates/actor/typed/specs/interface/typed_group_router_contract.qnt`.
 -/
 import GroupRouteeSource.Generated
 import GroupRouteeSource.Spec

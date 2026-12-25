@@ -1,6 +1,6 @@
 """Regenerates crates/actor/bundle/tests/actor_system_close_traces.json (#849).
 
-Spec: crates/actor/bundle/specs/actor_system_close.qnt, runs
+Spec: crates/actor/bundle/specs/interface/actor_system_close_contract.qnt, runs
 closeDrivesToTheEndTest and closeTimesOutTest, with seed 0x849 and the quint
 pinned in package-lock.json. The fixture maps each run to the `log` of each
 of its states, which its replay in
@@ -24,7 +24,7 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-SPEC = "crates/actor/bundle/specs/actor_system_close.qnt"
+SPEC = "crates/actor/bundle/specs/interface/actor_system_close_contract.qnt"
 FIXTURE = ROOT / "crates/actor/bundle/tests/actor_system_close_traces.json"
 SEED = "0x849"
 RUNS = ("closeDrivesToTheEndTest", "closeTimesOutTest")

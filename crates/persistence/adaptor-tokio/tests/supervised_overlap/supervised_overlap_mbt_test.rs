@@ -42,7 +42,7 @@ use crate::{
   overlap_test::request,
 };
 
-const SPEC: &str = "specs/persistence_supervised_overlap.qnt";
+const SPEC: &str = "specs/interface/persistence_supervised_overlap_contract.qnt";
 const KINDS: [&str; 3] = ["write", "replay", "saveSnapshot"];
 
 #[derive(Debug, Deserialize, PartialEq, Serialize)]

@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-// Replays crates/actor/testkit-typed/specs/logging_event_message.qnt (#1408)
+// Replays crates/actor/testkit-typed/specs/interface/logging_event_message_contract.qnt (#1408)
 // against `LoggingEvent::from_log_event` and `LoggingTestKit::matches`. Each step
 // builds the kernel event the spec names and the test kit's conditions, and
 // compares the converted message and the verdict with the spec's. The traces

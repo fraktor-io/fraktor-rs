@@ -1,5 +1,5 @@
 {
-  "spec": "crates/stream/kernel/specs/stream_log.qnt",
+  "spec": "crates/stream/kernel/specs/interface/stream_log_contract.qnt",
   "package": "fraktor-stream-kernel",
   "target": "stream_log_mbt_test",
   "job": "check",

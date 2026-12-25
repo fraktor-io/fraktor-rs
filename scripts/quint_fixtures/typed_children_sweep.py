@@ -1,4 +1,4 @@
-"""The fixture of crates/actor/typed/specs/typed_children_sweep.qnt (#2367).
+"""The fixture of crates/actor/typed/specs/interface/typed_children_sweep_contract.qnt (#2367).
 
 Integers as numbers.
 """
@@ -15,7 +15,7 @@ def project(_field: str, value: object) -> object:
 
 
 FIXTURE = Fixture(
-    spec="crates/actor/typed/specs/typed_children_sweep.qnt",
+    spec="crates/actor/typed/specs/interface/typed_children_sweep_contract.qnt",
     out="crates/actor/testkit-typed/tests/typed_children_sweep_traces.json",
     runs=("sweepsStoppedChildrenTest", "regrowsAfterSweepTest"),
     fields=("running", "starts"),

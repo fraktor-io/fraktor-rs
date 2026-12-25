@@ -48,7 +48,7 @@ use crate::kernel::tests::run_mbt;
 use crate::kernel::tests::ChannelBoundary;
 use crate::kernel::tests::TraceMutant;
 
-const SPEC: &str = "../../crates/actor/bundle/specs/selection_forward_and_elements.qnt";
+const SPEC: &str = "../../crates/actor/bundle/specs/interface/selection_forward_and_elements_contract.qnt";
 const SEED: &str = "0x1303";
 const SAMPLES: usize = 40;
 const STEPS: usize = 8;

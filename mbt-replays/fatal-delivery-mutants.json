@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/bundle/specs/fatal_delivery.qnt",
+  "spec": "crates/actor/bundle/specs/interface/fatal_delivery_contract.qnt",
   "source": "crates/actor/bundle/tests/fatal_delivery_replay_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor",

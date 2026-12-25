@@ -1,7 +1,7 @@
 {
   "issue": 1175,
   "behavior": "反復配送の取消ハンドルを破棄したあとも、宛先が停止した回を最後に再予約を止める",
-  "spec": "crates/actor/bundle/specs/repeating_message_scheduler.qnt",
+  "spec": "crates/actor/bundle/specs/interface/repeating_message_scheduler_contract.qnt",
   "module": "repeating_message_scheduler",
   "run": "fixedDelayDroppedHandleTest",
   "replay": "repeating-message-scheduler",

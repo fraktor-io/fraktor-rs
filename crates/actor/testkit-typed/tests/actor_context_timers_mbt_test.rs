@@ -15,7 +15,7 @@
 // This file has been modified from the Apache Pekko original.
 
 //! Replays the runs of
-//! `crates/actor/typed/specs/actor_context_timers.qnt` on a real
+//! `crates/actor/typed/specs/interface/actor_context_timers_contract.qnt` on a real
 //! `BehaviorTestKit` (#1335), once as the test kit's own actor and once as a
 //! child of it (#1989). The fixtures come from
 //! `scripts/quint_fixtures/actor_context_timers.py`.

@@ -75,7 +75,7 @@ impl Driver for Replay<Broadcast> {
 }
 
 const WALKS: Walks = Walks {
-  path: "specs/broadcast_hub_contract.qnt",
+  path: "specs/interface/broadcast_hub_contract.qnt",
   spec: "broadcast_hub_contract",
   broken: None,
   count: 1_000,

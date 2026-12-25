@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! 1:1 `quint-connect` model-based tests replaying
-//! `specs/embassy_host_signal.qnt` directly against [`EmbassyWakeSignal`],
+//! `specs/boundary/embassy_host_signal_boundary.qnt` directly against [`EmbassyWakeSignal`],
 //! [`EmbassyBoundary`], and [`EmbassyClock`], with negative controls verifying
 //! that each mutated model is rejected at its diverging action and field.
 
@@ -36,7 +36,7 @@ use quint_connect::{
 };
 use serde::Deserialize;
 
-const SPEC: &str = "specs/embassy_host_signal.qnt";
+const SPEC: &str = "specs/boundary/embassy_host_signal_boundary.qnt";
 const SEED: &str = "0x2063";
 const SAMPLES: usize = 80;
 /// Few walks drop a registered wait and then raise the signal, so the mutants need more of them.

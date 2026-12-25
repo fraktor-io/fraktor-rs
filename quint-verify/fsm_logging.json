@@ -1,9 +1,0 @@
-{
-  "spec": "crates/actor/bundle/specs/fsm_logging.qnt",
-  "main": "fsm_logging",
-  "invariant": "invariant",
-  "max_steps": 5,
-  "timeout_sec": 60,
-  "full_max_steps": 7,
-  "full_timeout_sec": 60
-}

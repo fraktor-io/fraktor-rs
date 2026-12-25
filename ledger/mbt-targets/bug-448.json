@@ -1,7 +1,7 @@
 {
   "issue": 448,
   "behavior": "状態関数の無い状態でイベントを受けると key not found で失敗し、when_unhandled へ回さない",
-  "spec": "crates/actor/bundle/specs/test_fsm_ref.qnt",
+  "spec": "crates/actor/bundle/specs/interface/test_fsm_ref_contract.qnt",
   "module": "test_fsm_ref",
   "run": "bugUnhandledInMissingStateTest",
   "replay": "test-fsm-ref-before-fixes",

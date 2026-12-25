@@ -52,7 +52,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::walks::{Divergence, Recorder, Walks, SAMPLES, SEED};
 
-const SPEC: &str = "../typed/specs/restart_stash.qnt";
+const SPEC: &str = "../typed/specs/interface/restart_stash_contract.qnt";
 const STEPS: usize = 8;
 const BACKOFF: Duration = Duration::from_millis(100);
 const OTHER_FAILURE: &str = "a failure the supervisor does not name";

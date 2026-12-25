@@ -1,9 +1,0 @@
-{
-  "spec": "crates/actor/bundle/specs/segmented_recency_list.qnt",
-  "main": "segmented_recency_list",
-  "invariant": "invariant",
-  "max_steps": 1,
-  "timeout_sec": 60,
-  "full_max_steps": 1,
-  "full_timeout_sec": 60
-}
