@@ -128,9 +128,15 @@ scenarios:
     - waitingSubstreamHasNoTimerTest
     - elementReachesItsSubstreamTest
     - doublePullTest
+    - splitWhenSubstreamTimeoutTest
+    - splitAfterSubstreamTimeoutTest
+    - splitTimeoutAfterUpstreamFinishCompletesStageTest
+    - splitTimeoutAfterUpstreamFinishWitnessTest
+    - splitOpenAndPullTest
     quint_invariants:
     - onlyAnUnusedHandleHasATimer
     - heldElementHasAnOwner
+    - splitDoesNotStallAfterClose
     quint_actions:
     - openSubstream
     - openSubstreamWithoutDemand

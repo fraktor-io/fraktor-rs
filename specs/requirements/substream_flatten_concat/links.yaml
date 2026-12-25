@@ -2,7 +2,7 @@
 domain: substream_flatten_concat
 domain_code: SFC
 quint:
-  spec: crates/stream/kernel/specs/substream_flatten_concat.qnt
+  spec: crates/stream/kernel/specs/interface/substream_flatten_concat_contract.qnt
   invariant_root: invariant
   step_action: step
   model_internal:
@@ -110,12 +110,18 @@ scenarios:
     - flattenConcatEndedWaitingSourceTest
     - flattenConcatFailedWaitingSourceTest
     - flattenConcatCannotFailBehindEndedSourceTest
+    - flattenConcatHeadFailsWhileHoldingElementTest
+    - bugFailAfterEmittingHeldElementTest
     quint_invariants:
     - endedSourceWaitsOnlyWithoutRequest
     - endedSourceLeavesOnRequest
+    - headHeldConsistent
+    - noEmitAfterHeadFailure
     quint_actions:
     - waitingSourceEnds
     - waitingSourceFails
+    - headHoldsElement
+    - headFailsWhileHoldingElement
     mbt_replays: [mbt-replays/stream-substream-flatten-concat.json, mbt-replays/stream-substream-flatten-concat-walks.json]
     rust_tests:
     - crates/stream/kernel/tests/quint_replays/flatten_stage_mbt_test.rs::an_ordered_stage_sees_the_end_of_a_waiting_source_with_the_next_request

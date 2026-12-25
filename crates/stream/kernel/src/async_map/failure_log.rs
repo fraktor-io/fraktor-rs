@@ -82,8 +82,8 @@ impl FailureLog {
         "Supervision strategy resumed after exception in {}: {}",
         &[self.stage, message.as_str()],
       ),
-      | LogLevel::Warning => log.log(
-        LogLevel::Warning,
+      | LogLevel::Warning => log.warning_with_cause(
+        Arc::new(error.clone()),
         "Supervision strategy resumed after exception in {}: {}",
         &[self.stage, message.as_str()],
       ),

@@ -96,7 +96,6 @@ pub struct WeakActorSystem {
   scheduler: Weak<LightArrayRevolverScheduler>,
   custom_scheduler: Option<Weak<dyn Scheduler>>,
   default_task_executor: Weak<dyn TaskExecutor>,
-  setup: ActorSystemSetup,
 }
 
 impl WeakActorSystem {
@@ -108,32 +107,12 @@ impl WeakActorSystem {
     scheduler: Weak<LightArrayRevolverScheduler>,
     default_task_executor: Weak<dyn TaskExecutor>,
   ) -> Self {
-    Self {
-      name,
-      executor,
-      boundary,
-      dead_letters,
-      scheduler,
-      custom_scheduler: None,
-      default_task_executor,
-      setup: ActorSystemSetup::empty(),
-    }
+    Self { name, executor, boundary, dead_letters, scheduler, custom_scheduler: None, default_task_executor }
   }
 
   pub(crate) fn with_custom_scheduler(mut self, custom_scheduler: Option<Weak<dyn Scheduler>>) -> Self {
     self.custom_scheduler = custom_scheduler;
     self
-  }
-
-  pub(crate) fn with_setup(mut self, setup: ActorSystemSetup) -> Self {
-    self.setup = setup;
-    self
-  }
-
-  /// Returns the setup the system was created with (`ActorSystem.settings.setup`).
-  #[must_use]
-  pub const fn setup(&self) -> &ActorSystemSetup {
-    &self.setup
   }
 
   pub(super) fn same_system(&self, other: &Self) -> bool {
@@ -1012,7 +991,6 @@ impl Clone for WeakActorSystem {
       scheduler: self.scheduler.clone(),
       custom_scheduler: self.custom_scheduler.clone(),
       default_task_executor: self.default_task_executor.clone(),
-      setup: self.setup.clone(),
     }
   }
 }

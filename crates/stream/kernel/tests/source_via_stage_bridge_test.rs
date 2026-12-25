@@ -53,9 +53,10 @@ use fraktor_stream_kernel::kernel::{
   dsl::{Sink, Source},
   error::StreamError,
   materializer::StreamMaterializer,
-  operators::LogStage,
-  stage::CancellationStrategy,
+  operators::{FlowStage, LogStage, TypedFlowStage},
+  stage::{CancellationStrategy, CreateContext, InHandler, OutHandler, StageContext, StageLogic},
   supervision::SupervisionDecider,
+  traversal::NotUsed,
 };
 use support::{TestSystem, TestTime};
 
@@ -552,4 +553,46 @@ fn upstream_completion_before_deadline_suppresses_late_cancel() {
   sub.cancel();
   assert_eq!(count.load(Ordering::SeqCst), 0);
   assert_eq!(*signals.lock().unwrap(), [Signal::Subscribe]);
+}
+
+#[test]
+fn pre_start_failure_still_delivers_on_subscribe_before_on_error() {
+  #[derive(Clone)]
+  struct PreStartFailFlow;
+  struct NoopHandler;
+  impl InHandler for NoopHandler {
+    fn on_push(&mut self, _cx: &mut StageContext<'_>) -> Result<(), StreamError> {
+      Ok(())
+    }
+  }
+  impl OutHandler for NoopHandler {
+    fn on_pull(&mut self, _cx: &mut StageContext<'_>) -> Result<(), StreamError> {
+      Ok(())
+    }
+  }
+  impl TypedFlowStage for PreStartFailFlow {
+    type In = i32;
+    type Out = i32;
+  }
+  impl FlowStage for PreStartFailFlow {
+    type Mat = NotUsed;
+
+    fn create_logic_and_materialized_value(
+      &self,
+      in_conn: usize,
+      out_conn: usize,
+      _cx: &CreateContext<'_>,
+    ) -> Result<(StageLogic, NotUsed), StreamError> {
+      let mut logic = StageLogic::new(vec![in_conn], vec![out_conn]);
+      logic.set_label("pre-start-fail");
+      logic.set_pre_start(|_| Err(StreamError::from_message("preStart boom")));
+      logic.set_in_handler(0, Box::new(NoopHandler));
+      logic.set_out_handler(0, Box::new(NoopHandler));
+      Ok((logic, NotUsed))
+    }
+  }
+
+  let (mut system, mat) = setup("SourceViaStageBridge-PreStartFail");
+  let signals = run(&mut system, Source::from_vec(vec![1]).via_stage(PreStartFailFlow), &mat, 1);
+  assert_eq!(*signals.lock().expect("signals"), vec![Signal::Subscribe, Signal::Error("preStart boom".into())]);
 }

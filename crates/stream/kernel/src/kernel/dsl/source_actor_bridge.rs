@@ -20,18 +20,21 @@
 use alloc::{boxed::Box, vec};
 use core::any::type_name;
 
-use crate::kernel::{
-  attributes::Attributes,
-  boundary::{Publisher, Subscriber, Subscription},
-  error::{SpecViolationError, StreamError},
-  interpreter::{Connection, GraphInterpreter},
-  materializer::StreamMaterializer,
-  operators::TypedFlowStage,
-  shape::{InletId, OutletId},
-  stage::{
-    callback::AsyncCallback, CreateContext, InHandler, MaterializationEnv, OutHandler, StageContext, StageLogic,
+use crate::{
+  async_time::StageTimerRegistry,
+  kernel::{
+    attributes::Attributes,
+    boundary::{Publisher, Subscriber, Subscription},
+    error::{SpecViolationError, StreamError},
+    interpreter::{Connection, GraphInterpreter},
+    materializer::StreamMaterializer,
+    operators::TypedFlowStage,
+    shape::{InletId, OutletId},
+    stage::{
+      callback::AsyncCallback, CreateContext, InHandler, MaterializationEnv, OutHandler, StageContext, StageLogic,
+    },
+    sync::{Arc, LockCell},
   },
-  sync::{Arc, LockCell},
 };
 
 enum UpEvent<T> {
@@ -235,7 +238,13 @@ where
     },
   });
 
-  let (mut mid_stage, _mat) = stage.create_logic_and_materialized_value(0, 1, &CreateContext::new(attrs, env))?;
+  let timers = materializer.supervisor().and_then(|sup| materializer.effective_clock(sup)).map(StageTimerRegistry::new);
+  let mut stage_env = env.clone();
+  if let Some(ref registry) = timers {
+    stage_env = stage_env.with_timers(registry.clone());
+  }
+  let (mut mid_stage, _mat) =
+    stage.create_logic_and_materialized_value(0, 1, &CreateContext::new(attrs, &stage_env).with_stage_id(1))?;
   mid_stage.complete_with(type_name::<S>(), attrs);
 
   let down_state = Arc::new(LockCell::new(DownState { downstream: Some(Arc::clone(&subscriber)), demand: 0 }));
@@ -276,9 +285,17 @@ where
     vec![up_stage, mid_stage, down_stage],
     vec![Connection::new(Some((0, 0)), Some((1, 0))), Connection::new(Some((1, 0)), Some((2, 0)))],
   );
-  let _actor = materializer.materialize_interpreter_with_attributes(interpreter, None, attrs)?;
   let down_sub: Box<dyn Subscription> = Box::new(ActorDownSubscription(down_cb));
   subscriber.on_subscribe(Arc::from(down_sub));
+  if let Err(err) = materializer.materialize_interpreter_with_attributes(interpreter, timers.clone(), attrs) {
+    if let Some(registry) = timers.as_ref() {
+      registry.clear_all();
+    }
+    if let Some(down) = down_state.with(|s| s.downstream.take()) {
+      down.on_error(err);
+    }
+    return Ok(());
+  }
   let up_sub: Box<dyn Subscriber<T>> = Box::new(ActorUpSubscriber(up_cb));
   upstream.subscribe(Arc::from(up_sub));
   Ok(())

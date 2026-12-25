@@ -362,7 +362,6 @@ impl ActorSystem {
       Arc::downgrade(&self.default_task_executor),
     )
     .with_custom_scheduler(self.custom_scheduler.as_ref().map(Arc::downgrade))
-    .with_setup(self.setup.clone())
   }
 
   pub(super) fn adapter_view(&self, extensions: ExtensionAccess) -> Self {

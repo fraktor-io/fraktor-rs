@@ -185,6 +185,24 @@ impl<R: Send + 'static, T: Send + 'static> ResourceCore<R, T> {
 
   /// Leaves the resource to be closed once the step in flight ends (`postStop`).
   fn stop(&self) {
+    struct CloseOnDrop<R: Send + 'static> {
+      resource: Option<R>,
+      close: CloseFn<R>,
+    }
+    impl<R: Send + 'static> Drop for CloseOnDrop<R> {
+      fn drop(&mut self) {
+        if let Some(resource) = self.resource.take() {
+          let close_future = (self.close)(resource);
+          drop(DetachedFuture::start(
+            async move {
+              drop(close_future.await);
+            },
+            Arc::from(Box::new(InlineTaskExecutor::new()) as Box<dyn TaskExecutor>),
+          ));
+        }
+      }
+    }
+
     let (resource, step) = self.slots.with(|slots| (slots.resource.take(), slots.step.take()));
     if resource.is_none() && step.is_none() {
       return;
@@ -194,6 +212,7 @@ impl<R: Send + 'static, T: Send + 'static> ResourceCore<R, T> {
       self.executor.clone().unwrap_or_else(|| Arc::from(Box::new(InlineTaskExecutor::new()) as Box<dyn TaskExecutor>));
     drop(DetachedFuture::start(
       async move {
+        let mut guard = CloseOnDrop { resource, close: close.clone() };
         let finished = match step {
           | Some(step) => step.await.ok(),
           | None => None,
@@ -202,7 +221,7 @@ impl<R: Send + 'static, T: Send + 'static> ResourceCore<R, T> {
           | Some(Step::Created(resource)) => Some(resource),
           | _ => None,
         };
-        if let Some(resource) = resource.or(created) {
+        if let Some(resource) = guard.resource.take().or(created) {
           drop(close(resource).await);
         }
       },

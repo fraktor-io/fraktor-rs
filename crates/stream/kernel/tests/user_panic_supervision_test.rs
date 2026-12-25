@@ -56,7 +56,7 @@ use fraktor_stream_kernel::{
     attributes::{Attributes, SubscriptionTimeoutAttribute, SubscriptionTimeoutMode, SupervisionStrategyAttribute},
     error::StreamError,
     interpreter::{Connection, GraphInterpreter},
-    operators::FlowStage,
+    operators::{FlowStage, SourceStage},
     shape::{InletId, OutletId},
     stage::{CreateContext, InHandler, MaterializationEnv, OutHandler, StageContext, StageLogic},
     substream::{source::SubSource, GroupByStage, SplitStage},
@@ -352,27 +352,86 @@ fn group_by_and_split_resume_panic_in_key_fn_and_predicate() {
   assert!(out.failed.is_none(), "groupBy must resume panic: {:?}", out.failed);
   assert_eq!(out.items.len(), 2, "expected 2 substreams (for 1 and 3)");
 
-  // SplitWhen: predicate panics on 2, resumes without failing the stage.
+  // SplitWhen: predicate panics on 2, resumes without failing the stage, and remaining elements arrive.
+  let sw_decider_calls = Arc::new(AtomicUsize::new(0));
+  let sw_calls = sw_decider_calls.clone();
+  let sw_attrs = Attributes::from_attribute(SubscriptionTimeoutAttribute::new(SubscriptionTimeoutMode::Cancel, 5000))
+    .and_attribute(SupervisionStrategyAttribute::new(SupervisionDecider::new(move |_| {
+      sw_calls.fetch_add(1, Ordering::SeqCst);
+      SupervisionDirective::Resume
+    })));
   let sw = SplitStage::when(|x: &i32| {
     assert_ne!(*x, 2, "splitWhen pred panic");
     Ok(*x == 3)
   })
-  .build_stage_logic(1, 0, 1, &registry, &attrs)
+  .build_stage_logic(1, 0, 1, &registry, &sw_attrs)
   .unwrap();
-  let out: CollectState<SubSource<i32>> = run_flow(vec![1, 2, 3], sw);
-  assert!(out.failed.is_none(), "splitWhen must resume panic: {:?}", out.failed);
-  assert!(!out.items.is_empty());
+  let (sw_values, sw_failed) = run_split_and_drain(vec![1, 2, 3], sw);
+  assert!(sw_failed.is_none(), "splitWhen must resume panic: {sw_failed:?}");
+  assert_eq!(sw_decider_calls.load(Ordering::SeqCst), 1, "splitWhen decider must be called once for panic on 2");
+  assert_eq!(sw_values, vec![vec![1], vec![3]], "splitWhen must deliver substreams [1] and [3]");
 
-  // SplitAfter: predicate panics on 2, resumes without failing the stage.
+  // SplitAfter: predicate panics on 2, resumes without failing the stage, and remaining elements arrive.
+  let sa_decider_calls = Arc::new(AtomicUsize::new(0));
+  let sa_calls = sa_decider_calls.clone();
+  let sa_attrs = Attributes::from_attribute(SubscriptionTimeoutAttribute::new(SubscriptionTimeoutMode::Cancel, 5000))
+    .and_attribute(SupervisionStrategyAttribute::new(SupervisionDecider::new(move |_| {
+      sa_calls.fetch_add(1, Ordering::SeqCst);
+      SupervisionDirective::Resume
+    })));
   let sa = SplitStage::after(|x: &i32| {
     assert_ne!(*x, 2, "splitAfter pred panic");
     Ok(*x == 1)
   })
-  .build_stage_logic(1, 0, 1, &registry, &attrs)
+  .build_stage_logic(1, 0, 1, &registry, &sa_attrs)
   .unwrap();
-  let out: CollectState<SubSource<i32>> = run_flow(vec![1, 2, 3], sa);
-  assert!(out.failed.is_none(), "splitAfter must resume panic: {:?}", out.failed);
-  assert!(!out.items.is_empty());
+  let (sa_values, sa_failed) = run_split_and_drain(vec![1, 2, 3], sa);
+  assert!(sa_failed.is_none(), "splitAfter must resume panic: {sa_failed:?}");
+  assert_eq!(sa_decider_calls.load(Ordering::SeqCst), 1, "splitAfter decider must be called once for panic on 2");
+  assert_eq!(sa_values, vec![vec![1], vec![3]], "splitAfter must deliver substreams [1] and [3]");
+}
+
+fn run_split_and_drain(inputs: Vec<i32>, stage: StageLogic) -> (Vec<Vec<i32>>, Option<StreamError>) {
+  let mut source = StageLogic::new(vec![], vec![0]);
+  source.set_out_handler(0, Box::new(VecSource(inputs)));
+  let outer_state: Arc<Mutex<CollectState<SubSource<i32>>>> = Arc::default();
+  let mut sink = StageLogic::new(vec![1], vec![]);
+  sink.set_pre_start(|cx| cx.pull(IN).map_err(StreamError::from_protocol));
+  sink.set_in_handler(0, Box::new(CollectSink(outer_state.clone())));
+  let mut parent = GraphInterpreter::new(
+    vec![source, stage, sink],
+    vec![Connection::new(Some((0, 0)), Some((1, 0))), Connection::new(Some((1, 0)), Some((2, 0)))],
+  );
+  parent.init();
+  parent.execute(100);
+
+  let mut active_subs: Vec<(GraphInterpreter, Arc<Mutex<CollectState<i32>>>)> = Vec::new();
+  let env = MaterializationEnv::empty();
+  let attrs = Attributes::none();
+  for _ in 0..32 {
+    let pending: Vec<SubSource<i32>> = mem::take(&mut outer_state.lock().unwrap().items);
+    for sub in pending {
+      let (sub_src, _) = sub.create_logic_and_materialized_value(0, &CreateContext::new(&attrs, &env)).unwrap();
+      let sub_state: Arc<Mutex<CollectState<i32>>> = Arc::default();
+      let mut sub_sink = StageLogic::new(vec![0], vec![]);
+      sub_sink.set_pre_start(|cx| cx.pull(IN).map_err(StreamError::from_protocol));
+      sub_sink.set_in_handler(0, Box::new(CollectSink(sub_state.clone())));
+      let mut sub_graph =
+        GraphInterpreter::new(vec![sub_src, sub_sink], vec![Connection::new(Some((0, 0)), Some((1, 0)))]);
+      sub_graph.init();
+      sub_graph.execute(100);
+      active_subs.push((sub_graph, sub_state));
+    }
+    let _ = parent.run_async_inputs(32, 100);
+    parent.execute(100);
+    for (sub_graph, _) in &mut active_subs {
+      let _ = sub_graph.run_async_inputs(32, 100);
+      sub_graph.execute(100);
+    }
+  }
+  let collected = active_subs.into_iter().map(|(_, s)| s.lock().unwrap().items.clone()).collect();
+  let failed = outer_state.lock().unwrap().failed.clone();
+  (collected, failed)
 }
 
 #[test]

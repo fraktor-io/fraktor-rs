@@ -1,0 +1,9 @@
+{
+  "spec": "crates/stream/kernel/specs/interface/unfold_resource_detached_cleanup_contract.qnt",
+  "main": "unfold_resource_detached_cleanup_contract",
+  "invariant": "invariant",
+  "max_steps": 5,
+  "timeout_sec": 48,
+  "full_max_steps": 6,
+  "full_timeout_sec": 90
+}
