@@ -17,7 +17,6 @@
 //! A thread pool that pins tasks by affinity to per-worker bounded queues.
 
 use std::{
-  any::Any,
   io,
   panic::{self, AssertUnwindSafe},
   sync::{
@@ -134,6 +133,9 @@ impl AffinityPoolExecutor {
   /// queued tasks (`AffinityPool.scala:231-242`).
   pub fn shutdown_now(&self) {
     let mut bookkeeping = self.shared.lock_bookkeeping();
+    if self.shared.state() == PoolState::Terminated {
+      return;
+    }
     self.shared.set_state(PoolState::ShutDown);
     for slot in &self.shared.slots {
       slot.interrupted.store(true, Ordering::Release);
@@ -159,9 +161,13 @@ impl AffinityPoolExecutor {
   /// (`AffinityPool.scala:210-224`).
   #[must_use]
   pub fn await_termination(&self, timeout: Duration) -> bool {
-    let deadline = Instant::now() + timeout;
+    let deadline = Instant::now().checked_add(timeout);
     let mut bookkeeping = self.shared.lock_bookkeeping();
     while !self.shared.state().is_terminated() {
+      let Some(deadline) = deadline else {
+        bookkeeping = self.shared.termination_cv.wait(bookkeeping).unwrap_or_else(PoisonError::into_inner);
+        continue;
+      };
       let now = Instant::now();
       if now >= deadline {
         return false;
@@ -271,7 +277,6 @@ impl Shared {
     let slot = &shared.slots[slot_index];
     slot.register_thread(thread::current());
     let mut idle_strategy = IdleStrategy::new(shared.idle_cpu_level);
-    let mut panic_payload: Option<Box<dyn Any + Send>> = None;
 
     while !slot.interrupted.load(Ordering::Acquire) {
       match shared.state() {
@@ -280,8 +285,11 @@ impl Shared {
           if let Some(task) = slot.queue.poll() {
             idle_strategy.reset(&slot.idling);
             if let Err(payload) = panic::catch_unwind(AssertUnwindSafe(|| task.run())) {
-              panic_payload = Some(payload);
-              break;
+              if Self::try_replace_panicked_worker(&shared, slot_index) {
+                drop(payload);
+                return;
+              }
+              drop(payload);
             }
           } else {
             idle_strategy.idle(&slot.idling);
@@ -291,8 +299,11 @@ impl Shared {
           if let Some(task) = slot.queue.poll() {
             idle_strategy.reset(&slot.idling);
             if let Err(payload) = panic::catch_unwind(AssertUnwindSafe(|| task.run())) {
-              panic_payload = Some(payload);
-              break;
+              if Self::try_replace_panicked_worker(&shared, slot_index) {
+                drop(payload);
+                return;
+              }
+              drop(payload);
             }
           } else {
             break;
@@ -301,24 +312,43 @@ impl Shared {
       }
     }
 
-    let abrupt = panic_payload.is_some();
-    Self::on_worker_exit(&shared, slot_index, abrupt);
-    drop(panic_payload);
+    Self::on_worker_exit(&shared);
   }
 
-  fn on_worker_exit(shared: &Arc<Self>, slot_index: usize, abrupt: bool) {
+  /// Attempts to spawn a replacement thread for `slot_index` after a task
+  /// panics (`AffinityPool.scala:188-202`). Returns `true` when a replacement
+  /// thread took over `slot_index` (so the current thread may exit); returns
+  /// `false` when the pool is shutting down hard or when spawning failed, in
+  /// which case the current thread retains ownership of `slot_index` so queued
+  /// tasks never strand.
+  fn try_replace_panicked_worker(shared: &Arc<Self>, slot_index: usize) -> bool {
     let mut bookkeeping = shared.lock_bookkeeping();
-    bookkeeping.live_workers = bookkeeping.live_workers.saturating_sub(1);
     let state = shared.state();
-    if abrupt && matches!(state, PoolState::Initializing | PoolState::Running | PoolState::ShuttingDown) {
-      if let Err(error) = Self::spawn_worker(shared, slot_index, &mut bookkeeping) {
+    if !matches!(state, PoolState::Initializing | PoolState::Running | PoolState::ShuttingDown) {
+      return false;
+    }
+    match Self::spawn_worker(shared, slot_index, &mut bookkeeping) {
+      | Ok(()) => {
+        bookkeeping.live_workers = bookkeeping.live_workers.saturating_sub(1);
+        true
+      },
+      | Err(error) => {
         drop(panic::catch_unwind(AssertUnwindSafe(|| {
           panic!("failed to replace affinity pool worker {}: {error}", shared.name);
         })));
-      }
+        false
+      },
     }
+  }
+
+  fn on_worker_exit(shared: &Arc<Self>) {
+    let mut bookkeeping = shared.lock_bookkeeping();
+    bookkeeping.live_workers = bookkeeping.live_workers.saturating_sub(1);
+    let state = shared.state();
     if bookkeeping.live_workers == 0 && !state.accepts_tasks() {
-      shared.set_state(PoolState::ShutDown);
+      if state < PoolState::ShutDown {
+        shared.set_state(PoolState::ShutDown);
+      }
       shared.attempt_termination(&mut bookkeeping);
     }
   }

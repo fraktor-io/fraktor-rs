@@ -258,3 +258,35 @@ fn factory_and_fork_join_factory_wire_affinity_pool_executor() {
   assert_eq!(rx2.recv_timeout(dilated(Duration::from_secs(5))).unwrap(), 99);
   pool_via_fj.shutdown();
 }
+
+#[test]
+fn shutdown_now_after_termination_stays_terminated() {
+  let config = AffinityPoolConfig::new(NonZeroUsize::new(1).unwrap());
+  let pool = AffinityPoolExecutor::new("sys-term-monotonic", config);
+  pool.shutdown();
+  assert!(pool.await_termination(dilated(Duration::from_secs(5))));
+  assert!(pool.is_terminated());
+
+  pool.shutdown_now();
+  assert!(pool.is_terminated(), "shutdown_now must not regress Terminated state");
+}
+
+#[test]
+fn await_termination_handles_duration_max_without_panicking() {
+  let config = AffinityPoolConfig::new(NonZeroUsize::new(1).unwrap());
+  let pool = AffinityPoolExecutor::new("sys-duration-max", config);
+  pool.shutdown();
+  assert!(pool.await_termination(Duration::MAX));
+  assert!(pool.is_terminated());
+}
+
+#[test]
+fn fair_distribution_hash_cache_distinguishes_zst_closures_by_vtable() {
+  let selector = FairDistributionHashCache::new(4);
+  let t1 = Runnable::new(|| {});
+  let t2 = Runnable::new(|| {});
+  let q1 = selector.select_queue(&t1, 4);
+  let q2 = selector.select_queue(&t2, 4);
+  assert_eq!(q1, 0);
+  assert_eq!(q2, 1, "distinct ZST closures have distinct vtables and must not collide in the cache");
+}

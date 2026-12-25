@@ -19,6 +19,7 @@
 
 use std::{
   collections::HashMap,
+  ptr,
   sync::{Mutex, PoisonError},
 };
 
@@ -29,15 +30,21 @@ use super::queue_selector::QueueSelector;
 /// Maximum valid `fair-work-distribution.threshold` (`AffinityPool.scala:425`).
 const MAX_FAIR_DISTRIBUTION_THRESHOLD: usize = 2048;
 
-/// Maps each distinct [`Runnable`] identity to a worker queue, using round-robin
-/// assignment cached in a map up to `threshold` distinct entries and falling
-/// back to `sbhash` beyond the threshold.
+/// Full `(data, vtable)` key for a [`Runnable`], avoiding 32-bit fold
+/// collisions in the fair-distribution cache while keeping repeated runs of
+/// the same mailbox pinned to the same worker queue (`Runnable::data` +
+/// `Runnable::vtable`).
+type RunnableKey = (usize, usize);
+
+/// Maps each distinct [`Runnable`] `(data, vtable)` pair to a worker queue,
+/// using round-robin assignment cached in a bounded map up to `threshold`
+/// distinct entries and falling back to `sbhash` beyond the threshold.
 ///
 /// Mirrors Pekko v2.0.0's `FairDistributionHashCache`
 /// (`AffinityPool.scala:423-462`, `reference.conf:445-472`).
 pub struct FairDistributionHashCache {
   threshold: usize,
-  cache: Mutex<HashMap<u32, usize>>,
+  cache: Mutex<HashMap<RunnableKey, usize>>,
 }
 
 impl FairDistributionHashCache {
@@ -69,29 +76,39 @@ impl FairDistributionHashCache {
     0x7FFF_FFFF & (h.wrapping_mul(0x9E37_75CD).swap_bytes().wrapping_mul(0x9E37_75CD))
   }
 
-  /// Computes a 32-bit identity hash for `task` from its underlying pointer
-  /// address, so repeated runs of the same mailbox produce the same hash.
-  fn runnable_hash(task: &Runnable) -> u32 {
-    let addr = task.data() as usize;
-    ((addr >> 32) as u32) ^ (addr as u32)
+  const fn fold_usize(value: usize) -> u32 {
+    let hi = match value.checked_shr(32) {
+      | Some(v) => v as u32,
+      | None => 0,
+    };
+    hi ^ (value as u32)
+  }
+
+  fn runnable_key(task: &Runnable) -> RunnableKey {
+    (task.data() as usize, ptr::from_ref(task.vtable()) as usize)
+  }
+
+  const fn hash_key(key: RunnableKey) -> u32 {
+    Self::fold_usize(key.0) ^ Self::fold_usize(key.1).rotate_left(13)
   }
 }
 
 impl QueueSelector for FairDistributionHashCache {
   fn select_queue(&self, task: &Runnable, queues: usize) -> usize {
-    let hash = Self::runnable_hash(task);
+    let key = Self::runnable_key(task);
+    let hash = Self::hash_key(key);
     if self.threshold == 0 {
       return (Self::improve(hash) as usize) % queues;
     }
     let mut cache = self.cache.lock().unwrap_or_else(PoisonError::into_inner);
-    if let Some(&existing) = cache.get(&hash) {
+    if let Some(&existing) = cache.get(&key) {
       return existing % queues;
     }
-    if cache.len() > self.threshold {
+    if cache.len() >= self.threshold {
       return (Self::improve(hash) as usize) % queues;
     }
     let index = cache.len() % queues;
-    cache.insert(hash, index);
+    cache.insert(key, index);
     index
   }
 }

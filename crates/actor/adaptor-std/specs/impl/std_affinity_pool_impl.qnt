@@ -59,7 +59,7 @@ module std_affinity_pool_impl {
 
   pure def popQueue(w: Worker): Worker =
     if (w.queue.length() > 0)
-      { ...w, running: w.queue[0], queue: w.queue.slice(1, w.queue.length()) }
+      { ...w, running: w.queue[0], queue: w.queue.tail() }
     else
       { ...w, running: 0 }
 
@@ -98,23 +98,23 @@ module std_affinity_pool_impl {
           { ...w, running: id }
         else
           { ...w, queue: w.queue.append(id) }
-      settle({ ...st, nextTask: id + 1, workers: st.workers.set(slot, updatedW) })
+      settleWorker({ ...st, nextTask: id + 1, workers: st.workers.set(slot, updatedW) }, slot)
   }
 
   pure def finishWorker(st: State, slot: int): State = {
     val w = st.workers.get(slot)
     val cleared = { ...w, running: 0 }
-    settle({ ...st, completed: st.completed + 1, workers: st.workers.set(slot, cleared) })
+    settleWorker({ ...st, completed: st.completed + 1, workers: st.workers.set(slot, cleared) }, slot)
   }
 
   pure def panicWorker(st: State, slot: int): State = {
     val w = st.workers.get(slot)
     if (st.mode == AbandonOnPanic)
       val dead = { ...w, running: 0, live: false }
-      settle({ ...st, workers: st.workers.set(slot, dead) })
+      settleWorker({ ...st, workers: st.workers.set(slot, dead) }, slot)
     else
       val replaced = { ...w, running: 0, live: true, renewed: true }
-      settle({ ...st, workers: st.workers.set(slot, replaced) })
+      settleWorker({ ...st, workers: st.workers.set(slot, replaced) }, slot)
   }
 
   pure def shutdownPool(st: State): State = {
