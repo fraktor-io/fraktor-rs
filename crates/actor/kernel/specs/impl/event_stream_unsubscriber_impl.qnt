@@ -414,10 +414,22 @@ module event_stream_unsubscriber {
     nondet s = Set(1).oneOf()
     any {
       startUnsubscriber,
-      all { started, not(subscribed.contains(s)), outbox.get(1).length() == 0, outbox.get(2).length() == 0, pending.length() == 0, subscribe(1, s) },
-      all { subscribed.contains(s), outbox.get(1).length() == 1, outbox.get(2).length() == 0, unsubscribe(2, s) },
-      all { outbox.get(2).length() == 1, pending.length() == 0, post(2) },
-      all { outbox.get(1).length() == 1, pending.length() == 1, post(1) },
+      {
+        nondet t = Set(1).oneOf()
+        all { not(subscribed.contains(s)), outbox.get(2).length() == 0, pending.length() == 0, subscribe(t, s) }
+      },
+      {
+        nondet t = Set(2).oneOf()
+        all { outbox.get(1).length() == 1, unsubscribe(t, s) }
+      },
+      {
+        nondet t = Set(2).oneOf()
+        all { pending.length() == 0, post(t) }
+      },
+      {
+        nondet t = Set(1).oneOf()
+        all { pending.length() == 1, post(t) }
+      },
       all { pending.length() == 2, drainMailboxWith(true, false, true, true) },
     }
   }
