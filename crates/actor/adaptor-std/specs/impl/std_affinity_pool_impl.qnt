@@ -167,6 +167,22 @@ module std_affinity_pool_impl {
     settle({ ...dropped, poolState: nextPs })
   }
 
+  /// Unmasked contract check over `st` (without `st.mode != Fixed` exemption),
+  /// used to prove in `quint test` that mutated models violate the contract.
+  pure def rawContractHolds(st: State): bool = {
+    val withinCap =
+      st.w0.queuedLen <= contract::QUEUE_CAP
+      and st.w1.queuedLen <= contract::QUEUE_CAP
+    val drained =
+      st.poolState == contract::Terminated implies (
+        not(st.w0.live)
+        and not(st.w1.live)
+        and st.w0.running == 0
+        and st.w1.running == 0
+      )
+    contract::contractHolds(contract::observe(contract::fresh, withinCap, drained))
+  }
+
   pure def observeState(c: contract::Contract, st: State): contract::Contract = {
     val withinCap =
       st.mode != Fixed or (
@@ -306,4 +322,11 @@ module std_affinity_pool_impl {
       .then(shutdown)
       .then(panic0)
       .expect(not(state.w0.live) and not(state.w0.renewed) and state.poolState == contract::ShuttingDown and invariant)
+
+  run overflowMutantViolatesRawContractTest =
+    startAcceptOverflow
+      .then(submit0)
+      .then(submit0)
+      .then(submit0)
+      .expect(state.w0.queuedLen == 2 and not(rawContractHolds(state)))
 }

@@ -394,6 +394,51 @@ fn factory_wires_custom_queue_selector_and_rejection_handler() {
 }
 
 #[test]
+fn panic_after_shutdown_now_reaches_terminated() {
+  let config = AffinityPoolConfig::new(NonZeroUsize::new(1).unwrap());
+  let pool =
+    AffinityPoolExecutor::with_queue_selector("sys-panic-shutdown-now", config, Arc::new(FixedQueueSelector(0)));
+
+  let started = Arc::new(Barrier::new(2));
+  let release = Arc::new(Barrier::new(2));
+  let s = Arc::clone(&started);
+  let r = Arc::clone(&release);
+  pool
+    .execute(Runnable::new(move || {
+      s.wait();
+      r.wait();
+      panic!("panic after shutdown_now");
+    }))
+    .unwrap();
+  started.wait();
+
+  pool.shutdown_now();
+  assert!(!pool.is_terminated(), "worker is still running");
+  release.wait();
+  assert!(
+    pool.await_termination(dilated(Duration::from_secs(5))),
+    "pool must reach Terminated when last worker panics after shutdown_now"
+  );
+  assert!(pool.is_terminated());
+}
+
+#[test]
+fn config_with_settings_preserves_base_parallelism_when_unset() {
+  let base = AffinityPoolConfig::new(NonZeroUsize::MIN);
+  let settings = ExecutorSettings::empty().with_executor(ExecutorKind::AffinityPool).with_idle_cpu_level(8);
+  let updated = base.with_settings(&settings);
+  assert_eq!(updated.parallelism(), NonZeroUsize::MIN, "base parallelism must be preserved when unset");
+  assert_eq!(updated.idle_cpu_level(), 8);
+}
+
+#[test]
+#[should_panic(expected = "affinity-pool-executor.task-queue-size must be positive")]
+fn config_with_settings_rejects_non_positive_task_queue_size() {
+  let settings = ExecutorSettings::empty().with_executor(ExecutorKind::AffinityPool).with_task_queue_size(0);
+  let _ = AffinityPoolConfig::new(NonZeroUsize::MIN).with_settings(&settings);
+}
+
+#[test]
 fn fair_distribution_hash_cache_uses_stable_affinity_key_across_distinct_runnables() {
   let selector = FairDistributionHashCache::new(4);
   let r1 = Runnable::new(move || {
