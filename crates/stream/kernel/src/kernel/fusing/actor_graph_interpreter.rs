@@ -14,26 +14,55 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Island actor host managing fused shells, `SyncProcessingLimit`, short-circuit queue,
-//! boundary batching, and abrupt `postStop` (`ActorGraphInterpreter.scala:944-1082`).
+//! Island actor host managing fused shells, `SubFusingActorMaterializer`, `RegisterShell`,
+//! `BoundaryEvent`, `shortCircuitBuffer`, two-tier `shellEventLimit` / `SyncProcessingLimit`,
+//! and abrupt `postStop` (`ActorGraphInterpreter.scala:944-1082`).
 
 use alloc::{boxed::Box, collections::VecDeque, string::String, vec, vec::Vec};
-use core::{fmt, time::Duration};
+use core::{fmt, mem, time::Duration};
 
 use fraktor_actor_kernel::kernel::{
-  actor::{scheduler::Cancellable, supervision::ActorError, Actor, ActorContext},
+  actor::{actor_ref::ActorRef, scheduler::Cancellable, supervision::ActorError, Actor, ActorContext},
   message::Message,
 };
+use fraktor_actor_port::execution_host;
 use fraktor_stream_kernel_domain::interpreter::DriverResumeDecision;
-use portable_atomic::{AtomicBool, Ordering};
+use portable_atomic::{AtomicBool, AtomicUsize, Ordering};
 
-use super::{ActorGraphInterpreterCommand, GraphInterpreterShell};
+use super::{ActorGraphInterpreterCommand, BoundaryEnvelope, GraphInterpreterShell, ShortCircuitEvent};
 use crate::kernel::{
+  boundary::SendBox,
   error::{AbruptTerminationError, StreamError},
-  sync::Arc,
+  materializer::{StreamMaterializer, SubFusingActorMaterializer},
+  stage::InputAction,
+  sync::{Arc, LockCell},
 };
 
 type StopCleanup = Box<dyn FnOnce() + Send>;
+
+struct ActiveTurnGuard(Arc<AtomicUsize>);
+
+impl ActiveTurnGuard {
+  fn enter(slot: &Arc<AtomicUsize>) -> Self {
+    let encoded = execution_host().context_id().map_or(0, |id| id.wrapping_add(1));
+    slot.store(encoded, Ordering::Release);
+    Self(slot.clone())
+  }
+}
+
+impl Drop for ActiveTurnGuard {
+  fn drop(&mut self) {
+    self.0.store(0, Ordering::Release);
+  }
+}
+
+fn is_same_actor_turn(active_context_id: &AtomicUsize) -> bool {
+  let active = active_context_id.load(Ordering::Acquire);
+  if active == 0 {
+    return false;
+  }
+  execution_host().context_id().is_some_and(|id| id.wrapping_add(1) == active)
+}
 
 /// Island actor state machine coordinating initial and subfused [`GraphInterpreterShell`]s.
 pub struct ActorGraphInterpreter {
@@ -42,16 +71,16 @@ pub struct ActorGraphInterpreter {
   current_limit: u32,
   active_shells: Vec<GraphInterpreterShell>,
   new_shells: Vec<GraphInterpreterShell>,
-  short_circuit_queue: VecDeque<u64>,
+  shared_new_shells: Arc<LockCell<VecDeque<GraphInterpreterShell>>>,
+  short_circuit_buffer: Arc<LockCell<VecDeque<ShortCircuitEvent>>>,
+  active_context_id: Arc<AtomicUsize>,
+  host_actor: Arc<LockCell<Option<ActorRef>>>,
+  sub_fusing_materializer: Option<SubFusingActorMaterializer>,
   resume_pending: bool,
   resume_fire_timers: bool,
   actor_stopped: bool,
   abrupt_stop: bool,
   aborted_shells: usize,
-  batch_buffered: VecDeque<u64>,
-  batch_demand: usize,
-  batch_failed: bool,
-  delivered_from_batch: Vec<u64>,
   scheduled_timer: Option<(i64, Arc<dyn Cancellable>)>,
   timer_wake_scheduled: Arc<AtomicBool>,
   on_stop_cleanup: Option<StopCleanup>,
@@ -62,6 +91,7 @@ impl fmt::Debug for ActorGraphInterpreter {
     f.debug_struct("ActorGraphInterpreter")
       .field("dispatcher", &self.dispatcher)
       .field("active_shells", &self.active_shells.len())
+      .field("new_shells", &self.new_shells.len())
       .field("actor_stopped", &self.actor_stopped)
       .finish_non_exhaustive()
   }
@@ -71,29 +101,79 @@ impl ActorGraphInterpreter {
   /// Starts an island actor on `dispatcher` with `sync_processing_limit` (clamped to `>= 1` so
   /// the actor can always make progress on `Resume`) and an initial shell.
   #[must_use]
-  pub fn new(
+  pub fn new(dispatcher: impl Into<String>, sync_processing_limit: u32, initial_shell: GraphInterpreterShell) -> Self {
+    Self::build(dispatcher, sync_processing_limit, initial_shell, None)
+  }
+
+  /// Starts an island actor on `dispatcher` with a delegate [`StreamMaterializer`] so its
+  /// [`SubFusingActorMaterializer`] is attached to `initial_shell` before `init()` runs
+  /// (`ActorGraphInterpreter.scala:950`).
+  pub(crate) fn with_materializer_init(
+    dispatcher: impl Into<String>,
+    sync_processing_limit: u32,
+    initial_shell: GraphInterpreterShell,
+    materializer: StreamMaterializer,
+  ) -> Self {
+    Self::build(dispatcher, sync_processing_limit, initial_shell, Some(materializer))
+  }
+
+  fn build(
     dispatcher: impl Into<String>,
     sync_processing_limit: u32,
     mut initial_shell: GraphInterpreterShell,
+    delegate_materializer: Option<StreamMaterializer>,
   ) -> Self {
-    initial_shell.init();
     let effective_limit = sync_processing_limit.max(1);
+    let shared_new_shells = Arc::new(LockCell::new(VecDeque::new()));
+    let short_circuit_buffer = Arc::new(LockCell::new(VecDeque::new()));
+    let active_context_id = Arc::new(AtomicUsize::new(0));
+    let host_actor = Arc::new(LockCell::new(None::<ActorRef>));
+    let sub_fusing_materializer = delegate_materializer.map(|delegate| {
+      let host_slot = host_actor.clone();
+      let active_ctx = active_context_id.clone();
+      let shared_shells = shared_new_shells.clone();
+      let short_circuit = short_circuit_buffer.clone();
+      let fallback_ref = delegate.supervisor().map(|s| s.actor_ref().clone());
+      SubFusingActorMaterializer::new(delegate, host_slot.clone(), move |shell| {
+        let host = host_slot.with(|slot| slot.clone());
+        match host {
+          | Some(self_ref) if !is_same_actor_turn(&active_ctx) => {
+            self_ref.tell(ActorGraphInterpreterCommand::RegisterShell(SendBox::new(shell)), self_ref.no_sender());
+            self_ref
+          },
+          | Some(self_ref) => {
+            shared_shells.with(|q| q.push_back(shell));
+            short_circuit.with(|buf| buf.push_back(ShortCircuitEvent::Resume));
+            self_ref
+          },
+          | None => {
+            shared_shells.with(|q| q.push_back(shell));
+            short_circuit.with(|buf| buf.push_back(ShortCircuitEvent::Resume));
+            fallback_ref.clone().expect("materializer has supervisor")
+          },
+        }
+      })
+    });
+    if let Some(sub_mat) = sub_fusing_materializer.clone() {
+      initial_shell.set_sub_fusing_materializer(sub_mat);
+    }
+    initial_shell.init();
     Self {
       dispatcher: dispatcher.into(),
       sync_processing_limit: effective_limit,
       current_limit: effective_limit,
       active_shells: vec![initial_shell],
       new_shells: Vec::new(),
-      short_circuit_queue: VecDeque::new(),
+      shared_new_shells,
+      short_circuit_buffer,
+      active_context_id,
+      host_actor,
+      sub_fusing_materializer,
       resume_pending: false,
       resume_fire_timers: true,
       actor_stopped: false,
       abrupt_stop: false,
       aborted_shells: 0,
-      batch_buffered: VecDeque::new(),
-      batch_demand: 0,
-      batch_failed: false,
-      delivered_from_batch: Vec::new(),
       scheduled_timer: None,
       timer_wake_scheduled: Arc::new(AtomicBool::new(false)),
       on_stop_cleanup: None,
@@ -121,7 +201,7 @@ impl ActorGraphInterpreter {
   /// Returns the count of newly registered (uninitialized) subfused shells.
   #[must_use]
   pub fn new_shell_count(&self) -> usize {
-    self.new_shells.len()
+    self.new_shells.len() + self.shared_new_shells.with(|q| q.len())
   }
 
   /// Returns remaining `SyncProcessingLimit` in the current turn.
@@ -133,7 +213,7 @@ impl ActorGraphInterpreter {
   /// Returns the number of events queued in `shortCircuitBuffer`.
   #[must_use]
   pub fn short_circuit_len(&self) -> usize {
-    self.short_circuit_queue.len()
+    self.short_circuit_buffer.with(|buf| buf.len())
   }
 
   /// Returns whether a `Resume` message has been scheduled to yield the actor turn.
@@ -164,17 +244,27 @@ impl ActorGraphInterpreter {
   pub fn register_shell(&mut self, shell: GraphInterpreterShell) {
     if !self.actor_stopped {
       self.new_shells.push(shell);
+      let queued = self.short_circuit_buffer.with(|buf| {
+        buf.push_back(ShortCircuitEvent::Resume);
+        buf.len()
+      });
+      if queued > self.sync_processing_limit as usize {
+        self.resume_pending = true;
+      }
     }
   }
 
   /// Moves the oldest shell from `new_shells` into `active_shells` and initializes it
   /// (`ActorGraphInterpreter.scala:990-1001`).
   pub fn finish_shell_registration(&mut self) -> bool {
+    self.absorb_shared_new_shells();
     if self.actor_stopped || self.new_shells.is_empty() {
       return false;
     }
     let mut shell = self.new_shells.remove(0);
-    shell.init();
+    if !shell.is_initialized() {
+      shell.init();
+    }
     self.active_shells.push(shell);
     true
   }
@@ -182,10 +272,12 @@ impl ActorGraphInterpreter {
   /// Marks an active shell as completed. The actor stops only when both `active_shells`
   /// and `new_shells` are empty (`ActorGraphInterpreter.scala:1036-1039`).
   pub fn complete_shell(&mut self, shell_id: u64) -> bool {
+    self.absorb_shared_new_shells();
     let Some(pos) = self.active_shells.iter().position(|s| s.id() == shell_id) else {
       return false;
     };
     let mut shell = self.active_shells.remove(pos);
+    shell.clear_wakers();
     shell.complete();
     if self.active_shells.is_empty() && self.new_shells.is_empty() {
       self.actor_stopped = true;
@@ -202,104 +294,13 @@ impl ActorGraphInterpreter {
     self.complete_shell(id)
   }
 
-  /// Enqueues an event onto the short-circuit queue and drains up to `current_limit`.
-  /// When `current_limit` hits 0 with remaining events, sets `resume_pending = true`
-  /// (`ActorGraphInterpreter.scala:975-978,1012-1025`).
-  pub fn enqueue_short_circuit(&mut self, event_id: u64) {
-    if self.actor_stopped {
-      return;
-    }
-    self.short_circuit_queue.push_back(event_id);
-    self.drain_short_circuit_step();
-  }
-
-  /// Processes one event from `short_circuit_queue` while `current_limit > 0`.
-  pub fn drain_short_circuit_step(&mut self) -> bool {
-    if self.actor_stopped || self.short_circuit_queue.is_empty() {
-      return false;
-    }
-    if self.current_limit == 0 {
-      self.resume_pending = true;
-      return false;
-    }
-    self.short_circuit_queue.pop_front();
-    self.current_limit -= 1;
-    if self.current_limit == 0 && !self.short_circuit_queue.is_empty() {
-      self.resume_pending = true;
-    }
-    true
-  }
-
-  /// Handles `Resume`, restoring `current_limit` to `sync_processing_limit`, clearing
-  /// `resume_pending`, and draining queued short-circuit events up to `sync_processing_limit`
-  /// (re-arming `resume_pending` if queued events still remain when the budget reaches zero;
-  /// `ActorGraphInterpreter.scala:1052-1054`).
-  pub fn handle_resume(&mut self) {
-    if self.actor_stopped {
-      return;
-    }
-    self.resume_pending = false;
-    self.current_limit = self.sync_processing_limit;
-    while self.drain_short_circuit_step() {}
-  }
-
-  /// Receives a boundary `OnNextBatch` with downstream demand
-  /// (`ActorGraphInterpreter.scala:125-137,251-284`).
-  pub fn receive_batch(&mut self, elements: Vec<u64>, demand: usize) {
-    if self.actor_stopped || self.batch_failed {
-      return;
-    }
-    for elem in elements {
-      self.batch_buffered.push_back(elem);
-    }
-    self.batch_demand = self.batch_demand.saturating_add(demand);
-  }
-
-  /// Delivers one element from the buffered boundary batch if demand > 0 and not failed.
-  pub fn deliver_from_batch(&mut self) -> Option<u64> {
-    if self.actor_stopped || self.batch_failed || self.batch_demand == 0 {
-      return None;
-    }
-    let elem = self.batch_buffered.pop_front()?;
-    self.batch_demand -= 1;
-    self.delivered_from_batch.push(elem);
-    Some(elem)
-  }
-
-  /// Fails the boundary batch, preventing any subsequent delivery.
-  pub fn fail_batch_boundary(&mut self) {
-    self.batch_failed = true;
-    self.batch_buffered.clear();
-  }
-
-  /// Returns how many elements remain buffered in the boundary batch.
-  #[must_use]
-  pub fn batch_buffered_len(&self) -> usize {
-    self.batch_buffered.len()
-  }
-
-  /// Returns remaining boundary batch demand.
-  #[must_use]
-  pub const fn batch_demand(&self) -> usize {
-    self.batch_demand
-  }
-
-  /// Returns whether the boundary batch has failed.
-  #[must_use]
-  pub const fn is_batch_failed(&self) -> bool {
-    self.batch_failed
-  }
-
-  /// Returns elements delivered from the boundary batch in order.
-  #[must_use]
-  pub fn delivered_from_batch(&self) -> &[u64] {
-    &self.delivered_from_batch
-  }
-
   /// Abruptly stops the island actor (`ActorGraphInterpreter.postStop`, `:1063-1081`),
   /// aborting all remaining `active_shells` and `new_shells` with [`AbruptTerminationError`].
   pub fn post_stop(&mut self) -> Vec<GraphInterpreterShell> {
     self.cancel_scheduled_timer();
+    self.absorb_shared_new_shells();
+    self.sub_fusing_materializer = None;
+    drop(self.host_actor.with(Option::take));
     let remaining = self.active_shells.len() + self.new_shells.len();
     self.actor_stopped = true;
     let mut aborted = Vec::with_capacity(remaining);
@@ -309,16 +310,18 @@ impl ActorGraphInterpreter {
         "ActorGraphInterpreter stopped abruptly while shells were still active",
       ));
       for mut shell in self.active_shells.drain(..) {
+        shell.clear_wakers();
         shell.try_abort(err.clone());
         aborted.push(shell);
       }
       for mut shell in self.new_shells.drain(..) {
+        shell.clear_wakers();
         shell.try_abort(err.clone());
         aborted.push(shell);
       }
       self.aborted_shells = aborted.len();
     }
-    self.short_circuit_queue.clear();
+    self.short_circuit_buffer.with(VecDeque::clear);
     self.resume_pending = false;
     self.resume_fire_timers = true;
     aborted
@@ -327,6 +330,7 @@ impl ActorGraphInterpreter {
   /// Aborts the remaining shells and runs the stop cleanup, as the actor's `postStop` does; also
   /// used for an island actor that never started because spawning it failed.
   pub(crate) fn tear_down(&mut self) {
+    self.absorb_shared_new_shells();
     for shell in self.active_shells.iter().chain(&self.new_shells) {
       shell.clear_wakers();
     }
@@ -337,11 +341,44 @@ impl ActorGraphInterpreter {
     }
   }
 
-  fn bind_shell_wakers(&self, context: &ActorContext<'_>) {
+  fn absorb_shared_new_shells(&mut self) {
+    let incoming: Vec<GraphInterpreterShell> = self.shared_new_shells.with(|q| q.drain(..).collect());
+    self.new_shells.extend(incoming);
+  }
+
+  fn init_sub_fusing_materializer(&mut self, context: &ActorContext<'_>) {
+    drop(self.host_actor.with(|slot| slot.replace(context.self_ref())));
+  }
+
+  fn bind_shell(&self, shell: &mut GraphInterpreterShell, context: &ActorContext<'_>) {
+    if let Some(sub_mat) = self.sub_fusing_materializer.clone() {
+      shell.set_sub_fusing_materializer(sub_mat);
+    }
+    let shell_id = shell.id();
     let at = context.self_ref();
+    let active_ctx_async = self.active_context_id.clone();
+    let short_circuit_async = self.short_circuit_buffer.clone();
     let async_waker: Arc<dyn Fn() + Send + Sync> = Arc::from(Box::new(move || {
-      at.tell(ActorGraphInterpreterCommand::AsyncInput, at.no_sender());
+      if is_same_actor_turn(&active_ctx_async) {
+        short_circuit_async.with(|buf| buf.push_back(ShortCircuitEvent::AsyncInput(shell_id)));
+      } else {
+        at.tell(ActorGraphInterpreterCommand::AsyncInput, at.no_sender());
+      }
     }) as Box<dyn Fn() + Send + Sync>);
+
+    let bt = context.self_ref();
+    let active_ctx_boundary = self.active_context_id.clone();
+    let short_circuit_boundary = self.short_circuit_buffer.clone();
+    let boundary_dispatcher: Arc<dyn Fn(usize, InputAction) + Send + Sync> =
+      Arc::from(Box::new(move |stage_id, action| {
+        let envelope = BoundaryEnvelope::new(shell_id, stage_id, action);
+        if is_same_actor_turn(&active_ctx_boundary) {
+          short_circuit_boundary.with(|buf| buf.push_back(ShortCircuitEvent::Boundary(envelope)));
+        } else {
+          bt.tell(ActorGraphInterpreterCommand::BoundaryEvent(SendBox::new(envelope)), bt.no_sender());
+        }
+      }) as Box<dyn Fn(usize, InputAction) + Send + Sync>);
+
     let tt = context.self_ref();
     let tf = self.timer_wake_scheduled.clone();
     let timer_waker: Arc<dyn Fn() + Send + Sync> = Arc::from(Box::new(move || {
@@ -349,9 +386,102 @@ impl ActorGraphInterpreter {
         tt.tell(ActorGraphInterpreterCommand::RescheduleTimers, tt.no_sender());
       }
     }) as Box<dyn Fn() + Send + Sync>);
-    for shell in &self.active_shells {
-      shell.bind_wakers(async_waker.clone(), timer_waker.clone());
+
+    shell.bind_wakers(async_waker, timer_waker);
+    shell.bind_boundary_dispatcher(boundary_dispatcher);
+  }
+
+  fn finish_shell_registration_in_actor(&mut self, context: &ActorContext<'_>) {
+    self.absorb_shared_new_shells();
+    while let Some(mut shell) = (!self.new_shells.is_empty()).then(|| self.new_shells.remove(0)) {
+      if shell.is_initialized() {
+        self.active_shells.push(shell);
+        continue;
+      }
+      self.bind_shell(&mut shell, context);
+      shell.init();
+      let shell_id = shell.id();
+      let (spent, needs_short_circuit) = shell.drive_step(self.current_limit as usize, false);
+      let spent_u32 = u32::try_from(spent).unwrap_or(u32::MAX).max(1);
+      self.current_limit = self.current_limit.saturating_sub(spent_u32);
+      if !shell.has_interpreter() || shell.is_interpreter_done() {
+        shell.clear_wakers();
+        shell.complete();
+        if self.active_shells.is_empty() && self.new_shells.is_empty() {
+          self.actor_stopped = true;
+        }
+        return;
+      }
+      self.active_shells.push(shell);
+      if needs_short_circuit {
+        self.short_circuit_buffer.with(|buf| buf.push_back(ShortCircuitEvent::ResumeShell(shell_id)));
+      }
+      return;
     }
+    if self.active_shells.is_empty() && self.new_shells.is_empty() {
+      self.actor_stopped = true;
+    }
+  }
+
+  fn process_boundary_envelope(&mut self, envelope: BoundaryEnvelope, context: &ActorContext<'_>) {
+    if self.actor_stopped {
+      return;
+    }
+    self.absorb_shared_new_shells();
+    let (shell_id, stage_id, action) = envelope.into_parts();
+    if let Some(pos) = self.new_shells.iter().position(|s| s.id() == shell_id) {
+      let mut shell = self.new_shells.remove(pos);
+      if !shell.is_initialized() {
+        self.bind_shell(&mut shell, context);
+        shell.init();
+      }
+      self.active_shells.push(shell);
+    }
+    let Some(pos) = self.active_shells.iter().position(|s| s.id() == shell_id) else {
+      return;
+    };
+    let (spent, needs_short_circuit) =
+      self.active_shells[pos].process_boundary_event(stage_id, action, self.current_limit as usize);
+    let spent_u32 = u32::try_from(spent).unwrap_or(u32::MAX);
+    self.current_limit = self.current_limit.saturating_sub(spent_u32);
+    if self.active_shells[pos].is_interpreter_done() {
+      self.complete_shell(shell_id);
+    } else if needs_short_circuit {
+      self.short_circuit_buffer.with(|buf| buf.push_back(ShortCircuitEvent::ResumeShell(shell_id)));
+    }
+  }
+
+  fn drive_single_shell(&mut self, shell_id: u64, fire_timers: bool) {
+    if self.actor_stopped || self.current_limit == 0 {
+      return;
+    }
+    let Some(pos) = self.active_shells.iter().position(|s| s.id() == shell_id) else {
+      return;
+    };
+    let (spent, needs_short_circuit) = self.active_shells[pos].drive_step(self.current_limit as usize, fire_timers);
+    let spent_u32 = u32::try_from(spent).unwrap_or(u32::MAX);
+    self.current_limit = self.current_limit.saturating_sub(spent_u32);
+    if self.active_shells[pos].is_interpreter_done() {
+      self.complete_shell(shell_id);
+    } else if needs_short_circuit {
+      self.short_circuit_buffer.with(|buf| buf.push_back(ShortCircuitEvent::ResumeShell(shell_id)));
+    }
+  }
+
+  fn short_circuit_batch(&mut self, context: &ActorContext<'_>) {
+    while !self.actor_stopped && self.current_limit > 0 {
+      self.absorb_shared_new_shells();
+      let Some(event) = self.short_circuit_buffer.with(VecDeque::pop_front) else {
+        break;
+      };
+      match event {
+        | ShortCircuitEvent::Resume => self.finish_shell_registration_in_actor(context),
+        | ShortCircuitEvent::ResumeShell(shell_id) => self.drive_single_shell(shell_id, false),
+        | ShortCircuitEvent::Boundary(envelope) => self.process_boundary_envelope(envelope, context),
+        | ShortCircuitEvent::AsyncInput(shell_id) => self.drive_single_shell(shell_id, false),
+      }
+    }
+    self.update_resume_pending();
   }
 
   fn drive_active_shells(&mut self, mut fire_timers: bool) {
@@ -360,13 +490,25 @@ impl ActorGraphInterpreter {
     }
     while self.current_limit > 0 {
       let mut progressed = false;
+      let mut short_circuit_resumes = Vec::new();
       for shell in &mut self.active_shells {
         if self.current_limit == 0 {
           break;
         }
-        let spent = u32::try_from(shell.drive_step(self.current_limit as usize, fire_timers)).unwrap_or(u32::MAX);
-        self.current_limit = self.current_limit.saturating_sub(spent);
+        let (spent, needs_short_circuit) = shell.drive_step(self.current_limit as usize, fire_timers);
+        let spent_u32 = u32::try_from(spent).unwrap_or(u32::MAX);
+        self.current_limit = self.current_limit.saturating_sub(spent_u32);
         progressed |= spent > 0;
+        if needs_short_circuit {
+          short_circuit_resumes.push(shell.id());
+        }
+      }
+      if !short_circuit_resumes.is_empty() {
+        self.short_circuit_buffer.with(|buf| {
+          for id in short_circuit_resumes {
+            buf.push_back(ShortCircuitEvent::ResumeShell(id));
+          }
+        });
       }
       fire_timers = false;
       let done: Vec<u64> =
@@ -378,8 +520,13 @@ impl ActorGraphInterpreter {
         break;
       }
     }
-    let has_pending_work =
-      self.current_limit == 0 && self.active_shells.iter().any(GraphInterpreterShell::has_pending_work);
+    self.update_resume_pending();
+  }
+
+  fn update_resume_pending(&mut self) {
+    let has_pending_work = self.current_limit == 0
+      && (!self.short_circuit_buffer.with(|buf| buf.is_empty())
+        || self.active_shells.iter().any(GraphInterpreterShell::has_pending_work));
     self.resume_pending =
       DriverResumeDecision::evaluate(self.actor_stopped, self.current_limit, has_pending_work, self.resume_pending)
         .is_resume_pending();
@@ -446,9 +593,21 @@ impl ActorGraphInterpreter {
 
 impl Actor for ActorGraphInterpreter {
   fn pre_start(&mut self, context: &mut ActorContext<'_>) -> Result<(), ActorError> {
-    self.bind_shell_wakers(context);
+    let _guard = ActiveTurnGuard::enter(&self.active_context_id);
+    self.init_sub_fusing_materializer(context);
+    let mut initial = mem::take(&mut self.active_shells);
+    for shell in &mut initial {
+      self.bind_shell(shell, context);
+      if !shell.is_initialized() {
+        shell.init();
+      }
+    }
+    self.active_shells = initial;
     self.current_limit = self.sync_processing_limit;
     self.drive_active_shells(true);
+    if !self.resume_pending {
+      self.short_circuit_batch(context);
+    }
     if self.resume_pending {
       self.resume_fire_timers = false;
     }
@@ -458,14 +617,15 @@ impl Actor for ActorGraphInterpreter {
   }
 
   fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
-    let Some(&command) = message.downcast_ref::<ActorGraphInterpreterCommand>() else {
+    let Some(command) = message.downcast_ref::<ActorGraphInterpreterCommand>() else {
       context.unhandled(message);
       return Ok(());
     };
+    let _guard = ActiveTurnGuard::enter(&self.active_context_id);
     let was_resume_pending = self.resume_pending;
     match command {
       | ActorGraphInterpreterCommand::AsyncInput | ActorGraphInterpreterCommand::TimerTick => {
-        let fire_timers = command == ActorGraphInterpreterCommand::TimerTick;
+        let fire_timers = matches!(command, ActorGraphInterpreterCommand::TimerTick);
         if fire_timers {
           self.cancel_scheduled_timer();
         }
@@ -473,8 +633,29 @@ impl Actor for ActorGraphInterpreter {
           self.current_limit = self.sync_processing_limit;
         }
         self.drive_active_shells(fire_timers);
+        self.short_circuit_batch(context);
         if self.resume_pending && !was_resume_pending {
           self.resume_fire_timers = !fire_timers;
+        }
+        self.finalize_turn(context, was_resume_pending);
+      },
+      | ActorGraphInterpreterCommand::BoundaryEvent(boxed) => {
+        if !self.resume_pending {
+          self.current_limit = self.sync_processing_limit;
+        }
+        if let Some(envelope) = boxed.take() {
+          self.process_boundary_envelope(envelope, context);
+          self.short_circuit_batch(context);
+        }
+        self.finalize_turn(context, was_resume_pending);
+      },
+      | ActorGraphInterpreterCommand::RegisterShell(boxed) => {
+        if !self.resume_pending {
+          self.current_limit = self.sync_processing_limit;
+        }
+        if let Some(shell) = boxed.take() {
+          self.register_shell(shell);
+          self.short_circuit_batch(context);
         }
         self.finalize_turn(context, was_resume_pending);
       },
@@ -484,15 +665,16 @@ impl Actor for ActorGraphInterpreter {
       },
       | ActorGraphInterpreterCommand::Resume => {
         let fire_timers = self.resume_fire_timers;
+        self.resume_pending = false;
+        self.current_limit = self.sync_processing_limit;
         if fire_timers {
           // Due timers poll before the short-circuit backlog can spend the whole budget.
-          self.resume_pending = false;
-          self.current_limit = self.sync_processing_limit;
           self.drive_active_shells(true);
-          while self.drain_short_circuit_step() {}
+          self.short_circuit_batch(context);
         } else {
-          self.handle_resume();
+          self.short_circuit_batch(context);
           self.drive_active_shells(false);
+          self.short_circuit_batch(context);
         }
         self.resume_fire_timers = if self.resume_pending { !fire_timers } else { true };
         self.finalize_turn(context, false);

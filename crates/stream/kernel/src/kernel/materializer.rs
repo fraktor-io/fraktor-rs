@@ -25,6 +25,7 @@ mod materializer_state;
 mod retained_registry;
 mod stream_materializer;
 mod stream_snapshot;
+mod sub_fusing_actor_materializer;
 mod system_materializer;
 mod system_materializer_id;
 
@@ -37,5 +38,7 @@ pub use materializer_state::MaterializerState;
 pub(crate) use retained_registry::RetainedRegistry;
 pub use stream_materializer::StreamMaterializer;
 pub use stream_snapshot::StreamSnapshot;
+pub(crate) use sub_fusing_actor_materializer::RegisterShellFn;
+pub use sub_fusing_actor_materializer::SubFusingActorMaterializer;
 pub use system_materializer::{SystemMaterializer, SYSTEM_MATERIALIZER};
 pub use system_materializer_id::SystemMaterializerId;

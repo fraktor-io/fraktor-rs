@@ -60,6 +60,14 @@ impl<T: Send + 'static> AsyncCallback<T> {
     }
   }
 
+  /// Sends `event` as a cross-island `BoundaryEvent` via the hosting actor's mailbox protocol
+  /// (`ActorGraphInterpreter.scala:179-203,551-557`).
+  pub(crate) fn invoke_boundary(&self, event: T) {
+    if let Some(shared) = self.shared.upgrade() {
+      shared.enqueue_boundary(event);
+    }
+  }
+
   /// Sends `event` to the stage and returns the feedback that completes once the handler ran
   /// (`invokeWithFeedback`).
   pub fn invoke_with_feedback(&self, event: T) -> AsyncFeedback {

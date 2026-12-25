@@ -21,11 +21,17 @@ use alloc::{string::String, vec::Vec};
 use core::{fmt, time::Duration};
 
 use fraktor_actor_kernel::kernel::actor::scheduler::ScheduleError;
+use fraktor_stream_kernel_domain::interpreter::ShellEventBudget;
 
 use crate::{
   async_time::{SharedClock, StageTimerRegistry},
-  kernel::{error::StreamError, interpreter::GraphInterpreter, shape::InletId, sync::Arc},
+  kernel::{
+    error::StreamError, interpreter::GraphInterpreter, materializer::SubFusingActorMaterializer, shape::InletId,
+    stage::InputAction, sync::Arc,
+  },
 };
+
+const DEFAULT_INPUT_BUFFER_MAX: u32 = 16;
 
 #[cfg(test)]
 #[path = "graph_interpreter_shell_test.rs"]
@@ -39,6 +45,8 @@ pub struct GraphInterpreterShell {
   completed: bool,
   aborted_with: Option<StreamError>,
   post_stop_invoked: bool,
+  shell_event_limit: u32,
+  resume_scheduled: bool,
   interpreter: Option<GraphInterpreter>,
   timers: Option<StageTimerRegistry>,
   clock: Option<SharedClock>,
@@ -47,7 +55,11 @@ pub struct GraphInterpreterShell {
 
 impl fmt::Debug for GraphInterpreterShell {
   fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-    f.debug_struct("GraphInterpreterShell").field("id", &self.id).field("name", &self.name).finish_non_exhaustive()
+    f.debug_struct("GraphInterpreterShell")
+      .field("id", &self.id)
+      .field("name", &self.name)
+      .field("shell_event_limit", &self.shell_event_limit)
+      .finish_non_exhaustive()
   }
 }
 
@@ -62,6 +74,8 @@ impl GraphInterpreterShell {
       completed: false,
       aborted_with: None,
       post_stop_invoked: false,
+      shell_event_limit: ShellEventBudget::shell_event_limit(DEFAULT_INPUT_BUFFER_MAX),
+      resume_scheduled: false,
       interpreter: None,
       timers: None,
       clock: None,
@@ -73,6 +87,14 @@ impl GraphInterpreterShell {
   #[must_use]
   pub fn with_interpreter(id: u64, name: impl Into<String>, interpreter: GraphInterpreter) -> Self {
     Self { interpreter: Some(interpreter), ..Self::new(id, name) }
+  }
+
+  /// Configures `shellEventLimit = max(1, input_buffer_max) * 16`
+  /// (`ActorGraphInterpreter.scala:718-722`).
+  #[must_use]
+  pub const fn with_input_buffer_max(mut self, input_buffer_max: u32) -> Self {
+    self.shell_event_limit = ShellEventBudget::shell_event_limit(input_buffer_max);
+    self
   }
 
   /// Attaches a [`StageTimerRegistry`] to this shell so due stage timers are driven automatically.
@@ -100,6 +122,12 @@ impl GraphInterpreterShell {
   #[must_use]
   pub fn name(&self) -> &str {
     &self.name
+  }
+
+  /// Returns the per-shell event limit (`InputBuffer.max * 16`, `ActorGraphInterpreter.scala:718`).
+  #[must_use]
+  pub const fn shell_event_limit(&self) -> u32 {
+    self.shell_event_limit
   }
 
   /// Returns whether this shell hosts a live [`GraphInterpreter`].
@@ -132,11 +160,22 @@ impl GraphInterpreterShell {
     self.aborted_with.as_ref()
   }
 
+  /// Attaches the hosting actor's [`SubFusingActorMaterializer`] before [`init`](Self::init).
+  pub(crate) fn set_sub_fusing_materializer(&mut self, materializer: SubFusingActorMaterializer) {
+    if let Some(interpreter) = self.interpreter.as_mut() {
+      interpreter.set_sub_fusing_materializer(materializer);
+    }
+  }
+
   /// Initializes this shell and its hosted [`GraphInterpreter`], if any.
   pub fn init(&mut self) {
+    if self.initialized {
+      return;
+    }
     self.initialized = true;
     if let Some(interpreter) = self.interpreter.as_mut() {
       interpreter.init();
+      interpreter.flush_outputs();
     }
   }
 
@@ -144,7 +183,9 @@ impl GraphInterpreterShell {
   pub fn complete(&mut self) {
     self.completed = true;
     self.post_stop_invoked = true;
+    self.resume_scheduled = false;
     if let Some(interpreter) = self.interpreter.as_mut() {
+      interpreter.flush_outputs();
       interpreter.finish();
     }
     if let Some(timers) = self.timers.as_ref() {
@@ -159,6 +200,7 @@ impl GraphInterpreterShell {
       self.completed = true;
       self.aborted_with = Some(error.clone());
       self.post_stop_invoked = true;
+      self.resume_scheduled = false;
       if let Some(interpreter) = self.interpreter.as_mut() {
         interpreter.try_abort(error);
       }
@@ -177,6 +219,12 @@ impl GraphInterpreterShell {
     }
   }
 
+  pub(crate) fn bind_boundary_dispatcher(&self, dispatcher: Arc<dyn Fn(usize, InputAction) + Send + Sync>) {
+    if let Some(interpreter) = self.interpreter.as_ref() {
+      interpreter.bind_boundary_dispatcher(dispatcher);
+    }
+  }
+
   pub(crate) fn clear_wakers(&self) {
     if let Some(interpreter) = self.interpreter.as_ref() {
       interpreter.clear_async_waker();
@@ -186,15 +234,58 @@ impl GraphInterpreterShell {
     }
   }
 
-  /// Runs due timers, queued async inputs and pending events within `budget` and returns what it
-  /// spent: each timer, input or lazy stage-actor message that runs costs one plus the events it
-  /// runs (`AsyncInput.execute`, `runBatch`). An input of a stopped stage is dropped free, so it
-  /// never strands live inputs. At most `budget` due timers are dequeued per step, delivered or
-  /// not, so the actor regains control within its turn.
-  pub(crate) fn drive_step(&mut self, budget: usize, fire_timers: bool) -> usize {
+  /// Processes a single cross-island `BoundaryEvent` targeting `stage_id` within the two-tier
+  /// `min(actor_limit, shell_event_limit)` budget (`SimpleBoundaryEvent.execute`,
+  /// `ActorGraphInterpreter.scala:70-79,839-885`).
+  ///
+  /// Returns `(spent, needs_short_circuit_resume)`.
+  pub(crate) fn process_boundary_event(
+    &mut self,
+    stage_id: usize,
+    action: InputAction,
+    actor_limit: usize,
+  ) -> (usize, bool) {
+    self.resume_scheduled = false;
     let Some(interp) = self.interpreter.as_mut() else {
-      return 0;
+      return (0, false);
     };
+    let actor_u32 = u32::try_from(actor_limit).unwrap_or(u32::MAX);
+    let interp_limit = ShellEventBudget::interpreter_limit(actor_u32, self.shell_event_limit) as usize;
+    if interp_limit == 0 {
+      return (0, false);
+    }
+    let start = interp.executed_events();
+    interp.invoke_stage_callback(stage_id, action);
+    let mut handlers = 1usize;
+    let rem = interp_limit.saturating_sub(handlers);
+    if rem > 0 {
+      interp.execute(rem);
+    }
+    while handlers + interp.executed_events().wrapping_sub(start) < interp_limit && !interp.async_inputs().is_empty() {
+      let left = interp_limit - (handlers + interp.executed_events().wrapping_sub(start));
+      handlers += interp.run_next_async_input(left.saturating_sub(1)).unwrap_or(0);
+    }
+    interp.flush_outputs();
+    let spent = (handlers + interp.executed_events().wrapping_sub(start)).min(actor_limit);
+    self.track_cancellation_deadlines();
+    let remaining_quota = actor_limit.saturating_sub(spent);
+    let needs_short_circuit = self.finish_batch_resume(remaining_quota);
+    (spent, needs_short_circuit)
+  }
+
+  /// Runs due timers, queued async inputs and pending events within the two-tier
+  /// `min(actor_limit, shell_event_limit)` budget (`runBatch`,
+  /// `ActorGraphInterpreter.scala:839-885`) and returns `(spent, needs_short_circuit_resume)`.
+  pub(crate) fn drive_step(&mut self, actor_limit: usize, fire_timers: bool) -> (usize, bool) {
+    self.resume_scheduled = false;
+    let Some(interp) = self.interpreter.as_mut() else {
+      return (0, false);
+    };
+    let actor_u32 = u32::try_from(actor_limit).unwrap_or(u32::MAX);
+    let budget = ShellEventBudget::interpreter_limit(actor_u32, self.shell_event_limit) as usize;
+    if budget == 0 {
+      return (0, false);
+    }
     interp.clear_async_wake();
     let start = interp.executed_events();
     let mut handlers = 0;
@@ -232,9 +323,25 @@ impl GraphInterpreterShell {
     if rem > 0 {
       interp.execute(rem);
     }
-    let spent = spent(interp, handlers);
+    interp.flush_outputs();
+    let total_spent = spent(interp, handlers).min(actor_limit);
     self.track_cancellation_deadlines();
-    spent
+    let remaining_quota = actor_limit.saturating_sub(total_spent);
+    let needs_short_circuit = self.finish_batch_resume(remaining_quota);
+    (total_spent, needs_short_circuit)
+  }
+
+  fn finish_batch_resume(&mut self, remaining_quota: usize) -> bool {
+    if self.is_interpreter_done() || !self.has_pending_work() || self.resume_scheduled {
+      return false;
+    }
+    let rem_u32 = u32::try_from(remaining_quota).unwrap_or(u32::MAX);
+    if !ShellEventBudget::should_yield_turn(rem_u32) {
+      self.resume_scheduled = true;
+      true
+    } else {
+      false
+    }
   }
 
   /// Gives every new `AfterDelay` cancellation its own deadline and forgets the ones whose inlet

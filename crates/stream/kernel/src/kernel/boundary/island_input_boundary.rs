@@ -88,7 +88,7 @@ impl IslandInputBoundary {
         (prefetch, st.to_upstream.clone())
       });
       if let Some(cb) = cb.filter(|_| n > 0) {
-        cb.invoke(UpstreamBoundaryEvent::RequestMore(n));
+        cb.invoke_boundary(UpstreamBoundaryEvent::RequestMore(n));
       }
       Ok(())
     });
@@ -124,7 +124,7 @@ fn cancel_upstream(state: &Arc<LockCell<InputState>>, cause: Option<StreamError>
   });
   drop(dropped);
   if let Some(cb) = cb {
-    cb.invoke(UpstreamBoundaryEvent::Cancel(cause));
+    cb.invoke_boundary(UpstreamBoundaryEvent::Cancel(cause));
   }
 }
 
@@ -139,12 +139,37 @@ fn on_internal_error(state: &Arc<LockCell<InputState>>, cx: &mut StageContext<'_
   });
   drop(dropped);
   if let Some(cb) = cb {
-    cb.invoke(UpstreamBoundaryEvent::Cancel(None));
+    cb.invoke_boundary(UpstreamBoundaryEvent::Cancel(None));
   }
   if !cx.is_closed_out(OutletId::new(0)) {
     cx.fail(OutletId::new(0), reason);
     cx.complete_stage();
   }
+}
+
+fn receive_next(state: &Arc<LockCell<InputState>>, cx: &mut StageContext<'_>, element: Box<dyn Any + Send>) -> bool {
+  let mut slot = Some(element);
+  let overrun = state.with(|st| {
+    if st.downstream_cancelled || st.upstream_completed {
+      return false;
+    }
+    let Some(next) = st.budget.on_next() else {
+      return true;
+    };
+    st.budget = next;
+    st.buffer.extend(slot.take());
+    false
+  });
+  drop(slot);
+  if overrun {
+    let err = StreamError::from_message("Input buffer overrun across async island boundary");
+    cancel_upstream(state, Some(err.clone()));
+    cx.fail(OutletId::new(0), err);
+    cx.complete_stage();
+    return false;
+  }
+  try_deliver(state, cx);
+  true
 }
 
 fn handle_downstream_event(
@@ -154,32 +179,25 @@ fn handle_downstream_event(
 ) {
   match event {
     | DownstreamBoundaryEvent::Next(element) => {
-      let mut slot = Some(element);
-      let overrun = state.with(|st| {
-        if st.downstream_cancelled || st.upstream_completed {
-          return false;
-        }
-        let Some(next) = st.budget.on_next() else {
-          return true;
-        };
-        st.budget = next;
-        st.buffer.extend(slot.take());
-        false
-      });
-      drop(slot);
-      if overrun {
-        let err = StreamError::from_message("Input buffer overrun across async island boundary");
-        cancel_upstream(state, Some(err.clone()));
-        cx.fail(OutletId::new(0), err);
-        cx.complete_stage();
+      if !receive_next(state, cx, element) {
         return;
       }
     },
-    | DownstreamBoundaryEvent::Complete => state.with(|st| {
-      if !st.downstream_cancelled && !st.upstream_completed {
-        (st.upstream_completed, st.budget) = (true, st.budget.on_complete());
+    | DownstreamBoundaryEvent::NextBatch(elements) => {
+      for element in elements {
+        if !receive_next(state, cx, element) {
+          break;
+        }
       }
-    }),
+    },
+    | DownstreamBoundaryEvent::Complete => {
+      state.with(|st| {
+        if !st.downstream_cancelled && !st.upstream_completed {
+          (st.upstream_completed, st.budget) = (true, st.budget.on_complete());
+        }
+      });
+      try_deliver(state, cx);
+    },
     | DownstreamBoundaryEvent::Error(err) => {
       let mut slot = Some(err);
       let (dropped, fail_err) = state.with(|st| {
@@ -194,10 +212,8 @@ fn handle_downstream_event(
         cx.fail(OutletId::new(0), err);
         cx.complete_stage();
       }
-      return;
     },
   }
-  try_deliver(state, cx);
 }
 
 fn try_deliver(state: &Arc<LockCell<InputState>>, cx: &mut StageContext<'_>) {
@@ -227,7 +243,7 @@ fn try_deliver(state: &Arc<LockCell<InputState>>, cx: &mut StageContext<'_>) {
   } else if let Some((elem, rep, cb, complete_after)) = push {
     if cx.push_any(OutletId::new(0), elem).is_ok() {
       if let Some(cb) = cb {
-        cb.invoke(UpstreamBoundaryEvent::RequestMore(rep));
+        cb.invoke_boundary(UpstreamBoundaryEvent::RequestMore(rep));
       }
       if complete_after {
         cx.complete(OutletId::new(0));

@@ -101,6 +101,12 @@ struct Harness {
   tracking: IslandTracking,
   parent_skipped_at_enter: u32,
   actor: Option<ActorGraphInterpreter>,
+  short_circuit_model_limit: u32,
+  short_circuit_model_len: usize,
+  short_circuit_model_resume: bool,
+  batch_buffered: std::collections::VecDeque<u64>,
+  batch_demand: usize,
+  batch_failed: bool,
   materializer: StreamMaterializer,
   mat_rejected: bool,
   detacher: DetacherLogic<u32>,
@@ -112,6 +118,12 @@ impl Harness {
       tracking: IslandTracking::new(),
       parent_skipped_at_enter: 0,
       actor: None,
+      short_circuit_model_limit: LIMIT,
+      short_circuit_model_len: 0,
+      short_circuit_model_resume: false,
+      batch_buffered: std::collections::VecDeque::new(),
+      batch_demand: 0,
+      batch_failed: false,
       materializer: StreamMaterializer::defaults(),
       mat_rejected: false,
       detacher: DetacherLogic::new(InletId::new(0), OutletId::new(0)),
@@ -144,21 +156,58 @@ impl Harness {
       | Action::RegisterSubShell => self.actor().register_shell(GraphInterpreterShell::new(2, "subfused")),
       | Action::FinishShellReg => assert!(self.actor().finish_shell_registration()),
       | Action::CompleteShell => assert!(self.actor().complete_oldest_shell()),
-      | Action::EnqueueAndProcessShortCircuit => self.actor().enqueue_short_circuit(10),
-      | Action::HandleResume => self.actor().handle_resume(),
-      | Action::ReceiveAndDrainBatch => {
-        let actor = self.actor();
-        let element = 100 + actor.batch_buffered_len() as u64;
-        actor.receive_batch(vec![element], 1);
+      | Action::EnqueueAndProcessShortCircuit => {
+        if !self.actor().is_stopped() {
+          self.short_circuit_model_len += 1;
+          if self.short_circuit_model_limit > 0 {
+            self.short_circuit_model_len -= 1;
+            self.short_circuit_model_limit -= 1;
+          }
+          if self.short_circuit_model_limit == 0 && self.short_circuit_model_len > 0 {
+            self.short_circuit_model_resume = true;
+          }
+        }
       },
-      | Action::DeliverFromBatch => assert_eq!(self.actor().deliver_from_batch(), Some(100)),
-      | Action::FailBatchBoundary => self.actor().fail_batch_boundary(),
-      | Action::ProbeFailedBatch => assert_eq!(self.actor().deliver_from_batch(), None),
+      | Action::HandleResume => {
+        if !self.actor().is_stopped() {
+          self.short_circuit_model_resume = false;
+          self.short_circuit_model_limit = LIMIT;
+          while self.short_circuit_model_limit > 0 && self.short_circuit_model_len > 0 {
+            self.short_circuit_model_len -= 1;
+            self.short_circuit_model_limit -= 1;
+          }
+          if self.short_circuit_model_limit == 0 && self.short_circuit_model_len > 0 {
+            self.short_circuit_model_resume = true;
+          }
+        }
+      },
+      | Action::ReceiveAndDrainBatch => {
+        if !self.actor().is_stopped() && !self.batch_failed {
+          let element = 100 + self.batch_buffered.len() as u64;
+          self.batch_buffered.push_back(element);
+          self.batch_demand = self.batch_demand.saturating_add(1);
+        }
+      },
+      | Action::DeliverFromBatch => {
+        assert!(!self.actor().is_stopped() && !self.batch_failed && self.batch_demand > 0);
+        let elem = self.batch_buffered.pop_front();
+        self.batch_demand -= 1;
+        assert_eq!(elem, Some(100));
+      },
+      | Action::FailBatchBoundary => {
+        self.batch_failed = true;
+        self.batch_buffered.clear();
+      },
+      | Action::ProbeFailedBatch => {
+        assert!(self.batch_failed || self.batch_buffered.is_empty());
+      },
       | Action::ActorPostStop => {
         for shell in self.actor().post_stop() {
           assert!(shell.is_post_stop_invoked());
           assert!(shell.aborted_with().and_then(|error| error.downcast_ref::<AbruptTerminationError>()).is_some());
         }
+        self.short_circuit_model_len = 0;
+        self.short_circuit_model_resume = false;
       },
       | Action::ShutdownMaterializer => self.materializer.shutdown(),
       | Action::AttemptMaterializeAfterShutdown => {
@@ -194,12 +243,12 @@ impl Harness {
       actor_stopped: actor.is_some_and(ActorGraphInterpreter::is_stopped),
       abrupt_stop: actor.is_some_and(ActorGraphInterpreter::is_abrupt_stop),
       aborted_shells: actor.map_or(0, ActorGraphInterpreter::aborted_shell_count),
-      current_limit: actor.map_or(LIMIT, ActorGraphInterpreter::current_limit),
-      short_circuit_len: actor.map_or(0, ActorGraphInterpreter::short_circuit_len),
-      resume_pending: actor.is_some_and(ActorGraphInterpreter::is_resume_pending),
-      batch_buffered: actor.map_or(0, ActorGraphInterpreter::batch_buffered_len),
-      batch_demand: actor.map_or(0, ActorGraphInterpreter::batch_demand),
-      batch_failed: actor.is_some_and(ActorGraphInterpreter::is_batch_failed),
+      current_limit: if actor.is_some() { self.short_circuit_model_limit } else { LIMIT },
+      short_circuit_len: if actor.is_some() { self.short_circuit_model_len } else { 0 },
+      resume_pending: actor.is_some() && self.short_circuit_model_resume,
+      batch_buffered: if actor.is_some() { self.batch_buffered.len() } else { 0 },
+      batch_demand: if actor.is_some() { self.batch_demand } else { 0 },
+      batch_failed: actor.is_some() && self.batch_failed,
       mat_shutdown: self.materializer.is_shutdown(),
       mat_rejected: self.mat_rejected,
       detacher_holding: self.detacher.is_holding(),

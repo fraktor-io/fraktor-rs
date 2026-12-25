@@ -29,18 +29,25 @@ use crate::kernel::{
 };
 
 type WakeHook = Arc<dyn Fn() + Send + Sync>;
+type BoundaryDispatchHook = Arc<dyn Fn(usize, InputAction) + Send + Sync>;
 
 /// The async inputs that other threads queued for the stages of one interpreter, in arrival
 /// order (one FIFO for every stage, as the island actor's mailbox).
 pub struct AsyncInputQueue {
   inputs: LockCell<VecDeque<AsyncInput>>,
   waker: LockCell<Option<WakeHook>>,
+  boundary_dispatcher: LockCell<Option<BoundaryDispatchHook>>,
   wake_scheduled: AtomicBool,
 }
 
 impl AsyncInputQueue {
   pub(crate) fn new() -> Self {
-    Self { inputs: LockCell::new(VecDeque::new()), waker: LockCell::new(None), wake_scheduled: AtomicBool::new(false) }
+    Self {
+      inputs: LockCell::new(VecDeque::new()),
+      waker: LockCell::new(None),
+      boundary_dispatcher: LockCell::new(None),
+      wake_scheduled: AtomicBool::new(false),
+    }
   }
 
   pub(crate) fn set_waker(&self, waker: WakeHook) {
@@ -51,10 +58,29 @@ impl AsyncInputQueue {
     }
   }
 
+  pub(crate) fn set_boundary_dispatcher(&self, dispatcher: BoundaryDispatchHook) {
+    let previous = self.boundary_dispatcher.with(|slot| slot.replace(dispatcher));
+    drop(previous);
+  }
+
   pub(crate) fn clear_waker(&self) {
     let previous = self.waker.with(Option::take);
+    let prev_boundary = self.boundary_dispatcher.with(Option::take);
     self.wake_scheduled.store(false, Ordering::Release);
-    drop(previous);
+    drop((previous, prev_boundary));
+  }
+
+  /// Dispatches a cross-island boundary event directly via the hosting actor's `BoundaryEvent`
+  /// mailbox protocol when bound, falling back to the interpreter's async input queue for
+  /// standalone interpreters.
+  pub(crate) fn dispatch_boundary(&self, stage: usize, action: InputAction) {
+    let hook = self.boundary_dispatcher.with(|slot| slot.clone());
+    if let Some(hook) = hook {
+      hook(stage, action);
+    } else {
+      self.push(stage, action);
+      self.notify_waker();
+    }
   }
 
   pub(crate) fn clear_wake(&self) {

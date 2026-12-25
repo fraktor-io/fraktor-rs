@@ -14,15 +14,25 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Control messages for [`ActorGraphInterpreter`](super::ActorGraphInterpreter) (`ActorGraphInterpreter.scala:61-152`).
+//! Control messages for [`ActorGraphInterpreter`](super::ActorGraphInterpreter)
+//! (`ActorGraphInterpreter.scala:61-152,980-1055`).
+
+use core::fmt;
 
 use fraktor_actor_kernel::kernel::actor::dead_letter::DeadLetterSuppression;
 
+use super::{BoundaryEnvelope, GraphInterpreterShell};
+use crate::kernel::boundary::SendBox;
+
 /// Control messages waking the [`ActorGraphInterpreter`](super::ActorGraphInterpreter) island actor.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ActorGraphInterpreterCommand {
   /// One or more async inputs were enqueued on a hosted shell's `AsyncInputQueue`.
   AsyncInput,
+  /// Cross-island boundary signal (`OnNext`, `OnNextBatch`, `OnComplete`, `OnError`,
+  /// `RequestMore`, `Cancel`) delivered via the actor mailbox (`ActorGraphInterpreter.BoundaryEvent`).
+  BoundaryEvent(SendBox<BoundaryEnvelope>),
+  /// Registers a subfused [`GraphInterpreterShell`] on this island actor (`registerShell`).
+  RegisterShell(SendBox<GraphInterpreterShell>),
   /// A scheduled stage timer deadline arrived; fire due timers and re-arm the next deadline.
   TimerTick,
   /// A stage scheduled a timer; synchronize the actor's scheduler timer with the earliest deadline.
@@ -31,6 +41,20 @@ pub(crate) enum ActorGraphInterpreterCommand {
   Resume,
   /// Stop the island actor abruptly, invoking `post_stop` to abort any live shells.
   Shutdown,
+}
+
+impl fmt::Debug for ActorGraphInterpreterCommand {
+  fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    match self {
+      | Self::AsyncInput => f.write_str("AsyncInput"),
+      | Self::BoundaryEvent(_) => f.write_str("BoundaryEvent(..)"),
+      | Self::RegisterShell(_) => f.write_str("RegisterShell(..)"),
+      | Self::TimerTick => f.write_str("TimerTick"),
+      | Self::RescheduleTimers => f.write_str("RescheduleTimers"),
+      | Self::Resume => f.write_str("Resume"),
+      | Self::Shutdown => f.write_str("Shutdown"),
+    }
+  }
 }
 
 impl DeadLetterSuppression for ActorGraphInterpreterCommand {}

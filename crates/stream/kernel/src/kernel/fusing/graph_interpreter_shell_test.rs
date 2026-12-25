@@ -92,7 +92,7 @@ fn drive_step_charges_the_events_async_inputs_and_timers_run_against_the_budget(
       }
     }
     clock.advance(Duration::from_millis(2));
-    let spent = shell.drive_step(BUDGET, timed);
+    let (spent, _) = shell.drive_step(BUDGET, timed);
     let pushed = pushes.load(Ordering::SeqCst);
     assert!(spent <= BUDGET && pushed <= BUDGET, "timed={timed}: spent {spent}, pushed {pushed}, budget {BUDGET}");
     assert!(shell.has_pending_work(), "timed={timed}: the rest of the work waits for the next turn");
@@ -151,10 +151,10 @@ fn drive_step_charges_each_lazy_stage_actor_message_to_the_budget() {
   for value in 1..=3 {
     actor.tell(value, actor.no_sender());
   }
-  let spent = shell.drive_step(2, false);
+  let (spent, _) = shell.drive_step(2, false);
   assert_eq!((spent, received.lock().expect("log").clone()), (2, vec![1, 2]), "two handlers fit a budget of two");
   assert!(shell.has_pending_work(), "the third message waits for the next turn");
-  assert_eq!(shell.drive_step(2, false), 1);
+  assert_eq!(shell.drive_step(2, false).0, 1);
   assert_eq!(*received.lock().expect("log"), [1, 2, 3]);
 }
 
@@ -187,7 +187,7 @@ fn drive_step_drops_a_repeat_scheduled_through_the_handle_of_a_detached_stage() 
   shell.init();
   assert!(!timers.has_handler(0), "the stopped stage detached its timer handler");
   timers.stage_timers(0).schedule_with_fixed_delay(TimerKey::new(1), Duration::ZERO, Duration::from_nanos(1));
-  assert_eq!(shell.drive_step(BUDGET, true), 0, "an undeliverable timer runs no handler");
+  assert_eq!(shell.drive_step(BUDGET, true).0, 0, "an undeliverable timer runs no handler");
   assert_eq!(timers.queued(), 0, "the repeat of a detached stage must not stay queued");
 }
 

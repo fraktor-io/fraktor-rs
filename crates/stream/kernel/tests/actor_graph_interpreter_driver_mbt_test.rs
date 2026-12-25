@@ -666,8 +666,8 @@ impl Harness {
   fn spawn_seeded(&self, sys: &mut ActorSystem, gi: GraphInterpreter, timers: &StageTimerRegistry) -> ActorRef {
     let shell = GraphInterpreterShell::with_interpreter(0, "seeded", gi).with_timers(timers.clone());
     let mut actor = ActorGraphInterpreter::new(STEPPED, 2, shell);
-    for event in 0..self.short_circuit + 2 {
-      actor.enqueue_short_circuit(event as u64);
+    for idx in 0..self.short_circuit {
+      actor.register_shell(GraphInterpreterShell::new((idx + 10) as u64, "seeded-subfused"));
     }
     let slot = Mutex::new(Some(Observed(actor, self.backlog.clone())));
     let props = Props::new(move || slot.lock().unwrap().take().expect("spawned once")).with_dispatcher(STEPPED);

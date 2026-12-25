@@ -25,6 +25,7 @@ use fraktor_actor_kernel::kernel::actor::{actor_ref::ActorRef, FunctionRef, Pois
 use super::{AsyncCallback, AsyncCallbackLifecycle, CallbackHandler, CallbackShared, StopLeftovers};
 use crate::kernel::{
   error::StreamError,
+  materializer::SubFusingActorMaterializer,
   stage::AsyncBinding,
   stage_actor::{StageActor, StageActorReceive, StreamSupervisor},
   sync::Arc,
@@ -48,6 +49,7 @@ pub(crate) struct StageAsync {
   stage_actor: Option<StageActor>,
   stage_actor_name: String,
   supervisor: Option<StreamSupervisor>,
+  sub_fusing_materializer: Option<SubFusingActorMaterializer>,
   owned_refs: Vec<(StreamSupervisor, FunctionRef)>,
   owned_actors: Vec<ActorRef>,
   /// The open substream ports, each with the callback that its source or sink invokes.
@@ -63,6 +65,7 @@ impl StageAsync {
       stage_actor: None,
       stage_actor_name: String::new(),
       supervisor: None,
+      sub_fusing_materializer: None,
       owned_refs: Vec::new(),
       owned_actors: Vec::new(),
       substreams: Vec::new(),
@@ -96,13 +99,23 @@ impl StageAsync {
   /// Starts every callback of the started stage (`beforePreStart`, `GraphStage.scala:1647-1650`).
   /// Pekko prepends each new callback to `callbacksWaitingForInterpreter` (`:1436`), so the
   /// latest one starts, and hands its early events to the interpreter, first.
-  pub(crate) fn bind(&mut self, binding: AsyncBinding, supervisor: Option<StreamSupervisor>) {
+  pub(crate) fn bind(
+    &mut self,
+    binding: AsyncBinding,
+    supervisor: Option<StreamSupervisor>,
+    sub_fusing_materializer: Option<SubFusingActorMaterializer>,
+  ) {
     let of_substreams = self.substreams.iter().map(|(_, callback)| callback);
     for callback in self.callbacks.iter().chain(of_substreams).rev() {
       callback.start(&binding);
     }
     self.binding = Some(binding);
     self.supervisor = supervisor;
+    self.sub_fusing_materializer = sub_fusing_materializer;
+  }
+
+  pub(crate) const fn sub_fusing_materializer(&self) -> Option<&SubFusingActorMaterializer> {
+    self.sub_fusing_materializer.as_ref()
   }
 
   /// Stops every callback and releases them (`afterPostStop`, `GraphStage.scala:1654-1667`): the
@@ -113,6 +126,7 @@ impl StageAsync {
       return;
     }
     self.closed = true;
+    self.sub_fusing_materializer = None;
     let of_substreams = self.substreams.iter().map(|(_, callback)| callback);
     let leftovers: Vec<StopLeftovers> =
       self.callbacks.iter().chain(of_substreams).map(|callback| callback.close()).collect();

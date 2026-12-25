@@ -25,7 +25,7 @@ use portable_atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use super::{
   retained_registry::{CleanupFn, TimeoutFn},
-  FlowNames, InterpreterSnapshot, LogicSnapshot, RetainedRegistry, StreamSnapshot,
+  FlowNames, InterpreterSnapshot, LogicSnapshot, RegisterShellFn, RetainedRegistry, StreamSnapshot,
 };
 use crate::{
   async_time::{SharedClock, StageTimerRegistry},
@@ -55,6 +55,7 @@ struct SnapshotRegistry {
 
 /// Materializer configuring and owning active stream boundaries, attribute defaults,
 /// shutdown lifecycle, and traversal stack evaluation.
+#[derive(Clone)]
 pub struct StreamMaterializer {
   attributes: StreamAttributes,
   default_attributes: Attributes,
@@ -281,6 +282,80 @@ impl StreamMaterializer {
     Ok(mat)
   }
 
+  /// Materializes `graph`, fusing its root island into an existing `ActorGraphInterpreter`
+  /// via `register_shell` while spawning any explicit `.async` child islands as separate actors
+  /// (`SubFusingActorMaterializerImpl.materialize`, `ActorMaterializerImpl.scala:126-136`,
+  /// `PhasedFusingActorMaterializer.scala:855-859`).
+  pub(crate) fn materialize_graph_subfused<M: Send + 'static>(
+    &self,
+    graph: &ClosedGraph<M>,
+    register_shell: &RegisterShellFn,
+  ) -> Result<M, StreamError> {
+    let supervisor = self.active_supervisor()?;
+    let clock = self.effective_clock(supervisor);
+    let base_env =
+      MaterializationEnv::empty().with_supervisor(supervisor.clone()).with_defaults(self.default_attributes.clone());
+    let (islands, mat) = graph.materialize_hosted_islands(&base_env, clock.as_ref())?;
+    let flow_prefix = self.flow_names.next_name();
+    let mut spawned: Vec<(ActorRef, Option<StageTimerRegistry>)> = Vec::with_capacity(islands.len());
+    let mut iter = islands.into_iter().enumerate();
+    while let Some((island_idx, (interpreter, island_attrs, timers))) = iter.next() {
+      let merged = self.default_attributes.and(&island_attrs);
+      let rollback_timers = timers.clone();
+      let res = if island_idx == 0 {
+        self.materialize_interpreter_subfused(interpreter, timers, &merged, register_shell)
+      } else {
+        self.host_interpreter(interpreter, timers, &merged, &flow_prefix, island_idx)
+      };
+      match res {
+        | Ok(actor_ref) => {
+          if island_idx > 0 {
+            spawned.push((actor_ref, rollback_timers));
+          }
+        },
+        | Err(err) => {
+          if let Some(timers) = rollback_timers {
+            timers.clear_all();
+          }
+          rollback_spawned_islands(spawned, iter.map(|(_, island)| island), &err);
+          return Err(err);
+        },
+      }
+    }
+    Ok(mat)
+  }
+
+  /// Wraps `interpreter` in a [`GraphInterpreterShell`] and registers it into an existing
+  /// [`ActorGraphInterpreter`] via `register_shell` (`PhasedFusingActorMaterializer.scala:855-859`).
+  pub(crate) fn materialize_interpreter_subfused(
+    &self,
+    mut interpreter: GraphInterpreter,
+    timers: Option<StageTimerRegistry>,
+    attributes: &Attributes,
+    register_shell: &RegisterShellFn,
+  ) -> Result<ActorRef, StreamError> {
+    let (supervisor, effective_clock) = self.validate_interpreter_host(&mut interpreter, timers.as_ref())?;
+    let stream_name = attributes.name_lifted().unwrap_or_else(|| String::from("stream-island"));
+    let input_buffer_max = attributes.get::<InputBufferAttribute>().map_or(16, InputBufferAttribute::max);
+    interpreter = interpreter.with_input_buffer_max(input_buffer_max);
+    let shell_id = SHELL_COUNTER.fetch_add(1, Ordering::Relaxed) as u64;
+    let flow_prefix = self.flow_names.next_name();
+    let encoded_name = ActorRefName::for_actor_ref(attributes.name_lifted().as_deref(), "anonymous");
+    let actor_name = format!("{flow_prefix}-0-{encoded_name}");
+    let interpreter = interpreter
+      .with_supervisor(supervisor.clone())
+      .with_error_log_of(supervisor, supervisor.interpreter_path(&actor_name));
+    let mut shell = GraphInterpreterShell::with_interpreter(shell_id, stream_name, interpreter)
+      .with_input_buffer_max(input_buffer_max);
+    if let Some(timers) = timers {
+      shell = shell.with_timers(timers);
+    }
+    if let Some(clock) = effective_clock {
+      shell = shell.with_clock(clock);
+    }
+    Ok(register_shell(shell))
+  }
+
   /// Hosts a pre-built [`GraphInterpreter`] (and optional [`StageTimerRegistry`]) inside a
   /// supervised [`ActorGraphInterpreter`] actor (`PhasedFusingActorMaterializer.scala:829-875`).
   ///
@@ -325,9 +400,8 @@ impl StreamMaterializer {
     let dispatcher = attributes
       .get::<DispatcherAttribute>()
       .map_or(DispatcherAttribute::DEFAULT_DISPATCHER, DispatcherAttribute::dispatcher);
-    if let Some(buffer) = attributes.get::<InputBufferAttribute>() {
-      interpreter = interpreter.with_input_buffer_max(buffer.max());
-    }
+    let input_buffer_max = attributes.get::<InputBufferAttribute>().map_or(16, InputBufferAttribute::max);
+    interpreter = interpreter.with_input_buffer_max(input_buffer_max);
     let topology = hosted_topology(&interpreter);
     let shell_id = SHELL_COUNTER.fetch_add(1, Ordering::Relaxed) as u64;
     let encoded_name = ActorRefName::for_actor_ref(attributes.name_lifted().as_deref(), "anonymous");
@@ -335,7 +409,8 @@ impl StreamMaterializer {
     let interpreter = interpreter
       .with_supervisor(supervisor.clone())
       .with_error_log_of(supervisor, supervisor.interpreter_path(&actor_name));
-    let mut shell = GraphInterpreterShell::with_interpreter(shell_id, stream_name.clone(), interpreter);
+    let mut shell = GraphInterpreterShell::with_interpreter(shell_id, stream_name.clone(), interpreter)
+      .with_input_buffer_max(input_buffer_max);
     let rollback_timers = timers.clone();
     if let Some(timers) = timers {
       shell = shell.with_timers(timers);
@@ -345,11 +420,12 @@ impl StreamMaterializer {
     }
     let stop_releases = Arc::new(LockCell::new(SupervisorAborts::new()));
     let on_stop = stop_releases.clone();
-    let actor = ActorGraphInterpreter::new(dispatcher, sync_limit, shell).with_on_stop_cleanup(Box::new(move || {
-      for release in on_stop.with(SupervisorAborts::take_all) {
-        release();
-      }
-    }));
+    let actor = ActorGraphInterpreter::with_materializer_init(dispatcher, sync_limit, shell, self.clone())
+      .with_on_stop_cleanup(Box::new(move || {
+        for release in on_stop.with(SupervisorAborts::take_all) {
+          release();
+        }
+      }));
     let actor_ref = match supervisor.spawn_interpreter(&actor_name, actor) {
       | Ok(spawned) => spawned,
       | Err(err) => {

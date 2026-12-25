@@ -30,6 +30,7 @@ use super::{
 use crate::kernel::{
   attributes::{Attributes, LogLevelsAttribute, NameAttribute},
   error::StreamError,
+  materializer::SubFusingActorMaterializer,
   shape::InletId,
   stage_actor::{StageActor, StageActorReceive, StreamSupervisor},
   supervision::SupervisionDecider,
@@ -38,6 +39,7 @@ use crate::kernel::{
 type PreStartHook = Box<dyn FnOnce(&mut StageContext<'_>) -> Result<(), StreamError> + Send>;
 type PostStopHook = Box<dyn FnOnce() -> Result<(), StreamError> + Send>;
 pub(crate) type BoundaryAbortHook = Box<dyn FnOnce(StreamError) + Send>;
+pub(crate) type BoundaryFlushHook = Box<dyn Fn() + Send + Sync>;
 pub(crate) type InputAbortHook = Box<dyn FnOnce(&mut StageContext<'_>, StreamError) -> Result<(), StreamError> + Send>;
 pub(crate) type EmitIter = Box<dyn Iterator<Item = Box<dyn Any + Send>> + Send>;
 pub(crate) type StagePartsMut<'a> = (
@@ -80,6 +82,7 @@ pub struct StageLogic {
   on_pre_start: Option<PreStartHook>,
   on_post_stop: Option<PostStopHook>,
   on_boundary_abort: Option<BoundaryAbortHook>,
+  on_boundary_flush: Option<BoundaryFlushHook>,
   on_input_abort: Option<InputAbortHook>,
 }
 
@@ -118,6 +121,7 @@ impl StageLogic {
       on_pre_start: None,
       on_post_stop: None,
       on_boundary_abort: None,
+      on_boundary_flush: None,
       on_input_abort: None,
     }
   }
@@ -173,8 +177,13 @@ impl StageLogic {
     self.async_parts.stage_actor()
   }
 
-  pub(crate) fn bind_async(&mut self, binding: AsyncBinding, supervisor: Option<StreamSupervisor>) {
-    self.async_parts.bind(binding, supervisor);
+  pub(crate) fn bind_async(
+    &mut self,
+    binding: AsyncBinding,
+    supervisor: Option<StreamSupervisor>,
+    sub_fusing_materializer: Option<SubFusingActorMaterializer>,
+  ) {
+    self.async_parts.bind(binding, supervisor, sub_fusing_materializer);
   }
 
   /// Sets a diagnostic label for snapshots and logs (`GraphInterpreter.scala:948`).
@@ -319,6 +328,19 @@ impl StageLogic {
   /// internal connections; dropped without running when the stage finalizes normally.
   pub fn set_boundary_abort(&mut self, hook: impl FnOnce(StreamError) + Send + 'static) {
     self.on_boundary_abort = Some(Box::new(hook));
+  }
+
+  /// Registers a sender-side batch flush hook for an output boundary stage
+  /// (`GraphInterpreterShell.flushOutputs`, `ActorGraphInterpreter.scala:878-885`).
+  pub(crate) fn set_boundary_flush(&mut self, hook: impl Fn() + Send + Sync + 'static) {
+    self.on_boundary_flush = Some(Box::new(hook));
+  }
+
+  /// Invokes this stage's output boundary flush hook, if any (`flushBatch`).
+  pub(crate) fn flush_boundary(&self) {
+    if let Some(hook) = &self.on_boundary_flush {
+      hook();
+    }
   }
 
   /// Registers the abrupt-termination handler of an input boundary stage

@@ -95,6 +95,36 @@ impl<T: Send + 'static> CallbackShared<T> {
     }
   }
 
+  /// Dispatches `event` as a cross-island `BoundaryEvent` mailbox message when the target stage
+  /// is running inside an `ActorGraphInterpreter`, queueing before start or dropping after stop.
+  pub(crate) fn enqueue_boundary(self: &Arc<Self>, event: T) {
+    let mut item = Some(event);
+    let mut dispatch = None;
+    let rejected: Option<T> = self.state.with(|state| match state.phase.on_invoke() {
+      | AsyncInvokeDecision::Queue => {
+        if let Some(event) = item.take() {
+          state.before_start.push_back((event, None));
+        }
+        None
+      },
+      | AsyncInvokeDecision::Dispatch => {
+        let target = state.binding.as_ref().and_then(|binding| binding.queue().upgrade().map(|q| (q, binding.stage())));
+        match (target, item.take()) {
+          | (Some((queue, stage)), Some(event)) => {
+            dispatch = Some((queue, stage, self.action(event, None)));
+            None
+          },
+          | (_, rest) => rest,
+        }
+      },
+      | AsyncInvokeDecision::Reject => item.take(),
+    });
+    if let Some((queue, stage, action)) = dispatch {
+      queue.dispatch_boundary(stage, action);
+    }
+    drop(rejected);
+  }
+
   /// Returns whether the stage stopped, so that a new feedback fails at once (`addToWaiting`).
   pub(crate) fn is_stopped(&self) -> bool {
     self.phase() == AsyncCallbackPhase::Stopped
