@@ -43,7 +43,7 @@ use fraktor_actor_kernel::kernel::{
     setup::ActorSystemSetup,
     supervision::ActorError,
     system_guardian::{RegisterTerminationHook, TerminationHookDone},
-    Actor, ActorContext as ClassicActorContext, Props as ClassicProps,
+    Actor, ActorContext as ClassicActorContext, ClassicActorSystemProvider, Props as ClassicProps,
   },
   dispatch::Dispatchers,
   executor::ShardBoundary,
@@ -106,11 +106,13 @@ fn driven(action: &str) -> &str {
 /// A termination hook in the system branch that never answers its notice.
 struct HeldHook {
   system_guardian: ClassicActorRef,
+  registered: Arc<AtomicBool>,
 }
 
 impl Actor for HeldHook {
   fn pre_start(&mut self, context: &mut ClassicActorContext<'_>) -> Result<(), ActorError> {
     context.tell(&self.system_guardian, RegisterTerminationHook);
+    self.registered.store(true, Ordering::SeqCst);
     Ok(())
   }
 
@@ -197,12 +199,34 @@ impl Replay {
   }
 
   fn hold_hook(&mut self) {
+    let registered = Arc::new(AtomicBool::new(false));
     let system = self.system.classic().downgrade();
     let guardian = system.resolve_actor_ref(&system.dead_letters().path().parent().with_child("system"));
     let hook = system
-      .system_actor_of(ClassicProps::new(move || HeldHook { system_guardian: guardian.clone() }), "held-hook")
+      .system_actor_of(
+        ClassicProps::new({
+          let registered = Arc::clone(&registered);
+          move || HeldHook { system_guardian: guardian.clone(), registered: Arc::clone(&registered) }
+        }),
+        "held-hook",
+      )
       .expect("the running system takes the hook");
-    self.system.run_until_idle();
+    let settings = TestKitSettings::new();
+    let deadline = Instant::now() + settings.dilated(Duration::from_secs(5));
+    let wait_slice = settings.dilated(Duration::from_millis(10));
+    // `/system` runs on `internal-dispatcher` (pooled) and starts `held-hook`
+    // asynchronously via `Supervise`, while `held-hook` runs on the manual
+    // default dispatcher. Drive until `pre_start` has enqueued
+    // `RegisterTerminationHook` ahead of any subsequent `close`.
+    while !registered.load(Ordering::SeqCst) {
+      self.system.run_until_idle();
+      if registered.load(Ordering::SeqCst) {
+        break;
+      }
+      assert!(Instant::now() < deadline, "the held termination hook must register before close");
+      let remaining = deadline.saturating_duration_since(Instant::now()).min(wait_slice);
+      self.system.classic_system_mut().await_envelope(remaining);
+    }
     self.hook = Some(hook);
   }
 
