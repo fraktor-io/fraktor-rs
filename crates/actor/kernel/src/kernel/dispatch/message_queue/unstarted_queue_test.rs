@@ -17,8 +17,9 @@
 //! Unit tests for [`UnstartedQueue`]'s re-entrant move and timeout behavior.
 
 use alloc::boxed::Box;
+use alloc::string::String;
 use alloc::vec::Vec;
-use core::{hint, time::Duration};
+use core::{cell::RefCell, hint, time::Duration};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::{mpsc, Mutex};
 use std::thread;
@@ -31,6 +32,7 @@ use crate::kernel::actor::actor_ref::next_actor_ref;
 use crate::kernel::dispatch::message_queue::{
   ClassifiedEnvelope, MessagePriority, MessageQueue, UnboundedQueue, UnstartedOffer,
 };
+use crate::kernel::execution_host::describe_panic_payload;
 use crate::kernel::executor::NoOpBoundary;
 use crate::kernel::message::{Envelope, Message};
 use crate::kernel::sync::{Arc, SpinLockFactory};
@@ -450,8 +452,6 @@ impl MessageQueue for PanickingClassifyReal {
 
 #[test]
 fn classify_panic_surfaces_payload_and_migrates_remaining_envelopes() {
-  use crate::kernel::execution_host::describe_panic_payload;
-
   for blocking in [true, false] {
     let real: Arc<dyn MessageQueue> =
       Arc::new(PanickingClassifyReal { inner: UnboundedQueue::new(&SpinLockFactory), bad_value: 2 });
@@ -490,9 +490,103 @@ fn classify_panic_surfaces_payload_and_migrates_remaining_envelopes() {
   }
 }
 
+/// What a move reported to its caller, in the order of the calls.
+#[derive(Debug, PartialEq, Eq)]
+enum Reported {
+  Refused(u32),
+  ClassifyFailed(String),
+}
+
+/// Moves 1 to 4 to a queue whose `classify` panics for 2, with `put`, and
+/// returns what was reported and the text of the panic that came out. A report
+/// of the refusal of `panics_on_refusal` panics after it was noted.
+fn reports_of_move(
+  blocking: bool,
+  put: impl Fn(&dyn MessageQueue, ClassifiedEnvelope) -> Result<(), Envelope>,
+  panics_on_refusal: Option<u32>,
+) -> (Vec<Reported>, Option<String>) {
+  let real: Arc<dyn MessageQueue> =
+    Arc::new(PanickingClassifyReal { inner: UnboundedQueue::new(&SpinLockFactory), bad_value: 2 });
+  let mut queue = UnstartedQueue::new(Box::new(move || Arc::clone(&real)), &SpinLockFactory);
+  if !blocking {
+    queue = queue.without_blocking_host();
+  }
+  for value in 1..=4 {
+    assert!(queue.enqueue(envelope(value)).is_ok());
+  }
+  let reports = RefCell::new(Vec::new());
+  let moved = catch_unwind(AssertUnwindSafe(|| {
+    queue.build_and_move(
+      || false,
+      || false,
+      put,
+      |refused| {
+        let value = number(&refused);
+        reports.borrow_mut().push(Reported::Refused(value));
+        assert!(panics_on_refusal != Some(value), "refused boom for {value}");
+      },
+      |payload| {
+        let (_, message) = describe_panic_payload(payload.as_ref());
+        reports.borrow_mut().push(Reported::ClassifyFailed(message.unwrap_or_default()));
+      },
+    )
+  }));
+  assert!(queue.is_settled(), "the real queue takes over (blocking={blocking})");
+  let thrown = moved.err().and_then(|payload| describe_panic_payload(payload.as_ref()).1);
+  (reports.into_inner(), thrown)
+}
+
+fn classify_failed_for_2() -> Reported {
+  Reported::ClassifyFailed(String::from("classify boom for 2"))
+}
+
+/// Pekko forwards one kept envelope after the other
+/// (`RepointableActorRef.scala:242-246`), so a dead letter and a swallowed
+/// send failure come out in the order of the envelopes.
+#[test]
+fn move_reports_refusals_and_classify_panics_in_envelope_order() {
+  for blocking in [true, false] {
+    let (reports, thrown) = reports_of_move(blocking, |_, classified| Err(classified.into_envelope()), None);
+    assert_eq!(thrown, None, "blocking={blocking}");
+    assert_eq!(
+      reports,
+      [Reported::Refused(1), classify_failed_for_2(), Reported::Refused(3), Reported::Refused(4)],
+      "blocking={blocking}"
+    );
+  }
+}
+
+#[test]
+fn move_unwind_in_put_still_reports_what_came_before() {
+  for blocking in [true, false] {
+    let put = |_: &dyn MessageQueue, classified: ClassifiedEnvelope| {
+      let envelope = classified.into_envelope();
+      assert!(number(&envelope) != 3, "put boom for 3");
+      Err(envelope)
+    };
+    let (reports, thrown) = reports_of_move(blocking, put, None);
+    assert_eq!(thrown.as_deref(), Some("put boom for 3"), "the panic of put goes on (blocking={blocking})");
+    // What the unwound move left behind comes last, and is refused as well.
+    assert_eq!(reports, [Reported::Refused(1), classify_failed_for_2(), Reported::Refused(4)], "blocking={blocking}");
+  }
+}
+
+#[test]
+fn move_reports_the_rest_after_a_refusal_report_panics() {
+  for blocking in [true, false] {
+    let refuse = |_: &dyn MessageQueue, classified: ClassifiedEnvelope| Err(classified.into_envelope());
+    let (reports, thrown) = reports_of_move(blocking, refuse, Some(1));
+    assert_eq!(thrown.as_deref(), Some("refused boom for 1"), "the first panic goes on (blocking={blocking})");
+    assert_eq!(
+      reports,
+      [Reported::Refused(1), classify_failed_for_2(), Reported::Refused(3), Reported::Refused(4)],
+      "blocking={blocking}"
+    );
+  }
+}
+
 #[test]
 fn unstarted_classify_panic_reports_failed_send_error_on_event_stream() {
-  use alloc::string::String;
   use alloc::vec;
   use core::any::Any;
   use fraktor_actor_port::sync::LockFactory;
