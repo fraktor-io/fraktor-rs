@@ -30,8 +30,8 @@ use std::path::Path;
 use std::{fs, io, process::Command};
 
 pub(crate) use mbt_support_test::{
-  assert_rejected_as_named, assert_rejected_as_named_with_start, assert_rejected_at, replay_mbt, replay_mutant_mbt,
-  run_mbt, Mutant, Traces,
+  assert_rejected_as_named, assert_rejected_as_named_with_start, assert_rejected_at, replay_mbt, run_mbt, Mutant,
+  Traces,
 };
 
 /// Reads the nondeterministic pick `name` of `step`.
@@ -130,7 +130,7 @@ pub(crate) fn assert_rejects_run_mutants<D>(
       expected_traces: None,
     };
     mbt_support_test::assert_rejected_with_expectation(&format!("{name} {run}"), driver(), expectation, |observed| {
-      replay_mutant_mbt(name, spec, &[(from, to)], Traces::Run { main, run }, observed)
+      replay_mbt(spec, Some((name, &[(from, to)])), Traces::Run { main, run }, observed)
     });
   }
 }

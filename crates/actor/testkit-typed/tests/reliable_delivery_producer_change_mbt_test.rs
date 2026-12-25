@@ -313,17 +313,11 @@ fn run_mbt(test_name: &str, spec: &str, seed: &str, steps: usize, driver: Replay
     max_steps: Some(steps),
     seed: seed.to_owned(),
   };
-  {
-    if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
-      ItfRunner::replay_config(
-        env!("CARGO_MANIFEST_DIR"),
-        &(Config { test_name: test_name.to_owned(), gen_config }),
-        driver,
-      )
-    } else {
-      run_test(driver, Config { test_name: test_name.to_owned(), gen_config })
-    }
+  let config = Config { test_name: test_name.to_owned(), gen_config };
+  if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+    return ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &config, driver);
   }
+  run_test(driver, config)
 }
 
 fn assert_rejects_mutants(spec: &str, from: &str, to: &str, seed: &str, steps: usize, driver: Replay) -> Result {

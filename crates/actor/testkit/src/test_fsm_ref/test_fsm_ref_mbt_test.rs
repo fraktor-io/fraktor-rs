@@ -61,7 +61,7 @@ use serde::Deserialize;
 use super::held_scheduler_test::{HeldScheduler, Reservation};
 use super::traced_system_test::{failure_of, TracedSystem};
 use crate::test_fsm_ref::TestFsmRef;
-use crate::tests::{assert_rejected_at, pick, replay_mbt, replay_mutant_mbt, Traces};
+use crate::tests::{assert_rejected_at, pick, replay_mbt, Traces};
 
 const SPEC: &str = "../bundle/specs/interface/test_fsm_ref_contract.qnt";
 const WALKS: Traces<'static> = walks("test_fsm_ref", "step");
@@ -452,7 +452,7 @@ const fn walks<'a>(main: &'a str, step: &'a str) -> Traces<'a> {
 fn assert_plays(walks: Traces<'_>, steps: BTreeSet<&str>) {
   let replay = Replay::default();
   let played = Rc::clone(&replay.played);
-  if let Err(error) = replay_mbt(SPEC, walks, replay) {
+  if let Err(error) = replay_mbt(SPEC, None, walks, replay) {
     panic!("{error:#}");
   }
   let played = played.borrow();
@@ -563,7 +563,7 @@ fn test_fsm_ref_rejects_each_mutant() {
   ];
   for (name, edits, at, differs) in mutants {
     assert_rejected_at(name, Replay::default(), at, differs, |driver| {
-      replay_mutant_mbt(name, SPEC, edits, WALKS, driver)
+      replay_mbt(SPEC, Some((name, edits)), WALKS, driver)
     });
   }
 }
@@ -580,10 +580,9 @@ fn test_fsm_ref_rejects_the_shapes_before_the_fixes() {
     &["setStateStartingTimer", "receiveNamedMark"],
     |model, real| loses_a_timer(model, real) || takes_a_mark(model, real),
     |driver| {
-      replay_mutant_mbt(
-        "transition-timer-deferred",
+      replay_mbt(
         SPEC,
-        &[(starts, "kept,")],
+        Some(("transition-timer-deferred", &[(starts, "kept,")])),
         walks("test_fsm_ref_replay", "replayStep"),
         driver,
       )
@@ -595,7 +594,7 @@ fn test_fsm_ref_rejects_the_shapes_before_the_fixes() {
     Replay::default(),
     &["bugQueueSetState"],
     |model, real| model.state != real.state && model.data == real.data && model.timers == real.timers,
-    |driver| replay_mbt(SPEC, walks("test_fsm_ref_replay", "queuedStep"), driver),
+    |driver| replay_mbt(SPEC, None, walks("test_fsm_ref_replay", "queuedStep"), driver),
   );
   // #448: the machine moves on an event in state 9, where Pekko fails.
   assert_rejected_at(
@@ -603,6 +602,6 @@ fn test_fsm_ref_rejects_the_shapes_before_the_fixes() {
     Replay::default(),
     &["bugUnhandledInMissingState"],
     |model, real| model.state != 9 && (real.state, real.data) == (9, 0),
-    |driver| replay_mbt(SPEC, walks("test_fsm_ref_replay", "unhandledStep"), driver),
+    |driver| replay_mbt(SPEC, None, walks("test_fsm_ref_replay", "unhandledStep"), driver),
   );
 }
