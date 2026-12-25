@@ -192,10 +192,12 @@ impl<R: Send + 'static, T: Send + 'static> ResourceCore<R, T> {
     impl<R: Send + 'static> Drop for CloseOnDrop<R> {
       fn drop(&mut self) {
         if let Some(resource) = self.resource.take() {
-          let close_future = (self.close)(resource);
+          let close = self.close.clone();
+          // `close` is called inside the detached run, which catches its panic: this drop may be part
+          // of the unwinding after a panic of the read.
           drop(DetachedFuture::start(
             async move {
-              drop(close_future.await);
+              drop(close(resource).await);
             },
             Arc::from(Box::new(InlineTaskExecutor::new()) as Box<dyn TaskExecutor>),
           ));
