@@ -58,6 +58,8 @@ const RUNS: &[(&str, usize)] = &[
   ("failingFactoryTest", 5),
   ("shutdownDuringVisitTest", 5),
   ("shutdownStopsTheStreamTest", 6),
+  ("emptyDefaultIslandRunsTest", 5),
+  ("emptyDefaultIslandMissingDispatcherTest", 5),
 ];
 
 const MUTANTS: &[Mutant<'_>] = &[
@@ -109,6 +111,16 @@ const MUTANTS: &[Mutant<'_>] = &[
     edits: &[("path' = routeOf(stageCount),", "path' = routeOf(stageCount - 1),")],
     violates: ("inv_element_passes_every_stage", "emit"),
     diverges: "asyncFlowTest step 4 Emit.path: expected [0,1], got [0,1,2]",
+  },
+  Mutant {
+    name: "SkipEmptyDefaultIslandMutant",
+    run: "emptyDefaultIslandMissingDispatcherTest",
+    edits: &[(
+      "val runs = not(shut) and fault == \"None\" and not(badDefaultDispatcher)",
+      "val runs = not(shut) and fault == \"None\" and (not(badDefaultDispatcher) or defaultIslandEmpty(slots, stageCount))",
+    )],
+    violates: ("inv_missing_default_dispatcher_fails", "materialize"),
+    diverges: "emptyDefaultIslandMissingDispatcherTest step 4 Materialize.actors: expected 2, got 0",
   },
 ];
 
@@ -170,6 +182,7 @@ enum Keep {
 enum Part {
   Stage(Kind, Attributes, Keep),
   Seal,
+  SealDispatcher,
   MapValue,
 }
 
@@ -317,6 +330,7 @@ impl World {
     for part in &self.parts {
       match part {
         | Part::Seal => builder.set_attributes(Attributes::async_boundary()),
+        | Part::SealDispatcher => builder.set_attributes(Attributes::dispatcher(DEFAULT_DISPATCHER_ID)),
         | Part::MapValue => builder.transform_mat(|value| Ok(MatValue::new(value_of(value).mapped()))),
         | Part::Stage(kind, attributes, keep) => {
           let stage = self.stage(number, *kind);
@@ -348,6 +362,14 @@ impl World {
       last = Some(match (part, last.take()) {
         | (Part::Seal, Some((outlet, value))) => {
           let sealed = dsl.build_partial(outlet, value).expect("the stream so far").async_boundary();
+          dsl = GraphDsl::new();
+          dsl.add_partial(&sealed)
+        },
+        | (Part::SealDispatcher, Some((outlet, value))) => {
+          let sealed = dsl
+            .build_partial(outlet, value)
+            .expect("the stream so far")
+            .add_attributes(Attributes::dispatcher(DEFAULT_DISPATCHER_ID));
           dsl = GraphDsl::new();
           dsl.add_partial(&sealed)
         },
@@ -416,10 +438,17 @@ impl World {
       | "AppendFailingFlow" => self.parts.push(flow(Kind::Failing, Attributes::none())),
       | "AppendClosingFlow" => self.parts.push(flow(Kind::Closing, Attributes::none())),
       | "SealAsync" => self.parts.push(Part::Seal),
+      | "SealDispatcher" => self.parts.push(Part::SealDispatcher),
       | "MapValue" => self.parts.push(Part::MapValue),
       | "AttachSinkKeepLeft" => self.parts.push(sink(Keep::Left)),
       | "AttachSinkKeepRight" => self.parts.push(sink(Keep::Right)),
       | "AttachSinkKeepBoth" => self.parts.push(sink(Keep::Both)),
+      | "AttachDispatcherSinkKeepLeft" => {
+        self.parts.push(Part::Stage(Kind::Sink, Attributes::dispatcher(DEFAULT_DISPATCHER_ID), Keep::Left));
+      },
+      | "UseMissingDefaultDispatcher" => {
+        self.materializer = self.materializer.with_attributes(Attributes::dispatcher("missing-default-dispatcher"));
+      },
       | "Materialize" => self.materialize(blueprint),
       | "Emit" => {
         let emit = self.report.lock().unwrap().emit.clone();

@@ -37,7 +37,7 @@ use super::stream_system::StreamSystem;
 
 /// Port of `SourceSpec.scala:56-64`: "Single Source must produce element".
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 #[test]
 fn single_source_must_produce_element() {
   let mat = StreamSystem::start();
@@ -226,6 +226,17 @@ fn source_from_publisher_retains_and_releases_ephemeral_boundary() {
 
   let probe = TestSubscriber::manual_probe();
   Source::from_publisher(boundary).run_with(&Sink::from_subscriber(probe.clone()), &mat).expect("the stream runs");
+  // The empty default island actor terminates immediately on start; wait for it to release its retention slot so
+  // only the ephemeral `from_publisher` boundary remains retained (`PhasedFusingActorMaterializer.scala:586,829-871`).
+  let deadline = Instant::now() + dilated(Duration::from_secs(3));
+  while mat.retained_count() != 1 {
+    assert!(
+      Instant::now() < deadline,
+      "expected only the ephemeral boundary to remain retained, got {}",
+      mat.retained_count()
+    );
+    thread::sleep(dilated(Duration::from_millis(2)));
+  }
   assert_eq!(mat.retained_count(), 1);
 
   let sub = probe.expect_subscription();
