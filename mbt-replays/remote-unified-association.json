@@ -1,0 +1,16 @@
+{
+  "spec": "crates/remote/kernel/specs/interface/remote_unified_association_contract.qnt",
+  "source": "crates/remote/kernel/tests/remote_unified_association_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-remote-kernel",
+  "role": "positive",
+  "mode": "quint-connect",
+  "negative_controls": [
+    "remote-unified-association-mutants"
+  ],
+  "package": "fraktor-remote-kernel",
+  "target": "remote_unified_association_mbt_test",
+  "job": "quint",
+  "step": "quint-connect MBT",
+  "test": "remote_unified_association_replays_positive_runs"
+}
