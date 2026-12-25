@@ -562,7 +562,7 @@ fn association_registry_enforces_default_pekko_only_and_dual_protocol_policies()
   );
   assert!(matches!(
     dual_reg.receive_handshake_req(&self_alias, 3),
-    HandshakeInboundOutcome::Rejected { completion }
+    HandshakeInboundOutcome::Rejected { completion, quarantined_notice: None }
       if completion.registration() == UidRegistrationDecision::RejectedSelfAddress
   ));
 }
@@ -704,7 +704,7 @@ fn alias_correlation_isolates_endpoints_unaccepted_protocols_and_uid_collisions(
   );
   assert!(matches!(
     reg.receive_handshake_rsp(&HandshakeRsp::new(UniqueAddress::new(Address::with_host_port("pekko", "sysA", "127.0.0.1", 2551), 101)), 6),
-    HandshakeInboundOutcome::Rejected { completion }
+    HandshakeInboundOutcome::Rejected { completion, quarantined_notice: None }
       if completion.registration() == UidRegistrationDecision::RejectedSelfAddress
   ));
 
@@ -727,8 +727,9 @@ fn alias_correlation_isolates_endpoints_unaccepted_protocols_and_uid_collisions(
   let pending_b = collision_reg.send(Address::with_host_port("pekko", "sysB", "127.0.0.1", 2552), "colliding", 1);
   assert!(matches!(
     collision_reg.receive_handshake_rsp(&rsp, 2),
-    HandshakeInboundOutcome::Rejected { completion }
+    HandshakeInboundOutcome::Rejected { completion, quarantined_notice }
       if matches!(completion.registration(), UidRegistrationDecision::Collision { .. })
+        && quarantined_notice.as_ref().is_some_and(|q| q.to() == &fraktor_b)
   ));
   assert_eq!(collision_reg.association(pending_b.association_id()).map(|a| a.phase()), Some(HandshakePhase::Waiting));
   assert!(collision_reg.association_by_address(fraktor_b.address()).is_none());

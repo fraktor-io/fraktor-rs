@@ -21,6 +21,8 @@
 mod association_incarnation;
 mod inbound_delivery_decision;
 mod incarnation_transition;
+mod outbound_message_kind;
+mod outbound_send_decision;
 mod remote_uid_state;
 mod uid_quarantine_status;
 mod uid_registration_decision;
@@ -32,6 +34,8 @@ mod tests;
 pub use association_incarnation::AssociationIncarnation;
 pub use inbound_delivery_decision::InboundDeliveryDecision;
 pub use incarnation_transition::IncarnationTransition;
+pub use outbound_message_kind::OutboundMessageKind;
+pub use outbound_send_decision::OutboundSendDecision;
 pub use remote_uid_state::RemoteUidState;
 pub use uid_quarantine_status::UidQuarantineStatus;
 pub use uid_registration_decision::UidRegistrationDecision;

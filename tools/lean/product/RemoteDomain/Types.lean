@@ -75,6 +75,34 @@ inductive association_state.inbound_delivery_decision.InboundDeliveryDecision
 | DropHarmlessQuarantined :
   association_state.inbound_delivery_decision.InboundDeliveryDecision
 
+/-- [fraktor_remote_kernel_domain::association_state::outbound_message_kind::OutboundMessageKind]
+    Source: 'crates/remote/kernel-domain/src/association_state/outbound_message_kind.rs', lines 23:0-38:1
+    Visibility: public -/
+@[discriminant isize]
+inductive association_state.outbound_message_kind.OutboundMessageKind where
+| SystemMessage : association_state.outbound_message_kind.OutboundMessageKind
+| ControlMessage : association_state.outbound_message_kind.OutboundMessageKind
+| ClearSystemMessageDelivery :
+  association_state.outbound_message_kind.OutboundMessageKind
+| DaemonMsgCreate : association_state.outbound_message_kind.OutboundMessageKind
+| ActorSelectionPriority :
+  association_state.outbound_message_kind.OutboundMessageKind
+| ActorSelectionOrdinary :
+  association_state.outbound_message_kind.OutboundMessageKind
+| UserMessage : association_state.outbound_message_kind.OutboundMessageKind
+
+/-- [fraktor_remote_kernel_domain::association_state::outbound_send_decision::OutboundSendDecision]
+    Source: 'crates/remote/kernel-domain/src/association_state/outbound_send_decision.rs', lines 25:0-36:1
+    Visibility: public -/
+@[discriminant isize]
+inductive association_state.outbound_send_decision.OutboundSendDecision where
+| DropQuarantined :
+  association_state.outbound_send_decision.OutboundSendDecision
+| Route :
+  Std.U8 →
+  Std.Usize →
+  association_state.outbound_send_decision.OutboundSendDecision
+
 /-- [fraktor_remote_kernel_domain::association_state::uid_registration_decision::UidRegistrationDecision]
     Source: 'crates/remote/kernel-domain/src/association_state/uid_registration_decision.rs', lines 22:0-35:1
     Visibility: public -/

@@ -14,42 +14,75 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Artery outbound lane router with dedicated large-message stream (`streamId = 3`).
+//! Artery outbound multi-stream router (`Control`, `Ordinary`, `Large`) backed by typed
+//! envelope queues and pure [`OutboundSendDecision`] routing (`Association.scala:172-200,380-520`).
 
 use alloc::{
   boxed::Box,
   collections::{BTreeMap, VecDeque},
   string::String,
-  vec,
   vec::Vec,
 };
 
+use fraktor_remote_kernel_domain::association_state::{OutboundMessageKind, OutboundSendDecision};
+
 use super::{LargeMessageError, StreamLaneDecision};
 
-/// Routes outbound messages across ordinary (`streamId = 2`) and large-message (`streamId = 3`)
-/// lanes with independent frame budgets and non-starving queues.
+/// Routes typed outbound envelopes `M` across control (`streamId = 1`), ordinary (`streamId = 2`),
+/// and large-message (`streamId = 3`) lanes with independent frame budgets and non-starving queues.
 #[derive(Debug, Clone)]
-pub struct LargeMessageRouter {
+pub struct LargeMessageRouter<M> {
+  priority_destinations: Vec<String>,
   large_destinations: Vec<String>,
+  large_channel_enabled: bool,
   outbound_lanes: usize,
   maximum_frame_size: usize,
   maximum_large_frame_size: usize,
   cached_queue_index: BTreeMap<String, usize>,
-  large_queue: VecDeque<(String, usize)>,
-  ordinary_queues: Vec<VecDeque<(String, usize)>>,
+  control_queue: VecDeque<M>,
+  large_queue: VecDeque<M>,
+  ordinary_queues: Vec<VecDeque<M>>,
 }
 
-impl LargeMessageRouter {
+impl<M> LargeMessageRouter<M> {
+  /// Control message stream identifier (`ArteryTransport.ControlStreamId`).
+  pub const CONTROL_STREAM_ID: u8 = OutboundSendDecision::CONTROL_STREAM_ID;
   /// Ordinary message stream identifier (`ArteryTransport.OrdinaryStreamId`).
-  pub const ORDINARY_STREAM_ID: u8 = 2;
+  pub const ORDINARY_STREAM_ID: u8 = OutboundSendDecision::ORDINARY_STREAM_ID;
   /// Large message stream identifier (`ArteryTransport.LargeStreamId`).
-  pub const LARGE_STREAM_ID: u8 = 3;
+  pub const LARGE_STREAM_ID: u8 = OutboundSendDecision::LARGE_STREAM_ID;
+  /// Control send-queue index (`Association.ControlQueueIndex`).
+  pub const CONTROL_QUEUE_INDEX: usize = OutboundSendDecision::CONTROL_QUEUE_INDEX;
   /// Large-message send-queue index (`Association.LargeQueueIndex`).
-  pub const LARGE_QUEUE_INDEX: usize = 1;
+  pub const LARGE_QUEUE_INDEX: usize = OutboundSendDecision::LARGE_QUEUE_INDEX;
   /// Base ordinary send-queue index (`Association.OrdinaryQueueIndex`).
-  pub const ORDINARY_QUEUE_INDEX: usize = 2;
+  pub const ORDINARY_QUEUE_INDEX: usize = OutboundSendDecision::ORDINARY_QUEUE_INDEX;
   /// Minimum permitted frame size in bytes (`32 KiB`, `ArterySettings.scala:236,243`).
   pub const MIN_FRAME_SIZE: usize = 32 * 1024;
+
+  /// Default ordinary frame size (`256 KiB`, `ArterySettings.scala:236`).
+  pub const DEFAULT_MAX_FRAME_SIZE: usize = 256 * 1024;
+  /// Default large-message frame size (`2 MiB`, `ArterySettings.scala:243`).
+  pub const DEFAULT_MAX_LARGE_FRAME_SIZE: usize = 2 * 1024 * 1024;
+
+  /// Creates a router with Pekko defaults (1 ordinary lane, 256 KiB ordinary / 2 MiB large limits).
+  #[must_use]
+  pub fn with_defaults() -> Self {
+    let mut ordinary_queues = Vec::with_capacity(1);
+    ordinary_queues.push(VecDeque::new());
+    Self {
+      priority_destinations: Vec::new(),
+      large_destinations: Vec::new(),
+      large_channel_enabled: true,
+      outbound_lanes: 1,
+      maximum_frame_size: Self::DEFAULT_MAX_FRAME_SIZE,
+      maximum_large_frame_size: Self::DEFAULT_MAX_LARGE_FRAME_SIZE,
+      cached_queue_index: BTreeMap::new(),
+      control_queue: VecDeque::new(),
+      large_queue: VecDeque::new(),
+      ordinary_queues,
+    }
+  }
 
   /// Creates a router with validated frame budgets and lane count.
   ///
@@ -72,15 +105,39 @@ impl LargeMessageRouter {
         return Err(Box::new(LargeMessageError::FrameSizeTooSmall { setting, size, min_size: Self::MIN_FRAME_SIZE }));
       }
     }
+    let mut ordinary_queues = Vec::with_capacity(outbound_lanes);
+    for _ in 0..outbound_lanes {
+      ordinary_queues.push(VecDeque::new());
+    }
     Ok(Self {
+      priority_destinations: Vec::new(),
       large_destinations,
+      large_channel_enabled: true,
       outbound_lanes,
       maximum_frame_size,
       maximum_large_frame_size,
       cached_queue_index: BTreeMap::new(),
+      control_queue: VecDeque::new(),
       large_queue: VecDeque::new(),
-      ordinary_queues: vec![VecDeque::new(); outbound_lanes],
+      ordinary_queues,
     })
+  }
+
+  /// Configures priority message destination patterns routed onto the control stream
+  /// (`Association.scala:486-488`).
+  #[must_use]
+  pub fn with_priority_destinations(mut self, priority_destinations: Vec<String>) -> Self {
+    self.priority_destinations = priority_destinations;
+    self.cached_queue_index.clear();
+    self
+  }
+
+  /// Enables or disables the dedicated large-message stream (`ArteryTransport.largeMessageChannelEnabled`).
+  #[must_use]
+  pub fn with_large_channel_enabled(mut self, enabled: bool) -> Self {
+    self.large_channel_enabled = enabled;
+    self.cached_queue_index.clear();
+    self
   }
 
   /// Returns the cached send-queue index for `path`, if previously resolved.
@@ -89,28 +146,32 @@ impl LargeMessageRouter {
     self.cached_queue_index.get(path).copied()
   }
 
-  /// Resolves and caches the target stream, queue index, and frame budget for `path`.
+  /// Resolves and caches the target stream, queue index, and frame budget for a user destination.
   pub fn select_route(&mut self, path: &str, path_uid: u64) -> StreamLaneDecision {
     let queue_index = if let Some(&cached) = self.cached_queue_index.get(path) {
       cached
     } else {
-      let computed = if matches_any(&self.large_destinations, path) {
-        Self::LARGE_QUEUE_INDEX
-      } else {
-        let lane = usize::try_from(path_uid % (self.outbound_lanes as u64)).unwrap_or(0);
-        Self::ORDINARY_QUEUE_INDEX + lane
+      let is_priority = matches_any(&self.priority_destinations, path);
+      let is_large = matches_any(&self.large_destinations, path);
+      let computed = match OutboundSendDecision::evaluate(
+        OutboundMessageKind::UserMessage,
+        false,
+        is_priority,
+        self.large_channel_enabled,
+        is_large,
+        self.outbound_lanes,
+        path_uid,
+      ) {
+        | OutboundSendDecision::Route { queue_index, .. } => queue_index,
+        | OutboundSendDecision::DropQuarantined => Self::ORDINARY_QUEUE_INDEX,
       };
       self.cached_queue_index.insert(String::from(path), computed);
       computed
     };
-    if queue_index == Self::LARGE_QUEUE_INDEX {
-      StreamLaneDecision::new(Self::LARGE_STREAM_ID, queue_index, self.maximum_large_frame_size)
-    } else {
-      StreamLaneDecision::new(Self::ORDINARY_STREAM_ID, queue_index, self.maximum_frame_size)
-    }
+    self.decision_for_queue_index(queue_index)
   }
 
-  /// Validates the payload against its routed stream's frame budget and enqueues it.
+  /// Validates the envelope payload against its routed stream's frame budget and enqueues `message`.
   ///
   /// # Errors
   ///
@@ -120,8 +181,38 @@ impl LargeMessageRouter {
     path: &str,
     path_uid: u64,
     payload_len: usize,
+    message: M,
   ) -> Result<StreamLaneDecision, Box<LargeMessageError>> {
     let decision = self.select_route(path, path_uid);
+    self.enqueue_for_decision(decision, payload_len, message)
+  }
+
+  /// Validates `payload_len` against the control-stream frame budget and enqueues `message` on
+  /// the control lane (`streamId = 1`, `queueIndex = 0`).
+  ///
+  /// # Errors
+  ///
+  /// Returns [`LargeMessageError::FrameExceedsBudget`] when `payload_len` exceeds `maximum_frame_size`.
+  pub fn enqueue_control(
+    &mut self,
+    payload_len: usize,
+    message: M,
+  ) -> Result<StreamLaneDecision, Box<LargeMessageError>> {
+    let decision = self.decision_for_queue_index(Self::CONTROL_QUEUE_INDEX);
+    self.enqueue_for_decision(decision, payload_len, message)
+  }
+
+  /// Enqueues `message` directly onto `decision.queue_index()` after checking `payload_len`.
+  ///
+  /// # Errors
+  ///
+  /// Returns [`LargeMessageError::FrameExceedsBudget`] when `payload_len` exceeds the stream budget.
+  pub fn enqueue_for_decision(
+    &mut self,
+    decision: StreamLaneDecision,
+    payload_len: usize,
+    message: M,
+  ) -> Result<StreamLaneDecision, Box<LargeMessageError>> {
     if payload_len > decision.max_frame_size() {
       return Err(Box::new(LargeMessageError::FrameExceedsBudget {
         stream_id: decision.stream_id(),
@@ -129,23 +220,45 @@ impl LargeMessageRouter {
         max_frame_size: decision.max_frame_size(),
       }));
     }
-    let item = (String::from(path), payload_len);
-    if decision.queue_index() == Self::LARGE_QUEUE_INDEX {
-      self.large_queue.push_back(item);
-    } else {
-      self.ordinary_queues[decision.queue_index() - Self::ORDINARY_QUEUE_INDEX].push_back(item);
+    match decision.queue_index() {
+      | Self::CONTROL_QUEUE_INDEX => self.control_queue.push_back(message),
+      | Self::LARGE_QUEUE_INDEX => self.large_queue.push_back(message),
+      | idx => self.ordinary_queues[idx - Self::ORDINARY_QUEUE_INDEX].push_back(message),
     }
     Ok(decision)
   }
 
+  /// Builds a [`StreamLaneDecision`] for a previously computed `queue_index`.
+  #[must_use]
+  pub const fn decision_for_queue_index(&self, queue_index: usize) -> StreamLaneDecision {
+    if queue_index == Self::CONTROL_QUEUE_INDEX {
+      StreamLaneDecision::new(Self::CONTROL_STREAM_ID, queue_index, self.maximum_frame_size)
+    } else if queue_index == Self::LARGE_QUEUE_INDEX {
+      StreamLaneDecision::new(Self::LARGE_STREAM_ID, queue_index, self.maximum_large_frame_size)
+    } else {
+      StreamLaneDecision::new(Self::ORDINARY_STREAM_ID, queue_index, self.maximum_frame_size)
+    }
+  }
+
+  /// Polls the next queued control-stream message (`streamId = 1`).
+  pub fn poll_control(&mut self) -> Option<M> {
+    self.control_queue.pop_front()
+  }
+
   /// Polls the next queued ordinary message on `lane` (`streamId = 2`).
-  pub fn poll_ordinary(&mut self, lane: usize) -> Option<(String, usize)> {
+  pub fn poll_ordinary(&mut self, lane: usize) -> Option<M> {
     self.ordinary_queues.get_mut(lane).and_then(VecDeque::pop_front)
   }
 
   /// Polls the next queued large message (`streamId = 3`).
-  pub fn poll_large(&mut self) -> Option<(String, usize)> {
+  pub fn poll_large(&mut self) -> Option<M> {
     self.large_queue.pop_front()
+  }
+
+  /// Number of pending messages in the control queue.
+  #[must_use]
+  pub fn pending_control(&self) -> usize {
+    self.control_queue.len()
   }
 
   /// Total number of pending messages across all ordinary lanes.
@@ -158,6 +271,17 @@ impl LargeMessageRouter {
   #[must_use]
   pub fn pending_large(&self) -> usize {
     self.large_queue.len()
+  }
+
+  /// Drains all pending messages across control, large, and ordinary queues.
+  pub fn drain_all(&mut self) -> Vec<M> {
+    let mut out = Vec::with_capacity(self.pending_control() + self.pending_large() + self.pending_ordinary());
+    out.extend(self.control_queue.drain(..));
+    out.extend(self.large_queue.drain(..));
+    for queue in &mut self.ordinary_queues {
+      out.extend(queue.drain(..));
+    }
+    out
   }
 }
 

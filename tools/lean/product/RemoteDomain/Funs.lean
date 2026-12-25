@@ -141,6 +141,289 @@ def
         ok
           association_state.inbound_delivery_decision.InboundDeliveryDecision.DropQuarantined
 
+/-- [fraktor_remote_kernel_domain::association_state::outbound_message_kind::{fraktor_remote_kernel_domain::association_state::outbound_message_kind::OutboundMessageKind}::pierces_quarantine]:
+    Source: 'crates/remote/kernel-domain/src/association_state/outbound_message_kind.rs', lines 44:2-52:3
+    Visibility: public -/
+def
+  association_state.outbound_message_kind.OutboundMessageKind.pierces_quarantine
+  (self : association_state.outbound_message_kind.OutboundMessageKind) :
+  Result Bool
+  := do
+  match self with
+  | association_state.outbound_message_kind.OutboundMessageKind.SystemMessage
+    =>
+    ok false
+  | association_state.outbound_message_kind.OutboundMessageKind.ControlMessage
+    =>
+    ok true
+  |
+    association_state.outbound_message_kind.OutboundMessageKind.ClearSystemMessageDelivery
+    =>
+    ok true
+  | association_state.outbound_message_kind.OutboundMessageKind.DaemonMsgCreate
+    =>
+    ok false
+  |
+    association_state.outbound_message_kind.OutboundMessageKind.ActorSelectionPriority
+    =>
+    ok true
+  |
+    association_state.outbound_message_kind.OutboundMessageKind.ActorSelectionOrdinary
+    =>
+    ok true
+  | association_state.outbound_message_kind.OutboundMessageKind.UserMessage =>
+    ok false
+
+/-- [fraktor_remote_kernel_domain::association_state::outbound_send_decision::{fraktor_remote_kernel_domain::association_state::outbound_send_decision::OutboundSendDecision}::CONTROL_STREAM_ID]
+    Source: 'crates/remote/kernel-domain/src/association_state/outbound_send_decision.rs', lines 40:2-40:38
+    Visibility: public -/
+@[global_simps, irreducible]
+def
+  association_state.outbound_send_decision.OutboundSendDecision.CONTROL_STREAM_ID
+  : Std.U8 :=
+  1#u8
+
+/-- [fraktor_remote_kernel_domain::association_state::outbound_send_decision::{fraktor_remote_kernel_domain::association_state::outbound_send_decision::OutboundSendDecision}::ORDINARY_STREAM_ID]
+    Source: 'crates/remote/kernel-domain/src/association_state/outbound_send_decision.rs', lines 42:2-42:39
+    Visibility: public -/
+@[global_simps, irreducible]
+def
+  association_state.outbound_send_decision.OutboundSendDecision.ORDINARY_STREAM_ID
+  : Std.U8 :=
+  2#u8
+
+/-- [fraktor_remote_kernel_domain::association_state::outbound_send_decision::{fraktor_remote_kernel_domain::association_state::outbound_send_decision::OutboundSendDecision}::LARGE_STREAM_ID]
+    Source: 'crates/remote/kernel-domain/src/association_state/outbound_send_decision.rs', lines 44:2-44:36
+    Visibility: public -/
+@[global_simps, irreducible]
+def
+  association_state.outbound_send_decision.OutboundSendDecision.LARGE_STREAM_ID
+  : Std.U8 :=
+  3#u8
+
+/-- [fraktor_remote_kernel_domain::association_state::outbound_send_decision::{fraktor_remote_kernel_domain::association_state::outbound_send_decision::OutboundSendDecision}::CONTROL_QUEUE_INDEX]
+    Source: 'crates/remote/kernel-domain/src/association_state/outbound_send_decision.rs', lines 46:2-46:43
+    Visibility: public -/
+@[global_simps, irreducible]
+def
+  association_state.outbound_send_decision.OutboundSendDecision.CONTROL_QUEUE_INDEX
+  : Std.Usize :=
+  0#usize
+
+/-- [fraktor_remote_kernel_domain::association_state::outbound_send_decision::{fraktor_remote_kernel_domain::association_state::outbound_send_decision::OutboundSendDecision}::LARGE_QUEUE_INDEX]
+    Source: 'crates/remote/kernel-domain/src/association_state/outbound_send_decision.rs', lines 48:2-48:41
+    Visibility: public -/
+@[global_simps, irreducible]
+def
+  association_state.outbound_send_decision.OutboundSendDecision.LARGE_QUEUE_INDEX
+  : Std.Usize :=
+  1#usize
+
+/-- [fraktor_remote_kernel_domain::association_state::outbound_send_decision::{fraktor_remote_kernel_domain::association_state::outbound_send_decision::OutboundSendDecision}::ORDINARY_QUEUE_INDEX]
+    Source: 'crates/remote/kernel-domain/src/association_state/outbound_send_decision.rs', lines 50:2-50:44
+    Visibility: public -/
+@[global_simps, irreducible]
+def
+  association_state.outbound_send_decision.OutboundSendDecision.ORDINARY_QUEUE_INDEX
+  : Std.Usize :=
+  2#usize
+
+/-- [fraktor_remote_kernel_domain::association_state::outbound_send_decision::{fraktor_remote_kernel_domain::association_state::outbound_send_decision::OutboundSendDecision}::select_lane]:
+    Source: 'crates/remote/kernel-domain/src/association_state/outbound_send_decision.rs', lines 93:2-99:3
+    Visibility: public -/
+def association_state.outbound_send_decision.OutboundSendDecision.select_lane
+  (outbound_lanes : Std.Usize) (lane_hash : Std.U64) : Result Std.Usize := do
+  if outbound_lanes <= 1#usize
+  then ok 0#usize
+  else
+    let i ← lift (UScalar.cast .U64 outbound_lanes)
+    let i1 ← lane_hash % i
+    ok (UScalar.cast .Usize i1)
+
+/-- [fraktor_remote_kernel_domain::association_state::outbound_send_decision::{fraktor_remote_kernel_domain::association_state::outbound_send_decision::OutboundSendDecision}::evaluate]:
+    Source: 'crates/remote/kernel-domain/src/association_state/outbound_send_decision.rs', lines 54:2-89:3
+    Visibility: public -/
+def association_state.outbound_send_decision.OutboundSendDecision.evaluate
+  (kind : association_state.outbound_message_kind.OutboundMessageKind)
+  (is_quarantined : Bool) (is_priority_destination : Bool)
+  (large_channel_enabled : Bool) (is_large_destination : Bool)
+  (outbound_lanes : Std.Usize) (lane_hash : Std.U64) :
+  Result association_state.outbound_send_decision.OutboundSendDecision
+  := do
+  if is_quarantined
+  then
+    let b ←
+      association_state.outbound_message_kind.OutboundMessageKind.pierces_quarantine
+        kind
+    if b
+    then
+      match kind with
+      |
+        association_state.outbound_message_kind.OutboundMessageKind.SystemMessage
+        =>
+        ok (association_state.outbound_send_decision.OutboundSendDecision.Route
+          association_state.outbound_send_decision.OutboundSendDecision.CONTROL_STREAM_ID
+          association_state.outbound_send_decision.OutboundSendDecision.CONTROL_QUEUE_INDEX)
+      |
+        association_state.outbound_message_kind.OutboundMessageKind.ControlMessage
+        =>
+        ok (association_state.outbound_send_decision.OutboundSendDecision.Route
+          association_state.outbound_send_decision.OutboundSendDecision.CONTROL_STREAM_ID
+          association_state.outbound_send_decision.OutboundSendDecision.CONTROL_QUEUE_INDEX)
+      |
+        association_state.outbound_message_kind.OutboundMessageKind.ClearSystemMessageDelivery
+        =>
+        ok (association_state.outbound_send_decision.OutboundSendDecision.Route
+          association_state.outbound_send_decision.OutboundSendDecision.CONTROL_STREAM_ID
+          association_state.outbound_send_decision.OutboundSendDecision.CONTROL_QUEUE_INDEX)
+      |
+        association_state.outbound_message_kind.OutboundMessageKind.DaemonMsgCreate
+        =>
+        ok (association_state.outbound_send_decision.OutboundSendDecision.Route
+          association_state.outbound_send_decision.OutboundSendDecision.CONTROL_STREAM_ID
+          association_state.outbound_send_decision.OutboundSendDecision.CONTROL_QUEUE_INDEX)
+      |
+        association_state.outbound_message_kind.OutboundMessageKind.ActorSelectionPriority
+        =>
+        ok (association_state.outbound_send_decision.OutboundSendDecision.Route
+          association_state.outbound_send_decision.OutboundSendDecision.CONTROL_STREAM_ID
+          association_state.outbound_send_decision.OutboundSendDecision.CONTROL_QUEUE_INDEX)
+      |
+        association_state.outbound_message_kind.OutboundMessageKind.ActorSelectionOrdinary
+        =>
+        let lane ←
+          association_state.outbound_send_decision.OutboundSendDecision.select_lane
+            outbound_lanes lane_hash
+        let i ←
+          association_state.outbound_send_decision.OutboundSendDecision.ORDINARY_QUEUE_INDEX
+            + lane
+        ok (association_state.outbound_send_decision.OutboundSendDecision.Route
+          association_state.outbound_send_decision.OutboundSendDecision.ORDINARY_STREAM_ID
+          i)
+      | association_state.outbound_message_kind.OutboundMessageKind.UserMessage
+        =>
+        if is_priority_destination
+        then
+          ok
+            (association_state.outbound_send_decision.OutboundSendDecision.Route
+            association_state.outbound_send_decision.OutboundSendDecision.CONTROL_STREAM_ID
+            association_state.outbound_send_decision.OutboundSendDecision.CONTROL_QUEUE_INDEX)
+        else
+          if large_channel_enabled
+          then
+            if is_large_destination
+            then
+              ok
+                (association_state.outbound_send_decision.OutboundSendDecision.Route
+                association_state.outbound_send_decision.OutboundSendDecision.LARGE_STREAM_ID
+                association_state.outbound_send_decision.OutboundSendDecision.LARGE_QUEUE_INDEX)
+            else
+              let lane ←
+                association_state.outbound_send_decision.OutboundSendDecision.select_lane
+                  outbound_lanes lane_hash
+              let i ←
+                association_state.outbound_send_decision.OutboundSendDecision.ORDINARY_QUEUE_INDEX
+                  + lane
+              ok
+                (association_state.outbound_send_decision.OutboundSendDecision.Route
+                association_state.outbound_send_decision.OutboundSendDecision.ORDINARY_STREAM_ID
+                i)
+          else
+            let lane ←
+              association_state.outbound_send_decision.OutboundSendDecision.select_lane
+                outbound_lanes lane_hash
+            let i ←
+              association_state.outbound_send_decision.OutboundSendDecision.ORDINARY_QUEUE_INDEX
+                + lane
+            ok
+              (association_state.outbound_send_decision.OutboundSendDecision.Route
+              association_state.outbound_send_decision.OutboundSendDecision.ORDINARY_STREAM_ID
+              i)
+    else
+      ok
+        association_state.outbound_send_decision.OutboundSendDecision.DropQuarantined
+  else
+    match kind with
+    | association_state.outbound_message_kind.OutboundMessageKind.SystemMessage
+      =>
+      ok (association_state.outbound_send_decision.OutboundSendDecision.Route
+        association_state.outbound_send_decision.OutboundSendDecision.CONTROL_STREAM_ID
+        association_state.outbound_send_decision.OutboundSendDecision.CONTROL_QUEUE_INDEX)
+    |
+      association_state.outbound_message_kind.OutboundMessageKind.ControlMessage
+      =>
+      ok (association_state.outbound_send_decision.OutboundSendDecision.Route
+        association_state.outbound_send_decision.OutboundSendDecision.CONTROL_STREAM_ID
+        association_state.outbound_send_decision.OutboundSendDecision.CONTROL_QUEUE_INDEX)
+    |
+      association_state.outbound_message_kind.OutboundMessageKind.ClearSystemMessageDelivery
+      =>
+      ok (association_state.outbound_send_decision.OutboundSendDecision.Route
+        association_state.outbound_send_decision.OutboundSendDecision.CONTROL_STREAM_ID
+        association_state.outbound_send_decision.OutboundSendDecision.CONTROL_QUEUE_INDEX)
+    |
+      association_state.outbound_message_kind.OutboundMessageKind.DaemonMsgCreate
+      =>
+      ok (association_state.outbound_send_decision.OutboundSendDecision.Route
+        association_state.outbound_send_decision.OutboundSendDecision.CONTROL_STREAM_ID
+        association_state.outbound_send_decision.OutboundSendDecision.CONTROL_QUEUE_INDEX)
+    |
+      association_state.outbound_message_kind.OutboundMessageKind.ActorSelectionPriority
+      =>
+      ok (association_state.outbound_send_decision.OutboundSendDecision.Route
+        association_state.outbound_send_decision.OutboundSendDecision.CONTROL_STREAM_ID
+        association_state.outbound_send_decision.OutboundSendDecision.CONTROL_QUEUE_INDEX)
+    |
+      association_state.outbound_message_kind.OutboundMessageKind.ActorSelectionOrdinary
+      =>
+      let lane ←
+        association_state.outbound_send_decision.OutboundSendDecision.select_lane
+          outbound_lanes lane_hash
+      let i ←
+        association_state.outbound_send_decision.OutboundSendDecision.ORDINARY_QUEUE_INDEX
+          + lane
+      ok (association_state.outbound_send_decision.OutboundSendDecision.Route
+        association_state.outbound_send_decision.OutboundSendDecision.ORDINARY_STREAM_ID
+        i)
+    | association_state.outbound_message_kind.OutboundMessageKind.UserMessage
+      =>
+      if is_priority_destination
+      then
+        ok (association_state.outbound_send_decision.OutboundSendDecision.Route
+          association_state.outbound_send_decision.OutboundSendDecision.CONTROL_STREAM_ID
+          association_state.outbound_send_decision.OutboundSendDecision.CONTROL_QUEUE_INDEX)
+      else
+        if large_channel_enabled
+        then
+          if is_large_destination
+          then
+            ok
+              (association_state.outbound_send_decision.OutboundSendDecision.Route
+              association_state.outbound_send_decision.OutboundSendDecision.LARGE_STREAM_ID
+              association_state.outbound_send_decision.OutboundSendDecision.LARGE_QUEUE_INDEX)
+          else
+            let lane ←
+              association_state.outbound_send_decision.OutboundSendDecision.select_lane
+                outbound_lanes lane_hash
+            let i ←
+              association_state.outbound_send_decision.OutboundSendDecision.ORDINARY_QUEUE_INDEX
+                + lane
+            ok
+              (association_state.outbound_send_decision.OutboundSendDecision.Route
+              association_state.outbound_send_decision.OutboundSendDecision.ORDINARY_STREAM_ID
+              i)
+        else
+          let lane ←
+            association_state.outbound_send_decision.OutboundSendDecision.select_lane
+              outbound_lanes lane_hash
+          let i ←
+            association_state.outbound_send_decision.OutboundSendDecision.ORDINARY_QUEUE_INDEX
+              + lane
+          ok
+            (association_state.outbound_send_decision.OutboundSendDecision.Route
+            association_state.outbound_send_decision.OutboundSendDecision.ORDINARY_STREAM_ID
+            i)
+
 /-- [fraktor_remote_kernel_domain::association_state::uid_registration_decision::{fraktor_remote_kernel_domain::association_state::uid_registration_decision::UidRegistrationDecision}::evaluate]:
     Source: 'crates/remote/kernel-domain/src/association_state/uid_registration_decision.rs', lines 45:2-54:3
     Visibility: public -/
