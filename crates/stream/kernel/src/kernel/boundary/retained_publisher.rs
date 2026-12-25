@@ -25,7 +25,7 @@ use portable_atomic::{AtomicBool, Ordering};
 use super::{NoopSubscription, Publisher, Subscriber, Subscription};
 use crate::kernel::{
   error::{AbruptTerminationError, StreamError},
-  materializer::RetainedRegistry,
+  materializer::{RetainedRegistry, RetentionHandle},
   sync::{Arc, LockCell, Weak},
 };
 
@@ -70,8 +70,7 @@ impl<T: Send + 'static> RetainedSubState<T> {
 struct ReleasingSubscription<T> {
   shared: Arc<LockCell<RetainedSubState<T>>>,
   inner: Arc<dyn Subscription>,
-  registry: Weak<RetainedRegistry>,
-  token: u64,
+  retention: Arc<RetentionHandle>,
 }
 
 impl<T: Send + 'static> Subscription for ReleasingSubscription<T> {
@@ -93,16 +92,13 @@ impl<T: Send + 'static> Subscription for ReleasingSubscription<T> {
     } else {
       self.inner.cancel();
     }
-    if let Some(reg) = self.registry.upgrade() {
-      reg.release(self.token);
-    }
+    self.retention.release();
   }
 }
 
 struct ReleasingSubscriber<T> {
   shared: Arc<LockCell<RetainedSubState<T>>>,
-  registry: Weak<RetainedRegistry>,
-  token: u64,
+  retention: Arc<RetentionHandle>,
 }
 
 impl<T: Send + 'static> Subscriber<T> for ReleasingSubscriber<T> {
@@ -125,8 +121,7 @@ impl<T: Send + 'static> Subscriber<T> for ReleasingSubscriber<T> {
       let wrapped: Box<dyn Subscription> = Box::new(ReleasingSubscription {
         shared: self.shared.clone(),
         inner: subscription,
-        registry: self.registry.clone(),
-        token: self.token,
+        retention: self.retention.clone(),
       });
       inner_sub.on_subscribe(Arc::from(wrapped));
     }
@@ -167,9 +162,7 @@ impl<T: Send + 'static> Subscriber<T> for ReleasingSubscriber<T> {
     if let Some(inner_sub) = down {
       inner_sub.on_error(error);
     }
-    if let Some(reg) = self.registry.upgrade() {
-      reg.release(self.token);
-    }
+    self.retention.release();
   }
 
   fn on_complete(&self) {
@@ -185,13 +178,11 @@ impl<T: Send + 'static> Subscriber<T> for ReleasingSubscriber<T> {
     if let Some(inner_sub) = down {
       inner_sub.on_complete();
     }
-    if let Some(reg) = self.registry.upgrade() {
-      reg.release(self.token);
-    }
+    self.retention.release();
   }
 }
 
-/// Adapts an external [`Publisher`] so each subscription owns its own retention token and
+/// Adapts an external [`Publisher`] so each subscription owns its own retention and
 /// shutdown abort hook in [`StreamMaterializer`](crate::kernel::materializer::StreamMaterializer).
 pub(crate) struct RetainedPublisher<T> {
   inner: Arc<dyn Publisher<T>>,
@@ -238,10 +229,9 @@ impl<T: Send + 'static> Publisher<T> for RetainedPublisher<T> {
     let on_shutdown: Box<dyn FnOnce() + Send> = Box::new(move || {
       RetainedSubState::abort_shared(&shared_for_shutdown);
     });
-    match reg.try_retain_with_hooks(Arc::from(holder), Some(on_shutdown), None, None) {
-      | Ok(token) => {
-        let wrapped: Box<dyn Subscriber<T>> =
-          Box::new(ReleasingSubscriber { shared, registry: self.registry.clone(), token });
+    match RetainedRegistry::try_retain_with_hooks(&reg, Arc::from(holder), Some(on_shutdown), None) {
+      | Ok(retention) => {
+        let wrapped: Box<dyn Subscriber<T>> = Box::new(ReleasingSubscriber { shared, retention });
         self.inner.subscribe(Arc::from(wrapped));
       },
       | Err(_on_shutdown) => {
