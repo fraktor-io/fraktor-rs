@@ -21,7 +21,9 @@
 //! another thread sends to the actor, and finds its lock free or not.
 
 mod support {
+  mod no_catcher_boundary;
   mod replay_trail;
+  pub(super) use no_catcher_boundary::NoCatcherBoundary;
   pub(super) use replay_trail::{walks, Compared, Differences, Fields, Trail};
 }
 
@@ -34,7 +36,6 @@ use std::sync::{mpsc, Arc};
 use std::thread;
 use std::time::Duration;
 
-use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_adaptor_std::condvar::CondvarSignalFactory;
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
 use fraktor_actor_kernel::kernel::actor::actor_system::configuration::FatalErrorSettings;
@@ -43,14 +44,13 @@ use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 use fraktor_actor_kernel::kernel::actor::{Actor, ActorContext, Props};
 use fraktor_actor_kernel::kernel::dispatch::{DispatcherConfig, DispatcherKind, DispatcherPrerequisites, Dispatchers};
-use fraktor_actor_kernel::kernel::executor::ShardBoundary;
-use fraktor_actor_kernel::kernel::message::{Envelope, Message};
+use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_testkit::test_kit_extension::TestTimeFactor;
 use quint_connect::runner::run_test;
 use quint_connect::{Driver, Result as QuintResult, State, Step};
 use serde::Deserialize;
 
-use support::{walks, Compared, Differences, Fields, Trail};
+use support::{walks, Compared, Differences, Fields, NoCatcherBoundary, Trail};
 
 const MODEL: (&str, &str, &str) =
   ("specs/interface/calling_thread_sender_panic_contract.qnt", "calling_thread_sender_panic", "0x2658");
@@ -119,36 +119,6 @@ impl Actor for Forwarder {
   }
 }
 
-/// A boundary without a failure catcher, so that a panic leaves the run as a
-/// fatal error leaves Pekko's.
-struct NoCatcherBoundary(ChannelBoundary);
-
-impl ShardBoundary for NoCatcherBoundary {
-  fn post(&self, envelope: Envelope) {
-    self.0.post(envelope);
-  }
-
-  fn poll(&self) -> Option<Envelope> {
-    self.0.poll()
-  }
-
-  fn poll_within(&self, max: Duration) -> Option<Envelope> {
-    self.0.poll_within(max)
-  }
-
-  fn has_pending(&self) -> bool {
-    self.0.has_pending()
-  }
-
-  fn is_closed(&self) -> bool {
-    self.0.is_closed()
-  }
-
-  fn close(&self) {
-    self.0.close();
-  }
-}
-
 struct Bench {
   system: ActorSystem,
   target: ActorRef,
@@ -165,7 +135,7 @@ impl Bench {
       .with_setup(FatalErrorSettings::new(false))
       .with_setup(DispatcherPrerequisites::new(Arc::new(CondvarSignalFactory)))
       .with_setup(Dispatchers::new(vec![calling_thread]));
-    let boundary = Arc::new(NoCatcherBoundary(ChannelBoundary::new()));
+    let boundary = Arc::new(NoCatcherBoundary::new());
     let mut system = ActorSystem::with_setup("CallingThreadPanicMbt", boundary, setup);
     let handled = Arc::new(AtomicUsize::new(0));
     let count = Arc::clone(&handled);

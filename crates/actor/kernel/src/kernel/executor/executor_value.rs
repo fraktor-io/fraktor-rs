@@ -5963,10 +5963,11 @@ impl SharedTables {
       }
       if s.lifecycle.end().is_none() {
         // A failure already queued for `/user` is a system message that
-        // precedes `Terminate` in Pekko (`Mailbox.scala:303-317`,
+        // precedes `Terminate` in Pekko (`Mailbox.scala:305-319`,
         // `FaultHandling.scala:180-212`), so `/user` decides it before
-        // `UserBranch` marks `/user` down (#2611).
-        if !start_now && self.manual.has_pending_user_failures() {
+        // `UserBranch` marks `/user` down, also when a fatal error ends the
+        // system (#2611, #2639).
+        if self.manual.has_pending_user_failures() {
           return None;
         }
         s.lifecycle.clear_reservation();
@@ -6873,27 +6874,43 @@ impl SharedTables {
     });
     let Some(interrupted) = interrupted else { return };
     self.fatal.store(false, Ordering::Release);
-    let close_now = if interrupted {
-      true
-    } else if let Err(payload) = catch_unwind(|| {
-      self.begin_termination();
-      self.advance_end(true, false);
-      // This drive waits for nobody, as a run in the count can wait for this
-      // thread: the next run of a calling-thread actor that the thread has in
-      // hand, or a run that needs the mailbox the thread still holds. Pekko's
-      // `terminate()` waits for no run (`ActorSystem.scala:1120-1135`).
-      self.run_end_until_idle();
-    }) {
-      execution_host::ignore_unwind(|| drop(payload));
-      !self.is_terminated()
-    } else {
-      false
-    };
+    let close_now = interrupted || self.drive_fatal_end();
     if close_now {
       self.fatal.store(false, Ordering::Release);
       execution_host::ignore_unwind(|| self.finish_termination());
     }
     self.inner.with(|s| s.lifecycle.reset_fatal_delivery());
+  }
+
+  /// Drives the end after a fatal error, and returns whether the system still
+  /// has to be closed by force, because a step of the end has unwound.
+  ///
+  /// `/user` decides the failures that wait before it stops. A decider that
+  /// raises another fatal error loses its own turn only: Pekko puts the mailbox
+  /// of `/user` back, and its next run goes on with what waits there
+  /// (`Mailbox.scala:262-272,305-319`). Each such round has taken a failure, so
+  /// the rounds come to an end.
+  fn drive_fatal_end(&self) -> bool {
+    loop {
+      let driven = catch_unwind(|| {
+        self.begin_termination();
+        self.advance_end(true, false);
+        // This drive waits for nobody, as a run in the count can wait for this
+        // thread: the next run of a calling-thread actor that the thread has in
+        // hand, or a run that needs the mailbox the thread still holds. Pekko's
+        // `terminate()` waits for no run (`ActorSystem.scala:1120-1135`).
+        self.run_end_until_idle();
+      });
+      let Err(payload) = driven else { return false };
+      execution_host::ignore_unwind(|| drop(payload));
+      if self.is_terminated() {
+        return false;
+      }
+      if self.inner.with(|s| s.lifecycle.end().is_some()) {
+        return true;
+      }
+      self.fatal.store(false, Ordering::Release);
+    }
   }
 
   /// Returns whether the system enables process exit on fatal errors.
@@ -7175,8 +7192,13 @@ impl SharedTables {
     });
   }
 
+  /// The mark of a fatal error whose handler is still to come stops no decision:
+  /// a `Failed` that waits comes before the `Terminate` of the handler
+  /// (`Mailbox.scala:305-319`, #2639).
   fn user_guardian_cannot_decide(&self) -> bool {
-    self.is_terminated() || self.fatal.load(Ordering::Acquire) || self.guardian_is_down(self.user_guardian())
+    self.is_terminated()
+      || (self.fatal.load(Ordering::Acquire) && !self.inner.with(|s| s.lifecycle.has_active_fatal_delivery()))
+      || self.guardian_is_down(self.user_guardian())
   }
 
   fn can_decide_user_failure(&self, child: &ActorRef, table_parent: Option<&ActorRef>) -> bool {
@@ -8871,10 +8893,11 @@ impl<'a> FatalOnUnwind<'a> {
 impl Drop for FatalOnUnwind<'_> {
   fn drop(&mut self) {
     if self.armed {
-      self.shared.mark_fatal();
+      // First, so that nobody takes the mark for one without a handler.
       if self.delivery {
         self.shared.mark_fatal_delivery();
       }
+      self.shared.mark_fatal();
     }
   }
 }

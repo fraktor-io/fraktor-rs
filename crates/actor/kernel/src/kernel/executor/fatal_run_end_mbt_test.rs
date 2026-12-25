@@ -380,7 +380,9 @@ impl Driver for RunEndDriver {
       | "releaseTurn" | "markFatal" | "leaveFrame" | "mutantMarksBeforeTurn" | "mutantLeavesBeforeMark" => {
         bench.advance();
       },
-      | "handleError" => assert!(bench.finish(), "the call that ran the actor returns the panic"),
+      | "handleError" | "mutantHandlerSkipsFailure" => {
+        assert!(bench.finish(), "the call that ran the actor returns the panic")
+      },
       | "otherDecidesSecondChild" => {
         bench.elsewhere(|shared| shared.drive_until(|| shared.second_decided.load(Ordering::SeqCst)));
       },
@@ -439,7 +441,12 @@ fn fatal_run_end_rejects_each_mutant() {
   };
   let closes: Differs =
     |model, system| model.system_closed && *system == RunEndState { system_closed: false, ..model.clone() };
+  let skips: Differs = |model, system| {
+    !model.second_child_decided && *system == RunEndState { second_child_decided: true, ..model.clone() }
+  };
   let mutants = [
+    (Path::CallerDrive, "HandlerSkipsFailure", skips),
+    (Path::PoolTicket, "HandlerSkipsFailure", skips),
     (Path::CallerDrive, "MarksBeforeTurn", marks_first),
     (Path::PoolTicket, "MarksBeforeTurn", marks_first),
     (Path::SenderThread, "LeavesBeforeMark", leaves_first),

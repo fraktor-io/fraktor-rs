@@ -8,6 +8,8 @@
 // between any two steps (#2612). Pekko v2.0.0:
 // - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:262-272
 //   (the `finally` of `run` gives the mailbox of `/user` back first)
+// - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:305-319
+//   (`/user` takes a `Failed` that waits before the `Terminate`)
 // - actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala:875-898,1120-1135,1335-1363
 //   (the handler ends the system after that. Every actor runs `postStop`, and
 //   the termination callbacks run once, whoever else calls)
@@ -151,7 +153,7 @@ module fatal_run_end_impl {
     fatalMarked' = false,
     frames' = frames,
     handled' = true,
-    secondChildDecided' = secondChildDecided,
+    secondChildDecided' = (path != SenderThread),
     otherCalled' = otherCalled,
     endRequested' = endRequested,
     postStops' = 1,
@@ -164,8 +166,8 @@ module fatal_run_end_impl {
   action otherDecidesSecondChild: bool = all {
     path != SenderThread,
     not(turnHeld),
-    not(fatalMarked),
     not(systemClosed),
+    not(endRequested) or frames > 0,
     not(secondChildDecided),
     path' = path,
     turnHeld' = turnHeld,
@@ -223,8 +225,8 @@ module fatal_run_end_impl {
   }
 
   // Another thread ends the system before the error reaches its handler.
-  // `terminate()` waits for no handler. `/user` decides nothing once the system
-  // is marked (#2639).
+  // `terminate()` waits for no handler. The failure that waits comes before the
+  // `Terminate` of `/user`.
   action otherEndsSystem: bool = all {
     fatalMarked,
     frames == 0,
@@ -234,7 +236,7 @@ module fatal_run_end_impl {
     fatalMarked' = false,
     frames' = frames,
     handled' = handled,
-    secondChildDecided' = secondChildDecided,
+    secondChildDecided' = (path != SenderThread),
     otherCalled' = otherCalled,
     endRequested' = true,
     postStops' = 1,
@@ -326,9 +328,30 @@ module fatal_run_end_impl {
     seen' = seen,
   }
 
+  action mutantHandlerSkipsFailure: bool = all {
+    frames == 0,
+    not(handled),
+    not(systemClosed),
+    path != SenderThread,
+    not(secondChildDecided),
+    path' = path,
+    turnHeld' = turnHeld,
+    fatalMarked' = false,
+    frames' = frames,
+    handled' = true,
+    secondChildDecided' = secondChildDecided,
+    otherCalled' = otherCalled,
+    endRequested' = endRequested,
+    postStops' = 1,
+    callbacksRan' = 1,
+    systemClosed' = true,
+    seen' = contract::ends(seen),
+  }
+
   // The steps of the negative controls.
   action stepMutantMarksBeforeTurn = any { step, mutantMarksBeforeTurn }
   action stepMutantLeavesBeforeMark = any { step, mutantLeavesBeforeMark }
+  action stepMutantHandlerSkipsFailure = any { step, mutantHandlerSkipsFailure }
   action stepMutantOtherCallCloses = any { step, mutantOtherCallCloses }
 
   invariant contractKept = contract::contractHolds(seen)
@@ -336,8 +359,12 @@ module fatal_run_end_impl {
   val markedBeforeFrameLeft = systemClosed or fatalMarked or frames == (if (path == SenderThread) 2 else 1)
   val everyEndRunsHooksOnce = systemClosed iff (postStops == 1 and callbacksRan == 1)
 
+  // `Failed` comes before `Terminate` in the system messages of `/user`.
+  val waitingFailureIsDecided = systemClosed and path != SenderThread implies secondChildDecided
+
   val invariant = all {
     contractKept,
+    waitingFailureIsDecided,
     turnReleasedBeforeMark,
     markedBeforeFrameLeft,
     everyEndRunsHooksOnce,
@@ -356,6 +383,16 @@ module fatal_run_end_impl {
       .then(otherEndsSystem).expect(systemClosed and not(handled) and invariant)
       .then(handleError).expect(postStops == 1 and callbacksRan == 1 and invariant)
 
+  run failureIsDecidedAfterTheMarkTest =
+    startOnPoolTicket
+      .then(releaseTurn).then(markFatal)
+      .then(otherDecidesSecondChild).expect(secondChildDecided and fatalMarked and invariant)
+      .then(leaveFrame).then(handleError).expect(systemClosed and invariant)
+
+  run mutantHandlerSkipsFailureTest =
+    startOnCallerDrive
+      .then(releaseTurn).then(markFatal).then(leaveFrame)
+      .then(mutantHandlerSkipsFailure).expect(not(invariant))
   run mutantMarksBeforeTurnTest = startOnCallerDrive.then(mutantMarksBeforeTurn).expect(not(invariant))
   run mutantMarksBeforeTurnOnPoolTest = startOnPoolTicket.then(mutantMarksBeforeTurn).expect(not(invariant))
   run mutantLeavesBeforeMarkTest = startOnSenderThread.then(mutantLeavesBeforeMark).expect(not(invariant))
