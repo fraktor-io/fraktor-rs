@@ -2,16 +2,20 @@
 // spec-kind: interface
 //
 // Contract for lazy HOCON `${path}` and `${?path}` substitution resolution with
-// cycle detection, merge stacks, and expansion budgets (#1013 CFG-10, #1014 CFG-11).
+// cycle detection, merge stacks, self-referential windows, and expansion budgets
+// (#1013 CFG-10, #1014 CFG-11, #1015 CFG-12).
 //
 // Behavioral reference: Lightbend `config` v1.4.9 (Apache-2.0, #974 exception):
 // - `HOCON.md#substitutions`: required `${path}` fails when absent; optional
 //   `${?path}` removes its field when absent; cycles without optional links fail.
 // - `HOCON.md#duplicate-keys-and-object-merging`: merge stacks resolve in
 //   definition order with the winning (last-defined) layer evaluated first.
+// - `HOCON.md#self-referential-substitutions`: a self-reference reads the prior
+//   definition strictly below its own in the merge stack instead of looping.
 // - `ConfigSubstitutionTest.scala`: `resolveMissingThrows`, `chainSubstitutions`,
 //   `throwOnCycles`, `throwOnOptionalReferenceToNonOptionalCycle`,
-//   `optionalLinkCyclesActLikeUndefined`.
+//   `optionalLinkCyclesActLikeUndefined`, `substSelfReference`,
+//   `substSelfReferenceIndirect`.
 // - `ConfigTest.scala`: `mergeOverrideObjectAndSubstitution`, `mergeHidesCycles`.
 // - `docs/design/config-hocon-architecture.md` §5.3 and §5.6: bounded expansion
 //   budget and total resolved-or-error outcome (`noPartialSuccess`).
@@ -32,20 +36,35 @@ module config_resolution {
   var resolvedKeys: str -> str
   var stepsUsed: int
 
+  pure def keyRank(k: str): int =
+    if (k == "a") 0 else if (k == "b") 1 else 2
+
   // Follow required edges up to 3 hops from `start` to detect if `start` lies on
-  // a required-only cycle.
+  // a required-only cycle without any prior fallback definition breaking the loop.
   pure def reqNext(k: str, ks: str -> str, ts: str -> str): str =
     if (k.in(KEYS) and ks.get(k) == "req") ts.get(k) else ""
 
-  pure def inReqCycle(start: str, ks: str -> str, ts: str -> str): bool = {
+  pure def inReqCycleNoSelfRef(start: str, ks: str -> str, ts: str -> str): bool = {
     val n1 = reqNext(start, ks, ts)
     val n2 = reqNext(n1, ks, ts)
     val n3 = reqNext(n2, ks, ts)
     n1 == start or n2 == start or n3 == start
   }
 
-  pure def hasRequiredCycle(ks: str -> str, ts: str -> str): bool =
-    inReqCycle("a", ks, ts) or inReqCycle("b", ks, ts) or inReqCycle("c", ks, ts)
+  pure def hasRequiredCycleNoSelfRef(ks: str -> str, ts: str -> str): bool =
+    inReqCycleNoSelfRef("a", ks, ts) or inReqCycleNoSelfRef("b", ks, ts) or inReqCycleNoSelfRef("c", ks, ts)
+
+  pure def inReqCycle(start: str, ks: str -> str, ts: str -> str, fbs: str -> str): bool = {
+    val n1 = reqNext(start, ks, ts)
+    val n2 = reqNext(n1, ks, ts)
+    val n3 = reqNext(n2, ks, ts)
+    (n1 == start and fbs.get(start) != "lit")
+      or (n2 == start and fbs.get(start) != "lit" and fbs.get(n1) != "lit")
+      or (n3 == start and fbs.get(start) != "lit" and fbs.get(n1) != "lit" and fbs.get(n2) != "lit")
+  }
+
+  pure def hasRequiredCycle(ks: str -> str, ts: str -> str, fbs: str -> str): bool =
+    inReqCycle("a", ks, ts, fbs) or inReqCycle("b", ks, ts, fbs) or inReqCycle("c", ks, ts, fbs)
 
   pure def reqNextRev(k: str, ks: str -> str, ts: str -> str, fbs: str -> str): str =
     if (k.in(KEYS) and fbs.get(k) != "lit" and ks.get(k) == "req") ts.get(k) else ""
@@ -81,7 +100,9 @@ module config_resolution {
       val k1 = ts.get(k)
       val opt0 = ks.get(k) == "opt"
       if (k1 == k) {
-        if (opt0) fallbackRes(k, fbs) else "cycle"
+        if (r != "selfReferenceReadsCurrentValue" and fbs.get(k) == "lit") "fb"
+        else if (opt0) fallbackRes(k, fbs)
+        else "cycle"
       } else if (not(k1.in(KEYS))) {
         omitOrUnres(opt0, k, fbs)
       } else if (r == "reverseMergeOrder" and fbs.get(k1) == "lit") {
@@ -94,12 +115,16 @@ module config_resolution {
         val k2 = ts.get(k1)
         val opt1 = ks.get(k1) == "opt"
         if (k2 == k) {
-          if (opt1 and fbs.get(k1) == "lit") "top"
+          if (r != "selfReferenceReadsCurrentValue" and (fbs.get(k) == "lit" or fbs.get(k1) == "lit")) {
+            if (fbs.get(k) == "lit" and (fbs.get(k1) != "lit" or keyRank(k) < keyRank(k1))) "fb" else "top"
+          } else if (opt1 and fbs.get(k1) == "lit") "top"
           else if (opt0) fallbackRes(k, fbs)
           else if (opt1) "unresolved"
           else "cycle"
         } else if (k2 == k1) {
-          if (opt1) (if (fbs.get(k1) == "lit") "top" else omitOrUnres(opt0, k, fbs)) else "cycle"
+          if (r != "selfReferenceReadsCurrentValue" and fbs.get(k1) == "lit") "top"
+          else if (opt1) (if (fbs.get(k1) == "lit") "top" else omitOrUnres(opt0, k, fbs))
+          else "cycle"
         } else if (not(k2.in(KEYS))) {
           if (opt1) (if (fbs.get(k1) == "lit") "top" else omitOrUnres(opt0, k, fbs)) else "unresolved"
         } else if (r == "reverseMergeOrder" and fbs.get(k2) == "lit") {
@@ -114,18 +139,25 @@ module config_resolution {
           val k3 = ts.get(k2)
           val opt2 = ks.get(k2) == "opt"
           if (k3 == k) {
-            if (opt2 and fbs.get(k2) == "lit") "top"
+            if (r != "selfReferenceReadsCurrentValue" and (fbs.get(k) == "lit" or fbs.get(k1) == "lit" or fbs.get(k2) == "lit")) {
+              if (fbs.get(k) == "lit"
+                and (fbs.get(k1) != "lit" or keyRank(k) < keyRank(k1))
+                and (fbs.get(k2) != "lit" or keyRank(k) < keyRank(k2))) "fb" else "top"
+            } else if (opt2 and fbs.get(k2) == "lit") "top"
             else if (opt1 and fbs.get(k1) == "lit") "top"
             else if (opt0) fallbackRes(k, fbs)
             else if (opt1 or opt2) "unresolved"
             else "cycle"
           } else if (k3 == k1) {
-            if (opt2 and fbs.get(k2) == "lit") "top"
+            if (r != "selfReferenceReadsCurrentValue" and (fbs.get(k1) == "lit" or fbs.get(k2) == "lit")) "top"
+            else if (opt2 and fbs.get(k2) == "lit") "top"
             else if (opt1 and fbs.get(k1) == "lit") "top"
             else if (opt1 or opt2) omitOrUnres(opt0, k, fbs)
             else "cycle"
           } else if (k3 == k2) {
-            if (opt2) (if (fbs.get(k2) == "lit") "top" else if (opt1 and fbs.get(k1) == "lit") "top" else if (opt1) omitOrUnres(opt0, k, fbs) else "unresolved") else "cycle"
+            if (r != "selfReferenceReadsCurrentValue" and fbs.get(k2) == "lit") "top"
+            else if (opt2) (if (fbs.get(k2) == "lit") "top" else if (opt1 and fbs.get(k1) == "lit") "top" else if (opt1) omitOrUnres(opt0, k, fbs) else "unresolved")
+            else "cycle"
           } else if (not(k3.in(KEYS))) {
             if (opt2) (if (fbs.get(k2) == "lit") "top" else if (opt1 and fbs.get(k1) == "lit") "top" else if (opt1) omitOrUnres(opt0, k, fbs) else "unresolved") else "unresolved"
           } else if (ks.get(k3) == "lit" or fbs.get(k3) == "lit") {
@@ -181,6 +213,8 @@ module config_resolution {
   action initOptionalMissingFails = initWith("optionalMissingFails")
   // Mutant 3: evaluates fallback layer before top layer in merge stacks.
   action initReverseMergeOrder = initWith("reverseMergeOrder")
+  // Mutant 4: treats self-references as reading the current layer instead of strictly below.
+  action initSelfReferenceReadsCurrentValue = initWith("selfReferenceReadsCurrentValue")
 
   action setLit(k: str): bool = all {
     phase == "edit",
@@ -240,6 +274,20 @@ module config_resolution {
     stepsUsed' = stepsUsed,
   }
 
+  action setSelfRef(k: str): bool = all {
+    phase == "edit",
+    k.in(KEYS),
+    fbKind' = fbKind.set(k, "lit"),
+    kind' = kind.set(k, "req"),
+    target' = target.set(k, k),
+    rule' = rule,
+    budgetLimit' = budgetLimit,
+    phase' = phase,
+    errKind' = errKind,
+    resolvedKeys' = resolvedKeys,
+    stepsUsed' = stepsUsed,
+  }
+
   action setBudget(limit: int): bool = all {
     phase == "edit",
     limit.in(Set(1, 2, 4)),
@@ -261,12 +309,16 @@ module config_resolution {
     val cost = totalCost(kind, target)
     val hasCyc =
       if (rule == "reverseMergeOrder") hasRequiredCycleRev(kind, target, fbKind)
-      else hasRequiredCycle(kind, target)
+      else if (rule == "selfReferenceReadsCurrentValue") hasRequiredCycleNoSelfRef(kind, target)
+      else hasRequiredCycle(kind, target, fbKind)
     val hasUnres = ra == "unresolved" or rb == "unresolved" or rc == "unresolved"
     val hasOptMissing =
-      (kind.get("a") == "opt" and (ra == "absent" or ra == "fb"))
-        or (kind.get("b") == "opt" and (rb == "absent" or rb == "fb"))
-        or (kind.get("c") == "opt" and (rc == "absent" or rc == "fb"))
+      (kind.get("a") == "opt" and target.get("a") != "a" and (ra == "absent" or ra == "fb"))
+        or (kind.get("b") == "opt" and target.get("b") != "b" and (rb == "absent" or rb == "fb"))
+        or (kind.get("c") == "opt" and target.get("c") != "c" and (rc == "absent" or rc == "fb"))
+        or (kind.get("a") == "opt" and target.get("a") == "a" and ra == "absent")
+        or (kind.get("b") == "opt" and target.get("b") == "b" and rb == "absent")
+        or (kind.get("c") == "opt" and target.get("c") == "c" and rc == "absent")
     val overBudget = cost > budgetLimit
     val nextErr =
       if (hasCyc) {
@@ -318,6 +370,8 @@ module config_resolution {
     setOpt(k, t),
     nondet k = oneOf(KEYS)
     setFallbackLit(k),
+    nondet k = oneOf(KEYS)
+    setSelfRef(k),
     nondet limit = oneOf(Set(1, 2, 4))
     setBudget(limit),
     runResolve,
@@ -331,8 +385,8 @@ module config_resolution {
       and (phase == "error" implies (errKind != "none" and KEYS.forall(k => resolvedKeys.get(k) == "absent")))
 
   val cycleIffGraphCycle: bool =
-    (phase == "resolved" implies not(hasRequiredCycle(kind, target)))
-      and ((phase == "error" and errKind != "budget") implies ((errKind == "cycle") == hasRequiredCycle(kind, target)))
+    (phase == "resolved" implies not(hasRequiredCycle(kind, target, fbKind)))
+      and ((phase == "error" and errKind != "budget") implies ((errKind == "cycle") == hasRequiredCycle(kind, target, fbKind)))
 
   val optionalMissingRemoves: bool =
     (phase == "resolved" implies KEYS.forall(k =>
@@ -352,11 +406,18 @@ module config_resolution {
           implies resolvedKeys.get(k) == "fb")
     )
 
+  val selfRefReadsBelow: bool =
+    (phase == "resolved" implies KEYS.forall(k =>
+      ((kind.get(k) == "req" or kind.get(k) == "opt") and target.get(k) == k and fbKind.get(k) == "lit")
+        implies resolvedKeys.get(k) == "fb"
+    ))
+      and ((phase == "error" and errKind == "cycle") implies hasRequiredCycle(kind, target, fbKind))
+
   val budgetBound: bool =
     stepsUsed >= 0 and stepsUsed <= budgetLimit
 
   val invariant: bool =
-    noPartialSuccess and cycleIffGraphCycle and optionalMissingRemoves and mergeStackOrder and budgetBound
+    noPartialSuccess and cycleIffGraphCycle and optionalMissingRemoves and mergeStackOrder and selfRefReadsBelow and budgetBound
 
   run resolvedChainTest =
     init
@@ -395,6 +456,13 @@ module config_resolution {
       .then(setOpt("b", "a"))
       .then(runResolve)
       .expect(phase == "resolved" and resolvedKeys.get("a") == "absent" and resolvedKeys.get("b") == "absent")
+
+  run selfReferenceSeesPriorValueTest =
+    init
+      .then(setFallbackLit("a"))
+      .then(setReq("a", "a"))
+      .then(runResolve)
+      .expect(phase == "resolved" and resolvedKeys.get("a") == "fb")
 
   run budgetExceededTest =
     init

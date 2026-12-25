@@ -4883,6 +4883,12 @@ pub fn fraktor_config_domain::resolve::ExpansionBudget::steps(self) -> u64	confi
 pub fn fraktor_config_domain::resolve::ResolveVerdict::decide(optional: bool, tree_present: bool, use_env_fallback: bool, env_present: bool) -> Self	config-resolve-domain
 pub fn fraktor_config_domain::resolve::ResolveVerdict::is_error(self) -> bool	config-resolve-domain
 pub fn fraktor_config_domain::resolve::ResolveVerdict::yields_value(self) -> bool	config-resolve-domain
+pub fn fraktor_config_domain::resolve::StackWindow::below(stack_len: usize, current_index: usize) -> Self	config-resolve-domain
+pub fn fraktor_config_domain::resolve::StackWindow::contains(self, index: usize) -> bool	config-resolve-domain
+pub fn fraktor_config_domain::resolve::StackWindow::end(self) -> usize	config-resolve-domain
+pub fn fraktor_config_domain::resolve::StackWindow::is_empty(self) -> bool	config-resolve-domain
+pub fn fraktor_config_domain::resolve::StackWindow::len(self) -> usize	config-resolve-domain
+pub fn fraktor_config_domain::resolve::StackWindow::start(self) -> usize	config-resolve-domain
 pub fn fraktor_config_domain::resolve::VisitStack::as_slice(&self) -> &[u32]	config-resolve-domain
 pub fn fraktor_config_domain::resolve::VisitStack::capacity(&self) -> usize	config-resolve-domain
 pub fn fraktor_config_domain::resolve::VisitStack::contains(&self, node: u32) -> bool	config-resolve-domain
@@ -10487,6 +10493,7 @@ pub struct fraktor_actor_typed_domain::routing::RoundRobinCursor	typed-pool-rout
 pub struct fraktor_config_domain::concat::IndexKey	config-concat-domain
 pub struct fraktor_config_domain::literal::UnquotedRule	config-literal-domain
 pub struct fraktor_config_domain::resolve::ExpansionBudget	config-resolve-domain
+pub struct fraktor_config_domain::resolve::StackWindow	config-resolve-domain
 pub struct fraktor_config_domain::resolve::VisitStack	config-resolve-domain
 pub struct fraktor_config_domain::text::NestingBudget	config-path-domain
 pub struct fraktor_config_domain::text::PathExpr	config-path-domain

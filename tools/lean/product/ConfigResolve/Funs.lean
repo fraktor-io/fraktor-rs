@@ -123,6 +123,60 @@ def resolve.resolve_verdict.ResolveVerdict.yields_value
   | resolve.resolve_verdict.ResolveVerdict.OmitOptional => ok false
   | resolve.resolve_verdict.ResolveVerdict.ErrorUnresolved => ok false
 
+/-- [fraktor_config_domain::resolve::stack_window::{fraktor_config_domain::resolve::stack_window::StackWindow}::below]:
+    Source: 'crates/config/domain/src/resolve/stack_window.rs', lines 20:2-31:3
+    Visibility: public -/
+def resolve.stack_window.StackWindow.below
+  (stack_len : Std.Usize) (current_index : Std.Usize) :
+  Result resolve.stack_window.StackWindow
+  := do
+  if current_index < stack_len
+  then
+    let next ← current_index + 1#usize
+    if next < stack_len
+    then ok { start := next, «end» := stack_len }
+    else ok { start := stack_len, «end» := stack_len }
+  else ok { start := stack_len, «end» := stack_len }
+
+/-- [fraktor_config_domain::resolve::stack_window::{fraktor_config_domain::resolve::stack_window::StackWindow}::start]:
+    Source: 'crates/config/domain/src/resolve/stack_window.rs', lines 34:2-36:3
+    Visibility: public -/
+def resolve.stack_window.StackWindow.impl.start
+  (self : resolve.stack_window.StackWindow) : Result Std.Usize := do
+  ok self.start
+
+/-- [fraktor_config_domain::resolve::stack_window::{fraktor_config_domain::resolve::stack_window::StackWindow}::end]:
+    Source: 'crates/config/domain/src/resolve/stack_window.rs', lines 39:2-41:3
+    Visibility: public -/
+def resolve.stack_window.StackWindow.impl.end
+  (self : resolve.stack_window.StackWindow) : Result Std.Usize := do
+  ok self.end
+
+/-- [fraktor_config_domain::resolve::stack_window::{fraktor_config_domain::resolve::stack_window::StackWindow}::len]:
+    Source: 'crates/config/domain/src/resolve/stack_window.rs', lines 44:2-46:3
+    Visibility: public -/
+def resolve.stack_window.StackWindow.len
+  (self : resolve.stack_window.StackWindow) : Result Std.Usize := do
+  ok (core.num.Usize.saturating_sub self.end self.start)
+
+/-- [fraktor_config_domain::resolve::stack_window::{fraktor_config_domain::resolve::stack_window::StackWindow}::is_empty]:
+    Source: 'crates/config/domain/src/resolve/stack_window.rs', lines 49:2-51:3
+    Visibility: public -/
+def resolve.stack_window.StackWindow.is_empty
+  (self : resolve.stack_window.StackWindow) : Result Bool := do
+  ok (self.start >= self.end)
+
+/-- [fraktor_config_domain::resolve::stack_window::{fraktor_config_domain::resolve::stack_window::StackWindow}::contains]:
+    Source: 'crates/config/domain/src/resolve/stack_window.rs', lines 54:2-56:3
+    Visibility: public -/
+def resolve.stack_window.StackWindow.contains
+  (self : resolve.stack_window.StackWindow) (index : Std.Usize) :
+  Result Bool
+  := do
+  if index >= self.start
+  then ok (index < self.end)
+  else ok false
+
 /-- [fraktor_config_domain::resolve::visit_stack::{fraktor_config_domain::resolve::visit_stack::VisitStack}::MAX_CAPACITY]
     Source: 'crates/config/domain/src/resolve/visit_stack.rs', lines 20:2-20:37
     Visibility: public -/

@@ -2,17 +2,16 @@
 import ConfigResolve.Funs
 
 /-! Formal proofs for `fraktor-config-domain::resolve` (`VisitStack`, `ResolveVerdict`,
-`ExpansionBudget`, #1012).
+`StackWindow`, `ExpansionBudget`, #1012, #1015).
 
-Covers the 8 cycle-detection, lookup-verdict, and expansion-budget theorems of `ConfigResolve` per
-`docs/design/config-forward-specs.md` (`window_excludes_current` and `window_strictly_below` land
-in CFG-12 when `StackWindow` is introduced). -/
+Covers all 10 cycle-detection, lookup-verdict, self-reference stack-window, and expansion-budget
+theorems of `ConfigResolve` per `docs/design/config-forward-specs.md`. -/
 
 open Aeneas Aeneas.Std Result
 
 namespace fraktor_config_domain
 open resolve.expansion_budget resolve.expansion_error resolve.resolve_verdict
-  resolve.visit_error resolve.visit_stack
+  resolve.stack_window resolve.visit_error resolve.visit_stack
 
 /-- Whether `node` occurs in the active prefix `[0, min len MAX_CAPACITY)` of `s`. -/
 def isMember (s : VisitStack) (node : Std.U32) : Prop :=
@@ -354,5 +353,73 @@ theorem expansion_exhaust_sticky (b : ExpansionBudget)
           · simp only [has, ↓reduceIte]
             step as ⟨nb, hnb⟩
             step as ⟨ns, hns⟩
+
+/-- `StackWindow::below` never contains `current_index`, so a self-referential substitution
+    evaluating against the window cannot re-enter its own definition layer. -/
+theorem window_excludes_current (stack_len current_index : Std.Usize) :
+    (do let w ← StackWindow.below stack_len current_index
+        StackWindow.contains w current_index) ⦃ b => b = false ⦄ := by
+  unfold StackWindow.below StackWindow.contains
+  by_cases hlt : current_index < stack_len
+  · simp only [hlt, ↓reduceIte]
+    step as ⟨next, hnext⟩
+    by_cases hnext_lt : next < stack_len
+    · simp only [hnext_lt, ↓reduceIte, bind_ok]
+      have hnge : ¬ (current_index >= next) := by scalar_tac
+      simp [hnge]
+    · simp only [hnext_lt, ↓reduceIte, bind_ok]
+      have hnge : ¬ (current_index >= stack_len) := by scalar_tac
+      simp [hnge]
+  · simp only [hlt, ↓reduceIte, bind_ok]
+    have hge : current_index >= stack_len := by scalar_tac
+    simp [hge]
+
+/-- `StackWindow::below` contains `idx` if and only if `idx` lies strictly below `current_index`
+    and within `stack_len`, and its exclusive end equals `stack_len`. -/
+theorem window_strictly_below (stack_len current_index idx : Std.Usize) :
+    (do let w ← StackWindow.below stack_len current_index
+        let c ← StackWindow.contains w idx
+        ok (w, c)) ⦃ res =>
+      (res.2 = true ↔ current_index.val < idx.val ∧ idx.val < stack_len.val) ∧
+      res.1.«end».val = stack_len.val ⦄ := by
+  unfold StackWindow.below StackWindow.contains
+  by_cases hlt : current_index < stack_len
+  · simp only [hlt, ↓reduceIte]
+    step as ⟨next, hnext⟩
+    by_cases hnext_lt : next < stack_len
+    · simp only [hnext_lt, ↓reduceIte, bind_ok]
+      by_cases hge : idx >= next
+      · simp only [hge, ↓reduceIte, bind_ok, WP.spec_ok, and_true]
+        constructor
+        · intro hlt_end
+          have h1 : idx.val < stack_len.val := by scalar_tac
+          exact ⟨by scalar_tac, h1⟩
+        · rintro ⟨_, h2⟩
+          simp only [decide_eq_true_eq]
+          scalar_tac
+      · simp only [hge, ↓reduceIte, bind_ok, WP.spec_ok, and_true]
+        constructor
+        · intro hf; cases hf
+        · rintro ⟨h1, _⟩; exfalso; scalar_tac
+    · simp only [hnext_lt, ↓reduceIte, bind_ok]
+      by_cases hge : idx >= stack_len
+      · simp only [hge, ↓reduceIte, bind_ok, WP.spec_ok, and_true]
+        constructor
+        · intro hlt_end; exfalso; scalar_tac
+        · rintro ⟨_, h2⟩; exfalso; scalar_tac
+      · simp only [hge, ↓reduceIte, bind_ok, WP.spec_ok, and_true]
+        constructor
+        · intro hf; cases hf
+        · rintro ⟨h1, h2⟩; exfalso; scalar_tac
+  · simp only [hlt, ↓reduceIte, bind_ok]
+    by_cases hge : idx >= stack_len
+    · simp only [hge, ↓reduceIte, bind_ok, WP.spec_ok, and_true]
+      constructor
+      · intro hlt_end; exfalso; scalar_tac
+      · rintro ⟨_, h2⟩; exfalso; scalar_tac
+    · simp only [hge, ↓reduceIte, bind_ok, WP.spec_ok, and_true]
+      constructor
+      · intro hf; cases hf
+      · rintro ⟨h1, h2⟩; exfalso; scalar_tac
 
 end fraktor_config_domain

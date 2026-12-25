@@ -49,6 +49,13 @@ inductive resolve.resolve_verdict.ResolveVerdict where
 | OmitOptional : resolve.resolve_verdict.ResolveVerdict
 | ErrorUnresolved : resolve.resolve_verdict.ResolveVerdict
 
+/-- [fraktor_config_domain::resolve::stack_window::StackWindow]
+    Source: 'crates/config/domain/src/resolve/stack_window.rs', lines 11:0-14:1
+    Visibility: public -/
+structure resolve.stack_window.StackWindow where
+  start : Std.Usize
+  «end» : Std.Usize
+
 /-- [fraktor_config_domain::resolve::visit_error::VisitError]
     Source: 'crates/config/domain/src/resolve/visit_error.rs', lines 7:0-12:1
     Visibility: public -/

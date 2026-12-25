@@ -9,3 +9,5 @@ import ConfigResolve
 #print axioms fraktor_config_domain.expansion_bytes_le_max
 #print axioms fraktor_config_domain.expansion_steps_le_max
 #print axioms fraktor_config_domain.expansion_exhaust_sticky
+#print axioms fraktor_config_domain.window_excludes_current
+#print axioms fraktor_config_domain.window_strictly_below

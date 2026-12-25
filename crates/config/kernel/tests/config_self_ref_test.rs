@@ -1,0 +1,319 @@
+// SPDX-License-Identifier: Apache-2.0
+
+//! Self-referential substitution resolution conformance tests covering all 42 CFG-12 inventory
+//! cases (#1015).
+
+use fraktor_config_kernel::{Config, ConfigError};
+
+fn resolve(hocon: &str) -> Config {
+  Config::parse_str(hocon).expect("parse").resolve().expect("resolve")
+}
+
+fn resolve_err(hocon: &str) -> ConfigError {
+  Config::parse_str(hocon).expect("parse").resolve().expect_err("expected resolve error")
+}
+
+// ConfigSubstitutionTest (3): substSelfReference, substSelfReferenceUndefined,
+// substSelfReferenceOptional.
+#[test]
+fn direct_self_reference_defined_undefined_and_optional() {
+  // substSelfReference
+  let defined = resolve("a = 1\na = ${a}");
+  assert_eq!(defined.get_int("a").unwrap(), 1);
+
+  // Also via programmatic with_fallback
+  let base = Config::parse_str("a = 7").unwrap();
+  let top = Config::parse_str("a = ${a}").unwrap();
+  assert_eq!(top.with_fallback(&base).resolve().unwrap().get_int("a").unwrap(), 7);
+
+  // substSelfReferenceUndefined
+  let undef = resolve_err("a = ${a}");
+  assert!(matches!(undef, ConfigError::Cycle { .. } | ConfigError::UnresolvedSubstitution { .. }), "undef={undef:?}");
+
+  // substSelfReferenceOptional
+  let opt_absent = resolve("a = ${?a}\nkeep = 1");
+  assert!(!opt_absent.has_path("a").unwrap());
+  assert_eq!(opt_absent.get_int("keep").unwrap(), 1);
+
+  let opt_present = resolve("a = 5\na = ${?a}");
+  assert_eq!(opt_present.get_int("a").unwrap(), 5);
+}
+
+// ConfigSubstitutionTest (5): substSelfReferenceAlongPath, substSelfReferenceAlongLongerPath,
+// substSelfReferenceAlongPathMoreComplex, substSelfReferenceAlongAPath,
+// substSelfReferenceAlongAPathInsideObject.
+#[test]
+fn self_reference_along_nested_paths() {
+  // substSelfReferenceAlongPath
+  let along = resolve("a = { b = 1 }\na = ${a} { b = ${a.b} }");
+  assert_eq!(along.get_int("a.b").unwrap(), 1);
+
+  let along_val = resolve("a = { b = 1 }\na = ${a.b}");
+  assert_eq!(along_val.get_int("a").unwrap(), 1);
+
+  // substSelfReferenceAlongLongerPath
+  let longer = resolve("a.b.c = 1\na.b.c = ${a.b.c}");
+  assert_eq!(longer.get_int("a.b.c").unwrap(), 1);
+
+  let longer_nested = resolve("a = { b = { c = 2 } }\na = ${a.b.c}");
+  assert_eq!(longer_nested.get_int("a").unwrap(), 2);
+
+  // substSelfReferenceAlongPathMoreComplex
+  let complex = resolve(
+    r#"
+    a = { b = { c = 1, d = 2 } }
+    a = ${a} { b = { c = ${a.b.c}, e = 3 } }
+    "#,
+  );
+  assert_eq!(complex.get_int("a.b.c").unwrap(), 1);
+  assert_eq!(complex.get_int("a.b.d").unwrap(), 2);
+  assert_eq!(complex.get_int("a.b.e").unwrap(), 3);
+
+  // substSelfReferenceAlongAPath
+  let dotted = resolve("a.b = 1\na = { b = ${a.b} }");
+  assert_eq!(dotted.get_int("a.b").unwrap(), 1);
+
+  // substSelfReferenceAlongAPathInsideObject
+  let inside_obj = resolve("a = {\n  b = 1\n  b = ${a.b}\n}");
+  assert_eq!(inside_obj.get_int("a.b").unwrap(), 1);
+}
+
+// ConfigSubstitutionTest (3): substSelfReferenceIndirect, substSelfReferenceDoubleIndirect,
+// substSelfReferenceIndirectStackCycle.
+#[test]
+fn indirect_self_references_and_indirect_stack_cycle() {
+  // substSelfReferenceIndirect (both key orders to verify no memo leakage)
+  let ind1 = resolve("a = 1\nb = ${a}\na = ${b}");
+  assert_eq!(ind1.get_int("a").unwrap(), 1);
+  assert_eq!(ind1.get_int("b").unwrap(), 1);
+
+  let ind2 = resolve("x = ${y}\ny = 1\ny = ${x}");
+  assert_eq!(ind2.get_int("x").unwrap(), 1);
+  assert_eq!(ind2.get_int("y").unwrap(), 1);
+
+  // substSelfReferenceDoubleIndirect
+  let dbl = resolve("a = 42\nb = ${a}\nc = ${b}\na = ${c}");
+  assert_eq!(dbl.get_int("a").unwrap(), 42);
+  assert_eq!(dbl.get_int("b").unwrap(), 42);
+  assert_eq!(dbl.get_int("c").unwrap(), 42);
+
+  // substSelfReferenceIndirectStackCycle
+  let cyc = resolve_err("a = ${b}\nb = ${a}\na = ${b}");
+  assert!(matches!(cyc, ConfigError::Cycle { .. }), "cyc={cyc:?}");
+}
+
+// ConfigSubstitutionTest (2): substSelfReferenceObject, substSelfReferenceObjectAlongPath.
+#[test]
+fn self_reference_on_objects_and_object_paths() {
+  // substSelfReferenceObject
+  let obj = resolve("a = { x = 1 }\na = ${a} { y = 2 }");
+  assert_eq!(obj.get_int("a.x").unwrap(), 1);
+  assert_eq!(obj.get_int("a.y").unwrap(), 2);
+
+  // Forward reference into a self-referential object
+  let fwd = resolve("aa = ${z.x}\nab = ${z.y}\nz = { x = 1 }\nz = ${z} { y = 2 }");
+  assert_eq!(fwd.get_int("aa").unwrap(), 1);
+  assert_eq!(fwd.get_int("ab").unwrap(), 2);
+
+  // substSelfReferenceObjectAlongPath
+  let obj_path = resolve("a.b = { x = 1 }\na.b = ${a.b} { y = 2 }");
+  assert_eq!(obj_path.get_int("a.b.x").unwrap(), 1);
+  assert_eq!(obj_path.get_int("a.b.y").unwrap(), 2);
+}
+
+// ConfigSubstitutionTest (6): substSelfReferenceInConcat, substSelfReferenceIndirectInConcat,
+// substOptionalSelfReferenceInConcat, substOptionalIndirectSelfReferenceInConcat,
+// substTwoOptionalSelfReferencesInConcat, substTwoOptionalSelfReferencesInConcatWithPriorValue.
+#[test]
+fn self_references_in_concatenations() {
+  // substSelfReferenceInConcat
+  let path_cfg = resolve("path = \"/usr/bin\"\npath = ${path}\":/bin\"");
+  assert_eq!(path_cfg.get_string("path").unwrap(), "/usr/bin:/bin");
+
+  // substSelfReferenceIndirectInConcat (both key orders)
+  let ind_concat = resolve("a = \"foo\"\nb = ${a}\na = ${b}\"bar\"");
+  assert_eq!(ind_concat.get_string("a").unwrap(), "foobar");
+  assert_eq!(ind_concat.get_string("b").unwrap(), "foobar");
+
+  let ind_concat_rev = resolve("x = ${y}\ny = \"foo\"\ny = ${x}\"bar\"");
+  assert_eq!(ind_concat_rev.get_string("x").unwrap(), "foobar");
+  assert_eq!(ind_concat_rev.get_string("y").unwrap(), "foobar");
+
+  // substOptionalSelfReferenceInConcat
+  let opt_concat_no_prior = resolve("a = ${?a}\"bar\"");
+  assert_eq!(opt_concat_no_prior.get_string("a").unwrap(), "bar");
+  let opt_concat_prior = resolve("a = \"foo\"\na = ${?a}\"bar\"");
+  assert_eq!(opt_concat_prior.get_string("a").unwrap(), "foobar");
+
+  // substOptionalIndirectSelfReferenceInConcat
+  let opt_ind_no_prior = resolve("b = ${?a}\na = ${?b}\"bar\"");
+  assert_eq!(opt_ind_no_prior.get_string("a").unwrap(), "bar");
+  assert_eq!(opt_ind_no_prior.get_string("b").unwrap(), "bar");
+  let opt_ind_prior = resolve("a = \"foo\"\nb = ${?a}\na = ${?b}\"bar\"");
+  assert_eq!(opt_ind_prior.get_string("a").unwrap(), "foobar");
+  assert_eq!(opt_ind_prior.get_string("b").unwrap(), "foobar");
+
+  // substTwoOptionalSelfReferencesInConcat
+  let two_opt_absent = resolve("a = ${?a}${?a}\nkeep = 1");
+  assert!(!two_opt_absent.has_path("a").unwrap());
+  assert_eq!(two_opt_absent.get_int("keep").unwrap(), 1);
+  let two_opt_mid = resolve("a = ${?a}\"x\"${?a}");
+  assert_eq!(two_opt_mid.get_string("a").unwrap(), "x");
+
+  // substTwoOptionalSelfReferencesInConcatWithPriorValue
+  let two_opt_prior = resolve("a = \"foo\"\na = ${?a}${?a}");
+  assert_eq!(two_opt_prior.get_string("a").unwrap(), "foofoo");
+  let two_opt_sep = resolve("a = \"foo\"\na = ${?a}\"-\"${?a}");
+  assert_eq!(two_opt_sep.get_string("a").unwrap(), "foo-foo");
+}
+
+// ConfigSubstitutionTest (7): substSelfReferenceMiddleOfStack,
+// substSelfReferenceObjectMiddleOfStack, substOptionalSelfReferenceMiddleOfStack,
+// substSelfReferenceBottomOfStack, substOptionalSelfReferenceBottomOfStack,
+// substSelfReferenceTopOfStack, substOptionalSelfReferenceTopOfStack.
+#[test]
+fn self_reference_at_top_middle_and_bottom_of_merge_stack() {
+  // substSelfReferenceMiddleOfStack
+  let mid_hidden = resolve("a = 1\na = ${a}\na = 2");
+  assert_eq!(mid_hidden.get_int("a").unwrap(), 2);
+
+  let mid_obj_concat = resolve("a = { x = 1 }\na = ${a} { y = 2 }\na = { z = 3 }");
+  assert_eq!(mid_obj_concat.get_int("a.x").unwrap(), 1);
+  assert_eq!(mid_obj_concat.get_int("a.y").unwrap(), 2);
+  assert_eq!(mid_obj_concat.get_int("a.z").unwrap(), 3);
+
+  // substSelfReferenceObjectMiddleOfStack
+  let mid_obj = resolve("a = { x = 1 }\na = ${a}\na = { y = 2 }");
+  assert_eq!(mid_obj.get_int("a.x").unwrap(), 1);
+  assert_eq!(mid_obj.get_int("a.y").unwrap(), 2);
+
+  // substOptionalSelfReferenceMiddleOfStack
+  let mid_opt = resolve("a = { x = 1 }\na = ${?a}\na = { y = 2 }");
+  assert_eq!(mid_opt.get_int("a.x").unwrap(), 1);
+  assert_eq!(mid_opt.get_int("a.y").unwrap(), 2);
+
+  let mid_opt_missing = resolve("a = ${?missing}\na = ${?a}\na = { y = 2 }");
+  assert_eq!(mid_opt_missing.get_int("a.y").unwrap(), 2);
+
+  // substSelfReferenceBottomOfStack
+  let bot_err = resolve_err("a = ${a}\na = { y = 2 }");
+  assert!(
+    matches!(bot_err, ConfigError::Cycle { .. } | ConfigError::UnresolvedSubstitution { .. }),
+    "bot_err={bot_err:?}"
+  );
+
+  // substOptionalSelfReferenceBottomOfStack
+  let bot_opt = resolve("a = ${?a}\na = { y = 2 }");
+  assert_eq!(bot_opt.get_int("a.y").unwrap(), 2);
+
+  // substSelfReferenceTopOfStack
+  let top = resolve("a = { x = 1 }\na = { y = 2 }\na = ${a}");
+  assert_eq!(top.get_int("a.x").unwrap(), 1);
+  assert_eq!(top.get_int("a.y").unwrap(), 2);
+
+  // substOptionalSelfReferenceTopOfStack
+  let top_opt = resolve("a = { x = 1 }\na = { y = 2 }\na = ${?a}");
+  assert_eq!(top_opt.get_int("a.x").unwrap(), 1);
+  assert_eq!(top_opt.get_int("a.y").unwrap(), 2);
+}
+
+// ConfigSubstitutionTest (6): substInChildFieldNotASelfReference1..5,
+// mutuallyReferringNotASelfReference.
+#[test]
+fn child_field_and_mutually_referring_substitutions_are_not_self_references() {
+  // substInChildFieldNotASelfReference1: sibling reference inside merged object
+  let c1 = resolve("a = { b = 1 }\na = { c = ${a.b} }");
+  assert_eq!(c1.get_int("a.b").unwrap(), 1);
+  assert_eq!(c1.get_int("a.c").unwrap(), 1);
+
+  // substInChildFieldNotASelfReference2: earlier child references later overridden sibling
+  let c2 = resolve("a = { b = 1, c = ${a.b} }\na = { b = 2 }");
+  assert_eq!(c2.get_int("a.b").unwrap(), 2);
+  assert_eq!(c2.get_int("a.c").unwrap(), 2);
+
+  // substInChildFieldNotASelfReference3: later child references later overridden sibling
+  let c3 = resolve("a = { b = 1 }\na = { b = 2, c = ${a.b} }");
+  assert_eq!(c3.get_int("a.b").unwrap(), 2);
+  assert_eq!(c3.get_int("a.c").unwrap(), 2);
+
+  // substInChildFieldNotASelfReference4: child inside self-concatenated object sees final sibling
+  let c4 = resolve("a = { b = 1 }\na = ${a} { b = 2, c = ${a.b} }");
+  assert_eq!(c4.get_int("a.b").unwrap(), 2);
+  assert_eq!(c4.get_int("a.c").unwrap(), 2);
+
+  // substInChildFieldNotASelfReference5: child field referring to its own enclosing merged object is a cycle
+  let c5 = resolve_err("a = { x = 1 }\na = { y = ${a} }");
+  assert!(matches!(c5, ConfigError::Cycle { .. }), "c5={c5:?}");
+
+  // mutuallyReferringNotASelfReference: two objects referencing each other's distinct fields
+  let mutual = resolve("a = { x = 1, y = ${b.x} }\nb = { x = 2, y = ${a.x} }");
+  assert_eq!(mutual.get_int("a.y").unwrap(), 2);
+  assert_eq!(mutual.get_int("b.y").unwrap(), 1);
+}
+
+// ConfigSubstitutionTest (5): substSelfReferenceMultipleTimes,
+// substSelfReferenceInConcatMultipleTimes, substSelfReferenceInArray, substSelfReferenceInObject,
+// selfReferentialObjectNotAffectedByOverriding.
+#[test]
+fn repeated_array_object_and_overridden_self_references() {
+  // substSelfReferenceMultipleTimes
+  let multi = resolve("a = 1\na = ${a}\na = ${a}\na = ${a}");
+  assert_eq!(multi.get_int("a").unwrap(), 1);
+
+  // substSelfReferenceInConcatMultipleTimes
+  let multi_concat = resolve("a = \"x\"\na = ${a}\"y\"\na = ${a}\"z\"");
+  assert_eq!(multi_concat.get_string("a").unwrap(), "xyz");
+
+  // substSelfReferenceInArray
+  let in_arr = resolve("a = 1\na = [${a}, 2]");
+  assert_eq!(in_arr.get_int_list("a").unwrap(), vec![1, 2]);
+
+  let in_arr_path = resolve("a = { b = 10 }\na = [${a.b}, 20]");
+  assert_eq!(in_arr_path.get_int_list("a").unwrap(), vec![10, 20]);
+
+  let base_arr = Config::parse_str("a = 1").unwrap();
+  let top_arr = Config::parse_str("a = [${a}, 2]").unwrap();
+  assert_eq!(top_arr.with_fallback(&base_arr).resolve().unwrap().get_int_list("a").unwrap(), vec![1, 2]);
+
+  // substSelfReferenceInObject
+  let in_obj = resolve("a = 1\na = { x = ${a} }");
+  assert_eq!(in_obj.get_int("a.x").unwrap(), 1);
+
+  let base_obj = Config::parse_str("a = 1").unwrap();
+  let top_obj = Config::parse_str("a = { x = ${a} }").unwrap();
+  assert_eq!(top_obj.with_fallback(&base_obj).resolve().unwrap().get_int("a.x").unwrap(), 1);
+
+  // selfReferentialObjectNotAffectedByOverriding
+  let overridden = resolve("a = 1\na = { x = ${a} }\na = { y = 2 }");
+  assert_eq!(overridden.get_int("a.x").unwrap(), 1);
+  assert_eq!(overridden.get_int("a.y").unwrap(), 2);
+}
+
+// ConfigSubstitutionTest (5): substitutionHiddenByObjectFromSubstitutionIsNotEvaluated,
+// substitutionHiddenByLiteralNonObjectIsNotEvaluated,
+// substitutionInsideObjectHiddenByLiteralNonObjectIsNotEvaluated,
+// substitutionInsideObjectHiddenByNonObjectFromSubstitutionIsNotEvaluated,
+// partiallyShadowedObjectWithInnerDelayedMergeResolves.
+#[test]
+fn hidden_and_partially_shadowed_substitutions_are_not_evaluated() {
+  // substitutionHiddenByObjectFromSubstitutionIsNotEvaluated
+  let hidden_by_sub_obj = resolve("b = { x = 1 }\na = { x = ${missing} }\na = ${b}");
+  assert_eq!(hidden_by_sub_obj.get_int("a.x").unwrap(), 1);
+
+  // substitutionHiddenByLiteralNonObjectIsNotEvaluated
+  let hidden_by_lit = resolve("a = ${missing}\na = 42");
+  assert_eq!(hidden_by_lit.get_int("a").unwrap(), 42);
+
+  // substitutionInsideObjectHiddenByLiteralNonObjectIsNotEvaluated
+  let inner_hidden_by_lit = resolve("a = { x = ${missing} }\na = 42");
+  assert_eq!(inner_hidden_by_lit.get_int("a").unwrap(), 42);
+
+  // substitutionInsideObjectHiddenByNonObjectFromSubstitutionIsNotEvaluated
+  let inner_hidden_by_sub = resolve("b = 42\na = { x = ${missing} }\na = ${b}");
+  assert_eq!(inner_hidden_by_sub.get_int("a").unwrap(), 42);
+
+  // partiallyShadowedObjectWithInnerDelayedMergeResolves
+  let partial_shadow = resolve("b = { x = 1 }\na = { x = ${missing}, y = 2 }\na = ${b}");
+  assert_eq!(partial_shadow.get_int("a.x").unwrap(), 1);
+  assert_eq!(partial_shadow.get_int("a.y").unwrap(), 2);
+}

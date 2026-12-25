@@ -211,3 +211,20 @@ fn config_resolution_rejects_reverse_merge_order() {
     "expected merge-order divergence on resolvedKeys or phase, got {mismatch:?}"
   );
 }
+
+#[test]
+#[ignore = "runs quint for model-based testing; executed by the quint CI job"]
+fn config_resolution_rejects_self_reference_reads_current_value() {
+  let mismatch = run_mbt(
+    SPEC,
+    "initSelfReferenceReadsCurrentValue",
+    MUTANT_SAMPLES,
+    "config_resolution_mbt_test::config_resolution_rejects_self_reference_reads_current_value",
+    replay_traces,
+  )
+  .expect_err("selfReferenceReadsCurrentValue mutant must diverge from Config::resolve");
+  assert_eq!(mismatch.action, "runResolve");
+  assert_eq!(mismatch.field, "phase");
+  assert_eq!(mismatch.expected, "error");
+  assert_eq!(mismatch.actual, "resolved");
+}

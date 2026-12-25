@@ -44,3 +44,9 @@ requirements:
     text: When a merge stack or concatenation contains substitutions, the resolver shall evaluate the layers in definition order with the winning layer first and preserve optional-missing behavior.
     status: forward-draft
     sources: [HOCON.md#duplicate-keys-and-object-merging@v1.4.9, HOCON.md#value-concatenation@v1.4.9, ConfigTest.scala::test09DelayedMerge@v1.4.9]
+  - id: EARS-CRES-008
+    parent: SRS-CRES-004
+    pattern: event_driven
+    text: When a substitution refers to its own path inside a merge stack, StackWindow shall exclude the current definition and select only layers strictly below it so the resolver reads the prior value without looping.
+    status: forward-draft
+    sources: [HOCON.md#self-referential-substitutions@v1.4.9, ConfigSubstitutionTest.scala::substSelfReference@v1.4.9]

@@ -8,7 +8,7 @@ upstream:
 quint:
   specs:
     - spec: crates/config/kernel/specs/interface/config_resolution_contract.qnt
-      model_internal: [init, initWith, initSkipCycleCheck, initOptionalMissingFails, initReverseMergeOrder, step, setLit, setReq, setOpt, setFallbackLit, setBudget, runResolve, idle]
+      model_internal: [init, initWith, initSkipCycleCheck, initOptionalMissingFails, initReverseMergeOrder, initSelfReferenceReadsCurrentValue, step, setLit, setReq, setOpt, setFallbackLit, setSelfRef, setBudget, runResolve, idle]
 scenarios:
   SCN-CRES-001:
     quint_runs: [optionalMissingRemovesTest]
@@ -45,6 +45,14 @@ scenarios:
     lean_theorems: [fraktor_config_domain.unresolved_winner_delays]
     fuzz_targets: [config_resolve]
     upstream_sources: [HOCON.md#duplicate-keys-and-object-merging@v1.4.9, HOCON.md#value-concatenation@v1.4.9, ConfigTest.scala::test09DelayedMerge@v1.4.9]
+  SCN-CRES-006:
+    quint_runs: [selfReferenceSeesPriorValueTest]
+    quint_invariants: [selfRefReadsBelow]
+    mbt_replays: [mbt-replays/config-resolution.json]
+    rust_tests: [crates/config/domain/tests/config_resolve_test.rs::stack_window_selects_strictly_below_current_index, crates/config/kernel/tests/config_self_ref_test.rs::direct_self_reference_defined_undefined_and_optional, crates/config/kernel/tests/config_self_ref_test.rs::self_reference_along_nested_paths, crates/config/kernel/tests/config_self_ref_test.rs::indirect_self_references_and_indirect_stack_cycle, crates/config/kernel/tests/config_self_ref_test.rs::self_reference_on_objects_and_object_paths, crates/config/kernel/tests/config_self_ref_test.rs::self_references_in_concatenations, crates/config/kernel/tests/config_self_ref_test.rs::self_reference_at_top_middle_and_bottom_of_merge_stack, crates/config/kernel/tests/config_self_ref_test.rs::child_field_and_mutually_referring_substitutions_are_not_self_references, crates/config/kernel/tests/config_self_ref_test.rs::repeated_array_object_and_overridden_self_references, crates/config/kernel/tests/config_self_ref_test.rs::hidden_and_partially_shadowed_substitutions_are_not_evaluated]
+    lean_theorems: [fraktor_config_domain.window_excludes_current, fraktor_config_domain.window_strictly_below]
+    fuzz_targets: [config_resolve]
+    upstream_sources: [HOCON.md#self-referential-substitutions@v1.4.9, ConfigSubstitutionTest.scala::substSelfReference@v1.4.9]
 negative_control_runs:
   - run: initSkipCycleCheck
     breaks: [cycleIffGraphCycle]
@@ -55,3 +63,6 @@ negative_control_runs:
   - run: initReverseMergeOrder
     breaks: [mergeStackOrder]
     ears: [EARS-CRES-007]
+  - run: initSelfReferenceReadsCurrentValue
+    breaks: [selfRefReadsBelow]
+    ears: [EARS-CRES-008]

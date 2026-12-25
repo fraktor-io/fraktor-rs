@@ -196,12 +196,21 @@ fn merge_objects_iter(winner: &ConfigObject, fallback: &ConfigObject) -> ConfigO
         | MergeDecision::KeepAbsent => {},
         | MergeDecision::KeepWinner => {
           if let Some(val) = w_val {
-            frame.out.insert(key.to_string(), val.clone());
+            let kept = match f_val {
+              | Some(fb) if !val.is_resolved() => delay_merge(val.clone(), fb.clone()),
+              | _ => val.clone(),
+            };
+            frame.out.insert(key.to_string(), kept);
           }
         },
         | MergeDecision::CloseWinner => {
           if let Some(val) = w_val {
-            frame.out.insert(key.to_string(), val.with_ignores_fallbacks());
+            let closed = val.with_ignores_fallbacks();
+            let kept = match f_val {
+              | Some(fb) if !val.is_resolved() => delay_merge(closed, fb.clone()),
+              | _ => closed,
+            };
+            frame.out.insert(key.to_string(), kept);
           }
         },
         | MergeDecision::TakeFallback => {

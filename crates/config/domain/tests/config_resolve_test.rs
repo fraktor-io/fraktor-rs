@@ -2,7 +2,9 @@
 
 //! Unit and property tests for `VisitStack`, `ResolveVerdict`, and `ExpansionBudget` (#1012).
 
-use fraktor_config_domain::resolve::{ExpansionBudget, ExpansionError, ResolveVerdict, VisitError, VisitStack};
+use fraktor_config_domain::resolve::{
+  ExpansionBudget, ExpansionError, ResolveVerdict, StackWindow, VisitError, VisitStack,
+};
 
 #[test]
 fn visit_stack_push_rejects_cycles_and_enforces_capacity() {
@@ -131,4 +133,42 @@ fn expansion_budget_rejects_steps_and_u64_max_overflow() {
   assert_eq!(wide_budget.consume(u64::MAX - 10, 1), Ok(()));
   assert_eq!(wide_budget.consume(11, 1), Err(ExpansionError::BytesExceeded));
   assert!(wide_budget.is_exhausted());
+}
+
+#[test]
+fn stack_window_selects_strictly_below_current_index() {
+  let top = StackWindow::below(4, 0);
+  assert_eq!(top.start(), 1);
+  assert_eq!(top.end(), 4);
+  assert_eq!(top.len(), 3);
+  assert!(!top.is_empty());
+  assert!(!top.contains(0));
+  assert!(top.contains(1));
+  assert!(top.contains(3));
+  assert!(!top.contains(4));
+
+  let mid = StackWindow::below(4, 2);
+  assert_eq!(mid.start(), 3);
+  assert_eq!(mid.end(), 4);
+  assert_eq!(mid.len(), 1);
+  assert!(!mid.contains(2));
+  assert!(mid.contains(3));
+
+  let bottom = StackWindow::below(4, 3);
+  assert!(bottom.is_empty());
+  assert_eq!(bottom.len(), 0);
+  assert!(!bottom.contains(3));
+
+  let oob = StackWindow::below(4, 10);
+  assert!(oob.is_empty());
+  assert_eq!(oob.len(), 0);
+  assert!(!oob.contains(10));
+
+  let empty = StackWindow::below(0, 0);
+  assert!(empty.is_empty());
+  assert!(!empty.contains(0));
+
+  let max_edge = StackWindow::below(usize::MAX, usize::MAX);
+  assert!(max_edge.is_empty());
+  assert!(!max_edge.contains(usize::MAX));
 }
