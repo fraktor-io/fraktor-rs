@@ -29,6 +29,32 @@ use fraktor_actor_kernel::kernel::message::Message;
 
 use crate::{actor_ref::ActorRef, context::SentAsk, internal::adapter::carried::CarriedMessage};
 
+/// Bounded retries for a raw `Message` reply that is momentarily still shared
+/// while `AskHandle` finishes dropping its clone on the replying thread.
+const SHARED_REPLY_RETRIES: usize = 64;
+
+/// Unwraps a raw `Message` reply into `Res` without spinning forever if the
+/// sender retained a clone of the message.
+fn unwrap_raw_reply<Res: Send + 'static>(mut msg: Message) -> Res {
+  for _ in 0..SHARED_REPLY_RETRIES {
+    match msg.try_into_inner::<Res>() {
+      | Ok(value) => return value,
+      | Err(returned) if returned.downcast_ref::<Res>().is_some() => {
+        msg = returned;
+        hint::spin_loop();
+      },
+      | Err(_) => panic!("ask response type mismatch"),
+    }
+  }
+  match msg.try_into_inner::<Res>() {
+    | Ok(value) => value,
+    | Err(returned) if returned.downcast_ref::<Res>().is_some() => {
+      panic!("ask response payload is still shared and cannot be moved out by value")
+    },
+    | Err(_) => panic!("ask response type mismatch"),
+  }
+}
+
 /// Extracts a reply carried in `CarriedMessage<Box<dyn Any + Send>>` (from the
 /// original erased reply ref), `CarriedMessage<Res>` (from a resolved
 /// `ActorRef<Res>`), or a raw `Res` (from `classic_ref().to_typed::<Res>()`).
@@ -98,19 +124,7 @@ impl<T: 'static> AskRequest<T> {
       let typed = res.map(|boxed| match boxed.downcast::<Res>() {
         | Ok(value) => *value,
         | Err(boxed) => match boxed.downcast::<Message>() {
-          | Ok(kernel_msg) => {
-            let mut msg = *kernel_msg;
-            loop {
-              match msg.try_into_inner::<Res>() {
-                | Ok(value) => break value,
-                | Err(returned) if returned.downcast_ref::<Res>().is_some() => {
-                  msg = returned;
-                  hint::spin_loop();
-                },
-                | Err(_) => panic!("ask response type mismatch"),
-              }
-            }
-          },
+          | Ok(kernel_msg) => unwrap_raw_reply::<Res>(*kernel_msg),
           | Err(_) => panic!("ask response type mismatch"),
         },
       });
