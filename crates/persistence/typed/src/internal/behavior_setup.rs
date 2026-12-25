@@ -17,7 +17,7 @@
 //! Resolved runtime handles and settings for one incarnation of an `EventSourcedEffector`
 //! (`BehaviorSetup.scala`).
 
-use alloc::{string::ToString, sync::Arc};
+use alloc::{format, string::ToString, sync::Arc};
 use core::time::Duration;
 
 use fraktor_actor_kernel::kernel::actor::{actor_ref::ActorRef as ClassicActorRef, supervision::ActorError};
@@ -26,7 +26,7 @@ use fraktor_persistence_domain::event_sourcing::RetentionCriteria;
 use fraktor_persistence_kernel::extension::Persistence;
 
 use crate::{
-  internal::{SnapshotAfterPersist, WriterIdentity},
+  internal::{IncarnationReplyForwarder, SnapshotAfterPersist, WriterIdentity},
   EffectorError, EventSourcedEffectorConfig,
 };
 
@@ -36,6 +36,7 @@ pub(crate) struct BehaviorSetup<S, E> {
   pub(crate) config: Arc<EventSourcedEffectorConfig<S, E>>,
   pub(crate) writer: WriterIdentity,
   pub(crate) self_classic: ClassicActorRef,
+  pub(crate) reply_forwarder: ClassicActorRef,
   pub(crate) recovery_permitter: ClassicActorRef,
   pub(crate) journal: ClassicActorRef,
   pub(crate) snapshot_store: ClassicActorRef,
@@ -114,10 +115,23 @@ impl<S, E> BehaviorSetup<S, E> {
     }
 
     let writer = WriterIdentity::new(&config.writer_id, system_uid, ctx.self_ref().uid());
+    let forwarder_name = format!("persistence-reply-{}", writer.instance_id);
+    let reply_forwarder = ctx
+      .to_classic(|classic| {
+        classic
+          .system()
+          .system_actor_of(
+            IncarnationReplyForwarder::props(self_classic.clone(), writer.instance_id),
+            forwarder_name.as_str(),
+          )
+          .map_err(ActorError::from)
+      })
+      .ok_or_else(|| ActorError::message("EventSourcedEffector requires a running actor system"))??;
     Ok(Self {
       config,
       writer,
       self_classic,
+      reply_forwarder,
       recovery_permitter,
       journal,
       snapshot_store,

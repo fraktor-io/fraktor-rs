@@ -143,7 +143,11 @@ impl SnapshotStore {
     let persistent_actor = context.sender();
     let self_ref = context.self_ref();
     let dispatcher = context.dispatcher();
-    let timestamp_millis = u64::try_from(execution_host().wall_clock_millis().unwrap_or(0)).unwrap_or(0);
+    let timestamp_millis = if request.metadata.timestamp_millis != 0 {
+      request.metadata.timestamp_millis
+    } else {
+      u64::try_from(execution_host().wall_clock_millis().unwrap_or(0)).unwrap_or(0)
+    };
     let original_metadata = request.metadata.clone();
     let saved_metadata = SnapshotMetadata { timestamp_millis, ..original_metadata.clone() };
     let (store, serialization, payload) =

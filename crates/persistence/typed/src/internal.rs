@@ -23,6 +23,8 @@ mod effector_cell;
 mod effector_host;
 mod effector_phase_state;
 mod external_interactions;
+mod incarnation_reply;
+mod incarnation_reply_forwarder;
 mod input;
 mod no_op_snapshot_adapter;
 mod recovery_tick_event;
@@ -40,9 +42,11 @@ pub(crate) use effector_host::EffectorHost;
 pub(crate) use effector_phase_state::{EffectorPhaseState, PersistContinuation};
 pub(crate) use external_interactions::{
   ack_replay_batch, apply_and_build_reprs, cancel_replay, delete_events, delete_snapshots, from_snapshot_selection,
-  load_snapshot, recovery_bounds, replay_events, request_recovery_permit, save_snapshot, start_recovery_timer,
-  try_return_recovery_permit,
+  load_snapshot, recovery_bounds, replay_events, request_recovery_permit, return_recovery_permit, save_snapshot,
+  start_recovery_timer, try_return_recovery_permit,
 };
+pub(crate) use incarnation_reply::IncarnationReply;
+pub(crate) use incarnation_reply_forwarder::IncarnationReplyForwarder;
 pub(crate) use input::Input;
 pub(crate) use no_op_snapshot_adapter::NoOpSnapshotAdapter;
 pub(crate) use recovery_tick_event::RecoveryTickEvent;

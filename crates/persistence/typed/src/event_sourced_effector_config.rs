@@ -201,9 +201,10 @@ impl<S, E> EventSourcedEffectorConfig<S, E> {
     self
   }
 
-  /// Sets the source of event timestamps, in milliseconds since the Unix epoch.
+  /// Sets the source of event and snapshot timestamps, in milliseconds since the Unix epoch.
   ///
-  /// Without a configured clock, events are stored with timestamp `0`.
+  /// Without a configured clock, events are stored with timestamp `0` and snapshots use the
+  /// snapshot store wall clock.
   #[must_use]
   pub fn with_clock(mut self, clock: impl Fn() -> u64 + Send + Sync + 'static) -> Self {
     self.clock = Arc::new(clock);
