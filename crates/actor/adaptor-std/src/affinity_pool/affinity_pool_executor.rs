@@ -349,6 +349,7 @@ impl Shared {
     let state = shared.state();
     if state != PoolState::Running {
       bookkeeping.live_workers = bookkeeping.live_workers.saturating_sub(1);
+      shared.attempt_termination(&mut bookkeeping);
       return true;
     }
     match Self::spawn_worker(shared, slot_index, &mut bookkeeping) {
@@ -357,6 +358,7 @@ impl Shared {
         true
       },
       | Err(error) => {
+        drop(bookkeeping);
         drop(panic::catch_unwind(AssertUnwindSafe(|| {
           panic!("failed to replace affinity pool worker {}: {error}", shared.name);
         })));

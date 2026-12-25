@@ -101,7 +101,7 @@ impl DispatcherExecutorFactory for ForkJoinExecutorFactory {
       return Box::new(ThreadPoolExecutor::new(name, config));
     }
     if settings.executor == Some(ExecutorKind::AffinityPool) {
-      let config = AffinityPoolConfig::new(self.threads).with_settings(settings);
+      let config = AffinityPoolConfig::default_scaled().with_settings(settings);
       return Box::new(AffinityPoolExecutor::new(name, config));
     }
     let threads = settings.resolve_parallelism(scaled_pool_size).unwrap_or(self.threads);

@@ -114,20 +114,34 @@ impl AffinityPoolConfig {
   /// Applies overrides from `settings`, preserving this configuration's values
   /// for any key left unset (`AffinityPool.scala:315-366`).
   ///
+  /// When any `parallelism-*` key is set on `settings`, missing bounds default
+  /// to Pekko's `affinity-pool-executor` defaults (`4`, `0.8`, `64`,
+  /// `reference.conf:408-416`). When no `parallelism-*` key is set, this
+  /// configuration's `parallelism` is preserved.
+  ///
   /// # Panics
   ///
-  /// Panics if `idle_cpu_level` is outside `1..=10` or
+  /// Panics if `task_queue_size` is explicitly set to `<= 0`, if
+  /// `idle_cpu_level` is outside `1..=10`, or if
   /// `fair_work_distribution_threshold` exceeds `2048`.
   #[must_use]
   pub fn with_settings(mut self, settings: &ExecutorSettings) -> Self {
     if matches!(settings.executor, Some(ExecutorKind::Default | ExecutorKind::ForkJoin | ExecutorKind::ThreadPool)) {
       return self;
     }
-    if let Some(parallelism) = settings.resolve_parallelism(scaled_pool_size) {
-      self.parallelism = parallelism;
+    let has_parallelism =
+      settings.parallelism_min.is_some() || settings.parallelism_factor.is_some() || settings.parallelism_max.is_some();
+    if has_parallelism {
+      let scaled = scaled_pool_size(
+        settings.parallelism_min.unwrap_or(DEFAULT_PARALLELISM_MIN),
+        settings.parallelism_factor.unwrap_or(DEFAULT_PARALLELISM_FACTOR),
+        settings.parallelism_max.unwrap_or(DEFAULT_PARALLELISM_MAX),
+      );
+      self.parallelism = NonZeroUsize::new(scaled).unwrap_or(NonZeroUsize::MIN);
     }
-    if let Some(queue_size) = settings.resolve_affinity_task_queue_size() {
-      self.task_queue_size = queue_size;
+    if let Some(size) = settings.task_queue_size {
+      assert!(size > 0, "affinity-pool-executor.task-queue-size must be positive, got {size}");
+      self.task_queue_size = usize::try_from(size).ok().and_then(NonZeroUsize::new).unwrap_or(NonZeroUsize::MIN);
     }
     if let Some(level) = settings.idle_cpu_level {
       self = self.with_idle_cpu_level(level);

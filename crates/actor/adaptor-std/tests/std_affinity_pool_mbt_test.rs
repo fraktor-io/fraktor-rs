@@ -142,6 +142,7 @@ struct Replay {
   rejected: i64,
   shutting_down: bool,
   last_exit_abrupt: bool,
+  peer_exited_async_at_shutdown: bool,
   started_rx: Receiver<(usize, i64, String, Sender<Command>)>,
   started_tx: Sender<(usize, i64, String, Sender<Command>)>,
   finished_rx: Receiver<usize>,
@@ -168,6 +169,7 @@ impl Replay {
       rejected: 0,
       shutting_down: false,
       last_exit_abrupt: false,
+      peer_exited_async_at_shutdown: false,
       started_rx,
       started_tx,
       finished_rx,
@@ -202,6 +204,7 @@ impl Replay {
     self.rejected = 0;
     self.shutting_down = false;
     self.last_exit_abrupt = false;
+    self.peer_exited_async_at_shutdown = false;
     self.pool = Some(AffinityPoolExecutor::new("mbt-affinity", config));
   }
 
@@ -302,11 +305,6 @@ impl Replay {
 
   fn panic_slot(&mut self, key: usize) {
     let handle = self.running[key].take().expect("worker must be running");
-    if self.shutting_down && !self.live[1 - key] {
-      // Allow the already-idle peer worker unparked by `shutdown()` to finish
-      // `on_worker_exit` first, matching the model's `settle` on `shutdown`.
-      thread::sleep(dilated(Duration::from_millis(5)));
-    }
     handle.cmd_tx.send(Command::Panic).unwrap();
     // Wait until `handle_worker_panic` has finished and dropped the panic payload.
     let deadline = Instant::now() + dilated(SETTLE_LIMIT);
@@ -336,6 +334,7 @@ impl Replay {
       if self.running[key].is_none() && self.queued[key] == 0 {
         self.live[key] = false;
         self.last_exit_abrupt = false;
+        self.peer_exited_async_at_shutdown = true;
       }
     }
     self.settle_termination();
@@ -371,7 +370,10 @@ impl Replay {
 
   fn observe(&self) -> Observed {
     let pool = self.pool.as_ref().expect("pool initialized");
-    let pool_phase = if pool.is_terminated() {
+    // When an idle peer was unparked asynchronously by `shutdown()` and races
+    // with an abrupt panic on the other worker, either `ShuttingDown` or
+    // `Terminated` is a permitted Pekko interleaving (`AffinityPool.scala:194`).
+    let pool_phase = if pool.is_terminated() && !(self.last_exit_abrupt && self.peer_exited_async_at_shutdown) {
       PoolPhase::Terminated
     } else if self.shutting_down {
       PoolPhase::ShuttingDown
@@ -517,21 +519,43 @@ fn std_affinity_pool_matches_quint_spec() {
 #[test]
 #[ignore = "requires Quint CLI; run via mbt-replays/std-affinity-pool-mutants.json"]
 fn std_affinity_pool_rejects_each_mutant() {
-  let mutants = [
-    ("accept-after-shutdown", "startAcceptAfterShutdown", &["submit0", "submit1"][..]),
-    ("accept-overflow", "startAcceptOverflow", &["submit0", "submit1"][..]),
-    ("break-affinity", "startBreakAffinity", &["submit0", "submit1"][..]),
-    ("drop-on-shutdown", "startDropOnShutdown", &["shutdown"][..]),
-    ("abandon-on-panic", "startAbandonOnPanic", &["panic0", "panic1", "submit0", "submit1", "shutdown"][..]),
-    ("terminate-on-abrupt-shutdown", "startTerminateOnAbruptShutdown", &["panic0", "panic1"][..]),
+  type StateDiffCheck = fn(&Observed, &Observed) -> bool;
+  let mutants: [(&str, &str, &[&str], StateDiffCheck); 6] = [
+    ("accept-after-shutdown", "startAcceptAfterShutdown", &["submit0", "submit1"], |model, real| {
+      model.rejected < real.rejected
+    }),
+    ("accept-overflow", "startAcceptOverflow", &["submit0", "submit1"], |model, real| model.rejected < real.rejected),
+    ("break-affinity", "startBreakAffinity", &["submit0", "submit1"], |model, real| model.workers != real.workers),
+    ("drop-on-shutdown", "startDropOnShutdown", &["shutdown"], |model, real| {
+      let model_q: usize = model.workers.values().map(|w| w.queued).sum();
+      let real_q: usize = real.workers.values().map(|w| w.queued).sum();
+      model_q < real_q
+    }),
+    (
+      "abandon-on-panic",
+      "startAbandonOnPanic",
+      &["panic0", "panic1", "submit0", "submit1", "shutdown"],
+      |model, real| model.workers != real.workers || model.pool_phase != real.pool_phase,
+    ),
+    ("terminate-on-abrupt-shutdown", "startTerminateOnAbruptShutdown", &["panic0", "panic1"], |model, real| {
+      model.pool_phase == PoolPhase::Terminated && real.pool_phase == PoolPhase::ShuttingDown
+    }),
   ];
-  for (name, init_action, expected_actions) in mutants {
+  for (name, init_action, expected_actions, check_diff) in mutants {
     let found = replay(name, init_action);
     assert!(!found.is_empty(), "mutant {name} unexpectedly matched AffinityPoolExecutor on every walk");
     for div in &found {
       assert!(
         expected_actions.contains(&div.action.as_str()),
         "mutant {name} diverged on unexpected action {} at step {} (expected one of {expected_actions:?}): model={:?}, real={:?}",
+        div.action,
+        div.step,
+        div.model,
+        div.real
+      );
+      assert!(
+        check_diff(&div.model, &div.real),
+        "mutant {name} diverged with unexpected state diff on {} at step {}: model={:?}, real={:?}",
         div.action,
         div.step,
         div.model,
