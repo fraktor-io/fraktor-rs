@@ -27,6 +27,9 @@ mod tests;
 const DEFAULT_FORK_JOIN_MIN: usize = 8;
 const DEFAULT_FORK_JOIN_FACTOR: f64 = 1.0;
 const DEFAULT_FORK_JOIN_MAX: usize = 64;
+const DEFAULT_AFFINITY_MIN: usize = 4;
+const DEFAULT_AFFINITY_FACTOR: f64 = 0.8;
+const DEFAULT_AFFINITY_MAX: usize = 64;
 const DEFAULT_THREAD_POOL_MIN: usize = 8;
 const DEFAULT_THREAD_POOL_FACTOR: f64 = 3.0;
 const DEFAULT_THREAD_POOL_MAX: usize = 64;
@@ -43,17 +46,22 @@ const DEFAULT_THREAD_POOL_MAX: usize = 64;
 /// `default-dispatcher`.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct ExecutorSettings {
-  /// The `executor` kind (`default-executor`, `fork-join-executor`, or
-  /// `thread-pool-executor`).
+  /// The `executor` kind (`default-executor`, `fork-join-executor`,
+  /// `thread-pool-executor`, or `affinity-pool-executor`).
   pub executor: Option<ExecutorKind>,
-  /// `fork-join-executor.parallelism-min`.
+  /// `fork-join-executor.parallelism-min` or `affinity-pool-executor.parallelism-min`.
   pub parallelism_min: Option<usize>,
-  /// `fork-join-executor.parallelism-factor`.
+  /// `fork-join-executor.parallelism-factor` or `affinity-pool-executor.parallelism-factor`.
   pub parallelism_factor: Option<f64>,
-  /// `fork-join-executor.parallelism-max`.
+  /// `fork-join-executor.parallelism-max` or `affinity-pool-executor.parallelism-max`.
   pub parallelism_max: Option<usize>,
   /// `fork-join-executor.task-peeking-mode`.
   pub task_peeking_mode: Option<TaskPeekingMode>,
+  /// `affinity-pool-executor.idle-cpu-level` (1..=10, `reference.conf:435`).
+  pub idle_cpu_level: Option<u8>,
+  /// `affinity-pool-executor.fair-work-distribution.threshold` (0..=2048,
+  /// `reference.conf:471`).
+  pub fair_work_distribution_threshold: Option<usize>,
   /// `thread-pool-executor.keep-alive-time`, read in whole milliseconds.
   pub keep_alive_time: Option<Duration>,
   /// `thread-pool-executor.allow-core-timeout`.
@@ -93,6 +101,8 @@ impl ExecutorSettings {
       parallelism_factor: None,
       parallelism_max: None,
       task_peeking_mode: None,
+      idle_cpu_level: None,
+      fair_work_distribution_threshold: None,
       keep_alive_time: None,
       allow_core_timeout: None,
       fixed_pool_size: None,
@@ -141,6 +151,21 @@ impl ExecutorSettings {
   #[must_use]
   pub const fn with_task_peeking_mode(mut self, mode: TaskPeekingMode) -> Self {
     self.task_peeking_mode = Some(mode);
+    self
+  }
+
+  /// Sets `affinity-pool-executor.idle-cpu-level` (`1..=10`, `reference.conf:435`).
+  #[must_use]
+  pub const fn with_idle_cpu_level(mut self, level: u8) -> Self {
+    self.idle_cpu_level = Some(level);
+    self
+  }
+
+  /// Sets `affinity-pool-executor.fair-work-distribution.threshold` (`0..=2048`,
+  /// `reference.conf:471`).
+  #[must_use]
+  pub const fn with_fair_work_distribution_threshold(mut self, threshold: usize) -> Self {
+    self.fair_work_distribution_threshold = Some(threshold);
     self
   }
 
@@ -248,6 +273,10 @@ impl ExecutorSettings {
       parallelism_factor: self.parallelism_factor.or(fallback.parallelism_factor),
       parallelism_max: self.parallelism_max.or(fallback.parallelism_max),
       task_peeking_mode: self.task_peeking_mode.or(fallback.task_peeking_mode),
+      idle_cpu_level: self.idle_cpu_level.or(fallback.idle_cpu_level),
+      fair_work_distribution_threshold: self
+        .fair_work_distribution_threshold
+        .or(fallback.fair_work_distribution_threshold),
       keep_alive_time: self.keep_alive_time.or(fallback.keep_alive_time),
       allow_core_timeout: self.allow_core_timeout.or(fallback.allow_core_timeout),
       fixed_pool_size: self.fixed_pool_size.or(fallback.fixed_pool_size),
@@ -270,6 +299,8 @@ impl ExecutorSettings {
     self.executor.is_some()
       || self.has_parallelism()
       || self.task_peeking_mode.is_some()
+      || self.idle_cpu_level.is_some()
+      || self.fair_work_distribution_threshold.is_some()
       || self.fixed_pool_size.is_some()
       || self.has_core_bounds()
       || self.has_max_bounds()
@@ -291,19 +322,29 @@ impl ExecutorSettings {
     self.max_pool_size_min.is_some() || self.max_pool_size_factor.is_some() || self.max_pool_size_max.is_some()
   }
 
-  /// Returns the number of threads of a `fork-join-executor`, which `scaled`
-  /// computes from the `parallelism` keys, but at least 1.
+  /// Returns the number of threads of a `fork-join-executor` or
+  /// `affinity-pool-executor`, which `scaled` computes from the `parallelism`
+  /// keys, but at least 1.
+  ///
+  /// Uses Pekko's `affinity-pool-executor` defaults (`4`, `0.8`, `64`,
+  /// `reference.conf:408-416`) when `executor` is `AffinityPool`, and
+  /// `fork-join-executor` defaults (`8`, `1.0`, `64`) otherwise.
   ///
   /// Returns `None` when `self` names the `thread-pool-executor`, or names no
   /// executor and has none of these keys. The factory then keeps its own number.
   #[must_use]
   pub fn resolve_parallelism(&self, scaled: impl FnOnce(usize, f64, usize) -> usize) -> Option<NonZeroUsize> {
     let applies = self.executor.map_or(self.has_parallelism(), |kind| kind != ExecutorKind::ThreadPool);
+    let (default_min, default_factor, default_max) = if self.executor == Some(ExecutorKind::AffinityPool) {
+      (DEFAULT_AFFINITY_MIN, DEFAULT_AFFINITY_FACTOR, DEFAULT_AFFINITY_MAX)
+    } else {
+      (DEFAULT_FORK_JOIN_MIN, DEFAULT_FORK_JOIN_FACTOR, DEFAULT_FORK_JOIN_MAX)
+    };
     applies.then(|| {
       let threads = scaled(
-        self.parallelism_min.unwrap_or(DEFAULT_FORK_JOIN_MIN),
-        self.parallelism_factor.unwrap_or(DEFAULT_FORK_JOIN_FACTOR),
-        self.parallelism_max.unwrap_or(DEFAULT_FORK_JOIN_MAX),
+        self.parallelism_min.unwrap_or(default_min),
+        self.parallelism_factor.unwrap_or(default_factor),
+        self.parallelism_max.unwrap_or(default_max),
       );
       NonZeroUsize::new(threads).unwrap_or(NonZeroUsize::MIN)
     })
@@ -356,10 +397,21 @@ impl ExecutorSettings {
   /// executor is named (`AbstractDispatcher.scala:567-578`).
   #[must_use]
   pub fn resolve_task_queue_size(&self) -> Option<Option<NonZeroUsize>> {
-    if matches!(self.executor, Some(ExecutorKind::Default | ExecutorKind::ForkJoin)) {
+    if matches!(self.executor, Some(ExecutorKind::Default | ExecutorKind::ForkJoin | ExecutorKind::AffinityPool)) {
       return None;
     }
     self.task_queue_size.map(|size| usize::try_from(size).ok().and_then(NonZeroUsize::new))
+  }
+
+  /// Returns the resolved bounded per-worker `task-queue-size` of an
+  /// `affinity-pool-executor` (`reference.conf:423`), or `None` when unset or
+  /// non-positive or when another executor is named.
+  #[must_use]
+  pub fn resolve_affinity_task_queue_size(&self) -> Option<NonZeroUsize> {
+    if matches!(self.executor, Some(ExecutorKind::Default | ExecutorKind::ForkJoin | ExecutorKind::ThreadPool)) {
+      return None;
+    }
+    self.task_queue_size.and_then(|size| usize::try_from(size).ok()).and_then(NonZeroUsize::new)
   }
 }
 
@@ -371,6 +423,8 @@ impl PartialEq for ExecutorSettings {
       && f64_eq(self.parallelism_factor, other.parallelism_factor)
       && self.parallelism_max == other.parallelism_max
       && self.task_peeking_mode == other.task_peeking_mode
+      && self.idle_cpu_level == other.idle_cpu_level
+      && self.fair_work_distribution_threshold == other.fair_work_distribution_threshold
       && self.keep_alive_time == other.keep_alive_time
       && self.allow_core_timeout == other.allow_core_timeout
       && self.fixed_pool_size == other.fixed_pool_size

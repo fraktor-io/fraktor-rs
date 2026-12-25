@@ -1,0 +1,24 @@
+{
+  "spec": "crates/actor/adaptor-std/specs/impl/std_affinity_pool_impl.qnt",
+  "source": "crates/actor/adaptor-std/tests/std_affinity_pool_mbt_test.rs",
+  "layer": "io-adaptor",
+  "target_crate": "fraktor-actor-adaptor-std",
+  "target_files": [
+    "crates/actor/adaptor-std/src/affinity_pool/affinity_pool_executor.rs",
+    "crates/actor/adaptor-std/src/affinity_pool/affinity_pool_config.rs",
+    "crates/actor/adaptor-std/src/affinity_pool/fair_distribution_hash_cache.rs",
+    "crates/actor/adaptor-std/src/affinity_pool/idle_strategy.rs",
+    "crates/actor/adaptor-std/src/affinity_pool/worker_queue.rs",
+    "crates/actor/adaptor-std/src/affinity_pool/pool_state.rs"
+  ],
+  "role": "positive",
+  "mode": "quint-connect",
+  "negative_controls": [
+    "std-affinity-pool-mutants"
+  ],
+  "package": "fraktor-actor-adaptor-std",
+  "target": "std_affinity_pool_mbt_test",
+  "job": "quint",
+  "step": "Std adaptor MBT",
+  "test": "std_affinity_pool_matches_quint_spec"
+}

@@ -192,3 +192,16 @@ fn core_bounds_without_max_bounds_scale_default_max_pool_size() {
   let with_off = core_only.with_fixed_pool_size(FixedPoolSize::Off);
   assert_eq!(scaling(12, |scaled| with_off.resolve_max_pool_size(scaled)), (Some((8, 3.0, 64)), Some(12)));
 }
+
+#[test]
+fn affinity_pool_settings_use_pekko_defaults_and_merge() {
+  let affinity = ExecutorSettings::empty().with_executor(ExecutorKind::AffinityPool);
+  assert_eq!(scaling(6, |scaled| affinity.resolve_parallelism(scaled)), (Some((4, 0.8, 64)), NonZeroUsize::new(6)));
+  assert_eq!(affinity.resolve_core_pool_size(|_, _, _| 1), None);
+  assert_eq!(affinity.resolve_task_queue_size(), None);
+
+  let configured = affinity.with_task_queue_size(256).with_idle_cpu_level(7).with_fair_work_distribution_threshold(64);
+  assert!(configured.has_executor_overrides());
+  assert_eq!(configured.resolve_affinity_task_queue_size(), NonZeroUsize::new(256));
+  assert_eq!(ExecutorSettings::empty().with_fallback(configured), configured);
+}

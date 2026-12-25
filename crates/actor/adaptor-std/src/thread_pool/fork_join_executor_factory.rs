@@ -28,6 +28,7 @@ use super::{
   config::{available_processors, scaled},
   scaled_pool_size, ForkJoinConfig, ForkJoinExecutor, ThreadPoolConfig, ThreadPoolExecutor,
 };
+use crate::affinity_pool::{AffinityPoolConfig, AffinityPoolExecutor};
 
 #[cfg(test)]
 #[path = "fork_join_executor_factory_test.rs"]
@@ -98,6 +99,10 @@ impl DispatcherExecutorFactory for ForkJoinExecutorFactory {
     if settings.executor == Some(ExecutorKind::ThreadPool) {
       let config = ThreadPoolConfig::new(self.threads.get()).with_settings(settings);
       return Box::new(ThreadPoolExecutor::new(name, config));
+    }
+    if settings.executor == Some(ExecutorKind::AffinityPool) {
+      let config = AffinityPoolConfig::new(self.threads).with_settings(settings);
+      return Box::new(AffinityPoolExecutor::new(name, config));
     }
     let threads = settings.resolve_parallelism(scaled_pool_size).unwrap_or(self.threads);
     let mut config = ForkJoinConfig::new(threads);

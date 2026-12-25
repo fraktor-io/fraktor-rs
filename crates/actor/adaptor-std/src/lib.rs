@@ -27,6 +27,7 @@
 
 extern crate alloc;
 
+pub mod affinity_pool;
 mod channel_boundary;
 pub mod condvar;
 mod deadline;

@@ -1,0 +1,332 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2016-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+//! A thread pool that pins tasks by affinity to per-worker bounded queues.
+
+use std::{
+  any::Any,
+  io,
+  panic::{self, AssertUnwindSafe},
+  sync::{
+    atomic::{AtomicBool, AtomicU64, AtomicU8, Ordering},
+    Arc, Condvar, Mutex, MutexGuard, PoisonError,
+  },
+  thread::{self, Thread},
+  time::{Duration, Instant},
+};
+
+use fraktor_actor_port::{DispatcherExecutor, RejectedExecution, Runnable};
+
+use super::{
+  affinity_pool_config::AffinityPoolConfig, fair_distribution_hash_cache::FairDistributionHashCache,
+  idle_strategy::IdleStrategy, pool_state::PoolState, queue_selector::QueueSelector, worker_queue::WorkerQueue,
+};
+
+#[cfg(test)]
+#[path = "affinity_pool_executor_test.rs"]
+mod tests;
+
+/// A [`DispatcherExecutor`] with `parallelism` dedicated worker threads, each
+/// owning a bounded MPSC queue, routing tasks deterministically by affinity.
+///
+/// Mirrors Apache Pekko v2.0.0's `org.apache.pekko.dispatch.affinity.AffinityPool`
+/// (`AffinityPool.scala:112-308`, `reference.conf:402-472`):
+///
+/// - Eagerly starts `parallelism` worker threads named `<name>-<n>` (counting from 1).
+/// - Routes each submitted task via a [`QueueSelector`] (defaulting to
+///   [`FairDistributionHashCache`]) into the selected worker's bounded queue of capacity
+///   `task-queue-size`.
+/// - Rejects tasks with [`RejectedExecution`] when the pool is shutting down or the target worker's
+///   queue is full (`ThrowOnOverflowRejectionHandler`, `AffinityPool.scala:405-410`).
+/// - On [`shutdown`](DispatcherExecutor::shutdown), stops accepting new tasks, drains already
+///   queued tasks, and terminates all workers.
+/// - On [`shutdown_now`](Self::shutdown_now), stops workers without draining queued tasks.
+/// - When a task panics, replaces the worker on the same queue before dropping the panic payload
+///   (`AffinityPool.scala:188-202`).
+pub struct AffinityPoolExecutor {
+  shared: Arc<Shared>,
+}
+
+struct WorkerSlot {
+  queue: WorkerQueue,
+  idling: AtomicBool,
+  interrupted: AtomicBool,
+  thread: Mutex<Option<Thread>>,
+}
+
+struct Bookkeeping {
+  live_workers: usize,
+}
+
+struct Shared {
+  name: String,
+  parallelism: usize,
+  idle_cpu_level: u8,
+  pool_state: AtomicU8,
+  started_threads: AtomicU64,
+  slots: Vec<WorkerSlot>,
+  queue_selector: Arc<dyn QueueSelector>,
+  bookkeeping: Mutex<Bookkeeping>,
+  termination_cv: Condvar,
+}
+
+impl AffinityPoolExecutor {
+  /// Creates and starts an affinity pool with `config` and a default
+  /// [`FairDistributionHashCache`] queue selector (`AffinityPool.scala:364`).
+  ///
+  /// # Panics
+  ///
+  /// Panics if `name` contains a NUL byte or if initial worker threads cannot
+  /// be spawned.
+  pub fn new(name: &str, config: AffinityPoolConfig) -> Self {
+    let selector = Arc::new(FairDistributionHashCache::new(config.fair_work_distribution_threshold()));
+    Self::with_queue_selector(name, config, selector)
+  }
+
+  /// Creates and starts an affinity pool with a custom [`QueueSelector`].
+  ///
+  /// # Panics
+  ///
+  /// Panics if `name` contains a NUL byte or if initial worker threads cannot
+  /// be spawned.
+  pub fn with_queue_selector(name: &str, config: AffinityPoolConfig, queue_selector: Arc<dyn QueueSelector>) -> Self {
+    assert!(!name.contains('\0'), "the name of an affinity pool cannot contain a NUL byte: {name:?}");
+    let parallelism = config.parallelism().get();
+    let capacity = config.task_queue_size().get();
+    let mut slots = Vec::with_capacity(parallelism);
+    for _ in 0..parallelism {
+      slots.push(WorkerSlot {
+        queue: WorkerQueue::new(capacity),
+        idling: AtomicBool::new(false),
+        interrupted: AtomicBool::new(false),
+        thread: Mutex::new(None),
+      });
+    }
+    let shared = Arc::new(Shared {
+      name: name.to_owned(),
+      parallelism,
+      idle_cpu_level: config.idle_cpu_level(),
+      pool_state: AtomicU8::new(PoolState::Uninitialized as u8),
+      started_threads: AtomicU64::new(0),
+      slots,
+      queue_selector,
+      bookkeeping: Mutex::new(Bookkeeping { live_workers: 0 }),
+      termination_cv: Condvar::new(),
+    });
+    Shared::start(&shared);
+    Self { shared }
+  }
+
+  /// Stops accepting new tasks and interrupts all workers without draining
+  /// queued tasks (`AffinityPool.scala:231-242`).
+  pub fn shutdown_now(&self) {
+    let mut bookkeeping = self.shared.lock_bookkeeping();
+    self.shared.set_state(PoolState::ShutDown);
+    for slot in &self.shared.slots {
+      slot.interrupted.store(true, Ordering::Release);
+      slot.unpark();
+    }
+    self.shared.attempt_termination(&mut bookkeeping);
+  }
+
+  /// Returns whether the pool has reached `ShutDown` or `Terminated`
+  /// (`AffinityPool.scala:255`).
+  #[must_use]
+  pub fn is_shutdown(&self) -> bool {
+    self.shared.state().is_shutdown()
+  }
+
+  /// Returns whether all worker threads have exited (`AffinityPool.scala:257`).
+  #[must_use]
+  pub fn is_terminated(&self) -> bool {
+    self.shared.state().is_terminated()
+  }
+
+  /// Blocks until all worker threads terminate or `timeout` elapses
+  /// (`AffinityPool.scala:210-224`).
+  #[must_use]
+  pub fn await_termination(&self, timeout: Duration) -> bool {
+    let deadline = Instant::now() + timeout;
+    let mut bookkeeping = self.shared.lock_bookkeeping();
+    while !self.shared.state().is_terminated() {
+      let now = Instant::now();
+      if now >= deadline {
+        return false;
+      }
+      let remaining = deadline.saturating_duration_since(now);
+      let (guard, _) =
+        self.shared.termination_cv.wait_timeout(bookkeeping, remaining).unwrap_or_else(PoisonError::into_inner);
+      bookkeeping = guard;
+    }
+    true
+  }
+}
+
+impl DispatcherExecutor for AffinityPoolExecutor {
+  fn execute(&self, task: Runnable) -> Result<(), RejectedExecution> {
+    let index = self.shared.queue_selector.select_queue(&task, self.shared.parallelism) % self.shared.parallelism;
+    let slot = &self.shared.slots[index];
+    if !self.shared.state().accepts_tasks() {
+      return Err(RejectedExecution::new(task));
+    }
+    match slot.queue.try_push_while_accepting(task, &self.shared.pool_state) {
+      | Ok(()) => {
+        if slot.idling.load(Ordering::Acquire) {
+          slot.unpark();
+        }
+        Ok(())
+      },
+      | Err(rejected) => Err(RejectedExecution::new(rejected)),
+    }
+  }
+
+  fn is_at_full_throttle(&self) -> bool {
+    self.shared.slots.iter().all(|slot| !slot.idling.load(Ordering::Acquire))
+  }
+
+  fn shutdown(&self) {
+    let mut bookkeeping = self.shared.lock_bookkeeping();
+    if self.shared.state().accepts_tasks() {
+      self.shared.set_state(PoolState::ShuttingDown);
+    }
+    for slot in &self.shared.slots {
+      slot.unpark();
+    }
+    self.shared.attempt_termination(&mut bookkeeping);
+  }
+}
+
+impl Drop for AffinityPoolExecutor {
+  fn drop(&mut self) {
+    self.shutdown();
+  }
+}
+
+impl WorkerSlot {
+  fn register_thread(&self, handle: Thread) {
+    *self.thread.lock().unwrap_or_else(PoisonError::into_inner) = Some(handle);
+  }
+
+  fn unpark(&self) {
+    if let Some(handle) = self.thread.lock().unwrap_or_else(PoisonError::into_inner).as_ref() {
+      handle.unpark();
+    }
+  }
+}
+
+impl Shared {
+  fn state(&self) -> PoolState {
+    PoolState::from_u8(self.pool_state.load(Ordering::Acquire))
+  }
+
+  fn set_state(&self, next: PoolState) {
+    self.pool_state.store(next as u8, Ordering::Release);
+  }
+
+  fn lock_bookkeeping(&self) -> MutexGuard<'_, Bookkeeping> {
+    self.bookkeeping.lock().unwrap_or_else(PoisonError::into_inner)
+  }
+
+  fn start(shared: &Arc<Self>) {
+    let mut bookkeeping = shared.lock_bookkeeping();
+    if shared.state() == PoolState::Uninitialized {
+      shared.set_state(PoolState::Initializing);
+      for slot_index in 0..shared.parallelism {
+        if let Err(error) = Self::spawn_worker(shared, slot_index, &mut bookkeeping) {
+          shared.set_state(PoolState::ShutDown);
+          panic!("failed to allocate worker thread for affinity pool {}: {error}", shared.name);
+        }
+      }
+      shared.set_state(PoolState::Running);
+    }
+  }
+
+  fn spawn_worker(shared: &Arc<Self>, slot_index: usize, bookkeeping: &mut Bookkeeping) -> io::Result<()> {
+    let number = shared.started_threads.fetch_add(1, Ordering::Relaxed) + 1;
+    let pool = Arc::clone(shared);
+    let slot = &shared.slots[slot_index];
+    slot.interrupted.store(false, Ordering::Release);
+    slot.idling.store(false, Ordering::Release);
+    let work = move || Self::worker_run(pool, slot_index);
+    let handle = thread::Builder::new().name(format!("{}-{number}", shared.name)).spawn(work)?;
+    shared.slots[slot_index].register_thread(handle.thread().clone());
+    bookkeeping.live_workers += 1;
+    Ok(())
+  }
+
+  fn worker_run(shared: Arc<Self>, slot_index: usize) {
+    let slot = &shared.slots[slot_index];
+    slot.register_thread(thread::current());
+    let mut idle_strategy = IdleStrategy::new(shared.idle_cpu_level);
+    let mut panic_payload: Option<Box<dyn Any + Send>> = None;
+
+    while !slot.interrupted.load(Ordering::Acquire) {
+      match shared.state() {
+        | PoolState::Uninitialized | PoolState::ShutDown | PoolState::Terminated => break,
+        | PoolState::Initializing | PoolState::Running => {
+          if let Some(task) = slot.queue.poll() {
+            idle_strategy.reset(&slot.idling);
+            if let Err(payload) = panic::catch_unwind(AssertUnwindSafe(|| task.run())) {
+              panic_payload = Some(payload);
+              break;
+            }
+          } else {
+            idle_strategy.idle(&slot.idling);
+          }
+        },
+        | PoolState::ShuttingDown => {
+          if let Some(task) = slot.queue.poll() {
+            idle_strategy.reset(&slot.idling);
+            if let Err(payload) = panic::catch_unwind(AssertUnwindSafe(|| task.run())) {
+              panic_payload = Some(payload);
+              break;
+            }
+          } else {
+            break;
+          }
+        },
+      }
+    }
+
+    let abrupt = panic_payload.is_some();
+    Self::on_worker_exit(&shared, slot_index, abrupt);
+    drop(panic_payload);
+  }
+
+  fn on_worker_exit(shared: &Arc<Self>, slot_index: usize, abrupt: bool) {
+    let mut bookkeeping = shared.lock_bookkeeping();
+    bookkeeping.live_workers = bookkeeping.live_workers.saturating_sub(1);
+    let state = shared.state();
+    if abrupt && matches!(state, PoolState::Initializing | PoolState::Running | PoolState::ShuttingDown) {
+      if let Err(error) = Self::spawn_worker(shared, slot_index, &mut bookkeeping) {
+        drop(panic::catch_unwind(AssertUnwindSafe(|| {
+          panic!("failed to replace affinity pool worker {}: {error}", shared.name);
+        })));
+      }
+    }
+    if bookkeeping.live_workers == 0 && !state.accepts_tasks() {
+      shared.set_state(PoolState::ShutDown);
+      shared.attempt_termination(&mut bookkeeping);
+    }
+  }
+
+  fn attempt_termination(&self, bookkeeping: &mut Bookkeeping) {
+    if bookkeeping.live_workers == 0 && self.state() == PoolState::ShutDown {
+      self.set_state(PoolState::Terminated);
+      self.termination_cv.notify_all();
+    }
+  }
+}
