@@ -1,0 +1,14 @@
+import DetachedRunPhase.Proofs
+
+#print axioms DetachedRunPhase.Proofs.on_wake_refines
+#print axioms DetachedRunPhase.Proofs.on_poll_begins_refines
+#print axioms DetachedRunPhase.Proofs.on_poll_pends_refines
+#print axioms DetachedRunPhase.Proofs.on_turn_lost_refines
+#print axioms DetachedRunPhase.Proofs.on_release_refines
+#print axioms DetachedRunPhase.Proofs.only_waiting_hands_over_on_wake
+#print axioms DetachedRunPhase.Proofs.only_scheduled_begins_poll
+#print axioms DetachedRunPhase.Proofs.wake_during_poll_is_kept
+#print axioms DetachedRunPhase.Proofs.ended_stays_ended
+#print axioms DetachedRunPhase.Proofs.lost_turn_reenables_wake
+#print axioms DetachedRunPhase.Proofs.release_drops_once
+#print axioms DetachedRunPhase.Proofs.spec_satisfies_phase_properties

@@ -5,7 +5,8 @@
   "target_crate": "fraktor-actor-kernel",
   "target_files": [
     "crates/actor/kernel/src/kernel/pattern/detached/detached_run.rs",
-    "crates/actor/kernel/src/kernel/pattern/detached/run_phase.rs",
+    "crates/actor/kernel-domain/src/pattern/detached/run_phase.rs",
+    "crates/actor/kernel-domain/src/pattern/detached/poll_end.rs",
     "crates/actor/kernel/src/kernel/pattern/detached/detached_outcome.rs",
     "crates/actor/kernel/src/kernel/pattern/detached/outcome_callback.rs",
     "crates/actor/kernel/src/kernel/pattern/detached/detached_future.rs",
