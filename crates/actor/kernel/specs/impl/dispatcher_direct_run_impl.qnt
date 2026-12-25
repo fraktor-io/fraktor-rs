@@ -28,9 +28,16 @@
 //     guardian work and no end-time `gather` moves runs out of mailboxes.
 //   - Only forced release (`Executor::force_release`) closes open mailboxes
 //     from outside.
-module dispatcher_direct_run_impl {
-  import direct_run_rules as contract from "../../../bundle/specs/interface/system_termination_contract"
+//
+// `quint verify` proves the invariant by induction, one group of steps in each
+// of three files, since the solver needs too long for all of them at once:
+//   - `stepOfSender` in this file,
+//   - `stepOfRefusal` in dispatcher_direct_run_refusal_impl.qnt,
+//   - `stepOfRun` in dispatcher_direct_run_turn_impl.qnt.
+// `stepOf` is made of the same three groups, so no step is left out.
 
+// The states, the steps and the rules, without a variable, for all three files.
+module dispatcher_direct_run_steps {
   pure val CALLERS = Set(1, 2, 3)
   pure val WORKERS = Set(11, 12)
   pure val CTX = CALLERS.union(WORKERS)
@@ -64,9 +71,6 @@ module dispatcher_direct_run_impl {
   pure val CORE = { sends: 3, refusals: 2, shut: false, dies: true }
   pure val SHUT = { sends: 3, refusals: 2, shut: true, dies: true }
   pure val ALL = { sends: 10, refusals: 4, shut: true, dies: true }
-
-  var s: State
-  var seen: contract::Contract
 
   pure def start(mode: str, scope: Scope): State = {
     mode: mode,
@@ -166,15 +170,6 @@ module dispatcher_direct_run_impl {
   pure def quietMeansNothingLeft(t: State): bool =
     not(quiet(t) and t.alive and t.open and t.boxes == Set())
       or (t.shares == 0 and MAILBOXES.forall(m => t.waiting.get(m) == 0))
-
-  pure def observeContract(c: contract::Contract, t: State): contract::Contract =
-    contract::observe(
-      c,
-      oneRunPerMailbox(t) and oneRunner(t),
-      sharesBalanced(t),
-      closedKeepsNothing(t),
-      refusalTakesItsOwn(t),
-    )
 
   pure def goto(t: State, c: int, p: str): State = { ...t, pc: t.pc.set(c, p) }
   pure def done(t: State, c: int): State = { ...t, pc: t.pc.set(c, "idle"), at: t.at.set(c, "a"), no: t.no.set(c, 0) }
@@ -285,15 +280,190 @@ module dispatcher_direct_run_impl {
     shares: t.shares - t.owned.get("a") - t.owned.get("b"),
   }
 
-  action startWith(mode: str, scope: Scope): bool = {
-    val t = start(mode, scope)
-    all { s' = t, seen' = observeContract(contract::fresh, t) }
+  pure def free(t: State, c: int, group: Set[int]): bool =
+    t.pc.get(c) == "idle" and group.forall(d => t.pc.get(d) == "idle" implies c <= d)
+
+  pure def mayRefuse(t: State): bool = t.refusals < t.scope.refusals or not(t.alive)
+
+  pure def noneRuns(t: State): bool = CTX.forall(c => t.pc.get(c) != "running")
+
+  // The steps from the state `t`. `go` moves the variables of a file to the next
+  // state. This group sends and hands over, and ends the system.
+  action stepOfSender(t: State, go: State => bool): bool = any {
+    all {
+      t.sends < t.scope.sends,
+      nondet c = oneOf(CALLERS)
+      nondet m = oneOf(MAILBOXES)
+      all { free(t, c, CALLERS), not(t.closed.get(m)), go(sent(t, c, m)) },
+    },
+    nondet c = oneOf(CALLERS)
+    all { t.pc.get(c) == "won", go(submitted(t, c)) },
+    nondet c = oneOf(CTX)
+    all { t.pc.get(c) == "hand", t.alive, go(accepted(t, c)) },
+    nondet c = oneOf(CALLERS)
+    all { t.scope.shut, free(t, c, CALLERS), t.open, noneRuns(t), go(shutSystem(t)) },
+    all { t.scope.dies, t.alive, go(died(t)) },
   }
 
-  action init = {
-    nondet scope = oneOf(Set(CORE, SHUT, ALL))
-    startWith("none", scope)
+  // A hand-over that the executor refuses, and the close that can come between.
+  action stepOfRefusal(t: State, go: State => bool): bool = any {
+    nondet c = oneOf(CTX)
+    all { t.pc.get(c) == "hand", mayRefuse(t), go(refusedOnce(t, c)) },
+    nondet c = oneOf(CTX)
+    all { t.pc.get(c) == "refused", go(refusedTwice(t, c)) },
+    nondet c = oneOf(CALLERS)
+    nondet m = oneOf(MAILBOXES)
+    all { free(t, c, CALLERS), t.open, not(t.closed.get(m)), CTX.forall(d => not(isAt(t, d, m, "running"))), go(closedMailbox(t, m)) },
   }
+
+  // A thread of the executor runs a box to the end of the run.
+  action stepOfRun(t: State, go: State => bool): bool = any {
+    all {
+      t.boxes != Set(),
+      nondet w = oneOf(WORKERS)
+      nondet r = oneOf(t.boxes)
+      all { free(t, w, WORKERS), go(ranBox(t, w, r)) },
+    },
+    nondet w = oneOf(WORKERS)
+    all { t.pc.get(w) == "running", go(finished(t, w)) },
+    nondet w = oneOf(WORKERS)
+    all { t.pc.get(w) == "running", go(stoppedInRun(t, w)) },
+  }
+
+  action stepOf(t: State, go: State => bool): bool = any {
+    stepOfSender(t, go),
+    stepOfRefusal(t, go),
+    stepOfRun(t, go),
+  }
+
+  // The first state of the model.
+  action startOf(go: State => bool): bool = {
+    nondet scope = oneOf(Set(CORE, SHUT, ALL))
+    go(start("none", scope))
+  }
+
+  pure def rulesKept(t: State): bool = and {
+    oneRunPerMailbox(t),
+    oneRunner(t),
+    sharesBalanced(t),
+    numberHasABox(t),
+    oneBoxPerMailbox(t),
+    refusalTakesItsOwn(t),
+    noStrandedMessage(t),
+    closedKeepsNothing(t),
+    closeIsAnnounced(t),
+    quietMeansNothingLeft(t),
+  }
+
+
+  // What the proof by induction needs besides `invariant`. All of it holds in
+  // the mode "none", which is the only one that `startOf` starts.
+  pure val PLACES = Set("idle", "won", "hand", "refused", "running")
+
+  pure def inRange(t: State): bool = and {
+    t.mode == "none",
+    CTX.forall(c => t.pc.get(c).in(PLACES) and t.at.get(c).in(MAILBOXES)),
+    t.boxes.forall(r => r._1.in(MAILBOXES)),
+    MAILBOXES.forall(m => t.owned.get(m) == 0 and t.last.get(m) >= 0),
+  }
+
+  // The run that waits, and the run that a context hands over, have the last
+  // number of their mailbox. No hand-over has the number zero.
+  pure def numbersAreTheLast(t: State): bool = MAILBOXES.forall(m => and {
+    t.waiting.get(m) == 0 or t.waiting.get(m) == t.last.get(m),
+    CTX.forall(c => handing(t, c, m) implies (t.no.get(c) == t.last.get(m) and t.no.get(c) > 0)),
+  })
+
+  // Only a closed mailbox loses its run while the executor has the mailbox, or
+  // while a context hands it over.
+  pure def handedRunWaits(t: State): bool = MAILBOXES.forall(m =>
+    t.closed.get(m) or t.waiting.get(m) != 0
+      or (t.boxes.forall(r => r._1 != m) and CTX.forall(c => not(handing(t, c, m))))
+  )
+
+  pure def holdsRun(t: State, c: int): bool = t.pc.get(c) == "won" or t.pc.get(c) == "running"
+
+  // A run is in one place, also in a closed mailbox: with a context, or waiting.
+  // `places` counts the same, and the solver is slow to find it from sums.
+  pure def runIsInOnePlace(t: State): bool = and {
+    CTX.forall(c => CTX.forall(d =>
+      (c < d and holdsRun(t, c) and holdsRun(t, d)) implies t.at.get(c) != t.at.get(d)
+    )),
+    CTX.forall(c => holdsRun(t, c) implies t.waiting.get(t.at.get(c)) == 0),
+    CTX.forall(c => holdsRun(t, c) implies (t.sched.get(t.at.get(c)) or t.closed.get(t.at.get(c)))),
+    MAILBOXES.forall(m => t.waiting.get(m) != 0 implies t.sched.get(m)),
+  }
+
+  // An idle context keeps nothing of what it did before.
+  pure def idleKeepsNothing(t: State): bool =
+    CTX.forall(c => t.pc.get(c) == "idle" implies (t.at.get(c) == "a" and t.no.get(c) == 0))
+
+  pure def helpersKept(t: State): bool = and {
+    inRange(t),
+    runIsInOnePlace(t),
+    idleKeepsNothing(t),
+    numbersAreTheLast(t),
+    handedRunWaits(t),
+  }
+
+  // Any state that keeps the rules, as the start of a step. The rules are assumed
+  // here and not in the step, where the solver would get them for each action
+  // again. The numbers have no bound. Three fields are not chosen, since the
+  // rules leave them one value: `mode`, `owned` and `tookNewer`. They also
+  // leave a mailbox no other box than the one with its last number, so a choice
+  // says only whether that box exists.
+  action anyStateKept(go: State => bool): bool = {
+    nondet scope = Set(CORE, SHUT, ALL).oneOf()
+    nondet sched = MAILBOXES.setOfMaps(Bool).oneOf()
+    nondet closed = MAILBOXES.setOfMaps(Bool).oneOf()
+    nondet refusedIdle = MAILBOXES.setOfMaps(Bool).oneOf()
+    nondet waiting = MAILBOXES.setOfMaps(Int).oneOf()
+    nondet last = MAILBOXES.setOfMaps(Int).oneOf()
+    nondet msgs = MAILBOXES.setOfMaps(Int).oneOf()
+    nondet boxed = MAILBOXES.setOfMaps(Bool).oneOf()
+    nondet pc = CTX.setOfMaps(PLACES).oneOf()
+    nondet at = CTX.setOfMaps(MAILBOXES).oneOf()
+    nondet no = CTX.setOfMaps(Int).oneOf()
+    nondet shares = Int.oneOf()
+    nondet sends = Int.oneOf()
+    nondet refusals = Int.oneOf()
+    nondet alive = Bool.oneOf()
+    nondet open = Bool.oneOf()
+    val chosen = {
+      mode: "none", scope: scope, sched: sched, closed: closed, waiting: waiting, last: last, msgs: msgs,
+      boxes: MAILBOXES.filter(m => boxed.get(m)).map(m => (m, last.get(m))),
+      owned: MAILBOXES.mapBy(_ => 0),
+      shares: shares, alive: alive, open: open, pc: pc, at: at, no: no, sends: sends, refusals: refusals,
+      refusedIdle: refusedIdle, tookNewer: false,
+    }
+    all { rulesKept(chosen), helpersKept(chosen), go(chosen) }
+  }
+}
+
+// The state of the model beside its contract.
+module dispatcher_direct_run_model {
+  import dispatcher_direct_run_steps.*
+  import direct_run_rules as contract from "../../../bundle/specs/interface/system_termination_contract"
+
+  var s: State
+  var seen: contract::Contract
+
+  pure def observeContract(c: contract::Contract, t: State): contract::Contract =
+    contract::observe(
+      c,
+      oneRunPerMailbox(t) and oneRunner(t),
+      sharesBalanced(t),
+      closedKeepsNothing(t),
+      refusalTakesItsOwn(t),
+    )
+
+  // A state that the contract observes as its first one.
+  action observedAt(t: State): bool = all { s' = t, seen' = observeContract(contract::fresh, t) }
+
+  action startWith(mode: str, scope: Scope): bool = observedAt(start(mode, scope))
+
+  // The chosen state of the proof, which has kept the contract so far.
+  action assumedAt(t: State): bool = all { s' = t, seen' = contract::fresh }
 
   // The name keeps the solver from working the state out once for each use.
   action applyState(t: State): bool = {
@@ -301,59 +471,24 @@ module dispatcher_direct_run_impl {
     all { s' = after, seen' = observeContract(seen, after) }
   }
 
-  def free(c: int, group: Set[int]): bool =
-    s.pc.get(c) == "idle" and group.forall(d => s.pc.get(d) == "idle" implies c <= d)
-
-  def mayRefuse: bool = s.refusals < s.scope.refusals or not(s.alive)
-
-  action step = any {
-    all {
-      s.sends < s.scope.sends,
-      nondet c = oneOf(CALLERS)
-      nondet m = oneOf(MAILBOXES)
-      all { free(c, CALLERS), not(s.closed.get(m)), applyState(sent(s, c, m)) },
-    },
-    nondet c = oneOf(CALLERS)
-    all { s.pc.get(c) == "won", applyState(submitted(s, c)) },
-    nondet c = oneOf(CTX)
-    all { s.pc.get(c) == "hand", s.alive, applyState(accepted(s, c)) },
-    nondet c = oneOf(CTX)
-    all { s.pc.get(c) == "hand", mayRefuse, applyState(refusedOnce(s, c)) },
-    nondet c = oneOf(CTX)
-    all { s.pc.get(c) == "refused", applyState(refusedTwice(s, c)) },
-    all {
-      s.boxes != Set(),
-      nondet w = oneOf(WORKERS)
-      nondet r = oneOf(s.boxes)
-      all { free(w, WORKERS), applyState(ranBox(s, w, r)) },
-    },
-    nondet w = oneOf(WORKERS)
-    all { s.pc.get(w) == "running", applyState(finished(s, w)) },
-    nondet w = oneOf(WORKERS)
-    all { s.pc.get(w) == "running", applyState(stoppedInRun(s, w)) },
-    nondet c = oneOf(CALLERS)
-    nondet m = oneOf(MAILBOXES)
-    all { free(c, CALLERS), s.open, not(s.closed.get(m)), CTX.forall(d => not(isAt(s, d, m, "running"))), applyState(closedMailbox(s, m)) },
-    nondet c = oneOf(CALLERS)
-    all { s.scope.shut, free(c, CALLERS), s.open, CTX.forall(d => s.pc.get(d) != "running"), applyState(shutSystem(s)) },
-    all { s.scope.dies, s.alive, applyState(died(s)) },
-  }
-
   invariant contractKept = contract::contractHolds(seen)
+  val invariant = and { contractKept, rulesKept(s) }
+  val keptByEachStep = and { invariant, helpersKept(s) }
+}
 
-  val invariant = and {
-    contractKept,
-    oneRunPerMailbox(s),
-    oneRunner(s),
-    sharesBalanced(s),
-    numberHasABox(s),
-    oneBoxPerMailbox(s),
-    refusalTakesItsOwn(s),
-    noStrandedMessage(s),
-    closedKeepsNothing(s),
-    closeIsAnnounced(s),
-    quietMeansNothingLeft(s),
-  }
+// The model from its first state, which `quint run` walks through.
+module dispatcher_direct_run_impl {
+  import dispatcher_direct_run_steps.*
+  import dispatcher_direct_run_model.*
+
+  action init = startOf(observedAt)
+  action step = stepOf(s, applyState)
+
+  // The start of the induction: every state of `startOf` keeps
+  // `keptByEachStep`.
+  run firstStateTest = startWith("none", CORE).expect(keptByEachStep)
+    .then(startWith("none", SHUT)).expect(keptByEachStep)
+    .then(startWith("none", ALL)).expect(keptByEachStep)
 
   // #1564: a refused sender whose own run was already claimed leaves a newer
   // run in the mailbox untouched, whereas `refusalByMailbox` steals it.
@@ -365,7 +500,7 @@ module dispatcher_direct_run_impl {
     // Simulate another worker having run (a, 1) and a newer run (a, 2) now waiting.
     val t4 = { ...t3, waiting: t3.waiting.set("a", 2), last: t3.last.set("a", 2), shares: 1 }
     val t5 = refusedTwice(t4, 1)
-    all { s' = t5, seen' = observeContract(contract::fresh, t5) }
+    observedAt(t5)
       .expect(not(refusalTakesItsOwn(s)) and not(contractKept))
   }
 
@@ -377,7 +512,7 @@ module dispatcher_direct_run_impl {
     val t2 = { ...t1, boxes: Set(("a", 1), ("a", 2)) }
     val t3 = ranBox(t2, 11, ("a", 1))
     val t4 = ranBox(t3, 12, ("a", 2))
-    all { s' = t4, seen' = observeContract(contract::fresh, t4) }
+    observedAt(t4)
       .expect(and {
         s.pc.get(11) == "running", s.no.get(11) == 2, s.pc.get(12) == "idle",
         oneRunner(s), oneRunPerMailbox(s), contractKept,
@@ -385,8 +520,33 @@ module dispatcher_direct_run_impl {
   }
 }
 
+// The proof by induction that `quint verify` checks, here for `stepOfSender`: a
+// step from any state that keeps `keptByEachStep` leads to a state that keeps
+// it. With the other two files, `keptByEachStep`, and with it `invariant`, holds
+// after any number of steps of `stepOf`, and `firstStateTest` shows that it holds
+// at first.
+module dispatcher_direct_run_induction {
+  import dispatcher_direct_run_steps.*
+  import dispatcher_direct_run_model.*
+
+  // Whether the state is still the freely chosen one.
+  var isAnywhere: bool
+
+  action init = all { anyStateKept(assumedAt), isAnywhere' = true }
+  action step = all { isAnywhere, isAnywhere' = false, stepOfSender(s, applyState) }
+
+  // The contract, which the chosen state keeps as well, and after the step
+  // `keptByEachStep`: `isAnywhere or keptByEachStep`, in the form that Apalache
+  // splits into the parts of the invariant.
+  val inductive = and {
+    contractKept,
+    (if (isAnywhere) Set() else Set(true)).forall(_ => keptByEachStep),
+  }
+}
+
 module dispatcher_direct_run_replay {
-  import dispatcher_direct_run_impl.*
+  import dispatcher_direct_run_steps.*
+  import dispatcher_direct_run_model.*
 
   type Step =
     | Init
@@ -418,7 +578,7 @@ module dispatcher_direct_run_replay {
   }
 
   action rSend(c: int, m: str): bool = all {
-    free(c, CALLERS),
+    free(s, c, CALLERS),
     s.sends < s.scope.sends,
     not(s.closed.get(m)),
     takeStep(sent(s, c, m), Send({ c: c, m: m })),
@@ -434,7 +594,7 @@ module dispatcher_direct_run_replay {
   }
   action rRefuse(c: int): bool = all {
     s.pc.get(c) == "hand",
-    mayRefuse,
+    mayRefuse(s),
     takeStep(refusedOnce(s, c), Refuse({ c: c })),
   }
   action rRefuseAgain(c: int): bool = all {
@@ -442,7 +602,7 @@ module dispatcher_direct_run_replay {
     takeStep(refusedTwice(s, c), RefuseAgain({ c: c })),
   }
   action rRunBox(w: int, r: Ref): bool = all {
-    free(w, WORKERS),
+    free(s, w, WORKERS),
     s.boxes.contains(r),
     takeStep(ranBox(s, w, r), RunBox({ c: w, m: r._1, n: r._2 })),
   }
@@ -455,14 +615,14 @@ module dispatcher_direct_run_replay {
     takeStep(stoppedInRun(s, w), StopInRun({ c: w })),
   }
   action rClose(c: int, m: str): bool = all {
-    free(c, CALLERS),
+    free(s, c, CALLERS),
     s.open,
     not(s.closed.get(m)),
     CTX.forall(d => not(isAt(s, d, m, "running"))),
     takeStep(closedMailbox(s, m), Close({ c: c, m: m })),
   }
   action rShut(c: int): bool = all {
-    free(c, CALLERS),
+    free(s, c, CALLERS),
     s.open,
     CTX.forall(d => s.pc.get(d) != "running"),
     takeStep(shutSystem(s), Shut({ c: c })),
@@ -477,7 +637,7 @@ module dispatcher_direct_run_replay {
     lastStep' = Rest,
   }
 
-  val starters = CALLERS.filter(c => free(c, CALLERS))
+  val starters = CALLERS.filter(c => free(s, c, CALLERS))
   action replayMessages = any {
     all {
       starters != Set(),
@@ -506,9 +666,9 @@ module dispatcher_direct_run_replay {
       rFinish(w),
     },
     all {
-      WORKERS.filter(c => free(c, WORKERS)) != Set(),
+      WORKERS.filter(c => free(s, c, WORKERS)) != Set(),
       s.boxes != Set(),
-      nondet w = oneOf(WORKERS.filter(c => free(c, WORKERS)))
+      nondet w = oneOf(WORKERS.filter(c => free(s, c, WORKERS)))
       nondet r = oneOf(s.boxes)
       rRunBox(w, r),
     },

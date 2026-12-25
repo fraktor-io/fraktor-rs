@@ -1,0 +1,9 @@
+{
+  "spec": "crates/actor/kernel/specs/impl/dispatcher_direct_run_turn_impl.qnt",
+  "main": "dispatcher_direct_run_turn_induction",
+  "invariant": "inductive",
+  "max_steps": 1,
+  "timeout_sec": 60,
+  "full_max_steps": 1,
+  "full_timeout_sec": 300
+}
