@@ -16,22 +16,23 @@
 
 //! Default snapshot adapter used when no [`SnapshotAdapter`] is configured.
 
-use alloc::string::ToString;
+use alloc::format;
+use core::any::type_name;
 
 use fraktor_actor_kernel::kernel::{actor::supervision::ActorError, message::Message};
 
 use crate::{EffectorError, SnapshotAdapter};
 
-/// Placeholder adapter that reports [`EffectorError::SnapshotConversion`] if snapshots are used
-/// without registering a [`SnapshotAdapter`].
+/// Stores the state itself (`NoOpSnapshotAdapter.scala:24-26`).
 pub(crate) struct NoOpSnapshotAdapter;
 
-impl<S> SnapshotAdapter<S> for NoOpSnapshotAdapter {
-  fn adapt_to_journal(&self, _state: &S) -> Message {
-    Message::new(())
+impl<S: Clone + Send + Sync + 'static> SnapshotAdapter<S> for NoOpSnapshotAdapter {
+  fn adapt_to_journal(&self, state: &S) -> Message {
+    Message::new(state.clone())
   }
 
-  fn adapt_from_journal(&self, _payload: &Message) -> Result<S, ActorError> {
-    Err(EffectorError::SnapshotConversion("no snapshot adapter configured".to_string()).into())
+  fn adapt_from_journal(&self, payload: &Message) -> Result<S, ActorError> {
+    let state = payload.downcast_ref::<S>().cloned();
+    state.ok_or_else(|| EffectorError::SnapshotConversion(format!("the snapshot is not a {}", type_name::<S>())).into())
   }
 }

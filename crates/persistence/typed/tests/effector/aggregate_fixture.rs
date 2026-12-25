@@ -63,7 +63,8 @@ pub(crate) type MoveOnly = PhantomData<Cell<()>>;
 
 pub(crate) struct Event(pub(crate) u64, pub(crate) MoveOnly);
 
-pub(crate) struct State(pub(crate) Vec<u64>, pub(crate) MoveOnly);
+#[derive(Clone)]
+pub(crate) struct State(pub(crate) Vec<u64>, pub(crate) PhantomData<()>);
 
 /// A command that is not `Sync`. It is `Clone` only because a [`StashBuffer`] asks for that.
 #[derive(Clone)]

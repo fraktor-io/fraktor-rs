@@ -67,7 +67,9 @@ fn should_keep_stored_events_when_a_supervisor_inside_the_effector_restarts() {
     }
     assert!(!fixture.has_stopped(&aggregate), "{case}");
     assert!(ends.lock().expect("ends").is_empty(), "{case}");
+    fixture.take_log();
     fixture.send(&aggregate, Kind::Read, 3);
+    assert_eq!(fixture.take_log(), ["handled 3"], "{case}: the command runs");
     assert_eq!(fixture.held(), [1], "{case}: stored events survive inner restart");
   }
 }
@@ -86,7 +88,9 @@ fn should_preserve_stored_events_across_backoff_restart_inside_effector() {
   fixture.send(&aggregate, Kind::Crash, 2);
   time.time_passes(BACKOFF * 2);
   run_until_idle(&fixture.kit);
+  fixture.take_log();
   fixture.send(&aggregate, Kind::Read, 3);
+  assert_eq!(fixture.take_log(), ["handled 3"], "the command runs after the backoff");
   assert!(!fixture.has_stopped(&aggregate));
   assert!(ends.lock().expect("ends").is_empty());
   assert_eq!(fixture.held(), [1]);

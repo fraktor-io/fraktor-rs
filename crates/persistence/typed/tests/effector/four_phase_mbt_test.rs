@@ -20,12 +20,14 @@
 
 use std::{
   collections::VecDeque,
+  error::Error,
+  fmt,
   future::{poll_fn, ready, Future, Ready},
   marker::PhantomData,
   num::NonZeroU64,
   pin::Pin,
   sync::{
-    atomic::{AtomicUsize, Ordering},
+    atomic::{AtomicBool, AtomicUsize, Ordering},
     Arc, Mutex,
   },
   task::{Poll, Waker},
@@ -152,6 +154,8 @@ impl TaggedGate {
 struct MbtJournal {
   rows: Arc<Mutex<Vec<JournalRecord>>>,
   deleted_to: Arc<Mutex<[u64; 2]>>,
+  /// The sequence number after which the last replay of each entity started.
+  replayed_after: Arc<Mutex<[u64; 2]>>,
   read_gate: TaggedGate,
   write_gate: TaggedGate,
 }
@@ -210,7 +214,10 @@ impl JournalPort for MbtJournal {
     ready(Ok(()))
   }
 
-  fn read_highest_sequence_nr<'a>(&'a self, persistence_id: &'a str, _: u64) -> Self::HighestSeqNrFuture<'a> {
+  fn read_highest_sequence_nr<'a>(&'a self, persistence_id: &'a str, from: u64) -> Self::HighestSeqNrFuture<'a> {
+    if let Some(idx) = PIDS.iter().position(|p| *p == persistence_id) {
+      self.replayed_after.lock().expect("replayed after")[idx] = from;
+    }
     let rows = Arc::clone(&self.rows);
     let pid = persistence_id.to_owned();
     self.read_gate.gate(persistence_id, move |reply| match reply {
@@ -227,6 +234,7 @@ impl JournalPort for MbtJournal {
 #[derive(Clone, Default)]
 struct MbtSnapshotStore {
   snapshots: Arc<Mutex<Vec<SnapshotRecord>>>,
+  deleted_to: Arc<Mutex<[u64; 2]>>,
   load_gate: TaggedGate,
   save_gate: TaggedGate,
 }
@@ -273,6 +281,9 @@ impl SnapshotStorePort for MbtSnapshotStore {
   }
 
   fn delete_snapshots<'a>(&'a self, pid: &'a str, criteria: SnapshotSelection) -> Self::DeleteManyFuture<'a> {
+    if let Some(idx) = PIDS.iter().position(|p| *p == pid) {
+      self.deleted_to.lock().expect("deleted")[idx] = criteria.max_sequence_nr;
+    }
     self
       .snapshots
       .lock()
@@ -282,10 +293,24 @@ impl SnapshotStorePort for MbtSnapshotStore {
   }
 }
 
-struct CsvAdapter;
+/// Records the length of each state that it turns into a snapshot.
+struct CsvAdapter(Arc<AtomicUsize>);
+
+/// The failure of the snapshot signal handler, which the supervisor resumes after.
+#[derive(Debug)]
+struct SignalHandlerFailed;
+
+impl fmt::Display for SignalHandlerFailed {
+  fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    f.write_str("the snapshot signal handler failed")
+  }
+}
+
+impl Error for SignalHandlerFailed {}
 
 impl SnapshotAdapter<State> for CsvAdapter {
   fn adapt_to_journal(&self, state: &State) -> Message {
+    self.0.store(state.0.len(), Ordering::SeqCst);
     Message::new(state.0.iter().map(u64::to_string).collect::<Vec<_>>().join(","))
   }
 
@@ -321,6 +346,9 @@ struct Observed {
   deleted_events_to: [u64; 2],
   stashed_count: [usize; 2],
   post_rec_snap: [bool; 2],
+  loaded_snap: [u64; 2],
+  deleted_snaps_to: [u64; 2],
+  signal_len: [usize; 2],
   signals: Vec<String>,
 }
 
@@ -335,12 +363,18 @@ struct FourPhaseWorld {
   delete_events: bool,
   actors: [Option<ActorRef<Cmd>>; 2],
   watched: [Option<ActorRef<()>>; 2],
+  /// Watched too, but the signal handler handles its end and notes the state it saw.
+  noted: [Option<ActorRef<()>>; 2],
+  signal_len: [Arc<AtomicUsize>; 2],
   recovered_once: [Arc<AtomicUsize>; 2],
   state_len: [Arc<AtomicUsize>; 2],
   sent_reads: [usize; 2],
   handled_reads: [Arc<AtomicUsize>; 2],
   post_rec_snap: [bool; 2],
   backing_off: [bool; 2],
+  /// Whether an entity persisted an event and its callback has not run yet.
+  callback_due: [Arc<AtomicBool>; 2],
+  fail_snapshot_signal: [Arc<AtomicBool>; 2],
   signals: Arc<Mutex<Vec<String>>>,
   next_val: u64,
 }
@@ -358,12 +392,16 @@ impl FourPhaseWorld {
       delete_events: false,
       actors: [None, None],
       watched: [None, None],
+      noted: [None, None],
+      signal_len: [Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0))],
       recovered_once: [Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0))],
       state_len: [Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0))],
       sent_reads: [0, 0],
       handled_reads: [Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0))],
       post_rec_snap: [false, false],
       backing_off: [false, false],
+      callback_due: [Arc::new(AtomicBool::new(false)), Arc::new(AtomicBool::new(false))],
+      fail_snapshot_signal: [Arc::new(AtomicBool::new(false)), Arc::new(AtomicBool::new(false))],
       signals: Arc::new(Mutex::new(Vec::new())),
       next_val: 1,
     }
@@ -435,8 +473,13 @@ impl FourPhaseWorld {
     let watched = kit.spawn(Behaviors::receive_message(|()| Behaviors::stopped()));
     let watched_ref = watched.clone();
     self.watched[id] = Some(watched);
+    let noted = kit.spawn(Behaviors::receive_message(|()| Behaviors::stopped()));
+    let (noted_ref, noted_in_handler) = (noted.clone(), noted.clone());
+    self.noted[id] = Some(noted);
+    let signal_len = Arc::clone(&self.signal_len[id]);
 
     let sigs = Arc::clone(&self.signals);
+    let fail_snapshot_signal = Arc::clone(&self.fail_snapshot_signal[id]);
     let mut cfg = EventSourcedEffectorConfig::new(
       PIDS[id],
       || State(Vec::new(), PhantomData),
@@ -447,9 +490,13 @@ impl FourPhaseWorld {
       IdAdapter,
     )
     .with_stash_capacity(NonZeroU64::new(3).expect("non-zero"))
-    .with_snapshot_adapter(CsvAdapter)
+    .with_snapshot_adapter(CsvAdapter(Arc::clone(&self.state_len[id])))
     .with_retention(RetentionCriteria::snapshot_every(2, 1, self.delete_events).expect("valid"))
-    .with_signal_handler(move |_, sig| match sig {
+    .with_signal_handler(move |state, sig| match sig {
+      | EffectorSignal::Actor(Signal::Terminated(terminated)) if *terminated.actor_ref() == noted_in_handler => {
+        signal_len.store(state.0.len(), Ordering::SeqCst);
+        Ok(true)
+      },
       | EffectorSignal::Actor(Signal::Terminated(_)) => {
         sigs.lock().expect("sigs").push("TerminatedDeathPact".into());
         Ok(false)
@@ -466,6 +513,10 @@ impl FourPhaseWorld {
           | _ => return Ok(true),
         };
         sigs.lock().expect("sigs").push(name.into());
+        if matches!(es, EventSourcedSignal::SnapshotCompleted(_)) && fail_snapshot_signal.swap(false, Ordering::SeqCst)
+        {
+          return Err(SignalHandlerFailed.into());
+        }
         Ok(true)
       },
       | _ => Ok(true),
@@ -476,18 +527,24 @@ impl FourPhaseWorld {
     let rec_flag = Arc::clone(&self.recovered_once[id]);
     let st_len = Arc::clone(&self.state_len[id]);
     let reads = Arc::clone(&self.handled_reads[id]);
+    let callback_due = Arc::clone(&self.callback_due[id]);
     let inner = EventSourcedEffector::behavior(cfg, move |_, state: &State, eff| {
       rec_flag.fetch_add(1, Ordering::SeqCst);
       st_len.store(state.0.len(), Ordering::SeqCst);
       let st_len = Arc::clone(&st_len);
       let reads = Arc::clone(&reads);
+      callback_due.store(false, Ordering::SeqCst);
+      let callback_due = Arc::clone(&callback_due);
       Ok(Behaviors::try_receive(move |ctx: &mut dyn ActorContext<Cmd>, cmd: Cmd| match cmd {
         | Cmd::Add(v) => {
           let st_len = Arc::clone(&st_len);
           let eff_for_cb = eff.clone();
+          let callback_due = Arc::clone(&callback_due);
+          callback_due.store(true, Ordering::SeqCst);
           eff.persist_event(ctx, Event(v, PhantomData), move |_, _| {
             let len = eff_for_cb.with_state(|s| s.0.len())?;
             st_len.store(len, Ordering::SeqCst);
+            callback_due.store(false, Ordering::SeqCst);
             Ok(Behaviors::same())
           })
         },
@@ -497,8 +554,10 @@ impl FourPhaseWorld {
         },
       }))
     });
+    let inner = Behaviors::supervise(inner).on_failure::<SignalHandlerFailed>(SupervisorStrategy::resume());
     let actor = kit.spawn(Behaviors::setup(move |ctx: &mut dyn ActorContext<Cmd>| {
       ctx.watch(&watched_ref);
+      ctx.watch(&noted_ref);
       inner.clone()
     }));
     self.actors[id] = Some(actor);
@@ -536,6 +595,9 @@ impl FourPhaseWorld {
     }
     if self.backing_off[id] {
       return "BackingOff".into();
+    }
+    if self.callback_due[id].load(Ordering::SeqCst) {
+      return "HeldSnap".into();
     }
     if self.recovered_once[id].load(Ordering::SeqCst) > 0 {
       return "Running".into();
@@ -619,16 +681,15 @@ impl Driver for FourPhaseWorld {
         }
         run_until_idle(self.kit.as_ref().expect("kit"));
       },
+      | "SignalDuringWrite" => {
+        let id = pick::<usize>(step, "id");
+        self.noted[id].take().expect("an actor that still runs").tell(());
+        run_until_idle(self.kit.as_ref().expect("kit"));
+      },
       | "WriteOk" => {
         let id = pick::<usize>(step, "id");
         self.journal.write_gate.release_for(PIDS[id], Reply::Ok);
         run_until_idle(self.kit.as_ref().expect("kit"));
-        // State update already happened on persist; reflect live stored length if snapshotting.
-        if self.snaps.save_gate.has_pending_for(PIDS[id]) {
-          let stored = self.journal.rows.lock().expect("rows").iter().filter(|r| r.persistence_id == PIDS[id]).count()
-            + self.journal.deleted_to.lock().expect("deleted")[id] as usize;
-          self.state_len[id].store(stored, Ordering::SeqCst);
-        }
       },
       | "WriteFail" => {
         let id = pick::<usize>(step, "id");
@@ -646,6 +707,12 @@ impl Driver for FourPhaseWorld {
       | "SnapSaveOk" => {
         let id = pick::<usize>(step, "id");
         self.post_rec_snap[id] = false;
+        self.snaps.save_gate.release_for(PIDS[id], Reply::Ok);
+        run_until_idle(self.kit.as_ref().expect("kit"));
+      },
+      | "SnapSignalFail" => {
+        let id = pick::<usize>(step, "id");
+        self.fail_snapshot_signal[id].store(true, Ordering::SeqCst);
         self.snaps.save_gate.release_for(PIDS[id], Reply::Ok);
         run_until_idle(self.kit.as_ref().expect("kit"));
       },
@@ -702,6 +769,9 @@ impl QuintState<FourPhaseWorld> for Observed {
       deleted_events_to: *d.journal.deleted_to.lock().expect("deleted"),
       stashed_count,
       post_rec_snap: d.post_rec_snap,
+      loaded_snap: *d.journal.replayed_after.lock().expect("replayed after"),
+      signal_len: [0, 1].map(|i| d.signal_len[i].load(Ordering::SeqCst)),
+      deleted_snaps_to: *d.snaps.deleted_to.lock().expect("deleted"),
       signals: d.signals.lock().expect("sigs").clone(),
     })
   }
@@ -715,6 +785,10 @@ fn four_phase_replays_all_runs() {
     ("optionalSnapshotFallbackTest", 4),
     ("postRecoverySnapshotNoDeleteTest", 5),
     ("retentionSnapshotAndDeleteTest", 14),
+    ("snapshotDeletionWithoutEventDeletionTest", 14),
+    ("restartFromSnapshotReplaysNothingTest", 10),
+    ("failedSnapshotSignalHoldsEffectsTest", 11),
+    ("signalDuringWriteSeesCommittedStateTest", 9),
     ("backoffPreservesStashAndRejectStopsTest", 12),
     ("recoveryTimeoutReturnsPermitTest", 4),
     ("recoveryTimeoutAndSignalDeathPactTest", 6),
@@ -765,6 +839,34 @@ fn four_phase_rejects_broken_traces() {
       )],
       violates: ("deletedWithinSnapshot", "snapSaveOk"),
       diverges: "retentionSnapshotAndDeleteTest step 8 SnapSaveOk.deletedEventsTo: expected [3,0], got [0,0]",
+    },
+    Mutant {
+      name: "BugDeletesKeptSnapshot",
+      run: "snapshotDeletionWithoutEventDeletionTest",
+      edits: &[("if (withEvents) upper - 1 else upper\n", "if (withEvents) upper - 1 else upper + 1\n")],
+      violates: ("keptSnapshotsStay", "snapSaveOk"),
+      diverges: "snapshotDeletionWithoutEventDeletionTest step 8 SnapSaveOk.deletedSnapsTo: expected [1,0], got [0,0]",
+    },
+    Mutant {
+      name: "BugCountsEventsBeforeSnapshot",
+      run: "restartFromSnapshotReplaysNothingTest",
+      edits: &[("val replayed = newLen - loadedSnap[id]\n", "val replayed = newLen\n")],
+      violates: ("postRecoverySnapshotNeeded", "replayOk"),
+      diverges: "restartFromSnapshotReplaysNothingTest step 9 ReplayOk.phase: expected [\"StoringSnap\",\"NotStarted\"], got [\"Running\",\"NotStarted\"]",
+    },
+    Mutant {
+      name: "BugSignalSeesUnwrittenEvent",
+      run: "signalDuringWriteSeesCommittedStateTest",
+      edits: &[("setAt(signalLen, id, stateLen[id]),", "setAt(signalLen, id, stateLen[id] + 1),")],
+      violates: ("signalSeesCommitted", "signalDuringWrite"),
+      diverges: "signalDuringWriteSeesCommittedStateTest step 7 SignalDuringWrite.signalLen: expected [2,0], got [1,0]",
+    },
+    Mutant {
+      name: "BugRunsEffectsAfterFailedSignal",
+      run: "failedSnapshotSignalHoldsEffectsTest",
+      edits: &[("phase' = setAt(phase, id, \"HeldSnap\"),", "phase' = setAt(phase, id, \"Running\"),")],
+      violates: ("failedSignalHolds", "snapSignalFail"),
+      diverges: "failedSnapshotSignalHoldsEffectsTest step 9 SnapSignalFail.phase: expected [\"Running\",\"NotStarted\"], got [\"HeldSnap\",\"NotStarted\"]",
     },
   ];
   assert_rejects_mutants(SPEC, &mutants, FourPhaseWorld::new);

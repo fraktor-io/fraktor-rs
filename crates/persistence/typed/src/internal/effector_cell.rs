@@ -43,14 +43,6 @@ impl<S> StateBorrow<'_, S> {
   pub(crate) fn as_ref(&self) -> Option<&S> {
     self.value.as_ref()
   }
-
-  /// Transforms the borrowed state in place. If `f` panics, the state was moved into `f` and
-  /// cannot be restored; if a later operation panics after `update` returns, `Drop` restores it.
-  pub(crate) fn update(&mut self, f: impl FnOnce(S) -> S) -> Result<(), EffectorError> {
-    let current = self.value.take().ok_or(EffectorError::NotReady)?;
-    self.value = Some(f(current));
-    Ok(())
-  }
 }
 
 impl<S> Drop for StateBorrow<'_, S> {
@@ -64,6 +56,9 @@ impl<S> Drop for StateBorrow<'_, S> {
 /// Completed write or snapshot batch handed back to `EffectorHost` to drive snapshotting or
 /// post-persist side effects.
 pub(crate) type CompletedPersist<E, M> = (SnapshotAfterPersist, Vec<E>, Option<PersistContinuation<E, M>>);
+
+/// The events and the callback that waited for a snapshot.
+pub(crate) type DeferredEffects<E, M> = (Vec<E>, Option<PersistContinuation<E, M>>);
 
 /// Outcome of admitting an incoming input into the effector cell.
 pub(crate) enum AdmitOutcome<M: 'static> {
@@ -96,10 +91,12 @@ struct CellMeta<E, M: 'static> {
 ///
 /// The host owns the cell strongly and handles reference it weakly. `state` lives in a separate
 /// mutex from `meta` and is borrowed through [`StateBorrow`] so no lock is held across user code.
+/// `state` is what the journal has confirmed; `updated_state` exists only during a write.
 pub(crate) struct EffectorCell<S, E, M: 'static> {
   pub(crate) setup: BehaviorSetup<S, E>,
   pub(crate) stash: Arc<SharedStash<M>>,
   state: Mutex<Option<S>>,
+  updated_state: Mutex<Option<S>>,
   meta: Mutex<CellMeta<E, M>>,
 }
 
@@ -116,7 +113,13 @@ impl<S, E, M: 'static> EffectorCell<S, E, M> {
       recovery_timer: None,
       recovery_generation: 0,
     };
-    Self { setup, stash, state: Mutex::new(Some(initial_state)), meta: Mutex::new(meta) }
+    Self {
+      setup,
+      stash,
+      state: Mutex::new(Some(initial_state)),
+      updated_state: Mutex::new(None),
+      meta: Mutex::new(meta),
+    }
   }
 
   /// Borrows `&S` without holding any lock across the caller's execution.
@@ -125,25 +128,37 @@ impl<S, E, M: 'static> EffectorCell<S, E, M> {
     StateBorrow { slot: &self.state, value }
   }
 
-  /// Replaces the stored state (used after loading a snapshot).
+  /// Replaces the stored state.
   pub(crate) fn replace_state(&self, new_state: S) {
     let previous = self.state.lock().replace(new_state);
     drop(previous);
   }
 
-  /// Takes `S` out to transform it via `apply_event` with no lock held.
-  pub(crate) fn take_state(&self) -> Option<S> {
-    self.state.lock().take()
+  /// Returns a copy of `S` for `apply_event`, made with no lock held.
+  pub(crate) fn clone_state(&self) -> Option<S>
+  where
+    S: Clone,
+  {
+    self.borrow_state().as_ref().cloned()
   }
 
-  /// Restores `S` after `apply_event`.
-  pub(crate) fn put_state(&self, state: S) {
-    *self.state.lock() = Some(state);
+  /// Keeps the state with the events of the write that just began. Until the journal has confirmed
+  /// them, everyone else sees the state before them (`Running.scala:719-722,731-734`).
+  pub(crate) fn hold_updated_state(&self, state: S) {
+    let previous = self.updated_state.lock().replace(state);
+    drop(previous);
   }
 
-  /// Returns whether the aggregate state slot currently holds a value.
-  pub(crate) fn has_state(&self) -> bool {
-    self.state.lock().is_some()
+  /// Takes the state with the events of the write that failed.
+  pub(crate) fn take_updated_state(&self) -> Option<S> {
+    self.updated_state.lock().take()
+  }
+
+  /// Makes the state with the confirmed events visible (`Running.scala:815`).
+  pub(crate) fn publish_updated_state(&self) {
+    if let Some(state) = self.take_updated_state() {
+      self.replace_state(state);
+    }
   }
 
   pub(crate) fn seq_nr(&self) -> u64 {
@@ -266,14 +281,11 @@ impl<S, E, M: 'static> EffectorCell<S, E, M> {
     true
   }
 
-  /// Records progress and sequence number for a delivered journal message in Phase 3
-  /// (`ReplayingEvents.scala:145-160`), even if the event adapter filters it out.
+  /// Records the sequence number of a delivered journal message in Phase 3, even if the event
+  /// adapter filters it out. Only an applied event or a finished batch is progress for the recovery
+  /// timeout (`ReplayingEvents.scala:145-200`).
   pub(crate) fn mark_replayed_message(&self, seq_nr: u64) {
-    let mut meta = self.meta.lock();
-    meta.seq_nr = seq_nr;
-    if let EffectorPhaseState::ReplayingEvents { event_seen_in_interval, .. } = &mut meta.phase {
-      *event_seen_in_interval = true;
-    }
+    self.meta.lock().seq_nr = seq_nr;
   }
 
   /// Records a replayed event in Phase 3 (`ReplayingEvents`).
@@ -388,25 +400,32 @@ impl<S, E, M: 'static> EffectorCell<S, E, M> {
       EffectorPhaseState::StoringSnapshot { expected_seq_nr, snapshot_reason, in_flight_events, continuation };
   }
 
-  /// Completes Phase 4c (`StoringSnapshot`) when `persistence_id` and `sequence_nr` match the
-  /// in-flight save request, and transitions to Phase 4a (`HandlingCommands`).
-  pub(crate) fn finish_storing_snapshot(
-    &self,
-    persistence_id: &str,
-    sequence_nr: u64,
-  ) -> Option<CompletedPersist<E, M>> {
+  /// Returns why the snapshot in flight was taken when `persistence_id` and `sequence_nr` match it.
+  /// The phase stays, because the signal handler may still fail.
+  pub(crate) fn storing_snapshot(&self, persistence_id: &str, sequence_nr: u64) -> Option<SnapshotAfterPersist> {
     if persistence_id != self.setup.config.persistence.persistence_id {
       return None;
     }
+    match &self.meta.lock().phase {
+      | EffectorPhaseState::StoringSnapshot { expected_seq_nr, snapshot_reason, .. }
+        if *expected_seq_nr == sequence_nr =>
+      {
+        Some(*snapshot_reason)
+      },
+      | _ => None,
+    }
+  }
+
+  /// Completes Phase 4c (`StoringSnapshot`), and transitions to Phase 4a (`HandlingCommands`).
+  pub(crate) fn finish_storing_snapshot(&self) -> Option<DeferredEffects<E, M>> {
     let mut meta = self.meta.lock();
-    match &meta.phase {
-      | EffectorPhaseState::StoringSnapshot { expected_seq_nr, .. } if *expected_seq_nr == sequence_nr => {},
-      | _ => return None,
+    if !matches!(meta.phase, EffectorPhaseState::StoringSnapshot { .. }) {
+      return None;
     }
     let prev = mem::replace(&mut meta.phase, EffectorPhaseState::HandlingCommands);
     match prev {
-      | EffectorPhaseState::StoringSnapshot { snapshot_reason, in_flight_events, continuation, .. } => {
-        Some((snapshot_reason, in_flight_events, continuation))
+      | EffectorPhaseState::StoringSnapshot { in_flight_events, continuation, .. } => {
+        Some((in_flight_events, continuation))
       },
       | _ => None,
     }

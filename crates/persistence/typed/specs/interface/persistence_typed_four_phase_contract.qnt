@@ -40,7 +40,9 @@ module persistence_typed_four_phase_contract {
     | WriteOk({ id: int })
     | WriteFail({ id: int })
     | WriteReject({ id: int })
+    | SignalDuringWrite({ id: int })
     | SnapSaveOk({ id: int })
+    | SnapSignalFail({ id: int })
     | BackoffElapsed({ id: int })
 
   pure val ENTITIES = Set(0, 1)
@@ -59,13 +61,19 @@ module persistence_typed_four_phase_contract {
   var deletedEventsTo: List[int]
   var stashedCount: List[int]
   var postRecSnap: List[bool]
+  // The sequence number of the snapshot that the current recovery started from.
+  var loadedSnap: List[int]
+  var deletedSnapsTo: List[int]
+  // The length of the state that the last signal during a write saw.
+  var signalLen: List[int]
   var signals: List[str]
 
   pure def setAt(xs: List[a], i: int, v: a): List[a] = xs.replaceAt(i, v)
   pure def other(id: int): int = if (id == 0) 1 else 0
   pure def isRecovering(p: str): bool = p == "LoadSnap" or p == "Replay"
   pure def waitsForReady(p: str): bool =
-    p == "WaitPermit" or p == "LoadSnap" or p == "Replay" or p == "Persisting" or p == "StoringSnap" or p == "BackingOff"
+    p == "WaitPermit" or p == "LoadSnap" or p == "Replay" or p == "Persisting" or p == "StoringSnap"
+      or p == "HeldSnap" or p == "BackingOff"
 
   pure def grantIfWaiting(phases: List[str], freedId: int): { phases: List[str], holder: int } = {
     val peer = other(freedId)
@@ -86,6 +94,7 @@ module persistence_typed_four_phase_contract {
     deletedEventsTo' = [0, 0],
     stashedCount' = [0, 0],
     postRecSnap' = [false, false],
+    loadedSnap' = [0, 0], deletedSnapsTo' = [0, 0], signalLen' = [0, 0],
     signals' = [],
   }
 
@@ -109,7 +118,8 @@ module persistence_typed_four_phase_contract {
     phase' = setAt(phase, id, if (permitHolder == -1) "LoadSnap" else "WaitPermit"),
     permitHolder' = if (permitHolder == -1) id else permitHolder,
     stateLen' = stateLen, snapSeq' = snapSeq, deletedEventsTo' = deletedEventsTo,
-    stashedCount' = stashedCount, postRecSnap' = postRecSnap, signals' = signals,
+    stashedCount' = stashedCount, postRecSnap' = postRecSnap,
+    loadedSnap' = loadedSnap, deletedSnapsTo' = deletedSnapsTo, signalLen' = signalLen, signals' = signals,
   }
 
   action snapLoadOk(id: int): bool = all {
@@ -120,7 +130,9 @@ module persistence_typed_four_phase_contract {
     phase' = setAt(phase, id, "Replay"),
     permitHolder' = permitHolder,
     stateLen' = stateLen, snapSeq' = snapSeq, deletedEventsTo' = deletedEventsTo,
-    stashedCount' = stashedCount, postRecSnap' = postRecSnap, signals' = signals,
+    stashedCount' = stashedCount, postRecSnap' = postRecSnap,
+    loadedSnap' = setAt(loadedSnap, id, snapSeq[id]),
+    deletedSnapsTo' = deletedSnapsTo, signalLen' = signalLen, signals' = signals,
   }
 
   action snapLoadFail(id: int): bool = {
@@ -137,13 +149,17 @@ module persistence_typed_four_phase_contract {
       stateLen' = stateLen, snapSeq' = snapSeq, deletedEventsTo' = deletedEventsTo,
       stashedCount' = if (nextPhase == "Stopped") setAt(stashedCount, id, 0) else stashedCount,
       postRecSnap' = postRecSnap,
+      loadedSnap' = if (optionalSnap) setAt(loadedSnap, id, 0) else loadedSnap,
+      deletedSnapsTo' = deletedSnapsTo, signalLen' = signalLen,
       signals' = if (optionalSnap) signals else signals.append("RecoveryFailed"),
     }
   }
 
   action replayOk(id: int): bool = {
-    val replayed = if (id == 0) seeded else 0
-    val newLen = if (stateLen[id] > replayed) stateLen[id] else replayed
+    val stored = if (id == 0) seeded else 0
+    val newLen = if (stateLen[id] > stored) stateLen[id] else stored
+    // Only the events after the loaded snapshot are replayed (`ReplayingEvents.scala:324-329`).
+    val replayed = newLen - loadedSnap[id]
     val triggerPostSnap = replayed >= SNAP_EVERY
     val myPhase = if (triggerPostSnap) "StoringSnap" else "Running"
     val released = grantIfWaiting(setAt(phase, id, myPhase), id)
@@ -159,6 +175,7 @@ module persistence_typed_four_phase_contract {
       deletedEventsTo' = deletedEventsTo,
       stashedCount' = if (triggerPostSnap) stashedCount else setAt(stashedCount, id, 0),
       postRecSnap' = setAt(postRecSnap, id, triggerPostSnap),
+      loadedSnap' = loadedSnap, deletedSnapsTo' = deletedSnapsTo, signalLen' = signalLen,
       signals' = signals.append("RecoveryCompleted"),
     }
   }
@@ -176,6 +193,7 @@ module persistence_typed_four_phase_contract {
       stateLen' = stateLen, snapSeq' = snapSeq, deletedEventsTo' = deletedEventsTo,
       stashedCount' = if (nextPhase == "Stopped") setAt(stashedCount, id, 0) else stashedCount,
       postRecSnap' = postRecSnap,
+      loadedSnap' = loadedSnap, deletedSnapsTo' = deletedSnapsTo, signalLen' = signalLen,
       signals' = signals.append("RecoveryFailed"),
     }
   }
@@ -192,6 +210,7 @@ module persistence_typed_four_phase_contract {
       stateLen' = stateLen, snapSeq' = snapSeq, deletedEventsTo' = deletedEventsTo,
       stashedCount' = setAt(stashedCount, id, 0),
       postRecSnap' = postRecSnap,
+      loadedSnap' = loadedSnap, deletedSnapsTo' = deletedSnapsTo, signalLen' = signalLen,
       signals' = signals.append("TerminatedDeathPact"),
     }
   }
@@ -209,6 +228,22 @@ module persistence_typed_four_phase_contract {
     stateLen' = stateLen, snapSeq' = snapSeq, deletedEventsTo' = deletedEventsTo,
     stashedCount' = if (waitsForReady(phase[id])) setAt(stashedCount, id, stashedCount[id] + 1) else stashedCount,
     postRecSnap' = postRecSnap,
+    loadedSnap' = loadedSnap, deletedSnapsTo' = deletedSnapsTo, signalLen' = signalLen,
+    signals' = signals,
+  }
+
+  // Until the write succeeds, a signal handler sees the state before it (`Running.scala:731-734,878-889`).
+  action signalDuringWrite(id: int): bool = all {
+    ENTITIES.contains(id),
+    phase[id] == "Persisting",
+    lastAction' = SignalDuringWrite({ id: id }),
+    optionalSnap' = optionalSnap, backoff' = backoff, seeded' = seeded, deleteEvents' = deleteEvents,
+    phase' = phase,
+    permitHolder' = permitHolder,
+    stateLen' = stateLen, snapSeq' = snapSeq, deletedEventsTo' = deletedEventsTo,
+    stashedCount' = stashedCount,
+    postRecSnap' = postRecSnap,
+    loadedSnap' = loadedSnap, deletedSnapsTo' = deletedSnapsTo, signalLen' = setAt(signalLen, id, stateLen[id]),
     signals' = signals,
   }
 
@@ -227,6 +262,7 @@ module persistence_typed_four_phase_contract {
       deletedEventsTo' = deletedEventsTo,
       stashedCount' = if (shouldSnap) stashedCount else setAt(stashedCount, id, 0),
       postRecSnap' = setAt(postRecSnap, id, false),
+      loadedSnap' = loadedSnap, deletedSnapsTo' = deletedSnapsTo, signalLen' = signalLen,
       signals' = signals,
     }
   }
@@ -243,6 +279,7 @@ module persistence_typed_four_phase_contract {
       stateLen' = stateLen, snapSeq' = snapSeq, deletedEventsTo' = deletedEventsTo,
       stashedCount' = if (nextPhase == "Stopped") setAt(stashedCount, id, 0) else stashedCount,
       postRecSnap' = postRecSnap,
+      loadedSnap' = loadedSnap, deletedSnapsTo' = deletedSnapsTo, signalLen' = signalLen,
       signals' = signals.append("JournalPersistFailed"),
     }
   }
@@ -257,16 +294,31 @@ module persistence_typed_four_phase_contract {
     stateLen' = stateLen, snapSeq' = snapSeq, deletedEventsTo' = deletedEventsTo,
     stashedCount' = setAt(stashedCount, id, 0),
     postRecSnap' = postRecSnap,
+    loadedSnap' = loadedSnap, deletedSnapsTo' = deletedSnapsTo, signalLen' = signalLen,
     signals' = signals.append("JournalPersistRejected"),
+  }
+
+  // The end of the range that retention deletes after a snapshot at `seq`. The snapshot after a
+  // recovery deletes nothing.
+  pure def keptFrom(isPost: bool, seq: int): int = if (not(isPost) and seq > SNAP_EVERY) seq - SNAP_EVERY else 0
+
+  // With event deletion, the snapshots are deleted once the events are gone, and the snapshot at the
+  // end of the range stays (`Running.scala:926-943,1050-1066`).
+  pure def snapshotsDeletedTo(before: int, withEvents: bool, upper: int): int = {
+    val last = if (withEvents) upper - 1 else upper
+    if (last > 0) last else before
+  }
+
+  pure def afterSnapshotSaved(sent: List[str], withEvents: bool, upper: int): List[str] = {
+    val saved = sent.append("SnapshotCompleted")
+    val events = if (withEvents and upper > 0) saved.append("DeleteEventsCompleted") else saved
+    if (snapshotsDeletedTo(0, withEvents, upper) > 0) events.append("DeleteSnapshotsCompleted") else events
   }
 
   action snapSaveOk(id: int): bool = {
     val seq = stateLen[id]
     val isPost = postRecSnap[id]
-    val delUpper = if (not(isPost) and deleteEvents and seq > SNAP_EVERY) seq - SNAP_EVERY else 0
-    val withSnap = signals.append("SnapshotCompleted")
-    val withDelEv = if (delUpper > 0) withSnap.append("DeleteEventsCompleted") else withSnap
-    val withDelSnap = if (delUpper > 1) withDelEv.append("DeleteSnapshotsCompleted") else withDelEv
+    val delUpper = if (deleteEvents) keptFrom(isPost, seq) else 0
     all {
       ENTITIES.contains(id),
       phase[id] == "StoringSnap",
@@ -279,7 +331,36 @@ module persistence_typed_four_phase_contract {
       deletedEventsTo' = if (delUpper > 0) setAt(deletedEventsTo, id, delUpper) else deletedEventsTo,
       stashedCount' = setAt(stashedCount, id, 0),
       postRecSnap' = setAt(postRecSnap, id, false),
-      signals' = withDelSnap,
+      loadedSnap' = loadedSnap,
+      deletedSnapsTo' = setAt(deletedSnapsTo, id, snapshotsDeletedTo(deletedSnapsTo[id], deleteEvents, keptFrom(isPost, seq))),
+      signalLen' = signalLen,
+      signals' = afterSnapshotSaved(signals, deleteEvents, keptFrom(isPost, seq)),
+    }
+  }
+
+  // The snapshot is saved, but the handler of `SnapshotCompleted` fails and a supervisor resumes. The
+  // side effects of the command do not run, and the aggregate keeps waiting (`Running.scala:958-980`).
+  action snapSignalFail(id: int): bool = {
+    val seq = stateLen[id]
+    val isPost = postRecSnap[id]
+    val delUpper = if (deleteEvents) keptFrom(isPost, seq) else 0
+    all {
+      ENTITIES.contains(id),
+      phase[id] == "StoringSnap",
+      not(isPost),
+      lastAction' = SnapSignalFail({ id: id }),
+      optionalSnap' = optionalSnap, backoff' = backoff, seeded' = seeded, deleteEvents' = deleteEvents,
+      phase' = setAt(phase, id, "HeldSnap"),
+      permitHolder' = permitHolder,
+      stateLen' = stateLen,
+      snapSeq' = setAt(snapSeq, id, seq),
+      deletedEventsTo' = setAt(deletedEventsTo, id, if (delUpper > 0) delUpper else deletedEventsTo[id]),
+      stashedCount' = stashedCount,
+      postRecSnap' = setAt(postRecSnap, id, false),
+      loadedSnap' = loadedSnap,
+      deletedSnapsTo' = setAt(deletedSnapsTo, id, snapshotsDeletedTo(deletedSnapsTo[id], deleteEvents, keptFrom(isPost, seq))),
+      signalLen' = signalLen,
+      signals' = afterSnapshotSaved(signals, deleteEvents, keptFrom(isPost, seq)),
     }
   }
 
@@ -291,7 +372,8 @@ module persistence_typed_four_phase_contract {
     phase' = setAt(phase, id, if (permitHolder == -1) "LoadSnap" else "WaitPermit"),
     permitHolder' = if (permitHolder == -1) id else permitHolder,
     stateLen' = stateLen, snapSeq' = snapSeq, deletedEventsTo' = deletedEventsTo,
-    stashedCount' = stashedCount, postRecSnap' = postRecSnap, signals' = signals,
+    stashedCount' = stashedCount, postRecSnap' = postRecSnap,
+    loadedSnap' = loadedSnap, deletedSnapsTo' = deletedSnapsTo, signalLen' = signalLen, signals' = signals,
   }
 
   action step = {
@@ -305,10 +387,12 @@ module persistence_typed_four_phase_contract {
       recoveryTimeout(id),
       recoveryTerminated(id),
       sendCmd(id, kind),
+      signalDuringWrite(id),
       writeOk(id),
       writeFail(id),
       writeReject(id),
       snapSaveOk(id),
+      snapSignalFail(id),
       backoffElapsed(id),
     }
   }
@@ -342,6 +426,20 @@ module persistence_typed_four_phase_contract {
   // Deleted events never exceed the latest saved snapshot sequence number.
   val deletedWithinSnapshot = deletedEventsTo[0] <= snapSeq[0] and deletedEventsTo[1] <= snapSeq[1]
 
+  // Retention keeps the newest batch, so it never deletes the snapshots of that batch.
+  val keptSnapshotsStay = ENTITIES.forall(id => deletedSnapsTo[id] > 0 implies deletedSnapsTo[id] <= snapSeq[id] - SNAP_EVERY)
+
+  // The snapshot after a recovery follows only when a whole batch was replayed.
+  val postRecoverySnapshotNeeded = ENTITIES.forall(id =>
+    postRecSnap[id] and phase[id] == "StoringSnap" implies stateLen[id] - loadedSnap[id] >= SNAP_EVERY)
+
+  // A failed snapshot signal handler never lets the side effects run.
+  val failedSignalHolds = ENTITIES.forall(id => lastAction == SnapSignalFail({ id: id }) implies phase[id] == "HeldSnap")
+
+  // A signal during a write never sees an event that may still be refused.
+  val signalSeesCommitted = ENTITIES.forall(id =>
+    lastAction == SignalDuringWrite({ id: id }) implies signalLen[id] == stateLen[id])
+
   val invariant = all {
     permitBound,
     permitHolderMatches,
@@ -350,6 +448,10 @@ module persistence_typed_four_phase_contract {
     runningStashEmpty,
     validConfig,
     deletedWithinSnapshot,
+    keptSnapshotsStay,
+    postRecoverySnapshotNeeded,
+    failedSignalHolds,
+    signalSeesCommitted,
   }
 
   // --- Named traces for `quint test` and `quint-connect` MBT ---
@@ -381,6 +483,34 @@ module persistence_typed_four_phase_contract {
     .then(sendCmd(0, "Add")).then(writeOk(0))
     .then(sendCmd(0, "Add")).then(writeOk(0)).then(snapSaveOk(0))
     .expect(invariant and snapSeq[0] == 4 and deletedEventsTo[0] == 2)
+
+  run snapshotDeletionWithoutEventDeletionTest = initWith(false, false, 0, false)
+    .then(startEntity(0)).then(snapLoadOk(0)).then(replayOk(0))
+    .then(sendCmd(0, "Add")).then(writeOk(0))
+    .then(sendCmd(0, "Add")).then(writeOk(0)).then(snapSaveOk(0))
+    .then(sendCmd(0, "Add")).then(writeOk(0))
+    .then(sendCmd(0, "Add")).then(writeOk(0)).then(snapSaveOk(0))
+    .expect(invariant and snapSeq[0] == 4 and deletedEventsTo[0] == 0 and deletedSnapsTo[0] == 2
+      and signals == ["RecoveryCompleted", "SnapshotCompleted", "SnapshotCompleted", "DeleteSnapshotsCompleted"])
+
+  run restartFromSnapshotReplaysNothingTest = initWith(false, true, 2, false)
+    .then(startEntity(0)).then(snapLoadOk(0)).then(replayOk(0)).expect(phase[0] == "StoringSnap")
+    .then(snapSaveOk(0)).then(sendCmd(0, "Add")).then(writeFail(0))
+    .then(backoffElapsed(0)).then(snapLoadOk(0)).then(replayOk(0))
+    .expect(invariant and phase[0] == "Running" and loadedSnap[0] == 2 and stateLen[0] == 2)
+
+  run failedSnapshotSignalHoldsEffectsTest = initWith(false, false, 0, false)
+    .then(startEntity(0)).then(snapLoadOk(0)).then(replayOk(0))
+    .then(sendCmd(0, "Add")).then(writeOk(0))
+    .then(sendCmd(0, "Add")).then(sendCmd(0, "Read")).then(writeOk(0))
+    .then(snapSignalFail(0)).expect(phase[0] == "HeldSnap" and snapSeq[0] == 2 and stashedCount[0] == 1)
+    .then(sendCmd(0, "Read")).expect(invariant and phase[0] == "HeldSnap" and stashedCount[0] == 2)
+
+  run signalDuringWriteSeesCommittedStateTest = initWith(false, false, 0, false)
+    .then(startEntity(0)).then(snapLoadOk(0)).then(replayOk(0))
+    .then(sendCmd(0, "Add")).then(writeOk(0))
+    .then(sendCmd(0, "Add")).then(signalDuringWrite(0)).expect(signalLen[0] == 1 and phase[0] == "Persisting")
+    .then(writeOk(0)).expect(invariant and stateLen[0] == 2 and signalLen[0] == 1)
 
   run backoffPreservesStashAndRejectStopsTest = initWith(false, true, 0, false)
     .then(startEntity(0)).then(snapLoadOk(0)).then(replayOk(0))

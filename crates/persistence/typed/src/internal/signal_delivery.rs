@@ -29,7 +29,7 @@ use crate::{
   signal::{EffectorSignal, EventSourcedSignal},
 };
 
-/// Invokes the configured signal handler with `&S` and `signal`.
+/// Invokes the configured signal handler with the confirmed state and `signal`.
 ///
 /// Returns `Ok(true)` if the signal was handled (or if an error occurred while `catch_and_log` is
 /// `true`), `Ok(false)` if unhandled, and `Err(error)` when `catch_and_log` is `false` and the
@@ -40,18 +40,38 @@ pub(crate) fn deliver_config_signal<S, E, M: 'static>(
   signal: &EffectorSignal,
   catch_and_log: bool,
 ) -> Result<bool, ActorError> {
+  let state_guard = cell.borrow_state();
+  deliver_with_state(ctx, cell, state_guard.as_ref(), signal, catch_and_log)
+}
+
+/// Delivers `JournalPersistFailed` or `JournalPersistRejected`, the only signals that see the events
+/// of the write that just failed (`Running.scala:853,863`).
+pub(crate) fn deliver_failed_write_signal<S, E, M: 'static>(
+  ctx: &mut dyn ActorContext<M>,
+  cell: &EffectorCell<S, E, M>,
+  signal: &EffectorSignal,
+) -> Result<bool, ActorError> {
+  let updated = cell.take_updated_state();
+  deliver_with_state(ctx, cell, updated.as_ref(), signal, false)
+}
+
+fn deliver_with_state<S, E, M: 'static>(
+  ctx: &mut dyn ActorContext<M>,
+  cell: &EffectorCell<S, E, M>,
+  state: Option<&S>,
+  signal: &EffectorSignal,
+  catch_and_log: bool,
+) -> Result<bool, ActorError> {
   let Some(handler) = &cell.setup.config.signal_handler else {
     return Ok(log_default_persistence_signal(ctx, signal));
   };
-  let state_guard = cell.borrow_state();
-  let Some(state) = state_guard.as_ref() else {
+  let Some(state) = state else {
     return Ok(log_default_persistence_signal(ctx, signal));
   };
   let mut result = Ok(false);
   let caught = execution_host().catch(&mut || {
     result = handler(state, signal);
   });
-  drop(state_guard);
   let outcome = caught.map_err(ActorError::from_panic_payload).and(result);
   match outcome {
     | Ok(true) => Ok(true),
