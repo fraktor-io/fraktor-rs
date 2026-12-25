@@ -54,9 +54,11 @@ use fraktor_persistence_kernel::{
     protocol::{DeleteMessagesFailure, DeleteMessagesSuccess},
     AsyncWriteJournal, JournalSettings,
   },
+  snapshot::{SnapshotStore, SnapshotStoreSettings},
 };
-use fraktor_persistence_port::journal::{
-  JournalError, JournalPort, JournalRecord, JournalWriteBatch, RecoveryCallback, WriteResult,
+use fraktor_persistence_port::{
+  journal::{JournalError, JournalPort, JournalRecord, JournalWriteBatch, RecoveryCallback, WriteResult},
+  snapshot::{SnapshotError, SnapshotRecord, SnapshotSelection, SnapshotStorePort},
 };
 
 mod context_operations_test;
@@ -104,10 +106,10 @@ impl ShardBoundary for ManualBoundary {
 struct MemJournal(Arc<Mutex<BTreeMap<String, Vec<JournalRecord>>>>);
 
 impl JournalPort for MemJournal {
-  type WriteFuture<'a> = Ready<WriteResult>;
-  type ReplayFuture<'a> = Ready<Result<(), JournalError>>;
-  type HighestSeqNrFuture<'a> = Ready<Result<u64, JournalError>>;
   type DeleteFuture<'a> = Ready<Result<(), JournalError>>;
+  type HighestSeqNrFuture<'a> = Ready<Result<u64, JournalError>>;
+  type ReplayFuture<'a> = Ready<Result<(), JournalError>>;
+  type WriteFuture<'a> = Ready<WriteResult>;
 
   fn write_messages(&self, batches: Vec<JournalWriteBatch>) -> Self::WriteFuture<'_> {
     let mut store = self.0.lock().expect("journal");
@@ -389,7 +391,8 @@ fn classic_at_least_once_delivery_recovers_and_delivers_after_replay() {
   assert!(entries.contains(&"confirm:1:true".to_string()));
   assert!(entries.contains(&"confirm:1:false".to_string()));
 
-  // Re-host a second incarnation on the same journal: recovery replays "m1" and delivers after replay.
+  // Re-host a second incarnation on the same journal: recovery replays "m1" and delivers after
+  // replay.
   delivered.lock().expect("delivered").clear();
   let log2 = Arc::new(Mutex::new(Vec::new()));
   let log2_c = Arc::clone(&log2);
@@ -514,10 +517,10 @@ fn classic_rejected_write_pops_pending_handler_and_unblocks_subsequent_writes() 
   }
 
   impl JournalPort for RejectFirstJournal {
-    type WriteFuture<'a> = Ready<WriteResult>;
-    type ReplayFuture<'a> = Ready<Result<(), JournalError>>;
-    type HighestSeqNrFuture<'a> = Ready<Result<u64, JournalError>>;
     type DeleteFuture<'a> = Ready<Result<(), JournalError>>;
+    type HighestSeqNrFuture<'a> = Ready<Result<u64, JournalError>>;
+    type ReplayFuture<'a> = Ready<Result<(), JournalError>>;
+    type WriteFuture<'a> = Ready<WriteResult>;
 
     fn write_messages(&self, batches: Vec<JournalWriteBatch>) -> Self::WriteFuture<'_> {
       let mut flag = self.rejected_once.lock().expect("flag");
@@ -609,7 +612,8 @@ fn classic_rejected_write_pops_pending_handler_and_unblocks_subsequent_writes() 
 }
 
 #[test]
-/// `AtLeastOnceDelivery.scala:371-377` replaces the state only: it neither sends nor starts the timer.
+/// `AtLeastOnceDelivery.scala:371-377` replaces the state only: it neither sends nor starts the
+/// timer.
 fn classic_set_delivery_snapshot_after_recovery_only_replaces_the_state() {
   struct RestoreBehavior {
     dest: ActorPath,
@@ -749,4 +753,263 @@ fn classic_writer_uuid_is_a_new_random_uuid_for_each_incarnation() {
     assert_eq!(groups.iter().map(|group| group.len()).collect::<Vec<_>>(), [8, 4, 4, 4, 12], "{uuid}");
     assert!(groups[2].starts_with('4') && groups[3].starts_with(['8', '9', 'a', 'b']), "{uuid}");
   }
+}
+
+#[derive(Clone)]
+struct FailingSnapshotStore {
+  fail_load: bool,
+}
+
+impl SnapshotStorePort for FailingSnapshotStore {
+  type DeleteFuture<'a> = Ready<Result<(), SnapshotError>>;
+  type DeleteManyFuture<'a> = Ready<Result<(), SnapshotError>>;
+  type LoadFuture<'a> = Ready<Result<Option<SnapshotRecord>, SnapshotError>>;
+  type SaveFuture<'a> = Ready<Result<(), SnapshotError>>;
+
+  fn load_snapshot<'a>(&'a self, _persistence_id: &'a str, _criteria: SnapshotSelection) -> Self::LoadFuture<'a> {
+    if self.fail_load {
+      ready(Err(SnapshotError::Unavailable("corrupt snapshot".into())))
+    } else {
+      ready(Ok(None))
+    }
+  }
+
+  fn save_snapshot(&self, _snapshot: SnapshotRecord) -> Self::SaveFuture<'_> {
+    ready(Ok(()))
+  }
+
+  fn delete_snapshot<'a>(
+    &'a self,
+    _persistence_id: &'a str,
+    _sequence_nr: u64,
+    _timestamp_millis: Option<u64>,
+  ) -> Self::DeleteFuture<'a> {
+    ready(Ok(()))
+  }
+
+  fn delete_snapshots<'a>(
+    &'a self,
+    _persistence_id: &'a str,
+    _criteria: SnapshotSelection,
+  ) -> Self::DeleteManyFuture<'a> {
+    ready(Ok(()))
+  }
+}
+
+struct SnapshotRecoveryProbe {
+  pid: String,
+  snapshot_plugin: String,
+  log: Arc<Mutex<Vec<String>>>,
+  failures: Arc<Mutex<Vec<(String, bool)>>>,
+  stops: Arc<AtomicUsize>,
+}
+
+impl PersistentActorBehavior for SnapshotRecoveryProbe {
+  fn persistence_id(&self) -> &str {
+    &self.pid
+  }
+
+  fn snapshot_plugin_id(&self) -> &str {
+    &self.snapshot_plugin
+  }
+
+  fn receive_recover(
+    &mut self,
+    _ctx: &mut RecoveryContext<'_, '_, Self>,
+    event: RecoveryEvent,
+  ) -> Result<(), ActorError> {
+    match event {
+      | RecoveryEvent::SnapshotOffer(_) => self.log.lock().expect("log").push("snapshot".into()),
+      | RecoveryEvent::Event(repr) => {
+        let text = repr.payload.downcast_ref::<String>().expect("string event");
+        self.log.lock().expect("log").push(format!("rec:{text}"));
+      },
+      | RecoveryEvent::RecoveryCompleted => self.log.lock().expect("log").push("recovered".into()),
+    }
+    Ok(())
+  }
+
+  fn receive_command(&mut self, ctx: &mut CommandContext<'_, '_, Self>, message: Message) -> Result<(), ActorError> {
+    if let Some(text) = message.downcast_ref::<String>().cloned() {
+      ctx.persist(Message::new(text), |this, _ctx, event| {
+        let text = event.downcast_ref::<String>().expect("string event");
+        this.log.lock().expect("log").push(format!("cmd:{text}"));
+        Ok(())
+      })?;
+    }
+    Ok(())
+  }
+
+  fn on_recovery_failure(&mut self, cause: &ActorError, event: Option<&Message>) {
+    self.failures.lock().expect("failures").push((cause.to_string(), event.is_some()));
+  }
+
+  fn post_stop(&mut self, _ctx: &mut ActorContext<'_>) -> Result<(), ActorError> {
+    self.stops.fetch_add(1, Ordering::SeqCst);
+    Ok(())
+  }
+}
+
+/// `Eventsourced.scala:696-715`: `SnapshotStoreSettings::with_snapshot_is_optional(true)`
+/// propagates from the resolved snapshot store plugin into live `EventsourcedActor` recovery,
+/// falling back to replaying all journal events on `LoadSnapshotFailed`.
+#[test]
+fn classic_snapshot_is_optional_true_falls_back_to_event_replay_on_load_failure() {
+  let journal = MemJournal::default();
+  {
+    let mut seed_system = build_system(journal.clone());
+    let seed = seed_system.actor_of(EventsourcedActor::props(|| SpecActor {
+      pid: "snap-opt-true".into(),
+      log: Arc::default(),
+      dest: None,
+      overflow: InternalStashOverflowStrategy::ThrowOverflowException,
+      internal_cap: None,
+    }));
+    seed.tell(SpecMsg::Persist("e1".into()), seed.no_sender());
+    seed.tell(SpecMsg::Persist("e2".into()), seed.no_sender());
+    seed_system.run_until_idle();
+  }
+
+  let default_snap = "failing-optional-snap";
+  let named_snap = "named-optional-snap";
+  let persistence_setup = PersistenceSetup::new()
+    .with_plugin(
+      JOURNAL,
+      PluginSettings::new(move |_, _| {
+        let j = journal.clone();
+        Ok(AsyncWriteJournal::props(move || j.clone()))
+      })
+      .with_journal(JournalSettings::new()),
+    )
+    .with_default_journal(JOURNAL)
+    .with_plugin(
+      default_snap,
+      PluginSettings::new(|_, _| Ok(SnapshotStore::props(|| FailingSnapshotStore { fail_load: true })))
+        .with_snapshot_store(SnapshotStoreSettings::new().with_snapshot_is_optional(true)),
+    )
+    .with_default_snapshot_store(default_snap)
+    .with_plugin(
+      named_snap,
+      PluginSettings::new(|_, _| Ok(SnapshotStore::props(|| FailingSnapshotStore { fail_load: true })))
+        .with_snapshot_store(SnapshotStoreSettings::new().with_snapshot_is_optional(true)),
+    );
+  let setup = ActorSystemSetup::empty()
+    .with_setup(persistence_setup)
+    .with_setup(ClockSetup::new(KernelArc::new(HandClock::default())));
+  let mut system = ActorSystem::with_setup("SnapOptTrue", Arc::new(ManualBoundary(ChannelBoundary::new())), setup);
+
+  let (log, failures, stops) = (Arc::default(), Arc::default(), Arc::new(AtomicUsize::new(0)));
+  let (log_c, failures_c, stops_c) = (Arc::clone(&log), Arc::clone(&failures), Arc::clone(&stops));
+  let actor = system.actor_of(EventsourcedActor::props(move || SnapshotRecoveryProbe {
+    pid: "snap-opt-true".into(),
+    snapshot_plugin: String::new(),
+    log: Arc::clone(&log_c),
+    failures: Arc::clone(&failures_c),
+    stops: Arc::clone(&stops_c),
+  }));
+  actor.tell("e3".to_string(), actor.no_sender());
+  system.run_until_idle();
+
+  assert_eq!(*log.lock().expect("log"), vec!["rec:e1", "rec:e2", "recovered", "cmd:e3"]);
+  assert!(failures.lock().expect("failures").is_empty());
+  assert_eq!(stops.load(Ordering::SeqCst), 0);
+
+  // Also verify explicit `snapshot_plugin_id()` resolves the named plugin's `snapshot_is_optional`.
+  let (named_log, named_failures, named_stops) = (Arc::default(), Arc::default(), Arc::new(AtomicUsize::new(0)));
+  let (nl, nf, ns) = (Arc::clone(&named_log), Arc::clone(&named_failures), Arc::clone(&named_stops));
+  system.actor_of(EventsourcedActor::props(move || SnapshotRecoveryProbe {
+    pid: "snap-opt-true".into(),
+    snapshot_plugin: named_snap.into(),
+    log: Arc::clone(&nl),
+    failures: Arc::clone(&nf),
+    stops: Arc::clone(&ns),
+  }));
+  system.run_until_idle();
+
+  assert_eq!(*named_log.lock().expect("log"), vec!["rec:e1", "rec:e2", "rec:e3", "recovered"]);
+  assert!(named_failures.lock().expect("failures").is_empty());
+  assert_eq!(named_stops.load(Ordering::SeqCst), 0);
+}
+
+/// `Eventsourced.scala:696-721`: with `snapshot-is-optional = false` (default),
+/// `LoadSnapshotFailed` invokes `on_recovery_failure(cause, None)`, stops the actor, and returns
+/// its recovery permit.
+#[test]
+fn classic_snapshot_is_optional_false_fails_recovery_and_stops_actor_on_load_failure() {
+  let journal = MemJournal::default();
+  {
+    let mut seed_system = build_system(journal.clone());
+    let seed = seed_system.actor_of(EventsourcedActor::props(|| SpecActor {
+      pid: "snap-opt-false".into(),
+      log: Arc::default(),
+      dest: None,
+      overflow: InternalStashOverflowStrategy::ThrowOverflowException,
+      internal_cap: None,
+    }));
+    seed.tell(SpecMsg::Persist("e1".into()), seed.no_sender());
+    seed_system.run_until_idle();
+  }
+
+  let strict_snap = "failing-strict-snap";
+  let healthy_snap = "healthy-snap";
+  let persistence_setup = PersistenceSetup::new()
+    .with_max_concurrent_recoveries(1)
+    .with_plugin(
+      JOURNAL,
+      PluginSettings::new(move |_, _| {
+        let j = journal.clone();
+        Ok(AsyncWriteJournal::props(move || j.clone()))
+      })
+      .with_journal(JournalSettings::new()),
+    )
+    .with_default_journal(JOURNAL)
+    .with_plugin(
+      strict_snap,
+      PluginSettings::new(|_, _| Ok(SnapshotStore::props(|| FailingSnapshotStore { fail_load: true })))
+        .with_snapshot_store(SnapshotStoreSettings::new()),
+    )
+    .with_default_snapshot_store(strict_snap)
+    .with_plugin(
+      healthy_snap,
+      PluginSettings::new(|_, _| Ok(SnapshotStore::props(|| FailingSnapshotStore { fail_load: false })))
+        .with_snapshot_store(SnapshotStoreSettings::new()),
+    );
+  let setup = ActorSystemSetup::empty()
+    .with_setup(persistence_setup)
+    .with_setup(ClockSetup::new(KernelArc::new(HandClock::default())));
+  let mut system = ActorSystem::with_setup("SnapOptFalse", Arc::new(ManualBoundary(ChannelBoundary::new())), setup);
+
+  let (log, failures, stops) = (Arc::default(), Arc::default(), Arc::new(AtomicUsize::new(0)));
+  let (log_c, failures_c, stops_c) = (Arc::clone(&log), Arc::clone(&failures), Arc::clone(&stops));
+  system.actor_of(EventsourcedActor::props(move || SnapshotRecoveryProbe {
+    pid: "snap-opt-false".into(),
+    snapshot_plugin: String::new(),
+    log: Arc::clone(&log_c),
+    failures: Arc::clone(&failures_c),
+    stops: Arc::clone(&stops_c),
+  }));
+  system.run_until_idle();
+
+  assert!(log.lock().expect("log").is_empty());
+  let recorded = failures.lock().expect("failures").clone();
+  assert_eq!(recorded.len(), 1);
+  assert!(recorded[0].0.contains("corrupt snapshot"), "{}", recorded[0].0);
+  assert!(!recorded[0].1, "LoadSnapshotFailed passes event = None");
+  assert_eq!(stops.load(Ordering::SeqCst), 1);
+
+  // Recovery permit (capacity 1) must have been returned so a subsequent actor can recover.
+  let (next_log, next_failures, next_stops) = (Arc::default(), Arc::default(), Arc::new(AtomicUsize::new(0)));
+  let (nl, nf, ns) = (Arc::clone(&next_log), Arc::clone(&next_failures), Arc::clone(&next_stops));
+  system.actor_of(EventsourcedActor::props(move || SnapshotRecoveryProbe {
+    pid: "snap-opt-false".into(),
+    snapshot_plugin: healthy_snap.into(),
+    log: Arc::clone(&nl),
+    failures: Arc::clone(&nf),
+    stops: Arc::clone(&ns),
+  }));
+  system.run_until_idle();
+
+  assert_eq!(*next_log.lock().expect("log"), vec!["rec:e1", "recovered"]);
+  assert!(next_failures.lock().expect("failures").is_empty());
+  assert_eq!(next_stops.load(Ordering::SeqCst), 0);
 }
