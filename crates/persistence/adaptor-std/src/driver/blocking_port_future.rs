@@ -44,19 +44,40 @@ const PARALLEL_IDLE_TIMEOUT: Duration = Duration::from_secs(1);
 struct ParallelState {
   queue: VecDeque<Job>,
   idle_workers: usize,
+  live_workers: usize,
   closed: bool,
 }
 
 struct ParallelPool {
   name: String,
+  idle_timeout: Duration,
   state: Mutex<ParallelState>,
   cv: Condvar,
 }
 
 impl ParallelPool {
+  fn try_new(name: String, idle_timeout: Duration) -> io::Result<Arc<Self>> {
+    let pool = Arc::new(Self {
+      name,
+      idle_timeout,
+      state: Mutex::new(ParallelState { queue: VecDeque::new(), idle_workers: 0, live_workers: 0, closed: false }),
+      cv: Condvar::new(),
+    });
+    pool.spawn_worker()?;
+    Ok(pool)
+  }
+
   fn spawn_worker(self: &Arc<Self>) -> io::Result<()> {
+    {
+      let mut state = self.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+      state.live_workers += 1;
+    }
     let pool = Arc::clone(self);
-    thread::Builder::new().name(self.name.clone()).spawn(move || pool.worker_loop())?;
+    if let Err(err) = thread::Builder::new().name(self.name.clone()).spawn(move || pool.worker_loop()) {
+      let mut state = self.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+      state.live_workers -= 1;
+      return Err(err);
+    }
     Ok(())
   }
 
@@ -69,14 +90,18 @@ impl ParallelPool {
             break Some(job);
           }
           if state.closed {
+            state.live_workers -= 1;
             break None;
           }
           state.idle_workers += 1;
           let (guard, timeout) =
-            self.cv.wait_timeout(state, PARALLEL_IDLE_TIMEOUT).unwrap_or_else(|poisoned| poisoned.into_inner());
+            self.cv.wait_timeout(state, self.idle_timeout).unwrap_or_else(|poisoned| poisoned.into_inner());
           state = guard;
           state.idle_workers -= 1;
-          if timeout.timed_out() && state.queue.is_empty() {
+          // Always retain at least one core worker until the pool is closed so a subsequent
+          // spawn failure on a burst submission can never strand queued jobs (#2479).
+          if timeout.timed_out() && state.queue.is_empty() && state.live_workers > 1 {
+            state.live_workers -= 1;
             break None;
           }
         }
@@ -89,6 +114,10 @@ impl ParallelPool {
   }
 
   fn submit(self: &Arc<Self>, job: Job) {
+    self.submit_with(job, Self::spawn_worker);
+  }
+
+  fn submit_with(self: &Arc<Self>, job: Job, spawner: impl FnOnce(&Arc<Self>) -> io::Result<()>) {
     let need_worker = {
       let mut state = self.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
       if state.closed {
@@ -98,7 +127,7 @@ impl ParallelPool {
       state.queue.len() > state.idle_workers
     };
     if need_worker {
-      if self.spawn_worker().is_err() {
+      if spawner(self).is_err() {
         self.cv.notify_one();
       }
     } else {
@@ -139,12 +168,7 @@ impl IoExecutor {
   /// Creates a dynamic parallel worker pool that reuses idle threads and spawns additional workers
   /// on demand so blocked calls never starve concurrent calls (#2479).
   pub(crate) fn try_parallel(name: impl Into<String>) -> io::Result<Self> {
-    let pool = Arc::new(ParallelPool {
-      name: name.into(),
-      state: Mutex::new(ParallelState { queue: VecDeque::new(), idle_workers: 0, closed: false }),
-      cv: Condvar::new(),
-    });
-    pool.spawn_worker()?;
+    let pool = ParallelPool::try_new(name.into(), PARALLEL_IDLE_TIMEOUT)?;
     Ok(Self { mode: ExecutorMode::Parallel(pool) })
   }
 
