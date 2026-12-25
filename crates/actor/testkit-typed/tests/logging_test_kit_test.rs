@@ -23,6 +23,7 @@
 
 use std::{
   any::Any,
+  io,
   panic::{self, panic_any, AssertUnwindSafe},
   sync::{
     atomic::{AtomicUsize, Ordering},
@@ -363,7 +364,7 @@ fn dead_letter_info_names_the_typed_command_for_self_ref_behind_interceptor() {
     probe_ref.tell(ctx.self_ref());
     Behaviors::ignore::<Command>()
   }))
-  .on_failure::<std::io::Error>(SupervisorStrategy::restart());
+  .on_failure::<io::Error>(SupervisorStrategy::restart());
   let actor = kit.spawn(behavior);
   let self_ref = probe.receive_message();
   kit.stop(&actor);

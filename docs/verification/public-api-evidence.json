@@ -5287,7 +5287,7 @@
       "typed-context-ask-start"
     ],
     "quint": [
-      "crates/actor/typed/specs/context_ask_start.qnt#invariant"
+      "crates/actor/typed/specs/interface/context_ask_start_contract.qnt#invariant"
     ],
     "scope": "An ask from a typed actor's context makes its request with the reply address, names it, sends it, and then hands the outcome to the asker from the completion callback, without a tick. A request function that fails leaves no outcome, and the address ends at the timeout."
   },
@@ -5296,8 +5296,8 @@
       "typed-context-ask-start"
     ],
     "quint": [
-      "crates/actor/typed/specs/context_ask_start.qnt#outcomeOf",
-      "crates/actor/typed/specs/context_ask_start.qnt#theKindNamesTheReason"
+      "crates/actor/typed/specs/interface/context_ask_start_contract.qnt#outcomeOf",
+      "crates/actor/typed/specs/interface/context_ask_start_contract.qnt#theKindNamesTheReason"
     ],
     "scope": "The function of a context ask gets the reply, or the failure with its own type and reason: a TimeoutException for a recipient that has ended or does not answer, and a NonPositiveAskTimeoutError for a timeout of zero."
   },

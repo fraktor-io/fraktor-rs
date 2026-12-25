@@ -1,7 +1,7 @@
 {
   "issue": 2463,
   "behavior": "An ask to a recipient that has ended fails at once and still sends its request, whose reply goes to dead letters (Pekko v2.0.0 AskPattern.scala:144-183).",
-  "spec": "crates/actor/typed/specs/context_ask_start.qnt",
+  "spec": "crates/actor/typed/specs/interface/context_ask_start_contract.qnt",
   "module": "context_ask_start",
   "run": "anEndedRecipientStillGetsTheRequestTest",
   "replay": "typed-context-ask-start",

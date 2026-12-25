@@ -225,7 +225,11 @@ fn wrong_type_through_resolved_adapter_ref_matches_original_ref_behavior() {
       unhandled_ref.tell(String::from("unhandled"));
     }
   });
-  assert!(kit.system().classic().event_stream().subscribe(Some(subscriber.clone()), EventClass::of::<UnhandledMessage>()));
+  assert!(kit
+    .system()
+    .classic()
+    .event_stream()
+    .subscribe(Some(subscriber.clone()), EventClass::of::<UnhandledMessage>()));
 
   let resolved_wrong = resolver.resolve_actor_ref::<String>(&resolver.to_serialization_format(&adapter_ref));
   resolved_wrong.tell(String::from("wrong-type"));

@@ -1,7 +1,7 @@
 {
   "issue": 2489,
   "behavior": "An ask whose request function fails sends nothing and has no outcome, and its reply address stays until a reply or the timeout (Pekko v2.0.0 AskPattern.scala:178-183, ActorContextImpl.scala:230-234).",
-  "spec": "crates/actor/typed/specs/context_ask_start.qnt",
+  "spec": "crates/actor/typed/specs/interface/context_ask_start_contract.qnt",
   "module": "context_ask_start",
   "run": "aFailedRequestHasNoOutcomeTest",
   "replay": "typed-context-ask-start"

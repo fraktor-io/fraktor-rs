@@ -38,6 +38,7 @@ mod pekko_spec_spec;
 mod test_actor_cell_semantics_test;
 mod test_actor_ref_child_stop_order_test;
 mod test_actor_ref_lock_free_test;
+mod test_actor_ref_non_actor_supervisor_test;
 mod test_actor_ref_property_test;
 mod test_actor_ref_spec;
 mod test_actor_ref_watch_test;
