@@ -587,7 +587,7 @@ impl SharedTables {
   /// If the executor rejects the first run twice, returns
   /// [`RejectedExecutionException`] to the caller without catching it
   /// (`Dispatcher.scala:146-171`).
-  fn start_installed_actor(
+  pub(super) fn start_installed_actor(
     &self,
     mailbox: &Arc<Mailbox<ActorCell>>,
     parent: Option<&ActorRef>,
@@ -624,6 +624,22 @@ impl SharedTables {
     strategy: SupervisorStrategy,
     origin: SpawnOrigin,
     recheck_parent: bool,
+  ) -> Result<ActorRef, ActorCreationError> {
+    self.install_actor_with_start(actor, parent, strategy, origin, recheck_parent, true)
+  }
+
+  /// Installs `actor` below `parent` and optionally calls
+  /// [`start_installed_actor`](Self::start_installed_actor) immediately.
+  /// Synchronous pool routers pass `start_immediately = false` so routees
+  /// start before the head is scheduled (`RoutedActorCell.scala:114-130`, #2651).
+  pub(super) fn install_actor_with_start(
+    &self,
+    actor: NewActor,
+    parent: Option<ActorRef>,
+    strategy: SupervisorStrategy,
+    origin: SpawnOrigin,
+    recheck_parent: bool,
+    start_immediately: bool,
   ) -> Result<ActorRef, ActorCreationError> {
     // A top-level actor is created without a parent handle; the user
     // guardian is the parent that creates it.
@@ -696,7 +712,7 @@ impl SharedTables {
       }
       parent_hub.init_child(&self_ref);
     }
-    if !deferred {
+    if !deferred && start_immediately {
       self.start_installed_actor(&mailbox, parent_ref, &self_ref)?;
     }
     Ok(self_ref)

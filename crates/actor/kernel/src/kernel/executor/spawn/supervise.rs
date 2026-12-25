@@ -121,8 +121,11 @@ impl SharedTables {
       self.abort_unstarted_child(child);
       return;
     }
-    if let Some(hub) = parent.children_hub() {
-      hub.init_child(child);
+    let registered = parent.children_hub().is_some_and(|hub| hub.init_or_has_child(child));
+    if !registered {
+      self
+        .publish_error(&parent, &format!("received Supervise from unregistered child {child}, this will not end well"));
+      return;
     }
     match catch_unwind(|| self.point_child(child)) {
       | Ok(Ok(())) => self.publish_now_supervising(&parent, child),

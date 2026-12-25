@@ -55,10 +55,14 @@ pub(crate) struct ActorNode {
   /// `ActorSelection` walks (`..`, `*`, `getSingleChild`) see termination
   /// immediately even if another handle still keeps the parent's `ActorRef`.
   in_parent: AtomicBool,
-  /// `true` for an unparented `TestActorRef` attached to a non-cell
-  /// supervisor; keeps it out of guardian branch accounting while letting its
-  /// descendants resolve it as their live parent while `active` is `true`.
+  /// `true` for an unparented `TestActorRef` or detached router routee whose
+  /// head was rejected; keeps it out of guardian branch accounting while
+  /// letting its descendants resolve it as their live parent while `active` is
+  /// `true`.
   unparented: AtomicBool,
+  /// Ensures `branch_hub.dec_active()` runs at most once even if a detached
+  /// routee releases its branch count before `stop_all` tears it down (#2651).
+  branch_released: AtomicBool,
   deferred_pool: LockCell<Option<DeferredPool>>,
   children: Arc<ChildrenHub>,
 }
@@ -92,6 +96,7 @@ impl ActorNode {
       active: AtomicBool::new(false),
       in_parent: AtomicBool::new(false),
       unparented: AtomicBool::new(false),
+      branch_released: AtomicBool::new(false),
       deferred_pool: LockCell::new(locks.new_lock(), "ActorNode::deferred_pool", deferred_pool),
       children,
     }
@@ -156,6 +161,22 @@ impl ActorNode {
   pub(in super::super) fn mark_active_unparented(&self) -> bool {
     self.unparented.store(true, Ordering::Release);
     !self.active.swap(true, Ordering::AcqRel)
+  }
+
+  /// Claims the one-time release of this node's guardian branch active count.
+  pub(in super::super) fn claim_branch_release(&self) -> Option<Guardian> {
+    if !self.branch_released.swap(true, Ordering::AcqRel) {
+      self.branch
+    } else {
+      None
+    }
+  }
+
+  /// Detaches a running routee from its refused router head so it continues
+  /// running without a registered parent (`RoutedActorCell.scala:114-130`, #2651).
+  pub(in super::super) fn mark_detached_unparented(&self) {
+    self.in_parent.store(false, Ordering::Release);
+    self.unparented.store(true, Ordering::Release);
   }
 
   /// Marks this actor as removed from its parent's children container.

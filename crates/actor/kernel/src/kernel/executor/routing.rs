@@ -614,10 +614,12 @@ impl SharedTables {
     let head_ref = ActorRef::for_routed(self.spawn_actor_id(&path), path, Arc::clone(&routed));
     let parent_for_cleanup = parent.clone();
     let head_ref_for_abort = head_ref.clone();
+    let head_mailbox = Arc::clone(&mailbox);
+    let has_sync_pool = first.is_some();
     let head = NewActor::new(name, head_ref, ActorRefKind::RouterHead, head_props, (setup, mailbox))
       .with_pool(waiting)
       .with_child_names_after(first_routees);
-    let head_ref = match self.install_actor(head, parent, strategy, origin, recheck_parent) {
+    let head_ref = match self.install_actor_with_start(head, parent, strategy, origin, recheck_parent, !has_sync_pool) {
       | Ok(head_ref) => head_ref,
       | Err(error) => {
         if let Some(first) = first {
@@ -632,10 +634,30 @@ impl SharedTables {
       },
     };
     if let Some(first) = first {
-      if let Err(error) = self.start_pool_routees(&head_ref, first) {
-        // `RepointableActorRef.point` drains held messages inside the `try` of
-        // `ActorRefProvider.scala:745-762`, so `Children.makeChild` unreserves
-        // the name before throwing to the caller (`Children.scala:335-337`).
+      // `RoutedActorCell.start` starts the initial routees and runs
+      // `preSuperStart` before `super.start()` schedules the head
+      // (`RoutedActorCell.scala:114-130`, `RepointableActorRef.scala:129-131`, #2651).
+      let (endpoint, problem) = match self.start_pool_routees_holding(&head_ref, first) {
+        | Ok(started) => started,
+        | Err(error) => {
+          self.free_failed_router_name(parent_for_cleanup.as_ref(), &head_ref);
+          self.abort_rejected_router_head(&head_ref, parent_for_cleanup.as_ref());
+          return Err(error.into());
+        },
+      };
+      if let Err(error) = self.start_installed_actor(&head_mailbox, parent_for_cleanup.as_ref(), &head_ref) {
+        if let ActorCreationError::RejectedExecution(rejected) = error {
+          // `RoutedActorCell.start` does not stop routees when `super.start()`
+          // throws (`RoutedActorCell.scala:114-130`, #2651).
+          self.abort_rejected_router_head_keeping_routees(&head_ref, parent_for_cleanup.as_ref());
+          let problem = Self::router_queue_problem(&head_ref.path(), &props);
+          return Err(Self::refuse_queue(problem, Box::new(rejected)).into());
+        }
+        self.free_failed_router_name(parent_for_cleanup.as_ref(), &head_ref);
+        self.abort_rejected_router_head(&head_ref, parent_for_cleanup.as_ref());
+        return Err(error);
+      }
+      if let Err(error) = self.finish_pool_routees_start(&head_ref, &endpoint, problem) {
         self.free_failed_router_name(parent_for_cleanup.as_ref(), &head_ref);
         self.abort_rejected_router_head(&head_ref, parent_for_cleanup.as_ref());
         return Err(error.into());
@@ -728,11 +750,6 @@ impl SharedTables {
       }
     }
     Ok(prepared)
-  }
-
-  pub(super) fn start_pool_routees(&self, head: &ActorRef, pool: PoolRoutees) -> Result<(), ConfigurationException> {
-    let (endpoint, problem) = self.start_pool_routees_holding(head, pool)?;
-    self.finish_pool_routees_start(head, &endpoint, problem)
   }
 
   /// Starts the initial routees and runs the initial resize while keeping
