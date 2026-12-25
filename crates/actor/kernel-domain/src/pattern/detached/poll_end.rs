@@ -18,7 +18,8 @@
 //! What the one that polled a detached future does after a poll that left it pending.
 
 /// What the one that polled a detached future does after a poll that left it pending.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(test, derive(Debug))]
 pub enum PollEnd {
   /// A wake came during the poll: hand the next poll over.
   Again,

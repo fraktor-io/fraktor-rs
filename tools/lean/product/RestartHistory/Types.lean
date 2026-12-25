@@ -656,6 +656,26 @@ structure pattern.circuit_breaker_machine.CircuitBreakerMachine where
   failure_count : Std.U32
   probe_available : Bool
 
+/-- [fraktor_actor_kernel_domain::pattern::detached::poll_end::PollEnd]
+    Source: 'crates/actor/kernel-domain/src/pattern/detached/poll_end.rs', lines 23:0-30:1
+    Visibility: public -/
+@[discriminant isize]
+inductive pattern.detached.poll_end.PollEnd where
+| Again : pattern.detached.poll_end.PollEnd
+| Wait : pattern.detached.poll_end.PollEnd
+| Release : pattern.detached.poll_end.PollEnd
+
+/-- [fraktor_actor_kernel_domain::pattern::detached::run_phase::RunPhase]
+    Source: 'crates/actor/kernel-domain/src/pattern/detached/run_phase.rs', lines 35:0-46:1
+    Visibility: public -/
+@[discriminant isize]
+inductive pattern.detached.run_phase.RunPhase where
+| Waiting : pattern.detached.run_phase.RunPhase
+| Scheduled : pattern.detached.run_phase.RunPhase
+| Polling : pattern.detached.run_phase.RunPhase
+| Woken : pattern.detached.run_phase.RunPhase
+| Ended : pattern.detached.run_phase.RunPhase
+
 /-- [fraktor_actor_kernel_domain::pattern::reset_timeout_backoff::ResetTimeoutBackoff]
     Source: 'crates/actor/kernel-domain/src/pattern/reset_timeout_backoff.rs', lines 31:0-35:1
     Visibility: public -/

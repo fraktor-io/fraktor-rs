@@ -9092,6 +9092,239 @@ impl_def pattern.circuit_breaker_phase.CircuitBreakerPhase.Insts.CoreCmpEq :
     pattern.circuit_breaker_phase.CircuitBreakerPhase.Insts.CoreCmpEq
 }
 
+/-- [fraktor_actor_kernel_domain::pattern::detached::poll_end::{impl core::clone::Clone for fraktor_actor_kernel_domain::pattern::detached::poll_end::PollEnd}::clone]:
+    Source: 'crates/actor/kernel-domain/src/pattern/detached/poll_end.rs', lines 21:9-21:14
+    Visibility: public -/
+def pattern.detached.poll_end.PollEnd.Insts.CoreCloneClone.clone
+  (self : pattern.detached.poll_end.PollEnd) :
+  Result pattern.detached.poll_end.PollEnd
+  := do
+  ok self
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::pattern::detached::poll_end::{impl core::clone::Clone for fraktor_actor_kernel_domain::pattern::detached::poll_end::PollEnd}]
+    Source: 'crates/actor/kernel-domain/src/pattern/detached/poll_end.rs', lines 21:9-21:14 -/
+@[reducible]
+def pattern.detached.poll_end.PollEnd.Insts.CoreCloneClone : core.clone.Clone
+  pattern.detached.poll_end.PollEnd := {
+  clone := pattern.detached.poll_end.PollEnd.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::pattern::detached::poll_end::{impl core::marker::Copy for fraktor_actor_kernel_domain::pattern::detached::poll_end::PollEnd}]
+    Source: 'crates/actor/kernel-domain/src/pattern/detached/poll_end.rs', lines 21:16-21:20 -/
+@[reducible]
+def pattern.detached.poll_end.PollEnd.Insts.CoreMarkerCopy : core.marker.Copy
+  pattern.detached.poll_end.PollEnd := {
+  cloneInst := pattern.detached.poll_end.PollEnd.Insts.CoreCloneClone
+}
+
+/-- [fraktor_actor_kernel_domain::pattern::detached::poll_end::{impl core::cmp::PartialEq<fraktor_actor_kernel_domain::pattern::detached::poll_end::PollEnd> for fraktor_actor_kernel_domain::pattern::detached::poll_end::PollEnd}::eq]:
+    Source: 'crates/actor/kernel-domain/src/pattern/detached/poll_end.rs', lines 21:22-21:31
+    Visibility: public -/
+def pattern.detached.poll_end.PollEnd.Insts.CoreCmpPartialEqPollEnd.eq
+  (self : pattern.detached.poll_end.PollEnd)
+  (other : pattern.detached.poll_end.PollEnd) :
+  Result Bool
+  := do
+  let self1 := read_discriminant self
+  let other1 := read_discriminant other
+  ok (self1 = other1)
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::pattern::detached::poll_end::{impl core::cmp::PartialEq<fraktor_actor_kernel_domain::pattern::detached::poll_end::PollEnd> for fraktor_actor_kernel_domain::pattern::detached::poll_end::PollEnd}]
+    Source: 'crates/actor/kernel-domain/src/pattern/detached/poll_end.rs', lines 21:22-21:31 -/
+@[reducible]
+impl_def pattern.detached.poll_end.PollEnd.Insts.CoreCmpPartialEqPollEnd :
+  core.cmp.PartialEq pattern.detached.poll_end.PollEnd
+  pattern.detached.poll_end.PollEnd := {
+  eq := pattern.detached.poll_end.PollEnd.Insts.CoreCmpPartialEqPollEnd.eq
+  ne := core.cmp.PartialEq.ne.trait_default
+    pattern.detached.poll_end.PollEnd.Insts.CoreCmpPartialEqPollEnd
+}
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::pattern::detached::poll_end::{impl core::marker::StructuralPartialEq for fraktor_actor_kernel_domain::pattern::detached::poll_end::PollEnd}]
+    Source: 'crates/actor/kernel-domain/src/pattern/detached/poll_end.rs', lines 21:22-21:31 -/
+@[reducible]
+def pattern.detached.poll_end.PollEnd.Insts.CoreMarkerStructuralPartialEq :
+  core.marker.StructuralPartialEq pattern.detached.poll_end.PollEnd := {
+}
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::pattern::detached::poll_end::{impl core::cmp::Eq for fraktor_actor_kernel_domain::pattern::detached::poll_end::PollEnd}]
+    Source: 'crates/actor/kernel-domain/src/pattern/detached/poll_end.rs', lines 21:33-21:35 -/
+@[reducible]
+impl_def pattern.detached.poll_end.PollEnd.Insts.CoreCmpEq : core.cmp.Eq
+  pattern.detached.poll_end.PollEnd := {
+  partialEqInst :=
+    pattern.detached.poll_end.PollEnd.Insts.CoreCmpPartialEqPollEnd
+  assert_fields_are_eq := core.cmp.Eq.assert_fields_are_eq.default
+    pattern.detached.poll_end.PollEnd.Insts.CoreCmpEq
+}
+
+/-- [fraktor_actor_kernel_domain::pattern::detached::run_phase::{impl core::clone::Clone for fraktor_actor_kernel_domain::pattern::detached::run_phase::RunPhase}::clone]:
+    Source: 'crates/actor/kernel-domain/src/pattern/detached/run_phase.rs', lines 33:9-33:14
+    Visibility: public -/
+def pattern.detached.run_phase.RunPhase.Insts.CoreCloneClone.clone
+  (self : pattern.detached.run_phase.RunPhase) :
+  Result pattern.detached.run_phase.RunPhase
+  := do
+  ok self
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::pattern::detached::run_phase::{impl core::clone::Clone for fraktor_actor_kernel_domain::pattern::detached::run_phase::RunPhase}]
+    Source: 'crates/actor/kernel-domain/src/pattern/detached/run_phase.rs', lines 33:9-33:14 -/
+@[reducible]
+def pattern.detached.run_phase.RunPhase.Insts.CoreCloneClone : core.clone.Clone
+  pattern.detached.run_phase.RunPhase := {
+  clone := pattern.detached.run_phase.RunPhase.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::pattern::detached::run_phase::{impl core::marker::Copy for fraktor_actor_kernel_domain::pattern::detached::run_phase::RunPhase}]
+    Source: 'crates/actor/kernel-domain/src/pattern/detached/run_phase.rs', lines 33:16-33:20 -/
+@[reducible]
+def pattern.detached.run_phase.RunPhase.Insts.CoreMarkerCopy : core.marker.Copy
+  pattern.detached.run_phase.RunPhase := {
+  cloneInst := pattern.detached.run_phase.RunPhase.Insts.CoreCloneClone
+}
+
+/-- [fraktor_actor_kernel_domain::pattern::detached::run_phase::{impl core::cmp::PartialEq<fraktor_actor_kernel_domain::pattern::detached::run_phase::RunPhase> for fraktor_actor_kernel_domain::pattern::detached::run_phase::RunPhase}::eq]:
+    Source: 'crates/actor/kernel-domain/src/pattern/detached/run_phase.rs', lines 33:22-33:31
+    Visibility: public -/
+def pattern.detached.run_phase.RunPhase.Insts.CoreCmpPartialEqRunPhase.eq
+  (self : pattern.detached.run_phase.RunPhase)
+  (other : pattern.detached.run_phase.RunPhase) :
+  Result Bool
+  := do
+  let self1 := read_discriminant self
+  let other1 := read_discriminant other
+  ok (self1 = other1)
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::pattern::detached::run_phase::{impl core::cmp::PartialEq<fraktor_actor_kernel_domain::pattern::detached::run_phase::RunPhase> for fraktor_actor_kernel_domain::pattern::detached::run_phase::RunPhase}]
+    Source: 'crates/actor/kernel-domain/src/pattern/detached/run_phase.rs', lines 33:22-33:31 -/
+@[reducible]
+impl_def pattern.detached.run_phase.RunPhase.Insts.CoreCmpPartialEqRunPhase :
+  core.cmp.PartialEq pattern.detached.run_phase.RunPhase
+  pattern.detached.run_phase.RunPhase := {
+  eq := pattern.detached.run_phase.RunPhase.Insts.CoreCmpPartialEqRunPhase.eq
+  ne := core.cmp.PartialEq.ne.trait_default
+    pattern.detached.run_phase.RunPhase.Insts.CoreCmpPartialEqRunPhase
+}
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::pattern::detached::run_phase::{impl core::marker::StructuralPartialEq for fraktor_actor_kernel_domain::pattern::detached::run_phase::RunPhase}]
+    Source: 'crates/actor/kernel-domain/src/pattern/detached/run_phase.rs', lines 33:22-33:31 -/
+@[reducible]
+def pattern.detached.run_phase.RunPhase.Insts.CoreMarkerStructuralPartialEq :
+  core.marker.StructuralPartialEq pattern.detached.run_phase.RunPhase := {
+}
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::pattern::detached::run_phase::{impl core::cmp::Eq for fraktor_actor_kernel_domain::pattern::detached::run_phase::RunPhase}]
+    Source: 'crates/actor/kernel-domain/src/pattern/detached/run_phase.rs', lines 33:33-33:35 -/
+@[reducible]
+impl_def pattern.detached.run_phase.RunPhase.Insts.CoreCmpEq : core.cmp.Eq
+  pattern.detached.run_phase.RunPhase := {
+  partialEqInst :=
+    pattern.detached.run_phase.RunPhase.Insts.CoreCmpPartialEqRunPhase
+  assert_fields_are_eq := core.cmp.Eq.assert_fields_are_eq.default
+    pattern.detached.run_phase.RunPhase.Insts.CoreCmpEq
+}
+
+/-- [fraktor_actor_kernel_domain::pattern::detached::run_phase::{fraktor_actor_kernel_domain::pattern::detached::run_phase::RunPhase}::on_wake]:
+    Source: 'crates/actor/kernel-domain/src/pattern/detached/run_phase.rs', lines 52:2-58:3
+    Visibility: public -/
+def pattern.detached.run_phase.RunPhase.on_wake
+  (self : pattern.detached.run_phase.RunPhase) :
+  Result (pattern.detached.run_phase.RunPhase × Bool)
+  := do
+  match self with
+  | pattern.detached.run_phase.RunPhase.Waiting =>
+    ok (pattern.detached.run_phase.RunPhase.Scheduled, true)
+  | pattern.detached.run_phase.RunPhase.Scheduled =>
+    ok (pattern.detached.run_phase.RunPhase.Scheduled, false)
+  | pattern.detached.run_phase.RunPhase.Polling =>
+    ok (pattern.detached.run_phase.RunPhase.Woken, false)
+  | pattern.detached.run_phase.RunPhase.Woken =>
+    ok (pattern.detached.run_phase.RunPhase.Woken, false)
+  | pattern.detached.run_phase.RunPhase.Ended =>
+    ok (pattern.detached.run_phase.RunPhase.Ended, false)
+
+/-- [fraktor_actor_kernel_domain::pattern::detached::run_phase::{fraktor_actor_kernel_domain::pattern::detached::run_phase::RunPhase}::on_poll_begins]:
+    Source: 'crates/actor/kernel-domain/src/pattern/detached/run_phase.rs', lines 63:2-68:3
+    Visibility: public -/
+def pattern.detached.run_phase.RunPhase.on_poll_begins
+  (self : pattern.detached.run_phase.RunPhase) :
+  Result (pattern.detached.run_phase.RunPhase × Bool)
+  := do
+  match self with
+  | pattern.detached.run_phase.RunPhase.Waiting =>
+    ok (pattern.detached.run_phase.RunPhase.Waiting, false)
+  | pattern.detached.run_phase.RunPhase.Scheduled =>
+    ok (pattern.detached.run_phase.RunPhase.Polling, true)
+  | pattern.detached.run_phase.RunPhase.Polling =>
+    ok (pattern.detached.run_phase.RunPhase.Polling, false)
+  | pattern.detached.run_phase.RunPhase.Woken =>
+    ok (pattern.detached.run_phase.RunPhase.Woken, false)
+  | pattern.detached.run_phase.RunPhase.Ended =>
+    ok (pattern.detached.run_phase.RunPhase.Ended, false)
+
+/-- [fraktor_actor_kernel_domain::pattern::detached::run_phase::{fraktor_actor_kernel_domain::pattern::detached::run_phase::RunPhase}::on_poll_pends]:
+    Source: 'crates/actor/kernel-domain/src/pattern/detached/run_phase.rs', lines 72:2-79:3
+    Visibility: public -/
+def pattern.detached.run_phase.RunPhase.on_poll_pends
+  (self : pattern.detached.run_phase.RunPhase) :
+  Result (pattern.detached.run_phase.RunPhase ×
+    pattern.detached.poll_end.PollEnd)
+  := do
+  match self with
+  | pattern.detached.run_phase.RunPhase.Waiting =>
+    ok (pattern.detached.run_phase.RunPhase.Waiting,
+      pattern.detached.poll_end.PollEnd.Wait)
+  | pattern.detached.run_phase.RunPhase.Scheduled =>
+    ok (pattern.detached.run_phase.RunPhase.Scheduled,
+      pattern.detached.poll_end.PollEnd.Wait)
+  | pattern.detached.run_phase.RunPhase.Polling =>
+    ok (pattern.detached.run_phase.RunPhase.Waiting,
+      pattern.detached.poll_end.PollEnd.Wait)
+  | pattern.detached.run_phase.RunPhase.Woken =>
+    ok (pattern.detached.run_phase.RunPhase.Scheduled,
+      pattern.detached.poll_end.PollEnd.Again)
+  | pattern.detached.run_phase.RunPhase.Ended =>
+    ok (pattern.detached.run_phase.RunPhase.Ended,
+      pattern.detached.poll_end.PollEnd.Release)
+
+/-- [fraktor_actor_kernel_domain::pattern::detached::run_phase::{fraktor_actor_kernel_domain::pattern::detached::run_phase::RunPhase}::on_turn_lost]:
+    Source: 'crates/actor/kernel-domain/src/pattern/detached/run_phase.rs', lines 84:2-89:3
+    Visibility: public -/
+def pattern.detached.run_phase.RunPhase.on_turn_lost
+  (self : pattern.detached.run_phase.RunPhase) :
+  Result pattern.detached.run_phase.RunPhase
+  := do
+  match self with
+  | pattern.detached.run_phase.RunPhase.Waiting =>
+    ok pattern.detached.run_phase.RunPhase.Waiting
+  | pattern.detached.run_phase.RunPhase.Scheduled =>
+    ok pattern.detached.run_phase.RunPhase.Waiting
+  | pattern.detached.run_phase.RunPhase.Polling =>
+    ok pattern.detached.run_phase.RunPhase.Polling
+  | pattern.detached.run_phase.RunPhase.Woken =>
+    ok pattern.detached.run_phase.RunPhase.Woken
+  | pattern.detached.run_phase.RunPhase.Ended =>
+    ok pattern.detached.run_phase.RunPhase.Ended
+
+/-- [fraktor_actor_kernel_domain::pattern::detached::run_phase::{fraktor_actor_kernel_domain::pattern::detached::run_phase::RunPhase}::on_release]:
+    Source: 'crates/actor/kernel-domain/src/pattern/detached/run_phase.rs', lines 95:2-100:3
+    Visibility: public -/
+def pattern.detached.run_phase.RunPhase.on_release
+  (self : pattern.detached.run_phase.RunPhase) :
+  Result (pattern.detached.run_phase.RunPhase × Bool)
+  := do
+  match self with
+  | pattern.detached.run_phase.RunPhase.Waiting =>
+    ok (pattern.detached.run_phase.RunPhase.Ended, true)
+  | pattern.detached.run_phase.RunPhase.Scheduled =>
+    ok (pattern.detached.run_phase.RunPhase.Ended, true)
+  | pattern.detached.run_phase.RunPhase.Polling =>
+    ok (pattern.detached.run_phase.RunPhase.Ended, false)
+  | pattern.detached.run_phase.RunPhase.Woken =>
+    ok (pattern.detached.run_phase.RunPhase.Ended, false)
+  | pattern.detached.run_phase.RunPhase.Ended =>
+    ok (pattern.detached.run_phase.RunPhase.Ended, false)
+
 /-- [fraktor_actor_kernel_domain::pattern::reset_timeout_backoff::{impl core::clone::Clone for fraktor_actor_kernel_domain::pattern::reset_timeout_backoff::ResetTimeoutBackoff}::clone]:
     Source: 'crates/actor/kernel-domain/src/pattern/reset_timeout_backoff.rs', lines 30:9-30:14
     Visibility: public -/

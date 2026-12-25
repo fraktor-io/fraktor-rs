@@ -30,7 +30,8 @@ use super::PollEnd;
 /// wake that comes meanwhile asks for another poll after it.
 ///
 /// Mirrors the steps of `crates/actor/bundle/specs/detached_future.qnt`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(test, derive(Debug))]
 pub enum RunPhase {
   /// Nothing to do until a wake.
   Waiting,
