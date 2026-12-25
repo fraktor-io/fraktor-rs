@@ -58,7 +58,9 @@ mod support {
   mod quint_replay;
   mod serializing_system;
 
-  pub(super) use quint_replay::{drive, is_cache_mode, replay_cached, Picks, Replayed};
+  pub(super) use quint_replay::{
+    drive, is_cache_mode, replay_cached, ComparedState, Log, Picks, ReplayDriver, Replayed,
+  };
   pub(super) use serializing_system::start_system;
 }
 
