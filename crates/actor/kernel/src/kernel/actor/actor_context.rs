@@ -901,15 +901,14 @@ impl<'a> ActorContext<'a> {
   /// `post_stop`, and stale deliveries from superseded generations or prior
   /// actor incarnations are discarded before reaching `receive`.
   pub fn timers(&mut self) -> &mut dyn TimerScheduler {
-    let self_ref = self.self_ref.clone();
+    let self_ref = self.self_ref;
     let shared = self.shared;
-    let executor = self.task_executor();
     self.local.timers.get_or_insert_with(|| {
       TimerSchedulerImpl::new(
-        self_ref,
+        self_ref.clone(),
         shared.dead_letters(),
         shared.scheduler(),
-        executor,
+        shared.task_executor_of(self_ref),
         shared.not_influence_check(),
       )
     })

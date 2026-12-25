@@ -195,3 +195,68 @@ fn drop_gives_up_on_a_step_that_does_not_end() {
 
   assert!(in_time, "dropping the driver had not returned after 8 s");
 }
+
+#[test]
+fn panicking_close_in_exit_guard_still_wakes_shutdown_promptly() {
+  struct PanickingCloseTick {
+    exit_close_entered: Mutex<Option<mpsc::Sender<()>>>,
+    allow_panic: Mutex<mpsc::Receiver<()>>,
+    caller_close_entered: Mutex<Option<mpsc::Sender<()>>>,
+    closes: AtomicUsize,
+    closed: AtomicBool,
+  }
+
+  impl SchedulerTick for PanickingCloseTick {
+    fn next_tick(&self) -> TickOutcome {
+      TickOutcome::Stopped
+    }
+
+    fn close(&self) {
+      let call = self.closes.fetch_add(1, Ordering::SeqCst);
+      if call == 0 {
+        if let Some(tx) = self.exit_close_entered.lock().unwrap().take() {
+          tx.send(()).unwrap();
+        }
+        self.allow_panic.lock().unwrap().recv_timeout(dilated(Duration::from_secs(2))).unwrap();
+        panic!("custom close exploded");
+      }
+      self.closed.store(true, Ordering::SeqCst);
+      if let Some(tx) = self.caller_close_entered.lock().unwrap().take() {
+        tx.send(()).unwrap();
+      }
+    }
+
+    fn is_closed(&self) -> bool {
+      self.closed.load(Ordering::SeqCst)
+    }
+  }
+
+  let (exit_close_tx, exit_close_rx) = mpsc::channel();
+  let (allow_panic_tx, allow_panic_rx) = mpsc::channel();
+  let (caller_close_tx, caller_close_rx) = mpsc::channel();
+  let wheel = Arc::new(PanickingCloseTick {
+    exit_close_entered: Mutex::new(Some(exit_close_tx)),
+    allow_panic: Mutex::new(allow_panic_rx),
+    caller_close_entered: Mutex::new(Some(caller_close_tx)),
+    closes: AtomicUsize::new(0),
+    closed: AtomicBool::new(false),
+  });
+  let driver = Arc::new(RevolverSchedulerDriver::start(Arc::clone(&wheel)));
+
+  exit_close_rx.recv_timeout(dilated(Duration::from_secs(2))).expect("worker enters ExitGuard::drop close");
+
+  let (done_tx, done_rx) = mpsc::channel();
+  let closing = Arc::clone(&driver);
+  thread::spawn(move || {
+    closing.close();
+    done_tx.send(()).ok();
+  });
+
+  caller_close_rx.recv_timeout(dilated(Duration::from_secs(2))).expect("caller enters driver.close");
+  allow_panic_tx.send(()).unwrap();
+
+  let woke_promptly = done_rx.recv_timeout(dilated(Duration::from_secs(1))).is_ok();
+  assert!(woke_promptly, "close must wake immediately when ExitGuard::drop catches a panicking SchedulerTick::close");
+  assert_eq!(wheel.closes.load(Ordering::SeqCst), 2);
+  assert!(wheel.is_closed());
+}
