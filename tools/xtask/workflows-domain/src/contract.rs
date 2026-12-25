@@ -267,8 +267,8 @@ pub const IGNORED_TESTS: &[(&str, Option<&str>, &str)] = &[
 /// The reviewed concurrency group of every workflow a push to main starts, with whitespace
 /// collapsed (#1217). GitHub keeps at most one pending run per group and ends the replaced one as
 /// `cancelled`, so each group gives a push to main a group of its own by naming `github.sha`.
-/// CodeQL, CodSpeed, Security and Lean Verify run on main on schedules only and have no row, so a
-/// push trigger added back to one of them is rejected.
+/// CodeQL, CodSpeed, Security, Lean Verify and SonarQube Cloud run on main on schedules only and
+/// have no row, so a push trigger added back to one of them is rejected.
 pub const MAIN_PUSH_GROUPS: &[(&str, &str)] = &[
   ("main-smoke.yml", "${{ format('main-smoke-{0}', github.sha) }}"),
   (
@@ -308,11 +308,6 @@ pub const MAIN_PUSH_GROUPS: &[(&str, &str)] = &[
     "scorecard.yml",
     "${{ github.event_name == 'push' && format('scorecard-push-{0}', github.sha) || format('scorecard-{0}', \
      github.ref) }}",
-  ),
-  (
-    "sonarqube-cloud.yml",
-    "${{ github.event_name == 'push' && format('sonarqube-cloud-push-{0}', github.sha) || \
-     format('sonarqube-cloud-{0}', github.ref) }}",
   ),
 ];
 /// The `cancel-in-progress` values that are false on a push, so no run started by a push to main is
