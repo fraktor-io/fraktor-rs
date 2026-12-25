@@ -46,6 +46,18 @@ use quint_connect::{
 use serde::{Deserialize, Serialize};
 use serde_json::{to_value, Value};
 
+mod message_serializer {
+  mod replay;
+}
+
+mod support {
+  mod quint_replay;
+  mod serializing_system;
+
+  pub(super) use quint_replay::{drive, is_cache_mode, replay_cached, Picks, Replayed};
+  pub(super) use serializing_system::start_system;
+}
+
 const PEER: u64 = 1;
 const STRANGER: u64 = 3;
 const RECIPIENT: &str = "pekko://local@localhost:2551/user/a";
