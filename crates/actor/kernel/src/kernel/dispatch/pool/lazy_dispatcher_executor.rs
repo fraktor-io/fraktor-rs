@@ -353,6 +353,7 @@ impl LazyDispatcherExecutor {
       return Err(RejectedExecution::new(task));
     };
     self.attach();
+    let affinity_key = task.affinity_key();
     let inv =
       Arc::new(TaskInvocation { target, task: UnsafeCell::new(Some(task)), detach_claimed: AtomicBool::new(false) });
     let mut submit_guard = SubmitGuard { inv: Some(Arc::clone(&inv)) };
@@ -360,6 +361,10 @@ impl LazyDispatcherExecutor {
     // SAFETY: `raw` is owned by this `Runnable`, which invokes either
     // `run_invocation` or `drop_invocation` at most once.
     let invocation = unsafe { Runnable::from_raw(raw, &INVOCATION_VTABLE) };
+    let invocation = match affinity_key {
+      | Some(key) => invocation.with_affinity_key(key),
+      | None => invocation,
+    };
     let result = match self.try_execute(invocation) {
       | Ok(()) => Ok(()),
       | Err(refused) => self.try_execute(refused.into_task()),

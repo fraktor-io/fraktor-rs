@@ -15,9 +15,11 @@
 // This file has been modified from the Apache Pekko original.
 
 //! 1:1 `quint-connect` model-based tests replaying
-//! `specs/impl/std_affinity_pool_impl.qnt` against a real 2-worker
-//! `AffinityPoolExecutor` with bounded per-worker queues of capacity 2, plus
-//! exact-divergence negative controls for all 5 broken modes (#2695).
+//! `specs/impl/std_affinity_pool_impl.qnt` (`std_affinity_pool_replay`) against
+//! a real 2-worker `AffinityPoolExecutor::new` (using the real
+//! `FairDistributionHashCache` and `Runnable::with_affinity_key`) with bounded
+//! per-worker queues of capacity 2, plus exact-divergence negative controls for
+//! all 5 broken modes (#2695).
 
 use std::{
   cell::RefCell,
@@ -26,16 +28,12 @@ use std::{
   num::NonZeroUsize,
   rc::Rc,
   result,
-  sync::{
-    atomic::{AtomicUsize, Ordering},
-    mpsc::{self, Receiver, Sender},
-    Arc,
-  },
+  sync::mpsc::{self, Receiver, Sender},
   thread,
   time::{Duration, Instant},
 };
 
-use fraktor_actor_adaptor_std::affinity_pool::{AffinityPoolConfig, AffinityPoolExecutor, QueueSelector};
+use fraktor_actor_adaptor_std::affinity_pool::{AffinityPoolConfig, AffinityPoolExecutor};
 use fraktor_actor_port::{DispatcherExecutor, Runnable};
 use quint_connect::{
   runner::{run_test, Config, RunConfig},
@@ -52,6 +50,7 @@ const SEED: &str = "0x2695";
 const SAMPLES: usize = 60;
 const STEPS: usize = 12;
 const SETTLE_LIMIT: Duration = Duration::from_secs(5);
+const AFFINITY_KEYS: [usize; 2] = [0x1001, 0x2002];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum PoolPhase {
@@ -109,18 +108,6 @@ impl From<ModelState> for Observed {
   }
 }
 
-/// Deterministic test selector reading the target slot from an atomic counter
-/// set by the driver before each `execute` call.
-struct KeyedSelector {
-  next_slot: AtomicUsize,
-}
-
-impl QueueSelector for KeyedSelector {
-  fn select_queue(&self, _task: &Runnable, queues: usize) -> usize {
-    self.next_slot.load(Ordering::SeqCst) % queues
-  }
-}
-
 enum Command {
   Finish,
   Panic,
@@ -133,10 +120,11 @@ struct RunningHandle {
 
 struct Replay {
   pool: Option<AffinityPoolExecutor>,
-  selector: Arc<KeyedSelector>,
   initial_threads: [Option<String>; 2],
+  current_threads: [Option<String>; 2],
   running: [Option<RunningHandle>; 2],
   queued: [usize; 2],
+  live: [bool; 2],
   renewed: [bool; 2],
   next_task: i64,
   completed: i64,
@@ -154,10 +142,11 @@ impl Replay {
     let (finished_tx, finished_rx) = mpsc::channel();
     Self {
       pool: None,
-      selector: Arc::new(KeyedSelector { next_slot: AtomicUsize::new(0) }),
       initial_threads: [None, None],
+      current_threads: [None, None],
       running: [None, None],
       queued: [0, 0],
+      live: [true, true],
       renewed: [false, false],
       next_task: 1,
       completed: 0,
@@ -182,18 +171,16 @@ impl Replay {
     self.finished_tx = finished_tx;
     self.finished_rx = finished_rx;
     self.initial_threads = [None, None];
+    self.current_threads = [None, None];
     self.running = [None, None];
     self.queued = [0, 0];
+    self.live = [true, true];
     self.renewed = [false, false];
     self.next_task = 1;
     self.completed = 0;
     self.rejected = 0;
     self.shutting_down = false;
-    self.pool = Some(AffinityPoolExecutor::with_queue_selector(
-      "mbt-affinity",
-      config,
-      Arc::clone(&self.selector) as Arc<dyn QueueSelector>,
-    ));
+    self.pool = Some(AffinityPoolExecutor::new("mbt-affinity", config));
   }
 
   fn cleanup(&mut self) {
@@ -208,50 +195,59 @@ impl Replay {
     }
   }
 
-  fn wait_for_start(&mut self, expected_slot: usize) {
+  fn wait_for_start(&mut self, expected_key: usize) {
     let deadline = Instant::now() + dilated(SETTLE_LIMIT);
-    while self.running[expected_slot].is_none() {
+    while self.running[expected_key].is_none() {
       let remaining = deadline.saturating_duration_since(Instant::now());
-      assert!(!remaining.is_zero(), "timed out waiting for worker {expected_slot} to claim task");
-      let (slot, task_id, thread_name, cmd_tx) = self.started_rx.recv_timeout(remaining).unwrap();
-      self.queued[slot] = self.queued[slot].saturating_sub(1);
-      if let Some(ref initial) = self.initial_threads[slot] {
+      assert!(!remaining.is_zero(), "timed out waiting for worker {expected_key} to claim task");
+      let (key, task_id, thread_name, cmd_tx) = self.started_rx.recv_timeout(remaining).unwrap();
+      self.queued[key] = self.queued[key].saturating_sub(1);
+      if let Some(ref initial) = self.initial_threads[key] {
         if initial != &thread_name {
-          self.renewed[slot] = true;
+          self.renewed[key] = true;
         }
       } else {
-        self.initial_threads[slot] = Some(thread_name);
+        // Verify that distinct affinity keys land on distinct worker threads.
+        let other = 1 - key;
+        if let Some(ref other_thread) = self.initial_threads[other] {
+          assert_ne!(
+            other_thread, &thread_name,
+            "affinity keys 0 and 1 collided onto the same worker thread {thread_name}"
+          );
+        }
+        self.initial_threads[key] = Some(thread_name.clone());
       }
-      self.running[slot] = Some(RunningHandle { task_id, cmd_tx });
+      self.current_threads[key] = Some(thread_name);
+      self.running[key] = Some(RunningHandle { task_id, cmd_tx });
     }
   }
 
-  fn submit(&mut self, slot: usize) {
+  fn submit(&mut self, key: usize) {
     let task_id = self.next_task;
-    self.selector.next_slot.store(slot, Ordering::SeqCst);
     let started_tx = self.started_tx.clone();
     let finished_tx = self.finished_tx.clone();
-    let was_idle = self.running[slot].is_none() && self.queued[slot] == 0;
+    let was_idle = self.live[key] && self.running[key].is_none() && self.queued[key] == 0;
     let pool = self.pool.as_ref().expect("pool initialized");
-    let res = pool.execute(Runnable::new(move || {
+    let runnable = Runnable::new(move || {
       let (cmd_tx, cmd_rx) = mpsc::channel();
       let name = thread::current().name().unwrap_or("").to_owned();
-      let _ = started_tx.send((slot, task_id, name, cmd_tx));
+      let _ = started_tx.send((key, task_id, name, cmd_tx));
       match cmd_rx.recv() {
         | Ok(Command::Finish) | Err(_) => {
-          let _ = finished_tx.send(slot);
+          let _ = finished_tx.send(key);
         },
         | Ok(Command::Panic) => {
-          panic!("mbt intentional panic on slot {slot}");
+          panic!("mbt intentional panic on key {key}");
         },
       }
-    }));
-    match res {
+    })
+    .with_affinity_key(AFFINITY_KEYS[key]);
+    match pool.execute(runnable) {
       | Ok(()) => {
         self.next_task += 1;
-        self.queued[slot] += 1;
+        self.queued[key] += 1;
         if was_idle {
-          self.wait_for_start(slot);
+          self.wait_for_start(key);
         }
       },
       | Err(_) => {
@@ -260,32 +256,37 @@ impl Replay {
     }
   }
 
-  fn finish(&mut self, slot: usize) {
-    let handle = self.running[slot].take().expect("worker must be running");
+  fn finish(&mut self, key: usize) {
+    let handle = self.running[key].take().expect("worker must be running");
     handle.cmd_tx.send(Command::Finish).unwrap();
     let deadline = Instant::now() + dilated(SETTLE_LIMIT);
     loop {
       let remaining = deadline.saturating_duration_since(Instant::now());
-      let finished_slot = self.finished_rx.recv_timeout(remaining).unwrap();
-      if finished_slot == slot {
+      let finished_key = self.finished_rx.recv_timeout(remaining).unwrap();
+      if finished_key == key {
         break;
       }
     }
     self.completed += 1;
-    if self.queued[slot] > 0 {
-      self.wait_for_start(slot);
+    if self.queued[key] > 0 {
+      self.wait_for_start(key);
+    } else if self.shutting_down {
+      self.live[key] = false;
     }
     self.settle_termination();
   }
 
-  fn panic_slot(&mut self, slot: usize) {
-    let handle = self.running[slot].take().expect("worker must be running");
+  fn panic_slot(&mut self, key: usize) {
+    let handle = self.running[key].take().expect("worker must be running");
     handle.cmd_tx.send(Command::Panic).unwrap();
-    self.renewed[slot] = true;
-    if self.queued[slot] > 0 {
-      self.wait_for_start(slot);
+    if self.shutting_down {
+      self.live[key] = false;
+      self.settle_termination();
+      return;
     }
-    self.settle_termination();
+    if self.queued[key] > 0 {
+      self.wait_for_start(key);
+    }
   }
 
   fn shutdown(&mut self) {
@@ -293,18 +294,18 @@ impl Replay {
     if let Some(pool) = self.pool.as_ref() {
       pool.shutdown();
     }
+    for key in 0..2 {
+      if self.running[key].is_none() && self.queued[key] == 0 {
+        self.live[key] = false;
+      }
+    }
     self.settle_termination();
   }
 
   fn settle_termination(&mut self) {
-    if self.shutting_down
-      && self.running[0].is_none()
-      && self.running[1].is_none()
-      && self.queued[0] == 0
-      && self.queued[1] == 0
-    {
+    if self.shutting_down && !self.live[0] && !self.live[1] {
       if let Some(pool) = self.pool.as_ref() {
-        assert!(pool.await_termination(dilated(SETTLE_LIMIT)), "pool failed to terminate after draining");
+        assert!(pool.await_termination(dilated(SETTLE_LIMIT)), "pool failed to terminate after workers exited");
       }
     }
   }
@@ -338,13 +339,13 @@ impl Replay {
       PoolPhase::Running
     };
     let mut workers = BTreeMap::new();
-    for slot in 0..2 {
+    for key in 0..2 {
       workers.insert(
-        slot as i64,
+        key as i64,
         ObservedWorker {
-          running: self.running[slot].as_ref().map_or(0, |h| h.task_id),
-          queued: self.queued[slot],
-          renewed: self.renewed[slot],
+          running: self.running[key].as_ref().map_or(0, |h| h.task_id),
+          queued: self.queued[key],
+          renewed: self.renewed[key],
         },
       );
     }
@@ -481,7 +482,7 @@ fn std_affinity_pool_rejects_each_mutant() {
     ("accept-overflow", "startAcceptOverflow", &["submit0", "submit1"][..]),
     ("break-affinity", "startBreakAffinity", &["submit0", "submit1"][..]),
     ("drop-on-shutdown", "startDropOnShutdown", &["shutdown"][..]),
-    ("abandon-on-panic", "startAbandonOnPanic", &["panic0", "panic1"][..]),
+    ("abandon-on-panic", "startAbandonOnPanic", &["panic0", "panic1", "submit0", "submit1", "shutdown"][..]),
   ];
   for (name, init_action, expected_actions) in mutants {
     let found = replay(name, init_action);

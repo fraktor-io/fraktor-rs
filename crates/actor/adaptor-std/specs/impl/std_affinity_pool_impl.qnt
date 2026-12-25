@@ -1,15 +1,16 @@
 // SPDX-License-Identifier: Apache-2.0
 // spec-kind: impl
-// Internal model and `quint-connect` replay driver for `AffinityPoolExecutor`
+// Internal model (`std_affinity_pool_impl`) and `quint-connect` replay driver
+// (`std_affinity_pool_replay`) for `AffinityPoolExecutor`
 // (`crates/actor/adaptor-std/src/affinity_pool/affinity_pool_executor.rs`),
 // tied to `std_affinity_pool_contract` (#2695).
 //
-// Broken modes (negative controls):
+// Broken modes (negative controls in `std_affinity_pool_replay`):
 //   AcceptAfterShutdown : accepts tasks even after `shutdown()`
 //   AcceptOverflow      : accepts tasks even when the worker's bounded queue is full
 //   BreakAffinity       : routes a key to the opposite worker queue
 //   DropOnShutdown      : drops queued tasks on `shutdown()` instead of draining
-//   AbandonOnPanic      : does not replace a worker that panics
+//   AbandonOnPanic      : does not replace a worker that panics while Running
 module std_affinity_pool_impl {
   import std_affinity_pool_rules as contract from "../interface/std_affinity_pool_contract"
 
@@ -25,7 +26,8 @@ module std_affinity_pool_impl {
     running: int,      // task id currently held by worker, or 0 if idle
     queue: List[int],  // bounded FIFO queue of waiting task ids
     live: bool,        // whether worker thread is alive
-    renewed: bool,     // whether this worker replaced a panicked thread
+    replaced: bool,    // whether a replacement thread has taken over this slot
+    renewed: bool,     // observed: true once a task has actually run on the replacement thread
   }
 
   type State = {
@@ -37,10 +39,14 @@ module std_affinity_pool_impl {
     rejected: int,
   }
 
+  pure def isRunning(ps: contract::PoolState): bool =
+    ps == contract::Running
+
   pure def emptyWorker: Worker = {
     running: 0,
     queue: [],
     live: true,
+    replaced: false,
     renewed: false,
   }
 
@@ -59,7 +65,7 @@ module std_affinity_pool_impl {
 
   pure def popQueue(w: Worker): Worker =
     if (w.queue.length() > 0)
-      { ...w, running: w.queue[0], queue: w.queue.tail() }
+      { ...w, running: w.queue[0], queue: w.queue.tail(), renewed: w.renewed or w.replaced }
     else
       { ...w, running: 0 }
 
@@ -95,7 +101,7 @@ module std_affinity_pool_impl {
       val id = st.nextTask
       val updatedW =
         if (w.live and w.running == 0 and w.queue.length() == 0)
-          { ...w, running: id }
+          { ...w, running: id, renewed: w.renewed or w.replaced }
         else
           { ...w, queue: w.queue.append(id) }
       settleWorker({ ...st, nextTask: id + 1, workers: st.workers.set(slot, updatedW) }, slot)
@@ -109,11 +115,14 @@ module std_affinity_pool_impl {
 
   pure def panicWorker(st: State, slot: int): State = {
     val w = st.workers.get(slot)
-    if (st.mode == AbandonOnPanic)
+    if (st.poolState != contract::Running or st.mode == AbandonOnPanic)
       val dead = { ...w, running: 0, live: false }
-      settleWorker({ ...st, workers: st.workers.set(slot, dead) }, slot)
+      val updatedWorkers = st.workers.set(slot, dead)
+      val liveCount = (if (updatedWorkers.get(0).live) 1 else 0) + (if (updatedWorkers.get(1).live) 1 else 0)
+      val nextPs = contract::nextPoolStateOnExit(st.poolState, liveCount, true)
+      { ...st, workers: updatedWorkers, poolState: nextPs }
     else
-      val replaced = { ...w, running: 0, live: true, renewed: true }
+      val replaced = { ...w, running: 0, live: true, replaced: true }
       settleWorker({ ...st, workers: st.workers.set(slot, replaced) }, slot)
   }
 
@@ -130,9 +139,6 @@ module std_affinity_pool_impl {
     settle({ ...st, poolState: nextPs, workers: droppedWorkers })
   }
 
-  var state: State
-  var seen: contract::Contract
-
   pure def observeState(c: contract::Contract, st: State): contract::Contract = {
     val withinCap =
       st.mode != Fixed or (
@@ -144,12 +150,15 @@ module std_affinity_pool_impl {
         st.poolState == contract::Terminated implies (
           not(st.workers.get(0).live)
           and not(st.workers.get(1).live)
-          and st.workers.get(0).queue.length() == 0
-          and st.workers.get(1).queue.length() == 0
+          and st.workers.get(0).running == 0
+          and st.workers.get(1).running == 0
         )
       )
     contract::observe(c, withinCap, drained)
   }
+
+  var state: State
+  var seen: contract::Contract
 
   action initWith(mode: Mode): bool = all {
     state' = initialState(mode),
@@ -169,12 +178,12 @@ module std_affinity_pool_impl {
   }
 
   action submit0 = all {
-    state.nextTask <= 10,
+    state.nextTask <= 8,
     transition(submitKey(state, 0)),
   }
 
   action submit1 = all {
-    state.nextTask <= 10,
+    state.nextTask <= 8,
     transition(submitKey(state, 1)),
   }
 
@@ -233,6 +242,7 @@ module std_affinity_pool_impl {
     contract::nextPoolStateOnExit(contract::ShuttingDown, 1, false) == contract::ShuttingDown,
     contract::nextPoolStateOnExit(contract::ShuttingDown, 0, false) == contract::Terminated,
     contract::nextPoolStateOnExit(contract::Running, 1, true) == contract::Running,
+    contract::nextPoolStateOnExit(contract::ShuttingDown, 0, true) == contract::Terminated,
     contract::isShutdownState(contract::ShutDown),
     contract::isShutdownState(contract::Terminated),
     not(contract::isShutdownState(contract::Running)),
@@ -263,4 +273,11 @@ module std_affinity_pool_impl {
       .then(finish0)
       .then(shutdown)
       .expect(state.poolState == contract::Terminated and state.completed == 1 and invariant)
+
+  run panicDuringShutdownDoesNotReplaceTest =
+    init
+      .then(submit0)
+      .then(shutdown)
+      .then(panic0)
+      .expect(not(state.workers.get(0).live) and not(state.workers.get(0).renewed) and state.poolState == contract::Terminated and invariant)
 }

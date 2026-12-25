@@ -199,8 +199,10 @@ impl DispatcherExecutor for AffinityPoolExecutor {
     }
   }
 
+  /// Pekko's `AffinityPool` does not implement `LoadMetrics`
+  /// (`AffinityPool.scala:124`), so it never reports full throttle.
   fn is_at_full_throttle(&self) -> bool {
-    self.shared.slots.iter().all(|slot| !slot.idling.load(Ordering::Acquire))
+    false
   }
 
   fn shutdown(&self) {
@@ -279,34 +281,20 @@ impl Shared {
     let mut idle_strategy = IdleStrategy::new(shared.idle_cpu_level);
 
     while !slot.interrupted.load(Ordering::Acquire) {
-      match shared.state() {
+      let state = shared.state();
+      match state {
         | PoolState::Uninitialized | PoolState::ShutDown | PoolState::Terminated => break,
-        | PoolState::Initializing | PoolState::Running => {
-          if let Some(task) = slot.queue.poll() {
-            idle_strategy.reset(&slot.idling);
-            if let Err(payload) = panic::catch_unwind(AssertUnwindSafe(|| task.run())) {
-              if Self::try_replace_panicked_worker(&shared, slot_index) {
-                drop(payload);
-                return;
-              }
-              drop(payload);
+        | PoolState::Initializing | PoolState::Running | PoolState::ShuttingDown => {
+          let Some(task) = slot.queue.poll() else {
+            if state == PoolState::ShuttingDown {
+              break;
             }
-          } else {
             idle_strategy.idle(&slot.idling);
-          }
-        },
-        | PoolState::ShuttingDown => {
-          if let Some(task) = slot.queue.poll() {
-            idle_strategy.reset(&slot.idling);
-            if let Err(payload) = panic::catch_unwind(AssertUnwindSafe(|| task.run())) {
-              if Self::try_replace_panicked_worker(&shared, slot_index) {
-                drop(payload);
-                return;
-              }
-              drop(payload);
-            }
-          } else {
-            break;
+            continue;
+          };
+          idle_strategy.reset(&slot.idling);
+          if Self::execute_and_handle_panic(&shared, slot_index, task) {
+            return;
           }
         },
       }
@@ -315,17 +303,32 @@ impl Shared {
     Self::on_worker_exit(&shared);
   }
 
-  /// Attempts to spawn a replacement thread for `slot_index` after a task
-  /// panics (`AffinityPool.scala:188-202`). Returns `true` when a replacement
-  /// thread took over `slot_index` (so the current thread may exit); returns
-  /// `false` when the pool is shutting down hard or when spawning failed, in
-  /// which case the current thread retains ownership of `slot_index` so queued
-  /// tasks never strand.
-  fn try_replace_panicked_worker(shared: &Arc<Self>, slot_index: usize) -> bool {
+  /// Runs one task on `slot_index`. Returns `true` if the worker panicked and
+  /// should exit (either because a replacement took over during `Running`, or
+  /// because the pool is no longer `Running` and must not spawn replacements,
+  /// matching `AffinityPool.scala:192`).
+  fn execute_and_handle_panic(shared: &Arc<Self>, slot_index: usize, task: Runnable) -> bool {
+    let Err(payload) = panic::catch_unwind(AssertUnwindSafe(|| task.run())) else {
+      return false;
+    };
+    let should_exit = Self::handle_worker_panic(shared, slot_index);
+    drop(payload);
+    should_exit
+  }
+
+  /// Handles a panicked worker on `slot_index` (`AffinityPool.scala:188-202`).
+  /// Spawns a replacement ONLY when `poolState == Running`. If spawning fails
+  /// during `Running`, reports the error to the panic hook and returns `false`
+  /// so the current thread retains ownership of `slot_index` and keeps draining.
+  /// During `ShuttingDown` or later, does not spawn a replacement, decrements
+  /// `live_workers` via `on_worker_exit`, and returns `true`.
+  fn handle_worker_panic(shared: &Arc<Self>, slot_index: usize) -> bool {
     let mut bookkeeping = shared.lock_bookkeeping();
     let state = shared.state();
-    if !matches!(state, PoolState::Initializing | PoolState::Running | PoolState::ShuttingDown) {
-      return false;
+    if state != PoolState::Running {
+      drop(bookkeeping);
+      Self::on_worker_exit(shared);
+      return true;
     }
     match Self::spawn_worker(shared, slot_index, &mut bookkeeping) {
       | Ok(()) => {

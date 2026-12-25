@@ -19,7 +19,8 @@
 //   `ShuttingDown`, rejects new tasks, drains already queued tasks, and
 //   transitions to `Terminated` once all workers exit.
 // - `AffinityPool.scala:188-202`: an abrupt worker exit (panic) during
-//   `Running` (or draining) spawns a replacement worker on the same queue.
+//   `Running` spawns a replacement worker on the same queue; during
+//   `ShuttingDown` or later, no replacement worker is spawned.
 module std_affinity_pool_rules {
   type PoolState =
     | Running
@@ -46,7 +47,7 @@ module std_affinity_pool_rules {
 
   /// Next pool state when a worker exits (`AffinityPool.scala:188-202`).
   pure def nextPoolStateOnExit(poolState: PoolState, remainingLive: int, abrupt: bool): PoolState =
-    if (abrupt and poolState != ShutDown and poolState != Terminated)
+    if (abrupt and poolState == Running)
       poolState
     else if (remainingLive == 0 and poolState != Running)
       Terminated
