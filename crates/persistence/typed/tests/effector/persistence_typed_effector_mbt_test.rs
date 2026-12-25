@@ -24,8 +24,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
   aggregate_fixture::{
-    lost_commands, recovering_in, run_until_idle, start_watched, supervised, Answer, Command, Entry, HeldJournal, Kind,
-    Log, Lost, Reaction, Watched,
+    lost_commands, recovering_in, run_until_idle, single_threaded_kit, start_watched, supervised, Answer, Command,
+    Entry, HeldJournal, Kind, Log, Lost, Reaction, Watched,
   },
   mbt_support_test::{assert_rejects_mutants, pick, replay_mbt, Mutant, ReplayDriver},
 };
@@ -61,7 +61,7 @@ struct Effector {
 
 impl Effector {
   fn start() -> Self {
-    let kit = ActorTestKit::new("PersistenceTypedEffectorMbt");
+    let kit = single_threaded_kit("PersistenceTypedEffectorMbt");
     let (journal, log) = (HeldJournal::default(), Log::default());
     let lost = lost_commands(&kit);
     let reactions = [Reaction::Note, Reaction::Stop, Reaction::Switch, Reaction::Ignore];

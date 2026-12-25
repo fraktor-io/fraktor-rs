@@ -34,11 +34,10 @@ use fraktor_actor_typed::{
 use fraktor_persistence_port::PersistencePluginId;
 use fraktor_persistence_testkit::memory::InMemoryPluginRegistry;
 use fraktor_persistence_typed::{EffectorError, EventSourcedEffector, EventSourcedEffectorConfig};
-use fraktor_testkit_typed::actor_test_kit::ActorTestKit;
 
 use crate::aggregate_fixture::{
-  aggregate, config, lost_commands, note, recovering, run_until_idle, Answer, Event, Fixture, HeldJournal, IdAdapter,
-  Kind, Log, MoveOnly, Tools,
+  aggregate, config, lost_commands, note, recovering, run_until_idle, single_threaded_kit, Answer, Event, Fixture,
+  HeldJournal, IdAdapter, Kind, Log, MoveOnly, Tools,
 };
 
 #[test]
@@ -113,7 +112,7 @@ fn should_refuse_a_blank_persistence_id() {
 /// A `PostStop` or `PreRestart` handler cannot persist, because the store ends with the aggregate.
 #[test]
 fn should_not_be_ready_while_the_aggregate_ends() {
-  let (kit, journal, log) = (ActorTestKit::new("NotReadyAtTheEnd"), HeldJournal::default(), Log::default());
+  let (kit, journal, log) = (single_threaded_kit("NotReadyAtTheEnd"), HeldJournal::default(), Log::default());
   let notes = log.clone();
   let recovering = EventSourcedEffector::behavior(config(&journal), move |_, _, effector| {
     let notes = notes.clone();
@@ -294,7 +293,7 @@ fn should_release_the_aggregate_when_it_stops() {
 #[test]
 fn should_accept_messages_that_are_neither_clone_nor_sync() {
   struct OnlyMoves(MoveOnly);
-  let (kit, journal, log) = (ActorTestKit::new("OnlyMoves"), HeldJournal::default(), Log::default());
+  let (kit, journal, log) = (single_threaded_kit("OnlyMoves"), HeldJournal::default(), Log::default());
   let handled = log.clone();
   let aggregate = kit.spawn(EventSourcedEffector::behavior(config(&journal), move |_, _, _| {
     let handled = handled.clone();

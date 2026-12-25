@@ -26,11 +26,10 @@ use fraktor_actor_typed::{
   context::ActorContext,
 };
 use fraktor_persistence_typed::EventSourcedEffector;
-use fraktor_testkit_typed::actor_test_kit::ActorTestKit;
 
 use crate::aggregate_fixture::{
-  config, lost_commands, note, plain, recovering, resuming, run_until_idle, stopping, Answer, Command, Event, Fixture,
-  HeldJournal, Kind, Log, Reaction, Wrap,
+  config, lost_commands, note, plain, recovering, resuming, run_until_idle, single_threaded_kit, stopping, Answer,
+  Command, Event, Fixture, HeldJournal, Kind, Log, Reaction, Wrap,
 };
 
 #[test]
@@ -78,7 +77,7 @@ fn should_react_to_a_signal_while_a_poison_pill_waits() {
 #[test]
 fn should_stop_at_a_poison_pill_whatever_the_signal_handler_returns() {
   for during_write in [false, true] {
-    let (kit, journal, log) = (ActorTestKit::new("PoisonPillHandler"), HeldJournal::default(), Log::default());
+    let (kit, journal, log) = (single_threaded_kit("PoisonPillHandler"), HeldJournal::default(), Log::default());
     let notes = log.clone();
     let aggregate = kit.spawn(EventSourcedEffector::behavior(config(&journal), move |_, _, effector| {
       let notes = notes.clone();

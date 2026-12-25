@@ -27,9 +27,13 @@ use std::{
   task::{Poll, Waker},
 };
 
-use fraktor_actor_kernel::kernel::{actor::supervision::ActorError, message::Message};
+use fraktor_actor_kernel::kernel::{
+  actor::{setup::ActorSystemSetup, supervision::ActorError},
+  message::Message,
+};
 use fraktor_actor_typed::{
   actor_ref::ActorRef,
+  actor_system::ActorSystem,
   adapter::typed::TypedActorRefOps,
   behavior::{Behavior, Behaviors, Signal, SupervisorStrategy},
   context::ActorContext,
@@ -42,8 +46,10 @@ use fraktor_persistence_port::{
 };
 use fraktor_persistence_testkit::memory::InMemoryPluginRegistry;
 use fraktor_persistence_typed::{EffectorError, EventAdapter, EventSourcedEffector, EventSourcedEffectorConfig};
-use fraktor_testkit_typed::actor_test_kit::ActorTestKit;
+use fraktor_testkit_typed::actor_test_kit::{ActorTestKit, TestKitCommand};
 use serde::{Deserialize, Serialize};
+
+use crate::threadless_boundary::ThreadlessBoundary;
 
 /// Makes a value neither `Clone` nor `Sync`.
 pub(crate) type MoveOnly = PhantomData<Cell<()>>;
@@ -529,7 +535,22 @@ pub(crate) fn recovering_in(
   })
 }
 
-/// Runs the system on this thread until no actor has anything left to do.
+/// Starts a test kit whose whole system runs on the thread that drives it.
+pub(crate) fn single_threaded_kit(name: &str) -> ActorTestKit {
+  single_threaded_kit_with(name, ActorSystemSetup::empty())
+}
+
+/// Works as [`single_threaded_kit`], with `setup`.
+///
+/// The dispatcher of an actor polls a piped future on its threads. This system has none, so the
+/// future goes on in the next drive, and [`run_until_idle`] also waits for the journal calls.
+pub(crate) fn single_threaded_kit_with(name: &str, setup: ActorSystemSetup) -> ActorTestKit {
+  let boundary = Arc::new(ThreadlessBoundary::default());
+  ActorTestKit::from_system(ActorSystem::with_setup(TestKitCommand::guardian(), name, boundary, setup))
+}
+
+/// Runs a system without threads on this one until neither an actor nor a piped future has
+/// anything left to do.
 pub(crate) fn run_until_idle(kit: &ActorTestKit) {
   let system = kit.system().classic().downgrade();
   while system.run_one() {}
@@ -584,7 +605,7 @@ impl Fixture {
   }
 
   pub(crate) fn watching(name: &str, reactions: &[Reaction]) -> Self {
-    Self::over(ActorTestKit::new(name), reactions)
+    Self::over(single_threaded_kit(name), reactions)
   }
 
   pub(crate) fn over(kit: ActorTestKit, reactions: &[Reaction]) -> Self {
