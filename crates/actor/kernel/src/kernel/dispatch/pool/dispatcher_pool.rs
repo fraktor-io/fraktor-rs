@@ -400,6 +400,11 @@ impl DispatcherPool {
     self.default_slot.is_some_and(|slot| self.has_executor(slot))
   }
 
+  /// Returns whether `slot` is the pool's default dispatcher slot.
+  pub(crate) fn is_default_slot(&self, slot: usize) -> bool {
+    self.default_slot == Some(slot)
+  }
+
   /// Returns whether `slot` has an executor. A pinned actor's leaves the pool
   /// when the actor stops.
   pub(crate) fn has_executor(&self, slot: usize) -> bool {

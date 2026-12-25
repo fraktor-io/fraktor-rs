@@ -365,6 +365,12 @@ struct Fixture {
   ready: Outcome,
 }
 
+impl Drop for Fixture {
+  fn drop(&mut self) {
+    drop(self.observer.terminate_and_run());
+  }
+}
+
 impl Fixture {
   fn start() -> Self {
     let clock = Arc::new(ManualClock::default());

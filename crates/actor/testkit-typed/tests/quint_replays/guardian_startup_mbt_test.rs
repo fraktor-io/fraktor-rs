@@ -223,17 +223,53 @@ impl Startup {
 
   /// Lets the start fail. The constructor then runs whatever is left to do. Returns
   /// whether the system goes.
-  fn fail(&self) -> bool {
+  fn fail(&mut self) -> bool {
     self.verdicts.send(false).ok();
-    let end = self.loads.recv_timeout(Self::dilated(10_000));
-    // The runs were given to the dispatchers, too.
-    while self.guardian.run_next() || self.others.run_next() {}
-    matches!(end, Err(RecvTimeoutError::Disconnected))
+    let deadline = Instant::now() + Self::dilated(10_000);
+    let mut saw_others = false;
+    loop {
+      while self.others.run_next() {
+        saw_others = true;
+      }
+      if saw_others {
+        while self.guardian.run_next() {}
+      }
+      match self.loads.recv_timeout(Self::dilated(1)) {
+        | Err(RecvTimeoutError::Disconnected) => {
+          while self.guardian.run_next() || self.others.run_next() {}
+          if let Some(constructor) = self.constructor.take() {
+            drop(constructor.join());
+          }
+          return true;
+        },
+        | Err(RecvTimeoutError::Timeout) if Instant::now() < deadline => {},
+        | _ => return false,
+      }
+    }
   }
 
   fn observed(&self) -> Observed {
     let record = self.record.lock().unwrap().clone();
     Observed { ready: !self.guardian.is_empty(), ended: self.handles.end.is_completed(), ..record }
+  }
+}
+
+impl Drop for Startup {
+  fn drop(&mut self) {
+    if self.constructor.is_some() {
+      let _ended = self.fail();
+    }
+    if let Some(system) = self.system.take() {
+      drop(self.handles.classic.terminate());
+      while !self.handles.end.is_completed() {
+        self.run_the_others();
+        if !self.guardian.run_next() && self.others.is_empty() {
+          break;
+        }
+      }
+      self.run_the_others();
+      drop(system);
+    }
   }
 }
 
