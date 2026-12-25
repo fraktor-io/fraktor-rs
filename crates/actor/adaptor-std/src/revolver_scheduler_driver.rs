@@ -86,8 +86,12 @@ impl RevolverSchedulerDriver {
     }
     impl Drop for ExitGuard<'_> {
       fn drop(&mut self) {
-        if !self.scheduler.is_closed() {
-          self.scheduler.close();
+        if let Err(payload) = panic::catch_unwind(AssertUnwindSafe(|| {
+          if !self.scheduler.is_closed() {
+            self.scheduler.close();
+          }
+        })) {
+          report_step_panic(&payload);
         }
         let (lock, condvar) = self.wake;
         {

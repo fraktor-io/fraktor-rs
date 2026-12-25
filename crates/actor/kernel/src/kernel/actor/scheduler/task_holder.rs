@@ -192,13 +192,13 @@ impl Cancellable for TaskHolder {
     }
     let task = self.task.with(Option::take);
     if let Some(task) = task {
-      if !catch_execute(
+      catch_execute(
         self.catcher.as_ref(),
         &self.executor,
         Box::new(move || {
           task.cancelled();
         }),
-      ) {}
+      );
     }
     true
   }
