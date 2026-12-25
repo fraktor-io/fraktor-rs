@@ -163,13 +163,25 @@ fn ratchet_warns_on_untouched_grandfathered_and_fails_on_touched_or_grown_or_unu
   git(&root, &["commit", "-qm", "base"]);
   git(&root, &["checkout", "-q", "-b", "feature"]);
 
-  // 1. Untouched grandfathered spec -> exit 0 with warning[...] + ::warning in CI.
+  // 1. Untouched grandfathered spec -> exit 0 with per-file stderr warning + single summary
+  //    ::warning in CI.
   let out = run_spec_kind(&root, &[], true);
   let stdout = String::from_utf8_lossy(&out.stdout);
   let stderr = String::from_utf8_lossy(&out.stderr);
   assert_eq!(out.status.code(), Some(0), "stderr:\n{stderr}");
   assert!(stderr.contains("warning[spec-layout]: crates/actor/bundle/specs/legacy.qnt:"), "{stderr}");
-  assert!(stdout.contains("::warning title=spec-layout::crates/actor/bundle/specs/legacy.qnt:"), "{stdout}");
+  assert!(
+    stderr
+      .contains("warning[spec-layout]: grandfathered non-conforming specs: 1, see docs/verification/spec-layout.lock"),
+    "{stderr}"
+  );
+  let gha_layout_warnings: Vec<&str> =
+    stdout.lines().filter(|line| line.starts_with("::warning title=spec-layout::")).collect();
+  assert_eq!(
+    gha_layout_warnings,
+    vec!["::warning title=spec-layout::grandfathered non-conforming specs: 1, see docs/verification/spec-layout.lock"],
+    "expected a single summary ::warning annotation, got:\n{stdout}"
+  );
 
   // 2. Touching the grandfathered spec without migrating -> SPEC_LAYOUT_TOUCHED error.
   write(&root, "crates/actor/bundle/specs/legacy.qnt", &CONFORMING_INTERFACE.replace("x' = 0", "x' = 1"));
@@ -236,22 +248,31 @@ fn kernel_impl_with_sibling_bundle_replay_has_no_catch22_and_import_only_edit_do
     r#"{"spec": "crates/actor/kernel/specs/impl/scheduler_impl.qnt", "source": "crates/actor/bundle/tests/scheduler_mbt.rs", "target_crate": "fraktor-actor", "role": "positive"}"#,
   );
 
-  // Grandfathered importer in bundle that only updates its `import` path when another spec moves.
+  // Grandfathered importer in bundle that only updates its `import` path when a dependency moves
+  // with identical content.
+  write(&root, "crates/actor/kernel/specs/old_mailbox.qnt", CONFORMING_BOUNDARY);
   let grandfathered_base = "\
 // spec-kind: interface
 // Pekko v2.0.0 ActorSystem.scala:10
 module importer_rules {
-  import mailbox_rules.* from \"../kernel/specs/boundary/mailbox_boundary\"
+  import mailbox_rules.* from \"../../kernel/specs/old_mailbox\"
   pure def contractHolds(n: int): bool = n >= 0
 }
 ";
   write(&root, "crates/actor/bundle/specs/grandfathered_importer.qnt", grandfathered_base);
-  write(&root, "docs/verification/spec-layout.lock", "crates/actor/bundle/specs/grandfathered_importer.qnt\n");
+  write(
+    &root,
+    "docs/verification/spec-layout.lock",
+    "crates/actor/bundle/specs/grandfathered_importer.qnt\ncrates/actor/kernel/specs/old_mailbox.qnt\n",
+  );
   git(&root, &["add", "-A"]);
   git(&root, &["commit", "-qm", "base"]);
   git(&root, &["checkout", "-q", "-b", "migrate-other"]);
 
-  // Update only the `import` path and a comment in `grandfathered_importer.qnt`.
+  // Move old_mailbox.qnt -> boundary/mailbox_boundary.qnt (already present with identical content)
+  // and update only the `import` path and a comment in `grandfathered_importer.qnt`.
+  fs::remove_file(root.join("crates/actor/kernel/specs/old_mailbox.qnt")).unwrap();
+  write(&root, "docs/verification/spec-layout.lock", "crates/actor/bundle/specs/grandfathered_importer.qnt\n");
   let grandfathered_updated = "\
 // spec-kind: interface
 // Pekko v2.0.0 ActorSystem.scala:10
@@ -270,6 +291,38 @@ module importer_rules {
   assert!(!stderr.contains("[SPEC_OWNING_CRATE]"), "{stderr}");
   assert!(!stderr.contains("SPEC_LAYOUT_TOUCHED"), "{stderr}");
   assert!(stderr.contains("warning[spec-layout]: crates/actor/bundle/specs/grandfathered_importer.qnt:"), "{stderr}");
+
+  // Redirecting the import to a different file exporting the same module name with different
+  // content MUST trigger SPEC_LAYOUT_TOUCHED (#2851).
+  let different_boundary = "\
+// spec-kind: boundary
+// Pekko v2.0.0 Mailbox.scala:10
+module mailbox_rules {
+  type Contract = int
+  pure def contractHolds(c: Contract): bool = c >= 100
+}
+";
+  write(&root, "crates/actor/kernel/specs/boundary/other_mailbox_boundary.qnt", different_boundary);
+  let redirected_import = "\
+// spec-kind: interface
+// Pekko v2.0.0 ActorSystem.scala:10
+module importer_rules {
+  import mailbox_rules.* from \"../../kernel/specs/boundary/other_mailbox_boundary\"
+  pure def contractHolds(n: int): bool = n >= 0
+}
+";
+  write(&root, "crates/actor/bundle/specs/grandfathered_importer.qnt", redirected_import);
+  let redirected = run_spec_kind(&root, &[], false);
+  let redirected_err = String::from_utf8_lossy(&redirected.stderr);
+  assert_eq!(
+    redirected.status.code(),
+    Some(1),
+    "redirecting import to different target content must fail SPEC_LAYOUT_TOUCHED:\n{redirected_err}"
+  );
+  assert!(
+    redirected_err.contains("[SPEC_LAYOUT_TOUCHED] crates/actor/bundle/specs/grandfathered_importer.qnt:"),
+    "{redirected_err}"
+  );
 
   // Changing the imported module name, alias, or parameter MUST trigger SPEC_LAYOUT_TOUCHED.
   let semantic_import_edit = "\
@@ -335,7 +388,8 @@ fn bundle_owning_crate_lock_warns_and_rejects_widening() {
   git(&root, &["commit", "-qm", "base"]);
   git(&root, &["checkout", "-q", "-b", "feature"]);
 
-  // 1. Locked pre-existing bundle violation -> exit 0 with visible warnings + CI annotation.
+  // 1. Locked pre-existing bundle violation -> exit 0 with per-file stderr warning + single summary
+  //    CI annotation.
   let out = run_spec_kind(&root, &["--check-layout"], true);
   let stdout = String::from_utf8_lossy(&out.stdout);
   let stderr = String::from_utf8_lossy(&out.stderr);
@@ -346,10 +400,11 @@ fn bundle_owning_crate_lock_warns_and_rejects_widening() {
     ),
     "{stderr}"
   );
-  assert!(
-    stdout.contains(
-      "::warning title=spec-layout::crates/actor/bundle/specs/interface/actor_address_contract.qnt: SPEC_OWNING_CRATE"
-    ),
+  let gha_layout_warnings: Vec<&str> =
+    stdout.lines().filter(|line| line.starts_with("::warning title=spec-layout::")).collect();
+  assert_eq!(
+    gha_layout_warnings,
+    vec!["::warning title=spec-layout::grandfathered non-conforming specs: 1, see docs/verification/spec-layout.lock"],
     "{stdout}"
   );
 
@@ -463,4 +518,27 @@ fn epoch_upgrade_rejects_seeding_spec_matched_by_base_bundle_module() {
     stderr.contains("[LAYOUT_ROW_ADDED] crates/actor/bundle/specs/interface/tracing_logger_marker_contract.qnt:"),
     "{stderr}"
   );
+}
+
+#[test]
+fn rejects_duplicate_and_unsorted_lock_rows_and_reports_deep_nesting_dir() {
+  let root = fresh_workspace();
+  write(&root, "crates/actor/kernel/specs/interface/nested/deep_contract.qnt", CONFORMING_INTERFACE);
+  write(&root, "crates/actor/bundle/specs/a_legacy.qnt", CONFORMING_INTERFACE);
+  write(&root, "crates/actor/bundle/specs/b_legacy.qnt", CONFORMING_INTERFACE);
+  write(
+    &root,
+    "docs/verification/spec-layout.lock",
+    "# spec-layout-epoch: 2\ncrates/actor/bundle/specs/b_legacy.qnt\ncrates/actor/bundle/specs/a_legacy.qnt\ncrates/actor/bundle/specs/a_legacy.qnt\n",
+  );
+  let out = run_spec_kind(&root, &["--check-layout"], false);
+  fs::remove_dir_all(&root).unwrap();
+  let stderr = String::from_utf8_lossy(&out.stderr);
+  assert_eq!(out.status.code(), Some(1), "stderr:\n{stderr}");
+  assert!(
+    stderr.contains("`// spec-kind: interface` spec is under `specs/interface/nested`, expected `specs/interface/`"),
+    "expected actual nested subdir instead of (flat):\n{stderr}"
+  );
+  assert!(stderr.contains("[LAYOUT_LOCK_INVALID] docs/verification/spec-layout.lock:3: unsorted row"), "{stderr}");
+  assert!(stderr.contains("[LAYOUT_LOCK_INVALID] docs/verification/spec-layout.lock:4: duplicate row"), "{stderr}");
 }

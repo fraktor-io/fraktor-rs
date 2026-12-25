@@ -250,6 +250,12 @@ fn a_boundary_spec_checks_its_contract() {
     ("a named term", system(named), None),
     ("not registered", system("  val invariant = c.opened >= 0\n"), Some(unchecked)),
     ("negated", system("  val invariant = not(contractHolds(c, false))\n"), Some(unchecked)),
+    ("direct disjunction", system("  val invariant = contractHolds(c, false) or not(false)\n"), Some(unchecked)),
+    (
+      "named disjunction",
+      system(&replaced(named, "contractHolds(c, false)", "contractHolds(c, false) or not(false)")),
+      Some(unchecked),
+    ),
     (
       "a name for something else",
       system(&replaced(named, "contractHolds(c, false)", "c.opened >= 0")),

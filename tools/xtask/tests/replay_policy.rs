@@ -1179,6 +1179,172 @@ fn negative_control_rejects_qnt_move_retargeting_import_to_different_or_missing_
 }
 
 #[test]
+fn passes_multi_module_qnt_stem_rename_when_explicit_main_or_suffix_preserved() {
+  // 1. Multi-module `.qnt` renamed to a completely different stem, with explicit `main` preserved
+  //    in `scripts/quint_fixtures/multi.py` -> exempt.
+  let explicit_repo = tempdir().unwrap();
+  let root = explicit_repo.path();
+  let multi_qnt = "// spec-kind: impl\nmodule helper {\n  val k = 1\n}\nmodule core {\n  val x = 1\n}\n";
+  write_file(root, "scripts/quint_run_fixtures.py", "# generator\n");
+  write_file(
+    root,
+    "scripts/quint_fixtures/multi.py",
+    "FIXTURE = Fixture(\n    spec=\"crates/demo/specs/core.qnt\",\n    main=\"core\",\n)\n",
+  );
+  write_file(root, "crates/demo/specs/core.qnt", multi_qnt);
+  write_file(root, "crates/demo/tests/core_traces.json", "{\"states\":[1]}\n");
+  write_file(
+    root,
+    "mbt-replays/core.json",
+    &fixture_entry(
+      "crates/demo/specs/core.qnt",
+      "replays_core",
+      "crates/demo/tests/core_traces.json",
+      "scripts/quint_run_fixtures.py",
+    )
+    .to_string(),
+  );
+  write_file(root, "mbt-replays/frozen-fixtures.lock", "mbt-replays/core.json\n");
+  write_file(root, "docs/verification/mbt-fixture-exceptions.md", EMPTY_INVENTORY);
+  git(root, &["init", "-q", "-b", "main"]);
+  git(root, &["add", "-A"]);
+  git(root, &["commit", "-qm", "base"]);
+  git(root, &["switch", "-qc", "topic"]);
+
+  fs::remove_file(root.join("crates/demo/specs/core.qnt")).unwrap();
+  write_file(root, "crates/demo/specs/impl/renamed_impl.qnt", multi_qnt);
+  write_file(
+    root,
+    "scripts/quint_fixtures/multi.py",
+    "FIXTURE = Fixture(\n    spec=\"crates/demo/specs/impl/renamed_impl.qnt\",\n    main=\"core\",\n)\n",
+  );
+  write_file(
+    root,
+    "mbt-replays/core.json",
+    &fixture_entry(
+      "crates/demo/specs/impl/renamed_impl.qnt",
+      "replays_core",
+      "crates/demo/tests/core_traces.json",
+      "scripts/quint_run_fixtures.py",
+    )
+    .to_string(),
+  );
+  let out = run_policy(root, &["--base", "main"]);
+  assert!(out.status.success(), "explicit main preserved should pass:\n{}", String::from_utf8_lossy(&out.stderr));
+}
+
+#[test]
+fn negative_control_rejects_multi_module_qnt_stem_rename_changing_or_losing_default_main() {
+  let multi_qnt = "// spec-kind: impl\nmodule helper {\n  val k = 1\n}\nmodule core {\n  val x = 1\n}\n";
+
+  // Case 1: Stem changes from `core` to `helper_impl` without explicit `main` -> default main
+  // changes from `core` to `helper` -> rejected.
+  let changed_repo = tempdir().unwrap();
+  let root = changed_repo.path();
+  write_file(root, "scripts/quint_run_fixtures.py", "# generator\n");
+  write_file(root, "crates/demo/specs/core.qnt", multi_qnt);
+  write_file(root, "crates/demo/tests/core_traces.json", "{\"states\":[1]}\n");
+  write_file(
+    root,
+    "mbt-replays/core.json",
+    &fixture_entry(
+      "crates/demo/specs/core.qnt",
+      "replays_core",
+      "crates/demo/tests/core_traces.json",
+      "scripts/quint_run_fixtures.py",
+    )
+    .to_string(),
+  );
+  write_file(root, "mbt-replays/frozen-fixtures.lock", "mbt-replays/core.json\n");
+  write_file(root, "docs/verification/mbt-fixture-exceptions.md", EMPTY_INVENTORY);
+  git(root, &["init", "-q", "-b", "main"]);
+  git(root, &["add", "-A"]);
+  git(root, &["commit", "-qm", "base"]);
+  git(root, &["switch", "-qc", "topic"]);
+
+  fs::remove_file(root.join("crates/demo/specs/core.qnt")).unwrap();
+  write_file(root, "crates/demo/specs/impl/helper_impl.qnt", multi_qnt);
+  write_file(
+    root,
+    "mbt-replays/core.json",
+    &fixture_entry(
+      "crates/demo/specs/impl/helper_impl.qnt",
+      "replays_core",
+      "crates/demo/tests/core_traces.json",
+      "scripts/quint_run_fixtures.py",
+    )
+    .to_string(),
+  );
+  let out = run_policy(root, &["--base", "main"]);
+  let stderr = String::from_utf8_lossy(&out.stderr);
+  assert_eq!(out.status.code(), Some(1), "default main change must be rejected:\n{stderr}");
+  assert!(stderr.contains("[FROZEN_REGISTRATION_TOUCHED] mbt-replays/core.json: modified spec"), "{stderr}");
+
+  // Case 2: Stem changes from `core` to `unrelated_impl` without explicit `main` -> default main
+  // disappears -> rejected.
+  fs::remove_file(root.join("crates/demo/specs/impl/helper_impl.qnt")).unwrap();
+  write_file(root, "crates/demo/specs/impl/unrelated_impl.qnt", multi_qnt);
+  write_file(
+    root,
+    "mbt-replays/core.json",
+    &fixture_entry(
+      "crates/demo/specs/impl/unrelated_impl.qnt",
+      "replays_core",
+      "crates/demo/tests/core_traces.json",
+      "scripts/quint_run_fixtures.py",
+    )
+    .to_string(),
+  );
+  let out = run_policy(root, &["--base", "main"]);
+  let stderr = String::from_utf8_lossy(&out.stderr);
+  assert_eq!(out.status.code(), Some(1), "lost default main must be rejected:\n{stderr}");
+  assert!(stderr.contains("[FROZEN_REGISTRATION_TOUCHED] mbt-replays/core.json: modified spec"), "{stderr}");
+
+  // Case 3: Non-stripping generator renaming `core.qnt` -> `core_impl.qnt` without explicit `main`
+  // loses Quint's default main module -> rejected.
+  let non_strip_repo = tempdir().unwrap();
+  let root = non_strip_repo.path();
+  write_file(root, "scripts/other_generator.py", "# generator\n");
+  write_file(root, "crates/demo/specs/core.qnt", multi_qnt);
+  write_file(root, "crates/demo/tests/core_traces.json", "{\"states\":[1]}\n");
+  write_file(
+    root,
+    "mbt-replays/core.json",
+    &fixture_entry(
+      "crates/demo/specs/core.qnt",
+      "replays_core",
+      "crates/demo/tests/core_traces.json",
+      "scripts/other_generator.py",
+    )
+    .to_string(),
+  );
+  write_file(root, "mbt-replays/frozen-fixtures.lock", "mbt-replays/core.json\n");
+  write_file(root, "docs/verification/mbt-fixture-exceptions.md", EMPTY_INVENTORY);
+  git(root, &["init", "-q", "-b", "main"]);
+  git(root, &["add", "-A"]);
+  git(root, &["commit", "-qm", "base"]);
+  git(root, &["switch", "-qc", "topic"]);
+
+  fs::remove_file(root.join("crates/demo/specs/core.qnt")).unwrap();
+  write_file(root, "crates/demo/specs/impl/core_impl.qnt", multi_qnt);
+  write_file(
+    root,
+    "mbt-replays/core.json",
+    &fixture_entry(
+      "crates/demo/specs/impl/core_impl.qnt",
+      "replays_core",
+      "crates/demo/tests/core_traces.json",
+      "scripts/other_generator.py",
+    )
+    .to_string(),
+  );
+  let out = run_policy(root, &["--base", "main"]);
+  let stderr = String::from_utf8_lossy(&out.stderr);
+  assert_eq!(out.status.code(), Some(1), "non-stripping generator stem rename must be rejected:\n{stderr}");
+  assert!(stderr.contains("[FROZEN_REGISTRATION_TOUCHED] mbt-replays/core.json: modified spec"), "{stderr}");
+}
+
+#[test]
 fn real_repository_passes_mbt_replay_policy() {
   let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
   let out = xtask_cli().arg("mbt-replay-policy").arg(&repo).output().unwrap();

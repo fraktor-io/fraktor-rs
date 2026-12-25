@@ -1670,3 +1670,62 @@ fn renamed_registered_spec_without_explicit_main_still_runs_full_verify() {
   assert_eq!(json_strings(&reg_sel, "full"), vec!["crates/actor/kernel/specs/interface/foo_contract.qnt"]);
   assert!(json_strings(&reg_sel, "typecheck").is_empty());
 }
+
+#[test]
+fn renamed_multi_module_spec_changing_effective_sim_module_runs_full_check() {
+  let dir = tempfile::tempdir().unwrap();
+  let root = dir.path();
+  setup_workspace_repo(root, &["crates/actor/bundle", "crates/actor/kernel"]);
+  let multi_mod = "module foo { val x = 1 }\nmodule bar { val y = 2 }\n";
+  // 1. Registered multi-module spec with pinned `main: "foo"` renamed `foo.qnt` ->
+  //    `bar_contract.qnt`: `scripts/quint-check-specs.sh::main_module` switches from `foo` to `bar`
+  //    -> must run full!
+  write(root, "crates/actor/bundle/specs/foo.qnt", multi_mod);
+  write(
+    root,
+    "quint-verify/foo.json",
+    r#"{"spec": "crates/actor/bundle/specs/foo.qnt", "main": "foo", "invariants": ["inv"], "max_steps": 5, "timeout_sec": 30}"#,
+  );
+  // 2. Registered multi-module spec with pinned `main: "foo"` renamed `foo2.qnt` ->
+  //    `foo2_contract.qnt` where `foo2` is preserved as effective simulation module -> typecheck
+  //    only!
+  let multi_mod2 = "module helper { val h = 1 }\nmodule foo2 { val x = 1 }\n";
+  write(root, "crates/actor/bundle/specs/foo2.qnt", multi_mod2);
+  write(
+    root,
+    "quint-verify/foo2.json",
+    r#"{"spec": "crates/actor/bundle/specs/foo2.qnt", "main": "foo2", "invariants": ["inv"], "max_steps": 5, "timeout_sec": 30}"#,
+  );
+  commit(root, "base multi-module specs");
+
+  fs::remove_file(root.join("crates/actor/bundle/specs/foo.qnt")).unwrap();
+  fs::remove_file(root.join("quint-verify/foo.json")).unwrap();
+  write(root, "crates/actor/kernel/specs/interface/bar_contract.qnt", multi_mod);
+  write(
+    root,
+    "quint-verify/bar_contract.json",
+    r#"{"spec": "crates/actor/kernel/specs/interface/bar_contract.qnt", "main": "foo", "invariants": ["inv"], "max_steps": 5, "timeout_sec": 30}"#,
+  );
+
+  fs::remove_file(root.join("crates/actor/bundle/specs/foo2.qnt")).unwrap();
+  fs::remove_file(root.join("quint-verify/foo2.json")).unwrap();
+  write(root, "crates/actor/kernel/specs/interface/foo2_contract.qnt", multi_mod2);
+  write(
+    root,
+    "quint-verify/foo2_contract.json",
+    r#"{"spec": "crates/actor/kernel/specs/interface/foo2_contract.qnt", "main": "foo2", "invariants": ["inv"], "max_steps": 5, "timeout_sec": 30}"#,
+  );
+  commit(root, "rename multi-module specs");
+
+  let crate_sel = run_select_crate_specs(root, "HEAD^1");
+  assert_eq!(
+    json_strings(&crate_sel, "full"),
+    vec!["crates/actor/kernel/specs/interface/bar_contract.qnt"],
+    "changing effective simulation module from foo to bar must run full check: {crate_sel}"
+  );
+  assert_eq!(
+    json_strings(&crate_sel, "typecheck"),
+    vec!["crates/actor/kernel/specs/interface/foo2_contract.qnt"],
+    "preserving effective simulation module foo2 stays typecheck-only: {crate_sel}"
+  );
+}

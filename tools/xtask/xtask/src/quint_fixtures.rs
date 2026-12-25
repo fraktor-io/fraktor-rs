@@ -3,6 +3,8 @@
 mod registry;
 mod simulation;
 
+#[cfg(unix)]
+use std::os::unix::fs::symlink;
 use std::{
   collections::BTreeMap,
   error::Error,
@@ -16,6 +18,7 @@ use std::{
 use quint_fixtures_domain::{self as domain, StateSource};
 use serde::Deserialize;
 use serde_json::{json, Value};
+use tempfile::{tempdir, NamedTempFile, TempDir};
 
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 const GENERATOR: &str = "tools/xtask/xtask/src/quint_fixtures.rs";
@@ -238,36 +241,41 @@ fn rows(fields: &[String], projection: &Projection, run: &str, steps: &[String],
 }
 
 fn link_qnt_tree(src_root: &Path, dst_root: &Path, skip: &Path) -> Result<()> {
-  if let Ok(entries) = fs::read_dir(src_root) {
-    for entry in entries.flatten() {
-      let src = entry.path();
-      let name = entry.file_name();
-      if name.to_string_lossy().starts_with('.') {
-        continue;
-      }
-      let dst = dst_root.join(&name);
-      if src.is_dir() {
-        fs::create_dir_all(&dst)?;
-        link_qnt_tree(&src, &dst, skip)?;
-      } else if src.extension().is_some_and(|e| e == "qnt") && dst != skip {
-        #[cfg(unix)]
-        std::os::unix::fs::symlink(fs::canonicalize(&src)?, &dst)?;
-        #[cfg(not(unix))]
-        {
-          fs::copy(&src, &dst)?;
-        }
+  for entry in fs::read_dir(src_root)? {
+    let entry = entry?;
+    let name = entry.file_name();
+    if name.to_string_lossy().starts_with('.') {
+      continue;
+    }
+    let file_type = entry.file_type()?;
+    let src = entry.path();
+    if file_type.is_symlink() {
+      return Err(format!("unexpected symlink in specs tree: {}", src.display()).into());
+    }
+    let dst = dst_root.join(&name);
+    if file_type.is_dir() {
+      fs::create_dir_all(&dst)?;
+      link_qnt_tree(&src, &dst, skip)?;
+    } else if file_type.is_file() && src.extension().is_some_and(|e| e == "qnt") && dst != skip {
+      #[cfg(unix)]
+      symlink(fs::canonicalize(&src)?, &dst)?;
+      #[cfg(not(unix))]
+      {
+        fs::copy(&src, &dst)?;
       }
     }
   }
   Ok(())
 }
 
-fn spec_copy(spec_path: &str, source: &str) -> Result<(tempfile::TempDir, PathBuf)> {
-  let dir = tempfile::tempdir()?;
+fn spec_copy(spec_path: &str, source: &str) -> Result<(TempDir, PathBuf)> {
+  let dir = tempdir()?;
   let spec_p = Path::new(spec_path);
   let normalized = spec_path.replace('\\', "/");
   let (specs_root, rel_in_specs) = if let Some((prefix, rel)) = normalized.rsplit_once("/specs/") {
     (PathBuf::from(prefix).join("specs"), PathBuf::from(rel))
+  } else if let Some(rel) = normalized.strip_prefix("specs/") {
+    (PathBuf::from("specs"), PathBuf::from(rel))
   } else {
     let parent = spec_p.parent().unwrap_or(Path::new(""));
     let parent = if parent.as_os_str().is_empty() { Path::new(".") } else { parent };
@@ -438,8 +446,7 @@ fn process(name: &str, plan: &Plan, mode: Mode) -> Result<bool> {
       }
     } else {
       let parent = Path::new(&output.path).parent().ok_or_else(|| format!("invalid output path: {}", output.path))?;
-      let mut tmp =
-        tempfile::NamedTempFile::new_in(if parent.as_os_str().is_empty() { Path::new(".") } else { parent })?;
+      let mut tmp = NamedTempFile::new_in(if parent.as_os_str().is_empty() { Path::new(".") } else { parent })?;
       tmp.write_all(text.as_bytes())?;
       tmp.persist(&output.path)?;
     }

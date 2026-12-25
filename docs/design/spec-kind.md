@@ -100,7 +100,7 @@ The command looks for fixed words in the source file of the replay. It does not 
 
 ## 3. Rules
 
-The command judges every `.qnt` file under `crates/` that git tracks or would add. A `.qnt` file there that does not lie directly in a `specs/` directory is an error, because no other check would find it. Two groups of specs only declare their kind: the specs of the tools (`tools/*/specs/*.qnt`), and the specs whose positive replays all lie in `examples/`. A spec without a replay is left to the MBT gate, which rejects it (`UNREGISTERED_QNT`).
+The command judges every `.qnt` file under `crates/` that git tracks or would add. A `.qnt` file there that does not lie under a `specs/` directory is an error, because no other check would find it. Two groups of specs only declare their kind: the specs of the tools (`tools/*/specs/**/*.qnt`), and the specs whose positive replays all lie in `examples/`. A spec without a replay is left to the MBT gate, which rejects it (`UNREGISTERED_QNT`).
 
 The command reads the positive replays of `mbt-replays/*.json` and the registered invariants of `quint-verify/*.json`.
 
@@ -395,9 +395,9 @@ Every Quint specification under `crates/` follows three placement and naming rul
    - `impl` specs end with `_impl.qnt`
 
 `xtask spec-kind` enforces these rules (`SPEC_LAYOUT_SUBDIR`, `SPEC_LAYOUT_FILENAME`, `SPEC_OWNING_CRATE`) with a strictly non-increasing ratchet in `docs/verification/spec-layout.lock`:
-- Untouched grandfathered specs listed in `docs/verification/spec-layout.lock` emit `warning[spec-layout]` (plus `::warning title=spec-layout::` on GitHub Actions) on every run.
-- Any newly added or modified non-conforming spec fails with a hard error (`SPEC_LAYOUT_TOUCHED` for modified grandfathered specs).
-- Adding rows (`LAYOUT_ROW_ADDED`), leaving migrated/deleted rows (`LAYOUT_ROW_UNUSED`), or deleting the lockfile while the ratchet is still active (`LAYOUT_LOCK_GONE`) fails with a hard error.
+- Untouched grandfathered specs listed in `docs/verification/spec-layout.lock` emit per-file `warning[spec-layout]` diagnostics on stderr and a single summary `::warning title=spec-layout::` annotation on GitHub Actions on every run.
+- Any newly added or modified non-conforming spec fails with a hard error (`SPEC_LAYOUT_TOUCHED` for modified grandfathered specs, including import redirections whose resolved target content differs).
+- Adding rows (`LAYOUT_ROW_ADDED`), leaving migrated/deleted rows (`LAYOUT_ROW_UNUSED`), duplicating or unsorting rows (`LAYOUT_LOCK_INVALID`), or deleting the lockfile while the ratchet is still active (`LAYOUT_LOCK_GONE`) fails with a hard error.
 - When `docs/verification/spec-layout.lock` reaches 0 rows, `xtask spec-kind` emits `warning[empty-spec-layout-lock]` so the lockfile and ratchet code are deleted.
 
 Pure content-preserving moves and renames (identical comment-stripped tokens, identical transitive imports, and identical `quint-verify/*.json` registration apart from `spec`) are reduced by `quint-pr-specs` to `quint typecheck` only and skip full Apalache verification.
