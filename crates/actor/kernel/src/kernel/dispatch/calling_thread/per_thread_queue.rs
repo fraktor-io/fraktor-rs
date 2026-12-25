@@ -152,6 +152,21 @@ impl CallingThreadQueue {
       }
     }
   }
+
+  /// Appends a gathered envelope into `own` without bypassing any existing
+  /// destination overflow (`CallingThreadDispatcher.scala:109-123`, #2894).
+  fn enqueue_gathered(&self, own_key: usize, own: &Arc<dyn MessageQueue>, envelope: Envelope) {
+    if self.has_overflow_for(own_key) {
+      self.spill_overflow_into(own_key, own);
+      if self.has_overflow_for(own_key) {
+        self.push_own_overflow(own_key, envelope);
+        return;
+      }
+    }
+    if let Err(refused) = own.enqueue(envelope) {
+      self.push_own_overflow(own_key, refused);
+    }
+  }
 }
 
 impl MessageQueue for CallingThreadQueue {
@@ -215,15 +230,11 @@ impl MessageQueue for CallingThreadQueue {
     let own = self.own_queue();
     for other in others {
       while let Some(envelope) = other.dequeue() {
-        if let Err(refused) = own.enqueue(envelope) {
-          self.push_own_overflow(own_key, refused);
-        }
+        self.enqueue_gathered(own_key, &own, envelope);
       }
     }
     for envelope in other_overflow {
-      if let Err(refused) = own.enqueue(envelope) {
-        self.push_own_overflow(own_key, refused);
-      }
+      self.enqueue_gathered(own_key, &own, envelope);
     }
   }
 

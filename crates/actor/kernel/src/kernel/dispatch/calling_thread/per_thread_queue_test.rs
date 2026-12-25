@@ -549,6 +549,68 @@ fn gather_overflow_preserves_fifo_order_across_intervening_self_send() {
   assert!(!cap2.has_messages());
 }
 
+/// With a capacity-1 queue holding `A` in `own` and `B` in destination
+/// overflow, consuming `A` and gathering a newly sent `C` from the same sender
+/// must preserve FIFO order (`B` before `C`) instead of bypassing overflow into
+/// the emptied `own` queue (`CallingThreadDispatcher.scala:109-123`, #2894).
+#[test]
+fn gather_other_threads_preserves_existing_overflow_order_across_re_gather() {
+  let system = calling_system("CallingPerThreadReGatherOverflowFifo");
+  let sender = system.dead_letters();
+  let current_key = AllocArc::new(AtomicUsize::new(1));
+  let key_fn_ref = AllocArc::clone(&current_key);
+  let locks = SpinLockFactory;
+  let make_cap1 = || -> Arc<dyn MessageQueue> {
+    Arc::from(Box::new(BoundedQueue::new(1, &SpinLockFactory)) as Box<dyn MessageQueue>)
+  };
+  let queue = CallingThreadQueue::with_initial(
+    make_cap1(),
+    Box::new(make_cap1),
+    Arc::from(Box::new(move || key_fn_ref.load(Ordering::Relaxed)) as Box<dyn Fn() -> usize + Send + Sync>),
+    &locks,
+  );
+
+  // Fill context 1's capacity-1 queue with A, enqueue B on context 2, and gather -> B lands in overflow.
+  current_key.store(1, Ordering::Relaxed);
+  assert!(queue.enqueue(Envelope::new(sender.clone(), Message::new("A"), sender.clone())).is_ok());
+  current_key.store(2, Ordering::Relaxed);
+  assert!(queue.enqueue(Envelope::new(sender.clone(), Message::new("B"), sender.clone())).is_ok());
+  current_key.store(1, Ordering::Relaxed);
+  queue.gather_other_threads();
+
+  // Consume A so own is empty while overflow still holds B, then sender enqueues C and context 1 gathers again.
+  let first = queue.dequeue().expect("dequeue A");
+  assert_eq!(*first.message().downcast_ref::<&'static str>().unwrap(), "A");
+  current_key.store(2, Ordering::Relaxed);
+  assert!(queue.enqueue(Envelope::new(sender.clone(), Message::new("C"), sender.clone())).is_ok());
+  current_key.store(1, Ordering::Relaxed);
+  queue.gather_other_threads();
+
+  assert_eq!(queue.number_of_messages(), 2);
+  let second = queue.dequeue().expect("dequeue B before C");
+  let third = queue.dequeue().expect("dequeue C after B");
+  assert_eq!(*second.message().downcast_ref::<&'static str>().unwrap(), "B");
+  assert_eq!(*third.message().downcast_ref::<&'static str>().unwrap(), "C");
+  assert!(!queue.has_messages());
+
+  // Also verify FIFO order when own stays full during re-gather: A in own, B in overflow, C gathered -> A, B, C.
+  current_key.store(1, Ordering::Relaxed);
+  assert!(queue.enqueue(Envelope::new(sender.clone(), Message::new("A2"), sender.clone())).is_ok());
+  current_key.store(2, Ordering::Relaxed);
+  assert!(queue.enqueue(Envelope::new(sender.clone(), Message::new("B2"), sender.clone())).is_ok());
+  current_key.store(1, Ordering::Relaxed);
+  queue.gather_other_threads();
+  current_key.store(2, Ordering::Relaxed);
+  assert!(queue.enqueue(Envelope::new(sender.clone(), Message::new("C2"), sender)).is_ok());
+  current_key.store(1, Ordering::Relaxed);
+  queue.gather_other_threads();
+
+  assert_eq!(*queue.dequeue().unwrap().message().downcast_ref::<&'static str>().unwrap(), "A2");
+  assert_eq!(*queue.dequeue().unwrap().message().downcast_ref::<&'static str>().unwrap(), "B2");
+  assert_eq!(*queue.dequeue().unwrap().message().downcast_ref::<&'static str>().unwrap(), "C2");
+  assert!(!queue.has_messages());
+}
+
 /// If a custom queue factory reenters the same actor while creating a sending
 /// thread's first queue, the superseded queue must be dropped outside the
 /// `CallingThreadQueue::queues` lock so its `Drop` can query or send to the
