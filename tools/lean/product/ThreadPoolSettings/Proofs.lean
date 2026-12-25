@@ -5,7 +5,7 @@ import ThreadPoolSettings.Spec
 which key goes first.
 
 Source of specification (Quint):
-`crates/actor/adaptor-std/specs/std_thread_pool_factory.qnt`
+`crates/actor/adaptor-std/specs/interface/std_thread_pool_factory_contract.qnt`
 (`coreOf`, `fixedSizeCounts`, `boundsCountNext`). -/
 
 namespace ThreadPoolSettings.Proofs
@@ -17,6 +17,7 @@ def executorOf : executor.executor_kind.ExecutorKind → Executor
   | .Default => .default
   | .ForkJoin => .forkJoin
   | .ThreadPool => .threadPool
+  | .AffinityPool => .affinityPool
 
 def fixedOf : executor.fixed_pool_size.FixedPoolSize → Fixed
   | .Off => .off
@@ -32,7 +33,7 @@ theorem select_spec (kind : Option executor.executor_kind.ExecutorKind)
     (size : Option executor.fixed_pool_size.FixedPoolSize) (bounds : Bool) :
     executor.core_size_source.CoreSizeSource.select kind size bounds
       ⦃ r => view r = coreOf (kind.map executorOf) (size.map fixedOf) bounds ⦄ := by
-  rcases kind with _ | _ | _ | _ <;> rcases size with _ | _ | _ <;> cases bounds <;>
+  rcases kind with _ | (_ | _ | _ | _) <;> rcases size with _ | (_ | _) <;> cases bounds <;>
     simp [executor.core_size_source.CoreSizeSource.select, coreOf, view, executorOf, fixedOf]
 
 /-- `fixedSizeCounts`: a fixed size is the size of a thread pool, whatever the bounds are. -/
