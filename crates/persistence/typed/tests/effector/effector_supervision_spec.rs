@@ -31,11 +31,12 @@ use fraktor_actor_typed::{
   context::ActorContext,
 };
 use fraktor_persistence_typed::EventSourcedEffector;
-use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, ManualTime};
+use fraktor_testkit_typed::ManualTime;
 
 use crate::aggregate_fixture::{
-  config, lost_commands, note, plain, recovering_in, restarting, resuming, run_until_idle, stopping, supervised,
-  Answer, Command, Event, Fixture, HeldJournal, Kind, Reaction, Restartable, Wrap,
+  config, lost_commands, note, plain, recovering_in, restarting, resuming, run_until_idle, single_threaded_kit,
+  single_threaded_kit_with, stopping, supervised, Answer, Command, Event, Fixture, HeldJournal, Kind, Reaction,
+  Restartable, Wrap,
 };
 
 const BACKOFF: Duration = Duration::from_secs(1);
@@ -138,7 +139,7 @@ fn should_fail_when_a_supervisor_inside_transform_messages_wants_to_restart() {
 /// A supervisor around the effector resumes, so the aggregate stays alive for a late restart.
 #[test]
 fn should_never_restart_when_the_backoff_of_a_refused_restart_has_passed() {
-  let fixture = Fixture::over(ActorTestKit::with_setup("RefusedBackoff", ManualTime::config()), &[]);
+  let fixture = Fixture::over(single_threaded_kit_with("RefusedBackoff", ManualTime::config()), &[]);
   let time = ManualTime::from_system(fixture.kit.system());
   let log = fixture.log.clone();
   let recovering = recovering_in(&fixture.journal, &fixture.log, &fixture.watched, move |aggregate| {
@@ -344,7 +345,7 @@ fn should_stop_a_failed_aggregate_that_a_supervisor_around_the_effector_resumed(
 #[test]
 fn should_stop_an_aggregate_whose_first_behavior_failed_and_that_a_supervisor_around_the_effector_resumed() {
   for failure in ["an error", "a panic", "a setup"] {
-    let (kit, journal) = (ActorTestKit::new("FirstBehaviorFails"), HeldJournal::default());
+    let (kit, journal) = (single_threaded_kit("FirstBehaviorFails"), HeldJournal::default());
     let recovering = EventSourcedEffector::behavior(config(&journal), move |_, _, _| match failure {
       | "an error" => Err(ActorError::message("a failing recovery handler")),
       | "a panic" => panic!("a panicking recovery handler"),
@@ -371,7 +372,7 @@ fn should_stop_an_aggregate_whose_first_behavior_failed_and_that_a_supervisor_ar
 
 #[test]
 fn should_release_the_waiting_commands_after_a_failure_that_a_supervisor_around_the_effector_resumed() {
-  let (kit, journal, waiting) = (ActorTestKit::new("ReleaseWaiting"), HeldJournal::default(), Arc::new(()));
+  let (kit, journal, waiting) = (single_threaded_kit("ReleaseWaiting"), HeldJournal::default(), Arc::new(()));
   let recovering = EventSourcedEffector::behavior(config(&journal), |_, _, effector| {
     Ok(Behaviors::try_receive_with_signal(
       move |ctx: &mut dyn ActorContext<Option<Arc<()>>>, command| match command {

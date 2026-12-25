@@ -30,7 +30,9 @@ use fraktor_actor_typed::{
 use fraktor_persistence_typed::{EffectorError, EventSourcedEffector};
 use fraktor_testkit_typed::actor_test_kit::ActorTestKit;
 
-use crate::aggregate_fixture::{config, note, run_until_idle, Answer, Event, HeldJournal, Log, State};
+use crate::aggregate_fixture::{
+  config, note, run_until_idle, single_threaded_kit, Answer, Event, HeldJournal, Log, State,
+};
 
 /// Every order except the first and the last one goes on with `current_behavior`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -80,7 +82,7 @@ struct Shop {
 
 impl Shop {
   fn new(name: &str) -> Self {
-    Self { kit: ActorTestKit::new(name), journal: HeldJournal::default(), log: Log::default() }
+    Self { kit: single_threaded_kit(name), journal: HeldJournal::default(), log: Log::default() }
   }
 
   /// An aggregate that has not recovered, with `inside` around its behavior.
