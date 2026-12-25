@@ -605,10 +605,10 @@ fn persistent_actor_rejects_broken_traces() {
       name: "BugEmptyAnswerFailsWrite",
       run: "emptyAnswerTest",
       edits: &[(
-        r#"val recommends = (nextSeq % 2 == 0 or (pendingWriteCount == 2 and (lastSeq + 1) % 2 == 0)) and lastRecommendedSeq == 0
+        r#"val recommends = (nextSeq % 2 == 0 or (pendingWriteCount == 2 and (lastSeq + 1) % 2 == 0)) and not(retentionInProgress)
     all {
       phase' = if (stopPending) "stopping" else "ready","#,
-        r#"val recommends = (nextSeq % 2 == 0 or (pendingWriteCount == 2 and (lastSeq + 1) % 2 == 0)) and lastRecommendedSeq == 0
+        r#"val recommends = (nextSeq % 2 == 0 or (pendingWriteCount == 2 and (lastSeq + 1) % 2 == 0)) and not(retentionInProgress)
     all {
       phase' = if (decisions == 0) "backoff" else if (stopPending) "stopping" else "ready","#,
       )],
@@ -708,6 +708,7 @@ fn persistent_actor_rejects_broken_traces() {
     lastRecommendedSeq' = lastRecommendedSeq,
     lastSavedSnapshotSeq' = lastSavedSnapshotSeq,
     snapshotRecommended' = snapshotRecommended,
+    retentionInProgress' = retentionInProgress,
     lastOutcome' = "commandStashed","#,
         r#"stashedCommands' = if (phase == "ready") stashedCommands else stashedCommands.append(cmd),
     stashedCount' = if (phase == "ready") stashedCount else stashedCount + 1,
@@ -716,6 +717,7 @@ fn persistent_actor_rejects_broken_traces() {
     lastRecommendedSeq' = lastRecommendedSeq,
     lastSavedSnapshotSeq' = lastSavedSnapshotSeq,
     snapshotRecommended' = snapshotRecommended,
+    retentionInProgress' = retentionInProgress,
     lastOutcome' = if (phase == "ready") "commandReady" else "commandStashed","#,
       )],
       violates: ("readyNeverJumpsStash", "stashCommand"),

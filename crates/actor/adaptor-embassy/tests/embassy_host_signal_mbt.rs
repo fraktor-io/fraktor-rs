@@ -25,7 +25,11 @@ use std::{
 use fraktor_actor_adaptor_embassy::{
   EmbassyBoundary, EmbassyClock, EmbassyExecutionHost, EmbassyHost, EmbassyWakeSignal,
 };
-use fraktor_actor_kernel::kernel::{actor::actor_system::ActorSystem, executor::ShardBoundary, message::Envelope};
+use fraktor_actor_kernel::kernel::{
+  actor::actor_system::ActorSystem,
+  executor::ShardBoundary,
+  message::{Envelope, Message},
+};
 use fraktor_actor_port::{
   define_execution_host, AsyncWakeSignal, Clock, DeadlineDecision, DeadlineJob, DeadlineTimer, ExecutionHost,
   PanicPayload, WakeSignal,
@@ -150,7 +154,6 @@ impl Wake for CountingWaker {
 
 struct EnvelopeFactory {
   system: ActorSystem,
-  harvest_boundary: Arc<EmbassyBoundary>,
 }
 
 impl EnvelopeFactory {
@@ -159,15 +162,12 @@ impl EnvelopeFactory {
     let host = Arc::new(FakeMbtHost::default());
     let signal = Arc::new(EmbassyWakeSignal::new(host.clone()));
     let harvest_boundary = Arc::new(EmbassyBoundary::with_capacity(host, signal, 8));
-    let system = ActorSystem::new("embassy-mbt-envelopes", harvest_boundary.clone());
-    while harvest_boundary.poll().is_some() {}
-    Self { system, harvest_boundary }
+    let system = ActorSystem::new("embassy-mbt-envelopes", harvest_boundary);
+    Self { system }
   }
 
   fn next_envelope(&self, seq: u32) -> Envelope {
-    let selection = self.system.actor_selection(&self.system.guardian().path());
-    selection.tell(seq, self.system.dead_letters());
-    self.harvest_boundary.poll().expect("selection.tell must enqueue an envelope")
+    Envelope::new(self.system.guardian(), Message::new(seq), self.system.dead_letters())
   }
 }
 
