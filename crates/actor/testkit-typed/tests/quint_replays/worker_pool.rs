@@ -7,6 +7,8 @@
 //
 // Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
 // at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
 
 //! A worker-driven multi-thread dispatcher backed by `ChannelBoundary`'s
 //! `ThreadPoolExecutorFactory` (`blocking_io_dispatcher_executor_factory`).
@@ -31,7 +33,6 @@ struct PoolState {
   pending: usize,
   permits: usize,
   open: bool,
-  submitted: usize,
   completed: usize,
 }
 
@@ -50,8 +51,7 @@ impl PoolInner {
 ///
 /// Pairing the increment 1:1 with this RAII guard ensures `pending` is
 /// decremented exactly once regardless of whether the wrapped runnable runs on
-/// a pool worker, is dropped on shutdown, or is returned inside
-/// `RejectedExecution` and run or dropped by the caller.
+/// a pool worker, is dropped on shutdown, or is refused by the underlying pool.
 struct PendingGuard {
   inner: Arc<PoolInner>,
   ran: bool,
@@ -95,18 +95,13 @@ impl WorkerPool {
   }
 
   fn with_open(factory: Arc<dyn DispatcherExecutorFactory>, open: bool) -> Self {
-    let state = PoolState { pending: 0, permits: 0, open, submitted: 0, completed: 0 };
+    let state = PoolState { pending: 0, permits: 0, open, completed: 0 };
     Self { inner: Arc::new(PoolInner { state: Mutex::new(state), changed: Condvar::new() }), factory }
   }
 
   /// Returns whether at least one task is queued or running on this pool.
   pub(crate) fn has_pending(&self) -> bool {
     self.inner.lock().pending > 0
-  }
-
-  /// Returns the total number of tasks submitted to this pool so far.
-  pub(crate) fn submitted(&self) -> usize {
-    self.inner.lock().submitted
   }
 
   /// Lets all waiting and future worker tasks run without permits.
@@ -124,7 +119,8 @@ impl WorkerPool {
   }
 
   /// Releases one queued task on a worker thread and waits until it finishes.
-  /// Returns `false` if no task was scheduled or `limit` expires.
+  /// Returns `false` if no task was scheduled or `limit` expires. A turn that no
+  /// task has taken by then is withdrawn, so that no later task runs on it.
   pub(crate) fn run_one(&self, limit: Duration) -> bool {
     let mut state = self.inner.lock();
     if state.pending == 0 {
@@ -133,12 +129,16 @@ impl WorkerPool {
     let target = state.completed + 1;
     state.permits += 1;
     self.inner.changed.notify_all();
-    let (state, _) = self
+    let (mut state, _) = self
       .inner
       .changed
       .wait_timeout_while(state, limit, |s| s.completed < target)
       .unwrap_or_else(PoisonError::into_inner);
-    state.completed >= target
+    let has_run = state.completed >= target;
+    if !has_run {
+      state.permits = 0;
+    }
+    has_run
   }
 
   /// Waits until an open pool has no pending or in-flight tasks.
@@ -147,18 +147,6 @@ impl WorkerPool {
     let (state, _) =
       self.inner.changed.wait_timeout_while(state, limit, |s| s.pending > 0).unwrap_or_else(PoisonError::into_inner);
     state.pending == 0
-  }
-
-  /// Waits until at least one new task beyond `prev_submitted` has been
-  /// submitted and all pending tasks on this open pool have finished.
-  pub(crate) fn wait_submitted_and_idle(&self, prev_submitted: usize, limit: Duration) -> bool {
-    let state = self.inner.lock();
-    let (state, _) = self
-      .inner
-      .changed
-      .wait_timeout_while(state, limit, |s| s.submitted <= prev_submitted || s.pending > 0)
-      .unwrap_or_else(PoisonError::into_inner);
-    state.submitted > prev_submitted && state.pending == 0
   }
 
   /// Temporarily opens the pool so worker threads finish all pending tasks,
@@ -185,14 +173,20 @@ struct WorkerExecutor {
 }
 
 impl DispatcherExecutor for WorkerExecutor {
+  /// Hands `task` to the underlying pool behind the gate.
+  ///
+  /// The task stays in a slot that the gate empties when it runs it. If the pool
+  /// refuses the gate, the task itself goes back to the dispatcher, which tries
+  /// once more with it (`Dispatcher.scala:153-166`) and gives it one gate again.
   fn execute(&self, task: Runnable) -> result::Result<(), RejectedExecution> {
     {
       let mut state = self.inner.lock();
       state.pending += 1;
-      state.submitted += 1;
       self.inner.changed.notify_all();
     }
     let mut guard = PendingGuard { inner: Arc::clone(&self.inner), ran: false };
+    let slot = Arc::new(Mutex::new(Some(task)));
+    let gated = Arc::clone(&slot);
     let wrapped = Runnable::new(move || {
       {
         let mut state = guard.inner.lock();
@@ -203,11 +197,27 @@ impl DispatcherExecutor for WorkerExecutor {
           state.permits -= 1;
         }
       }
-      guard.ran = true;
-      task.run();
+      let task = gated.lock().unwrap_or_else(PoisonError::into_inner).take();
+      if let Some(task) = task {
+        guard.ran = true;
+        task.run();
+      }
       drop(guard);
     });
-    self.executor.execute(wrapped)
+    self.executor.execute(wrapped).map_err(|refused| {
+      let cause = refused.cause().map(ToString::to_string);
+      let gate = refused.into_task();
+      let task = slot.lock().unwrap_or_else(PoisonError::into_inner).take();
+      let Some(task) = task else {
+        return RejectedExecution::new(gate);
+      };
+      drop(gate);
+      let refused = RejectedExecution::new(task);
+      match cause {
+        | Some(cause) => refused.with_cause(cause.into()),
+        | None => refused,
+      }
+    })
   }
 
   fn shutdown(&self) {

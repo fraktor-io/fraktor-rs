@@ -378,6 +378,8 @@ struct ThreadedStartup {
   verdicts: Sender<bool>,
   constructor: Option<JoinHandle<ActorSystem<i64>>>,
   handles: Handles,
+  /// Gets a word once `Terminate` is in the mailbox of the guardian.
+  terminate_sent: Receiver<()>,
   system: Option<ActorSystem<i64>>,
   sent: i64,
   /// Whether the guardian has been asked to stop, so that its next run ends it.
@@ -416,6 +418,7 @@ impl ThreadedStartup {
     let limit = Startup::dilated(10_000);
     let handles = loads.recv_timeout(limit).expect("the constructor comes to the extension on worker threads");
     Startup::listen(&handles.classic, &record);
+    let terminate_sent = Self::terminate_sent(&handles.classic);
     assert!(others.wait_idle(limit), "default and internal worker threads settle after start");
     let constructor = Some(constructor);
     Self {
@@ -425,11 +428,29 @@ impl ThreadedStartup {
       verdicts,
       constructor,
       handles,
+      terminate_sent,
       system: None,
       sent: 0,
       asked: false,
       record,
     }
+  }
+
+  /// Returns what gets a word once the end of the system has sent the guardian
+  /// `Terminate`.
+  ///
+  /// The last phase of the coordinated shutdown polls its tasks in the order they
+  /// were added. The first one, which the shutdown adds itself, sends `Terminate`
+  /// when it is polled and then waits for the end. The one added here is polled next.
+  fn terminate_sent(classic: &WeakActorSystem) -> Receiver<()> {
+    let (sending, terminate_sent) = mpsc::channel();
+    let shutdown = classic.coordinated_shutdown().expect("the system runs");
+    let marker = move || async move {
+      sending.send(()).ok();
+      Ok(())
+    };
+    shutdown.add_task("actor-system-terminate", "terminate-sent", marker).expect("the phase is known");
+    terminate_sent
   }
 
   fn step(&mut self, action: &str) -> Result {
@@ -474,26 +495,25 @@ impl ThreadedStartup {
     Ok(())
   }
 
-  /// Lets the start fail on worker threads, waiting until termination is queued
-  /// on the guardian before releasing the guardian gate so remaining mailbox
-  /// messages go to dead letters rather than `early`.
+  /// Lets the start fail on worker threads. Returns whether the system has ended as
+  /// the failed start owes it.
+  ///
+  /// The gate of the guardian opens only when `Terminate` is in its mailbox. A run
+  /// before that would handle a message that the failed start owes to the dead
+  /// letters. That the other pool is idle does not tell, because it may be idle
+  /// before the constructor has asked for the end. The constructor is joined after
+  /// the gate has opened, because it waits for the end of the guardian. Both happen
+  /// also when `Terminate` does not come, so that no thread stays behind.
   fn fail(&mut self) -> bool {
     let limit = Startup::dilated(10_000);
-    if !self.others.wait_idle(limit) {
-      return false;
-    }
-    let prev = self.others.submitted();
     self.verdicts.send(false).ok();
-    if !self.asked && !self.others.wait_submitted_and_idle(prev, limit) {
-      return false;
-    }
-    self.asked = true;
+    let is_terminate_sent = self.terminate_sent.recv_timeout(limit).is_ok();
     self.guardian.open();
     if let Some(constructor) = self.constructor.take() {
       drop(constructor.join());
     }
     drop(self.handles.end.try_await_result(limit));
-    self.others.wait_idle(limit) && self.handles.end.is_completed()
+    is_terminate_sent && self.others.wait_idle(limit) && self.handles.end.is_completed()
   }
 
   fn observed(&self) -> Observed {
@@ -506,11 +526,7 @@ impl Drop for ThreadedStartup {
   fn drop(&mut self) {
     let limit = Startup::dilated(10_000);
     if self.constructor.is_some() {
-      self.verdicts.send(false).ok();
-      self.guardian.open();
-      if let Some(constructor) = self.constructor.take() {
-        drop(constructor.join());
-      }
+      let _ended = self.fail();
     }
     if let Some(system) = self.system.take() {
       self.guardian.open();
