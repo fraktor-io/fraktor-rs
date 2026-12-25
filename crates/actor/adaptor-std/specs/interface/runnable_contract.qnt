@@ -22,7 +22,7 @@
 //
 // docs/pekko-differences/2480-runnable-one-run.yaml records the three with the
 // reason. One related difference is temporary and not in this model:
-// - Every run of a mailbox is a ticket of its own (2480-executor-ticket.yaml).
+// - A waiting run of a mailbox has a number (2480-executor-ticket.yaml).
 //
 // Pekko has no counterpart for:
 // - `takeApart`, `putTogether` and the place `Apart`. A reference of the JVM
