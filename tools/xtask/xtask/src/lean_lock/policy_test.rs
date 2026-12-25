@@ -23,6 +23,41 @@ fn backoff_doubles_from_min_to_max_and_resets() {
   assert_eq!(backoff.next_delay(None), Duration::from_millis(10));
 }
 
+fn is_bounded_exponential_backoff(steps: &[Duration], min: Duration, max: Duration) -> bool {
+  if steps.len() < 2 || steps[0] != min {
+    return false;
+  }
+  let mut saw_growth = false;
+  for pair in steps.windows(2) {
+    let (prev, next) = (pair[0], pair[1]);
+    if prev > max || next > max {
+      return false;
+    }
+    if prev < max {
+      if next <= prev {
+        return false;
+      }
+      saw_growth = true;
+    } else if next != max {
+      return false;
+    }
+  }
+  saw_growth && steps.last() == Some(&max)
+}
+
+#[test]
+fn backoff_sequence_rejects_constant_non_growing_and_unbounded_delays() {
+  let mut backoff = Backoff::new(POLL_MIN, POLL_MAX);
+  let actual: Vec<Duration> = (0..7).map(|_| backoff.next_delay(None)).collect();
+  assert!(is_bounded_exponential_backoff(&actual, POLL_MIN, POLL_MAX));
+
+  let ms = |values: &[u64]| values.iter().copied().map(Duration::from_millis).collect::<Vec<_>>();
+  assert!(!is_bounded_exponential_backoff(&ms(&[10, 10, 10, 10, 10, 10, 10]), POLL_MIN, POLL_MAX));
+  assert!(!is_bounded_exponential_backoff(&ms(&[250, 250, 250, 250, 250, 250, 250]), POLL_MIN, POLL_MAX));
+  assert!(!is_bounded_exponential_backoff(&ms(&[10, 20, 20, 40, 80, 160, 250]), POLL_MIN, POLL_MAX));
+  assert!(!is_bounded_exponential_backoff(&ms(&[10, 20, 40, 80, 160, 320, 640]), POLL_MIN, POLL_MAX));
+}
+
 #[test]
 fn backoff_caps_delay_to_remaining_deadline() {
   let mut backoff = Backoff::new(POLL_MIN, POLL_MAX);
