@@ -17,10 +17,11 @@
 //! Real-path `quint-connect` MBT replay of
 //! `crates/actor/kernel/specs/impl/calling_thread_start_order_impl.qnt` (#2908).
 
-use alloc::{boxed::Box, format, string::String, sync::Arc as AllocArc, vec::Vec};
+use alloc::{boxed::Box, format, string::String, sync::Arc as AllocArc, vec, vec::Vec};
 use core::{
   fmt::{self, Debug, Formatter},
   result::Result as CoreResult,
+  sync::atomic::Ordering,
   time::Duration,
 };
 use std::{
@@ -185,8 +186,6 @@ struct RealStart {
   sender_m2: Option<JoinHandle<()>>,
   m1_sent: bool,
   m2_sent: bool,
-  m2_waiting: bool,
-  start_held: bool,
 }
 
 impl RealStart {
@@ -244,8 +243,6 @@ impl RealStart {
       sender_m2: None,
       m1_sent: false,
       m2_sent: false,
-      m2_waiting: false,
-      start_held: false,
     }
   }
 
@@ -272,7 +269,6 @@ impl RealStart {
       .expect("gathered receiver")
       .recv_timeout(dilated(Duration::from_secs(5)))
       .expect("starter gathered M1");
-    self.start_held = true;
   }
 
   fn send_m2_during_start(&mut self) {
@@ -287,7 +283,6 @@ impl RealStart {
     entered_rx.recv_timeout(dilated(Duration::from_secs(5))).expect("M2 thread started");
     thread::sleep(dilated(Duration::from_millis(20)));
     self.m2_sent = true;
-    self.m2_waiting = !self.handled.lock().unwrap().contains(&2);
   }
 
   fn start_run_and_release(&mut self) {
@@ -300,17 +295,15 @@ impl RealStart {
     if let Some(sender) = self.sender_m2.take() {
       sender.join().unwrap();
     }
-    self.start_held = false;
-    self.m2_waiting = false;
   }
 
   fn observe(&self) -> Observed {
     Observed {
       started: self.mailbox.is_started(),
-      start_held: self.start_held,
+      start_held: self.mailbox.resume_owner.load(Ordering::SeqCst) != usize::MAX,
       m1_sent: self.m1_sent,
       m2_sent: self.m2_sent,
-      m2_waiting: self.m2_waiting,
+      m2_waiting: self.sender_m2.as_ref().is_some_and(|sender| !sender.is_finished()),
       handled: self.handled.lock().unwrap().clone(),
     }
   }
@@ -453,9 +446,14 @@ fn calling_thread_start_order_matches_quint_spec() {
 fn calling_thread_start_order_rejects_overtake_mutant() {
   let watch = replay("initOvertakeDuringStart");
   assert!(watch.walks >= 1, "expected at least 1 mutant walk");
-  assert!(
-    watch.found.iter().any(|d| d.action == "startTakeOver" && !d.model.start_held && d.real.start_held),
-    "OvertakeDuringStart mutant must diverge on startTakeOver (startHeld): {:?}",
-    watch.found
-  );
+  assert!(!watch.found.is_empty(), "no mutant walk sent M2 during the start");
+  let real =
+    Observed { started: true, start_held: true, m1_sent: true, m2_sent: true, m2_waiting: true, handled: Vec::new() };
+  let model =
+    Observed { started: true, start_held: true, m1_sent: true, m2_sent: true, m2_waiting: false, handled: vec![2] };
+  for divergence in &watch.found {
+    assert_eq!(divergence.action, "sendM2DuringStart", "first divergence of a mutant walk: {divergence:?}");
+    assert_eq!(divergence.model, model, "the mutant lets M2 overtake M1");
+    assert_eq!(divergence.real, real, "the real mailbox keeps M2 waiting");
+  }
 }

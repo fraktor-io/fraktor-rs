@@ -13,7 +13,7 @@
 //     In Fixed mode, T waits until P finishes running M1 and releases
 //     `startHeld`, so handled order is always [1, 2].
 //   - In Broken mode (`OvertakeDuringStart`, negative control), T does not wait
-//     for P's start run, wins `try_schedule`, and handles M2 before P handles
+//     although P holds `startHeld`, wins `try_schedule`, and handles M2 before P handles
 //     M1 (`handled == [2, 1]`), violating `fifoPreserved` and `contractKept`.
 module calling_thread_start_order_impl {
   import calling_thread_start_order_rules as contract from "../boundary/calling_thread_start_order_boundary"
@@ -69,7 +69,7 @@ module calling_thread_start_order_impl {
     s' = {
       ...s,
       started: true,
-      startHeld: s.mode == Fixed,
+      startHeld: true,
       pQueue: s.tQueue,
       tQueue: [],
     },

@@ -2090,6 +2090,7 @@ impl SharedTables {
   }
 
   fn start_provided_guardian(mailbox: &Arc<Mailbox<ActorCell>>) {
+    let _start_guard = mailbox.hold_calling_start();
     if mailbox.point() {
       mailbox.observer.notify_registered();
       Mailbox::attach(mailbox);
