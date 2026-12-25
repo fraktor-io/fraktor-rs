@@ -433,3 +433,34 @@ fn epoch_upgrade_seeds_only_base_specs_and_rejects_downgrade() {
   assert_eq!(downgraded.status.code(), Some(1), "stderr:\n{downgraded_err}");
   assert!(downgraded_err.contains("[LAYOUT_EPOCH_DOWNGRADE] docs/verification/spec-layout.lock:"), "{downgraded_err}");
 }
+
+#[test]
+fn epoch_upgrade_rejects_seeding_spec_matched_by_base_bundle_module() {
+  let root = fresh_workspace();
+  write(&root, "crates/actor/bundle/src/adaptor.rs", "pub mod tracing_logger;\n");
+  write(&root, "crates/actor/bundle/src/adaptor/tracing_logger.rs", "");
+  write(&root, "crates/actor/bundle/specs/interface/tracing_logger_marker_contract.qnt", CONFORMING_INTERFACE);
+  write(&root, "docs/verification/spec-layout.lock", "# epoch 1 empty lock\n");
+  git(&root, &["add", "-A"]);
+  git(&root, &["commit", "-qm", "base"]);
+  git(&root, &["checkout", "-q", "-b", "rename-module"]);
+
+  // Rename the bundle implementation module while leaving the spec unchanged, then attempt to seed
+  // the newly introduced violation into the epoch-2 lockfile.
+  fs::remove_file(root.join("crates/actor/bundle/src/adaptor/tracing_logger.rs")).unwrap();
+  write(&root, "crates/actor/bundle/src/adaptor.rs", "pub mod renamed_logger;\n");
+  write(&root, "crates/actor/bundle/src/adaptor/renamed_logger.rs", "");
+  write(
+    &root,
+    "docs/verification/spec-layout.lock",
+    "# spec-layout-epoch: 2\ncrates/actor/bundle/specs/interface/tracing_logger_marker_contract.qnt\n",
+  );
+  let out = run_spec_kind(&root, &["--check-layout"], false);
+  fs::remove_dir_all(&root).unwrap();
+  let stderr = String::from_utf8_lossy(&out.stderr);
+  assert_eq!(out.status.code(), Some(1), "stderr:\n{stderr}");
+  assert!(
+    stderr.contains("[LAYOUT_ROW_ADDED] crates/actor/bundle/specs/interface/tracing_logger_marker_contract.qnt:"),
+    "{stderr}"
+  );
+}

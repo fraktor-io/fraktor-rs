@@ -13,7 +13,7 @@ use spec_kind_domain::{Declared, Kind};
 
 use super::text::without_comments;
 use crate::{
-  mbt_replay_policy::git_diff::{git_show, resolve_base},
+  mbt_replay_policy::git_diff::{git_cmd, git_show, resolve_base},
   workspace_crates::WorkspaceCrate,
 };
 
@@ -46,6 +46,16 @@ pub fn expected_suffix(kind: Kind) -> &'static str {
   }
 }
 
+fn add_group_bundle_stem(crate_dir: &str, stems: &mut BTreeSet<String>) {
+  if let Some(group) = crate_dir.strip_prefix("crates/").and_then(|rest| rest.strip_suffix("/bundle")) {
+    let group_bundle = format!("{group}_bundle");
+    let suffix = format!("_{group_bundle}");
+    if stems.iter().any(|stem| stem == &group_bundle || stem.ends_with(&suffix)) {
+      stems.insert(group_bundle);
+    }
+  }
+}
+
 /// Collects real implementation leaf module stems under `<crate_dir>/src/**` (excluding `lib.rs`,
 /// `mod.rs`, `tests.rs`, `*_test.rs`, and parent module-wiring files `<dir>.rs` that declare a
 /// sibling `<dir>/` directory).
@@ -57,13 +67,54 @@ fn bundle_impl_stems(root: &Path, crate_dir: &str) -> BTreeSet<String> {
   let src_dir = root.join(crate_dir).join("src");
   let mut stems = BTreeSet::new();
   collect_leaf_rs_stems(&src_dir, &mut stems);
-  if let Some(group) = crate_dir.strip_prefix("crates/").and_then(|rest| rest.strip_suffix("/bundle")) {
-    let group_bundle = format!("{group}_bundle");
-    let suffix = format!("_{group_bundle}");
-    if stems.iter().any(|stem| stem == &group_bundle || stem.ends_with(&suffix)) {
-      stems.insert(group_bundle);
+  add_group_bundle_stem(crate_dir, &mut stems);
+  stems
+}
+
+/// Collects real implementation leaf module stems under `<crate_dir>/src/**` at `base_rev` via
+/// `git ls-tree -r --name-only`.
+fn base_bundle_impl_stems(root: &Path, base_rev: &str, crate_dir: &str) -> BTreeSet<String> {
+  let src_prefix = format!("{crate_dir}/src");
+  let Ok(output) = git_cmd(root, &["ls-tree", "-r", "--name-only", base_rev, "--", &src_prefix]) else {
+    return BTreeSet::new();
+  };
+  if !output.status.success() {
+    return BTreeSet::new();
+  }
+  let text = String::from_utf8_lossy(&output.stdout);
+  let strip = format!("{src_prefix}/");
+  let mut subdirs_by_parent: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+  let mut rs_by_parent: BTreeMap<String, Vec<String>> = BTreeMap::new();
+  for line in text.lines() {
+    let Some(rel) = line.trim().strip_prefix(&strip) else {
+      continue;
+    };
+    let segs: Vec<&str> = rel.split('/').collect();
+    for i in 0..segs.len().saturating_sub(1) {
+      let parent = segs[..i].join("/");
+      subdirs_by_parent.entry(parent).or_default().insert(segs[i].to_owned());
+    }
+    if let Some((last, prefix)) = segs.split_last() {
+      if let Some(stem) = last.strip_suffix(".rs") {
+        let parent = prefix.join("/");
+        rs_by_parent.entry(parent).or_default().push(stem.to_owned());
+      }
     }
   }
+  let mut stems = BTreeSet::new();
+  for (parent, rs_stems) in rs_by_parent {
+    let subdirs = subdirs_by_parent.get(&parent);
+    for stem in rs_stems {
+      if matches!(stem.as_str(), "lib" | "mod" | "tests")
+        || stem.ends_with("_test")
+        || subdirs.is_some_and(|dirs| dirs.contains(&stem))
+      {
+        continue;
+      }
+      stems.insert(stem);
+    }
+  }
+  add_group_bundle_stem(crate_dir, &mut stems);
   stems
 }
 
@@ -332,12 +383,25 @@ pub fn evaluate_layout(
   }
 
   let epoch_upgrade = base_epoch > 0 && base_epoch < CURRENT_LOCK_EPOCH && here_epoch == CURRENT_LOCK_EPOCH;
+  let mut base_bundle_stems_cache: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
   if let Some(ref base_rows) = base_lock {
     for row in here_lock.difference(base_rows) {
       if epoch_upgrade {
-        let existed_in_base = base_rev.as_deref().and_then(|rev| git_show(root, rev, row).ok().flatten()).is_some();
-        if existed_in_base {
-          continue;
+        if let Some(rev) = base_rev.as_deref() {
+          let existed_in_base = git_show(root, rev, row).ok().flatten().is_some();
+          let matched_in_base = row
+            .rsplit_once("/specs/")
+            .filter(|(crate_dir, _)| crate_dir.ends_with("/bundle"))
+            .is_some_and(|(crate_dir, rel)| {
+              let file_name = rel.rsplit('/').next().unwrap_or(rel);
+              let stems = base_bundle_stems_cache
+                .entry(crate_dir.to_owned())
+                .or_insert_with(|| base_bundle_impl_stems(root, rev, crate_dir));
+              spec_matches_bundle_src(file_name, stems)
+            });
+          if existed_in_base && !matched_in_base {
+            continue;
+          }
         }
       }
       errors.push(format!(
