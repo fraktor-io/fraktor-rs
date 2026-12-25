@@ -48,10 +48,10 @@ use portable_atomic::{AtomicBool, AtomicUsize, Ordering};
 use super::{
   boundary_gate::BoundaryGate,
   cell::{AllForOneChildren, CellFrame, CreationFailure, SupervisionSends},
-  children::{ChildRecord, ChildrenHub, WaitReason},
+  children::{ActorNode, ChildRecord, ChildrenHub, WaitReason},
   dispatcher_execution_context::{DispatcherExecutionContext, DISPATCHER_LOG_SOURCE},
   dispatcher_mailbox::{
-    ConfiguredDispatcher, DefaultExecutorFallback, DispatcherInstance, DispatcherLookup, MailboxPlan,
+    BuiltMailbox, ConfiguredDispatcher, DefaultExecutorFallback, DispatcherInstance, DispatcherLookup, MailboxPlan,
   },
   dispatcher_task_executor::DispatcherTaskExecutor,
   executor_id::ExecutorId,
@@ -1522,147 +1522,145 @@ impl SharedTables {
     self.anchored_selection(anchor, path.elements())
   }
 
-  /// Starts the guardian the system was given as the cell of `/user`, as
   /// Creates the three guardian actors `/`, `/user`, and `/system`, each with
   /// its own cell and mailbox (`ActorRefProvider.scala:541-606`), before
   /// [`start_guardians`](Self::start_guardians) starts them and wires their
   /// DeathWatch links.
   fn install_guardians(&mut self, guardian: Option<Props>) {
     let root_strategy = SupervisorStrategy::stopping_strategy();
-    let root_strategy_cell =
-      Arc::new(LockCell::new(self.locks.new_lock(), "Guardian::root_strategy", root_strategy.clone()));
-    let root_props = Props::new(move || GuardianActor::new(Arc::clone(&root_strategy_cell)));
-    let root_mailbox = match self.build_mailbox(self.plan_builtin_guardian_mailbox(), true, false) {
-      | Ok(built) => built,
-      | Err(payload) => execution_host::resume_panic(payload),
-    };
-    let root_ref = ActorRef::for_mailbox(next_actor_id(), self.root.clone(), Arc::clone(&root_mailbox.1))
-      .with_uid(0)
-      .with_kind(ActorRefKind::RootGuardian);
-    let bubble_walker_ref = self.root_guardian_parent.clone();
-    let (root_mb, root_node) = self.attach_cell_and_node(
-      &root_ref,
-      Some(bubble_walker_ref.clone()),
-      &bubble_walker_ref,
-      root_props,
-      root_mailbox,
-      None,
-      0,
-      false,
-      #[cfg(feature = "test-support")]
-      &root_strategy,
-    );
-    root_mb.system_enqueue(SystemMessage::Create).ok();
-    let root_hub = Arc::clone(root_node.children());
-    root_hub.replace_strategy(root_strategy.clone());
-    drop(root_hub.add_function_ref(self.dead_letters.as_ref().clone()));
-    let _entered = root_node.mark_entered_parent();
+    let (root_ref, root_hub) = self.install_root_guardian(&root_strategy);
     self.root_children = Arc::clone(&root_hub);
     self.root_guardian = root_ref.clone();
 
-    // Install `/user` (either user-provided Props or built-in Guardian).
     let (user_ref, user_node) = match guardian {
-      | Some(props) => {
-        let props = Self::resolve_guardian_props(props);
-        let path = self.root.with_child("user");
-        let mailbox_name = props.mailbox();
-        assert!(
-          self.inner.with(|s| Self::has_mailbox_in(s, mailbox_name)),
-          "Mailbox Type [{}] not configured",
-          mailbox_name.unwrap_or_default()
-        );
-        let mailbox = match self.build_mailbox(self.plan_mailbox_of(&props), true, false) {
-          | Ok(built) => built,
-          | Err(payload) => execution_host::resume_panic(payload),
-        };
-        let guardian_ref = ActorRef::for_mailbox(next_actor_id(), path, Arc::clone(&mailbox.1))
-          .with_kind(ActorRefKind::Child)
-          .with_parent(&root_ref);
-        let (mb, node) = self.attach_cell_and_node(
-          &guardian_ref,
-          Some(root_ref.clone()),
-          &root_ref,
-          props,
-          mailbox,
-          None,
-          0,
-          false,
-          #[cfg(feature = "test-support")]
-          &root_strategy,
-        );
-        mb.system_enqueue(SystemMessage::Create).ok();
-        (guardian_ref, node)
-      },
-      | None => {
-        let user_strategy_cell = Arc::clone(&self.user_guardian_strategy);
-        let initial_strategy = user_strategy_cell.with(|strategy| strategy.clone());
-        let user_props = Props::new(move || GuardianActor::new(Arc::clone(&user_strategy_cell)));
-        let mailbox = match self.build_mailbox(self.plan_builtin_guardian_mailbox(), true, false) {
-          | Ok(built) => built,
-          | Err(payload) => execution_host::resume_panic(payload),
-        };
-        let guardian_ref = ActorRef::for_mailbox(next_actor_id(), self.root.with_child("user"), Arc::clone(&mailbox.1))
-          .with_uid(0)
-          .with_kind(ActorRefKind::Child);
-        let (mb, node) = self.attach_cell_and_node(
-          &guardian_ref,
-          Some(root_ref.clone()),
-          &root_ref,
-          user_props,
-          mailbox,
-          None,
-          0,
-          false,
-          #[cfg(feature = "test-support")]
-          &root_strategy,
-        );
-        mb.system_enqueue(SystemMessage::Create).ok();
-        node.children().replace_strategy(initial_strategy);
-        (guardian_ref, node)
-      },
+      | Some(props) => self.install_provided_user_guardian(props, &root_ref, &root_strategy),
+      | None => self.install_builtin_user_guardian(&root_ref, &root_strategy),
     };
-    let user_hub = Arc::clone(user_node.children());
-    let _entered = user_node.mark_entered_parent();
-    root_hub.insert_direct(
-      ChildRecord { child: user_ref.clone(), history: RestartHistory::new(), spawn_strategy: None },
-      &root_strategy,
-    );
-    self.user_children = user_hub;
+    Self::enter_root(&root_hub, &user_ref, &user_node, &root_strategy);
+    self.user_children = Arc::clone(user_node.children());
     self.user_guardian = user_ref.clone();
 
-    // Install `/system` (`SystemGuardian`, `ActorRefProvider.scala:593-606`).
-    let user_for_system = user_ref;
-    let system_props = Props::new(move || SystemGuardianActor::new(user_for_system.clone()));
-    let system_mailbox = match self.build_mailbox(self.plan_builtin_guardian_mailbox(), true, false) {
+    // `/system` (`SystemGuardian`, `ActorRefProvider.scala:593-606`).
+    let system_props = Props::new(move || SystemGuardianActor::new(user_ref.clone()));
+    let (system_ref, system_node) = self.install_builtin_guardian("system", system_props, &root_ref, &root_strategy);
+    system_node.children().replace_strategy(SupervisorStrategy::default_strategy());
+    Self::enter_root(&root_hub, &system_ref, &system_node, &root_strategy);
+    self.system_children = Arc::clone(system_node.children());
+    self.system_guardian = system_ref;
+  }
+
+  /// Creates `/`, below the bubble walker.
+  fn install_root_guardian(&self, strategy: &SupervisorStrategy) -> (ActorRef, Arc<ChildrenHub>) {
+    let strategy_cell = Arc::new(LockCell::new(self.locks.new_lock(), "Guardian::root_strategy", strategy.clone()));
+    let props = Props::new(move || GuardianActor::new(Arc::clone(&strategy_cell)));
+    let mailbox = self.build_guardian_mailbox(self.plan_builtin_guardian_mailbox());
+    let root_ref = ActorRef::for_mailbox(next_actor_id(), self.root.clone(), Arc::clone(&mailbox.1))
+      .with_uid(0)
+      .with_kind(ActorRefKind::RootGuardian);
+    let node = self.attach_guardian(&root_ref, &self.root_guardian_parent, props, mailbox, strategy);
+    let hub = Arc::clone(node.children());
+    hub.replace_strategy(strategy.clone());
+    drop(hub.add_function_ref(self.dead_letters.as_ref().clone()));
+    let _entered = node.mark_entered_parent();
+    (root_ref, hub)
+  }
+
+  /// Creates `/user` from the props the system was given.
+  fn install_provided_user_guardian(
+    &self,
+    props: Props,
+    root: &ActorRef,
+    root_strategy: &SupervisorStrategy,
+  ) -> (ActorRef, Arc<ActorNode>) {
+    let props = Self::resolve_guardian_props(props);
+    let path = self.root.with_child("user");
+    let mailbox_name = props.mailbox();
+    assert!(
+      self.inner.with(|s| Self::has_mailbox_in(s, mailbox_name)),
+      "Mailbox Type [{}] not configured",
+      mailbox_name.unwrap_or_default()
+    );
+    let mailbox = self.build_guardian_mailbox(self.plan_mailbox_of(&props));
+    let user_ref = ActorRef::for_mailbox(next_actor_id(), path, Arc::clone(&mailbox.1))
+      .with_kind(ActorRefKind::Child)
+      .with_parent(root);
+    let node = self.attach_guardian(&user_ref, root, props, mailbox, root_strategy);
+    (user_ref, node)
+  }
+
+  /// Creates `/user` as the built-in guardian.
+  fn install_builtin_user_guardian(
+    &self,
+    root: &ActorRef,
+    root_strategy: &SupervisorStrategy,
+  ) -> (ActorRef, Arc<ActorNode>) {
+    let strategy_cell = Arc::clone(&self.user_guardian_strategy);
+    let initial_strategy = strategy_cell.with(|strategy| strategy.clone());
+    let props = Props::new(move || GuardianActor::new(Arc::clone(&strategy_cell)));
+    let (user_ref, node) = self.install_builtin_guardian("user", props, root, root_strategy);
+    node.children().replace_strategy(initial_strategy);
+    (user_ref, node)
+  }
+
+  /// Creates the built-in guardian `name` below `/`, on the internal dispatcher.
+  fn install_builtin_guardian(
+    &self,
+    name: &str,
+    props: Props,
+    root: &ActorRef,
+    root_strategy: &SupervisorStrategy,
+  ) -> (ActorRef, Arc<ActorNode>) {
+    let mailbox = self.build_guardian_mailbox(self.plan_builtin_guardian_mailbox());
+    let guardian = ActorRef::for_mailbox(next_actor_id(), self.root.with_child(name), Arc::clone(&mailbox.1))
+      .with_uid(0)
+      .with_kind(ActorRefKind::Child);
+    let node = self.attach_guardian(&guardian, root, props, mailbox, root_strategy);
+    (guardian, node)
+  }
+
+  fn build_guardian_mailbox(&self, plan: MailboxPlan) -> BuiltMailbox {
+    match self.build_mailbox(plan, true, false) {
       | Ok(built) => built,
       | Err(payload) => execution_host::resume_panic(payload),
-    };
-    let system_ref =
-      ActorRef::for_mailbox(next_actor_id(), self.root.with_child("system"), Arc::clone(&system_mailbox.1))
-        .with_uid(0)
-        .with_kind(ActorRefKind::Child);
-    let (sys_mb, system_node) = self.attach_cell_and_node(
-      &system_ref,
-      Some(root_ref.clone()),
-      &root_ref,
-      system_props,
-      system_mailbox,
+    }
+  }
+
+  /// Puts the cell of `guardian` into its mailbox and queues `Create`.
+  #[cfg_attr(
+    not(feature = "test-support"),
+    expect(unused_variables, reason = "only the test support gives a cell its strategy")
+  )]
+  fn attach_guardian(
+    &self,
+    guardian: &ActorRef,
+    parent: &ActorRef,
+    props: Props,
+    mailbox: BuiltMailbox,
+    strategy: &SupervisorStrategy,
+  ) -> Arc<ActorNode> {
+    let (mailbox, node) = self.attach_cell_and_node(
+      guardian,
+      Some(parent.clone()),
+      parent,
+      props,
+      mailbox,
       None,
       0,
       false,
       #[cfg(feature = "test-support")]
-      &root_strategy,
+      strategy,
     );
-    sys_mb.system_enqueue(SystemMessage::Create).ok();
-    let system_hub = Arc::clone(system_node.children());
-    system_hub.replace_strategy(SupervisorStrategy::default_strategy());
-    let _entered = system_node.mark_entered_parent();
-    root_hub.insert_direct(
-      ChildRecord { child: system_ref.clone(), history: RestartHistory::new(), spawn_strategy: None },
-      &root_strategy,
+    mailbox.system_enqueue(SystemMessage::Create).ok();
+    node
+  }
+
+  /// Makes `guardian` a child of `/`.
+  fn enter_root(root: &ChildrenHub, guardian: &ActorRef, node: &ActorNode, strategy: &SupervisorStrategy) {
+    let _entered = node.mark_entered_parent();
+    root.insert_direct(
+      ChildRecord { child: guardian.clone(), history: RestartHistory::new(), spawn_strategy: None },
+      strategy,
     );
-    self.system_children = system_hub;
-    self.system_guardian = system_ref;
   }
 
   /// Starts `/`, `/user`, and `/system` and wires `/system` watching `/user`
