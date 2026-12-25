@@ -45,11 +45,12 @@ use crate::kernel::actor::actor_system::coordinated_shutdown::{
 };
 use crate::kernel::actor::actor_system::system_platform::SystemPlatform;
 use crate::kernel::actor::actor_system::{termination::TerminationFuture, WeakActorSystem};
-use crate::kernel::actor::extension::Extension;
+use crate::kernel::actor::extension::{Extension, ExtensionError};
 use crate::kernel::actor::logging::LogLevel;
 use crate::kernel::actor::scheduler::{
   AlreadyCancelled, Cancellable, FnSchedulerTask, ScheduleError, Scheduler, SchedulerTask, TaskExecutor,
 };
+use crate::kernel::actor::ClassicActorSystemProvider;
 #[cfg(feature = "blocking-api")]
 use crate::kernel::execution_host::wait_time;
 use crate::kernel::execution_host::{catch_unwind, ignore_unwind, resume_panic};
@@ -117,6 +118,37 @@ pub struct CoordinatedShutdown {
 impl Extension for CoordinatedShutdown {}
 
 impl CoordinatedShutdown {
+  /// Returns the [`CoordinatedShutdown`] extension of `system`, creating and
+  /// publishing it on the first call.
+  ///
+  /// Mirrors `CoordinatedShutdown(system)` and `CoordinatedShutdown.get(system)`
+  /// (`actor/src/main/scala/org/apache/pekko/actor/CoordinatedShutdown.scala:190-192`,
+  /// `Extension.scala:93, 115`), accepting either a classic or a typed actor
+  /// system through [`ClassicActorSystemProvider`] from a shared reference.
+  ///
+  /// # Panics
+  ///
+  /// Panics when the system's extension registry is gone or when a prior
+  /// registration of [`CoordinatedShutdownId`](super::CoordinatedShutdownId)
+  /// failed.
+  #[must_use]
+  pub fn get(system: &(impl ClassicActorSystemProvider + ?Sized)) -> Arc<Self> {
+    Self::try_get(system).unwrap_or_else(|error| panic!("{error}"))
+  }
+
+  /// Fallible counterpart of [`get`](Self::get), returning [`ExtensionError`]
+  /// when the coordinated shutdown cannot be retrieved or published.
+  ///
+  /// # Errors
+  ///
+  /// Returns [`ExtensionError::system_gone`] when the system's extension
+  /// registry is no longer available, or the kept [`ExtensionError`] when a
+  /// previous registration of [`CoordinatedShutdownId`](super::CoordinatedShutdownId)
+  /// failed.
+  pub fn try_get(system: &(impl ClassicActorSystemProvider + ?Sized)) -> Result<Arc<Self>, ExtensionError> {
+    system.classic_system().try_coordinated_shutdown()
+  }
+
   pub(crate) fn new(
     settings: CoordinatedShutdownSettings,
     scheduler: Arc<dyn Scheduler>,

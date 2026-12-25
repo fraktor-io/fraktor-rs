@@ -70,6 +70,7 @@ mod classic_watching_typed_spec;
 mod context_ask_delivery_test;
 mod context_ask_failure_test;
 mod context_ask_terminated_test;
+mod coordinated_actor_shutdown_spec;
 mod deferred_spec;
 mod dispatcher_selector_spec;
 mod dispatchers_doc_spec;

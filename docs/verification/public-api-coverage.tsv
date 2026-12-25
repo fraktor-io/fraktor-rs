@@ -2769,6 +2769,7 @@ pub fn fraktor_actor_kernel::kernel::actor::actor_system::RejectedExecutionExcep
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::RejectedExecutionException::execution_rejected() -> Self	data-value
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::assert_initialized(&self)	typed-system-view
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::await_envelope(&self, max: Duration) -> bool	gap-actor-executor
+pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::coordinated_shutdown(&self) -> Option<Arc<CoordinatedShutdown>>	extension-registration
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::dead_letters(&self) -> ActorRef	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::default_task_executor(&self) -> Arc<dyn TaskExecutor>	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::describe_failure(&self, error: &ActorError) -> Option<ActorError>	gap-actor-executor
@@ -2830,11 +2831,13 @@ pub fn fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::CoordinatedShutdown::add_cancellable_task<F, T>(&self, phase: &str, task_name: &str, task: F) -> Result<Arc<dyn Cancellable>, CoordinatedShutdownError> where F: FnOnce() -> T + Send + 'static, T: Future<Output = Result<(), Box<dyn Error + Send + Sync>>> + Send + 'static	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::CoordinatedShutdown::add_jvm_shutdown_hook<F>(&self, hook: F) where F: FnOnce() + Send + 'static	coordinated-shutdown-hooks
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::CoordinatedShutdown::add_task<F, T>(&self, phase: &str, task_name: &str, task: F) -> Result<(), CoordinatedShutdownError> where F: FnOnce() -> T + Send + 'static, T: Future<Output = Result<(), Box<dyn Error + Send + Sync>>> + Send + 'static	gap-actor-executor
+pub fn fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::CoordinatedShutdown::get(system: &(impl ClassicActorSystemProvider + ?Sized)) -> Arc<Self>	extension-registration
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::CoordinatedShutdown::run<R: Reason>(&self, reason: R) -> CoordinatedShutdownFuture	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::CoordinatedShutdown::run_from<R: Reason>(&self, reason: R, from_phase: Option<&str>) -> CoordinatedShutdownFuture	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::CoordinatedShutdown::shutdown_reason(&self) -> Option<Arc<dyn Reason>>	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::CoordinatedShutdown::timeout(&self, phase: &str) -> Result<Duration, CoordinatedShutdownError>	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::CoordinatedShutdown::total_timeout(&self) -> Duration	gap-actor-executor
+pub fn fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::CoordinatedShutdown::try_get(system: &(impl ClassicActorSystemProvider + ?Sized)) -> Result<Arc<Self>, ExtensionError>	extension-registration
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::CoordinatedShutdownFuture::is_completed(&self) -> bool	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::CoordinatedShutdownFuture::result(&self) -> Option<RunOutcome>	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::CoordinatedShutdownSettings::close_actor_system_timeout(&self) -> Duration	gap-actor-executor
@@ -4258,6 +4261,7 @@ pub fn fraktor_actor_typed::actor_system::ActorSystem::with_setup_and_props(guar
 pub fn fraktor_actor_typed::actor_system::ActorSystemView::address(&self) -> &Address	typed-system-view
 pub fn fraktor_actor_typed::actor_system::ActorSystemView::as_typed_system(&self) -> Option<Arc<ActorSystem<Infallible>>>	typed-extensions
 pub fn fraktor_actor_typed::actor_system::ActorSystemView::assert_initialized(&self)	typed-system-view
+pub fn fraktor_actor_typed::actor_system::ActorSystemView::coordinated_shutdown(&self) -> Option<KernelArc<CoordinatedShutdown>>	typed-system-view
 pub fn fraktor_actor_typed::actor_system::ActorSystemView::event_stream(&self) -> ActorRef<EventStreamCommand>	typed-event-stream
 pub fn fraktor_actor_typed::actor_system::ActorSystemView::ignore_ref(&self) -> ActorRef<Infallible>	typed-actor-ref-ignore
 pub fn fraktor_actor_typed::actor_system::ActorSystemView::is_initialized(&self) -> bool	typed-system-view

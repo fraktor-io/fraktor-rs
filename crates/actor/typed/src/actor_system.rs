@@ -30,6 +30,7 @@ use core::{any::Any, convert::Infallible};
 use fraktor_actor_kernel::kernel::actor::actor_path::ActorPath;
 #[cfg(feature = "blocking-api")]
 use fraktor_actor_kernel::kernel::actor::actor_system::blocking::TerminationWaitError;
+use fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::CoordinatedShutdown;
 use fraktor_actor_kernel::kernel::actor::actor_system::termination::TerminationFuture;
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem as ClassicActorSystem;
 use fraktor_actor_kernel::kernel::actor::error::ActorCreationError;
@@ -537,5 +538,9 @@ impl<T: Send + 'static> ActorSystemView for ActorSystem<T> {
 
   fn event_stream(&self) -> ActorRef<EventStreamCommand> {
     self.event_stream()
+  }
+
+  fn coordinated_shutdown(&self) -> Option<KernelArc<CoordinatedShutdown>> {
+    CoordinatedShutdown::try_get(self).ok()
   }
 }

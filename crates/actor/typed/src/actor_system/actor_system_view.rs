@@ -19,7 +19,10 @@
 use alloc::sync::Arc;
 use core::convert::Infallible;
 
-use fraktor_actor_kernel::kernel::actor::actor_path::ActorPath;
+use fraktor_actor_kernel::kernel::{
+  actor::{actor_path::ActorPath, actor_system::coordinated_shutdown::CoordinatedShutdown},
+  sync::Arc as KernelArc,
+};
 use fraktor_actor_kernel_domain::actor::Address;
 
 use crate::{
@@ -95,6 +98,17 @@ pub trait ActorSystemView {
   /// `None` when backed by a stubbed test system or by a classic system whose
   /// typed adapter does not exist.
   fn as_typed_system(&self) -> Option<Arc<ActorSystem<Infallible>>> {
+    None
+  }
+
+  /// Returns the [`CoordinatedShutdown`] of this actor system, creating and
+  /// publishing it on the first call, or `None` when backed by a stubbed test
+  /// system or by a system that has already been dropped.
+  ///
+  /// Mirrors `CoordinatedShutdown(context.system)`
+  /// (`actor/src/main/scala/org/apache/pekko/actor/CoordinatedShutdown.scala:190-192`,
+  /// `docs/src/test/scala/docs/actor/typed/CoordinatedActorShutdownSpec.scala:54`).
+  fn coordinated_shutdown(&self) -> Option<KernelArc<CoordinatedShutdown>> {
     None
   }
 }

@@ -794,6 +794,18 @@ impl WeakActorSystem {
     }
   }
 
+  /// Returns the [`CoordinatedShutdown`] extension of this system, creating
+  /// and publishing it on the first call, or `None` when the system is gone
+  /// or a prior registration failed.
+  ///
+  /// Uses the same publication path as [`terminate`](Self::terminate).
+  #[must_use]
+  pub fn coordinated_shutdown(&self) -> Option<Arc<CoordinatedShutdown>> {
+    let executor = self.executor.upgrade()?;
+    let extensions = executor.extension_registry()?;
+    extensions.get_or_publish_coordinated_shutdown(|| CoordinatedShutdownId::create_from_weak(self, &executor))
+  }
+
   /// Starts the end of the system and returns its end.
   ///
   /// Mirrors
