@@ -30239,6 +30239,10 @@ nodes:
   rust:
     crate: fraktor-stream
     test_file: crates/stream/bundle/tests/actor_materializer_spec.rs
+    tests_not_counted:
+    - test: reject_materialization_without_a_stream_supervisor
+      kind: auxiliary
+      reason: "#2789: Pekko cannot build a Materializer without its supervisor (ActorMaterializer.scala); no original case covers the error of a StreamMaterializer that has none."
   goal: null
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/ActorRefBackpressureSinkSpec.scala
   name: stream-tests:ActorRefBackpressureSinkSpec
@@ -31581,7 +31585,7 @@ nodes:
   status: red
   triage:
     kind: pending
-    reason: "Stage 3B (#1888) で代表ケース 1 件を flow_dispatcher_spec.rs へ移植・緑化済み（残余ケース/GAP 追跡中）。"
+    reason: "Both cases (FlowDispatcherSpec.scala:45,47) run on stream actors (#2789). As testDispatcher does, they look at the name of the thread that runs map."
   needs:
     testkit: ['extends-stream-spec', 'test-probe', 'receive-n']
     premise_flags: []
@@ -31589,13 +31593,17 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: 1
-    passing: 1
+    total: 2
+    ported: 2
+    passing: 2
     excluded: []
   rust:
     crate: fraktor-stream-testkit
     test_file: crates/stream/testkit/tests/flow_dispatcher_spec.rs
+    tests_not_counted:
+    - test: a_dispatcher_attribute_moves_only_its_flow
+      kind: auxiliary
+      reason: "#2789: a dispatcher attribute on one Flow (Attributes.scala:86-92); FlowDispatcherSpec sets the dispatcher of the materializer only."
   goal: null
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowDoOnCancelSpec.scala
   name: stream-tests:FlowDoOnCancelSpec
@@ -34108,7 +34116,7 @@ nodes:
   status: red
   triage:
     kind: pending
-    reason: "Stage 3B (#1888) で代表ケース 3 件を from_materialization_spec.rs へ移植・緑化済み（残余ケース/GAP 追跡中）。"
+    reason: "Stage 3B (#1888) で代表ケース 3 件を from_materialization_spec.rs へ移植。#2789 で actor の上で動く 8 件に増やした（残余ケースは追跡中）。"
   needs:
     testkit: ['extends-stream-spec']
     premise_flags: []
@@ -34117,12 +34125,16 @@ nodes:
     coverage: approx
   cases:
     total: 27
-    ported: 3
-    passing: 3
+    ported: 8
+    passing: 8
     excluded: []
   rust:
     crate: fraktor-stream-testkit
     test_file: crates/stream/testkit/tests/from_materialization_spec.rs
+    tests_not_counted:
+    - test: source_from_materializer_propagates_a_failure_of_the_created_source
+      kind: auxiliary
+      reason: "#2789: SetupStage.scala:108 passes the failure of the created source on; the original cases fail the factory or the materialization, not the running source."
   goal: null
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/FusingSpec.scala
   name: stream-tests:FusingSpec
@@ -35853,7 +35865,7 @@ nodes:
   status: red
   triage:
     kind: pending
-    reason: "3 of 5 cases run on live stream actors (L31-46, L48-60, L77-96, #2789). L98-140 is ported without groupBy and without completing the source, so it is not counted. L62-75 needs a TLS actor."
+    reason: "4 of 5 cases run on live stream actors (L31-46, L48-60, L77-96, L98-140, #2789). L62-75 needs a TLS actor."
   needs:
     testkit: ['extends-pekko-spec', 'pekko-spec', 'await-assert', 'stream-testkit']
     premise_flags: ['thread-sleep']
@@ -35862,16 +35874,16 @@ nodes:
     coverage: approx
   cases:
     total: 5
-    ported: 3
-    passing: 3
+    ported: 4
+    passing: 4
     excluded: []
   rust:
     crate: fraktor-stream
     test_file: crates/stream/bundle/tests/materializer_state_spec.rs
     tests_not_counted:
-    - test: snapshot_a_more_complicated_graph
-      kind: deferred
-      reason: "#2789: MaterializerStateSpec.scala:98-140 also has groupBy with mergeSubstreams and completes the source between two snapshots; this test has neither."
+    - test: elements_pass_group_by_and_merge_substreams_in_a_graph
+      kind: auxiliary
+      reason: "#76: sends elements through the graph of MaterializerStateSpec.scala:103-128; the original case only takes snapshots of it."
     - test: a_materializer_without_a_supervisor_is_not_supported
       kind: auxiliary
       reason: "MaterializerState.scala:47,58 refuse other materializers; no original case covers it (#2789)."
