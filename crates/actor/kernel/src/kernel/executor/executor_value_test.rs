@@ -11245,3 +11245,122 @@ fn a_pool_that_drives_the_end_runs_the_callbacks_once() {
   assert!(executor.is_terminated() && end.is_completed(), "the pool drives the end without a caller");
   assert_eq!(ran.load(Ordering::SeqCst), 1, "termination callback must run once");
 }
+
+/// Proves #2860: when a non-cell watcher (`FunctionRef`) of the root guardian
+/// `/` panics while handling `Terminated(/)`, `finish_terminate` catches the
+/// panic, completes termination via `BubbleWalker`, and forwards `Failed(/)`
+/// through `handle_invoke_failure` to `BubbleWalker`, which ignores it because
+/// `BubbleWalker` is no longer walking (`FaultHandling.scala:263-266`,
+/// `ActorCell.scala:542-544`, `ActorRefProvider.scala:483-493`).
+#[test]
+fn panicking_non_cell_watcher_of_root_guardian_does_not_fail_termination_and_matches_pekko_bubble_walker() {
+  use crate::kernel::actor::actor_system::configuration::LoggingSettings;
+  use crate::kernel::actor::logging::{
+    filter::{DefaultLoggingFilter, LoggingFilter, LoggingFilterSetup},
+    LogEvent, LogLevel,
+  };
+  use crate::kernel::event::EventClass;
+
+  let mut observer = ActorSystem::new("RootWatcherErrorObserver", Arc::new(ChannelBoundary::new()));
+  let errors: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
+  let error_sink = Arc::clone(&errors);
+  let error_listener = observer.function_ref("root-watcher-error-listener", move |_sender, message| {
+    if let Some(error) = message.downcast_ref::<Error>() {
+      error_sink.lock().unwrap().push(error.message().unwrap_or_default().to_string());
+    }
+  });
+
+  let setup = ActorSystemSetup::empty()
+    .with_setup(LoggingSettings::defaults().with_stdout_log_level(LogLevel::Error))
+    .with_setup(LoggingFilterSetup::new(move |stream| {
+      stream.subscribe(Some(error_listener.clone()), EventClass::of::<Error>());
+      Arc::new(DefaultLoggingFilter::new(stream)) as Arc<dyn LoggingFilter>
+    }));
+
+  let mut system = ActorSystem::with_setup_and_failure_catcher(
+    "RootGuardianPanickingWatcher",
+    Arc::new(ChannelBoundary::new()),
+    setup,
+    Arc::new(UnwindCatcher),
+  );
+
+  let watcher_called = Arc::new(AtomicUsize::new(0));
+  let watcher_called_cb = Arc::clone(&watcher_called);
+  // Create the non-cell watcher on `observer` so it outlives `/user` and is
+  // still alive when the root guardian `/` finishes terminating.
+  let panicking_watcher = observer.function_ref("panicking-root-watcher", move |_sender, message| {
+    if message.is::<Terminated>() {
+      watcher_called_cb.fetch_add(1, Ordering::SeqCst);
+      panic!("non-cell watcher of root guardian panicked");
+    }
+  });
+  let root = system.executor_for_test().root_guardian().clone();
+  system
+    .executor_for_test()
+    .send_system_message(&root, SystemMessage::Watch { watchee: root.clone(), watcher: panicking_watcher });
+  system.run_until_idle();
+
+  let callback_ran = Arc::new(AtomicUsize::new(0));
+  let callback_ran_cb = Arc::clone(&callback_ran);
+  system
+    .register_on_termination(move || {
+      callback_ran_cb.fetch_add(1, Ordering::SeqCst);
+    })
+    .expect("register termination callback");
+
+  let end = system.terminate_and_run();
+  assert_eq!(watcher_called.load(Ordering::SeqCst), 1, "non-cell watcher of `/` must be notified");
+  assert!(end.is_completed(), "system termination must complete even if `/` watcher panics");
+  assert!(system.executor_for_test().bubble_walker.has_ended(), "BubbleWalker must end cleanly");
+  assert!(!system.executor_for_test().bubble_walker.has_failed(), "BubbleWalker must not fail after ending");
+  assert_eq!(callback_ran.load(Ordering::SeqCst), 1, "system termination callbacks must still run");
+  let recorded_errors = errors.lock().unwrap();
+  assert!(
+    !recorded_errors.iter().any(|msg| msg.contains("failed, shutting down!")),
+    "BubbleWalker must ignore Failed(/) after DeathWatchNotification(/): {recorded_errors:?}"
+  );
+
+  observer.terminate_and_run();
+}
+
+/// Proves #2860 unwind safety: without a failure catcher, a panicking non-cell
+/// watcher of `/` unwinds while `FinishTerminateCleanup` still notifies
+/// `BubbleWalker` so system termination completes instead of hanging.
+#[test]
+fn panicking_non_cell_watcher_of_root_guardian_without_catcher_unwinds_and_completes_termination() {
+  let mut observer = ActorSystem::new("RootWatcherUnwindObserver", Arc::new(ChannelBoundary::new()));
+  let root_path =
+    ActorPath::from_root(actor_path::RootActorPath::new(Address::new("pekko", "RootGuardianWatcherUnwind")));
+  let executor = Executor::new_with_scheduler(
+    root_path,
+    Arc::new(ChannelBoundary::new()),
+    SchedulerSettings::defaults(),
+    None,
+    FatalErrorSettings::new(false),
+    false,
+  );
+  let watcher_called = Arc::new(AtomicUsize::new(0));
+  let watcher_called_cb = Arc::clone(&watcher_called);
+  let panicking_watcher = observer.function_ref("panicking-root-watcher-unwind", move |_sender, message| {
+    if message.is::<Terminated>() {
+      watcher_called_cb.fetch_add(1, Ordering::SeqCst);
+      panic!("catcherless non-cell watcher of root guardian panicked");
+    }
+  });
+  let root = executor.root_guardian().clone();
+  executor.send_system_message(&root, SystemMessage::Watch { watchee: root.clone(), watcher: panicking_watcher });
+  executor.run_until_idle();
+
+  let end = executor.termination_future();
+  let unwound = std_panic::catch_unwind(std_panic::AssertUnwindSafe(|| {
+    executor.begin_termination();
+    executor.run_until_idle();
+  }));
+  assert!(unwound.is_err(), "panic must propagate when no failure catcher is installed");
+  assert_eq!(watcher_called.load(Ordering::SeqCst), 1, "non-cell watcher of `/` must have been notified");
+  assert!(executor.bubble_walker.has_ended(), "FinishTerminateCleanup must notify BubbleWalker on unwind");
+  executor.run_until_idle();
+  assert!(end.is_completed(), "queued termination callbacks must complete termination after unwind");
+
+  observer.terminate_and_run();
+}
