@@ -165,10 +165,11 @@ impl<T: Send + 'static> CallbackShared<T> {
       let early = mem::take(&mut state.before_start);
       match binding.queue().upgrade() {
         | Some(queue) => {
+          let queued = !early.is_empty();
           for (event, promise) in early {
             queue.push(binding.stage(), self.action(event, promise));
           }
-          woken = Some(queue);
+          woken = queued.then_some(queue);
           Vec::new()
         },
         | None => early.into_iter().collect(),

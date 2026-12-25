@@ -17,7 +17,7 @@
 //! Phased-fusing stream materializer (`PhasedFusingActorMaterializer.scala:431-661`).
 
 use alloc::{boxed::Box, collections::BTreeMap, format, string::String, vec, vec::Vec};
-use core::{any::Any, mem};
+use core::{any::Any, iter, mem};
 
 use fraktor_actor_kernel::kernel::actor::{actor_ref::ActorRef, error::ActorCreationError, ActorContext, PoisonPill};
 use fraktor_stream_kernel_domain::traversal::{MatOpKind, MatStackDelta};
@@ -297,30 +297,35 @@ impl StreamMaterializer {
       MaterializationEnv::empty().with_supervisor(supervisor.clone()).with_defaults(self.default_attributes.clone());
     let (islands, mat) = graph.materialize_hosted_islands(&base_env, clock.as_ref())?;
     let flow_prefix = self.flow_names.next_name();
-    let mut spawned: Vec<(ActorRef, Option<StageTimerRegistry>)> = Vec::with_capacity(islands.len());
     let mut iter = islands.into_iter().enumerate();
+    let root = if graph.has_default_island() { iter.next().map(|(_, island)| island) } else { None };
+    let mut spawned: Vec<(ActorRef, Option<StageTimerRegistry>)> = Vec::new();
+    // The root joins the running host last: a failed island leaves nothing registered there.
     while let Some((island_idx, (interpreter, island_attrs, timers))) = iter.next() {
       let merged = self.default_attributes.and(&island_attrs);
       let rollback_timers = timers.clone();
-      let res = if island_idx == 0 {
-        self.materialize_interpreter_subfused(interpreter, timers, &merged, register_shell)
-      } else {
-        self.host_interpreter(interpreter, timers, &merged, &flow_prefix, island_idx)
-      };
-      match res {
-        | Ok(actor_ref) => {
-          if island_idx > 0 {
-            spawned.push((actor_ref, rollback_timers));
-          }
-        },
+      match self.host_interpreter(interpreter, timers, &merged, &flow_prefix, island_idx) {
+        | Ok(actor_ref) => spawned.push((actor_ref, rollback_timers)),
         | Err(err) => {
           if let Some(timers) = rollback_timers {
             timers.clear_all();
           }
-          rollback_spawned_islands(spawned, iter.map(|(_, island)| island), &err);
+          rollback_spawned_islands(spawned, root.into_iter().chain(iter.map(|(_, island)| island)), &err);
           return Err(err);
         },
       }
+    }
+    let Some((interpreter, island_attrs, timers)) = root else {
+      return Ok(mat);
+    };
+    let merged = self.default_attributes.and(&island_attrs);
+    let rollback_timers = timers.clone();
+    if let Err(err) = self.materialize_interpreter_subfused(interpreter, timers, &merged, register_shell) {
+      if let Some(timers) = rollback_timers {
+        timers.clear_all();
+      }
+      rollback_spawned_islands(spawned, iter::empty(), &err);
+      return Err(err);
     }
     Ok(mat)
   }

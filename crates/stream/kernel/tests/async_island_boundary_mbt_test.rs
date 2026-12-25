@@ -18,6 +18,15 @@
 
 extern crate fraktor_actor;
 
+mod quint_replays {
+  mod boundary_stages;
+  mod hosted_island;
+  mod step_executor;
+
+  pub(super) use boundary_stages::{command, Command, CommandedSink, CommandedSource, Shared};
+  pub(super) use hosted_island::HostedIsland;
+}
+
 mod support {
   mod stream_mbt;
 
@@ -27,14 +36,18 @@ mod support {
 use core::cell::Cell;
 
 use fraktor_stream_kernel::kernel::{
+  attributes::Attributes,
   boundary::SendBox,
   error::AbruptTerminationError,
   fusing::{ActorGraphInterpreter, DetacherLogic, GraphInterpreterShell},
+  graph_ops::{GraphDsl, GraphFragment, IslandGraph},
   materializer::StreamMaterializer,
   shape::{InletId, OutletId},
+  stage::MaterializationEnv,
   traversal::{IslandTracking, Traversal},
 };
 use fraktor_stream_kernel_domain::traversal::WireLocality;
+use quint_replays::{command, Command, CommandedSink, CommandedSource, HostedIsland, Shared};
 use serde::Deserialize;
 use support::{load, mismatch};
 
@@ -97,16 +110,63 @@ struct State {
   detacher_completed: bool,
 }
 
+/// Two islands with a real `IslandOutputBoundary` and `IslandInputBoundary` between them.
+struct Boundary {
+  islands: IslandGraph,
+  shared: Shared,
+  granted: usize,
+}
+
+impl Boundary {
+  fn start() -> Self {
+    let shared = Shared::default();
+    let mut graph = GraphDsl::new();
+    let source = GraphFragment::from_stage(CommandedSource(shared.clone())).async_boundary();
+    let (source, value) = source.add_to(&mut graph).expect("source island");
+    graph.discard(value).expect("discard the source value");
+    let sink = CommandedSink { shared: shared.clone(), eager: false };
+    let sink = graph.add_with_attributes(sink, Attributes::input_buffer(16, 16).expect("input buffer"));
+    graph.connect(source, sink).expect("cross-island edge");
+    let graph = graph.build_closed().expect("closed graph");
+    let (mut islands, _) = graph.materialize_islands(&MaterializationEnv::empty()).expect("islands");
+    islands.init();
+    islands.execute(100, 100);
+    Self { islands, shared, granted: 0 }
+  }
+
+  /// Runs `order` in its stage and returns what the sink received because of it.
+  fn run(&mut self, order: Command) -> Vec<u32> {
+    let before = self.delivered();
+    command(&self.shared, order);
+    self.islands.execute(100, 100);
+    self.shared.lock().unwrap().delivered[before..].to_vec()
+  }
+
+  fn delivered(&self) -> usize {
+    self.shared.lock().unwrap().delivered.len()
+  }
+
+  fn failed(&self) -> bool {
+    self.shared.lock().unwrap().failed
+  }
+
+  /// The elements that the source sent and the sink can still receive.
+  fn buffered(&self) -> usize {
+    if self.failed() {
+      return 0;
+    }
+    let sent = self.shared.lock().unwrap().sent as usize;
+    sent - self.delivered()
+  }
+}
+
 struct Harness {
   tracking: IslandTracking,
   parent_skipped_at_enter: u32,
   actor: Option<ActorGraphInterpreter>,
-  short_circuit_model_limit: u32,
-  short_circuit_model_len: usize,
-  short_circuit_model_resume: bool,
-  batch_buffered: std::collections::VecDeque<u64>,
-  batch_demand: usize,
-  batch_failed: bool,
+  hosted: Option<HostedIsland>,
+  enqueued: usize,
+  boundary: Option<Boundary>,
   materializer: StreamMaterializer,
   mat_rejected: bool,
   detacher: DetacherLogic<u32>,
@@ -118,12 +178,9 @@ impl Harness {
       tracking: IslandTracking::new(),
       parent_skipped_at_enter: 0,
       actor: None,
-      short_circuit_model_limit: LIMIT,
-      short_circuit_model_len: 0,
-      short_circuit_model_resume: false,
-      batch_buffered: std::collections::VecDeque::new(),
-      batch_demand: 0,
-      batch_failed: false,
+      hosted: None,
+      enqueued: 0,
+      boundary: None,
       materializer: StreamMaterializer::defaults(),
       mat_rejected: false,
       detacher: DetacherLogic::new(InletId::new(0), OutletId::new(0)),
@@ -152,62 +209,38 @@ impl Harness {
       },
       | Action::StartIslandActor => {
         self.actor = Some(ActorGraphInterpreter::new("default-disp", LIMIT, GraphInterpreterShell::new(1, "initial")));
+        self.hosted = Some(HostedIsland::start(LIMIT, 1, 1));
+        self.boundary = Some(Boundary::start());
       },
       | Action::RegisterSubShell => self.actor().register_shell(GraphInterpreterShell::new(2, "subfused")),
       | Action::FinishShellReg => assert!(self.actor().finish_shell_registration()),
       | Action::CompleteShell => assert!(self.actor().complete_oldest_shell()),
       | Action::EnqueueAndProcessShortCircuit => {
-        if !self.actor().is_stopped() {
-          self.short_circuit_model_len += 1;
-          if self.short_circuit_model_limit > 0 {
-            self.short_circuit_model_len -= 1;
-            self.short_circuit_model_limit -= 1;
-          }
-          if self.short_circuit_model_limit == 0 && self.short_circuit_model_len > 0 {
-            self.short_circuit_model_resume = true;
-          }
-        }
+        // The steps before `Resume` belong to one actor turn, which nothing outside sees half done.
+        // A new actor takes the turn again with one event more, and shows how that turn ends.
+        self.enqueued += 1;
+        let mut hosted = HostedIsland::start(LIMIT, 1, 1);
+        hosted.send(0, self.enqueued, false);
+        assert!(!hosted.step_working_turn().is_empty());
+        self.hosted = Some(hosted);
       },
       | Action::HandleResume => {
-        if !self.actor().is_stopped() {
-          self.short_circuit_model_resume = false;
-          self.short_circuit_model_limit = LIMIT;
-          while self.short_circuit_model_limit > 0 && self.short_circuit_model_len > 0 {
-            self.short_circuit_model_len -= 1;
-            self.short_circuit_model_limit -= 1;
-          }
-          if self.short_circuit_model_limit == 0 && self.short_circuit_model_len > 0 {
-            self.short_circuit_model_resume = true;
-          }
-        }
+        let ran = self.hosted.as_mut().expect("hosted island").step_working_turn();
+        assert!(!ran.is_empty(), "Resume continues the queued work");
       },
       | Action::ReceiveAndDrainBatch => {
-        if !self.actor().is_stopped() && !self.batch_failed {
-          let element = 100 + self.batch_buffered.len() as u64;
-          self.batch_buffered.push_back(element);
-          self.batch_demand = self.batch_demand.saturating_add(1);
-        }
+        assert!(self.boundary().run(Command::Emit(1)).is_empty(), "the sink has not pulled");
+        self.boundary().granted += 1;
       },
-      | Action::DeliverFromBatch => {
-        assert!(!self.actor().is_stopped() && !self.batch_failed && self.batch_demand > 0);
-        let elem = self.batch_buffered.pop_front();
-        self.batch_demand -= 1;
-        assert_eq!(elem, Some(100));
-      },
-      | Action::FailBatchBoundary => {
-        self.batch_failed = true;
-        self.batch_buffered.clear();
-      },
-      | Action::ProbeFailedBatch => {
-        assert!(self.batch_failed || self.batch_buffered.is_empty());
-      },
+      | Action::DeliverFromBatch => assert_eq!(self.boundary().run(Command::Pull), [100]),
+      | Action::FailBatchBoundary => assert!(self.boundary().run(Command::Fail).is_empty()),
+      | Action::ProbeFailedBatch => assert!(self.boundary().run(Command::Pull).is_empty()),
       | Action::ActorPostStop => {
         for shell in self.actor().post_stop() {
           assert!(shell.is_post_stop_invoked());
           assert!(shell.aborted_with().and_then(|error| error.downcast_ref::<AbruptTerminationError>()).is_some());
         }
-        self.short_circuit_model_len = 0;
-        self.short_circuit_model_resume = false;
+        self.hosted.as_mut().expect("hosted island").stop();
       },
       | Action::ShutdownMaterializer => self.materializer.shutdown(),
       | Action::AttemptMaterializeAfterShutdown => {
@@ -224,8 +257,13 @@ impl Harness {
     self.actor.as_mut().expect("island actor has started")
   }
 
+  fn boundary(&mut self) -> &mut Boundary {
+    self.boundary.as_mut().expect("the boundary has started")
+  }
+
   fn observe(&self) -> State {
     let actor = self.actor.as_ref();
+    let (hosted, boundary) = (self.hosted.as_ref(), self.boundary.as_ref());
     let cursor = self.tracking.current_island();
     let in_child_island = self.tracking.nesting_depth() > 0;
     State {
@@ -243,12 +281,12 @@ impl Harness {
       actor_stopped: actor.is_some_and(ActorGraphInterpreter::is_stopped),
       abrupt_stop: actor.is_some_and(ActorGraphInterpreter::is_abrupt_stop),
       aborted_shells: actor.map_or(0, ActorGraphInterpreter::aborted_shell_count),
-      current_limit: if actor.is_some() { self.short_circuit_model_limit } else { LIMIT },
-      short_circuit_len: if actor.is_some() { self.short_circuit_model_len } else { 0 },
-      resume_pending: actor.is_some() && self.short_circuit_model_resume,
-      batch_buffered: if actor.is_some() { self.batch_buffered.len() } else { 0 },
-      batch_demand: if actor.is_some() { self.batch_demand } else { 0 },
-      batch_failed: actor.is_some() && self.batch_failed,
+      current_limit: hosted.map_or(LIMIT, |hosted| hosted.turn().current_limit),
+      short_circuit_len: hosted.map_or(0, |hosted| hosted.pending(0)),
+      resume_pending: hosted.is_some_and(|hosted| hosted.turn().resume_pending),
+      batch_buffered: boundary.map_or(0, Boundary::buffered),
+      batch_demand: boundary.map_or(0, |boundary| boundary.granted - boundary.delivered()),
+      batch_failed: boundary.is_some_and(Boundary::failed),
       mat_shutdown: self.materializer.is_shutdown(),
       mat_rejected: self.mat_rejected,
       detacher_holding: self.detacher.is_holding(),
@@ -274,6 +312,14 @@ fn async_island_boundary_rejects_broken_modes() {
   let diff = mismatch(rows, |action| harness.apply(action)).expect("forgotten skipped slots must diverge");
   assert_eq!((diff.step, diff.action, diff.actual.parent_skipped), (7, Action::ExitIsland, 1));
   assert_eq!(diff.expected, State { parent_skipped: 0, ..diff.actual });
+}
+
+#[test]
+fn cancelled_sink_cancels_the_source_island() {
+  let mut boundary = Boundary::start();
+  assert!(boundary.run(Command::Emit(2)).is_empty());
+  assert!(boundary.run(Command::Cancel).is_empty(), "the buffered elements are dropped");
+  assert!(boundary.shared.lock().unwrap().cancelled && boundary.islands.is_completed());
 }
 
 #[test]

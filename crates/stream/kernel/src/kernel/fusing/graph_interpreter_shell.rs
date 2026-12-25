@@ -31,11 +31,11 @@ use crate::{
   },
 };
 
-const DEFAULT_INPUT_BUFFER_MAX: u32 = 16;
-
 #[cfg(test)]
 #[path = "graph_interpreter_shell_test.rs"]
 mod tests;
+
+const DEFAULT_INPUT_BUFFER_MAX: u32 = 16;
 
 /// Represents a single fused graph interpreter shell hosted inside an island actor.
 pub struct GraphInterpreterShell {
@@ -245,38 +245,27 @@ impl GraphInterpreterShell {
     action: InputAction,
     actor_limit: usize,
   ) -> (usize, bool) {
-    self.resume_scheduled = false;
     let Some(interp) = self.interpreter.as_mut() else {
       return (0, false);
     };
-    let actor_u32 = u32::try_from(actor_limit).unwrap_or(u32::MAX);
-    let interp_limit = ShellEventBudget::interpreter_limit(actor_u32, self.shell_event_limit) as usize;
-    if interp_limit == 0 {
-      return (0, false);
+    // An input that came first runs first, and the event waits behind it instead of being lost
+    // when the limit ends before its turn.
+    if actor_limit == 0 || !interp.async_inputs().is_empty() {
+      interp.async_inputs().push(stage_id, action);
+      return self.drive_step(actor_limit, false);
     }
-    let start = interp.executed_events();
+    // The event itself is free; only the interpreter events it causes count (`:70-79`).
     interp.invoke_stage_callback(stage_id, action);
-    let mut handlers = 1usize;
-    let rem = interp_limit.saturating_sub(handlers);
-    if rem > 0 {
-      interp.execute(rem);
-    }
-    while handlers + interp.executed_events().wrapping_sub(start) < interp_limit && !interp.async_inputs().is_empty() {
-      let left = interp_limit - (handlers + interp.executed_events().wrapping_sub(start));
-      handlers += interp.run_next_async_input(left.saturating_sub(1)).unwrap_or(0);
-    }
-    interp.flush_outputs();
-    let spent = (handlers + interp.executed_events().wrapping_sub(start)).min(actor_limit);
-    self.track_cancellation_deadlines();
-    let remaining_quota = actor_limit.saturating_sub(spent);
-    let needs_short_circuit = self.finish_batch_resume(remaining_quota);
-    (spent, needs_short_circuit)
+    self.drive_step(actor_limit, false)
   }
 
   /// Runs due timers, queued async inputs and pending events within the two-tier
   /// `min(actor_limit, shell_event_limit)` budget (`runBatch`,
   /// `ActorGraphInterpreter.scala:839-885`) and returns `(spent, needs_short_circuit_resume)`.
   pub(crate) fn drive_step(&mut self, actor_limit: usize, fire_timers: bool) -> (usize, bool) {
+    if actor_limit == 0 {
+      return (0, self.finish_batch_resume());
+    }
     self.resume_scheduled = false;
     let Some(interp) = self.interpreter.as_mut() else {
       return (0, false);
@@ -326,22 +315,19 @@ impl GraphInterpreterShell {
     interp.flush_outputs();
     let total_spent = spent(interp, handlers).min(actor_limit);
     self.track_cancellation_deadlines();
-    let remaining_quota = actor_limit.saturating_sub(total_spent);
-    let needs_short_circuit = self.finish_batch_resume(remaining_quota);
+    let needs_short_circuit = self.finish_batch_resume();
     (total_spent, needs_short_circuit)
   }
 
-  fn finish_batch_resume(&mut self, remaining_quota: usize) -> bool {
+  /// Returns whether the caller must queue a `ResumeShell` for this shell: it has work left and
+  /// none is queued yet. With the turn's quota spent it waits behind the other shells' work, so a
+  /// busy shell cannot starve them (`finishBatch`, `ActorGraphInterpreter.scala:847-862`).
+  fn finish_batch_resume(&mut self) -> bool {
     if self.is_interpreter_done() || !self.has_pending_work() || self.resume_scheduled {
       return false;
     }
-    let rem_u32 = u32::try_from(remaining_quota).unwrap_or(u32::MAX);
-    if !ShellEventBudget::should_yield_turn(rem_u32) {
-      self.resume_scheduled = true;
-      true
-    } else {
-      false
-    }
+    self.resume_scheduled = true;
+    true
   }
 
   /// Gives every new `AfterDelay` cancellation its own deadline and forgets the ones whose inlet

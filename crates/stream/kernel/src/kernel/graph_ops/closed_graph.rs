@@ -141,6 +141,12 @@ impl<M: Send + 'static> ClosedGraph<M> {
     self.nodes.len()
   }
 
+  /// Returns whether the first hosted island is the default one, which a sub-fusing materializer
+  /// fuses; a graph whose stages all lie in explicit async islands has none.
+  pub(crate) fn has_default_island(&self) -> bool {
+    self.nodes.is_empty() || self.nodes.iter().any(|node| node.island_id() == 0)
+  }
+
   /// Returns the number of distinct non-empty execution islands in this closed graph.
   #[must_use]
   pub fn island_count(&self) -> usize {

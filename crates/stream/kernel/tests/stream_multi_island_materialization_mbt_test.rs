@@ -792,11 +792,17 @@ fn single_island_materialize_graph_behavior_and_materialized_value_unchanged() {
 type PausedTasks = Arc<Mutex<Vec<Runnable>>>;
 
 #[derive(Clone, Default)]
-struct PausedExecutor(PausedTasks);
+struct PausedExecutor(PausedTasks, Arc<Mutex<Option<Arc<StreamMaterializer>>>>);
 
 impl DispatcherExecutor for PausedExecutor {
   fn execute(&self, task: Runnable) -> Result<(), RejectedExecution> {
     self.0.lock().unwrap().push(task);
+    // The supervisor runs on the materializing thread, so this shutdown comes after the island
+    // actor was spawned and before the materializer retains it.
+    let materializer = self.1.lock().unwrap().take();
+    if let Some(materializer) = materializer {
+      materializer.shutdown();
+    }
     Ok(())
   }
 
@@ -814,19 +820,18 @@ impl DispatcherExecutorFactory for PausedExecutor {
 }
 
 #[derive(Clone)]
-struct ShutdownOnStartSink {
+struct PausedSink {
   registry_slot: Arc<Mutex<Option<StageTimerRegistry>>>,
-  mat: Arc<StreamMaterializer>,
 }
 
-impl InHandler for ShutdownOnStartSink {
+impl InHandler for PausedSink {
   fn on_push(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
     let _: i32 = cx.grab(IN0)?;
     Ok(())
   }
 }
 
-impl GraphStage for ShutdownOnStartSink {
+impl GraphStage for PausedSink {
   type Shape = Inlet<i32>;
   type Mat = ();
 
@@ -855,10 +860,8 @@ impl GraphStage for ShutdownOnStartSink {
       reg.attach(0, Box::new(FlagTimerHandler(Arc::new(AtomicBool::new(false)))));
       reg.stage_timers(0).schedule_once(TIMER_KEY, TIMER_DELAY);
     }
-    let mat = self.mat.clone();
-    logic.set_pre_start(move |scx| {
+    logic.set_pre_start(|scx| {
       scx.set_keep_going(true);
-      mat.shutdown();
       Ok(())
     });
     Ok((logic, ()))
@@ -871,7 +874,7 @@ fn failed_island_timers_are_cleared_synchronously_when_hosting_fails_after_actor
   let boundary = Arc::new(ChannelBoundary::new());
   let paused = PausedExecutor::default();
   let dispatchers = Dispatchers::with_defaults()
-    .with_executor(DEFAULT_DISPATCHER_ID, boundary.default_dispatcher_executor_factory().unwrap(), Throughput::new(5))
+    .with_executor(DEFAULT_DISPATCHER_ID, Arc::new(CountingExecutor::default()), Throughput::new(5))
     .with_executor(INTERNAL_DISPATCHER_ID, boundary.internal_dispatcher_executor_factory().unwrap(), Throughput::new(5))
     .with_executor(DISP_A, Arc::new(CountingExecutor::default()), Throughput::new(5))
     .with_executor(PAUSED_DISP, Arc::new(paused.clone()), Throughput::new(5));
@@ -892,7 +895,8 @@ fn failed_island_timers_are_cleared_synchronously_when_hosting_fails_after_actor
     pulled: Arc::new(AtomicBool::new(false)),
     schedule_on_create: true,
   };
-  let sink = ShutdownOnStartSink { registry_slot: reg_1.clone(), mat: mat.clone() };
+  let sink = PausedSink { registry_slot: reg_1.clone() };
+  *paused.1.lock().unwrap() = Some(mat.clone());
 
   let mut b = GraphDsl::new();
   let (src_out, _) = GraphFragment::from_stage(src)
@@ -908,7 +912,7 @@ fn failed_island_timers_are_cleared_synchronously_when_hosting_fails_after_actor
   b.connect(src_out, sink_in).unwrap();
   let closed = b.build_closed().unwrap();
 
-  assert!(mat.materialize_graph(&closed).is_err(), "shutdown during island 1 start must fail materialization");
+  assert!(mat.materialize_graph(&closed).is_err(), "shutdown after island 1 was spawned must fail materialization");
   assert_eq!(reg_0.lock().unwrap().as_ref().unwrap().queued(), 0, "island 0 timers cleared synchronously");
   assert_eq!(
     reg_1.lock().unwrap().as_ref().unwrap().queued(),

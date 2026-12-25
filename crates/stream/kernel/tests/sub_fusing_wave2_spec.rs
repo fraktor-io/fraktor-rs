@@ -21,15 +21,22 @@
 extern crate fraktor_actor;
 
 use std::sync::{
-  atomic::{AtomicBool, Ordering},
-  Arc,
+  atomic::{AtomicBool, AtomicUsize, Ordering},
+  mpsc, Arc,
 };
 
 use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
 use fraktor_stream_kernel::kernel::{
-  fusing::GraphInterpreterShell, interpreter::GraphInterpreter, materializer::StreamMaterializer, stage::StageLogic,
+  attributes::{Attributes, DispatcherAttribute},
+  error::StreamError,
+  fusing::GraphInterpreterShell,
+  graph_ops::{GraphDsl, GraphFragment, GraphStage},
+  interpreter::GraphInterpreter,
+  materializer::StreamMaterializer,
+  stage::{CreateContext, StageLogic},
   stage_actor::StreamSupervisor,
+  traversal::NotUsed,
 };
 use fraktor_stream_kernel_domain::{
   boundary::{OutputBatchFlushKind, OutputBatchPolicy},
@@ -52,7 +59,7 @@ fn sub_fusing_materializer_fuses_child_shell_into_hosting_actor() {
     if let Some(sub_mat) = cx.sub_fusing_materializer() {
       sub_mat_flag.store(true, Ordering::SeqCst);
       let mut child = StageLogic::new(vec![], vec![]);
-      let ran = sub_shell_flag.clone();
+      let ran = sub_shell_flag;
       child.set_pre_start(move |child_cx| {
         ran.store(true, Ordering::SeqCst);
         child_cx.complete_stage();
@@ -87,4 +94,153 @@ fn two_tier_shell_event_limit_and_output_batch_policy_invariants() {
   assert!(!OutputBatchPolicy::needs_flush_before_enqueue(1023));
   assert!(OutputBatchPolicy::needs_flush_before_enqueue(1024));
   assert_eq!(OutputBatchPolicy::next_len_after_enqueue(1024), 1);
+}
+
+#[test]
+fn nested_sub_fused_shell_runs_when_its_registering_shell_ends_first() {
+  let mut system = ActorSystem::new("NestedSubFusing", Arc::new(ChannelBoundary::new()));
+  let supervisor = StreamSupervisor::start(&system).expect("supervisor");
+  let materializer = StreamMaterializer::defaults().with_supervisor(&supervisor);
+  let ran = Arc::new(AtomicBool::new(false));
+  let grandchild_ran = ran.clone();
+
+  let mut parent = StageLogic::new(vec![], vec![]);
+  parent.set_pre_start(move |cx| {
+    let mut child = StageLogic::new(vec![], vec![]);
+    child.set_pre_start(move |child_cx| {
+      let mut grandchild = StageLogic::new(vec![], vec![]);
+      grandchild.set_pre_start(move |grandchild_cx| {
+        grandchild_ran.store(true, Ordering::SeqCst);
+        grandchild_cx.complete_stage();
+        Ok(())
+      });
+      let nested = GraphInterpreter::new(vec![grandchild], vec![]);
+      child_cx.sub_fusing_materializer().expect("host").materialize_interpreter(nested, None)?;
+      child_cx.complete_stage();
+      Ok(())
+    });
+    let fused = GraphInterpreter::new(vec![child], vec![]);
+    cx.sub_fusing_materializer().expect("host").materialize_interpreter(fused, None)?;
+    cx.complete_stage();
+    Ok(())
+  });
+
+  let actor = materializer
+    .materialize_interpreter(GraphInterpreter::new(vec![parent], vec![]), None)
+    .expect("materialize parent");
+  system.run_until_idle();
+  assert!(ran.load(Ordering::SeqCst), "the grandchild shell must run");
+  assert!(actor.is_terminated(), "the host stops once its last shell ended");
+}
+
+#[test]
+fn root_pre_start_gets_the_island_actor_as_the_host() {
+  let mut system = ActorSystem::new("SubFusingHost", Arc::new(ChannelBoundary::new()));
+  let supervisor = StreamSupervisor::start(&system).expect("supervisor");
+  let materializer = StreamMaterializer::defaults().with_supervisor(&supervisor);
+  let (tx, rx) = mpsc::channel();
+
+  let mut root = StageLogic::new(vec![], vec![]);
+  root.set_pre_start(move |cx| {
+    cx.set_keep_going(true);
+    let mut child = StageLogic::new(vec![], vec![]);
+    child.set_pre_start(|child_cx| {
+      child_cx.complete_stage();
+      Ok(())
+    });
+    let sub_mat = cx.sub_fusing_materializer().expect("host");
+    let host = sub_mat.materialize_interpreter(GraphInterpreter::new(vec![child], vec![]), None)?;
+    tx.send(host).expect("report the host");
+    Ok(())
+  });
+
+  let island =
+    materializer.materialize_interpreter(GraphInterpreter::new(vec![root], vec![]), None).expect("materialize root");
+  system.run_until_idle();
+  let host = rx.recv().expect("root started");
+  assert_eq!(host.path().to_string(), island.path().to_string());
+}
+
+struct Probe(Arc<AtomicUsize>);
+
+impl GraphStage for Probe {
+  type Mat = NotUsed;
+  type Shape = ();
+
+  fn inlet_count(&self) -> usize {
+    0
+  }
+
+  fn outlet_count(&self) -> usize {
+    0
+  }
+
+  fn shape(&self, _: usize) {}
+
+  fn create_logic_and_materialized_value(
+    &self,
+    _: Vec<usize>,
+    _: Vec<usize>,
+    _: &CreateContext<'_>,
+  ) -> Result<(StageLogic, NotUsed), StreamError> {
+    let mut logic = StageLogic::new(vec![], vec![]);
+    let starts = self.0.clone();
+    logic.set_pre_start(move |cx| {
+      starts.fetch_add(1, Ordering::SeqCst);
+      cx.complete_stage();
+      Ok(())
+    });
+    Ok((logic, NotUsed))
+  }
+}
+
+/// Sub-fuses a graph of one default stage (when `with_default`) and one `.async` stage on
+/// `dispatcher` from a running root. Returns whether it materialized, and the starts of both stages.
+fn sub_fuse_graph(with_default: bool, dispatcher: Option<&'static str>) -> (bool, usize, usize) {
+  let mut system = ActorSystem::new("SubFusedGraph", Arc::new(ChannelBoundary::new()));
+  let supervisor = StreamSupervisor::start(&system).expect("supervisor");
+  let materializer = StreamMaterializer::defaults().with_supervisor(&supervisor);
+  let (fused, spawned) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)));
+
+  let mut builder = GraphDsl::new();
+  if with_default {
+    builder.add(Probe(fused.clone()));
+  }
+  let mut island = GraphFragment::from_stage(Probe(spawned.clone())).async_boundary();
+  if let Some(dispatcher) = dispatcher {
+    island = island.add_attributes(Attributes::from_attribute(DispatcherAttribute::new(dispatcher)));
+  }
+  let ((), value) = island.add_to(&mut builder).expect("async island");
+  builder.discard(value).expect("discard the value");
+  let graph = builder.build_closed().expect("closed graph");
+
+  let (tx, rx) = mpsc::channel();
+  let mut root = StageLogic::new(vec![], vec![]);
+  root.set_pre_start(move |cx| {
+    cx.set_keep_going(true);
+    let sub_mat = cx.sub_fusing_materializer().expect("host");
+    tx.send(sub_mat.materialize_graph(&graph).is_ok()).expect("report the outcome");
+    Ok(())
+  });
+  let root = GraphInterpreter::new(vec![root], vec![]);
+  let _island = materializer.materialize_interpreter(root, None).expect("materialize root");
+  system.run_until_idle();
+  let materialized = rx.recv().expect("root started");
+  (materialized, fused.load(Ordering::SeqCst), spawned.load(Ordering::SeqCst))
+}
+
+#[test]
+fn sub_fused_graph_starts_its_default_and_its_async_island() {
+  assert_eq!(sub_fuse_graph(true, None), (true, 1, 1));
+}
+
+#[test]
+fn failed_async_island_leaves_no_default_island_in_the_host() {
+  assert_eq!(sub_fuse_graph(true, Some("missing-dispatcher")), (false, 0, 1));
+}
+
+#[test]
+fn explicit_async_island_is_spawned_even_without_a_default_island() {
+  assert_eq!(sub_fuse_graph(false, None), (true, 0, 1));
+  assert_eq!(sub_fuse_graph(false, Some("missing-dispatcher")), (false, 0, 1));
 }
