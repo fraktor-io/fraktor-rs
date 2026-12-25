@@ -542,3 +542,86 @@ fn rejects_duplicate_and_unsorted_lock_rows_and_reports_deep_nesting_dir() {
   assert!(stderr.contains("[LAYOUT_LOCK_INVALID] docs/verification/spec-layout.lock:3: unsorted row"), "{stderr}");
   assert!(stderr.contains("[LAYOUT_LOCK_INVALID] docs/verification/spec-layout.lock:4: duplicate row"), "{stderr}");
 }
+
+#[test]
+fn comment_edited_grandfathered_spec_detects_transitive_and_outside_crates_dependency_edits() {
+  let root = fresh_workspace();
+  let leaf_base = "\
+// spec-kind: interface
+// Pekko v2.0.0 Mailbox.scala:10
+module leaf_rules {
+  pure def limit(): int = 1
+}
+";
+  let mid_base = "\
+// spec-kind: interface
+// Pekko v2.0.0 Mailbox.scala:20
+module mid_rules {
+  import leaf_rules.* from \"./leaf_contract\"
+  pure def bound(): int = limit()
+}
+";
+  let ext_base = "\
+module ext_rules {
+  pure def extLimit(): int = 10
+}
+";
+  let grandfathered_base = "\
+// spec-kind: interface
+// Pekko v2.0.0 ActorSystem.scala:10
+module grand_api {
+  import mid_rules.* from \"../../kernel/specs/interface/mid_contract\"
+  import ext_rules.* from \"../../../../tools/shared/ext_rules\"
+  pure def ok(n: int): bool = n >= bound() and n <= extLimit()
+}
+";
+  write(&root, "crates/actor/kernel/specs/interface/leaf_contract.qnt", leaf_base);
+  write(&root, "crates/actor/kernel/specs/interface/mid_contract.qnt", mid_base);
+  write(&root, "tools/shared/ext_rules.qnt", ext_base);
+  write(&root, "crates/actor/bundle/specs/grand_api.qnt", grandfathered_base);
+  write(
+    &root,
+    "docs/verification/spec-layout.lock",
+    "# spec-layout-epoch: 2\ncrates/actor/bundle/specs/grand_api.qnt\n",
+  );
+  git(&root, &["add", "-A"]);
+  git(&root, &["commit", "-qm", "base"]);
+  git(&root, &["checkout", "-q", "-b", "dep-edits"]);
+
+  // 1. Comment-only edit on grand_api.qnt with all dependencies unchanged -> remains grandfathered.
+  let grandfathered_comment = format!("// comment-only edit\n{grandfathered_base}");
+  write(&root, "crates/actor/bundle/specs/grand_api.qnt", &grandfathered_comment);
+  let unchanged = run_spec_kind(&root, &["--check-layout"], false);
+  let unchanged_err = String::from_utf8_lossy(&unchanged.stderr);
+  assert_eq!(unchanged.status.code(), Some(0), "comment-only edit with unchanged deps should pass:\n{unchanged_err}");
+  assert!(!unchanged_err.contains("SPEC_LAYOUT_TOUCHED"), "{unchanged_err}");
+
+  // 2. Deeper transitive dependency (`leaf_contract.qnt`) changes while intermediate
+  //    `mid_contract.qnt` is untouched -> MUST trigger SPEC_LAYOUT_TOUCHED.
+  write(&root, "crates/actor/kernel/specs/interface/leaf_contract.qnt", &leaf_base.replace("= 1", "= 2"));
+  let transitive = run_spec_kind(&root, &["--check-layout"], false);
+  let transitive_err = String::from_utf8_lossy(&transitive.stderr);
+  assert_eq!(
+    transitive.status.code(),
+    Some(1),
+    "transitive dependency edit under unchanged intermediate import must fail:\n{transitive_err}"
+  );
+  assert!(
+    transitive_err.contains("[SPEC_LAYOUT_TOUCHED] crates/actor/bundle/specs/grand_api.qnt:"),
+    "{transitive_err}"
+  );
+
+  // 3. Restore `leaf_contract.qnt` and modify the dependency outside `crates/`
+  //    (`tools/shared/ext_rules.qnt`) -> MUST trigger SPEC_LAYOUT_TOUCHED.
+  write(&root, "crates/actor/kernel/specs/interface/leaf_contract.qnt", leaf_base);
+  write(&root, "tools/shared/ext_rules.qnt", &ext_base.replace("= 10", "= 20"));
+  let external = run_spec_kind(&root, &["--check-layout"], false);
+  fs::remove_dir_all(&root).unwrap();
+  let external_err = String::from_utf8_lossy(&external.stderr);
+  assert_eq!(
+    external.status.code(),
+    Some(1),
+    "dependency edit outside crates/ must fail SPEC_LAYOUT_TOUCHED:\n{external_err}"
+  );
+  assert!(external_err.contains("[SPEC_LAYOUT_TOUCHED] crates/actor/bundle/specs/grand_api.qnt:"), "{external_err}");
+}

@@ -1729,3 +1729,99 @@ fn renamed_multi_module_spec_changing_effective_sim_module_runs_full_check() {
     "preserving effective simulation module foo2 stays typecheck-only: {crate_sel}"
   );
 }
+
+#[test]
+fn renamed_spec_matching_or_obscured_by_imported_module_runs_full_check() {
+  let dir = tempfile::tempdir().unwrap();
+  let root = dir.path();
+  setup_workspace_repo(root, &["crates/actor/bundle", "crates/actor/kernel"]);
+
+  write(root, "crates/actor/bundle/specs/leaf.qnt", "module leaf { val l = 1 }\n");
+  write(root, "crates/actor/bundle/specs/mid.qnt", "module mid {\n  import leaf.* from \"./leaf\"\n  val m = l\n}\n");
+  // 1. Direct imported module collision: `foo.qnt` defines only `module foo` and imports `mid`.
+  //    Renaming `foo.qnt` -> `mid_contract.qnt` changes `main_module` from `foo` to `mid`.
+  let direct_spec = "module foo {\n  import mid.* from \"./mid\"\n  val x = m\n}\n";
+  write(root, "crates/actor/bundle/specs/foo.qnt", direct_spec);
+  write(
+    root,
+    "quint-verify/foo.json",
+    r#"{"spec": "crates/actor/bundle/specs/foo.qnt", "main": "foo", "invariants": ["inv"], "max_steps": 5, "timeout_sec": 30}"#,
+  );
+
+  // 2. Transitive imported module collision: `bar.qnt` imports `mid` -> `leaf`. Renaming `bar.qnt`
+  //    -> `leaf_contract.qnt` changes `main_module` from `bar` to `leaf`.
+  let trans_spec = "module bar {\n  import mid.* from \"./mid\"\n  val y = m\n}\n";
+  write(root, "crates/actor/bundle/specs/bar.qnt", trans_spec);
+  write(
+    root,
+    "quint-verify/bar.json",
+    r#"{"spec": "crates/actor/bundle/specs/bar.qnt", "main": "bar", "invariants": ["inv"], "max_steps": 5, "timeout_sec": 30}"#,
+  );
+
+  // 3. Unrelated rename on a single-declared-module spec with imports: total IR module count is
+  //    > 1 (`baz`, `mid`, `leaf`), so `main_module` becomes unresolved without a matching reg.
+  let unreg_spec = "module baz {\n  import mid.* from \"./mid\"\n  val z = m\n}\n";
+  write(root, "crates/actor/bundle/specs/baz.qnt", unreg_spec);
+
+  // 4. Positive control: `qux.qnt` importing `mid` renamed to `qux_contract.qnt` keeps `qux`.
+  let ok_spec = "module qux {\n  import mid.* from \"./mid\"\n  val q = m\n}\n";
+  write(root, "crates/actor/bundle/specs/qux.qnt", ok_spec);
+  commit(root, "base imported-module specs");
+
+  fs::remove_file(root.join("crates/actor/bundle/specs/foo.qnt")).unwrap();
+  fs::remove_file(root.join("quint-verify/foo.json")).unwrap();
+  write(
+    root,
+    "crates/actor/kernel/specs/interface/mid_contract.qnt",
+    "module foo {\n  import mid.* from \"../../../bundle/specs/mid\"\n  val x = m\n}\n",
+  );
+  write(
+    root,
+    "quint-verify/mid_contract.json",
+    r#"{"spec": "crates/actor/kernel/specs/interface/mid_contract.qnt", "main": "foo", "invariants": ["inv"], "max_steps": 5, "timeout_sec": 30}"#,
+  );
+
+  fs::remove_file(root.join("crates/actor/bundle/specs/bar.qnt")).unwrap();
+  fs::remove_file(root.join("quint-verify/bar.json")).unwrap();
+  write(
+    root,
+    "crates/actor/kernel/specs/interface/leaf_contract.qnt",
+    "module bar {\n  import mid.* from \"../../../bundle/specs/mid\"\n  val y = m\n}\n",
+  );
+  write(
+    root,
+    "quint-verify/leaf_contract.json",
+    r#"{"spec": "crates/actor/kernel/specs/interface/leaf_contract.qnt", "main": "bar", "invariants": ["inv"], "max_steps": 5, "timeout_sec": 30}"#,
+  );
+
+  fs::remove_file(root.join("crates/actor/bundle/specs/baz.qnt")).unwrap();
+  write(
+    root,
+    "crates/actor/kernel/specs/interface/other_contract.qnt",
+    "module baz {\n  import mid.* from \"../../../bundle/specs/mid\"\n  val z = m\n}\n",
+  );
+
+  fs::remove_file(root.join("crates/actor/bundle/specs/qux.qnt")).unwrap();
+  write(
+    root,
+    "crates/actor/kernel/specs/interface/qux_contract.qnt",
+    "module qux {\n  import mid.* from \"../../../bundle/specs/mid\"\n  val q = m\n}\n",
+  );
+  commit(root, "rename specs with imported modules");
+
+  let crate_sel = run_select_crate_specs(root, "HEAD^1");
+  assert_eq!(
+    json_strings(&crate_sel, "full"),
+    vec![
+      "crates/actor/kernel/specs/interface/leaf_contract.qnt",
+      "crates/actor/kernel/specs/interface/mid_contract.qnt",
+      "crates/actor/kernel/specs/interface/other_contract.qnt",
+    ],
+    "renames colliding with or obscured by imported IR modules must run full check: {crate_sel}"
+  );
+  assert_eq!(
+    json_strings(&crate_sel, "typecheck"),
+    vec!["crates/actor/kernel/specs/interface/qux_contract.qnt"],
+    "preserving effective simulation module qux stays typecheck-only: {crate_sel}"
+  );
+}

@@ -1345,6 +1345,134 @@ fn negative_control_rejects_multi_module_qnt_stem_rename_changing_or_losing_defa
 }
 
 #[test]
+fn fixture_module_generator_allows_suffix_preserving_move_and_rejects_main_change() {
+  let multi_qnt = "// spec-kind: impl\nmodule helper {\n  val k = 1\n}\nmodule core {\n  val x = 1\n}\n";
+
+  let repo = tempdir().unwrap();
+  let root = repo.path();
+  write_file(
+    root,
+    "scripts/quint_fixtures/core.py",
+    "FIXTURE = Fixture(\n    spec=\"crates/demo/specs/core.qnt\",\n)\n",
+  );
+  write_file(root, "scripts/quint_fixtures/__init__.py", "# package init\n");
+  write_file(root, "crates/demo/specs/core.qnt", multi_qnt);
+  write_file(root, "crates/demo/tests/core_traces.json", "{\"states\":[1]}\n");
+  write_file(
+    root,
+    "mbt-replays/core.json",
+    &fixture_entry(
+      "crates/demo/specs/core.qnt",
+      "replays_core",
+      "crates/demo/tests/core_traces.json",
+      "scripts/quint_fixtures/core.py",
+    )
+    .to_string(),
+  );
+  write_file(root, "mbt-replays/frozen-fixtures.lock", "mbt-replays/core.json\n");
+  write_file(root, "docs/verification/mbt-fixture-exceptions.md", EMPTY_INVENTORY);
+  git(root, &["init", "-q", "-b", "main"]);
+  git(root, &["add", "-A"]);
+  git(root, &["commit", "-qm", "base"]);
+  git(root, &["switch", "-qc", "topic"]);
+
+  // 1. Suffix-preserving rename (`core.qnt` -> `core_impl.qnt`) with a
+  //    `scripts/quint_fixtures/*.py` generator preserves effective main `core` -> allowed.
+  fs::remove_file(root.join("crates/demo/specs/core.qnt")).unwrap();
+  write_file(root, "crates/demo/specs/impl/core_impl.qnt", multi_qnt);
+  write_file(
+    root,
+    "scripts/quint_fixtures/core.py",
+    "FIXTURE = Fixture(\n    spec=\"crates/demo/specs/impl/core_impl.qnt\",\n)\n",
+  );
+  write_file(
+    root,
+    "mbt-replays/core.json",
+    &fixture_entry(
+      "crates/demo/specs/impl/core_impl.qnt",
+      "replays_core",
+      "crates/demo/tests/core_traces.json",
+      "scripts/quint_fixtures/core.py",
+    )
+    .to_string(),
+  );
+  let out = run_policy(root, &["--base", "main"]);
+  assert!(
+    out.status.success(),
+    "scripts/quint_fixtures/*.py suffix-preserving move should pass:\n{}",
+    String::from_utf8_lossy(&out.stderr)
+  );
+
+  // 2. Negative control: renaming `core.qnt` -> `helper_impl.qnt` changes effective main from
+  //    `core` to `helper` -> rejected.
+  fs::remove_file(root.join("crates/demo/specs/impl/core_impl.qnt")).unwrap();
+  write_file(root, "crates/demo/specs/impl/helper_impl.qnt", multi_qnt);
+  write_file(
+    root,
+    "scripts/quint_fixtures/core.py",
+    "FIXTURE = Fixture(\n    spec=\"crates/demo/specs/impl/helper_impl.qnt\",\n)\n",
+  );
+  write_file(
+    root,
+    "mbt-replays/core.json",
+    &fixture_entry(
+      "crates/demo/specs/impl/helper_impl.qnt",
+      "replays_core",
+      "crates/demo/tests/core_traces.json",
+      "scripts/quint_fixtures/core.py",
+    )
+    .to_string(),
+  );
+  let changed_main = run_policy(root, &["--base", "main"]);
+  let changed_err = String::from_utf8_lossy(&changed_main.stderr);
+  assert_eq!(changed_main.status.code(), Some(1), "effective main change must be rejected:\n{changed_err}");
+  assert!(changed_err.contains("[FROZEN_REGISTRATION_TOUCHED] mbt-replays/core.json: modified spec"), "{changed_err}");
+
+  // 3. Negative control: `scripts/quint_fixtures/__init__.py` is not an individual fixture module
+  //    -> suffix-preserving move must be rejected.
+  let init_repo = tempdir().unwrap();
+  let init_root = init_repo.path();
+  write_file(init_root, "scripts/quint_fixtures/__init__.py", "# package init\n");
+  write_file(init_root, "crates/demo/specs/core.qnt", multi_qnt);
+  write_file(init_root, "crates/demo/tests/core_traces.json", "{\"states\":[1]}\n");
+  write_file(
+    init_root,
+    "mbt-replays/core.json",
+    &fixture_entry(
+      "crates/demo/specs/core.qnt",
+      "replays_core",
+      "crates/demo/tests/core_traces.json",
+      "scripts/quint_fixtures/__init__.py",
+    )
+    .to_string(),
+  );
+  write_file(init_root, "mbt-replays/frozen-fixtures.lock", "mbt-replays/core.json\n");
+  write_file(init_root, "docs/verification/mbt-fixture-exceptions.md", EMPTY_INVENTORY);
+  git(init_root, &["init", "-q", "-b", "main"]);
+  git(init_root, &["add", "-A"]);
+  git(init_root, &["commit", "-qm", "base"]);
+  git(init_root, &["switch", "-qc", "topic"]);
+
+  fs::remove_file(init_root.join("crates/demo/specs/core.qnt")).unwrap();
+  write_file(init_root, "crates/demo/specs/impl/core_impl.qnt", multi_qnt);
+  write_file(
+    init_root,
+    "mbt-replays/core.json",
+    &fixture_entry(
+      "crates/demo/specs/impl/core_impl.qnt",
+      "replays_core",
+      "crates/demo/tests/core_traces.json",
+      "scripts/quint_fixtures/__init__.py",
+    )
+    .to_string(),
+  );
+  let init_out = run_policy(init_root, &["--base", "main"]);
+  let init_err = String::from_utf8_lossy(&init_out.stderr);
+  assert_eq!(init_out.status.code(), Some(1), "__init__.py must not get suffix-stripping exemption:\n{init_err}");
+  assert!(init_err.contains("[FROZEN_REGISTRATION_TOUCHED] mbt-replays/core.json: modified spec"), "{init_err}");
+}
+
+#[test]
 fn real_repository_passes_mbt_replay_policy() {
   let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
   let out = xtask_cli().arg("mbt-replay-policy").arg(&repo).output().unwrap();

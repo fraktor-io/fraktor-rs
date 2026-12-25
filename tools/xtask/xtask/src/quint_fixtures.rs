@@ -268,26 +268,58 @@ fn link_qnt_tree(src_root: &Path, dst_root: &Path, skip: &Path) -> Result<()> {
   Ok(())
 }
 
+fn link_qnt_siblings(parent: &Path, dst_root: &Path, skip: &Path) -> Result<()> {
+  for entry in fs::read_dir(parent)? {
+    let entry = entry?;
+    let name = entry.file_name();
+    if name.to_string_lossy().starts_with('.') {
+      continue;
+    }
+    let src = entry.path();
+    if src.extension().is_none_or(|e| e != "qnt") {
+      continue;
+    }
+    let file_type = entry.file_type()?;
+    if file_type.is_symlink() {
+      return Err(format!("unexpected symlink in specs tree: {}", src.display()).into());
+    }
+    let dst = dst_root.join(&name);
+    if file_type.is_file() && dst != skip {
+      #[cfg(unix)]
+      symlink(fs::canonicalize(&src)?, &dst)?;
+      #[cfg(not(unix))]
+      {
+        fs::copy(&src, &dst)?;
+      }
+    }
+  }
+  Ok(())
+}
+
 fn spec_copy(spec_path: &str, source: &str) -> Result<(TempDir, PathBuf)> {
   let dir = tempdir()?;
   let spec_p = Path::new(spec_path);
   let normalized = spec_path.replace('\\', "/");
-  let (specs_root, rel_in_specs) = if let Some((prefix, rel)) = normalized.rsplit_once("/specs/") {
-    (PathBuf::from(prefix).join("specs"), PathBuf::from(rel))
+  let (specs_root, rel_in_specs, recursive) = if let Some((prefix, rel)) = normalized.rsplit_once("/specs/") {
+    (PathBuf::from(prefix).join("specs"), PathBuf::from(rel), true)
   } else if let Some(rel) = normalized.strip_prefix("specs/") {
-    (PathBuf::from("specs"), PathBuf::from(rel))
+    (PathBuf::from("specs"), PathBuf::from(rel), true)
   } else {
     let parent = spec_p.parent().unwrap_or(Path::new(""));
     let parent = if parent.as_os_str().is_empty() { Path::new(".") } else { parent };
     let file = spec_p.file_name().ok_or("missing spec")?;
-    (parent.to_path_buf(), PathBuf::from(file))
+    (parent.to_path_buf(), PathBuf::from(file), false)
   };
   let spec = dir.path().join(&rel_in_specs);
   if let Some(parent) = spec.parent() {
     fs::create_dir_all(parent)?;
   }
   fs::write(&spec, source)?;
-  link_qnt_tree(&specs_root, dir.path(), &spec)?;
+  if recursive {
+    link_qnt_tree(&specs_root, dir.path(), &spec)?;
+  } else {
+    link_qnt_siblings(&specs_root, dir.path(), &spec)?;
+  }
   Ok((dir, spec))
 }
 
