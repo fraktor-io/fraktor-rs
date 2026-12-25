@@ -150,20 +150,24 @@ impl FileJournal {
   /// Builds [`PluginSettings`] that start an [`AsyncWriteJournal`] actor backed by a
   /// [`FileJournal`] rooted at `root` (#2587, #2799).
   ///
-  /// # Panics
-  ///
-  /// The actor factory panics if reopening `root` fails after the initial open succeeded during
-  /// plugin creation.
+  /// The journal is opened once when the plugin is created—returning an [`ExtensionError`] if
+  /// `root` cannot be opened or locked—and the opened handle is shared with the plugin actor
+  /// across starts and restarts without releasing the root lock or reopening.
   #[must_use]
   pub fn plugin_settings(root: impl Into<PathBuf>) -> PluginSettings {
     let root = root.into();
     PluginSettings::new(move |_, _| {
-      drop(Self::open(&root).map_err(|err| ExtensionError::new("IoError", err.to_string()))?);
-      let path = root.clone();
-      Ok(AsyncWriteJournal::props(move || {
-        Self::open(&path).expect("file journal root verified during plugin creation")
-      }))
+      let journal = Self::open(&root).map_err(|err| ExtensionError::new("IoError", err.to_string()))?;
+      Ok(AsyncWriteJournal::props(move || journal.share()))
     })
+  }
+
+  fn share(&self) -> Self {
+    Self {
+      core: Arc::clone(&self.core),
+      write_executor: Arc::clone(&self.write_executor),
+      read_executor: Arc::clone(&self.read_executor),
+    }
   }
 }
 

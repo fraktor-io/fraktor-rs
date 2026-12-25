@@ -27,19 +27,19 @@ use crate::TokioPortFuture;
 /// Wraps a [`SnapshotStorePort`] whose futures require an active Tokio runtime context so it can
 /// run inside [`SnapshotStore`] on any actor system dispatcher (#2587, #2799).
 pub struct TokioSnapshotStore<S> {
-  inner: S,
+  inner: Option<S>,
   handle: Handle,
 }
 
 impl<S: SnapshotStorePort> TokioSnapshotStore<S> {
-  /// Wraps `inner` so every snapshot store call enters `handle` on creation, polling, and drop.
+  /// Wraps `inner` so every snapshot store call and plugin drop enters `handle`.
   #[must_use]
   pub const fn new(inner: S, handle: Handle) -> Self {
-    Self { inner, handle }
+    Self { inner: Some(inner), handle }
   }
 
   /// Builds [`PluginSettings`] that start a [`SnapshotStore`] actor backed by `create`,
-  /// entering `handle` on every snapshot operation.
+  /// entering `handle` on plugin creation, every snapshot operation, and plugin drop.
   #[must_use]
   pub fn plugin_settings(handle: Handle, create: impl Fn() -> S + Send + Sync + 'static) -> PluginSettings {
     let create = Arc::new(create);
@@ -51,6 +51,17 @@ impl<S: SnapshotStorePort> TokioSnapshotStore<S> {
         Self::new(create(), handle.clone())
       }))
     })
+  }
+
+  fn inner(&self) -> &S {
+    self.inner.as_ref().expect("TokioSnapshotStore used after drop")
+  }
+}
+
+impl<S> Drop for TokioSnapshotStore<S> {
+  fn drop(&mut self) {
+    let _entered = self.handle.enter();
+    drop(self.inner.take());
   }
 }
 
@@ -74,12 +85,12 @@ impl<S: SnapshotStorePort> SnapshotStorePort for TokioSnapshotStore<S> {
 
   fn load_snapshot<'a>(&'a self, persistence_id: &'a str, criteria: SnapshotSelection) -> Self::LoadFuture<'a> {
     let _entered = self.handle.enter();
-    TokioPortFuture::new(self.handle.clone(), self.inner.load_snapshot(persistence_id, criteria))
+    TokioPortFuture::new(self.handle.clone(), self.inner().load_snapshot(persistence_id, criteria))
   }
 
   fn save_snapshot(&self, snapshot: SnapshotRecord) -> Self::SaveFuture<'_> {
     let _entered = self.handle.enter();
-    TokioPortFuture::new(self.handle.clone(), self.inner.save_snapshot(snapshot))
+    TokioPortFuture::new(self.handle.clone(), self.inner().save_snapshot(snapshot))
   }
 
   fn delete_snapshot<'a>(
@@ -89,7 +100,10 @@ impl<S: SnapshotStorePort> SnapshotStorePort for TokioSnapshotStore<S> {
     timestamp_millis: Option<u64>,
   ) -> Self::DeleteFuture<'a> {
     let _entered = self.handle.enter();
-    TokioPortFuture::new(self.handle.clone(), self.inner.delete_snapshot(persistence_id, sequence_nr, timestamp_millis))
+    TokioPortFuture::new(
+      self.handle.clone(),
+      self.inner().delete_snapshot(persistence_id, sequence_nr, timestamp_millis),
+    )
   }
 
   fn delete_snapshots<'a>(
@@ -98,6 +112,6 @@ impl<S: SnapshotStorePort> SnapshotStorePort for TokioSnapshotStore<S> {
     criteria: SnapshotSelection,
   ) -> Self::DeleteManyFuture<'a> {
     let _entered = self.handle.enter();
-    TokioPortFuture::new(self.handle.clone(), self.inner.delete_snapshots(persistence_id, criteria))
+    TokioPortFuture::new(self.handle.clone(), self.inner().delete_snapshots(persistence_id, criteria))
   }
 }
