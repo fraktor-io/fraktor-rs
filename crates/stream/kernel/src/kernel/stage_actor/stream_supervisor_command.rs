@@ -14,14 +14,14 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Control messages handled by [`StreamSupervisorActor`](super::StreamSupervisorActor)
+//! Control messages handled by `StreamSupervisorActor`
 //! (`StreamSupervisor.{Materialize, GetChildren, StopChildren}`, `ActorMaterializerImpl.scala:205-221`).
 
 use alloc::{boxed::Box, string::String};
 
 use fraktor_actor_kernel::kernel::actor::Props;
 
-/// Control messages handled by [`StreamSupervisorActor`](super::StreamSupervisorActor).
+/// Control messages handled by `StreamSupervisorActor`.
 #[derive(Clone)]
 pub enum StreamSupervisorCommand {
   /// Spawns a child actor with `props` and `name` under the supervisor and replies to `sender()`

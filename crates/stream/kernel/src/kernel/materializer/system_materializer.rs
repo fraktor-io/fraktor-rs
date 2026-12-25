@@ -38,7 +38,7 @@ use crate::kernel::{attributes::Attributes, stage_actor::StreamSupervisor};
 
 library_extension!(pub SYSTEM_MATERIALIZER => SystemMaterializerId);
 
-/// System extension owning `/system/Materializers` ([`MaterializerGuardian`]), the default
+/// System extension owning `/system/Materializers` (`MaterializerGuardian`), the default
 /// system-wide [`StreamMaterializer`], and factory methods for additional system-level
 /// materializers (`SystemMaterializer.scala:40-115`).
 ///
