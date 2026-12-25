@@ -85,7 +85,10 @@ impl FairDistributionHashCache {
   }
 
   fn runnable_key(task: &Runnable) -> RunnableKey {
-    (task.data() as usize, ptr::from_ref(task.vtable()) as usize)
+    match task.affinity_key() {
+      | Some(key) => (key, 0),
+      | None => (task.data() as usize, ptr::from_ref(task.vtable()) as usize),
+    }
   }
 
   const fn hash_key(key: RunnableKey) -> u32 {

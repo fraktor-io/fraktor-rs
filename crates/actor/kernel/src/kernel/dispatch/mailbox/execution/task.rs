@@ -62,7 +62,10 @@ impl<C: MailboxCell> Mailbox<C> {
     // SAFETY: `data` is one reference to a `Mailbox<C>`, which goes to one of
     // the two functions. `assert_shared` demands that the mailbox may be used
     // and dropped on any thread, and it borrows nothing.
-    unsafe { Runnable::from_raw(data, &Self::TASK) }
+    // Attach `data as usize` as the stable affinity key so affinity-routing
+    // executors keep repeated runs of this mailbox pinned to the same worker
+    // queue even when wrapped by `LazyDispatcherExecutor` (`AffinityPool.scala:443`).
+    unsafe { Runnable::from_raw(data, &Self::TASK) }.with_affinity_key(data as usize)
   }
 
   /// Hands the mailbox to its system, on a thread of its executor. Does

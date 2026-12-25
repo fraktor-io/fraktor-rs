@@ -71,6 +71,7 @@ mod actor_system_spec;
 mod actor_system_test;
 mod actor_timeout_spec;
 mod actor_with_bounded_stash_spec;
+mod affinity_pool_executor_spec;
 mod ask_await_test;
 mod ask_reply_after_end_test;
 mod ask_spec;

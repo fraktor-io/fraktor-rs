@@ -42,6 +42,7 @@ mod tests;
 pub struct Runnable {
   data: *const (),
   vtable: &'static RunnableVTable,
+  affinity_key: Option<usize>,
 }
 
 // SAFETY: `new` takes a closure that is `Send`, and `from_raw` demands that any
@@ -95,7 +96,21 @@ impl Runnable {
   /// at any time. The task makes one such call, or [`into_raw`](Self::into_raw)
   /// gives the address back.
   pub unsafe fn from_raw(data: *const (), vtable: &'static RunnableVTable) -> Self {
-    Self { data, vtable }
+    Self { data, vtable, affinity_key: None }
+  }
+
+  /// Attaches a stable affinity key (such as the mailbox identity) so an
+  /// affinity-routing executor keeps repeated runs of the same mailbox pinned
+  /// to the same worker queue (`AffinityPool.scala:443`).
+  pub const fn with_affinity_key(mut self, key: usize) -> Self {
+    self.affinity_key = Some(key);
+    self
+  }
+
+  /// Returns the stable affinity key attached to this task, if any.
+  #[must_use]
+  pub const fn affinity_key(&self) -> Option<usize> {
+    self.affinity_key
   }
 
   /// Runs the task on the calling thread. If the task panics, so does this call,

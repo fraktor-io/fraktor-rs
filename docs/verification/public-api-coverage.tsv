@@ -434,6 +434,8 @@ pub const fn fraktor_actor_kernel_domain::supervision::SupervisionPolicy::decide
 pub const fn fraktor_actor_kernel_domain::supervision::SupervisionPolicy::default_directive(failure: SupervisionFailureKind) -> SupervisionDirective	supervision-decision
 pub const fn fraktor_actor_port::ConditionTicket::new(value: u64) -> Self	gap-ports
 pub const fn fraktor_actor_port::ConditionTicket::value(self) -> u64	gap-ports
+pub const fn fraktor_actor_port::Runnable::affinity_key(&self) -> Option<usize>	runnable
+pub const fn fraktor_actor_port::Runnable::with_affinity_key(mut self, key: usize) -> Self	runnable
 pub const fn fraktor_actor_port::executor::ExecutorSettings::empty() -> Self	data-value
 pub const fn fraktor_actor_port::executor::ExecutorSettings::has_executor_overrides(&self) -> bool	data-value
 pub const fn fraktor_actor_port::executor::ExecutorSettings::with_allow_core_timeout(mut self, allow_core_timeout: bool) -> Self	data-value

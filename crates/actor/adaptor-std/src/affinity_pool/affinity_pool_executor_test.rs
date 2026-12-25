@@ -290,3 +290,60 @@ fn fair_distribution_hash_cache_distinguishes_zst_closures_by_vtable() {
   assert_eq!(q1, 0);
   assert_eq!(q2, 1, "distinct ZST closures have distinct vtables and must not collide in the cache");
 }
+
+#[test]
+fn is_at_full_throttle_returns_false_matching_pekko() {
+  let config = AffinityPoolConfig::new(NonZeroUsize::new(1).unwrap());
+  let pool = AffinityPoolExecutor::new("sys-load-metrics", config);
+  assert!(!pool.is_at_full_throttle(), "Pekko AffinityPool does not implement LoadMetrics");
+  pool.shutdown();
+  assert!(pool.await_termination(dilated(Duration::from_secs(5))));
+}
+
+#[test]
+fn panic_during_shutdown_does_not_spawn_replacement_worker() {
+  let config = AffinityPoolConfig::new(NonZeroUsize::new(1).unwrap());
+  let pool = AffinityPoolExecutor::with_queue_selector("sys-panic-shutdown", config, Arc::new(FixedQueueSelector(0)));
+
+  let started = Arc::new(Barrier::new(2));
+  let release = Arc::new(Barrier::new(2));
+  let s = Arc::clone(&started);
+  let r = Arc::clone(&release);
+  pool
+    .execute(Runnable::new(move || {
+      s.wait();
+      r.wait();
+      panic!("panic while ShuttingDown");
+    }))
+    .unwrap();
+  started.wait();
+
+  pool.shutdown();
+  release.wait();
+  assert!(
+    pool.await_termination(dilated(Duration::from_secs(5))),
+    "pool must terminate without spawning a replacement worker on panic during ShuttingDown"
+  );
+  assert!(pool.is_terminated());
+}
+
+#[test]
+fn fair_distribution_hash_cache_uses_stable_affinity_key_across_distinct_runnables() {
+  let selector = FairDistributionHashCache::new(4);
+  let r1 = Runnable::new(move || {
+    black_box(1_u64);
+  })
+  .with_affinity_key(0xCAFE);
+  let r2 = Runnable::new(move || {
+    black_box(2_u64);
+  })
+  .with_affinity_key(0xCAFE);
+  let r3 = Runnable::new(move || {
+    black_box(3_u64);
+  })
+  .with_affinity_key(0xBEEF);
+
+  assert_eq!(selector.select_queue(&r1, 4), 0);
+  assert_eq!(selector.select_queue(&r2, 4), 0, "same affinity key must map to same queue across distinct Runnables");
+  assert_eq!(selector.select_queue(&r3, 4), 1);
+}

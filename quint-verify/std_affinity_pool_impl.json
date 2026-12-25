@@ -2,8 +2,8 @@
   "spec": "crates/actor/adaptor-std/specs/impl/std_affinity_pool_impl.qnt",
   "main": "std_affinity_pool_impl",
   "invariant": "invariant",
-  "max_steps": 2,
+  "max_steps": 4,
   "timeout_sec": 60,
-  "full_max_steps": 3,
+  "full_max_steps": 4,
   "full_timeout_sec": 120
 }
