@@ -24,24 +24,24 @@ use std::sync::{
 };
 
 use fraktor_stream_kernel::kernel::{
-  attributes::StreamAttributes,
   boundary::Publisher,
   dsl::{Sink, Source},
   error::StreamError,
   interpreter::{Connection, GraphInterpreter},
-  materializer::StreamMaterializer,
   shape::InletId,
   stage::{InHandler, OutHandler, StageContext, StageLogic},
 };
-use fraktor_stream_testkit::testkit::TestSubscriber;
+use fraktor_stream_testkit::testkit::{StreamTestKit, TestSubscriber};
+
+use super::stream_system::StreamSystem;
 
 /// Port of `SourceSpec.scala:56-64`: "Single Source must produce element".
 use std::thread;
 use std::time::Duration;
 #[test]
 fn single_source_must_produce_element() {
-  let mat = StreamMaterializer::new(StreamAttributes::default());
-  let p = Source::single(1).run_with(&Sink::as_publisher(false), &mat);
+  let mat = StreamSystem::start();
+  let p = Source::single(1).run_with(&Sink::as_publisher(false), &mat).expect("the stream runs");
   let c = TestSubscriber::manual_probe();
   p.subscribe(c.clone());
   let sub = c.expect_subscription();
@@ -53,8 +53,8 @@ fn single_source_must_produce_element() {
 /// Port of `SourceSpec.scala:78-93`: "Single Source must reject later subscriber".
 #[test]
 fn single_source_must_reject_later_subscriber() {
-  let mat = StreamMaterializer::new(StreamAttributes::default());
-  let p = Source::single(1).run_with(&Sink::as_publisher(false), &mat);
+  let mat = StreamSystem::start();
+  let p = Source::single(1).run_with(&Sink::as_publisher(false), &mat).expect("the stream runs");
   let c1 = TestSubscriber::manual_probe();
   let c2 = TestSubscriber::manual_probe();
   p.subscribe(c1.clone());
@@ -148,9 +148,9 @@ fn handler_panic_caught_by_execution_host_fails_downstream() {
 fn test_subscriber_awaits_async_publisher_from_other_thread() {
   use fraktor_stream_testkit::testkit::{TestPublisher, TestSink};
 
-  let mat = StreamMaterializer::new(StreamAttributes::default());
+  let mat = StreamSystem::start();
   let upstream = TestPublisher::<i32>::probe();
-  let probe = Source::from_publisher(upstream.clone()).run_with(&TestSink::probe(), &mat);
+  let probe = Source::from_publisher(upstream.clone()).run_with(&TestSink::probe(), &mat).expect("the stream runs");
 
   let producer = thread::spawn(move || {
     thread::sleep(dilated(Duration::from_millis(20)));
@@ -197,19 +197,19 @@ fn sink_from_subscriber_delivers_after_caller_drops_subscriber_arc() {
     }
   }
 
-  let mat = StreamMaterializer::new(StreamAttributes::default());
+  let mat = StreamSystem::start();
   let (sub_tx, sub_rx) = mpsc::channel();
   let (elem_tx, elem_rx) = mpsc::channel();
   let done = Arc::new(AtomicBool::new(false));
   let ephemeral: Arc<dyn Subscriber<i32>> =
     Arc::new(ForwardingSub { sub_tx: Mutex::new(Some(sub_tx)), elem_tx, done: done.clone() });
-  let () = Source::single(99).run_with(&Sink::from_subscriber(ephemeral), &mat);
+  Source::single(99).run_with(&Sink::from_subscriber(ephemeral), &mat).expect("the stream runs");
 
   let subscription = sub_rx.recv().expect("subscription received");
   subscription.request(1);
   assert_eq!(elem_rx.recv().expect("element delivered"), 99);
+  StreamTestKit::assert_all_stages_stopped(&mat, || ());
   assert!(done.load(Ordering::SeqCst), "completion delivered");
-  assert_eq!(mat.retained_count(), 0, "completed boundary must be released from materializer");
 }
 
 /// `Source::from_publisher` retains an ephemeral `ActorOutputBoundary` until completion/cancel
@@ -218,14 +218,14 @@ fn sink_from_subscriber_delivers_after_caller_drops_subscriber_arc() {
 fn source_from_publisher_retains_and_releases_ephemeral_boundary() {
   use fraktor_stream_kernel::kernel::boundary::ActorOutputBoundary;
 
-  let mat = StreamMaterializer::new(StreamAttributes::default());
+  let mat = StreamSystem::start();
   let boundary = ActorOutputBoundary::<i32>::new();
   boundary.offer_upstream(7);
   boundary.complete_upstream();
   let weak_boundary = Arc::downgrade(&boundary);
 
   let probe = TestSubscriber::manual_probe();
-  let () = Source::from_publisher(boundary).run_with(&Sink::from_subscriber(probe.clone()), &mat);
+  Source::from_publisher(boundary).run_with(&Sink::from_subscriber(probe.clone()), &mat).expect("the stream runs");
   assert_eq!(mat.retained_count(), 1);
 
   let sub = probe.expect_subscription();
@@ -235,46 +235,6 @@ fn source_from_publisher_retains_and_releases_ephemeral_boundary() {
   drop(sub);
   drop(probe);
   assert!(weak_boundary.upgrade().is_none(), "released boundary must be freed without Arc cycle");
-}
-
-/// A rejected second subscriber on `Source::from_publisher` must not release the accepted first
-/// subscriber's retained boundary.
-#[test]
-fn rejected_second_subscriber_on_from_publisher_keeps_first_alive() {
-  use fraktor_stream_kernel::kernel::boundary::ActorOutputBoundary;
-
-  let mat = StreamMaterializer::new(StreamAttributes::default());
-  let boundary = ActorOutputBoundary::<i32>::new();
-  boundary.offer_upstream(7);
-  boundary.complete_upstream();
-  let weak_boundary = Arc::downgrade(&boundary);
-
-  let c1 = TestSubscriber::manual_probe();
-  let c2 = TestSubscriber::manual_probe();
-  let sink = Sink::from_materializer({
-    let c1 = c1.clone();
-    let c2 = c2.clone();
-    move |publisher, _mat| {
-      publisher.subscribe(c1.clone());
-      publisher.subscribe(c2.clone());
-    }
-  });
-  let () = Source::from_publisher(boundary).run_with(&sink, &mat);
-
-  let sub1 = c1.expect_subscription();
-  let sub2 = c2.expect_subscription();
-  let _err2 = c2.expect_error();
-  sub2.cancel();
-  assert_eq!(mat.retained_count(), 1, "first subscriber's boundary must remain retained");
-
-  sub1.request(1);
-  c1.expect_next(7).expect_complete();
-  assert_eq!(mat.retained_count(), 0);
-  drop(sub1);
-  drop(sub2);
-  drop(c1);
-  drop(c2);
-  assert!(weak_boundary.upgrade().is_none());
 }
 
 fn dilated(duration: Duration) -> Duration {

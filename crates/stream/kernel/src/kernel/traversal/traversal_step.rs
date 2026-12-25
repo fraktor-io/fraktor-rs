@@ -16,10 +16,10 @@
 
 //! Traversal VM instructions (`TraversalBuilder.scala:51-205`).
 
-use alloc::vec::Vec;
+use alloc::{boxed::Box, vec::Vec};
 use core::fmt;
 
-use super::MatValue;
+use super::{MatValue, SinkModule, SourceModule};
 use crate::kernel::{
   attributes::Attributes,
   error::StreamError,
@@ -53,6 +53,11 @@ pub enum TraversalStep {
     /// with the effective attributes, and returns the logic together with the materialized value.
     factory: AtomicFactory,
   },
+  /// Materialize a source module: an island of its own with one outlet, which no actor runs.
+  MaterializeSource(SourceModule),
+  /// Materialize a sink module: an island of its own with one inlet, which no actor runs. Without an
+  /// explicit wire the outlet visited before it feeds the inlet.
+  MaterializeSink(SinkModule),
   /// Pop and discard the top materialized value.
   Pop,
   /// Push [`NotUsed`](super::NotUsed) onto `matValueStack`.
@@ -76,6 +81,15 @@ pub enum TraversalStep {
   ExitIsland,
 }
 
+impl TraversalStep {
+  pub(crate) fn transform(
+    transform: impl Fn(MatValue) -> Result<MatValue, StreamError> + Send + Sync + 'static,
+  ) -> Self {
+    let boxed: Box<dyn Fn(MatValue) -> Result<MatValue, StreamError> + Send + Sync> = Box::new(transform);
+    Self::Transform(Arc::from(boxed))
+  }
+}
+
 impl fmt::Debug for TraversalStep {
   fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
     match self {
@@ -86,6 +100,8 @@ impl fmt::Debug for TraversalStep {
         .field("outlets", outlets)
         .field("input_offset", input_offset)
         .finish(),
+      | Self::MaterializeSource(module) => f.debug_tuple("MaterializeSource").field(module).finish(),
+      | Self::MaterializeSink(module) => f.debug_tuple("MaterializeSink").field(module).finish(),
       | Self::Pop => f.write_str("Pop"),
       | Self::PushNotUsed => f.write_str("PushNotUsed"),
       | Self::Transform(_) => f.write_str("Transform(..)"),

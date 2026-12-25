@@ -45,11 +45,33 @@ use fraktor_stream_typed::materializer::TypedMaterializer;
 use fraktor_testkit_typed::actor_test_kit::ActorTestKit;
 
 fn run_single_head(value: &'static str, mat: &StreamMaterializer) -> String {
-  let probe = Source::single(value.to_owned()).run_with(&TestSink::probe(), mat);
+  let probe = Source::single(value.to_owned()).run_with(&TestSink::probe(), mat).expect("the stream runs");
+  let system = mat.supervisor().expect("stream supervisor").system();
+  system.run_until_idle();
   probe.request(1);
+  system.run_until_idle();
   let item = probe.expect_next_n(1).into_iter().next().expect("single element");
   probe.expect_complete();
   item
+}
+
+/// `Sink.head` whose element goes to an actor, since the actor that runs the stream must not wait for it.
+struct HeadTo(ActorRef<String>);
+
+impl Subscriber<String> for HeadTo {
+  fn on_subscribe(&self, subscription: Arc<dyn Subscription>) {
+    subscription.request(1);
+  }
+
+  fn on_next(&self, element: String) {
+    self.0.tell(element);
+  }
+
+  fn on_error(&self, error: StreamError) {
+    self.0.tell(error.to_string());
+  }
+
+  fn on_complete(&self) {}
 }
 
 type ErrorHook = Arc<dyn Fn(&StreamError) + Send + Sync>;
@@ -134,8 +156,9 @@ fn allow_for_actor_context_bound_instances() {
     let reply = reply_ref.clone();
     Behaviors::receive_message(move |msg: String| {
       if msg == "run" {
-        let outcome = run_single_head("hello", materializer_for_actor.stream_materializer());
-        reply.tell(outcome);
+        let head = Sink::from_subscriber(Arc::new(HeadTo(reply.clone())));
+        let source = Source::single("hello".to_owned());
+        source.run_with(&head, materializer_for_actor.stream_materializer()).expect("the stream runs");
       }
       Behaviors::same()
     })
@@ -172,7 +195,9 @@ fn should_kill_streams_with_bound_actor_context() {
     });
     let (err_tx, _err_rx) = mpsc::channel::<StreamError>();
     let subscriber = IgnoringSubscriber::new(err_tx, error_count_cb.clone(), Some(hook));
-    let () = Source::from_publisher(boundary).run_with(&Sink::from_subscriber(subscriber), mat.stream_materializer());
+    Source::from_publisher(boundary)
+      .run_with(&Sink::from_subscriber(subscriber), mat.stream_materializer())
+      .expect("materialized");
     ready_ref.tell(());
 
     Behaviors::receive_message(|_msg: String| Behaviors::stopped())

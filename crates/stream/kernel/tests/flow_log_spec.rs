@@ -104,7 +104,7 @@ impl<T: Send + 'static> Subscriber<T> for DrainSub<T> {
   }
 }
 
-fn ignore_sink<T: Send + 'static>() -> Sink<T, ()> {
+fn ignore_sink<T: Send + 'static>() -> Sink<T, NotUsed> {
   Sink::from_subscriber(Arc::new(DrainSub(None)))
 }
 
@@ -117,7 +117,7 @@ fn assert_plain(probe: &LogProbe, src: &str, expected: &[(LogLevel, &str)]) {
 fn flow_log_on_flow_debug_each_element() {
   let (_sys, sup, mat, probe) = setup("FlowLogSpec-1");
   let debugging = Flow::<i32, i32, NotUsed>::log("my-debug");
-  let () = Source::from_vec(vec![1, 2]).via_stage(debugging).run_with(&ignore_sink(), &mat);
+  Source::from_vec(vec![1, 2]).via_stage(debugging).run_with(&ignore_sink(), &mat).expect("materialized");
   assert_plain(
     &probe,
     &log_src(&sup),
@@ -134,7 +134,11 @@ fn flow_log_on_flow_allow_disabling_element_logging() {
   let (_sys, sup, mat, probe) = setup("FlowLogSpec-2");
   let disable = Attributes::log_levels(LogLevelsAttribute::OFF, LogLevel::Debug, LogLevel::Debug);
   let debugging = Flow::<i32, i32, NotUsed>::log("my-debug");
-  let () = Source::from_vec(vec![1, 2]).via_stage(debugging).with_attributes(disable).run_with(&ignore_sink(), &mat);
+  Source::from_vec(vec![1, 2])
+    .via_stage(debugging)
+    .with_attributes(disable)
+    .run_with(&ignore_sink(), &mat)
+    .expect("materialized");
   assert_plain(&probe, &log_src(&sup), &[(LogLevel::Debug, "[my-debug] Upstream finished.")]);
 }
 
@@ -149,19 +153,20 @@ fn assert_javadsl_counts(probe: &LogProbe) {
 fn flow_log_on_javadsl_flow_debug_each_element() {
   let (sys, _sup, mat, probe) = setup("FlowLogSpec-3");
   let custom = LogPublisher::new(&sys.event_stream(), "com.example.ImportantLogger", LogClass::new(0));
-  let () = Source::single(1_i32)
+  Source::single(1_i32)
     .via_stage(Flow::<i32, i32, NotUsed>::log("log-1"))
     .via_stage(Flow::<i32, i32, NotUsed>::log_with_extract("log-2", |i| *i))
     .via_stage(Flow::<i32, i32, NotUsed>::log_with_extract_and_adapter("log-3", |i| *i, custom.clone()))
     .via_stage(Flow::<i32, i32, NotUsed>::log_with_adapter("log-4", custom))
-    .run_with(&ignore_sink(), &mat);
+    .run_with(&ignore_sink(), &mat)
+    .expect("materialized");
   assert_javadsl_counts(&probe);
 }
 
 #[test]
 fn flow_log_on_source_debug_each_element() {
   let (_sys, sup, mat, probe) = setup("FlowLogSpec-4");
-  let () = Source::from_vec(vec![1, 2]).log("flow-s2").run_with(&ignore_sink(), &mat);
+  Source::from_vec(vec![1, 2]).log("flow-s2").run_with(&ignore_sink(), &mat).expect("materialized");
 
   assert_plain(
     &probe,
@@ -177,9 +182,10 @@ fn flow_log_on_source_debug_each_element() {
 #[test]
 fn flow_log_on_source_allow_extracting_value_to_be_logged() {
   let (_sys, sup, mat, probe) = setup("FlowLogSpec-5");
-  let () = Source::single((1_i32, "42".to_string()))
+  Source::single((1_i32, "42".to_string()))
     .log_with_extract("flow-s3", |c| c.1.clone())
-    .run_with(&ignore_sink(), &mat);
+    .run_with(&ignore_sink(), &mat)
+    .expect("materialized");
 
   assert_plain(
     &probe,
@@ -191,7 +197,10 @@ fn flow_log_on_source_allow_extracting_value_to_be_logged() {
 #[test]
 fn flow_log_on_source_log_upstream_failure() {
   let (_sys, sup, mat, probe) = setup("FlowLogSpec-6");
-  let () = Source::<i32>::failed(StreamError::from_error(TestException)).log("flow-4").run_with(&ignore_sink(), &mat);
+  Source::<i32>::failed(StreamError::from_error(TestException))
+    .log("flow-4")
+    .run_with(&ignore_sink(), &mat)
+    .expect("materialized");
 
   assert_eq!(
     probe.wait_for(1),
@@ -211,7 +220,7 @@ fn flow_log_on_source_allow_passing_in_custom_logging_adapter() {
   let (sys, _sup, mat, probe) = setup("FlowLogSpec-7");
   let custom_src = "com.example.ImportantLogger(pekko://FlowLogSpec-7)";
   let custom = LogPublisher::new(&sys.event_stream(), custom_src, LogClass::new(0));
-  let () = Source::single(42).log_with_adapter("flow-5", custom).run_with(&ignore_sink(), &mat);
+  Source::single(42).log_with_adapter("flow-5", custom).run_with(&ignore_sink(), &mat).expect("materialized");
 
   assert_plain(
     &probe,
@@ -224,7 +233,7 @@ fn flow_log_on_source_allow_passing_in_custom_logging_adapter() {
 fn flow_log_on_source_allow_configuring_log_levels_via_attributes() {
   let (_sys, sup, mat, probe) = setup("FlowLogSpec-8");
   let attrs = Attributes::log_levels(LogLevel::Warning, LogLevel::Info, LogLevel::Debug);
-  let () = Source::single(42).log("flow-6").with_attributes(attrs.clone()).run_with(&ignore_sink(), &mat);
+  Source::single(42).log("flow-6").with_attributes(attrs.clone()).run_with(&ignore_sink(), &mat).expect("materialized");
 
   let src = log_src(&sup);
   assert_plain(
@@ -233,10 +242,11 @@ fn flow_log_on_source_allow_configuring_log_levels_via_attributes() {
     &[(LogLevel::Warning, "[flow-6] Element: 42"), (LogLevel::Info, "[flow-6] Upstream finished.")],
   );
   probe.clear();
-  let () = Source::<i32>::failed(StreamError::from_error(TestException))
+  Source::<i32>::failed(StreamError::from_error(TestException))
     .log("flow-6e")
     .with_attributes(attrs)
-    .run_with(&ignore_sink(), &mat);
+    .run_with(&ignore_sink(), &mat)
+    .expect("materialized");
   assert_plain(&probe, &src, &[(LogLevel::Debug, "[flow-6e] Upstream failed, cause: TestException: Boom!")]);
 }
 
@@ -247,7 +257,7 @@ fn flow_log_on_source_follow_supervision_strategy_when_exception_thrown() {
     .log_with_extract("hi", |_| -> String { panic!("boom") })
     .with_attributes(Attributes::supervision_strategy(SupervisionDecider::resuming()));
   let acc = Arc::new(Mutex::new((Ok(Vec::new()), false)));
-  let () = src.run_with(&Sink::from_subscriber(Arc::new(DrainSub(Some(acc.clone())))), &mat);
+  src.run_with(&Sink::from_subscriber(Arc::new(DrainSub(Some(acc.clone())))), &mat).expect("materialized");
   let deadline = Instant::now() + TestTime::dilated(Duration::from_secs(3));
   while !acc.lock().expect("drain").1 && Instant::now() < deadline {
     sys.run_until_idle();
@@ -262,11 +272,12 @@ fn flow_log_on_source_follow_supervision_strategy_when_exception_thrown() {
 fn flow_log_on_javadsl_source_debug_each_element() {
   let (sys, _sup, mat, probe) = setup("FlowLogSpec-10");
   let custom = LogPublisher::new(&sys.event_stream(), "com.example.ImportantLogger", LogClass::new(0));
-  let () = Source::single(1_i32)
+  Source::single(1_i32)
     .log("log-1")
     .log_with_extract("log-2", |i| *i)
     .log_with_extract_and_adapter("log-3", |i| *i, custom.clone())
     .log_with_adapter("log-4", custom)
-    .run_with(&ignore_sink(), &mat);
+    .run_with(&ignore_sink(), &mat)
+    .expect("materialized");
   assert_javadsl_counts(&probe);
 }

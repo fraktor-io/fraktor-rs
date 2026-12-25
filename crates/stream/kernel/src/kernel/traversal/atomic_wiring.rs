@@ -19,10 +19,17 @@
 use alloc::vec::Vec;
 
 /// The island of an atomic module, its index among the logics of that island, and the ids of the
-/// connections of its ports.
+/// connections of its ports. A source or sink module has no island that an actor runs.
 pub(crate) struct AtomicWiring {
-  pub(crate) island: usize,
+  pub(crate) island: Option<usize>,
   pub(crate) stage_id: usize,
   pub(crate) in_connections: Vec<usize>,
   pub(crate) out_connections: Vec<usize>,
+}
+
+impl AtomicWiring {
+  /// The place of a source or sink module, whose port has no connection in an interpreter.
+  pub(crate) const fn module() -> Self {
+    Self { island: None, stage_id: 0, in_connections: Vec::new(), out_connections: Vec::new() }
+  }
 }

@@ -4,7 +4,7 @@
 //!
 //! Teaches:
 //! - Building a `Source` (`Source::single`, `Source::from_vec`, `Source::from_vec_then_fail`)
-//! - Materializing a `Flow` transform (`Flow::from_function`, `Flow::materialize_with_attrs`)
+//! - Materializing a `Flow` transform (`Flow::from_function`, `Source::via`)
 //! - Connecting a `Source` to a `Sink` (`Sink::from_subscriber`, `Sink::as_publisher`) via `to_mat`
 //!   and `run_with`
 //! - Pulling elements with explicit Reactive Streams demand (`Subscription::request`)
@@ -16,134 +16,128 @@
 //! Run:
 //! `cargo run -p fraktor-examples --example stream_quickstart_sample`
 
-extern crate fraktor_actor;
-
 use std::{
+  fmt,
   io::{self, Write},
   sync::{Arc, Mutex},
 };
 
+use fraktor_actor::adaptor::ChannelBoundary;
+use fraktor_actor_kernel::kernel::actor::{
+  actor_system::{configuration::LoggingSettings, ActorSystem},
+  logging::LogLevel,
+  setup::ActorSystemSetup,
+};
 use fraktor_examples::run_example;
 use fraktor_stream_kernel::kernel::{
-  attributes::Attributes,
   boundary::{Publisher, Subscriber, Subscription},
   dsl::{Flow, Sink, Source},
   error::StreamError,
   materializer::StreamMaterializer,
+  stage_actor::StreamSupervisor,
 };
 
-struct CollectorState<T> {
+#[derive(Default)]
+struct Received {
   subscription: Option<Arc<dyn Subscription>>,
-  items: Vec<T>,
+  items: Vec<i32>,
   completed: bool,
   error: Option<String>,
 }
 
-struct CollectingSubscriber<T> {
-  state: Mutex<CollectorState<T>>,
-  transform: Mutex<Box<dyn FnMut(T) -> T + Send>>,
+/// Keeps what the stream signals.
+#[derive(Default)]
+struct CollectingSubscriber {
+  received: Mutex<Received>,
 }
 
-impl<T: Send + 'static> CollectingSubscriber<T> {
-  fn new(transform: Box<dyn FnMut(T) -> T + Send>) -> Arc<Self> {
-    Arc::new(Self {
-      state: Mutex::new(CollectorState { subscription: None, items: Vec::new(), completed: false, error: None }),
-      transform: Mutex::new(transform),
-    })
+impl CollectingSubscriber {
+  fn update(&self, change: impl FnOnce(&mut Received)) {
+    if let Ok(mut received) = self.received.lock() {
+      change(&mut received);
+    }
   }
 
-  fn request(&self, n: i64) {
-    let sub = self.state.lock().ok().and_then(|guard| guard.subscription.clone());
-    if let Some(subscription) = sub {
+  /// Requests `n` elements and runs the actors of the stream on this thread until they have no more work.
+  fn request(&self, n: i64, system: &mut ActorSystem) {
+    system.run_until_idle();
+    let subscription = self.received.lock().ok().and_then(|received| received.subscription.clone());
+    if let Some(subscription) = subscription {
       subscription.request(n);
     }
-  }
-
-  fn snapshot(&self) -> (Vec<T>, bool, Option<String>)
-  where
-    T: Clone,
-  {
-    match self.state.lock() {
-      | Ok(guard) => (guard.items.clone(), guard.completed, guard.error.clone()),
-      | Err(_) => (Vec::new(), false, Some(String::from("collector lock poisoned"))),
-    }
+    system.run_until_idle();
   }
 }
 
-impl<T: Send + 'static> Subscriber<T> for CollectingSubscriber<T> {
+impl fmt::Display for CollectingSubscriber {
+  fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    let received = self.received.lock().map_err(|_| fmt::Error)?;
+    write!(f, "items={:?} completed={} error={:?}", received.items, received.completed, received.error)
+  }
+}
+
+impl Subscriber<i32> for CollectingSubscriber {
   fn on_subscribe(&self, subscription: Arc<dyn Subscription>) {
-    if let Ok(mut guard) = self.state.lock() {
-      guard.subscription = Some(subscription);
-    }
+    self.update(|received| received.subscription = Some(subscription));
   }
 
-  fn on_next(&self, element: T) {
-    let transformed = match self.transform.lock() {
-      | Ok(mut func) => func(element),
-      | Err(_) => element,
-    };
-    if let Ok(mut guard) = self.state.lock() {
-      guard.items.push(transformed);
-    }
+  fn on_next(&self, element: i32) {
+    self.update(|received| received.items.push(element));
   }
 
   fn on_error(&self, error: StreamError) {
-    if let Ok(mut guard) = self.state.lock() {
-      guard.error = Some(error.to_string());
-    }
+    self.update(|received| received.error = Some(error.to_string()));
   }
 
   fn on_complete(&self) {
-    if let Ok(mut guard) = self.state.lock() {
-      guard.completed = true;
-    }
+    self.update(|received| received.completed = true);
   }
 }
 
-fn run_single_source(mat: &StreamMaterializer, out: &mut dyn Write) -> io::Result<()> {
-  let subscriber = CollectingSubscriber::new(Box::new(|value: i32| value));
-  let graph = Source::single(42_i32).to_mat(Sink::from_subscriber(Arc::clone(&subscriber) as Arc<dyn Subscriber<i32>>));
-  let () = graph.run(mat);
-
-  subscriber.request(1);
-  let (items, completed, error) = subscriber.snapshot();
-  writeln!(out, "single: items={items:?} completed={completed} error={error:?}")
+fn stream_error(error: StreamError) -> io::Error {
+  io::Error::other(error.to_string())
 }
 
-fn run_vec_with_flow(mat: &StreamMaterializer, out: &mut dyn Write) -> io::Result<()> {
-  let flow = Flow::from_function(|value: i32| value * 10, "scale-x10");
-  let (transform, flow_label) = flow
-    .materialize_with_attrs(mat, &Attributes::none())
-    .map_err(|err| io::Error::other(format!("flow materialization failed: {err}")))?;
+fn run_single_source(system: &mut ActorSystem, mat: &StreamMaterializer, out: &mut dyn Write) -> io::Result<()> {
+  let subscriber = Arc::new(CollectingSubscriber::default());
+  let graph = Source::single(42_i32).to(Sink::from_subscriber(subscriber.clone()));
+  graph.run(mat).map_err(stream_error)?;
 
-  let subscriber = CollectingSubscriber::new(transform);
-  let publisher = Source::from_vec(vec![1_i32, 2, 3, 4]).run_with(&Sink::as_publisher(false), mat);
-  publisher.subscribe(Arc::clone(&subscriber) as Arc<dyn Subscriber<i32>>);
-
-  subscriber.request(2);
-  let (first_batch, first_done, _) = subscriber.snapshot();
-  writeln!(out, "flow({flow_label}) after request(2): items={first_batch:?} completed={first_done}")?;
-
-  subscriber.request(2);
-  let (all_items, all_done, error) = subscriber.snapshot();
-  writeln!(out, "flow({flow_label}) after request(2): items={all_items:?} completed={all_done} error={error:?}")
+  subscriber.request(1, system);
+  writeln!(out, "single: {subscriber}")
 }
 
-fn run_failing_source(mat: &StreamMaterializer, out: &mut dyn Write) -> io::Result<()> {
-  let subscriber = CollectingSubscriber::new(Box::new(|value: i32| value));
+fn run_vec_with_flow(system: &mut ActorSystem, mat: &StreamMaterializer, out: &mut dyn Write) -> io::Result<()> {
+  let scale = Flow::from_function(|value: i32| value * 10).named("scale-x10");
+  let source = Source::from_vec(vec![1_i32, 2, 3, 4]).via(scale);
+  let publisher = source.run_with(&Sink::as_publisher(false), mat).map_err(stream_error)?;
+  let subscriber = Arc::new(CollectingSubscriber::default());
+  publisher.subscribe(subscriber.clone());
+
+  subscriber.request(2, system);
+  writeln!(out, "flow(scale-x10) after request(2): {subscriber}")?;
+
+  subscriber.request(2, system);
+  writeln!(out, "flow(scale-x10) after request(2): {subscriber}")
+}
+
+fn run_failing_source(system: &mut ActorSystem, mat: &StreamMaterializer, out: &mut dyn Write) -> io::Result<()> {
+  let subscriber = Arc::new(CollectingSubscriber::default());
   let source = Source::from_vec_then_fail(vec![7_i32, 8], StreamError::from_message("upstream boom"));
-  let () = source.run_with(&Sink::from_subscriber(Arc::clone(&subscriber) as Arc<dyn Subscriber<i32>>), mat);
+  source.run_with(&Sink::from_subscriber(subscriber.clone()), mat).map_err(stream_error)?;
 
-  subscriber.request(4);
-  let (items, completed, error) = subscriber.snapshot();
-  writeln!(out, "failing: items={items:?} completed={completed} error={error:?}")
+  subscriber.request(4, system);
+  writeln!(out, "failing: {subscriber}")
 }
 
 fn run(out: &mut dyn Write) -> io::Result<()> {
-  let mat = StreamMaterializer::defaults();
-  run_single_source(&mat, out)?;
-  run_vec_with_flow(&mat, out)?;
-  run_failing_source(&mat, out)?;
+  let setup = ActorSystemSetup::empty().and(LoggingSettings::defaults().with_log_level(LogLevel::Off));
+  let mut system = ActorSystem::with_setup("StreamQuickstart", Arc::new(ChannelBoundary::new()), setup);
+  let supervisor = StreamSupervisor::start(&system).map_err(io::Error::other)?;
+  let mat = StreamMaterializer::defaults().with_supervisor(&supervisor);
+  run_single_source(&mut system, &mat, out)?;
+  run_vec_with_flow(&mut system, &mat, out)?;
+  run_failing_source(&mut system, &mat, out)?;
 
   mat.shutdown();
   writeln!(out, "materializer: is_shutdown={} retained={}", mat.is_shutdown(), mat.retained_count())

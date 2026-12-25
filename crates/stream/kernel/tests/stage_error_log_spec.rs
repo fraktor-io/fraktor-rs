@@ -547,7 +547,7 @@ fn the_source_of_a_via_stage_log_is_the_actor_that_runs_the_stage() {
     let probe = LogProbe::attach(&mut system);
     let materializer = StreamMaterializer::defaults().with_supervisor(&supervisor);
     let source = Source::from_vec(vec![1]).via_stage(stage);
-    let () = source.run_with(&Sink::from_subscriber(Arc::new(Greedy)), &materializer);
+    source.run_with(&Sink::from_subscriber(Arc::new(Greedy)), &materializer).expect("materialized");
     let logs = probe.wait_for(1);
     let [log] = logs.as_slice() else { panic!("one log, got {logs:?}") };
     let supervisor_path = supervisor.actor_ref().path().to_string();
@@ -568,7 +568,7 @@ fn a_stage_attached_by_via_stage_logs_at_its_level() {
     let probe = LogProbe::attach(&mut system);
     let materializer = StreamMaterializer::defaults().with_supervisor(&supervisor);
     let source = Source::from_vec(vec![1]).via_stage(FailingFlow).with_attributes(on_failure(level));
-    let () = source.run_with(&Sink::from_subscriber(Arc::new(Greedy)), &materializer);
+    source.run_with(&Sink::from_subscriber(Arc::new(Greedy)), &materializer).expect("materialized");
     assert_eq!(summary(&probe.wait_for(1)), [(level, "Error in stage [failing]: boom", cause)]);
   }
 }
@@ -627,17 +627,19 @@ fn async_map_operators_use_configured_stage_errors_default_log_level() {
   let resume = Attributes::supervision_strategy(SupervisionDecider::resuming());
 
   let map_async = MapAsyncStage::new(1, |_: i32| Ok(ready(Err::<i32, _>(StreamError::from_message("ma-boom")))));
-  let () = Source::single(1)
+  Source::single(1)
     .via_stage(map_async)
     .with_attributes(resume.clone())
-    .run_with(&Sink::from_subscriber(Arc::new(Greedy)), &materializer);
+    .run_with(&Sink::from_subscriber(Arc::new(Greedy)), &materializer)
+    .expect("materialized");
 
   let map_async_unordered =
     MapAsyncUnorderedStage::new(1, |_: i32| Ok(ready(Err::<i32, _>(StreamError::from_message("mau-boom")))));
-  let () = Source::single(1)
+  Source::single(1)
     .via_stage(map_async_unordered)
     .with_attributes(resume.clone())
-    .run_with(&Sink::from_subscriber(Arc::new(Greedy)), &materializer);
+    .run_with(&Sink::from_subscriber(Arc::new(Greedy)), &materializer)
+    .expect("materialized");
 
   let map_async_partitioned = MapAsyncPartitionedStage::new(
     1,
@@ -645,10 +647,11 @@ fn async_map_operators_use_configured_stage_errors_default_log_level() {
     |v: &i32| Ok(*v),
     |_: i32, _: i32| Ok(ready(Err::<Option<i32>, _>(StreamError::from_message("map-boom")))),
   );
-  let () = Source::single(1)
+  Source::single(1)
     .via_stage(map_async_partitioned)
     .with_attributes(resume)
-    .run_with(&Sink::from_subscriber(Arc::new(Greedy)), &materializer);
+    .run_with(&Sink::from_subscriber(Arc::new(Greedy)), &materializer)
+    .expect("materialized");
 
   let logs = probe.wait_for(3);
   assert_eq!(logs.len(), 3, "expected 3 resumed-failure logs, got {logs:?}");

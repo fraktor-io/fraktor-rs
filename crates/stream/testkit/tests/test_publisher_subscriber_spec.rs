@@ -24,13 +24,14 @@ use fraktor_stream_kernel::kernel::{
   attributes::StreamAttributes,
   boundary::Publisher,
   dsl::{Sink, Source},
-  materializer::StreamMaterializer,
 };
 use fraktor_stream_testkit::testkit::{PublisherEvent, StreamTestKit, SubscriberEvent, TestPublisher, TestSubscriber};
 
-fn materializer() -> StreamMaterializer {
+use super::stream_system::StreamSystem;
+
+fn materializer() -> StreamSystem {
   let attributes = StreamAttributes::default().with_input_buffer(2, 2).expect("valid input buffer");
-  StreamMaterializer::new(attributes)
+  StreamSystem::with_stream_attributes(attributes)
 }
 
 /// `TestPublisherSubscriberSpec.scala:33-55`.
@@ -40,7 +41,10 @@ fn have_all_events_accessible_from_manual_probes() {
   StreamTestKit::assert_all_stages_stopped(&mat, || {
     let upstream = TestPublisher::<i32>::manual_probe();
     let downstream = TestSubscriber::<i32>::manual_probe();
-    Source::from_publisher(upstream.clone()).run_with(&Sink::as_publisher(false), &mat).subscribe(downstream.clone());
+    Source::from_publisher(upstream.clone())
+      .run_with(&Sink::as_publisher(false), &mat)
+      .expect("the stream runs")
+      .subscribe(downstream.clone());
 
     upstream.expect_subscription();
     let SubscriberEvent::OnSubscribe(downstream_subscription) = downstream.expect_event() else {
@@ -75,7 +79,10 @@ fn handle_gracefully_partial_function_that_is_not_suitable() {
   StreamTestKit::assert_all_stages_stopped(&mat, || {
     let upstream = TestPublisher::<i32>::manual_probe();
     let downstream = TestSubscriber::<i32>::manual_probe();
-    Source::from_publisher(upstream.clone()).run_with(&Sink::as_publisher(false), &mat).subscribe(downstream.clone());
+    Source::from_publisher(upstream.clone())
+      .run_with(&Sink::as_publisher(false), &mat)
+      .expect("the stream runs")
+      .subscribe(downstream.clone());
     upstream.expect_subscription();
     let SubscriberEvent::OnSubscribe(downstream_subscription) = downstream.expect_event() else {
       panic!("expected OnSubscribe");
@@ -104,7 +111,9 @@ fn properly_update_pending_request_in_expect_request() {
   let upstream = TestPublisher::<i32>::probe();
   let downstream = TestSubscriber::<i32>::manual_probe();
 
-  let () = Source::from_publisher(upstream.clone()).run_with(&Sink::from_subscriber(downstream.clone()), &mat);
+  Source::from_publisher(upstream.clone())
+    .run_with(&Sink::from_subscriber(downstream.clone()), &mat)
+    .expect("the stream runs");
 
   downstream.expect_subscription().request(10);
 

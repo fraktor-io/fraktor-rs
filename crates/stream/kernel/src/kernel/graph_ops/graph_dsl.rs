@@ -32,7 +32,7 @@ use crate::kernel::{
   attributes::Attributes,
   error::StreamError,
   shape::{Inlet, Outlet, Shape, UniformFanInShape, UniformFanOutShape},
-  traversal::{MatValue, NotUsed, TraversalBuilder},
+  traversal::{MatValue, NotUsed, SinkModule, SourceModule, TraversalBuilder},
 };
 
 static NEXT_BUILDER_ID: AtomicUsize = AtomicUsize::new(1);
@@ -146,10 +146,28 @@ impl GraphDsl {
       Ok((logic, MatValue::new(mat)))
     });
     atomic.set_attributes(attributes);
+    (shape, self.import_module(atomic))
+  }
+
+  /// Adds a source module, whose publisher emits elements of type `Out`.
+  pub(crate) fn add_source_module<Out, M>(&mut self, module: SourceModule) -> (Outlet<Out>, Mat<M>) {
+    let index = self.nodes.len();
+    self.nodes.push(StageNode::new(0, 1, self.traversal.in_slots(), self.traversal.out_slots()));
+    (Outlet::new(index, 0), self.import_module(TraversalBuilder::source_module(module)))
+  }
+
+  /// Adds a sink module, which takes a publisher of elements of type `In`.
+  pub(crate) fn add_sink_module<In, M>(&mut self, module: SinkModule) -> (Inlet<In>, Mat<M>) {
+    let index = self.nodes.len();
+    self.nodes.push(StageNode::new(1, 0, self.traversal.in_slots(), self.traversal.out_slots()));
+    (Inlet::new(index, 0), self.import_module(TraversalBuilder::sink_module(module)))
+  }
+
+  fn import_module<M>(&mut self, atomic: TraversalBuilder) -> Mat<M> {
     let slot = self.import(atomic);
     self.top_level_items += 1;
     self.root_attributes = Attributes::none();
-    (shape, Mat::new(self.builder_id, slot))
+    Mat::new(self.builder_id, slot)
   }
 
   /// Adds a fan-in `stage` with a [`Detacher`] in front of every inlet and returns the shape whose

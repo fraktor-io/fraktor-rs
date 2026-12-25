@@ -21,21 +21,29 @@ extern crate fraktor_actor;
 #[allow(dead_code, reason = "shared test system helpers for actor interop tests")]
 mod support {
   mod test_system;
+  mod test_time;
 
   pub(super) use test_system::TestSystem;
+  pub(super) use test_time::TestTime;
 }
 
 use core::iter::{repeat, Empty};
-use std::sync::{
-  atomic::{AtomicUsize, Ordering},
-  Arc, Mutex,
+use std::{
+  sync::{
+    atomic::{AtomicBool, AtomicUsize, Ordering},
+    Arc, Mutex,
+  },
+  thread,
+  time::{Duration, Instant},
 };
 
+use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
 use fraktor_stream_kernel::{
   async_map::{map_async::MapAsyncStage, map_async_unordered::MapAsyncUnorderedStage},
   kernel::{
     actor_interop::{ActorRefSource, CompletionMatcher, FailureMatcher},
     attributes::Attributes,
+    boundary::{Subscriber, Subscription},
     dsl::{Flow, Sink, Source},
     error::StreamError,
     flow_control::{KillSwitch, KillSwitches, SharedKillSwitch, UniqueKillSwitch},
@@ -46,16 +54,63 @@ use fraktor_stream_kernel::{
     shape::{FlowShape, Inlet, InletId, Outlet, OutletId},
     stage::{CancellationStrategy, CreateContext, InHandler, MaterializationEnv, OutHandler, StageContext, StageLogic},
     supervision::SupervisionDecider,
-    traversal::NotUsed,
+    traversal::{Keep, NotUsed},
   },
 };
 use fraktor_stream_kernel_domain::{
   graph_ops::GraphWiringError,
   termination_signal::{SignalKind, TerminationState},
 };
-use support::TestSystem;
+use support::{TestSystem, TestTime};
 
 const LIMIT: usize = 10_000;
+
+/// Requests everything and keeps what arrives.
+#[derive(Default)]
+struct Collected {
+  items: Mutex<Vec<i32>>,
+  completed: AtomicBool,
+}
+
+impl Subscriber<i32> for Collected {
+  fn on_subscribe(&self, subscription: Arc<dyn Subscription>) {
+    subscription.request(i64::MAX);
+  }
+
+  fn on_next(&self, element: i32) {
+    self.items.lock().unwrap().push(element);
+  }
+
+  fn on_error(&self, error: StreamError) {
+    panic!("the stream failed: {error}");
+  }
+
+  fn on_complete(&self) {
+    self.completed.store(true, Ordering::SeqCst);
+  }
+}
+
+/// A sink that materializes to a new collector each time.
+fn collected() -> Sink<i32, Arc<Collected>> {
+  Sink::from_subscriber_factory(|| {
+    let collector = Arc::new(Collected::default());
+    (collector.clone(), collector)
+  })
+}
+
+fn wait_until(system: &mut ActorSystem, mut done: impl FnMut() -> bool) {
+  let deadline = Instant::now() + TestTime::dilated(Duration::from_secs(3));
+  while !done() && Instant::now() < deadline {
+    system.run_until_idle();
+    thread::sleep(TestTime::dilated(Duration::from_millis(1)));
+  }
+}
+
+fn seen(system: &mut ActorSystem, collector: &Collected) -> Vec<i32> {
+  wait_until(system, || collector.completed.load(Ordering::SeqCst));
+  assert!(collector.completed.load(Ordering::SeqCst), "the stream did not complete");
+  collector.items.lock().unwrap().clone()
+}
 
 #[derive(Clone)]
 struct CountingSource {
@@ -381,47 +436,49 @@ fn blueprints_release_captured_arcs_and_survive_reentrant_drop() {
   // DSL Source / Flow / Sink / RunnableGraph reuse + Arc release
   let dsl_token = Arc::new(());
   let dsl_weak = Arc::downgrade(&dsl_token);
+  let (mut system, supervisor) = TestSystem::start("DslBlueprintReuse");
+  let mat = StreamMaterializer::defaults().with_supervisor(&supervisor);
   {
-    let mat = StreamMaterializer::defaults();
-    let t = dsl_token.clone();
-    let flow = Flow::from_function(
-      move |x: i32| {
-        let _keep = &t;
-        x * 2
-      },
-      "mat",
-    );
-    let source = Source::single(21);
-    let sink = Sink::from_materializer(|_pub, _m| 7_i32);
-    let runnable = source.to_mat(sink);
-    let r2 = runnable.clone();
-    assert_eq!(runnable.run(&mat), 7);
-    assert_eq!(r2.run(&mat), 7);
-    let (mut f1, m1) = flow.materialize_with_attrs(&mat, &Attributes::none()).unwrap();
-    let (mut f2, m2) = flow.clone().materialize_with_attrs(&mat, &Attributes::none()).unwrap();
-    assert_eq!((f1(21), m1), (42, "mat"));
-    assert_eq!((f2(10), m2), (20, "mat"));
+    let captured = dsl_token.clone();
+    let flow = Flow::from_function(move |x: i32| {
+      let _keep = &captured;
+      x * 2
+    })
+    .map_materialized_value(|NotUsed| "mat");
+    let runnable = Source::single(21).via_mat(flow.clone(), Keep::right).to_mat(collected(), Keep::both);
+    let again = runnable.clone();
+    for graph in [runnable, again] {
+      let (label, items) = graph.run(&mat).expect("the graph runs");
+      assert_eq!((label, seen(&mut system, &items)), ("mat", vec![42]));
+    }
+    let (label, items) =
+      Source::single(10).via_mat(flow, Keep::right).to_mat(collected(), Keep::both).run(&mat).expect("the flow runs");
+    assert_eq!((label, seen(&mut system, &items)), ("mat", vec![20]));
   }
   drop(dsl_token);
+  wait_until(&mut system, || dsl_weak.upgrade().is_none());
   assert!(dsl_weak.upgrade().is_none(), "DSL blueprints must release all captured Arcs");
 }
 
 #[test]
-fn dsl_flow_from_materializer_fn_supports_non_clone_mat() {
-  struct Ticket(u64);
+fn dsl_flow_from_materializer_supports_a_materialized_value_that_is_not_clone() {
+  struct Ticket(usize);
 
   let next = Arc::new(AtomicUsize::new(1));
-  let counter = next;
-  let flow = Flow::<i32, i32, Ticket>::from_materializer_fn(move |_mat, _attrs| {
-    let id = counter.fetch_add(1, Ordering::SeqCst) as u64;
-    Ok((Box::new(|x: i32| x + 10), Ticket(id)))
+  let flow = Flow::<i32, i32, _>::from_materializer(move |_, _| {
+    let id = next.fetch_add(1, Ordering::SeqCst);
+    Ok(Flow::from_function(|x: i32| x + 10).map_materialized_value(move |NotUsed| Ticket(id)))
   });
 
-  let mat = StreamMaterializer::defaults();
-  let (mut f1, t1) = flow.materialize_with_attrs(&mat, &Attributes::none()).unwrap();
-  let (mut f2, t2) = flow.clone().materialize_with_attrs(&mat, &Attributes::none()).unwrap();
-  assert_eq!((f1(1), t1.0), (11, 1));
-  assert_eq!((f2(2), t2.0), (12, 2));
+  let (mut system, supervisor) = TestSystem::start("DslTicket");
+  let mat = StreamMaterializer::defaults().with_supervisor(&supervisor);
+  for (element, id) in [(1, 1), (2, 2)] {
+    let graph = Source::single(element).via_mat(flow.clone(), Keep::right).to_mat(collected(), Keep::both);
+    let (ticket, items) = graph.run(&mat).expect("the flow runs");
+    assert_eq!(seen(&mut system, &items), [element + 10]);
+    let ticket = ticket.take_value().expect("the flow was created").expect("the factory succeeds");
+    assert_eq!(ticket.0, id);
+  }
 }
 
 #[test]

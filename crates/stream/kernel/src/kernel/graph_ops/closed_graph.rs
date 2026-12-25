@@ -98,6 +98,20 @@ impl<M: Send + 'static> ClosedGraph<M> {
     self.add_attributes(Attributes::async_boundary())
   }
 
+  /// Transforms the materialized value on every materialization.
+  pub(crate) fn map_materialized_value<N: Send + 'static>(
+    self,
+    map: impl Fn(M) -> N + Send + Sync + 'static,
+  ) -> ClosedGraph<N> {
+    ClosedGraph {
+      traversal: self.traversal.with_transform(move |value| Ok(MatValue::new(map(Self::typed(value)?)))),
+      stage_count: self.stage_count,
+      attributes: self.attributes,
+      root_attributes: self.root_attributes,
+      _mat: PhantomData,
+    }
+  }
+
   /// Returns the number of stages in this closed graph.
   #[must_use]
   pub fn stage_count(&self) -> usize {
@@ -116,13 +130,13 @@ impl<M: Send + 'static> ClosedGraph<M> {
   /// Returns the number of edges crossing between distinct execution islands.
   #[must_use]
   pub fn cross_island_edge_count(&self) -> usize {
-    TraversalWiring::of(&self.traversal).map_or(0, |wiring| wiring.cross_wires.len())
+    TraversalWiring::of(&self.traversal).map_or(0, |wiring| wiring.cross_island_wire_count())
   }
 
   /// Returns the normalized island index (`0..island_count()`) owning `stage`, if present.
   #[must_use]
   pub fn stage_island(&self, stage: usize) -> Option<usize> {
-    TraversalWiring::of(&self.traversal).ok()?.atomics.get(stage).map(|atomic| atomic.island)
+    TraversalWiring::of(&self.traversal).ok()?.atomics.get(stage).and_then(|atomic| atomic.island)
   }
 
   /// Materializes this graph in `env`, creating fresh stage logic and executing every recorded

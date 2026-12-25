@@ -18,11 +18,18 @@
 
 mod support {
   mod stream_mbt;
+  mod test_time;
 
   pub(super) use stream_mbt::{load, mismatch};
+  pub(super) use test_time::TestTime;
 }
 
-use std::{any::Any, sync::Arc};
+use std::{
+  any::Any,
+  sync::Arc,
+  thread,
+  time::{Duration, Instant},
+};
 
 use fraktor_actor::adaptor::{std_dispatcher_prerequisites, ChannelBoundary};
 use fraktor_actor_kernel::kernel::{
@@ -32,14 +39,17 @@ use fraktor_actor_kernel::kernel::{
 };
 use fraktor_stream_kernel::kernel::{
   attributes::{Attribute, Attributes, DispatcherAttribute, InputBufferAttribute},
-  dsl::Flow,
+  boundary::CancellingSubscriber,
+  dsl::{Flow, Sink, Source},
+  error::StreamError,
   materializer::StreamMaterializer,
+  operators::basic_sources_sinks::SinkValue,
   stage::StageLogic,
   stage_actor::StreamSupervisor,
-  traversal::{MatValue, TraversalBuilder},
+  traversal::{Keep, MatValue, TraversalBuilder},
 };
 use serde::Deserialize;
-use support::{load, mismatch};
+use support::{load, mismatch, TestTime};
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -92,6 +102,15 @@ struct Harness {
   mandatory_missing_error: bool,
 }
 
+/// The value of a `fromMaterializer` flow, which its island completes.
+fn settled<M: Clone>(value: &SinkValue<M>) -> M {
+  let deadline = Instant::now() + TestTime::dilated(Duration::from_secs(3));
+  while !value.is_completed() && Instant::now() < deadline {
+    thread::sleep(TestTime::dilated(Duration::from_millis(1)));
+  }
+  value.value().expect("the island completes the value").expect("the factory succeeds")
+}
+
 impl Harness {
   fn new() -> Self {
     let executor = ChannelBoundary::new().default_dispatcher_executor_factory().expect("default executor");
@@ -125,12 +144,20 @@ impl Harness {
     let inner = Attributes::dispatcher("inner-from-mat");
     let explicit = self.scope().explicit.and(&inner);
     let local = inner.clone();
-    let flow = Flow::<i32, i32, Attributes>::from_materializer(move |_, _| {
-      let capture = Flow::from_materializer(|_, inherited| Ok(Flow::from_function(|x| x, inherited.clone())));
+    let flow = Flow::<i32, i32, _>::from_materializer(move |_, _| {
+      let capture = Flow::<i32, i32, _>::from_materializer(|_, inherited| {
+        let inherited = inherited.clone();
+        Ok(Flow::from_function(|x| x).map_materialized_value(move |_| inherited.clone()))
+      });
       Ok(capture.with_attributes(inner.clone()))
     });
-    let (_, effective) =
-      flow.materialize_with_attrs(&self.materializer, &self.scope().explicit).expect("fromMaterializer");
+    let outer = Source::<i32>::failed(StreamError::from_message("attribute probe"))
+      .via_mat(flow, Keep::right)
+      .to(Sink::from_subscriber(Arc::new(CancellingSubscriber::new())))
+      .add_attributes(self.scope().explicit.clone())
+      .run(&self.materializer)
+      .expect("materialize fromMaterializer");
+    let effective = settled(&settled(&outer));
     self.scopes.push(Scope { local, explicit, effective });
   }
 
@@ -179,12 +206,15 @@ impl Harness {
   fn observe(&self) -> State {
     let scope = self.scope();
     let effective = &scope.effective;
-    let (name_first, name_second) = match effective.name_lifted().as_deref() {
-      | None => (0, 0),
-      | Some("outer") => (2, 0),
-      | Some("inner") => (3, 0),
-      | Some("outer-inner") => (2, 3),
-      | Some("inner-outer") => (3, 2),
+    // `fromMaterializer` names its own stage (`DefaultAttributes`, `SetupStage.scala:41`); the spec names the scopes.
+    let names = effective.name_lifted().unwrap_or_default();
+    let scopes: Vec<_> = names.split('-').filter(|name| !["", "setup"].contains(name)).collect();
+    let (name_first, name_second) = match scopes.as_slice() {
+      | [] => (0, 0),
+      | ["outer"] => (2, 0),
+      | ["inner"] => (3, 0),
+      | ["outer", "inner"] => (2, 3),
+      | ["inner", "outer"] => (3, 2),
       | other => panic!("unexpected lifted name: {other:?}"),
     };
     let max_buffer = effective.mandatory_attribute::<InputBufferAttribute>().map_or(0, InputBufferAttribute::max);

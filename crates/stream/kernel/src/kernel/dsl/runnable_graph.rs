@@ -14,45 +14,46 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Reusable closed stream graph ready for materialization (`RunnableGraph`, `Graph.scala`).
+//! Reusable closed stream graph ready for materialization (`RunnableGraph`, `Flow.scala:778-842`).
 
-use alloc::{boxed::Box, string::String};
+use alloc::{format, string::String};
 
-use crate::kernel::{attributes::Attributes, materializer::StreamMaterializer, sync::Arc};
+use fraktor_stream_kernel_domain::graph_ops::GraphWiringError;
 
-type BoxedRunnerFn<Mat> = Box<dyn Fn(&StreamMaterializer, &Attributes) -> Mat>;
-type RunnerFn<Mat> = Arc<dyn Fn(&StreamMaterializer, &Attributes) -> Mat>;
+use crate::kernel::{
+  attributes::Attributes,
+  error::StreamError,
+  graph_ops::{ClosedGraph, GraphDsl, Mat},
+  materializer::StreamMaterializer,
+};
 
-/// A reusable closed stream blueprint that produces `Mat` each time it is run with a
-/// [`StreamMaterializer`].
-pub struct RunnableGraph<Mat> {
+/// A reusable closed stream blueprint that produces `M` each time a [`StreamMaterializer`] runs it on
+/// the actors of its islands.
+pub struct RunnableGraph<M> {
   attributes: Attributes,
-  runner: RunnerFn<Mat>,
+  /// A composition error of the graph, which [`Self::run`] reports.
+  graph: Result<ClosedGraph<M>, GraphWiringError>,
 }
 
-impl<Mat> Clone for RunnableGraph<Mat> {
+impl<M> Clone for RunnableGraph<M> {
   fn clone(&self) -> Self {
-    Self { attributes: self.attributes.clone(), runner: self.runner.clone() }
+    Self { attributes: self.attributes.clone(), graph: self.graph.clone() }
   }
 }
 
-impl<Mat: 'static> RunnableGraph<Mat> {
-  /// Wraps a reusable materialization closure into a `RunnableGraph`.
+impl<M: Send + 'static> RunnableGraph<M> {
+  /// Wraps a [`ClosedGraph`] and its attributes (`RunnableGraph.fromGraph`, `Flow.scala:784`).
   #[must_use]
-  pub fn new(runner: impl Fn(&StreamMaterializer) -> Mat + 'static) -> Self {
-    let runner: BoxedRunnerFn<Mat> = Box::new(move |mat, _attrs| runner(mat));
-    Self { attributes: Attributes::none(), runner: Arc::from(runner) }
+  pub fn from_graph(graph: ClosedGraph<M>) -> Self {
+    let attributes = graph.attributes().clone();
+    Self { attributes, graph: Ok(graph) }
   }
 
-  /// Wraps a reusable materialization closure receiving effective [`Attributes`] into a
-  /// `RunnableGraph`.
-  #[must_use]
-  pub fn with_attr_runner(
-    attributes: Attributes,
-    runner: impl Fn(&StreamMaterializer, &Attributes) -> Mat + 'static,
-  ) -> Self {
-    let runner: BoxedRunnerFn<Mat> = Box::new(runner);
-    Self { attributes, runner: Arc::from(runner) }
+  /// Closes the graph that `block` builds with the materialized value it returns.
+  pub(crate) fn from_parts(block: impl FnOnce(&mut GraphDsl) -> Result<Mat<M>, GraphWiringError>) -> Self {
+    let mut builder = GraphDsl::new();
+    let graph = block(&mut builder).and_then(|mat| builder.build(mat));
+    Self { attributes: Attributes::none(), graph }
   }
 
   /// Returns the graph-level [`Attributes`].
@@ -90,17 +91,35 @@ impl<Mat: 'static> RunnableGraph<Mat> {
 
   /// Transforms the materialized value produced by this graph (`RunnableGraph.mapMaterializedValue`).
   #[must_use]
-  pub fn map_materialized_value<Mat2: 'static>(self, f: impl Fn(Mat) -> Mat2 + 'static) -> RunnableGraph<Mat2> {
-    let attributes = self.attributes;
-    let runner = self.runner;
-    let mapped: BoxedRunnerFn<Mat2> = Box::new(move |mat, attrs| f(runner(mat, attrs)));
-    RunnableGraph { attributes, runner: Arc::from(mapped) }
+  pub fn map_materialized_value<N: Send + 'static>(
+    self,
+    map: impl Fn(M) -> N + Send + Sync + 'static,
+  ) -> RunnableGraph<N> {
+    RunnableGraph { attributes: self.attributes, graph: self.graph.map(|graph| graph.map_materialized_value(map)) }
   }
 
-  /// Materializes and runs this graph, returning a fresh materialized value `Mat`.
-  #[must_use]
-  pub fn run(&self, materializer: &StreamMaterializer) -> Mat {
-    let effective = materializer.default_attributes().and(&self.attributes);
-    (self.runner)(materializer, &effective)
+  /// Runs each island of this graph on an actor of its own and returns a fresh materialized value.
+  ///
+  /// # Errors
+  ///
+  /// Returns [`StreamError`] when the graph is not composed correctly, when `materializer` has no
+  /// [`StreamSupervisor`](crate::kernel::stage_actor::StreamSupervisor) or has shut down, or when a stage
+  /// or an actor cannot be created.
+  pub fn run(&self, materializer: &StreamMaterializer) -> Result<M, StreamError> {
+    materializer.materialize_graph(&self.closed()?)
+  }
+
+  /// Puts the attributes of this graph beneath `outer`.
+  pub(crate) fn under(mut self, outer: &Attributes) -> Self {
+    self.attributes = outer.and(&self.attributes);
+    self
+  }
+
+  pub(crate) fn closed(&self) -> Result<ClosedGraph<M>, StreamError> {
+    let graph = self
+      .graph
+      .clone()
+      .map_err(|error| StreamError::from_message(format!("the graph is not composed correctly: {error:?}")))?;
+    Ok(graph.with_attributes(self.attributes.clone()))
   }
 }

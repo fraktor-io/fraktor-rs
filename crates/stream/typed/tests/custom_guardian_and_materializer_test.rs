@@ -38,8 +38,11 @@ use fraktor_stream_typed::materializer::TypedMaterializer;
 use fraktor_testkit_typed::actor_test_kit::ActorTestKit;
 
 fn run_single_head(value: &'static str, mat: &StreamMaterializer) -> String {
-  let probe = Source::single(value.to_owned()).run_with(&TestSink::probe(), mat);
+  let probe = Source::single(value.to_owned()).run_with(&TestSink::probe(), mat).expect("the stream runs");
+  let system = mat.supervisor().expect("stream supervisor").system();
+  system.run_until_idle();
   probe.request(1);
+  system.run_until_idle();
   let item = probe.expect_next_n(1).into_iter().next().expect("single element");
   probe.expect_complete();
   item
@@ -93,8 +96,9 @@ fn custom_guardian_create_custom_actor_level_materializer() {
     let materializer = TypedMaterializer::from_context(context).expect("actor-level materializer");
     let boundary = ActorOutputBoundary::<String>::new();
     let subscriber = Arc::new(AbruptNotifySubscriber { target: probe_ref.clone() });
-    let () =
-      Source::from_publisher(boundary).run_with(&Sink::from_subscriber(subscriber), materializer.stream_materializer());
+    Source::from_publisher(boundary)
+      .run_with(&Sink::from_subscriber(subscriber), materializer.stream_materializer())
+      .expect("materialized");
 
     Behaviors::receive_message(|msg: String| if msg == "stop" { Behaviors::stopped() } else { Behaviors::same() })
   }));
@@ -137,11 +141,13 @@ fn shutdown_stops_lifecycle_child_even_when_subscriber_on_error_panics() {
   let _actor = kit.spawn(Behaviors::setup(move |context: &mut dyn ActorContext<String>| {
     let mat = TypedMaterializer::from_context(context).expect("actor-level materializer");
     let panicking = Arc::new(PanickingOnErrorSubscriber);
-    let () = Source::from_publisher(ActorOutputBoundary::<String>::new())
-      .run_with(&Sink::from_subscriber(panicking), mat.stream_materializer());
+    Source::from_publisher(ActorOutputBoundary::<String>::new())
+      .run_with(&Sink::from_subscriber(panicking), mat.stream_materializer())
+      .expect("materialized");
     let notifying = Arc::new(AbruptNotifySubscriber { target: abrupt_ref.clone() });
-    let () = Source::from_publisher(ActorOutputBoundary::<String>::new())
-      .run_with(&Sink::from_subscriber(notifying), mat.stream_materializer());
+    Source::from_publisher(ActorOutputBoundary::<String>::new())
+      .run_with(&Sink::from_subscriber(notifying), mat.stream_materializer())
+      .expect("materialized");
     *mat_store.lock().expect("mat_store lock") = Some(mat);
     let mut children = context.children();
     assert_eq!(children.len(), 1, "the lifecycle actor is the only child");

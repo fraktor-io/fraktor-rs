@@ -24,6 +24,8 @@ use crate::kernel::error::StreamError;
 
 /// Asynchronous signal crossing from an upstream island to a downstream island.
 pub(crate) enum DownstreamBoundaryEvent {
+  /// A publisher granted its subscription (`OnSubscribe`).
+  Subscribed,
   /// One element emitted by the upstream island (`OnNext`).
   Next(Box<dyn Any + Send>),
   /// Multiple elements batched by the upstream island (`OnNextBatch`).

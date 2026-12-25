@@ -18,9 +18,11 @@
 
 mod flow;
 mod runnable_graph;
+mod setup_stage;
 mod sink;
+mod sink_stage_graph;
 mod source;
-mod source_actor_bridge;
+mod source_stage_graph;
 
 pub use flow::Flow;
 pub use runnable_graph::RunnableGraph;
